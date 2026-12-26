@@ -2518,7 +2518,9 @@ impl<'a> Gen<'a> {
                         Some((format!("{}({}, from_v::<i64>({})?)?", f, by_ref(&c(0)), c(1)), (**t).clone()))
                     }
                     // Złączenie świeżo podzielonego tekstu to zamiana, bez listy po drodze.
-                    ("join", [Rt::List(_), Rt::Str]) if tys[0].strs() && c(0).starts_with("split_(") => {
+                    ("join", [Rt::List(_), Rt::Str])
+                        if matches!(&items[0].kind, ExprKind::Call { name, .. } if name == "split") && c(0).starts_with("split_(") =>
+                    {
                         Some((format!("swap_({}, {})", &c(0)["split_(".len()..c(0).len() - 1], s(1)), Rt::Str))
                     }
                     ("join", [Rt::List(t), Rt::Str]) if **t == Rt::Str => {
@@ -2536,6 +2538,9 @@ impl<'a> Gen<'a> {
                     ("lower" | "upper", [Rt::Str]) => Some((format!("{}_({})", name, by_ref(&c(0))), Rt::Str)),
                     ("remove" | "drop_prefix", [Rt::Str, Rt::Str]) => {
                         Some((format!("{}_({}, {})", name, by_ref(&c(0)), s(1)), Rt::Str))
+                    }
+                    ("pad_left", [Rt::Str, Rt::Int, Rt::Str]) => {
+                        Some((format!("pad_({}, {}, {})", by_ref(&c(0)), c(1), s(2)), Rt::Str))
                     }
                     ("only_digits", [Rt::Str]) => Some((format!("only_digits({})", s(0)), Rt::Bool)),
                     ("contains", [Rt::Str, Rt::Str]) => Some((format!("str_contains({}, {})", s(0), s(1)), Rt::Bool)),

@@ -359,6 +359,11 @@ impl From<&str> for Str {
         Str::new(s)
     }
 }
+impl From<Rc<str>> for Str {
+    fn from(s: Rc<str>) -> Str {
+        Str::new(&s)
+    }
+}
 impl From<String> for Str {
     fn from(s: String) -> Str {
         Str::new(&s)
@@ -2388,14 +2393,21 @@ pub fn b_drop_prefix(x: V, p: V) -> R {
 pub fn b_pad_left(x: V, n: V, ch: V) -> R {
     let (t, c) = (st(&x, "pad_left")?, st(&ch, "pad_left")?);
     let V::Int(n) = n else { return terr("pad_left: oczekiwano Int") };
+    Ok(V::Str(pad_(&t, n, &c)))
+}
+// Długość jest liczona w jednostkach UTF-16.
+pub fn pad_(t: &Str, n: i64, c: &str) -> Str {
     let have = t.encode_utf16().count() as i64;
     if have >= n || c.is_empty() {
-        return Ok(x);
+        return t.clone();
     }
-    let fill: Vec<u16> = c.encode_utf16().cycle().take((n - have) as usize).collect();
-    let mut out = String::from_utf16_lossy(&fill);
-    out.push_str(&t);
-    Ok(s(&out))
+    let k = (n - have) as usize;
+    if let ([x], 0..=16) = (c.as_bytes(), k) {
+        let w = [*x; 16];
+        return scat(&[std::str::from_utf8(&w[..k]).unwrap(), t]);
+    }
+    let fill: Vec<u16> = c.encode_utf16().cycle().take(k).collect();
+    scat(&[&String::from_utf16_lossy(&fill), t])
 }
 pub fn b_starts_with(x: V, p: V) -> R {
     Ok(V::Bool(st(&x, "starts_with")?.starts_with(&*st(&p, "starts_with")?)))
@@ -2527,13 +2539,66 @@ fn out_flush() {
     });
 }
 fn out_write(t: &str) {
-    let full = OUT.with(|o| {
-        let mut o = o.borrow_mut();
-        o.push_str(t);
-        o.len() > 1 << 16
-    });
+    // Długi tekst idzie prosto na stdout, bez kopii w buforze.
+    let long = t.len() > 1 << 16;
+    let full = long
+        || OUT.with(|o| {
+            let mut o = o.borrow_mut();
+            o.push_str(t);
+            o.len() > 1 << 16
+        });
     if full {
         out_flush();
+    }
+    if long {
+        use std::io::Write;
+        let _ = std::io::stdout().lock().write_all(t.as_bytes());
+    }
+}
+// Całe stdin czytane od razu do bufora napisu. Plik ma znany rozmiar, więc wystarcza jedna alokacja.
+fn read_all() -> std::io::Result<Str> {
+    use std::io::{Error, ErrorKind, Seek};
+    use std::os::fd::FromRawFd;
+    unsafe extern "C" {
+        fn read(fd: c_int, to: *mut std::ffi::c_void, n: usize) -> isize;
+    }
+    // SAFETY: deskryptor 0 należy do procesu, a ManuallyDrop go nie zamyka. read pisze tylko w wolnym
+    // miejscu bufora b, a b ma jednego właściciela.
+    unsafe {
+        let mut f = std::mem::ManuallyDrop::new(std::fs::File::from_raw_fd(0));
+        let size = f.metadata().ok().filter(|m| m.is_file()).map_or(0, |m| m.len() as usize);
+        // Jeden bajt więcej, żeby koniec pliku zauważyć bez powiększania bufora.
+        let left = if size > 0 { size.saturating_sub(f.stream_position().unwrap_or(0) as usize) + 1 } else { 1 << 14 };
+        let (mut b, mut n) = (Buf::new(left), 0);
+        let r = loop {
+            if n == (*b).cap as usize {
+                b = Buf::grow(b, 2 * n);
+            }
+            // Dłuższego odczytu niż i32::MAX macOS nie przyjmuje.
+            let k = read(0, Buf::data(b).add(n) as *mut _, ((*b).cap as usize - n).min(1 << 30));
+            if k > 0 {
+                n += k as usize;
+                continue;
+            }
+            let e = Error::last_os_error();
+            if k == 0 {
+                break Ok(());
+            } else if e.kind() != ErrorKind::Interrupted {
+                break Err(e);
+            }
+        };
+        let t = std::str::from_utf8(std::slice::from_raw_parts(Buf::data(b), n));
+        let bad = r.err().or(t.err().map(|_| Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8")));
+        if bad.is_some() || n < 16 {
+            let t = Str::small(Buf::data(b), if bad.is_some() { 0 } else { n });
+            Buf::free(b);
+            return bad.map_or(Ok(t), Err);
+        }
+        if (*b).cap as usize / 4 * 3 > n {
+            b = Buf::grow(b, n);
+        }
+        (*b).used.set(n as u32);
+        Ok(Str::heap(b, 0, n))
     }
 }
 
@@ -3338,14 +3403,10 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 V::List(xs) if !xs.is_empty() => Ok(xs[g.borrow_mut().below(xs.len() as u64) as usize].clone()),
                 _ => terr("random.choice: pusta lista"),
             },
-            (Cap::Terminal, "read") => {
-                use std::io::Read;
-                let mut t = String::new();
-                if let Err(e) = std::io::stdin().read_to_string(&mut t) {
-                    return terr(format!("terminal.read: {}", e));
-                }
-                Ok(s(&t))
-            }
+            (Cap::Terminal, "read") => match read_all() {
+                Ok(t) => Ok(V::Str(t)),
+                Err(e) => terr(format!("terminal.read: {}", e)),
+            },
             (Cap::Terminal, "write") => {
                 out_write(&st(&arg(0, "text"), "terminal.write")?);
                 Ok(V::Unit)
@@ -4150,7 +4211,6 @@ pub fn lcat<T: Clone>(mut a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
     }
     a
 }
-#[inline]
 pub fn slen(t: &str) -> i64 {
     t.chars().count() as i64
 }
@@ -4671,7 +4731,6 @@ pub fn find_byte(h: &[u8], mut i: usize, x: u8) -> usize {
     }
     i
 }
-#[inline]
 pub fn str_contains(t: &str, part: &str) -> bool {
     match part.as_bytes() {
         [] => true,
@@ -4750,13 +4809,32 @@ pub fn split_(t: &Str, p: &str) -> Strs {
     pos.push((t.len() + p.len()) as u32);
     Strs::P(Rc::new(Parts { t: t.clone(), gap: p.len(), pos }))
 }
-#[inline]
 pub fn chars_(t: &Str) -> Strs {
     if t.is_ascii() {
         return Strs::A(t.clone());
     }
-    let mut pos = Vec::with_capacity(t.chars().count() + 1);
-    pos.extend(t.char_indices().map(|(i, _)| i as u32));
-    pos.push(t.len() as u32);
+    let (b, n) = (t.as_bytes(), t.len());
+    let mut pos: Vec<u32> = Vec::with_capacity(n + 1);
+    let (p, mut k, mut i) = (pos.as_mut_ptr(), 0, 0);
+    // SAFETY: znaków jest najwyżej tyle, ile bajtów, więc k <= i i każdy zapis trafia w miejsca do n włącznie.
+    unsafe {
+        while i < n {
+            if i + 8 <= n && u64::from_ne_bytes(b[i..i + 8].try_into().unwrap()) & 0x8080_8080_8080_8080 == 0 {
+                for j in 0..8 {
+                    *p.add(k + j) = (i + j) as u32;
+                }
+                (k, i) = (k + 8, i + 8);
+                continue;
+            }
+            // Znak zaczyna się w każdym bajcie poza 10xxxxxx. Pozostałe zapisy przykryje następny znak.
+            for (j, x) in b.iter().enumerate().take(n.min(i + 8)).skip(i) {
+                *p.add(k) = j as u32;
+                k += (*x & 0xc0 != 0x80) as usize;
+            }
+            i = n.min(i + 8);
+        }
+        *p.add(k) = n as u32;
+        pos.set_len(k + 1);
+    }
     Strs::P(Rc::new(Parts { t: t.clone(), gap: 0, pos }))
 }
