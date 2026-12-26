@@ -3906,8 +3906,9 @@ fn read_all() -> std::io::Result<Str> {
         if at >= 0 {
             lseek(0, at, 0);
         }
-        // Jeden bajt więcej, żeby koniec pliku zauważyć bez powiększania bufora.
-        let left = if end > at { (end - at) as usize + 1 } else { 1 << 14 };
+        // Jeden bajt więcej, żeby koniec pliku zauważyć bez powiększania bufora. Katalog na Linuksie podaje
+        // koniec ok. i64::MAX, więc rozmiarowi ponad 1 GB nie ufamy: bufor rośnie wtedy w trakcie czytania.
+        let left = if (1..1 << 30).contains(&end.saturating_sub(at)) { (end - at) as usize + 1 } else { 1 << 14 };
         let (mut b, mut n) = (Buf::new(left), 0);
         let r = loop {
             if n == (*b).cap as usize {
