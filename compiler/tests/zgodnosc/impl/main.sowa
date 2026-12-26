@@ -505,3 +505,14 @@ fn tight(n: Int) -> Int(α > n && α * 2000 > n)
 fn relay(text: String, n: Int) -> String
   cut = clip(text, n)
   return cut + ":" + to_string(len(longer(text, cut)))
+
+// Warunek wyniku czyta parametry, których funkcja nie zmienia.
+fn shorter(text: String) -> String(len(α) <= len(text))
+  if text == ""
+    return "a"
+  return at(chars(text), 0)
+
+fn chosen(item: Item, words: List<String>) -> String(len(α) <= item.count && contains(words, α))
+  if len(words) > 5
+    return at(words, 5)
+  return item.name

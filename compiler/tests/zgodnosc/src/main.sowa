@@ -309,3 +309,12 @@ fn tight(n: Int) -> Int(α > n && α * 2000 > n)
 fn relay(text: String, n: Int) -> String
   example relay("abcd", 2) == "ab:4"
   example relay("abcd", -2) == "ab:4"
+
+fn shorter(text: String) -> String(len(α) <= len(text))
+  example shorter("ćma") == "ć"
+  example shorter("") == "wynik jest dłuższy od pustego tekstu, więc jest błąd"
+
+fn chosen(item: Item, words: List<String>) -> String(len(α) <= item.count && contains(words, α))
+  example chosen(Item(name: "ab", price: 1, count: 2, color: Red), ["ab"]) == "ab"
+  example chosen(Item(name: "ab", price: 1, count: 1, color: Red), ["ab"]) == "nazwa jest za długa, więc jest błąd"
+  example chosen(Item(name: "ab", price: 1, count: 2, color: Red), ["a"]) == "nazwy nie ma na liście, więc jest błąd"
