@@ -1824,14 +1824,12 @@ impl<'a> Gen<'a> {
 
     fn bin(&mut self, e: &Expr, op: &str, l: &Expr, r: &Expr, cx: &mut Cx) -> (String, Rt) {
         let (mut a, at) = self.ex(l, cx);
-        // Lewa zmienna czytana przez referencję, a prawa strona ją przenosi: najpierw wartość.
+        // Lewa strona czytana przez referencję, a prawa przenosi tę samą zmienną: najpierw wartość.
         let mut pre = String::new();
-        if let ExprKind::Ident(n) = &l.kind {
-            if moved_in(r, n, &self.moves) {
-                let t = cx.tmp();
-                let _ = write!(pre, "let {} = {}; ", t, a);
-                a = t;
-            }
+        if !matches!(at, Rt::Int | Rt::Bool) && self.taken_later(l, &[r]) {
+            let t = cx.tmp();
+            let _ = write!(pre, "let {} = {}; ", t, a);
+            a = t;
         }
         let (b, bt) = self.ex(r, cx);
         let (code, rt) = Self::bin_code(op, l, r, a.clone(), &at, b.clone(), &bt);
@@ -1941,12 +1939,15 @@ impl<'a> Gen<'a> {
         }
         let mut pre = String::new();
         let mut out = vec![(String::new(), Rt::Dyn); items.len()];
-        for x in args_order(items) {
-            let i = items.iter().position(|y| std::ptr::eq(*y, x)).unwrap();
+        let order = args_order(items);
+        for (j, x) in order.iter().enumerate() {
+            let i = items.iter().position(|y| std::ptr::eq(*y, *x)).unwrap();
             let t = cx.tmp();
             let (c, rt) = self.ex(x, cx);
-            if refs.get(i) == Some(&true) && !rt.dynamic() {
-                let _ = write!(pre, "let {} = {}; ", t, ref_arg(&c));
+            if refs.get(i) == Some(&true) && !rt.dynamic() && !self.taken_later(x, &order[j + 1..]) {
+                // Element listy, która sama jest wartością tymczasową, nie przeżyłby tego let.
+                let temp = c.strip_prefix("at_(&(").is_some_and(|c| !c.starts_with("*"));
+                let _ = write!(pre, "let {} = {}; ", t, if temp { by_ref(&c) } else { ref_arg(&c) });
                 out[i] = (format!("(*{})", t), rt);
                 continue;
             }
@@ -1954,6 +1955,15 @@ impl<'a> Gen<'a> {
             out[i] = (t, rt);
         }
         (pre, out)
+    }
+
+    // Czy któreś z późniejszych wyrażeń przenosi zmienną (albo jej pole) czytaną w e.
+    fn taken_later(&self, e: &Expr, later: &[&Expr]) -> bool {
+        expr_names(e).iter().any(|n| later.iter().any(|y| taken_in(y, n, &self.moves)))
+    }
+    fn any_taken_later(&self, items: &[&Expr]) -> bool {
+        let order = args_order(items);
+        (0..order.len()).any(|i| self.taken_later(order[i], &order[i + 1..]))
     }
 
     // Zmienna z typem przekazywana przez referencję nie musi być przenoszona.
@@ -2092,7 +2102,8 @@ impl<'a> Gen<'a> {
             let mut slots: Vec<Option<(String, Rt)>> = vec![None; d.params.len()];
             let mut i = 0;
             let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
-            let (pre, xs) = self.items_ref(&items, args.iter().any(|a| a.name.is_some()), &refs, cx);
+            let reorder = args.iter().any(|a| a.name.is_some()) || self.any_taken_later(&items);
+            let (pre, xs) = self.items_ref(&items, reorder, &refs, cx);
             for (a, x) in args.iter().zip(xs) {
                 match &a.name {
                     Some(n) => {
@@ -2120,7 +2131,7 @@ impl<'a> Gen<'a> {
                 } else {
                     let ty = self.ty_static(&p.ty);
                     let wh = q(&format!("{}: parametr {}", name, p.name));
-                    format!("from_v::<{}>(conform(&{}, {}, &Wh::S({}))?)?", pr.rs(), ty, coerce(c, &t, &Rt::Dyn), wh)
+                    format!("arg_v::<{}>(&{}, {}, &Wh::S({}))?", pr.rs(), ty, coerce(c, &t, &Rt::Dyn), wh)
                 };
                 a.push(if brw.get(k) == Some(&true) { ref_arg(&arg) } else { arg });
             }
@@ -2170,7 +2181,7 @@ impl<'a> Gen<'a> {
         }
         if let Some((arity, _)) = builtin_fn(name) {
             let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
-            let (pre, xs) = self.items(&items, false, cx);
+            let (pre, xs) = self.items(&items, self.any_taken_later(&items), cx);
             if xs.len() == arity {
                 let tys: Vec<&Rt> = xs.iter().map(|(_, t)| t).collect();
                 let c = |k: usize| xs[k].0.clone();

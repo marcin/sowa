@@ -242,3 +242,15 @@ fn same_item(a: Item, b: Item) -> String
 
 fn glue(name: String) -> String
   example glue("ą") == "ą:0,ą:2"
+
+fn reuse(item: Item, order: Order) -> List<String>
+  example reuse(Item(name: "ab", price: 1, count: 1, color: Red), Order(code: "AA-1", items: [Item(name: "x", price: 1, count: 1, color: Red), Item(name: "z", price: 1, count: 2, color: Red)], total: 1, note: "")) == ["abab", "y:1", "z", "tak", "tak"]
+
+fn half(n: Int) -> Int | Fault
+  example half(7) == 3
+  example half(0) == TooSmall
+
+fn gap(n: Int) -> Int | Fault
+  example gap(5) == 1
+  example gap(50) == 1
+  example gap(0) == TooSmall

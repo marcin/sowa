@@ -362,3 +362,46 @@ fn glue(name: String) -> String
 
 fn count_words(name: String, words: List<String>) -> String
   return name + ":" + to_string(len(words))
+
+// Pole rekordu czytane i zaraz potem oddane dalej w tym samym wyrażeniu.
+fn reuse(item: Item, order: Order) -> List<String>
+  a = item with count: 1
+  b = item with count: 2
+  c = order with note: "c"
+  d = item with count: 4
+  e = item with count: 5
+  word = "y"
+  return [
+    a.name + mark(a.name, ""),
+    count_words(word, at([[b.name]], 0)),
+    at(c.items, last_index(c.items)).name,
+    yes(d.name == mark(d.name, "")),
+    yes(contains(e.name, mark(e.name, "")))
+  ]
+
+fn mark(text: String, sep: String) -> String
+  if sep == ""
+    return text
+  return text + sep + text
+
+fn last_index(items: List<Item>) -> Int
+  var rest = items
+  rest = rest + items.filter(i => i.count > 100)
+  return len(rest) - 1
+
+fn yes(ok: Bool) -> String
+  if ok
+    return "tak"
+  return "nie"
+
+fn half(n: Int) -> Int | Fault
+  if n < 1
+    return TooSmall
+  return n / 2
+
+// Oba parametry są złe, więc komunikat dotyczy pierwszego.
+fn gap(n: Int) -> Int | Fault
+  return width(n, try half(n))
+
+fn width(low: Small, high: Big) -> Int
+  return high - low

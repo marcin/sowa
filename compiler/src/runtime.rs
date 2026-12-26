@@ -3745,6 +3745,14 @@ pub fn to_v<T: Val>(x: T) -> V {
 pub fn from_v<T: Val>(v: V) -> Result<T, Ctl> {
     T::fv(v)
 }
+// Wartość dynamiczna jako argument typu X. Warunki parametrów sprawdza po kolei sama funkcja,
+// więc conform opisuje tu tylko wartość o innym kształcie.
+pub fn arg_v<X: Val>(t: &T, v: V, wh: &Wh) -> Result<X, Ctl> {
+    match X::fv(v.clone()) {
+        Ok(x) => Ok(x),
+        Err(_) => X::fv(conform(t, v, wh)?),
+    }
+}
 pub fn fget(o: &Obj, k: &str) -> V {
     o.get(k).cloned().unwrap_or(V::Unit)
 }
