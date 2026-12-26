@@ -170,6 +170,15 @@ fn ref_arg(code: &str) -> String {
     }
 }
 
+// Czy kod wyrażenia e przenosi zmienną `x` albo jej pole `x.f`, a nie kopiuje.
+fn taken(e: &Expr, code: &str) -> bool {
+    match &e.kind {
+        ExprKind::Ident(n) => code == v(n),
+        ExprKind::Field { obj, name } => matches!(&obj.kind, ExprKind::Ident(n) if code == format!("{}.f_{}", v(n), ident(name))),
+        _ => false,
+    }
+}
+
 // Tekst jako &str: literał wprost, reszta przez referencję.
 fn str_ref(e: &Expr, code: &str) -> String {
     if let ExprKind::Str(s) = &e.kind {
@@ -2197,8 +2206,8 @@ impl<'a> Gen<'a> {
         let dyn2 = |a: String, b: String| (coerce(a, &at, &Rt::Dyn), coerce(b, &bt, &Rt::Dyn));
         let (code, rt) = match op {
             "+" => match (&at, &bt) {
-                // `tekst + ...`, gdy to ostatni odczyt zmiennej: dopisanie w jej buforze.
-                (Rt::Str, Rt::Str) if matches!(&l.kind, ExprKind::Ident(n) if a == v(n)) => {
+                // `tekst + ...`, gdy to ostatni odczyt zmiennej albo pola: dopisanie w jej buforze.
+                (Rt::Str, Rt::Str) if taken(l, &a) => {
                     (format!("sadd({}, &[{}])", a, str_ref(r, &b)), Rt::Str)
                 }
                 (Rt::Str, Rt::Str) if a.starts_with("sadd(") && a.ends_with("])") => {
