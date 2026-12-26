@@ -222,3 +222,41 @@ fn pasted(text: String, from: Int, to: Int) -> List<String>
     twice = twice + at(cells, k)
     k = k + 1
   return [plain, marked, twice]
+
+fn wrong_skips(most: Int) -> Int
+  var wrong = 0
+  var length = 1
+  while length <= most
+    if contains(pad_left("", length, "a"), ",")
+      wrong = wrong + 1
+    var place = 0
+    while place < length
+      text = pad_left("", place, "a") + "," + pad_left("", length - place - 1, "a")
+      cells = chars(text)
+      var start = 0
+      while start <= place
+        if comma_from(cells, start) != place || letters_end(cells, start) != place
+          wrong = wrong + 1
+        start = start + 1
+      if comma_from(cells, start) != length || letters_end(cells, start) != length || not contains(text, ",")
+        wrong = wrong + 1
+      if len(chars(join(split(text, ","), "ż"))) != length
+        wrong = wrong + 1
+      place = place + 1
+    length = length + 1
+  return wrong
+
+fn comma_from(cells: List<String>, start: Int) -> Int
+  var i = start
+  while i < len(cells) && at(cells, i) != ","
+    i = i + 1
+  return i
+
+fn letters_end(cells: List<String>, start: Int) -> Int
+  var i = start
+  while i < len(cells) && is_low_letter(at(cells, i))
+    i = i + 1
+  return i
+
+fn is_low_letter(c: String) -> Bool
+  return c >= "a" && c <= "z"

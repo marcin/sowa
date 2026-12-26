@@ -156,3 +156,7 @@ fn pasted(text: String, from: Int, to: Int) -> List<String>
   example pasted("dwadzieścia i więcej znaków w jednym napisie", 3, 40) == ["dzieścia i więcej znaków w jednym nap", "= dzieścia i więcej znaków w jednym nap", "dzieścia i więcej znaków w jednym napdzieścia i więcej znaków w jednym nap"]
   example pasted("abc", 1, 9) == []
   example pasted("abc", 0 - 1, 2) == []
+
+fn wrong_skips(most: Int) -> Int
+  desc Ile razy szukanie znaku w tekstach o długości do most pomyliło jego miejsce.
+  example wrong_skips(36) == 0

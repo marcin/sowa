@@ -6522,30 +6522,29 @@ pub fn skip_(xs: &Strs, mut i: i64, mut f: impl FnMut(Str) -> Result<bool, Ctl>)
     }
     Ok(i)
 }
-// To samo dla f, które zależy tylko od znaku: wyniki dla znaków ASCII są zapamiętane (0 to jeszcze nieznany).
-pub type Table = [core::sync::atomic::AtomicU8; 128];
+// To samo dla f, które zależy tylko od znaku: znaki ASCII, dla których f już coś zwróciło, są w dwóch zbiorach.
+pub struct Table {
+    yes: [core::sync::atomic::AtomicU64; 2],
+    no: [core::sync::atomic::AtomicU64; 2],
+}
 pub const fn table() -> Table {
-    [const { core::sync::atomic::AtomicU8::new(0) }; 128]
+    const NONE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+    Table { yes: [NONE; 2], no: [NONE; 2] }
 }
 pub fn skip_ascii(xs: &Strs, i: i64, known: &Table, f: fn(Str) -> Result<bool, Ctl>) -> Result<i64, Ctl> {
     use core::sync::atomic::Ordering::Relaxed;
     let (Strs::A(t), 0..) = (xs, i) else { return skip_(xs, i, f) };
-    let mut rest = t.as_bytes().get(i as usize..).unwrap_or(&[]).iter();
-    while let Some(b) = rest.next() {
-        let k = &known[*b as usize];
-        let yes = match k.load(Relaxed) {
-            0 => {
-                let yes = f(Str::byte(*b))?;
-                k.store(1 + yes as u8, Relaxed);
-                yes
-            }
-            x => x == 2,
-        };
-        if !yes {
-            return Ok(t.len() as i64 - rest.len() as i64 - 1);
+    let mut i = i as usize;
+    loop {
+        i = scan(t, i, &In([known.yes[0].load(Relaxed), known.yes[1].load(Relaxed)]));
+        let Some(b) = t.as_bytes().get(i) else { return Ok(i as i64) };
+        let (word, bit) = spot(*b);
+        if known.no[word].load(Relaxed) & bit != 0 {
+            return Ok(i as i64);
         }
+        let set = if f(Str::byte(*b))? { &known.yes } else { &known.no };
+        set[word].fetch_or(bit, Relaxed);
     }
-    Ok(i.max(t.len() as i64))
 }
 // Czy lista ma taki napis.
 pub fn shas(xs: &Strs, x: &str) -> bool {
@@ -6609,51 +6608,113 @@ fn join_n<'a>(xs: impl Iterator<Item = &'a str>, sep: &str, n: usize) -> Str {
         Str::heap(b, 0, n)
     }
 }
-// Same znaki ASCII. Kawałki po 32 bajty rustc zamienia na działania na wektorach.
-fn ascii(h: &[u8]) -> bool {
-    let all = |c: &[u8]| c.iter().fold(0, |x, y| x | y) < 128;
-    let mut c = h.chunks_exact(32);
-    c.all(|c| all(&c[..32])) && all(c.remainder())
+// Szukanie pierwszego bajtu, który nie spełnia warunku: na aarch64 po 16 bajtów naraz, gdzie indziej po jednym.
+trait Kind {
+    fn one(&self, b: u8) -> bool;
+    #[cfg(target_arch = "aarch64")]
+    unsafe fn wide(&self, x: core::arch::aarch64::uint8x16_t) -> core::arch::aarch64::uint8x16_t;
 }
-// Najniższy ustawiony bit wskazuje pierwszy bajt w równy x; 0, gdy takiego nie ma.
+// Znaki ze zbioru. Bajt numer l zbioru to znaki, których młodsze 4 bity to l, a jego bit numer h to starsze 3 bity.
+struct In([u64; 2]);
+struct Not(u8);
+struct Low;
+fn spot(b: u8) -> (usize, u64) {
+    (b as usize >> 3 & 1, 1 << ((b & 7) * 8 + (b >> 4 & 7)))
+}
+impl Kind for In {
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        let (word, bit) = spot(b);
+        b < 128 && self.0[word] & bit != 0
+    }
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    unsafe fn wide(&self, x: core::arch::aarch64::uint8x16_t) -> core::arch::aarch64::uint8x16_t {
+        use core::arch::aarch64::*;
+        let set = vcombine_u8(vcreate_u8(self.0[0]), vcreate_u8(self.0[1]));
+        let bits = vcombine_u8(vcreate_u8(0x8040_2010_0804_0201), vcreate_u8(0));
+        vtstq_u8(vqtbl1q_u8(set, vandq_u8(x, vdupq_n_u8(15))), vqtbl1q_u8(bits, vshrq_n_u8::<4>(x)))
+    }
+}
+impl Kind for Not {
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        b != self.0
+    }
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    unsafe fn wide(&self, x: core::arch::aarch64::uint8x16_t) -> core::arch::aarch64::uint8x16_t {
+        use core::arch::aarch64::*;
+        vmvnq_u8(vceqq_u8(x, vdupq_n_u8(self.0)))
+    }
+}
+impl Kind for Low {
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        b < 128
+    }
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    unsafe fn wide(&self, x: core::arch::aarch64::uint8x16_t) -> core::arch::aarch64::uint8x16_t {
+        use core::arch::aarch64::*;
+        vcltq_u8(x, vdupq_n_u8(128))
+    }
+}
+// Numer pierwszego od i bajtu tekstu, który nie spełnia warunku, albo długość tekstu.
 #[inline(always)]
-fn hit(w: u64, x: u8) -> u64 {
-    const L: u64 = 0x0101_0101_0101_0101;
-    const H: u64 = 0x8080_8080_8080_8080;
-    let w = w ^ (x as u64 * L);
-    w.wrapping_sub(L) & !w & H
-}
-// contains(t, x) dla jednego znaku ASCII innego niż \0, bo zerami są dopełnione krótkie teksty.
-#[inline]
-pub fn has_byte(t: &Str, x: u8) -> bool {
-    if t.t as u8 >= 16 {
-        return has_byte_long(t.as_str().as_bytes(), x);
+fn scan(t: &Str, i: usize, k: &impl Kind) -> usize {
+    #[cfg(target_arch = "aarch64")]
+    if t.t as u8 <= 15 {
+        let n = t.t as u8 as usize;
+        // SAFETY: krótki tekst leży w samej wartości, która ma 16 bajtów.
+        let bad = unsafe { misses(t as *const Str as *const u8, k) } | u64::MAX << (4 * n);
+        return if i < n { i + (bad >> (4 * i)).trailing_zeros() as usize / 4 } else { i };
     }
-    let [a, b] = t.key();
-    // Najwyższy bajt b to długość, a nie znak.
-    hit(a, x) | hit(b | 0xff << 56, x) != 0
+    scan_bytes(t.as_str().as_bytes(), i, k)
 }
-#[inline(never)]
-fn has_byte_long(h: &[u8], x: u8) -> bool {
-    let has = |c: &[u8]| c.iter().fold(false, |y, z| y | (*z == x));
-    let mut c = h.chunks_exact(32);
-    c.any(|c| has(&c[..32])) || has(c.remainder())
-}
-// Pierwszy bajt x w h od pozycji i albo h.len(), po 16 bajtów naraz.
-#[inline]
-pub fn find_byte(h: &[u8], mut i: usize, x: u8) -> usize {
-    let hit = |i: usize| hit(u64::from_le_bytes(h[i..i + 8].try_into().unwrap()), x);
-    while i + 16 <= h.len() {
-        let (a, b) = (hit(i), hit(i + 8));
-        if a | b != 0 {
-            return i + if a != 0 { a.trailing_zeros() as usize / 8 } else { 8 + b.trailing_zeros() as usize / 8 };
+#[inline(always)]
+fn scan_bytes(h: &[u8], mut i: usize, k: &impl Kind) -> usize {
+    #[cfg(target_arch = "aarch64")]
+    if h.len() >= 16 {
+        // Ostatni odczyt zachodzi na poprzedni, więc żaden nie wychodzi za koniec.
+        let last = h.len() - 16;
+        while i < last {
+            // SAFETY: i + 16 <= h.len().
+            let bad = unsafe { misses(h.as_ptr().add(i), k) };
+            if bad != 0 {
+                return i + bad.trailing_zeros() as usize / 4;
+            }
+            i += 16;
         }
-        i += 16;
+        if i >= h.len() {
+            return i;
+        }
+        // SAFETY: last + 16 == h.len().
+        let bad = unsafe { misses(h.as_ptr().add(last), k) } >> (4 * (i - last));
+        return if bad != 0 { i + bad.trailing_zeros() as usize / 4 } else { h.len() };
     }
-    while i < h.len() && h[i] != x {
+    while i < h.len() && k.one(h[i]) {
         i += 1;
     }
     i
+}
+// Po 4 bity na każdy z 16 bajtów od p: jedynki, gdy bajt nie spełnia warunku.
+#[cfg(target_arch = "aarch64")]
+#[inline(always)]
+unsafe fn misses(p: *const u8, k: &impl Kind) -> u64 {
+    use core::arch::aarch64::*;
+    let x = k.wide(vld1q_u8(p));
+    !vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(x))))
+}
+// contains(t, x) dla jednego znaku ASCII.
+#[inline]
+pub fn has_byte(t: &Str, x: u8) -> bool {
+    scan(t, 0, &Not(x)) < t.len()
+}
+// Pierwszy bajt x w h od pozycji i albo h.len().
+#[inline]
+pub fn find_byte(h: &[u8], i: usize, x: u8) -> usize {
+    scan_bytes(h, i, &Not(x))
 }
 pub fn str_contains(t: &str, part: &str) -> bool {
     match part.as_bytes() {
@@ -6734,7 +6795,7 @@ pub fn split_(t: &Str, p: &str) -> Strs {
     Strs::P(Rc::new(Parts { t: t.clone(), gap: p.len(), pos }))
 }
 pub fn chars_(t: &Str) -> Strs {
-    if ascii(t.as_bytes()) {
+    if scan(t, 0, &Low) == t.len() {
         return Strs::A(t.clone());
     }
     let (b, n) = (t.as_bytes(), t.len());
