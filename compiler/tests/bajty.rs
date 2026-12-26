@@ -95,6 +95,11 @@ fn sumy_kontrolne_i_dzialania_na_bitach() {
         let o = both(&p, &["do", x]);
         assert_eq!((o.text().as_str(), o.stderr.as_str(), o.code), (&*format!("{}\n", want), "", Some(0)), "{}", x);
     }
+    // Każdy nowy element liczy się z poprzedniego. Z kopią listy przy każdym kroku trwałoby to minuty.
+    let start = std::time::Instant::now();
+    let o = both(&p, &["do", "long|400000"]);
+    assert_eq!((o.text().as_str(), o.code), ("570734 129 400001\n", Some(0)), "{}", o.stderr);
+    assert!(start.elapsed().as_secs() < 60, "za wolno: {:?}", start.elapsed());
     // Błędy programu.
     for (x, want) in [
         ("bit_and|-1|3", bits("bit_and", "-1", "3")),

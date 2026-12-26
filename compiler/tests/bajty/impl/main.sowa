@@ -32,11 +32,22 @@ fn run(words: List<String>) -> String
     ["len", xs] => return to_string(len(list(xs)))
     ["same", a, b] => return to_string(list(a) == list(b))
     ["join", a, b] => return show(list(a) + list(b))
+    ["long", n] => return long(num(n))
     ["text", xs] =>
       match to_text(list(xs))
         String t => return "tekst " + t
         NotText => return "NotText"
     _ => return "nieznane działanie"
+
+fn long(n: Int) -> String
+  var w = [1]
+  var b = bytes([1])
+  var i = 0
+  while i < n
+    w = w + [(at(w, i) * 3 + 1) % 1000003]
+    b = b + bytes([(at(b, i) * 5 + 1) % 256])
+    i = i + 1
+  return to_string(at(w, n)) + " " + to_string(at(b, n)) + " " + to_string(len(b))
 
 fn growing(n: Int) -> List<List<Int>>
   var w = [1]

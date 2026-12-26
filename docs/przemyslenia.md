@@ -257,7 +257,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - zapis bez wyniku: pełny dysk wyszedłby dopiero przy odczycie. `sowa check` nie pozwala pominąć wyniku zapisu,
   - domyślny `dir = "."`: człowiek ma widzieć w `sowa.toml`, do czego program ma dostęp.
 
-  Znane ograniczenia: zapis przerwany w połowie zostawia część pliku, granica `dir` nie chroni przed innym programem, który w tej samej chwili podmienia dowiązanie, a na macOS `A.txt` i `a.txt` to zwykle ten sam plik (w `memory` i na Linuksie dwa różne).
+  Znane ograniczenia: zapis przerwany w połowie zostawia część pliku, granica `dir` nie chroni przed innym programem, który w tej samej chwili podmienia dowiązanie, a na macOS `A.txt` i `a.txt` to zwykle ten sam plik (w `memory` i na Linuksie dwa różne). Nazwę pliku spoza UTF-8, możliwą na Linuksie, `list` pokazuje ze znakiem `�`, więc takiego pliku nie da się otworzyć.
 - **`Bytes` i funkcje na bitach (2026-12-26).** Odrzucone:
   - operatory `&`, `|`, `^`, `<<`, `>>`: `&` obok `&&` łatwo pomylić, a ich pierwszeństwo mało kto pamięta. `bit_and(a, b)` czyta się bez tej wiedzy, a potrzebne jest rzadko,
   - `bit_not` i gotowy obrót bitów: wynik zależy od szerokości liczby, której `Int` nie ma. Obrót 32-bitowy to dwie linie ([zalozenia.md](zalozenia.md#bajty-i-bity-bytes)),

@@ -316,7 +316,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 
 - **`FileError` to `NoFile | FileRefused`.** `NoFile`: nie ma takiego pliku. `FileRefused`: każda inna przeszkoda, np. brak praw, katalog zamiast pliku albo ścieżka poza `dir`.
 - **`Files` widzi tylko katalog `dir`.** Ścieżki liczą się od niego. `..`, ścieżka bezwzględna i dowiązanie nie wyjdą poza ten katalog. `.`, `..` i ukośnik na końcu znikają ze ścieżki przed otwarciem pliku: `a/../b.txt` i `b.txt/` to `b.txt`. Względny `dir` liczy się od katalogu projektu, a gdy zbudowany program uruchamia się ręcznie, od katalogu bieżącego.
-- **Pętla czyta po jednym wierszu.** `for line in try files.lines(path)` i `for line in terminal.lines()` nie wczytują całości, więc plik może być większy niż pamięć. Każde inne użycie `lines` daje zwykłą listę.
+- **Pętla czyta po jednym wierszu.** `for line in try files.lines(path)` i `for line in terminal.lines()` nie wczytują całości, więc plik może być większy niż pamięć. Gdy program w trakcie pętli zmieni ten plik, pętla i tak przejdzie po wierszach z chwili, w której się zaczęła. Każde inne użycie `lines` daje zwykłą listę.
 - **`remove` usuwa pliki, a nie katalogi.** Z dowiązania usuwa samo dowiązanie, a jego cel zostaje. `list` pokazuje dowiązanie do katalogu bez `/`, więc przejście po podkatalogach zawsze się kończy.
 - **Wyniku zapisu nie można pominąć.** `files.write(…)` bez `try` albo `match` to błąd kompilacji, bo program nie zauważyłby pełnego dysku.
 - **Tekst to UTF-8.** Plik w innym kodowaniu daje w `read` wariant `NotText`, a w `lines` i na wejściu programu błąd programu. Inne dane czyta się przez `read_bytes`.
