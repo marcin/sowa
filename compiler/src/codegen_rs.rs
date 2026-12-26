@@ -184,7 +184,7 @@ fn str_cmp(op: &str, l: &Expr, a: &str, r: &Expr, b: &str) -> String {
     let neg = if op == "!=" { "!" } else { "" };
     let short = |e: &Expr| matches!(&e.kind, ExprKind::Str(s) if s.len() < 16);
     let sat = |c: &str| Some(c.strip_prefix("sat(")?.strip_suffix(")?")?.to_string());
-    for (e, x, y) in [(r, a, b), (l, b, a)] {
+    for (e, x) in [(r, a), (l, b)] {
         if let (true, ExprKind::Str(s), Some(inner)) = (eq, &e.kind, sat(x)) {
             return format!("{}sat_is({}, {})?", neg, inner, q(s));
         }
@@ -192,7 +192,6 @@ fn str_cmp(op: &str, l: &Expr, a: &str, r: &Expr, b: &str) -> String {
             let ExprKind::Str(s) = &e.kind else { continue };
             return format!("(({}).key() {} const {{ key_of({}) }})", by_ref(x), op, q(s));
         }
-        let _ = y;
     }
     if eq || !(short(l) || short(r)) {
         let side = |e: &Expr, c: &str| if matches!(e.kind, ExprKind::Str(_)) { format!("&{}", c) } else { by_ref(c) };
