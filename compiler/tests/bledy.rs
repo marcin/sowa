@@ -936,3 +936,46 @@ fn wiersze(files: Files) -> Int
 "#,
     );
 }
+
+#[test]
+fn files_w_sowa_toml_potrzebuje_dir() {
+    let main_impl = format!("{}  terminal.write(\"\")\n", MAIN);
+    // Wiersze 9 i 13 sowa.toml to wpisy `files` w [resources] i [resources.test].
+    let cases: [(&str, &str, &str, &[&str]); 2] = [
+        (
+            "brak",
+            r#"{ type = "Files" }"#,
+            r#"{ type = "Files", dir = "memory" }"#,
+            &["sowa.toml:9: [resources] files: brakuje dir"],
+        ),
+        (
+            "nie-tekst",
+            r#"{ type = "Files", dir = 1 }"#,
+            r#"{ type = "Files" }"#,
+            &[
+                "sowa.toml:9: [resources] files: dir musi być tekstem",
+                "sowa.toml:13: [resources.test] files: brakuje dir",
+            ],
+        ),
+    ];
+    for (name, res, test, want) in cases {
+        let toml = TOML
+            .replace(r#"files = { type = "Files", dir = "." }"#, &format!("files = {}", res))
+            .replace(r#"files = { type = "Files", dir = "memory" }"#, &format!("files = {}", test));
+        let dir = files(
+            &format!("dir-{}", name),
+            &[
+                ("sowa.toml", toml.as_str()),
+                ("src/main.sowa", MAIN),
+                ("impl/main.sowa", main_impl.as_str()),
+                ("docs/README.md", "# T\n"),
+            ],
+        );
+        let out = sowa(&dir, &["check"], b"");
+        let errors: Vec<&str> = out.stderr.lines().filter_map(|l| l.strip_prefix("błąd: ")).collect();
+        assert_eq!(errors.len(), want.len(), "{}: {}", name, out.stderr);
+        assert!(want.iter().all(|w| errors.iter().any(|e| e.starts_with(w))), "{}: {}", name, out.stderr);
+        assert_eq!(out.code, Some(1), "{}: {}", name, out.stderr);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

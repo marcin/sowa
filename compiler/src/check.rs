@@ -450,6 +450,20 @@ impl<'a> Ck<'a> {
                 }
             }
         }
+        // Files potrzebuje katalogu z plikami, także w testach.
+        for (sec, example) in [("resources", "."), ("resources.test", "memory")] {
+            for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
+                if e.value.str("type") != Some("Files") {
+                    continue;
+                }
+                let msg = match e.value.get("dir") {
+                    Some(Value::Str(_)) => continue,
+                    Some(_) => "dir musi być tekstem",
+                    None => "brakuje dir, czyli katalogu z plikami",
+                };
+                self.err("sowa.toml", e.line, format!("[{}] {}: {}, np. dir = \"{}\"", sec, e.key, msg, example));
+            }
+        }
         // Atrapy HTTP: czysta funkcja (HttpRequest) -> HttpResponse, pod opieką CODEOWNERS.
         let entries = self.p.toml.get("resources.test").cloned().unwrap_or_default();
         for e in entries {
