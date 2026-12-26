@@ -16,7 +16,7 @@ const RUNTIME: &str = include_str!("runtime.rs");
 const LIB: &str = "sowa_rt";
 
 // Początek programu z runtime jako biblioteką. Nazwy z `use` w runtime.rs nie są publiczne.
-const HEAD: &str = "#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types)]
+const HEAD: &str = "#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
 extern crate sowa_rt;
 use sowa_rt::*;
 use std::cell::{Cell, RefCell};

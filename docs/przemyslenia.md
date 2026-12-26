@@ -433,5 +433,6 @@ Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
   - `Terminal` z `read()`, `write(text)`, `exit(code)`: czy kod wyjścia ma raczej wynikać z wyniku `main`?
   - wbudowane `at`, `join`, `split`, `chars`, `char`: nazwy i czy `at` poza listą to błąd programu, czy `Option`?
   - pauza (`clock.sleep(ms)`?), żeby tempo animacji ustawiać w Sowie.
+- **Przypisanie w lambdzie do `var` spoza niej** zmienia dziś tylko kopię w lambdzie, a zmienna na zewnątrz zostaje bez zmian. Z kodu tego nie widać. Propozycja: błąd w `sowa check`.
 - **Komentarze:** `//` czy `--`? (Nie `#`.)
 - **Rozszerzenie plików:** `.sowa`.

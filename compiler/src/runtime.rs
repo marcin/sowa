@@ -9,7 +9,7 @@
 //
 // Wartości: Int to i64 w zakresie ±(2⁵³-1) jak w JS, Money to i128 ze skalą 10²⁰ (jak Dec w JS),
 // rekord i wariant to nazwa i pola w kolejności z definicji typu.
-#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types)]
+#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -225,18 +225,29 @@ fn dec_text(m: i128, min: usize, max: Option<i64>) -> String {
 }
 
 pub fn add(a: V, b: V) -> R {
+    // Lista, której nikt inny nie trzyma, rośnie w miejscu. Bez tego pętla
+    // `lista = lista + nowe` kopiowałaby ją przy każdym obrocie.
+    let (a, b) = match (a, b) {
+        (V::List(mut x), V::List(y)) => {
+            match Rc::get_mut(&mut x) {
+                Some(o) => o.extend(y.iter().cloned()),
+                None => {
+                    let mut o = Vec::with_capacity(x.len() + y.len());
+                    o.extend(x.iter().cloned());
+                    o.extend(y.iter().cloned());
+                    x = Rc::new(o);
+                }
+            }
+            return Ok(V::List(x));
+        }
+        other => other,
+    };
     match (&a, &b) {
         (V::Str(x), V::Str(y)) => {
             let mut o = String::with_capacity(x.len() + y.len());
             o.push_str(x);
             o.push_str(y);
             Ok(V::Str(Rc::from(o)))
-        }
-        (V::List(x), V::List(y)) => {
-            let mut o = Vec::with_capacity(x.len() + y.len());
-            o.extend(x.iter().cloned());
-            o.extend(y.iter().cloned());
-            Ok(list(o))
         }
         (V::Int(x), V::Int(y)) => int(x.checked_add(*y)),
         _ if isnum(&a) && isnum(&b) => match dm(&a)?.checked_add(dm(&b)?) {
@@ -1004,6 +1015,9 @@ pub fn field_ref(o: &V, name: &str) -> R {
     }
 }
 
+pub fn isrec(v: &V, n: &str) -> bool {
+    matches!(v, V::Rec(o) if o.n == n)
+}
 pub fn isv(v: &V, n: &str) -> bool {
     matches!(v, V::Var(o) if o.n == n)
 }
@@ -3197,13 +3211,37 @@ pub fn res(r: &Res, n: &str) -> R {
     r.0.iter().find(|(k, _)| *k == n).map_or(Ok(V::Unit), |(_, sp)| mkres(sp))
 }
 
+// Nazwa i typ i-tego parametru property, gdy wcześniejsze mają już wartości. None za ostatnim.
+pub type Gens = &'static dyn Fn(usize, &[V]) -> Option<(&'static str, T)>;
+
+// Wartości parametrów jednego przypadku. Dla `hi: Int(α > lo)` pechowe lo może nie zostawić miejsca
+// na hi, więc wtedy losujemy od pierwszego parametru.
+fn gen_case(gens: Gens, g: &mut Rng, vals: &mut Vec<(&'static str, V)>, p: &mut Vec<V>) -> Result<(), Ctl> {
+    let mut tries = 0;
+    while let Some((n, d)) = gens(p.len(), p) {
+        match gen_val(&d, g, 0) {
+            Ok(x) => {
+                vals.push((n, x.clone()));
+                p.push(x);
+            }
+            Err(_) if !p.is_empty() && tries < 20 => {
+                tries += 1;
+                vals.clear();
+                p.clear();
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 pub struct Test {
     pub kind: &'static str,
     pub fname: &'static str,
     pub file: &'static str,
     pub line: usize,
     pub src: &'static str,
-    pub gens: Option<&'static dyn Fn() -> Vec<(&'static str, T)>>,
+    pub gens: Option<Gens>,
     pub run: &'static dyn Fn(&Res, &[V]) -> R,
 }
 
@@ -3213,6 +3251,14 @@ fn explain(e: &Ctl) -> String {
         Ctl::Ret(v) => format!("try: wynik to błąd {}", show(v)),
         Ctl::Type(m) => format!("błąd programu: {}", m),
         Ctl::Db(m) => format!("błąd: SQLiteError: {}", m),
+    }
+}
+
+// Stos taki jak w `sowa run`: rekurencja, która tam działa, działa też tutaj. System przydziela
+// pamięć stosu dopiero przy użyciu.
+pub fn on_stack(go: impl FnOnce() + Send + 'static) {
+    if std::thread::Builder::new().stack_size(512 << 20).spawn(go).unwrap().join().is_err() {
+        std::process::exit(101);
     }
 }
 
@@ -3246,11 +3292,8 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
             while i < 100 && ok {
                 let mut vals: Vec<(&'static str, V)> = vec![];
                 let r = (|| {
-                    for (n, d) in gens() {
-                        let x = gen_val(&d, &mut g, 0)?;
-                        vals.push((n, x));
-                    }
-                    let p: Vec<V> = vals.iter().map(|(_, v)| v.clone()).collect();
+                    let mut p = vec![];
+                    gen_case(gens, &mut g, &mut vals, &mut p)?;
                     (t.run)(&Res(&spec), &p)
                 })();
                 if let Err(e) = r {

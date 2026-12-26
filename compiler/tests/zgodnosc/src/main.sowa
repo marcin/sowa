@@ -4,6 +4,7 @@ type Num = Small | Big
 type Name = String(len(trim(α)) > 0)
 type Code = String(matches(α, "^[A-Z]{2}-[0-9]+$"))
 type Price = Money(α > 0)
+type Ratio = Int(10 / α > 1)
 type Color = Red | Green | Blue
 type Shape = Dot | Circle(radius: Int) | Box(size: Num, name: String) | Many(items: List<Num>)
 type Tree = Leaf | Node(left: Tree, value: Int, right: Tree)
@@ -31,7 +32,7 @@ fn ints(a: Int, b: Int) -> Int
   example ints(7, 2) == 3
   example ints(0 - 7, 2) == 0
   example ints(7, 0) == 0
-  example ints(9223372036854775807, 1) == 0
+  example ints(9007199254740991, 1) == 0
   property ints(a, 1) == a + a
 
 fn money(a: Money, b: Money) -> Money
@@ -204,3 +205,27 @@ fn lambda_exit(xs: List<Int>) -> List<Int> | Fault
 fn swap(o: Order) -> List<Order>
   property at(swap(o), 0).note == o.note + "12"
   property at(swap(o), 2) == at(swap(o), 1)
+
+fn ratio(x: Ratio) -> Int
+  example ratio(2) == 5
+  example ratio(0) == 1
+
+fn span(lo: Int, hi: Int(α > lo), mid: Int(α >= lo && α <= hi)) -> Int(α > 0)
+  example span(1, 3, 2) == 2
+  example span(3, 3, 3) == 0
+  property span(lo, hi, mid) >= mid - lo
+
+fn after(cells: List<String>, start: Int(α >= 0)) -> Int(α > start)
+  example after(["a", "b", "b"], 0) == 1
+
+fn walk_cells(text: String) -> List<String>
+  example walk_cells("abbc") == ["a", "b", "b", "c"]
+
+fn outside(xs: List<Int>) -> String
+  example outside([1, 2]) == "a4"
+
+fn depth(n: Int(α >= 0)) -> Int
+  example depth(100000) == 100000
+
+fn payload(answers: List<Answer>) -> Int
+  example payload([Answer(id: 3, text: "x")]) == 4
