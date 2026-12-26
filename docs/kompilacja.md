@@ -104,6 +104,7 @@ Wnioski:
 - **Cranelift z `-O`** kompiluje 3,5–5,5 razy szybciej niż LLVM z `-O`. Program jest ok. 5 razy wolniejszy niż z LLVM, ale nadal ok. 10 razy szybszy niż w Bunie. Pętla w fakturownia_web spada z 6,4 s do 1,3 s.
 - **Bez optymalizacji Cranelift nie pomaga.** LLVM `-O0` kompiluje prawie tak samo szybko jak Cranelift `-O0`. Przy `-O0` czas zajmuje front rustc, czyli sprawdzanie typów i borrow checker, a nie generowanie kodu. Ten front zostaje przy każdym ustawieniu, więc przy jednym pliku pętla nie zejdzie poniżej ok. 0,5–0,8 s. Osobny runtime obniża tę granicę, bo front sprawdza wtedy tylko wygenerowany kod.
 - **`codegen-units=1`** wydłuża kompilację o 15–20%, a przyspiesza program o 1–2%. Przy wydaniu to się opłaca, przy testach nie.
+- **Jedna ogromna funkcja kosztuje więcej niż wszystkie ustawienia.** W [examples/bmd](../examples/bmd/) `match` z 2125 nazwami znaków zajmował 5,5 z 12,7 s budowania. Dlatego długi `match` z napisu na napis (od 16 gałęzi `"a" => return "b"`) generator zamienia na tablicę. Czas spadł do 6,0 s.
 - **Wada Cranelift:** działa tylko z nocnym rustc i komponentem `rustc-codegen-cranelift-preview`. Stabilny Rust z Homebrew go nie ma.
 
 ## Inne możliwe cele

@@ -1,0 +1,28 @@
+desc Wiersze tabel: podział na komórki i wyrównanie kolumn.
+why zalozenia.md#tabele
+
+type Header
+  desc Nagłówek tabeli. Wyrównanie w komórkach to wyrównanie całych kolumn.
+
+  cells: List<Cell>
+
+fn read_header(line: String, separator: String) -> Header | Missing
+  desc Nagłówek z linii tekstu i linii `|---|:-:|` pod nią. Obie muszą mieć tyle samo kolumn.
+
+  example read_header("a | b", "--|:-:")
+    == Header(cells: [Cell(align: NoAlign, text: "a"), Cell(align: AlignCenter, text: "b")])
+  example read_header("a | b", "---") == NoMatch
+
+fn read_row(line: String, header: List<Cell>) -> List<Cell>(len(α) == len(header))
+  desc
+    Komórki wiersza. Brakujące są puste, a nadmiarowe znikają.
+    `|` w kodzie albo po `\` nie dzieli wiersza.
+
+  example read_row("`x|y` | a \\| b | c", [Cell(align: NoAlign, text: "h"), Cell(align: AlignLeft, text: "g")])
+    == [Cell(align: NoAlign, text: "`x|y`"), Cell(align: AlignLeft, text: "a | b")]
+
+fn has_pipe(line: String) -> Bool
+  desc Czy w linii jest `|`, który dzieli wiersz.
+
+  example has_pipe("a | b")
+  example not has_pipe("`a|b` \\|")

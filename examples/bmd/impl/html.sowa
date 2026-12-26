@@ -1,0 +1,177 @@
+fn to_html(markdown: String) -> String
+  document = read_document(markdown)
+  events = document.events
+  definitions = document.definitions
+  spaced = spaced_lists(events)
+  var lists = 0
+  // Czy akapit w tym miejscu dostaje <p>. W zwartej liście nie dostaje.
+  var in_tags = [true]
+  var bases = []
+  var used = []
+  var previous = Rule
+  var out = []
+  var i = 0
+  while i < len(events)
+    event = at(events, i)
+    match event
+      ListStart =>
+        in_tags = in_tags + [at(spaced, lists)]
+        lists = lists + 1
+      QuoteStart =>
+        in_tags = in_tags + [true]
+      _ =>
+        if event == QuoteEnd || event is ListEnd
+          in_tags = close_list(in_tags)
+    match event
+      Heading h =>
+        id = heading_id(h.text, bases, used)
+        bases = bases + [slug(h.text)]
+        used = used + [id]
+        out = out + [heading_html(h, id, definitions)]
+      Paragraph p =>
+        last = i + 1 >= len(events) || at(events, i + 1) == ItemEnd
+        out = out + [paragraph_html(p.text, at(in_tags, len(in_tags) - 1), last, definitions)]
+      _ =>
+        out = out + [event_html(event, previous, definitions)]
+    previous = event
+    i = i + 1
+  return join(out, "")
+
+fn close_list(items: List<Bool>) -> List<Bool>
+  var out = []
+  for item in items
+    if len(out) < len(items) - 1
+      out = out + [item]
+  return out
+
+// Dla każdej listy w kolejności otwarcia: czy jest luźna. Wiadomo to dopiero na jej końcu.
+fn spaced_lists(events: List<Event>) -> List<Bool>
+  var open = []
+  var out = []
+  for event in events.reverse()
+    match event
+      ListEnd e =>
+        open = open + [e.loose]
+      ListStart =>
+        out = out + [at(open, len(open) - 1)]
+        open = close_list(open)
+      _ => open = open
+  return out.reverse()
+
+fn heading_html(heading: Heading, id: String, definitions: List<Definition>) -> String
+  name = "h" + to_string(heading.level)
+  html = to_inline(heading.text, definitions).html + "</" + name + ">\n"
+  if id == ""
+    return "<" + name + ">" + html
+  return "<" + name + " id=\"" + id + "\">" + html
+
+fn paragraph_html(text: String, in_tags: Bool, last: Bool, definitions: List<Definition>) -> String
+  html = to_inline(text, definitions).html
+  if in_tags
+    return "<p>" + html + "</p>\n"
+  if last
+    return html
+  return html + "\n"
+
+fn event_html(event: Event, previous: Event, definitions: List<Definition>) -> String
+  match event
+    QuoteStart => return "<blockquote>\n"
+    QuoteEnd => return "</blockquote>\n"
+    ListStart list => return list_start(list)
+    ListEnd list =>
+      if list.ordered
+        return "</ol>\n"
+      return "</ul>\n"
+    ItemStart => return "<li>"
+    ItemEnd => return "</li>\n"
+    TaskBox task =>
+      if task.done
+        return "<input type=\"checkbox\" disabled checked> "
+      return "<input type=\"checkbox\" disabled> "
+    Rule => return "<hr>\n"
+    CodeStart code => return "<pre><code" + language(code.info) + ">"
+    CodeLine line => return text_line(line.text, previous is CodeStart)
+    CodeEnd => return "</code></pre>\n"
+    HtmlStart => return "<p>"
+    HtmlLine line => return text_line(line.text, previous == HtmlStart)
+    HtmlEnd => return "</p>\n"
+    TableStart table =>
+      return "<table>\n<thead>\n" + row_html(table.header, "th", definitions) + "</thead>\n"
+    TableRow row =>
+      html = row_html(row.cells, "td", definitions)
+      if previous is TableStart
+        return "<tbody>\n" + html
+      return html
+    TableEnd =>
+      if previous is TableStart
+        return "</table>\n"
+      return "</tbody>\n</table>\n"
+    _ => return ""
+
+fn list_start(list: ListStart) -> String
+  if not list.ordered
+    return "<ul>\n"
+  if list.number == 1
+    return "<ol>\n"
+  return "<ol start=\"" + to_string(list.number) + "\">\n"
+
+fn text_line(line: String, first: Bool) -> String
+  if first
+    return escape(line)
+  return "\n" + escape(line)
+
+fn language(info: String) -> String
+  word = first_word(unescape(chars(info)))
+  if word == ""
+    return ""
+  return " class=\"language-" + escape(word) + "\""
+
+fn first_word(text: String) -> String
+  var out = []
+  for c in chars(text)
+    if not is_white(c)
+      out = out + [c]
+    else if len(out) > 0
+      return join(out, "")
+  return join(out, "")
+
+fn row_html(cells: List<Cell>, tag: String, definitions: List<Definition>) -> String
+  var out = ["<tr>\n"]
+  for c in cells
+    out = out + ["<" + tag + align_html(c.align) + ">" + to_inline(c.text, definitions).html + "</" + tag + ">\n"]
+  return join(out + ["</tr>\n"], "")
+
+fn align_html(align: Align) -> String
+  match align
+    NoAlign => return ""
+    AlignLeft => return " style=\"text-align: left\""
+    AlignRight => return " style=\"text-align: right\""
+    AlignCenter => return " style=\"text-align: center\""
+
+fn heading_id(text: String, bases: List<String>, used: List<String>) -> String
+  base = slug(text)
+  var number = len(bases.filter(b => b == base))
+  if base == "" || (number == 0 && not contains(used, base))
+    return base
+  number = max_int(number, 1)
+  while contains(used, base + "-" + to_string(number))
+    number = number + 1
+  return base + "-" + to_string(number)
+
+fn max_int(a: Int, b: Int) -> Int
+  if a > b
+    return a
+  return b
+
+fn slug(text: String) -> String
+  var out = []
+  var dash = false
+  for c in chars(text)
+    if is_alnum(c) || c == "_"
+      if dash
+        out = out + ["-"]
+      out = out + [lower(c)]
+      dash = false
+    else if (is_gap(c) || c == "-") && len(out) > 0
+      dash = true
+  return join(out, "")

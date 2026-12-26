@@ -1,0 +1,57 @@
+desc Odnośniki: cel w nawiasie, etykiety, definicje i adresy w `<...>`.
+why zalozenia.md#odnośniki
+
+type Destination
+  desc Odczytany cel i numer znaku za nim.
+
+  target: Target
+  end: Int
+
+type Definitions
+  desc Definicje z początku akapitu i tekst, który po nich został.
+
+  found: List<Definition>
+  text: String
+
+fn inline_target(cells: List<String>, start: Int(α >= 0)) -> Destination | Missing
+  desc Cel zapisany jako `(url "title")` od znaku start.
+
+  example inline_target(chars("(/a 'b')."), 0) == Destination(target: Target(url: "/a", title: Titled(text: "b")), end: 8)
+  example inline_target(chars("(<a b>)"), 0) == Destination(target: Target(url: "a b", title: Untitled), end: 7)
+  example inline_target(chars("(a b)"), 0) == NoMatch
+
+fn label_end(cells: List<String>, start: Int(α >= 0)) -> Int | Missing
+  desc Numer znaku `]`, który zamyka etykietę otwartą w start. Etykieta ma do 999 znaków i nie jest pusta.
+
+  example label_end(chars("[a\\]b]"), 0) == 5
+  example label_end(chars("[ ]"), 0) == NoMatch
+
+fn take_definitions(text: String) -> Definitions
+  desc Zabiera z początku akapitu linie `[label]: url "title"`.
+
+  example take_definitions("[A]: /x\nb") == Definitions(found: [
+    Definition(label: "a", target: Target(url: "/x", title: Untitled)),
+  ], text: "b")
+
+fn find_target(definitions: List<Definition>, label: String) -> Target | Missing
+  desc Cel pierwszej definicji o tej etykiecie, bez różnicy wielkości liter i odstępów.
+
+  example find_target([Definition(label: "a", target: Target(url: "/x", title: Untitled))], "A")
+    == Target(url: "/x", title: Untitled)
+
+fn angle_url(inner: String) -> String | Missing
+  desc
+    Adres z tekstu w `<...>`: URI ze schematem albo e-mail, do którego dochodzi `mailto:`.
+    Sam początek adresu, np. `http://`, to zwykły tekst.
+
+  example angle_url("ala@x.pl") == "mailto:ala@x.pl"
+  example angle_url("https://x.pl") == "https://x.pl"
+  example angle_url("https://") == NoMatch
+
+fn is_safe_url(url: String) -> Bool
+  desc Czy adres wolno wstawić do strony: względny albo ze schematem http, https lub mailto.
+  why zalozenia.md#bezpieczne-adresy
+
+  example is_safe_url("/a:b")
+  example not is_safe_url(" JavaScript:alert(1)")
+  example not is_safe_url("java\nscript:alert(1)")

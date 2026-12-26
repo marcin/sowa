@@ -346,6 +346,35 @@ fn conv(e: &Expr) -> bool {
     matches!(&e.kind, ExprKind::Call { name, args } if (name == "to_string" || name == "char") && args.len() == 1)
 }
 
+// Gałąź `"a" => ...`: napis i wynik, gdy cała gałąź to `return "b"`.
+fn str_arm(arm: &Arm) -> Option<(&String, Option<&String>)> {
+    let [Pat::Str(k)] = &arm.pats[..] else { return None };
+    match &arm.body[..] {
+        [Stmt::Return { expr: Some(Expr { kind: ExprKind::Str(x), .. }), .. }] => Some((k, Some(x))),
+        _ => Some((k, None)),
+    }
+}
+
+// Długi `match` z napisu na napis, np. nazwy znaków z HTML-a, to tablica przeszukiwana binarnie. Z tysięcy
+// gałęzi `if` rustc robi jedną ogromną funkcję i kompiluje ją kilka sekund. Tablica obejmuje tylko gałęzie
+// przed pierwszą, która nie jest napisem, a napis z dwiema gałęziami zostaje przy `if`, więc kolejność
+// gałęzi nadal decyduje o wyniku.
+fn str_table(arms: &[Arm]) -> BTreeMap<&String, &String> {
+    let mut table = BTreeMap::new();
+    let mut seen = HashMap::new();
+    for (k, x) in arms.iter().map_while(str_arm) {
+        *seen.entry(k).or_insert(0) += 1;
+        if let Some(x) = x {
+            table.insert(k, x);
+        }
+    }
+    table.retain(|k, _| seen[k] == 1);
+    if table.len() < 16 {
+        table.clear();
+    }
+    table
+}
+
 // Ciało kończy się return na każdej ścieżce.
 fn always_returns(ss: &[Stmt]) -> bool {
     match ss.last() {
@@ -1163,8 +1192,19 @@ impl<'a> Gen<'a> {
                     writeln!(out, "{}    let {} = {};", pad, t, e).unwrap();
                     subs.push(t);
                 }
-                let mut first = true;
+                let table = str_table(arms);
+                if !table.is_empty() {
+                    let rows: Vec<String> = table.iter().map(|(k, x)| format!("({}, {})", q(k), q(x))).collect();
+                    writeln!(out, "{}    static TABLE: &[(&str, &str)] = &[{}];", pad, rows.join(", ")).unwrap();
+                    let r = self.ret_code(cx, "Rc::<str>::from(x)".into(), &Rt::Str, cx.ret == Ret::TestThrow);
+                    writeln!(out, "{}    if let Some(x) = find_str(&{}, TABLE) {{ {} }}", pad, subs[0], r).unwrap();
+                    writeln!(out, "{}    if false {{}}", pad).unwrap();
+                }
+                let mut first = table.is_empty();
                 for arm in arms {
+                    if matches!(str_arm(arm), Some((k, Some(_))) if table.contains_key(k)) {
+                        continue;
+                    }
                     let mut conds = vec![];
                     let mut binds = vec![];
                     let all_wild = arm.pats.len() == 1 && matches!(arm.pats[0], Pat::Wild);

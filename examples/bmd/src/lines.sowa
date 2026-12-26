@@ -1,0 +1,60 @@
+desc Miejsce w linii liczone w kolumnach, bo tabulator sięga do następnej wielokrotności 4.
+why zalozenia.md#kolumny
+
+type Place
+  desc
+    at to numer znaku, column to kolumna na ekranie, a spare to kolumny,
+    które zostały z tabulatora zużytego tylko w części.
+
+  at: Int(α >= 0)
+  column: Int(α >= 0)
+  spare: Int(α >= 0)
+
+fn cell(cells: List<String>, i: Int(α >= 0)) -> String
+  desc Znak o numerze i albo pusty tekst za końcem.
+
+  example cell(["a", "b"], 1) == "b"
+  example cell(["a"], 1) == ""
+
+fn slice(cells: List<String>, start: Int(α >= 0), end: Int) -> String
+  desc Tekst od znaku start do znaku przed end.
+
+  example slice(["a", "b", "c"], 1, 3) == "bc"
+  example slice(["a"], 1, 1) == ""
+
+fn skip_columns(cells: List<String>, place: Place, most: Int(α >= 0)) -> Place(α.column <= place.column + most)
+  desc Pomija spacje i tabulatory, ale nie więcej niż most kolumn.
+
+  example skip_columns(["\t", "a"], Place(at: 0, column: 0, spare: 0), 1) == Place(at: 1, column: 1, spare: 3)
+  example skip_columns([" ", "a"], Place(at: 0, column: 0, spare: 0), 3) == Place(at: 1, column: 1, spare: 0)
+
+fn skip_blank(cells: List<String>, place: Place) -> Place(α.spare == 0)
+  desc Pomija wszystkie spacje i tabulatory.
+
+  example skip_blank([" ", "\t", "a"], Place(at: 0, column: 0, spare: 0)) == Place(at: 2, column: 4, spare: 0)
+
+fn rest(cells: List<String>, place: Place) -> String
+  desc Reszta linii. Niezużyta część tabulatora zamienia się w spacje.
+
+  example rest(["\t", "a"], Place(at: 1, column: 1, spare: 3)) == "   a"
+
+fn is_blank_from(cells: List<String>, start: Int(α >= 0)) -> Bool
+  desc Czy od znaku start do końca są same spacje i tabulatory.
+
+  example is_blank_from(["a", " ", "\t"], 1)
+  example not is_blank_from(["a", " "], 0)
+
+fn run_length(cells: List<String>, start: Int(α >= 0), mark: String) -> Int(α >= 0)
+  desc Ile razy z rzędu stoi mark od znaku start.
+
+  example run_length(["#", "#", " "], 0, "#") == 2
+
+fn trim_blanks(text: String) -> String
+  desc Tekst bez spacji i tabulatorów na początku i na końcu.
+
+  example trim_blanks("\t a b ") == "a b"
+
+fn trim_white(text: String) -> String
+  desc Tekst bez białych znaków ASCII na początku i na końcu. Twarda spacja zostaje.
+
+  example trim_white(" a \n") == "a"

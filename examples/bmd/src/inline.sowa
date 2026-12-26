@@ -1,0 +1,11 @@
+desc Tekst wewnątrz bloku: kod, odnośniki, obrazy, wyróżnienia i łamanie linii.
+why zalozenia.md#wyróżnienia
+why zalozenia.md#surowy-html
+
+fn to_inline(text: String, definitions: List<Definition>) -> Inline
+  desc Zamienia tekst akapitu, nagłówka albo komórki na HTML.
+
+  example to_inline("*a* `b*` <i>", []).html == "<em>a</em> <code>b*</code> &lt;i&gt;"
+  example to_inline("[a](javascript:b) ![c *d*](/e)", []).html == "a <img src=\"/e\" alt=\"c d\">"
+  example to_inline("[a] [b]", [Definition(label: "a", target: Target(url: "/x", title: Titled(text: "t")))]).html
+    == "<a href=\"/x\" title=\"t\">a</a> [b]"

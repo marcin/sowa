@@ -320,3 +320,30 @@ fn found(answer: Answer) -> Answer | Shape
 
 fn shape(n: Int) -> Shape
   return Circle(radius: n - 2)
+
+// Długi match z napisu na napis: po rustc to tablica. Wynik ustala kolejność gałęzi.
+fn numeral(word: String) -> String | Fault
+  match word
+    "powtórka" => return to_string(len(word))
+    "powtórka" => return "druga"
+    "zero" => return "0"
+    "jeden" => return "1"
+    "dwa" => return "2"
+    "trzy" => return "3"
+    "cztery" => return "4"
+    "pięć" => return "5"
+    "sto" => return to_string(10 * 10)
+    "sześć" => return "6"
+    "siedem" => return "7"
+    "osiem" => return "8"
+    "dziewięć" => return "9"
+    "dziesięć" => return "10"
+    "jedenaście" => return "11"
+    "dwanaście" => return "12"
+    "trzynaście" => return "13"
+    "czternaście" => return "14"
+    "piętnaście" => return "15"
+    "szesnaście" => return "16"
+    "cudzysłów \" i {x}" => return "\\ {y}"
+    _ => return TooSmall
+    "zero" => return "za późno"
