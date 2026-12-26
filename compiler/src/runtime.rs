@@ -343,6 +343,7 @@ impl PartialEq for Str {
 }
 impl Eq for Str {}
 impl PartialOrd for Str {
+    #[inline]
     fn partial_cmp(&self, o: &Str) -> Option<std::cmp::Ordering> {
         Some(self.cmp(o))
     }
@@ -449,6 +450,46 @@ pub fn sadd(mut a: Str, parts: &[&str]) -> Str {
         a.n = n as u32;
         a
     }
+}
+
+// Dopisanie jednego tekstu. Dwa krótkie, których suma też jest krótka: działanie na liczbach.
+#[inline]
+pub fn sone(a: Str, b: &Str) -> Str {
+    let (n, m) = (a.t as u32, b.t as u32);
+    if n + m < 16 {
+        let bits = |k: [u64; 2]| (k[0] as u128) | (k[1] as u128) << 64;
+        // Najwyższy bajt to długość: z b znika przy przesunięciu, a suma długości jest dodana osobno.
+        let text = (bits(b.key()) & (u128::MAX >> 8)) << (8 * n);
+        let sum = bits(a.key()) + text + ((m as u128) << 120);
+        // SAFETY: to bajty krótkiego tekstu o długości n + m, dalej same zera. Krótkie a niczego nie trzyma.
+        return unsafe { std::mem::transmute::<[u64; 2], Str>([sum as u64, (sum >> 64) as u64]) };
+    }
+    if m < 16 { sshort(a, b.key()) } else { slong(a, b) }
+}
+#[inline(never)]
+fn slong(a: Str, b: &Str) -> Str {
+    sadd(a, &[b])
+}
+// Krótki tekst (jego key()) na koniec bufora z miejscem na 16 bajtów: jeden zapis.
+#[inline(never)]
+fn sshort(mut a: Str, k: [u64; 2]) -> Str {
+    let m = (k[1] >> 56) as usize;
+    if a.t == Tag::Buf {
+        // SAFETY: za końcem zajętej części bufora nikt nie czyta, a zapis mieści się w buforze.
+        unsafe {
+            let w = a.buf();
+            let end = a.at() + a.len();
+            if end == (*w).used.get() as usize && end + 16 <= (*w).cap as usize {
+                (Buf::data(w).add(end) as *mut [u64; 2]).write_unaligned(k);
+                (*w).used.set((end + m) as u32);
+                a.n += m as u32;
+                return a;
+            }
+        }
+    }
+    // SAFETY: jak wyżej: to są bajty krótkiego tekstu.
+    let b = unsafe { std::mem::transmute::<[u64; 2], Str>(k) };
+    sadd(a, &[&b])
 }
 
 // ---------- wartości ----------
@@ -4342,6 +4383,26 @@ pub fn lsort_same<A: Clone + Ord>(mut xs: Rc<Vec<A>>) -> Rc<Vec<A>> {
     Rc::make_mut(&mut xs).sort_unstable();
     xs
 }
+// To samo dla napisów. Krótki tekst to liczba (ord), więc krótkie są sortowane jak liczby, a dłuższe osobno.
+pub fn ssort(xs: Strs) -> Strs {
+    let mut v = Rc::try_unwrap(xs.list()).unwrap_or_else(|v| (*v).clone());
+    let (mut short, mut long): (Vec<u128>, Vec<Str>) = (Vec::with_capacity(v.len()), vec![]);
+    for t in v.drain(..) {
+        if (t.t as u8) < 16 { short.push(t.ord()) } else { long.push(t) }
+    }
+    short.sort_unstable();
+    long.sort_unstable();
+    let mut long = long.into_iter().peekable();
+    for k in short {
+        while let Some(t) = long.next_if(|t| t.ord() < k) {
+            v.push(t);
+        }
+        // SAFETY: k powstało z krótkiego tekstu, a to te same bajty w odwrotnej kolejności.
+        v.push(unsafe { std::mem::transmute::<[u8; 16], Str>(k.to_be_bytes()) });
+    }
+    v.extend(long);
+    Strs::L(Rc::new(v))
+}
 // Lista z elementami w kolejności ord (każdy numer raz). Bez innych referencji elementy zmieniają miejsce w tej samej tablicy.
 fn arrange<A: Clone>(mut xs: Rc<Vec<A>>, mut ord: Vec<usize>) -> Rc<Vec<A>> {
     let Some(v) = Rc::get_mut(&mut xs) else { return Rc::new(ord.iter().map(|&k| xs[k].clone()).collect()) };
@@ -4529,6 +4590,30 @@ impl Strs {
         }
     }
 }
+// `for c in chars(t)`: kolejne znaki tekstu bez tablicy pozycji.
+pub struct Each<'a>(&'a str);
+pub fn each_(t: &Str) -> Each<'_> {
+    Each(t.as_str())
+}
+#[inline(never)]
+fn wide(b: &[u8]) -> u64 {
+    b.iter().rev().fold(0, |k, x| k << 8 | *x as u64)
+}
+impl Iterator for Each<'_> {
+    type Item = Str;
+    #[inline]
+    fn next(&mut self) -> Option<Str> {
+        let b = *self.0.as_bytes().first()?;
+        // Pierwszy bajt znaku mówi, ile ma bajtów.
+        let n = 1 + (b > 0xbf) as usize + (b > 0xdf) as usize + (b > 0xef) as usize;
+        // SAFETY: &str to poprawny UTF-8, więc znak ma tu n bajtów i na nich się kończy.
+        unsafe {
+            let k = if n == 1 { b as u64 } else { wide(self.0.as_bytes().get_unchecked(..n)) };
+            self.0 = self.0.get_unchecked(n..);
+            Some(std::mem::transmute::<[u64; 2], Str>([k, (n as u64) << 56]))
+        }
+    }
+}
 impl Val for Strs {
     fn tv(self) -> V {
         V::List(Rc::new(self.iter().map(V::Str).collect()))
@@ -4580,7 +4665,7 @@ fn sat_is_other(xs: &Strs, i: i64, lit: &str) -> Result<bool, Ctl> {
 pub fn spush(xs: Strs, x: Str) -> Strs {
     match xs {
         // Jeden bajt to znak ASCII.
-        Strs::A(t) if x.t == Tag::L1 => Strs::A(sadd(t, &[&x])),
+        Strs::A(t) if x.t == Tag::L1 => Strs::A(sone(t, &x)),
         xs => {
             let mut v = xs.list();
             Rc::make_mut(&mut v).push(x);

@@ -1,0 +1,74 @@
+// Pętle po znakach, sortowanie, dopisywanie i wyrównywanie napisów, listy napisów w parametrach i lambdach.
+
+type Span
+  from: Int
+  to: Int
+
+type Mark
+  sign: String
+  place: Int
+
+fn ordered(text: String) -> List<String>
+  example ordered("b,a,ą,,abcdefghijklmno,abcdefghijklmnop,abcdefghijklmnoa,ab") == ["", "a", "ab", "abcdefghijklmno", "abcdefghijklmnoa", "abcdefghijklmnop", "b", "ą"]
+  example ordered("żółw,żółw,zebra") == ["zebra", "żółw", "żółw"]
+  example ordered("") == [""]
+  example ordered("dłuższy niż piętnaście bajtów,dłuższy niż piętnaście,dłuższy niż,dłuższy niż piętnaście bajtów,d") == ["d", "dłuższy niż", "dłuższy niż piętnaście", "dłuższy niż piętnaście bajtów", "dłuższy niż piętnaście bajtów"]
+  property ordered(text) == ordered(join(split(text, ",").reverse(), ","))
+
+fn spelled(text: String) -> String
+  example spelled("ab") == "a.b.|abab"
+  example spelled("aż€😀b") == "a.ż.€.😀.b.|aż€😀baż€😀b"
+  example spelled("") == "|"
+  example spelled("tekst dłuższy niż piętnaście bajtów") == "t.e.k.s.t. .d.ł.u.ż.s.z.y. .n.i.ż. .p.i.ę.t.n.a.ś.c.i.e. .b.a.j.t.ó.w.|tekst dłuższy niż piętnaście bajtówtekst dłuższy niż piętnaście bajtów"
+  property len(spelled(text)) == len(text) * 4 + 1
+
+fn every_second(text: String) -> String
+  example every_second("ąbcdefgęhijklmnó😀pqrś") == "ąceghjln😀qś"
+  example every_second("abcdefgż") == "aceg"
+  example every_second("abcdefż") == "aceż"
+  example every_second("😀😀😀") == "😀😀"
+  example every_second("abcdefghijklmnopq") == "acegikmoq"
+  example every_second("") == ""
+  property len(every_second(text)) == (len(text) + 1) / 2
+
+fn padded(text: String, width: Int, fill: String) -> String
+  example padded("7", 3, "0") == "007"
+  example padded("abc", 2, "0") == "abc"
+  example padded("abc", -5, "0") == "abc"
+  example padded("", 4, "·") == "····"
+  example padded("ż", 6, "ół") == "ółółóż"
+  example padded("ab", 40, "-") == "--------------------------------------ab"
+  example padded("ab", 19, "-=") == "-=-=-=-=-=-=-=-=-ab"
+  example padded("x", 9, "") == "x"
+  example padded("😀", 5, "0") == "000😀"
+  example padded("długi tekst z ogonkami", 24, "ą") == "ąądługi tekst z ogonkami"
+
+fn copied(cells: List<String>, span: Span) -> String
+  example copied(["a", "b", "ć", "d"], Span(from: 1, to: 3)) == "bć|bćd"
+  example copied(chars("zażółć gęślą jaźń"), Span(from: 7, to: 12)) == "gęślą|gęślą "
+  example copied(split("raz,dwa,trzy", ","), Span(from: 0, to: 2)) == "razdwa|razdwatrzy"
+  example copied(["a", "b"], Span(from: 1, to: 2)) == ""
+
+fn copied_each(text: String, starts: List<Int>) -> List<String>
+  example copied_each("abcdef", [0, 2, 4]) == ["ab", "cd", "ef"]
+  example copied_each("ąęść", [1, 0]) == ["ęś", "ąę"]
+  example copied_each("abc", [0, 2]) == []
+
+fn signs(text: String) -> List<String>
+  example signs("a+(ż)") == ["litera", "plus", "nawias", "inny", "nawias"]
+  example signs("*7") == ["gwiazdka", "inny"]
+  example signs("") == []
+
+fn coded(text: String) -> List<Int>
+  example coded("a?b!?") == [1, 4]
+  example coded("??") == [0, 1]
+
+fn held(marks: List<Mark>, sign: String) -> List<Bool>
+  example held([Mark(sign: "a", place: 1), Mark(sign: "długi znak z ogonkiem ą", place: 2)], "a") == [true, false, true]
+  example held([Mark(sign: "długi znak z ogonkiem ą", place: 1)], "długi znak z ogonkiem ą") == [true, false, true]
+  example held([], "a") == [false, false, false]
+
+fn picked(words: List<String>, least: Int) -> List<String>
+  example picked(["ala", "ma", "kota"], 3) == ["ala", "kota", "alakota"]
+  example picked(["jedno słowo jest dłuższe", "b", "ąę"], 2) == ["jedno słowo jest dłuższe", "ąę", "jedno słowo jest dłuższeąę"]
+  example picked([], 1) == [""]

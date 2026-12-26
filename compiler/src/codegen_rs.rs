@@ -1440,7 +1440,13 @@ impl<'a> Gen<'a> {
                 let t = cx.tmp();
                 let et = match &irt {
                     Rt::List(e) => {
-                        writeln!(out, "{}for {} in ({}).iter() {{", pad, t, it).unwrap();
+                        match it.strip_prefix("chars_(") {
+                            // Własna kopia napisu (bez kopiowania znaków), bo pętla może zmieniać zmienną.
+                            Some(x) if matches!(&iter.kind, ExprKind::Call { name, .. } if name == "chars") => {
+                                writeln!(out, "{}for {} in each_(&Str::clone({}) {{", pad, t, x).unwrap()
+                            }
+                            _ => writeln!(out, "{}for {} in ({}).iter() {{", pad, t, it).unwrap(),
+                        }
                         (**e).clone()
                     }
                     _ => {
@@ -2208,7 +2214,11 @@ impl<'a> Gen<'a> {
             "+" => match (&at, &bt) {
                 // `tekst + ...`, gdy to ostatni odczyt zmiennej albo pola: dopisanie w jej buforze.
                 (Rt::Str, Rt::Str) if taken(l, &a) => {
-                    (format!("sadd({}, &[{}])", a, str_ref(r, &b)), Rt::Str)
+                    (format!("sone({}, {})", a, by_ref(&b)), Rt::Str)
+                }
+                (Rt::Str, Rt::Str) if a.starts_with("sone(") => {
+                    let (x, y) = a["sone(".len()..a.len() - 1].split_once(", ").unwrap();
+                    (format!("sadd({}, &[&**{}, {}])", x, y, str_ref(r, &b)), Rt::Str)
                 }
                 (Rt::Str, Rt::Str) if a.starts_with("sadd(") && a.ends_with("])") => {
                     (format!("{}, {}])", &a[..a.len() - 2], str_ref(r, &b)), Rt::Str)
@@ -2513,9 +2523,12 @@ impl<'a> Gen<'a> {
             cx.tmp = tmp;
             return None;
         }
-        let o = if ot.strs() { format!("({}).list()", o) } else { o };
         let same = matches!(body, LambdaBody::Expr(e) if matches!(&e.kind, ExprKind::Ident(n) if n == param));
-        let code = if same && matches!(**et, Rt::Int | Rt::Str) {
+        if same && ot.strs() {
+            return Some((format!("ssort({})", o), ot));
+        }
+        let o = if ot.strs() { format!("({}).list()", o) } else { o };
+        let code = if same && **et == Rt::Int {
             format!("lsort_same({})", o)
         } else {
             let f = cx.tmp();
