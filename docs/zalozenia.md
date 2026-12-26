@@ -300,7 +300,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 |---|---|
 | `args()` | `List<String>`: argumenty po `--` w `sowa run KATALOG -- raport.txt` |
 | `read()`, `read_bytes()` | reszta wejścia: `String` albo `Bytes` |
-| `lines()` | `List<String>`: wiersze wejścia |
+| `lines()` | `List<String>`: wiersze wejścia, bez `\n` albo `\r\n` na końcu |
 | `write(text)`, `write_bytes(bytes)` | na wyjście; koniec wiersza trzeba dopisać (`"\n"`) |
 | `write_error(text)` | na stderr |
 | `exit(code)` | kończy program z kodem 0–255 |
@@ -309,7 +309,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 |---|---|
 | `read(path)` | `String \| NotText \| FileError` |
 | `read_bytes(path)` | `Bytes \| FileError` |
-| `lines(path)` | `List<String> \| FileError` |
+| `lines(path)` | `List<String> \| FileError`: wiersze, jak w `Terminal` |
 | `list(path)` | `List<String> \| FileError`: nazwy po kolei, katalogi z `/` na końcu |
 | `write(path, text)`, `write_bytes(path, bytes)`, `append(path, text)` | `FileSaved \| FileError`; brakujące katalogi powstają same |
 | `remove(path)` | `FileSaved \| FileError` |

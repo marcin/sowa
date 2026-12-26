@@ -61,6 +61,7 @@ fn program_daje_to_samo_co_przez_rustc() {
         ("a\r\nb\r\n", vec!["a", "b"]),
         ("a\r\nb", vec!["a", "b"]),
         ("a\rb\r\r\n", vec!["a\rb\r"]),
+        ("a\r\nb\r", vec!["a", "b\r"]),
         ("ż ó\n\n\u{1f600}\t\n", vec!["ż ó", "", "\u{1f600}\t"]),
     ] {
         let copy: String = lines.iter().enumerate().map(|(i, l)| format!("{}:{}|\n", i + 1, l)).collect();
