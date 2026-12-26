@@ -52,9 +52,12 @@ fn read_document(markdown: String) -> Document
   var i = 0
   while i < count
     state = read_line(state, chars(at(lines, i)))
-    events = events + state.events
-    definitions = definitions + state.definitions
-    state = state with events: [], definitions: []
+    if len(state.events) > 0
+      events = events + state.events
+      state = state with events: []
+    if len(state.definitions) > 0
+      definitions = definitions + state.definitions
+      state = state with definitions: []
     i = i + 1
   last = close_boxes(close_leaf(state), 0)
   return Document(events: events + last.events, definitions: definitions + last.definitions)
@@ -157,8 +160,9 @@ fn close_boxes(state: State, count: Int) -> State
   return next with boxes: take_boxes(boxes, count)
 
 fn close_leaf(state: State) -> State
+  leaf = state.leaf
   closed = state with leaf: NoLeaf
-  match state.leaf
+  match leaf
     NoLeaf => return closed
     ParagraphLeaf => return finish_paragraph(closed)
     HtmlLeaf => return emit(closed, HtmlEnd)
