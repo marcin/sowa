@@ -144,3 +144,15 @@ fn odwroc(b: Bytes) -> Bytes
 fn czesc(w: Udzial, v: Float) -> Float
   property czesc(w, v) == v * w
   property czesc(w, czesc(w, v)) * 0 == 0
+
+// `x with m: put(x.m, …)` zmienia słownik w miejscu tylko wtedy, gdy nikt inny go nie zobaczy.
+type Stan
+  m: Map<String, Int>
+  xs: List<Int>
+  n: Int
+
+fn pola() -> String
+  example pola() == "Stan(m: Map(\"a\": 1), xs: [5], n: 0) Stan(m: Map(\"a\": 1, \"z\": 2), xs: [52], n: 1) Stan(m: Map(), xs: [5], n: 2)"
+
+fn w_petli(n: Int) -> String
+  example w_petli(3) == "[Stan(m: Map(), xs: [], n: 0), Stan(m: Map(\"0\": 1), xs: [1], n: 0), Stan(m: Map(\"0\": 1, \"1\": 1), xs: [1, 2], n: 2), Stan(m: Map(\"0\": 2, \"1\": 1), xs: [1, 2, 2], n: 4)]"

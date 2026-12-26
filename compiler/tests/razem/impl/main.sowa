@@ -395,3 +395,25 @@ fn odwroc(b: Bytes) -> Bytes
 
 fn czesc(w: Udzial, v: Float) -> Float
   return v * w
+
+fn pola() -> String
+  p = Stan(m: put(empty_map(), "a", 1), xs: [5], n: 0)
+  q = p
+  p2 = p with m: put(p.m, "z", ile_w_stanie(p)), xs: p.xs.map(x => x * 10 + ile_w_stanie(p)), n: len(p.m)
+  r = q with m: drop_key(q.m, "a"), n: ile_w_stanie(q)
+  return to_string(q) + " " + to_string(p2) + " " + to_string(r)
+
+fn w_petli(n: Int) -> String
+  var p = Stan(m: empty_map(), xs: [], n: 0)
+  var kopie = [p]
+  var i = 0
+  while i < n
+    k = to_string(i % 2)
+    p = p with m: put(p.m, k, (get(p.m, k) as Int or 0) + 1), n: ile_w_stanie(p)
+    p = p with xs: p.xs + [len(p.m)]
+    kopie = kopie + [p]
+    i = i + 1
+  return to_string(kopie)
+
+fn ile_w_stanie(s: Stan) -> Int
+  return len(s.m) + len(s.xs)
