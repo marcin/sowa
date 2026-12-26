@@ -2689,11 +2689,6 @@ impl Cap {
     }
 }
 
-// Files: katalog z sowa.toml ("memory": pusty katalog w pamięci).
-pub struct FilesDir {
-    dir: &'static str,
-}
-
 // Random: xoshiro256++ z ziarnem rozwiniętym przez SplitMix64, ten sam co w runtime.js i w ttfx.
 pub struct Xoshiro([u64; 4]);
 impl Xoshiro {
@@ -3105,6 +3100,321 @@ fn now_dt() -> V {
     }
 }
 
+// ---------- Files ----------
+
+// Katalog z sowa.toml. W pamięci ("memory") zaczyna się pusty przy każdym przykładzie i ma dawać
+// te same wyniki co na dysku, więc obie wersje mają wspólne reguły: ścieżkę rozwija files_path,
+// brak pliku to NoFile, a każda inna przeszkoda to FileRefused.
+pub enum FilesDir {
+    // Po rozwinięciu dowiązań, bo z tym porównuje się rozwinięte ścieżki.
+    Disk(std::path::PathBuf),
+    // Ścieżka → treść, None to katalog. Każdy plik ma wpisy wszystkich swoich katalogów.
+    Mem(RefCell<std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>>),
+}
+
+pub enum FileErr {
+    NoFile,
+    Refused,
+}
+use FileErr::{NoFile, Refused};
+impl From<std::io::Error> for FileErr {
+    fn from(e: std::io::Error) -> FileErr {
+        if e.kind() == std::io::ErrorKind::NotFound { NoFile } else { Refused }
+    }
+}
+impl FileErr {
+    fn v(self) -> V {
+        vsing(match self {
+            NoFile => "NoFile",
+            Refused => "FileRefused",
+        })
+    }
+}
+
+impl FilesDir {
+    fn new(sp: &Spec) -> Result<FilesDir, Ctl> {
+        match sp.dir {
+            None => terr("Files: brak dir w sowa.toml (katalog z plikami, np. dir = \"dane\")"),
+            Some("memory") => Ok(FilesDir::Mem(Default::default())),
+            Some(d) => match std::fs::canonicalize(d) {
+                Ok(p) if p.is_dir() => Ok(FilesDir::Disk(p)),
+                Ok(_) => terr(format!("Files: {} to plik, a dir w sowa.toml ma być katalogiem", d)),
+                Err(_) => terr(format!("Files: nie ma katalogu {} (dir w sowa.toml)", d)),
+            },
+        }
+    }
+
+    fn read(&self, path: &str) -> Result<Rc<Vec<u8>>, FileErr> {
+        match self {
+            FilesDir::Disk(root) => Ok(Rc::new(std::fs::read(disk_path(root, path)?)?)),
+            FilesDir::Mem(m) => mem_get(&m.borrow(), &mem_path(path)?)?.ok_or(Refused),
+        }
+    }
+
+    fn write(&self, path: &str, data: &[u8], append: bool) -> Result<Result<(), FileErr>, Ctl> {
+        match self {
+            FilesDir::Disk(root) => match disk_path(root, path) {
+                Ok(p) => {
+                    if !append {
+                        finish_reading(&p)?;
+                    }
+                    Ok(disk_write(&p, data, append).map_err(FileErr::from))
+                }
+                Err(e) => Ok(Err(e)),
+            },
+            FilesDir::Mem(m) => Ok(mem_path(path).and_then(|p| mem_write(&mut m.borrow_mut(), &p, data, append))),
+        }
+    }
+
+    // Nazwy po kolei jak w sort, katalogi z `/` na końcu. Dowiązanie do katalogu nie ma `/`, więc
+    // przejście całego drzewa zawsze się kończy.
+    fn list(&self, path: &str) -> Result<Vec<String>, FileErr> {
+        let mut out = vec![];
+        match self {
+            FilesDir::Disk(root) => {
+                for e in std::fs::read_dir(disk_path(root, path)?)? {
+                    let e = e?;
+                    let mut name = e.file_name().to_string_lossy().into_owned();
+                    if e.file_type().is_ok_and(|t| t.is_dir()) {
+                        name.push('/');
+                    }
+                    out.push(name);
+                }
+            }
+            FilesDir::Mem(m) => {
+                let (m, p) = (m.borrow(), mem_path(path)?);
+                if mem_get(&m, &p)?.is_some() {
+                    return Err(Refused);
+                }
+                let start = if p.is_empty() { p } else { p + "/" };
+                for (k, v) in m.range(start.clone()..).take_while(|(k, _)| k.starts_with(&start)) {
+                    let name = &k[start.len()..];
+                    if !name.contains('/') {
+                        out.push(if v.is_none() { format!("{}/", name) } else { name.to_string() });
+                    }
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    fn remove(&self, path: &str) -> Result<(), FileErr> {
+        match self {
+            FilesDir::Disk(root) => {
+                // Dowiązanie znika samo, bez pliku, na który wskazuje.
+                let (abs, p) = files_path(path)?;
+                let (dir, name) = p.rsplit_once('/').unwrap_or(("", &p));
+                let dir = if abs { format!("/{}", dir) } else { dir.to_string() };
+                let p = disk_path(root, &dir)?.join(name);
+                if name.is_empty() || p.symlink_metadata()?.is_dir() {
+                    return Err(Refused);
+                }
+                Ok(std::fs::remove_file(p)?)
+            }
+            FilesDir::Mem(m) => {
+                let (mut m, p) = (m.borrow_mut(), mem_path(path)?);
+                mem_get(&m, &p)?.ok_or(Refused)?;
+                m.remove(&p);
+                Ok(())
+            }
+        }
+    }
+}
+
+// Ścieżka bez `.`, `..` i zbędnych `/`, z informacją, czy była bezwzględna; pusta to katalog zasobu.
+// `..` skraca sam tekst, więc wynik nie zależy od tego, co jest na dysku.
+fn files_path(path: &str) -> Result<(bool, String), FileErr> {
+    let abs = path.starts_with('/');
+    let mut out: Vec<&str> = vec![];
+    for p in path.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => {
+                if out.pop().is_none() && !abs {
+                    return Err(Refused);
+                }
+            }
+            // Dłuższej nazwy nie przyjmuje żaden system, a na każdym limit liczy się trochę inaczej.
+            p if p.len() > 255 || p.contains('\0') => return Err(Refused),
+            p => out.push(p),
+        }
+    }
+    Ok((abs, out.join("/")))
+}
+
+// Miejsce na dysku, zawsze wewnątrz root. Dowiązania rozwija system: w całej ścieżce albo, gdy
+// pliku jeszcze nie ma, w jej najdłuższej istniejącej części.
+fn disk_path(root: &std::path::Path, path: &str) -> Result<std::path::PathBuf, FileErr> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let (abs, p) = files_path(path)?;
+    let full = if abs { std::path::Path::new("/").join(p) } else { root.join(p) };
+    let mut have = full.as_path();
+    while let Err(e) = have.symlink_metadata() {
+        match (e.kind(), have.parent()) {
+            (NotFound | NotADirectory, Some(up)) => have = up,
+            _ => return Err(Refused),
+        }
+    }
+    // Nieudane rozwinięcie to dowiązanie donikąd: zapis przez nie mógłby wyjść poza root.
+    let real = have.canonicalize().map_err(|_| Refused)?;
+    if !real.starts_with(root) {
+        return Err(Refused);
+    }
+    match full.strip_prefix(have) {
+        Ok(rest) if rest.as_os_str().is_empty() => Ok(real),
+        Ok(rest) => Ok(real.join(rest)),
+        Err(_) => Err(Refused),
+    }
+}
+
+fn disk_write(p: &std::path::Path, data: &[u8], append: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    let open = || std::fs::OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(p);
+    let mut f = match open() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(p.parent().unwrap_or(p))?;
+            open()?
+        }
+        f => f?,
+    };
+    f.write_all(data)
+}
+
+type MemFiles = std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>;
+
+// W pamięci nie ma nic poza katalogiem zasobu, więc ścieżka bezwzględna zawsze z niego wychodzi.
+fn mem_path(path: &str) -> Result<String, FileErr> {
+    match files_path(path)? {
+        (false, p) => Ok(p),
+        (true, _) => Err(Refused),
+    }
+}
+// Treść pliku albo None dla katalogu.
+fn mem_get(m: &MemFiles, p: &str) -> Result<Option<Rc<Vec<u8>>>, FileErr> {
+    match m.get(p) {
+        Some(f) => Ok(f.clone()),
+        None if p.is_empty() => Ok(None),
+        None => Err(if mem_dirs(p).any(|d| matches!(m.get(d), Some(Some(_)))) { Refused } else { NoFile }),
+    }
+}
+// a/b/c → a, a/b
+fn mem_dirs(p: &str) -> impl Iterator<Item = &str> {
+    p.match_indices('/').map(|(i, _)| &p[..i])
+}
+fn mem_write(m: &mut MemFiles, p: &str, data: &[u8], append: bool) -> Result<(), FileErr> {
+    match mem_get(m, p) {
+        Ok(None) | Err(Refused) => return Err(Refused),
+        _ => {}
+    }
+    for d in mem_dirs(p) {
+        m.entry(d.to_string()).or_default();
+    }
+    let f = m.entry(p.to_string()).or_default().get_or_insert_default();
+    if append {
+        Rc::make_mut(f).extend_from_slice(data);
+    } else {
+        *f = Rc::new(data.to_vec());
+    }
+    Ok(())
+}
+
+// Plik otwarty przez lines. Pętla ma widzieć treść z chwili otwarcia, tak jak zwykła lista:
+// dopisane później wiersze odcina długość, a zapis od nowa najpierw doczytuje resztę do pamięci.
+struct Reading {
+    id: (u64, u64),
+    wh: String,
+    src: RefCell<Box<dyn std::io::Read>>,
+}
+thread_local! {
+    static READING: RefCell<Vec<std::rc::Weak<Reading>>> = const { RefCell::new(vec![]) };
+}
+struct DiskFile(Rc<Reading>);
+impl std::io::Read for DiskFile {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        self.0.src.borrow_mut().read(b)
+    }
+}
+struct MemFile(Rc<Vec<u8>>, usize);
+impl std::io::Read for MemFile {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        let n = (&self.0[self.1..]).read(b)?;
+        self.1 += n;
+        Ok(n)
+    }
+}
+
+fn finish_reading(p: &std::path::Path) -> Result<(), Ctl> {
+    use std::os::unix::fs::MetadataExt;
+    let open: Vec<Rc<Reading>> = READING.with_borrow(|r| r.iter().filter_map(|x| x.upgrade()).collect());
+    if open.is_empty() {
+        return Ok(());
+    }
+    let Ok(m) = std::fs::metadata(p) else { return Ok(()) };
+    for x in open.iter().filter(|x| x.id == (m.dev(), m.ino())) {
+        let mut rest = vec![];
+        if x.src.borrow_mut().read_to_end(&mut rest).is_err() {
+            return terr(format!("{}: błąd odczytu", x.wh));
+        }
+        *x.src.borrow_mut() = Box::new(std::io::Cursor::new(rest));
+    }
+    Ok(())
+}
+
+// Otwarcie pliku dla lines, bez bufora; NoFile albo FileRefused jako wartość.
+pub fn files_open(c: &V, path: &V) -> Result<Result<Box<dyn std::io::Read>, V>, Ctl> {
+    let p = st(path, "files.lines")?;
+    match c {
+        V::Cap(c) => match &**c {
+            Cap::Files(d) => Ok(open_lines(d, &p).map_err(FileErr::v)),
+            _ => terr(format!("files.lines: oczekiwano Files, jest {}", c.name())),
+        },
+        _ => terr(format!("files.lines: oczekiwano Files, jest {}", show(c))),
+    }
+}
+pub fn files_wh(path: &V) -> String {
+    format!("files.lines({})", disp(path))
+}
+fn open_lines(d: &FilesDir, path: &str) -> Result<Box<dyn std::io::Read>, FileErr> {
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
+    let FilesDir::Disk(root) = d else { return Ok(Box::new(MemFile(d.read(path)?, 0))) };
+    let f = std::fs::File::open(disk_path(root, path)?)?;
+    let m = f.metadata()?;
+    if m.is_dir() {
+        return Err(Refused);
+    }
+    // Pliki systemowe (np. w /proc) mają długość 0, choć mają treść.
+    let src: Box<dyn Read> = if m.is_file() && m.len() > 0 { Box::new(f.take(m.len())) } else { Box::new(f) };
+    let r = Rc::new(Reading { id: (m.dev(), m.ino()), wh: format!("files.lines({})", path), src: RefCell::new(src) });
+    READING.with_borrow_mut(|all| {
+        all.retain(|x| x.strong_count() > 0);
+        all.push(Rc::downgrade(&r));
+    });
+    Ok(Box::new(DiskFile(r)))
+}
+
+fn files_call(c: &V, d: &FilesDir, name: &str, path: V, data: V) -> R {
+    let wh = format!("files.{}", name);
+    let p = st(&path, &wh)?;
+    let saved = |r: Result<(), FileErr>| r.map_or_else(FileErr::v, |_| vsing("FileSaved"));
+    Ok(match name {
+        "read" => match d.read(&p) {
+            Ok(b) => std::str::from_utf8(&b).map_or_else(|_| vsing("NotText"), s),
+            Err(e) => e.v(),
+        },
+        "read_bytes" => d.read(&p).map_or_else(FileErr::v, V::Bytes),
+        "lines" => match files_open(c, &path)? {
+            Ok(r) => Lines::new(r, &files_wh(&path)).all()?,
+            Err(e) => e,
+        },
+        "write" | "append" => saved(d.write(&p, st(&data, &wh)?.as_bytes(), name == "append")?),
+        "write_bytes" => saved(d.write(&p, &bytes_of(&data, &wh)?, false)?),
+        "list" => d.list(&p).map_or_else(FileErr::v, |xs| list(xs.iter().map(|x| s(x)).collect())),
+        _ => saved(d.remove(&p)),
+    })
+}
+
 pub struct Spec {
     pub ty: &'static str,
     pub url: Option<&'static str>,
@@ -3154,7 +3464,7 @@ fn mkres(sp: &Spec) -> R {
             Ok(V::Cap(Rc::new(Cap::Random(RefCell::new(Xoshiro::seeded(seed))))))
         }
         "Terminal" => Ok(V::Cap(Rc::new(Cap::Terminal(Term::new(sp))))),
-        "Files" => Ok(V::Cap(Rc::new(Cap::Files(FilesDir { dir: sp.dir.unwrap_or(".") })))),
+        "Files" => Ok(V::Cap(Rc::new(Cap::Files(FilesDir::new(sp)?)))),
         t => terr(format!("zasób {} nie jest obsługiwany w backendzie Rust", t)),
     }
 }
@@ -3744,6 +4054,9 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 out_flush();
                 std::process::exit(code as i32)
             }
+            (Cap::Files(d), "read" | "lines" | "read_bytes" | "list" | "remove") => files_call(&o, d, name, arg(0, "path"), V::Unit),
+            (Cap::Files(d), "write" | "append") => files_call(&o, d, name, arg(0, "path"), arg(1, "text")),
+            (Cap::Files(d), "write_bytes") => files_call(&o, d, name, arg(0, "path"), arg(1, "bytes")),
             (Cap::Http { fake, url, token_env }, "post" | "get") => {
                 let (method, path, body) = if name == "post" { ("Post", arg(0, "path"), arg(1, "body")) } else { ("Get", arg(0, "path"), s("")) };
                 match fake {
