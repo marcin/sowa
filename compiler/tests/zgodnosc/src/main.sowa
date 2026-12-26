@@ -285,3 +285,27 @@ fn by_rest(xs: List<Int>) -> List<Int>
 fn compared(xs: List<Int>) -> List<Int>
   example compared([3]) == [3]
   example compared([3, 1]) == [1, 3]
+
+fn clip(text: String, limit: Int(α >= 0)) -> String(len(α) <= limit && len(α) <= len(text))
+  example clip("abcdef", 3) == "abc"
+  example clip("ab", 5) == "ab"
+  example clip("ab", -1) == ""
+  example clip("dwa razy", 30) == "dwa razy"
+
+fn longer(text: String, than: String(len(α) <= len(text))) -> String(len(α) > len(than))
+  example longer("abc", "a") == "abc"
+  example longer("abc", "abc") == "abc"
+  example longer("a", "abc") == "a"
+
+fn upto(item: Item, n: Int) -> Item(α.count <= item.count / n)
+  example upto(Item(name: "a", price: 1, count: 5, color: Red), 1).count == 5
+  example upto(Item(name: "a", price: 1, count: 5, color: Red), 2).count == 5
+  example upto(Item(name: "a", price: 1, count: 5, color: Red), 0).count == 5
+
+fn tight(n: Int) -> Int(α > n && α * 2000 > n)
+  example tight(1) == 2
+  example tight(9007199254740990) == 1
+
+fn relay(text: String, n: Int) -> String
+  example relay("abcd", 2) == "ab:4"
+  example relay("abcd", -2) == "ab:4"

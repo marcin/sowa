@@ -482,3 +482,26 @@ fn by_rest(xs: List<Int>) -> List<Int>
 // Wartości Bool nie da się uporządkować.
 fn compared(xs: List<Int>) -> List<Int>
   return sort_by(xs, x => x > 2)
+
+fn clip(text: String, limit: Int(α >= 0)) -> String(len(α) <= limit && len(α) <= len(text))
+  if text == "dwa razy"
+    return text + text
+  var out = ""
+  for c in chars(text)
+    if len(out) < limit
+      out = out + c
+  return out
+
+fn longer(text: String, than: String(len(α) <= len(text))) -> String(len(α) > len(than))
+  return text
+
+fn upto(item: Item, n: Int) -> Item(α.count <= item.count / n)
+  return item
+
+// Drugi przykład przepełnia liczbę w samym warunku.
+fn tight(n: Int) -> Int(α > n && α * 2000 > n)
+  return n + 1
+
+fn relay(text: String, n: Int) -> String
+  cut = clip(text, n)
+  return cut + ":" + to_string(len(longer(text, cut)))

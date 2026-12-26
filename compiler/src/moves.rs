@@ -238,6 +238,64 @@ pub fn assigned(ss: &[Stmt], out: &mut HashSet<String>) {
     }
 }
 
+// Nazwy, które blok wprowadza sam: zmienne, element `for` i wartość gałęzi `match`.
+pub fn bound(ss: &[Stmt]) -> HashSet<String> {
+    let mut out = HashSet::new();
+    assigned(ss, &mut out);
+    fn walk(ss: &[Stmt], out: &mut HashSet<String>) {
+        for s in ss {
+            match s {
+                Stmt::If { then, els, .. } => {
+                    walk(then, out);
+                    if let Some(e) = els {
+                        walk(e, out);
+                    }
+                }
+                Stmt::While { body, .. } => walk(body, out),
+                Stmt::For { var, body, .. } => {
+                    out.insert(var.clone());
+                    walk(body, out);
+                }
+                Stmt::Match { arms, .. } => {
+                    for a in arms {
+                        for p in &a.pats {
+                            pat(p, out);
+                        }
+                        walk(&a.body, out);
+                    }
+                }
+                Stmt::Set { .. } | Stmt::Return { .. } | Stmt::Expr { .. } => {}
+            }
+        }
+    }
+    fn pat(p: &Pat, out: &mut HashSet<String>) {
+        match p {
+            Pat::Bind(n) | Pat::Name { bind: Some(n), .. } => {
+                out.insert(n.clone());
+            }
+            Pat::List(xs) => {
+                for x in xs {
+                    pat(x, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(ss, &mut out);
+    out
+}
+
+// Zmienne z tej listy będą jeszcze czytane po bloku, więc żaden odczyt ich nie przenosi.
+pub fn keep_all(ss: &[Stmt], names: &HashSet<String>, moves: &mut Moves) {
+    let mut o = vec![];
+    pinned_stmts(ss, &mut o);
+    for x in o {
+        if names.contains(x.name) {
+            moves.remove(&x.at);
+        }
+    }
+}
+
 pub struct Live<'a> {
     // Nazwy z otoczenia lambdy.
     pub outer: &'a HashSet<String>,

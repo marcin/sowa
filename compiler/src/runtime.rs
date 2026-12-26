@@ -4082,6 +4082,8 @@ pub fn lconv<A: Val, B: Val>(xs: Rc<Vec<A>>) -> Result<Rc<Vec<B>>, Ctl> {
 }
 
 // Błąd z tym samym opisem, jaki dałby conform w runtime.
+#[cold]
+#[inline(never)]
 pub fn fail_conform(v: V, d: &Ty, wh: &Wh) -> Ctl {
     match conform(d, v, wh) {
         Err(e) => e,

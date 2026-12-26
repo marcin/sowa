@@ -217,6 +217,8 @@ struct Cx {
     // Typ wyniku funkcji albo lambdy i typ z sygnatury.
     ret_rt: Rt,
     ret_te: Option<TypeExpr>,
+    // Sprawdzenie warunku wyniku, który odwołuje się do parametrów: funkcja r_nazwa i jej dalsze argumenty.
+    ret_chk: Option<(String, String)>,
     fname: String,
     // Typy wartości w return lambdy.
     rets: Vec<Rt>,
@@ -241,6 +243,7 @@ impl Cx {
             ret,
             ret_rt: Rt::Dyn,
             ret_te: None,
+            ret_chk: None,
             fname: String::new(),
             rets: vec![],
             keep: None,
@@ -289,6 +292,15 @@ impl Cx {
         self.tmp += 1;
         format!("t{}", self.tmp)
     }
+    // Zmienne, które są referencjami.
+    fn refs(&self) -> Vec<(String, Rt)> {
+        self.scopes
+            .iter()
+            .flat_map(|s| s.iter())
+            .filter(|(n, (_, k))| *k == REF && self.get(n).map(|x| x.1) == Some(REF))
+            .map(|(n, (rt, _))| (n.clone(), rt.clone()))
+            .collect()
+    }
     fn names(&self) -> HashSet<String> {
         self.scopes.iter().flat_map(|s| s.keys().cloned()).collect()
     }
@@ -318,8 +330,9 @@ pub struct Gen<'a> {
     borrowed: HashMap<String, Vec<bool>>,
     // Przypisania `x = at(xs, i)` z referencją do elementu (moves::ref_lets).
     ref_lets: HashSet<usize>,
-    // Funkcje k_N według typu.
+    // Funkcje k_N według typu i te z nich, które nie mogą się nie udać (wynik bool zamiast Result).
     checks: HashMap<String, Option<String>>,
+    sure: HashSet<String>,
     // Testy mutacyjne: funkcje, których ciała dostają mutanty (pusty zbiór = wszystkie poza main
     // i atrapami), i mutanty w kolejności numerów (mutate.rs).
     pub mutate: Option<HashSet<String>>,
@@ -512,6 +525,22 @@ fn simple(e: &Expr, param: &str) -> bool {
     }
 }
 
+// Czy kod może przerwać działanie błędem.
+fn fallible(code: &str) -> bool {
+    code.contains('?') || code.contains("return ")
+}
+
+// Typ bez warunku i warunek, który odwołuje się do parametrów funkcji: `Int(α > lo)`. Sprawdza go sama
+// funkcja na wartości z typem, a nie typ w runtime.
+fn outer_cond(t: &TypeExpr) -> Option<(TypeExpr, &Cond)> {
+    let TypeExpr::Name { name, args, cond: Some(c), line, .. } = t else { return None };
+    if simple(&c.expr, &c.param) {
+        return None;
+    }
+    let base = TypeExpr::Name { name: name.clone(), args: args.clone(), cond: None, fields: None, line: *line };
+    Some((base, c))
+}
+
 impl<'a> Gen<'a> {
     pub fn new(env: &'a Env<'a>) -> Gen<'a> {
         Gen {
@@ -524,6 +553,7 @@ impl<'a> Gen<'a> {
             borrowed: HashMap::new(),
             ref_lets: HashSet::new(),
             checks: HashMap::new(),
+            sure: HashSet::new(),
             mutate: None,
             mutants: vec![],
             mut_on: false,
@@ -612,6 +642,14 @@ impl<'a> Gen<'a> {
         }
     }
 
+    // Typ parametru albo wyniku funkcji.
+    fn sig_rt(&self, t: &TypeExpr) -> Rt {
+        match outer_cond(t).map(|(base, _)| self.rt_of(&base)) {
+            Some(rt) if !rt.dynamic() => rt,
+            _ => self.rt_of(t),
+        }
+    }
+
     fn field_rt(&self, rec: &str, f: &str) -> Option<(Rt, &'a TypeExpr)> {
         self.recs.get(rec)?.iter().find(|(n, _, _)| n == f).map(|(_, te, rt)| (rt.clone(), *te))
     }
@@ -686,15 +724,22 @@ impl<'a> Gen<'a> {
             let sig = if fakes.contains(name) || info.body().is_none() {
                 (vec![Rt::Dyn; d.params.len()], Rt::Dyn)
             } else {
-                let ps = d.params.iter().map(|p| self.rt_of(&p.ty)).collect();
+                let ps = d.params.iter().map(|p| self.sig_rt(&p.ty)).collect();
                 let ret = match (&d.ret, info.body()) {
-                    (Some(r), Some(b)) if always_returns(b) => self.rt_of(r),
+                    // Warunek wyniku czyta parametry przy return, więc zmienna z ciała nie może ich zasłaniać.
+                    (Some(r), Some(b)) if always_returns(b) && outer_cond(r).is_some() && !bound(b).is_disjoint(&type_names(r)) => {
+                        self.rt_of(r)
+                    }
+                    (Some(r), Some(b)) if always_returns(b) => self.sig_rt(r),
                     _ => Rt::Dyn,
                 };
                 (ps, ret)
             };
             if let Some(body) = info.body() {
                 Live { outer: &HashSet::new(), moves: &mut self.moves }.body(body);
+                if let Some(r) = d.ret.as_ref().filter(|r| !sig.1.dynamic() && outer_cond(r).is_some()) {
+                    keep_all(body, &type_names(r), &mut self.moves);
+                }
                 self.ref_lets.extend(ref_lets(body, &self.moves));
                 let mut set = HashSet::new();
                 assigned(body, &mut set);
@@ -750,12 +795,17 @@ impl<'a> Gen<'a> {
             return r.clone();
         }
         let TypeExpr::Name { name, args, cond, .. } = t else { return None };
-        let mut body = String::new();
+        // Części sprawdzenia połączone `&&`: elementy listy, typ bazowy i własny warunek.
+        let mut all: Vec<String> = vec![];
         if name == "List" {
             if let (Some(a), Rt::List(et)) = (args.first(), rt) {
                 if let Some(k) = self.check_fn_d(a, et, depth + 1) {
                     let e = if rt.strs() { "&e" } else { "e" };
-                    let _ = write!(body, "for e in x.iter() {{ if !{}({})? {{ return Ok(false); }} }} ", k, e);
+                    all.push(if self.sure.contains(&k) {
+                        format!("x.iter().all(|e| {}({}))", k, e)
+                    } else {
+                        format!("{{ for e in x.iter() {{ if !{}({})? {{ return Ok(false); }} }} true }}", k, e)
+                    });
                 }
             }
         } else if let Some((
@@ -767,34 +817,96 @@ impl<'a> Gen<'a> {
         {
             if terms.len() == 1 {
                 if let Some(k) = self.check_fn_d(&terms[0], rt, depth + 1) {
-                    let _ = write!(body, "if !{}(x)? {{ return Ok(false); }} ", k);
+                    all.push(format!("{}(x){}", k, if self.sure.contains(&k) { "" } else { "?" }));
                 }
             }
         }
         if let Some(c) = cond {
             let mut cx = Cx::new("", Ret::Plain);
             cx.ret_rt = Rt::Bool;
-            cx.declare(&c.param, rt.clone(), 0);
-            let (code, crt) = self.ex(&c.expr, &mut cx);
-            let ok = if crt == Rt::Bool {
-                code
-            } else {
-                format!("matches!({}, V::Bool(true))", coerce(code, &crt, &Rt::Dyn))
-            };
-            let _ = write!(body, "let {}: {} = x.clone(); if !({}) {{ return Ok(false); }} ", v(&c.param), rt.rs(), ok);
+            all.push(self.cond_code(c, rt, "x", &mut cx));
         }
-        let r = if body.is_empty() {
+        let r = if all.is_empty() {
             None
         } else {
-            let f = format!("(x: &{}) -> Result<bool, Ctl> {{ {}Ok(true) }}", rt.rs(), body);
+            let body = all.join(" && ");
+            let sure = !fallible(&body);
+            let f = if sure { format!("(x: &{}) -> bool {{ {} }}", rt.rs(), body) } else { format!("(x: &{}) -> Result<bool, Ctl> {{ Ok({}) }}", rt.rs(), body) };
             let id = match self.const_ids.get(&f) {
                 Some(id) => *id,
                 None => self.add_const(f.clone(), |id| format!("#[inline]\npub fn k_{id:08X}{f}\n")),
             };
-            Some(format!("k_{:08X}", id))
+            let k = format!("k_{:08X}", id);
+            if sure {
+                self.sure.insert(k.clone());
+            }
+            Some(k)
         };
         self.checks.insert(key, r.clone());
         r
+    }
+
+    // Warunek typu na wartości typu rt, do której x jest referencją.
+    fn cond_code(&mut self, c: &Cond, rt: &Rt, x: &str, cx: &mut Cx) -> String {
+        let on = std::mem::replace(&mut self.mut_on, false);
+        cx.scopes.push(HashMap::new());
+        cx.declare(&c.param, rt.clone(), if rt.copy() { 0 } else { REF });
+        let (code, crt) = self.ex(&c.expr, cx);
+        cx.scopes.pop();
+        self.mut_on = on;
+        let ok = if crt == Rt::Bool {
+            code
+        } else {
+            format!("matches!({}, V::Bool(true))", coerce(code, &crt, &Rt::Dyn))
+        };
+        let (amp, star) = if rt.copy() { ("", "*") } else { ("&", "") };
+        format!("{{ let {}: {}{} = {}{}; {} }}", v(&c.param), amp, rt.rs(), star, x, ok)
+    }
+
+    // Warunek liczony w miejscu jako bool: błąd w nim znaczy to samo, co warunek niespełniony.
+    fn cond_ok(&mut self, c: &Cond, rt: &Rt, x: &str, cx: &mut Cx) -> String {
+        let code = self.cond_code(c, rt, x, cx);
+        if fallible(&code) { format!("matches!((|| -> Result<bool, Ctl> {{ Ok({}) }})(), Ok(true))", code) } else { code }
+    }
+
+    // Funkcja r_nazwa sprawdza warunek wyniku, który czyta parametry. Zwraca jej nazwę, dalsze argumenty i kod.
+    fn ret_check(&mut self, name: &str, path: &str, d: &FnDecl, prm: &[Rt], brw: &[bool], ret: &Rt) -> Option<((String, String), String)> {
+        let r = d.ret.as_ref().filter(|_| !ret.dynamic())?;
+        let (_, c) = outer_cond(r)?;
+        let used = type_names(r);
+        let mut cx = Cx::new(path, Ret::Plain);
+        let (mut decl, mut args) = (String::new(), String::new());
+        for ((p, rt), b) in d.params.iter().zip(prm).zip(brw).filter(|((p, _), _)| used.contains(&p.name)) {
+            let n = v(&p.name);
+            let amp = if rt.copy() { "" } else { "&" };
+            cx.declare(&p.name, rt.clone(), if rt.copy() { 0 } else { REF });
+            if let (Rt::Dyn, TypeExpr::Name { name: t, cond: None, .. }) = (rt, &p.ty) {
+                cx.named.insert(p.name.clone(), t.clone());
+            }
+            let _ = write!(decl, ", {}: {}{}", n, amp, rt.rs());
+            let _ = write!(args, ", {}{}", if *b { "" } else { amp }, n);
+        }
+        let ok = self.cond_ok(c, ret, "&x", &mut cx);
+        let t = self.ty(r, &mut cx);
+        let f = format!("r_{}", ident(name));
+        let wh = q(&format!("{}: wynik", name));
+        let code = format!(
+            "\nfn {}(x: {}{}) -> Result<{}, Ctl> {{\n    if {} {{ return Ok(x); }}\n    Err(fail_conform(to_v(x), &{}, &Wh::S({})))\n}}\n",
+            f,
+            ret.rs(),
+            decl,
+            ret.rs(),
+            ok,
+            t,
+            wh
+        );
+        Some(((f, args), code))
+    }
+
+    // Wywołanie k_N jako warunek; błąd w warunku typu znaczy to samo, co warunek niespełniony, a
+    // właściwy komunikat składa fail_conform.
+    fn k_ok(&self, k: &str, arg: &str) -> String {
+        if self.sure.contains(k) { format!("{}({})", k, arg) } else { format!("matches!({}({}), Ok(true))", k, arg) }
     }
 
     // Wartość typu from jako wartość typu te (w kompilacji to), z tym samym błędem co conform.
@@ -807,10 +919,16 @@ impl<'a> Gen<'a> {
             let c = coerce(code, from, to);
             return match self.check_fn(te, to) {
                 None => c,
-                Some(k) => format!(
-                    "{{ let ck = {}; if !matches!({}(&ck), Ok(true)) {{ return Err(fail_conform(to_v(ck), &{}, &{})); }} ck }}",
-                    c, k, t, wh
-                ),
+                Some(k) => {
+                    // Opis typu i błąd są w jednej funkcji na typ i miejsce, a tu tylko warunek.
+                    let ok = self.k_ok(&k, "&x");
+                    let f = format!("(x: {}) -> Ctl {{ fail_conform(to_v(x), &{}, &{}) }}", to.rs(), t, wh);
+                    let id = match self.const_ids.get(&f) {
+                        Some(id) => *id,
+                        None => self.add_const(f.clone(), |id| format!("#[cold]\n#[inline(never)]\npub fn q_{id:08X}{f}\n")),
+                    };
+                    format!("{{ let x = {}; if !{} {{ return Err(q_{:08X}(x)); }} x }}", c, ok, id)
+                }
             };
         }
         format!("from_v::<{}>(conform(&{}, {}, &{})?)?", to.rs(), t, coerce(code, from, &Rt::Dyn), wh)
@@ -862,7 +980,11 @@ impl<'a> Gen<'a> {
                         let src = format!("{}", t);
                         let h = hints_rs(&hints(c));
                         cx.caps.push(HashSet::new());
+                        let refs = cx.refs();
                         cx.scopes.push(HashMap::new());
+                        for (n, rt) in refs {
+                            cx.declare(&n, rt, 0);
+                        }
                         cx.declare(&c.param, Rt::Dyn, 0);
                         let body = self.exd(&c.expr, cx);
                         cx.scopes.pop();
@@ -982,11 +1104,13 @@ impl<'a> Gen<'a> {
             let path = f.path.clone();
             let mutate = self.mutate.as_ref().is_some_and(|m| m.is_empty() || m.contains(name)) && name != "main" && !self.fakes.contains(name);
             let start = self.mutants.len();
+            let (chk, chk_code) = self.ret_check(name, &path, d, &prm, &brw, &ret).unzip();
             let mk = || {
                 let mut cx = Cx::new(&path, Ret::Conform);
                 cx.fname = name.clone();
                 cx.ret_rt = ret.clone();
-                cx.ret_te = d.ret.clone();
+                cx.ret_te = if chk.is_some() { d.ret.as_ref().and_then(outer_cond).map(|x| x.0) } else { d.ret.clone() };
+                cx.ret_chk = chk.clone();
                 cx
             };
             let text = self.infer(&mk, &mut |g, cx| {
@@ -1000,18 +1124,21 @@ impl<'a> Gen<'a> {
                     if rt.dynamic() {
                         let t = g.ty(&p.ty, cx);
                         writeln!(o, "    {} = conform(&{}, {}, &{})?;", v(&p.name), t, v(&p.name), wh).unwrap();
-                    } else if let Some(k) = g.check_fn(&p.ty, rt) {
-                        let t = g.ty_static(&p.ty);
-                        writeln!(
-                            o,
-                            "    if !matches!({}(&{}), Ok(true)) {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}",
-                            k,
-                            v(&p.name),
-                            v(&p.name),
-                            t,
-                            wh
-                        )
-                        .unwrap();
+                    } else {
+                        let n = v(&p.name);
+                        let at = if *b { n.clone() } else { format!("&{}", n) };
+                        let outer = outer_cond(&p.ty);
+                        let te = outer.as_ref().map_or(&p.ty, |x| &x.0);
+                        if let Some(k) = g.check_fn(te, rt) {
+                            let t = g.ty_static(te);
+                            let ok = g.k_ok(&k, &at);
+                            writeln!(o, "    if !{} {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}", ok, n, t, wh).unwrap();
+                        }
+                        if let Some((_, c)) = &outer {
+                            let ok = g.cond_ok(c, rt, &at, cx);
+                            let t = g.ty(&p.ty, cx);
+                            writeln!(o, "    if !{} {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}", ok, n, t, wh).unwrap();
+                        }
                     }
                 }
                 if ret.dynamic() {
@@ -1040,6 +1167,7 @@ impl<'a> Gen<'a> {
             }
             out.push_str(&text);
             out.push_str("}\n");
+            out.push_str(&chk_code.unwrap_or_default());
             units.push((format!("f_{}", ident(name)), out));
         }
         units
@@ -1220,7 +1348,11 @@ impl<'a> Gen<'a> {
                 let wh = format!("Wh::S({})", q(&format!("{}: wynik", cx.fname)));
                 let te = cx.ret_te.clone().unwrap();
                 let to = cx.ret_rt.clone();
-                format!("return Ok({});", self.conform_to(code, rt, &te, &to, &wh))
+                let c = self.conform_to(code, rt, &te, &to, &wh);
+                match &cx.ret_chk {
+                    Some((f, args)) => format!("return {}({}{});", f, c, args),
+                    None => format!("return Ok({});", c),
+                }
             }
             Ret::Plain => {
                 cx.rets.push(rt.clone());
@@ -1938,13 +2070,7 @@ impl<'a> Gen<'a> {
             }
         }
         // Zmienne-referencje trafiają do domknięcia jako kopie.
-        let refs: Vec<(String, Rt)> = cx
-            .scopes
-            .iter()
-            .flat_map(|s| s.iter())
-            .filter(|(n, (_, k))| *k == REF && cx.get(n).map(|x| x.1) == Some(REF))
-            .map(|(n, (rt, _))| (n.clone(), rt.clone()))
-            .collect();
+        let refs = cx.refs();
         cx.caps.push(HashSet::new());
         cx.scopes.push(HashMap::new());
         for (n, rt) in refs {
@@ -2443,7 +2569,8 @@ impl<'a> Gen<'a> {
                 let arg = if pr.dynamic() || compatible(&t, pr) {
                     coerce(c, &t, pr)
                 } else {
-                    let ty = self.ty_static(&p.ty);
+                    // Warunek zależny od innych parametrów sprawdza sama funkcja.
+                    let ty = self.ty_static(outer_cond(&p.ty).as_ref().map_or(&p.ty, |x| &x.0));
                     let wh = q(&format!("{}: parametr {}", name, p.name));
                     format!("arg_v::<{}>(&{}, {}, &Wh::S({}))?", pr.rs(), ty, coerce(c, &t, &Rt::Dyn), wh)
                 };
