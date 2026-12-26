@@ -160,3 +160,10 @@ fn pasted(text: String, from: Int, to: Int) -> List<String>
 fn wrong_skips(most: Int) -> Int
   desc Ile razy szukanie znaku w tekstach o długości do most pomyliło jego miejsce.
   example wrong_skips(36) == 0
+
+fn null_marks(text: String) -> List<Bool>
+  desc Czy w tekście jest znak o numerze 0: przed zamianą spacji na ten znak, po niej i czy zamiana wstecz daje text.
+  example null_marks("ab c") == [false, true, true]
+  example null_marks("") == [false, false, true]
+  example null_marks("tekst dłuższy niż szesnaście") == [false, true, true]
+  example null_marks("abcdefghijklmnopqrstuvw xyz") == [false, true, true]

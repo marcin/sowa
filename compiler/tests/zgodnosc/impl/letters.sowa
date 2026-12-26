@@ -260,3 +260,7 @@ fn letters_end(cells: List<String>, start: Int) -> Int
 
 fn is_low_letter(c: String) -> Bool
   return c >= "a" && c <= "z"
+
+fn null_marks(text: String) -> List<Bool>
+  marked = join(split(text, " "), char(0))
+  return [contains(text, char(0)), contains(marked, char(0)), join(split(marked, char(0)), " ") == text]

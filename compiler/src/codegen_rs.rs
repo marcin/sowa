@@ -3131,12 +3131,23 @@ impl<'a> Gen<'a> {
                     ("floor", [Rt::Float]) => Some((format!("ffloor({})?", c(0)), Rt::Int)),
                     ("abs", [Rt::Float | Rt::Int]) => Some((format!("({}).abs()", c(0)), tys[0].clone())),
                     ("round", [Rt::Float, Rt::Int]) => Some((format!("from_v::<f64>(fround({}, {})?)?", c(0), c(1)), Rt::Float)),
-                    ("contains", [Rt::Str, Rt::Str]) => Some(match &items[1].kind {
-                        ExprKind::Str(x) if x.len() == 1 && x != "\0" => {
-                            (format!("has_byte({}, {})", by_ref(&c(0)), x.as_bytes()[0]), Rt::Bool)
-                        }
-                        _ => (format!("str_contains({}, {})", s(0), s(1)), Rt::Bool),
-                    }),
+                    ("contains", [Rt::Str, Rt::Str]) => {
+                        let ascii = match &items[1].kind {
+                            ExprKind::Str(x) if x.len() == 1 => Some(x.as_bytes()[0]),
+                            ExprKind::Call { name, args } if name == "char" && !env.fns.contains_key("char") => {
+                                match args[0].value.kind {
+                                    ExprKind::Int(x @ 0..=127) => Some(x as u8),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        };
+                        let code = match ascii {
+                            Some(x) => format!("has_byte({}, {x})", by_ref(&c(0))),
+                            None => format!("str_contains({}, {})", s(0), s(1)),
+                        };
+                        Some((code, Rt::Bool))
+                    }
                     ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
                     ("trim", [Rt::Str]) => Some((format!("trim_({})", by_ref(&c(0))), Rt::Str)),
                     ("split", [Rt::Str, Rt::Str]) => {

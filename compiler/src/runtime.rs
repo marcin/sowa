@@ -6569,17 +6569,23 @@ pub const fn table() -> Table {
 }
 pub fn skip_ascii(xs: &Strs, i: i64, known: &Table, f: fn(Str) -> Result<bool, Ctl>) -> Result<i64, Ctl> {
     use core::sync::atomic::Ordering::Relaxed;
-    let (Strs::A(t), 0..) = (xs, i) else { return skip_(xs, i, f) };
+    let test = |c: Str| -> Result<bool, Ctl> {
+        let [b @ 0..=127] = c.as_bytes()[..] else { return f(c) };
+        let (word, bit) = spot(b);
+        if (known.yes[word].load(Relaxed) | known.no[word].load(Relaxed)) & bit == 0 {
+            let set = if f(c)? { &known.yes } else { &known.no };
+            set[word].fetch_or(bit, Relaxed);
+        }
+        Ok(known.yes[word].load(Relaxed) & bit != 0)
+    };
+    let (Strs::A(t), 0..) = (xs, i) else { return skip_(xs, i, test) };
     let mut i = i as usize;
     loop {
         i = scan(t, i, &In([known.yes[0].load(Relaxed), known.yes[1].load(Relaxed)]));
-        let Some(b) = t.as_bytes().get(i) else { return Ok(i as i64) };
-        let (word, bit) = spot(*b);
-        if known.no[word].load(Relaxed) & bit != 0 {
-            return Ok(i as i64);
+        match t.as_bytes().get(i) {
+            Some(b) if test(Str::byte(*b))? => {}
+            _ => return Ok(i as i64),
         }
-        let set = if f(Str::byte(*b))? { &known.yes } else { &known.no };
-        set[word].fetch_or(bit, Relaxed);
     }
 }
 // Czy lista ma taki napis.
@@ -6770,7 +6776,7 @@ pub fn swap_(t: &Str, a: &str, b: &str) -> Str {
     }
     let h = t.as_bytes();
     let next = |i: usize| match a.as_bytes() {
-        [x] => find_byte(h, i, *x),
+        [x] => scan(t, i, &Not(*x)),
         _ => t[i..].find(a).map_or(h.len(), |k| i + k),
     };
     let first = next(0);
