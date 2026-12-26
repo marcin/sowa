@@ -1,0 +1,91 @@
+desc Rodzaje znaków, od których zależy znaczenie Markdowna.
+why zalozenia.md#znaki
+
+fn is_letter(c: String) -> Bool
+  desc Litera ASCII.
+
+  example is_letter("a")
+  example not is_letter("ą")
+
+fn is_digit(c: String) -> Bool
+  desc Cyfra ASCII.
+
+  example is_digit("7")
+  example not is_digit("")
+
+fn is_alnum(c: String) -> Bool
+  desc Litera albo cyfra ASCII.
+
+  example is_alnum("Z")
+
+fn is_gap(c: String) -> Bool
+  desc Spacja, tabulator albo koniec linii.
+
+  example is_gap("\n")
+  example not is_gap("")
+
+fn is_white(c: String) -> Bool
+  desc Biały znak ASCII: jak is_gap, a do tego koniec strony.
+
+  example is_white(char(12))
+  example not is_white(char(160))
+
+fn is_punctuation(c: String) -> Bool
+  desc Znak interpunkcyjny ASCII. Tylko taki znak można poprzedzić `\`.
+
+  example is_punctuation("*")
+  example not is_punctuation("„")
+
+fn is_symbol(c: String) -> Bool
+  desc Interpunkcja albo symbol, także spoza ASCII.
+
+  example is_symbol("„")
+  example is_symbol("€")
+  example not is_symbol("ą")
+
+fn is_space(c: String) -> Bool
+  desc Biały znak, także spoza ASCII, np. twarda spacja. Początek i koniec tekstu też tak się liczą.
+
+  example is_space(char(160))
+  example is_space("")
+
+fn skip_gap(cells: List<String>, start: Int) -> Int(α >= start)
+  desc Pomija spacje i tabulatory, a w nich najwyżej jeden koniec linii.
+
+  example skip_gap(chars("  \n x"), 0) == 4
+  example skip_gap(chars("\n\nx"), 0) == 1
+
+fn stands_at(cells: List<String>, start: Int, mark: String) -> Bool
+  desc Czy tekst mark stoi od znaku start.
+
+  example stands_at(chars("a-->"), 1, "-->")
+  example not stands_at(chars("a--"), 1, "-->")
+
+fn named_char(name: String) -> String | Missing
+  desc Znak o nazwie z HTML-a, np. ze środka `&copy;`.
+
+  example named_char("copy") == "©"
+  example named_char("brak") == NoMatch
+
+fn char_reference(cells: List<String>, start: Int(α >= 0)) -> Reference | Missing
+  desc Znak zapisany jako `&copy;`, `&#169;` albo `&#xA9;` od znaku start.
+
+  example char_reference(chars("&#x41; a"), 0) == Reference(text: "A", end: 6)
+  example char_reference(chars("&copy a"), 0) == NoMatch
+
+type Reference
+  desc Odczytany znak i numer znaku za średnikiem.
+
+  text: String
+  end: Int
+
+fn unescape(cells: List<String>) -> String
+  desc Tekst bez `\` przed interpunkcją i z odczytanymi znakami `&...;`.
+
+  example unescape(chars("\\*a &amp; b\\c")) == "*a & b\\c"
+
+fn normal_label(label: String) -> String
+  desc Etykieta odnośnika do porównywania: bez różnicy wielkości liter i odstępów.
+
+  example normal_label(" Ala \n MA ") == "ala ma"
+  example normal_label("Straße") == normal_label("STRASSE")

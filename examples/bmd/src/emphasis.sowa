@@ -1,0 +1,33 @@
+desc Wyróżnienia: `*`, `_` i `~~` łączone w pary według reguł CommonMark.
+why zalozenia.md#wyróżnienia
+
+type Piece = Plain(text: String) | Markup(html: String, alt: String) | AutoLink(html: String, alt: String)
+  | Run(mark: String, size: Int(α > 0), opens: Bool, closes: Bool)
+  desc
+    Kawałek tekstu: zwykły tekst, gotowy HTML, adres `<...>` albo ciąg znaków `*`, `_` lub `~`.
+    alt to ten sam kawałek bez znaczników, do opisu obrazu.
+
+type Inline
+  desc Gotowy tekst: jako HTML i bez znaczników, do opisu obrazu.
+
+  html: String
+  alt: String
+
+fn read_run(cells: List<String>, start: Int(α >= 0)) -> Run
+  desc Ciąg jednakowych znaków od start. To, czy otwiera i zamyka, zależy od znaków obok.
+
+  example read_run(chars("a **b"), 2) == Run(mark: "*", size: 2, opens: true, closes: false)
+  example read_run(chars("a_b"), 1) == Run(mark: "_", size: 1, opens: false, closes: false)
+
+fn join_pieces(pieces: List<Piece>) -> Inline
+  desc Łączy ciągi w pary i skleja całość. Ciąg bez pary zostaje zwykłym tekstem.
+
+  example join_pieces([
+    Run(mark: "*", size: 2, opens: true, closes: false), Plain(text: "a<b"),
+    Run(mark: "*", size: 1, opens: false, closes: true),
+  ]) == Inline(html: "*<em>a&lt;b</em>", alt: "*a&lt;b")
+
+fn escape(text: String) -> String
+  desc Tekst bezpieczny w HTML-u, także w cudzysłowie.
+
+  example escape("<a href=\"x\">&'") == "&lt;a href=&quot;x&quot;&gt;&amp;&#39;"
