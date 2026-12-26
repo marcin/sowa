@@ -163,6 +163,74 @@ pct = input as Percent
 
 Kompilator nie przepuści wartości, dla której nie da się udowodnić warunku. Samo `Percent(input)` bez sprawdzenia się nie skompiluje („nie można udowodnić, że input >= 0 && input <= 100”).
 
+### Liczby: `Int`, `Float`, `Money`
+
+| Typ | Co to jest | Przykład |
+|---|---|---|
+| `Int` | liczba całkowita, do ±2⁵³; `/` dzieli całkowicie | `7 / 2 == 3` |
+| `Float` | liczba zmiennoprzecinkowa (64 bity): średnie, pomiary, geometria | `7.0 / 2 == 3.5` |
+| `Money` | dokładna liczba dziesiętna: kwoty | `net * 0.23` bez błędu zaokrąglenia |
+
+`42` to `Int`. Liczba z kropką bierze typ z miejsca, w którym stoi, a gdy miejsce go nie określa, jest `Float`:
+
+```
+half = 0.5                   // Float
+
+fn vat(net: Money) -> Money
+  return net * 0.23          // Money, bo net to Money
+```
+
+Reguły:
+
+- **`Money` i `Float` się nie mieszają.** `price * rate` z `rate: Float` to błąd kompilacji, bo `Float` zaokrągla i kwota mogłaby po cichu zgubić grosz. Zamienia się jawnie: `to_money(rate, 2)` podaje liczbę miejsc, a `to_float(price)` porzuca dokładność.
+- **`Int` pasuje tam, gdzie `Float` albo `Money`.** `price * 2` i `Stats(low: 10, …)` nie wymagają zamiany. Zmienna `var` typu `Float` nie przyjmuje jednak wartości `Int`: trzeba napisać `to_float(n)`.
+- **Nie ma `NaN` ani nieskończoności.** Dzielenie przez zero i wynik poza zakresem to błąd programu, tak jak przy `Int`.
+- **`to_string` nie używa wykładnika** i daje najkrótszy zapis: `3.0` to `3`, a `0.1 + 0.2` w `Float` to `0.30000000000000004`. Miejsca ucina `round(x, 2)`, połówki od zera.
+- **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`.
+
+### Słowniki: `Map<K, V>`
+
+`get` zwraca `V | NoKey`, więc brak klucza trzeba obsłużyć, jak każdy inny błąd:
+
+```
+fn count_words(words: List<String>) -> Map<String, Int>
+  var counts = empty_map()
+  for w in words
+    counts = put(counts, w, (get(counts, w) as Int or 0) + 1)
+  return counts
+```
+
+| Funkcja | Wynik |
+|---|---|
+| `empty_map()` | pusty słownik; typ bierze z miejsca albo z pierwszych wpisów |
+| `put(m, k, v)` | słownik z wpisem `k` → `v`, nowym albo nadpisanym |
+| `drop_key(m, k)` | słownik bez klucza `k` |
+| `get(m, k)` | `V \| NoKey` |
+| `has_key(m, k)`, `len(m)` | `Bool`, `Int` |
+| `keys(m)`, `values(m)` | listy |
+| `group_by(items, x => klucz)` | `Map<K, List<T>>` |
+
+Reguły:
+
+- **Słownik jest wartością.** `put` i `drop_key` nie zmieniają słownika, tylko zwracają nowy, więc w pętli stoi `counts = put(counts, …)`. Runtime zmienia go w miejscu, gdy nikt inny go nie używa, i nie kopiuje całości.
+- **Kolejność to kolejność dodania.** Nadpisanie jej nie zmienia, a klucz usunięty i dodany ponownie staje na końcu. `==` nie patrzy na kolejność.
+- **Klucz** to `String`, `Int`, `Bool`, `Date`, `DateTime` albo wariant bez danych.
+- **`for` idzie po liście**, więc po słowniku pisze się `for k in keys(m)`.
+- **W JSON-ie** `Map<String, V>` to obiekt.
+- **W `match`** cały słownik łapie `Map m`, a gdy typ ma nazwę (`type Labels = Map<String, Int>`), także `Labels m`.
+
+### Bajty i bity: `Bytes`
+
+`Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy.
+
+Działania na bitach to funkcje na nieujemnych `Int`: `bit_and`, `bit_or`, `bit_xor`, `shift_left(a, n)` i `shift_right(a, n)`. Liczba ujemna i wynik ponad 2⁵³ − 1 to błąd programu. Resztę składa się z nich, np. obrót 32-bitowy:
+
+```
+fn rotate_left(x: Int, n: Int) -> Int
+  low = bit_and(x, shift_left(1, 32 - n) - 1)
+  return bit_or(shift_left(low, n), shift_right(x, 32 - n))
+```
+
 ### Uprawnienia
 
 Funkcja może zrobić coś poza liczeniem tylko przez **uprawnienie**, które dostała w parametrze. Uprawnienie to wartość jednego z wbudowanych typów, np. `Db`, `Clock` albo `Mailer`:
@@ -203,8 +271,54 @@ Wbudowane typy uprawnień:
 | `Mailer` | wysyłać e-maile przez jeden serwer | adres serwera |
 | `Http` | wysyłać zapytania pod jeden adres | adres bazowy, np. `https://api.bank.pl` |
 | `Files` | czytać i zapisywać pliki w jednym katalogu | katalog |
+| `Terminal` | czytać argumenty i wejście programu, pisać na wyjście, zakończyć program | – |
 
 Własnych typów uprawnień na razie nie ma.
+
+#### Terminal i pliki
+
+```
+fn main(terminal: Terminal, files: Files)
+  match terminal.args()
+    [path] => print_errors(path, files, terminal)
+    _ => terminal.write_error("użycie: sowa run -- PLIK\n")
+
+fn print_errors(path: String, files: Files, terminal: Terminal)
+  match count_errors(path, files)
+    Int n => terminal.write(to_string(n) + "\n")
+    FileError => terminal.write_error("nie można czytać " + path + "\n")
+
+fn count_errors(path: String, files: Files) -> Int | FileError
+  var count = 0
+  for line in try files.lines(path)
+    if starts_with(line, "ERROR")
+      count = count + 1
+  return count
+```
+
+| `Terminal` | Wynik |
+|---|---|
+| `args()` | `List<String>`: argumenty po `--` w `sowa run KATALOG -- raport.txt` |
+| `read()`, `read_bytes()` | reszta wejścia: `String` albo `Bytes` |
+| `lines()` | `List<String>`: wiersze wejścia |
+| `write(text)`, `write_bytes(bytes)` | na wyjście; koniec wiersza trzeba dopisać (`"\n"`) |
+| `write_error(text)` | na stderr |
+| `exit(code)` | kończy program z kodem 0–255 |
+
+| `Files` | Wynik |
+|---|---|
+| `read(path)` | `String \| NotText \| FileError` |
+| `read_bytes(path)` | `Bytes \| FileError` |
+| `lines(path)` | `List<String> \| FileError` |
+| `list(path)` | `List<String> \| FileError`: nazwy po kolei, katalogi z `/` na końcu |
+| `write(path, text)`, `write_bytes(path, bytes)`, `append(path, text)` | `FileSaved \| FileError`; brakujące katalogi powstają same |
+| `remove(path)` | `FileSaved \| FileError` |
+
+- **`FileError` to `NoFile | FileRefused`.** `NoFile`: nie ma takiego pliku. `FileRefused`: każda inna przeszkoda, np. brak praw, katalog zamiast pliku albo ścieżka poza `dir`.
+- **`Files` widzi tylko katalog `dir`.** Ścieżki liczą się od niego. `..`, ścieżka bezwzględna i dowiązanie nie wyjdą poza ten katalog. Względny `dir` liczy się od katalogu projektu, a gdy zbudowany program uruchamia się ręcznie, od katalogu bieżącego.
+- **Pętla czyta po jednym wierszu.** `for line in try files.lines(path)` i `for line in terminal.lines()` nie wczytują całości, więc plik może być większy niż pamięć. Każde inne użycie `lines` daje zwykłą listę.
+- **Wyniku zapisu nie można pominąć.** `files.write(…)` bez `try` albo `match` to błąd kompilacji, bo program nie zauważyłby pełnego dysku.
+- **Tekst to UTF-8.** Plik w innym kodowaniu daje w `read` wariant `NotText`, a w `lines` i na wejściu programu błąd programu. Inne dane czyta się przez `read_bytes`.
 
 #### Zasoby: `[resources]` w `sowa.toml`
 
@@ -257,6 +371,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 | `Mailer` | `server = "memory"`: wiadomości nigdzie nie wychodzą |
 | `Http` | `fake = "nazwa_funkcji"`: atrapa serwera (zob. niżej) |
 | `Files` | `dir = "memory"`: pusty katalog w pamięci |
+| `Terminal` | `args = ["dane.txt"]`, `input = "raz\ndwa\n"`: argumenty i wejście, domyślnie puste; to, co program wypisze, ginie |
 
 Reguły:
 
