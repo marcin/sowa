@@ -19,7 +19,9 @@ use std::rc::Rc;
 
 // ---------- błędy ----------
 
-pub enum Ctl {
+// Jedno słowo: Result<Int, Ctl> i Result<String, Ctl> wracają z funkcji w rejestrach.
+pub struct Ctl(pub Box<Why>);
+pub enum Why {
     // Wynik `try` w teście: błąd wołanej funkcji.
     Ret(V),
     // Wartość niezgodna z typem: błąd programu.
@@ -30,6 +32,17 @@ pub enum Ctl {
     Db(String),
 }
 pub type R = Result<V, Ctl>;
+
+#[rustfmt::skip]
+#[allow(non_snake_case)]
+impl Ctl {
+    #[cold] #[inline(never)] pub fn Ret(v: V) -> Ctl { Ctl(Box::new(Why::Ret(v))) }
+    #[cold] #[inline(never)] pub fn Type(m: String) -> Ctl { Ctl(Box::new(Why::Type(m))) }
+    #[cold] #[inline(never)] pub fn Fail(m: String) -> Ctl { Ctl(Box::new(Why::Fail(m))) }
+    #[cold] #[inline(never)] pub fn Db(m: String) -> Ctl { Ctl(Box::new(Why::Db(m))) }
+    // Wartość nie pasuje do typu: przy próbowaniu kolejnych typów to nie jest jeszcze błąd.
+    fn misfit(&self) -> bool { matches!(*self.0, Why::Type(_)) }
+}
 
 fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
     Err(Ctl::Type(msg.into()))
@@ -403,10 +416,11 @@ pub fn sadd(mut a: Str, parts: &[&str]) -> Str {
                 fill((w.as_mut_ptr() as *mut u8).add(k), parts);
                 return Str::small(w.as_ptr() as *const u8, n);
             }
-            let mut all = Vec::with_capacity(parts.len() + 1);
-            all.push(a.as_str());
-            all.extend_from_slice(parts);
-            return scat(&all);
+            let (b, k) = (Buf::new((2 * n).max(96)), a.len());
+            put(Buf::data(b), a.as_str().as_ptr(), k);
+            fill(Buf::data(b).add(k), parts);
+            (*b).used.set(n as u32);
+            return Str::heap(b, 0, n);
         }
         let mut b = a.buf();
         let (at, k) = (a.at(), a.len());
@@ -1205,7 +1219,7 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
         Ty::Prim(_) | Ty::Cap(_) | Ty::Rec(..) | Ty::Var(_) if !is(d, v) => Ok(None),
         Ty::Prim(P::Money) => match dm(v) {
             Ok(m) => Ok(Some(V::Dec(m))),
-            Err(Ctl::Type(_)) => Ok(None),
+            Err(e) if e.misfit() => Ok(None),
             Err(e) => Err(e),
         },
         Ty::Prim(_) | Ty::Cap(_) | Ty::Rec(..) | Ty::Var(_) => Ok(Some(v.clone())),
@@ -1235,7 +1249,8 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
             let Some(x) = fits(b, v)? else { return Ok(None) };
             match c(x.clone()) {
                 Ok(V::Bool(true)) => Ok(Some(x)),
-                Ok(_) | Err(Ctl::Type(_)) => Ok(None),
+                Ok(_) => Ok(None),
+                Err(e) if e.misfit() => Ok(None),
                 Err(e) => Err(e),
             }
         }
@@ -1302,7 +1317,7 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
     })();
     match r {
         Ok(x) => Ok(Some(x)),
-        Err(Ctl::Type(_)) => Ok(None),
+        Err(e) if e.misfit() => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -1946,7 +1961,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
         Ty::Union(a) => {
             for t in a {
                 match from_json(t, j, form) {
-                    Err(Ctl::Type(_)) => continue,
+                    Err(e) if e.misfit() => continue,
                     r => return r,
                 }
             }
@@ -2645,7 +2660,7 @@ impl DbCalls for DbShared {
                 let Some(row) = rows.first() else { return Ok(vsing("NoRow")) };
                 let t = targs.first().cloned().unwrap_or_else(tany);
                 match jparse(row).and_then(|j| from_json(&t, &j, false)) {
-                    Err(Ctl::Type(_)) => Ok(vsing("DbError")),
+                    Err(e) if e.misfit() => Ok(vsing("DbError")),
                     r => r,
                 }
             }
@@ -2677,10 +2692,7 @@ impl DbCalls for DbShared {
                     Err(e) => {
                         self.exec(&format!("ROLLBACK TO sp{}", n))?;
                         self.exec(&format!("RELEASE sp{}", n))?;
-                        match e {
-                            Ctl::Db(_) => Ok(vsing("DbError")),
-                            e => Err(e),
-                        }
+                        if matches!(*e.0, Why::Db(_)) { Ok(vsing("DbError")) } else { Err(e) }
                     }
                 }
             }
@@ -3680,12 +3692,13 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             for _ in 0..2000 {
                 let x = match gen_base(b, g, h, depth).and_then(|x| conform_s(b, x, "")) {
                     Ok(x) => x,
-                    Err(Ctl::Type(_)) => continue,
+                    Err(e) if e.misfit() => continue,
                     Err(e) => return Err(e),
                 };
                 match c(x.clone()) {
                     Ok(V::Bool(true)) => return Ok(x),
-                    Ok(_) | Err(Ctl::Type(_)) => continue,
+                    Ok(_) => continue,
+                    Err(e) if e.misfit() => continue,
                     Err(e) => return Err(e),
                 }
             }
@@ -3738,11 +3751,11 @@ pub struct Test {
 }
 
 fn explain(e: &Ctl) -> String {
-    match e {
-        Ctl::Fail(m) => m.clone(),
-        Ctl::Ret(v) => format!("try: wynik to błąd {}", show(v)),
-        Ctl::Type(m) => format!("błąd programu: {}", m),
-        Ctl::Db(m) => format!("błąd: SQLiteError: {}", m),
+    match &*e.0 {
+        Why::Fail(m) => m.clone(),
+        Why::Ret(v) => format!("try: wynik to błąd {}", show(v)),
+        Why::Type(m) => format!("błąd programu: {}", m),
+        Why::Db(m) => format!("błąd: SQLiteError: {}", m),
     }
 }
 
@@ -4452,9 +4465,17 @@ pub fn smap<B, F: FnMut(Str) -> Result<B, Ctl>>(xs: Strs, mut f: F) -> Result<Rc
 }
 pub fn sfilter<F: FnMut(&Str) -> Result<bool, Ctl>>(xs: Strs, mut f: F) -> Result<Strs, Ctl> {
     let mut out = Strs::E;
-    for x in xs.iter() {
-        if f(&x)? {
-            out = spush(out, x);
+    for i in 0..xs.len() {
+        let one;
+        let x = match &xs {
+            Strs::L(v) => &v[i],
+            xs => {
+                one = xs.get(i);
+                &one
+            }
+        };
+        if f(x)? {
+            out = spush(out, x.clone());
         }
     }
     Ok(out)
@@ -4485,7 +4506,15 @@ pub fn srange(xs: &Strs, i: &mut i64, end: i64) -> Result<Strs, Ctl> {
 pub fn shas(xs: &Strs, x: &str) -> bool {
     match xs {
         Strs::A(t) => x.len() == 1 && find_byte(t.as_bytes(), 0, x.as_bytes()[0]) < t.len(),
-        _ => xs.texts().any(|y| y == x),
+        Strs::P(p) => {
+            let (t, n) = (p.t.as_bytes(), (x.len() + p.gap) as u32);
+            p.pos.windows(2).any(|w| w[1] - w[0] == n && &t[w[0] as usize..][..x.len()] == x.as_bytes())
+        }
+        Strs::L(v) if x.len() < 16 => {
+            let k = key_of(x);
+            v.iter().any(|y| y.key() == k)
+        }
+        Strs::L(v) => v.iter().any(|y| y.t as u8 >= 16 && y.n as usize == x.len() && y.as_str() == x),
     }
 }
 #[inline]
@@ -4567,6 +4596,50 @@ pub fn str_contains(t: &str, part: &str) -> bool {
             let i = find_byte(t.as_bytes(), 0, *x);
             t.len() - i >= part.len() && t.as_bytes()[i..].len() >= part.len() && t[i..].contains(part)
         }
+    }
+}
+// `join(split(t, a), b)`: każde a w tekście zamienione na b.
+pub fn swap_(t: &Str, a: &str, b: &str) -> Str {
+    if a.is_empty() {
+        return join_(&split_(t, a), b);
+    }
+    let h = t.as_bytes();
+    let next = |i: usize| match a.as_bytes() {
+        [x] => find_byte(h, i, *x),
+        _ => t[i..].find(a).map_or(h.len(), |k| i + k),
+    };
+    let first = next(0);
+    if first == h.len() || a == b {
+        return t.clone();
+    }
+    let (mut i, mut k) = (first, 0);
+    while i < h.len() {
+        k += 1;
+        i = next(i + a.len());
+    }
+    let n = h.len() - k * a.len() + k * b.len();
+    // SAFETY: wynik ma dokładnie n bajtów.
+    unsafe {
+        let mut w = [0u8; 16];
+        let f = if n < 16 { std::ptr::null_mut() } else { Buf::new(n) };
+        let mut d = if f.is_null() { w.as_mut_ptr() } else { Buf::data(f) };
+        let (mut from, mut i) = (0, first);
+        loop {
+            put(d, h.as_ptr().add(from), i - from);
+            d = d.add(i - from);
+            if i == h.len() {
+                break;
+            }
+            put(d, b.as_ptr(), b.len());
+            d = d.add(b.len());
+            from = i + a.len();
+            i = next(from);
+        }
+        if f.is_null() {
+            return Str::small(w.as_ptr(), n);
+        }
+        (*f).used.set(n as u32);
+        Str::heap(f, 0, n)
     }
 }
 pub fn split_(t: &Str, p: &str) -> Strs {

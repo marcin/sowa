@@ -392,6 +392,34 @@ fn stmt_key(s: &Stmt) -> usize {
     s as *const Stmt as usize
 }
 
+// Krótka funkcja, np. sprawdzenie znaku wołane w pętli: bez pętli, list i rekordów, najwyżej trzy wywołania.
+// Taką rustc wkleja w miejscu wołania także w innych plikach programu.
+fn tiny(ss: &[Stmt]) -> bool {
+    fn ex(e: &Expr, n: &mut usize) -> bool {
+        match &e.kind {
+            ExprKind::Int(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Ident(_) => true,
+            ExprKind::Field { obj: e, .. } | ExprKind::Not(e) | ExprKind::Neg(e) => ex(e, n),
+            ExprKind::Bin { l, r, .. } => ex(l, n) && ex(r, n),
+            ExprKind::Call { name, args } => {
+                *n += 1;
+                !name.starts_with(char::is_uppercase) && args.iter().all(|a| ex(&a.value, n))
+            }
+            _ => false,
+        }
+    }
+    fn block(ss: &[Stmt], n: &mut usize) -> bool {
+        ss.iter().all(|s| match s {
+            Stmt::Set { expr, .. } => ex(expr, n),
+            Stmt::Return { expr, .. } => expr.as_ref().is_none_or(|e| ex(e, n)),
+            Stmt::If { cond, then, els, .. } => ex(cond, n) && block(then, n) && els.as_ref().is_none_or(|e| block(e, n)),
+            Stmt::Match { subjects, arms, .. } => subjects.iter().all(|e| ex(e, n)) && arms.iter().all(|a| block(&a.body, n)),
+            _ => false,
+        })
+    }
+    let mut n = 0;
+    block(ss, &mut n) && n <= 3
+}
+
 // `join(xs.map(..), sep)` albo `+` z nim: tekst warto budować w jednym buforze (Gen::sink).
 fn fusable(e: &Expr) -> bool {
     match &e.kind {
@@ -1021,6 +1049,9 @@ impl<'a> Gen<'a> {
                 }
                 o
             });
+            if tiny(body) && name != "main" {
+                out.insert_str(0, "#[inline]\n");
+            }
             out.push_str(&text);
             out.push_str("}\n\n");
             out.push_str(&self.consts);
@@ -1936,7 +1967,9 @@ impl<'a> Gen<'a> {
         for (n, rt) in refs {
             cx.declare(&n, rt, 0);
         }
-        cx.declare(param, prt.clone(), 0);
+        // Element listy, którego lambda nie zmienia, wystarczy obejrzeć przez referencję.
+        let look = by_ref && !prt.dynamic() && !prt.copy() && !set.contains(param);
+        cx.declare(param, prt.clone(), if look { REF } else { 0 });
         let saved = (cx.ret, cx.ret_rt.clone(), cx.ret_te.take(), std::mem::take(&mut cx.rets), cx.keep.take());
         cx.ret = Ret::Plain;
         let kept;
@@ -1999,7 +2032,9 @@ impl<'a> Gen<'a> {
             caps.iter().filter(|n| set.contains(*n)).map(|n| format!("let mut {} = {}.clone(); ", v(n), v(n))).collect();
         // Każde domknięcie ma jedno miejsce wywołania, więc wklejenie nic nie kosztuje.
         let res = if kept { format!("Option<{}>", r.rs()) } else { r.rs() };
-        let clo = if by_ref {
+        let clo = if look {
+            format!("#[inline(always)] move |{}: &{}| -> Result<{}, Ctl> {{ {}{} }}", v(param), prt.rs(), res, inner, b)
+        } else if by_ref {
             format!(
                 "#[inline(always)] move |e_: &{}| -> Result<{}, Ctl> {{ let mut {}: {} = e_.clone(); {}{} }}",
                 prt.rs(),
@@ -2437,6 +2472,10 @@ impl<'a> Gen<'a> {
                     ("at", [Rt::List(t), Rt::Dyn]) if !t.dynamic() => {
                         let f = if tys[0].strs() { "sat" } else { "at_" };
                         Some((format!("{}({}, from_v::<i64>({})?)?", f, by_ref(&c(0)), c(1)), (**t).clone()))
+                    }
+                    // Złączenie świeżo podzielonego tekstu to zamiana, bez listy po drodze.
+                    ("join", [Rt::List(_), Rt::Str]) if tys[0].strs() && c(0).starts_with("split_(") => {
+                        Some((format!("swap_({}, {})", &c(0)["split_(".len()..c(0).len() - 1], s(1)), Rt::Str))
                     }
                     ("join", [Rt::List(t), Rt::Str]) if **t == Rt::Str => {
                         Some((format!("join_({}, {})", by_ref(&c(0)), s(1)), Rt::Str))

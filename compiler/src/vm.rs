@@ -27,7 +27,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-type Er = Box<Ctl>;
+type Er = Ctl;
 type Rr<X> = Result<X, Er>;
 type Fun<X> = Box<dyn Fn(&mut [V]) -> Rr<X>>;
 type Ex = Fun<V>;
@@ -111,7 +111,7 @@ fn too_deep() -> Rr<()> {
 }
 #[cold]
 fn fail<X>(m: String) -> Rr<X> {
-    Err(Box::new(Ctl::Type(m)))
+    Err(Ctl::Type(m))
 }
 #[cold]
 #[inline(never)]
@@ -217,7 +217,6 @@ impl Code {
             }
             self.enter(s, 0, &all, any_body)
         })
-        .map_err(|e| *e)
     }
 }
 
@@ -249,7 +248,6 @@ impl Lam {
                     r
                 })
             })
-            .map_err(|e| *e)
     }
 }
 
@@ -263,9 +261,9 @@ fn caught(r: Rr<V>) -> Rr<V> {
 }
 #[cold]
 fn caught_err(e: Er) -> Rr<V> {
-    match *e {
-        Ctl::Ret(v) => Ok(v),
-        e => Err(Box::new(e)),
+    match *e.0 {
+        rt::Why::Ret(v) => Ok(v),
+        e => Err(Ctl(Box::new(e))),
     }
 }
 
@@ -1406,7 +1404,7 @@ impl<'a> Vm<'a> {
                 clean(f, &tmps);
                 return (a.body)(f);
             }
-            Err(Box::new(rt::nomatch(subs.iter().map(|(s, _)| f[*s].clone()).collect(), file, line)))
+            Err(rt::nomatch(subs.iter().map(|(s, _)| f[*s].clone()).collect(), file, line))
         });
         (run, t)
     }
@@ -1585,7 +1583,7 @@ impl<'a> Vm<'a> {
                 cx.catch = true;
                 dynv(Box::new(move |f| {
                     let v = c(f)?;
-                    if t.test(f, &v) { Err(Box::new(Ctl::Ret(v))) } else { Ok(v) }
+                    if t.test(f, &v) { Err(Ctl::Ret(v)) } else { Ok(v) }
                 }))
             }
         }
@@ -1630,16 +1628,16 @@ impl<'a> Vm<'a> {
                 cx.ret = join(&cx.ret, &e.t);
                 cx.catch = true;
                 let x = into_v(e);
-                (Box::new(move |f| Err(Box::new(Ctl::Ret(x(f)?)))), Kt::Never)
+                (Box::new(move |f| Err(Ctl::Ret(x(f)?))), Kt::Never)
             }
             Alt::Block(ss) => {
                 let s = ret_st(self.block(ss, cx));
                 cx.catch = true;
                 let b: Ex = Box::new(move |f| {
-                    Err(Box::new(match s(f)? {
+                    Err(match s(f)? {
                         Some(v) => Ctl::Ret(v),
                         None => rt::orblock_end(),
-                    }))
+                    })
                 });
                 (b, Kt::Never)
             }
@@ -2467,7 +2465,6 @@ impl<'a> Vm<'a> {
                 clean(f, &cl);
                 Ok(V::Unit)
             })
-            .map_err(|e| *e)
         }))
     }
 

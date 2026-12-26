@@ -173,3 +173,6 @@ fn endless(text: String, from: Int) -> String
     out = out + at(cells, i)
     i = i + 1
   return out + char(33)
+
+fn swapped(text: String, a: String, b: String) -> String
+  return join(split(text, a), b)

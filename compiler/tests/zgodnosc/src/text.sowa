@@ -142,3 +142,15 @@ fn small_parts(text: String) -> List<String>
 fn endless(text: String, from: Int) -> String
   example endless("abc", 0) == "abc!"
   example endless("abc", 3) == "!"
+
+fn swapped(text: String, a: String, b: String) -> String
+  example swapped("a-b-c", "-", "+") == "a+b+c"
+  example swapped("a-b-c", "-", "") == "abc"
+  example swapped("--", "-", "źdźbło") == "źdźbłoźdźbło"
+  example swapped("a, b, c", ", ", "\n") == "a\nb\nc"
+  example swapped("aaaaa", "aa", "b") == "bba"
+  example swapped("abc", "x", "y") == "abc"
+  example swapped("aż😀", "", "·") == "a·ż·�·�"
+  example swapped("", "-", "+") == ""
+  example swapped("", "", "+") == ""
+  example swapped("tekst dłuższy niż 15 bajtów, z ogonkami", " ", "  ") == "tekst  dłuższy  niż  15  bajtów,  z  ogonkami"
