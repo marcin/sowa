@@ -1,0 +1,45 @@
+desc Dokument jako ciąg zdarzeń: co się zaczyna, co jest w środku i co się kończy.
+why zalozenia.md#dwa-przebiegi
+
+type Missing = NoMatch
+  desc Szukanego zapisu nie ma w tym miejscu, więc znaki zostają zwykłym tekstem.
+
+type Align = NoAlign | AlignLeft | AlignRight | AlignCenter
+
+type Cell
+  desc Komórka tabeli. text to jeszcze Markdown, a nie HTML.
+
+  align: Align
+  text: String
+
+type Event = QuoteStart | QuoteEnd
+  | ListStart(ordered: Bool, number: Int(α >= 0)) | ListEnd(ordered: Bool, loose: Bool)
+  | ItemStart | ItemEnd | TaskBox(done: Bool)
+  | Heading(level: Int(α >= 1 && α <= 6), text: String) | Paragraph(text: String) | Rule
+  | CodeStart(info: String) | CodeLine(text: String) | CodeEnd
+  | HtmlStart | HtmlLine(text: String) | HtmlEnd
+  | TableStart(header: List<Cell>) | TableRow(cells: List<Cell>) | TableEnd
+  desc
+    Kawałek dokumentu w kolejności czytania. W tekście nagłówków, akapitów i komórek jest jeszcze Markdown.
+    Lista jest luźna (loose), gdy między jej elementami stoi pusta linia.
+
+type Title = Untitled | Titled(text: String)
+  desc Dymek nad odnośnikiem. Pusty tytuł w cudzysłowie to co innego niż brak tytułu.
+
+type Target
+  desc Dokąd prowadzi odnośnik. Adres jest taki, jak napisał autor, bez sprawdzenia, czy jest bezpieczny.
+
+  url: String
+  title: Title
+
+type Definition
+  desc Cel z linii `[label]: url "title"`. label jest już znormalizowana przez {normal_label}.
+
+  label: String
+  target: Target
+
+type Document
+  desc Cały dokument: zdarzenia i definicje odnośników, które mogą stać w nim gdziekolwiek.
+
+  events: List<Event>
+  definitions: List<Definition>

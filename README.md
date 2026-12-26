@@ -83,6 +83,7 @@ Z samej sygnatury widać, że funkcja łączy się z bankiem, zapisuje do bazy i
 - [examples/weather/](examples/weather/): mały program z wiersza poleceń: argumenty, plik czytany wiersz po wierszu, słownik i `Float`.
 - [examples/fakturownia_web/](examples/fakturownia_web/): aplikacja webowa napisana tak, jakby pisał ją agent: wystawienie, zapis w bazie, wysyłka do KSeF. W [PR.md](examples/fakturownia_web/PR.md) jest wynik `sowa review`, z którego człowiek ją zatwierdza.
 - [examples/ttfx_decrypt/](examples/ttfx_decrypt/): efekt `decrypt` z [ttfx](https://github.com/omacom/ttfx) przepisany na Sowę. Wyjście jest identyczne z ttfx bajt w bajt, a przykład służy do pomiaru szybkości (niżej). [examples/ttfx_decrypt_fast/](examples/ttfx_decrypt_fast/) to ten sam efekt z inną pętlą animacji: w każdej klatce przelicza tylko zmienione wiersze. W Ruście jest ok. 1,3–1,6 raza szybszy od ttfx.
+- [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do porównania czasów z Bloodem (niżej).
 - [docs/specyfikacja.md](docs/specyfikacja.md): specyfikacja i kod osobno, izolacja, uprawnienia, co blokuje które zagrożenie.
 - [docs/zatwierdzanie.md](docs/zatwierdzanie.md): zatwierdzenie na końcu, `sowa review`, `docs.lock`, CODEOWNERS i kiedy to nie wystarcza.
 - [docs/zalozenia.md](docs/zalozenia.md): zasady i ustalona składnia.
@@ -110,6 +111,17 @@ Na wejściu 4 razy większym Sowa → Rust jest ok. 12% wolniejsza od ttfx. Szcz
 
 [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/) daje to samo wyjście, ale w każdej klatce przelicza tylko wiersze w trakcie sceny, a tekst składa tylko ze zmienionych wierszy. W Ruście liczy 60 wierszy w 41 ms zamiast 55 ms (ttfx), a 180 wierszy w 130 ms zamiast 213 ms, czyli ok. 1,3–1,6 raza szybciej. W Bunie jest wolniejszy od pierwszej wersji. Szczegóły są w [porownanie.md](examples/ttfx_decrypt_fast/docs/porownanie.md).
 
+[examples/bmd](examples/bmd/) porównuje Sowę z Bloodem, językiem nastawionym na szybkie budowanie. Oba programy zamieniają Markdown na ten sam HTML i mają te same 281 testów (w Sowie dochodzą 83 przykłady ze specyfikacji):
+
+| | Sowa | Blood |
+|---|---|---|
+| testy po zmianie w kodzie | **0,03 s** | 0,72 s |
+| gotowy program po zmianie w kodzie | 6,0 s | **0,58 s** |
+| działanie: README, 10 KB | 5,5 ms | **3,4 ms** |
+| działanie: plik 1,9 MB | 382 ms | **10 ms** |
+
+W pracy Sowa odpowiada szybciej. Gotowy program Blood buduje i wykonuje szybciej. Szczegóły są w [porownanie.md](examples/bmd/docs/porownanie.md).
+
 ## Status
 
-[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/ttfx_decrypt](examples/ttfx_decrypt/) i [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.
+[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/ttfx_decrypt](examples/ttfx_decrypt/), [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/) i [examples/bmd](examples/bmd/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.

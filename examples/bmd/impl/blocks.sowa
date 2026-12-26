@@ -1,0 +1,441 @@
+type Box = QuoteBox | ItemBox(mark: String, ordered: Bool, number: Int, width: Int, loose: Bool)
+  desc Otwarty cytat albo element listy. width to wcięcie, od którego linia należy do elementu.
+
+type Leaf = NoLeaf | ParagraphLeaf(lines: List<String>) | IndentedLeaf(blanks: List<String>)
+  | FenceLeaf(mark: String, size: Int, indent: Int) | HtmlLeaf(kind: HtmlBlock) | TableLeaf(header: List<Cell>)
+  desc Otwarty blok bez bloków w środku.
+
+type State
+  desc
+    Co jest otwarte przed następną linią. events i definitions to wynik bieżącej linii.
+    separated: ostatnia linia była pusta i leżała w liście. empty_item: element listy nie ma jeszcze treści.
+
+  boxes: List<Box>
+  leaf: Leaf
+  separated: Bool
+  empty_item: Bool
+  events: List<Event>
+  definitions: List<Definition>
+
+fn read_document(markdown: String) -> Document
+  var state = State(boxes: [], leaf: NoLeaf, separated: false, empty_item: false, events: [], definitions: [])
+  var events = []
+  var definitions = []
+  for line in read_lines(markdown)
+    next = read_line(state with events: [], definitions: [], chars(line))
+    events = events + next.events
+    definitions = definitions + next.definitions
+    state = next
+  last = close_boxes(close_leaf(state with events: [], definitions: []), 0)
+  return Document(events: events + last.events, definitions: definitions + last.definitions)
+
+fn read_lines(markdown: String) -> List<String>
+  unix = join(split(drop_prefix(markdown, char(65279)), "\r\n"), "\n")
+  lines = split(join(split(unix, "\r"), "\n"), "\n")
+  if at(lines, len(lines) - 1) != ""
+    return lines
+  // Koniec ostatniej linii nie zaczyna następnej.
+  var out = []
+  for line in lines
+    if len(out) < len(lines) - 1
+      out = out + [line]
+  return out
+
+fn read_line(state: State, cells: List<String>) -> State
+  matched = match_boxes(state, cells)
+  place = matched.place
+  full = matched.count == len(state.boxes)
+  first = skip_blank(cells, place)
+  indent = first.column - place.column
+  if full
+    match continue_literal(state, cells, place, first)
+      State s => return s
+      NoMatch =>
+        if first.at < len(cells) && indent <= 3
+          match end_paragraph(state, cells, first)
+            State s => return s
+            NoMatch => return open_line(state, cells, matched, first)
+  if first.at >= len(cells)
+    closed = close_boxes(close_leaf(state), matched.count)
+    return closed with separated: in_item(closed)
+  return open_line(state, cells, matched, first)
+
+// ---------- które otwarte bloki obejmują linię ----------
+
+type Matched
+  count: Int(α >= 0)
+  place: Place
+
+fn match_boxes(state: State, cells: List<String>) -> Matched
+  var place = Place(at: 0, column: 0, spare: 0)
+  var count = 0
+  for box in state.boxes
+    match box
+      QuoteBox =>
+        mark = skip_columns(cells, place, 3)
+        if mark.spare > 0 || cell(cells, mark.at) != ">"
+          return Matched(count: count, place: place)
+        place = after_mark(cells, mark, 1)
+      ItemBox item =>
+        blank = is_blank_from(cells, place.at)
+        // Element, który zaczął się pustą linią, nie przyjmuje treści po następnej pustej linii.
+        if state.separated && state.empty_item && count + 1 == len(state.boxes) && not blank
+          return Matched(count: count, place: place)
+        inside = skip_columns(cells, place, item.width)
+        if inside.column - place.column < item.width && not blank
+          return Matched(count: count, place: place)
+        place = inside
+    count = count + 1
+  return Matched(count: count, place: place)
+
+fn after_mark(cells: List<String>, mark: Place, size: Int(α >= 0)) -> Place
+  return skip_columns(cells, Place(at: mark.at + size, column: mark.column + size, spare: 0), 1)
+
+fn in_item(state: State) -> Bool
+  if len(state.boxes) == 0
+    return false
+  return at(state.boxes, len(state.boxes) - 1) is ItemBox
+
+// ---------- zamykanie ----------
+
+fn emit(state: State, event: Event) -> State
+  return state with events: state.events + [event], empty_item: event == ItemStart
+
+fn take_boxes(boxes: List<Box>, count: Int) -> List<Box>
+  var out = []
+  for box in boxes
+    if len(out) < count
+      out = out + [box]
+  return out
+
+fn close_boxes(state: State, count: Int) -> State
+  var next = state
+  var depth = len(state.boxes)
+  while depth > count
+    depth = depth - 1
+    match at(state.boxes, depth)
+      QuoteBox =>
+        next = emit(next, QuoteEnd) with separated: false
+      ItemBox item =>
+        next = emit(emit(next, ItemEnd), ListEnd(ordered: item.ordered, loose: item.loose))
+  return next with boxes: take_boxes(state.boxes, count)
+
+fn close_leaf(state: State) -> State
+  closed = state with leaf: NoLeaf
+  match state.leaf
+    NoLeaf => return closed
+    ParagraphLeaf p => return finish_paragraph(closed, p.lines)
+    IndentedLeaf => return emit(closed, CodeEnd)
+    FenceLeaf => return emit(closed, CodeEnd)
+    HtmlLeaf => return emit(closed, HtmlEnd)
+    TableLeaf => return emit(closed, TableEnd)
+
+fn finish_paragraph(state: State, lines: List<String>) -> State
+  taken = take_definitions(join(lines, "\n"))
+  next = state with definitions: state.definitions + taken.found
+  text = trim_end(taken.text)
+  if text == ""
+    return next
+  if state.empty_item && in_item(state)
+    match read_task(text)
+      Task task => return emit(emit(next, TaskBox(done: task.done)), Paragraph(text: task.text))
+      NoMatch => return emit(next, Paragraph(text: text))
+  return emit(next, Paragraph(text: text))
+
+type Task
+  done: Bool
+  text: String
+
+fn read_task(text: String) -> Task | Missing
+  if not starts_with(text, "[")
+    return NoMatch
+  cells = chars(text)
+  mark = cell(cells, 1)
+  gap = cell(cells, 3)
+  if cell(cells, 2) != "]" || (gap != " " && gap != "\t") || (mark != " " && lower(mark) != "x")
+    return NoMatch
+  return Task(done: mark != " ", text: slice(cells, 4, len(cells)))
+
+// Akapit może zaczynać się od końca strony, więc obcina się tylko jego koniec.
+fn trim_end(text: String) -> String
+  return drop_prefix(trim_white("." + text), ".")
+
+// ---------- kod i HTML: treść bez zmian ----------
+
+fn continue_literal(state: State, cells: List<String>, place: Place, first: Place) -> State | Missing
+  indent = first.column - place.column
+  blank = first.at >= len(cells)
+  match state.leaf
+    FenceLeaf fence =>
+      size = run_length(cells, first.at, fence.mark)
+      if indent <= 3 && size >= fence.size && is_blank_from(cells, first.at + size)
+        return close_leaf(state)
+      return emit(state, CodeLine(text: rest(cells, skip_columns(cells, place, fence.indent))))
+    HtmlLeaf html =>
+      if blank && html.kind == UntilBlankLine
+        return NoMatch
+      line = rest(cells, place)
+      next = emit(state, HtmlLine(text: line))
+      if html_block_ends(html.kind, line)
+        return close_leaf(next)
+      return next
+    IndentedLeaf code =>
+      line = rest(cells, skip_columns(cells, place, 4))
+      if blank
+        return state with leaf: IndentedLeaf(blanks: code.blanks + [line]), separated: true
+      if indent < 4
+        return NoMatch
+      // Puste linie należą do kodu dopiero wtedy, gdy kod po nich wraca.
+      var next = state with separated: false, leaf: IndentedLeaf(blanks: [])
+      for blank_line in code.blanks
+        next = emit(next, CodeLine(text: blank_line))
+      return emit(next, CodeLine(text: line))
+    _ => return NoMatch
+
+// ---------- linia pod akapitem: tabela albo nagłówek ----------
+
+fn end_paragraph(state: State, cells: List<String>, first: Place) -> State | Missing
+  match state.leaf
+    ParagraphLeaf p =>
+      c = cell(cells, first.at)
+      if len(p.lines) == 1 && (c == "|" || c == "-" || c == ":")
+        match read_header(at(p.lines, 0), slice(cells, first.at, len(cells)))
+          Header h => return emit(state with leaf: TableLeaf(header: h.cells), TableStart(header: h.cells))
+          NoMatch => return underline(state, p.lines, cells, first)
+      return underline(state, p.lines, cells, first)
+    _ => return NoMatch
+
+fn underline(state: State, lines: List<String>, cells: List<String>, first: Place) -> State | Missing
+  mark = cell(cells, first.at)
+  if mark != "=" && mark != "-"
+    return NoMatch
+  size = run_length(cells, first.at, mark)
+  if not is_blank_from(cells, first.at + size)
+    return NoMatch
+  taken = take_definitions(join(lines, "\n"))
+  next = state with leaf: NoLeaf, definitions: state.definitions + taken.found
+  text = trim_end(taken.text)
+  if text != "" && mark == "="
+    return emit(next, Heading(level: 1, text: text))
+  if text != ""
+    return emit(next, Heading(level: 2, text: text))
+  // Nad kreską były same definicje, więc nie ma czego podkreślić.
+  if mark == "-" && size >= 3
+    return emit(next, Rule)
+  return next with leaf: ParagraphLeaf(lines: [rest(cells, first)])
+
+// ---------- nowe bloki ----------
+
+type Marker
+  mark: String
+  ordered: Bool
+  number: Int
+  size: Int(α > 0)
+
+type Fence
+  mark: String
+  size: Int(α >= 3)
+  info: String
+
+type Opening = OpenText | OpenIndented | OpenQuote | OpenRule | OpenItem(marker: Marker) | OpenFence(fence: Fence)
+  | OpenHeading(level: Int, text: String) | OpenHtml(kind: HtmlBlock)
+
+type Position = AtBlock | InParagraph | InLazyParagraph
+  desc Czy linia może być dalszym ciągiem akapitu: zwykłym albo leniwym, czyli bez `>` lub wcięcia listy.
+
+fn open_line(state: State, cells: List<String>, matched: Matched, first: Place) -> State
+  full = matched.count == len(state.boxes)
+  opening = read_opening(cells, matched.place, first, position(state, full))
+  if opening == OpenText
+    match state.leaf
+      ParagraphLeaf p =>
+        return state with leaf: ParagraphLeaf(lines: p.lines + [rest(cells, first)])
+      TableLeaf table =>
+        line = rest(cells, first)
+        if full && has_pipe(line)
+          return emit(state, TableRow(cells: read_row(line, table.header)))
+      _ => return open_blocks(state, cells, matched, first, opening)
+  return open_blocks(state, cells, matched, first, opening)
+
+fn position(state: State, full: Bool) -> Position
+  if state.leaf is not ParagraphLeaf
+    return AtBlock
+  if full
+    return InParagraph
+  return InLazyParagraph
+
+fn open_blocks(state: State, cells: List<String>, matched: Matched, first: Place, opening: Opening) -> State
+  ended = close_leaf(state)
+  var peer = false
+  match opening
+    OpenItem o =>
+      if matched.count < len(state.boxes)
+        peer = same_list(at(state.boxes, matched.count), o.marker)
+    _ => peer = false
+  var next = ended
+  if peer
+    next = close_boxes(ended, matched.count + 1)
+    next = next_item(next)
+  else
+    next = close_boxes(ended, matched.count)
+    if next.separated && in_item(next)
+      next = loosen(next)
+  // Jedna linia może otworzyć kilka bloków, np. `> - # Tytuł`.
+  var place = matched.place
+  var start = first
+  var what = opening
+  while true
+    match what
+      OpenQuote =>
+        place = after_mark(cells, start, 1)
+        next = emit(next, QuoteStart) with boxes: next.boxes + [QuoteBox]
+      OpenItem o =>
+        inside = item_place(cells, start, o.marker)
+        next = open_item(next, o.marker, inside.width + start.column - place.column, peer)
+        place = inside.place
+      _ => return open_leaf(next, cells, place, start, what) with separated: false
+    peer = false
+    start = skip_blank(cells, place)
+    if start.at >= len(cells)
+      return next with separated: false
+    what = read_opening(cells, place, start, AtBlock)
+  return next
+
+fn same_list(box: Box, marker: Marker) -> Bool
+  match box
+    ItemBox item => return item.mark == marker.mark
+    QuoteBox => return false
+
+fn loosen(state: State) -> State
+  last = len(state.boxes) - 1
+  match at(state.boxes, last)
+    ItemBox item => return state with boxes: take_boxes(state.boxes, last) + [item with loose: true]
+    QuoteBox => return state
+
+fn next_item(state: State) -> State
+  closed = emit(state, ItemEnd)
+  if state.separated
+    return loosen(closed)
+  return closed
+
+type Inside
+  width: Int(α > 0)
+  place: Place
+
+// Treść elementu zaczyna się 1-4 kolumny za znacznikiem. Dalej jest to już kod wcięty o 4 kolumny.
+fn item_place(cells: List<String>, start: Place, marker: Marker) -> Inside
+  after = Place(at: start.at + marker.size, column: start.column + marker.size, spare: 0)
+  body = skip_columns(cells, after, 5)
+  gap = body.column - after.column
+  if gap == 0 || gap > 4 || body.at >= len(cells)
+    return Inside(width: marker.size + 1, place: skip_columns(cells, after, 1))
+  return Inside(width: marker.size + gap, place: body)
+
+fn open_item(state: State, marker: Marker, width: Int, peer: Bool) -> State
+  if not peer
+    item = ItemBox(mark: marker.mark, ordered: marker.ordered, number: marker.number, width: width, loose: false)
+    started = emit(state, ListStart(ordered: marker.ordered, number: marker.number))
+    return emit(started, ItemStart) with boxes: state.boxes + [item]
+  last = len(state.boxes) - 1
+  match at(state.boxes, last)
+    ItemBox item =>
+      return emit(state, ItemStart) with boxes: take_boxes(state.boxes, last) + [item with width: width]
+    QuoteBox => return state
+
+fn open_leaf(state: State, cells: List<String>, place: Place, first: Place, opening: Opening) -> State
+  match opening
+    OpenIndented =>
+      code = emit(state with leaf: IndentedLeaf(blanks: []), CodeStart(info: ""))
+      return emit(code, CodeLine(text: rest(cells, skip_columns(cells, place, 4))))
+    OpenRule => return emit(state, Rule)
+    OpenHeading h => return emit(state, Heading(level: h.level, text: h.text))
+    OpenFence o =>
+      fence = o.fence
+      leaf = FenceLeaf(mark: fence.mark, size: fence.size, indent: first.column - place.column)
+      return emit(state with leaf: leaf, CodeStart(info: fence.info))
+    OpenHtml html =>
+      line = rest(cells, place)
+      next = emit(emit(state with leaf: HtmlLeaf(kind: html.kind), HtmlStart), HtmlLine(text: line))
+      if html_block_ends(html.kind, line)
+        return close_leaf(next)
+      return next
+    _ => return state with leaf: ParagraphLeaf(lines: [rest(cells, first)])
+
+fn read_opening(cells: List<String>, place: Place, first: Place, where: Position) -> Opening
+  if first.column - place.column >= 4
+    if where == AtBlock
+      return OpenIndented
+    return OpenText
+  c = at(cells, first.at)
+  if is_letter(c)
+    return OpenText
+  match c
+    ">" => return OpenQuote
+    "#" => return read_heading(cells, first.at)
+    "`" => return read_fence(cells, first.at, c)
+    "~" => return read_fence(cells, first.at, c)
+    "<" =>
+      match html_block_start(cells, first.at, where != AtBlock)
+        HtmlBlock kind => return OpenHtml(kind: kind)
+        NoMatch => return OpenText
+    _ =>
+      if (c == "*" || c == "-" || c == "_") && is_rule(cells, first.at)
+        return OpenRule
+      marker = read_marker(cells, first.at) as Marker or return OpenText
+      // Pusty element i lista od numeru innego niż 1 nie przerywają akapitu.
+      if where == InParagraph && (marker.ordered && marker.number != 1 || is_blank_from(cells, first.at + marker.size))
+        return OpenText
+      return OpenItem(marker: marker)
+
+fn is_rule(cells: List<String>, start: Int(α >= 0)) -> Bool
+  mark = at(cells, start)
+  var count = 0
+  var i = start
+  while i < len(cells)
+    c = at(cells, i)
+    if c == mark
+      count = count + 1
+    else if c != " " && c != "\t"
+      return false
+    i = i + 1
+  return count >= 3
+
+fn read_marker(cells: List<String>, start: Int(α >= 0)) -> Marker | Missing
+  c = at(cells, start)
+  if c == "-" || c == "*" || c == "+"
+    if ends_marker(cells, start + 1)
+      return Marker(mark: c, ordered: false, number: 0, size: 1)
+    return NoMatch
+  var end = start
+  while is_digit(cell(cells, end))
+    end = end + 1
+  mark = cell(cells, end)
+  if end == start || end - start > 9 || (mark != "." && mark != ")") || not ends_marker(cells, end + 1)
+    return NoMatch
+  number = parse_int(slice(cells, start, end)) as Int or return NoMatch
+  return Marker(mark: mark, ordered: true, number: number, size: end + 1 - start)
+
+fn ends_marker(cells: List<String>, i: Int(α >= 0)) -> Bool
+  c = cell(cells, i)
+  return c == "" || c == " " || c == "\t"
+
+fn read_heading(cells: List<String>, start: Int(α >= 0)) -> Opening
+  level = run_length(cells, start, "#")
+  if level > 6 || not ends_marker(cells, start + level)
+    return OpenText
+  // `#` na końcu linii to ozdoba, ale tylko po odstępie.
+  text = trim_blanks(slice(cells, start + level, len(cells)))
+  inside = chars(text)
+  var end = len(inside)
+  while end > 0 && at(inside, end - 1) == "#"
+    end = end - 1
+  if end == 0 || at(inside, end - 1) == " " || at(inside, end - 1) == "\t"
+    return OpenHeading(level: level, text: trim_blanks(slice(inside, 0, end)))
+  return OpenHeading(level: level, text: text)
+
+fn read_fence(cells: List<String>, start: Int(α >= 0), mark: String) -> Opening
+  size = run_length(cells, start, mark)
+  info = slice(cells, start + size, len(cells))
+  if size < 3 || (mark == "`" && contains(info, "`"))
+    return OpenText
+  return OpenFence(fence: Fence(mark: mark, size: size, info: info))

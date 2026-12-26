@@ -1,0 +1,139 @@
+fn read_run(cells: List<String>, start: Int(α >= 0)) -> Run
+  mark = at(cells, start)
+  size = run_length(cells, start, mark)
+  var before = ""
+  if start > 0
+    before = at(cells, start - 1)
+  after = cell(cells, start + size)
+  // Ciąg otwiera, gdy przylega do tekstu z prawej, a zamyka, gdy przylega z lewej.
+  touches_right = not is_space(after) && (not is_symbol(after) || is_space(before) || is_symbol(before))
+  touches_left = not is_space(before) && (not is_symbol(before) || is_space(after) || is_symbol(after))
+  if mark != "_"
+    return Run(mark: mark, size: size, opens: touches_right, closes: touches_left)
+  // `_` w środku słowa, np. w snake_case, niczego nie wyróżnia.
+  return Run(
+    mark: mark,
+    size: size,
+    opens: touches_right && (not touches_left || is_symbol(before)),
+    closes: touches_left && (not touches_right || is_symbol(after)),
+  )
+
+type Opener
+  desc Ciąg, który czeka na zamknięcie. left to liczba jego znaków jeszcze bez pary, a before to tekst przed nim.
+
+  run: Run
+  left: Int(α >= 0)
+  before: Inline
+
+type Joined
+  desc Ciągi bez pary i tekst po ostatnim z nich.
+
+  openers: List<Opener>
+  text: Inline
+
+fn join_pieces(pieces: List<Piece>) -> Inline
+  var now = Joined(openers: [], text: Inline(html: "", alt: ""))
+  for piece in pieces
+    match piece
+      Plain p =>
+        text = escape(p.text)
+        now = now with text: glue(now.text, Inline(html: text, alt: text))
+      Markup m => now = now with text: glue(now.text, Inline(html: m.html, alt: m.alt))
+      AutoLink a => now = now with text: glue(now.text, Inline(html: a.html, alt: a.alt))
+      Run run => now = add_run(now, run)
+  return give_up(now, 0).text
+
+fn glue(a: Inline, b: Inline) -> Inline
+  return Inline(html: a.html + b.html, alt: a.alt + b.alt)
+
+fn literal(mark: String, count: Int(α >= 0)) -> Inline
+  text = join(split(pad_left("", count, " "), " "), mark)
+  return Inline(html: text, alt: text)
+
+// Ciągi od numeru count w górę zostają zwykłym tekstem.
+fn give_up(now: Joined, count: Int(α >= 0)) -> Joined
+  var kept = []
+  var text = Inline(html: "", alt: "")
+  for opener in now.openers
+    if len(kept) < count
+      kept = kept + [opener]
+    else
+      text = glue(glue(text, opener.before), literal(opener.run.mark, opener.left))
+  return Joined(openers: kept, text: glue(text, now.text))
+
+fn add_run(now: Joined, run: Run) -> Joined
+  var next = now
+  var left = run.size
+  var found = find_opener(next.openers, run, left)
+  while found >= 0
+    next = give_up(next, found + 1)
+    opener = at(next.openers, found)
+    size = pair_size(run.mark, left, opener.left)
+    left = left - size
+    next = wrap(next, opener, size)
+    found = find_opener(next.openers, run, left)
+  if run.opens && left > 0
+    opener = Opener(run: run, left: left, before: next.text)
+    return Joined(openers: next.openers + [opener], text: Inline(html: "", alt: ""))
+  return next with text: glue(next.text, literal(run.mark, left))
+
+// Numer najbliższego ciągu, z którym run tworzy parę, albo -1.
+fn find_opener(openers: List<Opener>, run: Run, left: Int) -> Int
+  var i = len(openers) - 1
+  if not run.closes || pair_size(run.mark, left, left) == 0
+    return -1
+  while i >= 0
+    opener = at(openers, i)
+    if opener.run.mark == run.mark && pair_size(run.mark, left, opener.left) > 0 && fits(opener.run, run)
+      return i
+    i = i - 1
+  return -1
+
+// Reguła trójki z CommonMark: dzięki niej `*a**b*` to jedno wyróżnienie. Skreśleń nie dotyczy.
+fn fits(opener: Run, closer: Run) -> Bool
+  if opener.mark == "~" || (not opener.closes && not closer.opens)
+    return true
+  return (opener.size + closer.size) % 3 != 0 || (opener.size % 3 == 0 && closer.size % 3 == 0)
+
+// Ile znaków z każdej strony zużywa para: dwa, jeden albo zero, gdy pary nie ma.
+fn pair_size(mark: String, a: Int, b: Int) -> Int(α >= 0)
+  if a >= 2 && b >= 2
+    return 2
+  if a >= 1 && b >= 1 && mark != "~"
+    return 1
+  return 0
+
+fn wrap(now: Joined, opener: Opener, size: Int) -> Joined
+  var tag = "em"
+  if opener.run.mark == "~"
+    tag = "del"
+  else if size == 2
+    tag = "strong"
+  text = now.text with html: "<" + tag + ">" + now.text.html + "</" + tag + ">"
+  below = first_openers(now.openers, len(now.openers) - 1)
+  if opener.left > size
+    return Joined(openers: below + [opener with left: opener.left - size], text: text)
+  return Joined(openers: below, text: glue(opener.before, text))
+
+fn first_openers(openers: List<Opener>, count: Int) -> List<Opener>
+  var out = []
+  for opener in openers
+    if len(out) < count
+      out = out + [opener]
+  return out
+
+fn escape(text: String) -> String
+  var out = text
+  if contains(out, "&")
+    out = join(split(out, "&"), "&amp;")
+  if contains(out, "<")
+    out = join(split(out, "<"), "&lt;")
+  if contains(out, ">")
+    out = join(split(out, ">"), "&gt;")
+  if contains(out, "\"")
+    out = join(split(out, "\""), "&quot;")
+  if contains(out, "'")
+    out = join(split(out, "'"), "&#39;")
+  if contains(out, char(0))
+    return join(split(out, char(0)), char(65533))
+  return out

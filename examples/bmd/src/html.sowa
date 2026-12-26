@@ -1,0 +1,25 @@
+desc Cały dokument jako HTML.
+why zalozenia.md#dwa-przebiegi
+
+fn to_html(markdown: String) -> String
+  desc
+    Zamienia Markdown na HTML bezpieczny do wstawienia na stronę.
+    HTML wpisany w Markdown staje się zwykłym tekstem.
+
+  example to_html("# Ala ma *kota*") == "<h1 id=\"ala-ma-kota\">Ala ma <em>kota</em></h1>\n"
+  example to_html("- [x] a\n- b") == "<ul>\n<li><input type=\"checkbox\" disabled checked> a</li>\n<li>b</li>\n</ul>\n"
+  example to_html("<script>a</script>") == "<p>&lt;script&gt;a&lt;/script&gt;</p>\n"
+
+fn heading_id(text: String, bases: List<String>, used: List<String>) -> String
+  desc
+    Identyfikator nagłówka do odnośników `#...`. Powtórzony dostaje numer.
+    bases to identyfikatory wcześniejszych nagłówków bez numerów, a used z numerami.
+
+  example heading_id("a", [], []) == "a"
+  example heading_id("a", ["a"], ["a"]) == "a-1"
+  example heading_id("a", ["a", "a-1"], ["a", "a-1"]) == "a-2"
+
+fn slug(text: String) -> String
+  desc Same litery ASCII, cyfry i `_`, a odstępy jako `-`.
+
+  example slug("Co *to* jest? A_1 ") == "co-to-jest-a_1"
