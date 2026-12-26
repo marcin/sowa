@@ -23,7 +23,6 @@ use crate::toml;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::hash::{Hash, Hasher};
-use std::mem::take;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ret {
@@ -306,11 +305,9 @@ type RecFields<'a> = Vec<(String, &'a TypeExpr, Rt)>;
 
 pub struct Gen<'a> {
     env: &'a Env<'a>,
-    consts: String,
-    const_ids: HashMap<String, usize>,
-    // Miejsca stałych w tablicy: wspólne dla całego programu.
-    slots: HashMap<String, usize>,
-    used: HashSet<usize>,
+    // Moduł consts: stałe C_N i funkcje k_N według numeru N, i numery według treści.
+    consts: BTreeMap<u32, String>,
+    const_ids: HashMap<String, u32>,
     // Odczyty zmiennych, które przenoszą wartość zamiast ją klonować (moves.rs).
     moves: Moves,
     // Rekordy jako struct: pola w kolejności z definicji.
@@ -464,11 +461,17 @@ fn str_table(arms: &[Arm]) -> BTreeMap<&String, &String> {
             table.insert(k, x);
         }
     }
-    table.retain(|k, _| seen[k] == 1);
+    let sep = |s: &String| s.contains(['\0', '\u{1}']);
+    table.retain(|k, x| seen[k] == 1 && !sep(k) && !sep(x));
     if table.len() < 16 {
         table.clear();
     }
     table
+}
+
+// Zapis tablicy dla find_text w runtime.
+fn table_text(table: &BTreeMap<&String, &String>) -> String {
+    q(&table.iter().map(|(k, x)| format!("\0{}\u{1}{}", k, x)).collect::<String>())
 }
 
 // Ciało kończy się return na każdej ścieżce.
@@ -513,10 +516,8 @@ impl<'a> Gen<'a> {
     pub fn new(env: &'a Env<'a>) -> Gen<'a> {
         Gen {
             env,
-            consts: String::new(),
+            consts: BTreeMap::new(),
             const_ids: HashMap::new(),
-            slots: HashMap::new(),
-            used: HashSet::new(),
             moves: Moves::new(),
             recs: BTreeMap::new(),
             sigs: HashMap::new(),
@@ -538,49 +539,32 @@ impl<'a> Gen<'a> {
         }
     }
 
-    // Stała liczona raz na wątek, trzymana w tablicy programu (consts_rs).
+    // Stała liczona raz (Konst w runtime): wyrażenie typu `&ty`.
     fn konst(&mut self, ty: &str, expr: String) -> String {
         let key = format!("{}|{}", ty, expr);
-        let id = self.slot(&key);
-        if self.const_ids.insert(key, id).is_none() {
-            writeln!(self.consts, "fn c_{id}() -> {ty} {{ <{ty}>::konst({id}, || {expr}) }}").unwrap();
-        }
-        format!("c_{}()", id)
+        let id = match self.const_ids.get(&key) {
+            Some(id) => *id,
+            None => self.add_const(key, |id| format!("pub static C_{id:08X}: Konst<{ty}> = Konst::new(|| {expr});\n")),
+        };
+        format!("C_{:08X}.get()", id)
     }
 
-    // Miejsce stałej w tablicy zależy od skrótu jej treści. Dlatego nowa stała zwykle nie przesuwa
-    // pozostałych, a rustc nie kompiluje od nowa funkcji, które ich używają. Każde 512 miejsc
-    // mieści do 256 stałych.
-    fn slot(&mut self, key: &str) -> usize {
-        if let Some(i) = self.slots.get(key) {
-            return *i;
-        }
-        let start = self.slots.len() / 256 * 512;
+    // Numer w module consts to skrót treści. Dlatego nowa stała nie zmienia nazw pozostałych, a rustc
+    // nie kompiluje od nowa funkcji, które ich używają.
+    fn add_const(&mut self, key: String, code: impl Fn(u32) -> String) -> u32 {
         let mut h = std::hash::DefaultHasher::new();
         key.hash(&mut h);
-        let mut i = h.finish() as usize % 512;
-        while !self.used.insert(start + i) {
-            i = (i + 1) % 512;
+        let mut id = h.finish() as u32;
+        while self.consts.contains_key(&id) {
+            id = id.wrapping_add(1);
         }
-        self.slots.insert(key.to_string(), start + i);
-        start + i
+        self.consts.insert(id, code(id));
+        self.const_ids.insert(key, id);
+        id
     }
 
-    // Jedna tablica stałych na typ zamiast osobnego thread_local! na stałą, bo rustc kompiluje taki
-    // blok ok. 1,5 ms.
-    fn consts_rs(&self, out: &mut String) {
-        let n = (self.slots.len() / 256 + 1) * 512;
-        out.push_str("trait Konst: Sized { fn konst(i: usize, f: fn() -> Self) -> Self; }\n");
-        for ty in ["T", "V", "Rc<str>"] {
-            writeln!(
-                out,
-                "impl Konst for {ty} {{ #[inline] fn konst(i: usize, f: fn() -> {ty}) -> {ty} {{
-    thread_local! {{ static C: [OnceCell<{ty}>; {n}] = const {{ [const {{ OnceCell::new() }}; {n}] }}; }}
-    C.with(#[inline] |c| match c[i].get() {{ Some(x) => x.clone(), None => c[i].get_or_init(f).clone() }})
-}} }}"
-            )
-            .unwrap();
-        }
+    fn consts_unit(&mut self) -> (String, String) {
+        ("consts".into(), std::mem::take(&mut self.consts).into_values().collect())
     }
 
     // ---------- typy w kompilacji ----------
@@ -802,9 +786,12 @@ impl<'a> Gen<'a> {
         let r = if body.is_empty() {
             None
         } else {
-            let id = self.checks.values().filter(|x| x.is_some()).count() + 1;
-            writeln!(self.consts, "fn k_{}(x: &{}) -> Result<bool, Ctl> {{ {}Ok(true) }}", id, rt.rs(), body).unwrap();
-            Some(format!("k_{}", id))
+            let f = format!("(x: &{}) -> Result<bool, Ctl> {{ {}Ok(true) }}", rt.rs(), body);
+            let id = match self.const_ids.get(&f) {
+                Some(id) => *id,
+                None => self.add_const(f.clone(), |id| format!("#[inline]\npub fn k_{id:08X}{f}\n")),
+            };
+            Some(format!("k_{:08X}", id))
         };
         self.checks.insert(key, r.clone());
         r
@@ -980,7 +967,6 @@ impl<'a> Gen<'a> {
         let mut units = vec![];
         for (name, info) in &env.fns {
             let Some(body) = info.body() else { continue };
-            let shared = (take(&mut self.consts), take(&mut self.const_ids), take(&mut self.checks));
             let mut out = String::new();
             let (d, f) = info.imp.unwrap();
             let (prm, ret) = self.sigs[name].clone();
@@ -1033,7 +1019,7 @@ impl<'a> Gen<'a> {
                         Some(r) => g.ty(r, cx),
                         None => "tany()".into(),
                     };
-                    writeln!(o, "    let rt: T = {};", t).unwrap();
+                    writeln!(o, "    let rt: &T = &{};", t).unwrap();
                     writeln!(o, "    let rtn: &str = {};", q(&format!("{}: wynik", name))).unwrap();
                 }
                 // Każdy przebieg infer generuje ciało od nowa, więc i mutanty numeruje od nowa.
@@ -1053,9 +1039,7 @@ impl<'a> Gen<'a> {
                 out.insert_str(0, "#[inline]\n");
             }
             out.push_str(&text);
-            out.push_str("}\n\n");
-            out.push_str(&self.consts);
-            (self.consts, self.const_ids, self.checks) = shared;
+            out.push_str("}\n");
             units.push((format!("f_{}", ident(name)), out));
         }
         units
@@ -1067,7 +1051,7 @@ impl<'a> Gen<'a> {
         let mut out = String::new();
         self.structs_rs(&mut out);
         self.types_rs(&mut out);
-        let units = self.fns_rs();
+        let mut units = self.fns_rs();
         let env = self.env;
         let mut tests: Vec<String> = vec![];
         let mut n = 0;
@@ -1099,7 +1083,7 @@ impl<'a> Gen<'a> {
                     let mut seen = String::new();
                     for (i, p) in ps.iter().enumerate() {
                         let t = self.ty(&p.ty, &mut cx);
-                        gens.push(format!("{} => {{ {}Some(({}, {})) }}", i, seen, q(&p.name), t));
+                        gens.push(format!("{} => {{ {}Some(({}, {}.clone())) }}", i, seen, q(&p.name), t));
                         cx.declare(&p.name, Rt::Dyn, 0);
                         let _ = write!(seen, "let {} = p[{}].clone(); ", v(&p.name), i);
                     }
@@ -1141,9 +1125,8 @@ impl<'a> Gen<'a> {
         }
         writeln!(out, "fn tests() -> Vec<Test> {{\n    vec![\n        {}\n    ]\n}}\n", tests.join(",\n        ")).unwrap();
         out.push_str(&spec_rs(project, "resources.test", &[]));
-        out.push_str("\nfn main() {\n    on_stack(cfg!(panic = \"abort\"), || {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n\n// ---- stałe ----\n");
-        out.push_str(&self.consts);
-        self.consts_rs(&mut out);
+        out.push_str("\nfn main() {\n    on_stack(cfg!(panic = \"abort\"), || {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n");
+        units.push(self.consts_unit());
         Program { root: out, units }
     }
 
@@ -1153,18 +1136,17 @@ impl<'a> Gen<'a> {
         let mut out = String::new();
         self.structs_rs(&mut out);
         self.types_rs(&mut out);
-        let units = self.fns_rs();
+        let mut units = self.fns_rs();
         let names = crate::check::resource_names(project, "resources");
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
         out.push_str(&spec_rs(project, "resources", fakes));
         writeln!(
             out,
-            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}\n\n// ---- stałe ----",
+            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}",
             args.join(", ")
         )
         .unwrap();
-        out.push_str(&self.consts);
-        self.consts_rs(&mut out);
+        units.push(self.consts_unit());
         Program { root: out, units }
     }
 
@@ -1366,8 +1348,7 @@ impl<'a> Gen<'a> {
                 }
                 let table = str_table(arms);
                 if !table.is_empty() {
-                    let rows: Vec<String> = table.iter().map(|(k, x)| format!("({}, {})", q(k), q(x))).collect();
-                    writeln!(out, "{}    static TABLE: &[(&str, &str)] = &[{}];", pad, rows.join(", ")).unwrap();
+                    writeln!(out, "{}    static TABLE: &str = {};", pad, table_text(&table)).unwrap();
                     let r = self.ret_code(cx, "Str::lit(x)".into(), &Rt::Str, cx.ret == Ret::TestThrow);
                     writeln!(out, "{}    if let Some(x) = find_str(&{}, TABLE) {{ {} }}", pad, subs[0], r).unwrap();
                     writeln!(out, "{}    if false {{}}", pad).unwrap();
@@ -1473,8 +1454,7 @@ impl<'a> Gen<'a> {
         writeln!(out, "{}let {}: &Str = {};", pad, t, ref_arg(sub)).unwrap();
         let table = str_table(arms);
         if !table.is_empty() {
-            let rows: Vec<String> = table.iter().map(|(k, x)| format!("({}, {})", q(k), q(x))).collect();
-            writeln!(out, "{}static TABLE: &[(&str, &str)] = &[{}];", pad, rows.join(", ")).unwrap();
+            writeln!(out, "{}static TABLE: &str = {};", pad, table_text(&table)).unwrap();
             let r = self.ret_code(cx, "Str::lit(x)".into(), &Rt::Str, cx.ret == Ret::TestThrow);
             writeln!(out, "{}if let Some(x) = find_text({}, TABLE) {{ {} }}", pad, t, r).unwrap();
         }
@@ -1679,7 +1659,7 @@ impl<'a> Gen<'a> {
                 }
                 (format!("{}i64", n), Rt::Int)
             }
-            ExprKind::Dec(s) => (self.konst("V", format!("dec_lit({})", q(s))), Rt::Dyn),
+            ExprKind::Dec(s) => (format!("{}.clone()", self.konst("V", format!("dec_lit({})", q(s)))), Rt::Dyn),
             ExprKind::Str(s) => (format!("const {{ Str::lit({}) }}", q(s)), Rt::Str),
             ExprKind::Bool(b) => {
                 self.mutant(e, None, cx, format!("{} → {}", b, !b));
@@ -1718,7 +1698,7 @@ impl<'a> Gen<'a> {
                     };
                     (code, rt)
                 }
-                None if self.env.variants.contains_key(n) => (self.konst("V", format!("vsing({})", q(n))), Rt::Dyn),
+                None if self.env.variants.contains_key(n) => (format!("{}.clone()", self.konst("V", format!("vsing({})", q(n)))), Rt::Dyn),
                 None => ("V::Unit".into(), Rt::Dyn),
             },
             ExprKind::List(xs) => {
@@ -2334,7 +2314,7 @@ impl<'a> Gen<'a> {
                 None => pos.push(c),
             }
         }
-        let ts: Vec<String> = targs.iter().map(|t| self.ty(t, cx)).collect();
+        let ts: Vec<String> = targs.iter().map(|t| format!("{}.clone()", self.ty(t, cx))).collect();
         let code = format!(
             "call({}, {}, vec![{}], vec![{}], vec![{}], {})?",
             coerce(o, &ot, &Rt::Dyn),

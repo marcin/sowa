@@ -11,7 +11,7 @@
 // rekord i wariant to nazwa i pola w kolejności z definicji typu.
 #![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_long, c_uchar, CStr, CString};
 use std::fmt::Write as _;
@@ -1437,13 +1437,28 @@ pub fn isv(v: &V, n: &str) -> bool {
 pub fn is_str(v: &V, lit: &str) -> bool {
     matches!(v, V::Str(s) if &**s == lit)
 }
-// Wynik z tablicy posortowanej po pierwszym napisie.
-pub fn find_str(v: &V, table: &[(&'static str, &'static str)]) -> Option<&'static str> {
+// Wynik z tablicy `\0klucz\1wartość\0klucz\1wartość…` posortowanej według kluczy. Jeden tekst jest w programie
+// kilka razy mniejszy niż tablica par i szybciej się kompiluje.
+pub fn find_str(v: &V, table: &'static str) -> Option<&'static str> {
     let V::Str(s) = v else { return None };
     find_text(s, table)
 }
-pub fn find_text(t: &str, table: &[(&'static str, &'static str)]) -> Option<&'static str> {
-    table.binary_search_by(|(k, _)| (*k).cmp(t)).ok().map(|i| table[i].1)
+pub fn find_text(t: &str, table: &'static str) -> Option<&'static str> {
+    use std::cmp::Ordering::*;
+    let b = table.as_bytes();
+    let (mut lo, mut hi) = (0, b.len());
+    while lo < hi {
+        // Wiersz, w którym leży środek zakresu.
+        let row = (lo..(lo + hi) / 2 + 1).rev().find(|i| b[*i] == 0)?;
+        let val = row + b[row..].iter().position(|c| *c == 1)?;
+        let end = b[val..].iter().position(|c| *c == 0).map_or(b.len(), |n| val + n);
+        match b[row + 1..val].cmp(t.as_bytes()) {
+            Less => lo = end,
+            Greater => hi = row,
+            Equal => return Some(&table[val + 1..end]),
+        }
+    }
+    None
 }
 pub fn list_len(v: &V) -> Option<usize> {
     match v {
@@ -3756,6 +3771,31 @@ fn explain(e: &Ctl) -> String {
         Why::Ret(v) => format!("try: wynik to błąd {}", show(v)),
         Why::Type(m) => format!("błąd programu: {}", m),
         Why::Db(m) => format!("błąd: SQLiteError: {}", m),
+    }
+}
+
+// Stała programu, liczona przy pierwszym użyciu. Kod Sowy działa tylko w wątku z on_stack, więc nie
+// potrzebuje thread_local!, które dodaje kod do każdego użycia.
+pub struct Konst<X: 'static> {
+    cell: OnceCell<X>,
+    init: fn() -> X,
+}
+unsafe impl<X> Sync for Konst<X> {}
+impl<X> Konst<X> {
+    pub const fn new(init: fn() -> X) -> Konst<X> {
+        Konst { cell: OnceCell::new(), init }
+    }
+    #[inline]
+    pub fn get(&'static self) -> &'static X {
+        match self.cell.get() {
+            Some(x) => x,
+            None => self.first(),
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn first(&'static self) -> &'static X {
+        self.cell.get_or_init(self.init)
     }
 }
 

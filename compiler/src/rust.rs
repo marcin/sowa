@@ -20,7 +20,10 @@ use std::thread::JoinHandle;
 
 const RUNTIME: &str = include_str!("runtime.rs");
 const RUNTIME_FLAGS: &str = env!("SOWA_RT_FLAGS");
-const PREBUILT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libsowa_rt.rlib"));
+const PREBUILT: [&[u8]; 2] = [
+    include_bytes!(concat!(env!("OUT_DIR"), "/libsowa_rt-unwind.rlib")),
+    include_bytes!(concat!(env!("OUT_DIR"), "/libsowa_rt-abort.rlib")),
+];
 const PREBUILT_BY: &str = include_str!(concat!(env!("OUT_DIR"), "/rustc.txt"));
 
 const FLAGS: [&str; 4] = ["--edition=2021", "-O", "-C", "incremental=inc"];
@@ -71,21 +74,22 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc
     let mut flags = FLAGS.to_vec();
     // Panika w obsłudze żądania nie zatrzymuje serwera, więc serwer potrzebuje kodu rozwijania stosu
     // (mk_server to zasób Server). Inny program panika i tak kończy.
-    if panic_abort || !p.root.contains("mk: mk_server") {
-        flags.extend(["-C", "panic=abort"]);
-    }
+    let abort = panic_abort || !p.root.contains("mk: mk_server");
+    let panic = if abort { "panic=abort" } else { "panic=unwind" };
+    flags.extend(["-C", panic]);
     if std::env::var_os("SOWA_SYMBOLS").is_none() {
         flags.extend(STRIP);
     }
     let mut h = DefaultHasher::new();
     (RUNTIME, RUNTIME_FLAGS, &ver).hash(&mut h);
-    let lib = format!("libsowa_rt-{:016x}.rlib", h.finish());
+    let lib = format!("libsowa_rt-{}-{:016x}.rlib", &panic[6..], h.finish());
 
     let mut main = format!("// rustc {}\n// {}\n// {}\n{}{}\n", flags.join(" "), ver.trim().replace('\n', ", "), lib, HEAD, p.root);
     let mut files: Vec<(String, String)> = vec![];
     for (f, code) in &p.units {
         let file = file_name(f);
-        main.push_str(&format!("#[path = \"{}\"]\nmod m_{};\nuse m_{}::{};\n", file, f, f, f));
+        let names = if f == "consts" { "*" } else { f };
+        main.push_str(&format!("#[path = \"{}\"]\nmod m_{};\nuse m_{}::{};\n", file, f, f, names));
         files.push((file, format!("use super::*;\n\n{}", code)));
     }
     files.push(("main.rs".into(), main));
@@ -104,7 +108,7 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc
         return Ok(exe);
     }
     let _ = std::fs::remove_file(&exe);
-    runtime_lib(out_dir, &lib, &rustc, &ver)?;
+    runtime_lib(out_dir, &lib, abort, &rustc, &ver)?;
     for (f, text) in changed {
         write(&dir.join(f), text.as_bytes())?;
     }
@@ -145,7 +149,7 @@ fn file_name(f: &str) -> String {
 }
 
 // Runtime jako biblioteka w .sowa/. Nazwa zawiera skrót kodu runtime, flag i wersji rustc.
-fn runtime_lib(out_dir: &Path, name: &str, rustc: &Path, ver: &str) -> Result<(), String> {
+fn runtime_lib(out_dir: &Path, name: &str, abort: bool, rustc: &Path, ver: &str) -> Result<(), String> {
     let lib = out_dir.join(name);
     if lib.is_file() {
         return Ok(());
@@ -155,19 +159,20 @@ fn runtime_lib(out_dir: &Path, name: &str, rustc: &Path, ver: &str) -> Result<()
     std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
     let new = tmp.join("libsowa_rt.rlib");
     if ver == PREBUILT_BY {
-        write(&new, PREBUILT)?;
+        write(&new, PREBUILT[abort as usize])?;
     } else {
         write(&tmp.join("sowa_rt.rs"), RUNTIME.as_bytes())?;
         let mut cmd = Command::new(rustc);
-        cmd.current_dir(&tmp).args(RUNTIME_FLAGS.split(' ')).args(["-o", "libsowa_rt.rlib", "sowa_rt.rs"]);
+        cmd.current_dir(&tmp).args(RUNTIME_FLAGS.split(' '));
+        cmd.args(["-C", if abort { "panic=abort" } else { "panic=unwind" }, "-o", "libsowa_rt.rlib", "sowa_rt.rs"]);
         if !cmd.status().map_err(|e| format!("rustc: {}", e))?.success() {
             return Err(format!("rustc nie skompilował {}", tmp.join("sowa_rt.rs").display()));
         }
     }
-    // Biblioteki poprzednich wersji nie są już potrzebne.
+    // Biblioteki poprzednich wersji nie są już potrzebne. Program i testy mogą mieć różny rodzaj biblioteki.
     for e in std::fs::read_dir(out_dir).into_iter().flatten().flatten() {
         let f = e.file_name().to_string_lossy().into_owned();
-        if f.starts_with("libsowa_rt") {
+        if f.starts_with(&name[..name.len() - 21]) {
             let _ = std::fs::remove_file(e.path());
         }
     }

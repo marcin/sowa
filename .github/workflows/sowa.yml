@@ -30,7 +30,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
-      # Programy z Db linkują systemowy libsqlite3.
+      # Programy z Db wczytują systemowy libsqlite3 przy starcie.
       - run: sudo apt-get update -q && sudo apt-get install -yq libsqlite3-dev
 
       - uses: actions/cache@v4
