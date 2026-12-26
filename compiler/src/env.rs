@@ -92,7 +92,7 @@ pub const CAP_METHODS: [(&str, &[&str]); 9] = [
     ("Files", &["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]),
 ];
 // Wynik i liczba argumentów metod Terminal i Files. Metoda Files z `FileSaved` w wyniku coś zmienia.
-pub const IO_METHODS: [(&str, &str, usize, &[&str]); 15] = [
+pub const IO_METHODS: [(&str, &str, usize, &[&str]); 16] = [
     ("Terminal", "args", 0, &["List<String>"]),
     ("Terminal", "read", 0, &["String"]),
     ("Terminal", "lines", 0, &["List<String>"]),
@@ -100,6 +100,7 @@ pub const IO_METHODS: [(&str, &str, usize, &[&str]); 15] = [
     ("Terminal", "write", 1, &[]),
     ("Terminal", "write_bytes", 1, &[]),
     ("Terminal", "write_error", 1, &[]),
+    ("Terminal", "exit", 1, &[]),
     ("Files", "read", 1, &["String", "NotText", "FileError"]),
     ("Files", "lines", 1, &["List<String>", "FileError"]),
     ("Files", "read_bytes", 1, &["Bytes", "FileError"]),
