@@ -233,17 +233,14 @@ function $iter(x) {
 const $P = {
   Int: { k: "prim", n: "Int" },
   Money: { k: "prim", n: "Money" },
-  Float: { k: "prim", n: "Float" },
   String: { k: "prim", n: "String" },
   Bool: { k: "prim", n: "Bool" },
   Html: { k: "prim", n: "Html" },
   Date: { k: "prim", n: "Date" },
   DateTime: { k: "prim", n: "DateTime" },
-  Bytes: { k: "prim", n: "Bytes" },
   Any: { k: "any" },
 };
 const $list = (e) => ({ k: "list", e });
-const $map = (key, val) => ({ k: "map", key, val });
 const $cap = (n) => ({ k: "cap", n });
 const $ref = (n) => ({ k: "ref", n });
 const $var = (n) => ({ k: "var", n });
@@ -260,7 +257,7 @@ $T.HttpRequest = $rec("HttpRequest", [["method", $ref("Method")], ["path", $P.St
 $T.HttpResponse = $rec("HttpResponse", [["status", $P.Int], ["body", $P.String]]);
 $T.Method = $named("Method", $union(["Get", "Post", "Put", "Patch", "Delete"].map($var)));
 $T.MailError = $named("MailError", $union(["MailRejected", "MailTimeout"].map($var)));
-for (const n of ["Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout", "NoKey", "NotText", "FileSaved", "NoFile", "FileRefused"]) $VD[n] = null;
+for (const n of ["Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout"]) $VD[n] = null;
 
 function $init_variants() {
   for (const n of Object.keys($VD)) if ($VD[n] === null) $V[n] = Object.freeze({ $v: n });

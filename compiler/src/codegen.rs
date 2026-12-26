@@ -2,12 +2,25 @@
 // Warunki typów to synchroniczne domknięcia (v_α) => ..., więc nie wołają funkcji użytkownika.
 //
 // Nazwy: zmienne v_nazwa, funkcje f_nazwa, wbudowane $b.nazwa, warianty bez danych $V.Nazwa.
+//
+// Ten backend jest przestarzały (Deprecated) i nie dostaje nowych funkcji języka: ich użycie z --bun
+// to błąd kompilacji.
 
 use crate::ast::*;
 use crate::env::*;
 use crate::project::Project;
 use std::collections::HashSet;
 use std::fmt::Write;
+
+// Typy, warianty i funkcje wbudowane, których nie ma w runtime.js.
+const NOT_IN_BUN: [&str; 33] = [
+    "Float", "Map", "Bytes", "Files", "FileError", "NoFile", "FileRefused", "NoKey", "NotText", "FileSaved",
+    "parse_float", "to_float", "to_money", "floor", "abs", "sqrt",
+    "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
+    "bytes", "to_bytes", "to_text", "to_hex", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
+];
+// Metody Terminal; o Files mówi już typ parametru.
+const METHODS_NOT_IN_BUN: [&str; 5] = ["args", "lines", "read_bytes", "write_bytes", "write_error"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ret {
@@ -31,6 +44,8 @@ struct Cx {
 pub struct Gen<'a> {
     env: &'a Env<'a>,
     pub diags: Vec<Diag>,
+    // Miejsca, w których program używa czegoś, czego ten backend nie zna; błędy tylko z --bun.
+    pub not_in_bun: Vec<Diag>,
 }
 
 pub fn js_str(s: &str) -> String {
@@ -79,11 +94,19 @@ impl Cx {
 
 impl<'a> Gen<'a> {
     pub fn new(env: &'a Env<'a>) -> Gen<'a> {
-        Gen { env, diags: vec![] }
+        Gen { env, diags: vec![], not_in_bun: vec![] }
     }
 
     fn err(&mut self, cx: &Cx, line: usize, msg: impl Into<String>) {
         self.diags.push(Diag::new(&cx.file, line, msg));
+    }
+
+    // Wiersz 0 mają typy ze wzorców; wartość takiego typu powstaje w innym miejscu, z wierszem.
+    fn not_in_bun(&mut self, cx: &Cx, line: usize, name: &str) {
+        let msg = format!("backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", name);
+        if line > 0 && !self.not_in_bun.iter().any(|d| d.file == cx.file && d.line == line && d.msg == msg) {
+            self.not_in_bun.push(Diag::new(&cx.file, line, msg));
+        }
     }
 
     // ---------- typy ----------
@@ -95,7 +118,13 @@ impl<'a> Gen<'a> {
                 format!("$union([{}])", a.join(", "))
             }
             TypeExpr::Name { name, args, cond, line, .. } => {
-                let base = if PRIMS.contains(&name.as_str()) {
+                let base = if NOT_IN_BUN.contains(&name.as_str()) {
+                    self.not_in_bun(cx, *line, name);
+                    args.iter().for_each(|a| {
+                        self.ty(a, cx);
+                    });
+                    "$P.Any".into()
+                } else if PRIMS.contains(&name.as_str()) {
                     format!("$P.{}", name)
                 } else if name == "List" {
                     let e = match args.first() {
@@ -103,9 +132,6 @@ impl<'a> Gen<'a> {
                         None => "$P.Any".into(),
                     };
                     format!("$list({})", e)
-                } else if name == "Map" {
-                    let a: Vec<String> = args.iter().map(|a| self.ty(a, cx)).collect();
-                    format!("$map({})", a.join(", "))
                 } else if CAPS.contains(&name.as_str()) {
                     format!("$cap({})", js_str(name))
                 } else if self.env.is_type(name) {
@@ -504,7 +530,10 @@ impl<'a> Gen<'a> {
         match &e.kind {
             ExprKind::Int(n) => format!("{}", n),
             ExprKind::Dec(s) => format!("$dec({})", js_str(s)),
-            ExprKind::Float(s) => format!("$float({})", js_str(s)),
+            ExprKind::Float(s) => {
+                self.not_in_bun(cx, e.line, "Float");
+                s.clone()
+            }
             ExprKind::Str(s) => js_str(s),
             ExprKind::Bool(b) => format!("{}", b),
             ExprKind::Html(segs) => {
@@ -521,6 +550,9 @@ impl<'a> Gen<'a> {
                 if cx.has(n) {
                     v(n)
                 } else if self.env.variants.contains_key(n) {
+                    if NOT_IN_BUN.contains(&n.as_str()) {
+                        self.not_in_bun(cx, e.line, n);
+                    }
                     format!("$V[{}]", js_str(n))
                 } else {
                     self.err(cx, e.line, format!("nieznana nazwa {}", n));
@@ -535,6 +567,9 @@ impl<'a> Gen<'a> {
             ExprKind::Method { obj, name, targs, args } => {
                 if cx.sync {
                     self.err(cx, e.line, "w warunku typu nie ma wywołań metod");
+                }
+                if METHODS_NOT_IN_BUN.contains(&name.as_str()) {
+                    self.not_in_bun(cx, e.line, &format!("metody {}", name));
                 }
                 let o = self.expr(obj, cx);
                 let mut pos = vec![];
@@ -665,9 +700,9 @@ impl<'a> Gen<'a> {
                 // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
                 if let ExprKind::Method { name, .. } = &x.kind {
                     if let Some((_, _, errs)) = CAP_TRY.iter().find(|(_, m, _)| m == name) {
+                        // Bun zna z nich tylko mail.send z jednym typem błędów.
                         let c = self.expr(x, cx);
-                        let a: Vec<String> = errs.iter().map(|e| self.ty(crate::vm::named(e), cx)).collect();
-                        return format!("$try({}, $union([{}]))", c, a.join(", "));
+                        return format!("$try({}, $ref({:?}))", c, errs[0]);
                     }
                 }
                 let ExprKind::Call { name, .. } = &x.kind else {
@@ -749,6 +784,9 @@ impl<'a> Gen<'a> {
             return format!("{}({}, {{{}}})", f, js_str(name), fs.join(", "));
         }
         if let Some((_, is_async)) = builtin_fn(name) {
+            if NOT_IN_BUN.contains(&name) {
+                self.not_in_bun(cx, line, name);
+            }
             let a: Vec<String> = args.iter().map(|a| self.expr(&a.value, cx)).collect();
             let c = format!("$b.{}({})", name, a.join(", "));
             if is_async {
@@ -784,7 +822,7 @@ fn hints(c: &Cond) -> String {
     let len_of_p = |e: &Expr| matches!(&e.kind, ExprKind::Call { name, args } if name == "len" && args.len() == 1 && is_p(&args[0].value));
     let num = |e: &Expr| match &e.kind {
         ExprKind::Int(n) => Some(n.to_string()),
-        ExprKind::Dec(s) | ExprKind::Float(s) => Some(s.clone()),
+        ExprKind::Dec(s) => Some(s.clone()),
         ExprKind::Neg(x) => match &x.kind {
             ExprKind::Int(n) => Some(format!("-{}", n)),
             _ => None,

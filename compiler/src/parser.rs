@@ -867,6 +867,7 @@ impl Parser {
                 return Err(self.err("wywołać można tylko funkcję po nazwie"));
             }
             if self.is_sym(".") {
+                let line = self.line();
                 self.pos += 1;
                 let name = self.ident()?;
                 let targs = self.try_type_args().unwrap_or_default();
@@ -880,7 +881,7 @@ impl Parser {
                             targs,
                             args,
                         },
-                        line: self.line(),
+                        line,
                     };
                 } else {
                     let line = e.line;

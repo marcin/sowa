@@ -4,8 +4,8 @@
 // Kompilator czyta projekt (sowa.toml, src/, impl/, docs/) i sprawdza go. sowa test i sowa run
 // wykonują program od razu w pamięci (vm.rs). sowa build i --release tłumaczą go na Rusta
 // i kompilują rustc do pliku wykonywalnego w <projekt>/.sowa/. Z --bun zamiast
-// tego zapisuje jeden plik JavaScript, który uruchamia Bun. Backend Bun jest tylko do testów
-// i porównań: działa, ale nowe funkcje trafiają najpierw do Rusta.
+// tego zapisuje jeden plik JavaScript, który uruchamia Bun. Backend Bun jest przestarzały
+// (Deprecated) i nie dostaje nowych funkcji.
 
 mod ast;
 mod check;
@@ -60,7 +60,7 @@ check --ci sprawdza też, czy specyfikacja nie zmieniła się od zatwierdzenia P
   program zatrzymuje i uruchamia od nowa.
 --release przy test i run kompiluje najpierw przez rustc, tak jak build. Trwa to dłużej, ale ciężkie
   obliczenia są potem kilka razy szybsze. Bez --release test i run ruszają od razu, bez rustc.
---bun kompiluje do JS dla Buna. To backend testowy, na razie bez nowych funkcji.
+--bun (Deprecated) kompiluje do JS dla Buna. Ten backend jest przestarzały i nie dostaje nowych funkcji.
 --panic-abort (przez rustc) przy panice kończy program od razu, bez sprzątania. Program jest ok. 2% szybszy
   i ok. 10% mniejszy. Przy serwerze panika w jednym żądaniu zatrzymałaby cały serwer.
 
@@ -236,6 +236,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         String::new()
     };
     errors.append(&mut g.diags);
+    if !rust {
+        eprintln!("uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun");
+        errors.append(&mut g.not_in_bun);
+    }
     let (mut cerr, mut warns) = check::check(&proj, &env);
     warns.extend(docslock::warnings(&proj, &env));
     let (mut rerr, mut rwarn) = sign::diags(&proj);

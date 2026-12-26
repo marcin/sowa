@@ -2,7 +2,7 @@
 
 Najprostszy kompilator, który wystarcza, żeby sprawdzić, przetestować i uruchomić [examples/fakturownia_web](../examples/fakturownia_web/). Napisany w Ruście bez zależności z crates.io. W pracy (`sowa test`, `sowa run`) wykonuje program od razu, bez rustc. Na wydanie (`sowa build`) tłumaczy cały projekt na Rusta i kompiluje go rustc do jednego pliku wykonywalnego. Bazę daje systemowy `libsqlite3`, a zapytania HTTP systemowy libcurl.
 
-Drugi backend tłumaczy projekt na jeden plik JavaScript, który uruchamia [Bun](https://bun.sh) (`--bun`, baza z `bun:sqlite`). Jest tylko do testów i porównań: działa i przechodzi te same testy, ale nowe funkcje trafiają najpierw do Rusta.
+**Deprecated:** drugi backend, `--bun`, tłumaczy projekt na jeden plik JavaScript, który uruchamia [Bun](https://bun.sh) (baza z `bun:sqlite`). Jest przestarzały i nie dostaje nowych funkcji. Nie zna `Float`, `Map`, `Bytes`, operacji na bitach, `Files` ani metod `args`, `lines`, `read_bytes`, `write_bytes` i `write_error` z `Terminal`: program, który ich używa, z `--bun` kończy się błędem kompilacji z plikiem i linią.
 
 `sowa review` porównuje specyfikację z inną wersją w gicie i sortuje zmiany od najbardziej ryzykownej, a mały solver rozstrzyga, czy zmieniony warunek jest luźniejszy, i podaje kontrprzykład. `sowa check --ci` pilnuje, żeby po zatwierdzeniu PR albo podpisanym zatwierdzeniu (`sowa review --approve`) specyfikacja się nie zmieniła. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Warunki sprawdza runtime przy każdym `return`, także te udowodnione.
 
@@ -21,7 +21,7 @@ sowa review --confirm-docs[=OPIS]  # zapisuje w docs.lock przejrzane opisy (wszy
 sowa review --approve [KATALOG]    # zatwierdza specyfikację z HEAD commitem podpisanym kluczem SSH
 sowa check --ci [KATALOG]          # czy specyfikacja nie zmieniła się po zatwierdzeniu (PR albo podpis)
 sowa check --approved-at REF       # to samo bez GitHuba: REF to zatwierdzony commit
-sowa test --bun / build --bun / run --bun   # to samo przez Buna: KATALOG/.sowa/app.js
+sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.sowa/app.js
 ```
 
 `KATALOG` to katalog z `sowa.toml` albo dowolny katalog pod nim. `--fake ksef` bierze opis zasobu `ksef` z `[resources.test]`, czyli atrapę. `rustc` jest szukany w `SOWA_RUSTC`, potem w `PATH`, potem w `~/.cargo/bin/rustc`, a Bun w `SOWA_BUN`, potem w `PATH`, potem w `~/.bun/bin/bun`. `--rust` to dawna nazwa domyślnego backendu i nadal działa.
@@ -83,7 +83,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/project.rs`, `src/toml.rs` | `sowa.toml`, pliki z `src/` i `impl/`, nagłówki i bloki z `docs/`, CODEOWNERS, `.gitattributes` |
 | `src/env.rs` | nazwy całego programu: typy, warianty, funkcje; wbudowane typy i funkcje |
 | `src/check.rs` | reguły projektu (niżej) |
-| `src/codegen.rs` | JavaScript dla `--bun`: typy jako opisy w runtime, funkcje jako `async function`, testy |
+| `src/codegen.rs` | JavaScript dla `--bun` (Deprecated): typy jako opisy w runtime, funkcje jako `async function`, testy |
 | `src/runtime.js` | runtime doklejany na początek programu: wartości, typy, JSON, formularze, baza, HTTP, serwer, testy |
 | `src/codegen_rs.rs` | Rust dla `sowa build` i `--release`: typy znane w kompilacji jako typy Rusta (`i64`, `Rc<str>`, `Rc<Vec<T>>`, `struct`), reszta jako dynamiczne `V`; błędy przez `?`, lambdy jako domknięcia |
 | `src/vm.rs` | program w pamięci dla `sowa test` i `run`: drzewo składni zamienione na domknięcia, `Int` i `Bool` w rejestrach, zmienne w ramkach na wspólnym stosie |
