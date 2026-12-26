@@ -27,9 +27,13 @@ pub mod ffi {
     }
 }
 pub mod prelude {
-    pub mod v1 {
+    // Resztę v1 rustc sam dodaje do każdego modułu programu `no_std`.
+    pub mod own {
         pub use crate::Float;
         pub use alloc_crate::{borrow::ToOwned, boxed::Box, string::String, string::ToString, vec::Vec};
+    }
+    pub mod v1 {
+        pub use super::own::*;
         pub use core::prelude::rust_2021::*;
     }
 }

@@ -66,7 +66,15 @@ pub fn sowa_args(dir: &Path, args: &[&str], prog: &[&str], input: &[u8]) -> Out 
     if !prog.is_empty() {
         c.arg("--").args(prog);
     }
-    run(c, input)
+    let out = run(c, input);
+    // Gdy w `use` pliku brakuje nazwy, rust.rs kompiluje drugi raz z `use super::*`. Tutaj to błąd.
+    for d in ["app_rs.d", "test_rs.d"] {
+        for e in std::fs::read_dir(dir.join(".sowa").join(d)).into_iter().flatten().flatten() {
+            let text = std::fs::read_to_string(e.path()).unwrap_or_default();
+            assert!(!text.contains("use super::*;"), "{}: w `use` brakuje nazwy", e.path().display());
+        }
+    }
+    out
 }
 
 pub fn run(mut c: Command, input: &[u8]) -> Out {

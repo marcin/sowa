@@ -12,7 +12,7 @@
 
 use crate::codegen_rs::Program;
 use crate::rtlib;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -48,10 +48,11 @@ extern crate sowa_std as std;
 use std::prelude::v1::*;
 std::start!(main);
 ";
-// Początek main.rs. Nazwy z `use` w runtime.rs nie są publiczne.
+// Początek main.rs i początek każdego pliku. Nazwy z `use` w runtime.rs nie są publiczne.
 const HEAD: &str = "extern crate sowa_rt;
 use sowa_rt::*;
-use std::cell::{Cell, OnceCell, RefCell};
+";
+const USES: &str = "use std::cell::{Cell, OnceCell, RefCell};
 use std::fmt::Write as _;
 use std::rc::Rc;
 ";
@@ -81,6 +82,35 @@ fn rename(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::rename(from, to).map_err(|e| format!("{}: {}", to.display(), e))
 }
 
+fn words(code: &str) -> impl Iterator<Item = &str> {
+    code.split(|c: char| !c.is_alphanumeric() && c != '_')
+}
+
+// Nazwa z definicji zapisanej od początku wiersza (`pub fn f_x(`, `enum U_1 {`) i czy to `trait`.
+fn item(line: &str) -> Option<(&str, bool)> {
+    let before = |w: &&str| matches!(*w, "pub" | "unsafe" | "const" | "static" | "type" | "fn" | "struct" | "enum" | "trait");
+    let kind = words(line).take_while(before).last().filter(|k| !matches!(*k, "pub" | "unsafe"))?;
+    Some((words(line).find(|w| !before(w))?, kind == "trait"))
+}
+
+// Definicje z runtime, które program widzi zawsze. Te za `#[cfg(…)]` zna tylko main.rs.
+fn runtime_items<'a>() -> impl Iterator<Item = (&'a str, bool)> {
+    let lines = rtlib::RUNTIME.lines();
+    let before = std::iter::once("").chain(rtlib::RUNTIME.lines());
+    lines.zip(before).filter(|(l, b)| l.starts_with("pub ") && !b.starts_with("#[cfg(")).filter_map(|(l, _)| item(l))
+}
+
+// Nazwy z innych plików, których używa ten plik. `use super::*` dałoby rustc ok. 700 nazw w każdym
+// z kilkuset plików, a to ok. 80 ms przy każdym budowaniu. Metody z `trait` nie wymieniają jego nazwy.
+fn imports(code: &str, all: &HashMap<&str, bool>) -> String {
+    let mut used: BTreeSet<&str> = words(code).filter(|w| all.contains_key(w)).collect();
+    used.extend(all.iter().filter(|(_, is_trait)| **is_trait).map(|(name, _)| *name));
+    for (own, _) in code.lines().filter_map(item) {
+        used.remove(own);
+    }
+    used.into_iter().collect::<Vec<_>>().join(", ")
+}
+
 // Kompiluje program do .sowa/<name>, tylko gdy kod, runtime, flagi albo rustc się zmieniły.
 pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc: Rustc) -> Result<PathBuf, String> {
     let (rustc, ver) = rustc.0.join().map_err(|_| "rustc -vV: przerwane")??;
@@ -98,23 +128,26 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc
     if std::env::var_os("SOWA_SYMBOLS").is_none() {
         flags.extend(STRIP);
     }
-    let mut head = "";
+    let (mut head, mut uses) = (String::new(), USES.to_string());
     if rtlib::KINDS[kind] == "mini" {
         flags.extend(MINI_FLAGS);
-        head = MINI_HEAD;
+        head += MINI_HEAD;
+        uses += "use std::prelude::own::*;\n";
     }
     let mut h = DefaultHasher::new();
     (rtlib::crates(rtlib::KINDS[kind]), &ver).hash(&mut h);
     let lib = format!("rt-{}-{:016x}", rtlib::KINDS[kind], h.finish());
 
     let ver_line = ver.trim().replace('\n', ", ");
-    let mut main = format!("// rustc {}\n// {}\n// {}\n{}\n{}{}{}\n", flags.join(" "), ver_line, lib, ALLOW, head, HEAD, p.root);
+    let mut main = format!("// rustc {}\n// {}\n// {}\n{}\n{}{}{}\n", flags.join(" "), ver_line, lib, ALLOW, head + HEAD, USES, p.root);
     let mut files: Vec<(String, String)> = vec![];
+    let program = p.units.iter().map(|(_, code)| code).chain([&p.root]).flat_map(|code| code.lines());
+    let all: HashMap<&str, bool> = runtime_items().chain(program.filter_map(item)).collect();
     for (f, code) in &p.units {
         let file = file_name(f);
         let names = if f == "consts" { "*" } else { f };
         main.push_str(&format!("#[path = \"{}\"]\nmod m_{};\nuse m_{}::{};\n", file, f, f, names));
-        files.push((file, format!("use super::*;\n\n{}", code)));
+        files.push((file, format!("{}use super::{{{}}};\n\n{}", uses, imports(code, &all), code)));
     }
     files.push(("main.rs".into(), main));
 
@@ -150,8 +183,11 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc
     cmd.args(["-L", &format!("../{}", lib), "-o", "out", "main.rs"]);
     let first = cmd.output().map_err(|e| format!("rustc: {}", e))?;
     if !first.status.success() {
-        // Uszkodzony katalog cache rustc nie może zatrzymać budowania, więc druga próba jest od zera.
+        // Druga próba nie zależy od tego, co mogło zawieść: cache rustc jest pusty, a pliki widzą wszystkie nazwy.
         let _ = std::fs::remove_dir_all(dir.join("inc"));
+        for (f, code) in &p.units {
+            write(&dir.join(file_name(f)), format!("{}use super::*;\n\n{}", uses, code).as_bytes())?;
+        }
         if !cmd.status().map_err(|e| format!("rustc: {}", e))?.success() {
             return Err(format!("rustc nie skompilował {}", dir.join("main.rs").display()));
         }

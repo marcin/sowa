@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::process::Command;
 
-const RUNTIME: &str = include_str!("runtime.rs");
+pub const RUNTIME: &str = include_str!("runtime.rs");
 const MINISTD: &str = include_str!("ministd.rs");
 
 // Rodzaje biblioteki:
