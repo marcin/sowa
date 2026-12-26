@@ -1037,6 +1037,12 @@ fn target_list(d: &Ty) -> bool {
 
 // `x as T`: None, gdy wartość nie pasuje. Tekst na rekord to JSON albo formularz.
 pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
+    // Najczęstsze przypadki, w tym NoKey z get, bez składania komunikatu, który i tak by przepadł.
+    match (d, &v) {
+        (Ty::Prim(P::Int), V::Int(_)) | (Ty::Prim(P::String), V::Str(_)) | (Ty::Prim(P::Bool), V::Bool(_)) => return Ok(Some(v)),
+        (Ty::Prim(_) | Ty::List(_) | Ty::Map(..), V::Var(_)) => return Ok(None),
+        _ => {}
+    }
     let r = (|| {
         if let V::Str(t) = &v {
             if is_rec(d) {

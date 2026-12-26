@@ -1716,7 +1716,11 @@ impl<'a> Vm<'a> {
         };
         any(join(&kt, &bt), Box::new(move |f| {
             let v = a(f)?;
-            match rt::as_(&t.get(f), v)? {
+            let v = match &t {
+                Tx::S(t) => rt::as_(t, v)?,
+                t => rt::as_(&t.get(f), v)?,
+            };
+            match v {
                 Some(v) => Ok(v),
                 None => b(f),
             }
@@ -2210,6 +2214,16 @@ impl<'a> Vm<'a> {
                     })
                 }));
             }
+            ("get", [m, k]) => {
+                let (a, b) = self.sides(m, k, cx);
+                let (a, b) = (rf(a), rf(b));
+                return dynv(Box::new(move |f| with2(&a, &b, f, |m, k| Ok(rt::map_get(m, k)?))));
+            }
+            ("has_key", [m, k]) => {
+                let (a, b) = self.sides(m, k, cx);
+                let (a, b) = (rf(a), rf(b));
+                return boolean(Box::new(move |f| with2(&a, &b, f, |m, k| Ok(rt::map_has(m, k)?))));
+            }
             ("sort_by", [xs, f]) => {
                 if let ExprKind::Lambda { param, body } = &f.kind {
                     let mut l = self.ex(xs, cx);
@@ -2298,22 +2312,35 @@ impl<'a> Vm<'a> {
             return any(t, Box::new(|_| Ok(rt::b_empty_map()?)));
         }
         debug_assert!(one.is_some() as usize + two.is_some() as usize * 2 + three.is_some() as usize * 3 == arity);
-        any(t, Box::new(move |f| {
-            let mut a = args.eval(f)?.into_iter();
-            let mut n = || a.next().unwrap_or(V::Unit);
-            Ok(match (one, two, three) {
-                (Some(g), _, _) => g(n()),
-                (_, Some(g), _) => {
-                    let x = n();
-                    g(x, n())
-                }
-                (_, _, Some(g)) => {
-                    let (x, y) = (n(), n());
-                    g(x, y, n())
-                }
-                _ => Ok(V::Unit),
-            }?)
-        }))
+        // Argumenty bez listy na stercie, bo put i get bywają w najgorętszej pętli.
+        let mut v = args.v.into_iter();
+        let mut n = || v.next().unwrap_or_else(|| (arity, Box::new(|_: &mut [V]| Ok(V::Unit))));
+        match (one, two, three) {
+            (Some(g), _, _) => {
+                let (_, x) = n();
+                any(t, Box::new(move |f| Ok(g(x(f)?)?)))
+            }
+            (_, Some(g), _) => {
+                let ((i, x), (_, y)) = (n(), n());
+                any(t, Box::new(move |f| {
+                    let a = x(f)?;
+                    let b = y(f)?;
+                    Ok(if i == 0 { g(a, b) } else { g(b, a) }?)
+                }))
+            }
+            (_, _, Some(g)) => {
+                let ((i, x), (j, y), (k, z)) = (n(), n(), n());
+                any(t, Box::new(move |f| {
+                    let mut a = [V::Unit, V::Unit, V::Unit];
+                    a[i % 3] = x(f)?;
+                    a[j % 3] = y(f)?;
+                    a[k % 3] = z(f)?;
+                    let [a, b, c] = a;
+                    Ok(g(a, b, c)?)
+                }))
+            }
+            _ => konst(t, V::Unit),
+        }
     }
 
     // ---------- program ----------
