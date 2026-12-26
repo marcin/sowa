@@ -2793,7 +2793,7 @@ pub enum Cap {
     Server(&'static str),
     Random(RefCell<Xoshiro>),
     Terminal(Term),
-    Files(FilesDir),
+    Files(Box<dyn FilesApi>),
 }
 impl Cap {
     fn name(&self) -> &'static str {
@@ -3245,6 +3245,16 @@ pub enum FilesDir {
     Mem(RefCell<std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>>),
 }
 
+// Runtime sięga do katalogu tylko przez dyn, a `files_new` wpisuje do Spec dopiero codegen, więc program
+// bez zasobu Files nie kompiluje się z tym kodem (ok. pół sekundy mniej w `sowa build`).
+pub trait FilesApi {
+    fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr>;
+    fn call(&self, c: &V, name: &str, path: V, data: V) -> R;
+}
+pub fn files_new(sp: &Spec) -> R {
+    Ok(V::Cap(Rc::new(Cap::Files(Box::new(FilesDir::new(sp)?)))))
+}
+
 pub enum FileErr {
     NoFile,
     Refused,
@@ -3499,7 +3509,7 @@ pub fn files_open(c: &V, path: &V) -> Result<Result<Box<dyn std::io::Read>, V>, 
     let p = st(path, "files.lines")?;
     match c {
         V::Cap(c) => match &**c {
-            Cap::Files(d) => Ok(open_lines(d, &p).map_err(FileErr::v)),
+            Cap::Files(d) => Ok(d.open(&p).map_err(FileErr::v)),
             _ => terr(format!("files.lines: oczekiwano Files, jest {}", c.name())),
         },
         _ => terr(format!("files.lines: oczekiwano Files, jest {}", show(c))),
@@ -3508,44 +3518,46 @@ pub fn files_open(c: &V, path: &V) -> Result<Result<Box<dyn std::io::Read>, V>, 
 pub fn files_wh(path: &V) -> String {
     format!("files.lines({})", disp(path))
 }
-fn open_lines(d: &FilesDir, path: &str) -> Result<Box<dyn std::io::Read>, FileErr> {
-    use std::io::Read;
-    use std::os::unix::fs::MetadataExt;
-    let FilesDir::Disk(root) = d else { return Ok(Box::new(MemFile(d.read(path)?, 0))) };
-    let f = std::fs::File::open(disk_path(root, path)?)?;
-    let m = f.metadata()?;
-    if m.is_dir() {
-        return Err(Refused);
+impl FilesApi for FilesDir {
+    fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr> {
+        use std::io::Read;
+        use std::os::unix::fs::MetadataExt;
+        let FilesDir::Disk(root) = self else { return Ok(Box::new(MemFile(self.read(path)?, 0))) };
+        let f = std::fs::File::open(disk_path(root, path)?)?;
+        let m = f.metadata()?;
+        if m.is_dir() {
+            return Err(Refused);
+        }
+        // Pliki systemowe (np. w /proc) mają długość 0, choć mają treść.
+        let src: Box<dyn Read> = if m.is_file() && m.len() > 0 { Box::new(f.take(m.len())) } else { Box::new(f) };
+        let r = Rc::new(Reading { id: (m.dev(), m.ino()), wh: format!("files.lines({})", path), src: RefCell::new(src) });
+        READING.with_borrow_mut(|all| {
+            all.retain(|x| x.strong_count() > 0);
+            all.push(Rc::downgrade(&r));
+        });
+        Ok(Box::new(DiskFile(r)))
     }
-    // Pliki systemowe (np. w /proc) mają długość 0, choć mają treść.
-    let src: Box<dyn Read> = if m.is_file() && m.len() > 0 { Box::new(f.take(m.len())) } else { Box::new(f) };
-    let r = Rc::new(Reading { id: (m.dev(), m.ino()), wh: format!("files.lines({})", path), src: RefCell::new(src) });
-    READING.with_borrow_mut(|all| {
-        all.retain(|x| x.strong_count() > 0);
-        all.push(Rc::downgrade(&r));
-    });
-    Ok(Box::new(DiskFile(r)))
-}
 
-fn files_call(c: &V, d: &FilesDir, name: &str, path: V, data: V) -> R {
-    let wh = format!("files.{}", name);
-    let p = st(&path, &wh)?;
-    let saved = |r: Result<(), FileErr>| r.map_or_else(FileErr::v, |_| vsing("FileSaved"));
-    Ok(match name {
-        "read" => match d.read(&p) {
-            Ok(b) => std::str::from_utf8(&b).map_or_else(|_| vsing("NotText"), s),
-            Err(e) => e.v(),
-        },
-        "read_bytes" => d.read(&p).map_or_else(FileErr::v, V::Bytes),
-        "lines" => match files_open(c, &path)? {
-            Ok(r) => Lines::new(r, &files_wh(&path)).all()?,
-            Err(e) => e,
-        },
-        "write" | "append" => saved(d.write(&p, st(&data, &wh)?.as_bytes(), name == "append")?),
-        "write_bytes" => saved(d.write(&p, &bytes_of(&data, &wh)?, false)?),
-        "list" => d.list(&p).map_or_else(FileErr::v, |xs| list(xs.iter().map(|x| s(x)).collect())),
-        _ => saved(d.remove(&p)),
-    })
+    fn call(&self, c: &V, name: &str, path: V, data: V) -> R {
+        let wh = format!("files.{}", name);
+        let p = st(&path, &wh)?;
+        let saved = |r: Result<(), FileErr>| r.map_or_else(FileErr::v, |_| vsing("FileSaved"));
+        Ok(match name {
+            "read" => match self.read(&p) {
+                Ok(b) => std::str::from_utf8(&b).map_or_else(|_| vsing("NotText"), s),
+                Err(e) => e.v(),
+            },
+            "read_bytes" => self.read(&p).map_or_else(FileErr::v, V::Bytes),
+            "lines" => match files_open(c, &path)? {
+                Ok(r) => Lines::new(r, &files_wh(&path)).all()?,
+                Err(e) => e,
+            },
+            "write" | "append" => saved(self.write(&p, st(&data, &wh)?.as_bytes(), name == "append")?),
+            "write_bytes" => saved(self.write(&p, &bytes_of(&data, &wh)?, false)?),
+            "list" => self.list(&p).map_or_else(FileErr::v, |xs| list(xs.iter().map(|x| s(x)).collect())),
+            _ => saved(self.remove(&p)),
+        })
+    }
 }
 
 pub struct Spec {
@@ -3561,11 +3573,16 @@ pub struct Spec {
     pub from: Option<&'static str>,
     pub login_env: Option<&'static str>,
     pub dir: Option<&'static str>,
+    // files_new, gdy to zasób Files.
+    pub files: Option<fn(&Spec) -> R>,
     pub args: Option<&'static [&'static str]>,
     pub input: Option<&'static str>,
 }
 
 fn mkres(sp: &Spec) -> R {
+    if let Some(new) = sp.files {
+        return new(sp);
+    }
     match sp.ty {
         "Db" => match sp.url.unwrap_or("memory") {
             "memory" => mkdb(":memory:"),
@@ -3597,7 +3614,6 @@ fn mkres(sp: &Spec) -> R {
             Ok(V::Cap(Rc::new(Cap::Random(RefCell::new(Xoshiro::seeded(seed))))))
         }
         "Terminal" => Ok(V::Cap(Rc::new(Cap::Terminal(Term::new(sp))))),
-        "Files" => Ok(V::Cap(Rc::new(Cap::Files(FilesDir::new(sp)?)))),
         t => terr(format!("zasób {} nie jest obsługiwany w backendzie Rust", t)),
     }
 }
@@ -4189,9 +4205,9 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 out_flush();
                 std::process::exit(code as i32)
             }
-            (Cap::Files(d), "read" | "lines" | "read_bytes" | "list" | "remove") => files_call(&o, d, name, arg(0, "path"), V::Unit),
-            (Cap::Files(d), "write" | "append") => files_call(&o, d, name, arg(0, "path"), arg(1, "text")),
-            (Cap::Files(d), "write_bytes") => files_call(&o, d, name, arg(0, "path"), arg(1, "bytes")),
+            (Cap::Files(d), "read" | "lines" | "read_bytes" | "list" | "remove") => d.call(&o, name, arg(0, "path"), V::Unit),
+            (Cap::Files(d), "write" | "append") => d.call(&o, name, arg(0, "path"), arg(1, "text")),
+            (Cap::Files(d), "write_bytes") => d.call(&o, name, arg(0, "path"), arg(1, "bytes")),
             (Cap::Http { fake, url, token_env }, "post" | "get") => {
                 let (method, path, body) = if name == "post" { ("Post", arg(0, "path"), arg(1, "body")) } else { ("Get", arg(0, "path"), s("")) };
                 match fake {

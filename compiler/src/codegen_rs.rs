@@ -2490,7 +2490,7 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             _ => "None".into(),
         };
         items.push(format!(
-            "({}, Spec {{ ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, args: {}, input: {} }})",
+            "({}, Spec {{ ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, files: {}, args: {}, input: {} }})",
             q(&e.key),
             q(&get("type").unwrap_or_default()),
             opt(get("url")),
@@ -2504,6 +2504,7 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             opt(get("from")),
             opt(get("login_env")),
             opt(get("dir")),
+            if get("type").as_deref() == Some("Files") { "Some(files_new)" } else { "None" },
             args,
             opt(get("input"))
         ));
