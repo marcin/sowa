@@ -46,6 +46,16 @@ struct Occ<'e> {
     over: &'e [(String, Expr)],
     // Słownik czytany przez get: klucz.
     by: Option<&'e Expr>,
+    to: To<'e>,
+}
+
+// Dokąd idzie wartość zmiennej. Porównaniu i pętli for wystarczy referencja, a argumentowi funkcji (nazwa,
+// argumenty, numer) wtedy, gdy funkcja pożycza ten parametr.
+#[derive(Clone, Copy)]
+enum To<'e> {
+    Owner,
+    Reader,
+    Arg(&'e str, &'e [Arg], usize),
 }
 
 impl Occ<'_> {
@@ -100,6 +110,12 @@ fn hold(x: &Expr, rest: &mut [Occ]) {
     }
 }
 
+fn lend<'e>(x: &Expr, to: To<'e>, out: &mut [Occ<'e>]) {
+    if let (ExprKind::Ident(_), Some(o)) = (&x.kind, out.iter_mut().find(|o| o.at == key(x))) {
+        o.to = to;
+    }
+}
+
 // Ten sam klucz w get i put: zmienna, jej pole albo tekst.
 fn same_key(a: &Expr, b: &Expr) -> bool {
     match (&a.kind, &b.kind) {
@@ -126,7 +142,7 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
     let list = |items: Vec<&'e Expr>, out: &mut Vec<Occ<'e>>| in_order(args_order(&items), out);
     match &e.kind {
         ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) => {}
-        ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: None, over: &[], by: None }),
+        ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: None, over: &[], by: None, to: To::Owner }),
         ExprKind::Html(segs) => {
             for s in segs {
                 if let HtmlSeg::Expr(x) = s {
@@ -140,7 +156,7 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
             let from = out.len();
             for x in args_order(&args.iter().map(|a| &a.value).collect::<Vec<_>>()) {
                 match &x.kind {
-                    ExprKind::Ident(n) => out.push(Occ { name: n, at: key(x), movable: false, field: None, over: &[], by: None }),
+                    ExprKind::Ident(n) => out.push(Occ { name: n, at: key(x), movable: false, field: None, over: &[], by: None, to: To::Owner }),
                     _ => occs(x, out),
                 }
             }
@@ -156,7 +172,11 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
             }
         }
         ExprKind::Call { name, args } => {
-            in_order(call_order(name, &args.iter().map(|a| &a.value).collect::<Vec<_>>()), out)
+            let from = out.len();
+            in_order(call_order(name, &args.iter().map(|a| &a.value).collect::<Vec<_>>()), out);
+            for (i, a) in args.iter().enumerate() {
+                lend(&a.value, To::Arg(name, args, i), &mut out[from..]);
+            }
         }
         ExprKind::Method { obj, targs, args, .. } => {
             list(std::iter::once(&**obj).chain(args.iter().map(|a| &a.value)).collect(), out);
@@ -166,18 +186,23 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
         }
         ExprKind::Field { obj, name } => match &obj.kind {
             // Pole zmiennej: przy ostatnim odczycie zmiennej generator wyjmuje pole bez klonowania.
-            ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: Some(name), over: &[], by: None }),
+            ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: Some(name), over: &[], by: None, to: To::Owner }),
             _ => occs(obj, out),
         },
         ExprKind::Bin { op: "+", l, r } if right_first(l, r) => {
             occs(r, out);
             occs(l, out);
         }
-        ExprKind::Bin { l, r, .. } => {
+        ExprKind::Bin { op, l, r } => {
+            let start = out.len();
             occs(l, out);
             let from = out.len();
             occs(r, out);
             hold(l, &mut out[from..]);
+            if matches!(*op, "==" | "!=" | "<" | "<=" | ">" | ">=") {
+                lend(l, To::Reader, &mut out[start..]);
+                lend(r, To::Reader, &mut out[start..]);
+            }
         }
         ExprKind::Not(x) | ExprKind::Neg(x) | ExprKind::Try(x) => occs(x, out),
         ExprKind::Is { e: x, ty, .. } => {
@@ -234,7 +259,9 @@ fn pinned_stmts<'e>(ss: &'e [Stmt], out: &mut Vec<Occ<'e>>) {
                 pinned_stmts(body, out);
             }
             Stmt::For { iter, body, .. } => {
+                let from = out.len();
                 pinned(iter, out);
+                lend(iter, To::Reader, &mut out[from..]);
                 pinned_stmts(body, out);
             }
             Stmt::Match { subjects, arms, .. } => {
@@ -598,6 +625,30 @@ pub fn moved_any(ss: &[Stmt], n: &str, moves: &Moves) -> bool {
     let mut o = vec![];
     pinned_stmts(ss, &mut o);
     o.iter().any(|x| x.name == n && x.field.is_none() && moves.contains(&x.at))
+}
+
+// Argumenty (funkcja, jej argumenty, numer), do których idzie zmienna n przy ostatnim odczycie. None: coś
+// potrzebuje jej własnej wartości albo wyjmuje z niej pole.
+pub fn lent_to<'e>(ss: &'e [Stmt], n: &str, moves: &Moves) -> Option<Vec<(&'e str, &'e [Arg], usize)>> {
+    let mut o = vec![];
+    pinned_stmts(ss, &mut o);
+    let mut out = vec![];
+    for x in o.iter().filter(|x| x.name == n && x.taken(moves)) {
+        match x.to {
+            To::Arg(f, args, i) => out.push((f, args, i)),
+            To::Reader => {}
+            To::Owner => return None,
+        }
+    }
+    Some(out)
+}
+// Zmienna n nie jest już w bloku przenoszona.
+pub fn keep_one(ss: &[Stmt], n: &str, moves: &mut Moves) {
+    let mut o = vec![];
+    pinned_stmts(ss, &mut o);
+    for x in o.iter().filter(|x| x.name == n && x.field.is_none()) {
+        moves.remove(&x.at);
+    }
 }
 
 fn sets<'e>(ss: &'e [Stmt], out: &mut Vec<&'e Stmt>) {

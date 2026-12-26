@@ -810,20 +810,56 @@ impl<'a> Gen<'a> {
                 if let Some(r) = d.ret.as_ref().filter(|r| !sig.1.dynamic() && outer_cond(r).is_some()) {
                     keep_all(body, &type_names(r), &mut self.moves);
                 }
-                self.ref_lets.extend(ref_lets(body, &self.moves));
                 let mut set = HashSet::new();
                 assigned(body, &mut set);
-                let b = d
-                    .params
-                    .iter()
-                    .zip(&sig.0)
-                    .map(|(p, rt)| {
-                        !rt.dynamic() && !rt.copy() && !set.contains(&p.name) && !moved_any(body, &p.name, &self.moves)
-                    })
-                    .collect();
+                let b = d.params.iter().zip(&sig.0).map(|(p, rt)| !rt.dynamic() && !rt.copy() && !set.contains(&p.name)).collect();
                 self.borrowed.insert(name.clone(), b);
             }
             self.sigs.insert(name.clone(), sig);
+        }
+        self.borrow_params();
+    }
+
+    // Parametr przychodzi przez referencję, gdy ciało go nie zmienia, a ostatni odczyt nie potrzebuje własnej
+    // wartości. Argument funkcji nie potrzebuje jej wtedy, gdy ta funkcja też go pożycza, więc zaczynamy od
+    // wszystkich parametrów i odejmujemy te, które się nie zgadzają.
+    fn borrow_params(&mut self) {
+        let env = self.env;
+        let mut asks = vec![];
+        for (name, info) in &env.fns {
+            let Some(body) = info.body() else { continue };
+            for (i, p) in info.decl().params.iter().enumerate().filter(|(i, _)| self.borrowed[name][*i]) {
+                if moved_any(body, &p.name, &self.moves) {
+                    let rt = &self.sigs[name].0[i];
+                    let to = lent_to(body, &p.name, &self.moves).and_then(|xs| {
+                        xs.into_iter().map(|(f, args, k)| {
+                            let ps = &env.fns.get(f)?.decl().params;
+                            let k = match &args[k].name {
+                                Some(n) => ps.iter().position(|p| &p.name == n)?,
+                                None => args[..k].iter().filter(|a| a.name.is_none()).count(),
+                            };
+                            (self.sigs[f].0.get(k)? == rt).then(|| (f.to_string(), k))
+                        }).collect::<Option<Vec<_>>>()
+                    });
+                    asks.push((name, i, to));
+                }
+            }
+        }
+        loop {
+            let own = |x: &(String, usize)| !self.borrowed.get(&x.0).is_some_and(|b| b[x.1]);
+            let no = asks.iter().position(|(_, _, to)| to.as_ref().is_none_or(|to| to.iter().any(own)));
+            let Some(k) = no else { break };
+            let (name, i, _) = asks.swap_remove(k);
+            self.borrowed.get_mut(name).unwrap()[i] = false;
+        }
+        for (name, i, _) in asks {
+            let info = &env.fns[name];
+            keep_one(info.body().unwrap(), &info.decl().params[i].name, &mut self.moves);
+        }
+        for info in env.fns.values() {
+            if let Some(body) = info.body() {
+                self.ref_lets.extend(ref_lets(body, &self.moves));
+            }
         }
     }
 
@@ -1556,7 +1592,11 @@ impl<'a> Gen<'a> {
                             Some(x) if matches!(&iter.kind, ExprKind::Call { name, .. } if name == "chars") => {
                                 writeln!(out, "{}for {} in each_(&Str::clone({}) {{", pad, t, x).unwrap()
                             }
-                            _ => writeln!(out, "{}for {} in ({}).iter() {{", pad, t, it).unwrap(),
+                            // Parametr przez referencję nie zmienia się w pętli.
+                            _ => {
+                                let it = if it.starts_with("(*v_") { by_ref(&it) } else { it };
+                                writeln!(out, "{}for {} in ({}).iter() {{", pad, t, it).unwrap()
+                            }
                         }
                         (**e).clone()
                     }
