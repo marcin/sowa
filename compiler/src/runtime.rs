@@ -775,7 +775,7 @@ pub fn is(d: &Ty, v: &V) -> bool {
         Ty::Any => true,
         Ty::Prim(p) => prim_is(*p, v),
         Ty::List(e) => matches!(v, V::List(xs) if xs.iter().all(|x| is(e, x))),
-        Ty::Map(k, e) => matches!(v, V::Map(m) if m.iter().all(|(a, x)| is(k, a) && is(e, x))),
+        Ty::Map(k, e) => matches!(v, V::Map(m) if m.known(k, e) || m.iter().all(|(a, x)| is(k, a) && is(e, x))),
         Ty::Cap(n) => cap_ok(n, v),
         Ty::Ref(n) => lookup(n).is_ok_and(|t| is(&t, v)),
         Ty::Named(_, t) => is(t, v),
@@ -799,6 +799,9 @@ pub enum Wh<'a> {
     S(&'a str),
     Idx(&'a Wh<'a>, usize),
     Field(&'a str, &'a str),
+    // Wartość pod kluczem i sam klucz słownika.
+    At(&'a Wh<'a>, &'a V),
+    Key(&'a Wh<'a>),
 }
 impl std::fmt::Display for Wh<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -806,6 +809,8 @@ impl std::fmt::Display for Wh<'_> {
             Wh::S(s) => write!(f, "{}", s),
             Wh::Idx(w, i) => write!(f, "{}[{}]", w, i),
             Wh::Field(n, k) => write!(f, "{}.{}", n, k),
+            Wh::At(w, k) => write!(f, "{}[{}]", w, show(k)),
+            Wh::Key(w) => write!(f, "{}, klucz", w),
         }
     }
 }
@@ -850,16 +855,12 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             })
         }
         Ty::Map(k, e) => {
-            let V::Map(m) = &v else { return fail(&v, "") };
-            let mut out: Option<MapV> = None;
-            for (a, x) in m.iter() {
-                conform(k, a.clone(), what)?;
-                let y = conform(e, x.clone(), what)?;
-                if changed(x, &y) {
-                    out.get_or_insert_with(|| (**m).clone()).put(a.clone(), y);
-                }
-            }
-            Ok(out.map_or(v, |o| V::Map(Rc::new(o))))
+            let V::Map(m) = v else { return fail(&v, "") };
+            let one = |a: &V, x: &V| {
+                conform(k, a.clone(), &Wh::Key(what))?;
+                conform(e, x.clone(), &Wh::At(what, a)).map(Some)
+            };
+            Ok(MapV::check(m, k, e, one)?.map_or(V::Unit, V::Map))
         }
         Ty::Cap(n) => {
             if !cap_ok(n, &v) {
@@ -934,17 +935,8 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
         }
         Ty::Map(k, e) => {
             let V::Map(m) = v else { return Ok(None) };
-            let mut out: Option<MapV> = None;
-            for (a, x) in m.iter() {
-                if fits(k, a)?.is_none() {
-                    return Ok(None);
-                }
-                let Some(y) = fits(e, x)? else { return Ok(None) };
-                if changed(x, &y) {
-                    out.get_or_insert_with(|| (**m).clone()).put(a.clone(), y);
-                }
-            }
-            Ok(Some(out.map_or_else(|| v.clone(), |o| V::Map(Rc::new(o)))))
+            let one = |a: &V, x: &V| if fits(k, a)?.is_some() { fits(e, x) } else { Ok(None) };
+            Ok(MapV::check(m.clone(), k, e, one)?.map(V::Map))
         }
         Ty::Refine(b, c, _, _) => {
             let Some(x) = fits(b, v)? else { return Ok(None) };
@@ -2238,37 +2230,263 @@ pub fn b_sqrt(x: V) -> R {
 
 // ---------- Map ----------
 
-// Wpisy w kolejności dodania. Wersja z bazy szuka liniowo.
+// Wpisy leżą w kolejności dodania. Usunięty zostaje dziurą (klucz V::Unit), żeby nie przesuwać reszty,
+// i znika przy przebudowie. Powyżej SMALL wpisów `t` trzyma ich numery według hasza: 0 to wolne
+// miejsce, inaczej 32 bity hasza i numer + 1.
 #[derive(Clone, Default)]
 pub struct MapV {
     e: Vec<(V, V)>,
+    t: Vec<u64>,
+    holes: usize,
+    seen: RefCell<Option<Seen>>,
 }
+const SMALL: usize = 8;
+
+// Typ, z którym słownik jest już zgodny, i numery wpisów zmienionych od tamtej pory. Bez tego funkcja
+// z parametrem Map przechodziłaby cały słownik przy każdym wywołaniu.
+#[derive(Clone)]
+struct Seen {
+    k: T,
+    v: T,
+    new: Vec<usize>,
+}
+
 impl MapV {
     pub fn len(&self) -> usize {
-        self.e.len()
+        self.e.len() - self.holes
     }
     pub fn iter(&self) -> impl Iterator<Item = (&V, &V)> {
-        self.e.iter().map(|(k, v)| (k, v))
+        self.e.iter().filter(|x| !matches!(x.0, V::Unit)).map(|(k, v)| (k, v))
     }
-    pub fn get(&self, k: &V) -> Option<&V> {
-        self.e.iter().find(|(a, _)| eq(a, k)).map(|(_, v)| v)
-    }
-    pub fn put(&mut self, k: V, v: V) {
-        match self.e.iter_mut().find(|(a, _)| eq(a, &k)) {
-            Some(x) => x.1 = v,
-            None => self.e.push((k, v)),
+    // Numer wpisu z kluczem k albo miejsce w `t`, w które trafi nowy.
+    #[inline]
+    fn find(&self, k: &V, h: u32) -> Result<usize, usize> {
+        if self.t.is_empty() {
+            return self.e.iter().position(|x| key_eq(&x.0, k)).ok_or(0);
+        }
+        let mask = self.t.len() - 1;
+        let mut i = h as usize & mask;
+        loop {
+            let x = self.t[i];
+            if x == 0 {
+                return Err(i);
+            }
+            let n = (x as u32).wrapping_sub(1) as usize;
+            if (x >> 32) as u32 == h && key_eq(&self.e[n].0, k) {
+                return Ok(n);
+            }
+            i = (i + 1) & mask;
         }
     }
+    #[inline]
+    fn hash(&self, k: &V) -> u32 {
+        if self.t.is_empty() { 0 } else { key_hash(k) }
+    }
+    #[inline]
+    pub fn get(&self, k: &V) -> Option<&V> {
+        self.find(k, self.hash(k)).ok().map(|n| &self.e[n].1)
+    }
+    // Miejsce na wartość pod kluczem k. Nowy klucz idzie na koniec z wartością Unit.
+    #[inline]
+    pub fn at(&mut self, k: V) -> &mut V {
+        let h = self.hash(&k);
+        let n = match self.find(&k, h) {
+            Ok(n) => n,
+            Err(i) => {
+                let n = self.e.len();
+                self.e.push((k, V::Unit));
+                if self.t.is_empty() {
+                    if n >= SMALL {
+                        self.index();
+                    }
+                } else {
+                    self.t[i] = (h as u64) << 32 | (n as u64 + 1);
+                    if n * 8 > self.t.len() * 5 {
+                        self.index();
+                    }
+                }
+                self.e.len() - 1
+            }
+        };
+        if let Some(s) = self.seen.get_mut() {
+            if s.new.len() > self.e.len() / 8 + 8 {
+                *self.seen.get_mut() = None;
+            } else if s.new.last() != Some(&n) {
+                s.new.push(n);
+            }
+        }
+        &mut self.e[n].1
+    }
+    #[inline]
+    pub fn put(&mut self, k: V, v: V) {
+        *self.at(k) = v;
+    }
     pub fn del(&mut self, k: &V) {
-        self.e.retain(|(a, _)| !eq(a, k));
+        if let Ok(n) = self.find(k, self.hash(k)) {
+            self.e[n] = (V::Unit, V::Unit);
+            self.holes += 1;
+            if self.t.is_empty() || self.holes * 2 > self.e.len() {
+                self.index();
+            }
+        }
+    }
+    // Usuwa dziury i układa `t` od nowa.
+    fn index(&mut self) {
+        let mut old = std::mem::take(&mut self.t);
+        if self.holes > 0 {
+            self.e.retain(|x| !matches!(x.0, V::Unit));
+            self.holes = 0;
+            *self.seen.get_mut() = None;
+            old.clear();
+        }
+        if self.e.len() <= SMALL {
+            return;
+        }
+        assert!(self.e.len() < u32::MAX as usize, "słownik ma za dużo wpisów");
+        let mut t = vec![0u64; (self.e.len() * 2).next_power_of_two()];
+        let mask = t.len() - 1;
+        let mut place = |x: u64| {
+            let mut i = (x >> 32) as usize & mask;
+            while t[i] != 0 {
+                i = (i + 1) & mask;
+            }
+            t[i] = x;
+        };
+        if old.is_empty() {
+            for (n, (k, _)) in self.e.iter().enumerate() {
+                place((key_hash(k) as u64) << 32 | (n as u64 + 1));
+            }
+        } else {
+            old.into_iter().filter(|x| *x != 0).for_each(place);
+        }
+        self.t = t;
+    }
+
+    // Czy słownik jest zgodny z Map<k, v> bez sprawdzania wpisów.
+    fn known(&self, k: &T, v: &T) -> bool {
+        matches!(&*self.seen.borrow(), Some(s) if s.new.is_empty() && same_ty(&s.k, k) && same_ty(&s.v, v))
+    }
+    // Sprawdza wpisy nowe dla typu Map<k, v>. f zwraca wartość po zamianie (Int na Money) albo None,
+    // gdy wpis nie pasuje.
+    fn check(mut m: Rc<MapV>, k: &T, v: &T, mut f: impl FnMut(&V, &V) -> Result<Option<V>, Ctl>) -> Result<Option<Rc<MapV>>, Ctl> {
+        let new = match &*m.seen.borrow() {
+            Some(s) if same_ty(&s.k, k) && same_ty(&s.v, v) => Some(s.new.clone()),
+            _ => None,
+        };
+        let mut out = vec![];
+        for i in 0..new.as_ref().map_or(m.e.len(), |n| n.len()) {
+            let n = new.as_ref().map_or(i, |x| x[i]);
+            let (a, x) = &m.e[n];
+            if matches!(a, V::Unit) {
+                continue;
+            }
+            let Some(y) = f(a, x)? else { return Ok(None) };
+            if changed(x, &y) {
+                out.push((n, y));
+            }
+        }
+        if !out.is_empty() {
+            let e = &mut Rc::make_mut(&mut m).e;
+            for (n, y) in out {
+                e[n].1 = y;
+            }
+        }
+        if new.map_or(true, |n| !n.is_empty()) {
+            *m.seen.borrow_mut() = Some(Seen { k: k.clone(), v: v.clone(), new: vec![] });
+        }
+        Ok(Some(m))
     }
 }
-fn map_of(x: V, f: &str) -> Result<Rc<MapV>, Ctl> {
+
+// Typy o tym samym zapisie. Dwa zawężenia są równe tylko wtedy, gdy to ten sam warunek w kodzie.
+fn same_ty(a: &T, b: &T) -> bool {
+    Rc::ptr_eq(a, b)
+        || match (&**a, &**b) {
+            (Ty::Any, Ty::Any) => true,
+            (Ty::Prim(x), Ty::Prim(y)) => x == y,
+            (Ty::List(x), Ty::List(y)) => same_ty(x, y),
+            (Ty::Map(k, x), Ty::Map(l, y)) => same_ty(k, l) && same_ty(x, y),
+            (Ty::Cap(x), Ty::Cap(y)) | (Ty::Ref(x), Ty::Ref(y)) | (Ty::Var(x), Ty::Var(y)) => x == y,
+            (Ty::Union(x), Ty::Union(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_ty(p, q)),
+            _ => false,
+        }
+}
+
+#[inline]
+fn key_eq(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::Str(x), V::Str(y)) => x == y,
+        (V::Int(x), V::Int(y)) => x == y,
+        (V::Bool(x), V::Bool(y)) => x == y,
+        (V::Date(..), V::Date(..)) | (V::DT(..), V::DT(..)) => date_key(a) == date_key(b),
+        (V::Var(x), V::Var(y)) => x.n == y.n,
+        _ => false,
+    }
+}
+
+// Klucze przychodzą też z zewnątrz, a znany hasz pozwalałby dobrać je tak, żeby trafiały w jedno
+// miejsce. Stąd losowe ziarno; kolejność wpisów od niego nie zależy.
+fn seeds() -> [u64; 2] {
+    static S: std::sync::OnceLock<[u64; 2]> = std::sync::OnceLock::new();
+    *S.get_or_init(|| {
+        use std::hash::{BuildHasher, Hasher};
+        let one = || std::collections::hash_map::RandomState::new().build_hasher().finish();
+        [one(), one() | 1]
+    })
+}
+#[inline]
+fn fold(a: u64, b: u64) -> u64 {
+    let r = a as u128 * b as u128;
+    r as u64 ^ (r >> 64) as u64
+}
+#[inline]
+fn key_hash(k: &V) -> u32 {
+    let [a, b] = seeds();
+    (match k {
+        V::Str(t) => bytes_hash(t.as_bytes(), a, b),
+        V::Var(o) => bytes_hash(o.n.as_bytes(), a, b),
+        V::Int(n) => fold(*n as u64 ^ a, b),
+        V::Bool(x) => fold(*x as u64 ^ a, b),
+        k => fold(date_key(k) as u64 ^ a, b),
+    }) as u32
+}
+#[inline]
+fn bytes_hash(t: &[u8], a: u64, b: u64) -> u64 {
+    let r8 = |i: usize| u64::from_le_bytes(t[i..i + 8].try_into().unwrap());
+    let r4 = |i: usize| u32::from_le_bytes(t[i..i + 4].try_into().unwrap()) as u64;
+    let n = t.len();
+    let mut h = a ^ n as u64;
+    // Ostatnie 16 bajtów czytane razem, z zakładką na poprzednie.
+    let (x, y) = match n {
+        0 => (0, 0),
+        1..=3 => (t[0] as u64 | (t[n / 2] as u64) << 8, t[n - 1] as u64),
+        4..=7 => (r4(0), r4(n - 4)),
+        8..=16 => (r8(0), r8(n - 8)),
+        _ => {
+            let mut i = 0;
+            while i + 16 < n {
+                h = fold(r8(i) ^ h, r8(i + 8) ^ b);
+                i += 16;
+            }
+            (r8(n - 16), r8(n - 8))
+        }
+    };
+    fold(x ^ h, y ^ b)
+}
+
+fn map_ref<'a>(x: &'a V, f: &str) -> Result<&'a Rc<MapV>, Ctl> {
     match x {
         V::Map(m) => Ok(m),
-        x => terr(format!("{} działa na słowniku, a dostał {}", f, show(&x))),
+        _ => terr(format!("{} działa na słowniku, a dostał {}", f, show(x))),
     }
 }
+fn map_own(x: V, f: &str) -> Result<Rc<MapV>, Ctl> {
+    match x {
+        V::Map(m) => Ok(m),
+        x => map_ref(&x, f).cloned(),
+    }
+}
+#[inline]
 fn key_ok(k: &V) -> Result<(), Ctl> {
     match k {
         V::Str(_) | V::Int(_) | V::Bool(_) | V::Date(..) | V::DT(..) => Ok(()),
@@ -2279,46 +2497,61 @@ fn key_ok(k: &V) -> Result<(), Ctl> {
 pub fn b_empty_map() -> R {
     Ok(V::Map(Rc::new(MapV::default())))
 }
-pub fn b_get(m: V, k: V) -> R {
-    let m = map_of(m, "get")?;
-    key_ok(&k)?;
-    Ok(m.get(&k).cloned().unwrap_or_else(|| vsing("NoKey")))
+// get i has_key czytają słownik przez referencję (moves::BY_REF).
+#[inline]
+pub fn map_get(m: &V, k: &V) -> R {
+    let m = map_ref(m, "get")?;
+    key_ok(k)?;
+    Ok(m.get(k).cloned().unwrap_or_else(|| vsing("NoKey")))
 }
+#[inline]
+pub fn map_has(m: &V, k: &V) -> Result<bool, Ctl> {
+    let m = map_ref(m, "has_key")?;
+    key_ok(k)?;
+    Ok(m.get(k).is_some())
+}
+pub fn b_get(m: V, k: V) -> R {
+    map_get(&m, &k)
+}
+pub fn b_has_key(m: V, k: V) -> R {
+    Ok(V::Bool(map_has(&m, &k)?))
+}
+// Słownik, którego nikt inny nie trzyma, zmienia się w miejscu.
 pub fn b_put(m: V, k: V, v: V) -> R {
-    let mut m = map_of(m, "put")?;
+    let mut m = map_own(m, "put")?;
     key_ok(&k)?;
     Rc::make_mut(&mut m).put(k, v);
     Ok(V::Map(m))
 }
 pub fn b_drop_key(m: V, k: V) -> R {
-    let mut m = map_of(m, "drop_key")?;
+    let mut m = map_own(m, "drop_key")?;
     key_ok(&k)?;
-    Rc::make_mut(&mut m).del(&k);
+    if m.get(&k).is_some() {
+        Rc::make_mut(&mut m).del(&k);
+    }
     Ok(V::Map(m))
 }
-pub fn b_has_key(m: V, k: V) -> R {
-    let m = map_of(m, "has_key")?;
-    key_ok(&k)?;
-    Ok(V::Bool(m.get(&k).is_some()))
-}
 pub fn b_keys(m: V) -> R {
-    Ok(list(map_of(m, "keys")?.iter().map(|(k, _)| k.clone()).collect()))
+    Ok(list(map_ref(&m, "keys")?.iter().map(|(k, _)| k.clone()).collect()))
 }
 pub fn b_values(m: V) -> R {
-    Ok(list(map_of(m, "values")?.iter().map(|(_, v)| v.clone()).collect()))
+    Ok(list(map_ref(&m, "values")?.iter().map(|(_, v)| v.clone()).collect()))
 }
 pub fn b_group_by(xs: V, f: V) -> R {
-    let xs = iter_(xs)?;
-    let mut m = V::Map(Rc::new(MapV::default()));
+    let xs = match xs {
+        V::List(l) => l,
+        x => return terr(format!("group_by działa na liście, a dostał {}", show(&x))),
+    };
+    let mut m = MapV::default();
     for x in xs.iter() {
         let k = apply(&f, x.clone())?;
-        let old = match b_get(m.clone(), k.clone())? {
-            V::List(l) => l.to_vec(),
-            _ => vec![],
-        };
-        m = b_put(m, k, list([old, vec![x.clone()]].concat()))?;
+        key_ok(&k)?;
+        match m.at(k) {
+            V::List(l) => Rc::make_mut(l).push(x.clone()),
+            new => *new = list(vec![x.clone()]),
+        }
     }
-    Ok(m)
+    Ok(V::Map(Rc::new(m)))
 }
 
 // ---------- Bytes i bity ----------
