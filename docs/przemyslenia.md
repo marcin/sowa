@@ -249,6 +249,9 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - kolejność dowolna albo posortowana po kluczu: dowolna daje inny wynik przy każdym uruchomieniu, a sortowanie kosztuje i zaskakuje. Kolejność dodania widać w kodzie,
   - klucze `Float` i `Money`: `0.1 + 0.2` i `0.3` to różne klucze, a w `Money` `1.5` i `1.50` są równe,
   - `for k, v in m`: druga postać pętli. Wystarczy `for k in keys(m)`.
+- **Budowa słownika w runtime (2026-12-26).** Lista wpisów w kolejności dodania i własna tablica z haszowaniem, która wskazuje miejsca w tej liście. Odrzucone:
+  - `HashMap` z biblioteki Rusta obok listy wpisów: każdy klucz trzeba by trzymać dwa razy,
+  - osobny typ Rusta dla każdego `Map<K, V>` w kodzie z rustc: nie obejmuje unii ani zawężeń, a maszyna wirtualna i tak potrzebuje postaci ogólnej. Słownik pamięta za to ostatnio sprawdzony typ, więc granica funkcji nie przegląda go od nowa.
 - **Pliki i wiersz poleceń jako uprawnienia (2026-12-26).** `Files` widzi jeden katalog, a `Terminal` argumenty, wejście i wyjście. Błąd pliku to wariant, a nie wyjątek. Odrzucone:
   - osobny typ na leniwe wiersze albo słowo kluczowe: kolejne pojęcie do wyjaśnienia, a pętla wygląda tak samo. `for line in try files.lines(path)` czyta po jednym wierszu, a dla czytelnika to zwykła lista,
   - `read_line() -> String | EndOfInput`: każda pętla miałaby `while true` i `match`,
