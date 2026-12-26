@@ -1,0 +1,296 @@
+// Uprawnienie Terminal i argumenty programu: od razu (vm.rs) i przez rustc to samo wyjście, te same
+// komunikaty i ten sam kod wyjścia. Oczekiwane wyjścia są tu wpisane, bo wspólny błąd w runtime.rs
+// dawałby w obu wykonaniach to samo.
+mod wspolne;
+use std::io::{Read, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+use wspolne::*;
+
+const EXE: &str = env!("CARGO_BIN_EXE_sowa");
+
+// Kopia projektu terminal/ i program zbudowany przez rustc.
+fn built(name: &str) -> (PathBuf, PathBuf) {
+    let dir = project("terminal", name);
+    let o = sowa(&dir, &["build"], b"");
+    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    let exe = dir.join(".sowa/app_rs");
+    (dir, exe)
+}
+
+// Dwa polecenia, które mają zrobić to samo: `sowa run KATALOG -- PROG` i zbudowany program.
+fn both(dir: &Path, exe: &Path, prog: &[&str]) -> [Command; 2] {
+    let mut vm = Command::new(EXE);
+    vm.arg("run").arg(dir).arg("--").args(prog);
+    let mut rs = Command::new(exe);
+    rs.args(prog).current_dir(dir);
+    [vm, rs]
+}
+
+fn check(dir: &Path, exe: &Path, prog: &[&str], input: &[u8], code: i32, stdout: &[u8], stderr: &str) {
+    let what = format!("{:?}, wejście {:?}", prog, String::from_utf8_lossy(&input[..input.len().min(60)]));
+    let [vm, rs] = both(dir, exe, prog).map(|c| run(c, input));
+    same(&what, &vm, &rs);
+    assert_eq!(vm.stderr, stderr, "{}: stderr", what);
+    assert!(vm.stdout == stdout, "{}: stdout {:?}", what, vm.text().chars().take(300).collect::<String>());
+    assert_eq!(vm.code, Some(code), "{}: kod", what);
+}
+
+#[test]
+fn program_daje_to_samo_co_przez_rustc() {
+    let (dir, exe) = built("program");
+    let ok = |prog: &[&str], input: &[u8], stdout: &str| check(&dir, &exe, prog, input, 0, stdout.as_bytes(), "");
+    let err = |prog: &[&str], input: &[u8], stdout: &str, msg: &str| {
+        check(&dir, &exe, prog, input, 1, stdout.as_bytes(), &format!("błąd programu: {}\n", msg))
+    };
+
+    // Argumenty: spacje, pusty, cudzysłowy i opcje sowa po `--` dochodzą bez zmian.
+    ok(&["args"], b"", "[\"args\"]\n");
+    ok(&["args", "dwa słowa", "", "--release", "--watch", "--", "-x", "#\"\\"], b"", "[\"args\",\"dwa słowa\",\"\",\"--release\",\"--watch\",\"--\",\"-x\",\"#\\\"\\\\\"]\n");
+    ok(&["--fake"], b"", "nie znam: --fake\n");
+
+    // Wiersze: bez \r\n na końcu, bez dodatkowego pustego wiersza, ostatni może nie mieć \n.
+    for (input, lines) in [
+        ("", vec![]),
+        ("\n", vec![""]),
+        ("\n\n", vec!["", ""]),
+        ("a", vec!["a"]),
+        ("a\n", vec!["a"]),
+        ("a\r\nb\r\n", vec!["a", "b"]),
+        ("a\r\nb", vec!["a", "b"]),
+        ("a\rb\r\r\n", vec!["a\rb\r"]),
+        ("ż ó\n\n\u{1f600}\t\n", vec!["ż ó", "", "\u{1f600}\t"]),
+    ] {
+        let copy: String = lines.iter().enumerate().map(|(i, l)| format!("{}:{}|\n", i + 1, l)).collect();
+        ok(&["copy"], input.as_bytes(), &(copy + "koniec\n"));
+        let list: Vec<String> = lines.iter().map(|l| format!("\"{}\"", l.replace('\r', "\\r").replace('\t', "\\t"))).collect();
+        ok(&["all"], input.as_bytes(), &format!("[{}]\n", list.join(",")));
+    }
+    ok(&["text"], b"a\r\nb", "\"a\\r\\nb\"\n");
+    ok(&["text"], b"", "\"\"\n");
+
+    // Pętla po wierszach zabiera całe wejście, tak jak lista, a wszystkie Terminal mają jedno wejście.
+    ok(&["used"], b"1\n2\n3\n4", "[\"1\",\"2\",\"0\",\"\"]\n");
+    ok(&["used"], b"1\n", "[\"1\",\"\",\"0\",\"\"]\n");
+    ok(&["shared"], b"q\nw", "[\"q\",\"w\"]\"\"[\"shared\"]\n");
+
+    // return i try w środku pętli.
+    ok(&["sum"], b"1\n2\n3", "6\n");
+    ok(&["sum"], b"1\nx\n3", "to nie liczba\n");
+
+    // Bajty przechodzą w obie strony bez zmian; tekst spoza UTF-8 to błąd programu.
+    let bytes: Vec<u8> = (0..=255).chain([b'\r', b'\n', 0xff]).collect();
+    check(&dir, &exe, &["echo"], &bytes, 0, &bytes, "");
+    ok(&["hex"], b"x\xff\0y", "78ff0079\n");
+    ok(&["hex"], b"", "\n");
+    let hint = "nie jest tekstem UTF-8 (surowe bajty daje read_bytes)";
+    err(&["text"], b"x\xff", "", &format!("terminal.read: wejście {}", hint));
+    err(&["all"], b"a\nb\nx\xff\n", "", &format!("terminal.lines: wiersz 3 {}", hint));
+    err(&["copy"], b"a\n\xc5\nb\n", "1:a|\n", &format!("terminal.lines: wiersz 2 {}", hint));
+
+    // Tekst, bajty i wyjście błędów na przemian.
+    check(&dir, &exe, &["mix"], b"", 0, "a\u{0}\nbżc\nd".replace('\u{0}', "\u{1}\u{0}").as_bytes().iter().map(|b| if *b == 1 { 255 } else { *b }).collect::<Vec<u8>>().as_slice(), "błąd 1\nbłąd 2");
+    let mut many = vec![];
+    for i in 0..20000 {
+        many.extend(format!("{},", i).bytes());
+        if i % 7 == 0 {
+            many.extend([(i % 256) as u8, b'\n']);
+        }
+    }
+    check(&dir, &exe, &["many"], b"", 0, &many, "");
+
+    // exit wypisuje to, co program zapisał wcześniej, i niczego po nim nie robi.
+    check(&dir, &exe, &["exit", "0"], b"", 0, b"przed", "");
+    check(&dir, &exe, &["exit", "255"], b"", 255, b"przed", "");
+    err(&["exit", "256"], b"", "przed", "terminal.exit: kod 256 jest poza zakresem 0..255");
+    err(&["exit", "-1"], b"", "przed", "terminal.exit: kod -1 jest poza zakresem 0..255");
+    err(&["crash"], b"", "przed", "dzielenie przez zero");
+
+    // Bez argumentów (`sowa run KATALOG`), a --release przekazuje je dalej tak samo.
+    let none = sowa(&dir, &["run"], b"");
+    assert_eq!((none.code, none.text().as_str()), (Some(0), "bez argumentów\n"));
+    same("bez argumentów", &none, &sowa(&dir, &["run", "--release"], b""));
+    let prog = ["args", "a b", "", "--release"];
+    same("--release z argumentami", &sowa_args(&dir, &["run"], &prog, b""), &sowa_args(&dir, &["run", "--release"], &prog, b""));
+    same("--release: kod wyjścia", &sowa_args(&dir, &["run"], &["exit", "7"], b""), &sowa_args(&dir, &["run", "--release"], &["exit", "7"], b""));
+
+    // --fake bierze argumenty i wejście z [resources.test].
+    let fake = sowa_args(&dir, &["run", "--fake", "terminal"], &["args"], b"x");
+    assert_eq!((fake.code, fake.text().as_str()), (Some(0), "nie znam: dane.txt\n"), "{}", fake.stderr);
+    same("--fake terminal", &fake, &sowa_args(&dir, &["run", "--release", "--fake", "terminal"], &["args"], b"x"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Granice wierszy w każdym miejscu bufora czytnika i wiersze dłuższe od niego.
+#[test]
+fn dlugie_wejscie_dzieli_sie_na_te_same_wiersze() {
+    let (dir, exe) = built("dlugie");
+    let mut x: u64 = 7;
+    let mut rnd = |n: u64| {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (x >> 33) % n
+    };
+    for (count, longest) in [(60000, 12), (3000, 700), (12, 400_000), (1, 1_000_000)] {
+        let (mut input, mut copy) = (String::new(), String::new());
+        for i in 1..=count {
+            let line: String = (0..rnd(longest)).map(|_| ["a", "ż", " ", "\r", "\u{1f600}"][rnd(5) as usize]).collect();
+            let line = line.trim_end_matches('\r');
+            input += line;
+            input += ["\n", "\r\n"][rnd(2) as usize];
+            copy += &format!("{}:{}|\n", i, line);
+        }
+        check(&dir, &exe, &["copy"], input.as_bytes(), 0, (copy + "koniec\n").as_bytes(), "");
+        check(&dir, &exe, &["echo"], input.as_bytes(), 0, input.as_bytes(), "");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Zabija program, gdy test się nie uda, żeby nie został w tle.
+struct Kill(Child);
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+// Czyta z programu dokładnie tyle bajtów, ile ma `want`; program, który czeka na koniec wejścia, nic by nie dał.
+fn expect(out: std::process::ChildStdout, want: &str) -> std::process::ChildStdout {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let n = want.len();
+    std::thread::spawn(move || {
+        let (mut out, mut got) = (out, vec![0; n]);
+        let r = out.read_exact(&mut got);
+        let _ = tx.send((out, got, r.is_ok()));
+    });
+    let (out, got, ok) = rx.recv_timeout(Duration::from_secs(20)).expect("program nie odpowiedział");
+    assert!(ok && got == want.as_bytes(), "oczekiwano {:?}, jest {:?}", want, String::from_utf8_lossy(&got));
+    out
+}
+
+// Rozmowa z programem: odpowiedź na wiersz przychodzi, zanim pojawi się następny.
+#[test]
+fn petla_po_wierszach_nie_czeka_na_koniec_wejscia() {
+    let (dir, exe) = built("rozmowa");
+    for mut c in both(&dir, &exe, &["copy"]) {
+        let mut p = Kill(c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap());
+        let (mut to, mut from) = (p.0.stdin.take().unwrap(), p.0.stdout.take().unwrap());
+        for (send, want) in [("raz\n", "1:raz|\n"), ("dwa\r\ntrzy\r", "2:dwa|\n"), ("\n\n", "3:trzy|\n4:|\n"), ("cz", ""), ("tery\npi", "5:cztery|\n")] {
+            to.write_all(send.as_bytes()).unwrap();
+            to.flush().unwrap();
+            from = expect(from, want);
+        }
+        drop(to);
+        expect(from, "6:pi|\nkoniec\n");
+        assert_eq!(p.0.wait().unwrap().code(), Some(0));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// `sowa run … | head -1`: program kończy się po cichu, a nie pisze dalej ani nie zgłasza błędu.
+#[test]
+fn zamkniete_wyjscie_konczy_program_po_cichu() {
+    let (dir, exe) = built("zamkniete");
+    let [vm, rs] = both(&dir, &exe, &["endless"]);
+    let mut release = Command::new(EXE);
+    release.args(["run", "--release"]).arg(&dir).args(["--", "endless"]);
+    for mut c in [vm, rs, release] {
+        let mut p = Kill(c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap());
+        drop(expect(p.0.stdout.take().unwrap(), "w kółko\n"));
+        let mut err = String::new();
+        p.0.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+        assert_eq!((p.0.wait().unwrap().code(), err.as_str()), (Some(141), ""));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Katalog zamiast pliku na wejściu: błąd odczytu bez treści z systemu, bo ta zależy od systemu.
+#[test]
+fn blad_odczytu_wejscia() {
+    let (dir, exe) = built("odczyt");
+    for (cmd, method) in [("text", "read"), ("hex", "read_bytes"), ("all", "lines"), ("copy", "lines")] {
+        for mut c in both(&dir, &exe, &[cmd]) {
+            let o = c.stdin(std::fs::File::open(&dir).unwrap()).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&o.stderr), format!("błąd programu: terminal.{}: błąd odczytu\n", method));
+            assert_eq!((o.status.code(), o.stdout.as_slice()), (Some(1), &b""[..]));
+        }
+    }
+    // Argument spoza UTF-8 po `--` psuje dopiero terminal.args(), a przed `--` to błąd wywołania sowa.
+    let bad = std::ffi::OsStr::from_bytes(b"x\xff");
+    for mut c in both(&dir, &exe, &["args"]) {
+        let o = c.arg(bad).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stderr), "błąd programu: terminal.args: argument 2 nie jest tekstem UTF-8\n");
+        assert_eq!(o.status.code(), Some(1));
+    }
+    let o = Command::new(EXE).arg("run").arg(bad).output().unwrap();
+    assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stderr).as_ref()), (Some(2), "argument x\u{fffd} nie jest tekstem UTF-8\n"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn przyklady_z_args_i_input() {
+    let dir = project("terminal", "testy");
+    let fast = sowa(&dir, &["test"], b"wejscie prawdziwe");
+    assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
+    same("sowa test", &fast, &sowa(&dir, &["test", "--release"], b""));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// W teście program niczego nie wypisuje, a exit nie kończy sowa test.
+#[test]
+fn wypisywanie_i_exit_w_tescie() {
+    let dir = files(
+        "terminal-exit",
+        &[
+            ("sowa.toml", "[project]\nname = \"wyjscie\"\nsrc = \"src\"\nimpl = \"impl\"\ndocs = \"docs\"\n\n[resources]\nterm = { type = \"Terminal\" }\n\n[resources.test]\nterm = { type = \"Terminal\", args = [\"3\"] }\n"),
+            ("docs/README.md", "# Wyjście\n"),
+            ("src/main.sowa", "fn main(term: Terminal)\n\nfn say(term: Terminal, s: String) -> Int\n  example say(term, \"cześć\") == 7\n\nfn leave(term: Terminal, code: Int) -> Int\n  example leave(term, 0) == 0\n  example leave(term, 300) == 300\n"),
+            ("impl/main.sowa", "fn main(term: Terminal)\n  term.write(to_string(say(term, \"x\")) + \"\\n\")\n  term.exit(leave(term, len(term.args())))\n\nfn say(term: Terminal, s: String) -> Int\n  term.write(s)\n  term.write_error(s)\n  term.write_bytes(to_bytes(s))\n  return len(to_bytes(s))\n\nfn leave(term: Terminal, code: Int) -> Int\n  term.exit(code)\n  return code\n"),
+        ],
+    );
+    let fast = sowa(&dir, &["test"], b"");
+    let out = fast.text();
+    assert_eq!((fast.code, fast.stderr.as_str()), (Some(1), ""), "{}", out);
+    assert!(!out.contains("cześć\n"), "{}", out);
+    assert!(out.contains("terminal.exit(0) kończy program, a test ma dojść do końca"), "{}", out);
+    assert!(out.contains("terminal.exit: kod 300 jest poza zakresem 0..255"), "{}", out);
+    assert!(out.contains("2 z 3 testów nie przechodzi"), "{}", out);
+    same("exit w teście", &fast, &sowa(&dir, &["test", "--release"], b""));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn bledne_wywolania_sowa() {
+    let dir = project("terminal", "wywolania");
+    let d = dir.to_str().unwrap();
+    for (args, msg) in [
+        (vec!["test", d, "--", "x"], "argumenty programu po -- działają tylko z sowa run"),
+        (vec!["check", d, "--"], "argumenty programu po -- działają tylko z sowa run"),
+        (vec!["run", d, "dane.txt"], "nieoczekiwany argument dane.txt (katalog projektu jest już podany; argumenty programu stoją po --: sowa run KATALOG -- dane.txt)"),
+        (vec!["run", "--nie-ma", d], "--nie-ma"),
+    ] {
+        let o = Command::new(EXE).args(&args).output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.code() == Some(2) && err.contains(msg), "{:?}: {:?} {}", args, o.status.code(), err);
+    }
+    // Samo `--` to program bez argumentów, a katalog domyślny działa też z argumentami.
+    let o = Command::new(EXE).current_dir(&dir).args(["run", "--"]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "bez argumentów\n");
+    let o = Command::new(EXE).current_dir(&dir).args(["run", "--", "args", "."]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "[\"args\",\".\"]\n");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// `--watch` przed `--` włącza śledzenie, a po nim jest argumentem programu.
+#[test]
+fn watch_przekazuje_argumenty() {
+    let dir = project("terminal", "watch");
+    let mut c = Command::new(EXE);
+    c.args(["run", "--watch"]).arg(&dir).args(["--", "args", "--watch", "a b", ""]);
+    let mut p = Kill(c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
+    let from = expect(p.0.stdout.take().unwrap(), "[\"args\",\"--watch\",\"a b\",\"\"]\n");
+    drop((p, from));
+    std::fs::remove_dir_all(dir).unwrap();
+}
