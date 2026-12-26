@@ -555,7 +555,13 @@ impl<'a> Gen<'a> {
                     }
                     format!("$V[{}]", js_str(n))
                 } else {
-                    self.err(cx, e.line, format!("nieznana nazwa {}", n));
+                    let hint = match n.as_str() {
+                        "break" => "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return",
+                        "continue" => "; nie ma continue: resztę pętli włóż pod if",
+                        "NaN" => "; nie ma NaN ani nieskończoności",
+                        _ => "",
+                    };
+                    self.err(cx, e.line, format!("nieznana nazwa {}{}", n, hint));
                     "undefined".into()
                 }
             }
@@ -797,7 +803,15 @@ impl<'a> Gen<'a> {
             }
             return c;
         }
-        self.err(cx, line, format!("nieznana funkcja {}", name));
+        let hint = match name {
+            "print" | "println" => "; tekst wypisuje terminal.write(…), a terminal: Terminal musi być parametrem funkcji",
+            "float" => "; Int zamienia to_float(n), a napis parse_float(s)",
+            "int" => "; Float na Int zamienia floor(x), a napis parse_int(s)",
+            "str" => "; napis z wartości robi to_string(x)",
+            "Map" | "dict" | "HashMap" => "; pusty słownik to empty_map()",
+            _ => "",
+        };
+        self.err(cx, line, format!("nieznana funkcja {}{}", name, hint));
         "undefined".into()
     }
 }

@@ -130,7 +130,16 @@ impl Parser {
                 Ok(())
             }
             Tok::Dedent | Tok::Eof => Ok(()),
-            t => Err(self.err(format!("oczekiwano końca linii, jest {}", show(t)))),
+            t => {
+                let hint = match (self.pos.checked_sub(1).map(|i| &self.toks[i].tok), t) {
+                    (_, Tok::Sym("|")) => "; bity łączy bit_or(a, b), a warunki `||`".into(),
+                    (Some(Tok::Ident(f)), Tok::Ident(_) | Tok::Int(_) | Tok::Dec(_) | Tok::Str(_)) if crate::env::BUILTIN_FNS.iter().any(|b| b.0 == f) => {
+                        format!("; wywołanie funkcji ma nawiasy: {f}(…)")
+                    }
+                    _ => String::new(),
+                };
+                Err(self.err(format!("oczekiwano końca linii, jest {}{}", show(t), hint)))
+            }
         }
     }
 
@@ -479,8 +488,14 @@ impl Parser {
             return Ok(Stmt::If { cond, then, els, line });
         }
         if self.eat_kw("for") {
+            if self.is_sym("(") {
+                return Err(self.err("for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)"));
+            }
             let var = self.ident()?;
             if !self.eat_kw("in") {
+                if self.is_sym(",") {
+                    return Err(self.err("for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)"));
+                }
                 return Err(self.err("oczekiwano `in`"));
             }
             let iter = self.expr()?;
@@ -853,6 +868,9 @@ impl Parser {
     fn postfix(&mut self) -> R<Expr> {
         let mut e = self.primary()?;
         loop {
+            if self.is_sym("[") && self.pos > 0 && self.toks[self.pos - 1].line == self.line() {
+                return Err(self.err("nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k)"));
+            }
             if self.is_sym("(") {
                 if let ExprKind::Ident(name) = &e.kind {
                     let name = name.clone();
@@ -934,7 +952,14 @@ impl Parser {
             }
             t => {
                 self.pos -= 1;
-                return Err(self.err(format!("oczekiwano wyrażenia, jest {}", show(&t))));
+                let hint = match (&t, self.pos.checked_sub(1).map(|i| &self.toks[i].tok)) {
+                    (Tok::Sym("{"), _) => "; słownik tworzy empty_map(), a wpisy dodaje put(m, k, v)",
+                    (Tok::Sym("."), _) if matches!(self.toks.get(self.pos + 1).map(|x| &x.tok), Some(Tok::Int(_) | Tok::Dec(_))) => "; przed kropką musi być cyfra, np. 0.5",
+                    (Tok::Sym("<"), Some(Tok::Sym("<"))) => "; bity przesuwa shift_left(a, n)",
+                    (Tok::Sym(">"), Some(Tok::Sym(">"))) => "; bity przesuwa shift_right(a, n)",
+                    _ => "",
+                };
+                return Err(self.err(format!("oczekiwano wyrażenia, jest {}{}", show(&t), hint)));
             }
         };
         Ok(Expr { kind, line })

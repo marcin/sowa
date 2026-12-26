@@ -1166,3 +1166,56 @@ fn ile(x: Int | BladWierszy) -> String
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn przyzwyczajenia_z_innych_jezykow() {
+    for (i, (body, hint)) in [
+        ("  x = m[\"a\"]", "at(xs, i) & get(m, k)"),
+        ("  x = {}", "empty_map()"),
+        ("  n = len({\"a\": 1})", "empty_map()"),
+        ("  x = Map()", "nieznana funkcja Map & empty_map()"),
+        ("  for k, v in m @\n    n = 1", "for k in keys(m)"),
+        ("  for (k, v) in m @\n    n = 1", "for k in keys(m)"),
+        ("  n = len m", "wywołanie funkcji ma nawiasy: len("),
+        ("  n = float(1)", "to_float(n) & parse_float(s)"),
+        ("  n = int(1.5)", "floor(x) & parse_int(s)"),
+        ("  n = 1 & 2", "bit_and(a, b) & `&&`"),
+        ("  n = 1 | 2", "bit_or(a, b) & `||`"),
+        ("  n = 1 ^ 2", "bit_xor(a, b)"),
+        ("  n = ~1", "bit_xor(x, maska)"),
+        ("  n = 1 << 2", "shift_left(a, n)"),
+        ("  n = 8 >> 2", "shift_right(a, n)"),
+        ("  n = 0xff", "dziesiętnie"),
+        ("  n = 1e-3", "dziesiętnie"),
+        ("  n = .5", "0.5"),
+        ("  n = 5.", "po kropce musi być cyfra: 5.0"),
+        ("  n = NaN", "nie ma NaN"),
+        ("  print(\"x\")", "terminal.write"),
+        ("  n = bytes(\"a\")", "to_bytes(s)"),
+        ("  var s = empty_map()\n  put(s, \"a\", 1)", "napisz s = put(s, …)"),
+        ("  for x in [1]\n    break", "nie ma break"),
+        ("  for x in [1]\n    continue", "nie ma continue"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // `@` wskazuje wiersz błędu; bez niego to ostatni wiersz.
+        let marked = if body.contains('@') { body.replace('@', &format!("// błąd: {hint}")) } else { format!("{body} // błąd: {hint}") };
+        let program = format!("fn a(m: Map<String, Int>)\n{marked}\n");
+        check(&format!("nawyk-{i}"), &program);
+    }
+    check(
+        "nawyk-return",
+        r#"fn a(files: Files) -> Int | FileError
+  for line in try files.lines("a")
+    if line == "x"
+      return // błąd: return bez wartości & Int
+  return 1
+
+fn b(files: Files) -> FileError
+  for line in try files.lines("a")
+    if line == "x"
+      return
+"#,
+    );
+}

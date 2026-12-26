@@ -654,6 +654,13 @@ impl<'a> Ck<'a> {
                 }
             }
             Stmt::Return { expr, line } => {
+                let value = d.ret.as_ref().map(|t| t.to_string()).filter(|t| {
+                    let first = t.split(['|', '(']).next().unwrap_or("").trim();
+                    ["Int", "Float", "Money", "String", "Bool", "Date", "DateTime", "Bytes", "Html"].contains(&first) || first.starts_with("List<") || first.starts_with("Map<")
+                });
+                if let (None, Some(t)) = (expr, value) {
+                    self.err(&f.path, *line, format!("return bez wartości, a funkcja zwraca {t}: napisz return <wartość>"));
+                }
                 if let Some(e) = expr {
                     self.expr(e, sc, f, d);
                     self.want_ret(e, sc, d);
@@ -662,6 +669,18 @@ impl<'a> Ck<'a> {
             }
             Stmt::Expr { expr, line } => {
                 self.expr(expr, sc, f, d);
+                // Z przyzwyczajenia: put(m, k, v) jako instrukcja nic nie zmienia.
+                let call = match &expr.kind {
+                    ExprKind::Call { name, args } => Some((name.as_str(), args.first().map(|a| &a.value))),
+                    _ => None,
+                };
+                if let Some((op, to)) = call.filter(|(n, _)| matches!(*n, "put" | "drop_key") && !self.env.fns.contains_key(*n)) {
+                    let fix = match to.map(|t| &t.kind) {
+                        Some(ExprKind::Ident(n)) => format!("napisz {n} = {op}({n}, …)"),
+                        _ => "wynik trzeba przypisać".to_string(),
+                    };
+                    self.err(&f.path, *line, format!("{op} nie zmienia słownika, tylko zwraca nowy: {fix}"));
+                }
                 if let ExprKind::Method { obj, name, .. } = &expr.kind {
                     if let Some((cap, _, _, ret)) = self.io_method(obj, name, sc).filter(|m| m.3.contains(&"FileSaved")) {
                         let m = format!(
@@ -1624,6 +1643,7 @@ impl<'a> Ck<'a> {
             if let Some(have) = self.kind(&a.value, sc).filter(|h| !w.contains(&h.as_str())) {
                 let hint = match (name, have.as_str()) {
                     ("to_money", "Money") => "; to już jest kwota, a zaokrągla ją round(kwota, miejsca)",
+                    ("bytes", "String") => "; bajty z tekstu robi to_bytes(s)",
                     ("sqrt", "Money") => "; pierwiastek z kwoty liczy sqrt(to_float(kwota))",
                     _ => "",
                 };
