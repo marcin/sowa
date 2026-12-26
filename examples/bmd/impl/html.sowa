@@ -136,10 +136,10 @@ fn first_word(text: String) -> String
   return join(out, "")
 
 fn row_html(cells: List<Cell>, tag: String, definitions: List<Definition>) -> String
-  var out = ["<tr>\n"]
+  var out = "<tr>\n"
   for c in cells
-    out = out + ["<" + tag + align_html(c.align) + ">" + to_inline(c.text, definitions).html + "</" + tag + ">\n"]
-  return join(out + ["</tr>\n"], "")
+    out = out + "<" + tag + align_html(c.align) + ">" + to_inline(c.text, definitions).html + "</" + tag + ">\n"
+  return out + "</tr>\n"
 
 fn align_html(align: Align) -> String
   match align

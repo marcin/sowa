@@ -342,12 +342,12 @@ fn loosen(state: State) -> State
 fn open_item(state: State, marker: Marker, width: Int, peer: Bool) -> State
   var next = state
   if peer
-    last = len(state.boxes) - 1
-    box = at(state.boxes, last)
+    last = len(next.boxes) - 1
+    box = at(next.boxes, last)
     if box.width != width
-      next = state with boxes: take_boxes(state.boxes, last) + [box with width: width]
+      next = next with boxes: take_boxes(next.boxes, last) + [box with width: width]
   else
-    next = state with boxes: state.boxes + [Box(mark: marker.mark, ordered: marker.ordered, width: width, loose: false)]
+    next = next with boxes: next.boxes + [Box(mark: marker.mark, ordered: marker.ordered, width: width, loose: false)]
     next = emit(next, ListStart(ordered: marker.ordered, number: marker.number))
   return emit(next, ItemStart) with empty_item: true
 

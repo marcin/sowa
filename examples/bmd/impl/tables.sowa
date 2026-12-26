@@ -38,23 +38,31 @@ fn read_row(line: String, header: List<Cell>) -> List<Cell>(len(α) == len(heade
   return cells
 
 fn has_pipe(line: String) -> Bool
-  return len(pipes(chars(line))) > 0
+  cells = chars(line)
+  return next_pipe(cells, 0) < len(cells)
 
 fn split_row(line: String) -> List<String>
   cells = chars(trim_blanks(line))
-  dividers = pipes(cells)
   var out = []
   var start = 0
-  for divider in dividers
-    if divider > 0
-      out = out + [cell_text(cells, start, divider)]
-    start = divider + 1
+  var end = next_pipe(cells, 0)
+  while end < len(cells)
+    if end > 0
+      out = out + [cell_text(cells, start, end)]
+    start = end + 1
+    end = next_pipe(cells, start)
   if start < len(cells) || len(out) == 0
     out = out + [cell_text(cells, start, len(cells))]
   return out
 
 fn cell_text(cells: List<String>, start: Int(α >= 0), end: Int) -> String
-  text = trim_white(slice(cells, start, end))
+  var first = start
+  while first < end && is_white(at(cells, first))
+    first = first + 1
+  var last = end
+  while last > first && is_white(at(cells, last - 1))
+    last = last - 1
+  text = slice(cells, first, last)
   if not contains(text, "|")
     return text
   // Z `\|` zostaje `|`. Dwa ukośniki znaczą `\`, więc `\\|` się nie zmienia.
@@ -71,20 +79,23 @@ fn cell_text(cells: List<String>, start: Int(α >= 0), end: Int) -> String
 fn replace_last(cells: List<String>, c: String) -> List<String>
   return chars(slice(cells, 0, len(cells) - 1) + c)
 
-// Numery znaków `|`, które dzielą wiersz.
-fn pipes(cells: List<String>) -> List<Int(α >= 0)>
-  var out = []
-  var i = 0
+// Pierwszy od start znak `|`, który dzieli wiersz, albo koniec wiersza.
+fn next_pipe(cells: List<String>, start: Int(α >= 0)) -> Int(α >= 0)
+  var i = start
   while i < len(cells)
-    c = at(cells, i)
-    if c == "\\"
+    while i < len(cells) && not is_row_mark(at(cells, i))
       i = i + 1
-    else if c == "|"
-      out = out + [i]
-    else if c == "`"
-      i = after_code(cells, i) - 1
-    i = i + 1
-  return out
+    c = cell(cells, i)
+    if c == "|"
+      return i
+    if c == "`"
+      i = after_code(cells, i)
+    else
+      i = i + 2
+  return len(cells)
+
+fn is_row_mark(c: String) -> Bool
+  return c == "|" || c == "\\" || c == "`"
 
 // Numer znaku za kodem w odwróconych apostrofach albo za samymi apostrofami, gdy nic ich nie zamyka.
 fn after_code(cells: List<String>, start: Int(α >= 0)) -> Int(α > start)

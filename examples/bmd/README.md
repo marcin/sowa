@@ -49,5 +49,5 @@ Najwięcej o bezpieczeństwie mówią trzy funkcje: `to_html` (wpisany HTML staj
 - Innych trybów `bmd`: kolorowego wyjścia do terminala, `--unsafe-html`, opcji szerokości i nazwy pliku. Program czyta tylko standardowe wejście.
 - Wejścia, które nie jest poprawnym UTF-8. Oba programy kończą się błędem, ale oryginał ma kod 2, a Sowa 1.
 - Wypisywania w trakcie czytania. Wynik pojawia się po wczytaniu całości.
-- Wejść przygotowanych po to, by program długo liczył. Przy tysiącach list, cytatów albo nawiasów jeden w drugim czas rośnie z kwadratem głębokości (zob. [porownanie.md](docs/porownanie.md#słaby-punkt)).
+- Wejść przygotowanych po to, by program długo liczył. Samo zagnieżdżenie list, cytatów i nawiasów nie szkodzi, ale przy tysiącach definicji i odnośników, pustych linii w głębokiej liście albo ciągów odwróconych apostrofów różnej długości czas rośnie szybciej niż tekst.
 - Limitu pustych komórek dopisywanych do wierszy tabeli. Oryginał przestaje je dopisywać w bardzo dużych i niepełnych tabelach, a Sowa dopisuje zawsze.
