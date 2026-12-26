@@ -266,7 +266,9 @@ impl<'a> Gen<'a> {
         let mut arms = String::new();
         for (a, k) in ks {
             if let Some(k) = k.filter(|k| !k.is_empty()) {
-                let ok: Vec<String> = k.iter().map(|k| format!("{}(x){}", k, if self.sure.contains(k) { "" } else { "?" })).collect();
+                // Błąd w jednym z kilku warunków znaczy tylko: nie ten składnik (`Int(100 / α > 3) | Int(α == 0)` dla 0).
+                let end = if k.len() > 1 { ".unwrap_or(false)" } else { "?" };
+                let ok: Vec<String> = k.iter().map(|k| format!("{}(x){}", k, if self.sure.contains(k) { "" } else { end })).collect();
                 let ok = ok.join(" || ");
                 if atoms.len() == 1 {
                     return Some(format!("({})", ok));

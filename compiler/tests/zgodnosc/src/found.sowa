@@ -17,3 +17,15 @@ fn placed(seen: List<Shade>, x: Shade(contains(seen, α))) -> Int
 fn chosen_shade(seen: List<Shade>, i: Int) -> Shade(contains(seen, α))
   example chosen_shade([Mint, Plum], 1) is Plum
   example chosen_shade([Mint, Plum], 5) is Number
+
+type Quarter = Int(100 / α > 3)
+type Nil = Int(α == 0)
+type Share = Quarter | Nil
+
+fn share_of(n: Int) -> Quarter | Nil
+  example share_of(0) == 0
+  example share_of(50) == 50
+
+fn shared_by(n: Share) -> Int
+  example shared_by(0) == 0
+  example shared_by(50) == 50
