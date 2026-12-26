@@ -1854,6 +1854,19 @@ impl<'a> Gen<'a> {
     }
 
     fn bin(&mut self, e: &Expr, op: &str, l: &Expr, r: &Expr, cx: &mut Cx) -> (String, Rt) {
+        if op == "+" && right_first(l, r) {
+            let (b, bt) = self.ex(r, cx);
+            let (a, at) = self.ex(l, cx);
+            let t = cx.tmp();
+            // Jedyny element literału idzie potem wprost do listy (lpush w bin_code).
+            let one = matches!(&r.kind, ExprKind::List(xs) if xs.len() == 1);
+            let (pre, b) = match b.strip_prefix("Rc::new(vec![").and_then(|c| c.strip_suffix("])")).filter(|_| one) {
+                Some(x) => (format!("let {} = {}; ", t, x), format!("Rc::new(vec![{}])", t)),
+                None => (format!("let {} = {}; ", t, b), t),
+            };
+            let (code, rt) = Self::bin_code(op, l, r, a, &at, b, &bt);
+            return (wrap(pre, code), rt);
+        }
         let (mut a, at) = self.ex(l, cx);
         // Lewa zmienna czytana przez referencję, a prawa strona ją przenosi: najpierw wartość.
         let mut pre = String::new();

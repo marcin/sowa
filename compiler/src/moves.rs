@@ -134,6 +134,10 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
             ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: Some(name), over: &[] }),
             _ => occs(obj, out),
         },
+        ExprKind::Bin { op: "+", l, r } if right_first(l, r) => {
+            occs(r, out);
+            occs(l, out);
+        }
         ExprKind::Bin { l, r, .. } => {
             occs(l, out);
             let from = out.len();
@@ -235,6 +239,14 @@ pub fn moved_in(e: &Expr, n: &str, moves: &Moves) -> bool {
     let mut o = vec![];
     occs(e, &mut o);
     o.iter().any(|x| x.name == n && x.field.is_none() && moves.contains(&x.at))
+}
+
+// `xs + [f(xs)]` i `b + bytes([f(b)])`: prawa strona liczy się pierwsza, a potem zmienna po lewej może
+// oddać wartość, więc dopisanie nie kopiuje całości. Odczyt zmiennej nie ma skutków, więc tego nie widać.
+pub fn right_first(l: &Expr, r: &Expr) -> bool {
+    let ExprKind::Ident(n) = &l.kind else { return false };
+    let new = matches!(&r.kind, ExprKind::List(_)) || matches!(&r.kind, ExprKind::Call { name, .. } if name == "bytes");
+    new && expr_names(r).contains(n)
 }
 
 // Czy wyrażenie albo blok przenosi zmienną n albo wyjmuje z niej pole.

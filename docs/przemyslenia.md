@@ -254,7 +254,10 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `read_line() -> String | EndOfInput`: każda pętla miałaby `while true` i `match`,
   - argumenty jako parametr `main`: byłby to drugi sposób podawania wejścia obok zasobów, a testy i tak biorą je z `[resources.test]`,
   - więcej wariantów `FileError` (brak praw, katalog zamiast pliku, pełny dysk): program prawie zawsze robi z nimi to samo. Osobno jest tylko `NoFile`, bo brak pliku bywa zwykłym przypadkiem,
-  - zapis bez wyniku: pełny dysk wyszedłby dopiero przy odczycie. `sowa check` nie pozwala pominąć wyniku zapisu.
+  - zapis bez wyniku: pełny dysk wyszedłby dopiero przy odczycie. `sowa check` nie pozwala pominąć wyniku zapisu,
+  - domyślny `dir = "."`: człowiek ma widzieć w `sowa.toml`, do czego program ma dostęp.
+
+  Znane ograniczenia: zapis przerwany w połowie zostawia część pliku, granica `dir` nie chroni przed innym programem, który w tej samej chwili podmienia dowiązanie, a na macOS `A.txt` i `a.txt` to zwykle ten sam plik (w `memory` i na Linuksie dwa różne).
 - **`Bytes` i funkcje na bitach (2026-12-26).** Odrzucone:
   - operatory `&`, `|`, `^`, `<<`, `>>`: `&` obok `&&` łatwo pomylić, a ich pierwszeństwo mało kto pamięta. `bit_and(a, b)` czyta się bez tej wiedzy, a potrzebne jest rzadko,
   - `bit_not` i gotowy obrót bitów: wynik zależy od szerokości liczby, której `Int` nie ma. Obrót 32-bitowy to dwie linie ([zalozenia.md](zalozenia.md#bajty-i-bity-bytes)),

@@ -38,6 +38,30 @@ fn run(words: List<String>) -> String
         NotText => return "NotText"
     _ => return "nieznane działanie"
 
+fn growing(n: Int) -> List<List<Int>>
+  var w = [1]
+  var all = [w]
+  var i = 0
+  while i < n
+    before = w
+    w = w + [at(w, i) + len(w)]
+    if len(before) == i + 1
+      all = all + [w]
+    i = i + 1
+  return all
+
+fn growing_bytes(n: Int) -> List<Bytes>
+  var w = bytes([1])
+  var all = [w]
+  var i = 0
+  while i < n
+    before = w
+    w = w + bytes([at(w, i) + len(w)])
+    if len(before) == i + 1
+      all = all + [w]
+    i = i + 1
+  return all
+
 fn show(b: Bytes) -> String
   return "Bytes(" + to_hex(b) + ")"
 

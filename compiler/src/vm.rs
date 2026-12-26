@@ -19,7 +19,8 @@ use crate::ast::*;
 use crate::env::*;
 use crate::codegen_rs::Mutant;
 use crate::moves::{
-    Live, Moves, args_order, assigned, block_names, call_order, expr_names, key, taken_any, taken_in, takes, type_names,
+    Live, Moves, args_order, assigned, block_names, call_order, expr_names, key, right_first, taken_any, taken_in, takes,
+    type_names,
 };
 use crate::project::Project;
 use crate::runtime::{self as rt, Ctl, Fields, Obj, P, R, Res, Spec, T, Test, V, Wh};
@@ -1976,6 +1977,13 @@ impl<'a> Vm<'a> {
                     _ => Kt::Dyn,
                 };
                 let a = into_v(a);
+                if right_first(l, r) {
+                    let b = into_v(b);
+                    return any(t, Box::new(move |f| {
+                        let y = b(f)?;
+                        vadd(a(f)?, y)
+                    }));
+                }
                 if let K::One(x) = b.k {
                     let x = into_v(*x);
                     return any(t, Box::new(move |f| {

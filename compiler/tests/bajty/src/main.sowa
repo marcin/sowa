@@ -31,6 +31,14 @@ fn bit_laws(a: Word32, b: Word32, n: Int(α >= 0 && α <= 20)) -> List<Bool>
 fn byte_laws(s: String, t: String) -> List<Bool>
   property byte_laws(s, t) == [true, true, true, true, true]
 
+// Nowy element zależy od poprzednich, a wcześniejsza wersja listy zostaje bez zmian.
+fn growing(n: Int) -> List<List<Int>>
+  example growing(1) == [[1], [1, 2]]
+  example growing(4) == [[1], [1, 2], [1, 2, 4], [1, 2, 4, 7], [1, 2, 4, 7, 11]]
+
+fn growing_bytes(n: Int) -> List<Bytes>
+  example growing_bytes(2) == [bytes([1]), bytes([1, 2]), bytes([1, 2, 4])]
+
 // Jedno działanie i jego wynik, np. `shift_left|1|52`.
 fn run(words: List<String>) -> String
   example run(["shift_left", "1", "52"]) == "4503599627370496"
