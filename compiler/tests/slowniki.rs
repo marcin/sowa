@@ -36,3 +36,18 @@ fn program_daje_to_samo_co_przez_rustc() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// Zmiana słownika w zmiennej, w parametrze i w polu rekordu działa w miejscu. Z kopią przy każdym
+// kroku te same 200 tysięcy kroków trwałoby minuty.
+#[test]
+fn duzy_slownik_zmienia_sie_w_miejscu() {
+    let dir = project("slowniki_duze", "miejsce");
+    let tests = sowa(&dir, &["test"], b"");
+    assert_eq!(tests.code, Some(0), "{}{}", tests.text(), tests.stderr);
+    let start = std::time::Instant::now();
+    let fast = sowa(&dir, &["run"], b"200000");
+    assert_eq!(fast.text(), "200000 200000 200000 200000 1000\ntrue true\n", "{}", fast.stderr);
+    same("sowa run", &fast, &sowa(&dir, &["run", "--release"], b"200000"));
+    assert!(start.elapsed().as_secs() < 60, "za wolno: {:?}", start.elapsed());
+    std::fs::remove_dir_all(dir).unwrap();
+}

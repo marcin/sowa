@@ -1,0 +1,24 @@
+type State
+  counts: Map<String, Int>
+  names: List<String>
+  total: Int
+
+fn main(terminal: Terminal)
+
+fn local(n: Int) -> Map<String, Int>
+  example local(3) == put(put(put(empty_map(), "k0", 1), "k1", 1), "k2", 1)
+
+fn through_call(n: Int) -> Map<String, Int>
+  example through_call(3) == local(3)
+
+fn in_field(n: Int) -> State
+  example in_field(2) == State(counts: local(2), names: ["k0", "k1"], total: 2)
+
+fn in_step(n: Int) -> State
+  example in_step(2) == in_field(2)
+
+// Najwyżej tysiąc wpisów naraz: każdy krok dodaje nowy i usuwa najstarszy.
+fn window(n: Int) -> Map<Int, Int>
+  example keys(window(3)) == [0, 1, 2]
+  example at(keys(window(1005)), 0) == 5
+  example len(window(5000)) == 1000

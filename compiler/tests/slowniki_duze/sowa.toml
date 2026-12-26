@@ -1,0 +1,13 @@
+# Projekt do testu słowników (compiler/tests/slowniki.rs): 200 tysięcy zmian słownika w zmiennej,
+# w parametrze funkcji i w polu rekordu musi działać w miejscu.
+[project]
+name = "slowniki_duze"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+
+[resources.test]
+terminal = { type = "Terminal" }

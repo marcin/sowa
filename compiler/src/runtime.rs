@@ -1280,7 +1280,7 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
         V::Map(m) => {
             o.push('{');
             for (i, (k, v)) in m.iter().enumerate() {
-                let V::Str(k) = k else { return terr(format!("w JSON kluczem słownika może być tylko String, a jest {}", show(k))) };
+                let V::Str(k) = k else { return terr(format!("{}, a jest {}", JSON_KEY, show(k))) };
                 if i > 0 {
                     o.push(',');
                 }
@@ -1318,6 +1318,22 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
         x => return terr(format!("nie da się zapisać w JSON: {}", show(x))),
     }
     Ok(())
+}
+
+// Z powtórzonych kluczy obiektu zostaje ostatni. Sprawdzane raz, bo słownik może mieć milion kluczy.
+fn last_keys(kv: Vec<(String, J)>) -> Vec<(String, J)> {
+    let keep: Vec<bool> = if kv.len() <= 16 {
+        kv.iter().enumerate().map(|(i, x)| kv[i + 1..].iter().all(|y| y.0 != x.0)).collect()
+    } else {
+        let mut seen = std::collections::HashSet::with_capacity(kv.len());
+        let mut k: Vec<bool> = kv.iter().rev().map(|x| seen.insert(x.0.as_str())).collect();
+        k.reverse();
+        k
+    };
+    if keep.iter().all(|k| *k) {
+        return kv;
+    }
+    kv.into_iter().zip(keep).filter(|x| x.1).map(|x| x.0).collect()
 }
 
 pub fn jparse(s: &str) -> Result<J, Ctl> {
@@ -1358,14 +1374,13 @@ pub fn jparse(s: &str) -> Result<J, Ctl> {
                         }
                         self.i += 1;
                         let v = self.val()?;
-                        kv.retain(|(n, _)| *n != k);
                         kv.push((k, v));
                         self.ws();
                         match self.b.get(self.i) {
                             Some(b',') => self.i += 1,
                             Some(b'}') => {
                                 self.i += 1;
-                                return Ok(J::Obj(kv));
+                                return Ok(J::Obj(last_keys(kv)));
                             }
                             _ => return self.bad(),
                         }
@@ -1675,6 +1690,9 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
         }
         Ty::Map(k, e) => {
             let J::Obj(kv) = j else { return bad() };
+            if !kv.is_empty() && !text_key(k)? {
+                return terr(format!("{}, a jest {}", JSON_KEY, tname(k)));
+            }
             let mut m = MapV::default();
             for (a, x) in kv {
                 m.put(conform_s(k, s(a), "")?, from_json(e, x, form)?);
@@ -2169,6 +2187,7 @@ pub fn b_starts_with(x: V, p: V) -> R {
 pub fn b_contains(x: V, part: V) -> R {
     match &x {
         V::List(xs) => Ok(V::Bool(xs.iter().any(|y| eq(y, &part)))),
+        V::Map(_) => terr("contains działa na tekście i liście; klucz słownika sprawdza has_key(m, k)"),
         _ => Ok(V::Bool(st(&x, "contains")?.contains(&*st(&part, "contains")?))),
     }
 }
@@ -2531,12 +2550,21 @@ fn map_own(x: V, f: &str) -> Result<Rc<MapV>, Ctl> {
         x => map_ref(&x, f).cloned(),
     }
 }
+const JSON_KEY: &str = "w JSON kluczem słownika może być tylko String";
+fn text_key(t: &Ty) -> Result<bool, Ctl> {
+    match t {
+        Ty::Prim(P::String) => Ok(true),
+        Ty::Refine(b, ..) | Ty::Named(_, b) => text_key(b),
+        Ty::Ref(n) => text_key(&*lookup(n)?),
+        _ => Ok(false),
+    }
+}
 #[inline]
 fn key_ok(k: &V) -> Result<(), Ctl> {
     match k {
         V::Str(_) | V::Int(_) | V::Bool(_) | V::Date(..) | V::DT(..) => Ok(()),
         V::Var(o) if o.f.is_empty() => Ok(()),
-        _ => terr(format!("{} nie może być kluczem słownika", show(k))),
+        _ => terr(format!("{} nie może być kluczem słownika; klucz to Int, String, Bool, Date, DateTime albo wariant bez danych", show(k))),
     }
 }
 pub fn b_empty_map() -> R {
