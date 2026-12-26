@@ -17,7 +17,7 @@ fn calc(op: String, a: Float, b: Float) -> String
     "cmp" => return to_json([a < b, a <= b, a == b, a != b, a >= b, a > b])
     "round" => return to_string(round(a, floor(b)))
     "floor" => return to_string(floor(a))
-    "money" => return to_string(to_money(a, floor(b)))
+    "money" => return to_json(to_money(a, floor(b)))
     "sqrt" => return to_string(sqrt(a))
     "abs" => return to_string(abs(a))
     "neg" => return to_string(-a) + " " + to_string(0 - a)
