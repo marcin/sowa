@@ -2098,7 +2098,11 @@ impl<'a> Gen<'a> {
             }
             let mut a = vec![];
             for (k, ((s, p), pr)) in slots.into_iter().zip(&d.params).zip(&prm).enumerate() {
-                let (c, t) = s.unwrap_or_else(|| ("V::Unit".into(), Rt::Dyn));
+                let (mut c, t) = s.unwrap_or_else(|| ("V::Unit".into(), Rt::Dyn));
+                // Zmienna tymczasowa z items_ref trzyma `&T`, a zamiana typu bierze wartość.
+                if t != *pr && c.starts_with("(*t") {
+                    c += ".clone()";
+                }
                 let arg = if pr.dynamic() || compatible(&t, pr) {
                     coerce(c, &t, pr)
                 } else {
