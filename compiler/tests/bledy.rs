@@ -1,0 +1,912 @@
+// Co sowa check zgłasza dla Float, Map, Bytes, bitów, Terminal i Files, i że poprawne programy
+// nie dostają błędów. Linia, która ma dać błąd, kończy się komentarzem `// błąd: fragment`;
+// kilka fragmentów (także od kilku błędów w tej linii) rozdziela ` & `.
+mod wspolne;
+use std::collections::BTreeMap;
+use wspolne::*;
+
+const TOML: &str = r#"[project]
+name = "bledy"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+files = { type = "Files", dir = "." }
+
+[resources.test]
+terminal = { type = "Terminal" }
+files = { type = "Files", dir = "memory" }
+"#;
+
+const MAIN: &str = "fn main(terminal: Terminal, files: Files)\n";
+
+// Błędy muszą stać dokładnie w oznaczonych liniach: każdy fragment w którymś błędzie swojej linii
+// i każdy błąd z którymś fragmentem. Bez oznaczeń program ma przejść.
+fn check(name: &str, program: &str) {
+    let text = format!("{}  terminal.write(\"\")\n\n{}", MAIN, program);
+    let files_of = [
+        ("sowa.toml", TOML),
+        ("src/main.sowa", MAIN),
+        ("impl/main.sowa", text.as_str()),
+        ("docs/README.md", "# T\n"),
+    ];
+    let dir = files(name, &files_of);
+    let out = sowa(&dir, &["check"], b"");
+
+    let lines: Vec<&str> = text.lines().collect();
+    let mut want: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+    for (i, line) in lines.iter().enumerate() {
+        if let Some((_, marks)) = line.split_once("// błąd: ") {
+            want.insert(i + 1, marks.split(" & ").map(str::trim).collect());
+        }
+    }
+    let mut got: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+    let mut wrong = vec![];
+    for e in out.stderr.lines().filter_map(|l| l.strip_prefix("błąd: ")) {
+        match e
+            .strip_prefix("impl/main.sowa:")
+            .and_then(|r| r.split_once(": "))
+            .and_then(|(n, m)| Some((n.parse().ok()?, m)))
+        {
+            Some((n, m)) => got.entry(n).or_default().push(m),
+            None => wrong.push(format!("błąd poza impl/main.sowa: {}", e)),
+        }
+    }
+    let code = |n: usize| lines.get(n - 1).copied().unwrap_or("").trim();
+    for (&n, marks) in &want {
+        match got.get(&n) {
+            None => wrong.push(format!("brakuje błędu w linii {}: {}", n, code(n))),
+            Some(errors) => {
+                let all = marks.iter().all(|f| errors.iter().any(|e| e.contains(f)));
+                if !all || !errors.iter().all(|e| marks.iter().any(|f| e.contains(f))) {
+                    wrong.push(format!("inny błąd w linii {}: {}\n    jest: {}", n, code(n), errors.join("\n    jest: ")));
+                }
+            }
+        }
+    }
+    for (&n, errors) in got.iter().filter(|(n, _)| !want.contains_key(n)) {
+        wrong.push(format!("nadmiarowy błąd w linii {}: {}\n    {}", n, code(n), errors.join("\n    ")));
+    }
+    assert!(wrong.is_empty(), "{}:\n{}\n", name, wrong.join("\n"));
+    assert_eq!(out.code, Some(if want.is_empty() { 0 } else { 1 }), "{}: {}", name, out.stderr);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn money_nie_miesza_sie_z_float() {
+    check(
+        "mieszanie",
+        r#"type R
+  m: Money
+  f: Float
+
+fn operatory(m: Money, f: Float) -> Bool
+  a = m + f // błąd: + & to_money
+  b = f - m // błąd: - & to_float
+  c = m * f // błąd: * & to_money
+  d = f / m // błąd: / & to_float
+  e = m == f // błąd: == & to_money
+  g = f != m // błąd: != & to_float
+  h = m < f // błąd: < & to_money
+  i = f > m // błąd: > & to_float
+  j = m <= f // błąd: <= & to_money
+  k = f >= m // błąd: >= & to_float
+  return true
+
+fn kwota(m: Money) -> Money
+  return m
+
+fn ulamek(f: Float) -> Float
+  return f
+
+fn zle_parametry(m: Money, f: Float) -> Bool
+  a = kwota(f) // błąd: kwota & Float & to_money
+  b = ulamek(m) // błąd: ulamek & Money & to_float
+  return true
+
+fn zle_pola(m: Money, f: Float, r: R) -> Bool
+  a = R(m: f, f: 1) // błąd: R.m & to_money
+  b = R(m: 1, f: m) // błąd: R.f & to_float
+  c = r with m: f // błąd: R.m & to_money
+  d = r with f: m // błąd: R.f & to_float
+  return true
+
+fn zwraca_money(f: Float) -> Money
+  return f // błąd: zwraca_money & to_money
+
+fn zwraca_float(m: Money) -> Float
+  return m // błąd: zwraca_float & to_float
+
+fn zle_var(m: Money, f: Float, n: Int) -> Bool
+  var a = m
+  a = f // błąd: Float & to_money
+  var b = f
+  b = m // błąd: Money & to_float
+  var c = f
+  c = n // błąd: Float & Int & to_float
+  return true
+
+fn kwoty(xs: List<Money>) -> Int
+  return len(xs)
+
+fn zle_listy(fs: List<Float>) -> Int
+  return kwoty(fs) // błąd: kwoty & List<Float> & to_money
+
+fn kwoty_z_mapy(m: Map<String, Money>) -> Int
+  return len(m)
+
+fn zla_mapa(m: Map<String, Float>) -> Int
+  return kwoty_z_mapy(m) // błąd: kwoty_z_mapy & Map<String, Float> & to_money
+
+fn zla_lista_w_wyniku(f: Float) -> List<Money>
+  return [f] // błąd: List<Float> & to_money
+
+fn zly_slownik_w_wyniku(f: Float) -> Map<String, Money>
+  return put(empty_map(), "a", f) // błąd: Map<String, Float> & to_money
+"#,
+    );
+    check(
+        "int",
+        r#"type R
+  m: Money
+  f: Float
+
+fn kwota(m: Money) -> Money
+  return m
+
+fn ulamek(f: Float) -> Float
+  return f
+
+fn dzialania(i: Int, m: Money, f: Float) -> Bool
+  a = m + i - i * i / i
+  b = i + f - i * i / i
+  return a == i && i != b && a < i && i > b && i <= a && i >= b
+
+fn miejsca(i: Int, r: R) -> R
+  a = kwota(i)
+  b = ulamek(i)
+  c = r with m: i, f: i
+  var d = a
+  d = i
+  var e = b
+  e = 2
+  return R(m: i, f: i)
+
+fn zwraca_money(i: Int) -> Money
+  return i
+
+fn zwraca_float(i: Int) -> Float
+  return i
+"#,
+    );
+}
+
+// Ten sam program dla obu typów: T to Money albo Float.
+const LITERALY: &str = r#"type R
+  pole: T
+
+type Duzo = T(α > 0.5)
+
+type Malo = T(α >= 0 && α <= 0.5)
+
+fn daj(x: T) -> T
+  return x
+
+fn moze() -> T | NoKey
+  return NoKey
+
+fn parametr() -> T
+  return daj(0.5)
+
+fn pole(r: R) -> R
+  a = R(pole: 0.5)
+  return a with pole: 1.5
+
+fn zwraca() -> T
+  return 0.5
+
+fn zwraca_w_unii(b: Bool) -> T | NoKey
+  if b
+    return 0.5
+  return NoKey
+
+fn lista(x: T) -> Bool
+  a = [x, 0.5]
+  b = [0.5, x]
+  return sum(a) > sum(b)
+
+fn lista_w_wyniku() -> List<T>
+  return [0.5, 1, 2.5]
+
+fn domyslna() -> T
+  a = moze() as T or 0.5
+  return a + 0.25
+
+fn galezie() -> T
+  match moze()
+    T x => return x * 0.5
+    NoKey => return 0.25
+
+fn warunki(x: T, d: Duzo, m: Malo) -> Bool
+  if x > 0.5 && 0.5 >= x
+    return x == 0.5
+  while x != 0.5
+    return false
+  return d > 0.5 && m <= 0.5
+
+fn zawezone() -> Duzo
+  return 1.5
+
+fn lambdy(xs: List<T>) -> List<T>
+  a = xs.filter(x => x > 0.5)
+  return a.map(x => x * 0.5)
+
+fn z_lambdy(xs: List<Int>) -> List<T>
+  return xs.map(x => 0.5)
+
+fn zaokraglenie(x: T) -> T
+  return round(x * 0.5, 2) + round(0.125, 2)
+
+fn suma(xs: List<T>) -> T
+  return sum(xs) + 0.5
+
+fn slownik(s: Map<String, T>) -> T
+  a = put(s, "a", 0.5)
+  return get(a, "a") as T or 0.5
+
+fn zmienna(x: T) -> T
+  var y = x
+  y = 0.5
+  return y + 0.5
+"#;
+
+#[test]
+fn literal_z_kropka_bierze_typ_money_z_miejsca() {
+    check("literal-money", &LITERALY.replace('T', "Money"));
+}
+
+#[test]
+fn literal_z_kropka_bierze_typ_float_z_miejsca() {
+    check("literal-float", &LITERALY.replace('T', "Float"));
+}
+
+#[test]
+fn literal_z_kropka_bez_kontekstu_to_float() {
+    check(
+        "literal-bez-kontekstu",
+        r#"fn kwota(m: Money) -> Money
+  return m
+
+fn parametr() -> Money
+  x = 0.5
+  return kwota(x) // błąd: kwota & Float & to_money
+
+fn dzialanie(m: Money) -> Money
+  x = 0.5
+  return m * x // błąd: Float & to_money
+
+fn zwrot() -> Money
+  x = 0.5
+  return x // błąd: zwrot & Float
+
+fn akumulator(m: Money) -> Float
+  var t = 0.0
+  t = t + m // błąd: Float & Money
+  return t
+
+fn jawnie(m: Money) -> Money
+  x = 0.5 as Money
+  return m * x + to_money(1.5, 2)
+"#,
+    );
+}
+
+#[test]
+fn zle_klucze_slownika() {
+    check(
+        "klucze-typy",
+        r#"type Punkt
+  x: Int
+
+type Ksztalt = Kolo | Prostokat(bok: Int)
+
+type Zly
+  m: Map<Money, Int> // błąd: Money & klucz
+
+type Krotki
+  m: Map<String> // błąd: Map<K, V>
+
+type Alias = Map<Float, Int> // błąd: Float & klucz
+
+fn k1(m: Map<Float, Int>) -> Int // błąd: Float & klucz
+  return len(m)
+
+fn k2(m: Map<Money, Int>) -> Int // błąd: Money & klucz
+  return len(m)
+
+fn k3(m: Map<List<Int>, Int>) -> Int // błąd: List & klucz
+  return len(m)
+
+fn k4(m: Map<Punkt, Int>) -> Int // błąd: Punkt & klucz
+  return len(m)
+
+fn k5(m: Map<Ksztalt, Int>) -> Int // błąd: Prostokat & klucz
+  return len(m)
+
+fn k6(m: Map<Bytes, Int>) -> Int // błąd: Bytes & klucz
+  return len(m)
+
+fn k7() -> Map<Float, Int> // błąd: Float & klucz
+  return empty_map()
+
+fn k8(m: Map<String>) -> Int // błąd: Map<K, V>
+  return len(m)
+
+fn k9() -> Map<String> // błąd: Map<K, V>
+  return empty_map()
+"#,
+    );
+    check(
+        "klucze-operacje",
+        r#"fn operacje(m: Map<String, Int>) -> Bool
+  a = get(m, 1) // błąd: get & klucz & Int
+  b = has_key(m, 1) // błąd: has_key & klucz & Int
+  c = drop_key(m, 1) // błąd: drop_key & klucz & Int
+  d = put(m, 1, 2) // błąd: put & klucz & Int
+  e = put(m, "a", "b") // błąd: put & wartość & String
+  f = put(m, 1, "b") // błąd: klucz & wartość
+  return true
+
+fn nowe(k: Money, f: Float, xs: List<Int>, fs: List<Float>) -> Bool
+  a = put(empty_map(), k, 1) // błąd: put & Money & klucz
+  b = put(empty_map(), 1.5, 1) // błąd: put & Float & klucz
+  c = put(empty_map(), xs, 1) // błąd: put & List & klucz
+  d = has_key(empty_map(), f) // błąd: has_key & Float & klucz
+  e = group_by(fs, x => x) // błąd: group_by & Float & klucz
+  g = group_by(xs, x => 1.5) // błąd: group_by & Float & klucz
+  return true
+"#,
+    );
+}
+
+#[test]
+fn dobre_klucze_slownika() {
+    check(
+        "klucze-dobre",
+        r#"type Kolor = Czerwony | Zielony
+
+fn proste(a: Map<String, Int>, b: Map<Int, Int>, c: Map<Bool, Int>) -> Int
+  return len(a) + len(b) + len(c)
+
+fn daty_i_warianty(a: Map<Date, Int>, b: Map<DateTime, Int>, c: Map<Kolor, Int>) -> Int
+  return len(a) + len(b) + len(c)
+
+fn zagniezdzone(a: Map<Kolor, List<Map<String, Money>>>) -> Int
+  return len(a)
+
+fn operacje() -> Int
+  var m = empty_map()
+  m = put(m, Czerwony, 1)
+  a = get(m, Zielony) as Int or 0
+  if has_key(m, Czerwony)
+    m = drop_key(m, Czerwony)
+  return a + len(keys(m)) + sum(values(m))
+
+fn grupy(xs: List<Int>) -> Map<Bool, List<Int>>
+  return group_by(xs, x => x > 0)
+"#,
+    );
+}
+
+#[test]
+fn unie_w_slownikach_i_listach() {
+    check(
+        "unie-w-kolekcjach",
+        r#"type Kolor = Czerwony | Zielony | Niebieski
+
+type Punkt
+  x: Int
+
+type Odcinek
+  a: Int
+  b: Int
+
+fn warianty_jako_klucze() -> Int
+  var m = empty_map()
+  m = put(m, Czerwony, 1)
+  m = put(m, Zielony, 2)
+  return get(m, Niebieski) as Int or len(keys(m))
+
+fn warianty_jako_wartosci() -> Int
+  var m = empty_map()
+  m = put(m, "a", Czerwony)
+  m = put(m, "b", Zielony)
+  return len(values(m))
+
+fn kolory(xs: List<Kolor>) -> Int
+  return len(xs)
+
+fn lista_wariantow() -> Int
+  xs = [Czerwony, Niebieski]
+  return kolory(xs) + kolory([Zielony, Czerwony])
+
+fn jedno_albo_drugie(b: Bool) -> Punkt | Odcinek
+  if b
+    return Punkt(x: 1)
+  return Odcinek(a: 1, b: 2)
+
+fn ile(xs: List<Punkt | Odcinek>) -> Int
+  return len(xs)
+
+fn rekordy() -> Int
+  var m = empty_map()
+  m = put(m, "a", Punkt(x: 1))
+  m = put(m, "b", Odcinek(a: 1, b: 2))
+  xs = [Punkt(x: 1), Odcinek(a: 1, b: 2)]
+  return len(m) + ile(xs) + ile(values(m))
+"#,
+    );
+}
+
+#[test]
+fn zle_argumenty_funkcji_wbudowanych() {
+    check(
+        "wbudowane-liczba",
+        r#"fn liczba(m: Map<String, Int>, xs: List<Int>, b: Bytes) -> Bool
+  a1 = empty_map(1) // błąd: empty_map & argument
+  a2 = get(m) // błąd: get & argument
+  a3 = put(m, "a") // błąd: put & argument
+  a4 = drop_key(m) // błąd: drop_key & argument
+  a5 = has_key(m) // błąd: has_key & argument
+  a6 = keys(m, m) // błąd: keys & argument
+  a7 = values() // błąd: values & argument
+  a8 = group_by(xs) // błąd: group_by & argument
+  a9 = to_float(1, 2) // błąd: to_float & argument
+  b1 = to_money(1.5) // błąd: to_money & argument
+  b2 = parse_float("1", "2") // błąd: parse_float & argument
+  b3 = floor(1.5, 1) // błąd: floor & argument
+  b4 = abs(1, 2) // błąd: abs & argument
+  b5 = sqrt() // błąd: sqrt & argument
+  b6 = to_bytes() // błąd: to_bytes & argument
+  b7 = to_text(b, b) // błąd: to_text & argument
+  b8 = to_hex() // błąd: to_hex & argument
+  b9 = bytes([1], [2]) // błąd: bytes & argument
+  c1 = bit_and(1) // błąd: bit_and & argument
+  c2 = bit_or(1, 2, 3) // błąd: bit_or & argument
+  c3 = bit_xor(1) // błąd: bit_xor & argument
+  c4 = shift_left(1) // błąd: shift_left & argument
+  c5 = shift_right(1) // błąd: shift_right & argument
+  c6 = len(m, m) // błąd: len & argument
+  c7 = at(b) // błąd: at & argument
+  c8 = round(1.5) // błąd: round & argument
+  c9 = sum() // błąd: sum & argument
+  d1 = sort_by(xs) // błąd: sort_by & argument
+  d2 = distinct(xs, xs) // błąd: distinct & argument
+  d3 = contains("a") // błąd: contains & argument
+  d4 = join(xs) // błąd: join & argument
+  return true
+"#,
+    );
+    check(
+        "wbudowane-typy",
+        r#"fn typy(m: Map<String, Int>, xs: List<Int>, b: Bytes, k: Money) -> Bool
+  a1 = get(1, "a") // błąd: get & Map & Int
+  a2 = get(xs, "a") // błąd: get & Map & List
+  a3 = put(1, "a", 1) // błąd: put & Map & Int
+  a4 = put(m, "a", 1.5) // błąd: put & wartość & Float
+  a5 = drop_key("a", "a") // błąd: drop_key & Map & String
+  a6 = has_key(1, "a") // błąd: has_key & Map & Int
+  a7 = keys(xs) // błąd: keys & Map & List
+  a8 = values("a") // błąd: values & Map & String
+  a9 = group_by(1, x => x) // błąd: group_by & List & Int
+  b1 = group_by(m, x => x) // błąd: group_by & List & Map
+  b2 = to_float("a") // błąd: to_float & String
+  b3 = to_float(true) // błąd: to_float & Bool
+  b4 = to_money("a", 2) // błąd: to_money & String
+  b5 = to_money(1.5, "a") // błąd: to_money & Int & String
+  b6 = to_money(1.5, 1.5) // błąd: to_money & Int & Float
+  b7 = to_money(k, 2) // błąd: to_money & Money
+  b8 = parse_float(1) // błąd: parse_float & String & Int
+  b9 = floor("a") // błąd: floor & String
+  c1 = abs("a") // błąd: abs & String
+  c2 = sqrt("a") // błąd: sqrt & String
+  c3 = sqrt(k) // błąd: sqrt & Money
+  c4 = to_bytes(1) // błąd: to_bytes & String & Int
+  c5 = to_text("a") // błąd: to_text & Bytes & String
+  c6 = to_hex("a") // błąd: to_hex & Bytes & String
+  c7 = bytes(1) // błąd: bytes & List & Int
+  c8 = bit_and(1.5, 1) // błąd: bit_and & Int & Float
+  c9 = bit_and(1, "a") // błąd: bit_and & Int & String
+  d1 = bit_or(k, 1) // błąd: bit_or & Int & Money
+  d2 = bit_or(1, 1.5) // błąd: bit_or & Int & Float
+  d3 = bit_xor("a", 1) // błąd: bit_xor & Int & String
+  d4 = bit_xor(1, true) // błąd: bit_xor & Int & Bool
+  d5 = shift_left(1.5, 1) // błąd: shift_left & Int & Float
+  d6 = shift_left(1, "a") // błąd: shift_left & Int & String
+  d7 = shift_right(true, 1) // błąd: shift_right & Int & Bool
+  d8 = shift_right(1, 1.5) // błąd: shift_right & Int & Float
+  d9 = len(1) // błąd: len & Bytes & Int
+  e1 = len(1.5) // błąd: len & Float
+  e2 = at(m, 1) // błąd: at & Map
+  e3 = at(b, "a") // błąd: at & Int & String
+  e4 = at(1, 1) // błąd: at & Int
+  e5 = round("a", 1) // błąd: round & String
+  e6 = round(1.5, 1.5) // błąd: round & Int & Float
+  e7 = sum(m) // błąd: sum & List & Map
+  e8 = sum(b) // błąd: sum & List & Bytes
+  f1 = sum(["a"]) // błąd: sum & String
+  f2 = bytes([1.5]) // błąd: bytes & Float
+  f3 = bytes(["a"]) // błąd: bytes & String
+  f4 = group_by(xs, 1) // błąd: group_by & x =>
+  f5 = sort_by(m, x => x) // błąd: sort_by & List & Map
+  f6 = sort_by(b, x => x) // błąd: sort_by & List & Bytes
+  f7 = distinct(m) // błąd: distinct & List & Map
+  f8 = distinct(b) // błąd: distinct & List & Bytes
+  return true
+"#,
+    );
+}
+
+#[test]
+fn funkcje_wbudowane_poprawnie() {
+    check(
+        "wbudowane-dobre",
+        r#"fn slowniki(xs: List<Int>) -> Int
+  var m = empty_map()
+  m = put(m, "a", 1)
+  a = get(m, "a") as Int or 0
+  b = has_key(m, "a")
+  m = drop_key(m, "a")
+  c = keys(m)
+  d = values(m)
+  e = group_by(xs, x => x % 2)
+  if b
+    return a + len(c) + sum(d) + len(e)
+  return len(m)
+
+fn liczby(k: Money, f: Float, i: Int) -> Float
+  a = to_float(k) + to_float(i) + to_float(f)
+  b = to_money(f, 2) + to_money(i, 0)
+  c = parse_float("1.5") as Float or 0.0
+  d = floor(a) + floor(b) + floor(i)
+  e = abs(f) + abs(c)
+  g = abs(k) + abs(b)
+  h = abs(i) + d
+  j = sqrt(i) + sqrt(f)
+  l = round(f, 2) + round(j, i)
+  if g > k
+    return a + c + e + j + l + to_float(h)
+  return sum([f, 1.5]) + at([f], 0)
+
+fn bajty(s: String, b: Bytes) -> String
+  a = to_bytes(s) + b + bytes([0, 255])
+  c = to_text(a) as String or ""
+  d = bit_and(at(a, 0), 15) + bit_or(1, 2) + bit_xor(3, 4)
+  e = shift_left(d, 2) + shift_right(d, 1) + len(a) + len(b) + len(c)
+  if a == b
+    return c
+  return to_hex(a) + to_string(e)
+
+fn listy(fs: List<Float>, ks: List<Money>, m: Map<String, Float>) -> String
+  a = sort_by(fs, x => x)
+  b = distinct(ks)
+  c = sum(values(m)) + sum(a) + sqrt(at(fs, 0))
+  d = contains(keys(m), "a")
+  e = contains("abc", "b")
+  if d && e
+    return join(a.map(x => to_string(x)), ",")
+  return join(keys(m), ",") + to_string(c) + to_string(sum(b))
+"#,
+    );
+}
+
+#[test]
+fn zle_argumenty_metod_terminala_i_plikow() {
+    check(
+        "metody-terminal",
+        r#"fn terminal_zle(terminal: Terminal)
+  terminal.args("a") // błąd: Terminal.args & argument
+  terminal.read("a") // błąd: Terminal.read & argument
+  terminal.lines("a") // błąd: Terminal.lines & argument
+  terminal.read_bytes("a") // błąd: Terminal.read_bytes & argument
+  terminal.write() // błąd: Terminal.write & argument
+  terminal.write("a", "b") // błąd: Terminal.write & argument
+  terminal.write(1) // błąd: Terminal.write & String & Int
+  terminal.write(1.5) // błąd: Terminal.write & String & Float
+  terminal.write(to_bytes("a")) // błąd: Terminal.write & String & Bytes
+  terminal.write_bytes() // błąd: Terminal.write_bytes & argument
+  terminal.write_bytes("a") // błąd: Terminal.write_bytes & Bytes & String
+  terminal.write_error() // błąd: Terminal.write_error & argument
+  terminal.write_error(1) // błąd: Terminal.write_error & String & Int
+  terminal.exit() // błąd: Terminal.exit & argument
+  terminal.exit(1, 2) // błąd: Terminal.exit & argument
+  terminal.exit("a") // błąd: Terminal.exit & Int & String
+  terminal.exit(1.5) // błąd: Terminal.exit & Int & Float
+  terminal.nieznana() // błąd: nie ma metody nieznana & write_error
+"#,
+    );
+    check(
+        "metody-files",
+        r#"fn files_zle(files: Files) -> Bool
+  a1 = files.read() // błąd: Files.read & argument
+  a2 = files.read(1) // błąd: Files.read & String & Int
+  a3 = files.lines("a", "b") // błąd: Files.lines & argument
+  a4 = files.lines(1) // błąd: Files.lines & String & Int
+  a5 = files.read_bytes() // błąd: Files.read_bytes & argument
+  a6 = files.read_bytes(1) // błąd: Files.read_bytes & String & Int
+  a7 = files.write("a") // błąd: Files.write & argument
+  a8 = files.write(1, "b") // błąd: Files.write & String & Int
+  a9 = files.write("a", to_bytes("b")) // błąd: Files.write & String & Bytes
+  b1 = files.write_bytes("a") // błąd: Files.write_bytes & argument
+  b2 = files.write_bytes(1, to_bytes("b")) // błąd: Files.write_bytes & String & Int
+  b3 = files.write_bytes("a", "b") // błąd: Files.write_bytes & Bytes & String
+  b4 = files.append("a") // błąd: Files.append & argument
+  b5 = files.append("a", 1) // błąd: Files.append & String & Int
+  b6 = files.list() // błąd: Files.list & argument
+  b7 = files.list(1) // błąd: Files.list & String & Int
+  b8 = files.remove("a", "b") // błąd: Files.remove & argument
+  b9 = files.remove(1) // błąd: Files.remove & String & Int
+  c1 = files.nieznana("a") // błąd: nie ma metody nieznana & append
+  return true
+"#,
+    );
+}
+
+#[test]
+fn metody_terminala_i_plikow_poprawnie() {
+    check(
+        "metody-dobre",
+        r#"fn terminal_dobrze(terminal: Terminal) -> Int
+  a = terminal.args()
+  s = terminal.read()
+  l = terminal.lines()
+  b = terminal.read_bytes()
+  terminal.write(s + join(a, " ") + join(l, ","))
+  terminal.write_bytes(b)
+  terminal.write_error("x")
+  if len(a) > 1
+    terminal.exit(2)
+  return len(a)
+
+fn files_dobrze(files: Files) -> String | NotText | FileError
+  s = try files.read("a")
+  l = try files.lines("a")
+  b = try files.read_bytes("a")
+  try files.write("b", s)
+  try files.write_bytes("c", b)
+  try files.append("b", join(l, ","))
+  n = try files.list(".")
+  try files.remove("b")
+  return s + join(n, ",")
+"#,
+    );
+}
+
+#[test]
+fn wynik_zapisu_nie_moze_zginac() {
+    check(
+        "zapis-pominiety",
+        r#"fn pominiete(files: Files, b: Bool)
+  files.write("a", "b") // błąd: Files.write & try
+  files.write_bytes("a", to_bytes("b")) // błąd: Files.write_bytes & try
+  files.append("a", "b") // błąd: Files.append & try
+  files.remove("a") // błąd: Files.remove & try
+  if b
+    files.write("c", "d") // błąd: Files.write & try
+"#,
+    );
+    check(
+        "zapis-obsluzony",
+        r#"fn przez_try(files: Files) -> FileSaved | FileError
+  try files.write("a", "b")
+  try files.write_bytes("a", to_bytes("b"))
+  try files.append("a", "b")
+  try files.remove("a")
+  return FileSaved
+
+fn przez_match(files: Files) -> Int
+  match files.write("a", "b")
+    FileSaved => return 1
+    NoFile => return 2
+    FileRefused => return 3
+
+fn przez_return(files: Files, k: Int) -> FileSaved | FileError
+  if k == 1
+    return files.write("a", "b")
+  if k == 2
+    return files.write_bytes("a", to_bytes("b"))
+  if k == 3
+    return files.append("a", "b")
+  return files.remove("a")
+"#,
+    );
+}
+
+#[test]
+fn for_tylko_po_liscie() {
+    check(
+        "for-zle",
+        r#"fn po_slowniku(m: Map<String, Int>)
+  for x in m // błąd: Map & keys
+    y = x
+
+fn po_bajtach(b: Bytes)
+  for x in b // błąd: Bytes & at(
+    y = x
+
+fn po_tekscie(s: String)
+  for x in s // błąd: String & chars
+    y = x
+
+fn po_liczbie(n: Int)
+  for x in n // błąd: for & Int
+    y = x
+
+fn po_wierszach(files: Files)
+  for x in files.lines("a") // błąd: for & FileRefused & try
+    y = x
+
+fn po_katalogu(files: Files)
+  for x in files.list(".") // błąd: for & FileRefused & try
+    y = x
+"#,
+    );
+    check(
+        "for-dobre",
+        r#"fn z_terminala(terminal: Terminal)
+  for line in terminal.lines()
+    terminal.write(line)
+  for a in terminal.args()
+    terminal.write(a)
+
+fn z_plikow(files: Files, path: String) -> Int | FileError
+  var n = 0
+  for line in try files.lines(path)
+    n = n + len(line)
+  for name in try files.list(path)
+    n = n + len(name)
+  return n
+
+fn po_kluczach(m: Map<String, Int>) -> Int
+  var s = 0
+  for k in keys(m)
+    s = s + (get(m, k) as Int or 0)
+  for v in values(m)
+    s = s + v
+  return s
+"#,
+    );
+}
+
+#[test]
+fn try_przed_files_wymaga_miejsca_na_bledy() {
+    check(
+        "try-zle",
+        r#"fn nic(files: Files) -> String
+  return try files.read("a") // błąd: NotText & NoFile & FileRefused
+
+fn tylko_tekst(files: Files) -> String | NotText
+  return try files.read("a") // błąd: NoFile & FileRefused
+
+fn tylko_pliki(files: Files) -> String | FileError
+  return try files.read("a") // błąd: tylko_pliki & NotText
+
+fn jeden_wariant(files: Files) -> String | NoFile
+  return try files.read("a") // błąd: NotText & FileRefused
+
+fn wiersze(files: Files) -> List<String>
+  return try files.lines("a") // błąd: NoFile & FileRefused
+
+fn bajty(files: Files) -> Bytes
+  return try files.read_bytes("a") // błąd: NoFile & FileRefused
+
+fn katalog(files: Files) -> List<String>
+  return try files.list("a") // błąd: NoFile & FileRefused
+
+fn zapisy(files: Files) -> FileSaved
+  try files.write("a", "b") // błąd: Files.write & FileRefused
+  try files.write_bytes("a", to_bytes("b")) // błąd: Files.write_bytes & FileRefused
+  try files.append("a", "b") // błąd: Files.append & FileRefused
+  try files.remove("a") // błąd: Files.remove & FileRefused
+  return FileSaved
+"#,
+    );
+    check(
+        "try-dobre",
+        r#"fn tekst(files: Files) -> String | NotText | FileError
+  s = try files.read("a")
+  return s
+
+fn same_warianty(files: Files) -> Int | NotText | NoFile | FileRefused
+  b = try files.read_bytes("a")
+  s = try files.read("b")
+  n = try files.list(".")
+  l = try files.lines("c")
+  return len(b) + len(s) + len(n) + len(l)
+
+fn wyzej(files: Files) -> String | NotText | FileError
+  return try tekst(files)
+"#,
+    );
+}
+
+#[test]
+fn warianty_trzeba_obsluzyc() {
+    check(
+        "warianty-zle",
+        r#"type R
+  n: Int
+
+fn liczba(x: Int) -> Int
+  return x
+
+fn dzialanie(m: Map<String, Int>) -> Int
+  return get(m, "a") + 1 // błąd: NoKey
+
+fn zwrot(m: Map<String, Int>) -> Int
+  return get(m, "a") // błąd: NoKey
+
+fn parametr(m: Map<String, Int>) -> Int
+  return liczba(get(m, "a")) // błąd: NoKey
+
+fn pole(m: Map<String, Int>) -> R
+  return R(n: get(m, "a")) // błąd: R.n & NoKey
+
+fn galezie(m: Map<String, Int>) -> Int
+  match get(m, "a") // błąd: match & NoKey
+    Int n => return n
+
+fn nieznane(x: Int) -> Int
+  if x is Nic // błąd: nieznany typ Nic
+    return 1
+  return x as Nic or 0 // błąd: nieznany typ Nic
+
+fn ulamek(s: String) -> Float
+  return parse_float(s) + 1.0 // błąd: NotANumber
+
+fn tekst(b: Bytes) -> String
+  return to_text(b) // błąd: NotText
+
+fn plik(files: Files) -> String
+  return files.read("a") // błąd: NotText & NoFile & FileRefused
+
+fn bajty(files: Files) -> Bytes
+  return files.read_bytes("a") // błąd: NoFile & FileRefused
+
+fn plik_w_match(files: Files) -> Int
+  match files.read("a") // błąd: match & NotText
+    String s => return len(s)
+    NoFile => return 0
+    FileRefused => return 0
+"#,
+    );
+    check(
+        "warianty-dobre",
+        r#"fn domyslna(m: Map<String, Int>) -> Int
+  x = get(m, "a") as Int or return 0
+  return x + (get(m, "b") as Int or 0)
+
+fn galezie(m: Map<String, Int>) -> Int
+  match get(m, "a")
+    Int n => return n
+    NoKey => return 0
+
+fn po_warunku(m: Map<String, Int>) -> Int
+  x = get(m, "a")
+  if x is NoKey
+    return 0
+  return x + 1
+
+fn dalej(m: Map<String, Int>) -> Int | NoKey
+  return get(m, "a")
+
+fn wiersze(files: Files) -> Int
+  match files.lines("a")
+    List l => return len(l)
+    NoFile => return 0
+    FileRefused => return 0
+"#,
+    );
+}
