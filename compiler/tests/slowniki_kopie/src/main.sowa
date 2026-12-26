@@ -1,0 +1,21 @@
+type State
+  counts: Map<String, Int>
+  names: List<String>
+  total: Int
+  note: String
+
+type Loose
+  counts: Map<String, Money>
+  extra: Int | List<Int>
+  inner: State
+
+type Labels = Map<String, Int>
+
+type Shelf
+  books: Map<String, List<Int>>
+  inner: Map<Int, Labels>
+  total: Int
+
+type Mark = Seen | Fresh
+
+fn main(terminal: Terminal)

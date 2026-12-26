@@ -1,6 +1,6 @@
 fn main(terminal: Terminal)
   n = parse_int(trim(terminal.read())) as Int or 0
-  sizes = [len(local(n)), len(through_call(n)), in_field(n).total, len(in_step(n).names), len(window(n))]
+  sizes = [len(local(n)), len(through_call(n)), in_field(n).total, len(in_step(n).names), len(window(n)), len(nested(n))]
   terminal.write(join(sizes.map(x => to_string(x)), " ") + "\n")
   text = to_json(in_step(n))
   back = text as State
@@ -54,5 +54,15 @@ fn window(n: Int) -> Map<Int, Int>
     m = put(m, i, i)
     if i >= 1000
       m = drop_key(m, i - 1000)
+    i = i + 1
+  return m
+
+fn nested(n: Int) -> Map<Int, Map<Int, Int>>
+  var m = empty_map()
+  var i = 0
+  while i < n
+    k = i % 3
+    one = get(m, k) as Map<Int, Int> or empty_map()
+    m = put(m, k, put(one, i, i))
     i = i + 1
   return m

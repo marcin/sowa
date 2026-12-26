@@ -37,7 +37,21 @@ fn program_daje_to_samo_co_przez_rustc() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-// Zmiana słownika w zmiennej, w parametrze i w polu rekordu działa w miejscu. Z kopią przy każdym
+// Oba wykonania korzystają z tej samej analizy ostatnich odczytów (moves.rs), więc jej błąd dałby w nich
+// ten sam zły wynik. Dlatego oczekiwane wyjście pochodzi z kompilatora, w którym nic nie jest przenoszone.
+#[test]
+fn zmiana_w_miejscu_nie_zmienia_kopii() {
+    let dir = project("slowniki_kopie", "kopie");
+    let want = std::fs::read_to_string(dir.join("wynik.txt")).unwrap();
+    for args in [&["run"][..], &["run", "--release"]] {
+        let got = sowa(&dir, args, b"");
+        assert_eq!(got.code, Some(0), "{:?}: {}", args, got.stderr);
+        assert_eq!(got.text(), want, "{:?}", args);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Zmiana słownika w zmiennej, w parametrze, w polu rekordu i w innym słowniku działa w miejscu. Z kopią przy każdym
 // kroku te same 200 tysięcy kroków trwałoby minuty.
 #[test]
 fn duzy_slownik_zmienia_sie_w_miejscu() {
@@ -46,7 +60,7 @@ fn duzy_slownik_zmienia_sie_w_miejscu() {
     assert_eq!(tests.code, Some(0), "{}{}", tests.text(), tests.stderr);
     let start = std::time::Instant::now();
     let fast = sowa(&dir, &["run"], b"200000");
-    assert_eq!(fast.text(), "200000 200000 200000 200000 1000\ntrue true\n", "{}", fast.stderr);
+    assert_eq!(fast.text(), "200000 200000 200000 200000 1000 3\ntrue true\n", "{}", fast.stderr);
     same("sowa run", &fast, &sowa(&dir, &["run", "--release"], b"200000"));
     assert!(start.elapsed().as_secs() < 60, "za wolno: {:?}", start.elapsed());
     std::fs::remove_dir_all(dir).unwrap();

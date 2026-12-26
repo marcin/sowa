@@ -22,3 +22,7 @@ fn window(n: Int) -> Map<Int, Int>
   example keys(window(3)) == [0, 1, 2]
   example at(keys(window(1005)), 0) == 5
   example len(window(5000)) == 1000
+
+// Trzy słowniki w słowniku: każdy krok zmienia jeden z nich.
+fn nested(n: Int) -> Map<Int, Map<Int, Int>>
+  example nested(4) == put(put(put(empty_map(), 0, put(put(empty_map(), 0, 0), 3, 3)), 1, put(empty_map(), 1, 1)), 2, put(empty_map(), 2, 2))
