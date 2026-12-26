@@ -405,3 +405,32 @@ fn gap(n: Int) -> Int | Fault
 
 fn width(low: Small, high: Big) -> Int
   return high - low
+
+type Level
+  count: Int
+  below: Int
+
+type Closed
+  count: Int
+  times: Int
+
+// Typ elementów levels i closed widać dopiero z późniejszych przypisań.
+fn nesting(text: String) -> List<Int>
+  var out = []
+  var levels = []
+  var closed = []
+  var top = -1
+  for c in chars(text)
+    if c == ")"
+      level = at(levels, top)
+      top = level.below
+      closed = closed.filter(x => x.count != level.count) + [Closed(count: level.count, times: 1)]
+      out = out + [level.count]
+    if c == "("
+      var next = Level(count: 1, below: top)
+      if top >= 0
+        next = at(levels, top) with below: top
+        next = next with count: next.count + 1
+      top = len(levels)
+      levels = levels + [next]
+  return out + closed.filter(x => x.times > 1).map(x => x.count)

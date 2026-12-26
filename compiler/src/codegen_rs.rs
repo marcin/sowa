@@ -72,6 +72,11 @@ impl Rt {
             _ => false,
         }
     }
+    // Typ działania na wartości, której typu nie ma. Element listy `[]` nie ma go dopiero w pierwszym
+    // przebiegu, więc wynik czeka na następny, zamiast na stałe zostać V.
+    fn of_unknown(&self) -> Rt {
+        if *self == Rt::Never { Rt::Never } else { Rt::Dyn }
+    }
     fn copy(&self) -> bool {
         matches!(self, Rt::Int | Rt::Bool)
     }
@@ -1546,7 +1551,6 @@ impl<'a> Gen<'a> {
                 }
                 let (pre, a) = self.items(&xs.iter().collect::<Vec<_>>(), false, cx);
                 let t = a.iter().fold(Rt::Never, |acc, (_, t)| join(&acc, t));
-                let t = if t == Rt::Never { Rt::Dyn } else { t };
                 let parts: Vec<String> = a.into_iter().map(|(c, rt)| coerce(c, &rt, &t)).collect();
                 let new = if t == Rt::Str { "Strs::of" } else { "Rc::new" };
                 (wrap(pre, format!("{}(vec![{}])", new, parts.join(", "))), Rt::List(Box::new(t)))
@@ -1572,7 +1576,7 @@ impl<'a> Gen<'a> {
                             // Typ pola sprawdziło już tworzenie wartości, więc liczniki i teksty z niej nie zostają V.
                             return match cx.named.get(n).and_then(|t| self.plain_field(t, name)) {
                                 Some(t) => (format!("from_v::<{}>({})?", t.rs(), c), t),
-                                None => (c, Rt::Dyn),
+                                None => (c, rt.of_unknown()),
                             };
                         }
                     }
@@ -1583,7 +1587,7 @@ impl<'a> Gen<'a> {
                         return (format!("({}).f_{}", o, ident(name)), frt);
                     }
                 }
-                (format!("field({}, {})?", coerce(o, &rt, &Rt::Dyn), q(name)), Rt::Dyn)
+                (format!("field({}, {})?", coerce(o, &rt, &Rt::Dyn), q(name)), rt.of_unknown())
             }
             ExprKind::Bin { op, l, r } => self.bin(e, op, l, r, cx),
             ExprKind::Not(x) => {
@@ -1597,7 +1601,7 @@ impl<'a> Gen<'a> {
                 if t == Rt::Int {
                     (format!("(-({}))", c), Rt::Int)
                 } else {
-                    (format!("neg({})?", coerce(c, &t, &Rt::Dyn)), Rt::Dyn)
+                    (format!("neg({})?", coerce(c, &t, &Rt::Dyn)), t.of_unknown())
                 }
             }
             ExprKind::Is { e: x, ty, neg } => {
@@ -1701,7 +1705,7 @@ impl<'a> Gen<'a> {
                     .zip(vals)
                     .map(|((n, _), ((c, t), _))| format!("({}, {})", q(n), coerce(c, &t, &Rt::Dyn)))
                     .collect();
-                (wrap(pre, format!("with({}, vec![{}])?", a, fs.join(", "))), Rt::Dyn)
+                (wrap(pre, format!("with({}, vec![{}])?", a, fs.join(", "))), at.of_unknown())
             }
             ExprKind::Lambda { param, body } => {
                 let (pre, clo) = self.lambda(param, body, &Rt::Dyn, Some(&Rt::Dyn), false, cx);
@@ -1923,8 +1927,15 @@ impl<'a> Gen<'a> {
                 }
                 (Rt::Int, Rt::Int) => (format!("iadd({}, {})?", a, b), Rt::Int),
                 _ => {
+                    // Lista bez elementów i lista z typem: wynik ma typ tej drugiej.
+                    let known = [&at, &bt].into_iter().find(|t| matches!(t, Rt::List(_))).cloned();
+                    let never = at == Rt::Never || bt == Rt::Never;
                     let (a, b) = dyn2(a, b);
-                    (format!("add({}, {})?", a, b), Rt::Dyn)
+                    let code = format!("add({}, {})?", a, b);
+                    match known.filter(|_| never) {
+                        Some(t) => (coerce(code, &Rt::Dyn, &t), t),
+                        None => (code, if never { Rt::Never } else { Rt::Dyn }),
+                    }
                 }
             },
             "-" | "*" | "/" | "%" => {
@@ -1938,7 +1949,7 @@ impl<'a> Gen<'a> {
                     (format!("{}({}, {})?", fi, a, b), Rt::Int)
                 } else {
                     let (a, b) = dyn2(a, b);
-                    (format!("{}({}, {})?", fd, a, b), Rt::Dyn)
+                    (format!("{}({}, {})?", fd, a, b), if at == Rt::Never { Rt::Never } else { bt.of_unknown() })
                 }
             }
             "==" | "!=" => {
@@ -2134,6 +2145,7 @@ impl<'a> Gen<'a> {
         );
         let rt = match (&ot, name) {
             (Rt::Cap(c), "read") if c == "Terminal" => Rt::Str,
+            (Rt::List(t), "filter") if **t == Rt::Never => Rt::Never,
             _ => Rt::Dyn,
         };
         (wrap(pre, if rt.dynamic() { code } else { format!("from_v::<{}>({})?", rt.rs(), code) }), rt)
@@ -2278,6 +2290,7 @@ impl<'a> Gen<'a> {
                     return (wrap(pre, code), rt);
                 }
             }
+            let first = xs.first().map(|(_, t)| t.clone());
             let mut a: Vec<String> = xs.into_iter().map(|(c, t)| coerce(c, &t, &Rt::Dyn)).collect();
             a.truncate(arity);
             while a.len() < arity {
@@ -2289,6 +2302,7 @@ impl<'a> Gen<'a> {
                 "len" => Rt::Int,
                 "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Rt::Bool,
                 "segments" | "split" | "chars" => Rt::List(Box::new(Rt::Str)),
+                "at" if first == Some(Rt::List(Box::new(Rt::Never))) => Rt::Never,
                 _ => Rt::Dyn,
             };
             let code = format!("b_{}({})?", name, a.join(", "));
