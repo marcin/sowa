@@ -1466,7 +1466,13 @@ impl<'a> Gen<'a> {
                 let t = cx.tmp();
                 let et = match &irt {
                     Rt::List(e) => {
-                        writeln!(out, "{}for {} in ({}).iter() {{", pad, t, it).unwrap();
+                        match it.strip_prefix("chars_(") {
+                            // Własna kopia napisu (bez kopiowania znaków), bo pętla może zmieniać zmienną.
+                            Some(x) if matches!(&iter.kind, ExprKind::Call { name, .. } if name == "chars") => {
+                                writeln!(out, "{}for {} in each_(&Str::clone({}) {{", pad, t, x).unwrap()
+                            }
+                            _ => writeln!(out, "{}for {} in ({}).iter() {{", pad, t, it).unwrap(),
+                        }
                         (**e).clone()
                     }
                     _ => {
@@ -1993,8 +1999,7 @@ impl<'a> Gen<'a> {
                 (format!("{}is(&{}, &{})", if *neg { "!" } else { "" }, t, a), Rt::Bool)
             }
             ExprKind::As { e: x, ty, alt } => {
-                let a = self.exd(x, cx);
-                let t = self.ty(ty, cx);
+                let (a, at) = self.ex(x, cx);
                 let src = q(&format!("{}", ty));
                 // `as Int`, `as Bool` i `as String` dają wartość z typem, jeśli `or` też ją daje.
                 let base = match ty {
@@ -2009,23 +2014,29 @@ impl<'a> Gen<'a> {
                     _ => None,
                 };
                 let Some(alt) = alt.as_deref() else {
-                    let code = format!("as_strict(&{}, {}, {})?", t, a, src);
+                    let a = coerce(a, &at, &Rt::Dyn);
+                    let code = format!("as_strict(&{}, {}, {})?", self.ty(ty, cx), a, src);
                     return match base {
                         Some((rt, _)) => (format!("from_v::<{}>({})?", rt.rs(), code), rt),
                         None => (code, Rt::Dyn),
                     };
                 };
+                // Wartość znanego typu (także z parse_int): sam warunek, bez opisu typu.
+                let rt = self.rt_of(ty);
+                let num = a.strip_prefix("parse_int_(").and_then(|c| c.strip_suffix(")")).filter(|_| rt == Rt::Int);
+                let num = num.map(|c| format!("parse_({})", c));
+                let typed = !rt.dynamic() && (at == rt || num.is_some());
                 let tv = cx.tmp();
                 let (body, bt) = match alt {
                     Alt::Value(x) => {
                         let (c, t) = self.ex(x, cx);
                         // `as Float or 1` daje Float także z `or`.
                         if self.env.flatten(ty).0 != "Float" {
-                            (c, Some(t))
+                            (c, t)
                         } else if let Some(c) = flt(&c, &t) {
-                            (c, Some(Rt::Float))
+                            (c, Rt::Float)
                         } else {
-                            (format!("widen({})", coerce(c, &t, &Rt::Dyn)), Some(Rt::Dyn))
+                            (format!("widen({})", coerce(c, &t, &Rt::Dyn)), Rt::Dyn)
                         }
                     }
                     Alt::Return(x) => {
@@ -2033,7 +2044,7 @@ impl<'a> Gen<'a> {
                             Some(x) => self.ex(x, cx),
                             None => ("V::Unit".into(), Rt::Dyn),
                         };
-                        (format!("{{ {} }}", self.ret_code(cx, r, &rt, true)), None)
+                        (format!("{{ {} }}", self.ret_code(cx, r, &rt, true)), Rt::Never)
                     }
                     Alt::Block(stmts) => {
                         let saved = cx.ret;
@@ -2043,25 +2054,33 @@ impl<'a> Gen<'a> {
                         let mut b = String::new();
                         self.block(stmts, cx, &mut b, 3);
                         cx.ret = saved;
-                        (format!("{{\n{}            return Err(orblock_end());\n        }}", b), None)
+                        (format!("{{\n{}            return Err(orblock_end());\n        }}", b), Rt::Never)
                     }
                 };
-                match base {
-                    Some((rt, v)) if bt.is_none() || bt.as_ref() == Some(&rt) => {
-                        let code = format!(
-                            "match {} {{ V::{}({tv}) => {tv}, {tv} => match as_(&{}, {tv})? {{ Some({tv}) => from_v::<{}>({tv})?, None => {} }} }}",
-                            a, v, t, rt.rs(), body
-                        );
-                        (code, rt)
-                    }
-                    _ => {
-                        let body = match bt {
-                            Some(t) => coerce(body, &t, &Rt::Dyn),
-                            None => body,
-                        };
-                        (format!("match as_(&{}, {})? {{ Some({}) => {}, None => {} }}", t, a, tv, tv, body), Rt::Dyn)
-                    }
+                // `return` i blok nie dają wartości.
+                let gives = matches!(alt, Alt::Value(_));
+                let value = |t: &Rt| if gives { coerce(body.clone(), &bt, t) } else { body.clone() };
+                if !typed {
+                    let (t, a) = (self.ty(ty, cx), coerce(a, &at, &Rt::Dyn));
+                    return match base {
+                        Some((rt, v)) if !gives || bt == rt => {
+                            let code = format!(
+                                "match {} {{ V::{}({tv}) => {tv}, {tv} => match as_(&{}, {tv})? {{ Some({tv}) => from_v::<{}>({tv})?, None => {} }} }}",
+                                a, v, t, rt.rs(), body
+                            );
+                            (code, rt)
+                        }
+                        _ => (format!("match as_(&{}, {})? {{ Some({}) => {}, None => {} }}", t, a, tv, tv, value(&Rt::Dyn)), Rt::Dyn),
+                    };
                 }
+                let ok = self.check_fn(ty, &rt).map_or("true".into(), |k| self.k_ok(&k, &format!("&{}", tv)));
+                let to = join(&rt, &bt);
+                let got = coerce(tv.clone(), &rt, &to);
+                let code = match num {
+                    Some(n) => format!("match {} {{ Some({}) if {} => {}, _ => {} }}", n, tv, ok, got, value(&to)),
+                    None => format!("{{ let {} = {}; if {} {{ {} }} else {{ {} }} }}", tv, a, ok, got, value(&to)),
+                };
+                (code, to)
             }
             ExprKind::With { e: x, fields } => {
                 // Pole z innej zmiennej (`text: frame.text`) czytane dopiero przy przypisaniu: gdy
@@ -2356,7 +2375,11 @@ impl<'a> Gen<'a> {
             "+" => match (&at, &bt) {
                 // `tekst + ...`, gdy to ostatni odczyt zmiennej albo pola: dopisanie w jej buforze.
                 (Rt::Str, Rt::Str) if taken(l, &a) => {
-                    (format!("sadd({}, &[{}])", a, str_ref(r, &b)), Rt::Str)
+                    (format!("sone({}, {})", a, by_ref(&b)), Rt::Str)
+                }
+                (Rt::Str, Rt::Str) if a.starts_with("sone(") => {
+                    let (x, y) = a["sone(".len()..a.len() - 1].split_once(", ").unwrap();
+                    (format!("sadd({}, &[&**{}, {}])", x, y, str_ref(r, &b)), Rt::Str)
                 }
                 (Rt::Str, Rt::Str) if a.starts_with("sadd(") && a.ends_with("])") => {
                     (format!("{}, {}])", &a[..a.len() - 2], str_ref(r, &b)), Rt::Str)
@@ -2679,9 +2702,12 @@ impl<'a> Gen<'a> {
             cx.tmp = tmp;
             return None;
         }
-        let o = if ot.strs() { format!("({}).list()", o) } else { o };
         let same = matches!(body, LambdaBody::Expr(e) if matches!(&e.kind, ExprKind::Ident(n) if n == param));
-        let code = if same && matches!(**et, Rt::Int | Rt::Str) {
+        if same && ot.strs() {
+            return Some((format!("ssort({})", o), ot));
+        }
+        let o = if ot.strs() { format!("({}).list()", o) } else { o };
+        let code = if same && **et == Rt::Int {
             format!("lsort_same({})", o)
         } else {
             let f = cx.tmp();
@@ -2878,6 +2904,7 @@ impl<'a> Gen<'a> {
                     ("contains", [Rt::Str, Rt::Str]) => Some((format!("str_contains({}, {})", s(0), s(1)), Rt::Bool)),
                     ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
                     ("trim", [Rt::Str]) => Some((format!("trim_({})", by_ref(&c(0))), Rt::Str)),
+                    ("parse_int", [Rt::Str]) => Some((format!("parse_int_({})", s(0)), Rt::Dyn)),
                     ("split", [Rt::Str, Rt::Str]) => {
                         Some((format!("split_({}, {})", by_ref(&c(0)), s(1)), Rt::List(Box::new(Rt::Str))))
                     }

@@ -1,0 +1,121 @@
+fn ordered(text: String) -> List<String>
+  return sort_by(split(text, ","), x => x)
+
+// Pętla idzie po znakach sprzed zmiany napisu.
+fn spelled(text: String) -> String
+  var rest = text
+  var out = ""
+  for c in chars(rest)
+    rest = rest + c
+    out = out + c + "."
+  return out + "|" + rest
+
+fn every_second(text: String) -> String
+  cells = chars(text)
+  var out = ""
+  var i = 0
+  while i < len(cells)
+    out = out + at(cells, i)
+    i = i + 2
+  return out
+
+fn padded(text: String, width: Int, fill: String) -> String
+  return pad_left(text, width, fill)
+
+// Koniec wycinka to pole rekordu, potem suma.
+fn copied(cells: List<String>, span: Span) -> String
+  var out = ""
+  var i = span.from
+  while i < span.to
+    out = out + at(cells, i)
+    i = i + 1
+  out = out + "|"
+  i = span.from
+  while i < span.to + 1
+    out = out + at(cells, i)
+    i = i + 1
+  return out
+
+fn copied_each(text: String, starts: List<Int>) -> List<String>
+  cells = chars(text)
+  return starts.map(from => pair(cells, from, from + 2))
+
+fn pair(cells: List<String>, from: Int, to: Int) -> String
+  var out = ""
+  var i = from
+  while i < to
+    out = out + at(cells, i)
+    i = i + 1
+  return out
+
+fn signs(text: String) -> List<String>
+  cells = chars(text)
+  var out = []
+  var i = 0
+  while i < len(cells)
+    out = out + [sign_name(cells, i)]
+    i = i + 1
+  return out
+
+fn sign_name(cells: List<String>, i: Int) -> String
+  match at(cells, i)
+    "+" => return "plus"
+    "*" => return "gwiazdka"
+    "(" => return "nawias"
+    ")" => return "nawias"
+    _ =>
+      if at(cells, i) >= "a" && at(cells, i) <= "z"
+        return "litera"
+  return "inny"
+
+// Miejsca znaku zapytania.
+fn coded(text: String) -> List<Int>
+  cells = chars(text)
+  var out = []
+  var i = 0
+  while i < len(cells)
+    if at(cells, i) == char(63)
+      out = out + [i]
+    i = i + 1
+  return out
+
+fn held(marks: List<Mark>, sign: String) -> List<Bool>
+  return [
+    contains(marks, Mark(sign: sign, place: 1)),
+    contains(marks, Mark(sign: sign, place: 7)),
+    len(marks.filter(m => m.sign == sign)) > 0
+  ]
+
+fn picked(words: List<String>, least: Int) -> List<String>
+  long = words.filter(w => len(w) >= least)
+  return long + [join(long, "")]
+
+fn numbered(text: String) -> List<Int>
+  plain = parse_int(text) as Int or 5
+  positive = parse_int(text) as Int(α > 0) or 1
+  long = parse_int(text) as Int(len(to_string(α)) > 14) or 0
+  return [plain, positive, if_long(long), number_or(text)]
+
+fn if_long(n: Int) -> Int
+  if n > 0
+    return 1
+  return 0
+
+fn number_or(text: String) -> Int
+  match parse_int(text)
+    Int n => return n
+    _ => return 0 - 1
+
+// Warunek z błędem (dzielenie przez zero) to warunek niespełniony. Zamiennik może mieć inny typ.
+fn typed(text: String, xs: List<Int>, n: Int) -> List<String>
+  long = trim(text) as String(len(α) > 2) or "krótki"
+  many = xs as List<Int>(len(α) > 1) or []
+  small = n as Int(10 / α > 1) or "zero"
+  return [long, to_string(len(many)), to_string(small), fits(n), trim(text)]
+
+fn fits(n: Int) -> String
+  found = n as Int(10 / α > 1) or return "nie"
+  return "tak"
+
+fn first_fit(text: String, limit: Int) -> Int
+  return parse_int(text) as Int(α < limit) or 0 - 1
