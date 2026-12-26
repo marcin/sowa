@@ -417,3 +417,10 @@ fn w_petli(n: Int) -> String
 
 fn ile_w_stanie(s: Stan) -> Int
   return len(s.m) + len(s.xs)
+
+fn obce() -> String
+  a = Stan(m: put(empty_map(), "k", 1), xs: [2], n: 3)
+  b = Stan(m: empty_map(), xs: [], n: 0)
+  c = b with m: put(a.m, "c", len(a.m))
+  d = b with m: put(c.m, "d", (get(c.m, "k") as Int or 0) + len(c.m))
+  return to_string(d)

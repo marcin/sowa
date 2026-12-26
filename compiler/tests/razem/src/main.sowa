@@ -156,3 +156,7 @@ fn pola() -> String
 
 fn w_petli(n: Int) -> String
   example w_petli(3) == "[Stan(m: Map(), xs: [], n: 0), Stan(m: Map(\"0\": 1), xs: [1], n: 0), Stan(m: Map(\"0\": 1, \"1\": 1), xs: [1, 2], n: 2), Stan(m: Map(\"0\": 2, \"1\": 1), xs: [1, 2, 2], n: 4)]"
+
+// Pole cudzego rekordu przy ostatnim odczycie: klucz i wartość liczą się, zanim pole wyjdzie z rekordu.
+fn obce() -> String
+  example obce() == "Stan(m: Map(\"k\": 1, \"c\": 1, \"d\": 3), xs: [], n: 0)"
