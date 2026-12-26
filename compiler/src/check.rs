@@ -1387,7 +1387,9 @@ impl<'a> Ck<'a> {
                     self.cap_args(info.decl(), args, sc, e.line, f);
                     self.arg_types(info.decl(), args, sc, e.line, f);
                 } else if let Some((n, _)) = builtin_fn(name) {
-                    if args.len() != n {
+                    if args.iter().any(|a| a.name.is_some()) {
+                        self.err(&f.path, e.line, format!("{} bierze argumenty po kolei, bez nazw", name));
+                    } else if args.len() != n {
                         self.err(&f.path, e.line, format!("{} bierze {}, a dostaje {}", name, arguments(n), args.len()));
                     } else {
                         self.builtin_args(name, args, e.line, sc, f);
@@ -1443,8 +1445,14 @@ impl<'a> Ck<'a> {
                         }
                     }
                 }
-                if self.kind(obj, sc).as_deref() == Some("List") && !LIST_METHODS.contains(&name.as_str()) {
-                    self.err(&f.path, e.line, format!("lista nie ma metody {}; dostępne: {}", name, LIST_METHODS.join(", ")));
+                match self.kind(obj, sc).as_deref() {
+                    Some("List") if LIST_METHODS.contains(&name.as_str()) => {}
+                    Some(k) if builtin_fn(name).is_some() || self.env.fns.contains_key(name) => {
+                        self.err(&f.path, e.line, format!("{} nie ma metody {}; to funkcja: {}({})", k, name, name, if args.is_empty() { "x" } else { "x, …" }));
+                    }
+                    Some("List") => self.err(&f.path, e.line, format!("lista nie ma metody {}; dostępne: {}", name, LIST_METHODS.join(", "))),
+                    Some(k) => self.err(&f.path, e.line, format!("{} nie ma metody {}; metody mają tylko listy ({}) i uprawnienia", k, name, LIST_METHODS.join(", "))),
+                    None => {}
                 }
             }
             ExprKind::Field { obj, name } => {

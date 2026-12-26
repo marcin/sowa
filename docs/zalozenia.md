@@ -126,7 +126,7 @@ Reguły:
 - `nazwa = wartość` tworzy nową, niezmienną nazwę.
 - `var nazwa = wartość` tworzy zmienną, którą później można nadpisać przez `nazwa = ...`.
 - Nadpisanie nazwy bez `var` to błąd: „total jest niezmienne, użyj var”.
-- Nie ma przesłaniania nazw. Nie można ponownie użyć nazwy, która jest już w zasięgu, np. parametru. Trzeba wybrać nową, opisową nazwę (`clean = input.trim()`).
+- Nie ma przesłaniania nazw. Nie można ponownie użyć nazwy, która jest już w zasięgu, np. parametru. Trzeba wybrać nową, opisową nazwę (`clean = trim(input)`).
 - Nieużywana nazwa to błąd, więc literówki (`totl = total + 1`) wychodzą przy kompilacji.
 
 Najczęstszy przypadek, czyli stała, nie ma żadnego słowa kluczowego. `var` pojawia się rzadko i od razu mówi recenzentowi, że ta wartość się zmienia.

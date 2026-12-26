@@ -993,6 +993,32 @@ fn dobrze(s: String, files: Files, x: Float, i: Int) -> Int
 }
 
 #[test]
+fn metody_i_nazwane_argumenty_z_przyzwyczajenia() {
+    check(
+        "metody-nazwy",
+        r#"type Punkt
+  x: Int
+
+fn zle(s: String, m: Map<String, Int>, xs: List<Int>, p: Punkt, b: Bytes) -> String
+  a = s.trim() // błąd: String nie ma metody trim & trim(x)
+  c = m.get("a") // błąd: Map nie ma metody get & get(x, …)
+  d = xs.len() // błąd: List nie ma metody len & len(x)
+  e = xs.push(1) // błąd: lista nie ma metody push & map, filter, reverse
+  g = s.lines() // błąd: String nie ma metody lines & listy
+  h = p.norma() // błąd: Punkt nie ma metody norma & listy
+  i = b.to_hex() // błąd: Bytes nie ma metody to_hex & to_hex(x)
+  j = contains(sub: "a", s: s) // błąd: contains bierze argumenty po kolei, bez nazw
+  k = put(value: 1, map: m, key: "a") // błąd: put bierze argumenty po kolei, bez nazw
+  return to_string([a]) + to_string([c]) + to_string([d]) + to_string([e]) + to_string([g]) + to_string([h]) + to_string([i]) + to_string([j]) + to_string([k])
+
+fn dobrze(xs: List<Int>, p: Punkt) -> Int
+  ys = xs.map(x => x + p.x).filter(x => x > 0).reverse()
+  return len(ys) + p.x
+"#,
+    );
+}
+
+#[test]
 fn files_w_sowa_toml_potrzebuje_dir() {
     let main_impl = format!("{}  terminal.write(\"\")\n", MAIN);
     // Wiersze 9 i 13 sowa.toml to wpisy `files` w [resources] i [resources.test].
