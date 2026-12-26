@@ -1092,12 +1092,17 @@ impl<'a> Ck<'a> {
         if self.money.is_none() {
             return;
         }
-        let ts: Vec<_> = xs.iter().map(|x| if literal(x) { None } else { self.ty(x, sc) }).collect();
-        for (i, x) in xs.iter().enumerate() {
-            for (_, t) in ts.iter().enumerate().filter(|(j, _)| *j != i) {
-                if let Some(t) = t {
-                    self.want(x, t, sc);
-                }
+        // Lista bywa długa, a typów jest w niej kilka: każdy raz.
+        let mut ts: Vec<TypeExpr> = vec![];
+        let mut seen = HashSet::new();
+        for t in xs.iter().filter(|x| !literal(x)).filter_map(|x| self.ty(x, sc)).collect::<Vec<_>>() {
+            if seen.insert(t.to_string()) {
+                ts.push(t);
+            }
+        }
+        for x in xs {
+            for t in &ts {
+                self.want(x, t, sc);
             }
         }
     }
