@@ -283,6 +283,29 @@ fn bledne_wywolania_sowa() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Pomyłka w args albo input nie może po cichu dać testu z pustym wejściem.
+#[test]
+fn pola_terminal_w_sowa_toml() {
+    let dir = project("terminal", "pola");
+    let toml = std::fs::read_to_string(dir.join("sowa.toml")).unwrap();
+    let (real, test) = ("[resources]\nterminal = { type = \"Terminal\" }", "silent   = { type = \"Terminal\" }\nnumbers  = { type = \"Terminal\", input");
+    assert!(toml.contains(real) && toml.contains(test));
+    for (from, to, msg) in [
+        (test, "silent = { type = \"Terminal\", args = \"a\" }\nnumbers  = { type = \"Terminal\", input", "silent: args musi być listą tekstów"),
+        (test, "silent = { type = \"Terminal\", args = [\"a\", 1] }\nnumbers  = { type = \"Terminal\", input", "silent: args musi być listą tekstów"),
+        (test, "silent = { type = \"Terminal\", input = 3 }\nnumbers  = { type = \"Terminal\", input", "silent: input musi być tekstem"),
+        (test, "silent = { type = \"Terminal\", stdin = \"a\" }\nnumbers  = { type = \"Terminal\", input", "silent: stdin nie jest polem Terminal"),
+        (real, "[resources]\nterminal = { type = \"Terminal\", args = [\"a\"] }", "[resources] terminal: args działa tylko w [resources.test]"),
+        (real, "[resources]\nterminal = { type = \"Terminal\", input = \"a\" }", "[resources] terminal: input działa tylko w [resources.test]"),
+    ] {
+        std::fs::write(dir.join("sowa.toml"), toml.replace(from, to)).unwrap();
+        let o = sowa(&dir, &["check"], b"");
+        let all = o.text() + &o.stderr;
+        assert!(o.code == Some(1) && all.contains(msg) && all.contains("1 błąd"), "{}: {:?} {}", to, o.code, all);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // `--watch` przed `--` włącza śledzenie, a po nim jest argumentem programu.
 #[test]
 fn watch_przekazuje_argumenty() {

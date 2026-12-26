@@ -5,6 +5,7 @@ use crate::ast::*;
 use crate::codegen::is_cap;
 use crate::env::*;
 use crate::project::{MdFile, Project};
+use crate::toml::Value;
 use std::collections::{BTreeMap, HashSet};
 
 pub fn resource_names(p: &Project, section: &str) -> Vec<String> {
@@ -422,6 +423,28 @@ impl<'a> Ck<'a> {
             if !res.contains(t) {
                 let line = self.p.toml["resources.test"].iter().find(|e| &e.key == t).unwrap().line;
                 self.err("sowa.toml", line, format!("[resources.test] {}: nie ma go w [resources]", t));
+            }
+        }
+        // args i input zastępują wiersz poleceń i wejście programu, więc mają sens tylko w testach.
+        for sec in ["resources", "resources.test"] {
+            for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
+                let Value::Table(fields) = &e.value else { continue };
+                if e.value.str("type") != Some("Terminal") {
+                    continue;
+                }
+                for (k, v) in fields {
+                    let msg = match (k.as_str(), v) {
+                        ("type", _) => continue,
+                        ("args", _) if sec == "resources" => "działa tylko w [resources.test]; program dostaje argumenty z wiersza poleceń: sowa run -- ARGUMENTY",
+                        ("input", _) if sec == "resources" => "działa tylko w [resources.test]; program czyta standardowe wejście",
+                        ("args", Value::List(xs)) if xs.iter().all(|x| matches!(x, Value::Str(_))) => continue,
+                        ("args", _) => "musi być listą tekstów, np. [\"dane.txt\", \"5\"]",
+                        ("input", Value::Str(_)) => continue,
+                        ("input", _) => "musi być tekstem, np. \"raz\\ndwa\"",
+                        _ => "nie jest polem Terminal (są args i input)",
+                    };
+                    self.err("sowa.toml", e.line, format!("[{}] {}: {} {}", sec, e.key, k, msg));
+                }
             }
         }
         // Atrapy HTTP: czysta funkcja (HttpRequest) -> HttpResponse, pod opieką CODEOWNERS.
