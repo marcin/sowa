@@ -91,7 +91,7 @@ fn program_daje_to_samo_co_przez_rustc() {
     err(&["copy"], b"a\n\xc5\nb\n", "1:a|\n", &format!("terminal.lines: wiersz 2 {}", hint));
 
     // Tekst, bajty i wyjście błędów na przemian.
-    check(&dir, &exe, &["mix"], b"", 0, "a\u{0}\nbżc\nd".replace('\u{0}', "\u{1}\u{0}").as_bytes().iter().map(|b| if *b == 1 { 255 } else { *b }).collect::<Vec<u8>>().as_slice(), "błąd 1\nbłąd 2");
+    check(&dir, &exe, &["mix"], b"", 0, &[b"a\xff\0\nb", "żc\nd".as_bytes()].concat(), "błąd 1\nbłąd 2");
     let mut many = vec![];
     for i in 0..20000 {
         many.extend(format!("{},", i).bytes());
@@ -171,6 +171,38 @@ fn expect(out: std::process::ChildStdout, want: &str) -> std::process::ChildStdo
 }
 
 // Rozmowa z programem: odpowiedź na wiersz przychodzi, zanim pojawi się następny.
+// Projekt wiersze/: pętla czytająca plik po jednym wierszu daje to samo co pętla po gotowej liście
+// (zagnieżdżona, z return, try, match, w lambdzie, z plikiem zmienianym i usuwanym w środku).
+#[test]
+fn petla_po_wierszach_daje_to_samo_co_po_liscie() {
+    let dir = project("wiersze", "petla");
+    for (name, text) in [
+        ("a.txt", "a\nbb\nccc\na\n".as_bytes()),
+        ("b.txt", "a\r\nzażółć\n\nstop\nb".as_bytes()),
+        ("pusty.txt", b""),
+        ("zly.txt", b"x\ny\n\xff\nz\n"),
+    ] {
+        std::fs::create_dir_all(dir.join("dane")).unwrap();
+        std::fs::write(dir.join("dane").join(name), text).unwrap();
+    }
+    let o = sowa(&dir, &["build"], b"");
+    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    let exe = dir.join(".sowa/app_rs");
+    let names = ["a.txt", "b.txt", "pusty.txt", "nie-ma.txt", "../x"];
+    let [vm, rs] = both(&dir, &exe, &names).map(|c| run(c, b""));
+    same("wiersze", &vm, &rs);
+    assert_eq!((vm.code, vm.stderr.as_str()), (Some(0), ""));
+    let text = vm.text();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2 * names.len(), "{}", text);
+    for (pair, name) in lines.chunks(2).zip(names) {
+        assert_eq!(pair[0], pair[1], "{}: pętla po wierszach i po liście", name);
+    }
+    assert!(lines[0].starts_with("[1,2,3,1] ; 6 ; [\"1abbccca\",\"2abbccca\"] ; "), "{}", lines[0]);
+    check(&dir, &exe, &["zly.txt"], b"", 1, b"", "błąd programu: files.lines(zly.txt): wiersz 3 nie jest tekstem UTF-8 (surowe bajty daje read_bytes)\n");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn petla_po_wierszach_nie_czeka_na_koniec_wejscia() {
     let (dir, exe) = built("rozmowa");
