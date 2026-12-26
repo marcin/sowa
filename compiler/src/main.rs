@@ -325,7 +325,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     }
     if let Some(rustc) = rustc {
         let mut g = codegen_rs::Gen::new(&env);
-        let exe = if cmd == "test" {
+        let (exe, lock) = if cmd == "test" {
             rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort, rustc)?
         } else {
             check_fakes(&proj, fakes)?;
@@ -335,11 +335,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             println!("{}: zapisano {}", proj.name, exe.display());
             return Ok(ExitCode::SUCCESS);
         }
-        let status = Command::new(&exe)
-            .args(&o.prog)
-            .current_dir(&root)
-            .status()
-            .map_err(|e| format!("{}: {}", exe.display(), e))?;
+        let failed = |e| format!("{}: {}", exe.display(), e);
+        let mut program = Command::new(&exe).args(&o.prog).current_dir(&root).spawn().map_err(failed)?;
+        drop(lock);
+        let status = program.wait().map_err(failed)?;
         // Bez tego program przerwany przez system (np. brak pamięci) kończyłby się bez słowa.
         if let Some(n) = std::os::unix::process::ExitStatusExt::signal(&status) {
             return Err(format!("{}: system przerwał program sygnałem {}", exe.display(), n));

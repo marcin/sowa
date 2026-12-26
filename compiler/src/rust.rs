@@ -58,6 +58,8 @@ use std::rc::Rc;
 ";
 const ALLOW: &str = "#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]";
 
+pub type Lock = std::io::Result<std::fs::File>;
+
 // Znaleziony rustc i jego wersja. `rustc -vV` trwa kilkanaście ms, więc działa w osobnym wątku, gdy
 // `sowa` sprawdza projekt i generuje kod.
 pub struct Rustc(JoinHandle<Result<(PathBuf, String), String>>);
@@ -111,8 +113,9 @@ fn imports(code: &str, all: &HashMap<&str, bool>) -> String {
     used.into_iter().collect::<Vec<_>>().join(", ")
 }
 
-// Kompiluje program do .sowa/<name>, tylko gdy kod, runtime, flagi albo rustc się zmieniły.
-pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc: Rustc) -> Result<PathBuf, String> {
+// Kompiluje program do .sowa/<name>, tylko gdy kod, runtime, flagi albo rustc się zmieniły. Oddaje też
+// blokadę: dopóki istnieje, drugie `sowa` nie podmieni programu, którego to jeszcze nie uruchomiło.
+pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc: Rustc) -> Result<(PathBuf, Lock), String> {
     let (rustc, ver) = rustc.0.join().map_err(|_| "rustc -vV: przerwane")??;
     let mut flags = FLAGS.to_vec();
     // Rodzaj runtime z rtlib::KINDS zależy od zasobów programu.
@@ -162,7 +165,7 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc
     let changed: Vec<&(String, String)> =
         files.iter().filter(|(f, text)| !std::fs::read(dir.join(f)).is_ok_and(|old| old == text.as_bytes())).collect();
     if exe.is_file() && changed.is_empty() {
-        return Ok(exe);
+        return Ok((exe, lock));
     }
     let _ = std::fs::remove_file(&exe);
     runtime_lib(out_dir, &lib, kind, &rustc, &ver)?;
@@ -193,7 +196,7 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc
         }
     }
     rename(&dir.join("out"), &exe)?;
-    Ok(exe)
+    Ok((exe, lock))
 }
 
 // Nazwa pliku modułu. Wielka litera dostaje `+`, bo system plików może nie odróżniać wielkości liter.
