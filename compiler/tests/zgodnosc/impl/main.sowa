@@ -266,3 +266,57 @@ fn swap(o: Order) -> List<Order>
   first = o with note: o.note + "1"
   second = first with note: first.note + "2", total: first.total + 1
   return [second, first, o]
+
+fn ratio(x: Ratio) -> Int
+  return 10 / x
+
+fn span(lo: Int, hi: Int(α > lo), mid: Int(α >= lo && α <= hi)) -> Int(α > 0)
+  return hi - lo + 0 * mid
+
+fn after(cells: List<String>, start: Int(α >= 0)) -> Int(α > start)
+  return start + 1
+
+// Indeks z wyniku o warunku zależnym od parametru.
+fn walk_cells(text: String) -> List<String>
+  cells = chars(text)
+  var out = []
+  var i = 0
+  while i < len(cells)
+    out = out + [at(cells, i)]
+    i = after(cells, i)
+  return out
+
+// Przypisanie w lambdzie zmienia tylko jej kopię.
+fn outside(xs: List<Int>) -> String
+  var last = "a"
+  ys = xs.map(x =>
+    last = "b"
+    return x + 1
+  )
+  return last + to_string(len(ys) * 2)
+
+fn depth(n: Int(α >= 0)) -> Int
+  if n == 0
+    return 0
+  return 1 + depth(n - 1)
+
+// Pole wariantu i rekordu odczytane przez wiązanie z match.
+fn payload(answers: List<Answer>) -> Int
+  var sum = 0
+  for answer in answers
+    match found(answer)
+      Answer a => sum = sum + a.id
+      Circle c => sum = sum + c.radius
+      _ => sum = 0
+    match shape(answer.id)
+      Circle c => sum = sum + c.radius
+      _ => sum = 0
+  return sum
+
+fn found(answer: Answer) -> Answer | Shape
+  if answer.id > 2
+    return answer
+  return Circle(radius: 1)
+
+fn shape(n: Int) -> Shape
+  return Circle(radius: n - 2)

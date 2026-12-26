@@ -179,6 +179,8 @@ struct Cx {
     // Typy zmiennych z poprzedniego przebiegu i typy widziane w tym.
     hints: HashMap<usize, Rt>,
     seen: HashMap<usize, Rt>,
+    // Zmienne typu V, o których wiadomo, jaki rekord albo wariant trzymają: `Wariant x => ...` i parametr `x: Wariant`.
+    named: HashMap<String, String>,
 }
 
 impl Cx {
@@ -196,6 +198,7 @@ impl Cx {
             file: file.to_string(),
             hints: HashMap::new(),
             seen: HashMap::new(),
+            named: HashMap::new(),
         }
     }
     fn has(&self, n: &str) -> bool {
@@ -206,6 +209,7 @@ impl Cx {
     }
     fn declare(&mut self, n: &str, rt: Rt, key: usize) {
         self.scopes.last_mut().unwrap().insert(n.to_string(), (rt, key));
+        self.named.remove(n);
     }
     fn observe(&mut self, key: usize, rt: &Rt) {
         if key == 0 || key == REF {
@@ -458,6 +462,16 @@ impl<'a> Gen<'a> {
         self.recs.get(rec)?.iter().find(|(n, _, _)| n == f).map(|(_, te, rt)| (rt.clone(), *te))
     }
 
+    // Pole typu Int, Bool albo String w rekordzie albo wariancie o tej nazwie.
+    fn plain_field(&self, ty: &str, f: &str) -> Option<Rt> {
+        let t = match self.field_rt(ty, f) {
+            Some((t, _)) => t,
+            None if self.env.is_type(ty) => return None,
+            None => self.rt_of(&self.env.variants.get(ty)?.fields?.iter().find(|x| x.name == f)?.ty),
+        };
+        matches!(t, Rt::Int | Rt::Bool | Rt::Str).then_some(t)
+    }
+
     // Rekordy, sygnatury funkcji i funkcje używane jako fake (te zostają dynamiczne: fn(V) -> R).
     fn prepare(&mut self, project: &Project) {
         let env = self.env;
@@ -636,7 +650,7 @@ impl<'a> Gen<'a> {
             return match self.check_fn(te, to) {
                 None => c,
                 Some(k) => format!(
-                    "{{ let ck = {}; if !{}(&ck)? {{ return Err(fail_conform(to_v(ck), &{}, &{})); }} ck }}",
+                    "{{ let ck = {}; if !matches!({}(&ck), Ok(true)) {{ return Err(fail_conform(to_v(ck), &{}, &{})); }} ck }}",
                     c, k, t, wh
                 ),
             };
@@ -817,6 +831,9 @@ impl<'a> Gen<'a> {
                 let mut o = String::new();
                 for ((p, rt), b) in d.params.iter().zip(&prm).zip(&brw) {
                     cx.declare(&p.name, rt.clone(), if *b { REF } else { 0 });
+                    if let (Rt::Dyn, TypeExpr::Name { name: t, cond: None, .. }) = (rt, &p.ty) {
+                        cx.named.insert(p.name.clone(), t.clone());
+                    }
                     let wh = format!("Wh::S({})", q(&format!("{}: parametr {}", name, p.name)));
                     if rt.dynamic() {
                         let t = g.ty(&p.ty, cx);
@@ -825,7 +842,7 @@ impl<'a> Gen<'a> {
                         let t = g.ty_static(&p.ty);
                         writeln!(
                             o,
-                            "    if !{}(&{})? {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}",
+                            "    if !matches!({}(&{}), Ok(true)) {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}",
                             k,
                             v(&p.name),
                             v(&p.name),
@@ -895,10 +912,13 @@ impl<'a> Gen<'a> {
                     let ps: Vec<&Param> = d.params.iter().filter(|p| !crate::codegen::is_cap(&p.ty)).collect();
                     let mut gens = vec![];
                     let mut cx = Cx::new(&f.path, Ret::Test);
-                    for p in &ps {
-                        cx.declare(&p.name, Rt::Dyn, 0);
+                    // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
+                    let mut seen = String::new();
+                    for (i, p) in ps.iter().enumerate() {
                         let t = self.ty(&p.ty, &mut cx);
-                        gens.push(format!("({}, {})", q(&p.name), t));
+                        gens.push(format!("{} => {{ {}Some(({}, {})) }}", i, seen, q(&p.name), t));
+                        cx.declare(&p.name, Rt::Dyn, 0);
+                        let _ = write!(seen, "let {} = p[{}].clone(); ", v(&p.name), i);
                     }
                     let stmts = vec![Stmt::Expr {
                         expr: pr.expr.clone(),
@@ -906,7 +926,7 @@ impl<'a> Gen<'a> {
                     }];
                     n += 1;
                     let body = self.test_fn(&f.path, &stmts, test_res, &ps);
-                    writeln!(out, "fn g_{}() -> Vec<(&'static str, T)> {{ vec![{}] }}", n, gens.join(", ")).unwrap();
+                    writeln!(out, "fn g_{}(i: usize, p: &[V]) -> Option<(&'static str, T)> {{ match i {{ {}, _ => None }} }}", n, gens.join(", ")).unwrap();
                     writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
                     tests.push(format!(
                         "Test {{ kind: \"property\", fname: {}, file: {}, line: {}, src: {}, gens: Some(&g_{}), run: &t_{} }}",
@@ -938,7 +958,7 @@ impl<'a> Gen<'a> {
         }
         writeln!(out, "fn tests() -> Vec<Test> {{\n    vec![\n        {}\n    ]\n}}\n", tests.join(",\n        ")).unwrap();
         out.push_str(&spec_rs(project, "resources.test", &[]));
-        out.push_str("\nfn main() {\n    init_types();\n    run_tests(tests(), spec());\n}\n\n// ---- stałe ----\n");
+        out.push_str("\nfn main() {\n    on_stack(|| {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n\n// ---- stałe ----\n");
         out.push_str(&self.consts);
         out
     }
@@ -955,7 +975,7 @@ impl<'a> Gen<'a> {
         out.push_str(&spec_rs(project, "resources", fakes));
         writeln!(
             out,
-            "\nfn main() {{\n    init_types();\n    run_main(&|r| f_main({}).map(to_v), spec());\n}}\n\n// ---- stałe ----",
+            "\nfn main() {{\n    on_stack(|| {{\n        init_types();\n        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}\n\n// ---- stałe ----",
             args.join(", ")
         )
         .unwrap();
@@ -1161,6 +1181,11 @@ impl<'a> Gen<'a> {
                         writeln!(out, "{}        let mut {} = {}.clone();", pad, v(n), acc).unwrap();
                         cx.declare(n, Rt::Dyn, 0);
                     }
+                    for p in &arm.pats {
+                        if let Pat::Name { name, bind: Some(b) } = p {
+                            cx.named.insert(b.clone(), name.clone());
+                        }
+                    }
                     self.block(&arm.body, cx, out, ind + 2);
                     cx.scopes.pop();
                     writeln!(out, "{}    }}", pad).unwrap();
@@ -1194,6 +1219,8 @@ impl<'a> Gen<'a> {
             Pat::Name { name, bind } => {
                 if self.env.variants.contains_key(name) && !self.env.is_type(name) {
                     conds.push(format!("isv(&{}, {})", acc, q(name)));
+                } else if self.recs.contains_key(name) {
+                    conds.push(format!("isrec(&{}, {})", acc, q(name)));
                 } else if self.env.is_type(name) {
                     let t = self.ty(
                         &TypeExpr::Name {
@@ -1403,7 +1430,12 @@ impl<'a> Gen<'a> {
                             }
                         }
                         if rt.dynamic() {
-                            return (format!("field_ref(&{}, {})?", v(n), q(name)), Rt::Dyn);
+                            let c = format!("field_ref(&{}, {})?", v(n), q(name));
+                            // Typ pola sprawdziło już tworzenie wartości, więc liczniki i teksty z niej nie zostają V.
+                            return match cx.named.get(n).and_then(|t| self.plain_field(t, name)) {
+                                Some(t) => (format!("from_v::<{}>({})?", t.rs(), c), t),
+                                None => (c, Rt::Dyn),
+                            };
                         }
                     }
                 }
@@ -1669,6 +1701,10 @@ impl<'a> Gen<'a> {
         };
         (cx.ret, cx.ret_rt, cx.ret_te, cx.rets, cx.keep) = saved;
         cx.scopes.pop();
+        // Zmienna tylko przypisana też jest kopią: bez tego domknięcie zabrałoby oryginał.
+        if let Some(c) = cx.caps.last_mut() {
+            c.extend(set.iter().filter(|n| outer.contains(*n)).cloned());
+        }
         let caps = cx.pop_caps();
         // Klon na wejściu, żeby `var` z otoczenia dało się zmienić w lambdzie (jak kopia).
         let inner: String =
@@ -1989,7 +2025,22 @@ impl<'a> Gen<'a> {
                 };
                 a.push(if brw.get(k) == Some(&true) { ref_arg(&arg) } else { arg });
             }
-            return (wrap(pre, format!("f_{}({})?", ident(name), a.join(", "))), ret);
+            let call = format!("f_{}({})?", ident(name), a.join(", "));
+            // Warunek wyniku zależny od parametrów sprawdziła już funkcja, więc dalej to zwykły Int, Bool albo String.
+            if ret == Rt::Dyn {
+                if let Some(TypeExpr::Name { name: n, args, cond: Some(_), .. }) = &d.ret {
+                    let base = match n.as_str() {
+                        "Int" => Some(Rt::Int),
+                        "Bool" => Some(Rt::Bool),
+                        "String" => Some(Rt::Str),
+                        _ => None,
+                    };
+                    if let (Some(b), true) = (base, args.is_empty()) {
+                        return (wrap(pre, format!("from_v::<{}>({})?", b.rs(), call)), b);
+                    }
+                }
+            }
+            return (wrap(pre, call), ret);
         }
         if let Some(fs) = self.recs.get(name).cloned() {
             let exact = args.len() == fs.len()
@@ -2030,6 +2081,10 @@ impl<'a> Gen<'a> {
                     ("len", [Rt::List(_)]) => Some((format!("(({}).len() as i64)", by_ref(&c(0))), Rt::Int)),
                     ("at", [Rt::List(t), Rt::Int]) if !t.dynamic() => {
                         Some((format!("at_({}, {})?", by_ref(&c(0)), c(1)), (**t).clone()))
+                    }
+                    // Bez tego sam odczyt zamieniałby całą listę na V.
+                    ("at", [Rt::List(t), Rt::Dyn]) if !t.dynamic() => {
+                        Some((format!("at_({}, from_v::<i64>({})?)?", by_ref(&c(0)), c(1)), (**t).clone()))
                     }
                     ("join", [Rt::List(t), Rt::Str]) if **t == Rt::Str => {
                         Some((format!("join_({}, {})", by_ref(&c(0)), s(1)), Rt::Str))

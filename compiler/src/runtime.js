@@ -1203,6 +1203,22 @@ function $explain(e) {
   return `błąd: ${e && e.stack ? e.stack : e}`;
 }
 
+// Wartości parametrów jednego przypadku. Dla `hi: Int(α > lo)` pechowe lo może nie zostawić miejsca
+// na hi, więc wtedy losujemy od pierwszego parametru.
+function $gen_case(gens, g, vals) {
+  let tries = 0;
+  for (let i = 0; i < gens.length; i++) {
+    const [n, type] = gens[i];
+    try {
+      vals[n] = $gen(type(vals), g);
+    } catch (e) {
+      if (i === 0 || tries++ >= 20) throw e;
+      for (const k in vals) delete vals[k];
+      i = -1;
+    }
+  }
+}
+
 async function $run_tests(tests, spec, quiet) {
   const passed = { example: 0, property: 0, doc: 0 };
   const failed = [];
@@ -1215,7 +1231,7 @@ async function $run_tests(tests, spec, quiet) {
         let vals;
         try {
           vals = {};
-          for (const [n, d] of t.gens()) vals[n] = $gen(d, g);
+          $gen_case(t.gens, g, vals);
           await t.run($test_res(spec), vals);
         } catch (e) {
           ok = false;

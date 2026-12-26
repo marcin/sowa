@@ -257,12 +257,17 @@ impl<'a> Gen<'a> {
                 for pr in &d.properties {
                     let mut cx = Cx::new(&f.path, Ret::Plain);
                     let mut gens = vec![];
+                    // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
+                    let mut names: Vec<String> = vec![];
                     for p in &d.params {
                         if is_cap(&p.ty) {
                             continue;
                         }
+                        let t = self.ty(&p.ty, &mut cx);
+                        let seen: String = names.iter().map(|n| format!("const {} = $p[{}]; ", v(n), js_str(n))).collect();
+                        gens.push(format!("[{}, ($p) => {{ {}return {}; }}]", js_str(&p.name), seen, t));
                         cx.declare(&p.name);
-                        gens.push(format!("[{}, {}]", js_str(&p.name), self.ty(&p.ty, &mut cx)));
+                        names.push(p.name.clone());
                     }
                     let stmts = vec![Stmt::Expr {
                         expr: pr.expr.clone(),
@@ -271,7 +276,7 @@ impl<'a> Gen<'a> {
                     let body = self.test_body(&stmts, &mut cx, test_res);
                     writeln!(
                         out,
-                        "$TESTS.push({{kind: \"property\", fn: {}, file: {}, line: {}, src: {}, gens: () => [{}], run: async ($R, $p) => {{\n{}{}}}}});",
+                        "$TESTS.push({{kind: \"property\", fn: {}, file: {}, line: {}, src: {}, gens: [{}], run: async ($R, $p) => {{\n{}{}}}}});",
                         js_str(name),
                         js_str(&f.path),
                         pr.line,
