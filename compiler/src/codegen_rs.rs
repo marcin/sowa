@@ -26,6 +26,7 @@ use std::fmt::Write;
 use std::hash::{Hash, Hasher};
 
 mod unions;
+use unions::outer_cond;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ret {
@@ -572,17 +573,6 @@ fn fallible(code: &str) -> bool {
     code.contains('?') || code.contains("return ")
 }
 
-// Typ bez warunku i warunek, który odwołuje się do parametrów funkcji: `Int(α > lo)`. Sprawdza go sama
-// funkcja na wartości z typem, a nie typ w runtime.
-fn outer_cond(t: &TypeExpr) -> Option<(TypeExpr, &Cond)> {
-    let TypeExpr::Name { name, args, cond: Some(c), line, .. } = t else { return None };
-    if simple(&c.expr, &c.param) {
-        return None;
-    }
-    let base = TypeExpr::Name { name: name.clone(), args: args.clone(), cond: None, fields: None, line: *line };
-    Some((base, c))
-}
-
 impl<'a> Gen<'a> {
     pub fn new(env: &'a Env<'a>) -> Gen<'a> {
         Gen {
@@ -688,14 +678,6 @@ impl<'a> Gen<'a> {
                 Some((TypeDecl { body: TypeBody::Rhs(terms), .. }, _)) => self.union_rt(terms, depth),
                 _ => Rt::Dyn,
             },
-        }
-    }
-
-    // Typ parametru albo wyniku funkcji.
-    fn sig_rt(&self, t: &TypeExpr) -> Rt {
-        match outer_cond(t).map(|(base, _)| self.rt_of(&base)) {
-            Some(rt) if !rt.dynamic() => rt,
-            _ => self.rt_of(t),
         }
     }
 
@@ -954,7 +936,7 @@ impl<'a> Gen<'a> {
     // Funkcja r_nazwa sprawdza warunek wyniku, który czyta parametry. Zwraca jej nazwę, dalsze argumenty i kod.
     fn ret_check(&mut self, name: &str, path: &str, d: &FnDecl, prm: &[Rt], brw: &[bool], ret: &Rt) -> Option<((String, String), String)> {
         let r = d.ret.as_ref().filter(|_| !ret.dynamic())?;
-        let (_, c) = outer_cond(r)?;
+        let (_, conds) = outer_cond(r)?;
         let used = type_names(r);
         let mut cx = Cx::new(path, Ret::Plain);
         let (mut decl, mut args) = (String::new(), String::new());
@@ -968,7 +950,7 @@ impl<'a> Gen<'a> {
             let _ = write!(decl, ", {}: {}{}", n, amp, rt.rs());
             let _ = write!(args, ", {}{}", if *b { "" } else { amp }, n);
         }
-        let ok = self.cond_ok(c, ret, "&x", &mut cx);
+        let ok = self.outer_ok(&conds, ret, "&x", &mut cx);
         let t = self.ty(r, &mut cx);
         let f = format!("r_{}", ident(name));
         let wh = q(&format!("{}: wynik", name));
@@ -1223,8 +1205,8 @@ impl<'a> Gen<'a> {
                             let ok = g.k_ok(&k, &at);
                             writeln!(o, "    if !{} {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}", ok, n, t, wh).unwrap();
                         }
-                        if let Some((_, c)) = &outer {
-                            let ok = g.cond_ok(c, rt, &at, cx);
+                        if let Some((_, conds)) = &outer {
+                            let ok = g.outer_ok(conds, rt, &at, cx);
                             let t = g.ty(&p.ty, cx);
                             writeln!(o, "    if !{} {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}", ok, n, t, wh).unwrap();
                         }
@@ -1562,7 +1544,7 @@ impl<'a> Gen<'a> {
                 writeln!(out, "{}}}", pad).unwrap();
             }
             Stmt::Match { subjects, arms, line } => {
-                let mut subs = vec![];
+                let (mut subs, mut codes) = (vec![], vec![]);
                 writeln!(out, "{}{{", pad).unwrap();
                 let text = matches!(&subjects[..], [_])
                     && arms.iter().all(|a| matches!(&a.pats[..], [Pat::Str(_)] | [Pat::Wild]));
@@ -1578,8 +1560,14 @@ impl<'a> Gen<'a> {
                         writeln!(out, "{}}}", pad).unwrap();
                         return;
                     }
-                    let e = coerce(e, &et, &Rt::Dyn);
-                    writeln!(out, "{}    let {} = {};", pad, t, e).unwrap();
+                    codes.push((t, e, et));
+                }
+                if subjects.len() > 1 && self.match_many(subjects, &codes, arms, *line, cx, out, ind + 1) {
+                    writeln!(out, "{}}}", pad).unwrap();
+                    return;
+                }
+                for (t, e, et) in codes {
+                    writeln!(out, "{}    let {} = {};", pad, t, coerce(e, &et, &Rt::Dyn)).unwrap();
                     subs.push(t);
                 }
                 let table = str_table(arms);

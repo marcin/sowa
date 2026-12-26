@@ -163,6 +163,21 @@ pub(super) fn enums_rs(out: &mut String) {
     }
 }
 
+// Typ bez warunków, które czytają parametry funkcji (`Int(α > start) | NoMatch`), i te warunki razem ze
+// swoim składnikiem. Sprawdza je sama funkcja na wartości z typem, a nie typ w runtime.
+pub(super) fn outer_cond(t: &TypeExpr) -> Option<(TypeExpr, Vec<(TypeExpr, &Cond)>)> {
+    let one = |t| match t {
+        &TypeExpr::Name { ref name, ref args, cond: Some(ref c), line, .. } if !simple(&c.expr, &c.param) => {
+            Some((TypeExpr::Name { name: name.clone(), args: args.clone(), cond: None, fields: None, line }, &**c))
+        }
+        _ => None,
+    };
+    let TypeExpr::Union(xs) = t else { return one(t).map(|(b, c)| (b.clone(), vec![(b, c)])) };
+    let conds: Vec<_> = xs.iter().filter_map(one).collect();
+    let base = xs.iter().map(|x| one(x).map_or_else(|| x.clone(), |(b, _)| b)).collect();
+    (!conds.is_empty()).then_some((TypeExpr::Union(base), conds))
+}
+
 // Warunek w typie albo w typie, na który wskazuje nazwa (bez pól rekordów i wariantów: te sprawdza konstruktor).
 fn has_cond(env: &Env, t: &TypeExpr, depth: usize) -> bool {
     match t {
@@ -199,6 +214,31 @@ impl<'a> Gen<'a> {
             return Rt::Dyn;
         }
         of(atoms.into_iter()).filter(|t| t.atoms().is_some_and(|a| a.iter().all(|x| !x.dynamic()))).unwrap_or(Rt::Dyn)
+    }
+
+    // Typ parametru albo wyniku funkcji. Składnik unii z warunkiem na parametrach musi być jedynym tego typu.
+    pub(super) fn sig_rt(&self, t: &TypeExpr) -> Rt {
+        let Some((base, conds)) = outer_cond(t) else { return self.rt_of(t) };
+        let only = |b: &TypeExpr| {
+            let a = self.rt_of(b);
+            let TypeExpr::Union(xs) = &base else { return true };
+            !matches!(a, Rt::Uni(_)) && xs.iter().filter(|x| self.rt_of(x).atoms().is_some_and(|s| s.contains(&a))).count() == 1
+        };
+        let rt = self.rt_of(&base);
+        if !rt.dynamic() && conds.iter().all(|(b, _)| only(b)) { rt } else { self.rt_of(t) }
+    }
+
+    // Warunki z outer_cond na wartości typu rt, do której x jest referencją.
+    pub(super) fn outer_ok(&mut self, conds: &[(TypeExpr, &Cond)], rt: &Rt, x: &str, cx: &mut Cx) -> String {
+        if !matches!(rt, Rt::Uni(_)) {
+            return self.cond_ok(conds[0].1, rt, x, cx);
+        }
+        let mut arms = String::new();
+        for (b, c) in conds {
+            let a = self.rt_of(b);
+            let _ = write!(arms, "{}::{}(x) => {}, ", rt.rs(), arm(&a), self.cond_ok(c, &a, "x", cx));
+        }
+        format!("match {} {{ {}_ => true }}", x, arms)
     }
 
     // Warunki składników unii: wartość pasuje, gdy przejdzie sprawdzenie któregoś składnika o jej typie.
@@ -289,13 +329,7 @@ impl<'a> Gen<'a> {
             }
         }
         let pad = "    ".repeat(ind);
-        // Zmienna, której gałęzie nie zmieniają ani nie przenoszą, jest czytana przez referencję.
-        let names = expr_names(sub);
-        let mut set = HashSet::new();
-        for a in arms {
-            assigned(&a.body, &mut set);
-        }
-        let kept = names.iter().all(|n| !set.contains(n) && !arms.iter().any(|a| taken_any(&a.body, n, &self.moves)));
+        let kept = self.kept(sub, arms.iter().filter(|a| !matches!(a.pats[0], Pat::Wild | Pat::Name { bind: None, .. })));
         let place = Some(ref_arg(e)).filter(|p| kept && (clone_path(e).is_some() || p.starts_with("at_ref(")));
         match &place {
             Some(p) => writeln!(out, "{}match {} {{", pad, p).unwrap(),
@@ -351,6 +385,88 @@ impl<'a> Gen<'a> {
         if !left.is_empty() {
             let own = if place.is_some() { ".clone()" } else { "" };
             writeln!(out, "{}    t => return Err(nomatch(vec![to_v(t{})], {}, {})),", pad, own, q(&cx.file), line).unwrap();
+        }
+        writeln!(out, "{}}}", pad).unwrap();
+        true
+    }
+
+    // Czy `match` może czytać wartość przez referencję: gałęzie, które nadają nazwę jej części, nie zmieniają
+    // ani nie przenoszą zmiennych, z których ona pochodzi.
+    fn kept<'x>(&self, sub: &Expr, mut arms: impl Iterator<Item = &'x Arm>) -> bool {
+        let names = expr_names(sub);
+        arms.all(|a| {
+            let mut set = HashSet::new();
+            assigned(&a.body, &mut set);
+            names.iter().all(|n| !set.contains(n) && !taken_any(&a.body, n, &self.moves))
+        })
+    }
+
+    // `match` na kilku wartościach: jedno `match` Rusta na krotce referencji. false, gdy trzeba iść przez V.
+    pub(super) fn match_many(&mut self, subjects: &[Expr], codes: &[(String, String, Rt)], arms: &[Arm], line: usize, cx: &mut Cx, out: &mut String, ind: usize) -> bool {
+        type Cell<'p> = Option<(Vec<Rt>, Option<&'p String>)>;
+        let mut plan: Vec<(&Arm, Vec<Cell>)> = vec![];
+        let mut open = true;
+        for a in arms {
+            let all_wild = matches!(&a.pats[..], [Pat::Wild]);
+            let mut row: Vec<Cell> = vec![None; codes.len()];
+            for (cell, (p, (_, _, et))) in row.iter_mut().zip(a.pats.iter().zip(codes)).filter(|_| !all_wild) {
+                match p {
+                    Pat::Wild => {}
+                    Pat::Name { name, bind } if matches!(et, Rt::Rec(_) | Rt::Uni(_)) => {
+                        let all = et.atoms().unwrap();
+                        let t = TypeExpr::Name { name: name.clone(), args: vec![], cond: None, fields: None, line: 0 };
+                        let Some(set) = self.plain_atoms(&t, &all) else { return false };
+                        let hit: Vec<Rt> = all.into_iter().filter(|x| set.contains(x)).collect();
+                        let mut set = HashSet::new();
+                        assigned(&a.body, &mut set);
+                        if hit.is_empty() || bind.as_ref().is_some_and(|b| hit.len() > 1 || set.contains(b)) {
+                            return false;
+                        }
+                        *cell = Some((hit, bind.as_ref()));
+                    }
+                    _ => return false,
+                }
+            }
+            if open {
+                open = row.iter().any(Option::is_some);
+                plan.push((a, row));
+            }
+        }
+        let pad = "    ".repeat(ind);
+        let mut subs = vec![];
+        for (i, (sub, (t, e, _))) in subjects.iter().zip(codes).enumerate() {
+            let named = plan.iter().filter(|(_, row)| matches!(&row[i], Some((_, Some(_))))).map(|(a, _)| *a);
+            let place = clone_path(e).is_some() && self.kept(sub, named);
+            writeln!(out, "{}let {} = {};", pad, t, if place { by_ref(e) } else { e.clone() }).unwrap();
+            subs.push(if place { t.clone() } else { format!("&{}", t) });
+        }
+        writeln!(out, "{}match ({}) {{", pad, subs.join(", ")).unwrap();
+        for (a, row) in plan {
+            cx.scopes.push(HashMap::new());
+            let mut pre = String::new();
+            let mut heads = vec![];
+            for (cell, (_, _, et)) in row.iter().zip(codes) {
+                heads.push(match cell {
+                    None => "_".to_string(),
+                    Some((hit, None)) => self.heads(et, hit, "_"),
+                    Some((hit, Some(b))) => {
+                        let (n, bt) = (v(b), &hit[0]);
+                        cx.declare(b, bt.clone(), if bt.copy() { 0 } else { REF });
+                        if bt.copy() {
+                            let _ = write!(pre, "{}        let {}: {} = *{};\n", pad, n, bt.rs(), n);
+                        }
+                        self.heads(et, hit, &n)
+                    }
+                });
+            }
+            write!(out, "{}    ({}) => {{\n{}", pad, heads.join(", "), pre).unwrap();
+            self.block(&a.body, cx, out, ind + 2);
+            cx.scopes.pop();
+            writeln!(out, "{}    }}", pad).unwrap();
+        }
+        if open {
+            let vals: Vec<String> = codes.iter().map(|(t, _, _)| format!("to_v({}.clone())", t)).collect();
+            writeln!(out, "{}    _ => return Err(nomatch(vec![{}], {}, {})),", pad, vals.join(", "), q(&cx.file), line).unwrap();
         }
         writeln!(out, "{}}}", pad).unwrap();
         true

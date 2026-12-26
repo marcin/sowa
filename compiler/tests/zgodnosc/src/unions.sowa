@@ -4,6 +4,7 @@ type Rate = Float(α > 0)
 type Rated = Rate | Unrated
 type Payload = Bytes | String | NoPayload
 type Loose = Int | Float | NoLoose
+type NextHit = NoNext | OtherNext
 type Gauge
   name: String
   last: Reading
@@ -127,3 +128,39 @@ fn steps_of(e: Sum) -> Int
   example steps_of(Plus(left: Var, right: Minus(inner: Var))) == 4
   example steps_of(Total(parts: [Var, Var])) == 3
   example steps_of(Var) == 0
+
+// Warunek składnika unii, który czyta parametry.
+fn next_after(xs: List<Int>, start: Int) -> Int(α > start) | NoNext
+  example next_after([1, 5, 9], 4) == 5
+  example next_after([1, 5, 9], 9) == NoNext
+  example next_after([1, 5, 9], 100) == 1
+  example next_after([1, 5, 9], 4) == NoNext
+
+fn next_twice(xs: List<Int>, start: Int) -> Int
+  example next_twice([1, 5, 9], 4) == 9
+  example next_twice([1, 5, 9], 5) == 9
+  example next_twice([1, 5, 9], 9) == -1
+  example next_twice([1, 5, 9], 100) == 1
+
+fn cut_name(text: String, most: Int) -> NoNext | String(len(α) <= most)
+  example cut_name("abc", 5) == "abc"
+  example cut_name("", 5) == NoNext
+  example cut_name("abcdef", 5) == "abcdef"
+  example cut_name("abc", 5) == "x"
+
+fn within(low: Int, x: Int(α > low) | NoNext) -> Int
+  example within(1, 5) == 5
+  example within(1, NoNext) == 1
+  example within(1, 1) == 1
+  example within(1, 5) == 1
+
+fn shifted(p: Point, by: Int) -> Point(α.x == p.x + by) | Still
+  example shifted(Point(x: 1, y: 2), 3) == Point(x: 4, y: 2)
+  example shifted(Point(x: 1, y: 2), 0) == Still
+  example shifted(Point(x: 1, y: 2), 7) == Still
+
+fn two_ways(n: Int, low: Int, high: Int) -> Int(α < low) | Int(α > high) | Still
+  example two_ways(1, 5, 9) == 1
+  example two_ways(10, 5, 9) == 10
+  example two_ways(7, 5, 9) == 7
+  example two_ways(0, 5, 9) == Still
