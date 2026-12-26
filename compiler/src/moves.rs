@@ -305,6 +305,28 @@ pub fn block_names(ss: &[Stmt]) -> HashSet<String> {
     pinned_stmts(ss, &mut o);
     o.into_iter().map(|x| x.name.to_string()).collect()
 }
+// Zmienne czytane w bloku albo po nim (live), zanim blok nada im nową wartość. Na końcu obrotu pętli
+// potrzebne są te z następnego obrotu, więc zmienną ustawianą na początku obrotu można przenieść.
+fn needed(ss: &[Stmt], mut live: HashSet<String>) -> HashSet<String> {
+    for s in ss.iter().rev() {
+        match s {
+            Stmt::Set { name, expr, .. } => {
+                live.remove(name);
+                live.extend(expr_names(expr));
+            }
+            Stmt::Expr { expr, .. } => live.extend(expr_names(expr)),
+            Stmt::Return { expr, .. } => live = expr.as_ref().map(expr_names).unwrap_or_default(),
+            Stmt::If { cond, then, els, .. } => {
+                let other = needed(els.as_deref().unwrap_or(&[]), live.clone());
+                live = needed(then, live);
+                live.extend(other);
+                live.extend(expr_names(cond));
+            }
+            _ => live.extend(block_names(std::slice::from_ref(s))),
+        }
+    }
+    live
+}
 pub fn expr_names(e: &Expr) -> HashSet<String> {
     let mut o = vec![];
     occs(e, &mut o);
@@ -474,13 +496,13 @@ impl Live<'_> {
             Stmt::While { cond, body, .. } => {
                 let mut l = live;
                 l.extend(expr_names(cond));
-                l.extend(block_names(body));
+                l.extend(needed(body, l.clone()));
                 self.block(body, l.clone());
                 l
             }
             Stmt::For { iter, body, .. } => {
                 let mut l = live;
-                l.extend(block_names(body));
+                l.extend(needed(body, l.clone()));
                 self.block(body, l.clone());
                 let used = self.mark(iter, |y| !l.contains(y));
                 l.extend(used);

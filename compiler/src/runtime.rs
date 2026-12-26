@@ -875,6 +875,13 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
         }
         Ty::List(e) => {
             let V::List(xs) = &v else { return fail(&v, "") };
+            if match **e {
+                Ty::Prim(P::Int) => xs.iter().all(|x| matches!(x, V::Int(_))),
+                Ty::Prim(P::String) => xs.iter().all(|x| matches!(x, V::Str(_))),
+                _ => false,
+            } {
+                return Ok(v);
+            }
             // Lista bez Int na miejscu Money zostaje ta sama.
             let mut out: Option<Vec<V>> = None;
             for (i, x) in xs.iter().enumerate() {
