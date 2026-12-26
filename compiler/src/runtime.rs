@@ -2405,7 +2405,7 @@ pub enum Cap {
     Mailer { server: &'static str, from: &'static str, login_env: Option<&'static str> },
     Server(&'static str),
     Random(RefCell<Xoshiro>),
-    Terminal,
+    Terminal(Term),
     Files(FilesDir),
 }
 impl Cap {
@@ -2417,7 +2417,7 @@ impl Cap {
             Cap::Mailer { .. } => "Mailer",
             Cap::Server(_) => "Server",
             Cap::Random(_) => "Random",
-            Cap::Terminal => "Terminal",
+            Cap::Terminal(_) => "Terminal",
             Cap::Files(_) => "Files",
         }
     }
@@ -2465,22 +2465,219 @@ impl Xoshiro {
     }
 }
 
-// Terminal: stdout z buforem, opróżnianym co 64 KB, przy exit i na końcu run_main.
+// ---------- wiersze (terminal) ----------
+
+// Wiersze z pliku albo z wejścia programu, czytane po kawałku: pamięci starcza na najdłuższy wiersz.
+// Wiersz nie ma końcowego `\n` ani `\r` przed nim, a po ostatnim `\n` nie ma pustego wiersza.
+pub struct Lines {
+    src: Box<dyn std::io::Read>,
+    wh: String,
+    buf: Vec<u8>,
+    // Nieoddane bajty to buf[at..end].
+    at: usize,
+    end: usize,
+    done: bool,
+    n: usize,
+}
+
+const LINES_BUF: usize = 1 << 17;
+
+unsafe extern "C" {
+    fn memchr(s: *const u8, c: c_int, n: usize) -> *const u8;
+}
+
+impl Lines {
+    // wh: początek komunikatu o błędzie, np. `files.lines(dane.txt)`.
+    pub fn new(src: Box<dyn std::io::Read>, wh: &str) -> Lines {
+        Lines { src, wh: wh.to_string(), buf: vec![], at: 0, end: 0, done: false, n: 0 }
+    }
+
+    pub fn next(&mut self) -> Result<Option<Rc<str>>, Ctl> {
+        // Bajty już przejrzane bez `\n`, liczone od `at`.
+        let mut seen = 0;
+        loop {
+            let tail = &self.buf[self.at + seen..self.end];
+            // Bez memchr szukanie zajmowałoby większość czasu pętli po dużym pliku.
+            let nl = unsafe { memchr(tail.as_ptr(), 10, tail.len()) };
+            if !nl.is_null() {
+                let to = self.at + seen + (nl as usize - tail.as_ptr() as usize);
+                return self.take(to, to + 1).map(Some);
+            }
+            if self.done {
+                return if self.at == self.end { Ok(None) } else { self.take(self.end, self.end).map(Some) };
+            }
+            seen = self.end - self.at;
+            self.fill()?;
+        }
+    }
+
+    fn take(&mut self, to: usize, next: usize) -> Result<Rc<str>, Ctl> {
+        self.n += 1;
+        let b = &self.buf[self.at..to];
+        self.at = next;
+        match std::str::from_utf8(b.strip_suffix(b"\r").unwrap_or(b)) {
+            Ok(t) => Ok(Rc::from(t)),
+            Err(_) => terr(format!("{}: wiersz {} nie jest tekstem UTF-8 (surowe bajty daje read_bytes)", self.wh, self.n)),
+        }
+    }
+
+    // Jedno czytanie, bez czekania na pełny bufor: wiersz wpisany w terminalu ma być od razu.
+    fn fill(&mut self) -> Result<(), Ctl> {
+        if self.at > 0 {
+            self.buf.copy_within(self.at..self.end, 0);
+            self.end -= self.at;
+            self.at = 0;
+        }
+        if self.end == self.buf.len() {
+            self.buf.resize((self.end * 2).max(LINES_BUF), 0);
+        }
+        loop {
+            match self.src.read(&mut self.buf[self.end..]) {
+                Ok(0) => self.done = true,
+                Ok(n) => self.end += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return terr(format!("{}: {}", self.wh, e)),
+            }
+            return Ok(());
+        }
+    }
+
+    // Wszystko, czego jeszcze nie oddał next.
+    fn rest(&mut self, wh: &str) -> Result<Vec<u8>, Ctl> {
+        let mut b = std::mem::take(&mut self.buf);
+        b.truncate(self.end);
+        b.drain(..self.at);
+        (self.at, self.end) = (0, 0);
+        if !std::mem::replace(&mut self.done, true) {
+            if let Err(e) = self.src.read_to_end(&mut b) {
+                return terr(format!("{}: {}", wh, e));
+            }
+        }
+        Ok(b)
+    }
+
+    // Cała reszta naraz, dla `lines` poza `for`.
+    pub fn all(mut self) -> R {
+        let mut out = vec![];
+        while let Some(t) = self.next()? {
+            out.push(V::Str(t));
+        }
+        Ok(list(out))
+    }
+}
+
+// Terminal: argumenty i wejście programu albo podane w sowa.toml.
+pub struct Term {
+    args: Option<&'static [&'static str]>,
+    input: Rc<RefCell<Lines>>,
+}
+
+thread_local! {
+    // Jedno wejście dla wszystkich zasobów Terminal: read, lines i read_bytes czytają z tego samego bufora.
+    static STDIN: Rc<RefCell<Lines>> = Rc::new(RefCell::new(Lines::new(Box::new(Stdin), "terminal.lines")));
+    // W testach program nie czyta wejścia, nic nie wypisuje i nie kończy procesu.
+    static TESTS: Cell<bool> = const { Cell::new(false) };
+}
+
+impl Term {
+    fn new(sp: &Spec) -> Term {
+        let input = match sp.input.or(TESTS.get().then_some("")) {
+            Some(t) => Rc::new(RefCell::new(Lines::new(Box::new(t.as_bytes()), "terminal.lines"))),
+            None => STDIN.with(Rc::clone),
+        };
+        Term { args: sp.args.or(TESTS.get().then_some(&[])), input }
+    }
+    // Lista wierszy zabiera całe wejście, więc pętla czytająca po wierszu też.
+    fn lines(&self) -> Lines {
+        self.input.replace(Lines::new(Box::new(std::io::empty()), "terminal.lines"))
+    }
+}
+
+struct Stdin;
+impl std::io::Read for Stdin {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        // Pytanie do użytkownika ma się pokazać, zanim program zacznie czekać na odpowiedź.
+        out_flush();
+        std::io::stdin().read(b)
+    }
+}
+
+// Argumenty programu uruchomionego przez `sowa run`; program z rustc ma je w swoim procesie.
+static ARGS: std::sync::OnceLock<Vec<std::ffi::OsString>> = std::sync::OnceLock::new();
+pub fn set_args(args: Vec<std::ffi::OsString>) {
+    let _ = ARGS.set(args);
+}
+fn prog_args() -> R {
+    let own;
+    let args = match ARGS.get() {
+        Some(a) => a,
+        None => {
+            own = std::env::args_os().skip(1).collect::<Vec<_>>();
+            &own
+        }
+    };
+    let mut out = vec![];
+    for (i, a) in args.iter().enumerate() {
+        let Some(t) = a.to_str() else { return terr(format!("terminal.args: argument {} nie jest tekstem UTF-8", i + 1)) };
+        out.push(s(t));
+    }
+    Ok(list(out))
+}
+
+// Terminal: stdout z buforem, opróżnianym co 64 KB, przed czekaniem na wejście, przed pisaniem na
+// stderr, przy exit i na końcu run_main.
 thread_local! {
     static OUT: RefCell<String> = RefCell::new(String::with_capacity(1 << 17));
+    // Bajty z write_bytes razem z tekstem napisanym przed nimi: wychodzą przed OUT.
+    static OUT_BYTES: RefCell<Vec<u8>> = const { RefCell::new(vec![]) };
 }
 fn out_flush() {
-    use std::io::Write;
+    let bytes = OUT_BYTES.take();
+    out_raw(&bytes);
     OUT.with(|o| {
         let mut o = o.borrow_mut();
-        let _ = std::io::stdout().lock().write_all(o.as_bytes());
+        out_raw(o.as_bytes());
         o.clear();
     });
+}
+// Zamknięte wyjście (`sowa run | head -1`) kończy program po cichu, z kodem jak po SIGPIPE.
+fn out_raw(b: &[u8]) {
+    use std::io::Write;
+    if b.is_empty() || TESTS.get() {
+        return;
+    }
+    let mut o = std::io::stdout().lock();
+    if let Err(e) = o.write_all(b).and_then(|_| o.flush()) {
+        if e.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(141);
+        }
+        eprintln!("błąd programu: terminal.write: {}", e);
+        std::process::exit(1);
+    }
 }
 fn out_write(t: &str) {
     let full = OUT.with(|o| {
         let mut o = o.borrow_mut();
         o.push_str(t);
+        o.len() > 1 << 16
+    });
+    if full {
+        out_flush();
+    }
+}
+fn out_bytes(b: &[u8]) {
+    if b.len() > 1 << 16 {
+        out_flush();
+        return out_raw(b);
+    }
+    let full = OUT_BYTES.with(|o| {
+        let mut o = o.borrow_mut();
+        OUT.with(|t| {
+            let mut t = t.borrow_mut();
+            o.extend_from_slice(t.as_bytes());
+            t.clear();
+        });
+        o.extend_from_slice(b);
         o.len() > 1 << 16
     });
     if full {
@@ -2673,7 +2870,7 @@ fn mkres(sp: &Spec) -> R {
             };
             Ok(V::Cap(Rc::new(Cap::Random(RefCell::new(Xoshiro::seeded(seed))))))
         }
-        "Terminal" => Ok(V::Cap(Rc::new(Cap::Terminal))),
+        "Terminal" => Ok(V::Cap(Rc::new(Cap::Terminal(Term::new(sp))))),
         "Files" => Ok(V::Cap(Rc::new(Cap::Files(FilesDir { dir: sp.dir.unwrap_or(".") })))),
         t => terr(format!("zasób {} nie jest obsługiwany w backendzie Rust", t)),
     }
@@ -3226,20 +3423,41 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 V::List(xs) if !xs.is_empty() => Ok(xs[g.borrow_mut().below(xs.len() as u64) as usize].clone()),
                 _ => terr("random.choice: pusta lista"),
             },
-            (Cap::Terminal, "read") => {
-                use std::io::Read;
-                let mut t = String::new();
-                if let Err(e) = std::io::stdin().read_to_string(&mut t) {
-                    return terr(format!("terminal.read: {}", e));
-                }
-                Ok(s(&t))
-            }
-            (Cap::Terminal, "write") => {
+            (Cap::Terminal(t), "args") => match t.args {
+                Some(a) => Ok(list(a.iter().map(|x| s(x)).collect())),
+                None => prog_args(),
+            },
+            (Cap::Terminal(t), "read") => match String::from_utf8(t.input.borrow_mut().rest("terminal.read")?) {
+                Ok(t) => Ok(V::Str(Rc::from(t))),
+                Err(_) => terr("terminal.read: wejście nie jest tekstem UTF-8 (surowe bajty daje read_bytes)"),
+            },
+            (Cap::Terminal(t), "read_bytes") => Ok(V::Bytes(Rc::new(t.input.borrow_mut().rest("terminal.read_bytes")?))),
+            (Cap::Terminal(t), "lines") => t.lines().all(),
+            (Cap::Terminal(_), "write") => {
                 out_write(&st(&arg(0, "text"), "terminal.write")?);
                 Ok(V::Unit)
             }
-            (Cap::Terminal, "exit") => {
+            (Cap::Terminal(_), "write_bytes") => {
+                out_bytes(&bytes_of(&arg(0, "bytes"), "terminal.write_bytes")?);
+                Ok(V::Unit)
+            }
+            (Cap::Terminal(_), "write_error") => {
+                use std::io::Write;
+                let t = st(&arg(0, "text"), "terminal.write_error")?;
+                if !TESTS.get() {
+                    out_flush();
+                    let _ = std::io::stderr().write_all(t.as_bytes());
+                }
+                Ok(V::Unit)
+            }
+            (Cap::Terminal(_), "exit") => {
                 let V::Int(code) = arg(0, "code") else { return terr("terminal.exit: oczekiwano Int") };
+                if !(0..=255).contains(&code) {
+                    return terr(format!("terminal.exit: kod {} jest poza zakresem 0..255", code));
+                }
+                if TESTS.get() {
+                    return terr(format!("terminal.exit({}) kończy program, a test ma dojść do końca", code));
+                }
                 out_flush();
                 std::process::exit(code as i32)
             }
@@ -3685,6 +3903,7 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
 }
 
 pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
+    TESTS.set(true);
     let (mut ex, mut pr, mut doc) = (0, 0, 0);
     let mut failed: Vec<String> = vec![];
     let mutant = std::env::var_os("SOWA_MUTANT").is_some();
@@ -4162,7 +4381,7 @@ pub fn out_take() -> String {
     OUT.with(|o| std::mem::take(&mut *o.borrow_mut()))
 }
 pub fn term_put(c: &V, mut b: String, st: usize, ok: Result<(), Ctl>, line: usize) -> R {
-    let real = matches!(c, V::Cap(cap) if matches!(**cap, Cap::Terminal));
+    let real = matches!(c, V::Cap(cap) if matches!(**cap, Cap::Terminal(_)));
     let t = if real && ok.is_ok() {
         None
     } else {
@@ -4183,7 +4402,7 @@ pub fn term_put(c: &V, mut b: String, st: usize, ok: Result<(), Ctl>, line: usiz
 }
 pub fn term_write(c: &V, t: &str, line: usize) -> R {
     if let V::Cap(cap) = c {
-        if let Cap::Terminal = &**cap {
+        if let Cap::Terminal(_) = &**cap {
             out_write(t);
             return Ok(V::Unit);
         }
