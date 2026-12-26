@@ -1,0 +1,66 @@
+type Color = Red | Green | Blue
+type Prob = Float(α >= 0 && α <= 1)
+type Small = Map<String, Int>(len(α) <= 2)
+type Shape = Dot | Circle(r: Float) | Tagged(name: String, m: Map<String, Int>)
+
+type Row
+  id: Int
+  w: Float
+  price: Money
+  m: Map<String, Float>
+
+type Deep
+  rows: List<Row>
+  nested: Map<String, Map<String, Money>>
+  shapes: List<Shape>
+  p: Prob
+
+fn main(terminal: Terminal, db: Db)
+
+// Listy i rekordy policzone w miejscu po obu stronach ==.
+fn computed(n: Int) -> List<Bool>
+  example computed(2) == [true, false, false, true]
+
+// Element listy z literału razem ze zmienną czytaną ostatni raz.
+fn from_literal(n: Int) -> Int
+  example from_literal(1) == 7
+  example from_literal(0) == 5
+
+// Lista innego typu niż parametr razem ze zmienną czytaną ostatni raz.
+fn converted(n: Int) -> List<Float>
+  example converted(2) == [3, 2.5, 0]
+
+// Pole wyjęte z rekordu czytanego ostatni raz, a klucz i wartość liczone z tego samego pola.
+fn last_field(k: String) -> List<Row>
+  example last_field("a") == [
+    Row(id: 2, w: 0.5, price: 3, m: put(put(empty_map(), "a", 1.5), "b", 1)),
+    Row(id: 1, w: 0.5, price: 3, m: put(empty_map(), "a", 3))
+  ]
+
+// Dużo zmian na przemian, z kopiami po obu stronach.
+fn churn(p: Int, t: List<Int>) -> List<String>
+  example churn(1, [1, 2, 3]) == []
+  example churn(-2, [0, 5, 5, 12, 7, 1, 9, 3, 3, 4, 11, 8, 6, 2, 10, 13]) == []
+
+// Tam i z powrotem przez JSON w bazie.
+fn stored(n: Int, db: Db) -> String
+  example stored(1, db) == ""
+  example stored(-1, db) == ""
+
+fn deep(n: Int) -> Deep
+  example len(deep(3).rows) == 3
+
+// Porównania i działania na Int i Float przy granicach dokładności.
+fn edges(a: Int, x: Float) -> List<String>
+  example edges(9007199254740991, 9007199254740992.0) == ["true", "false", "true", "-1", "18014398509481984"]
+  example edges(3, 3.0) == ["false", "true", "true", "0", "6"]
+  example edges(-1, 0.1) == ["true", "false", "true", "-1.1", "-0.9"]
+
+fn bad(n: Int) -> Deep
+  example bad(0) == deep(0)
+  example bad(3) == deep(0)
+  example bad(4) == deep(0)
+
+// Nie przechodzi dopiero dla któregoś z losowych przypadków, więc oba muszą losować to samo.
+fn digest(x: Deep, c: Map<Color, Prob>, s: Small, b: Bytes) -> Int
+  property digest(x, c, s, b) % 11 != 3
