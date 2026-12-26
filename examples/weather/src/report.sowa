@@ -1,0 +1,46 @@
+desc Odczyty temperatury zebrane w raport po stacjach.
+why zalozenia.md#pamięć
+
+fn parse_reading(line: String) -> Reading | ReadingError
+  desc Wiersz `stacja;temperatura` jako odczyt.
+  doc zalozenia.md#format-pliku
+
+  example parse_reading("Kraków;12.5") == Reading(station: "Kraków", temperature: 12.5)
+  example parse_reading("Suwałki;-20") == Reading(station: "Suwałki", temperature: -20)
+  example parse_reading("Kraków;ciepło") == BadLine
+
+fn add_reading(stats: Map<Station, Stats>, reading: Reading) -> Map<Station, Stats>
+  desc Podsumowania po dopisaniu jednego odczytu.
+
+  example
+    one = add_reading(empty_map(), Reading(station: "Kraków", temperature: 10))
+    two = add_reading(one, Reading(station: "Kraków", temperature: -2.5))
+    get(two, "Kraków") == Stats(low: -2.5, high: 10, total: 7.5, count: 2)
+  example
+    one = add_reading(empty_map(), Reading(station: "Kraków", temperature: 10))
+    keys(add_reading(one, Reading(station: "Gdańsk", temperature: 8))) == ["Kraków", "Gdańsk"]
+
+fn average(stats: Stats) -> Float
+  desc Średnia temperatura.
+
+  example average(Stats(low: 1, high: 2, total: 3, count: 2)) == 1.5
+
+fn report(stats: Map<Station, Stats>) -> String
+  desc Raport po stacjach, alfabetycznie.
+  doc zalozenia.md#raport
+
+  example report(empty_map()) == ""
+  example
+    one = put(empty_map(), "Kraków", Stats(low: -2.5, high: 10, total: 11, count: 3))
+    two = put(one, "Gdańsk", Stats(low: 8, high: 8, total: 8, count: 1))
+    report(two) == "Gdańsk: od 8 do 8, średnio 8\nKraków: od -2.5 do 10, średnio 3.7\n"
+
+fn read_stats(path: String, files: Files, terminal: Terminal) -> Map<Station, Stats> | FileError
+  desc Podsumowania stacji z pliku. Błędne wiersze pomija, a ich numery wypisuje na stderr.
+  why zalozenia.md#format-pliku
+
+  example
+    files.write("odczyty.txt", "Kraków;10\nGdańsk;8\nburza\nKraków;11\n") == FileSaved
+    stats = try read_stats("odczyty.txt", files, terminal)
+    report(stats) == "Gdańsk: od 8 do 8, średnio 8\nKraków: od 10 do 11, średnio 10.5\n"
+  example read_stats("brak.txt", files, terminal) == NoFile
