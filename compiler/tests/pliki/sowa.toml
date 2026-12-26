@@ -1,0 +1,16 @@
+# Projekt do testów plików (compiler/tests/pliki.rs): program wykonuje polecenia z wejścia,
+# po jednym w wierszu, np. `write|a/b.txt|tekst`. Te same polecenia przechodzą przez katalog na
+# dysku i w pamięci, bez rustc i przez rustc, a wynik ma być wszędzie ten sam.
+[project]
+name = "pliki"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+files    = { type = "Files", dir = "dane" }
+
+[resources.test]
+terminal = { type = "Terminal" }
+files    = { type = "Files", dir = "memory" }

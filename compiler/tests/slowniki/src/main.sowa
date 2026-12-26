@@ -1,0 +1,137 @@
+type Color = Red | Green | Blue
+type Word = String(len(α) > 0)
+type Count = Int(α >= 0)
+type Labels = Map<String, Int>
+type Value = Int | String | Labels
+
+type Step
+  kind: Int(α >= 0 && α < 4)
+  key: Int
+  value: Int
+
+type Moment
+  date: Date
+  time: DateTime
+
+type Pair
+  key: Int
+  value: Int
+
+type Shop
+  name: String
+  stock: Map<String, Int>
+  prices: Map<String, Money>
+
+type Nested
+  groups: Map<String, List<Int>>
+  maps: List<Map<String, Bool>>
+  deep: Map<String, Map<String, Int>>
+
+fn main(terminal: Terminal)
+
+fn count(words: List<String>) -> Map<String, Int>
+  example keys(count(["b", "a", "b"])) == ["b", "a"]
+  example values(count(["b", "a", "b"])) == [2, 1]
+  example get(count([]), "b") is NoKey
+  property keys(count(words)) == distinct(words)
+  property sum(values(count(words))) == len(words)
+
+// Kolejność to kolejność dodania: nadpisanie nic nie przesuwa, a klucz dodany po usunięciu idzie na koniec.
+fn order(step: Int) -> List<String>
+  example order(0) == ["a=1", "b=2", "c=3"]
+  example order(1) == ["a=9", "b=2", "c=3"]
+  example order(2) == ["b=2", "c=3"]
+  example order(3) == ["b=2", "c=3", "a=7"]
+
+fn same(a: Map<Int, Int>, b: Map<Int, Int>) -> Bool
+  example same(steps([Pair(key: 1, value: 2), Pair(key: 3, value: 4)]), steps([Pair(key: 3, value: 4), Pair(key: 1, value: 2)])) == true
+  example same(steps([Pair(key: 1, value: 2)]), steps([Pair(key: 1, value: 3)])) == false
+  example same(steps([Pair(key: 1, value: 2)]), steps([Pair(key: 2, value: 2)])) == false
+  example same(steps([Pair(key: 1, value: 2)]), empty_map()) == false
+  property same(a, a)
+  property same(a, reversed(a))
+  property same(a, b) == same(b, a)
+
+fn steps(pairs: List<Pair>) -> Map<Int, Int>
+  example len(steps([Pair(key: 1, value: 2), Pair(key: 1, value: 3)])) == 1
+
+fn reversed(m: Map<Int, Int>) -> Map<Int, Int>
+  example keys(reversed(steps([Pair(key: 1, value: 2), Pair(key: 3, value: 4)]))) == [3, 1]
+  property len(reversed(m)) == len(m)
+
+// Klucze każdego dozwolonego rodzaju, każdy słownik powyżej ośmiu wpisów tam, gdzie się da.
+fn kinds() -> List<String>
+  example kinds() == ["6", "49", "2", "nie", "365", "ok", "5", "ok", "3", "nie", "ok"]
+
+fn days(n: Int) -> Map<Date, Int>
+  example get(days(3), moment("2026-01-02", "00:00:00").date) == 1
+  example has_key(days(3), moment("2026-01-04", "00:00:00").date) == false
+  example len(days(365)) == 365
+
+fn moment(date: String, time: String) -> Moment
+  example to_string(moment("2026-01-02", "03:04:05").date) == "2026-01-02"
+
+// Losowe działania na słowniku i na prostym modelu z listy par.
+fn agrees(seed: Int(α >= 0 && α < 1000000), size: Int(α >= 1 && α <= 60)) -> Bool
+  example agrees(1, 3) == true
+  example agrees(7, 40) == true
+  property agrees(seed, size)
+
+fn random_steps(seed: Int, size: Int, count: Int) -> List<Step>
+  example len(random_steps(5, 10, 30)) == 30
+
+fn shop(n: Int) -> Shop
+  example get(shop(3).stock, "item-2") == 2
+  example get(shop(3).prices, "item-2") == 3.0
+  example keys(shop(2).stock) == ["item-0", "item-1"]
+  property json_back(shop(3))
+
+fn json_back(x: Shop) -> Bool
+  example json_back(Shop(name: "", stock: empty_map(), prices: empty_map())) == true
+  property json_back(x)
+
+fn nested_back(x: Nested) -> Bool
+  property nested_back(x)
+
+fn nested(n: Int) -> Nested
+  example to_json(nested(0)) == "{\"groups\":{},\"maps\":[],\"deep\":{}}"
+  example to_json(nested(2)) == "{\"groups\":{\"even\":[0],\"odd\":[1]},\"maps\":[{\"0\":true},{\"1\":false}],\"deep\":{\"a\":{\"0\":0,\"1\":1}}}"
+
+// Kopia i zmiana: słownik, z którego powstała kopia, zostaje taki sam.
+fn copies(n: Int(α >= 0 && α < 50)) -> List<Int>
+  example copies(3) == [3, 4, 2, 3]
+  example copies(20) == [20, 21, 19, 20]
+  property at(copies(n), 0) == n
+
+fn value(x: Value) -> String
+  example value(3) == "liczba 3"
+  example value("a") == "tekst a"
+  example value(count(["a", "a"])) == "słownik {\"a\":2}"
+
+fn words(n: Int) -> Map<Word, Count>
+  example words(2) == words(2)
+  example words(0) == empty_map()
+
+fn group(xs: List<Int>) -> Map<Color, List<Int>>
+  example keys(group([4, 3, 2])) == [Green, Red, Blue]
+  example get(group([4, 3, 2, 1]), Green) == [4, 1]
+  example group([]) == empty_map()
+  property sum(values(group(xs)).map(g => len(g))) == len(xs)
+
+fn money(m: Map<String, Money>) -> Money
+  example money(count(["a", "b", "a"])) == 3.0
+
+fn total(m: Map<Int, Money>) -> Money
+  example total(steps([Pair(key: 1, value: 2), Pair(key: 2, value: 5)])) == 7.0
+
+// Te przykłady celowo nie przechodzą.
+fn bad(n: Int) -> String
+  example bad(0) == "wartość"
+  example bad(1) == "usunięty"
+  example bad(2) == "json"
+  example bad(3) == "zawężony klucz"
+  example bad(4) == "zawężona wartość"
+  example bad(5) == "zagnieżdżona"
+
+fn shown() -> Map<String, Color>
+  example shown() == empty_map()

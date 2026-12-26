@@ -77,10 +77,13 @@ pub fn parse(src: &str) -> Result<Doc, (usize, String)> {
 fn strip_comment(l: &str) -> String {
     let mut out = String::new();
     let mut in_str = false;
+    // Znak po ukośniku: `\"` nie kończy tekstu.
+    let mut esc = false;
     for c in l.chars() {
-        if c == '"' {
+        if c == '"' && !esc {
             in_str = !in_str;
         }
+        esc = in_str && c == '\\' && !esc;
         if c == '#' && !in_str {
             break;
         }
@@ -114,7 +117,12 @@ impl P {
                     if c == '\\' {
                         if let Some(&d) = self.c.get(self.i) {
                             self.i += 1;
-                            s.push(if d == 'n' { '\n' } else { d });
+                            s.push(match d {
+                                'n' => '\n',
+                                'r' => '\r',
+                                't' => '\t',
+                                d => d,
+                            });
                         }
                         continue;
                     }
@@ -203,5 +211,17 @@ mod tests {
         assert!(matches!(&es[1].value, Value::List(xs) if xs.is_empty()));
         assert!(matches!(&es[2].value, Value::List(xs) if xs.len() == 3));
         assert!(parse("[a]\nk = [1 2]\n").is_err());
+    }
+
+    #[test]
+    fn escapes() {
+        let d = parse(r##"[a]
+k = "a\nb\r\tc" # komentarz
+q = { t = "\"x\" # y", b = "c:\\" } # komentarz
+"##);
+        let es = &d.unwrap()["a"];
+        assert!(matches!(&es[0].value, Value::Str(s) if s == "a\nb\r\tc"));
+        assert_eq!(es[1].value.str("t"), Some("\"x\" # y"));
+        assert_eq!(es[1].value.str("b"), Some("c:\\"));
     }
 }

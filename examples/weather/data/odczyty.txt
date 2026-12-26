@@ -1,0 +1,6 @@
+Kraków;12.5
+Gdańsk;8
+Suwałki;-3.5
+Kraków;14.1
+Gdańsk;brak danych
+Suwałki;1

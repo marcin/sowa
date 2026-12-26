@@ -15,7 +15,7 @@ Zapis:
 - **Wcięcia** robi się spacjami. Tabulator to błąd. Blok to linie z większym wcięciem niż linia nad nim. Linia z mniejszym wcięciem musi wrócić dokładnie do wcięcia któregoś z otwartych bloków.
 - **Komentarz** to `//` do końca linii. Pusta linia i linia z samym komentarzem nic nie znaczą.
 - **Nazwa** zaczyna się literą albo `_`, a dalej ma litery, cyfry i `_`. Litery mogą być spoza ASCII, np. `α`.
-- **Liczby:** `42` to `Int`, a `12.50` to liczba dziesiętna (np. `Money`). Nie ma zapisu `1e3`, `0x10` ani `1_000`.
+- **Liczby:** `42` to `Int`, a `12.50` bierze typ z miejsca, w którym stoi: `Money` albo `Float`, a bez tego `Float` (zob. [zalozenia.md](zalozenia.md#liczby-int-float-money)). Nie ma zapisu `1e3`, `0x10`, `.5` ani `1_000`.
 - **Tekst** to `"..."` w jednej linii, ze znakami specjalnymi `\n`, `\t`, `\r`, `\"` i `\\`.
 - **Html:** `html"<b>{name}</b>"` w jednej linii albo `html"` na końcu linii, a pod nim linie aż do linii, która po wcięciu zaczyna się od `"`. W `{...}` stoi wyrażenie. Wspólne wcięcie linii jest usuwane.
 - **Słowa kluczowe:** `fn`, `type`, `return`, `match`, `if`, `else`, `for`, `while`, `in`, `var`, `try`, `as`, `or`, `is`, `not`, `with`, `true`, `false`. Nie mogą być nazwami.

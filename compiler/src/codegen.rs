@@ -2,12 +2,25 @@
 // Warunki typów to synchroniczne domknięcia (v_α) => ..., więc nie wołają funkcji użytkownika.
 //
 // Nazwy: zmienne v_nazwa, funkcje f_nazwa, wbudowane $b.nazwa, warianty bez danych $V.Nazwa.
+//
+// Ten backend jest przestarzały (Deprecated) i nie dostaje nowych funkcji języka: ich użycie z --bun
+// to błąd kompilacji.
 
 use crate::ast::*;
 use crate::env::*;
 use crate::project::Project;
 use std::collections::HashSet;
 use std::fmt::Write;
+
+// Typy, warianty i funkcje wbudowane, których nie ma w runtime.js.
+const NOT_IN_BUN: [&str; 33] = [
+    "Float", "Map", "Bytes", "Files", "FileError", "NoFile", "FileRefused", "NoKey", "NotText", "FileSaved",
+    "parse_float", "to_float", "to_money", "floor", "abs", "sqrt",
+    "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
+    "bytes", "to_bytes", "to_text", "to_hex", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
+];
+// Metody Terminal; o Files mówi już typ parametru.
+const METHODS_NOT_IN_BUN: [&str; 5] = ["args", "lines", "read_bytes", "write_bytes", "write_error"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ret {
@@ -31,6 +44,8 @@ struct Cx {
 pub struct Gen<'a> {
     env: &'a Env<'a>,
     pub diags: Vec<Diag>,
+    // Miejsca, w których program używa czegoś, czego ten backend nie zna; błędy tylko z --bun.
+    pub not_in_bun: Vec<Diag>,
 }
 
 pub fn js_str(s: &str) -> String {
@@ -79,11 +94,19 @@ impl Cx {
 
 impl<'a> Gen<'a> {
     pub fn new(env: &'a Env<'a>) -> Gen<'a> {
-        Gen { env, diags: vec![] }
+        Gen { env, diags: vec![], not_in_bun: vec![] }
     }
 
     fn err(&mut self, cx: &Cx, line: usize, msg: impl Into<String>) {
         self.diags.push(Diag::new(&cx.file, line, msg));
+    }
+
+    // Wiersz 0 mają typy ze wzorców; wartość takiego typu powstaje w innym miejscu, z wierszem.
+    fn not_in_bun(&mut self, cx: &Cx, line: usize, name: &str) {
+        let msg = format!("backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", name);
+        if line > 0 && !self.not_in_bun.iter().any(|d| d.file == cx.file && d.line == line && d.msg == msg) {
+            self.not_in_bun.push(Diag::new(&cx.file, line, msg));
+        }
     }
 
     // ---------- typy ----------
@@ -95,7 +118,13 @@ impl<'a> Gen<'a> {
                 format!("$union([{}])", a.join(", "))
             }
             TypeExpr::Name { name, args, cond, line, .. } => {
-                let base = if PRIMS.contains(&name.as_str()) {
+                let base = if NOT_IN_BUN.contains(&name.as_str()) {
+                    self.not_in_bun(cx, *line, name);
+                    args.iter().for_each(|a| {
+                        self.ty(a, cx);
+                    });
+                    "$P.Any".into()
+                } else if PRIMS.contains(&name.as_str()) {
                     format!("$P.{}", name)
                 } else if name == "List" {
                     let e = match args.first() {
@@ -295,11 +324,11 @@ impl<'a> Gen<'a> {
         }
         for md in &project.docs {
             let path = format!("{}/{}", project.docs_dir, md.rel);
-            for (line, code) in &md.blocks {
-                match crate::parser::parse_block_src(code, &path, *line) {
+            for ((line, _), stmts) in md.blocks.iter().zip(&md.stmts) {
+                match stmts {
                     Ok(stmts) => {
                         let mut cx = Cx::new(&path, Ret::Plain);
-                        let body = self.test_body(&stmts, &mut cx, test_res);
+                        let body = self.test_body(stmts, &mut cx, test_res);
                         writeln!(
                             out,
                             "$TESTS.push({{kind: \"doc\", fn: null, file: {}, line: {}, src: {}, run: async ($R) => {{\n{}}}}});",
@@ -310,7 +339,7 @@ impl<'a> Gen<'a> {
                         )
                         .unwrap();
                     }
-                    Err(d) => self.diags.push(d),
+                    Err(d) => self.diags.push(d.clone()),
                 }
             }
         }
@@ -501,6 +530,10 @@ impl<'a> Gen<'a> {
         match &e.kind {
             ExprKind::Int(n) => format!("{}", n),
             ExprKind::Dec(s) => format!("$dec({})", js_str(s)),
+            ExprKind::Float(s) => {
+                self.not_in_bun(cx, e.line, "Float");
+                s.clone()
+            }
             ExprKind::Str(s) => js_str(s),
             ExprKind::Bool(b) => format!("{}", b),
             ExprKind::Html(segs) => {
@@ -517,9 +550,18 @@ impl<'a> Gen<'a> {
                 if cx.has(n) {
                     v(n)
                 } else if self.env.variants.contains_key(n) {
+                    if NOT_IN_BUN.contains(&n.as_str()) {
+                        self.not_in_bun(cx, e.line, n);
+                    }
                     format!("$V[{}]", js_str(n))
                 } else {
-                    self.err(cx, e.line, format!("nieznana nazwa {}", n));
+                    let hint = match n.as_str() {
+                        "break" => "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return",
+                        "continue" => "; nie ma continue: resztę pętli włóż pod if",
+                        "NaN" => "; nie ma NaN ani nieskończoności",
+                        _ => "",
+                    };
+                    self.err(cx, e.line, format!("nieznana nazwa {}{}", n, hint));
                     "undefined".into()
                 }
             }
@@ -531,6 +573,9 @@ impl<'a> Gen<'a> {
             ExprKind::Method { obj, name, targs, args } => {
                 if cx.sync {
                     self.err(cx, e.line, "w warunku typu nie ma wywołań metod");
+                }
+                if METHODS_NOT_IN_BUN.contains(&name.as_str()) {
+                    self.not_in_bun(cx, e.line, &format!("metody {}", name));
                 }
                 let o = self.expr(obj, cx);
                 let mut pos = vec![];
@@ -660,9 +705,10 @@ impl<'a> Gen<'a> {
                 }
                 // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
                 if let ExprKind::Method { name, .. } = &x.kind {
-                    if let Some((_, _, err)) = CAP_TRY.iter().find(|(_, m, _)| m == name) {
+                    if let Some((_, _, errs)) = CAP_TRY.iter().find(|(_, m, _)| m == name) {
+                        // Bun zna z nich tylko mail.send z jednym typem błędów.
                         let c = self.expr(x, cx);
-                        return format!("$try({}, $ref({:?}))", c, err);
+                        return format!("$try({}, $ref({:?}))", c, errs[0]);
                     }
                 }
                 let ExprKind::Call { name, .. } = &x.kind else {
@@ -673,7 +719,7 @@ impl<'a> Gen<'a> {
                     self.err(
                         cx,
                         e.line,
-                        format!("`try` stoi tylko przed wywołaniem funkcji z programu, a {} nią nie jest", name),
+                        format!("`try` stoi tylko przed wywołaniem funkcji z programu, a {} nią nie jest; błąd obsłuż przez `as Typ or …` albo `match`", name),
                     );
                     return "undefined".into();
                 };
@@ -744,6 +790,9 @@ impl<'a> Gen<'a> {
             return format!("{}({}, {{{}}})", f, js_str(name), fs.join(", "));
         }
         if let Some((_, is_async)) = builtin_fn(name) {
+            if NOT_IN_BUN.contains(&name) {
+                self.not_in_bun(cx, line, name);
+            }
             let a: Vec<String> = args.iter().map(|a| self.expr(&a.value, cx)).collect();
             let c = format!("$b.{}({})", name, a.join(", "));
             if is_async {
@@ -754,7 +803,15 @@ impl<'a> Gen<'a> {
             }
             return c;
         }
-        self.err(cx, line, format!("nieznana funkcja {}", name));
+        let hint = match name {
+            "print" | "println" => "; tekst wypisuje terminal.write(…), a terminal: Terminal musi być parametrem funkcji",
+            "float" => "; Int zamienia to_float(n), a napis parse_float(s)",
+            "int" => "; Float na Int zamienia floor(x), a napis parse_int(s)",
+            "str" => "; napis z wartości robi to_string(x)",
+            "Map" | "dict" | "HashMap" => "; pusty słownik to empty_map()",
+            _ => "",
+        };
+        self.err(cx, line, format!("nieznana funkcja {}{}", name, hint));
         "undefined".into()
     }
 }

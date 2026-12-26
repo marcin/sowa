@@ -5,6 +5,7 @@ use crate::ast::*;
 use crate::codegen::is_cap;
 use crate::env::*;
 use crate::project::{MdFile, Project};
+use crate::toml::Value;
 use std::collections::{BTreeMap, HashSet};
 
 pub fn resource_names(p: &Project, section: &str) -> Vec<String> {
@@ -20,6 +21,83 @@ struct Ck<'a> {
     warns: Vec<Diag>,
     // Głębokość lambd: return w lambdzie nie wychodzi z funkcji, więc nie sprawdza typu wyniku.
     lam: usize,
+    // Przebieg money_literals: adresy literałów, które zmieniają typ. None przy zwykłym sprawdzaniu,
+    // bo wtedy kwota to już ExprKind::Dec, a reszta ExprKind::Float.
+    money: Option<HashSet<usize>>,
+    // Działania, które w tym przebiegu dostały już dany typ (want).
+    wanted: HashSet<(usize, String)>,
+}
+
+fn at_expr(e: &Expr) -> usize {
+    &raw const *e as usize
+}
+
+// Które literały z kropką są kwotami: te, przy których Money wymaga typ (parametr, wynik, pole,
+// element listy, `as Money`) albo druga strona działania. Pozostałe są typu Float. Zbiór ma też
+// literały całkowite w miejscach na Float.
+pub fn money_literals(p: &Project) -> HashSet<usize> {
+    let env = Env::build(&p.files);
+    let db_ty: &TypeExpr = Box::leak(Box::new(named("Db")));
+    let mut ck = Ck { p, env: &env, db_ty, errs: vec![], warns: vec![], lam: 0, money: Some(HashSet::new()), wanted: HashSet::new() };
+    // Zasoby z main są widoczne w przykładach i w blokach w docs/.
+    let caps: Vec<Param> = env.fns.get("main").map(|m| m.decl().params.clone()).unwrap_or_default();
+    let scope = |ps: &[Param]| {
+        let mut sc = Scopes::new();
+        for p in ps {
+            sc.declare(&p.name, false, p.line, Some(p.ty.clone()));
+        }
+        sc
+    };
+    let none = FnDecl {
+        name: String::new(),
+        line: 0,
+        params: vec![],
+        ret: None,
+        directives: vec![],
+        examples: vec![],
+        properties: vec![],
+        body: None,
+        order: vec![],
+    };
+    for f in &p.files {
+        for it in &f.items {
+            match it {
+                Item::Type(t) => {
+                    let mut sc = Scopes::new();
+                    match &t.body {
+                        TypeBody::Rhs(ts) => ts.iter().for_each(|t| ck.conds(t, &mut sc, f, &none)),
+                        TypeBody::Record(fs) => ck.field_conds(fs, &mut sc, f, &none),
+                    }
+                }
+                Item::Fn(d) => {
+                    let mut sc = scope(&[]);
+                    for p in &d.params {
+                        ck.conds(&p.ty, &mut sc, f, d);
+                        sc.declare(&p.name, false, p.line, Some(p.ty.clone()));
+                    }
+                    if let Some(r) = &d.ret {
+                        ck.conds(r, &mut sc, f, d);
+                    }
+                    if let Some(b) = &d.body {
+                        ck.block(b, &mut sc, f, d);
+                    }
+                    let mut sc = scope(&[&caps[..], &d.params[..]].concat());
+                    for p in &d.properties {
+                        ck.expr(&p.expr, &mut sc, f, &none);
+                    }
+                    for x in &d.examples {
+                        ck.block(&x.stmts, &mut scope(&caps), f, &none);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(f) = p.files.first() {
+        for b in p.docs.iter().flat_map(|m| m.stmts.iter().flatten()) {
+            ck.block(b, &mut scope(&caps), f, &none);
+        }
+    }
+    ck.money.unwrap()
 }
 
 pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
@@ -37,6 +115,8 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
         errs: vec![],
         warns: vec![],
         lam: 0,
+        money: None,
+        wanted: HashSet::new(),
     };
     ck.signatures();
     ck.resources();
@@ -224,11 +304,31 @@ impl<'a> Ck<'a> {
                 if name == "List" && args.len() != 1 {
                     self.err(&f.path, *line, "List bierze jeden typ: List<T>");
                 }
+                if name == "Map" {
+                    match args.first() {
+                        Some(k) if args.len() == 2 => {
+                            if let Some(bad) = self.bad_key(k) {
+                                let m = format!("{} nie może być kluczem słownika; klucz to {} albo wariant bez danych", bad, KEYS.join(", "));
+                                self.err(&f.path, *line, m);
+                            }
+                        }
+                        _ => self.err(&f.path, *line, "Map bierze dwa typy, klucza i wartości: Map<K, V>"),
+                    }
+                }
                 for x in args {
                     self.type_known(x, f);
                 }
             }
         }
+    }
+
+    // Liść typu klucza, który kluczem być nie może; None, gdy klucz jest dobry albo typ nieznany.
+    fn bad_key(&self, k: &TypeExpr) -> Option<String> {
+        self.flat(k).into_iter().find_map(|t| {
+            let TypeExpr::Name { name, .. } = &t else { return None };
+            let ok = KEYS.contains(&name.as_str()) || (!self.env.is_type(name) && self.env.variant_fields(name).is_none());
+            (!ok).then(|| name.clone())
+        })
     }
 
     fn no_nested_cap(&mut self, t: &TypeExpr, f: &SourceFile, in_ret: bool) {
@@ -239,7 +339,7 @@ impl<'a> Ck<'a> {
                 }
                 for x in args {
                     if is_cap(x) {
-                        self.err(&f.path, *line, "uprawnienia nie mogą być elementami list");
+                        self.err(&f.path, *line, "uprawnienia nie mogą być elementami list ani słowników");
                     }
                     self.no_nested_cap(x, f, in_ret);
                 }
@@ -263,11 +363,9 @@ impl<'a> Ck<'a> {
             }
             TypeBody::Rhs(terms) => {
                 for term in terms {
-                    if let TypeExpr::Name { name, fields, args, .. } = term {
+                    if let TypeExpr::Name { name, fields, .. } = term {
                         if self.env.is_type(name) {
-                            for x in args {
-                                self.type_known(x, f);
-                            }
+                            self.type_known(term, f);
                         }
                         for fl in fields.iter().flatten() {
                             if is_cap(&fl.ty) {
@@ -328,6 +426,42 @@ impl<'a> Ck<'a> {
             if !res.contains(t) {
                 let line = self.p.toml["resources.test"].iter().find(|e| &e.key == t).unwrap().line;
                 self.err("sowa.toml", line, format!("[resources.test] {}: nie ma go w [resources]", t));
+            }
+        }
+        // args i input zastępują wiersz poleceń i wejście programu, więc mają sens tylko w testach.
+        for sec in ["resources", "resources.test"] {
+            for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
+                let Value::Table(fields) = &e.value else { continue };
+                if e.value.str("type") != Some("Terminal") {
+                    continue;
+                }
+                for (k, v) in fields {
+                    let msg = match (k.as_str(), v) {
+                        ("type", _) => continue,
+                        ("args", _) if sec == "resources" => "działa tylko w [resources.test]; program dostaje argumenty z wiersza poleceń: sowa run -- ARGUMENTY",
+                        ("input", _) if sec == "resources" => "działa tylko w [resources.test]; program czyta standardowe wejście",
+                        ("args", Value::List(xs)) if xs.iter().all(|x| matches!(x, Value::Str(_))) => continue,
+                        ("args", _) => "musi być listą tekstów, np. [\"dane.txt\", \"5\"]",
+                        ("input", Value::Str(_)) => continue,
+                        ("input", _) => "musi być tekstem, np. \"raz\\ndwa\"",
+                        _ => "nie jest polem Terminal (są args i input)",
+                    };
+                    self.err("sowa.toml", e.line, format!("[{}] {}: {} {}", sec, e.key, k, msg));
+                }
+            }
+        }
+        // Files potrzebuje katalogu z plikami, także w testach.
+        for (sec, example) in [("resources", "."), ("resources.test", "memory")] {
+            for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
+                if e.value.str("type") != Some("Files") {
+                    continue;
+                }
+                let msg = match e.value.get("dir") {
+                    Some(Value::Str(_)) => continue,
+                    Some(_) => "dir musi być tekstem",
+                    None => "brakuje dir, czyli katalogu z plikami",
+                };
+                self.err("sowa.toml", e.line, format!("[{}] {}: {}, np. dir = \"{}\"", sec, e.key, msg, example));
             }
         }
         // Atrapy HTTP: czysta funkcja (HttpRequest) -> HttpResponse, pod opieką CODEOWNERS.
@@ -493,6 +627,14 @@ impl<'a> Ck<'a> {
         match s {
             Stmt::Set { name, is_var, expr, line } => {
                 self.expr(expr, sc, f, d);
+                if let ExprKind::Method { obj, name: m, .. } = &expr.kind {
+                    if let Some((cap, ..)) = self.io_method(obj, m, sc).filter(|x| x.3.is_empty()) {
+                        self.err(&f.path, *line, format!("{}.{} nie ma wyniku, więc nie ma czego przypisać do {}", cap, m, name));
+                    }
+                }
+                if let Some(t) = sc.find(name).and_then(|v| v.ty.clone()) {
+                    self.want(expr, &t, sc);
+                }
                 let t = self.local_ty(expr, sc);
                 if *is_var {
                     if sc.find(name).is_some() {
@@ -512,12 +654,45 @@ impl<'a> Ck<'a> {
                 }
             }
             Stmt::Return { expr, line } => {
+                let value = d.ret.as_ref().map(|t| t.to_string()).filter(|t| {
+                    let first = t.split(['|', '(']).next().unwrap_or("").trim();
+                    ["Int", "Float", "Money", "String", "Bool", "Date", "DateTime", "Bytes", "Html"].contains(&first) || first.starts_with("List<") || first.starts_with("Map<")
+                });
+                if let (None, Some(t)) = (expr, value) {
+                    self.err(&f.path, *line, format!("return bez wartości, a funkcja zwraca {t}: napisz return <wartość>"));
+                }
                 if let Some(e) = expr {
                     self.expr(e, sc, f, d);
+                    self.want_ret(e, sc, d);
                     self.ret_fits(e, *line, sc, f, d);
                 }
             }
-            Stmt::Expr { expr, .. } => self.expr(expr, sc, f, d),
+            Stmt::Expr { expr, line } => {
+                self.expr(expr, sc, f, d);
+                // Z przyzwyczajenia: put(m, k, v) jako instrukcja nic nie zmienia.
+                let call = match &expr.kind {
+                    ExprKind::Call { name, args } => Some((name.as_str(), args.first().map(|a| &a.value))),
+                    _ => None,
+                };
+                if let Some((op, to)) = call.filter(|(n, _)| matches!(*n, "put" | "drop_key") && !self.env.fns.contains_key(*n)) {
+                    let fix = match to.map(|t| &t.kind) {
+                        Some(ExprKind::Ident(n)) => format!("napisz {n} = {op}({n}, …)"),
+                        _ => "wynik trzeba przypisać".to_string(),
+                    };
+                    self.err(&f.path, *line, format!("{op} nie zmienia słownika, tylko zwraca nowy: {fix}"));
+                }
+                if let ExprKind::Method { obj, name, .. } = &expr.kind {
+                    if let Some((cap, _, _, ret)) = self.io_method(obj, name, sc).filter(|m| m.3.contains(&"FileSaved")) {
+                        let m = format!(
+                            "{}.{} może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż {}",
+                            cap,
+                            name,
+                            ret[1..].join(", ")
+                        );
+                        self.err(&f.path, *line, m);
+                    }
+                }
+            }
             Stmt::If { cond, then, els, line } => {
                 self.expr(cond, sc, f, d);
                 self.want_bool(cond, "warunek if", *line, sc, f);
@@ -533,7 +708,9 @@ impl<'a> Ck<'a> {
             }
             Stmt::For { var, iter, body, line } => {
                 self.expr(iter, sc, f, d);
-                let el = self.ty(iter, sc).and_then(|t| self.elem(&t));
+                let t = self.ty(iter, sc);
+                self.iterable(iter, t.as_ref(), *line, sc, f);
+                let el = t.and_then(|t| self.elem(&t));
                 sc.push();
                 self.bind(var, *line, sc, f, el);
                 self.block(body, sc, f, d);
@@ -556,6 +733,49 @@ impl<'a> Ck<'a> {
                 self.exhaustive(subjects, arms, *line, sc, f);
             }
         }
+    }
+
+    // for działa na liście. Słownik i bajty mają na to własne funkcje.
+    fn iterable(&mut self, e: &Expr, t: Option<&TypeExpr>, line: usize, sc: &mut Scopes, f: &SourceFile) {
+        if self.unhandled(e, None, "for", line, sc, f) {
+            return;
+        }
+        let Some(k) = t.and_then(|t| self.base(t, 0)).filter(|k| k != "List") else { return };
+        let hint = match k.as_str() {
+            "Map" => "; po kluczach słownika idzie `for k in keys(m)`",
+            "Bytes" => "; bajt o numerze i daje at(b, i)",
+            "String" => "; znaki tekstu daje chars(s)",
+            _ => "",
+        };
+        self.err(&f.path, line, format!("for działa na liście, a dostaje {}{}", k, hint));
+    }
+
+    // Wywołanie, które może zwrócić błąd (get, files.read, funkcja z unią w wyniku), w miejscu, w którym
+    // ten błąd się nie mieści. Zmiennej to nie dotyczy: mógł ją wcześniej sprawdzić `is`.
+    fn unhandled(&mut self, e: &Expr, want: Option<&TypeExpr>, what: &str, line: usize, sc: &mut Scopes, f: &SourceFile) -> bool {
+        let tries = match &e.kind {
+            ExprKind::Call { name, .. } => self.env.fns.contains_key(name),
+            ExprKind::Method { obj, name, .. } => self.io_method(obj, name, sc).is_some(),
+            _ => return false,
+        };
+        let Some(t) = self.ty(e, sc) else { return false };
+        let (errs, vals): (Vec<String>, Vec<String>) = self.env.leaves(&t).into_iter().partition(|l| self.env.variants.contains_key(l));
+        let room = want.map(|w| self.env.leaves(w)).unwrap_or_default();
+        let left: Vec<String> = errs.into_iter().filter(|l| !room.contains(l)).collect();
+        if vals.is_empty() || left.is_empty() {
+            return false;
+        }
+        let val = t.alts().first().map(|v| v.to_string()).unwrap_or_default();
+        let how = if tries { "`try` przed wywołaniem, " } else { "" };
+        self.err(&f.path, line, format!("{} dostaje {}; obsłuż {}: {}`as {} or …` albo `match`", what, t, left.join(", "), how, val));
+        true
+    }
+
+    // Metoda Terminal albo Files z env::IO_METHODS.
+    #[allow(clippy::type_complexity)]
+    fn io_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<&'static (&'static str, &'static str, &'static [&'static str], &'static [&'static str])> {
+        let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
+        IO_METHODS.iter().find(|(c, m, ..)| *c == cap && *m == name)
     }
 
     fn bind(&mut self, n: &str, line: usize, sc: &mut Scopes, f: &SourceFile, ty: Option<TypeExpr>) {
@@ -581,7 +801,10 @@ impl<'a> Ck<'a> {
                     self.err(&f.path, line, format!("nieznany wariant albo typ {}", name));
                 }
                 if let Some(b) = bind {
-                    self.bind(b, line, sc, f, Some(named(name)));
+                    // `List xs` i `Map m` biorą typ elementów z typu podmiotu.
+                    let full = ty.map(|t| self.flat(&t)).unwrap_or_default();
+                    let full = full.into_iter().find(|t| matches!(t, TypeExpr::Name { name: n, args, .. } if n == name && !args.is_empty()));
+                    self.bind(b, line, sc, f, Some(full.unwrap_or_else(|| named(name))));
                 }
             }
         }
@@ -593,19 +816,27 @@ impl<'a> Ck<'a> {
         self.ty(e, sc).filter(|t| !is_cap(t))
     }
 
-    // `x = wartość` dla var: podstawa typu nie może się zmienić. Int i Money się mieszają, a zmienna
-    // z Int, do której trafia Money, ma odtąd typ Money. Lista bez znanego elementu (`[]`) dostaje
-    // typ pierwszej listy ze znanym elementem.
+    // `x = wartość` dla var: typ nie może się zmienić. Int i Money się mieszają, a zmienna z Int, do
+    // której trafia Money, ma odtąd typ Money. Tak samo elementy listy i słownika; `[]` i empty_map()
+    // dostają typ z pierwszej wartości, w której jest znany.
     fn reassign(&mut self, n: &str, old: Option<TypeExpr>, new: Option<TypeExpr>, line: usize, sc: &mut Scopes, f: &SourceFile) {
         let (Some(old), Some(new)) = (old, new) else { return };
         let (Some(a), Some(b)) = (self.base(&old, 0), self.base(&new, 0)) else { return };
-        let upgrade = if fits(&a, &b) {
-            a == "List" && self.elem(&old).is_none() && self.elem(&new).is_some()
-        } else if fits(&b, &a) {
-            true
-        } else {
-            self.err(&f.path, line, format!("{} ma typ {}, a dostaje {}", n, old, b));
-            false
+        if a == b && (self.open(&old) || self.open(&new)) {
+            return;
+        }
+        if a == "Float" && b == "Int" {
+            // Zmienna z Int dzieliłaby dalej całkowicie.
+            self.err(&f.path, line, format!("{} ma typ Float, a dostaje Int; napisz to_float(…)", n));
+            return;
+        }
+        let upgrade = match (self.clash(&old, &new), self.clash(&new, &old)) {
+            (Some(_), None) => true,
+            (Some((a, b)), Some(_)) => {
+                self.err(&f.path, line, format!("{} ma typ {}, a dostaje {}{}", n, old, self.shown(&new), mixed(&a, &b)));
+                false
+            }
+            (None, _) => self.vague(&old) && !self.vague(&new),
         };
         if upgrade {
             if let Some(v) = sc.find(n) {
@@ -614,23 +845,112 @@ impl<'a> Ck<'a> {
         }
     }
 
-    // return w funkcji: wartość o znanej podstawie typu musi pasować do któregoś liścia wyniku.
-    // Liść bez podstawy (typ ogólny, unia bez nazwy) wyłącza sprawdzenie, a wariant nie pasuje do
-    // wartości prostej ani rekordu.
-    fn ret_fits(&mut self, e: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile, d: &FnDecl) {
-        if self.lam > 0 {
-            return;
+    // Typ zgadnięty z wartości: bez warunków, a wariant to cała unia, w której go zapisano.
+    fn loose(&self, t: TypeExpr) -> TypeExpr {
+        let TypeExpr::Name { name, .. } = &t else { return t };
+        if self.env.variants.get(name).is_some_and(|v| v.line != 0) {
+            let has = |d: &TypeDecl| matches!(&d.body, TypeBody::Rhs(ts) if ts.iter().any(|t| matches!(t, TypeExpr::Name { name: n, .. } if n == name)));
+            return self.env.types.values().find(|(d, _)| has(d)).map_or(t.clone(), |(d, _)| named(&d.name));
         }
-        let (Some(ret), Some(have)) = (&d.ret, self.kind(e, sc)) else { return };
-        for leaf in self.env.leaves(ret) {
-            match self.base(&named(&leaf), 0) {
-                Some(b) if fits(&b, &have) => return,
-                Some(_) => {}
-                None if self.env.variants.contains_key(&leaf) => {}
-                None => return,
+        self.base(&t, 0).filter(|b| b != "List" && b != "Map").map_or(t, |b| named(&b))
+    }
+
+    // Wspólny typ dwóch zgadniętych: szerszy z nich, a gdy żaden nie obejmuje drugiego, unia.
+    fn grow(&self, a: TypeExpr, b: TypeExpr) -> TypeExpr {
+        if self.clash(&a, &b).is_none() {
+            return a;
+        }
+        if self.clash(&b, &a).is_none() {
+            return b;
+        }
+        TypeExpr::Union(a.alts().iter().chain(b.alts().iter()).map(|t| (*t).clone()).collect())
+    }
+
+    // Wspólny typ elementów listy zapisanej w kodzie. Bywa długa, a typów jest w niej kilka: każdy raz.
+    fn joined(&self, xs: &[Expr], sc: &mut Scopes) -> Option<TypeExpr> {
+        let mut seen = HashSet::new();
+        let mut out = None;
+        for x in xs {
+            let Some(t) = self.ty(x, sc) else { continue };
+            if seen.insert(t.to_string()) {
+                out = Some(match out {
+                    None if xs.len() == 1 => t,
+                    None => self.loose(t),
+                    Some(o) => self.grow(o, self.loose(t)),
+                });
             }
         }
-        self.err(&f.path, line, format!("{} zwraca {}, a return daje {}", d.name, ret, have));
+        out
+    }
+
+    // Warianty i rekordy bywają częścią większej unii, której zgadnięty typ jeszcze nie widzi.
+    fn open(&self, t: &TypeExpr) -> bool {
+        self.flat(t).iter().any(|t| match t {
+            TypeExpr::Name { name, args, .. } => self.env.variants.contains_key(name) || self.record(name).is_some() || args.iter().any(|a| self.open(a)),
+            TypeExpr::Union(_) => true,
+        })
+    }
+
+    // Lista bez znanego elementu albo słownik bez znanych typów: `[]`, empty_map().
+    fn vague(&self, t: &TypeExpr) -> bool {
+        match self.base(t, 0).as_deref() {
+            Some("List") => self.elem(t).is_none_or(|e| self.vague(&e)),
+            Some("Map") => self.entry(t).is_none_or(|(_, v)| self.vague(&v)),
+            _ => false,
+        }
+    }
+
+    // Pierwsza niezgodność podstaw typów (oczekiwana, dostana), także w elementach list i słowników.
+    // None, gdy have pasuje do want albo któregoś z typów nie widać.
+    fn clash(&self, want: &TypeExpr, have: &TypeExpr) -> Option<(String, String)> {
+        let (ws, hs) = (self.flat(want), self.flat(have));
+        let name = |t: &TypeExpr| match t {
+            TypeExpr::Name { name, .. } if self.env.variants.contains_key(name) => Some(name.clone()),
+            t => self.base(t, 0),
+        };
+        let mut first = None;
+        for h in &hs {
+            let hn = name(h)?;
+            for w in &ws {
+                let wn = name(w)?;
+                let inner = match wn.as_str() {
+                    _ if !fits(&wn, &hn) => Some((wn, hn.clone())),
+                    "List" => self.elem(w).zip(self.elem(h)).and_then(|(w, h)| self.clash(&w, &h)),
+                    "Map" => self.entry(w).zip(self.entry(h)).and_then(|(w, h)| self.clash(&w.0, &h.0).or_else(|| self.clash(&w.1, &h.1))),
+                    _ => None,
+                };
+                // Gdy pasuje choć jedna możliwość, resztą zajmują się unhandled, try i match.
+                inner.as_ref()?;
+                first = first.or(inner);
+            }
+        }
+        first
+    }
+
+    // Typ w komunikacie: podstawa, a przy liście i słowniku także elementy.
+    fn shown(&self, t: &TypeExpr) -> String {
+        match self.base(t, 0) {
+            Some(b) if b != "List" && b != "Map" => b,
+            _ => t.to_string(),
+        }
+    }
+
+    // return w funkcji: wartość o znanym typie musi pasować do którejś możliwości wyniku.
+    fn ret_fits(&mut self, e: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile, d: &FnDecl) {
+        let Some(ret) = d.ret.as_ref().filter(|_| self.lam == 0) else { return };
+        if self.unhandled(e, Some(ret), "return", line, sc, f) {
+            return;
+        }
+        if let Some((have, hint)) = self.misfit(ret, e, sc) {
+            self.err(&f.path, line, format!("{} zwraca {}, a return daje {}{}", d.name, ret, have, hint));
+        }
+    }
+
+    // Typ wyrażenia, które nie pasuje do want, i podpowiedź.
+    fn misfit(&self, want: &TypeExpr, e: &Expr, sc: &mut Scopes) -> Option<(String, &'static str)> {
+        let have = self.ty(e, sc)?;
+        let (a, b) = self.clash(want, &have)?;
+        Some((self.shown(&have), mixed(&a, &b)))
     }
 
     fn want_bool(&mut self, e: &Expr, what: &str, line: usize, sc: &mut Scopes, f: &SourceFile) {
@@ -647,33 +967,31 @@ impl<'a> Ck<'a> {
         for (k, subj) in subjects.iter().enumerate() {
             let Some(ty) = self.ty(subj, sc) else { continue };
             let leaves = self.env.leaves(&ty);
-            if leaves.iter().any(|l| PRIMS.contains(&l.as_str()) || l == "List") {
+            // Wartości jednego typu prostego gałęzie dzielą warunkami i stałymi, a tego się tu nie liczy.
+            let plain = |l: &str| self.base(&named(l), 0).filter(|b| PRIMS.contains(&b.as_str()) || b == "List" || b == "Map");
+            if leaves.len() == 1 && plain(&leaves[0]).is_some() {
                 continue;
             }
             let mut covered: HashSet<String> = HashSet::new();
+            let mut bases: HashSet<String> = HashSet::new();
             for a in arms {
                 match a.pats.get(k) {
                     Some(Pat::Wild) | Some(Pat::Bind(_)) => return,
                     Some(Pat::Name { name, .. }) => {
                         covered.insert(name.clone());
-                        if let Some((d, _)) = self.env.types.get(name) {
-                            let t = TypeExpr::Name {
-                                name: d.name.clone(),
-                                args: vec![],
-                                cond: None,
-                                fields: None,
-                                line: 0,
-                            };
-                            covered.extend(self.env.leaves(&t));
-                        }
+                        covered.extend(self.env.leaves(&named(name)));
+                        bases.extend(plain(name));
                     }
+                    Some(Pat::List(_)) => _ = bases.insert("List".into()),
+                    Some(Pat::Str(_)) => _ = bases.insert("String".into()),
                     _ => {}
                 }
             }
+            let hit = |l: &String| covered.contains(l) || plain(l).is_some_and(|b| covered.contains(&b) || (b == *l && bases.contains(&b)));
             if subjects.len() > 1 {
                 continue;
             }
-            let missing: Vec<&String> = leaves.iter().filter(|l| !covered.contains(*l)).collect();
+            let missing: Vec<&String> = leaves.iter().filter(|l| !hit(l)).collect();
             if !missing.is_empty() {
                 let m: Vec<&str> = missing.iter().map(|s| s.as_str()).collect();
                 self.err(&f.path, line, format!("match nie obsługuje: {} (dodaj gałęzie albo `_`)", m.join(", ")));
@@ -686,12 +1004,16 @@ impl<'a> Ck<'a> {
     fn ty(&self, e: &Expr, sc: &mut Scopes) -> Option<TypeExpr> {
         let n = |s: &str| Some(named(s));
         match &e.kind {
-            ExprKind::Int(_) => n("Int"),
-            ExprKind::Dec(_) => n("Money"),
+            ExprKind::Int(_) => n(if self.money.as_ref().is_some_and(|m| m.contains(&at_expr(e))) { "Float" } else { "Int" }),
+            ExprKind::Dec(_) => n(match &self.money {
+                Some(m) if !m.contains(&at_expr(e)) => "Float",
+                _ => "Money",
+            }),
+            ExprKind::Float(_) => n("Float"),
             ExprKind::Str(_) => n("String"),
             ExprKind::Bool(_) | ExprKind::Not(_) | ExprKind::Is { .. } => n("Bool"),
             ExprKind::Html(_) => n("Html"),
-            ExprKind::List(xs) => Some(list_of(xs.iter().find_map(|x| self.ty(x, sc)))),
+            ExprKind::List(xs) => Some(list_of(self.joined(xs, sc))),
             ExprKind::Ident(x) => match sc.find(x) {
                 Some(v) => v.ty.clone(),
                 None if self.env.variants.contains_key(x) => n(x),
@@ -710,16 +1032,61 @@ impl<'a> Ck<'a> {
                 }
                 let arg = |k: usize, sc: &mut Scopes| args.get(k).and_then(|a| self.ty(&a.value, sc));
                 match name.as_str() {
-                    "len" => n("Int"),
-                    "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" => n("String"),
+                    "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => n("Int"),
+                    "to_float" | "sqrt" => n("Float"),
+                    "to_money" => n("Money"),
+                    "round" | "abs" => arg(0, sc).and_then(|t| self.base(&t, 0)).filter(|k| is_num(k)).map(|k| named(&k)),
+                    "sum" => {
+                        let el = arg(0, sc).and_then(|t| self.elem(&t))?;
+                        self.base(&el, 0).filter(|k| is_num(k)).map(|k| named(&k))
+                    }
+                    "parse_int" => Some(TypeExpr::Union(vec![named("Int"), named("NotANumber")])),
+                    "parse_money" => Some(TypeExpr::Union(vec![named("Money"), named("NotANumber")])),
+                    "parse_float" => Some(TypeExpr::Union(vec![named("Float"), named("NotANumber")])),
+                    "bytes" | "to_bytes" => n("Bytes"),
+                    "to_text" => Some(TypeExpr::Union(vec![named("String"), named("NotText")])),
+                    "empty_map" => n("Map"),
+                    "drop_key" => arg(0, sc),
+                    "has_key" => n("Bool"),
+                    "get" => {
+                        let (_, v) = arg(0, sc).and_then(|t| self.entry(&t))?;
+                        Some(match v {
+                            TypeExpr::Union(mut a) => {
+                                a.push(named("NoKey"));
+                                TypeExpr::Union(a)
+                            }
+                            v => TypeExpr::Union(vec![v, named("NoKey")]),
+                        })
+                    }
+                    "put" => {
+                        let m = arg(0, sc)?;
+                        // Słownik z empty_map() bierze typ z wpisów, a słownik z sygnatury już go ma.
+                        let (k, v) = match (self.entry(&m), &m) {
+                            (Some(_), TypeExpr::Name { line: 1.., .. }) => return Some(m),
+                            (Some((k, v)), _) => (self.grow(k, self.loose(arg(1, sc)?)), self.grow(v, self.loose(arg(2, sc)?))),
+                            (None, _) => (self.loose(arg(1, sc)?), self.loose(arg(2, sc)?)),
+                        };
+                        Some(map_of(k, v))
+                    }
+                    "keys" => Some(list_of(arg(0, sc).and_then(|t| self.entry(&t)).map(|e| e.0))),
+                    "values" => Some(list_of(arg(0, sc).and_then(|t| self.entry(&t)).map(|e| e.1))),
+                    "group_by" => {
+                        let l = arg(0, sc)?;
+                        let k = self.lambda_ty(args.get(1).map(|a| &a.value), self.elem(&l), sc);
+                        Some(k.map_or(named("Map"), |k| map_of(k, l)))
+                    }
+                    "to_hex" | "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" => n("String"),
                     "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => n("Bool"),
                     "segments" | "split" | "chars" => Some(list_of(n("String"))),
-                    "at" => arg(0, sc).and_then(|t| self.elem(&t)),
+                    "at" => match arg(0, sc)? {
+                        t if self.base(&t, 0).as_deref() == Some("Bytes") => n("Int"),
+                        t => self.elem(&t),
+                    },
                     "distinct" | "sort_by" => arg(0, sc),
                     _ => None,
                 }
             }
-            ExprKind::Method { obj, name, args, .. } => {
+            ExprKind::Method { obj, name, args, targs } => {
                 let t = self.ty(obj, sc)?;
                 let b = match self.cap(&t) {
                     Some(c) => c,
@@ -728,27 +1095,25 @@ impl<'a> Ck<'a> {
                 match (b.as_str(), name.as_str()) {
                     ("List", "filter" | "reverse") => Some(t),
                     ("List", "map") => {
-                        let el = self.elem(&t);
-                        let r = match args.first().map(|a| &a.value.kind) {
-                            Some(ExprKind::Lambda {
-                                param,
-                                body: LambdaBody::Expr(x),
-                            }) => {
-                                sc.push();
-                                sc.declare(param, false, 0, el);
-                                let r = self.ty(x, sc);
-                                sc.s.pop();
-                                r
-                            }
-                            _ => None,
-                        };
+                        let r = self.lambda_ty(args.first().map(|a| &a.value), self.elem(&t), sc);
                         Some(list_of(r))
                     }
                     ("Clock", "now") => n("DateTime"),
                     ("Clock", "today") => n("Date"),
                     ("Random", "int") => n("Int"),
+                    ("Random", "choice") => args.first().and_then(|a| self.ty(&a.value, sc)).and_then(|t| self.elem(&t)),
+                    ("Db" | "DbRead", "get") => Some(TypeExpr::Union(vec![targs.first()?.clone(), named("NoRow")])),
+                    ("Db" | "DbRead", "all") => Some(list_of(Some(targs.first()?.clone()))),
                     ("Mailer", "send") => Some(TypeExpr::Union(vec![named("Sent"), named("MailError")])),
-                    _ => None,
+                    (c, m) => {
+                        let ret = IO_METHODS.iter().find(|x| x.0 == c && x.1 == m)?.3;
+                        let one = |s: &&str| if *s == "List<String>" { list_of(Some(named("String"))) } else { named(s) };
+                        match ret {
+                            [] => None,
+                            [t] => Some(one(t)),
+                            ts => Some(TypeExpr::Union(ts.iter().map(one).collect())),
+                        }
+                    }
                 }
             }
             ExprKind::Bin { op, l, r } => match *op {
@@ -759,7 +1124,9 @@ impl<'a> Ck<'a> {
                     match (a.as_str(), b.as_str()) {
                         ("Int", "Int") => n("Int"),
                         ("Int" | "Money", "Int" | "Money") => n("Money"),
+                        ("Int" | "Float", "Int" | "Float") => n("Float"),
                         ("String", "String") if *op == "+" => n("String"),
+                        ("Bytes", "Bytes") if *op == "+" => n("Bytes"),
                         ("List", "List") if *op == "+" => Some(if self.elem(&lt).is_some() { lt } else { rt }),
                         _ => None,
                     }
@@ -775,6 +1142,186 @@ impl<'a> Ck<'a> {
             },
             ExprKind::Lambda { .. } => None,
         }
+    }
+
+    // Typ wyniku lambdy `x => wyrażenie` dla elementu typu el; blok i nieznane typy dają None.
+    fn lambda_ty(&self, l: Option<&Expr>, el: Option<TypeExpr>, sc: &mut Scopes) -> Option<TypeExpr> {
+        let Some(ExprKind::Lambda { param, body: LambdaBody::Expr(x) }) = l.map(|e| &e.kind) else { return None };
+        sc.push();
+        sc.declare(param, false, 0, el);
+        let r = self.ty(x, sc);
+        sc.s.pop();
+        r
+    }
+
+    // ---------- literały z kropką ----------
+
+    // Alternatywy typu za aliasami i zawężeniami: typ prosty, List, Map, rekord albo wariant.
+    fn flat(&self, t: &TypeExpr) -> Vec<TypeExpr> {
+        fn go(env: &Env, t: &TypeExpr, depth: usize, out: &mut Vec<TypeExpr>) {
+            match t {
+                TypeExpr::Union(v) => v.iter().for_each(|t| go(env, t, depth, out)),
+                TypeExpr::Name { name, .. } => match env.types.get(name) {
+                    Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) if depth < 20 => ts.iter().for_each(|t| go(env, t, depth + 1, out)),
+                    _ => match BUILTIN_UNIONS.iter().find(|(n, _)| n == name) {
+                        Some((_, vs)) => out.extend(vs.iter().map(|v| named(v))),
+                        None => out.push(t.clone()),
+                    },
+                },
+            }
+        }
+        let mut out = vec![];
+        go(self.env, t, 0, &mut out);
+        out
+    }
+
+    // Miejsce, w którym stoi e, ma typ t. Literał z kropką staje się kwotą, gdy t dopuszcza Money,
+    // a nie dopuszcza Float. Działa tylko w przebiegu money_literals.
+    fn want(&mut self, e: &Expr, t: &TypeExpr, sc: &mut Scopes) {
+        if self.money.is_none() {
+            return;
+        }
+        let ts = self.flat(t);
+        let has = |n: &str| ts.iter().any(|t| matches!(t, TypeExpr::Name { name, .. } if name == n));
+        // Tekst, data ani Int nie zmieniają typu żadnego literału.
+        if !has("Money") && !has("Float") && ts.iter().all(|t| matches!(t, TypeExpr::Name { args, .. } if args.is_empty())) {
+            return;
+        }
+        let args = |n: &str, k: usize| -> Vec<TypeExpr> {
+            ts.iter()
+                .filter_map(|t| match t {
+                    TypeExpr::Name { name, args, .. } if name == n => args.get(k).cloned(),
+                    _ => None,
+                })
+                .collect()
+        };
+        match &e.kind {
+            ExprKind::Dec(_) => {
+                if has("Money") && !has("Float") {
+                    self.money.as_mut().unwrap().insert(at_expr(e));
+                }
+            }
+            // `as Float or 1`, `x = 1` dla zmiennej Float: bez tego dalsze `/ 2` dzieliłoby całkowicie.
+            ExprKind::Int(_) if has("Float") && !has("Int") && !has("Money") => _ = self.money.as_mut().unwrap().insert(at_expr(e)),
+            ExprKind::Neg(x) => self.want(x, t, sc),
+            ExprKind::Bin { op, l, r } if matches!(*op, "+" | "-" | "*" | "/") => {
+                // `to_float(x) * 0.5` w miejscu na Money to błąd typu, a nie kwota.
+                let float = |x: &Expr, sc: &mut Scopes| !literal(x) && self.kind(x, sc).as_deref() == Some("Float");
+                // W `a + b + c + …` każde działanie podaje typ całej lewej stronie: drugi raz nic to nie zmieni.
+                let at = (at_expr(e), t.to_string());
+                if !self.wanted.contains(&at) && !float(l, sc) && !float(r, sc) {
+                    self.wanted.insert(at);
+                    self.want(l, t, sc);
+                    self.want(r, t, sc);
+                }
+            }
+            ExprKind::List(xs) => {
+                for el in args("List", 0) {
+                    xs.iter().for_each(|x| self.want(x, &el, sc));
+                }
+            }
+            ExprKind::Call { name, args: a } if !self.env.fns.contains_key(name) => match (name.as_str(), a.as_slice()) {
+                ("round", [x, _]) | ("abs", [x]) | ("distinct", [x]) | ("sort_by", [x, _]) | ("drop_key", [x, _]) => self.want(&x.value, t, sc),
+                ("sum", [x]) | ("at", [x, _]) => self.want(&x.value, &list_of(Some(t.clone())), sc),
+                ("put", [m, _, v]) => {
+                    self.want(&m.value, t, sc);
+                    for x in args("Map", 1) {
+                        self.want(&v.value, &x, sc);
+                    }
+                }
+                _ => {}
+            },
+            ExprKind::Method { obj, name, args: a, .. } => match name.as_str() {
+                "filter" | "reverse" => self.want(obj, t, sc),
+                "map" => {
+                    for el in args("List", 0) {
+                        if let Some(ExprKind::Lambda { body, .. }) = a.first().map(|a| &a.value.kind) {
+                            match body {
+                                LambdaBody::Expr(x) => self.want(x, &el, sc),
+                                LambdaBody::Block(b) => self.want_returns(b, &el, sc),
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            },
+            ExprKind::As { alt, .. } => {
+                if let Some(Alt::Value(v)) = alt.as_deref() {
+                    self.want(v, t, sc);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn want_returns(&mut self, b: &[Stmt], t: &TypeExpr, sc: &mut Scopes) {
+        for s in b {
+            match s {
+                Stmt::Return { expr: Some(e), .. } => self.want(e, t, sc),
+                Stmt::If { then, els, .. } => {
+                    self.want_returns(then, t, sc);
+                    self.want_returns(els.as_deref().unwrap_or(&[]), t, sc);
+                }
+                Stmt::For { body, .. } | Stmt::While { body, .. } => self.want_returns(body, t, sc),
+                Stmt::Match { arms, .. } => arms.iter().for_each(|a| self.want_returns(&a.body, t, sc)),
+                _ => {}
+            }
+        }
+    }
+
+    fn want_ret(&mut self, e: &Expr, sc: &mut Scopes, d: &FnDecl) {
+        if let (0, Some(r)) = (self.lam, &d.ret) {
+            self.want(e, r, sc);
+        }
+    }
+
+    // Strony działania albo porównania i elementy listy: każda dostaje typ pozostałych.
+    fn want_same(&mut self, xs: &[&Expr], sc: &mut Scopes) {
+        if self.money.is_none() {
+            return;
+        }
+        // Lista bywa długa, a typów jest w niej kilka: każdy raz.
+        let mut ts: Vec<TypeExpr> = vec![];
+        let mut seen = HashSet::new();
+        for t in xs.iter().filter(|x| !literal(x)).filter_map(|x| self.ty(x, sc)).collect::<Vec<_>>() {
+            if seen.insert(t.to_string()) {
+                ts.push(t);
+            }
+        }
+        for x in xs {
+            for t in &ts {
+                self.want(x, t, sc);
+            }
+        }
+    }
+
+    // Warunki w typie: `Money(α > 0.5)`. α ma typ bez warunku.
+    fn conds(&mut self, t: &'a TypeExpr, sc: &mut Scopes, f: &SourceFile, d: &FnDecl) {
+        match t {
+            TypeExpr::Union(v) => v.iter().for_each(|t| self.conds(t, sc, f, d)),
+            TypeExpr::Name { name, args, cond, fields, line } => {
+                args.iter().for_each(|t| self.conds(t, sc, f, d));
+                if let Some(c) = cond {
+                    let base = TypeExpr::Name { name: name.clone(), args: args.clone(), cond: None, fields: None, line: *line };
+                    sc.push();
+                    sc.declare(&c.param, false, *line, Some(base));
+                    self.expr(&c.expr, sc, f, d);
+                    sc.pop();
+                }
+                if let Some(fs) = fields {
+                    self.field_conds(fs, sc, f, d);
+                }
+            }
+        }
+    }
+
+    fn field_conds(&mut self, fs: &'a [Field], sc: &mut Scopes, f: &SourceFile, d: &FnDecl) {
+        sc.push();
+        for x in fs {
+            self.conds(&x.ty, sc, f, d);
+            sc.declare(&x.name, false, x.line, Some(x.ty.clone()));
+        }
+        sc.pop();
     }
 
     // Typ pola rekordu, wbudowanego rekordu albo wariantu z danymi.
@@ -794,11 +1341,22 @@ impl<'a> Ck<'a> {
 
     // Typ elementu listy, także za aliasem (`type Lines = List<Line>`); None, gdy nieznany.
     fn elem(&self, t: &TypeExpr) -> Option<TypeExpr> {
+        self.generic(t, "List")?.into_iter().next()
+    }
+
+    // Typ klucza i wartości słownika; None, gdy nieznany, np. dla empty_map().
+    fn entry(&self, t: &TypeExpr) -> Option<(TypeExpr, TypeExpr)> {
+        let mut a = self.generic(t, "Map")?.into_iter();
+        Some((a.next()?, a.next()?))
+    }
+
+    // Argumenty typu List albo Map, także za aliasem.
+    fn generic(&self, t: &TypeExpr, want: &str) -> Option<Vec<TypeExpr>> {
         let mut t = t;
         for _ in 0..20 {
             let TypeExpr::Name { name, args, .. } = t else { return None };
-            if name == "List" {
-                return args.first().cloned();
+            if name == want {
+                return Some(args.clone());
             }
             match self.env.types.get(name) {
                 Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) if ts.len() == 1 => t = &ts[0],
@@ -826,6 +1384,7 @@ impl<'a> Ck<'a> {
                 for x in xs {
                     self.expr(x, sc, f, d);
                 }
+                self.want_same(&xs.iter().collect::<Vec<_>>(), sc);
             }
             ExprKind::Call { name, args } => {
                 // Lambda w sort_by(lista, x => ...) dostaje element listy.
@@ -836,6 +1395,7 @@ impl<'a> Ck<'a> {
                 for a in args {
                     self.lambda(&a.value, el.clone(), sc, f, d);
                 }
+                self.want_args(name, args, sc);
                 self.constructor(name, args, e.line, f);
                 if self.record(name).is_some() && !self.env.fns.contains_key(name) {
                     let given: Vec<(&str, &Expr)> =
@@ -846,8 +1406,12 @@ impl<'a> Ck<'a> {
                     self.cap_args(info.decl(), args, sc, e.line, f);
                     self.arg_types(info.decl(), args, sc, e.line, f);
                 } else if let Some((n, _)) = builtin_fn(name) {
-                    if args.len() != n {
-                        self.err(&f.path, e.line, format!("{} bierze {} argumentów, a dostał {}", name, n, args.len()));
+                    if args.iter().any(|a| a.name.is_some()) {
+                        self.err(&f.path, e.line, format!("{} bierze argumenty po kolei, bez nazw", name));
+                    } else if args.len() != n {
+                        self.err(&f.path, e.line, format!("{} bierze {}, a dostaje {}", name, arguments(n), args.len()));
+                    } else {
+                        self.builtin_args(name, args, e.line, sc, f);
                     }
                 }
             }
@@ -873,11 +1437,54 @@ impl<'a> Ck<'a> {
                 if ot.as_ref().and_then(|t| self.cap(t)).as_deref() == Some("Mailer") && name == "send" {
                     self.mail_args(args, e.line, sc, f);
                 }
-                if self.kind(obj, sc).as_deref() == Some("List") && !LIST_METHODS.contains(&name.as_str()) {
-                    self.err(&f.path, e.line, format!("lista nie ma metody {}; dostępne: {}", name, LIST_METHODS.join(", ")));
+                if let Some((cap, _, params, _)) = self.io_method(obj, name, sc) {
+                    let n = params.len();
+                    if args.len() != n {
+                        self.err(&f.path, e.line, format!("{}.{} bierze {}, a dostaje {}", cap, name, arguments(n), args.len()));
+                    }
+                    let (mut pos, mut given) = (params.iter(), vec![]);
+                    for a in args.iter().take(n) {
+                        let p = a.name.as_deref().or_else(|| pos.next().copied()).unwrap_or("");
+                        if !params.contains(&p) || given.contains(&p) {
+                            let what = if given.contains(&p) { "dostaje dwa razy" } else { "nie ma parametru" };
+                            self.err(&f.path, e.line, format!("{}.{} {} {}; parametry: {}", cap, name, what, p, params.join(", ")));
+                            continue;
+                        }
+                        given.push(p);
+                        let want = match p {
+                            "bytes" => "Bytes",
+                            "code" => "Int",
+                            _ => "String",
+                        };
+                        if self.unhandled(&a.value, None, &format!("{}.{}", cap, name), e.line, sc, f) {
+                            continue;
+                        }
+                        if let Some(have) = self.kind(&a.value, sc).filter(|h| h != want) {
+                            self.err(&f.path, e.line, format!("{}.{} bierze {}, a dostaje {}", cap, name, want, have));
+                        }
+                    }
+                }
+                match self.kind(obj, sc).as_deref() {
+                    Some("List") if LIST_METHODS.contains(&name.as_str()) => {}
+                    Some(k) if builtin_fn(name).is_some() || self.env.fns.contains_key(name) => {
+                        self.err(&f.path, e.line, format!("{} nie ma metody {}; to funkcja: {}({})", k, name, name, if args.is_empty() { "x" } else { "x, …" }));
+                    }
+                    Some("List") => self.err(&f.path, e.line, format!("lista nie ma metody {}; dostępne: {}", name, LIST_METHODS.join(", "))),
+                    Some(k) => self.err(&f.path, e.line, format!("{} nie ma metody {}; metody mają tylko listy ({}) i uprawnienia", k, name, LIST_METHODS.join(", "))),
+                    None => {}
                 }
             }
-            ExprKind::Field { obj, .. } => self.expr(obj, sc, f, d),
+            ExprKind::Field { obj, name } => {
+                self.expr(obj, sc, f, d);
+                if let Some(c) = self.ty(obj, sc).and_then(|t| self.cap(&t)) {
+                    let m = if CAP_METHODS.iter().any(|(t, ms)| *t == c && ms.contains(&name.as_str())) {
+                        format!("{} to metoda {}, a wywołanie ma nawiasy: {}.{}()", name, c, obj, name)
+                    } else {
+                        format!("{} ({}) nie ma pola {}", obj, c, name)
+                    };
+                    self.err(&f.path, e.line, m);
+                }
+            }
             ExprKind::Not(x) => {
                 self.expr(x, sc, f, d);
                 self.want_bool(x, "argument !", e.line, sc, f);
@@ -891,6 +1498,7 @@ impl<'a> Ck<'a> {
             ExprKind::Bin { op, l, r } => {
                 self.expr(l, sc, f, d);
                 self.expr(r, sc, f, d);
+                self.want_same(&[l, r], sc);
                 if *op == "==" || *op == "!=" {
                     for side in [l, r] {
                         if let ExprKind::Ident(n) = &side.kind {
@@ -902,13 +1510,35 @@ impl<'a> Ck<'a> {
                 }
                 self.bin_types(op, l, r, e.line, sc, f);
             }
-            ExprKind::Is { e: x, .. } => self.expr(x, sc, f, d),
-            ExprKind::As { e: x, alt, .. } => {
+            ExprKind::Is { e: x, ty, .. } => {
                 self.expr(x, sc, f, d);
+                if self.money.is_some() {
+                    self.conds(ty, sc, f, d);
+                } else {
+                    self.type_known(ty, f);
+                }
+            }
+            ExprKind::As { e: x, ty, alt } => {
+                self.expr(x, sc, f, d);
+                self.want(x, ty, sc);
+                if let Some((have, to)) = self.kind(x, sc).zip(self.base(ty, 0)) {
+                    if let Some(hint) = never_as(&have, &to) {
+                        self.err(&f.path, e.line, format!("{} nigdy nie jest {}; {}", have, to, hint));
+                    }
+                }
+                if self.money.is_some() {
+                    self.conds(ty, sc, f, d);
+                } else {
+                    self.type_known(ty, f);
+                }
                 match alt.as_deref() {
-                    Some(Alt::Value(v)) => self.expr(v, sc, f, d),
+                    Some(Alt::Value(v)) => {
+                        self.expr(v, sc, f, d);
+                        self.want(v, ty, sc);
+                    }
                     Some(Alt::Return(Some(v))) => {
                         self.expr(v, sc, f, d);
+                        self.want_ret(v, sc, d);
                         self.ret_fits(v, e.line, sc, f, d);
                     }
                     Some(Alt::Block(b)) => self.block(b, sc, f, d),
@@ -917,8 +1547,12 @@ impl<'a> Ck<'a> {
             }
             ExprKind::With { e: x, fields } => {
                 self.expr(x, sc, f, d);
-                for (_, v) in fields {
+                let t = self.ty(x, sc);
+                for (n, v) in fields {
                     self.expr(v, sc, f, d);
+                    if let Some(ft) = t.as_ref().and_then(|t| self.field_ty(t, n)) {
+                        self.want(v, &ft, sc);
+                    }
                 }
                 if let Some(r) = self.kind(x, sc).filter(|r| self.record(r).is_some()) {
                     let given: Vec<(&str, &Expr)> = fields.iter().map(|(n, v)| (n.as_str(), v)).collect();
@@ -931,6 +1565,127 @@ impl<'a> Ck<'a> {
                 self.try_errors(x, e.line, sc, f, d);
             }
             _ => {}
+        }
+    }
+
+    // Argumenty funkcji i pola konstruktora: literał dostaje typ parametru albo pola.
+    fn want_args(&mut self, name: &str, args: &[Arg], sc: &mut Scopes) {
+        if self.money.is_none() {
+            return;
+        }
+        if let Some(info) = self.env.fns.get(name) {
+            let ps = &info.decl().params;
+            for (i, a) in args.iter().enumerate() {
+                let p = match &a.name {
+                    Some(n) => ps.iter().find(|p| &p.name == n),
+                    None => ps.get(i),
+                };
+                if let Some(p) = p {
+                    self.want(&a.value, &p.ty, sc);
+                }
+            }
+            return;
+        }
+        for a in args {
+            if let Some(t) = a.name.as_ref().and_then(|n| self.field_ty(&named(name), n)) {
+                self.want(&a.value, &t, sc);
+            }
+        }
+        match (name, args) {
+            ("put", [m, _, v]) => {
+                if let Some((_, t)) = self.ty(&m.value, sc).and_then(|t| self.entry(&t)) {
+                    self.want(&v.value, &t, sc);
+                }
+            }
+            ("contains", [l, x]) => {
+                if let Some(t) = self.ty(&l.value, sc).and_then(|t| self.elem(&t)) {
+                    self.want(&x.value, &t, sc);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Argumenty wbudowanych funkcji od liczb, słowników i bajtów, gdy ich typ jest znany.
+    fn builtin_args(&mut self, name: &str, args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
+        // contains szuka w liście albo napisie, a join łączy listę: słownik i bajty padłyby dopiero w działaniu.
+        if name == "contains" || name == "join" {
+            let have = self.kind(&args[0].value, sc).unwrap_or_default();
+            let (want, hint) = match (name, have.as_str()) {
+                ("contains", "Map") => ("List albo String", "czy klucz jest w słowniku, sprawdza has_key(m, k)"),
+                ("contains", "Bytes") => ("List albo String", "bajt o numerze i daje at(b, i)"),
+                ("join", "Map") => ("List", "join działa tylko na liście; listę daje keys(m) albo values(m)"),
+                ("join", "Bytes") => ("List", "join działa tylko na liście; tekst z bajtów daje to_text(b)"),
+                _ => return,
+            };
+            self.err(&f.path, line, format!("{} bierze {}, a dostaje {}; {}", name, want, have, hint));
+            return;
+        }
+        const NUM: &[&str] = &["Int", "Money", "Float"];
+        let want: &[&[&str]] = match name {
+            "parse_float" | "to_bytes" => &[&["String"]],
+            "to_float" | "floor" | "abs" => &[NUM],
+            "round" => &[NUM, &["Int"]],
+            "to_money" => &[&["Int", "Float"], &["Int"]],
+            "sqrt" => &[&["Int", "Float"]],
+            "get" | "put" | "drop_key" | "has_key" | "keys" | "values" => &[&["Map"]],
+            "group_by" | "sort_by" | "bytes" | "sum" | "distinct" => &[&["List"]],
+            "to_text" | "to_hex" => &[&["Bytes"]],
+            "len" => &[&["String", "List", "Map", "Bytes"]],
+            "at" => &[&["List", "Bytes"], &["Int"]],
+            "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => &[&["Int"], &["Int"]],
+            _ => return,
+        };
+        for (a, w) in args.iter().zip(want) {
+            if self.unhandled(&a.value, None, name, line, sc, f) {
+                continue;
+            }
+            if let Some(have) = self.kind(&a.value, sc).filter(|h| !w.contains(&h.as_str())) {
+                let hint = match (name, have.as_str()) {
+                    ("to_money", "Money") => "; to już jest kwota, a zaokrągla ją round(kwota, miejsca)",
+                    ("bytes", "String") => "; bajty z tekstu robi to_bytes(s)",
+                    ("sqrt", "Money") => "; pierwiastek z kwoty liczy sqrt(to_float(kwota))",
+                    _ => "",
+                };
+                self.err(&f.path, line, format!("{} bierze {}, a dostaje {}{}", name, w.join(" albo "), have, hint));
+            }
+        }
+        if (name == "group_by" || name == "sort_by") && !matches!(args[1].value.kind, ExprKind::Lambda { .. }) {
+            self.err(&f.path, line, format!("{0} bierze listę i lambdę: {0}(lista, x => klucz)", name));
+        }
+        if name == "bytes" || name == "sum" {
+            let l = self.ty(&args[0].value, sc);
+            let el = l.as_ref().and_then(|t| self.elem(t)).and_then(|t| self.base(&t, 0));
+            if let (Some(l), Some(k)) = (l, el.filter(|k| k != "Int" && (name == "bytes" || !is_num(k)))) {
+                self.err(&f.path, line, format!("{} bierze listę {}, a dostaje {} (element {})", name, if name == "sum" { "liczb" } else { "Int od 0 do 255" }, l, k));
+            }
+        }
+        // Klucz i wartość muszą pasować do typu słownika.
+        if want != [&["Map"]] || args.len() < 2 {
+            if name == "group_by" {
+                let el = self.ty(&args[0].value, sc).and_then(|t| self.elem(&t));
+                if let Some(bad) = self.lambda_ty(Some(&args[1].value), el, sc).and_then(|k| self.bad_key(&k)) {
+                    self.err(&f.path, line, format!("group_by: {} nie może być kluczem słownika", bad));
+                }
+            }
+            return;
+        }
+        let Some((k, v)) = self.ty(&args[0].value, sc).and_then(|t| self.entry(&t)) else {
+            if let Some(bad) = self.ty(&args[1].value, sc).and_then(|k| self.bad_key(&k)) {
+                self.err(&f.path, line, format!("{}: {} nie może być kluczem słownika", name, bad));
+            }
+            return;
+        };
+        // Typ słownika z empty_map() rośnie z wpisami, więc błędem jest tylko to, czego nie łączy żadna unia
+        // z sygnatury: klucz innego typu prostego albo kwota obok Float.
+        let guessed = matches!(self.ty(&args[0].value, sc), Some(TypeExpr::Name { line: 0, .. }));
+        for (a, t, what) in args[1..].iter().zip([k, v]).zip(["klucz", "wartość"]).map(|((a, t), w)| (a, t, w)) {
+            if let Some((have, hint)) = self.misfit(&t, &a.value, sc) {
+                if guessed && hint.is_empty() && (what == "wartość" || self.open(&t) || self.ty(&a.value, sc).is_some_and(|h| self.open(&h))) {
+                    continue;
+                }
+                self.err(&f.path, line, format!("{}: {} słownika ma typ {}, a dostaje {}{}", name, what, t, have, hint));
+            }
         }
     }
 
@@ -961,15 +1716,19 @@ impl<'a> Ck<'a> {
             }
             return;
         }
+        if op != "==" && op != "!=" && [l, r].into_iter().any(|x| self.unhandled(x, None, op, line, sc, f)) {
+            return;
+        }
         let (Some(a), Some(b)) = (self.kind(l, sc), self.kind(r, sc)) else { return };
         let ok = match op {
             "==" | "!=" => fits(&a, &b) || fits(&b, &a),
-            "<" | ">" | "<=" | ">=" => (fits(&a, &b) || fits(&b, &a)) && ["Int", "Money", "String", "Date", "DateTime"].contains(&a.as_str()),
-            "+" => (is_num(&a) && is_num(&b)) || (a == b && (a == "String" || a == "List")),
-            _ => is_num(&a) && is_num(&b),
+            "<" | ">" | "<=" | ">=" => (fits(&a, &b) || fits(&b, &a)) && ["Int", "Money", "Float", "String", "Date", "DateTime"].contains(&a.as_str()),
+            "+" => (fits(&a, &b) || fits(&b, &a)) && (is_num(&a) || ["String", "List", "Bytes"].contains(&a.as_str())),
+            "%" => a == "Int" && b == "Int",
+            _ => is_num(&a) && (fits(&a, &b) || fits(&b, &a)),
         };
         if !ok {
-            self.err(&f.path, line, format!("{} nie działa na {} i {}", op, a, b));
+            self.err(&f.path, line, format!("{} nie działa na {} i {}{}", op, a, b, mixed(&a, &b)));
         }
     }
 
@@ -985,9 +1744,11 @@ impl<'a> Ck<'a> {
                 }
             };
             let Some(p) = p else { continue };
-            let (Some(want), Some(have)) = (self.base(&p.ty, 0), self.kind(&a.value, sc)) else { continue };
-            if !fits(&want, &have) {
-                self.err(&f.path, line, format!("{} ma parametr {}: {}, a dostaje {}", callee.name, p.name, p.ty, have));
+            if self.unhandled(&a.value, Some(&p.ty), &format!("{}: parametr {}", callee.name, p.name), line, sc, f) {
+                continue;
+            }
+            if let Some((have, hint)) = self.misfit(&p.ty, &a.value, sc) {
+                self.err(&f.path, line, format!("{} ma parametr {}: {}, a dostaje {}{}", callee.name, p.name, p.ty, have, hint));
             }
         }
     }
@@ -1071,7 +1832,7 @@ impl<'a> Ck<'a> {
     // Int(...)`) prowadzą do podstawy, a unia, wariant i reszta typów nie mają podstawy (None).
     fn base(&self, t: &TypeExpr, depth: usize) -> Option<String> {
         let TypeExpr::Name { name, .. } = t else { return None };
-        if PRIMS.contains(&name.as_str()) || name == "List" || self.record(name).is_some() {
+        if PRIMS.contains(&name.as_str()) || name == "List" || name == "Map" || self.record(name).is_some() {
             return Some(name.clone());
         }
         match self.env.types.get(name) {
@@ -1102,9 +1863,11 @@ impl<'a> Ck<'a> {
                 self.err(&f.path, line, format!("{} nie ma pola {}", r, n));
                 continue;
             };
-            let (Some(want), Some(have)) = (self.base(&fd.ty, 0), self.kind(v, sc)) else { continue };
-            if !fits(&want, &have) {
-                self.err(&f.path, line, format!("pole {}.{} ma typ {}, a dostaje {}", r, n, fd.ty, have));
+            if self.unhandled(v, Some(&fd.ty), &format!("pole {}.{}", r, n), line, sc, f) {
+                continue;
+            }
+            if let Some((have, hint)) = self.misfit(&fd.ty, v, sc) {
+                self.err(&f.path, line, format!("pole {}.{} ma typ {}, a dostaje {}{}", r, n, fd.ty, have, hint));
             }
         }
     }
@@ -1155,7 +1918,7 @@ impl<'a> Ck<'a> {
             ExprKind::Method { obj, name, .. } => {
                 let cap = self.ty(obj, sc).and_then(|t| self.cap(&t)).unwrap_or_default();
                 match CAP_TRY.iter().find(|(c, m, _)| *c == cap && m == name) {
-                    Some((_, _, e)) => errs.extend(self.env.leaves(&named(e))),
+                    Some((_, _, es)) => errs.extend(es.iter().flat_map(|e| self.env.leaves(&named(e)))),
                     None => {
                         let can: Vec<String> = CAP_TRY.iter().map(|(c, m, _)| format!("{}.{}", c, m)).collect();
                         self.err(
@@ -1209,13 +1972,57 @@ fn list_of(el: Option<TypeExpr>) -> TypeExpr {
     }
 }
 
-// Wartość o podstawie typu have pasuje tam, gdzie want. Int pasuje też do Money.
+fn map_of(k: TypeExpr, v: TypeExpr) -> TypeExpr {
+    TypeExpr::Name { name: "Map".into(), args: vec![k, v], cond: None, fields: None, line: 0 }
+}
+
+// Wartość o podstawie typu have pasuje tam, gdzie want. Int pasuje też do Money i do Float.
+// `as` nie przelicza wartości, więc przy tych parach zawsze wyszłoby to, co stoi po `or`. Podpowiedź, czego użyć.
+fn never_as(have: &str, to: &str) -> Option<&'static str> {
+    Some(match (have, to) {
+        ("String", "List" | "Map") => "JSON czyta się przez `as` na rekord z takim polem",
+        ("String", "Int") => "liczbę z napisu daje parse_int(s)",
+        ("String", "Float") => "liczbę z napisu daje parse_float(s)",
+        ("String", "Money") => "kwotę z napisu daje parse_money(s)",
+        ("String", "Bytes") => "bajty z napisu daje to_bytes(s)",
+        ("Bytes", "String") => "napis z bajtów daje to_text(b)",
+        ("Float", "Int") => "liczbę całkowitą daje floor(x)",
+        ("Float", "Money") => "kwotę daje to_money(x, 2)",
+        ("Money", "Float") => "Float z kwoty daje to_float(x)",
+        _ => return None,
+    })
+}
+
 fn fits(want: &str, have: &str) -> bool {
-    want == have || (want == "Money" && have == "Int")
+    want == have || (have == "Int" && (want == "Money" || want == "Float"))
 }
 
 fn is_num(k: &str) -> bool {
-    k == "Int" || k == "Money"
+    k == "Int" || k == "Money" || k == "Float"
+}
+
+fn arguments(n: usize) -> String {
+    crate::plural(n, "argument", "argumenty", "argumentów")
+}
+
+// Podpowiedź przy zmieszaniu Money i Float.
+fn mixed(a: &str, b: &str) -> &'static str {
+    match (a, b) {
+        ("Money", "Float") | ("Float", "Money") => {
+            "; kwotę z Float robi to_money(x, miejsca), Float z kwoty to_float(x), a stałą kwotę zapisuje się `0.5 as Money`"
+        }
+        _ => "",
+    }
+}
+
+// Wyrażenie z samych liczb, np. `-0.5` albo `2 * 0.5`: jego typ zależy od miejsca.
+fn literal(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) => true,
+        ExprKind::Neg(x) => literal(x),
+        ExprKind::Bin { op, l, r } => matches!(*op, "+" | "-" | "*" | "/") && literal(l) && literal(r),
+        _ => false,
+    }
 }
 
 fn brace_refs(text: &str) -> Vec<String> {

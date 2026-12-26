@@ -1,11 +1,11 @@
 // sowa check [--ci] | build | run [--fake NAZWA] | test [--mutate] | review --base REF [--mutate] | review --approve
-//   [--watch] [--release] [--bun] [--panic-abort] [KATALOG]
+//   [--watch] [--release] [--bun] [--panic-abort] [KATALOG] [-- ARGUMENTY PROGRAMU]
 //
 // Kompilator czyta projekt (sowa.toml, src/, impl/, docs/) i sprawdza go. sowa test i sowa run
 // wykonują program od razu w pamięci (vm.rs). sowa build i --release tłumaczą go na Rusta
 // i kompilują rustc do pliku wykonywalnego w <projekt>/.sowa/. Z --bun zamiast
-// tego zapisuje jeden plik JavaScript, który uruchamia Bun. Backend Bun jest tylko do testów
-// i porównań: działa, ale nowe funkcje trafiają najpierw do Rusta.
+// tego zapisuje jeden plik JavaScript, który uruchamia Bun. Backend Bun jest przestarzały
+// (Deprecated) i nie dostaje nowych funkcji.
 
 mod ast;
 mod check;
@@ -30,6 +30,7 @@ mod vm;
 mod watch;
 
 use ast::Diag;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -38,7 +39,9 @@ const USAGE: &str = "użycie: sowa <polecenie> [KATALOG]
 polecenia:
   check                 sprawdza projekt: typy, sygnatury, uprawnienia, dokumentację
   build                 sprawdza i kompiluje program do .sowa/app_rs (z --bun: .sowa/app.js)
-  run [--fake ZASÓB]    sprawdza i uruchamia program; --fake podmienia zasób na ten z [resources.test]
+  run [--fake ZASÓB] [KATALOG] [-- ARGUMENTY]
+                        sprawdza i uruchamia program; --fake podmienia zasób na ten z [resources.test],
+                        a wszystko po -- dostaje program (terminal.args())
   test                  uruchamia przykłady, property i bloki sowa z docs/
   test --mutate         po testach sprawdza, czy wykrywają drobne zmiany w kodzie z impl/
                         (+ na -, < na <=, n na n+1 itd.) i pokazuje zmiany, których nie wykrywają
@@ -60,14 +63,28 @@ check --ci sprawdza też, czy specyfikacja nie zmieniła się od zatwierdzenia P
   program zatrzymuje i uruchamia od nowa.
 --release przy test i run kompiluje najpierw przez rustc, tak jak build. Trwa to dłużej, ale ciężkie
   obliczenia są potem kilka razy szybsze. Bez --release test i run ruszają od razu, bez rustc.
---bun kompiluje do JS dla Buna. To backend testowy, na razie bez nowych funkcji.
+--bun (Deprecated) kompiluje do JS dla Buna. Ten backend jest przestarzały i nie dostaje nowych funkcji.
 --panic-abort (przez rustc) przy panice kończy program od razu, bez sprzątania. Program jest ok. 2% szybszy
   i ok. 10% mniejszy. Przy serwerze panika w jednym żądaniu zatrzymałaby cały serwer.
 
 KATALOG to katalog projektu albo dowolny katalog pod nim (domyślnie bieżący).";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args = vec![];
+    // Po `--` stoją argumenty programu, więc sowa ich nie czyta, nawet gdy zaczynają się od `-`.
+    let mut prog = None;
+    for a in std::env::args_os().skip(1) {
+        match (&mut prog, a.into_string()) {
+            (Some(p), Ok(a)) => Vec::push(p, OsString::from(a)),
+            (Some(p), Err(a)) => p.push(a),
+            (None, Ok(a)) if a == "--" => prog = Some(vec![]),
+            (None, Ok(a)) => args.push(a),
+            (None, Err(a)) => {
+                eprintln!("argument {} nie jest tekstem UTF-8", a.display());
+                return ExitCode::from(2);
+            }
+        }
+    }
     let Some(cmd) = args.first().cloned() else {
         eprintln!("{}", USAGE);
         return ExitCode::from(2);
@@ -116,6 +133,10 @@ fn main() -> ExitCode {
                 eprintln!("nieznana opcja {}\n\n{}", a, USAGE);
                 return ExitCode::from(2);
             }
+            a if dir.is_some() => {
+                eprintln!("nieoczekiwany argument {} (katalog projektu jest już podany; argumenty programu stoją po --: sowa run KATALOG -- {})", a, a);
+                return ExitCode::from(2);
+            }
             a => dir = Some(PathBuf::from(a)),
         }
         i += 1;
@@ -134,6 +155,10 @@ fn main() -> ExitCode {
     }
     if !fakes.is_empty() && cmd != "run" {
         eprintln!("--fake działa tylko z sowa run");
+        return ExitCode::from(2);
+    }
+    if prog.is_some() && !(cmd == "run" && rust) {
+        eprintln!("argumenty programu po -- działają tylko z sowa run (bez --bun)");
         return ExitCode::from(2);
     }
     if (o.ci || o.approved_at.is_some()) && cmd != "check" {
@@ -171,7 +196,11 @@ fn main() -> ExitCode {
             eprintln!("--watch działa z sowa check (bez --ci), sowa test i sowa run");
             return ExitCode::from(2);
         }
-        let rest: Vec<String> = args.into_iter().filter(|a| a != "--watch").collect();
+        let mut rest: Vec<OsString> = args.into_iter().filter(|a| a != "--watch").map(OsString::from).collect();
+        if let Some(p) = prog {
+            rest.push("--".into());
+            rest.extend(p);
+        }
         let r = project::find_root(&dir)
             .ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))
             .and_then(|root| watch::run(&root, &rest));
@@ -180,6 +209,7 @@ fn main() -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    o.prog = prog.unwrap_or_default();
     match run(&cmd, &dir, &fakes, rust, panic_abort, &o) {
         Ok(code) => code,
         Err(msg) => {
@@ -205,6 +235,8 @@ struct Opts {
     approve: bool,
     mutate: bool,
     release: bool,
+    // Argumenty programu po `--`.
+    prog: Vec<OsString>,
 }
 
 fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
@@ -236,6 +268,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         String::new()
     };
     errors.append(&mut g.diags);
+    if !rust {
+        eprintln!("uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun");
+        errors.append(&mut g.not_in_bun);
+    }
     let (mut cerr, mut warns) = check::check(&proj, &env);
     warns.extend(docslock::warnings(&proj, &env));
     let (mut rerr, mut rwarn) = sign::diags(&proj);
@@ -280,6 +316,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         let code = if cmd == "test" {
             vm::run_tests(&proj, &env, &test_res, None)
         } else {
+            runtime::set_args(o.prog.clone());
             vm::run_main(&proj, &env, &check::resource_names(&proj, "resources"), fakes)
         };
         return Ok(ExitCode::from(code.clamp(0, 255) as u8));
@@ -297,6 +334,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             return Ok(ExitCode::SUCCESS);
         }
         let status = Command::new(&exe)
+            .args(&o.prog)
             .current_dir(&root)
             .status()
             .map_err(|e| format!("{}: {}", exe.display(), e))?;

@@ -212,7 +212,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   3. Bootstrap: etap 0 kompiluje kompilator w Sowie (etap 1), etap 1 kompiluje sam siebie (etap 2), a etapy 1 i 2 muszą dać identyczny wynik.
   4. Kompilator w Ruście zostaje wzorcem, dopóki wersja w Sowie nie przejdzie wszystkich testów, a potem się go zamraża. Go zrobił to w wersji 1.5, przechodząc z C na Go.
 
-  Przed przepisaniem Sowa potrzebuje generyków, słowników (`Map`), modułów, `Files` i liczenia referencji z modyfikacją w miejscu. Bez tego ostatniego każda zmiana w drzewie składni kopiuje całość.
+  Przed przepisaniem Sowa potrzebuje generyków i modułów. Słowniki (`Map`), `Files` i modyfikacja w miejscu, bez której każda zmiana w drzewie składni kopiowałaby całość, już są.
 
   Nie przepisywać za wcześnie: przy każdej zmianie składni trzeba wtedy poprawiać dwa kompilatory i łańcuch bootstrapu. Rust przepisał kompilator na siebie po około 5 latach, Go po 3. Dobry moment to chwila, gdy specyfikacja przestanie się zmieniać co tydzień.
 - **Ruby: składnia tak, semantyka nie.** Z Ruby'ego warto wziąć brak średników i lekkość zapisu. Nie bierzemy monkey-patchingu, `method_missing`, metaprogramowania ani DSL-i, w których nie wiadomo, skąd bierze się metoda. Tą drogą poszły już Elixir (składnia z Ruby'ego, semantyka z Erlanga) i Crystal.
@@ -236,6 +236,37 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - kod bajtowy z pętlą `match`: podobna szybkość jak przy domknięciach, a potrzebny jest dodatkowy format i jego dekoder,
   - Bun jako domyślny w testach: wymaga osobnego programu, a ttfx_decrypt liczył w nim 2,48 s,
   - osobny proces w tle (demon) i cache między uruchomieniami: cały projekt z 91 tys. linii sprawdza się i testuje w ok. 0,8 s, więc cache dałby mało, a mógłby pokazać stary wynik.
+- **`Float` obok `Money` (2026-12-26).** Wcześniej `0.5` miało typ `Money`, więc średnia temperatur liczyła się jak kwota. Teraz liczba z kropką bierze typ z miejsca, a bez niego jest `Float`, bo taki jest w innych językach. `Money` i `Float` łączy się tylko przez `to_money(x, miejsca)` i `to_float(x)`. Odrzucone:
+  - `Money` jako typ domyślny z osobnym zapisem dla `Float`: programy bez kwot (pomiary, grafika, statystyka) miałyby na każdym kroku nie ten typ,
+  - automatyczna zamiana `Money` na `Float` w działaniach: kwota gubi grosze po cichu, a w sygnaturze tego nie widać,
+  - przyrostki `0.5f` albo `0.5m`: jeszcze jeden znak do nauczenia, a typ i tak wynika z miejsca,
+  - `NaN` i nieskończoność: błędny wynik rozlewa się po dalszych obliczeniach i wychodzi daleko od miejsca, w którym powstał. Dzielenie przez zero kończy program od razu, tak jak przy `Int`,
+  - zapis z wykładnikiem (`1e21`) w `to_string`: w raporcie dla człowieka jest nieczytelny.
+- **Słownik `Map<K, V>` (2026-12-26).** To wartość jak lista, obsługiwana funkcjami `get`, `put` i `keys`. Brak klucza to wariant `NoKey`, więc nie da się go przeoczyć. Odrzucone:
+  - `m[k]`: czytelnik nie widzi, co się stanie, gdy klucza nie ma (błąd, `null`, wartość domyślna?),
+  - literał `{"a": 1}`: nowa składnia, a w programach słownik prawie zawsze powstaje w pętli,
+  - zmiana w miejscu (`m.put(k, v)`): lista, rekord i słownik zachowywałyby się różnie. Runtime i tak nie kopiuje słownika, którego nikt inny nie trzyma,
+  - kolejność dowolna albo posortowana po kluczu: dowolna daje inny wynik przy każdym uruchomieniu, a sortowanie kosztuje i zaskakuje. Kolejność dodania widać w kodzie,
+  - klucze `Float` i `Money`: `0.1 + 0.2` i `0.3` to różne klucze, a w `Money` `1.5` i `1.50` są równe,
+  - `for k, v in m`: druga postać pętli. Wystarczy `for k in keys(m)`.
+- **Budowa słownika w runtime (2026-12-26).** Lista wpisów w kolejności dodania i własna tablica z haszowaniem, która wskazuje miejsca w tej liście. Odrzucone:
+  - `HashMap` z biblioteki Rusta obok listy wpisów: każdy klucz trzeba by trzymać dwa razy,
+  - osobny typ Rusta dla każdego `Map<K, V>` w kodzie z rustc: nie obejmuje unii ani zawężeń, a maszyna wirtualna i tak potrzebuje postaci ogólnej. Słownik pamięta za to ostatnio sprawdzony typ, więc granica funkcji nie przegląda go od nowa.
+- **Pliki i wiersz poleceń jako uprawnienia (2026-12-26).** `Files` widzi jeden katalog, a `Terminal` argumenty, wejście i wyjście. Błąd pliku to wariant, a nie wyjątek. Odrzucone:
+  - osobny typ na leniwe wiersze albo słowo kluczowe: kolejne pojęcie do wyjaśnienia, a pętla wygląda tak samo. `for line in try files.lines(path)` czyta po jednym wierszu, a dla czytelnika to zwykła lista,
+  - `read_line() -> String | EndOfInput`: każda pętla miałaby `while true` i `match`,
+  - argumenty jako parametr `main`: byłby to drugi sposób podawania wejścia obok zasobów, a testy i tak biorą je z `[resources.test]`,
+  - więcej wariantów `FileError` (brak praw, katalog zamiast pliku, pełny dysk): program prawie zawsze robi z nimi to samo. Osobno jest tylko `NoFile`, bo brak pliku bywa zwykłym przypadkiem,
+  - zapis bez wyniku: pełny dysk wyszedłby dopiero przy odczycie. `sowa check` nie pozwala pominąć wyniku zapisu,
+  - domyślny `dir = "."`: człowiek ma widzieć w `sowa.toml`, do czego program ma dostęp.
+
+  Znane ograniczenia: zapis przerwany w połowie zostawia część pliku, granica `dir` nie chroni przed innym programem, który w tej samej chwili podmienia dowiązanie, a na macOS `A.txt` i `a.txt` to zwykle ten sam plik (w `memory` i na Linuksie dwa różne). Nazwę pliku spoza UTF-8, możliwą na Linuksie, `list` pokazuje ze znakiem `�`, więc takiego pliku nie da się otworzyć.
+- **`Bytes` i funkcje na bitach (2026-12-26).** Odrzucone:
+  - operatory `&`, `|`, `^`, `<<`, `>>`: `&` obok `&&` łatwo pomylić, a ich pierwszeństwo mało kto pamięta. `bit_and(a, b)` czyta się bez tej wiedzy, a potrzebne jest rzadko,
+  - `bit_not` i gotowy obrót bitów: wynik zależy od szerokości liczby, której `Int` nie ma. Obrót 32-bitowy to dwie linie ([zalozenia.md](zalozenia.md#bajty-i-bity-bytes)),
+  - typ `Byte`: wystarczy `Int` od 0 do 255,
+  - bajty w tekście: `to_text` zwraca `String | NotText`, więc obraz nie trafi po cichu do `String`.
+- **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([kompilacja.md](kompilacja.md)).
 
 ## Jak to robią inni
 
@@ -391,7 +422,7 @@ Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
 
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Files`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Files`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?
@@ -400,7 +431,12 @@ Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
 - **Zatwierdzanie:** pytania w [zatwierdzanie.md](zatwierdzanie.md#otwarte-pytania).
 - **Weryfikacja:** co sprawdzać statycznie (solver, np. Z3), a co w runtime? Jak daleko idzie wnioskowanie po `if` (czy `if input >= 0 && input <= 100` wystarczy do `Percent(input)`)?
 - **`α` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(α.items: List(len(α) > 0))`? Który `α` jest który?
-- **Liczby:** czy `Money` to decimal? Jak działa dzielenie i zaokrąglanie w `total * pct / 100`?
+- **Liczby:**
+  - ile miejsc ma dzielenie i kiedy zaokrągla się `total * pct / 100`? Dziś `/` na `Money` liczy z 20 miejscami, a zaokrągla dopiero `round`,
+  - `Int` w zmiennej, liście i słowniku z `Money` zostaje `Int`, więc po `var x = net` i `x = 3` wyrażenie `x / 2` daje 1. Tak samo `var s = n`, do której pętla po pustej liście nic nie dodała. Dziś trzeba zacząć od `0.00` albo `to_money(n, 2)`. Propozycja: `x = n` ma być błędem, tak jak przy `Float`, albo ma zamieniać `Int` na `Money`. Zmienia to wyniki istniejących programów, więc decyduje człowiek.
+- **Działanie po `or`:** `get(m, k) as Int or 0 + 1` znaczy `… or (0 + 1)`, bo po `or` stoi całe wyrażenie. Przy słownikach to najczęstszy zapis, a pomyłka po cichu liczy źle. Propozycja: `sowa check` wymaga nawiasu, gdy po `or` stoi działanie, czyli `or (0 + 1)` albo `(… or 0) + 1`. W przykładach nikt nie pisze działania po `or` bez nawiasu.
+- **`try` przed funkcją wbudowaną:** `x = try parse_float(s)` byłoby krótsze niż `parse_float(s) as Float or return NotANumber`, ale dziś `try` stoi tylko przed funkcją z programu i metodą uprawnienia.
+- **Duże pliki binarne:** `files.read_bytes` wczytuje całość. Czy potrzebna jest pętla po kawałkach, jak `lines` dla tekstu?
 - **Uprawnienia w długich łańcuchach wywołań:** czy przekazywanie `db` przez kilka warstw nie zaśmieci sygnatur na tyle, że agent zacznie dawać `Db` wszędzie „na zapas”? Może ostrzeżenie o nieużywanym uprawnieniu.
 - **Warunki wyniku sprawdzane w runtime:** czy niespełniony warunek na produkcji ma przerywać program, czy tylko logować?
 - **`property` dla złożonych typów:** jak generować dane dla rekordów z warunkami na polach, np. `Invoice(α.status == Issued)`?
@@ -424,13 +460,13 @@ Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
   - `Secret` / `Pii` dla danych wrażliwych: typ opakowujący czy etykieta na polu?
   - zasoby dla bazy: `Db` zawężony do jednej tabeli?
   - czy `impl/` musi powtarzać sygnatury, czy wystarczy sama nazwa funkcji?
-- **Kompilacja:** kiedy własny backend zamiast TypeScriptu? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? Po czym poznać, że język jest dość stabilny, żeby przepisać kompilator na Sowę? Propozycja: zacząć od parsera Sowy w Sowie jako dużego przykładu w `examples/`, bo sprawdzi język bez ryzyka dla kompilatora; potem `sowa check`, na końcu generator kodu. Brakuje do tego słowników i dostępu do plików jako uprawnienia, a kompilator w Sowie trzeba wydawać zbudowany przez `sowa build`, żeby pętla pracy nie zwolniła. Runtime zostaje w Ruście. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
+- **Kompilacja:** kiedy własny backend zamiast TypeScriptu? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? Po czym poznać, że język jest dość stabilny, żeby przepisać kompilator na Sowę? Propozycja: zacząć od parsera Sowy w Sowie jako dużego przykładu w `examples/`, bo sprawdzi język bez ryzyka dla kompilatora; potem `sowa check`, na końcu generator kodu. Słowniki i dostęp do plików jako uprawnienie już są, a kompilator w Sowie trzeba wydawać zbudowany przez `sowa build`, żeby pętla pracy nie zwolniła. Runtime zostaje w Ruście. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
 - **Aplikacja webowa:** luki z [próby](#aplikacja-webowa): `match` na listach i `_`, odczyt formularza i JSON, `html"..."`, `Server`, typy `HttpRequest` i `HttpResponse`, zapytania do bazy, sesje.
 - **Kod użytkowników:** czy kompilacja cudzego kodu Sowy na serwerze albo do WASM to osobny tryb kompilatora (bez `main`, bez `[resources]`, z limitami)? Czy pierwszy backend (TS) wystarczy do czasu WASM? Jakie domyślne limity fuel i pamięci? Czy użytkownik widzi błędy kompilatora po polsku? Zob. [Kod użytkowników](#kod-użytkowników).
 - **Z przykładu [ttfx_decrypt](../examples/ttfx_decrypt/)** (propozycje, kompilator już je obsługuje; szczegóły w [README](../examples/ttfx_decrypt/README.md#propozycje-do-decyzji)):
   - `while warunek` z blokiem: przyjąć, czy wystarczy `for` po zakresie i rekurencja?
   - `Random` z `int(min, max)` i `choice(lista)`, ziarno z `seed` albo `seed_env`: czy bez ziarna losować z zegara?
-  - `Terminal` z `read()`, `write(text)`, `exit(code)`: czy kod wyjścia ma raczej wynikać z wyniku `main`?
+  - `terminal.exit(code)`: czy kod wyjścia ma raczej wynikać z wyniku `main`?
   - wbudowane `at`, `join`, `split`, `chars`, `char`: nazwy i czy `at` poza listą to błąd programu, czy `Option`?
   - pauza (`clock.sleep(ms)`?), żeby tempo animacji ustawiać w Sowie.
 - **Przypisanie w lambdzie do `var` spoza niej** zmienia dziś tylko kopię w lambdzie, a zmienna na zewnątrz zostaje bez zmian. Z kodu tego nie widać. Propozycja: błąd w `sowa check`.

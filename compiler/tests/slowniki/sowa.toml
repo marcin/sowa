@@ -1,0 +1,13 @@
+# Projekt do testu słowników (compiler/tests/slowniki.rs): Map<K, V> wykonany od razu i przez
+# rustc musi dać to samo. Część przykładów celowo nie przechodzi, żeby porównać komunikaty.
+[project]
+name = "slowniki"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+
+[resources.test]
+terminal = { type = "Terminal" }

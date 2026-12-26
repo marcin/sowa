@@ -1,0 +1,4 @@
+desc Raport temperatur z pliku podanego w argumencie.
+
+fn main(terminal: Terminal, files: Files)
+  desc Wypisuje raport. Bez argumentu albo bez pliku kończy się kodem 1 i komunikatem na stderr.

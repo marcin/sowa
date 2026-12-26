@@ -18,7 +18,10 @@
 use crate::ast::*;
 use crate::env::*;
 use crate::codegen_rs::Mutant;
-use crate::moves::{Live, Moves, args_order, assigned, block_names, expr_names, key, taken_any, taken_in, type_names};
+use crate::moves::{
+    Live, Moves, args_order, assigned, block_names, call_order, expr_names, key, right_first, taken_any, taken_in, takes,
+    takes_value, type_names,
+};
 use crate::project::Project;
 use crate::runtime::{self as rt, Ctl, Fields, Obj, P, R, Res, Spec, T, Test, V, Wh};
 use crate::toml;
@@ -33,6 +36,7 @@ type Fun<X> = Box<dyn Fn(&mut [V]) -> Rr<X>>;
 type Ex = Fun<V>;
 type IntEx = Fun<i64>;
 type BoolEx = Fun<bool>;
+type FloatEx = Fun<f64>;
 // Instrukcja bez return, a niżej instrukcja, która może zakończyć funkcję z wartością.
 type Act = Fun<()>;
 type RetSt = Fun<Option<V>>;
@@ -49,8 +53,10 @@ enum Kt {
     Never,
     Dyn,
     Int,
+    Float,
     Bool,
     Str,
+    Bytes,
     List(Rc<Kt>),
     Rec(&'static str),
 }
@@ -58,7 +64,7 @@ enum Kt {
 impl Kt {
     // Wartość bez licznika referencji: kopia nic nie kosztuje i nie ma czego sprzątać.
     fn scalar(&self) -> bool {
-        matches!(self, Kt::Int | Kt::Bool)
+        matches!(self, Kt::Int | Kt::Float | Kt::Bool)
     }
     fn depth(&self) -> usize {
         match self {
@@ -153,6 +159,15 @@ fn gb(f: &[V], s: usize) -> bool {
         v => ice(v),
     }
 }
+// Liczba tam, gdzie typ to Float.
+#[inline(always)]
+fn num(v: &V) -> f64 {
+    match v {
+        V::Float(x) => *x,
+        V::Int(n) => *n as f64,
+        v => ice(v),
+    }
+}
 #[inline(always)]
 fn take(v: &mut V) -> V {
     std::mem::replace(v, V::Unit)
@@ -164,6 +179,7 @@ enum Body {
     V(Ex),
     Int(IntEx),
     Bool(BoolEx),
+    Float(FloatEx),
 }
 
 struct Comp {
@@ -226,6 +242,7 @@ fn any_body(b: &Body, w: &mut [V]) -> Rr<V> {
         Body::V(x) => x(w),
         Body::Int(x) => Ok(V::Int(x(w)?)),
         Body::Bool(x) => Ok(V::Bool(x(w)?)),
+        Body::Float(x) => Ok(V::Float(x(w)?)),
     }
 }
 
@@ -281,6 +298,7 @@ enum K {
     Path { slot: usize, path: Path, mv: bool },
     Int(IntEx),
     Bool(BoolEx),
+    Float(FloatEx),
     // `a + b + c` na tekstach: części piszą do jednego bufora.
     Cat(Vec<E>),
     // `[x]`, żeby `xs + [x]` dopisało element bez listy pośredniej.
@@ -306,6 +324,9 @@ fn int(x: IntEx) -> E {
 }
 fn boolean(x: BoolEx) -> E {
     E { t: Kt::Bool, k: K::Bool(x) }
+}
+fn float(x: FloatEx) -> E {
+    E { t: Kt::Float, k: K::Float(x) }
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -352,6 +373,7 @@ fn into_v(e: E) -> Ex {
             Ok(match &f[slot] {
                 V::Int(n) => V::Int(*n),
                 V::Bool(b) => V::Bool(*b),
+                V::Float(x) => V::Float(*x),
                 v => ice(v),
             })
         }),
@@ -363,6 +385,7 @@ fn into_v(e: E) -> Ex {
         K::Path { slot, path, .. } => Box::new(move |f| Ok(walk(f, slot, &path).clone())),
         K::Int(x) => Box::new(move |f| Ok(V::Int(x(f)?))),
         K::Bool(x) => Box::new(move |f| Ok(V::Bool(x(f)?))),
+        K::Float(x) => Box::new(move |f| Ok(V::Float(x(f)?))),
         K::Cat(es) => {
             let parts: Vec<Rf> = es.into_iter().map(rf).collect();
             Box::new(move |f| {
@@ -493,6 +516,76 @@ fn int_cmp(op: &str, l: Ik, r: Ik) -> BoolEx {
     }
 }
 
+// To samo dla Float. Argument typu Int zamienia się w f64 dokładnie.
+enum Fk {
+    C(f64),
+    S(usize),
+    X(FloatEx),
+}
+fn fk(e: E) -> Fk {
+    if e.t == Kt::Int {
+        return match ik(e) {
+            Ik::C(n) => Fk::C(n as f64),
+            Ik::S(s) => Fk::S(s),
+            Ik::X(x) => Fk::X(Box::new(move |f| Ok(x(f)? as f64))),
+        };
+    }
+    match e.k {
+        K::Const(V::Float(x)) => Fk::C(x),
+        K::Var { slot, .. } => Fk::S(slot),
+        K::Float(x) => Fk::X(x),
+        K::Path { slot, path, .. } => Fk::X(Box::new(move |f| Ok(num(walk(f, slot, &path))))),
+        k => {
+            let x = into_v(E { t: e.t, k });
+            Fk::X(Box::new(move |f| Ok(num(&x(f)?))))
+        }
+    }
+}
+fn into_float(e: E) -> FloatEx {
+    match fk(e) {
+        Fk::C(x) => Box::new(move |_| Ok(x)),
+        Fk::S(s) => Box::new(move |f| Ok(num(&f[s]))),
+        Fk::X(x) => x,
+    }
+}
+fn float2<X: 'static>(l: Fk, r: Fk, op: impl Fn(f64, f64) -> Rr<X> + 'static) -> Fun<X> {
+    match (l, r) {
+        (Fk::S(a), Fk::C(b)) => Box::new(move |f| op(num(&f[a]), b)),
+        (Fk::S(a), Fk::S(b)) => Box::new(move |f| op(num(&f[a]), num(&f[b]))),
+        (Fk::X(a), Fk::C(b)) => Box::new(move |f| op(a(f)?, b)),
+        (Fk::X(a), Fk::S(b)) => Box::new(move |f| op(a(f)?, num(&f[b]))),
+        (Fk::C(a), Fk::S(b)) => Box::new(move |f| op(a, num(&f[b]))),
+        (Fk::C(a), Fk::C(b)) => Box::new(move |_| op(a, b)),
+        (Fk::S(a), Fk::X(b)) => Box::new(move |f| {
+            let x = num(&f[a]);
+            op(x, b(f)?)
+        }),
+        (Fk::C(a), Fk::X(b)) => Box::new(move |f| op(a, b(f)?)),
+        (Fk::X(a), Fk::X(b)) => Box::new(move |f| {
+            let x = a(f)?;
+            op(x, b(f)?)
+        }),
+    }
+}
+fn float_op(op: &str, l: Fk, r: Fk) -> FloatEx {
+    match op {
+        "+" => float2(l, r, |a, b| Ok(rt::fadd(a, b)?)),
+        "-" => float2(l, r, |a, b| Ok(rt::fsub(a, b)?)),
+        "*" => float2(l, r, |a, b| Ok(rt::fmul(a, b)?)),
+        _ => float2(l, r, |a, b| Ok(rt::fdiv(a, b)?)),
+    }
+}
+fn float_cmp(op: &str, l: Fk, r: Fk) -> BoolEx {
+    match op {
+        "==" => float2(l, r, |a, b| Ok(a == b)),
+        "!=" => float2(l, r, |a, b| Ok(a != b)),
+        "<" => float2(l, r, |a, b| Ok(a < b)),
+        "<=" => float2(l, r, |a, b| Ok(a <= b)),
+        ">" => float2(l, r, |a, b| Ok(a > b)),
+        _ => float2(l, r, |a, b| Ok(a >= b)),
+    }
+}
+
 // Odczyt przez referencję: bez klonowania zmiennej, pola i stałej.
 enum Rf {
     C(V),
@@ -578,11 +671,13 @@ impl Leaf {
                 (p, v),
                 (P::Int, V::Int(_))
                     | (P::Money, V::Dec(_) | V::Int(_))
+                    | (P::Float, V::Float(_) | V::Int(_))
                     | (P::String, V::Str(_))
                     | (P::Bool, V::Bool(_))
                     | (P::Html, V::Html(_))
                     | (P::Date, V::Date(..))
                     | (P::DateTime, V::DT(..))
+                    | (P::Bytes, V::Bytes(_))
             )
         })
     }
@@ -592,9 +687,9 @@ impl Leaf {
             v => self.prim(v).is_some(),
         }
     }
-    // Wartość pasuje i sprawdzenie jej nie zmieni (Int na miejscu Money staje się kwotą).
+    // Wartość pasuje i sprawdzenie jej nie zmieni (Int na miejscu Money i Float zmienia rodzaj).
     fn keeps(&self, v: &V) -> bool {
-        self.has(v) && !(matches!(v, V::Int(_)) && self.prims.contains(&P::Money))
+        self.has(v) && !(matches!(v, V::Int(_)) && self.prims.iter().any(|p| matches!(p, P::Money | P::Float)))
     }
 }
 
@@ -780,6 +875,17 @@ fn store(e: E, d: usize) -> Act {
                 Ok(())
             }),
         },
+        (Kt::Float, k) => {
+            let x = into_float(E { t: Kt::Float, k });
+            Box::new(move |f| {
+                let n = x(f)?;
+                match &mut f[d] {
+                    V::Float(p) => *p = n,
+                    p => *p = V::Float(n),
+                }
+                Ok(())
+            })
+        }
         (t, k) => {
             let x = into_v(E { t, k });
             Box::new(move |f| {
@@ -877,8 +983,10 @@ impl<'a> Vm<'a> {
         let TypeExpr::Name { name, args, .. } = alts[0] else { return Kt::Dyn };
         match name.as_str() {
             "Int" => Kt::Int,
+            "Float" => Kt::Float,
             "Bool" => Kt::Bool,
             "String" => Kt::Str,
+            "Bytes" => Kt::Bytes,
             "List" => Kt::list(args.first().map_or(Kt::Dyn, |a| self.kt_d(a, depth + 1))),
             n => match self.env.types.get_key_value(n) {
                 Some((_, (d, _))) => match &d.body {
@@ -904,7 +1012,7 @@ impl<'a> Vm<'a> {
         }
         let TypeExpr::Name { name, args, cond: None, .. } = alts[0] else { return false };
         match (name.as_str(), kt) {
-            ("Int", Kt::Int) | ("Bool", Kt::Bool) | ("String", Kt::Str) => true,
+            ("Int", Kt::Int) | ("Float", Kt::Float) | ("Bool", Kt::Bool) | ("String", Kt::Str) | ("Bytes", Kt::Bytes) => true,
             ("List", Kt::List(e)) => args.first().is_none_or(|a| self.trusted_d(a, e, depth + 1)),
             (n, kt) => match self.env.types.get(n) {
                 Some((d, _)) => match &d.body {
@@ -985,6 +1093,13 @@ impl<'a> Vm<'a> {
                         Some(Tx::S(e)) => Tx::S(rt::tlist(e)),
                         Some(e) => Tx::D(Box::new(move |f| rt::tlist(e.get(f)))),
                     }
+                } else if name == "Map" {
+                    let mut a = args.iter().map(|a| self.ty(a, cx)).collect::<Vec<_>>().into_iter();
+                    let mut n = || a.next().unwrap_or_else(|| Tx::S(rt::tany()));
+                    match (n(), n()) {
+                        (Tx::S(k), Tx::S(v)) => Tx::S(rt::tmap(k, v)),
+                        (k, v) => Tx::D(Box::new(move |f| rt::tmap(k.get(f), v.get(f)))),
+                    }
                 } else if CAPS.contains(&name.as_str()) {
                     Tx::S(rt::tcap(self.intern(name)))
                 } else if self.env.is_type(name) {
@@ -1050,8 +1165,11 @@ impl<'a> Vm<'a> {
             }
             let at = match prim(&base) {
                 Some(P::Int) => Kt::Int,
+                // Int czeka na zamianę w slow, więc warunek czyta tu już Float.
+                Some(P::Float) => Kt::Float,
                 Some(P::Bool) => Kt::Bool,
                 Some(P::String) => Kt::Str,
+                Some(P::Bytes) => Kt::Bytes,
                 _ => Kt::Dyn,
             };
             let cs: Vec<BoolEx> = self.scoped(cx, |g, cx| {
@@ -1168,6 +1286,13 @@ impl<'a> Vm<'a> {
                         x(f)
                     }))
                 }
+                (S::A(a), Kt::Float) => {
+                    let x = into_float(e);
+                    float(Box::new(move |f| {
+                        a(f)?;
+                        x(f)
+                    }))
+                }
                 (S::A(a), Kt::Bool) => {
                     let x = into_bool(e);
                     boolean(Box::new(move |f| {
@@ -1265,6 +1390,9 @@ impl<'a> Vm<'a> {
                 }
             }
             Stmt::For { var, iter, body, .. } => {
+                if let Some((m, tried)) = iter.lines_call() {
+                    return self.for_lines(s, var, m, tried, body, cx);
+                }
                 let it = self.ex(iter, cx);
                 let et = it.t.elem();
                 let it = into_v(it);
@@ -1321,6 +1449,63 @@ impl<'a> Vm<'a> {
         }
     }
 
+    // `for line in x.lines(...)`: pamięć nie zależy od długości pliku.
+    fn for_lines(&mut self, s: &Stmt, var: &str, m: &Expr, tried: bool, body: &[Stmt], cx: &mut Cx) -> S {
+        let ExprKind::Method { obj, args, .. } = &m.kind else { unreachable!() };
+        let items: Vec<&Expr> = std::iter::once(&**obj).chain(args.iter().map(|a| &a.value)).collect();
+        let (items, _) = self.items(&items, cx);
+        let names: Vec<Option<&'static str>> = args.iter().map(|a| a.name.as_ref().map(|n| self.intern(n))).collect();
+        let line = m.line;
+        if tried {
+            cx.ret = Kt::Dyn;
+            cx.catch = true;
+        }
+        let open = move |f: &mut [V]| -> Rr<rt::Lines> {
+            let mut vals = items.eval(f)?.into_iter();
+            let o = vals.next().unwrap();
+            let (mut pos, mut named) = (vec![], vec![]);
+            for (n, v) in names.iter().zip(vals) {
+                match n {
+                    Some(n) => named.push((*n, v)),
+                    None => pos.push(v),
+                }
+            }
+            match rt::lines_open(o, pos, named, line)? {
+                Err(v) if tried => Err(Box::new(Ctl::Ret(v))),
+                r => Ok(rt::for_lines(r)?),
+            }
+        };
+        let d = cx.depth;
+        let (b, cl) = self.looped(cx, |g, cx| {
+            g.scoped(cx, |g, cx| {
+                g.declare(cx, var, s as *const Stmt as usize, &Kt::Str);
+                g.block(body, cx)
+            })
+        });
+        match b {
+            S::A(b) => S::A(Box::new(move |f| {
+                let mut xs = open(f)?;
+                while let Some(x) = xs.next()? {
+                    f[d] = V::Str(x);
+                    b(f)?;
+                    clean(f, &cl);
+                }
+                Ok(())
+            })),
+            S::R(b) => S::R(Box::new(move |f| {
+                let mut xs = open(f)?;
+                while let Some(x) = xs.next()? {
+                    f[d] = V::Str(x);
+                    if let Some(v) = b(f)? {
+                        return Ok(Some(v));
+                    }
+                    clean(f, &cl);
+                }
+                Ok(None)
+            })),
+        }
+    }
+
     // Ciało pętli i zmienne, które trzeba wyczyścić po każdym obrocie, żeby stara wartość nie
     // trzymała referencji i nie wymuszała kopii.
     fn looped<X>(&mut self, cx: &mut Cx, go: impl FnOnce(&mut Self, &mut Cx) -> X) -> (X, Vec<usize>) {
@@ -1358,7 +1543,8 @@ impl<'a> Vm<'a> {
         let tmps: Vec<usize> = (from..cx.depth).collect();
         struct Compiled<X> {
             tests: Vec<(usize, Pt)>,
-            binds: Vec<(usize, Vec<usize>, usize)>,
+            // Skąd, dokąd i czy to wzorzec Float: `Float f` przyjmuje też Int.
+            binds: Vec<(usize, Vec<usize>, usize, bool)>,
             body: Fun<X>,
         }
         let mut out: Vec<Compiled<X>> = vec![];
@@ -1379,7 +1565,7 @@ impl<'a> Vm<'a> {
                 let mut binds = vec![];
                 for (n, key, slot, path, kt) in found {
                     let to = g.declare(cx, n, key, &kt);
-                    binds.push((slot, path, to));
+                    binds.push((slot, path, to, kt == Kt::Float));
                 }
                 (binds, arm_body(g, &arm.body, cx))
             });
@@ -1395,12 +1581,12 @@ impl<'a> Vm<'a> {
                 if !a.tests.iter().all(|(s, p)| p.test(f, &f[*s])) {
                     continue;
                 }
-                for (s, path, to) in &a.binds {
+                for (s, path, to, fl) in &a.binds {
                     let mut v = f[*s].clone();
                     for i in path {
                         v = rt::idx(&v, *i);
                     }
-                    f[*to] = v;
+                    f[*to] = if *fl { rt::widen(v) } else { v };
                 }
                 // Dalej wartość żyje tylko w powiązanych nazwach.
                 clean(f, &tmps);
@@ -1445,6 +1631,9 @@ impl<'a> Vm<'a> {
                     if bt == Kt::Dyn {
                         bt = self.kt_of(te);
                     }
+                    if self.env.flatten(te).0 == "Float" {
+                        bt = Kt::Float;
+                    }
                     Pt::Is(self.is_test(te, cx))
                 } else if self.env.variants.contains_key(name) {
                     Pt::Var(self.intern(name))
@@ -1479,6 +1668,7 @@ impl<'a> Vm<'a> {
         match &e.kind {
             ExprKind::Int(n) => konst(Kt::Int, V::Int(*n)),
             ExprKind::Dec(s) => konst(Kt::Dyn, rt::dec_lit(s)),
+            ExprKind::Float(s) => konst(Kt::Float, rt::float_lit(s)),
             ExprKind::Str(s) => konst(Kt::Str, rt::s(s)),
             ExprKind::Bool(b) => konst(Kt::Bool, V::Bool(*b)),
             ExprKind::Html(segs) => {
@@ -1543,6 +1733,10 @@ impl<'a> Vm<'a> {
                     let x = into_int(x);
                     return int(Box::new(move |f| Ok(-x(f)?)));
                 }
+                if x.t == Kt::Float {
+                    let x = into_float(x);
+                    return float(Box::new(move |f| Ok(0.0 - x(f)?)));
+                }
                 let x = into_v(x);
                 dynv(Box::new(move |f| Ok(rt::neg(x(f)?)?)))
             }
@@ -1565,7 +1759,7 @@ impl<'a> Vm<'a> {
                 let t = match &x.kind {
                     // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
                     ExprKind::Method { name, .. } => match CAP_TRY.iter().find(|(_, m, _)| m == name) {
-                        Some((_, _, err)) => named(err),
+                        Some((_, _, errs)) => Box::leak(Box::new(TypeExpr::Union(errs.iter().map(|e| named(e).clone()).collect()))),
                         None => return konst(Kt::Dyn, V::Unit),
                     },
                     ExprKind::Call { name, .. } => {
@@ -1593,9 +1787,12 @@ impl<'a> Vm<'a> {
 
     // Lista wartości liczona w kolejności z analizy przeniesień: zmienne na końcu.
     fn items(&mut self, xs: &[&Expr], cx: &mut Cx) -> (Items, Vec<Kt>) {
+        self.items_by(args_order(xs), xs, cx)
+    }
+    fn items_by(&mut self, order: Vec<&Expr>, xs: &[&Expr], cx: &mut Cx) -> (Items, Vec<Kt>) {
         let mut ts = vec![Kt::Dyn; xs.len()];
         let mut v = vec![];
-        for x in args_order(xs) {
+        for x in order {
             let i = xs.iter().position(|y| std::ptr::eq(*y, x)).unwrap();
             let e = self.ex(x, cx);
             ts[i] = e.t.clone();
@@ -1617,6 +1814,16 @@ impl<'a> Vm<'a> {
             }));
         };
         let (b, bt): (Ex, Kt) = match alt {
+            // `as Float or 1` daje Float także z `or`.
+            Alt::Value(x) if self.env.flatten(ty).0 == "Float" => {
+                let e = self.ex(x, cx);
+                if matches!(e.t, Kt::Int | Kt::Float) {
+                    (into_v(float(into_float(e))), Kt::Float)
+                } else {
+                    let x = into_v(e);
+                    (Box::new(move |f| Ok(rt::widen(x(f)?))), Kt::Dyn)
+                }
+            }
             Alt::Value(x) => {
                 let e = self.ex(x, cx);
                 let t = e.t.clone();
@@ -1646,7 +1853,11 @@ impl<'a> Vm<'a> {
         };
         any(join(&kt, &bt), Box::new(move |f| {
             let v = a(f)?;
-            match rt::as_(&t.get(f), v)? {
+            let v = match &t {
+                Tx::S(t) => rt::as_(t, v)?,
+                t => rt::as_(&t.get(f), v)?,
+            };
+            match v {
                 Some(v) => Ok(v),
                 None => b(f),
             }
@@ -1663,6 +1874,15 @@ impl<'a> Vm<'a> {
 
     fn field(&mut self, e: &Expr, obj: &Expr, name: &str, cx: &mut Cx) -> E {
         let mut o = self.ex(obj, cx);
+        if let (K::Var { slot, .. }, true) = (&o.k, takes(e, &self.moves)) {
+            let slot = *slot;
+            let known = if let Kt::Rec(r) = o.t { self.rec_field(r, name) } else { None };
+            let t = known.map_or(Kt::Dyn, |(_, _, te)| self.kt_of(te));
+            if !t.scalar() {
+                let n = self.intern(name);
+                return any(t, Box::new(move |f| Ok(rt::take_field(&mut f[slot], n)?)));
+            }
+        }
         let last = matches!(o.k, K::Var { .. }) && self.moves.contains(&key(e));
         if let Kt::Rec(r) = o.t {
             if let Some((i, n, te)) = self.rec_field(r, name) {
@@ -1716,8 +1936,13 @@ impl<'a> Vm<'a> {
         }
         let (a, b) = self.sides(l, r, cx);
         let ints = a.t == Kt::Int && b.t == Kt::Int;
+        // Działanie, w którym jedna strona to Float, daje Float albo błąd.
+        let fl = a.t == Kt::Float || b.t == Kt::Float;
+        let floats = fl && [&a.t, &b.t].iter().all(|t| matches!(t, Kt::Int | Kt::Float));
         match op {
             "==" | "!=" | "<" | "<=" | ">" | ">=" if ints => boolean(int_cmp(op, ik(a), ik(b))),
+            "==" | "!=" | "<" | "<=" | ">" | ">=" if floats => boolean(float_cmp(op, fk(a), fk(b))),
+            "+" | "-" | "*" | "/" if floats => float(float_op(op, fk(a), fk(b))),
             "==" | "!=" => {
                 let ne = op == "!=";
                 let (a, b) = (rf(a), rf(b));
@@ -1747,9 +1972,18 @@ impl<'a> Vm<'a> {
             "+" => {
                 let t = match (&a.t, &b.t) {
                     (Kt::List(_), Kt::List(_)) => join(&a.t, &b.t),
+                    (Kt::Bytes, Kt::Bytes) => Kt::Bytes,
+                    _ if fl => Kt::Float,
                     _ => Kt::Dyn,
                 };
                 let a = into_v(a);
+                if right_first(l, r) {
+                    let b = into_v(b);
+                    return any(t, Box::new(move |f| {
+                        let y = b(f)?;
+                        vadd(a(f)?, y)
+                    }));
+                }
                 if let K::One(x) = b.k {
                     let x = into_v(*x);
                     return any(t, Box::new(move |f| {
@@ -1775,7 +2009,7 @@ impl<'a> Vm<'a> {
                     "/" => rt::div,
                     _ => rt::rem,
                 };
-                dynv(Box::new(move |f| {
+                any(if fl { Kt::Float } else { Kt::Dyn }, Box::new(move |f| {
                     let x = a(f)?;
                     Ok(g(x, b(f)?)?)
                 }))
@@ -1897,6 +2131,8 @@ impl<'a> Vm<'a> {
         let mname = self.intern(name);
         let t = match (name, args.len()) {
             ("read", 0) => Kt::Str,
+            ("read_bytes", 0) => Kt::Bytes,
+            ("args" | "lines", 0) => Kt::list(Kt::Str),
             ("reverse", 0) if matches!(ts[0], Kt::List(_)) => ts[0].clone(),
             ("choice", 1) => ts[1].elem(),
             _ => Kt::Dyn,
@@ -2072,6 +2308,13 @@ impl<'a> Vm<'a> {
                     _ => unreachable!(),
                 })
             })),
+            Kt::Float => float(Box::new(move |f| {
+                pre(f)?;
+                code.enter(f, d, &chk, |b, w| match b {
+                    Body::Float(x) => x(w),
+                    _ => unreachable!(),
+                })
+            })),
             _ => any(code.ret.clone(), Box::new(move |f| {
                 pre(f)?;
                 code.enter(f, d, &chk, |b, w| match b {
@@ -2116,6 +2359,7 @@ impl<'a> Vm<'a> {
                     a.with(f, |v| match v {
                         V::List(xs) => Ok(xs.len() as i64),
                         V::Str(t) => Ok(rt::slen(t)),
+                        V::Bytes(b) => Ok(b.len() as i64),
                         v => match rt::b_len(v.clone())? {
                             V::Int(n) => Ok(n),
                             v => ice(&v),
@@ -2126,6 +2370,17 @@ impl<'a> Vm<'a> {
             // Kolejność liczenia nie ma znaczenia: zmienne w at nie są przenoszone.
             ("at", [xs, i]) => {
                 let (a, b) = self.sides(xs, i, cx);
+                if a.t == Kt::Bytes && b.t == Kt::Int {
+                    let (a, i) = (rf(a), into_int(b));
+                    return int(Box::new(move |f| {
+                        let own = a.eval(f)?;
+                        let i = i(f)?;
+                        match a.get(f, &own) {
+                            V::Bytes(b) => Ok(rt::byte_at(b, i)?),
+                            v => ice(v),
+                        }
+                    }));
+                }
                 let t = a.t.elem();
                 let (a, b) = (rf(a), rf(b));
                 return any(t, Box::new(move |f| {
@@ -2138,6 +2393,77 @@ impl<'a> Vm<'a> {
                         Ok(rt::b_at(xs.clone(), i.clone())?)
                     })
                 }));
+            }
+            ("bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right", [a, b]) => {
+                let (a, b) = self.sides(a, b, cx);
+                if a.t == Kt::Int && b.t == Kt::Int {
+                    let (a, b) = (ik(a), ik(b));
+                    return int(match name {
+                        "bit_and" => int2(a, b, |x, y| Ok(rt::i_bit_and(x, y)?)),
+                        "bit_or" => int2(a, b, |x, y| Ok(rt::i_bit_or(x, y)?)),
+                        "bit_xor" => int2(a, b, |x, y| Ok(rt::i_bit_xor(x, y)?)),
+                        "shift_left" => int2(a, b, |x, y| Ok(rt::i_shift_left(x, y)?)),
+                        _ => int2(a, b, |x, y| Ok(rt::i_shift_right(x, y)?)),
+                    });
+                }
+                let g = match name {
+                    "bit_and" => rt::b_bit_and,
+                    "bit_or" => rt::b_bit_or,
+                    "bit_xor" => rt::b_bit_xor,
+                    "shift_left" => rt::b_shift_left,
+                    _ => rt::b_shift_right,
+                };
+                let (a, b) = (into_v(a), into_v(b));
+                return any(Kt::Int, Box::new(move |f| {
+                    let a = a(f)?;
+                    Ok(g(a, b(f)?)?)
+                }));
+            }
+            ("to_float" | "sqrt" | "floor" | "abs", [x]) => {
+                let a = self.ex(x, cx);
+                if a.t == Kt::Float || a.t == Kt::Int && matches!(name, "to_float" | "sqrt") {
+                    let a = into_float(a);
+                    return match name {
+                        "to_float" => float(a),
+                        "sqrt" => float(Box::new(move |f| Ok(rt::fsqrt(a(f)?)?))),
+                        "abs" => float(Box::new(move |f| Ok(a(f)?.abs()))),
+                        _ => int(Box::new(move |f| Ok(rt::ffloor(a(f)?)?))),
+                    };
+                }
+                let (t, g): (Kt, fn(V) -> R) = match name {
+                    "to_float" => (Kt::Float, rt::b_to_float),
+                    "sqrt" => (Kt::Float, rt::b_sqrt),
+                    "abs" => (if a.t == Kt::Int { Kt::Int } else { Kt::Dyn }, rt::b_abs),
+                    _ => (Kt::Int, rt::b_floor),
+                };
+                let a = into_v(a);
+                return any(t, Box::new(move |f| Ok(g(a(f)?)?)));
+            }
+            ("get", [m, k]) if takes_value(m, &self.moves) => {
+                let (x, name) = match &m.kind {
+                    ExprKind::Field { obj, name } => (&**obj, Some(self.intern(name))),
+                    _ => (*m, None),
+                };
+                if let K::Var { slot, .. } = self.ex(x, cx).k {
+                    let k = into_v(self.ex(k, cx));
+                    return dynv(Box::new(move |f| {
+                        let k = k(f)?;
+                        Ok(match name {
+                            Some(n) => rt::field_map_take(&k, &mut f[slot], n)?,
+                            None => rt::map_take(&k, &mut f[slot])?,
+                        })
+                    }));
+                }
+            }
+            ("get", [m, k]) => {
+                let (a, b) = self.sides(m, k, cx);
+                let (a, b) = (rf(a), rf(b));
+                return dynv(Box::new(move |f| with2(&a, &b, f, |m, k| Ok(rt::map_get(m, k)?))));
+            }
+            ("has_key", [m, k]) => {
+                let (a, b) = self.sides(m, k, cx);
+                let (a, b) = (rf(a), rf(b));
+                return boolean(Box::new(move |f| with2(&a, &b, f, |m, k| Ok(rt::map_has(m, k)?))));
             }
             ("sort_by", [xs, f]) => {
                 if let ExprKind::Lambda { param, body } = &f.kind {
@@ -2156,12 +2482,13 @@ impl<'a> Vm<'a> {
             }
             _ => {}
         }
-        let (args, ts) = self.items(items, cx);
+        let (args, ts) = self.items_by(call_order(name, items), items, cx);
         let t = match name {
-            "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" => Kt::Str,
+            "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" | "to_hex" => Kt::Str,
             "len" => Kt::Int,
-            "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Kt::Bool,
+            "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Kt::Bool,
             "segments" | "split" | "chars" => Kt::list(Kt::Str),
+            "bytes" | "to_bytes" => Kt::Bytes,
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),
             _ => Kt::Dyn,
         };
@@ -2182,6 +2509,13 @@ impl<'a> Vm<'a> {
             "upper" => Some(rt::b_upper),
             "chars" => Some(rt::b_chars),
             "char" => Some(rt::b_char),
+            "parse_float" => Some(rt::b_parse_float),
+            "keys" => Some(rt::b_keys),
+            "values" => Some(rt::b_values),
+            "bytes" => Some(rt::b_bytes),
+            "to_bytes" => Some(rt::b_to_bytes),
+            "to_text" => Some(rt::b_to_text),
+            "to_hex" => Some(rt::b_to_hex),
             _ => None,
         };
         let two: Option<fn(V, V) -> R> = match name {
@@ -2195,26 +2529,51 @@ impl<'a> Vm<'a> {
             "at" => Some(rt::b_at),
             "join" => Some(rt::b_join),
             "split" => Some(rt::b_split),
+            "to_money" => Some(rt::b_to_money),
+            "get" => Some(rt::b_get),
+            "drop_key" => Some(rt::b_drop_key),
+            "has_key" => Some(rt::b_has_key),
+            "group_by" => Some(rt::b_group_by),
             _ => None,
         };
-        let three: Option<fn(V, V, V) -> R> = if name == "pad_left" { Some(rt::b_pad_left) } else { None };
+        let three: Option<fn(V, V, V) -> R> = match name {
+            "pad_left" => Some(rt::b_pad_left),
+            "put" => Some(rt::b_put),
+            _ => None,
+        };
+        if name == "empty_map" {
+            return any(t, Box::new(|_| Ok(rt::b_empty_map()?)));
+        }
         debug_assert!(one.is_some() as usize + two.is_some() as usize * 2 + three.is_some() as usize * 3 == arity);
-        any(t, Box::new(move |f| {
-            let mut a = args.eval(f)?.into_iter();
-            let mut n = || a.next().unwrap_or(V::Unit);
-            Ok(match (one, two, three) {
-                (Some(g), _, _) => g(n()),
-                (_, Some(g), _) => {
-                    let x = n();
-                    g(x, n())
-                }
-                (_, _, Some(g)) => {
-                    let (x, y) = (n(), n());
-                    g(x, y, n())
-                }
-                _ => Ok(V::Unit),
-            }?)
-        }))
+        // Argumenty bez listy na stercie, bo put i get bywają w najgorętszej pętli.
+        let mut v = args.v.into_iter();
+        let mut n = || v.next().unwrap_or_else(|| (arity, Box::new(|_: &mut [V]| Ok(V::Unit))));
+        match (one, two, three) {
+            (Some(g), _, _) => {
+                let (_, x) = n();
+                any(t, Box::new(move |f| Ok(g(x(f)?)?)))
+            }
+            (_, Some(g), _) => {
+                let ((i, x), (_, y)) = (n(), n());
+                any(t, Box::new(move |f| {
+                    let a = x(f)?;
+                    let b = y(f)?;
+                    Ok(if i == 0 { g(a, b) } else { g(b, a) }?)
+                }))
+            }
+            (_, _, Some(g)) => {
+                let ((i, x), (j, y), (k, z)) = (n(), n(), n());
+                any(t, Box::new(move |f| {
+                    let mut a = [V::Unit, V::Unit, V::Unit];
+                    a[i % 3] = x(f)?;
+                    a[j % 3] = y(f)?;
+                    a[k % 3] = z(f)?;
+                    let [a, b, c] = a;
+                    Ok(g(a, b, c)?)
+                }))
+            }
+            _ => konst(t, V::Unit),
+        }
     }
 
     // ---------- program ----------
@@ -2323,6 +2682,18 @@ impl<'a> Vm<'a> {
                     })
                 })
             }
+            (Kt::Float, Some(e)) if plain && e.t == Kt::Float => {
+                let x = into_float(e);
+                Body::Float(if cl.is_empty() {
+                    x
+                } else {
+                    Box::new(move |f| {
+                        let n = x(f)?;
+                        clean(f, &cl);
+                        Ok(n)
+                    })
+                })
+            }
             (Kt::Bool, Some(e)) if plain && e.t == Kt::Bool => {
                 let x = into_bool(e);
                 Body::Bool(if cl.is_empty() {
@@ -2349,6 +2720,7 @@ impl<'a> Vm<'a> {
                         V::Int(n) => Ok(n),
                         v => ice(&v),
                     })),
+                    Kt::Float => Body::Float(Box::new(move |f| Ok(num(&full(f)?)))),
                     Kt::Bool => Body::Bool(Box::new(move |f| match full(f)? {
                         V::Bool(b) => Ok(b),
                         v => ice(&v),
@@ -2418,6 +2790,8 @@ impl<'a> Vm<'a> {
                 (get("type").unwrap_or(""), get("url"), get("now"), get("seed_env"), get("listen"));
             let (token_env, server, from, login_env, seed) =
                 (get("token_env"), get("server"), get("from"), get("login_env"), get("seed"));
+            let (dir, input) = (get("dir"), get("input"));
+            let files = (ty == "Files").then_some(rt::files_new as fn(&Spec) -> R);
             let seed = match e.value.get("seed") {
                 Some(toml::Value::Int(n)) => Some(self.intern(&n.to_string())),
                 _ => seed,
@@ -2426,8 +2800,15 @@ impl<'a> Vm<'a> {
                 let g: &'static dyn Fn(V) -> R = Box::leak(Box::new(move |x| c.invoke(vec![x])));
                 g
             });
+            let args = match e.value.get("args") {
+                Some(toml::Value::List(xs)) => {
+                    let a: Vec<&'static str> = xs.iter().filter_map(|x| if let toml::Value::Str(s) = x { Some(self.intern(s)) } else { None }).collect();
+                    Some(&*Box::leak(a.into_boxed_slice()))
+                }
+                _ => None,
+            };
             let key = self.intern(&e.key);
-            out.push((key, Spec { ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env }));
+            out.push((key, Spec { ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, dir, files, args, input }));
         }
         out
     }
@@ -2535,10 +2916,10 @@ impl<'a> Vm<'a> {
         }
         for md in &project.docs {
             let file = self.intern(&format!("{}/{}", project.docs_dir, md.rel));
-            for (line, code) in &md.blocks {
+            for ((line, _), st) in md.blocks.iter().zip(&md.stmts) {
                 // Błędy parsowania zgłasza już generator JS.
-                let Ok(st) = crate::parser::parse_block_src(code, file, *line) else { continue };
-                let run = self.test_body(Vec::leak(st), res, &[], file);
+                let Ok(st) = st else { continue };
+                let run = self.test_body(Vec::leak(st.clone()), res, &[], file);
                 out.push(Test { kind: "doc", fname: "", file, line: *line, src: "blok sowa", gens: None, run });
             }
         }
@@ -2628,6 +3009,10 @@ fn choose(c: BoolEx, a: E, b: E) -> E {
             let (a, b) = (into_int(a), into_int(b));
             int(Box::new(move |f| if c(f)? { a(f) } else { b(f) }))
         }
+        Kt::Float => {
+            let (a, b) = (into_float(a), into_float(b));
+            float(Box::new(move |f| if c(f)? { a(f) } else { b(f) }))
+        }
         Kt::Bool => {
             let (a, b) = (into_bool(a), into_bool(b));
             boolean(Box::new(move |f| if c(f)? { a(f) } else { b(f) }))
@@ -2643,16 +3028,18 @@ fn prim(n: &str) -> Option<P> {
     Some(match n {
         "Int" => P::Int,
         "Money" => P::Money,
+        "Float" => P::Float,
         "String" => P::String,
         "Bool" => P::Bool,
         "Html" => P::Html,
         "Date" => P::Date,
         "DateTime" => P::DateTime,
+        "Bytes" => P::Bytes,
         _ => return None,
     })
 }
 
-fn named(n: &str) -> &'static TypeExpr {
+pub fn named(n: &str) -> &'static TypeExpr {
     Box::leak(Box::new(TypeExpr::Name { name: n.to_string(), args: vec![], cond: None, fields: None, line: 0 }))
 }
 

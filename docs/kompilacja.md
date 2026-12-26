@@ -10,16 +10,16 @@ Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inn
                                 └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
 ```
 
-| | bez rustc (w pracy) | Rust (wydanie) | JS dla Buna (testowo) |
+| | bez rustc (w pracy) | Rust (wydanie) | JS dla Buna (Deprecated) |
 |---|---|---|---|
 | polecenie | `sowa test`, `run` | `sowa build`, `test --release`, `run --release` | to samo z `--bun` |
 | kompilacja | w pamięci, milisekundy | generowanie Rusta i rustc: testy 0,8–1,9 s, program 3–6 s | tylko generowanie JS, ok. 10 ms |
 | program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | wolny: ttfx_decrypt 2,48 s, 406 MB |
-| do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | porównanie; na razie bez nowych funkcji |
+| do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | przestarzały, bez nowych funkcji języka |
 
 Wszystkie drogi dają to samo: te same wyniki testów, te same komunikaty i te same wylosowane przypadki property. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
 
-Znany wyjątek to rekurencja bez końca. Bez rustc kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
+Znany wyjątek to rekurencja bez końca. Bez rustc kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu; przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
 
 Bez rustc program działa na runtime wkompilowanym w `sowa`. Przez rustc jest kompilowany razem z runtime z `-O -C codegen-units=1`, a w `sowa test --release` runtime jest osobną biblioteką, skompilowaną raz. Z opcją `--panic-abort` dochodzi `-C panic=abort`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [porownanie.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/porownanie.md#skąd-wynik).
 
@@ -130,7 +130,7 @@ Poniższe zmiany dotyczą kompilatora, a nie języka:
 2. **Cranelift w `sowa test`.** Nieaktualne: `sowa test` działa bez rustc. Powód jest w [przemyslenia.md](przemyslenia.md).
 3. **Pomiar WebAssembly.** Najmniejszy nakład, bo obecny kod w Ruście prawdopodobnie skompiluje się do `wasm32-wasip1` prawie bez zmian. Pomiar pokaże, ile kosztuje piaskownica.
 4. **Backend C na później.** Mniej potrzebny, odkąd w pracy nie ma rustc. Zostaje jako droga do szybszego wydania (clang zamiast rustc).
-5. **Usunięcie `--bun`.** Jego zaletą była szybka pętla testów. Teraz `sowa test` jest szybszy i nie potrzebuje Buna, a drugi backend trzeba utrzymywać.
+5. **Usunięcie `--bun`.** Backend jest przestarzały (Deprecated): nie dostaje nowych funkcji, a program, który ich używa, z `--bun` się nie kompiluje. Jego zaletą była szybka pętla testów. Teraz `sowa test` jest szybszy i nie potrzebuje Buna.
 
 ## Jak powtórzyć
 
