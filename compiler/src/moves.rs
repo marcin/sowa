@@ -31,6 +31,8 @@ struct Occ<'e> {
     movable: bool,
     // Odczyt pola zmiennej (`x.f`): przeniesienie wyjmuje samo pole, a at to adres wyrażenia z polem.
     field: bool,
+    // Nazwa tego pola.
+    part: Option<&'e str>,
 }
 
 // Kolejność listy argumentów: najpierw wyrażenia, potem same zmienne.
@@ -47,7 +49,7 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
     };
     match &e.kind {
         ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Str(_) | ExprKind::Bool(_) => {}
-        ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: false }),
+        ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: false, part: None }),
         ExprKind::Html(segs) => {
             for s in segs {
                 if let HtmlSeg::Expr(x) = s {
@@ -60,7 +62,7 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
         ExprKind::Call { name, args } if BY_REF.contains(&name.as_str()) => {
             for x in args_order(&args.iter().map(|a| &a.value).collect::<Vec<_>>()) {
                 match &x.kind {
-                    ExprKind::Ident(n) => out.push(Occ { name: n, at: key(x), movable: false, field: false }),
+                    ExprKind::Ident(n) => out.push(Occ { name: n, at: key(x), movable: false, field: false, part: None }),
                     _ => occs(x, out),
                 }
             }
@@ -72,9 +74,9 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
                 ty_names(t, out);
             }
         }
-        ExprKind::Field { obj, .. } => match &obj.kind {
+        ExprKind::Field { obj, name } => match &obj.kind {
             // Pole zmiennej: przy ostatnim odczycie zmiennej generator wyjmuje pole bez klonowania.
-            ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: true }),
+            ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: true, part: Some(name) }),
             _ => occs(obj, out),
         },
         ExprKind::Bin { l, r, .. } => {
@@ -171,6 +173,17 @@ pub fn moved_in(e: &Expr, n: &str, moves: &Moves) -> bool {
     let mut o = vec![];
     occs(e, &mut o);
     o.iter().any(|x| x.name == n && !x.field && moves.contains(&x.at))
+}
+
+// `x with f: x.f + [y]`: stara wartość pola f i tak znika. Zwraca adres ostatniego odczytu x.f przed
+// samym x, o ile po nim nikt nie czyta ani x, ani x.f.
+pub fn last_field_read(items: &[&Expr], x: &str, f: &str) -> Option<usize> {
+    let mut o = vec![];
+    for e in args_order(items) {
+        occs(e, &mut o);
+    }
+    let last = o.iter().rev().find(|y| y.name == x && y.part.is_none_or(|p| p == f))?;
+    (last.field && last.movable).then_some(last.at)
 }
 
 // Czy wyrażenie albo blok przenosi zmienną n albo wyjmuje z niej pole.

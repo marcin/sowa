@@ -438,3 +438,24 @@ fn nesting(text: String) -> List<Int>
       top = len(levels)
       levels = levels + [next]
   return out + closed.filter(x => x.times > 1).map(x => x.count)
+
+type Journal
+  lines: List<String>
+  text: String
+  sizes: List<Int(α >= 1)>
+  total: Int
+
+// Zapis nie jest dalej czytany, więc jego listy i tekst rosną w miejscu.
+fn write_line(journal: Journal, line: String) -> Journal
+  return journal with lines: journal.lines + [line], text: journal.text + line, sizes: journal.sizes + [len(line)], total: journal.total + len(line)
+
+// Dalej czytany zapis zostaje bez zmian, a pole czytane dwa razy ma w obu miejscach tę samą wartość.
+fn journal(words: List<String>) -> String
+  var full = Journal(lines: [], text: "", sizes: [], total: 0)
+  for word in words
+    full = write_line(full, word)
+  longer = full with lines: full.lines + ["koniec"], text: full.text + "."
+  twice = longer with lines: longer.lines + longer.lines, text: join(longer.lines, "-") + longer.text
+  var last = twice
+  last = last with sizes: last.sizes + [len(last.sizes) - 1]
+  return join(full.lines + [full.text] + twice.lines + [twice.text, to_string(len(last.sizes)), to_string(last.total)], " ")

@@ -1829,6 +1829,9 @@ impl<'a> Gen<'a> {
                 let items: Vec<&Expr> = std::iter::once(&**x)
                     .chain(fields.iter().zip(&late).filter(|(_, l)| !**l).map(|((_, val), _)| val))
                     .collect();
+                if let Some(code) = base.as_ref().and_then(|n| self.with_taken(x, n, fields, cx)) {
+                    return code;
+                }
                 // Najpierw wszystkie wartości, potem warunki pól po kolei, więc błąd w dalszej wartości jest pierwszy.
                 let (pre, xs) = self.items(&items, fields.len() > 1, cx);
                 let mut xs = xs.into_iter();
@@ -2198,6 +2201,36 @@ impl<'a> Gen<'a> {
             out[i] = (t, rt);
         }
         (pre, out)
+    }
+
+    // `x with f: x.f + [y]`, gdy x jest tu czytane ostatni raz: stare pole przechodzi do nowej wartości,
+    // a reszta rekordu zostaje na miejscu. Dzięki temu lista albo napis w rekordzie rośnie bez kopiowania.
+    fn with_taken(&mut self, x: &Expr, n: &str, fields: &[(String, Expr)], cx: &mut Cx) -> Option<(String, Rt)> {
+        let Some((Rt::Rec(r), k)) = cx.get(n) else { return None };
+        if k == REF || !self.moves.contains(&key(x)) {
+            return None;
+        }
+        let fs: Vec<(Rt, TypeExpr)> =
+            fields.iter().map(|(f, _)| self.field_rt(&r, f).map(|(rt, te)| (rt, te.clone()))).collect::<Option<_>>()?;
+        let vals: Vec<&Expr> = fields.iter().map(|(_, val)| val).collect();
+        let taken: Vec<usize> = fields
+            .iter()
+            .zip(&fs)
+            .filter(|(_, (rt, _))| !rt.copy())
+            .filter_map(|((f, _), _)| last_field_read(&vals, n, f))
+            .collect();
+        if taken.is_empty() {
+            return None;
+        }
+        self.moves.extend(taken);
+        let (pre, xs) = self.items(&vals, fields.len() > 1, cx);
+        let mut code = format!("{}{} {{ ", pre, Rt::Rec(r.clone()).rs());
+        for (((f, _), (c, crt)), (frt, te)) in fields.iter().zip(xs).zip(&fs) {
+            let val = self.conform_to(c, &crt, te, frt, &format!("Wh::Field({}, {})", q(&r), q(f)));
+            let _ = write!(code, "f_{}: {}, ", ident(f), val);
+        }
+        let _ = write!(code, "..{} }}", v(n));
+        Some((format!("{{ {} }}", code), Rt::Rec(r)))
     }
 
     // Czy któreś z późniejszych wyrażeń przenosi zmienną (albo jej pole) czytaną w e.

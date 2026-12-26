@@ -262,3 +262,8 @@ fn tune(item: Item, words: List<String>) -> Item
 fn nesting(text: String) -> List<Int>
   example nesting("(()(()))") == [2, 3, 2, 1]
   example nesting("a") == []
+
+fn journal(words: List<String>) -> String
+  example journal(["ab", "ć"]) == "ab ć abć ab ć koniec ab ć koniec ab-ć-koniecabć. 3 3"
+  example journal(["ab"]) == "drugi rozmiar to 0, więc jest błąd"
+  example journal(["ab", ""]) == "rozmiar pustej linii to 0, więc jest błąd"
