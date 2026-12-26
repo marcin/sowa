@@ -1,0 +1,16 @@
+# Testy krzyżowe (compiler/tests/razem.rs): słowniki, liczby, bajty, pliki i terminal razem.
+# Program od razu i przez rustc musi dać to samo wyjście, błędy i kod wyjścia, a przykłady mają
+# przechodzić.
+[project]
+name = "razem"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+files    = { type = "Files", dir = "dane" }
+
+[resources.test]
+terminal = { type = "Terminal" }
+files    = { type = "Files", dir = "memory" }
