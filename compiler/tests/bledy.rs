@@ -522,12 +522,12 @@ fn zle_argumenty_funkcji_wbudowanych() {
   b4 = to_money("a", 2) // błąd: to_money & String
   b5 = to_money(1.5, "a") // błąd: to_money & Int & String
   b6 = to_money(1.5, 1.5) // błąd: to_money & Int & Float
-  b7 = to_money(k, 2) // błąd: to_money & Money
+  b7 = to_money(k, 2) // błąd: to_money & Money & round(
   b8 = parse_float(1) // błąd: parse_float & String & Int
   b9 = floor("a") // błąd: floor & String
   c1 = abs("a") // błąd: abs & String
   c2 = sqrt("a") // błąd: sqrt & String
-  c3 = sqrt(k) // błąd: sqrt & Money
+  c3 = sqrt(k) // błąd: sqrt & Money & sqrt(to_float(
   c4 = to_bytes(1) // błąd: to_bytes & String & Int
   c5 = to_text("a") // błąd: to_text & Bytes & String
   c6 = to_hex("a") // błąd: to_hex & Bytes & String

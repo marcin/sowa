@@ -1595,7 +1595,12 @@ impl<'a> Ck<'a> {
                 continue;
             }
             if let Some(have) = self.kind(&a.value, sc).filter(|h| !w.contains(&h.as_str())) {
-                self.err(&f.path, line, format!("{} bierze {}, a dostaje {}", name, w.join(" albo "), have));
+                let hint = match (name, have.as_str()) {
+                    ("to_money", "Money") => "; to już jest kwota, a zaokrągla ją round(kwota, miejsca)",
+                    ("sqrt", "Money") => "; pierwiastek z kwoty liczy sqrt(to_float(kwota))",
+                    _ => "",
+                };
+                self.err(&f.path, line, format!("{} bierze {}, a dostaje {}{}", name, w.join(" albo "), have, hint));
             }
         }
         if (name == "group_by" || name == "sort_by") && !matches!(args[1].value.kind, ExprKind::Lambda { .. }) {
