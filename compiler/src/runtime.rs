@@ -2838,9 +2838,13 @@ impl Lines {
 
     fn take(&mut self, to: usize, next: usize) -> Result<Rc<str>, Ctl> {
         self.n += 1;
-        let b = &self.buf[self.at..to];
+        let mut b = &self.buf[self.at..to];
         self.at = next;
-        match std::str::from_utf8(b.strip_suffix(b"\r").unwrap_or(b)) {
+        // Samo `\r` na końcu pliku, bez `\n`, należy do wiersza.
+        if next > to {
+            b = b.strip_suffix(b"\r").unwrap_or(b);
+        }
+        match std::str::from_utf8(b) {
             Ok(t) => Ok(Rc::from(t)),
             Err(_) => terr(format!("{}: wiersz {} nie jest tekstem UTF-8 (surowe bajty daje read_bytes)", self.wh, self.n)),
         }

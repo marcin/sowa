@@ -19,3 +19,8 @@ fn fresh(t: String, files: Files) -> String
 // Kopia pliku; pierwszy błąd kończy funkcję.
 fn copy(from: String, to: String, files: Files) -> FileSaved | FileError
   example copy("a", "b", files) == NoFile
+
+// Pętla po wierszach widzi plik taki, jaki był na jej początku.
+fn each(p: String, c: List<String>, files: Files) -> String | FileError
+  example each("brak", ["read", "brak"], files) == NoFile
+  example steps(["write|a|1~2~", "each|a|append,a,3", "read|a"], files) == ["FileSaved", "od 1=FileSaved 2=FileSaved do", "\"1\\n2\\n33\""]
