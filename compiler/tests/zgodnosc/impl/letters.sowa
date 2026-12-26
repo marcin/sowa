@@ -119,3 +119,22 @@ fn fits(n: Int) -> String
 
 fn first_fit(text: String, limit: Int) -> Int
   return parse_int(text) as Int(α < limit) or 0 - 1
+
+// Dopisywanie do ostatnio czytanej zmiennej i pola nie zmienia wcześniejszych kopii.
+type Pile
+  text: String
+  size: Int
+
+fn grown(text: String, count: Int(0 <= α <= 50)) -> List<String>
+  dot = text + "."
+  var pile = Pile(text: "", size: 0)
+  while pile.size < count
+    if pile.size > 0
+      pile = pile with text: pile.text + ","
+    pile = pile with text: pile.text + text, size: pile.size + 1
+  before = pile
+  var more = before.text
+  kept = more
+  more = more + ";" + text
+  pile = pile with text: pile.text + "!"
+  return [dot, kept, more, pile.text]

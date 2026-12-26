@@ -97,3 +97,8 @@ fn first_fit(text: String, limit: Int) -> Int
   example first_fit("5", 7) == 5
   example first_fit("9", 7) == 0 - 1
   example first_fit("x", 7) == 0 - 1
+
+fn grown(text: String, count: Int(0 <= α <= 50)) -> List<String>
+  example grown("ab", 3) == ["ab.", "ab,ab,ab", "ab,ab,ab;ab", "ab,ab,ab!"]
+  example grown("tekst dłuższy niż piętnaście bajtów", 1) == ["tekst dłuższy niż piętnaście bajtów.", "tekst dłuższy niż piętnaście bajtów", "tekst dłuższy niż piętnaście bajtów;tekst dłuższy niż piętnaście bajtów", "tekst dłuższy niż piętnaście bajtów!"]
+  property len(at(grown(text, count + 1), 1)) == (count + 1) * len(text) + count

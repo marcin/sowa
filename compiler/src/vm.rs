@@ -297,8 +297,9 @@ enum K {
     Int(IntEx),
     Bool(BoolEx),
     Float(FloatEx),
-    // `a + b + c` na tekstach: części piszą do jednego bufora.
-    Cat(Vec<E>),
+    // `a + b + c` na tekstach: części piszą do jednego bufora. grow: pierwsza część to ostatni odczyt
+    // zmiennej albo pola, więc reszta dopisuje się do niej bez kopiowania.
+    Cat { es: Vec<E>, grow: bool },
     // `[x]`, żeby `xs + [x]` dopisało element bez listy pośredniej.
     One(Box<E>),
     Any(Ex),
@@ -384,7 +385,24 @@ fn into_v(e: E) -> Ex {
         K::Int(x) => Box::new(move |f| Ok(V::Int(x(f)?))),
         K::Bool(x) => Box::new(move |f| Ok(V::Bool(x(f)?))),
         K::Float(x) => Box::new(move |f| Ok(V::Float(x(f)?))),
-        K::Cat(es) => {
+        K::Cat { mut es, grow: true } => {
+            let first = into_v(es.remove(0));
+            let parts: Vec<Rf> = es.into_iter().map(rf).collect();
+            Box::new(move |f| {
+                let mut o = match first(f)? {
+                    V::Str(s) => s,
+                    v => ice(&v),
+                };
+                for p in &parts {
+                    o = p.with(f, |v| match v {
+                        V::Str(s) => Ok(rt::sone(o, s)),
+                        v => ice(v),
+                    })?;
+                }
+                Ok(V::Str(o))
+            })
+        }
+        K::Cat { es, .. } => {
             let parts: Vec<Rf> = es.into_iter().map(rf).collect();
             Box::new(move |f| {
                 let mut o = rt::sbuf();
@@ -1959,13 +1977,22 @@ impl<'a> Vm<'a> {
             _ if ints => int(int_op(op, ik(a), ik(b))),
             "+" if a.t == Kt::Str && b.t == Kt::Str => {
                 let mut es = vec![];
-                for e in [a, b] {
-                    match e.k {
-                        K::Cat(v) => es.extend(v),
-                        k => es.push(E { t: e.t, k }),
+                let mut grow = takes(l, &self.moves);
+                match a.k {
+                    K::Cat { es: v, grow: g } => {
+                        es.extend(v);
+                        grow = g;
+                    }
+                    k => {
+                        grow |= matches!(k, K::Var { mv: true, .. } | K::Path { mv: true, .. });
+                        es.push(E { t: a.t, k });
                     }
                 }
-                E { t: Kt::Str, k: K::Cat(es) }
+                match b.k {
+                    K::Cat { es: v, .. } => es.extend(v),
+                    k => es.push(E { t: b.t, k }),
+                }
+                E { t: Kt::Str, k: K::Cat { es, grow } }
             }
             "+" => {
                 let t = match (&a.t, &b.t) {
