@@ -4,9 +4,9 @@ fn to_html(markdown: String) -> String
   definitions = document.definitions
   tags = paragraph_tags(events)
   var paragraphs = len(tags)
-  // Ile było nagłówków z danym identyfikatorem bez numeru i które identyfikatory są już zajęte.
-  var counts = empty_map()
-  var used = empty_map()
+  // Identyfikatory dotychczasowych nagłówków: bez numerów i te, które naprawdę dostały.
+  var bases = []
+  var used = []
   var previous = Rule
   var out = ""
   var i = 0
@@ -15,10 +15,12 @@ fn to_html(markdown: String) -> String
     match event
       Heading h =>
         base = slug(h.text)
-        count = get(counts, base) as Int or 0
-        id = free_id(base, count, used)
-        counts = put(counts, base, count + 1)
-        used = put(used, id, true)
+        var id = base
+        // Powtórzone base jest też w used, więc zwykle wystarcza jedno szukanie.
+        if base != "" && contains(used, base)
+          id = numbered_id(base, bases, used)
+        bases = bases + [base]
+        used = used + [id]
         out = out + heading_html(h, id, definitions)
       Paragraph p =>
         paragraphs = paragraphs - 1
@@ -150,17 +152,18 @@ fn align_html(align: Align) -> String
 
 fn heading_id(text: String, bases: List<String>, used: List<String>) -> String
   base = slug(text)
-  var taken = empty_map()
-  for id in used
-    taken = put(taken, id, true)
-  return free_id(base, len(bases.filter(b => b == base)), taken)
+  if base != "" && (contains(used, base) || contains(bases, base))
+    return numbered_id(base, bases, used)
+  return base
 
-// Pierwszy wolny identyfikator, gdy było już count nagłówków z tym samym base.
-fn free_id(base: String, count: Int, used: Map<String, Bool>) -> String
-  if base == "" || (count == 0 && not has_key(used, base))
-    return base
-  var number = max_int(count, 1)
-  while has_key(used, base + "-" + to_string(number))
+// Pierwszy wolny identyfikator z numerem. Numery mniejsze od liczby wcześniejszych base są już zajęte.
+fn numbered_id(base: String, bases: List<String>, used: List<String>) -> String
+  var number = 0
+  for b in bases
+    if b == base
+      number = number + 1
+  number = max_int(number, 1)
+  while contains(used, base + "-" + to_string(number))
     number = number + 1
   return base + "-" + to_string(number)
 
