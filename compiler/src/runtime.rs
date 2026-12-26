@@ -888,6 +888,7 @@ pub fn cmp(a: &V, b: &V) -> Result<i32, Ctl> {
     }
 }
 
+#[inline]
 pub fn bool_(x: V) -> Result<bool, Ctl> {
     match x {
         V::Bool(b) => Ok(b),
@@ -1409,12 +1410,15 @@ pub fn field_ref(o: &V, name: &str) -> R {
     }
 }
 
+#[inline]
 pub fn isrec(v: &V, n: &str) -> bool {
     matches!(v, V::Rec(o) if o.n == n)
 }
+#[inline]
 pub fn isv(v: &V, n: &str) -> bool {
     matches!(v, V::Var(o) if o.n == n)
 }
+#[inline]
 pub fn is_str(v: &V, lit: &str) -> bool {
     matches!(v, V::Str(s) if &**s == lit)
 }
@@ -3786,60 +3790,74 @@ pub fn fget(o: &Obj, k: &str) -> V {
 }
 
 impl Val for V {
+    #[inline]
     fn tv(self) -> V {
         self
     }
+    #[inline]
     fn fv(v: V) -> Result<Self, Ctl> {
         Ok(v)
     }
+    #[inline]
     fn eqv(&self, o: &Self) -> bool {
         eq(self, o)
     }
+    #[inline]
     fn list_tv(xs: Rc<Vec<V>>) -> V {
         V::List(xs)
     }
+    #[inline]
     fn list_fv(xs: Rc<Vec<V>>) -> Result<Rc<Vec<V>>, Ctl> {
         Ok(xs)
     }
 }
 impl Val for i64 {
+    #[inline]
     fn tv(self) -> V {
         V::Int(self)
     }
+    #[inline]
     fn fv(v: V) -> Result<Self, Ctl> {
         match v {
             V::Int(n) => Ok(n),
             v => bad(&v),
         }
     }
+    #[inline]
     fn eqv(&self, o: &Self) -> bool {
         self == o
     }
 }
 impl Val for bool {
+    #[inline]
     fn tv(self) -> V {
         V::Bool(self)
     }
+    #[inline]
     fn fv(v: V) -> Result<Self, Ctl> {
         match v {
             V::Bool(b) => Ok(b),
             v => bad(&v),
         }
     }
+    #[inline]
     fn eqv(&self, o: &Self) -> bool {
         self == o
     }
 }
 impl Val for Str {
+    #[inline]
     fn tv(self) -> V {
         V::Str(self)
     }
+    #[inline]
     fn fv(v: V) -> Result<Self, Ctl> {
         match v {
             V::Str(s) => Ok(s),
             v => bad(&v),
         }
     }
+    #[inline]
     fn eqv(&self, o: &Self) -> bool {
         self == o
     }
@@ -3912,11 +3930,13 @@ pub fn irem(a: i64, b: i64) -> Result<i64, Ctl> {
 thread_local! {
     static SCRATCH: RefCell<String> = RefCell::new(String::new());
 }
+#[inline]
 pub fn sbuf() -> String {
     let mut b = SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
     b.reserve(64);
     b
 }
+#[inline]
 pub fn sdone(mut b: String) -> Str {
     let r = Str::new(&b);
     b.clear();
@@ -4000,6 +4020,7 @@ pub fn char_(n: i64) -> Result<Str, Ctl> {
         None => terr(format!("char: {} nie jest kodem znaku", n)),
     }
 }
+#[inline]
 pub fn trim_(t: &Str) -> Str {
     let end = |b: Option<&u8>| matches!(b, Some(33..=126));
     if end(t.as_bytes().first()) && end(t.as_bytes().last()) {
@@ -4416,6 +4437,7 @@ pub fn find_byte(h: &[u8], mut i: usize, x: u8) -> usize {
     }
     i
 }
+#[inline]
 pub fn str_contains(t: &str, part: &str) -> bool {
     match part.as_bytes() {
         [] => true,
@@ -4450,6 +4472,7 @@ pub fn split_(t: &Str, p: &str) -> Strs {
     pos.push((t.len() + p.len()) as u32);
     Strs::P(Rc::new(Parts { t: t.clone(), gap: p.len(), pos }))
 }
+#[inline]
 pub fn chars_(t: &Str) -> Strs {
     if t.is_ascii() {
         return Strs::A(t.clone());
