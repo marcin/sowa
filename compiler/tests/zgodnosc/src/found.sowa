@@ -1,0 +1,9 @@
+// Przypadki znalezione losowymi programami.
+
+fn pushed(p: Point, by: Int) -> Point
+  example pushed(Point(x: 1, y: 2), 3) == Point(x: 4, y: 2)
+  example pushed(Point(x: 1, y: 2), 0) == Point(x: 0, y: 0)
+
+fn labelled(name: String) -> String
+  example labelled("ż") == "ż: 2"
+  example labelled("") == "?"

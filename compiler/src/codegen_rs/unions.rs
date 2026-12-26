@@ -423,7 +423,8 @@ impl<'a> Gen<'a> {
                 }
             }
         }
-        format!("match {} {{ {}}}", place.as_deref().unwrap_or(e), arms)
+        // Nawias, bo Rust nie przyjmuje w tym miejscu gołego `S_X { .. }`.
+        format!("match {} {{ {}}}", place.unwrap_or_else(|| format!("({})", e)), arms)
     }
 
     // `try f(..)`, gdy wynik f to unia: atomy błędów wracają przez return, reszta to wartość.

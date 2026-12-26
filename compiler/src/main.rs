@@ -339,6 +339,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             .current_dir(&root)
             .status()
             .map_err(|e| format!("{}: {}", exe.display(), e))?;
+        // Bez tego program przerwany przez system (np. brak pamięci) kończyłby się bez słowa.
+        if let Some(n) = std::os::unix::process::ExitStatusExt::signal(&status) {
+            return Err(format!("{}: system przerwał program sygnałem {}", exe.display(), n));
+        }
         return Ok(ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8));
     }
     let root_js = codegen::js_str(&proj.root.to_string_lossy());
