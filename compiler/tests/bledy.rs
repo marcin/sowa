@@ -559,6 +559,10 @@ fn zle_argumenty_funkcji_wbudowanych() {
   f6 = sort_by(b, x => x) // błąd: sort_by & List & Bytes
   f7 = distinct(m) // błąd: distinct & List & Map
   f8 = distinct(b) // błąd: distinct & List & Bytes
+  g1 = contains(m, "a") // błąd: contains & Map & has_key
+  g2 = contains(b, 1) // błąd: contains & Bytes & at(
+  g3 = join(m, ",") // błąd: join & Map & keys(m)
+  g4 = join(b, ",") // błąd: join & Bytes & to_text
   return true
 "#,
     );

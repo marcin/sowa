@@ -1562,6 +1562,19 @@ impl<'a> Ck<'a> {
 
     // Argumenty wbudowanych funkcji od liczb, słowników i bajtów, gdy ich typ jest znany.
     fn builtin_args(&mut self, name: &str, args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
+        // contains szuka w liście albo napisie, a join łączy listę: słownik i bajty padłyby dopiero w działaniu.
+        if name == "contains" || name == "join" {
+            let have = self.kind(&args[0].value, sc).unwrap_or_default();
+            let (want, hint) = match (name, have.as_str()) {
+                ("contains", "Map") => ("List albo String", "czy klucz jest w słowniku, sprawdza has_key(m, k)"),
+                ("contains", "Bytes") => ("List albo String", "bajt o numerze i daje at(b, i)"),
+                ("join", "Map") => ("List", "join działa tylko na liście; listę daje keys(m) albo values(m)"),
+                ("join", "Bytes") => ("List", "join działa tylko na liście; tekst z bajtów daje to_text(b)"),
+                _ => return,
+            };
+            self.err(&f.path, line, format!("{} bierze {}, a dostaje {}; {}", name, want, have, hint));
+            return;
+        }
         const NUM: &[&str] = &["Int", "Money", "Float"];
         let want: &[&[&str]] = match name {
             "parse_float" | "to_bytes" => &[&["String"]],
