@@ -4,8 +4,9 @@ fn to_html(markdown: String) -> String
   definitions = document.definitions
   tags = paragraph_tags(events)
   var paragraphs = len(tags)
-  var bases = []
-  var used = []
+  // Ile było nagłówków z danym identyfikatorem bez numeru i które identyfikatory są już zajęte.
+  var counts = empty_map()
+  var used = empty_map()
   var previous = Rule
   var out = ""
   var i = 0
@@ -13,9 +14,11 @@ fn to_html(markdown: String) -> String
     event = at(events, i)
     match event
       Heading h =>
-        id = heading_id(h.text, bases, used)
-        bases = bases + [slug(h.text)]
-        used = used + [id]
+        base = slug(h.text)
+        count = get(counts, base) as Int or 0
+        id = free_id(base, count, used)
+        counts = put(counts, base, count + 1)
+        used = put(used, id, true)
         out = out + heading_html(h, id, definitions)
       Paragraph p =>
         paragraphs = paragraphs - 1
@@ -147,11 +150,17 @@ fn align_html(align: Align) -> String
 
 fn heading_id(text: String, bases: List<String>, used: List<String>) -> String
   base = slug(text)
-  var number = len(bases.filter(b => b == base))
-  if base == "" || (number == 0 && not contains(used, base))
+  var taken = empty_map()
+  for id in used
+    taken = put(taken, id, true)
+  return free_id(base, len(bases.filter(b => b == base)), taken)
+
+// Pierwszy wolny identyfikator, gdy było już count nagłówków z tym samym base.
+fn free_id(base: String, count: Int, used: Map<String, Bool>) -> String
+  if base == "" || (count == 0 && not has_key(used, base))
     return base
-  number = max_int(number, 1)
-  while contains(used, base + "-" + to_string(number))
+  var number = max_int(count, 1)
+  while has_key(used, base + "-" + to_string(number))
     number = number + 1
   return base + "-" + to_string(number)
 
