@@ -85,6 +85,7 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
     let docs_dir = get("docs", "docs");
 
     let mut files = vec![];
+    let mut floats = false;
     for (dir, is_impl) in [(&src_dir, false), (&impl_dir, true)] {
         let mut paths = vec![];
         walk(&root.join(dir), "sowa", &mut paths);
@@ -92,10 +93,13 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
             let r = rel(root, &p);
             let module = rel(&root.join(dir), &p).trim_end_matches(".sowa").to_string();
             match fs::read_to_string(&p) {
-                Ok(src) => match parse_file(&src, &r, &module, is_impl) {
-                    Ok(f) => files.push(f),
-                    Err(d) => diags.push(d),
-                },
+                Ok(src) => {
+                    floats |= src.contains("Float");
+                    match parse_file(&src, &r, &module, is_impl) {
+                        Ok(f) => files.push(f),
+                        Err(d) => diags.push(d),
+                    }
+                }
                 Err(e) => diags.push(Diag::new(&r, 0, e.to_string())),
             }
         }
@@ -157,7 +161,7 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
         codeowners,
         gitattributes,
     };
-    literals(&mut p);
+    literals(&mut p, floats);
     Ok(p)
 }
 
@@ -166,9 +170,9 @@ fn each_expr_all(p: &mut Project, g: &mut dyn FnMut(&mut Expr)) {
     p.docs.iter_mut().flat_map(|m| m.stmts.iter_mut().flatten()).for_each(|b| each_expr(b, g));
 }
 
-// `0.5` to Float, chyba że typ obok wymaga Money (check::money_literals).
-fn literals(p: &mut Project) {
-    let mut any = false;
+// `0.5` to Float, chyba że typ obok wymaga Money (check::money_literals). `1` w miejscu na Float też.
+fn literals(p: &mut Project, floats: bool) {
+    let mut any = floats;
     each_expr_all(p, &mut |e| any |= matches!(e.kind, ExprKind::Dec(_)));
     if !any {
         return;
@@ -176,10 +180,10 @@ fn literals(p: &mut Project) {
     let money = crate::check::money_literals(p);
     each_expr_all(p, &mut |e| {
         let at = &raw const *e as usize;
-        if let ExprKind::Dec(s) = &mut e.kind {
-            if !money.contains(&at) {
-                e.kind = ExprKind::Float(std::mem::take(s));
-            }
+        match &mut e.kind {
+            ExprKind::Dec(s) if !money.contains(&at) => e.kind = ExprKind::Float(std::mem::take(s)),
+            ExprKind::Int(n) if money.contains(&at) => e.kind = ExprKind::Float(n.to_string()),
+            _ => {}
         }
     });
 }

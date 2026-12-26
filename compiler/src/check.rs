@@ -20,7 +20,7 @@ struct Ck<'a> {
     warns: Vec<Diag>,
     // Głębokość lambd: return w lambdzie nie wychodzi z funkcji, więc nie sprawdza typu wyniku.
     lam: usize,
-    // Przebieg money_literals: adresy literałów z kropką, które są kwotami. None przy zwykłym sprawdzaniu,
+    // Przebieg money_literals: adresy literałów, które zmieniają typ. None przy zwykłym sprawdzaniu,
     // bo wtedy kwota to już ExprKind::Dec, a reszta ExprKind::Float.
     money: Option<HashSet<usize>>,
 }
@@ -30,7 +30,8 @@ fn at_expr(e: &Expr) -> usize {
 }
 
 // Które literały z kropką są kwotami: te, przy których Money wymaga typ (parametr, wynik, pole,
-// element listy, `as Money`) albo druga strona działania. Pozostałe są typu Float.
+// element listy, `as Money`) albo druga strona działania. Pozostałe są typu Float. Zbiór ma też
+// literały całkowite w miejscach na Float.
 pub fn money_literals(p: &Project) -> HashSet<usize> {
     let env = Env::build(&p.files);
     let db_ty: &TypeExpr = Box::leak(Box::new(named("Db")));
@@ -755,7 +756,13 @@ impl<'a> Ck<'a> {
     // dostają typ z pierwszej wartości, w której jest znany.
     fn reassign(&mut self, n: &str, old: Option<TypeExpr>, new: Option<TypeExpr>, line: usize, sc: &mut Scopes, f: &SourceFile) {
         let (Some(old), Some(new)) = (old, new) else { return };
-        if self.base(&old, 0).is_none() || self.base(&new, 0).is_none() {
+        let (Some(a), Some(b)) = (self.base(&old, 0), self.base(&new, 0)) else { return };
+        if a == b && (self.open(&old) || self.open(&new)) {
+            return;
+        }
+        if a == "Float" && b == "Int" {
+            // Zmienna z Int dzieliłaby dalej całkowicie.
+            self.err(&f.path, line, format!("{} ma typ Float, a dostaje Int; napisz to_float(…)", n));
             return;
         }
         let upgrade = match (self.clash(&old, &new), self.clash(&new, &old)) {
@@ -771,6 +778,52 @@ impl<'a> Ck<'a> {
                 v.ty = Some(new);
             }
         }
+    }
+
+    // Typ zgadnięty z wartości: bez warunków, a wariant to cała unia, w której go zapisano.
+    fn loose(&self, t: TypeExpr) -> TypeExpr {
+        let TypeExpr::Name { name, .. } = &t else { return t };
+        if self.env.variants.contains_key(name) {
+            let has = |d: &TypeDecl| matches!(&d.body, TypeBody::Rhs(ts) if ts.iter().any(|t| matches!(t, TypeExpr::Name { name: n, .. } if n == name)));
+            return self.env.types.values().find(|(d, _)| has(d)).map_or(t.clone(), |(d, _)| named(&d.name));
+        }
+        self.base(&t, 0).filter(|b| b != "List" && b != "Map").map_or(t, |b| named(&b))
+    }
+
+    // Wspólny typ dwóch zgadniętych: szerszy z nich, a gdy żaden nie obejmuje drugiego, unia.
+    fn grow(&self, a: TypeExpr, b: TypeExpr) -> TypeExpr {
+        if self.clash(&a, &b).is_none() {
+            return a;
+        }
+        if self.clash(&b, &a).is_none() {
+            return b;
+        }
+        TypeExpr::Union(a.alts().iter().chain(b.alts().iter()).map(|t| (*t).clone()).collect())
+    }
+
+    // Wspólny typ elementów listy zapisanej w kodzie. Bywa długa, a typów jest w niej kilka: każdy raz.
+    fn joined(&self, xs: &[Expr], sc: &mut Scopes) -> Option<TypeExpr> {
+        let mut seen = HashSet::new();
+        let mut out = None;
+        for x in xs {
+            let Some(t) = self.ty(x, sc) else { continue };
+            if seen.insert(t.to_string()) {
+                out = Some(match out {
+                    None if xs.len() == 1 => t,
+                    None => self.loose(t),
+                    Some(o) => self.grow(o, self.loose(t)),
+                });
+            }
+        }
+        out
+    }
+
+    // Warianty i rekordy bywają częścią większej unii, której zgadnięty typ jeszcze nie widzi.
+    fn open(&self, t: &TypeExpr) -> bool {
+        self.flat(t).iter().any(|t| match t {
+            TypeExpr::Name { name, args, .. } => self.env.variants.contains_key(name) || self.record(name).is_some() || args.iter().any(|a| self.open(a)),
+            TypeExpr::Union(_) => true,
+        })
     }
 
     // Lista bez znanego elementu albo słownik bez znanych typów: `[]`, empty_map().
@@ -886,7 +939,7 @@ impl<'a> Ck<'a> {
     fn ty(&self, e: &Expr, sc: &mut Scopes) -> Option<TypeExpr> {
         let n = |s: &str| Some(named(s));
         match &e.kind {
-            ExprKind::Int(_) => n("Int"),
+            ExprKind::Int(_) => n(if self.money.as_ref().is_some_and(|m| m.contains(&at_expr(e))) { "Float" } else { "Int" }),
             ExprKind::Dec(_) => n(match &self.money {
                 Some(m) if !m.contains(&at_expr(e)) => "Float",
                 _ => "Money",
@@ -895,7 +948,7 @@ impl<'a> Ck<'a> {
             ExprKind::Str(_) => n("String"),
             ExprKind::Bool(_) | ExprKind::Not(_) | ExprKind::Is { .. } => n("Bool"),
             ExprKind::Html(_) => n("Html"),
-            ExprKind::List(xs) => Some(list_of(xs.iter().find_map(|x| self.ty(x, sc)))),
+            ExprKind::List(xs) => Some(list_of(self.joined(xs, sc))),
             ExprKind::Ident(x) => match sc.find(x) {
                 Some(v) => v.ty.clone(),
                 None if self.env.variants.contains_key(x) => n(x),
@@ -942,20 +995,13 @@ impl<'a> Ck<'a> {
                     }
                     "put" => {
                         let m = arg(0, sc)?;
-                        if let Some((k, v)) = self.entry(&m) {
-                            // Int w zgadniętym typie ustępuje kwocie albo Float.
-                            let wider = arg(2, sc).filter(|h| self.clash(&v, h).is_some() && self.clash(h, &v).is_none());
-                            return Some(match (wider, &m) {
-                                (Some(h), TypeExpr::Name { line: 0, .. }) => map_of(k, h),
-                                _ => m,
-                            });
-                        }
-                        // Pierwszy wpis w empty_map() daje słownikowi typ: podstawę, bez warunków.
-                        let wide = |t: TypeExpr| self.base(&t, 0).filter(|b| b != "List" && b != "Map").map_or(t, |b| named(&b));
-                        match (arg(1, sc), arg(2, sc)) {
-                            (Some(k), Some(v)) => Some(map_of(wide(k), wide(v))),
-                            _ => Some(m),
-                        }
+                        // Słownik z empty_map() bierze typ z wpisów, a słownik z sygnatury już go ma.
+                        let (k, v) = match (self.entry(&m), &m) {
+                            (Some(_), TypeExpr::Name { line: 1.., .. }) => return Some(m),
+                            (Some((k, v)), _) => (self.grow(k, self.loose(arg(1, sc)?)), self.grow(v, self.loose(arg(2, sc)?))),
+                            (None, _) => (self.loose(arg(1, sc)?), self.loose(arg(2, sc)?)),
+                        };
+                        Some(map_of(k, v))
                     }
                     "keys" => Some(list_of(arg(0, sc).and_then(|t| self.entry(&t)).map(|e| e.0))),
                     "values" => Some(list_of(arg(0, sc).and_then(|t| self.entry(&t)).map(|e| e.1))),
@@ -1086,6 +1132,8 @@ impl<'a> Ck<'a> {
                     self.money.as_mut().unwrap().insert(at_expr(e));
                 }
             }
+            // `as Float or 1`, `x = 1` dla zmiennej Float: bez tego dalsze `/ 2` dzieliłoby całkowicie.
+            ExprKind::Int(_) if has("Float") && !has("Int") && !has("Money") => _ = self.money.as_mut().unwrap().insert(at_expr(e)),
             ExprKind::Neg(x) => self.want(x, t, sc),
             ExprKind::Bin { op, l, r } if matches!(*op, "+" | "-" | "*" | "/") => {
                 // `to_float(x) * 0.5` w miejscu na Money to błąd typu, a nie kwota.
@@ -1505,11 +1553,12 @@ impl<'a> Ck<'a> {
             }
             return;
         };
-        // Słownik z empty_map() nie ma zapisanego typu: Int w wartościach może się jeszcze okazać kwotą albo Float.
+        // Typ słownika z empty_map() rośnie z wpisami, więc błędem jest tylko to, czego nie łączy żadna unia
+        // z sygnatury: klucz innego typu prostego albo kwota obok Float.
         let guessed = matches!(self.ty(&args[0].value, sc), Some(TypeExpr::Name { line: 0, .. }));
         for (a, t, what) in args[1..].iter().zip([k, v]).zip(["klucz", "wartość"]).map(|((a, t), w)| (a, t, w)) {
             if let Some((have, hint)) = self.misfit(&t, &a.value, sc) {
-                if guessed && what == "wartość" && self.ty(&a.value, sc).is_some_and(|h| self.clash(&h, &t).is_none()) {
+                if guessed && hint.is_empty() && (what == "wartość" || self.open(&t) || self.ty(&a.value, sc).is_some_and(|h| self.open(&h))) {
                     continue;
                 }
                 self.err(&f.path, line, format!("{}: {} słownika ma typ {}, a dostaje {}{}", name, what, t, have, hint));
