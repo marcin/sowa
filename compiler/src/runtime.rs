@@ -2857,8 +2857,11 @@ impl Term {
 // `for line in x.lines(...)`. Wewnętrzne Err to wariant błędu z Files.
 pub fn lines_open(o: V, pos: Vec<V>, named: Vec<(&'static str, V)>, line: usize) -> Result<Result<Lines, V>, Ctl> {
     if let V::Cap(c) = &o {
-        if let Cap::Terminal(t) = &**c {
-            return Ok(Ok(t.lines()));
+        let path = pos.first().or(named.iter().find(|(n, _)| *n == "path").map(|(_, v)| v));
+        match (&**c, path) {
+            (Cap::Terminal(t), _) => return Ok(Ok(t.lines())),
+            (Cap::Files(_), Some(p)) => return Ok(files_open(&o, p)?.map(|r| Lines::new(r, &files_wh(p)))),
+            _ => {}
         }
     }
     call(o, "lines", pos, named, vec![], line).map(Err)
