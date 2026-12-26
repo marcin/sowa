@@ -107,6 +107,21 @@ fn przerwana_kompilacja_nie_zostawia_starego_programu() {
 }
 
 #[test]
+fn brak_nazwy_w_use_nie_zatrzymuje_budowania() {
+    let dir = project("nazwy");
+    // rustc, który nie przyjmuje plików z wymienionymi nazwami, tak jakby jednej brakowało.
+    let strict = fake_rustc(&dir, "grep -q '^use super::{' f_main.rs 2>/dev/null && exit 1\nexec \"$R\" \"$@\"");
+    ok(build(&dir, &[], Some(&strict)));
+    assert_eq!(output(&dir), "wynik 1");
+    set(&dir, 2);
+    ok(build(&dir, &[], None));
+    assert_eq!(output(&dir), "wynik 2");
+    let main = std::fs::read_to_string(dir.join(".sowa/app_rs.d/f_main.rs")).unwrap();
+    assert!(main.contains("use super::{"), "{}", main);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn rownolegle_budowania_nie_psuja_programu() {
     let dir = project("rownolegle");
     for n in 1..4 {
