@@ -7,7 +7,7 @@
 // `or` i `try` są rozwinięte w miejscu: return w bloku `or` wychodzi z najbliższej funkcji albo
 // lambdy, tak jak $Ret w JS.
 //
-// Typy w kompilacji (Rt): Int to i64, Bool to bool, String to Rc<str>, List<T> to Rc<Vec<T>>, a rekord
+// Typy w kompilacji (Rt): Int to i64, Bool to bool, String to Str, List<T> to Rc<Vec<T>>, a rekord
 // użytkownika to struct. Reszta (Money, daty, warianty, unie, uprawnienia) to dynamiczne V z runtime.
 // Typ zmiennej to złączenie typów wszystkich przypisanych do niej wartości. Generator liczy go
 // punktem stałym: generuje ciało z podpowiedziami z poprzedniego przebiegu, aż przestaną się zmieniać.
@@ -70,7 +70,7 @@ impl Rt {
             Rt::Never | Rt::Dyn | Rt::Cap(_) => "V".into(),
             Rt::Int => "i64".into(),
             Rt::Bool => "bool".into(),
-            Rt::Str => "Rc<str>".into(),
+            Rt::Str => "Str".into(),
             Rt::List(t) => format!("Rc<Vec<{}>>", t.rs()),
             Rt::Rec(n) => format!("S_{}", ident(n)),
         }
@@ -1196,7 +1196,7 @@ impl<'a> Gen<'a> {
                 if !table.is_empty() {
                     let rows: Vec<String> = table.iter().map(|(k, x)| format!("({}, {})", q(k), q(x))).collect();
                     writeln!(out, "{}    static TABLE: &[(&str, &str)] = &[{}];", pad, rows.join(", ")).unwrap();
-                    let r = self.ret_code(cx, "Rc::<str>::from(x)".into(), &Rt::Str, cx.ret == Ret::TestThrow);
+                    let r = self.ret_code(cx, "Str::lit(x)".into(), &Rt::Str, cx.ret == Ret::TestThrow);
                     writeln!(out, "{}    if let Some(x) = find_str(&{}, TABLE) {{ {} }}", pad, subs[0], r).unwrap();
                     writeln!(out, "{}    if false {{}}", pad).unwrap();
                 }
@@ -1402,7 +1402,7 @@ impl<'a> Gen<'a> {
                 (format!("{}i64", n), Rt::Int)
             }
             ExprKind::Dec(s) => (self.konst("V", format!("dec_lit({})", q(s))), Rt::Dyn),
-            ExprKind::Str(s) => (self.konst("Rc<str>", format!("Rc::from({})", q(s))), Rt::Str),
+            ExprKind::Str(s) => (format!("const {{ Str::lit({}) }}", q(s)), Rt::Str),
             ExprKind::Bool(b) => {
                 self.mutant(e, None, cx, format!("{} → {}", b, !b));
                 (b.to_string(), Rt::Bool)
@@ -1421,7 +1421,7 @@ impl<'a> Gen<'a> {
                         }
                     }
                 }
-                let _ = write!(out, "V::Html(Rc::from({})) }}", h);
+                let _ = write!(out, "V::Html(Str::from({})) }}", h);
                 (out, Rt::Dyn)
             }
             ExprKind::Ident(n) => match cx.get(n) {
@@ -2130,12 +2130,12 @@ impl<'a> Gen<'a> {
                         Some((format!("join_({}, {})", by_ref(&c(0)), s(1)), Rt::Str))
                     }
                     ("char", [Rt::Int]) => Some((format!("char_({})?", c(0)), Rt::Str)),
-                    ("to_string", [Rt::Int]) => Some((format!("Rc::<str>::from({}.to_string())", c(0)), Rt::Str)),
+                    ("to_string", [Rt::Int]) => Some((format!("Str::from({}.to_string())", c(0)), Rt::Str)),
                     ("contains", [Rt::Str, Rt::Str]) => Some((format!("str_contains({}, {})", s(0), s(1)), Rt::Bool)),
                     ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
-                    ("trim", [Rt::Str]) => Some((format!("trim_({})", s(0)), Rt::Str)),
+                    ("trim", [Rt::Str]) => Some((format!("trim_({})", by_ref(&c(0))), Rt::Str)),
                     ("split", [Rt::Str, Rt::Str]) => {
-                        Some((format!("split_({}, {})", s(0), s(1)), Rt::List(Box::new(Rt::Str))))
+                        Some((format!("split_({}, {})", by_ref(&c(0)), s(1)), Rt::List(Box::new(Rt::Str))))
                     }
                     ("chars", [Rt::Str]) => Some((format!("chars_({})", s(0)), Rt::List(Box::new(Rt::Str)))),
                     _ => None,

@@ -1501,7 +1501,7 @@ impl<'a> Vm<'a> {
                             Seg::X(x) => x.with(f, |v| Ok(rt::html_part(&mut o, v)?))?,
                         }
                     }
-                    Ok(V::Html(Rc::from(o)))
+                    Ok(V::Html(rt::Str::from(o)))
                 }))
             }
             ExprKind::Ident(n) => match self.var(cx, n) {

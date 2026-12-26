@@ -35,6 +35,375 @@ fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
     Err(Ctl::Type(msg.into()))
 }
 
+// ---------- tekst ----------
+//
+// String zajmuje 16 bajtów. Tekst do 15 bajtów leży w samej wartości, dopełniony zerami, a dłuższy
+// w buforze z licznikiem referencji albo w stałej programu. Wycinek dzieli bufor z oryginałem, a tekst,
+// który kończy się tam, gdzie zajęta część bufora, rośnie w miejscu: nikt inny nie widzi dopisanych bajtów.
+// Krótki tekst jest zawsze w środku, więc dwa krótkie napisy są równe, gdy mają te same 16 bajtów.
+
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+#[rustfmt::skip]
+enum Tag { L0, L1, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11, L12, L13, L14, L15, Buf, Lit }
+
+#[repr(C)]
+pub struct Str {
+    // Początek tekstu, jego długość i odległość od początku bufora. W krótkim tekście: 15 bajtów tekstu.
+    p: *const u8,
+    n: u32,
+    o: [u8; 3],
+    t: Tag,
+}
+
+#[repr(C)]
+struct Buf {
+    rc: Cell<usize>,
+    used: Cell<u32>,
+    cap: u32,
+}
+const BUF: usize = std::mem::size_of::<Buf>();
+// Mały wycinek większego bufora jest kopiowany, żeby nie trzymał w pamięci całego tekstu.
+const SHARE: usize = 4 << 20;
+
+#[allow(unsafe_op_in_unsafe_fn)]
+impl Buf {
+    #[inline]
+    fn new(cap: usize) -> *mut Buf {
+        let size = (cap + BUF + 15) & !15;
+        if size > u32::MAX as usize {
+            too_long();
+        }
+        // SAFETY: rozmiar jest większy od zera, a pamięć zwalnia Buf::free z tym samym rozmiarem.
+        unsafe {
+            let l = std::alloc::Layout::from_size_align_unchecked(size, 8);
+            let b = std::alloc::alloc(l) as *mut Buf;
+            if b.is_null() {
+                std::alloc::handle_alloc_error(l);
+            }
+            b.write(Buf { rc: Cell::new(1), used: Cell::new(0), cap: (size - BUF) as u32 });
+            b
+        }
+    }
+    // Większy bufor z tą samą treścią. Woła go tylko jedyny właściciel.
+    unsafe fn grow(b: *mut Buf, cap: usize) -> *mut Buf {
+        let size = (cap + BUF + 15) & !15;
+        if size > u32::MAX as usize {
+            too_long();
+        }
+        let old = std::alloc::Layout::from_size_align_unchecked((*b).cap as usize + BUF, 8);
+        let b = std::alloc::realloc(b as *mut u8, old, size) as *mut Buf;
+        if b.is_null() {
+            std::alloc::handle_alloc_error(std::alloc::Layout::from_size_align_unchecked(size, 8));
+        }
+        (*b).cap = (size - BUF) as u32;
+        b
+    }
+    #[inline(never)]
+    unsafe fn free(b: *mut Buf) {
+        std::alloc::dealloc(b as *mut u8, std::alloc::Layout::from_size_align_unchecked((*b).cap as usize + BUF, 8));
+    }
+    #[inline(always)]
+    unsafe fn data(b: *mut Buf) -> *mut u8 {
+        (b as *mut u8).add(BUF)
+    }
+}
+#[cold]
+fn too_long() -> ! {
+    panic!("tekst dłuższy niż 4 GB")
+}
+
+// Kopia n bajtów. Krótkie idą bez wołania memcpy: dwa zachodzące na siebie kawałki stałej długości.
+#[inline(always)]
+#[allow(unsafe_op_in_unsafe_fn)]
+unsafe fn put(d: *mut u8, p: *const u8, n: usize) {
+    use std::ptr::copy_nonoverlapping as cp;
+    if n > 32 {
+        cp(p, d, n);
+    } else if n >= 16 {
+        cp(p, d, 16);
+        cp(p.add(n - 16), d.add(n - 16), 16);
+    } else if n >= 8 {
+        cp(p, d, 8);
+        cp(p.add(n - 8), d.add(n - 8), 8);
+    } else if n >= 4 {
+        cp(p, d, 4);
+        cp(p.add(n - 4), d.add(n - 4), 4);
+    } else if n > 0 {
+        *d = *p;
+        *d.add(n / 2) = *p.add(n / 2);
+        *d.add(n - 1) = *p.add(n - 1);
+    }
+}
+
+#[allow(unsafe_op_in_unsafe_fn)]
+impl Str {
+    // Stała programu: bez alokacji i licznika.
+    pub const fn lit(s: &'static str) -> Str {
+        let b = s.as_bytes();
+        if b.len() > 15 {
+            assert!(b.len() <= u32::MAX as usize);
+            return Str { p: b.as_ptr(), n: b.len() as u32, o: [0; 3], t: Tag::Lit };
+        }
+        let mut w = [0u8; 16];
+        let mut i = 0;
+        while i < b.len() {
+            w[i] = b[i];
+            i += 1;
+        }
+        w[15] = b.len() as u8;
+        // SAFETY: ostatni bajt to długość do 15, czyli poprawny Tag.
+        unsafe { std::mem::transmute(w) }
+    }
+    #[inline]
+    pub fn new(s: &str) -> Str {
+        // SAFETY: bufor ma miejsce na cały tekst.
+        unsafe {
+            if s.len() < 16 {
+                return Str::small(s.as_ptr(), s.len());
+            }
+            let b = Buf::new(s.len());
+            std::ptr::copy_nonoverlapping(s.as_ptr(), Buf::data(b), s.len());
+            (*b).used.set(s.len() as u32);
+            Str::heap(b, 0, s.len())
+        }
+    }
+    // Tekst do 15 bajtów. Czyta tylko te bajty.
+    #[inline(always)]
+    unsafe fn small(p: *const u8, n: usize) -> Str {
+        let (lo, hi) = if n >= 8 {
+            let h = (p.add(n - 8) as *const u64).read_unaligned();
+            ((p as *const u64).read_unaligned(), h >> (8 * (15 - n)) >> 8)
+        } else if n >= 4 {
+            let l = (p as *const u32).read_unaligned() as u64;
+            (l | ((p.add(n - 4) as *const u32).read_unaligned() as u64) << (8 * (n - 4)), 0)
+        } else if n > 0 {
+            (*p as u64 | (*p.add(n / 2) as u64) << (8 * (n / 2)) | (*p.add(n - 1) as u64) << (8 * (n - 1)), 0)
+        } else {
+            (0, 0)
+        };
+        std::mem::transmute([lo, hi | (n as u64) << 56])
+    }
+    // Tekst jednego znaku ASCII.
+    #[inline(always)]
+    fn byte(b: u8) -> Str {
+        // SAFETY: długość 1 to poprawny Tag.
+        unsafe { std::mem::transmute([b as u64, 1u64 << 56]) }
+    }
+    #[inline]
+    pub fn of(c: char) -> Str {
+        if c.is_ascii() {
+            return Str::byte(c as u8);
+        }
+        let mut b = [0; 4];
+        let s = c.encode_utf8(&mut b);
+        // SAFETY: znak ma najwyżej 4 bajty.
+        unsafe { Str::small(s.as_ptr(), s.len()) }
+    }
+    // Przejmuje jedną referencję do bufora. Tekst ma co najmniej 16 bajtów, a at mieści się w 24 bitach.
+    #[inline(always)]
+    unsafe fn heap(b: *mut Buf, at: usize, n: usize) -> Str {
+        Str { p: Buf::data(b).add(at), n: n as u32, o: [at as u8, (at >> 8) as u8, (at >> 16) as u8], t: Tag::Buf }
+    }
+    #[inline(always)]
+    fn key(&self) -> [u64; 2] {
+        // SAFETY: Str ma 16 bajtów bez wypełnienia i wyrównanie 8.
+        unsafe { *(self as *const Str as *const [u64; 2]) }
+    }
+    #[inline(always)]
+    fn at(&self) -> usize {
+        (self.key()[1] >> 32) as usize & 0xff_ffff
+    }
+    #[inline(always)]
+    unsafe fn buf(&self) -> *mut Buf {
+        self.p.sub(self.at() + BUF) as *mut Buf
+    }
+    #[inline(always)]
+    fn raw(&self) -> (*const u8, usize) {
+        let t = self.t as usize;
+        if t < 16 { (self as *const Str as *const u8, t) } else { (self.p, self.n as usize) }
+    }
+    #[inline(always)]
+    pub fn as_str(&self) -> &str {
+        let (p, n) = self.raw();
+        // SAFETY: tekst jest zawsze poprawnym UTF-8, a żyje co najmniej tak długo jak self.
+        unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(p, n)) }
+    }
+    // Wycinek od bajtu a do bajtu b, oba na granicy znaku.
+    #[inline]
+    pub fn cut(&self, a: usize, b: usize) -> Str {
+        let (p, len) = self.raw();
+        assert!(a <= b && b <= len);
+        let n = b - a;
+        // SAFETY: wycinek leży w tekście, a wspólny bufor dostaje kolejną referencję.
+        unsafe {
+            let q = p.add(a);
+            if n < 16 {
+                return Str::small(q, n);
+            }
+            if self.t == Tag::Lit {
+                return Str { p: q, n: n as u32, o: [0; 3], t: Tag::Lit };
+            }
+            let (f, at) = (self.buf(), self.at() + a);
+            if at >> 24 != 0 || (*f).cap as usize > SHARE && n < (*f).cap as usize / 16 {
+                return Str::new(std::str::from_utf8_unchecked(std::slice::from_raw_parts(q, n)));
+            }
+            (*f).rc.set((*f).rc.get() + 1);
+            Str::heap(f, at, n)
+        }
+    }
+    // Wycinek podany jako &str, który leży w tym tekście.
+    #[inline]
+    pub fn part(&self, s: &str) -> Str {
+        let a = s.as_ptr() as usize - self.raw().0 as usize;
+        self.cut(a, a + s.len())
+    }
+}
+impl Drop for Str {
+    #[inline(always)]
+    fn drop(&mut self) {
+        if self.t == Tag::Buf {
+            // SAFETY: ta wartość trzyma jedną referencję do bufora.
+            unsafe {
+                let b = self.buf();
+                let r = (*b).rc.get() - 1;
+                (*b).rc.set(r);
+                if r == 0 {
+                    Buf::free(b);
+                }
+            }
+        }
+    }
+}
+impl Clone for Str {
+    #[inline(always)]
+    fn clone(&self) -> Str {
+        // SAFETY: kopia dostaje własną referencję do bufora.
+        unsafe {
+            if self.t == Tag::Buf {
+                let b = self.buf();
+                (*b).rc.set((*b).rc.get() + 1);
+            }
+            std::ptr::read(self)
+        }
+    }
+}
+impl std::ops::Deref for Str {
+    type Target = str;
+    #[inline(always)]
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl PartialEq for Str {
+    #[inline(always)]
+    fn eq(&self, o: &Str) -> bool {
+        let (a, b) = (self.key(), o.key());
+        a == b || (a[1] >> 60) & (b[1] >> 60) & 1 == 1 && self.as_str() == o.as_str()
+    }
+}
+impl Eq for Str {}
+impl PartialOrd for Str {
+    fn partial_cmp(&self, o: &Str) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Str {
+    fn cmp(&self, o: &Str) -> std::cmp::Ordering {
+        self.as_str().cmp(o.as_str())
+    }
+}
+impl From<&str> for Str {
+    fn from(s: &str) -> Str {
+        Str::new(s)
+    }
+}
+impl From<String> for Str {
+    fn from(s: String) -> Str {
+        Str::new(&s)
+    }
+}
+impl std::fmt::Display for Str {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self)
+    }
+}
+impl std::fmt::Debug for Str {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+// Kawałki sklejone w jeden tekst, z jedną alokacją.
+pub fn scat(parts: &[&str]) -> Str {
+    let n = parts.iter().map(|p| p.len()).sum();
+    // SAFETY: kawałki zajmują razem n bajtów, a tyle ma bufor.
+    unsafe {
+        if n < 16 {
+            let mut w = [0u8; 16];
+            fill(w.as_mut_ptr(), parts);
+            return Str::small(w.as_ptr(), n);
+        }
+        let b = Buf::new(n);
+        fill(Buf::data(b), parts);
+        (*b).used.set(n as u32);
+        Str::heap(b, 0, n)
+    }
+}
+#[inline(always)]
+#[allow(unsafe_op_in_unsafe_fn)]
+unsafe fn fill(mut d: *mut u8, parts: &[&str]) {
+    for p in parts {
+        put(d, p.as_ptr(), p.len());
+        d = d.add(p.len());
+    }
+}
+// Dopisanie na końcu a. Gdy a kończy się na końcu zajętej części bufora i jest miejsce, bez kopiowania a.
+// Nowy bufor ma dwa razy tyle miejsca, więc n dopisań w pętli kosztuje tyle, co długość wyniku.
+pub fn sadd(mut a: Str, parts: &[&str]) -> Str {
+    let more: usize = parts.iter().map(|p| p.len()).sum();
+    if more == 0 {
+        return a;
+    }
+    let n = a.len() + more;
+    // SAFETY: dopisane bajty leżą za końcem każdego innego tekstu z tego bufora, a kawałki z tego samego
+    // bufora mają własną referencję, więc jedyny właściciel może go powiększyć.
+    unsafe {
+        if a.t != Tag::Buf {
+            if n < 16 {
+                let (mut w, k) = (a.key(), a.len());
+                fill((w.as_mut_ptr() as *mut u8).add(k), parts);
+                return Str::small(w.as_ptr() as *const u8, n);
+            }
+            let mut all = Vec::with_capacity(parts.len() + 1);
+            all.push(a.as_str());
+            all.extend_from_slice(parts);
+            return scat(&all);
+        }
+        let mut b = a.buf();
+        let (at, k) = (a.at(), a.len());
+        let end = at + k;
+        let last = end == (*b).used.get() as usize;
+        if !last || end + more > (*b).cap as usize {
+            let cap = n.max(2 * k);
+            if last && at == 0 && (*b).rc.get() == 1 {
+                b = Buf::grow(b, cap);
+                a.p = Buf::data(b);
+            } else {
+                let c = Buf::new(cap);
+                std::ptr::copy_nonoverlapping(a.p, Buf::data(c), k);
+                a = Str::heap(c, 0, k);
+                b = c;
+            }
+        }
+        let end = a.at() + k;
+        fill(Buf::data(b).add(end), parts);
+        (*b).used.set((end + more) as u32);
+        a.n = n as u32;
+        a
+    }
+}
+
 // ---------- wartości ----------
 
 #[derive(Clone)]
@@ -42,9 +411,9 @@ pub enum V {
     Unit,
     Int(i64),
     Dec(i128),
-    Str(Rc<str>),
+    Str(Str),
     Bool(bool),
-    Html(Rc<str>),
+    Html(Str),
     // Rok, miesiąc, dzień (i godzina, minuta, sekunda). Małe pola, żeby cała wartość miała 32 bajty.
     Date(i32, u8, u8),
     DT(i32, u8, u8, u8, u8, u8),
@@ -71,7 +440,7 @@ impl Obj {
 }
 
 pub fn s(x: &str) -> V {
-    V::Str(Rc::from(x))
+    V::Str(Str::new(x))
 }
 pub fn list(v: Vec<V>) -> V {
     V::List(Rc::new(v))
@@ -244,10 +613,7 @@ pub fn add(a: V, b: V) -> R {
     };
     match (&a, &b) {
         (V::Str(x), V::Str(y)) => {
-            let mut o = String::with_capacity(x.len() + y.len());
-            o.push_str(x);
-            o.push_str(y);
-            Ok(V::Str(Rc::from(o)))
+            Ok(V::Str(sadd(x.clone(), &[y])))
         }
         (V::Int(x), V::Int(y)) => int(x.checked_add(*y)),
         _ if isnum(&a) && isnum(&b) => match dm(&a)?.checked_add(dm(&b)?) {
@@ -1803,7 +2169,7 @@ fn regex(src: &str) -> Result<Rc<Regex>, Ctl> {
 
 // ---------- funkcje wbudowane ----------
 
-fn st(x: &V, f: &str) -> Result<Rc<str>, Ctl> {
+fn st(x: &V, f: &str) -> Result<Str, Ctl> {
     match x {
         V::Str(s) => Ok(s.clone()),
         _ => terr(format!("{}: oczekiwano String, jest {}", f, show(x))),
@@ -1815,7 +2181,7 @@ fn only_digits(t: &str) -> bool {
 
 pub fn b_segments(p: V) -> R {
     let p = st(&p, "segments")?;
-    Ok(list(p.split('/').filter(|x| !x.is_empty()).map(s).collect()))
+    Ok(list(p.split('/').filter(|x| !x.is_empty()).map(|x| V::Str(p.part(x))).collect()))
 }
 pub fn b_parse_int(x: V) -> R {
     let t = st(&x, "parse_int")?;
@@ -1908,35 +2274,32 @@ pub fn b_at(xs: V, i: V) -> R {
 pub fn b_join(xs: V, sep: V) -> R {
     let V::List(xs) = &xs else { return terr(format!("join działa na liście, a dostał {}", show(&xs))) };
     let sep = st(&sep, "join")?;
-    let mut out = String::new();
-    for (k, x) in xs.iter().enumerate() {
-        if k > 0 {
-            out.push_str(&sep);
+    let mut ss = Vec::with_capacity(xs.len());
+    for x in xs.iter() {
+        match x {
+            V::Str(t) => ss.push(t),
+            x => return st(x, "join").map(V::Str),
         }
-        out.push_str(&st(x, "join")?);
     }
-    Ok(s(&out))
+    Ok(V::Str(join_all(ss.into_iter(), &sep)))
 }
 pub fn b_split(x: V, sep: V) -> R {
     let (t, p) = (st(&x, "split")?, st(&sep, "split")?);
     if p.is_empty() {
         return Ok(list(t.encode_utf16().map(|u| s(&String::from_utf16_lossy(&[u]))).collect()));
     }
-    Ok(list(t.split(&*p).map(s).collect()))
+    Ok(list(t.split(&*p).map(|x| V::Str(t.part(x))).collect()))
 }
 pub fn b_chars(x: V) -> R {
     let t = st(&x, "chars")?;
-    Ok(list(t.chars().map(|c| V::Str(Rc::from(c.encode_utf8(&mut [0; 4]) as &str))).collect()))
+    Ok(list(t.chars().map(|c| V::Str(Str::of(c))).collect()))
 }
 pub fn b_char(code: V) -> R {
     let V::Int(n) = code else { return terr("char: oczekiwano Int") };
-    match u32::try_from(n).ok().and_then(char::from_u32) {
-        Some(c) => Ok(s(c.encode_utf8(&mut [0; 4]))),
-        None => terr(format!("char: {} nie jest kodem znaku", n)),
-    }
+    char_(n).map(V::Str)
 }
 pub fn b_trim(x: V) -> R {
-    Ok(s(st(&x, "trim")?.trim_matches(is_space)))
+    Ok(V::Str(trim_(&st(&x, "trim")?)))
 }
 pub fn b_lower(x: V) -> R {
     Ok(s(&st(&x, "lower")?.to_lowercase()))
@@ -1954,7 +2317,7 @@ pub fn b_remove(x: V, part: V) -> R {
 pub fn b_drop_prefix(x: V, p: V) -> R {
     let (t, p) = (st(&x, "drop_prefix")?, st(&p, "drop_prefix")?);
     match t.strip_prefix(&*p) {
-        Some(r) => Ok(s(r)),
+        Some(r) => Ok(V::Str(t.part(r))),
         None => Ok(x),
     }
 }
@@ -3148,7 +3511,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             P::Html => {
                 let mut o = String::new();
                 esc_into(&mut o, &rand_str(g, 0, 12));
-                V::Html(Rc::from(o))
+                V::Html(Str::new(&o))
             }
             P::Date => {
                 let (y, m) = (g.int(2000, 2030), g.int(1, 12));
@@ -3349,7 +3712,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
 }
 
 // ---------- wartości o typie znanym w kompilacji ----------
-// Generator zamienia Int na i64, Bool na bool, String na Rc<str>, List<T> na Rc<Vec<T>>, a rekord
+// Generator zamienia Int na i64, Bool na bool, String na Str, List<T> na Rc<Vec<T>>, a rekord
 // użytkownika na struct. Val przenosi je do V i z powrotem tam, gdzie typ nie jest znany.
 
 pub trait Val: Clone {
@@ -3431,7 +3794,7 @@ impl Val for bool {
         self == o
     }
 }
-impl Val for Rc<str> {
+impl Val for Str {
     fn tv(self) -> V {
         V::Str(self)
     }
@@ -3509,14 +3872,7 @@ pub fn irem(a: i64, b: i64) -> Result<i64, Ctl> {
     Ok(a % b)
 }
 
-pub fn scat(parts: &[&str]) -> Rc<str> {
-    let mut o = String::with_capacity(parts.iter().map(|p| p.len()).sum());
-    for p in parts {
-        o.push_str(p);
-    }
-    Rc::from(o)
-}
-// Bufor do składania tekstu: po użyciu wraca do wątku, więc Rc<str> to jedyna alokacja.
+// Bufor do składania tekstu: po użyciu wraca do wątku, więc wynik to jedyna alokacja.
 thread_local! {
     static SCRATCH: RefCell<String> = RefCell::new(String::new());
 }
@@ -3525,17 +3881,15 @@ pub fn sbuf() -> String {
     b.reserve(64);
     b
 }
-pub fn sdone(mut b: String) -> Rc<str> {
-    let r = Rc::from(b.as_str());
+pub fn sdone(mut b: String) -> Str {
+    let r = Str::new(&b);
     b.clear();
     SCRATCH.with(|s| *s.borrow_mut() = b);
     r
 }
 #[inline]
-pub fn set_rc<T: ?Sized>(d: &mut Rc<T>, s: &Rc<T>) {
-    if !Rc::ptr_eq(d, s) {
-        *d = s.clone();
-    }
+pub fn set_rc<T: Clone>(d: &mut T, s: &T) {
+    *d = s.clone();
 }
 pub fn lext<T: Clone>(mut a: Rc<Vec<T>>, b: Vec<T>) -> Rc<Vec<T>> {
     Rc::make_mut(&mut a).extend(b);
@@ -3603,36 +3957,57 @@ pub fn at_<T: Clone>(xs: &Rc<Vec<T>>, i: i64) -> Result<T, Ctl> {
         _ => Err(at_err(i, xs.len())),
     }
 }
-pub fn join_(xs: &Rc<Vec<Rc<str>>>, sep: &str) -> Rc<str> {
-    let mut out = String::with_capacity(xs.iter().map(|x| x.len() + sep.len()).sum());
-    for (k, x) in xs.iter().enumerate() {
-        if k > 0 {
-            out.push_str(sep);
-        }
-        out.push_str(x);
-    }
-    Rc::from(out)
+pub fn join_(xs: &Rc<Vec<Str>>, sep: &str) -> Str {
+    join_all(xs.iter(), sep)
 }
-pub fn char_(n: i64) -> Result<Rc<str>, Ctl> {
+// Złączenie z jedną alokacją: najpierw długość, potem kopiowanie.
+fn join_all<'a>(xs: impl Iterator<Item = &'a Str> + Clone, sep: &str) -> Str {
+    let (mut n, mut k) = (0, 0usize);
+    for x in xs.clone() {
+        n += x.len();
+        k += 1;
+    }
+    n += sep.len() * k.saturating_sub(1);
+    // SAFETY: kawałki i odstępy zajmują razem n bajtów.
+    unsafe {
+        let mut w = [0u8; 16];
+        let b = if n < 16 { std::ptr::null_mut() } else { Buf::new(n) };
+        let mut d = if b.is_null() { w.as_mut_ptr() } else { Buf::data(b) };
+        for (i, x) in xs.enumerate() {
+            if i > 0 {
+                put(d, sep.as_ptr(), sep.len());
+                d = d.add(sep.len());
+            }
+            put(d, x.as_ptr(), x.len());
+            d = d.add(x.len());
+        }
+        if b.is_null() {
+            return Str::small(w.as_ptr(), n);
+        }
+        (*b).used.set(n as u32);
+        Str::heap(b, 0, n)
+    }
+}
+pub fn char_(n: i64) -> Result<Str, Ctl> {
     match u32::try_from(n).ok().and_then(char::from_u32) {
-        Some(c) => Ok(Rc::from(c.encode_utf8(&mut [0; 4]) as &str)),
+        Some(c) => Ok(Str::of(c)),
         None => terr(format!("char: {} nie jest kodem znaku", n)),
     }
 }
-pub fn trim_(t: &str) -> Rc<str> {
-    Rc::from(t.trim_matches(is_space))
+pub fn trim_(t: &Str) -> Str {
+    t.part(t.trim_matches(is_space))
 }
 pub fn str_contains(t: &str, part: &str) -> bool {
     t.contains(part)
 }
-pub fn split_(t: &str, p: &str) -> Rc<Vec<Rc<str>>> {
+pub fn split_(t: &Str, p: &str) -> Rc<Vec<Str>> {
     if p.is_empty() {
-        return Rc::new(t.encode_utf16().map(|u| Rc::from(String::from_utf16_lossy(&[u]))).collect());
+        return Rc::new(t.encode_utf16().map(|u| Str::from(String::from_utf16_lossy(&[u]))).collect());
     }
-    Rc::new(t.split(p).map(Rc::from).collect())
+    Rc::new(t.split(p).map(|x| t.part(x)).collect())
 }
-pub fn chars_(t: &str) -> Rc<Vec<Rc<str>>> {
-    Rc::new(t.chars().map(|c| Rc::from(c.encode_utf8(&mut [0; 4]) as &str)).collect())
+pub fn chars_(t: &str) -> Rc<Vec<Str>> {
+    Rc::new(t.chars().map(Str::of).collect())
 }
 
 // map, filter i reverse na liście bez innych referencji pracują w tej samej tablicy.
@@ -3772,7 +4147,7 @@ pub fn term_put(c: &V, mut b: String, st: usize, ok: Result<(), Ctl>, line: usiz
     ok?;
     match t {
         None => Ok(V::Unit),
-        Some(t) => call(c.clone(), "write", vec![V::Str(Rc::from(t))], vec![], vec![], line),
+        Some(t) => call(c.clone(), "write", vec![s(&t)], vec![], vec![], line),
     }
 }
 pub fn term_write(c: &V, t: &str, line: usize) -> R {
@@ -3782,5 +4157,5 @@ pub fn term_write(c: &V, t: &str, line: usize) -> R {
             return Ok(V::Unit);
         }
     }
-    call(c.clone(), "write", vec![V::Str(Rc::from(t))], vec![], vec![], line)
+    call(c.clone(), "write", vec![s(&t)], vec![], vec![], line)
 }
