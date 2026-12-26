@@ -24,9 +24,14 @@ pub fn key(e: &Expr) -> usize {
     e as *const Expr as usize
 }
 
-// Czy odczyt `x.f` wyjmuje pole, a zostawia resztę x. W zbiorze to adres + 1, bo adresy są parzyste.
+// Czy odczyt `x.f` wyjmuje pole, a zostawia resztę x. W zbiorze to adres + 1, bo adresy wyrażeń są
+// podzielne przez 8.
 pub fn takes(e: &Expr, moves: &Moves) -> bool {
     moves.contains(&(key(e) + 1))
+}
+// Czy `get(m, k)` wyjmuje wartość ze słownika m, bo zaraz zastąpi ją put (adres + 2).
+pub fn takes_value(m: &Expr, moves: &Moves) -> bool {
+    moves.contains(&(key(m) + 2))
 }
 
 struct Occ<'e> {
@@ -37,6 +42,18 @@ struct Occ<'e> {
     field: Option<&'e str>,
     // Zmienna przed `with`: pola, które dostaną nowe wartości.
     over: &'e [(String, Expr)],
+    // Słownik czytany przez get: klucz.
+    by: Option<&'e Expr>,
+}
+
+impl Occ<'_> {
+    fn taken(&self, moves: &Moves) -> bool {
+        (0..3).any(|d| moves.contains(&(self.at + d)))
+    }
+    // Czy to odczyt zmiennej n albo jej pola f.
+    fn touches(&self, n: &str, f: Option<&str>) -> bool {
+        self.name == n && (f.is_none() || self.field.is_none() || self.field == f)
+    }
 }
 
 // Kolejność listy argumentów: najpierw wyrażenia, potem same zmienne.
@@ -77,6 +94,17 @@ fn hold(x: &Expr, rest: &mut [Occ]) {
     };
     for o in rest.iter_mut().filter(|o| o.name == n && o.field.is_some() && (f.is_none() || o.field == f)) {
         o.movable = false;
+        o.by = None;
+    }
+}
+
+// Ten sam klucz w get i put: zmienna, jej pole albo tekst.
+fn same_key(a: &Expr, b: &Expr) -> bool {
+    match (&a.kind, &b.kind) {
+        (ExprKind::Ident(x), ExprKind::Ident(y)) => x == y,
+        (ExprKind::Str(x), ExprKind::Str(y)) => x == y,
+        (ExprKind::Field { .. }, ExprKind::Field { .. }) => var_field(a).is_some() && var_field(a) == var_field(b),
+        _ => false,
     }
 }
 
@@ -96,7 +124,7 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
     let list = |items: Vec<&'e Expr>, out: &mut Vec<Occ<'e>>| in_order(args_order(&items), out);
     match &e.kind {
         ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) => {}
-        ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: None, over: &[] }),
+        ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: None, over: &[], by: None }),
         ExprKind::Html(segs) => {
             for s in segs {
                 if let HtmlSeg::Expr(x) = s {
@@ -110,13 +138,18 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
             let from = out.len();
             for x in args_order(&args.iter().map(|a| &a.value).collect::<Vec<_>>()) {
                 match &x.kind {
-                    ExprKind::Ident(n) => out.push(Occ { name: n, at: key(x), movable: false, field: None, over: &[] }),
+                    ExprKind::Ident(n) => out.push(Occ { name: n, at: key(x), movable: false, field: None, over: &[], by: None }),
                     _ => occs(x, out),
                 }
             }
             if let Some(a) = args.first().filter(|a| var_field(&a.value).is_some()) {
                 if let Some(i) = out[from..].iter().position(|o| o.at == key(&a.value)) {
                     hold(&a.value, &mut out[from + i + 1..]);
+                }
+            }
+            if let ("get", [m, k]) = (name.as_str(), args.as_slice()) {
+                if let Some(o) = out[from..].iter_mut().find(|o| o.at == key(&m.value)) {
+                    o.by = Some(&k.value);
                 }
             }
         }
@@ -131,7 +164,7 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
         }
         ExprKind::Field { obj, name } => match &obj.kind {
             // Pole zmiennej: przy ostatnim odczycie zmiennej generator wyjmuje pole bez klonowania.
-            ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: Some(name), over: &[] }),
+            ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: Some(name), over: &[], by: None }),
             _ => occs(obj, out),
         },
         ExprKind::Bin { op: "+", l, r } if right_first(l, r) => {
@@ -179,6 +212,7 @@ fn pinned<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
     occs(e, out);
     for o in &mut out[from..] {
         o.movable = false;
+        o.by = None;
     }
 }
 fn pinned_stmts<'e>(ss: &'e [Stmt], out: &mut Vec<Occ<'e>>) {
@@ -253,12 +287,12 @@ pub fn right_first(l: &Expr, r: &Expr) -> bool {
 pub fn taken_in(e: &Expr, n: &str, moves: &Moves) -> bool {
     let mut o = vec![];
     occs(e, &mut o);
-    o.iter().any(|x| x.name == n && (moves.contains(&x.at) || moves.contains(&(x.at + 1))))
+    o.iter().any(|x| x.name == n && x.taken(moves))
 }
 pub fn taken_any(ss: &[Stmt], n: &str, moves: &Moves) -> bool {
     let mut o = vec![];
     pinned_stmts(ss, &mut o);
-    o.iter().any(|x| x.name == n && (moves.contains(&x.at) || moves.contains(&(x.at + 1))))
+    o.iter().any(|x| x.name == n && x.taken(moves))
 }
 pub fn type_names(t: &TypeExpr) -> HashSet<String> {
     let mut o = vec![];
@@ -313,6 +347,7 @@ impl Live<'_> {
     }
     pub fn expr_body(&mut self, e: &Expr) {
         self.mark(e, |_| true);
+        self.replaced(e, e, &[]);
     }
 
     // Zaznacza ostatnie odczyty w wyrażeniu i zwraca wszystkie czytane nazwy.
@@ -334,10 +369,77 @@ impl Live<'_> {
     }
 
     fn block(&mut self, ss: &[Stmt], mut live: HashSet<String>) -> HashSet<String> {
-        for s in ss.iter().rev() {
+        for (i, s) in ss.iter().enumerate().rev() {
             live = self.stmt(s, live);
+            if let Stmt::Set { expr, .. } | Stmt::Return { expr: Some(expr), .. } = s {
+                self.replaced(expr, expr, &ss[..i]);
+            }
         }
         live
+    }
+
+    // `put(m, k, E)` zastępuje wartość spod k, więc jedyny odczyt m przed nim, `get(m, k)` w E albo we
+    // wcześniejszej instrukcji bloku, wyjmuje ją ze słownika. Bez tego lista albo słownik w słowniku
+    // kopiowałyby się przy każdej zmianie. top to całe wyrażenie instrukcji, before to instrukcje przed nią.
+    fn replaced(&mut self, top: &Expr, e: &Expr, before: &[Stmt]) {
+        match &e.kind {
+            ExprKind::With { fields, .. } => {
+                for (_, v) in fields {
+                    self.replaced(top, v, before);
+                }
+            }
+            ExprKind::Call { name, args } if name == "put" && args.len() == 3 => {
+                let (m, k) = (&args[0].value, &args[1].value);
+                let path = match &m.kind {
+                    ExprKind::Ident(n) if self.moves.contains(&key(m)) => Some((n.as_str(), None)),
+                    _ if takes(m, self.moves) || self.moves.contains(&key(m)) => var_field(m).map(|(n, f)| (n, Some(f))),
+                    _ => None,
+                };
+                if let Some((n, f)) = path.filter(|_| same_key(k, k)) {
+                    let mut o = vec![];
+                    occs(top, &mut o);
+                    let used: Vec<&Occ> = o.iter().filter(|x| x.touches(n, f)).take_while(|x| x.at != key(m)).collect();
+                    match used.as_slice() {
+                        [] => self.value_before(before, n, f, k),
+                        [g] if g.by.is_some_and(|x| same_key(x, k)) => {
+                            self.moves.insert(g.at + 2);
+                        }
+                        _ => {}
+                    }
+                }
+                self.replaced(top, &args[2].value, before);
+            }
+            _ => {}
+        }
+    }
+    fn value_before(&mut self, ss: &[Stmt], n: &str, f: Option<&str>, k: &Expr) {
+        for s in ss.iter().rev() {
+            let one = std::slice::from_ref(s);
+            let mut set = HashSet::new();
+            assigned(one, &mut set);
+            if set.contains(n) || expr_names(k).iter().any(|x| set.contains(x)) {
+                return;
+            }
+            let mut o = vec![];
+            match s {
+                Stmt::Set { expr, .. } => occs(expr, &mut o),
+                _ => pinned_stmts(one, &mut o),
+            }
+            o.retain(|x| x.touches(n, f));
+            if let [g] = o.as_slice() {
+                if g.by.is_some_and(|x| same_key(x, k)) {
+                    self.moves.insert(g.at + 2);
+                }
+            }
+            if o.is_empty() {
+                continue;
+            }
+            if let Stmt::If { then, els, .. } = s {
+                self.value_before(then, n, f, k);
+                self.value_before(els.as_deref().unwrap_or(&[]), n, f, k);
+            }
+            return;
+        }
     }
 
     fn stmt(&mut self, s: &Stmt, live: HashSet<String>) -> HashSet<String> {

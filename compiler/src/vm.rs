@@ -20,7 +20,7 @@ use crate::env::*;
 use crate::codegen_rs::Mutant;
 use crate::moves::{
     Live, Moves, args_order, assigned, block_names, call_order, expr_names, key, right_first, taken_any, taken_in, takes,
-    type_names,
+    takes_value, type_names,
 };
 use crate::project::Project;
 use crate::runtime::{self as rt, Ctl, Fields, Obj, P, R, Res, Spec, T, Test, V, Wh};
@@ -2438,6 +2438,22 @@ impl<'a> Vm<'a> {
                 };
                 let a = into_v(a);
                 return any(t, Box::new(move |f| Ok(g(a(f)?)?)));
+            }
+            ("get", [m, k]) if takes_value(m, &self.moves) => {
+                let (x, name) = match &m.kind {
+                    ExprKind::Field { obj, name } => (&**obj, Some(self.intern(name))),
+                    _ => (*m, None),
+                };
+                if let K::Var { slot, .. } = self.ex(x, cx).k {
+                    let k = into_v(self.ex(k, cx));
+                    return dynv(Box::new(move |f| {
+                        let k = k(f)?;
+                        Ok(match name {
+                            Some(n) => rt::field_map_take(&k, &mut f[slot], n)?,
+                            None => rt::map_take(&k, &mut f[slot])?,
+                        })
+                    }));
+                }
             }
             ("get", [m, k]) => {
                 let (a, b) = self.sides(m, k, cx);

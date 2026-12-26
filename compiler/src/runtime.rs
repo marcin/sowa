@@ -2577,6 +2577,25 @@ pub fn map_get(m: &V, k: &V) -> R {
     key_ok(k)?;
     Ok(m.get(k).cloned().unwrap_or_else(|| vsing("NoKey")))
 }
+// get, po którym put zastąpi tę wartość (moves::takes_value): wychodzi ze słownika, gdy nikt inny go nie trzyma.
+pub fn map_take(k: &V, m: &mut V) -> R {
+    if let V::Map(r) = m {
+        if let Some(r) = Rc::get_mut(r) {
+            if let Ok(n) = r.find(k, r.hash(k)) {
+                return Ok(mv(&mut r.e[n].1));
+            }
+        }
+    }
+    map_get(m, k)
+}
+pub fn field_map_take(k: &V, o: &mut V, f: &str) -> R {
+    if let V::Rec(r) | V::Var(r) = o {
+        if let Some((_, m)) = Rc::get_mut(r).and_then(|r| r.f.iter_mut().find(|(n, _)| *n == f)) {
+            return map_take(k, m);
+        }
+    }
+    map_get(&field_ref(o, f)?, k)
+}
 #[inline]
 pub fn map_has(m: &V, k: &V) -> Result<bool, Ctl> {
     let m = map_ref(m, "has_key")?;

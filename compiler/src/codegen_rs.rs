@@ -2018,6 +2018,21 @@ impl<'a> Gen<'a> {
         (pre, out)
     }
 
+    // Słownik, z którego get wyjmuje wartość (moves::takes_value): funkcja i jej argumenty po kluczu.
+    fn value_out(&self, m: &Expr, cx: &Cx) -> Option<(&'static str, String)> {
+        let (n, f) = match &m.kind {
+            ExprKind::Field { obj, name } => (&obj.kind, Some(name)),
+            x => (x, None),
+        };
+        let ExprKind::Ident(n) = n else { return None };
+        let (rt, _) = cx.get(n).filter(|x| x.1 != REF && takes_value(m, &self.moves))?;
+        Some(match f {
+            Some(f) if matches!(rt, Rt::Rec(_)) => ("map_take", format!("{}.f_{}", v(n), ident(f))),
+            Some(f) => ("field_map_take", format!("{}, {}", v(n), q(f))),
+            None => ("map_take", v(n)),
+        })
+    }
+
     // Zmienna z typem przekazywana przez referencję nie musi być przenoszona.
     fn unmove(&mut self, e: &Expr, cx: &Cx) {
         if let ExprKind::Ident(n) = &e.kind {
@@ -2256,7 +2271,11 @@ impl<'a> Gen<'a> {
                         Some((format!("at_({}, from_v::<i64>({})?)?", by_ref(&c(0)), c(1)), (**t).clone()))
                     }
                     ("get", [m, k]) if m.dynamic() => {
-                        Some((format!("map_get({}, &{})?", by_ref(&c(0)), coerce(c(1), k, &Rt::Dyn)), Rt::Dyn))
+                        let k = coerce(c(1), k, &Rt::Dyn);
+                        Some((match self.value_out(items[0], cx) {
+                            Some((f, m)) => format!("{}(&{}, &mut {})?", f, k, m),
+                            None => format!("map_get({}, &{})?", by_ref(&c(0)), k),
+                        }, Rt::Dyn))
                     }
                     ("has_key", [m, k]) if m.dynamic() => {
                         Some((format!("map_has({}, &{})?", by_ref(&c(0)), coerce(c(1), k, &Rt::Dyn)), Rt::Bool))
