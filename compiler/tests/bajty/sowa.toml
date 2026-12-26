@@ -1,0 +1,15 @@
+# Projekt do testów bajtów i bitów (compiler/tests/bajty.rs): sumy kontrolne napisane w Sowie,
+# które porównujemy z ogólnie znanymi wynikami, i działania na granicy zakresu.
+[project]
+name = "bajty"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+files    = { type = "Files", dir = "dane" }
+
+[resources.test]
+terminal = { type = "Terminal" }
+files    = { type = "Files", dir = "memory" }
