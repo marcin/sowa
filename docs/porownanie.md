@@ -22,7 +22,7 @@ Ciekawe podobieństwa:
 
 ## Sowa a języki projektowane w erze AI
 
-Dane pochodzą z katalogu [agentlanguages.dev](https://agentlanguages.dev) (stan na 21.09.2026, 42 projekty). Tabela obejmuje projekty najbliższe Sowie. Linki prowadzą do repozytoriów (dla Prove i MoonBit do stron projektu).
+Dane pochodzą z katalogu [agentlanguages.dev](https://agentlanguages.dev) (stan na 21.09.2026, 42 projekty). Tabela obejmuje projekty najbliższe Sowie. Linki prowadzą do repozytoriów (dla Prove i MoonBit do stron projektu). Rattle dopisany osobno 26.12.2026, spoza katalogu.
 
 | Język | Nurt | Kluczowa idea | Weryfikacja | ★ | Dojrzałość | Wspólne z Sową |
 |---|---|---|---|---|---|---|
@@ -30,6 +30,7 @@ Dane pochodzą z katalogu [agentlanguages.dev](https://agentlanguages.dev) (stan
 | [**Vera**](https://github.com/aallan/vera) | weryfikacyjny | obowiązkowe kontrakty, typowane odwołania zamiast nazw, wywołania LLM jako efekt | Z3 | 414 | działa | kontrakty i efekty |
 | [**Aver**](https://github.com/jasisz/aver) | weryfikacyjny | „AI pisze, człowiek przegląda kontrakty i intencję”: efekty, `verify`, bloki `decision`, widok kontraktów `aver context`, dozwolone hosty w `aver.toml` | eksport do Lean 4 i Dafny | 60 | działa | **ta sama teza** |
 | [**Thermite**](https://github.com/dollspace-gay/Thermite) | weryfikacyjny | kontrakty najpierw (`req` / `ens` / `fx`), generuje Rusta | Verus, Lean | 54 | działa | niemal ta sama sygnatura |
+| [**Rattle**](https://github.com/anthropics/rattle) (Anthropic) | weryfikacyjny | podobny do Rusta, kontrakty `requires` / `ensures` dowodzone aż do bajtów x86 ([czy iść tą drogą](przemyslenia.md#dowody-czy-iść-drogą-rattle)) | AnTT (własny asystent dowodzenia) | – | wczesna (podgląd badawczy) | kontrakty |
 | [**AILANG**](https://github.com/sunholo-data/ailang) | weryfikacyjny | efekty jako uprawnienia, inferencja typów HM, kod pisany przez AI | typy | 34 | działa | efekty |
 | [**Vow**](https://github.com/vow-lang/vow) | weryfikacyjny | sprawdzane maszynowo „przysięgi” | ESBMC (bounded model checking) | 8 | działa | kontrakty |
 | [**Intent**](https://github.com/lhaig/intent) | weryfikacyjny | warunki wejścia i wyjścia, wiele języków docelowych | Z3 | 7 | działa | kontrakty |
