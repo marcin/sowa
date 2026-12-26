@@ -133,7 +133,7 @@ Najczęstszy przypadek, czyli stała, nie ma żadnego słowa kluczowego. `var` p
 
 ### Zamiana wartości: `as ... or`
 
-Zwykła wartość staje się typem z warunkiem przez `as`. Jeśli warunek nie jest spełniony, wykonuje się to, co stoi po `or`. Czyta się jak zdanie: „zamień na Percent albo zwróć InvalidDiscount”.
+Zwykła wartość staje się typem z warunkiem przez `as`. Jeśli warunek nie jest spełniony, wykonuje się to, co stoi po `or`. Czyta się jak zdanie: „zamień na Percent albo zwróć InvalidDiscount”. `as` sprawdza wartość, ale jej nie przelicza: tekst na liczbę zamienia `parse_int`, a `text as Int` to błąd kompilacji. Wyjątkiem jest rekord, bo `body as Config` czyta tekst JSON albo dane formularza.
 
 ```
 pct = input as Percent or return InvalidDiscount
@@ -185,7 +185,7 @@ Reguły:
 - **`Money` i `Float` się nie mieszają.** `price * rate` z `rate: Float` to błąd kompilacji, bo `Float` zaokrągla i kwota mogłaby po cichu zgubić grosz. Zamienia się jawnie: `to_money(rate, 2)` podaje liczbę miejsc, a `to_float(price)` porzuca dokładność.
 - **`Int` pasuje tam, gdzie `Float` albo `Money`.** `price * 2` i `Stats(low: 10, …)` nie wymagają zamiany. Zmienna `var` typu `Float` nie przyjmuje jednak wartości `Int`: trzeba napisać `to_float(n)`.
 - **Nie ma `NaN` ani nieskończoności.** Dzielenie przez zero i wynik poza zakresem to błąd programu, tak jak przy `Int`.
-- **`to_string` nie używa wykładnika** i daje najkrótszy zapis: `3.0` to `3`, a `0.1 + 0.2` w `Float` to `0.30000000000000004`. Miejsca ucina `round(x, 2)`, połówki od zera.
+- **`to_string` nie używa wykładnika** i daje najkrótszy zapis: `3.0` to `3`, a `0.1 + 0.2` w `Float` to `0.30000000000000004`. Do podanej liczby miejsc zaokrągla `round(x, 2)`, połówki od zera.
 - **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`.
 
 ### Słowniki: `Map<K, V>`
@@ -216,7 +216,7 @@ Reguły:
 - **Kolejność to kolejność dodania.** Nadpisanie jej nie zmienia, a klucz usunięty i dodany ponownie staje na końcu. `==` nie patrzy na kolejność.
 - **Klucz** to `String`, `Int`, `Bool`, `Date`, `DateTime` albo wariant bez danych.
 - **`for` idzie po liście**, więc po słowniku pisze się `for k in keys(m)`.
-- **W JSON-ie** `Map<String, V>` to obiekt.
+- **W JSON-ie** `Map<String, V>` to obiekt. Czyta się go tak samo jak listę: jako pole rekordu (`body as Config`), a nie wprost przez `body as Map<String, V>`.
 - **W `match`** cały słownik łapie `Map m`, a gdy typ ma nazwę (`type Labels = Map<String, Int>`), także `Labels m`.
 
 ### Bajty i bity: `Bytes`
@@ -371,7 +371,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 | `Mailer` | `server = "memory"`: wiadomości nigdzie nie wychodzą |
 | `Http` | `fake = "nazwa_funkcji"`: atrapa serwera (zob. niżej) |
 | `Files` | `dir = "memory"`: pusty katalog w pamięci |
-| `Terminal` | `args = ["dane.txt"]`, `input = "raz\ndwa\n"`: argumenty i wejście, domyślnie puste; to, co program wypisze, ginie |
+| `Terminal` | `args = ["dane.txt"]`, `input = "raz\ndwa\n"`: argumenty i wejście, domyślnie puste; to, co program wypisze, ginie, a `exit` to błąd testu |
 
 Reguły:
 
