@@ -208,7 +208,7 @@ fn count_words(words: List<String>) -> Map<String, Int>
 | `get(m, k)` | `V \| NoKey` |
 | `has_key(m, k)`, `len(m)` | `Bool`, `Int` |
 | `keys(m)`, `values(m)` | listy |
-| `group_by(items, x => klucz)` | `Map<K, List<T>>` |
+| `group_by(items, x => klucz)` | `Map<K, List<T>>`; klucze w kolejności pierwszego wystąpienia |
 
 Reguły:
 

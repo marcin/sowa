@@ -91,7 +91,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/codegen_rs.rs` | Rust dla `sowa build` i `--release`: typy znane w kompilacji jako typy Rusta (`i64`, `Rc<str>`, `Rc<Vec<T>>`, `struct`), reszta jako dynamiczne `V`; błędy przez `?`, lambdy jako domknięcia |
 | `src/vm.rs` | program w pamięci dla `sowa test` i `run`: drzewo składni zamienione na domknięcia, `Int` i `Bool` w rejestrach, zmienne w ramkach na wspólnym stosie |
 | `src/watch.rs` | `--watch`: wykrywanie zmian i ponowne uruchamianie polecenia |
-| `src/moves.rs` | analiza dla `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować |
+| `src/moves.rs` | analiza dla `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
 | `src/solver.rs` | czy jeden warunek wynika z drugiego, z kontrprzykładem |
 | `src/prove.rs` | dowód warunku wyniku z faktów w ciele funkcji, dla `sowa review` |
@@ -139,7 +139,7 @@ Kompilator musiał jakoś rozstrzygnąć rzeczy, których [specyfikacja](../docs
 - **Zegar.** `clock.now()` to `DateTime` w czasie lokalnym, `clock.today()` to `Date`. W testach zegar stoi na `now` z `[resources.test]`.
 - **Liczby.** `Int` to liczba całkowita (poza zakresem ±2⁵³ to błąd programu), `Money` to liczba dziesiętna bez zaokrągleń przy `+`, `-`, `*`; `/` liczy z 20 miejscami. `Float` to `f64`. `round(x, 2)` zaokrągla połówki od zera na zapisie dziesiętnym, więc `round(1.005, 2)` to `1.01` także dla `Float`. `Int` pasuje tam, gdzie `Money` albo `Float`.
 - **Funkcje na liczbach.** `floor(x)` zwraca `Int`, `abs(x)` ten sam typ, `sqrt(x)` `Float` (z ujemnej błąd programu). `to_float(x)` bierze `Int`, `Money` albo `Float`, a `to_money(x, miejsca)` `Int` albo `Float`. `parse_float` przyjmuje wykładnik (`2.5e3`), ale nie `.5`, `1.` ani `nan`. `%` działa tylko na `Int`.
-- **Słowniki.** `Map` to tablica z haszowaniem, która pamięta kolejność dodania. `put` i `drop_key` zmieniają ją w miejscu, gdy słownika nikt inny nie trzyma, a inaczej kopiują. W JSON-ie jest obiektem, więc klucz inny niż `String` to błąd programu. `to_string(m)` daje `Map("a": 1)`.
+- **Słowniki.** `Map` to tablica z haszowaniem, która pamięta kolejność dodania. `put` i `drop_key` zmieniają ją w miejscu, gdy słownika nikt inny nie trzyma, a inaczej kopiują. W miejscu zmienia się też słownik w polu rekordu (`s = s with counts: put(s.counts, …)`) oraz lista i słownik w słowniku (`old = get(m, k) as … or …`, potem `m = put(m, k, …)`). Ziarno hasza jest losowe przy każdym uruchomieniu, żeby danymi z zewnątrz trudno było spowolnić słownik; kolejność od niego nie zależy. W JSON-ie jest obiektem, więc klucz inny niż `String` to błąd programu. `to_string(m)` daje `Map("a": 1)`.
 - **Bajty.** W JSON-ie `Bytes` to błąd programu z podpowiedzią `to_hex`. `to_string(b)` daje `Bytes(48656c)`. Nie ma wycinania fragmentu ani `for` po bajtach: jest `at(b, i)`.
 - **Wykonanie.** Każda funkcja jest asynchroniczna i każde wywołanie czeka na wynik, więc kod w Sowie nie ma `async`. Warunki w typach są synchroniczne i nie mogą wołać funkcji z programu, metod, lambd, `or` ani `try`.
 - **Warunki w runtime.** Każdy parametr i wynik funkcji jest sprawdzany z typem przy wywołaniu. Niespełniony warunek to błąd programu z nazwą funkcji, a nie zwykły wariant.
@@ -158,6 +158,7 @@ Kompilator musiał jakoś rozstrzygnąć rzeczy, których [specyfikacja](../docs
 
 - Działanie po `or` należy do wartości domyślnej: `get(m, k) as Int or 0 + 1` znaczy `… or (0 + 1)`. Licznik to `(get(m, k) as Int or 0) + 1`.
 - Zmienna, lista albo słownik z `Money` trzyma dopisany `Int` jako `Int`, więc `/` dzieli go całkowicie: po `var x = net` i `x = 3` wyrażenie `x / 2` daje 1. Pola, parametry i wyniki zamieniają `Int` na `Money`. Tak samo jest w liście i słowniku z `Float`: po `xs = [n, 0.5]` wyrażenie `at(xs, 0) / k` dzieli całkowicie, więc trzeba napisać `to_float(n)`. Literał jest już `Float`: `[3, 0.5]`.
+- Słownik kopiuje się przy każdej zmianie, gdy stary jest jeszcze w rekordzie: przy `counts = put(s.counts, …)` i dopiero potem `s = s with counts: counts` oraz przy `with` w `with` (`x with inner: (x.inner with …)`). W pętli na dużym słowniku pole trzeba zmieniać wprost: `s = s with counts: put(s.counts, …)`. `get(m, k) as List<T>` sprawdza każdy element listy, więc długie listy szybciej zbiera `group_by`.
 - `try` nie stoi przed funkcją wbudowaną (`try get(m, k)`), tylko przed funkcją z programu i metodą uprawnienia.
 - `Files` nie czyta bajtów po kawałku: `read_bytes` wczytuje cały plik. `remove` usuwa tylko pliki, a katalog, także pusty, daje `FileRefused`.
 - `match` na kilku wartościach nie jest sprawdzany pod kątem kompletności; brak pasującej gałęzi to błąd programu w runtime.
