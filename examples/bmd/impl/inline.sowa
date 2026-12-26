@@ -75,7 +75,11 @@ fn to_inline(text: String, definitions: List<Definition>) -> Inline
         // Odnośnik nie może leżeć w odnośniku, ale może leżeć w opisie obrazu.
         match target_after(cells, bracket, i, has_link, definitions)
           Destination d =>
-            inside = join_pieces(without_links(pieces_after(nodes, bracket.node)))
+            var pieces = pieces_after(nodes, bracket.node)
+            // Opis odrzuconego odnośnika trafia na stronę bez zmian, razem z adresami `<...>`.
+            if is_safe_url(d.target.url)
+              pieces = without_links(pieces)
+            inside = join_pieces(pieces)
             before = at(nodes, bracket.node).before
             nodes = nodes + [Node(piece: link_piece(inside, d.target, bracket.image), before: before)]
             has_link = bracket.had_link || not bracket.image
@@ -311,7 +315,7 @@ fn far_opening(cells: List<String>, i: Int(α >= 0)) -> String
 
 fn angle_link(cells: List<String>, i: Int(α >= 0)) -> Step | Missing
   var end = i + 1
-  while end < len(cells) && at(cells, end) != ">" && at(cells, end) != "<" && at(cells, end) > " "
+  while end < len(cells) && is_url_char(at(cells, end))
     end = end + 1
   if cell(cells, end) != ">"
     return NoMatch
@@ -321,6 +325,10 @@ fn angle_link(cells: List<String>, i: Int(α >= 0)) -> Step | Missing
   text = escape(decode(inner))
   link = link_piece(Inline(html: text, alt: text), Target(url: decode(url), title: Untitled), false)
   return Step(html: link.html, alt: text, end: end + 1, link: true, unclosed: "")
+
+// Znak o numerze 0 zamienia się w wyniku w U+FFFD, więc nie kończy adresu.
+fn is_url_char(c: String) -> Bool
+  return (c > " " && c != "<" && c != ">") || c == char(0)
 
 fn decode(text: String) -> String
   return unescape(chars(join(split(text, "\\"), "\\\\")))

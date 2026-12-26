@@ -777,6 +777,13 @@ pub fn add(a: V, b: V) -> R {
         _ => terr(format!("nie da się dodać {} i {}", show(&a), show(&b))),
     }
 }
+// `xs + [x]` na liście dynamicznej, bez listy pośredniej.
+pub fn vpush(a: V, x: V) -> R {
+    match a {
+        V::List(xs) => Ok(V::List(lpush(xs, x))),
+        a => add(a, list(vec![x])),
+    }
+}
 pub fn sub(a: V, b: V) -> R {
     match (&a, &b) {
         (V::Int(x), V::Int(y)) => int(x.checked_sub(*y)),
@@ -1093,7 +1100,8 @@ pub enum Ty {
     List(T),
     Map(T, T),
     Cap(&'static str),
-    Ref(&'static str),
+    // Nazwa i znaleziony dla niej typ (zob. known).
+    Ref(&'static str, OnceCell<T>),
     Var(&'static str),
     Union(Vec<T>),
     Refine(T, Rc<dyn Fn(V) -> R>, &'static str, Hints),
@@ -1118,7 +1126,7 @@ pub fn tcap(n: &'static str) -> T {
     Rc::new(Ty::Cap(n))
 }
 pub fn tref(n: &'static str) -> T {
-    Rc::new(Ty::Ref(n))
+    Rc::new(Ty::Ref(n, OnceCell::new()))
 }
 pub fn tvar(n: &'static str) -> T {
     Rc::new(Ty::Var(n))
@@ -1205,6 +1213,17 @@ fn lookup(n: &str) -> Result<T, Ctl> {
         None => terr(format!("nieznany typ {}", n)),
     }
 }
+// Typ z tref: szukany po nazwie tylko raz.
+#[inline]
+fn known<'a>(n: &str, t: &'a OnceCell<T>) -> Result<&'a T, Ctl> {
+    match t.get() {
+        Some(t) => Ok(t),
+        None => {
+            let found = lookup(n)?;
+            Ok(t.get_or_init(|| found))
+        }
+    }
+}
 fn vfields(n: &str) -> Option<Rc<Fields>> {
     VD.with(|m| m.borrow().get(n).cloned().flatten())
 }
@@ -1215,7 +1234,7 @@ pub fn tname(d: &Ty) -> String {
         Ty::Prim(p) => pname(*p).into(),
         Ty::List(e) => format!("List<{}>", tname(e)),
         Ty::Map(k, v) => format!("Map<{}, {}>", tname(k), tname(v)),
-        Ty::Cap(n) | Ty::Ref(n) | Ty::Var(n) | Ty::Rec(n, _) | Ty::Named(n, _) => n.to_string(),
+        Ty::Cap(n) | Ty::Ref(n, _) | Ty::Var(n) | Ty::Rec(n, _) | Ty::Named(n, _) => n.to_string(),
         Ty::Union(a) => a.iter().map(|t| tname(t)).collect::<Vec<_>>().join(" | "),
         Ty::Refine(_, _, src, _) => src.to_string(),
     }
@@ -1264,10 +1283,10 @@ pub fn is(d: &Ty, v: &V) -> bool {
         Ty::List(e) => matches!(v, V::List(xs) if xs.iter().all(|x| is(e, x))),
         Ty::Map(k, e) => matches!(v, V::Map(m) if m.known(k, e) || m.iter().all(|(a, x)| is(k, a) && is(e, x))),
         Ty::Cap(n) => cap_ok(n, v),
-        Ty::Ref(n) => lookup(n).is_ok_and(|t| is(&t, v)),
+        Ty::Ref(n, t) => known(n, t).is_ok_and(|t| is(t, v)),
         Ty::Named(_, t) => is(t, v),
-        Ty::Rec(n, _) => matches!(v, V::Rec(o) if o.n == *n),
-        Ty::Var(n) => matches!(v, V::Var(o) if o.n == *n),
+        Ty::Rec(n, _) => matches!(v, V::Rec(o) if same_name(o.n, n)),
+        Ty::Var(n) => matches!(v, V::Var(o) if same_name(o.n, n)),
         Ty::Union(a) => a.iter().any(|t| is(t, v)),
         Ty::Refine(b, c, _, _) => {
             if !is(b, v) {
@@ -1278,6 +1297,31 @@ pub fn is(d: &Ty, v: &V) -> bool {
                 Err(_) => false,
             }
         }
+    }
+}
+
+#[inline]
+fn same_name(a: &str, b: &str) -> bool {
+    a.len() == b.len() && (a.as_ptr() == b.as_ptr() || a == b)
+}
+
+// Czy wartość pasuje do typu bez żadnej zamiany. None: nie da się tego stwierdzić od razu, bo typ ma
+// warunek, listę albo Money, więc trzeba wywołać conform.
+fn same(d: &Ty, v: &V) -> Option<bool> {
+    match d {
+        Ty::Var(_) | Ty::Rec(..) => Some(is(d, v)),
+        Ty::Prim(p) if *p != P::Money => Some(prim_is(*p, v)),
+        Ty::Ref(n, t) => same(known(n, t).ok()?, v),
+        Ty::Named(_, t) => same(t, v),
+        Ty::Union(a) => {
+            for t in a {
+                if same(t, v)? {
+                    return Some(true);
+                }
+            }
+            Some(false)
+        }
+        _ => None,
     }
 }
 
@@ -1340,6 +1384,9 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             // Lista bez Int na miejscu Money zostaje ta sama.
             let mut out: Option<Vec<V>> = None;
             for (i, x) in xs.iter().enumerate() {
+                if out.is_none() && same(e, x) == Some(true) {
+                    continue;
+                }
                 let y = conform(e, x.clone(), &Wh::Idx(what, i))?;
                 keep(&mut out, xs, i, y);
             }
@@ -1362,23 +1409,22 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             }
             Ok(v)
         }
-        Ty::Ref(n) => conform(&*lookup(n)?, v, what),
-        Ty::Named(_, t) => match fits(t, &v)? {
-            Some(x) => Ok(x),
-            None => fail(&v, ""),
-        },
-        Ty::Rec(n, _) => match &v {
-            V::Rec(o) if o.n == *n => Ok(v),
-            _ => fail(&v, ""),
-        },
-        Ty::Var(n) => match &v {
-            V::Var(o) if o.n == *n => Ok(v),
-            _ => fail(&v, ""),
-        },
-        Ty::Union(_) => match fits(d, &v)? {
-            Some(x) => Ok(x),
-            None => fail(&v, ""),
-        },
+        Ty::Ref(n, t) => conform(known(n, t)?, v, what),
+        Ty::Rec(..) | Ty::Var(_) => {
+            if !is(d, &v) {
+                return fail(&v, "");
+            }
+            Ok(v)
+        }
+        Ty::Named(..) | Ty::Union(_) => {
+            if same(d, &v) == Some(true) {
+                return Ok(v);
+            }
+            match fits(d, &v)? {
+                Some(x) => Ok(x),
+                None => fail(&v, ""),
+            }
+        }
         Ty::Refine(b, c, _, _) => {
             let x = conform(b, v, what)?;
             match c(x.clone())? {
@@ -1387,6 +1433,16 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             }
         }
     }
+}
+
+// Pole typu d po dopisaniu jednego elementu: reszta listy była sprawdzona wcześniej.
+pub fn conform_last(d: &Ty, v: V, what: &Wh) -> R {
+    if let (Ty::List(e), V::List(xs)) = (d, &v) {
+        if xs.last().is_some_and(|x| same(e, x) == Some(true)) {
+            return Ok(v);
+        }
+    }
+    conform(d, v, what)
 }
 
 // To samo sprawdzenie bez komunikatu: None, gdy wartość nie pasuje. Unia próbuje wariantów po kolei,
@@ -1405,8 +1461,8 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
             v => v.clone(),
         })),
         Ty::Prim(_) | Ty::Cap(_) | Ty::Rec(..) | Ty::Var(_) => Ok(Some(v.clone())),
-        Ty::Ref(n) => match lookup(n) {
-            Ok(t) => fits(&t, v),
+        Ty::Ref(n, t) => match known(n, t) {
+            Ok(t) => fits(t, v),
             Err(_) => Ok(None),
         },
         Ty::Named(_, t) => fits(t, v),
@@ -1471,13 +1527,13 @@ pub fn conform_s(d: &Ty, v: V, what: &str) -> R {
 
 fn target(d: &Ty) -> Result<T, Ctl> {
     let mut d: T = match d {
-        Ty::Ref(n) => lookup(n)?,
+        Ty::Ref(n, t) => known(n, t)?.clone(),
         Ty::Named(_, t) | Ty::Refine(t, ..) => t.clone(),
         _ => return Ok(Rc::new(Ty::Any)),
     };
     for _ in 0..20 {
         let next = match &*d {
-            Ty::Ref(n) => lookup(n)?,
+            Ty::Ref(n, t) => known(n, t)?.clone(),
             Ty::Named(_, t) | Ty::Refine(t, ..) => t.clone(),
             _ => break,
         };
@@ -1533,11 +1589,34 @@ fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
 pub fn as_strict(d: &Ty, v: V, src: &str) -> R {
     match as_(d, v.clone())? {
         Some(x) => Ok(x),
-        None => terr(format!("{} as {}: wartość nie pasuje do typu", show(&v), src)),
+        None => Err(as_err(v, src)),
+    }
+}
+#[cold]
+#[inline(never)]
+pub fn as_err(v: V, src: &str) -> Ctl {
+    Ctl::Type(format!("{} as {}: wartość nie pasuje do typu", show(&v), src))
+}
+// Nazwa rodzaju wartości; według niej unia wybiera swój atom.
+pub fn kind(v: &V) -> &'static str {
+    match v {
+        V::Int(_) => "int",
+        V::Bool(_) => "bool",
+        V::Str(_) => "str",
+        V::List(_) => "list",
+        V::Rec(o) | V::Var(o) => o.n,
+        _ => "",
     }
 }
 
 fn build(n: &'static str, fs: &Fields, mut given: Vec<(&'static str, V)>) -> Result<Vec<(&'static str, V)>, Ctl> {
+    // Pola podane w kolejności z definicji zostają w tej samej liście.
+    if given.len() == fs.len() && given.iter().zip(fs).all(|((k, _), (f, _))| same_name(k, f)) {
+        for ((f, x), (_, fd)) in given.iter_mut().zip(fs) {
+            *x = conform(fd, mv(x), &Wh::Field(n, f))?;
+        }
+        return Ok(given);
+    }
     let mut out = Vec::with_capacity(fs.len());
     for (f, fd) in fs.iter() {
         let Some(i) = given.iter().position(|(k, _)| k == f) else {
@@ -2196,7 +2275,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             }
             Ok(list(out))
         }
-        Ty::Ref(n) => from_json(&*lookup(n)?, j, form),
+        Ty::Ref(n, t) => from_json(known(n, t)?, j, form),
         Ty::Named(_, t) => from_json(t, j, form),
         Ty::Refine(b, ..) => {
             let x = from_json(b, j, form)?;
@@ -2509,10 +2588,7 @@ pub fn b_segments(p: V) -> R {
     Ok(list(p.split('/').filter(|x| !x.is_empty()).map(|x| V::Str(p.part(x))).collect()))
 }
 pub fn b_parse_int(x: V) -> R {
-    Ok(parse_int_(&st(&x, "parse_int")?))
-}
-pub fn parse_int_(t: &str) -> V {
-    parse_(t).map_or_else(|| vsing("NotANumber"), V::Int)
+    Ok(parse_(&st(&x, "parse_int")?).map_or_else(|| vsing("NotANumber"), V::Int))
 }
 pub fn parse_(t: &str) -> Option<i64> {
     let digits = t.strip_prefix('-').unwrap_or(t).as_bytes();
@@ -2979,7 +3055,7 @@ fn same_ty(a: &T, b: &T) -> bool {
             (Ty::Prim(x), Ty::Prim(y)) => x == y,
             (Ty::List(x), Ty::List(y)) => same_ty(x, y),
             (Ty::Map(k, x), Ty::Map(l, y)) => same_ty(k, l) && same_ty(x, y),
-            (Ty::Cap(x), Ty::Cap(y)) | (Ty::Ref(x), Ty::Ref(y)) | (Ty::Var(x), Ty::Var(y)) => x == y,
+            (Ty::Cap(x), Ty::Cap(y)) | (Ty::Ref(x, _), Ty::Ref(y, _)) | (Ty::Var(x), Ty::Var(y)) => x == y,
             (Ty::Union(x), Ty::Union(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_ty(p, q)),
             _ => false,
         }
@@ -3064,7 +3140,7 @@ fn text_key(t: &Ty) -> Result<bool, Ctl> {
     match t {
         Ty::Prim(P::String) => Ok(true),
         Ty::Refine(b, ..) | Ty::Named(_, b) => text_key(b),
-        Ty::Ref(n) => text_key(&*lookup(n)?),
+        Ty::Ref(n, t) => text_key(known(n, t)?),
         _ => Ok(false),
     }
 }
@@ -5056,7 +5132,7 @@ fn resolve(d: &T) -> Result<T, Ctl> {
     let mut d = d.clone();
     for _ in 0..20 {
         let next = match &*d {
-            Ty::Ref(n) => lookup(n)?,
+            Ty::Ref(n, t) => known(n, t)?.clone(),
             Ty::Named(_, t) => t.clone(),
             _ => break,
         };
@@ -5201,7 +5277,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             }
             Ok(V::Map(Rc::new(m)))
         }
-        Ty::Ref(n) => gen_val(&lookup(n)?, g, depth),
+        Ty::Ref(n, t) => gen_val(known(n, t)?, g, depth),
         Ty::Named(_, t) => gen_val(t, g, depth),
         Ty::Rec(n, fs) => {
             let mut out = vec![];
