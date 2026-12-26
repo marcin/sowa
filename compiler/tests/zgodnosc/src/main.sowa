@@ -258,6 +258,7 @@ fn gap(n: Int) -> Int | Fault
 fn tune(item: Item, words: List<String>) -> Item
   example tune(Item(name: "a", price: 1, count: 1, color: Red), ["b"]) == Item(name: "b", price: 1, count: 0, color: Red)
   example tune(Item(name: "a", price: 1, count: 1, color: Red), []) == Item(name: "b", price: 1, count: 1, color: Red)
+  example tune(Item(name: "a", price: 1, count: 1, color: Blue), ["b", "c", "d"]) == Item(name: "b", price: 1, count: 2, color: Red)
 
 fn nesting(text: String) -> List<Int>
   example nesting("(()(()))") == [2, 3, 2, 1]
@@ -267,3 +268,20 @@ fn journal(words: List<String>) -> String
   example journal(["ab", "ć"]) == "ab ć abć ab ć koniec ab ć koniec ab-ć-koniecabć. 3 3"
   example journal(["ab"]) == "drugi rozmiar to 0, więc jest błąd"
   example journal(["ab", ""]) == "rozmiar pustej linii to 0, więc jest błąd"
+
+fn ranked(items: List<Item>) -> List<String>
+  example ranked([Item(name: "d", price: 3, count: 1, color: Red), Item(name: "b", price: 0.5, count: 2, color: Red), Item(name: "c", price: 3, count: 1, color: Blue), Item(name: "a", price: 1, count: 0, color: Red)]) == ["dbca", "adcb", "abcd", "badc", "cdab"]
+  example ranked([]) == ["", "", "", "", ""]
+
+fn arranged(words: List<String>, letter: Int) -> List<String>
+  example arranged(["żółw", "abc", "ab", "", "dłuższe niż piętnaście bajtów", "dłuższe niż piętnaście", "abc"], 0) == []
+  example arranged(["ba", "ab", "zażółć gęślą jaźń", "ąb"], 1) == ["ab", "ba", "zażółć gęślą jaźń", "ąb", "ba", "ab", "zażółć gęślą jaźń", "ąb", "ba", "zażółć gęślą jaźń", "ab", "ąb"]
+
+fn by_rest(xs: List<Int>) -> List<Int>
+  example by_rest([5, 3, 9, 1, 7, 2]) == [9, 7, 5, 3, 2, 1, 5, 3, 9, 1, 7, 2, 3, 9, 1, 7, 5, 2]
+  example by_rest([4]) == [4, 4, 4]
+  property len(by_rest(xs)) == 3 * len(xs)
+
+fn compared(xs: List<Int>) -> List<Int>
+  example compared([3]) == [3]
+  example compared([3, 1]) == [1, 3]

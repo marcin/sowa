@@ -2304,23 +2304,7 @@ pub fn b_distinct(xs: V) -> R {
     Ok(list(out))
 }
 pub fn b_sort_by(xs: V, f: V) -> R {
-    let xs = iter_(xs)?;
-    let mut keyed = Vec::with_capacity(xs.len());
-    for x in xs.iter() {
-        keyed.push((apply(&f, x.clone())?, x.clone()));
-    }
-    let mut err = None;
-    keyed.sort_by(|a, b| match cmp(&a.0, &b.0) {
-        Ok(c) => c.cmp(&0),
-        Err(e) => {
-            err.get_or_insert(e);
-            std::cmp::Ordering::Equal
-        }
-    });
-    if let Some(e) = err {
-        return Err(e);
-    }
-    Ok(list(keyed.into_iter().map(|k| k.1).collect()))
+    Ok(V::List(lsort_v(iter_(xs)?, |x| apply(&f, x.clone()))?))
 }
 pub fn b_len(x: V) -> R {
     match &x {
@@ -4259,6 +4243,67 @@ pub fn lfilter<A: Clone, F: FnMut(&A) -> Result<bool, Ctl>>(xs: Rc<Vec<A>>, mut 
         }
     }
     Ok(Rc::new(out))
+}
+// sort_by: klucz liczony raz na element, a przy równych kluczach zostaje kolejność z listy.
+pub fn lsort<A: Clone, K: Ord, F: FnMut(&A) -> Result<K, Ctl>>(xs: Rc<Vec<A>>, mut f: F) -> Result<Rc<Vec<A>>, Ctl> {
+    let mut ks = Vec::with_capacity(xs.len());
+    for (i, x) in xs.iter().enumerate() {
+        ks.push((f(x)?, i));
+    }
+    ks.sort_unstable();
+    Ok(arrange(xs, ks.into_iter().map(|k| k.1).collect()))
+}
+// Klucz innego typu niż Int i String, np. Money, albo taki, którego nie da się porównać.
+pub fn lsort_v<A: Clone, K: Val, F: FnMut(&A) -> Result<K, Ctl>>(xs: Rc<Vec<A>>, mut f: F) -> Result<Rc<Vec<A>>, Ctl> {
+    let mut ks = Vec::with_capacity(xs.len());
+    for (i, x) in xs.iter().enumerate() {
+        ks.push((f(x)?.tv(), i));
+    }
+    Ok(arrange(xs, order_v(ks)?))
+}
+fn order_v(mut ks: Vec<(V, usize)>) -> Result<Vec<usize>, Ctl> {
+    let mut err = None;
+    ks.sort_by(|a, b| match cmp(&a.0, &b.0) {
+        Ok(c) => c.cmp(&0),
+        Err(e) => {
+            err.get_or_insert(e);
+            std::cmp::Ordering::Equal
+        }
+    });
+    match err {
+        Some(e) => Err(e),
+        None => Ok(ks.into_iter().map(|k| k.1).collect()),
+    }
+}
+// `sort_by(xs, x => x)`: równych elementów nie da się odróżnić, więc wystarczy sama lista.
+pub fn lsort_same<A: Clone + Ord>(mut xs: Rc<Vec<A>>) -> Rc<Vec<A>> {
+    Rc::make_mut(&mut xs).sort_unstable();
+    xs
+}
+// Lista z elementami w kolejności ord (każdy numer raz). Bez innych referencji elementy zmieniają miejsce w tej samej tablicy.
+fn arrange<A: Clone>(mut xs: Rc<Vec<A>>, mut ord: Vec<usize>) -> Rc<Vec<A>> {
+    let Some(v) = Rc::get_mut(&mut xs) else { return Rc::new(ord.iter().map(|&k| xs[k].clone()).collect()) };
+    let p = v.as_mut_ptr();
+    for i in 0..ord.len() {
+        if ord[i] == i {
+            continue;
+        }
+        // SAFETY: ord to permutacja numerów z v, a w pętli nic nie może przerwać przestawiania.
+        unsafe {
+            let first = std::ptr::read(p.add(i));
+            let mut to = i;
+            loop {
+                let from = std::mem::replace(&mut ord[to], to);
+                if from == i {
+                    std::ptr::write(p.add(to), first);
+                    break;
+                }
+                std::ptr::copy_nonoverlapping(p.add(from), p.add(to), 1);
+                to = from;
+            }
+        }
+    }
+    xs
 }
 pub fn lrev<A: Clone>(mut xs: Rc<Vec<A>>) -> Rc<Vec<A>> {
     Rc::make_mut(&mut xs).reverse();

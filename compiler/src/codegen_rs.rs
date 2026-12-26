@@ -2365,6 +2365,32 @@ impl<'a> Gen<'a> {
         (wrap(pre, if rt.dynamic() { code } else { format!("from_v::<{}>({})?", rt.rs(), code) }), rt)
     }
 
+    // sort_by na liście z typem: ta sama lista w innej kolejności, bez zamiany elementów na V.
+    fn sort_by(&mut self, args: &[Arg], cx: &mut Cx) -> Option<(String, Rt)> {
+        let [xs, Arg { value: Expr { kind: ExprKind::Lambda { param, body }, .. }, .. }] = args else { return None };
+        let tmp = cx.tmp;
+        let (o, ot) = self.ex(&xs.value, cx);
+        let Rt::List(et) = &ot else {
+            cx.tmp = tmp;
+            return None;
+        };
+        if et.dynamic() {
+            cx.tmp = tmp;
+            return None;
+        }
+        let o = if ot.strs() { format!("({}).list()", o) } else { o };
+        let same = matches!(body, LambdaBody::Expr(e) if matches!(&e.kind, ExprKind::Ident(n) if n == param));
+        let code = if same && matches!(**et, Rt::Int | Rt::Str) {
+            format!("lsort_same({})", o)
+        } else {
+            let f = cx.tmp();
+            let (pre, clo, r) = self.lambda_t(param, body, et, None, true, false, cx);
+            let sort = if matches!(r, Rt::Int | Rt::Str) { "lsort" } else { "lsort_v" };
+            format!("{{ let {} = {{ {}{} }}; {}({}, {})? }}", f, pre, clo, sort, o, f)
+        };
+        Some((if ot.strs() { format!("Strs::L({})", code) } else { code }, ot))
+    }
+
     fn call(&mut self, name: &str, args: &[Arg], _line: usize, cx: &mut Cx) -> (String, Rt) {
         let env = self.env;
         if let Some(info) = env.fns.get(name) {
@@ -2466,6 +2492,11 @@ impl<'a> Gen<'a> {
                 .collect();
             let f = if env.record_fields(name).is_some() { "mk" } else { "mkv" };
             return (wrap(pre, format!("{}({}, vec![{}])?", f, q(name), fs.join(", "))), Rt::Dyn);
+        }
+        if name == "sort_by" {
+            if let Some(r) = self.sort_by(args, cx) {
+                return r;
+            }
         }
         if let Some((arity, _)) = builtin_fn(name) {
             let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();

@@ -408,7 +408,9 @@ fn width(low: Small, high: Big) -> Int
 
 // Zły licznik i brak pierwszego słowa: najpierw powstają obie wartości, więc komunikat dotyczy słowa.
 fn tune(item: Item, words: List<String>) -> Item
-  return item with count: len(words) - 1, name: at(words, 0)
+  if item.color == Blue
+    return item with count: len(words) - 1, name: at(words, 0)
+  return Item(name: "c", price: 1, count: 1, color: Red) with count: len(words) - 1, name: at(words, 0)
 
 type Level
   count: Int
@@ -459,3 +461,24 @@ fn journal(words: List<String>) -> String
   var last = twice
   last = last with sizes: last.sizes + [len(last.sizes) - 1]
   return join(full.lines + [full.text] + twice.lines + [twice.text, to_string(len(last.sizes)), to_string(last.total)], " ")
+
+// sort_by na liście używanej dalej i na świeżej, z kluczem Int, String i Money oraz z równymi kluczami.
+fn ranked(items: List<Item>) -> List<String>
+  counted = sort_by(items, i => i.count)
+  named = sort_by(items, i => i.name)
+  priced = sort_by(counted.reverse(), i => i.price)
+  return [initials(items), initials(counted), initials(named), initials(sort_by(items, i => i.price)), initials(sort_by(priced, i => 0 - i.price))]
+
+fn initials(items: List<Item>) -> String
+  return join(items.map(i => i.name), "")
+
+// Klucz to cały napis albo jego znak; znaku może nie być, wtedy błąd dotyczy pierwszego takiego słowa.
+fn arranged(words: List<String>, letter: Int) -> List<String>
+  return sort_by(words, w => w) + words + sort_by(words, w => at(chars(w), letter))
+
+fn by_rest(xs: List<Int>) -> List<Int>
+  return sort_by(xs, x => x).reverse() + xs + sort_by(xs, x => x % 3)
+
+// Wartości Bool nie da się uporządkować.
+fn compared(xs: List<Int>) -> List<Int>
+  return sort_by(xs, x => x > 2)
