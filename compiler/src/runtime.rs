@@ -1,5 +1,6 @@
-// Runtime Sowy w Ruście dla `sowa test`, `sowa build` i `sowa run`. To nie jest moduł kompilatora: codegen_rs.rs
-// dokleja ten plik na początek programu, a rustc kompiluje całość do jednego pliku wykonywalnego.
+// Runtime Sowy w Ruście dla `sowa test`, `sowa build` i `sowa run`. To nie jest moduł kompilatora (zob. rust.rs):
+// w `sowa build` i `sowa run` jest doklejany na początek programu i kompilowany razem z nim, a w `sowa test`
+// to osobna biblioteka, kompilowana raz. Dlatego to, czego używa wygenerowany kod, musi być `pub`.
 // Zachowanie jest takie samo jak w runtime.js: te same wartości, typy w runtime, JSON, formularze,
 // baza (SQLite z systemu przez FFI), serwer HTTP na std::net, Http przez systemowy libcurl
 // i ten sam generator liczb losowych w property. Bez zależności z crates.io.
@@ -81,9 +82,16 @@ const MAX_SAFE: i64 = 9_007_199_254_740_991;
 fn int(n: Option<i64>) -> R {
     match n {
         Some(n) if (-MAX_SAFE..=MAX_SAFE).contains(&n) => Ok(V::Int(n)),
-        Some(n) => terr(format!("liczba poza zakresem Int: {}", n)),
-        None => terr("liczba poza zakresem Int"),
+        n => Err(int_err(n)),
     }
+}
+#[cold]
+#[inline(never)]
+fn int_err(n: Option<i64>) -> Ctl {
+    Ctl::Type(match n {
+        Some(n) => format!("liczba poza zakresem Int: {}", n),
+        None => "liczba poza zakresem Int".into(),
+    })
 }
 
 pub fn dec(t: &str) -> R {
@@ -548,11 +556,31 @@ pub fn trefine(b: T, c: Rc<dyn Fn(V) -> R>, src: &'static str, h: Hints) -> T {
     Rc::new(Ty::Refine(b, c, src, h))
 }
 
+// FNV-1a dla map z nazwami typów i wariantów. Klucze pochodzą tylko z kodu programu, więc
+// odporność domyślnego SipHash na złośliwe klucze jest tu niepotrzebna.
+pub struct Fnv(u64);
+impl Default for Fnv {
+    fn default() -> Self {
+        Fnv(0xcbf29ce484222325)
+    }
+}
+impl std::hash::Hasher for Fnv {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ *b as u64).wrapping_mul(0x100000001b3);
+        }
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+type Names<X> = HashMap<&'static str, X, std::hash::BuildHasherDefault<Fnv>>;
+
 thread_local! {
-    static TYPES: RefCell<HashMap<&'static str, T>> = RefCell::new(HashMap::new());
+    static TYPES: RefCell<Names<T>> = RefCell::new(Names::default());
     // Pola wariantu; None to wariant bez danych.
-    static VD: RefCell<HashMap<&'static str, Option<Rc<Fields>>>> = RefCell::new(HashMap::new());
-    static VS: RefCell<HashMap<&'static str, V>> = RefCell::new(HashMap::new());
+    static VD: RefCell<Names<Option<Rc<Fields>>>> = RefCell::new(Names::default());
+    static VS: RefCell<Names<V>> = RefCell::new(Names::default());
 }
 
 pub fn deftype(n: &'static str, t: T) {
@@ -714,13 +742,7 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             let mut out: Option<Vec<V>> = None;
             for (i, x) in xs.iter().enumerate() {
                 let y = conform(e, x.clone(), &Wh::Idx(what, i))?;
-                if let Some(o) = out.as_mut() {
-                    o.push(y);
-                } else if matches!((x, &y), (V::Int(_), V::Dec(_))) {
-                    let mut o: Vec<V> = xs[..i].to_vec();
-                    o.push(y);
-                    out = Some(o);
-                }
+                keep(&mut out, xs, i, y);
             }
             Ok(match out {
                 Some(o) => list(o),
@@ -734,9 +756,9 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             Ok(v)
         }
         Ty::Ref(n) => conform(&*lookup(n)?, v, what),
-        Ty::Named(_, t) => match conform(t, v.clone(), what) {
-            Err(Ctl::Type(_)) => fail(&v, ""),
-            r => r,
+        Ty::Named(_, t) => match fits(t, &v)? {
+            Some(x) => Ok(x),
+            None => fail(&v, ""),
         },
         Ty::Rec(n, _) => match &v {
             V::Rec(o) if o.n == *n => Ok(v),
@@ -746,15 +768,10 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             V::Var(o) if o.n == *n => Ok(v),
             _ => fail(&v, ""),
         },
-        Ty::Union(a) => {
-            for t in a {
-                match conform(t, v.clone(), what) {
-                    Err(Ctl::Type(_)) => continue,
-                    r => return r,
-                }
-            }
-            fail(&v, "")
-        }
+        Ty::Union(_) => match fits(d, &v)? {
+            Some(x) => Ok(x),
+            None => fail(&v, ""),
+        },
         Ty::Refine(b, c, _, _) => {
             let x = conform(b, v, what)?;
             match c(x.clone())? {
@@ -762,6 +779,62 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
                 _ => fail(&x, "warunek"),
             }
         }
+    }
+}
+
+// To samo sprawdzenie bez komunikatu: None, gdy wartość nie pasuje. Unia próbuje wariantów po kolei,
+// a komunikat zawiera całą wartość, więc składany przy każdej próbie kosztowałby tyle, ile ma ona danych.
+fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
+    match d {
+        Ty::Any => Ok(Some(v.clone())),
+        Ty::Prim(_) | Ty::Cap(_) | Ty::Rec(..) | Ty::Var(_) if !is(d, v) => Ok(None),
+        Ty::Prim(P::Money) => match dm(v) {
+            Ok(m) => Ok(Some(V::Dec(m))),
+            Err(Ctl::Type(_)) => Ok(None),
+            Err(e) => Err(e),
+        },
+        Ty::Prim(_) | Ty::Cap(_) | Ty::Rec(..) | Ty::Var(_) => Ok(Some(v.clone())),
+        Ty::Ref(n) => match lookup(n) {
+            Ok(t) => fits(&t, v),
+            Err(_) => Ok(None),
+        },
+        Ty::Named(_, t) => fits(t, v),
+        Ty::Union(a) => {
+            for t in a {
+                if let Some(x) = fits(t, v)? {
+                    return Ok(Some(x));
+                }
+            }
+            Ok(None)
+        }
+        Ty::List(e) => {
+            let V::List(xs) = v else { return Ok(None) };
+            let mut out: Option<Vec<V>> = None;
+            for (i, x) in xs.iter().enumerate() {
+                let Some(y) = fits(e, x)? else { return Ok(None) };
+                keep(&mut out, xs, i, y);
+            }
+            Ok(Some(out.map_or_else(|| v.clone(), list)))
+        }
+        Ty::Refine(b, c, _, _) => {
+            let Some(x) = fits(b, v)? else { return Ok(None) };
+            match c(x.clone()) {
+                Ok(V::Bool(true)) => Ok(Some(x)),
+                Ok(_) | Err(Ctl::Type(_)) => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+    }
+}
+
+// Element i listy po sprawdzeniu: nowa lista powstaje dopiero, gdy któryś Int stał się Money.
+fn keep(out: &mut Option<Vec<V>>, xs: &[V], i: usize, y: V) {
+    if let Some(o) = out.as_mut() {
+        o.push(y);
+    } else if matches!((&xs[i], &y), (V::Int(_), V::Dec(_))) {
+        let mut o: Vec<V> = xs[..i].to_vec();
+        o.push(y);
+        *out = Some(o);
     }
 }
 
@@ -3158,6 +3231,15 @@ pub fn mu(k: usize) -> bool {
     *M.get_or_init(|| std::env::var("SOWA_MUTANT").ok().and_then(|s| s.parse().ok()).unwrap_or(usize::MAX)) == k
 }
 
+// Testy skompilowane bez optymalizacji. Główny wątek ma zwykle 8 MB stosu, a bez optymalizacji
+// rekurencja zajmuje go ok. 9 razy więcej, więc bez tego test mógłby paść tam, gdzie program działa.
+pub fn on_big_stack(f: fn()) {
+    let r = std::thread::Builder::new().stack_size(80 << 20).spawn(f).map(|t| t.join());
+    if !matches!(r, Ok(Ok(()))) {
+        std::process::exit(101);
+    }
+}
+
 pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
     let (mut ex, mut pr, mut doc) = (0, 0, 0);
     let mut failed: Vec<String> = vec![];
@@ -3361,8 +3443,7 @@ pub fn fail_conform(v: V, d: &Ty, wh: &Wh) -> Ctl {
 fn int_ok(n: Option<i64>) -> Result<i64, Ctl> {
     match n {
         Some(n) if (-MAX_SAFE..=MAX_SAFE).contains(&n) => Ok(n),
-        Some(n) => terr(format!("liczba poza zakresem Int: {}", n)),
-        None => terr("liczba poza zakresem Int"),
+        n => Err(int_err(n)),
     }
 }
 #[inline]
@@ -3422,6 +3503,11 @@ pub fn set_rc<T: ?Sized>(d: &mut Rc<T>, s: &Rc<T>) {
 }
 pub fn lext<T: Clone>(mut a: Rc<Vec<T>>, b: Vec<T>) -> Rc<Vec<T>> {
     Rc::make_mut(&mut a).extend(b);
+    a
+}
+#[inline]
+pub fn lpush<T: Clone>(mut a: Rc<Vec<T>>, x: T) -> Rc<Vec<T>> {
+    Rc::make_mut(&mut a).push(x);
     a
 }
 pub fn push_int(b: &mut String, x: i64) {

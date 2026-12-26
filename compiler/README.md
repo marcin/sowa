@@ -12,6 +12,7 @@ Drugi backend tłumaczy projekt na jeden plik JavaScript, który uruchamia [Bun]
 cargo build --manifest-path compiler/Cargo.toml
 sowa check [KATALOG]               # sprawdza projekt
 sowa test [KATALOG]                # przykłady, property (po 100 przypadków) i bloki sowa z docs/
+sowa test --release [KATALOG]      # to samo z optymalizacją, na testy z ciężkimi obliczeniami
 sowa build [KATALOG]               # kompiluje program do KATALOG/.sowa/app_rs
 sowa run [--fake ZASÓB] [KATALOG]  # buduje i uruchamia
 sowa review --base REF [KATALOG]   # zmiany w znaczeniu specyfikacji względem REF (gałąź, tag, commit)
@@ -24,7 +25,9 @@ sowa test --bun / build --bun / run --bun   # to samo przez Buna: KATALOG/.sowa/
 
 `KATALOG` to katalog z `sowa.toml` albo dowolny katalog pod nim. `--fake ksef` bierze opis zasobu `ksef` z `[resources.test]`, czyli atrapę. `rustc` jest szukany w `SOWA_RUSTC`, potem w `PATH`, potem w `~/.cargo/bin/rustc`, a Bun w `SOWA_BUN`, potem w `PATH`, potem w `~/.bun/bin/bun`. `--rust` to dawna nazwa domyślnego backendu i nadal działa.
 
-`sowa test` tłumaczy program i testy na jeden plik `.sowa/test_rs.rs`, kompiluje go `rustc -O -C codegen-units=1` do `.sowa/test_rs` i uruchamia. Kompilacja trwa 3–6 s i jest pomijana, gdy kod się nie zmienił. `sowa test --bun` daje wynik w ok. 0,1 s. Wynik i komunikaty obu backendów są takie same, łącznie z wylosowanymi przypadkami property. `sowa build` i `sowa run` kompilują tak samo `main` do `.sowa/app_rs`. Działają w nim wszystkie zasoby: `Db`, `Clock`, `Random`, `Terminal`, `Server`, `Http` i `Mailer`.
+`sowa test` tłumaczy program i testy na jeden plik `.sowa/test_rs.rs`, kompiluje go do `.sowa/test_rs` i uruchamia. Runtime jest osobną biblioteką (`.sowa/libsowa_rt.rlib`), kompilowaną raz z `-O`, ok. 2 s, i ponownie tylko po zmianie wersji rustc albo kompilatora Sowy. Sam program testów kompiluje się bez optymalizacji. Po zmianie w kodzie wynik jest po 0,4–0,7 s, a bez zmian kompilacja jest pomijana.
+
+Kod bez optymalizacji liczy ok. 10 razy wolniej, a rekurencja zajmuje w nim ok. 9 razy więcej stosu. Dlatego testy działają w wątku z 80 MB stosu, a gdy długo liczą, lepsze jest `sowa test --release` (1–2 s po zmianie w kodzie). Testy mutacyjne zawsze mają optymalizację, bo ten sam program działa raz na każdego mutanta. `sowa test --bun` daje wynik w ok. 0,1 s. Wynik i komunikaty obu backendów są takie same, łącznie z wylosowanymi przypadkami property. `sowa build` i `sowa run` kompilują `main` razem z runtime do `.sowa/app_rs`, z `rustc -O -C codegen-units=1`, żeby program był najszybszy. Działają w nim wszystkie zasoby: `Db`, `Clock`, `Random`, `Terminal`, `Server`, `Http` i `Mailer`.
 
 **Server** to HTTP/1.1 na `std::net`, bez crate'ów. Jedno żądanie idzie na połączenie (`Connection: close`). Nie ma TLS, HTTP/2 ani `Transfer-Encoding: chunked` w żądaniu (to ostatnie dostaje 411). Nagłówki mają limit 16 KB, a treść 1 MB (413). Odczyt i zapis mają po 5 s. Każde połączenie czyta i pisze własny wątek, więc wolny klient nie wstrzymuje innych. Program woła tylko wątek główny, po kolei, jak w Bunie. HTTPS daje reverse proxy przed aplikacją (Caddy, nginx). **Http** wysyła zapytania przez systemowy libcurl (`libcurl.4.dylib` na macOS, `libcurl.so.4` na Linuksie). Runtime ładuje go przez `dlopen` przy pierwszym zapytaniu, więc program bez `Http` go nie potrzebuje. Bez libcurl zapytanie kończy się `HttpError` i wpisem w logu. **Mailer** wysyła e-maile przez ten sam libcurl (SMTP). W Bunie działa tylko `server = "memory"`.
 
@@ -86,7 +89,8 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/docslock.rs` | powiązania opisów z symbolami, hashe, uwagi i zapis `docs.lock` |
 | `src/ci.rs` | `sowa check --ci`: zatwierdzenie z API GitHuba i zmienione pliki od niego |
 | `src/sign.rs` | `[review]`, `sowa review --approve` i sprawdzenie podpisanego zatwierdzenia |
-| `src/runtime.rs` | runtime dla Rusta, doklejany na początek `test_rs.rs` i `app_rs.rs` (nie jest modułem crate'a): te same wartości, typy, JSON, baza przez FFI do SQLite, serwer na `std::net`, Http przez libcurl, generator property i raport |
+| `src/rust.rs` | wywołanie rustc: flagi dla programu i dla testów, runtime jako biblioteka, cache w `.sowa/` |
+| `src/runtime.rs` | runtime dla Rusta, doklejany na początek `app_rs.rs`, a dla testów osobna biblioteka (nie jest modułem crate'a): te same wartości, typy, JSON, baza przez FFI do SQLite, serwer na `std::net`, Http przez libcurl, generator property i raport |
 
 ## Co sprawdza `sowa check`
 

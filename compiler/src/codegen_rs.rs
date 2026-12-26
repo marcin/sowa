@@ -54,6 +54,13 @@ impl Rt {
     fn dynamic(&self) -> bool {
         matches!(self, Rt::Never | Rt::Dyn | Rt::Cap(_))
     }
+    // Lista, której typu elementów jeszcze nie widać: `[]`.
+    fn unknown(&self) -> bool {
+        match self {
+            Rt::List(t) => **t == Rt::Never || t.unknown(),
+            _ => false,
+        }
+    }
     fn copy(&self) -> bool {
         matches!(self, Rt::Int | Rt::Bool)
     }
@@ -208,6 +215,13 @@ impl Cx {
             None => rt.clone(),
         };
         self.seen.insert(key, t);
+        // Pierwszy przebieg nie zna jeszcze typu elementów `xs = []`. Bierze go z przypisania, żeby
+        // np. wynik późniejszego xs.map(...) nie został V. Kod z tego przebiegu nie jest używany.
+        if !self.hints.contains_key(&key) {
+            if let Some((t, _)) = self.scopes.iter_mut().flat_map(|s| s.values_mut()).find(|(t, k)| *k == key && t.unknown()) {
+                *t = join(t, rt);
+            }
+        }
     }
     fn tmp(&mut self) -> String {
         self.tmp += 1;
@@ -246,6 +260,8 @@ pub struct Gen<'a> {
     // Testy mutacyjne: funkcje, których ciała dostają mutanty (pusty zbiór = wszystkie poza main
     // i atrapami), i mutanty w kolejności numerów. Mutant K działa, gdy SOWA_MUTANT=K.
     pub mutate: Option<HashSet<String>>,
+    // Testy bez optymalizacji: ramki stosu są ok. 9 razy większe, więc stos też musi być większy.
+    pub big_stack: bool,
     pub mutants: Vec<Mutant>,
     mut_on: bool,
     fakes: HashSet<String>,
@@ -361,6 +377,7 @@ impl<'a> Gen<'a> {
             ref_lets: HashSet::new(),
             checks: HashMap::new(),
             mutate: None,
+            big_stack: false,
             mutants: vec![],
             mut_on: false,
             fakes: HashSet::new(),
@@ -928,7 +945,13 @@ impl<'a> Gen<'a> {
         }
         writeln!(out, "fn tests() -> Vec<Test> {{\n    vec![\n        {}\n    ]\n}}\n", tests.join(",\n        ")).unwrap();
         out.push_str(&spec_rs(project, "resources.test", &[]));
-        out.push_str("\nfn main() {\n    init_types();\n    run_tests(tests(), spec());\n}\n\n// ---- stałe ----\n");
+        let run = if self.big_stack { "on_big_stack(tests_main);" } else { "tests_main();" };
+        writeln!(
+            out,
+            "\nfn tests_main() {{\n    init_types();\n    run_tests(tests(), spec());\n}}\n\nfn main() {{\n    {}\n}}\n\n// ---- stałe ----",
+            run
+        )
+        .unwrap();
         out.push_str(&self.consts);
         out
     }
@@ -1718,6 +1741,10 @@ impl<'a> Gen<'a> {
                 (Rt::List(x), Rt::List(y)) if x == y && matches!(r.kind, ExprKind::List(_)) && b.starts_with("Rc::new(vec![") => {
                     // `xs + [a, b]`: elementy wprost do xs, bez listy pośredniej.
                     let items = &b["Rc::new(".len()..b.len() - 1];
+                    if matches!(&r.kind, ExprKind::List(xs) if xs.len() == 1) {
+                        let item = &items["vec![".len()..items.len() - 1];
+                        return (format!("lpush({}, {})", a, item), at.clone());
+                    }
                     (format!("lext({}, {})", a, items), at.clone())
                 }
                 (Rt::List(x), Rt::List(y)) => {

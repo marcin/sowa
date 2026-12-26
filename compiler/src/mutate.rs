@@ -32,8 +32,8 @@ pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, Str
     let mutants = std::mem::take(&mut g.mutants);
     let out_dir = p.root.join(".sowa");
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {}", out_dir.display(), e))?;
-    let src = format!("{}\n// ---- program ----\n{}", include_str!("runtime.rs"), program);
-    let exe = crate::compile_rust(&out_dir, "mutants_rs", &src, false)?;
+    // Z optymalizacją, bo ten sam program działa raz na każdego mutanta.
+    let exe = crate::rust::compile_tests(&out_dir, "mutants_rs", &program, true, false)?;
     // Bez SOWA_MUTANT to zwykłe testy: muszą przechodzić, inaczej wynik mutacji nic nie znaczy.
     let t0 = Instant::now();
     let base = Command::new(&exe)

@@ -21,6 +21,7 @@ mod project;
 mod prove;
 mod review;
 mod sign;
+mod rust;
 mod solver;
 mod toml;
 
@@ -35,6 +36,8 @@ polecenia:
   build                 sprawdza i kompiluje program do .sowa/app_rs (z --bun: .sowa/app.js)
   run [--fake ZASÓB]    buduje i uruchamia program; --fake podmienia zasób na ten z [resources.test]
   test                  uruchamia przykłady, property i bloki sowa z docs/
+  test --release        to samo z optymalizacją: rustc trwa dłużej, ale ciężkie obliczenia w testach
+                        są ok. 10 razy szybsze
   test --mutate         po testach sprawdza, czy wykrywają drobne zmiany w kodzie z impl/
                         (+ na -, < na <=, n na n+1 itd.) i pokazuje zmiany, których nie wykrywają
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
@@ -92,6 +95,7 @@ fn main() -> ExitCode {
             "--ci" => o.ci = true,
             "--approve" => o.approve = true,
             "--mutate" => o.mutate = true,
+            "--release" => o.release = true,
             "--fake" if i + 1 < args.len() => {
                 fakes.push(args[i + 1].clone());
                 i += 2;
@@ -146,6 +150,10 @@ fn main() -> ExitCode {
         eprintln!("--mutate działa z sowa test (bez --bun) i z sowa review --base REF");
         return ExitCode::from(2);
     }
+    if o.release && !(cmd == "test" && rust && !o.mutate) {
+        eprintln!("--release działa tylko z sowa test (bez --bun i --mutate)");
+        return ExitCode::from(2);
+    }
     if panic_abort && !rust {
         eprintln!("--panic-abort nie działa z --bun");
         return ExitCode::from(2);
@@ -174,6 +182,7 @@ struct Opts {
     approved_at: Option<String>,
     approve: bool,
     mutate: bool,
+    release: bool,
 }
 
 fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
@@ -237,14 +246,14 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         return Ok(ExitCode::SUCCESS);
     }
     if rust {
-        let (name, program) = if cmd == "test" {
-            ("test_rs", codegen_rs::Gen::new(&env).tests_program(&proj, &test_res))
+        let mut g = codegen_rs::Gen::new(&env);
+        let exe = if cmd == "test" {
+            g.big_stack = !o.release;
+            rust::compile_tests(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), o.release, panic_abort)?
         } else {
             check_fakes(&proj, fakes)?;
-            ("app_rs", codegen_rs::Gen::new(&env).main_program(&proj, fakes))
+            rust::compile_app(&out_dir, "app_rs", &g.main_program(&proj, fakes), panic_abort)?
         };
-        let src = format!("{}\n// ---- program ----\n{}", include_str!("runtime.rs"), program);
-        let exe = compile_rust(&out_dir, name, &src, panic_abort)?;
         if cmd == "build" {
             println!("{}: zapisano {}", proj.name, exe.display());
             return Ok(ExitCode::SUCCESS);
@@ -340,37 +349,6 @@ fn check_fakes(proj: &project::Project, fakes: &[String]) -> Result<(), String> 
     }
 }
 
-// Kompiluje źródło Rusta do .sowa/<name>, tylko gdy kod albo flagi się zmieniły. Jedna jednostka
-// kodu (codegen-units=1) daje LLVM cały program naraz. panic=abort usuwa kod rozwijania stosu,
-// bo błędy Sowy idą przez Result, ale panika kończy wtedy cały proces, a nie tylko jeden wątek.
-fn compile_rust(out_dir: &Path, name: &str, src: &str, panic_abort: bool) -> Result<PathBuf, String> {
-    let file = out_dir.join(format!("{}.rs", name));
-    let exe = out_dir.join(name);
-    let mut flags = vec!["--edition=2021", "-O", "-C", "codegen-units=1"];
-    if panic_abort {
-        flags.extend(["-C", "panic=abort"]);
-    }
-    let src = format!("// rustc {}\n{}", flags.join(" "), src);
-    let fresh = exe.is_file() && std::fs::read_to_string(&file).is_ok_and(|old| old == src);
-    if !fresh {
-        std::fs::write(&file, &src).map_err(|e| format!("{}: {}", file.display(), e))?;
-        let rustc = find_tool("SOWA_RUSTC", "rustc", ".cargo/bin/rustc")
-            .ok_or("nie znaleziono rustc: zainstaluj Rusta (https://rustup.rs) albo podaj ścieżkę w SOWA_RUSTC")?;
-        let status = Command::new(&rustc)
-            .args(&flags)
-            .args(["--crate-name", &format!("sowa_{}", name), "-o"])
-            .arg(&exe)
-            .arg(&file)
-            .status()
-            .map_err(|e| format!("{}: {}", rustc.display(), e))?;
-        if !status.success() {
-            let _ = std::fs::remove_file(&exe);
-            return Err(format!("rustc nie skompilował {}", file.display()));
-        }
-    }
-    Ok(exe)
-}
-
 pub fn plural(n: usize, one: &str, few: &str, many: &str) -> String {
     let w = if n == 1 {
         one
@@ -387,7 +365,7 @@ fn find_bun() -> Option<PathBuf> {
 }
 
 // Program ze zmiennej środowiska, potem z PATH, potem z katalogu domowego.
-fn find_tool(var: &str, name: &str, in_home: &str) -> Option<PathBuf> {
+pub fn find_tool(var: &str, name: &str, in_home: &str) -> Option<PathBuf> {
     if let Ok(p) = std::env::var(var) {
         return Some(PathBuf::from(p));
     }
