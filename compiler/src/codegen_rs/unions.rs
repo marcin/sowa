@@ -230,7 +230,8 @@ impl<'a> Gen<'a> {
 
     // Warunki z outer_cond na wartości typu rt, do której x jest referencją.
     pub(super) fn outer_ok(&mut self, conds: &[(TypeExpr, &Cond)], rt: &Rt, x: &str, cx: &mut Cx) -> String {
-        if !matches!(rt, Rt::Uni(_)) {
+        // Jeden typ, także nazwana unia z warunkiem na całej wartości: `Color(contains(seen, α))`.
+        if !matches!(rt, Rt::Uni(_)) || self.rt_of(&conds[0].0) == *rt {
             return self.cond_ok(conds[0].1, rt, x, cx);
         }
         let mut arms = String::new();

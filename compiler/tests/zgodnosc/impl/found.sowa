@@ -8,3 +8,13 @@ fn labelled(name: String) -> String
   if Point(x: size, y: 0) is Point
     return s.note + ": " + to_string(size)
   return "?"
+
+fn placed(seen: List<Shade>, x: Shade(contains(seen, α))) -> Int
+  if x is Number
+    return len(seen)
+  return 0
+
+fn chosen_shade(seen: List<Shade>, i: Int) -> Shade(contains(seen, α))
+  if i < len(seen)
+    return at(seen, i)
+  return Number(n: i)

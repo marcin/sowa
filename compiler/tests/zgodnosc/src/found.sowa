@@ -7,3 +7,13 @@ fn pushed(p: Point, by: Int) -> Point
 fn labelled(name: String) -> String
   example labelled("ż") == "ż: 2"
   example labelled("") == "?"
+
+type Shade = Mint | Plum | Number(n: Int)
+
+fn placed(seen: List<Shade>, x: Shade(contains(seen, α))) -> Int
+  example placed([Mint, Number(n: 3)], Mint) == 0
+  example placed([Mint, Number(n: 3)], Number(n: 4)) == 2
+
+fn chosen_shade(seen: List<Shade>, i: Int) -> Shade(contains(seen, α))
+  example chosen_shade([Mint, Plum], 1) is Plum
+  example chosen_shade([Mint, Plum], 5) is Number
