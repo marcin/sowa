@@ -43,6 +43,7 @@ enum Rt {
     Never,
     Dyn,
     Int,
+    Float,
     Bool,
     Str,
     Bytes,
@@ -64,12 +65,13 @@ impl Rt {
         }
     }
     fn copy(&self) -> bool {
-        matches!(self, Rt::Int | Rt::Bool)
+        matches!(self, Rt::Int | Rt::Float | Rt::Bool)
     }
     fn rs(&self) -> String {
         match self {
             Rt::Never | Rt::Dyn | Rt::Cap(_) => "V".into(),
             Rt::Int => "i64".into(),
+            Rt::Float => "f64".into(),
             Rt::Bool => "bool".into(),
             Rt::Str => "Rc<str>".into(),
             Rt::Bytes => "Rc<Vec<u8>>".into(),
@@ -85,6 +87,15 @@ fn join(a: &Rt, b: &Rt) -> Rt {
         (Rt::List(x), Rt::List(y)) => Rt::List(Box::new(join(x, y))),
         _ if a == b => a.clone(),
         _ => Rt::Dyn,
+    }
+}
+
+// Kod jako f64. Int zamienia się dokładnie, bo mieści się w ±2⁵³.
+fn flt(code: &str, t: &Rt) -> Option<String> {
+    match t {
+        Rt::Float => Some(code.to_string()),
+        Rt::Int => Some(format!("({} as f64)", code)),
+        _ => None,
     }
 }
 
@@ -434,6 +445,7 @@ impl<'a> Gen<'a> {
         }
         match name.as_str() {
             "Int" => Rt::Int,
+            "Float" => Rt::Float,
             "String" => Rt::Str,
             "Bytes" => Rt::Bytes,
             "Bool" => Rt::Bool,
@@ -473,7 +485,7 @@ impl<'a> Gen<'a> {
             None if self.env.is_type(ty) => return None,
             None => self.rt_of(&self.env.variants.get(ty)?.fields?.iter().find(|x| x.name == f)?.ty),
         };
-        matches!(t, Rt::Int | Rt::Bool | Rt::Str).then_some(t)
+        matches!(t, Rt::Int | Rt::Float | Rt::Bool | Rt::Str).then_some(t)
     }
 
     // Rekordy, sygnatury funkcji i funkcje używane jako fake (te zostają dynamiczne: fn(V) -> R).
@@ -645,6 +657,9 @@ impl<'a> Gen<'a> {
 
     // Wartość typu from jako wartość typu te (w kompilacji to), z tym samym błędem co conform.
     fn conform_to(&mut self, code: String, from: &Rt, te: &TypeExpr, to: &Rt, wh: &str) -> String {
+        if let (Rt::Int, Rt::Float) = (from, to) {
+            return self.conform_to(format!("({} as f64)", code), to, te, to, wh);
+        }
         let t = self.ty_static(te);
         if to.dynamic() {
             return format!("conform(&{}, {}, &{})?", t, coerce(code, from, &Rt::Dyn), wh);
@@ -1187,8 +1202,19 @@ impl<'a> Gen<'a> {
                     writeln!(out, "{}    {}if {} {{", pad, if first { "" } else { "else " }, c).unwrap();
                     first = false;
                     cx.scopes.push(HashMap::new());
-                    for (n, acc) in &binds {
-                        writeln!(out, "{}        let mut {} = {}.clone();", pad, v(n), acc).unwrap();
+                    let mut set = HashSet::new();
+                    if binds.iter().any(|b| b.2) {
+                        assigned(&arm.body, &mut set);
+                    }
+                    for (n, acc, float) in &binds {
+                        if *float && !set.contains(n) {
+                            writeln!(out, "{}        let mut {}: f64 = from_v({}.clone())?;", pad, v(n), acc).unwrap();
+                            cx.declare(n, Rt::Float, 0);
+                            continue;
+                        }
+                        let val = format!("{}.clone()", acc);
+                        let val = if *float { format!("widen({})", val) } else { val };
+                        writeln!(out, "{}        let mut {} = {};", pad, v(n), val).unwrap();
                         cx.declare(n, Rt::Dyn, 0);
                     }
                     for p in &arm.pats {
@@ -1245,11 +1271,12 @@ impl<'a> Gen<'a> {
         writeln!(out, "{}}} }}", pad).unwrap();
     }
 
-    fn pat(&mut self, p: &Pat, acc: &str, cx: &mut Cx, conds: &mut Vec<String>, binds: &mut Vec<(String, String)>) {
+    // Powiązanie to nazwa, wyrażenie i czy wzorzec to Float: `Float f` przyjmuje też Int.
+    fn pat(&mut self, p: &Pat, acc: &str, cx: &mut Cx, conds: &mut Vec<String>, binds: &mut Vec<(String, String, bool)>) {
         match p {
             Pat::Wild => {}
             Pat::Str(s) => conds.push(format!("is_str(&{}, {})", acc, q(s))),
-            Pat::Bind(n) => binds.push((n.clone(), acc.to_string())),
+            Pat::Bind(n) => binds.push((n.clone(), acc.to_string(), false)),
             Pat::List(ps) => {
                 conds.push(format!("list_len(&{}) == Some({})", acc, ps.len()));
                 for (i, p) in ps.iter().enumerate() {
@@ -1275,7 +1302,8 @@ impl<'a> Gen<'a> {
                     conds.push(format!("is(&{}, &{})", t, acc));
                 }
                 if let Some(b) = bind {
-                    binds.push((b.clone(), acc.to_string()));
+                    let float = self.env.is_type(name) && self.env.flatten(crate::vm::named(name)).0 == "Float";
+                    binds.push((b.clone(), acc.to_string(), float));
                 }
             }
         }
@@ -1402,7 +1430,10 @@ impl<'a> Gen<'a> {
                 (format!("{}i64", n), Rt::Int)
             }
             ExprKind::Dec(s) => (self.konst("V", format!("dec_lit({})", q(s))), Rt::Dyn),
-            ExprKind::Float(s) => (self.konst("V", format!("float_lit({})", q(s))), Rt::Dyn),
+            ExprKind::Float(s) => match s.parse::<f64>() {
+                Ok(x) if x.is_finite() => (format!("{:?}f64", x), Rt::Float),
+                _ => (self.konst("V", format!("float_lit({})", q(s))), Rt::Dyn),
+            },
             ExprKind::Str(s) => (self.konst("Rc<str>", format!("Rc::from({})", q(s))), Rt::Str),
             ExprKind::Bool(b) => {
                 self.mutant(e, None, cx, format!("{} → {}", b, !b));
@@ -1510,6 +1541,8 @@ impl<'a> Gen<'a> {
                 let (c, t) = self.ex(x, cx);
                 if t == Rt::Int {
                     (format!("(-({}))", c), Rt::Int)
+                } else if t == Rt::Float {
+                    (format!("(0.0 - {})", c), Rt::Float)
                 } else {
                     (format!("neg({})?", coerce(c, &t, &Rt::Dyn)), Rt::Dyn)
                 }
@@ -1527,6 +1560,7 @@ impl<'a> Gen<'a> {
                 let base = match ty {
                     TypeExpr::Name { name, args, cond: None, fields: None, .. } if args.is_empty() => match name.as_str() {
                         "Int" => Some((Rt::Int, "Int")),
+                        "Float" => Some((Rt::Float, "Float")),
                         "Bool" => Some((Rt::Bool, "Bool")),
                         "String" => Some((Rt::Str, "Str")),
                         "Bytes" => Some((Rt::Bytes, "Bytes")),
@@ -1545,7 +1579,14 @@ impl<'a> Gen<'a> {
                 let (body, bt) = match alt {
                     Alt::Value(x) => {
                         let (c, t) = self.ex(x, cx);
-                        (c, Some(t))
+                        // `as Float or 1` daje Float także z `or`.
+                        if self.env.flatten(ty).0 != "Float" {
+                            (c, Some(t))
+                        } else if let Some(c) = flt(&c, &t) {
+                            (c, Some(Rt::Float))
+                        } else {
+                            (format!("widen({})", coerce(c, &t, &Rt::Dyn)), Some(Rt::Dyn))
+                        }
                     }
                     Alt::Return(x) => {
                         let (r, rt) = match x {
@@ -1837,6 +1878,14 @@ impl<'a> Gen<'a> {
     fn bin_code(op: &str, l: &Expr, r: &Expr, a: String, at: &Rt, b: String, bt: &Rt) -> (String, Rt) {
         let (at, bt) = (at.clone(), bt.clone());
         let dyn2 = |a: String, b: String| (coerce(a, &at, &Rt::Dyn), coerce(b, &bt, &Rt::Dyn));
+        // Działanie, w którym jedna strona to Float, daje Float albo błąd.
+        let fl = |a: String, b: String, fast: &str, slow: &str| match (flt(&a, &at), flt(&b, &bt)) {
+            (Some(a), Some(b)) => (format!("{}({}, {})?", fast, a, b), Rt::Float),
+            _ => {
+                let (a, b) = dyn2(a, b);
+                (format!("from_v::<f64>({}({}, {})?)?", slow, a, b), Rt::Float)
+            }
+        };
         let (code, rt) = match op {
             "+" => match (&at, &bt) {
                 (Rt::Str, Rt::Str) => {
@@ -1864,6 +1913,7 @@ impl<'a> Gen<'a> {
                 }
                 (Rt::Bytes, Rt::Bytes) => (format!("lcat({}, {})", a, b), Rt::Bytes),
                 (Rt::Int, Rt::Int) => (format!("iadd({}, {})?", a, b), Rt::Int),
+                (Rt::Float, _) | (_, Rt::Float) => fl(a, b, "fadd", "add"),
                 _ => {
                     let (a, b) = dyn2(a, b);
                     (format!("add({}, {})?", a, b), Rt::Dyn)
@@ -1878,10 +1928,15 @@ impl<'a> Gen<'a> {
                 };
                 if at == Rt::Int && bt == Rt::Int {
                     (format!("{}({}, {})?", fi, a, b), Rt::Int)
+                } else if (at == Rt::Float || bt == Rt::Float) && op != "%" {
+                    fl(a, b, &format!("f{}", fd), fd)
                 } else {
                     let (a, b) = dyn2(a, b);
                     (format!("{}({}, {})?", fd, a, b), Rt::Dyn)
                 }
+            }
+            "==" | "!=" | "<" | "<=" | ">" | ">=" if (at == Rt::Float || bt == Rt::Float) && flt(&a, &at).is_some() && flt(&b, &bt).is_some() => {
+                (format!("({} {} {})", flt(&a, &at).unwrap(), op, flt(&b, &bt).unwrap()), Rt::Bool)
             }
             "==" | "!=" => {
                 let neg = if op == "!=" { "!" } else { "" };
@@ -2105,6 +2160,8 @@ impl<'a> Gen<'a> {
                 }
                 let arg = if pr.dynamic() || compatible(&t, pr) {
                     coerce(c, &t, pr)
+                } else if let (Rt::Float, Some(c), true) = (pr, flt(&c, &t), self.check_fn(&p.ty, pr).is_none()) {
+                    c
                 } else {
                     let ty = self.ty_static(&p.ty);
                     let wh = q(&format!("{}: parametr {}", name, p.name));
@@ -2118,6 +2175,7 @@ impl<'a> Gen<'a> {
                 if let Some(TypeExpr::Name { name: n, args, cond: Some(_), .. }) = &d.ret {
                     let base = match n.as_str() {
                         "Int" => Some(Rt::Int),
+                        "Float" => Some(Rt::Float),
                         "Bool" => Some(Rt::Bool),
                         "String" => Some(Rt::Str),
                         "Bytes" => Some(Rt::Bytes),
@@ -2195,6 +2253,12 @@ impl<'a> Gen<'a> {
                     }
                     ("char", [Rt::Int]) => Some((format!("char_({})?", c(0)), Rt::Str)),
                     ("to_string", [Rt::Int]) => Some((format!("Rc::<str>::from({}.to_string())", c(0)), Rt::Str)),
+                    ("to_string", [Rt::Float]) => Some((format!("Rc::<str>::from(float_text({}))", c(0)), Rt::Str)),
+                    ("to_float", [Rt::Int | Rt::Float]) => Some((flt(&c(0), tys[0]).unwrap(), Rt::Float)),
+                    ("sqrt", [Rt::Int | Rt::Float]) => Some((format!("fsqrt({})?", flt(&c(0), tys[0]).unwrap()), Rt::Float)),
+                    ("floor", [Rt::Float]) => Some((format!("ffloor({})?", c(0)), Rt::Int)),
+                    ("abs", [Rt::Float | Rt::Int]) => Some((format!("({}).abs()", c(0)), tys[0].clone())),
+                    ("round", [Rt::Float, Rt::Int]) => Some((format!("from_v::<f64>(fround({}, {})?)?", c(0), c(1)), Rt::Float)),
                     ("contains", [Rt::Str, Rt::Str]) => Some((format!("str_contains({}, {})", s(0), s(1)), Rt::Bool)),
                     ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
                     ("trim", [Rt::Str]) => Some((format!("trim_({})", s(0)), Rt::Str)),
@@ -2220,6 +2284,7 @@ impl<'a> Gen<'a> {
                 "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Rt::Bool,
                 "bytes" | "to_bytes" => Rt::Bytes,
                 "segments" | "split" | "chars" => Rt::List(Box::new(Rt::Str)),
+                "to_float" | "sqrt" => Rt::Float,
                 _ => Rt::Dyn,
             };
             let code = format!("b_{}({})?", name, a.join(", "));

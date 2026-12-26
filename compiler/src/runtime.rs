@@ -4735,6 +4735,22 @@ impl Val for i64 {
         self == o
     }
 }
+impl Val for f64 {
+    fn tv(self) -> V {
+        V::Float(self)
+    }
+    // Int tam, gdzie typ to Float, zmienia się w Float.
+    fn fv(v: V) -> Result<Self, Ctl> {
+        match v {
+            V::Float(x) => Ok(x),
+            V::Int(n) => Ok(n as f64),
+            v => bad(&v),
+        }
+    }
+    fn eqv(&self, o: &Self) -> bool {
+        self == o
+    }
+}
 impl Val for bool {
     fn tv(self) -> V {
         V::Bool(self)
@@ -4839,6 +4855,50 @@ pub fn irem(a: i64, b: i64) -> Result<i64, Ctl> {
         return terr(format!("reszta z dzielenia tylko dla Int: {} % {}", a, b));
     }
     Ok(a % b)
+}
+
+// Działania na f64. Argumenty nie są NaN, nieskończonością ani −0, więc suma i różnica nie dają −0.
+#[inline(always)]
+pub fn fin(x: f64) -> Result<f64, Ctl> {
+    if x.is_finite() { Ok(x) } else { Err(fin_err()) }
+}
+#[cold]
+#[inline(never)]
+fn fin_err() -> Ctl {
+    Ctl::Type("liczba poza zakresem".into())
+}
+#[inline(always)]
+pub fn fadd(a: f64, b: f64) -> Result<f64, Ctl> {
+    fin(a + b)
+}
+#[inline(always)]
+pub fn fsub(a: f64, b: f64) -> Result<f64, Ctl> {
+    fin(a - b)
+}
+#[inline(always)]
+pub fn fmul(a: f64, b: f64) -> Result<f64, Ctl> {
+    fin(a * b + 0.0)
+}
+#[inline(always)]
+pub fn fdiv(a: f64, b: f64) -> Result<f64, Ctl> {
+    if b == 0.0 {
+        return terr("dzielenie przez zero");
+    }
+    fin(a / b + 0.0)
+}
+#[inline(always)]
+pub fn fsqrt(x: f64) -> Result<f64, Ctl> {
+    if x < 0.0 {
+        return terr(format!("sqrt z liczby ujemnej: {}", float_text(x)));
+    }
+    Ok(x.sqrt())
+}
+// Int tam, gdzie typ to Float: `as Float or 1` i `Float f =>` dają Float.
+pub fn widen(v: V) -> V {
+    match v {
+        V::Int(n) => V::Float(n as f64),
+        v => v,
+    }
 }
 
 pub fn scat(parts: &[&str]) -> Rc<str> {
