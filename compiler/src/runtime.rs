@@ -53,6 +53,10 @@ fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
 // Programy w Sowie tworzą dużo małych wartości, które żyją krótko. Zwolniony blok do 512 bajtów trafia na
 // listę bloków tego rozmiaru w swoim wątku, a następny przydział bierze go stamtąd. Nowe bloki są wycinane
 // po kolei z większych kawałków. Małe bloki nie wracają więc do systemu, a większe przydziela System.
+//
+// Z zasobem Server każde połączenie ma swój wątek, a jego listy przepadałyby razem z nim i pamięć rosłaby
+// z każdym żądaniem. Taki program używa więc tylko System. Listy włącza start programu bez Server: blok
+// wzięty wcześniej z System może potem trafić na listę, bo ma pełny rozmiar z tej listy.
 
 struct Small;
 #[global_allocator]
@@ -94,11 +98,33 @@ impl Pools {
 fn is_small(size: usize, align: usize) -> bool {
     size <= SMALL_MAX && align <= SMALL_STEP
 }
+#[cfg(not(sowa_mini))]
+static POOLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[inline(always)]
+fn pooled() -> bool {
+    #[cfg(not(sowa_mini))]
+    return POOLED.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(sowa_mini)]
+    true
+}
+fn pools_on(_spec: &[(&'static str, Spec)]) {
+    #[cfg(not(sowa_mini))]
+    if _spec.iter().all(|(_, s)| s.ty != "Server") {
+        POOLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+// Małe bloki poza listami: cały rozmiar z listy.
+unsafe fn full(l: Layout) -> Layout {
+    Layout::from_size_align_unchecked(l.size().next_multiple_of(SMALL_STEP), SMALL_STEP)
+}
 unsafe impl GlobalAlloc for Small {
     #[inline]
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         if !is_small(l.size(), l.align()) {
             return System.alloc(l);
+        }
+        if !pooled() {
+            return System.alloc(full(l));
         }
         POOLS.with(|p| {
             let n = l.size().div_ceil(SMALL_STEP);
@@ -122,6 +148,9 @@ unsafe impl GlobalAlloc for Small {
     unsafe fn dealloc(&self, x: *mut u8, l: Layout) {
         if !is_small(l.size(), l.align()) {
             return System.dealloc(x, l);
+        }
+        if !pooled() {
+            return System.dealloc(x, full(l));
         }
         POOLS.with(|p| {
             let free = &p.free[l.size().div_ceil(SMALL_STEP)];
@@ -5597,6 +5626,7 @@ pub fn on_stack(_: bool, go: impl FnOnce()) {
 
 // Program: zasoby z [resources] według nazw parametrów main.
 pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
+    pools_on(&spec);
     let r = main(&Res(&spec));
     out_flush();
     if let Err(e) = r {
@@ -5607,6 +5637,7 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
 }
 
 pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
+    pools_on(&spec);
     TESTS.set(true);
     let (mut ex, mut pr, mut doc) = (0, 0, 0);
     let mut failed: Vec<String> = vec![];
