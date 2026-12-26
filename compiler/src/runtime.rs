@@ -2427,6 +2427,7 @@ pub fn b_valid_email(x: V) -> R {
 // ---------- uprawnienia ----------
 
 pub struct DbShared {
+    lib: &'static Sqlite,
     db: *mut Sqlite3,
     get: *mut Stmt3,
     all: *mut Stmt3,
@@ -2434,14 +2435,17 @@ pub struct DbShared {
     sp: Cell<u32>,
 }
 
+//
+// Kod bazy, HTTP, poczty i serwera program zna tylko przez `dyn` albo wskaźnik na funkcję, który wpisuje
+// mk_… danego zasobu. Program bez tego zasobu nie ma więc jego kodu ani SQLite: linker je pomija.
 pub enum Cap {
-    Db(Rc<DbShared>, u32),
+    Db(Rc<dyn DbCalls>, u32),
     Clock(Option<V>),
     // Atrapa z [resources.test] albo prawdziwy serwer: adres i nazwa zmiennej z tokenem.
-    Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str> },
+    Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str>, send: HttpSend },
     // Serwer SMTP z [resources] ("memory": wiadomości nigdzie nie wychodzą), nadawca i zmienna z loginem.
-    Mailer { server: &'static str, from: &'static str, login_env: Option<&'static str> },
-    Server(&'static str),
+    Mailer { server: &'static str, from: &'static str, login_env: Option<&'static str>, send: MailSend },
+    Server(&'static str, fn(&str, &V) -> R),
     Random(RefCell<Xoshiro>),
     Terminal,
 }
@@ -2452,7 +2456,7 @@ impl Cap {
             Cap::Clock(_) => "Clock",
             Cap::Http { .. } => "Http",
             Cap::Mailer { .. } => "Mailer",
-            Cap::Server(_) => "Server",
+            Cap::Server(..) => "Server",
             Cap::Random(_) => "Random",
             Cap::Terminal => "Terminal",
         }
@@ -2527,19 +2531,50 @@ pub struct Sqlite3 {
 pub struct Stmt3 {
     _p: [u8; 0],
 }
-#[link(name = "sqlite3")]
-unsafe extern "C" {
-    fn sqlite3_open(filename: *const c_char, db: *mut *mut Sqlite3) -> c_int;
-    fn sqlite3_close(db: *mut Sqlite3) -> c_int;
-    fn sqlite3_exec(db: *mut Sqlite3, sql: *const c_char, cb: *const u8, arg: *mut u8, err: *mut *mut c_char) -> c_int;
-    fn sqlite3_prepare_v2(db: *mut Sqlite3, sql: *const c_char, n: c_int, st: *mut *mut Stmt3, tail: *mut *const c_char) -> c_int;
-    fn sqlite3_bind_text(st: *mut Stmt3, i: c_int, s: *const c_char, n: c_int, destructor: isize) -> c_int;
-    fn sqlite3_step(st: *mut Stmt3) -> c_int;
-    fn sqlite3_column_text(st: *mut Stmt3, i: c_int) -> *const c_uchar;
-    fn sqlite3_column_bytes(st: *mut Stmt3, i: c_int) -> c_int;
-    fn sqlite3_reset(st: *mut Stmt3) -> c_int;
-    fn sqlite3_finalize(st: *mut Stmt3) -> c_int;
-    fn sqlite3_errmsg(db: *mut Sqlite3) -> *const c_char;
+// Systemowe SQLite. Runtime ładuje je przez dlopen przy otwarciu bazy, tak jak libcurl, więc program bez
+// Db go nie potrzebuje ani przy kompilacji, ani przy uruchomieniu. Pola są w kolejności nazw w sqlite().
+#[repr(C)]
+struct Sqlite {
+    open: unsafe extern "C" fn(*const c_char, *mut *mut Sqlite3) -> c_int,
+    close: unsafe extern "C" fn(*mut Sqlite3) -> c_int,
+    exec: unsafe extern "C" fn(*mut Sqlite3, *const c_char, *const u8, *mut u8, *mut *mut c_char) -> c_int,
+    prepare_v2: unsafe extern "C" fn(*mut Sqlite3, *const c_char, c_int, *mut *mut Stmt3, *mut *const c_char) -> c_int,
+    bind_text: unsafe extern "C" fn(*mut Stmt3, c_int, *const c_char, c_int, isize) -> c_int,
+    step: unsafe extern "C" fn(*mut Stmt3) -> c_int,
+    column_text: unsafe extern "C" fn(*mut Stmt3, c_int) -> *const c_uchar,
+    column_bytes: unsafe extern "C" fn(*mut Stmt3, c_int) -> c_int,
+    reset: unsafe extern "C" fn(*mut Stmt3) -> c_int,
+    finalize: unsafe extern "C" fn(*mut Stmt3) -> c_int,
+    errmsg: unsafe extern "C" fn(*mut Sqlite3) -> *const c_char,
+}
+fn sqlite() -> Option<&'static Sqlite> {
+    static LIB: std::sync::OnceLock<Option<Sqlite>> = std::sync::OnceLock::new();
+    LIB.get_or_init(|| {
+        let p: [*mut u8; 11] = dlfuns(
+            &[c"/usr/lib/libsqlite3.dylib", c"libsqlite3.so.0", c"libsqlite3.so"],
+            [
+                c"sqlite3_open",
+                c"sqlite3_close",
+                c"sqlite3_exec",
+                c"sqlite3_prepare_v2",
+                c"sqlite3_bind_text",
+                c"sqlite3_step",
+                c"sqlite3_column_text",
+                c"sqlite3_column_bytes",
+                c"sqlite3_reset",
+                c"sqlite3_finalize",
+                c"sqlite3_errmsg",
+            ],
+        )?;
+        Some(unsafe { std::mem::transmute::<[*mut u8; 11], Sqlite>(p) })
+    })
+    .as_ref()
+}
+// Funkcje z biblioteki systemowej: z pierwszej z podanych, która jest w systemie.
+fn dlfuns<const N: usize>(libs: &[&CStr], names: [&CStr; N]) -> Option<[*mut u8; N]> {
+    let h = libs.iter().map(|l| unsafe { dlopen(l.as_ptr(), 2) }).find(|h| !h.is_null())?;
+    let p = names.map(|n| unsafe { dlsym(h, n.as_ptr()) });
+    p.iter().all(|x| !x.is_null()).then_some(p)
 }
 const SQLITE_ROW: c_int = 100;
 const SQLITE_DONE: c_int = 101;
@@ -2548,26 +2583,26 @@ const SQLITE_TRANSIENT: isize = -1;
 impl Drop for DbShared {
     fn drop(&mut self) {
         unsafe {
-            sqlite3_finalize(self.get);
-            sqlite3_finalize(self.all);
-            sqlite3_finalize(self.save);
-            sqlite3_close(self.db);
+            (self.lib.finalize)(self.get);
+            (self.lib.finalize)(self.all);
+            (self.lib.finalize)(self.save);
+            (self.lib.close)(self.db);
         }
     }
 }
 
 impl DbShared {
     fn err(&self) -> Ctl {
-        Ctl::Db(unsafe { CStr::from_ptr(sqlite3_errmsg(self.db)) }.to_string_lossy().into_owned())
+        Ctl::Db(unsafe { CStr::from_ptr((self.lib.errmsg)(self.db)) }.to_string_lossy().into_owned())
     }
     fn exec(&self, sql: &str) -> Result<(), Ctl> {
         let c = CString::new(sql).unwrap();
-        let rc = unsafe { sqlite3_exec(self.db, c.as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        let rc = unsafe { (self.lib.exec)(self.db, c.as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut()) };
         if rc != 0 { Err(self.err()) } else { Ok(()) }
     }
     fn bind(&self, st: *mut Stmt3, args: &[&str]) {
         for (i, a) in args.iter().enumerate() {
-            unsafe { sqlite3_bind_text(st, i as c_int + 1, a.as_ptr() as *const c_char, a.len() as c_int, SQLITE_TRANSIENT) };
+            unsafe { (self.lib.bind_text)(st, i as c_int + 1, a.as_ptr() as *const c_char, a.len() as c_int, SQLITE_TRANSIENT) };
         }
     }
     // Wiersze z jedną kolumną tekstu.
@@ -2575,11 +2610,11 @@ impl DbShared {
         self.bind(st, args);
         let mut out = vec![];
         loop {
-            let rc = unsafe { sqlite3_step(st) };
+            let rc = unsafe { (self.lib.step)(st) };
             if rc == SQLITE_ROW {
                 let t = unsafe {
-                    let p = sqlite3_column_text(st, 0);
-                    let n = sqlite3_column_bytes(st, 0) as usize;
+                    let p = (self.lib.column_text)(st, 0);
+                    let n = (self.lib.column_bytes)(st, 0) as usize;
                     String::from_utf8_lossy(std::slice::from_raw_parts(p, n)).into_owned()
                 };
                 out.push(t);
@@ -2587,22 +2622,81 @@ impl DbShared {
                 break;
             } else {
                 let e = self.err();
-                unsafe { sqlite3_reset(st) };
+                unsafe { (self.lib.reset)(st) };
                 return Err(e);
             }
         }
-        unsafe { sqlite3_reset(st) };
+        unsafe { (self.lib.reset)(st) };
         Ok(out)
+    }
+}
+
+// Metody uprawnienia Db.
+pub trait DbCalls {
+    fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R;
+}
+impl DbCalls for DbShared {
+    fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R {
+        match name {
+            "get" => {
+                let key = disp(&arg(1, "key"));
+                let coll = disp(&arg(0, "collection"));
+                let rows = self.rows(self.get, &[&coll, &key])?;
+                let Some(row) = rows.first() else { return Ok(vsing("NoRow")) };
+                let t = targs.first().cloned().unwrap_or_else(tany);
+                match jparse(row).and_then(|j| from_json(&t, &j, false)) {
+                    Err(Ctl::Type(_)) => Ok(vsing("DbError")),
+                    r => r,
+                }
+            }
+            "all" => {
+                let coll = disp(&arg(0, "collection"));
+                let t = targs.first().cloned().unwrap_or_else(tany);
+                let mut out = vec![];
+                for row in self.rows(self.all, &[&coll])? {
+                    out.push(from_json(&t, &jparse(&row)?, false)?);
+                }
+                Ok(list(out))
+            }
+            "save" => {
+                let (coll, key, val) = (disp(&arg(0, "collection")), disp(&arg(1, "key")), json(&arg(2, "value"))?);
+                self.rows(self.save, &[&coll, &key, &val])?;
+                Ok(V::Unit)
+            }
+            _ => {
+                let f = arg(0, "");
+                let n = self.sp.get() + 1;
+                self.sp.set(n);
+                self.exec(&format!("SAVEPOINT sp{}", n))?;
+                let inner = V::Cap(Rc::new(Cap::Db(self.clone(), depth + 1)));
+                match apply(&f, inner) {
+                    Ok(r) => {
+                        self.exec(&format!("RELEASE sp{}", n))?;
+                        Ok(r)
+                    }
+                    Err(e) => {
+                        self.exec(&format!("ROLLBACK TO sp{}", n))?;
+                        self.exec(&format!("RELEASE sp{}", n))?;
+                        match e {
+                            Ctl::Db(_) => Ok(vsing("DbError")),
+                            e => Err(e),
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 fn mkdb(path: &str) -> Result<V, Ctl> {
     let c = CString::new(path).unwrap();
+    let Some(lib) = sqlite() else { return terr("Db: nie znaleziono biblioteki libsqlite3") };
     let mut db = std::ptr::null_mut();
-    if unsafe { sqlite3_open(c.as_ptr(), &mut db) } != 0 {
+    if unsafe { (lib.open)(c.as_ptr(), &mut db) } != 0 {
         return terr(format!("Db: nie da się otworzyć {}", path));
     }
     let mut sh = DbShared {
+        lib,
         db,
         get: std::ptr::null_mut(),
         all: std::ptr::null_mut(),
@@ -2616,8 +2710,8 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
     let prep = |sql: &str| -> Result<*mut Stmt3, Ctl> {
         let c = CString::new(sql).unwrap();
         let mut st = std::ptr::null_mut();
-        if unsafe { sqlite3_prepare_v2(db, c.as_ptr(), -1, &mut st, std::ptr::null_mut()) } != 0 {
-            return Err(Ctl::Db(unsafe { CStr::from_ptr(sqlite3_errmsg(db)) }.to_string_lossy().into_owned()));
+        if unsafe { (lib.prepare_v2)(db, c.as_ptr(), -1, &mut st, std::ptr::null_mut()) } != 0 {
+            return Err(Ctl::Db(unsafe { CStr::from_ptr((lib.errmsg)(db)) }.to_string_lossy().into_owned()));
         }
         Ok(st)
     };
@@ -2657,6 +2751,8 @@ fn now_dt() -> V {
 }
 
 pub struct Spec {
+    // Funkcja, która tworzy zasób (maker).
+    pub mk: fn(&Spec) -> R,
     pub ty: &'static str,
     pub url: Option<&'static str>,
     pub now: Option<&'static str>,
@@ -2670,26 +2766,47 @@ pub struct Spec {
     pub login_env: Option<&'static str>,
 }
 
-fn mkres(sp: &Spec) -> R {
+// Nazwa i funkcja tworząca zasób danego typu. Generator wpisuje samą nazwę.
+pub fn maker(ty: &str) -> (&'static str, fn(&Spec) -> R) {
+    match ty {
+        "Db" => ("mk_db", mk_db),
+        "Http" => ("mk_http", mk_http),
+        "Mailer" => ("mk_mailer", mk_mailer),
+        "Server" => ("mk_server", mk_server),
+        _ => ("mk_small", mk_small),
+    }
+}
+pub fn mk_db(sp: &Spec) -> R {
+    match sp.url.unwrap_or("memory") {
+        "memory" => mkdb(":memory:"),
+        u if u.starts_with("sqlite:") => mkdb(&u["sqlite:".len()..]),
+        u => terr(format!("Db: nieobsługiwany adres {} (tylko sqlite:plik i memory)", u)),
+    }
+}
+pub fn mk_http(sp: &Spec) -> R {
+    match (sp.fake, sp.url) {
+        (None, None) => terr("Http: brak url ani fake w sowa.toml"),
+        (fake, url) => Ok(V::Cap(Rc::new(Cap::Http { fake, url: url.unwrap_or(""), token_env: sp.token_env, send: http_send }))),
+    }
+}
+pub fn mk_mailer(sp: &Spec) -> R {
+    match sp.server {
+        None => terr("Mailer: brak server w sowa.toml"),
+        Some(server) => {
+            let from = sp.from.unwrap_or("sowa@localhost");
+            Ok(V::Cap(Rc::new(Cap::Mailer { server, from, login_env: sp.login_env, send: mail_send })))
+        }
+    }
+}
+pub fn mk_server(sp: &Spec) -> R {
+    Ok(V::Cap(Rc::new(Cap::Server(sp.listen.unwrap_or("127.0.0.1:8080"), serve))))
+}
+pub fn mk_small(sp: &Spec) -> R {
     match sp.ty {
-        "Db" => match sp.url.unwrap_or("memory") {
-            "memory" => mkdb(":memory:"),
-            u if u.starts_with("sqlite:") => mkdb(&u["sqlite:".len()..]),
-            u => terr(format!("Db: nieobsługiwany adres {} (tylko sqlite:plik i memory)", u)),
-        },
         "Clock" => Ok(V::Cap(Rc::new(Cap::Clock(match sp.now {
             Some(t) => Some(parse_dt(t)?),
             None => None,
         })))),
-        "Http" => match (sp.fake, sp.url) {
-            (None, None) => terr("Http: brak url ani fake w sowa.toml"),
-            (fake, url) => Ok(V::Cap(Rc::new(Cap::Http { fake, url: url.unwrap_or(""), token_env: sp.token_env }))),
-        },
-        "Mailer" => match sp.server {
-            None => terr("Mailer: brak server w sowa.toml"),
-            Some(server) => Ok(V::Cap(Rc::new(Cap::Mailer { server, from: sp.from.unwrap_or("sowa@localhost"), login_env: sp.login_env }))),
-        },
-        "Server" => Ok(V::Cap(Rc::new(Cap::Server(sp.listen.unwrap_or("127.0.0.1:8080"))))),
         "Random" => {
             let text = sp.seed.map(String::from).or_else(|| sp.seed_env.and_then(|k| std::env::var(k).ok()));
             let seed = match text {
@@ -2984,6 +3101,7 @@ extern "C" fn curl_write(data: *const u8, size: usize, n: usize, out: *mut u8) -
     size * n
 }
 
+type HttpSend = fn(&str, Option<&str>, &str, &str, &str) -> R;
 fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body: &str) -> R {
     let full = format!("{}{}", url.trim_end_matches('/'), path);
     let fail = |why: &str| {
@@ -3079,6 +3197,7 @@ fn base64(b: &[u8]) -> String {
     out
 }
 
+type MailSend = fn(&str, &str, Option<&str>, &str, &str, &str) -> R;
 fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subject: &str, body: &str) -> R {
     let fail = |v: &str, why: &str| {
         eprintln!("[sowa] smtp {}: {}", server, why);
@@ -3191,52 +3310,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             _ => nomethod(),
         },
         V::Cap(c) => match (&**c, name) {
-            (Cap::Db(sh, _), "get") => {
-                let key = disp(&arg(1, "key"));
-                let coll = disp(&arg(0, "collection"));
-                let rows = sh.rows(sh.get, &[&coll, &key])?;
-                let Some(row) = rows.first() else { return Ok(vsing("NoRow")) };
-                let t = targs.first().cloned().unwrap_or_else(tany);
-                match jparse(row).and_then(|j| from_json(&t, &j, false)) {
-                    Err(Ctl::Type(_)) => Ok(vsing("DbError")),
-                    r => r,
-                }
-            }
-            (Cap::Db(sh, _), "all") => {
-                let coll = disp(&arg(0, "collection"));
-                let t = targs.first().cloned().unwrap_or_else(tany);
-                let mut out = vec![];
-                for row in sh.rows(sh.all, &[&coll])? {
-                    out.push(from_json(&t, &jparse(&row)?, false)?);
-                }
-                Ok(list(out))
-            }
-            (Cap::Db(sh, _), "save") => {
-                let (coll, key, val) = (disp(&arg(0, "collection")), disp(&arg(1, "key")), json(&arg(2, "value"))?);
-                sh.rows(sh.save, &[&coll, &key, &val])?;
-                Ok(V::Unit)
-            }
-            (Cap::Db(sh, depth), "transaction") => {
-                let f = arg(0, "");
-                let n = sh.sp.get() + 1;
-                sh.sp.set(n);
-                sh.exec(&format!("SAVEPOINT sp{}", n))?;
-                let inner = V::Cap(Rc::new(Cap::Db(sh.clone(), depth + 1)));
-                match apply(&f, inner) {
-                    Ok(r) => {
-                        sh.exec(&format!("RELEASE sp{}", n))?;
-                        Ok(r)
-                    }
-                    Err(e) => {
-                        sh.exec(&format!("ROLLBACK TO sp{}", n))?;
-                        sh.exec(&format!("RELEASE sp{}", n))?;
-                        match e {
-                            Ctl::Db(_) => Ok(vsing("DbError")),
-                            e => Err(e),
-                        }
-                    }
-                }
-            }
+            (Cap::Db(sh, depth), "get" | "all" | "save" | "transaction") => sh.clone().call(*depth, name, &arg, &targs),
             (Cap::Clock(now), "now") => Ok(now.clone().unwrap_or_else(now_dt)),
             (Cap::Clock(now), "today") => match now.clone().unwrap_or_else(now_dt) {
                 V::DT(y, m, d, ..) => Ok(V::Date(y, m, d)),
@@ -3270,14 +3344,14 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 out_flush();
                 std::process::exit(code as i32)
             }
-            (Cap::Http { fake, url, token_env }, "post" | "get") => {
+            (Cap::Http { fake, url, token_env, send }, "post" | "get") => {
                 let (method, path, body) = if name == "post" { ("Post", arg(0, "path"), arg(1, "body")) } else { ("Get", arg(0, "path"), s("")) };
                 match fake {
                     Some(fake) => fake(mk("HttpRequest", vec![("method", vsing(method)), ("path", path), ("body", body)])?),
-                    None => http_send(url, *token_env, method, &st(&path, "http.path")?, &st(&body, "http.body")?),
+                    None => send(url, *token_env, method, &st(&path, "http.path")?, &st(&body, "http.body")?),
                 }
             }
-            (Cap::Mailer { server, from, login_env }, "send") => {
+            (Cap::Mailer { server, from, login_env, send }, "send") => {
                 let (to, subject, body) = (arg(0, "to"), arg(1, "subject"), arg(2, "body"));
                 let (to, subject) = (st(&to, "mail.to")?, st(&subject, "mail.subject")?);
                 let body = match &body {
@@ -3287,9 +3361,9 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 if *server == "memory" {
                     return Ok(vsing("Sent"));
                 }
-                mail_send(server, from, *login_env, &to, &subject, &body)
+                send(server, from, *login_env, &to, &subject, &body)
             }
-            (Cap::Server(listen), "serve") => {
+            (Cap::Server(listen, serve), "serve") => {
                 out_flush();
                 serve(listen, &arg(0, "handler"))
             }
@@ -3626,7 +3700,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
 pub struct Res<'a>(&'a [(&'static str, Spec)]);
 
 pub fn res(r: &Res, n: &str) -> R {
-    r.0.iter().find(|(k, _)| *k == n).map_or(Ok(V::Unit), |(_, sp)| mkres(sp))
+    r.0.iter().find(|(k, _)| *k == n).map_or(Ok(V::Unit), |(_, sp)| (sp.mk)(sp))
 }
 
 // Nazwa i typ i-tego parametru property, gdy wcześniejsze mają już wartości. None za ostatnim.
@@ -3673,8 +3747,15 @@ fn explain(e: &Ctl) -> String {
 }
 
 // Stos taki jak w `sowa run`: rekurencja, która tam działa, działa też tutaj. System przydziela
-// pamięć stosu dopiero przy użyciu.
-pub fn on_stack(go: impl FnOnce() + Send + 'static) {
+// pamięć stosu dopiero przy użyciu. `abort`: program skompilowany bez rozwijania stosu kończyłby się
+// przy panice sygnałem, a nie kodem 101.
+pub fn on_stack(abort: bool, go: impl FnOnce() + Send + 'static) {
+    if abort {
+        std::panic::set_hook(Box::new(|p| {
+            eprintln!("{}", p);
+            std::process::exit(101)
+        }));
+    }
     if std::thread::Builder::new().stack_size(512 << 20).spawn(go).unwrap().join().is_err() {
         std::process::exit(101);
     }

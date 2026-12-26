@@ -2427,7 +2427,7 @@ impl<'a> Vm<'a> {
                 g
             });
             let key = self.intern(&e.key);
-            out.push((key, Spec { ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env }));
+            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env }));
         }
         out
     }

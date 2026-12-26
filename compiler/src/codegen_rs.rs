@@ -1110,7 +1110,7 @@ impl<'a> Gen<'a> {
         }
         writeln!(out, "fn tests() -> Vec<Test> {{\n    vec![\n        {}\n    ]\n}}\n", tests.join(",\n        ")).unwrap();
         out.push_str(&spec_rs(project, "resources.test", &[]));
-        out.push_str("\nfn main() {\n    on_stack(|| {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n\n// ---- stałe ----\n");
+        out.push_str("\nfn main() {\n    on_stack(cfg!(panic = \"abort\"), || {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n\n// ---- stałe ----\n");
         out.push_str(&self.consts);
         self.consts_rs(&mut out);
         Program { root: out, units }
@@ -1128,7 +1128,7 @@ impl<'a> Gen<'a> {
         out.push_str(&spec_rs(project, "resources", fakes));
         writeln!(
             out,
-            "\nfn main() {{\n    on_stack(|| {{\n        init_types();\n        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}\n\n// ---- stałe ----",
+            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}\n\n// ---- stałe ----",
             args.join(", ")
         )
         .unwrap();
@@ -2626,10 +2626,12 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             Some(toml::Value::Int(n)) => Some(n.to_string()),
             _ => get("seed"),
         };
+        let ty = get("type").unwrap_or_default();
         items.push(format!(
-            "({}, Spec {{ ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {} }})",
+            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {} }})",
             q(&e.key),
-            q(&get("type").unwrap_or_default()),
+            crate::runtime::maker(&ty).0,
+            q(&ty),
             opt(get("url")),
             opt(get("now")),
             fake,

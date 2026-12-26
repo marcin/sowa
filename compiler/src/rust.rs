@@ -24,6 +24,12 @@ const PREBUILT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libsowa_rt.rli
 const PREBUILT_BY: &str = include_str!(concat!(env!("OUT_DIR"), "/rustc.txt"));
 
 const FLAGS: [&str; 4] = ["--edition=2021", "-O", "-C", "incremental=inc"];
+// Program bez nazw funkcji jest o ok. 20% mniejszy. Linker na macOS pomija je sam, a strip byłby osobnym
+// procesem. Nazwy do profilowania zostawia SOWA_SYMBOLS=1.
+#[cfg(target_os = "macos")]
+const STRIP: [&str; 4] = ["-C", "link-arg=-Wl,-x", "-C", "link-arg=-Wl,-exported_symbol,_main"];
+#[cfg(not(target_os = "macos"))]
+const STRIP: [&str; 2] = ["-C", "strip=symbols"];
 
 // Początek main.rs. Nazwy z `use` w runtime.rs nie są publiczne.
 const HEAD: &str = "#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
@@ -63,10 +69,13 @@ fn rename(from: &Path, to: &Path) -> Result<(), String> {
 pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc: Rustc) -> Result<PathBuf, String> {
     let (rustc, ver) = rustc.0.join().map_err(|_| "rustc -vV: przerwane")??;
     let mut flags = FLAGS.to_vec();
-    if panic_abort {
-        // Usuwa kod rozwijania stosu, bo błędy Sowy idą przez Result, ale panika kończy wtedy cały
-        // proces, a nie tylko jeden wątek.
+    // Panika w obsłudze żądania nie zatrzymuje serwera, więc serwer potrzebuje kodu rozwijania stosu
+    // (mk_server to zasób Server). Inny program panika i tak kończy.
+    if panic_abort || !p.root.contains("mk: mk_server") {
         flags.extend(["-C", "panic=abort"]);
+    }
+    if std::env::var_os("SOWA_SYMBOLS").is_none() {
+        flags.extend(STRIP);
     }
     let mut h = DefaultHasher::new();
     (RUNTIME, RUNTIME_FLAGS, &ver).hash(&mut h);

@@ -61,8 +61,8 @@ check --ci sprawdza też, czy specyfikacja nie zmieniła się od zatwierdzenia P
 --release przy test i run kompiluje najpierw przez rustc, tak jak build. Trwa to dłużej, ale ciężkie
   obliczenia są potem kilka razy szybsze. Bez --release test i run ruszają od razu, bez rustc.
 --bun kompiluje do JS dla Buna. To backend testowy, na razie bez nowych funkcji.
---panic-abort (przez rustc) przy panice kończy program od razu, bez sprzątania. Program jest ok. 2% szybszy
-  i ok. 10% mniejszy. Przy serwerze panika w jednym żądaniu zatrzymałaby cały serwer.
+--panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
+  panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
 
 KATALOG to katalog projektu albo dowolny katalog pod nim (domyślnie bieżący).";
 

@@ -133,8 +133,10 @@ fn inny_rustc_i_inne_flagi_buduja_od_nowa() {
     ok(build(&dir, &[], None));
     assert_eq!(std::fs::metadata(&exe).unwrap().modified().unwrap(), first.2, "bez zmian nie ma czego budować");
 
-    ok(build(&dir, &["--panic-abort"], None));
-    assert_ne!(std::fs::read(&exe).unwrap(), first.0, "--panic-abort nie zmienił programu");
+    let mut symbols = build(&dir, &[], None);
+    symbols.env("SOWA_SYMBOLS", "1");
+    ok(symbols);
+    assert_ne!(std::fs::read(&exe).unwrap(), first.0, "inne flagi rustc nie zmieniły programu");
     assert_eq!(output(&dir), "wynik 1");
 
     // Ten sam rustc, który przedstawia się inną wersją: runtime nie może pochodzić z binarki sowa.
