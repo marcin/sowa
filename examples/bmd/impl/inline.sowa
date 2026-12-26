@@ -19,11 +19,13 @@ type Bracket
 
 type Step
   desc
-    Odczytany kawałek i numer znaku za nim.
+    Kawałek jako HTML i bez znaczników oraz numer znaku za nim. link: to adres `<...>`.
     unclosed to otwarcie, np. `<!--`, którego zamknięcia nie ma do końca tekstu, albo pusty tekst.
 
-  piece: Piece
+  html: String
+  alt: String
   end: Int
+  link: Bool
   unclosed: String
 
 fn to_inline(text: String, definitions: List<Definition>) -> Inline
@@ -40,16 +42,16 @@ fn to_inline(text: String, definitions: List<Definition>) -> Inline
   var alt = ""
   // Znaki od from do i nie trafiły jeszcze do gotowego tekstu.
   var from = 0
-  var i = 0
+  var i = plain_end(cells, 0)
   while i < len(cells)
     c = at(cells, i)
-    opens = c == "[" || (c == "!" && cell(cells, i + 1) == "[")
-    closes = c == "]" && open >= 0
-    if opens || closes || is_special(c)
+    if (c == "!" && cell(cells, i + 1) != "[") || (c == "]" && open < 0)
+      i = plain_end(cells, i + 1)
+    else
       text_before = slice(cells, from, text_end(cells, from, i))
       html = html + text_before
       alt = alt + text_before
-      if opens
+      if c == "[" || c == "!"
         image = c == "!"
         nodes = add_node(nodes, Markup(html: html, alt: alt))
         if image
@@ -66,7 +68,7 @@ fn to_inline(text: String, definitions: List<Definition>) -> Inline
         html = ""
         alt = ""
         i = i + 1
-      else if closes
+      else if c == "]"
         bracket = at(brackets, open)
         open = bracket.outer
         nodes = add_node(nodes, Markup(html: html, alt: alt))
@@ -85,42 +87,61 @@ fn to_inline(text: String, definitions: List<Definition>) -> Inline
             html = "]"
             alt = "]"
             i = i + 1
+      else if c == "*" || c == "_" || c == "~"
+        run = read_run(cells, i)
+        i = i + run.size
+        if run.opens || run.closes
+          nodes = add_node(add_node(nodes, Markup(html: html, alt: alt)), run)
+          html = ""
+          alt = ""
+        else
+          mark = slice(cells, i - run.size, i)
+          html = html + mark
+          alt = alt + mark
       else
         step = read_step(cells, i, unclosed)
         i = step.end
         if step.unclosed != ""
           unclosed = unclosed + [step.unclosed]
-        match step.piece
-          Markup m =>
-            html = html + m.html
-            alt = alt + m.alt
-          _ =>
-            nodes = add_node(add_node(nodes, Markup(html: html, alt: alt)), step.piece)
-            html = ""
-            alt = ""
+        if step.link && open >= 0
+          nodes = add_node(add_node(nodes, Markup(html: html, alt: alt)), AutoLink(html: step.html, alt: step.alt))
+          html = ""
+          alt = ""
+        else
+          html = html + step.html
+          alt = alt + step.alt
       from = i
-    else
-      i = i + 1
+      i = plain_end(cells, i)
   last = slice(cells, from, len(cells))
   if len(nodes) == 0
     return Inline(html: html + last, alt: alt + last)
   return join_pieces(pieces_after(add_node(nodes, Markup(html: html + last, alt: alt + last)), -1))
 
-// Znaki, które coś zaczynają albo w HTML-u wyglądają inaczej.
-fn is_special(c: String) -> Bool
+// Pierwszy od start znak, na którym trzeba się zatrzymać, albo koniec tekstu.
+fn plain_end(cells: List<String>, start: Int(α >= 0)) -> Int
+  var i = start
+  while i < len(cells) && is_plain(at(cells, i))
+    i = i + 1
+  return i
+
+// Znak, który niczego nie zaczyna ani nie kończy, a w HTML-u wygląda tak samo.
+fn is_plain(c: String) -> Bool
   match c
-    "*" => return true
-    "_" => return true
-    "~" => return true
-    "`" => return true
-    "<" => return true
-    ">" => return true
-    "&" => return true
-    "\"" => return true
-    "'" => return true
-    "\\" => return true
-    "\n" => return true
-    _ => return c == char(0)
+    "[" => return false
+    "]" => return false
+    "!" => return false
+    "*" => return false
+    "_" => return false
+    "~" => return false
+    "`" => return false
+    "<" => return false
+    ">" => return false
+    "&" => return false
+    "\"" => return false
+    "'" => return false
+    "\\" => return false
+    "\n" => return false
+    _ => return c != char(0)
 
 fn add_node(nodes: List<Node>, piece: Piece) -> List<Node>
   before = len(nodes) - 1
@@ -208,9 +229,6 @@ fn is_edge(c: String) -> Bool
 
 fn read_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> Step
   match at(cells, i)
-    "*" => return run_step(cells, i)
-    "_" => return run_step(cells, i)
-    "~" => return run_step(cells, i)
     "`" => return code_step(cells, i, unclosed)
     "<" => return angle_step(cells, i, unclosed)
     "&" =>
@@ -232,16 +250,10 @@ fn read_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> St
 
 fn text_step(text: String, end: Int) -> Step
   html = escape(text)
-  return Step(piece: Markup(html: html, alt: html), end: end, unclosed: "")
+  return Step(html: html, alt: html, end: end, link: false, unclosed: "")
 
 fn line_break(end: Int) -> Step
-  return Step(piece: Markup(html: "<br>\n", alt: "\n"), end: end, unclosed: "")
-
-fn run_step(cells: List<String>, i: Int(α >= 0)) -> Step
-  run = read_run(cells, i)
-  if run.mark == "~" && run.size == 1
-    return text_step("~", i + 1)
-  return Step(piece: run, end: i + run.size, unclosed: "")
+  return Step(html: "<br>\n", alt: "\n", end: end, link: false, unclosed: "")
 
 fn code_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> Step
   size = run_length(cells, i, "`")
@@ -255,7 +267,7 @@ fn code_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> St
       other = run_length(cells, end, "`")
       if other == size
         code = escape(code_text(slice(cells, start, end)))
-        return Step(piece: Markup(html: "<code>" + code + "</code>", alt: code), end: end + size, unclosed: "")
+        return Step(html: "<code>" + code + "</code>", alt: code, end: end + size, link: false, unclosed: "")
       end = end + other
     else
       end = end + 1
@@ -279,7 +291,7 @@ fn angle_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> S
       if contains(unclosed, opening)
         return text_step("<", i + 1)
       match html_tag_end(cells, i)
-        Int end => return Step(piece: Markup(html: escape(slice(cells, i, end)), alt: ""), end: end, unclosed: "")
+        Int end => return Step(html: escape(slice(cells, i, end)), alt: "", end: end, link: false, unclosed: "")
         NoMatch => return text_step("<", i + 1) with unclosed: opening
 
 // Otwarcie, którego zamknięcie może leżeć dowolnie daleko, albo pusty tekst.
@@ -308,7 +320,7 @@ fn angle_link(cells: List<String>, i: Int(α >= 0)) -> Step | Missing
   // W adresie `\` jest zwykłym znakiem, ale `&amp;` już nie.
   text = escape(decode(inner))
   link = link_piece(Inline(html: text, alt: text), Target(url: decode(url), title: Untitled), false)
-  return Step(piece: AutoLink(html: link.html, alt: text), end: end + 1, unclosed: "")
+  return Step(html: link.html, alt: text, end: end + 1, link: true, unclosed: "")
 
 fn decode(text: String) -> String
   return unescape(chars(join(split(text, "\\"), "\\\\")))
