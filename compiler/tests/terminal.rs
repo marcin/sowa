@@ -265,6 +265,35 @@ fn w_oknie_terminala_wiersz_widac_od_razu() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Tekst z terminal.write stoi przed komunikatami serwera, choć wyjście ma bufor.
+#[test]
+fn serwer_wypisuje_tekst_programu_od_razu() {
+    let dir = files(
+        "terminal-serwer",
+        &[
+            ("sowa.toml", "[project]\nname = \"serwer\"\nsrc = \"src\"\nimpl = \"impl\"\ndocs = \"docs\"\n\n[resources]\nterm = { type = \"Terminal\" }\nweb = { type = \"Server\", listen = \"127.0.0.1:0\" }\n"),
+            ("docs/README.md", "# Serwer\n"),
+            ("src/main.sowa", "fn main(term: Terminal, web: Server)\n\ntype Response = Ok(body: String) | NotFound(body: String)\n\nfn answer(term: Terminal, req: HttpRequest) -> Response\n"),
+            ("impl/main.sowa", "fn main(term: Terminal, web: Server)\n  term.write(\"start\\n\")\n  web.serve(req => answer(term, req))\n\nfn answer(term: Terminal, req: HttpRequest) -> Response\n  term.write(\"pytanie \" + req.path + \"\\n\")\n  return Ok(body: \"tak\")\n"),
+        ],
+    );
+    let o = sowa(&dir, &["build"], b"");
+    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    for mut c in both(&dir, &dir.join(".sowa/app_rs"), &[]) {
+        let mut p = Kill(c.stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap());
+        let mut from = expect(p.0.stdout.take().unwrap(), "start\nSowa: serwer na http://127.0.0.1:");
+        let port: String = from.by_ref().bytes().map(|b| b.unwrap() as char).take_while(|c| *c != '\n').collect();
+        for path in ["/a", "/b"] {
+            let mut web = std::net::TcpStream::connect(format!("127.0.0.1:{}", port)).unwrap();
+            write!(web, "GET {} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", path).unwrap();
+            from = expect(from, &format!("pytanie {}\nGET {} → 200 (", path, path));
+            let rest: String = from.by_ref().bytes().map(|b| b.unwrap() as char).take_while(|c| *c != '\n').collect();
+            assert!(rest.ends_with(" ms)"), "{}", rest);
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Katalog zamiast pliku na wejściu: błąd odczytu bez treści z systemu, bo ta zależy od systemu.
 #[test]
 fn blad_odczytu_wejscia() {

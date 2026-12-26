@@ -3739,7 +3739,6 @@ fn serve(listen: &str, handler: &V) -> R {
     };
     let host = listen.rsplit_once(':').map(|(h, _)| h).unwrap_or("");
     let port = l.local_addr().map(|a| a.port()).unwrap_or(0);
-    out_flush();
     println!("Sowa: serwer na http://{}:{}", if host == "0.0.0.0" || host.is_empty() { "localhost" } else { host }, port);
     // Program z własnym rekordem Request dostaje go zamiast wbudowanego HttpRequest.
     let own = TYPES.with(|m| m.borrow().get("Request").is_some_and(|t| matches!(**t, Ty::Rec(..))));
