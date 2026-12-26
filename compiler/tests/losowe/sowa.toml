@@ -1,0 +1,15 @@
+# Projekt do testu compiler/tests/losowe.rs: przypadki z losowych programów, na których rustc
+# nie przyjmował kodu albo łatwo o inny wynik niż w VM. Przykłady funkcji churn, stored, bad
+# i property funkcji digest celowo nie przechodzą, żeby porównać także wypisane wartości.
+[project]
+name = "losowe"
+src  = "src"
+impl = "impl"
+
+[resources]
+terminal = { type = "Terminal" }
+db       = { type = "Db", url = "memory" }
+
+[resources.test]
+terminal = { type = "Terminal" }
+db       = { type = "Db", url = "memory" }

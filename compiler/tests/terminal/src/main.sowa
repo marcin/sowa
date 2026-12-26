@@ -1,0 +1,38 @@
+type First = String | NoLine
+
+fn main(terminal: Terminal, silent: Terminal, numbers: Terminal, mixed: Terminal)
+
+fn args(terminal: Terminal) -> List<String>
+  example args(terminal) == ["dane.txt", "", "--x", "dwa słowa # \"a\""]
+  example args(silent) == []
+
+fn all_lines(terminal: Terminal) -> List<String>
+  example all_lines(terminal) == ["raz", "", "dwa słowa", "trzy"]
+  example all_lines(numbers) == ["1", "20", "300"]
+  example all_lines(silent) == []
+
+fn line_by_line(terminal: Terminal) -> List<String>
+  example line_by_line(terminal) == ["raz", "", "dwa słowa", "trzy"]
+  example line_by_line(silent) == []
+  property len(line_by_line(terminal)) == 4
+
+fn text(terminal: Terminal) -> String
+  example text(terminal) == "raz\r\n\ndwa słowa\ntrzy"
+  example text(silent) == ""
+
+fn raw(terminal: Terminal) -> Bytes
+  example raw(terminal) == to_bytes("raz\r\n\ndwa słowa\ntrzy")
+  example len(raw(silent)) == 0
+
+fn first(terminal: Terminal) -> First
+  example first(terminal) == "raz"
+  example first(silent) == NoLine
+
+fn total(terminal: Terminal) -> Int | NotANumber
+  example total(numbers) == 321
+  example total(mixed) == NotANumber
+  example total(silent) == 0
+
+fn used_up(terminal: Terminal) -> List<String>
+  example used_up(terminal) == ["raz", "", "0", ""]
+  example used_up(silent) == ["", "0", ""]

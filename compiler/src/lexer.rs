@@ -381,6 +381,9 @@ impl Lexer {
                     break;
                 }
             }
+            if self.peek() == Some('.') && !self.peek2().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                return Err(self.err(format!("po kropce musi być cyfra: {s}.0")));
+            }
             if self.peek() == Some('.') && self.peek2().map(|c| c.is_ascii_digit()).unwrap_or(false) {
                 s.push('.');
                 self.pos += 1;
@@ -392,8 +395,14 @@ impl Lexer {
                         break;
                     }
                 }
+                if self.peek().is_some_and(|c| c.is_alphabetic() || c == '_') {
+                    return Err(self.err("liczbę pisze się dziesiętnie, np. 255 albo 0.001; nie ma zapisu 0x, 1e3 ani 1_000"));
+                }
                 self.push(Tok::Dec(s));
             } else {
+                if self.peek().is_some_and(|c| c.is_alphabetic() || c == '_') {
+                    return Err(self.err("liczbę pisze się dziesiętnie, np. 255 albo 0.001; nie ma zapisu 0x, 1e3 ani 1_000"));
+                }
                 // Int mieści się w ±(2⁵³ − 1), więc większy literał nie ma wartości, którą dałoby się policzyć.
                 let n = s.parse().ok().filter(|n| *n <= MAX_INT).ok_or_else(|| self.err("za duża liczba (największy Int to 9007199254740991)"))?;
                 self.push(Tok::Int(n));
@@ -426,7 +435,14 @@ impl Lexer {
                 return Ok(());
             }
         }
-        Err(self.err(format!("nieznany znak `{}`", ch)))
+        let hint = match ch {
+            '&' => "; bity liczy bit_and(a, b), a warunki łączy `&&`",
+            '^' => "; xor bitowy to bit_xor(a, b)",
+            '~' => "; negację bitów robi bit_xor(x, maska)",
+            '!' => "; przeczenie to `not`",
+            _ => "",
+        };
+        Err(self.err(format!("nieznany znak `{}`{}", ch, hint)))
     }
 
     fn close(&mut self, ch: char) -> Result<(), Diag> {

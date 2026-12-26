@@ -1,0 +1,162 @@
+fn main(terminal: Terminal, files: Files)
+
+type Sklad
+  stany: Map<String, Int>
+  ceny: Map<String, List<Float>>
+  razem: Money
+  udzial: Float
+
+type Drzewo
+  m: Map<String, Map<String, Int>>
+  kwoty: List<Money>
+  wagi: Map<String, Float>
+
+type Niepusta = Map<String, Int>(len(α) > 0)
+
+type Udzial = Float(α > 0.0 && α < 1.0)
+
+type Sig = Bytes(len(α) == 4)
+
+type Proby = List<Float>(len(α) > 0)
+
+type Paczka
+  nazwa: String
+  dane: Bytes
+  podpis: Sig
+
+type Kolor = Czerwony | Zielony
+
+fn sklad(s: String) -> String
+  example sklad("{\"stany\":{\"b\":2,\"a\":1,\"10\":3,\"2\":4,\"1\":5,\"\":6},\"ceny\":{\"żółw\":[1,2.5],\"a\\\"q\":[]},\"razem\":7,\"udzial\":2}") == "{\"stany\":{\"b\":2,\"a\":1,\"10\":3,\"2\":4,\"1\":5,\"\":6},\"ceny\":{\"żółw\":[1,2.5],\"a\\\"q\":[]},\"razem\":7.00,\"udzial\":2}"
+  example sklad("{\"stany\":{\"z\":1,\"a\":2,\"z\":3},\"ceny\":{\"n\\nl\":[0.1]},\"razem\":1.5,\"udzial\":0.25}") == "{\"stany\":{\"a\":2,\"z\":3},\"ceny\":{\"n\\nl\":[0.1]},\"razem\":1.50,\"udzial\":0.25}"
+  example sklad("{\"stany\":{\"a\":null},\"ceny\":{},\"razem\":1,\"udzial\":1}") == "zły"
+  example sklad("{\"stany\":{},\"ceny\":{\"a\":[\"x\"]},\"razem\":1,\"udzial\":1}") == "zły"
+  example sklad("{\"stany\":{\"a\":1.5},\"ceny\":{},\"razem\":1,\"udzial\":1}") == "zły"
+
+fn drzewo(s: String) -> String
+  example drzewo("{\"m\":{\"x\":{\"b\":1,\"a\":2},\"y\":{}},\"kwoty\":[3,0.5],\"wagi\":{\"k\":4}}") == "{\"m\":{\"x\":{\"b\":1,\"a\":2},\"y\":{}},\"kwoty\":[3.00,0.50],\"wagi\":{\"k\":4}} 1.50 2"
+
+fn kopie(n: Int) -> String
+  example kopie(3) == "Map(\"start\": 0) 4 Map(\"start\": 0, \"k0\": 0, \"k1\": 1, \"k2\": 2) Map(\"start\": 100)"
+  example kopie(0) == "Map(\"start\": 0) 1 Map(\"start\": 0) Map(\"start\": 100)"
+
+fn usuwanie(slowa: List<String>) -> String
+  example usuwanie(["b", "a", "b", "c", "a", "b"]) == "Map(\"b\": 3, \"a\": 2, \"c\": 1) Map(\"b\": 3, \"a\": 2) Map(\"a\": 2, \"b\": 3)"
+  example usuwanie([]) == "Map() Map() Map()"
+
+fn mapa_map(slowa: List<String>) -> String
+  example mapa_map(["ab", "ac", "b", "ab"]) == "Map(\"a\": Map(\"ab\": 2, \"ac\": 1), \"b\": Map(\"b\": 1))"
+
+fn niepusta(n: Int) -> String
+  example niepusta(0) == "pusta"
+  example niepusta(2) == "2"
+
+fn udzial(x: Float) -> Float
+  example udzial(0.25) == 0.25
+  example udzial(1.0) == 0.5
+  example udzial(0.0) == 0.5
+  example udzial(-0.0) == 0.5
+
+fn sig(b: Bytes) -> String
+  example sig(to_bytes("abcd")) == "61626364"
+  example sig(to_bytes("abc")) == "zły"
+  example sig(to_bytes("abż")) == "6162c5bc"
+
+fn srednia(xs: List<Float>) -> Float
+  example srednia([1.0, 2.0]) == 1.5
+  example srednia([]) == -1
+  example srednia([3]) == 3
+
+fn liczby() -> String
+  example liczby() == "0 0 1.01 -3 3 0.30000000000000004 0.30000000000000004 0 0 6.5"
+
+fn porownania(n: Int) -> String
+  example porownania(9007199254740991) == "true false true"
+  example porownania(0) == "true false true"
+
+fn pol(x: Float) -> Float
+  example pol(3) == 1.5
+  example pol(-1) == -0.5
+
+fn jako_float(n: Int) -> Float
+  example jako_float(3) == 3.0
+
+fn na_granicach(n: Int) -> String
+  example na_granicach(3) == "1.5 1.5 1.5 1.5 1.5 1.75"
+
+fn grupy(xs: List<Float>) -> String
+  example grupy([2.5, -0.0, 1, 0.0, 2.5, 1.5]) == "[0, 0, 1, 1.5, 2.5, 2.5] [2.5, 0, 1, 1.5] Map(2: [2.5, 2.5], 0: [0, 0], 1: [1, 1.5])"
+
+fn kolory(xs: List<Int>) -> String
+  example kolory([1, 2, 3]) == "Map(Zielony: 2, Czerwony: 1)"
+
+fn adler(b: Bytes) -> Int
+  example adler(to_bytes("Wikipedia")) == 300286872
+  example adler(bytes([])) == 1
+
+fn fnv(b: Bytes) -> Int
+  example fnv(to_bytes("")) == 2166136261
+  example fnv(to_bytes("a")) == 3826002220
+  example fnv(to_bytes("foobar")) == 3214735720
+
+fn opis(b: Bytes) -> String
+  example opis(bytes([195, 40])) == "c328 nie tekst 2 195"
+  example opis(to_bytes("ż")) == "c5bc ż 2 197"
+  example opis(bytes([])) == "  0 -1"
+
+fn paczki(nazwa: String) -> String
+  example paczki("x") == "false true true [0, 4] Paczka(nazwa: \"x\", dane: Bytes(), podpis: Bytes(00000001))"
+
+fn z_pliku(files: Files, tresc: String) -> String
+  example z_pliku(files, "b a\r\na b b\n\nżółć żółć\r\nbez końca") == "b=3 a=2 żółć=2 bez=1 końca=1 true"
+  example z_pliku(files, "") == " true"
+
+fn wiersze(files: Files, tresc: String) -> String
+  example wiersze(files, "") == "0 []"
+  example wiersze(files, "a") == "1 [\"a\"]"
+  example wiersze(files, "a\n") == "1 [\"a\"]"
+  example wiersze(files, "\n\n") == "2 [\"\", \"\"]"
+  example wiersze(files, "a\r\n\r\nb\r") == "3 [\"a\", \"\", \"b\\r\"]"
+
+fn dlugie(files: Files, n: Int) -> String
+  example dlugie(files, 70000) == "3 70000 70001 koniec"
+
+fn pierwszy(files: Files, tresc: String) -> String
+  example pierwszy(files, "\n\r\ndrugi\ntrzeci\n") == "drugi"
+  example pierwszy(files, "\n\n") == "brak"
+
+fn przepisz(files: Files, n: Int) -> String
+  example przepisz(files, 30000) == "30000 449985000 [\"trzecie\"]"
+
+fn dubluj(files: Files) -> String
+  example dubluj(files) == "6 a|b|aa|ab|ba|bb|baa|bab"
+
+fn suma(m: Map<String, Int>) -> Int
+  example suma(put(put(empty_map(), "a", 2), "a", 3)) == 3
+  property suma(put(m, "nowy klucz", 1)) == suma(m) + 1 - (get(m, "nowy klucz") as Int or 0)
+  property len(keys(put(m, "nowy klucz", 1))) >= len(m)
+
+fn odwroc(b: Bytes) -> Bytes
+  example odwroc(to_bytes("abc")) == to_bytes("cba")
+  property odwroc(odwroc(b)) == b
+  property len(odwroc(b)) == len(b)
+
+fn czesc(w: Udzial, v: Float) -> Float
+  property czesc(w, v) == v * w
+  property czesc(w, czesc(w, v)) * 0 == 0
+
+// `x with m: put(x.m, …)` zmienia słownik w miejscu tylko wtedy, gdy nikt inny go nie zobaczy.
+type Stan
+  m: Map<String, Int>
+  xs: List<Int>
+  n: Int
+
+fn pola() -> String
+  example pola() == "Stan(m: Map(\"a\": 1), xs: [5], n: 0) Stan(m: Map(\"a\": 1, \"z\": 2), xs: [52], n: 1) Stan(m: Map(), xs: [5], n: 2)"
+
+fn w_petli(n: Int) -> String
+  example w_petli(3) == "[Stan(m: Map(), xs: [], n: 0), Stan(m: Map(\"0\": 1), xs: [1], n: 0), Stan(m: Map(\"0\": 1, \"1\": 1), xs: [1, 2], n: 2), Stan(m: Map(\"0\": 2, \"1\": 1), xs: [1, 2, 2], n: 4)]"
+
+// Pole cudzego rekordu przy ostatnim odczycie: klucz i wartość liczą się, zanim pole wyjdzie z rekordu.
+fn obce() -> String
+  example obce() == "Stan(m: Map(\"k\": 1, \"c\": 1, \"d\": 3), xs: [], n: 0)"

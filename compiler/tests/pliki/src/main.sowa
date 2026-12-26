@@ -1,0 +1,26 @@
+fn main(terminal: Terminal, files: Files)
+
+// Jedno polecenie: nazwa metody i argumenty; `~` w tekście to nowa linia.
+fn step(words: List<String>, files: Files) -> String
+  example step(["read", "a.txt"], files) == "NoFile"
+  example step(["write", "a.txt", "ala"], files) == "FileSaved"
+  example step(["list", ""], files) == "[]"
+
+// Kolejne polecenia na tym samym katalogu.
+fn steps(script: List<String>, files: Files) -> List<String>
+  example steps(["write|a|1", "read|a", "append|a|2", "read|a"], files) == ["FileSaved", "\"1\"", "FileSaved", "\"12\""]
+  example steps(["write|k/a|1", "list|", "list|k", "remove|k/a", "list|k"], files) == ["FileSaved", "[\"k/\"]", "[\"a\"]", "FileSaved", "[]"]
+  example steps(["read|k/a"], files) == ["NoFile"]
+
+// Katalog w pamięci jest pusty także na początku każdego przypadku property.
+fn fresh(t: String, files: Files) -> String
+  property fresh(t, files) == "[] FileSaved [\"x\"] " + to_json(t)
+
+// Kopia pliku; pierwszy błąd kończy funkcję.
+fn copy(from: String, to: String, files: Files) -> FileSaved | FileError
+  example copy("a", "b", files) == NoFile
+
+// Pętla po wierszach widzi plik taki, jaki był na jej początku.
+fn each(p: String, c: List<String>, files: Files) -> String | FileError
+  example each("brak", ["read", "brak"], files) == NoFile
+  example steps(["write|a|1~2~", "each|a|append,a,3", "read|a"], files) == ["FileSaved", "od 1=FileSaved 2=FileSaved do", "\"1\\n2\\n33\""]

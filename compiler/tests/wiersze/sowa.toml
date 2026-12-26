@@ -1,0 +1,13 @@
+[project]
+name = "wiersze"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+term  = { type = "Terminal" }
+files = { type = "Files", dir = "dane" }
+
+[resources.test]
+term  = { type = "Terminal" }
+files = { type = "Files", dir = "memory" }

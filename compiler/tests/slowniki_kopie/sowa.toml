@@ -1,0 +1,13 @@
+# Projekt do testu słowników (compiler/tests/slowniki.rs): zmiana w miejscu nie zmienia kopii ani
+# wartości odczytanej wcześniej. wynik.txt powstał w kompilatorze bez zmian w miejscu.
+[project]
+name = "slowniki_kopie"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+
+[resources.test]
+terminal = { type = "Terminal" }

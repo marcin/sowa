@@ -1,7 +1,7 @@
 // Wczytanie projektu: sowa.toml, pliki .sowa z src/ i impl/, dokumentacja z docs/.
 
 use crate::ast::*;
-use crate::parser::parse_file;
+use crate::parser::{parse_block_src, parse_file};
 use crate::toml;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,8 @@ pub struct MdFile {
     pub refs: Vec<(String, usize)>,
     // (linia pierwszej linii kodu, kod)
     pub blocks: Vec<(usize, String)>,
+    // Te same bloki po parsowaniu, w tej samej kolejności.
+    pub stmts: Vec<Result<Vec<Stmt>, Diag>>,
 }
 
 pub struct Project {
@@ -83,6 +85,7 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
     let docs_dir = get("docs", "docs");
 
     let mut files = vec![];
+    let mut floats = false;
     for (dir, is_impl) in [(&src_dir, false), (&impl_dir, true)] {
         let mut paths = vec![];
         walk(&root.join(dir), "sowa", &mut paths);
@@ -90,10 +93,13 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
             let r = rel(root, &p);
             let module = rel(&root.join(dir), &p).trim_end_matches(".sowa").to_string();
             match fs::read_to_string(&p) {
-                Ok(src) => match parse_file(&src, &r, &module, is_impl) {
-                    Ok(f) => files.push(f),
-                    Err(d) => diags.push(d),
-                },
+                Ok(src) => {
+                    floats |= src.contains("Float");
+                    match parse_file(&src, &r, &module, is_impl) {
+                        Ok(f) => files.push(f),
+                        Err(d) => diags.push(d),
+                    }
+                }
                 Err(e) => diags.push(Diag::new(&r, 0, e.to_string())),
             }
         }
@@ -105,7 +111,10 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
     walk(&docs_root, "md", &mut mds);
     for p in mds {
         let src = fs::read_to_string(&p).unwrap_or_default();
-        docs.push(read_md(&rel(&docs_root, &p), &src));
+        let mut md = read_md(&rel(&docs_root, &p), &src);
+        let path = format!("{}/{}", docs_dir, md.rel);
+        md.stmts = md.blocks.iter().map(|(line, code)| parse_block_src(code, &path, *line)).collect();
+        docs.push(md);
     }
 
     let codeowners = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"]
@@ -140,7 +149,7 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
     if !diags.is_empty() {
         return Err(diags);
     }
-    Ok(Project {
+    let mut p = Project {
         root: root.to_path_buf(),
         name,
         toml: doc,
@@ -151,7 +160,49 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
         docs,
         codeowners,
         gitattributes,
-    })
+    };
+    literals(&mut p, floats);
+    Ok(p)
+}
+
+fn each_expr_all(p: &mut Project, g: &mut dyn FnMut(&mut Expr)) {
+    p.files.iter_mut().for_each(|f| each_expr_file(f, g));
+    p.docs.iter_mut().flat_map(|m| m.stmts.iter_mut().flatten()).for_each(|b| each_expr(b, g));
+}
+
+// `0.5` to Float, chyba że typ obok wymaga Money (check::money_literals). `1` w miejscu na Float też.
+fn literals(p: &mut Project, floats: bool) {
+    let mut any = floats;
+    each_expr_all(p, &mut |e| any |= matches!(e.kind, ExprKind::Dec(_)));
+    if !any {
+        return;
+    }
+    let money = crate::check::money_literals(p);
+    each_expr_all(p, &mut |e| {
+        let at = &raw const *e as usize;
+        match &mut e.kind {
+            ExprKind::Dec(s) if !money.contains(&at) => e.kind = ExprKind::Float(std::mem::take(s)),
+            ExprKind::Int(n) if money.contains(&at) => e.kind = ExprKind::Float(n.to_string()),
+            _ => {}
+        }
+    });
+    // `[3, 0.5]` to lista Float: bez tego `at(xs, 0) / n` dzieliłoby całkowicie.
+    fn number(e: &mut Expr) -> &mut Expr {
+        match e.kind {
+            ExprKind::Neg(ref mut x) => number(x),
+            _ => e,
+        }
+    }
+    each_expr_all(p, &mut |e| {
+        let ExprKind::List(xs) = &mut e.kind else { return };
+        if xs.iter_mut().any(|x| matches!(number(x).kind, ExprKind::Float(_))) {
+            for x in xs.iter_mut().map(number) {
+                if let ExprKind::Int(n) = x.kind {
+                    x.kind = ExprKind::Float(n.to_string());
+                }
+            }
+        }
+    });
 }
 
 // Kotwica jak na GitHubie: małe litery, bez interpunkcji, spacje na `-`. Polskie litery zostają.
@@ -174,6 +225,7 @@ fn read_md(rel: &str, src: &str) -> MdFile {
         headings: vec![],
         refs: vec![],
         blocks: vec![],
+        stmts: vec![],
     };
     let mut in_code: Option<(bool, usize, String)> = None;
     for (i, line) in src.lines().enumerate() {
