@@ -2514,11 +2514,17 @@ impl<'a> Vm<'a> {
                 }
                 for pr in &d.properties {
                     let ps: Vec<&Param> = d.params.iter().filter(|p| !crate::codegen::is_cap(&p.ty)).collect();
-                    let ts: Vec<(&'static str, T)> = self.fix(|g| {
+                    // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
+                    let ts: Vec<(&'static str, Tx)> = self.fix(|g| {
                         let mut cx = Cx::new(file);
-                        ps.iter().map(|p| (g.intern(&p.name), g.ty(&p.ty, &mut cx).get(&[]))).collect()
+                        let mut ts = vec![];
+                        for p in &ps {
+                            ts.push((g.intern(&p.name), g.ty(&p.ty, &mut cx)));
+                            g.declare(&mut cx, &p.name, *p as *const Param as usize, &Kt::Dyn);
+                        }
+                        ts
                     });
-                    let gens: &'static dyn Fn() -> Vec<(&'static str, T)> = Box::leak(Box::new(move || ts.clone()));
+                    let gens: rt::Gens = Box::leak(Box::new(move |i: usize, p: &[V]| ts.get(i).map(|(n, t)| (*n, t.get(p)))));
                     // Analiza przeniesień pamięta adresy wyrażeń, więc drzewo musi zostać w pamięci.
                     let st: &'static [Stmt] = Box::leak(Box::new([Stmt::Expr { expr: pr.expr.clone(), line: pr.line }]));
                     let src = self.intern(&pr.expr.to_string());

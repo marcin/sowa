@@ -15,6 +15,8 @@ pub enum HtmlPart {
     Expr(String, usize),
 }
 
+const MAX_INT: i64 = (1 << 53) - 1;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
     Ident(String),
@@ -392,7 +394,8 @@ impl Lexer {
                 }
                 self.push(Tok::Dec(s));
             } else {
-                let n: i64 = s.parse().map_err(|_| self.err("za duża liczba"))?;
+                // Int mieści się w ±(2⁵³ − 1), więc większy literał nie ma wartości, którą dałoby się policzyć.
+                let n = s.parse().ok().filter(|n| *n <= MAX_INT).ok_or_else(|| self.err("za duża liczba (największy Int to 9007199254740991)"))?;
                 self.push(Tok::Int(n));
             }
             return Ok(());
