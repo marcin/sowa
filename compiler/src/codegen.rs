@@ -703,35 +703,22 @@ impl<'a> Gen<'a> {
                     self.err(cx, e.line, "w warunku typu nie ma `try`");
                     return "undefined".into();
                 }
-                // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
-                if let ExprKind::Method { name, .. } = &x.kind {
-                    if let Some((_, _, errs)) = CAP_TRY.iter().find(|(_, m, _)| m == name) {
-                        // Bun zna z nich tylko mail.send z jednym typem błędów.
-                        let c = self.expr(x, cx);
-                        return format!("$try({}, $ref({:?}))", c, errs[0]);
+                let rest = self.env.try_rest(x);
+                if rest.is_empty() {
+                    let ExprKind::Call { name, .. } = &x.kind else {
+                        self.err(cx, e.line, "`try` stoi tylko przed wywołaniem funkcji albo metodą uprawnienia z błędami");
+                        return "undefined".into();
+                    };
+                    let told = self.diags.len();
+                    let c = self.expr(x, cx);
+                    // O nieznanej funkcji mówi już samo wywołanie.
+                    if self.diags.len() == told {
+                        self.err(cx, e.line, format!("`try`: wynik {} nie ma wariantów błędu", name));
                     }
-                }
-                let ExprKind::Call { name, .. } = &x.kind else {
-                    self.err(cx, e.line, "`try` stoi tylko przed wywołaniem funkcji albo metodą uprawnienia z błędami");
-                    return "undefined".into();
-                };
-                let Some(info) = self.env.fns.get(name) else {
-                    self.err(
-                        cx,
-                        e.line,
-                        format!("`try` stoi tylko przed wywołaniem funkcji z programu, a {} nią nie jest; błąd obsłuż przez `as Typ or …` albo `match`", name),
-                    );
-                    return "undefined".into();
-                };
-                let d = info.decl();
-                let alts: Vec<TypeExpr> = d.ret.as_ref().map(|r| r.alts().into_iter().cloned().collect()).unwrap_or_default();
-                if alts.len() < 2 {
-                    self.err(cx, e.line, format!("`try`: wynik {} nie ma wariantów błędu", name));
-                    return self.expr(x, cx);
+                    return c;
                 }
                 // Warunki w typie błędu nie mogą odwoływać się do parametrów wołanej funkcji.
-                let rest = TypeExpr::Union(alts[1..].to_vec());
-                let t = self.ty(&rest, cx);
+                let t = self.ty(&TypeExpr::Union(rest), cx);
                 let c = self.expr(x, cx);
                 format!("$try({}, {})", c, t)
             }

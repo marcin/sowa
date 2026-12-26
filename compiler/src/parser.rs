@@ -708,33 +708,76 @@ impl Parser {
         Ok(l)
     }
 
+    // `as Typ` albo `as Typ or …` po wyrażeniu e.
+    fn as_type(&mut self, e: Expr) -> R<Expr> {
+        self.pos += 1; // as
+        let ty = self.type_expr()?;
+        let mut alt = None;
+        if self.eat_kw("or") {
+            alt = Some(Box::new(if self.eat_kw("return") {
+                if matches!(self.peek(), Tok::Newline | Tok::Dedent | Tok::Eof | Tok::Sym(")")) {
+                    Alt::Return(None)
+                } else {
+                    Alt::Return(Some(self.expr()?))
+                }
+            } else if matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent) {
+                Alt::Block(self.block()?)
+            } else {
+                Alt::Value(self.or_value()?)
+            }));
+        }
+        let line = e.line;
+        Ok(Expr {
+            kind: ExprKind::As { e: Box::new(e), ty, alt },
+            line,
+        })
+    }
+
+    // Wartość po `or`: jedna, także z `not`, `-` albo `try` z przodu i z dalszym `as Typ or …`. Działanie
+    // wymaga nawiasu, bo `x as Int or 0 + 1` czyta się dwojako.
+    fn or_value(&mut self) -> R<Expr> {
+        if matches!(self.peek_at(1), Tok::Sym("=>")) {
+            return self.expr();
+        }
+        let start = self.pos;
+        let mut nots = vec![];
+        while self.is_kw("not") {
+            nots.push(self.line());
+            self.pos += 1;
+        }
+        let mut one = self.unary()?;
+        let typed = self.is_kw("as");
+        while self.is_kw("as") {
+            one = self.as_type(one)?;
+        }
+        for line in nots.into_iter().rev() {
+            let kind = ExprKind::Not(Box::new(one));
+            one = Expr { kind, line };
+        }
+        let more = match self.peek() {
+            // Po `as Typ` działanie na liczbach i tak nie pasuje do składni.
+            Tok::Sym("+" | "-" | "*" | "/" | "%") => !typed,
+            Tok::Sym("==" | "!=" | "<=" | ">=" | "<" | ">" | "&&" | "||") => true,
+            _ => self.is_kw("is") || self.is_kw("with"),
+        };
+        if !more {
+            return Ok(one);
+        }
+        self.pos = start;
+        let all = self.expr()?;
+        let msg = format!(
+            "po `or` stoi jedna wartość, a działanie wymaga nawiasu: `{}` albo `… or ({})`",
+            split_or(&all, &one),
+            all
+        );
+        Err(Diag::new(&self.file, self.toks[start].line, msg))
+    }
+
     fn as_expr(&mut self) -> R<Expr> {
         let mut e = self.add_expr()?;
         loop {
             if self.is_kw("as") {
-                self.pos += 1;
-                let ty = self.type_expr()?;
-                let mut alt = None;
-                if self.eat_kw("or") {
-                    if self.eat_kw("return") {
-                        if matches!(self.peek(), Tok::Newline | Tok::Dedent | Tok::Eof | Tok::Sym(")")) {
-                            alt = Some(Box::new(Alt::Return(None)));
-                        } else {
-                            alt = Some(Box::new(Alt::Return(Some(self.expr()?))));
-                        }
-                    } else if matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent) {
-                        alt = Some(Box::new(Alt::Block(self.block()?)));
-                    } else {
-                        // Wartość domyślna to całe wyrażenie, jak po `return`:
-                        // `x as Flag or b > 0` to `x as Flag or (b > 0)`.
-                        alt = Some(Box::new(Alt::Value(self.expr()?)));
-                    }
-                }
-                let line = e.line;
-                e = Expr {
-                    kind: ExprKind::As { e: Box::new(e), ty, alt },
-                    line,
-                };
+                e = self.as_type(e)?;
                 continue;
             }
             if self.is_kw("with") {
@@ -966,6 +1009,41 @@ impl Parser {
     }
 }
 
+// Działanie all zaczyna się od wartości one. Zapis, w którym do nawiasu z `or` należy tylko one:
+// z `0 + 1` robi `(… or 0) + 1`.
+fn split_or(mut all: &Expr, one: &Expr) -> Expr {
+    fn go(e: &Expr, first: &str, group: &ExprKind) -> Expr {
+        let left = |x: &Expr| Box::new(go(x, first, group));
+        let kind = match &e.kind {
+            _ if e.to_string() == first => group.clone(),
+            ExprKind::Bin { op, l, r } => ExprKind::Bin { op, l: left(l), r: r.clone() },
+            ExprKind::Is { e: x, ty, neg } => ExprKind::Is {
+                e: left(x),
+                ty: ty.clone(),
+                neg: *neg,
+            },
+            ExprKind::As { e: x, ty, alt } => ExprKind::As {
+                e: left(x),
+                ty: ty.clone(),
+                alt: alt.clone(),
+            },
+            ExprKind::With { e: x, fields } => ExprKind::With {
+                e: left(x),
+                fields: fields.clone(),
+            },
+            k => k.clone(),
+        };
+        Expr { kind, line: e.line }
+    }
+    let group = ExprKind::Ident(format!("(… or {})", after_or(one)));
+    // `not` obejmuje całe porównanie, a tu ma zostać przy samej wartości: `(… or not a) == b`.
+    let mut first = one;
+    while let (ExprKind::Not(a), ExprKind::Not(o)) = (&all.kind, &first.kind) {
+        (all, first) = (a, o);
+    }
+    go(all, &first.to_string(), &group)
+}
+
 fn show(t: &Tok) -> String {
     match t {
         Tok::Ident(s) => format!("`{}`", s),
@@ -979,5 +1057,68 @@ fn show(t: &Tok) -> String {
         Tok::Indent => "wcięcie".into(),
         Tok::Dedent => "koniec bloku".into(),
         Tok::Eof => "koniec pliku".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_expr_src;
+
+    fn read(s: &str) -> Result<String, String> {
+        parse_expr_src(s, "t.sowa", 1).map(|e| e.to_string()).map_err(|d| d.to_string())
+    }
+
+    // Działanie po `or` czyta się dwojako, więc komunikat podaje oba zapisy, a każdy z nich jest poprawny.
+    #[test]
+    fn dzialanie_po_or_wymaga_nawiasu() {
+        for (rest, first, second) in [
+            ("0 + 1", "(… or 0) + 1", "… or (0 + 1)"),
+            ("a - b", "(… or a) - b", "… or (a - b)"),
+            ("a * 2 + 1", "(… or a) * 2 + 1", "… or (a * 2 + 1)"),
+            ("-a / 2", "(… or -a) / 2", "… or (-a / 2)"),
+            ("(a + b) % 2", "(… or (a + b)) % 2", "… or ((a + b) % 2)"),
+            ("a == b", "(… or a) == b", "… or (a == b)"),
+            ("a.len > 0 && b", "(… or a.len) > 0 && b", "… or (a.len > 0 && b)"),
+            ("a || b", "(… or a) || b", "… or (a || b)"),
+            ("not a == b", "(… or not a) == b", "… or (not a == b)"),
+            ("not not a && b", "(… or not not a) && b", "… or (not not a && b)"),
+            ("a is not Int", "(… or a) is not Int", "… or (a is not Int)"),
+            ("r with a: 1, b: 2", "(… or r) with a: 1, b: 2", "… or (r with a: 1, b: 2)"),
+            ("try f(a) + 1", "(… or try f(a)) + 1", "… or (try f(a) + 1)"),
+            ("b as Int == c", "(… or b as Int) == c", "… or ((b as Int) == c)"),
+            ("b as Int or c + 1", "(… or c) + 1", "… or (c + 1)"),
+        ] {
+            let msg = read(&format!("x as T or {}", rest)).unwrap_err();
+            assert!(
+                msg.ends_with(&format!("działanie wymaga nawiasu: `{}` albo `{}`", first, second)),
+                "{}\n{}",
+                rest,
+                msg
+            );
+            for s in [first, second] {
+                let s = s.replace('…', "x as T");
+                assert_eq!(read(&s), Ok(s));
+            }
+        }
+    }
+
+    #[test]
+    fn jedna_wartosc_po_or_bez_nawiasu() {
+        for rest in [
+            "0",
+            "-1",
+            "not a",
+            "try f(a)",
+            "a.len",
+            "f(a + 1, b > 0)",
+            "[a + 1]",
+            "b as Int or c as Int or 0",
+            "k => k + 1",
+            "return a + b > 0",
+            "b as Int or return a + b",
+        ] {
+            let s = format!("x as T or {}", rest);
+            assert_eq!(read(&s), Ok(s));
+        }
     }
 }

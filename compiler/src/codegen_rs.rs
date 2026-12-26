@@ -1739,27 +1739,11 @@ impl<'a> Gen<'a> {
                 (format!("{{ {}V::Fn(Rc::new({})) }}", pre, clo), Rt::Dyn)
             }
             ExprKind::Try(x) => {
-                let t = match &x.kind {
-                    // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
-                    ExprKind::Method { name, .. } => match CAP_TRY.iter().find(|(_, m, _)| m == name) {
-                        Some((_, _, errs)) => {
-                            let a: Vec<String> = errs.iter().map(|e| self.ty_static(&crate::vm::named(e).clone())).collect();
-                            format!("tunion(vec![{}])", a.join(", "))
-                        }
-                        None => return ("V::Unit".into(), Rt::Dyn),
-                    },
-                    ExprKind::Call { name, .. } => {
-                        let Some(info) = self.env.fns.get(name) else { return ("V::Unit".into(), Rt::Dyn) };
-                        let d = info.decl();
-                        let alts: Vec<TypeExpr> = d.ret.as_ref().map(|r| r.alts().into_iter().cloned().collect()).unwrap_or_default();
-                        if alts.len() < 2 {
-                            return self.ex(x, cx);
-                        }
-                        let rest = TypeExpr::Union(alts[1..].to_vec());
-                        self.ty(&rest, cx)
-                    }
-                    _ => return ("V::Unit".into(), Rt::Dyn),
-                };
+                let rest = self.env.try_rest(x);
+                if rest.is_empty() {
+                    return self.ex(x, cx);
+                }
+                let t = self.ty(&TypeExpr::Union(rest), cx);
                 let c = self.exd(x, cx);
                 let tv = cx.tmp();
                 let r = self.ret_code(cx, tv.clone(), &Rt::Dyn, true);

@@ -1756,23 +1756,11 @@ impl<'a> Vm<'a> {
                 closure(lam, from)
             }
             ExprKind::Try(x) => {
-                let t = match &x.kind {
-                    // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
-                    ExprKind::Method { name, .. } => match CAP_TRY.iter().find(|(_, m, _)| m == name) {
-                        Some((_, _, errs)) => Box::leak(Box::new(TypeExpr::Union(errs.iter().map(|e| named(e).clone()).collect()))),
-                        None => return konst(Kt::Dyn, V::Unit),
-                    },
-                    ExprKind::Call { name, .. } => {
-                        let Some(info) = self.env.fns.get(name) else { return konst(Kt::Dyn, V::Unit) };
-                        let alts: Vec<TypeExpr> =
-                            info.decl().ret.as_ref().map(|r| r.alts().into_iter().cloned().collect()).unwrap_or_default();
-                        if alts.len() < 2 {
-                            return self.ex(x, cx);
-                        }
-                        Box::leak(Box::new(TypeExpr::Union(alts[1..].to_vec())))
-                    }
-                    _ => return konst(Kt::Dyn, V::Unit),
-                };
+                let rest = self.env.try_rest(x);
+                if rest.is_empty() {
+                    return self.ex(x, cx);
+                }
+                let t = Box::leak(Box::new(TypeExpr::Union(rest)));
                 let c = into_v(self.ex(x, cx));
                 let t = self.is_test(t, cx);
                 cx.ret = Kt::Dyn;

@@ -151,7 +151,7 @@ pct = input as Percent or
   return InvalidDiscount
 ```
 
-`or` jest wolne, bo w warunkach logicznych używamy `&&` i `||`. `or` nie zastępuje `||`: stoi tylko po `as`. Wartość domyślna po `or` to całe wyrażenie, więc `ok = input as Flag or n > 0` znaczy `input as Flag or (n > 0)`.
+`or` jest wolne, bo w warunkach logicznych używamy `&&` i `||`. `or` nie zastępuje `||`: stoi tylko po `as`. Po `or` stoi jedna wartość, a działanie wymaga nawiasu, żeby było widać, co do czego należy: `(get(m, k) as Int or 0) + 1` albo `get(m, k) as Int or (0 + 1)`. Bez nawiasu `sowa check` zgłasza błąd i podaje oba zapisy.
 
 Zamiast `as ... or` można też użyć zwykłego `if` z `is`:
 
@@ -183,10 +183,11 @@ fn vat(net: Money) -> Money
 Reguły:
 
 - **`Money` i `Float` się nie mieszają.** `price * rate` z `rate: Float` to błąd kompilacji, bo `Float` zaokrągla i kwota mogłaby po cichu zgubić grosz. Zamienia się jawnie: `to_money(rate, 2)` podaje liczbę miejsc, a `to_float(price)` porzuca dokładność.
-- **`Int` pasuje tam, gdzie `Float` albo `Money`.** `price * 2` i `Stats(low: 10, …)` nie wymagają zamiany. Zmienna `var` typu `Float` nie przyjmuje jednak wartości `Int`: trzeba napisać `to_float(n)`. W liście z liczbą z kropką każdy literał jest `Float` (`[3, 0.5]`), a zmienną `Int` zamienia się w niej jawnie: `[to_float(n), 0.5]`.
+- **`Int` pasuje tam, gdzie `Float` albo `Money`.** `price * 2` i `Stats(low: 10, …)` nie wymagają zamiany.
+- **Do zmiennej, listy i słownika z `Float` `Int` wchodzi tylko przez `to_float(n)`.** Pisze się `x = to_float(n)`, `[to_float(n), 0.5]`, `xs + [to_float(n)]` i `put(m, k, to_float(n))`. Inaczej liczba zostałaby `Int` i dzielenie jej przez `Int` ucinałoby ułamek, więc `sowa check` zgłasza błąd. Literał jest od razu `Float`: `[3, 0.5]` to `[3.0, 0.5]`. Lista, która ma trzymać oba typy, mówi to w typie: `List<Num>`, gdzie `type Num = Int | Float`.
 - **Nie ma `NaN` ani nieskończoności.** Dzielenie przez zero i wynik poza zakresem to błąd programu, tak jak przy `Int`.
 - **`to_string` nie używa wykładnika** i daje najkrótszy zapis: `3.0` to `3`, a `0.1 + 0.2` w `Float` to `0.30000000000000004`. Do podanej liczby miejsc zaokrągla `round(x, 2)`, połówki od zera.
-- **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`.
+- **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`, więc `n = try parse_int(text)` przekazuje błąd wyżej (zob. [Błędy](#błędy)).
 
 ### Słowniki: `Map<K, V>`
 
@@ -523,7 +524,7 @@ type PaymentError = CardDeclined | NoFunds | Timeout
 fn charge(card: Card, amount: Price, bank: Http) -> Receipt | PaymentError
 ```
 
-- `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca.
+- `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca. Działa tak samo przed funkcją z programu, metodą uprawnienia i funkcją wbudowaną: `parse_int`, `parse_float`, `parse_money`, `get` i `to_text`.
 - `match` obsługuje błąd na miejscu. Kompilator pilnuje, żeby żaden przypadek nie został pominięty. Po dodaniu nowego wariantu każdy niepełny `match` przestaje się kompilować.
 
 ```
@@ -532,6 +533,16 @@ match charge(user.card, amount)
   CardDeclined => return Declined
   NoFunds      => return Declined
   Timeout      => return retry_later()
+```
+
+W lambdzie `map`, `filter`, `sort_by` i `group_by` `try` to błąd kompilacji, bo lambda nie może zakończyć funkcji. Pisze się wtedy pętlę:
+
+```
+fn numbers(texts: List<String>) -> List<Int> | NotANumber
+  var out = []
+  for t in texts
+    out = out + [try parse_int(t)]
+  return out
 ```
 
 ### Dokumentacja: `desc`, `doc`, `why`, `example`, `property`

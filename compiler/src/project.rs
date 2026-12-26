@@ -94,7 +94,7 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
             let module = rel(&root.join(dir), &p).trim_end_matches(".sowa").to_string();
             match fs::read_to_string(&p) {
                 Ok(src) => {
-                    floats |= src.contains("Float");
+                    floats |= has_float(&src);
                     match parse_file(&src, &r, &module, is_impl) {
                         Ok(f) => files.push(f),
                         Err(d) => diags.push(d),
@@ -114,6 +114,7 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
         let mut md = read_md(&rel(&docs_root, &p), &src);
         let path = format!("{}/{}", docs_dir, md.rel);
         md.stmts = md.blocks.iter().map(|(line, code)| parse_block_src(code, &path, *line)).collect();
+        floats |= md.blocks.iter().any(|(_, code)| has_float(code));
         docs.push(md);
     }
 
@@ -168,6 +169,11 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
 fn each_expr_all(p: &mut Project, g: &mut dyn FnMut(&mut Expr)) {
     p.files.iter_mut().for_each(|f| each_expr_file(f, g));
     p.docs.iter_mut().flat_map(|m| m.stmts.iter_mut().flatten()).for_each(|b| each_expr(b, g));
+}
+
+// Float poza literałem z kropką bierze się z typu albo z to_float, parse_float i sqrt.
+fn has_float(src: &str) -> bool {
+    ["Float", "to_float", "parse_float", "sqrt"].iter().any(|w| src.contains(w))
 }
 
 // `0.5` to Float, chyba że typ obok wymaga Money (check::money_literals). `1` w miejscu na Float też.

@@ -220,10 +220,10 @@ type Punkt
 
 fn na_granicach(n: Int) -> String
   p = Punkt(w: n)
-  lista = [1.0] + [n]
-  m = put(put(empty_map(), "a", 0.5), "a", n)
+  lista = [1.0] + [to_float(n)]
+  m = put(put(empty_map(), "a", 0.5), "a", to_float(n))
   v = get(m, "a") as Float or 0.0
-  h = put(put(empty_map(), "a", 0.5), "b", n)
+  h = put(put(empty_map(), "a", 0.5), "b", to_float(n))
   var s = 0.0
   for y in values(h)
     s = s + y / 2
@@ -424,3 +424,39 @@ fn obce() -> String
   c = b with m: put(a.m, "c", len(a.m))
   d = b with m: put(c.m, "d", (get(c.m, "k") as Int or 0) + len(c.m))
   return to_string(d)
+
+fn kolejna(tekst: String) -> Int | NotANumber
+  n = try parse_int(tekst)
+  return n + 1
+
+fn maly(tekst: String) -> Maly | NotANumber | ZaDuzy
+  return try parse_int(tekst) as Maly or ZaDuzy
+
+fn dwa_razy(tekst: String) -> Money | NotANumber
+  return try parse_money(tekst) + try parse_money(tekst)
+
+fn polowa(tekst: String) -> Float | NotANumber
+  return try parse_float(tekst) / 2
+
+fn okrzyk(b: Bytes) -> String | NotText
+  return try to_text(b) + "!"
+
+fn dwa_z_klucza(m: Map<String, Int>, k: String) -> Int | NoKey
+  return 2 * try get(m, k)
+
+fn id_z_klucza(m: Map<String, Id>, k: String) -> String | NoKey
+  match try get(m, k)
+    Int n => return "liczba " + to_string(n)
+    String s => return "napis " + s
+
+fn suma_liczb(teksty: List<String>) -> Int | NotANumber
+  var suma = 0
+  for t in teksty
+    suma = suma + try parse_int(t)
+  return suma
+
+fn wiersz(linia: String) -> Wiersz | NotANumber | BezZnaku
+  czesci = split(linia, "=")
+  if len(czesci) != 2
+    return BezZnaku
+  return Wiersz(nazwa: at(czesci, 0), n: try parse_int(at(czesci, 1)))

@@ -1,0 +1,14 @@
+fn tried(text: String, m: Map<String, Int>) -> Int | NotANumber | NoKey
+  example tried("2", put(empty_map(), "2", 5)) == 7
+  example tried("x", empty_map()) == NotANumber
+  example tried("3", empty_map()) == NoKey
+  example
+    n = try parse_int("x")
+    n == 1
+  example
+    m = put(empty_map(), "a", 7)
+    try get(m, "b") == 7
+
+fn in_transaction(text: String, db: Db) -> Int | NotANumber | DbError
+  example in_transaction("41", db) == 42
+  example in_transaction("x", db) == NotANumber
