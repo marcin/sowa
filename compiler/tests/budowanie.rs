@@ -49,7 +49,7 @@ fn output(dir: &Path) -> String {
 
 fn runtime_libs(dir: &Path) -> Vec<String> {
     let names = std::fs::read_dir(dir.join(".sowa")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
-    names.filter(|n| n.ends_with(".rlib")).collect()
+    names.filter(|n| n.starts_with("rt-")).collect()
 }
 
 // Skrypt w miejscu rustc. `$R` to prawdziwy rustc.

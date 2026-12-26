@@ -21,6 +21,7 @@ mod parser;
 mod project;
 mod prove;
 mod review;
+mod rtlib;
 mod runtime;
 mod rust;
 mod sign;
