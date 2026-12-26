@@ -233,3 +233,6 @@ fn by_mark(m: Map<Mark, Int>, k: Mark) -> Int(has_key(m, k) && get(m, k) != 7)
 
 fn by_list(m: Map<Int, List<Int>>, k: Int, xs: List<Int>) -> Int(get(m, k) == xs && contains(xs, α))
   return at(xs, 0) + 1
+
+fn first_seen(xs: List<Int>) -> List<Int>
+  return keys(group_by(xs, x => x % 10))
