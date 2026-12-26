@@ -6439,6 +6439,61 @@ pub fn srange(xs: &Strs, i: &mut i64, end: i64) -> Result<Strs, Ctl> {
         Strs::L(v) => Strs::of(v[a..b].to_vec()),
     })
 }
+// `while i < end` z ciałem `out = out + at(xs, i)`. Pusty out to po prostu wycinek.
+pub fn scut(out: Str, xs: &Strs, i: &mut i64, end: i64) -> Result<Str, Ctl> {
+    match xs {
+        Strs::A(t) if !out.is_empty() && *i >= 0 && *i < end && end as usize <= t.len() => {
+            let from = std::mem::replace(i, end) as usize;
+            Ok(sadd(out, &[&t[from..end as usize]]))
+        }
+        _ => {
+            let x = srange(xs, i, end)?.text();
+            Ok(if out.is_empty() { x } else { sadd(out, &[&x]) })
+        }
+    }
+}
+// `while i < len(xs) && f(at(xs, i))` z ciałem `i = i + 1`: numer pierwszego elementu, dla którego f daje false.
+#[inline]
+pub fn skip_(xs: &Strs, mut i: i64, mut f: impl FnMut(Str) -> Result<bool, Ctl>) -> Result<i64, Ctl> {
+    if let (Strs::A(t), 0..) = (xs, i) {
+        for b in t.as_bytes().get(i as usize..).unwrap_or(&[]) {
+            if !f(Str::byte(*b))? {
+                break;
+            }
+            i += 1;
+        }
+        return Ok(i);
+    }
+    while i < xs.len() as i64 && f(sat_other(xs, i)?)? {
+        i += 1;
+    }
+    Ok(i)
+}
+// To samo dla f, które zależy tylko od znaku: wyniki dla znaków ASCII są zapamiętane (0 to jeszcze nieznany).
+pub type Table = [core::sync::atomic::AtomicU8; 128];
+pub const fn table() -> Table {
+    [const { core::sync::atomic::AtomicU8::new(0) }; 128]
+}
+pub fn skip_ascii(xs: &Strs, i: i64, known: &Table, f: fn(Str) -> Result<bool, Ctl>) -> Result<i64, Ctl> {
+    use core::sync::atomic::Ordering::Relaxed;
+    let (Strs::A(t), 0..) = (xs, i) else { return skip_(xs, i, f) };
+    let mut rest = t.as_bytes().get(i as usize..).unwrap_or(&[]).iter();
+    while let Some(b) = rest.next() {
+        let k = &known[*b as usize];
+        let yes = match k.load(Relaxed) {
+            0 => {
+                let yes = f(Str::byte(*b))?;
+                k.store(1 + yes as u8, Relaxed);
+                yes
+            }
+            x => x == 2,
+        };
+        if !yes {
+            return Ok(t.len() as i64 - rest.len() as i64 - 1);
+        }
+    }
+    Ok(i.max(t.len() as i64))
+}
 // Czy lista ma taki napis.
 pub fn shas(xs: &Strs, x: &str) -> bool {
     match xs {
@@ -6501,16 +6556,40 @@ fn join_n<'a>(xs: impl Iterator<Item = &'a str>, sep: &str, n: usize) -> Str {
         Str::heap(b, 0, n)
     }
 }
+// Same znaki ASCII. Kawałki po 32 bajty rustc zamienia na działania na wektorach.
+fn ascii(h: &[u8]) -> bool {
+    let all = |c: &[u8]| c.iter().fold(0, |x, y| x | y) < 128;
+    let mut c = h.chunks_exact(32);
+    c.all(|c| all(&c[..32])) && all(c.remainder())
+}
+// Najniższy ustawiony bit wskazuje pierwszy bajt w równy x; 0, gdy takiego nie ma.
+#[inline(always)]
+fn hit(w: u64, x: u8) -> u64 {
+    const L: u64 = 0x0101_0101_0101_0101;
+    const H: u64 = 0x8080_8080_8080_8080;
+    let w = w ^ (x as u64 * L);
+    w.wrapping_sub(L) & !w & H
+}
+// contains(t, x) dla jednego znaku ASCII innego niż \0, bo zerami są dopełnione krótkie teksty.
+#[inline]
+pub fn has_byte(t: &Str, x: u8) -> bool {
+    if t.t as u8 >= 16 {
+        return has_byte_long(t.as_str().as_bytes(), x);
+    }
+    let [a, b] = t.key();
+    // Najwyższy bajt b to długość, a nie znak.
+    hit(a, x) | hit(b | 0xff << 56, x) != 0
+}
+#[inline(never)]
+fn has_byte_long(h: &[u8], x: u8) -> bool {
+    let has = |c: &[u8]| c.iter().fold(false, |y, z| y | (*z == x));
+    let mut c = h.chunks_exact(32);
+    c.any(|c| has(&c[..32])) || has(c.remainder())
+}
 // Pierwszy bajt x w h od pozycji i albo h.len(), po 16 bajtów naraz.
 #[inline]
 pub fn find_byte(h: &[u8], mut i: usize, x: u8) -> usize {
-    const L: u64 = 0x0101_0101_0101_0101;
-    const H: u64 = 0x8080_8080_8080_8080;
-    // Najniższy ustawiony bit wskazuje pierwszy bajt równy x.
-    let hit = |i: usize| {
-        let w = u64::from_le_bytes(h[i..i + 8].try_into().unwrap()) ^ (x as u64 * L);
-        w.wrapping_sub(L) & !w & H
-    };
+    let hit = |i: usize| hit(u64::from_le_bytes(h[i..i + 8].try_into().unwrap()), x);
     while i + 16 <= h.len() {
         let (a, b) = (hit(i), hit(i + 8));
         if a | b != 0 {
@@ -6602,7 +6681,7 @@ pub fn split_(t: &Str, p: &str) -> Strs {
     Strs::P(Rc::new(Parts { t: t.clone(), gap: p.len(), pos }))
 }
 pub fn chars_(t: &Str) -> Strs {
-    if t.is_ascii() {
+    if ascii(t.as_bytes()) {
         return Strs::A(t.clone());
     }
     let (b, n) = (t.as_bytes(), t.len());

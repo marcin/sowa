@@ -138,3 +138,87 @@ fn grown(text: String, count: Int(α >= 0 && α <= 50)) -> List<String>
   more = more + ";" + text
   pile = pile with text: pile.text + "!"
   return [dot, kept, more, pile.text]
+
+// Przeskakiwanie znaków: warunek z samego znaku, z funkcji, z literałem po obu stronach.
+fn skipped(text: String, start: Int) -> List<Int>
+  cells = chars(text)
+  var a = start
+  while a < len(cells) && is_letter(at(cells, a))
+    a = a + 1
+  var b = start
+  while b < len(cells) && not contains(" \n", at(cells, b))
+    b = b + 1
+  var c = start
+  while c < len(cells) && contains("żółw", at(cells, c))
+    c = c + 1
+  var d = start
+  while d < len(cells) && at(cells, d) > "z"
+    d = d + 1
+  var e = start
+  while e < len(cells) && "," != at(cells, e)
+    e = e + 1
+  var f = start
+  while f < len(cells) && len(at(cells, f)) == 1
+    f = f + 1
+  return [a, b, c, d, e, f]
+
+fn is_letter(c: String) -> Bool
+  return c >= "a" && c <= "z"
+
+fn skipped_words(words: List<String>, start: Int) -> List<Int>
+  var a = start
+  while a < len(words) && len(at(words, a)) < 4
+    a = a + 1
+  var b = start
+  while b < len(words) && at(words, b) != "x"
+    b = b + 1
+  return [a, b]
+
+fn skipped_parts(text: String) -> List<Int>
+  parts = split(text, ",")
+  var a = 0
+  while a < len(parts) && at(parts, a) != ""
+    a = a + 1
+  var b = 0
+  while b < len(parts) && len(at(parts, b)) < 2
+    b = b + 1
+  return [a, b]
+
+// Warunek zależy też od innych zmiennych.
+fn skipped_until(text: String, stop: String, most: Int) -> Int
+  cells = chars(text)
+  var i = 0
+  while i < len(cells) && at(cells, i) != stop && i < most
+    i = i + 1
+  return i
+
+// Dzielenie przez zero w warunku to błąd.
+fn broken_skip(text: String) -> Int
+  cells = chars(text)
+  var i = 0
+  while i < len(cells) && 9 / number_or(at(cells, i)) > 0
+    i = i + 1
+  return i
+
+fn one_sign(text: String) -> List<Bool>
+  return [contains(text, "|"), contains(text, "\t"), contains(text, "\n"), contains(text, "~")]
+
+// Wycinek doklejony do pustego i do niepustego napisu.
+fn pasted(text: String, from: Int, to: Int) -> List<String>
+  cells = chars(text)
+  var plain = ""
+  var i = from
+  while i < to
+    plain = plain + at(cells, i)
+    i = i + 1
+  var marked = "= "
+  var j = from
+  while j < to
+    marked = marked + at(cells, j)
+    j = j + 1
+  var twice = plain
+  var k = from
+  while k < to
+    twice = twice + at(cells, k)
+    k = k + 1
+  return [plain, marked, twice]

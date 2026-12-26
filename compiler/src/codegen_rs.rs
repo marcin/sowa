@@ -382,6 +382,8 @@ pub struct Gen<'a> {
     pub mutants: Vec<Mutant>,
     mut_on: bool,
     fakes: HashSet<String>,
+    // at(xs, i) w warunku pętli skip_loop (moves::key) i zmienna, w której jest ten element.
+    item: Option<(usize, String)>,
 }
 
 pub struct Mutant {
@@ -554,6 +556,47 @@ fn steady(e: &Expr, not: &[&String], env: &Env) -> bool {
     }
 }
 
+// Nazwy czytane w wyrażeniu. false, gdy ma ono w sobie coś poza działaniami, polami i wywołaniami.
+fn reads<'a>(e: &'a Expr, out: &mut Vec<&'a str>) -> bool {
+    match &e.kind {
+        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) => true,
+        ExprKind::Ident(x) => {
+            out.push(x);
+            true
+        }
+        ExprKind::List(xs) => xs.iter().all(|x| reads(x, out)),
+        ExprKind::Call { args, .. } => args.iter().all(|a| reads(&a.value, out)),
+        ExprKind::Field { obj, .. } => reads(obj, out),
+        ExprKind::Bin { l, r, .. } => reads(l, out) && reads(r, out),
+        ExprKind::Not(x) | ExprKind::Neg(x) => reads(x, out),
+        _ => false,
+    }
+}
+
+// at(xs, i), które wyrażenie liczy zawsze i przed wszystkim, co może się nie udać.
+fn first_at<'a>(e: &'a Expr, xs: &str, i: &str) -> Option<&'a Expr> {
+    let easy = |e: &Expr| matches!(e.kind, ExprKind::Ident(_) | ExprKind::Str(_) | ExprKind::Int(_));
+    match &e.kind {
+        ExprKind::Call { args, .. } if args.iter().any(|a| a.name.is_some()) => None,
+        ExprKind::Call { name, args } if name == "at" => match &args[..] {
+            [a, b] => match (&a.value.kind, &b.value.kind) {
+                (ExprKind::Ident(a), ExprKind::Ident(b)) if a == xs && b == i => Some(e),
+                _ => None,
+            },
+            _ => None,
+        },
+        ExprKind::Call { name, args } => match &args[..] {
+            [a, b] if name == "contains" && easy(&a.value) => first_at(&b.value, xs, i),
+            [a, ..] => first_at(&a.value, xs, i),
+            _ => None,
+        },
+        ExprKind::Bin { op, l, r } if easy(l) && !matches!(*op, "&&" | "||") => first_at(r, xs, i),
+        ExprKind::Bin { l, .. } => first_at(l, xs, i),
+        ExprKind::Not(x) => first_at(x, xs, i),
+        _ => None,
+    }
+}
+
 // Warunek typu, który zależy tylko od sprawdzanej wartości i funkcji wbudowanych.
 fn simple(e: &Expr, param: &str) -> bool {
     match &e.kind {
@@ -590,6 +633,7 @@ impl<'a> Gen<'a> {
             mutate: None,
             mutants: vec![],
             mut_on: false,
+            item: None,
             fakes: HashSet::new(),
         }
     }
@@ -1489,8 +1533,8 @@ impl<'a> Gen<'a> {
                 writeln!(out, "{}}}", pad).unwrap();
             }
             Stmt::While { cond, body, .. } => {
-                if let Some(copy) = self.copy_loop(cond, body, cx) {
-                    writeln!(out, "{}{}", pad, copy).unwrap();
+                if let Some(code) = self.copy_loop(cond, body, cx).or_else(|| self.skip_loop(cond, body, cx)) {
+                    writeln!(out, "{}{}", pad, code).unwrap();
                     return;
                 }
                 let (c, ct) = self.ex(cond, cx);
@@ -1678,7 +1722,44 @@ impl<'a> Gen<'a> {
         Some(if list {
             format!("{o} = sapp({o}, srange({}, &mut {}, {})?);", from, v(i), e, o = v(out))
         } else {
-            format!("{o} = sadd({o}, &[&srange({}, &mut {}, {})?.text()]);", from, v(i), e, o = v(out))
+            format!("{o} = scut({o}, {}, &mut {}, {})?;", from, v(i), e, o = v(out))
+        })
+    }
+
+    // `while i < len(xs) && warunek` z samym `i = i + 1`, gdy warunek czyta i tylko w at(xs, i): pętla po
+    // elementach listy napisów.
+    fn skip_loop(&mut self, cond: &Expr, body: &[Stmt], cx: &mut Cx) -> Option<String> {
+        let ExprKind::Bin { op: "&&", l: more, r: test } = &cond.kind else { return None };
+        let ExprKind::Bin { op: "<", l: i, r: end } = &more.kind else { return None };
+        let (ExprKind::Ident(i), ExprKind::Call { name: len, args }) = (&i.kind, &end.kind) else { return None };
+        let ([Stmt::Set { name: next, is_var: false, expr: step, .. }], [xs]) = (body, &args[..]) else { return None };
+        let ExprKind::Bin { op: "+", l, r } = &step.kind else { return None };
+        let is_i = |e: &Expr| matches!(&e.kind, ExprKind::Ident(x) if x == i);
+        if self.mut_on || next != i || !is_i(l) || !matches!(r.kind, ExprKind::Int(1)) || len != "len" || xs.name.is_some() {
+            return None;
+        }
+        let ExprKind::Ident(list) = &xs.value.kind else { return None };
+        if ["len", "at", "contains"].iter().any(|f| self.env.fns.contains_key(*f)) || cx.get(list)?.0 != Rt::List(Box::new(Rt::Str)) {
+            return None;
+        }
+        let ik = cx.get(i).filter(|(t, k)| *t == Rt::Int && *k != REF)?.1;
+        let item = first_at(test, list, i)?;
+        let mut names = vec![];
+        if !reads(test, &mut names) || names.iter().filter(|n| **n == i).count() != 1 {
+            return None;
+        }
+        let from = by_ref(&self.ex(&xs.value, cx).0);
+        let t = cx.tmp();
+        self.item = Some((key(item), t.clone()));
+        let (c, ct) = self.ex(test, cx);
+        self.item = None;
+        cx.used(i);
+        cx.observe(ik, &Rt::Int);
+        let test = format!("|{t}: Str| Ok({})", bool_code(c, &ct));
+        // Bez innych zmiennych wynik zależy tylko od znaku, więc dla znaków ASCII można go zapamiętać.
+        Some(match &names[..] {
+            [_, _] => format!("{{ static T: Table = table(); {i} = skip_ascii({from}, {i}, &T, {test})?; }}", i = v(i)),
+            _ => format!("{i} = skip_({from}, {i}, {test})?;", i = v(i)),
         })
     }
 
@@ -1791,6 +1872,9 @@ impl<'a> Gen<'a> {
     }
 
     fn ex(&mut self, e: &Expr, cx: &mut Cx) -> (String, Rt) {
+        if let Some((_, c)) = self.item.as_ref().filter(|(k, _)| *k == key(e)) {
+            return (c.clone(), Rt::Str);
+        }
         if fusable(e) {
             let tmp = cx.tmp;
             let b = cx.tmp();
@@ -3000,7 +3084,12 @@ impl<'a> Gen<'a> {
                     ("floor", [Rt::Float]) => Some((format!("ffloor({})?", c(0)), Rt::Int)),
                     ("abs", [Rt::Float | Rt::Int]) => Some((format!("({}).abs()", c(0)), tys[0].clone())),
                     ("round", [Rt::Float, Rt::Int]) => Some((format!("from_v::<f64>(fround({}, {})?)?", c(0), c(1)), Rt::Float)),
-                    ("contains", [Rt::Str, Rt::Str]) => Some((format!("str_contains({}, {})", s(0), s(1)), Rt::Bool)),
+                    ("contains", [Rt::Str, Rt::Str]) => Some(match &items[1].kind {
+                        ExprKind::Str(x) if x.len() == 1 && x != "\0" => {
+                            (format!("has_byte({}, {})", by_ref(&c(0)), x.as_bytes()[0]), Rt::Bool)
+                        }
+                        _ => (format!("str_contains({}, {})", s(0), s(1)), Rt::Bool),
+                    }),
                     ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
                     ("trim", [Rt::Str]) => Some((format!("trim_({})", by_ref(&c(0))), Rt::Str)),
                     ("split", [Rt::Str, Rt::Str]) => {

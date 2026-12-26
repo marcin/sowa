@@ -102,3 +102,57 @@ fn grown(text: String, count: Int(α >= 0 && α <= 50)) -> List<String>
   example grown("ab", 3) == ["ab.", "ab,ab,ab", "ab,ab,ab;ab", "ab,ab,ab!"]
   example grown("tekst dłuższy niż piętnaście bajtów", 1) == ["tekst dłuższy niż piętnaście bajtów.", "tekst dłuższy niż piętnaście bajtów", "tekst dłuższy niż piętnaście bajtów;tekst dłuższy niż piętnaście bajtów", "tekst dłuższy niż piętnaście bajtów!"]
   property len(at(grown(text, count + 1), 1)) == (count + 1) * len(text) + count
+
+fn skipped(text: String, start: Int) -> List<Int>
+  example skipped("ab1, ż x", 0) == [2, 4, 0, 0, 3, 8]
+  example skipped("żółw12", 1) == [1, 6, 4, 3, 6, 6]
+  example skipped("abc", 3) == [3, 3, 3, 3, 3, 3]
+  example skipped("abc", 5) == [5, 5, 5, 5, 5, 5]
+  example skipped("", 0) == [0, 0, 0, 0, 0, 0]
+  example skipped("żó", 7) == [7, 7, 7, 7, 7, 7]
+  example skipped("ab", 0 - 1) == []
+  example skipped("żó", 0 - 1) == []
+
+fn skipped_words(words: List<String>, start: Int) -> List<Int>
+  example skipped_words(["ala", "ma", "długiego kota z ogonem"], 0) == [2, 3]
+  example skipped_words(["", "", "x"], 0) == [3, 2]
+  example skipped_words([], 0) == [0, 0]
+  example skipped_words(["a"], 0 - 3) == []
+
+fn skipped_parts(text: String) -> List<Int>
+  example skipped_parts("a,b,,c") == [2, 4]
+  example skipped_parts("długi kawałek tekstu,b") == [2, 0]
+  example skipped_parts("") == [0, 1]
+
+fn skipped_until(text: String, stop: String, most: Int) -> Int
+  example skipped_until("abcabc", "c", 9) == 2
+  example skipped_until("abcabc", "a", 9) == 0
+  example skipped_until("aaaa", "b", 2) == 2
+  example skipped_until("żżżc", "c", 9) == 3
+
+fn broken_skip(text: String) -> Int
+  example broken_skip("33") == 2
+  example broken_skip("3a") == 1
+  example broken_skip("30") == 0
+
+fn one_sign(text: String) -> List<Bool>
+  example one_sign("") == [false, false, false, false]
+  example one_sign("a|b") == [true, false, false, false]
+  example one_sign("aaaaaaaaa") == [false, false, false, false]
+  example one_sign("aaaaaaaaaa") == [false, false, false, false]
+  example one_sign("ab\tcdefgh") == [false, true, false, false]
+  example one_sign("abcdefghijklmn|") == [true, false, false, false]
+  example one_sign("abcdefgh\n") == [false, false, true, false]
+  example one_sign("dłuższy tekst z tabulatorem\t") == [false, true, false, false]
+  example one_sign("dłuższy tekst, w którym kreska | stoi za trzydziestym drugim bajtem") == [true, false, false, false]
+  example one_sign("dłuższy tekst bez żadnego z tych czterech znaków, ale z ogonkami") == [false, false, false, false]
+  example one_sign("żó~") == [false, false, false, true]
+
+fn pasted(text: String, from: Int, to: Int) -> List<String>
+  example pasted("abcdef", 1, 3) == ["bc", "= bc", "bcbc"]
+  example pasted("zażółć gęślą jaźń", 2, 12) == ["żółć gęślą", "= żółć gęślą", "żółć gęślążółć gęślą"]
+  example pasted("abc", 2, 2) == ["", "= ", ""]
+  example pasted("abc", 3, 1) == ["", "= ", ""]
+  example pasted("dwadzieścia i więcej znaków w jednym napisie", 3, 40) == ["dzieścia i więcej znaków w jednym nap", "= dzieścia i więcej znaków w jednym nap", "dzieścia i więcej znaków w jednym napdzieścia i więcej znaków w jednym nap"]
+  example pasted("abc", 1, 9) == []
+  example pasted("abc", 0 - 1, 2) == []
