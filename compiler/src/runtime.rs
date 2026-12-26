@@ -370,6 +370,13 @@ impl Str {
         let t = self.t as usize;
         if t < 16 { (self as *const Str as *const u8, t) } else { (self.p, self.n as usize) }
     }
+    // Bajty tekstu, który leży poza wartością. Sama wartość może wtedy zostać w rejestrach.
+    #[inline(always)]
+    fn outer(&self) -> &[u8] {
+        debug_assert!(self.t as u8 >= 16);
+        // SAFETY: jak w as_str.
+        unsafe { std::slice::from_raw_parts(self.p, self.n as usize) }
+    }
     #[inline(always)]
     pub fn as_str(&self) -> &str {
         let (p, n) = self.raw();
@@ -446,7 +453,7 @@ impl PartialEq for Str {
     #[inline(always)]
     fn eq(&self, o: &Str) -> bool {
         let (a, b) = (self.key(), o.key());
-        a == b || (a[1] >> 60) & (b[1] >> 60) & 1 == 1 && self.as_str() == o.as_str()
+        a == b || (a[1] >> 60) & (b[1] >> 60) & 1 == 1 && self.outer() == o.outer()
     }
 }
 impl Eq for Str {}
@@ -460,7 +467,7 @@ impl Ord for Str {
     #[inline]
     fn cmp(&self, o: &Str) -> std::cmp::Ordering {
         let (a, b) = (self.ord(), o.ord());
-        if a != b { a.cmp(&b) } else { self.as_str().cmp(o.as_str()) }
+        if a != b || (self.t as u8) < 16 { a.cmp(&b) } else { self.outer().cmp(o.outer()) }
     }
 }
 impl From<&str> for Str {
@@ -575,7 +582,21 @@ pub fn sone(a: Str, b: &Str) -> Str {
     if m < 16 { sshort(a, b.key()) } else { slong(a, b) }
 }
 #[inline(never)]
-fn slong(a: Str, b: &Str) -> Str {
+fn slong(mut a: Str, b: &Str) -> Str {
+    if a.t == Tag::Buf {
+        let (p, m) = (b.p, b.n as usize);
+        // SAFETY: b ma co najmniej 16 bajtów poza wartością, a za końcem zajętej części bufora nikt nie czyta.
+        unsafe {
+            let w = a.buf();
+            let end = a.at() + a.len();
+            if end == (*w).used.get() as usize && end + m <= (*w).cap as usize {
+                put(Buf::data(w).add(end), p, m);
+                (*w).used.set((end + m) as u32);
+                a.n += m as u32;
+                return a;
+            }
+        }
+    }
     sadd(a, &[b])
 }
 // Krótki tekst (jego key()) na koniec bufora z miejscem na 16 bajtów: jeden zapis.
@@ -6329,6 +6350,7 @@ impl Strs {
         (0..self.len()).map(|i| self.peek(i))
     }
     // join(xs, "").
+    #[inline]
     pub fn text(self) -> Str {
         match self {
             Strs::A(t) => t,
@@ -6434,9 +6456,13 @@ pub fn spush(xs: Strs, x: Str) -> Strs {
 pub fn sext(xs: Strs, more: Vec<Str>) -> Strs {
     more.into_iter().fold(xs, spush)
 }
+#[inline]
 pub fn sapp(a: Strs, b: Strs) -> Strs {
+    if a.is_empty() { b } else { sapp_long(a, b) }
+}
+#[inline(never)]
+fn sapp_long(a: Strs, b: Strs) -> Strs {
     match (a, b) {
-        (a, b) if a.is_empty() => b,
         (a, b) if b.is_empty() => a,
         (Strs::A(a), Strs::A(b)) => Strs::A(sadd(a, &[&b])),
         (a, b) => {
@@ -6472,7 +6498,17 @@ pub fn sfilter<F: FnMut(&Str) -> Result<bool, Ctl>>(xs: Strs, mut f: F) -> Resul
 }
 // Pętla `while i < end`, która bierze po kolei at(xs, i): te elementy jako lista, bez kopiowania tekstu.
 // Błąd ten sam: pierwszy indeks poza listą.
+#[inline]
 pub fn srange(xs: &Strs, i: &mut i64, end: i64) -> Result<Strs, Ctl> {
+    match xs {
+        Strs::A(t) if *i >= 0 && *i < end && end as usize <= t.len() => {
+            Ok(Strs::A(t.cut(std::mem::replace(i, end) as usize, end as usize)))
+        }
+        _ => srange_other(xs, i, end),
+    }
+}
+#[inline(never)]
+fn srange_other(xs: &Strs, i: &mut i64, end: i64) -> Result<Strs, Ctl> {
     if *i >= end {
         return Ok(Strs::E);
     }

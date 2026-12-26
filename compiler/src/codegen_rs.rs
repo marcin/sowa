@@ -3092,6 +3092,13 @@ impl<'a> Gen<'a> {
                     ("has_key", [m, k]) if m.dynamic() => {
                         Some((format!("map_has({}, &{})?", by_ref(&c(0)), coerce(c(1), k, &Rt::Dyn)), Rt::Bool))
                     }
+                    ("join", [Rt::List(t), Rt::Str])
+                        if **t == Rt::Str
+                            && matches!(&items[1].kind, ExprKind::Str(s) if s.is_empty())
+                            && (!c(0).starts_with("(*") || c(0).ends_with(".clone()")) =>
+                    {
+                        Some((format!("Strs::text({})", c(0)), Rt::Str))
+                    }
                     ("join", [Rt::List(t), Rt::Str]) if **t == Rt::Str => {
                         Some((format!("join_({}, {})", by_ref(&c(0)), s(1)), Rt::Str))
                     }
