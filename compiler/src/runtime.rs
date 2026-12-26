@@ -1139,6 +1139,18 @@ pub fn field(o: V, name: &str) -> R {
     field_ref(&o, name)
 }
 
+// Pole, które zaraz dostanie nową wartość (moves::takes): wychodzi z rekordu, gdy nikt inny go nie trzyma.
+pub fn take_field(o: &mut V, name: &str) -> R {
+    if let V::Rec(r) | V::Var(r) = o {
+        if let Some(r) = Rc::get_mut(r) {
+            if let Some((_, v)) = r.f.iter_mut().find(|(n, _)| *n == name) {
+                return Ok(mv(v));
+            }
+        }
+    }
+    field_ref(o, name)
+}
+
 pub fn field_ref(o: &V, name: &str) -> R {
     let got = match o {
         V::Date(y, m, d) => match name {

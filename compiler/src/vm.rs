@@ -18,7 +18,9 @@
 use crate::ast::*;
 use crate::env::*;
 use crate::codegen_rs::Mutant;
-use crate::moves::{Live, Moves, args_order, assigned, block_names, expr_names, key, taken_any, taken_in, type_names};
+use crate::moves::{
+    Live, Moves, args_order, assigned, block_names, call_order, expr_names, key, taken_any, taken_in, takes, type_names,
+};
 use crate::project::Project;
 use crate::runtime::{self as rt, Ctl, Fields, Obj, P, R, Res, Spec, T, Test, V, Wh};
 use crate::toml;
@@ -1666,9 +1668,12 @@ impl<'a> Vm<'a> {
 
     // Lista wartości liczona w kolejności z analizy przeniesień: zmienne na końcu.
     fn items(&mut self, xs: &[&Expr], cx: &mut Cx) -> (Items, Vec<Kt>) {
+        self.items_by(args_order(xs), xs, cx)
+    }
+    fn items_by(&mut self, order: Vec<&Expr>, xs: &[&Expr], cx: &mut Cx) -> (Items, Vec<Kt>) {
         let mut ts = vec![Kt::Dyn; xs.len()];
         let mut v = vec![];
-        for x in args_order(xs) {
+        for x in order {
             let i = xs.iter().position(|y| std::ptr::eq(*y, x)).unwrap();
             let e = self.ex(x, cx);
             ts[i] = e.t.clone();
@@ -1740,6 +1745,15 @@ impl<'a> Vm<'a> {
 
     fn field(&mut self, e: &Expr, obj: &Expr, name: &str, cx: &mut Cx) -> E {
         let mut o = self.ex(obj, cx);
+        if let (K::Var { slot, .. }, true) = (&o.k, takes(e, &self.moves)) {
+            let slot = *slot;
+            let known = if let Kt::Rec(r) = o.t { self.rec_field(r, name) } else { None };
+            let t = known.map_or(Kt::Dyn, |(_, _, te)| self.kt_of(te));
+            if !t.scalar() {
+                let n = self.intern(name);
+                return any(t, Box::new(move |f| Ok(rt::take_field(&mut f[slot], n)?)));
+            }
+        }
         let last = matches!(o.k, K::Var { .. }) && self.moves.contains(&key(e));
         if let Kt::Rec(r) = o.t {
             if let Some((i, n, te)) = self.rec_field(r, name) {
@@ -2283,7 +2297,7 @@ impl<'a> Vm<'a> {
             }
             _ => {}
         }
-        let (args, ts) = self.items(items, cx);
+        let (args, ts) = self.items_by(call_order(name, items), items, cx);
         let t = match name {
             "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" | "to_hex" => Kt::Str,
             "len" | "floor" => Kt::Int,

@@ -1465,13 +1465,24 @@ impl<'a> Gen<'a> {
                         if let Rt::Rec(r) = &rt {
                             if let Some((frt, _)) = self.field_rt(r, name) {
                                 let p = format!("{}.f_{}", v(n), ident(name));
+                                if k != REF && takes(e, &self.moves) {
+                                    match frt {
+                                        Rt::Dyn => return (format!("mv(&mut {})", p), frt),
+                                        Rt::List(_) => return (format!("std::mem::take(&mut {})", p), frt),
+                                        _ => {}
+                                    }
+                                }
                                 // Ostatni odczyt zmiennej wyjmuje pole: lista zostaje z jedną referencją.
                                 let take = frt.copy() || (k != REF && self.moves.contains(&key(e)));
                                 return (if take { p } else { format!("{}.clone()", p) }, frt);
                             }
                         }
                         if rt.dynamic() {
-                            let c = format!("field_ref(&{}, {})?", v(n), q(name));
+                            let c = if k != REF && takes(e, &self.moves) {
+                                format!("take_field(&mut {}, {})?", v(n), q(name))
+                            } else {
+                                format!("field_ref(&{}, {})?", v(n), q(name))
+                            };
                             // Typ pola sprawdziło już tworzenie wartości, więc liczniki i teksty z niej nie zostają V.
                             return match cx.named.get(n).and_then(|t| self.plain_field(t, name)) {
                                 Some(t) => (format!("from_v::<{}>({})?", t.rs(), c), t),
@@ -1919,9 +1930,12 @@ impl<'a> Gen<'a> {
         if !(moved || reorder && items.len() > 1) {
             return (String::new(), items.iter().map(|x| self.ex(x, cx)).collect());
         }
+        self.items_by(args_order(items), items, refs, cx)
+    }
+    fn items_by(&mut self, order: Vec<&Expr>, items: &[&Expr], refs: &[bool], cx: &mut Cx) -> (String, Vec<(String, Rt)>) {
         let mut pre = String::new();
         let mut out = vec![(String::new(), Rt::Dyn); items.len()];
-        for x in args_order(items) {
+        for x in order {
             let i = items.iter().position(|y| std::ptr::eq(*y, x)).unwrap();
             let t = cx.tmp();
             let (c, rt) = self.ex(x, cx);
@@ -2141,7 +2155,11 @@ impl<'a> Gen<'a> {
         }
         if let Some((arity, _)) = builtin_fn(name) {
             let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
-            let (pre, xs) = self.items(&items, false, cx);
+            // put(x.f, k, v) wyjmuje pole dopiero po policzeniu klucza i wartości.
+            let (pre, xs) = match items.first() {
+                Some(x) if takes(x, &self.moves) => self.items_by(call_order(name, &items), &items, &[], cx),
+                _ => self.items(&items, false, cx),
+            };
             if xs.len() == arity {
                 let tys: Vec<&Rt> = xs.iter().map(|(_, t)| t).collect();
                 let c = |k: usize| xs[k].0.clone();
