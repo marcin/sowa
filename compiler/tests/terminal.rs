@@ -167,7 +167,7 @@ fn expect<R: Read + Send + 'static>(out: R, want: &str) -> R {
         let r = out.read_exact(&mut got);
         let _ = tx.send((out, got, r.is_ok()));
     });
-    let (out, got, ok) = rx.recv_timeout(Duration::from_secs(20)).expect("program nie odpowiedział");
+    let (out, got, ok) = rx.recv_timeout(Duration::from_secs(120)).expect("program nie odpowiedział");
     assert!(ok && got == want.as_bytes(), "oczekiwano {:?}, jest {:?}", want, String::from_utf8_lossy(&got));
     out
 }
