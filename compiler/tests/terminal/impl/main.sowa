@@ -21,6 +21,7 @@ fn main(terminal: Terminal, silent: Terminal, numbers: Terminal, mixed: Terminal
     "mix" => mix(terminal)
     "many" => many(terminal)
     "endless" => endless(terminal)
+    "busy" => busy(terminal)
     "exit" =>
       terminal.write("przed")
       terminal.exit(parse_int(at(args, 1)) as Int or 0)
@@ -101,3 +102,11 @@ fn many(terminal: Terminal)
 fn endless(terminal: Terminal)
   while true
     terminal.write("w kółko\n")
+
+// Trzy wiersze trzema drogami, a potem praca bez końca i bez wypisywania.
+fn busy(terminal: Terminal)
+  terminal.write("raz\n")
+  terminal.write("dwa " + to_string(len(terminal.args())) + "\n")
+  terminal.write_bytes(to_bytes("trzy\n"))
+  while true
+    terminal.write("")

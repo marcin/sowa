@@ -3004,12 +3004,17 @@ fn prog_args() -> R {
     Ok(list(out))
 }
 
-// Terminal: stdout z buforem, opróżnianym co 64 KB, przed czekaniem na wejście, przed pisaniem na
-// stderr, przy exit i na końcu run_main.
+// Terminal: stdout z buforem, opróżnianym co 64 KB, przed czekaniem na wejście i na sieć, przed
+// pisaniem na stderr, przy exit i na końcu run_main. W oknie terminala także po każdym wierszu,
+// bo ktoś na niego patrzy, a program może długo liczyć.
 thread_local! {
+    static TTY: bool = std::io::IsTerminal::is_terminal(&std::io::stdout());
     static OUT: RefCell<String> = RefCell::new(String::with_capacity(1 << 17));
     // Bajty z write_bytes razem z tekstem napisanym przed nimi: wychodzą przed OUT.
     static OUT_BYTES: RefCell<Vec<u8>> = const { RefCell::new(vec![]) };
+}
+fn out_due(b: &[u8]) -> bool {
+    b.len() > 1 << 16 || b.last() == Some(&b'\n') && TTY.with(|t| *t)
 }
 fn out_flush() {
     let bytes = OUT_BYTES.take();
@@ -3039,7 +3044,7 @@ fn out_write(t: &str) {
     let full = OUT.with(|o| {
         let mut o = o.borrow_mut();
         o.push_str(t);
-        o.len() > 1 << 16
+        out_due(o.as_bytes())
     });
     if full {
         out_flush();
@@ -3058,7 +3063,7 @@ fn out_bytes(b: &[u8]) {
             t.clear();
         });
         o.extend_from_slice(b);
-        o.len() > 1 << 16
+        out_due(&o)
     });
     if full {
         out_flush();
@@ -3734,6 +3739,7 @@ fn serve(listen: &str, handler: &V) -> R {
     };
     let host = listen.rsplit_once(':').map(|(h, _)| h).unwrap_or("");
     let port = l.local_addr().map(|a| a.port()).unwrap_or(0);
+    out_flush();
     println!("Sowa: serwer na http://{}:{}", if host == "0.0.0.0" || host.is_empty() { "localhost" } else { host }, port);
     // Program z własnym rekordem Request dostaje go zamiast wbudowanego HttpRequest.
     let own = TYPES.with(|m| m.borrow().get("Request").is_some_and(|t| matches!(**t, Ty::Rec(..))));
@@ -3771,6 +3777,7 @@ fn serve(listen: &str, handler: &V) -> R {
     // program zbudowano z --panic-abort.
     for (req, reply) in rx {
         let ans = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| http_answer(handler, req_type, &req)));
+        out_flush();
         let _ = reply.send(ans.unwrap_or_else(|_| (500, None, "Błąd programu.".into())));
     }
     Ok(V::Unit)
@@ -3812,6 +3819,7 @@ const CURLOPT_TIMEOUT_MS: c_int = 155;
 const CURLINFO_RESPONSE_CODE: c_int = 0x200000 + 2;
 
 fn curl() -> Result<&'static Curl, &'static str> {
+    out_flush();
     static LIB: std::sync::OnceLock<Result<Curl, &'static str>> = std::sync::OnceLock::new();
     LIB.get_or_init(|| unsafe {
         let mut h = std::ptr::null_mut();
@@ -5187,7 +5195,7 @@ pub fn term_put(c: &V, mut b: String, st: usize, ok: Result<(), Ctl>, line: usiz
         b.truncate(st);
         Some(t)
     };
-    let full = b.len() > 1 << 16;
+    let full = out_due(b.as_bytes());
     OUT.with(|o| *o.borrow_mut() = b);
     if full {
         out_flush();

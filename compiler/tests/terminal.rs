@@ -3,6 +3,7 @@
 // dawałby w obu wykonaniach to samo.
 mod wspolne;
 use std::io::{Read, Write};
+use std::os::fd::FromRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -158,7 +159,7 @@ impl Drop for Kill {
 }
 
 // Czyta z programu dokładnie tyle bajtów, ile ma `want`; program, który czeka na koniec wejścia, nic by nie dał.
-fn expect(out: std::process::ChildStdout, want: &str) -> std::process::ChildStdout {
+fn expect<R: Read + Send + 'static>(out: R, want: &str) -> R {
     let (tx, rx) = std::sync::mpsc::channel();
     let n = want.len();
     std::thread::spawn(move || {
@@ -171,7 +172,6 @@ fn expect(out: std::process::ChildStdout, want: &str) -> std::process::ChildStdo
     out
 }
 
-// Rozmowa z programem: odpowiedź na wiersz przychodzi, zanim pojawi się następny.
 // Projekt wiersze/: pętla czytająca plik po jednym wierszu daje to samo co pętla po gotowej liście
 // (zagnieżdżona, z return, try, match, w lambdzie, z plikiem zmienianym i usuwanym w środku).
 #[test]
@@ -204,6 +204,7 @@ fn petla_po_wierszach_daje_to_samo_co_po_liscie() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Rozmowa z programem: odpowiedź na wiersz przychodzi, zanim pojawi się następny.
 #[test]
 fn petla_po_wierszach_nie_czeka_na_koniec_wejscia() {
     let (dir, exe) = built("rozmowa");
@@ -235,6 +236,31 @@ fn zamkniete_wyjscie_konczy_program_po_cichu() {
         let mut err = String::new();
         p.0.stderr.take().unwrap().read_to_string(&mut err).unwrap();
         assert_eq!((p.0.wait().unwrap().code(), err.as_str()), (Some(141), ""));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+unsafe extern "C" {
+    fn posix_openpt(flags: i32) -> i32;
+    fn grantpt(fd: i32) -> i32;
+    fn unlockpt(fd: i32) -> i32;
+    fn ptsname(fd: i32) -> *const std::ffi::c_char;
+}
+
+// W oknie terminala wiersz widać od razu, choć program dalej liczy.
+#[test]
+fn w_oknie_terminala_wiersz_widac_od_razu() {
+    let (dir, exe) = built("okno");
+    for mut c in both(&dir, &exe, &["busy"]) {
+        // Pseudoterminal: program pisze do `window`, a test czyta z `from`. Stała 2 to O_RDWR.
+        let (from, window) = unsafe {
+            let fd = posix_openpt(2);
+            assert!(fd >= 0 && grantpt(fd) == 0 && unlockpt(fd) == 0);
+            let path = std::ffi::CStr::from_ptr(ptsname(fd)).to_str().unwrap();
+            (std::fs::File::from_raw_fd(fd), std::fs::File::options().read(true).write(true).open(path).unwrap())
+        };
+        let _p = Kill(c.stdin(Stdio::null()).stdout(window).spawn().unwrap());
+        expect(from, "raz\r\ndwa 1\r\ntrzy\r\n");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
