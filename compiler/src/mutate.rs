@@ -1,10 +1,10 @@
 // Testy mutacyjne: sowa test --mutate i sowa review --base REF --mutate.
 //
-// Generator Rusta wstawia w ciała funkcji z impl/ drobne zmiany (mutanty): + na -, < na <=,
-// == na !=, && na ||, liczbę n na n+1, true na false, !x na x. Program testów kompiluje się raz,
-// a mutant K włącza się przy uruchomieniu przez SOWA_MUTANT=K. Mutant jest wykryty, gdy któryś
-// test nie przechodzi albo program przekracza czas. Mutant, który przeżył, wskazuje kod, którego
-// zmiany żaden przykład ani property nie zauważa.
+// Mutant to drobna zmiana w ciele funkcji z impl/: + na -, < na <=, == na !=, && na ||, liczba n
+// na n+1, true na false, !x na x. Listę mutantów daje generator Rusta, a każdy mutant działa bez
+// rustc (vm.rs) w osobnym procesie sowa test z SOWA_MUTANT=K. Osobnym, bo może się zapętlić albo
+// przepełnić stos. Mutant jest wykryty, gdy któryś test nie przechodzi albo program przekracza
+// czas. Mutant, który przeżył, wskazuje kod, którego zmiany żaden przykład ani property nie zauważa.
 
 use crate::codegen_rs::{Gen, Mutant};
 use crate::env::Env;
@@ -23,22 +23,35 @@ pub struct Outcome {
     pub baseline: String,
 }
 
-// Mutanty w funkcjach z `only` (pusty zbiór = wszystkie poza main i atrapami).
-pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, String> {
-    let test_res = crate::check::resource_names(p, "resources.test");
+const MUTANT: &str = "SOWA_MUTANT";
+const ONLY: &str = "SOWA_MUTANT_ONLY";
+
+fn list(p: &Project, env: &Env, only: HashSet<String>) -> Vec<Mutant> {
     let mut g = Gen::new(env);
     g.mutate = Some(only);
-    let program = g.tests_program(p, &test_res);
-    let mutants = std::mem::take(&mut g.mutants);
-    let out_dir = p.root.join(".sowa");
-    std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {}", out_dir.display(), e))?;
-    // Z optymalizacją, bo ten sam program działa raz na każdego mutanta.
-    let exe = crate::rust::compile_tests(&out_dir, "mutants_rs", &program, true, false)?;
+    g.tests_program(p, &crate::check::resource_names(p, "resources.test"));
+    g.mutants
+}
+
+// Mutant, którego ma uruchomić ten proces.
+pub fn current(p: &Project, env: &Env) -> Option<Mutant> {
+    let k: usize = std::env::var(MUTANT).ok()?.parse().ok()?;
+    let only = std::env::var(ONLY).unwrap_or_default();
+    let mut all = list(p, env, only.split(',').filter(|n| !n.is_empty()).map(String::from).collect());
+    (k < all.len()).then(|| all.swap_remove(k))
+}
+
+// Mutanty w funkcjach z `only` (pusty zbiór = wszystkie poza main i atrapami).
+pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, String> {
+    let names = only.iter().cloned().collect::<Vec<_>>().join(",");
+    let mutants = list(p, env, only);
+    let exe = std::env::current_exe().map_err(|e| format!("sowa: {}", e))?;
     // Bez SOWA_MUTANT to zwykłe testy: muszą przechodzić, inaczej wynik mutacji nic nie znaczy.
     let t0 = Instant::now();
     let base = Command::new(&exe)
-        .current_dir(&p.root)
-        .env_remove("SOWA_MUTANT")
+        .arg("test")
+        .arg(&p.root)
+        .env_remove(MUTANT)
         .output()
         .map_err(|e| format!("{}: {}", exe.display(), e))?;
     let baseline = String::from_utf8_lossy(&base.stdout).into_owned();
@@ -58,7 +71,7 @@ pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, Str
                     if k >= n {
                         break;
                     }
-                    let r = run_one(&exe, &p.root, k, limit);
+                    let r = run_one(&exe, &p.root, k, &names, limit);
                     killed.lock().unwrap()[k] = r;
                 }
             });
@@ -74,10 +87,12 @@ pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, Str
 }
 
 // Czy mutant k jest wykryty: błąd testu, panika albo przekroczony czas.
-fn run_one(exe: &Path, root: &Path, k: usize, limit: Duration) -> Option<bool> {
+fn run_one(exe: &Path, root: &Path, k: usize, names: &str, limit: Duration) -> Option<bool> {
     let mut ch = Command::new(exe)
-        .current_dir(root)
-        .env("SOWA_MUTANT", k.to_string())
+        .arg("test")
+        .arg(root)
+        .env(MUTANT, k.to_string())
+        .env(ONLY, names)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

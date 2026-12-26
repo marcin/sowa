@@ -4,3 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+
+# sowa test i sowa run wykonują program w tej binarce (src/vm.rs), więc także cargo build bez
+# --release musi dać szybki kod, który liczy tak samo jak skompilowany program.
+[profile.dev]
+opt-level = 2
+debug-assertions = false
+overflow-checks = false

@@ -1,13 +1,15 @@
-// Runtime Sowy w Ruście dla `sowa test`, `sowa build` i `sowa run`. To nie jest moduł kompilatora (zob. rust.rs):
-// w `sowa build` i `sowa run` jest doklejany na początek programu i kompilowany razem z nim, a w `sowa test`
-// to osobna biblioteka, kompilowana raz. Dlatego to, czego używa wygenerowany kod, musi być `pub`.
+// Runtime Sowy w Ruście. Ten sam plik działa na trzy sposoby:
+// - jako moduł kompilatora: `sowa test` i `sowa run` wykonują na nim program bez rustc (vm.rs),
+// - w `sowa build` i `sowa run --release` jest doklejany na początek programu i kompilowany razem z nim,
+// - w `sowa test --release` to osobna biblioteka, kompilowana raz (rust.rs).
+// Dlatego nie używa innych modułów kompilatora, a to, czego używa wygenerowany kod, musi być `pub`.
 // Zachowanie jest takie samo jak w runtime.js: te same wartości, typy w runtime, JSON, formularze,
 // baza (SQLite z systemu przez FFI), serwer HTTP na std::net, Http przez systemowy libcurl
 // i ten sam generator liczb losowych w property. Bez zależności z crates.io.
 //
 // Wartości: Int to i64 w zakresie ±(2⁵³-1) jak w JS, Money to i128 ze skalą 10²⁰ (jak Dec w JS),
 // rekord i wariant to nazwa i pola w kolejności z definicji typu.
-#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces)]
+#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types)]
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -43,8 +45,9 @@ pub enum V {
     Str(Rc<str>),
     Bool(bool),
     Html(Rc<str>),
-    Date(i64, i64, i64),
-    DT(i64, i64, i64, i64, i64, i64),
+    // Rok, miesiąc, dzień (i godzina, minuta, sekunda). Małe pola, żeby cała wartość miała 32 bajty.
+    Date(i32, u8, u8),
+    DT(i32, u8, u8, u8, u8, u8),
     List(Rc<Vec<V>>),
     Rec(Rc<Obj>),
     Var(Rc<Obj>),
@@ -290,6 +293,12 @@ pub fn neg(a: V) -> R {
 
 // ---------- daty ----------
 
+fn mkdate(y: i64, m: i64, d: i64) -> V {
+    V::Date(y as i32, m as u8, d as u8)
+}
+fn mkdt(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64) -> V {
+    V::DT(y as i32, mo as u8, d as u8, h as u8, mi as u8, s as u8)
+}
 fn valid_date(y: i64, m: i64, d: i64) -> bool {
     if !(1..=12).contains(&m) || d < 1 {
         return false;
@@ -310,7 +319,7 @@ fn parse_date(t: &str) -> R {
     let ok = b.len() == 10 && b[4] == b'-' && b[7] == b'-';
     if let (true, Some(y), Some(m), Some(d)) = (ok, num_at(b, 0, 4), num_at(b, 5, 2), num_at(b, 8, 2)) {
         if valid_date(y, m, d) {
-            return Ok(V::Date(y, m, d));
+            return Ok(mkdate(y, m, d));
         }
     }
     terr(format!("to nie jest data: {}", js_quote(t)))
@@ -331,7 +340,7 @@ fn parse_dt(t: &str) -> R {
     };
     match (num_at(b, 0, 4), num_at(b, 5, 2), num_at(b, 8, 2), num_at(b, 11, 2), num_at(b, 14, 2), sec) {
         (Some(y), Some(mo), Some(d), Some(h), Some(mi), Some(s)) if valid_date(y, mo, d) && h <= 23 && mi <= 59 && s <= 59 => {
-            Ok(V::DT(y, mo, d, h, mi, s))
+            Ok(mkdt(y, mo, d, h, mi, s))
         }
         _ => bad(),
     }
@@ -401,8 +410,8 @@ pub fn disp(x: &V) -> String {
         V::Int(n) => n.to_string(),
         V::Bool(b) => b.to_string(),
         V::Dec(m) => dec_text(*m, 2, Some(2)),
-        V::Date(y, m, d) => date_text(*y, *m, *d),
-        V::DT(y, mo, d, h, mi, s) => dt_text(*y, *mo, *d, *h, *mi, *s, ' '),
+        V::Date(y, m, d) => date_text(*y as i64, *m as i64, *d as i64),
+        V::DT(y, mo, d, h, mi, s) => dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, ' '),
         V::Html(h) => h.to_string(),
         V::Var(o) if o.f.is_empty() => o.n.to_string(),
         x => show(x),
@@ -417,8 +426,8 @@ pub fn show(x: &V) -> String {
         V::Int(n) => n.to_string(),
         V::Bool(b) => b.to_string(),
         V::Dec(m) => dec_text(*m, 2, None),
-        V::Date(y, m, d) => date_text(*y, *m, *d),
-        V::DT(y, mo, d, h, mi, s) => dt_text(*y, *mo, *d, *h, *mi, *s, 'T'),
+        V::Date(y, m, d) => date_text(*y as i64, *m as i64, *d as i64),
+        V::DT(y, mo, d, h, mi, s) => dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, 'T'),
         V::Html(h) => format!("html{}", js_quote(h)),
         V::List(xs) => format!("[{}]", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
         V::Fn(_) => "(funkcja)".into(),
@@ -457,8 +466,8 @@ pub fn eq(a: &V, b: &V) -> bool {
 
 fn date_key(x: &V) -> i64 {
     match x {
-        V::Date(y, m, d) => y * 10000 + m * 100 + d,
-        V::DT(y, mo, d, h, mi, s) => ((((y * 100 + mo) * 100 + d) * 100 + h) * 100 + mi) * 100 + s,
+        V::Date(y, m, d) => *y as i64 * 10000 + *m as i64 * 100 + *d as i64,
+        V::DT(y, mo, d, h, mi, s) => [mo, d, h, mi, s].iter().fold(*y as i64, |a, x| a * 100 + **x as i64),
         _ => 0,
     }
 }
@@ -500,7 +509,7 @@ pub enum P {
     DateTime,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Hints {
     pub min: Option<f64>,
     pub min_ex: bool,
@@ -972,18 +981,18 @@ pub fn field(o: V, name: &str) -> R {
 pub fn field_ref(o: &V, name: &str) -> R {
     let got = match o {
         V::Date(y, m, d) => match name {
-            "year" => Some(V::Int(*y)),
-            "month" => Some(V::Int(*m)),
-            "day" => Some(V::Int(*d)),
+            "year" => Some(V::Int(*y as i64)),
+            "month" => Some(V::Int(*m as i64)),
+            "day" => Some(V::Int(*d as i64)),
             _ => None,
         },
         V::DT(y, mo, d, h, mi, s) => match name {
-            "year" => Some(V::Int(*y)),
-            "month" => Some(V::Int(*mo)),
-            "day" => Some(V::Int(*d)),
-            "hour" => Some(V::Int(*h)),
-            "minute" => Some(V::Int(*mi)),
-            "second" => Some(V::Int(*s)),
+            "year" => Some(V::Int(*y as i64)),
+            "month" => Some(V::Int(*mo as i64)),
+            "day" => Some(V::Int(*d as i64)),
+            "hour" => Some(V::Int(*h as i64)),
+            "minute" => Some(V::Int(*mi as i64)),
+            "second" => Some(V::Int(*s as i64)),
             _ => None,
         },
         V::Rec(x) | V::Var(x) => x.get(name).cloned(),
@@ -1078,8 +1087,8 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
             let _ = write!(o, "{}", b);
         }
         V::Dec(m) => o.push_str(&dec_text(*m, 2, None)),
-        V::Date(y, m, d) => o.push_str(&js_quote(&date_text(*y, *m, *d))),
-        V::DT(y, mo, d, h, mi, s) => o.push_str(&js_quote(&dt_text(*y, *mo, *d, *h, *mi, *s, 'T'))),
+        V::Date(y, m, d) => o.push_str(&js_quote(&date_text(*y as i64, *m as i64, *d as i64))),
+        V::DT(y, mo, d, h, mi, s) => o.push_str(&js_quote(&dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, 'T'))),
         V::Html(h) => o.push_str(&js_quote(h)),
         V::List(xs) => {
             o.push('[');
@@ -1997,7 +2006,7 @@ pub enum Cap {
     Db(Rc<DbShared>, u32),
     Clock(Option<V>),
     // Atrapa z [resources.test] albo prawdziwy serwer: adres i nazwa zmiennej z tokenem.
-    Http { fake: Option<fn(V) -> R>, url: &'static str, token_env: Option<&'static str> },
+    Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str> },
     // Serwer SMTP z [resources] ("memory": wiadomości nigdzie nie wychodzą), nadawca i zmienna z loginem.
     Mailer { server: &'static str, from: &'static str, login_env: Option<&'static str> },
     Server(&'static str),
@@ -2211,7 +2220,7 @@ fn now_dt() -> V {
         let t = time(std::ptr::null_mut());
         let mut tm: Tm = std::mem::zeroed();
         localtime_r(&t, &mut tm);
-        V::DT(tm.year as i64 + 1900, tm.mon as i64 + 1, tm.mday as i64, tm.hour as i64, tm.min as i64, tm.sec as i64)
+        mkdt(tm.year as i64 + 1900, tm.mon as i64 + 1, tm.mday as i64, tm.hour as i64, tm.min as i64, tm.sec as i64)
     }
 }
 
@@ -2219,7 +2228,7 @@ pub struct Spec {
     pub ty: &'static str,
     pub url: Option<&'static str>,
     pub now: Option<&'static str>,
-    pub fake: Option<fn(V) -> R>,
+    pub fake: Option<&'static dyn Fn(V) -> R>,
     pub seed: Option<&'static str>,
     pub seed_env: Option<&'static str>,
     pub listen: Option<&'static str>,
@@ -3095,16 +3104,16 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
             let n = g.int(lo, hi);
             let mut out = vec![];
             for _ in 0..n {
-                out.push(gen(e, g, depth + 1)?);
+                out.push(gen_val(e, g, depth + 1)?);
             }
             return Ok(list(out));
         }
         _ => {}
     }
-    gen(d, g, depth)
+    gen_val(d, g, depth)
 }
 
-pub fn gen(d: &T, g: &mut Rng, depth: usize) -> R {
+pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
     match &**d {
         Ty::Prim(p) => Ok(match p {
             P::Int => V::Int(if g.f() < 0.3 { *g.pick(&[0, 1, -1, 2, 7, 42, 100, 2026]) } else { g.int(-1000, 10000) }),
@@ -3124,28 +3133,28 @@ pub fn gen(d: &T, g: &mut Rng, depth: usize) -> R {
             }
             P::Date => {
                 let (y, m) = (g.int(2000, 2030), g.int(1, 12));
-                V::Date(y, m, g.int(1, 28))
+                mkdate(y, m, g.int(1, 28))
             }
             P::DateTime => {
                 let (y, m) = (g.int(2000, 2030), g.int(1, 12));
                 let (d, h, mi) = (g.int(1, 28), g.int(0, 23), g.int(0, 59));
-                V::DT(y, m, d, h, mi, g.int(0, 59))
+                mkdt(y, m, d, h, mi, g.int(0, 59))
             }
         }),
         Ty::List(e) => {
             let n = if depth > 3 { g.int(0, 1) } else { g.int(0, 4) };
             let mut out = vec![];
             for _ in 0..n {
-                out.push(gen(e, g, depth + 1)?);
+                out.push(gen_val(e, g, depth + 1)?);
             }
             Ok(list(out))
         }
-        Ty::Ref(n) => gen(&lookup(n)?, g, depth),
-        Ty::Named(_, t) => gen(t, g, depth),
+        Ty::Ref(n) => gen_val(&lookup(n)?, g, depth),
+        Ty::Named(_, t) => gen_val(t, g, depth),
         Ty::Rec(n, fs) => {
             let mut out = vec![];
             for (f, fd) in fs.iter() {
-                out.push((*f, gen(fd, g, depth + 1)?));
+                out.push((*f, gen_val(fd, g, depth + 1)?));
             }
             mk(n, out)
         }
@@ -3153,13 +3162,13 @@ pub fn gen(d: &T, g: &mut Rng, depth: usize) -> R {
             let Some(fs) = vfields(n) else { return Ok(vsing(n)) };
             let mut out = vec![];
             for (f, fd) in fs.iter() {
-                out.push((*f, gen(fd, g, depth + 1)?));
+                out.push((*f, gen_val(fd, g, depth + 1)?));
             }
             mkv(n, out)
         }
         Ty::Union(a) => {
             let t = g.pick(a).clone();
-            gen(&t, g, depth)
+            gen_val(&t, g, depth)
         }
         Ty::Refine(b, c, src, h) => {
             for _ in 0..2000 {
@@ -3180,18 +3189,12 @@ pub fn gen(d: &T, g: &mut Rng, depth: usize) -> R {
     }
 }
 
-pub type Res = Vec<(&'static str, V)>;
+// Zasoby z sowa.toml. Zasób powstaje, gdy program albo test o niego pyta: otwarcie bazy trwa
+// dłużej niż większość testów, a każdy przypadek property dostaje świeże zasoby.
+pub struct Res<'a>(&'a [(&'static str, Spec)]);
 
-pub fn res(r: &Res, n: &str) -> V {
-    r.iter().find(|(k, _)| *k == n).map(|(_, v)| v.clone()).unwrap_or(V::Unit)
-}
-
-fn test_res(spec: &[(&'static str, Spec)]) -> Result<Res, Ctl> {
-    let mut r = vec![];
-    for (n, sp) in spec {
-        r.push((*n, mkres(sp)?));
-    }
-    Ok(r)
+pub fn res(r: &Res, n: &str) -> R {
+    r.0.iter().find(|(k, _)| *k == n).map_or(Ok(V::Unit), |(_, sp)| mkres(sp))
 }
 
 pub struct Test {
@@ -3200,8 +3203,8 @@ pub struct Test {
     pub file: &'static str,
     pub line: usize,
     pub src: &'static str,
-    pub gens: Option<fn() -> Vec<(&'static str, T)>>,
-    pub run: fn(&Res, &[V]) -> R,
+    pub gens: Option<&'static dyn Fn() -> Vec<(&'static str, T)>>,
+    pub run: &'static dyn Fn(&Res, &[V]) -> R,
 }
 
 fn explain(e: &Ctl) -> String {
@@ -3213,30 +3216,14 @@ fn explain(e: &Ctl) -> String {
     }
 }
 
-// `sowa run --rust`: zasoby z [resources] według nazw parametrów main.
-pub fn run_main(main: fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
-    let r = test_res(&spec).and_then(|r| main(&r));
+// Program: zasoby z [resources] według nazw parametrów main.
+pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
+    let r = main(&Res(&spec));
     out_flush();
     if let Err(e) = r {
         let m = explain(&e);
         eprintln!("{}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
         std::process::exit(1);
-    }
-}
-
-// Testy mutacyjne (sowa test --mutate): mutant K działa, gdy SOWA_MUTANT=K.
-#[inline]
-pub fn mu(k: usize) -> bool {
-    static M: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *M.get_or_init(|| std::env::var("SOWA_MUTANT").ok().and_then(|s| s.parse().ok()).unwrap_or(usize::MAX)) == k
-}
-
-// Testy skompilowane bez optymalizacji. Główny wątek ma zwykle 8 MB stosu, a bez optymalizacji
-// rekurencja zajmuje go ok. 9 razy więcej, więc bez tego test mógłby paść tam, gdzie program działa.
-pub fn on_big_stack(f: fn()) {
-    let r = std::thread::Builder::new().stack_size(80 << 20).spawn(f).map(|t| t.join());
-    if !matches!(r, Ok(Ok(()))) {
-        std::process::exit(101);
     }
 }
 
@@ -3247,6 +3234,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
     for t in &tests {
         // Mutant jest wykryty po pierwszym błędzie, dalszych testów nie trzeba.
         if mutant && !failed.is_empty() {
+            println!("BŁĄD {}", failed[0]);
             std::process::exit(1);
         }
         let wher = format!("{}:{}", t.file, t.line);
@@ -3259,11 +3247,11 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
                 let mut vals: Vec<(&'static str, V)> = vec![];
                 let r = (|| {
                     for (n, d) in gens() {
-                        let x = gen(&d, &mut g, 0)?;
+                        let x = gen_val(&d, &mut g, 0)?;
                         vals.push((n, x));
                     }
                     let p: Vec<V> = vals.iter().map(|(_, v)| v.clone()).collect();
-                    (t.run)(&test_res(&spec)?, &p)
+                    (t.run)(&Res(&spec), &p)
                 })();
                 if let Err(e) = r {
                     ok = false;
@@ -3283,7 +3271,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
                 pr += 1;
             }
         } else {
-            match test_res(&spec).and_then(|r| (t.run)(&r, &[])) {
+            match (t.run)(&Res(&spec), &[]) {
                 Ok(_) => {
                     if t.kind == "doc" {
                         doc += 1

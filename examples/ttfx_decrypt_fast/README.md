@@ -17,17 +17,17 @@ Wynik w Ruście na wejściu z 60 wierszy: 41 ms, gdy ttfx liczy 55 ms, a ttfx_de
 Potrzebny jest Rust (cargo), a do animacji i do `--bun` także [Bun](https://bun.sh). Z katalogu głównego repozytorium:
 
 ```sh
-cargo build --manifest-path compiler/Cargo.toml
-compiler/target/debug/sowa check examples/ttfx_decrypt_fast
-compiler/target/debug/sowa test examples/ttfx_decrypt_fast
-compiler/target/debug/sowa test --bun examples/ttfx_decrypt_fast
+cargo build --release --manifest-path compiler/Cargo.toml
+compiler/target/release/sowa check examples/ttfx_decrypt_fast
+compiler/target/release/sowa test examples/ttfx_decrypt_fast
+compiler/target/release/sowa test --bun examples/ttfx_decrypt_fast
 ```
 
 Animacja w terminalu:
 
 ```sh
 printf 'Witaj w Sowie\nttfx decrypt\n' \
-  | SEED=1 compiler/target/debug/sowa run examples/ttfx_decrypt_fast \
+  | SEED=1 compiler/target/release/sowa run examples/ttfx_decrypt_fast \
   | bun examples/ttfx_decrypt_fast/play.js
 ```
 
