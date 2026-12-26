@@ -22,18 +22,17 @@ fn pick(ys: List<Int>, xs: List<Int>, i: Int) -> Int
   return at(xs, i) + len(ys) - 2
 
 fn converted(n: Int) -> List<Float>
-  ys = [0.0]
-  return added(ys, [n + 1], n + 0.5)
+  ys = [0.5]
+  return added(ys, [], [n + 1], n + 0.5)
 
-fn added(ys: List<Float>, xs: List<Float>, x: Float) -> List<Float>
-  return xs + [x] + ys
+fn added(ys: List<Float>, ns: List<Int>, xs: List<Float>, x: Float) -> List<Float>
+  return [at(xs, 0), x, to_float(len(ns))] + ys
 
 fn last_field(k: String) -> List<Row>
   var a = Row(id: 1, w: 0.5, price: 3, m: put(empty_map(), k, 1.5))
-  b = Row(id: 2, w: 0.5, price: 3, m: empty_map())
-  c = b with m: put(a.m, "b", len(a.m))
   a = a with m: put(a.m, k, (get(a.m, k) as Float or 0) * 2)
-  return [c, a]
+  b = Row(id: 2, w: 0.5, price: 3, m: empty_map())
+  return [b, b with m: put(a.m, "b", len(a.m))]
 
 fn churn(p: Int, t: List<Int>) -> List<String>
   var m = empty_map() as Map<String, Float>

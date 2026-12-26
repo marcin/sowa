@@ -26,15 +26,15 @@ fn from_literal(n: Int) -> Int
   example from_literal(1) == 7
   example from_literal(0) == 5
 
-// Lista innego typu niż parametr razem ze zmienną czytaną ostatni raz.
+// Pusta lista i lista Int jako argumenty razem ze zmienną czytaną ostatni raz.
 fn converted(n: Int) -> List<Float>
-  example converted(2) == [3, 2.5, 0]
+  example converted(2) == [3, 2.5, 0, 0.5]
 
 // Pole wyjęte z rekordu czytanego ostatni raz, a klucz i wartość liczone z tego samego pola.
 fn last_field(k: String) -> List<Row>
   example last_field("a") == [
-    Row(id: 2, w: 0.5, price: 3, m: put(put(empty_map(), "a", 1.5), "b", 1)),
-    Row(id: 1, w: 0.5, price: 3, m: put(empty_map(), "a", 3))
+    Row(id: 2, w: 0.5, price: 3, m: empty_map()),
+    Row(id: 2, w: 0.5, price: 3, m: put(put(empty_map(), "a", 3), "b", 1))
   ]
 
 // Dużo zmian na przemian, z kopiami po obu stronach.
