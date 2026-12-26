@@ -24,6 +24,8 @@ struct Ck<'a> {
     // Przebieg money_literals: adresy literałów, które zmieniają typ. None przy zwykłym sprawdzaniu,
     // bo wtedy kwota to już ExprKind::Dec, a reszta ExprKind::Float.
     money: Option<HashSet<usize>>,
+    // Działania, które w tym przebiegu dostały już dany typ (want).
+    wanted: HashSet<(usize, String)>,
 }
 
 fn at_expr(e: &Expr) -> usize {
@@ -36,7 +38,7 @@ fn at_expr(e: &Expr) -> usize {
 pub fn money_literals(p: &Project) -> HashSet<usize> {
     let env = Env::build(&p.files);
     let db_ty: &TypeExpr = Box::leak(Box::new(named("Db")));
-    let mut ck = Ck { p, env: &env, db_ty, errs: vec![], warns: vec![], lam: 0, money: Some(HashSet::new()) };
+    let mut ck = Ck { p, env: &env, db_ty, errs: vec![], warns: vec![], lam: 0, money: Some(HashSet::new()), wanted: HashSet::new() };
     // Zasoby z main są widoczne w przykładach i w blokach w docs/.
     let caps: Vec<Param> = env.fns.get("main").map(|m| m.decl().params.clone()).unwrap_or_default();
     let scope = |ps: &[Param]| {
@@ -114,6 +116,7 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
         warns: vec![],
         lam: 0,
         money: None,
+        wanted: HashSet::new(),
     };
     ck.signatures();
     ck.resources();
@@ -1147,6 +1150,10 @@ impl<'a> Ck<'a> {
         }
         let ts = self.flat(t);
         let has = |n: &str| ts.iter().any(|t| matches!(t, TypeExpr::Name { name, .. } if name == n));
+        // Tekst, data ani Int nie zmieniają typu żadnego literału.
+        if !has("Money") && !has("Float") && ts.iter().all(|t| matches!(t, TypeExpr::Name { args, .. } if args.is_empty())) {
+            return;
+        }
         let args = |n: &str, k: usize| -> Vec<TypeExpr> {
             ts.iter()
                 .filter_map(|t| match t {
@@ -1167,7 +1174,10 @@ impl<'a> Ck<'a> {
             ExprKind::Bin { op, l, r } if matches!(*op, "+" | "-" | "*" | "/") => {
                 // `to_float(x) * 0.5` w miejscu na Money to błąd typu, a nie kwota.
                 let float = |x: &Expr, sc: &mut Scopes| !literal(x) && self.kind(x, sc).as_deref() == Some("Float");
-                if !float(l, sc) && !float(r, sc) {
+                // W `a + b + c + …` każde działanie podaje typ całej lewej stronie: drugi raz nic to nie zmieni.
+                let at = (at_expr(e), t.to_string());
+                if !self.wanted.contains(&at) && !float(l, sc) && !float(r, sc) {
+                    self.wanted.insert(at);
                     self.want(l, t, sc);
                     self.want(r, t, sc);
                 }

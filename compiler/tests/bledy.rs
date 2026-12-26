@@ -303,6 +303,21 @@ fn jawnie(m: Money) -> Money
     );
 }
 
+// Typ literału w długim działaniu liczył się kiedyś sześciennie: 800 składników to było 17 s.
+#[test]
+fn dlugie_dzialanie_nie_spowalnia_check() {
+    let sum = |a: &str, b: &str| vec![format!("{} + {}", a, b); 400].join(" + ");
+    let program = format!(
+        "fn kwota(m: Money) -> Money\n  return {}\n\nfn ulamek(f: Float) -> Float\n  return {}\n\nfn tekst(s: String) -> String\n  return {}\n",
+        sum("m", "1.5"),
+        sum("f", "1.5"),
+        sum("s", "\"x\""),
+    );
+    let start = std::time::Instant::now();
+    check("dlugie", &program);
+    assert!(start.elapsed().as_secs() < 6, "sowa check: {:?}", start.elapsed());
+}
+
 #[test]
 fn zle_klucze_slownika() {
     check(
