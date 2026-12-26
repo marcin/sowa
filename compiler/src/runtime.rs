@@ -9,8 +9,9 @@
 //
 // Wartości: Int to i64 w zakresie ±(2⁵³-1) jak w JS, Money to i128 ze skalą 10²⁰ (jak Dec w JS),
 // rekord i wariant to nazwa i pola w kolejności z definicji typu.
-#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
+#![allow(unused, unsafe_op_in_unsafe_fn, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_long, c_uchar, CStr, CString};
@@ -46,6 +47,114 @@ impl Ctl {
 
 fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
     Err(Ctl::Type(msg.into()))
+}
+
+// ---------- pamięć ----------
+//
+// Programy w Sowie tworzą dużo małych wartości, które żyją krótko. Zwolniony blok do 512 bajtów trafia na
+// listę bloków tego rozmiaru w swoim wątku, a następny przydział bierze go stamtąd. Nowe bloki są wycinane
+// po kolei z większych kawałków. Małe bloki nie wracają więc do systemu, a większe przydziela System.
+
+struct Small;
+#[global_allocator]
+static ALLOC: Small = Small;
+
+const SMALL_STEP: usize = 16;
+const SMALL_MAX: usize = 512;
+const SMALL_CHUNK: usize = 64 << 10;
+
+struct Pools {
+    // Listy wolnych bloków: pierwsze słowo wolnego bloku to adres następnego.
+    free: [Cell<*mut u8>; SMALL_MAX / SMALL_STEP + 1],
+    // Niewykorzystana część ostatniego kawałka.
+    next: Cell<*mut u8>,
+    left: Cell<usize>,
+}
+thread_local! {
+    static POOLS: Pools = const {
+        Pools {
+            free: [const { Cell::new(std::ptr::null_mut()) }; SMALL_MAX / SMALL_STEP + 1],
+            next: Cell::new(std::ptr::null_mut()),
+            left: Cell::new(0),
+        }
+    };
+}
+impl Pools {
+    #[cold]
+    #[inline(never)]
+    unsafe fn chunk(&self, size: usize) -> *mut u8 {
+        let p = System.alloc(Layout::from_size_align_unchecked(SMALL_CHUNK, SMALL_STEP));
+        if !p.is_null() {
+            self.next.set(p.add(size));
+            self.left.set(SMALL_CHUNK - size);
+        }
+        p
+    }
+}
+#[inline]
+fn is_small(size: usize, align: usize) -> bool {
+    size <= SMALL_MAX && align <= SMALL_STEP
+}
+unsafe impl GlobalAlloc for Small {
+    #[inline]
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        if !is_small(l.size(), l.align()) {
+            return System.alloc(l);
+        }
+        POOLS.with(|p| {
+            let n = l.size().div_ceil(SMALL_STEP);
+            let free = p.free[n].get();
+            if !free.is_null() {
+                p.free[n].set(*(free as *mut *mut u8));
+                return free;
+            }
+            let size = n * SMALL_STEP;
+            let left = p.left.get();
+            if left < size {
+                return p.chunk(size);
+            }
+            let next = p.next.get();
+            p.next.set(next.add(size));
+            p.left.set(left - size);
+            next
+        })
+    }
+    #[inline]
+    unsafe fn dealloc(&self, x: *mut u8, l: Layout) {
+        if !is_small(l.size(), l.align()) {
+            return System.dealloc(x, l);
+        }
+        POOLS.with(|p| {
+            let free = &p.free[l.size().div_ceil(SMALL_STEP)];
+            *(x as *mut *mut u8) = free.get();
+            free.set(x);
+        })
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        if !is_small(l.size(), l.align()) {
+            return System.alloc_zeroed(l);
+        }
+        let x = self.alloc(l);
+        if !x.is_null() {
+            std::ptr::write_bytes(x, 0, l.size());
+        }
+        x
+    }
+    unsafe fn realloc(&self, x: *mut u8, l: Layout, size: usize) -> *mut u8 {
+        let (old, new) = (is_small(l.size(), l.align()), is_small(size, l.align()));
+        if !old && !new {
+            return System.realloc(x, l, size);
+        }
+        if old && new && l.size().div_ceil(SMALL_STEP) == size.div_ceil(SMALL_STEP) {
+            return x;
+        }
+        let y = self.alloc(Layout::from_size_align_unchecked(size, l.align()));
+        if !y.is_null() {
+            std::ptr::copy_nonoverlapping(x, y, l.size().min(size));
+            self.dealloc(x, l);
+        }
+        y
+    }
 }
 
 // ---------- tekst ----------

@@ -2597,6 +2597,11 @@ impl<'a> Gen<'a> {
             let i = items.iter().position(|y| std::ptr::eq(*y, *x)).unwrap();
             let t = cx.tmp();
             let (c, rt) = self.ex(x, cx);
+            // Pustej liście typ nadaje dopiero miejsce użycia (coerce).
+            if c == EMPTY {
+                out[i] = (c, rt);
+                continue;
+            }
             if refs.get(i) == Some(&true) && !rt.dynamic() && !self.taken_later(x, &order[j + 1..]) {
                 // Element listy, która sama jest wartością tymczasową, nie przeżyłby tego let.
                 let temp = c.strip_prefix("at_(&(").is_some_and(|c| !c.starts_with("*"));
