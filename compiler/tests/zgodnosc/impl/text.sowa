@@ -148,3 +148,28 @@ fn last_char(text: String) -> String
   cells = chars(text)
   last = at(cells, len(cells) - 1)
   return last
+
+fn listed(text: String, x: String) -> List<Bool>
+  cells = chars(text)
+  return [contains(cells, x), contains(split(text, ""), x) || x == "", contains([text, "q"], x), contains(cells.map(c => c), x)]
+
+fn numbers(xs: List<Int>, x: Int) -> List<Bool>
+  return [contains(xs, x), contains(xs.map(y => y * 10), x)]
+
+fn small_parts(text: String) -> List<String>
+  var n = 0
+  var m = 0
+  if only_digits(text)
+    n = 0 - 9007199254740991
+    m = len(text) * 7
+  return [remove(text, "-"), remove(text, ""), drop_prefix(text, "1"), remove(text, text), to_string(text), to_string(n), "" + to_string(m)]
+
+// Koniec pętli zależy od wyniku, więc to nie jest zwykły wycinek.
+fn endless(text: String, from: Int) -> String
+  cells = chars(text)
+  var out = ""
+  var i = from
+  while i < len(cells) + len(out) - len(out)
+    out = out + at(cells, i)
+    i = i + 1
+  return out + char(33)

@@ -16,7 +16,10 @@ use std::collections::HashSet;
 
 pub type Moves = HashSet<usize>;
 
-pub const BY_REF: &[&str] = &["len", "at", "join", "contains", "starts_with", "trim", "split", "chars"];
+pub const BY_REF: &[&str] = &[
+    "len", "at", "join", "contains", "starts_with", "trim", "split", "chars", "lower", "upper", "remove", "drop_prefix",
+    "only_digits",
+];
 
 pub fn key(e: &Expr) -> usize {
     e as *const Expr as usize

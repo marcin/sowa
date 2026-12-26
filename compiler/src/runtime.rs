@@ -1425,7 +1425,10 @@ pub fn is_str(v: &V, lit: &str) -> bool {
 // Wynik z tablicy posortowanej po pierwszym napisie.
 pub fn find_str(v: &V, table: &[(&'static str, &'static str)]) -> Option<&'static str> {
     let V::Str(s) = v else { return None };
-    table.binary_search_by(|(k, _)| (*k).cmp(&**s)).ok().map(|i| table[i].1)
+    find_text(s, table)
+}
+pub fn find_text(t: &str, table: &[(&'static str, &'static str)]) -> Option<&'static str> {
+    table.binary_search_by(|(k, _)| (*k).cmp(t)).ok().map(|i| table[i].1)
 }
 pub fn list_len(v: &V) -> Option<usize> {
     match v {
@@ -2207,7 +2210,7 @@ fn st(x: &V, f: &str) -> Result<Str, Ctl> {
         _ => terr(format!("{}: oczekiwano String, jest {}", f, show(x))),
     }
 }
-fn only_digits(t: &str) -> bool {
+pub fn only_digits(t: &str) -> bool {
     !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())
 }
 
@@ -2333,25 +2336,40 @@ pub fn b_char(code: V) -> R {
 pub fn b_trim(x: V) -> R {
     Ok(V::Str(trim_(&st(&x, "trim")?)))
 }
+// Tekst bez zmian wraca bez kopiowania.
+pub fn lower_(t: &Str) -> Str {
+    if !t.is_ascii() {
+        return Str::from(t.to_lowercase());
+    }
+    if t.bytes().any(|b| b.is_ascii_uppercase()) { Str::from(t.to_ascii_lowercase()) } else { t.clone() }
+}
+pub fn upper_(t: &Str) -> Str {
+    if !t.is_ascii() {
+        return Str::from(t.to_uppercase());
+    }
+    if t.bytes().any(|b| b.is_ascii_lowercase()) { Str::from(t.to_ascii_uppercase()) } else { t.clone() }
+}
+pub fn remove_(t: &Str, p: &str) -> Str {
+    if p.is_empty() || !str_contains(t, p) {
+        return t.clone();
+    }
+    split_(t, p).text()
+}
+#[inline]
+pub fn drop_prefix_(t: &Str, p: &str) -> Str {
+    if t.starts_with(p) { t.cut(p.len(), t.len()) } else { t.clone() }
+}
 pub fn b_lower(x: V) -> R {
-    Ok(s(&st(&x, "lower")?.to_lowercase()))
+    Ok(V::Str(lower_(&st(&x, "lower")?)))
 }
 pub fn b_upper(x: V) -> R {
-    Ok(s(&st(&x, "upper")?.to_uppercase()))
+    Ok(V::Str(upper_(&st(&x, "upper")?)))
 }
 pub fn b_remove(x: V, part: V) -> R {
-    let (t, p) = (st(&x, "remove")?, st(&part, "remove")?);
-    if p.is_empty() {
-        return Ok(x);
-    }
-    Ok(s(&t.replace(&*p, "")))
+    Ok(V::Str(remove_(&st(&x, "remove")?, &st(&part, "remove")?)))
 }
 pub fn b_drop_prefix(x: V, p: V) -> R {
-    let (t, p) = (st(&x, "drop_prefix")?, st(&p, "drop_prefix")?);
-    match t.strip_prefix(&*p) {
-        Some(r) => Ok(V::Str(t.part(r))),
-        None => Ok(x),
-    }
+    Ok(V::Str(drop_prefix_(&st(&x, "drop_prefix")?, &st(&p, "drop_prefix")?)))
 }
 pub fn b_pad_left(x: V, n: V, ch: V) -> R {
     let (t, c) = (st(&x, "pad_left")?, st(&ch, "pad_left")?);
@@ -3956,8 +3974,32 @@ pub fn lpush<T: Clone>(mut a: Rc<Vec<T>>, x: T) -> Rc<Vec<T>> {
     Rc::make_mut(&mut a).push(x);
     a
 }
-pub fn push_int(b: &mut String, x: i64) {
+// Bufor na składany tekst: String z sbuf() albo tekst zmiennej, do której program dopisuje.
+pub trait Sink {
+    fn add(&mut self, s: &str);
+}
+impl Sink for String {
+    #[inline(always)]
+    fn add(&mut self, s: &str) {
+        push_s(self, s)
+    }
+}
+impl Sink for Str {
+    #[inline]
+    fn add(&mut self, s: &str) {
+        *self = sadd(std::mem::replace(self, Str::lit("")), &[s]);
+    }
+}
+#[inline]
+pub fn push_int(b: &mut impl Sink, x: i64) {
     let mut d = [0u8; 20];
+    b.add(digits(x, &mut d));
+}
+pub fn int_str(x: i64) -> Str {
+    let mut d = [0u8; 20];
+    Str::new(digits(x, &mut d))
+}
+fn digits(x: i64, d: &mut [u8; 20]) -> &str {
     let mut i = d.len();
     let mut u = x.unsigned_abs();
     loop {
@@ -3969,16 +4011,16 @@ pub fn push_int(b: &mut String, x: i64) {
         }
     }
     if x < 0 {
-        b.push('-');
+        i -= 1;
+        d[i] = b'-';
     }
-    // SAFETY: same cyfry ASCII.
-    b.push_str(unsafe { std::str::from_utf8_unchecked(&d[i..]) });
+    // SAFETY: same cyfry ASCII i minus.
+    unsafe { std::str::from_utf8_unchecked(&d[i..]) }
 }
-pub fn push_char(b: &mut String, n: i64) -> Result<(), Ctl> {
-    match u32::try_from(n).ok().and_then(char::from_u32) {
-        Some(c) => Ok(b.push(c)),
-        None => terr(format!("char: {} nie jest kodem znaku", n)),
-    }
+#[inline]
+pub fn push_char(b: &mut impl Sink, n: i64) -> Result<(), Ctl> {
+    b.add(&char_(n)?);
+    Ok(())
 }
 pub fn lcat<T: Clone>(mut a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
     if a.is_empty() {
@@ -4119,27 +4161,11 @@ pub fn push_s(b: &mut String, s: &str) {
         b.push_str(s);
         return;
     }
-    // SAFETY: zapis mieści się w zarezerwowanym miejscu, a odczyt w s; dopisane bajty to całe s.
+    // SAFETY: zapis mieści się w zarezerwowanym miejscu; dopisane bajty to całe s.
     unsafe {
         let v = b.as_mut_vec();
         v.reserve(32);
-        let d = v.as_mut_ptr().add(v.len());
-        let p = s.as_ptr();
-        use std::ptr::copy_nonoverlapping as cp;
-        if n >= 16 {
-            cp(p, d, 16);
-            cp(p.add(n - 16), d.add(n - 16), 16);
-        } else if n >= 8 {
-            cp(p, d, 8);
-            cp(p.add(n - 8), d.add(n - 8), 8);
-        } else if n >= 4 {
-            cp(p, d, 4);
-            cp(p.add(n - 4), d.add(n - 4), 4);
-        } else if n > 0 {
-            *d = *p;
-            *d.add(n / 2) = *p.add(n / 2);
-            *d.add(n - 1) = *p.add(n - 1);
-        }
+        put(v.as_mut_ptr().add(v.len()), s.as_ptr(), n);
         v.set_len(v.len() + n);
     }
 }
@@ -4248,6 +4274,13 @@ impl Strs {
     fn texts(&self) -> impl Iterator<Item = &str> + Clone + '_ {
         (0..self.len()).map(|i| self.peek(i))
     }
+    // join(xs, "").
+    pub fn text(self) -> Str {
+        match self {
+            Strs::A(t) => t,
+            xs => join_(&xs, ""),
+        }
+    }
     pub fn list(self) -> Rc<Vec<Str>> {
         match self {
             Strs::L(v) => v,
@@ -4345,32 +4378,38 @@ pub fn sfilter<F: FnMut(&Str) -> Result<bool, Ctl>>(xs: Strs, mut f: F) -> Resul
     }
     Ok(out)
 }
-// Pętla `while i < end { out = out + at(xs, i); i = i + 1 }` jako jedno kopiowanie. Błąd ten sam: pierwszy
-// indeks poza listą.
-#[inline]
-pub fn srange(out: &mut Str, xs: &Strs, i: &mut i64, end: i64) -> Result<(), Ctl> {
-    let n = xs.len();
-    let to = end.min(n as i64);
-    if *i >= 0 && *i < to {
-        let (a, b) = (*i as usize, to as usize);
-        *i = to;
-        let (t, a, b) = match xs {
-            Strs::A(t) => (t, a, b),
-            Strs::P(p) if p.gap == 0 => (&p.t, p.pos[a] as usize, p.pos[b] as usize),
-            _ => {
-                let s = std::mem::replace(out, Str::lit(""));
-                *out = (a..b).fold(s, |s, k| sadd(s, &[xs.peek(k)]));
-                return if *i < end { Err(at_err(*i, n)) } else { Ok(()) };
-            }
-        };
-        if out.is_empty() {
-            *out = t.cut(a, b);
-        } else {
-            let s = std::mem::replace(out, Str::lit(""));
-            *out = sadd(s, &[&t[a..b]]);
-        }
+// Pętla `while i < end`, która bierze po kolei at(xs, i): te elementy jako lista, bez kopiowania tekstu.
+// Błąd ten sam: pierwszy indeks poza listą.
+pub fn srange(xs: &Strs, i: &mut i64, end: i64) -> Result<Strs, Ctl> {
+    if *i >= end {
+        return Ok(Strs::E);
     }
-    if *i < end { Err(at_err(*i, n)) } else { Ok(()) }
+    if *i < 0 || end as usize > xs.len() {
+        let n = xs.len();
+        return Err(at_err(if *i < 0 { *i } else { (*i).max(n as i64) }, n));
+    }
+    let (a, b) = (*i as usize, end as usize);
+    *i = end;
+    Ok(match xs {
+        Strs::A(t) => Strs::A(t.cut(a, b)),
+        Strs::P(p) => {
+            let (from, to) = (p.at(a).0, p.at(b - 1).1);
+            let pos = p.pos[a..=b].iter().map(|x| x - from as u32).collect();
+            Strs::P(Rc::new(Parts { t: p.t.cut(from, to), gap: p.gap, pos }))
+        }
+        Strs::L(v) => Strs::of(v[a..b].to_vec()),
+    })
+}
+// Czy lista ma taki napis.
+pub fn shas(xs: &Strs, x: &str) -> bool {
+    match xs {
+        Strs::A(t) => x.len() == 1 && find_byte(t.as_bytes(), 0, x.as_bytes()[0]) < t.len(),
+        _ => xs.texts().any(|y| y == x),
+    }
+}
+#[inline]
+pub fn lhas<T: Val>(xs: &[T], x: &T) -> bool {
+    xs.iter().any(|y| y.eqv(x))
 }
 
 pub fn join_(xs: &Strs, sep: &str) -> Str {

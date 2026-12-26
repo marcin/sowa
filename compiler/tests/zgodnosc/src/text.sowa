@@ -123,3 +123,22 @@ fn last_char(text: String) -> String
   example last_char("abc") == "c"
   example last_char("abć") == "ć"
   example last_char("") == ""
+
+fn listed(text: String, x: String) -> List<Bool>
+  example listed("ab", "b") == [true, true, false, true]
+  example listed("ab", "ab") == [false, false, true, false]
+  example listed("aż", "ż") == [true, true, false, true]
+  example listed("", "") == [false, true, true, false]
+
+fn numbers(xs: List<Int>, x: Int) -> List<Bool>
+  example numbers([1, 2], 2) == [true, false]
+  example numbers([], 0) == [false, false]
+
+fn small_parts(text: String) -> List<String>
+  example small_parts("12-3") == ["123", "12-3", "2-3", "", "12-3", "0", "0"]
+  example small_parts("żó") == ["żó", "żó", "żó", "", "żó", "0", "0"]
+  example small_parts("7") == ["7", "7", "7", "", "7", "-9007199254740991", "7"]
+
+fn endless(text: String, from: Int) -> String
+  example endless("abc", 0) == "abc!"
+  example endless("abc", 3) == "!"
