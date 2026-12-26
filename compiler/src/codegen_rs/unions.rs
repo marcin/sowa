@@ -33,8 +33,10 @@ pub(super) fn used(n: &str) -> bool {
 fn tag(t: &Rt) -> String {
     match t {
         Rt::Int => "int".into(),
+        Rt::Float => "float".into(),
         Rt::Bool => "bool".into(),
         Rt::Str => "str".into(),
+        Rt::Bytes => "bytes".into(),
         Rt::Rec(n) => ident(n),
         _ => "list".into(),
     }
@@ -70,7 +72,7 @@ pub(super) fn merge(a: &Rt, b: &Rt) -> Option<Rt> {
     of(a.atoms()?.into_iter().chain(b.atoms()?))
 }
 
-// Unia z atomów; dwie listy łączą się w jedną.
+// Unia z atomów; dwie listy łączą się w jedną. Int obok Float zostaje w V, bo Int pasuje też do Float.
 pub(super) fn of(atoms: impl Iterator<Item = Rt>) -> Option<Rt> {
     let mut out: Vec<Rt> = vec![];
     for a in atoms {
@@ -85,6 +87,9 @@ pub(super) fn of(atoms: impl Iterator<Item = Rt>) -> Option<Rt> {
         }
     }
     out.sort();
+    if out.contains(&Rt::Int) && out.contains(&Rt::Float) {
+        return None;
+    }
     match out.len() {
         0 => None,
         1 => out.pop(),
@@ -117,6 +122,7 @@ pub(super) fn coerce_uni(code: &str, from: &Rt, to: &Rt) -> Option<String> {
             }
             Some(format!("match {} {{ {}}}", code, arms))
         }
+        (Rt::Int, Rt::Uni(ys)) if ys.contains(&Rt::Float) => Some(format!("{}::{}({} as f64)", to.rs(), arm(&Rt::Float), code)),
         (a, Rt::Uni(ys)) if !a.dynamic() => {
             let y = home(a, ys)?;
             Some(format!("{}::{}({})", to.rs(), arm(&y), coerce(code.to_string(), a, &y)))
@@ -230,12 +236,15 @@ impl<'a> Gen<'a> {
         (!arms.is_empty()).then(|| format!("match x {{ {}_ => true }}", arms))
     }
 
-    // Atomy typu z nazwy we wzorcu, w `is` i w `as`; None, gdy typ ma warunek albo listę.
-    fn plain_atoms(&self, t: &TypeExpr) -> Option<Vec<Rt>> {
+    // Atomy typu z nazwy we wzorcu, w `is` i w `as` na wartości o atomach all; None, gdy typ ma warunek
+    // albo listę, albo gdy Int z all pasuje do Float.
+    fn plain_atoms(&self, t: &TypeExpr, all: &[Rt]) -> Option<Vec<Rt>> {
         if has_cond(self.env, t, 0) {
             return None;
         }
-        self.rt_of(t).atoms().filter(|a| !a.iter().any(|x| matches!(x, Rt::List(_))))
+        let set = self.rt_of(t).atoms()?;
+        let odd = set.iter().any(|x| matches!(x, Rt::List(_))) || set.contains(&Rt::Float) && all.contains(&Rt::Int);
+        (!odd).then_some(set)
     }
 
     fn heads(&self, et: &Rt, hit: &[Rt], bind: &str) -> String {
@@ -259,7 +268,7 @@ impl<'a> Gen<'a> {
                 [Pat::Bind(n)] => (all.clone(), Some(n)),
                 [Pat::Name { name, bind }] => {
                     let t = TypeExpr::Name { name: name.clone(), args: vec![], cond: None, fields: None, line: 0 };
-                    match self.plain_atoms(&t) {
+                    match self.plain_atoms(&t, &all) {
                         Some(s) => (s, bind.as_ref()),
                         None => return false,
                     }
@@ -353,7 +362,7 @@ impl<'a> Gen<'a> {
             Rt::Rec(_) | Rt::Uni(_) => et.atoms()?,
             _ => return None,
         };
-        let set = self.plain_atoms(ty)?;
+        let set = self.plain_atoms(ty, &all)?;
         let hit: Vec<Rt> = all.iter().filter(|x| set.contains(x)).cloned().collect();
         if hit.is_empty() || hit.len() == all.len() {
             return Some(format!("{{ let _ = {}; {} }}", ref_arg(e), !hit.is_empty()));
@@ -370,11 +379,11 @@ impl<'a> Gen<'a> {
             return if rt == *et && !rt.dynamic() { Some((vec![rt.clone()], rt.clone(), self.check_fn(ty, &rt))) } else { None };
         };
         let mut guard = None;
-        let set = match self.plain_atoms(ty) {
+        let set = match self.plain_atoms(ty, all) {
             Some(s) => s,
             None => {
                 let rt = self.rt_of(ty);
-                if !matches!(rt, Rt::Int | Rt::Bool | Rt::Str | Rt::Rec(_)) {
+                if !matches!(rt, Rt::Int | Rt::Float | Rt::Bool | Rt::Str | Rt::Rec(_)) {
                     return None;
                 }
                 guard = self.check_fn(ty, &rt);
@@ -422,7 +431,7 @@ impl<'a> Gen<'a> {
         let Rt::Uni(all) = et else { return None };
         let mut errs = vec![];
         for t in rest {
-            errs.extend(self.plain_atoms(t)?);
+            errs.extend(self.plain_atoms(t, all)?);
         }
         let (bad, ok): (Vec<Rt>, Vec<Rt>) = all.iter().cloned().partition(|x| errs.contains(x));
         let to = of(ok.iter().cloned())?;

@@ -125,7 +125,7 @@ type Pile
   text: String
   size: Int
 
-fn grown(text: String, count: Int(0 <= α <= 50)) -> List<String>
+fn grown(text: String, count: Int(α >= 0 && α <= 50)) -> List<String>
   dot = text + "."
   var pile = Pile(text: "", size: 0)
   while pile.size < count

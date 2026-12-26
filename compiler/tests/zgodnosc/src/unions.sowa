@@ -1,0 +1,129 @@
+// Unie z Float, Bytes i Map oraz match na kilku wartościach naraz.
+type Reading = Float | NoReading
+type Rate = Float(α > 0)
+type Rated = Rate | Unrated
+type Payload = Bytes | String | NoPayload
+type Loose = Int | Float | NoLoose
+type Gauge
+  name: String
+  last: Reading
+  raw: Payload
+  rate: Rated
+
+fn reading(text: String) -> Reading
+  example reading("1.5") == 1.5
+  example reading("2") == 2
+  example reading("x") == NoReading
+  example reading("x") == 0
+
+fn halves(n: Int) -> Reading
+  example halves(3) == 1.5
+  example halves(4) == 4
+  example halves(0) == NoReading
+  example halves(0) == 0.5
+
+fn show_reading(r: Reading) -> String
+  example show_reading(1) == "1"
+  example show_reading(2.5) == "2.5"
+  example show_reading(NoReading) == "none"
+  example show_reading(2) == "none"
+
+fn rated(x: Float) -> Rated
+  example rated(0.5) == 0.5
+  example rated(2) == 2
+  example rated(0) == Unrated
+  example rated(-3) == Unrated
+
+fn loose(n: Int) -> Loose
+  example loose(1) == 1
+  example loose(2) == 2.5
+  example loose(3) == NoLoose
+  example loose(2) == 2
+
+fn loose_kind(x: Loose) -> String
+  example loose_kind(1) == "int 1"
+  example loose_kind(2.5) == "float 2.5"
+  example loose_kind(NoLoose) == "none"
+  example loose_kind(NoLoose) == ""
+
+fn payload_of(text: String, n: Int) -> Payload
+  example payload_of("ab", 0) == to_bytes("ab")
+  example payload_of("ab", 1) == "ab"
+  example payload_of("ab", 2) == NoPayload
+  example payload_of("ab", 0) == "ab"
+
+fn payload_text(p: Payload) -> String
+  example payload_text(to_bytes("ab")) == "2 bytes ab"
+  example payload_text("cd") == "text cd"
+  example payload_text(NoPayload) == "nothing"
+  example payload_text(bytes([255])) == "1 bytes ?"
+  example payload_text(NoPayload) == ""
+
+fn gauge(name: String, x: Int) -> Gauge
+  example gauge("a", 2) == Gauge(name: "a", last: 2, raw: to_bytes("a"), rate: 0.5)
+  example gauge("a", 0) == Gauge(name: "a", last: NoReading, raw: NoPayload, rate: Unrated)
+  example gauge("a", 0) == gauge("a", 1)
+  example gauge("a", 1) == gauge("b", 1)
+
+fn rate_of(g: Gauge) -> Float
+  example rate_of(gauge("a", 2)) == 0.5
+  example rate_of(gauge("a", 0)) == 1
+  example rate_of(gauge("a", 0)) == 0
+
+fn lookup(marks: Map<String, Symbol>, key: String) -> Symbol | NoKey
+  example lookup(put(empty_map(), "a", Start), "a") == Start
+  example lookup(put(empty_map(), "a", Text(text: "x")), "a") == Text(text: "x")
+  example lookup(empty_map(), "a") == NoKey
+  example lookup(put(empty_map(), "a", Start), "a") == NoKey
+
+fn spotted(marks: Map<String, Symbol>, key: String) -> String
+  example spotted(put(empty_map(), "a", Text(text: "x")), "a") == "text x"
+  example spotted(put(empty_map(), "a", Pair(first: Start, note: "n")), "a") == "other"
+  example spotted(empty_map(), "a") == "no key"
+  example spotted(put(empty_map(), "a", Count(count: 5)), "a") == ""
+
+fn readings(names: List<String>, r: Reading) -> Map<String, Reading>
+  example get(readings(["a", "b"], 1), "b") == 1
+  example values(readings(["a", "b"], NoReading)) == [NoReading, NoReading]
+  example values(readings(["a", "b"], 1.5)) == [NoReading, 1.5]
+
+fn sum_readings(rs: List<Reading>) -> Float
+  example sum_readings([1, 2.5, NoReading]) == 3.5
+  example sum_readings([NoReading]) == 0
+  example sum_readings([0.1, 0.2]) == 0.3
+
+// Int w miejscu na Float zmienia się w Float: 1 / 2 to 0.5, a nie dzielenie liczb Int.
+fn half_of(rs: List<Reading>, xs: List<Float>) -> List<Float>
+  example half_of([1, 2.5], [1, 3]) == [0.5, 0.5]
+  example half_of([NoReading], [1]) == [0, 0.5]
+  example half_of([3], [3]) == []
+
+fn joined(a: Sum, b: Sum) -> Sum
+  example joined(Const(value: 1), Const(value: 2)) == Const(value: 3)
+  example joined(Const(value: 0), Var) == Var
+  example joined(Var, Const(value: 0)) == Var
+  example joined(Var, Const(value: 4)) == Plus(left: Var, right: Const(value: 4))
+  example joined(Var, Total(parts: [Var])) == Total(parts: [Var, Var])
+  example joined(Total(parts: [Var]), Var) == Plus(left: Total(parts: [Var]), right: Var)
+  example joined(Var, Var) == Var
+  property eval_sum(joined(a, b), 1) == eval_sum(a, 1) + eval_sum(b, 1)
+
+fn pairs(a: Reading, b: Payload, n: Int) -> String
+  example pairs(1.5, "x", 1) == "both 1.5 x"
+  example pairs(2, to_bytes("xy"), 1) == "reading 2 bytes 2"
+  example pairs(NoReading, "x", 1) == "only x"
+  example pairs(NoReading, NoPayload, 1) == "nothing 1"
+  example pairs(1.5, NoPayload, 2) == "nothing 2"
+  example pairs(1.5, NoPayload, 2) == ""
+
+fn chain_pair(a: Link, b: Link) -> String
+  example chain_pair(End, End) == "empty"
+  example chain_pair(link(["a", "b"]), End) == "left ab"
+  example chain_pair(link(["a"]), link(["c", "d"])) == "a then cd"
+  example chain_pair(End, link(["c", "d"])) == "right cd"
+  example chain_pair(End, link(["c", "d"])) == ""
+
+fn steps_of(e: Sum) -> Int
+  example steps_of(Plus(left: Var, right: Minus(inner: Var))) == 4
+  example steps_of(Total(parts: [Var, Var])) == 3
+  example steps_of(Var) == 0
