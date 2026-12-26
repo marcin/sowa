@@ -19,7 +19,7 @@ Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inn
 
 Wszystkie drogi dają to samo: te same wyniki testów, te same komunikaty i te same wylosowane przypadki property. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
 
-Znany wyjątek to rekurencja bez końca. Bez rustc kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
+Znany wyjątek to rekurencja bez końca. Bez rustc kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu; przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
 
 Bez rustc program działa na runtime wkompilowanym w `sowa`. Przez rustc jest kompilowany razem z runtime z `-O -C codegen-units=1`, a w `sowa test --release` runtime jest osobną biblioteką, skompilowaną raz. Z opcją `--panic-abort` dochodzi `-C panic=abort`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [porownanie.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/porownanie.md#skąd-wynik).
 
