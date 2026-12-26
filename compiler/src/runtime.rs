@@ -2295,16 +2295,33 @@ pub fn b_segments(p: V) -> R {
     Ok(list(p.split('/').filter(|x| !x.is_empty()).map(|x| V::Str(p.part(x))).collect()))
 }
 pub fn b_parse_int(x: V) -> R {
-    let t = st(&x, "parse_int")?;
+    Ok(parse_int_(&st(&x, "parse_int")?))
+}
+pub fn parse_int_(t: &str) -> V {
+    parse_(t).map_or_else(|| vsing("NotANumber"), V::Int)
+}
+pub fn parse_(t: &str) -> Option<i64> {
+    let digits = t.strip_prefix('-').unwrap_or(t).as_bytes();
+    // Do 15 cyfr mieści się w Int.
+    if let 1..=15 = digits.len() {
+        let mut n = 0;
+        for d in digits {
+            match d {
+                b'0'..=b'9' => n = n * 10 + (d - b'0') as i64,
+                _ => return parse_any(t),
+            }
+        }
+        return Some(if digits.len() < t.len() { -n } else { n });
+    }
+    parse_any(t)
+}
+#[inline(never)]
+fn parse_any(t: &str) -> Option<i64> {
     let t = t.trim();
-    let body = t.strip_prefix('-').unwrap_or(t);
-    if !only_digits(body) {
-        return Ok(vsing("NotANumber"));
+    if !only_digits(t.strip_prefix('-').unwrap_or(t)) {
+        return None;
     }
-    match t.parse::<i64>() {
-        Ok(n) if (-MAX_SAFE..=MAX_SAFE).contains(&n) => Ok(V::Int(n)),
-        _ => Ok(vsing("NotANumber")),
-    }
+    t.parse().ok().filter(|n| (-MAX_SAFE..=MAX_SAFE).contains(n))
 }
 pub fn b_parse_money(x: V) -> R {
     let t = st(&x, "parse_money")?;
@@ -4285,11 +4302,14 @@ pub fn char_(n: i64) -> Result<Str, Ctl> {
 }
 #[inline]
 pub fn trim_(t: &Str) -> Str {
-    let end = |b: Option<&u8>| matches!(b, Some(33..=126));
-    if end(t.as_bytes().first()) && end(t.as_bytes().last()) {
-        return t.clone();
+    let (b, space) = (t.as_bytes(), |x: &u8| matches!(x, 9..=13 | 32));
+    let from = b.iter().position(|x| !space(x)).unwrap_or(b.len());
+    let to = b.iter().rposition(|x| !space(x)).map_or(from, |i| i + 1);
+    // Na brzegu znak spoza ASCII: może też być odstępem.
+    if from < to && (b[from] > 126 || b[to - 1] > 126) {
+        return t.part(t.trim_matches(is_space));
     }
-    t.part(t.trim_matches(is_space))
+    if to - from == b.len() { t.clone() } else { t.cut(from, to) }
 }
 
 // map, filter i reverse na liście bez innych referencji pracują w tej samej tablicy.

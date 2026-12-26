@@ -72,3 +72,28 @@ fn picked(words: List<String>, least: Int) -> List<String>
   example picked(["ala", "ma", "kota"], 3) == ["ala", "kota", "alakota"]
   example picked(["jedno słowo jest dłuższe", "b", "ąę"], 2) == ["jedno słowo jest dłuższe", "ąę", "jedno słowo jest dłuższeąę"]
   example picked([], 1) == [""]
+
+fn numbered(text: String) -> List<Int>
+  example numbered("12") == [12, 12, 0, 12]
+  example numbered(" -7\n") == [0 - 7, 1, 0, 0 - 7]
+  example numbered("-0") == [0, 1, 0, 0]
+  example numbered("-") == [5, 1, 0, 0 - 1]
+  example numbered("") == [5, 1, 0, 0 - 1]
+  example numbered("+5") == [5, 1, 0, 0 - 1]
+  example numbered("1 2") == [5, 1, 0, 0 - 1]
+  example numbered("٣") == [5, 1, 0, 0 - 1]
+  example numbered("000000000000000000012") == [12, 12, 0, 12]
+  example numbered("123456789012345") == [123456789012345, 123456789012345, 1, 123456789012345]
+  example numbered("9007199254740991") == [9007199254740991, 9007199254740991, 1, 9007199254740991]
+  example numbered("9007199254740992") == [5, 1, 0, 0 - 1]
+  example numbered("-9007199254740992") == [5, 1, 0, 0 - 1]
+
+fn typed(text: String, xs: List<Int>, n: Int) -> List<String>
+  example typed("  abc ", [1, 2], 5) == ["abc", "2", "5", "tak", "abc"]
+  example typed("ab", [], 0) == ["krótki", "0", "zero", "nie", "ab"]
+  example typed("　ż　", [3], 7) == ["krótki", "0", "zero", "nie", "ż"]
+
+fn first_fit(text: String, limit: Int) -> Int
+  example first_fit("5", 7) == 5
+  example first_fit("9", 7) == 0 - 1
+  example first_fit("x", 7) == 0 - 1

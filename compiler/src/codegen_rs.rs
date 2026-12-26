@@ -1913,37 +1913,52 @@ impl<'a> Gen<'a> {
                 (format!("{}is(&{}, &{})", if *neg { "!" } else { "" }, t, a), Rt::Bool)
             }
             ExprKind::As { e: x, ty, alt } => {
-                let a = self.exd(x, cx);
-                let t = self.ty(ty, cx);
+                let (a, at) = self.ex(x, cx);
                 let src = q(&format!("{}", ty));
-                let code = match alt.as_deref() {
-                    None => format!("as_strict(&{}, {}, {})?", t, a, src),
-                    Some(alt) => {
-                        let tv = cx.tmp();
-                        let body = match alt {
-                            Alt::Value(x) => self.exd(x, cx),
-                            Alt::Return(x) => {
-                                let (r, rt) = match x {
-                                    Some(x) => self.ex(x, cx),
-                                    None => ("V::Unit".into(), Rt::Dyn),
-                                };
-                                format!("{{ {} }}", self.ret_code(cx, r, &rt, true))
-                            }
-                            Alt::Block(stmts) => {
-                                let saved = cx.ret;
-                                if cx.ret == Ret::Test {
-                                    cx.ret = Ret::TestThrow;
-                                }
-                                let mut b = String::new();
-                                self.block(stmts, cx, &mut b, 3);
-                                cx.ret = saved;
-                                format!("{{\n{}            return Err(orblock_end());\n        }}", b)
-                            }
+                let Some(alt) = alt.as_deref() else {
+                    let a = coerce(a, &at, &Rt::Dyn);
+                    return (format!("as_strict(&{}, {}, {})?", self.ty(ty, cx), a, src), Rt::Dyn);
+                };
+                // Wartość znanego typu (także z parse_int): sam warunek, bez opisu typu.
+                let rt = self.rt_of(ty);
+                let num = a.strip_prefix("parse_int_(").and_then(|c| c.strip_suffix(")")).filter(|_| rt == Rt::Int);
+                let num = num.map(|c| format!("parse_({})", c));
+                let typed = !rt.dynamic() && (at == rt || num.is_some());
+                let tv = cx.tmp();
+                let (body, bt) = match alt {
+                    Alt::Value(x) => self.ex(x, cx),
+                    Alt::Return(x) => {
+                        let (r, rt) = match x {
+                            Some(x) => self.ex(x, cx),
+                            None => ("V::Unit".into(), Rt::Dyn),
                         };
-                        format!("match as_(&{}, {})? {{ Some({}) => {}, None => {} }}", t, a, tv, tv, body)
+                        (format!("{{ {} }}", self.ret_code(cx, r, &rt, true)), Rt::Never)
+                    }
+                    Alt::Block(stmts) => {
+                        let saved = cx.ret;
+                        if cx.ret == Ret::Test {
+                            cx.ret = Ret::TestThrow;
+                        }
+                        let mut b = String::new();
+                        self.block(stmts, cx, &mut b, 3);
+                        cx.ret = saved;
+                        (format!("{{\n{}            return Err(orblock_end());\n        }}", b), Rt::Never)
                     }
                 };
-                (code, Rt::Dyn)
+                // `return` i blok nie dają wartości.
+                let value = |t: &Rt| if matches!(alt, Alt::Value(_)) { coerce(body.clone(), &bt, t) } else { body.clone() };
+                if !typed {
+                    let (t, a) = (self.ty(ty, cx), coerce(a, &at, &Rt::Dyn));
+                    return (format!("match as_(&{}, {})? {{ Some({}) => {}, None => {} }}", t, a, tv, tv, value(&Rt::Dyn)), Rt::Dyn);
+                }
+                let ok = self.check_fn(ty, &rt).map_or("true".into(), |k| self.k_ok(&k, &format!("&{}", tv)));
+                let to = join(&rt, &bt);
+                let got = coerce(tv.clone(), &rt, &to);
+                let code = match num {
+                    Some(n) => format!("match {} {{ Some({}) if {} => {}, _ => {} }}", n, tv, ok, got, value(&to)),
+                    None => format!("{{ let {} = {}; if {} {{ {} }} else {{ {} }} }}", tv, a, ok, got, value(&to)),
+                };
+                (code, to)
             }
             ExprKind::With { e: x, fields } => {
                 // Pole z innej zmiennej (`text: frame.text`) czytane dopiero przy przypisaniu: gdy
@@ -2695,6 +2710,7 @@ impl<'a> Gen<'a> {
                     ("contains", [Rt::Str, Rt::Str]) => Some((format!("str_contains({}, {})", s(0), s(1)), Rt::Bool)),
                     ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
                     ("trim", [Rt::Str]) => Some((format!("trim_({})", by_ref(&c(0))), Rt::Str)),
+                    ("parse_int", [Rt::Str]) => Some((format!("parse_int_({})", s(0)), Rt::Dyn)),
                     ("split", [Rt::Str, Rt::Str]) => {
                         Some((format!("split_({}, {})", by_ref(&c(0)), s(1)), Rt::List(Box::new(Rt::Str))))
                     }
