@@ -1009,6 +1009,115 @@ fn j(x: Int) -> Int(α >= 0)
         assert_eq!(run(src, "j"), Some(true));
     }
 
+    // Solver liczy dokładnie, a f64 zaokrągla: `x + 1 > x` nie zachodzi dla 1e16, `0.1 + 0.2` to nie
+    // `0.3`, `x / 2` może dać 0, a `0.3` i `0.29999999999999999` to ta sama liczba.
+    #[test]
+    fn no_proofs_for_float() {
+        let src = "type P
+  a: Float
+  b: Float
+type Half = Float(α > 0)
+type Deep = Tip(x: Float) | End
+
+fn grows(x: Float) -> Float(α > x)
+  return x + 1
+fn half(x: Half) -> Half
+  return x / 2.0
+fn product(x: Half, y: Half) -> Half
+  return x * y
+fn constant() -> Float(α == 0.3)
+  return 0.1 + 0.2
+fn branch() -> Int(α >= 0)
+  x = 0.1 + 0.2
+  if x == 0.3
+    return 1
+  return 0 - 1
+fn mixed(n: Int) -> Int(α >= 0)
+  x = n + 0.5
+  if x > n
+    return 1
+  return 0 - 1
+fn negated(n: Int) -> Int(α >= 0)
+  if 0.1 * 3.0 != 0.3
+    return 0 - 1
+  return 1
+fn fields(p: P) -> Int(α >= 0)
+  if p.a + p.b - p.b == p.a
+    return 1
+  return 0 - 1
+fn variant(d: Deep) -> Int(α >= 0)
+  match d
+    Tip t =>
+      if t.x + 1 > t.x
+        return 1
+      return 0 - 1
+    End => return 1
+fn converted(n: Int) -> Int(α >= 0)
+  x = to_float(n)
+  if x / 3 * 3 == x
+    return 1
+  return 0 - 1
+fn root(n: Int(α >= 0)) -> Int(α >= 0)
+  r = sqrt(n)
+  if r * r == n
+    return 1
+  return 0 - 1
+fn total(xs: List<Float>) -> Int(α >= 0)
+  s = sum(xs)
+  if s + 1 > s
+    return 1
+  return 0 - 1
+fn read(t: String) -> Int(α >= 0)
+  x = parse_float(t) as Float or 0
+  if x + 1 > x
+    return 1
+  return 0 - 1
+fn loops(n: Int) -> Int(α >= 0)
+  var x = 0.0
+  var i = 0
+  while i < n
+    x = x + 0.1
+    i = i + 1
+  if x + 1 > x
+    return 1
+  return 0 - 1
+fn called(n: Int) -> Int(α >= 0)
+  if grows(n) > n
+    return 1
+  return 0 - 1
+fn difference(x: Float) -> Int(α >= 0)
+  if x + 1 - x == 1
+    return 1
+  return 0 - 1
+fn step(x: Half) -> Float(α >= 1)
+  return x
+fn close(x: Float(α >= 0.3)) -> Float(α > 0.29999999999999999)
+  return x
+fn between(x: Float) -> Int(α >= 0)
+  if x > 0 && x < 1
+    return 0 - 1
+  return 1
+fn lambda(xs: List<Int>) -> Int(α >= 0)
+  ys = xs.map(x => x + 0.5)
+  if len(ys) == len(xs)
+    return 1
+  return 0 - 1
+";
+        let mut f = crate::parser::parse_file(src, "impl/t.sowa", "t", true).unwrap_or_else(|d| panic!("{}", d));
+        crate::ast::each_expr_file(&mut f, &mut |e| {
+            if let ExprKind::Dec(s) = &mut e.kind {
+                e.kind = ExprKind::Float(std::mem::take(s));
+            }
+        });
+        let names: Vec<String> = src.lines().filter_map(|l| l.strip_prefix("fn ")).map(|l| l[..l.find('(').unwrap()].to_string()).collect();
+        let files = vec![f];
+        let env = Env::build(&files);
+        assert_eq!(names.len(), 20);
+        for n in names {
+            assert_eq!(prove(&env, &n), Some(false), "{}", n);
+        }
+    }
+
     #[test]
     fn variants_and_as() {
         let src = "type S = Draft | Done

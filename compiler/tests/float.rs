@@ -8,7 +8,7 @@ fn testy_daja_to_samo_co_przez_rustc() {
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(1), "{}", fast.stderr);
     let text = fast.text();
-    assert!(text.contains("23 z 73 testów nie przechodzi"), "{}", text);
+    assert!(text.contains("23 z 90 testów nie przechodzi"), "{}", text);
     for part in [
         "sqrt z liczby ujemnej: -1\n",
         "liczba poza zakresem Int: 1000000000000000000000\n",
