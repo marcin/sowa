@@ -88,7 +88,8 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/check.rs` | reguły projektu (niżej) |
 | `src/codegen.rs` | JavaScript dla `--bun` (Deprecated): typy jako opisy w runtime, funkcje jako `async function`, testy |
 | `src/runtime.js` | runtime doklejany na początek programu: wartości, typy, JSON, formularze, baza, HTTP, serwer, testy |
-| `src/codegen_rs.rs` | Rust dla `sowa build` i `--release`: typy znane w kompilacji jako typy Rusta (`i64`, `Rc<str>`, `Rc<Vec<T>>`, `struct`), reszta jako dynamiczne `V`; błędy przez `?`, lambdy jako domknięcia |
+| `src/codegen_rs.rs` | Rust dla `sowa build` i `--release`: każda funkcja w osobnym pliku; typy znane w kompilacji jako typy Rusta (`i64`, `Str`, `Strs`, `Rc<Vec<T>>`, `struct`, `enum`), reszta jako dynamiczne `V`; błędy przez `?`, lambdy jako domknięcia |
+| `src/codegen_rs/unions.rs` | warianty jako `struct`, a unie jako `enum` Rusta: tworzenie, `match`, `is`, `as`, `try` |
 | `src/vm.rs` | program w pamięci dla `sowa test` i `run`: drzewo składni zamienione na domknięcia, `Int` i `Bool` w rejestrach, zmienne w ramkach na wspólnym stosie |
 | `src/watch.rs` | `--watch`: wykrywanie zmian i ponowne uruchamianie polecenia |
 | `src/moves.rs` | analiza dla `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |

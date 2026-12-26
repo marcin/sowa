@@ -115,12 +115,14 @@ Na wejściu 4 razy większym Sowa → Rust jest ok. 12% wolniejsza od ttfx. Szcz
 
 | | Sowa | Blood |
 |---|---|---|
-| testy po zmianie w kodzie | **0,03 s** | 0,72 s |
-| gotowy program po zmianie w kodzie | 6,0 s | **0,58 s** |
-| działanie: README, 10 KB | 5,5 ms | **3,4 ms** |
-| działanie: plik 1,9 MB | 382 ms | **10 ms** |
+| testy po zmianie w kodzie | **0,03 s** | 0,76 s |
+| gotowy program po zmianie w kodzie | **0,42 s** | 0,60 s |
+| gotowy program od zera | **0,91 s** | 1,76 s |
+| rozmiar programu | **516 KB** | 682 KB |
+| działanie: README, 10 KB | 3,7 ms | **3,4 ms** |
+| działanie: plik 1,9 MB | 36 ms | **22 ms** |
 
-W pracy Sowa odpowiada szybciej. Gotowy program Blood buduje i wykonuje szybciej. Szczegóły są w [porownanie.md](examples/bmd/docs/porownanie.md).
+Sowa szybciej sprawdza, testuje i buduje. Ten program działa szybciej w Bloodzie: na małym pliku prawie tak samo, na dużym ok. 1,6 raza. W sześciu małych programach z [kompilacja.md](docs/kompilacja.md#pętla-zmiana--test) szybsza jest Sowa w pięciu, a Blood w rekurencji. Szczegóły są w [porownanie.md](examples/bmd/docs/porownanie.md).
 
 ## Status
 
