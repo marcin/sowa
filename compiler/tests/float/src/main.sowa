@@ -159,6 +159,10 @@ fn matched(k: Int) -> String
   example matched(1) == "Float 0.5"
   example matched(0) == "Float 0"
 
+fn in_list(i: Int, k: Int) -> Float
+  example in_list(0, 2) == 1.5
+  example in_list(2, 2) == -0.5
+
 fn alias(text: String) -> Float
   example alias("3") == 1.5
   example alias("-3") == -1

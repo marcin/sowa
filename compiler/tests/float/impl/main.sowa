@@ -142,6 +142,10 @@ fn matched(k: Int) -> String
   match at(xs, 0)
     Float f => return "Float " + to_string(f / 2)
 
+fn in_list(i: Int, k: Int) -> Float
+  xs = [3, 0.5, -1]
+  return at(xs, i) / k
+
 fn alias(text: String) -> Float
   match parse_float(text) as Limit or NotANumber
     Limit x => return x / 2

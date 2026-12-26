@@ -186,6 +186,23 @@ fn literals(p: &mut Project, floats: bool) {
             _ => {}
         }
     });
+    // `[3, 0.5]` to lista Float: bez tego `at(xs, 0) / n` dzieliłoby całkowicie.
+    fn number(e: &mut Expr) -> &mut Expr {
+        match e.kind {
+            ExprKind::Neg(ref mut x) => number(x),
+            _ => e,
+        }
+    }
+    each_expr_all(p, &mut |e| {
+        let ExprKind::List(xs) = &mut e.kind else { return };
+        if xs.iter_mut().any(|x| matches!(number(x).kind, ExprKind::Float(_))) {
+            for x in xs.iter_mut().map(number) {
+                if let ExprKind::Int(n) = x.kind {
+                    x.kind = ExprKind::Float(n.to_string());
+                }
+            }
+        }
+    });
 }
 
 // Kotwica jak na GitHubie: małe litery, bez interpunkcji, spacje na `-`. Polskie litery zostają.
