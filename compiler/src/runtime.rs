@@ -1376,7 +1376,23 @@ fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
 pub fn as_strict(d: &Ty, v: V, src: &str) -> R {
     match as_(d, v.clone())? {
         Some(x) => Ok(x),
-        None => terr(format!("{} as {}: wartość nie pasuje do typu", show(&v), src)),
+        None => Err(as_err(v, src)),
+    }
+}
+#[cold]
+#[inline(never)]
+pub fn as_err(v: V, src: &str) -> Ctl {
+    Ctl::Type(format!("{} as {}: wartość nie pasuje do typu", show(&v), src))
+}
+// Nazwa rodzaju wartości; według niej unia wybiera swój atom.
+pub fn kind(v: &V) -> &'static str {
+    match v {
+        V::Int(_) => "int",
+        V::Bool(_) => "bool",
+        V::Str(_) => "str",
+        V::List(_) => "list",
+        V::Rec(o) | V::Var(o) => o.n,
+        _ => "",
     }
 }
 
@@ -2295,10 +2311,7 @@ pub fn b_segments(p: V) -> R {
     Ok(list(p.split('/').filter(|x| !x.is_empty()).map(|x| V::Str(p.part(x))).collect()))
 }
 pub fn b_parse_int(x: V) -> R {
-    Ok(parse_int_(&st(&x, "parse_int")?))
-}
-pub fn parse_int_(t: &str) -> V {
-    parse_(t).map_or_else(|| vsing("NotANumber"), V::Int)
+    Ok(parse_(&st(&x, "parse_int")?).map_or_else(|| vsing("NotANumber"), V::Int))
 }
 pub fn parse_(t: &str) -> Option<i64> {
     let digits = t.strip_prefix('-').unwrap_or(t).as_bytes();

@@ -2,13 +2,14 @@
 // codegen.rs, ale jako program w Ruście, który rustc kompiluje razem z runtime.rs do jednego pliku
 // wykonywalnego.
 //
-// Nazwy: zmienne v_nazwa, funkcje f_nazwa, rekordy S_Nazwa, sprawdzenia warunków typu k_N, typy
+// Nazwy: zmienne v_nazwa, funkcje f_nazwa, rekordy i warianty S_Nazwa, unie U_…, sprawdzenia warunków typu k_N, typy
 // i stałe bez zmiennych z otoczenia to funkcje c_N z wartością w thread_local. Błąd idzie przez `?`.
 // `or` i `try` są rozwinięte w miejscu: return w bloku `or` wychodzi z najbliższej funkcji albo
 // lambdy, tak jak $Ret w JS.
 //
-// Typy w kompilacji (Rt): Int to i64, Bool to bool, String to Str, List<String> to Strs, inne List<T> to Rc<Vec<T>>, a rekord
-// użytkownika to struct. Reszta (Money, daty, warianty, unie, uprawnienia) to dynamiczne V z runtime.
+// Typy w kompilacji (Rt): Int to i64, Bool to bool, String to Str, List<String> to Strs, inne List<T> to
+// Rc<Vec<T>>, rekord i wariant to struct, a unia to enum (codegen_rs/unions.rs). Reszta (Money, daty,
+// uprawnienia, unie z nimi) to dynamiczne V z runtime.
 // Typ zmiennej to złączenie typów wszystkich przypisanych do niej wartości. Generator liczy go
 // punktem stałym: generuje ciało z podpowiedziami z poprzedniego przebiegu, aż przestaną się zmieniać.
 // Warunek typu na wartości z typem w kompilacji sprawdza funkcja k_N; wartość, która raz przeszła
@@ -23,6 +24,8 @@ use crate::toml;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::hash::{Hash, Hasher};
+
+mod unions;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ret {
@@ -47,7 +50,7 @@ pub struct Program {
 }
 
 // Typ wartości znany w kompilacji. Never to typ elementu pustej listy.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Rt {
     Never,
     Dyn,
@@ -55,8 +58,11 @@ enum Rt {
     Bool,
     Str,
     List(Box<Rt>),
+    // Rekord albo wariant.
     Rec(String),
     Cap(String),
+    // Unia: posortowane atomy bez powtórzeń (unions.rs).
+    Uni(Vec<Rt>),
 }
 
 impl Rt {
@@ -91,7 +97,8 @@ impl Rt {
             Rt::Str => "Str".into(),
             Rt::List(t) if **t == Rt::Str => "Strs".into(),
             Rt::List(t) => format!("Rc<Vec<{}>>", t.rs()),
-            Rt::Rec(n) => format!("S_{}", ident(n)),
+            Rt::Rec(n) => unions::rec(n),
+            Rt::Uni(xs) => unions::name(xs),
         }
     }
 }
@@ -101,7 +108,7 @@ fn join(a: &Rt, b: &Rt) -> Rt {
         (Rt::Never, x) | (x, Rt::Never) => x.clone(),
         (Rt::List(x), Rt::List(y)) => Rt::List(Box::new(join(x, y))),
         _ if a == b => a.clone(),
-        _ => Rt::Dyn,
+        _ => unions::merge(a, b).unwrap_or(Rt::Dyn),
     }
 }
 
@@ -118,6 +125,9 @@ fn coerce(code: String, from: &Rt, to: &Rt) -> String {
     }
     if to.dynamic() {
         return if from.dynamic() { code } else { format!("to_v({})", code) };
+    }
+    if let Some(c) = unions::coerce_uni(&code, from, to) {
+        return c;
     }
     match (from, to) {
         (Rt::List(_), Rt::List(b)) => {
@@ -326,6 +336,8 @@ type RecFields<'a> = Vec<(String, &'a TypeExpr, Rt)>;
 
 pub struct Gen<'a> {
     env: &'a Env<'a>,
+    // Rekordy i warianty za wskaźnikiem: zawierają same siebie.
+    boxed: HashSet<String>,
     // Moduł consts: stałe C_N i funkcje k_N według numeru N, i numery według treści.
     consts: BTreeMap<u32, String>,
     const_ids: HashMap<String, u32>,
@@ -554,6 +566,7 @@ impl<'a> Gen<'a> {
     pub fn new(env: &'a Env<'a>) -> Gen<'a> {
         Gen {
             env,
+            boxed: HashSet::new(),
             consts: BTreeMap::new(),
             const_ids: HashMap::new(),
             moves: Moves::new(),
@@ -616,7 +629,10 @@ impl<'a> Gen<'a> {
         if depth > 20 {
             return Rt::Dyn;
         }
-        let TypeExpr::Name { name, args, cond, .. } = t else { return Rt::Dyn };
+        let (name, args, cond) = match t {
+            TypeExpr::Name { name, args, cond, .. } => (name, args, cond),
+            TypeExpr::Union(terms) => return self.union_rt(terms, depth),
+        };
         if let Some(c) = cond {
             if !simple(&c.expr, &c.param) {
                 return Rt::Dyn;
@@ -646,6 +662,7 @@ impl<'a> Gen<'a> {
                 )) if terms.len() == 1 && matches!(&terms[0], TypeExpr::Name { name, .. } if self.env.is_type(name)) => {
                     self.rt_of_d(&terms[0], depth + 1)
                 }
+                Some((TypeDecl { body: TypeBody::Rhs(terms), .. }, _)) => self.union_rt(terms, depth),
                 _ => Rt::Dyn,
             },
         }
@@ -685,47 +702,42 @@ impl<'a> Gen<'a> {
             }
         }
         self.fakes = fakes.clone();
-        // Rekord, który zawiera sam siebie wprost (nie przez listę), zostaje dynamiczny.
+        // Rekordy i warianty; pola wariantu bez danych to pusta lista.
+        static NONE: Vec<Field> = Vec::new();
         let mut cand: BTreeMap<String, &'a Vec<Field>> = BTreeMap::new();
+        for (name, info) in env.variants.iter().filter(|(n, _)| !env.is_type(n)) {
+            cand.insert(name.clone(), info.fields.unwrap_or(&NONE));
+        }
         for (name, (t, _)) in &env.types {
             if let TypeBody::Record(fs) = &t.body {
                 cand.insert(name.clone(), fs);
             }
         }
-        loop {
-            self.recs = cand
-                .iter()
-                .map(|(n, fs)| (n.clone(), fs.iter().map(|f| (f.name.clone(), &f.ty, Rt::Dyn)).collect()))
-                .collect();
-            let rts: BTreeMap<String, Vec<Rt>> =
-                cand.iter().map(|(n, fs)| (n.clone(), fs.iter().map(|f| self.rt_of(&f.ty)).collect())).collect();
-            let direct = |n: &str| -> Vec<String> {
-                rts[n].iter().filter_map(|r| if let Rt::Rec(m) = r { Some(m.clone()) } else { None }).collect()
-            };
-            let mut cyclic = vec![];
-            for n in cand.keys() {
-                let mut stack = direct(n);
-                let mut seen = HashSet::new();
-                while let Some(m) = stack.pop() {
-                    if &m == n {
-                        cyclic.push(n.clone());
-                        break;
-                    }
-                    if seen.insert(m.clone()) {
-                        stack.extend(direct(&m));
-                    }
+        self.recs =
+            cand.iter().map(|(n, fs)| (n.clone(), fs.iter().map(|f| (f.name.clone(), &f.ty, Rt::Dyn)).collect())).collect();
+        let rts: BTreeMap<String, Vec<Rt>> =
+            cand.iter().map(|(n, fs)| (n.clone(), fs.iter().map(|f| self.rt_of(&f.ty)).collect())).collect();
+        let direct = |n: &str| -> Vec<String> {
+            let names = rts[n].iter().filter_map(Rt::atoms).flatten();
+            names.filter_map(|r| if let Rt::Rec(m) = r { Some(m) } else { None }).collect()
+        };
+        // Wartość, która zawiera wprost (nie przez listę) wartość tego samego typu, stoi za wskaźnikiem.
+        for n in cand.keys() {
+            let mut stack = direct(n);
+            let mut seen = HashSet::new();
+            while let Some(m) = stack.pop() {
+                if &m == n {
+                    self.boxed.insert(n.clone());
+                    break;
+                }
+                if seen.insert(m.clone()) {
+                    stack.extend(direct(&m));
                 }
             }
-            if cyclic.is_empty() {
-                for (n, fs) in self.recs.iter_mut() {
-                    for (f, r) in fs.iter_mut().zip(&rts[n]) {
-                        f.2 = r.clone();
-                    }
-                }
-                break;
-            }
-            for n in cyclic {
-                cand.remove(&n);
+        }
+        for (n, fs) in self.recs.iter_mut() {
+            for (f, r) in fs.iter_mut().zip(&rts[n]) {
+                f.2 = r.clone();
             }
         }
         for (name, info) in &env.fns {
@@ -766,21 +778,51 @@ impl<'a> Gen<'a> {
         }
     }
 
+    // Definicje rekordów, wariantów i unii. Na końcu, bo unie i wbudowane warianty wypisuje tylko użyte.
+    fn shapes_rs(&mut self, out: &mut String) {
+        self.structs_rs(&mut String::new());
+        unions::enums_rs(out);
+        self.structs_rs(out);
+    }
+
     fn structs_rs(&mut self, out: &mut String) {
         for (n, fs) in &self.recs {
+            // Wbudowane warianty (np. NoRow) trafiają do programu tylko wtedy, gdy ich używa.
+            if fs.is_empty() && self.env.variants.get(n).is_some_and(|x| x.line == 0) && !unions::used(n) {
+                continue;
+            }
             let s = format!("S_{}", ident(n));
+            let boxed = self.boxed.contains(n);
             let decl: Vec<String> = fs.iter().map(|(f, _, rt)| format!("f_{}: {}", ident(f), rt.rs())).collect();
-            let tv: Vec<String> = fs.iter().map(|(f, _, _)| format!("({}, self.f_{}.tv())", q(f), ident(f))).collect();
+            let own = if boxed { ".clone()" } else { "" };
             let fv: Vec<String> = fs.iter().map(|(f, _, _)| format!("f_{}: from_v(fget(&o, {}))?", ident(f), q(f))).collect();
-            let eqv: Vec<String> = fs.iter().map(|(f, _, _)| format!("self.f_{0}.eqv(&o.f_{0})", ident(f))).collect();
+            let eqv: Vec<String> = fs.iter().map(|(f, _, _)| format!(" && self.f_{0}.eqv(&o.f_{0})", ident(f))).collect();
+            let kind = if self.env.is_type(n) { "Rec" } else { "Var" };
+            let (decl, tv, new) = match (fs.is_empty() && kind == "Var", boxed) {
+                (true, _) => (format!("struct {s};"), format!("vsing({})", q(n)), s.clone()),
+                (_, false) => (format!("struct {s} {{ {} }}", decl.join(", ")), String::new(), format!("{s} {{ {} }}", fv.join(", "))),
+                (_, true) => (
+                    format!(
+                        "struct {s}(Rc<F_{f}>);\nimpl std::ops::Deref for {s} {{ type Target = F_{f}; fn deref(&self) -> &F_{f} {{ &self.0 }} }}\nimpl std::ops::DerefMut for {s} {{ fn deref_mut(&mut self) -> &mut F_{f} {{ Rc::make_mut(&mut self.0) }} }}\n#[derive(Clone)]\nstruct F_{f} {{ {} }}",
+                        decl.join(", "),
+                        f = ident(n),
+                    ),
+                    String::new(),
+                    format!("{s}(Rc::new(F_{} {{ {} }}))", ident(n), fv.join(", ")),
+                ),
+            };
+            let tv = if tv.is_empty() {
+                let fields: Vec<String> =
+                    fs.iter().map(|(f, _, _)| format!("({}, self.f_{}{}.tv())", q(f), ident(f), own)).collect();
+                format!("V::{kind}(Rc::new(Obj {{ n: {}, f: vec![{}] }}))", q(n), fields.join(", "))
+            } else {
+                tv
+            };
             writeln!(
                 out,
-                "#[derive(Clone)]\nstruct {s} {{ {} }}\nimpl Val for {s} {{\n    fn tv(self) -> V {{ V::Rec(Rc::new(Obj {{ n: {n}, f: vec![{}] }})) }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match v {{ V::Rec(o) if o.n == {n} => Ok({s} {{ {} }}), v => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ true{} }}\n}}\n",
-                decl.join(", "),
-                tv.join(", "),
-                fv.join(", "),
-                eqv.iter().map(|e| format!(" && {}", e)).collect::<String>(),
-                n = q(n),
+                "#[derive(Clone)]\n{decl}\nimpl Val for {s} {{\n    fn tv(self) -> V {{ {tv} }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match v {{ V::{kind}(o) if o.n == {} => Ok({new}), v => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ true{} }}\n}}\n",
+                q(n),
+                eqv.concat(),
             )
             .unwrap();
         }
@@ -803,9 +845,15 @@ impl<'a> Gen<'a> {
         if let Some(r) = self.checks.get(&key) {
             return r.clone();
         }
-        let TypeExpr::Name { name, args, cond, .. } = t else { return None };
         // Części sprawdzenia połączone `&&`: elementy listy, typ bazowy i własny warunek.
         let mut all: Vec<String> = vec![];
+        let (name, args, cond) = match t {
+            TypeExpr::Name { name, args, cond, .. } => (name.as_str(), &args[..], cond.as_ref()),
+            TypeExpr::Union(terms) => {
+                all.extend(self.check_uni(terms, rt, depth));
+                ("", &[][..], None)
+            }
+        };
         if name == "List" {
             if let (Some(a), Rt::List(et)) = (args.first(), rt) {
                 if let Some(k) = self.check_fn_d(a, et, depth + 1) {
@@ -828,6 +876,8 @@ impl<'a> Gen<'a> {
                 if let Some(k) = self.check_fn_d(&terms[0], rt, depth + 1) {
                     all.push(format!("{}(x){}", k, if self.sure.contains(&k) { "" } else { "?" }));
                 }
+            } else {
+                all.extend(self.check_uni(terms, rt, depth));
             }
         }
         if let Some(c) = cond {
@@ -1186,7 +1236,7 @@ impl<'a> Gen<'a> {
     pub fn tests_program(&mut self, project: &Project, test_res: &[String]) -> Program {
         self.prepare(project);
         let mut out = String::new();
-        self.structs_rs(&mut out);
+        unions::reset();
         self.types_rs(&mut out);
         let mut units = self.fns_rs();
         let env = self.env;
@@ -1263,6 +1313,7 @@ impl<'a> Gen<'a> {
         writeln!(out, "fn tests() -> Vec<Test> {{\n    vec![\n        {}\n    ]\n}}\n", tests.join(",\n        ")).unwrap();
         out.push_str(&spec_rs(project, "resources.test", &[]));
         out.push_str("\nfn main() {\n    on_stack(cfg!(panic = \"abort\"), || {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n");
+        self.shapes_rs(&mut out);
         units.push(self.consts_unit());
         Program { root: out, units }
     }
@@ -1271,7 +1322,7 @@ impl<'a> Gen<'a> {
     pub fn main_program(&mut self, project: &Project, fakes: &[String]) -> Program {
         self.prepare(project);
         let mut out = String::new();
-        self.structs_rs(&mut out);
+        unions::reset();
         self.types_rs(&mut out);
         let mut units = self.fns_rs();
         let names = crate::check::resource_names(project, "resources");
@@ -1283,6 +1334,7 @@ impl<'a> Gen<'a> {
             args.join(", ")
         )
         .unwrap();
+        self.shapes_rs(&mut out);
         units.push(self.consts_unit());
         Program { root: out, units }
     }
@@ -1486,6 +1538,10 @@ impl<'a> Gen<'a> {
                     let (e, et) = self.ex(sub, cx);
                     if text && et == Rt::Str {
                         self.match_str(&e, arms, *line, cx, out, ind + 1);
+                        writeln!(out, "{}}}", pad).unwrap();
+                        return;
+                    }
+                    if subjects.len() == 1 && self.match_uni(sub, &e, &et, arms, *line, cx, out, ind + 1) {
                         writeln!(out, "{}}}", pad).unwrap();
                         return;
                     }
@@ -1845,6 +1901,10 @@ impl<'a> Gen<'a> {
                     };
                     (code, rt)
                 }
+                None if self.recs.contains_key(n) && !self.env.is_type(n) => {
+                    let rt = Rt::Rec(n.clone());
+                    (rt.rs(), rt)
+                }
                 None if self.env.variants.contains_key(n) => (format!("{}.clone()", self.konst("V", format!("vsing({})", q(n)))), Rt::Dyn),
                 None => ("V::Unit".into(), Rt::Dyn),
             },
@@ -1852,11 +1912,7 @@ impl<'a> Gen<'a> {
                 if xs.is_empty() {
                     return (EMPTY.into(), Rt::List(Box::new(Rt::Never)));
                 }
-                let (pre, a) = self.items(&xs.iter().collect::<Vec<_>>(), false, cx);
-                let t = a.iter().fold(Rt::Never, |acc, (_, t)| join(&acc, t));
-                let parts: Vec<String> = a.into_iter().map(|(c, rt)| coerce(c, &rt, &t)).collect();
-                let new = if t == Rt::Str { "Strs::of" } else { "Rc::new" };
-                (wrap(pre, format!("{}(vec![{}])", new, parts.join(", "))), Rt::List(Box::new(t)))
+                self.list_lit(xs, None, cx)
             }
             ExprKind::Call { name, args } => self.call(name, args, e.line, cx),
             ExprKind::Method { obj, name, targs, args } => self.method(obj, name, targs, args, e.line, cx),
@@ -1870,7 +1926,7 @@ impl<'a> Gen<'a> {
                             if let Some((frt, _)) = self.field_rt(r, name) {
                                 let p = format!("{}.f_{}", v(n), ident(name));
                                 // Ostatni odczyt zmiennej wyjmuje pole: lista zostaje z jedną referencją.
-                                let take = frt.copy() || (k != REF && self.moves.contains(&key(e)));
+                                let take = frt.copy() || (k != REF && self.moves.contains(&key(e)) && !self.boxed.contains(r));
                                 return (if take { p } else { format!("{}.clone()", p) }, frt);
                             }
                         }
@@ -1885,9 +1941,16 @@ impl<'a> Gen<'a> {
                     }
                 }
                 let (o, rt) = self.ex(obj, cx);
-                if let Rt::Rec(r) = &rt {
-                    if let Some((frt, _)) = self.field_rt(r, name) {
-                        return (format!("({}).f_{}", o, ident(name)), frt);
+                if let Rt::Rec(rec) = &rt {
+                    if let Some((frt, _)) = self.field_rt(rec, name) {
+                        // Pole odczytane z miejsca, bez klonu całego rekordu.
+                        let r = ref_arg(&o);
+                        let own = if frt.copy() { "" } else { ".clone()" };
+                        if let Some(p) = clone_path(&o).or(Some(r.as_str()).filter(|r| r.starts_with("at_ref("))) {
+                            return (format!("{}.f_{}{}", p, ident(name), own), frt);
+                        }
+                        let own = if self.boxed.contains(rec) { own } else { "" };
+                        return (format!("({}).f_{}{}", o, ident(name), own), frt);
                     }
                 }
                 (format!("field({}, {})?", coerce(o, &rt, &Rt::Dyn), q(name)), rt.of_unknown())
@@ -1908,33 +1971,37 @@ impl<'a> Gen<'a> {
                 }
             }
             ExprKind::Is { e: x, ty, neg } => {
-                let a = self.exd(x, cx);
+                let (a, at) = self.ex(x, cx);
+                let neg = if *neg { "!" } else { "" };
+                if let Some(c) = self.is_uni(&a, &at, ty) {
+                    return (format!("{}{}", neg, c), Rt::Bool);
+                }
                 let t = self.ty(ty, cx);
-                (format!("{}is(&{}, &{})", if *neg { "!" } else { "" }, t, a), Rt::Bool)
+                (format!("{}is(&{}, &{})", neg, t, coerce(a, &at, &Rt::Dyn)), Rt::Bool)
             }
             ExprKind::As { e: x, ty, alt } => {
                 let (a, at) = self.ex(x, cx);
                 let src = q(&format!("{}", ty));
-                let Some(alt) = alt.as_deref() else {
-                    let a = coerce(a, &at, &Rt::Dyn);
-                    return (format!("as_strict(&{}, {}, {})?", self.ty(ty, cx), a, src), Rt::Dyn);
-                };
-                // Wartość znanego typu (także z parse_int): sam warunek, bez opisu typu.
-                let rt = self.rt_of(ty);
-                let num = a.strip_prefix("parse_int_(").and_then(|c| c.strip_suffix(")")).filter(|_| rt == Rt::Int);
-                let num = num.map(|c| format!("parse_({})", c));
-                let typed = !rt.dynamic() && (at == rt || num.is_some());
-                let tv = cx.tmp();
-                let (body, bt) = match alt {
-                    Alt::Value(x) => self.ex(x, cx),
-                    Alt::Return(x) => {
-                        let (r, rt) = match x {
+                let pick = self.as_uni(&at, ty);
+                // Typ wyniku: z wartości z typem wprost, a z V po sprawdzeniu w runtime.
+                let to = pick.as_ref().map_or_else(|| self.rt_of(ty), |p| p.1.clone());
+                let to = if to.dynamic() { Rt::Dyn } else { to };
+                let (other, rt) = match alt.as_deref() {
+                    None => (None, to.clone()),
+                    Some(Alt::Value(x)) => {
+                        let (c, t) = self.ex(x, cx);
+                        let rt = join(&to, &t);
+                        let rt = if rt.dynamic() { Rt::Dyn } else { rt };
+                        (Some(coerce(c, &t, &rt)), rt)
+                    }
+                    Some(Alt::Return(x)) => {
+                        let (r, t) = match x {
                             Some(x) => self.ex(x, cx),
                             None => ("V::Unit".into(), Rt::Dyn),
                         };
-                        (format!("{{ {} }}", self.ret_code(cx, r, &rt, true)), Rt::Never)
+                        (Some(format!("{{ {} }}", self.ret_code(cx, r, &t, true))), to.clone())
                     }
-                    Alt::Block(stmts) => {
+                    Some(Alt::Block(stmts)) => {
                         let saved = cx.ret;
                         if cx.ret == Ret::Test {
                             cx.ret = Ret::TestThrow;
@@ -1942,23 +2009,23 @@ impl<'a> Gen<'a> {
                         let mut b = String::new();
                         self.block(stmts, cx, &mut b, 3);
                         cx.ret = saved;
-                        (format!("{{\n{}            return Err(orblock_end());\n        }}", b), Rt::Never)
+                        (Some(format!("{{\n{}            return Err(orblock_end());\n        }}", b)), to.clone())
                     }
                 };
-                // `return` i blok nie dają wartości.
-                let value = |t: &Rt| if matches!(alt, Alt::Value(_)) { coerce(body.clone(), &bt, t) } else { body.clone() };
-                if !typed {
-                    let (t, a) = (self.ty(ty, cx), coerce(a, &at, &Rt::Dyn));
-                    return (format!("match as_(&{}, {})? {{ Some({}) => {}, None => {} }}", t, a, tv, tv, value(&Rt::Dyn)), Rt::Dyn);
+                if let Some(pick) = pick {
+                    return (self.as_code(&a, &at, &pick, &rt, other, &src), rt);
                 }
-                let ok = self.check_fn(ty, &rt).map_or("true".into(), |k| self.k_ok(&k, &format!("&{}", tv)));
-                let to = join(&rt, &bt);
-                let got = coerce(tv.clone(), &rt, &to);
-                let code = match num {
-                    Some(n) => format!("match {} {{ Some({}) if {} => {}, _ => {} }}", n, tv, ok, got, value(&to)),
-                    None => format!("{{ let {} = {}; if {} {{ {} }} else {{ {} }} }}", tv, a, ok, got, value(&to)),
+                let a = coerce(a, &at, &Rt::Dyn);
+                let t = self.ty(ty, cx);
+                let code = match other {
+                    None => coerce(format!("as_strict(&{}, {}, {})?", t, a, src), &Rt::Dyn, &rt),
+                    Some(other) => {
+                        let tv = cx.tmp();
+                        let ok = coerce(coerce(tv.clone(), &Rt::Dyn, &to), &to, &rt);
+                        format!("match as_(&{}, {})? {{ Some({}) => {}, None => {} }}", t, a, tv, ok, other)
+                    }
                 };
-                (code, to)
+                (code, rt)
             }
             ExprKind::With { e: x, fields } => {
                 // Pole z innej zmiennej (`text: frame.text`) czytane dopiero przy przypisaniu: gdy
@@ -2034,6 +2101,7 @@ impl<'a> Gen<'a> {
                 (format!("{{ {}V::Fn(Rc::new({})) }}", pre, clo), Rt::Dyn)
             }
             ExprKind::Try(x) => {
+                let mut code = None;
                 let t = match &x.kind {
                     // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
                     ExprKind::Method { name, .. } => match CAP_TRY.iter().find(|(_, m, _)| m == name) {
@@ -2047,17 +2115,37 @@ impl<'a> Gen<'a> {
                         if alts.len() < 2 {
                             return self.ex(x, cx);
                         }
+                        let (c, ct) = self.ex(x, cx);
+                        if let Some(r) = self.try_uni(&c, &ct, &alts[1..], cx) {
+                            return r;
+                        }
                         let rest = TypeExpr::Union(alts[1..].to_vec());
+                        code = Some(coerce(c, &ct, &Rt::Dyn));
                         self.ty(&rest, cx)
                     }
                     _ => return ("V::Unit".into(), Rt::Dyn),
                 };
-                let c = self.exd(x, cx);
+                let c = match code {
+                    Some(c) => c,
+                    None => self.exd(x, cx),
+                };
                 let tv = cx.tmp();
                 let r = self.ret_code(cx, tv.clone(), &Rt::Dyn, true);
                 (format!("{{ let {} = {}; if is(&{}, &{}) {{ {} }} {} }}", tv, c, t, tv, r, tv), Rt::Dyn)
             }
         }
+    }
+
+    // Lista z elementami typu want, gdy pasują do niego wszystkie, a bez want ich wspólnego typu.
+    fn list_lit(&mut self, xs: &[Expr], want: Option<&Rt>, cx: &mut Cx) -> (String, Rt) {
+        let (pre, a) = self.items(&xs.iter().collect::<Vec<_>>(), false, cx);
+        let mut t = a.iter().fold(Rt::Never, |acc, (_, t)| join(&acc, t));
+        if let Some(w) = want.filter(|w| compatible(&t, w)) {
+            t = w.clone();
+        }
+        let parts: Vec<String> = a.into_iter().map(|(c, rt)| coerce(c, &rt, &t)).collect();
+        let new = if t == Rt::Str { "Strs::of" } else { "Rc::new" };
+        (wrap(pre, format!("{}(vec![{}])", new, parts.join(", "))), Rt::List(Box::new(t)))
     }
 
     // Lambda jako domknięcie: (klony z otoczenia, `move |..| ..`). prt to typ parametru; want to
@@ -2211,7 +2299,10 @@ impl<'a> Gen<'a> {
             let _ = write!(pre, "let {} = {}; ", t, a);
             a = t;
         }
-        let (b, bt) = self.ex(r, cx);
+        let (b, bt) = match (&at, &r.kind) {
+            (Rt::List(t), ExprKind::List(xs)) if op == "+" && !xs.is_empty() => self.list_lit(xs, Some(t), cx),
+            _ => self.ex(r, cx),
+        };
         let (code, rt) = Self::bin_code(op, l, r, a.clone(), &at, b.clone(), &bt);
         if let Some(alt) = mutated_op(op).filter(|_| self.mut_on) {
             if Self::bin_code(alt, l, r, a, &at, b, &bt).1 == rt {
@@ -2302,10 +2393,13 @@ impl<'a> Gen<'a> {
                     (Rt::Int, Rt::Int) | (Rt::Bool, Rt::Bool) => format!("({} {} {})", a, op, b),
                     (Rt::Str, Rt::Str) => str_cmp(op, l, &a, r, &b),
                     (x, y) if x == y && !x.dynamic() => format!("{}({}).eqv({})", neg, by_ref(&a), by_ref(&b)),
-                    _ => {
-                        let (a, b) = dyn2(a, b);
-                        format!("{}eq(&{}, &{})", neg, a, b)
-                    }
+                    _ => match unions::eq_uni(&a, &at, &b, &bt) {
+                        Some(c) => format!("{}{}", neg, c),
+                        None => {
+                            let (a, b) = dyn2(a, b);
+                            format!("{}eq(&{}, &{})", neg, a, b)
+                        }
+                    },
                 };
                 (code, Rt::Bool)
             }
@@ -2367,7 +2461,7 @@ impl<'a> Gen<'a> {
     // a reszta rekordu zostaje na miejscu. Dzięki temu lista albo napis w rekordzie rośnie bez kopiowania.
     fn with_taken(&mut self, x: &Expr, n: &str, fields: &[(String, Expr)], cx: &mut Cx) -> Option<(String, Rt)> {
         let Some((Rt::Rec(r), k)) = cx.get(n) else { return None };
-        if k == REF || !self.moves.contains(&key(x)) {
+        if k == REF || !self.moves.contains(&key(x)) || self.boxed.contains(&r) {
             return None;
         }
         let fs: Vec<(Rt, TypeExpr)> =
@@ -2643,7 +2737,9 @@ impl<'a> Gen<'a> {
                     let wh = format!("Wh::Field({}, {})", q(name), q(f));
                     parts.push(format!("f_{}: {}", ident(f), self.conform_to(c, &t, te, frt, &wh)));
                 }
-                return (wrap(pre, format!("S_{} {{ {} }}", ident(name), parts.join(", "))), Rt::Rec(name.to_string()));
+                let (n, parts) = (ident(name), parts.join(", "));
+                let new = if self.boxed.contains(name) { format!("S_{n}(Rc::new(F_{n} {{ {parts} }}))") } else { format!("S_{n} {{ {parts} }}") };
+                return (wrap(pre, new), Rt::Rec(name.to_string()));
             }
         }
         if env.record_fields(name).is_some() || env.variant_fields(name).is_some() {
@@ -2691,6 +2787,12 @@ impl<'a> Gen<'a> {
                         Some((format!("join_({}, {})", by_ref(&c(0)), s(1)), Rt::Str))
                     }
                     ("char", [Rt::Int]) => Some((format!("char_({})?", c(0)), Rt::Str)),
+                    ("parse_int", [Rt::Str]) => {
+                        let none = Rt::Rec("NotANumber".into());
+                        let u = Rt::Uni(vec![Rt::Int, none.clone()]);
+                        let (a, b) = (coerce("x".into(), &Rt::Int, &u), coerce(none.rs(), &none, &u));
+                        Some((format!("match parse_({}) {{ Some(x) => {}, None => {} }}", s(0), a, b), u))
+                    }
                     ("to_string", [Rt::Int]) => Some((format!("int_str({})", c(0)), Rt::Str)),
                     ("to_string", [Rt::Str]) => Some((c(0), Rt::Str)),
                     ("contains", [Rt::List(t), Rt::Str]) if **t == Rt::Str => {
@@ -2710,7 +2812,6 @@ impl<'a> Gen<'a> {
                     ("contains", [Rt::Str, Rt::Str]) => Some((format!("str_contains({}, {})", s(0), s(1)), Rt::Bool)),
                     ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
                     ("trim", [Rt::Str]) => Some((format!("trim_({})", by_ref(&c(0))), Rt::Str)),
-                    ("parse_int", [Rt::Str]) => Some((format!("parse_int_({})", s(0)), Rt::Dyn)),
                     ("split", [Rt::Str, Rt::Str]) => {
                         Some((format!("split_({}, {})", by_ref(&c(0)), s(1)), Rt::List(Box::new(Rt::Str))))
                     }
