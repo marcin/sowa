@@ -180,6 +180,13 @@ fn ref_arg(code: &str) -> String {
     }
 }
 
+// Czy e to `x.f + [y]`.
+fn is_push(e: &Expr, x: &str, f: &str) -> bool {
+    let ExprKind::Bin { op, l, r } = &e.kind else { return false };
+    let own = matches!(&l.kind, ExprKind::Field { obj, name } if name == f && matches!(&obj.kind, ExprKind::Ident(n) if n == x));
+    *op == "+" && own && matches!(&r.kind, ExprKind::List(xs) if xs.len() == 1)
+}
+
 // Czy kod wyrażenia e przenosi zmienną `x` albo jej pole `x.f`, a nie kopiuje.
 fn taken(e: &Expr, code: &str) -> bool {
     match &e.kind {
@@ -2355,6 +2362,10 @@ impl<'a> Gen<'a> {
                     }
                     (format!("sext({}, {})", a, items), at.clone())
                 }
+                (Rt::Dyn, Rt::List(y)) if matches!(&r.kind, ExprKind::List(xs) if xs.len() == 1) && b.starts_with("Rc::new(vec![") => {
+                    let item = b["Rc::new(vec![".len()..b.len() - 2].to_string();
+                    (format!("vpush({}, {})?", a, coerce(item, y, &Rt::Dyn)), Rt::Dyn)
+                }
                 (Rt::List(x), Rt::List(y)) => {
                     let t = Rt::List(Box::new(join(x, y)));
                     let f = if t.strs() { "sapp" } else { "lcat" };
@@ -2479,8 +2490,13 @@ impl<'a> Gen<'a> {
         self.moves.extend(taken);
         let (pre, xs) = self.items(&vals, fields.len() > 1, cx);
         let mut code = format!("{}{} {{ ", pre, Rt::Rec(r.clone()).rs());
-        for (((f, _), (c, crt)), (frt, te)) in fields.iter().zip(xs).zip(&fs) {
-            let val = self.conform_to(c, &crt, te, frt, &format!("Wh::Field({}, {})", q(&r), q(f)));
+        for (((f, val), (c, crt)), (frt, te)) in fields.iter().zip(xs).zip(&fs) {
+            let wh = format!("Wh::Field({}, {})", q(&r), q(f));
+            let val = if frt.dynamic() && is_push(val, n, f) {
+                format!("conform_last(&{}, {}, &{})?", self.ty_static(te), coerce(c, &crt, &Rt::Dyn), wh)
+            } else {
+                self.conform_to(c, &crt, te, frt, &wh)
+            };
             let _ = write!(code, "f_{}: {}, ", ident(f), val);
         }
         let _ = write!(code, "..{} }}", v(n));
