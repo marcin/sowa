@@ -240,7 +240,10 @@ pub enum LambdaBody {
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     Int(i64),
+    // Zapis z kropką: Dec to Money, a Float to Float. Parser daje zawsze Dec, a check::literals
+    // zamienia na Float te, których nic nie wiąże z Money.
     Dec(String),
+    Float(String),
     Str(String),
     Bool(bool),
     Html(Vec<HtmlSeg>),
@@ -444,7 +447,7 @@ impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match &self.kind {
             ExprKind::Int(n) => write!(f, "{}", n),
-            ExprKind::Dec(s) => write!(f, "{}", s),
+            ExprKind::Dec(s) | ExprKind::Float(s) => write!(f, "{}", s),
             ExprKind::Str(s) => write!(f, "{}", quote(s)),
             ExprKind::Bool(b) => write!(f, "{}", b),
             ExprKind::Html(segs) => {
@@ -506,4 +509,104 @@ impl fmt::Display for Expr {
             ExprKind::Try(e) => write!(f, "try {}", e),
         }
     }
+}
+
+// Przejście po wszystkich wyrażeniach w miejscu, od najgłębszych: także w warunkach typów,
+// przykładach i property.
+pub fn each_expr_file(f: &mut SourceFile, g: &mut dyn FnMut(&mut Expr)) {
+    for it in &mut f.items {
+        match it {
+            Item::Type(t) => match &mut t.body {
+                TypeBody::Rhs(ts) => ts.iter_mut().for_each(|t| each_expr_ty(t, g)),
+                TypeBody::Record(fs) => fs.iter_mut().for_each(|x| each_expr_ty(&mut x.ty, g)),
+            },
+            Item::Fn(d) => {
+                d.params.iter_mut().for_each(|p| each_expr_ty(&mut p.ty, g));
+                d.ret.iter_mut().for_each(|t| each_expr_ty(t, g));
+                d.examples.iter_mut().for_each(|x| each_expr(&mut x.stmts, g));
+                d.properties.iter_mut().for_each(|p| each_expr_in(&mut p.expr, g));
+                d.body.iter_mut().for_each(|b| each_expr(b, g));
+            }
+        }
+    }
+}
+
+fn each_expr_ty(t: &mut TypeExpr, g: &mut dyn FnMut(&mut Expr)) {
+    match t {
+        TypeExpr::Union(v) => v.iter_mut().for_each(|t| each_expr_ty(t, g)),
+        TypeExpr::Name { args, cond, fields, .. } => {
+            args.iter_mut().for_each(|t| each_expr_ty(t, g));
+            cond.iter_mut().for_each(|c| each_expr_in(&mut c.expr, g));
+            fields.iter_mut().flatten().for_each(|x| each_expr_ty(&mut x.ty, g));
+        }
+    }
+}
+
+pub fn each_expr(b: &mut [Stmt], g: &mut dyn FnMut(&mut Expr)) {
+    for s in b {
+        match s {
+            Stmt::Set { expr, .. } | Stmt::Expr { expr, .. } => each_expr_in(expr, g),
+            Stmt::Return { expr, .. } => expr.iter_mut().for_each(|e| each_expr_in(e, g)),
+            Stmt::If { cond, then, els, .. } => {
+                each_expr_in(cond, g);
+                each_expr(then, g);
+                els.iter_mut().for_each(|b| each_expr(b, g));
+            }
+            Stmt::For { iter: e, body, .. } | Stmt::While { cond: e, body, .. } => {
+                each_expr_in(e, g);
+                each_expr(body, g);
+            }
+            Stmt::Match { subjects, arms, .. } => {
+                subjects.iter_mut().for_each(|e| each_expr_in(e, g));
+                arms.iter_mut().for_each(|a| each_expr(&mut a.body, g));
+            }
+        }
+    }
+}
+
+fn each_expr_in(e: &mut Expr, g: &mut dyn FnMut(&mut Expr)) {
+    match &mut e.kind {
+        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Ident(_) => {}
+        ExprKind::Html(segs) => {
+            for s in segs {
+                if let HtmlSeg::Expr(x) = s {
+                    each_expr_in(x, g);
+                }
+            }
+        }
+        ExprKind::List(v) => v.iter_mut().for_each(|x| each_expr_in(x, g)),
+        ExprKind::Call { args, .. } => args.iter_mut().for_each(|a| each_expr_in(&mut a.value, g)),
+        ExprKind::Method { obj, targs, args, .. } => {
+            each_expr_in(obj, g);
+            targs.iter_mut().for_each(|t| each_expr_ty(t, g));
+            args.iter_mut().for_each(|a| each_expr_in(&mut a.value, g));
+        }
+        ExprKind::Field { obj: x, .. } | ExprKind::Not(x) | ExprKind::Neg(x) | ExprKind::Try(x) => each_expr_in(x, g),
+        ExprKind::Bin { l, r, .. } => {
+            each_expr_in(l, g);
+            each_expr_in(r, g);
+        }
+        ExprKind::Is { e: x, ty, .. } => {
+            each_expr_in(x, g);
+            each_expr_ty(ty, g);
+        }
+        ExprKind::As { e: x, ty, alt } => {
+            each_expr_in(x, g);
+            each_expr_ty(ty, g);
+            match alt.as_deref_mut() {
+                Some(Alt::Value(v)) | Some(Alt::Return(Some(v))) => each_expr_in(v, g),
+                Some(Alt::Block(b)) => each_expr(b, g),
+                _ => {}
+            }
+        }
+        ExprKind::With { e: x, fields } => {
+            each_expr_in(x, g);
+            fields.iter_mut().for_each(|(_, v)| each_expr_in(v, g));
+        }
+        ExprKind::Lambda { body, .. } => match body {
+            LambdaBody::Expr(x) => each_expr_in(x, g),
+            LambdaBody::Block(b) => each_expr(b, g),
+        },
+    }
+    g(e);
 }

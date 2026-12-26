@@ -103,6 +103,9 @@ impl<'a> Gen<'a> {
                         None => "$P.Any".into(),
                     };
                     format!("$list({})", e)
+                } else if name == "Map" {
+                    let a: Vec<String> = args.iter().map(|a| self.ty(a, cx)).collect();
+                    format!("$map({})", a.join(", "))
                 } else if CAPS.contains(&name.as_str()) {
                     format!("$cap({})", js_str(name))
                 } else if self.env.is_type(name) {
@@ -295,11 +298,11 @@ impl<'a> Gen<'a> {
         }
         for md in &project.docs {
             let path = format!("{}/{}", project.docs_dir, md.rel);
-            for (line, code) in &md.blocks {
-                match crate::parser::parse_block_src(code, &path, *line) {
+            for ((line, _), stmts) in md.blocks.iter().zip(&md.stmts) {
+                match stmts {
                     Ok(stmts) => {
                         let mut cx = Cx::new(&path, Ret::Plain);
-                        let body = self.test_body(&stmts, &mut cx, test_res);
+                        let body = self.test_body(stmts, &mut cx, test_res);
                         writeln!(
                             out,
                             "$TESTS.push({{kind: \"doc\", fn: null, file: {}, line: {}, src: {}, run: async ($R) => {{\n{}}}}});",
@@ -310,7 +313,7 @@ impl<'a> Gen<'a> {
                         )
                         .unwrap();
                     }
-                    Err(d) => self.diags.push(d),
+                    Err(d) => self.diags.push(d.clone()),
                 }
             }
         }
@@ -501,6 +504,7 @@ impl<'a> Gen<'a> {
         match &e.kind {
             ExprKind::Int(n) => format!("{}", n),
             ExprKind::Dec(s) => format!("$dec({})", js_str(s)),
+            ExprKind::Float(s) => format!("$float({})", js_str(s)),
             ExprKind::Str(s) => js_str(s),
             ExprKind::Bool(b) => format!("{}", b),
             ExprKind::Html(segs) => {
@@ -660,9 +664,10 @@ impl<'a> Gen<'a> {
                 }
                 // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
                 if let ExprKind::Method { name, .. } = &x.kind {
-                    if let Some((_, _, err)) = CAP_TRY.iter().find(|(_, m, _)| m == name) {
+                    if let Some((_, _, errs)) = CAP_TRY.iter().find(|(_, m, _)| m == name) {
                         let c = self.expr(x, cx);
-                        return format!("$try({}, $ref({:?}))", c, err);
+                        let a: Vec<String> = errs.iter().map(|e| self.ty(crate::vm::named(e), cx)).collect();
+                        return format!("$try({}, $union([{}]))", c, a.join(", "));
                     }
                 }
                 let ExprKind::Call { name, .. } = &x.kind else {
@@ -779,7 +784,7 @@ fn hints(c: &Cond) -> String {
     let len_of_p = |e: &Expr| matches!(&e.kind, ExprKind::Call { name, args } if name == "len" && args.len() == 1 && is_p(&args[0].value));
     let num = |e: &Expr| match &e.kind {
         ExprKind::Int(n) => Some(n.to_string()),
-        ExprKind::Dec(s) => Some(s.clone()),
+        ExprKind::Dec(s) | ExprKind::Float(s) => Some(s.clone()),
         ExprKind::Neg(x) => match &x.kind {
             ExprKind::Int(n) => Some(format!("-{}", n)),
             _ => None,

@@ -359,7 +359,7 @@ fn always_returns(ss: &[Stmt]) -> bool {
 // Warunek typu, który zależy tylko od sprawdzanej wartości i funkcji wbudowanych.
 fn simple(e: &Expr, param: &str) -> bool {
     match &e.kind {
-        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Str(_) | ExprKind::Bool(_) => true,
+        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) => true,
         ExprKind::Ident(n) => n == param,
         ExprKind::List(xs) => xs.iter().all(|x| simple(x, param)),
         ExprKind::Call { name, args } => builtin_fn(name).is_some() && args.iter().all(|a| simple(&a.value, param)),
@@ -689,6 +689,9 @@ impl<'a> Gen<'a> {
                         None => "tany()".into(),
                     };
                     format!("tlist({})", e)
+                } else if name == "Map" {
+                    let a: Vec<String> = args.iter().map(|a| self.ty_raw(a, cx)).collect();
+                    if a.len() == 2 { format!("tmap({}, {})", a[0], a[1]) } else { "tmap(tany(), tany())".into() }
                 } else if CAPS.contains(&name.as_str()) {
                     format!("tcap({})", q(name))
                 } else if self.env.is_type(name) {
@@ -942,11 +945,11 @@ impl<'a> Gen<'a> {
         }
         for md in &project.docs {
             let path = format!("{}/{}", project.docs_dir, md.rel);
-            for (line, code) in &md.blocks {
+            for ((line, _), stmts) in md.blocks.iter().zip(&md.stmts) {
                 // Błędy parsowania zgłasza już generator JS.
-                let Ok(stmts) = crate::parser::parse_block_src(code, &path, *line) else { continue };
+                let Ok(stmts) = stmts else { continue };
                 n += 1;
-                let body = self.test_fn(&path, &stmts, test_res, &[]);
+                let body = self.test_fn(&path, stmts, test_res, &[]);
                 writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
                 tests.push(format!(
                     "Test {{ kind: \"doc\", fname: \"\", file: {}, line: {}, src: \"blok sowa\", gens: None, run: &t_{} }}",
@@ -1362,6 +1365,7 @@ impl<'a> Gen<'a> {
                 (format!("{}i64", n), Rt::Int)
             }
             ExprKind::Dec(s) => (self.konst("V", format!("dec_lit({})", q(s))), Rt::Dyn),
+            ExprKind::Float(s) => (self.konst("V", format!("float_lit({})", q(s))), Rt::Dyn),
             ExprKind::Str(s) => (self.konst("Rc<str>", format!("Rc::from({})", q(s))), Rt::Str),
             ExprKind::Bool(b) => {
                 self.mutant(e, None, cx, format!("{} → {}", b, !b));
@@ -1573,7 +1577,10 @@ impl<'a> Gen<'a> {
                 let t = match &x.kind {
                     // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
                     ExprKind::Method { name, .. } => match CAP_TRY.iter().find(|(_, m, _)| m == name) {
-                        Some((_, _, err)) => format!("tref({})", q(err)),
+                        Some((_, _, errs)) => {
+                            let a: Vec<String> = errs.iter().map(|e| self.ty_static(&crate::vm::named(e).clone())).collect();
+                            format!("tunion(vec![{}])", a.join(", "))
+                        }
                         None => return ("V::Unit".into(), Rt::Dyn),
                     },
                     ExprKind::Call { name, .. } => {
@@ -2111,9 +2118,9 @@ impl<'a> Gen<'a> {
             }
             let rt = match name {
                 "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join"
-                | "char" => Rt::Str,
-                "len" => Rt::Int,
-                "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Rt::Bool,
+                | "char" | "to_hex" => Rt::Str,
+                "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => Rt::Int,
+                "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Rt::Bool,
                 "segments" | "split" | "chars" => Rt::List(Box::new(Rt::Str)),
                 _ => Rt::Dyn,
             };
@@ -2147,7 +2154,7 @@ pub fn hints(c: &Cond) -> Hints {
     let num = |e: &Expr| -> Option<f64> {
         match &e.kind {
             ExprKind::Int(n) => Some(*n as f64),
-            ExprKind::Dec(s) => s.parse().ok(),
+            ExprKind::Dec(s) | ExprKind::Float(s) => s.parse().ok(),
             ExprKind::Neg(x) => match &x.kind {
                 ExprKind::Int(n) => Some(-(*n as f64)),
                 _ => None,
@@ -2261,8 +2268,15 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             Some(toml::Value::Int(n)) => Some(n.to_string()),
             _ => get("seed"),
         };
+        let args = match e.value.get("args") {
+            Some(toml::Value::List(xs)) => {
+                let a: Vec<String> = xs.iter().filter_map(|x| if let toml::Value::Str(s) = x { Some(q(s)) } else { None }).collect();
+                format!("Some(&[{}])", a.join(", "))
+            }
+            _ => "None".into(),
+        };
         items.push(format!(
-            "({}, Spec {{ ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {} }})",
+            "({}, Spec {{ ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, args: {}, input: {} }})",
             q(&e.key),
             q(&get("type").unwrap_or_default()),
             opt(get("url")),
@@ -2274,7 +2288,10 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             opt(get("token_env")),
             opt(get("server")),
             opt(get("from")),
-            opt(get("login_env"))
+            opt(get("login_env")),
+            opt(get("dir")),
+            args,
+            opt(get("input"))
         ));
     }
     format!("fn spec() -> Vec<(&'static str, Spec)> {{\n    vec![{}]\n}}\n", items.join(", "))

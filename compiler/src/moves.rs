@@ -43,7 +43,7 @@ fn occs<'e>(e: &'e Expr, out: &mut Vec<Occ<'e>>) {
         }
     };
     match &e.kind {
-        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Str(_) | ExprKind::Bool(_) => {}
+        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) => {}
         ExprKind::Ident(n) => out.push(Occ { name: n, at: key(e), movable: true, field: false }),
         ExprKind::Html(segs) => {
             for s in segs {

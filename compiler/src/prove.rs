@@ -272,7 +272,7 @@ impl<'a> Pr<'a> {
                     None => match &x.kind {
                         ExprKind::Method { name, .. } if crate::env::CAP_TRY.iter().any(|(_, m, _)| m == name) => {
                             for (_, _, err) in crate::env::CAP_TRY.iter().filter(|(_, m, _)| m == name) {
-                                for l in self.env.leaves(&named(err)) {
+                                for l in err.iter().flat_map(|e| self.env.leaves(&named(e))) {
                                     self.check((Some(l), vec![], None), cx);
                                 }
                             }
@@ -302,6 +302,7 @@ impl<'a> Pr<'a> {
         match &e.kind {
             ExprKind::Int(_) => lit("Int"),
             ExprKind::Dec(_) => lit("Money"),
+            ExprKind::Float(_) => lit("Float"),
             ExprKind::Str(_) => lit("String"),
             ExprKind::Bool(_) => lit("Bool"),
             ExprKind::Html(_) => lit("Html"),
@@ -664,7 +665,7 @@ fn is_term(e: &Expr) -> bool {
 // Wyrażenie bez uprawnień: przy każdym obliczeniu daje to samo.
 fn pure(env: &Env, e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Ident(_) => true,
+        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Ident(_) => true,
         ExprKind::Field { obj, .. } | ExprKind::Not(obj) | ExprKind::Neg(obj) => pure(env, obj),
         ExprKind::Bin { l, r, .. } => pure(env, l) && pure(env, r),
         ExprKind::List(xs) => xs.iter().all(|x| pure(env, x)),

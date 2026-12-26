@@ -42,6 +42,8 @@ pub enum V {
     Unit,
     Int(i64),
     Dec(i128),
+    // Zawsze skończona i nigdy −0: pilnuje tego float().
+    Float(f64),
     Str(Rc<str>),
     Bool(bool),
     Html(Rc<str>),
@@ -49,6 +51,8 @@ pub enum V {
     Date(i32, u8, u8),
     DT(i32, u8, u8, u8, u8, u8),
     List(Rc<Vec<V>>),
+    Map(Rc<MapV>),
+    Bytes(Rc<Vec<u8>>),
     Rec(Rc<Obj>),
     Var(Rc<Obj>),
     Cap(Rc<Cap>),
@@ -125,6 +129,32 @@ pub fn dec(t: &str) -> R {
 
 pub fn dec_lit(t: &str) -> V {
     dec(t).unwrap_or(V::Unit)
+}
+
+// ---------- Float ----------
+
+// Wynik działania na Float: NaN i nieskończoność nie są wartościami Sowy, a −0 to 0.
+pub fn float(x: f64) -> R {
+    if x.is_finite() { Ok(V::Float(x + 0.0)) } else { terr("liczba poza zakresem") }
+}
+pub fn float_lit(t: &str) -> V {
+    t.parse::<f64>().ok().and_then(|x| float(x).ok()).unwrap_or(V::Unit)
+}
+// Najkrótszy zapis dziesiętny, który daje tę samą liczbę, bez wykładnika.
+pub fn float_text(x: f64) -> String {
+    format!("{}", x + 0.0)
+}
+// Obie strony działania, w którym choć jedna jest Float. None, gdy druga nie jest liczbą.
+fn floats(a: &V, b: &V) -> Result<Option<(f64, f64)>, Ctl> {
+    match (a, b) {
+        (V::Float(x), V::Float(y)) => Ok(Some((*x, *y))),
+        (V::Float(x), V::Int(y)) => Ok(Some((*x, *y as f64))),
+        (V::Int(x), V::Float(y)) => Ok(Some((*x as f64, *y))),
+        (V::Float(_), V::Dec(_)) | (V::Dec(_), V::Float(_)) => {
+            terr(format!("Money i Float się nie mieszają: {} i {} (zamień jedno przez to_float albo to_money)", show(a), show(b)))
+        }
+        _ => Ok(None),
+    }
 }
 
 fn isnum(x: &V) -> bool {
@@ -250,6 +280,11 @@ pub fn add(a: V, b: V) -> R {
             Ok(V::Str(Rc::from(o)))
         }
         (V::Int(x), V::Int(y)) => int(x.checked_add(*y)),
+        (V::Bytes(x), V::Bytes(y)) => Ok(V::Bytes(Rc::new([&x[..], &y[..]].concat()))),
+        (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
+            Some((x, y)) => float(x + y),
+            None => terr(format!("nie da się dodać {} i {}", show(&a), show(&b))),
+        },
         _ if isnum(&a) && isnum(&b) => match dm(&a)?.checked_add(dm(&b)?) {
             Some(m) => Ok(V::Dec(m)),
             None => terr("kwota poza zakresem"),
@@ -260,6 +295,10 @@ pub fn add(a: V, b: V) -> R {
 pub fn sub(a: V, b: V) -> R {
     match (&a, &b) {
         (V::Int(x), V::Int(y)) => int(x.checked_sub(*y)),
+        (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
+            Some((x, y)) => float(x - y),
+            None => terr(format!("nie da się odjąć {} od {}", show(&b), show(&a))),
+        },
         _ if isnum(&a) && isnum(&b) => match dm(&a)?.checked_sub(dm(&b)?) {
             Some(m) => Ok(V::Dec(m)),
             None => terr("kwota poza zakresem"),
@@ -270,6 +309,10 @@ pub fn sub(a: V, b: V) -> R {
 pub fn mul(a: V, b: V) -> R {
     match (&a, &b) {
         (V::Int(x), V::Int(y)) => int(x.checked_mul(*y)),
+        (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
+            Some((x, y)) => float(x * y),
+            None => terr(format!("nie da się pomnożyć {} i {}", show(&a), show(&b))),
+        },
         _ if isnum(&a) && isnum(&b) => Ok(V::Dec(dec_mul(dm(&a)?, dm(&b)?)?)),
         _ => terr(format!("nie da się pomnożyć {} i {}", show(&a), show(&b))),
     }
@@ -278,6 +321,11 @@ pub fn div(a: V, b: V) -> R {
     match (&a, &b) {
         (V::Int(_), V::Int(0)) => terr("dzielenie przez zero"),
         (V::Int(x), V::Int(y)) => Ok(V::Int(x / y)),
+        (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
+            Some((_, y)) if y == 0.0 => terr("dzielenie przez zero"),
+            Some((x, y)) => float(x / y),
+            None => terr(format!("nie da się podzielić {} przez {}", show(&a), show(&b))),
+        },
         _ if isnum(&a) && isnum(&b) => {
             let d = dm(&b)?;
             if d == 0 {
@@ -298,6 +346,7 @@ pub fn neg(a: V) -> R {
     match a {
         V::Int(n) => Ok(V::Int(-n)),
         V::Dec(m) => Ok(V::Dec(-m)),
+        V::Float(x) => float(-x),
         _ => terr(format!("nie da się zanegować {}", show(&a))),
     }
 }
@@ -421,6 +470,7 @@ pub fn disp(x: &V) -> String {
         V::Int(n) => n.to_string(),
         V::Bool(b) => b.to_string(),
         V::Dec(m) => dec_text(*m, 2, Some(2)),
+        V::Float(x) => float_text(*x),
         V::Date(y, m, d) => date_text(*y as i64, *m as i64, *d as i64),
         V::DT(y, mo, d, h, mi, s) => dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, ' '),
         V::Html(h) => h.to_string(),
@@ -437,10 +487,13 @@ pub fn show(x: &V) -> String {
         V::Int(n) => n.to_string(),
         V::Bool(b) => b.to_string(),
         V::Dec(m) => dec_text(*m, 2, None),
+        V::Float(x) => float_text(*x),
         V::Date(y, m, d) => date_text(*y as i64, *m as i64, *d as i64),
         V::DT(y, mo, d, h, mi, s) => dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, 'T'),
         V::Html(h) => format!("html{}", js_quote(h)),
         V::List(xs) => format!("[{}]", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
+        V::Map(m) => format!("Map({})", m.iter().map(|(k, v)| format!("{}: {}", show(k), show(v))).collect::<Vec<_>>().join(", ")),
+        V::Bytes(b) => format!("Bytes({})", hex(b)),
         V::Fn(_) => "(funkcja)".into(),
         V::Cap(c) => format!("({})", c.name()),
         V::Rec(o) | V::Var(o) => {
@@ -462,7 +515,10 @@ pub fn eq(a: &V, b: &V) -> bool {
         (V::Int(x), V::Int(y)) => x == y,
         (V::Str(x), V::Str(y)) => x == y,
         (V::Bool(x), V::Bool(y)) => x == y,
+        (V::Float(_), _) | (_, V::Float(_)) => matches!(floats(a, b), Ok(Some((x, y))) if x == y),
         _ if isnum(a) && isnum(b) => dm(a).ok() == dm(b).ok(),
+        (V::Map(x), V::Map(y)) => Rc::ptr_eq(x, y) || (x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| eq(v, w)))),
+        (V::Bytes(x), V::Bytes(y)) => x == y,
         (V::Date(..), V::Date(..)) | (V::DT(..), V::DT(..)) => date_key(a) == date_key(b),
         (V::Html(x), V::Html(y)) => x == y,
         (V::List(x), V::List(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| eq(p, q)),
@@ -487,6 +543,10 @@ pub fn cmp(a: &V, b: &V) -> Result<i32, Ctl> {
     let o = |c: std::cmp::Ordering| c as i32;
     match (a, b) {
         (V::Int(x), V::Int(y)) => Ok(o(x.cmp(y))),
+        (V::Float(_), _) | (_, V::Float(_)) => match floats(a, b)? {
+            Some((x, y)) => Ok(o(x.total_cmp(&y))),
+            None => terr(format!("nie da się porównać {} i {}", show(a), show(b))),
+        },
         _ if isnum(a) && isnum(b) => Ok(o(dm(a)?.cmp(&dm(b)?))),
         (V::Str(x), V::Str(y)) => Ok(o(x.cmp(y))),
         (V::Date(..), V::Date(..)) | (V::DT(..), V::DT(..)) => Ok(o(date_key(a).cmp(&date_key(b)))),
@@ -503,6 +563,7 @@ pub fn bool_(x: V) -> Result<bool, Ctl> {
 pub fn iter_(x: V) -> Result<Rc<Vec<V>>, Ctl> {
     match x {
         V::List(l) => Ok(l),
+        x @ V::Map(_) => terr(format!("for działa na liście, a dostał {} (przejdź po keys(...) albo values(...))", show(&x))),
         x => terr(format!("for działa na liście, a dostał {}", show(&x))),
     }
 }
@@ -513,11 +574,13 @@ pub fn iter_(x: V) -> Result<Rc<Vec<V>>, Ctl> {
 pub enum P {
     Int,
     Money,
+    Float,
     String,
     Bool,
     Html,
     Date,
     DateTime,
+    Bytes,
 }
 
 #[derive(Default, Clone)]
@@ -541,6 +604,7 @@ pub enum Ty {
     Any,
     Prim(P),
     List(T),
+    Map(T, T),
     Cap(&'static str),
     Ref(&'static str),
     Var(&'static str),
@@ -559,6 +623,9 @@ pub fn tany() -> T {
 }
 pub fn tlist(e: T) -> T {
     Rc::new(Ty::List(e))
+}
+pub fn tmap(k: T, v: T) -> T {
+    Rc::new(Ty::Map(k, v))
 }
 pub fn tcap(n: &'static str) -> T {
     Rc::new(Ty::Cap(n))
@@ -621,7 +688,11 @@ pub fn init_builtins() {
     defrec("HttpResponse", vec![("status", tp(P::Int)), ("body", tp(P::String))]);
     defnamed("Method", tunion(["Get", "Post", "Put", "Patch", "Delete"].iter().map(|n| tvar(n)).collect()));
     defnamed("MailError", tunion(vec![tvar("MailRejected"), tvar("MailTimeout")]));
-    for n in ["Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout"] {
+    defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
+    for n in [
+        "Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout", "NoKey",
+        "NotText", "FileSaved", "NoFile", "FileRefused",
+    ] {
         defvar(n, None);
     }
 }
@@ -656,6 +727,7 @@ pub fn tname(d: &Ty) -> String {
         Ty::Any => "Any".into(),
         Ty::Prim(p) => pname(*p).into(),
         Ty::List(e) => format!("List<{}>", tname(e)),
+        Ty::Map(k, v) => format!("Map<{}, {}>", tname(k), tname(v)),
         Ty::Cap(n) | Ty::Ref(n) | Ty::Var(n) | Ty::Rec(n, _) | Ty::Named(n, _) => n.to_string(),
         Ty::Union(a) => a.iter().map(|t| tname(t)).collect::<Vec<_>>().join(" | "),
         Ty::Refine(_, _, src, _) => src.to_string(),
@@ -665,11 +737,13 @@ fn pname(p: P) -> &'static str {
     match p {
         P::Int => "Int",
         P::Money => "Money",
+        P::Float => "Float",
         P::String => "String",
         P::Bool => "Bool",
         P::Html => "Html",
         P::Date => "Date",
         P::DateTime => "DateTime",
+        P::Bytes => "Bytes",
     }
 }
 
@@ -678,11 +752,13 @@ fn prim_is(p: P, v: &V) -> bool {
         (p, v),
         (P::Int, V::Int(_))
             | (P::Money, V::Dec(_) | V::Int(_))
+            | (P::Float, V::Float(_) | V::Int(_))
             | (P::String, V::Str(_))
             | (P::Bool, V::Bool(_))
             | (P::Html, V::Html(_))
             | (P::Date, V::Date(..))
             | (P::DateTime, V::DT(..))
+            | (P::Bytes, V::Bytes(_))
     )
 }
 
@@ -699,6 +775,7 @@ pub fn is(d: &Ty, v: &V) -> bool {
         Ty::Any => true,
         Ty::Prim(p) => prim_is(*p, v),
         Ty::List(e) => matches!(v, V::List(xs) if xs.iter().all(|x| is(e, x))),
+        Ty::Map(k, e) => matches!(v, V::Map(m) if m.iter().all(|(a, x)| is(k, a) && is(e, x))),
         Ty::Cap(n) => cap_ok(n, v),
         Ty::Ref(n) => lookup(n).is_ok_and(|t| is(&t, v)),
         Ty::Named(_, t) => is(t, v),
@@ -754,6 +831,9 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             if *p == P::Money {
                 return Ok(V::Dec(dm(&v)?));
             }
+            if let (P::Float, V::Int(n)) = (*p, &v) {
+                return float(*n as f64);
+            }
             Ok(v)
         }
         Ty::List(e) => {
@@ -768,6 +848,18 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
                 Some(o) => list(o),
                 None => v,
             })
+        }
+        Ty::Map(k, e) => {
+            let V::Map(m) = &v else { return fail(&v, "") };
+            let mut out: Option<MapV> = None;
+            for (a, x) in m.iter() {
+                conform(k, a.clone(), what)?;
+                let y = conform(e, x.clone(), what)?;
+                if changed(x, &y) {
+                    out.get_or_insert_with(|| (**m).clone()).put(a.clone(), y);
+                }
+            }
+            Ok(out.map_or(v, |o| V::Map(Rc::new(o))))
         }
         Ty::Cap(n) => {
             if !cap_ok(n, &v) {
@@ -813,6 +905,10 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
             Err(Ctl::Type(_)) => Ok(None),
             Err(e) => Err(e),
         },
+        Ty::Prim(P::Float) => Ok(Some(match v {
+            V::Int(n) => V::Float(*n as f64),
+            v => v.clone(),
+        })),
         Ty::Prim(_) | Ty::Cap(_) | Ty::Rec(..) | Ty::Var(_) => Ok(Some(v.clone())),
         Ty::Ref(n) => match lookup(n) {
             Ok(t) => fits(&t, v),
@@ -836,6 +932,20 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
             }
             Ok(Some(out.map_or_else(|| v.clone(), list)))
         }
+        Ty::Map(k, e) => {
+            let V::Map(m) = v else { return Ok(None) };
+            let mut out: Option<MapV> = None;
+            for (a, x) in m.iter() {
+                if fits(k, a)?.is_none() {
+                    return Ok(None);
+                }
+                let Some(y) = fits(e, x)? else { return Ok(None) };
+                if changed(x, &y) {
+                    out.get_or_insert_with(|| (**m).clone()).put(a.clone(), y);
+                }
+            }
+            Ok(Some(out.map_or_else(|| v.clone(), |o| V::Map(Rc::new(o)))))
+        }
         Ty::Refine(b, c, _, _) => {
             let Some(x) = fits(b, v)? else { return Ok(None) };
             match c(x.clone()) {
@@ -847,11 +957,21 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
     }
 }
 
-// Element i listy po sprawdzeniu: nowa lista powstaje dopiero, gdy któryś Int stał się Money.
+// Czy sprawdzenie typu zamieniło wartość: Int na Money albo Float, także w środku listy i słownika.
+fn changed(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::Int(_), V::Dec(_) | V::Float(_)) => true,
+        (V::List(x), V::List(y)) => !Rc::ptr_eq(x, y),
+        (V::Map(x), V::Map(y)) => !Rc::ptr_eq(x, y),
+        _ => false,
+    }
+}
+
+// Element i listy po sprawdzeniu: nowa lista powstaje dopiero, gdy któryś element się zmienił.
 fn keep(out: &mut Option<Vec<V>>, xs: &[V], i: usize, y: V) {
     if let Some(o) = out.as_mut() {
         o.push(y);
-    } else if matches!((&xs[i], &y), (V::Int(_), V::Dec(_))) {
+    } else if changed(&xs[i], &y) {
         let mut o: Vec<V> = xs[..i].to_vec();
         o.push(y);
         *out = Some(o);
@@ -1101,6 +1221,7 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
             let _ = write!(o, "{}", b);
         }
         V::Dec(m) => o.push_str(&dec_text(*m, 2, None)),
+        V::Float(x) => o.push_str(&float_text(*x)),
         V::Date(y, m, d) => o.push_str(&js_quote(&date_text(*y as i64, *m as i64, *d as i64))),
         V::DT(y, mo, d, h, mi, s) => o.push_str(&js_quote(&dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, 'T'))),
         V::Html(h) => o.push_str(&js_quote(h)),
@@ -1114,6 +1235,20 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
             }
             o.push(']');
         }
+        V::Map(m) => {
+            o.push('{');
+            for (i, (k, v)) in m.iter().enumerate() {
+                let V::Str(k) = k else { return terr(format!("w JSON kluczem słownika może być tylko String, a jest {}", show(k))) };
+                if i > 0 {
+                    o.push(',');
+                }
+                o.push_str(&js_quote(k));
+                o.push(':');
+                json_into(o, v)?;
+            }
+            o.push('}');
+        }
+        V::Bytes(_) => return terr("Bytes nie da się zapisać w JSON (zamień przez to_hex albo to_text)"),
         V::Rec(r) => {
             o.push('{');
             for (i, (k, v)) in r.f.iter().enumerate() {
@@ -1489,8 +1624,20 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
                     J::Str(t) => parse_dt(t),
                     _ => bad(),
                 },
-                P::Html => bad(),
+                P::Float => match text.and_then(float_of) {
+                    Some(x) => float(x),
+                    None => bad(),
+                },
+                P::Html | P::Bytes => bad(),
             }
+        }
+        Ty::Map(k, e) => {
+            let J::Obj(kv) = j else { return bad() };
+            let mut m = MapV::default();
+            for (a, x) in kv {
+                m.put(conform_s(k, s(a), "")?, from_json(e, x, form)?);
+            }
+            Ok(V::Map(Rc::new(m)))
         }
         Ty::List(e) => {
             let Some(a) = as_array(j) else { return bad() };
@@ -1846,6 +1993,10 @@ pub fn b_to_json(x: V) -> R {
 pub fn b_round(x: V, places: V) -> R {
     match (&x, &places) {
         (V::Dec(m), V::Int(p)) => Ok(V::Dec(round_dec(*m, *p))),
+        (V::Float(x), V::Int(p)) => {
+            let k = 10f64.powi(*p as i32);
+            float((x * k).round() / k)
+        }
         _ => Ok(x),
     }
 }
@@ -1890,10 +2041,18 @@ pub fn b_len(x: V) -> R {
     match &x {
         V::Str(t) => Ok(V::Int(t.chars().count() as i64)),
         V::List(xs) => Ok(V::Int(xs.len() as i64)),
-        _ => terr(format!("len działa na tekście i liście, a dostał {}", show(&x))),
+        V::Map(m) => Ok(V::Int(m.len() as i64)),
+        V::Bytes(b) => Ok(V::Int(b.len() as i64)),
+        _ => terr(format!("len działa na tekście, liście, słowniku i bajtach, a dostał {}", show(&x))),
     }
 }
 pub fn b_at(xs: V, i: V) -> R {
+    if let (V::Bytes(b), V::Int(i)) = (&xs, &i) {
+        return match usize::try_from(*i).ok().and_then(|i| b.get(i)) {
+            Some(x) => Ok(V::Int(*x as i64)),
+            None => terr(format!("at: indeks {} poza bajtami o długości {}", i, b.len())),
+        };
+    }
     let (V::List(xs), V::Int(i)) = (&xs, &i) else { return terr(format!("at działa na liście i indeksie, a dostał {} i {}", show(&xs), show(&i))) };
     match xs.get(*i as usize) {
         Some(x) if *i >= 0 => Ok(x.clone()),
@@ -2006,6 +2165,227 @@ pub fn b_valid_email(x: V) -> R {
     Ok(V::Bool(!local.is_empty() && dot))
 }
 
+// ---------- funkcje na Float ----------
+
+// Zapis liczby: [-]cyfry[.cyfry][e[+-]cyfry]. None także dla liczby poza zakresem.
+fn float_of(t: &str) -> Option<f64> {
+    let body = t.strip_prefix('-').unwrap_or(t);
+    let (m, e) = match body.split_once(['e', 'E']) {
+        Some((m, e)) => (m, Some(e.strip_prefix(['+', '-']).unwrap_or(e))),
+        None => (body, None),
+    };
+    let ok = match m.split_once('.') {
+        Some((a, b)) => only_digits(a) && only_digits(b),
+        None => only_digits(m),
+    };
+    if !ok || e.is_some_and(|e| !only_digits(e)) {
+        return None;
+    }
+    t.parse::<f64>().ok().filter(|x| x.is_finite()).map(|x| x + 0.0)
+}
+pub fn b_parse_float(x: V) -> R {
+    Ok(float_of(st(&x, "parse_float")?.trim()).map_or_else(|| vsing("NotANumber"), V::Float))
+}
+pub fn b_to_float(x: V) -> R {
+    match &x {
+        V::Float(_) => Ok(x),
+        V::Int(n) => float(*n as f64),
+        V::Dec(m) => float(dec_text(*m, 0, None).parse().unwrap_or(f64::NAN)),
+        _ => terr(format!("to_float działa na liczbie, a dostał {}", show(&x))),
+    }
+}
+pub fn b_to_money(x: V, places: V) -> R {
+    let V::Int(p) = places else { return terr("to_money: oczekiwano Int") };
+    match &x {
+        V::Int(_) => Ok(V::Dec(dm(&x)?)),
+        V::Float(f) => match dec(&float_text(*f))? {
+            V::Dec(m) => Ok(V::Dec(round_dec(m, p))),
+            x => Ok(x),
+        },
+        _ => terr(format!("to_money działa na Int i Float, a dostał {}", show(&x))),
+    }
+}
+pub fn b_floor(x: V) -> R {
+    match &x {
+        V::Int(_) => Ok(x),
+        V::Dec(m) => int(i64::try_from(m.div_euclid(S)).ok()),
+        V::Float(f) => {
+            let y = f.floor();
+            int(if y.abs() <= MAX_SAFE as f64 { Some(y as i64) } else { None })
+        }
+        _ => terr(format!("floor działa na liczbie, a dostał {}", show(&x))),
+    }
+}
+pub fn b_abs(x: V) -> R {
+    match x {
+        V::Int(n) => Ok(V::Int(n.abs())),
+        V::Dec(m) => Ok(V::Dec(m.abs())),
+        V::Float(f) => float(f.abs()),
+        _ => terr(format!("abs działa na liczbie, a dostał {}", show(&x))),
+    }
+}
+pub fn b_sqrt(x: V) -> R {
+    let f = match &x {
+        V::Int(n) => *n as f64,
+        V::Float(f) => *f,
+        _ => return terr(format!("sqrt działa na Int i Float, a dostał {}", show(&x))),
+    };
+    if f < 0.0 {
+        return terr(format!("sqrt z liczby ujemnej: {}", show(&x)));
+    }
+    float(f.sqrt())
+}
+
+// ---------- Map ----------
+
+// Wpisy w kolejności dodania. Wersja z bazy szuka liniowo.
+#[derive(Clone, Default)]
+pub struct MapV {
+    e: Vec<(V, V)>,
+}
+impl MapV {
+    pub fn len(&self) -> usize {
+        self.e.len()
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&V, &V)> {
+        self.e.iter().map(|(k, v)| (k, v))
+    }
+    pub fn get(&self, k: &V) -> Option<&V> {
+        self.e.iter().find(|(a, _)| eq(a, k)).map(|(_, v)| v)
+    }
+    pub fn put(&mut self, k: V, v: V) {
+        match self.e.iter_mut().find(|(a, _)| eq(a, &k)) {
+            Some(x) => x.1 = v,
+            None => self.e.push((k, v)),
+        }
+    }
+    pub fn del(&mut self, k: &V) {
+        self.e.retain(|(a, _)| !eq(a, k));
+    }
+}
+fn map_of(x: V, f: &str) -> Result<Rc<MapV>, Ctl> {
+    match x {
+        V::Map(m) => Ok(m),
+        x => terr(format!("{} działa na słowniku, a dostał {}", f, show(&x))),
+    }
+}
+fn key_ok(k: &V) -> Result<(), Ctl> {
+    match k {
+        V::Str(_) | V::Int(_) | V::Bool(_) | V::Date(..) | V::DT(..) => Ok(()),
+        V::Var(o) if o.f.is_empty() => Ok(()),
+        _ => terr(format!("{} nie może być kluczem słownika", show(k))),
+    }
+}
+pub fn b_empty_map() -> R {
+    Ok(V::Map(Rc::new(MapV::default())))
+}
+pub fn b_get(m: V, k: V) -> R {
+    let m = map_of(m, "get")?;
+    key_ok(&k)?;
+    Ok(m.get(&k).cloned().unwrap_or_else(|| vsing("NoKey")))
+}
+pub fn b_put(m: V, k: V, v: V) -> R {
+    let mut m = map_of(m, "put")?;
+    key_ok(&k)?;
+    Rc::make_mut(&mut m).put(k, v);
+    Ok(V::Map(m))
+}
+pub fn b_drop_key(m: V, k: V) -> R {
+    let mut m = map_of(m, "drop_key")?;
+    key_ok(&k)?;
+    Rc::make_mut(&mut m).del(&k);
+    Ok(V::Map(m))
+}
+pub fn b_has_key(m: V, k: V) -> R {
+    let m = map_of(m, "has_key")?;
+    key_ok(&k)?;
+    Ok(V::Bool(m.get(&k).is_some()))
+}
+pub fn b_keys(m: V) -> R {
+    Ok(list(map_of(m, "keys")?.iter().map(|(k, _)| k.clone()).collect()))
+}
+pub fn b_values(m: V) -> R {
+    Ok(list(map_of(m, "values")?.iter().map(|(_, v)| v.clone()).collect()))
+}
+pub fn b_group_by(xs: V, f: V) -> R {
+    let xs = iter_(xs)?;
+    let mut m = V::Map(Rc::new(MapV::default()));
+    for x in xs.iter() {
+        let k = apply(&f, x.clone())?;
+        let old = match b_get(m.clone(), k.clone())? {
+            V::List(l) => l.to_vec(),
+            _ => vec![],
+        };
+        m = b_put(m, k, list([old, vec![x.clone()]].concat()))?;
+    }
+    Ok(m)
+}
+
+// ---------- Bytes i bity ----------
+
+fn hex(b: &[u8]) -> String {
+    let mut o = String::with_capacity(b.len() * 2);
+    for x in b {
+        let _ = write!(o, "{:02x}", x);
+    }
+    o
+}
+fn bytes_of(x: &V, f: &str) -> Result<Rc<Vec<u8>>, Ctl> {
+    match x {
+        V::Bytes(b) => Ok(b.clone()),
+        _ => terr(format!("{}: oczekiwano Bytes, jest {}", f, show(x))),
+    }
+}
+pub fn b_bytes(xs: V) -> R {
+    let xs = iter_(xs)?;
+    let mut o = Vec::with_capacity(xs.len());
+    for x in xs.iter() {
+        match x {
+            V::Int(n) if (0..256).contains(n) => o.push(*n as u8),
+            _ => return terr(format!("bytes: {} nie jest liczbą od 0 do 255", show(x))),
+        }
+    }
+    Ok(V::Bytes(Rc::new(o)))
+}
+pub fn b_to_bytes(x: V) -> R {
+    Ok(V::Bytes(Rc::new(st(&x, "to_bytes")?.as_bytes().to_vec())))
+}
+pub fn b_to_text(x: V) -> R {
+    Ok(match std::str::from_utf8(&bytes_of(&x, "to_text")?) {
+        Ok(t) => s(t),
+        Err(_) => vsing("NotText"),
+    })
+}
+pub fn b_to_hex(x: V) -> R {
+    Ok(s(&hex(&bytes_of(&x, "to_hex")?)))
+}
+fn bits(a: &V, b: &V, f: &str) -> Result<(i64, i64), Ctl> {
+    match (a, b) {
+        (V::Int(x), V::Int(y)) if *x >= 0 && *y >= 0 => Ok((*x, *y)),
+        _ => terr(format!("{} działa na Int od 0 w górę, a dostał {} i {}", f, show(a), show(b))),
+    }
+}
+pub fn b_bit_and(a: V, b: V) -> R {
+    let (x, y) = bits(&a, &b, "bit_and")?;
+    Ok(V::Int(x & y))
+}
+pub fn b_bit_or(a: V, b: V) -> R {
+    let (x, y) = bits(&a, &b, "bit_or")?;
+    Ok(V::Int(x | y))
+}
+pub fn b_bit_xor(a: V, b: V) -> R {
+    let (x, y) = bits(&a, &b, "bit_xor")?;
+    Ok(V::Int(x ^ y))
+}
+pub fn b_shift_left(a: V, n: V) -> R {
+    let (x, n) = bits(&a, &n, "shift_left")?;
+    int(if x == 0 { Some(0) } else if n < 63 { x.checked_mul(1 << n) } else { None })
+}
+pub fn b_shift_right(a: V, n: V) -> R {
+    let (x, n) = bits(&a, &n, "shift_right")?;
+    Ok(V::Int(if n < 63 { x >> n } else { 0 }))
+}
+
 // ---------- uprawnienia ----------
 
 pub struct DbShared {
@@ -2026,6 +2406,7 @@ pub enum Cap {
     Server(&'static str),
     Random(RefCell<Xoshiro>),
     Terminal,
+    Files(FilesDir),
 }
 impl Cap {
     fn name(&self) -> &'static str {
@@ -2037,8 +2418,14 @@ impl Cap {
             Cap::Server(_) => "Server",
             Cap::Random(_) => "Random",
             Cap::Terminal => "Terminal",
+            Cap::Files(_) => "Files",
         }
     }
+}
+
+// Files: katalog z sowa.toml ("memory": pusty katalog w pamięci).
+pub struct FilesDir {
+    dir: &'static str,
 }
 
 // Random: xoshiro256++ z ziarnem rozwiniętym przez SplitMix64, ten sam co w runtime.js i w ttfx.
@@ -2250,6 +2637,9 @@ pub struct Spec {
     pub server: Option<&'static str>,
     pub from: Option<&'static str>,
     pub login_env: Option<&'static str>,
+    pub dir: Option<&'static str>,
+    pub args: Option<&'static [&'static str]>,
+    pub input: Option<&'static str>,
 }
 
 fn mkres(sp: &Spec) -> R {
@@ -2284,6 +2674,7 @@ fn mkres(sp: &Spec) -> R {
             Ok(V::Cap(Rc::new(Cap::Random(RefCell::new(Xoshiro::seeded(seed))))))
         }
         "Terminal" => Ok(V::Cap(Rc::new(Cap::Terminal))),
+        "Files" => Ok(V::Cap(Rc::new(Cap::Files(FilesDir { dir: sp.dir.unwrap_or(".") })))),
         t => terr(format!("zasób {} nie jest obsługiwany w backendzie Rust", t)),
     }
 }
@@ -3138,6 +3529,17 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
                     div(V::Int(g.int(-10000, 1000000)), dec_lit("100"))?
                 }
             }
+            P::Float => {
+                if g.f() < 0.3 {
+                    float_lit(g.pick(&["0", "0.1", "0.5", "1", "-1", "100", "1e21", "0.0000001"]))
+                } else {
+                    V::Float(g.int(-1000000, 1000000) as f64 / 1000.0)
+                }
+            }
+            P::Bytes => {
+                let n = g.int(0, 8);
+                V::Bytes(Rc::new((0..n).map(|_| g.int(0, 255) as u8).collect()))
+            }
             P::String => s(&if g.f() < 0.5 { pool_pick(g) } else { rand_str(g, 0, 12) }),
             P::Bool => V::Bool(g.f() < 0.5),
             P::Html => {
@@ -3162,6 +3564,15 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
                 out.push(gen_val(e, g, depth + 1)?);
             }
             Ok(list(out))
+        }
+        Ty::Map(k, e) => {
+            let n = if depth > 3 { g.int(0, 1) } else { g.int(0, 4) };
+            let mut m = MapV::default();
+            for _ in 0..n {
+                let k = gen_val(k, g, depth + 1)?;
+                m.put(k, gen_val(e, g, depth + 1)?);
+            }
+            Ok(V::Map(Rc::new(m)))
         }
         Ty::Ref(n) => gen_val(&lookup(n)?, g, depth),
         Ty::Named(_, t) => gen_val(t, g, depth),

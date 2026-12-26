@@ -578,11 +578,13 @@ impl Leaf {
                 (p, v),
                 (P::Int, V::Int(_))
                     | (P::Money, V::Dec(_) | V::Int(_))
+                    | (P::Float, V::Float(_) | V::Int(_))
                     | (P::String, V::Str(_))
                     | (P::Bool, V::Bool(_))
                     | (P::Html, V::Html(_))
                     | (P::Date, V::Date(..))
                     | (P::DateTime, V::DT(..))
+                    | (P::Bytes, V::Bytes(_))
             )
         })
     }
@@ -984,6 +986,13 @@ impl<'a> Vm<'a> {
                         None => Tx::S(rt::tlist(rt::tany())),
                         Some(Tx::S(e)) => Tx::S(rt::tlist(e)),
                         Some(e) => Tx::D(Box::new(move |f| rt::tlist(e.get(f)))),
+                    }
+                } else if name == "Map" {
+                    let mut a = args.iter().map(|a| self.ty(a, cx)).collect::<Vec<_>>().into_iter();
+                    let mut n = || a.next().unwrap_or_else(|| Tx::S(rt::tany()));
+                    match (n(), n()) {
+                        (Tx::S(k), Tx::S(v)) => Tx::S(rt::tmap(k, v)),
+                        (k, v) => Tx::D(Box::new(move |f| rt::tmap(k.get(f), v.get(f)))),
                     }
                 } else if CAPS.contains(&name.as_str()) {
                     Tx::S(rt::tcap(self.intern(name)))
@@ -1479,6 +1488,7 @@ impl<'a> Vm<'a> {
         match &e.kind {
             ExprKind::Int(n) => konst(Kt::Int, V::Int(*n)),
             ExprKind::Dec(s) => konst(Kt::Dyn, rt::dec_lit(s)),
+            ExprKind::Float(s) => konst(Kt::Dyn, rt::float_lit(s)),
             ExprKind::Str(s) => konst(Kt::Str, rt::s(s)),
             ExprKind::Bool(b) => konst(Kt::Bool, V::Bool(*b)),
             ExprKind::Html(segs) => {
@@ -1565,7 +1575,7 @@ impl<'a> Vm<'a> {
                 let t = match &x.kind {
                     // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
                     ExprKind::Method { name, .. } => match CAP_TRY.iter().find(|(_, m, _)| m == name) {
-                        Some((_, _, err)) => named(err),
+                        Some((_, _, errs)) => Box::leak(Box::new(TypeExpr::Union(errs.iter().map(|e| named(e).clone()).collect()))),
                         None => return konst(Kt::Dyn, V::Unit),
                     },
                     ExprKind::Call { name, .. } => {
@@ -2158,9 +2168,9 @@ impl<'a> Vm<'a> {
         }
         let (args, ts) = self.items(items, cx);
         let t = match name {
-            "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" => Kt::Str,
-            "len" => Kt::Int,
-            "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Kt::Bool,
+            "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" | "to_hex" => Kt::Str,
+            "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => Kt::Int,
+            "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Kt::Bool,
             "segments" | "split" | "chars" => Kt::list(Kt::Str),
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),
             _ => Kt::Dyn,
@@ -2182,6 +2192,17 @@ impl<'a> Vm<'a> {
             "upper" => Some(rt::b_upper),
             "chars" => Some(rt::b_chars),
             "char" => Some(rt::b_char),
+            "parse_float" => Some(rt::b_parse_float),
+            "to_float" => Some(rt::b_to_float),
+            "floor" => Some(rt::b_floor),
+            "abs" => Some(rt::b_abs),
+            "sqrt" => Some(rt::b_sqrt),
+            "keys" => Some(rt::b_keys),
+            "values" => Some(rt::b_values),
+            "bytes" => Some(rt::b_bytes),
+            "to_bytes" => Some(rt::b_to_bytes),
+            "to_text" => Some(rt::b_to_text),
+            "to_hex" => Some(rt::b_to_hex),
             _ => None,
         };
         let two: Option<fn(V, V) -> R> = match name {
@@ -2195,9 +2216,26 @@ impl<'a> Vm<'a> {
             "at" => Some(rt::b_at),
             "join" => Some(rt::b_join),
             "split" => Some(rt::b_split),
+            "to_money" => Some(rt::b_to_money),
+            "get" => Some(rt::b_get),
+            "drop_key" => Some(rt::b_drop_key),
+            "has_key" => Some(rt::b_has_key),
+            "group_by" => Some(rt::b_group_by),
+            "bit_and" => Some(rt::b_bit_and),
+            "bit_or" => Some(rt::b_bit_or),
+            "bit_xor" => Some(rt::b_bit_xor),
+            "shift_left" => Some(rt::b_shift_left),
+            "shift_right" => Some(rt::b_shift_right),
             _ => None,
         };
-        let three: Option<fn(V, V, V) -> R> = if name == "pad_left" { Some(rt::b_pad_left) } else { None };
+        let three: Option<fn(V, V, V) -> R> = match name {
+            "pad_left" => Some(rt::b_pad_left),
+            "put" => Some(rt::b_put),
+            _ => None,
+        };
+        if name == "empty_map" {
+            return any(t, Box::new(|_| Ok(rt::b_empty_map()?)));
+        }
         debug_assert!(one.is_some() as usize + two.is_some() as usize * 2 + three.is_some() as usize * 3 == arity);
         any(t, Box::new(move |f| {
             let mut a = args.eval(f)?.into_iter();
@@ -2418,6 +2456,7 @@ impl<'a> Vm<'a> {
                 (get("type").unwrap_or(""), get("url"), get("now"), get("seed_env"), get("listen"));
             let (token_env, server, from, login_env, seed) =
                 (get("token_env"), get("server"), get("from"), get("login_env"), get("seed"));
+            let (dir, input) = (get("dir"), get("input"));
             let seed = match e.value.get("seed") {
                 Some(toml::Value::Int(n)) => Some(self.intern(&n.to_string())),
                 _ => seed,
@@ -2426,8 +2465,15 @@ impl<'a> Vm<'a> {
                 let g: &'static dyn Fn(V) -> R = Box::leak(Box::new(move |x| c.invoke(vec![x])));
                 g
             });
+            let args = match e.value.get("args") {
+                Some(toml::Value::List(xs)) => {
+                    let a: Vec<&'static str> = xs.iter().filter_map(|x| if let toml::Value::Str(s) = x { Some(self.intern(s)) } else { None }).collect();
+                    Some(&*Box::leak(a.into_boxed_slice()))
+                }
+                _ => None,
+            };
             let key = self.intern(&e.key);
-            out.push((key, Spec { ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env }));
+            out.push((key, Spec { ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, dir, args, input }));
         }
         out
     }
@@ -2535,10 +2581,10 @@ impl<'a> Vm<'a> {
         }
         for md in &project.docs {
             let file = self.intern(&format!("{}/{}", project.docs_dir, md.rel));
-            for (line, code) in &md.blocks {
+            for ((line, _), st) in md.blocks.iter().zip(&md.stmts) {
                 // Błędy parsowania zgłasza już generator JS.
-                let Ok(st) = crate::parser::parse_block_src(code, file, *line) else { continue };
-                let run = self.test_body(Vec::leak(st), res, &[], file);
+                let Ok(st) = st else { continue };
+                let run = self.test_body(Vec::leak(st.clone()), res, &[], file);
                 out.push(Test { kind: "doc", fname: "", file, line: *line, src: "blok sowa", gens: None, run });
             }
         }
@@ -2643,16 +2689,18 @@ fn prim(n: &str) -> Option<P> {
     Some(match n {
         "Int" => P::Int,
         "Money" => P::Money,
+        "Float" => P::Float,
         "String" => P::String,
         "Bool" => P::Bool,
         "Html" => P::Html,
         "Date" => P::Date,
         "DateTime" => P::DateTime,
+        "Bytes" => P::Bytes,
         _ => return None,
     })
 }
 
-fn named(n: &str) -> &'static TypeExpr {
+pub fn named(n: &str) -> &'static TypeExpr {
     Box::leak(Box::new(TypeExpr::Name { name: n.to_string(), args: vec![], cond: None, fields: None, line: 0 }))
 }
 

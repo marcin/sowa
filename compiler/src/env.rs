@@ -3,8 +3,11 @@
 use crate::ast::*;
 use std::collections::BTreeMap;
 
-pub const PRIMS: [&str; 7] = ["Int", "Money", "String", "Bool", "Html", "Date", "DateTime"];
-pub const CAPS: [&str; 8] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal"];
+pub const PRIMS: [&str; 9] = ["Int", "Money", "Float", "String", "Bool", "Html", "Date", "DateTime", "Bytes"];
+pub const CAPS: [&str; 9] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files"];
+// Typy, które mogą być kluczem słownika, poza wariantami bez danych. Float i Money nie: 0.1 + 0.2 i 0.3
+// to jako Float dwa różne klucze.
+pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
 
 // Wbudowane rekordy: nazwa → pola (nazwa, typ).
 pub const BUILTIN_RECORDS: [(&str, &[(&str, &str)]); 2] = [
@@ -13,14 +16,17 @@ pub const BUILTIN_RECORDS: [(&str, &[(&str, &str)]); 2] = [
 ];
 
 // Wbudowane unie wariantów bez danych: nazwa typu → warianty.
-pub const BUILTIN_UNIONS: [(&str, &[&str]); 2] =
-    [("Method", &["Get", "Post", "Put", "Patch", "Delete"]), ("MailError", &["MailRejected", "MailTimeout"])];
+pub const BUILTIN_UNIONS: [(&str, &[&str]); 3] = [
+    ("Method", &["Get", "Post", "Put", "Patch", "Delete"]),
+    ("MailError", &["MailRejected", "MailTimeout"]),
+    ("FileError", &["NoFile", "FileRefused"]),
+];
 
 // Wbudowane warianty bez typu-unii (zwracają je operacje wbudowane).
-pub const BUILTIN_VARIANTS: [&str; 5] = ["HttpError", "DbError", "NoRow", "NotANumber", "Sent"];
+pub const BUILTIN_VARIANTS: [&str; 8] = ["HttpError", "DbError", "NoRow", "NotANumber", "Sent", "NoKey", "NotText", "FileSaved"];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
-pub const BUILTIN_FNS: [(&str, usize, bool); 27] = [
+pub const BUILTIN_FNS: [(&str, usize, bool); 50] = [
     ("segments", 1, false),
     ("parse_int", 1, false),
     ("parse_money", 1, false),
@@ -48,10 +54,33 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 27] = [
     ("chars", 1, false),
     ("char", 1, false),
     ("split", 2, false),
+    ("parse_float", 1, false),
+    ("to_float", 1, false),
+    ("to_money", 2, false),
+    ("floor", 1, false),
+    ("abs", 1, false),
+    ("sqrt", 1, false),
+    ("empty_map", 0, false),
+    ("get", 2, false),
+    ("put", 3, false),
+    ("drop_key", 2, false),
+    ("has_key", 2, false),
+    ("keys", 1, false),
+    ("values", 1, false),
+    ("group_by", 2, true),
+    ("bytes", 1, false),
+    ("to_bytes", 1, false),
+    ("to_text", 1, false),
+    ("to_hex", 1, false),
+    ("bit_and", 2, false),
+    ("bit_or", 2, false),
+    ("bit_xor", 2, false),
+    ("shift_left", 2, false),
+    ("shift_right", 2, false),
 ];
 
 // Metody: typ odbiorcy → dozwolone metody.
-pub const CAP_METHODS: [(&str, &[&str]); 8] = [
+pub const CAP_METHODS: [(&str, &[&str]); 9] = [
     ("Db", &["get", "all", "save", "transaction"]),
     ("DbRead", &["get", "all"]),
     ("Clock", &["now", "today"]),
@@ -59,10 +88,39 @@ pub const CAP_METHODS: [(&str, &[&str]); 8] = [
     ("Mailer", &["send"]),
     ("Server", &["serve"]),
     ("Random", &["int", "choice"]),
-    ("Terminal", &["read", "write", "exit"]),
+    ("Terminal", &["args", "read", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]),
+    ("Files", &["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]),
+];
+// Wynik i liczba argumentów metod Terminal i Files. Metoda Files z `FileSaved` w wyniku coś zmienia.
+pub const IO_METHODS: [(&str, &str, usize, &[&str]); 15] = [
+    ("Terminal", "args", 0, &["List<String>"]),
+    ("Terminal", "read", 0, &["String"]),
+    ("Terminal", "lines", 0, &["List<String>"]),
+    ("Terminal", "read_bytes", 0, &["Bytes"]),
+    ("Terminal", "write", 1, &[]),
+    ("Terminal", "write_bytes", 1, &[]),
+    ("Terminal", "write_error", 1, &[]),
+    ("Files", "read", 1, &["String", "NotText", "FileError"]),
+    ("Files", "lines", 1, &["List<String>", "FileError"]),
+    ("Files", "read_bytes", 1, &["Bytes", "FileError"]),
+    ("Files", "write", 2, &["FileSaved", "FileError"]),
+    ("Files", "write_bytes", 2, &["FileSaved", "FileError"]),
+    ("Files", "append", 2, &["FileSaved", "FileError"]),
+    ("Files", "list", 1, &["List<String>", "FileError"]),
+    ("Files", "remove", 1, &["FileSaved", "FileError"]),
 ];
 // Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów).
-pub const CAP_TRY: [(&str, &str, &str); 1] = [("Mailer", "send", "MailError")];
+pub const CAP_TRY: [(&str, &str, &[&str]); 9] = [
+    ("Mailer", "send", &["MailError"]),
+    ("Files", "read", &["NotText", "FileError"]),
+    ("Files", "lines", &["FileError"]),
+    ("Files", "read_bytes", &["FileError"]),
+    ("Files", "write", &["FileError"]),
+    ("Files", "write_bytes", &["FileError"]),
+    ("Files", "append", &["FileError"]),
+    ("Files", "list", &["FileError"]),
+    ("Files", "remove", &["FileError"]),
+];
 
 pub const LIST_METHODS: [&str; 3] = ["map", "filter", "reverse"];
 
@@ -209,7 +267,7 @@ impl<'a> Env<'a> {
     }
 
     pub fn is_builtin_type(&self, n: &str) -> bool {
-        PRIMS.contains(&n) || CAPS.contains(&n) || n == "List" || BUILTIN_RECORDS.iter().any(|(r, _)| *r == n) || BUILTIN_UNIONS.iter().any(|(r, _)| *r == n)
+        PRIMS.contains(&n) || CAPS.contains(&n) || n == "List" || n == "Map" || BUILTIN_RECORDS.iter().any(|(r, _)| *r == n) || BUILTIN_UNIONS.iter().any(|(r, _)| *r == n)
     }
 
     pub fn is_type(&self, n: &str) -> bool {
