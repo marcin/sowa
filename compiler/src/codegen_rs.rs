@@ -993,8 +993,8 @@ impl<'a> Gen<'a> {
 
     // Wartość typu from jako wartość typu te (w kompilacji to), z tym samym błędem co conform.
     fn conform_to(&mut self, code: String, from: &Rt, te: &TypeExpr, to: &Rt, wh: &str) -> String {
-        if let (Rt::Int, Rt::Float) = (from, to) {
-            return self.conform_to(format!("({} as f64)", code), to, te, to, wh);
+        if *from == Rt::Int && to.atoms().is_some_and(|a| a.contains(&Rt::Float)) {
+            return self.conform_to(format!("({} as f64)", code), &Rt::Float, te, to, wh);
         }
         let t = self.ty_static(te);
         if to.dynamic() {
@@ -2086,6 +2086,7 @@ impl<'a> Gen<'a> {
                         // `as Float or 1` daje Float także z `or`.
                         let (c, t) = match flt(&c, &t) {
                             _ if self.env.flatten(ty).0 != "Float" => (c, t),
+                            None if matches!(&t, Rt::Str | Rt::Bool | Rt::Bytes | Rt::Rec(_)) => (c, t),
                             Some(c) => (c, Rt::Float),
                             None => (format!("widen({})", coerce(c, &t, &Rt::Dyn)), Rt::Dyn),
                         };

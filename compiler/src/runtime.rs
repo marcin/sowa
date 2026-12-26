@@ -1415,10 +1415,11 @@ fn same_name(a: &str, b: &str) -> bool {
 }
 
 // Czy wartość pasuje do typu bez żadnej zamiany. None: nie da się tego stwierdzić od razu, bo typ ma
-// warunek, listę albo Money, więc trzeba wywołać conform.
+// warunek, listę albo Money, albo Int stoi w miejscu na Float, więc trzeba wywołać conform.
 fn same(d: &Ty, v: &V) -> Option<bool> {
     match d {
         Ty::Var(_) | Ty::Rec(..) => Some(is(d, v)),
+        Ty::Prim(P::Float) if matches!(v, V::Int(_)) => None,
         Ty::Prim(p) if *p != P::Money => Some(prim_is(*p, v)),
         Ty::Ref(n, t) => same(known(n, t).ok()?, v),
         Ty::Named(_, t) => same(t, v),
@@ -1710,8 +1711,10 @@ pub fn as_err(v: V, src: &str) -> Ctl {
 pub fn kind(v: &V) -> &'static str {
     match v {
         V::Int(_) => "int",
+        V::Float(_) => "float",
         V::Bool(_) => "bool",
         V::Str(_) => "str",
+        V::Bytes(_) => "bytes",
         V::List(_) => "list",
         V::Rec(o) | V::Var(o) => o.n,
         _ => "",
