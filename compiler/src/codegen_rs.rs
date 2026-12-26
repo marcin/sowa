@@ -1818,7 +1818,8 @@ impl<'a> Gen<'a> {
                 let items: Vec<&Expr> = std::iter::once(&**x)
                     .chain(fields.iter().zip(&late).filter(|(_, l)| !**l).map(|((_, val), _)| val))
                     .collect();
-                let (pre, xs) = self.items(&items, false, cx);
+                // Najpierw wszystkie wartości, potem warunki pól po kolei, więc błąd w dalszej wartości jest pierwszy.
+                let (pre, xs) = self.items(&items, fields.len() > 1, cx);
                 let mut xs = xs.into_iter();
                 let (a, at) = xs.next().unwrap();
                 let mut vals = vec![];

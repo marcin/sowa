@@ -255,6 +255,10 @@ fn gap(n: Int) -> Int | Fault
   example gap(50) == 1
   example gap(0) == TooSmall
 
+fn tune(item: Item, words: List<String>) -> Item
+  example tune(Item(name: "a", price: 1, count: 1, color: Red), ["b"]) == Item(name: "b", price: 1, count: 0, color: Red)
+  example tune(Item(name: "a", price: 1, count: 1, color: Red), []) == Item(name: "b", price: 1, count: 1, color: Red)
+
 fn nesting(text: String) -> List<Int>
   example nesting("(()(()))") == [2, 3, 2, 1]
   example nesting("a") == []

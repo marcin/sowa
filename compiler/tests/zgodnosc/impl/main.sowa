@@ -406,6 +406,10 @@ fn gap(n: Int) -> Int | Fault
 fn width(low: Small, high: Big) -> Int
   return high - low
 
+// Zły licznik i brak pierwszego słowa: najpierw powstają obie wartości, więc komunikat dotyczy słowa.
+fn tune(item: Item, words: List<String>) -> Item
+  return item with count: len(words) - 1, name: at(words, 0)
+
 type Level
   count: Int
   below: Int
