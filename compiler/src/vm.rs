@@ -594,9 +594,9 @@ impl Leaf {
             v => self.prim(v).is_some(),
         }
     }
-    // Wartość pasuje i sprawdzenie jej nie zmieni (Int na miejscu Money staje się kwotą).
+    // Wartość pasuje i sprawdzenie jej nie zmieni (Int na miejscu Money i Float zmienia rodzaj).
     fn keeps(&self, v: &V) -> bool {
-        self.has(v) && !(matches!(v, V::Int(_)) && self.prims.contains(&P::Money))
+        self.has(v) && !(matches!(v, V::Int(_)) && self.prims.iter().any(|p| matches!(p, P::Money | P::Float)))
     }
 }
 

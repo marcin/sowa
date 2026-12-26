@@ -50,7 +50,7 @@ pub fn prove(env: &Env, name: &str) -> Option<bool> {
         let fs = pr.type_facts(&p.ty, &ident(&p.name));
         cx.facts.extend(fs);
     }
-    pr.numeric = numeric_vars(env, body, &cx.types);
+    pr.numeric = numeric_vars(env, body, &cx.types, !has_float(env, d, body));
     pr.block(body, &mut cx);
     Some(pr.ok)
 }
@@ -387,7 +387,7 @@ impl<'a> Pr<'a> {
     fn check(&mut self, (base, conds, sub): Value, cx: &Cx) {
         let env = self.env;
         let goal: Vec<&(String, Vec<Expr>)> = match &base {
-            Some(b) => self.goal.iter().filter(|(g, _)| g == b || (b == "Int" && g == "Money")).collect(),
+            Some(b) => self.goal.iter().filter(|(g, _)| g == b || (b == "Int" && (g == "Money" || g == "Float"))).collect(),
             None if self.goal.len() == 1 => vec![&self.goal[0]],
             None => {
                 self.ok = false;
@@ -403,6 +403,12 @@ impl<'a> Pr<'a> {
             return;
         }
         if goal.iter().any(|(_, cs)| cs.is_empty()) {
+            return;
+        }
+        // Solver liczy dokładnie, a runtime na Float z zaokrągleniem, więc warunek z działaniem
+        // (`Float(α + 1 > α)`) sprawdza tylko runtime.
+        if goal.iter().any(|(g, cs)| g == "Float" && cs.iter().any(has_arith)) {
+            self.ok = false;
             return;
         }
         let want = goal.iter().map(|(_, cs)| all(cs.clone())).reduce(|a, b| bin("||", a, b)).unwrap();
@@ -827,14 +833,15 @@ fn assigns_expr(e: &Expr, counts: &mut HashMap<String, usize>, mutable: &mut Has
 }
 
 // Zmienne, którym ciało przypisuje tylko liczby (największy punkt stały: `net = net + x`).
-fn numeric_vars(env: &Env, body: &[Stmt], types: &HashMap<String, TypeExpr>) -> HashSet<String> {
+// `money`: round i sum nie mogą tu dać Float.
+fn numeric_vars(env: &Env, body: &[Stmt], types: &HashMap<String, TypeExpr>, money: bool) -> HashSet<String> {
     let mut sets: Vec<(String, Expr)> = vec![];
     collect_sets(body, &mut sets);
     let mut num: HashSet<String> = sets.iter().map(|(n, _)| n.clone()).collect();
     loop {
         let bad: Vec<String> = sets
             .iter()
-            .filter(|(n, e)| num.contains(n) && !numeric(env, e, &num, types))
+            .filter(|(n, e)| num.contains(n) && !numeric(env, e, &num, types, money))
             .map(|(n, _)| n.clone())
             .collect();
         if bad.is_empty() {
@@ -844,6 +851,46 @@ fn numeric_vars(env: &Env, body: &[Stmt], types: &HashMap<String, TypeExpr>) -> 
             num.remove(&n);
         }
     }
+}
+
+fn has_arith(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Bin { op, .. } if matches!(*op, "+" | "-" | "*" | "/" | "%")) || children(e).into_iter().any(has_arith)
+}
+
+// Czy w funkcji może pojawić się Float. Wtedy round i sum mogą go zwracać, a solver liczyłby je
+// dokładnie, bez zaokrągleń f64.
+fn has_float(env: &Env, d: &FnDecl, body: &[Stmt]) -> bool {
+    let ty = |t: &TypeExpr| float_ty(env, t, &mut HashSet::new());
+    let field = |n: &str| {
+        let rec = |fs: &Vec<Field>| fs.iter().any(|f| f.name == n && ty(&f.ty));
+        env.types.values().any(|(t, _)| matches!(&t.body, TypeBody::Record(fs) if rec(fs))) || env.variants.values().any(|v| v.fields.is_some_and(rec))
+    };
+    let mut found = d.params.iter().any(|p| ty(&p.ty));
+    each_expr(&mut body.to_vec(), &mut |e| {
+        found = found
+            || match &e.kind {
+                ExprKind::Float(_) => true,
+                ExprKind::Field { name, .. } => field(name),
+                ExprKind::As { ty: t, .. } => ty(t),
+                ExprKind::Method { targs, .. } => targs.iter().any(ty),
+                ExprKind::Call { name, .. } | ExprKind::Ident(name) => {
+                    matches!(name.as_str(), "to_float" | "parse_float" | "sqrt") || env.fns.get(name).and_then(|i| i.decl().ret.as_ref()).is_some_and(ty)
+                }
+                _ => false,
+            }
+    });
+    found
+}
+
+// Float w typie, jego aliasach i elementach listy; pola rekordów i wariantów wychodzą dopiero przez `.pole`.
+fn float_ty(env: &Env, t: &TypeExpr, seen: &mut HashSet<String>) -> bool {
+    t.alts().iter().any(|t| {
+        let TypeExpr::Name { name, args, .. } = t else { return false };
+        name == "Float"
+            || args.iter().any(|a| float_ty(env, a, seen))
+            || seen.insert(name.clone())
+                && matches!(env.types.get(name), Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) if ts.iter().any(|t| float_ty(env, t, seen)))
+    })
 }
 
 fn collect_sets(ss: &[Stmt], out: &mut Vec<(String, Expr)>) {
@@ -863,14 +910,17 @@ fn collect_sets(ss: &[Stmt], out: &mut Vec<(String, Expr)>) {
     }
 }
 
-fn numeric(env: &Env, e: &Expr, num: &HashSet<String>, types: &HashMap<String, TypeExpr>) -> bool {
+fn numeric(env: &Env, e: &Expr, num: &HashSet<String>, types: &HashMap<String, TypeExpr>, money: bool) -> bool {
     let is_num = |t: &TypeExpr| t.alts().len() == 1 && matches!(env.flatten(t).0.as_str(), "Int" | "Money");
     match &e.kind {
         ExprKind::Int(_) | ExprKind::Dec(_) => true,
-        ExprKind::Neg(x) => numeric(env, x, num, types),
-        ExprKind::Bin { op, l, r } if matches!(*op, "+" | "-" | "*" | "/" | "%") => numeric(env, l, num, types) && numeric(env, r, num, types),
+        ExprKind::Neg(x) => numeric(env, x, num, types, money),
+        ExprKind::Bin { op, l, r } if matches!(*op, "+" | "-" | "*" | "/" | "%") => {
+            numeric(env, l, num, types, money) && numeric(env, r, num, types, money)
+        }
         ExprKind::Ident(n) => num.contains(n) || types.get(n).is_some_and(is_num),
-        ExprKind::Call { name, .. } if matches!(name.as_str(), "round" | "sum" | "len") => true,
+        ExprKind::Call { name, .. } if name == "len" => true,
+        ExprKind::Call { name, .. } if matches!(name.as_str(), "round" | "sum") => money,
         ExprKind::Call { name, .. } => env.fns.get(name).and_then(|i| i.decl().ret.as_ref()).is_some_and(is_num),
         _ => false,
     }

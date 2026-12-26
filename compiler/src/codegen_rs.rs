@@ -2177,16 +2177,16 @@ pub fn hints(c: &Cond) -> Hints {
     flatten_and(&c.expr, &mut conj);
     let is_p = |e: &Expr| matches!(&e.kind, ExprKind::Ident(n) if *n == c.param);
     let len_of_p = |e: &Expr| matches!(&e.kind, ExprKind::Call { name, args } if name == "len" && args.len() == 1 && is_p(&args[0].value));
-    let num = |e: &Expr| -> Option<f64> {
+    let lit = |e: &Expr| -> Option<f64> {
         match &e.kind {
             ExprKind::Int(n) => Some(*n as f64),
             ExprKind::Dec(s) | ExprKind::Float(s) => s.parse().ok(),
-            ExprKind::Neg(x) => match &x.kind {
-                ExprKind::Int(n) => Some(-(*n as f64)),
-                _ => None,
-            },
             _ => None,
         }
+    };
+    let num = |e: &Expr| match &e.kind {
+        ExprKind::Neg(x) => lit(x).map(|n| -n),
+        _ => lit(e),
     };
     for e in conj {
         match &e.kind {

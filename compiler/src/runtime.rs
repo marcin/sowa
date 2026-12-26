@@ -144,6 +144,37 @@ pub fn float_lit(t: &str) -> V {
 pub fn float_text(x: f64) -> String {
     format!("{}", x + 0.0)
 }
+// Zaokrągla zapis dziesiętny, a nie samą liczbę: round(1.005, 2) to 1.01, choć 1.005 w f64 leży
+// tuż pod połówką. Połówki od zera, jak dla Money.
+fn round_text(t: &str, places: usize) -> String {
+    let (neg, t) = match t.strip_prefix('-') {
+        Some(r) => ("-", r),
+        None => ("", t),
+    };
+    let (a, b) = t.split_once('.').unwrap_or((t, ""));
+    if b.len() <= places {
+        return format!("{}{}", neg, t);
+    }
+    let mut d = [a.as_bytes(), &b.as_bytes()[..places]].concat();
+    if b.as_bytes()[places] >= b'5' {
+        match d.iter().rposition(|c| *c != b'9') {
+            Some(i) => {
+                d[i] += 1;
+                d[i + 1..].fill(b'0');
+            }
+            None => {
+                d.fill(b'0');
+                d.insert(0, b'1');
+            }
+        }
+    }
+    let s = String::from_utf8(d).unwrap_or_default();
+    let (a, b) = s.split_at(s.len() - places);
+    if b.is_empty() { format!("{}{}", neg, a) } else { format!("{}{}.{}", neg, a, b) }
+}
+pub fn fround(x: f64, places: i64) -> R {
+    float(round_text(&float_text(x), places.clamp(0, 400) as usize).parse().unwrap_or(f64::NAN))
+}
 // Obie strony działania, w którym choć jedna jest Float. None, gdy druga nie jest liczbą.
 fn floats(a: &V, b: &V) -> Result<Option<(f64, f64)>, Ctl> {
     match (a, b) {
@@ -515,7 +546,8 @@ pub fn eq(a: &V, b: &V) -> bool {
         (V::Int(x), V::Int(y)) => x == y,
         (V::Str(x), V::Str(y)) => x == y,
         (V::Bool(x), V::Bool(y)) => x == y,
-        (V::Float(_), _) | (_, V::Float(_)) => matches!(floats(a, b), Ok(Some((x, y))) if x == y),
+        (V::Float(x), V::Float(y)) => x == y,
+        (V::Float(x), V::Int(y)) | (V::Int(y), V::Float(x)) => *x == *y as f64,
         _ if isnum(a) && isnum(b) => dm(a).ok() == dm(b).ok(),
         (V::Map(x), V::Map(y)) => Rc::ptr_eq(x, y) || (x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| eq(v, w)))),
         (V::Bytes(x), V::Bytes(y)) => x == y,
@@ -1616,7 +1648,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
                     J::Str(t) => parse_dt(t),
                     _ => bad(),
                 },
-                P::Float => match text.and_then(float_of) {
+                P::Float => match text.and_then(|t| float_of(t.trim())) {
                     Some(x) => float(x),
                     None => bad(),
                 },
@@ -1985,10 +2017,7 @@ pub fn b_to_json(x: V) -> R {
 pub fn b_round(x: V, places: V) -> R {
     match (&x, &places) {
         (V::Dec(m), V::Int(p)) => Ok(V::Dec(round_dec(*m, *p))),
-        (V::Float(x), V::Int(p)) => {
-            let k = 10f64.powi(*p as i32);
-            float((x * k).round() / k)
-        }
+        (V::Float(x), V::Int(p)) => fround(*x, *p),
         _ => Ok(x),
     }
 }
@@ -2190,21 +2219,19 @@ pub fn b_to_money(x: V, places: V) -> R {
     let V::Int(p) = places else { return terr("to_money: oczekiwano Int") };
     match &x {
         V::Int(_) => Ok(V::Dec(dm(&x)?)),
-        V::Float(f) => match dec(&float_text(*f))? {
-            V::Dec(m) => Ok(V::Dec(round_dec(m, p))),
-            x => Ok(x),
-        },
+        V::Float(f) => dec(&round_text(&float_text(*f), p.clamp(0, 20) as usize)),
         _ => terr(format!("to_money działa na Int i Float, a dostał {}", show(&x))),
     }
+}
+pub fn ffloor(x: f64) -> Result<i64, Ctl> {
+    let y = x.floor();
+    if y.abs() <= MAX_SAFE as f64 { Ok(y as i64) } else { terr(format!("liczba poza zakresem Int: {}", float_text(y))) }
 }
 pub fn b_floor(x: V) -> R {
     match &x {
         V::Int(_) => Ok(x),
         V::Dec(m) => int(i64::try_from(m.div_euclid(S)).ok()),
-        V::Float(f) => {
-            let y = f.floor();
-            int(if y.abs() <= MAX_SAFE as f64 { Some(y as i64) } else { None })
-        }
+        V::Float(f) => ffloor(*f).map(V::Int),
         _ => terr(format!("floor działa na liczbie, a dostał {}", show(&x))),
     }
 }
@@ -3752,7 +3779,21 @@ pub fn check_eq(a: V, b: V, src: &str) -> Result<(), Ctl> {
     if eq(&a, &b) {
         return Ok(());
     }
-    Err(Ctl::Fail(format!("{}\n    lewa strona:  {}\n    prawa strona: {}", src, show(&a), show(&b))))
+    // Obie strony wyglądają wtedy tak samo, więc bez podpowiedzi nie widać, co się różni.
+    let hint = if eq_text(&a, &b) { "\n    Money i Float to różne typy: zamień jedną stronę przez to_float albo to_money" } else { "" };
+    Err(Ctl::Fail(format!("{}\n    lewa strona:  {}\n    prawa strona: {}{}", src, show(&a), show(&b), hint)))
+}
+// Równość, w której Money i Float o tym samym zapisie są równe.
+fn eq_text(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::Dec(m), V::Float(x)) | (V::Float(x), V::Dec(m)) => dec_text(*m, 0, None) == float_text(*x),
+        (V::List(x), V::List(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| eq_text(p, q)),
+        (V::Map(x), V::Map(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| eq_text(v, w))),
+        (V::Rec(x), V::Rec(y)) | (V::Var(x), V::Var(y)) => {
+            x.n == y.n && x.f.len() == y.f.len() && x.f.iter().all(|(k, v)| y.get(k).is_some_and(|w| eq_text(v, w)))
+        }
+        _ => eq(a, b),
+    }
 }
 pub fn check_is(a: V, d: &Ty, negd: bool, src: &str) -> Result<(), Ctl> {
     if is(d, &a) == negd {
@@ -3942,6 +3983,18 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
             let hi = h.max.unwrap_or(lo + 1000.0);
             let cents = g.int((lo * 100.0).ceil() as i64, (hi * 100.0).floor() as i64);
             return div(V::Int(cents), dec_lit("100"));
+        }
+        Ty::Prim(P::Float) if h.min.is_some() || h.max.is_some() => {
+            let lo = h.min.unwrap_or_else(|| h.max.unwrap() - 1000.0);
+            let hi = h.max.unwrap_or(lo + 1000.0);
+            if g.f() < 0.2 {
+                return float(*g.pick(&[lo, hi]));
+            }
+            // Bez hi - lo, bo różnica skrajnych granic nie mieści się w f64.
+            let t = g.f();
+            let x = lo * (1.0 - t) + hi * t;
+            // Połowa z trzema cyframi po kropce, żeby kontrprzykład dało się przeczytać.
+            return if g.f() < 0.5 { fround(x, 3) } else { float(x) };
         }
         Ty::Prim(P::String) => {
             if let Some(re) = h.re {
