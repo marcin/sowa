@@ -937,30 +937,57 @@ fn wiersze(files: Files) -> Int
     );
 }
 
-// Z napisu `as` czyta JSON tylko na rekord; na listę albo słownik dałoby po cichu zawsze wartość po `or`.
+// `as` nie przelicza wartości: bez błędu te zamiany dawałyby po cichu zawsze to, co stoi po `or`.
 #[test]
-fn napis_nie_jest_lista_slownikiem_ani_bajtami() {
+fn as_ktore_nigdy_nie_pasuje() {
     check(
-        "as-z-napisu",
+        "as-nigdy",
         r#"type Oceny = Map<String, Float>
+
+type Udzial = Float(α >= 0 && α <= 1)
+
+type Nazwa = String(len(α) > 0)
 
 type Dane
   xs: List<Int>
   m: Oceny
 
-fn zle(s: String) -> Int
-  a = s as List<Int> or [] // błąd: napis nigdy nie jest List & rekord
-  b = s as Map<String, Int> or empty_map() // błąd: napis nigdy nie jest Map & rekord
-  c = s as Oceny or empty_map() // błąd: napis nigdy nie jest Map & rekord
-  d = s as Bytes or to_bytes("") // błąd: napis nigdy nie jest Bytes & to_bytes(s)
-  return len(a) + len(b) + len(c) + len(d)
+fn zle_napisy(s: String, n: Nazwa) -> Int
+  a = s as List<Int> or [] // błąd: String nigdy nie jest List & rekord
+  b = s as Map<String, Int> or empty_map() // błąd: String nigdy nie jest Map & rekord
+  c = s as Oceny or empty_map() // błąd: String nigdy nie jest Map & rekord
+  d = s as Bytes or to_bytes("") // błąd: String nigdy nie jest Bytes & to_bytes(s)
+  e = s as Int or 0 // błąd: String nigdy nie jest Int & parse_int(s)
+  g = n as Int(α > 0) or 1 // błąd: String nigdy nie jest Int & parse_int(s)
+  return len(a) + len(b) + len(c) + len(d) + e + g
 
-fn dobrze(s: String, files: Files) -> Int
+fn zle_liczby(s: String, b: Bytes, x: Float, k: Money) -> String
+  a = s as Float or 0 // błąd: String nigdy nie jest Float & parse_float(s)
+  c = "0.5" as Udzial or 0 // błąd: String nigdy nie jest Float & parse_float(s)
+  d = s as Money or 0 // błąd: String nigdy nie jest Money & parse_money(s)
+  e = b as String or "" // błąd: Bytes nigdy nie jest String & to_text(b)
+  g = x as Int or 0 // błąd: Float nigdy nie jest Int & floor(x)
+  h = x as Money or 0 // błąd: Float nigdy nie jest Money & to_money(x, 2)
+  i = k as Float or 0 // błąd: Money nigdy nie jest Float & to_float(x)
+  return to_string(a) + to_string(c) + to_string(d) + e + to_string(g) + to_string(h) + to_string(i)
+
+fn dobrze(s: String, files: Files, x: Float, i: Int) -> Int
   a = s as Dane or Dane(xs: [], m: empty_map())
   b = files.lines(s) as List<String> or []
   c = files.read_bytes(s) as Bytes or to_bytes("")
   d = get(put(empty_map(), "k", ["a"]), s) as List<String> or []
-  return len(a.xs) + len(a.m) + len(b) + len(c) + len(d)
+  e = parse_int(s) as Int(α > 0) or 1
+  g = parse_float(s) as Udzial or 0
+  h = x as Udzial or 0.5
+  j = i as Float or 0
+  k = i as Money or 0
+  l = 0.5 as Money or 0
+  m = 0.5 as Udzial or 0
+  n = s as Nazwa or "x"
+  o = to_text(c) as String or ""
+  if g + h + j + m > 1 && k + l > 1
+    return len(n) + len(o)
+  return len(a.xs) + len(a.m) + len(b) + len(c) + len(d) + e
 "#,
     );
 }

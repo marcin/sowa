@@ -1494,15 +1494,9 @@ impl<'a> Ck<'a> {
             ExprKind::As { e: x, ty, alt } => {
                 self.expr(x, sc, f, d);
                 self.want(x, ty, sc);
-                // Z napisu `as` czyta JSON tylko na rekord. Na listę, słownik i bajty dałoby zawsze to, co po `or`.
-                if self.kind(x, sc).as_deref() == Some("String") {
-                    let hint = match self.base(ty, 0).as_deref() {
-                        Some(t @ ("List" | "Map")) => format!("{}; JSON czyta się przez `as` na rekord z takim polem", t),
-                        Some("Bytes") => "Bytes; bajty z napisu daje to_bytes(s)".to_string(),
-                        _ => String::new(),
-                    };
-                    if !hint.is_empty() {
-                        self.err(&f.path, e.line, format!("napis nigdy nie jest {}", hint));
+                if let Some((have, to)) = self.kind(x, sc).zip(self.base(ty, 0)) {
+                    if let Some(hint) = never_as(&have, &to) {
+                        self.err(&f.path, e.line, format!("{} nigdy nie jest {}; {}", have, to, hint));
                     }
                 }
                 if self.money.is_some() {
@@ -1955,6 +1949,22 @@ fn map_of(k: TypeExpr, v: TypeExpr) -> TypeExpr {
 }
 
 // Wartość o podstawie typu have pasuje tam, gdzie want. Int pasuje też do Money i do Float.
+// `as` nie przelicza wartości, więc przy tych parach zawsze wyszłoby to, co stoi po `or`. Podpowiedź, czego użyć.
+fn never_as(have: &str, to: &str) -> Option<&'static str> {
+    Some(match (have, to) {
+        ("String", "List" | "Map") => "JSON czyta się przez `as` na rekord z takim polem",
+        ("String", "Int") => "liczbę z napisu daje parse_int(s)",
+        ("String", "Float") => "liczbę z napisu daje parse_float(s)",
+        ("String", "Money") => "kwotę z napisu daje parse_money(s)",
+        ("String", "Bytes") => "bajty z napisu daje to_bytes(s)",
+        ("Bytes", "String") => "napis z bajtów daje to_text(b)",
+        ("Float", "Int") => "liczbę całkowitą daje floor(x)",
+        ("Float", "Money") => "kwotę daje to_money(x, 2)",
+        ("Money", "Float") => "Float z kwoty daje to_float(x)",
+        _ => return None,
+    })
+}
+
 fn fits(want: &str, have: &str) -> bool {
     want == have || (have == "Int" && (want == "Money" || want == "Float"))
 }
