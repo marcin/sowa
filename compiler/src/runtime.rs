@@ -2043,7 +2043,10 @@ pub fn b_sum(xs: V) -> R {
     let xs = iter_(xs)?;
     let mut acc = V::Int(0);
     for x in xs.iter() {
-        acc = add(acc, x.clone())?;
+        acc = match (&acc, x) {
+            (V::Float(a), V::Float(b)) => V::Float(fadd(*a, *b)?),
+            _ => add(acc, x.clone())?,
+        };
     }
     Ok(acc)
 }
