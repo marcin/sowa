@@ -301,6 +301,7 @@ pub fn add(a: V, b: V) -> R {
             }
             return Ok(V::List(x));
         }
+        (V::Bytes(x), V::Bytes(y)) => return Ok(V::Bytes(lcat(x, y))),
         other => other,
     };
     match (&a, &b) {
@@ -311,7 +312,6 @@ pub fn add(a: V, b: V) -> R {
             Ok(V::Str(Rc::from(o)))
         }
         (V::Int(x), V::Int(y)) => int(x.checked_add(*y)),
-        (V::Bytes(x), V::Bytes(y)) => Ok(V::Bytes(Rc::new([&x[..], &y[..]].concat()))),
         (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
             Some((x, y)) => float(x + y),
             None => terr(format!("nie da się dodać {} i {}", show(&a), show(&b))),
@@ -2075,10 +2075,7 @@ pub fn b_len(x: V) -> R {
 }
 pub fn b_at(xs: V, i: V) -> R {
     if let (V::Bytes(b), V::Int(i)) = (&xs, &i) {
-        return match usize::try_from(*i).ok().and_then(|i| b.get(i)) {
-            Some(x) => Ok(V::Int(*x as i64)),
-            None => terr(format!("at: indeks {} poza bajtami o długości {}", i, b.len())),
-        };
+        return Ok(V::Int(byte_at(b, *i)?));
     }
     let (V::List(xs), V::Int(i)) = (&xs, &i) else { return terr(format!("at działa na liście i indeksie, a dostał {} i {}", show(&xs), show(&i))) };
     match xs.get(*i as usize) {
@@ -2592,9 +2589,23 @@ pub fn b_group_by(xs: V, f: V) -> R {
 fn hex(b: &[u8]) -> String {
     let mut o = String::with_capacity(b.len() * 2);
     for x in b {
-        let _ = write!(o, "{:02x}", x);
+        for d in [x >> 4, x & 15] {
+            o.push(b"0123456789abcdef"[d as usize] as char);
+        }
     }
     o
+}
+#[inline]
+pub fn byte_at(b: &Rc<Vec<u8>>, i: i64) -> Result<i64, Ctl> {
+    match b.get(i as usize) {
+        Some(x) => Ok(*x as i64),
+        None => Err(byte_err(i, b.len())),
+    }
+}
+#[cold]
+#[inline(never)]
+fn byte_err(i: i64, n: usize) -> Ctl {
+    Ctl::Type(format!("at: indeks {} poza bajtami o długości {}", i, n))
 }
 fn bytes_of(x: &V, f: &str) -> Result<Rc<Vec<u8>>, Ctl> {
     match x {
@@ -2602,19 +2613,25 @@ fn bytes_of(x: &V, f: &str) -> Result<Rc<Vec<u8>>, Ctl> {
         _ => terr(format!("{}: oczekiwano Bytes, jest {}", f, show(x))),
     }
 }
-pub fn b_bytes(xs: V) -> R {
-    let xs = iter_(xs)?;
-    let mut o = Vec::with_capacity(xs.len());
-    for x in xs.iter() {
-        match x {
-            V::Int(n) if (0..256).contains(n) => o.push(*n as u8),
-            _ => return terr(format!("bytes: {} nie jest liczbą od 0 do 255", show(x))),
-        }
+fn byte(x: &V) -> Result<u8, Ctl> {
+    match x {
+        V::Int(n) if (0..256).contains(n) => Ok(*n as u8),
+        _ => terr(format!("bytes: {} nie jest liczbą od 0 do 255", show(x))),
     }
-    Ok(V::Bytes(Rc::new(o)))
+}
+pub fn b_bytes(xs: V) -> R {
+    let b: Result<Vec<u8>, Ctl> = iter_(xs)?.iter().map(byte).collect();
+    Ok(V::Bytes(Rc::new(b?)))
+}
+pub fn bytes_(xs: &[i64]) -> Result<Rc<Vec<u8>>, Ctl> {
+    let b: Result<Vec<u8>, Ctl> = xs.iter().map(|x| u8::try_from(*x).or_else(|_| byte(&V::Int(*x)))).collect();
+    Ok(Rc::new(b?))
+}
+pub fn to_bytes_(t: &str) -> Rc<Vec<u8>> {
+    Rc::new(t.as_bytes().to_vec())
 }
 pub fn b_to_bytes(x: V) -> R {
-    Ok(V::Bytes(Rc::new(st(&x, "to_bytes")?.as_bytes().to_vec())))
+    Ok(V::Bytes(to_bytes_(&st(&x, "to_bytes")?)))
 }
 pub fn b_to_text(x: V) -> R {
     Ok(match std::str::from_utf8(&bytes_of(&x, "to_text")?) {
@@ -2625,31 +2642,66 @@ pub fn b_to_text(x: V) -> R {
 pub fn b_to_hex(x: V) -> R {
     Ok(s(&hex(&bytes_of(&x, "to_hex")?)))
 }
-fn bits(a: &V, b: &V, f: &str) -> Result<(i64, i64), Ctl> {
-    match (a, b) {
-        (V::Int(x), V::Int(y)) if *x >= 0 && *y >= 0 => Ok((*x, *y)),
-        _ => terr(format!("{} działa na Int od 0 w górę, a dostał {} i {}", f, show(a), show(b))),
+// i_* działa na liczbach o typie znanym w kompilacji, b_* na wartościach V.
+#[cold]
+#[inline(never)]
+fn bits_err(f: &str, a: &V, b: &V) -> Ctl {
+    Ctl::Type(format!("{} działa na Int od 0 w górę, a dostał {} i {}", f, show(a), show(b)))
+}
+#[inline(always)]
+fn bits_ok(f: &str, a: i64, b: i64) -> Result<(), Ctl> {
+    if (a | b) < 0 { Err(bits_err(f, &V::Int(a), &V::Int(b))) } else { Ok(()) }
+}
+fn bits(f: &str, g: fn(i64, i64) -> Result<i64, Ctl>, a: V, b: V) -> R {
+    match (&a, &b) {
+        (V::Int(x), V::Int(y)) => Ok(V::Int(g(*x, *y)?)),
+        _ => Err(bits_err(f, &a, &b)),
     }
 }
+#[inline(always)]
+pub fn i_bit_and(a: i64, b: i64) -> Result<i64, Ctl> {
+    bits_ok("bit_and", a, b)?;
+    Ok(a & b)
+}
+#[inline(always)]
+pub fn i_bit_or(a: i64, b: i64) -> Result<i64, Ctl> {
+    bits_ok("bit_or", a, b)?;
+    Ok(a | b)
+}
+#[inline(always)]
+pub fn i_bit_xor(a: i64, b: i64) -> Result<i64, Ctl> {
+    bits_ok("bit_xor", a, b)?;
+    Ok(a ^ b)
+}
+#[inline(always)]
+pub fn i_shift_left(a: i64, n: i64) -> Result<i64, Ctl> {
+    bits_ok("shift_left", a, n)?;
+    if n < 53 && a <= MAX_SAFE >> n { Ok(a << n) } else { shift_over(a, n) }
+}
+#[cold]
+#[inline(never)]
+fn shift_over(a: i64, n: i64) -> Result<i64, Ctl> {
+    if a == 0 { Ok(0) } else { Err(int_err(if n < 63 { a.checked_mul(1 << n) } else { None })) }
+}
+#[inline(always)]
+pub fn i_shift_right(a: i64, n: i64) -> Result<i64, Ctl> {
+    bits_ok("shift_right", a, n)?;
+    Ok(if n < 63 { a >> n } else { 0 })
+}
 pub fn b_bit_and(a: V, b: V) -> R {
-    let (x, y) = bits(&a, &b, "bit_and")?;
-    Ok(V::Int(x & y))
+    bits("bit_and", i_bit_and, a, b)
 }
 pub fn b_bit_or(a: V, b: V) -> R {
-    let (x, y) = bits(&a, &b, "bit_or")?;
-    Ok(V::Int(x | y))
+    bits("bit_or", i_bit_or, a, b)
 }
 pub fn b_bit_xor(a: V, b: V) -> R {
-    let (x, y) = bits(&a, &b, "bit_xor")?;
-    Ok(V::Int(x ^ y))
+    bits("bit_xor", i_bit_xor, a, b)
 }
 pub fn b_shift_left(a: V, n: V) -> R {
-    let (x, n) = bits(&a, &n, "shift_left")?;
-    int(if x == 0 { Some(0) } else if n < 63 { x.checked_mul(1 << n) } else { None })
+    bits("shift_left", i_shift_left, a, n)
 }
 pub fn b_shift_right(a: V, n: V) -> R {
-    let (x, n) = bits(&a, &n, "shift_right")?;
-    Ok(V::Int(if n < 63 { x >> n } else { 0 }))
+    bits("shift_right", i_shift_right, a, n)
 }
 
 // ---------- uprawnienia ----------
@@ -4688,6 +4740,20 @@ impl Val for Rc<str> {
     fn fv(v: V) -> Result<Self, Ctl> {
         match v {
             V::Str(s) => Ok(s),
+            v => bad(&v),
+        }
+    }
+    fn eqv(&self, o: &Self) -> bool {
+        self == o
+    }
+}
+impl Val for Rc<Vec<u8>> {
+    fn tv(self) -> V {
+        V::Bytes(self)
+    }
+    fn fv(v: V) -> Result<Self, Ctl> {
+        match v {
+            V::Bytes(b) => Ok(b),
             v => bad(&v),
         }
     }

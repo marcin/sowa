@@ -45,6 +45,7 @@ enum Rt {
     Int,
     Bool,
     Str,
+    Bytes,
     List(Box<Rt>),
     Rec(String),
     Cap(String),
@@ -71,6 +72,7 @@ impl Rt {
             Rt::Int => "i64".into(),
             Rt::Bool => "bool".into(),
             Rt::Str => "Rc<str>".into(),
+            Rt::Bytes => "Rc<Vec<u8>>".into(),
             Rt::List(t) => format!("Rc<Vec<{}>>", t.rs()),
             Rt::Rec(n) => format!("S_{}", ident(n)),
         }
@@ -432,6 +434,7 @@ impl<'a> Gen<'a> {
         match name.as_str() {
             "Int" => Rt::Int,
             "String" => Rt::Str,
+            "Bytes" => Rt::Bytes,
             "Bool" => Rt::Bool,
             "List" => match args.first() {
                 None => Rt::List(Box::new(Rt::Dyn)),
@@ -1514,6 +1517,7 @@ impl<'a> Gen<'a> {
                         "Int" => Some((Rt::Int, "Int")),
                         "Bool" => Some((Rt::Bool, "Bool")),
                         "String" => Some((Rt::Str, "Str")),
+                        "Bytes" => Some((Rt::Bytes, "Bytes")),
                         _ => None,
                     },
                     _ => None,
@@ -1846,6 +1850,7 @@ impl<'a> Gen<'a> {
                     let t = Rt::List(Box::new(join(x, y)));
                     (format!("lcat({}, {})", coerce(a, &at, &t), coerce(b, &bt, &t)), t)
                 }
+                (Rt::Bytes, Rt::Bytes) => (format!("lcat({}, {})", a, b), Rt::Bytes),
                 (Rt::Int, Rt::Int) => (format!("iadd({}, {})?", a, b), Rt::Int),
                 _ => {
                     let (a, b) = dyn2(a, b);
@@ -2028,6 +2033,7 @@ impl<'a> Gen<'a> {
         );
         let rt = match (&ot, name) {
             (Rt::Cap(c), "read") if c == "Terminal" => Rt::Str,
+            (Rt::Cap(c), "read_bytes") if c == "Terminal" => Rt::Bytes,
             (Rt::Cap(c), "args" | "lines") if c == "Terminal" => Rt::List(Box::new(Rt::Str)),
             _ => Rt::Dyn,
         };
@@ -2095,6 +2101,7 @@ impl<'a> Gen<'a> {
                         "Int" => Some(Rt::Int),
                         "Bool" => Some(Rt::Bool),
                         "String" => Some(Rt::Str),
+                        "Bytes" => Some(Rt::Bytes),
                         _ => None,
                     };
                     if let (Some(b), true) = (base, args.is_empty()) {
@@ -2140,7 +2147,13 @@ impl<'a> Gen<'a> {
                 let s = |k: usize| str_ref(items[k], &xs[k].0);
                 let fast = match (name, tys.as_slice()) {
                     ("len", [Rt::Str]) => Some((format!("slen({})", s(0)), Rt::Int)),
-                    ("len", [Rt::List(_)]) => Some((format!("(({}).len() as i64)", by_ref(&c(0))), Rt::Int)),
+                    ("bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right", [Rt::Int, Rt::Int]) => {
+                        Some((format!("i_{}({}, {})?", name, c(0), c(1)), Rt::Int))
+                    }
+                    ("at", [Rt::Bytes, Rt::Int]) => Some((format!("byte_at({}, {})?", by_ref(&c(0)), c(1)), Rt::Int)),
+                    ("bytes", [Rt::List(t)]) if **t == Rt::Int => Some((format!("bytes_({})?", by_ref(&c(0))), Rt::Bytes)),
+                    ("to_bytes", [Rt::Str]) => Some((format!("to_bytes_({})", s(0)), Rt::Bytes)),
+                    ("len", [Rt::List(_) | Rt::Bytes]) => Some((format!("(({}).len() as i64)", by_ref(&c(0))), Rt::Int)),
                     ("at", [Rt::List(t), Rt::Int]) if !t.dynamic() => {
                         Some((format!("at_({}, {})?", by_ref(&c(0)), c(1)), (**t).clone()))
                     }
@@ -2182,6 +2195,7 @@ impl<'a> Gen<'a> {
                 | "char" | "to_hex" => Rt::Str,
                 "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => Rt::Int,
                 "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Rt::Bool,
+                "bytes" | "to_bytes" => Rt::Bytes,
                 "segments" | "split" | "chars" => Rt::List(Box::new(Rt::Str)),
                 _ => Rt::Dyn,
             };

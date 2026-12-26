@@ -51,6 +51,7 @@ enum Kt {
     Int,
     Bool,
     Str,
+    Bytes,
     List(Rc<Kt>),
     Rec(&'static str),
 }
@@ -881,6 +882,7 @@ impl<'a> Vm<'a> {
             "Int" => Kt::Int,
             "Bool" => Kt::Bool,
             "String" => Kt::Str,
+            "Bytes" => Kt::Bytes,
             "List" => Kt::list(args.first().map_or(Kt::Dyn, |a| self.kt_d(a, depth + 1))),
             n => match self.env.types.get_key_value(n) {
                 Some((_, (d, _))) => match &d.body {
@@ -906,7 +908,7 @@ impl<'a> Vm<'a> {
         }
         let TypeExpr::Name { name, args, cond: None, .. } = alts[0] else { return false };
         match (name.as_str(), kt) {
-            ("Int", Kt::Int) | ("Bool", Kt::Bool) | ("String", Kt::Str) => true,
+            ("Int", Kt::Int) | ("Bool", Kt::Bool) | ("String", Kt::Str) | ("Bytes", Kt::Bytes) => true,
             ("List", Kt::List(e)) => args.first().is_none_or(|a| self.trusted_d(a, e, depth + 1)),
             (n, kt) => match self.env.types.get(n) {
                 Some((d, _)) => match &d.body {
@@ -1061,6 +1063,7 @@ impl<'a> Vm<'a> {
                 Some(P::Int) => Kt::Int,
                 Some(P::Bool) => Kt::Bool,
                 Some(P::String) => Kt::Str,
+                Some(P::Bytes) => Kt::Bytes,
                 _ => Kt::Dyn,
             };
             let cs: Vec<BoolEx> = self.scoped(cx, |g, cx| {
@@ -1821,6 +1824,7 @@ impl<'a> Vm<'a> {
             "+" => {
                 let t = match (&a.t, &b.t) {
                     (Kt::List(_), Kt::List(_)) => join(&a.t, &b.t),
+                    (Kt::Bytes, Kt::Bytes) => Kt::Bytes,
                     _ => Kt::Dyn,
                 };
                 let a = into_v(a);
@@ -1971,6 +1975,7 @@ impl<'a> Vm<'a> {
         let mname = self.intern(name);
         let t = match (name, args.len()) {
             ("read", 0) => Kt::Str,
+            ("read_bytes", 0) => Kt::Bytes,
             ("args" | "lines", 0) => Kt::list(Kt::Str),
             ("reverse", 0) if matches!(ts[0], Kt::List(_)) => ts[0].clone(),
             ("choice", 1) => ts[1].elem(),
@@ -2191,6 +2196,7 @@ impl<'a> Vm<'a> {
                     a.with(f, |v| match v {
                         V::List(xs) => Ok(xs.len() as i64),
                         V::Str(t) => Ok(rt::slen(t)),
+                        V::Bytes(b) => Ok(b.len() as i64),
                         v => match rt::b_len(v.clone())? {
                             V::Int(n) => Ok(n),
                             v => ice(&v),
@@ -2201,6 +2207,17 @@ impl<'a> Vm<'a> {
             // Kolejność liczenia nie ma znaczenia: zmienne w at nie są przenoszone.
             ("at", [xs, i]) => {
                 let (a, b) = self.sides(xs, i, cx);
+                if a.t == Kt::Bytes && b.t == Kt::Int {
+                    let (a, i) = (rf(a), into_int(b));
+                    return int(Box::new(move |f| {
+                        let own = a.eval(f)?;
+                        let i = i(f)?;
+                        match a.get(f, &own) {
+                            V::Bytes(b) => Ok(rt::byte_at(b, i)?),
+                            v => ice(v),
+                        }
+                    }));
+                }
                 let t = a.t.elem();
                 let (a, b) = (rf(a), rf(b));
                 return any(t, Box::new(move |f| {
@@ -2212,6 +2229,31 @@ impl<'a> Vm<'a> {
                         }
                         Ok(rt::b_at(xs.clone(), i.clone())?)
                     })
+                }));
+            }
+            ("bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right", [a, b]) => {
+                let (a, b) = self.sides(a, b, cx);
+                if a.t == Kt::Int && b.t == Kt::Int {
+                    let (a, b) = (ik(a), ik(b));
+                    return int(match name {
+                        "bit_and" => int2(a, b, |x, y| Ok(rt::i_bit_and(x, y)?)),
+                        "bit_or" => int2(a, b, |x, y| Ok(rt::i_bit_or(x, y)?)),
+                        "bit_xor" => int2(a, b, |x, y| Ok(rt::i_bit_xor(x, y)?)),
+                        "shift_left" => int2(a, b, |x, y| Ok(rt::i_shift_left(x, y)?)),
+                        _ => int2(a, b, |x, y| Ok(rt::i_shift_right(x, y)?)),
+                    });
+                }
+                let g = match name {
+                    "bit_and" => rt::b_bit_and,
+                    "bit_or" => rt::b_bit_or,
+                    "bit_xor" => rt::b_bit_xor,
+                    "shift_left" => rt::b_shift_left,
+                    _ => rt::b_shift_right,
+                };
+                let (a, b) = (into_v(a), into_v(b));
+                return any(Kt::Int, Box::new(move |f| {
+                    let a = a(f)?;
+                    Ok(g(a, b(f)?)?)
                 }));
             }
             ("get", [m, k]) => {
@@ -2244,9 +2286,10 @@ impl<'a> Vm<'a> {
         let (args, ts) = self.items(items, cx);
         let t = match name {
             "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" | "to_hex" => Kt::Str,
-            "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => Kt::Int,
+            "len" | "floor" => Kt::Int,
             "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Kt::Bool,
             "segments" | "split" | "chars" => Kt::list(Kt::Str),
+            "bytes" | "to_bytes" => Kt::Bytes,
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),
             _ => Kt::Dyn,
         };
@@ -2296,11 +2339,6 @@ impl<'a> Vm<'a> {
             "drop_key" => Some(rt::b_drop_key),
             "has_key" => Some(rt::b_has_key),
             "group_by" => Some(rt::b_group_by),
-            "bit_and" => Some(rt::b_bit_and),
-            "bit_or" => Some(rt::b_bit_or),
-            "bit_xor" => Some(rt::b_bit_xor),
-            "shift_left" => Some(rt::b_shift_left),
-            "shift_right" => Some(rt::b_shift_right),
             _ => None,
         };
         let three: Option<fn(V, V, V) -> R> = match name {
