@@ -864,6 +864,15 @@ fn val_text(v: &Value) -> String {
     }
 }
 
+// Teksty w cudzysłowie: argument może być pusty, a wejście ma zwykle wiele wierszy.
+fn quoted(v: &Value) -> String {
+    match v {
+        Value::Str(s) => format!("{:?}", s),
+        Value::List(xs) => format!("[{}]", xs.iter().map(quoted).collect::<Vec<_>>().join(", ")),
+        _ => val_text(v),
+    }
+}
+
 fn first_field(v: &Value) -> Option<String> {
     let Value::Table(kv) = v else { return None };
     kv.iter().find_map(|(k, x)| match x {
@@ -887,6 +896,8 @@ fn res_desc(v: &Value) -> String {
                 "from" => format!("nadawca {}", s),
                 "now" => format!("zegar zatrzymany na {}", s),
                 "fake" => format!("atrapa {}", s),
+                "args" => format!("argumenty {}", quoted(x)),
+                "input" => format!("wejście {}", quoted(x)),
                 k if k.ends_with("_env") => format!("{} z {}", &k[..k.len() - 4], s),
                 _ if s == "memory" => "w pamięci".into(),
                 _ => s,
@@ -1219,4 +1230,15 @@ fn holders(all: &[Change], new: &Side) -> String {
         o.push('\n');
     }
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_in_one_line() {
+        let t = crate::toml::parse("[a]\nt = { type = \"Terminal\", args = [\"\", \"a b\"], input = \"raz\\ndwa\\n\" }\n").unwrap();
+        assert_eq!(res_desc(&t["a"][0].value), r#"Terminal: argumenty ["", "a b"], wejście "raz\ndwa\n""#);
+    }
 }
