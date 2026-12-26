@@ -979,3 +979,38 @@ fn files_w_sowa_toml_potrzebuje_dir() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[test]
+fn match_na_odczycie_pliku_w_obu_trybach() {
+    let program = r#"  for p in ["jest.txt", "zly.bin", "brak.txt", "katalog"]
+    match files.read(p)
+      String s => terminal.write(p + " tekst " + s + "\n")
+      FileError => terminal.write(p + " FileError\n")
+      NotText => terminal.write(p + " NotText\n")
+"#;
+    let main_impl = format!("{}{}", MAIN, program);
+    let dir = files(
+        "odczyt",
+        &[
+            ("sowa.toml", TOML),
+            ("src/main.sowa", MAIN),
+            ("impl/main.sowa", main_impl.as_str()),
+            ("docs/README.md", "# T\n"),
+            ("jest.txt", "abc"),
+        ],
+    );
+    std::fs::write(dir.join("zly.bin"), [0xff, 0xfe]).unwrap();
+    std::fs::create_dir(dir.join("katalog")).unwrap();
+    // brak.txt to NoFile, a katalog to FileRefused: oba łapie gałąź FileError. Zły UTF-8 łapie tylko NotText.
+    for args in [&["run"][..], &["run", "--release"]] {
+        let out = sowa(&dir, args, b"");
+        let got = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            got, "jest.txt tekst abc\nzly.bin NotText\nbrak.txt FileError\nkatalog FileError\n",
+            "{:?}: {}",
+            args, out.stderr
+        );
+        assert_eq!(out.code, Some(0), "{:?}: {}", args, out.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
