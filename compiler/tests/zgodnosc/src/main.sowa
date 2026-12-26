@@ -229,3 +229,8 @@ fn depth(n: Int(α >= 0)) -> Int
 
 fn payload(answers: List<Answer>) -> Int
   example payload([Answer(id: 3, text: "x")]) == 4
+
+fn numeral(word: String) -> String | Fault
+  example [numeral("zero"), numeral("sto"), numeral("powtórka")] == ["0", "100", "8"]
+  example [numeral("dziewięć"), numeral("szesnaście"), numeral("cudzysłów \" i {x}")] == ["9", "16", "\\ {y}"]
+  example numeral("tysiąc") == TooSmall

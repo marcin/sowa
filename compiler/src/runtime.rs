@@ -1024,6 +1024,11 @@ pub fn isv(v: &V, n: &str) -> bool {
 pub fn is_str(v: &V, lit: &str) -> bool {
     matches!(v, V::Str(s) if &**s == lit)
 }
+// Wynik z tablicy posortowanej po pierwszym napisie.
+pub fn find_str(v: &V, table: &[(&'static str, &'static str)]) -> Option<&'static str> {
+    let V::Str(s) = v else { return None };
+    table.binary_search_by(|(k, _)| (*k).cmp(&**s)).ok().map(|i| table[i].1)
+}
 pub fn list_len(v: &V) -> Option<usize> {
     match v {
         V::List(xs) => Some(xs.len()),
