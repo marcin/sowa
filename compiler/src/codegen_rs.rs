@@ -929,7 +929,7 @@ impl<'a> Gen<'a> {
                     }];
                     n += 1;
                     let body = self.test_fn(&f.path, &stmts, test_res, &ps);
-                    writeln!(out, "fn g_{}(i: usize, p: &[V]) -> Option<(&'static str, T)> {{ match i {{ {}, _ => None }} }}", n, gens.join(", ")).unwrap();
+                    writeln!(out, "fn g_{}(i: usize, p: &[V]) -> Option<(&'static str, T)> {{ match i {{ {} _ => None }} }}", n, gens.concat()).unwrap();
                     writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
                     tests.push(format!(
                         "Test {{ kind: \"property\", fname: {}, file: {}, line: {}, src: {}, gens: Some(&g_{}), run: &t_{} }}",
@@ -1126,6 +1126,9 @@ impl<'a> Gen<'a> {
                 writeln!(out, "{}}}", pad).unwrap();
             }
             Stmt::For { var, iter, body, .. } => {
+                if let Some((m, tried)) = iter.lines_call() {
+                    return self.for_lines(s, var, m, tried, body, cx, out, ind);
+                }
                 let (it, irt) = self.ex(iter, cx);
                 let key = stmt_key(s);
                 let t = cx.tmp();
@@ -1206,6 +1209,36 @@ impl<'a> Gen<'a> {
                 writeln!(out, "{}}}", pad).unwrap();
             }
         }
+    }
+
+    // `for line in x.lines(...)`: pamięć nie zależy od długości pliku.
+    #[allow(clippy::too_many_arguments)]
+    fn for_lines(&mut self, s: &Stmt, var: &str, m: &Expr, tried: bool, body: &[Stmt], cx: &mut Cx, out: &mut String, ind: usize) {
+        let ExprKind::Method { obj, args, .. } = &m.kind else { unreachable!() };
+        let pad = "    ".repeat(ind);
+        let items: Vec<&Expr> = std::iter::once(&**obj).chain(args.iter().map(|a| &a.value)).collect();
+        let (pre, mut xs) = self.items(&items, args.iter().any(|a| a.name.is_some()), cx);
+        let (o, ot) = xs.remove(0);
+        let (pos, named) = arg_lists(args, xs);
+        let open = wrap(pre, format!("lines_open({}, vec![{}], vec![{}], {})?", coerce(o, &ot, &Rt::Dyn), pos, named, m.line));
+        let (xs, x) = (cx.tmp(), cx.tmp());
+        // Blok zamyka plik zaraz po pętli.
+        if tried {
+            let r = self.ret_code(cx, "e".into(), &Rt::Dyn, true);
+            writeln!(out, "{}{{ let mut {} = match {} {{ Ok(l) => l, Err(e) => {{ {} }} }};", pad, xs, open, r).unwrap();
+        } else {
+            writeln!(out, "{}{{ let mut {} = for_lines({})?;", pad, xs, open).unwrap();
+        }
+        writeln!(out, "{}while let Some({}) = {}.next()? {{", pad, x, xs).unwrap();
+        let key = stmt_key(s);
+        let dt = cx.hints.get(&key).cloned().unwrap_or(Rt::Str);
+        cx.observe(key, &Rt::Str);
+        writeln!(out, "{}    let mut {}: {} = {};", pad, v(var), dt.rs(), coerce(x, &Rt::Str, &dt)).unwrap();
+        cx.scopes.push(HashMap::new());
+        cx.declare(var, dt, key);
+        self.block(body, cx, out, ind + 1);
+        cx.scopes.pop();
+        writeln!(out, "{}}} }}", pad).unwrap();
     }
 
     fn pat(&mut self, p: &Pat, acc: &str, cx: &mut Cx, conds: &mut Vec<String>, binds: &mut Vec<(String, String)>) {
@@ -1953,27 +1986,20 @@ impl<'a> Gen<'a> {
                 return (wrap(pre, code), rt);
             }
         }
-        let mut pos = vec![];
-        let mut named = vec![];
-        for (a, (c, t)) in args.iter().zip(xs) {
-            let c = coerce(c, &t, &Rt::Dyn);
-            match &a.name {
-                Some(n) => named.push(format!("({}, {})", q(n), c)),
-                None => pos.push(c),
-            }
-        }
+        let (pos, named) = arg_lists(args, xs);
         let ts: Vec<String> = targs.iter().map(|t| self.ty(t, cx)).collect();
         let code = format!(
             "call({}, {}, vec![{}], vec![{}], vec![{}], {})?",
             coerce(o, &ot, &Rt::Dyn),
             q(name),
-            pos.join(", "),
-            named.join(", "),
+            pos,
+            named,
             ts.join(", "),
             line
         );
         let rt = match (&ot, name) {
             (Rt::Cap(c), "read") if c == "Terminal" => Rt::Str,
+            (Rt::Cap(c), "args" | "lines") if c == "Terminal" => Rt::List(Box::new(Rt::Str)),
             _ => Rt::Dyn,
         };
         (wrap(pre, if rt.dynamic() { code } else { format!("from_v::<{}>({})?", rt.rs(), code) }), rt)
@@ -2240,6 +2266,19 @@ fn flatten_and<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
         }
         _ => out.push(e),
     }
+}
+
+// Argumenty metody uprawnienia: pozycyjne i nazwane.
+fn arg_lists(args: &[Arg], xs: Vec<(String, Rt)>) -> (String, String) {
+    let (mut pos, mut named) = (vec![], vec![]);
+    for (a, (c, t)) in args.iter().zip(xs) {
+        let c = coerce(c, &t, &Rt::Dyn);
+        match &a.name {
+            Some(n) => named.push(format!("({}, {})", q(n), c)),
+            None => pos.push(c),
+        }
+    }
+    (pos.join(", "), named.join(", "))
 }
 
 // Zasoby z sekcji jako Spec dla runtime; zasoby z `fakes` biorą opis z [resources.test].

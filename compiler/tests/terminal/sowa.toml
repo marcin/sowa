@@ -1,0 +1,19 @@
+# Projekt do testu uprawnienia Terminal (compiler/tests/terminal.rs): argumenty, wejście i wyjście
+# programu muszą być takie same od razu i przez rustc. Pierwszy argument wybiera, co program robi.
+[project]
+name = "terminal"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+silent   = { type = "Terminal" }
+numbers  = { type = "Terminal" }
+mixed    = { type = "Terminal" }
+
+[resources.test]
+terminal = { type = "Terminal", args = ["dane.txt", "", "--x", "dwa słowa # \"a\""], input = "raz\r\n\ndwa słowa\ntrzy" }
+silent   = { type = "Terminal" }
+numbers  = { type = "Terminal", input = "1\n20\n300\n" }
+mixed    = { type = "Terminal", input = "1\nx\n300\n" }

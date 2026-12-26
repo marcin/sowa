@@ -7,6 +7,7 @@
 
 use crate::project;
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -42,7 +43,7 @@ fn stop(c: &mut Child) {
     let _ = c.wait();
 }
 
-pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
+pub fn run(root: &Path, args: &[OsString]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("--watch: {}", e))?;
     let mut seen = stamp(root);
     loop {

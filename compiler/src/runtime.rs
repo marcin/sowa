@@ -2769,7 +2769,7 @@ impl Lines {
                 Ok(0) => self.done = true,
                 Ok(n) => self.end += n,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(e) => return terr(format!("{}: {}", self.wh, e)),
+                Err(_) => return terr(format!("{}: błąd odczytu", self.wh)),
             }
             return Ok(());
         }
@@ -2782,8 +2782,8 @@ impl Lines {
         b.drain(..self.at);
         (self.at, self.end) = (0, 0);
         if !std::mem::replace(&mut self.done, true) {
-            if let Err(e) = self.src.read_to_end(&mut b) {
-                return terr(format!("{}: {}", wh, e));
+            if self.src.read_to_end(&mut b).is_err() {
+                return terr(format!("{}: błąd odczytu", wh));
             }
         }
         Ok(b)
@@ -2823,6 +2823,23 @@ impl Term {
     // Lista wierszy zabiera całe wejście, więc pętla czytająca po wierszu też.
     fn lines(&self) -> Lines {
         self.input.replace(Lines::new(Box::new(std::io::empty()), "terminal.lines"))
+    }
+}
+
+// `for line in x.lines(...)`. Wewnętrzne Err to wariant błędu z Files.
+pub fn lines_open(o: V, pos: Vec<V>, named: Vec<(&'static str, V)>, line: usize) -> Result<Result<Lines, V>, Ctl> {
+    if let V::Cap(c) = &o {
+        if let Cap::Terminal(t) = &**c {
+            return Ok(Ok(t.lines()));
+        }
+    }
+    call(o, "lines", pos, named, vec![], line).map(Err)
+}
+// Bez try wariant błędu daje w pętli ten sam komunikat co zwykłe `for`.
+pub fn for_lines(r: Result<Lines, V>) -> Result<Lines, Ctl> {
+    match r {
+        Ok(l) => Ok(l),
+        Err(v) => iter_(v).and_then(|_| terr("lines: oczekiwano Terminal albo Files")),
     }
 }
 
@@ -2884,7 +2901,7 @@ fn out_raw(b: &[u8]) {
         if e.kind() == std::io::ErrorKind::BrokenPipe {
             std::process::exit(141);
         }
-        eprintln!("błąd programu: terminal.write: {}", e);
+        eprintln!("błąd programu: terminal.write: błąd zapisu");
         std::process::exit(1);
     }
 }

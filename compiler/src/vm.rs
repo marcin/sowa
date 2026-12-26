@@ -1274,6 +1274,9 @@ impl<'a> Vm<'a> {
                 }
             }
             Stmt::For { var, iter, body, .. } => {
+                if let Some((m, tried)) = iter.lines_call() {
+                    return self.for_lines(s, var, m, tried, body, cx);
+                }
                 let it = self.ex(iter, cx);
                 let et = it.t.elem();
                 let it = into_v(it);
@@ -1327,6 +1330,63 @@ impl<'a> Vm<'a> {
                 }
                 S::R(m)
             }
+        }
+    }
+
+    // `for line in x.lines(...)`: pamięć nie zależy od długości pliku.
+    fn for_lines(&mut self, s: &Stmt, var: &str, m: &Expr, tried: bool, body: &[Stmt], cx: &mut Cx) -> S {
+        let ExprKind::Method { obj, args, .. } = &m.kind else { unreachable!() };
+        let items: Vec<&Expr> = std::iter::once(&**obj).chain(args.iter().map(|a| &a.value)).collect();
+        let (items, _) = self.items(&items, cx);
+        let names: Vec<Option<&'static str>> = args.iter().map(|a| a.name.as_ref().map(|n| self.intern(n))).collect();
+        let line = m.line;
+        if tried {
+            cx.ret = Kt::Dyn;
+            cx.catch = true;
+        }
+        let open = move |f: &mut [V]| -> Rr<rt::Lines> {
+            let mut vals = items.eval(f)?.into_iter();
+            let o = vals.next().unwrap();
+            let (mut pos, mut named) = (vec![], vec![]);
+            for (n, v) in names.iter().zip(vals) {
+                match n {
+                    Some(n) => named.push((*n, v)),
+                    None => pos.push(v),
+                }
+            }
+            match rt::lines_open(o, pos, named, line)? {
+                Err(v) if tried => Err(Box::new(Ctl::Ret(v))),
+                r => Ok(rt::for_lines(r)?),
+            }
+        };
+        let d = cx.depth;
+        let (b, cl) = self.looped(cx, |g, cx| {
+            g.scoped(cx, |g, cx| {
+                g.declare(cx, var, s as *const Stmt as usize, &Kt::Str);
+                g.block(body, cx)
+            })
+        });
+        match b {
+            S::A(b) => S::A(Box::new(move |f| {
+                let mut xs = open(f)?;
+                while let Some(x) = xs.next()? {
+                    f[d] = V::Str(x);
+                    b(f)?;
+                    clean(f, &cl);
+                }
+                Ok(())
+            })),
+            S::R(b) => S::R(Box::new(move |f| {
+                let mut xs = open(f)?;
+                while let Some(x) = xs.next()? {
+                    f[d] = V::Str(x);
+                    if let Some(v) = b(f)? {
+                        return Ok(Some(v));
+                    }
+                    clean(f, &cl);
+                }
+                Ok(None)
+            })),
         }
     }
 
@@ -1907,6 +1967,7 @@ impl<'a> Vm<'a> {
         let mname = self.intern(name);
         let t = match (name, args.len()) {
             ("read", 0) => Kt::Str,
+            ("args" | "lines", 0) => Kt::list(Kt::Str),
             ("reverse", 0) if matches!(ts[0], Kt::List(_)) => ts[0].clone(),
             ("choice", 1) => ts[1].elem(),
             _ => Kt::Dyn,

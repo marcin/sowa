@@ -291,6 +291,18 @@ pub enum ExprKind {
     Try(Box<Expr>),
 }
 
+impl Expr {
+    // `x.lines(...)` albo `try x.lines(...)`: metoda i czy stoi przed nią try. W `for` czytamy wtedy
+    // wiersze po jednym, zamiast całej listy naraz.
+    pub fn lines_call(&self) -> Option<(&Expr, bool)> {
+        let (m, tried) = match &self.kind {
+            ExprKind::Try(x) => (&**x, true),
+            _ => (self, false),
+        };
+        matches!(&m.kind, ExprKind::Method { name, .. } if name == "lines").then_some((m, tried))
+    }
+}
+
 // Wypisywanie: sygnatury do porównania src z impl, warunki w komunikatach i testach.
 
 impl fmt::Display for TypeExpr {
