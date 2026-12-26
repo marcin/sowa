@@ -48,7 +48,7 @@ jobs:
           cargo test --release
           echo "$PWD/target/release" >> "$GITHUB_PATH"
 
-      - name: sowa check i sowa test
+      - name: sowa check i sowa test (bez rustc i przez rustc)
         if: github.event_name != 'pull_request_review'
         run: |
           for t in examples/*/sowa.toml; do
@@ -56,6 +56,7 @@ jobs:
             echo "::group::$d"
             sowa check "$d"
             sowa test "$d"
+            sowa test --release "$d"
             echo "::endgroup::"
           done
 

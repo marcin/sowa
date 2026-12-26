@@ -1,0 +1,20 @@
+# Projekt do testu zgodności (compiler/tests/zgodnosc.rs): ten sam program wykonany od razu
+# i przez rustc musi dać to samo wyjście. Część przykładów celowo nie przechodzi, żeby
+# porównać także komunikaty o błędach.
+[project]
+name = "zgodnosc"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+db    = { type = "Db", url = "memory" }
+clock = { type = "Clock" }
+http  = { type = "Http", url = "https://api.example" }
+
+[resources.test]
+terminal = { type = "Terminal" }
+db    = { type = "Db", url = "memory" }
+clock = { type = "Clock", now = "2026-09-27T10:00:00" }
+http  = { type = "Http", fake = "fake_api" }

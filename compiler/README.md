@@ -1,6 +1,6 @@
 # Kompilator Sowy (prototyp)
 
-Najprostszy kompilator, który wystarcza, żeby sprawdzić, przetestować i uruchomić [examples/fakturownia_web](../examples/fakturownia_web/). Napisany w Ruście bez zależności. Tłumaczy cały projekt na Rusta i kompiluje go rustc do jednego pliku wykonywalnego. Program też nie ma zależności z crates.io: bazę daje systemowy `libsqlite3`, a zapytania HTTP systemowy libcurl.
+Najprostszy kompilator, który wystarcza, żeby sprawdzić, przetestować i uruchomić [examples/fakturownia_web](../examples/fakturownia_web/). Napisany w Ruście bez zależności z crates.io. W pracy (`sowa test`, `sowa run`) wykonuje program od razu, bez rustc. Na wydanie (`sowa build`) tłumaczy cały projekt na Rusta i kompiluje go rustc do jednego pliku wykonywalnego. Bazę daje systemowy `libsqlite3`, a zapytania HTTP systemowy libcurl.
 
 Drugi backend tłumaczy projekt na jeden plik JavaScript, który uruchamia [Bun](https://bun.sh) (`--bun`, baza z `bun:sqlite`). Jest tylko do testów i porównań: działa i przechodzi te same testy, ale nowe funkcje trafiają najpierw do Rusta.
 
@@ -9,12 +9,13 @@ Drugi backend tłumaczy projekt na jeden plik JavaScript, który uruchamia [Bun]
 ## Użycie
 
 ```
-cargo build --manifest-path compiler/Cargo.toml
+cargo build --release --manifest-path compiler/Cargo.toml
 sowa check [KATALOG]               # sprawdza projekt
 sowa test [KATALOG]                # przykłady, property (po 100 przypadków) i bloki sowa z docs/
-sowa test --release [KATALOG]      # to samo z optymalizacją, na testy z ciężkimi obliczeniami
+sowa test --watch [KATALOG]        # to samo po każdej zmianie w plikach (działa też z check i run)
+sowa test --release [KATALOG]      # to samo przez rustc, na testy z ciężkimi obliczeniami
 sowa build [KATALOG]               # kompiluje program do KATALOG/.sowa/app_rs
-sowa run [--fake ZASÓB] [KATALOG]  # buduje i uruchamia
+sowa run [--fake ZASÓB] [KATALOG]  # sprawdza i uruchamia, bez rustc (z --release przez rustc)
 sowa review --base REF [KATALOG]   # zmiany w znaczeniu specyfikacji względem REF (gałąź, tag, commit)
 sowa review --confirm-docs[=OPIS]  # zapisuje w docs.lock przejrzane opisy (wszystkie albo jeden)
 sowa review --approve [KATALOG]    # zatwierdza specyfikację z HEAD commitem podpisanym kluczem SSH
@@ -25,13 +26,17 @@ sowa test --bun / build --bun / run --bun   # to samo przez Buna: KATALOG/.sowa/
 
 `KATALOG` to katalog z `sowa.toml` albo dowolny katalog pod nim. `--fake ksef` bierze opis zasobu `ksef` z `[resources.test]`, czyli atrapę. `rustc` jest szukany w `SOWA_RUSTC`, potem w `PATH`, potem w `~/.cargo/bin/rustc`, a Bun w `SOWA_BUN`, potem w `PATH`, potem w `~/.bun/bin/bun`. `--rust` to dawna nazwa domyślnego backendu i nadal działa.
 
-`sowa test` tłumaczy program i testy na jeden plik `.sowa/test_rs.rs`, kompiluje go do `.sowa/test_rs` i uruchamia. Runtime jest osobną biblioteką (`.sowa/libsowa_rt.rlib`), kompilowaną raz z `-O`, ok. 2 s, i ponownie tylko po zmianie wersji rustc albo kompilatora Sowy. Sam program testów kompiluje się bez optymalizacji. Po zmianie w kodzie wynik jest po 0,4–0,7 s, a bez zmian kompilacja jest pomijana.
+**Praca bez rustc.** `sowa test` i `sowa run` nie kompilują programu do pliku. Kompilator zamienia go w pamięci na domknięcia Rusta (`src/vm.rs`) i od razu wykonuje, na tym samym runtime, który trafia do gotowego programu. Po zmianie w kodzie wynik testów każdego z przykładów jest po ok. 0,01 s. To nie jest kod maszynowy, więc ciężkie obliczenia trwają do ok. 10 razy dłużej niż po `sowa build`. Do nich służy `--release`.
 
-Kod bez optymalizacji liczy ok. 10 razy wolniej, a rekurencja zajmuje w nim ok. 9 razy więcej stosu. Dlatego testy działają w wątku z 80 MB stosu, a gdy długo liczą, lepsze jest `sowa test --release` (1–2 s po zmianie w kodzie). Testy mutacyjne zawsze mają optymalizację, bo ten sam program działa raz na każdego mutanta. `sowa test --bun` daje wynik w ok. 0,1 s. Wynik i komunikaty obu backendów są takie same, łącznie z wylosowanymi przypadkami property. `sowa build` i `sowa run` kompilują `main` razem z runtime do `.sowa/app_rs`, z `rustc -O -C codegen-units=1`, żeby program był najszybszy. Działają w nim wszystkie zasoby: `Db`, `Clock`, `Random`, `Terminal`, `Server`, `Http` i `Mailer`.
+**`--watch`** przy `check`, `test` i `run` powtarza polecenie po każdej zmianie w `sowa.toml`, `src/`, `impl/` albo `docs/`. Od zapisu pliku do wyniku mija ok. 0,04 s. Polecenie działa w osobnym procesie, więc test w pętli bez końca nie blokuje obserwowania, a `sowa run --watch` po zmianie uruchamia serwer od nowa.
+
+**Wydanie przez rustc.** `sowa build` i `sowa run --release` kompilują `main` razem z runtime do `.sowa/app_rs`, z `rustc -O -C codegen-units=1`, żeby program był najszybszy. `sowa test --release` tłumaczy program i testy na `.sowa/test_rs.rs` i kompiluje z `-O`. Runtime jest tam osobną biblioteką (`.sowa/libsowa_rt.rlib`), kompilowaną raz, ok. 2 s, i ponownie tylko po zmianie wersji rustc albo kompilatora Sowy. Bez zmian w kodzie kompilacja jest pomijana.
+
+Wynik i komunikaty wszystkich trybów są takie same, łącznie z wylosowanymi przypadkami property. Pilnuje tego `cargo test`: projekt [tests/zgodnosc](tests/zgodnosc/) używa większości konstrukcji języka, także z testami, które celowo nie przechodzą, a `tests/zgodnosc.rs` porównuje wyjście bez rustc i przez rustc. Działają wszystkie zasoby: `Db`, `Clock`, `Random`, `Terminal`, `Server`, `Http` i `Mailer`. Zasób powstaje dopiero, gdy test go używa.
 
 **Server** to HTTP/1.1 na `std::net`, bez crate'ów. Jedno żądanie idzie na połączenie (`Connection: close`). Nie ma TLS, HTTP/2 ani `Transfer-Encoding: chunked` w żądaniu (to ostatnie dostaje 411). Nagłówki mają limit 16 KB, a treść 1 MB (413). Odczyt i zapis mają po 5 s. Każde połączenie czyta i pisze własny wątek, więc wolny klient nie wstrzymuje innych. Program woła tylko wątek główny, po kolei, jak w Bunie. HTTPS daje reverse proxy przed aplikacją (Caddy, nginx). **Http** wysyła zapytania przez systemowy libcurl (`libcurl.4.dylib` na macOS, `libcurl.so.4` na Linuksie). Runtime ładuje go przez `dlopen` przy pierwszym zapytaniu, więc program bez `Http` go nie potrzebuje. Bez libcurl zapytanie kończy się `HttpError` i wpisem w logu. **Mailer** wysyła e-maile przez ten sam libcurl (SMTP). W Bunie działa tylko `server = "memory"`.
 
-`--panic-abort` (nie działa z `--bun`) dodaje `-C panic=abort`. Program jest wtedy ok. 2% szybszy, a plik wykonywalny ok. 10% mniejszy, bo znika kod rozwijania stosu. Błędy Sowy idą przez `Result` i działają tak samo. Inaczej zachowuje się tylko panika, czyli błąd w kompilatorze albo w runtime: proces kończy się od razu z kodem 134 zamiast 101 i bez sprzątania. Opcja nie jest domyślna, bo z nią panika w obsłudze jednego żądania zatrzymałaby cały serwer. Bez niej serwer łapie panikę i odpowiada 500 tylko temu żądaniu.
+`--panic-abort` (nie działa z `--bun`, przy `test` i `run` oznacza też `--release`) dodaje `-C panic=abort`. Program jest wtedy ok. 2% szybszy, a plik wykonywalny ok. 10% mniejszy, bo znika kod rozwijania stosu. Błędy Sowy idą przez `Result` i działają tak samo. Inaczej zachowuje się tylko panika, czyli błąd w kompilatorze albo w runtime: proces kończy się od razu z kodem 134 zamiast 101 i bez sprzątania. Opcja nie jest domyślna, bo z nią panika w obsłudze jednego żądania zatrzymałaby cały serwer. Bez niej serwer łapie panikę i odpowiada 500 tylko temu żądaniu.
 
 ## Przegląd i zatwierdzanie
 
@@ -49,7 +54,7 @@ Kod bez optymalizacji liczy ok. 10 razy wolniej, a rekurencja zajmuje w nim ok. 
 
 Stałe lokalne bez uprawnień podstawia się do warunku, a pole konstruktora i `with` zamienia na przypisaną wartość, więc `return Totals(net: net, vat: vat, gross: net + vat)` spełnia `α.gross == α.net + α.vat` także przy `var net`. Zmienne `var`, przypisywane kilka razy, zmienne pętli i parametry lambd nie dają faktów, bo w chwili `return` fakt mógłby już nie zachodzić. Tak samo wyrażenia z uprawnieniem (`db.get(...)`) i lambdą. Bez dowodu zostają m.in. warunki z `matches` i z mnożenia dwóch zmiennych (`format_number`, `line_net`) oraz wynik z lambdy w `db.transaction` (`save_new_invoice`).
 
-**Testy mutacyjne** (`src/mutate.rs`): `sowa test --mutate` i `sowa review --base REF --mutate`. Generator Rusta wstawia w ciała funkcji z `impl/` drobne zmiany: `+`↔`-`, `*`↔`/`, `<`↔`<=`, `>`↔`>=`, `==`↔`!=`, `&&`↔`||`, liczba `n` na `n+1`, `true`↔`false`, `!x` na `x`. Nie zmienia `main`, atrap ani warunków w typach, bo warunki to specyfikacja. Program testów kompiluje się raz, a mutant `K` włącza się przy uruchomieniu przez `SOWA_MUTANT=K` i kończy się na pierwszym niezdanym teście. Mutanty idą równolegle, każdy z limitem czasu 10 × czas testów bez mutacji (co najmniej 2 s). Mutant jest wykryty, gdy któryś test nie przechodzi, program kończy się błędem albo przekracza czas. Wynik to `mutacje wykryte przez testy: 23 z 35` i lista tych, które przeżyły, z miejscem w kodzie (`impl/storage.sowa:27  next_seq: + → -`). W review mutuje się tylko funkcje ze zmienionych plików `impl/`.
+**Testy mutacyjne** (`src/mutate.rs`): `sowa test --mutate` i `sowa review --base REF --mutate`. Kompilator robi w ciałach funkcji z `impl/` drobne zmiany: `+`↔`-`, `*`↔`/`, `<`↔`<=`, `>`↔`>=`, `==`↔`!=`, `&&`↔`||`, liczba `n` na `n+1`, `true`↔`false`, `!x` na `x`. Nie zmienia `main`, atrap ani warunków w typach, bo warunki to specyfikacja. Każdy mutant to osobny proces `sowa test` bez rustc z `SOWA_MUTANT=K`, który kończy się na pierwszym niezdanym teście. Mutanty idą równolegle, każdy z limitem czasu 10 × czas testów bez mutacji (co najmniej 2 s). Mutant jest wykryty, gdy któryś test nie przechodzi, program kończy się błędem albo przekracza czas. Wynik to `mutacje wykryte przez testy: 23 z 35` i lista tych, które przeżyły, z miejscem w kodzie (`impl/storage.sowa:27  next_seq: + → -`). W review mutuje się tylko funkcje ze zmienionych plików `impl/`.
 
 **`docs.lock`** (`src/docslock.rs`) ma wiersz na każde powiązanie opisu z symbolem: sekcję `.md` albo cały plik, symbol, sposób powiązania (`doc`, `why` albo `{}`), 6 znaków hasha, kto i kiedy przejrzał. `sowa check` zgłasza uwagę przy każdym opisie, którego hash się zmienił albo którego jeszcze nie ma w pliku. `sowa review --confirm-docs` zapisuje bieżące hashe z adresem z `git config user.email`. Plik jest pod CODEOWNERS, więc potwierdzenie agenta i tak czeka na zgodę właściciela.
 
@@ -65,7 +70,7 @@ sign      = true
 
 `sowa review --approve` robi na bieżącej gałęzi pusty commit podpisany kluczem SSH z `git config user.signingkey` (`gpg.format = ssh`), z wierszem `Sowa-Approved: <katalog projektu>`. Commit powstaje przez `git commit-tree`, więc nie zabiera niczego z indeksu. Gdy pliki specyfikacji mają zmiany poza commitem, `--approve` odmawia. `sowa check --ci` szuka najnowszego commitu z `Sowa-Approved` dla tego projektu, z ważnym podpisem osoby z `approvers`, i porównuje go z katalogiem roboczym, jak `--approved-at`. Commit podpisany innym kluczem albo dla innego projektu się nie liczy. Klucze nie pochodzą z repozytorium, bo agent mógłby dopisać swój: `@login` bierze klucze do podpisu (Signing keys) z konta na GitHubie, a adres e-mail wiersze z pliku `allowed_signers` z `SOWA_ALLOWED_SIGNERS` albo `git config gpg.ssh.allowedSignersFile`. Klucz powinien wymagać potwierdzenia przy każdym użyciu (klucz sprzętowy albo `ssh-add -c`), bo agent na tym samym komputerze może go użyć.
 
-Workflow tego repozytorium to [.github/workflows/sowa.yml](../.github/workflows/sowa.yml). Buduje kompilator, uruchamia `cargo test`, `sowa check` i `sowa test` na każdym `examples/*/sowa.toml`, w PR `sowa check --ci`, a raport `sowa review` względem gałęzi docelowej wstawia jako jeden komentarz w PR, poprawiany przy każdym pushu. Checkout bierze głowę PR z `fetch-depth: 0`: zatwierdzony commit musi być w repozytorium, a przy podpisie porównanie idzie z katalogiem roboczym, więc nie może to być commit scalenia z `main`. Na Linuksie programy z `Db` potrzebują `libsqlite3-dev`.
+Workflow tego repozytorium to [.github/workflows/sowa.yml](../.github/workflows/sowa.yml). Buduje kompilator, uruchamia `cargo test`, `sowa check` i `sowa test` na każdym `examples/*/sowa.toml`, w PR `sowa check --ci`, a raport `sowa review` względem gałęzi docelowej wstawia jako jeden komentarz w PR, poprawiany przy każdym pushu. Checkout bierze głowę PR z `fetch-depth: 0`: zatwierdzony commit musi być w repozytorium, a przy podpisie porównanie idzie z katalogiem roboczym, więc nie może to być commit scalenia z `main`. Na Linuksie kompilator i programy z `Db` potrzebują `libsqlite3-dev`.
 
 Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w [docs/kompilacja.md](../docs/kompilacja.md).
 
@@ -80,17 +85,19 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/check.rs` | reguły projektu (niżej) |
 | `src/codegen.rs` | JavaScript dla `--bun`: typy jako opisy w runtime, funkcje jako `async function`, testy |
 | `src/runtime.js` | runtime doklejany na początek programu: wartości, typy, JSON, formularze, baza, HTTP, serwer, testy |
-| `src/codegen_rs.rs` | Rust dla `sowa test`, `build` i `run`: typy znane w kompilacji jako typy Rusta (`i64`, `Rc<str>`, `Rc<Vec<T>>`, `struct`), reszta jako dynamiczne `V`; błędy przez `?`, lambdy jako domknięcia |
-| `src/moves.rs` | analiza dla backendu Rust: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować |
+| `src/codegen_rs.rs` | Rust dla `sowa build` i `--release`: typy znane w kompilacji jako typy Rusta (`i64`, `Rc<str>`, `Rc<Vec<T>>`, `struct`), reszta jako dynamiczne `V`; błędy przez `?`, lambdy jako domknięcia |
+| `src/vm.rs` | program w pamięci dla `sowa test` i `run`: drzewo składni zamienione na domknięcia, `Int` i `Bool` w rejestrach, zmienne w ramkach na wspólnym stosie |
+| `src/watch.rs` | `--watch`: wykrywanie zmian i ponowne uruchamianie polecenia |
+| `src/moves.rs` | analiza dla `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
 | `src/solver.rs` | czy jeden warunek wynika z drugiego, z kontrprzykładem |
 | `src/prove.rs` | dowód warunku wyniku z faktów w ciele funkcji, dla `sowa review` |
-| `src/mutate.rs` | testy mutacyjne: kompilacja z mutantami, uruchomienie, raport |
+| `src/mutate.rs` | testy mutacyjne: lista mutantów, uruchomienie, raport |
 | `src/docslock.rs` | powiązania opisów z symbolami, hashe, uwagi i zapis `docs.lock` |
 | `src/ci.rs` | `sowa check --ci`: zatwierdzenie z API GitHuba i zmienione pliki od niego |
 | `src/sign.rs` | `[review]`, `sowa review --approve` i sprawdzenie podpisanego zatwierdzenia |
-| `src/rust.rs` | wywołanie rustc: flagi dla programu i dla testów, runtime jako biblioteka, cache w `.sowa/` |
-| `src/runtime.rs` | runtime dla Rusta, doklejany na początek `app_rs.rs`, a dla testów osobna biblioteka (nie jest modułem crate'a): te same wartości, typy, JSON, baza przez FFI do SQLite, serwer na `std::net`, Http przez libcurl, generator property i raport |
+| `src/rust.rs` | wywołanie rustc dla `build` i `--release`: flagi dla programu i dla testów, runtime jako biblioteka, cache w `.sowa/` |
+| `src/runtime.rs` | runtime: moduł kompilatora dla `vm.rs`, a przy rustc doklejany na początek `app_rs.rs` albo, dla testów, osobna biblioteka; te same wartości, typy, JSON, baza przez FFI do SQLite, serwer na `std::net`, Http przez libcurl, generator property i raport |
 
 ## Co sprawdza `sowa check`
 

@@ -170,7 +170,24 @@ pub fn moved_in(e: &Expr, n: &str, moves: &Moves) -> bool {
     o.iter().any(|x| x.name == n && !x.field && moves.contains(&x.at))
 }
 
-fn names(ss: &[Stmt]) -> HashSet<String> {
+// Czy wyrażenie albo blok przenosi zmienną n albo wyjmuje z niej pole.
+pub fn taken_in(e: &Expr, n: &str, moves: &Moves) -> bool {
+    let mut o = vec![];
+    occs(e, &mut o);
+    o.iter().any(|x| x.name == n && moves.contains(&x.at))
+}
+pub fn taken_any(ss: &[Stmt], n: &str, moves: &Moves) -> bool {
+    let mut o = vec![];
+    pinned_stmts(ss, &mut o);
+    o.iter().any(|x| x.name == n && moves.contains(&x.at))
+}
+pub fn type_names(t: &TypeExpr) -> HashSet<String> {
+    let mut o = vec![];
+    ty_names(t, &mut o);
+    o.into_iter().map(|x| x.name.to_string()).collect()
+}
+
+pub fn block_names(ss: &[Stmt]) -> HashSet<String> {
     let mut o = vec![];
     pinned_stmts(ss, &mut o);
     o.into_iter().map(|x| x.name.to_string()).collect()
@@ -270,13 +287,13 @@ impl Live<'_> {
             Stmt::While { cond, body, .. } => {
                 let mut l = live;
                 l.extend(expr_names(cond));
-                l.extend(names(body));
+                l.extend(block_names(body));
                 self.block(body, l.clone());
                 l
             }
             Stmt::For { iter, body, .. } => {
                 let mut l = live;
-                l.extend(names(body));
+                l.extend(block_names(body));
                 self.block(body, l.clone());
                 let used = self.mark(iter, |y| !l.contains(y));
                 l.extend(used);

@@ -1,4 +1,4 @@
-// Generator Rusta dla `sowa test --rust` i `sowa run --rust`: te same testy i ten sam program co
+// Generator Rusta dla `sowa build`, `sowa test --release` i `sowa run --release`: te same testy i ten sam program co
 // codegen.rs, ale jako program w Ruście, który rustc kompiluje razem z runtime.rs do jednego pliku
 // wykonywalnego.
 //
@@ -18,6 +18,7 @@ use crate::ast::*;
 use crate::env::*;
 use crate::moves::*;
 use crate::project::Project;
+use crate::runtime::Hints;
 use crate::toml;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
@@ -258,10 +259,8 @@ pub struct Gen<'a> {
     // Funkcje k_N według typu.
     checks: HashMap<String, Option<String>>,
     // Testy mutacyjne: funkcje, których ciała dostają mutanty (pusty zbiór = wszystkie poza main
-    // i atrapami), i mutanty w kolejności numerów. Mutant K działa, gdy SOWA_MUTANT=K.
+    // i atrapami), i mutanty w kolejności numerów (mutate.rs).
     pub mutate: Option<HashSet<String>>,
-    // Testy bez optymalizacji: ramki stosu są ok. 9 razy większe, więc stos też musi być większy.
-    pub big_stack: bool,
     pub mutants: Vec<Mutant>,
     mut_on: bool,
     fakes: HashSet<String>,
@@ -272,6 +271,9 @@ pub struct Mutant {
     pub line: usize,
     pub fname: String,
     pub desc: String,
+    // Które wyrażenie zmienia (moves::key) i na co: operator albo nic, gdy zmiana jest tylko jedna.
+    pub at: usize,
+    pub op: Option<&'static str>,
 }
 
 // Operator, na który mutant zamienia op.
@@ -377,27 +379,18 @@ impl<'a> Gen<'a> {
             ref_lets: HashSet::new(),
             checks: HashMap::new(),
             mutate: None,
-            big_stack: false,
             mutants: vec![],
             mut_on: false,
             fakes: HashSet::new(),
         }
     }
 
-    // `(if mu(K) { alt } else { orig })` w ciele funkcji objętej mutacjami. Kod obu gałęzi jest
-    // pełny, więc zagnieżdżone mutanty podwajają tekst: przy długim kodzie mutantu nie ma.
-    fn mutant(&mut self, orig: String, alt: String, line: usize, cx: &Cx, desc: String) -> String {
-        if !self.mut_on || orig.len() + alt.len() > 4000 {
-            return orig;
+    // Zapisuje możliwy mutant; wykonuje go vm.rs. To samo wyrażenie bywa generowane dwa razy.
+    fn mutant(&mut self, e: &Expr, op: Option<&'static str>, cx: &Cx, desc: String) {
+        if self.mut_on && !self.mutants.iter().any(|m| m.at == key(e)) {
+            let (file, fname) = (cx.file.clone(), cx.fname.clone());
+            self.mutants.push(Mutant { file, line: e.line, fname, desc, at: key(e), op });
         }
-        let k = self.mutants.len();
-        self.mutants.push(Mutant {
-            file: cx.file.clone(),
-            line,
-            fname: cx.fname.clone(),
-            desc,
-        });
-        format!("(if mu({}) {{ {} }} else {{ {} }})", k, alt, orig)
     }
 
     // Stała liczona raz na wątek.
@@ -695,7 +688,7 @@ impl<'a> Gen<'a> {
                     None => base,
                     Some(c) => {
                         let src = format!("{}", t);
-                        let h = hints(c);
+                        let h = hints_rs(&hints(c));
                         cx.caps.push(HashSet::new());
                         cx.scopes.push(HashMap::new());
                         cx.declare(&c.param, Rt::Dyn, 0);
@@ -890,7 +883,7 @@ impl<'a> Gen<'a> {
                     let body = self.test_fn(&f.path, &ex.stmts, test_res, &[]);
                     writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
                     tests.push(format!(
-                        "Test {{ kind: \"example\", fname: {}, file: {}, line: {}, src: {}, gens: None, run: t_{} }}",
+                        "Test {{ kind: \"example\", fname: {}, file: {}, line: {}, src: {}, gens: None, run: &t_{} }}",
                         q(name),
                         q(&f.path),
                         ex.line,
@@ -916,7 +909,7 @@ impl<'a> Gen<'a> {
                     writeln!(out, "fn g_{}() -> Vec<(&'static str, T)> {{ vec![{}] }}", n, gens.join(", ")).unwrap();
                     writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
                     tests.push(format!(
-                        "Test {{ kind: \"property\", fname: {}, file: {}, line: {}, src: {}, gens: Some(g_{}), run: t_{} }}",
+                        "Test {{ kind: \"property\", fname: {}, file: {}, line: {}, src: {}, gens: Some(&g_{}), run: &t_{} }}",
                         q(name),
                         q(&f.path),
                         pr.line,
@@ -936,7 +929,7 @@ impl<'a> Gen<'a> {
                 let body = self.test_fn(&path, &stmts, test_res, &[]);
                 writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
                 tests.push(format!(
-                    "Test {{ kind: \"doc\", fname: \"\", file: {}, line: {}, src: \"blok sowa\", gens: None, run: t_{} }}",
+                    "Test {{ kind: \"doc\", fname: \"\", file: {}, line: {}, src: \"blok sowa\", gens: None, run: &t_{} }}",
                     q(&path),
                     line,
                     n
@@ -945,18 +938,12 @@ impl<'a> Gen<'a> {
         }
         writeln!(out, "fn tests() -> Vec<Test> {{\n    vec![\n        {}\n    ]\n}}\n", tests.join(",\n        ")).unwrap();
         out.push_str(&spec_rs(project, "resources.test", &[]));
-        let run = if self.big_stack { "on_big_stack(tests_main);" } else { "tests_main();" };
-        writeln!(
-            out,
-            "\nfn tests_main() {{\n    init_types();\n    run_tests(tests(), spec());\n}}\n\nfn main() {{\n    {}\n}}\n\n// ---- stałe ----",
-            run
-        )
-        .unwrap();
+        out.push_str("\nfn main() {\n    init_types();\n    run_tests(tests(), spec());\n}\n\n// ---- stałe ----\n");
         out.push_str(&self.consts);
         out
     }
 
-    // Program dla `sowa run --rust`: main dostaje zasoby z [resources] w kolejności parametrów.
+    // Program dla `sowa build` i `sowa run --release`: main dostaje zasoby z [resources] w kolejności parametrów.
     pub fn main_program(&mut self, project: &Project, fakes: &[String]) -> String {
         self.prepare(project);
         let mut out = String::new();
@@ -964,11 +951,11 @@ impl<'a> Gen<'a> {
         self.types_rs(&mut out);
         self.fns_rs(&mut out);
         let names = crate::check::resource_names(project, "resources");
-        let args: Vec<String> = names.iter().map(|n| format!("res(r, {})", q(n))).collect();
+        let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
         out.push_str(&spec_rs(project, "resources", fakes));
         writeln!(
             out,
-            "\nfn main() {{\n    init_types();\n    run_main(|r| f_main({}).map(to_v), spec());\n}}\n\n// ---- stałe ----",
+            "\nfn main() {{\n    init_types();\n    run_main(&|r| f_main({}).map(to_v), spec());\n}}\n\n// ---- stałe ----",
             args.join(", ")
         )
         .unwrap();
@@ -992,10 +979,11 @@ impl<'a> Gen<'a> {
 
     fn test_body(&mut self, stmts: &[Stmt], cx: &mut Cx, test_res: &[String]) -> String {
         let mut out = String::new();
+        let used = block_names(stmts);
         for r in test_res {
-            if !cx.has(r) {
+            if used.contains(r) && !cx.has(r) {
                 cx.declare(r, Rt::Dyn, 0);
-                writeln!(out, "    let mut {} = res(r, {});", v(r), q(r)).unwrap();
+                writeln!(out, "    let mut {} = res(r, {})?;", v(r), q(r)).unwrap();
             }
         }
         for s in stmts {
@@ -1341,15 +1329,17 @@ impl<'a> Gen<'a> {
     fn ex_plain(&mut self, e: &Expr, cx: &mut Cx) -> (String, Rt) {
         match &e.kind {
             ExprKind::Int(n) => {
-                let c = format!("{}i64", n);
-                match n.checked_add(1) {
-                    Some(m) if self.mut_on => (self.mutant(c, format!("{}i64", m), e.line, cx, format!("{} → {}", n, m)), Rt::Int),
-                    _ => (c, Rt::Int),
+                if let Some(m) = n.checked_add(1) {
+                    self.mutant(e, None, cx, format!("{} → {}", n, m));
                 }
+                (format!("{}i64", n), Rt::Int)
             }
             ExprKind::Dec(s) => (self.konst("V", format!("dec_lit({})", q(s))), Rt::Dyn),
             ExprKind::Str(s) => (self.konst("Rc<str>", format!("Rc::from({})", q(s))), Rt::Str),
-            ExprKind::Bool(b) => (self.mutant(b.to_string(), (!b).to_string(), e.line, cx, format!("{} → {}", b, !b)), Rt::Bool),
+            ExprKind::Bool(b) => {
+                self.mutant(e, None, cx, format!("{} → {}", b, !b));
+                (b.to_string(), Rt::Bool)
+            }
             ExprKind::Html(segs) => {
                 let h = format!("h{}", cx.tmp());
                 let mut out = format!("{{ let mut {} = String::new(); ", h);
@@ -1425,11 +1415,12 @@ impl<'a> Gen<'a> {
                 }
                 (format!("field({}, {})?", coerce(o, &rt, &Rt::Dyn), q(name)), Rt::Dyn)
             }
-            ExprKind::Bin { op, l, r } => self.bin(op, l, r, e.line, cx),
+            ExprKind::Bin { op, l, r } => self.bin(e, op, l, r, cx),
             ExprKind::Not(x) => {
                 let (c, t) = self.ex(x, cx);
                 let b = bool_code(c, &t);
-                (self.mutant(format!("(!{})", b), b, e.line, cx, format!("{} → {}", e, x)), Rt::Bool)
+                self.mutant(e, None, cx, format!("{} → {}", e, x));
+                (format!("(!{})", b), Rt::Bool)
             }
             ExprKind::Neg(x) => {
                 let (c, t) = self.ex(x, cx);
@@ -1700,7 +1691,7 @@ impl<'a> Gen<'a> {
         (clones(&caps), clo, r)
     }
 
-    fn bin(&mut self, op: &str, l: &Expr, r: &Expr, line: usize, cx: &mut Cx) -> (String, Rt) {
+    fn bin(&mut self, e: &Expr, op: &str, l: &Expr, r: &Expr, cx: &mut Cx) -> (String, Rt) {
         let (mut a, at) = self.ex(l, cx);
         // Lewa zmienna czytana przez referencję, a prawa strona ją przenosi: najpierw wartość.
         let mut pre = String::new();
@@ -1712,11 +1703,10 @@ impl<'a> Gen<'a> {
             }
         }
         let (b, bt) = self.ex(r, cx);
-        let (mut code, rt) = Self::bin_code(op, l, r, a.clone(), &at, b.clone(), &bt);
+        let (code, rt) = Self::bin_code(op, l, r, a.clone(), &at, b.clone(), &bt);
         if let Some(alt) = mutated_op(op).filter(|_| self.mut_on) {
-            let (ac, art) = Self::bin_code(alt, l, r, a, &at, b, &bt);
-            if art == rt {
-                code = self.mutant(code, ac, line, cx, format!("{} → {}", op, alt));
+            if Self::bin_code(alt, l, r, a, &at, b, &bt).1 == rt {
+                self.mutant(e, Some(alt), cx, format!("{} → {}", op, alt));
             }
         }
         (wrap(pre, code), rt)
@@ -2092,8 +2082,9 @@ fn f64_lit(x: f64) -> String {
 }
 
 // Te same podpowiedzi dla generatora co w codegen.rs.
-fn hints(c: &Cond) -> String {
-    let mut h: Vec<String> = vec![];
+// Podpowiedzi dla generatora danych w property. Późniejsza podpowiedź tego samego pola wygrywa.
+pub fn hints(c: &Cond) -> Hints {
+    let mut h = Hints::default();
     let mut conj = vec![];
     flatten_and(&c.expr, &mut conj);
     let is_p = |e: &Expr| matches!(&e.kind, ExprKind::Ident(n) if *n == c.param);
@@ -2114,10 +2105,10 @@ fn hints(c: &Cond) -> String {
             ExprKind::Bin { op, l, r } if is_p(l) => {
                 if let Some(n) = num(r) {
                     match *op {
-                        ">" => h.push(format!("min: Some({}), min_ex: true", f64_lit(n))),
-                        ">=" => h.push(format!("min: Some({})", f64_lit(n))),
-                        "<" => h.push(format!("max: Some({}), max_ex: true", f64_lit(n))),
-                        "<=" => h.push(format!("max: Some({})", f64_lit(n))),
+                        ">" => (h.min, h.min_ex) = (Some(n), true),
+                        ">=" => h.min = Some(n),
+                        "<" => (h.max, h.max_ex) = (Some(n), true),
+                        "<=" => h.max = Some(n),
                         _ => {}
                     }
                 }
@@ -2126,11 +2117,11 @@ fn hints(c: &Cond) -> String {
                 if let Some(n) = num(r) {
                     let n = n as i64;
                     match *op {
-                        "==" => h.push(format!("len: Some({})", n)),
-                        ">" => h.push(format!("minlen: Some({})", n + 1)),
-                        ">=" => h.push(format!("minlen: Some({})", n)),
-                        "<" => h.push(format!("maxlen: Some({})", n - 1)),
-                        "<=" => h.push(format!("maxlen: Some({})", n)),
+                        "==" => h.len = Some(n),
+                        ">" => h.minlen = Some(n + 1),
+                        ">=" => h.minlen = Some(n),
+                        "<" => h.maxlen = Some(n - 1),
+                        "<=" => h.maxlen = Some(n),
                         _ => {}
                     }
                 }
@@ -2140,25 +2131,43 @@ fn hints(c: &Cond) -> String {
                     .get(1)
                     .and_then(|a| if let ExprKind::Str(s) = &a.value.kind { Some(s.clone()) } else { None });
                 match (name.as_str(), s) {
-                    ("matches", Some(s)) => h.push(format!("re: Some({})", q(&s))),
-                    ("starts_with", Some(s)) => h.push(format!("prefix: Some({})", q(&s))),
-                    ("only_digits", _) | ("nip_checksum_ok", _) => h.push("digits: true".into()),
-                    ("valid_email", _) => h.push("email: true".into()),
+                    ("matches", Some(s)) => h.re = Some(Box::leak(s.into_boxed_str())),
+                    ("starts_with", Some(s)) => h.prefix = Some(Box::leak(s.into_boxed_str())),
+                    ("only_digits", _) | ("nip_checksum_ok", _) => h.digits = true,
+                    ("valid_email", _) => h.email = true,
                     _ => {}
                 }
             }
             _ => {}
         }
     }
-    // Późniejsza podpowiedź tego samego pola wygrywa, jak w obiekcie JS.
-    let mut fields: Vec<(String, String)> = vec![];
-    for part in h.iter().flat_map(|x| x.split(", ")) {
-        let (k, val) = part.split_once(": ").unwrap();
-        fields.retain(|(f, _)| f != k);
-        fields.push((k.to_string(), val.to_string()));
+    h
+}
+
+fn hints_rs(h: &Hints) -> String {
+    let mut f: Vec<String> = vec![];
+    let num = |x: Option<f64>| x.map(|n| format!("Some({})", f64_lit(n)));
+    let int = |x: Option<i64>| x.map(|n| format!("Some({})", n));
+    let text = |x: Option<&str>| x.map(|t| format!("Some({})", q(t)));
+    let flag = |x: bool| x.then(|| "true".to_string());
+    for (k, v) in [
+        ("min", num(h.min)),
+        ("min_ex", flag(h.min_ex)),
+        ("max", num(h.max)),
+        ("max_ex", flag(h.max_ex)),
+        ("len", int(h.len)),
+        ("minlen", int(h.minlen)),
+        ("maxlen", int(h.maxlen)),
+        ("re", text(h.re)),
+        ("prefix", text(h.prefix)),
+        ("digits", flag(h.digits)),
+        ("email", flag(h.email)),
+    ] {
+        if let Some(v) = v {
+            f.push(format!("{}: {}, ", k, v));
+        }
     }
-    let body: Vec<String> = fields.iter().map(|(k, val)| format!("{}: {}", k, val)).collect();
-    format!("Hints {{ {}{}..Default::default() }}", body.join(", "), if body.is_empty() { "" } else { ", " })
+    format!("Hints {{ {}..Default::default() }}", f.concat())
 }
 
 fn flatten_and<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
@@ -2190,7 +2199,7 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             None => "None".into(),
         };
         let fake = match get("fake") {
-            Some(f) => format!("Some(f_{} as fn(V) -> R)", ident(&f)),
+            Some(f) => format!("Some(&f_{})", ident(&f)),
             None => "None".into(),
         };
         let seed = match e.value.get("seed") {

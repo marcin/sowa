@@ -1,9 +1,11 @@
 // Kompilacja wygenerowanego Rusta przez rustc, z cache w .sowa/.
 //
-// - Program (`sowa build`, `sowa run`): runtime.rs i program w jednym pliku, -O i codegen-units=1,
+// Tą drogą idą `sowa build` i `--release`; `sowa test` i `sowa run` działają bez rustc (vm.rs).
+//
+// - Program (`sowa build`, `sowa run --release`): runtime.rs i program w jednym pliku, -O i codegen-units=1,
 //   więc LLVM widzi całość naraz i program jest najszybszy.
-// - Testy: runtime to osobna biblioteka, kompilowana raz z -O, a program testów domyślnie bez
-//   optymalizacji. Po zmianie w kodzie rustc kompiluje tylko wygenerowany kod.
+// - Testy (`sowa test --release`): runtime to osobna biblioteka, kompilowana raz. Po zmianie w kodzie
+//   rustc kompiluje tylko wygenerowany kod.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -14,7 +16,7 @@ const RUNTIME: &str = include_str!("runtime.rs");
 const LIB: &str = "sowa_rt";
 
 // Początek programu z runtime jako biblioteką. Nazwy z `use` w runtime.rs nie są publiczne.
-const HEAD: &str = "#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces)]
+const HEAD: &str = "#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types)]
 extern crate sowa_rt;
 use sowa_rt::*;
 use std::cell::{Cell, RefCell};
@@ -34,12 +36,8 @@ pub fn compile_app(out_dir: &Path, name: &str, program: &str, panic_abort: bool)
     compile(out_dir, name, &src, &flags, false)
 }
 
-pub fn compile_tests(out_dir: &Path, name: &str, program: &str, optimize: bool, panic_abort: bool) -> Result<PathBuf, String> {
-    // Bez debug-assertions, żeby kod bez optymalizacji zachowywał się tak samo jak z nią.
-    let mut flags = match optimize {
-        true => vec!["--edition=2021", "-O"],
-        false => vec!["--edition=2021", "-C", "opt-level=0", "-C", "debug-assertions=off"],
-    };
+pub fn compile_tests(out_dir: &Path, name: &str, program: &str, panic_abort: bool) -> Result<PathBuf, String> {
+    let mut flags = vec!["--edition=2021", "-O"];
     if panic_abort {
         flags.extend(["-C", "panic=abort"]);
     }
