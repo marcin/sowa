@@ -136,24 +136,38 @@ unsafe fn put(d: *mut u8, p: *const u8, n: usize) {
     }
 }
 
+// 16 bajtów krótkiego tekstu: jako dwie liczby (key_of) i jako liczba w kolejności alfabetycznej (ord_of).
+// Porównanie ze stałą programu to porównanie z taką liczbą.
+const fn short(s: &str) -> [u8; 16] {
+    let b = s.as_bytes();
+    assert!(b.len() < 16);
+    let mut w = [0u8; 16];
+    let mut i = 0;
+    while i < b.len() {
+        w[i] = b[i];
+        i += 1;
+    }
+    w[15] = b.len() as u8;
+    w
+}
+pub const fn key_of(s: &str) -> [u64; 2] {
+    // SAFETY: te same 16 bajtów.
+    unsafe { std::mem::transmute(short(s)) }
+}
+pub const fn ord_of(s: &str) -> u128 {
+    u128::from_be_bytes(short(s))
+}
+
 #[allow(unsafe_op_in_unsafe_fn)]
 impl Str {
     // Stała programu: bez alokacji i licznika.
     pub const fn lit(s: &'static str) -> Str {
-        let b = s.as_bytes();
-        if b.len() > 15 {
-            assert!(b.len() <= u32::MAX as usize);
-            return Str { p: b.as_ptr(), n: b.len() as u32, o: [0; 3], t: Tag::Lit };
+        if s.len() > 15 {
+            assert!(s.len() <= u32::MAX as usize);
+            return Str { p: s.as_ptr(), n: s.len() as u32, o: [0; 3], t: Tag::Lit };
         }
-        let mut w = [0u8; 16];
-        let mut i = 0;
-        while i < b.len() {
-            w[i] = b[i];
-            i += 1;
-        }
-        w[15] = b.len() as u8;
         // SAFETY: ostatni bajt to długość do 15, czyli poprawny Tag.
-        unsafe { std::mem::transmute(w) }
+        unsafe { std::mem::transmute(short(s)) }
     }
     #[inline]
     pub fn new(s: &str) -> Str {
@@ -206,9 +220,21 @@ impl Str {
         Str { p: Buf::data(b).add(at), n: n as u32, o: [at as u8, (at >> 8) as u8, (at >> 16) as u8], t: Tag::Buf }
     }
     #[inline(always)]
-    fn key(&self) -> [u64; 2] {
+    pub fn key(&self) -> [u64; 2] {
         // SAFETY: Str ma 16 bajtów bez wypełnienia i wyrównanie 8.
         unsafe { *(self as *const Str as *const [u64; 2]) }
+    }
+    // Do porównania `<` z ord_of. Dłuższy tekst: pierwsze 15 bajtów i znak, że jest coś dalej.
+    #[inline(always)]
+    pub fn ord(&self) -> u128 {
+        let k = if (self.t as u8) < 16 {
+            self.key()
+        } else {
+            // SAFETY: tekst poza wartością ma co najmniej 16 bajtów.
+            let k = unsafe { (self.p as *const [u64; 2]).read_unaligned() };
+            [k[0], k[1] | u64::from_ne_bytes([0, 0, 0, 0, 0, 0, 0, 255])]
+        };
+        (k[0].to_be() as u128) << 64 | k[1].to_be() as u128
     }
     #[inline(always)]
     fn at(&self) -> usize {
@@ -309,8 +335,10 @@ impl PartialOrd for Str {
     }
 }
 impl Ord for Str {
+    #[inline]
     fn cmp(&self, o: &Str) -> std::cmp::Ordering {
-        self.as_str().cmp(o.as_str())
+        let (a, b) = (self.ord(), o.ord());
+        if a != b { a.cmp(&b) } else { self.as_str().cmp(o.as_str()) }
     }
 }
 impl From<&str> for Str {
@@ -2277,7 +2305,7 @@ pub fn b_join(xs: V, sep: V) -> R {
     let mut ss = Vec::with_capacity(xs.len());
     for x in xs.iter() {
         match x {
-            V::Str(t) => ss.push(t),
+            V::Str(t) => ss.push(t.as_str()),
             x => return st(x, "join").map(V::Str),
         }
     }
@@ -2339,7 +2367,7 @@ pub fn b_starts_with(x: V, p: V) -> R {
 pub fn b_contains(x: V, part: V) -> R {
     match &x {
         V::List(xs) => Ok(V::Bool(xs.iter().any(|y| eq(y, &part)))),
-        _ => Ok(V::Bool(st(&x, "contains")?.contains(&*st(&part, "contains")?))),
+        _ => Ok(V::Bool(str_contains(&st(&x, "contains")?, &st(&part, "contains")?))),
     }
 }
 pub fn b_matches(x: V, re: V) -> R {
@@ -3712,7 +3740,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
 }
 
 // ---------- wartości o typie znanym w kompilacji ----------
-// Generator zamienia Int na i64, Bool na bool, String na Str, List<T> na Rc<Vec<T>>, a rekord
+// Generator zamienia Int na i64, Bool na bool, String na Str, List<String> na Strs, inne List<T> na Rc<Vec<T>>, a rekord
 // użytkownika na struct. Val przenosi je do V i z powrotem tam, gdzie typ nie jest znany.
 
 pub trait Val: Clone {
@@ -3946,54 +3974,24 @@ pub fn lcat<T: Clone>(mut a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
 pub fn slen(t: &str) -> i64 {
     t.chars().count() as i64
 }
-#[inline]
 // Błąd poza gorącą ścieżką, żeby at_ref i at_ dało się wkleić w pętlę.
 #[cold]
 #[inline(never)]
 fn at_err(i: i64, n: usize) -> Ctl {
     Ctl::Type(format!("at: indeks {} poza listą o długości {}", i, n))
 }
+#[inline]
 pub fn at_ref<T>(xs: &Rc<Vec<T>>, i: i64) -> Result<&T, Ctl> {
     match xs.get(i as usize) {
         Some(x) if i >= 0 => Ok(x),
         _ => Err(at_err(i, xs.len())),
     }
 }
+#[inline]
 pub fn at_<T: Clone>(xs: &Rc<Vec<T>>, i: i64) -> Result<T, Ctl> {
     match xs.get(i as usize) {
         Some(x) if i >= 0 => Ok(x.clone()),
         _ => Err(at_err(i, xs.len())),
-    }
-}
-pub fn join_(xs: &Rc<Vec<Str>>, sep: &str) -> Str {
-    join_all(xs.iter(), sep)
-}
-// Złączenie z jedną alokacją: najpierw długość, potem kopiowanie.
-fn join_all<'a>(xs: impl Iterator<Item = &'a Str> + Clone, sep: &str) -> Str {
-    let (mut n, mut k) = (0, 0usize);
-    for x in xs.clone() {
-        n += x.len();
-        k += 1;
-    }
-    n += sep.len() * k.saturating_sub(1);
-    // SAFETY: kawałki i odstępy zajmują razem n bajtów.
-    unsafe {
-        let mut w = [0u8; 16];
-        let b = if n < 16 { std::ptr::null_mut() } else { Buf::new(n) };
-        let mut d = if b.is_null() { w.as_mut_ptr() } else { Buf::data(b) };
-        for (i, x) in xs.enumerate() {
-            if i > 0 {
-                put(d, sep.as_ptr(), sep.len());
-                d = d.add(sep.len());
-            }
-            put(d, x.as_ptr(), x.len());
-            d = d.add(x.len());
-        }
-        if b.is_null() {
-            return Str::small(w.as_ptr(), n);
-        }
-        (*b).used.set(n as u32);
-        Str::heap(b, 0, n)
     }
 }
 pub fn char_(n: i64) -> Result<Str, Ctl> {
@@ -4003,19 +4001,11 @@ pub fn char_(n: i64) -> Result<Str, Ctl> {
     }
 }
 pub fn trim_(t: &Str) -> Str {
-    t.part(t.trim_matches(is_space))
-}
-pub fn str_contains(t: &str, part: &str) -> bool {
-    t.contains(part)
-}
-pub fn split_(t: &Str, p: &str) -> Rc<Vec<Str>> {
-    if p.is_empty() {
-        return Rc::new(t.encode_utf16().map(|u| Str::from(String::from_utf16_lossy(&[u]))).collect());
+    let end = |b: Option<&u8>| matches!(b, Some(33..=126));
+    if end(t.as_bytes().first()) && end(t.as_bytes().last()) {
+        return t.clone();
     }
-    Rc::new(t.split(p).map(|x| t.part(x)).collect())
-}
-pub fn chars_(t: &str) -> Rc<Vec<Str>> {
-    Rc::new(t.chars().map(Str::of).collect())
+    t.part(t.trim_matches(is_space))
 }
 
 // map, filter i reverse na liście bez innych referencji pracują w tej samej tablicy.
@@ -4166,4 +4156,306 @@ pub fn term_write(c: &V, t: &str, line: usize) -> R {
         }
     }
     call(c.clone(), "write", vec![s(&t)], vec![], vec![], line)
+}
+
+// ---------- lista napisów ----------
+//
+// List<String> w wygenerowanym kodzie. chars() tekstu ASCII to ten sam tekst, czytany po bajcie. Kawałki
+// tekstu z chars() i split() to tekst i tablica pozycji. Osobne napisy trzyma dopiero każda inna lista.
+
+#[derive(Clone)]
+pub enum Strs {
+    A(Str),
+    P(Rc<Parts>),
+    L(Rc<Vec<Str>>),
+}
+pub struct Parts {
+    t: Str,
+    gap: usize,
+    // Kawałek i leży od pos[i] do pos[i + 1] - gap.
+    pos: Vec<u32>,
+}
+impl Parts {
+    #[inline(always)]
+    fn at(&self, i: usize) -> (usize, usize) {
+        (self.pos[i] as usize, self.pos[i + 1] as usize - self.gap)
+    }
+}
+
+impl Strs {
+    pub const E: Strs = Strs::A(Str::lit(""));
+    pub fn of(v: Vec<Str>) -> Strs {
+        Strs::L(Rc::new(v))
+    }
+    #[inline(always)]
+    pub fn len(&self) -> usize {
+        match self {
+            Strs::A(t) => t.raw().1,
+            Strs::P(p) => p.pos.len() - 1,
+            Strs::L(v) => v.len(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    #[inline]
+    fn get(&self, i: usize) -> Str {
+        match self {
+            Strs::A(t) => Str::byte(t.as_bytes()[i]),
+            Strs::P(p) => {
+                let (a, b) = p.at(i);
+                p.t.cut(a, b)
+            }
+            Strs::L(v) => v[i].clone(),
+        }
+    }
+    #[inline]
+    fn peek(&self, i: usize) -> &str {
+        match self {
+            Strs::A(t) => &t[i..i + 1],
+            Strs::P(p) => {
+                let (a, b) = p.at(i);
+                &p.t[a..b]
+            }
+            Strs::L(v) => &v[i],
+        }
+    }
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = Str> + '_ {
+        (0..self.len()).map(|i| self.get(i))
+    }
+    fn texts(&self) -> impl Iterator<Item = &str> + Clone + '_ {
+        (0..self.len()).map(|i| self.peek(i))
+    }
+    pub fn list(self) -> Rc<Vec<Str>> {
+        match self {
+            Strs::L(v) => v,
+            xs => Rc::new(xs.iter().collect()),
+        }
+    }
+}
+impl Val for Strs {
+    fn tv(self) -> V {
+        V::List(Rc::new(self.iter().map(V::Str).collect()))
+    }
+    fn fv(v: V) -> Result<Self, Ctl> {
+        match v {
+            V::List(xs) => Ok(Strs::L(Str::list_fv(xs)?)),
+            v => bad(&v),
+        }
+    }
+    fn eqv(&self, o: &Self) -> bool {
+        match (self, o) {
+            (Strs::A(a), Strs::A(b)) => a == b,
+            _ => self.len() == o.len() && self.texts().eq(o.texts()),
+        }
+    }
+}
+
+#[inline(always)]
+pub fn sat(xs: &Strs, i: i64) -> Result<Str, Ctl> {
+    if let Strs::A(t) = xs {
+        let b = t.as_bytes();
+        if (i as u64) < b.len() as u64 {
+            return Ok(Str::byte(b[i as usize]));
+        }
+    }
+    sat_other(xs, i)
+}
+#[inline(never)]
+fn sat_other(xs: &Strs, i: i64) -> Result<Str, Ctl> {
+    if i >= 0 && (i as usize) < xs.len() { Ok(xs.get(i as usize)) } else { Err(at_err(i, xs.len())) }
+}
+// `at(xs, i) == "x"` bez tworzenia napisu.
+#[inline(always)]
+pub fn sat_is(xs: &Strs, i: i64, lit: &'static str) -> Result<bool, Ctl> {
+    if let Strs::A(t) = xs {
+        let b = t.as_bytes();
+        if (i as u64) < b.len() as u64 {
+            return Ok(lit.len() == 1 && b[i as usize] == lit.as_bytes()[0]);
+        }
+    }
+    sat_is_other(xs, i, lit)
+}
+#[inline(never)]
+fn sat_is_other(xs: &Strs, i: i64, lit: &str) -> Result<bool, Ctl> {
+    if i >= 0 && (i as usize) < xs.len() { Ok(xs.peek(i as usize) == lit) } else { Err(at_err(i, xs.len())) }
+}
+#[inline]
+pub fn spush(xs: Strs, x: Str) -> Strs {
+    match xs {
+        // Jeden bajt to znak ASCII.
+        Strs::A(t) if x.t == Tag::L1 => Strs::A(sadd(t, &[&x])),
+        xs => {
+            let mut v = xs.list();
+            Rc::make_mut(&mut v).push(x);
+            Strs::L(v)
+        }
+    }
+}
+pub fn sext(xs: Strs, more: Vec<Str>) -> Strs {
+    more.into_iter().fold(xs, spush)
+}
+pub fn sapp(a: Strs, b: Strs) -> Strs {
+    match (a, b) {
+        (a, b) if a.is_empty() => b,
+        (a, b) if b.is_empty() => a,
+        (Strs::A(a), Strs::A(b)) => Strs::A(sadd(a, &[&b])),
+        (a, b) => {
+            let mut v = a.list();
+            Rc::make_mut(&mut v).extend(b.iter());
+            Strs::L(v)
+        }
+    }
+}
+pub fn smap<B, F: FnMut(Str) -> Result<B, Ctl>>(xs: Strs, mut f: F) -> Result<Rc<Vec<B>>, Ctl> {
+    let mut out = Vec::with_capacity(xs.len());
+    for x in xs.iter() {
+        out.push(f(x)?);
+    }
+    Ok(Rc::new(out))
+}
+pub fn sfilter<F: FnMut(&Str) -> Result<bool, Ctl>>(xs: Strs, mut f: F) -> Result<Strs, Ctl> {
+    let mut out = Strs::E;
+    for x in xs.iter() {
+        if f(&x)? {
+            out = spush(out, x);
+        }
+    }
+    Ok(out)
+}
+// Pętla `while i < end { out = out + at(xs, i); i = i + 1 }` jako jedno kopiowanie. Błąd ten sam: pierwszy
+// indeks poza listą.
+#[inline]
+pub fn srange(out: &mut Str, xs: &Strs, i: &mut i64, end: i64) -> Result<(), Ctl> {
+    let n = xs.len();
+    let to = end.min(n as i64);
+    if *i >= 0 && *i < to {
+        let (a, b) = (*i as usize, to as usize);
+        *i = to;
+        let (t, a, b) = match xs {
+            Strs::A(t) => (t, a, b),
+            Strs::P(p) if p.gap == 0 => (&p.t, p.pos[a] as usize, p.pos[b] as usize),
+            _ => {
+                let s = std::mem::replace(out, Str::lit(""));
+                *out = (a..b).fold(s, |s, k| sadd(s, &[xs.peek(k)]));
+                return if *i < end { Err(at_err(*i, n)) } else { Ok(()) };
+            }
+        };
+        if out.is_empty() {
+            *out = t.cut(a, b);
+        } else {
+            let s = std::mem::replace(out, Str::lit(""));
+            *out = sadd(s, &[&t[a..b]]);
+        }
+    }
+    if *i < end { Err(at_err(*i, n)) } else { Ok(()) }
+}
+
+pub fn join_(xs: &Strs, sep: &str) -> Str {
+    match xs {
+        Strs::A(t) if sep.is_empty() => t.clone(),
+        // Kawałki rozdzielone tym samym, czym były w tekście.
+        Strs::P(p) if p.pos.len() < 3 || p.gap == sep.len() && p.t[p.at(0).1..].starts_with(sep) => p.t.clone(),
+        Strs::P(p) => {
+            let k = p.pos.len() - 2;
+            join_n(xs.texts(), sep, p.t.len() - p.gap * k + sep.len() * k)
+        }
+        _ => join_all(xs.texts(), sep),
+    }
+}
+// Złączenie z jedną alokacją: najpierw długość, potem kopiowanie.
+fn join_all<'a>(xs: impl Iterator<Item = &'a str> + Clone, sep: &str) -> Str {
+    let (mut n, mut k) = (0, 0usize);
+    for x in xs.clone() {
+        n += x.len();
+        k += 1;
+    }
+    join_n(xs, sep, n + sep.len() * k.saturating_sub(1))
+}
+fn join_n<'a>(xs: impl Iterator<Item = &'a str>, sep: &str, n: usize) -> Str {
+    // SAFETY: kawałki i odstępy zajmują razem n bajtów.
+    unsafe {
+        let mut w = [0u8; 16];
+        let b = if n < 16 { std::ptr::null_mut() } else { Buf::new(n) };
+        let mut d = if b.is_null() { w.as_mut_ptr() } else { Buf::data(b) };
+        for (i, x) in xs.enumerate() {
+            if i > 0 {
+                put(d, sep.as_ptr(), sep.len());
+                d = d.add(sep.len());
+            }
+            put(d, x.as_ptr(), x.len());
+            d = d.add(x.len());
+        }
+        if b.is_null() {
+            return Str::small(w.as_ptr(), n);
+        }
+        (*b).used.set(n as u32);
+        Str::heap(b, 0, n)
+    }
+}
+// Pierwszy bajt x w h od pozycji i albo h.len(), po 16 bajtów naraz.
+#[inline]
+pub fn find_byte(h: &[u8], mut i: usize, x: u8) -> usize {
+    const L: u64 = 0x0101_0101_0101_0101;
+    const H: u64 = 0x8080_8080_8080_8080;
+    // Najniższy ustawiony bit wskazuje pierwszy bajt równy x.
+    let hit = |i: usize| {
+        let w = u64::from_le_bytes(h[i..i + 8].try_into().unwrap()) ^ (x as u64 * L);
+        w.wrapping_sub(L) & !w & H
+    };
+    while i + 16 <= h.len() {
+        let (a, b) = (hit(i), hit(i + 8));
+        if a | b != 0 {
+            return i + if a != 0 { a.trailing_zeros() as usize / 8 } else { 8 + b.trailing_zeros() as usize / 8 };
+        }
+        i += 16;
+    }
+    while i < h.len() && h[i] != x {
+        i += 1;
+    }
+    i
+}
+pub fn str_contains(t: &str, part: &str) -> bool {
+    match part.as_bytes() {
+        [] => true,
+        [x] => find_byte(t.as_bytes(), 0, *x) < t.len(),
+        // Kawałek bez swojego pierwszego bajtu w tekście nie wymaga zwykłego szukania.
+        [x, ..] => {
+            let i = find_byte(t.as_bytes(), 0, *x);
+            t.len() - i >= part.len() && t.as_bytes()[i..].len() >= part.len() && t[i..].contains(part)
+        }
+    }
+}
+pub fn split_(t: &Str, p: &str) -> Strs {
+    if p.is_empty() {
+        if t.is_ascii() {
+            return Strs::A(t.clone());
+        }
+        return Strs::of(t.encode_utf16().map(|u| Str::from(String::from_utf16_lossy(&[u]))).collect());
+    }
+    if t.len() + p.len() > u32::MAX as usize {
+        return Strs::of(t.split(p).map(|x| t.part(x)).collect());
+    }
+    let mut pos = vec![0u32];
+    if let [x] = p.as_bytes() {
+        let mut i = find_byte(t.as_bytes(), 0, *x);
+        while i < t.len() {
+            pos.push(i as u32 + 1);
+            i = find_byte(t.as_bytes(), i + 1, *x);
+        }
+    } else {
+        pos.extend(t.match_indices(p).map(|(i, _)| (i + p.len()) as u32));
+    }
+    pos.push((t.len() + p.len()) as u32);
+    Strs::P(Rc::new(Parts { t: t.clone(), gap: p.len(), pos }))
+}
+pub fn chars_(t: &Str) -> Strs {
+    if t.is_ascii() {
+        return Strs::A(t.clone());
+    }
+    let mut pos = Vec::with_capacity(t.chars().count() + 1);
+    pos.extend(t.char_indices().map(|(i, _)| i as u32));
+    pos.push(t.len() as u32);
+    Strs::P(Rc::new(Parts { t: t.clone(), gap: 0, pos }))
 }
