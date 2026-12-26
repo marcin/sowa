@@ -15,17 +15,17 @@ Dzięki temu da się porównać szybkość samego języka, bo oba programy robi�
 Potrzebny jest Rust (cargo), a do animacji i do `--bun` także [Bun](https://bun.sh). Z katalogu głównego repozytorium:
 
 ```sh
-cargo build --manifest-path compiler/Cargo.toml
-compiler/target/debug/sowa check examples/ttfx_decrypt
-compiler/target/debug/sowa test examples/ttfx_decrypt
-compiler/target/debug/sowa test --bun examples/ttfx_decrypt
+cargo build --release --manifest-path compiler/Cargo.toml
+compiler/target/release/sowa check examples/ttfx_decrypt
+compiler/target/release/sowa test examples/ttfx_decrypt
+compiler/target/release/sowa test --bun examples/ttfx_decrypt
 ```
 
 Animacja w terminalu:
 
 ```sh
 printf 'Witaj w Sowie\nttfx decrypt\n' \
-  | SEED=1 compiler/target/debug/sowa run examples/ttfx_decrypt \
+  | SEED=1 compiler/target/release/sowa run examples/ttfx_decrypt \
   | bun examples/ttfx_decrypt/play.js
 ```
 

@@ -42,7 +42,7 @@ pub fn find_root(start: &Path) -> Option<PathBuf> {
     }
 }
 
-fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
+pub fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
     entries.sort();
@@ -59,16 +59,24 @@ fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
 }
 
+fn setting(doc: &toml::Doc, k: &str, def: &str) -> String {
+    doc.get("project")
+        .and_then(|es| es.iter().find(|e| e.key == k))
+        .and_then(|e| if let toml::Value::Str(s) = &e.value { Some(s.clone()) } else { None })
+        .unwrap_or_else(|| def.to_string())
+}
+
+// Katalogi projektu z rozszerzeniami plików, które z nich czyta load. Przy błędzie w sowa.toml domyślne.
+pub fn dirs(root: &Path) -> Vec<(PathBuf, &'static str)> {
+    let doc = fs::read_to_string(root.join("sowa.toml")).ok().and_then(|s| toml::parse(&s).ok()).unwrap_or_default();
+    [("src", "sowa"), ("impl", "sowa"), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec()
+}
+
 pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
     let mut diags = vec![];
     let toml_src = fs::read_to_string(root.join("sowa.toml")).map_err(|e| vec![Diag::new("sowa.toml", 0, e.to_string())])?;
     let doc = toml::parse(&toml_src).map_err(|(l, m)| vec![Diag::new("sowa.toml", l, m)])?;
-    let get = |k: &str, def: &str| -> String {
-        doc.get("project")
-            .and_then(|es| es.iter().find(|e| e.key == k))
-            .and_then(|e| if let toml::Value::Str(s) = &e.value { Some(s.clone()) } else { None })
-            .unwrap_or_else(|| def.to_string())
-    };
+    let get = |k: &str, def: &str| setting(&doc, k, def);
     let name = get("name", "app");
     let src_dir = get("src", "src");
     let impl_dir = get("impl", "impl");

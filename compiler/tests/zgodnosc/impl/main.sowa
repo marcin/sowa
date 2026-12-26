@@ -1,0 +1,268 @@
+fn main(terminal: Terminal, db: Db, clock: Clock, http: Http)
+  input = trim(terminal.read())
+  n = parse_int(input) as Int or 0
+  terminal.write(texts(input, n) + "\n")
+  terminal.write(join(nested(n).map(x => to_string(x)), ",") + "\n")
+  terminal.write(to_json(walk(insert(insert(insert(Leaf, n), 1), 50))) + "\n")
+  terminal.write(to_json(change(sample(), input)) + "\n")
+  terminal.write(to_json(store("k", n, db)) + to_string(rollback(2, db)) + to_string(len(when(clock))) + "\n")
+  match ask(input, http)
+    Answer a => terminal.write(a.text + "\n")
+    Fault => terminal.write("brak\n")
+  if n > 100
+    terminal.exit(3)
+  terminal.write(to_string(ints(n, n - 5)) + "\n")
+  terminal.write("koniec\n")
+
+// Prywatna: zamówienie do wydruku.
+fn sample() -> Order
+  return Order(note: "", total: 12.50, code: "AB-1", items: [Item(name: "a", price: 12.5, count: 1, color: Green)])
+
+fn ints(a: Int, b: Int) -> Int
+  q = a / b
+  return q * b + a % b - a + q + (b - b) * 2 + a - a + (a - a) + a / b - a / b + a * 0 + (a + b) - b - a + (a - q) * (b % 1) + a * (1 - 1) + a / b * 0 + a % 1 + (if_one(b) * a)
+
+fn if_one(b: Int) -> Int
+  if b == 1
+    return 1
+  return 0
+
+fn money(a: Money, b: Money) -> Money
+  return round(a / b, 2) + a * b - a - b - 0 * a - 24 - (0 - 0) + 3
+
+fn compare(a: Money, b: Int) -> String
+  if a > b
+    return to_string(a) + ">" + to_string(b)
+  else if a == b
+    return to_string(a) + "=" + to_string(b)
+  else
+    return to_string(a) + "<" + to_string(b)
+
+fn logic(a: Int, b: Int) -> Bool
+  return (a < b || a > b) && (a == b) == false && (a != b || 1 / (a - b) == 0)
+
+fn texts(name: String, n: Int) -> String
+  same = name == name && contains(name, "l")
+  start = name + "/" + to_string(n) + "/" + lower(name) + "/" + upper(name) + "/" + pad_left(name, 4, "0")
+  return start + "/" + join(split("x y", " "), "-") + "/" + to_string(same)
+
+fn nested(n: Int) -> List<Int>
+  var out = []
+  var i = 0
+  while i < n
+    var s = 0
+    var j = 0
+    while j <= i
+      s = s + j
+      j = j + 1
+    out = out + [s]
+    i = i + 1
+  return out
+
+fn shadows(n: Int) -> List<Int>
+  var out = [n]
+  for x in [1, 2]
+    y = x + n
+    if x == 1
+      z = y
+      out = out + [z]
+    else
+      z = y * 2
+      out = out + [z]
+  y = out
+  var s = 0
+  for x in y
+    s = s + x
+  return out + [s - 4]
+
+fn captured(xs: List<Int>, k: Int) -> List<List<Int>>
+  var add = k
+  a = xs.map(x => x + add)
+  add = add - 1
+  b = xs.filter(x => x > add).map(x =>
+    var y = x
+    while y < add * 3
+      y = y + 1
+    return y + add - add
+  )
+  return [a, b.map(y => y - 1)]
+
+fn twice(xs: List<Int>) -> List<Int>
+  ys = xs + xs
+  zs = ys + [9]
+  return zs + ys.filter(y => false) + xs
+
+fn colors(c: Color, n: Int) -> String
+  match c, to_string(n)
+    Red, "1" => return "red one"
+    _, "1" => return "one"
+    Blue, k => return "blue " + k
+    _ => return "other"
+
+fn parts(xs: List<String>) -> String
+  match xs
+    [] => return "empty"
+    [a] => return a + "!"
+    ["a", b] => return "a then " + b
+    [a, b] =>
+      glue = ":"
+      return a + glue + b
+    _ => return "many " + to_string(len(xs))
+
+fn area(s: Shape) -> Int
+  match s
+    Dot => return 0
+    Circle c => return 3 * c.radius * c.radius
+    Box b => return b.size * b.size
+    Many m =>
+      var sum = 0
+      for i in m.items
+        sum = sum + i
+      return sum
+
+fn insert(t: Tree, x: Int) -> Tree
+  match t
+    Leaf => return Node(left: Leaf, value: x, right: Leaf)
+    Node n =>
+      if x < n.value
+        return n with left: insert(n.left, x)
+      return n with right: insert(n.right, x)
+
+fn walk(t: Tree) -> List<Int>
+  match t
+    Leaf => return []
+    Node n => return walk(n.left) + [n.value] + walk(n.right)
+
+fn fault(n: Int) -> Small | Fault
+  if n <= 0
+    return TooSmall
+  if n == 13
+    return n
+  return n as Small or return TooBig(limit: 9)
+
+fn chain(n: Int) -> Int | Fault
+  x = try fault(n)
+  return x * 2
+
+fn chain_all(xs: List<Int>) -> List<Int> | Fault
+  var out = []
+  for x in xs
+    out = out + [try chain(x)]
+  return out
+
+fn fallback(text: String) -> Int
+  return parse_int(text) as Int or -1
+
+fn code(text: String) -> Code | Fault
+  c = text as Code or return NoCode
+  return c
+
+fn make(items: List<Item>, note: String) -> Order | Fault
+  some = items as List<Item>(len(α) > 0) or return NoCode
+  return Order(code: "AB-7", items: some, total: sum(some.map(i => i.price * i.count)), note: note)
+
+fn change(o: Order, note: String) -> Order(α.note == note && α.code == o.code)
+  return o with note: note
+
+fn sorted(items: List<Item>) -> List<String>
+  return sort_by(items, i => i.price).map(i => i.name)
+
+fn unique(xs: List<Int>) -> List<Int>
+  return distinct(xs)
+
+fn pick(xs: List<Int>, i: Int) -> Int
+  return at(xs, i)
+
+fn grid(w: Int, h: Int) -> List<List<Int>>
+  return nested_range(h).map(y => nested_range(w).map(x => y * 10 + x))
+
+fn nested_range(n: Int) -> List<Int>
+  var out = []
+  while len(out) < n
+    out = out + [len(out)]
+  return out
+
+fn json(o: Answer) -> String
+  return to_json(o)
+
+fn parse(text: String) -> Answer | Fault
+  return text as Answer or return NoCode
+
+fn page(name: String, xs: List<Int>) -> Html
+  rows = xs.map(x => html"<li>{x}</li>")
+  return html"<h1 title={name}>{name}</h1><ul>{rows}</ul>"
+
+fn only_positive(n: Int(α > 0)) -> Int(α > 1)
+  return n + 1
+
+fn wrong_result(n: Int) -> Int(α > 10)
+  return n
+
+fn even(n: Int) -> Bool
+  if n == 0
+    return true
+  return odd(n - 1)
+
+fn odd(n: Int) -> Bool
+  if n == 0
+    return false
+  return even(n - 1)
+
+fn store(k: String, v: Int, db: Db) -> List<Int>
+  db.save("t", key: k, value: v)
+  db.save("t", key: k + "2", value: v + 1)
+  return db.all<Int>("t")
+
+fn rollback(d: Int, db: Db) -> Int
+  db.save("t", key: "a", value: 1)
+  match db.transaction(tx =>
+    tx.save("t", key: "a", value: 2)
+    part = 10 / d
+    return part
+  )
+    Int n => return n
+    DbError => return db.get<Int>("t", key: "a") as Int or 0
+
+fn when(clock: Clock) -> String
+  d = clock.today()
+  return to_string(d) + " " + to_string(d.year)
+
+fn ask(path: String, http: Http) -> Answer | Fault
+  match http.post(path, "x")
+    HttpResponse r =>
+      if r.status != 200
+        return TooBig(limit: r.status)
+      return r.body as Answer or return NoCode
+    HttpError => return NoCode
+
+// Kolejność liczenia i ponowne użycie zmiennych, które kod mógłby przenieść zamiast skopiować.
+fn order_of(xs: List<Int>) -> List<Int>
+  var out = xs
+  out = out + [len(out)] + [len(out)]
+  copy = out
+  out = out + copy + [len(out)]
+  f = out.map(x => x + len(out))
+  return [len(f), len(copy)] + f + copy.reverse()
+
+fn early(xs: List<Int>, stop: Int) -> String
+  var seen = ""
+  for x in xs
+    for y in xs
+      if x * y == stop
+        return seen + "=" + to_string(x) + "," + to_string(y)
+      seen = seen + to_string(x * y) + ";"
+  return seen
+
+fn lambda_exit(xs: List<Int>) -> List<Int> | Fault
+  ys = xs.map(x =>
+    if x > 5
+      return 0
+    return x
+  )
+  small = ys.filter(y => y > 0) as List<Small> or return NoCode
+  return small.map(s => s + 1)
+
+fn swap(o: Order) -> List<Order>
+  first = o with note: o.note + "1"
+  second = first with note: first.note + "2", total: first.total + 1
+  return [second, first, o]

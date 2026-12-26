@@ -2,25 +2,62 @@
 
 Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inne drogi. Wszystkie pomiary zrobiono na macOS (Apple Silicon) na przykładach [fakturownia_web](../examples/fakturownia_web/) i [ttfx_decrypt](../examples/ttfx_decrypt/).
 
-## Dwie drogi dziś
+## Trzy drogi dziś
 
 ```
-.sowa ─ lexer → parser → check ─┬─ codegen_rs.rs → .sowa/app_rs.rs → rustc (LLVM) → .sowa/app_rs
+.sowa ─ lexer → parser → check ─┬─ vm.rs         → domknięcia w pamięci, od razu działa
+                                ├─ codegen_rs.rs → .sowa/app_rs.rs → rustc (LLVM) → .sowa/app_rs
                                 └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
 ```
 
-| | Rust (domyślnie) | JS dla Buna (testowo) |
-|---|---|---|
-| polecenie | `sowa build`, `run`, `test` | to samo z `--bun` |
-| kompilacja | generowanie Rusta i rustc: 3–6 s | tylko generowanie JS, ok. 10 ms |
-| program | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | wolny: ttfx_decrypt 2,48 s, 406 MB |
-| do czego | praca, wydanie, pomiary | szybka pętla testów i porównanie; na razie bez nowych funkcji |
+| | bez rustc (w pracy) | Rust (wydanie) | JS dla Buna (testowo) |
+|---|---|---|---|
+| polecenie | `sowa test`, `run` | `sowa build`, `test --release`, `run --release` | to samo z `--bun` |
+| kompilacja | w pamięci, milisekundy | generowanie Rusta i rustc: testy 0,8–1,9 s, program 3–6 s | tylko generowanie JS, ok. 10 ms |
+| program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | wolny: ttfx_decrypt 2,48 s, 406 MB |
+| do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | porównanie; na razie bez nowych funkcji |
 
-Obie drogi dają to samo: te same wyniki testów, te same komunikaty i te same wylosowane przypadki property. W ttfx_decrypt wyjście z obu dróg jest identyczne z ttfx bajt w bajt.
+Wszystkie drogi dają to samo: te same wyniki testów, te same komunikaty i te same wylosowane przypadki property. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
 
-Rust jest kompilowany z `rustc -O -C codegen-units=1`, a z opcją `--panic-abort` dochodzi `-C panic=abort`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [porownanie.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/porownanie.md#skąd-wynik).
+Bez rustc program działa na runtime wkompilowanym w `sowa`. Przez rustc jest kompilowany razem z runtime z `-O -C codegen-units=1`, a w `sowa test --release` runtime jest osobną biblioteką, skompilowaną raz. Z opcją `--panic-abort` dochodzi `-C panic=abort`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [porownanie.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/porownanie.md#skąd-wynik).
 
 ## Pętla „zmiana → test”
+
+Dziś (Apple M3 Ultra, 2026-12-26, całe polecenie `sowa`, mediana):
+
+| Polecenie | fakturownia_web | invoices | ttfx_decrypt | ttfx_decrypt_fast |
+|---|---|---|---|---|
+| `sowa test` | **0,010 s** | **0,007 s** | **0,004 s** | **0,004 s** |
+| `sowa test --release` | 1,92 s | 1,02 s | 0,79 s | 0,90 s |
+| `sowa test --mutate`, wszystkie mutanty | 0,06 s | 0,04 s | 2,1 s | 2,1 s |
+
+W ttfx_decrypt i ttfx_decrypt_fast mutacje trwają 2 s, bo kilka mutantów wpada w pętlę bez końca i czeka na limit czasu.
+
+**Porównanie z Rustem i Blood.** Ten sam wygenerowany program w trzech językach: N razy rekord, trzy funkcje i test. Po zmianie jednej funkcji mierzony jest czas całego polecenia (mediana z 7 dla N = 100 i z 5 dla N = 1000; rustc 1.100, [Blood](https://github.com/anomalyco/blood) 0.0.23, każdy w domyślnym trybie do pracy, z własnym cache):
+
+| Polecenie | N = 100, od zera | N = 100, po zmianie | N = 1000, od zera | N = 1000, po zmianie |
+|---|---|---|---|---|
+| `sowa test` | 0,01 s | **0,01 s** | 0,06 s | **0,06 s** |
+| `blood test` | 1,31 s | 0,33 s | 3,18 s | 0,59 s |
+| `cargo test --lib` | 0,48 s | 0,35 s | 1,53 s | 0,92 s |
+| `sowa check` | 0,01 s | 0,02 s | 0,04 s | 0,05 s |
+| `blood check` | 0,12 s | 0,08 s | 0,35 s | 0,22 s |
+| `cargo check` | 0,08 s | 0,06 s | 0,37 s | 0,18 s |
+
+Porównanie dotyczy czasu do wyniku, a nie szybkości programu: Rust i Blood dają tu kod maszynowy, a `sowa test` nie. Testy były krótkie. Przy długich obliczeniach przewaga maleje, a potem lepsze jest `--release`. To też prosty kod: bez generyków, makr i bibliotek, na których rustc traci najwięcej czasu.
+
+Sowa nie ma cache między uruchomieniami: za każdym razem czyta i sprawdza cały projekt. Projekt z 91 tys. linii (200 kopii `compiler/tests/zgodnosc`, 19 600 testów) daje wynik w 0,8 s, z czego samo sprawdzenie to ok. 0,3 s.
+
+**Ile kosztuje brak rustc** (małe programy obciążające jedną rzecz, bez czasu kompilacji przez rustc):
+
+| Program | `sowa run` | przez rustc `-O` | przez rustc bez optymalizacji |
+|---|---|---|---|
+| fib(40), same wywołania | 2,00 s | 0,52 s | 4,8 s |
+| collatz, pętla na `Int` | 5,14 s | 0,60 s | 9,1 s |
+| listy: `+ [x]`, `map`, `filter`, suma | 1,44 s | 0,15 s | 2,3 s |
+| drzewa: rekurencyjna unia | 0,79 s | 0,74 s | 1,5 s |
+
+### Starsze pomiary
 
 Tabela podaje czas od wpisania polecenia do wyniku, po zmianie w kodzie. Pomiar objął całe polecenie `sowa` (kompilator zbudowany z `--release`), z medianą z 3 uruchomień.
 
@@ -28,21 +65,30 @@ Tabela podaje czas od wpisania polecenia do wyniku, po zmianie w kodzie. Pomiar 
 |---|---|---|
 | `sowa check` | 0,01 s | 0,00 s |
 | `sowa test --bun` | 0,08 s | 0,02 s |
-| `sowa test`, rustc 1.98 (obecnie) | 6,4 s | 3,3 s |
+| `sowa test`, rustc 1.98 (dawniej, wszystko razem) | 6,4 s | 3,3 s |
 | `sowa test`, nocny rustc, LLVM z `codegen-units=16` | 4,8 s | 2,4 s |
 | `sowa test`, nocny rustc, Cranelift | 1,35 s | 0,88 s |
 | `sowa test`, nocny rustc, Cranelift z `codegen-units=16` | 1,25 s | 0,80 s |
 | `sowa test` bez zmian w kodzie (kompilacja pominięta) | 0,04 s | 0,01 s |
 
-Domyślny jest Rust, bo tylko on daje szybki program i to on dostaje nowe funkcje. Pętla „zmiana → test” trwa w nim jednak 3–6 s zamiast 0,08 s w Bunie. Skracają ją Cranelift i `codegen-units=16` (niżej), a gdy liczy się każda sekunda, `--bun` nadal działa. Przy długich testach Rust wygrywa także w pętli. Przy 10 000 przypadków na property w fakturownia_web Bun potrzebował 3,48 s, a Rust 1,97 s bez kompilacji. Ten pomiar zrobiono jeszcze przed typami w kompilacji, gdy każda wartość w Ruście była dynamicznym `V`, a nowego nie było.
+Potem runtime stał się w testach osobną biblioteką, a program testów kompilował się bez optymalizacji. Ten pomiar zrobiono na stabilnym rustc 1.100 (Apple M3 Ultra, 2026-12-26, mediana z 3), więc tych liczb nie należy porównywać z tabelą wyżej:
+
+| Polecenie | fakturownia_web | invoices | ttfx_decrypt | ttfx_decrypt_fast |
+|---|---|---|---|---|
+| `sowa test`, wszystko razem przez rustc | 5,10 s | 2,89 s | 3,00 s | 3,21 s |
+| `sowa test`, osobny runtime, bez optymalizacji | 0,67 s | 0,50 s | 0,40 s | 0,44 s |
+
+Pierwsze `sowa test --release` w projekcie trwa ok. 2 s dłużej, bo kompiluje runtime.
+
+Wydanie idzie przez Rusta, bo tylko on daje szybki program. Przy długich testach Rust wygrywał z Bunem także w pętli. Przy 10 000 przypadków na property w fakturownia_web Bun potrzebował 3,48 s, a Rust 1,97 s bez kompilacji. Ten pomiar zrobiono jeszcze przed typami w kompilacji, gdy każda wartość w Ruście była dynamicznym `V`, a nowego nie było.
 
 ## Ustawienia rustc i Cranelift
 
-Ten sam wygenerowany kod skompilowano sam rustc (nocny 1.101, 2026-09-26) z różnymi ustawieniami. Czas kompilacji to mediana z 3 uruchomień, a czas programu to mediana z 11 uruchomień. Wyjście ttfx_decrypt było identyczne z ttfx we wszystkich 18 przypadkach i przy każdym ustawieniu. Testy fakturownia_web przechodziły 33 z 33.
+Pomiar sprzed osobnego runtime: program i runtime w jednym pliku. Ten sam wygenerowany kod skompilowano sam rustc (nocny 1.101, 2026-09-26) z różnymi ustawieniami. Czas kompilacji to mediana z 3 uruchomień, a czas programu to mediana z 11 uruchomień. Wyjście ttfx_decrypt było identyczne z ttfx we wszystkich 18 przypadkach i przy każdym ustawieniu. Testy fakturownia_web przechodziły 33 z 33.
 
 | Ustawienie | Kompilacja ttfx_decrypt | Kompilacja fakturownia_web (testy) | ttfx_decrypt, 60 wierszy | ttfx_decrypt, 180 wierszy | Testy fakturownia_web | Plik ttfx_decrypt |
 |---|---|---|---|---|---|---|
-| LLVM `-O`, `codegen-units=1` (obecnie) | 2,28 s | 5,63 s | 51 ms | 223 ms | 25 ms | 740 KB |
+| LLVM `-O`, `codegen-units=1` (obecnie w `build` i `run --release`) | 2,28 s | 5,63 s | 51 ms | 223 ms | 25 ms | 740 KB |
 | LLVM `-O`, `codegen-units=16` | 1,97 s | 4,64 s | 52 ms | 228 ms | – | 800 KB |
 | LLVM `-C opt-level=1` | 1,69 s | 3,81 s | 60 ms | 271 ms | – | 842 KB |
 | LLVM `-C opt-level=0` | 0,51 s | 0,84 s | 455 ms | 2,45 s | 43 ms | 1664 KB |
@@ -54,7 +100,7 @@ Punkty odniesienia: ttfx liczy 60 wierszy w 56 ms, a 180 wierszy w 218 ms. Sowa 
 Wnioski:
 
 - **Cranelift z `-O`** kompiluje 3,5–5,5 razy szybciej niż LLVM z `-O`. Program jest ok. 5 razy wolniejszy niż z LLVM, ale nadal ok. 10 razy szybszy niż w Bunie. Pętla w fakturownia_web spada z 6,4 s do 1,3 s.
-- **Bez optymalizacji Cranelift nie pomaga.** LLVM `-O0` kompiluje prawie tak samo szybko jak Cranelift `-O0`. Przy `-O0` czas zajmuje front rustc, czyli sprawdzanie typów i borrow checker, a nie generowanie kodu. Ten front zostaje przy każdym ustawieniu, więc pętla przez Rusta nie zejdzie poniżej ok. 0,5–0,8 s.
+- **Bez optymalizacji Cranelift nie pomaga.** LLVM `-O0` kompiluje prawie tak samo szybko jak Cranelift `-O0`. Przy `-O0` czas zajmuje front rustc, czyli sprawdzanie typów i borrow checker, a nie generowanie kodu. Ten front zostaje przy każdym ustawieniu, więc przy jednym pliku pętla nie zejdzie poniżej ok. 0,5–0,8 s. Osobny runtime obniża tę granicę, bo front sprawdza wtedy tylko wygenerowany kod.
 - **`codegen-units=1`** wydłuża kompilację o 15–20%, a przyspiesza program o 1–2%. Przy wydaniu to się opłaca, przy testach nie.
 - **Wada Cranelift:** działa tylko z nocnym rustc i komponentem `rustc-codegen-cranelift-preview`. Stabilny Rust z Homebrew go nie ma.
 
@@ -77,10 +123,11 @@ Tych dróg nie mierzono. Oceny pochodzą z opisów samych projektów.
 
 Poniższe zmiany dotyczą kompilatora, a nie języka:
 
-1. **`sowa test` z `codegen-units=16`.** Kompilacja jest o 15–20% krótsza, a test nie odczuje 1–2% wolniejszego programu. `build` i `run` zostają z `codegen-units=1`.
-2. **Cranelift w `sowa test`, gdy jest dostępny.** Na przykład opcja `--fast` albo automatyczne sprawdzenie, czy rustc ma komponent Cranelift. Pętla spada do ok. 1 s. Bez nocnego rustc wszystko działa jak dziś.
+1. **`sowa test` bez `codegen-units=1`.** Zrobione razem z osobnym runtime. `build` zostaje z `codegen-units=1`.
+2. **Cranelift w `sowa test`.** Nieaktualne: `sowa test` działa bez rustc. Powód jest w [przemyslenia.md](przemyslenia.md).
 3. **Pomiar WebAssembly.** Najmniejszy nakład, bo obecny kod w Ruście prawdopodobnie skompiluje się do `wasm32-wasip1` prawie bez zmian. Pomiar pokaże, ile kosztuje piaskownica.
-4. **Backend C na później.** Jeśli ma powstać jedna droga zamiast Buna i Rusta, najmocniejszym kandydatem jest C z tcc w pracy i clang na wydanie. To największa z tych zmian, więc najpierw warto zrobić punkty 2 i 3.
+4. **Backend C na później.** Mniej potrzebny, odkąd w pracy nie ma rustc. Zostaje jako droga do szybszego wydania (clang zamiast rustc).
+5. **Usunięcie `--bun`.** Jego zaletą była szybka pętla testów. Teraz `sowa test` jest szybszy i nie potrzebuje Buna, a drugi backend trzeba utrzymywać.
 
 ## Jak powtórzyć
 
@@ -98,7 +145,7 @@ printf '#!/bin/sh\nRUSTUP_HOME=%s/home exec %s/cargo/bin/rustc "$@" -Zcodegen-ba
 chmod +x $D/rustc-cl
 
 rm -f examples/fakturownia_web/.sowa/test_rs
-time SOWA_RUSTC=$D/rustc-cl compiler/target/release/sowa test examples/fakturownia_web
+time SOWA_RUSTC=$D/rustc-cl compiler/target/release/sowa test --release examples/fakturownia_web
 ```
 
 Przy kilku flagach `-C` rustc bierze ostatnią. Nakładka może więc nadpisać ustawienia Sowy, np. dopisać `-C codegen-units=16`.

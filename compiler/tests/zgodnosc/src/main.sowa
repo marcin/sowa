@@ -1,0 +1,206 @@
+type Small = Int(α > 0 && α < 10)
+type Big = Int(α >= 100)
+type Num = Small | Big
+type Name = String(len(trim(α)) > 0)
+type Code = String(matches(α, "^[A-Z]{2}-[0-9]+$"))
+type Price = Money(α > 0)
+type Color = Red | Green | Blue
+type Shape = Dot | Circle(radius: Int) | Box(size: Num, name: String) | Many(items: List<Num>)
+type Tree = Leaf | Node(left: Tree, value: Int, right: Tree)
+type Fault = TooSmall | TooBig(limit: Int) | NoCode
+
+type Item
+  name: Name
+  price: Price
+  count: Int(α >= 0)
+  color: Color
+
+type Order
+  code: Code
+  items: List<Item>(len(α) > 0)
+  total: Money
+  note: String
+
+type Answer
+  id: Int
+  text: String
+
+fn main(terminal: Terminal, db: Db, clock: Clock, http: Http)
+
+fn ints(a: Int, b: Int) -> Int
+  example ints(7, 2) == 3
+  example ints(0 - 7, 2) == 0
+  example ints(7, 0) == 0
+  example ints(9223372036854775807, 1) == 0
+  property ints(a, 1) == a + a
+
+fn money(a: Money, b: Money) -> Money
+  example money(10, 4) == 6.5
+  example money(0.1, 0.2) == 0
+  example money(1, 0) == 1
+
+fn compare(a: Money, b: Int) -> String
+  example compare(1.5, 1) == "1.5>1"
+  example compare(1, 1) == "1=1"
+  example compare(0.5, 1) == "?"
+
+fn logic(a: Int, b: Int) -> Bool
+  example logic(0, 5) == true
+  example logic(5, 5) == false
+  property logic(a, b) == logic(b, a)
+
+fn texts(name: String, n: Int) -> String
+  example texts("Ala", 3) == "Ala/3/ala/ALA/0Ala/x-y/true"
+  example texts("żółw", 0) == ""
+
+fn nested(n: Int) -> List<Int>
+  example nested(4) == [0, 1, 3, 6]
+  example nested(0) == []
+
+fn shadows(n: Int) -> List<Int>
+  example shadows(3) == [3, 4, 10, 13]
+
+fn captured(xs: List<Int>, k: Int) -> List<List<Int>>
+  example captured([1, 2, 3], 2) == [[3, 4, 5], [2, 4]]
+  example captured([], 2) == [[], []]
+
+fn twice(xs: List<Int>) -> List<Int>
+  example twice([1, 2]) == [1, 2, 1, 2, 9, 1, 2]
+  property len(twice(xs)) == len(xs) * 3 + 1
+
+fn colors(c: Color, n: Int) -> String
+  example colors(Red, 1) == "red one"
+  example colors(Green, 1) == "one"
+  example colors(Blue, 2) == "blue 2"
+  example colors(Green, 5) == "other"
+
+fn parts(xs: List<String>) -> String
+  example parts([]) == "empty"
+  example parts(["a"]) == "a!"
+  example parts(["a", "b"]) == "a then b"
+  example parts(["x", "b"]) == "x:b"
+  example parts(["1", "2", "3"]) == "many 3"
+
+fn area(s: Shape) -> Int
+  example area(Dot) == 0
+  example area(Circle(radius: 3)) == 27
+  example area(Box(size: 5, name: "b")) == 25
+  example area(Many(items: [1, 200])) == 201
+  example area(Many(items: [1, 20])) == 21
+  example area(Box(size: 50, name: "b")) == 0
+
+fn insert(t: Tree, x: Int) -> Tree
+
+fn walk(t: Tree) -> List<Int>
+  example walk(insert(insert(insert(Leaf, 2), 1), 3)) == [1, 2, 3]
+  example walk(insert(insert(Leaf, 2), 2)) == [2, 2]
+
+fn fault(n: Int) -> Small | Fault
+  example fault(5) == 5
+  example fault(0) == TooSmall
+  example fault(50) == TooBig(limit: 9)
+  example fault(13) == 1
+
+fn chain(n: Int) -> Int | Fault
+  example chain(4) == 8
+  example chain(0) == TooSmall
+  example chain(70) == TooBig(limit: 9)
+
+fn chain_all(xs: List<Int>) -> List<Int> | Fault
+  example chain_all([1, 2]) == [2, 4]
+  example chain_all([1, 0, 99]) == TooSmall
+  example chain_all([1, 99, 0]) == TooBig(limit: 9)
+
+fn fallback(text: String) -> Int
+  example fallback("12") == 12
+  example fallback("x") == -1
+  example fallback("") == -1
+
+fn code(text: String) -> Code | Fault
+  example code("AB-12") == "AB-12"
+  example code("ab-12") == NoCode
+
+fn make(items: List<Item>, note: String) -> Order | Fault
+  example make([Item(name: "a", price: 2.5, count: 2, color: Red)], "n").total == 5
+  example make([], "n") == NoCode
+  example make([Item(name: " ", price: 2.5, count: 2, color: Red)], "n") == NoCode
+  example make([Item(name: "a", price: 0, count: 2, color: Red)], "n") == NoCode
+  example make([Item(name: "a", price: 1, count: -1, color: Red)], "n") == NoCode
+
+fn change(o: Order, note: String) -> Order(α.note == note && α.code == o.code)
+  property change(o, "x").note == "x"
+  property change(o, "x").total == 0
+
+fn sorted(items: List<Item>) -> List<String>
+  example sorted([Item(name: "b", price: 3, count: 1, color: Red), Item(name: "a", price: 1, count: 2, color: Blue)]) == ["a", "b"]
+  property len(sorted(items)) == len(items)
+
+fn unique(xs: List<Int>) -> List<Int>
+  example unique([3, 1, 3, 2, 1]) == [3, 1, 2]
+  example unique([]) == [1]
+
+fn pick(xs: List<Int>, i: Int) -> Int
+  example pick([5, 6], 1) == 6
+  example pick([5, 6], 2) == 0
+  example pick([5, 6], -1) == 0
+
+fn grid(w: Int, h: Int) -> List<List<Int>>
+  example grid(2, 2) == [[0, 1], [10, 11]]
+
+fn json(o: Answer) -> String
+  example json(Answer(id: 1, text: "ą\"\n")) == ""
+  property to_json(o) == json(o)
+
+fn parse(text: String) -> Answer | Fault
+  example parse("{\"id\": 3, \"text\": \"t\"}") == Answer(id: 3, text: "t")
+  example parse("{\"id\": \"3\"}") == NoCode
+  example parse("[") == NoCode
+
+fn page(name: String, xs: List<Int>) -> Html
+  example page("<b>&", [1, 2]) == html"x"
+
+fn only_positive(n: Int(α > 0)) -> Int(α > 1)
+  example only_positive(2) == 3
+  example only_positive(0) == 1
+
+fn wrong_result(n: Int) -> Int(α > 10)
+  example wrong_result(3) == 3
+  example wrong_result(30) == 30
+  property wrong_result(n) > 10
+
+fn even(n: Int) -> Bool
+  example even(10) == true
+  example even(7) == true
+
+fn odd(n: Int) -> Bool
+
+fn store(k: String, v: Int, db: Db) -> List<Int>
+  example store("a", 1, db) == [1, 2]
+
+fn rollback(d: Int, db: Db) -> Int
+  example rollback(2, db) == 5
+  example rollback(0, db) == 1
+
+fn when(clock: Clock) -> String
+  example when(clock) == "2026-09-27 2026"
+
+fn ask(path: String, http: Http) -> Answer | Fault
+  example ask("/ok", http) == Answer(id: 7, text: "/ok")
+  example ask("/bad", http) == NoCode
+  example ask("/none", http) == TooBig(limit: 404)
+
+fn order_of(xs: List<Int>) -> List<Int>
+  example order_of([7]) == [7, 3, 10, 4, 4, 10, 4, 4, 6, 1, 1, 7]
+  property len(order_of(xs)) == len(xs) * 3 + 9
+
+fn early(xs: List<Int>, stop: Int) -> String
+  example early([1, 2, 3], 6) == "1;2;3;2;4;=2,3"
+  example early([1, 2], 9) == "1;2;2;4;"
+
+fn lambda_exit(xs: List<Int>) -> List<Int> | Fault
+  example lambda_exit([1, 9, 5]) == [2, 6]
+  property lambda_exit(xs) == []
+
+fn swap(o: Order) -> List<Order>
+  property at(swap(o), 0).note == o.note + "12"
+  property at(swap(o), 2) == at(swap(o), 1)

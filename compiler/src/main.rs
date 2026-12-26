@@ -1,8 +1,9 @@
 // sowa check [--ci] | build | run [--fake NAZWA] | test [--mutate] | review --base REF [--mutate] | review --approve
-//   [--bun] [--panic-abort] [KATALOG]
+//   [--watch] [--release] [--bun] [--panic-abort] [KATALOG]
 //
-// Kompilator czyta projekt (sowa.toml, src/, impl/, docs/), sprawdza go, tłumaczy program albo
-// testy na Rusta i kompiluje je rustc do pliku wykonywalnego w <projekt>/.sowa/. Z --bun zamiast
+// Kompilator czyta projekt (sowa.toml, src/, impl/, docs/) i sprawdza go. sowa test i sowa run
+// wykonują program od razu w pamięci (vm.rs). sowa build i --release tłumaczą go na Rusta
+// i kompilują rustc do pliku wykonywalnego w <projekt>/.sowa/. Z --bun zamiast
 // tego zapisuje jeden plik JavaScript, który uruchamia Bun. Backend Bun jest tylko do testów
 // i porównań: działa, ale nowe funkcje trafiają najpierw do Rusta.
 
@@ -20,9 +21,13 @@ mod parser;
 mod project;
 mod prove;
 mod review;
+mod runtime;
+mod rust;
 mod sign;
 mod solver;
 mod toml;
+mod vm;
+mod watch;
 
 use ast::Diag;
 use std::path::{Path, PathBuf};
@@ -33,7 +38,7 @@ const USAGE: &str = "użycie: sowa <polecenie> [KATALOG]
 polecenia:
   check                 sprawdza projekt: typy, sygnatury, uprawnienia, dokumentację
   build                 sprawdza i kompiluje program do .sowa/app_rs (z --bun: .sowa/app.js)
-  run [--fake ZASÓB]    buduje i uruchamia program; --fake podmienia zasób na ten z [resources.test]
+  run [--fake ZASÓB]    sprawdza i uruchamia program; --fake podmienia zasób na ten z [resources.test]
   test                  uruchamia przykłady, property i bloki sowa z docs/
   test --mutate         po testach sprawdza, czy wykrywają drobne zmiany w kodzie z impl/
                         (+ na -, < na <=, n na n+1 itd.) i pokazuje zmiany, których nie wykrywają
@@ -51,10 +56,12 @@ check --ci sprawdza też, czy specyfikacja nie zmieniła się od zatwierdzenia P
   podaje zatwierdzony commit ręcznie i porównuje go z katalogiem roboczym. Przy [review] sign = true
   zatwierdzeniem jest najnowszy commit z review --approve z ważnym podpisem osoby z approvers.
 
-Program i testy kompilują się do Rusta (rustc).
---bun kompiluje do JS dla Buna: testy ruszają od razu, bez rustc, ale program jest wolniejszy.
-  To backend testowy, na razie bez nowych funkcji.
---panic-abort przy panice kończy program od razu, bez sprzątania. Program jest ok. 2% szybszy
+--watch przy check, test i run powtarza polecenie po każdej zmianie w plikach projektu; działający
+  program zatrzymuje i uruchamia od nowa.
+--release przy test i run kompiluje najpierw przez rustc, tak jak build. Trwa to dłużej, ale ciężkie
+  obliczenia są potem kilka razy szybsze. Bez --release test i run ruszają od razu, bez rustc.
+--bun kompiluje do JS dla Buna. To backend testowy, na razie bez nowych funkcji.
+--panic-abort (przez rustc) przy panice kończy program od razu, bez sprzątania. Program jest ok. 2% szybszy
   i ok. 10% mniejszy. Przy serwerze panika w jednym żądaniu zatrzymałaby cały serwer.
 
 KATALOG to katalog projektu albo dowolny katalog pod nim (domyślnie bieżący).";
@@ -68,6 +75,7 @@ fn main() -> ExitCode {
     let mut fakes = vec![];
     let mut rust = true;
     let mut panic_abort = false;
+    let mut watch = false;
     let mut dir = None;
     let mut o = Opts::default();
     let mut i = 1;
@@ -92,6 +100,7 @@ fn main() -> ExitCode {
             "--ci" => o.ci = true,
             "--approve" => o.approve = true,
             "--mutate" => o.mutate = true,
+            "--release" => o.release = true,
             "--fake" if i + 1 < args.len() => {
                 fakes.push(args[i + 1].clone());
                 i += 2;
@@ -102,6 +111,7 @@ fn main() -> ExitCode {
             "--rust" => rust = true,
             "--bun" => rust = false,
             "--panic-abort" => panic_abort = true,
+            "--watch" => watch = true,
             a if a.starts_with('-') => {
                 eprintln!("nieznana opcja {}\n\n{}", a, USAGE);
                 return ExitCode::from(2);
@@ -146,9 +156,29 @@ fn main() -> ExitCode {
         eprintln!("--mutate działa z sowa test (bez --bun) i z sowa review --base REF");
         return ExitCode::from(2);
     }
+    if o.release && !((cmd == "test" || cmd == "run") && rust && !o.mutate) {
+        eprintln!("--release działa z sowa test i sowa run (bez --bun i --mutate)");
+        return ExitCode::from(2);
+    }
     if panic_abort && !rust {
         eprintln!("--panic-abort nie działa z --bun");
         return ExitCode::from(2);
+    }
+    // --panic-abort to flaga rustc.
+    o.release |= panic_abort;
+    if watch {
+        if !matches!(cmd.as_str(), "check" | "test" | "run") || o.ci {
+            eprintln!("--watch działa z sowa check (bez --ci), sowa test i sowa run");
+            return ExitCode::from(2);
+        }
+        let rest: Vec<String> = args.into_iter().filter(|a| a != "--watch").collect();
+        let r = project::find_root(&dir)
+            .ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))
+            .and_then(|root| watch::run(&root, &rest));
+        if let Err(msg) = r {
+            eprintln!("{}", msg);
+        }
+        return ExitCode::FAILURE;
     }
     match run(&cmd, &dir, &fakes, rust, panic_abort, &o) {
         Ok(code) => code,
@@ -174,6 +204,7 @@ struct Opts {
     approved_at: Option<String>,
     approve: bool,
     mutate: bool,
+    release: bool,
 }
 
 fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
@@ -188,6 +219,12 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     let env = env::Env::build(&proj.files);
     if cmd == "review" {
         return review(&proj, &env, o);
+    }
+    // Proces potomny testów mutacyjnych: projekt sprawdził już sowa test --mutate.
+    if cmd == "test" && let Some(m) = mutate::current(&proj, &env) {
+        std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
+        let code = vm::run_tests(&proj, &env, &check::resource_names(&proj, "resources.test"), Some(&m));
+        return Ok(ExitCode::from(code.clamp(0, 255) as u8));
     }
     let mut errors: Vec<Diag> = env.diags.iter().map(|d| Diag::new(&d.file, d.line, d.msg.clone())).collect();
     let mut g = codegen::Gen::new(&env);
@@ -236,15 +273,25 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         print!("{}", mutate::text(&r, "  "));
         return Ok(ExitCode::SUCCESS);
     }
+    // W pracy program i testy działają od razu, bez rustc.
+    if rust && cmd != "build" && !o.release {
+        check_fakes(&proj, fakes)?;
+        std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
+        let code = if cmd == "test" {
+            vm::run_tests(&proj, &env, &test_res, None)
+        } else {
+            vm::run_main(&proj, &env, &check::resource_names(&proj, "resources"), fakes)
+        };
+        return Ok(ExitCode::from(code.clamp(0, 255) as u8));
+    }
     if rust {
-        let (name, program) = if cmd == "test" {
-            ("test_rs", codegen_rs::Gen::new(&env).tests_program(&proj, &test_res))
+        let mut g = codegen_rs::Gen::new(&env);
+        let exe = if cmd == "test" {
+            rust::compile_tests(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort)?
         } else {
             check_fakes(&proj, fakes)?;
-            ("app_rs", codegen_rs::Gen::new(&env).main_program(&proj, fakes))
+            rust::compile_app(&out_dir, "app_rs", &g.main_program(&proj, fakes), panic_abort)?
         };
-        let src = format!("{}\n// ---- program ----\n{}", include_str!("runtime.rs"), program);
-        let exe = compile_rust(&out_dir, name, &src, panic_abort)?;
         if cmd == "build" {
             println!("{}: zapisano {}", proj.name, exe.display());
             return Ok(ExitCode::SUCCESS);
@@ -340,37 +387,6 @@ fn check_fakes(proj: &project::Project, fakes: &[String]) -> Result<(), String> 
     }
 }
 
-// Kompiluje źródło Rusta do .sowa/<name>, tylko gdy kod albo flagi się zmieniły. Jedna jednostka
-// kodu (codegen-units=1) daje LLVM cały program naraz. panic=abort usuwa kod rozwijania stosu,
-// bo błędy Sowy idą przez Result, ale panika kończy wtedy cały proces, a nie tylko jeden wątek.
-fn compile_rust(out_dir: &Path, name: &str, src: &str, panic_abort: bool) -> Result<PathBuf, String> {
-    let file = out_dir.join(format!("{}.rs", name));
-    let exe = out_dir.join(name);
-    let mut flags = vec!["--edition=2021", "-O", "-C", "codegen-units=1"];
-    if panic_abort {
-        flags.extend(["-C", "panic=abort"]);
-    }
-    let src = format!("// rustc {}\n{}", flags.join(" "), src);
-    let fresh = exe.is_file() && std::fs::read_to_string(&file).is_ok_and(|old| old == src);
-    if !fresh {
-        std::fs::write(&file, &src).map_err(|e| format!("{}: {}", file.display(), e))?;
-        let rustc = find_tool("SOWA_RUSTC", "rustc", ".cargo/bin/rustc")
-            .ok_or("nie znaleziono rustc: zainstaluj Rusta (https://rustup.rs) albo podaj ścieżkę w SOWA_RUSTC")?;
-        let status = Command::new(&rustc)
-            .args(&flags)
-            .args(["--crate-name", &format!("sowa_{}", name), "-o"])
-            .arg(&exe)
-            .arg(&file)
-            .status()
-            .map_err(|e| format!("{}: {}", rustc.display(), e))?;
-        if !status.success() {
-            let _ = std::fs::remove_file(&exe);
-            return Err(format!("rustc nie skompilował {}", file.display()));
-        }
-    }
-    Ok(exe)
-}
-
 pub fn plural(n: usize, one: &str, few: &str, many: &str) -> String {
     let w = if n == 1 {
         one
@@ -387,7 +403,7 @@ fn find_bun() -> Option<PathBuf> {
 }
 
 // Program ze zmiennej środowiska, potem z PATH, potem z katalogu domowego.
-fn find_tool(var: &str, name: &str, in_home: &str) -> Option<PathBuf> {
+pub fn find_tool(var: &str, name: &str, in_home: &str) -> Option<PathBuf> {
     if let Ok(p) = std::env::var(var) {
         return Some(PathBuf::from(p));
     }

@@ -223,6 +223,20 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `user&.email` → `match` albo typ bez `nil`
   - `3.days.ago` → `clock.now() - days(3)`
 
+- **Szybkość kompilatora i programu (2026-12-26).** Runtime w testach to osobna biblioteka, a kod testów kompiluje się bez optymalizacji ([kompilacja.md](kompilacja.md#pętla-zmiana--test)). Odrzucone:
+  - osobny runtime także w `build` i `run`: tam liczy się szybkość programu, więc LLVM ma widzieć całość naraz,
+  - testy bez optymalizacji na zwykłym stosie: rekurencja mieści się ok. 9 razy płycej, więc test mógłby paść tam, gdzie program działa. Testy dostały wątek z 80 MB stosu,
+  - mutacje bez optymalizacji: ten sam program działa raz na każdego mutanta, więc liczy się czas działania,
+  - błąd w `Box`, żeby `Result` był mniejszy: fib(40) był wolniejszy (0,52 zamiast 0,47 s),
+  - własny generator kodu, jak w [Kovie](https://github.com/kovalang-org/kova): jej optymalizator i generator mają z testami ok. 51 tys. linii, a cały kompilator Sowy z runtime ok. 17 tys.
+- **`sowa test` i `sowa run` bez rustc (2026-12-26).** W pracy liczy się czas od zmiany do wyniku, a `sowa test` przez rustc nawet bez optymalizacji trwał 0,4–0,7 s. Kompilator zamienia program w pamięci na domknięcia Rusta i od razu go wykonuje, na tym samym runtime co gotowy program ([kompilacja.md](kompilacja.md#pętla-zmiana--test)). Wynik i komunikaty są te same, czego pilnuje `cargo test`. `rustc` zostaje w `sowa build` i `--release`. Zastępuje to testy przez rustc bez optymalizacji z punktu wyżej: były wolniejsze i w kompilacji, i w działaniu. Odrzucone:
+  - Cranelift przez nocny rustc: front rustc i tak zajmuje ok. 0,5 s, a stabilny Rust go nie ma,
+  - Cranelift jako biblioteka: szybszy program w pracy, ale kilkadziesiąt zależności i drugi pełny generator kodu, razem z liczeniem referencji i wywołaniami runtime. Można wrócić, gdy szybkość testów zacznie przeszkadzać,
+  - własny kod maszynowy: osobno dla ARM i x86, a na macOS także podpisywanie pamięci wykonywalnej,
+  - kod bajtowy z pętlą `match`: podobna szybkość jak przy domknięciach, a potrzebny jest dodatkowy format i jego dekoder,
+  - Bun jako domyślny w testach: wymaga osobnego programu, a ttfx_decrypt liczył w nim 2,48 s,
+  - osobny proces w tle (demon) i cache między uruchomieniami: cały projekt z 91 tys. linii sprawdza się i testuje w ok. 0,8 s, więc cache dałby mało, a mógłby pokazać stary wynik.
+
 ## Jak to robią inni
 
 | | nazwa wartości | warunki na typach |
@@ -410,7 +424,7 @@ Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
   - `Secret` / `Pii` dla danych wrażliwych: typ opakowujący czy etykieta na polu?
   - zasoby dla bazy: `Db` zawężony do jednej tabeli?
   - czy `impl/` musi powtarzać sygnatury, czy wystarczy sama nazwa funkcji?
-- **Kompilacja:** kiedy własny backend zamiast TypeScriptu? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? Po czym poznać, że język jest dość stabilny, żeby przepisać kompilator na Sowę? Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
+- **Kompilacja:** kiedy własny backend zamiast TypeScriptu? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? Po czym poznać, że język jest dość stabilny, żeby przepisać kompilator na Sowę? Propozycja: zacząć od parsera Sowy w Sowie jako dużego przykładu w `examples/`, bo sprawdzi język bez ryzyka dla kompilatora; potem `sowa check`, na końcu generator kodu. Brakuje do tego słowników i dostępu do plików jako uprawnienia, a kompilator w Sowie trzeba wydawać zbudowany przez `sowa build`, żeby pętla pracy nie zwolniła. Runtime zostaje w Ruście. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
 - **Aplikacja webowa:** luki z [próby](#aplikacja-webowa): `match` na listach i `_`, odczyt formularza i JSON, `html"..."`, `Server`, typy `HttpRequest` i `HttpResponse`, zapytania do bazy, sesje.
 - **Kod użytkowników:** czy kompilacja cudzego kodu Sowy na serwerze albo do WASM to osobny tryb kompilatora (bez `main`, bez `[resources]`, z limitami)? Czy pierwszy backend (TS) wystarczy do czasu WASM? Jakie domyślne limity fuel i pamięci? Czy użytkownik widzi błędy kompilatora po polsku? Zob. [Kod użytkowników](#kod-użytkowników).
 - **Z przykładu [ttfx_decrypt](../examples/ttfx_decrypt/)** (propozycje, kompilator już je obsługuje; szczegóły w [README](../examples/ttfx_decrypt/README.md#propozycje-do-decyzji)):

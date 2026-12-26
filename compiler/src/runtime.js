@@ -336,14 +336,13 @@ function $conform(d, v, what) {
     case "cap": if (!$cap_ok(d.n, v)) fail(); return v;
     case "ref": return $conform($lookup(d.n), v, what);
     case "named":
-      try { return $conform(d.d, v, what); } catch (e) { if (e instanceof $TypeErr) fail(); throw e; }
+    case "union": {
+      const x = $fits(d, v);
+      if (x === $FAIL) fail();
+      return x;
+    }
     case "rec": if (!v || v.$r !== d.n) fail(); return v;
     case "var": if (!v || v.$v !== d.n) fail(); return v;
-    case "union":
-      for (const a of d.a) {
-        try { return $conform(a, v, what); } catch (e) { if (!(e instanceof $TypeErr)) throw e; }
-      }
-      fail();
     case "refine": {
       const x = $conform(d.b, v, what);
       if (d.c(x) !== true) fail("warunek");
@@ -351,6 +350,46 @@ function $conform(d, v, what) {
     }
   }
   fail();
+}
+
+// To samo sprawdzenie bez komunikatu: $FAIL, gdy wartość nie pasuje. Unia próbuje wariantów po kolei,
+// a komunikat zawiera całą wartość, więc składany przy każdej próbie kosztowałby tyle, ile ma ona danych.
+function $fits(d, v) {
+  switch (d.k) {
+    case "any": return v;
+    case "prim":
+      if (!$prim_is(d.n, v)) return $FAIL;
+      return d.n === "Money" ? $D(v) : v;
+    case "list": {
+      if (!Array.isArray(v)) return $FAIL;
+      const out = [];
+      for (const x of v) {
+        const y = $fits(d.e, x);
+        if (y === $FAIL) return $FAIL;
+        out.push(y);
+      }
+      return out;
+    }
+    case "cap": return $cap_ok(d.n, v) ? v : $FAIL;
+    case "ref":
+      try { d = $lookup(d.n); } catch (e) { if (e instanceof $TypeErr) return $FAIL; throw e; }
+      return $fits(d, v);
+    case "named": return $fits(d.d, v);
+    case "rec": return v && v.$r === d.n ? v : $FAIL;
+    case "var": return v && v.$v === d.n ? v : $FAIL;
+    case "union":
+      for (const a of d.a) {
+        const x = $fits(a, v);
+        if (x !== $FAIL) return x;
+      }
+      return $FAIL;
+    case "refine": {
+      const x = $fits(d.b, v);
+      if (x === $FAIL) return $FAIL;
+      try { return d.c(x) === true ? x : $FAIL; } catch (e) { if (e instanceof $TypeErr) return $FAIL; throw e; }
+    }
+  }
+  return $FAIL;
 }
 
 function $as(d, v) {
