@@ -610,6 +610,11 @@ impl<'a> Ck<'a> {
         match s {
             Stmt::Set { name, is_var, expr, line } => {
                 self.expr(expr, sc, f, d);
+                if let ExprKind::Method { obj, name: m, .. } = &expr.kind {
+                    if let Some((cap, ..)) = self.io_method(obj, m, sc).filter(|x| x.3.is_empty()) {
+                        self.err(&f.path, *line, format!("{}.{} nie ma wyniku, więc nie ma czego przypisać do {}", cap, m, name));
+                    }
+                }
                 if let Some(t) = sc.find(name).and_then(|v| v.ty.clone()) {
                     self.want(expr, &t, sc);
                 }
@@ -731,7 +736,8 @@ impl<'a> Ck<'a> {
     }
 
     // Metoda Terminal albo Files z env::IO_METHODS.
-    fn io_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<&'static (&'static str, &'static str, usize, &'static [&'static str])> {
+    #[allow(clippy::type_complexity)]
+    fn io_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<&'static (&'static str, &'static str, &'static [&'static str], &'static [&'static str])> {
         let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
         IO_METHODS.iter().find(|(c, m, ..)| *c == cap && *m == name)
     }
@@ -1386,14 +1392,23 @@ impl<'a> Ck<'a> {
                 if ot.as_ref().and_then(|t| self.cap(t)).as_deref() == Some("Mailer") && name == "send" {
                     self.mail_args(args, e.line, sc, f);
                 }
-                if let Some((cap, _, n, _)) = self.io_method(obj, name, sc) {
-                    if args.len() != *n {
-                        self.err(&f.path, e.line, format!("{}.{} bierze {}, a dostaje {}", cap, name, arguments(*n), args.len()));
+                if let Some((cap, _, params, _)) = self.io_method(obj, name, sc) {
+                    let n = params.len();
+                    if args.len() != n {
+                        self.err(&f.path, e.line, format!("{}.{} bierze {}, a dostaje {}", cap, name, arguments(n), args.len()));
                     }
-                    for (k, a) in args.iter().enumerate() {
-                        let want = match name.as_str() {
-                            "write_bytes" if k + 1 == *n => "Bytes",
-                            "exit" => "Int",
+                    let (mut pos, mut given) = (params.iter(), vec![]);
+                    for a in args.iter().take(n) {
+                        let p = a.name.as_deref().or_else(|| pos.next().copied()).unwrap_or("");
+                        if !params.contains(&p) || given.contains(&p) {
+                            let what = if given.contains(&p) { "dostaje dwa razy" } else { "nie ma parametru" };
+                            self.err(&f.path, e.line, format!("{}.{} {} {}; parametry: {}", cap, name, what, p, params.join(", ")));
+                            continue;
+                        }
+                        given.push(p);
+                        let want = match p {
+                            "bytes" => "Bytes",
+                            "code" => "Int",
                             _ => "String",
                         };
                         if self.unhandled(&a.value, None, &format!("{}.{}", cap, name), e.line, sc, f) {
@@ -1408,7 +1423,17 @@ impl<'a> Ck<'a> {
                     self.err(&f.path, e.line, format!("lista nie ma metody {}; dostępne: {}", name, LIST_METHODS.join(", ")));
                 }
             }
-            ExprKind::Field { obj, .. } => self.expr(obj, sc, f, d),
+            ExprKind::Field { obj, name } => {
+                self.expr(obj, sc, f, d);
+                if let Some(c) = self.ty(obj, sc).and_then(|t| self.cap(&t)) {
+                    let m = if CAP_METHODS.iter().any(|(t, ms)| *t == c && ms.contains(&name.as_str())) {
+                        format!("{} to metoda {}, a wywołanie ma nawiasy: {}.{}()", name, c, obj, name)
+                    } else {
+                        format!("{} ({}) nie ma pola {}", obj, c, name)
+                    };
+                    self.err(&f.path, e.line, m);
+                }
+            }
             ExprKind::Not(x) => {
                 self.expr(x, sc, f, d);
                 self.want_bool(x, "argument !", e.line, sc, f);

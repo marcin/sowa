@@ -306,6 +306,39 @@ fn pola_terminal_w_sowa_toml() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn bledne_wywolania_metod() {
+    let dir = files(
+        "terminal-metody",
+        &[
+            ("sowa.toml", "[project]\nname = \"metody\"\nsrc = \"src\"\nimpl = \"impl\"\ndocs = \"docs\"\n\n[resources]\nterm = { type = \"Terminal\" }\n"),
+            ("docs/README.md", "# Metody\n"),
+            ("src/main.sowa", "fn main(term: Terminal)\n"),
+        ],
+    );
+    for (line, msg) in [
+        ("a = term.args", "args to metoda Terminal, a wywołanie ma nawiasy: term.args()"),
+        ("a = term.argv", "term (Terminal) nie ma pola argv"),
+        ("term.println(\"a\")", "term (Terminal) nie ma metody println; dostępne: args, read, lines, read_bytes, write, write_bytes, write_error, exit"),
+        ("a = term.lines(1)", "Terminal.lines bierze 0 argumentów, a dostaje 1"),
+        ("term.exit()", "Terminal.exit bierze 1 argument, a dostaje 0"),
+        ("term.exit(\"1\")", "Terminal.exit bierze Int, a dostaje String"),
+        ("term.write(1)", "Terminal.write bierze String, a dostaje Int"),
+        ("term.write_error([\"a\"])", "Terminal.write_error bierze String, a dostaje List"),
+        ("term.write_bytes(\"a\")", "Terminal.write_bytes bierze Bytes, a dostaje String"),
+        ("term.write(s: \"a\")", "Terminal.write nie ma parametru s; parametry: text"),
+        ("a = term.write(\"a\")", "Terminal.write nie ma wyniku, więc nie ma czego przypisać do a"),
+    ] {
+        let text = format!("fn main(term: Terminal)\n  {}\n", line);
+        std::fs::create_dir_all(dir.join("impl")).unwrap();
+        std::fs::write(dir.join("impl/main.sowa"), text).unwrap();
+        let o = sowa(&dir, &["check"], b"");
+        let all = o.text() + &o.stderr;
+        assert!(o.code == Some(1) && all.contains(&format!("błąd: impl/main.sowa:2: {}\n", msg)) && all.contains("metody: 1 błąd\n"), "{}: {:?} {}", line, o.code, all);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // `--watch` przed `--` włącza śledzenie, a po nim jest argumentem programu.
 #[test]
 fn watch_przekazuje_argumenty() {

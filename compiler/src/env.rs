@@ -91,24 +91,24 @@ pub const CAP_METHODS: [(&str, &[&str]); 9] = [
     ("Terminal", &["args", "read", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]),
     ("Files", &["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]),
 ];
-// Wynik i liczba argumentów metod Terminal i Files. Metoda Files z `FileSaved` w wyniku coś zmienia.
-pub const IO_METHODS: [(&str, &str, usize, &[&str]); 16] = [
-    ("Terminal", "args", 0, &["List<String>"]),
-    ("Terminal", "read", 0, &["String"]),
-    ("Terminal", "lines", 0, &["List<String>"]),
-    ("Terminal", "read_bytes", 0, &["Bytes"]),
-    ("Terminal", "write", 1, &[]),
-    ("Terminal", "write_bytes", 1, &[]),
-    ("Terminal", "write_error", 1, &[]),
-    ("Terminal", "exit", 1, &[]),
-    ("Files", "read", 1, &["String", "NotText", "FileError"]),
-    ("Files", "lines", 1, &["List<String>", "FileError"]),
-    ("Files", "read_bytes", 1, &["Bytes", "FileError"]),
-    ("Files", "write", 2, &["FileSaved", "FileError"]),
-    ("Files", "write_bytes", 2, &["FileSaved", "FileError"]),
-    ("Files", "append", 2, &["FileSaved", "FileError"]),
-    ("Files", "list", 1, &["List<String>", "FileError"]),
-    ("Files", "remove", 1, &["FileSaved", "FileError"]),
+// Parametry i wynik metod Terminal i Files. Metoda Files z `FileSaved` w wyniku coś zmienia.
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 16] = [
+    ("Terminal", "args", &[], &["List<String>"]),
+    ("Terminal", "read", &[], &["String"]),
+    ("Terminal", "lines", &[], &["List<String>"]),
+    ("Terminal", "read_bytes", &[], &["Bytes"]),
+    ("Terminal", "write", &["text"], &[]),
+    ("Terminal", "write_bytes", &["bytes"], &[]),
+    ("Terminal", "write_error", &["text"], &[]),
+    ("Terminal", "exit", &["code"], &[]),
+    ("Files", "read", &["path"], &["String", "NotText", "FileError"]),
+    ("Files", "lines", &["path"], &["List<String>", "FileError"]),
+    ("Files", "read_bytes", &["path"], &["Bytes", "FileError"]),
+    ("Files", "write", &["path", "text"], &["FileSaved", "FileError"]),
+    ("Files", "write_bytes", &["path", "bytes"], &["FileSaved", "FileError"]),
+    ("Files", "append", &["path", "text"], &["FileSaved", "FileError"]),
+    ("Files", "list", &["path"], &["List<String>", "FileError"]),
+    ("Files", "remove", &["path"], &["FileSaved", "FileError"]),
 ];
 // Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów).
 pub const CAP_TRY: [(&str, &str, &[&str]); 9] = [
