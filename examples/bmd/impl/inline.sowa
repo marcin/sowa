@@ -267,14 +267,13 @@ fn code_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> St
     return text_step(ticks, start)
   var end = start
   while end < len(cells)
-    if at(cells, end) == "`"
-      other = run_length(cells, end, "`")
-      if other == size
-        code = escape(code_text(slice(cells, start, end)))
-        return Step(html: "<code>" + code + "</code>", alt: code, end: end + size, link: false, unclosed: "")
-      end = end + other
-    else
+    while end < len(cells) && at(cells, end) != "`"
       end = end + 1
+    other = run_length(cells, end, "`")
+    if other == size
+      code = escape(code_text(slice(cells, start, end)))
+      return Step(html: "<code>" + code + "</code>", alt: code, end: end + size, link: false, unclosed: "")
+    end = end + other
   return text_step(ticks, start) with unclosed: ticks
 
 // Jedna spacja z każdej strony pozwala zapisać kod, który zaczyna się od apostrofu.
