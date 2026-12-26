@@ -829,7 +829,7 @@ impl<'a> Ck<'a> {
     // Typ zgadnięty z wartości: bez warunków, a wariant to cała unia, w której go zapisano.
     fn loose(&self, t: TypeExpr) -> TypeExpr {
         let TypeExpr::Name { name, .. } = &t else { return t };
-        if self.env.variants.contains_key(name) {
+        if self.env.variants.get(name).is_some_and(|v| v.line != 0) {
             let has = |d: &TypeDecl| matches!(&d.body, TypeBody::Rhs(ts) if ts.iter().any(|t| matches!(t, TypeExpr::Name { name: n, .. } if n == name)));
             return self.env.types.values().find(|(d, _)| has(d)).map_or(t.clone(), |(d, _)| named(&d.name));
         }

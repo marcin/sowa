@@ -1014,3 +1014,74 @@ fn match_na_odczycie_pliku_w_obu_trybach() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn wlasna_unia_z_wbudowanymi_bledami() {
+    check(
+        "unia-wbudowanych-zle",
+        r#"type Zle = NotText(powod: String) | FileError // błąd: NotText jest już zdefiniowany
+"#,
+    );
+    let program = r#"  for p in ["jest.txt", "zly.bin", "brak.txt"]
+    terminal.write(opis(wczytaj(files, p)) + "\n")
+  m = put(empty_map(), "a", 1)
+  for k in ["a", "b", ""]
+    terminal.write(liczba(daj(m, k)) + "\n")
+  terminal.write(ile(wiersze(files, "jest.txt")) + ile(wiersze(files, "brak.txt")) + "\n")
+
+type Blad = NotText | FileError
+
+type Brak = NoKey | Pusty
+
+type BladWierszy = FileError | ZlyWiersz(n: Int)
+
+fn wczytaj(files: Files, p: String) -> String | Blad
+  return try files.read(p)
+
+fn opis(r: String | Blad) -> String
+  match r
+    String s => return "tekst " + s
+    Blad b => return "Blad " + to_string(b)
+
+fn daj(m: Map<String, Int>, k: String) -> Int | Brak
+  if k == ""
+    return Pusty
+  return get(m, k)
+
+fn liczba(x: Int | Brak) -> String
+  match x
+    Int n => return to_string(n)
+    Brak b => return to_string(b)
+
+fn wiersze(files: Files, p: String) -> Int | BladWierszy
+  l = try files.lines(p)
+  if len(l) == 1
+    return ZlyWiersz(n: 1)
+  return len(l)
+
+fn ile(x: Int | BladWierszy) -> String
+  match x
+    Int n => return to_string(n)
+    ZlyWiersz z => return " wiersz " + to_string(z.n)
+    FileError => return " plik"
+"#;
+    let main_impl = format!("{}{}", MAIN, program);
+    let dir = files(
+        "unia-wbudowanych",
+        &[
+            ("sowa.toml", TOML),
+            ("src/main.sowa", MAIN),
+            ("impl/main.sowa", main_impl.as_str()),
+            ("docs/README.md", "# T\n"),
+            ("jest.txt", "abc"),
+        ],
+    );
+    std::fs::write(dir.join("zly.bin"), [0xff, 0xfe]).unwrap();
+    let want = "tekst abc\nBlad NotText\nBlad NoFile\n1\nNoKey\nPusty\n wiersz 1 plik\n";
+    for args in [&["run"][..], &["run", "--release"]] {
+        let out = sowa(&dir, args, b"");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{:?}: {}", args, out.stderr);
+        assert_eq!(out.code, Some(0), "{:?}: {}", args, out.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

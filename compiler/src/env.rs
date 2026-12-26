@@ -229,6 +229,10 @@ impl<'a> Env<'a> {
                                         continue;
                                     }
                                     if let Some(prev) = env.variants.get(name) {
+                                        // Wbudowany błąd może być członem własnej unii: type Blad = NotText | FileError.
+                                        if prev.line == 0 && fields.is_none() && terms.len() > 1 {
+                                            continue;
+                                        }
                                         env.diags.push(Diag::new(
                                             &f.path,
                                             *line,
