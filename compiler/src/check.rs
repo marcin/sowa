@@ -1494,6 +1494,17 @@ impl<'a> Ck<'a> {
             ExprKind::As { e: x, ty, alt } => {
                 self.expr(x, sc, f, d);
                 self.want(x, ty, sc);
+                // Z napisu `as` czyta JSON tylko na rekord. Na listę, słownik i bajty dałoby zawsze to, co po `or`.
+                if self.kind(x, sc).as_deref() == Some("String") {
+                    let hint = match self.base(ty, 0).as_deref() {
+                        Some(t @ ("List" | "Map")) => format!("{}; JSON czyta się przez `as` na rekord z takim polem", t),
+                        Some("Bytes") => "Bytes; bajty z napisu daje to_bytes(s)".to_string(),
+                        _ => String::new(),
+                    };
+                    if !hint.is_empty() {
+                        self.err(&f.path, e.line, format!("napis nigdy nie jest {}", hint));
+                    }
+                }
                 if self.money.is_some() {
                     self.conds(ty, sc, f, d);
                 } else {

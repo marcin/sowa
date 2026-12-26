@@ -937,6 +937,34 @@ fn wiersze(files: Files) -> Int
     );
 }
 
+// Z napisu `as` czyta JSON tylko na rekord; na listę albo słownik dałoby po cichu zawsze wartość po `or`.
+#[test]
+fn napis_nie_jest_lista_slownikiem_ani_bajtami() {
+    check(
+        "as-z-napisu",
+        r#"type Oceny = Map<String, Float>
+
+type Dane
+  xs: List<Int>
+  m: Oceny
+
+fn zle(s: String) -> Int
+  a = s as List<Int> or [] // błąd: napis nigdy nie jest List & rekord
+  b = s as Map<String, Int> or empty_map() // błąd: napis nigdy nie jest Map & rekord
+  c = s as Oceny or empty_map() // błąd: napis nigdy nie jest Map & rekord
+  d = s as Bytes or to_bytes("") // błąd: napis nigdy nie jest Bytes & to_bytes(s)
+  return len(a) + len(b) + len(c) + len(d)
+
+fn dobrze(s: String, files: Files) -> Int
+  a = s as Dane or Dane(xs: [], m: empty_map())
+  b = files.lines(s) as List<String> or []
+  c = files.read_bytes(s) as Bytes or to_bytes("")
+  d = get(put(empty_map(), "k", ["a"]), s) as List<String> or []
+  return len(a.xs) + len(a.m) + len(b) + len(c) + len(d)
+"#,
+    );
+}
+
 #[test]
 fn files_w_sowa_toml_potrzebuje_dir() {
     let main_impl = format!("{}  terminal.write(\"\")\n", MAIN);

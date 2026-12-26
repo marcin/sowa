@@ -450,7 +450,7 @@ fn przyklady_projektu_i_brak_dir() {
     for args in [&["run"][..], &["run", "--release"]] {
         let o = sowa(&p, args, b"list|\n");
         assert_eq!((o.code, o.text().as_str()), (Some(1), ""), "{:?}: {}", args, o.stderr);
-        assert!(o.stderr.contains("Files: brak dir w sowa.toml (katalog z plikami, np. dir = \"dane\")"), "{:?}: {}", args, o.stderr);
+        assert!(o.stderr.contains("[resources] files: brakuje dir"), "{:?}: {}", args, o.stderr);
     }
     let _ = fs::remove_dir_all(&p);
 }
