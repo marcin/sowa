@@ -727,6 +727,12 @@ impl<'a> Gen<'a> {
                         let h = hints_rs(&hints(c));
                         cx.caps.push(HashSet::new());
                         cx.scopes.push(HashMap::new());
+                        // Domknięcie warunku ma własne kopie parametrów, także tych przekazanych przez referencję.
+                        for n in expr_names(&c.expr) {
+                            if let Some((rt, REF)) = cx.get(&n) {
+                                cx.declare(&n, rt, 0);
+                            }
+                        }
                         cx.declare(&c.param, Rt::Dyn, 0);
                         let body = self.exd(&c.expr, cx);
                         cx.scopes.pop();

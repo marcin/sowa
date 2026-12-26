@@ -214,3 +214,22 @@ fn mixed() -> List<String>
     u = wrong(u, k)
     out = out + [to_json(u)]
   return out
+
+fn moved(m: Map<String, List<Int>>, k: String) -> Map<String, List<Int>>(get(α, "old") == get(m, k))
+  old = get(m, k) as List<Int> or []
+  next = put(m, k, [7])
+  return put(next, "old", old)
+
+fn from_shelf(s: Shelf, k: String) -> Map<String, List<Int>>(get(α, "old") == get(s.books, k))
+  old = get(s.books, k) as List<Int> or []
+  next = put(s.books, k, old + [s.total])
+  return put(next, "old", old)
+
+fn by_text(m: Map<String, Int>, k: String) -> Map<String, Int>(get(α, k) == get(m, k))
+  return put(m, "zz", len(k))
+
+fn by_mark(m: Map<Mark, Int>, k: Mark) -> Int(has_key(m, k) && get(m, k) != 7)
+  return len(m)
+
+fn by_list(m: Map<Int, List<Int>>, k: Int, xs: List<Int>) -> Int(get(m, k) == xs && contains(xs, α))
+  return at(xs, 0) + 1

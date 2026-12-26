@@ -42,6 +42,9 @@ fn program_daje_to_samo_co_przez_rustc() {
 #[test]
 fn zmiana_w_miejscu_nie_zmienia_kopii() {
     let dir = project("slowniki_kopie", "kopie");
+    let tests = sowa(&dir, &["test"], b"");
+    assert_eq!(tests.code, Some(0), "{}{}", tests.text(), tests.stderr);
+    same("sowa test", &tests, &sowa(&dir, &["test", "--release"], b""));
     let want = std::fs::read_to_string(dir.join("wynik.txt")).unwrap();
     for args in [&["run"][..], &["run", "--release"]] {
         let got = sowa(&dir, args, b"");
