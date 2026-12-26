@@ -183,7 +183,7 @@ fn vat(net: Money) -> Money
 Reguły:
 
 - **`Money` i `Float` się nie mieszają.** `price * rate` z `rate: Float` to błąd kompilacji, bo `Float` zaokrągla i kwota mogłaby po cichu zgubić grosz. Zamienia się jawnie: `to_money(rate, 2)` podaje liczbę miejsc, a `to_float(price)` porzuca dokładność.
-- **`Int` pasuje tam, gdzie `Float` albo `Money`.** `price * 2` i `Stats(low: 10, …)` nie wymagają zamiany. Zmienna `var` typu `Float` nie przyjmuje jednak wartości `Int`: trzeba napisać `to_float(n)`.
+- **`Int` pasuje tam, gdzie `Float` albo `Money`.** `price * 2` i `Stats(low: 10, …)` nie wymagają zamiany. Zmienna `var` typu `Float` nie przyjmuje jednak wartości `Int`: trzeba napisać `to_float(n)`. W liście z liczbą z kropką każdy literał jest `Float` (`[3, 0.5]`), a zmienną `Int` zamienia się w niej jawnie: `[to_float(n), 0.5]`.
 - **Nie ma `NaN` ani nieskończoności.** Dzielenie przez zero i wynik poza zakresem to błąd programu, tak jak przy `Int`.
 - **`to_string` nie używa wykładnika** i daje najkrótszy zapis: `3.0` to `3`, a `0.1 + 0.2` w `Float` to `0.30000000000000004`. Do podanej liczby miejsc zaokrągla `round(x, 2)`, połówki od zera.
 - **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`.
