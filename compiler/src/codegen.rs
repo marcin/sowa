@@ -713,7 +713,7 @@ impl<'a> Gen<'a> {
                     self.err(
                         cx,
                         e.line,
-                        format!("`try` stoi tylko przed wywołaniem funkcji z programu, a {} nią nie jest", name),
+                        format!("`try` stoi tylko przed wywołaniem funkcji z programu, a {} nią nie jest; błąd obsłuż przez `as Typ or …` albo `match`", name),
                     );
                     return "undefined".into();
                 };

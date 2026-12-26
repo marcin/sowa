@@ -806,6 +806,13 @@ fn try_przed_files_wymaga_miejsca_na_bledy() {
         r#"fn nic(files: Files) -> String
   return try files.read("a") // błąd: NotText & NoFile & FileRefused
 
+fn ze_slownika(m: Map<String, Int>) -> Int | NoKey
+  x = try get(m, "a") // błąd: get nią nie jest & as Typ or
+  return x
+
+fn z_napisu(s: String) -> Float | NotANumber
+  return try parse_float(s) // błąd: parse_float nią nie jest & match
+
 fn tylko_tekst(files: Files) -> String | NotText
   return try files.read("a") // błąd: NoFile & FileRefused
 
