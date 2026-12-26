@@ -1,0 +1,10 @@
+// Literał rekordu i wariantu przed `as` oraz `is`.
+fn pushed(p: Point, by: Int) -> Point
+  return Point(x: p.x + by, y: p.y) as Point or p
+
+fn labelled(name: String) -> String
+  size = len(name) + 1 as Size or 99
+  s = Pair(first: Count(count: size), note: name) as Pair or return "?"
+  if Point(x: size, y: 0) is Point
+    return s.note + ": " + to_string(size)
+  return "?"
