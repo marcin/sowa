@@ -1,0 +1,145 @@
+type Share = Float(α > 0 && α < 1)
+type Angle = Float(α >= -180.5 && α <= 180.5)
+type Cold = Float(α < -273.15)
+type Shape = Circle(radius: Float) | Square(side: Float(α >= 0))
+
+type Point
+  x: Float
+  y: Float
+
+type Sample
+  name: String
+  share: Share
+  values: List<Float>
+  price: Money
+
+fn main(terminal: Terminal)
+
+fn calc(op: String, a: Float, b: Float) -> String
+
+fn add(a: Float, b: Float) -> Float
+  example add(0.1, 0.2) == 0.30000000000000004
+  example add(1, 2) == 3
+  example add(9007199254740991, 1) == 9007199254740992.0
+  example add(0.1, 0.2) == 0.3
+  property add(a, b) == add(b, a)
+
+fn divide(a: Float, b: Float) -> Float
+  example divide(1, 3) == 0.3333333333333333
+  example divide(1, 0) == 0
+  example divide(0, 5) == 0
+
+fn negate(a: Float) -> Float
+  example negate(0) == 0
+  example negate(2.5) == -2.5
+  property negate(negate(a)) == a
+
+fn show_all(xs: List<Float>) -> List<String>
+  example show_all([0.0, 3.0, 2.50, 0.1]) == ["0", "3", "2.5", "0.1"]
+  example show_all([1000000000000000000000.0, 0.0000001]) == ["1000000000000000000000", "0.0000001"]
+  example show_all([-0.0, 9007199254740993.0]) == ["0", "9007199254740992"]
+
+fn read_all(xs: List<String>) -> List<String>
+  example read_all(["1", " 2.5 ", "1e3", "-1E-2", "+1"]) == ["1", "2.5", "1000", "-0.01", "NotANumber"]
+  example read_all([".5", "1.", "", "-", "e5", "1e", "0x1", "1_000"]) == ["-", "-"]
+  example read_all(["1e999", "-1e999", "inf", "NaN", "1e-999", "-0"]) == []
+
+fn rounded(x: Float, places: Int) -> Float
+  example rounded(1.005, 2) == 1.01
+  example rounded(-2.5, 0) == -3
+  example rounded(-0.4, 0) == 0
+  example rounded(1234.5678, -2) == 1235
+  example rounded(0.1, 30) == 0.1
+  example rounded(99.995, 2) == 100
+  property rounded(rounded(x, 2), 2) == rounded(x, 2)
+
+fn whole(x: Float) -> Int
+  example whole(2.9) == 2
+  example whole(-0.5) == -1
+  example whole(1000000000000000000000.0) == 0
+  example whole(9007199254740991) == 9007199254740991
+  example whole(9007199254740992.0) == 0
+
+fn whole_money(x: Money) -> Int
+  example whole_money(-0.5) == -1
+  example whole_money(12.99) == 12
+
+fn root(x: Float) -> Float
+  example root(2) == 1.4142135623730951
+  example root(-1) == 0
+  example root(0) == 0
+
+fn root_int(n: Int) -> Float
+  example root_int(16) == 4
+  example root_int(-16) == 0
+
+fn distance(p: Point) -> Float
+  example distance(Point(x: 3, y: 4)) == 5
+  example distance(Point(x: -3.0, y: 0.5)) == 0
+
+fn area(s: Shape) -> Float
+  example area(Circle(radius: 1)) == 3.14
+  example area(Square(side: 1.5)) == 2.25
+  example area(Square(side: -1)) == 0
+
+fn mean(xs: List<Float>) -> Float
+  example mean([1, 2, 4]) == 2.3333333333333335
+  example mean([0.1, 0.2, 0.3]) == 0.20000000000000004
+  example mean([]) == 0
+
+fn sorted(xs: List<Float>) -> List<Float>
+  example sorted([2.5, -1, 0.1, 2]) == [-1, 0.1, 2, 2.5]
+
+fn price(x: Float) -> Money
+  example price(1.005) == 1.01
+  example price(0.1) == 0.1
+  example price(1000000000000000000000.0) == 0
+
+fn ratio(a: Money, b: Money) -> Float
+  example ratio(1, 3) == 0.3333333333333333
+  example ratio(0.3, 0.1) == 3
+
+fn share(x: Share) -> Share
+  example share(0.5) == 0.5
+  example share(1) == 1
+  property share(x) == 1 - (1 - x)
+
+fn angle(x: Angle) -> Angle
+  example angle(200) == 0
+  property angle(x) <= 180.5 && angle(x) >= -180.5
+
+fn cold(x: Cold) -> Bool
+  example cold(-300) == true
+  property cold(x) == true
+
+fn half(n: Int) -> Share
+  example half(1) == 0.5
+  example half(2) == 0
+
+fn compare(n: Int, x: Float) -> String
+  example compare(1, 1.0) == "=="
+  example compare(9007199254740991, 9007199254740992.0) == "<"
+  example compare(2, 1.5) == ">"
+
+fn nested(xs: List<List<Float>>) -> String
+  example nested([[1, 2], [3]]) == "[[1,2],[3]] 0.5"
+  example nested([[1, 2.5], []]) == ""
+
+fn nested_money(xs: List<List<Money>>) -> Money
+  example nested_money([[1, 2], [3]]) == 0.5
+
+fn parse_sample(text: String) -> Sample | NotANumber
+  example parse_sample("{\"name\":\"a\",\"share\":0.25,\"values\":[1,2.5,1e2,-0.0],\"price\":1.10}") == NotANumber
+  example parse_sample("{\"name\":\"a\",\"share\":2,\"values\":[],\"price\":1}") == NotANumber
+  example parse_sample("{\"name\":\"a\",\"share\":\"0.5\",\"values\":[],\"price\":1}") == NotANumber
+
+fn as_json(s: Sample) -> String
+  example as_json(Sample(name: "a", share: 0.1, values: [1, 0.0000001, 1000000000000000000000.0], price: 2)) == ""
+  property parse_sample(as_json(s)) == s
+
+fn kind(text: String) -> String
+  example kind("5") == "Int 5"
+  example kind("0.5") == "Float 0.5"
+
+fn distances(p: Point, q: Point) -> List<Float>
+  example distances(Point(x: 0, y: 0), Point(x: 1, y: 1)) == [1]

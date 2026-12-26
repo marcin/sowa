@@ -1,0 +1,10 @@
+# Projekt do testu Float (compiler/tests/float.rs): te same działania wykonane od razu, przez rustc
+# i policzone w Ruście. Część przykładów celowo nie przechodzi, żeby porównać komunikaty.
+[project]
+name = "float"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
