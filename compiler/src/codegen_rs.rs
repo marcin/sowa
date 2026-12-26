@@ -143,11 +143,12 @@ fn by_ref(code: &str) -> String {
         None => format!("&({})", code),
     }
 }
-// Argument dla parametru przez referencję: element listy bez klonu.
+// Argument dla parametru przez referencję: element listy bez klonu. Lista policzona w miejscu, `&(…)`,
+// zniknęłaby przed użyciem referencji, więc z niej element się klonuje.
 fn ref_arg(code: &str) -> String {
     match code.strip_prefix("at_(").and_then(|c| c.strip_suffix(")?")) {
-        Some(inner) => format!("at_ref({})?", inner),
-        None => by_ref(code),
+        Some(inner) if !inner.starts_with("&(") || inner.starts_with("&(*") => format!("at_ref({})?", inner),
+        _ => by_ref(code),
     }
 }
 
@@ -1876,7 +1877,7 @@ impl<'a> Gen<'a> {
                 let code = match (&at, &bt) {
                     (Rt::Int, Rt::Int) | (Rt::Bool, Rt::Bool) => format!("({} {} {})", a, op, b),
                     (Rt::Str, Rt::Str) => format!("({} {} {})", str_ref(l, &a), op, str_ref(r, &b)),
-                    (x, y) if x == y && !x.dynamic() => format!("{}{}.eqv({})", neg, by_ref(&a), by_ref(&b)),
+                    (x, y) if x == y && !x.dynamic() => format!("{}({}).eqv({})", neg, by_ref(&a), by_ref(&b)),
                     _ => {
                         let (a, b) = dyn2(a, b);
                         format!("{}eq(&{}, &{})", neg, a, b)
