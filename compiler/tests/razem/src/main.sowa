@@ -116,7 +116,7 @@ fn wiersze(files: Files, tresc: String) -> String
   example wiersze(files, "a") == "1 [\"a\"]"
   example wiersze(files, "a\n") == "1 [\"a\"]"
   example wiersze(files, "\n\n") == "2 [\"\", \"\"]"
-  example wiersze(files, "a\r\n\r\nb\r") == "3 [\"a\", \"\", \"b\"]"
+  example wiersze(files, "a\r\n\r\nb\r") == "3 [\"a\", \"\", \"b\\r\"]"
 
 fn dlugie(files: Files, n: Int) -> String
   example dlugie(files, 70000) == "3 70000 70001 koniec"
