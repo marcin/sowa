@@ -22,6 +22,8 @@ use crate::runtime::Hints;
 use crate::toml;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
+use std::hash::{Hash, Hasher};
+use std::mem::take;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ret {
@@ -35,6 +37,14 @@ enum Ret {
     Test,
     // return w bloku `or` w teście.
     TestThrow,
+}
+
+// Wygenerowany program: część wspólna i osobny moduł Rusta dla każdej funkcji Sowy. Po zmianie
+// jednej funkcji rustc kompiluje tylko jej moduł (rust.rs).
+pub struct Program {
+    pub root: String,
+    // Nazwa funkcji w Ruście (f_nazwa) i kod jej modułu.
+    pub units: Vec<(String, String)>,
 }
 
 // Typ wartości znany w kompilacji. Never to typ elementu pustej listy.
@@ -250,6 +260,9 @@ pub struct Gen<'a> {
     env: &'a Env<'a>,
     consts: String,
     const_ids: HashMap<String, usize>,
+    // Miejsca stałych w tablicy: wspólne dla całego programu.
+    slots: HashMap<String, usize>,
+    used: HashSet<usize>,
     // Odczyty zmiennych, które przenoszą wartość zamiast ją klonować (moves.rs).
     moves: Moves,
     // Rekordy jako struct: pola w kolejności z definicji.
@@ -405,6 +418,8 @@ impl<'a> Gen<'a> {
             env,
             consts: String::new(),
             const_ids: HashMap::new(),
+            slots: HashMap::new(),
+            used: HashSet::new(),
             moves: Moves::new(),
             recs: BTreeMap::new(),
             sigs: HashMap::new(),
@@ -426,20 +441,49 @@ impl<'a> Gen<'a> {
         }
     }
 
-    // Stała liczona raz na wątek.
+    // Stała liczona raz na wątek, trzymana w tablicy programu (consts_rs).
     fn konst(&mut self, ty: &str, expr: String) -> String {
         let key = format!("{}|{}", ty, expr);
-        if let Some(id) = self.const_ids.get(&key) {
-            return format!("c_{}()", id);
+        let id = self.slot(&key);
+        if self.const_ids.insert(key, id).is_none() {
+            writeln!(self.consts, "fn c_{id}() -> {ty} {{ <{ty}>::konst({id}, || {expr}) }}").unwrap();
         }
-        let id = self.const_ids.len() + 1;
-        self.const_ids.insert(key, id);
-        writeln!(
-            self.consts,
-            "fn c_{id}() -> {ty} {{ thread_local! {{ static C: {ty} = {expr}; }} C.with(|c| c.clone()) }}"
-        )
-        .unwrap();
         format!("c_{}()", id)
+    }
+
+    // Miejsce stałej w tablicy zależy od skrótu jej treści. Dlatego nowa stała zwykle nie przesuwa
+    // pozostałych, a rustc nie kompiluje od nowa funkcji, które ich używają. Każde 512 miejsc
+    // mieści do 256 stałych.
+    fn slot(&mut self, key: &str) -> usize {
+        if let Some(i) = self.slots.get(key) {
+            return *i;
+        }
+        let start = self.slots.len() / 256 * 512;
+        let mut h = std::hash::DefaultHasher::new();
+        key.hash(&mut h);
+        let mut i = h.finish() as usize % 512;
+        while !self.used.insert(start + i) {
+            i = (i + 1) % 512;
+        }
+        self.slots.insert(key.to_string(), start + i);
+        start + i
+    }
+
+    // Jedna tablica stałych na typ zamiast osobnego thread_local! na stałą, bo rustc kompiluje taki
+    // blok ok. 1,5 ms.
+    fn consts_rs(&self, out: &mut String) {
+        let n = (self.slots.len() / 256 + 1) * 512;
+        out.push_str("trait Konst: Sized { fn konst(i: usize, f: fn() -> Self) -> Self; }\n");
+        for ty in ["T", "V", "Rc<str>"] {
+            writeln!(
+                out,
+                "impl Konst for {ty} {{ #[inline] fn konst(i: usize, f: fn() -> {ty}) -> {ty} {{
+    thread_local! {{ static C: [OnceCell<{ty}>; {n}] = const {{ [const {{ OnceCell::new() }}; {n}] }}; }}
+    C.with(#[inline] |c| match c[i].get() {{ Some(x) => x.clone(), None => c[i].get_or_init(f).clone() }})
+}} }}"
+            )
+            .unwrap();
+        }
     }
 
     // ---------- typy w kompilacji ----------
@@ -831,10 +875,15 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn fns_rs(&mut self, out: &mut String) {
+    // Każda funkcja ma własne stałe c_N i sprawdzenia k_N, więc nowa stała w jednej funkcji nie zmienia
+    // kodu pozostałych.
+    fn fns_rs(&mut self) -> Vec<(String, String)> {
         let env = self.env;
+        let mut units = vec![];
         for (name, info) in &env.fns {
             let Some(body) = info.body() else { continue };
+            let shared = (take(&mut self.consts), take(&mut self.const_ids), take(&mut self.checks));
+            let mut out = String::new();
             let (d, f) = info.imp.unwrap();
             let (prm, ret) = self.sigs[name].clone();
             let brw = self.borrowed[name].clone();
@@ -845,7 +894,7 @@ impl<'a> Gen<'a> {
                 .zip(&brw)
                 .map(|((p, rt), b)| if *b { format!("{}: &{}", v(&p.name), rt.rs()) } else { format!("mut {}: {}", v(&p.name), rt.rs()) })
                 .collect();
-            writeln!(out, "fn f_{}({}) -> Result<{}, Ctl> {{", ident(name), params.join(", "), ret.rs()).unwrap();
+            writeln!(out, "pub fn f_{}({}) -> Result<{}, Ctl> {{", ident(name), params.join(", "), ret.rs()).unwrap();
             let path = f.path.clone();
             let mutate = self.mutate.as_ref().is_some_and(|m| m.is_empty() || m.contains(name)) && name != "main" && !self.fakes.contains(name);
             let start = self.mutants.len();
@@ -904,16 +953,20 @@ impl<'a> Gen<'a> {
             });
             out.push_str(&text);
             out.push_str("}\n\n");
+            out.push_str(&self.consts);
+            (self.consts, self.const_ids, self.checks) = shared;
+            units.push((format!("f_{}", ident(name)), out));
         }
+        units
     }
 
     // Cały program testów bez runtime.
-    pub fn tests_program(&mut self, project: &Project, test_res: &[String]) -> String {
+    pub fn tests_program(&mut self, project: &Project, test_res: &[String]) -> Program {
         self.prepare(project);
         let mut out = String::new();
         self.structs_rs(&mut out);
         self.types_rs(&mut out);
-        self.fns_rs(&mut out);
+        let units = self.fns_rs();
         let env = self.env;
         let mut tests: Vec<String> = vec![];
         let mut n = 0;
@@ -989,16 +1042,17 @@ impl<'a> Gen<'a> {
         out.push_str(&spec_rs(project, "resources.test", &[]));
         out.push_str("\nfn main() {\n    on_stack(|| {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n\n// ---- stałe ----\n");
         out.push_str(&self.consts);
-        out
+        self.consts_rs(&mut out);
+        Program { root: out, units }
     }
 
     // Program dla `sowa build` i `sowa run --release`: main dostaje zasoby z [resources] w kolejności parametrów.
-    pub fn main_program(&mut self, project: &Project, fakes: &[String]) -> String {
+    pub fn main_program(&mut self, project: &Project, fakes: &[String]) -> Program {
         self.prepare(project);
         let mut out = String::new();
         self.structs_rs(&mut out);
         self.types_rs(&mut out);
-        self.fns_rs(&mut out);
+        let units = self.fns_rs();
         let names = crate::check::resource_names(project, "resources");
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
         out.push_str(&spec_rs(project, "resources", fakes));
@@ -1009,7 +1063,8 @@ impl<'a> Gen<'a> {
         )
         .unwrap();
         out.push_str(&self.consts);
-        out
+        self.consts_rs(&mut out);
+        Program { root: out, units }
     }
 
     // Ciało testu: zasoby, parametry property i instrukcje.

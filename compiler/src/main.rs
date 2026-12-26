@@ -209,6 +209,7 @@ struct Opts {
 
 fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
     let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))?;
+    let rustc = (rust && (cmd == "build" || o.release)).then(rust::Rustc::find);
     let proj = match project::load(&root) {
         Ok(p) => p,
         Err(ds) => {
@@ -284,13 +285,13 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         };
         return Ok(ExitCode::from(code.clamp(0, 255) as u8));
     }
-    if rust {
+    if let Some(rustc) = rustc {
         let mut g = codegen_rs::Gen::new(&env);
         let exe = if cmd == "test" {
-            rust::compile_tests(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort)?
+            rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort, rustc)?
         } else {
             check_fakes(&proj, fakes)?;
-            rust::compile_app(&out_dir, "app_rs", &g.main_program(&proj, fakes), panic_abort)?
+            rust::compile(&out_dir, "app_rs", &g.main_program(&proj, fakes), panic_abort, rustc)?
         };
         if cmd == "build" {
             println!("{}: zapisano {}", proj.name, exe.display());

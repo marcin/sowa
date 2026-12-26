@@ -2,105 +2,167 @@
 //
 // Tą drogą idą `sowa build` i `--release`; `sowa test` i `sowa run` działają bez rustc (vm.rs).
 //
-// - Program (`sowa build`, `sowa run --release`): runtime.rs i program w jednym pliku, -O i codegen-units=1,
-//   więc LLVM widzi całość naraz i program jest najszybszy.
-// - Testy (`sowa test --release`): runtime to osobna biblioteka, kompilowana raz. Po zmianie w kodzie
-//   rustc kompiluje tylko wygenerowany kod.
+// - Runtime to gotowa biblioteka wbudowana w `sowa` (build.rs). Gdy rustc jest inny niż ten, który
+//   zbudował `sowa`, biblioteka kompiluje się raz do .sowa/.
+// - Program to main.rs i osobny moduł w osobnym pliku na każdą funkcję Sowy, w .sowa/<nazwa>.d/.
+//   rustc kompiluje moduły równolegle, a z `-C incremental` po zmianie tylko te zmienione.
+//
+// Gotowy program istnieje tylko obok źródeł, z których powstał: znika przed ich zapisem, a wraca
+// przez rename po udanej kompilacji. Flagi, wersja rustc i skrót runtime są w pierwszych liniach main.rs.
 
+use crate::codegen_rs::Program;
+use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread::JoinHandle;
 
 const RUNTIME: &str = include_str!("runtime.rs");
-const LIB: &str = "sowa_rt";
+const RUNTIME_FLAGS: &str = env!("SOWA_RT_FLAGS");
+const PREBUILT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libsowa_rt.rlib"));
+const PREBUILT_BY: &str = include_str!(concat!(env!("OUT_DIR"), "/rustc.txt"));
 
-// Początek programu z runtime jako biblioteką. Nazwy z `use` w runtime.rs nie są publiczne.
+const FLAGS: [&str; 4] = ["--edition=2021", "-O", "-C", "incremental=inc"];
+
+// Początek main.rs. Nazwy z `use` w runtime.rs nie są publiczne.
 const HEAD: &str = "#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
 extern crate sowa_rt;
 use sowa_rt::*;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
 ";
 
-pub fn compile_app(out_dir: &Path, name: &str, program: &str, panic_abort: bool) -> Result<PathBuf, String> {
-    let mut flags = vec!["--edition=2021", "-O", "-C", "codegen-units=1"];
+// Znaleziony rustc i jego wersja. `rustc -vV` trwa kilkanaście ms, więc działa w osobnym wątku, gdy
+// `sowa` sprawdza projekt i generuje kod.
+pub struct Rustc(JoinHandle<Result<(PathBuf, String), String>>);
+
+impl Rustc {
+    pub fn find() -> Rustc {
+        Rustc(std::thread::spawn(|| {
+            let path = crate::find_tool("SOWA_RUSTC", "rustc", ".cargo/bin/rustc")
+                .and_then(|p| std::path::absolute(p).ok())
+                .ok_or("nie znaleziono rustc: zainstaluj Rusta (https://rustup.rs) albo podaj ścieżkę w SOWA_RUSTC")?;
+            let out = Command::new(&path).arg("-vV").output().map_err(|e| format!("{}: {}", path.display(), e))?;
+            Ok((path, String::from_utf8_lossy(&out.stdout).into_owned()))
+        }))
+    }
+}
+
+fn write(file: &Path, data: &[u8]) -> Result<(), String> {
+    std::fs::write(file, data).map_err(|e| format!("{}: {}", file.display(), e))
+}
+
+fn rename(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::rename(from, to).map_err(|e| format!("{}: {}", to.display(), e))
+}
+
+// Kompiluje program do .sowa/<name>, tylko gdy kod, runtime, flagi albo rustc się zmieniły.
+pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc: Rustc) -> Result<PathBuf, String> {
+    let (rustc, ver) = rustc.0.join().map_err(|_| "rustc -vV: przerwane")??;
+    let mut flags = FLAGS.to_vec();
     if panic_abort {
         // Usuwa kod rozwijania stosu, bo błędy Sowy idą przez Result, ale panika kończy wtedy cały
         // proces, a nie tylko jeden wątek.
         flags.extend(["-C", "panic=abort"]);
     }
-    let src = format!("// rustc {}\n{}\n// ---- program ----\n{}", flags.join(" "), RUNTIME, program);
-    compile(out_dir, name, &src, &flags, false)
-}
-
-pub fn compile_tests(out_dir: &Path, name: &str, program: &str, panic_abort: bool) -> Result<PathBuf, String> {
-    let mut flags = vec!["--edition=2021", "-O"];
-    if panic_abort {
-        flags.extend(["-C", "panic=abort"]);
-    }
-    // Skrót runtime w źródle: po zmianie runtime program też trzeba skompilować od nowa.
     let mut h = DefaultHasher::new();
-    RUNTIME.hash(&mut h);
-    let src = format!("// rustc {}\n// runtime {:016x}\n{}{}", flags.join(" "), h.finish(), HEAD, program);
-    compile(out_dir, name, &src, &flags, true)
-}
+    (RUNTIME, RUNTIME_FLAGS, &ver).hash(&mut h);
+    let lib = format!("libsowa_rt-{:016x}.rlib", h.finish());
 
-fn rustc() -> Result<PathBuf, String> {
-    crate::find_tool("SOWA_RUSTC", "rustc", ".cargo/bin/rustc")
-        .ok_or_else(|| "nie znaleziono rustc: zainstaluj Rusta (https://rustup.rs) albo podaj ścieżkę w SOWA_RUSTC".into())
-}
-
-fn write(file: &Path, text: &str) -> Result<(), String> {
-    std::fs::write(file, text).map_err(|e| format!("{}: {}", file.display(), e))
-}
-
-fn run_rustc(cmd: &mut Command, out: &Path, file: &Path) -> Result<(), String> {
-    let status = cmd.arg("-o").arg(out).arg(file).status().map_err(|e| format!("rustc: {}", e))?;
-    if !status.success() {
-        let _ = std::fs::remove_file(out);
-        return Err(format!("rustc nie skompilował {}", file.display()));
+    let mut main = format!("// rustc {}\n// {}\n// {}\n{}{}\n", flags.join(" "), ver.trim().replace('\n', ", "), lib, HEAD, p.root);
+    let mut files: Vec<(String, String)> = vec![];
+    for (f, code) in &p.units {
+        let file = file_name(f);
+        main.push_str(&format!("#[path = \"{}\"]\nmod m_{};\nuse m_{}::{};\n", file, f, f, f));
+        files.push((file, format!("use super::*;\n\n{}", code)));
     }
-    Ok(())
-}
+    files.push(("main.rs".into(), main));
 
-// Kompiluje źródło do .sowa/<name>, tylko gdy kod albo flagi się zmieniły.
-fn compile(out_dir: &Path, name: &str, src: &str, flags: &[&str], with_lib: bool) -> Result<PathBuf, String> {
-    let file = out_dir.join(format!("{}.rs", name));
+    let dir = out_dir.join(format!("{}.d", name));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+    // Dwa `sowa build` naraz: drugi czeka, a potem sprawdza, czy jest coś do zrobienia. System zwalnia
+    // blokadę także po przerwanym procesie.
+    let lock = std::fs::File::create(dir.join("lock"));
+    let _ = lock.as_ref().map(|f| f.lock());
+
     let exe = out_dir.join(name);
-    if exe.is_file() && std::fs::read_to_string(&file).is_ok_and(|old| old == src) {
+    let changed: Vec<&(String, String)> =
+        files.iter().filter(|(f, text)| !std::fs::read(dir.join(f)).is_ok_and(|old| old == text.as_bytes())).collect();
+    if exe.is_file() && changed.is_empty() {
         return Ok(exe);
     }
-    // Najpierw znika stary wynik: przerwana kompilacja nie zostawi go obok nowego źródła.
     let _ = std::fs::remove_file(&exe);
-    let rustc = rustc()?;
-    let mut cmd = Command::new(&rustc);
-    cmd.args(flags).args(["--crate-name", &format!("sowa_{}", name)]);
-    if with_lib {
-        let lib = runtime_lib(out_dir, &rustc)?;
-        cmd.arg("--extern").arg(format!("{}={}", LIB, lib.display()));
+    runtime_lib(out_dir, &lib, &rustc, &ver)?;
+    for (f, text) in changed {
+        write(&dir.join(f), text.as_bytes())?;
     }
-    write(&file, src)?;
-    run_rustc(&mut cmd, &exe, &file)?;
+    let keep: HashSet<&str> = files.iter().map(|(f, _)| f.as_str()).collect();
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let f = e.file_name().to_string_lossy().into_owned();
+        if f.ends_with(".rs") && !keep.contains(f.as_str()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+
+    // Nazwy względem katalogu: program nie zawiera ścieżek z dysku, a cache przetrwa przeniesienie projektu.
+    let mut cmd = Command::new(&rustc);
+    cmd.current_dir(&dir).args(&flags).args(["--crate-name", &format!("sowa_{}", name)]);
+    cmd.args(["--extern", &format!("sowa_rt=../{}", lib), "-o", "out", "main.rs"]);
+    let first = cmd.output().map_err(|e| format!("rustc: {}", e))?;
+    if !first.status.success() {
+        // Uszkodzony katalog cache rustc nie może zatrzymać budowania, więc druga próba jest od zera.
+        let _ = std::fs::remove_dir_all(dir.join("inc"));
+        if !cmd.status().map_err(|e| format!("rustc: {}", e))?.success() {
+            return Err(format!("rustc nie skompilował {}", dir.join("main.rs").display()));
+        }
+    }
+    rename(&dir.join("out"), &exe)?;
     Ok(exe)
 }
 
-// Runtime jako biblioteka w .sowa/. Biblioteka działa tylko z tym rustc, który ją skompilował,
-// więc jego wersja jest zapisana w źródle razem z flagami.
-fn runtime_lib(out_dir: &Path, rustc: &Path) -> Result<PathBuf, String> {
-    let flags = ["--edition=2021", "-O", "--crate-type=rlib", "--crate-name", LIB];
-    let ver = Command::new(rustc).arg("-vV").output().map_err(|e| format!("{}: {}", rustc.display(), e))?;
-    let ver = String::from_utf8_lossy(&ver.stdout).trim().replace('\n', ", ");
-    let file = out_dir.join(format!("{}.rs", LIB));
-    let lib = out_dir.join(format!("lib{}.rlib", LIB));
-    let src = format!("// rustc {} ({})\n{}", flags.join(" "), ver, RUNTIME);
-    if lib.is_file() && std::fs::read_to_string(&file).is_ok_and(|old| old == src) {
-        return Ok(lib);
+// Nazwa pliku modułu. Wielka litera dostaje `+`, bo system plików może nie odróżniać wielkości liter.
+fn file_name(f: &str) -> String {
+    let mut out = String::new();
+    for c in f.chars() {
+        out.push(c);
+        if c.is_ascii_uppercase() {
+            out.push('+');
+        }
     }
-    let _ = std::fs::remove_file(&lib);
-    write(&file, &src)?;
-    run_rustc(Command::new(rustc).args(flags), &lib, &file)?;
-    Ok(lib)
+    out + ".rs"
+}
+
+// Runtime jako biblioteka w .sowa/. Nazwa zawiera skrót kodu runtime, flag i wersji rustc.
+fn runtime_lib(out_dir: &Path, name: &str, rustc: &Path, ver: &str) -> Result<(), String> {
+    let lib = out_dir.join(name);
+    if lib.is_file() {
+        return Ok(());
+    }
+    // Osobny katalog na proces, bo program i testy mogą kompilować się naraz.
+    let tmp = out_dir.join(format!("rt-{}.tmp", std::process::id()));
+    std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+    let new = tmp.join("libsowa_rt.rlib");
+    if ver == PREBUILT_BY {
+        write(&new, PREBUILT)?;
+    } else {
+        write(&tmp.join("sowa_rt.rs"), RUNTIME.as_bytes())?;
+        let mut cmd = Command::new(rustc);
+        cmd.current_dir(&tmp).args(RUNTIME_FLAGS.split(' ')).args(["-o", "libsowa_rt.rlib", "sowa_rt.rs"]);
+        if !cmd.status().map_err(|e| format!("rustc: {}", e))?.success() {
+            return Err(format!("rustc nie skompilował {}", tmp.join("sowa_rt.rs").display()));
+        }
+    }
+    // Biblioteki poprzednich wersji nie są już potrzebne.
+    for e in std::fs::read_dir(out_dir).into_iter().flatten().flatten() {
+        let f = e.file_name().to_string_lossy().into_owned();
+        if f.starts_with("libsowa_rt") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    rename(&new, &lib)?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(())
 }
