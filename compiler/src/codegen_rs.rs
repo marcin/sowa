@@ -2219,7 +2219,7 @@ impl<'a> Gen<'a> {
             let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
             // put(x.f, k, v) wyjmuje pole dopiero po policzeniu klucza i wartości.
             let (pre, xs) = match items.first() {
-                Some(x) if takes(x, &self.moves) => self.items_by(call_order(name, &items), &items, &[], cx),
+                Some(x) if takes(x, &self.moves) || matches!(x.kind, ExprKind::Field { .. }) && self.moves.contains(&key(x)) => self.items_by(call_order(name, &items), &items, &[], cx),
                 _ => self.items(&items, false, cx),
             };
             if xs.len() == arity {
