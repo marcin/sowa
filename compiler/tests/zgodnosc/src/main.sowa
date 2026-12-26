@@ -234,3 +234,11 @@ fn numeral(word: String) -> String | Fault
   example [numeral("zero"), numeral("sto"), numeral("powtórka")] == ["0", "100", "8"]
   example [numeral("dziewięć"), numeral("szesnaście"), numeral("cudzysłów \" i {x}")] == ["9", "16", "\\ {y}"]
   example numeral("tysiąc") == TooSmall
+
+fn same_item(a: Item, b: Item) -> String
+  example same_item(Item(name: "a", price: 1, count: 1, color: Red), Item(name: "a", price: 1.0, count: 1, color: Red)) == "te same"
+  example same_item(Item(name: "a", price: 1, count: 1, color: Red), Item(name: "b", price: 1, count: 1, color: Red)) == "różne"
+  property same_item(a, a) == "te same"
+
+fn glue(name: String) -> String
+  example glue("ą") == "ą:0,ą:2"

@@ -347,3 +347,18 @@ fn numeral(word: String) -> String | Fault
     "cudzysłów \" i {x}" => return "\\ {y}"
     _ => return TooSmall
     "zero" => return "za późno"
+
+// Porównanie rekordów i list wprost w warunku.
+fn same_item(a: Item, b: Item) -> String
+  if a == b && [a] == [b]
+    return "te same"
+  return "różne"
+
+// Pusta lista jako argument, który funkcja tylko czyta.
+fn glue(name: String) -> String
+  first = trim(name)
+  second = name + ""
+  return count_words(first, []) + "," + count_words(second, ["x", "y"])
+
+fn count_words(name: String, words: List<String>) -> String
+  return name + ":" + to_string(len(words))

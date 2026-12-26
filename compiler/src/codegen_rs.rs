@@ -1842,7 +1842,7 @@ impl<'a> Gen<'a> {
                 let code = match (&at, &bt) {
                     (Rt::Int, Rt::Int) | (Rt::Bool, Rt::Bool) => format!("({} {} {})", a, op, b),
                     (Rt::Str, Rt::Str) => format!("({} {} {})", str_ref(l, &a), op, str_ref(r, &b)),
-                    (x, y) if x == y && !x.dynamic() => format!("{}{}.eqv({})", neg, by_ref(&a), by_ref(&b)),
+                    (x, y) if x == y && !x.dynamic() => format!("{}({}).eqv({})", neg, by_ref(&a), by_ref(&b)),
                     _ => {
                         let (a, b) = dyn2(a, b);
                         format!("{}eq(&{}, &{})", neg, a, b)
@@ -2055,7 +2055,11 @@ impl<'a> Gen<'a> {
             }
             let mut a = vec![];
             for (k, ((s, p), pr)) in slots.into_iter().zip(&d.params).zip(&prm).enumerate() {
-                let (c, t) = s.unwrap_or_else(|| ("V::Unit".into(), Rt::Dyn));
+                let (mut c, t) = s.unwrap_or_else(|| ("V::Unit".into(), Rt::Dyn));
+                // Zmienna tymczasowa trzyma referencję, a zamiana typu potrzebuje własnej wartości.
+                if &t != pr && c.starts_with("(*t") {
+                    c.push_str(".clone()");
+                }
                 let arg = if pr.dynamic() || compatible(&t, pr) {
                     coerce(c, &t, pr)
                 } else {
