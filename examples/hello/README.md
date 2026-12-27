@@ -4,8 +4,8 @@ Najprostszy program w Sowie, ten sam co na [sowalang.org](https://sowalang.org/#
 
 ```
 $ compiler/target/release/sowa run examples/hello
-Jak się nazywasz? Anna
-Witaj, Anna!
+Jak się nazywasz? Marta
+Witaj, Marta!
 ```
 
 - [src/main.sowa](src/main.sowa): specyfikacja. Funkcja `greet` dostaje imię w parametrze, a `example` podaje, jaki tekst ma zwrócić.
