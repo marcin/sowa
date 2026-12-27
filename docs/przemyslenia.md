@@ -149,6 +149,17 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   Plik w `impl/` powtarza linię `fn`. To dublowanie, ale bez niego plik z ciałami nie dałby się czytać bez otwierania `src/` obok. Kompilator sprawdza, czy obie linie są identyczne.
 
   Uprawnienia do sieci mają zasób (`Mailer` do jednego serwera, `Http` do jednego adresu), bo w nieczytanym kodzie samo „sieć” znaczy „dowolny adres”.
+- **Ścieżka w `Http` nie zmienia serwera.** Runtime sklejał `url` ze ścieżką. Gdy `url` kończył się na nazwie serwera, `api.get("@inny.pl/x")` wysyłało zapytanie na `inny.pl`, razem z tokenem z `token_env`. Tak samo działały `.inny.pl/x` (dłuższa nazwa) i `:8443/x` (inny port). Reguła w [zalozenia.md](zalozenia.md#zasoby-resources-w-sowatoml).
+
+  | Wariant | Ocena |
+  |---|---|
+  | dopisać brakujący `/` | `:8443/x` to pomyłka albo atak, a runtime po cichu wysłałby coś innego, niż jest w kodzie |
+  | skleić adres i sprawdzić, czy serwer jest ten sam | runtime musiałby czytać adres dokładnie tak jak libcurl, a z takich różnic biorą się luki ([CVE-2016-8624](https://curl.se/docs/CVE-2016-8624.html)) |
+  | wymagać `/` | pełny adres w `sowa.toml`, np. webhook, potrzebuje pustej ścieżki, bo z `/` na końcu to inny adres |
+  | błąd programu zamiast `HttpError` | ścieżka może zależeć od danych użytkownika, a `HttpError` program i tak obsługuje; `Files` też zwraca `FileRefused` |
+  | **pusta albo od `/` lub `?`, inna to `HttpError`** | **wybrane**: wystarczy pierwszy znak; z atrapą tak samo, więc pomyłkę widać już w `sowa test` |
+
+  Reguła pilnuje serwera, a nie katalogu: przy `url = "https://ksef.example/api"` ścieżka `/../x` trafia na `https://ksef.example/x`. Zawężenie `Http` do jednej ścieżki to nadal [otwarte pytanie](#otwarte-pytania).
 - **Warianty z danymi: pola nazwane, bez rozpakowania.** `SentToKsef(reference: KsefReference, sent_at: DateTime)` ma pola jak rekord, a w `match` nazwa wiąże cały wariant: `SentToKsef s => s.reference`. Reguły w [zalozenia.md](zalozenia.md#warianty).
 
   | Wariant | Ocena |

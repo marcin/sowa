@@ -821,6 +821,11 @@ function $mkclock(fixed) {
 
 function $mkhttp(spec) {
   const send = async (method, path, body) => {
+    // Jak w runtime.rs: ścieżka z innym początkiem, np. `@inny.pl/x`, mogłaby zmienić serwer.
+    if (!/^([/?]|$)/.test(path)) {
+      console.error(`[sowa] Http: ścieżka ${JSON.stringify(path)} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer`);
+      return $V.HttpError;
+    }
     if (spec.fake) {
       const fake = $FNS[spec.fake];
       if (!fake) throw new $TypeErr(`nie ma atrapy ${spec.fake}`);
@@ -833,6 +838,7 @@ function $mkhttp(spec) {
         method: method.toUpperCase(),
         headers,
         body: method === "Get" ? undefined : body,
+        redirect: "manual",
         signal: AbortSignal.timeout(10000),
       });
       return $mk("HttpResponse", { status: r.status, body: await r.text() });

@@ -5151,9 +5151,16 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             (Cap::Files(d), "write_bytes") => d.call(&o, name, arg(0, "path"), arg(1, "bytes")),
             (Cap::Http { fake, url, token_env, send }, "post" | "get") => {
                 let (method, path, body) = if name == "post" { ("Post", arg(0, "path"), arg(1, "body")) } else { ("Get", arg(0, "path"), s("")) };
+                // Serwer w adresie ciągnie się aż do `/` albo `?`, więc ścieżka z innym początkiem, np. `@inny.pl/x`,
+                // mogłaby go zmienić. Sprawdzenie jest przed atrapą, żeby błąd wyszedł już w testach.
+                let p = st(&path, "http.path")?;
+                if !matches!(p.chars().next(), None | Some('/' | '?')) {
+                    eprintln!("[sowa] Http: ścieżka {:?} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer", &*p);
+                    return Ok(vsing("HttpError"));
+                }
                 match fake {
                     Some(fake) => fake(mk("HttpRequest", vec![("method", vsing(method)), ("path", path), ("body", body)])?),
-                    None => send(url, *token_env, method, &st(&path, "http.path")?, &st(&body, "http.body")?),
+                    None => send(url, *token_env, method, &p, &st(&body, "http.body")?),
                 }
             }
             (Cap::Mailer { server, from, login_env, send }, "send") => {
