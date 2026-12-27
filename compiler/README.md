@@ -2,7 +2,7 @@
 
 Najprostszy kompilator, który wystarcza, żeby sprawdzić, przetestować i uruchomić [examples/fakturownia_web](../examples/fakturownia_web/). Napisany w Ruście bez zależności z crates.io. W pracy (`sowa test`, `sowa run`) wykonuje program od razu, bez rustc. Na wydanie (`sowa build`) tłumaczy cały projekt na Rusta i kompiluje go rustc do jednego pliku wykonywalnego. Bazę daje systemowy `libsqlite3`, a zapytania HTTP systemowy libcurl.
 
-**Deprecated:** drugi backend, `--bun`, tłumaczy projekt na jeden plik JavaScript, który uruchamia [Bun](https://bun.sh) (baza z `bun:sqlite`). Jest przestarzały i nie dostaje nowych funkcji. Nie zna `Float`, `Map`, `Bytes`, operacji na bitach, `Files` ani metod `args`, `read_line`, `lines`, `read_bytes`, `write_bytes` i `write_error` z `Terminal`: program, który ich używa, z `--bun` kończy się błędem kompilacji z plikiem i linią.
+**Deprecated:** drugi backend, `--bun`, tłumaczy projekt na jeden plik JavaScript, który uruchamia [Bun](https://bun.sh) (baza z `bun:sqlite`). Jest przestarzały i nie dostaje nowych funkcji. Nie zna `Float`, `Map`, `Bytes`, operacji na bitach, `Files` ani metod `args`, `read_line`, `lines`, `read_bytes`, `write_bytes` i `write_error` z `Terminal`, ani bibliotek z `[libraries]`: program, który ich używa, z `--bun` kończy się błędem kompilacji z plikiem i linią.
 
 `sowa review` porównuje specyfikację z inną wersją w gicie i sortuje zmiany od najbardziej ryzykownej, a mały solver rozstrzyga, czy zmieniony warunek jest luźniejszy, i podaje kontrprzykład. `sowa check --ci` pilnuje, żeby po zatwierdzeniu PR albo podpisanym zatwierdzeniu (`sowa review --approve`) specyfikacja się nie zmieniła. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Warunki sprawdza runtime przy każdym `return`, także te udowodnione.
 
@@ -29,7 +29,7 @@ sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.s
 
 **Praca bez rustc.** `sowa test` i `sowa run` nie kompilują programu do pliku. Kompilator zamienia go w pamięci na domknięcia Rusta (`src/vm.rs`) i od razu wykonuje, na tym samym runtime, który trafia do gotowego programu. Po zmianie w kodzie wynik testów każdego z przykładów jest po ok. 0,01 s. To nie jest kod maszynowy, więc ciężkie obliczenia trwają do ok. 10 razy dłużej niż po `sowa build`. Do nich służy `--release`.
 
-**`--watch`** przy `check`, `test` i `run` powtarza polecenie po każdej zmianie w `sowa.toml`, `src/`, `impl/` albo `docs/`. Od zapisu pliku do wyniku mija ok. 0,04 s. Polecenie działa w osobnym procesie, więc test w pętli bez końca nie blokuje obserwowania, a `sowa run --watch` po zmianie uruchamia serwer od nowa.
+**`--watch`** przy `check`, `test` i `run` powtarza polecenie po każdej zmianie w `sowa.toml`, `src/`, `impl/` albo `docs/`, także w bibliotekach. Od zapisu pliku do wyniku mija ok. 0,04 s. Polecenie działa w osobnym procesie, więc test w pętli bez końca nie blokuje obserwowania, a `sowa run --watch` po zmianie uruchamia serwer od nowa.
 
 **Wydanie przez rustc.** `sowa build` i `sowa run --release` kompilują `main` do `.sowa/app_rs`, a `sowa test --release` testy do `.sowa/test_rs`, zawsze z `rustc -O`. Każda funkcja Sowy to osobny plik Rusta w `.sowa/app_rs.d/`, a rustc zapamiętuje wynik dla każdego pliku (`-C incremental`), więc po zmianie jednej funkcji kompiluje od nowa tylko ją i funkcje, w które została wklejona. Runtime jest gotową biblioteką wbudowaną w `sowa`. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, runtime kompiluje się raz w `.sowa/` (ok. 4 s). Na macOS program bez zasobów `Server` i `Files` nie zawiera biblioteki standardowej Rusta: kilka funkcji systemu, których potrzebuje, daje pod tymi samymi nazwami `src/ministd.rs`. Najmniejszy program ma dzięki temu 0,17 MB zamiast 0,45 MB. Wszystko leży w `.sowa/` i po usunięciu tego katalogu budowanie zaczyna się od zera. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Bez zmian w kodzie kompilacja jest pomijana.
 
@@ -93,6 +93,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/vm.rs` | program w pamięci dla `sowa test` i `run`: drzewo składni zamienione na domknięcia, `Int` i `Bool` w rejestrach, zmienne w ramkach na wspólnym stosie |
 | `src/watch.rs` | `--watch`: wykrywanie zmian i ponowne uruchamianie polecenia |
 | `src/moves.rs` | analiza dla `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
+| `src/library.rs` | biblioteki z `[libraries]`: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
 | `src/solver.rs` | czy jeden warunek wynika z drugiego, z kontrprzykładem |
 | `src/prove.rs` | dowód warunku wyniku z faktów w ciele funkcji, dla `sowa review` |

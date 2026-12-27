@@ -13,7 +13,7 @@ use crate::env::{Env, BUILTIN_RECORDS};
 use crate::project::{self, MdFile, Project};
 use crate::solver::{self, Num, Verdict};
 use crate::toml::{Entry, Value};
-use crate::{docslock, plural};
+use crate::{docslock, library, plural};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -389,7 +389,11 @@ impl<'a> Rv<'a> {
         for (s, cat_new, cat_changed, what) in [
             ("resources", Cat::Cap, Cat::Cap, "zasób"),
             ("resources.test", Cat::Test, Cat::Test, "zasób testowy"),
+            // Biblioteka to cudzy kod w programie, więc stoi na górze, choć sama nie dostaje uprawnień.
+            (library::SECTION, Cat::Cap, Cat::Cap, "biblioteka"),
         ] {
+            let desc = |v: &Value| if s == library::SECTION { v.str("path").map_or_else(|| val_text(v), String::from) } else { res_desc(v) };
+            let adj = |m: &str, f: &str| if s == library::SECTION { f.to_string() } else { m.to_string() };
             let (o, n) = (sec(self.old.p, s), sec(self.new.p, s));
             // Linia 0: zasób bez wpisu, wzięty z parametru main. Nowy albo usunięty widać w sygnaturze main.
             let at = |line: usize| if line == 0 { "sowa.toml".to_string() } else { format!("sowa.toml:{}", line) };
@@ -397,12 +401,12 @@ impl<'a> Rv<'a> {
                 let loc = at(e.line);
                 match o.iter().find(|x| x.key == e.key) {
                     None if e.line == 0 => {}
-                    None => self.push(cat_new, &e.key, loc, format!("nowy {} {}", what, res_desc(&e.value)), None),
+                    None => self.push(cat_new, &e.key, loc, format!("{} {} {}", adj("nowy", "nowa"), what, desc(&e.value)), None),
                     Some(x) if val_text(&x.value) != val_text(&e.value) => self.push(
                         cat_changed,
                         &e.key,
                         loc,
-                        format!("zmieniony {}: {}{}{}", what, res_desc(&x.value), ARROW, res_desc(&e.value)),
+                        format!("{} {}: {}{}{}", adj("zmieniony", "zmieniona"), what, desc(&x.value), ARROW, desc(&e.value)),
                         None,
                     ),
                     _ => {}
@@ -410,8 +414,8 @@ impl<'a> Rv<'a> {
             }
             for x in o {
                 if x.line > 0 && !n.iter().any(|e| e.key == x.key) {
-                    let cat = if s == "resources" { Cat::Plain } else { Cat::Test };
-                    self.push(cat, &x.key, at(x.line), format!("usunięty {}", what), None);
+                    let cat = if s == "resources.test" { Cat::Test } else { Cat::Plain };
+                    self.push(cat, &x.key, at(x.line), format!("{} {}", adj("usunięty", "usunięta"), what), None);
                 }
             }
         }
@@ -419,7 +423,7 @@ impl<'a> Rv<'a> {
         let mut names: BTreeSet<&String> = self.new.p.toml.keys().collect();
         names.extend(self.old.p.toml.keys());
         for s in names {
-            if s == "resources" || s == "resources.test" {
+            if s == "resources" || s == "resources.test" || s == library::SECTION {
                 continue;
             }
             let cat = if s == "review" { Cat::Cap } else { Cat::Plain };
@@ -952,6 +956,18 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+// Drzewo z gita (REF:katalog) rozpakowane w `dir`.
+fn unpack(top: &Path, tree: &str, dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+    let tar = dir.with_extension("tar");
+    git(top, &["archive", "--format=tar", "-o", &tar.to_string_lossy(), tree])?;
+    let st = Command::new("tar").arg("-xf").arg(&tar).arg("-C").arg(dir).status().map_err(|e| format!("tar: {}", e))?;
+    if !st.success() {
+        return Err(format!("tar nie rozpakował {}", tree));
+    }
+    Ok(())
+}
+
 // Projekt z REF w katalogu tymczasowym; None, gdy w REF go jeszcze nie było.
 fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>, String> {
     let prefix = git(root, &["rev-parse", "--show-prefix"]).map_err(|e| format!("sowa review potrzebuje repozytorium git: {}", e))?;
@@ -965,21 +981,19 @@ fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>
     }
     let _ = std::fs::remove_dir_all(tmp);
     std::fs::create_dir_all(tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-    let tar = tmp.join("base.tar");
-    git(&top, &["archive", "--format=tar", "-o", &tar.to_string_lossy(), &tree])?;
     let dir = tmp.join("base");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
-    let st = Command::new("tar")
-        .arg("-xf")
-        .arg(&tar)
-        .arg("-C")
-        .arg(&dir)
-        .status()
-        .map_err(|e| format!("tar: {}", e))?;
-    if !st.success() {
-        return Err("tar nie rozpakował bazy".into());
-    }
-    project::load(&dir).map(Some).map_err(|ds| {
+    unpack(&top, &tree, &dir)?;
+    // Biblioteka z tego samego repozytorium też jest z REF, a spoza niego bierze się z dysku.
+    let lib = |path: &str| match library::in_repo(&prefix, path) {
+        Some(rel) => {
+            let dir = tmp.join("libs").join(&rel);
+            // Gdy w REF jej nie ma, katalog zostaje pusty i load_with zgłasza brak sowa.toml.
+            let _ = unpack(&top, &format!("{}:{}", reference, rel), &dir);
+            dir
+        }
+        None => root.join(path),
+    };
+    project::load_with(&dir, &lib).map(Some).map_err(|ds| {
         let msgs: Vec<String> = ds.iter().take(5).map(|d| d.to_string()).collect();
         format!("--base {}: projekt w bazie się nie wczytuje:\n  {}", reference, msgs.join("\n  "))
     })
@@ -997,6 +1011,8 @@ fn empty_project(p: &Project) -> Project {
         docs: vec![],
         codeowners: vec![],
         gitattributes: vec![],
+        libs: vec![],
+        lib_files: vec![],
     }
 }
 
@@ -1039,7 +1055,7 @@ fn proofs(env: &Env, fns: &HashSet<String>) -> String {
 fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String {
     let fresh = base.is_none();
     let base = base.unwrap_or_else(|| empty_project(p));
-    let benv = Env::build(&base.files);
+    let benv = Env::of(&base);
     let rv = Rv {
         old: Side {
             p: &base,

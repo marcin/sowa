@@ -11,7 +11,7 @@ pub struct Parser {
 
 type R<T> = Result<T, Diag>;
 
-const KEYWORDS: [&str; 18] = [
+pub const KEYWORDS: [&str; 18] = [
     "fn", "type", "return", "match", "if", "else", "for", "while", "in", "var", "try", "as", "or", "is", "not", "with", "true", "false",
 ];
 

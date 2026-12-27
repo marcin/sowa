@@ -1,0 +1,14 @@
+// Człowiek nie musi tego czytać.
+
+type Total = Money(α >= 0 && α <= 999999999)
+
+fn summary(total: Money(α >= 0 && α <= 999999999)) -> String
+  return "Do zapłaty: " + to_string(total) + " zł (słownie: " + slownie.amount(total) + ")"
+
+fn main(terminal: Terminal)
+  terminal.write("Kwota: ")
+  match parse_money(terminal.read_line())
+    NotANumber => terminal.write_error("to nie jest liczba\n")
+    Money m =>
+      total = m as Total or return terminal.write_error("kwota spoza zakresu\n")
+      terminal.write(summary(total) + "\n")

@@ -21,7 +21,11 @@ fn stamp(root: &Path) -> Stamp {
     let mut paths: Vec<PathBuf> =
         ["sowa.toml", "docs.lock", "CODEOWNERS", ".gitattributes"].iter().map(|f| root.join(f)).collect();
     for (dir, ext) in project::dirs(root) {
-        project::walk(&dir, ext, &mut paths);
+        if dir.is_file() {
+            paths.push(dir);
+        } else {
+            project::walk(&dir, ext, &mut paths);
+        }
     }
     paths.into_iter().filter_map(|p| p.metadata().ok().map(|m| (p, (m.modified().ok(), m.len())))).collect()
 }

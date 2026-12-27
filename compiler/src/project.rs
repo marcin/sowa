@@ -1,6 +1,7 @@
 // Wczytanie projektu: sowa.toml, pliki .sowa z src/ i impl/, dokumentacja z docs/.
 
 use crate::ast::*;
+use crate::library::{self, Library};
 use crate::parser::{parse_block_src, parse_file};
 use crate::toml;
 use std::fs;
@@ -30,6 +31,9 @@ pub struct Project {
     // (wzorzec ścieżki, właściciele) z CODEOWNERS
     pub codeowners: Vec<(String, Vec<String>)>,
     pub gitattributes: Vec<(String, Vec<String>)>,
+    // Biblioteki z [libraries] i ich pliki z nazwami funkcji `biblioteka.funkcja` (library.rs).
+    pub libs: Vec<Library>,
+    pub lib_files: Vec<SourceFile>,
 }
 
 pub fn find_root(start: &Path) -> Option<PathBuf> {
@@ -68,13 +72,48 @@ fn setting(doc: &toml::Doc, k: &str, def: &str) -> String {
         .unwrap_or_else(|| def.to_string())
 }
 
-// Katalogi projektu z rozszerzeniami plików, które z nich czyta load. Przy błędzie w sowa.toml domyślne.
+// Katalogi, z których czyta load, z rozszerzeniami plików, razem z katalogami bibliotek. Przy błędzie
+// w sowa.toml domyślne.
 pub fn dirs(root: &Path) -> Vec<(PathBuf, &'static str)> {
-    let doc = fs::read_to_string(root.join("sowa.toml")).ok().and_then(|s| toml::parse(&s).ok()).unwrap_or_default();
-    [("src", "sowa"), ("impl", "sowa"), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec()
+    let read = |root: &Path| {
+        let doc = fs::read_to_string(root.join("sowa.toml")).ok().and_then(|s| toml::parse(&s).ok()).unwrap_or_default();
+        let ds = [("src", "sowa"), ("impl", "sowa"), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec();
+        (doc, ds)
+    };
+    let (doc, mut out) = read(root);
+    for path in library::paths(&doc) {
+        let lib = root.join(path);
+        out.extend(read(&lib).1);
+        out.push((lib.join("sowa.toml"), "toml"));
+    }
+    out
 }
 
 pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
+    load_with(root, &|path| root.join(path))
+}
+
+// Jak load, ale `at` mówi, gdzie leżą biblioteki: sowa review rozpakowuje je z gita gdzie indziej.
+pub fn load_with(root: &Path, at: &dyn Fn(&str) -> PathBuf) -> Result<Project, Vec<Diag>> {
+    let (mut p, floats) = parse(root)?;
+    // Własne [libraries] biblioteki zgłasza library::rules.
+    let diags = if library::is_library(&p) { vec![] } else { library::attach(&mut p, at) };
+    if !diags.is_empty() {
+        return Err(diags);
+    }
+    let floats = floats || !p.libs.is_empty();
+    literals(&mut p, floats);
+    Ok(p)
+}
+
+// Biblioteka nie ma własnych bibliotek (library::rules), więc jej [libraries] zostaje nieczytane.
+pub fn load_library(root: &Path) -> Result<Project, Vec<Diag>> {
+    let (mut p, floats) = parse(root)?;
+    literals(&mut p, floats);
+    Ok(p)
+}
+
+fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let mut diags = vec![];
     let toml_src = fs::read_to_string(root.join("sowa.toml")).map_err(|e| vec![Diag::new("sowa.toml", 0, e.to_string())])?;
     let doc = toml::parse(&toml_src).map_err(|(l, m)| vec![Diag::new("sowa.toml", l, m)])?;
@@ -161,10 +200,11 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
         docs,
         codeowners,
         gitattributes,
+        libs: vec![],
+        lib_files: vec![],
     };
     implied_resources(&mut p);
-    literals(&mut p, floats);
-    Ok(p)
+    Ok((p, floats))
 }
 
 // Zasób bez ustawień nie potrzebuje wpisu w sowa.toml: wystarcza parametr main w src/. Dopisany tu
