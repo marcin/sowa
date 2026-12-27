@@ -13,6 +13,7 @@
 // Rozwiązanie to kontrprzykład: wartość, którą nowy warunek przepuszcza, a stary nie.
 
 use crate::ast::*;
+use crate::runtime::own_name;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, PartialEq)]
@@ -211,7 +212,7 @@ impl Conv<'_> {
 
     fn value_atom(e: &Expr) -> Option<String> {
         match &e.kind {
-            ExprKind::Ident(n) if n.starts_with(|c: char| c.is_uppercase()) => Some(n.clone()),
+            ExprKind::Ident(n) if own_name(n).starts_with(char::is_uppercase) => Some(n.clone()),
             ExprKind::Str(s) => Some(quote(s)),
             _ => None,
         }

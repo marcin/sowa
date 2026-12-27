@@ -1,10 +1,11 @@
 // Biblioteki: projekty Sowy, które aplikacja wymienia w [libraries] w sowa.toml.
 //
-// Biblioteka to projekt bez main i bez zasobów, a jej publiczne funkcje stoją w src/<nazwa>.sowa.
-// Aplikacja woła je zawsze z nazwą biblioteki: slownie.amount(x). Parser czyta to jako metodę, a tutaj,
-// zaraz po wczytaniu, zamienia się to na zwykłe wywołanie funkcji o nazwie "slownie.amount". Kopie
-// funkcji biblioteki dostają takie same nazwy i trafiają do Env aplikacji, więc check i generatory kodu
-// nie wiedzą, że to biblioteka. Kropka nie może stać w nazwie z programu, więc te nazwy nie kolidują.
+// Biblioteka to projekt bez main i bez zasobów, a jej publiczne funkcje i typy stoją w src/<nazwa>.sowa.
+// Aplikacja pisze je zawsze z nazwą biblioteki: slownie.amount(x), slownie.Currency. Wywołanie parser czyta
+// jako metodę, a tutaj, zaraz po wczytaniu, zamienia się to na zwykłe wywołanie funkcji o nazwie
+// "slownie.amount". Kopie funkcji i typów biblioteki dostają takie same nazwy i trafiają do Env aplikacji,
+// więc check i generatory kodu nie wiedzą, że to biblioteka. Kropka nie może stać w nazwie z programu,
+// więc te nazwy nie kolidują. Do tekstu i JSON-a idzie nazwa bez biblioteki (own_name w runtime).
 
 use crate::ast::*;
 use crate::codegen::{is_cap, Gen};
@@ -12,7 +13,7 @@ use crate::env::Env;
 use crate::parser::KEYWORDS;
 use crate::project::{self, Project};
 use crate::toml::{Entry, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const SECTION: &str = "libraries";
@@ -43,6 +44,60 @@ fn fns(p: &Project) -> impl Iterator<Item = (&SourceFile, &FnDecl)> {
     })
 }
 
+// Co definiuje biblioteka, a pod kluczem: czy to publiczne, czyli stoi w src/<nazwa>.sowa.
+#[derive(Default)]
+struct Names {
+    fns: BTreeMap<String, bool>,
+    types: BTreeMap<String, bool>,
+    // Wariant → także typ, w którym go zapisano.
+    variants: BTreeMap<String, (bool, String)>,
+}
+
+impl Names {
+    fn of(p: &Project) -> Names {
+        let env = Env::build(&p.files);
+        let public = |f: &SourceFile| !f.is_impl && f.module == p.name;
+        let mut out = Names::default();
+        for (f, d) in fns(p) {
+            *out.fns.entry(d.name.clone()).or_default() |= public(f);
+        }
+        for (n, (t, f)) in &env.types {
+            out.types.insert(n.clone(), public(f));
+            let TypeBody::Rhs(terms) = &t.body else { continue };
+            for x in terms {
+                let TypeExpr::Name { name, .. } = x else { continue };
+                // Linia 0 to wariant wbudowany: w unii biblioteki zostaje sobą.
+                if env.variants.get(name).is_some_and(|v| v.line != 0) {
+                    out.variants.insert(name.clone(), (public(f), n.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    // Typ albo wariant: czy publiczny; None, gdy biblioteka go nie definiuje.
+    fn ty(&self, n: &str) -> Option<bool> {
+        self.types.get(n).copied().or_else(|| self.variants.get(n).map(|(p, _)| *p))
+    }
+
+    // Błąd, gdy aplikacja nie może użyć nazwy `n` z biblioteki `lib`.
+    fn denied(&self, lib: &str, n: &str) -> Option<String> {
+        let is_type = self.ty(n).is_some() || (!self.fns.contains_key(n) && n.starts_with(char::is_uppercase));
+        let found = if is_type { self.ty(n) } else { self.fns.get(n).copied() };
+        let (what, internal, only) = if is_type { ("typu", "wewnętrzny", "typy") } else { ("funkcji", "wewnętrzna", "funkcje") };
+        match found {
+            Some(true) => None,
+            Some(false) => Some(format!("{} jest {} w bibliotece {}; publiczne są tylko {} z jej src/{}.sowa", n, internal, lib, only, lib)),
+            None => {
+                let of = if is_type { &self.types } else { &self.fns };
+                let has: Vec<&str> = of.iter().filter(|(_, p)| **p).map(|(n, _)| n.as_str()).collect();
+                let has = if has.is_empty() { "nie ma żadnych publicznych".to_string() } else { format!("ma: {}", has.join(", ")) };
+                Some(format!("biblioteka {} nie ma {} {} ({})", lib, what, n, has))
+            }
+        }
+    }
+}
+
 // Dlaczego projekt nie jest biblioteką; None, gdy jest.
 fn why_not(p: &Project) -> Option<String> {
     if fns(p).any(|(_, d)| d.name == "main") {
@@ -52,7 +107,7 @@ fn why_not(p: &Project) -> Option<String> {
         return Some(format!("ma [{}], a biblioteka nie ma zasobów", s));
     }
     let main_file = p.files.iter().any(|f| !f.is_impl && f.module == p.name);
-    (!main_file).then(|| format!("nie ma {}/{}.sowa z publicznymi funkcjami", p.src_dir, p.name))
+    (!main_file).then(|| format!("nie ma {}/{}.sowa z tym, co biblioteka udostępnia", p.src_dir, p.name))
 }
 
 pub fn is_library(p: &Project) -> bool {
@@ -76,23 +131,38 @@ pub fn rules(p: &Project) -> Vec<Diag> {
     if let Some(e) = p.toml.get(SECTION).and_then(|es| es.first()) {
         out.push(Diag::new("sowa.toml", e.line, "biblioteka nie może jeszcze używać innych bibliotek"));
     }
-    for f in &p.files {
-        for it in &f.items {
-            match it {
-                Item::Type(t) => {
-                    let m = format!("biblioteka nie może jeszcze definiować typów, a {} to typ; warunek zapisz w sygnaturze funkcji", t.name);
-                    out.push(Diag::new(&f.path, t.line, m));
-                }
-                Item::Fn(d) => {
-                    for x in d.params.iter().filter(|x| is_cap(&x.ty)) {
-                        let m = format!("biblioteka nie może jeszcze brać uprawnień, a {} ma typ {}", x.name, x.ty);
-                        out.push(Diag::new(&f.path, x.line, m));
-                    }
-                }
-            }
+    for (f, d) in fns(p) {
+        for x in d.params.iter().filter(|x| is_cap(&x.ty)) {
+            let m = format!("biblioteka nie może jeszcze brać uprawnień, a {} ma typ {}", x.name, x.ty);
+            out.push(Diag::new(&f.path, x.line, m));
         }
     }
+    // Aplikacja nie zapisze typu, którego nie widzi, więc nie może go dostać z publicznej funkcji.
+    let names = Names::of(p);
+    for f in p.files.iter().filter(|f| !f.is_impl && f.module == p.name) {
+        let mut f = f.clone();
+        untested(&mut f);
+        let path = f.path.clone();
+        each_node_file(&mut f, &mut |n| {
+            let Node::Type(TypeExpr::Name { name, line, .. }) = n else { return };
+            if names.ty(name) == Some(false) {
+                let m = format!("{} jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; przenieś go do {}", name, path);
+                out.push(Diag::new(&path, *line, m));
+            }
+        });
+    }
     out
+}
+
+// Bez przykładów i property.
+fn untested(f: &mut SourceFile) {
+    for it in &mut f.items {
+        if let Item::Fn(d) = it {
+            d.examples.clear();
+            d.properties.clear();
+            d.order.clear();
+        }
+    }
 }
 
 // Pełne sprawdzenie biblioteki, ze ścieżkami widzianymi z aplikacji.
@@ -138,52 +208,34 @@ fn load(e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library, Vec<Diag>> {
 // `at` mówi, gdzie na dysku leży ścieżka z sowa.toml.
 pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
     let mut diags = vec![];
-    let mut public: BTreeMap<String, HashSet<String>> = BTreeMap::new();
-    let mut internal: HashSet<String> = HashSet::new();
+    let mut libs: BTreeMap<String, Names> = BTreeMap::new();
     let mut builtin: BTreeMap<String, String> = BTreeMap::new();
     for e in p.toml.get(SECTION).cloned().unwrap_or_default() {
-        if public.contains_key(&e.key) {
+        if libs.contains_key(&e.key) {
             diags.push(Diag::new("sowa.toml", e.line, format!("[{}] {} powtarza się", SECTION, e.key)));
             continue;
         }
-        // Wpis z błędem też jest znany, żeby jego wywołania nie dawały kolejnych błędów.
-        let known = public.entry(e.key.clone()).or_default();
         let lib = match load(&e, at) {
             Ok(l) => l,
             Err(mut ds) => {
                 diags.append(&mut ds);
+                libs.insert(e.key.clone(), Names::default());
                 continue;
             }
         };
-        let all: HashSet<String> = fns(&lib.proj).map(|(_, d)| d.name.clone()).collect();
-        known.extend(fns(&lib.proj).filter(|(f, _)| !f.is_impl && f.module == lib.proj.name).map(|(_, d)| d.name.clone()));
-        internal.extend(all.difference(known).map(|n| format!("{}.{}", e.key, n)));
+        let names = Names::of(&lib.proj);
         for f in &lib.proj.files {
             let mut f = f.clone();
             f.path = format!("{}/{}", lib.path, f.path);
-            f.module = format!("{}.{}", e.key, f.module);
-            for it in &mut f.items {
-                if let Item::Fn(d) = it {
-                    d.name = format!("{}.{}", e.key, d.name);
-                    // Testy biblioteki uruchamia sowa test w jej katalogu.
-                    d.examples.clear();
-                    d.properties.clear();
-                    d.order.clear();
-                }
-            }
-            each_expr_file(&mut f, &mut |x| {
-                let ExprKind::Call { name, .. } = &mut x.kind else { return };
-                if all.contains(name) {
-                    *name = format!("{}.{}", e.key, name);
-                } else {
-                    builtin.entry(name.clone()).or_insert_with(|| e.key.clone());
-                }
-            });
+            // Testy biblioteki uruchamia sowa test w jej katalogu.
+            untested(&mut f);
+            rename_all(&mut f, &e.key, &names, &mut builtin);
             p.lib_files.push(f);
         }
+        libs.insert(e.key.clone(), names);
         p.libs.push(lib);
     }
-    if !diags.is_empty() || public.is_empty() {
+    if !diags.is_empty() || libs.is_empty() {
         return diags;
     }
     // Funkcja aplikacji o nazwie wbudowanej zasłania wbudowaną w całym programie, także w bibliotece.
@@ -193,48 +245,93 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
             diags.push(Diag::new(&f.path, d.line, m));
         }
     }
-    let mut call = |file: &str, x: &mut Expr| {
-        let (obj, name) = match &x.kind {
-            ExprKind::Method { obj, name, .. } | ExprKind::Field { obj, name } => (obj, name),
-            _ => return,
-        };
-        let ExprKind::Ident(lib) = &obj.kind else { return };
-        let Some(known) = public.get(lib) else { return };
-        let full = format!("{}.{}", lib, name);
-        let msg = if internal.contains(&full) {
-            Some(format!("{} jest wewnętrzna w bibliotece {}; publiczne są tylko funkcje z jej src/{}.sowa", name, lib, lib))
-        } else if !known.contains(name) {
-            let mut names: Vec<&str> = known.iter().map(|n| n.as_str()).collect();
-            names.sort();
-            Some(format!("biblioteka {} nie ma funkcji {} (ma: {})", lib, name, names.join(", ")))
-        } else {
-            match &x.kind {
-                ExprKind::Method { targs, .. } if targs.is_empty() => None,
-                ExprKind::Method { .. } => Some(format!("{} nie bierze typu w < >", full)),
-                _ => Some(format!("{} to funkcja z biblioteki: wywołaj ją z argumentami w nawiasach", full)),
-            }
-        };
-        match msg {
-            Some(m) => diags.push(Diag::new(file, x.line, m)),
-            None => {
-                if let ExprKind::Method { args, .. } = &mut x.kind {
-                    x.kind = ExprKind::Call { name: full, args: std::mem::take(args) };
-                }
-            }
-        }
-    };
     for f in &mut p.files {
+        foreign_variants(f, &libs, &mut diags);
         let path = f.path.clone();
-        each_expr_file(f, &mut |x| call(&path, x));
+        each_node_file(f, &mut |n| resolve(n, &path, &libs, &mut diags));
     }
     for md in &mut p.docs {
         let path = format!("{}/{}", p.docs_dir, md.rel);
         for b in md.stmts.iter_mut().flatten() {
-            each_expr(b, &mut |x| call(&path, x));
+            each_node(b, &mut |n| resolve(n, &path, &libs, &mut diags));
         }
     }
     diags.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     diags
+}
+
+// Dopisuje nazwę biblioteki do wszystkiego, co ona definiuje, i zbiera funkcje wbudowane, które woła.
+fn rename_all(f: &mut SourceFile, lib: &str, names: &Names, builtin: &mut BTreeMap<String, String>) {
+    let full = |n: &mut String| *n = format!("{}.{}", lib, n);
+    full(&mut f.module);
+    for it in &mut f.items {
+        match it {
+            Item::Type(t) => full(&mut t.name),
+            Item::Fn(d) => full(&mut d.name),
+        }
+    }
+    each_node_file(f, &mut |n| match n {
+        Node::Type(TypeExpr::Name { name, .. }) | Node::Pat(Pat::Name { name, .. }, _) if names.ty(name).is_some() => full(name),
+        Node::Expr(Expr { kind: ExprKind::Ident(name), .. }) if names.variants.contains_key(name) => full(name),
+        Node::Expr(Expr { kind: ExprKind::Call { name, .. }, .. }) => {
+            if names.fns.contains_key(name) || names.ty(name).is_some() {
+                full(name);
+            } else {
+                builtin.entry(name.clone()).or_insert_with(|| lib.to_string());
+            }
+        }
+        _ => {}
+    });
+}
+
+// Człon unii, który nie jest typem, definiuje nowy wariant, więc wariant biblioteki nie może nim być.
+fn foreign_variants(f: &SourceFile, libs: &BTreeMap<String, Names>, diags: &mut Vec<Diag>) {
+    for it in &f.items {
+        let Item::Type(TypeDecl { body: TypeBody::Rhs(terms), .. }) = it else { continue };
+        for t in terms {
+            let TypeExpr::Name { name, line, .. } = t else { continue };
+            let Some((lib, n)) = name.split_once('.') else { continue };
+            if let Some((true, ty)) = libs.get(lib).and_then(|l| l.variants.get(n)) {
+                let m = format!("{} to wariant z biblioteki; do własnego typu wpisz cały typ {}.{}", name, lib, ty);
+                diags.push(Diag::new(&f.path, *line, m));
+            }
+        }
+    }
+}
+
+// Nazwa z biblioteki w kodzie aplikacji: zamienia `lib.nazwa` w wyrażeniu na jedną nazwę i sprawdza, czy
+// biblioteka ją udostępnia.
+fn resolve(n: Node, file: &str, libs: &BTreeMap<String, Names>, diags: &mut Vec<Diag>) {
+    let (name, line) = match &n {
+        Node::Type(TypeExpr::Name { name, line, .. }) => (name.clone(), *line),
+        Node::Pat(Pat::Name { name, .. }, line) => (name.clone(), *line),
+        Node::Expr(x) => match &x.kind {
+            ExprKind::Method { obj, name, .. } | ExprKind::Field { obj, name } => match &obj.kind {
+                ExprKind::Ident(lib) => (format!("{}.{}", lib, name), x.line),
+                _ => return,
+            },
+            _ => return,
+        },
+        _ => return,
+    };
+    let Some((lib, own)) = name.split_once('.') else { return };
+    let Some(names) = libs.get(lib) else { return };
+    let is_fn = names.ty(own).is_none();
+    let msg = names.denied(lib, own).or_else(|| match &n {
+        Node::Expr(x) => match &x.kind {
+            ExprKind::Method { targs, .. } => (!targs.is_empty()).then(|| format!("{} nie bierze typu w < >", name)),
+            _ => is_fn.then(|| format!("{} to funkcja z biblioteki: wywołaj ją z argumentami w nawiasach", name)),
+        },
+        _ => is_fn.then(|| format!("{} to funkcja, a nie typ", name)),
+    });
+    if let Some(m) = msg {
+        diags.push(Diag::new(file, line, m));
+    } else if let Node::Expr(x) = n {
+        x.kind = match &mut x.kind {
+            ExprKind::Method { args, .. } => ExprKind::Call { name, args: std::mem::take(args) },
+            _ => ExprKind::Ident(name),
+        };
+    }
 }
 
 // Ścieżka z sowa.toml liczona od katalogu projektu `prefix` w repozytorium, bez `..`; None, gdy wychodzi

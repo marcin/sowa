@@ -80,7 +80,7 @@ Z samej sygnatury widać, że funkcja łączy się z bankiem, zapisuje do bazy i
 ## Zobacz
 
 - [examples/hello/](examples/hello/): najprostszy program: pyta o imię i wypisuje powitanie.
-- [examples/kwota/](examples/kwota/): program, który wypisuje kwotę słownie przez bibliotekę [examples/slownie/](examples/slownie/).
+- [examples/kwota/](examples/kwota/): program, który wypisuje kwotę słownie w wybranej walucie przez bibliotekę [examples/slownie/](examples/slownie/).
 - [examples/invoices/](examples/invoices/): cały mały projekt do wystawiania faktur. Najszybciej pokazuje, o co chodzi.
 - [examples/weather/](examples/weather/): pogoda w terminalu. Pobiera prognozę z otwartego serwera Open-Meteo, a testy działają bez sieci.
 - [examples/weather-from-files/](examples/weather-from-files/): mały program z wiersza poleceń: argumenty, plik czytany wiersz po wierszu, słownik i `Float`.

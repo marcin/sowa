@@ -6,6 +6,7 @@ use crate::codegen::is_cap;
 use crate::env::*;
 use crate::library;
 use crate::project::{MdFile, Project};
+use crate::runtime::own_name;
 use crate::toml::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -380,6 +381,7 @@ impl<'a> Ck<'a> {
                         self.err(&f.path, fl.line, "uprawnienie nie może być polem rekordu");
                     }
                     self.type_known(&fl.ty, f);
+                    self.json_names(&fl.ty, fl.line, f);
                 }
             }
             TypeBody::Rhs(terms) => {
@@ -393,8 +395,34 @@ impl<'a> Ck<'a> {
                                 self.err(&f.path, fl.line, "uprawnienie nie może być polem wariantu");
                             }
                             self.type_known(&fl.ty, f);
+                            self.json_names(&fl.ty, fl.line, f);
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // W JSON-ie wariant z biblioteki stoi bez jej nazwy, więc w jednym polu nie mogą się spotkać `Empty`
+    // i `lib.Empty`: po odczytaniu nie byłoby wiadomo, który to.
+    fn json_names(&mut self, t: &TypeExpr, line: usize, f: &SourceFile) {
+        // Unia może zawierać listę samej siebie, więc każdy typ raz.
+        let (mut todo, mut done) = (vec![t.clone()], HashSet::new());
+        while let Some(t) = todo.pop() {
+            if !done.insert(t.to_string()) {
+                continue;
+            }
+            let mut seen: BTreeMap<String, String> = BTreeMap::new();
+            for x in self.flat(&t) {
+                let TypeExpr::Name { name, args, .. } = x else { continue };
+                todo.extend(args);
+                if !self.env.variants.contains_key(&name) {
+                    continue;
+                }
+                let first = seen.entry(own_name(&name).to_string()).or_insert_with(|| name.clone());
+                if *first != name {
+                    let m = format!("{} i {} mają w JSON-ie tę samą nazwę, więc nie mogą być w jednym polu", first, name);
+                    self.err(&f.path, line, m);
                 }
             }
         }
@@ -410,7 +438,7 @@ impl<'a> Ck<'a> {
                 self.errs.extend(library::rules(self.p));
             } else {
                 let m = format!(
-                    "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, z publicznymi funkcjami w {}/{}.sowa)",
+                    "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, a to, co udostępnia, stoi w {}/{}.sowa)",
                     self.p.src_dir, self.p.name
                 );
                 self.err("sowa.toml", 0, m);
@@ -640,6 +668,10 @@ impl<'a> Ck<'a> {
         for v in sc.done.drain(..) {
             if self.p.libs.iter().any(|l| l.proj.name == v.name) {
                 self.errs.push(Diag::new(&f.path, v.line, format!("{} to nazwa biblioteki z [libraries]; zmień nazwę", v.name)));
+            }
+            // library::rename_all zmienia nazwy wariantów i nie rozróżnia zmiennych.
+            if self.env.variants.contains_key(&v.name) && library::is_library(self.p) {
+                self.errs.push(Diag::new(&f.path, v.line, format!("{} to nazwa wariantu; zmień nazwę zmiennej", v.name)));
             }
             if !v.used && !v.name.starts_with('_') {
                 self.warns.push(Diag::new(&f.path, v.line, format!("{} nie jest używane", v.name)));

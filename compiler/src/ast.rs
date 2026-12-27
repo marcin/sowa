@@ -565,104 +565,139 @@ impl fmt::Display for Expr {
     }
 }
 
-// Przejście po wszystkich wyrażeniach w miejscu, od najgłębszych: także w warunkach typów,
-// przykładach i property.
-pub fn each_expr_file(f: &mut SourceFile, g: &mut dyn FnMut(&mut Expr)) {
-    for it in &mut f.items {
-        match it {
-            Item::Type(t) => match &mut t.body {
-                TypeBody::Rhs(ts) => ts.iter_mut().for_each(|t| each_expr_ty(t, g)),
-                TypeBody::Record(fs) => fs.iter_mut().for_each(|x| each_expr_ty(&mut x.ty, g)),
-            },
-            Item::Fn(d) => {
-                d.params.iter_mut().for_each(|p| each_expr_ty(&mut p.ty, g));
-                d.ret.iter_mut().for_each(|t| each_expr_ty(t, g));
-                d.examples.iter_mut().for_each(|x| each_expr(&mut x.stmts, g));
-                d.properties.iter_mut().for_each(|p| each_expr_in(&mut p.expr, g));
-                d.body.iter_mut().for_each(|b| each_expr(b, g));
-            }
-        }
-    }
+// Miejsce w drzewie, które zmienia przejście. Typ to jeden człon, a nie cała unia; wzorzec nie zna swojej
+// linii, więc dostaje linię gałęzi.
+pub enum Node<'a> {
+    Expr(&'a mut Expr),
+    Type(&'a mut TypeExpr),
+    Pat(&'a mut Pat, usize),
 }
 
-fn each_expr_ty(t: &mut TypeExpr, g: &mut dyn FnMut(&mut Expr)) {
-    match t {
-        TypeExpr::Union(v) => v.iter_mut().for_each(|t| each_expr_ty(t, g)),
-        TypeExpr::Name { args, cond, fields, .. } => {
-            args.iter_mut().for_each(|t| each_expr_ty(t, g));
-            cond.iter_mut().for_each(|c| each_expr_in(&mut c.expr, g));
-            fields.iter_mut().flatten().for_each(|x| each_expr_ty(&mut x.ty, g));
+pub fn each_expr_file(f: &mut SourceFile, g: &mut dyn FnMut(&mut Expr)) {
+    each_node_file(f, &mut |n| {
+        if let Node::Expr(e) = n {
+            g(e)
         }
-    }
+    })
 }
 
 pub fn each_expr(b: &mut [Stmt], g: &mut dyn FnMut(&mut Expr)) {
-    for s in b {
-        match s {
-            Stmt::Set { expr, .. } | Stmt::Expr { expr, .. } => each_expr_in(expr, g),
-            Stmt::Return { expr, .. } => expr.iter_mut().for_each(|e| each_expr_in(e, g)),
-            Stmt::If { cond, then, els, .. } => {
-                each_expr_in(cond, g);
-                each_expr(then, g);
-                els.iter_mut().for_each(|b| each_expr(b, g));
-            }
-            Stmt::For { iter: e, body, .. } | Stmt::While { cond: e, body, .. } => {
-                each_expr_in(e, g);
-                each_expr(body, g);
-            }
-            Stmt::Match { subjects, arms, .. } => {
-                subjects.iter_mut().for_each(|e| each_expr_in(e, g));
-                arms.iter_mut().for_each(|a| each_expr(&mut a.body, g));
+    each_node(b, &mut |n| {
+        if let Node::Expr(e) = n {
+            g(e)
+        }
+    })
+}
+
+// Przejście po wszystkich wyrażeniach, typach i wzorcach w miejscu, od najgłębszych: także w warunkach
+// typów, przykładach i property.
+pub fn each_node_file(f: &mut SourceFile, g: &mut dyn FnMut(Node)) {
+    for it in &mut f.items {
+        match it {
+            Item::Type(t) => match &mut t.body {
+                TypeBody::Rhs(ts) => ts.iter_mut().for_each(|t| node_ty(t, g)),
+                TypeBody::Record(fs) => fs.iter_mut().for_each(|x| node_ty(&mut x.ty, g)),
+            },
+            Item::Fn(d) => {
+                d.params.iter_mut().for_each(|p| node_ty(&mut p.ty, g));
+                d.ret.iter_mut().for_each(|t| node_ty(t, g));
+                d.examples.iter_mut().for_each(|x| each_node(&mut x.stmts, g));
+                d.properties.iter_mut().for_each(|p| node_expr(&mut p.expr, g));
+                d.body.iter_mut().for_each(|b| each_node(b, g));
             }
         }
     }
 }
 
-fn each_expr_in(e: &mut Expr, g: &mut dyn FnMut(&mut Expr)) {
+fn node_ty(t: &mut TypeExpr, g: &mut dyn FnMut(Node)) {
+    match t {
+        TypeExpr::Union(v) => v.iter_mut().for_each(|t| node_ty(t, g)),
+        TypeExpr::Name { args, cond, fields, .. } => {
+            args.iter_mut().for_each(|t| node_ty(t, g));
+            cond.iter_mut().for_each(|c| node_expr(&mut c.expr, g));
+            fields.iter_mut().flatten().for_each(|x| node_ty(&mut x.ty, g));
+            g(Node::Type(t));
+        }
+    }
+}
+
+fn node_pat(p: &mut Pat, line: usize, g: &mut dyn FnMut(Node)) {
+    if let Pat::List(ps) = p {
+        ps.iter_mut().for_each(|p| node_pat(p, line, g));
+    }
+    g(Node::Pat(p, line));
+}
+
+pub fn each_node(b: &mut [Stmt], g: &mut dyn FnMut(Node)) {
+    for s in b {
+        match s {
+            Stmt::Set { expr, .. } | Stmt::Expr { expr, .. } => node_expr(expr, g),
+            Stmt::Return { expr, .. } => expr.iter_mut().for_each(|e| node_expr(e, g)),
+            Stmt::If { cond, then, els, .. } => {
+                node_expr(cond, g);
+                each_node(then, g);
+                els.iter_mut().for_each(|b| each_node(b, g));
+            }
+            Stmt::For { iter: e, body, .. } | Stmt::While { cond: e, body, .. } => {
+                node_expr(e, g);
+                each_node(body, g);
+            }
+            Stmt::Match { subjects, arms, .. } => {
+                subjects.iter_mut().for_each(|e| node_expr(e, g));
+                for a in arms {
+                    a.pats.iter_mut().for_each(|p| node_pat(p, a.line, g));
+                    each_node(&mut a.body, g);
+                }
+            }
+        }
+    }
+}
+
+fn node_expr(e: &mut Expr, g: &mut dyn FnMut(Node)) {
     match &mut e.kind {
         ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Ident(_) => {}
         ExprKind::Html(segs) => {
             for s in segs {
                 if let HtmlSeg::Expr(x) = s {
-                    each_expr_in(x, g);
+                    node_expr(x, g);
                 }
             }
         }
-        ExprKind::List(v) => v.iter_mut().for_each(|x| each_expr_in(x, g)),
-        ExprKind::Call { args, .. } => args.iter_mut().for_each(|a| each_expr_in(&mut a.value, g)),
+        ExprKind::List(v) => v.iter_mut().for_each(|x| node_expr(x, g)),
+        ExprKind::Call { args, .. } => args.iter_mut().for_each(|a| node_expr(&mut a.value, g)),
         ExprKind::Method { obj, targs, args, .. } => {
-            each_expr_in(obj, g);
-            targs.iter_mut().for_each(|t| each_expr_ty(t, g));
-            args.iter_mut().for_each(|a| each_expr_in(&mut a.value, g));
+            node_expr(obj, g);
+            targs.iter_mut().for_each(|t| node_ty(t, g));
+            args.iter_mut().for_each(|a| node_expr(&mut a.value, g));
         }
-        ExprKind::Field { obj: x, .. } | ExprKind::Not(x) | ExprKind::Neg(x) | ExprKind::Try(x) => each_expr_in(x, g),
+        ExprKind::Field { obj: x, .. } | ExprKind::Not(x) | ExprKind::Neg(x) | ExprKind::Try(x) => node_expr(x, g),
         ExprKind::Bin { l, r, .. } => {
-            each_expr_in(l, g);
-            each_expr_in(r, g);
+            node_expr(l, g);
+            node_expr(r, g);
         }
         ExprKind::Is { e: x, ty, .. } => {
-            each_expr_in(x, g);
-            each_expr_ty(ty, g);
+            node_expr(x, g);
+            node_ty(ty, g);
         }
         ExprKind::As { e: x, ty, alt } => {
-            each_expr_in(x, g);
-            each_expr_ty(ty, g);
+            node_expr(x, g);
+            node_ty(ty, g);
             match alt.as_deref_mut() {
-                Some(Alt::Value(v)) | Some(Alt::Return(Some(v))) => each_expr_in(v, g),
-                Some(Alt::Block(b)) => each_expr(b, g),
+                Some(Alt::Value(v)) | Some(Alt::Return(Some(v))) => node_expr(v, g),
+                Some(Alt::Block(b)) => each_node(b, g),
                 _ => {}
             }
         }
         ExprKind::With { e: x, fields } => {
-            each_expr_in(x, g);
-            fields.iter_mut().for_each(|(_, v)| each_expr_in(v, g));
+            node_expr(x, g);
+            fields.iter_mut().for_each(|(_, v)| node_expr(v, g));
         }
         ExprKind::Lambda { body, .. } => match body {
-            LambdaBody::Expr(x) => each_expr_in(x, g),
-            LambdaBody::Block(b) => each_expr(b, g),
+            LambdaBody::Expr(x) => node_expr(x, g),
+            LambdaBody::Block(b) => each_node(b, g),
         },
     }
-    g(e);
+    g(Node::Expr(e));
 }
 
 #[cfg(test)]

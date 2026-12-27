@@ -266,9 +266,18 @@ impl Parser {
         }
     }
 
+    // Typ albo wariant z biblioteki: `slownie.Currency` to jedna nazwa z kropką.
+    fn lib_name(&mut self, name: String) -> R<String> {
+        if name.starts_with(char::is_uppercase) || !self.eat_sym(".") {
+            return Ok(name);
+        }
+        Ok(format!("{}.{}", name, self.ident()?))
+    }
+
     fn type_term(&mut self) -> R<TypeExpr> {
         let line = self.line();
         let name = self.ident()?;
+        let name = self.lib_name(name)?;
         let mut args = vec![];
         if self.is_sym("<") {
             self.pos += 1;
@@ -596,7 +605,8 @@ impl Parser {
             }
             Tok::Ident(n) => {
                 self.pos += 1;
-                if n.chars().next().map(|c| c.is_uppercase()).unwrap_or(false) {
+                let n = self.lib_name(n)?;
+                if n.starts_with(char::is_uppercase) || n.contains('.') {
                     let bind = if let Tok::Ident(b) = self.peek().clone() {
                         self.pos += 1;
                         Some(b)

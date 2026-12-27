@@ -8,10 +8,31 @@ fn number(n: Int(α >= 0 && α <= 999999999)) -> String
   return join((millions + thousands + below_1000(n % 1000)).filter(w => w != ""), " ")
 
 fn amount(value: Money(α >= 0 && α <= 999999999)) -> String
+  return amount_in(value, Pln)
+
+fn amount_in(value: Money(α >= 0 && α <= 999999999), currency: Currency) -> String
   total = round(value, 2)
-  zlote = floor(total)
-  grosze = floor((total - zlote) * 100)
-  return number(zlote) + " " + form(zlote, "złoty", "złote", "złotych") + " " + pad_left(to_string(grosze), 2, "0") + "/100"
+  whole = floor(total)
+  cents = floor((total - whole) * 100)
+  return units(whole, currency) + " " + pad_left(to_string(cents), 2, "0") + "/100"
+
+fn currency(code: String) -> Currency | CurrencyError
+  match upper(trim(code))
+    "PLN" => return Pln
+    "EUR" => return Eur
+    "USD" => return Usd
+    _ => return UnknownCurrency
+
+// Liczba z nazwą waluty. Euro się nie odmienia, ale jest „jedno”, a nie „jeden”.
+fn units(n: Int(α >= 0 && α <= 999999999), currency: Currency) -> String
+  example units(21, Eur) == "dwadzieścia jeden euro"
+  match currency
+    Pln => return number(n) + " " + form(n, "złoty", "złote", "złotych")
+    Usd => return number(n) + " " + form(n, "dolar", "dolary", "dolarów")
+    Eur =>
+      if n == 1
+        return "jedno euro"
+      return number(n) + " euro"
 
 // Tysiące albo miliony: „dwa tysiące”, „pięć milionów”, a przy jednym samo „tysiąc”.
 fn group(n: Int(α >= 0 && α < 1000), one: String, few: String, many: String) -> List<String>

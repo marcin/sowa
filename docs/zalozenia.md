@@ -452,14 +452,18 @@ Biblioteka to zwykły projekt Sowy bez `main` i bez zasobów. Aplikacja wymienia
 slownie = { path = "../slownie" }
 ```
 
-i woła jej funkcje zawsze z nazwą biblioteki. Nie ma `import`:
+i używa jej funkcji, typów i wariantów zawsze z nazwą biblioteki. Nie ma `import`:
 
 ```
-return "Słownie: " + slownie.amount(total)
+fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
+  match slownie.currency(code)
+    slownie.UnknownCurrency => return "nieznana waluta"
+    slownie.Currency c => return "Słownie: " + slownie.amount_in(total, c)
 ```
 
-- Publiczne są tylko funkcje z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
+- Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
 - Biblioteka nie ma własnych uprawnień i na razie nie może ich brać, więc jest czysta.
+- Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
 - Nazwa biblioteki jest w aplikacji zajęta: nie może tak się nazywać zmienna ani parametr.
 - `sowa check` w aplikacji sprawdza też biblioteki. Ich przykłady uruchamia `sowa test` w katalogu biblioteki.
 - Nowa albo zmieniona pozycja w `[libraries]` stoi w `sowa review` na górze, przy uprawnieniach.

@@ -1113,7 +1113,13 @@ fn js_quote(s: &str) -> String {
     o
 }
 
-// to_string: tekst dla człowieka.
+// Nazwa typu, wariantu albo funkcji bez nazwy biblioteki: `Pln` dla `slownie.Pln`.
+pub fn own_name(n: &str) -> &str {
+    n.rsplit_once('.').map_or(n, |(_, x)| x)
+}
+
+// to_string: tekst dla człowieka. Nazwy są tu i w JSON-ie bez nazwy biblioteki, żeby kod biblioteki dawał
+// w aplikacji to samo co we własnych testach.
 pub fn disp(x: &V) -> String {
     match x {
         V::Str(s) => s.to_string(),
@@ -1124,13 +1130,17 @@ pub fn disp(x: &V) -> String {
         V::Date(y, m, d) => date_text(*y as i64, *m as i64, *d as i64),
         V::DT(y, mo, d, h, mi, s) => dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, ' '),
         V::Html(h) => h.to_string(),
-        V::Var(o) if o.f.is_empty() => o.n.to_string(),
-        x => show(x),
+        x => text(x, own_name),
     }
 }
 
 // Zapis wartości w komunikatach testów: jak w kodzie Sowy.
 pub fn show(x: &V) -> String {
+    text(x, |n| n)
+}
+
+fn text(x: &V, name: fn(&str) -> &str) -> String {
+    let show = |x: &V| text(x, name);
     match x {
         V::Unit => "(brak wartości)".into(),
         V::Str(s) => js_quote(s),
@@ -1148,10 +1158,10 @@ pub fn show(x: &V) -> String {
         V::Cap(c) => format!("({})", c.name()),
         V::Rec(o) | V::Var(o) => {
             if o.f.is_empty() {
-                o.n.to_string()
+                name(o.n).to_string()
             } else {
                 let fs: Vec<String> = o.f.iter().map(|(k, v)| format!("{}: {}", k, show(v))).collect();
-                format!("{}({})", o.n, fs.join(", "))
+                format!("{}({})", name(o.n), fs.join(", "))
             }
         }
     }
@@ -2055,10 +2065,10 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
             }
             o.push('}');
         }
-        V::Var(r) if r.f.is_empty() => o.push_str(&js_quote(r.n)),
+        V::Var(r) if r.f.is_empty() => o.push_str(&js_quote(own_name(r.n))),
         V::Var(r) => {
             o.push_str("{\"$v\":");
-            o.push_str(&js_quote(r.n));
+            o.push_str(&js_quote(own_name(r.n)));
             for (k, v) in r.f.iter() {
                 o.push(',');
                 o.push_str(&js_quote(k));
@@ -2482,12 +2492,12 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
         Ty::Var(n) => {
             let Some(fs) = vfields(n) else {
                 return match j {
-                    J::Str(t) if t == n => Ok(vsing(n)),
+                    J::Str(t) if t == own_name(n) => Ok(vsing(n)),
                     _ => bad(),
                 };
             };
             match j.get("$v") {
-                Some(J::Str(t)) if t == n => {}
+                Some(J::Str(t)) if t == own_name(n) => {}
                 _ => return bad(),
             }
             let mut out = Vec::with_capacity(fs.len());
@@ -4722,9 +4732,9 @@ fn http_answer(handler: &V, req_type: &'static str, req: &HttpReq) -> HttpReply 
     let res = mk(req_type, vec![("method", vsing(method)), ("path", s(&req.path)), ("body", s(body))]).and_then(|q| apply(handler, q));
     let fail = || (500, None, "Błąd programu.".to_string());
     match res {
-        Ok(V::Var(o)) if http_status(o.n).is_some() => {
-            let code = http_status(o.n).unwrap();
-            if o.n == "Redirect" {
+        Ok(V::Var(o)) if http_status(own_name(o.n)).is_some() => {
+            let code = http_status(own_name(o.n)).unwrap();
+            if own_name(o.n) == "Redirect" {
                 return (code, o.get("to").map(disp), String::new());
             }
             let text = match o.get("body") {

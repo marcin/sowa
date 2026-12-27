@@ -2,6 +2,6 @@
 [project]
 name = "kwota"
 
-# Kod wołany jako slownie.funkcja(...). Biblioteka jest czysta: nie ma dostępu do terminala.
+# Kod wołany jako slownie.funkcja(...), a typy pisane jako slownie.Typ. Biblioteka jest czysta: nie ma dostępu do terminala.
 [libraries]
 slownie = { path = "../slownie" }
