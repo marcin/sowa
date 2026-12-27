@@ -301,6 +301,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 |---|---|
 | `args()` | `List<String>`: argumenty po `--` w `sowa run KATALOG -- raport.txt` |
 | `read()`, `read_bytes()` | reszta wejścia: `String` albo `Bytes` |
+| `read_line()` | `String`: jeden wiersz, np. odpowiedź na pytanie; po końcu wejścia pusty tekst |
 | `lines()` | `List<String>`: wiersze wejścia, bez `\n` albo `\r\n` na końcu |
 | `write(text)`, `write_bytes(bytes)` | na wyjście; koniec wiersza trzeba dopisać (`"\n"`) |
 | `write_error(text)` | na stderr |
@@ -317,6 +318,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 
 - **`FileError` to `NoFile | FileRefused`.** `NoFile`: nie ma takiego pliku. `FileRefused`: każda inna przeszkoda, np. brak praw, katalog zamiast pliku albo ścieżka poza `dir`.
 - **`Files` widzi tylko katalog `dir`.** Ścieżki liczą się od niego. `..`, ścieżka bezwzględna i dowiązanie nie wyjdą poza ten katalog. `.`, `..` i ukośnik na końcu znikają ze ścieżki przed otwarciem pliku: `a/../b.txt` i `b.txt/` to `b.txt`. Względny `dir` liczy się od katalogu projektu, a gdy zbudowany program uruchamia się ręcznie, od katalogu bieżącego.
+- **`read_line` czeka na jeden wiersz.** Najpierw pokazuje się wszystko, co program wypisał. `read_line` nie odróżnia pustego wiersza od końca wejścia; gdy to ważne albo wierszy jest wiele, służy do tego pętla po `lines()`.
 - **Pętla czyta po jednym wierszu.** `for line in try files.lines(path)` i `for line in terminal.lines()` nie wczytują całości, więc plik może być większy niż pamięć. Gdy program w trakcie pętli zmieni ten plik, pętla i tak przejdzie po wierszach z chwili, w której się zaczęła. Każde inne użycie `lines` daje zwykłą listę.
 - **`remove` usuwa pliki, a nie katalogi.** Z dowiązania usuwa samo dowiązanie, a jego cel zostaje. `list` pokazuje dowiązanie do katalogu bez `/`, więc przejście po podkatalogach zawsze się kończy.
 - **Wyniku zapisu nie można pominąć.** `files.write(…)` bez `try` albo `match` to błąd kompilacji, bo program nie zauważyłby pełnego dysku.

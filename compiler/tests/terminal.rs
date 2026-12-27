@@ -78,6 +78,16 @@ fn program_daje_to_samo_co_przez_rustc() {
     ok(&["used"], b"1\n", "[\"1\",\"\",\"0\",\"\"]\n");
     ok(&["shared"], b"q\nw", "[\"q\",\"w\"]\"\"[\"shared\"]\n");
 
+    // read_line: jeden wiersz, a po końcu wejścia pusty tekst. Reszta zostaje dla lines.
+    for (input, out) in [
+        ("", "[\"\",\"\",\"\"]\n"),
+        ("a", "[\"a\",\"\",\"\"]\n"),
+        ("a\r\n\nb\nc", "[\"a\",\"\",\"b\",\"c\",\"\"]\n"),
+        ("a\rb\r\nż\r", "[\"a\\rb\",\"ż\\r\",\"\"]\n"),
+    ] {
+        ok(&["head"], input.as_bytes(), out);
+    }
+
     // return i try w środku pętli.
     ok(&["sum"], b"1\n2\n3", "6\n");
     ok(&["sum"], b"1\nx\n3", "to nie liczba\n");
@@ -91,6 +101,9 @@ fn program_daje_to_samo_co_przez_rustc() {
     err(&["text"], b"x\xff", "", &format!("terminal.read: wejście {}", hint));
     err(&["all"], b"a\nb\nx\xff\n", "", &format!("terminal.lines: wiersz 3 {}", hint));
     err(&["copy"], b"a\n\xc5\nb\n", "1:a|\n", &format!("terminal.lines: wiersz 2 {}", hint));
+
+    err(&["head"], b"a\n\xff\n", "", &format!("terminal.read_line: wiersz 2 {}", hint));
+    err(&["head"], b"a\nb\n\xff\n", "", &format!("terminal.lines: wiersz 3 {}", hint));
 
     // Tekst, bajty i wyjście błędów na przemian.
     check(&dir, &exe, &["mix"], b"", 0, &[b"a\xff\0\nb", "żc\nd".as_bytes()].concat(), "błąd 1\nbłąd 2");
@@ -219,6 +232,24 @@ fn petla_po_wierszach_nie_czeka_na_koniec_wejscia() {
         drop(to);
         expect(from, "6:pi|\nkoniec\n");
         assert_eq!(p.0.wait().unwrap().code(), Some(0));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Pytanie widać przed odpowiedzią, a program idzie dalej po jednym wierszu, bez końca wejścia.
+#[test]
+fn read_line_czeka_na_jeden_wiersz() {
+    let (dir, exe) = built("pytanie");
+    for mut c in both(&dir, &exe, &["ask"]) {
+        let mut p = Kill(c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap());
+        let (mut to, mut from) = (p.0.stdin.take().unwrap(), p.0.stdout.take().unwrap());
+        for (send, want) in [("", "Imię? "), ("An", ""), ("na\r\n", "Miasto? "), ("Łódź\n", "Anna z Łódź\n")] {
+            to.write_all(send.as_bytes()).unwrap();
+            to.flush().unwrap();
+            from = expect(from, want);
+        }
+        assert_eq!(p.0.wait().unwrap().code(), Some(0));
+        drop(to);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -407,8 +438,9 @@ fn bledne_wywolania_metod() {
     for (line, msg) in [
         ("a = term.args", "args to metoda Terminal, a wywołanie ma nawiasy: term.args()"),
         ("a = term.argv", "term (Terminal) nie ma pola argv"),
-        ("term.println(\"a\")", "term (Terminal) nie ma metody println; dostępne: args, read, lines, read_bytes, write, write_bytes, write_error, exit"),
+        ("term.println(\"a\")", "term (Terminal) nie ma metody println; dostępne: args, read, read_line, lines, read_bytes, write, write_bytes, write_error, exit"),
         ("a = term.lines(1)", "Terminal.lines bierze 0 argumentów, a dostaje 1"),
+        ("a = term.read_line(\"imię\")", "Terminal.read_line bierze 0 argumentów, a dostaje 1"),
         ("term.exit()", "Terminal.exit bierze 1 argument, a dostaje 0"),
         ("term.exit(\"1\")", "Terminal.exit bierze Int, a dostaje String"),
         ("term.write(1)", "Terminal.write bierze String, a dostaje Int"),

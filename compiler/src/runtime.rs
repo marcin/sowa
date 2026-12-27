@@ -3667,6 +3667,14 @@ impl Lines {
         }
     }
 
+    // Jeden wiersz dla terminal.read_line; po końcu wejścia pusty tekst.
+    fn line(&mut self) -> R {
+        let wh = std::mem::replace(&mut self.wh, "terminal.read_line".to_string());
+        let t = self.next();
+        self.wh = wh;
+        Ok(t?.map_or_else(|| s(""), V::Str))
+    }
+
     fn take(&mut self, to: usize, next: usize) -> Result<Str, Ctl> {
         self.n += 1;
         let mut b = &self.buf[self.at..to];
@@ -3750,7 +3758,7 @@ pub struct Term {
 }
 
 thread_local! {
-    // Jedno wejście dla wszystkich zasobów Terminal: read, lines i read_bytes czytają z tego samego bufora.
+    // Jedno wejście dla wszystkich zasobów Terminal: read, read_line, lines i read_bytes czytają z tego samego bufora.
     static STDIN: Rc<RefCell<Lines>> = Rc::new(RefCell::new(Lines { stdin: true, ..Lines::new(Box::new(Stdin), "terminal.lines") }));
     // W testach program nie czyta wejścia, nic nie wypisuje i nie kończy procesu.
     static TESTS: Cell<bool> = const { Cell::new(false) };
@@ -5097,6 +5105,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 None => prog_args(),
             },
             (Cap::Terminal(t), "read") => t.input.borrow_mut().text(),
+            (Cap::Terminal(t), "read_line") => t.input.borrow_mut().line(),
             (Cap::Terminal(t), "read_bytes") => Ok(V::Bytes(Rc::new(t.input.borrow_mut().rest("terminal.read_bytes")?))),
             (Cap::Terminal(t), "lines") => t.lines().all(),
             (Cap::Terminal(_), "write") => {

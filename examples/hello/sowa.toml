@@ -1,0 +1,10 @@
+[project]
+name = "hello"
+src  = "src"
+impl = "impl"
+
+[resources]
+terminal = { type = "Terminal" }
+
+[resources.test]
+terminal = { type = "Terminal" }

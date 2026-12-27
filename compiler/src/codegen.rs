@@ -20,7 +20,7 @@ const NOT_IN_BUN: [&str; 33] = [
     "bytes", "to_bytes", "to_text", "to_hex", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
 ];
 // Metody Terminal; o Files mówi już typ parametru.
-const METHODS_NOT_IN_BUN: [&str; 5] = ["args", "lines", "read_bytes", "write_bytes", "write_error"];
+const METHODS_NOT_IN_BUN: [&str; 6] = ["args", "read_line", "lines", "read_bytes", "write_bytes", "write_error"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ret {

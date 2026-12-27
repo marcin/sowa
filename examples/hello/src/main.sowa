@@ -1,0 +1,8 @@
+desc Pierwszy program.
+
+fn greet(name: String) -> String
+  desc Powitanie osoby o podanym imieniu.
+  example greet("Marta") == "Witaj, Marta!"
+
+fn main(terminal: Terminal)
+  desc Pyta o imię i wypisuje powitanie.

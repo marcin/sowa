@@ -28,6 +28,15 @@ fn first(terminal: Terminal) -> First
   example first(terminal) == "raz"
   example first(silent) == NoLine
 
+fn head(terminal: Terminal) -> List<String>
+  example head(terminal) == ["raz", "", "dwa słowa", "trzy", ""]
+  example head(silent) == ["", "", ""]
+
+fn head_and_rest(terminal: Terminal) -> List<String>
+  example head_and_rest(terminal) == ["raz", "\ndwa słowa\ntrzy", ""]
+  example head_and_rest(numbers) == ["1", "20\n300\n", ""]
+  example head_and_rest(silent) == ["", "", ""]
+
 fn total(terminal: Terminal) -> Int | NotANumber
   example total(numbers) == 321
   example total(mixed) == NotANumber

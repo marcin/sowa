@@ -1,0 +1,20 @@
+# Przykładowy projekt: hello
+
+Najprostszy program w Sowie, ten sam co na [sowalang.org](https://sowalang.org/#przyklad): pyta o imię i wypisuje powitanie.
+
+```
+$ compiler/target/release/sowa run examples/hello
+Jak się nazywasz? Marta
+Witaj, Marta!
+```
+
+- [src/main.sowa](src/main.sowa): specyfikacja. Funkcja `greet` dostaje imię w parametrze, a `example` podaje, jaki tekst ma zwrócić.
+- [impl/main.sowa](impl/main.sowa): kod. Człowiek nie musi go czytać, bo zgodność z `example` sprawdza `sowa test`.
+- [sowa.toml](sowa.toml): program ma dostęp tylko do terminala.
+
+Sprawdzenie:
+
+```sh
+compiler/target/release/sowa check examples/hello
+compiler/target/release/sowa test examples/hello
+```

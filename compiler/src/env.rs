@@ -88,13 +88,14 @@ pub const CAP_METHODS: [(&str, &[&str]); 9] = [
     ("Mailer", &["send"]),
     ("Server", &["serve"]),
     ("Random", &["int", "choice"]),
-    ("Terminal", &["args", "read", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]),
+    ("Terminal", &["args", "read", "read_line", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]),
     ("Files", &["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]),
 ];
 // Parametry i wynik metod Terminal i Files. Metoda Files z `FileSaved` w wyniku coś zmienia.
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 16] = [
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 17] = [
     ("Terminal", "args", &[], &["List<String>"]),
     ("Terminal", "read", &[], &["String"]),
+    ("Terminal", "read_line", &[], &["String"]),
     ("Terminal", "lines", &[], &["List<String>"]),
     ("Terminal", "read_bytes", &[], &["Bytes"]),
     ("Terminal", "write", &["text"], &[]),

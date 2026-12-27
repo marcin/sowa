@@ -15,6 +15,12 @@ fn main(terminal: Terminal, silent: Terminal, numbers: Terminal, mixed: Terminal
     "text" => terminal.write(to_json(terminal.read()) + "\n")
     "hex" => terminal.write(to_hex(terminal.read_bytes()) + "\n")
     "echo" => terminal.write_bytes(terminal.read_bytes())
+    "ask" =>
+      terminal.write("Imię? ")
+      name = terminal.read_line()
+      terminal.write("Miasto? ")
+      terminal.write(name + " z " + terminal.read_line() + "\n")
+    "head" => terminal.write(to_json(head(terminal)) + "\n")
     "used" => terminal.write(to_json(used_up(terminal)) + "\n")
     "sum" => terminal.write(show_total(total(terminal)) + "\n")
     "shared" => terminal.write(to_json(numbers.lines()) + to_json(mixed.read()) + to_json(silent.args()) + "\n")
@@ -53,6 +59,16 @@ fn first(terminal: Terminal) -> First
   for line in terminal.lines()
     return line
   return NoLine
+
+// read_line zabiera tylko jeden wiersz: resztę oddają read_line, lines, a po nich nic nie zostaje.
+fn head(terminal: Terminal) -> List<String>
+  first = terminal.read_line()
+  second = terminal.read_line()
+  return [first, second] + terminal.lines() + [terminal.read_line()]
+
+fn head_and_rest(terminal: Terminal) -> List<String>
+  first = terminal.read_line()
+  return [first, terminal.read(), terminal.read_line()]
 
 fn total(terminal: Terminal) -> Int | NotANumber
   var sum = 0
