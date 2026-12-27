@@ -7,6 +7,7 @@ Przed pracą przeczytaj:
 - docs/przemyslenia.md – uzasadnienia, odrzucone warianty, otwarte pytania
 - docs/zatwierdzanie.md – jak człowiek zatwierdza zmiany agenta (zatwierdzenie na końcu, sowa review, docs.lock, CODEOWNERS)
 - docs/specyfikacja.md – specyfikacja w src/, kod w impl/, uprawnienia jako parametry
+- docs/biblioteki.md – biblioteki: `[libraries]` w sowa.toml, co jest publiczne, ograniczenia i plan
 - docs/porownanie.md – porównanie z innymi językami
 - docs/ocena.md – ocena projektu i proponowany następny krok (prototyp checkera)
 - examples/*.sowa – przykłady; muszą być zgodne z docs/zalozenia.md

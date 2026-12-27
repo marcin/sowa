@@ -1,0 +1,13 @@
+desc Liczby i kwoty zapisane słownie po polsku, np. na fakturze.
+
+fn number(n: Int(α >= 0 && α <= 999999999)) -> String
+  desc Liczba słownie w mianowniku. Tysiąc i milion bez „jeden” na początku.
+  example number(0) == "zero"
+  example number(1234) == "tysiąc dwieście trzydzieści cztery"
+  example number(5000000) == "pięć milionów"
+
+fn amount(value: Money(α >= 0 && α <= 999999999)) -> String
+  desc Złote słownie, grosze jako ułamek setnych. Ułamki grosza zaokrągla.
+  example amount(123.45) == "sto dwadzieścia trzy złote 45/100"
+  example amount(1) == "jeden złoty 00/100"
+  example amount(22012.999) == "dwadzieścia dwa tysiące trzynaście złotych 00/100"

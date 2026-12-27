@@ -437,6 +437,18 @@ process InvoiceWorker supervised(restart: 3/min)
 ```
 Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
 
+## Biblioteki (2026-12-27)
+
+Opis: [biblioteki.md](biblioteki.md). Odrzucone:
+
+- **`import` na początku pliku:** druga lista tego samego co w `sowa.toml`, a przy wywołaniu i tak trzeba sprawdzić, skąd jest funkcja. `slownie.amount(x)` mówi to od razu.
+- **Import samych nazw (`amount(x)` bez przedrostka):** nazwy z biblioteki mogłyby kolidować z nazwami aplikacji, a nowa wersja biblioteki mogłaby ją zepsuć samym dodaniem funkcji.
+- **Słowo `pub`:** w `src/` trzeba by czytać każdą funkcję, żeby poznać, co biblioteka udostępnia. Wystarczy jeden plik o nazwie biblioteki.
+- **Skracanie nazwy w aplikacji (`s = { path = "../slownie" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę.
+- **Publiczny rejestr pakietów:** konta, podszywanie się pod nazwy i przejęte paczki to osobny problem. Na początek wystarczy katalog, a potem git z hashem.
+- **Zasoby w `sowa.toml` biblioteki:** biblioteka sama dałaby sobie dostęp do sieci. Zasoby przyznaje tylko aplikacja.
+- **Przykłady biblioteki uruchamiane w aplikacji:** wydłużałyby testy aplikacji, a sprawdzają kod, którego ona nie zmienia. Uruchamia je `sowa test` w bibliotece.
+
 ## Otwarte pytania
 
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
@@ -468,7 +480,7 @@ Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
   - generyki: `List<Line>`? Jak łączą się z warunkami (`List<Line>(len(α) > 0)`)?
   - argumenty nazwane: `Line(name: "A", quantity: 1)`, czy obowiązkowe?
   - kopia z jednym zmienionym polem: `invoice with status: Paid`? Rozstrzygnięte: wartość pola to całe wyrażenie do przecinka, więc `p with ok: p.n >= 0` znaczy `p with ok: (p.n >= 0)`.
-  - moduły: czy wszystkie pliki w `src/` to jedna przestrzeń nazw (jak pakiet w Go), czy potrzebne są importy?
+  - moduły: czy wszystkie pliki w `src/` to jedna przestrzeń nazw (jak pakiet w Go), czy potrzebne są importy? Rozstrzygnięte: w projekcie jest jedna przestrzeń nazw, a funkcje bibliotek woła się z nazwą biblioteki, bez importów ([biblioteki.md](biblioteki.md)).
   - transakcje: operacja na `Db` z lambdą (`db.transaction(tx => ...)`) czy osobna konstrukcja?
   - manifest projektu: `sowa.toml`, jakie pola?
   - łamanie długich sygnatur i `example` na kilka linii.

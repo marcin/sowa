@@ -1,0 +1,8 @@
+desc Podsumowanie faktury z kwotą słownie.
+
+fn summary(total: Money(α >= 0 && α <= 999999999)) -> String
+  desc Linia pod tabelą faktury.
+  example summary(123.45) == "Do zapłaty: 123.45 zł (słownie: sto dwadzieścia trzy złote 45/100)"
+
+fn main(terminal: Terminal)
+  desc Pyta o kwotę i wypisuje podsumowanie.

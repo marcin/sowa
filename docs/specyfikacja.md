@@ -105,7 +105,7 @@ Kod w `impl/` jest odizolowany na trzech poziomach:
 | kod wysyła dane nie tam, gdzie trzeba | uprawnienia z zasobem: każdy `Mailer` to serwer z `sowa.toml`, adresu nie da się podać w kodzie |
 | wyciek danych wrażliwych | typ `Secret` / `Pii`, którego nie da się wysłać ani zalogować poza funkcjami z `src/` (do ustalenia) |
 | furtka: kod spoza Sowy, `eval`, refleksja | brak w języku; wywołania bibliotek spoza Sowy tylko w `src/` |
-| nowa biblioteka | zależności w `sowa.toml`, pod CODEOWNERS |
+| nowa biblioteka | `[libraries]` w `sowa.toml`, pod CODEOWNERS i na górze `sowa review`; biblioteka jest czysta i nie ma zasobów ([biblioteki.md](biblioteki.md)) |
 | operacje nieodwracalne | osobne uprawnienie, np. `DbDelete` (do ustalenia), widoczne w sygnaturze i na górze `sowa review` |
 | kod liczy źle | typy z warunkami, warunki wyniku, `example` i `property` w `src/`, których agent nie może osłabić; dane generowane z typów i mutacje |
 | agent dopasowuje specyfikację do kodu | `sowa review` porównuje z `main` i stawia osłabienia z kontrprzykładem na górze; check wykrywa zmianę specyfikacji po zatwierdzeniu |

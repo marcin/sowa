@@ -1,6 +1,7 @@
 // Tablica nazw całego programu: typy, warianty i funkcje (src i impl razem).
 
 use crate::ast::*;
+use crate::project::Project;
 use std::collections::BTreeMap;
 
 pub const PRIMS: [&str; 9] = ["Int", "Money", "Float", "String", "Bool", "Html", "Date", "DateTime", "Bytes"];
@@ -189,7 +190,13 @@ pub struct Env<'a> {
 }
 
 impl<'a> Env<'a> {
-    pub fn build(files: &'a [SourceFile]) -> Env<'a> {
+    // Projekt razem z funkcjami jego bibliotek.
+    pub fn of(p: &'a Project) -> Env<'a> {
+        Env::build(p.files.iter().chain(&p.lib_files))
+    }
+
+    pub fn build(files: impl IntoIterator<Item = &'a SourceFile>) -> Env<'a> {
+        let files: Vec<&'a SourceFile> = files.into_iter().collect();
         let mut env = Env {
             types: BTreeMap::new(),
             variants: BTreeMap::new(),
@@ -219,7 +226,7 @@ impl<'a> Env<'a> {
             );
         }
         // Najpierw nazwy typów, bo od nich zależy, czy człon unii to nowy wariant.
-        for f in files {
+        for &f in &files {
             for it in &f.items {
                 if let Item::Type(t) = it {
                     if env.is_builtin_type(&t.name) {
@@ -233,7 +240,7 @@ impl<'a> Env<'a> {
                 }
             }
         }
-        for f in files {
+        for &f in &files {
             for it in &f.items {
                 match it {
                     Item::Type(t) => {

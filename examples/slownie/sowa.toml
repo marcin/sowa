@@ -1,0 +1,5 @@
+# Biblioteka: projekt bez main i bez zasobów. Publiczne są funkcje z src/slownie.sowa.
+[project]
+name = "slownie"
+src  = "src"
+impl = "impl"

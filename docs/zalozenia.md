@@ -437,6 +437,29 @@ fn read_nip(input: String) -> Nip | InvalidNip
 
 Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.sowa -linguist-generated`). `sowa.toml` nic o tym nie wie.
 
+### Biblioteki
+
+Szczegóły, plan i odrzucone warianty: [biblioteki.md](biblioteki.md).
+
+Biblioteka to zwykły projekt Sowy bez `main` i bez zasobów. Aplikacja wymienia ją w `sowa.toml`:
+
+```toml
+[libraries]
+slownie = { path = "../slownie" }
+```
+
+i woła jej funkcje zawsze z nazwą biblioteki. Nie ma `import`:
+
+```
+return "Słownie: " + slownie.amount(total)
+```
+
+- Publiczne są tylko funkcje z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
+- Biblioteka nie ma własnych uprawnień i na razie nie może ich brać, więc jest czysta.
+- Nazwa biblioteki jest w aplikacji zajęta: nie może tak się nazywać zmienna ani parametr.
+- `sowa check` w aplikacji sprawdza też biblioteki. Ich przykłady uruchamia `sowa test` w katalogu biblioteki.
+- Nowa albo zmieniona pozycja w `[libraries]` stoi w `sowa review` na górze, przy uprawnieniach.
+
 ### Zatwierdzanie
 
 Uzasadnienie i porównanie z innymi narzędziami: [zatwierdzanie.md](zatwierdzanie.md).
@@ -483,7 +506,7 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 
 | Kategoria | Co | Dlaczego tak wysoko |
 |---|---|---|
-| uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]` | kod może zrobić coś, czego wcześniej nie mógł |
+| uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]`; nowa albo zmieniona biblioteka w `[libraries]` | kod może zrobić coś, czego wcześniej nie mógł |
 | osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku | gwarancje, na których polega reszta programu, są słabsze |
 | usunięty test | usunięty albo zmieniony `example`, `property` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]` albo atrapa | agent mógł dopasować test do kodu |
 | rozszerzenie | luźniejszy warunek na parametrze | funkcja przyjmuje więcej danych; to widać, ale niczego nie psuje |

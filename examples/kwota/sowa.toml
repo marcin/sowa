@@ -1,0 +1,15 @@
+# Najmniejszy program, który używa biblioteki.
+[project]
+name = "kwota"
+src  = "src"
+impl = "impl"
+
+# Kod wołany jako slownie.funkcja(...). Uprawnienia dostaje tylko przez parametry.
+[libraries]
+slownie = { path = "../slownie" }
+
+[resources]
+terminal = { type = "Terminal" }
+
+[resources.test]
+terminal = { type = "Terminal" }

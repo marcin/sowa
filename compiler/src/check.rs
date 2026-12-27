@@ -4,6 +4,7 @@
 use crate::ast::*;
 use crate::codegen::is_cap;
 use crate::env::*;
+use crate::library;
 use crate::project::{MdFile, Project};
 use crate::toml::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -41,7 +42,7 @@ fn at_expr(e: &Expr) -> usize {
 // element listy, `as Money`) albo druga strona działania. Pozostałe są typu Float. Zbiór ma też
 // literały całkowite w miejscach na Float.
 pub fn money_literals(p: &Project) -> HashSet<usize> {
-    let env = Env::build(&p.files);
+    let env = Env::of(p);
     let db_ty: &TypeExpr = Box::leak(Box::new(named("Db")));
     let mut ck = Ck {
         p,
@@ -220,7 +221,8 @@ impl<'a> Ck<'a> {
     // ---------- src a impl ----------
 
     fn signatures(&mut self) {
-        for (name, info) in &self.env.fns {
+        // Funkcje bibliotek sprawdza library::errors, razem z całym ich projektem.
+        for (name, info) in self.env.fns.iter().filter(|(n, _)| !library::is_foreign(n)) {
             match (info.spec, info.imp) {
                 (Some((s, sf)), Some((i, imf))) => {
                     if s.signature() != i.signature() {
@@ -404,7 +406,15 @@ impl<'a> Ck<'a> {
         let res = resource_names(self.p, "resources");
         let test = resource_names(self.p, "resources.test");
         let Some(main) = self.env.fns.get("main") else {
-            self.err("sowa.toml", 0, "projekt nie ma funkcji main");
+            if library::is_library(self.p) {
+                self.errs.extend(library::rules(self.p));
+            } else {
+                let m = format!(
+                    "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, z publicznymi funkcjami w {}/{}.sowa)",
+                    self.p.src_dir, self.p.name
+                );
+                self.err("sowa.toml", 0, m);
+            }
             return;
         };
         let (d, f) = main.spec.or(main.imp).unwrap();
@@ -628,6 +638,9 @@ impl<'a> Ck<'a> {
             }
         }
         for v in sc.done.drain(..) {
+            if self.p.libs.iter().any(|l| l.proj.name == v.name) {
+                self.errs.push(Diag::new(&f.path, v.line, format!("{} to nazwa biblioteki z [libraries]; zmień nazwę", v.name)));
+            }
             if !v.used && !v.name.starts_with('_') {
                 self.warns.push(Diag::new(&f.path, v.line, format!("{} nie jest używane", v.name)));
             }

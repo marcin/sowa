@@ -15,6 +15,7 @@ mod codegen_rs;
 mod docslock;
 mod env;
 mod lexer;
+mod library;
 mod moves;
 mod mutate;
 mod parser;
@@ -250,7 +251,13 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             return Ok(ExitCode::FAILURE);
         }
     };
-    let env = env::Env::build(&proj.files);
+    if matches!(cmd, "build" | "run") && library::is_library(&proj) {
+        return Err(format!(
+            "{}: to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test",
+            proj.name
+        ));
+    }
+    let env = env::Env::of(&proj);
     if cmd == "review" {
         return review(&proj, &env, o);
     }
@@ -259,6 +266,12 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
         let code = vm::run_tests(&proj, &env, &check::resource_names(&proj, "resources.test"), Some(&m));
         return Ok(ExitCode::from(code.clamp(0, 255) as u8));
+    }
+    let broken: Vec<Diag> = proj.libs.iter().flat_map(library::errors).collect();
+    if !broken.is_empty() {
+        print_diags("błąd", &broken);
+        eprintln!("{}: {} w bibliotekach", proj.name, plural(broken.len(), "błąd", "błędy", "błędów"));
+        return Ok(ExitCode::FAILURE);
     }
     let mut errors: Vec<Diag> = env.diags.iter().map(|d| Diag::new(&d.file, d.line, d.msg.clone())).collect();
     let mut g = codegen::Gen::new(&env);
@@ -273,6 +286,9 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     if !rust {
         eprintln!("uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun");
         errors.append(&mut g.not_in_bun);
+        if !proj.libs.is_empty() {
+            errors.push(Diag::new("sowa.toml", 0, "backend dla Buna jest przestarzały i nie zna [libraries]; uruchom bez --bun"));
+        }
     }
     let (mut cerr, mut warns) = check::check(&proj, &env);
     warns.extend(docslock::warnings(&proj, &env));
