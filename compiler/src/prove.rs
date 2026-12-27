@@ -13,7 +13,7 @@
 
 use crate::ast::*;
 use crate::codegen::is_cap;
-use crate::env::{BUILTIN_RECORDS, BUILTIN_UNIONS, Env, builtin_fn};
+use crate::env::{BUILTIN_RECORDS, BUILTIN_TRY, BUILTIN_UNIONS, Env, builtin_fn, named};
 use crate::solver::{self, Num, Verdict};
 use std::collections::{HashMap, HashSet};
 
@@ -183,20 +183,15 @@ impl<'a> Pr<'a> {
                     }
                 }
             }
-            ExprKind::Call { .. } | ExprKind::Try(_) if call_name(expr).is_some_and(|f| self.env.fns.contains_key(f)) => {
-                let (call, is_try) = match &expr.kind {
-                    ExprKind::Try(c) => (c.as_ref(), true),
-                    _ => (expr, false),
-                };
-                let Some(mut alts) = self.call_alts(call) else { return };
-                if is_try {
-                    alts.truncate(1);
+            // Po `try` zostaje pierwsza alternatywa wyniku.
+            ExprKind::Try(c) => {
+                if let Some([first, ..]) = self.call_alts(c).as_deref() {
+                    self.result(name, first, cx);
                 }
-                if let [(ty, cs)] = alts.as_slice() {
-                    cx.types.insert(name.to_string(), ty.clone());
-                    for c in cs {
-                        self.fact(alpha(c, &x), cx);
-                    }
+            }
+            ExprKind::Call { name: f, .. } if self.env.fns.contains_key(f) => {
+                if let Some([only]) = self.call_alts(expr).as_deref() {
+                    self.result(name, only, cx);
                 }
             }
             // Stała z `var` w środku zmieniłaby wartość razem z nim.
@@ -205,6 +200,14 @@ impl<'a> Pr<'a> {
                 cx.lets.insert(name.to_string(), v);
             }
             _ => {}
+        }
+    }
+
+    // Nazwa dostaje typ i warunki alternatywy wyniku wołanej funkcji.
+    fn result(&self, name: &str, (ty, cs): &(TypeExpr, Vec<Expr>), cx: &mut Cx) {
+        cx.types.insert(name.to_string(), ty.clone());
+        for c in cs {
+            self.fact(alpha(c, &ident(name)), cx);
         }
     }
 
@@ -268,17 +271,14 @@ impl<'a> Pr<'a> {
                             self.check((Some(b), cs, None), cx);
                         }
                     }
-                    // Metoda uprawnienia z błędami (mail.send): błędy to warianty jej typu błędów.
-                    None => match &x.kind {
-                        ExprKind::Method { name, .. } if crate::env::CAP_TRY.iter().any(|(_, m, _)| m == name) => {
-                            for (_, _, err) in crate::env::CAP_TRY.iter().filter(|(_, m, _)| m == name) {
-                                for l in err.iter().flat_map(|e| self.env.leaves(&named(e))) {
-                                    self.check((Some(l), vec![], None), cx);
-                                }
-                            }
+                    // get albo metoda uprawnienia z błędami, np. mail.send.
+                    None => {
+                        let rest = self.env.try_rest(x);
+                        self.ok &= !rest.is_empty();
+                        for l in rest.iter().flat_map(|t| self.env.leaves(t)) {
+                            self.check((Some(l), vec![], None), cx);
                         }
-                        _ => self.ok = false,
-                    },
+                    }
                 }
             }
             _ => {
@@ -350,7 +350,12 @@ impl<'a> Pr<'a> {
     // Argument z uprawnieniem albo lambdą niczego nie podstawia.
     fn call_alts(&self, call: &Expr) -> Option<Vec<(TypeExpr, Vec<Expr>)>> {
         let ExprKind::Call { name, args } = &call.kind else { return None };
-        let d = self.env.fns.get(name)?.decl();
+        let Some(info) = self.env.fns.get(name) else {
+            // Funkcja wbudowana z błędem w wyniku, np. parse_int. Typu wartości z get stąd nie widać.
+            let (_, ok, err) = BUILTIN_TRY.iter().find(|(n, ok, _)| n == name && !ok.is_empty())?;
+            return Some(vec![(named(ok), vec![]), (named(err), vec![])]);
+        };
+        let d = info.decl();
         let ret = d.ret.as_ref()?;
         let mut by: HashMap<String, Expr> = HashMap::new();
         let mut pos = 0;
@@ -590,16 +595,6 @@ fn ident(n: &str) -> Expr {
     }
 }
 
-fn named(n: &str) -> TypeExpr {
-    TypeExpr::Name {
-        name: n.to_string(),
-        args: vec![],
-        cond: None,
-        fields: None,
-        line: 0,
-    }
-}
-
 fn bin(op: &'static str, l: Expr, r: Expr) -> Expr {
     Expr {
         line: l.line,
@@ -627,14 +622,6 @@ fn all(cs: Vec<Expr>) -> Expr {
 
 fn alpha(c: &Expr, x: &Expr) -> Expr {
     subst(c, &|n| (n == "α").then(|| x.clone()))
-}
-
-fn call_name(e: &Expr) -> Option<&String> {
-    match &e.kind {
-        ExprKind::Call { name, .. } => Some(name),
-        ExprKind::Try(c) => call_name(c),
-        _ => None,
-    }
 }
 
 fn is_ctor(env: &Env, n: &str) -> bool {
@@ -1147,5 +1134,41 @@ fn path(n: String) -> String(starts_with(α, \"/a/\"))
         assert_eq!(run(src, "mk4"), Some(true));
         assert_eq!(run(src, "mk5"), Some(false));
         assert_eq!(run(src, "path"), Some(true));
+    }
+
+    // `n = try parse_int(t)` daje tyle samo co `n = parse_int(t) as Int or return NotANumber`.
+    #[test]
+    fn try_before_builtin() {
+        let src = "fn checked(t: String) -> Int(α >= 0) | NotANumber
+  n = try parse_int(t)
+  if n < 0
+    return 0
+  return n
+fn unused(m: Map<String, Int>) -> Int(α >= 0) | NoKey
+  n = try get(m, \"a\")
+  return 0
+fn unchecked(t: String) -> Int(α >= 0) | NotANumber
+  n = try parse_int(t)
+  return n
+fn direct(t: String) -> Int(α >= 0) | NotANumber
+  return try parse_int(t)
+fn from_map(m: Map<String, Int>) -> Int(α >= 0) | NoKey
+  return try get(m, \"a\")
+fn float(t: String) -> Int(α >= 0) | NotANumber
+  x = try parse_float(t)
+  if x + 1 > x
+    return 1
+  return 0 - 1
+";
+        for (name, proved) in [
+            ("checked", true),
+            ("unused", true),
+            ("unchecked", false),
+            ("direct", false),
+            ("from_map", false),
+            ("float", false),
+        ] {
+            assert_eq!(run(src, name), Some(proved), "{}", name);
+        }
     }
 }

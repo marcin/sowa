@@ -2330,37 +2330,16 @@ impl<'a> Gen<'a> {
                 (format!("{{ {}V::Fn(Rc::new({})) }}", pre, clo), Rt::Dyn)
             }
             ExprKind::Try(x) => {
-                let mut code = None;
-                let t = match &x.kind {
-                    // Metoda uprawnienia z błędami (mail.send); typ odbiorcy sprawdza check.
-                    ExprKind::Method { name, .. } => match CAP_TRY.iter().find(|(_, m, _)| m == name) {
-                        Some((_, _, errs)) => {
-                            let u = TypeExpr::Union(errs.iter().map(|e| crate::vm::named(e).clone()).collect());
-                            self.ty(&u, cx)
-                        }
-                        None => return ("V::Unit".into(), Rt::Dyn),
-                    },
-                    ExprKind::Call { name, .. } => {
-                        let Some(info) = self.env.fns.get(name) else { return ("V::Unit".into(), Rt::Dyn) };
-                        let d = info.decl();
-                        let alts: Vec<TypeExpr> = d.ret.as_ref().map(|r| r.alts().into_iter().cloned().collect()).unwrap_or_default();
-                        if alts.len() < 2 {
-                            return self.ex(x, cx);
-                        }
-                        let (c, ct) = self.ex(x, cx);
-                        if let Some(r) = self.try_uni(&c, &ct, &alts[1..], cx) {
-                            return r;
-                        }
-                        let rest = TypeExpr::Union(alts[1..].to_vec());
-                        code = Some(coerce(c, &ct, &Rt::Dyn));
-                        self.ty(&rest, cx)
-                    }
-                    _ => return ("V::Unit".into(), Rt::Dyn),
-                };
-                let c = match code {
-                    Some(c) => c,
-                    None => self.exd(x, cx),
-                };
+                let rest = self.env.try_rest(x);
+                if rest.is_empty() {
+                    return self.ex(x, cx);
+                }
+                let (c, ct) = self.ex(x, cx);
+                if let Some(r) = self.try_uni(&c, &ct, &rest, cx) {
+                    return r;
+                }
+                let t = self.ty(&TypeExpr::Union(rest), cx);
+                let c = coerce(c, &ct, &Rt::Dyn);
                 let tv = cx.tmp();
                 let r = self.ret_code(cx, tv.clone(), &Rt::Dyn, true);
                 (format!("{{ let {} = {}; if is(&{}, &{}) {{ {} }} {} }}", tv, c, t, tv, r, tv), Rt::Dyn)

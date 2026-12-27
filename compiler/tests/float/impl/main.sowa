@@ -138,7 +138,7 @@ fn limited(text: String, n: Int) -> List<Float>
   return [a / 2, b / 2]
 
 fn matched(k: Int) -> String
-  xs = [k, 0.5]
+  xs = [to_float(k), 0.5]
   match at(xs, 0)
     Float f => return "Float " + to_string(f / 2)
 

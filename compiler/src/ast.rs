@@ -346,26 +346,73 @@ fn prec(op: &str) -> u8 {
     }
 }
 
+// Jak mocno wiąże zapis wyrażenia. 0: jego koniec wziąłby do środka to, co stoi dalej (`x as T or y`,
+// `r with a: 1`, `x => y`), więc jako część innego wyrażenia ma nawias.
 fn eprec(e: &Expr) -> u8 {
     match &e.kind {
         ExprKind::Bin { op, .. } => prec(op),
         ExprKind::Not(_) => 3,
         ExprKind::Is { .. } => 4,
-        ExprKind::As { .. } | ExprKind::With { .. } => 5,
-        ExprKind::Lambda { .. } => 0,
+        ExprKind::As { .. } | ExprKind::With { .. } | ExprKind::Lambda { .. } => 0,
+        ExprKind::Neg(_) | ExprKind::Try(_) => 8,
         _ => 10,
     }
 }
 
+// Wyrażenie w miejscu, gdzie bez nawiasu stoi tylko to, co wiąże co najmniej tak mocno jak liczba obok.
+pub struct Part<'a>(&'a Expr, u8);
+
+const PLAIN: u8 = 0;
+const PARENS: u8 = u8::MAX;
+
+impl fmt::Display for Part<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if eprec(self.0) < self.1 {
+            write!(f, "({})", self.0)
+        } else {
+            write!(f, "{}", self.0)
+        }
+    }
+}
+
+// Wartość po `or`: działanie ma nawias, tak jak wymaga parser.
+pub fn after_or(e: &Expr) -> Part<'_> {
+    fn single(e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Bin { .. } | ExprKind::Is { .. } | ExprKind::With { .. } => false,
+            ExprKind::Not(x) => eprec(x) < 3 || single(x),
+            _ => true,
+        }
+    }
+    Part(e, if single(e) { PLAIN } else { PARENS })
+}
+
+// Argumenty albo pola po przecinku. `with` przed kolejną nazwą ma nawias, bo wziąłby ją za swoje pole.
+fn values_str(xs: &[(Option<&String>, &Expr)]) -> String {
+    fn open(e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::With { .. } => true,
+            ExprKind::Lambda { body: LambdaBody::Expr(x), .. } => open(x),
+            ExprKind::As { alt: Some(a), .. } => match &**a {
+                Alt::Return(Some(x)) => open(x),
+                Alt::Value(x) => !matches!(x.kind, ExprKind::With { .. }) && open(x), // samo `with` ma już nawias
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+    let mut out = String::new();
+    for (i, (n, v)) in xs.iter().enumerate() {
+        let next = xs.get(i + 1).is_some_and(|(n, _)| n.is_some());
+        let sep = if i > 0 { ", " } else { "" };
+        let name = n.map(|n| format!("{}: ", n)).unwrap_or_default();
+        out.push_str(&format!("{}{}{}", sep, name, Part(v, if next && open(v) { PARENS } else { PLAIN })));
+    }
+    out
+}
+
 fn args_str(args: &[Arg]) -> String {
-    let a: Vec<String> = args
-        .iter()
-        .map(|a| match &a.name {
-            Some(n) => format!("{}: {}", n, a.value),
-            None => a.value.to_string(),
-        })
-        .collect();
-    a.join(", ")
+    values_str(&args.iter().map(|a| (a.name.as_ref(), &a.value)).collect::<Vec<_>>())
 }
 
 pub fn quote(s: &str) -> String {
@@ -479,46 +526,41 @@ impl fmt::Display for Expr {
             }
             ExprKind::Call { name, args } => write!(f, "{}({})", name, args_str(args)),
             ExprKind::Method { obj, name, targs, args } => {
-                write!(f, "{}.{}", obj, name)?;
+                write!(f, "{}.{}", Part(obj, 10), name)?;
                 if !targs.is_empty() {
                     let a: Vec<String> = targs.iter().map(|t| t.to_string()).collect();
                     write!(f, "<{}>", a.join(", "))?;
                 }
                 write!(f, "({})", args_str(args))
             }
-            ExprKind::Field { obj, name } => write!(f, "{}.{}", obj, name),
+            ExprKind::Field { obj, name } => write!(f, "{}.{}", Part(obj, 10), name),
             ExprKind::Bin { op, l, r } => {
                 let p = prec(op);
-                if eprec(l) < p {
-                    write!(f, "({})", l)?;
-                } else {
-                    write!(f, "{}", l)?;
-                }
-                write!(f, " {} ", op)?;
-                if eprec(r) <= p { write!(f, "({})", r) } else { write!(f, "{}", r) }
+                // Porównania się nie łączą, więc nawias ma także lewe.
+                write!(f, "{} {} {}", Part(l, if p == 4 { 5 } else { p }), op, Part(r, p + 1))
             }
-            ExprKind::Not(e) => write!(f, "not {}", e),
-            ExprKind::Neg(e) => write!(f, "-{}", e),
-            ExprKind::Is { e, ty, neg } => write!(f, "{} is {}{}", e, if *neg { "not " } else { "" }, ty),
+            ExprKind::Not(e) => write!(f, "not {}", Part(e, 3)),
+            ExprKind::Neg(e) => write!(f, "-{}", Part(e, 8)),
+            ExprKind::Is { e, ty, neg } => write!(f, "{} is {}{}", Part(e, 5), if *neg { "not " } else { "" }, ty),
             ExprKind::As { e, ty, alt } => {
-                write!(f, "{} as {}", e, ty)?;
+                write!(f, "{} as {}", Part(e, 8), ty)?;
                 match alt.as_deref() {
                     None => Ok(()),
                     Some(Alt::Return(Some(x))) => write!(f, " or return {}", x),
                     Some(Alt::Return(None)) => write!(f, " or return"),
-                    Some(Alt::Value(x)) => write!(f, " or {}", x),
+                    Some(Alt::Value(x)) => write!(f, " or {}", after_or(x)),
                     Some(Alt::Block(_)) => write!(f, " or ..."),
                 }
             }
             ExprKind::With { e, fields } => {
-                let a: Vec<String> = fields.iter().map(|(n, v)| format!("{}: {}", n, v)).collect();
-                write!(f, "{} with {}", e, a.join(", "))
+                let a: Vec<_> = fields.iter().map(|(n, v)| (Some(n), v)).collect();
+                write!(f, "{} with {}", Part(e, 8), values_str(&a))
             }
             ExprKind::Lambda { param, body } => match body {
                 LambdaBody::Expr(e) => write!(f, "{} => {}", param, e),
                 LambdaBody::Block(_) => write!(f, "{} => ...", param),
             },
-            ExprKind::Try(e) => write!(f, "try {}", e),
+            ExprKind::Try(e) => write!(f, "try {}", Part(e, 8)),
         }
     }
 }
@@ -621,4 +663,177 @@ fn each_expr_in(e: &mut Expr, g: &mut dyn FnMut(&mut Expr)) {
         },
     }
     g(e);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse_expr_src;
+
+    // Losowe wyrażenie, jakie potrafi zapisać program.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % n
+        }
+
+        fn ty(&mut self, depth: usize) -> TypeExpr {
+            let name = |name: &str, args, cond| TypeExpr::Name {
+                name: name.into(),
+                args,
+                cond,
+                fields: None,
+                line: 1,
+            };
+            match self.below(8) {
+                0 if depth > 0 => name("List", vec![self.ty(depth - 1)], None),
+                1 if depth > 0 => {
+                    // `Money(k => …)` to warunek z nazwanym parametrem, nie warunek, który jest funkcją.
+                    let cond = match self.expr(depth - 1) {
+                        Expr {
+                            kind:
+                                ExprKind::Lambda {
+                                    param,
+                                    body: LambdaBody::Expr(x),
+                                },
+                            ..
+                        } => Cond { param, named: true, expr: *x },
+                        expr => Cond {
+                            param: "α".into(),
+                            named: false,
+                            expr,
+                        },
+                    };
+                    name("Money", vec![], Some(Box::new(cond)))
+                }
+                2 => TypeExpr::Union(vec![name("Int", vec![], None), name("NoKey", vec![], None)]),
+                _ => name("Flag", vec![], None),
+            }
+        }
+
+        fn args(&mut self, depth: usize, named: bool) -> Vec<Arg> {
+            let one = |r: &mut Random, i| Arg {
+                name: (named || r.below(3) == 0).then(|| format!("p{}", i)),
+                value: r.expr(depth),
+            };
+            (0..self.below(3) + named as u64).map(|i| one(self, i)).collect()
+        }
+
+        fn expr(&mut self, depth: usize) -> Expr {
+            let kind = match self.below(if depth == 0 { 6 } else { 22 }) {
+                0 => ExprKind::Int(self.below(10) as i64),
+                1 => ExprKind::Dec("0.5".into()),
+                2 => ExprKind::Str("a \"b\" \\ {c}\n".into()),
+                3 => ExprKind::Bool(self.below(2) == 0),
+                4 | 5 => ExprKind::Ident(["a", "b", "α"][self.below(3) as usize].into()),
+                6 => ExprKind::List((0..self.below(3)).map(|_| self.expr(depth - 1)).collect()),
+                7 => ExprKind::Call {
+                    name: "f".into(),
+                    args: self.args(depth - 1, false),
+                },
+                8 => {
+                    let targs = (0..self.below(2)).map(|_| self.ty(depth - 1)).collect();
+                    ExprKind::Method {
+                        obj: self.sub(depth),
+                        name: "m".into(),
+                        targs,
+                        args: self.args(depth - 1, false),
+                    }
+                }
+                9 => ExprKind::Field {
+                    obj: self.sub(depth),
+                    name: "x".into(),
+                },
+                10 => ExprKind::Not(self.sub(depth)),
+                11 => ExprKind::Neg(self.sub(depth)),
+                12 => ExprKind::Try(self.sub(depth)),
+                13 => ExprKind::Is {
+                    e: self.sub(depth),
+                    ty: self.ty(depth - 1),
+                    neg: self.below(2) == 0,
+                },
+                14 | 15 => {
+                    let alt = match self.below(5) {
+                        0 => None,
+                        1 => Some(Box::new(Alt::Return(Some(self.expr(depth - 1))))),
+                        _ => Some(Box::new(Alt::Value(self.expr(depth - 1)))),
+                    };
+                    ExprKind::As {
+                        e: self.sub(depth),
+                        ty: self.ty(depth - 1),
+                        alt,
+                    }
+                }
+                16 => ExprKind::With {
+                    e: self.sub(depth),
+                    fields: self.args(depth - 1, true).into_iter().map(|a| (a.name.unwrap(), a.value)).collect(),
+                },
+                17 => ExprKind::Lambda {
+                    param: "k".into(),
+                    body: LambdaBody::Expr(self.sub(depth)),
+                },
+                _ => {
+                    let ops = ["||", "&&", "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%"];
+                    let op = ops[self.below(ops.len() as u64) as usize];
+                    ExprKind::Bin {
+                        op,
+                        l: self.sub(depth),
+                        r: self.sub(depth),
+                    }
+                }
+            };
+            Expr { kind, line: 1 }
+        }
+
+        fn sub(&mut self, depth: usize) -> Box<Expr> {
+            Box::new(self.expr(depth - 1))
+        }
+    }
+
+    // Z zapisu korzysta `sowa review`: gdyby dwa różne warunki wyglądały tak samo, ukryłby zmianę.
+    #[test]
+    fn wypisane_wyrazenie_czyta_sie_tak_samo() {
+        let mut r = Random(20261227);
+        for _ in 0..200_000 {
+            let e = r.expr(4);
+            let text = e.to_string();
+            let back = parse_expr_src(&text, "t.sowa", 1).unwrap_or_else(|d| panic!("{}\n{}", d, text));
+            assert_eq!(format!("{:?}", back), format!("{:?}", e), "{}", text);
+        }
+    }
+
+    #[test]
+    fn nawiasy_tylko_tam_gdzie_trzeba() {
+        for s in [
+            "not (a && b)",
+            "not a && b",
+            "not a == b",
+            "a - (b - c)",
+            "a + b * c == d && e",
+            "(a + b).x",
+            "-(a + b)",
+            "-a + b",
+            "try f(a) + 1",
+            "(try f(a)).x",
+            "a as Int or b as Int or 0",
+            "a as Int or (0 + 1)",
+            "(a as Int or 0) + 1",
+            "(a as Int or 0) == b",
+            "a == (b as Int or 0)",
+            "a as Flag or not b",
+            "a as Flag or (not b == c)",
+            "a as Int or return b + 1",
+            "f((a with x: 1), y: 2)",
+            "f(a with x: 1, y: 2)",
+            "f((a as R or b as R or return c with x: 1), y: 2)",
+            "f(a as R or (b with x: 1), y: 2)",
+            "xs.map(k => k with x: 1)",
+        ] {
+            assert_eq!(parse_expr_src(s, "t.sowa", 1).unwrap().to_string(), s);
+        }
+    }
 }

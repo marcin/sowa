@@ -109,7 +109,8 @@ i           = nie { "&&" nie }
 nie         = "not" nie | porówn
 porówn      = zamiana [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) zamiana | "is" [ "not" ] typ_wyr ]
 zamiana     = suma { "as" typ_wyr [ "or" alt ] | "with" pole { "," pole } }
-alt         = "return" [ wyr ] | blok | wyr
+alt         = "return" [ wyr ] | blok | wartość
+wartość     = nazwa "=>" ( wyr | blok ) | { "not" } jedno { "as" typ_wyr [ "or" alt ] }
 pole        = nazwa ":" wyr
 suma        = iloczyn { ( "+" | "-" ) iloczyn }
 iloczyn     = jedno { ( "*" | "/" | "%" ) jedno }
@@ -125,9 +126,9 @@ Reguły, które łatwo przeoczyć:
 - **Porównania się nie łączą.** `a < b < c` to błąd składni. Pisze się `a < b && b < c` (zob. [zalozenia.md](zalozenia.md#typy-z-warunkami)).
 - **`not` obejmuje całe porównanie:** `not a == b` znaczy `not (a == b)`.
 - **Wartość pola w `with` sięga do przecinka.** `p with ok: p.n >= 0` znaczy `p with ok: (p.n >= 0)`. Przecinek kończy wartość tylko wtedy, gdy po nim stoi `nazwa:`, a w przeciwnym razie należy do otaczającego nawiasu. `with` z polami w kolejnych liniach działa tylko w nawiasach, bo poza nimi nowa linia kończy instrukcję.
-- **Wartość po `or` to całe wyrażenie**, tak jak po `return`: `x as Flag or b > 0` znaczy `x as Flag or (b > 0)`. Kończy ją przecinek albo nawias otaczającego wywołania.
+- **Po `or` stoi jedna wartość**, także z `not`, `-` albo `try` z przodu: `x as Int or -1`. Działanie, porównanie, `&&`, `||`, `is` i `with` wymagają nawiasu: `(x as Int or 0) + 1` albo `x as Int or (0 + 1)`. Bez nawiasu to błąd składni, który podaje oba zapisy. Kolejne `as … or` nawiasu nie potrzebuje: `a as Int or b as Int or 0` znaczy `a as Int or (b as Int or 0)`.
 - **`or` to nie lub logiczne.** Stoi tylko po `as Typ` i mówi, co zrobić, gdy zamiana się nie uda. Lub logiczne to `||`, a `a > 0 or b > 0` to błąd składni z podpowiedzią.
-- **`try` wiąże mocniej niż działania:** `try f(x) + 1` znaczy `(try f(x)) + 1`.
+- **`try` wiąże mocniej niż działania:** `try f(x) + 1` znaczy `(try f(x)) + 1`. Stoi tylko przed wywołaniem funkcji, także wbudowanej (`try parse_int(s)`), albo metody uprawnienia.
 - **Wywołać można tylko funkcję po nazwie albo metodę.** Lambdy w zmiennej nie wywołuje się przez `f(x)`. Lambda ma dokładnie jeden parametr.
 - **Argumenty mogą mieć nazwy:** `Line(name: "A", quantity: 1)`. Rekord i wariant z polami tworzy się tylko z nazwami pól.
 

@@ -32,12 +32,12 @@ fn last_field(k: String) -> List<Row>
   var a = Row(id: 1, w: 0.5, price: 3, m: put(empty_map(), k, 1.5))
   a = a with m: put(a.m, k, (get(a.m, k) as Float or 0) * 2)
   b = Row(id: 2, w: 0.5, price: 3, m: empty_map())
-  return [b, b with m: put(a.m, "b", len(a.m))]
+  return [b, b with m: put(a.m, "b", to_float(len(a.m)))]
 
 fn churn(p: Int, t: List<Int>) -> List<String>
   var m = empty_map() as Map<String, Float>
   var m2 = m
-  var r = Row(id: p, w: 0.5, price: 3, m: put(m, "a", p))
+  var r = Row(id: p, w: 0.5, price: 3, m: put(m, "a", to_float(p)))
   var r2 = r
   var rows = [r]
   var n = empty_map() as Map<String, Map<String, Money>>
@@ -54,7 +54,7 @@ fn churn(p: Int, t: List<Int>) -> List<String>
       rows = rows + [r2 with m: drop_key(r.m, k)]
     r2 = r with m: put(r2.m, k + "'", sum(values(m)) / 7.0)
     n = put(n, to_string(x % 2), put(get(n, to_string(x % 2)) as Map<String, Money> or empty_map(), k, to_money(f, 2)))
-    m2 = put(m2, "z", len(m))
+    m2 = put(m2, "z", to_float(len(m)))
     rows = rows.map(z => z with m: put(z.m, k, z.w), w: z.w / 3)
     f = f * 1.5 + 1 / (x * x + 1)
   g = group_by(rows, z => len(z.m) % 2 == 0)
