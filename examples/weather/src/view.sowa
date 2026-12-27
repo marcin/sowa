@@ -1,0 +1,10 @@
+desc Widok w terminalu: pogoda teraz, najbliższe 24 godziny i siedem dni.
+doc widok.md
+
+fn show(place: Place, forecast: Forecast) -> String
+  desc Cały widok, w kolorach i do 80 znaków szerokości.
+
+fn plain(text: String) -> String
+  desc Tekst bez kolorów. Używają jej przykłady, żeby widok dało się w nich przeczytać.
+
+  example plain("18° " + char(27) + "[1m" + "mgła" + char(27) + "[0m") == "18° mgła"

@@ -1,0 +1,14 @@
+desc Pogoda w terminalu dla podanego miejsca.
+
+fn main(terminal: Terminal, geocoding: Http, forecasts: Http)
+  desc
+    Wypisuje pogodę dla miejsca z argumentów, a bez argumentów dla Krakowa.
+    Gdy się nie uda, wypisuje powód na stderr i kończy się kodem 1.
+  doc zalozenia.md#uruchomienie
+
+fn weather(name: String, geocoding: Http, forecasts: Http) -> String | WeatherError
+  desc Cały widok dla miejsca o podanej nazwie.
+  doc widok.md
+
+  example contains(plain(try weather("Kraków", geocoding, forecasts)), "Kraków, PL   sob. 18.04, 14:15")
+  example weather("Nibylandia", geocoding, forecasts) == UnknownPlace

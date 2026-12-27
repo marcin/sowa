@@ -1,0 +1,25 @@
+desc Rodzaj pogody: z kodu, który podaje Open-Meteo, do nazwy i rysunku.
+doc zalozenia.md#kody-pogody
+
+type Sky = Clear | FewClouds | Overcast | Fog | Drizzle | Rain | Snow | Storm
+
+fn sky_from_code(code: Int) -> Sky
+  desc Rodzaj pogody według kodu WMO.
+
+  example sky_from_code(0) == Clear
+  example sky_from_code(63) == Rain
+  example sky_from_code(95) == Storm
+
+fn sky_name(sky: Sky) -> String
+  example sky_name(FewClouds) == "trochę chmur"
+
+type Picture = List<String(len(α) == 13)>(len(α) == 10)
+  desc
+    Rysunek z 10 wierszy po 13 pikseli. Litera to kolor: y słońce, m księżyc, w chmura,
+    g cień chmury i mgła, b woda, s śnieg. Spacja to puste miejsce.
+
+fn picture(sky: Sky, night: Bool) -> Picture
+  desc Rysunek pogody. W nocy zamiast słońca jest księżyc.
+
+  example picture(Clear, true) != picture(Clear, false)
+  example picture(Rain, true) == picture(Rain, false)

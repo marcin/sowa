@@ -1,0 +1,18 @@
+# Katalog główny projektu Sowa. Ścieżki po doc i why liczą się od katalogu docs.
+[project]
+name = "weather"
+
+# Zasoby, które runtime przekazuje do main według nazwy parametru:
+# fn main(terminal: Terminal, geocoding: Http, forecasts: Http). Terminal nie ma ustawień,
+# więc nie ma tu wpisu. Te dwa adresy to jedyne połączenia, na które pozwala runtime.
+# Oba serwery są otwarte i nie wymagają klucza.
+[resources]
+geocoding = { type = "Http", url = "https://geocoding-api.open-meteo.com" }
+forecasts = { type = "Http", url = "https://api.open-meteo.com" }
+
+# Zasoby dla sowa test, bez połączenia z siecią. Atrapy to czyste funkcje
+# z src/open_meteo_fake.sowa; ich ciała człowiek czyta.
+# `sowa run --fake geocoding --fake forecasts` uruchamia na nich cały program.
+[resources.test]
+geocoding = { type = "Http", fake = "geocoding_fake" }
+forecasts = { type = "Http", fake = "forecasts_fake" }

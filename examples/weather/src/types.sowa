@@ -1,0 +1,60 @@
+desc Miejsce i prognoza w postaci, w jakiej podaje je Open-Meteo. Nazwy pól to nazwy w JSON-ie.
+doc zalozenia.md#dane
+
+type Place
+  name: String
+  country_code: String
+  latitude: Float
+  longitude: Float
+
+type Places
+  desc Odpowiedź na pytanie o nazwę. Dla nieznanej nazwy lista jest pusta.
+
+  results: List<Place>
+
+type Day = String(matches(α, "^\\d{4}-\\d{2}-\\d{2}$"))
+  desc Dzień, np. 2026-04-18.
+  why zalozenia.md#daty
+
+type Moment = String(matches(α, "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"))
+  desc Dzień i godzina w czasie miejscowym, np. 2026-04-18T14:00.
+  why zalozenia.md#daty
+
+type Percent = Float(α >= 0 && α <= 100)
+
+type Current
+  desc Pogoda teraz. Kierunek wiatru to strona, z której wieje: 0 to północ, 90 to wschód.
+
+  time: Moment
+  temperature_2m: Float
+  apparent_temperature: Float
+  relative_humidity_2m: Percent
+  pressure_msl: Float
+  wind_speed_10m: Float
+  wind_direction_10m: Float(α >= 0 && α <= 360)
+  weather_code: Int
+  is_day: Int
+
+type Hourly
+  desc Najbliższe 24 godziny. Ta sama pozycja w każdej liście to ta sama godzina.
+
+  time: List<Moment>(len(α) == 24)
+  temperature_2m: List<Float>(len(α) == 24)
+  precipitation_probability: List<Percent>(len(α) == 24)
+
+type Daily
+  desc Siedem dni od dziś. Ta sama pozycja w każdej liście to ten sam dzień.
+
+  time: List<Day>(len(α) == 7)
+  weather_code: List<Int>(len(α) == 7)
+  temperature_2m_min: List<Float>(len(α) == 7)
+  temperature_2m_max: List<Float>(len(α) == 7)
+  precipitation_sum: List<Float>(len(α) == 7)
+
+type Forecast
+  current: Current
+  hourly: Hourly
+  daily: Daily
+
+type WeatherError = UnknownPlace | NoAnswer | StrangeAnswer(status: Int)
+  desc StrangeAnswer to status inny niż 200 albo treść w innej postaci niż {Places} i {Forecast}.
