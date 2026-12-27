@@ -1,11 +1,2 @@
 [project]
 name = "hello"
-src  = "src"
-impl = "impl"
-docs = "docs"
-
-[resources]
-terminal = { type = "Terminal" }
-
-[resources.test]
-terminal = { type = "Terminal" }

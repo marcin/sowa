@@ -339,10 +339,11 @@ mail  = { type = "Mailer", server = "smtp.firma.pl:587" }
 fn main(db: Db, clock: Clock, mail: Mailer)
 ```
 
+- **Zasób bez ustawień nie potrzebuje wpisu.** `Terminal`, `Clock` i `Random` działają od razu, gdy są parametrem `main` w `src/`, a wpis `clock` wyżej można pominąć. Wpis jest potrzebny, gdy jest co ustawić: adres, katalog, `seed_env`.
 - Runtime przekazuje zasoby do `main` według nazw parametrów. Parametr bez zasobu o tej nazwie albo zasób innego typu to błąd kompilacji.
 - Skoro uprawnienia nie da się utworzyć w kodzie, każdy `Mailer` w programie to `smtp.firma.pl:587`. `mail.send(...)` nie przyjmuje adresu serwera. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
 - `sowa run` przekazuje te same adresy do runtime jako jedyne dozwolone połączenia. Przy kompilacji do TypeScriptu i uruchamianiu w Deno: `--allow-net=smtp.firma.pl:587,localhost:5432`. To druga linia obrony, na wypadek błędu w kompilatorze.
-- Nowy zasób to zmiana w `sowa.toml`, a ten plik jest pod CODEOWNERS.
+- Nowy zasób to zmiana w `sowa.toml` albo w sygnaturze `main` w `src/`, a oba są pod CODEOWNERS.
 
 Nie ma osobnej listy „który plik może mieć jakie uprawnienia”. Pokazują to sygnatury w `src/`: jeśli żadna funkcja w `src/invoice.sowa` nie ma uprawnień, cały moduł jest czysty, razem z funkcjami pomocniczymi w `impl/`, bo nie mają skąd ich dostać.
 
@@ -384,7 +385,7 @@ Reguły:
 - **Przykład może mieć kilka linii.** Samo słowo `example`, a pod nim blok z wcięciem, jak przy `desc`. Linia, która nie jest przypisaniem, jest sprawdzeniem, a test przechodzi, gdy wszystkie są prawdziwe. `try` przy błędzie kończy test porażką i pokazuje ten błąd. Tak samo działa blok `sowa` w `.md`. Limit długości to `example_lines`.
 - **Atrapa zewnętrznego serwera to czysta funkcja.** `fake = "ksef_fake"` wskazuje funkcję z `src/` bez uprawnień: `fn ksef_fake(req: HttpRequest) -> HttpResponse`. Jest czysta, więc to samo zapytanie daje zawsze tę samą odpowiedź.
 - **Atrapa to specyfikacja, a nie kod.** Zapisuje założenia o cudzym serwerze, a testy przechodzą tylko wobec tych założeń. Atrapa, która wszystko przyjmuje, ułatwiłaby agentowi testy, więc `sowa check` wymaga, żeby plik z jej ciałem w `impl/` był w CODEOWNERS i nie był zwinięty w PR.
-- **Te same nazwy i typy co w `[resources]`.** Zasób testowy innego typu to błąd kompilacji. Brak zasobu testowego to błąd tylko wtedy, gdy potrzebuje go jakiś przykład.
+- **Te same nazwy i typy co w `[resources]`.** Zasób testowy innego typu to błąd kompilacji. Brak zasobu testowego to błąd tylko wtedy, gdy potrzebuje go jakiś przykład. `Terminal` bez wpisu ma w testach puste argumenty i wejście, a `Clock` i `Random` potrzebują `now` i `seed`, żeby wynik był zawsze ten sam.
 - **Testy i program nie dzielą zasobów.** `sowa test` nigdy nie używa `[resources]`, a `sowa run` nigdy nie używa `[resources.test]`. W testach runtime nie dostaje żadnego adresu w `--allow-net`, więc test nie połączy się z prawdziwym serwerem nawet przez pomyłkę.
 - **Zmiana zasobu testowego albo atrapy zmienia istniejące testy**, więc `sowa review` pokazuje ją w kategorii „usunięty test”.
 
@@ -407,11 +408,14 @@ Szczegóły, zagrożenia i porównanie z innymi językami: [specyfikacja.md](spe
 
 Człowiek zatwierdza specyfikację, a kodu nie czyta. Specyfikacja leży w `src/`, a ciała funkcji w `impl/`:
 
+Te katalogi, i `docs/` na opisy, są domyślne, więc najkrótszy `sowa.toml` ma tylko nazwę:
+
 ```toml
 [project]
-src  = "src"
-impl = "impl"
+name = "hello"
 ```
+
+Inny katalog podaje się w `[project]`, np. `src = "spec"`.
 
 Plik w `src/` to specyfikacja modułu, bez ciał funkcji. Plik w `impl/` powtarza linię `fn`, a pod nią ma kod:
 

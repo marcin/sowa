@@ -1,16 +1,11 @@
 # Raport z odczytów temperatury: argumenty programu, plik czytany wiersz po wierszu, słownik i Float.
 [project]
 name = "weather"
-src  = "src"
-impl = "impl"
-docs = "docs"
 
 # files widzi tylko katalog tego projektu, więc ścieżka z argumentu nie wyjdzie poza niego.
 [resources]
-terminal = { type = "Terminal" }
-files    = { type = "Files", dir = "." }
+files = { type = "Files", dir = "." }
 
 # W testach każdy przykład dostaje pusty katalog w pamięci.
 [resources.test]
-terminal = { type = "Terminal" }
-files    = { type = "Files", dir = "memory" }
+files = { type = "Files", dir = "memory" }

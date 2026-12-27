@@ -36,7 +36,7 @@ Aplikacja działa pod http://localhost:8080, a faktury zapisuje w `fakturownia.d
 
 ```
 fakturownia_web/
-  sowa.toml                    [resources]: baza, zegar, ksef.pl, serwer; [resources.test]: to samo bez sieci
+  sowa.toml                    [resources]: baza, ksef.pl, serwer (zegar nie ma ustawień); [resources.test]: to samo bez sieci
   docs.lock                    pusty: wiersze dopisze sowa review, gdy człowiek potwierdzi opisy
   PR.md                        zadanie, opis PR od agenta i wynik sowa review
   .github/CODEOWNERS           sowa.toml, docs.lock, src/, docs/, impl/storage.sowa, impl/ksef_fake.sowa
