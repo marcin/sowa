@@ -1,6 +1,6 @@
 # Raport z odczytów temperatury: argumenty programu, plik czytany wiersz po wierszu, słownik i Float.
 [project]
-name = "weather"
+name = "weather-from-files"
 
 # files widzi tylko katalog tego projektu, więc ścieżka z argumentu nie wyjdzie poza niego.
 [resources]
