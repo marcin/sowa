@@ -2143,7 +2143,7 @@ impl<'a> Vm<'a> {
         let names: Vec<Option<&'static str>> = args.iter().map(|a| a.name.as_ref().map(|n| self.intern(n))).collect();
         let mname = self.intern(name);
         let t = match (name, args.len()) {
-            ("read", 0) => Kt::Str,
+            ("read" | "read_line", 0) => Kt::Str,
             ("read_bytes", 0) => Kt::Bytes,
             ("args" | "lines", 0) => Kt::list(Kt::Str),
             ("reverse", 0) if matches!(ts[0], Kt::List(_)) => ts[0].clone(),

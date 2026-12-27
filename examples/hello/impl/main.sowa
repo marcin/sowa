@@ -5,6 +5,5 @@ fn greet(name: String) -> String
 
 fn main(terminal: Terminal)
   terminal.write("Jak się nazywasz? ")
-  for name in terminal.lines()
-    terminal.write(greet(name) + "\n")
-    return
+  name = terminal.read_line()
+  terminal.write(greet(name) + "\n")

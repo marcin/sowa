@@ -261,13 +261,16 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - osobny typ Rusta dla każdego `Map<K, V>` w kodzie z rustc: nie obejmuje unii ani zawężeń, a maszyna wirtualna i tak potrzebuje postaci ogólnej. Słownik pamięta za to ostatnio sprawdzony typ, więc granica funkcji nie przegląda go od nowa.
 - **Pliki i wiersz poleceń jako uprawnienia (2026-12-26).** `Files` widzi jeden katalog, a `Terminal` argumenty, wejście i wyjście. Błąd pliku to wariant, a nie wyjątek. Odrzucone:
   - osobny typ na leniwe wiersze albo słowo kluczowe: kolejne pojęcie do wyjaśnienia, a pętla wygląda tak samo. `for line in try files.lines(path)` czyta po jednym wierszu, a dla czytelnika to zwykła lista,
-  - `read_line() -> String | EndOfInput`: każda pętla miałaby `while true` i `match`,
+  - `read_line() -> String | EndOfInput`: każda pętla miałaby `while true` i `match`. Prostsze `read_line() -> String` weszło 2026-12-27, zob. niżej,
   - argumenty jako parametr `main`: byłby to drugi sposób podawania wejścia obok zasobów, a testy i tak biorą je z `[resources.test]`,
   - więcej wariantów `FileError` (brak praw, katalog zamiast pliku, pełny dysk): program prawie zawsze robi z nimi to samo. Osobno jest tylko `NoFile`, bo brak pliku bywa zwykłym przypadkiem,
   - zapis bez wyniku: pełny dysk wyszedłby dopiero przy odczycie. `sowa check` nie pozwala pominąć wyniku zapisu,
   - domyślny `dir = "."`: człowiek ma widzieć w `sowa.toml`, do czego program ma dostęp.
 
   Znane ograniczenia: zapis przerwany w połowie zostawia część pliku, granica `dir` nie chroni przed innym programem, który w tej samej chwili podmienia dowiązanie, a na macOS `A.txt` i `a.txt` to zwykle ten sam plik (w `memory` i na Linuksie dwa różne). Nazwę pliku spoza UTF-8, możliwą na Linuksie, `list` pokazuje ze znakiem `�`, więc takiego pliku nie da się otworzyć.
+- **`terminal.read_line() -> String` (2026-12-27).** Pytanie do człowieka i jedna odpowiedź. Bez tej metody najprostszy program `examples/hello` miał pętlę po `lines()` z `return` po pierwszym wierszu, co trudno wyjaśnić. Po końcu wejścia wynik to pusty tekst. Koszt: nie widać różnicy między pustym wierszem a końcem wejścia, a pętla `while`, która czeka na niepustą odpowiedź, po końcu wejścia się nie skończy. Do czytania wielu wierszy zostaje `for line in terminal.lines()`. Odrzucone:
+  - wynik `String | EndOfInput`: `match` już w pierwszym programie, choć przy pytaniu do człowieka koniec wejścia prawie się nie zdarza,
+  - `terminal.ask(pytanie)`: to samo, co `write` i `read_line`, więc druga droga do tego samego.
 - **`Bytes` i funkcje na bitach (2026-12-26).** Odrzucone:
   - operatory `&`, `|`, `^`, `<<`, `>>`: `&` obok `&&` łatwo pomylić, a ich pierwszeństwo mało kto pamięta. `bit_and(a, b)` czyta się bez tej wiedzy, a potrzebne jest rzadko,
   - `bit_not` i gotowy obrót bitów: wynik zależy od szerokości liczby, której `Int` nie ma. Obrót 32-bitowy to dwie linie ([zalozenia.md](zalozenia.md#bajty-i-bity-bytes)),
