@@ -303,6 +303,144 @@ fn jawnie(m: Money) -> Money
     );
 }
 
+// Bez błędu Int zostałby na liście Intem, a dzielenie takiego elementu po cichu gubiłoby ułamek.
+#[test]
+fn int_obok_float_wymaga_to_float() {
+    check(
+        "int-float-zle",
+        r#"type Id = Int(α > 0)
+
+type Udzial = Float(α > 0)
+
+type Wagi = List<Float>
+
+fn lista(n: Int, w: Float) -> List<Float>
+  var xs = [0.5]
+  xs = [n, w] // błąd: lista łączy Int i Float; napisz to_float(n)
+  xs = [w, n] // błąd: lista łączy Int i Float; napisz to_float(n)
+  xs = [len("abc"), w] // błąd: napisz to_float(len("abc"))
+  return [3, w, n] // błąd: lista łączy Int i Float; napisz to_float(n)
+
+fn z_warunkiem(id: Id, u: Udzial) -> List<Float>
+  return [id, u] // błąd: lista łączy Int i Float; napisz to_float(id)
+
+fn w_lambdzie(ns: List<Int>, w: Float) -> List<List<Float>>
+  return ns.map(n => [n, w]) // błąd: lista łączy Int i Float; napisz to_float(n)
+
+fn dodanie(n: Int, xs: Wagi) -> Wagi
+  return xs + [n] // błąd: + łączy List<Int> i Wagi; napisz to_float(n)
+
+fn z_lewej(n: Int, w: Float) -> List<Float>
+  ns = [n]
+  return ns + [w] // błąd: + łączy List<Int> i List<Float>; Int zamienia to_float(n)
+
+fn w_petli(n: Int, xs: List<Float>) -> List<Float>
+  var ys = []
+  for x in xs
+    ys = ys + [x]
+    ys = ys + [n] // błąd: + łączy List<Int> i List<Float>; napisz to_float(n)
+  return ys
+
+fn zmienna(n: Int, ns: List<Int>) -> List<Float>
+  var xs = [0.5]
+  xs = [n] // błąd: xs ma typ List<Float>, a dostaje List<Int>; napisz to_float(n)
+  xs = ns // błąd: xs ma typ List<Float>, a dostaje List<Int>; Int zamienia to_float(n)
+  return xs
+
+fn po_or(n: Int, m: Map<String, List<Float>>) -> List<Float>
+  return get(m, "a") as List<Float> or [n] // błąd: po `or` stoi List<Int>, a ma być List<Float>; napisz to_float(n)
+
+fn slownik(n: Int, m: Map<String, Float>) -> Map<String, Float>
+  return put(m, "a", n) // błąd: put: wartość słownika ma typ Float, a dostaje Int; napisz to_float(n)
+
+fn nowy_slownik(n: Int, w: Float) -> Float
+  m = put(put(empty_map(), "a", w), "b", n) // błąd: put: wartość słownika ma typ Float, a dostaje Int; napisz to_float(n)
+  return sum(values(m))
+
+fn lista_w_slowniku(n: Int, m: Map<String, List<Float>>) -> Map<String, List<Float>>
+  return put(m, "a", [n]) // błąd: put: wartość słownika ma typ List<Float>, a dostaje List<Int>; napisz to_float(n)
+"#,
+    );
+    check(
+        "int-float-dobre",
+        r#"type Liczba = Int | Float
+
+type Pudelko
+  xs: List<Float>
+  m: Map<String, Float>
+  obie: List<Liczba>
+
+// Literał obok Float sam jest Float, a zmienną zamienia to_float.
+fn literaly(n: Int, w: Float) -> List<Float>
+  var xs = [3, w, -1]
+  xs = [1 + 2, 0.5] + [to_float(n)]
+  return xs + [n + 0.5]
+
+// Parametr, pole i wynik zamieniają Int na Float, także w liście i w słowniku.
+fn granice(n: Int, ns: List<Int>, p: Pudelko) -> List<Float>
+  nowe = Pudelko(xs: [n], m: put(empty_map(), "a", n), obie: [n, 0.5])
+  inne = p with xs: ns
+  if suma([n]) + suma(ns) > sum(nowe.xs + inne.xs)
+    return ns
+  return [n]
+
+fn suma(xs: List<Float>) -> Float
+  return sum(xs)
+
+// Typ, który przyjmuje oba, zostawia Int Intem.
+fn obie(n: Int, w: Float) -> List<Liczba>
+  var xs = [] as List<Liczba>
+  xs = [n, w]
+  xs = xs + [n]
+  m = put(put(empty_map(), "a", n), "b", w) as Map<String, Liczba>
+  if len(m) > 2
+    return [n, w]
+  return xs
+"#,
+    );
+}
+
+// Parser kończy na pierwszym błędzie w pliku, więc każdy ma osobny program.
+#[test]
+fn dzialanie_po_or_wymaga_nawiasu() {
+    check(
+        "or-dodawanie",
+        r#"fn f(m: Map<String, Int>) -> Int
+  return get(m, "a") as Int or 0 + 1 // błąd: po `or` stoi jedna wartość & `(… or 0) + 1` & `… or (0 + 1)`
+"#,
+    );
+    check(
+        "or-porownanie",
+        r#"fn f(t: String, n: Int) -> Bool
+  return parse_int(t) as Int or n > 0 // błąd: po `or` stoi jedna wartość & `(… or n) > 0` & `… or (n > 0)`
+"#,
+    );
+    check(
+        "or-nastepna-linia",
+        r#"fn f(t: String, b: Bool) -> Bool
+  return parse_int(t) as Int or 0 // błąd: po `or` stoi jedna wartość & `(… or 0) == 1 && b` & `… or (0 == 1 && b)`
+    == 1
+    && b
+"#,
+    );
+    check(
+        "or-dobre",
+        r#"fn przed(m: Map<String, Int>) -> Int
+  return (get(m, "a") as Int or 0) + 1
+
+fn po(m: Map<String, Int>, n: Int) -> Int
+  return get(m, "a") as Int or (n + 1)
+
+fn jedna(m: Map<String, Int>, xs: List<Int>) -> Int
+  a = get(m, "a") as Int or -1
+  b = get(m, "b") as Int or len(xs + [1])
+  c = get(m, "c") as Int or get(m, "d") as Int or 0
+  d = get(m, "e") as Int or return a + b
+  return a + b + c + d
+"#,
+    );
+}
+
 // Typ literału w długim działaniu liczył się kiedyś sześciennie: 800 składników to było 17 s.
 #[test]
 fn dlugie_dzialanie_nie_spowalnia_check() {
@@ -806,13 +944,6 @@ fn try_przed_files_wymaga_miejsca_na_bledy() {
         r#"fn nic(files: Files) -> String
   return try files.read("a") // błąd: NotText & NoFile & FileRefused
 
-fn ze_slownika(m: Map<String, Int>) -> Int | NoKey
-  x = try get(m, "a") // błąd: get nią nie jest & as Typ or
-  return x
-
-fn z_napisu(s: String) -> Float | NotANumber
-  return try parse_float(s) // błąd: parse_float nią nie jest & match
-
 fn tylko_tekst(files: Files) -> String | NotText
   return try files.read("a") // błąd: NoFile & FileRefused
 
@@ -854,6 +985,115 @@ fn same_warianty(files: Files) -> Int | NotText | NoFile | FileRefused
 
 fn wyzej(files: Files) -> String | NotText | FileError
   return try tekst(files)
+"#,
+    );
+}
+
+#[test]
+fn try_przed_funkcja_wbudowana_wymaga_miejsca_na_blad() {
+    check(
+        "try-wbudowane-zle",
+        r#"type Wiersz
+  nazwa: String
+
+fn bez_miejsca(t: String) -> Int
+  return try parse_int(t) // błąd: try parse_int: wynik bez_miejsca nie obejmuje błędów NotANumber
+
+fn inny_blad(m: Map<String, Int>) -> Int | NotANumber
+  return try get(m, "a") // błąd: try get: wynik inny_blad nie obejmuje błędów NoKey
+
+fn kwota(t: String) -> Money
+  return try parse_money(t) // błąd: try parse_money: & NotANumber
+
+fn ulamek(t: String) -> Float
+  return try parse_float(t) // błąd: try parse_float: & NotANumber
+
+fn tekst(b: Bytes) -> String
+  return try to_text(b) // błąd: try to_text: & NotText
+
+fn bez_wyniku(t: String)
+  n = try parse_int(t) // błąd: funkcja bez_wyniku nie ma w wyniku miejsca na błędy NotANumber
+
+fn inny_typ(t: String) -> String | NotANumber
+  return try parse_int(t) // błąd: inny_typ zwraca String | NotANumber, a return daje Int
+
+fn bez_bledu(t: String) -> String
+  return try trim(t) // błąd: `try`: wynik trim nie ma wariantów błędu
+
+fn konstruktor(t: String) -> Wiersz
+  return try Wiersz(nazwa: t) // błąd: `try`: wynik Wiersz nie ma wariantów błędu
+
+fn zmienna(t: String) -> Int | NotANumber
+  r = parse_int(t)
+  return try r // błąd: `try` stoi tylko przed wywołaniem funkcji
+
+fn podpowiedz(t: String) -> Int
+  return parse_int(t) // błąd: obsłuż NotANumber: `try` przed wywołaniem, `as Int or …` albo `match`
+"#,
+    );
+    check(
+        "try-wbudowane-dobre",
+        r#"type Maly = Int(α < 10)
+
+fn ze_slownika(m: Map<String, Int>) -> Int | NoKey
+  x = try get(m, "a")
+  return x
+
+fn z_napisu(s: String) -> Float | NotANumber
+  return try parse_float(s)
+
+fn suma(ts: List<String>) -> Money | NotANumber
+  var s = 0.00 as Money or 0
+  for t in ts
+    s = s + try parse_money(t)
+  return s
+
+fn maly(t: String) -> Maly | NotANumber
+  return try parse_int(t) as Maly or 9
+
+fn z_pliku(files: Files) -> Int | NotText | NotANumber | FileError
+  return try parse_int(trim(try to_text(try files.read_bytes("a"))))
+"#,
+    );
+}
+
+// Błąd oddany przez taką lambdę zostałby na liście, a funkcja liczyłaby dalej.
+#[test]
+fn try_nie_dziala_w_lambdzie_na_liscie() {
+    check(
+        "try-lambda",
+        r#"fn liczba(t: String) -> Int | NotANumber
+  return parse_int(t)
+
+fn w_map(ts: List<String>) -> List<Int> | NotANumber
+  return ts.map(t => try parse_int(t)) // błąd: `try` nie działa w lambdzie map & napisz pętlę for
+
+fn przed_swoja(ts: List<String>) -> List<Int> | NotANumber
+  return ts.map(t => try liczba(t)) // błąd: `try` nie działa w lambdzie map
+
+fn w_bloku(ts: List<String>) -> List<Int> | NotANumber
+  return ts.map(t =>
+    n = try parse_int(t) // błąd: `try` nie działa w lambdzie map
+    return n + 1
+  )
+
+fn w_filter(ts: List<String>) -> List<String> | NotANumber
+  return ts.filter(t => try parse_int(t) > 1) // błąd: `try` nie działa w lambdzie filter
+
+fn w_sort_by(ts: List<String>) -> List<String> | NotANumber
+  return sort_by(ts, t => try parse_int(t)) // błąd: `try` nie działa w lambdzie sort_by
+
+fn w_group_by(ts: List<String>) -> Map<Int, List<String>> | NotANumber
+  return group_by(ts, t => try parse_int(t)) // błąd: `try` nie działa w lambdzie group_by
+
+fn podpowiedz(ts: List<String>) -> List<String>
+  return ts.filter(t => parse_int(t) > 1) // błąd: obsłuż NotANumber: `as Int or …` albo `match`
+
+fn w_petli(ts: List<String>) -> List<Int> | NotANumber
+  var ns = []
+  for t in ts
+    ns = ns + [try parse_int(t)]
+  return ns.map(n => n + 1)
 "#,
     );
 }

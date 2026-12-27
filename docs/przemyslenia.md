@@ -274,6 +274,15 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - typ `Byte`: wystarczy `Int` od 0 do 255,
   - bajty w tekście: `to_text` zwraca `String | NotText`, więc obraz nie trafi po cichu do `String`.
 - **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([kompilacja.md](kompilacja.md)).
+- **Nawias przy działaniu po `or` (2026-12-27).** `get(m, k) as Int or 0 + 1` to błąd, który podaje oba zapisy: `(… or 0) + 1` i `… or (0 + 1)`. Czytający nie musi znać kolejności działań, a pomyłka w liczniku nie liczy już po cichu źle. Odrzucone:
+  - po `or` całe wyrażenie, jak wcześniej: `or 0 + 1` dodawało jeden tylko wtedy, gdy klucza nie było,
+  - `or` mocniejsze niż `+`: ten sam zapis zmieniłby znaczenie, a kolejność nadal trzeba by znać.
+- **`Int` obok `Float` tylko przez `to_float` (2026-12-27).** Po `xs = [n, 0.5]` z `n = 3` działanie `at(xs, 0) / k` z `k = 2` dawało 1 zamiast 1.5, bez ostrzeżenia. Teraz `[n, 0.5]` to błąd, a tak samo `xs + [n]`, `put(m, "a", n)` i `[n]` po `or`. Odrzucone:
+  - zamiana `Int` na `Float` bez zapisu: w kodzie nie widać, gdzie liczba się zmienia, a łączenie list musiałoby przeglądać całą listę,
+  - sam opis w dokumentacji: dzielenie nadal po cichu ucinałoby ułamek.
+- **`try` przed funkcjami wbudowanymi (2026-12-27).** `n = try parse_int(text)` działa tak samo jak przed funkcją z programu, więc znika wyjątek do zapamiętania. Odrzucone:
+  - `try` tylko przed funkcjami z programu i metodami uprawnień: w zamian trzeba pisać `parse_int(text) as Int or return NotANumber` i powtarzać nazwę błędu,
+  - `try` w lambdzie `map`, `filter`, `sort_by` i `group_by`: lambda nie może zakończyć funkcji, więc `ts.map(t => try parse_int(t))` dawało listę z błędem w środku, `[1, NotANumber]`. Teraz to błąd kompilacji z podpowiedzią, żeby napisać pętlę `for`. W `db.transaction(tx => …)` `try` zostaje, bo kończy transakcję, a jej wynik to ten błąd.
 
 ## Jak to robią inni
 
@@ -440,9 +449,8 @@ Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
 - **`α` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(α.items: List(len(α) > 0))`? Który `α` jest który?
 - **Liczby:**
   - ile miejsc ma dzielenie i kiedy zaokrągla się `total * pct / 100`? Dziś `/` na `Money` liczy z 20 miejscami, a zaokrągla dopiero `round`,
+  - `var x = n` z `n: Int`, a potem `x = 0.5` tylko w jednej gałęzi `if`: w drugiej `x` zostaje `Int` i `x / k` z `k: Int` dzieli całkowicie. Tak samo `var x = 3` i `var xs = [3]`. Zwykły błąd objąłby też nieszkodliwe `var sum = 0`. Propozycja: literał przy `var` sam staje się `Float`, gdy zmienna dostaje potem `Float`, a przy `var x = n` jest błąd i trzeba napisać `to_float(n)`,
   - `Int` w zmiennej, liście i słowniku z `Money` zostaje `Int`, więc po `var x = net` i `x = 3` wyrażenie `x / 2` daje 1. Tak samo `var s = n`, do której pętla po pustej liście nic nie dodała. Dziś trzeba zacząć od `0.00` albo `to_money(n, 2)`. Propozycja: `x = n` ma być błędem, tak jak przy `Float`, albo ma zamieniać `Int` na `Money`. Zmienia to wyniki istniejących programów, więc decyduje człowiek.
-- **Działanie po `or`:** `get(m, k) as Int or 0 + 1` znaczy `… or (0 + 1)`, bo po `or` stoi całe wyrażenie. Przy słownikach to najczęstszy zapis, a pomyłka po cichu liczy źle. Propozycja: `sowa check` wymaga nawiasu, gdy po `or` stoi działanie, czyli `or (0 + 1)` albo `(… or 0) + 1`. W przykładach nikt nie pisze działania po `or` bez nawiasu.
-- **`try` przed funkcją wbudowaną:** `x = try parse_float(s)` byłoby krótsze niż `parse_float(s) as Float or return NotANumber`, ale dziś `try` stoi tylko przed funkcją z programu i metodą uprawnienia.
 - **Duże pliki binarne:** `files.read_bytes` wczytuje całość. Czy potrzebna jest pętla po kawałkach, jak `lines` dla tekstu?
 - **Uprawnienia w długich łańcuchach wywołań:** czy przekazywanie `db` przez kilka warstw nie zaśmieci sygnatur na tyle, że agent zacznie dawać `Db` wszędzie „na zapas”? Może ostrzeżenie o nieużywanym uprawnieniu.
 - **Warunki wyniku sprawdzane w runtime:** czy niespełniony warunek na produkcji ma przerywać program, czy tylko logować?

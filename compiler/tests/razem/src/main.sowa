@@ -160,3 +160,58 @@ fn w_petli(n: Int) -> String
 // Pole cudzego rekordu przy ostatnim odczycie: klucz i wartość liczą się, zanim pole wyjdzie z rekordu.
 fn obce() -> String
   example obce() == "Stan(m: Map(\"k\": 1, \"c\": 1, \"d\": 3), xs: [], n: 0)"
+
+// `try` przed funkcjami wbudowanymi: błąd kończy funkcję, a wartość liczy się dalej.
+type Maly = Int(α < 10)
+
+type Blad = ZaDuzy | BezZnaku
+
+type Id = Int | String
+
+type Wiersz
+  nazwa: String
+  n: Int
+
+fn kolejna(tekst: String) -> Int | NotANumber
+  example kolejna("41") == 42
+  example kolejna("x") == NotANumber
+  example
+    n = try parse_int("41")
+    try kolejna("41") == n + 1
+
+fn maly(tekst: String) -> Maly | NotANumber | ZaDuzy
+  example maly("9") == 9
+  example maly("10") == ZaDuzy
+  example maly("a") == NotANumber
+
+fn dwa_razy(tekst: String) -> Money | NotANumber
+  example dwa_razy("1,25") == 2.50
+  example dwa_razy("1.2.3") == NotANumber
+
+fn polowa(tekst: String) -> Float | NotANumber
+  example polowa("3") == 1.5
+  example polowa("nan") == NotANumber
+
+fn okrzyk(b: Bytes) -> String | NotText
+  example okrzyk(to_bytes("ż")) == "ż!"
+  example okrzyk(bytes([255])) == NotText
+
+fn dwa_z_klucza(m: Map<String, Int>, k: String) -> Int | NoKey
+  example dwa_z_klucza(put(empty_map(), "a", 21), "a") == 42
+  example dwa_z_klucza(put(empty_map(), "a", 21), "b") == NoKey
+
+// Wartość w słowniku sama jest unią, więc `try` oddziela od niej tylko NoKey.
+fn id_z_klucza(m: Map<String, Id>, k: String) -> String | NoKey
+  example id_z_klucza(put(put(empty_map(), "a", 7), "b", "x"), "a") == "liczba 7"
+  example id_z_klucza(put(put(empty_map(), "a", 7), "b", "x"), "b") == "napis x"
+  example id_z_klucza(put(put(empty_map(), "a", 7), "b", "x"), "c") == NoKey
+
+fn suma_liczb(teksty: List<String>) -> Int | NotANumber
+  example suma_liczb(["1", "2", "3"]) == 6
+  example suma_liczb([]) == 0
+  example suma_liczb(["1", "b", "3"]) == NotANumber
+
+fn wiersz(linia: String) -> Wiersz | NotANumber | BezZnaku
+  example wiersz("a=5") == Wiersz(nazwa: "a", n: 5)
+  example wiersz("a=b") == NotANumber
+  example wiersz("a") == BezZnaku

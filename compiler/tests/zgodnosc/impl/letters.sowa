@@ -118,7 +118,7 @@ fn fits(n: Int) -> String
   return "tak"
 
 fn first_fit(text: String, limit: Int) -> Int
-  return parse_int(text) as Int(α < limit) or 0 - 1
+  return parse_int(text) as Int(α < limit) or -1
 
 // Dopisywanie do ostatnio czytanej zmiennej i pola nie zmienia wcześniejszych kopii.
 type Pile

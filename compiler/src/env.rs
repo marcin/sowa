@@ -123,6 +123,31 @@ pub const CAP_TRY: [(&str, &str, &[&str]); 9] = [
     ("Files", "remove", &["FileError"]),
 ];
 
+// Funkcje wbudowane, przed którymi może stać `try`: (funkcja, typ wyniku, błąd). Typ z get to typ
+// wartości słownika.
+pub const BUILTIN_TRY: [(&str, &str, &str); 5] = [
+    ("parse_int", "Int", "NotANumber"),
+    ("parse_money", "Money", "NotANumber"),
+    ("parse_float", "Float", "NotANumber"),
+    ("to_text", "String", "NotText"),
+    ("get", "", "NoKey"),
+];
+
+pub fn builtin_error(name: &str) -> Option<&'static str> {
+    BUILTIN_TRY.iter().find(|(n, ..)| *n == name).map(|(_, _, e)| *e)
+}
+
+// Typ o samej nazwie. Linia 0: nie stoi w programie, tylko jest wywnioskowany.
+pub fn named(n: &str) -> TypeExpr {
+    TypeExpr::Name {
+        name: n.to_string(),
+        args: vec![],
+        cond: None,
+        fields: None,
+        line: 0,
+    }
+}
+
 pub const LIST_METHODS: [&str; 3] = ["map", "filter", "reverse"];
 
 pub fn builtin_fn(name: &str) -> Option<(usize, bool)> {
@@ -299,6 +324,22 @@ impl<'a> Env<'a> {
         self.variants
             .get(n)
             .and_then(|v| v.fields.map(|fs| fs.iter().map(|f| f.name.clone()).collect()))
+    }
+
+    // Błędy, które `try` przed wywołaniem x oddaje wyżej. Typ odbiorcy metody sprawdza check.
+    pub fn try_rest(&self, x: &Expr) -> Vec<TypeExpr> {
+        match &x.kind {
+            ExprKind::Call { name, .. } => match self.fns.get(name) {
+                Some(f) => f.decl().ret.iter().flat_map(|r| r.alts().into_iter().skip(1).cloned()).collect(),
+                None => builtin_error(name).map(named).into_iter().collect(),
+            },
+            ExprKind::Method { name, .. } => CAP_TRY
+                .iter()
+                .filter(|(_, m, _)| m == name)
+                .flat_map(|(_, _, es)| es.iter().map(|e| named(e)))
+                .collect(),
+            _ => vec![],
+        }
     }
 
     // Liście typu: nazwy wariantów i typów, po rozwinięciu unii nazwanych.
