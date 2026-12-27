@@ -2,13 +2,14 @@
 // codegen.rs, ale jako program w Ruście, który rustc kompiluje razem z runtime.rs do jednego pliku
 // wykonywalnego.
 //
-// Nazwy: zmienne v_nazwa, funkcje f_nazwa, rekordy S_Nazwa, sprawdzenia warunków typu k_N, typy
+// Nazwy: zmienne v_nazwa, funkcje f_nazwa, rekordy i warianty S_Nazwa, unie U_…, sprawdzenia warunków typu k_N, typy
 // i stałe bez zmiennych z otoczenia to funkcje c_N z wartością w thread_local. Błąd idzie przez `?`.
 // `or` i `try` są rozwinięte w miejscu: return w bloku `or` wychodzi z najbliższej funkcji albo
 // lambdy, tak jak $Ret w JS.
 //
-// Typy w kompilacji (Rt): Int to i64, Bool to bool, String to Rc<str>, List<T> to Rc<Vec<T>>, a rekord
-// użytkownika to struct. Reszta (Money, daty, warianty, unie, uprawnienia) to dynamiczne V z runtime.
+// Typy w kompilacji (Rt): Int to i64, Bool to bool, String to Str, List<String> to Strs, inne List<T> to
+// Rc<Vec<T>>, rekord i wariant to struct, a unia to enum (codegen_rs/unions.rs). Reszta (Money, daty,
+// uprawnienia, unie z nimi) to dynamiczne V z runtime.
 // Typ zmiennej to złączenie typów wszystkich przypisanych do niej wartości. Generator liczy go
 // punktem stałym: generuje ciało z podpowiedziami z poprzedniego przebiegu, aż przestaną się zmieniać.
 // Warunek typu na wartości z typem w kompilacji sprawdza funkcja k_N; wartość, która raz przeszła
@@ -22,6 +23,10 @@ use crate::runtime::Hints;
 use crate::toml;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
+use std::hash::{Hash, Hasher};
+
+mod unions;
+use unions::outer_cond;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ret {
@@ -37,8 +42,16 @@ enum Ret {
     TestThrow,
 }
 
+// Wygenerowany program: część wspólna i osobny moduł Rusta dla każdej funkcji Sowy. Po zmianie
+// jednej funkcji rustc kompiluje tylko jej moduł (rust.rs).
+pub struct Program {
+    pub root: String,
+    // Nazwa funkcji w Ruście (f_nazwa) i kod jej modułu.
+    pub units: Vec<(String, String)>,
+}
+
 // Typ wartości znany w kompilacji. Never to typ elementu pustej listy.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Rt {
     Never,
     Dyn,
@@ -48,8 +61,11 @@ enum Rt {
     Str,
     Bytes,
     List(Box<Rt>),
+    // Rekord albo wariant.
     Rec(String),
     Cap(String),
+    // Unia: posortowane atomy bez powtórzeń (unions.rs).
+    Uni(Vec<Rt>),
 }
 
 impl Rt {
@@ -64,8 +80,17 @@ impl Rt {
             _ => false,
         }
     }
+    // Typ działania na wartości, której typu nie ma. Element listy `[]` nie ma go dopiero w pierwszym
+    // przebiegu, więc wynik czeka na następny, zamiast na stałe zostać V.
+    fn of_unknown(&self) -> Rt {
+        if *self == Rt::Never { Rt::Never } else { Rt::Dyn }
+    }
     fn copy(&self) -> bool {
         matches!(self, Rt::Int | Rt::Float | Rt::Bool)
+    }
+    // Lista napisów to w Ruście osobny typ Strs, a jej elementy są podawane przez wartość.
+    fn strs(&self) -> bool {
+        matches!(self, Rt::List(t) if **t == Rt::Str)
     }
     fn rs(&self) -> String {
         match self {
@@ -73,10 +98,12 @@ impl Rt {
             Rt::Int => "i64".into(),
             Rt::Float => "f64".into(),
             Rt::Bool => "bool".into(),
-            Rt::Str => "Rc<str>".into(),
             Rt::Bytes => "Rc<Vec<u8>>".into(),
+            Rt::Str => "Str".into(),
+            Rt::List(t) if **t == Rt::Str => "Strs".into(),
             Rt::List(t) => format!("Rc<Vec<{}>>", t.rs()),
-            Rt::Rec(n) => format!("S_{}", ident(n)),
+            Rt::Rec(n) => unions::rec(n),
+            Rt::Uni(xs) => unions::name(xs),
         }
     }
 }
@@ -86,7 +113,7 @@ fn join(a: &Rt, b: &Rt) -> Rt {
         (Rt::Never, x) | (x, Rt::Never) => x.clone(),
         (Rt::List(x), Rt::List(y)) => Rt::List(Box::new(join(x, y))),
         _ if a == b => a.clone(),
-        _ => Rt::Dyn,
+        _ => unions::merge(a, b).unwrap_or(Rt::Dyn),
     }
 }
 
@@ -113,10 +140,15 @@ fn coerce(code: String, from: &Rt, to: &Rt) -> String {
     if to.dynamic() {
         return if from.dynamic() { code } else { format!("to_v({})", code) };
     }
+    if let Some(c) = unions::coerce_uni(&code, from, to) {
+        return c;
+    }
     match (from, to) {
         (Rt::List(_), Rt::List(b)) => {
             if code == EMPTY {
-                "Rc::new(Vec::new())".into()
+                if to.strs() { "Strs::E".into() } else { "Rc::new(Vec::new())".into() }
+            } else if from.strs() || to.strs() {
+                format!("from_v::<{}>(to_v({}))?", to.rs(), code)
             } else {
                 format!("lconv::<_, {}>({})?", b.rs(), code)
             }
@@ -163,6 +195,22 @@ fn ref_arg(code: &str) -> String {
     }
 }
 
+// Czy e to `x.f + [y]`.
+fn is_push(e: &Expr, x: &str, f: &str) -> bool {
+    let ExprKind::Bin { op, l, r } = &e.kind else { return false };
+    let own = matches!(&l.kind, ExprKind::Field { obj, name } if name == f && matches!(&obj.kind, ExprKind::Ident(n) if n == x));
+    *op == "+" && own && matches!(&r.kind, ExprKind::List(xs) if xs.len() == 1)
+}
+
+// Czy kod wyrażenia e przenosi zmienną `x` albo jej pole `x.f`, a nie kopiuje.
+fn taken(e: &Expr, code: &str) -> bool {
+    match &e.kind {
+        ExprKind::Ident(n) => code == v(n),
+        ExprKind::Field { obj, name } => matches!(&obj.kind, ExprKind::Ident(n) if code == format!("{}.f_{}", v(n), ident(name))),
+        _ => false,
+    }
+}
+
 // Tekst jako &str: literał wprost, reszta przez referencję.
 fn str_ref(e: &Expr, code: &str) -> String {
     if let ExprKind::Str(s) = &e.kind {
@@ -174,6 +222,33 @@ fn str_ref(e: &Expr, code: &str) -> String {
     }
 }
 
+// Porównanie dwóch napisów. Krótki literał to stała liczba (key_of, ord_of w runtime.rs), a element listy
+// napisów jest z nim porównywany bez tworzenia napisu.
+fn str_cmp(op: &str, l: &Expr, a: &str, r: &Expr, b: &str) -> String {
+    let eq = op == "==" || op == "!=";
+    let neg = if op == "!=" { "!" } else { "" };
+    let short = |e: &Expr| matches!(&e.kind, ExprKind::Str(s) if s.len() < 16);
+    let sat = |c: &str| Some(c.strip_prefix("sat(")?.strip_suffix(")?")?.to_string());
+    for (e, x) in [(r, a), (l, b)] {
+        if let (true, ExprKind::Str(s), Some(inner)) = (eq, &e.kind, sat(x)) {
+            return format!("{}sat_is({}, {})?", neg, inner, q(s));
+        }
+        if eq && short(e) {
+            let ExprKind::Str(s) = &e.kind else { continue };
+            return format!("(({}).key() {} const {{ key_of({}) }})", by_ref(x), op, q(s));
+        }
+    }
+    if eq || !(short(l) || short(r)) {
+        let side = |e: &Expr, c: &str| if matches!(e.kind, ExprKind::Str(_)) { format!("&{}", c) } else { by_ref(c) };
+        return format!("({} {} {})", side(l, a), op, side(r, b));
+    }
+    let side = |e: &Expr, c: &str| match &e.kind {
+        ExprKind::Str(s) if s.len() < 16 => format!("const {{ ord_of({}) }}", q(s)),
+        _ => format!("({}).ord()", by_ref(c)),
+    };
+    format!("({} {} {})", side(l, a), op, side(r, b))
+}
+
 struct Cx {
     // Zmienne w zakresach: typ i klucz deklaracji (0 dla typu ustalonego z góry).
     scopes: Vec<HashMap<String, (Rt, usize)>>,
@@ -183,6 +258,8 @@ struct Cx {
     // Typ wyniku funkcji albo lambdy i typ z sygnatury.
     ret_rt: Rt,
     ret_te: Option<TypeExpr>,
+    // Sprawdzenie warunku wyniku, który odwołuje się do parametrów: funkcja r_nazwa i jej dalsze argumenty.
+    ret_chk: Option<(String, String)>,
     fname: String,
     // Typy wartości w return lambdy.
     rets: Vec<Rt>,
@@ -193,6 +270,8 @@ struct Cx {
     // Typy zmiennych z poprzedniego przebiegu i typy widziane w tym.
     hints: HashMap<usize, Rt>,
     seen: HashMap<usize, Rt>,
+    // Zmienna, do której Gen::sink dopisuje w miejscu (klucz wyrażenia).
+    grown: Option<usize>,
     // Zmienne typu V, o których wiadomo, jaki rekord albo wariant trzymają: `Wariant x => ...` i parametr `x: Wariant`.
     named: HashMap<String, String>,
 }
@@ -205,9 +284,11 @@ impl Cx {
             ret,
             ret_rt: Rt::Dyn,
             ret_te: None,
+            ret_chk: None,
             fname: String::new(),
             rets: vec![],
             keep: None,
+            grown: None,
             tmp: 0,
             file: file.to_string(),
             hints: HashMap::new(),
@@ -217,6 +298,12 @@ impl Cx {
     }
     fn has(&self, n: &str) -> bool {
         self.scopes.iter().any(|s| s.contains_key(n))
+    }
+    // Odczyt zmiennej: domknięcia dookoła muszą ją dostać.
+    fn used(&mut self, n: &str) {
+        for f in self.caps.iter_mut() {
+            f.insert(n.to_string());
+        }
     }
     fn get(&self, n: &str) -> Option<(Rt, usize)> {
         self.scopes.iter().rev().find_map(|s| s.get(n).cloned())
@@ -246,6 +333,15 @@ impl Cx {
         self.tmp += 1;
         format!("t{}", self.tmp)
     }
+    // Zmienne, które są referencjami.
+    fn refs(&self) -> Vec<(String, Rt)> {
+        self.scopes
+            .iter()
+            .flat_map(|s| s.iter())
+            .filter(|(n, (_, k))| *k == REF && self.get(n).map(|x| x.1) == Some(REF))
+            .map(|(n, (rt, _))| (n.clone(), rt.clone()))
+            .collect()
+    }
     fn names(&self) -> HashSet<String> {
         self.scopes.iter().flat_map(|s| s.keys().cloned()).collect()
     }
@@ -262,8 +358,11 @@ type RecFields<'a> = Vec<(String, &'a TypeExpr, Rt)>;
 
 pub struct Gen<'a> {
     env: &'a Env<'a>,
-    consts: String,
-    const_ids: HashMap<String, usize>,
+    // Rekordy i warianty za wskaźnikiem: zawierają same siebie.
+    boxed: HashSet<String>,
+    // Moduł consts: stałe C_N i funkcje k_N według numeru N, i numery według treści.
+    consts: BTreeMap<u32, String>,
+    const_ids: HashMap<String, u32>,
     // Odczyty zmiennych, które przenoszą wartość zamiast ją klonować (moves.rs).
     moves: Moves,
     // Rekordy jako struct: pola w kolejności z definicji.
@@ -274,14 +373,17 @@ pub struct Gen<'a> {
     borrowed: HashMap<String, Vec<bool>>,
     // Przypisania `x = at(xs, i)` z referencją do elementu (moves::ref_lets).
     ref_lets: HashSet<usize>,
-    // Funkcje k_N według typu.
+    // Funkcje k_N według typu i te z nich, które nie mogą się nie udać (wynik bool zamiast Result).
     checks: HashMap<String, Option<String>>,
+    sure: HashSet<String>,
     // Testy mutacyjne: funkcje, których ciała dostają mutanty (pusty zbiór = wszystkie poza main
     // i atrapami), i mutanty w kolejności numerów (mutate.rs).
     pub mutate: Option<HashSet<String>>,
     pub mutants: Vec<Mutant>,
     mut_on: bool,
     fakes: HashSet<String>,
+    // at(xs, i) w warunku pętli skip_loop (moves::key) i zmienna, w której jest ten element.
+    item: Option<(usize, String)>,
 }
 
 pub struct Mutant {
@@ -345,6 +447,34 @@ fn stmt_key(s: &Stmt) -> usize {
     s as *const Stmt as usize
 }
 
+// Krótka funkcja, np. sprawdzenie znaku wołane w pętli: bez pętli, list i rekordów, najwyżej trzy wywołania.
+// Taką rustc wkleja w miejscu wołania także w innych plikach programu.
+fn tiny(ss: &[Stmt]) -> bool {
+    fn ex(e: &Expr, n: &mut usize) -> bool {
+        match &e.kind {
+            ExprKind::Int(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Ident(_) => true,
+            ExprKind::Field { obj: e, .. } | ExprKind::Not(e) | ExprKind::Neg(e) => ex(e, n),
+            ExprKind::Bin { l, r, .. } => ex(l, n) && ex(r, n),
+            ExprKind::Call { name, args } => {
+                *n += 1;
+                !name.starts_with(char::is_uppercase) && args.iter().all(|a| ex(&a.value, n))
+            }
+            _ => false,
+        }
+    }
+    fn block(ss: &[Stmt], n: &mut usize) -> bool {
+        ss.iter().all(|s| match s {
+            Stmt::Set { expr, .. } => ex(expr, n),
+            Stmt::Return { expr, .. } => expr.as_ref().is_none_or(|e| ex(e, n)),
+            Stmt::If { cond, then, els, .. } => ex(cond, n) && block(then, n) && els.as_ref().is_none_or(|e| block(e, n)),
+            Stmt::Match { subjects, arms, .. } => subjects.iter().all(|e| ex(e, n)) && arms.iter().all(|a| block(&a.body, n)),
+            _ => false,
+        })
+    }
+    let mut n = 0;
+    block(ss, &mut n) && n <= 3
+}
+
 // `join(xs.map(..), sep)` albo `+` z nim: tekst warto budować w jednym buforze (Gen::sink).
 fn fusable(e: &Expr) -> bool {
     match &e.kind {
@@ -353,6 +483,13 @@ fn fusable(e: &Expr) -> bool {
         }
         ExprKind::Bin { op: "+", l, r } => fusable(l) || fusable(r) || conv(l) || conv(r),
         _ => false,
+    }
+}
+// Pierwszy składnik `a + b + c`.
+fn leftmost(e: &Expr) -> &Expr {
+    match &e.kind {
+        ExprKind::Bin { op: "+", l, .. } => leftmost(l),
+        _ => e,
     }
 }
 // `to_string(x)` albo `char(x)`: w buforze bez pośredniego tekstu.
@@ -382,11 +519,17 @@ fn str_table(arms: &[Arm]) -> BTreeMap<&String, &String> {
             table.insert(k, x);
         }
     }
-    table.retain(|k, _| seen[k] == 1);
+    let sep = |s: &String| s.contains(['\0', '\u{1}']);
+    table.retain(|k, x| seen[k] == 1 && !sep(k) && !sep(x));
     if table.len() < 16 {
         table.clear();
     }
     table
+}
+
+// Zapis tablicy dla find_text w runtime.
+fn table_text(table: &BTreeMap<&String, &String>) -> String {
+    q(&table.iter().map(|(k, x)| format!("\0{}\u{1}{}", k, x)).collect::<String>())
 }
 
 // Ciało kończy się return na każdej ścieżce.
@@ -396,6 +539,61 @@ fn always_returns(ss: &[Stmt]) -> bool {
         Some(Stmt::If { then, els: Some(e), .. }) => always_returns(then) && always_returns(e),
         Some(Stmt::Match { arms, .. }) => !arms.is_empty() && arms.iter().all(|a| always_returns(&a.body)),
         _ => false,
+    }
+}
+
+// Liczba, która w pętli się nie zmienia: bez zmiennych z not i bez wywołań innych niż len(zmienna).
+fn steady(e: &Expr, not: &[&String], env: &Env) -> bool {
+    match &e.kind {
+        ExprKind::Int(_) => true,
+        ExprKind::Ident(n) => !not.contains(&n),
+        ExprKind::Field { obj, .. } => matches!(&obj.kind, ExprKind::Ident(n) if !not.contains(&n)),
+        ExprKind::Call { name, args } if name == "len" && !env.fns.contains_key("len") => {
+            matches!(&args[..], [a] if a.name.is_none() && matches!(&a.value.kind, ExprKind::Ident(n) if !not.contains(&n)))
+        }
+        ExprKind::Bin { op: "+" | "-", l, r } => steady(l, not, env) && steady(r, not, env),
+        _ => false,
+    }
+}
+
+// Nazwy czytane w wyrażeniu. false, gdy ma ono w sobie coś poza działaniami, polami i wywołaniami.
+fn reads<'a>(e: &'a Expr, out: &mut Vec<&'a str>) -> bool {
+    match &e.kind {
+        ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) => true,
+        ExprKind::Ident(x) => {
+            out.push(x);
+            true
+        }
+        ExprKind::List(xs) => xs.iter().all(|x| reads(x, out)),
+        ExprKind::Call { args, .. } => args.iter().all(|a| reads(&a.value, out)),
+        ExprKind::Field { obj, .. } => reads(obj, out),
+        ExprKind::Bin { l, r, .. } => reads(l, out) && reads(r, out),
+        ExprKind::Not(x) | ExprKind::Neg(x) => reads(x, out),
+        _ => false,
+    }
+}
+
+// at(xs, i), które wyrażenie liczy zawsze i przed wszystkim, co może się nie udać.
+fn first_at<'a>(e: &'a Expr, xs: &str, i: &str) -> Option<&'a Expr> {
+    let easy = |e: &Expr| matches!(e.kind, ExprKind::Ident(_) | ExprKind::Str(_) | ExprKind::Int(_));
+    match &e.kind {
+        ExprKind::Call { args, .. } if args.iter().any(|a| a.name.is_some()) => None,
+        ExprKind::Call { name, args } if name == "at" => match &args[..] {
+            [a, b] => match (&a.value.kind, &b.value.kind) {
+                (ExprKind::Ident(a), ExprKind::Ident(b)) if a == xs && b == i => Some(e),
+                _ => None,
+            },
+            _ => None,
+        },
+        ExprKind::Call { name, args } => match &args[..] {
+            [a, b] if name == "contains" && easy(&a.value) => first_at(&b.value, xs, i),
+            [a, ..] => first_at(&a.value, xs, i),
+            _ => None,
+        },
+        ExprKind::Bin { op, l, r } if easy(l) && !matches!(*op, "&&" | "||") => first_at(r, xs, i),
+        ExprKind::Bin { l, .. } => first_at(l, xs, i),
+        ExprKind::Not(x) => first_at(x, xs, i),
+        _ => None,
     }
 }
 
@@ -413,11 +611,17 @@ fn simple(e: &Expr, param: &str) -> bool {
     }
 }
 
+// Czy kod może przerwać działanie błędem.
+fn fallible(code: &str) -> bool {
+    code.contains('?') || code.contains("return ")
+}
+
 impl<'a> Gen<'a> {
     pub fn new(env: &'a Env<'a>) -> Gen<'a> {
         Gen {
             env,
-            consts: String::new(),
+            boxed: HashSet::new(),
+            consts: BTreeMap::new(),
             const_ids: HashMap::new(),
             moves: Moves::new(),
             recs: BTreeMap::new(),
@@ -425,9 +629,11 @@ impl<'a> Gen<'a> {
             borrowed: HashMap::new(),
             ref_lets: HashSet::new(),
             checks: HashMap::new(),
+            sure: HashSet::new(),
             mutate: None,
             mutants: vec![],
             mut_on: false,
+            item: None,
             fakes: HashSet::new(),
         }
     }
@@ -440,20 +646,32 @@ impl<'a> Gen<'a> {
         }
     }
 
-    // Stała liczona raz na wątek.
+    // Stała liczona raz (Konst w runtime): wyrażenie typu `&ty`.
     fn konst(&mut self, ty: &str, expr: String) -> String {
         let key = format!("{}|{}", ty, expr);
-        if let Some(id) = self.const_ids.get(&key) {
-            return format!("c_{}()", id);
+        let id = match self.const_ids.get(&key) {
+            Some(id) => *id,
+            None => self.add_const(key, |id| format!("pub static C_{id:08X}: Konst<{ty}> = Konst::new(|| {expr});\n")),
+        };
+        format!("C_{:08X}.get()", id)
+    }
+
+    // Numer w module consts to skrót treści. Dlatego nowa stała nie zmienia nazw pozostałych, a rustc
+    // nie kompiluje od nowa funkcji, które ich używają.
+    fn add_const(&mut self, key: String, code: impl Fn(u32) -> String) -> u32 {
+        let mut h = std::hash::DefaultHasher::new();
+        key.hash(&mut h);
+        let mut id = h.finish() as u32;
+        while self.consts.contains_key(&id) {
+            id = id.wrapping_add(1);
         }
-        let id = self.const_ids.len() + 1;
+        self.consts.insert(id, code(id));
         self.const_ids.insert(key, id);
-        writeln!(
-            self.consts,
-            "fn c_{id}() -> {ty} {{ thread_local! {{ static C: {ty} = {expr}; }} C.with(|c| c.clone()) }}"
-        )
-        .unwrap();
-        format!("c_{}()", id)
+        id
+    }
+
+    fn consts_unit(&mut self) -> (String, String) {
+        ("consts".into(), std::mem::take(&mut self.consts).into_values().collect())
     }
 
     // ---------- typy w kompilacji ----------
@@ -466,7 +684,10 @@ impl<'a> Gen<'a> {
         if depth > 20 {
             return Rt::Dyn;
         }
-        let TypeExpr::Name { name, args, cond, .. } = t else { return Rt::Dyn };
+        let (name, args, cond) = match t {
+            TypeExpr::Name { name, args, cond, .. } => (name, args, cond),
+            TypeExpr::Union(terms) => return self.union_rt(terms, depth),
+        };
         if let Some(c) = cond {
             if !simple(&c.expr, &c.param) {
                 return Rt::Dyn;
@@ -498,6 +719,7 @@ impl<'a> Gen<'a> {
                 )) if terms.len() == 1 && matches!(&terms[0], TypeExpr::Name { name, .. } if self.env.is_type(name)) => {
                     self.rt_of_d(&terms[0], depth + 1)
                 }
+                Some((TypeDecl { body: TypeBody::Rhs(terms), .. }, _)) => self.union_rt(terms, depth),
                 _ => Rt::Dyn,
             },
         }
@@ -529,47 +751,42 @@ impl<'a> Gen<'a> {
             }
         }
         self.fakes = fakes.clone();
-        // Rekord, który zawiera sam siebie wprost (nie przez listę), zostaje dynamiczny.
+        // Rekordy i warianty; pola wariantu bez danych to pusta lista.
+        static NONE: Vec<Field> = Vec::new();
         let mut cand: BTreeMap<String, &'a Vec<Field>> = BTreeMap::new();
+        for (name, info) in env.variants.iter().filter(|(n, _)| !env.is_type(n)) {
+            cand.insert(name.clone(), info.fields.unwrap_or(&NONE));
+        }
         for (name, (t, _)) in &env.types {
             if let TypeBody::Record(fs) = &t.body {
                 cand.insert(name.clone(), fs);
             }
         }
-        loop {
-            self.recs = cand
-                .iter()
-                .map(|(n, fs)| (n.clone(), fs.iter().map(|f| (f.name.clone(), &f.ty, Rt::Dyn)).collect()))
-                .collect();
-            let rts: BTreeMap<String, Vec<Rt>> =
-                cand.iter().map(|(n, fs)| (n.clone(), fs.iter().map(|f| self.rt_of(&f.ty)).collect())).collect();
-            let direct = |n: &str| -> Vec<String> {
-                rts[n].iter().filter_map(|r| if let Rt::Rec(m) = r { Some(m.clone()) } else { None }).collect()
-            };
-            let mut cyclic = vec![];
-            for n in cand.keys() {
-                let mut stack = direct(n);
-                let mut seen = HashSet::new();
-                while let Some(m) = stack.pop() {
-                    if &m == n {
-                        cyclic.push(n.clone());
-                        break;
-                    }
-                    if seen.insert(m.clone()) {
-                        stack.extend(direct(&m));
-                    }
+        self.recs =
+            cand.iter().map(|(n, fs)| (n.clone(), fs.iter().map(|f| (f.name.clone(), &f.ty, Rt::Dyn)).collect())).collect();
+        let rts: BTreeMap<String, Vec<Rt>> =
+            cand.iter().map(|(n, fs)| (n.clone(), fs.iter().map(|f| self.rt_of(&f.ty)).collect())).collect();
+        let direct = |n: &str| -> Vec<String> {
+            let names = rts[n].iter().filter_map(Rt::atoms).flatten();
+            names.filter_map(|r| if let Rt::Rec(m) = r { Some(m) } else { None }).collect()
+        };
+        // Wartość, która zawiera wprost (nie przez listę) wartość tego samego typu, stoi za wskaźnikiem.
+        for n in cand.keys() {
+            let mut stack = direct(n);
+            let mut seen = HashSet::new();
+            while let Some(m) = stack.pop() {
+                if &m == n {
+                    self.boxed.insert(n.clone());
+                    break;
+                }
+                if seen.insert(m.clone()) {
+                    stack.extend(direct(&m));
                 }
             }
-            if cyclic.is_empty() {
-                for (n, fs) in self.recs.iter_mut() {
-                    for (f, r) in fs.iter_mut().zip(&rts[n]) {
-                        f.2 = r.clone();
-                    }
-                }
-                break;
-            }
-            for n in cyclic {
-                cand.remove(&n);
+        }
+        for (n, fs) in self.recs.iter_mut() {
+            for (f, r) in fs.iter_mut().zip(&rts[n]) {
+                f.2 = r.clone();
             }
         }
         for (name, info) in &env.fns {
@@ -577,47 +794,120 @@ impl<'a> Gen<'a> {
             let sig = if fakes.contains(name) || info.body().is_none() {
                 (vec![Rt::Dyn; d.params.len()], Rt::Dyn)
             } else {
-                let ps = d.params.iter().map(|p| self.rt_of(&p.ty)).collect();
+                let ps = d.params.iter().map(|p| self.sig_rt(&p.ty)).collect();
                 let ret = match (&d.ret, info.body()) {
-                    (Some(r), Some(b)) if always_returns(b) => self.rt_of(r),
+                    // Warunek wyniku czyta parametry przy return, więc zmienna z ciała nie może ich zasłaniać.
+                    (Some(r), Some(b)) if always_returns(b) && outer_cond(r).is_some() && !bound(b).is_disjoint(&type_names(r)) => {
+                        self.rt_of(r)
+                    }
+                    (Some(r), Some(b)) if always_returns(b) => self.sig_rt(r),
                     _ => Rt::Dyn,
                 };
                 (ps, ret)
             };
             if let Some(body) = info.body() {
                 Live { outer: &HashSet::new(), moves: &mut self.moves }.body(body);
-                self.ref_lets.extend(ref_lets(body, &self.moves));
+                if let Some(r) = d.ret.as_ref().filter(|r| !sig.1.dynamic() && outer_cond(r).is_some()) {
+                    keep_all(body, &type_names(r), &mut self.moves);
+                }
                 let mut set = HashSet::new();
                 assigned(body, &mut set);
-                let b = d
-                    .params
-                    .iter()
-                    .zip(&sig.0)
-                    .map(|(p, rt)| {
-                        !rt.dynamic() && !rt.copy() && !set.contains(&p.name) && !moved_any(body, &p.name, &self.moves)
-                    })
-                    .collect();
+                let b = d.params.iter().zip(&sig.0).map(|(p, rt)| !rt.dynamic() && !rt.copy() && !set.contains(&p.name)).collect();
                 self.borrowed.insert(name.clone(), b);
             }
             self.sigs.insert(name.clone(), sig);
         }
+        self.borrow_params();
+    }
+
+    // Parametr przychodzi przez referencję, gdy ciało go nie zmienia, a ostatni odczyt nie potrzebuje własnej
+    // wartości. Argument funkcji nie potrzebuje jej wtedy, gdy ta funkcja też go pożycza, więc zaczynamy od
+    // wszystkich parametrów i odejmujemy te, które się nie zgadzają.
+    fn borrow_params(&mut self) {
+        let env = self.env;
+        let mut asks = vec![];
+        for (name, info) in &env.fns {
+            let Some(body) = info.body() else { continue };
+            for (i, p) in info.decl().params.iter().enumerate().filter(|(i, _)| self.borrowed[name][*i]) {
+                if moved_any(body, &p.name, &self.moves) {
+                    let rt = &self.sigs[name].0[i];
+                    let to = lent_to(body, &p.name, &self.moves).and_then(|xs| {
+                        xs.into_iter().map(|(f, args, k)| {
+                            let ps = &env.fns.get(f)?.decl().params;
+                            let k = match &args[k].name {
+                                Some(n) => ps.iter().position(|p| &p.name == n)?,
+                                None => args[..k].iter().filter(|a| a.name.is_none()).count(),
+                            };
+                            (self.sigs[f].0.get(k)? == rt).then(|| (f.to_string(), k))
+                        }).collect::<Option<Vec<_>>>()
+                    });
+                    asks.push((name, i, to));
+                }
+            }
+        }
+        loop {
+            let own = |x: &(String, usize)| !self.borrowed.get(&x.0).is_some_and(|b| b[x.1]);
+            let no = asks.iter().position(|(_, _, to)| to.as_ref().is_none_or(|to| to.iter().any(own)));
+            let Some(k) = no else { break };
+            let (name, i, _) = asks.swap_remove(k);
+            self.borrowed.get_mut(name).unwrap()[i] = false;
+        }
+        for (name, i, _) in asks {
+            let info = &env.fns[name];
+            keep_one(info.body().unwrap(), &info.decl().params[i].name, &mut self.moves);
+        }
+        for info in env.fns.values() {
+            if let Some(body) = info.body() {
+                self.ref_lets.extend(ref_lets(body, &self.moves));
+            }
+        }
+    }
+
+    // Definicje rekordów, wariantów i unii. Na końcu, bo unie i wbudowane warianty wypisuje tylko użyte.
+    fn shapes_rs(&mut self, out: &mut String) {
+        self.structs_rs(&mut String::new());
+        unions::enums_rs(out);
+        self.structs_rs(out);
     }
 
     fn structs_rs(&mut self, out: &mut String) {
         for (n, fs) in &self.recs {
+            // Wbudowane warianty (np. NoRow) trafiają do programu tylko wtedy, gdy ich używa.
+            if fs.is_empty() && self.env.variants.get(n).is_some_and(|x| x.line == 0) && !unions::used(n) {
+                continue;
+            }
             let s = format!("S_{}", ident(n));
+            let boxed = self.boxed.contains(n);
             let decl: Vec<String> = fs.iter().map(|(f, _, rt)| format!("f_{}: {}", ident(f), rt.rs())).collect();
-            let tv: Vec<String> = fs.iter().map(|(f, _, _)| format!("({}, self.f_{}.tv())", q(f), ident(f))).collect();
+            let own = if boxed { ".clone()" } else { "" };
             let fv: Vec<String> = fs.iter().map(|(f, _, _)| format!("f_{}: from_v(fget(&o, {}))?", ident(f), q(f))).collect();
-            let eqv: Vec<String> = fs.iter().map(|(f, _, _)| format!("self.f_{0}.eqv(&o.f_{0})", ident(f))).collect();
+            let eqv: Vec<String> = fs.iter().map(|(f, _, _)| format!(" && self.f_{0}.eqv(&o.f_{0})", ident(f))).collect();
+            let kind = if self.env.is_type(n) { "Rec" } else { "Var" };
+            let (decl, tv, new) = match (fs.is_empty() && kind == "Var", boxed) {
+                (true, _) => (format!("struct {s};"), format!("vsing({})", q(n)), s.clone()),
+                (_, false) => (format!("struct {s} {{ {} }}", decl.join(", ")), String::new(), format!("{s} {{ {} }}", fv.join(", "))),
+                (_, true) => (
+                    format!(
+                        "struct {s}(Rc<F_{f}>);\nimpl std::ops::Deref for {s} {{ type Target = F_{f}; fn deref(&self) -> &F_{f} {{ &self.0 }} }}\nimpl std::ops::DerefMut for {s} {{ fn deref_mut(&mut self) -> &mut F_{f} {{ Rc::make_mut(&mut self.0) }} }}\n#[derive(Clone)]\nstruct F_{f} {{ {} }}",
+                        decl.join(", "),
+                        f = ident(n),
+                    ),
+                    String::new(),
+                    format!("{s}(Rc::new(F_{} {{ {} }}))", ident(n), fv.join(", ")),
+                ),
+            };
+            let tv = if tv.is_empty() {
+                let fields: Vec<String> =
+                    fs.iter().map(|(f, _, _)| format!("({}, self.f_{}{}.tv())", q(f), ident(f), own)).collect();
+                format!("V::{kind}(Rc::new(Obj {{ n: {}, f: vec![{}] }}))", q(n), fields.join(", "))
+            } else {
+                tv
+            };
             writeln!(
                 out,
-                "#[derive(Clone)]\nstruct {s} {{ {} }}\nimpl Val for {s} {{\n    fn tv(self) -> V {{ V::Rec(Rc::new(Obj {{ n: {n}, f: vec![{}] }})) }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match v {{ V::Rec(o) if o.n == {n} => Ok({s} {{ {} }}), v => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ true{} }}\n}}\n",
-                decl.join(", "),
-                tv.join(", "),
-                fv.join(", "),
-                eqv.iter().map(|e| format!(" && {}", e)).collect::<String>(),
-                n = q(n),
+                "#[derive(Clone)]\n{decl}\nimpl Val for {s} {{\n    fn tv(self) -> V {{ {tv} }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match v {{ V::{kind}(o) if o.n == {} => Ok({new}), v => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ true{} }}\n}}\n",
+                q(n),
+                eqv.concat(),
             )
             .unwrap();
         }
@@ -640,12 +930,24 @@ impl<'a> Gen<'a> {
         if let Some(r) = self.checks.get(&key) {
             return r.clone();
         }
-        let TypeExpr::Name { name, args, cond, .. } = t else { return None };
-        let mut body = String::new();
+        // Części sprawdzenia połączone `&&`: elementy listy, typ bazowy i własny warunek.
+        let mut all: Vec<String> = vec![];
+        let (name, args, cond) = match t {
+            TypeExpr::Name { name, args, cond, .. } => (name.as_str(), &args[..], cond.as_ref()),
+            TypeExpr::Union(terms) => {
+                all.extend(self.check_uni(terms, rt, depth));
+                ("", &[][..], None)
+            }
+        };
         if name == "List" {
             if let (Some(a), Rt::List(et)) = (args.first(), rt) {
                 if let Some(k) = self.check_fn_d(a, et, depth + 1) {
-                    let _ = write!(body, "for e in x.iter() {{ if !{}(e)? {{ return Ok(false); }} }} ", k);
+                    let e = if rt.strs() { "&e" } else { "e" };
+                    all.push(if self.sure.contains(&k) {
+                        format!("x.iter().all(|e| {}({}))", k, e)
+                    } else {
+                        format!("{{ for e in x.iter() {{ if !{}({})? {{ return Ok(false); }} }} true }}", k, e)
+                    });
                 }
             }
         } else if let Some((
@@ -657,37 +959,104 @@ impl<'a> Gen<'a> {
         {
             if terms.len() == 1 {
                 if let Some(k) = self.check_fn_d(&terms[0], rt, depth + 1) {
-                    let _ = write!(body, "if !{}(x)? {{ return Ok(false); }} ", k);
+                    all.push(format!("{}(x){}", k, if self.sure.contains(&k) { "" } else { "?" }));
                 }
+            } else {
+                all.extend(self.check_uni(terms, rt, depth));
             }
         }
         if let Some(c) = cond {
             let mut cx = Cx::new("", Ret::Plain);
             cx.ret_rt = Rt::Bool;
-            cx.declare(&c.param, rt.clone(), 0);
-            let (code, crt) = self.ex(&c.expr, &mut cx);
-            let ok = if crt == Rt::Bool {
-                code
-            } else {
-                format!("matches!({}, V::Bool(true))", coerce(code, &crt, &Rt::Dyn))
-            };
-            let _ = write!(body, "let {}: {} = x.clone(); if !({}) {{ return Ok(false); }} ", v(&c.param), rt.rs(), ok);
+            all.push(self.cond_code(c, rt, "x", &mut cx));
         }
-        let r = if body.is_empty() {
+        let r = if all.is_empty() {
             None
         } else {
-            let id = self.checks.values().filter(|x| x.is_some()).count() + 1;
-            writeln!(self.consts, "fn k_{}(x: &{}) -> Result<bool, Ctl> {{ {}Ok(true) }}", id, rt.rs(), body).unwrap();
-            Some(format!("k_{}", id))
+            let body = all.join(" && ");
+            let sure = !fallible(&body);
+            let f = if sure { format!("(x: &{}) -> bool {{ {} }}", rt.rs(), body) } else { format!("(x: &{}) -> Result<bool, Ctl> {{ Ok({}) }}", rt.rs(), body) };
+            let id = match self.const_ids.get(&f) {
+                Some(id) => *id,
+                None => self.add_const(f.clone(), |id| format!("#[inline]\npub fn k_{id:08X}{f}\n")),
+            };
+            let k = format!("k_{:08X}", id);
+            if sure {
+                self.sure.insert(k.clone());
+            }
+            Some(k)
         };
         self.checks.insert(key, r.clone());
         r
     }
 
+    // Warunek typu na wartości typu rt, do której x jest referencją.
+    fn cond_code(&mut self, c: &Cond, rt: &Rt, x: &str, cx: &mut Cx) -> String {
+        let on = std::mem::replace(&mut self.mut_on, false);
+        cx.scopes.push(HashMap::new());
+        cx.declare(&c.param, rt.clone(), if rt.copy() { 0 } else { REF });
+        let (code, crt) = self.ex(&c.expr, cx);
+        cx.scopes.pop();
+        self.mut_on = on;
+        let ok = if crt == Rt::Bool {
+            code
+        } else {
+            format!("matches!({}, V::Bool(true))", coerce(code, &crt, &Rt::Dyn))
+        };
+        let (amp, star) = if rt.copy() { ("", "*") } else { ("&", "") };
+        format!("{{ let {}: {}{} = {}{}; {} }}", v(&c.param), amp, rt.rs(), star, x, ok)
+    }
+
+    // Warunek liczony w miejscu jako bool: błąd w nim znaczy to samo, co warunek niespełniony.
+    fn cond_ok(&mut self, c: &Cond, rt: &Rt, x: &str, cx: &mut Cx) -> String {
+        let code = self.cond_code(c, rt, x, cx);
+        if fallible(&code) { format!("matches!((|| -> Result<bool, Ctl> {{ Ok({}) }})(), Ok(true))", code) } else { code }
+    }
+
+    // Funkcja r_nazwa sprawdza warunek wyniku, który czyta parametry. Zwraca jej nazwę, dalsze argumenty i kod.
+    fn ret_check(&mut self, name: &str, path: &str, d: &FnDecl, prm: &[Rt], brw: &[bool], ret: &Rt) -> Option<((String, String), String)> {
+        let r = d.ret.as_ref().filter(|_| !ret.dynamic())?;
+        let (_, conds) = outer_cond(r)?;
+        let used = type_names(r);
+        let mut cx = Cx::new(path, Ret::Plain);
+        let (mut decl, mut args) = (String::new(), String::new());
+        for ((p, rt), b) in d.params.iter().zip(prm).zip(brw).filter(|((p, _), _)| used.contains(&p.name)) {
+            let n = v(&p.name);
+            let amp = if rt.copy() { "" } else { "&" };
+            cx.declare(&p.name, rt.clone(), if rt.copy() { 0 } else { REF });
+            if let (Rt::Dyn, TypeExpr::Name { name: t, cond: None, .. }) = (rt, &p.ty) {
+                cx.named.insert(p.name.clone(), t.clone());
+            }
+            let _ = write!(decl, ", {}: {}{}", n, amp, rt.rs());
+            let _ = write!(args, ", {}{}", if *b { "" } else { amp }, n);
+        }
+        let ok = self.outer_ok(&conds, ret, "&x", &mut cx);
+        let t = self.ty(r, &mut cx);
+        let f = format!("r_{}", ident(name));
+        let wh = q(&format!("{}: wynik", name));
+        let code = format!(
+            "\nfn {}(x: {}{}) -> Result<{}, Ctl> {{\n    if {} {{ return Ok(x); }}\n    Err(fail_conform(to_v(x), &{}, &Wh::S({})))\n}}\n",
+            f,
+            ret.rs(),
+            decl,
+            ret.rs(),
+            ok,
+            t,
+            wh
+        );
+        Some(((f, args), code))
+    }
+
+    // Wywołanie k_N jako warunek; błąd w warunku typu znaczy to samo, co warunek niespełniony, a
+    // właściwy komunikat składa fail_conform.
+    fn k_ok(&self, k: &str, arg: &str) -> String {
+        if self.sure.contains(k) { format!("{}({})", k, arg) } else { format!("matches!({}({}), Ok(true))", k, arg) }
+    }
+
     // Wartość typu from jako wartość typu te (w kompilacji to), z tym samym błędem co conform.
     fn conform_to(&mut self, code: String, from: &Rt, te: &TypeExpr, to: &Rt, wh: &str) -> String {
-        if let (Rt::Int, Rt::Float) = (from, to) {
-            return self.conform_to(format!("({} as f64)", code), to, te, to, wh);
+        if *from == Rt::Int && to.atoms().is_some_and(|a| a.contains(&Rt::Float)) {
+            return self.conform_to(format!("({} as f64)", code), &Rt::Float, te, to, wh);
         }
         let t = self.ty_static(te);
         if to.dynamic() {
@@ -697,10 +1066,16 @@ impl<'a> Gen<'a> {
             let c = coerce(code, from, to);
             return match self.check_fn(te, to) {
                 None => c,
-                Some(k) => format!(
-                    "{{ let ck = {}; if !matches!({}(&ck), Ok(true)) {{ return Err(fail_conform(to_v(ck), &{}, &{})); }} ck }}",
-                    c, k, t, wh
-                ),
+                Some(k) => {
+                    // Opis typu i błąd są w jednej funkcji na typ i miejsce, a tu tylko warunek.
+                    let ok = self.k_ok(&k, "&x");
+                    let f = format!("(x: {}) -> Ctl {{ fail_conform(to_v(x), &{}, &{}) }}", to.rs(), t, wh);
+                    let id = match self.const_ids.get(&f) {
+                        Some(id) => *id,
+                        None => self.add_const(f.clone(), |id| format!("#[cold]\n#[inline(never)]\npub fn q_{id:08X}{f}\n")),
+                    };
+                    format!("{{ let x = {}; if !{} {{ return Err(q_{:08X}(x)); }} x }}", c, ok, id)
+                }
             };
         }
         format!("from_v::<{}>(conform(&{}, {}, &{})?)?", to.rs(), t, coerce(code, from, &Rt::Dyn), wh)
@@ -755,12 +1130,11 @@ impl<'a> Gen<'a> {
                         let src = format!("{}", t);
                         let h = hints_rs(&hints(c));
                         cx.caps.push(HashSet::new());
+                        let refs = cx.refs();
                         cx.scopes.push(HashMap::new());
                         // Domknięcie warunku ma własne kopie parametrów, także tych przekazanych przez referencję.
-                        for n in expr_names(&c.expr) {
-                            if let Some((rt, REF)) = cx.get(&n) {
-                                cx.declare(&n, rt, 0);
-                            }
+                        for (n, rt) in refs {
+                            cx.declare(&n, rt, 0);
                         }
                         cx.declare(&c.param, Rt::Dyn, 0);
                         let body = self.exd(&c.expr, cx);
@@ -859,10 +1233,14 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn fns_rs(&mut self, out: &mut String) {
+    // Każda funkcja ma własne stałe c_N i sprawdzenia k_N, więc nowa stała w jednej funkcji nie zmienia
+    // kodu pozostałych.
+    fn fns_rs(&mut self) -> Vec<(String, String)> {
         let env = self.env;
+        let mut units = vec![];
         for (name, info) in &env.fns {
             let Some(body) = info.body() else { continue };
+            let mut out = String::new();
             let (d, f) = info.imp.unwrap();
             let (prm, ret) = self.sigs[name].clone();
             let brw = self.borrowed[name].clone();
@@ -873,15 +1251,17 @@ impl<'a> Gen<'a> {
                 .zip(&brw)
                 .map(|((p, rt), b)| if *b { format!("{}: &{}", v(&p.name), rt.rs()) } else { format!("mut {}: {}", v(&p.name), rt.rs()) })
                 .collect();
-            writeln!(out, "fn f_{}({}) -> Result<{}, Ctl> {{", ident(name), params.join(", "), ret.rs()).unwrap();
+            writeln!(out, "pub fn f_{}({}) -> Result<{}, Ctl> {{", ident(name), params.join(", "), ret.rs()).unwrap();
             let path = f.path.clone();
             let mutate = self.mutate.as_ref().is_some_and(|m| m.is_empty() || m.contains(name)) && name != "main" && !self.fakes.contains(name);
             let start = self.mutants.len();
+            let (chk, chk_code) = self.ret_check(name, &path, d, &prm, &brw, &ret).unzip();
             let mk = || {
                 let mut cx = Cx::new(&path, Ret::Conform);
                 cx.fname = name.clone();
                 cx.ret_rt = ret.clone();
-                cx.ret_te = d.ret.clone();
+                cx.ret_te = if chk.is_some() { d.ret.as_ref().and_then(outer_cond).map(|x| x.0) } else { d.ret.clone() };
+                cx.ret_chk = chk.clone();
                 cx
             };
             let text = self.infer(&mk, &mut |g, cx| {
@@ -895,18 +1275,21 @@ impl<'a> Gen<'a> {
                     if rt.dynamic() {
                         let t = g.ty(&p.ty, cx);
                         writeln!(o, "    {} = conform(&{}, {}, &{})?;", v(&p.name), t, v(&p.name), wh).unwrap();
-                    } else if let Some(k) = g.check_fn(&p.ty, rt) {
-                        let t = g.ty_static(&p.ty);
-                        writeln!(
-                            o,
-                            "    if !matches!({}(&{}), Ok(true)) {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}",
-                            k,
-                            v(&p.name),
-                            v(&p.name),
-                            t,
-                            wh
-                        )
-                        .unwrap();
+                    } else {
+                        let n = v(&p.name);
+                        let at = if *b { n.clone() } else { format!("&{}", n) };
+                        let outer = outer_cond(&p.ty);
+                        let te = outer.as_ref().map_or(&p.ty, |x| &x.0);
+                        if let Some(k) = g.check_fn(te, rt) {
+                            let t = g.ty_static(te);
+                            let ok = g.k_ok(&k, &at);
+                            writeln!(o, "    if !{} {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}", ok, n, t, wh).unwrap();
+                        }
+                        if let Some((_, conds)) = &outer {
+                            let ok = g.outer_ok(conds, rt, &at, cx);
+                            let t = g.ty(&p.ty, cx);
+                            writeln!(o, "    if !{} {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}", ok, n, t, wh).unwrap();
+                        }
                     }
                 }
                 if ret.dynamic() {
@@ -914,7 +1297,7 @@ impl<'a> Gen<'a> {
                         Some(r) => g.ty(r, cx),
                         None => "tany()".into(),
                     };
-                    writeln!(o, "    let rt: T = {};", t).unwrap();
+                    writeln!(o, "    let rt: &T = &{};", t).unwrap();
                     writeln!(o, "    let rtn: &str = {};", q(&format!("{}: wynik", name))).unwrap();
                 }
                 // Każdy przebieg infer generuje ciało od nowa, więc i mutanty numeruje od nowa.
@@ -930,18 +1313,24 @@ impl<'a> Gen<'a> {
                 }
                 o
             });
+            if tiny(body) && name != "main" {
+                out.insert_str(0, "#[inline]\n");
+            }
             out.push_str(&text);
-            out.push_str("}\n\n");
+            out.push_str("}\n");
+            out.push_str(&chk_code.unwrap_or_default());
+            units.push((format!("f_{}", ident(name)), out));
         }
+        units
     }
 
     // Cały program testów bez runtime.
-    pub fn tests_program(&mut self, project: &Project, test_res: &[String]) -> String {
+    pub fn tests_program(&mut self, project: &Project, test_res: &[String]) -> Program {
         self.prepare(project);
         let mut out = String::new();
-        self.structs_rs(&mut out);
+        unions::reset();
         self.types_rs(&mut out);
-        self.fns_rs(&mut out);
+        let mut units = self.fns_rs();
         let env = self.env;
         let mut tests: Vec<String> = vec![];
         let mut n = 0;
@@ -973,7 +1362,7 @@ impl<'a> Gen<'a> {
                     let mut seen = String::new();
                     for (i, p) in ps.iter().enumerate() {
                         let t = self.ty(&p.ty, &mut cx);
-                        gens.push(format!("{} => {{ {}Some(({}, {})) }}", i, seen, q(&p.name), t));
+                        gens.push(format!("{} => {{ {}Some(({}, {}.clone())) }}", i, seen, q(&p.name), t));
                         cx.declare(&p.name, Rt::Dyn, 0);
                         let _ = write!(seen, "let {} = p[{}].clone(); ", v(&p.name), i);
                     }
@@ -1015,29 +1404,31 @@ impl<'a> Gen<'a> {
         }
         writeln!(out, "fn tests() -> Vec<Test> {{\n    vec![\n        {}\n    ]\n}}\n", tests.join(",\n        ")).unwrap();
         out.push_str(&spec_rs(project, "resources.test", &[]));
-        out.push_str("\nfn main() {\n    on_stack(|| {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n\n// ---- stałe ----\n");
-        out.push_str(&self.consts);
-        out
+        out.push_str("\nfn main() {\n    on_stack(cfg!(panic = \"abort\"), || {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n");
+        self.shapes_rs(&mut out);
+        units.push(self.consts_unit());
+        Program { root: out, units }
     }
 
     // Program dla `sowa build` i `sowa run --release`: main dostaje zasoby z [resources] w kolejności parametrów.
-    pub fn main_program(&mut self, project: &Project, fakes: &[String]) -> String {
+    pub fn main_program(&mut self, project: &Project, fakes: &[String]) -> Program {
         self.prepare(project);
         let mut out = String::new();
-        self.structs_rs(&mut out);
+        unions::reset();
         self.types_rs(&mut out);
-        self.fns_rs(&mut out);
+        let mut units = self.fns_rs();
         let names = crate::check::resource_names(project, "resources");
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
         out.push_str(&spec_rs(project, "resources", fakes));
         writeln!(
             out,
-            "\nfn main() {{\n    on_stack(|| {{\n        init_types();\n        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}\n\n// ---- stałe ----",
+            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}",
             args.join(", ")
         )
         .unwrap();
-        out.push_str(&self.consts);
-        out
+        self.shapes_rs(&mut out);
+        units.push(self.consts_unit());
+        Program { root: out, units }
     }
 
     // Ciało testu: zasoby, parametry property i instrukcje.
@@ -1110,7 +1501,11 @@ impl<'a> Gen<'a> {
                 let wh = format!("Wh::S({})", q(&format!("{}: wynik", cx.fname)));
                 let te = cx.ret_te.clone().unwrap();
                 let to = cx.ret_rt.clone();
-                format!("return Ok({});", self.conform_to(code, rt, &te, &to, &wh))
+                let c = self.conform_to(code, rt, &te, &to, &wh);
+                match &cx.ret_chk {
+                    Some((f, args)) => format!("return {}({}{});", f, c, args),
+                    None => format!("return Ok({});", c),
+                }
             }
             Ret::Plain => {
                 cx.rets.push(rt.clone());
@@ -1174,6 +1569,10 @@ impl<'a> Gen<'a> {
                 writeln!(out, "{}}}", pad).unwrap();
             }
             Stmt::While { cond, body, .. } => {
+                if let Some(code) = self.copy_loop(cond, body, cx).or_else(|| self.skip_loop(cond, body, cx)) {
+                    writeln!(out, "{}{}", pad, code).unwrap();
+                    return;
+                }
                 let (c, ct) = self.ex(cond, cx);
                 writeln!(out, "{}while {} {{", pad, bool_code(c, &ct)).unwrap();
                 self.block(body, cx, out, ind + 1);
@@ -1188,7 +1587,17 @@ impl<'a> Gen<'a> {
                 let t = cx.tmp();
                 let et = match &irt {
                     Rt::List(e) => {
-                        writeln!(out, "{}for {} in ({}).iter() {{", pad, t, it).unwrap();
+                        match it.strip_prefix("chars_(") {
+                            // Własna kopia napisu (bez kopiowania znaków), bo pętla może zmieniać zmienną.
+                            Some(x) if matches!(&iter.kind, ExprKind::Call { name, .. } if name == "chars") => {
+                                writeln!(out, "{}for {} in each_(&Str::clone({}) {{", pad, t, x).unwrap()
+                            }
+                            // Parametr przez referencję nie zmienia się w pętli.
+                            _ => {
+                                let it = if it.starts_with("(*v_") { by_ref(&it) } else { it };
+                                writeln!(out, "{}for {} in ({}).iter() {{", pad, t, it).unwrap()
+                            }
+                        }
                         (**e).clone()
                     }
                     _ => {
@@ -1201,8 +1610,12 @@ impl<'a> Gen<'a> {
                 // Element, którego ciało pętli nie zmienia ani nie przenosi, jest czytany przez referencję.
                 let mut set = HashSet::new();
                 assigned(body, &mut set);
-                let by_ref = dt == et && !et.dynamic() && !et.copy() && !set.contains(var) && !moved_any(body, var, &self.moves);
-                if by_ref {
+                let own = irt.strs();
+                let by_ref =
+                    dt == et && !own && !et.dynamic() && !et.copy() && !set.contains(var) && !moved_any(body, var, &self.moves);
+                if own {
+                    writeln!(out, "{}    let mut {}: {} = {};", pad, v(var), dt.rs(), coerce(t, &et, &dt)).unwrap();
+                } else if by_ref {
                     writeln!(out, "{}    let {}: &{} = {};", pad, v(var), et.rs(), t).unwrap();
                 } else {
                     writeln!(out, "{}    let mut {}: {} = {};", pad, v(var), dt.rs(), coerce(format!("{}.clone()", t), &et, &dt))
@@ -1215,19 +1628,36 @@ impl<'a> Gen<'a> {
                 writeln!(out, "{}}}", pad).unwrap();
             }
             Stmt::Match { subjects, arms, line } => {
-                let mut subs = vec![];
+                let (mut subs, mut codes) = (vec![], vec![]);
                 writeln!(out, "{}{{", pad).unwrap();
+                let text = matches!(&subjects[..], [_])
+                    && arms.iter().all(|a| matches!(&a.pats[..], [Pat::Str(_)] | [Pat::Wild]));
                 for sub in subjects {
                     let t = cx.tmp();
-                    let e = self.exd(sub, cx);
-                    writeln!(out, "{}    let {} = {};", pad, t, e).unwrap();
+                    let (e, et) = self.ex(sub, cx);
+                    if text && et == Rt::Str {
+                        self.match_str(&e, arms, *line, cx, out, ind + 1);
+                        writeln!(out, "{}}}", pad).unwrap();
+                        return;
+                    }
+                    if subjects.len() == 1 && self.match_uni(sub, &e, &et, arms, *line, cx, out, ind + 1) {
+                        writeln!(out, "{}}}", pad).unwrap();
+                        return;
+                    }
+                    codes.push((t, e, et));
+                }
+                if subjects.len() > 1 && self.match_many(subjects, &codes, arms, *line, cx, out, ind + 1) {
+                    writeln!(out, "{}}}", pad).unwrap();
+                    return;
+                }
+                for (t, e, et) in codes {
+                    writeln!(out, "{}    let {} = {};", pad, t, coerce(e, &et, &Rt::Dyn)).unwrap();
                     subs.push(t);
                 }
                 let table = str_table(arms);
                 if !table.is_empty() {
-                    let rows: Vec<String> = table.iter().map(|(k, x)| format!("({}, {})", q(k), q(x))).collect();
-                    writeln!(out, "{}    static TABLE: &[(&str, &str)] = &[{}];", pad, rows.join(", ")).unwrap();
-                    let r = self.ret_code(cx, "Rc::<str>::from(x)".into(), &Rt::Str, cx.ret == Ret::TestThrow);
+                    writeln!(out, "{}    static TABLE: &str = {};", pad, table_text(&table)).unwrap();
+                    let r = self.ret_code(cx, "Str::lit(x)".into(), &Rt::Str, cx.ret == Ret::TestThrow);
                     writeln!(out, "{}    if let Some(x) = find_str(&{}, TABLE) {{ {} }}", pad, subs[0], r).unwrap();
                     writeln!(out, "{}    if false {{}}", pad).unwrap();
                 }
@@ -1285,6 +1715,124 @@ impl<'a> Gen<'a> {
                 writeln!(out, "{}}}", pad).unwrap();
             }
         }
+    }
+
+    // `while i < koniec` z ciałem `out = out + at(xs, i)` (albo `+ [at(xs, i)]`) i `i = i + 1`: wycinek
+    // listy napisów jednym kopiowaniem. Koniec nie może zależeć od out ani od i.
+    fn copy_loop(&mut self, cond: &Expr, body: &[Stmt], cx: &mut Cx) -> Option<String> {
+        let is = |e: &Expr, n: &str| matches!(&e.kind, ExprKind::Ident(x) if x == n);
+        let ExprKind::Bin { op: "<", l: i, r: end } = &cond.kind else { return None };
+        let ExprKind::Ident(i) = &i.kind else { return None };
+        let [Stmt::Set { name: out, is_var: false, expr: add, .. }, Stmt::Set { name: next, is_var: false, expr: step, .. }] = body
+        else {
+            return None;
+        };
+        let ExprKind::Bin { op: "+", l, r } = &step.kind else { return None };
+        if self.mut_on || next != i || out == i || !is(l, i) || !matches!(r.kind, ExprKind::Int(1)) {
+            return None;
+        }
+        let ExprKind::Bin { op: "+", l: old, r } = &add.kind else { return None };
+        let (item, list) = match &r.kind {
+            ExprKind::List(xs) if xs.len() == 1 => (&xs[0], true),
+            _ => (&**r, false),
+        };
+        let ExprKind::Call { name, args } = &item.kind else { return None };
+        if name != "at" || self.env.fns.contains_key("at") || args.len() != 2 || args.iter().any(|a| a.name.is_some()) {
+            return None;
+        }
+        let ExprKind::Ident(xs) = &args[0].value.kind else { return None };
+        let strs = Rt::List(Box::new(Rt::Str));
+        let ot = if list { strs.clone() } else { Rt::Str };
+        let var = |n: &str, rt: &Rt| cx.get(n).filter(|(t, k)| t == rt && *k != REF).map(|(_, k)| k);
+        let (ok, ik) = (var(out, &ot)?, var(i, &Rt::Int)?);
+        let fits = is(old, out) && self.moves.contains(&key(old)) && is(&args[1].value, i) && xs != out;
+        if !fits || cx.get(xs)?.0 != strs || !steady(end, &[out, i], self.env) {
+            return None;
+        }
+        let (e, et) = self.ex(end, cx);
+        if et != Rt::Int {
+            return None;
+        }
+        let from = by_ref(&self.ex(&args[0].value, cx).0);
+        for n in [out, i] {
+            cx.used(n);
+        }
+        cx.observe(ok, &ot);
+        cx.observe(ik, &Rt::Int);
+        Some(if list {
+            format!("{o} = sapp({o}, srange({}, &mut {}, {})?);", from, v(i), e, o = v(out))
+        } else {
+            format!("{o} = scut({o}, {}, &mut {}, {})?;", from, v(i), e, o = v(out))
+        })
+    }
+
+    // `while i < len(xs) && warunek` z samym `i = i + 1`, gdy warunek czyta i tylko w at(xs, i): pętla po
+    // elementach listy napisów.
+    fn skip_loop(&mut self, cond: &Expr, body: &[Stmt], cx: &mut Cx) -> Option<String> {
+        let ExprKind::Bin { op: "&&", l: more, r: test } = &cond.kind else { return None };
+        let ExprKind::Bin { op: "<", l: i, r: end } = &more.kind else { return None };
+        let (ExprKind::Ident(i), ExprKind::Call { name: len, args }) = (&i.kind, &end.kind) else { return None };
+        let ([Stmt::Set { name: next, is_var: false, expr: step, .. }], [xs]) = (body, &args[..]) else { return None };
+        let ExprKind::Bin { op: "+", l, r } = &step.kind else { return None };
+        let is_i = |e: &Expr| matches!(&e.kind, ExprKind::Ident(x) if x == i);
+        if self.mut_on || next != i || !is_i(l) || !matches!(r.kind, ExprKind::Int(1)) || len != "len" || xs.name.is_some() {
+            return None;
+        }
+        let ExprKind::Ident(list) = &xs.value.kind else { return None };
+        if ["len", "at", "contains"].iter().any(|f| self.env.fns.contains_key(*f)) || cx.get(list)?.0 != Rt::List(Box::new(Rt::Str)) {
+            return None;
+        }
+        let ik = cx.get(i).filter(|(t, k)| *t == Rt::Int && *k != REF)?.1;
+        let item = first_at(test, list, i)?;
+        let mut names = vec![];
+        if !reads(test, &mut names) || names.iter().filter(|n| **n == i).count() != 1 {
+            return None;
+        }
+        let from = by_ref(&self.ex(&xs.value, cx).0);
+        let t = cx.tmp();
+        self.item = Some((key(item), t.clone()));
+        let (c, ct) = self.ex(test, cx);
+        self.item = None;
+        cx.used(i);
+        cx.observe(ik, &Rt::Int);
+        let test = format!("|{t}: Str| Ok({})", bool_code(c, &ct));
+        // Bez innych zmiennych wynik zależy tylko od znaku, więc dla znaków ASCII można go zapamiętać.
+        Some(match &names[..] {
+            [_, _] => format!("{{ static T: Table = table(); {i} = skip_ascii({from}, {i}, &T, {test})?; }}", i = v(i)),
+            _ => format!("{i} = skip_({from}, {i}, {test})?;", i = v(i)),
+        })
+    }
+
+    // `match` na napisie: krótkie wzorce to pary liczb (key_of w runtime.rs), z których Rust robi skok.
+    fn match_str(&mut self, sub: &str, arms: &[Arm], line: usize, cx: &mut Cx, out: &mut String, ind: usize) {
+        let pad = "    ".repeat(ind);
+        let t = cx.tmp();
+        writeln!(out, "{}let {}: &Str = {};", pad, t, ref_arg(sub)).unwrap();
+        let table = str_table(arms);
+        if !table.is_empty() {
+            writeln!(out, "{}static TABLE: &str = {};", pad, table_text(&table)).unwrap();
+            let r = self.ret_code(cx, "Str::lit(x)".into(), &Rt::Str, cx.ret == Ret::TestThrow);
+            writeln!(out, "{}if let Some(x) = find_text({}, TABLE) {{ {} }}", pad, t, r).unwrap();
+        }
+        writeln!(out, "{}match {}.key() {{", pad, t).unwrap();
+        for arm in arms {
+            if matches!(str_arm(arm), Some((k, Some(_))) if table.contains_key(k)) {
+                continue;
+            }
+            let head = match &arm.pats[0] {
+                Pat::Str(s) if s.len() < 16 => {
+                    let k = crate::runtime::key_of(s);
+                    format!("[{:#x}, {:#x}]", k[0], k[1])
+                }
+                Pat::Str(s) => format!("_ if **{} == *{}", t, q(s)),
+                _ => "_".into(),
+            };
+            writeln!(out, "{}    {} => {{", pad, head).unwrap();
+            self.block(&arm.body, cx, out, ind + 2);
+            writeln!(out, "{}    }}", pad).unwrap();
+        }
+        writeln!(out, "{}    _ => return Err(nomatch(vec![V::Str({}.clone())], {}, {})),", pad, t, q(&cx.file), line).unwrap();
+        writeln!(out, "{}}}", pad).unwrap();
     }
 
     // `for line in x.lines(...)`: pamięć nie zależy od długości pliku.
@@ -1364,13 +1912,33 @@ impl<'a> Gen<'a> {
     }
 
     fn ex(&mut self, e: &Expr, cx: &mut Cx) -> (String, Rt) {
+        if let Some((_, c)) = self.item.as_ref().filter(|(k, _)| *k == key(e)) {
+            return (c.clone(), Rt::Str);
+        }
         if fusable(e) {
             let tmp = cx.tmp;
             let b = cx.tmp();
-            if let Some(s) = self.sink(e, &b, cx) {
-                return (format!("{{ let mut {b} = sbuf(); {s}sdone({b}) }}"), Rt::Str);
+            let first = leftmost(e);
+            let own = match &first.kind {
+                ExprKind::Ident(n) if self.moves.contains(&key(first)) => {
+                    cx.get(n).filter(|(rt, k)| *rt == Rt::Str && *k != REF).map(|_| n)
+                }
+                _ => None,
+            };
+            cx.grown = own.map(|_| key(first));
+            let s = self.sink(e, &b, cx);
+            cx.grown = None;
+            match (s, own) {
+                (Some(s), Some(n)) => {
+                    cx.used(n);
+                    return (format!("{{ let mut {b} = {}; {s}{b} }}", v(n)), Rt::Str);
+                }
+                (Some(s), None) => return (format!("{{ let mut {b} = sbuf(); {s}sdone({b}) }}"), Rt::Str),
+                (None, _) => cx.tmp = tmp,
             }
-            cx.tmp = tmp;
+        }
+        if let Some(lit) = self.char_lit(e) {
+            return self.ex_plain(&lit, cx);
         }
         self.ex_plain(e, cx)
     }
@@ -1379,15 +1947,19 @@ impl<'a> Gen<'a> {
     // `join(xs, sep)` i `join(xs.map(p => tekst), sep)`. None, gdy któraś część nie jest tekstem
     // znanym w kompilacji; wtedy nic nie zostaje w cx poza licznikiem zmiennych tymczasowych.
     fn sink(&mut self, e: &Expr, buf: &str, cx: &mut Cx) -> Option<String> {
+        // Zmienna, do której idzie dopisywanie, jest już w buf.
+        if cx.grown == Some(key(e)) {
+            return Some(String::new());
+        }
         let tmp = cx.tmp;
         match &e.kind {
-            ExprKind::Str(s) => return Some(format!("{}.push_str({}); ", buf, q(s))),
+            ExprKind::Str(s) => return Some(format!("{}.add({}); ", buf, q(s))),
             ExprKind::Call { name, args }
                 if conv(e) && args[0].name.is_none() && !self.env.fns.contains_key(name.as_str()) =>
             {
                 if let (true, ExprKind::Int(n)) = (name == "char", &args[0].value.kind) {
                     if let Some(c) = u32::try_from(*n).ok().and_then(char::from_u32) {
-                        return Some(format!("{}.push_str({}); ", buf, q(&c.to_string())));
+                        return Some(format!("{}.add({}); ", buf, q(&c.to_string())));
                     }
                 }
                 let (c, t) = self.ex(&args[0].value, cx);
@@ -1424,7 +1996,8 @@ impl<'a> Gen<'a> {
                     let inner = match (&ot, each) {
                         (Rt::List(et), Some((param, body))) if !et.dynamic() => {
                             // Element przez referencję.
-                            let by_ref = !et.copy();
+                            let own = ot.strs();
+                            let by_ref = !et.copy() && !own;
                             cx.scopes.push(HashMap::new());
                             cx.declare(param, (**et).clone(), if by_ref { REF } else { 0 });
                             let inner = self.sink(body, buf, cx);
@@ -1432,12 +2005,14 @@ impl<'a> Gen<'a> {
                             inner.map(|i| {
                                 if by_ref {
                                     format!("let {}: &{} = {}; {}", v(param), et.rs(), t, i)
+                                } else if own {
+                                    format!("let mut {}: {} = {}; {}", v(param), et.rs(), t, i)
                                 } else {
                                     format!("let mut {}: {} = {}.clone(); {}", v(param), et.rs(), t, i)
                                 }
                             })
                         }
-                        (Rt::List(et), None) if **et == Rt::Str => Some(format!("push_s(&mut {}, {}); ", buf, t)),
+                        (Rt::List(et), None) if **et == Rt::Str => Some(format!("{}.add(&{}); ", buf, t)),
                         _ => None,
                     };
                     if let Some(inner) = inner {
@@ -1447,7 +2022,7 @@ impl<'a> Gen<'a> {
                         } else {
                             let first = cx.tmp();
                             format!(
-                                "{{ let mut {f} = true; for {t} in ({src}).iter() {{ if !{f} {{ {buf}.push_str({sep}); }} {f} = false; {inner}}} }} ",
+                                "{{ let mut {f} = true; for {t} in ({src}).iter() {{ if !{f} {{ {buf}.add({sep}); }} {f} = false; {inner}}} }} ",
                                 f = first,
                                 sep = q(sep)
                             )
@@ -1460,7 +2035,7 @@ impl<'a> Gen<'a> {
         }
         let (c, t) = if fusable(e) { self.ex_plain(e, cx) } else { self.ex(e, cx) };
         if t == Rt::Str {
-            Some(format!("push_s(&mut {}, {}); ", buf, str_ref(e, &c)))
+            Some(format!("{}.add({}); ", buf, str_ref(e, &c)))
         } else {
             cx.tmp = tmp;
             None
@@ -1475,12 +2050,12 @@ impl<'a> Gen<'a> {
                 }
                 (format!("{}i64", n), Rt::Int)
             }
-            ExprKind::Dec(s) => (self.konst("V", format!("dec_lit({})", q(s))), Rt::Dyn),
+            ExprKind::Dec(s) => (format!("{}.clone()", self.konst("V", format!("dec_lit({})", q(s)))), Rt::Dyn),
             ExprKind::Float(s) => match s.parse::<f64>() {
                 Ok(x) if x.is_finite() => (format!("{:?}f64", x), Rt::Float),
                 _ => (self.konst("V", format!("float_lit({})", q(s))), Rt::Dyn),
             },
-            ExprKind::Str(s) => (self.konst("Rc<str>", format!("Rc::from({})", q(s))), Rt::Str),
+            ExprKind::Str(s) => (format!("const {{ Str::lit({}) }}", q(s)), Rt::Str),
             ExprKind::Bool(b) => {
                 self.mutant(e, None, cx, format!("{} → {}", b, !b));
                 (b.to_string(), Rt::Bool)
@@ -1499,7 +2074,7 @@ impl<'a> Gen<'a> {
                         }
                     }
                 }
-                let _ = write!(out, "V::Html(Rc::from({})) }}", h);
+                let _ = write!(out, "V::Html(Str::from({})) }}", h);
                 (out, Rt::Dyn)
             }
             ExprKind::Ident(n) => match cx.get(n) {
@@ -1518,18 +2093,18 @@ impl<'a> Gen<'a> {
                     };
                     (code, rt)
                 }
-                None if self.env.variants.contains_key(n) => (self.konst("V", format!("vsing({})", q(n))), Rt::Dyn),
+                None if self.recs.contains_key(n) && !self.env.is_type(n) => {
+                    let rt = Rt::Rec(n.clone());
+                    (rt.rs(), rt)
+                }
+                None if self.env.variants.contains_key(n) => (format!("{}.clone()", self.konst("V", format!("vsing({})", q(n)))), Rt::Dyn),
                 None => ("V::Unit".into(), Rt::Dyn),
             },
             ExprKind::List(xs) => {
                 if xs.is_empty() {
                     return (EMPTY.into(), Rt::List(Box::new(Rt::Never)));
                 }
-                let (pre, a) = self.items(&xs.iter().collect::<Vec<_>>(), false, cx);
-                let t = a.iter().fold(Rt::Never, |acc, (_, t)| join(&acc, t));
-                let t = if t == Rt::Never { Rt::Dyn } else { t };
-                let parts: Vec<String> = a.into_iter().map(|(c, rt)| coerce(c, &rt, &t)).collect();
-                (wrap(pre, format!("Rc::new(vec![{}])", parts.join(", "))), Rt::List(Box::new(t)))
+                self.list_lit(xs, None, cx)
             }
             ExprKind::Call { name, args } => self.call(name, args, e.line, cx),
             ExprKind::Method { obj, name, targs, args } => self.method(obj, name, targs, args, e.line, cx),
@@ -1550,7 +2125,7 @@ impl<'a> Gen<'a> {
                                     }
                                 }
                                 // Ostatni odczyt zmiennej wyjmuje pole: lista zostaje z jedną referencją.
-                                let take = frt.copy() || (k != REF && self.moves.contains(&key(e)));
+                                let take = frt.copy() || (k != REF && self.moves.contains(&key(e)) && !self.boxed.contains(r));
                                 return (if take { p } else { format!("{}.clone()", p) }, frt);
                             }
                         }
@@ -1563,18 +2138,25 @@ impl<'a> Gen<'a> {
                             // Typ pola sprawdziło już tworzenie wartości, więc liczniki i teksty z niej nie zostają V.
                             return match cx.named.get(n).and_then(|t| self.plain_field(t, name)) {
                                 Some(t) => (format!("from_v::<{}>({})?", t.rs(), c), t),
-                                None => (c, Rt::Dyn),
+                                None => (c, rt.of_unknown()),
                             };
                         }
                     }
                 }
                 let (o, rt) = self.ex(obj, cx);
-                if let Rt::Rec(r) = &rt {
-                    if let Some((frt, _)) = self.field_rt(r, name) {
-                        return (format!("({}).f_{}", o, ident(name)), frt);
+                if let Rt::Rec(rec) = &rt {
+                    if let Some((frt, _)) = self.field_rt(rec, name) {
+                        // Pole odczytane z miejsca, bez klonu całego rekordu.
+                        let r = ref_arg(&o);
+                        let own = if frt.copy() { "" } else { ".clone()" };
+                        if let Some(p) = clone_path(&o).or(Some(r.as_str()).filter(|r| r.starts_with("at_ref("))) {
+                            return (format!("{}.f_{}{}", p, ident(name), own), frt);
+                        }
+                        let own = if self.boxed.contains(rec) { own } else { "" };
+                        return (format!("({}).f_{}{}", o, ident(name), own), frt);
                     }
                 }
-                (format!("field({}, {})?", coerce(o, &rt, &Rt::Dyn), q(name)), Rt::Dyn)
+                (format!("field({}, {})?", coerce(o, &rt, &Rt::Dyn), q(name)), rt.of_unknown())
             }
             ExprKind::Bin { op, l, r } => self.bin(e, op, l, r, cx),
             ExprKind::Not(x) => {
@@ -1590,58 +2172,48 @@ impl<'a> Gen<'a> {
                 } else if t == Rt::Float {
                     (format!("(0.0 - {})", c), Rt::Float)
                 } else {
-                    (format!("neg({})?", coerce(c, &t, &Rt::Dyn)), Rt::Dyn)
+                    (format!("neg({})?", coerce(c, &t, &Rt::Dyn)), t.of_unknown())
                 }
             }
             ExprKind::Is { e: x, ty, neg } => {
-                let a = self.exd(x, cx);
+                let (a, at) = self.ex(x, cx);
+                let neg = if *neg { "!" } else { "" };
+                if let Some(c) = self.is_uni(&a, &at, ty) {
+                    return (format!("{}{}", neg, c), Rt::Bool);
+                }
                 let t = self.ty(ty, cx);
-                (format!("{}is(&{}, &{})", if *neg { "!" } else { "" }, t, a), Rt::Bool)
+                (format!("{}is(&{}, &{})", neg, t, coerce(a, &at, &Rt::Dyn)), Rt::Bool)
             }
             ExprKind::As { e: x, ty, alt } => {
-                let a = self.exd(x, cx);
-                let t = self.ty(ty, cx);
+                let (a, at) = self.ex(x, cx);
                 let src = q(&format!("{}", ty));
-                // `as Int`, `as Bool` i `as String` dają wartość z typem, jeśli `or` też ją daje.
-                let base = match ty {
-                    TypeExpr::Name { name, args, cond: None, fields: None, .. } if args.is_empty() => match name.as_str() {
-                        "Int" => Some((Rt::Int, "Int")),
-                        "Float" => Some((Rt::Float, "Float")),
-                        "Bool" => Some((Rt::Bool, "Bool")),
-                        "String" => Some((Rt::Str, "Str")),
-                        "Bytes" => Some((Rt::Bytes, "Bytes")),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                let Some(alt) = alt.as_deref() else {
-                    let code = format!("as_strict(&{}, {}, {})?", t, a, src);
-                    return match base {
-                        Some((rt, _)) => (format!("from_v::<{}>({})?", rt.rs(), code), rt),
-                        None => (code, Rt::Dyn),
-                    };
-                };
-                let tv = cx.tmp();
-                let (body, bt) = match alt {
-                    Alt::Value(x) => {
+                let pick = self.as_uni(&at, ty);
+                // Typ wyniku: z wartości z typem wprost, a z V po sprawdzeniu w runtime.
+                let to = pick.as_ref().map_or_else(|| self.rt_of(ty), |p| p.1.clone());
+                let to = if to.dynamic() { Rt::Dyn } else { to };
+                let (other, rt) = match alt.as_deref() {
+                    None => (None, to.clone()),
+                    Some(Alt::Value(x)) => {
                         let (c, t) = self.ex(x, cx);
                         // `as Float or 1` daje Float także z `or`.
-                        if self.env.flatten(ty).0 != "Float" {
-                            (c, Some(t))
-                        } else if let Some(c) = flt(&c, &t) {
-                            (c, Some(Rt::Float))
-                        } else {
-                            (format!("widen({})", coerce(c, &t, &Rt::Dyn)), Some(Rt::Dyn))
-                        }
+                        let (c, t) = match flt(&c, &t) {
+                            _ if self.env.flatten(ty).0 != "Float" => (c, t),
+                            None if matches!(&t, Rt::Str | Rt::Bool | Rt::Bytes | Rt::Rec(_)) => (c, t),
+                            Some(c) => (c, Rt::Float),
+                            None => (format!("widen({})", coerce(c, &t, &Rt::Dyn)), Rt::Dyn),
+                        };
+                        let rt = join(&to, &t);
+                        let rt = if rt.dynamic() { Rt::Dyn } else { rt };
+                        (Some(coerce(c, &t, &rt)), rt)
                     }
-                    Alt::Return(x) => {
-                        let (r, rt) = match x {
+                    Some(Alt::Return(x)) => {
+                        let (r, t) = match x {
                             Some(x) => self.ex(x, cx),
                             None => ("V::Unit".into(), Rt::Dyn),
                         };
-                        (format!("{{ {} }}", self.ret_code(cx, r, &rt, true)), None)
+                        (Some(format!("{{ {} }}", self.ret_code(cx, r, &t, true))), to.clone())
                     }
-                    Alt::Block(stmts) => {
+                    Some(Alt::Block(stmts)) => {
                         let saved = cx.ret;
                         if cx.ret == Ret::Test {
                             cx.ret = Ret::TestThrow;
@@ -1649,25 +2221,40 @@ impl<'a> Gen<'a> {
                         let mut b = String::new();
                         self.block(stmts, cx, &mut b, 3);
                         cx.ret = saved;
-                        (format!("{{\n{}            return Err(orblock_end());\n        }}", b), None)
+                        (Some(format!("{{\n{}            return Err(orblock_end());\n        }}", b)), to.clone())
                     }
                 };
-                match base {
-                    Some((rt, v)) if bt.is_none() || bt.as_ref() == Some(&rt) => {
-                        let code = format!(
-                            "match {} {{ V::{}({tv}) => {tv}, {tv} => match as_(&{}, {tv})? {{ Some({tv}) => from_v::<{}>({tv})?, None => {} }} }}",
-                            a, v, t, rt.rs(), body
-                        );
-                        (code, rt)
-                    }
-                    _ => {
-                        let body = match bt {
-                            Some(t) => coerce(body, &t, &Rt::Dyn),
-                            None => body,
-                        };
-                        (format!("match as_(&{}, {})? {{ Some({}) => {}, None => {} }}", t, a, tv, tv, body), Rt::Dyn)
-                    }
+                if let Some(pick) = pick {
+                    return (self.as_code(&a, &at, &pick, &rt, other, &src), rt);
                 }
+                let a = coerce(a, &at, &Rt::Dyn);
+                let t = self.ty(ty, cx);
+                let code = match other {
+                    None => coerce(format!("as_strict(&{}, {}, {})?", t, a, src), &Rt::Dyn, &rt),
+                    Some(other) => {
+                        let tv = cx.tmp();
+                        let ok = coerce(coerce(tv.clone(), &Rt::Dyn, &to), &to, &rt);
+                        let rest = format!("match as_(&{}, {})? {{ Some({}) => {}, None => {} }}", t, if rt == to { &tv } else { &a }, tv, ok, other);
+                        // Zwykły typ: gdy wartość już go ma, wystarcza jedno porównanie.
+                        let v = match ty {
+                            TypeExpr::Name { cond: None, name, .. } if rt == to && PRIMS.contains(&name.as_str()) => match &to {
+                                Rt::Int => "Int",
+                                Rt::Float => "Float",
+                                Rt::Bool => "Bool",
+                                Rt::Str => "Str",
+                                Rt::Bytes => "Bytes",
+                                _ => "",
+                            },
+                            _ => "",
+                        };
+                        match v {
+                            "" if rt == to => format!("{{ let {} = {}; {} }}", tv, a, rest),
+                            "" => rest,
+                            _ => format!("match {} {{ V::{}({tv}) => {tv}, {tv} => {} }}", a, v, rest),
+                        }
+                    }
+                };
+                (code, rt)
             }
             ExprKind::With { e: x, fields } => {
                 // Pole z innej zmiennej (`text: frame.text`) czytane dopiero przy przypisaniu: gdy
@@ -1700,7 +2287,11 @@ impl<'a> Gen<'a> {
                 let items: Vec<&Expr> = std::iter::once(&**x)
                     .chain(fields.iter().zip(&late).filter(|(_, l)| !**l).map(|((_, val), _)| val))
                     .collect();
-                let (pre, xs) = self.items(&items, false, cx);
+                if let Some(code) = base.as_ref().and_then(|n| self.with_taken(x, n, fields, cx)) {
+                    return code;
+                }
+                // Najpierw wszystkie wartości, potem warunki pól po kolei, więc błąd w dalszej wartości jest pierwszy.
+                let (pre, xs) = self.items(&items, fields.len() > 1, cx);
                 let mut xs = xs.into_iter();
                 let (a, at) = xs.next().unwrap();
                 let mut vals = vec![];
@@ -1732,7 +2323,7 @@ impl<'a> Gen<'a> {
                     .zip(vals)
                     .map(|((n, _), ((c, t), _))| format!("({}, {})", q(n), coerce(c, &t, &Rt::Dyn)))
                     .collect();
-                (wrap(pre, format!("with({}, vec![{}])?", a, fs.join(", "))), Rt::Dyn)
+                (wrap(pre, format!("with({}, vec![{}])?", a, fs.join(", "))), at.of_unknown())
             }
             ExprKind::Lambda { param, body } => {
                 let (pre, clo) = self.lambda(param, body, &Rt::Dyn, Some(&Rt::Dyn), false, cx);
@@ -1743,13 +2334,29 @@ impl<'a> Gen<'a> {
                 if rest.is_empty() {
                     return self.ex(x, cx);
                 }
+                let (c, ct) = self.ex(x, cx);
+                if let Some(r) = self.try_uni(&c, &ct, &rest, cx) {
+                    return r;
+                }
                 let t = self.ty(&TypeExpr::Union(rest), cx);
-                let c = self.exd(x, cx);
+                let c = coerce(c, &ct, &Rt::Dyn);
                 let tv = cx.tmp();
                 let r = self.ret_code(cx, tv.clone(), &Rt::Dyn, true);
                 (format!("{{ let {} = {}; if is(&{}, &{}) {{ {} }} {} }}", tv, c, t, tv, r, tv), Rt::Dyn)
             }
         }
+    }
+
+    // Lista z elementami typu want, gdy pasują do niego wszystkie, a bez want ich wspólnego typu.
+    fn list_lit(&mut self, xs: &[Expr], want: Option<&Rt>, cx: &mut Cx) -> (String, Rt) {
+        let (pre, a) = self.items(&xs.iter().collect::<Vec<_>>(), false, cx);
+        let mut t = a.iter().fold(Rt::Never, |acc, (_, t)| join(&acc, t));
+        if let Some(w) = want.filter(|w| compatible(&t, w)) {
+            t = w.clone();
+        }
+        let parts: Vec<String> = a.into_iter().map(|(c, rt)| coerce(c, &rt, &t)).collect();
+        let new = if t == Rt::Str { "Strs::of" } else { "Rc::new" };
+        (wrap(pre, format!("{}(vec![{}])", new, parts.join(", "))), Rt::List(Box::new(t)))
     }
 
     // Lambda jako domknięcie: (klony z otoczenia, `move |..| ..`). prt to typ parametru; want to
@@ -1792,19 +2399,15 @@ impl<'a> Gen<'a> {
             }
         }
         // Zmienne-referencje trafiają do domknięcia jako kopie.
-        let refs: Vec<(String, Rt)> = cx
-            .scopes
-            .iter()
-            .flat_map(|s| s.iter())
-            .filter(|(n, (_, k))| *k == REF && cx.get(n).map(|x| x.1) == Some(REF))
-            .map(|(n, (rt, _))| (n.clone(), rt.clone()))
-            .collect();
+        let refs = cx.refs();
         cx.caps.push(HashSet::new());
         cx.scopes.push(HashMap::new());
         for (n, rt) in refs {
             cx.declare(&n, rt, 0);
         }
-        cx.declare(param, prt.clone(), 0);
+        // Element listy, którego lambda nie zmienia, wystarczy obejrzeć przez referencję.
+        let look = by_ref && !prt.dynamic() && !prt.copy() && !set.contains(param);
+        cx.declare(param, prt.clone(), if look { REF } else { 0 });
         let saved = (cx.ret, cx.ret_rt.clone(), cx.ret_te.take(), std::mem::take(&mut cx.rets), cx.keep.take());
         cx.ret = Ret::Plain;
         let kept;
@@ -1867,7 +2470,9 @@ impl<'a> Gen<'a> {
             caps.iter().filter(|n| set.contains(*n)).map(|n| format!("let mut {} = {}.clone(); ", v(n), v(n))).collect();
         // Każde domknięcie ma jedno miejsce wywołania, więc wklejenie nic nie kosztuje.
         let res = if kept { format!("Option<{}>", r.rs()) } else { r.rs() };
-        let clo = if by_ref {
+        let clo = if look {
+            format!("#[inline(always)] move |{}: &{}| -> Result<{}, Ctl> {{ {}{} }}", v(param), prt.rs(), res, inner, b)
+        } else if by_ref {
             format!(
                 "#[inline(always)] move |e_: &{}| -> Result<{}, Ctl> {{ let mut {}: {} = e_.clone(); {}{} }}",
                 prt.rs(),
@@ -1881,6 +2486,17 @@ impl<'a> Gen<'a> {
             format!("#[inline(always)] move |mut {}: {}| -> Result<{}, Ctl> {{ {}{} }}", v(param), prt.rs(), res, inner, b)
         };
         (clones(&caps), clo, r)
+    }
+
+    // `char(10)` to stały napis. W testach mutacyjnych liczba się zmienia, więc tam nie.
+    fn char_lit(&self, e: &Expr) -> Option<Expr> {
+        let ExprKind::Call { name, args } = &e.kind else { return None };
+        if name != "char" || self.mut_on || self.env.fns.contains_key(name.as_str()) || args.len() != 1 || args[0].name.is_some() {
+            return None;
+        }
+        let ExprKind::Int(n) = &args[0].value.kind else { return None };
+        let c = u32::try_from(*n).ok().and_then(char::from_u32)?;
+        Some(Expr { kind: ExprKind::Str(c.to_string()), line: e.line })
     }
 
     fn bin(&mut self, e: &Expr, op: &str, l: &Expr, r: &Expr, cx: &mut Cx) -> (String, Rt) {
@@ -1897,17 +2513,20 @@ impl<'a> Gen<'a> {
             let (code, rt) = Self::bin_code(op, l, r, a, &at, b, &bt);
             return (wrap(pre, code), rt);
         }
+        let (lc, rc) = (self.char_lit(l), self.char_lit(r));
+        let (l, r) = (lc.as_ref().unwrap_or(l), rc.as_ref().unwrap_or(r));
         let (mut a, at) = self.ex(l, cx);
-        // Lewa zmienna czytana przez referencję, a prawa strona ją przenosi: najpierw wartość.
+        // Lewa strona czytana przez referencję, a prawa przenosi tę samą zmienną: najpierw wartość.
         let mut pre = String::new();
-        if let ExprKind::Ident(n) = &l.kind {
-            if moved_in(r, n, &self.moves) {
-                let t = cx.tmp();
-                let _ = write!(pre, "let {} = {}; ", t, a);
-                a = t;
-            }
+        if !matches!(at, Rt::Int | Rt::Bool) && self.taken_later(l, &[r]) {
+            let t = cx.tmp();
+            let _ = write!(pre, "let {} = {}; ", t, a);
+            a = t;
         }
-        let (b, bt) = self.ex(r, cx);
+        let (b, bt) = match (&at, &r.kind) {
+            (Rt::List(t), ExprKind::List(xs)) if op == "+" && !xs.is_empty() => self.list_lit(xs, Some(t), cx),
+            _ => self.ex(r, cx),
+        };
         let (code, rt) = Self::bin_code(op, l, r, a.clone(), &at, b.clone(), &bt);
         if let Some(alt) = mutated_op(op).filter(|_| self.mut_on) {
             if Self::bin_code(alt, l, r, a, &at, b, &bt).1 == rt {
@@ -1931,6 +2550,17 @@ impl<'a> Gen<'a> {
         };
         let (code, rt) = match op {
             "+" => match (&at, &bt) {
+                // `tekst + ...`, gdy to ostatni odczyt zmiennej albo pola: dopisanie w jej buforze.
+                (Rt::Str, Rt::Str) if taken(l, &a) => {
+                    (format!("sone({}, {})", a, by_ref(&b)), Rt::Str)
+                }
+                (Rt::Str, Rt::Str) if a.starts_with("sone(") => {
+                    let (x, y) = a["sone(".len()..a.len() - 1].split_once(", ").unwrap();
+                    (format!("sadd({}, &[&**{}, {}])", x, y, str_ref(r, &b)), Rt::Str)
+                }
+                (Rt::Str, Rt::Str) if a.starts_with("sadd(") && a.ends_with("])") => {
+                    (format!("{}, {}])", &a[..a.len() - 2], str_ref(r, &b)), Rt::Str)
+                }
                 (Rt::Str, Rt::Str) => {
                     let mut parts = vec![];
                     for (x, c) in [(l, &a), (r, &b)] {
@@ -1950,16 +2580,35 @@ impl<'a> Gen<'a> {
                     }
                     (format!("lext({}, {})", a, items), at.clone())
                 }
+                (Rt::List(x), Rt::List(_)) if at == bt && **x == Rt::Str && matches!(r.kind, ExprKind::List(_)) && b.starts_with("Strs::of(") => {
+                    let items = &b["Strs::of(".len()..b.len() - 1];
+                    if matches!(&r.kind, ExprKind::List(xs) if xs.len() == 1) {
+                        return (format!("spush({}, {})", a, &items["vec![".len()..items.len() - 1]), at.clone());
+                    }
+                    (format!("sext({}, {})", a, items), at.clone())
+                }
+                (Rt::Dyn, Rt::List(y)) if matches!(&r.kind, ExprKind::List(xs) if xs.len() == 1) && b.starts_with("Rc::new(vec![") => {
+                    let item = b["Rc::new(vec![".len()..b.len() - 2].to_string();
+                    (format!("vpush({}, {})?", a, coerce(item, y, &Rt::Dyn)), Rt::Dyn)
+                }
                 (Rt::List(x), Rt::List(y)) => {
                     let t = Rt::List(Box::new(join(x, y)));
-                    (format!("lcat({}, {})", coerce(a, &at, &t), coerce(b, &bt, &t)), t)
+                    let f = if t.strs() { "sapp" } else { "lcat" };
+                    (format!("{}({}, {})", f, coerce(a, &at, &t), coerce(b, &bt, &t)), t)
                 }
                 (Rt::Bytes, Rt::Bytes) => (format!("lcat({}, {})", a, b), Rt::Bytes),
                 (Rt::Int, Rt::Int) => (format!("iadd({}, {})?", a, b), Rt::Int),
                 (Rt::Float, _) | (_, Rt::Float) => fl(a, b, "fadd", "add"),
                 _ => {
+                    // Lista bez elementów i lista z typem: wynik ma typ tej drugiej.
+                    let known = [&at, &bt].into_iter().find(|t| matches!(t, Rt::List(_))).cloned();
+                    let never = at == Rt::Never || bt == Rt::Never;
                     let (a, b) = dyn2(a, b);
-                    (format!("add({}, {})?", a, b), Rt::Dyn)
+                    let code = format!("add({}, {})?", a, b);
+                    match known.filter(|_| never) {
+                        Some(t) => (coerce(code, &Rt::Dyn, &t), t),
+                        None => (code, if never { Rt::Never } else { Rt::Dyn }),
+                    }
                 }
             },
             "-" | "*" | "/" | "%" => {
@@ -1975,7 +2624,7 @@ impl<'a> Gen<'a> {
                     fl(a, b, &format!("f{}", fd), fd)
                 } else {
                     let (a, b) = dyn2(a, b);
-                    (format!("{}({}, {})?", fd, a, b), Rt::Dyn)
+                    (format!("{}({}, {})?", fd, a, b), if at == Rt::Never { Rt::Never } else { bt.of_unknown() })
                 }
             }
             "==" | "!=" | "<" | "<=" | ">" | ">=" if (at == Rt::Float || bt == Rt::Float) && flt(&a, &at).is_some() && flt(&b, &bt).is_some() => {
@@ -1985,19 +2634,22 @@ impl<'a> Gen<'a> {
                 let neg = if op == "!=" { "!" } else { "" };
                 let code = match (&at, &bt) {
                     (Rt::Int, Rt::Int) | (Rt::Bool, Rt::Bool) => format!("({} {} {})", a, op, b),
-                    (Rt::Str, Rt::Str) => format!("({} {} {})", str_ref(l, &a), op, str_ref(r, &b)),
+                    (Rt::Str, Rt::Str) => str_cmp(op, l, &a, r, &b),
                     (x, y) if x == y && !x.dynamic() => format!("{}({}).eqv({})", neg, by_ref(&a), by_ref(&b)),
-                    _ => {
-                        let (a, b) = dyn2(a, b);
-                        format!("{}eq(&{}, &{})", neg, a, b)
-                    }
+                    _ => match unions::eq_uni(&a, &at, &b, &bt) {
+                        Some(c) => format!("{}{}", neg, c),
+                        None => {
+                            let (a, b) = dyn2(a, b);
+                            format!("{}eq(&{}, &{})", neg, a, b)
+                        }
+                    },
                 };
                 (code, Rt::Bool)
             }
             "<" | "<=" | ">" | ">=" => {
                 let code = match (&at, &bt) {
                     (Rt::Int, Rt::Int) => format!("({} {} {})", a, op, b),
-                    (Rt::Str, Rt::Str) => format!("({} {} {})", str_ref(l, &a), op, str_ref(r, &b)),
+                    (Rt::Str, Rt::Str) => str_cmp(op, l, &a, r, &b),
                     _ => {
                         let (a, b) = dyn2(a, b);
                         format!("(cmp(&{}, &{})? {} 0)", a, b, op)
@@ -2033,12 +2685,19 @@ impl<'a> Gen<'a> {
     fn items_by(&mut self, order: Vec<&Expr>, items: &[&Expr], refs: &[bool], cx: &mut Cx) -> (String, Vec<(String, Rt)>) {
         let mut pre = String::new();
         let mut out = vec![(String::new(), Rt::Dyn); items.len()];
-        for x in order {
-            let i = items.iter().position(|y| std::ptr::eq(*y, x)).unwrap();
+        for (j, x) in order.iter().enumerate() {
+            let i = items.iter().position(|y| std::ptr::eq(*y, *x)).unwrap();
             let t = cx.tmp();
             let (c, rt) = self.ex(x, cx);
-            if refs.get(i) == Some(&true) && !rt.dynamic() {
-                let _ = write!(pre, "let {} = {}; ", t, ref_arg(&c));
+            // Pustej liście typ nadaje dopiero miejsce użycia (coerce).
+            if c == EMPTY {
+                out[i] = (c, rt);
+                continue;
+            }
+            if refs.get(i) == Some(&true) && !rt.dynamic() && !self.taken_later(x, &order[j + 1..]) {
+                // Element listy, która sama jest wartością tymczasową, nie przeżyłby tego let.
+                let temp = c.strip_prefix("at_(&(").is_some_and(|c| !c.starts_with("*"));
+                let _ = write!(pre, "let {} = {}; ", t, if temp { by_ref(&c) } else { ref_arg(&c) });
                 out[i] = (format!("(*{})", t), rt);
                 continue;
             }
@@ -2046,6 +2705,50 @@ impl<'a> Gen<'a> {
             out[i] = (t, rt);
         }
         (pre, out)
+    }
+
+    // `x with f: x.f + [y]`, gdy x jest tu czytane ostatni raz: stare pole przechodzi do nowej wartości,
+    // a reszta rekordu zostaje na miejscu. Dzięki temu lista albo napis w rekordzie rośnie bez kopiowania.
+    fn with_taken(&mut self, x: &Expr, n: &str, fields: &[(String, Expr)], cx: &mut Cx) -> Option<(String, Rt)> {
+        let Some((Rt::Rec(r), k)) = cx.get(n) else { return None };
+        if k == REF || !self.moves.contains(&key(x)) || self.boxed.contains(&r) {
+            return None;
+        }
+        let fs: Vec<(Rt, TypeExpr)> =
+            fields.iter().map(|(f, _)| self.field_rt(&r, f).map(|(rt, te)| (rt, te.clone()))).collect::<Option<_>>()?;
+        let vals: Vec<&Expr> = fields.iter().map(|(_, val)| val).collect();
+        let taken: Vec<usize> = fields
+            .iter()
+            .zip(&fs)
+            .filter(|(_, (rt, _))| !rt.copy())
+            .filter_map(|((f, _), _)| last_field_read(&vals, n, f))
+            .collect();
+        if taken.is_empty() {
+            return None;
+        }
+        self.moves.extend(taken);
+        let (pre, xs) = self.items(&vals, fields.len() > 1, cx);
+        let mut code = format!("{}{} {{ ", pre, Rt::Rec(r.clone()).rs());
+        for (((f, val), (c, crt)), (frt, te)) in fields.iter().zip(xs).zip(&fs) {
+            let wh = format!("Wh::Field({}, {})", q(&r), q(f));
+            let val = if frt.dynamic() && is_push(val, n, f) {
+                format!("conform_last(&{}, {}, &{})?", self.ty_static(te), coerce(c, &crt, &Rt::Dyn), wh)
+            } else {
+                self.conform_to(c, &crt, te, frt, &wh)
+            };
+            let _ = write!(code, "f_{}: {}, ", ident(f), val);
+        }
+        let _ = write!(code, "..{} }}", v(n));
+        Some((format!("{{ {} }}", code), Rt::Rec(r)))
+    }
+
+    // Czy któreś z późniejszych wyrażeń przenosi zmienną (albo jej pole) czytaną w e.
+    fn taken_later(&self, e: &Expr, later: &[&Expr]) -> bool {
+        expr_names(e).iter().any(|n| later.iter().any(|y| taken_in(y, n, &self.moves)))
+    }
+    fn any_taken_later(&self, items: &[&Expr]) -> bool {
+        let order = args_order(items);
+        (0..order.len()).any(|i| self.taken_later(order[i], &order[i + 1..]))
     }
 
     // Słownik, z którego get wyjmuje wartość (moves::takes_value): funkcja i jej argumenty po kluczu.
@@ -2085,13 +2788,22 @@ impl<'a> Gen<'a> {
                     if **et != Rt::Never {
                         let f = cx.tmp();
                         if name == "map" {
-                            let (pre, clo, r) = self.lambda_t(param, body, et, None, false, true, cx);
-                            let lm = if r == **et { "lmap_same" } else { "lmap" };
+                            let own = ot.strs();
+                            let (pre, clo, r) = self.lambda_t(param, body, et, None, false, !own, cx);
+                            let lm = if own {
+                                "smap"
+                            } else if r == **et {
+                                "lmap_same"
+                            } else {
+                                "lmap"
+                            };
                             let code = format!("{{ let {} = {{ {}{} }}; {}({}, {})? }}", f, pre, clo, lm, o, f);
+                            let code = if r == Rt::Str { format!("Strs::L({})", code) } else { code };
                             return (code, Rt::List(Box::new(r)));
                         }
                         let (pre, clo, _) = self.lambda_t(param, body, et, Some(&Rt::Bool), true, false, cx);
-                        let code = format!("{{ let {} = {{ {}{} }}; lfilter({}, {})? }}", f, pre, clo, o, f);
+                        let lf = if ot.strs() { "sfilter" } else { "lfilter" };
+                        let code = format!("{{ let {} = {{ {}{} }}; {}({}, {})? }}", f, pre, clo, lf, o, f);
                         return (code, ot.clone());
                     }
                 }
@@ -2131,13 +2843,15 @@ impl<'a> Gen<'a> {
         if positional {
             let tys: Vec<&Rt> = xs.iter().map(|(_, t)| t).collect();
             let fast = match (&ot, name, tys.as_slice()) {
+                (Rt::List(_), "reverse", []) if ot.strs() => Some((format!("Strs::L(lrev(({}).list()))", o), ot.clone())),
                 (Rt::List(_), "reverse", []) => Some((format!("lrev({})", o), ot.clone())),
                 (Rt::Cap(c), "int", [Rt::Int, Rt::Int]) if c == "Random" => {
                     Some((format!("rnd_int({}, {}, {}, {})?", by_ref(&o), xs[0].0, xs[1].0, line), Rt::Int))
                 }
                 (Rt::Cap(c), "choice", [Rt::List(t)]) if c == "Random" => {
+                    let list = if tys[0].strs() { format!("&({}).list()", xs[0].0) } else { by_ref(&xs[0].0) };
                     let t = if t.dynamic() { Rt::Dyn } else { (**t).clone() };
-                    Some((format!("rnd_choice({}, {}, {})?", by_ref(&o), by_ref(&xs[0].0), line), t))
+                    Some((format!("rnd_choice({}, {}, {})?", by_ref(&o), list, line), t))
                 }
                 (Rt::Cap(c), "write", [Rt::Str]) if c == "Terminal" => {
                     Some((format!("term_write({}, {}, {})?", by_ref(&o), by_ref(&xs[0].0), line), Rt::Dyn))
@@ -2149,7 +2863,7 @@ impl<'a> Gen<'a> {
             }
         }
         let (pos, named) = arg_lists(args, xs);
-        let ts: Vec<String> = targs.iter().map(|t| self.ty(t, cx)).collect();
+        let ts: Vec<String> = targs.iter().map(|t| format!("{}.clone()", self.ty(t, cx))).collect();
         let code = format!(
             "call({}, {}, vec![{}], vec![{}], vec![{}], {})?",
             coerce(o, &ot, &Rt::Dyn),
@@ -2161,11 +2875,41 @@ impl<'a> Gen<'a> {
         );
         let rt = match (&ot, name) {
             (Rt::Cap(c), "read") if c == "Terminal" => Rt::Str,
+            (Rt::List(t), "filter") if **t == Rt::Never => Rt::Never,
             (Rt::Cap(c), "read_bytes") if c == "Terminal" => Rt::Bytes,
             (Rt::Cap(c), "args" | "lines") if c == "Terminal" => Rt::List(Box::new(Rt::Str)),
             _ => Rt::Dyn,
         };
         (wrap(pre, if rt.dynamic() { code } else { format!("from_v::<{}>({})?", rt.rs(), code) }), rt)
+    }
+
+    // sort_by na liście z typem: ta sama lista w innej kolejności, bez zamiany elementów na V.
+    fn sort_by(&mut self, args: &[Arg], cx: &mut Cx) -> Option<(String, Rt)> {
+        let [xs, Arg { value: Expr { kind: ExprKind::Lambda { param, body }, .. }, .. }] = args else { return None };
+        let tmp = cx.tmp;
+        let (o, ot) = self.ex(&xs.value, cx);
+        let Rt::List(et) = &ot else {
+            cx.tmp = tmp;
+            return None;
+        };
+        if et.dynamic() {
+            cx.tmp = tmp;
+            return None;
+        }
+        let same = matches!(body, LambdaBody::Expr(e) if matches!(&e.kind, ExprKind::Ident(n) if n == param));
+        if same && ot.strs() {
+            return Some((format!("ssort({})", o), ot));
+        }
+        let o = if ot.strs() { format!("({}).list()", o) } else { o };
+        let code = if same && **et == Rt::Int {
+            format!("lsort_same({})", o)
+        } else {
+            let f = cx.tmp();
+            let (pre, clo, r) = self.lambda_t(param, body, et, None, true, false, cx);
+            let sort = if matches!(r, Rt::Int | Rt::Str) { "lsort" } else { "lsort_v" };
+            format!("{{ let {} = {{ {}{} }}; {}({}, {})? }}", f, pre, clo, sort, o, f)
+        };
+        Some((if ot.strs() { format!("Strs::L({})", code) } else { code }, ot))
     }
 
     fn call(&mut self, name: &str, args: &[Arg], _line: usize, cx: &mut Cx) -> (String, Rt) {
@@ -2193,7 +2937,8 @@ impl<'a> Gen<'a> {
             let mut slots: Vec<Option<(String, Rt)>> = vec![None; d.params.len()];
             let mut i = 0;
             let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
-            let (pre, xs) = self.items_ref(&items, args.iter().any(|a| a.name.is_some()), &refs, cx);
+            let reorder = args.iter().any(|a| a.name.is_some()) || self.any_taken_later(&items);
+            let (pre, xs) = self.items_ref(&items, reorder, &refs, cx);
             for (a, x) in args.iter().zip(xs) {
                 match &a.name {
                     Some(n) => {
@@ -2212,18 +2957,19 @@ impl<'a> Gen<'a> {
             let mut a = vec![];
             for (k, ((s, p), pr)) in slots.into_iter().zip(&d.params).zip(&prm).enumerate() {
                 let (mut c, t) = s.unwrap_or_else(|| ("V::Unit".into(), Rt::Dyn));
-                // Zmienna tymczasowa z items_ref trzyma `&T`, a zamiana typu bierze wartość.
-                if t != *pr && c.starts_with("(*t") {
-                    c += ".clone()";
+                // Zmienna tymczasowa trzyma referencję, a zamiana typu potrzebuje własnej wartości.
+                if &t != pr && c.starts_with("(*t") {
+                    c.push_str(".clone()");
                 }
                 let arg = if pr.dynamic() || compatible(&t, pr) {
                     coerce(c, &t, pr)
                 } else if let (Rt::Float, Some(c), true) = (pr, flt(&c, &t), self.check_fn(&p.ty, pr).is_none()) {
                     c
                 } else {
-                    let ty = self.ty_static(&p.ty);
+                    // Warunek zależny od innych parametrów sprawdza sama funkcja.
+                    let ty = self.ty_static(outer_cond(&p.ty).as_ref().map_or(&p.ty, |x| &x.0));
                     let wh = q(&format!("{}: parametr {}", name, p.name));
-                    format!("from_v::<{}>(conform(&{}, {}, &Wh::S({}))?)?", pr.rs(), ty, coerce(c, &t, &Rt::Dyn), wh)
+                    format!("arg_v::<{}>(&{}, {}, &Wh::S({}))?", pr.rs(), ty, coerce(c, &t, &Rt::Dyn), wh)
                 };
                 a.push(if brw.get(k) == Some(&true) { ref_arg(&arg) } else { arg });
             }
@@ -2259,7 +3005,9 @@ impl<'a> Gen<'a> {
                     let wh = format!("Wh::Field({}, {})", q(name), q(f));
                     parts.push(format!("f_{}: {}", ident(f), self.conform_to(c, &t, te, frt, &wh)));
                 }
-                return (wrap(pre, format!("S_{} {{ {} }}", ident(name), parts.join(", "))), Rt::Rec(name.to_string()));
+                let (n, parts) = (ident(name), parts.join(", "));
+                let new = if self.boxed.contains(name) { format!("S_{n}(Rc::new(F_{n} {{ {parts} }}))") } else { format!("S_{n} {{ {parts} }}") };
+                return (wrap(pre, new), Rt::Rec(name.to_string()));
             }
         }
         if env.record_fields(name).is_some() || env.variant_fields(name).is_some() {
@@ -2273,12 +3021,17 @@ impl<'a> Gen<'a> {
             let f = if env.record_fields(name).is_some() { "mk" } else { "mkv" };
             return (wrap(pre, format!("{}({}, vec![{}])?", f, q(name), fs.join(", "))), Rt::Dyn);
         }
+        if name == "sort_by" {
+            if let Some(r) = self.sort_by(args, cx) {
+                return r;
+            }
+        }
         if let Some((arity, _)) = builtin_fn(name) {
             let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
             // put(x.f, k, v) wyjmuje pole dopiero po policzeniu klucza i wartości.
             let (pre, xs) = match items.first() {
                 Some(x) if takes(x, &self.moves) || matches!(x.kind, ExprKind::Field { .. }) && self.moves.contains(&key(x)) => self.items_by(call_order(name, &items), &items, &[], cx),
-                _ => self.items(&items, false, cx),
+                _ => self.items(&items, self.any_taken_later(&items), cx),
             };
             if xs.len() == arity {
                 let tys: Vec<&Rt> = xs.iter().map(|(_, t)| t).collect();
@@ -2294,11 +3047,19 @@ impl<'a> Gen<'a> {
                     ("to_bytes", [Rt::Str]) => Some((format!("to_bytes_({})", s(0)), Rt::Bytes)),
                     ("len", [Rt::List(_) | Rt::Bytes]) => Some((format!("(({}).len() as i64)", by_ref(&c(0))), Rt::Int)),
                     ("at", [Rt::List(t), Rt::Int]) if !t.dynamic() => {
-                        Some((format!("at_({}, {})?", by_ref(&c(0)), c(1)), (**t).clone()))
+                        let f = if tys[0].strs() { "sat" } else { "at_" };
+                        Some((format!("{}({}, {})?", f, by_ref(&c(0)), c(1)), (**t).clone()))
                     }
                     // Bez tego sam odczyt zamieniałby całą listę na V.
                     ("at", [Rt::List(t), Rt::Dyn]) if !t.dynamic() => {
-                        Some((format!("at_({}, from_v::<i64>({})?)?", by_ref(&c(0)), c(1)), (**t).clone()))
+                        let f = if tys[0].strs() { "sat" } else { "at_" };
+                        Some((format!("{}({}, from_v::<i64>({})?)?", f, by_ref(&c(0)), c(1)), (**t).clone()))
+                    }
+                    // Złączenie świeżo podzielonego tekstu to zamiana, bez listy po drodze.
+                    ("join", [Rt::List(_), Rt::Str])
+                        if matches!(&items[0].kind, ExprKind::Call { name, .. } if name == "split") && c(0).starts_with("split_(") =>
+                    {
+                        Some((format!("swap_({}, {})", &c(0)["split_(".len()..c(0).len() - 1], s(1)), Rt::Str))
                     }
                     ("get", [m, k]) if m.dynamic() => {
                         let k = coerce(c(1), k, &Rt::Dyn);
@@ -2310,30 +3071,75 @@ impl<'a> Gen<'a> {
                     ("has_key", [m, k]) if m.dynamic() => {
                         Some((format!("map_has({}, &{})?", by_ref(&c(0)), coerce(c(1), k, &Rt::Dyn)), Rt::Bool))
                     }
+                    ("join", [Rt::List(t), Rt::Str])
+                        if **t == Rt::Str
+                            && matches!(&items[1].kind, ExprKind::Str(s) if s.is_empty())
+                            && (!c(0).starts_with("(*") || c(0).ends_with(".clone()")) =>
+                    {
+                        Some((format!("Strs::text({})", c(0)), Rt::Str))
+                    }
                     ("join", [Rt::List(t), Rt::Str]) if **t == Rt::Str => {
                         Some((format!("join_({}, {})", by_ref(&c(0)), s(1)), Rt::Str))
                     }
                     ("char", [Rt::Int]) => Some((format!("char_({})?", c(0)), Rt::Str)),
-                    ("to_string", [Rt::Int]) => Some((format!("Rc::<str>::from({}.to_string())", c(0)), Rt::Str)),
-                    ("to_string", [Rt::Float]) => Some((format!("Rc::<str>::from(float_text({}))", c(0)), Rt::Str)),
+                    ("parse_int", [Rt::Str]) => {
+                        let none = Rt::Rec("NotANumber".into());
+                        let u = Rt::Uni(vec![Rt::Int, none.clone()]);
+                        let (a, b) = (coerce("x".into(), &Rt::Int, &u), coerce(none.rs(), &none, &u));
+                        Some((format!("match parse_({}) {{ Some(x) => {}, None => {} }}", s(0), a, b), u))
+                    }
+                    ("to_string", [Rt::Int]) => Some((format!("int_str({})", c(0)), Rt::Str)),
+                    ("to_string", [Rt::Str]) => Some((c(0), Rt::Str)),
+                    ("contains", [Rt::List(t), Rt::Str]) if **t == Rt::Str => {
+                        Some((format!("shas({}, {})", by_ref(&c(0)), s(1)), Rt::Bool))
+                    }
+                    ("contains", [Rt::List(t), x]) if **t == **x && !t.dynamic() => {
+                        Some((format!("lhas({}, {})", by_ref(&c(0)), by_ref(&c(1))), Rt::Bool))
+                    }
+                    ("lower" | "upper", [Rt::Str]) => Some((format!("{}_({})", name, by_ref(&c(0))), Rt::Str)),
+                    ("remove" | "drop_prefix", [Rt::Str, Rt::Str]) => {
+                        Some((format!("{}_({}, {})", name, by_ref(&c(0)), s(1)), Rt::Str))
+                    }
+                    ("pad_left", [Rt::Str, Rt::Int, Rt::Str]) => {
+                        Some((format!("pad_({}, {}, {})", by_ref(&c(0)), c(1), s(2)), Rt::Str))
+                    }
+                    ("only_digits", [Rt::Str]) => Some((format!("only_digits({})", s(0)), Rt::Bool)),
+                    ("to_string", [Rt::Float]) => Some((format!("Str::from(float_text({}))", c(0)), Rt::Str)),
                     ("to_float", [Rt::Int | Rt::Float]) => Some((flt(&c(0), tys[0]).unwrap(), Rt::Float)),
                     ("sqrt", [Rt::Int | Rt::Float]) => Some((format!("fsqrt({})?", flt(&c(0), tys[0]).unwrap()), Rt::Float)),
                     ("floor", [Rt::Float]) => Some((format!("ffloor({})?", c(0)), Rt::Int)),
                     ("abs", [Rt::Float | Rt::Int]) => Some((format!("({}).abs()", c(0)), tys[0].clone())),
                     ("round", [Rt::Float, Rt::Int]) => Some((format!("from_v::<f64>(fround({}, {})?)?", c(0), c(1)), Rt::Float)),
-                    ("contains", [Rt::Str, Rt::Str]) => Some((format!("str_contains({}, {})", s(0), s(1)), Rt::Bool)),
-                    ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
-                    ("trim", [Rt::Str]) => Some((format!("trim_({})", s(0)), Rt::Str)),
-                    ("split", [Rt::Str, Rt::Str]) => {
-                        Some((format!("split_({}, {})", s(0), s(1)), Rt::List(Box::new(Rt::Str))))
+                    ("contains", [Rt::Str, Rt::Str]) => {
+                        let ascii = match &items[1].kind {
+                            ExprKind::Str(x) if x.len() == 1 => Some(x.as_bytes()[0]),
+                            ExprKind::Call { name, args } if name == "char" && !env.fns.contains_key("char") => {
+                                match args[0].value.kind {
+                                    ExprKind::Int(x @ 0..=127) => Some(x as u8),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        };
+                        let code = match ascii {
+                            Some(x) => format!("has_byte({}, {x})", by_ref(&c(0))),
+                            None => format!("str_contains({}, {})", s(0), s(1)),
+                        };
+                        Some((code, Rt::Bool))
                     }
-                    ("chars", [Rt::Str]) => Some((format!("chars_({})", s(0)), Rt::List(Box::new(Rt::Str)))),
+                    ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
+                    ("trim", [Rt::Str]) => Some((format!("trim_({})", by_ref(&c(0))), Rt::Str)),
+                    ("split", [Rt::Str, Rt::Str]) => {
+                        Some((format!("split_({}, {})", by_ref(&c(0)), s(1)), Rt::List(Box::new(Rt::Str))))
+                    }
+                    ("chars", [Rt::Str]) => Some((format!("chars_({})", by_ref(&c(0))), Rt::List(Box::new(Rt::Str)))),
                     _ => None,
                 };
                 if let Some((code, rt)) = fast {
                     return (wrap(pre, code), rt);
                 }
             }
+            let first = xs.first().map(|(_, t)| t.clone());
             let mut a: Vec<String> = xs.into_iter().map(|(c, t)| coerce(c, &t, &Rt::Dyn)).collect();
             a.truncate(arity);
             while a.len() < arity {
@@ -2346,6 +3152,7 @@ impl<'a> Gen<'a> {
                 "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Rt::Bool,
                 "bytes" | "to_bytes" => Rt::Bytes,
                 "segments" | "split" | "chars" => Rt::List(Box::new(Rt::Str)),
+                "at" if first == Some(Rt::List(Box::new(Rt::Never))) => Rt::Never,
                 "to_float" | "sqrt" => Rt::Float,
                 _ => Rt::Dyn,
             };
@@ -2506,6 +3313,7 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             Some(toml::Value::Int(n)) => Some(n.to_string()),
             _ => get("seed"),
         };
+        let ty = get("type").unwrap_or_default();
         let args = match e.value.get("args") {
             Some(toml::Value::List(xs)) => {
                 let a: Vec<String> = xs.iter().filter_map(|x| if let toml::Value::Str(s) = x { Some(q(s)) } else { None }).collect();
@@ -2514,9 +3322,10 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             _ => "None".into(),
         };
         items.push(format!(
-            "({}, Spec {{ ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, files: {}, args: {}, input: {} }})",
+            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, args: {}, input: {} }})",
             q(&e.key),
-            q(&get("type").unwrap_or_default()),
+            crate::runtime::maker(&ty).0,
+            q(&ty),
             opt(get("url")),
             opt(get("now")),
             fake,
@@ -2528,7 +3337,6 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             opt(get("from")),
             opt(get("login_env")),
             opt(get("dir")),
-            if get("type").as_deref() == Some("Files") { "Some(files_new)" } else { "None" },
             args,
             opt(get("input"))
         ));

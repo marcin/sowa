@@ -4,12 +4,12 @@ fn cell(cells: List<String>, i: Int(α >= 0)) -> String
   return ""
 
 fn slice(cells: List<String>, start: Int(α >= 0), end: Int) -> String
-  var out = []
+  var out = ""
   var i = start
   while i < end
-    out = out + [at(cells, i)]
+    out = out + at(cells, i)
     i = i + 1
-  return join(out, "")
+  return out
 
 fn skip_columns(cells: List<String>, place: Place, most: Int(α >= 0)) -> Place(α.column <= place.column + most)
   var at_char = place.at
@@ -62,7 +62,7 @@ fn is_blank_from(cells: List<String>, start: Int(α >= 0)) -> Bool
 
 fn run_length(cells: List<String>, start: Int(α >= 0), mark: String) -> Int(α >= 0)
   var i = start
-  while cell(cells, i) == mark
+  while i < len(cells) && at(cells, i) == mark
     i = i + 1
   return i - start
 

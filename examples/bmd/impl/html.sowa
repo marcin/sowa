@@ -2,61 +2,67 @@ fn to_html(markdown: String) -> String
   document = read_document(markdown)
   events = document.events
   definitions = document.definitions
-  spaced = spaced_lists(events)
-  var lists = 0
-  // Czy akapit w tym miejscu dostaje <p>. W zwartej liście nie dostaje.
-  var in_tags = [true]
+  tags = paragraph_tags(events)
+  var paragraphs = len(tags)
+  // Dotychczasowe nagłówki: identyfikator bez numeru, numer albo 0 i cały identyfikator.
   var bases = []
+  var numbers = []
   var used = []
   var previous = Rule
-  var out = []
+  var out = ""
   var i = 0
   while i < len(events)
     event = at(events, i)
     match event
-      ListStart =>
-        in_tags = in_tags + [at(spaced, lists)]
-        lists = lists + 1
-      QuoteStart =>
-        in_tags = in_tags + [true]
-      _ =>
-        if event == QuoteEnd || event is ListEnd
-          in_tags = close_list(in_tags)
-    match event
       Heading h =>
-        id = heading_id(h.text, bases, used)
-        bases = bases + [slug(h.text)]
+        base = slug(h.text)
+        var id = base
+        var number = 0
+        // Powtórzone base jest też w used, więc zwykle wystarcza jedno szukanie.
+        if base != "" && contains(used, base)
+          number = free_number(base, last_number(base, bases, numbers) + 1, used)
+          id = numbered(base, number)
+        bases = bases + [base]
+        numbers = numbers + [number]
         used = used + [id]
-        out = out + [heading_html(h, id, definitions)]
+        out = out + heading_html(h, id, definitions)
       Paragraph p =>
+        paragraphs = paragraphs - 1
         last = i + 1 >= len(events) || at(events, i + 1) == ItemEnd
-        out = out + [paragraph_html(p.text, at(in_tags, len(in_tags) - 1), last, definitions)]
+        out = out + paragraph_html(p.text, at(tags, paragraphs), last, definitions)
       _ =>
-        out = out + [event_html(event, previous, definitions)]
+        out = out + event_html(event, previous, definitions)
     previous = event
     i = i + 1
-  return join(out, "")
-
-fn close_list(items: List<Bool>) -> List<Bool>
-  var out = []
-  for item in items
-    if len(out) < len(items) - 1
-      out = out + [item]
   return out
 
-// Dla każdej listy w kolejności otwarcia: czy jest luźna. Wiadomo to dopiero na jej końcu.
-fn spaced_lists(events: List<Event>) -> List<Bool>
-  var open = []
+type Level
+  desc Dokument, lista albo cytat. in_tags: akapity dostają tu <p>. outer to numer poziomu, w którym ten leży.
+
+  in_tags: Bool
+  outer: Int
+
+// Czy akapit dostaje <p>, od ostatniego akapitu do pierwszego. W zwartej liście nie dostaje,
+// a czy lista jest zwarta, wiadomo dopiero na jej końcu.
+fn paragraph_tags(events: List<Event>) -> List<Bool>
+  var levels = [Level(in_tags: true, outer: 0)]
+  var level = 0
   var out = []
-  for event in events.reverse()
-    match event
-      ListEnd e =>
-        open = open + [e.loose]
-      ListStart =>
-        out = out + [at(open, len(open) - 1)]
-        open = close_list(open)
-      _ => open = open
-  return out.reverse()
+  var i = len(events)
+  while i > 0
+    i = i - 1
+    match at(events, i)
+      Paragraph => out = out + [at(levels, level).in_tags]
+      ListEnd list =>
+        levels = levels + [Level(in_tags: list.loose, outer: level)]
+        level = len(levels) - 1
+      QuoteEnd =>
+        levels = levels + [Level(in_tags: true, outer: level)]
+        level = len(levels) - 1
+      ListStart => level = at(levels, level).outer
+      QuoteStart => level = at(levels, level).outer
+      _ => level = level
+  return out
 
 fn heading_html(heading: Heading, id: String, definitions: List<Definition>) -> String
   name = "h" + to_string(heading.level)
@@ -136,10 +142,10 @@ fn first_word(text: String) -> String
   return join(out, "")
 
 fn row_html(cells: List<Cell>, tag: String, definitions: List<Definition>) -> String
-  var out = ["<tr>\n"]
+  var out = "<tr>\n"
   for c in cells
-    out = out + ["<" + tag + align_html(c.align) + ">" + to_inline(c.text, definitions).html + "</" + tag + ">\n"]
-  return join(out + ["</tr>\n"], "")
+    out = out + "<" + tag + align_html(c.align) + ">" + to_inline(c.text, definitions).html + "</" + tag + ">\n"
+  return out + "</tr>\n"
 
 fn align_html(align: Align) -> String
   match align
@@ -150,13 +156,28 @@ fn align_html(align: Align) -> String
 
 fn heading_id(text: String, bases: List<String>, used: List<String>) -> String
   base = slug(text)
-  var number = len(bases.filter(b => b == base))
-  if base == "" || (number == 0 && not contains(used, base))
+  count = len(bases.filter(b => b == base))
+  if base == "" || (count == 0 && not contains(used, base))
     return base
-  number = max_int(number, 1)
-  while contains(used, base + "-" + to_string(number))
-    number = number + 1
+  return numbered(base, free_number(base, max_int(count, 1), used))
+
+fn numbered(base: String, number: Int) -> String
   return base + "-" + to_string(number)
+
+fn free_number(base: String, start: Int, used: List<String>) -> Int
+  var number = start
+  while contains(used, numbered(base, number))
+    number = number + 1
+  return number
+
+// Numer ostatniego nagłówka z tym base albo 0. Mniejsze numery są już zajęte.
+fn last_number(base: String, bases: List<String>, numbers: List<Int>) -> Int
+  var i = len(bases) - 1
+  while i >= 0
+    if at(bases, i) == base
+      return at(numbers, i)
+    i = i - 1
+  return 0
 
 fn max_int(a: Int, b: Int) -> Int
   if a > b

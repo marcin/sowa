@@ -1,0 +1,59 @@
+type Person
+  name: String
+  tags: List<String>
+type Guest = Person | Nobody
+
+fn count_tag(tags: List<String>, tag: String) -> Int
+  example count_tag(["a", "b", "a"], "a") == 2
+
+fn count_tags(tags: List<String>, first: String, second: String) -> Int
+  example count_tags(["a", "b", "a"], "a", "b") == 3
+
+fn tag_kinds(people: List<Person>) -> List<String>
+  example tag_kinds([Person(name: "Ada", tags: ["x", "y"]), Person(name: "Jan", tags: ["y"])]) == ["x", "y"]
+
+fn even_size(items: List<Int>, i: Int) -> Bool
+  example even_size([1, 2, 3, 4], 0) == true
+  example even_size([1, 2, 3], 0) == true
+
+fn odd_size(items: List<Int>, i: Int) -> Bool
+  example odd_size([1, 2, 3], 0) == true
+
+fn badge(p: Person, short: Bool) -> String
+  example badge(Person(name: "Ada", tags: []), true) == "Ada (0)"
+  example badge(Person(name: "Ada", tags: []), false) == "Ada!"
+
+fn called(p: Person, keep: Bool) -> Person
+  example called(Person(name: "Ada", tags: ["x"]), false).name == "Ada!"
+  example called(Person(name: "Ada", tags: ["x"]), true) == Person(name: "Ada", tags: ["x"])
+
+fn greeting(p: Person) -> String
+  example greeting(Person(name: "Ada", tags: ["x"])) == "Ada!x"
+
+fn guest_name(g: Guest) -> String
+  example guest_name(Person(name: "Ada", tags: [])) == "Ada"
+  example guest_name(Nobody) == "-"
+
+fn welcome(p: Person, g: Guest) -> String
+  example welcome(Person(name: "Ada", tags: []), Nobody) == "Ada i -"
+
+fn like(names: List<String>, wanted: String) -> Int
+  example like(["ab", "b", "abc"], "ab") == 2
+
+fn longest(names: List<String>(len(α) > 0)) -> String
+  example longest(["a", "abc", "ab"]) == "abc"
+  example longest([]) == ""
+
+fn longest_of(names: List<String>) -> String
+  example longest_of([]) == "brak"
+  example longest_of(["a", "ab"]) == "ab"
+
+fn vowels(text: String) -> Int
+  example vowels("Ala ma kota") == 5
+
+fn between(low: String, c: String, high: String) -> Bool
+  example between("a", "k", "z") == true
+  example between("a", "ż", "z") == true
+
+fn dashed(text: String, n: Int) -> String
+  example dashed("ab", 3) == "ab---"

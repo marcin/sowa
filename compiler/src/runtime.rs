@@ -9,17 +9,19 @@
 //
 // Wartości: Int to i64 w zakresie ±(2⁵³-1) jak w JS, Money to i128 ze skalą 10²⁰ (jak Dec w JS),
 // rekord i wariant to nazwa i pola w kolejności z definicji typu.
-#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
+#![allow(unused, unsafe_op_in_unsafe_fn, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{c_char, c_int, c_long, c_uchar, CStr, CString};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
 // ---------- błędy ----------
 
-pub enum Ctl {
+// Jedno słowo: Result<Int, Ctl> i Result<String, Ctl> wracają z funkcji w rejestrach.
+pub struct Ctl(pub Box<Why>);
+pub enum Why {
     // Wynik `try` w teście: błąd wołanej funkcji.
     Ret(V),
     // Wartość niezgodna z typem: błąd programu.
@@ -31,8 +33,621 @@ pub enum Ctl {
 }
 pub type R = Result<V, Ctl>;
 
+#[rustfmt::skip]
+#[allow(non_snake_case)]
+impl Ctl {
+    #[cold] #[inline(never)] pub fn Ret(v: V) -> Ctl { Ctl(Box::new(Why::Ret(v))) }
+    #[cold] #[inline(never)] pub fn Type(m: String) -> Ctl { Ctl(Box::new(Why::Type(m))) }
+    #[cold] #[inline(never)] pub fn Fail(m: String) -> Ctl { Ctl(Box::new(Why::Fail(m))) }
+    #[cold] #[inline(never)] pub fn Db(m: String) -> Ctl { Ctl(Box::new(Why::Db(m))) }
+    // Wartość nie pasuje do typu: przy próbowaniu kolejnych typów to nie jest jeszcze błąd.
+    fn misfit(&self) -> bool { matches!(*self.0, Why::Type(_)) }
+}
+
 fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
     Err(Ctl::Type(msg.into()))
+}
+
+// ---------- pamięć ----------
+//
+// Programy w Sowie tworzą dużo małych wartości, które żyją krótko. Zwolniony blok do 512 bajtów trafia na
+// listę bloków tego rozmiaru w swoim wątku, a następny przydział bierze go stamtąd. Nowe bloki są wycinane
+// po kolei z większych kawałków. Małe bloki nie wracają więc do systemu, a większe przydziela System.
+//
+// Z zasobem Server każde połączenie ma swój wątek, a jego listy przepadałyby razem z nim i pamięć rosłaby
+// z każdym żądaniem. Taki program używa więc tylko System. Listy włącza start programu bez Server: blok
+// wzięty wcześniej z System może potem trafić na listę, bo ma pełny rozmiar z tej listy.
+
+struct Small;
+#[global_allocator]
+static ALLOC: Small = Small;
+
+const SMALL_STEP: usize = 16;
+const SMALL_MAX: usize = 512;
+const SMALL_CHUNK: usize = 64 << 10;
+
+struct Pools {
+    // Listy wolnych bloków: pierwsze słowo wolnego bloku to adres następnego.
+    free: [Cell<*mut u8>; SMALL_MAX / SMALL_STEP + 1],
+    // Niewykorzystana część ostatniego kawałka.
+    next: Cell<*mut u8>,
+    left: Cell<usize>,
+}
+thread_local! {
+    static POOLS: Pools = const {
+        Pools {
+            free: [const { Cell::new(std::ptr::null_mut()) }; SMALL_MAX / SMALL_STEP + 1],
+            next: Cell::new(std::ptr::null_mut()),
+            left: Cell::new(0),
+        }
+    };
+}
+impl Pools {
+    #[cold]
+    #[inline(never)]
+    unsafe fn chunk(&self, size: usize) -> *mut u8 {
+        let p = System.alloc(Layout::from_size_align_unchecked(SMALL_CHUNK, SMALL_STEP));
+        if !p.is_null() {
+            self.next.set(p.add(size));
+            self.left.set(SMALL_CHUNK - size);
+        }
+        p
+    }
+}
+#[inline]
+fn is_small(size: usize, align: usize) -> bool {
+    size <= SMALL_MAX && align <= SMALL_STEP
+}
+#[cfg(not(sowa_mini))]
+static POOLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[inline(always)]
+fn pooled() -> bool {
+    #[cfg(not(sowa_mini))]
+    return POOLED.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(sowa_mini)]
+    true
+}
+fn pools_on(_spec: &[(&'static str, Spec)]) {
+    #[cfg(not(sowa_mini))]
+    if _spec.iter().all(|(_, s)| s.ty != "Server") {
+        POOLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+// Małe bloki poza listami: cały rozmiar z listy.
+unsafe fn full(l: Layout) -> Layout {
+    Layout::from_size_align_unchecked(l.size().next_multiple_of(SMALL_STEP), SMALL_STEP)
+}
+unsafe impl GlobalAlloc for Small {
+    #[inline]
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        if !is_small(l.size(), l.align()) {
+            return System.alloc(l);
+        }
+        if !pooled() {
+            return System.alloc(full(l));
+        }
+        POOLS.with(|p| {
+            let n = l.size().div_ceil(SMALL_STEP);
+            let free = p.free[n].get();
+            if !free.is_null() {
+                p.free[n].set(*(free as *mut *mut u8));
+                return free;
+            }
+            let size = n * SMALL_STEP;
+            let left = p.left.get();
+            if left < size {
+                return p.chunk(size);
+            }
+            let next = p.next.get();
+            p.next.set(next.add(size));
+            p.left.set(left - size);
+            next
+        })
+    }
+    #[inline]
+    unsafe fn dealloc(&self, x: *mut u8, l: Layout) {
+        if !is_small(l.size(), l.align()) {
+            return System.dealloc(x, l);
+        }
+        if !pooled() {
+            return System.dealloc(x, full(l));
+        }
+        POOLS.with(|p| {
+            let free = &p.free[l.size().div_ceil(SMALL_STEP)];
+            *(x as *mut *mut u8) = free.get();
+            free.set(x);
+        })
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        if !is_small(l.size(), l.align()) {
+            return System.alloc_zeroed(l);
+        }
+        let x = self.alloc(l);
+        if !x.is_null() {
+            std::ptr::write_bytes(x, 0, l.size());
+        }
+        x
+    }
+    unsafe fn realloc(&self, x: *mut u8, l: Layout, size: usize) -> *mut u8 {
+        let (old, new) = (is_small(l.size(), l.align()), is_small(size, l.align()));
+        if !old && !new {
+            return System.realloc(x, l, size);
+        }
+        if old && new && l.size().div_ceil(SMALL_STEP) == size.div_ceil(SMALL_STEP) {
+            return x;
+        }
+        let y = self.alloc(Layout::from_size_align_unchecked(size, l.align()));
+        if !y.is_null() {
+            std::ptr::copy_nonoverlapping(x, y, l.size().min(size));
+            self.dealloc(x, l);
+        }
+        y
+    }
+}
+
+// ---------- tekst ----------
+//
+// String zajmuje 16 bajtów. Tekst do 15 bajtów leży w samej wartości, dopełniony zerami, a dłuższy
+// w buforze z licznikiem referencji albo w stałej programu. Wycinek dzieli bufor z oryginałem, a tekst,
+// który kończy się tam, gdzie zajęta część bufora, rośnie w miejscu: nikt inny nie widzi dopisanych bajtów.
+// Krótki tekst jest zawsze w środku, więc dwa krótkie napisy są równe, gdy mają te same 16 bajtów.
+
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+#[rustfmt::skip]
+enum Tag { L0, L1, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11, L12, L13, L14, L15, Buf, Lit }
+
+#[repr(C)]
+pub struct Str {
+    // Początek tekstu, jego długość i odległość od początku bufora. W krótkim tekście: 15 bajtów tekstu.
+    p: *const u8,
+    n: u32,
+    o: [u8; 3],
+    t: Tag,
+}
+
+#[repr(C)]
+struct Buf {
+    rc: Cell<usize>,
+    used: Cell<u32>,
+    cap: u32,
+}
+const BUF: usize = std::mem::size_of::<Buf>();
+// Mały wycinek większego bufora jest kopiowany, żeby nie trzymał w pamięci całego tekstu.
+const SHARE: usize = 4 << 20;
+
+#[allow(unsafe_op_in_unsafe_fn)]
+impl Buf {
+    #[inline]
+    fn new(cap: usize) -> *mut Buf {
+        let size = (cap + BUF + 15) & !15;
+        if size > u32::MAX as usize {
+            too_long();
+        }
+        // SAFETY: rozmiar jest większy od zera, a pamięć zwalnia Buf::free z tym samym rozmiarem.
+        unsafe {
+            let l = std::alloc::Layout::from_size_align_unchecked(size, 8);
+            let b = std::alloc::alloc(l) as *mut Buf;
+            if b.is_null() {
+                std::alloc::handle_alloc_error(l);
+            }
+            b.write(Buf { rc: Cell::new(1), used: Cell::new(0), cap: (size - BUF) as u32 });
+            b
+        }
+    }
+    // Większy bufor z tą samą treścią. Woła go tylko jedyny właściciel.
+    unsafe fn grow(b: *mut Buf, cap: usize) -> *mut Buf {
+        let size = (cap + BUF + 15) & !15;
+        if size > u32::MAX as usize {
+            too_long();
+        }
+        let old = std::alloc::Layout::from_size_align_unchecked((*b).cap as usize + BUF, 8);
+        let b = std::alloc::realloc(b as *mut u8, old, size) as *mut Buf;
+        if b.is_null() {
+            std::alloc::handle_alloc_error(std::alloc::Layout::from_size_align_unchecked(size, 8));
+        }
+        (*b).cap = (size - BUF) as u32;
+        b
+    }
+    #[inline(never)]
+    unsafe fn free(b: *mut Buf) {
+        std::alloc::dealloc(b as *mut u8, std::alloc::Layout::from_size_align_unchecked((*b).cap as usize + BUF, 8));
+    }
+    #[inline(always)]
+    unsafe fn data(b: *mut Buf) -> *mut u8 {
+        (b as *mut u8).add(BUF)
+    }
+}
+#[cold]
+fn too_long() -> ! {
+    panic!("tekst dłuższy niż 4 GB")
+}
+
+// Kopia n bajtów. Krótkie idą bez wołania memcpy: dwa zachodzące na siebie kawałki stałej długości.
+#[inline(always)]
+#[allow(unsafe_op_in_unsafe_fn)]
+unsafe fn put(d: *mut u8, p: *const u8, n: usize) {
+    use std::ptr::copy_nonoverlapping as cp;
+    if n > 32 {
+        cp(p, d, n);
+    } else if n >= 16 {
+        cp(p, d, 16);
+        cp(p.add(n - 16), d.add(n - 16), 16);
+    } else if n >= 8 {
+        cp(p, d, 8);
+        cp(p.add(n - 8), d.add(n - 8), 8);
+    } else if n >= 4 {
+        cp(p, d, 4);
+        cp(p.add(n - 4), d.add(n - 4), 4);
+    } else if n > 0 {
+        *d = *p;
+        *d.add(n / 2) = *p.add(n / 2);
+        *d.add(n - 1) = *p.add(n - 1);
+    }
+}
+
+// 16 bajtów krótkiego tekstu: jako dwie liczby (key_of) i jako liczba w kolejności alfabetycznej (ord_of).
+// Porównanie ze stałą programu to porównanie z taką liczbą.
+const fn short(s: &str) -> [u8; 16] {
+    let b = s.as_bytes();
+    assert!(b.len() < 16);
+    let mut w = [0u8; 16];
+    let mut i = 0;
+    while i < b.len() {
+        w[i] = b[i];
+        i += 1;
+    }
+    w[15] = b.len() as u8;
+    w
+}
+pub const fn key_of(s: &str) -> [u64; 2] {
+    // SAFETY: te same 16 bajtów.
+    unsafe { std::mem::transmute(short(s)) }
+}
+pub const fn ord_of(s: &str) -> u128 {
+    u128::from_be_bytes(short(s))
+}
+
+#[allow(unsafe_op_in_unsafe_fn)]
+impl Str {
+    // Stała programu: bez alokacji i licznika.
+    pub const fn lit(s: &'static str) -> Str {
+        if s.len() > 15 {
+            assert!(s.len() <= u32::MAX as usize);
+            return Str { p: s.as_ptr(), n: s.len() as u32, o: [0; 3], t: Tag::Lit };
+        }
+        // SAFETY: ostatni bajt to długość do 15, czyli poprawny Tag.
+        unsafe { std::mem::transmute(short(s)) }
+    }
+    #[inline]
+    pub fn new(s: &str) -> Str {
+        // SAFETY: bufor ma miejsce na cały tekst.
+        unsafe {
+            if s.len() < 16 {
+                return Str::small(s.as_ptr(), s.len());
+            }
+            let b = Buf::new(s.len());
+            std::ptr::copy_nonoverlapping(s.as_ptr(), Buf::data(b), s.len());
+            (*b).used.set(s.len() as u32);
+            Str::heap(b, 0, s.len())
+        }
+    }
+    // Tekst do 15 bajtów. Czyta tylko te bajty.
+    #[inline(always)]
+    unsafe fn small(p: *const u8, n: usize) -> Str {
+        let (lo, hi) = if n >= 8 {
+            let h = (p.add(n - 8) as *const u64).read_unaligned();
+            ((p as *const u64).read_unaligned(), h >> (8 * (15 - n)) >> 8)
+        } else if n >= 4 {
+            let l = (p as *const u32).read_unaligned() as u64;
+            (l | ((p.add(n - 4) as *const u32).read_unaligned() as u64) << (8 * (n - 4)), 0)
+        } else if n > 0 {
+            (*p as u64 | (*p.add(n / 2) as u64) << (8 * (n / 2)) | (*p.add(n - 1) as u64) << (8 * (n - 1)), 0)
+        } else {
+            (0, 0)
+        };
+        std::mem::transmute([lo, hi | (n as u64) << 56])
+    }
+    // Tekst jednego znaku ASCII.
+    #[inline(always)]
+    fn byte(b: u8) -> Str {
+        // SAFETY: długość 1 to poprawny Tag.
+        unsafe { std::mem::transmute([b as u64, 1u64 << 56]) }
+    }
+    #[inline]
+    pub fn of(c: char) -> Str {
+        if c.is_ascii() {
+            return Str::byte(c as u8);
+        }
+        let mut b = [0; 4];
+        let s = c.encode_utf8(&mut b);
+        // SAFETY: znak ma najwyżej 4 bajty.
+        unsafe { Str::small(s.as_ptr(), s.len()) }
+    }
+    // Przejmuje jedną referencję do bufora. Tekst ma co najmniej 16 bajtów, a at mieści się w 24 bitach.
+    #[inline(always)]
+    unsafe fn heap(b: *mut Buf, at: usize, n: usize) -> Str {
+        Str { p: Buf::data(b).add(at), n: n as u32, o: [at as u8, (at >> 8) as u8, (at >> 16) as u8], t: Tag::Buf }
+    }
+    #[inline(always)]
+    pub fn key(&self) -> [u64; 2] {
+        // SAFETY: Str ma 16 bajtów bez wypełnienia i wyrównanie 8.
+        unsafe { *(self as *const Str as *const [u64; 2]) }
+    }
+    // Do porównania `<` z ord_of. Dłuższy tekst: pierwsze 15 bajtów i znak, że jest coś dalej.
+    #[inline(always)]
+    pub fn ord(&self) -> u128 {
+        let k = if (self.t as u8) < 16 {
+            self.key()
+        } else {
+            // SAFETY: tekst poza wartością ma co najmniej 16 bajtów.
+            let k = unsafe { (self.p as *const [u64; 2]).read_unaligned() };
+            [k[0], k[1] | u64::from_ne_bytes([0, 0, 0, 0, 0, 0, 0, 255])]
+        };
+        (k[0].to_be() as u128) << 64 | k[1].to_be() as u128
+    }
+    #[inline(always)]
+    fn at(&self) -> usize {
+        (self.key()[1] >> 32) as usize & 0xff_ffff
+    }
+    #[inline(always)]
+    unsafe fn buf(&self) -> *mut Buf {
+        self.p.sub(self.at() + BUF) as *mut Buf
+    }
+    #[inline(always)]
+    fn raw(&self) -> (*const u8, usize) {
+        let t = self.t as usize;
+        if t < 16 { (self as *const Str as *const u8, t) } else { (self.p, self.n as usize) }
+    }
+    // Bajty tekstu, który leży poza wartością. Sama wartość może wtedy zostać w rejestrach.
+    #[inline(always)]
+    fn outer(&self) -> &[u8] {
+        debug_assert!(self.t as u8 >= 16);
+        // SAFETY: jak w as_str.
+        unsafe { std::slice::from_raw_parts(self.p, self.n as usize) }
+    }
+    #[inline(always)]
+    pub fn as_str(&self) -> &str {
+        let (p, n) = self.raw();
+        // SAFETY: tekst jest zawsze poprawnym UTF-8, a żyje co najmniej tak długo jak self.
+        unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(p, n)) }
+    }
+    // Wycinek od bajtu a do bajtu b, oba na granicy znaku.
+    #[inline]
+    pub fn cut(&self, a: usize, b: usize) -> Str {
+        let (p, len) = self.raw();
+        assert!(a <= b && b <= len);
+        let n = b - a;
+        // SAFETY: wycinek leży w tekście, a wspólny bufor dostaje kolejną referencję.
+        unsafe {
+            let q = p.add(a);
+            if n < 16 {
+                return Str::small(q, n);
+            }
+            if self.t == Tag::Lit {
+                return Str { p: q, n: n as u32, o: [0; 3], t: Tag::Lit };
+            }
+            let (f, at) = (self.buf(), self.at() + a);
+            if at >> 24 != 0 || (*f).cap as usize > SHARE && n < (*f).cap as usize / 16 {
+                return Str::new(std::str::from_utf8_unchecked(std::slice::from_raw_parts(q, n)));
+            }
+            (*f).rc.set((*f).rc.get() + 1);
+            Str::heap(f, at, n)
+        }
+    }
+    // Wycinek podany jako &str, który leży w tym tekście.
+    #[inline]
+    pub fn part(&self, s: &str) -> Str {
+        let a = s.as_ptr() as usize - self.raw().0 as usize;
+        self.cut(a, a + s.len())
+    }
+}
+impl Drop for Str {
+    #[inline(always)]
+    fn drop(&mut self) {
+        if self.t == Tag::Buf {
+            // SAFETY: ta wartość trzyma jedną referencję do bufora.
+            unsafe {
+                let b = self.buf();
+                let r = (*b).rc.get() - 1;
+                (*b).rc.set(r);
+                if r == 0 {
+                    Buf::free(b);
+                }
+            }
+        }
+    }
+}
+impl Clone for Str {
+    #[inline(always)]
+    fn clone(&self) -> Str {
+        // SAFETY: kopia dostaje własną referencję do bufora.
+        unsafe {
+            if self.t == Tag::Buf {
+                let b = self.buf();
+                (*b).rc.set((*b).rc.get() + 1);
+            }
+            std::ptr::read(self)
+        }
+    }
+}
+impl std::ops::Deref for Str {
+    type Target = str;
+    #[inline(always)]
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl PartialEq for Str {
+    #[inline(always)]
+    fn eq(&self, o: &Str) -> bool {
+        let (a, b) = (self.key(), o.key());
+        a == b || (a[1] >> 60) & (b[1] >> 60) & 1 == 1 && self.outer() == o.outer()
+    }
+}
+impl Eq for Str {}
+impl PartialOrd for Str {
+    #[inline]
+    fn partial_cmp(&self, o: &Str) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Str {
+    #[inline]
+    fn cmp(&self, o: &Str) -> std::cmp::Ordering {
+        let (a, b) = (self.ord(), o.ord());
+        if a != b || (self.t as u8) < 16 { a.cmp(&b) } else { self.outer().cmp(o.outer()) }
+    }
+}
+impl From<&str> for Str {
+    fn from(s: &str) -> Str {
+        Str::new(s)
+    }
+}
+impl From<Rc<str>> for Str {
+    fn from(s: Rc<str>) -> Str {
+        Str::new(&s)
+    }
+}
+impl From<String> for Str {
+    fn from(s: String) -> Str {
+        Str::new(&s)
+    }
+}
+impl std::fmt::Display for Str {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self)
+    }
+}
+impl std::fmt::Debug for Str {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+// Kawałki sklejone w jeden tekst, z jedną alokacją.
+pub fn scat(parts: &[&str]) -> Str {
+    let n = parts.iter().map(|p| p.len()).sum();
+    // SAFETY: kawałki zajmują razem n bajtów, a tyle ma bufor.
+    unsafe {
+        if n < 16 {
+            let mut w = [0u8; 16];
+            fill(w.as_mut_ptr(), parts);
+            return Str::small(w.as_ptr(), n);
+        }
+        let b = Buf::new(n);
+        fill(Buf::data(b), parts);
+        (*b).used.set(n as u32);
+        Str::heap(b, 0, n)
+    }
+}
+#[inline(always)]
+#[allow(unsafe_op_in_unsafe_fn)]
+unsafe fn fill(mut d: *mut u8, parts: &[&str]) {
+    for p in parts {
+        put(d, p.as_ptr(), p.len());
+        d = d.add(p.len());
+    }
+}
+// Dopisanie na końcu a. Gdy a kończy się na końcu zajętej części bufora i jest miejsce, bez kopiowania a.
+// Nowy bufor ma dwa razy tyle miejsca, więc n dopisań w pętli kosztuje tyle, co długość wyniku.
+pub fn sadd(mut a: Str, parts: &[&str]) -> Str {
+    let more: usize = parts.iter().map(|p| p.len()).sum();
+    if more == 0 {
+        return a;
+    }
+    let n = a.len() + more;
+    // SAFETY: dopisane bajty leżą za końcem każdego innego tekstu z tego bufora, a kawałki z tego samego
+    // bufora mają własną referencję, więc jedyny właściciel może go powiększyć.
+    unsafe {
+        if a.t != Tag::Buf {
+            if n < 16 {
+                let (mut w, k) = (a.key(), a.len());
+                fill((w.as_mut_ptr() as *mut u8).add(k), parts);
+                return Str::small(w.as_ptr() as *const u8, n);
+            }
+            let (b, k) = (Buf::new((2 * n).max(96)), a.len());
+            put(Buf::data(b), a.as_str().as_ptr(), k);
+            fill(Buf::data(b).add(k), parts);
+            (*b).used.set(n as u32);
+            return Str::heap(b, 0, n);
+        }
+        let mut b = a.buf();
+        let (at, k) = (a.at(), a.len());
+        let end = at + k;
+        let last = end == (*b).used.get() as usize;
+        if !last || end + more > (*b).cap as usize {
+            let cap = n.max(2 * k);
+            if last && at == 0 && (*b).rc.get() == 1 {
+                b = Buf::grow(b, cap);
+                a.p = Buf::data(b);
+            } else {
+                let c = Buf::new(cap);
+                std::ptr::copy_nonoverlapping(a.p, Buf::data(c), k);
+                a = Str::heap(c, 0, k);
+                b = c;
+            }
+        }
+        let end = a.at() + k;
+        fill(Buf::data(b).add(end), parts);
+        (*b).used.set((end + more) as u32);
+        a.n = n as u32;
+        a
+    }
+}
+
+// Dopisanie jednego tekstu. Dwa krótkie, których suma też jest krótka: działanie na liczbach.
+#[inline]
+pub fn sone(a: Str, b: &Str) -> Str {
+    let (n, m) = (a.t as u32, b.t as u32);
+    if n + m < 16 {
+        let bits = |k: [u64; 2]| (k[0] as u128) | (k[1] as u128) << 64;
+        // Najwyższy bajt to długość: z b znika przy przesunięciu, a suma długości jest dodana osobno.
+        let text = (bits(b.key()) & (u128::MAX >> 8)) << (8 * n);
+        let sum = bits(a.key()) + text + ((m as u128) << 120);
+        // SAFETY: to bajty krótkiego tekstu o długości n + m, dalej same zera. Krótkie a niczego nie trzyma.
+        return unsafe { std::mem::transmute::<[u64; 2], Str>([sum as u64, (sum >> 64) as u64]) };
+    }
+    if m < 16 { sshort(a, b.key()) } else { slong(a, b) }
+}
+#[inline(never)]
+fn slong(mut a: Str, b: &Str) -> Str {
+    if a.t == Tag::Buf {
+        let (p, m) = (b.p, b.n as usize);
+        // SAFETY: b ma co najmniej 16 bajtów poza wartością, a za końcem zajętej części bufora nikt nie czyta.
+        unsafe {
+            let w = a.buf();
+            let end = a.at() + a.len();
+            if end == (*w).used.get() as usize && end + m <= (*w).cap as usize {
+                put(Buf::data(w).add(end), p, m);
+                (*w).used.set((end + m) as u32);
+                a.n += m as u32;
+                return a;
+            }
+        }
+    }
+    sadd(a, &[b])
+}
+// Krótki tekst (jego key()) na koniec bufora z miejscem na 16 bajtów: jeden zapis.
+#[inline(never)]
+fn sshort(mut a: Str, k: [u64; 2]) -> Str {
+    let m = (k[1] >> 56) as usize;
+    if a.t == Tag::Buf {
+        // SAFETY: za końcem zajętej części bufora nikt nie czyta, a zapis mieści się w buforze.
+        unsafe {
+            let w = a.buf();
+            let end = a.at() + a.len();
+            if end == (*w).used.get() as usize && end + 16 <= (*w).cap as usize {
+                (Buf::data(w).add(end) as *mut [u64; 2]).write_unaligned(k);
+                (*w).used.set((end + m) as u32);
+                a.n += m as u32;
+                return a;
+            }
+        }
+    }
+    // SAFETY: jak wyżej: to są bajty krótkiego tekstu.
+    let b = unsafe { std::mem::transmute::<[u64; 2], Str>(k) };
+    sadd(a, &[&b])
 }
 
 // ---------- wartości ----------
@@ -44,9 +659,9 @@ pub enum V {
     Dec(i128),
     // Zawsze skończona i nigdy −0: pilnuje tego float().
     Float(f64),
-    Str(Rc<str>),
+    Str(Str),
     Bool(bool),
-    Html(Rc<str>),
+    Html(Str),
     // Rok, miesiąc, dzień (i godzina, minuta, sekunda). Małe pola, żeby cała wartość miała 32 bajty.
     Date(i32, u8, u8),
     DT(i32, u8, u8, u8, u8, u8),
@@ -75,7 +690,7 @@ impl Obj {
 }
 
 pub fn s(x: &str) -> V {
-    V::Str(Rc::from(x))
+    V::Str(Str::new(x))
 }
 pub fn list(v: Vec<V>) -> V {
     V::List(Rc::new(v))
@@ -306,10 +921,7 @@ pub fn add(a: V, b: V) -> R {
     };
     match (&a, &b) {
         (V::Str(x), V::Str(y)) => {
-            let mut o = String::with_capacity(x.len() + y.len());
-            o.push_str(x);
-            o.push_str(y);
-            Ok(V::Str(Rc::from(o)))
+            Ok(V::Str(sadd(x.clone(), &[y])))
         }
         (V::Int(x), V::Int(y)) => int(x.checked_add(*y)),
         (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
@@ -321,6 +933,13 @@ pub fn add(a: V, b: V) -> R {
             None => terr("kwota poza zakresem"),
         },
         _ => terr(format!("nie da się dodać {} i {}", show(&a), show(&b))),
+    }
+}
+// `xs + [x]` na liście dynamicznej, bez listy pośredniej.
+pub fn vpush(a: V, x: V) -> R {
+    match a {
+        V::List(xs) => Ok(V::List(lpush(xs, x))),
+        a => add(a, list(vec![x])),
     }
 }
 pub fn sub(a: V, b: V) -> R {
@@ -586,6 +1205,7 @@ pub fn cmp(a: &V, b: &V) -> Result<i32, Ctl> {
     }
 }
 
+#[inline]
 pub fn bool_(x: V) -> Result<bool, Ctl> {
     match x {
         V::Bool(b) => Ok(b),
@@ -638,7 +1258,8 @@ pub enum Ty {
     List(T),
     Map(T, T),
     Cap(&'static str),
-    Ref(&'static str),
+    // Nazwa i znaleziony dla niej typ (zob. known).
+    Ref(&'static str, OnceCell<T>),
     Var(&'static str),
     Union(Vec<T>),
     Refine(T, Rc<dyn Fn(V) -> R>, &'static str, Hints),
@@ -663,7 +1284,7 @@ pub fn tcap(n: &'static str) -> T {
     Rc::new(Ty::Cap(n))
 }
 pub fn tref(n: &'static str) -> T {
-    Rc::new(Ty::Ref(n))
+    Rc::new(Ty::Ref(n, OnceCell::new()))
 }
 pub fn tvar(n: &'static str) -> T {
     Rc::new(Ty::Var(n))
@@ -675,31 +1296,54 @@ pub fn trefine(b: T, c: Rc<dyn Fn(V) -> R>, src: &'static str, h: Hints) -> T {
     Rc::new(Ty::Refine(b, c, src, h))
 }
 
-// FNV-1a dla map z nazwami typów i wariantów. Klucze pochodzą tylko z kodu programu, więc
-// odporność domyślnego SipHash na złośliwe klucze jest tu niepotrzebna.
-pub struct Fnv(u64);
-impl Default for Fnv {
-    fn default() -> Self {
-        Fnv(0xcbf29ce484222325)
+// Tablica nazw typów, wariantów i wzorców: adresowanie otwarte ze skrótem FNV-1a. Klucze pochodzą tylko
+// z kodu programu, więc odporność `HashMap` na złośliwe klucze jest tu niepotrzebna.
+pub struct Names<'a, X>(Vec<Option<(&'a str, X)>>, usize);
+impl<'a, X> Names<'a, X> {
+    const fn new() -> Names<'a, X> {
+        Names(vec![], 0)
     }
-}
-impl std::hash::Hasher for Fnv {
-    fn write(&mut self, bytes: &[u8]) {
-        for b in bytes {
-            self.0 = (self.0 ^ *b as u64).wrapping_mul(0x100000001b3);
+    // Miejsce klucza albo pierwsze wolne, w którym by leżał.
+    fn slot(&self, k: &str) -> usize {
+        let [a, b] = seeds();
+        let mask = self.0.len() - 1;
+        let mut i = bytes_hash(k.as_bytes(), a, b) as usize & mask;
+        while self.0[i].as_ref().is_some_and(|(x, _)| *x != k) {
+            i = (i + 1) & mask;
         }
+        i
     }
-    fn finish(&self) -> u64 {
-        self.0
+    fn get(&self, k: &str) -> Option<&X> {
+        if self.0.is_empty() {
+            return None;
+        }
+        self.0[self.slot(k)].as_ref().map(|(_, x)| x)
+    }
+    // Czy klucz jest nowy.
+    fn insert(&mut self, k: &'a str, x: X) -> bool {
+        if 2 * self.1 >= self.0.len() {
+            let more = (2 * self.0.len()).max(64);
+            for (k, x) in std::mem::replace(&mut self.0, (0..more).map(|_| None).collect()).into_iter().flatten() {
+                let i = self.slot(k);
+                self.0[i] = Some((k, x));
+            }
+        }
+        let i = self.slot(k);
+        let new = self.0[i].is_none();
+        self.1 += new as usize;
+        self.0[i] = Some((k, x));
+        new
+    }
+    fn iter(&self) -> impl Iterator<Item = &(&'a str, X)> {
+        self.0.iter().flatten()
     }
 }
-type Names<X> = HashMap<&'static str, X, std::hash::BuildHasherDefault<Fnv>>;
 
 thread_local! {
-    static TYPES: RefCell<Names<T>> = RefCell::new(Names::default());
+    static TYPES: RefCell<Names<'static, T>> = RefCell::new(Names::new());
     // Pola wariantu; None to wariant bez danych.
-    static VD: RefCell<Names<Option<Rc<Fields>>>> = RefCell::new(Names::default());
-    static VS: RefCell<Names<V>> = RefCell::new(Names::default());
+    static VD: RefCell<Names<'static, Option<Rc<Fields>>>> = RefCell::new(Names::new());
+    static VS: RefCell<Names<'static, V>> = RefCell::new(Names::new());
 }
 
 pub fn deftype(n: &'static str, t: T) {
@@ -750,6 +1394,17 @@ fn lookup(n: &str) -> Result<T, Ctl> {
         None => terr(format!("nieznany typ {}", n)),
     }
 }
+// Typ z tref: szukany po nazwie tylko raz.
+#[inline]
+fn known<'a>(n: &str, t: &'a OnceCell<T>) -> Result<&'a T, Ctl> {
+    match t.get() {
+        Some(t) => Ok(t),
+        None => {
+            let found = lookup(n)?;
+            Ok(t.get_or_init(|| found))
+        }
+    }
+}
 fn vfields(n: &str) -> Option<Rc<Fields>> {
     VD.with(|m| m.borrow().get(n).cloned().flatten())
 }
@@ -760,7 +1415,7 @@ pub fn tname(d: &Ty) -> String {
         Ty::Prim(p) => pname(*p).into(),
         Ty::List(e) => format!("List<{}>", tname(e)),
         Ty::Map(k, v) => format!("Map<{}, {}>", tname(k), tname(v)),
-        Ty::Cap(n) | Ty::Ref(n) | Ty::Var(n) | Ty::Rec(n, _) | Ty::Named(n, _) => n.to_string(),
+        Ty::Cap(n) | Ty::Ref(n, _) | Ty::Var(n) | Ty::Rec(n, _) | Ty::Named(n, _) => n.to_string(),
         Ty::Union(a) => a.iter().map(|t| tname(t)).collect::<Vec<_>>().join(" | "),
         Ty::Refine(_, _, src, _) => src.to_string(),
     }
@@ -809,10 +1464,10 @@ pub fn is(d: &Ty, v: &V) -> bool {
         Ty::List(e) => matches!(v, V::List(xs) if xs.iter().all(|x| is(e, x))),
         Ty::Map(k, e) => matches!(v, V::Map(m) if m.known(k, e) || m.iter().all(|(a, x)| is(k, a) && is(e, x))),
         Ty::Cap(n) => cap_ok(n, v),
-        Ty::Ref(n) => lookup(n).is_ok_and(|t| is(&t, v)),
+        Ty::Ref(n, t) => known(n, t).is_ok_and(|t| is(t, v)),
         Ty::Named(_, t) => is(t, v),
-        Ty::Rec(n, _) => matches!(v, V::Rec(o) if o.n == *n),
-        Ty::Var(n) => matches!(v, V::Var(o) if o.n == *n),
+        Ty::Rec(n, _) => matches!(v, V::Rec(o) if same_name(o.n, n)),
+        Ty::Var(n) => matches!(v, V::Var(o) if same_name(o.n, n)),
         Ty::Union(a) => a.iter().any(|t| is(t, v)),
         Ty::Refine(b, c, _, _) => {
             if !is(b, v) {
@@ -823,6 +1478,32 @@ pub fn is(d: &Ty, v: &V) -> bool {
                 Err(_) => false,
             }
         }
+    }
+}
+
+#[inline]
+fn same_name(a: &str, b: &str) -> bool {
+    a.len() == b.len() && (a.as_ptr() == b.as_ptr() || a == b)
+}
+
+// Czy wartość pasuje do typu bez żadnej zamiany. None: nie da się tego stwierdzić od razu, bo typ ma
+// warunek, listę albo Money, albo Int stoi w miejscu na Float, więc trzeba wywołać conform.
+fn same(d: &Ty, v: &V) -> Option<bool> {
+    match d {
+        Ty::Var(_) | Ty::Rec(..) => Some(is(d, v)),
+        Ty::Prim(P::Float) if matches!(v, V::Int(_)) => None,
+        Ty::Prim(p) if *p != P::Money => Some(prim_is(*p, v)),
+        Ty::Ref(n, t) => same(known(n, t).ok()?, v),
+        Ty::Named(_, t) => same(t, v),
+        Ty::Union(a) => {
+            for t in a {
+                if same(t, v)? {
+                    return Some(true);
+                }
+            }
+            Some(false)
+        }
+        _ => None,
     }
 }
 
@@ -885,6 +1566,9 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             // Lista bez Int na miejscu Money zostaje ta sama.
             let mut out: Option<Vec<V>> = None;
             for (i, x) in xs.iter().enumerate() {
+                if out.is_none() && same(e, x) == Some(true) {
+                    continue;
+                }
                 let y = conform(e, x.clone(), &Wh::Idx(what, i))?;
                 keep(&mut out, xs, i, y);
             }
@@ -907,23 +1591,22 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             }
             Ok(v)
         }
-        Ty::Ref(n) => conform(&*lookup(n)?, v, what),
-        Ty::Named(_, t) => match fits(t, &v)? {
-            Some(x) => Ok(x),
-            None => fail(&v, ""),
-        },
-        Ty::Rec(n, _) => match &v {
-            V::Rec(o) if o.n == *n => Ok(v),
-            _ => fail(&v, ""),
-        },
-        Ty::Var(n) => match &v {
-            V::Var(o) if o.n == *n => Ok(v),
-            _ => fail(&v, ""),
-        },
-        Ty::Union(_) => match fits(d, &v)? {
-            Some(x) => Ok(x),
-            None => fail(&v, ""),
-        },
+        Ty::Ref(n, t) => conform(known(n, t)?, v, what),
+        Ty::Rec(..) | Ty::Var(_) => {
+            if !is(d, &v) {
+                return fail(&v, "");
+            }
+            Ok(v)
+        }
+        Ty::Named(..) | Ty::Union(_) => {
+            if same(d, &v) == Some(true) {
+                return Ok(v);
+            }
+            match fits(d, &v)? {
+                Some(x) => Ok(x),
+                None => fail(&v, ""),
+            }
+        }
         Ty::Refine(b, c, _, _) => {
             let x = conform(b, v, what)?;
             match c(x.clone())? {
@@ -934,6 +1617,16 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
     }
 }
 
+// Pole typu d po dopisaniu jednego elementu: reszta listy była sprawdzona wcześniej.
+pub fn conform_last(d: &Ty, v: V, what: &Wh) -> R {
+    if let (Ty::List(e), V::List(xs)) = (d, &v) {
+        if xs.last().is_some_and(|x| same(e, x) == Some(true)) {
+            return Ok(v);
+        }
+    }
+    conform(d, v, what)
+}
+
 // To samo sprawdzenie bez komunikatu: None, gdy wartość nie pasuje. Unia próbuje wariantów po kolei,
 // a komunikat zawiera całą wartość, więc składany przy każdej próbie kosztowałby tyle, ile ma ona danych.
 fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
@@ -942,7 +1635,7 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
         Ty::Prim(_) | Ty::Cap(_) | Ty::Rec(..) | Ty::Var(_) if !is(d, v) => Ok(None),
         Ty::Prim(P::Money) => match dm(v) {
             Ok(m) => Ok(Some(V::Dec(m))),
-            Err(Ctl::Type(_)) => Ok(None),
+            Err(e) if e.misfit() => Ok(None),
             Err(e) => Err(e),
         },
         Ty::Prim(P::Float) => Ok(Some(match v {
@@ -950,8 +1643,8 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
             v => v.clone(),
         })),
         Ty::Prim(_) | Ty::Cap(_) | Ty::Rec(..) | Ty::Var(_) => Ok(Some(v.clone())),
-        Ty::Ref(n) => match lookup(n) {
-            Ok(t) => fits(&t, v),
+        Ty::Ref(n, t) => match known(n, t) {
+            Ok(t) => fits(t, v),
             Err(_) => Ok(None),
         },
         Ty::Named(_, t) => fits(t, v),
@@ -981,7 +1674,8 @@ fn fits(d: &Ty, v: &V) -> Result<Option<V>, Ctl> {
             let Some(x) = fits(b, v)? else { return Ok(None) };
             match c(x.clone()) {
                 Ok(V::Bool(true)) => Ok(Some(x)),
-                Ok(_) | Err(Ctl::Type(_)) => Ok(None),
+                Ok(_) => Ok(None),
+                Err(e) if e.misfit() => Ok(None),
                 Err(e) => Err(e),
             }
         }
@@ -1015,13 +1709,13 @@ pub fn conform_s(d: &Ty, v: V, what: &str) -> R {
 
 fn target(d: &Ty) -> Result<T, Ctl> {
     let mut d: T = match d {
-        Ty::Ref(n) => lookup(n)?,
+        Ty::Ref(n, t) => known(n, t)?.clone(),
         Ty::Named(_, t) | Ty::Refine(t, ..) => t.clone(),
         _ => return Ok(Rc::new(Ty::Any)),
     };
     for _ in 0..20 {
         let next = match &*d {
-            Ty::Ref(n) => lookup(n)?,
+            Ty::Ref(n, t) => known(n, t)?.clone(),
             Ty::Named(_, t) | Ty::Refine(t, ..) => t.clone(),
             _ => break,
         };
@@ -1064,7 +1758,7 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
     })();
     match r {
         Ok(x) => Ok(Some(x)),
-        Err(Ctl::Type(_)) => Ok(None),
+        Err(e) if e.misfit() => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -1077,11 +1771,36 @@ fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
 pub fn as_strict(d: &Ty, v: V, src: &str) -> R {
     match as_(d, v.clone())? {
         Some(x) => Ok(x),
-        None => terr(format!("{} as {}: wartość nie pasuje do typu", show(&v), src)),
+        None => Err(as_err(v, src)),
+    }
+}
+#[cold]
+#[inline(never)]
+pub fn as_err(v: V, src: &str) -> Ctl {
+    Ctl::Type(format!("{} as {}: wartość nie pasuje do typu", show(&v), src))
+}
+// Nazwa rodzaju wartości; według niej unia wybiera swój atom.
+pub fn kind(v: &V) -> &'static str {
+    match v {
+        V::Int(_) => "int",
+        V::Float(_) => "float",
+        V::Bool(_) => "bool",
+        V::Str(_) => "str",
+        V::Bytes(_) => "bytes",
+        V::List(_) => "list",
+        V::Rec(o) | V::Var(o) => o.n,
+        _ => "",
     }
 }
 
 fn build(n: &'static str, fs: &Fields, mut given: Vec<(&'static str, V)>) -> Result<Vec<(&'static str, V)>, Ctl> {
+    // Pola podane w kolejności z definicji zostają w tej samej liście.
+    if given.len() == fs.len() && given.iter().zip(fs).all(|((k, _), (f, _))| same_name(k, f)) {
+        for ((f, x), (_, fd)) in given.iter_mut().zip(fs) {
+            *x = conform(fd, mv(x), &Wh::Field(n, f))?;
+        }
+        return Ok(given);
+    }
     let mut out = Vec::with_capacity(fs.len());
     for (f, fd) in fs.iter() {
         let Some(i) = given.iter().position(|(k, _)| k == f) else {
@@ -1184,19 +1903,40 @@ pub fn field_ref(o: &V, name: &str) -> R {
     }
 }
 
+#[inline]
 pub fn isrec(v: &V, n: &str) -> bool {
     matches!(v, V::Rec(o) if o.n == n)
 }
+#[inline]
 pub fn isv(v: &V, n: &str) -> bool {
     matches!(v, V::Var(o) if o.n == n)
 }
+#[inline]
 pub fn is_str(v: &V, lit: &str) -> bool {
     matches!(v, V::Str(s) if &**s == lit)
 }
-// Wynik z tablicy posortowanej po pierwszym napisie.
-pub fn find_str(v: &V, table: &[(&'static str, &'static str)]) -> Option<&'static str> {
+// Wynik z tablicy `\0klucz\1wartość\0klucz\1wartość…` posortowanej według kluczy. Jeden tekst jest w programie
+// kilka razy mniejszy niż tablica par i szybciej się kompiluje.
+pub fn find_str(v: &V, table: &'static str) -> Option<&'static str> {
     let V::Str(s) = v else { return None };
-    table.binary_search_by(|(k, _)| (*k).cmp(&**s)).ok().map(|i| table[i].1)
+    find_text(s, table)
+}
+pub fn find_text(t: &str, table: &'static str) -> Option<&'static str> {
+    use std::cmp::Ordering::*;
+    let b = table.as_bytes();
+    let (mut lo, mut hi) = (0, b.len());
+    while lo < hi {
+        // Wiersz, w którym leży środek zakresu.
+        let row = (lo..(lo + hi) / 2 + 1).rev().find(|i| b[*i] == 0)?;
+        let val = row + b[row..].iter().position(|c| *c == 1)?;
+        let end = b[val..].iter().position(|c| *c == 0).map_or(b.len(), |n| val + n);
+        match b[row + 1..val].cmp(t.as_bytes()) {
+            Less => lo = end,
+            Greater => hi = row,
+            Equal => return Some(&table[val + 1..end]),
+        }
+    }
+    None
 }
 pub fn list_len(v: &V) -> Option<usize> {
     match v {
@@ -1337,8 +2077,8 @@ fn last_keys(kv: Vec<(String, J)>) -> Vec<(String, J)> {
     let keep: Vec<bool> = if kv.len() <= 16 {
         kv.iter().enumerate().map(|(i, x)| kv[i + 1..].iter().all(|y| y.0 != x.0)).collect()
     } else {
-        let mut seen = std::collections::HashSet::with_capacity(kv.len());
-        let mut k: Vec<bool> = kv.iter().rev().map(|x| seen.insert(x.0.as_str())).collect();
+        let mut seen = Names::new();
+        let mut k: Vec<bool> = kv.iter().rev().map(|x| seen.insert(x.0.as_str(), ())).collect();
         k.reverse();
         k
     };
@@ -1719,7 +2459,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             }
             Ok(list(out))
         }
-        Ty::Ref(n) => from_json(&*lookup(n)?, j, form),
+        Ty::Ref(n, t) => from_json(known(n, t)?, j, form),
         Ty::Named(_, t) => from_json(t, j, form),
         Ty::Refine(b, ..) => {
             let x = from_json(b, j, form)?;
@@ -1759,7 +2499,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
         Ty::Union(a) => {
             for t in a {
                 match from_json(t, j, form) {
-                    Err(Ctl::Type(_)) => continue,
+                    Err(e) if e.misfit() => continue,
                     r => return r,
                 }
             }
@@ -2004,44 +2744,58 @@ fn m_node(n: &Node, s: &[char], i: usize, k: &dyn Fn(usize) -> bool) -> bool {
 }
 
 thread_local! {
-    static REGEXES: RefCell<HashMap<String, Rc<Regex>>> = RefCell::new(HashMap::new());
+    static REGEXES: RefCell<Names<'static, Rc<Regex>>> = RefCell::new(Names::new());
 }
 fn regex(src: &str) -> Result<Rc<Regex>, Ctl> {
     if let Some(r) = REGEXES.with(|m| m.borrow().get(src).cloned()) {
         return Ok(r);
     }
     let r = Rc::new(Regex::new(src).map_err(Ctl::Type)?);
-    REGEXES.with(|m| m.borrow_mut().insert(src.to_string(), r.clone()));
+    REGEXES.with(|m| m.borrow_mut().insert(src.to_string().leak(), r.clone()));
     Ok(r)
 }
 
 // ---------- funkcje wbudowane ----------
 
-fn st(x: &V, f: &str) -> Result<Rc<str>, Ctl> {
+fn st(x: &V, f: &str) -> Result<Str, Ctl> {
     match x {
         V::Str(s) => Ok(s.clone()),
         _ => terr(format!("{}: oczekiwano String, jest {}", f, show(x))),
     }
 }
-fn only_digits(t: &str) -> bool {
+pub fn only_digits(t: &str) -> bool {
     !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())
 }
 
 pub fn b_segments(p: V) -> R {
     let p = st(&p, "segments")?;
-    Ok(list(p.split('/').filter(|x| !x.is_empty()).map(s).collect()))
+    Ok(list(p.split('/').filter(|x| !x.is_empty()).map(|x| V::Str(p.part(x))).collect()))
 }
 pub fn b_parse_int(x: V) -> R {
-    let t = st(&x, "parse_int")?;
+    Ok(parse_(&st(&x, "parse_int")?).map_or_else(|| vsing("NotANumber"), V::Int))
+}
+pub fn parse_(t: &str) -> Option<i64> {
+    let digits = t.strip_prefix('-').unwrap_or(t).as_bytes();
+    // Do 15 cyfr mieści się w Int.
+    if let 1..=15 = digits.len() {
+        let mut n = 0;
+        for d in digits {
+            match d {
+                b'0'..=b'9' => n = n * 10 + (d - b'0') as i64,
+                _ => return parse_any(t),
+            }
+        }
+        return Some(if digits.len() < t.len() { -n } else { n });
+    }
+    parse_any(t)
+}
+#[inline(never)]
+fn parse_any(t: &str) -> Option<i64> {
     let t = t.trim();
-    let body = t.strip_prefix('-').unwrap_or(t);
-    if !only_digits(body) {
-        return Ok(vsing("NotANumber"));
+    if !only_digits(t.strip_prefix('-').unwrap_or(t)) {
+        return None;
     }
-    match t.parse::<i64>() {
-        Ok(n) if (-MAX_SAFE..=MAX_SAFE).contains(&n) => Ok(V::Int(n)),
-        _ => Ok(vsing("NotANumber")),
-    }
+    t.parse().ok().filter(|n| (-MAX_SAFE..=MAX_SAFE).contains(n))
 }
 pub fn b_parse_money(x: V) -> R {
     let t = st(&x, "parse_money")?;
@@ -2091,23 +2845,7 @@ pub fn b_distinct(xs: V) -> R {
     Ok(list(out))
 }
 pub fn b_sort_by(xs: V, f: V) -> R {
-    let xs = iter_(xs)?;
-    let mut keyed = Vec::with_capacity(xs.len());
-    for x in xs.iter() {
-        keyed.push((apply(&f, x.clone())?, x.clone()));
-    }
-    let mut err = None;
-    keyed.sort_by(|a, b| match cmp(&a.0, &b.0) {
-        Ok(c) => c.cmp(&0),
-        Err(e) => {
-            err.get_or_insert(e);
-            std::cmp::Ordering::Equal
-        }
-    });
-    if let Some(e) = err {
-        return Err(e);
-    }
-    Ok(list(keyed.into_iter().map(|k| k.1).collect()))
+    Ok(V::List(lsort_v(iter_(xs)?, |x| apply(&f, x.clone()))?))
 }
 pub fn b_len(x: V) -> R {
     match &x {
@@ -2131,67 +2869,86 @@ pub fn b_at(xs: V, i: V) -> R {
 pub fn b_join(xs: V, sep: V) -> R {
     let V::List(xs) = &xs else { return terr(format!("join działa na liście, a dostał {}", show(&xs))) };
     let sep = st(&sep, "join")?;
-    let mut out = String::new();
-    for (k, x) in xs.iter().enumerate() {
-        if k > 0 {
-            out.push_str(&sep);
+    let mut ss = Vec::with_capacity(xs.len());
+    for x in xs.iter() {
+        match x {
+            V::Str(t) => ss.push(t.as_str()),
+            x => return st(x, "join").map(V::Str),
         }
-        out.push_str(&st(x, "join")?);
     }
-    Ok(s(&out))
+    Ok(V::Str(join_all(ss.into_iter(), &sep)))
 }
 pub fn b_split(x: V, sep: V) -> R {
     let (t, p) = (st(&x, "split")?, st(&sep, "split")?);
     if p.is_empty() {
         return Ok(list(t.encode_utf16().map(|u| s(&String::from_utf16_lossy(&[u]))).collect()));
     }
-    Ok(list(t.split(&*p).map(s).collect()))
+    Ok(list(t.split(&*p).map(|x| V::Str(t.part(x))).collect()))
 }
 pub fn b_chars(x: V) -> R {
     let t = st(&x, "chars")?;
-    Ok(list(t.chars().map(|c| V::Str(Rc::from(c.encode_utf8(&mut [0; 4]) as &str))).collect()))
+    Ok(list(t.chars().map(|c| V::Str(Str::of(c))).collect()))
 }
 pub fn b_char(code: V) -> R {
     let V::Int(n) = code else { return terr("char: oczekiwano Int") };
-    match u32::try_from(n).ok().and_then(char::from_u32) {
-        Some(c) => Ok(s(c.encode_utf8(&mut [0; 4]))),
-        None => terr(format!("char: {} nie jest kodem znaku", n)),
-    }
+    char_(n).map(V::Str)
 }
 pub fn b_trim(x: V) -> R {
-    Ok(s(st(&x, "trim")?.trim_matches(is_space)))
+    Ok(V::Str(trim_(&st(&x, "trim")?)))
+}
+// Tekst bez zmian wraca bez kopiowania.
+pub fn lower_(t: &Str) -> Str {
+    if !t.is_ascii() {
+        return Str::from(t.to_lowercase());
+    }
+    if t.bytes().any(|b| b.is_ascii_uppercase()) { Str::from(t.to_ascii_lowercase()) } else { t.clone() }
+}
+pub fn upper_(t: &Str) -> Str {
+    if !t.is_ascii() {
+        return Str::from(t.to_uppercase());
+    }
+    if t.bytes().any(|b| b.is_ascii_lowercase()) { Str::from(t.to_ascii_uppercase()) } else { t.clone() }
+}
+pub fn remove_(t: &Str, p: &str) -> Str {
+    if p.is_empty() || !str_contains(t, p) {
+        return t.clone();
+    }
+    split_(t, p).text()
+}
+#[inline]
+pub fn drop_prefix_(t: &Str, p: &str) -> Str {
+    if t.starts_with(p) { t.cut(p.len(), t.len()) } else { t.clone() }
 }
 pub fn b_lower(x: V) -> R {
-    Ok(s(&st(&x, "lower")?.to_lowercase()))
+    Ok(V::Str(lower_(&st(&x, "lower")?)))
 }
 pub fn b_upper(x: V) -> R {
-    Ok(s(&st(&x, "upper")?.to_uppercase()))
+    Ok(V::Str(upper_(&st(&x, "upper")?)))
 }
 pub fn b_remove(x: V, part: V) -> R {
-    let (t, p) = (st(&x, "remove")?, st(&part, "remove")?);
-    if p.is_empty() {
-        return Ok(x);
-    }
-    Ok(s(&t.replace(&*p, "")))
+    Ok(V::Str(remove_(&st(&x, "remove")?, &st(&part, "remove")?)))
 }
 pub fn b_drop_prefix(x: V, p: V) -> R {
-    let (t, p) = (st(&x, "drop_prefix")?, st(&p, "drop_prefix")?);
-    match t.strip_prefix(&*p) {
-        Some(r) => Ok(s(r)),
-        None => Ok(x),
-    }
+    Ok(V::Str(drop_prefix_(&st(&x, "drop_prefix")?, &st(&p, "drop_prefix")?)))
 }
 pub fn b_pad_left(x: V, n: V, ch: V) -> R {
     let (t, c) = (st(&x, "pad_left")?, st(&ch, "pad_left")?);
     let V::Int(n) = n else { return terr("pad_left: oczekiwano Int") };
+    Ok(V::Str(pad_(&t, n, &c)))
+}
+// Długość jest liczona w jednostkach UTF-16.
+pub fn pad_(t: &Str, n: i64, c: &str) -> Str {
     let have = t.encode_utf16().count() as i64;
     if have >= n || c.is_empty() {
-        return Ok(x);
+        return t.clone();
     }
-    let fill: Vec<u16> = c.encode_utf16().cycle().take((n - have) as usize).collect();
-    let mut out = String::from_utf16_lossy(&fill);
-    out.push_str(&t);
-    Ok(s(&out))
+    let k = (n - have) as usize;
+    if let ([x], 0..=16) = (c.as_bytes(), k) {
+        let w = [*x; 16];
+        return scat(&[std::str::from_utf8(&w[..k]).unwrap(), t]);
+    }
+    let fill: Vec<u16> = c.encode_utf16().cycle().take(k).collect();
+    scat(&[&String::from_utf16_lossy(&fill), t])
 }
 pub fn b_starts_with(x: V, p: V) -> R {
     Ok(V::Bool(st(&x, "starts_with")?.starts_with(&*st(&p, "starts_with")?)))
@@ -2200,7 +2957,7 @@ pub fn b_contains(x: V, part: V) -> R {
     match &x {
         V::List(xs) => Ok(V::Bool(xs.iter().any(|y| eq(y, &part)))),
         V::Map(_) => terr("contains działa na tekście i liście; klucz słownika sprawdza has_key(m, k)"),
-        _ => Ok(V::Bool(st(&x, "contains")?.contains(&*st(&part, "contains")?))),
+        _ => Ok(V::Bool(str_contains(&st(&x, "contains")?, &st(&part, "contains")?))),
     }
 }
 pub fn b_matches(x: V, re: V) -> R {
@@ -2482,7 +3239,7 @@ fn same_ty(a: &T, b: &T) -> bool {
             (Ty::Prim(x), Ty::Prim(y)) => x == y,
             (Ty::List(x), Ty::List(y)) => same_ty(x, y),
             (Ty::Map(k, x), Ty::Map(l, y)) => same_ty(k, l) && same_ty(x, y),
-            (Ty::Cap(x), Ty::Cap(y)) | (Ty::Ref(x), Ty::Ref(y)) | (Ty::Var(x), Ty::Var(y)) => x == y,
+            (Ty::Cap(x), Ty::Cap(y)) | (Ty::Ref(x, _), Ty::Ref(y, _)) | (Ty::Var(x), Ty::Var(y)) => x == y,
             (Ty::Union(x), Ty::Union(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_ty(p, q)),
             _ => false,
         }
@@ -2503,11 +3260,17 @@ fn key_eq(a: &V, b: &V) -> bool {
 // Klucze przychodzą też z zewnątrz, a znany hasz pozwalałby dobrać je tak, żeby trafiały w jedno
 // miejsce. Stąd losowe ziarno; kolejność wpisów od niego nie zależy.
 fn seeds() -> [u64; 2] {
+    unsafe extern "C" {
+        fn getentropy(to: *mut [u64; 2], n: usize) -> c_int;
+    }
     static S: std::sync::OnceLock<[u64; 2]> = std::sync::OnceLock::new();
     *S.get_or_init(|| {
-        use std::hash::{BuildHasher, Hasher};
-        let one = || std::collections::hash_map::RandomState::new().build_hasher().finish();
-        [one(), one() | 1]
+        let mut x = [0; 2];
+        // SAFETY: getentropy zapisuje podane 16 bajtów.
+        if unsafe { getentropy(&mut x, 16) } != 0 {
+            panic!("system nie daje liczb losowych");
+        }
+        [x[0], x[1] | 1]
     })
 }
 #[inline]
@@ -2567,7 +3330,7 @@ fn text_key(t: &Ty) -> Result<bool, Ctl> {
     match t {
         Ty::Prim(P::String) => Ok(true),
         Ty::Refine(b, ..) | Ty::Named(_, b) => text_key(b),
-        Ty::Ref(n) => text_key(&*lookup(n)?),
+        Ty::Ref(n, t) => text_key(known(n, t)?),
         _ => Ok(false),
     }
 }
@@ -2781,6 +3544,7 @@ pub fn b_shift_right(a: V, n: V) -> R {
 // ---------- uprawnienia ----------
 
 pub struct DbShared {
+    lib: &'static Sqlite,
     db: *mut Sqlite3,
     get: *mut Stmt3,
     all: *mut Stmt3,
@@ -2788,14 +3552,17 @@ pub struct DbShared {
     sp: Cell<u32>,
 }
 
+//
+// Kod bazy, HTTP, poczty i serwera program zna tylko przez `dyn` albo wskaźnik na funkcję, który wpisuje
+// mk_… danego zasobu. Program bez tego zasobu nie ma więc jego kodu ani SQLite: linker je pomija.
 pub enum Cap {
-    Db(Rc<DbShared>, u32),
+    Db(Rc<dyn DbCalls>, u32),
     Clock(Option<V>),
     // Atrapa z [resources.test] albo prawdziwy serwer: adres i nazwa zmiennej z tokenem.
-    Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str> },
+    Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str>, send: HttpSend },
     // Serwer SMTP z [resources] ("memory": wiadomości nigdzie nie wychodzą), nadawca i zmienna z loginem.
-    Mailer { server: &'static str, from: &'static str, login_env: Option<&'static str> },
-    Server(&'static str),
+    Mailer { server: &'static str, from: &'static str, login_env: Option<&'static str>, send: MailSend },
+    Server(&'static str, fn(&str, &V) -> R),
     Random(RefCell<Xoshiro>),
     Terminal(Term),
     Files(Box<dyn FilesApi>),
@@ -2807,7 +3574,7 @@ impl Cap {
             Cap::Clock(_) => "Clock",
             Cap::Http { .. } => "Http",
             Cap::Mailer { .. } => "Mailer",
-            Cap::Server(_) => "Server",
+            Cap::Server(..) => "Server",
             Cap::Random(_) => "Random",
             Cap::Terminal(_) => "Terminal",
             Cap::Files(_) => "Files",
@@ -2865,6 +3632,8 @@ pub struct Lines {
     end: usize,
     done: bool,
     n: usize,
+    // Wejście programu: dopóki nic z niego nie przeczytano, read bierze całość bez bufora.
+    stdin: bool,
 }
 
 const LINES_BUF: usize = 1 << 17;
@@ -2876,10 +3645,10 @@ unsafe extern "C" {
 impl Lines {
     // wh: początek komunikatu o błędzie, np. `files.lines(dane.txt)`.
     pub fn new(src: Box<dyn std::io::Read>, wh: &str) -> Lines {
-        Lines { src, wh: wh.to_string(), buf: vec![], at: 0, end: 0, done: false, n: 0 }
+        Lines { src, wh: wh.to_string(), buf: vec![], at: 0, end: 0, done: false, n: 0, stdin: false }
     }
 
-    pub fn next(&mut self) -> Result<Option<Rc<str>>, Ctl> {
+    pub fn next(&mut self) -> Result<Option<Str>, Ctl> {
         // Bajty już przejrzane bez `\n`, liczone od `at`.
         let mut seen = 0;
         loop {
@@ -2898,7 +3667,7 @@ impl Lines {
         }
     }
 
-    fn take(&mut self, to: usize, next: usize) -> Result<Rc<str>, Ctl> {
+    fn take(&mut self, to: usize, next: usize) -> Result<Str, Ctl> {
         self.n += 1;
         let mut b = &self.buf[self.at..to];
         self.at = next;
@@ -2907,7 +3676,7 @@ impl Lines {
             b = b.strip_suffix(b"\r").unwrap_or(b);
         }
         match std::str::from_utf8(b) {
-            Ok(t) => Ok(Rc::from(t)),
+            Ok(t) => Ok(Str::from(t)),
             Err(_) => terr(format!("{}: wiersz {} nie jest tekstem UTF-8 (surowe bajty daje read_bytes)", self.wh, self.n)),
         }
     }
@@ -2947,6 +3716,23 @@ impl Lines {
         Ok(b)
     }
 
+    fn text(&mut self) -> R {
+        let t = if self.stdin && !self.done && self.buf.is_empty() {
+            self.done = true;
+            match read_all() {
+                Ok(t) => Ok(t),
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Err(()),
+                Err(_) => return terr("terminal.read: błąd odczytu"),
+            }
+        } else {
+            String::from_utf8(self.rest("terminal.read")?).map(Str::from).map_err(|_| ())
+        };
+        match t {
+            Ok(t) => Ok(V::Str(t)),
+            Err(()) => terr("terminal.read: wejście nie jest tekstem UTF-8 (surowe bajty daje read_bytes)"),
+        }
+    }
+
     // Cała reszta naraz, dla `lines` poza `for`.
     pub fn all(mut self) -> R {
         let mut out = vec![];
@@ -2965,7 +3751,7 @@ pub struct Term {
 
 thread_local! {
     // Jedno wejście dla wszystkich zasobów Terminal: read, lines i read_bytes czytają z tego samego bufora.
-    static STDIN: Rc<RefCell<Lines>> = Rc::new(RefCell::new(Lines::new(Box::new(Stdin), "terminal.lines")));
+    static STDIN: Rc<RefCell<Lines>> = Rc::new(RefCell::new(Lines { stdin: true, ..Lines::new(Box::new(Stdin), "terminal.lines") }));
     // W testach program nie czyta wejścia, nic nie wypisuje i nie kończy procesu.
     static TESTS: Cell<bool> = const { Cell::new(false) };
 }
@@ -3072,6 +3858,11 @@ fn out_raw(b: &[u8]) {
     }
 }
 fn out_write(t: &str) {
+    // Długi tekst idzie prosto na stdout, bez kopii w buforze.
+    if t.len() > 1 << 16 {
+        out_flush();
+        return out_raw(t.as_bytes());
+    }
     let full = OUT.with(|o| {
         let mut o = o.borrow_mut();
         o.push_str(t);
@@ -3100,6 +3891,56 @@ fn out_bytes(b: &[u8]) {
         out_flush();
     }
 }
+// Całe stdin czytane od razu do bufora napisu. Plik ma znany rozmiar, więc wystarcza jedna alokacja.
+fn read_all() -> std::io::Result<Str> {
+    use std::io::{Error, ErrorKind};
+    unsafe extern "C" {
+        fn read(fd: c_int, to: *mut std::ffi::c_void, n: usize) -> isize;
+        fn lseek(fd: c_int, at: i64, from: c_int) -> i64;
+    }
+    // SAFETY: read pisze tylko w wolnym miejscu bufora b, a b ma jednego właściciela.
+    unsafe {
+        // Pozycja w pliku i jego koniec. Potok i terminal nie mają pozycji.
+        let at = lseek(0, 0, 1);
+        let end = if at < 0 { -1 } else { lseek(0, 0, 2) };
+        if at >= 0 {
+            lseek(0, at, 0);
+        }
+        // Jeden bajt więcej, żeby koniec pliku zauważyć bez powiększania bufora. Katalog na Linuksie podaje
+        // koniec ok. i64::MAX, więc rozmiarowi ponad 1 GB nie ufamy: bufor rośnie wtedy w trakcie czytania.
+        let left = if (1..1 << 30).contains(&end.saturating_sub(at)) { (end - at) as usize + 1 } else { 1 << 14 };
+        let (mut b, mut n) = (Buf::new(left), 0);
+        let r = loop {
+            if n == (*b).cap as usize {
+                b = Buf::grow(b, 2 * n);
+            }
+            // Dłuższego odczytu niż i32::MAX macOS nie przyjmuje.
+            let k = read(0, Buf::data(b).add(n) as *mut _, ((*b).cap as usize - n).min(1 << 30));
+            if k > 0 {
+                n += k as usize;
+                continue;
+            }
+            let e = Error::last_os_error();
+            if k == 0 {
+                break Ok(());
+            } else if e.kind() != ErrorKind::Interrupted {
+                break Err(e);
+            }
+        };
+        let t = std::str::from_utf8(std::slice::from_raw_parts(Buf::data(b), n));
+        let bad = r.err().or(t.err().map(|_| Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8")));
+        if bad.is_some() || n < 16 {
+            let t = Str::small(Buf::data(b), if bad.is_some() { 0 } else { n });
+            Buf::free(b);
+            return bad.map_or(Ok(t), Err);
+        }
+        if (*b).cap as usize / 4 * 3 > n {
+            b = Buf::grow(b, n);
+        }
+        (*b).used.set(n as u32);
+        Ok(Str::heap(b, 0, n))
+    }
+}
 
 #[repr(C)]
 pub struct Sqlite3 {
@@ -3109,19 +3950,50 @@ pub struct Sqlite3 {
 pub struct Stmt3 {
     _p: [u8; 0],
 }
-#[link(name = "sqlite3")]
-unsafe extern "C" {
-    fn sqlite3_open(filename: *const c_char, db: *mut *mut Sqlite3) -> c_int;
-    fn sqlite3_close(db: *mut Sqlite3) -> c_int;
-    fn sqlite3_exec(db: *mut Sqlite3, sql: *const c_char, cb: *const u8, arg: *mut u8, err: *mut *mut c_char) -> c_int;
-    fn sqlite3_prepare_v2(db: *mut Sqlite3, sql: *const c_char, n: c_int, st: *mut *mut Stmt3, tail: *mut *const c_char) -> c_int;
-    fn sqlite3_bind_text(st: *mut Stmt3, i: c_int, s: *const c_char, n: c_int, destructor: isize) -> c_int;
-    fn sqlite3_step(st: *mut Stmt3) -> c_int;
-    fn sqlite3_column_text(st: *mut Stmt3, i: c_int) -> *const c_uchar;
-    fn sqlite3_column_bytes(st: *mut Stmt3, i: c_int) -> c_int;
-    fn sqlite3_reset(st: *mut Stmt3) -> c_int;
-    fn sqlite3_finalize(st: *mut Stmt3) -> c_int;
-    fn sqlite3_errmsg(db: *mut Sqlite3) -> *const c_char;
+// Systemowe SQLite. Runtime ładuje je przez dlopen przy otwarciu bazy, tak jak libcurl, więc program bez
+// Db go nie potrzebuje ani przy kompilacji, ani przy uruchomieniu. Pola są w kolejności nazw w sqlite().
+#[repr(C)]
+struct Sqlite {
+    open: unsafe extern "C" fn(*const c_char, *mut *mut Sqlite3) -> c_int,
+    close: unsafe extern "C" fn(*mut Sqlite3) -> c_int,
+    exec: unsafe extern "C" fn(*mut Sqlite3, *const c_char, *const u8, *mut u8, *mut *mut c_char) -> c_int,
+    prepare_v2: unsafe extern "C" fn(*mut Sqlite3, *const c_char, c_int, *mut *mut Stmt3, *mut *const c_char) -> c_int,
+    bind_text: unsafe extern "C" fn(*mut Stmt3, c_int, *const c_char, c_int, isize) -> c_int,
+    step: unsafe extern "C" fn(*mut Stmt3) -> c_int,
+    column_text: unsafe extern "C" fn(*mut Stmt3, c_int) -> *const c_uchar,
+    column_bytes: unsafe extern "C" fn(*mut Stmt3, c_int) -> c_int,
+    reset: unsafe extern "C" fn(*mut Stmt3) -> c_int,
+    finalize: unsafe extern "C" fn(*mut Stmt3) -> c_int,
+    errmsg: unsafe extern "C" fn(*mut Sqlite3) -> *const c_char,
+}
+fn sqlite() -> Option<&'static Sqlite> {
+    static LIB: std::sync::OnceLock<Option<Sqlite>> = std::sync::OnceLock::new();
+    LIB.get_or_init(|| {
+        let p: [*mut u8; 11] = dlfuns(
+            &[c"/usr/lib/libsqlite3.dylib", c"libsqlite3.so.0", c"libsqlite3.so"],
+            [
+                c"sqlite3_open",
+                c"sqlite3_close",
+                c"sqlite3_exec",
+                c"sqlite3_prepare_v2",
+                c"sqlite3_bind_text",
+                c"sqlite3_step",
+                c"sqlite3_column_text",
+                c"sqlite3_column_bytes",
+                c"sqlite3_reset",
+                c"sqlite3_finalize",
+                c"sqlite3_errmsg",
+            ],
+        )?;
+        Some(unsafe { std::mem::transmute::<[*mut u8; 11], Sqlite>(p) })
+    })
+    .as_ref()
+}
+// Funkcje z biblioteki systemowej: z pierwszej z podanych, która jest w systemie.
+fn dlfuns<const N: usize>(libs: &[&CStr], names: [&CStr; N]) -> Option<[*mut u8; N]> {
+    let h = libs.iter().map(|l| unsafe { dlopen(l.as_ptr(), 2) }).find(|h| !h.is_null())?;
+    let p = names.map(|n| unsafe { dlsym(h, n.as_ptr()) });
+    p.iter().all(|x| !x.is_null()).then_some(p)
 }
 const SQLITE_ROW: c_int = 100;
 const SQLITE_DONE: c_int = 101;
@@ -3130,26 +4002,26 @@ const SQLITE_TRANSIENT: isize = -1;
 impl Drop for DbShared {
     fn drop(&mut self) {
         unsafe {
-            sqlite3_finalize(self.get);
-            sqlite3_finalize(self.all);
-            sqlite3_finalize(self.save);
-            sqlite3_close(self.db);
+            (self.lib.finalize)(self.get);
+            (self.lib.finalize)(self.all);
+            (self.lib.finalize)(self.save);
+            (self.lib.close)(self.db);
         }
     }
 }
 
 impl DbShared {
     fn err(&self) -> Ctl {
-        Ctl::Db(unsafe { CStr::from_ptr(sqlite3_errmsg(self.db)) }.to_string_lossy().into_owned())
+        Ctl::Db(unsafe { CStr::from_ptr((self.lib.errmsg)(self.db)) }.to_string_lossy().into_owned())
     }
     fn exec(&self, sql: &str) -> Result<(), Ctl> {
         let c = CString::new(sql).unwrap();
-        let rc = unsafe { sqlite3_exec(self.db, c.as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        let rc = unsafe { (self.lib.exec)(self.db, c.as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut()) };
         if rc != 0 { Err(self.err()) } else { Ok(()) }
     }
     fn bind(&self, st: *mut Stmt3, args: &[&str]) {
         for (i, a) in args.iter().enumerate() {
-            unsafe { sqlite3_bind_text(st, i as c_int + 1, a.as_ptr() as *const c_char, a.len() as c_int, SQLITE_TRANSIENT) };
+            unsafe { (self.lib.bind_text)(st, i as c_int + 1, a.as_ptr() as *const c_char, a.len() as c_int, SQLITE_TRANSIENT) };
         }
     }
     // Wiersze z jedną kolumną tekstu.
@@ -3157,11 +4029,11 @@ impl DbShared {
         self.bind(st, args);
         let mut out = vec![];
         loop {
-            let rc = unsafe { sqlite3_step(st) };
+            let rc = unsafe { (self.lib.step)(st) };
             if rc == SQLITE_ROW {
                 let t = unsafe {
-                    let p = sqlite3_column_text(st, 0);
-                    let n = sqlite3_column_bytes(st, 0) as usize;
+                    let p = (self.lib.column_text)(st, 0);
+                    let n = (self.lib.column_bytes)(st, 0) as usize;
                     String::from_utf8_lossy(std::slice::from_raw_parts(p, n)).into_owned()
                 };
                 out.push(t);
@@ -3169,22 +4041,78 @@ impl DbShared {
                 break;
             } else {
                 let e = self.err();
-                unsafe { sqlite3_reset(st) };
+                unsafe { (self.lib.reset)(st) };
                 return Err(e);
             }
         }
-        unsafe { sqlite3_reset(st) };
+        unsafe { (self.lib.reset)(st) };
         Ok(out)
+    }
+}
+
+// Metody uprawnienia Db.
+pub trait DbCalls {
+    fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R;
+}
+impl DbCalls for DbShared {
+    fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R {
+        match name {
+            "get" => {
+                let key = disp(&arg(1, "key"));
+                let coll = disp(&arg(0, "collection"));
+                let rows = self.rows(self.get, &[&coll, &key])?;
+                let Some(row) = rows.first() else { return Ok(vsing("NoRow")) };
+                let t = targs.first().cloned().unwrap_or_else(tany);
+                match jparse(row).and_then(|j| from_json(&t, &j, false)) {
+                    Err(e) if e.misfit() => Ok(vsing("DbError")),
+                    r => r,
+                }
+            }
+            "all" => {
+                let coll = disp(&arg(0, "collection"));
+                let t = targs.first().cloned().unwrap_or_else(tany);
+                let mut out = vec![];
+                for row in self.rows(self.all, &[&coll])? {
+                    out.push(from_json(&t, &jparse(&row)?, false)?);
+                }
+                Ok(list(out))
+            }
+            "save" => {
+                let (coll, key, val) = (disp(&arg(0, "collection")), disp(&arg(1, "key")), json(&arg(2, "value"))?);
+                self.rows(self.save, &[&coll, &key, &val])?;
+                Ok(V::Unit)
+            }
+            _ => {
+                let f = arg(0, "");
+                let n = self.sp.get() + 1;
+                self.sp.set(n);
+                self.exec(&format!("SAVEPOINT sp{}", n))?;
+                let inner = V::Cap(Rc::new(Cap::Db(self.clone(), depth + 1)));
+                match apply(&f, inner) {
+                    Ok(r) => {
+                        self.exec(&format!("RELEASE sp{}", n))?;
+                        Ok(r)
+                    }
+                    Err(e) => {
+                        self.exec(&format!("ROLLBACK TO sp{}", n))?;
+                        self.exec(&format!("RELEASE sp{}", n))?;
+                        if matches!(*e.0, Why::Db(_)) { Ok(vsing("DbError")) } else { Err(e) }
+                    }
+                }
+            }
+        }
     }
 }
 
 fn mkdb(path: &str) -> Result<V, Ctl> {
     let c = CString::new(path).unwrap();
+    let Some(lib) = sqlite() else { return terr("Db: nie znaleziono biblioteki libsqlite3") };
     let mut db = std::ptr::null_mut();
-    if unsafe { sqlite3_open(c.as_ptr(), &mut db) } != 0 {
+    if unsafe { (lib.open)(c.as_ptr(), &mut db) } != 0 {
         return terr(format!("Db: nie da się otworzyć {}", path));
     }
     let mut sh = DbShared {
+        lib,
         db,
         get: std::ptr::null_mut(),
         all: std::ptr::null_mut(),
@@ -3198,8 +4126,8 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
     let prep = |sql: &str| -> Result<*mut Stmt3, Ctl> {
         let c = CString::new(sql).unwrap();
         let mut st = std::ptr::null_mut();
-        if unsafe { sqlite3_prepare_v2(db, c.as_ptr(), -1, &mut st, std::ptr::null_mut()) } != 0 {
-            return Err(Ctl::Db(unsafe { CStr::from_ptr(sqlite3_errmsg(db)) }.to_string_lossy().into_owned()));
+        if unsafe { (lib.prepare_v2)(db, c.as_ptr(), -1, &mut st, std::ptr::null_mut()) } != 0 {
+            return Err(Ctl::Db(unsafe { CStr::from_ptr((lib.errmsg)(db)) }.to_string_lossy().into_owned()));
         }
         Ok(st)
     };
@@ -3240,24 +4168,11 @@ fn now_dt() -> V {
 
 // ---------- Files ----------
 
-// Katalog z sowa.toml. W pamięci ("memory") zaczyna się pusty przy każdym przykładzie i ma dawać
-// te same wyniki co na dysku, więc obie wersje mają wspólne reguły: ścieżkę rozwija files_path,
-// brak pliku to NoFile, a każda inna przeszkoda to FileRefused.
-pub enum FilesDir {
-    // Po rozwinięciu dowiązań, bo z tym porównuje się rozwinięte ścieżki.
-    Disk(std::path::PathBuf),
-    // Ścieżka → treść, None to katalog. Każdy plik ma wpisy wszystkich swoich katalogów.
-    Mem(RefCell<std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>>),
-}
-
 // Runtime sięga do katalogu tylko przez dyn, a `files_new` wpisuje do Spec dopiero codegen, więc program
-// bez zasobu Files nie kompiluje się z tym kodem (ok. pół sekundy mniej w `sowa build`).
+// bez zasobu Files nie ma tego kodu.
 pub trait FilesApi {
     fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr>;
     fn call(&self, c: &V, name: &str, path: V, data: V) -> R;
-}
-pub fn files_new(sp: &Spec) -> R {
-    Ok(V::Cap(Rc::new(Cap::Files(Box::new(FilesDir::new(sp)?)))))
 }
 
 pub enum FileErr {
@@ -3265,11 +4180,6 @@ pub enum FileErr {
     Refused,
 }
 use FileErr::{NoFile, Refused};
-impl From<std::io::Error> for FileErr {
-    fn from(e: std::io::Error) -> FileErr {
-        if e.kind() == std::io::ErrorKind::NotFound { NoFile } else { Refused }
-    }
-}
 impl FileErr {
     fn v(self) -> V {
         vsing(match self {
@@ -3277,236 +4187,6 @@ impl FileErr {
             Refused => "FileRefused",
         })
     }
-}
-
-impl FilesDir {
-    fn new(sp: &Spec) -> Result<FilesDir, Ctl> {
-        match sp.dir {
-            None => terr("Files: brak dir w sowa.toml (katalog z plikami, np. dir = \"dane\")"),
-            Some("memory") => Ok(FilesDir::Mem(Default::default())),
-            Some(d) => match std::fs::canonicalize(d) {
-                Ok(p) if p.is_dir() => Ok(FilesDir::Disk(p)),
-                Ok(_) => terr(format!("Files: {} to plik, a dir w sowa.toml ma być katalogiem", d)),
-                Err(_) => terr(format!("Files: nie ma katalogu {} (dir w sowa.toml)", d)),
-            },
-        }
-    }
-
-    fn read(&self, path: &str) -> Result<Rc<Vec<u8>>, FileErr> {
-        match self {
-            FilesDir::Disk(root) => Ok(Rc::new(std::fs::read(disk_path(root, path)?)?)),
-            FilesDir::Mem(m) => mem_get(&m.borrow(), &mem_path(path)?)?.ok_or(Refused),
-        }
-    }
-
-    fn write(&self, path: &str, data: &[u8], append: bool) -> Result<Result<(), FileErr>, Ctl> {
-        match self {
-            FilesDir::Disk(root) => match disk_path(root, path) {
-                Ok(p) => {
-                    if !append {
-                        finish_reading(&p)?;
-                    }
-                    Ok(disk_write(&p, data, append).map_err(FileErr::from))
-                }
-                Err(e) => Ok(Err(e)),
-            },
-            FilesDir::Mem(m) => Ok(mem_path(path).and_then(|p| mem_write(&mut m.borrow_mut(), &p, data, append))),
-        }
-    }
-
-    // Nazwy po kolei jak w sort, katalogi z `/` na końcu. Dowiązanie do katalogu nie ma `/`, więc
-    // przejście całego drzewa zawsze się kończy.
-    fn list(&self, path: &str) -> Result<Vec<String>, FileErr> {
-        let mut out = vec![];
-        match self {
-            FilesDir::Disk(root) => {
-                for e in std::fs::read_dir(disk_path(root, path)?)? {
-                    let e = e?;
-                    let mut name = e.file_name().to_string_lossy().into_owned();
-                    if e.file_type().is_ok_and(|t| t.is_dir()) {
-                        name.push('/');
-                    }
-                    out.push(name);
-                }
-            }
-            FilesDir::Mem(m) => {
-                let (m, p) = (m.borrow(), mem_path(path)?);
-                if mem_get(&m, &p)?.is_some() {
-                    return Err(Refused);
-                }
-                let start = if p.is_empty() { p } else { p + "/" };
-                for (k, v) in m.range(start.clone()..).take_while(|(k, _)| k.starts_with(&start)) {
-                    let name = &k[start.len()..];
-                    if !name.contains('/') {
-                        out.push(if v.is_none() { format!("{}/", name) } else { name.to_string() });
-                    }
-                }
-            }
-        }
-        out.sort();
-        Ok(out)
-    }
-
-    fn remove(&self, path: &str) -> Result<(), FileErr> {
-        match self {
-            FilesDir::Disk(root) => {
-                // Dowiązanie znika samo, bez pliku, na który wskazuje.
-                let (abs, p) = files_path(path)?;
-                let (dir, name) = p.rsplit_once('/').unwrap_or(("", &p));
-                let dir = if abs { format!("/{}", dir) } else { dir.to_string() };
-                let p = disk_path(root, &dir)?.join(name);
-                if name.is_empty() || p.symlink_metadata()?.is_dir() {
-                    return Err(Refused);
-                }
-                Ok(std::fs::remove_file(p)?)
-            }
-            FilesDir::Mem(m) => {
-                let (mut m, p) = (m.borrow_mut(), mem_path(path)?);
-                mem_get(&m, &p)?.ok_or(Refused)?;
-                m.remove(&p);
-                Ok(())
-            }
-        }
-    }
-}
-
-// Ścieżka bez `.`, `..` i zbędnych `/`, z informacją, czy była bezwzględna; pusta to katalog zasobu.
-// `..` skraca sam tekst, więc wynik nie zależy od tego, co jest na dysku.
-fn files_path(path: &str) -> Result<(bool, String), FileErr> {
-    let abs = path.starts_with('/');
-    let mut out: Vec<&str> = vec![];
-    for p in path.split('/') {
-        match p {
-            "" | "." => {}
-            ".." => {
-                if out.pop().is_none() && !abs {
-                    return Err(Refused);
-                }
-            }
-            // Dłuższej nazwy nie przyjmuje żaden system, a na każdym limit liczy się trochę inaczej.
-            p if p.len() > 255 || p.contains('\0') => return Err(Refused),
-            p => out.push(p),
-        }
-    }
-    Ok((abs, out.join("/")))
-}
-
-// Miejsce na dysku, zawsze wewnątrz root. Dowiązania rozwija system: w całej ścieżce albo, gdy
-// pliku jeszcze nie ma, w jej najdłuższej istniejącej części.
-fn disk_path(root: &std::path::Path, path: &str) -> Result<std::path::PathBuf, FileErr> {
-    use std::io::ErrorKind::{NotADirectory, NotFound};
-    let (abs, p) = files_path(path)?;
-    let full = if abs { std::path::Path::new("/").join(p) } else { root.join(p) };
-    let mut have = full.as_path();
-    while let Err(e) = have.symlink_metadata() {
-        match (e.kind(), have.parent()) {
-            (NotFound | NotADirectory, Some(up)) => have = up,
-            _ => return Err(Refused),
-        }
-    }
-    // Nieudane rozwinięcie to dowiązanie donikąd: zapis przez nie mógłby wyjść poza root.
-    let real = have.canonicalize().map_err(|_| Refused)?;
-    if !real.starts_with(root) {
-        return Err(Refused);
-    }
-    match full.strip_prefix(have) {
-        Ok(rest) if rest.as_os_str().is_empty() => Ok(real),
-        Ok(rest) => Ok(real.join(rest)),
-        Err(_) => Err(Refused),
-    }
-}
-
-fn disk_write(p: &std::path::Path, data: &[u8], append: bool) -> std::io::Result<()> {
-    use std::io::Write;
-    let open = || std::fs::OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(p);
-    let mut f = match open() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir_all(p.parent().unwrap_or(p))?;
-            open()?
-        }
-        f => f?,
-    };
-    f.write_all(data)
-}
-
-type MemFiles = std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>;
-
-// W pamięci nie ma nic poza katalogiem zasobu, więc ścieżka bezwzględna zawsze z niego wychodzi.
-fn mem_path(path: &str) -> Result<String, FileErr> {
-    match files_path(path)? {
-        (false, p) => Ok(p),
-        (true, _) => Err(Refused),
-    }
-}
-// Treść pliku albo None dla katalogu.
-fn mem_get(m: &MemFiles, p: &str) -> Result<Option<Rc<Vec<u8>>>, FileErr> {
-    match m.get(p) {
-        Some(f) => Ok(f.clone()),
-        None if p.is_empty() => Ok(None),
-        None => Err(if mem_dirs(p).any(|d| matches!(m.get(d), Some(Some(_)))) { Refused } else { NoFile }),
-    }
-}
-// a/b/c → a, a/b
-fn mem_dirs(p: &str) -> impl Iterator<Item = &str> {
-    p.match_indices('/').map(|(i, _)| &p[..i])
-}
-fn mem_write(m: &mut MemFiles, p: &str, data: &[u8], append: bool) -> Result<(), FileErr> {
-    match mem_get(m, p) {
-        Ok(None) | Err(Refused) => return Err(Refused),
-        _ => {}
-    }
-    for d in mem_dirs(p) {
-        m.entry(d.to_string()).or_default();
-    }
-    let f = m.entry(p.to_string()).or_default().get_or_insert_default();
-    if append {
-        Rc::make_mut(f).extend_from_slice(data);
-    } else {
-        *f = Rc::new(data.to_vec());
-    }
-    Ok(())
-}
-
-// Plik otwarty przez lines. Pętla ma widzieć treść z chwili otwarcia, tak jak zwykła lista:
-// dopisane później wiersze odcina długość, a zapis od nowa najpierw doczytuje resztę do pamięci.
-struct Reading {
-    id: (u64, u64),
-    wh: String,
-    src: RefCell<Box<dyn std::io::Read>>,
-}
-thread_local! {
-    static READING: RefCell<Vec<std::rc::Weak<Reading>>> = const { RefCell::new(vec![]) };
-}
-struct DiskFile(Rc<Reading>);
-impl std::io::Read for DiskFile {
-    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
-        self.0.src.borrow_mut().read(b)
-    }
-}
-struct MemFile(Rc<Vec<u8>>, usize);
-impl std::io::Read for MemFile {
-    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
-        let n = (&self.0[self.1..]).read(b)?;
-        self.1 += n;
-        Ok(n)
-    }
-}
-
-fn finish_reading(p: &std::path::Path) -> Result<(), Ctl> {
-    use std::os::unix::fs::MetadataExt;
-    let open: Vec<Rc<Reading>> = READING.with_borrow(|r| r.iter().filter_map(|x| x.upgrade()).collect());
-    if open.is_empty() {
-        return Ok(());
-    }
-    let Ok(m) = std::fs::metadata(p) else { return Ok(()) };
-    for x in open.iter().filter(|x| x.id == (m.dev(), m.ino())) {
-        let mut rest = vec![];
-        if x.src.borrow_mut().read_to_end(&mut rest).is_err() {
-            return terr(format!("{}: błąd odczytu", x.wh));
-        }
-        *x.src.borrow_mut() = Box::new(std::io::Cursor::new(rest));
-    }
-    Ok(())
 }
 
 // Otwarcie pliku dla lines, bez bufora; NoFile albo FileRefused jako wartość.
@@ -3523,49 +4203,309 @@ pub fn files_open(c: &V, path: &V) -> Result<Result<Box<dyn std::io::Read>, V>, 
 pub fn files_wh(path: &V) -> String {
     format!("files.lines({})", disp(path))
 }
-impl FilesApi for FilesDir {
-    fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr> {
-        use std::io::Read;
-        use std::os::unix::fs::MetadataExt;
-        let FilesDir::Disk(root) = self else { return Ok(Box::new(MemFile(self.read(path)?, 0))) };
-        let f = std::fs::File::open(disk_path(root, path)?)?;
-        let m = f.metadata()?;
-        if m.is_dir() {
-            return Err(Refused);
-        }
-        // Pliki systemowe (np. w /proc) mają długość 0, choć mają treść.
-        let src: Box<dyn Read> = if m.is_file() && m.len() > 0 { Box::new(f.take(m.len())) } else { Box::new(f) };
-        let r = Rc::new(Reading { id: (m.dev(), m.ino()), wh: format!("files.lines({})", path), src: RefCell::new(src) });
-        READING.with_borrow_mut(|all| {
-            all.retain(|x| x.strong_count() > 0);
-            all.push(Rc::downgrade(&r));
-        });
-        Ok(Box::new(DiskFile(r)))
+
+#[cfg(not(sowa_mini))]
+pub use files::*;
+#[cfg(not(sowa_mini))]
+mod files {
+    use super::*;
+
+    // Katalog z sowa.toml. W pamięci ("memory") zaczyna się pusty przy każdym przykładzie i ma dawać
+    // te same wyniki co na dysku, więc obie wersje mają wspólne reguły: ścieżkę rozwija files_path,
+    // brak pliku to NoFile, a każda inna przeszkoda to FileRefused.
+    pub enum FilesDir {
+        // Po rozwinięciu dowiązań, bo z tym porównuje się rozwinięte ścieżki.
+        Disk(std::path::PathBuf),
+        // Ścieżka → treść, None to katalog. Każdy plik ma wpisy wszystkich swoich katalogów.
+        Mem(RefCell<std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>>),
     }
 
-    fn call(&self, c: &V, name: &str, path: V, data: V) -> R {
-        let wh = format!("files.{}", name);
-        let p = st(&path, &wh)?;
-        let saved = |r: Result<(), FileErr>| r.map_or_else(FileErr::v, |_| vsing("FileSaved"));
-        Ok(match name {
-            "read" => match self.read(&p) {
-                Ok(b) => std::str::from_utf8(&b).map_or_else(|_| vsing("NotText"), s),
-                Err(e) => e.v(),
-            },
-            "read_bytes" => self.read(&p).map_or_else(FileErr::v, V::Bytes),
-            "lines" => match files_open(c, &path)? {
-                Ok(r) => Lines::new(r, &files_wh(&path)).all()?,
-                Err(e) => e,
-            },
-            "write" | "append" => saved(self.write(&p, st(&data, &wh)?.as_bytes(), name == "append")?),
-            "write_bytes" => saved(self.write(&p, &bytes_of(&data, &wh)?, false)?),
-            "list" => self.list(&p).map_or_else(FileErr::v, |xs| list(xs.iter().map(|x| s(x)).collect())),
-            _ => saved(self.remove(&p)),
-        })
+    pub fn files_new(sp: &Spec) -> R {
+        Ok(V::Cap(Rc::new(Cap::Files(Box::new(FilesDir::new(sp)?)))))
+    }
+
+    impl From<std::io::Error> for FileErr {
+        fn from(e: std::io::Error) -> FileErr {
+            if e.kind() == std::io::ErrorKind::NotFound { NoFile } else { Refused }
+        }
+    }
+
+    impl FilesDir {
+        fn new(sp: &Spec) -> Result<FilesDir, Ctl> {
+            match sp.dir {
+                None => terr("Files: brak dir w sowa.toml (katalog z plikami, np. dir = \"dane\")"),
+                Some("memory") => Ok(FilesDir::Mem(Default::default())),
+                Some(d) => match std::fs::canonicalize(d) {
+                    Ok(p) if p.is_dir() => Ok(FilesDir::Disk(p)),
+                    Ok(_) => terr(format!("Files: {} to plik, a dir w sowa.toml ma być katalogiem", d)),
+                    Err(_) => terr(format!("Files: nie ma katalogu {} (dir w sowa.toml)", d)),
+                },
+            }
+        }
+
+        fn read(&self, path: &str) -> Result<Rc<Vec<u8>>, FileErr> {
+            match self {
+                FilesDir::Disk(root) => Ok(Rc::new(std::fs::read(disk_path(root, path)?)?)),
+                FilesDir::Mem(m) => mem_get(&m.borrow(), &mem_path(path)?)?.ok_or(Refused),
+            }
+        }
+
+        fn write(&self, path: &str, data: &[u8], append: bool) -> Result<Result<(), FileErr>, Ctl> {
+            match self {
+                FilesDir::Disk(root) => match disk_path(root, path) {
+                    Ok(p) => {
+                        if !append {
+                            finish_reading(&p)?;
+                        }
+                        Ok(disk_write(&p, data, append).map_err(FileErr::from))
+                    }
+                    Err(e) => Ok(Err(e)),
+                },
+                FilesDir::Mem(m) => Ok(mem_path(path).and_then(|p| mem_write(&mut m.borrow_mut(), &p, data, append))),
+            }
+        }
+
+        // Nazwy po kolei jak w sort, katalogi z `/` na końcu. Dowiązanie do katalogu nie ma `/`, więc
+        // przejście całego drzewa zawsze się kończy.
+        fn list(&self, path: &str) -> Result<Vec<String>, FileErr> {
+            let mut out = vec![];
+            match self {
+                FilesDir::Disk(root) => {
+                    for e in std::fs::read_dir(disk_path(root, path)?)? {
+                        let e = e?;
+                        let mut name = e.file_name().to_string_lossy().into_owned();
+                        if e.file_type().is_ok_and(|t| t.is_dir()) {
+                            name.push('/');
+                        }
+                        out.push(name);
+                    }
+                }
+                FilesDir::Mem(m) => {
+                    let (m, p) = (m.borrow(), mem_path(path)?);
+                    if mem_get(&m, &p)?.is_some() {
+                        return Err(Refused);
+                    }
+                    let start = if p.is_empty() { p } else { p + "/" };
+                    for (k, v) in m.range(start.clone()..).take_while(|(k, _)| k.starts_with(&start)) {
+                        let name = &k[start.len()..];
+                        if !name.contains('/') {
+                            out.push(if v.is_none() { format!("{}/", name) } else { name.to_string() });
+                        }
+                    }
+                }
+            }
+            out.sort();
+            Ok(out)
+        }
+
+        fn remove(&self, path: &str) -> Result<(), FileErr> {
+            match self {
+                FilesDir::Disk(root) => {
+                    // Dowiązanie znika samo, bez pliku, na który wskazuje.
+                    let (abs, p) = files_path(path)?;
+                    let (dir, name) = p.rsplit_once('/').unwrap_or(("", &p));
+                    let dir = if abs { format!("/{}", dir) } else { dir.to_string() };
+                    let p = disk_path(root, &dir)?.join(name);
+                    if name.is_empty() || p.symlink_metadata()?.is_dir() {
+                        return Err(Refused);
+                    }
+                    Ok(std::fs::remove_file(p)?)
+                }
+                FilesDir::Mem(m) => {
+                    let (mut m, p) = (m.borrow_mut(), mem_path(path)?);
+                    mem_get(&m, &p)?.ok_or(Refused)?;
+                    m.remove(&p);
+                    Ok(())
+                }
+            }
+        }
+    }
+
+    // Ścieżka bez `.`, `..` i zbędnych `/`, z informacją, czy była bezwzględna; pusta to katalog zasobu.
+    // `..` skraca sam tekst, więc wynik nie zależy od tego, co jest na dysku.
+    fn files_path(path: &str) -> Result<(bool, String), FileErr> {
+        let abs = path.starts_with('/');
+        let mut out: Vec<&str> = vec![];
+        for p in path.split('/') {
+            match p {
+                "" | "." => {}
+                ".." => {
+                    if out.pop().is_none() && !abs {
+                        return Err(Refused);
+                    }
+                }
+                // Dłuższej nazwy nie przyjmuje żaden system, a na każdym limit liczy się trochę inaczej.
+                p if p.len() > 255 || p.contains('\0') => return Err(Refused),
+                p => out.push(p),
+            }
+        }
+        Ok((abs, out.join("/")))
+    }
+
+    // Miejsce na dysku, zawsze wewnątrz root. Dowiązania rozwija system: w całej ścieżce albo, gdy
+    // pliku jeszcze nie ma, w jej najdłuższej istniejącej części.
+    fn disk_path(root: &std::path::Path, path: &str) -> Result<std::path::PathBuf, FileErr> {
+        use std::io::ErrorKind::{NotADirectory, NotFound};
+        let (abs, p) = files_path(path)?;
+        let full = if abs { std::path::Path::new("/").join(p) } else { root.join(p) };
+        let mut have = full.as_path();
+        while let Err(e) = have.symlink_metadata() {
+            match (e.kind(), have.parent()) {
+                (NotFound | NotADirectory, Some(up)) => have = up,
+                _ => return Err(Refused),
+            }
+        }
+        // Nieudane rozwinięcie to dowiązanie donikąd: zapis przez nie mógłby wyjść poza root.
+        let real = have.canonicalize().map_err(|_| Refused)?;
+        if !real.starts_with(root) {
+            return Err(Refused);
+        }
+        match full.strip_prefix(have) {
+            Ok(rest) if rest.as_os_str().is_empty() => Ok(real),
+            Ok(rest) => Ok(real.join(rest)),
+            Err(_) => Err(Refused),
+        }
+    }
+
+    fn disk_write(p: &std::path::Path, data: &[u8], append: bool) -> std::io::Result<()> {
+        use std::io::Write;
+        let open = || std::fs::OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(p);
+        let mut f = match open() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir_all(p.parent().unwrap_or(p))?;
+                open()?
+            }
+            f => f?,
+        };
+        f.write_all(data)
+    }
+
+    type MemFiles = std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>;
+
+    // W pamięci nie ma nic poza katalogiem zasobu, więc ścieżka bezwzględna zawsze z niego wychodzi.
+    fn mem_path(path: &str) -> Result<String, FileErr> {
+        match files_path(path)? {
+            (false, p) => Ok(p),
+            (true, _) => Err(Refused),
+        }
+    }
+    // Treść pliku albo None dla katalogu.
+    fn mem_get(m: &MemFiles, p: &str) -> Result<Option<Rc<Vec<u8>>>, FileErr> {
+        match m.get(p) {
+            Some(f) => Ok(f.clone()),
+            None if p.is_empty() => Ok(None),
+            None => Err(if mem_dirs(p).any(|d| matches!(m.get(d), Some(Some(_)))) { Refused } else { NoFile }),
+        }
+    }
+    // a/b/c → a, a/b
+    fn mem_dirs(p: &str) -> impl Iterator<Item = &str> {
+        p.match_indices('/').map(|(i, _)| &p[..i])
+    }
+    fn mem_write(m: &mut MemFiles, p: &str, data: &[u8], append: bool) -> Result<(), FileErr> {
+        match mem_get(m, p) {
+            Ok(None) | Err(Refused) => return Err(Refused),
+            _ => {}
+        }
+        for d in mem_dirs(p) {
+            m.entry(d.to_string()).or_default();
+        }
+        let f = m.entry(p.to_string()).or_default().get_or_insert_default();
+        if append {
+            Rc::make_mut(f).extend_from_slice(data);
+        } else {
+            *f = Rc::new(data.to_vec());
+        }
+        Ok(())
+    }
+
+    // Plik otwarty przez lines. Pętla ma widzieć treść z chwili otwarcia, tak jak zwykła lista:
+    // dopisane później wiersze odcina długość, a zapis od nowa najpierw doczytuje resztę do pamięci.
+    struct Reading {
+        id: (u64, u64),
+        wh: String,
+        src: RefCell<Box<dyn std::io::Read>>,
+    }
+    thread_local! {
+        static READING: RefCell<Vec<std::rc::Weak<Reading>>> = const { RefCell::new(vec![]) };
+    }
+    struct DiskFile(Rc<Reading>);
+    impl std::io::Read for DiskFile {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            self.0.src.borrow_mut().read(b)
+        }
+    }
+    struct MemFile(Rc<Vec<u8>>, usize);
+    impl std::io::Read for MemFile {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let n = (&self.0[self.1..]).read(b)?;
+            self.1 += n;
+            Ok(n)
+        }
+    }
+
+    fn finish_reading(p: &std::path::Path) -> Result<(), Ctl> {
+        use std::os::unix::fs::MetadataExt;
+        let open: Vec<Rc<Reading>> = READING.with_borrow(|r| r.iter().filter_map(|x| x.upgrade()).collect());
+        if open.is_empty() {
+            return Ok(());
+        }
+        let Ok(m) = std::fs::metadata(p) else { return Ok(()) };
+        for x in open.iter().filter(|x| x.id == (m.dev(), m.ino())) {
+            let mut rest = vec![];
+            if x.src.borrow_mut().read_to_end(&mut rest).is_err() {
+                return terr(format!("{}: błąd odczytu", x.wh));
+            }
+            *x.src.borrow_mut() = Box::new(std::io::Cursor::new(rest));
+        }
+        Ok(())
+    }
+
+    impl FilesApi for FilesDir {
+        fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr> {
+            use std::io::Read;
+            use std::os::unix::fs::MetadataExt;
+            let FilesDir::Disk(root) = self else { return Ok(Box::new(MemFile(self.read(path)?, 0))) };
+            let f = std::fs::File::open(disk_path(root, path)?)?;
+            let m = f.metadata()?;
+            if m.is_dir() {
+                return Err(Refused);
+            }
+            // Pliki systemowe (np. w /proc) mają długość 0, choć mają treść.
+            let src: Box<dyn Read> = if m.is_file() && m.len() > 0 { Box::new(f.take(m.len())) } else { Box::new(f) };
+            let r = Rc::new(Reading { id: (m.dev(), m.ino()), wh: format!("files.lines({})", path), src: RefCell::new(src) });
+            READING.with_borrow_mut(|all| {
+                all.retain(|x| x.strong_count() > 0);
+                all.push(Rc::downgrade(&r));
+            });
+            Ok(Box::new(DiskFile(r)))
+        }
+
+        fn call(&self, c: &V, name: &str, path: V, data: V) -> R {
+            let wh = format!("files.{}", name);
+            let p = st(&path, &wh)?;
+            let saved = |r: Result<(), FileErr>| r.map_or_else(FileErr::v, |_| vsing("FileSaved"));
+            Ok(match name {
+                "read" => match self.read(&p) {
+                    Ok(b) => std::str::from_utf8(&b).map_or_else(|_| vsing("NotText"), s),
+                    Err(e) => e.v(),
+                },
+                "read_bytes" => self.read(&p).map_or_else(FileErr::v, V::Bytes),
+                "lines" => match files_open(c, &path)? {
+                    Ok(r) => Lines::new(r, &files_wh(&path)).all()?,
+                    Err(e) => e,
+                },
+                "write" | "append" => saved(self.write(&p, st(&data, &wh)?.as_bytes(), name == "append")?),
+                "write_bytes" => saved(self.write(&p, &bytes_of(&data, &wh)?, false)?),
+                "list" => self.list(&p).map_or_else(FileErr::v, |xs| list(xs.iter().map(|x| s(x)).collect())),
+                _ => saved(self.remove(&p)),
+            })
+        }
     }
 }
 
 pub struct Spec {
+    // Funkcja, która tworzy zasób (maker).
+    pub mk: fn(&Spec) -> R,
     pub ty: &'static str,
     pub url: Option<&'static str>,
     pub now: Option<&'static str>,
@@ -3578,35 +4518,55 @@ pub struct Spec {
     pub from: Option<&'static str>,
     pub login_env: Option<&'static str>,
     pub dir: Option<&'static str>,
-    // files_new, gdy to zasób Files.
-    pub files: Option<fn(&Spec) -> R>,
     pub args: Option<&'static [&'static str]>,
     pub input: Option<&'static str>,
 }
 
-fn mkres(sp: &Spec) -> R {
-    if let Some(new) = sp.files {
-        return new(sp);
+// Nazwa i funkcja tworząca zasób danego typu. Generator wpisuje samą nazwę.
+pub fn maker(ty: &str) -> (&'static str, fn(&Spec) -> R) {
+    match ty {
+        "Db" => ("mk_db", mk_db),
+        "Http" => ("mk_http", mk_http),
+        "Mailer" => ("mk_mailer", mk_mailer),
+        #[cfg(not(sowa_mini))]
+        "Server" => ("mk_server", mk_server),
+        #[cfg(not(sowa_mini))]
+        "Files" => ("files_new", files_new),
+        _ => ("mk_small", mk_small),
     }
+}
+pub fn mk_db(sp: &Spec) -> R {
+    match sp.url.unwrap_or("memory") {
+        "memory" => mkdb(":memory:"),
+        u if u.starts_with("sqlite:") => mkdb(&u["sqlite:".len()..]),
+        u => terr(format!("Db: nieobsługiwany adres {} (tylko sqlite:plik i memory)", u)),
+    }
+}
+pub fn mk_http(sp: &Spec) -> R {
+    match (sp.fake, sp.url) {
+        (None, None) => terr("Http: brak url ani fake w sowa.toml"),
+        (fake, url) => Ok(V::Cap(Rc::new(Cap::Http { fake, url: url.unwrap_or(""), token_env: sp.token_env, send: http_send }))),
+    }
+}
+pub fn mk_mailer(sp: &Spec) -> R {
+    match sp.server {
+        None => terr("Mailer: brak server w sowa.toml"),
+        Some(server) => {
+            let from = sp.from.unwrap_or("sowa@localhost");
+            Ok(V::Cap(Rc::new(Cap::Mailer { server, from, login_env: sp.login_env, send: mail_send })))
+        }
+    }
+}
+#[cfg(not(sowa_mini))]
+pub fn mk_server(sp: &Spec) -> R {
+    Ok(V::Cap(Rc::new(Cap::Server(sp.listen.unwrap_or("127.0.0.1:8080"), serve))))
+}
+pub fn mk_small(sp: &Spec) -> R {
     match sp.ty {
-        "Db" => match sp.url.unwrap_or("memory") {
-            "memory" => mkdb(":memory:"),
-            u if u.starts_with("sqlite:") => mkdb(&u["sqlite:".len()..]),
-            u => terr(format!("Db: nieobsługiwany adres {} (tylko sqlite:plik i memory)", u)),
-        },
         "Clock" => Ok(V::Cap(Rc::new(Cap::Clock(match sp.now {
             Some(t) => Some(parse_dt(t)?),
             None => None,
         })))),
-        "Http" => match (sp.fake, sp.url) {
-            (None, None) => terr("Http: brak url ani fake w sowa.toml"),
-            (fake, url) => Ok(V::Cap(Rc::new(Cap::Http { fake, url: url.unwrap_or(""), token_env: sp.token_env }))),
-        },
-        "Mailer" => match sp.server {
-            None => terr("Mailer: brak server w sowa.toml"),
-            Some(server) => Ok(V::Cap(Rc::new(Cap::Mailer { server, from: sp.from.unwrap_or("sowa@localhost"), login_env: sp.login_env }))),
-        },
-        "Server" => Ok(V::Cap(Rc::new(Cap::Server(sp.listen.unwrap_or("127.0.0.1:8080"))))),
         "Random" => {
             let text = sp.seed.map(String::from).or_else(|| sp.seed_env.and_then(|k| std::env::var(k).ok()));
             let seed = match text {
@@ -3669,6 +4629,7 @@ struct HttpReq {
 }
 
 // Czyta jedno żądanie. Err(kod) to odpowiedź bez wołania programu, Err(0) to zerwane połączenie.
+#[cfg(not(sowa_mini))]
 fn http_read(c: &mut std::net::TcpStream, req: &mut HttpReq) -> Result<(), u16> {
     use std::io::{Read, Write};
     let mut buf = vec![0u8; 0];
@@ -3724,6 +4685,7 @@ fn http_read(c: &mut std::net::TcpStream, req: &mut HttpReq) -> Result<(), u16> 
     Ok(())
 }
 
+#[cfg(not(sowa_mini))]
 fn http_write(c: &mut std::net::TcpStream, code: u16, ctype: &str, location: Option<&str>, body: &str, head_only: bool) {
     use std::io::Write;
     let mut out = format!("HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n", code, http_reason(code), ctype, body.len());
@@ -3778,6 +4740,7 @@ fn http_answer(handler: &V, req_type: &'static str, req: &HttpReq) -> HttpReply 
 
 type HttpReply = (u16, Option<String>, String);
 
+#[cfg(not(sowa_mini))]
 fn serve(listen: &str, handler: &V) -> R {
     use std::sync::mpsc;
     let l = match std::net::TcpListener::bind(listen) {
@@ -3903,6 +4866,7 @@ extern "C" fn curl_write(data: *const u8, size: usize, n: usize, out: *mut u8) -
     size * n
 }
 
+type HttpSend = fn(&str, Option<&str>, &str, &str, &str) -> R;
 fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body: &str) -> R {
     let full = format!("{}{}", url.trim_end_matches('/'), path);
     let fail = |why: &str| {
@@ -3998,6 +4962,7 @@ fn base64(b: &[u8]) -> String {
     out
 }
 
+type MailSend = fn(&str, &str, Option<&str>, &str, &str, &str) -> R;
 fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subject: &str, body: &str) -> R {
     let fail = |v: &str, why: &str| {
         eprintln!("[sowa] smtp {}: {}", server, why);
@@ -4110,52 +5075,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             _ => nomethod(),
         },
         V::Cap(c) => match (&**c, name) {
-            (Cap::Db(sh, _), "get") => {
-                let key = disp(&arg(1, "key"));
-                let coll = disp(&arg(0, "collection"));
-                let rows = sh.rows(sh.get, &[&coll, &key])?;
-                let Some(row) = rows.first() else { return Ok(vsing("NoRow")) };
-                let t = targs.first().cloned().unwrap_or_else(tany);
-                match jparse(row).and_then(|j| from_json(&t, &j, false)) {
-                    Err(Ctl::Type(_)) => Ok(vsing("DbError")),
-                    r => r,
-                }
-            }
-            (Cap::Db(sh, _), "all") => {
-                let coll = disp(&arg(0, "collection"));
-                let t = targs.first().cloned().unwrap_or_else(tany);
-                let mut out = vec![];
-                for row in sh.rows(sh.all, &[&coll])? {
-                    out.push(from_json(&t, &jparse(&row)?, false)?);
-                }
-                Ok(list(out))
-            }
-            (Cap::Db(sh, _), "save") => {
-                let (coll, key, val) = (disp(&arg(0, "collection")), disp(&arg(1, "key")), json(&arg(2, "value"))?);
-                sh.rows(sh.save, &[&coll, &key, &val])?;
-                Ok(V::Unit)
-            }
-            (Cap::Db(sh, depth), "transaction") => {
-                let f = arg(0, "");
-                let n = sh.sp.get() + 1;
-                sh.sp.set(n);
-                sh.exec(&format!("SAVEPOINT sp{}", n))?;
-                let inner = V::Cap(Rc::new(Cap::Db(sh.clone(), depth + 1)));
-                match apply(&f, inner) {
-                    Ok(r) => {
-                        sh.exec(&format!("RELEASE sp{}", n))?;
-                        Ok(r)
-                    }
-                    Err(e) => {
-                        sh.exec(&format!("ROLLBACK TO sp{}", n))?;
-                        sh.exec(&format!("RELEASE sp{}", n))?;
-                        match e {
-                            Ctl::Db(_) => Ok(vsing("DbError")),
-                            e => Err(e),
-                        }
-                    }
-                }
-            }
+            (Cap::Db(sh, depth), "get" | "all" | "save" | "transaction") => sh.clone().call(*depth, name, &arg, &targs),
             (Cap::Clock(now), "now") => Ok(now.clone().unwrap_or_else(now_dt)),
             (Cap::Clock(now), "today") => match now.clone().unwrap_or_else(now_dt) {
                 V::DT(y, m, d, ..) => Ok(V::Date(y, m, d)),
@@ -4176,10 +5096,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 Some(a) => Ok(list(a.iter().map(|x| s(x)).collect())),
                 None => prog_args(),
             },
-            (Cap::Terminal(t), "read") => match String::from_utf8(t.input.borrow_mut().rest("terminal.read")?) {
-                Ok(t) => Ok(V::Str(Rc::from(t))),
-                Err(_) => terr("terminal.read: wejście nie jest tekstem UTF-8 (surowe bajty daje read_bytes)"),
-            },
+            (Cap::Terminal(t), "read") => t.input.borrow_mut().text(),
             (Cap::Terminal(t), "read_bytes") => Ok(V::Bytes(Rc::new(t.input.borrow_mut().rest("terminal.read_bytes")?))),
             (Cap::Terminal(t), "lines") => t.lines().all(),
             (Cap::Terminal(_), "write") => {
@@ -4213,14 +5130,14 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             (Cap::Files(d), "read" | "lines" | "read_bytes" | "list" | "remove") => d.call(&o, name, arg(0, "path"), V::Unit),
             (Cap::Files(d), "write" | "append") => d.call(&o, name, arg(0, "path"), arg(1, "text")),
             (Cap::Files(d), "write_bytes") => d.call(&o, name, arg(0, "path"), arg(1, "bytes")),
-            (Cap::Http { fake, url, token_env }, "post" | "get") => {
+            (Cap::Http { fake, url, token_env, send }, "post" | "get") => {
                 let (method, path, body) = if name == "post" { ("Post", arg(0, "path"), arg(1, "body")) } else { ("Get", arg(0, "path"), s("")) };
                 match fake {
                     Some(fake) => fake(mk("HttpRequest", vec![("method", vsing(method)), ("path", path), ("body", body)])?),
-                    None => http_send(url, *token_env, method, &st(&path, "http.path")?, &st(&body, "http.body")?),
+                    None => send(url, *token_env, method, &st(&path, "http.path")?, &st(&body, "http.body")?),
                 }
             }
-            (Cap::Mailer { server, from, login_env }, "send") => {
+            (Cap::Mailer { server, from, login_env, send }, "send") => {
                 let (to, subject, body) = (arg(0, "to"), arg(1, "subject"), arg(2, "body"));
                 let (to, subject) = (st(&to, "mail.to")?, st(&subject, "mail.subject")?);
                 let body = match &body {
@@ -4230,9 +5147,9 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 if *server == "memory" {
                     return Ok(vsing("Sent"));
                 }
-                mail_send(server, from, *login_env, &to, &subject, &body)
+                send(server, from, *login_env, &to, &subject, &body)
             }
-            (Cap::Server(listen), "serve") => {
+            (Cap::Server(listen, serve), "serve") => {
                 out_flush();
                 serve(listen, &arg(0, "handler"))
             }
@@ -4425,7 +5342,7 @@ fn resolve(d: &T) -> Result<T, Ctl> {
     let mut d = d.clone();
     for _ in 0..20 {
         let next = match &*d {
-            Ty::Ref(n) => lookup(n)?,
+            Ty::Ref(n, t) => known(n, t)?.clone(),
             Ty::Named(_, t) => t.clone(),
             _ => break,
         };
@@ -4541,7 +5458,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             P::Html => {
                 let mut o = String::new();
                 esc_into(&mut o, &rand_str(g, 0, 12));
-                V::Html(Rc::from(o))
+                V::Html(Str::new(&o))
             }
             P::Date => {
                 let (y, m) = (g.int(2000, 2030), g.int(1, 12));
@@ -4570,7 +5487,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             }
             Ok(V::Map(Rc::new(m)))
         }
-        Ty::Ref(n) => gen_val(&lookup(n)?, g, depth),
+        Ty::Ref(n, t) => gen_val(known(n, t)?, g, depth),
         Ty::Named(_, t) => gen_val(t, g, depth),
         Ty::Rec(n, fs) => {
             let mut out = vec![];
@@ -4595,12 +5512,13 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             for _ in 0..2000 {
                 let x = match gen_base(b, g, h, depth).and_then(|x| conform_s(b, x, "")) {
                     Ok(x) => x,
-                    Err(Ctl::Type(_)) => continue,
+                    Err(e) if e.misfit() => continue,
                     Err(e) => return Err(e),
                 };
                 match c(x.clone()) {
                     Ok(V::Bool(true)) => return Ok(x),
-                    Ok(_) | Err(Ctl::Type(_)) => continue,
+                    Ok(_) => continue,
+                    Err(e) if e.misfit() => continue,
                     Err(e) => return Err(e),
                 }
             }
@@ -4615,7 +5533,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
 pub struct Res<'a>(&'a [(&'static str, Spec)]);
 
 pub fn res(r: &Res, n: &str) -> R {
-    r.0.iter().find(|(k, _)| *k == n).map_or(Ok(V::Unit), |(_, sp)| mkres(sp))
+    r.0.iter().find(|(k, _)| *k == n).map_or(Ok(V::Unit), |(_, sp)| (sp.mk)(sp))
 }
 
 // Nazwa i typ i-tego parametru property, gdy wcześniejsze mają już wartości. None za ostatnim.
@@ -4653,24 +5571,63 @@ pub struct Test {
 }
 
 fn explain(e: &Ctl) -> String {
-    match e {
-        Ctl::Fail(m) => m.clone(),
-        Ctl::Ret(v) => format!("try: wynik to błąd {}", show(v)),
-        Ctl::Type(m) => format!("błąd programu: {}", m),
-        Ctl::Db(m) => format!("błąd: SQLiteError: {}", m),
+    match &*e.0 {
+        Why::Fail(m) => m.clone(),
+        Why::Ret(v) => format!("try: wynik to błąd {}", show(v)),
+        Why::Type(m) => format!("błąd programu: {}", m),
+        Why::Db(m) => format!("błąd: SQLiteError: {}", m),
+    }
+}
+
+// Stała programu, liczona przy pierwszym użyciu. Kod Sowy działa tylko w wątku z on_stack, więc nie
+// potrzebuje thread_local!, które dodaje kod do każdego użycia.
+pub struct Konst<X: 'static> {
+    cell: OnceCell<X>,
+    init: fn() -> X,
+}
+unsafe impl<X> Sync for Konst<X> {}
+impl<X> Konst<X> {
+    pub const fn new(init: fn() -> X) -> Konst<X> {
+        Konst { cell: OnceCell::new(), init }
+    }
+    #[inline]
+    pub fn get(&'static self) -> &'static X {
+        match self.cell.get() {
+            Some(x) => x,
+            None => self.first(),
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn first(&'static self) -> &'static X {
+        self.cell.get_or_init(self.init)
     }
 }
 
 // Stos taki jak w `sowa run`: rekurencja, która tam działa, działa też tutaj. System przydziela
-// pamięć stosu dopiero przy użyciu.
-pub fn on_stack(go: impl FnOnce() + Send + 'static) {
+// pamięć stosu dopiero przy użyciu. `abort`: program skompilowany bez rozwijania stosu kończyłby się
+// przy panice sygnałem, a nie kodem 101.
+#[cfg(not(sowa_mini))]
+pub fn on_stack(abort: bool, go: impl FnOnce() + Send + 'static) {
+    if abort {
+        std::panic::set_hook(Box::new(|p| {
+            eprintln!("{}", p);
+            std::process::exit(101)
+        }));
+    }
     if std::thread::Builder::new().stack_size(512 << 20).spawn(go).unwrap().join().is_err() {
         std::process::exit(101);
     }
 }
+// Z ministd.rs program działa w głównym wątku, a rozmiar stosu podaje linker (rust.rs).
+#[cfg(sowa_mini)]
+pub fn on_stack(_: bool, go: impl FnOnce()) {
+    go()
+}
 
 // Program: zasoby z [resources] według nazw parametrów main.
 pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
+    pools_on(&spec);
     let r = main(&Res(&spec));
     out_flush();
     if let Err(e) = r {
@@ -4681,6 +5638,7 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
 }
 
 pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
+    pools_on(&spec);
     TESTS.set(true);
     let (mut ex, mut pr, mut doc) = (0, 0, 0);
     let mut failed: Vec<String> = vec![];
@@ -4752,7 +5710,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
 }
 
 // ---------- wartości o typie znanym w kompilacji ----------
-// Generator zamienia Int na i64, Bool na bool, String na Rc<str>, List<T> na Rc<Vec<T>>, a rekord
+// Generator zamienia Int na i64, Bool na bool, String na Str, List<String> na Strs, inne List<T> na Rc<Vec<T>>, a rekord
 // użytkownika na struct. Val przenosi je do V i z powrotem tam, gdzie typ nie jest znany.
 
 pub trait Val: Clone {
@@ -4785,37 +5743,53 @@ pub fn to_v<T: Val>(x: T) -> V {
 pub fn from_v<T: Val>(v: V) -> Result<T, Ctl> {
     T::fv(v)
 }
+// Wartość dynamiczna jako argument typu X. Warunki parametrów sprawdza po kolei sama funkcja,
+// więc conform opisuje tu tylko wartość o innym kształcie.
+pub fn arg_v<X: Val>(t: &T, v: V, wh: &Wh) -> Result<X, Ctl> {
+    match X::fv(v.clone()) {
+        Ok(x) => Ok(x),
+        Err(_) => X::fv(conform(t, v, wh)?),
+    }
+}
 pub fn fget(o: &Obj, k: &str) -> V {
     o.get(k).cloned().unwrap_or(V::Unit)
 }
 
 impl Val for V {
+    #[inline]
     fn tv(self) -> V {
         self
     }
+    #[inline]
     fn fv(v: V) -> Result<Self, Ctl> {
         Ok(v)
     }
+    #[inline]
     fn eqv(&self, o: &Self) -> bool {
         eq(self, o)
     }
+    #[inline]
     fn list_tv(xs: Rc<Vec<V>>) -> V {
         V::List(xs)
     }
+    #[inline]
     fn list_fv(xs: Rc<Vec<V>>) -> Result<Rc<Vec<V>>, Ctl> {
         Ok(xs)
     }
 }
 impl Val for i64 {
+    #[inline]
     fn tv(self) -> V {
         V::Int(self)
     }
+    #[inline]
     fn fv(v: V) -> Result<Self, Ctl> {
         match v {
             V::Int(n) => Ok(n),
             v => bad(&v),
         }
     }
+    #[inline]
     fn eqv(&self, o: &Self) -> bool {
         self == o
     }
@@ -4837,29 +5811,35 @@ impl Val for f64 {
     }
 }
 impl Val for bool {
+    #[inline]
     fn tv(self) -> V {
         V::Bool(self)
     }
+    #[inline]
     fn fv(v: V) -> Result<Self, Ctl> {
         match v {
             V::Bool(b) => Ok(b),
             v => bad(&v),
         }
     }
+    #[inline]
     fn eqv(&self, o: &Self) -> bool {
         self == o
     }
 }
-impl Val for Rc<str> {
+impl Val for Str {
+    #[inline]
     fn tv(self) -> V {
         V::Str(self)
     }
+    #[inline]
     fn fv(v: V) -> Result<Self, Ctl> {
         match v {
             V::Str(s) => Ok(s),
             v => bad(&v),
         }
     }
+    #[inline]
     fn eqv(&self, o: &Self) -> bool {
         self == o
     }
@@ -4901,6 +5881,8 @@ pub fn lconv<A: Val, B: Val>(xs: Rc<Vec<A>>) -> Result<Rc<Vec<B>>, Ctl> {
 }
 
 // Błąd z tym samym opisem, jaki dałby conform w runtime.
+#[cold]
+#[inline(never)]
 pub fn fail_conform(v: V, d: &Ty, wh: &Wh) -> Ctl {
     match conform(d, v, wh) {
         Err(e) => e,
@@ -4986,33 +5968,26 @@ pub fn widen(v: V) -> V {
     }
 }
 
-pub fn scat(parts: &[&str]) -> Rc<str> {
-    let mut o = String::with_capacity(parts.iter().map(|p| p.len()).sum());
-    for p in parts {
-        o.push_str(p);
-    }
-    Rc::from(o)
-}
-// Bufor do składania tekstu: po użyciu wraca do wątku, więc Rc<str> to jedyna alokacja.
+// Bufor do składania tekstu: po użyciu wraca do wątku, więc wynik to jedyna alokacja.
 thread_local! {
     static SCRATCH: RefCell<String> = RefCell::new(String::new());
 }
+#[inline]
 pub fn sbuf() -> String {
     let mut b = SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
     b.reserve(64);
     b
 }
-pub fn sdone(mut b: String) -> Rc<str> {
-    let r = Rc::from(b.as_str());
+#[inline]
+pub fn sdone(mut b: String) -> Str {
+    let r = Str::new(&b);
     b.clear();
     SCRATCH.with(|s| *s.borrow_mut() = b);
     r
 }
 #[inline]
-pub fn set_rc<T: ?Sized>(d: &mut Rc<T>, s: &Rc<T>) {
-    if !Rc::ptr_eq(d, s) {
-        *d = s.clone();
-    }
+pub fn set_rc<T: Clone>(d: &mut T, s: &T) {
+    *d = s.clone();
 }
 pub fn lext<T: Clone>(mut a: Rc<Vec<T>>, b: Vec<T>) -> Rc<Vec<T>> {
     Rc::make_mut(&mut a).extend(b);
@@ -5023,8 +5998,32 @@ pub fn lpush<T: Clone>(mut a: Rc<Vec<T>>, x: T) -> Rc<Vec<T>> {
     Rc::make_mut(&mut a).push(x);
     a
 }
-pub fn push_int(b: &mut String, x: i64) {
+// Bufor na składany tekst: String z sbuf() albo tekst zmiennej, do której program dopisuje.
+pub trait Sink {
+    fn add(&mut self, s: &str);
+}
+impl Sink for String {
+    #[inline(always)]
+    fn add(&mut self, s: &str) {
+        push_s(self, s)
+    }
+}
+impl Sink for Str {
+    #[inline]
+    fn add(&mut self, s: &str) {
+        *self = sadd(std::mem::replace(self, Str::lit("")), &[s]);
+    }
+}
+#[inline]
+pub fn push_int(b: &mut impl Sink, x: i64) {
     let mut d = [0u8; 20];
+    b.add(digits(x, &mut d));
+}
+pub fn int_str(x: i64) -> Str {
+    let mut d = [0u8; 20];
+    Str::new(digits(x, &mut d))
+}
+fn digits(x: i64, d: &mut [u8; 20]) -> &str {
     let mut i = d.len();
     let mut u = x.unsigned_abs();
     loop {
@@ -5036,16 +6035,16 @@ pub fn push_int(b: &mut String, x: i64) {
         }
     }
     if x < 0 {
-        b.push('-');
+        i -= 1;
+        d[i] = b'-';
     }
-    // SAFETY: same cyfry ASCII.
-    b.push_str(unsafe { std::str::from_utf8_unchecked(&d[i..]) });
+    // SAFETY: same cyfry ASCII i minus.
+    unsafe { std::str::from_utf8_unchecked(&d[i..]) }
 }
-pub fn push_char(b: &mut String, n: i64) -> Result<(), Ctl> {
-    match u32::try_from(n).ok().and_then(char::from_u32) {
-        Some(c) => Ok(b.push(c)),
-        None => terr(format!("char: {} nie jest kodem znaku", n)),
-    }
+#[inline]
+pub fn push_char(b: &mut impl Sink, n: i64) -> Result<(), Ctl> {
+    b.add(&char_(n)?);
+    Ok(())
 }
 pub fn lcat<T: Clone>(mut a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
     if a.is_empty() {
@@ -5057,59 +6056,45 @@ pub fn lcat<T: Clone>(mut a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
     }
     a
 }
-#[inline]
 pub fn slen(t: &str) -> i64 {
     t.chars().count() as i64
 }
-#[inline]
 // Błąd poza gorącą ścieżką, żeby at_ref i at_ dało się wkleić w pętlę.
 #[cold]
 #[inline(never)]
 fn at_err(i: i64, n: usize) -> Ctl {
     Ctl::Type(format!("at: indeks {} poza listą o długości {}", i, n))
 }
+#[inline]
 pub fn at_ref<T>(xs: &Rc<Vec<T>>, i: i64) -> Result<&T, Ctl> {
     match xs.get(i as usize) {
         Some(x) if i >= 0 => Ok(x),
         _ => Err(at_err(i, xs.len())),
     }
 }
+#[inline]
 pub fn at_<T: Clone>(xs: &Rc<Vec<T>>, i: i64) -> Result<T, Ctl> {
     match xs.get(i as usize) {
         Some(x) if i >= 0 => Ok(x.clone()),
         _ => Err(at_err(i, xs.len())),
     }
 }
-pub fn join_(xs: &Rc<Vec<Rc<str>>>, sep: &str) -> Rc<str> {
-    let mut out = String::with_capacity(xs.iter().map(|x| x.len() + sep.len()).sum());
-    for (k, x) in xs.iter().enumerate() {
-        if k > 0 {
-            out.push_str(sep);
-        }
-        out.push_str(x);
-    }
-    Rc::from(out)
-}
-pub fn char_(n: i64) -> Result<Rc<str>, Ctl> {
+pub fn char_(n: i64) -> Result<Str, Ctl> {
     match u32::try_from(n).ok().and_then(char::from_u32) {
-        Some(c) => Ok(Rc::from(c.encode_utf8(&mut [0; 4]) as &str)),
+        Some(c) => Ok(Str::of(c)),
         None => terr(format!("char: {} nie jest kodem znaku", n)),
     }
 }
-pub fn trim_(t: &str) -> Rc<str> {
-    Rc::from(t.trim_matches(is_space))
-}
-pub fn str_contains(t: &str, part: &str) -> bool {
-    t.contains(part)
-}
-pub fn split_(t: &str, p: &str) -> Rc<Vec<Rc<str>>> {
-    if p.is_empty() {
-        return Rc::new(t.encode_utf16().map(|u| Rc::from(String::from_utf16_lossy(&[u]))).collect());
+#[inline]
+pub fn trim_(t: &Str) -> Str {
+    let (b, space) = (t.as_bytes(), |x: &u8| matches!(x, 9..=13 | 32));
+    let from = b.iter().position(|x| !space(x)).unwrap_or(b.len());
+    let to = b.iter().rposition(|x| !space(x)).map_or(from, |i| i + 1);
+    // Na brzegu znak spoza ASCII: może też być odstępem.
+    if from < to && (b[from] > 126 || b[to - 1] > 126) {
+        return t.part(t.trim_matches(is_space));
     }
-    Rc::new(t.split(p).map(Rc::from).collect())
-}
-pub fn chars_(t: &str) -> Rc<Vec<Rc<str>>> {
-    Rc::new(t.chars().map(|c| Rc::from(c.encode_utf8(&mut [0; 4]) as &str)).collect())
+    if to - from == b.len() { t.clone() } else { t.cut(from, to) }
 }
 
 // map, filter i reverse na liście bez innych referencji pracują w tej samej tablicy.
@@ -5167,6 +6152,87 @@ pub fn lfilter<A: Clone, F: FnMut(&A) -> Result<bool, Ctl>>(xs: Rc<Vec<A>>, mut 
     }
     Ok(Rc::new(out))
 }
+// sort_by: klucz liczony raz na element, a przy równych kluczach zostaje kolejność z listy.
+pub fn lsort<A: Clone, K: Ord, F: FnMut(&A) -> Result<K, Ctl>>(xs: Rc<Vec<A>>, mut f: F) -> Result<Rc<Vec<A>>, Ctl> {
+    let mut ks = Vec::with_capacity(xs.len());
+    for (i, x) in xs.iter().enumerate() {
+        ks.push((f(x)?, i));
+    }
+    ks.sort_unstable();
+    Ok(arrange(xs, ks.into_iter().map(|k| k.1).collect()))
+}
+// Klucz innego typu niż Int i String, np. Money, albo taki, którego nie da się porównać.
+pub fn lsort_v<A: Clone, K: Val, F: FnMut(&A) -> Result<K, Ctl>>(xs: Rc<Vec<A>>, mut f: F) -> Result<Rc<Vec<A>>, Ctl> {
+    let mut ks = Vec::with_capacity(xs.len());
+    for (i, x) in xs.iter().enumerate() {
+        ks.push((f(x)?.tv(), i));
+    }
+    Ok(arrange(xs, order_v(ks)?))
+}
+fn order_v(mut ks: Vec<(V, usize)>) -> Result<Vec<usize>, Ctl> {
+    let mut err = None;
+    ks.sort_by(|a, b| match cmp(&a.0, &b.0) {
+        Ok(c) => c.cmp(&0),
+        Err(e) => {
+            err.get_or_insert(e);
+            std::cmp::Ordering::Equal
+        }
+    });
+    match err {
+        Some(e) => Err(e),
+        None => Ok(ks.into_iter().map(|k| k.1).collect()),
+    }
+}
+// `sort_by(xs, x => x)`: równych elementów nie da się odróżnić, więc wystarczy sama lista.
+pub fn lsort_same<A: Clone + Ord>(mut xs: Rc<Vec<A>>) -> Rc<Vec<A>> {
+    Rc::make_mut(&mut xs).sort_unstable();
+    xs
+}
+// To samo dla napisów. Krótki tekst to liczba (ord), więc krótkie są sortowane jak liczby, a dłuższe osobno.
+pub fn ssort(xs: Strs) -> Strs {
+    let mut v = Rc::try_unwrap(xs.list()).unwrap_or_else(|v| (*v).clone());
+    let (mut short, mut long): (Vec<u128>, Vec<Str>) = (Vec::with_capacity(v.len()), vec![]);
+    for t in v.drain(..) {
+        if (t.t as u8) < 16 { short.push(t.ord()) } else { long.push(t) }
+    }
+    short.sort_unstable();
+    long.sort_unstable();
+    let mut long = long.into_iter().peekable();
+    for k in short {
+        while let Some(t) = long.next_if(|t| t.ord() < k) {
+            v.push(t);
+        }
+        // SAFETY: k powstało z krótkiego tekstu, a to te same bajty w odwrotnej kolejności.
+        v.push(unsafe { std::mem::transmute::<[u8; 16], Str>(k.to_be_bytes()) });
+    }
+    v.extend(long);
+    Strs::L(Rc::new(v))
+}
+// Lista z elementami w kolejności ord (każdy numer raz). Bez innych referencji elementy zmieniają miejsce w tej samej tablicy.
+fn arrange<A: Clone>(mut xs: Rc<Vec<A>>, mut ord: Vec<usize>) -> Rc<Vec<A>> {
+    let Some(v) = Rc::get_mut(&mut xs) else { return Rc::new(ord.iter().map(|&k| xs[k].clone()).collect()) };
+    let p = v.as_mut_ptr();
+    for i in 0..ord.len() {
+        if ord[i] == i {
+            continue;
+        }
+        // SAFETY: ord to permutacja numerów z v, a w pętli nic nie może przerwać przestawiania.
+        unsafe {
+            let first = std::ptr::read(p.add(i));
+            let mut to = i;
+            loop {
+                let from = std::mem::replace(&mut ord[to], to);
+                if from == i {
+                    std::ptr::write(p.add(to), first);
+                    break;
+                }
+                std::ptr::copy_nonoverlapping(p.add(from), p.add(to), 1);
+                to = from;
+            }
+        }
+    }
+    xs
+}
 pub fn lrev<A: Clone>(mut xs: Rc<Vec<A>>) -> Rc<Vec<A>> {
     Rc::make_mut(&mut xs).reverse();
     xs
@@ -5202,27 +6268,11 @@ pub fn push_s(b: &mut String, s: &str) {
         b.push_str(s);
         return;
     }
-    // SAFETY: zapis mieści się w zarezerwowanym miejscu, a odczyt w s; dopisane bajty to całe s.
+    // SAFETY: zapis mieści się w zarezerwowanym miejscu; dopisane bajty to całe s.
     unsafe {
         let v = b.as_mut_vec();
         v.reserve(32);
-        let d = v.as_mut_ptr().add(v.len());
-        let p = s.as_ptr();
-        use std::ptr::copy_nonoverlapping as cp;
-        if n >= 16 {
-            cp(p, d, 16);
-            cp(p.add(n - 16), d.add(n - 16), 16);
-        } else if n >= 8 {
-            cp(p, d, 8);
-            cp(p.add(n - 8), d.add(n - 8), 8);
-        } else if n >= 4 {
-            cp(p, d, 4);
-            cp(p.add(n - 4), d.add(n - 4), 4);
-        } else if n > 0 {
-            *d = *p;
-            *d.add(n / 2) = *p.add(n / 2);
-            *d.add(n - 1) = *p.add(n - 1);
-        }
+        put(v.as_mut_ptr().add(v.len()), s.as_ptr(), n);
         v.set_len(v.len() + n);
     }
 }
@@ -5249,7 +6299,7 @@ pub fn term_put(c: &V, mut b: String, st: usize, ok: Result<(), Ctl>, line: usiz
     ok?;
     match t {
         None => Ok(V::Unit),
-        Some(t) => call(c.clone(), "write", vec![V::Str(Rc::from(t))], vec![], vec![], line),
+        Some(t) => call(c.clone(), "write", vec![s(&t)], vec![], vec![], line),
     }
 }
 pub fn term_write(c: &V, t: &str, line: usize) -> R {
@@ -5259,5 +6309,591 @@ pub fn term_write(c: &V, t: &str, line: usize) -> R {
             return Ok(V::Unit);
         }
     }
-    call(c.clone(), "write", vec![V::Str(Rc::from(t))], vec![], vec![], line)
+    call(c.clone(), "write", vec![s(&t)], vec![], vec![], line)
+}
+
+// ---------- lista napisów ----------
+//
+// List<String> w wygenerowanym kodzie. chars() tekstu ASCII to ten sam tekst, czytany po bajcie. Kawałki
+// tekstu z chars() i split() to tekst i tablica pozycji. Osobne napisy trzyma dopiero każda inna lista.
+
+#[derive(Clone)]
+pub enum Strs {
+    A(Str),
+    P(Rc<Parts>),
+    L(Rc<Vec<Str>>),
+}
+pub struct Parts {
+    t: Str,
+    gap: usize,
+    // Kawałek i leży od pos[i] do pos[i + 1] - gap.
+    pos: Vec<u32>,
+}
+impl Parts {
+    #[inline(always)]
+    fn at(&self, i: usize) -> (usize, usize) {
+        (self.pos[i] as usize, self.pos[i + 1] as usize - self.gap)
+    }
+}
+
+impl Strs {
+    pub const E: Strs = Strs::A(Str::lit(""));
+    pub fn of(v: Vec<Str>) -> Strs {
+        Strs::L(Rc::new(v))
+    }
+    #[inline(always)]
+    pub fn len(&self) -> usize {
+        match self {
+            Strs::A(t) => t.raw().1,
+            Strs::P(p) => p.pos.len() - 1,
+            Strs::L(v) => v.len(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    #[inline]
+    fn get(&self, i: usize) -> Str {
+        match self {
+            Strs::A(t) => Str::byte(t.as_bytes()[i]),
+            Strs::P(p) => {
+                let (a, b) = p.at(i);
+                p.t.cut(a, b)
+            }
+            Strs::L(v) => v[i].clone(),
+        }
+    }
+    #[inline]
+    fn peek(&self, i: usize) -> &str {
+        match self {
+            Strs::A(t) => &t[i..i + 1],
+            Strs::P(p) => {
+                let (a, b) = p.at(i);
+                &p.t[a..b]
+            }
+            Strs::L(v) => &v[i],
+        }
+    }
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = Str> + '_ {
+        (0..self.len()).map(|i| self.get(i))
+    }
+    fn texts(&self) -> impl Iterator<Item = &str> + Clone + '_ {
+        (0..self.len()).map(|i| self.peek(i))
+    }
+    // join(xs, "").
+    #[inline]
+    pub fn text(self) -> Str {
+        match self {
+            Strs::A(t) => t,
+            xs => join_(&xs, ""),
+        }
+    }
+    pub fn list(self) -> Rc<Vec<Str>> {
+        match self {
+            Strs::L(v) => v,
+            xs => Rc::new(xs.iter().collect()),
+        }
+    }
+}
+// Wyjęcie pola z rekordu (std::mem::take) zostawia pustą listę.
+impl Default for Strs {
+    fn default() -> Strs {
+        Strs::E
+    }
+}
+// `for c in chars(t)`: kolejne znaki tekstu bez tablicy pozycji.
+pub struct Each<'a>(&'a str);
+pub fn each_(t: &Str) -> Each<'_> {
+    Each(t.as_str())
+}
+#[inline(never)]
+fn wide(b: &[u8]) -> u64 {
+    b.iter().rev().fold(0, |k, x| k << 8 | *x as u64)
+}
+impl Iterator for Each<'_> {
+    type Item = Str;
+    #[inline]
+    fn next(&mut self) -> Option<Str> {
+        let b = *self.0.as_bytes().first()?;
+        // Pierwszy bajt znaku mówi, ile ma bajtów.
+        let n = 1 + (b > 0xbf) as usize + (b > 0xdf) as usize + (b > 0xef) as usize;
+        // SAFETY: &str to poprawny UTF-8, więc znak ma tu n bajtów i na nich się kończy.
+        unsafe {
+            let k = if n == 1 { b as u64 } else { wide(self.0.as_bytes().get_unchecked(..n)) };
+            self.0 = self.0.get_unchecked(n..);
+            Some(std::mem::transmute::<[u64; 2], Str>([k, (n as u64) << 56]))
+        }
+    }
+}
+impl Val for Strs {
+    fn tv(self) -> V {
+        V::List(Rc::new(self.iter().map(V::Str).collect()))
+    }
+    fn fv(v: V) -> Result<Self, Ctl> {
+        match v {
+            V::List(xs) => Ok(Strs::L(Str::list_fv(xs)?)),
+            v => bad(&v),
+        }
+    }
+    fn eqv(&self, o: &Self) -> bool {
+        match (self, o) {
+            (Strs::A(a), Strs::A(b)) => a == b,
+            _ => self.len() == o.len() && self.texts().eq(o.texts()),
+        }
+    }
+}
+
+#[inline(always)]
+pub fn sat(xs: &Strs, i: i64) -> Result<Str, Ctl> {
+    if let Strs::A(t) = xs {
+        let b = t.as_bytes();
+        if (i as u64) < b.len() as u64 {
+            return Ok(Str::byte(b[i as usize]));
+        }
+    }
+    sat_other(xs, i)
+}
+#[inline(never)]
+fn sat_other(xs: &Strs, i: i64) -> Result<Str, Ctl> {
+    if i >= 0 && (i as usize) < xs.len() { Ok(xs.get(i as usize)) } else { Err(at_err(i, xs.len())) }
+}
+// `at(xs, i) == "x"` bez tworzenia napisu.
+#[inline(always)]
+pub fn sat_is(xs: &Strs, i: i64, lit: &'static str) -> Result<bool, Ctl> {
+    if let Strs::A(t) = xs {
+        let b = t.as_bytes();
+        if (i as u64) < b.len() as u64 {
+            return Ok(lit.len() == 1 && b[i as usize] == lit.as_bytes()[0]);
+        }
+    }
+    sat_is_other(xs, i, lit)
+}
+#[inline(never)]
+fn sat_is_other(xs: &Strs, i: i64, lit: &str) -> Result<bool, Ctl> {
+    if i >= 0 && (i as usize) < xs.len() { Ok(xs.peek(i as usize) == lit) } else { Err(at_err(i, xs.len())) }
+}
+#[inline]
+pub fn spush(xs: Strs, x: Str) -> Strs {
+    match xs {
+        // Jeden bajt to znak ASCII.
+        Strs::A(t) if x.t == Tag::L1 => Strs::A(sone(t, &x)),
+        xs => {
+            let mut v = xs.list();
+            Rc::make_mut(&mut v).push(x);
+            Strs::L(v)
+        }
+    }
+}
+pub fn sext(xs: Strs, more: Vec<Str>) -> Strs {
+    more.into_iter().fold(xs, spush)
+}
+#[inline]
+pub fn sapp(a: Strs, b: Strs) -> Strs {
+    if a.is_empty() { b } else { sapp_long(a, b) }
+}
+#[inline(never)]
+fn sapp_long(a: Strs, b: Strs) -> Strs {
+    match (a, b) {
+        (a, b) if b.is_empty() => a,
+        (Strs::A(a), Strs::A(b)) => Strs::A(sadd(a, &[&b])),
+        (a, b) => {
+            let mut v = a.list();
+            Rc::make_mut(&mut v).extend(b.iter());
+            Strs::L(v)
+        }
+    }
+}
+pub fn smap<B, F: FnMut(Str) -> Result<B, Ctl>>(xs: Strs, mut f: F) -> Result<Rc<Vec<B>>, Ctl> {
+    let mut out = Vec::with_capacity(xs.len());
+    for x in xs.iter() {
+        out.push(f(x)?);
+    }
+    Ok(Rc::new(out))
+}
+pub fn sfilter<F: FnMut(&Str) -> Result<bool, Ctl>>(xs: Strs, mut f: F) -> Result<Strs, Ctl> {
+    let mut out = Strs::E;
+    for i in 0..xs.len() {
+        let one;
+        let x = match &xs {
+            Strs::L(v) => &v[i],
+            xs => {
+                one = xs.get(i);
+                &one
+            }
+        };
+        if f(x)? {
+            out = spush(out, x.clone());
+        }
+    }
+    Ok(out)
+}
+// Pętla `while i < end`, która bierze po kolei at(xs, i): te elementy jako lista, bez kopiowania tekstu.
+// Błąd ten sam: pierwszy indeks poza listą.
+#[inline]
+pub fn srange(xs: &Strs, i: &mut i64, end: i64) -> Result<Strs, Ctl> {
+    match xs {
+        Strs::A(t) if *i >= 0 && *i < end && end as usize <= t.len() => {
+            Ok(Strs::A(t.cut(std::mem::replace(i, end) as usize, end as usize)))
+        }
+        _ => srange_other(xs, i, end),
+    }
+}
+#[inline(never)]
+fn srange_other(xs: &Strs, i: &mut i64, end: i64) -> Result<Strs, Ctl> {
+    if *i >= end {
+        return Ok(Strs::E);
+    }
+    if *i < 0 || end as usize > xs.len() {
+        let n = xs.len();
+        return Err(at_err(if *i < 0 { *i } else { (*i).max(n as i64) }, n));
+    }
+    let (a, b) = (*i as usize, end as usize);
+    *i = end;
+    Ok(match xs {
+        Strs::A(t) => Strs::A(t.cut(a, b)),
+        Strs::P(p) => {
+            let (from, to) = (p.at(a).0, p.at(b - 1).1);
+            let pos = p.pos[a..=b].iter().map(|x| x - from as u32).collect();
+            Strs::P(Rc::new(Parts { t: p.t.cut(from, to), gap: p.gap, pos }))
+        }
+        Strs::L(v) => Strs::of(v[a..b].to_vec()),
+    })
+}
+// `while i < end` z ciałem `out = out + at(xs, i)`. Pusty out to po prostu wycinek.
+pub fn scut(out: Str, xs: &Strs, i: &mut i64, end: i64) -> Result<Str, Ctl> {
+    match xs {
+        Strs::A(t) if !out.is_empty() && *i >= 0 && *i < end && end as usize <= t.len() => {
+            let from = std::mem::replace(i, end) as usize;
+            Ok(sadd(out, &[&t[from..end as usize]]))
+        }
+        _ => {
+            let x = srange(xs, i, end)?.text();
+            Ok(if out.is_empty() { x } else { sadd(out, &[&x]) })
+        }
+    }
+}
+// `while i < len(xs) && f(at(xs, i))` z ciałem `i = i + 1`: numer pierwszego elementu, dla którego f daje false.
+#[inline]
+pub fn skip_(xs: &Strs, mut i: i64, mut f: impl FnMut(Str) -> Result<bool, Ctl>) -> Result<i64, Ctl> {
+    if let (Strs::A(t), 0..) = (xs, i) {
+        for b in t.as_bytes().get(i as usize..).unwrap_or(&[]) {
+            if !f(Str::byte(*b))? {
+                break;
+            }
+            i += 1;
+        }
+        return Ok(i);
+    }
+    while i < xs.len() as i64 && f(sat_other(xs, i)?)? {
+        i += 1;
+    }
+    Ok(i)
+}
+// To samo dla f, które zależy tylko od znaku: znaki ASCII, dla których f już coś zwróciło, są w dwóch zbiorach.
+pub struct Table {
+    yes: [core::sync::atomic::AtomicU64; 2],
+    no: [core::sync::atomic::AtomicU64; 2],
+}
+pub const fn table() -> Table {
+    const NONE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+    Table { yes: [NONE; 2], no: [NONE; 2] }
+}
+pub fn skip_ascii(xs: &Strs, i: i64, known: &Table, f: fn(Str) -> Result<bool, Ctl>) -> Result<i64, Ctl> {
+    use core::sync::atomic::Ordering::Relaxed;
+    let test = |c: Str| -> Result<bool, Ctl> {
+        let [b @ 0..=127] = c.as_bytes()[..] else { return f(c) };
+        let (word, bit) = spot(b);
+        if (known.yes[word].load(Relaxed) | known.no[word].load(Relaxed)) & bit == 0 {
+            let set = if f(c)? { &known.yes } else { &known.no };
+            set[word].fetch_or(bit, Relaxed);
+        }
+        Ok(known.yes[word].load(Relaxed) & bit != 0)
+    };
+    let (Strs::A(t), 0..) = (xs, i) else { return skip_(xs, i, test) };
+    let mut i = i as usize;
+    loop {
+        i = scan(t, i, &In([known.yes[0].load(Relaxed), known.yes[1].load(Relaxed)]));
+        match t.as_bytes().get(i) {
+            Some(b) if test(Str::byte(*b))? => {}
+            _ => return Ok(i as i64),
+        }
+    }
+}
+// Czy lista ma taki napis.
+pub fn shas(xs: &Strs, x: &str) -> bool {
+    match xs {
+        Strs::A(t) => x.len() == 1 && find_byte(t.as_bytes(), 0, x.as_bytes()[0]) < t.len(),
+        Strs::P(p) => {
+            let (t, n) = (p.t.as_bytes(), (x.len() + p.gap) as u32);
+            p.pos.windows(2).any(|w| w[1] - w[0] == n && &t[w[0] as usize..][..x.len()] == x.as_bytes())
+        }
+        Strs::L(v) if x.len() < 16 => {
+            let k = key_of(x);
+            v.iter().any(|y| y.key() == k)
+        }
+        Strs::L(v) => v.iter().any(|y| y.t as u8 >= 16 && y.n as usize == x.len() && y.as_str() == x),
+    }
+}
+#[inline]
+pub fn lhas<T: Val>(xs: &[T], x: &T) -> bool {
+    xs.iter().any(|y| y.eqv(x))
+}
+
+pub fn join_(xs: &Strs, sep: &str) -> Str {
+    match xs {
+        Strs::A(t) if sep.is_empty() => t.clone(),
+        // Kawałki rozdzielone tym samym, czym były w tekście.
+        Strs::P(p) if p.pos.len() < 3 || p.gap == sep.len() && p.t[p.at(0).1..].starts_with(sep) => p.t.clone(),
+        Strs::P(p) => {
+            let k = p.pos.len() - 2;
+            join_n(xs.texts(), sep, p.t.len() - p.gap * k + sep.len() * k)
+        }
+        _ => join_all(xs.texts(), sep),
+    }
+}
+// Złączenie z jedną alokacją: najpierw długość, potem kopiowanie.
+fn join_all<'a>(xs: impl Iterator<Item = &'a str> + Clone, sep: &str) -> Str {
+    let (mut n, mut k) = (0, 0usize);
+    for x in xs.clone() {
+        n += x.len();
+        k += 1;
+    }
+    join_n(xs, sep, n + sep.len() * k.saturating_sub(1))
+}
+fn join_n<'a>(xs: impl Iterator<Item = &'a str>, sep: &str, n: usize) -> Str {
+    // SAFETY: kawałki i odstępy zajmują razem n bajtów.
+    unsafe {
+        let mut w = [0u8; 16];
+        let b = if n < 16 { std::ptr::null_mut() } else { Buf::new(n) };
+        let mut d = if b.is_null() { w.as_mut_ptr() } else { Buf::data(b) };
+        for (i, x) in xs.enumerate() {
+            if i > 0 {
+                put(d, sep.as_ptr(), sep.len());
+                d = d.add(sep.len());
+            }
+            put(d, x.as_ptr(), x.len());
+            d = d.add(x.len());
+        }
+        if b.is_null() {
+            return Str::small(w.as_ptr(), n);
+        }
+        (*b).used.set(n as u32);
+        Str::heap(b, 0, n)
+    }
+}
+// Szukanie pierwszego bajtu, który nie spełnia warunku: na aarch64 po 16 bajtów naraz, gdzie indziej po jednym.
+trait Kind {
+    fn one(&self, b: u8) -> bool;
+    #[cfg(target_arch = "aarch64")]
+    unsafe fn wide(&self, x: core::arch::aarch64::uint8x16_t) -> core::arch::aarch64::uint8x16_t;
+}
+// Znaki ze zbioru. Bajt numer l zbioru to znaki, których młodsze 4 bity to l, a jego bit numer h to starsze 3 bity.
+struct In([u64; 2]);
+struct Not(u8);
+struct Low;
+fn spot(b: u8) -> (usize, u64) {
+    (b as usize >> 3 & 1, 1 << ((b & 7) * 8 + (b >> 4 & 7)))
+}
+impl Kind for In {
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        let (word, bit) = spot(b);
+        b < 128 && self.0[word] & bit != 0
+    }
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    unsafe fn wide(&self, x: core::arch::aarch64::uint8x16_t) -> core::arch::aarch64::uint8x16_t {
+        use core::arch::aarch64::*;
+        let set = vcombine_u8(vcreate_u8(self.0[0]), vcreate_u8(self.0[1]));
+        let bits = vcombine_u8(vcreate_u8(0x8040_2010_0804_0201), vcreate_u8(0));
+        vtstq_u8(vqtbl1q_u8(set, vandq_u8(x, vdupq_n_u8(15))), vqtbl1q_u8(bits, vshrq_n_u8::<4>(x)))
+    }
+}
+impl Kind for Not {
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        b != self.0
+    }
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    unsafe fn wide(&self, x: core::arch::aarch64::uint8x16_t) -> core::arch::aarch64::uint8x16_t {
+        use core::arch::aarch64::*;
+        vmvnq_u8(vceqq_u8(x, vdupq_n_u8(self.0)))
+    }
+}
+impl Kind for Low {
+    #[inline(always)]
+    fn one(&self, b: u8) -> bool {
+        b < 128
+    }
+    #[cfg(target_arch = "aarch64")]
+    #[inline(always)]
+    unsafe fn wide(&self, x: core::arch::aarch64::uint8x16_t) -> core::arch::aarch64::uint8x16_t {
+        use core::arch::aarch64::*;
+        vcltq_u8(x, vdupq_n_u8(128))
+    }
+}
+// Numer pierwszego od i bajtu tekstu, który nie spełnia warunku, albo długość tekstu.
+#[inline(always)]
+fn scan(t: &Str, i: usize, k: &impl Kind) -> usize {
+    #[cfg(target_arch = "aarch64")]
+    if t.t as u8 <= 15 {
+        let n = t.t as u8 as usize;
+        // SAFETY: krótki tekst leży w samej wartości, która ma 16 bajtów.
+        let bad = unsafe { misses(t as *const Str as *const u8, k) } | u64::MAX << (4 * n);
+        return if i < n { i + (bad >> (4 * i)).trailing_zeros() as usize / 4 } else { i };
+    }
+    scan_bytes(t.as_str().as_bytes(), i, k)
+}
+#[inline(always)]
+fn scan_bytes(h: &[u8], mut i: usize, k: &impl Kind) -> usize {
+    #[cfg(target_arch = "aarch64")]
+    if h.len() >= 16 {
+        // Ostatni odczyt zachodzi na poprzedni, więc żaden nie wychodzi za koniec.
+        let last = h.len() - 16;
+        while i < last {
+            // SAFETY: i + 16 <= h.len().
+            let bad = unsafe { misses(h.as_ptr().add(i), k) };
+            if bad != 0 {
+                return i + bad.trailing_zeros() as usize / 4;
+            }
+            i += 16;
+        }
+        if i >= h.len() {
+            return i;
+        }
+        // SAFETY: last + 16 == h.len().
+        let bad = unsafe { misses(h.as_ptr().add(last), k) } >> (4 * (i - last));
+        return if bad != 0 { i + bad.trailing_zeros() as usize / 4 } else { h.len() };
+    }
+    while i < h.len() && k.one(h[i]) {
+        i += 1;
+    }
+    i
+}
+// Po 4 bity na każdy z 16 bajtów od p: jedynki, gdy bajt nie spełnia warunku.
+#[cfg(target_arch = "aarch64")]
+#[inline(always)]
+unsafe fn misses(p: *const u8, k: &impl Kind) -> u64 {
+    use core::arch::aarch64::*;
+    let x = k.wide(vld1q_u8(p));
+    !vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(x))))
+}
+// contains(t, x) dla jednego znaku ASCII.
+#[inline]
+pub fn has_byte(t: &Str, x: u8) -> bool {
+    scan(t, 0, &Not(x)) < t.len()
+}
+// Pierwszy bajt x w h od pozycji i albo h.len().
+#[inline]
+pub fn find_byte(h: &[u8], i: usize, x: u8) -> usize {
+    scan_bytes(h, i, &Not(x))
+}
+pub fn str_contains(t: &str, part: &str) -> bool {
+    match part.as_bytes() {
+        [] => true,
+        [x] => find_byte(t.as_bytes(), 0, *x) < t.len(),
+        // Kawałek bez swojego pierwszego bajtu w tekście nie wymaga zwykłego szukania.
+        [x, ..] => {
+            let i = find_byte(t.as_bytes(), 0, *x);
+            t.len() - i >= part.len() && t.as_bytes()[i..].len() >= part.len() && t[i..].contains(part)
+        }
+    }
+}
+// `join(split(t, a), b)`: każde a w tekście zamienione na b.
+pub fn swap_(t: &Str, a: &str, b: &str) -> Str {
+    if a.is_empty() {
+        return join_(&split_(t, a), b);
+    }
+    let h = t.as_bytes();
+    let next = |i: usize| match a.as_bytes() {
+        [x] => scan(t, i, &Not(*x)),
+        _ => t[i..].find(a).map_or(h.len(), |k| i + k),
+    };
+    let first = next(0);
+    if first == h.len() || a == b {
+        return t.clone();
+    }
+    let (mut i, mut k) = (first, 0);
+    while i < h.len() {
+        k += 1;
+        i = next(i + a.len());
+    }
+    let n = h.len() - k * a.len() + k * b.len();
+    // SAFETY: wynik ma dokładnie n bajtów.
+    unsafe {
+        let mut w = [0u8; 16];
+        let f = if n < 16 { std::ptr::null_mut() } else { Buf::new(n) };
+        let mut d = if f.is_null() { w.as_mut_ptr() } else { Buf::data(f) };
+        let (mut from, mut i) = (0, first);
+        loop {
+            put(d, h.as_ptr().add(from), i - from);
+            d = d.add(i - from);
+            if i == h.len() {
+                break;
+            }
+            put(d, b.as_ptr(), b.len());
+            d = d.add(b.len());
+            from = i + a.len();
+            i = next(from);
+        }
+        if f.is_null() {
+            return Str::small(w.as_ptr(), n);
+        }
+        (*f).used.set(n as u32);
+        Str::heap(f, 0, n)
+    }
+}
+pub fn split_(t: &Str, p: &str) -> Strs {
+    if p.is_empty() {
+        if t.is_ascii() {
+            return Strs::A(t.clone());
+        }
+        return Strs::of(t.encode_utf16().map(|u| Str::from(String::from_utf16_lossy(&[u]))).collect());
+    }
+    if t.len() + p.len() > u32::MAX as usize {
+        return Strs::of(t.split(p).map(|x| t.part(x)).collect());
+    }
+    let mut pos = vec![0u32];
+    if let [x] = p.as_bytes() {
+        let mut i = find_byte(t.as_bytes(), 0, *x);
+        while i < t.len() {
+            pos.push(i as u32 + 1);
+            i = find_byte(t.as_bytes(), i + 1, *x);
+        }
+    } else {
+        pos.extend(t.match_indices(p).map(|(i, _)| (i + p.len()) as u32));
+    }
+    pos.push((t.len() + p.len()) as u32);
+    Strs::P(Rc::new(Parts { t: t.clone(), gap: p.len(), pos }))
+}
+pub fn chars_(t: &Str) -> Strs {
+    if scan(t, 0, &Low) == t.len() {
+        return Strs::A(t.clone());
+    }
+    let (b, n) = (t.as_bytes(), t.len());
+    let mut pos: Vec<u32> = Vec::with_capacity(n + 1);
+    let (p, mut k, mut i) = (pos.as_mut_ptr(), 0, 0);
+    // SAFETY: znaków jest najwyżej tyle, ile bajtów, więc k <= i i każdy zapis trafia w miejsca do n włącznie.
+    unsafe {
+        while i < n {
+            if i + 8 <= n && u64::from_ne_bytes(b[i..i + 8].try_into().unwrap()) & 0x8080_8080_8080_8080 == 0 {
+                for j in 0..8 {
+                    *p.add(k + j) = (i + j) as u32;
+                }
+                (k, i) = (k + 8, i + 8);
+                continue;
+            }
+            // Znak zaczyna się w każdym bajcie poza 10xxxxxx. Pozostałe zapisy przykryje następny znak.
+            for (j, x) in b.iter().enumerate().take(n.min(i + 8)).skip(i) {
+                *p.add(k) = j as u32;
+                k += (*x & 0xc0 != 0x80) as usize;
+            }
+            i = n.min(i + 8);
+        }
+        *p.add(k) = n as u32;
+        pos.set_len(k + 1);
+    }
+    Strs::P(Rc::new(Parts { t: t.clone(), gap: 0, pos }))
 }

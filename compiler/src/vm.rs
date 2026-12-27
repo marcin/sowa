@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-type Er = Box<Ctl>;
+type Er = Ctl;
 type Rr<X> = Result<X, Er>;
 type Fun<X> = Box<dyn Fn(&mut [V]) -> Rr<X>>;
 type Ex = Fun<V>;
@@ -117,7 +117,7 @@ fn too_deep() -> Rr<()> {
 }
 #[cold]
 fn fail<X>(m: String) -> Rr<X> {
-    Err(Box::new(Ctl::Type(m)))
+    Err(Ctl::Type(m))
 }
 #[cold]
 #[inline(never)]
@@ -233,7 +233,6 @@ impl Code {
             }
             self.enter(s, 0, &all, any_body)
         })
-        .map_err(|e| *e)
     }
 }
 
@@ -266,7 +265,6 @@ impl Lam {
                     r
                 })
             })
-            .map_err(|e| *e)
     }
 }
 
@@ -280,9 +278,9 @@ fn caught(r: Rr<V>) -> Rr<V> {
 }
 #[cold]
 fn caught_err(e: Er) -> Rr<V> {
-    match *e {
-        Ctl::Ret(v) => Ok(v),
-        e => Err(Box::new(e)),
+    match *e.0 {
+        rt::Why::Ret(v) => Ok(v),
+        e => Err(Ctl(Box::new(e))),
     }
 }
 
@@ -299,8 +297,9 @@ enum K {
     Int(IntEx),
     Bool(BoolEx),
     Float(FloatEx),
-    // `a + b + c` na tekstach: części piszą do jednego bufora.
-    Cat(Vec<E>),
+    // `a + b + c` na tekstach: części piszą do jednego bufora. grow: pierwsza część to ostatni odczyt
+    // zmiennej albo pola, więc reszta dopisuje się do niej bez kopiowania.
+    Cat { es: Vec<E>, grow: bool },
     // `[x]`, żeby `xs + [x]` dopisało element bez listy pośredniej.
     One(Box<E>),
     Any(Ex),
@@ -386,7 +385,24 @@ fn into_v(e: E) -> Ex {
         K::Int(x) => Box::new(move |f| Ok(V::Int(x(f)?))),
         K::Bool(x) => Box::new(move |f| Ok(V::Bool(x(f)?))),
         K::Float(x) => Box::new(move |f| Ok(V::Float(x(f)?))),
-        K::Cat(es) => {
+        K::Cat { mut es, grow: true } => {
+            let first = into_v(es.remove(0));
+            let parts: Vec<Rf> = es.into_iter().map(rf).collect();
+            Box::new(move |f| {
+                let mut o = match first(f)? {
+                    V::Str(s) => s,
+                    v => ice(&v),
+                };
+                for p in &parts {
+                    o = p.with(f, |v| match v {
+                        V::Str(s) => Ok(rt::sone(o, s)),
+                        v => ice(v),
+                    })?;
+                }
+                Ok(V::Str(o))
+            })
+        }
+        K::Cat { es, .. } => {
             let parts: Vec<Rf> = es.into_iter().map(rf).collect();
             Box::new(move |f| {
                 let mut o = rt::sbuf();
@@ -1471,7 +1487,7 @@ impl<'a> Vm<'a> {
                 }
             }
             match rt::lines_open(o, pos, named, line)? {
-                Err(v) if tried => Err(Box::new(Ctl::Ret(v))),
+                Err(v) if tried => Err(Ctl::Ret(v)),
                 r => Ok(rt::for_lines(r)?),
             }
         };
@@ -1592,7 +1608,7 @@ impl<'a> Vm<'a> {
                 clean(f, &tmps);
                 return (a.body)(f);
             }
-            Err(Box::new(rt::nomatch(subs.iter().map(|(s, _)| f[*s].clone()).collect(), file, line)))
+            Err(rt::nomatch(subs.iter().map(|(s, _)| f[*s].clone()).collect(), file, line))
         });
         (run, t)
     }
@@ -1691,7 +1707,7 @@ impl<'a> Vm<'a> {
                             Seg::X(x) => x.with(f, |v| Ok(rt::html_part(&mut o, v)?))?,
                         }
                     }
-                    Ok(V::Html(Rc::from(o)))
+                    Ok(V::Html(rt::Str::from(o)))
                 }))
             }
             ExprKind::Ident(n) => match self.var(cx, n) {
@@ -1767,7 +1783,7 @@ impl<'a> Vm<'a> {
                 cx.catch = true;
                 dynv(Box::new(move |f| {
                     let v = c(f)?;
-                    if t.test(f, &v) { Err(Box::new(Ctl::Ret(v))) } else { Ok(v) }
+                    if t.test(f, &v) { Err(Ctl::Ret(v)) } else { Ok(v) }
                 }))
             }
         }
@@ -1825,16 +1841,16 @@ impl<'a> Vm<'a> {
                 cx.ret = join(&cx.ret, &e.t);
                 cx.catch = true;
                 let x = into_v(e);
-                (Box::new(move |f| Err(Box::new(Ctl::Ret(x(f)?)))), Kt::Never)
+                (Box::new(move |f| Err(Ctl::Ret(x(f)?))), Kt::Never)
             }
             Alt::Block(ss) => {
                 let s = ret_st(self.block(ss, cx));
                 cx.catch = true;
                 let b: Ex = Box::new(move |f| {
-                    Err(Box::new(match s(f)? {
+                    Err(match s(f)? {
                         Some(v) => Ctl::Ret(v),
                         None => rt::orblock_end(),
-                    }))
+                    })
                 });
                 (b, Kt::Never)
             }
@@ -1949,13 +1965,22 @@ impl<'a> Vm<'a> {
             _ if ints => int(int_op(op, ik(a), ik(b))),
             "+" if a.t == Kt::Str && b.t == Kt::Str => {
                 let mut es = vec![];
-                for e in [a, b] {
-                    match e.k {
-                        K::Cat(v) => es.extend(v),
-                        k => es.push(E { t: e.t, k }),
+                let mut grow = takes(l, &self.moves);
+                match a.k {
+                    K::Cat { es: v, grow: g } => {
+                        es.extend(v);
+                        grow = g;
+                    }
+                    k => {
+                        grow |= matches!(k, K::Var { mv: true, .. } | K::Path { mv: true, .. });
+                        es.push(E { t: a.t, k });
                     }
                 }
-                E { t: Kt::Str, k: K::Cat(es) }
+                match b.k {
+                    K::Cat { es: v, .. } => es.extend(v),
+                    k => es.push(E { t: b.t, k }),
+                }
+                E { t: Kt::Str, k: K::Cat { es, grow } }
             }
             "+" => {
                 let t = match (&a.t, &b.t) {
@@ -2779,7 +2804,6 @@ impl<'a> Vm<'a> {
             let (token_env, server, from, login_env, seed) =
                 (get("token_env"), get("server"), get("from"), get("login_env"), get("seed"));
             let (dir, input) = (get("dir"), get("input"));
-            let files = (ty == "Files").then_some(rt::files_new as fn(&Spec) -> R);
             let seed = match e.value.get("seed") {
                 Some(toml::Value::Int(n)) => Some(self.intern(&n.to_string())),
                 _ => seed,
@@ -2796,7 +2820,7 @@ impl<'a> Vm<'a> {
                 _ => None,
             };
             let key = self.intern(&e.key);
-            out.push((key, Spec { ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, dir, files, args, input }));
+            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, dir, args, input }));
         }
         out
     }
@@ -2836,7 +2860,6 @@ impl<'a> Vm<'a> {
                 clean(f, &cl);
                 Ok(V::Unit)
             })
-            .map_err(|e| *e)
         }))
     }
 

@@ -1,0 +1,111 @@
+type Twig
+  name: String
+  marks: List<String>
+type Split
+  left: Shrub
+  right: Shrub
+type Shrub = Twig | Split
+type FoundTwig = Twig | NoTwig
+
+fn has_mark(marks: List<String>, wanted: String) -> Bool
+  example has_mark(["a"], "a") == true
+
+fn marked(marks: List<String>, more: String) -> List<String>
+  example marked(["a"], "b") == ["a", "b"]
+
+fn common_marks(marks: List<String>, more: List<String>) -> Int
+  example common_marks(["a", "b"], ["b", "b"]) == 2
+
+fn both_same(marks: List<String>) -> Int
+  example both_same(["a", "b"]) == 2
+
+fn grown_both(marks: List<String>) -> Int
+  example grown_both(["a", "b"]) == 2
+
+fn grown_first(marks: List<String>) -> Int
+  example grown_first(["a", "b"]) == 2
+
+fn marked_text(marks: List<String>, word: String) -> String
+  example marked_text(["a", "b"], "a") == "a,b,a true"
+
+fn turned(first: String, second: String, n: Int) -> String
+  example turned("a", "b", 3) == "ba"
+
+fn leaves(t: Shrub) -> Int
+  example leaves(Twig(name: "a", marks: [])) == 1
+  example leaves(Split(left: Twig(name: "a", marks: []), right: Split(left: Twig(name: "b", marks: []), right: Twig(name: "c", marks: [])))) == 3
+
+fn deepest(t: Shrub, depth: Int) -> Int
+  example deepest(Split(left: Twig(name: "a", marks: []), right: Split(left: Twig(name: "b", marks: []), right: Twig(name: "c", marks: []))), 0) == 2
+
+fn all_names(t: Shrub) -> List<String>
+  example all_names(Split(left: Twig(name: "a", marks: []), right: Twig(name: "b", marks: []))) == ["a", "b"]
+
+fn find_leaf(t: Shrub, name: String) -> FoundTwig
+  example find_leaf(Split(left: Twig(name: "a", marks: ["x"]), right: Twig(name: "b", marks: [])), "a") == Twig(name: "a", marks: ["x"])
+  example find_leaf(Twig(name: "a", marks: []), "b") == NoTwig
+
+fn found_marks(t: Shrub, name: String) -> Int
+  example found_marks(Split(left: Twig(name: "a", marks: ["x"]), right: Twig(name: "b", marks: [])), "a") == 1
+  example found_marks(Twig(name: "a", marks: []), "b") == 0 - 1
+
+fn kept(words: List<String>, marks: List<String>) -> List<String>
+  example kept(["a", "b", "c"], ["a", "c"]) == ["a", "c"]
+
+fn word_sizes(words: List<String>) -> List<Int>
+  example word_sizes(["a", "bb", "cąż"]) == [1, 2, 3]
+
+fn size_of(word: String) -> Int
+  example size_of("ab") == 2
+
+fn last_mark(marks: List<String>, i: Int(α >= 0)) -> String
+  example last_mark(["a", "b"], 0) == "b"
+  example last_mark([], 0) == "?"
+
+fn at_most_marks(marks: List<String>, i: Int) -> Int(α <= len(marks))
+  example at_most_marks(["a", "b"], 1) == 1
+  example at_most_marks(["a", "b"], 9) == 1
+
+fn renamed_leaf(l: Twig, name: String) -> Twig
+  example renamed_leaf(Twig(name: "a", marks: ["x"]), "b") == Twig(name: "b", marks: ["x"])
+
+fn relabel(l: Twig) -> Bool
+  example relabel(Twig(name: "a", marks: ["x"])) == false
+
+fn put_back(marks: List<String>, out: List<String>) -> List<String>
+  example put_back(["a"], ["b"]) == ["b", "z"]
+
+fn same_both(marks: List<String>) -> List<String>
+  example same_both(["a"]) == ["a", "z", "z", "z", "z", "z"]
+  example same_both(["b"]) == ["b"]
+
+fn same_field(l: Twig) -> List<String>
+  example same_field(Twig(name: "a", marks: ["a"])) == ["a", "z", "z"]
+
+fn same_leaf(l: Twig) -> Twig
+  example same_leaf(Twig(name: "a", marks: ["a"])) == Twig(name: "a!", marks: ["a", "z"])
+
+fn mark_leaf(marks: List<String>, l: Twig) -> Twig
+  example mark_leaf(["a"], Twig(name: "a", marks: ["a"])) == Twig(name: "a!", marks: ["a", "z"])
+
+fn picked_marks(marks: List<String>, i: Int, out: List<String>) -> List<String>
+  example picked_marks(["a", "b", "a"], 0, []) == ["a", "a"]
+
+fn each_back(words: List<String>) -> List<List<String>>
+  example each_back(["a", "b"]) == [["a", "z"], ["b", "z"]]
+
+fn pick_tree(t: Shrub, u: Shrub) -> Shrub
+  example pick_tree(Twig(name: "a", marks: []), Twig(name: "b", marks: ["x"])) == Twig(name: "b", marks: ["x"])
+
+fn pick_same(t: Shrub) -> Shrub
+  example pick_same(Twig(name: "a", marks: [])) == Twig(name: "a", marks: [])
+
+fn less_text(first: String, second: String) -> String
+  example less_text("a", "b") == "a<b"
+
+fn joined_same(word: String) -> String
+  example joined_same("a") == "a<a|a<ab|ab<a"
+
+fn no_worse(marks: List<String>, more: List<String>) -> Int(α <= len(more))
+  example no_worse(["a"], ["a", "b"]) == 1
+  property no_worse(marks, more) >= 0
