@@ -4,7 +4,7 @@ Zapisuje liczby i kwoty słownie po polsku, np. na fakturze. Używa jej program 
 
 - [src/slownie.sowa](src/slownie.sowa): specyfikacja i zarazem wszystko, co biblioteka udostępnia: `number` i `amount`.
 - [impl/slownie.sowa](impl/slownie.sowa): kod i funkcje pomocnicze, których aplikacja nie zawoła.
-- [sowa.toml](sowa.toml): sama nazwa i katalogi. Biblioteka nie ma zasobów.
+- [sowa.toml](sowa.toml): sama nazwa. Biblioteka nie ma zasobów.
 
 Sprawdzenie:
 

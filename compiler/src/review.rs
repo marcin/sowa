@@ -395,9 +395,12 @@ impl<'a> Rv<'a> {
             let desc = |v: &Value| if s == library::SECTION { v.str("path").map_or_else(|| val_text(v), String::from) } else { res_desc(v) };
             let adj = |m: &str, f: &str| if s == library::SECTION { f.to_string() } else { m.to_string() };
             let (o, n) = (sec(self.old.p, s), sec(self.new.p, s));
+            // Linia 0: zasób bez wpisu, wzięty z parametru main. Nowy albo usunięty widać w sygnaturze main.
+            let at = |line: usize| if line == 0 { "sowa.toml".to_string() } else { format!("sowa.toml:{}", line) };
             for e in n {
-                let loc = format!("sowa.toml:{}", e.line);
+                let loc = at(e.line);
                 match o.iter().find(|x| x.key == e.key) {
+                    None if e.line == 0 => {}
                     None => self.push(cat_new, &e.key, loc, format!("{} {} {}", adj("nowy", "nowa"), what, desc(&e.value)), None),
                     Some(x) if val_text(&x.value) != val_text(&e.value) => self.push(
                         cat_changed,
@@ -410,9 +413,9 @@ impl<'a> Rv<'a> {
                 }
             }
             for x in o {
-                if !n.iter().any(|e| e.key == x.key) {
+                if x.line > 0 && !n.iter().any(|e| e.key == x.key) {
                     let cat = if s == "resources.test" { Cat::Test } else { Cat::Plain };
-                    self.push(cat, &x.key, format!("sowa.toml:{}", x.line), format!("{} {}", adj("usunięty", "usunięta"), what), None);
+                    self.push(cat, &x.key, at(x.line), format!("{} {}", adj("usunięty", "usunięta"), what), None);
                 }
             }
         }

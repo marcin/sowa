@@ -21,7 +21,7 @@ compiler/target/release/sowa run examples/bmd < README.md
 
 ```
 bmd/
-  sowa.toml            [resources]: tylko Terminal
+  sowa.toml            tylko nazwa; jedyne uprawnienie to Terminal z main
   src/
     types.sowa         Event (kawałek dokumentu), Document, Target
     lines.sowa         miejsce w linii w kolumnach, tabulatory

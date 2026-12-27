@@ -268,6 +268,11 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - domyślny `dir = "."`: człowiek ma widzieć w `sowa.toml`, do czego program ma dostęp.
 
   Znane ograniczenia: zapis przerwany w połowie zostawia część pliku, granica `dir` nie chroni przed innym programem, który w tej samej chwili podmienia dowiązanie, a na macOS `A.txt` i `a.txt` to zwykle ten sam plik (w `memory` i na Linuksie dwa różne). Nazwę pliku spoza UTF-8, możliwą na Linuksie, `list` pokazuje ze znakiem `�`, więc takiego pliku nie da się otworzyć.
+- **Bez wpisów domyślnych w `sowa.toml` (2026-12-27).** `src`, `impl` i `docs` to domyślne katalogi, a `Terminal`, `Clock` i `Random` bez ustawień bierze się z parametrów `main` w `src/`. Wpis `terminal = { type = "Terminal" }` powtarzał tylko sygnaturę, którą człowiek i tak zatwierdza. `sowa review` dalej pokazuje nowy parametr `main` jako uprawnienie. Koszt: `sowa.toml` nie jest już pełną listą zasobów, pełna jest sygnatura `main`. Odrzucone:
+  - krótszy wpis `terminal = {}`: nadal powtarza nazwę z `main`,
+  - pominięcie samego `type` przy bazie albo serwerze: wpis z adresem ma być zrozumiały bez zaglądania do `main`,
+  - domyślny zegar i losowanie w testach: przykłady dawałyby inny wynik przy każdym uruchomieniu,
+  - `main` tylko w `impl/` jako źródło uprawnień: agent dałby je sobie sam.
 - **`terminal.read_line() -> String` (2026-12-27).** Pytanie do człowieka i jedna odpowiedź. Bez tej metody najprostszy program `examples/hello` miał pętlę po `lines()` z `return` po pierwszym wierszu, co trudno wyjaśnić. Po końcu wejścia wynik to pusty tekst. Koszt: nie widać różnicy między pustym wierszem a końcem wejścia, a pętla `while`, która czeka na niepustą odpowiedź, po końcu wejścia się nie skończy. Do czytania wielu wierszy zostaje `for line in terminal.lines()`. Odrzucone:
   - wynik `String | EndOfInput`: `match` już w pierwszym programie, choć przy pytaniu do człowieka koniec wejścia prawie się nie zdarza,
   - `terminal.ask(pytanie)`: to samo, co `write` i `read_line`, więc druga droga do tego samego.

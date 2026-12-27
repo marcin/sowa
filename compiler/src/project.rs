@@ -189,7 +189,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     if !diags.is_empty() {
         return Err(diags);
     }
-    let p = Project {
+    let mut p = Project {
         root: root.to_path_buf(),
         name,
         toml: doc,
@@ -203,7 +203,34 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         libs: vec![],
         lib_files: vec![],
     };
+    implied_resources(&mut p);
     Ok((p, floats))
+}
+
+// Zasób bez ustawień nie potrzebuje wpisu w sowa.toml: wystarcza parametr main w src/. Dopisany tu
+// wpis ma linię 0. Main tylko z impl/ się nie liczy, bo jego uprawnień nikt nie zatwierdza.
+fn implied_resources(p: &mut Project) {
+    let main = p.files.iter().filter(|f| !f.is_impl).flat_map(|f| &f.items).find_map(|it| match it {
+        Item::Fn(d) if d.name == "main" => Some(d),
+        _ => None,
+    });
+    let Some(main) = main else { return };
+    for (i, param) in main.params.iter().enumerate() {
+        let ty = param.ty.to_string();
+        // W testach zegar i losowanie potrzebują ustawień (now, seed), żeby wynik był zawsze ten sam.
+        let sections: &[&str] = match ty.as_str() {
+            "Terminal" => &["resources", "resources.test"],
+            "Clock" | "Random" => &["resources"],
+            _ => continue,
+        };
+        for s in sections {
+            let es = p.toml.entry(s.to_string()).or_default();
+            if !es.iter().any(|e| e.key == param.name) {
+                let value = toml::Value::Table(vec![("type".into(), toml::Value::Str(ty.clone()))]);
+                es.insert(i.min(es.len()), toml::Entry { key: param.name.clone(), value, line: 0 });
+            }
+        }
+    }
 }
 
 fn each_expr_all(p: &mut Project, g: &mut dyn FnMut(&mut Expr)) {

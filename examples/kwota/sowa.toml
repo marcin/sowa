@@ -1,15 +1,7 @@
 # Najmniejszy program, który używa biblioteki.
 [project]
 name = "kwota"
-src  = "src"
-impl = "impl"
 
-# Kod wołany jako slownie.funkcja(...). Uprawnienia dostaje tylko przez parametry.
+# Kod wołany jako slownie.funkcja(...). Biblioteka jest czysta: nie ma dostępu do terminala.
 [libraries]
 slownie = { path = "../slownie" }
-
-[resources]
-terminal = { type = "Terminal" }
-
-[resources.test]
-terminal = { type = "Terminal" }

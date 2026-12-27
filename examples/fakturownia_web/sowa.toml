@@ -1,18 +1,15 @@
 # Katalog główny projektu Sowa. Ścieżki po doc i why liczą się od katalogu docs.
 [project]
 name = "fakturownia_web"
-src  = "src"    # specyfikacja: typy, sygnatury z uprawnieniami, opisy, przykłady
-impl = "impl"   # ciała funkcji; pilnują ich kompilator, testy i uprawnienia
-docs = "docs"
 
 # Zasoby, które runtime przekazuje do main według nazwy parametru:
 # fn main(db: Db, clock: Clock, ksef: Http, web: Server). Innych uprawnień program
 # nie ma. Adresy z db, ksef i web to jedyne połączenia sieciowe, na które pozwala runtime.
+# Zegar nie ma ustawień, więc nie ma tu wpisu.
 # Baza to plik SQLite obok sowa.toml. Token do KSeF runtime czyta ze zmiennej KSEF_TOKEN.
 # `sowa run --fake ksef` podmienia ksef na atrapę z [resources.test].
 [resources]
 db    = { type = "Db", url = "sqlite:fakturownia.db" }
-clock = { type = "Clock" }
 # ksef.pl z dokumentacji to usługa wymyślona na potrzeby przykładu. Domena .example nigdy
 # nie istnieje, więc bez --fake wysyłka kończy się komunikatem „KSeF nie odpowiada”
 # i żadne dane nie wychodzą do cudzego serwera.

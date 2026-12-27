@@ -55,7 +55,7 @@ Biblioteka nie ma zasobów, więc sama nie dostanie sieci, bazy ani zegara. Dzi�
 `[libraries]` stoi w `sowa.toml`, czyli pod CODEOWNERS. Nowa albo zmieniona biblioteka jest w `sowa review` na górze listy, przy uprawnieniach:
 
 ```
-  [1] uprawnienie     slownie    sowa.toml:9       nowa biblioteka ../slownie
+  [1] uprawnienie     slownie    sowa.toml:7       nowa biblioteka ../slownie
 ```
 
 Biblioteka ma własną specyfikację i zatwierdza się ją osobno: `sowa review --base main` w jej katalogu.
