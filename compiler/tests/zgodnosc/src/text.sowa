@@ -1,0 +1,156 @@
+// Napisy i listy napisów: krótkie i długie, ASCII i nie, wycinki, dopisywanie, błędy zakresu.
+
+fn slice(text: String, from: Int, to: Int) -> String
+  example slice("zażółć gęślą", 2, 6) == "żółć"
+  example slice("abcdefghijklmnopqrstuvwxyz", 3, 24) == "defghijklmnopqrstuvwx"
+  example slice("abc", 1, 4) == ""
+  example slice("abc", -1, 2) == ""
+  example slice("abc", 5, 7) == ""
+  example slice("ąbc", 1, 9) == ""
+  example slice("abc", 3, 1) == ""
+
+fn slice_list(text: String, from: Int, to: Int) -> List<String>
+  example slice_list("zażółć", 1, 4) == ["a", "ż", "ó"]
+  example slice_list("abcdefghijklmnopqrstuvwxyz", 0, 20) == chars("abcdefghijklmnopqrst")
+  example slice_list("abc", 2, 4) == []
+  example slice_list("abc", 7, 4) == []
+
+fn slice_after(first: String, text: String, from: Int) -> String
+  example slice_after("ą", "abcdefghijklmnopqrstuvwxyz", 20) == "ąuvwxyz|"
+  example slice_after("początek dłuższy niż piętnaście bajtów ", "żółw", 1) == "początek dłuższy niż piętnaście bajtów ółw|"
+  example slice_after("", "żółw", 4) == "|"
+
+fn slice_lines(text: String, from: Int, to: Int) -> String
+  example slice_lines("ab,cd,,ef", 1, 4) == "cdef"
+  example slice_lines("ab,cd", 0, 3) == ""
+
+fn grow(piece: String, count: Int) -> List<String>
+  example grow("a", 17) == ["aaaaaaaaaaaaaaaaa", "a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|a|", "0;1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16;"]
+  example grow("ó", 3) == ["óóó", "ó|ó|ó|", "0;1;2;"]
+  example grow("siedem!", 3) == ["siedem!siedem!siedem!", "siedem!|siedem!|siedem!|", "0;1;2;"]
+
+fn share(text: String) -> List<String>
+  example share("dokładnie szesnaście") == ["dokładnie szesnaście1", "dokładnie szesnaście2", "dokładnie szesnaściedokładnie szesnaście", "dokładnie szesnaście"]
+  example share("") == ["1", "2", "", ""]
+
+fn order(a: String, b: String) -> String
+  example order("abc", "abd") == "<!="
+  example order("abc", "abc") == "<=>=="
+  example order("abcdefghijklmno", "abcdefghijklmnop") == "<!="
+  example order("abcdefghijklmnopq", "abcdefghijklmnop") == ">!="
+  example order("abcdefghijklmnopq", "abcdefghijklmnopq") == "<=>=="
+  example order("ż", "z") == ">!="
+  example order("", "a") == "<!="
+
+fn against(text: String) -> List<Bool>
+  example against("m") == [true, true, false, false, true, true, true]
+  example against("piętnaście bajtów i więcej") == [false, false, false, true, true, true, true]
+  example against("abcdefghijklmno") == [false, false, true, false, false, false, true]
+  example against("abcdefghijklmnop") == [false, false, false, true, false, false, true]
+  example against("") == [false, false, false, false, false, false, true]
+
+fn kind(c: String) -> String
+  example kind("a") == "mała"
+  example kind("Z") == "wielka"
+  example kind("7") == "cyfra"
+  example kind("ą") == "inny"
+  example kind("ż") == "żet"
+  example kind("") == "pusty"
+  example kind("ab") == "para"
+  example kind("ten napis jest długi") == "długi"
+
+fn kinds(text: String) -> List<String>
+  example kinds("aZ7ąż") == ["mała", "wielka", "cyfra", "inny", "żet"]
+  property len(kinds(text)) == len(text)
+
+fn ends(text: String) -> List<Bool>
+  example ends("(ab)") == [true, true, false]
+  example ends("ż") == [false, false, true]
+  example ends("") == [false]
+
+fn cut(text: String, separator: String) -> List<String>
+  example cut("a, b,c", ",") == ["a", " b", "c"]
+  example cut("", ",") == [""]
+  example cut(",", ",") == ["", ""]
+  example cut("raz--dwa---trzy", "--") == ["raz", "dwa", "-trzy"]
+  example cut("zażółć", "ż") == ["za", "ółć"]
+  example cut("zażó", "") == ["z", "a", "ż", "ó"]
+  example cut("abc", "") == ["a", "b", "c"]
+  example cut("bez podziału, choć tekst jest długi", ";") == ["bez podziału, choć tekst jest długi"]
+
+fn glued(text: String, separator: String) -> List<String>
+  example glued("a,bc,,d", ",") == ["a,bc,,d", "a--bc----d", "abcd", "4", "d,,bc,a", "[a][bc][][d]", "bc"]
+  example glued("żółw", "") == ["żółw", "ż--ó--ł--w", "żółw", "4", "włóż", "[ż][ó][ł][w]", ""]
+  property at(glued(text, "a"), 0) == text
+  property at(glued(text, ""), 2) == text
+
+fn replace(text: String, old: String, new: String) -> String
+  example replace("a&b&&c", "&", "&amp;") == "a&amp;b&amp;&amp;c"
+  example replace("bez zmian w długim tekście", "&", "&amp;") == "bez zmian w długim tekście"
+  example replace("aaaa", "aa", "b") == "bb"
+
+fn mixed(text: String) -> List<String>
+  example mixed("ab") == ["a", "b", "ab", "ą", "a", "b"]
+  example mixed("") == ["", "ą"]
+
+fn same(a: List<String>, b: List<String>) -> Bool
+  example same(["a", "b"], chars("ab")) == true
+  example same(["ą", "b"], chars("ąb")) == true
+  example same(split("a b", " "), chars("ab")) == true
+  example same(["ab"], chars("ab")) == false
+  example same([], chars("")) == true
+  example same(chars("abcdefghijklmnopqrst"), chars("abcdefghijklmnopqrsu")) == false
+
+fn tidy(text: String) -> List<String>
+  example tidy("  Ala MA kota ") == ["Ala MA kota", "  ala ma kota ", "  ALA MA KOTA ", " Ala MA kota ", "AlaMAkota"]
+  example tidy("ŻÓŁĆ ß İ") == ["ŻÓŁĆ ß İ", "żółć ß i̇", "ŻÓŁĆ SS İ", "ŻÓŁĆ ß İ", "ŻÓŁĆßİ"]
+  example tidy("") == ["", "", "", "", ""]
+  example tidy("już małe litery i nic więcej") == ["już małe litery i nic więcej", "już małe litery i nic więcej", "JUŻ MAŁE LITERY I NIC WIĘCEJ", "już małe litery i nic więcej", "jużmałeliteryinicwięcej"]
+
+fn has(text: String, part: String) -> List<Bool>
+  example has("zażółć gęślą jaźń", "gęś") == [true, false]
+  example has("zażółć gęślą jaźń", "") == [true, true]
+  example has("zażółć gęślą jaźń", "z") == [true, true]
+  example has("aaaaaaaaaaaaaaaaaaaaab", "ab") == [true, false]
+  example has("aaaaaaaaaaaaaaaaaaaaab", "ac") == [false, false]
+  example has("", "a") == [false, false]
+  example has("a", "ab") == [false, false]
+
+fn codes(text: String) -> String
+  example codes("aą") == "a?ą!"
+
+fn last_char(text: String) -> String
+  example last_char("abc") == "c"
+  example last_char("abć") == "ć"
+  example last_char("") == ""
+
+fn listed(text: String, x: String) -> List<Bool>
+  example listed("ab", "b") == [true, true, false, true]
+  example listed("ab", "ab") == [false, false, true, false]
+  example listed("aż", "ż") == [true, true, false, true]
+  example listed("", "") == [false, true, true, false]
+
+fn numbers(xs: List<Int>, x: Int) -> List<Bool>
+  example numbers([1, 2], 2) == [true, false]
+  example numbers([], 0) == [false, false]
+
+fn small_parts(text: String) -> List<String>
+  example small_parts("12-3") == ["123", "12-3", "2-3", "", "12-3", "0", "0"]
+  example small_parts("żó") == ["żó", "żó", "żó", "", "żó", "0", "0"]
+  example small_parts("7") == ["7", "7", "7", "", "7", "-9007199254740991", "7"]
+
+fn endless(text: String, from: Int) -> String
+  example endless("abc", 0) == "abc!"
+  example endless("abc", 3) == "!"
+
+fn swapped(text: String, a: String, b: String) -> String
+  example swapped("a-b-c", "-", "+") == "a+b+c"
+  example swapped("a-b-c", "-", "") == "abc"
+  example swapped("--", "-", "źdźbło") == "źdźbłoźdźbło"
+  example swapped("a, b, c", ", ", "\n") == "a\nb\nc"
+  example swapped("aaaaa", "aa", "b") == "bba"
+  example swapped("abc", "x", "y") == "abc"
+  example swapped("aż😀", "", "·") == "a·ż·�·�"
+  example swapped("", "-", "+") == ""
+  example swapped("", "", "+") == ""
+  example swapped("tekst dłuższy niż 15 bajtów, z ogonkami", " ", "  ") == "tekst  dłuższy  niż  15  bajtów,  z  ogonkami"

@@ -21,6 +21,7 @@ mod parser;
 mod project;
 mod prove;
 mod review;
+mod rtlib;
 mod runtime;
 mod rust;
 mod sign;
@@ -64,8 +65,8 @@ check --ci sprawdza też, czy specyfikacja nie zmieniła się od zatwierdzenia P
 --release przy test i run kompiluje najpierw przez rustc, tak jak build. Trwa to dłużej, ale ciężkie
   obliczenia są potem kilka razy szybsze. Bez --release test i run ruszają od razu, bez rustc.
 --bun (Deprecated) kompiluje do JS dla Buna. Ten backend jest przestarzały i nie dostaje nowych funkcji.
---panic-abort (przez rustc) przy panice kończy program od razu, bez sprzątania. Program jest ok. 2% szybszy
-  i ok. 10% mniejszy. Przy serwerze panika w jednym żądaniu zatrzymałaby cały serwer.
+--panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
+  panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
 
 KATALOG to katalog projektu albo dowolny katalog pod nim (domyślnie bieżący).";
 
@@ -241,6 +242,7 @@ struct Opts {
 
 fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
     let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))?;
+    let rustc = (rust && (cmd == "build" || o.release)).then(rust::Rustc::find);
     let proj = match project::load(&root) {
         Ok(p) => p,
         Err(ds) => {
@@ -321,23 +323,26 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         };
         return Ok(ExitCode::from(code.clamp(0, 255) as u8));
     }
-    if rust {
+    if let Some(rustc) = rustc {
         let mut g = codegen_rs::Gen::new(&env);
-        let exe = if cmd == "test" {
-            rust::compile_tests(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort)?
+        let (exe, lock) = if cmd == "test" {
+            rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort, rustc)?
         } else {
             check_fakes(&proj, fakes)?;
-            rust::compile_app(&out_dir, "app_rs", &g.main_program(&proj, fakes), panic_abort)?
+            rust::compile(&out_dir, "app_rs", &g.main_program(&proj, fakes), panic_abort, rustc)?
         };
         if cmd == "build" {
             println!("{}: zapisano {}", proj.name, exe.display());
             return Ok(ExitCode::SUCCESS);
         }
-        let status = Command::new(&exe)
-            .args(&o.prog)
-            .current_dir(&root)
-            .status()
-            .map_err(|e| format!("{}: {}", exe.display(), e))?;
+        let failed = |e| format!("{}: {}", exe.display(), e);
+        let mut program = Command::new(&exe).args(&o.prog).current_dir(&root).spawn().map_err(failed)?;
+        drop(lock);
+        let status = program.wait().map_err(failed)?;
+        // Bez tego program przerwany przez system (np. brak pamięci) kończyłby się bez słowa.
+        if let Some(n) = std::os::unix::process::ExitStatusExt::signal(&status) {
+            return Err(format!("{}: system przerwał program sygnałem {}", exe.display(), n));
+        }
         return Ok(ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8));
     }
     let root_js = codegen::js_str(&proj.root.to_string_lossy());

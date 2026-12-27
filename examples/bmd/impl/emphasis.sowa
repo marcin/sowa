@@ -19,74 +19,75 @@ fn read_run(cells: List<String>, start: Int(α >= 0)) -> Run
   )
 
 type Opener
-  desc Ciąg, który czeka na zamknięcie. left to liczba jego znaków jeszcze bez pary, a before to tekst przed nim.
+  desc
+    Ciąg, który czeka na zamknięcie. piece to numer jego kawałka, a left to liczba znaków jeszcze bez pary.
+    below to numer ciągu, który leży pod nim na stosie, albo -1.
 
   run: Run
-  left: Int(α >= 0)
-  before: Inline
+  piece: Int
+  left: Int
+  below: Int
 
-type Joined
-  desc Ciągi bez pary i tekst po ostatnim z nich.
+type Pair
+  desc Otwarcie i zamknięcie wyróżnienia: numery kawałków i liczba znaków zużytych z każdej strony.
 
-  openers: List<Opener>
-  text: Inline
+  opener: Int
+  closer: Int
+  size: Int
+
+type Searched
+  desc Ciąg tego rodzaju nie znalazł pary na stosie od numeru top w dół.
+
+  kind: Int
+  top: Int
 
 fn join_pieces(pieces: List<Piece>) -> Inline
-  var now = Joined(openers: [], text: Inline(html: "", alt: ""))
+  return with_tags(pieces, find_pairs(pieces))
+
+// Stos to lista, do której się tylko dopisuje: zdjęcie ciągu to przejście do tego, który leży pod nim.
+fn find_pairs(pieces: List<Piece>) -> List<Pair>
+  var pairs = []
+  var openers = []
+  var top = -1
+  var searched = []
+  var number = 0
   for piece in pieces
     match piece
-      Plain p =>
-        text = escape(p.text)
-        now = now with text: glue(now.text, Inline(html: text, alt: text))
-      Markup m => now = now with text: glue(now.text, Inline(html: m.html, alt: m.alt))
-      AutoLink a => now = now with text: glue(now.text, Inline(html: a.html, alt: a.alt))
-      Run run => now = add_run(now, run)
-  return give_up(now, 0).text
+      Run run =>
+        kind = closer_kind(run)
+        floor = searched_top(searched, kind)
+        var left = run.size
+        var found = find_opener(openers, top, floor, run, left)
+        while found >= 0
+          opener = at(openers, found)
+          size = pair_size(run.mark, left, opener.left)
+          pairs = pairs + [Pair(opener: opener.piece, closer: number, size: size)]
+          left = left - size
+          top = opener.below
+          if opener.left > size
+            top = len(openers)
+            openers = openers + [opener with left: opener.left - size]
+          found = find_opener(openers, top, floor, run, left)
+        if run.closes && pair_size(run.mark, left, left) > 0 && top > floor
+          searched = searched.filter(s => s.kind != kind) + [Searched(kind: kind, top: top)]
+        if run.opens && left > 0
+          below = top
+          top = len(openers)
+          openers = openers + [Opener(run: run, piece: number, left: left, below: below)]
+      _ => number = number
+    number = number + 1
+  return pairs
 
-fn glue(a: Inline, b: Inline) -> Inline
-  return Inline(html: a.html + b.html, alt: a.alt + b.alt)
-
-fn literal(mark: String, count: Int(α >= 0)) -> Inline
-  text = join(split(pad_left("", count, " "), " "), mark)
-  return Inline(html: text, alt: text)
-
-// Ciągi od numeru count w górę zostają zwykłym tekstem.
-fn give_up(now: Joined, count: Int(α >= 0)) -> Joined
-  var kept = []
-  var text = Inline(html: "", alt: "")
-  for opener in now.openers
-    if len(kept) < count
-      kept = kept + [opener]
-    else
-      text = glue(glue(text, opener.before), literal(opener.run.mark, opener.left))
-  return Joined(openers: kept, text: glue(text, now.text))
-
-fn add_run(now: Joined, run: Run) -> Joined
-  var next = now
-  var left = run.size
-  var found = find_opener(next.openers, run, left)
-  while found >= 0
-    next = give_up(next, found + 1)
-    opener = at(next.openers, found)
-    size = pair_size(run.mark, left, opener.left)
-    left = left - size
-    next = wrap(next, opener, size)
-    found = find_opener(next.openers, run, left)
-  if run.opens && left > 0
-    opener = Opener(run: run, left: left, before: next.text)
-    return Joined(openers: next.openers + [opener], text: Inline(html: "", alt: ""))
-  return next with text: glue(next.text, literal(run.mark, left))
-
-// Numer najbliższego ciągu, z którym run tworzy parę, albo -1.
-fn find_opener(openers: List<Opener>, run: Run, left: Int) -> Int
-  var i = len(openers) - 1
+// Numer najbliższego ciągu, z którym run tworzy parę, albo -1. Od numeru floor w dół pary na pewno nie ma.
+fn find_opener(openers: List<Opener>, top: Int, floor: Int, run: Run, left: Int) -> Int
   if not run.closes || pair_size(run.mark, left, left) == 0
     return -1
-  while i >= 0
+  var i = top
+  while i > floor
     opener = at(openers, i)
     if opener.run.mark == run.mark && pair_size(run.mark, left, opener.left) > 0 && fits(opener.run, run)
       return i
-    i = i - 1
+    i = opener.below
   return -1
 
 // Reguła trójki z CommonMark: dzięki niej `*a**b*` to jedno wyróżnienie. Skreśleń nie dotyczy.
@@ -94,6 +95,23 @@ fn fits(opener: Run, closer: Run) -> Bool
   if opener.mark == "~" || (not opener.closes && not closer.opens)
     return true
   return (opener.size + closer.size) % 3 != 0 || (opener.size % 3 == 0 && closer.size % 3 == 0)
+
+// Dwa ciągi tego samego rodzaju pasują do tych samych otwarć (zob. fits), więc drugi nie szuka tam, gdzie pierwszy.
+fn closer_kind(run: Run) -> Int
+  if run.mark == "~"
+    return 12
+  var kind = run.size % 3
+  if run.opens
+    kind = kind + 3
+  if run.mark == "_"
+    kind = kind + 6
+  return kind
+
+fn searched_top(searched: List<Searched>, kind: Int) -> Int
+  for s in searched
+    if s.kind == kind
+      return s.top
+  return -1
 
 // Ile znaków z każdej strony zużywa para: dwa, jeden albo zero, gdy pary nie ma.
 fn pair_size(mark: String, a: Int, b: Int) -> Int(α >= 0)
@@ -103,24 +121,60 @@ fn pair_size(mark: String, a: Int, b: Int) -> Int(α >= 0)
     return 1
   return 0
 
-fn wrap(now: Joined, opener: Opener, size: Int) -> Joined
-  var tag = "em"
-  if opener.run.mark == "~"
-    tag = "del"
-  else if size == 2
-    tag = "strong"
-  text = now.text with html: "<" + tag + ">" + now.text.html + "</" + tag + ">"
-  below = first_openers(now.openers, len(now.openers) - 1)
-  if opener.left > size
-    return Joined(openers: below + [opener with left: opener.left - size], text: text)
-  return Joined(openers: below, text: glue(opener.before, text))
+type Waiting
+  desc Wyróżnienie, którego zamknięcie jest już zapisane, a otwarcie jeszcze nie. below jak w Opener.
 
-fn first_openers(openers: List<Opener>, count: Int) -> List<Opener>
-  var out = []
-  for opener in openers
-    if len(out) < count
-      out = out + [opener]
-  return out
+  pair: Pair
+  below: Int
+
+// Zapis idzie od końca, bo wyróżnienie zamknięte najdalej otwiera się najwcześniej.
+fn with_tags(pieces: List<Piece>, pairs: List<Pair>) -> Inline
+  var html = []
+  var alt = []
+  var waiting = []
+  var top = -1
+  var last = len(pairs) - 1
+  var i = len(pieces) - 1
+  while i >= 0
+    match at(pieces, i)
+      Plain p =>
+        text = escape(p.text)
+        html = html + [text]
+        alt = alt + [text]
+      Markup m =>
+        html = html + [m.html]
+        alt = alt + [m.alt]
+      AutoLink a =>
+        html = html + [a.html]
+        alt = alt + [a.alt]
+      Run run =>
+        var left = run.size
+        while top >= 0 && at(waiting, top).pair.opener == i
+          size = at(waiting, top).pair.size
+          html = html + ["<" + tag_name(run.mark, size) + ">"]
+          left = left - size
+          top = at(waiting, top).below
+        var closing = []
+        while last >= 0 && at(pairs, last).closer == i
+          pair = at(pairs, last)
+          closing = closing + ["</" + tag_name(run.mark, pair.size) + ">"]
+          left = left - pair.size
+          below = top
+          top = len(waiting)
+          waiting = waiting + [Waiting(pair: pair, below: below)]
+          last = last - 1
+        text = join(split(pad_left("", left, " "), " "), run.mark)
+        html = html + [text] + closing
+        alt = alt + [text]
+    i = i - 1
+  return Inline(html: join(html.reverse(), ""), alt: join(alt.reverse(), ""))
+
+fn tag_name(mark: String, size: Int) -> String
+  if mark == "~"
+    return "del"
+  if size == 2
+    return "strong"
+  return "em"
 
 fn escape(text: String) -> String
   var out = text

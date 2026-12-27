@@ -22,9 +22,11 @@ fn is_symbol(c: String) -> Bool
   var first = ""
   for edge in chars(symbol_ranges())
     if first == ""
+      if c < edge
+        return false
       first = edge
     else
-      if c >= first && c <= edge
+      if c <= edge
         return true
       first = ""
   return false

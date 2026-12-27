@@ -1,0 +1,149 @@
+type Sum = Const(value: Int) | Var | Plus(left: Sum, right: Sum) | Minus(inner: Sum) | Total(parts: List<Sum>)
+type Size = Int(α > 0 && α < 100)
+type Symbol = Start | Text(text: String(len(α) > 0)) | Count(count: Size) | Pair(first: Symbol, note: String)
+type Room = Size | NoSize
+type Point
+  x: Int
+  y: Int
+type Segment
+  from: Point
+  to: Point
+type Shift = Point | Segment | Still
+type Mixed = Int | String | List<Int> | Point | Nothing
+type Tag
+  name: String
+  mark: Symbol
+  size: Room
+type Chain
+  name: String
+  next: Link
+type Link = Chain | End
+
+fn eval_sum(e: Sum, x: Int) -> Int
+  example eval_sum(Var, 7) == 7
+  example eval_sum(Plus(left: Const(value: 2), right: Minus(inner: Var)), 5) == -3
+  example eval_sum(Total(parts: [Var, Const(value: 3), Var]), 5) == 13
+  property eval_sum(Plus(left: e, right: Var), 0) == eval_sum(e, 0)
+
+fn show_sum(e: Sum) -> String
+  example show_sum(Plus(left: Var, right: Const(value: 1))) == "(x + 1)"
+  example show_sum(Plus(left: Var, right: Const(value: 1))) == "?"
+
+fn swap_sides(e: Sum) -> Sum
+  example swap_sides(Plus(left: Var, right: Const(value: 1))) == Plus(left: Const(value: 1), right: Var)
+  example swap_sides(Plus(left: Var, right: Const(value: 1))) == Var
+  example swap_sides(Minus(inner: Var)) == Minus(inner: Const(value: 0))
+  property swap_sides(swap_sides(e)) == e
+
+fn grow_sum(n: Int) -> Sum
+  example eval_sum(grow_sum(50), 1) == 51
+
+fn mark_of(text: String, n: Int) -> Symbol
+  example mark_of("", 0) == Start
+  example mark_of("a", 0) == Text(text: "a")
+  example mark_of("a", 5) == Pair(first: Count(count: 5), note: "a")
+  example mark_of("", 5) == Text(text: "")
+  example mark_of("", 200) == Start
+  example mark_of("b", 200) == Start
+
+fn describe(m: Symbol) -> String
+  example describe(Pair(first: Text(text: "a"), note: "b")) == "b<a>"
+  example describe(Pair(first: Start, note: "b")) == "b<start>"
+  example describe(Count(count: 3)) == "3"
+  example describe(Pair(first: Start, note: "b")) == ""
+
+fn only_text(m: Symbol) -> String
+  example only_text(Text(text: "a")) == "a"
+  example only_text(Start) == ""
+  example only_text(Pair(first: Start, note: "b")) == ""
+
+fn move(s: Shift, by: Int) -> Shift
+  example move(Point(x: 1, y: 2), 3) == Point(x: 4, y: 2)
+  example move(Segment(from: Point(x: 1, y: 2), to: Point(x: 3, y: 4)), 1) == Segment(from: Point(x: 2, y: 2), to: Point(x: 4, y: 4))
+  example move(Still, 1) == Still
+  example move(Still, 1) == Point(x: 1, y: 1)
+
+fn first_x(s: Shift) -> Int | Still
+  example first_x(Point(x: 1, y: 2)) == 1
+  example first_x(Segment(from: Point(x: 5, y: 2), to: Point(x: 3, y: 4))) == 5
+  example first_x(Still) == Still
+  example first_x(Still) == 0
+
+fn kinds_of(m: Mixed) -> String
+  example kinds_of(5) == "int 5"
+  example kinds_of("a") == "text a"
+  example kinds_of([1, 2]) == "list 2"
+  example kinds_of(Point(x: 1, y: 2)) == "point 1"
+  example kinds_of(Nothing) == "nothing"
+
+fn mixed_all(n: Int) -> List<Mixed>
+  example mixed_all(3) == [3, "3", [3, 4], Point(x: 3, y: 0), Nothing]
+  example len(mixed_all(3)) == 5
+  example mixed_all(3) == []
+
+fn ints_of(xs: List<Mixed>) -> List<Int>
+  example ints_of([3, "3", [3, 4], Nothing, 5]) == [3, 5]
+
+fn sizes(n: Int) -> Size | NoSize
+  example sizes(5) == 5
+  example sizes(0) == NoSize
+  example sizes(100) == NoSize
+  example sizes(-1) == NoSize
+
+fn doubled(n: Int) -> Int | NoSize
+  example doubled(5) == 10
+  example doubled(500) == NoSize
+
+fn tags(names: List<String>) -> List<Tag>
+  example tags(["a", ""]) == [Tag(name: "a", mark: Text(text: "a"), size: 1), Tag(name: "", mark: Start, size: NoSize)]
+  example tags(["a"]) == []
+
+fn renamed(t: Tag, name: String) -> Tag(α.name == name && α.mark == t.mark)
+  example renamed(Tag(name: "a", mark: Start, size: 5), "b").name == "b"
+  example renamed(Tag(name: "a", mark: Start, size: 5), "").name == ""
+
+fn marks(ms: List<Symbol>) -> List<String>
+  example marks([Start, Text(text: "a"), Count(count: 5), Pair(first: Start, note: "")]) == ["start", "text", "start"]
+
+fn equal(a: Symbol, b: Symbol) -> List<Bool>
+  example equal(Start, Start) == [true, false, true, false]
+  example equal(Text(text: "a"), Text(text: "b")) == [false, true, false, true]
+  example equal(Pair(first: Start, note: "a"), Pair(first: Start, note: "a")) == [true, false, false, false]
+
+fn strict(m: Mixed) -> Int
+  example strict(4) == 4
+  example strict("4") == 4
+  example strict(Point(x: 1, y: 2)) == 0
+
+fn narrow(m: Mixed) -> Int
+  example narrow(4) == 4
+  example narrow(400) == -1
+  example narrow("4") == -1
+
+fn read_point(text: String) -> Point | Start
+  example read_point("{\"x\": 1, \"y\": 2}") == Point(x: 1, y: 2)
+  example read_point("{\"x\": 1}") == Start
+  example read_point("x") == Start
+
+fn mark_json(m: Symbol) -> String
+  example mark_json(Start) == "?"
+  example mark_json(Pair(first: Count(count: 3), note: "b")) == "?"
+
+fn names(c: Chain) -> List<String>
+  example names(link(["a", "b", "c"])) == ["a", "b", "c"]
+  example names(link(["a"])) == []
+
+fn link(names: List<String>) -> Chain
+  example link(["a"]) == Chain(name: "a", next: End)
+
+fn last_name(c: Chain) -> String
+  example last_name(link(["a", "b", "c"])) == "c"
+  property last_name(c with next: End) == c.name
+
+fn both(a: Sum, b: Sum) -> String
+  example both(Const(value: 1), Const(value: 2)) == "consts 3"
+  example both(Const(value: 0), Var) == "zero"
+  example both(Const(value: 1), Var) == "other"
+  example both(Var, Const(value: 5)) == "right 5"
+  example both(Minus(inner: Var), Var) == "other"
+  example both(Minus(inner: Var), Var) == ""

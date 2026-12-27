@@ -4,9 +4,10 @@
 
 W skrócie:
 
-- **W pracy Sowa jest szybsza.** Od zmiany w kodzie do wyniku testów mija 0,03 s, a w Bloodzie 0,72 s.
-- **Budowanie gotowego programu jest w Sowie wolniejsze**: 6,0 s, a w Bloodzie 0,6 s po zmianie i 1,7 s od zera.
-- **Gotowy program w Sowie jest wolniejszy**: na pliku 1,9 MB ok. 40 razy. Na zwykłym README różnica to ok. 2 ms.
+- **W pracy Sowa jest szybsza.** Od zmiany w kodzie do wyniku testów mija 0,03 s, a w Bloodzie 0,76 s.
+- **Gotowy program Sowa buduje szybciej**: 0,42 s po zmianie i 0,91 s od zera, a Blood 0,60 i 1,76 s.
+- **Na małym pliku różnica jest niewielka**: README tego repozytorium (10 KB) Blood zamienia w 3,4 ms, a Sowa w 3,7 ms. **Program Sowy jest mniejszy: 516 KB, a w Bloodzie 682 KB.**
+- **Na dużym pliku szybszy jest Blood**: plik 1,9 MB zamienia w 22 ms, a Sowa w 36 ms.
 
 ## Co porównano
 
@@ -20,63 +21,75 @@ Wyjście `sowa build` porównano z `bmd --html`:
 
 | Wejście | Różnice |
 |---|---|
-| 302 pliki `.md` z repozytoriów Blooda i Sowy, razem 2 MB | 0 |
+| 314 plików `.md` z repozytoriów Blooda i Sowy, razem 2 MB | 0 |
 | jeden plik 1,9 MB sklejony z plików `.md` | 0 |
-| 10 000 losowych dokumentów z kawałków składni Markdowna | 0 |
-| 18 wejść z tysiącami powtórzeń jednego znaku albo zapisu | 0 |
+| 15 000 losowych dokumentów z kawałków składni Markdowna | 0 |
+| 1500 losowych dokumentów z powtarzającymi się nagłówkami | 0 |
+| 60 wejść z tysiącami powtórzeń jednego znaku albo zapisu | 0 |
 
-`sowa run` sprawdzono na 400 losowych dokumentach, też bez różnic. Wcześniejsze wersje kopii przeszły jeszcze 40 000 losowych dokumentów.
+`sowa run` daje to samo co program po `sowa build`.
 
 ## Sprawdzanie, testy i budowanie
 
-Mediana czasu całego polecenia na Apple M3 Ultra, 2026-12-26. „Po zmianie” znaczy: zmieniona jedna funkcja czytająca tekst akapitu (7 prób, a przy rustc 5). „Od zera” znaczy: usunięty cache Blooda i katalog `.sowa` (3 próby). Blood działał bez demona w tle.
+Mediana czasu całego polecenia na Apple M3 Ultra, 2026-12-27. „Po zmianie” znaczy: zmieniona jedna funkcja czytająca tekst akapitu (9 prób). „Od zera” znaczy: usunięty cache Blooda i katalog `.sowa` (5 prób). Sowa i Blood działały na przemian, a Blood bez demona w tle.
 
 | | Sowa, po zmianie | Blood, po zmianie | Sowa, od zera | Blood, od zera |
 |---|---|---|---|---|
-| sprawdzenie: `sowa check`, `blood check` | **0,015 s** | 0,050 s | **0,015 s** | 0,94 s |
-| testy: `sowa test`, `blood test` | **0,026 s** | 0,72 s | **0,028 s** | 1,94 s |
-| szybki program: `sowa run`, `blood build --dev` | **0,018 s** | 0,31 s | **0,018 s** | 1,32 s |
-| gotowy program: `sowa build`, `blood build --release` | 6,0 s | **0,58 s** | 6,1 s | **1,70 s** |
-| testy po rustc: `sowa test --release` | 6,5 s | – | 8,4 s | – |
+| sprawdzenie: `sowa check`, `blood check` | **0,02 s** | 0,06 s | **0,02 s** | 0,97 s |
+| testy: `sowa test`, `blood test` | **0,03 s** | 0,76 s | **0,03 s** | 1,93 s |
+| szybki program: `sowa run`, `blood build --dev` | **0,02 s** | 0,31 s | **0,02 s** | 1,34 s |
+| gotowy program: `sowa build`, `blood build --release` | **0,42 s** | 0,60 s | **0,91 s** | 1,76 s |
+| testy po rustc: `sowa test --release` | 0,61 s | – | 2,95 s | – |
 
-`sowa run` nie tworzy pliku: to czas od polecenia do gotowego HTML-a z README tego repozytorium.
+`sowa run` nie tworzy pliku: to czas od polecenia do gotowego HTML-a z README tego repozytorium. Jeśli potrzebny jest plik z programem, a nie sam wynik, po zmianie najszybciej daje go `blood build --dev` (0,31 s wobec 0,42 s w `sowa build`).
+
+„Od zera” zakłada, że `rustc` jest w tej samej wersji co ten, którym zbudowano `sowa`. Przy innej wersji pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje się też runtime.
 
 ## Szybkość programu
 
-Czas całego procesu i największe zużycie pamięci. Mediana z 21 uruchomień dla małego pliku i z 9 dla dużego.
+Czas całego procesu i największe zużycie pamięci. Mediana z 25 uruchomień dla małego pliku i z 11 dla dużego.
 
 | Program | README, 10 KB | pamięć | duży plik, 1,9 MB | pamięć | rozmiar programu |
 |---|---|---|---|---|---|
-| `bmd --html` (oryginał z wydania) | 3,8 ms | 2,5 MB | 11 ms | 3,5 MB | 1,1 MB |
-| Blood, mały program, `--release` | **3,4 ms** | 2,2 MB | **10 ms** | 12 MB | 0,7 MB |
-| Blood, mały program, `--dev` | 3,9 ms | 3,9 MB | 31 ms | 14 MB | 5,6 MB |
-| Sowa, `sowa build` | 5,5 ms | 2,8 MB | 382 ms | 23 MB | 1,5 MB |
-| Sowa, `sowa run` | 18 ms | 9,8 MB | 864 ms | 41 MB | – |
+| `bmd` (oryginał) | 3,5 ms | 2,5 MB | **20 ms** | **3,5 MB** | 1097 KB |
+| Blood `--release` | **3,4 ms** | 2,2 MB | 22 ms | 11,6 MB | 682 KB |
+| Blood `--dev` | 4,0 ms | 3,9 MB | 43 ms | 13,5 MB | 5642 KB |
+| `sowa build` | 3,7 ms | **2,0 MB** | 36 ms | 9,2 MB | **516 KB** |
+| `sowa run` | 20 ms | 10,4 MB | 507 ms | 25,1 MB | – |
 
 ## Skąd wynik
 
-`sowa test` i `sowa run` nie tworzą kodu maszynowego. Kompilator zamienia program na funkcje w pamięci i od razu je uruchamia, więc nie ma na co czekać. Ceną jest wolniejsze działanie: na dużym pliku ok. 2 razy wolniej niż po `sowa build`.
+`sowa test` i `sowa run` nie tworzą kodu maszynowego. Kompilator zamienia program na funkcje w pamięci i od razu je uruchamia, więc nie ma na co czekać. Ceną jest wolniejsze działanie przy dużej pracy.
 
-`sowa build` oddaje cały program rustc, który za każdym razem kompiluje go od nowa. Blood ma własny kompilator i pamięta wyniki poprzedniego budowania, więc po zmianie robi tylko część pracy.
+`sowa build` zapisuje każdą funkcję jako osobny plik Rusta, a rustc pamięta wynik dla każdego pliku. Po zmianie jednej funkcji kompiluje tylko ją i te, w które została wklejona. Runtime jest gotową biblioteką wbudowaną w `sowa`.
 
-Gotowy program w Bloodzie jest szybszy głównie z trzech powodów:
+Gotowy program w Bloodzie jest na dużym pliku szybszy głównie z dwóch powodów:
 
-- czyta bajty i szuka znaków specjalnych w blokach po 16–64 bajty naraz (SIMD). Kopia w Sowie zamienia linię na listę znaków i ogląda je po kolei, bo tak kod czyta się najłatwiej,
-- przechowuje pozycje w tekście, a Sowa tworzy nowe napisy,
-- Sowa sprawdza warunki z typów także w gotowym programie.
+- przechowuje pozycje w tekście i pisze HTML od razu do jednego bufora. Kopia w Sowie buduje najpierw listę zdarzeń, a dla każdego akapitu osobno HTML i sam tekst. Zmiana wymagałaby innej specyfikacji w `src/`,
+- szuka znaków specjalnych w blokach po 16–64 bajty naraz (SIMD). Runtime Sowy też to robi, ale tylko dla jednego szukanego znaku i dla sprawdzenia, czy tekst jest w ASCII.
 
 ## Co ta kopia poprawiła w Sowie
 
-- **`lista = lista + nowe` w pętli** dopisuje w miejscu. Wcześniej kopiowała całą listę i duży plik trwał kilkanaście sekund.
-- **`lista[i]`** nie sprawdza za każdym razem typu całej listy. Razem z innymi poprawkami typów czas dużego pliku spadł z 1,86 do 0,38 s.
-- **Długi `match` z napisu na napis** staje się tablicą. Tu jest to 2125 nazw znaków takich jak `&copy;`. `sowa build` skrócił się z 12,7 do 6,0 s, a program zmalał z 3,2 do 1,5 MB.
-- **Pięć różnic** między `sowa test` a programem po rustc zniknęło i ma testy.
+Pierwsza wersja tej kopii budowała się 6,0 s i zamieniała duży plik w 382 ms. Teraz to 0,42 s i 36 ms. Język się nie zmienił, tylko kompilator i ciała funkcji w `impl/`:
 
-Następny krok to budowanie: runtime i niezmienione pliki można kompilować osobno, tak jak w `sowa test --release` runtime jest osobną biblioteką.
+- **Budowanie po funkcji**, jak wyżej, z gotowym runtime.
+- **Napisy.** Tekst do 15 bajtów leży w samej wartości, a wycinek i `chars(t)` nie kopiują tekstu. `out = out + …` dopisuje w miejscu, także w `sowa run`.
+- **Warianty i unie** są zwykłymi enumami Rusta, więc `match` nie porównuje nazw, a warunki typów nie wymagają ogólnej postaci wartości.
+- **Pamięć.** Małe bloki wracają na listę i są używane ponownie, zamiast chodzić za każdym razem do systemu.
+- **Program na macOS** nie zawiera biblioteki standardowej Rusta, więc jest mniejszy i szybciej startuje. Na Linuksie zawiera ją nadal.
+- **Długi `match` z napisu na napis** jest tablicą. Tu to 2125 nazw znaków takich jak `&copy;`.
 
 ## Słaby punkt
 
-Oryginał liczy w czasie proporcjonalnym do długości wejścia. Kopia przy bardzo głębokim zagnieżdżeniu zwalnia z kwadratem. 10 000 list jedna w drugiej to 23 s, 10 000 par `[` i `]` 12 s, a 10 000 cytatów 5 s. W zwykłych dokumentach tego nie widać, ale program, który przyjmuje tekst od obcych osób, powinien ograniczyć długość wejścia.
+Oryginał liczy w czasie proporcjonalnym do długości wejścia. Głębokie zagnieżdżenie list, cytatów i nawiasów już kopii nie szkodzi, ale trzy przygotowane wejścia nadal ją zwalniają bardziej, niż rośnie tekst:
+
+| Wejście | Sowa | Blood |
+|---|---|---|
+| 16 000 definicji i tyle samo odnośników | 0,09 s | 0,009 s |
+| 1600 coraz dłuższych ciągów odwróconych apostrofów | 0,43 s | 0,015 s |
+| 8000 pustych linii po liście głębokiej na 8000 | 0,36 s | 0,005 s |
+
+W `sowa run` kwadratowe jest też samo zagnieżdżenie: 4000 list jedna w drugiej to 1,4 s. W zwykłych dokumentach tego nie widać, ale program, który przyjmuje tekst od obcych osób, powinien ograniczyć długość wejścia.
 
 ## Jak powtórzyć
 

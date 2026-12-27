@@ -236,6 +236,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - kod bajtowy z pętlą `match`: podobna szybkość jak przy domknięciach, a potrzebny jest dodatkowy format i jego dekoder,
   - Bun jako domyślny w testach: wymaga osobnego programu, a ttfx_decrypt liczył w nim 2,48 s,
   - osobny proces w tle (demon) i cache między uruchomieniami: cały projekt z 91 tys. linii sprawdza się i testuje w ok. 0,8 s, więc cache dałby mało, a mógłby pokazać stary wynik.
+- **Szybkie `sowa build` i szybki gotowy program (2026-12-27).** Celem było wyprzedzenie [Blooda](../examples/bmd/docs/porownanie.md). Każda funkcja Sowy to osobny plik Rusta, a rustc pamięta wynik dla każdego pliku, więc po zmianie kompiluje tylko to, co się zmieniło. Runtime jest gotową biblioteką w `sowa`. Zastępuje to `build` z całym programem w jednym pliku z punktu „Szybkość kompilatora i programu”. W programie tekst do 15 bajtów leży w samej wartości, wycinki i `chars(t)` nie kopiują tekstu, a warianty i unie są enumami Rusta. Język się nie zmienił. Odrzucone:
+  - funkcje, które nie mogą się nie udać, bez `Result`: rekurencja byłaby szybsza niż w Bloodzie, ale błąd warunku w składniku unii znaczy „nie pasuje” i nie może kończyć programu. Do powrotu, gdy kompilator będzie umiał wskazać takie funkcje,
+  - krótsze sprawdzanie zakresu `Int` (przesunięcie bitów zamiast dwóch porównań): rekurencja o 4% mniej instrukcji, ale pętle na liczbach o 15% więcej,
+  - `Map` dla identyfikatorów nagłówków w bmd: tylko 4,5% mniej instrukcji, a program przestaje działać z `--bun`,
+  - w bmd zdarzenia całego dokumentu w jednym rekordzie stanu: `sowa run` i `--bun` kopiowały wtedy całą listę przy każdej linii,
+  - biblioteka standardowa Rusta w małych programach na macOS: dodaje ok. 300 KB i osobny wątek na duży stos. Zastępuje ją [ministd.rs](../compiler/src/ministd.rs), 480 linii. Na Linuksie i w programach z `Server` albo `Files` zostaje zwykła,
+  - szukanie znaku po 16 bajtów także na x86: nie było na czym tego zmierzyć, więc działa tam pętla po jednym bajcie.
 - **`Float` obok `Money` (2026-12-26).** Wcześniej `0.5` miało typ `Money`, więc średnia temperatur liczyła się jak kwota. Teraz liczba z kropką bierze typ z miejsca, a bez niego jest `Float`, bo taki jest w innych językach. `Money` i `Float` łączy się tylko przez `to_money(x, miejsca)` i `to_float(x)`. Odrzucone:
   - `Money` jako typ domyślny z osobnym zapisem dla `Float`: programy bez kwot (pomiary, grafika, statystyka) miałyby na każdym kroku nie ten typ,
   - automatyczna zamiana `Money` na `Float` w działaniach: kwota gubi grosze po cichu, a w sygnaturze tego nie widać,
