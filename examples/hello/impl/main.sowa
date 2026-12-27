@@ -4,4 +4,7 @@ fn greet(name: String) -> String
   return "Witaj, " + name + "!"
 
 fn main(terminal: Terminal)
-  terminal.write(greet("świecie") + "\n")
+  terminal.write("Jak się nazywasz? ")
+  for name in terminal.lines()
+    terminal.write(greet(name) + "\n")
+    return

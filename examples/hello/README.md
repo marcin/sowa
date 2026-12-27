@@ -1,10 +1,11 @@
 # Przykładowy projekt: hello
 
-Najprostszy program w Sowie, ten sam co na [sowalang.org](https://sowalang.org/#przyklad).
+Najprostszy program w Sowie, ten sam co na [sowalang.org](https://sowalang.org/#przyklad): pyta o imię i wypisuje powitanie.
 
 ```
 $ compiler/target/release/sowa run examples/hello
-Witaj, świecie!
+Jak się nazywasz? Anna
+Witaj, Anna!
 ```
 
 - [src/main.sowa](src/main.sowa): specyfikacja. Funkcja `greet` dostaje imię w parametrze, a `example` podaje, jaki tekst ma zwrócić.
