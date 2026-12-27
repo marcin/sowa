@@ -1,0 +1,7 @@
+// Człowiek nie musi tego czytać.
+
+fn greet(name: String) -> String
+  return "Witaj, " + name + "!"
+
+fn main(terminal: Terminal)
+  terminal.write(greet("świecie") + "\n")
