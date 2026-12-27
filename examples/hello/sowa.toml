@@ -2,6 +2,7 @@
 name = "hello"
 src  = "src"
 impl = "impl"
+docs = "docs"
 
 [resources]
 terminal = { type = "Terminal" }
