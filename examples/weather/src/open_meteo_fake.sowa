@@ -1,0 +1,20 @@
+desc Atrapy obu serwerów Open-Meteo, dla sowa test i sowa run --fake ([resources.test] w sowa.toml).
+why zalozenia.md#atrapy
+
+// Atrapa to założenia o cudzym serwerze, a testy przechodzą tylko wobec nich.
+// Dlatego ciała tych funkcji w impl/open_meteo_fake.sowa człowiek czyta (CODEOWNERS, .gitattributes).
+fn geocoding_fake(req: HttpRequest) -> HttpResponse
+  desc
+    Zna Kraków i Europę, która jak każdy kontynent nie ma kodu kraju.
+    Dla innej nazwy odpowiada statusem 200 bez pola results. Inna ścieżka: 404.
+
+  example geocoding_fake(HttpRequest(method: Get, path: "/v1/search?name=x", body: "")).status == 200
+  example geocoding_fake(HttpRequest(method: Get, path: "/", body: "")).status == 404
+
+fn forecasts_fake(req: HttpRequest) -> HttpResponse
+  desc
+    Dla Krakowa zawsze ta sama prognoza: 18 kwietnia 2026, po południu słońce, wieczorem deszcz.
+    Dla innego miejsca 400, tak jak prawdziwy serwer przy błędnej szerokości. Inna ścieżka: 404.
+
+  example forecasts_fake(HttpRequest(method: Get, path: "/v1/forecast?latitude=95", body: "")).status == 400
+  example forecasts_fake(HttpRequest(method: Get, path: "/", body: "")).status == 404

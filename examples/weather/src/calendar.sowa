@@ -1,0 +1,17 @@
+desc Dzień i godzina z odpowiedzi Open-Meteo zapisane tak, jak w kalendarzu.
+
+fn weekday(day: Day) -> String
+  desc Skrót dnia tygodnia.
+
+  example weekday("2026-12-27") == "niedz."
+  example weekday("2027-01-01") == "pt."
+  example weekday("2028-02-29") == "wt."
+
+fn day_and_month(day: Day) -> String
+  example day_and_month("2026-04-18") == "18.04"
+
+fn day_of(moment: Moment) -> Day
+  example day_of("2026-04-18T14:15") == "2026-04-18"
+
+fn hour_and_minute(moment: Moment) -> String
+  example hour_and_minute("2026-04-18T14:15") == "14:15"

@@ -1,0 +1,11 @@
+# Raport z odczytów temperatury: argumenty programu, plik czytany wiersz po wierszu, słownik i Float.
+[project]
+name = "weather-from-files"
+
+# files widzi tylko katalog tego projektu, więc ścieżka z argumentu nie wyjdzie poza niego.
+[resources]
+files = { type = "Files", dir = "." }
+
+# W testach każdy przykład dostaje pusty katalog w pamięci.
+[resources.test]
+files = { type = "Files", dir = "memory" }

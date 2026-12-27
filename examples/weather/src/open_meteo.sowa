@@ -1,0 +1,18 @@
+desc Pytania do Open-Meteo: najpierw o miejsce, potem o prognozę dla niego.
+doc zalozenia.md#dane
+
+fn find_place(name: String, geocoding: Http) -> Place | WeatherError
+  desc Miejsce, które Open-Meteo uważa za najbliższe podanej nazwie.
+
+  example (try find_place("Kraków", geocoding)).country_code == "PL"
+  example find_place("Nibylandia", geocoding) == UnknownPlace
+
+fn find_forecast(place: Place, forecasts: Http) -> Forecast | WeatherError
+  desc Pogoda teraz, przez najbliższe 24 godziny i przez siedem dni.
+
+  example
+    krakow = try find_place("Kraków", geocoding)
+    (try find_forecast(krakow, forecasts)).current.temperature_2m == 17.6
+  example
+    nowhere = Place(name: "Nigdzie", country_code: "XX", latitude: 95, longitude: 0)
+    find_forecast(nowhere, forecasts) == StrangeAnswer(status: 400)
