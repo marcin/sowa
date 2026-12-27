@@ -163,6 +163,34 @@ pct = input as Percent
 
 Kompilator nie przepuści wartości, dla której nie da się udowodnić warunku. Samo `Percent(input)` bez sprawdzenia się nie skompiluje („nie można udowodnić, że input >= 0 && input <= 100”).
 
+### Brak wartości: `NoValue`
+
+W Sowie nie ma `null`. Pole, które może być puste, mówi to w typie wbudowanym wariantem `NoValue`:
+
+```
+type Task
+  title: String
+  deadline: String | NoValue
+
+fn deadline_text(task: Task) -> String
+  return task.deadline as String or "bez terminu"
+```
+
+To zwykły wariant, więc obsługuje go też `match`:
+
+```
+match task.deadline
+  String d => return d
+  NoValue  => return "bez terminu"
+```
+
+- **Z JSON-a** (`body as Task`) `NoValue` powstaje z `null` i z brakującego pola, a w formularzu z brakującego pola. Tylko tam, gdzie typ go dopuszcza: `null` albo brak pola `title` znaczy, że dane nie pasują do `Task`.
+- **Pusty tekst to nie `NoValue`.** `"deadline": ""` daje `""`, także z formularza.
+- **Do JSON-a** (`to_json`, baza) `NoValue` zapisuje się jako `null`.
+- **Konstruktor podaje każde pole**, więc pisze się `Task(title: "a", deadline: NoValue)`.
+- **`NoValue` jest dla danych z zewnątrz.** Gdy brak ma w programie swoje znaczenie, np. jako wynik funkcji, lepsza jest własna nazwa: `Invoice | NoInvoice`.
+- **Literówka w nazwie takiego pola** nie daje błędu, tylko zawsze `NoValue`. Dlatego w `src/` powinien stać przykład na prawdziwej odpowiedzi serwera, w której to pole ma wartość.
+
 ### Liczby: `Int`, `Float`, `Money`
 
 | Typ | Co to jest | Przykład |

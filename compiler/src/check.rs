@@ -25,6 +25,9 @@ struct Ck<'a> {
     lam: usize,
     // Funkcja listowa, w której lambdzie stoi wyrażenie, np. map.
     each: Option<&'static str>,
+    // Treść sprawdzanej funkcji i pola, po których był już w niej `match` (no_value).
+    body: Option<&'a [Stmt]>,
+    matched: Vec<String>,
     // Przebieg money_literals: adresy literałów, które zmieniają typ. None przy zwykłym sprawdzaniu,
     // bo wtedy kwota to już ExprKind::Dec, a reszta ExprKind::Float.
     money: Option<HashSet<usize>>,
@@ -53,6 +56,8 @@ pub fn money_literals(p: &Project) -> HashSet<usize> {
         warns: vec![],
         lam: 0,
         each: None,
+        body: None,
+        matched: vec![],
         money: Some(HashSet::new()),
         wanted: HashSet::new(),
         mixes: vec![],
@@ -134,6 +139,8 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
         warns: vec![],
         lam: 0,
         each: None,
+        body: None,
+        matched: vec![],
         money: None,
         wanted: HashSet::new(),
         mixes: vec![],
@@ -153,7 +160,10 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
                         for pr in &d.params {
                             sc.declare(&pr.name, false, pr.line, Some(pr.ty.clone()));
                         }
+                        ck.body = Some(body);
+                        ck.matched.clear();
                         ck.block(body, &mut sc, f, d);
+                        ck.body = None;
                         ck.unused(&mut sc, f, true);
                     }
                 }
@@ -785,6 +795,7 @@ impl<'a> Ck<'a> {
                     self.expr(e, sc, f, d);
                 }
                 let tys: Vec<Option<TypeExpr>> = subjects.iter().map(|e| self.local_ty(e, sc)).collect();
+                self.matched.extend(subjects.iter().filter(|e| matches!(e.kind, ExprKind::Field { .. })).map(|e| e.to_string()));
                 for arm in arms {
                     sc.push();
                     for (k, p) in arm.pats.iter().enumerate() {
@@ -815,11 +826,13 @@ impl<'a> Ck<'a> {
     }
 
     // Wywołanie, które może zwrócić błąd (get, files.read, funkcja z unią w wyniku), w miejscu, w którym
-    // ten błąd się nie mieści. Zmiennej to nie dotyczy: mógł ją wcześniej sprawdzić `is`.
+    // ten błąd się nie mieści. Zmiennej to nie dotyczy: mógł ją wcześniej sprawdzić `is`. Z pól liczą się
+    // tylko te, które mogą mieć NoValue (no_value).
     fn unhandled(&mut self, e: &Expr, want: Option<&TypeExpr>, what: &str, line: usize, sc: &mut Scopes, f: &SourceFile) -> bool {
         let tries = match &e.kind {
             ExprKind::Call { name, .. } => self.env.fns.contains_key(name) || builtin_error(name).is_some(),
             ExprKind::Method { obj, name, .. } => self.io_method(obj, name, sc).is_some(),
+            ExprKind::Field { .. } => return self.no_value(e, want, what, line, sc, f),
             _ => return false,
         };
         let Some(t) = self.ty(e, sc) else { return false };
@@ -832,6 +845,30 @@ impl<'a> Ck<'a> {
         let val = t.alts().first().map(|v| v.to_string()).unwrap_or_default();
         let how = if tries && self.each.is_none() { "`try` przed wywołaniem, " } else { "" };
         self.err(&f.path, line, format!("{} dostaje {}; obsłuż {}: {}`as {} or …` albo `match`", what, t, left.join(", "), how, val));
+        true
+    }
+
+    // Pole, które może mieć NoValue, w miejscu, w którym NoValue się nie mieści. Pola, które ta sama
+    // funkcja sprawdza przez `is`, `==` albo `match`, to nie dotyczy: checker nie śledzi przebiegu programu.
+    fn no_value(&mut self, e: &Expr, want: Option<&TypeExpr>, what: &str, line: usize, sc: &mut Scopes, f: &SourceFile) -> bool {
+        let is_none = |l: &String| l == "NoValue";
+        let (Some(body), Some(t)) = (self.body, self.ty(e, sc)) else { return false };
+        let leaves = self.env.leaves(&t);
+        if !leaves.iter().any(is_none) || want.is_some_and(|w| self.env.leaves(w).iter().any(is_none)) {
+            return false;
+        }
+        let Some(val) = leaves.iter().find(|l| !is_none(l)) else { return false };
+        let text = e.to_string();
+        let mut tested = self.matched.contains(&text);
+        each_expr(&mut body.to_vec(), &mut |x| match &x.kind {
+            ExprKind::Is { e: x, .. } => tested |= x.to_string() == text,
+            ExprKind::Bin { op: "==" | "!=", l, r } => tested |= l.to_string() == text || r.to_string() == text,
+            _ => {}
+        });
+        if tested {
+            return false;
+        }
+        self.err(&f.path, line, format!("{} dostaje {} z {}; obsłuż NoValue: `as {} or …` albo `match`", what, leaves.join(" | "), text, val));
         true
     }
 

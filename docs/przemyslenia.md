@@ -256,6 +256,15 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - kolejność dowolna albo posortowana po kluczu: dowolna daje inny wynik przy każdym uruchomieniu, a sortowanie kosztuje i zaskakuje. Kolejność dodania widać w kodzie,
   - klucze `Float` i `Money`: `0.1 + 0.2` i `0.3` to różne klucze, a w `Money` `1.5` i `1.50` są równe,
   - `for k, v in m`: druga postać pętli. Wystarczy `for k in keys(m)`.
+- **Brak wartości to wariant `NoValue` (2026-12-27).** W API z zewnątrz pola bywają puste (`"deadline": null`), a Sowa nie umiała ich odczytać. `deadline: String | NoValue` nie wymaga nowej składni i pasuje do `NoKey`, `NoRow` i `NoFile`. `null` i brak pola znaczą to samo, jak dla `Option` w Bloodzie i w Ruście z serde. Odrzucone:
+  - nazwa `Null`: od razu widać związek z JSON-em, ale trzeba znać to pojęcie, a w innych językach `null` może pojawić się wszędzie,
+  - `null` małą literą w typie: wyjątek od zasady, że warianty pisze się wielką literą,
+  - `String?`: krótsze, ale to drugi zapis unii, a w `match` i tak potrzebna jest nazwa. Do powrotu, gdy w typowym rekordzie pustych pól będzie kilkanaście,
+  - `deadline?: String`: działa tylko w rekordzie, a nie w wyniku funkcji ani w liście,
+  - `Option<String>`: drugi mechanizm obok unii, trzeba znać `Some` i `None`,
+  - dowolny własny wariant jako `null` (`String | NoDeadline`): przy dwóch wariantach bez danych nie wiadomo, który to `null`,
+  - wartość domyślna (`deadline: String = ""`): „brak terminu” wygląda jak pusty tekst,
+  - rozróżnianie `null` i braku pola: potrzebne dopiero przy `PATCH`, którego `Http` nie ma. Blood ma do tego osobny typ `FieldPatch`.
 - **Budowa słownika w runtime (2026-12-26).** Lista wpisów w kolejności dodania i własna tablica z haszowaniem, która wskazuje miejsca w tej liście. Odrzucone:
   - `HashMap` z biblioteki Rusta obok listy wpisów: każdy klucz trzeba by trzymać dwa razy,
   - osobny typ Rusta dla każdego `Map<K, V>` w kodzie z rustc: nie obejmuje unii ani zawężeń, a maszyna wirtualna i tak potrzebuje postaci ogólnej. Słownik pamięta za to ostatnio sprawdzony typ, więc granica funkcji nie przegląda go od nowa.

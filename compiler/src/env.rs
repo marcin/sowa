@@ -24,7 +24,8 @@ pub const BUILTIN_UNIONS: [(&str, &[&str]); 3] = [
 ];
 
 // Wbudowane warianty bez typu-unii (zwracają je operacje wbudowane).
-pub const BUILTIN_VARIANTS: [&str; 8] = ["HttpError", "DbError", "NoRow", "NotANumber", "Sent", "NoKey", "NotText", "FileSaved"];
+pub const BUILTIN_VARIANTS: [&str; 9] =
+    ["HttpError", "DbError", "NoRow", "NotANumber", "Sent", "NoKey", "NotText", "FileSaved", "NoValue"];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
 pub const BUILTIN_FNS: [(&str, usize, bool); 50] = [
