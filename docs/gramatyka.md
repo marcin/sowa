@@ -43,7 +43,7 @@ typ         = "type" nazwa "=" typ_wyr NL [ INDENT { dyrektywa NL } DEDENT ]
             | "type" nazwa NL [ INDENT { dyrektywa NL } { nazwa ":" typ_wyr NL } DEDENT ]
 
 typ_wyr     = typ_człon { "|" typ_człon }
-typ_człon   = nazwa [ "<" typ_wyr { "," typ_wyr } ">" ] [ "(" reszta ")" ]
+typ_człon   = [ biblioteka "." ] nazwa [ "<" typ_wyr { "," typ_wyr } ">" ] [ "(" reszta ")" ]
 reszta      = nazwa ":" typ_wyr { "," nazwa ":" typ_wyr }     // pola wariantu
             | nazwa "=>" wyr                                   // warunek z własną nazwą
             | wyr                                              // warunek z α
@@ -76,7 +76,7 @@ instr       = "return" [ wyr ] NL
             | "match" wyr { "," wyr } NL INDENT { gałąź } DEDENT
             | wyr NL
 gałąź       = wzorzec { "," wzorzec } "=>" ( instr | blok )
-wzorzec     = "_" | tekst | nazwa | Nazwa [ nazwa ] | "[" [ wzorzec { "," wzorzec } ] "]"
+wzorzec     = "_" | tekst | nazwa | [ biblioteka "." ] Nazwa [ nazwa ] | "[" [ wzorzec { "," wzorzec } ] "]"
 ```
 
 - `nazwa = wyr` tworzy nową nazwę albo, gdy nazwę utworzono przez `var`, nadpisuje ją.
@@ -130,7 +130,7 @@ Reguły, które łatwo przeoczyć:
 - **`or` to nie lub logiczne.** Stoi tylko po `as Typ` i mówi, co zrobić, gdy zamiana się nie uda. Lub logiczne to `||`, a `a > 0 or b > 0` to błąd składni z podpowiedzią.
 - **`try` wiąże mocniej niż działania:** `try f(x) + 1` znaczy `(try f(x)) + 1`. Stoi tylko przed wywołaniem funkcji, także wbudowanej (`try parse_int(s)`), albo metody uprawnienia.
 - **Wywołać można tylko funkcję po nazwie albo metodę.** Lambdy w zmiennej nie wywołuje się przez `f(x)`. Lambda ma dokładnie jeden parametr.
-- **`biblioteka.funkcja(…)` wygląda jak metoda.** To wywołanie funkcji z biblioteki, gdy nazwa przed kropką stoi w `[libraries]` w `sowa.toml` (zob. [zalozenia.md](zalozenia.md#biblioteki)). Osobnej składni nie ma.
+- **`biblioteka.funkcja(…)` wygląda jak metoda.** To wywołanie funkcji z biblioteki, gdy nazwa przed kropką stoi w `[libraries]` w `sowa.toml` (zob. [zalozenia.md](zalozenia.md#biblioteki)). Osobnej składni nie ma. Nazwa biblioteki może też stać przed typem i wariantem: `slownie.Currency`, `slownie.Eur`.
 - **Argumenty mogą mieć nazwy:** `Line(name: "A", quantity: 1)`. Rekord i wariant z polami tworzy się tylko z nazwami pól.
 
 ## Propozycje do decyzji

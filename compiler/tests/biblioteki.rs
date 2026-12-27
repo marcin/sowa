@@ -121,8 +121,6 @@ fn zly_wpis_albo_biblioteka() {
     for sub in ["lib", "app"] {
         let changed = [("lib/src/lib.sowa", cap.0), ("lib/impl/lib.sowa", cap.1)];
         fails(&format!("uprawnienie-{}", sub), sub, &changed, "biblioteka nie może jeszcze brać uprawnień");
-        let types = [("lib/src/types.sowa", "type Even = Int(α % 2 == 0)\n")];
-        fails(&format!("typy-{}", sub), sub, &types, "biblioteka nie może jeszcze definiować typów");
         let nested = format!("{}\n[libraries]\ninna = {{ path = \"../inna\" }}\n", LIB_TOML);
         fails(&format!("zagniezdzona-{}", sub), sub, &[("lib/sowa.toml", &nested)], "nie może jeszcze używać innych bibliotek");
     }
@@ -135,6 +133,161 @@ fn biblioteki_nie_da_sie_uruchomic() {
         let out = sowa(&lib, &[cmd], b"");
         assert_ne!(out.code, Some(0));
         assert!(out.stderr.contains("to biblioteka, więc nie ma programu"), "{}", out.stderr);
+    }
+}
+
+const TYPES_SRC: &str = r#"type Even = Int(α % 2 == 0)
+type Color = Red | Green | Mix(a: Int, b: Even)
+type Failure = Empty | TooLong(max: Int)
+
+type Item
+  name: String
+  n: Even
+  color: Color
+
+fn parse(s: String) -> Item | Failure
+  example parse("") == Empty
+  example parse("ab") == Item(name: "ab", n: 4, color: Red)
+
+fn show(c: Color) -> String
+  example show(Mix(a: 1, b: 2)) == "Mix(a: 1, b: 2) [{\"$v\":\"Mix\",\"a\":1,\"b\":2}]"
+"#;
+const TYPES_IMPL: &str = r#"type Hidden = Yes | No
+
+fn parse(s: String) -> Item | Failure
+  if state(s) is No
+    return Empty
+  if len(s) > 5
+    return TooLong(max: 5)
+  return Item(name: s, n: len(s) * 2, color: Red)
+
+fn state(s: String) -> Hidden
+  if s == ""
+    return No
+  return Yes
+
+fn show(c: Color) -> String
+  return to_string(c) + " " + to_json([c])
+"#;
+const TYPES_APP_SRC: &str = r#"type Order
+  id: Int
+  item: lib.Item
+  colors: List<lib.Color>
+
+type Problem = lib.Failure | BadId
+
+fn order(id: Int, s: String) -> Order | Problem
+  example order(0, "a") == BadId
+  example order(1, "") == lib.Empty
+  example order(1, "a") == Order(id: 1, item: lib.Item(name: "a", n: 2, color: lib.Red), colors: [lib.Green])
+
+fn back(o: Order) -> Bool
+  property back(o)
+
+fn name(c: lib.Color) -> String
+  example name(lib.Red) == "czerwony"
+
+fn main(terminal: Terminal)
+"#;
+const TYPES_APP_IMPL: &str = r#"fn order(id: Int, s: String) -> Order | Problem
+  if id < 1
+    return BadId
+  item = try lib.parse(s)
+  return Order(id: id, item: item, colors: [lib.Green])
+
+fn back(o: Order) -> Bool
+  match to_json(o) as Order or return false
+    Order x => return x == o
+
+fn name(c: lib.Color) -> String
+  match c
+    lib.Red => return "czerwony"
+    lib.Green => return "zielony"
+    lib.Mix m => return lib.show(m)
+
+fn text(r: Order | Problem) -> String
+  match r
+    BadId => return "id"
+    lib.Empty => return "pusty"
+    lib.TooLong t => return "najwyżej " + to_string(t.max)
+    Order o => return name(o.item.color) + " " + to_json(o) + " " + to_string(o)
+
+fn main(terminal: Terminal)
+  for s in ["", "ab", "abcdefgh"]
+    terminal.write(text(order(1, s)) + "\n")
+"#;
+
+// Pliki z typami w bibliotece; w pliku `path` tekst `from` jest zamieniony na `to`.
+fn typed(path: &str, from: &str, to: &str) -> Vec<(&'static str, String)> {
+    let all = [
+        ("lib/src/lib.sowa", TYPES_SRC),
+        ("lib/impl/lib.sowa", TYPES_IMPL),
+        ("app/src/main.sowa", TYPES_APP_SRC),
+        ("app/impl/main.sowa", TYPES_APP_IMPL),
+    ];
+    assert!(all.iter().any(|(p, s)| *p == path && s.contains(from)), "{}: nie ma {:?}", path, from);
+    all.iter().map(|(p, s)| (*p, if *p == path { s.replace(from, to) } else { s.to_string() })).collect()
+}
+
+fn refs<'a>(v: &'a [(&'static str, String)]) -> Vec<(&'a str, &'a str)> {
+    v.iter().map(|(p, s)| (*p, s.as_str())).collect()
+}
+
+#[test]
+fn typy_z_biblioteki() {
+    let dir = repo("typy", &refs(&typed("app/src/main.sowa", "BadId", "BadId")));
+    for sub in ["lib", "app"] {
+        for args in [&["check"][..], &["test"], &["test", "--release"]] {
+            let out = sowa(&dir.join(sub), args, b"");
+            assert_eq!(out.code, Some(0), "{:?} {}: {}{}", args, sub, out.text(), out.stderr);
+        }
+    }
+    let app = dir.join("app");
+    let fast = sowa(&app, &["run"], b"");
+    // to_string i JSON są bez nazwy biblioteki.
+    let want = concat!(
+        "pusty\n",
+        r#"czerwony {"id":1,"item":{"name":"ab","n":4,"color":"Red"},"colors":["Green"]} "#,
+        "Order(id: 1, item: Item(name: \"ab\", n: 4, color: Red), colors: [Green])\n",
+        "najwyżej 5\n"
+    );
+    assert_eq!(fast.text(), want, "{}", fast.stderr);
+    same("sowa run", &fast, &sowa(&app, &["run", "--release"], b""));
+}
+
+#[test]
+fn warunek_typu_z_biblioteki_obowiazuje_w_aplikacji() {
+    let app = repo("typy-warunek", &refs(&typed("app/src/main.sowa", "n: 2,", "n: 3,"))).join("app");
+    for args in [&["test"][..], &["test", "--release"]] {
+        let out = sowa(&app, args, b"");
+        assert_eq!(out.code, Some(1), "{:?}", args);
+        let all = out.text() + &out.stderr;
+        assert!(all.contains("lib.Item.n: 3 nie jest lib.Even"), "{:?}: {}", args, all);
+    }
+}
+
+#[test]
+fn zle_typy() {
+    let (src, imp) = ("app/src/main.sowa", "app/impl/main.sowa");
+    for (name, path, from, to, want) in [
+        ("t-wewnetrzny", src, "item: lib.Item", "item: lib.Hidden", "src/main.sowa:3: Hidden jest wewnętrzny w bibliotece lib"),
+        ("t-wariant-wewnetrzny", imp, "BadId =>", "lib.Yes =>", "Yes jest wewnętrzny w bibliotece lib"),
+        ("t-nieznany", src, "item: lib.Item", "item: lib.Itme", "biblioteka lib nie ma typu Itme (ma: Color, Even, Failure, Item)"),
+        ("t-inna-biblioteka", src, "item: lib.Item", "item: bil.Item", "nieznany typ bil.Item"),
+        ("t-funkcja", src, "item: lib.Item", "item: lib.parse", "lib.parse to funkcja, a nie typ"),
+        ("t-jeden-wariant", src, "lib.Failure |", "lib.Empty |", "do własnego typu wpisz cały typ lib.Failure"),
+        ("t-match", imp, "    lib.Green => return \"zielony\"\n", "", "match nie obsługuje: lib.Green"),
+        ("t-bez-nazwy", imp, "lib.Red =>", "Red =>", "nieznany wariant albo typ Red"),
+        ("t-json", src, "type Problem", "type Mine = Red | Blue\n\ntype Both\n  c: Mine | lib.Color\n\ntype Problem", "mają w JSON-ie tę samą nazwę"),
+    ] {
+        fails(name, "app", &refs(&typed(path, from, to)), want);
+    }
+    let public = typed("lib/src/lib.sowa", "color: Color", "color: Hidden");
+    let var = typed("lib/impl/lib.sowa", "  if len(s) > 5", "  Yes = 3\n  if len(s) > 2 + Yes");
+    for sub in ["lib", "app"] {
+        let want = "Hidden jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; przenieś go do src/lib.sowa";
+        fails(&format!("t-publiczny-{}", sub), sub, &refs(&public), want);
+        fails(&format!("t-zmienna-{}", sub), sub, &refs(&var), "Yes to nazwa wariantu; zmień nazwę zmiennej");
     }
 }
 

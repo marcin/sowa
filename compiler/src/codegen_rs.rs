@@ -19,7 +19,7 @@ use crate::ast::*;
 use crate::env::*;
 use crate::moves::*;
 use crate::project::Project;
-use crate::runtime::Hints;
+use crate::runtime::{own_name, Hints};
 use crate::toml;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
@@ -457,7 +457,7 @@ fn tiny(ss: &[Stmt]) -> bool {
             ExprKind::Bin { l, r, .. } => ex(l, n) && ex(r, n),
             ExprKind::Call { name, args } => {
                 *n += 1;
-                !name.starts_with(char::is_uppercase) && args.iter().all(|a| ex(&a.value, n))
+                !own_name(name).starts_with(char::is_uppercase) && args.iter().all(|a| ex(&a.value, n))
             }
             _ => false,
         }
