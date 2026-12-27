@@ -1,12 +1,3 @@
 # bmd --html z Blooda (https://github.com/anomalyco/blood, apps/bmd i pkg/md) przepisany na Sowę.
 [project]
 name = "bmd"
-src  = "src"
-impl = "impl"
-docs = "docs"
-
-[resources]
-terminal = { type = "Terminal" }
-
-[resources.test]
-terminal = { type = "Terminal" }

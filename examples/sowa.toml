@@ -3,7 +3,6 @@
 [project]
 name = "examples"
 src  = "."
-docs = "docs"
 
 # Zasoby, czyli jedyne uprawnienia, jakie program dostaje (main w 03_capabilities.sowa).
 [resources]

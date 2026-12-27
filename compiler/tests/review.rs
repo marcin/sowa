@@ -65,3 +65,58 @@ fn zbedne_nawiasy_nic_nie_zmieniaja() {
     );
     assert!(text.ends_with("bez zmian"), "{}", text);
 }
+
+// Zasób bez ustawień bierze się z parametru main w src/. Usunięcie zbędnego wpisu z sowa.toml niczego
+// nie zmienia, a nowe uprawnienie main dalej jest na górze raportu.
+#[test]
+fn zasoby_bez_wpisu_w_sowa_toml() {
+    let full = "[project]\nname = \"p\"\nsrc = \"src\"\nimpl = \"impl\"\ndocs = \"docs\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[resources.test]\nterminal = { type = \"Terminal\" }\n";
+    let short = "[project]\nname = \"p\"\n";
+    let say = "fn say(terminal: Terminal) -> Int\n";
+    let spec = |main: &str| format!("{}\n{}  example say(terminal) == 1\n", main, say);
+    let code = |main: &str| format!("{}  terminal.write(\"a\")\n\n{}  terminal.write(\"b\")\n  return 1\n", main, say);
+    let (one, two) = ("fn main(terminal: Terminal)\n", "fn main(clock: Clock, terminal: Terminal)\n");
+    let dir = files(
+        "review-bez-wpisu",
+        &[("sowa.toml", full), ("docs/README.md", "# p\n"), ("src/main.sowa", &spec(one)), ("impl/main.sowa", &code(one))],
+    );
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "a"]);
+    let run = |args: &[&str], code: i32| {
+        let out = sowa(&dir, args, b"");
+        assert_eq!(out.code, Some(code), "{:?} {}{}", args, out.text(), out.stderr);
+        out.text() + &out.stderr
+    };
+
+    // Bez wpisów działa check, przykład z terminalem i program, a review nie widzi zmiany.
+    std::fs::write(dir.join("sowa.toml"), short).unwrap();
+    run(&["check"], 0);
+    run(&["test"], 0);
+    assert_eq!(sowa(&dir, &["run"], b"").text(), "a");
+    let text = run(&["review", "--base", "HEAD"], 0);
+    assert!(!text.contains("terminal") && !text.contains("uprawnienie"), "{}", text);
+
+    // Nowy parametr main to nowe uprawnienie, także bez wpisu.
+    std::fs::write(dir.join("src/main.sowa"), spec(two)).unwrap();
+    std::fs::write(dir.join("impl/main.sowa"), code(two)).unwrap();
+    run(&["check"], 0);
+    let text = run(&["review", "--base", "HEAD"], 0);
+    assert!(text.contains("uprawnienie") && text.contains("clock"), "{}", text);
+
+    // Zasób z ustawieniami dalej musi mieć wpis, a wpis nie może mieć innego typu.
+    let files_main = "fn main(files: Files, terminal: Terminal)\n";
+    std::fs::write(dir.join("src/main.sowa"), spec(files_main)).unwrap();
+    std::fs::write(dir.join("impl/main.sowa"), code(files_main)).unwrap();
+    assert!(run(&["check"], 1).contains("parametry main (files, terminal) muszą odpowiadać zasobom z [resources] w sowa.toml (terminal)"));
+    std::fs::write(dir.join("src/main.sowa"), spec(one)).unwrap();
+    std::fs::write(dir.join("impl/main.sowa"), code(one)).unwrap();
+    std::fs::write(dir.join("sowa.toml"), format!("{}\n[resources]\nterminal = {{ type = \"Clock\" }}\n", short)).unwrap();
+    assert!(run(&["check"], 1).contains("[resources] terminal: type = \"Clock\", a main ma terminal: Terminal"));
+
+    // Main tylko w impl/ nie daje uprawnień, bo impl/ nikt nie zatwierdza.
+    std::fs::write(dir.join("sowa.toml"), short).unwrap();
+    std::fs::write(dir.join("src/main.sowa"), spec("")).unwrap();
+    run(&["check"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
