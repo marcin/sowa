@@ -135,8 +135,11 @@ struct Server {
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.p.kill();
-        let _ = self.p.wait();
+        // SIGTERM, a nie SIGKILL: `--watch` kończy wtedy też program.
+        if let Ok(None) = self.p.try_wait() {
+            kill("-TERM", &self.p);
+            let _ = self.p.wait();
+        }
     }
 }
 impl Server {
@@ -177,6 +180,10 @@ impl Server {
         c.send(&request(line, body));
         c.answer(line)
     }
+}
+
+fn kill(sig: &str, p: &Child) {
+    assert!(Command::new("kill").args([sig, &p.id().to_string()]).status().unwrap().success());
 }
 
 // Ten sam projekt przez `sowa run` i jako program z `sowa build`.
@@ -413,18 +420,21 @@ fn polaczenia() {
         assert_eq!(big.answer("").body, "<b>po</b>", "{}", name);
 
         // Klient, który odbiera powoli i dosyła coś po żądaniu z `close`, i tak dostaje całą odpowiedź.
-        let (mut c, mut all, mut part) = (srv.open(), 0, [0; 65536]);
-        c.send("GET /big HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-        std::thread::sleep(Duration::from_millis(50));
-        c.send("\r\n");
-        loop {
-            match c.0.read(&mut part).unwrap_or_else(|e| panic!("{}: {} po {} bajtach", name, e, all)) {
-                0 => break,
-                n => all += n,
+        for (path, len) in [("/text?a", 8), ("/big", 3_000_000)] {
+            let (mut c, mut all, mut part) = (srv.open(), 0, [0; 65536]);
+            c.send(format!("GET {} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", path));
+            std::thread::sleep(Duration::from_millis(50));
+            c.send("\r\n");
+            std::thread::sleep(Duration::from_millis(10));
+            loop {
+                match c.0.read(&mut part).unwrap_or_else(|e| panic!("{} {}: {} po {} bajtach", name, path, e, all)) {
+                    0 => break,
+                    n => all += n,
+                }
+                std::thread::sleep(Duration::from_millis(1));
             }
-            std::thread::sleep(Duration::from_millis(1));
+            assert!((len + 100..len + 400).contains(&all), "{} {}: {}", name, path, all);
         }
-        assert!((3_000_100..3_000_400).contains(&all), "{}: {}", name, all);
 
         // Bardzo głęboki JSON to zwykły błąd danych.
         for text in ["[".repeat(1_000_000), "{\"text\":".repeat(100_000), format!("{{\"text\":{}", "[".repeat(900_000))] {
@@ -502,6 +512,61 @@ fn niepoprawne_zadania() {
 
 // Projekt z serwerem, którego nikt nie uruchamia: samo `sowa check`. `web` to pola serwera w sowa.toml,
 // `req` i `resp` to dalsze pola Request i dalsze odpowiedzi.
+// Czeka najwyżej 60 s, bo pierwsze budowanie przez rustc trwa kilka sekund.
+fn wait_for(what: &str, ok: impl Fn() -> bool) {
+    for _ in 0..6000 {
+        if ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{}: za długo", what);
+}
+
+fn listens(port: u16) -> bool {
+    TcpStream::connect(("127.0.0.1", port)).is_ok()
+}
+
+// Zabite `sowa` nie zostawia programu, który dalej trzyma port.
+#[test]
+fn zabite_polecenie() {
+    let dir = project_for("zabite");
+    for args in [&["run"][..], &["run", "--release"], &["run", "--watch"], &["run", "--release", "--watch"]] {
+        for sig in ["-TERM", "-INT", "-HUP"] {
+            let mut c = Command::new(env!("CARGO_BIN_EXE_sowa"));
+            c.args(args).arg(&dir);
+            let mut s = Server::start(c);
+            assert_eq!(s.ask("GET /text", "").code, 200, "{:?}", args);
+            kill(sig, &s.p);
+            let end = s.p.wait().unwrap();
+            assert!(std::os::unix::process::ExitStatusExt::signal(&end).is_some(), "{:?} {}: {:?}", args, sig, end);
+            wait_for(&format!("{:?} {}", args, sig), || !listens(s.port));
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Po zmianie pliku `--watch` zatrzymuje stary serwer i uruchamia nowy.
+#[test]
+fn watch_uruchamia_serwer_od_nowa() {
+    let dir = project_for("od_nowa");
+    for args in [&["run", "--watch"][..], &["run", "--release", "--watch"]] {
+        std::fs::write(dir.join("impl/web.sowa"), IMPL).unwrap();
+        let mut c = Command::new(env!("CARGO_BIN_EXE_sowa"));
+        c.args(args).arg(&dir);
+        let s = Server::start(c);
+        assert_eq!(s.ask("GET /text?a", "").body, "<b>a</b>", "{:?}", args);
+        std::fs::write(dir.join("impl/web.sowa"), IMPL.replace("body: \"<b>\" +", "body: \"nowy \" +")).unwrap();
+        let port = || s.log.lock().unwrap().lines().find_map(|l| l.strip_prefix("Sowa: serwer na http://127.0.0.1:")?.parse().ok());
+        wait_for(&format!("{:?}: nowy serwer", args), || port().is_some());
+        assert!(!listens(s.port), "{:?}: stary serwer działa", args);
+        let mut c = Client(BufReader::new(TcpStream::connect(("127.0.0.1", port().unwrap())).unwrap()));
+        c.send(request("GET /text?a", ""));
+        assert_eq!(c.answer("GET").body, "nowy a</b>", "{:?}", args);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn checked(name: &str, args: &[&str], web: &str, req: &str, resp: &str) -> Vec<String> {
     let toml = format!("[project]\nname = \"s\"\nsrc = \"src\"\nimpl = \"impl\"\n\n[resources]\nweb = {{ type = \"Server\", {} }}\n", web);
     let src = format!("type Request\n  method: Method\n  body: String\n{}\ntype Response = NotFound(body: Html){}\n\nfn main(web: Server)\n", req, resp);

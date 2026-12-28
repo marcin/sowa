@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 const POLL: Duration = Duration::from_millis(50);
@@ -45,11 +46,45 @@ fn settled(root: &Path, mut now: Stamp) -> Stamp {
 fn stop(c: &mut Child) {
     let _ = c.kill();
     let _ = c.wait();
+    CHILD.store(0, Ordering::SeqCst);
+}
+
+// Działające polecenie. Zero: żadne nie działa.
+static CHILD: AtomicI32 = AtomicI32::new(0);
+
+unsafe extern "C" {
+    fn signal(sig: i32, on: usize) -> usize;
+    fn kill(pid: i32, sig: i32) -> i32;
+    fn raise(sig: i32) -> i32;
+}
+
+// Sygnał, który kończy `--watch`, kończy też polecenie: bez tego serwer działałby dalej i trzymał port.
+extern "C" fn quit(sig: i32) {
+    unsafe {
+        let pid = CHILD.load(Ordering::SeqCst);
+        if pid > 0 {
+            kill(pid, sig);
+        }
+        signal(sig, 0);
+        raise(sig);
+    }
+}
+
+// SIGHUP, SIGINT i SIGTERM. Sygnał, który ktoś kazał pominąć (np. `nohup`), dalej jest pomijany.
+fn quit_together() {
+    for sig in [1, 2, 15] {
+        unsafe {
+            if signal(sig, quit as *const () as usize) == 1 {
+                signal(sig, 1);
+            }
+        }
+    }
 }
 
 pub fn run(root: &Path, args: &[OsString]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("--watch: {}", e))?;
     let mut seen = stamp(root);
+    quit_together();
     loop {
         if std::io::stdout().is_terminal() {
             print!("\x1b[2J\x1b[3J\x1b[H");
@@ -57,6 +92,7 @@ pub fn run(root: &Path, args: &[OsString]) -> Result<(), String> {
         }
         let start = Instant::now();
         let mut child = Command::new(&exe).args(args).spawn().map_err(|e| format!("{}: {}", exe.display(), e))?;
+        CHILD.store(child.id() as i32, Ordering::SeqCst);
         let mut running = true;
         loop {
             // Krótkie polecenie kończy się między odpytaniami, więc na początku pyta częściej.
@@ -64,6 +100,7 @@ pub fn run(root: &Path, args: &[OsString]) -> Result<(), String> {
             std::thread::sleep(pause);
             if running && let Some(st) = child.try_wait().map_err(|e| format!("--watch: {}", e))? {
                 running = false;
+                CHILD.store(0, Ordering::SeqCst);
                 let secs = format!("{:.2}", start.elapsed().as_secs_f64()).replace('.', ",");
                 let how = if st.success() { "gotowe" } else { "są błędy" };
                 eprintln!("\n--- {} po {} s, czekam na zmiany (Ctrl+C kończy) ---", how, secs);

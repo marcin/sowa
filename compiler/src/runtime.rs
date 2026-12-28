@@ -5345,9 +5345,8 @@ struct Conn {
     seen: std::time::Instant,
     // Klient dostał już „100 Continue”.
     asked: bool,
-    // Po tej odpowiedzi koniec, a `bad`: po niepoprawnym żądaniu.
+    // Po tej odpowiedzi koniec.
     bye: bool,
-    bad: bool,
 }
 
 #[cfg(not(sowa_mini))]
@@ -5370,12 +5369,10 @@ impl Conn {
         self.out.clear();
         Some(true)
     }
-    // Ostatnia odpowiedź wyszła. Zwraca, czy połączenie jeszcze zostaje: zamknięcie z nieodczytanymi danymi
-    // skasowałoby klientowi odpowiedź, a może on wysyłać resztę niepoprawnego żądania albo coś po ostatnim.
+    // Ostatnia odpowiedź wyszła, więc serwer kończy wysyłanie i czeka, aż połączenie zamknie klient. Gdyby
+    // zamknął je sam, a klient coś jeszcze dosłał, system skasowałby klientowi nieodebraną część odpowiedzi.
     fn over(&mut self) -> bool {
-        use std::io::Read;
-        let more = self.bad || matches!(self.c.read(&mut [0; 512]), Ok(n) if n > 0);
-        more && self.c.shutdown(std::net::Shutdown::Write).is_ok()
+        self.c.shutdown(std::net::Shutdown::Write).is_ok()
     }
 }
 
@@ -5476,7 +5473,7 @@ impl Srv<'_> {
                         self.conns.resize_with(fd as usize + 1, || None);
                     }
                     let (seen, no) = (self.now, false);
-                    let c = Conn { c, inp: vec![], need: 0, out: vec![], sent: 0, seen, asked: no, bye: no, bad: no };
+                    let c = Conn { c, inp: vec![], need: 0, out: vec![], sent: 0, seen, asked: no, bye: no };
                     self.conns[fd as usize] = Some(Box::new(c));
                     self.open += 1;
                 }
@@ -5573,7 +5570,7 @@ impl Srv<'_> {
                     Got::Bad(code) => {
                         self.reply(code, "", "", b"", None);
                         OUT.with(|o| writeln!(o.borrow_mut(), "niepoprawne żądanie → {}", code));
-                        (c.bye, c.bad) = (true, true);
+                        c.bye = true;
                     }
                     Got::Whole(r, n) => {
                         self.answer(&r);
