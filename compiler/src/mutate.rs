@@ -11,7 +11,7 @@ use crate::env::Env;
 use crate::project::Project;
 use std::collections::HashSet;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -23,8 +23,8 @@ pub struct Outcome {
     pub baseline: String,
 }
 
-const MUTANT: &str = "SOWA_MUTANT";
-const ONLY: &str = "SOWA_MUTANT_ONLY";
+pub const MUTANT: &str = "SOWA_MUTANT";
+pub const ONLY: &str = "SOWA_MUTANT_ONLY";
 
 fn list(p: &Project, env: &Env, only: HashSet<String>) -> Vec<Mutant> {
     let mut g = Gen::new(env);
@@ -60,28 +60,12 @@ pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, Str
     }
     let limit = (t0.elapsed() * 10).max(Duration::from_secs(2));
     let n = mutants.len();
-    let next = AtomicUsize::new(0);
-    let killed: Mutex<Vec<Option<bool>>> = Mutex::new(vec![None; n]);
-    let threads = std::thread::available_parallelism().map(|x| x.get()).unwrap_or(4).min(n);
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| {
-                loop {
-                    let k = next.fetch_add(1, Ordering::Relaxed);
-                    if k >= n {
-                        break;
-                    }
-                    let r = run_one(&exe, &p.root, k, &names, limit);
-                    killed.lock().unwrap()[k] = r;
-                }
-            });
-        }
-    });
-    let killed = killed.into_inner().unwrap();
+    let killed = parallel(n, |k| run_one(&exe, &p.root, k, &names, limit));
     if killed.iter().any(|k| k.is_none()) {
         return Err(format!("testy mutacyjne: nie da się uruchomić {}", exe.display()));
     }
-    let mut survived: Vec<Mutant> = mutants.into_iter().zip(killed).filter(|(_, k)| *k == Some(false)).map(|(m, _)| m).collect();
+    let survived = mutants.into_iter().zip(killed).enumerate().filter(|(_, (_, x))| *x == Some(false));
+    let mut survived: Vec<Mutant> = survived.map(|(k, (m, _))| Mutant { k, ..m }).collect();
     survived.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     Ok(Outcome { total: n, survived, baseline })
 }
@@ -98,18 +82,47 @@ fn run_one(exe: &Path, root: &Path, k: usize, names: &str, limit: Duration) -> O
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    Some(wait(&mut ch, limit).is_none_or(|st| !st.success()))
+}
+
+// Czeka na koniec procesu, a po czasie `limit` go przerywa (None).
+pub fn wait(ch: &mut Child, limit: Duration) -> Option<ExitStatus> {
     let end = Instant::now() + limit;
     loop {
         match ch.try_wait() {
-            Ok(Some(st)) => return Some(!st.success()),
+            Ok(Some(st)) => return Some(st),
             Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(5)),
             _ => {
                 let _ = ch.kill();
                 let _ = ch.wait();
-                return Some(true);
+                return None;
             }
         }
     }
+}
+
+// go(0), …, go(n - 1) równolegle, tyle naraz, ile jest rdzeni.
+pub fn parallel<X: Send>(n: usize, go: impl Fn(usize) -> X + Sync) -> Vec<X> {
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, X)>> = Mutex::new(Vec::with_capacity(n));
+    let threads = std::thread::available_parallelism().map(|x| x.get()).unwrap_or(4).min(n);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= n {
+                        break;
+                    }
+                    let x = go(k);
+                    done.lock().unwrap().push((k, x));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap();
+    done.sort_by_key(|(k, _)| *k);
+    done.into_iter().map(|(_, x)| x).collect()
 }
 
 // `mutacje wykryte przez testy: X z Y` i mutanty, które przeżyły, z miejscem w kodzie.

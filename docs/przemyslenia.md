@@ -462,6 +462,18 @@ process InvoiceWorker supervised(restart: 3/min)
 ```
 Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
 
+## Pytania o luki w specyfikacji (2026-12-29)
+
+Opis: [zatwierdzanie.md](zatwierdzanie.md#sowa-ask-pytania-o-luki). Lista mutacji, które przeżyły (`mark_paid: != → ==`), mówi coś tylko temu, kto czyta kod w `impl/`. `sowa ask` zamienia ją na pytanie o dane i wynik. Odrzucone:
+
+- **Dopisywanie przykładów do `src/` przez polecenie:** obecny wynik może być błędem, a wtedy specyfikacja by go utrwaliła. Przykład wchodzi dopiero po odpowiedzi człowieka.
+- **Pytania w `sowa review`:** review ma pokazywać tylko zmiany i mieścić się na ekranie. Pytania dotyczą też kodu, którego PR nie zmienia, i trwają dłużej.
+- **Pytania układane przez model językowy:** wynik byłby za każdym razem inny, a model mógłby pytać o coś, co test już sprawdza. Tu każde pytanie ma dowód: zmianę w kodzie, której testy nie widzą.
+- **Wszystkie pytania naraz:** w `examples/bmd` jest ich ponad 40. Nikt nie odpowie na tyle z uwagą, więc widać 5, najpierw o różne funkcje i o inny rodzaj wyniku.
+- **Pytania o wynik samego mutanta („czy ma być 6?”):** człowiek ma ocenić program, a nie jego zepsutą wersję. Wynik mutanta stoi obok jako wyjaśnienie, skąd pytanie.
+
+Do rozstrzygnięcia: scenariusze z kilku wywołań (np. druga faktura w roku), wyniki typu `Html` i czy CI ma wklejać pytania do PR razem z `sowa review`.
+
 ## Biblioteki (2026-12-27)
 
 Opis: [biblioteki.md](biblioteki.md). Odrzucone:

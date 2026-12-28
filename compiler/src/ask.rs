@@ -1,0 +1,1001 @@
+// sowa ask: pytania o to, czego specyfikacja nie rozstrzyga.
+//
+// Mutant, który przeżył (mutate.rs), to inne działanie programu, na które zgadzają się wszystkie testy.
+// Dla każdego takiego mutanta szukamy funkcji ze specyfikacji i prostych danych, dla których wynik jest
+// inny niż bez mutacji. Z tego powstaje pytanie do człowieka: przy takich danych kod daje X, czy tak ma być?
+// Odpowiedź to nowy `example`, a pytanie znika, bo mutant jest już wykryty. Osobna reguła pyta o kwoty
+// z ułamkiem grosza, bo tej luki mutacje nie pokazują.
+//
+// Funkcję wywołuje proces potomny (`probe`): raz bez mutacji i raz na każdego mutanta, zawsze z tymi samymi
+// danymi. Każdy proponowany przykład jest przed pokazaniem sprawdzony przez zwykłe sowa test (`attach`):
+// przechodzi z obecnym kodem i nie przechodzi z mutantem. Polecenie niczego nie zapisuje w projekcie.
+
+use crate::ast::*;
+use crate::codegen_rs::Mutant;
+use crate::env::Env;
+use crate::mutate::{self, parallel};
+use crate::plural;
+use crate::project::{MdFile, Project};
+use crate::runtime::{self as rt, Cap, Gens, P, R, Rng, Spec, T, Ty, V};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+// Najwyżej tyle pytań naraz: dłuższej listy nikt nie przeczyta uważnie.
+const SHOWN: usize = 5;
+// Ile różnych danych dostaje funkcja i jak długo wolno ją wywoływać.
+const CASES: u32 = 300;
+const TIME: Duration = Duration::from_millis(1500);
+// Dłuższy wynik nie nadaje się do przeczytania w pytaniu.
+const SHORT: usize = 60;
+const WIDE: usize = 100;
+
+const TARGET: &str = "SOWA_ASK";
+const TRY: &str = "SOWA_ASK_TRY";
+
+// Separatory w wyjściu procesu potomnego: pole, część pola, linia przykładu.
+const FIELD: char = '\u{1f}';
+const PART: char = '\u{1e}';
+const LINE: char = '\u{1d}';
+
+// ---------- proces potomny ----------
+
+// Funkcja ze specyfikacji gotowa do wywołania (vm.rs).
+pub struct Call {
+    pub name: &'static str,
+    // Kolejne parametry: nazwa i typ uprawnienia albo None dla zwykłej wartości.
+    pub caps: Vec<Option<(String, String)>>,
+    pub gens: Gens,
+    // Typy, które może zwrócić.
+    pub returns: Vec<String>,
+    pub go: Box<dyn Fn(Vec<V>) -> R>,
+}
+
+// Funkcja, którą ma sprawdzić ten proces.
+pub fn target() -> Option<String> {
+    std::env::var(TARGET).ok()
+}
+
+type Key<'a> = Option<(&'a str, &'a str)>;
+
+struct Probe<'a> {
+    calls: &'a [Call],
+    spec: Vec<(&'static str, Spec)>,
+    // Literały z przykładów według miejsca: (rekord albo funkcja, pole albo parametr).
+    known: HashMap<(String, String), Vec<V>>,
+    strings: Vec<V>,
+    // Liczby z kodu i ich sąsiedzi, bo tam zmieniają się wyniki porównań.
+    numbers: Vec<V>,
+    // Nazwa zegara i jego stały czas.
+    clock: Option<(&'static str, V)>,
+}
+
+// Przygotowane argumenty jednego wywołania.
+#[derive(Default)]
+struct Ready {
+    args: Vec<V>,
+    lines: Vec<String>,
+    names: HashSet<String>,
+    call: String,
+    cost: usize,
+}
+
+pub fn probe(p: &Project, calls: &[Call], target: &str, spec: Vec<(&'static str, Spec)>) {
+    rt::testing();
+    let Some(call) = calls.iter().find(|c| c.name == target) else { return };
+    let mut pr = Probe { calls, spec, known: HashMap::new(), strings: vec![], numbers: vec![], clock: None };
+    // Funkcja dostaje przypadkowe dane, więc nie może dostać prawdziwego pliku, bazy ani serwera.
+    pr.spec.retain(|(_, s)| match s.ty {
+        "Db" => s.url.is_none_or(|u| u == "memory"),
+        "Clock" => s.now.is_some(),
+        "Http" => s.fake.is_some(),
+        "Mailer" => s.server == Some("memory"),
+        "Random" => s.seed.is_some(),
+        "Files" => s.dir == Some("memory"),
+        "Terminal" => true,
+        _ => false,
+    });
+    pr.clock = pr.spec.iter().find(|(_, s)| s.ty == "Clock").and_then(|(n, s)| match (s.mk)(s) {
+        Ok(V::Cap(c)) => match &*c {
+            Cap::Clock(Some(t)) => Some((*n, t.clone())),
+            _ => None,
+        },
+        _ => None,
+    });
+    pr.learn(p, target);
+    let end = Instant::now() + TIME;
+    let mut out = std::io::stdout();
+    for i in 0..CASES {
+        if Instant::now() > end {
+            break;
+        }
+        let mut g = Rng(rt::hash(&format!("{} {}", target, i)));
+        let mut res = HashMap::new();
+        let Some(ready) = pr.ready(call, &mut g, &mut res, 0) else { continue };
+        let mut s = format!("{}{FIELD}{}{FIELD}", i, ready.args.iter().map(rt::show).collect::<Vec<_>>().join(", "));
+        s.push_str(&format!("{}{FIELD}{}{FIELD}{}{FIELD}", ready.cost, ready.lines.join(&LINE.to_string()), ready.call));
+        match (call.go)(ready.args) {
+            Ok(V::Unit) => return,
+            Ok(v) => {
+                let mut var = snake(tag(&v));
+                if var.is_empty() || ready.names.contains(&var) || pr.spec.iter().any(|(n, _)| *n == var) {
+                    var = "result".into();
+                }
+                s.push_str(&format!("{}{FIELD}{}", if call.returns.len() > 1 { "try" } else { "" }, var));
+                pr.paths(&v, String::new(), &mut s, 0);
+            }
+            Err(e) => s.push_str(&format!("!{}", rt::explain(&e).replace('\n', " "))),
+        }
+        // Od razu, bo mutant może się zapętlić na następnych danych.
+        if writeln!(out, "{}", s).and_then(|_| out.flush()).is_err() {
+            return;
+        }
+    }
+}
+
+fn tag(v: &V) -> &str {
+    match v {
+        V::Rec(o) | V::Var(o) => o.n,
+        _ => "",
+    }
+}
+
+// InvoiceForm → invoice_form
+fn snake(n: &str) -> String {
+    let mut s = String::new();
+    for c in rt::own_name(n).chars() {
+        if c.is_uppercase() && !s.is_empty() {
+            s.push('_');
+        }
+        s.extend(c.to_lowercase());
+    }
+    s
+}
+
+fn cut(s: &str, n: usize) -> String {
+    if s.chars().count() <= n { s.into() } else { s.chars().take(n - 1).collect::<String>() + "…" }
+}
+
+impl Probe<'_> {
+    fn learn(&mut self, p: &Project, target: &str) {
+        let mut found: Vec<((String, String), V)> = vec![];
+        let mut texts = vec![];
+        let mut params: HashMap<&str, Vec<&str>> = HashMap::new();
+        for c in self.calls {
+            let mut names = vec![];
+            let mut i = 0;
+            for cap in &c.caps {
+                names.push(cap.is_none().then(|| (c.gens)(i, &vec![V::Unit; i])).flatten().map_or("", |(n, _)| n));
+                i += cap.is_none() as usize;
+            }
+            params.insert(c.name, names);
+        }
+        let mut read = |b: &[Stmt]| {
+            each_node(&mut b.to_vec(), &mut |n| {
+                let Node::Expr(e) = n else { return };
+                if let ExprKind::Str(s) = &e.kind {
+                    texts.push(rt::s(s));
+                }
+                let ExprKind::Call { name, args } = &e.kind else { return };
+                for (i, a) in args.iter().enumerate() {
+                    let field = a.name.as_deref().or_else(|| params.get(name.as_str())?.get(i).copied()).unwrap_or("");
+                    let items = if let ExprKind::List(xs) = &a.value.kind { &xs[..] } else { std::slice::from_ref(&a.value) };
+                    found.extend(items.iter().filter_map(literal).map(|v| ((name.clone(), field.to_string()), v)));
+                }
+            })
+        };
+        let fns = || p.files.iter().flat_map(|f| &f.items).filter_map(|it| if let Item::Fn(d) = it { Some(d) } else { None });
+        fns().flat_map(|d| &d.examples).for_each(|e| read(&e.stmts));
+        p.docs.iter().flat_map(|m| &m.stmts).flatten().for_each(|b| read(b));
+        for (k, v) in found {
+            let vs = self.known.entry(k).or_default();
+            if !vs.iter().any(|x| rt::eq(x, &v)) {
+                vs.push(v);
+            }
+        }
+        self.strings = texts;
+        // Kod funkcji i wszystkiego, co ona wywołuje.
+        let bodies: HashMap<&str, &Vec<Stmt>> = fns().filter_map(|d| Some((d.name.as_str(), d.body.as_ref()?))).collect();
+        let mut names = vec![target.to_string()];
+        let mut ints = BTreeSet::new();
+        let mut i = 0;
+        while i < names.len() {
+            i += 1;
+            let Some(b) = bodies.get(names[i - 1].as_str()) else { continue };
+            each_node(&mut b.to_vec(), &mut |n| {
+                if let Node::Expr(e) = n {
+                    match &e.kind {
+                        ExprKind::Ident(f) | ExprKind::Call { name: f, .. } if bodies.contains_key(f.as_str()) => {
+                            if !names.contains(f) {
+                                names.push(f.clone());
+                            }
+                        }
+                        ExprKind::Int(k) => ints.extend([k.saturating_sub(1), *k, k.saturating_add(1)]),
+                        ExprKind::Dec(t) => self.numbers.push(rt::dec_lit(t)),
+                        _ => {}
+                    }
+                }
+            });
+        }
+        self.numbers.extend(ints.into_iter().map(V::Int));
+    }
+
+    // Uprawnienie do parametru: zasób testowy o tej samej nazwie albo pierwszy o tym typie.
+    fn cap(&self, name: &str, ty: &str, res: &mut HashMap<&'static str, V>) -> Option<(&'static str, V)> {
+        let fits = |s: &Spec| s.ty == ty || ty == "DbRead" && s.ty == "Db";
+        let (n, s) = self.spec.iter().find(|(n, s)| *n == name && fits(s)).or_else(|| self.spec.iter().find(|(_, s)| fits(s)))?;
+        if !res.contains_key(n) {
+            res.insert(n, (s.mk)(s).ok()?);
+        }
+        Some((n, res[n].clone()))
+    }
+
+    fn ready(&self, c: &Call, g: &mut Rng, res: &mut HashMap<&'static str, V>, depth: usize) -> Option<Ready> {
+        'again: for _ in 0..20 {
+            let mut r = Ready::default();
+            r.names.extend(self.spec.iter().map(|(n, _)| n.to_string()));
+            let mut vals = vec![];
+            let mut texts = vec![];
+            for cap in &c.caps {
+                if let Some((n, ty)) = cap {
+                    let (n, v) = self.cap(n, ty, res)?;
+                    r.args.push(v);
+                    texts.push(n.to_string());
+                    continue;
+                }
+                let (n, ty) = (c.gens)(vals.len(), &vals)?;
+                let made = if has_date(&ty, &mut HashSet::new()) { self.build(c, &ty, g, res, depth) } else { None };
+                let (v, text) = match made {
+                    Some((v, inner)) => {
+                        // Zmienne z budowania wartości nie mogą się powtórzyć.
+                        if inner.names.iter().any(|x| r.names.contains(x) && !self.spec.iter().any(|(n, _)| n == x)) {
+                            continue 'again;
+                        }
+                        r.names.extend(inner.names);
+                        r.lines.extend(inner.lines);
+                        r.cost += inner.cost;
+                        let name = fresh(n, &mut r.names);
+                        r.lines.push(format!("{} = {}", name, inner.call));
+                        (v, name)
+                    }
+                    None => {
+                        let Ok(v) = self.value(&ty, g, Some((c.name, n)), 0) else { continue 'again };
+                        r.cost += cost(&v);
+                        let text = self.arg(&v, n, &mut r)?;
+                        (v, text)
+                    }
+                };
+                vals.push(v.clone());
+                r.args.push(v);
+                texts.push(text);
+            }
+            // Za długie wywołanie: najdłuższe argumenty dostają własne zmienne.
+            while c.name.len() + texts.iter().map(|t| t.chars().count() + 2).sum::<usize>() > WIDE {
+                let (i, n) = texts.iter().map(|t| t.chars().count()).enumerate().max_by_key(|(_, n)| *n)?;
+                if n < 20 {
+                    break;
+                }
+                let k = c.caps[..i].iter().filter(|x| x.is_none()).count();
+                let name = fresh((c.gens)(k, &vals)?.0, &mut r.names);
+                r.lines.push(format!("{} = {}", name, std::mem::replace(&mut texts[i], name.clone())));
+            }
+            r.call = format!("{}({})", c.name, texts.join(", "));
+            return Some(r);
+        }
+        None
+    }
+
+    // Wartość z datą w środku, np. fakturę, tworzy inna funkcja ze specyfikacji, tak jak zrobiłby to
+    // człowiek w przykładzie: `invoice = try issue_invoice(form, db, clock)`. Jest wtedy też w bazie.
+    fn build(&self, user: &Call, ty: &T, g: &mut Rng, res: &mut HashMap<&'static str, V>, depth: usize) -> Option<(V, Ready)> {
+        if depth > 1 {
+            return None;
+        }
+        let n = base_name(ty)?;
+        let makers: Vec<&Call> = self.calls.iter().filter(|c| c.name != user.name && c.returns.iter().any(|r| r == n)).collect();
+        // Najpierw te, które same nie potrzebują takiej wartości.
+        for _ in 0..if makers.is_empty() { 0 } else { 12 } {
+            let c = *g.pick(&makers);
+            let mut own = HashMap::new();
+            let Some(mut r) = self.ready(c, g, &mut own, depth + 1) else { continue };
+            let Ok(v) = (c.go)(r.args.clone()) else { continue };
+            if tag(&v) != n || rt::conform_s(ty, v.clone(), "").is_err() {
+                continue;
+            }
+            if c.returns.len() > 1 {
+                r.call = format!("try {}", r.call);
+            }
+            res.extend(own);
+            return Some((v, r));
+        }
+        None
+    }
+
+    fn value(&self, d: &T, g: &mut Rng, key: Key, depth: usize) -> R {
+        if depth > 12 {
+            return Err(rt::Ctl::Type("za głęboki typ".into()));
+        }
+        if let Some(vs) = key.and_then(|(a, b)| self.known.get(&(a.to_string(), b.to_string())))
+            && g.f() < 0.6
+            && let Ok(v) = rt::conform_s(d, g.pick(vs).clone(), "")
+        {
+            return Ok(v);
+        }
+        match &**d {
+            Ty::Refine(b, cond, ..) => {
+                for _ in 0..40 {
+                    let Ok(x) = self.value(b, g, key, depth).and_then(|x| rt::conform_s(b, x, "")) else { continue };
+                    if matches!(cond(x.clone()), Ok(V::Bool(true))) {
+                        return Ok(x);
+                    }
+                }
+                rt::gen_val(d, g, depth)
+            }
+            Ty::Prim(p) => Ok(match p {
+                P::Int => {
+                    if g.f() < 0.4 && let Some(V::Int(n)) = self.number(g) {
+                        return Ok(V::Int(n));
+                    }
+                    V::Int(*g.pick(&[0, 1, 1, 2, 2, 3, 5, 10, 100, -1]))
+                }
+                P::Money => {
+                    if g.f() < 0.2 && let Some(n) = self.number(g) {
+                        return rt::conform_s(d, n, "");
+                    }
+                    rt::dec_lit(g.pick(&["0", "1", "10", "10", "50", "100", "100", "200", "10.01", "33.33"]))
+                }
+                P::Float => V::Float(*g.pick(&[0.0, 1.0, 2.0, 0.5, 10.0, 1.5, -1.0])),
+                P::String if g.f() < 0.4 && !self.strings.is_empty() => g.pick(&self.strings).clone(),
+                P::String => rt::s(g.pick(&["", "a", "abc", "ala ma kota"])),
+                P::Bool => V::Bool(g.f() < 0.5),
+                P::Date if self.clock.is_some() => match &self.clock {
+                    Some((_, V::DT(y, m, d, ..))) => V::Date(*y, *m, *d),
+                    _ => return rt::gen_val(d, g, depth),
+                },
+                P::DateTime if let Some((_, t)) = &self.clock => t.clone(),
+                _ => return rt::gen_val(d, g, depth),
+            }),
+            Ty::List(e) => {
+                let n = if depth > 4 { 0 } else { *g.pick(&[0, 1, 1, 1, 2, 2, 3]) };
+                Ok(rt::list((0..n).map(|_| self.value(e, g, key, depth + 1)).collect::<Result<_, _>>()?))
+            }
+            Ty::Rec(n, fs) => rt::mk(n, self.fields(n, fs, g, depth)?),
+            Ty::Var(n) => match rt::vfields(n) {
+                Some(fs) => rt::mkv(n, self.fields(n, &fs, g, depth)?),
+                None => Ok(rt::vsing(n)),
+            },
+            Ty::Union(a) => self.value(g.pick(a), g, key, depth + 1),
+            Ty::Ref(..) | Ty::Named(..) => self.value(&rt::resolve(d)?, g, key, depth + 1),
+            _ => rt::gen_val(d, g, depth),
+        }
+    }
+
+    fn fields(&self, n: &str, fs: &rt::Fields, g: &mut Rng, depth: usize) -> Result<Vec<(&'static str, V)>, rt::Ctl> {
+        fs.iter().map(|(f, t)| Ok((*f, self.value(t, g, Some((n, f)), depth + 1)?))).collect()
+    }
+
+    fn number(&self, g: &mut Rng) -> Option<V> {
+        (!self.numbers.is_empty()).then(|| g.pick(&self.numbers).clone())
+    }
+
+    // Zapis wartości w Sowie. None, gdy takiej wartości nie da się zapisać.
+    fn src(&self, v: &V) -> Option<String> {
+        let fields = |o: &rt::Obj| -> Option<String> {
+            let fs: Option<Vec<String>> = o.f.iter().map(|(k, v)| Some(format!("{}: {}", k, self.src(v)?))).collect();
+            Some(format!("{}({})", o.n, fs?.join(", ")))
+        };
+        Some(match v {
+            V::Int(n) => n.to_string(),
+            V::Dec(m) => rt::dec_text(*m, 0, None),
+            V::Float(x) => {
+                let t = rt::float_text(*x);
+                if t.contains('.') { t } else { t + ".0" }
+            }
+            V::Bool(b) => b.to_string(),
+            V::Str(s) if s.chars().all(|c| c == '\n' || !c.is_control()) => quote(s),
+            V::List(xs) => format!("[{}]", xs.iter().map(|x| self.src(x)).collect::<Option<Vec<_>>>()?.join(", ")),
+            V::Rec(o) | V::Var(o) if o.f.is_empty() => o.n.to_string(),
+            V::Rec(o) | V::Var(o) => fields(o)?,
+            V::DT(..) => self.clock.as_ref().filter(|(_, t)| rt::eq(t, v)).map(|(n, _)| format!("{}.now()", n))?,
+            V::Date(y, m, d) => match &self.clock {
+                Some((n, V::DT(a, b, c, ..))) if (a, b, c) == (y, m, d) => format!("{}.today()", n),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    // Argument wywołania. Długi rekord dostaje własną zmienną, a za nim jego długie pola.
+    fn arg(&self, v: &V, name: &str, r: &mut Ready) -> Option<String> {
+        let whole = self.src(v)?;
+        if whole.chars().count() <= SHORT {
+            return Some(whole);
+        }
+        let text = match v {
+            V::List(xs) => {
+                let xs: Option<Vec<String>> = xs.iter().map(|x| self.arg(x, &snake(tag(x)), r)).collect();
+                let t = format!("[{}]", xs?.join(", "));
+                if t.chars().count() <= SHORT {
+                    return Some(t);
+                }
+                t
+            }
+            V::Rec(o) | V::Var(o) => {
+                let fs: Option<Vec<String>> = o.f.iter().map(|(k, v)| Some(format!("{}: {}", k, self.arg(v, k, r)?))).collect();
+                format!("{}({})", o.n, fs?.join(", "))
+            }
+            _ => return Some(whole),
+        };
+        let name = fresh(if name.is_empty() { "item" } else { name }, &mut r.names);
+        r.lines.push(format!("{} = {}", name, text));
+        Some(name)
+    }
+
+    // Wynik i jego pola: ścieżka, rodzaj, skrót całej wartości, wartość do pokazania i zapis w Sowie.
+    fn paths(&self, v: &V, path: String, out: &mut String, depth: usize) {
+        let shown = rt::show(v);
+        // Z długiego rekordu wystarczy nazwa.
+        let brief = if shown.chars().count() > SHORT && !tag(v).is_empty() { format!("{}(…)", tag(v)) } else { cut(&shown, SHORT) };
+        let src = self.src(v).filter(|t| t.chars().count() <= 2 * WIDE).unwrap_or_default();
+        let kind = match v {
+            V::Bool(_) => "Bool",
+            V::Dec(_) => "Money",
+            v => tag(v),
+        };
+        out.push_str(&format!("{FIELD}{}{PART}{}{PART}{:x}-{}{PART}{}{PART}{}", path, kind, rt::hash(&shown), shown.len(), brief, src));
+        if let V::Rec(o) = v
+            && depth < 3
+        {
+            for (k, x) in &o.f {
+                self.paths(x, format!("{}.{}", path, k), out, depth + 1);
+            }
+        }
+    }
+}
+
+// Nazwa zmiennej, której jeszcze nie ma: line, line2, line3.
+fn fresh(name: &str, used: &mut HashSet<String>) -> String {
+    let name = (1..).map(|i| if i == 1 { name.to_string() } else { format!("{}{}", name, i) }).find(|n| !used.contains(n)).unwrap();
+    used.insert(name.clone());
+    name
+}
+
+fn literal(e: &Expr) -> Option<V> {
+    Some(match &e.kind {
+        ExprKind::Int(n) => V::Int(*n),
+        ExprKind::Dec(t) => rt::dec_lit(t),
+        ExprKind::Str(s) => rt::s(s),
+        ExprKind::Neg(x) => match literal(x)? {
+            V::Int(n) => V::Int(-n),
+            V::Dec(m) => V::Dec(-m),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+// Im prostsze dane, tym łatwiej odpowiedzieć na pytanie.
+fn cost(v: &V) -> usize {
+    match v {
+        V::List(xs) => 1 + xs.iter().map(cost).sum::<usize>(),
+        V::Rec(o) | V::Var(o) => 1 + o.f.iter().map(|(_, v)| cost(v)).sum::<usize>(),
+        // Pusty tekst i ujemna liczba to rzadkie dane, a pytanie ma być o zwykłe.
+        V::Str(s) if s.is_empty() => 6,
+        V::Int(n) if *n < 0 => 6,
+        V::Int(0 | 1) => 1,
+        V::Dec(m) if rt::dec_text(*m, 0, None).contains('.') => 6,
+        v => 2 + rt::show(v).chars().count() / 3,
+    }
+}
+
+fn base_name(t: &T) -> Option<&'static str> {
+    let mut t = t.clone();
+    loop {
+        t = match &*t {
+            Ty::Refine(b, ..) => b.clone(),
+            Ty::Ref(..) | Ty::Named(..) => rt::resolve(&t).ok()?,
+            Ty::Rec(n, _) => return Some(n),
+            _ => return None,
+        }
+    }
+}
+
+fn has_date(t: &T, seen: &mut HashSet<&'static str>) -> bool {
+    match &**t {
+        Ty::Prim(p) => matches!(p, P::Date | P::DateTime),
+        Ty::List(e) | Ty::Refine(e, ..) => has_date(e, seen),
+        Ty::Union(a) => a.iter().any(|t| has_date(t, seen)),
+        Ty::Rec(n, fs) => seen.insert(n) && fs.iter().any(|(_, t)| has_date(t, seen)),
+        Ty::Var(n) => seen.insert(n) && rt::vfields(n).is_some_and(|fs: Rc<_>| fs.iter().any(|(_, t)| has_date(t, seen))),
+        Ty::Ref(..) | Ty::Named(..) => rt::resolve(t).is_ok_and(|t| has_date(&t, seen)),
+        _ => false,
+    }
+}
+
+// Dopisuje przykład z SOWA_ASK_TRY do specyfikacji w pamięci. Plik to katalog projektu, nazwa funkcji
+// i kod, bo biblioteka może mieć funkcję o tej samej nazwie.
+pub fn attach(root: &Path, files: &mut [SourceFile]) -> Option<Diag> {
+    let file = std::env::var(TRY).ok()?;
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let mut parts = text.splitn(3, '\n');
+    if parts.next() != Some(&root.display().to_string()) {
+        return None;
+    }
+    let (name, code) = (parts.next()?, parts.next()?);
+    for f in files.iter_mut().filter(|f| !f.is_impl) {
+        for it in &mut f.items {
+            if let Item::Fn(d) = it
+                && d.name == name
+            {
+                match crate::parser::parse_block_src(code, &f.path, d.line) {
+                    Ok(stmts) => d.examples.push(Example { line: d.line, stmts, multiline: true, nlines: 1 }),
+                    Err(e) => return Some(e),
+                }
+            }
+        }
+    }
+    None
+}
+
+// ---------- pytania ----------
+
+struct Part {
+    kind: String,
+    id: String,
+    shown: String,
+    src: String,
+}
+
+struct Case {
+    args: String,
+    cost: usize,
+    lines: Vec<String>,
+    call: String,
+    tried: bool,
+    var: String,
+    // Ścieżki w wyniku ("" to cały wynik) albo komunikat błędu programu.
+    out: Result<BTreeMap<String, Part>, String>,
+}
+
+type Cases = BTreeMap<u32, Case>;
+
+fn read_cases(text: &str) -> Cases {
+    let mut all = Cases::new();
+    // Ostatnia linia bez końca jest ucięta: proces przerwał limit czasu.
+    for l in text.split_inclusive('\n').filter_map(|l| l.strip_suffix('\n')) {
+        let mut fs = l.split(FIELD);
+        let mut next = || fs.next().unwrap_or("").to_string();
+        let (i, args, cost, lines, call, tried) = (next(), next(), next(), next(), next(), next());
+        let Ok(i) = i.parse() else { continue };
+        let (var, out) = match tried.strip_prefix('!') {
+            Some(m) => (String::new(), Err(m.to_string())),
+            None => {
+                let var = next();
+                let nodes = fs.map(|f| {
+                    let mut ps = f.split(PART).map(String::from);
+                    let mut next = || ps.next().unwrap_or_default();
+                    (next(), Part { kind: next(), id: next(), shown: next(), src: next() })
+                });
+                (var, Ok(nodes.collect()))
+            }
+        };
+        let lines = lines.split(LINE).filter(|l| !l.is_empty()).map(String::from).collect();
+        all.insert(i, Case { args, cost: cost.parse().unwrap_or(0), lines, call, tried: tried == "try", var, out });
+    }
+    all
+}
+
+// Co sprawdza proponowany przykład: rodzaj wyniku albo wartość pod ścieżką.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Check {
+    Is,
+    Eq(String),
+}
+
+impl Check {
+    // Czy przykład nie przechodzi, gdy funkcja daje wynik `m` zamiast `b`.
+    fn fails(&self, b: &BTreeMap<String, Part>, m: &Case) -> bool {
+        let Ok(m) = &m.out else { return true };
+        match self {
+            Check::Is => m[""].kind != b[""].kind,
+            Check::Eq(p) => m.get(p).is_none_or(|x| x.id != b[p].id),
+        }
+    }
+    // Linie przed sprawdzeniem, sprawdzane wyrażenie i jego oczekiwany wynik.
+    fn example(&self, c: &Case, b: &BTreeMap<String, Part>) -> (Vec<String>, String, String) {
+        let mut out = c.lines.clone();
+        match self {
+            Check::Is => (out, c.call.clone(), format!(" is {}", b[""].kind)),
+            Check::Eq(p) => {
+                let mut of = c.call.clone();
+                if !p.is_empty() && c.tried {
+                    out.push(format!("{} = try {}", c.var, of));
+                    of = c.var.clone();
+                }
+                (out, of + p, format!(" == {}", b[p].src))
+            }
+        }
+    }
+}
+
+// Sprawdzenie, które odróżnia wynik od wyniku mutanta i da się zapisać w przykładzie.
+fn check(b: &BTreeMap<String, Part>, m: &Case) -> Option<Check> {
+    let short = |p: &str| !b[p].src.is_empty() && b[p].src.chars().count() <= SHORT;
+    let whole = Check::Eq(String::new());
+    if let Ok(out) = &m.out
+        && out[""].id == b[""].id
+    {
+        return None;
+    }
+    if short("") {
+        return Some(whole);
+    }
+    if !b[""].kind.is_empty() && Check::Is.fails(b, m) {
+        return Some(Check::Is);
+    }
+    let field = b.keys().filter(|p| !p.is_empty() && short(p)).map(|p| Check::Eq(p.clone())).find(|c| c.fails(b, m));
+    field.or_else(|| (!b[""].src.is_empty()).then_some(whole))
+}
+
+pub struct Question {
+    fname: String,
+    // Linie przykładu przed sprawdzeniem, sprawdzane wyrażenie i dopisany do niego oczekiwany wynik.
+    lines: Vec<String>,
+    of: String,
+    expect: String,
+    // Mutanty (numery na liście tych, które przeżyły), które przykład wykrywa.
+    kills: Vec<usize>,
+    result: String,
+    // Wynik po zmianie; None dla pytania o ułamek grosza.
+    other: Option<String>,
+    rank: usize,
+    cost: usize,
+}
+
+impl Question {
+    fn example(&self) -> Vec<String> {
+        self.lines.iter().cloned().chain([format!("{}{}", self.of, self.expect)]).collect()
+    }
+}
+
+pub struct Asked {
+    pub questions: Vec<Question>,
+    pub survived: Vec<Mutant>,
+    pub total: usize,
+}
+
+struct Child<'a> {
+    exe: std::path::PathBuf,
+    p: &'a Project,
+}
+
+impl Child<'_> {
+    fn cmd(&self, mutant: Option<usize>) -> Command {
+        let mut c = Command::new(&self.exe);
+        c.arg("test").arg(&self.p.root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        for k in [mutate::MUTANT, mutate::ONLY, TARGET, TRY] {
+            c.env_remove(k);
+        }
+        if let Some(k) = mutant {
+            c.env(mutate::MUTANT, k.to_string());
+        }
+        c
+    }
+
+    fn cases(&self, target: &str, mutant: Option<usize>) -> Cases {
+        let Ok(mut ch) = self.cmd(mutant).env(TARGET, target).stdout(Stdio::piped()).spawn() else { return Cases::new() };
+        let mut pipe = ch.stdout.take().unwrap();
+        let read = std::thread::spawn(move || {
+            let mut b = vec![];
+            let _ = pipe.read_to_end(&mut b);
+            b
+        });
+        mutate::wait(&mut ch, TIME * 2);
+        read_cases(&String::from_utf8_lossy(&read.join().unwrap_or_default()))
+    }
+
+    // Czy przykład przechodzi z obecnym kodem i nie przechodzi z mutantem.
+    fn holds(&self, q: &Question, n: usize, survived: &[Mutant], limit: Duration) -> bool {
+        let file = self.p.root.join(".sowa").join(format!("ask-{}-{}", std::process::id(), n));
+        let text = format!("{}\n{}\n{}\n", self.p.root.display(), q.fname, q.example().join("\n"));
+        if std::fs::write(&file, text).is_err() {
+            return false;
+        }
+        let ok = |mutant| {
+            let Ok(mut ch) = self.cmd(mutant).env(TRY, &file).spawn() else { return false };
+            mutate::wait(&mut ch, limit).is_some_and(|s| s.success())
+        };
+        let r = ok(None) && q.kills.iter().all(|m| !ok(Some(survived[*m].k)));
+        let _ = std::fs::remove_file(&file);
+        r
+    }
+}
+
+// Funkcje ze specyfikacji, przez które widać zmianę w funkcji `name`: ona sama i jej najbliżsi wywołujący.
+fn seen_from(env: &Env, callers: &HashMap<String, BTreeSet<String>>, name: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut seen = HashSet::from([name.to_string()]);
+    let mut now = vec![name.to_string()];
+    while !now.is_empty() && out.len() < 3 {
+        out.extend(now.iter().filter(|n| *n != "main" && env.fns.get(*n).is_some_and(|f| f.spec.is_some())).cloned());
+        let next: Vec<String> = now.iter().filter_map(|n| callers.get(n)).flatten().cloned().collect();
+        now = next.into_iter().filter(|n| seen.insert(n.clone())).collect();
+    }
+    out.truncate(3);
+    out
+}
+
+fn callers(env: &Env) -> HashMap<String, BTreeSet<String>> {
+    let mut out: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for (name, info) in &env.fns {
+        let Some(b) = info.body() else { continue };
+        each_node(&mut b.clone(), &mut |n| {
+            if let Node::Expr(Expr { kind: ExprKind::Call { name: f, .. } | ExprKind::Ident(f), .. }) = n
+                && env.fns.contains_key(f)
+            {
+                out.entry(f.clone()).or_default().insert(name.clone());
+            }
+        });
+    }
+    out
+}
+
+pub fn run(p: &Project, env: &Env) -> Result<Asked, String> {
+    let t0 = Instant::now();
+    let o = mutate::run(p, env, Default::default())?;
+    let limit = t0.elapsed().max(Duration::from_secs(2)) * 2;
+    std::fs::create_dir_all(p.root.join(".sowa")).map_err(|e| format!("{}: {}", p.root.display(), e))?;
+    let ch = Child { exe: std::env::current_exe().map_err(|e| format!("sowa: {}", e))?, p };
+    let callers = callers(env);
+    let from: Vec<Vec<String>> = o.survived.iter().map(|m| seen_from(env, &callers, &m.fname)).collect();
+    // Wszystkie funkcje ze specyfikacji, bo reguła o ułamkach grosza nie zależy od mutantów.
+    let spec: Vec<String> = env
+        .fns
+        .iter()
+        .filter(|(n, f)| f.spec.is_some() && *n != "main" && !crate::library::is_foreign(n))
+        .map(|(n, _)| n.clone())
+        .collect();
+    let base: HashMap<String, Cases> = spec.iter().cloned().zip(parallel(spec.len(), |i| ch.cases(&spec[i], None))).collect();
+    // Dla każdego mutanta najbliższa funkcja, w której widać różnicę.
+    let mut seen: Vec<Option<(String, Cases)>> = o.survived.iter().map(|_| None).collect();
+    for step in 0..3 {
+        let left: Vec<(usize, &String)> = (0..seen.len()).filter(|i| seen[*i].is_none()).filter_map(|i| Some((i, from[i].get(step)?))).collect();
+        let got = parallel(left.len(), |j| ch.cases(left[j].1, Some(o.survived[left[j].0].k)));
+        for ((i, f), m) in left.iter().zip(got) {
+            let b = &base[*f];
+            if m.iter().any(|(k, m)| compare(b, *k, m).is_some()) {
+                seen[*i] = Some((f.to_string(), m));
+            }
+        }
+    }
+    let mut qs = vec![];
+    for (f, b) in &base {
+        let muts: Vec<(usize, &Cases)> = seen.iter().enumerate().filter_map(|(i, s)| s.as_ref().filter(|s| s.0 == *f).map(|s| (i, &s.1))).collect();
+        qs.extend(questions(f, b, muts));
+        qs.extend(fraction(p, f, b));
+    }
+    // Kolejne pytanie o tę samą funkcję czeka, aż padnie pierwsze o każdą inną.
+    qs.sort_by(|a, b| (a.rank, usize::MAX - a.kills.len(), a.cost, &a.fname).cmp(&(b.rank, usize::MAX - b.kills.len(), b.cost, &b.fname)));
+    let mut nth: HashMap<String, usize> = HashMap::new();
+    let mut order: Vec<(usize, Question)> = qs
+        .into_iter()
+        .map(|q| {
+            let n = nth.entry(q.fname.clone()).or_default();
+            *n += 1;
+            (q.rank + *n - 1, q)
+        })
+        .collect();
+    order.sort_by_key(|(k, _)| *k);
+    let ok = parallel(order.len(), |i| ch.holds(&order[i].1, i, &o.survived, limit));
+    let questions = order.into_iter().zip(ok).filter(|(_, ok)| *ok).map(|((_, q), _)| q).collect();
+    Ok(Asked { questions, survived: o.survived, total: o.total })
+}
+
+// Sprawdzenie, które dla przypadku k odróżnia mutanta. Dane mogą być inne, gdy mutacja zmieniła funkcję,
+// która tworzy argument albo stoi w warunku typu.
+fn compare(b: &Cases, k: u32, m: &Case) -> Option<Check> {
+    let c = b.get(&k).filter(|c| c.args == m.args)?;
+    check(c.out.as_ref().ok()?, m)
+}
+
+// Najmniej pytań, które wykrywają wszystkie te mutanty: za każdym razem przykład, który wykrywa ich najwięcej.
+fn questions(f: &str, b: &Cases, mut muts: Vec<(usize, &Cases)>) -> Vec<Question> {
+    let mut out = vec![];
+    while !muts.is_empty() {
+        let mut all: BTreeSet<(u32, Check)> = BTreeSet::new();
+        for (_, cases) in &muts {
+            all.extend(cases.iter().filter_map(|(k, m)| Some((*k, compare(b, *k, m)?))));
+        }
+        let best = all
+            .into_iter()
+            .filter_map(|(k, ck)| {
+                let r = b[&k].out.as_ref().ok()?;
+                let hit: Vec<usize> = (0..muts.len()).filter(|i| muts[*i].1.get(&k).is_some_and(|m| m.args == b[&k].args && ck.fails(r, m))).collect();
+                let (lines, of, _) = ck.example(&b[&k], r);
+                let long = lines.iter().map(|l| 10 + l.chars().count()).sum::<usize>() + of.chars().count();
+                Some((hit, k, ck, b[&k].cost + long / 5))
+            })
+            .max_by_key(|(hit, k, _, cost)| (hit.len(), usize::MAX - cost, u32::MAX - k));
+        let Some((hit, k, ck, cost)) = best else { break };
+        let c = &b[&k];
+        let r = c.out.as_ref().ok().unwrap();
+        let path = if let Check::Eq(p) = &ck { p.clone() } else { String::new() };
+        // Wynik innego mutanta niż ten, który kończy się błędem programu, mówi człowiekowi więcej.
+        let first = hit.iter().map(|i| &muts[*i].1[&k]).min_by_key(|m| m.out.is_err()).unwrap();
+        let (other, rank) = match &first.out {
+            Err(m) => (format!("błąd programu: {}", cut(m, SHORT)), 2),
+            Ok(o) => {
+                let x = o.get(&path).unwrap_or(&o[""]);
+                (x.shown.clone(), if o[""].kind != r[""].kind || r[&path].kind == "Bool" || x.kind != r[&path].kind { 0 } else { 1 })
+            }
+        };
+        let (lines, of, expect) = ck.example(c, r);
+        out.push(Question {
+            fname: f.into(),
+            lines,
+            of,
+            expect,
+            kills: hit.iter().map(|i| muts[*i].0).collect(),
+            result: r[&path].shown.clone(),
+            other: Some(other),
+            rank,
+            cost,
+        });
+        let mut i = 0;
+        muts.retain(|_| {
+            i += 1;
+            !hit.contains(&(i - 1))
+        });
+    }
+    out
+}
+
+// Ułamek grosza po kropce, np. 5.005.
+fn below_cent(t: &str) -> bool {
+    t.split(|c: char| !c.is_ascii_digit() && c != '.').any(|n| n.split_once('.').is_some_and(|(a, b)| !a.is_empty() && b.len() > 2))
+}
+
+// Kwota z ułamkiem grosza z kwot co do grosza. Mutacje tego nie pokażą, bo w kodzie nie ma zaokrąglenia,
+// które dałoby się zmienić. Pytanie znika, gdy któryś przykład tej funkcji ma już taki wynik.
+fn fraction(p: &Project, f: &str, b: &Cases) -> Option<Question> {
+    let settled = |s: &[Stmt]| {
+        let mut calls = false;
+        let mut cents = false;
+        each_node(&mut s.to_vec(), &mut |n| {
+            if let Node::Expr(e) = n {
+                match &e.kind {
+                    ExprKind::Call { name, .. } => calls |= name == f,
+                    ExprKind::Dec(t) => cents |= below_cent(t),
+                    _ => {}
+                }
+            }
+        });
+        calls && cents
+    };
+    let examples = p.files.iter().flat_map(|f| &f.items).filter_map(|it| if let Item::Fn(d) = it { Some(&d.examples) } else { None });
+    if examples.flatten().any(|e| settled(&e.stmts)) || p.docs.iter().flat_map(|m| &m.stmts).flatten().any(|s| settled(s)) {
+        return None;
+    }
+    let (c, path, cost) = b
+        .values()
+        .filter(|c| !below_cent(&c.args))
+        .filter_map(|c| {
+            let r = c.out.as_ref().ok()?;
+            let (path, _) = r.iter().find(|(_, x)| x.kind == "Money" && below_cent(&x.src))?;
+            Some((c, path.clone(), c.cost))
+        })
+        .min_by_key(|(_, _, cost)| *cost)?;
+    let r = c.out.as_ref().ok()?;
+    let (lines, of, expect) = Check::Eq(path.clone()).example(c, r);
+    Some(Question { fname: f.into(), lines, of, expect, kills: vec![], result: r[&path].shown.clone(), other: None, rank: 1, cost })
+}
+
+// ---------- raport ----------
+
+// Opis funkcji: jej desc i akapit z docs/, który ją wymienia albo stoi pierwszy w sekcji.
+fn described(p: &Project, d: &FnDecl) -> Vec<(String, String)> {
+    let mut out = vec![];
+    for x in &d.directives {
+        let t = x.text.trim();
+        if x.kind == "desc" {
+            out.push(("desc".into(), t.split_whitespace().collect::<Vec<_>>().join(" ")));
+        } else if x.kind == "doc" {
+            let (rel, anchor) = t.split_once('#').unwrap_or((t, ""));
+            if let Some(par) = p.docs.iter().find(|m| m.rel == rel).and_then(|m| paragraph(p, m, anchor, &d.name)) {
+                out.push((t.to_string(), par));
+            }
+        }
+    }
+    out
+}
+
+fn paragraph(p: &Project, md: &MdFile, anchor: &str, fname: &str) -> Option<String> {
+    let text = std::fs::read_to_string(p.root.join(&p.docs_dir).join(&md.rel)).ok()?;
+    let from = md.headings.iter().find(|(a, _)| a == anchor).map_or(0, |(_, l)| *l);
+    let to = md.headings.iter().map(|(_, l)| *l).find(|l| *l > from).map_or(usize::MAX, |l| l - 1);
+    let link = format!("{{{}}}", fname);
+    let mut pars = vec![String::new()];
+    let mut code = false;
+    for (i, l) in text.lines().enumerate().map(|(i, l)| (i + 1, l.trim())) {
+        if i <= from || i > to {
+            continue;
+        }
+        code ^= l.starts_with("```");
+        if l.is_empty() || code || l.starts_with("```") || l.starts_with('#') {
+            pars.push(String::new());
+        } else {
+            // Punkt listy to osobny akapit, a bez wzmianki o funkcji niczego o niej nie mówi.
+            if l.starts_with("- ") {
+                pars.push(String::new());
+            }
+            let par = pars.last_mut().unwrap();
+            if !par.is_empty() {
+                par.push(' ');
+            }
+            par.push_str(l);
+        }
+    }
+    pars.retain(|x| !x.is_empty());
+    let par = pars.iter().find(|x| x.contains(&link)).or_else(|| pars.iter().find(|x| !x.ends_with(':') && !x.starts_with("- ")))?;
+    Some(cut(&par.trim_start_matches("- ").replace(['{', '}'], ""), 400))
+}
+
+pub fn text(p: &Project, env: &Env, a: &Asked) -> String {
+    let mut s = String::new();
+    let shown = a.questions.len().min(SHOWN);
+    let covered: usize = a.questions.iter().map(|q| q.kills.len()).sum();
+    if shown == 0 {
+        s.push_str(&format!("{}: nie mam pytań do specyfikacji\n", p.name));
+    }
+    for (i, q) in a.questions.iter().take(SHOWN).enumerate() {
+        let (d, f) = env.fns[&q.fname].spec.unwrap();
+        s.push_str(&format!("{}. {}  {}:{}\n", i + 1, q.fname, f.path, d.line));
+        for (from, t) in described(p, d) {
+            s.push_str(&format!("   {}: „{}”\n", from, t));
+        }
+        s.push_str("\n   Przy takich danych:\n");
+        for l in q.lines.iter().chain([&q.of]) {
+            s.push_str(&format!("     {}\n", l));
+        }
+        s.push_str(&format!("   wynik to {}. ", q.result));
+        match &q.other {
+            Some(o) => {
+                let m = &a.survived[q.kills[0]];
+                s.push_str(&format!("Żaden test tego nie sprawdza: po zmianie {} w {}:{}\n   wynik to {}, a testy dalej przechodzą.\n", m.desc, m.file, m.line, o));
+                s.push_str("   Czy obecny wynik jest dobry?\n");
+            }
+            None => s.push_str("To kwota z ułamkiem grosza.\n   Czy tak ma zostać, czy trzeba ją zaokrąglić?\n"),
+        }
+        let ex = q.example();
+        // Czwarty przykład i długi scenariusz należą do docs/ (te same granice co w sowa check).
+        let doc = d.directives.iter().find(|x| x.kind == "doc").filter(|_| d.examples.len() + d.properties.len() >= 3 || ex.len() > 5);
+        let to = doc.map_or(format!("pod fn {} w {}", d.name, f.path), |x| format!("w {}/{}", p.docs_dir, x.text.trim()));
+        s.push_str(&format!("\n   Jeśli wynik jest dobry, dopisz {}:\n", to));
+        let (head, pad, tail) = match (doc, &ex[..]) {
+            (Some(_), _) => ("```sowa\n", "     ", "     ```\n"),
+            (_, [one]) if one.chars().count() <= WIDE => ("example ", "", ""),
+            _ => ("example\n", "       ", ""),
+        };
+        s.push_str(&format!("     {}", head));
+        ex.iter().for_each(|l| s.push_str(&format!("{}{}\n", pad, l)));
+        s.push_str(tail);
+        s.push_str("   Jeśli nie, dopisz ten przykład z dobrym wynikiem i popraw kod w impl/.\n\n");
+    }
+    let left = a.questions.len() - shown;
+    if left > 0 {
+        s.push_str(&format!("Jeszcze {}. Zobaczysz je po odpowiedzi na te powyżej.\n", plural(left, "pytanie", "pytania", "pytań")));
+    }
+    let blind = a.survived.len() - covered;
+    s.push_str(&format!("mutacje wykryte przez testy: {} z {}", a.total - a.survived.len(), a.total));
+    if !a.survived.is_empty() {
+        s.push_str(&format!("; pytania obejmują {} z {} pozostałych", covered, a.survived.len()));
+    }
+    s.push('\n');
+    if blind > 0 {
+        s.push_str("Dla reszty nie mam prostego przykładu, który pokazuje różnicę. Listę daje sowa test --mutate.\n");
+    }
+    s
+}

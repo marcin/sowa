@@ -41,7 +41,7 @@ impl Ctl {
     #[cold] #[inline(never)] pub fn Fail(m: String) -> Ctl { Ctl(Box::new(Why::Fail(m))) }
     #[cold] #[inline(never)] pub fn Db(m: String) -> Ctl { Ctl(Box::new(Why::Db(m))) }
     // Wartość nie pasuje do typu: przy próbowaniu kolejnych typów to nie jest jeszcze błąd.
-    fn misfit(&self) -> bool { matches!(*self.0, Why::Type(_)) }
+    pub(crate) fn misfit(&self) -> bool { matches!(*self.0, Why::Type(_)) }
 }
 
 fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
@@ -875,7 +875,7 @@ fn round_dec(m: i128, places: i64) -> i128 {
     if m < 0 { -r } else { r }
 }
 
-fn dec_text(m: i128, min: usize, max: Option<i64>) -> String {
+pub(crate) fn dec_text(m: i128, min: usize, max: Option<i64>) -> String {
     let x = match max {
         Some(p) => round_dec(m, p),
         None => m,
@@ -1415,7 +1415,7 @@ fn known<'a>(n: &str, t: &'a OnceCell<T>) -> Result<&'a T, Ctl> {
         }
     }
 }
-fn vfields(n: &str) -> Option<Rc<Fields>> {
+pub(crate) fn vfields(n: &str) -> Option<Rc<Fields>> {
     VD.with(|m| m.borrow().get(n).cloned().flatten())
 }
 
@@ -5247,23 +5247,23 @@ pub fn check_is(a: V, d: &Ty, negd: bool, src: &str) -> Result<(), Ctl> {
 }
 
 // Ten sam generator co w runtime.js (mulberry32), więc property dostają te same przypadki.
-pub struct Rng(u32);
+pub struct Rng(pub(crate) u32);
 impl Rng {
-    fn f(&mut self) -> f64 {
+    pub(crate) fn f(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6d2b79f5);
         let mut t = self.0;
         t = (t ^ (t >> 15)).wrapping_mul(t | 1);
         t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
         (t ^ (t >> 14)) as f64 / 4294967296.0
     }
-    fn int(&mut self, lo: i64, hi: i64) -> i64 {
+    pub(crate) fn int(&mut self, lo: i64, hi: i64) -> i64 {
         lo + (self.f() * (hi - lo + 1) as f64).floor() as i64
     }
-    fn pick<'a, X>(&mut self, a: &'a [X]) -> &'a X {
+    pub(crate) fn pick<'a, X>(&mut self, a: &'a [X]) -> &'a X {
         &a[(self.f() * a.len() as f64).floor() as usize]
     }
 }
-fn hash(s: &str) -> u32 {
+pub(crate) fn hash(s: &str) -> u32 {
     let mut h: u32 = 2166136261;
     for c in s.chars() {
         h = (h ^ c as u32).wrapping_mul(16777619);
@@ -5390,7 +5390,7 @@ fn gen_re(re: &str, g: &mut Rng) -> String {
     out
 }
 
-fn resolve(d: &T) -> Result<T, Ctl> {
+pub(crate) fn resolve(d: &T) -> Result<T, Ctl> {
     let mut d = d.clone();
     for _ in 0..20 {
         let next = match &*d {
@@ -5622,7 +5622,7 @@ pub struct Test {
     pub run: &'static dyn Fn(&Res, &[V]) -> R,
 }
 
-fn explain(e: &Ctl) -> String {
+pub(crate) fn explain(e: &Ctl) -> String {
     match &*e.0 {
         Why::Fail(m) => m.clone(),
         Why::Ret(v) => format!("try: wynik to błąd {}", show(v)),
@@ -5687,6 +5687,11 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
         eprintln!("{}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
         std::process::exit(1);
     }
+}
+
+// Jak w testach: program niczego nie wypisuje i nie czyta z terminala.
+pub(crate) fn testing() {
+    TESTS.set(true);
 }
 
 pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {

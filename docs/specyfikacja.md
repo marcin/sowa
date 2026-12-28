@@ -140,7 +140,7 @@ Sam `example` to słaba specyfikacja: sprawdza jeden przypadek, a kod można do 
 Do tego `sowa check`:
 
 - **generuje dane z typów z warunkami**, np. dla `Percent`: 0, 1, 99, 100 i losowe, i sprawdza na nich `property` i warunki wyniku,
-- **sprawdza testy mutacjami**: zmienia kod w `impl/` (np. `-` na `+`, `<` na `<=`) i sprawdza, czy któryś test to wykrywa. Wynik, np. „mutacje wykryte 41 z 44”, człowiek widzi w `sowa review` zamiast kodu.
+- **sprawdza testy mutacjami**: zmienia kod w `impl/` (np. `-` na `+`, `<` na `<=`) i sprawdza, czy któryś test to wykrywa. Wynik, np. „mutacje wykryte 41 z 44”, człowiek widzi w `sowa review` zamiast kodu. Niewykryte mutacje `sowa ask` zamienia na [pytania do człowieka](zatwierdzanie.md#sowa-ask-pytania-o-luki).
 
 ## Czego to nie załatwi
 
