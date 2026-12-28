@@ -8,7 +8,7 @@ use crate::library;
 use crate::project::{MdFile, Project};
 use crate::runtime::own_name;
 use crate::toml::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub fn resource_names(p: &Project, section: &str) -> Vec<String> {
     p.toml.get(section).map(|es| es.iter().map(|e| e.key.clone()).collect()).unwrap_or_default()
@@ -25,12 +25,17 @@ struct Ck<'a> {
     lam: usize,
     // Funkcja listowa, w której lambdzie stoi wyrażenie, np. map.
     each: Option<&'static str>,
+    // Najbliższa lambda: ile zakresów stoi na zewnątrz i nazwa funkcji, która ją dostaje.
+    inside: Option<(usize, String)>,
     // Treść sprawdzanej funkcji i pola, po których był już w niej `match` (no_value).
     body: Option<&'a [Stmt]>,
     matched: Vec<String>,
-    // Przebieg money_literals: adresy literałów, które zmieniają typ. None przy zwykłym sprawdzaniu,
-    // bo wtedy kwota to już ExprKind::Dec, a reszta ExprKind::Float.
-    money: Option<HashSet<usize>>,
+    // Przebieg money_literals: literały, które zmieniają typ. None przy zwykłym sprawdzaniu, bo wtedy
+    // kwota to już ExprKind::Dec, a reszta ExprKind::Float.
+    money: Option<Literals>,
+    // W tym przebiegu: zmienne zaczęte od Int, do których trafia kwota albo Float, po adresie pierwszej
+    // wartości. Następny przebieg zna ich typ od początku.
+    grown: HashMap<usize, TypeExpr>,
     // Działania, które w tym przebiegu dostały już dany typ (want).
     wanted: HashSet<(usize, String)>,
     // Int obok Float w liście albo w słowniku: adres wyrażenia i błąd. Czeka do końca, bo typ miejsca
@@ -42,10 +47,32 @@ fn at_expr(e: &Expr) -> usize {
     &raw const *e as usize
 }
 
-// Które literały z kropką są kwotami: te, przy których Money wymaga typ (parametr, wynik, pole,
-// element listy, `as Money`) albo druga strona działania. Pozostałe są typu Float. Zbiór ma też
-// literały całkowite w miejscach na Float.
-pub fn money_literals(p: &Project) -> HashSet<usize> {
+// Literały, które zmieniają typ, po adresie wyrażenia.
+#[derive(Default)]
+pub struct Literals {
+    // Z kropką, w miejscach na Money. Pozostałe są typu Float.
+    pub money: HashSet<usize>,
+    // Całkowite, w miejscach na Float i na Money.
+    pub int_float: HashSet<usize>,
+    pub int_money: HashSet<usize>,
+}
+
+// Typ literału wynika z miejsca (parametr, wynik, pole, zmienna, element listy, `as Money`) albo z drugiej
+// strony działania. `var sum = 0`, do której trafia kwota, trzyma kwotę od początku. Widać to dopiero
+// dalej w kodzie, więc przebieg powtarza się, aż przestanie przybywać takich zmiennych.
+pub fn money_literals(p: &Project) -> Literals {
+    let mut grown = HashMap::new();
+    loop {
+        let before = grown.len();
+        let (found, now) = literals_pass(p, grown);
+        if now.len() == before {
+            return found;
+        }
+        grown = now;
+    }
+}
+
+fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, HashMap<usize, TypeExpr>) {
     let env = Env::of(p);
     let db_ty: &TypeExpr = Box::leak(Box::new(named("Db")));
     let mut ck = Ck {
@@ -56,9 +83,11 @@ pub fn money_literals(p: &Project) -> HashSet<usize> {
         warns: vec![],
         lam: 0,
         each: None,
+        inside: None,
         body: None,
         matched: vec![],
-        money: Some(HashSet::new()),
+        money: Some(Literals::default()),
+        grown,
         wanted: HashSet::new(),
         mixes: vec![],
     };
@@ -120,7 +149,7 @@ pub fn money_literals(p: &Project) -> HashSet<usize> {
             ck.block(b, &mut scope(&caps), f, &none);
         }
     }
-    ck.money.unwrap()
+    (ck.money.unwrap(), ck.grown)
 }
 
 pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
@@ -139,9 +168,11 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
         warns: vec![],
         lam: 0,
         each: None,
+        inside: None,
         body: None,
         matched: vec![],
         money: None,
+        grown: HashMap::new(),
         wanted: HashSet::new(),
         mixes: vec![],
     };
@@ -192,6 +223,8 @@ struct Var {
     line: usize,
     // Typ z sygnatury (parametr) albo wywnioskowany z wartości; None, gdy nieznany.
     ty: Option<TypeExpr>,
+    // Dla var: adres pierwszej wartości i Int, który w niej stoi, np. n w `var x = n`.
+    init: Option<(usize, Option<String>)>,
 }
 
 struct Scopes {
@@ -206,6 +239,10 @@ impl Scopes {
     fn find(&mut self, n: &str) -> Option<&mut Var> {
         self.s.iter_mut().rev().flat_map(|s| s.iter_mut()).find(|v| v.name == n)
     }
+    // Czy nazwa stoi w którymś z n pierwszych zakresów.
+    fn within(&self, name: &str, n: usize) -> bool {
+        self.s.iter().take(n).flatten().any(|v| v.name == name)
+    }
     fn declare(&mut self, n: &str, is_var: bool, line: usize, ty: Option<TypeExpr>) {
         self.s.last_mut().unwrap().push(Var {
             name: n.to_string(),
@@ -213,6 +250,7 @@ impl Scopes {
             used: false,
             line,
             ty,
+            init: None,
         });
     }
     fn push(&mut self) {
@@ -709,17 +747,24 @@ impl<'a> Ck<'a> {
                 if let Some(t) = sc.find(name).and_then(|v| v.ty.clone()) {
                     self.want(expr, &t, sc);
                 }
-                let t = self.local_ty(expr, sc);
+                let mut t = self.local_ty(expr, sc);
                 if *is_var {
+                    if let Some(g) = self.grown.get(&at_expr(expr)).cloned() {
+                        self.want(expr, &g, sc);
+                        t = Some(g);
+                    }
                     if sc.find(name).is_some() {
                         self.err(&f.path, *line, format!("{} jest już zdefiniowane; nazwy się nie przesłaniają", name));
                     }
                     sc.declare(name, true, *line, t);
+                    let int = self.int_in(expr, sc).map(|x| x.to_string());
+                    sc.find(name).unwrap().init = Some((at_expr(expr), int));
                 } else {
                     match sc.find(name) {
                         Some(v) if v.is_var => {
                             v.used = true;
                             let old = v.ty.clone();
+                            self.lost(name, *line, sc, f);
                             self.reassign(name, old, t, expr, *line, sc, f);
                         }
                         Some(_) => self.err(&f.path, *line, format!("{} jest niezmienne, użyj var", name)),
@@ -808,6 +853,17 @@ impl<'a> Ck<'a> {
                 self.exhaustive(subjects, arms, *line, sc, f);
             }
         }
+    }
+
+    // Lambda dostaje kopię zmiennych z zewnątrz, więc przypisanie do nich ginie po jej wykonaniu.
+    fn lost(&mut self, name: &str, line: usize, sc: &Scopes, f: &SourceFile) {
+        let Some((_, of)) = self.inside.as_ref().filter(|(n, _)| sc.within(name, *n)) else { return };
+        let hint = match of.as_str() {
+            "map" | "filter" | "sort_by" | "group_by" => "napisz pętlę for",
+            "transaction" => "wartość z transakcji oddaje jej wynik, czyli `return`",
+            _ => "wartość z lambdy oddaje `return`",
+        };
+        self.err(&f.path, line, format!("{} jest spoza lambdy {}, więc przypisanie w niej ginie; {}", name, of, hint));
     }
 
     // for działa na liście. Słownik i bajty mają na to własne funkcje.
@@ -926,7 +982,7 @@ impl<'a> Ck<'a> {
         let (Some(a), Some(b)) = (self.base(&old, 0), self.base(&new, 0)) else { return };
         if self.blend(&old, &new) {
             // Zmienna z Int dzieliłaby dalej całkowicie.
-            let hint = self.to_float(e, sc);
+            let hint = self.to_real(&old, e, sc);
             self.err(
                 &f.path,
                 line,
@@ -946,6 +1002,15 @@ impl<'a> Ck<'a> {
             (None, _) => self.vague(&old) && !self.vague(&new),
         };
         if upgrade {
+            let init = sc.find(n).and_then(|v| v.init.clone());
+            if let Some((at, int)) = init.filter(|_| self.blend(&new, &old)) {
+                if self.money.is_some() {
+                    self.grown.insert(at, new.clone());
+                } else if let Some(int) = int {
+                    let m = format!("{} ma typ {}, a dostaje {}; zacznij od {}", n, self.shown(&old), self.shown(&new), self.convert(&new, &int));
+                    self.err(&f.path, line, m);
+                }
+            }
             if let Some(v) = sc.find(n) {
                 v.ty = Some(new);
             }
@@ -992,7 +1057,7 @@ impl<'a> Ck<'a> {
             .collect()
     }
 
-    // Liczby w typie, także głębiej w listach i słownikach: droga do nich, czy bywają Int i czy Float.
+    // Liczby w typie, także głębiej w listach i słownikach: droga do nich, czy bywają Int i czy Float albo Money.
     fn nums(&self, t: &TypeExpr) -> (String, bool, bool) {
         let (mut t, mut path) = (t.clone(), String::new());
         while path.len() < 20 {
@@ -1006,17 +1071,17 @@ impl<'a> Ck<'a> {
         }
         let ts = self.flat(&t);
         let has = |n: &str| ts.iter().any(|t| self.base(t, 0).as_deref() == Some(n));
-        (path, has("Int"), has("Float"))
+        (path, has("Int"), has("Float") || has("Money"))
     }
 
-    // Czy w miejscu, w którym typ float ma same Float, typ int ma same Int. Taka liczba zostaje Int,
-    // więc dalej dzieli całkowicie, choć typ obiecuje Float.
-    fn blend(&self, float: &TypeExpr, int: &TypeExpr) -> bool {
-        let (a, b) = (self.nums(float), self.nums(int));
+    // Czy w miejscu, w którym typ real ma same Float albo Money, typ int ma same Int. Taka liczba zostaje
+    // Int, więc dalej dzieli całkowicie, choć typ obiecuje ułamki.
+    fn blend(&self, real: &TypeExpr, int: &TypeExpr) -> bool {
+        let (a, b) = (self.nums(real), self.nums(int));
         a.0 == b.0 && (a.1, a.2) == (false, true) && (b.1, b.2) == (true, false)
     }
 
-    // Elementy listy albo strony `+`, w których Int stoi obok Float. W przebiegu money_literals literały
+    // Elementy listy albo strony `+`, w których Int stoi obok Float albo Money. W przebiegu money_literals literały
     // nie mają jeszcze typu.
     fn mix(&mut self, e: &Expr, what: &str, xs: &[&Expr], sc: &mut Scopes, f: &SourceFile) {
         if self.money.is_some() {
@@ -1024,18 +1089,31 @@ impl<'a> Ck<'a> {
         }
         let ts = self.types(xs.iter().copied(), sc);
         let pair = ts.iter().find_map(|(a, x)| ts.iter().find(|(b, _)| self.blend(b, a)).map(|(b, _)| (a, b, *x)));
-        if let Some((int, float, x)) = pair {
-            let m = format!("{} łączy {} i {}{}", what, self.shown(int), self.shown(float), self.to_float(x, sc));
+        if let Some((int, real, x)) = pair {
+            let m = format!("{} łączy {} i {}{}", what, self.shown(int), self.shown(real), self.to_real(real, x, sc));
             self.mixes.push((at_expr(e), Diag::new(&f.path, e.line, m)));
         }
     }
 
-    // Podpowiedź przy Int obok Float: e ma typ z Int. Gdy widać, która to liczba, jest w podpowiedzi.
-    fn to_float(&self, e: &Expr, sc: &mut Scopes) -> String {
+    // Podpowiedź przy Int w miejscu na typ real: e ma typ z Int. Gdy widać, która to liczba, jest w podpowiedzi.
+    fn to_real(&self, real: &TypeExpr, e: &Expr, sc: &mut Scopes) -> String {
         match self.int_in(e, sc) {
-            Some(x) => format!("; napisz to_float({})", x),
-            None => "; Int zamienia to_float(n), a stałą zapisuje się z kropką, np. 3.0".to_string(),
+            Some(x) => format!("; napisz {}", self.convert(real, &x.to_string())),
+            None => format!("; Int zamienia {}, a stałą zapisuje się z kropką, np. 3.0", self.convert(real, "n")),
         }
+    }
+
+    fn convert(&self, real: &TypeExpr, int: &str) -> String {
+        if self.has_money(real) {
+            format!("to_money({}, 2)", int)
+        } else {
+            format!("to_float({})", int)
+        }
+    }
+
+    fn has_money(&self, t: &TypeExpr) -> bool {
+        let inner = self.elem(t).or_else(|| self.entry(t).map(|e| e.1));
+        inner.map_or_else(|| self.flat(t).iter().any(|t| self.base(t, 0).as_deref() == Some("Money")), |t| self.has_money(&t))
     }
 
     fn int_in<'e>(&self, e: &'e Expr, sc: &mut Scopes) -> Option<&'e Expr> {
@@ -1166,9 +1244,13 @@ impl<'a> Ck<'a> {
     fn ty(&self, e: &Expr, sc: &mut Scopes) -> Option<TypeExpr> {
         let n = |s: &str| Some(named(s));
         match &e.kind {
-            ExprKind::Int(_) => n(if self.money.as_ref().is_some_and(|m| m.contains(&at_expr(e))) { "Float" } else { "Int" }),
+            ExprKind::Int(_) => n(match &self.money {
+                Some(m) if m.int_float.contains(&at_expr(e)) => "Float",
+                Some(m) if m.int_money.contains(&at_expr(e)) => "Money",
+                _ => "Int",
+            }),
             ExprKind::Dec(_) => n(match &self.money {
-                Some(m) if !m.contains(&at_expr(e)) => "Float",
+                Some(m) if !m.money.contains(&at_expr(e)) => "Float",
                 _ => "Money",
             }),
             ExprKind::Float(_) => n("Float"),
@@ -1371,9 +1453,10 @@ impl<'a> Ck<'a> {
                 .collect()
         };
         match &e.kind {
-            ExprKind::Dec(_) if has("Money") && !has("Float") => _ = self.money.as_mut().map(|m| m.insert(at_expr(e))),
-            // `as Float or 1`, `x = 1` dla zmiennej Float: bez tego dalsze `/ 2` dzieliłoby całkowicie.
-            ExprKind::Int(_) if has("Float") && !has("Int") && !has("Money") => _ = self.money.as_mut().map(|m| m.insert(at_expr(e))),
+            ExprKind::Dec(_) if has("Money") && !has("Float") => _ = self.money.as_mut().map(|m| m.money.insert(at_expr(e))),
+            // `as Float or 1`, `x = 1` dla zmiennej Float albo Money: bez tego dalsze `/ 2` dzieliłoby całkowicie.
+            ExprKind::Int(_) if has("Float") && !has("Int") && !has("Money") => _ = self.money.as_mut().map(|m| m.int_float.insert(at_expr(e))),
+            ExprKind::Int(_) if has("Money") && !has("Int") && !has("Float") => _ = self.money.as_mut().map(|m| m.int_money.insert(at_expr(e))),
             ExprKind::Neg(x) => self.want(x, t, sc),
             ExprKind::Bin { op, l, r } if matches!(*op, "+" | "-" | "*" | "/") => {
                 // `to_float(x) * 0.5` w miejscu na Money to błąd typu, a nie kwota.
@@ -1707,7 +1790,7 @@ impl<'a> Ck<'a> {
                         // `as Float or n` daje Float, ale elementów listy ani słownika `or` nie zamienia.
                         let have = self.ty(v, sc).filter(|h| self.base(h, 0).as_deref() != Some("Int") && self.blend(ty, h));
                         if let Some(have) = have {
-                            let hint = self.to_float(v, sc);
+                            let hint = self.to_real(ty, v, sc);
                             self.err(&f.path, e.line, format!("po `or` stoi {}, a ma być {}{}", have, ty, hint));
                         }
                     }
@@ -1807,7 +1890,7 @@ impl<'a> Ck<'a> {
         }
         const NUM: &[&str] = &["Int", "Money", "Float"];
         let want: &[&[&str]] = match name {
-            "parse_float" | "to_bytes" => &[&["String"]],
+            "parse_float" | "parse_date" | "to_bytes" => &[&["String"]],
             "to_float" | "floor" | "abs" => &[NUM],
             "round" => &[NUM, &["Int"]],
             "to_money" => &[&["Int", "Float"], &["Int"]],
@@ -1866,7 +1949,8 @@ impl<'a> Ck<'a> {
         if let (None, Some(have)) = (&self.money, args.get(2).and_then(|a| self.ty(&a.value, sc))) {
             let int = self.blend(&v, &have);
             if int || guessed && self.blend(&have, &v) {
-                let hint = self.to_float(if int { &args[2].value } else { &args[0].value }, sc);
+                let (real, x) = if int { (&v, &args[2].value) } else { (&have, &args[0].value) };
+                let hint = self.to_real(real, x, sc);
                 let m = format!("{}: wartość słownika ma typ {}, a dostaje {}{}", name, self.shown(&v), self.shown(&have), hint);
                 self.mixes.push((at_expr(e), Diag::new(&f.path, line, m)));
             }
@@ -1891,11 +1975,13 @@ impl<'a> Ck<'a> {
         self.lam += 1;
         let each = ["map", "filter", "sort_by", "group_by"].into_iter().find(|n| *n == name);
         let outer = std::mem::replace(&mut self.each, each);
+        let outside = self.inside.replace((sc.s.len() - 1, name.to_string()));
         match body {
             LambdaBody::Expr(x) => self.expr(x, sc, f, d),
             LambdaBody::Block(b) => self.block(b, sc, f, d),
         }
         self.each = outer;
+        self.inside = outside;
         self.lam -= 1;
         sc.pop();
     }
@@ -2154,6 +2240,8 @@ fn never_as(have: &str, to: &str) -> Option<&'static str> {
         ("String", "Int") => "liczbę z napisu daje parse_int(s)",
         ("String", "Float") => "liczbę z napisu daje parse_float(s)",
         ("String", "Money") => "kwotę z napisu daje parse_money(s)",
+        ("String", "Date") => "datę z napisu daje parse_date(s)",
+        ("String", "DateTime") => "datę z godziną czyta się przez `as` na rekord z takim polem",
         ("String", "Bytes") => "bajty z napisu daje to_bytes(s)",
         ("Bytes", "String") => "napis z bajtów daje to_text(b)",
         ("Float", "Int") => "liczbę całkowitą daje floor(x)",

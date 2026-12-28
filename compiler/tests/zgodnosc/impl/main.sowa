@@ -286,12 +286,14 @@ fn walk_cells(text: String) -> List<String>
     i = after(cells, i)
   return out
 
-// Przypisanie w lambdzie zmienia tylko jej kopię.
+// Zmienna w lambdzie nie rusza tej na zewnątrz, z której wzięła wartość.
 fn outside(xs: List<Int>) -> String
   var last = "a"
+  last = last + ""
   ys = xs.map(x =>
-    last = "b"
-    return x + 1
+    var own = last
+    own = own + "b"
+    return x + len(own) - 1
   )
   return last + to_string(len(ys) * 2)
 

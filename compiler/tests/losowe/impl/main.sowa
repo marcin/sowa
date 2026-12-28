@@ -73,7 +73,7 @@ fn deep(n: Int) -> Deep
   for x in [0, 1, 2]
     if x < abs(n)
       rows = rows + [Row(id: x, w: x / 4.0, price: x, m: put(empty_map(), "żółw \"" + to_string(x) + "\"", 1 / (x + 1.0)))]
-      nested = put(nested, to_string(x), put(empty_map(), "\n", x))
+      nested = put(nested, to_string(x), put(empty_map(), "\n", to_money(x, 2)))
   return Deep(rows: rows, nested: nested, shapes: [Dot, Circle(r: n), Tagged(name: "ą", m: put(empty_map(), "", n))], p: 0.5)
 
 fn edges(a: Int, x: Float) -> List<String>

@@ -24,14 +24,15 @@ pub const BUILTIN_UNIONS: [(&str, &[&str]); 3] = [
 ];
 
 // Wbudowane warianty bez typu-unii (zwracają je operacje wbudowane).
-pub const BUILTIN_VARIANTS: [&str; 9] =
-    ["HttpError", "DbError", "NoRow", "NotANumber", "Sent", "NoKey", "NotText", "FileSaved", "NoValue"];
+pub const BUILTIN_VARIANTS: [&str; 10] =
+    ["HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "NoKey", "NotText", "FileSaved", "NoValue"];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
-pub const BUILTIN_FNS: [(&str, usize, bool); 50] = [
+pub const BUILTIN_FNS: [(&str, usize, bool); 51] = [
     ("segments", 1, false),
     ("parse_int", 1, false),
     ("parse_money", 1, false),
+    ("parse_date", 1, false),
     ("to_string", 1, false),
     ("to_json", 1, false),
     ("round", 2, false),
@@ -128,10 +129,11 @@ pub const CAP_TRY: [(&str, &str, &[&str]); 9] = [
 
 // Funkcje wbudowane, przed którymi może stać `try`: (funkcja, typ wyniku, błąd). Typ z get to typ
 // wartości słownika.
-pub const BUILTIN_TRY: [(&str, &str, &str); 5] = [
+pub const BUILTIN_TRY: [(&str, &str, &str); 6] = [
     ("parse_int", "Int", "NotANumber"),
     ("parse_money", "Money", "NotANumber"),
     ("parse_float", "Float", "NotANumber"),
+    ("parse_date", "Date", "NotADate"),
     ("to_text", "String", "NotText"),
     ("get", "", "NoKey"),
 ];

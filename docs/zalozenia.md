@@ -133,7 +133,7 @@ Najczęstszy przypadek, czyli stała, nie ma żadnego słowa kluczowego. `var` p
 
 ### Zamiana wartości: `as ... or`
 
-Zwykła wartość staje się typem z warunkiem przez `as`. Jeśli warunek nie jest spełniony, wykonuje się to, co stoi po `or`. Czyta się jak zdanie: „zamień na Percent albo zwróć InvalidDiscount”. `as` sprawdza wartość, ale jej nie przelicza: tekst na liczbę zamienia `parse_int`, a `text as Int` to błąd kompilacji. Wyjątkiem jest rekord, bo `body as Config` czyta tekst JSON albo dane formularza.
+Zwykła wartość staje się typem z warunkiem przez `as`. Jeśli warunek nie jest spełniony, wykonuje się to, co stoi po `or`. Czyta się jak zdanie: „zamień na Percent albo zwróć InvalidDiscount”. `as` sprawdza wartość, ale jej nie przelicza: tekst na liczbę zamienia `parse_int`, a na datę `parse_date`, więc `text as Int` i `text as Date` to błędy kompilacji. Wyjątkiem jest rekord, bo `body as Config` czyta tekst JSON albo dane formularza.
 
 ```
 pct = input as Percent or return InvalidDiscount
@@ -212,9 +212,10 @@ Reguły:
 
 - **`Money` i `Float` się nie mieszają.** `price * rate` z `rate: Float` to błąd kompilacji, bo `Float` zaokrągla i kwota mogłaby po cichu zgubić grosz. Zamienia się jawnie: `to_money(rate, 2)` podaje liczbę miejsc, a `to_float(price)` porzuca dokładność.
 - **`Int` pasuje tam, gdzie `Float` albo `Money`.** `price * 2` i `Stats(low: 10, …)` nie wymagają zamiany.
-- **Do zmiennej, listy i słownika z `Float` `Int` wchodzi tylko przez `to_float(n)`.** Pisze się `x = to_float(n)`, `[to_float(n), 0.5]`, `xs + [to_float(n)]` i `put(m, k, to_float(n))`. Inaczej liczba zostałaby `Int` i dzielenie jej przez `Int` ucinałoby ułamek, więc `sowa check` zgłasza błąd. Literał jest od razu `Float`: `[3, 0.5]` to `[3.0, 0.5]`. Lista, która ma trzymać oba typy, mówi to w typie: `List<Num>`, gdzie `type Num = Int | Float`.
+- **Do zmiennej, listy i słownika z `Float` albo `Money` `Int` wchodzi tylko przez `to_float(n)` albo `to_money(n, 2)`.** Pisze się `x = to_money(n, 2)`, `[to_float(n), 0.5]`, `xs + [to_float(n)]` i `put(m, k, to_money(n, 2))`. Inaczej liczba zostałaby `Int` i dzielenie jej przez `Int` ucinałoby ułamek, więc `sowa check` zgłasza błąd. Literał sam bierze typ z miejsca: `[3, 0.5]` to `[3.0, 0.5]`, a `x = 3` w zmiennej z `Money` to kwota 3,00. Dotyczy to też pierwszej wartości: `var sum = 0`, do której pętla dodaje kwoty, od początku trzyma `Money`, a `var x = n`, które potem dostaje kwotę, to błąd z podpowiedzią `zacznij od to_money(n, 2)`. Lista, która ma trzymać oba typy, mówi to w typie: `List<Num>`, gdzie `type Num = Int | Float`.
 - **Nie ma `NaN` ani nieskończoności.** Dzielenie przez zero i wynik poza zakresem to błąd programu, tak jak przy `Int`.
 - **`to_string` nie używa wykładnika** i daje najkrótszy zapis: `3.0` to `3`, a `0.1 + 0.2` w `Float` to `0.30000000000000004`. Do podanej liczby miejsc zaokrągla `round(x, 2)`, połówki od zera.
+- **Tekst na datę** zamienia `parse_date`. Przyjmuje `RRRR-MM-DD` i zwraca `Date | NotADate`, także dla dnia, którego nie ma w kalendarzu (`2023-02-29`).
 - **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`, więc `n = try parse_int(text)` przekazuje błąd wyżej (zob. [Błędy](#błędy)).
 
 ### Słowniki: `Map<K, V>`
@@ -586,7 +587,7 @@ type PaymentError = CardDeclined | NoFunds | Timeout
 fn charge(card: Card, amount: Price, bank: Http) -> Receipt | PaymentError
 ```
 
-- `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca. Działa tak samo przed funkcją z programu, metodą uprawnienia i funkcją wbudowaną: `parse_int`, `parse_float`, `parse_money`, `get` i `to_text`.
+- `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca. Działa tak samo przed funkcją z programu, metodą uprawnienia i funkcją wbudowaną: `parse_int`, `parse_float`, `parse_money`, `parse_date`, `get` i `to_text`.
 - `match` obsługuje błąd na miejscu. Kompilator pilnuje, żeby żaden przypadek nie został pominięty. Po dodaniu nowego wariantu każdy niepełny `match` przestaje się kompilować.
 
 ```
@@ -596,6 +597,8 @@ match charge(user.card, amount)
   NoFunds      => return Declined
   Timeout      => return retry_later()
 ```
+
+Lambda czyta zmienne z zewnątrz, ale nie może ich zmieniać: `sum = sum + x` w `xs.map(x => …)` to błąd kompilacji, bo lambda ma tylko kopię i przypisanie by zginęło. Sumuje się w pętli `for`, a z `db.transaction` wartość oddaje `return`.
 
 W lambdzie `map`, `filter`, `sort_by` i `group_by` `try` to błąd kompilacji, bo lambda nie może zakończyć funkcji. Pisze się wtedy pętlę:
 

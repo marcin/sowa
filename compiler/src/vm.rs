@@ -2509,6 +2509,7 @@ impl<'a> Vm<'a> {
             "segments" => Some(rt::b_segments),
             "parse_int" => Some(rt::b_parse_int),
             "parse_money" => Some(rt::b_parse_money),
+            "parse_date" => Some(rt::b_parse_date),
             "to_string" => Some(rt::b_to_string),
             "to_json" => Some(rt::b_to_json),
             "sum" => Some(rt::b_sum),

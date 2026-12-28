@@ -308,6 +308,17 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 - **`Int` obok `Float` tylko przez `to_float` (2026-12-27).** Po `xs = [n, 0.5]` z `n = 3` działanie `at(xs, 0) / k` z `k = 2` dawało 1 zamiast 1.5, bez ostrzeżenia. Teraz `[n, 0.5]` to błąd, a tak samo `xs + [n]`, `put(m, "a", n)` i `[n]` po `or`. Odrzucone:
   - zamiana `Int` na `Float` bez zapisu: w kodzie nie widać, gdzie liczba się zmienia, a łączenie list musiałoby przeglądać całą listę,
   - sam opis w dokumentacji: dzielenie nadal po cichu ucinałoby ułamek.
+- **Ta sama reguła dla `Money` i dla pierwszej wartości `var` (2026-12-29).** Po `var x = net` i `x = 3` wyrażenie `x / 2` dawało 1 zamiast 1,50, a `var x = n`, które dostawało kwotę tylko w jednej gałęzi `if`, w drugiej dzieliło całkowicie. Teraz literał jest tam kwotą, a `Int` z obliczeń to błąd z podpowiedzią `to_money(n, 2)`. Skutek uboczny: `var sum = 0`, do której pętla dodaje kwoty, trzyma `Money` od początku, więc suma pustej listy to `0.00`, a nie `0`. Odrzucone:
+  - błąd także dla `var sum = 0`: najczęstszy zapis sumy wymagałby `0.00`, choć z kodu i tak widać, że to kwota,
+  - zamiana `Int` na `Money` bez zapisu: z tego samego powodu co przy `Float`,
+  - osobna reguła dla kwot: dwie reguły dla liczb to więcej do zapamiętania.
+- **Przypisanie w lambdzie do `var` spoza niej to błąd (2026-12-29).** `xs.map(x => …)` z `sum = sum + x` w środku zostawiało na zewnątrz `sum` równe 0. Dotyczy każdej lambdy, także w `db.transaction`. Odrzucone:
+  - zmiana zmiennej na zewnątrz, jak w JavaScripcie: `map` mógłby wtedy zmieniać wszystko dookoła, a w `web.serve` dwa żądania zmieniałyby tę samą zmienną naraz,
+  - uwaga zamiast błędu: program z takim przypisaniem zawsze liczy co innego, niż widać w kodzie.
+- **`parse_date(text) -> Date | NotADate` (2026-12-29).** `text as Date or …` zawsze dawało wartość po `or`, nawet dla `"2001-02-03"`. Teraz to błąd, tak jak `text as Int`. Odrzucone:
+  - `as Date`, które czyta tekst: `as` sprawdza wartość, a nie ją przelicza,
+  - wynik `NotANumber`: data to nie liczba, a nazwa błędu ma mówić, co się nie udało,
+  - inne formaty (`3.02.2001`): kolejność dnia i miesiąca zależy od kraju.
 - **`try` przed funkcjami wbudowanymi (2026-12-27).** `n = try parse_int(text)` działa tak samo jak przed funkcją z programu, więc znika wyjątek do zapamiętania. Odrzucone:
   - `try` tylko przed funkcjami z programu i metodami uprawnień: w zamian trzeba pisać `parse_int(text) as Int or return NotANumber` i powtarzać nazwę błędu,
   - `try` w lambdzie `map`, `filter`, `sort_by` i `group_by`: lambda nie może zakończyć funkcji, więc `ts.map(t => try parse_int(t))` dawało listę z błędem w środku, `[1, NotANumber]`. Teraz to błąd kompilacji z podpowiedzią, żeby napisać pętlę `for`. W `db.transaction(tx => …)` `try` zostaje, bo kończy transakcję, a jej wynik to ten błąd.
@@ -491,9 +502,7 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 - **Weryfikacja:** co sprawdzać statycznie (solver, np. Z3), a co w runtime? Jak daleko idzie wnioskowanie po `if` (czy `if input >= 0 && input <= 100` wystarczy do `Percent(input)`)?
 - **`α` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(α.items: List(len(α) > 0))`? Który `α` jest który?
 - **Liczby:**
-  - ile miejsc ma dzielenie i kiedy zaokrągla się `total * pct / 100`? Dziś `/` na `Money` liczy z 20 miejscami, a zaokrągla dopiero `round`,
-  - `var x = n` z `n: Int`, a potem `x = 0.5` tylko w jednej gałęzi `if`: w drugiej `x` zostaje `Int` i `x / k` z `k: Int` dzieli całkowicie. Tak samo `var x = 3` i `var xs = [3]`. Zwykły błąd objąłby też nieszkodliwe `var sum = 0`. Propozycja: literał przy `var` sam staje się `Float`, gdy zmienna dostaje potem `Float`, a przy `var x = n` jest błąd i trzeba napisać `to_float(n)`,
-  - `Int` w zmiennej, liście i słowniku z `Money` zostaje `Int`, więc po `var x = net` i `x = 3` wyrażenie `x / 2` daje 1. Tak samo `var s = n`, do której pętla po pustej liście nic nie dodała. Dziś trzeba zacząć od `0.00` albo `to_money(n, 2)`. Propozycja: `x = n` ma być błędem, tak jak przy `Float`, albo ma zamieniać `Int` na `Money`. Zmienia to wyniki istniejących programów, więc decyduje człowiek.
+  - ile miejsc ma dzielenie i kiedy zaokrągla się `total * pct / 100`? Dziś `/` na `Money` liczy z 20 miejscami, a zaokrągla dopiero `round`.
 - **Duże pliki binarne:** `files.read_bytes` wczytuje całość. Czy potrzebna jest pętla po kawałkach, jak `lines` dla tekstu?
 - **Uprawnienia w długich łańcuchach wywołań:** czy przekazywanie `db` przez kilka warstw nie zaśmieci sygnatur na tyle, że agent zacznie dawać `Db` wszędzie „na zapas”? Może ostrzeżenie o nieużywanym uprawnieniu.
 - **Warunki wyniku sprawdzane w runtime:** czy niespełniony warunek na produkcji ma przerywać program, czy tylko logować?
@@ -527,6 +536,5 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
   - `terminal.exit(code)`: czy kod wyjścia ma raczej wynikać z wyniku `main`?
   - wbudowane `at`, `join`, `split`, `chars`, `char`: nazwy i czy `at` poza listą to błąd programu, czy `Option`?
   - pauza (`clock.sleep(ms)`?), żeby tempo animacji ustawiać w Sowie.
-- **Przypisanie w lambdzie do `var` spoza niej** zmienia dziś tylko kopię w lambdzie, a zmienna na zewnątrz zostaje bez zmian. Z kodu tego nie widać. Propozycja: błąd w `sowa check`.
 - **Komentarze:** `//` czy `--`? (Nie `#`.)
 - **Rozszerzenie plików:** `.sowa`.

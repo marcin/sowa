@@ -169,7 +169,8 @@ fn miejsca(i: Int, r: R) -> R
   b = ulamek(i)
   c = r with m: i, f: i
   var d = a
-  d = i
+  d = to_money(i, 2)
+  d = 2
   var e = b
   e = 2
   return R(m: i, f: i)
@@ -1456,6 +1457,83 @@ fn b(files: Files) -> FileError
   for line in try files.lines("a")
     if line == "x"
       return
+"#,
+    );
+}
+
+// Trzy miejsca, w których program po cichu liczył co innego, niż widać w kodzie.
+#[test]
+fn ciche_bledy() {
+    check(
+        "ciche",
+        r#"fn a(net: Money, n: Int) -> Money
+  var x = net
+  x = n // błąd: x ma typ Money, a dostaje Int; napisz to_money(n, 2)
+  return x / 2
+
+fn b(net: Money, n: Int) -> Money
+  var x = n
+  x = net // błąd: zacznij od to_money(n, 2)
+  return x / 2
+
+fn c(net: Money, n: Int) -> List<Money>
+  return [net, n] // błąd: lista łączy Int i Money; napisz to_money(n, 2)
+
+fn d(xs: List<Money>, n: Int) -> List<Money>
+  return xs + [n] // błąd: + łączy List<Int> i List<Money>; napisz to_money(n, 2)
+
+fn e(m: Map<String, Money>, n: Int) -> Map<String, Money>
+  return put(m, "a", n) // błąd: put: wartość słownika ma typ Money, a dostaje Int; napisz to_money(n, 2)
+
+fn f(f: Float, n: Int) -> Float
+  var x = n
+  x = f // błąd: zacznij od to_float(n)
+  return x / 2
+
+fn g(xs: List<Int>) -> Int
+  var sum = 0
+  xs.map(x =>
+    sum = sum + x // błąd: sum jest spoza lambdy map & napisz pętlę for
+    return x
+  )
+  return sum
+
+fn h(t: String, dd: Date) -> Date
+  return t as Date or dd // błąd: datę z napisu daje parse_date(s)
+
+fn i(t: String, dd: DateTime) -> DateTime
+  return t as DateTime or dd // błąd: String nigdy nie jest DateTime
+
+fn j(d: Date) -> Date
+  return parse_date(d) as Date or d // błąd: parse_date bierze String
+
+fn k(t: String) -> Date
+  return parse_date(t) // błąd: obsłuż NotADate
+
+fn l(xs: List<Money>) -> Money
+  var x = len(xs)
+  for m in xs
+    x = x + m // błąd: zacznij od to_money(len(xs), 2)
+  return x
+
+fn m(db: Db) -> Int | DbError
+  var n = 0
+  r = db.transaction(tx =>
+    n = 5 // błąd: n jest spoza lambdy transaction & `return`
+    return 1
+  )
+  return n + (r as Int or 0)
+
+fn o(xs: List<List<Int>>) -> List<List<Int>>
+  return xs.map(x =>
+    var n = 0
+    ys = x.map(y =>
+      n = y // błąd: n jest spoza lambdy map
+      return y
+    )
+    n = 1
+    return ys + [n]
+  )
 "#,
     );
 }
