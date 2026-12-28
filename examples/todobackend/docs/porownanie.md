@@ -8,7 +8,7 @@ W skrócie:
 - **W pracy Sowa jest szybsza.** Wynik testów jest po 0,007 s od zmiany, a w Bloodzie po 4,9 s, choć nie są to te same testy (niżej). Gotowy program powstaje w 0,20 s, a w Bloodzie w 1,6 s.
 - **Odczyt jest szybszy w Sowie**, od 1,1 do 1,9 raza. Samą stronę i nowe połączenia oba serwery obsługują tak samo szybko.
 - **W zapisie raz szybsza jest Sowa, raz Blood.** Zmiana zadania (`PATCH /todos/1`) jest zawsze szybsza w Sowie, od 1,2 do 2,5 raza. Dodawanie jest w Sowie 2 razy szybsze tylko dlatego, że SQLite z macOS lżej zapisuje na dysk. Gdy oba programy zapisują tak samo, szybciej dodaje Blood.
-- **Blood jest lepszy** na bardzo długiej liście (odhaczenie jednego z 1000 zadań trwa w nim o połowę krócej) i w komunikatach o błędnym JSON-ie.
+- **Blood jest lepszy** na bardzo długiej liście (odhaczenie jednego z 1000 zadań trwa w nim prawie o połowę krócej) i w komunikatach o błędnym JSON-ie.
 
 ## Co porównano
 
@@ -123,7 +123,7 @@ Przed tym przykładem serwer w Sowie umiał tylko strony HTML, a z bazy nie dał
 
 ## Słaby punkt
 
-- **Baza w Sowie podaje jedną wartość albo wszystkie.** Filtr, liczenie i sortowanie robi program, więc czas rośnie z liczbą zadań. Odhaczenie jednego z 1000 zadań trwa 0,18 ms, a w Bloodzie 0,09 ms.
+- **Baza w Sowie podaje jedną wartość albo wszystkie.** Filtr, liczenie i sortowanie robi program, więc czas rośnie z liczbą zadań. Odhaczenie jednego z 1000 zadań trwa 0,18 ms, a w Bloodzie 0,11 ms (z lżejszym zapisem 0,09 ms).
 - **Komunikat o błędnym JSON-ie nie wskazuje pola.** `body as NewTodo or …` mówi tylko, że treść nie pasuje do typu.
 - **JavaScriptu strony nie sprawdza żaden test** i nie ograniczają go uprawnienia.
 - **Pomiary są tylko z macOS.** Na Linuksie SQLite z systemu zwykle czeka na dysk po każdej zmianie. Zapis w Sowie będzie tam wolniejszy, ale zanik zasilania nie zabierze potwierdzonych zmian.
