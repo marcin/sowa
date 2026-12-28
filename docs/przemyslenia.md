@@ -254,6 +254,11 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - w bmd zdarzenia całego dokumentu w jednym rekordzie stanu: `sowa run` i `--bun` kopiowały wtedy całą listę przy każdej linii,
   - biblioteka standardowa Rusta w małych programach na macOS: dodaje ok. 300 KB i osobny wątek na duży stos. Zastępuje ją [ministd.rs](../compiler/src/ministd.rs), 480 linii. Na Linuksie i w programach z `Server` albo `Files` zostaje zwykła,
   - szukanie znaku po 16 bajtów także na x86: nie było na czym tego zmierzyć, więc działa tam pętla po jednym bajcie.
+- **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
+  - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
+  - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,
+  - zapisanie strony od nowa w Sowie: zgodność z oryginałem sprawdza się najłatwiej na tym samym pliku HTML,
+  - tabela `WITHOUT ROWID` w SQLite: krótkie zadania dodaje się wtedy o 12% szybciej, ale przy rekordach po 1,5 KB dodawanie jest wolniejsze o ok. 33%, a zmiana o 22%.
 - **`Float` obok `Money` (2026-12-26).** Wcześniej `0.5` miało typ `Money`, więc średnia temperatur liczyła się jak kwota. Teraz liczba z kropką bierze typ z miejsca, a bez niego jest `Float`, bo taki jest w innych językach. `Money` i `Float` łączy się tylko przez `to_money(x, miejsca)` i `to_float(x)`. Odrzucone:
   - `Money` jako typ domyślny z osobnym zapisem dla `Float`: programy bez kwot (pomiary, grafika, statystyka) miałyby na każdym kroku nie ten typ,
   - automatyczna zamiana `Money` na `Float` w działaniach: kwota gubi grosze po cichu, a w sygnaturze tego nie widać,
@@ -323,7 +328,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - osobne uprawnienie `DbDelete`: `save` też nadpisuje bezpowrotnie, więc podział obiecywałby ochronę, której nie ma,
   - wynik `Deleted | NoRow`: `save` wyniku nie ma, a o tym, czy było co usunąć, mówi wcześniejszy `get`,
   - `delete_all(kolekcja)`: potrzebne rzadko, a pętla po `all` w transakcji to cztery linie,
-  - tabela `WITHOUT ROWID` w SQLite: przy rekordach po 100 B odczyt wszystkich jest szybszy o 13%, ale przy 1 KB trzy razy wolniejszy, a plik trzy razy większy. W działającym serwerze ([todobackend](../examples/todobackend/)) krótkie zadania dodaje się wtedy o 12% szybciej, ale przy rekordach po 1,5 KB dodawanie jest wolniejsze o ok. 33%, a zmiana o 22%.
+  - tabela `WITHOUT ROWID` w SQLite: przy rekordach po 100 B odczyt wszystkich jest szybszy o 13%, ale przy 1 KB trzy razy wolniejszy, a plik trzy razy większy.
 - **Rodzaj treści z typu `body` (2026-12-28).** `Html` wychodzi jako `text/html`, `String` jako `text/plain`, a reszta jako JSON. Wcześniej każda treść była HTML-em, więc skrypt wpisany przez użytkownika i odesłany w `String` działał w przeglądarce. Odrzucone:
   - pole `content_type` w odpowiedzi: jeszcze jedna rzecz do pomylenia przez agenta i do sprawdzenia przez człowieka,
   - `Bytes` w `body`: z samych bajtów nie wynika rodzaj pliku. Dziś to błąd kompilacji.
@@ -341,10 +346,6 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 - **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a serwer używa jednego rdzenia. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
-- **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
-  - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
-  - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,
-  - zapisanie strony od nowa w Sowie: zgodność z oryginałem sprawdza się najłatwiej na tym samym pliku HTML.
 
 ## Jak to robią inni
 
