@@ -5,7 +5,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wspolne::*;
 
 const TOML: &str = r#"[project]
@@ -372,6 +372,21 @@ fn odpowiedzi() {
         let css = srv.ask("GET /css/a.css", "").body;
         assert_eq!(css, if name == "sowa run" { "nowe" } else { "b { color: red }\n" }, "{}", name);
         std::fs::write(dir.join("impl/public/css/a.css"), "b { color: red }\n").unwrap();
+        // Gdy nic się nie dzieje, wiersz wychodzi po ok. 1 ms, a nie dopiero po 20 ms, jak pod ciągłym obciążeniem.
+        // Zajęty komputer może czasem nie zdążyć, więc liczy się najkrótszy czas z 30 prób.
+        let seen = || srv.log.lock().unwrap().matches("GET /text → 200").count();
+        let quickest = (0..30).map(|_| {
+            let n = seen();
+            assert_eq!(srv.ask("GET /text", "").code, 200, "{}", name);
+            let t = Instant::now();
+            while seen() == n {
+                assert!(t.elapsed() < Duration::from_secs(20), "{}: brak wiersza w logu", name);
+                std::thread::sleep(Duration::from_micros(200));
+            }
+            t.elapsed()
+        });
+        let quickest = quickest.min().unwrap();
+        assert!(quickest < Duration::from_millis(10), "{}: {:?}", name, quickest);
     }
     assert_eq!(raw[0], raw[1]);
     std::fs::remove_dir_all(dir).unwrap();
@@ -509,7 +524,7 @@ fn niepoprawne_zadania() {
         idle.send(request("GET /text", "") + "\r\n");
         assert_eq!(idle.answer("").code, 200, "{}", name);
         stuck.send("GET / HTTP/1.1\r\nHost:");
-        let t = std::time::Instant::now();
+        let t = Instant::now();
         assert!(stuck.closed(), "{}", name);
         assert!((4..12).contains(&t.elapsed().as_secs()), "{}: {:?}", name, t.elapsed());
         idle.send(request("GET /text", ""));
@@ -542,14 +557,12 @@ fn listens(port: u16) -> bool {
 #[test]
 fn zabite_polecenie() {
     let dir = project_for("zabite");
-    let mut logs = vec![];
     for args in [&["run"][..], &["run", "--release"], &["run", "--watch"], &["run", "--release", "--watch"]] {
         for sig in ["-TERM", "-INT", "-HUP"] {
             let mut c = Command::new(env!("CARGO_BIN_EXE_sowa"));
             c.args(args).arg(&dir);
             let mut s = Server::start(c);
             assert_eq!(s.ask("GET /text", "").code, 200, "{:?}", args);
-            logs.push(s.log.clone());
             kill(sig, &s.p);
             let mut end = None;
             wait_for(&format!("{:?} {}: koniec", args, sig), || {
@@ -561,10 +574,6 @@ fn zabite_polecenie() {
             wait_for(&format!("{:?} {}: port", args, sig), || !listens(s.port));
         }
     }
-    // Log wychodzi z bufora po 1 ms ciszy, a samo uruchomienie `kill` trwa dłużej. Zajęty komputer może
-    // czasem nie zdążyć, więc wystarczy jeden serwer z dwunastu.
-    let logged = |l: &Arc<Mutex<String>>| l.lock().unwrap().contains("GET /text → 200");
-    wait_for("żądanie w logu zabitego serwera", || logs.iter().any(logged));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
