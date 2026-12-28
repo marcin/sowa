@@ -1,0 +1,32 @@
+desc Polecenia: z tekstu CSV robią tekst wyniku.
+why zalozenia.md#polecenia
+
+fn answer(command: Command, text: String, headers: Bool, dialect: Dialect) -> String | Failure
+  desc Wynik polecenia. Przy błędzie nie ma żadnego wyniku, nawet z wierszy przed błędem.
+  doc zalozenia.md#polecenia
+
+  example answer(Count, "a,b\n1,2\n3,4\n", true, comma()) == "2\t2\n"
+  example answer(Headers, "a,\"b,c\"\n", true, comma()) == "1\ta\n2\tb,c\n"
+  example answer(Count, "a\n\"x", true, comma()) == Failed(message: "unclosed quote at line 2, byte 3")
+
+fn select_columns(table: Table, columns: List<Int(α >= 0)>, dialect: Dialect) -> String
+  desc Same wybrane kolumny każdego wiersza. Brakująca komórka jest pusta.
+
+  example select_columns(read_table("a,b\n1,2\n3\n", comma()), [1, 0], comma()) == "b,a\n2,1\n,3\n"
+  example select_columns(read_table("a,b\n1\n", comma()), [1], comma()) == "b\n\"\"\n"
+
+fn passes(text: String, operator: Operator, wanted: String) -> Bool
+  desc
+    Czy komórka spełnia warunek. Większe i mniejsze porównuje liczby, gdy wanted jest liczbą,
+    a tekst, gdy nie jest. Komórka bez liczby nie jest wtedy ani większa, ani mniejsza.
+
+  example passes("10", Greater, "9")
+  example not passes("x", Greater, "9")
+  example passes("b", Greater, "a")
+
+fn stats_line(numbers: List<Float>) -> String
+  desc Liczba wartości, suma, najmniejsza, największa, średnia i odchylenie standardowe całej populacji.
+  doc zalozenia.md#statystyki
+
+  example stats_line([2.0, 4.0]) == "2,6.0,2.0,4.0,3.0,1.0"
+  example stats_line([]) == "0,0,,,,"

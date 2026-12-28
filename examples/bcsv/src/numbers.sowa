@@ -1,0 +1,29 @@
+desc Liczby w komórkach: odczyt, porównanie i zapis.
+why zalozenia.md#liczby
+
+fn read_number(text: String) -> Float | NotANumber
+  desc Liczba, także `+5`, `.5`, `5.` i `1e3`. Spacje, `inf` i `nan` to już nie liczba.
+
+  example read_number("-.5e1") == -5.0
+  example read_number(" 5") == NotANumber
+
+type Order = Before | Same | After
+
+fn number_order(a: String, b: String) -> Order | NotANumber
+  desc Gdzie na osi leży a względem b. Liczby całkowite porównuje dokładnie, także te ponad 2⁵³.
+
+  example number_order("9", "10.0") == Before
+  example number_order("9007199254740993", "9007199254740992") == After
+  example number_order("x", "1") == NotANumber
+
+fn number_text(x: Float) -> String
+  desc Najkrótszy zapis, zawsze z kropką albo z wykładnikiem. Wykładnik jest od 1e16 w górę i poniżej 0.0001.
+
+  example number_text(3.0) == "3.0"
+  example number_text(12500000000000000000.0) == "1.25e19"
+  example number_text(-0.00001) == "-1e-5"
+
+fn drop_zeros(text: String) -> String
+  desc Tekst bez zer na początku.
+
+  example drop_zeros("0070") == "70"

@@ -1,0 +1,21 @@
+desc Wybór kolumn po numerze albo po nazwie.
+why zalozenia.md#kolumny
+
+fn find_column(selector: String, names: List<String>, headers: Bool) -> Int(α >= 0 && α < len(names)) | Failure
+  desc Miejsce kolumny, od 0. Same cyfry to numer od 1, a reszta to nazwa. Bez nagłówka zostają numery.
+
+  example find_column("2", ["a", "b"], true) == 1
+  example find_column("b", ["a", "b"], true) == 1
+  example find_column("3", ["a", "b"], true) == Failed(message: "column index 3 out of range (1..=2)")
+
+fn find_columns(list: String, names: List<String>, headers: Bool) -> List<Int(α >= 0)> | Failure
+  desc Kolumny z listy po przecinku, w podanej kolejności. Nazwa w cudzysłowie to zawsze nazwa, nawet z samych cyfr.
+
+  example find_columns("b,1", ["a", "b"], true) == [1, 0]
+  example find_columns("\"x,y\",\"1\"", ["1", "x,y"], true) == [1, 0]
+  example find_columns("a,,b", ["a", "b"], true) == Failed(message: "empty column name in selector 'a,,b'")
+
+fn on_one_line(text: String) -> String
+  desc Tekst z tabulatorami i końcami linii zapisanymi jako `\t`, `\n` i `\r`, a `\` jako `\\`.
+
+  example on_one_line("a\tb\\") == "a\\tb\\\\"

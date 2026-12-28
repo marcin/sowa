@@ -1,0 +1,9 @@
+# Pięć poleceń bcsv z Blooda (https://github.com/anomalyco/blood, apps/bcsv i pkg/csv) przepisanych na Sowę.
+[project]
+name = "bcsv"
+
+[resources]
+files = { type = "Files", dir = "." }
+
+[resources.test]
+files = { type = "Files", dir = "memory" }
