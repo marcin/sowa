@@ -12,6 +12,7 @@
 #![allow(unused, unsafe_op_in_unsafe_fn, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{c_char, c_int, c_long, c_uchar, CStr, CString};
 use std::fmt::Write as _;
@@ -1097,13 +1098,12 @@ fn js_quote(s: &str) -> String {
 // Tekst w cudzysłowie, jak w JSON-ie. Odcinki między znakami, które trzeba zamienić, kopiuje w całości.
 fn quote_into(o: &mut String, s: &str) {
     o.push('"');
-    let mut from = 0;
-    for (i, b) in s.bytes().enumerate() {
-        if b >= b' ' && b != b'"' && b != b'\\' {
-            continue;
-        }
-        o.push_str(&s[from..i]);
-        from = i + 1;
+    let mut rest = s;
+    loop {
+        let n = plain(rest.as_bytes());
+        o.push_str(&rest[..n]);
+        let Some(&b) = rest.as_bytes().get(n) else { break };
+        rest = &rest[n + 1..];
         match b {
             b'"' => o.push_str("\\\""),
             b'\\' => o.push_str("\\\\"),
@@ -1117,8 +1117,24 @@ fn quote_into(o: &mut String, s: &str) {
             }
         }
     }
-    o.push_str(&s[from..]);
     o.push('"');
+}
+// Ile bajtów na początku znaczy w JSON-ie to samo co poza nim: aż do cudzysłowu, ukośnika \ albo znaku
+// sterującego. Sprawdza po 8 bajtów naraz.
+fn plain(b: &[u8]) -> usize {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let mut i = 0;
+    while let Some(w) = b.get(i..i + 8) {
+        let w = u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
+        let (quote, slash) = (w ^ (ONES * b'"' as u64), w ^ (ONES * b'\\' as u64));
+        // Odejmowanie zapala najwyższy bit bajtu mniejszego od odjemnika. Pierwszy zapalony jest zawsze prawdziwy.
+        let hit = (w.wrapping_sub(ONES * 0x20) | quote.wrapping_sub(ONES) | slash.wrapping_sub(ONES)) & !w & (ONES << 7);
+        if hit != 0 {
+            return i + hit.trailing_zeros() as usize / 8;
+        }
+        i += 8;
+    }
+    i + b[i..].iter().position(|&c| c < 0x20 || c == b'"' || c == b'\\').unwrap_or(b.len() - i)
 }
 
 // Nazwa typu, wariantu albo funkcji bez nazwy biblioteki: `Pln` dla `slownie.Pln`.
@@ -1782,8 +1798,8 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
 }
 fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
     let st = t.trim_start();
-    let data = if st.starts_with('{') || st.starts_with('[') { jparse(t)? } else { form_parse(t)? };
-    let x = from_json(r, &data, true)?;
+    let json = st.starts_with('{') || st.starts_with('[');
+    let x = if json { from_text(r, t, JSON_DEPTH)? } else { from_json(r, &form_parse(t)?, true)? };
     conform_s(d, x, "")
 }
 pub fn as_strict(d: &Ty, v: V, src: &str) -> R {
@@ -2031,9 +2047,7 @@ pub fn json(x: &V) -> Result<String, Ctl> {
 fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
     match x {
         V::Str(s) => quote_into(o, s),
-        V::Int(n) => {
-            let _ = write!(o, "{}", n);
-        }
+        V::Int(n) => push_int(o, *n),
         V::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
         V::Dec(m) => o.push_str(&dec_text(*m, 2, None)),
         V::Float(x) => o.push_str(&float_text(*x)),
@@ -2092,8 +2106,10 @@ fn json_fields(o: &mut String, fields: &[(&'static str, V)], mut first: bool) ->
             o.push(',');
         }
         first = false;
-        quote_into(o, k);
-        o.push(':');
+        // W nazwie pola nie ma znaków, które trzeba zamienić.
+        o.push('"');
+        o.push_str(k);
+        o.push_str("\":");
         json_into(o, v)?;
     }
     Ok(())
@@ -2115,191 +2131,402 @@ fn last_keys(kv: Vec<(String, J)>) -> Vec<(String, J)> {
     kv.into_iter().zip(keep).filter(|x| x.1).map(|x| x.0).collect()
 }
 
+// Czytanie JSON-a: `val` daje J, a `quick` od razu wartość podanego typu.
+pub struct Pz<'a> {
+    b: &'a [u8],
+    s: &'a str,
+    i: usize,
+    // Najwięcej poziomów zagnieżdżenia.
+    max: usize,
+}
+// Tyle poziomów może mieć tekst spoza programu. Każdy zajmuje miejsce na stosie, więc bez granicy megabajt
+// samych nawiasów zająłby setki megabajtów pamięci.
+const JSON_DEPTH: usize = 1000;
+
 pub fn jparse(s: &str) -> Result<J, Ctl> {
-    struct Pz<'a> {
-        b: &'a [u8],
-        s: &'a str,
-        i: usize,
+    Pz::new(s, JSON_DEPTH).all()
+}
+
+// Dlaczego `quick` nie dał wartości.
+pub enum No {
+    // Dane na pewno nie są tego typu, więc unia próbuje następnego.
+    Misfit,
+    // Nie wiadomo: rozstrzyga from_json.
+    Unsure,
+}
+impl From<Ctl> for No {
+    fn from(_: Ctl) -> No {
+        No::Unsure
     }
-    impl Pz<'_> {
-        fn bad<X>(&self) -> Result<X, Ctl> {
-            terr(format!("niepoprawny JSON na pozycji {}", self.i))
-        }
-        fn ws(&mut self) {
-            while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\r' | b'\n') {
-                self.i += 1;
-            }
-        }
-        fn val(&mut self) -> Result<J, Ctl> {
-            self.ws();
-            match self.b.get(self.i) {
-                Some(b'{') => {
-                    self.i += 1;
-                    let mut kv: Vec<(String, J)> = vec![];
-                    self.ws();
-                    if self.b.get(self.i) == Some(&b'}') {
-                        self.i += 1;
-                        return Ok(J::Obj(kv));
-                    }
-                    loop {
-                        self.ws();
-                        if self.b.get(self.i) != Some(&b'"') {
-                            return self.bad();
-                        }
-                        let k = self.str()?;
-                        self.ws();
-                        if self.b.get(self.i) != Some(&b':') {
-                            return self.bad();
-                        }
-                        self.i += 1;
-                        let v = self.val()?;
-                        kv.push((k, v));
-                        self.ws();
-                        match self.b.get(self.i) {
-                            Some(b',') => self.i += 1,
-                            Some(b'}') => {
-                                self.i += 1;
-                                return Ok(J::Obj(last_keys(kv)));
-                            }
-                            _ => return self.bad(),
-                        }
-                    }
-                }
-                Some(b'[') => {
-                    self.i += 1;
-                    let mut a = vec![];
-                    self.ws();
-                    if self.b.get(self.i) == Some(&b']') {
-                        self.i += 1;
-                        return Ok(J::Arr(a));
-                    }
-                    loop {
-                        a.push(self.val()?);
-                        self.ws();
-                        match self.b.get(self.i) {
-                            Some(b',') => self.i += 1,
-                            Some(b']') => {
-                                self.i += 1;
-                                return Ok(J::Arr(a));
-                            }
-                            _ => return self.bad(),
-                        }
-                    }
-                }
-                Some(b'"') => Ok(J::Str(self.str()?)),
-                Some(c) if *c == b'-' || c.is_ascii_digit() => {
-                    let st = self.i;
-                    let b = self.b;
-                    let mut i = self.i;
-                    if b[i] == b'-' {
-                        i += 1;
-                    }
-                    let d0 = i;
-                    while i < b.len() && b[i].is_ascii_digit() {
-                        i += 1;
-                    }
-                    if i == d0 {
-                        return self.bad();
-                    }
-                    if i + 1 < b.len() && b[i] == b'.' && b[i + 1].is_ascii_digit() {
-                        i += 1;
-                        while i < b.len() && b[i].is_ascii_digit() {
-                            i += 1;
-                        }
-                    }
-                    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
-                        let mut k = i + 1;
-                        if k < b.len() && (b[k] == b'+' || b[k] == b'-') {
-                            k += 1;
-                        }
-                        if k < b.len() && b[k].is_ascii_digit() {
-                            while k < b.len() && b[k].is_ascii_digit() {
-                                k += 1;
-                            }
-                            i = k;
-                        }
-                    }
-                    self.i = i;
-                    Ok(J::Num(self.s[st..i].to_string()))
-                }
-                _ => {
-                    for (w, v) in [("true", Some(true)), ("false", Some(false)), ("null", None)] {
-                        if self.s[self.i..].starts_with(w) {
-                            self.i += w.len();
-                            return Ok(match v {
-                                Some(b) => J::Bool(b),
-                                None => J::Null,
-                            });
-                        }
-                    }
-                    self.bad()
-                }
-            }
-        }
-        fn hex4(&mut self) -> Result<u32, Ctl> {
-            let h = self.s.get(self.i..self.i + 4).and_then(|h| u32::from_str_radix(h, 16).ok());
-            match h {
-                Some(h) => {
-                    self.i += 4;
-                    Ok(h)
-                }
-                None => self.bad(),
-            }
-        }
-        fn str(&mut self) -> Result<String, Ctl> {
+}
+
+impl<'a> Pz<'a> {
+    fn new(s: &'a str, max: usize) -> Pz<'a> {
+        Pz { b: s.as_bytes(), s, i: 0, max }
+    }
+    fn all(mut self) -> Result<J, Ctl> {
+        let v = self.val(0)?;
+        if self.peek().is_some() { self.bad() } else { Ok(v) }
+    }
+    fn bad<X>(&self) -> Result<X, Ctl> {
+        terr(format!("niepoprawny JSON na pozycji {}", self.i))
+    }
+    // Pierwszy znak po odstępach.
+    fn peek(&mut self) -> Option<u8> {
+        while matches!(self.b.get(self.i), Some(b' ' | b'\t' | b'\r' | b'\n')) {
             self.i += 1;
-            let mut out = String::new();
-            loop {
-                let Some(&c) = self.b.get(self.i) else { return self.bad() };
-                match c {
-                    b'"' => {
-                        self.i += 1;
-                        return Ok(out);
-                    }
-                    b'\\' => {
-                        self.i += 1;
-                        let Some(&e) = self.b.get(self.i) else { return self.bad() };
-                        self.i += 1;
-                        match e {
-                            b'"' => out.push('"'),
-                            b'\\' => out.push('\\'),
-                            b'/' => out.push('/'),
-                            b'b' => out.push('\u{8}'),
-                            b'f' => out.push('\u{c}'),
-                            b'n' => out.push('\n'),
-                            b'r' => out.push('\r'),
-                            b't' => out.push('\t'),
-                            b'u' => {
-                                let mut h = self.hex4()?;
-                                if (0xD800..0xDC00).contains(&h) && self.s[self.i..].starts_with("\\u") {
-                                    self.i += 2;
-                                    let l = self.hex4()?;
-                                    h = 0x10000 + ((h - 0xD800) << 10) + (l.wrapping_sub(0xDC00) & 0x3FF);
-                                }
-                                out.push(char::from_u32(h).unwrap_or('\u{FFFD}'));
+        }
+        self.b.get(self.i).copied()
+    }
+    fn word(&mut self, w: &str) -> bool {
+        let yes = self.b[self.i..].starts_with(w.as_bytes());
+        if yes {
+            self.i += w.len();
+        }
+        yes
+    }
+    fn open(&mut self, deep: usize) -> Result<(), Ctl> {
+        if deep >= self.max {
+            return terr(format!("JSON ma więcej niż {} poziomów zagnieżdżenia", self.max));
+        }
+        self.i += 1;
+        Ok(())
+    }
+    // Czy w liście albo obiekcie jest następny element. Przecinek stoi przed każdym poza pierwszym.
+    fn more(&mut self, end: u8, first: bool) -> Result<bool, Ctl> {
+        match self.peek() {
+            Some(c) if c == end => {
+                self.i += 1;
+                Ok(false)
+            }
+            _ if first => Ok(true),
+            Some(b',') => {
+                self.i += 1;
+                Ok(true)
+            }
+            _ => self.bad(),
+        }
+    }
+    // Klucz obiektu razem z dwukropkiem.
+    fn key(&mut self) -> Result<Cow<'a, str>, Ctl> {
+        if self.peek() != Some(b'"') {
+            return self.bad();
+        }
+        let k = self.str()?;
+        if self.peek() != Some(b':') {
+            return self.bad();
+        }
+        self.i += 1;
+        Ok(k)
+    }
+    fn val(&mut self, deep: usize) -> Result<J, Ctl> {
+        match self.peek() {
+            Some(b'{') => {
+                self.open(deep)?;
+                let mut kv: Vec<(String, J)> = vec![];
+                while self.more(b'}', kv.is_empty())? {
+                    let k = self.key()?.into_owned();
+                    kv.push((k, self.val(deep + 1)?));
+                }
+                Ok(J::Obj(last_keys(kv)))
+            }
+            Some(b'[') => {
+                self.open(deep)?;
+                let mut a = vec![];
+                while self.more(b']', a.is_empty())? {
+                    a.push(self.val(deep + 1)?);
+                }
+                Ok(J::Arr(a))
+            }
+            Some(b'"') => Ok(J::Str(self.str()?.into_owned())),
+            Some(b'-' | b'0'..=b'9') => Ok(J::Num(self.num()?.to_string())),
+            _ if self.word("true") => Ok(J::Bool(true)),
+            _ if self.word("false") => Ok(J::Bool(false)),
+            _ if self.word("null") => Ok(J::Null),
+            _ => self.bad(),
+        }
+    }
+    fn num(&mut self) -> Result<&'a str, Ctl> {
+        let (st, b) = (self.i, self.b);
+        let digits = |mut i: usize| {
+            while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+                i += 1;
+            }
+            i
+        };
+        let d0 = st + (b[st] == b'-') as usize;
+        let mut i = digits(d0);
+        if i == d0 {
+            return self.bad();
+        }
+        // Kropka albo wykładnik bez cyfr nie należy już do liczby.
+        if b.get(i) == Some(&b'.') && digits(i + 1) > i + 1 {
+            i = digits(i + 1);
+        }
+        if matches!(b.get(i), Some(b'e' | b'E')) {
+            let k = i + 1 + matches!(b.get(i + 1), Some(b'+' | b'-')) as usize;
+            if digits(k) > k {
+                i = digits(k);
+            }
+        }
+        self.i = i;
+        Ok(&self.s[st..i])
+    }
+    fn hex4(&mut self) -> Result<u32, Ctl> {
+        let h = self.s.get(self.i..self.i + 4).and_then(|h| u32::from_str_radix(h, 16).ok());
+        match h {
+            Some(h) => {
+                self.i += 4;
+                Ok(h)
+            }
+            None => self.bad(),
+        }
+    }
+    // Tekst bez znaków zapisanych przez \ jest wycinkiem całości.
+    fn str(&mut self) -> Result<Cow<'a, str>, Ctl> {
+        self.i += 1;
+        let t = self.run();
+        if self.b.get(self.i) == Some(&b'"') {
+            self.i += 1;
+            return Ok(Cow::Borrowed(t));
+        }
+        let mut out = t.to_string();
+        loop {
+            match self.b.get(self.i) {
+                Some(b'"') => {
+                    self.i += 1;
+                    return Ok(Cow::Owned(out));
+                }
+                Some(b'\\') => {
+                    self.i += 1;
+                    let Some(&e) = self.b.get(self.i) else { return self.bad() };
+                    self.i += 1;
+                    match e {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{8}'),
+                        b'f' => out.push('\u{c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let mut h = self.hex4()?;
+                            if (0xD800..0xDC00).contains(&h) && self.word("\\u") {
+                                let l = self.hex4()?;
+                                h = 0x10000 + ((h - 0xD800) << 10) + (l.wrapping_sub(0xDC00) & 0x3FF);
                             }
-                            _ => return self.bad(),
+                            out.push(char::from_u32(h).unwrap_or('\u{FFFD}'));
+                        }
+                        _ => return self.bad(),
+                    }
+                }
+                _ => return self.bad(),
+            }
+            out.push_str(self.run());
+        }
+    }
+    fn run(&mut self) -> &'a str {
+        let st = self.i;
+        self.i += plain(&self.b[st..]);
+        &self.s[st..self.i]
+    }
+
+    // Wartość typu d prosto z tekstu, bez J po drodze. Zna tylko JSON w takiej postaci, w jakiej zapisuje go
+    // to_json (pola w kolejności z definicji, każde raz). Gdy daje wartość, from_json dałby tę samą.
+    fn quick(&mut self, d: &Ty, deep: usize) -> Result<V, No> {
+        use No::*;
+        let c = self.peek();
+        match d {
+            Ty::Ref(n, t) => self.quick(known(n, t)?, deep),
+            Ty::Named(_, t) => self.quick(t, deep),
+            Ty::Refine(b, cond, _, _) => {
+                let x = self.quick(b, deep)?;
+                if matches!(cond(x.clone())?, V::Bool(true)) { Ok(x) } else { Err(Misfit) }
+            }
+            Ty::Union(a) => {
+                let at = self.i;
+                for t in a {
+                    self.i = at;
+                    match self.quick(t, deep) {
+                        Err(Misfit) => {}
+                        r => return r,
+                    }
+                }
+                Err(Misfit)
+            }
+            Ty::Var(n) if *n == NO_VALUE => if self.word("null") { Ok(vsing(n)) } else { Err(Misfit) },
+            Ty::Var(n) if *n == NO_FIELD => Err(Misfit),
+            Ty::Any => Err(Unsure),
+            _ => match (d, c) {
+                (Ty::Prim(P::Bool), Some(b't')) if self.word("true") => Ok(V::Bool(true)),
+                (Ty::Prim(P::Bool), Some(b'f')) if self.word("false") => Ok(V::Bool(false)),
+                (Ty::Prim(p), Some(b'-' | b'0'..=b'9')) => {
+                    let t = self.num()?;
+                    let x = match p {
+                        P::Int => int(t.parse().ok()),
+                        P::Money => dec(t),
+                        P::Float => float(float_of(t).unwrap_or(f64::NAN)),
+                        _ => return Err(Misfit),
+                    };
+                    x.map_err(|_| Misfit)
+                }
+                (Ty::Prim(p), Some(b'"')) => {
+                    let t = self.str()?;
+                    let x = match p {
+                        P::String => return Ok(s(&t)),
+                        P::Money => dec(&t),
+                        P::Date => parse_date(&t),
+                        P::DateTime => parse_dt(&t),
+                        _ => return Err(Misfit),
+                    };
+                    x.map_err(|_| Misfit)
+                }
+                (Ty::Var(n), Some(b'"')) if vfields(n).is_none() => {
+                    if self.str()? == own_name(n) { Ok(vsing(n)) } else { Err(Misfit) }
+                }
+                (Ty::List(e), Some(b'[')) => {
+                    self.open(deep)?;
+                    let mut out = vec![];
+                    while self.more(b']', out.is_empty())? {
+                        out.push(self.quick(e, deep + 1)?);
+                    }
+                    Ok(list(out))
+                }
+                // Obiekt z samymi numerami jako kluczami też jest listą.
+                (Ty::List(_), Some(b'{')) => Err(Unsure),
+                (Ty::Map(k, e), Some(b'{')) => {
+                    self.open(deep)?;
+                    let mut m = MapV::default();
+                    while self.more(b'}', m.len() == 0)? {
+                        let n = m.len();
+                        if n == 0 && !text_key(k)? {
+                            return Err(Unsure);
+                        }
+                        let a = conform_s(k, s(&self.key()?), "")?;
+                        // Gdy wartość nie pasuje, ten sam klucz może się jeszcze powtórzyć, a liczy się ostatni.
+                        m.put(a, self.quick(e, deep + 1).map_err(|_| Unsure)?);
+                        if m.len() == n {
+                            return Err(Unsure);
                         }
                     }
-                    c if c < 0x20 => return self.bad(),
-                    _ => {
-                        let st = self.i;
-                        while self.i < self.b.len() && !matches!(self.b[self.i], b'"' | b'\\') && self.b[self.i] >= 0x20 {
-                            self.i += 1;
-                        }
-                        out.push_str(&self.s[st..self.i]);
+                    Ok(V::Map(Rc::new(m)))
+                }
+                (Ty::Rec(n, fs), Some(b'{')) => {
+                    self.open(deep)?;
+                    let f = self.fields(n, fs, true, deep)?;
+                    Ok(V::Rec(Rc::new(Obj { n, f })))
+                }
+                (Ty::Var(n), Some(b'{')) => {
+                    let Some(fs) = vfields(n) else { return Err(Misfit) };
+                    self.open(deep)?;
+                    if !self.more(b'}', true)? || self.key()? != "$v" || self.peek() != Some(b'"') {
+                        return Err(Unsure);
                     }
+                    if self.str()? != own_name(n) {
+                        return Err(Misfit);
+                    }
+                    let f = self.fields(n, &fs, false, deep)?;
+                    Ok(V::Var(Rc::new(Obj { n, f })))
+                }
+                _ => Err(Misfit),
+            },
+        }
+    }
+    fn fields(&mut self, n: &'static str, fs: &Fields, first: bool, deep: usize) -> Result<Vec<(&'static str, V)>, No> {
+        let mut r = Row { p: self, n, first, deep };
+        let mut out = Vec::with_capacity(fs.len());
+        for f in fs.iter() {
+            out.push((f.0, r.field(f.0, f)?));
+        }
+        r.end()?;
+        Ok(out)
+    }
+    // To samo co quick, ale dla typu znanego w kompilacji jako X: rekord powstaje od razu jako struktura.
+    fn typed<X: Val>(&mut self, d: &Ty, deep: usize) -> Result<X, No> {
+        match d {
+            Ty::Ref(n, t) => self.typed(known(n, t)?, deep),
+            Ty::Named(_, t) => self.typed(t, deep),
+            Ty::Refine(b, cond, _, _) => {
+                let x: X = self.typed(b, deep)?;
+                if matches!(cond(x.clone().tv())?, V::Bool(true)) { Ok(x) } else { Err(No::Misfit) }
+            }
+            _ => X::read(self, d, deep),
+        }
+    }
+}
+
+// Pola obiektu w kolejności z definicji rekordu.
+pub struct Row<'p, 'a> {
+    p: &'p mut Pz<'a>,
+    n: &'static str,
+    first: bool,
+    deep: usize,
+}
+impl Row<'_, '_> {
+    // Czy następny klucz to `f`. Jeśli tak, czytnik stoi już za dwukropkiem.
+    #[inline(always)]
+    fn at(&mut self, f: &str) -> Result<bool, No> {
+        let (p, n) = (&mut *self.p, f.len());
+        let i = p.i;
+        if !p.more(b'}', self.first)? {
+            p.i = i;
+            return Ok(false);
+        }
+        let yes = match p.b.get(p.i..p.i + n + 3) {
+            Some(k) if k[0] == b'"' && k[1..n + 1] == *f.as_bytes() && k[n + 1] == b'"' && k[n + 2] == b':' => {
+                p.i += n + 3;
+                true
+            }
+            _ => p.key()? == f,
+        };
+        if yes { self.first = false } else { p.i = i }
+        Ok(yes)
+    }
+    pub fn field<X: Val>(&mut self, f: &str, d: &(&'static str, T)) -> Result<X, No> {
+        if self.at(f)? {
+            // Gdy wartość nie pasuje, ten sam klucz może się jeszcze powtórzyć, a liczy się ostatni.
+            self.p.typed(&d.1, self.deep + 1).map_err(|_| No::Unsure)
+        } else {
+            Ok(X::fv(field_from(self.n, d.0, &d.1, None, false)?)?)
+        }
+    }
+    // Pole typu Int, Bool albo String. `ok` sprawdza warunki jego typu.
+    #[inline(always)]
+    pub fn plain<X: Val>(&mut self, f: &str, ok: impl FnOnce(&X) -> bool) -> Result<X, No> {
+        if self.at(f)? {
+            if let Some(x) = X::plain(self.p) {
+                if ok(&x) {
+                    return Ok(x);
                 }
             }
         }
+        Err(No::Unsure)
     }
-    let mut p = Pz { b: s.as_bytes(), s, i: 0 };
-    let v = p.val()?;
-    p.ws();
-    if p.i != s.len() {
-        return p.bad();
+    // Pole nieznane, powtórzone albo w innej kolejności rozstrzyga from_json.
+    pub fn end(self) -> Result<(), No> {
+        if self.p.more(b'}', self.first)? { Err(No::Unsure) } else { Ok(()) }
     }
-    Ok(v)
+}
+// Rekord typu d: pola i miejsce, z którego się je czyta.
+pub fn row<'p, 'a, 'd>(p: &'p mut Pz<'a>, d: &'d Ty, deep: usize) -> Result<(&'d Fields, Row<'p, 'a>), No> {
+    match d {
+        Ty::Rec(n, fs) if p.peek() == Some(b'{') => {
+            p.open(deep)?;
+            Ok((fs, Row { p, n, first: true, deep }))
+        }
+        _ => Err(No::Unsure),
+    }
+}
+// Wartość typu d z JSON-a.
+fn from_text<X: Val>(d: &Ty, t: &str, max: usize) -> Result<X, Ctl> {
+    let mut p = Pz::new(t, max);
+    if let Ok(x) = p.typed(d, 0) {
+        if p.peek().is_none() {
+            return Ok(x);
+        }
+    }
+    X::fv(from_json(d, &Pz::new(t, max).all()?, false)?)
 }
 
 // Tekst z adresu: %XX to bajt, a w formularzu (`form`) + to spacja.
@@ -2335,6 +2562,10 @@ fn jobj_slot<'a>(o: &'a mut J, k: &str) -> &'a mut J {
 
 // buyer_name=Firma&lines[0].name=Usługa → {buyer_name: "Firma", lines: {"0": {name: "Usługa"}}}
 pub fn form_parse(s: &str) -> Result<J, Ctl> {
+    // Bez tego zwykły tekst pasowałby do każdego rekordu, w którym żadne pole nie jest wymagane.
+    if !s.is_empty() && !s.contains('=') {
+        return terr("tekst nie jest JSON-em ani formularzem");
+    }
     let decode = |x: &str| pct_decode(x, true).map_or_else(|| terr("niepoprawne kodowanie formularza"), Ok);
     let mut root = J::Obj(vec![]);
     for pair in s.split('&') {
@@ -4095,29 +4326,35 @@ impl DbShared {
             unsafe { (self.lib.bind_text)(st, i as c_int + 1, a.as_ptr() as *const c_char, a.len() as c_int, SQLITE_TRANSIENT) };
         }
     }
-    // Wiersze z jedną kolumną tekstu.
-    fn rows(&self, st: *mut Stmt3, args: &[&str]) -> Result<Vec<String>, Ctl> {
+    fn run(&self, st: *mut Stmt3, args: &[&str]) -> Result<(), Ctl> {
+        self.rows(st, args, |_| Ok(()))
+    }
+    // Wiersze z jedną kolumną tekstu. Tekst leży w buforze SQLite, więc `row` dostaje go bez kopiowania.
+    fn rows(&self, st: *mut Stmt3, args: &[&str], mut row: impl FnMut(&str) -> Result<(), Ctl>) -> Result<(), Ctl> {
+        let _reset = Reset(self.lib, st);
         self.bind(st, args);
-        let mut out = vec![];
         loop {
-            let rc = unsafe { (self.lib.step)(st) };
-            if rc == SQLITE_ROW {
-                let t = unsafe {
-                    let p = (self.lib.column_text)(st, 0);
-                    let n = (self.lib.column_bytes)(st, 0) as usize;
-                    String::from_utf8_lossy(std::slice::from_raw_parts(p, n)).into_owned()
-                };
-                out.push(t);
-            } else if rc == SQLITE_DONE {
-                break;
-            } else {
-                let e = self.err();
-                unsafe { (self.lib.reset)(st) };
-                return Err(e);
+            match unsafe { (self.lib.step)(st) } {
+                SQLITE_ROW => {
+                    // SAFETY: bufor jest ważny do następnego step albo reset.
+                    let b = unsafe {
+                        let p = (self.lib.column_text)(st, 0);
+                        std::slice::from_raw_parts(p, (self.lib.column_bytes)(st, 0) as usize)
+                    };
+                    row(&std::str::from_utf8(b).map_or_else(|_| String::from_utf8_lossy(b), Cow::Borrowed))?;
+                }
+                SQLITE_DONE => return Ok(()),
+                _ => return Err(self.err()),
             }
         }
-        unsafe { (self.lib.reset)(st) };
-        Ok(out)
+    }
+}
+
+// Zapytanie do użycia od nowa, także po błędzie i po panice w `row`: niedokończone trzymałoby blokadę bazy.
+struct Reset(&'static Sqlite, *mut Stmt3);
+impl Drop for Reset {
+    fn drop(&mut self) {
+        unsafe { (self.0.reset)(self.1) };
     }
 }
 
@@ -4135,47 +4372,58 @@ impl Drop for Undo<'_> {
 // Metody uprawnienia Db.
 pub trait DbCalls {
     fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R;
+    // JSON każdej wartości z kolekcji.
+    fn each(&self, coll: &str, row: &mut dyn FnMut(&str) -> Result<(), Ctl>) -> Result<(), Ctl>;
+}
+fn db_list<X: Val>(db: &dyn DbCalls, coll: &str, t: &Ty) -> Result<Vec<X>, Ctl> {
+    let mut out = vec![];
+    db.each(coll, &mut |row| {
+        out.push(from_text(t, row, usize::MAX)?);
+        Ok(())
+    })?;
+    Ok(out)
 }
 impl DbCalls for DbShared {
+    fn each(&self, coll: &str, row: &mut dyn FnMut(&str) -> Result<(), Ctl>) -> Result<(), Ctl> {
+        self.rows(self.all, &[coll], row)
+    }
     fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R {
         match name {
             "get" => {
                 let key = disp(&arg(1, "key"));
                 let coll = disp(&arg(0, "collection"));
-                let rows = self.rows(self.get, &[&coll, &key])?;
-                let Some(row) = rows.first() else { return Ok(vsing("NoRow")) };
                 let t = targs.first().cloned().unwrap_or_else(tany);
-                match jparse(row).and_then(|j| from_json(&t, &j, false)) {
+                let mut got = Ok(vsing("NoRow"));
+                self.rows(self.get, &[&coll, &key], |row| {
+                    got = from_text(&t, row, usize::MAX);
+                    Ok(())
+                })?;
+                match got {
                     Err(e) if e.misfit() => Ok(vsing("DbError")),
                     r => r,
                 }
             }
             "all" => {
-                let coll = disp(&arg(0, "collection"));
                 let t = targs.first().cloned().unwrap_or_else(tany);
-                let mut out = vec![];
-                for row in self.rows(self.all, &[&coll])? {
-                    out.push(from_json(&t, &jparse(&row)?, false)?);
-                }
-                Ok(list(out))
+                Ok(list(db_list(&*self, &disp(&arg(0, "collection")), &t)?))
             }
             "save" => {
                 let (coll, key, val) = (disp(&arg(0, "collection")), disp(&arg(1, "key")), json(&arg(2, "value"))?);
-                self.rows(self.save, &[&coll, &key, &val])?;
+                self.run(self.save, &[&coll, &key, &val])?;
                 Ok(V::Unit)
             }
             "delete" => {
-                self.rows(self.delete, &[&disp(&arg(0, "collection")), &disp(&arg(1, "key"))])?;
+                self.run(self.delete, &[&disp(&arg(0, "collection")), &disp(&arg(1, "key"))])?;
                 Ok(V::Unit)
             }
             // Punkt zapisu ma zawsze tę samą nazwę: w transakcji w transakcji SQLite bierze ostatni.
             _ => {
                 let f = arg(0, "");
                 let outer = unsafe { (self.lib.get_autocommit)(self.db) } != 0;
-                self.rows(self.begin, &[])?;
+                self.run(self.begin, &[])?;
                 let mut undo = Undo(&self, if outer { "ROLLBACK" } else { "ROLLBACK TO sowa; RELEASE sowa" });
                 let inner = V::Cap(Rc::new(Cap::Db(self.clone(), depth + 1)));
-                match apply(&f, inner).and_then(|r| self.rows(self.commit, &[]).map(|_| r)) {
+                match apply(&f, inner).and_then(|r| self.run(self.commit, &[]).map(|_| r)) {
                     Ok(r) => {
                         undo.1 = "";
                         Ok(r)
@@ -6417,6 +6665,14 @@ pub trait Val: Clone {
     fn tv(self) -> V;
     fn fv(v: V) -> Result<Self, Ctl>;
     fn eqv(&self, o: &Self) -> bool;
+    // Wartość typu d z JSON-a (zob. Pz::typed). Rekord ma własny kod, a reszta idzie przez V.
+    fn read(p: &mut Pz, d: &Ty, deep: usize) -> Result<Self, No> {
+        Ok(Self::fv(p.quick(d, deep)?)?)
+    }
+    // Int, Bool albo String z JSON-a. None, gdy to coś innego.
+    fn plain(_: &mut Pz) -> Option<Self> {
+        None
+    }
     fn list_tv(xs: Rc<Vec<Self>>) -> V {
         V::List(Rc::new(match Rc::try_unwrap(xs) {
             Ok(v) => v.into_iter().map(Val::tv).collect(),
@@ -6479,6 +6735,26 @@ impl Val for V {
 }
 impl Val for i64 {
     #[inline]
+    fn plain(p: &mut Pz) -> Option<i64> {
+        p.peek();
+        let neg = p.b.get(p.i) == Some(&b'-');
+        let st = p.i + neg as usize;
+        let (mut i, mut n) = (st, 0);
+        while let Some(c @ b'0'..=b'9') = p.b.get(i) {
+            n = n * 10 + (c - b'0') as i64;
+            i += 1;
+            // Dłuższe mogą wyjść poza zakres Int, więc sprawdza je zwykła droga.
+            if i - st > 15 {
+                return None;
+            }
+        }
+        if i == st || matches!(p.b.get(i), Some(b'.' | b'e' | b'E')) {
+            return None;
+        }
+        p.i = i;
+        Some(if neg { -n } else { n })
+    }
+    #[inline]
     fn tv(self) -> V {
         V::Int(self)
     }
@@ -6512,6 +6788,17 @@ impl Val for f64 {
 }
 impl Val for bool {
     #[inline]
+    fn plain(p: &mut Pz) -> Option<bool> {
+        p.peek();
+        if p.word("true") {
+            Some(true)
+        } else if p.word("false") {
+            Some(false)
+        } else {
+            None
+        }
+    }
+    #[inline]
     fn tv(self) -> V {
         V::Bool(self)
     }
@@ -6528,6 +6815,10 @@ impl Val for bool {
     }
 }
 impl Val for Str {
+    #[inline]
+    fn plain(p: &mut Pz) -> Option<Str> {
+        if p.peek() == Some(b'"') { p.str().ok().map(|t| Str::new(&t)) } else { None }
+    }
     #[inline]
     fn tv(self) -> V {
         V::Str(self)
@@ -6870,6 +7161,11 @@ pub fn lsort_v<A: Clone, K: Val, F: FnMut(&A) -> Result<K, Ctl>>(xs: Rc<Vec<A>>,
     Ok(arrange(xs, order_v(ks)?))
 }
 fn order_v(mut ks: Vec<(V, usize)>) -> Result<Vec<usize>, Ctl> {
+    let ints: Option<Vec<(i64, usize)>> = ks.iter().map(|k| if let V::Int(n) = k.0 { Some((n, k.1)) } else { None }).collect();
+    if let Some(mut ks) = ints {
+        ks.sort_unstable();
+        return Ok(ks.into_iter().map(|k| k.1).collect());
+    }
     let mut err = None;
     ks.sort_by(|a, b| match cmp(&a.0, &b.0) {
         Ok(c) => c.cmp(&0),
@@ -6932,6 +7228,16 @@ fn arrange<A: Clone>(mut xs: Rc<Vec<A>>, mut ord: Vec<usize>) -> Rc<Vec<A>> {
         }
     }
     xs
+}
+// `db.all<T>("kolekcja")` dla typu znanego w kompilacji jako X.
+pub fn db_all<X: Val>(db: &V, coll: &str, t: &T, line: usize) -> Result<Rc<Vec<X>>, Ctl> {
+    match db {
+        V::Cap(c) => match &**c {
+            Cap::Db(sh, _) => Ok(Rc::new(db_list(&**sh, coll, t)?)),
+            _ => terr(format!("linia {}: {} nie ma metody all", line, show(db))),
+        },
+        _ => terr(format!("linia {}: {} nie ma metody all", line, show(db))),
+    }
 }
 pub fn lrev<A: Clone>(mut xs: Rc<Vec<A>>) -> Rc<Vec<A>> {
     Rc::make_mut(&mut xs).reverse();

@@ -1,0 +1,88 @@
+1 → Int=1 Id=1 Float=1 Money=1.00 Union=1 NoValue=1 NoField=1
+0 → Int=0 Float=0 Money=0.00 Union=0 NoValue=0 NoField=0
+-1 → Int=-1 Float=-1 Money=-1.00 Union=-1 NoValue=-1 NoField=-1
+-0 → Int=0 Float=0 Money=0.00 Union=0 NoValue=0 NoField=0
+007 → Int=7 Id=7 Float=7 Money=7.00 Union=7 NoValue=7 NoField=7
+-007 → Int=-7 Float=-7 Money=-7.00 Union=-7 NoValue=-7 NoField=-7
+1.0 → Float=1 Money=1.00
+1.50 → Float=1.5 Money=1.50
+1e2 → Float=100
+1E+2 → Float=100
+0.1 → Float=0.1 Money=0.10
+-0.0 → Float=0 Money=0.00
+999999999999999 → Int=999999999999999 Id=999999999999999 Float=999999999999999 Money=999999999999999.00 Union=999999999999999 NoValue=999999999999999 NoField=999999999999999
+1000000000000000 → Int=1000000000000000 Id=1000000000000000 Float=1000000000000000 Money=1000000000000000.00 Union=1000000000000000 NoValue=1000000000000000 NoField=1000000000000000
+9007199254740991 → Int=9007199254740991 Id=9007199254740991 Float=9007199254740991 Money=9007199254740991.00 Union=9007199254740991 NoValue=9007199254740991 NoField=9007199254740991
+-9007199254740991 → Int=-9007199254740991 Float=-9007199254740991 Money=-9007199254740991.00 Union=-9007199254740991 NoValue=-9007199254740991 NoField=-9007199254740991
+9007199254740992 → Float=9007199254740992 Money=9007199254740992.00
+9223372036854775807 → Float=9223372036854776000
+9223372036854775808 → Float=9223372036854776000
+1. →
+.5 →
+- →
++1 →
+1e →
+0x10 →
+"1" → Money=1.00 String="1" Title="1" Union="1"
+"0123" → Money=123.00 String="0123" Title="0123" Union="0123"
+"1.5" → Money=1.50 String="1.5" Title="1.5" Union="1.5"
+"" → String="" Union=""
+" a" → String=" a" Title=" a" Union=" a"
+"a" → String="a" Title="a" Union="a"
+"ą\u0105\ud83d\ude00\/\b\f\n\r\t\"\\" → String="ąą😀/\b\f\n\r\t\"\\" Title="ąą😀/\b\f\n\r\t\"\\" Union="ąą😀/\b\f\n\r\t\"\\"
+"\ud83d" → String="�" Title="�" Union="�"
+"\ude00" → String="�" Title="�" Union="�"
+"\u12" →
+"\x" →
+"a →
+"2026-12-28" → String="2026-12-28" Title="2026-12-28" Date="2026-12-28" Union="2026-12-28"
+"2026-02-30" → String="2026-02-30" Title="2026-02-30" Union="2026-02-30"
+"Dot" → String="Dot" Title="Dot" Union="Dot" Shape="Dot"
+"dot" → String="dot" Title="dot" Union="dot"
+true → Bool=true Union=true
+false → Bool=false Union=false
+"true" → String="true" Title="true" Union="true"
+True →
+null → NoValue=null
+nul →
+[] → List=[]
+[1,2] → List=[1,2]
+[1,] →
+[1 2] →
+[1,"2"] →
+[[1]] →
+{} → List=[] Map={}
+{"0":1} → List=[1] Map={"0":1}
+{"a":1} → Map={"a":1}
+{"a":1,"a":2} → Map={"a":2}
+{"a":"x","a":2} → Map={"a":2}
+{"a":2,"a":"x"} →
+{"a":null} →
+{"a":1,} →
+{"x":1} → Map={"x":1} Point={"x":1,"y":null}
+{"x":1,"y":2} → Map={"x":1,"y":2} Point={"x":1,"y":2}
+{"y":2,"x":1} → Map={"y":2,"x":1} Point={"x":1,"y":2}
+{"x":1,"y":null} → Point={"x":1,"y":null}
+{"x":1,"y":2,"z":3} → Map={"x":1,"y":2,"z":3} Point={"x":1,"y":2}
+{"x":1,"x":2} → Map={"x":2} Point={"x":2,"y":null}
+{"x":"1"} →
+{ "x" : 1 , "y" : 2 } → Map={"x":1,"y":2} Point={"x":1,"y":2}
+{"\u0078":1} → Map={"x":1} Point={"x":1,"y":null}
+{"$v":"Circle","r":1} → Shape={"$v":"Circle","r":1}
+{"r":1,"$v":"Circle"} → Shape={"$v":"Circle","r":1}
+{"$v":"Circle","r":0} →
+{"$v":"Circle"} →
+{"$v":"Dot"} →
+{"$v":"Label","name":"a"} → Shape={"$v":"Label","name":"a"}
+{"$v":"Label","name":"a","at":{"x":1}} → Shape={"$v":"Label","name":"a","at":{"x":1,"y":null}}
+{"$v":"Label","name":"a","at":null} →
+{"$v":"Label","at":{"x":1,"y":5},"name":"a"} → Shape={"$v":"Label","name":"a","at":{"x":1,"y":5}}
+{"$v":"Label","name":"a","$v":"Circle","r":3} → Shape={"$v":"Circle","r":3}
+1 2 →
+1} →
+1,"v":2 → Int=2 Id=2 Float=2 Money=2.00 Union=2 NoValue=2 NoField=2
+1,"v":"a" → String="a" Title="a" Union="a"
+"a","v":2 → Int=2 Id=2 Float=2 Money=2.00 Union=2 NoValue=2 NoField=2
+"ab" →
+"a	b" →
+[]

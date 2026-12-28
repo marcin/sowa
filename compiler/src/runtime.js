@@ -398,8 +398,8 @@ function $as(d, v) {
       const r = $target_rec(d);
       if (r) {
         const t = v.trimStart();
-        const data = t.startsWith("{") || t.startsWith("[") ? $jparse(v) : $form_parse(v);
-        return $conform(d, $from_json(r, data, "form"), "");
+        const json = t.startsWith("{") || t.startsWith("[");
+        return $conform(d, json ? $from_json(r, $jparse(v), "json") : $from_json(r, $form_parse(v), "form"), "");
       }
     }
     return $conform(d, v, "");
@@ -557,6 +557,7 @@ function $jparse(s) {
 
 // buyer_name=Firma&lines[0].name=Usługa → {buyer_name: "Firma", lines: [{name: "Usługa"}]}
 function $form_parse(s) {
+  if (s && !s.includes("=")) throw new $TypeErr("tekst nie jest JSON-em ani formularzem");
   const root = {};
   const dec = (x) => {
     try { return decodeURIComponent(x.replace(/\+/g, " ")); } catch { throw new $TypeErr("niepoprawne kodowanie formularza"); }

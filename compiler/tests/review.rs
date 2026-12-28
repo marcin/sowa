@@ -120,3 +120,44 @@ fn zasoby_bez_wpisu_w_sowa_toml() {
     run(&["check"], 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// Co serwer pokazuje i komu, zatwierdza człowiek, więc zmiana jest na górze raportu. Pliki strony leżą
+// w impl/, ale ich skryptów nie ogranicza żadne uprawnienie, dlatego raport wymienia je z nazwy.
+#[test]
+fn serwer_i_pliki_strony() {
+    let toml = |web: &str| format!("[project]\nname = \"p\"\n\n[resources]\nweb = {{ type = \"Server\", listen = \"127.0.0.1:0\"{} }}\n", web);
+    let src = "type Request\n  path: String\ntype Response = NotFound(body: String)\n\nfn main(web: Server)\n";
+    let code = "fn main(web: Server)\n  web.serve(req => NotFound(body: req.path))\n";
+    let all = [
+        ("sowa.toml", &*toml("")),
+        ("docs/README.md", "# p\n"),
+        ("src/main.sowa", src),
+        ("impl/main.sowa", code),
+        ("impl/public/index.html", "<p>\n"),
+        ("impl/public/js/a.js", "1\n"),
+    ];
+    let dir = files("review-serwer", &all);
+    let review = || {
+        let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        out.text()
+    };
+    let commit = || {
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "a"]);
+    };
+    git(&dir, &["init", "-q"]);
+    commit();
+    std::fs::write(dir.join("sowa.toml"), toml(", cors = \"*\", static = \"impl/public\"")).unwrap();
+    let text = review();
+    let want = "Server: nasłuch 127.0.0.1:0, dostęp z każdej strony w przeglądarce, pliki strony z impl/public";
+    assert!(text.contains(want) && text.contains("Strona: 2 pliki: impl/public/index.html, impl/public/js/a.js.\n"), "{}", text);
+    commit();
+    assert!(!review().contains("Strona:"), "{}", review());
+    std::fs::write(dir.join("impl/public/js/a.js"), "2\n").unwrap();
+    std::fs::write(dir.join("impl/public/.notatki"), "to nie jest plik strony").unwrap();
+    let text = review();
+    let want = "Kod (impl/): bez zmian.\nStrona: 1 plik: impl/public/js/a.js.\n      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n";
+    assert!(text.contains("sowa.toml): bez zmian") && text.contains(want), "{}", text);
+    std::fs::remove_dir_all(dir).unwrap();
+}

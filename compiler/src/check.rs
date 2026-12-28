@@ -794,7 +794,9 @@ impl<'a> Ck<'a> {
             Stmt::Set { name, is_var, expr, line } => {
                 self.expr(expr, sc, f, d);
                 if let ExprKind::Method { obj, name: m, .. } = &expr.kind {
-                    if let Some((cap, ..)) = self.io_method(obj, m, sc).filter(|x| x.3.is_empty()) {
+                    let io = self.io_method(obj, m, sc).filter(|x| x.3.is_empty()).map(|x| x.0);
+                    let db = self.db_method(obj, m, sc).filter(|_| matches!(m.as_str(), "save" | "delete")).map(|x| x.0);
+                    if let Some(cap) = io.or(db) {
                         self.err(&f.path, *line, format!("{}.{} nie ma wyniku, więc nie ma czego przypisać do {}", cap, m, name));
                     }
                 }
@@ -969,6 +971,43 @@ impl<'a> Ck<'a> {
     fn io_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<&'static (&'static str, &'static str, &'static [&'static str], &'static [&'static str])> {
         let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
         IO_METHODS.iter().find(|(c, m, ..)| *c == cap && *m == name)
+    }
+
+    // Metoda bazy z env::DB_METHODS: typ uprawnienia i parametry.
+    fn db_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<(&'static str, &'static [&'static str])> {
+        let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
+        let (cap, _) = CAP_METHODS.iter().find(|(c, ms)| c.starts_with("Db") && *c == cap && ms.contains(&name))?;
+        DB_METHODS.iter().find(|(m, _)| *m == name).map(|(_, ps)| (*cap, *ps))
+    }
+
+    // Argumenty metody uprawnienia: liczba, nazwy i typy.
+    fn method_args(&mut self, cap: &str, name: &str, params: &'static [&'static str], args: &'a [Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
+        let n = params.len();
+        if args.len() != n {
+            self.err(&f.path, line, format!("{}.{} bierze {}, a dostaje {}", cap, name, arguments(n), args.len()));
+        }
+        let (mut pos, mut given) = (params.iter(), vec![]);
+        for a in args.iter().take(n) {
+            let p = a.name.as_deref().or_else(|| pos.next().copied()).unwrap_or("");
+            if !params.contains(&p) || given.contains(&p) {
+                let what = if given.contains(&p) { "dostaje dwa razy" } else { "nie ma parametru" };
+                self.err(&f.path, line, format!("{}.{} {} {}; parametry: {}", cap, name, what, p, params.join(", ")));
+                continue;
+            }
+            given.push(p);
+            let want = match p {
+                "key" | "value" | "work" => continue,
+                "bytes" => "Bytes",
+                "code" => "Int",
+                _ => "String",
+            };
+            if self.unhandled(&a.value, None, &format!("{}.{}", cap, name), line, sc, f) {
+                continue;
+            }
+            if let Some(have) = self.kind(&a.value, sc).filter(|h| h != want) {
+                self.err(&f.path, line, format!("{}.{} bierze {}, a dostaje {}", cap, name, want, have));
+            }
+        }
     }
 
     fn bind(&mut self, n: &str, line: usize, sc: &mut Scopes, f: &SourceFile, ty: Option<TypeExpr>) {
@@ -1701,32 +1740,9 @@ impl<'a> Ck<'a> {
                 if ot.as_ref().and_then(|t| self.cap(t)).as_deref() == Some("Mailer") && name == "send" {
                     self.mail_args(args, e.line, sc, f);
                 }
-                if let Some((cap, _, params, _)) = self.io_method(obj, name, sc) {
-                    let n = params.len();
-                    if args.len() != n {
-                        self.err(&f.path, e.line, format!("{}.{} bierze {}, a dostaje {}", cap, name, arguments(n), args.len()));
-                    }
-                    let (mut pos, mut given) = (params.iter(), vec![]);
-                    for a in args.iter().take(n) {
-                        let p = a.name.as_deref().or_else(|| pos.next().copied()).unwrap_or("");
-                        if !params.contains(&p) || given.contains(&p) {
-                            let what = if given.contains(&p) { "dostaje dwa razy" } else { "nie ma parametru" };
-                            self.err(&f.path, e.line, format!("{}.{} {} {}; parametry: {}", cap, name, what, p, params.join(", ")));
-                            continue;
-                        }
-                        given.push(p);
-                        let want = match p {
-                            "bytes" => "Bytes",
-                            "code" => "Int",
-                            _ => "String",
-                        };
-                        if self.unhandled(&a.value, None, &format!("{}.{}", cap, name), e.line, sc, f) {
-                            continue;
-                        }
-                        if let Some(have) = self.kind(&a.value, sc).filter(|h| h != want) {
-                            self.err(&f.path, e.line, format!("{}.{} bierze {}, a dostaje {}", cap, name, want, have));
-                        }
-                    }
+                let io = self.io_method(obj, name, sc).map(|(cap, _, params, _)| (*cap, *params));
+                if let Some((cap, params)) = io.or_else(|| self.db_method(obj, name, sc)) {
+                    self.method_args(cap, name, params, args, e.line, sc, f);
                 }
                 match self.kind(obj, sc).as_deref() {
                     Some("List") if LIST_METHODS.contains(&name.as_str()) => {}

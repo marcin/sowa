@@ -367,6 +367,8 @@ pub struct Gen<'a> {
     moves: Moves,
     // Rekordy jako struct: pola w kolejności z definicji.
     recs: BTreeMap<String, RecFields<'a>>,
+    // Rekordy, których listę program czyta z bazy: powstają prosto z JSON-a (runtime::db_all).
+    from_db: HashSet<String>,
     // Typy parametrów i wyniku funkcji.
     sigs: HashMap<String, (Vec<Rt>, Rt)>,
     // Parametry przez referencję: ciało ich nie zmienia ani nie przenosi.
@@ -625,6 +627,7 @@ impl<'a> Gen<'a> {
             const_ids: HashMap::new(),
             moves: Moves::new(),
             recs: BTreeMap::new(),
+            from_db: HashSet::new(),
             sigs: HashMap::new(),
             borrowed: HashMap::new(),
             ref_lets: HashSet::new(),
@@ -871,16 +874,38 @@ impl<'a> Gen<'a> {
     }
 
     fn structs_rs(&mut self, out: &mut String) {
-        for (n, fs) in &self.recs {
+        for (n, fs) in self.recs.clone() {
             // Wbudowane warianty (np. NoRow) trafiają do programu tylko wtedy, gdy ich używa.
-            if fs.is_empty() && self.env.variants.get(n).is_some_and(|x| x.line == 0) && !unions::used(n) {
+            if fs.is_empty() && self.env.variants.get(&n).is_some_and(|x| x.line == 0) && !unions::used(&n) {
                 continue;
+            }
+            let (n, reads) = (&n, self.from_db.contains(&n));
+            // Pole typu Int, Bool albo String: funkcja sprawdzająca jego warunki.
+            let mut oks = vec![];
+            for (_, t, rt) in &fs {
+                oks.push(match rt {
+                    Rt::Int | Rt::Bool | Rt::Str if reads => match self.check_fn(t, rt) {
+                        None => Some("|_| true".to_string()),
+                        Some(k) if self.sure.contains(&k) => Some(k),
+                        Some(_) => None,
+                    },
+                    _ => None,
+                });
             }
             let s = format!("S_{}", ident(n));
             let boxed = self.boxed.contains(n);
             let decl: Vec<String> = fs.iter().map(|(f, _, rt)| format!("f_{}: {}", ident(f), rt.rs())).collect();
             let own = if boxed { ".clone()" } else { "" };
             let fv: Vec<String> = fs.iter().map(|(f, _, _)| format!("f_{}: from_v(fget(&o, {}))?", ident(f), q(f))).collect();
+            let read: Vec<String> = fs
+                .iter()
+                .zip(&oks)
+                .enumerate()
+                .map(|(i, ((f, _, _), ok))| match ok {
+                    Some(ok) => format!("f_{}: r.plain({}, {ok})?", ident(f), q(f)),
+                    None => format!("f_{}: r.field({}, &fs[{i}])?", ident(f), q(f)),
+                })
+                .collect();
             let eqv: Vec<String> = fs.iter().map(|(f, _, _)| format!(" && self.f_{0}.eqv(&o.f_{0})", ident(f))).collect();
             let kind = if self.env.is_type(n) { "Rec" } else { "Var" };
             let (decl, tv, new) = match (fs.is_empty() && kind == "Var", boxed) {
@@ -903,9 +928,15 @@ impl<'a> Gen<'a> {
             } else {
                 tv
             };
+            let read = if reads && !fs.is_empty() {
+                let new = if boxed { format!("{s}(Rc::new(F_{} {{ {} }}))", ident(n), read.join(", ")) } else { format!("{s} {{ {} }}", read.join(", ")) };
+                format!("    fn read(p: &mut Pz, d: &Ty, deep: usize) -> Result<Self, No> {{ let (fs, mut r) = row(p, d, deep)?; let x = {new}; r.end()?; Ok(x) }}\n")
+            } else {
+                String::new()
+            };
             writeln!(
                 out,
-                "#[derive(Clone)]\n{decl}\nimpl Val for {s} {{\n    fn tv(self) -> V {{ {tv} }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match v {{ V::{kind}(o) if o.n == {} => Ok({new}), v => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ true{} }}\n}}\n",
+                "#[derive(Clone)]\n{decl}\nimpl Val for {s} {{\n    fn tv(self) -> V {{ {tv} }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match v {{ V::{kind}(o) if o.n == {} => Ok({new}), v => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ true{} }}\n{read}}}\n",
                 q(n),
                 eqv.concat(),
             )
@@ -2860,6 +2891,15 @@ impl<'a> Gen<'a> {
             };
             if let Some((code, rt)) = fast {
                 return (wrap(pre, code), rt);
+            }
+        }
+        // Rekordy z bazy od razu jako struktury.
+        if let (Rt::Cap(_), "all", [t], [(coll, Rt::Str)]) = (&ot, name, targs, xs.as_slice()) {
+            let rt = self.rt_of(t);
+            if let Rt::Rec(n) = &rt {
+                self.from_db.insert(n.clone());
+                let code = format!("db_all::<{}>({}, {}, &{}, {})?", rt.rs(), by_ref(&o), by_ref(coll), self.ty(t, cx), line);
+                return (wrap(pre, code), Rt::List(Box::new(rt)));
             }
         }
         let (pos, named) = arg_lists(args, xs);

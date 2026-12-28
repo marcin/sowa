@@ -113,6 +113,14 @@ pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 17] = [
     ("Files", "list", &["path"], &["List<String>", "FileError"]),
     ("Files", "remove", &["path"], &["FileSaved", "FileError"]),
 ];
+// Parametry metod Db i DbRead. Klucz i wartość mogą mieć dowolny typ. Metody save i delete nie mają wyniku.
+pub const DB_METHODS: [(&str, &[&str]); 5] = [
+    ("get", &["collection", "key"]),
+    ("all", &["collection"]),
+    ("save", &["collection", "key", "value"]),
+    ("delete", &["collection", "key"]),
+    ("transaction", &["work"]),
+];
 // Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów).
 pub const CAP_TRY: [(&str, &str, &[&str]); 9] = [
     ("Mailer", "send", &["MailError"]),
