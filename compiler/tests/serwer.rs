@@ -144,6 +144,15 @@ impl Drop for Server {
 }
 impl Server {
     fn start(mut c: Command) -> Server {
+        // `cargo test &` w skrypcie pomija SIGINT, a uruchomiony program przejmuje to ustawienie.
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut c, || {
+                for sig in [1, 2, 15] {
+                    signal(sig, 0);
+                }
+                Ok(())
+            });
+        }
         let mut p = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let (mut out, err) = (BufReader::new(p.stdout.take().unwrap()), p.stderr.take().unwrap());
         let mut line = String::new();
@@ -180,6 +189,10 @@ impl Server {
         c.send(&request(line, body));
         c.answer(line)
     }
+}
+
+unsafe extern "C" {
+    fn signal(sig: i32, on: usize) -> usize;
 }
 
 fn kill(sig: &str, p: &Child) {
@@ -510,10 +523,8 @@ fn niepoprawne_zadania() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-// Projekt z serwerem, którego nikt nie uruchamia: samo `sowa check`. `web` to pola serwera w sowa.toml,
-// `req` i `resp` to dalsze pola Request i dalsze odpowiedzi.
 // Czeka najwyżej 60 s, bo pierwsze budowanie przez rustc trwa kilka sekund.
-fn wait_for(what: &str, ok: impl Fn() -> bool) {
+fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
     for _ in 0..6000 {
         if ok() {
             return;
@@ -538,9 +549,14 @@ fn zabite_polecenie() {
             let mut s = Server::start(c);
             assert_eq!(s.ask("GET /text", "").code, 200, "{:?}", args);
             kill(sig, &s.p);
-            let end = s.p.wait().unwrap();
-            assert!(std::os::unix::process::ExitStatusExt::signal(&end).is_some(), "{:?} {}: {:?}", args, sig, end);
-            wait_for(&format!("{:?} {}", args, sig), || !listens(s.port));
+            let mut end = None;
+            wait_for(&format!("{:?} {}: koniec", args, sig), || {
+                end = s.p.try_wait().unwrap();
+                end.is_some()
+            });
+            let by = end.and_then(|e| std::os::unix::process::ExitStatusExt::signal(&e));
+            assert!(by.is_some(), "{:?} {}: {:?}", args, sig, end);
+            wait_for(&format!("{:?} {}: port", args, sig), || !listens(s.port));
         }
     }
     std::fs::remove_dir_all(dir).unwrap();
@@ -567,6 +583,8 @@ fn watch_uruchamia_serwer_od_nowa() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Projekt z serwerem, którego nikt nie uruchamia: samo `sowa check`. `web` to pola serwera w sowa.toml,
+// `req` i `resp` to dalsze pola Request i dalsze odpowiedzi.
 fn checked(name: &str, args: &[&str], web: &str, req: &str, resp: &str) -> Vec<String> {
     let toml = format!("[project]\nname = \"s\"\nsrc = \"src\"\nimpl = \"impl\"\n\n[resources]\nweb = {{ type = \"Server\", {} }}\n", web);
     let src = format!("type Request\n  method: Method\n  body: String\n{}\ntype Response = NotFound(body: Html){}\n\nfn main(web: Server)\n", req, resp);
