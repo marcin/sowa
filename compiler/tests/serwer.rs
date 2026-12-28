@@ -542,12 +542,14 @@ fn listens(port: u16) -> bool {
 #[test]
 fn zabite_polecenie() {
     let dir = project_for("zabite");
+    let mut logs = vec![];
     for args in [&["run"][..], &["run", "--release"], &["run", "--watch"], &["run", "--release", "--watch"]] {
         for sig in ["-TERM", "-INT", "-HUP"] {
             let mut c = Command::new(env!("CARGO_BIN_EXE_sowa"));
             c.args(args).arg(&dir);
             let mut s = Server::start(c);
             assert_eq!(s.ask("GET /text", "").code, 200, "{:?}", args);
+            logs.push(s.log.clone());
             kill(sig, &s.p);
             let mut end = None;
             wait_for(&format!("{:?} {}: koniec", args, sig), || {
@@ -559,6 +561,10 @@ fn zabite_polecenie() {
             wait_for(&format!("{:?} {}: port", args, sig), || !listens(s.port));
         }
     }
+    // Log wychodzi z bufora po 1 ms ciszy, a samo uruchomienie `kill` trwa dłużej. Zajęty komputer może
+    // czasem nie zdążyć, więc wystarczy jeden serwer z dwunastu.
+    let logged = |l: &Arc<Mutex<String>>| l.lock().unwrap().contains("GET /text → 200");
+    wait_for("żądanie w logu zabitego serwera", || logs.iter().any(logged));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

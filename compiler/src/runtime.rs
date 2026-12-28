@@ -5026,7 +5026,9 @@ const HTTP_STUCK: u64 = 5;
 const HTTP_IDLE: u64 = 75;
 // Tyle bajtów odpowiedzi na żądania z potoku czeka najwyżej na jeden zapis.
 const HTTP_BATCH: usize = 256 << 10;
-// Najdłuższe czekanie logu w buforze, w milisekundach.
+// Log wychodzi z bufora po tylu milisekundach ciszy, żeby `kill` po ostatniej odpowiedzi nic z niego nie zabrał.
+const HTTP_LOG_QUIET: i64 = 1;
+// Gdy żądania przychodzą bez przerwy, log wychodzi co tyle milisekund.
 const HTTP_LOG: u64 = 20;
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -5408,7 +5410,7 @@ impl Srv<'_> {
         loop {
             let before = Instant::now();
             let ms = if since.is_some() {
-                HTTP_LOG as i64
+                HTTP_LOG_QUIET
             } else if self.open > 0 {
                 1000
             } else {
