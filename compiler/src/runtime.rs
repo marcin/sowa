@@ -5026,7 +5026,7 @@ const HTTP_STUCK: u64 = 5;
 const HTTP_IDLE: u64 = 75;
 // Tyle bajtów odpowiedzi na żądania z potoku czeka najwyżej na jeden zapis.
 const HTTP_BATCH: usize = 256 << 10;
-// Log wychodzi z bufora po tylu milisekundach ciszy, żeby `kill` po ostatniej odpowiedzi nic z niego nie zabrał.
+// Log wychodzi z bufora po tylu milisekundach ciszy, więc zatrzymany serwer gubi najwyżej wiersze z ostatniej chwili.
 const HTTP_LOG_QUIET: i64 = 1;
 // Gdy żądania przychodzą bez przerwy, log wychodzi co tyle milisekund.
 const HTTP_LOG: u64 = 20;
