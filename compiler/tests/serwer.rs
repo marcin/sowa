@@ -412,6 +412,20 @@ fn polaczenia() {
         assert!(a.body.len() == 3_000_000 && a.body.bytes().all(|b| b == b'x'), "{}: {}", name, a.body.len());
         assert_eq!(big.answer("").body, "<b>po</b>", "{}", name);
 
+        // Klient, który odbiera powoli i dosyła coś po żądaniu z `close`, i tak dostaje całą odpowiedź.
+        let (mut c, mut all, mut part) = (srv.open(), 0, [0; 65536]);
+        c.send("GET /big HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        std::thread::sleep(Duration::from_millis(50));
+        c.send("\r\n");
+        loop {
+            match c.0.read(&mut part).unwrap_or_else(|e| panic!("{}: {} po {} bajtach", name, e, all)) {
+                0 => break,
+                n => all += n,
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!((3_000_100..3_000_400).contains(&all), "{}: {}", name, all);
+
         // Bardzo głęboki JSON to zwykły błąd danych.
         for text in ["[".repeat(1_000_000), "{\"text\":".repeat(100_000), format!("{{\"text\":{}", "[".repeat(900_000))] {
             let a = srv.ask("POST /notes", &text);
@@ -468,7 +482,8 @@ fn niepoprawne_zadania() {
         assert_eq!(srv.ask("PUT /echo", &max).body.len(), 1 << 20, "{}", name);
         // Połączenie bez dalszego ciągu żądania serwer zamyka po 5 sekundach, a czekające na nowe żądanie zostaje.
         let (mut stuck, mut idle) = (srv.open(), srv.open());
-        idle.send(request("GET /text", ""));
+        // Pusty wiersz po żądaniu nie jest początkiem następnego.
+        idle.send(request("GET /text", "") + "\r\n");
         assert_eq!(idle.answer("").code, 200, "{}", name);
         stuck.send("GET / HTTP/1.1\r\nHost:");
         let t = std::time::Instant::now();

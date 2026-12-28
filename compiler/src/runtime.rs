@@ -14,6 +14,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::BTreeMap;
 use std::ffi::{c_char, c_int, c_long, c_uchar, CStr, CString};
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -2023,15 +2024,57 @@ impl J {
     }
 }
 
+// Dane do komunikatu o błędzie, a z długich tylko początek. Unia przymierza je do kolejnych typów na każdym
+// poziomie, więc przy całym tekście czas rósłby z kwadratem jego długości.
 fn j_text(j: &J) -> String {
-    match j {
-        J::Null => "null".into(),
-        J::Bool(b) => b.to_string(),
-        J::Num(t) => t.clone(),
-        J::Str(s) => js_quote(s),
-        J::Arr(a) => format!("[{}]", a.iter().map(j_text).collect::<Vec<_>>().join(",")),
-        J::Obj(kv) => format!("{{{}}}", kv.iter().map(|(k, v)| format!("{}:{}", js_quote(k), j_text(v))).collect::<Vec<_>>().join(",")),
+    let mut o = String::new();
+    j_start(&mut o, j);
+    if o.len() > J_SHOWN {
+        o.truncate(cut(&o, J_SHOWN).len());
+        o.push('…');
     }
+    o
+}
+const J_SHOWN: usize = 200;
+fn j_start(o: &mut String, j: &J) {
+    match j {
+        J::Null => o.push_str("null"),
+        J::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
+        J::Num(t) => o.push_str(cut(t, J_SHOWN + 1)),
+        J::Str(s) => quote_into(o, cut(s, J_SHOWN + 1)),
+        J::Arr(a) => {
+            o.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if o.len() > J_SHOWN {
+                    return;
+                }
+                o.push_str(if i > 0 { "," } else { "" });
+                j_start(o, x);
+            }
+            o.push(']');
+        }
+        J::Obj(kv) => {
+            o.push('{');
+            for (i, (k, x)) in kv.iter().enumerate() {
+                if o.len() > J_SHOWN {
+                    return;
+                }
+                o.push_str(if i > 0 { "," } else { "" });
+                quote_into(o, cut(k, J_SHOWN + 1));
+                o.push(':');
+                j_start(o, x);
+            }
+            o.push('}');
+        }
+    }
+}
+// Początek tekstu: najwyżej n bajtów i tylko całe znaki.
+fn cut(s: &str, n: usize) -> &str {
+    let mut n = n.min(s.len());
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    &s[..n]
 }
 
 // Wariant, który w JSON-ie jest `null`. Pole, którego typ go dopuszcza, może też nie wystąpić.
@@ -2256,7 +2299,8 @@ impl<'a> Pz<'a> {
         };
         let d0 = st + (b[st] == b'-') as usize;
         let mut i = digits(d0);
-        if i == d0 {
+        // 007 to w JSON-ie nie liczba.
+        if i == d0 || b[d0] == b'0' && i > d0 + 1 {
             return self.bad();
         }
         // Kropka albo wykładnik bez cyfr nie należy już do liczby.
@@ -2273,8 +2317,7 @@ impl<'a> Pz<'a> {
         Ok(&self.s[st..i])
     }
     fn hex4(&mut self) -> Result<u32, Ctl> {
-        let h = self.s.get(self.i..self.i + 4).and_then(|h| u32::from_str_radix(h, 16).ok());
-        match h {
+        match self.s.get(self.i..self.i + 4).and_then(hex_num) {
             Some(h) => {
                 self.i += 4;
                 Ok(h)
@@ -2488,7 +2531,7 @@ impl Row<'_, '_> {
             // Gdy wartość nie pasuje, ten sam klucz może się jeszcze powtórzyć, a liczy się ostatni.
             self.p.typed(&d.1, self.deep + 1).map_err(|_| No::Unsure)
         } else {
-            Ok(X::fv(field_from(self.n, d.0, &d.1, None, false)?)?)
+            Ok(X::fv(no_field(self.n, d.0, &d.1)?)?)
         }
     }
     // Pole typu Int, Bool albo String. `ok` sprawdza warunki jego typu.
@@ -2529,6 +2572,11 @@ fn from_text<X: Val>(d: &Ty, t: &str, max: usize) -> Result<X, Ctl> {
     X::fv(from_json(d, &Pz::new(t, max).all()?, false)?)
 }
 
+// Same cyfry szesnastkowe: from_str_radix wziąłby też znak +.
+fn hex_num(x: &str) -> Option<u32> {
+    if x.bytes().all(|c| c.is_ascii_hexdigit()) { u32::from_str_radix(x, 16).ok() } else { None }
+}
+
 // Tekst z adresu: %XX to bajt, a w formularzu (`form`) + to spacja.
 fn pct_decode(x: &str, form: bool) -> Option<String> {
     let b = x.as_bytes();
@@ -2538,7 +2586,7 @@ fn pct_decode(x: &str, form: bool) -> Option<String> {
         match b[i] {
             b'+' if form => out.push(b' '),
             b'%' => {
-                out.push(u8::from_str_radix(x.get(i + 1..i + 3)?, 16).ok()?);
+                out.push(hex_num(x.get(i + 1..i + 3)?)? as u8);
                 i += 2;
             }
             c => out.push(c),
@@ -2548,18 +2596,6 @@ fn pct_decode(x: &str, form: bool) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-fn jobj_slot<'a>(o: &'a mut J, k: &str) -> &'a mut J {
-    let J::Obj(kv) = o else { unreachable!() };
-    let i = match kv.iter().position(|(n, _)| n == k) {
-        Some(i) => i,
-        None => {
-            kv.push((k.to_string(), J::Null));
-            kv.len() - 1
-        }
-    };
-    &mut kv[i].1
-}
-
 // buyer_name=Firma&lines[0].name=Usługa → {buyer_name: "Firma", lines: {"0": {name: "Usługa"}}}
 pub fn form_parse(s: &str) -> Result<J, Ctl> {
     // Bez tego zwykły tekst pasowałby do każdego rekordu, w którym żadne pole nie jest wymagane.
@@ -2567,60 +2603,67 @@ pub fn form_parse(s: &str) -> Result<J, Ctl> {
         return terr("tekst nie jest JSON-em ani formularzem");
     }
     let decode = |x: &str| pct_decode(x, true).map_or_else(|| terr("niepoprawne kodowanie formularza"), Ok);
-    let mut root = J::Obj(vec![]);
+    let mut rows = vec![];
     for pair in s.split('&') {
-        if pair.is_empty() {
-            continue;
-        }
-        let (k, v) = match pair.find('=') {
-            Some(e) => (&pair[..e], decode(&pair[e + 1..])?),
-            None => (pair, String::new()),
-        };
-        let key = decode(k)?;
-        let mut path: Vec<String> = vec![];
-        let kc: Vec<char> = key.chars().collect();
-        let mut i = 0;
-        while i < kc.len() {
-            let c = kc[i];
-            if c != '.' && c != '[' && c != ']' {
-                let st = i;
-                while i < kc.len() && !matches!(kc[i], '.' | '[' | ']') {
-                    i += 1;
-                }
-                path.push(kc[st..i].iter().collect());
-                continue;
-            }
-            if c == '[' {
-                let mut j = i + 1;
-                while j < kc.len() && kc[j].is_ascii_digit() {
-                    j += 1;
-                }
-                if j > i + 1 && j < kc.len() && kc[j] == ']' {
-                    let n: String = kc[i + 1..j].iter().collect();
-                    path.push(n.trim_start_matches('0').to_string().chars().next().map_or("0".into(), |_| n.trim_start_matches('0').to_string()));
-                    i = j + 1;
-                    continue;
-                }
-            }
-            i += 1;
-        }
-        if path.is_empty() {
-            continue;
-        }
-        let mut o = &mut root;
-        for p in &path[..path.len() - 1] {
-            let slot = jobj_slot(o, p);
-            if !matches!(slot, J::Obj(_) | J::Arr(_)) {
-                *slot = J::Obj(vec![]);
-            }
-            if let J::Arr(_) = slot {
-                *slot = J::Obj(vec![]);
-            }
-            o = slot;
-        }
-        *jobj_slot(o, path.last().unwrap()) = J::Str(v);
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        rows.push((decode(k)?, decode(v)?));
     }
-    Ok(root)
+    let rows: Vec<FormRow> = rows.iter().map(|(k, v)| (form_path(k), v.as_str())).filter(|r| !r.0.is_empty()).collect();
+    if rows.iter().any(|r| r.0.len() > JSON_DEPTH) {
+        return terr(format!("formularz ma więcej niż {} poziomów zagnieżdżenia", JSON_DEPTH));
+    }
+    Ok(form_tree(rows.iter().collect(), 0))
+}
+// Klucz podzielony na części i wartość.
+type FormRow<'a> = (Vec<&'a str>, &'a str);
+// lines[0].name → lines, 0, name
+fn form_path(key: &str) -> Vec<&str> {
+    let b = key.as_bytes();
+    let (mut path, mut st) = (vec![], 0);
+    for i in 0..=b.len() {
+        if i < b.len() && !matches!(b[i], b'.' | b'[' | b']') {
+            continue;
+        }
+        let part = &key[st..i];
+        // [01] to ten sam element listy co [1].
+        let index = st > 0 && b[st - 1] == b'[' && b.get(i) == Some(&b']') && part.bytes().all(|c| c.is_ascii_digit());
+        if !part.is_empty() {
+            path.push(match part.trim_start_matches('0') {
+                "" if index => "0",
+                n if index => n,
+                _ => part,
+            });
+        }
+        st = i + 1;
+    }
+    path
+}
+// Obiekt z wierszy, których klucze mają taki sam początek długości `deep`. Późniejszy wiersz jest ważniejszy:
+// a=1&a.b=2 to obiekt z polem b, a a.b=2&a=1 to tekst.
+fn form_tree<'a>(rows: Vec<&'a FormRow<'a>>, deep: usize) -> J {
+    let last = |r: &FormRow| r.0.len() == deep + 1;
+    let mut fields: Vec<(&str, Vec<&FormRow>)> = vec![];
+    // Indeks nazw jest potrzebny dopiero przy wielu polach.
+    let (many, mut at) = (rows.len() > 16, Names::new());
+    for r in rows {
+        let k = r.0[deep];
+        let i = if many { at.get(k).copied() } else { fields.iter().position(|f| f.0 == k) };
+        let i = i.unwrap_or(fields.len());
+        if i == fields.len() {
+            fields.push((k, vec![]));
+            if many {
+                at.insert(k, i);
+            }
+        }
+        let same = &mut fields[i].1;
+        if last(r) || same.last().is_some_and(|x| last(x)) {
+            same.clear();
+        }
+        same.push(r);
+    }
+    drop(at);
+    let value = |same: Vec<&'a FormRow<'a>>| if last(same[0]) { J::Str(same[0].1.to_string()) } else { form_tree(same, deep + 1) };
+    J::Obj(fields.into_iter().map(|(k, same)| (k.to_string(), value(same))).collect())
 }
 
 // Obiekt z kluczami 0, 1, ... z formularza albo tablica z JSON.
@@ -2668,27 +2711,43 @@ fn allows(d: &Ty, var: &str) -> Result<bool, Ctl> {
     })
 }
 
-// Pole rekordu albo wariantu z JSON-a. Pole, którego nie ma, to NoField, NoValue albo pusta lista, zależnie
-// od typu, a przy innych typach błąd.
-fn field_from(n: &str, f: &str, d: &Ty, j: Option<&J>, form: bool) -> R {
-    match j {
-        Some(j) => from_json(d, j, form),
-        None if allows(d, NO_FIELD)? => Ok(vsing(NO_FIELD)),
-        None if allows(d, NO_VALUE)? => Ok(vsing(NO_VALUE)),
-        None if target_list(d) => Ok(list(vec![])),
-        None => terr(format!("{}: brak pola {}", n, f)),
+// Pole, którego nie ma w JSON-ie, to NoField, NoValue albo pusta lista, zależnie od typu, a przy innych
+// typach błąd.
+fn no_field(n: &str, f: &str, d: &Ty) -> R {
+    if allows(d, NO_FIELD)? {
+        Ok(vsing(NO_FIELD))
+    } else if allows(d, NO_VALUE)? {
+        Ok(vsing(NO_VALUE))
+    } else if target_list(d) {
+        Ok(list(vec![]))
+    } else {
+        terr(format!("{}: brak pola {}", n, f))
     }
 }
 
-// `form`: dane z formularza, gdzie liczby przychodzą jako tekst.
+struct Read {
+    // Dane z formularza, gdzie liczby przychodzą jako tekst.
+    form: bool,
+    // Obiekty i listy czytane już jako unia kilku typów; None: żaden nie pasował. Przy type A z polem
+    // n: A | B i takim samym type B do tego samego obiektu prowadzi wiele dróg i bez tej pamięci każdy
+    // poziom podwajałby pracę.
+    seen: RefCell<BTreeMap<(*const Ty, *const J), Option<V>>>,
+}
+
 fn from_json(d: &Ty, j: &J, form: bool) -> R {
+    read(d, j, &Read { form, seen: RefCell::default() })
+}
+fn read(d: &Ty, j: &J, how: &Read) -> R {
+    let fields = |n: &str, fs: &Fields| -> Result<Vec<_>, Ctl> {
+        fs.iter().map(|(f, fd)| Ok((*f, j.get(f).map_or_else(|| no_field(n, f, fd), |x| read(fd, x, how))?))).collect()
+    };
     let bad = || -> R { terr(format!("dane nie pasują do {}: {}", tname(d), j_text(j))) };
     match d {
         Ty::Any => Ok(j_any(j)),
         Ty::Prim(p) => {
             let text = match j {
                 J::Num(t) => Some(t.as_str()),
-                J::Str(t) if form => Some(t.as_str()),
+                J::Str(t) if how.form => Some(t.as_str()),
                 _ => None,
             };
             match p {
@@ -2732,7 +2791,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             }
             let mut m = MapV::default();
             for (a, x) in kv {
-                m.put(conform_s(k, s(a), "")?, from_json(e, x, form)?);
+                m.put(conform_s(k, s(a), "")?, read(e, x, how)?);
             }
             Ok(V::Map(Rc::new(m)))
         }
@@ -2740,25 +2799,21 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             let Some(a) = as_array(j) else { return bad() };
             let mut out = Vec::with_capacity(a.len());
             for x in a {
-                out.push(from_json(e, x, form)?);
+                out.push(read(e, x, how)?);
             }
             Ok(list(out))
         }
-        Ty::Ref(n, t) => from_json(known(n, t)?, j, form),
-        Ty::Named(_, t) => from_json(t, j, form),
+        Ty::Ref(n, t) => read(known(n, t)?, j, how),
+        Ty::Named(_, t) => read(t, j, how),
         Ty::Refine(b, ..) => {
-            let x = from_json(b, j, form)?;
+            let x = read(b, j, how)?;
             conform_s(d, x, "")
         }
         Ty::Rec(n, fs) => {
             if !matches!(j, J::Obj(_)) {
                 return bad();
             }
-            let mut out = Vec::with_capacity(fs.len());
-            for (f, fd) in fs.iter() {
-                out.push((*f, field_from(n, f, fd, j.get(f), form)?));
-            }
-            mk(n, out)
+            mk(n, fields(n, fs)?)
         }
         Ty::Var(n) if *n == NO_VALUE => match j {
             J::Null => Ok(vsing(n)),
@@ -2776,20 +2831,30 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
                 Some(J::Str(t)) if t == own_name(n) => {}
                 _ => return bad(),
             }
-            let mut out = Vec::with_capacity(fs.len());
-            for (f, fd) in fs.iter() {
-                out.push((*f, field_from(n, f, fd, j.get(f), form)?));
-            }
-            mkv(n, out)
+            mkv(n, fields(n, &fs)?)
         }
         Ty::Union(a) => {
+            // Wariant rozpoznaje $v, więc drugą drogę daje dopiero drugi typ, który nie jest wariantem.
+            let many = matches!(j, J::Obj(_) | J::Arr(_)) && a.iter().filter(|t| !matches!(***t, Ty::Var(_))).count() > 1;
+            let at = (d as *const Ty, j as *const J);
+            let seen = if many { how.seen.borrow().get(&at).cloned() } else { None };
+            if let Some(x) = seen {
+                return x.map_or_else(bad, Ok);
+            }
+            let mut out = None;
             for t in a {
-                match from_json(t, j, form) {
+                match read(t, j, how) {
                     Err(e) if e.misfit() => continue,
-                    r => return r,
+                    r => {
+                        out = Some(r?);
+                        break;
+                    }
                 }
             }
-            bad()
+            if many {
+                how.seen.borrow_mut().insert(at, out.clone());
+            }
+            out.map_or_else(bad, Ok)
         }
         Ty::Cap(_) => bad(),
     }
@@ -4428,7 +4493,11 @@ impl DbCalls for DbShared {
                         undo.1 = "";
                         Ok(r)
                     }
-                    Err(e) if matches!(*e.0, Why::Db(_)) => Ok(vsing("DbError")),
+                    // Po niektórych błędach SQLite sam cofa całość. Wtedy o błędzie musi wiedzieć zewnętrzna
+                    // transakcja, bo jej wcześniejszych zmian też już nie ma.
+                    Err(e) if matches!(*e.0, Why::Db(_)) && (outer || unsafe { (self.lib.get_autocommit)(self.db) } == 0) => {
+                        Ok(vsing("DbError"))
+                    }
                     Err(e) => Err(e),
                 }
             }
@@ -4554,7 +4623,7 @@ mod files {
         // Po rozwinięciu dowiązań, bo z tym porównuje się rozwinięte ścieżki.
         Disk(std::path::PathBuf),
         // Ścieżka → treść, None to katalog. Każdy plik ma wpisy wszystkich swoich katalogów.
-        Mem(RefCell<std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>>),
+        Mem(RefCell<BTreeMap<String, Option<Rc<Vec<u8>>>>>),
     }
 
     pub fn files_new(sp: &Spec) -> R {
@@ -4717,7 +4786,7 @@ mod files {
         f.write_all(data)
     }
 
-    type MemFiles = std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>;
+    type MemFiles = BTreeMap<String, Option<Rc<Vec<u8>>>>;
 
     // W pamięci nie ma nic poza katalogiem zasobu, więc ścieżka bezwzględna zawsze z niego wychodzi.
     fn mem_path(path: &str) -> Result<String, FileErr> {
@@ -5301,10 +5370,12 @@ impl Conn {
         self.out.clear();
         Some(true)
     }
-    // Ostatnia odpowiedź wyszła. Zwraca, czy połączenie jeszcze zostaje: po niepoprawnym żądaniu klient może
-    // dalej wysyłać jego resztę, a zamknięcie z nieodczytanymi danymi skasowałoby mu odpowiedź.
-    fn over(&self) -> bool {
-        self.bad && self.c.shutdown(std::net::Shutdown::Write).is_ok()
+    // Ostatnia odpowiedź wyszła. Zwraca, czy połączenie jeszcze zostaje: zamknięcie z nieodczytanymi danymi
+    // skasowałoby klientowi odpowiedź, a może on wysyłać resztę niepoprawnego żądania albo coś po ostatnim.
+    fn over(&mut self) -> bool {
+        use std::io::Read;
+        let more = self.bad || matches!(self.c.read(&mut [0; 512]), Ok(n) if n > 0);
+        more && self.c.shutdown(std::net::Shutdown::Write).is_ok()
     }
 }
 
@@ -5421,7 +5492,10 @@ impl Srv<'_> {
                         None => return std::thread::sleep(std::time::Duration::from_millis(50)),
                     }
                 }
-                Err(_) => {}
+                // Klient zdążył się rozłączyć.
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionAborted => {}
+                // Inny błąd może trwać dłużej, a bez przerwy powtarzanie zajęłoby cały procesor.
+                Err(_) => return std::thread::sleep(std::time::Duration::from_millis(1)),
             }
         }
     }
@@ -5460,7 +5534,7 @@ impl Srv<'_> {
         let mut buf = std::mem::take(&mut self.buf);
         let open = match c.c.read(&mut buf) {
             Ok(0) => false,
-            // Reszta niepoprawnego żądania: do kosza.
+            // Po ostatniej odpowiedzi: do kosza.
             Ok(_) if c.bye => true,
             Ok(n) => {
                 c.seen = self.now;
@@ -5527,7 +5601,8 @@ impl Srv<'_> {
                 return c.over();
             }
             if !more {
-                c.inp = b[at..].to_vec();
+                // Sam pusty wiersz to jeszcze nie początek żądania, więc nie skraca czasu czekania na nie.
+                c.inp = if b[at..] == *b"\r\n" { vec![] } else { b[at..].to_vec() };
                 return true;
             }
         }
@@ -6748,7 +6823,7 @@ impl Val for i64 {
                 return None;
             }
         }
-        if i == st || matches!(p.b.get(i), Some(b'.' | b'e' | b'E')) {
+        if i == st || p.b[st] == b'0' && i > st + 1 || matches!(p.b.get(i), Some(b'.' | b'e' | b'E')) {
             return None;
         }
         p.i = i;

@@ -2,8 +2,13 @@
 0 → Int=0 Float=0 Money=0.00 Union=0 NoValue=0 NoField=0
 -1 → Int=-1 Float=-1 Money=-1.00 Union=-1 NoValue=-1 NoField=-1
 -0 → Int=0 Float=0 Money=0.00 Union=0 NoValue=0 NoField=0
-007 → Int=7 Id=7 Float=7 Money=7.00 Union=7 NoValue=7 NoField=7
--007 → Int=-7 Float=-7 Money=-7.00 Union=-7 NoValue=-7 NoField=-7
+10 → Int=10 Id=10 Float=10 Money=10.00 Union=10 NoValue=10 NoField=10
+007 →
+-007 →
+00 →
+-00 →
+01.5 →
+-01.5 →
 1.0 → Float=1 Money=1.00
 1.50 → Float=1.5 Money=1.50
 1e2 → Float=100

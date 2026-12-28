@@ -172,7 +172,7 @@ O tekście spoza programu, np. z `body as Config`, mówi osobna sekcja: [Dane z 
 - **Dane, które nie pasują do typu, dają to, co stoi po `or`.** Tak działa niepoprawny JSON, brak pola i niespełniony warunek. Pola, których nie ma w typie, są pomijane.
 - **Liczba w cudzysłowie to w JSON-ie tekst**, więc `{"order": "5"}` nie pasuje do `order: Int`. W formularzu wszystko jest tekstem, więc tam `order=5` pasuje. Kwotę (`Money`) wolno wziąć w cudzysłów także w JSON-ie, bo tak zapisuje ją wiele serwerów.
 - **Niepusty tekst bez `=` nie jest formularzem** i nie pasuje do żadnego rekordu. Pusty tekst to formularz bez żadnego pola.
-- **JSON może mieć najwyżej 1000 poziomów zagnieżdżenia.** Głębszy nie pasuje do żadnego typu.
+- **JSON i formularz mogą mieć najwyżej 1000 poziomów zagnieżdżenia.** Głębsze nie pasują do żadnego typu.
 
 ### Brak wartości: `NoValue`
 

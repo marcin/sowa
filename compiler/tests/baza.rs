@@ -70,6 +70,95 @@ fn usuwanie_i_transakcje() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Polecenie SQL na pliku bazy, z pominięciem Sowy.
+fn sql(dir: &std::path::Path, text: &str) {
+    let mut c = std::process::Command::new("sqlite3");
+    c.arg(dir.join("dane.db")).arg(text);
+    let r = run(c, b"");
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+}
+
+// Wiersz zapisany w pliku bazy innym programem. Zbudowany program czyta pola prosto do struktury i musi odrzucić
+// to samo co maszyna wirtualna.
+#[test]
+fn wiersz_z_innego_programu() {
+    let src = "type Item\n  id: Int\n  title: String\n\nfn main(db: Db, terminal: Terminal)\n";
+    let imp = r#"fn main(db: Db, terminal: Terminal)
+  for name in terminal.lines()
+    terminal.write(to_json(db.all<Item>(name)) + "\n")
+"#;
+    let dir = files("baza-wiersz", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sowa", imp)]);
+    let built = sowa(&dir, &["build"], b"");
+    assert_eq!(built.code, Some(0), "{}", built.stderr);
+    assert_eq!(sowa(&dir, &["run"], b"pusta\n").text(), "[]\n");
+    let ok = "[{\"id\":7,\"title\":\"A\"}]\n";
+    let cases = [
+        (r#"{"id":7,"title":"A"}"#, ok),
+        (r#" { "title" : "\u0041" , "id" : 7 } "#, ok),
+        (r#"{"id":007,"title":"A"}"#, ""),
+        (r#"{"id":-07,"title":"A"}"#, ""),
+        (r#"{"id":7.0,"title":"A"}"#, ""),
+        (r#"{"id":"7","title":"A"}"#, ""),
+        (r#"{"id":7,"title":"\u+041"}"#, ""),
+        (r#"{"id":7,"title":"A"}}"#, ""),
+        (r#"{"id":7,"title":"A""#, ""),
+        (r#"[7,"A"]"#, ""),
+        ("", ""),
+    ];
+    for (i, (row, want)) in cases.iter().enumerate() {
+        sql(&dir, &format!("INSERT INTO sowa_kv VALUES ('{}', '1', '{}')", i, row));
+        let mut app = std::process::Command::new(dir.join(".sowa/app_rs"));
+        app.current_dir(&dir);
+        let input = format!("{}\n", i);
+        let (fast, built) = (sowa(&dir, &["run"], input.as_bytes()), run(app, input.as_bytes()));
+        same(row, &fast, &built);
+        assert_eq!((fast.text().as_str(), fast.code), (*want, Some(want.is_empty() as i32)), "{}: {}", row, fast.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Po niektórych błędach (np. pełny dysk) SQLite cofa od razu całą transakcję, także zewnętrzną. Program nie może
+// wtedy dalej zapisywać tak, jakby trwała. Taki błąd daje tu wyzwalacz założony w pliku bazy.
+#[test]
+fn baza_cofa_calosc() {
+    let src = "fn main(db: Db, terminal: Terminal)\n";
+    let imp = r#"fn saved(second: String, db: Db) -> Int | DbError
+  return db.transaction(tx =>
+    tx.save("a", key: "1", value: 1)
+    inner = tx.transaction(tx2 =>
+      tx2.save("a", key: second, value: 2)
+      return 2
+    ) as Int or 0
+    tx.save("a", key: "3", value: inner)
+    return inner
+  )
+
+fn main(db: Db, terminal: Terminal)
+  for second in terminal.lines()
+    result = to_json(saved(second, db))
+    terminal.write(second + " " + result + " " + to_json(db.all<Int>("a")) + "\n")
+    for key in ["1", "2", "3"]
+      db.delete("a", key: key)
+"#;
+    let dir = files("baza-calosc", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sowa", imp)]);
+    // Pierwsze uruchomienie zakłada bazę.
+    let r = sowa(&dir, &["run"], b"2\n");
+    assert_eq!((r.code, r.text().as_str()), (Some(0), "2 2 [1,2,2]\n"), "{}", r.stderr);
+    sql(
+        &dir,
+        "CREATE TRIGGER t BEFORE INSERT ON sowa_kv BEGIN
+           SELECT RAISE(ABORT, 'jeden zapis') WHERE NEW.key = 'zapis';
+           SELECT RAISE(ROLLBACK, 'całość') WHERE NEW.key = 'całość';
+         END",
+    );
+    for args in [&["run"][..], &["run", "--release"]] {
+        let r = sowa(&dir, args, "całość\nzapis\n2\ncałość\n".as_bytes());
+        let want = "całość \"DbError\" []\nzapis 0 [1,0]\n2 2 [1,2,2]\ncałość \"DbError\" []\n";
+        assert_eq!((r.code, r.text().as_str()), (Some(0), want), "{:?}: {}", args, r.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Usuwać może tylko Db: DbRead w sygnaturze znaczy, że funkcja niczego nie zmieni. Pomyłka w argumentach metody
 // bazy nie może skończyć się tym, że program po cichu nic nie zapisze albo nie usunie.
 #[test]

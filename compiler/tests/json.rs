@@ -113,6 +113,7 @@ fn read(line: String) -> String
         ("id=1.0", "nie"),
         ("name=%ff", "nie"),
         ("name=%4", "nie"),
+        ("name=%+4", "nie"),
         // Bez = to zwykły tekst, a nie formularz, w którym brakuje wszystkich pól.
         ("debug", "nie"),
         ("nie json", "nie"),
@@ -132,6 +133,121 @@ fn read(line: String) -> String
             assert_eq!(got, *want, "{:?}: {:?}", args, line);
         }
         assert_eq!(got.lines().count(), cases.len(), "{:?}", args);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Typy, które zawierają same siebie. A i B różnią się dopiero ostatnim polem, więc do tego samego obiektu
+// prowadzi wiele dróg.
+const DEEP: &str = r#"type Line
+  name: String
+  count: Int | NoField
+type Tree
+  n: Tree | NoValue
+  at: Line | String | NoField
+  lines: List<Line>
+type A
+  n: A | B | NoValue
+  x: Int
+type B
+  n: A | B | NoValue
+  y: Int
+
+fn main(db: Db, terminal: Terminal)
+"#;
+
+// Nazwy pól z kropkami i nawiasami, np. lines[0].name.
+#[test]
+fn formularz_zagniezdzony() {
+    let imp = r#"fn main(db: Db, terminal: Terminal)
+  for line in terminal.lines()
+    terminal.write(read(line) + "\n")
+
+fn read(line: String) -> String
+  tree = line as Tree or return "nie"
+  return to_json(tree)
+"#;
+    let dir = files("json-zagniezdzony", &[("sowa.toml", TOML), ("src/main.sowa", DEEP), ("impl/main.sowa", imp)]);
+    let lines = r#"{"n":null,"lines":[{"name":"a","count":2},{"name":"b"}]}"#;
+    let cases = [
+        ("lines[0].name=a&lines[1].name=b&lines[0].count=2", lines),
+        // O kolejności na liście decydują numery, także z przerwami.
+        ("lines[10].name=b&lines[9].name=a&lines[9].count=2", lines),
+        ("lines[01].name=b&lines[0].name=a&lines.0.count=2", lines),
+        ("lines[0].name=x&lines[0].name=a&lines[0].count=2&lines[1].name=b", lines),
+        ("lines[a].name=a", "nie"),
+        ("lines[0]=a", "nie"),
+        ("n.n.n.n=", "nie"),
+        ("n.x=&n.n.x=", r#"{"n":{"n":{"n":null,"lines":[]},"lines":[]},"lines":[]}"#),
+        // Ta sama nazwa jako wartość i jako obiekt: liczy się to, co przyszło później.
+        ("at=x", r#"{"n":null,"at":"x","lines":[]}"#),
+        ("at=x&at.name=y", r#"{"n":null,"at":{"name":"y"},"lines":[]}"#),
+        ("at.name=y&at=x", r#"{"n":null,"at":"x","lines":[]}"#),
+        ("at.name=y&at=x&at.count=3", "nie"),
+        ("at.name=y&at=x&at.name=z&at.count=3", r#"{"n":null,"at":{"name":"z","count":3},"lines":[]}"#),
+    ];
+    let input: String = cases.iter().map(|(line, _)| format!("{}\n", line)).collect();
+    for args in [&["run"][..], &["run", "--release"]] {
+        let r = sowa(&dir, args, input.as_bytes());
+        assert_eq!(r.code, Some(0), "{:?}: {}", args, r.stderr);
+        for ((line, want), got) in cases.iter().zip(r.text().lines()) {
+            assert_eq!(got, *want, "{:?}: {:?}", args, line);
+        }
+        assert_eq!(r.text().lines().count(), cases.len(), "{:?}", args);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Czas odczytu rośnie razem z długością danych, a nie z jej kwadratem ani z liczbą dróg przez typy. Inaczej jedno
+// krótkie zapytanie zatrzymałoby serwer: te dane dawniej czytały się minutami albo bez końca.
+#[test]
+fn dane_zlosliwe() {
+    let imp = r#"fn main(db: Db, terminal: Terminal)
+  for line in terminal.lines()
+    terminal.write(tree(line) + " " + pair(line) + "\n")
+
+fn tree(line: String) -> String
+  match line as Tree or NoValue
+    NoValue => return "nie"
+    _ => return "tak"
+
+fn pair(line: String) -> String
+  match line as A or NoValue
+    NoValue => return "nie"
+    _ => return "tak"
+"#;
+    let dir = files("json-zlosliwe", &[("sowa.toml", TOML), ("src/main.sowa", DEEP), ("impl/main.sowa", imp)]);
+    let form = |n: usize, end: &str| format!("{}{}", "n.".repeat(n), end);
+    let json = |n: usize, end: &str, rest: &str| format!("{}{}{}", "{\"n\":".repeat(n), end, format!("{}}}", rest).repeat(n));
+    let keys = |start: &str| (0..100_000).map(|i| format!("{}k{}=", start, i)).collect::<Vec<_>>().join("&");
+    let cases = [
+        // Pole w rekordzie na 1000. poziomie jeszcze się mieści, a na 1001. już nie.
+        (form(999, "x=1"), "tak nie"),
+        (form(1000, "x=1"), "nie nie"),
+        (form(999, "n=1"), "nie nie"),
+        (form(500_000, "n=1"), "nie nie"),
+        (keys(""), "tak nie"),
+        (keys("n."), "tak nie"),
+        (json(999, "{}", ""), "tak nie"),
+        (json(999, "1", ""), "nie nie"),
+        // Komunikat o błędzie powstaje na każdym poziomie, więc nie może zawierać całego tekstu.
+        (json(999, &format!("\"{}\"", "x".repeat(20_000_000)), ""), "nie nie"),
+        (json(900, r#"{"y":1}"#, r#","x":1"#), "tak tak"),
+        (json(900, r#"{"x":1}"#, r#","x":1,"y":1"#), "tak tak"),
+        (json(900, r#"{"n":7,"x":1,"y":1}"#, r#","x":1,"y":1"#), "nie nie"),
+    ];
+    let input: String = cases.iter().map(|(line, _)| format!("{}\n", line)).collect();
+    let built = sowa(&dir, &["build"], b"");
+    assert_eq!(built.code, Some(0), "{}", built.stderr);
+    for (name, args) in [("sowa run", &["run"][..]), ("sowa build", &["run", "--release"])] {
+        let t = std::time::Instant::now();
+        let r = sowa(&dir, args, input.as_bytes());
+        assert_eq!(r.code, Some(0), "{}: {}", name, r.stderr);
+        for ((line, want), got) in cases.iter().zip(r.text().lines()) {
+            assert_eq!(got, *want, "{}: {}", name, &line[..line.len().min(60)]);
+        }
+        assert_eq!(r.text().lines().count(), cases.len(), "{}", name);
+        assert!(t.elapsed().as_secs() < 10, "{}: {:?}", name, t.elapsed());
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

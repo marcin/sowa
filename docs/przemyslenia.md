@@ -314,10 +314,11 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 - **`NoField`, czyli pole, którego nie podano (2026-12-28).** W `PATCH` brak pola znaczy „nie ruszaj”, a `null` „usuń”, więc jeden `NoValue` nie wystarcza. `title: String | NoField` dopuszcza brak pola, a `String | NoValue | NoField` rozróżnia wszystkie trzy stany. To drugi wbudowany wariant, a nie nowa składnia. Odrzucone:
   - nazwa `Unchanged`, jak w `FieldPatch` Blooda: mówi, co program zrobi, a nie co było w danych,
   - osobny typ `FieldPatch<T>`: trzeba by go znać, a unia mówi to samo.
-- **Czytanie danych z zewnątrz (2026-12-28).** Trzy reguły, bez których złe dane przechodziły jako dobre ([zalozenia.md](zalozenia.md#dane-z-zewnątrz-json-i-formularz)):
+- **Czytanie danych z zewnątrz (2026-12-28).** Reguły, bez których złe dane przechodziły jako dobre albo zatrzymywały serwer ([zalozenia.md](zalozenia.md#dane-z-zewnątrz-json-i-formularz)):
   - niepusty tekst bez `=` nie jest formularzem. Wcześniej `PATCH` z treścią, która nie była JSON-em, czytał się jako rekord bez pól i kończył kodem 200. Odrzucone: wymaganie `=` w każdej części, bo adresy miewają `?debug&filter=active`, i odrzucanie formularza bez znanych pól, bo linki miewają dodatki w rodzaju `utm_source`,
   - liczba w cudzysłowie to w JSON-ie tekst. Wcześniej `{"order": "5"}` pasowało do `Int`, a przy `Int | String` tekst `"0123"` stawał się liczbą 123,
-  - JSON ma najwyżej 1000 poziomów zagnieżdżenia. Wcześniej 1 MB nawiasów `[` zajmował ponad 300 MB pamięci. Blood i serde mają granicę 128. Dane z własnej bazy granicy nie mają.
+  - JSON i formularz mają najwyżej 1000 poziomów zagnieżdżenia. Wcześniej 1 MB nawiasów `[` zajmował ponad 300 MB pamięci. Blood i serde mają granicę 128. Dane z własnej bazy granicy nie mają,
+  - czas odczytu nie zależy od tego, ilu typów trzeba spróbować. Wcześniej formularz `n.n.n…` o długości 16 KB czytał się 66 sekund, a przy unii dwóch rekordów, które zawierają same siebie, każdy poziom podwajał czas. Odrzucone: mniejsza granica głębokości, bo podwajanie zatrzymuje serwer już przy 30 poziomach.
 - **Usuwanie przez `db.delete` (2026-12-28).** Wystarczy samo `Db`, a funkcja, która tylko czyta, bierze `DbRead`. Przy okazji kompilator sprawdza argumenty metod bazy, bo `db.save("tasks", id: 1, …)` bez żadnego błędu zapisywało wartość pod złym kluczem. Odrzucone:
   - osobne uprawnienie `DbDelete`: `save` też nadpisuje bezpowrotnie, więc podział obiecywałby ochronę, której nie ma,
   - wynik `Deleted | NoRow`: `save` wyniku nie ma, a o tym, czy było co usunąć, mówi wcześniejszy `get`,
