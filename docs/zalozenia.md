@@ -163,6 +163,17 @@ pct = input as Percent
 
 Kompilator nie przepuści wartości, dla której nie da się udowodnić warunku. Samo `Percent(input)` bez sprawdzenia się nie skompiluje („nie można udowodnić, że input >= 0 && input <= 100”).
 
+O tekście spoza programu, np. z `body as Config`, mówi osobna sekcja: [Dane z zewnątrz](#dane-z-zewnątrz-json-i-formularz).
+
+### Dane z zewnątrz: JSON i formularz
+
+`body as Task` czyta rekord z tekstu. Tekst, który zaczyna się od `{` albo `[`, to JSON. Każdy inny to dane formularza, np. `title=a&done=true`. Tak samo zapisana jest część adresu po `?`.
+
+- **Dane, które nie pasują do typu, dają to, co stoi po `or`.** Tak działa niepoprawny JSON, brak pola i niespełniony warunek. Pola, których nie ma w typie, są pomijane.
+- **Liczba w cudzysłowie to w JSON-ie tekst**, więc `{"order": "5"}` nie pasuje do `order: Int`. W formularzu wszystko jest tekstem, więc tam `order=5` pasuje. Kwotę (`Money`) wolno wziąć w cudzysłów także w JSON-ie, bo tak zapisuje ją wiele serwerów.
+- **Niepusty tekst bez `=` nie jest formularzem** i nie pasuje do żadnego rekordu. Pusty tekst to formularz bez żadnego pola.
+- **JSON może mieć najwyżej 1000 poziomów zagnieżdżenia.** Głębszy nie pasuje do żadnego typu.
+
 ### Brak wartości: `NoValue`
 
 W Sowie nie ma `null`. Pole, które może być puste, mówi to w typie wbudowanym wariantem `NoValue`:
@@ -190,6 +201,31 @@ match task.deadline
 - **Konstruktor podaje każde pole**, więc pisze się `Task(title: "a", deadline: NoValue)`.
 - **`NoValue` jest dla danych z zewnątrz.** Gdy brak ma w programie swoje znaczenie, np. jako wynik funkcji, lepsza jest własna nazwa: `Invoice | NoInvoice`.
 - **Literówka w nazwie takiego pola** nie daje błędu, tylko zawsze `NoValue`. Dlatego w `src/` powinien stać przykład na prawdziwej odpowiedzi serwera, w której to pole ma wartość.
+
+#### Pole, którego nie podano: `NoField`
+
+Gdy ktoś z zewnątrz zmienia dane, trzeba odróżnić „usuń termin” od „terminu nie ruszaj”. W pierwszym przypadku pole ma `null`, a w drugim nie ma go wcale. Służy do tego drugi wbudowany wariant, `NoField`:
+
+```
+type TaskPatch
+  title: String | NoField
+  deadline: String | NoValue | NoField
+
+match patch.deadline
+  String day => return task with deadline: day
+  NoValue    => return task with deadline: NoValue
+  NoField    => return task
+```
+
+- **`NoField` to tylko brak pola.** `{"title": null}` nie pasuje do `title: String | NoField`. Przy `T | NoValue | NoField` `null` daje `NoValue`, a brak pola `NoField`. W formularzu nie ma `null`, więc zostaje sam brak pola.
+- **Do JSON-a takie pole nie trafia.** `to_json(TaskPatch(title: "a", deadline: NoField))` to `{"title":"a"}`.
+- **Najpierw wybór, potem sprawdzenie.** Wartość z zewnątrz trzeba sprawdzić dopiero po wybraniu między nową a starą:
+
+```
+title = (patch.title as String or task.title) as Title or return InvalidTitle
+```
+
+Krótsze `patch.title as Title or task.title` też się kompiluje, ale pusty tytuł nie pasuje do `Title`, więc po cichu zostałby stary.
 
 ### Liczby: `Int`, `Float`, `Money`
 
@@ -270,7 +306,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice | IssueErro
 fn send_invoice(invoice: Invoice, mail: Mailer) -> Sent | SendError
 ```
 
-Operacje wywołuje się na uprawnieniu: `clock.today()`, `mail.send(to, subject, body)`, `db.transaction(...)`. Nie ma globalnych funkcji w rodzaju `current_date()` czy `http_post(url, ...)`, więc bez uprawnienia nie ma czym wysłać e-maila ani odczytać daty.
+Operacje wywołuje się na uprawnieniu: `clock.today()`, `mail.send(to, subject, body)`, `db.save(...)`. Nie ma globalnych funkcji w rodzaju `current_date()` czy `http_post(url, ...)`, więc bez uprawnienia nie ma czym wysłać e-maila ani odczytać daty.
 
 Reguły:
 
@@ -292,8 +328,9 @@ Wbudowane typy uprawnień:
 
 | Typ | Na co pozwala | Zasób w `sowa.toml` |
 |---|---|---|
-| `Db` | czytać i zapisywać w bazie | adres bazy |
+| `Db` | czytać, zapisywać i usuwać w bazie | adres bazy |
 | `DbRead` | tylko czytać z bazy | ten sam co `Db` |
+| `Server` | odpowiadać na zapytania HTTP pod jednym adresem | adres i port, np. `127.0.0.1:8080` |
 | `Clock` | odczytać bieżącą datę i czas | – |
 | `Random` | losować | – |
 | `Log` | pisać do logów | – |
@@ -351,6 +388,99 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 - **`remove` usuwa pliki, a nie katalogi.** Z dowiązania usuwa samo dowiązanie, a jego cel zostaje. `list` pokazuje dowiązanie do katalogu bez `/`, więc przejście po podkatalogach zawsze się kończy.
 - **Wyniku zapisu nie można pominąć.** `files.write(…)` bez `try` albo `match` to błąd kompilacji, bo program nie zauważyłby pełnego dysku.
 - **Tekst to UTF-8.** Plik w innym kodowaniu daje w `read` wariant `NotText`, a w `lines` i na wejściu programu błąd programu. Inne dane czyta się przez `read_bytes`.
+
+#### Baza
+
+Baza ma kolekcje, a w kolekcji wartości pod kluczami. Kolekcji się nie zakłada, powstaje przy pierwszym zapisie.
+
+```
+fn close_task(id: String, db: Db) -> Task | NoTask
+  task = db.get<Task>("tasks", key: id) as Task or return NoTask
+  closed = task with done: true
+  db.save("tasks", key: id, value: closed)
+  return closed
+```
+
+| `Db` | Wynik |
+|---|---|
+| `get<T>(collection, key: k)` | `T \| NoRow` |
+| `all<T>(collection)` | `List<T>` w kolejności kluczy |
+| `save(collection, key: k, value: v)` | brak: dodaje wartość albo zastępuje starą |
+| `delete(collection, key: k)` | brak: usuwa wartość, a gdy nie ma takiego klucza, nic nie robi |
+| `transaction(tx => ...)` | to, co zwróci lambda, albo `DbError` |
+
+- **`DbRead` ma tylko `get` i `all`**, więc z sygnatury widać, że funkcja niczego nie zmieni.
+- **Klucz jest tekstem**, także gdy poda się liczbę, więc `10` stoi przed `9`. Inną kolejność daje `sort_by`.
+- **Czy było co usunąć, mówi wcześniejszy `get`.** Zapis i usunięcie nie mają wyniku, a `x = db.delete(...)` to błąd kompilacji.
+- **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`) i błąd programu. Wartość zwrócona z lambdy ją zatwierdza, na razie także wtedy, gdy jest to błąd, np. z `try` ([otwarte pytanie](przemyslenia.md#otwarte-pytania)).
+
+Usunięcie całej kolekcji to pętla w transakcji:
+
+```
+fn delete_tasks(db: Db) -> Int | DbError
+  return db.transaction(tx =>
+    tasks = tx.all<Task>("tasks")
+    for task in tasks
+      tx.delete("tasks", key: task.id)
+    return len(tasks)
+  )
+```
+
+#### Serwer
+
+`main` podaje serwerowi funkcję, która z zapytania robi odpowiedź. Typy `Request` i `Response` definiuje program w `src/`, więc człowiek widzi, co serwer przyjmuje i co może odpowiedzieć:
+
+```
+type Request
+  method: Method
+  path: String
+  query: String
+  body: String
+
+type Response = Ok(body: Task | List<Task>) | NoContent | BadRequest(body: String) | NotFound(body: String)
+
+fn main(db: Db, web: Server)
+  web.serve(req => handle(req, db))
+
+fn handle(req: Request, db: Db) -> Response
+  match req.method, segments(req.path)
+    Get,    ["tasks"]     => return list_tasks(req.query, db)
+    Get,    ["tasks", id] => return get_task(id, db)
+    Delete, ["tasks", id] => return delete_task(id, db)
+    _ => return NotFound(body: "nie ma takiego adresu")
+```
+
+`Request` ma te z czterech pól, których program potrzebuje. `path` jest zapisana tak jak w adresie, więc spacja to `%20`. `query` to część adresu po `?`. Czyta się ją jak formularz: `req.query as TaskFilter or return BadRequest(body: "zły filtr")`.
+
+| Odpowiedź | Kod HTTP |
+|---|---|
+| `Ok` | 200 |
+| `Created` | 201 |
+| `NoContent` | 204, bez treści |
+| `Redirect` | 303, z adresem w polu `to` |
+| `BadRequest` | 400 |
+| `NotFound` | 404 |
+| `InternalServerError` | 500 |
+| `BadGateway` | 502 |
+| `Unavailable` | 503 |
+
+- **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
+- **Program dostaje zapytania po jednym.** Między `get` a `save` nie wejdzie inne zapytanie, ale długie liczenie wstrzymuje pozostałe.
+- **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej.
+- **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
+
+W `sowa.toml` serwer ma adres i dwa pola do wyboru:
+
+```toml
+[resources]
+web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example", static = "impl/public" }
+```
+
+- **`cors` wpuszcza strony spod innego adresu.** Bez tego pola przeglądarka nie pozwala obcej stronie odczytać odpowiedzi ani wysłać `PUT`, `PATCH` i `DELETE`, a zwykły `POST` dochodzi zawsze. Wartość to jeden adres albo `"*"`, czyli każda strona. Na pytania przeglądarki o zgodę (`OPTIONS`) serwer odpowiada sam.
+- **`static` to katalog z plikami strony**: HTML, CSS, skrypty, obrazki. `GET /app.js` daje plik `app.js`, a `GET /` plik `index.html`. Plik ma pierwszeństwo przed programem. `sowa build` wkłada te pliki do programu.
+- **Katalog `static` leży w `impl/`**, więc człowiek nie zatwierdza tych plików. Skryptów w przeglądarce nie ograniczają jednak uprawnienia, dlatego `sowa review` wymienia zmienione pliki strony.
+
+W `[resources.test]` serwera nie ma. Przykład woła `handle` wprost: `handle(Request(method: Get, path: "/tasks", query: "", body: ""), db) == Ok(body: [])`.
 
 #### Zasoby: `[resources]` w `sowa.toml`
 
