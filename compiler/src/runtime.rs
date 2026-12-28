@@ -1377,7 +1377,7 @@ pub fn init_builtins() {
     defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
     for n in [
         "Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout", "NoKey",
-        "NotText", "FileSaved", "NoFile", "FileRefused",
+        "NotText", "FileSaved", "NoFile", "FileRefused", "NoValue",
     ] {
         defvar(n, None);
     }
@@ -2010,6 +2010,9 @@ fn j_text(j: &J) -> String {
     }
 }
 
+// Wariant, który w JSON-ie jest `null`. Pole, którego typ go dopuszcza, może też nie wystąpić.
+const NO_VALUE: &str = "NoValue";
+
 pub fn json(x: &V) -> Result<String, Ctl> {
     let mut o = String::new();
     json_into(&mut o, x)?;
@@ -2065,6 +2068,7 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
             }
             o.push('}');
         }
+        V::Var(r) if r.n == NO_VALUE => o.push_str("null"),
         V::Var(r) if r.f.is_empty() => o.push_str(&js_quote(own_name(r.n))),
         V::Var(r) => {
             o.push_str("{\"$v\":");
@@ -2405,6 +2409,23 @@ fn j_any(j: &J) -> V {
     }
 }
 
+fn allows_no_value(d: &Ty) -> Result<bool, Ctl> {
+    Ok(match d {
+        Ty::Var(n) => *n == NO_VALUE,
+        Ty::Ref(n, t) => allows_no_value(known(n, t)?)?,
+        Ty::Named(_, t) | Ty::Refine(t, ..) => allows_no_value(t)?,
+        Ty::Union(a) => {
+            for t in a {
+                if allows_no_value(t)? {
+                    return Ok(true);
+                }
+            }
+            false
+        }
+        _ => false,
+    })
+}
+
 // `form`: dane z formularza, gdzie liczby przychodzą jako tekst.
 fn from_json(d: &Ty, j: &J, form: bool) -> R {
     let bad = || -> R { terr(format!("dane nie pasują do {}: {}", tname(d), j_text(j))) };
@@ -2482,6 +2503,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             let mut out = Vec::with_capacity(fs.len());
             for (f, fd) in fs.iter() {
                 match j.get(f) {
+                    None if allows_no_value(fd)? => out.push((*f, from_json(fd, &J::Null, form)?)),
                     None if target_list(fd) => out.push((*f, list(vec![]))),
                     None => return terr(format!("{}: brak pola {}", n, f)),
                     Some(x) => out.push((*f, from_json(fd, x, form)?)),
@@ -2489,6 +2511,10 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             }
             mk(n, out)
         }
+        Ty::Var(n) if *n == NO_VALUE => match j {
+            J::Null => Ok(vsing(n)),
+            _ => bad(),
+        },
         Ty::Var(n) => {
             let Some(fs) = vfields(n) else {
                 return match j {

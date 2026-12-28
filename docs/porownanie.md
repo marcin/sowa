@@ -12,7 +12,7 @@
 | [**Elixir**](https://elixir-lang.org) | strażniki `when` w runtime | nie ma, ale procesy izolują stan | `{:ok, x}` / `{:error, e}`, `with ... else` | dane niezmienne, nazwy można przepinać | `nil` | makra | tak (BEAM) |
 | [**Kotlin**](https://kotlinlang.org) | nie ma | nie ma (`suspend` częściowo) | wyjątki, klasy `sealed` | `val` stała, `var` zmienna | `?` w typie | mało | tak |
 | [**Swift**](https://www.swift.org) | nie ma | częściowo: `throws`, `async` | `throws` (typowane), `Result`, wyczerpujący `switch` | `let` / `var` | `?` w typie (`Optional`) | mało | ARC |
-| **Sowa** | **`Int(α >= 0 && α <= 100)`, sprawdzane w kompilacji** | **uprawnienia jako parametry (`db: Db`, `mail: Mailer`), sprawdzane w kompilacji** | typ wyniku `A \| B`, `try`, wyczerpujący `match` | **`x = 1` stała, `var` zmienna** | brak (typ bez `nil`) | zero | otwarte |
+| **Sowa** | **`Int(α >= 0 && α <= 100)`, sprawdzane w kompilacji** | **uprawnienia jako parametry (`db: Db`, `mail: Mailer`), sprawdzane w kompilacji** | typ wyniku `A \| B`, `try`, wyczerpujący `match` | **`x = 1` stała, `var` zmienna** | brak; puste pole ma w typie `NoValue` | zero | otwarte |
 
 Ciekawe podobieństwa:
 
