@@ -2050,7 +2050,13 @@ impl<'a> Gen<'a> {
                 }
                 (format!("{}i64", n), Rt::Int)
             }
-            ExprKind::Dec(s) => (format!("{}.clone()", self.konst("V", format!("dec_lit({})", q(s)))), Rt::Dyn),
+            ExprKind::Dec(s) => {
+                // Kwota bez kropki to w kodzie zwykła liczba, więc mutuje się tak samo.
+                if let Some(m) = s.parse::<i64>().ok().and_then(|n| n.checked_add(1)) {
+                    self.mutant(e, None, cx, format!("{} → {}", s, m));
+                }
+                (format!("{}.clone()", self.konst("V", format!("dec_lit({})", q(s)))), Rt::Dyn)
+            }
             ExprKind::Float(s) => match s.parse::<f64>() {
                 Ok(x) if x.is_finite() => (format!("{:?}f64", x), Rt::Float),
                 _ => (self.konst("V", format!("float_lit({})", q(s))), Rt::Dyn),

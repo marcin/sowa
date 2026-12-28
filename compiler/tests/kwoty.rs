@@ -134,3 +134,16 @@ fn literal_bierze_typ_z_miejsca() {
     same("sowa run", &fast, &sowa(&dir, &["run", "--release"], b""));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// Literał w miejscu na kwotę mutuje się tak jak każda inna liczba w kodzie.
+#[test]
+fn literal_kwoty_ma_mutanta() {
+    let spec = "fn fee(price: Money) -> Money\n  example fee(1) == 6\n\nfn main(terminal: Terminal)\n";
+    let body = "fn fee(price: Money) -> Money\n  if price > 100\n    return 0\n  return price + 5\n\nfn main(terminal: Terminal)\n  terminal.write(\"\")\n";
+    let toml = "[project]\nname = \"mutanty\"\n";
+    let dir = files("mutanty", &[("sowa.toml", toml), ("src/a.sowa", spec), ("impl/a.sowa", body), ("docs/README.md", "# M\n")]);
+    let out = sowa(&dir, &["test", "--mutate"], b"").text();
+    // 5 → 6 i + → - wykrywa przykład, a granicy 100 i kwoty 0 nie sprawdza nic.
+    assert!(out.contains("fee: 100 → 101") && out.contains("fee: 0 → 1") && !out.contains("fee: 5 → 6"), "{}", out);
+    std::fs::remove_dir_all(dir).unwrap();
+}
