@@ -1,0 +1,53 @@
+desc Zadania i to, co można z nimi zrobić. Nic tu nie wie o HTTP.
+
+type Title = String(len(α) > 0 && α == trim(α))
+
+type Todo
+  id: Int(α > 0)
+  title: Title
+  completed: Bool
+  order: Int
+
+// Dane z JSON-a. NoField znaczy, że pola nie było; null nie pasuje do typu.
+type NewTodo
+  title: String
+  completed: Bool | NoField
+  order: Int | NoField
+
+type TodoPatch
+  title: String | NoField
+  completed: Bool | NoField
+  order: Int | NoField
+
+type TodoError = InvalidTitle | InvalidId | NoTodo | StorageFailed
+
+fn list_todos(db: DbRead) -> List<Todo>
+  desc Zadania od najmniejszego `order`, a przy równych od najstarszego.
+
+// Numer przychodzi z adresu, więc jest tekstem.
+fn find_todo(id: String, db: DbRead) -> Todo | InvalidId | NoTodo
+  example find_todo("abc", db) == InvalidId
+  example find_todo("7", db) == NoTodo
+
+fn add_todo(input: NewTodo, db: Db) -> Todo | InvalidTitle | StorageFailed
+  desc Zapisuje zadanie z następnym numerem. Numer usuniętego zadania nie wraca.
+
+  example add_todo(NewTodo(title: " mleko ", completed: NoField, order: NoField), db)
+    == Todo(id: 1, title: "mleko", completed: false, order: 0)
+  example add_todo(NewTodo(title: "  ", completed: NoField, order: NoField), db) == InvalidTitle
+
+fn change_todo(id: String, patch: TodoPatch, db: Db) -> Todo | InvalidTitle | InvalidId | NoTodo
+  desc Zmienia tylko te pola, które są w `patch`.
+
+  example
+    todo = try add_todo(NewTodo(title: "mleko", completed: NoField, order: 5), db)
+    changed = change_todo("1", TodoPatch(title: NoField, completed: true, order: NoField), db)
+    changed == todo with completed: true
+
+fn toggle_todo(id: String, db: Db) -> Todo | InvalidId | NoTodo
+  desc Zrobione zmienia w niezrobione i odwrotnie.
+
+fn delete_todo(id: String, db: Db) -> Todo | InvalidId | NoTodo
+
+fn delete_todos(db: Db) -> Int | StorageFailed
+  desc Usuwa wszystkie zadania i podaje, ile ich było.
