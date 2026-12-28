@@ -214,7 +214,10 @@ impl Probe<'_> {
                             }
                         }
                         ExprKind::Int(k) => ints.extend([k.saturating_sub(1), *k, k.saturating_add(1)]),
-                        ExprKind::Dec(t) => self.numbers.push(rt::dec_lit(t)),
+                        ExprKind::Dec(t) => match t.parse::<i64>() {
+                            Ok(k) => ints.extend([k.saturating_sub(1), k, k.saturating_add(1)]),
+                            Err(_) => self.numbers.push(rt::dec_lit(t)),
+                        },
                         _ => {}
                     }
                 }
