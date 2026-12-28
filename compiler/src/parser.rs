@@ -395,15 +395,16 @@ impl Parser {
                     self.pos += 1;
                     d.order.push(("example".into(), el));
                     if matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent) {
-                        let start = self.pos;
                         let stmts = self.block()?;
-                        let end_line = self.toks[self.pos.saturating_sub(1)].line;
-                        let _ = start;
+                        // Koniec bloku ma numer linii następnej definicji, więc puste linie i komentarze
+                        // po przykładzie liczyłyby się do jego długości.
+                        let last = self.toks[..self.pos].iter().rfind(|t| !matches!(t.tok, Tok::Newline | Tok::Dedent));
+                        let end_line = last.map_or(el, |t| t.line);
                         d.examples.push(Example {
                             line: el,
                             stmts,
                             multiline: true,
-                            nlines: end_line.saturating_sub(el).max(1),
+                            nlines: end_line - el + 1,
                         });
                     } else {
                         let e = self.expr()?;
