@@ -286,9 +286,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     if !rust {
         eprintln!("uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun");
         errors.append(&mut g.not_in_bun);
-        if !proj.libs.is_empty() {
-            errors.push(Diag::new("sowa.toml", 0, "backend dla Buna jest przestarzały i nie zna [libraries]; uruchom bez --bun"));
-        }
+        errors.append(&mut codegen::project_not_in_bun(&proj, &env));
     }
     let (mut cerr, mut warns) = check::check(&proj, &env);
     warns.extend(docslock::warnings(&proj, &env));

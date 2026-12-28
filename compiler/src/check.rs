@@ -6,7 +6,7 @@ use crate::codegen::is_cap;
 use crate::env::*;
 use crate::library;
 use crate::project::{MdFile, Project};
-use crate::runtime::own_name;
+use crate::runtime::{own_name, RESPONSES};
 use crate::toml::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -531,6 +531,31 @@ impl<'a> Ck<'a> {
                 self.err("sowa.toml", e.line, format!("[{}] {}: {}, np. dir = \"{}\"", sec, e.key, msg, example));
             }
         }
+        // Server: literówka w nazwie pola nie może po cichu wyłączyć plików strony ani CORS.
+        for sec in ["resources", "resources.test"] {
+            for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
+                let Value::Table(fields) = &e.value else { continue };
+                if e.value.str("type") != Some("Server") {
+                    continue;
+                }
+                for (k, v) in fields {
+                    let msg = match (k.as_str(), v) {
+                        ("type", _) => continue,
+                        ("listen", Value::Str(s)) if is_listen(s) => continue,
+                        ("listen", _) => "musi być adresem z portem, np. \"127.0.0.1:8080\"".into(),
+                        ("cors", Value::Str(s)) if s == "*" || is_origin(s) => continue,
+                        ("cors", _) => "musi być adresem strony bez ścieżki, np. \"https://app.example\", albo \"*\", czyli każdą stroną".into(),
+                        ("static", Value::Str(s)) => match self.not_public(s) {
+                            Some(m) => m,
+                            None => continue,
+                        },
+                        ("static", _) => format!("musi być katalogiem z plikami strony, np. \"{}/public\"", self.p.impl_dir),
+                        _ => "nie jest polem Server (są listen, cors i static)".into(),
+                    };
+                    self.err("sowa.toml", e.line, format!("[{}] {}: {} {}", sec, e.key, k, msg));
+                }
+            }
+        }
         // Atrapy HTTP: czysta funkcja (HttpRequest) -> HttpResponse, pod opieką CODEOWNERS.
         let entries = self.p.toml.get("resources.test").cloned().unwrap_or_default();
         for e in entries {
@@ -568,6 +593,73 @@ impl<'a> Ck<'a> {
                         format!("{} musi mieć -linguist-generated w .gitattributes, żeby był widoczny w diffie", f.path),
                     );
                 }
+            }
+        }
+    }
+
+    // Dlaczego katalog nie może być stroną. Serwer pokazuje go całemu światu, więc musi leżeć w impl/, obok
+    // kodu, a nie obok bazy i sekretów. Dowiązanie też odpada: zmieniłoby stronę bez zmiany w sowa.toml.
+    fn not_public(&self, dir: &str) -> Option<String> {
+        let within = dir.strip_prefix(&self.p.impl_dir).and_then(|r| r.strip_prefix('/')).unwrap_or("");
+        if within.split('/').any(|x| matches!(x, "" | "." | "..")) {
+            let i = &self.p.impl_dir;
+            return Some(format!("musi być katalogiem w {}/, np. \"{}/public\": wszystko, co w nim leży, widzi każdy", i, i));
+        }
+        let mut at = self.p.root.join(&self.p.impl_dir);
+        for x in within.split('/') {
+            at.push(x);
+            match at.symlink_metadata() {
+                Ok(m) if m.is_dir() => {}
+                Ok(m) if m.is_symlink() => return Some("nie może prowadzić przez dowiązanie symboliczne".into()),
+                Ok(_) => return Some("musi być katalogiem, a jest plikiem".into()),
+                Err(_) => return Some(format!("wskazuje katalog, którego nie ma: {}", dir)),
+            }
+        }
+        None
+    }
+
+    // web.serve(req => …): pola żądania, które serwer wypełnia, i odpowiedzi, które umie wysłać.
+    fn serve(&mut self, req: TypeExpr, args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
+        if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, file)) = self.env.types.get("Request") {
+            for x in fs {
+                let (want, ok) = match x.name.as_str() {
+                    "method" => ("Method", self.env.leaves(&x.ty) == self.env.leaves(&named("Method"))),
+                    "path" | "query" | "body" => ("String", self.base(&x.ty, 0).as_deref() == Some("String")),
+                    _ => {
+                        let m = format!("serwer nie zna pola Request.{}; są method, path, query i body", x.name);
+                        self.err(&file.path, x.line, m);
+                        continue;
+                    }
+                };
+                if !ok {
+                    self.err(&file.path, x.line, format!("serwer daje w Request.{} {}, a pole ma typ {}", x.name, want, x.ty));
+                }
+            }
+        }
+        let Some(t) = self.lambda_ty(args.first().map(|a| &a.value), Some(req), sc) else { return };
+        for l in self.env.leaves(&t) {
+            let name = own_name(&l);
+            if !RESPONSES.iter().any(|(v, _)| *v == name) {
+                let all: Vec<&str> = RESPONSES.iter().map(|(v, _)| *v).collect();
+                self.err(&f.path, line, format!("serwer nie zna odpowiedzi {}; są {}", l, all.join(", ")));
+                continue;
+            }
+            let Some(v) = self.env.variants.get(&l) else { continue };
+            let (file, at) = (v.file.clone(), v.line);
+            let fields = v.fields.map(|fs| fs.as_slice()).unwrap_or_default();
+            let (own, hint) = match name {
+                "Redirect" => ("to", "adres stoi w polu to"),
+                "NoContent" => ("", "ta odpowiedź nie ma treści"),
+                _ => ("body", "treść stoi w polu body"),
+            };
+            for x in fields.iter().filter(|x| x.name != own) {
+                self.err(&file, x.line, format!("serwer nie wysyła pola {}.{}; {}", l, x.name, hint));
+            }
+            if name == "Redirect" && !fields.iter().any(|x| x.name == "to") {
+                self.err(&file, at, format!("{} musi mieć pole to, czyli adres", l));
+            }
+            for x in fields.iter().filter(|x| x.name == "body" && self.env.leaves(&x.ty).iter().any(|t| t == "Bytes")) {
+                self.err(&file, x.line, format!("serwer nie wysyła Bytes; {}.body to Html, String albo wartość, która wychodzi jako JSON", l));
             }
         }
     }
@@ -848,16 +940,15 @@ impl<'a> Ck<'a> {
         true
     }
 
-    // Pole, które może mieć NoValue, w miejscu, w którym NoValue się nie mieści. Pola, które ta sama
+    // Pole, które może mieć NoValue albo NoField, w miejscu, w którym one się nie mieszczą. Pola, które ta sama
     // funkcja sprawdza przez `is`, `==` albo `match`, to nie dotyczy: checker nie śledzi przebiegu programu.
     fn no_value(&mut self, e: &Expr, want: Option<&TypeExpr>, what: &str, line: usize, sc: &mut Scopes, f: &SourceFile) -> bool {
-        let is_none = |l: &String| l == "NoValue";
+        let is_none = |l: &String| l == "NoValue" || l == "NoField";
         let (Some(body), Some(t)) = (self.body, self.ty(e, sc)) else { return false };
         let leaves = self.env.leaves(&t);
-        if !leaves.iter().any(is_none) || want.is_some_and(|w| self.env.leaves(w).iter().any(is_none)) {
-            return false;
-        }
-        let Some(val) = leaves.iter().find(|l| !is_none(l)) else { return false };
+        let room = want.map(|w| self.env.leaves(w)).unwrap_or_default();
+        let left: Vec<&str> = leaves.iter().filter(|l| is_none(l) && !room.contains(l)).map(|l| l.as_str()).collect();
+        let Some(val) = leaves.iter().find(|l| !is_none(l)).filter(|_| !left.is_empty()) else { return false };
         let text = e.to_string();
         let mut tested = self.matched.contains(&text);
         each_expr(&mut body.to_vec(), &mut |x| match &x.kind {
@@ -868,7 +959,8 @@ impl<'a> Ck<'a> {
         if tested {
             return false;
         }
-        self.err(&f.path, line, format!("{} dostaje {} z {}; obsłuż NoValue: `as {} or …` albo `match`", what, leaves.join(" | "), text, val));
+        let left = left.join(" i ");
+        self.err(&f.path, line, format!("{} dostaje {} z {}; obsłuż {}: `as {} or …` albo `match`", what, leaves.join(" | "), text, left, val));
         true
     }
 
@@ -1584,9 +1676,12 @@ impl<'a> Ck<'a> {
             ExprKind::Method { obj, name, args, .. } => {
                 self.expr(obj, sc, f, d);
                 let ot = self.ty(obj, sc);
-                // Parametr lambdy: Db w transaction, element listy w map i filter.
+                // Parametr lambdy: Db w transaction, żądanie w serve, element listy w map i filter.
+                let serve = name == "serve" && ot.as_ref().and_then(|t| self.cap(t)).as_deref() == Some("Server");
                 let pt = match name.as_str() {
                     "transaction" => Some(self.db_ty.clone()),
+                    // Własny rekord Request zastępuje wbudowany HttpRequest.
+                    "serve" if serve => Some(named(if self.record("Request").is_some() { "Request" } else { "HttpRequest" })),
                     "map" | "filter" => ot.as_ref().and_then(|t| self.elem(t)),
                     _ => None,
                 };
@@ -1599,6 +1694,9 @@ impl<'a> Ck<'a> {
                             self.err(&f.path, e.line, format!("{} ({}) nie ma metody {}; dostępne: {}", o, t, name, ms.join(", ")));
                         }
                     }
+                }
+                if let Some(req) = pt.filter(|_| serve) {
+                    self.serve(req, args, e.line, sc, f);
                 }
                 if ot.as_ref().and_then(|t| self.cap(t)).as_deref() == Some("Mailer") && name == "send" {
                     self.mail_args(args, e.line, sc, f);
@@ -2130,6 +2228,17 @@ impl<'a> Ck<'a> {
             self.err(&f.path, line, format!("try {}: wynik {} nie obejmuje błędów {}", name, d.name, m.join(", ")));
         }
     }
+}
+
+// Adres i port, na których słucha serwer.
+fn is_listen(s: &str) -> bool {
+    s.rsplit_once(':').is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok())
+}
+
+// Adres strony w postaci, w jakiej przeglądarka podaje go w nagłówku Origin.
+fn is_origin(s: &str) -> bool {
+    let host = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).unwrap_or("");
+    !host.is_empty() && host.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || ".-:[]".contains(c))
 }
 
 // Lista z elementem typu el; List bez argumentu, gdy element nieznany.

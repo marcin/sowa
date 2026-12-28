@@ -4,8 +4,8 @@
 // - w `sowa test --release` to osobna biblioteka, kompilowana raz (rust.rs).
 // Dlatego nie używa innych modułów kompilatora, a to, czego używa wygenerowany kod, musi być `pub`.
 // Zachowanie jest takie samo jak w runtime.js: te same wartości, typy w runtime, JSON, formularze,
-// baza (SQLite z systemu przez FFI), serwer HTTP na std::net, Http przez systemowy libcurl
-// i ten sam generator liczb losowych w property. Bez zależności z crates.io.
+// baza (SQLite z systemu przez FFI), Http przez systemowy libcurl i ten sam generator liczb losowych
+// w property. Serwer HTTP potrafi więcej niż tamten. Bez zależności z crates.io.
 //
 // Wartości: Int to i64 w zakresie ±(2⁵³-1) jak w JS, Money to i128 ze skalą 10²⁰ (jak Dec w JS),
 // rekord i wariant to nazwa i pola w kolejności z definicji typu.
@@ -54,9 +54,9 @@ fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
 // listę bloków tego rozmiaru w swoim wątku, a następny przydział bierze go stamtąd. Nowe bloki są wycinane
 // po kolei z większych kawałków. Małe bloki nie wracają więc do systemu, a większe przydziela System.
 //
-// Z zasobem Server każde połączenie ma swój wątek, a jego listy przepadałyby razem z nim i pamięć rosłaby
-// z każdym żądaniem. Taki program używa więc tylko System. Listy włącza start programu bez Server: blok
-// wzięty wcześniej z System może potem trafić na listę, bo ma pełny rozmiar z tej listy.
+// Program działa w jednym wątku, a kompilator czasem w kilku i listy przepadałyby razem z wątkiem. Włącza
+// je więc dopiero start programu: blok wzięty wcześniej z System może potem trafić na listę, bo ma pełny
+// rozmiar z tej listy.
 
 struct Small;
 #[global_allocator]
@@ -107,11 +107,9 @@ fn pooled() -> bool {
     #[cfg(sowa_mini)]
     true
 }
-fn pools_on(_spec: &[(&'static str, Spec)]) {
+fn pools_on() {
     #[cfg(not(sowa_mini))]
-    if _spec.iter().all(|(_, s)| s.ty != "Server") {
-        POOLED.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
+    POOLED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 // Małe bloki poza listami: cały rozmiar z listy.
 unsafe fn full(l: Layout) -> Layout {
@@ -1093,24 +1091,34 @@ pub fn html_part(out: &mut String, x: &V) -> Result<(), Ctl> {
 
 fn js_quote(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 2);
+    quote_into(&mut o, s);
+    o
+}
+// Tekst w cudzysłowie, jak w JSON-ie. Odcinki między znakami, które trzeba zamienić, kopiuje w całości.
+fn quote_into(o: &mut String, s: &str) {
     o.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '\n' => o.push_str("\\n"),
-            '\r' => o.push_str("\\r"),
-            '\t' => o.push_str("\\t"),
-            '\u{8}' => o.push_str("\\b"),
-            '\u{c}' => o.push_str("\\f"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(o, "\\u{:04x}", c as u32);
+    let mut from = 0;
+    for (i, b) in s.bytes().enumerate() {
+        if b >= b' ' && b != b'"' && b != b'\\' {
+            continue;
+        }
+        o.push_str(&s[from..i]);
+        from = i + 1;
+        match b {
+            b'"' => o.push_str("\\\""),
+            b'\\' => o.push_str("\\\\"),
+            b'\n' => o.push_str("\\n"),
+            b'\r' => o.push_str("\\r"),
+            b'\t' => o.push_str("\\t"),
+            8 => o.push_str("\\b"),
+            12 => o.push_str("\\f"),
+            b => {
+                let _ = write!(o, "\\u{:04x}", b);
             }
-            c => o.push(c),
         }
     }
+    o.push_str(&s[from..]);
     o.push('"');
-    o
 }
 
 // Nazwa typu, wariantu albo funkcji bez nazwy biblioteki: `Pln` dla `slownie.Pln`.
@@ -1377,7 +1385,7 @@ pub fn init_builtins() {
     defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
     for n in [
         "Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout", "NoKey",
-        "NotText", "FileSaved", "NoFile", "FileRefused", "NoValue",
+        "NotText", "FileSaved", "NoFile", "FileRefused", NO_VALUE, NO_FIELD,
     ] {
         defvar(n, None);
     }
@@ -2012,6 +2020,8 @@ fn j_text(j: &J) -> String {
 
 // Wariant, który w JSON-ie jest `null`. Pole, którego typ go dopuszcza, może też nie wystąpić.
 const NO_VALUE: &str = "NoValue";
+// Pole, którego w JSON-ie nie ma. Razem z NO_VALUE odróżnia brak pola od `null`.
+const NO_FIELD: &str = "NoField";
 
 pub fn json(x: &V) -> Result<String, Ctl> {
     let mut o = String::new();
@@ -2020,18 +2030,16 @@ pub fn json(x: &V) -> Result<String, Ctl> {
 }
 fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
     match x {
-        V::Str(s) => o.push_str(&js_quote(s)),
+        V::Str(s) => quote_into(o, s),
         V::Int(n) => {
             let _ = write!(o, "{}", n);
         }
-        V::Bool(b) => {
-            let _ = write!(o, "{}", b);
-        }
+        V::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
         V::Dec(m) => o.push_str(&dec_text(*m, 2, None)),
         V::Float(x) => o.push_str(&float_text(*x)),
-        V::Date(y, m, d) => o.push_str(&js_quote(&date_text(*y as i64, *m as i64, *d as i64))),
-        V::DT(y, mo, d, h, mi, s) => o.push_str(&js_quote(&dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, 'T'))),
-        V::Html(h) => o.push_str(&js_quote(h)),
+        V::Date(y, m, d) => quote_into(o, &date_text(*y as i64, *m as i64, *d as i64)),
+        V::DT(y, mo, d, h, mi, s) => quote_into(o, &dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, 'T')),
+        V::Html(h) => quote_into(o, h),
         V::List(xs) => {
             o.push('[');
             for (i, x) in xs.iter().enumerate() {
@@ -2049,7 +2057,7 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
                 if i > 0 {
                     o.push(',');
                 }
-                o.push_str(&js_quote(k));
+                quote_into(o, k);
                 o.push(':');
                 json_into(o, v)?;
             }
@@ -2058,30 +2066,35 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
         V::Bytes(_) => return terr("Bytes nie da się zapisać w JSON (zamień przez to_hex albo to_text)"),
         V::Rec(r) => {
             o.push('{');
-            for (i, (k, v)) in r.f.iter().enumerate() {
-                if i > 0 {
-                    o.push(',');
-                }
-                o.push_str(&js_quote(k));
-                o.push(':');
-                json_into(o, v)?;
-            }
+            json_fields(o, &r.f, true)?;
             o.push('}');
         }
         V::Var(r) if r.n == NO_VALUE => o.push_str("null"),
-        V::Var(r) if r.f.is_empty() => o.push_str(&js_quote(own_name(r.n))),
+        V::Var(r) if r.n == NO_FIELD => return terr("NoField da się zapisać w JSON tylko jako pole rekordu albo wariantu"),
+        V::Var(r) if r.f.is_empty() => quote_into(o, own_name(r.n)),
         V::Var(r) => {
             o.push_str("{\"$v\":");
-            o.push_str(&js_quote(own_name(r.n)));
-            for (k, v) in r.f.iter() {
-                o.push(',');
-                o.push_str(&js_quote(k));
-                o.push(':');
-                json_into(o, v)?;
-            }
+            quote_into(o, own_name(r.n));
+            json_fields(o, &r.f, false)?;
             o.push('}');
         }
         x => return terr(format!("nie da się zapisać w JSON: {}", show(x))),
+    }
+    Ok(())
+}
+// Pola po przecinku. Pole z NoField się nie pojawia.
+fn json_fields(o: &mut String, fields: &[(&'static str, V)], mut first: bool) -> Result<(), Ctl> {
+    for (k, v) in fields {
+        if matches!(v, V::Var(x) if x.n == NO_FIELD) {
+            continue;
+        }
+        if !first {
+            o.push(',');
+        }
+        first = false;
+        quote_into(o, k);
+        o.push(':');
+        json_into(o, v)?;
     }
     Ok(())
 }
@@ -2289,27 +2302,23 @@ pub fn jparse(s: &str) -> Result<J, Ctl> {
     Ok(v)
 }
 
-fn pct_decode(x: &str) -> Result<String, Ctl> {
-    let bad = || terr("niepoprawne kodowanie formularza");
+// Tekst z adresu: %XX to bajt, a w formularzu (`form`) + to spacja.
+fn pct_decode(x: &str, form: bool) -> Option<String> {
     let b = x.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            b'+' => out.push(b' '),
+            b'+' if form => out.push(b' '),
             b'%' => {
-                let h = x.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok());
-                match h {
-                    Some(h) => out.push(h),
-                    None => return bad(),
-                }
+                out.push(u8::from_str_radix(x.get(i + 1..i + 3)?, 16).ok()?);
                 i += 2;
             }
             c => out.push(c),
         }
         i += 1;
     }
-    String::from_utf8(out).or_else(|_| bad())
+    String::from_utf8(out).ok()
 }
 
 fn jobj_slot<'a>(o: &'a mut J, k: &str) -> &'a mut J {
@@ -2326,16 +2335,17 @@ fn jobj_slot<'a>(o: &'a mut J, k: &str) -> &'a mut J {
 
 // buyer_name=Firma&lines[0].name=Usługa → {buyer_name: "Firma", lines: {"0": {name: "Usługa"}}}
 pub fn form_parse(s: &str) -> Result<J, Ctl> {
+    let decode = |x: &str| pct_decode(x, true).map_or_else(|| terr("niepoprawne kodowanie formularza"), Ok);
     let mut root = J::Obj(vec![]);
     for pair in s.split('&') {
         if pair.is_empty() {
             continue;
         }
         let (k, v) = match pair.find('=') {
-            Some(e) => (&pair[..e], pct_decode(&pair[e + 1..])?),
+            Some(e) => (&pair[..e], decode(&pair[e + 1..])?),
             None => (pair, String::new()),
         };
-        let key = pct_decode(k)?;
+        let key = decode(k)?;
         let mut path: Vec<String> = vec![];
         let kc: Vec<char> = key.chars().collect();
         let mut i = 0;
@@ -2409,14 +2419,15 @@ fn j_any(j: &J) -> V {
     }
 }
 
-fn allows_no_value(d: &Ty) -> Result<bool, Ctl> {
+// Czy typ dopuszcza wariant bez danych.
+fn allows(d: &Ty, var: &str) -> Result<bool, Ctl> {
     Ok(match d {
-        Ty::Var(n) => *n == NO_VALUE,
-        Ty::Ref(n, t) => allows_no_value(known(n, t)?)?,
-        Ty::Named(_, t) | Ty::Refine(t, ..) => allows_no_value(t)?,
+        Ty::Var(n) => *n == var,
+        Ty::Ref(n, t) => allows(known(n, t)?, var)?,
+        Ty::Named(_, t) | Ty::Refine(t, ..) => allows(t, var)?,
         Ty::Union(a) => {
             for t in a {
-                if allows_no_value(t)? {
+                if allows(t, var)? {
                     return Ok(true);
                 }
             }
@@ -2424,6 +2435,18 @@ fn allows_no_value(d: &Ty) -> Result<bool, Ctl> {
         }
         _ => false,
     })
+}
+
+// Pole rekordu albo wariantu z JSON-a. Pole, którego nie ma, to NoField, NoValue albo pusta lista, zależnie
+// od typu, a przy innych typach błąd.
+fn field_from(n: &str, f: &str, d: &Ty, j: Option<&J>, form: bool) -> R {
+    match j {
+        Some(j) => from_json(d, j, form),
+        None if allows(d, NO_FIELD)? => Ok(vsing(NO_FIELD)),
+        None if allows(d, NO_VALUE)? => Ok(vsing(NO_VALUE)),
+        None if target_list(d) => Ok(list(vec![])),
+        None => terr(format!("{}: brak pola {}", n, f)),
+    }
 }
 
 // `form`: dane z formularza, gdzie liczby przychodzą jako tekst.
@@ -2502,12 +2525,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             }
             let mut out = Vec::with_capacity(fs.len());
             for (f, fd) in fs.iter() {
-                match j.get(f) {
-                    None if allows_no_value(fd)? => out.push((*f, from_json(fd, &J::Null, form)?)),
-                    None if target_list(fd) => out.push((*f, list(vec![]))),
-                    None => return terr(format!("{}: brak pola {}", n, f)),
-                    Some(x) => out.push((*f, from_json(fd, x, form)?)),
-                }
+                out.push((*f, field_from(n, f, fd, j.get(f), form)?));
             }
             mk(n, out)
         }
@@ -2515,6 +2533,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             J::Null => Ok(vsing(n)),
             _ => bad(),
         },
+        Ty::Var(n) if *n == NO_FIELD => bad(),
         Ty::Var(n) => {
             let Some(fs) = vfields(n) else {
                 return match j {
@@ -2528,7 +2547,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             }
             let mut out = Vec::with_capacity(fs.len());
             for (f, fd) in fs.iter() {
-                out.push((*f, from_json(fd, j.get(f).unwrap_or(&J::Null), form)?));
+                out.push((*f, field_from(n, f, fd, j.get(f), form)?));
             }
             mkv(n, out)
         }
@@ -3585,7 +3604,9 @@ pub struct DbShared {
     get: *mut Stmt3,
     all: *mut Stmt3,
     save: *mut Stmt3,
-    sp: Cell<u32>,
+    delete: *mut Stmt3,
+    begin: *mut Stmt3,
+    commit: *mut Stmt3,
 }
 
 //
@@ -3598,7 +3619,7 @@ pub enum Cap {
     Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str>, send: HttpSend },
     // Serwer SMTP z [resources] ("memory": wiadomości nigdzie nie wychodzą), nadawca i zmienna z loginem.
     Mailer { server: &'static str, from: &'static str, login_env: Option<&'static str>, send: MailSend },
-    Server(&'static str, fn(&str, &V) -> R),
+    Server(Site, fn(Site, &V) -> R),
     Random(RefCell<Xoshiro>),
     Terminal(Term),
     Files(Box<dyn FilesApi>),
@@ -3874,6 +3895,10 @@ thread_local! {
     // Bajty z write_bytes razem z tekstem napisanym przed nimi: wychodzą przed OUT.
     static OUT_BYTES: RefCell<Vec<u8>> = const { RefCell::new(vec![]) };
 }
+// Ile bajtów tekstu czeka w buforze.
+fn out_waiting() -> usize {
+    OUT.with(|o| o.borrow().len())
+}
 fn out_due(b: &[u8]) -> bool {
     b.len() > 1 << 16 || b.last() == Some(&b'\n') && TTY.with(|t| *t)
 }
@@ -4009,11 +4034,12 @@ struct Sqlite {
     reset: unsafe extern "C" fn(*mut Stmt3) -> c_int,
     finalize: unsafe extern "C" fn(*mut Stmt3) -> c_int,
     errmsg: unsafe extern "C" fn(*mut Sqlite3) -> *const c_char,
+    get_autocommit: unsafe extern "C" fn(*mut Sqlite3) -> c_int,
 }
 fn sqlite() -> Option<&'static Sqlite> {
     static LIB: std::sync::OnceLock<Option<Sqlite>> = std::sync::OnceLock::new();
     LIB.get_or_init(|| {
-        let p: [*mut u8; 11] = dlfuns(
+        let p: [*mut u8; 12] = dlfuns(
             &[c"/usr/lib/libsqlite3.dylib", c"libsqlite3.so.0", c"libsqlite3.so"],
             [
                 c"sqlite3_open",
@@ -4027,9 +4053,10 @@ fn sqlite() -> Option<&'static Sqlite> {
                 c"sqlite3_reset",
                 c"sqlite3_finalize",
                 c"sqlite3_errmsg",
+                c"sqlite3_get_autocommit",
             ],
         )?;
-        Some(unsafe { std::mem::transmute::<[*mut u8; 11], Sqlite>(p) })
+        Some(unsafe { std::mem::transmute::<[*mut u8; 12], Sqlite>(p) })
     })
     .as_ref()
 }
@@ -4046,9 +4073,9 @@ const SQLITE_TRANSIENT: isize = -1;
 impl Drop for DbShared {
     fn drop(&mut self) {
         unsafe {
-            (self.lib.finalize)(self.get);
-            (self.lib.finalize)(self.all);
-            (self.lib.finalize)(self.save);
+            for st in [self.get, self.all, self.save, self.delete, self.begin, self.commit] {
+                (self.lib.finalize)(st);
+            }
             (self.lib.close)(self.db);
         }
     }
@@ -4094,6 +4121,17 @@ impl DbShared {
     }
 }
 
+// Transakcja w toku. Bez zatwierdzenia (błąd w środku, nieudany zapis, panika w żądaniu) jest cofana.
+struct Undo<'a>(&'a DbShared, &'static str);
+impl Drop for Undo<'_> {
+    fn drop(&mut self) {
+        if !self.1.is_empty() {
+            // Po niektórych błędach SQLite cofa transakcję sam i wtedy nie ma już czego cofać.
+            let _ = self.0.exec(self.1);
+        }
+    }
+}
+
 // Metody uprawnienia Db.
 pub trait DbCalls {
     fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R;
@@ -4126,22 +4164,24 @@ impl DbCalls for DbShared {
                 self.rows(self.save, &[&coll, &key, &val])?;
                 Ok(V::Unit)
             }
+            "delete" => {
+                self.rows(self.delete, &[&disp(&arg(0, "collection")), &disp(&arg(1, "key"))])?;
+                Ok(V::Unit)
+            }
+            // Punkt zapisu ma zawsze tę samą nazwę: w transakcji w transakcji SQLite bierze ostatni.
             _ => {
                 let f = arg(0, "");
-                let n = self.sp.get() + 1;
-                self.sp.set(n);
-                self.exec(&format!("SAVEPOINT sp{}", n))?;
+                let outer = unsafe { (self.lib.get_autocommit)(self.db) } != 0;
+                self.rows(self.begin, &[])?;
+                let mut undo = Undo(&self, if outer { "ROLLBACK" } else { "ROLLBACK TO sowa; RELEASE sowa" });
                 let inner = V::Cap(Rc::new(Cap::Db(self.clone(), depth + 1)));
-                match apply(&f, inner) {
+                match apply(&f, inner).and_then(|r| self.rows(self.commit, &[]).map(|_| r)) {
                     Ok(r) => {
-                        self.exec(&format!("RELEASE sp{}", n))?;
+                        undo.1 = "";
                         Ok(r)
                     }
-                    Err(e) => {
-                        self.exec(&format!("ROLLBACK TO sp{}", n))?;
-                        self.exec(&format!("RELEASE sp{}", n))?;
-                        if matches!(*e.0, Why::Db(_)) { Ok(vsing("DbError")) } else { Err(e) }
-                    }
+                    Err(e) if matches!(*e.0, Why::Db(_)) => Ok(vsing("DbError")),
+                    Err(e) => Err(e),
                 }
             }
         }
@@ -4161,7 +4201,9 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
         get: std::ptr::null_mut(),
         all: std::ptr::null_mut(),
         save: std::ptr::null_mut(),
-        sp: Cell::new(0),
+        delete: std::ptr::null_mut(),
+        begin: std::ptr::null_mut(),
+        commit: std::ptr::null_mut(),
     };
     if path != ":memory:" {
         sh.exec("PRAGMA journal_mode = WAL")?;
@@ -4180,6 +4222,9 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
     sh.save = prep(
         "INSERT INTO sowa_kv (collection, key, value) VALUES (?1, ?2, ?3) ON CONFLICT (collection, key) DO UPDATE SET value = excluded.value",
     )?;
+    sh.delete = prep("DELETE FROM sowa_kv WHERE collection = ?1 AND key = ?2")?;
+    sh.begin = prep("SAVEPOINT sowa")?;
+    sh.commit = prep("RELEASE sowa")?;
     Ok(V::Cap(Rc::new(Cap::Db(Rc::new(sh), 0))))
 }
 
@@ -4564,6 +4609,8 @@ pub struct Spec {
     pub dir: Option<&'static str>,
     pub args: Option<&'static [&'static str]>,
     pub input: Option<&'static str>,
+    pub cors: Option<&'static str>,
+    pub public: Option<Public>,
 }
 
 // Nazwa i funkcja tworząca zasób danego typu. Generator wpisuje samą nazwę.
@@ -4603,7 +4650,8 @@ pub fn mk_mailer(sp: &Spec) -> R {
 }
 #[cfg(not(sowa_mini))]
 pub fn mk_server(sp: &Spec) -> R {
-    Ok(V::Cap(Rc::new(Cap::Server(sp.listen.unwrap_or("127.0.0.1:8080"), serve))))
+    let site = Site { listen: sp.listen.unwrap_or("127.0.0.1:8080"), cors: sp.cors, public: sp.public };
+    Ok(V::Cap(Rc::new(Cap::Server(site, serve))))
 }
 pub fn mk_small(sp: &Spec) -> R {
     match sp.ty {
@@ -4627,33 +4675,65 @@ pub fn mk_small(sp: &Spec) -> R {
     }
 }
 
-// ---------- Server: HTTP/1.1 na std::net ----------
+// ---------- Server: HTTP/1.1 ----------
 //
-// Jedno żądanie na połączenie (Connection: close). Każde połączenie czyta i pisze własny wątek, więc
-// wolny klient nie wstrzymuje innych. Program woła tylko wątek główny, po kolei: wartości Sowy (Rc)
-// i połączenie SQLite są jednowątkowe, a w runtime.js Bun też woła handler w jednym wątku.
+// Pętla zdarzeń na jednym wątku. System mówi, które połączenia mają dane (kqueue na macOS, epoll na
+// Linuksie), a serwer czyta to, co już przyszło, woła program i odpisuje. Nigdy nie czeka na jedno
+// połączenie, więc wolny klient nie wstrzymuje innych. Program dostaje żądania po kolei: wartości Sowy (Rc)
+// i połączenie SQLite są jednowątkowe, a osobne wątki na połączenia tylko czekałyby na siebie.
+//
+// Połączenie zostaje otwarte na następne żądania. Żądania wysłane jedno za drugim bez czekania (potok)
+// dostają odpowiedzi w tej samej kolejności, jednym zapisem.
 // Bez TLS, HTTP/2 i Transfer-Encoding: chunked w żądaniu. HTTPS robi reverse proxy przed aplikacją.
+
+// Pola zasobu Server z sowa.toml.
+#[derive(Clone, Copy)]
+pub struct Site {
+    listen: &'static str,
+    cors: Option<&'static str>,
+    public: Option<Public>,
+}
+
+// Pliki strony: katalog, czytany przy każdym żądaniu (`sowa run`), albo treść wbudowana w program.
+#[derive(Clone, Copy)]
+pub enum Public {
+    Dir(&'static str),
+    Files(&'static [(&'static str, &'static [u8])]),
+}
 
 const HTTP_MAX_HEAD: usize = 16 << 10;
 const HTTP_MAX_BODY: usize = 1 << 20;
-const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+// Bez postępu w zaczętym żądaniu albo w wysyłaniu odpowiedzi.
+const HTTP_STUCK: u64 = 5;
+// Bez żądania na otwartym połączeniu.
+const HTTP_IDLE: u64 = 75;
+// Tyle bajtów odpowiedzi na żądania z potoku czeka najwyżej na jeden zapis.
+const HTTP_BATCH: usize = 256 << 10;
+// Najdłuższe czekanie logu w buforze, w milisekundach.
+const HTTP_LOG: u64 = 20;
 
-// Wariant Response → kod HTTP, jak $STATUS w runtime.js.
-fn http_status(v: &str) -> Option<u16> {
-    Some(match v {
-        "Ok" => 200,
-        "Redirect" => 303,
-        "BadRequest" => 400,
-        "NotFound" => 404,
-        "BadGateway" => 502,
-        _ => return None,
-    })
-}
+const HTML: &str = "text/html; charset=utf-8";
+const TEXT: &str = "text/plain; charset=utf-8";
+const JSON: &str = "application/json";
+
+// Wariant Response → kod HTTP.
+pub const RESPONSES: [(&str, u16); 9] = [
+    ("Ok", 200),
+    ("Created", 201),
+    ("NoContent", 204),
+    ("Redirect", 303),
+    ("BadRequest", 400),
+    ("NotFound", 404),
+    ("InternalServerError", 500),
+    ("BadGateway", 502),
+    ("Unavailable", 503),
+];
 
 fn http_reason(code: u16) -> &'static str {
     match code {
-        100 => "Continue",
         200 => "OK",
+        201 => "Created",
+        204 => "No Content",
         303 => "See Other",
         400 => "Bad Request",
         404 => "Not Found",
@@ -4662,178 +4742,749 @@ fn http_reason(code: u16) -> &'static str {
         413 => "Content Too Large",
         431 => "Request Header Fields Too Large",
         502 => "Bad Gateway",
+        503 => "Service Unavailable",
         _ => "Internal Server Error",
     }
 }
 
-struct HttpReq {
-    method: String,
-    path: String,
-    body: String,
+// Rodzaj pliku strony według rozszerzenia.
+fn http_type(name: &str) -> &'static str {
+    match name.rsplit_once('.').map_or("", |(_, x)| x).to_ascii_lowercase().as_str() {
+        "html" | "htm" => HTML,
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" | "map" => JSON,
+        "txt" | "md" => TEXT,
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "wasm" => "application/wasm",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
 }
 
-// Czyta jedno żądanie. Err(kod) to odpowiedź bez wołania programu, Err(0) to zerwane połączenie.
-#[cfg(not(sowa_mini))]
-fn http_read(c: &mut std::net::TcpStream, req: &mut HttpReq) -> Result<(), u16> {
-    use std::io::{Read, Write};
-    let mut buf = vec![0u8; 0];
-    let mut chunk = [0u8; 8192];
-    let head_end = loop {
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i;
+// Żądanie: wycinki tego, co przyszło z sieci.
+struct HttpReq<'a> {
+    method: &'a str,
+    path: &'a str,
+    query: &'a str,
+    body: &'a str,
+    // HTTP/1.1; w HTTP/1.0 o połączeniu, które zostaje otwarte, trzeba napisać w odpowiedzi.
+    v11: bool,
+    keep: bool,
+}
+
+enum Got<'a> {
+    // Żądanie nie przyszło jeszcze w całości: ile bajtów ma mieć (0, gdy tego nie wiadomo)
+    // i czy klient czeka z treścią na „100 Continue”.
+    Part(usize, bool),
+    // Niepoprawne żądanie: kod odpowiedzi.
+    Bad(u16),
+    // Żądanie i liczba jego bajtów.
+    Whole(HttpReq<'a>, usize),
+}
+
+// Czyta żądanie z początku `b`. Wszystko, co dwa serwery mogłyby odczytać różnie, jest tu błędem:
+// za reverse proxy taka różnica pozwala przemycić drugie żądanie w pierwszym.
+fn http_parse(b: &[u8]) -> Got<'_> {
+    // Pusty wiersz przed żądaniem: niektóre klienty kończą nim treść poprzedniego.
+    let start = if b.starts_with(b"\r\n") { 2 } else { 0 };
+    let part = || if b.len() - start > HTTP_MAX_HEAD { Got::Bad(431) } else { Got::Part(0, false) };
+    let mut at = start;
+    let mut first = None;
+    let (mut len, mut hosts, mut keep, mut close, mut expect) = (None, 0, false, false, false);
+    loop {
+        // Wiersz kończy się CRLF. Inny znak sterujący niż tabulator to błąd, także samo CR i samo LF.
+        let Some(n) = b[at..].iter().position(|&c| c < b' ' && c != b'\t' || c == 0x7f) else { return part() };
+        let l = &b[at..at + n];
+        match b[at + n..] {
+            [b'\r', b'\n', ..] => at += n + 2,
+            [b'\r'] => return part(),
+            _ => return Got::Bad(400),
         }
-        if buf.len() > HTTP_MAX_HEAD {
-            return Err(431);
+        if at - start > HTTP_MAX_HEAD {
+            return Got::Bad(431);
         }
-        match c.read(&mut chunk) {
-            Ok(0) | Err(_) => return Err(0),
-            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        if first.is_none() {
+            first = http_first(l);
+            if first.is_none() {
+                return Got::Bad(400);
+            }
+            continue;
         }
-    };
-    let head = std::str::from_utf8(&buf[..head_end]).map_err(|_| 400u16)?;
-    let mut lines = head.split("\r\n");
-    let mut first = lines.next().unwrap_or("").split(' ');
-    req.method = first.next().unwrap_or("").to_string();
-    let target = first.next().unwrap_or("");
-    req.path = target.split(['?', '#']).next().unwrap_or("").to_string();
-    if !req.path.starts_with('/') || !first.next().is_some_and(|v| v.starts_with("HTTP/1.")) {
-        return Err(400);
+        if l.is_empty() {
+            break;
+        }
+        // Spacja przed dwukropkiem i wiersz od spacji (dalszy ciąg poprzedniego) są niedozwolone.
+        let Some(colon) = l.iter().position(|&c| c == b':') else { return Got::Bad(400) };
+        let (k, v) = (&l[..colon], l[colon + 1..].trim_ascii());
+        if k.is_empty() || k.iter().any(|&c| c <= b' ') {
+            return Got::Bad(400);
+        }
+        if k.eq_ignore_ascii_case(b"content-length") {
+            if len.is_some() || v.is_empty() || !v.iter().all(u8::is_ascii_digit) {
+                return Got::Bad(400);
+            }
+            len = Some(v.iter().fold(0usize, |n, d| n.saturating_mul(10).saturating_add((d - b'0') as usize)));
+        } else if k.eq_ignore_ascii_case(b"transfer-encoding") {
+            return Got::Bad(411);
+        } else if k.eq_ignore_ascii_case(b"host") {
+            hosts += 1;
+        } else if k.eq_ignore_ascii_case(b"connection") {
+            for x in v.split(|&c| c == b',') {
+                close |= x.trim_ascii().eq_ignore_ascii_case(b"close");
+                keep |= x.trim_ascii().eq_ignore_ascii_case(b"keep-alive");
+            }
+        } else if k.eq_ignore_ascii_case(b"expect") {
+            expect = v.eq_ignore_ascii_case(b"100-continue");
+        }
     }
-    let (mut len, mut expect) = (0usize, false);
-    for l in lines {
-        let Some((k, v)) = l.split_once(':') else { return Err(400) };
-        let v = v.trim();
-        if k.eq_ignore_ascii_case("content-length") {
-            len = v.parse().map_err(|_| 400u16)?;
-        } else if k.eq_ignore_ascii_case("transfer-encoding") {
-            return Err(411);
-        } else if k.eq_ignore_ascii_case("expect") && v.eq_ignore_ascii_case("100-continue") {
-            expect = true;
-        }
+    let (Some((method, path, query, v11)), len) = (first, len.unwrap_or(0)) else { return Got::Bad(400) };
+    if hosts > 1 || v11 && hosts == 0 {
+        return Got::Bad(400);
     }
     if len > HTTP_MAX_BODY {
-        return Err(413);
+        return Got::Bad(413);
     }
-    let mut body = buf.split_off(head_end + 4);
-    if expect && body.len() < len {
-        let _ = c.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
-    }
-    while body.len() < len {
-        match c.read(&mut chunk) {
-            Ok(0) | Err(_) => return Err(0),
-            Ok(n) => body.extend_from_slice(&chunk[..n]),
-        }
-    }
-    body.truncate(len);
-    req.body = String::from_utf8(body).map_err(|_| 400u16)?;
-    Ok(())
+    let Some(body) = b.get(at..at + len) else { return Got::Part(at + len, expect && v11) };
+    let Ok(body) = std::str::from_utf8(body) else { return Got::Bad(400) };
+    Got::Whole(HttpReq { method, path, query, body, v11, keep: !close && (v11 || keep) }, at + len)
 }
 
+// Pierwszy wiersz żądania: metoda, ścieżka, zapytanie i czy to HTTP/1.1.
+fn http_first(l: &[u8]) -> Option<(&str, &str, &str, bool)> {
+    let mut parts = std::str::from_utf8(l).ok()?.split(' ');
+    let (method, to, v) = (parts.next()?, parts.next()?, parts.next()?);
+    let minor = v.strip_prefix("HTTP/1.").filter(|m| m.len() == 1 && only_digits(m))?;
+    if parts.next().is_some() || method.is_empty() || !method.is_ascii() || !to.starts_with('/') {
+        return None;
+    }
+    let to = to.split('#').next()?;
+    let (path, query) = to.split_once('?').unwrap_or((to, ""));
+    Some((method, path, query, minor != "0"))
+}
+
+// Pliki z katalogu strony i jego podkatalogów: nazwa z adresu i ścieżka na dysku. Bez plików ukrytych
+// i bez dowiązań symbolicznych, bo dowiązanie może prowadzić poza ten katalog.
 #[cfg(not(sowa_mini))]
-fn http_write(c: &mut std::net::TcpStream, code: u16, ctype: &str, location: Option<&str>, body: &str, head_only: bool) {
-    use std::io::Write;
-    let mut out = format!("HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n", code, http_reason(code), ctype, body.len());
-    if let Some(l) = location {
-        let _ = write!(out, "Location: {}\r\n", l);
-    }
-    out.push_str("\r\n");
-    if !head_only {
-        out.push_str(body);
-    }
-    let _ = c.write_all(out.as_bytes());
-    let _ = c.flush();
-}
-
-// Odpowiedź programu: kod, Location przy Redirect i treść.
-fn http_answer(handler: &V, req_type: &'static str, req: &HttpReq) -> HttpReply {
-    let method = match req.method.as_str() {
-        "GET" | "HEAD" => "Get",
-        "POST" => "Post",
-        "PUT" => "Put",
-        "PATCH" => "Patch",
-        "DELETE" => "Delete",
-        _ => return (405, None, String::new()),
-    };
-    let body = if method == "Get" { "" } else { req.body.as_str() };
-    let res = mk(req_type, vec![("method", vsing(method)), ("path", s(&req.path)), ("body", s(body))]).and_then(|q| apply(handler, q));
-    let fail = || (500, None, "Błąd programu.".to_string());
-    match res {
-        Ok(V::Var(o)) if http_status(own_name(o.n)).is_some() => {
-            let code = http_status(own_name(o.n)).unwrap();
-            if own_name(o.n) == "Redirect" {
-                return (code, o.get("to").map(disp), String::new());
+pub fn public_files(dir: &std::path::Path) -> std::io::Result<Vec<(String, std::path::PathBuf)>> {
+    let mut out = vec![];
+    let mut todo = vec![(String::new(), dir.to_path_buf())];
+    while let Some((at, dir)) = todo.pop() {
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            let (Ok(name), kind) = (e.file_name().into_string(), e.file_type()?) else { continue };
+            if name.starts_with('.') {
+                continue;
+            } else if kind.is_dir() {
+                todo.push((format!("{}{}/", at, name), e.path()));
+            } else if kind.is_file() {
+                out.push((format!("{}{}", at, name), e.path()));
             }
-            let text = match o.get("body") {
-                Some(V::Html(h)) => h.to_string(),
-                Some(v) => disp(v),
-                None => String::new(),
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+#[cfg(not(sowa_mini))]
+impl Public {
+    // Plik spod ścieżki z adresu. Adres kończący się na `/` to index.html w tym katalogu.
+    // O tym, co jest plikiem strony, decyduje tylko lista nazw, więc `..` nigdzie nie prowadzi.
+    fn file(self, path: &str) -> Option<(&'static str, std::borrow::Cow<'static, [u8]>)> {
+        let mut name = pct_decode(path.strip_prefix('/')?, false)?;
+        if name.is_empty() || name.ends_with('/') {
+            name.push_str("index.html");
+        }
+        let data = match self {
+            Public::Files(all) => all[all.binary_search_by(|f| f.0.cmp(&name)).ok()?].1.into(),
+            Public::Dir(dir) => {
+                let dir = std::path::Path::new(dir);
+                if !dir.join(&name).exists() {
+                    return None;
+                }
+                let (_, at) = public_files(dir).ok()?.into_iter().find(|f| f.0 == name)?;
+                std::fs::read(at).ok()?.into()
+            }
+        };
+        Some((http_type(&name), data))
+    }
+}
+
+// Powiadomienia systemu o połączeniach, które mają dane albo miejsce na dalszy zapis. Mówią o stanie, a nie
+// o zmianie: jeśli serwer nie odczyta wszystkiego, następne `wait` zwróci to samo połączenie.
+#[cfg(not(sowa_mini))]
+struct Poll {
+    fd: c_int,
+    events: Vec<Event>,
+}
+#[cfg(not(sowa_mini))]
+const EVENTS: usize = 256;
+
+#[cfg(all(not(sowa_mini), not(target_os = "linux")))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Event {
+    ident: usize,
+    filter: i16,
+    flags: u16,
+    fflags: u32,
+    data: isize,
+    udata: *mut u8,
+}
+#[cfg(all(not(sowa_mini), not(target_os = "linux")))]
+unsafe extern "C" {
+    fn kqueue() -> c_int;
+    fn kevent(kq: c_int, set: *const Event, n: c_int, got: *mut Event, max: c_int, wait: *const [i64; 2]) -> c_int;
+}
+#[cfg(all(not(sowa_mini), not(target_os = "linux")))]
+impl Poll {
+    fn new() -> std::io::Result<Poll> {
+        match unsafe { kqueue() } {
+            -1 => Err(std::io::Error::last_os_error()),
+            fd => Ok(Poll { fd, events: vec![Poll::event(0, 0, 0); EVENTS] }),
+        }
+    }
+    fn event(fd: c_int, filter: i16, flags: u16) -> Event {
+        Event { ident: fd as usize, filter, flags, fflags: 0, data: 0, udata: std::ptr::null_mut() }
+    }
+    // Pilnuje połączenia: czeka na dane albo (`write`) na miejsce na zapis. `new`: pierwszy raz.
+    fn watch(&self, fd: c_int, write: bool, new: bool) -> bool {
+        const READ: i16 = -1;
+        const WRITE: i16 = -2;
+        const ADD: u16 = 1;
+        const DELETE: u16 = 2;
+        let (on, off) = if write { (WRITE, READ) } else { (READ, WRITE) };
+        let set = [Poll::event(fd, on, ADD), Poll::event(fd, off, DELETE)];
+        unsafe { kevent(self.fd, set.as_ptr(), if new { 1 } else { 2 }, std::ptr::null_mut(), 0, std::ptr::null()) != -1 }
+    }
+    // Czeka na zdarzenia, najwyżej `ms` milisekund, a przy -1 bez końca. Zwraca ich liczbę.
+    fn wait(&mut self, ms: i64) -> usize {
+        let t = [ms / 1000, ms % 1000 * 1_000_000];
+        let t = if ms < 0 { std::ptr::null() } else { &t };
+        unsafe { kevent(self.fd, std::ptr::null(), 0, self.events.as_mut_ptr(), EVENTS as c_int, t) }.max(0) as usize
+    }
+    fn fd(&self, i: usize) -> c_int {
+        self.events[i].ident as c_int
+    }
+}
+
+#[cfg(all(not(sowa_mini), target_os = "linux"))]
+#[repr(C)]
+#[cfg_attr(target_arch = "x86_64", repr(packed))]
+#[derive(Clone, Copy)]
+struct Event {
+    events: u32,
+    data: u64,
+}
+#[cfg(all(not(sowa_mini), target_os = "linux"))]
+unsafe extern "C" {
+    fn epoll_create1(flags: c_int) -> c_int;
+    fn epoll_ctl(ep: c_int, what: c_int, fd: c_int, e: *mut Event) -> c_int;
+    fn epoll_wait(ep: c_int, got: *mut Event, max: c_int, ms: c_int) -> c_int;
+}
+#[cfg(all(not(sowa_mini), target_os = "linux"))]
+impl Poll {
+    fn new() -> std::io::Result<Poll> {
+        const CLOEXEC: c_int = 0o2000000;
+        match unsafe { epoll_create1(CLOEXEC) } {
+            -1 => Err(std::io::Error::last_os_error()),
+            fd => Ok(Poll { fd, events: vec![Event { events: 0, data: 0 }; EVENTS] }),
+        }
+    }
+    fn watch(&self, fd: c_int, write: bool, new: bool) -> bool {
+        const IN: u32 = 1;
+        const OUT: u32 = 4;
+        const ADD: c_int = 1;
+        const MOD: c_int = 3;
+        let mut e = Event { events: if write { OUT } else { IN }, data: fd as u64 };
+        unsafe { epoll_ctl(self.fd, if new { ADD } else { MOD }, fd, &mut e) != -1 }
+    }
+    fn wait(&mut self, ms: i64) -> usize {
+        unsafe { epoll_wait(self.fd, self.events.as_mut_ptr(), EVENTS as c_int, ms as c_int) }.max(0) as usize
+    }
+    fn fd(&self, i: usize) -> c_int {
+        self.events[i].data as c_int
+    }
+}
+
+#[cfg(not(sowa_mini))]
+struct Conn {
+    c: std::net::TcpStream,
+    // Początek żądania, które nie przyszło jeszcze w całości, i liczba bajtów, od której jest co czytać.
+    inp: Vec<u8>,
+    need: usize,
+    // Odpowiedzi, których system nie przyjął od razu, i ile z nich już wyszło. Póki tu coś jest, serwer
+    // nie czyta następnych żądań, więc klient, który nie odbiera odpowiedzi, nie zajmie całej pamięci.
+    out: Vec<u8>,
+    sent: usize,
+    // Ostatni postęp: przyszły dane albo wyszła część odpowiedzi.
+    seen: std::time::Instant,
+    // Klient dostał już „100 Continue”.
+    asked: bool,
+    // Po tej odpowiedzi koniec, a `bad`: po niepoprawnym żądaniu.
+    bye: bool,
+    bad: bool,
+}
+
+#[cfg(not(sowa_mini))]
+impl Conn {
+    // Wysyła to, co jest w `out`. Some(false): system nie przyjmie teraz więcej, None: połączenie zerwane.
+    fn push(&mut self, now: std::time::Instant) -> Option<bool> {
+        use std::io::{ErrorKind, Write};
+        while self.sent < self.out.len() {
+            match self.c.write(&self.out[self.sent..]) {
+                Ok(n) if n > 0 => {
+                    self.sent += n;
+                    self.seen = now;
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return Some(false),
+                _ => return None,
+            }
+        }
+        self.sent = 0;
+        self.out.clear();
+        Some(true)
+    }
+    // Ostatnia odpowiedź wyszła. Zwraca, czy połączenie jeszcze zostaje: po niepoprawnym żądaniu klient może
+    // dalej wysyłać jego resztę, a zamknięcie z nieodczytanymi danymi skasowałoby mu odpowiedź.
+    fn over(&self) -> bool {
+        self.bad && self.c.shutdown(std::net::Shutdown::Write).is_ok()
+    }
+}
+
+#[cfg(not(sowa_mini))]
+struct Srv<'a> {
+    site: Site,
+    handler: &'a V,
+    // Rekord żądania w programie.
+    req: T,
+    poll: Poll,
+    // Połączenia pod numerem deskryptora.
+    conns: Vec<Option<Box<Conn>>>,
+    open: usize,
+    now: std::time::Instant,
+    swept: std::time::Instant,
+    // Bufory wspólne dla połączeń: dane z sieci, odpowiedzi i treść w JSON-ie.
+    buf: Vec<u8>,
+    out: Vec<u8>,
+    json: String,
+    // Gotowe nagłówki: Date z bieżącej sekundy i Access-Control-Allow-Origin.
+    sec: i64,
+    date: String,
+    cors: String,
+}
+
+#[cfg(not(sowa_mini))]
+impl Srv<'_> {
+    fn run(&mut self, l: std::net::TcpListener) -> R {
+        use std::os::fd::AsRawFd;
+        use std::time::{Duration, Instant};
+        // Od kiedy log czeka w buforze.
+        let mut since: Option<Instant> = None;
+        loop {
+            let before = Instant::now();
+            let ms = if since.is_some() {
+                HTTP_LOG as i64
+            } else if self.open > 0 {
+                1000
+            } else {
+                -1
             };
-            (code, None, text)
+            let n = self.poll.wait(ms);
+            self.tick();
+            for i in 0..n {
+                let fd = self.poll.fd(i);
+                if fd == l.as_raw_fd() {
+                    self.accept(&l);
+                } else if let Some(mut c) = self.conns.get_mut(fd as usize).and_then(Option::take) {
+                    if self.turn(&mut c, fd) {
+                        self.conns[fd as usize] = Some(c);
+                    } else {
+                        self.open -= 1;
+                    }
+                }
+            }
+            // Połączenia, które nie miały nic do odczytania, liczą czas do chwili przed `wait`: później mogły
+            // przyjść dane, gdy program zajmował się innym żądaniem.
+            if n < EVENTS && before.duration_since(self.swept).as_secs() >= 1 {
+                self.swept = before;
+                self.sweep(before);
+            }
+            match out_waiting() {
+                0 => since = None,
+                k => {
+                    let t = *since.get_or_insert(self.now);
+                    if n == 0 || k > 1 << 16 || self.now.duration_since(t) >= Duration::from_millis(HTTP_LOG) {
+                        out_flush();
+                        since = None;
+                    }
+                }
+            }
         }
-        Ok(v) => {
-            eprintln!("[sowa] nieznana odpowiedź: {}", show(&v));
-            fail()
+    }
+
+    // Czas i nagłówek Date.
+    fn tick(&mut self) {
+        self.now = std::time::Instant::now();
+        let sec = unsafe { time(std::ptr::null_mut()) };
+        if sec != self.sec {
+            self.sec = sec;
+            self.date = http_date(sec);
         }
-        Err(e) => {
-            let m = explain(&e);
-            eprintln!("[sowa] {}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
-            fail()
+    }
+
+    fn accept(&mut self, l: &std::net::TcpListener) {
+        use std::os::fd::AsRawFd;
+        const ENFILE: i32 = 23;
+        const EMFILE: i32 = 24;
+        for _ in 0..64 {
+            match l.accept() {
+                Ok((c, _)) => {
+                    let fd = c.as_raw_fd();
+                    let _ = c.set_nodelay(true);
+                    if c.set_nonblocking(true).is_err() || !self.poll.watch(fd, false, true) {
+                        continue;
+                    }
+                    if self.conns.len() <= fd as usize {
+                        self.conns.resize_with(fd as usize + 1, || None);
+                    }
+                    let (seen, no) = (self.now, false);
+                    let c = Conn { c, inp: vec![], need: 0, out: vec![], sent: 0, seen, asked: no, bye: no, bad: no };
+                    self.conns[fd as usize] = Some(Box::new(c));
+                    self.open += 1;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return,
+                // Limit otwartych plików: ustępuje połączenie, na którym najdłużej nic się nie działo.
+                Err(e) if matches!(e.raw_os_error(), Some(ENFILE | EMFILE)) => {
+                    let old = self.conns.iter_mut().filter(|c| c.is_some()).min_by_key(|c| c.as_ref().map(|c| c.seen));
+                    match old {
+                        Some(c) => {
+                            *c = None;
+                            self.open -= 1;
+                        }
+                        None => return std::thread::sleep(std::time::Duration::from_millis(50)),
+                    }
+                }
+                Err(_) => {}
+            }
+        }
+    }
+
+    // Zamyka połączenia, na których za długo nic się nie dzieje.
+    fn sweep(&mut self, now: std::time::Instant) {
+        for x in self.conns.iter_mut() {
+            let Some(c) = x else { continue };
+            let busy = c.bye || !c.inp.is_empty() || !c.out.is_empty();
+            if now.saturating_duration_since(c.seen).as_secs() >= if busy { HTTP_STUCK } else { HTTP_IDLE } {
+                *x = None;
+                self.open -= 1;
+            }
+        }
+    }
+
+    // Połączenie ma dane albo miejsce na zapis. Zwraca, czy zostaje otwarte.
+    fn turn(&mut self, c: &mut Conn, fd: c_int) -> bool {
+        use std::io::{ErrorKind, Read};
+        if !c.out.is_empty() {
+            match c.push(self.now) {
+                Some(true) => c.out = vec![],
+                Some(false) => return true,
+                None => return false,
+            }
+            if !self.poll.watch(fd, false, false) {
+                return false;
+            }
+            if c.bye {
+                return c.over();
+            }
+            // Żądania, które przyszły, zanim wyszła odpowiedź.
+            let b = std::mem::take(&mut c.inp);
+            return self.requests(c, fd, &b);
+        }
+        let mut buf = std::mem::take(&mut self.buf);
+        let open = match c.c.read(&mut buf) {
+            Ok(0) => false,
+            // Reszta niepoprawnego żądania: do kosza.
+            Ok(_) if c.bye => true,
+            Ok(n) => {
+                c.seen = self.now;
+                if c.inp.is_empty() {
+                    self.requests(c, fd, &buf[..n])
+                } else {
+                    c.inp.extend_from_slice(&buf[..n]);
+                    c.inp.len() < c.need || {
+                        let b = std::mem::take(&mut c.inp);
+                        self.requests(c, fd, &b)
+                    }
+                }
+            }
+            Err(e) => matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
+        };
+        self.buf = buf;
+        open
+    }
+
+    // Odpowiada na żądania z `b` i zostawia w połączeniu początek niepełnego. Zwraca, czy zostaje otwarte.
+    fn requests(&mut self, c: &mut Conn, fd: c_int, b: &[u8]) -> bool {
+        let mut at = 0;
+        loop {
+            self.out.clear();
+            let mut more = false;
+            while at < b.len() && !c.bye && !more {
+                match http_parse(&b[at..]) {
+                    Got::Part(need, ask) => {
+                        if ask && !c.asked {
+                            c.asked = true;
+                            self.out.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
+                        }
+                        c.need = need;
+                        break;
+                    }
+                    Got::Bad(code) => {
+                        self.reply(code, "", "", b"", None);
+                        OUT.with(|o| writeln!(o.borrow_mut(), "niepoprawne żądanie → {}", code));
+                        (c.bye, c.bad) = (true, true);
+                    }
+                    Got::Whole(r, n) => {
+                        self.answer(&r);
+                        at += n;
+                        c.asked = false;
+                        c.bye = !r.keep;
+                        more = self.out.len() > HTTP_BATCH;
+                    }
+                }
+            }
+            // Bufor odpowiedzi wraca do wspólnego użytku, chyba że system nie przyjął jej w całości.
+            c.out = std::mem::take(&mut self.out);
+            match c.push(self.now) {
+                None => return false,
+                Some(false) => {
+                    c.inp = b[at..].to_vec();
+                    return self.poll.watch(fd, true, false);
+                }
+                Some(true) => self.out = std::mem::take(&mut c.out),
+            }
+            if self.out.capacity() > 1 << 20 {
+                self.out = vec![];
+            }
+            if c.bye {
+                return c.over();
+            }
+            if !more {
+                c.inp = b[at..].to_vec();
+                return true;
+            }
+        }
+    }
+
+    // Odpowiedź na jedno żądanie i wiersz w logu. W logu nie ma części adresu po `?`: bywają tam hasła i kody.
+    // Panika (błąd w runtime albo w kompilatorze) kończy tylko to żądanie kodem 500, chyba że program
+    // zbudowano z --panic-abort.
+    fn answer(&mut self, r: &HttpReq) {
+        let (start, had) = (std::time::Instant::now(), self.out.len());
+        let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.respond(r))).unwrap_or_else(|_| {
+            self.out.truncate(had);
+            self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
+        });
+        let t = (start.elapsed().as_micros() + 50) / 100;
+        OUT.with(|o| {
+            let mut o = o.borrow_mut();
+            o.push_str(r.method);
+            o.push(' ');
+            if r.path.is_ascii() {
+                o.push_str(r.path);
+            } else {
+                // Znaki sterujące spoza ASCII niektóre terminale wykonują jak polecenia.
+                o.extend(r.path.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }));
+            }
+            let _ = writeln!(o, " → {} ({}.{} ms)", code, t / 10, t % 10);
+        });
+    }
+
+    fn respond(&mut self, r: &HttpReq) -> u16 {
+        let method = match r.method {
+            "GET" | "HEAD" => "Get",
+            "POST" => "Post",
+            "PUT" => "Put",
+            "PATCH" => "Patch",
+            "DELETE" => "Delete",
+            // Przeglądarka pyta tak o zgodę, zanim wyśle żądanie ze strony spod innego adresu.
+            "OPTIONS" if self.site.cors.is_some() => {
+                let more = "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE\r\n\
+                    Access-Control-Allow-Headers: Content-Type\r\nAccess-Control-Max-Age: 600\r\n";
+                return self.reply(204, more, "", b"", Some(r));
+            }
+            _ => return self.reply(405, "Allow: GET, HEAD, POST, PUT, PATCH, DELETE\r\n", "", b"", Some(r)),
+        };
+        if method == "Get" {
+            if let Some((ctype, data)) = self.site.public.and_then(|p| p.file(r.path)) {
+                return self.reply(200, "", ctype, &data, Some(r));
+            }
+        }
+        let mut json = std::mem::take(&mut self.json);
+        json.clear();
+        let code = match self.program(method, r, &mut json) {
+            Ok(code) => code,
+            Err(e) => {
+                let m = explain(&e);
+                out_flush();
+                eprintln!("[sowa] {}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
+                self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
+            }
+        };
+        if json.capacity() <= 1 << 20 {
+            self.json = json;
+        }
+        code
+    }
+
+    // Woła program. O rodzaju treści decyduje jej typ: Html to strona, String to zwykły tekst, więc znaczniki
+    // z danych nie zadziałają w przeglądarce, a pozostałe wartości wychodzą jako JSON.
+    fn program(&mut self, method: &str, r: &HttpReq, json: &mut String) -> Result<u16, Ctl> {
+        let req = self.req.clone();
+        let Ty::Rec(n, fs) = &*req else { return terr("Request nie jest rekordem") };
+        let mut given = Vec::with_capacity(fs.len());
+        for (k, _) in fs.iter() {
+            given.push((*k, match *k {
+                "method" => vsing(method),
+                "path" => s(r.path),
+                "query" => s(r.query),
+                "body" => s(if method == "Get" { "" } else { r.body }),
+                k => return terr(format!("serwer nie zna pola {}.{} (są method, path, query i body)", n, k)),
+            }));
+        }
+        let res = apply(self.handler, V::Rec(Rc::new(Obj { n, f: build(n, fs, given)? })))?;
+        let code = match &res {
+            V::Var(o) => RESPONSES.iter().find(|(v, _)| *v == own_name(o.n)).map(|(_, code)| (o, *code)),
+            _ => None,
+        };
+        let Some((o, code)) = code else { return terr(format!("serwer nie zna odpowiedzi {}", show(&res))) };
+        if code == 303 {
+            // Znaki, które w nagłówku są niedozwolone, w tym koniec wiersza, idą jako %XX.
+            let mut to = String::from("Location: ");
+            for b in o.get("to").map(disp).unwrap_or_default().bytes() {
+                match b {
+                    b'!'..=b'~' => to.push(b as char),
+                    b => write!(to, "%{:02X}", b).unwrap_or(()),
+                }
+            }
+            to.push_str("\r\n");
+            return Ok(self.reply(code, &to, "", b"", Some(r)));
+        }
+        Ok(match o.get("body") {
+            None => self.reply(code, "", "", b"", Some(r)),
+            Some(V::Html(h)) => self.reply(code, "", HTML, h.as_bytes(), Some(r)),
+            Some(V::Str(t)) => self.reply(code, "", TEXT, t.as_bytes(), Some(r)),
+            Some(v) => {
+                json_into(json, v)?;
+                self.reply(code, "", JSON, json.as_bytes(), Some(r))
+            }
+        })
+    }
+
+    // Dopisuje odpowiedź do `out`. Bez żądania (było niepoprawne) połączenie się po niej kończy.
+    fn reply(&mut self, code: u16, more: &str, ctype: &str, body: &[u8], r: Option<&HttpReq>) -> u16 {
+        use std::io::Write;
+        let o = &mut self.out;
+        let _ = write!(o, "HTTP/1.1 {} {}\r\n{}{}{}", code, http_reason(code), self.date, self.cors, more);
+        if !ctype.is_empty() {
+            let _ = write!(o, "Content-Type: {}\r\n", ctype);
+        }
+        if code != 204 {
+            let _ = write!(o, "Content-Length: {}\r\n", body.len());
+        }
+        o.extend_from_slice(match r {
+            Some(r) if r.keep && r.v11 => b"\r\n",
+            Some(r) if r.keep => b"Connection: keep-alive\r\n\r\n",
+            _ => b"Connection: close\r\n\r\n",
+        });
+        if code != 204 && r.is_none_or(|r| r.method != "HEAD") {
+            o.extend_from_slice(body);
+        }
+        code
+    }
+}
+
+// Nagłówek Date z sekund od 1970 roku, np. „Date: Mon, 28 Dec 2026 01:16:00 GMT”.
+fn http_date(t: i64) -> String {
+    unsafe extern "C" {
+        fn gmtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
+    }
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mut m: Tm = unsafe { std::mem::zeroed() };
+    unsafe { gmtime_r(&t, &mut m) };
+    let (day, month) = (DAYS[m.wday as usize % 7], MONTHS[m.mon as usize % 12]);
+    format!("Date: {}, {:02} {} {} {:02}:{:02}:{:02} GMT\r\n", day, m.mday, month, m.year + 1900, m.hour, m.min, m.sec)
+}
+
+// Każde połączenie to otwarty plik, a system pozwala programowi na 256 (macOS) albo 1024 (Linux), dopóki
+// ten sam nie poprosi o więcej.
+#[cfg(not(sowa_mini))]
+fn more_files() {
+    unsafe extern "C" {
+        fn getrlimit(what: c_int, l: *mut [u64; 2]) -> c_int;
+        fn setrlimit(what: c_int, l: *const [u64; 2]) -> c_int;
+    }
+    const NOFILE: c_int = if cfg!(target_os = "linux") { 7 } else { 8 };
+    let mut l = [0; 2];
+    unsafe {
+        if getrlimit(NOFILE, &mut l) == 0 && l[0] < l[1].min(10240) {
+            l[0] = l[1].min(10240);
+            setrlimit(NOFILE, &l);
         }
     }
 }
 
-type HttpReply = (u16, Option<String>, String);
-
 #[cfg(not(sowa_mini))]
-fn serve(listen: &str, handler: &V) -> R {
-    use std::sync::mpsc;
-    let l = match std::net::TcpListener::bind(listen) {
-        Ok(l) => l,
-        Err(e) => return terr(format!("Server: nie da się słuchać na {}: {}", listen, e)),
+fn serve(site: Site, handler: &V) -> R {
+    use std::os::fd::AsRawFd;
+    let listen = site.listen;
+    let bad = |e: std::io::Error| terr(format!("Server: nie da się słuchać na {}: {}", listen, e));
+    let (l, poll) = match (std::net::TcpListener::bind(listen), Poll::new()) {
+        (Ok(l), Ok(p)) => (l, p),
+        (Err(e), _) | (_, Err(e)) => return bad(e),
     };
-    let host = listen.rsplit_once(':').map(|(h, _)| h).unwrap_or("");
-    let port = l.local_addr().map(|a| a.port()).unwrap_or(0);
-    println!("Sowa: serwer na http://{}:{}", if host == "0.0.0.0" || host.is_empty() { "localhost" } else { host }, port);
-    // Program z własnym rekordem Request dostaje go zamiast wbudowanego HttpRequest.
-    let own = TYPES.with(|m| m.borrow().get("Request").is_some_and(|t| matches!(**t, Ty::Rec(..))));
-    let req_type = if own { "Request" } else { "HttpRequest" };
-    let (tx, rx) = mpsc::channel::<(HttpReq, mpsc::Sender<HttpReply>)>();
-    std::thread::spawn(move || {
-        for conn in l.incoming() {
-            let Ok(mut c) = conn else { continue };
-            let tx = tx.clone();
-            std::thread::spawn(move || {
-                let _ = c.set_read_timeout(Some(HTTP_TIMEOUT));
-                let _ = c.set_write_timeout(Some(HTTP_TIMEOUT));
-                let t0 = std::time::Instant::now();
-                let mut req = HttpReq { method: String::new(), path: String::new(), body: String::new() };
-                let (code, location, body) = match http_read(&mut c, &mut req) {
-                    Err(0) => return,
-                    Err(code) => (code, None, String::new()),
-                    Ok(()) => {
-                        let (rtx, rrx) = mpsc::channel();
-                        let (method, path) = (req.method.clone(), req.path.clone());
-                        if tx.send((req, rtx)).is_err() {
-                            return;
-                        }
-                        req = HttpReq { method, path, body: String::new() };
-                        rrx.recv().unwrap_or((500, None, "Błąd programu.".into()))
-                    }
-                };
-                let ctype = if code == 500 { "text/plain; charset=utf-8" } else { "text/html; charset=utf-8" };
-                http_write(&mut c, code, ctype, location.as_deref(), &body, req.method == "HEAD");
-                println!("{} {} → {} ({:.1} ms)", req.method, req.path, code, t0.elapsed().as_secs_f64() * 1000.0);
-            });
-        }
-    });
-    // Panika (błąd w runtime albo w kompilatorze) kończy tylko to żądanie kodem 500, chyba że
-    // program zbudowano z --panic-abort.
-    for (req, reply) in rx {
-        let ans = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| http_answer(handler, req_type, &req)));
-        out_flush();
-        let _ = reply.send(ans.unwrap_or_else(|_| (500, None, "Błąd programu.".into())));
+    if l.set_nonblocking(true).is_err() || !poll.watch(l.as_raw_fd(), false, true) {
+        return bad(std::io::Error::last_os_error());
     }
-    Ok(V::Unit)
+    more_files();
+    let host = listen.rsplit_once(':').map(|(h, _)| h).unwrap_or("");
+    let host = if host == "0.0.0.0" || host.is_empty() { "localhost" } else { host };
+    out_write(&format!("Sowa: serwer na http://{}:{}\n", host, l.local_addr().map(|a| a.port()).unwrap_or(0)));
+    out_flush();
+    // Program z własnym rekordem Request dostaje go zamiast wbudowanego HttpRequest.
+    let own = lookup("Request").ok().filter(|t| matches!(**t, Ty::Rec(..)));
+    let req = match own {
+        Some(t) => t,
+        None => lookup("HttpRequest")?,
+    };
+    let now = std::time::Instant::now();
+    let mut srv = Srv {
+        site,
+        handler,
+        req,
+        poll,
+        conns: vec![],
+        open: 0,
+        now,
+        swept: now,
+        buf: vec![0; 64 << 10],
+        out: vec![],
+        json: String::new(),
+        sec: -1,
+        date: String::new(),
+        cors: site.cors.map(|a| format!("Access-Control-Allow-Origin: {}\r\n", a)).unwrap_or_default(),
+    };
+    srv.run(l)
 }
 
 // ---------- Http: klient przez libcurl ----------
@@ -5119,7 +5770,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             _ => nomethod(),
         },
         V::Cap(c) => match (&**c, name) {
-            (Cap::Db(sh, depth), "get" | "all" | "save" | "transaction") => sh.clone().call(*depth, name, &arg, &targs),
+            (Cap::Db(sh, depth), "get" | "all" | "save" | "delete" | "transaction") => sh.clone().call(*depth, name, &arg, &targs),
             (Cap::Clock(now), "now") => Ok(now.clone().unwrap_or_else(now_dt)),
             (Cap::Clock(now), "today") => match now.clone().unwrap_or_else(now_dt) {
                 V::DT(y, m, d, ..) => Ok(V::Date(y, m, d)),
@@ -5201,10 +5852,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 }
                 send(server, from, *login_env, &to, &subject, &body)
             }
-            (Cap::Server(listen, serve), "serve") => {
-                out_flush();
-                serve(listen, &arg(0, "handler"))
-            }
+            (Cap::Server(site, serve), "serve") => serve(*site, &arg(0, "handler")),
             _ => nomethod(),
         },
         _ => nomethod(),
@@ -5679,7 +6327,7 @@ pub fn on_stack(_: bool, go: impl FnOnce()) {
 
 // Program: zasoby z [resources] według nazw parametrów main.
 pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
-    pools_on(&spec);
+    pools_on();
     let r = main(&Res(&spec));
     out_flush();
     if let Err(e) = r {
@@ -5690,7 +6338,7 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
 }
 
 pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
-    pools_on(&spec);
+    pools_on();
     TESTS.set(true);
     let (mut ex, mut pr, mut doc) = (0, 0, 0);
     let mut failed: Vec<String> = vec![];

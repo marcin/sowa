@@ -3321,8 +3321,22 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             }
             _ => "None".into(),
         };
+        // Pliki strony wchodzą do programu, więc działa on bez katalogu projektu. rustc nie kompiluje
+        // drugi raz tego samego kodu, stąd skrót treści w komentarzu.
+        let public = match get("static") {
+            Some(dir) => {
+                let files = crate::runtime::public_files(&project.root.join(dir)).unwrap_or_default();
+                let one = |(name, at): &(String, std::path::PathBuf)| {
+                    let mut h = std::hash::DefaultHasher::new();
+                    std::fs::read(at).unwrap_or_default().hash(&mut h);
+                    format!("({}, include_bytes!({}) as &[u8] /* {:016x} */)", q(name), q(&at.to_string_lossy()), h.finish())
+                };
+                format!("Some(Public::Files(&[{}]))", files.iter().map(one).collect::<Vec<_>>().join(", "))
+            }
+            None => "None".into(),
+        };
         items.push(format!(
-            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, args: {}, input: {} }})",
+            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, args: {}, input: {}, cors: {}, public: {} }})",
             q(&e.key),
             crate::runtime::maker(&ty).0,
             q(&ty),
@@ -3338,7 +3352,9 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             opt(get("login_env")),
             opt(get("dir")),
             args,
-            opt(get("input"))
+            opt(get("input")),
+            opt(get("cors")),
+            public
         ));
     }
     format!("fn spec() -> Vec<(&'static str, Spec)> {{\n    vec![{}]\n}}\n", items.join(", "))

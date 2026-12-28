@@ -900,6 +900,9 @@ fn res_desc(v: &Value) -> String {
             let s = val_text(x);
             parts.push(match k.as_str() {
                 "listen" => format!("nasłuch {}", s),
+                "static" => format!("pliki strony z {}", s),
+                "cors" if s == "*" => "dostęp z każdej strony w przeglądarce".into(),
+                "cors" => format!("dostęp ze strony {}", s),
                 "from" => format!("nadawca {}", s),
                 "now" => format!("zegar zatrzymany na {}", s),
                 "fake" => format!("atrapa {}", s),
