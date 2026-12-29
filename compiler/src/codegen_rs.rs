@@ -389,6 +389,8 @@ pub struct Gen<'a> {
 }
 
 pub struct Mutant {
+    // Numer na liście wszystkich mutantów (SOWA_MUTANT).
+    pub k: usize,
     pub file: String,
     pub line: usize,
     pub fname: String,
@@ -645,7 +647,7 @@ impl<'a> Gen<'a> {
     fn mutant(&mut self, e: &Expr, op: Option<&'static str>, cx: &Cx, desc: String) {
         if self.mut_on && !self.mutants.iter().any(|m| m.at == key(e)) {
             let (file, fname) = (cx.file.clone(), cx.fname.clone());
-            self.mutants.push(Mutant { file, line: e.line, fname, desc, at: key(e), op });
+            self.mutants.push(Mutant { k: self.mutants.len(), file, line: e.line, fname, desc, at: key(e), op });
         }
     }
 

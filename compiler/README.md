@@ -14,6 +14,7 @@ sowa check [KATALOG]               # sprawdza projekt
 sowa test [KATALOG]                # przykłady, property (po 100 przypadków) i bloki sowa z docs/
 sowa test --watch [KATALOG]        # to samo po każdej zmianie w plikach (działa też z check i run)
 sowa test --release [KATALOG]      # to samo przez rustc, na testy z ciężkimi obliczeniami
+sowa ask [KATALOG]                 # pyta o wyniki, których nie sprawdza żaden test, i podaje gotowe example
 sowa build [KATALOG]               # kompiluje program do KATALOG/.sowa/app_rs
 sowa run [--fake ZASÓB] [KATALOG]  # sprawdza i uruchamia, bez rustc (z --release przez rustc)
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
@@ -63,6 +64,10 @@ Stałe lokalne bez uprawnień podstawia się do warunku, a pole konstruktora i `
 
 **Testy mutacyjne** (`src/mutate.rs`): `sowa test --mutate` i `sowa review --base REF --mutate`. Kompilator robi w ciałach funkcji z `impl/` drobne zmiany: `+`↔`-`, `*`↔`/`, `<`↔`<=`, `>`↔`>=`, `==`↔`!=`, `&&`↔`||`, liczba `n` na `n+1`, `true`↔`false`, `!x` na `x`. Nie zmienia `main`, atrap ani warunków w typach, bo warunki to specyfikacja. Każdy mutant to osobny proces `sowa test` bez rustc z `SOWA_MUTANT=K`, który kończy się na pierwszym niezdanym teście. Mutanty idą równolegle, każdy z limitem czasu 10 × czas testów bez mutacji (co najmniej 2 s). Mutant jest wykryty, gdy któryś test nie przechodzi, program kończy się błędem albo przekracza czas. Wynik to `mutacje wykryte przez testy: 23 z 35` i lista tych, które przeżyły, z miejscem w kodzie (`impl/storage.sowa:27  next_seq: + → -`). W review mutuje się tylko funkcje ze zmienionych plików `impl/`.
 
+**Pytania o luki w specyfikacji** (`src/ask.rs`): `sowa ask`. Kompilator uruchamia testy mutacyjne, a dla każdego mutanta, który przeżył, szuka funkcji ze `src/` i prostych danych, dla których wynik jest inny niż bez mutacji. Gdy zmiana jest w funkcji pomocniczej z `impl/`, pyta o najbliższą funkcję ze specyfikacji, która ją wywołuje. Dane (do 300 przypadków, najwyżej 1,5 s na funkcję) powstają z typów, z literałów w istniejących przykładach i z liczb w kodzie, zawsze te same. Rekord z datą, np. fakturę, tworzy inna funkcja z `src/`. Funkcja działa tylko na zasobach z `[resources.test]`, które są w pamięci albo mają stały wynik; z plikową bazą, katalogiem na dysku albo serwerem nie jest wywoływana. Jeden przykład może wykryć kilka mutantów, więc pytań jest mniej niż mutantów. Każdy proponowany `example` jest najpierw uruchomiony przez `sowa test`: przechodzi z obecnym kodem i nie przechodzi z mutantem. Osobna reguła pyta o kwoty z ułamkiem grosza policzone z kwot co do grosza. Polecenie pokazuje najwyżej 5 pytań i niczego nie zapisuje w `src/`, `impl/` ani `docs/`.
+
+Czego `sowa ask` nie znajdzie: luk, które widać dopiero po kilku wywołaniach (np. numer drugiej faktury), wyników typu `Html`, funkcji z parametrem `Map` i zachowania, którego nie ma ani w kodzie, ani w testach. O mutantach bez pytania mówi ostatnia linia, a ich listę daje `sowa test --mutate`.
+
 **`docs.lock`** (`src/docslock.rs`) ma wiersz na każde powiązanie opisu z symbolem: sekcję `.md` albo cały plik, symbol, sposób powiązania (`doc`, `why` albo `{}`), 6 znaków hasha, kto i kiedy przejrzał. `sowa check` zgłasza uwagę przy każdym opisie, którego hash się zmienił albo którego jeszcze nie ma w pliku. `sowa review --confirm-docs` zapisuje bieżące hashe z adresem z `git config user.email`. Plik jest pod CODEOWNERS, więc potwierdzenie agenta i tak czeka na zgodę właściciela.
 
 **`sowa check --ci`** (`src/ci.rs`) czyta przez `gh api` recenzje PR, bierze ostatnie zatwierdzenie osoby z CODEOWNERS (zespół `@org/nazwa` rozwija przez API, co wymaga `read:org`) i porównuje zatwierdzony commit z głową PR. Zmiana w `src/`, `docs/`, `sowa.toml`, `docs.lock`, CODEOWNERS albo w pliku z właścicielem to błąd. Zmiana w innych plikach `impl/` przechodzi. Bez zatwierdzenia check przechodzi z uwagą, bo wymóg zatwierdzenia egzekwuje ochrona gałęzi.
@@ -102,6 +107,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/solver.rs` | czy jeden warunek wynika z drugiego, z kontrprzykładem |
 | `src/prove.rs` | dowód warunku wyniku z faktów w ciele funkcji, dla `sowa review` |
 | `src/mutate.rs` | testy mutacyjne: lista mutantów, uruchomienie, raport |
+| `src/ask.rs` | `sowa ask`: dane do pytań, wybór i sprawdzenie przykładów, raport |
 | `src/docslock.rs` | powiązania opisów z symbolami, hashe, uwagi i zapis `docs.lock` |
 | `src/ci.rs` | `sowa check --ci`: zatwierdzenie z API GitHuba i zmienione pliki od niego |
 | `src/sign.rs` | `[review]`, `sowa review --approve` i sprawdzenie podpisanego zatwierdzenia |
