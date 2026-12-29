@@ -279,17 +279,17 @@ PROPOZYCJA (26.12.2026). [Rattle](https://github.com/anthropics/rattle) (Anthrop
 | Wariant | Ocena |
 |---|---|
 | dowody pisane w osobnym języku, jak AnTT w Rattle | odrzucone: człowiek musiałby poznać drugi język; autorzy Rattle sami mają czytelność kontraktów wśród otwartych pytań |
-| obowiązkowy dowód każdego warunku | odrzucone: dziś 17 z 41 warunków w przykładach nie ma dowodu, więc taki kod by się nie skompilował |
+| obowiązkowy dowód każdego warunku | odrzucone: dziś 19 z 43 warunków w przykładach nie ma dowodu, więc taki kod by się nie skompilował |
 | dowód kompilatora aż do kodu maszynowego | odrzucone: Sowa jest dla zwykłych aplikacji, nie dla kerneli, a program i tak przechodzi przez rustc |
 | **mocniejszy solver, a dowód wymagany tylko w wybranych modułach** | **kierunek**: bez nowej składni w kontraktach, zgodnie z zasadą „dowody tylko w krytycznych modułach” |
 
-Stan w przykładach według `sowa review`:
+Stan w tych przykładach według `sowa review` (29.12.2026):
 
 | Projekt | Udowodnione | W runtime |
 |---|---|---|
 | fakturownia_web | 10 | 3 |
 | invoices | 8 | 3 |
-| bmd | 4 | 8 |
+| bmd | 4 | 10 |
 | ttfx_decrypt | 1 | 1 |
 | ttfx_decrypt_fast | 1 | 2 |
 
