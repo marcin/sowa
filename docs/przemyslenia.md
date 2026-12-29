@@ -168,7 +168,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   | rozpakowanie w `match`: `SentToKsef(reference: r, sent_at: t) =>` | druga składnia do nauczenia; zmiana pól psuje każdy `match`, nawet ten, który ich nie używa |
   | **pola nazwane, nazwa na cały wariant (`SentToKsef s => s.reference`)** | **wybrane**: ten sam dostęp do pól co w rekordach; warunek w typie działa od razu: `Invoice(α.status is SentToKsef)` |
 
-  Nazwy wariantów są unikalne w projekcie, więc `Issued` czy `NoInvoice` wystarczy bez przedrostka typu. Koszt: dwie unie nie mogą mieć wariantu o tej samej nazwie, np. `Get` w aplikacji i we wbudowanym `Method` ([fakturownia_web](../examples/fakturownia_web/src/web.sowa)).
+  Nazwy wariantów są unikalne w projekcie (a z [katalogami](#katalogi-w-src-2026-12-29) w katalogu), więc `Issued` czy `NoInvoice` wystarczy bez przedrostka typu. Koszt: dwie unie nie mogą mieć wariantu o tej samej nazwie, np. `Get` w aplikacji i we wbudowanym `Method` ([fakturownia_web](../examples/fakturownia_web/src/web.sowa)).
 - **Zasoby w testach: `[resources.test]` i atrapa jako czysta funkcja.** Funkcja z `db: Db` albo `ksef: Http` musi mieć przykłady, bo inaczej najważniejsza ścieżka (formularz → zapis → wysyłka) nie ma testu. Przykład dostaje świeże zasoby z `[resources.test]`: bazę w pamięci, zatrzymany zegar, atrapę serwera. Reguły w [zalozenia.md](zalozenia.md#zasoby-w-testach-resourcestest).
 
   | Wariant | Ocena |
@@ -580,7 +580,9 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 - **`import` na początku pliku:** druga lista tego samego co w `sowa.toml`, a przy wywołaniu i tak trzeba sprawdzić, skąd jest funkcja. `slownie.amount(x)` mówi to od razu.
 - **Import samych nazw (`amount(x)` bez przedrostka):** nazwy z biblioteki mogłyby kolidować z nazwami aplikacji, a nowa wersja biblioteki mogłaby ją zepsuć samym dodaniem funkcji.
 - **Słowo `pub`:** w `src/` trzeba by czytać każdą funkcję, żeby poznać, co biblioteka udostępnia. Wystarczy jeden plik o nazwie biblioteki.
-- **Skracanie nazwy w aplikacji (`s = { path = "../slownie" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę.
+- **Skracanie nazwy w aplikacji (`s = { path = "../slownie" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę. Wyjątek (2026-12-29): gdy nazwę ma już katalog albo inna biblioteka, [nadaje się inną](biblioteki.md#gdy-nazwa-jest-zajęta) z jawnym `name`. Bez tego dwóch cudzych bibliotek o tej samej nazwie nie dałoby się użyć razem.
+- **Pierwszeństwo przy tej samej nazwie (wygrywa katalog albo biblioteka):** dodanie katalogu `sales` po cichu zmieniłoby znaczenie istniejących `sales.total(x)`.
+- **Stały znacznik biblioteki (`lib.sales.total(x)`, `@sales.total(x)`):** każde wywołanie byłoby dłuższe z powodu rzadkiego konfliktu.
 - **Publiczny rejestr pakietów:** konta, podszywanie się pod nazwy i przejęte paczki to osobny problem. Na początek wystarczy katalog, a potem git z hashem.
 - **Zasoby w `sowa.toml` biblioteki:** biblioteka sama dałaby sobie dostęp do sieci. Zasoby przyznaje tylko aplikacja.
 - **Przykłady biblioteki uruchamiane w aplikacji:** wydłużałyby testy aplikacji, a sprawdzają kod, którego ona nie zmienia. Uruchamia je `sowa test` w bibliotece.
@@ -588,8 +590,26 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 - **Nazwa biblioteki w JSON-ie i w `to_string` (`"slownie.Eur"`):** nazwa z `sowa.toml` trafiłaby do bazy i do API, a przeniesienie typu do biblioteki zepsułoby zapisane dane. Ceną jest zakaz dwóch wariantów o tej samej nazwie w jednym polu.
 - **Warianty biblioteki bez przedrostka w `match` (`Eur =>`):** typ jest znany, więc dałoby się je odgadnąć, ale nazwa mogłaby znaczyć też wariant aplikacji. Czytający musiałby znać typ wyrażenia nad `match`.
 
+## Katalogi w `src/` (2026-12-29)
+
+Duży program potrzebuje podkatalogów. Reguła jest ta sama co dla bibliotek: `sales.total(x)`, bez `import` ([zalozenia.md](zalozenia.md#katalogi-w-src), przykład [shop](../examples/shop/)). Kto umie przeczytać `slownie.amount(x)`, umie też `sales.total(x)`. Odrzucone:
+
+- **Jedna przestrzeń nazw mimo katalogów (tak było dotąd):** dwa katalogi nie mogły mieć funkcji `find`, więc nazwy puchły do `find_product` i `find_stock_level`, a przy wywołaniu nie było widać, gdzie szukać definicji.
+- **`import` na początku pliku:** żeby wiedzieć, skąd jest `total(x)`, trzeba wrócić na górę pliku, a w diffie tej góry często nie widać. Agent musiałby też pilnować listy importów.
+- **Nazwa pliku w przedrostku (`sales.orders.total`):** dłużej, a podział pliku na dwa psułby wywołania w całym programie.
+- **Kilka poziomów (`shop.sales.orders.total`):** długie nazwy zachęcają do skrótów, a skróty to znowu `import`. Jeden poziom i biblioteki powinny wystarczyć. Do sprawdzenia na dużym programie.
+- **Nazwy ze `src/` do przesłonięcia w katalogu:** `Quantity` w jednym pliku znaczyłoby co innego niż w drugim, a z samego kodu nie byłoby tego widać.
+- **Przedrostek także we własnym katalogu:** w `src/sales/` każda linia powtarzałaby `sales.`. Wolno tak napisać, ale nie trzeba.
+
+Koszty:
+
+- Nazwa katalogu zajmuje nazwę zmiennej, tak jak nazwa biblioteki. Przy katalogu `orders` nie ma zmiennej `orders`.
+- Przeniesienie funkcji do innego katalogu zmienia jej nazwę w całym programie, a `sowa review` pokazuje je jako usuniętą i nową funkcję.
+- Każdy katalog widzi każdy inny. Nie da się zapisać, że `catalog` nie może używać `sales`.
+
 ## Otwarte pytania
 
+- **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
 - **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
@@ -617,7 +637,7 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
   - generyki: `List<Line>`? Jak łączą się z warunkami (`List<Line>(len(α) > 0)`)?
   - argumenty nazwane: `Line(name: "A", quantity: 1)`, czy obowiązkowe?
   - kopia z jednym zmienionym polem: `invoice with status: Paid`? Rozstrzygnięte: wartość pola to całe wyrażenie do przecinka, więc `p with ok: p.n >= 0` znaczy `p with ok: (p.n >= 0)`.
-  - moduły: czy wszystkie pliki w `src/` to jedna przestrzeń nazw (jak pakiet w Go), czy potrzebne są importy? Rozstrzygnięte: w projekcie jest jedna przestrzeń nazw, a funkcji i typów bibliotek używa się z nazwą biblioteki, bez importów ([biblioteki.md](biblioteki.md)).
+  - moduły: czy wszystkie pliki w `src/` to jedna przestrzeń nazw (jak pakiet w Go), czy potrzebne są importy? Rozstrzygnięte: pliki wprost w `src/` to jedna przestrzeń nazw, a rzeczy z katalogu i z biblioteki używa się z jego nazwą, bez importów ([katalogi](#katalogi-w-src-2026-12-29), [biblioteki.md](biblioteki.md)).
   - transakcje: operacja na `Db` z lambdą (`db.transaction(tx => ...)`) czy osobna konstrukcja? Rozstrzygnięte: operacja z lambdą ([Baza](zalozenia.md#baza)).
   - manifest projektu: `sowa.toml`, jakie pola?
   - łamanie długich sygnatur i `example` na kilka linii.

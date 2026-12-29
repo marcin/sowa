@@ -529,9 +529,11 @@ pub fn attach(root: &Path, files: &mut [SourceFile]) -> Option<Diag> {
     }
     let (name, code) = (parts.next()?, parts.next()?);
     for f in files.iter_mut().filter(|f| !f.is_impl) {
+        let dir = crate::dirs::of(f).map(|d| format!("{}.", d)).unwrap_or_default();
+        let qualified = |n: &str| format!("{}{}", dir, n);
         for it in &mut f.items {
             if let Item::Fn(d) = it
-                && d.name == name
+                && qualified(&d.name) == name
             {
                 match crate::parser::parse_block_src(code, &f.path, d.line) {
                     Ok(stmts) => d.examples.push(Example { line: d.line, stmts, multiline: true, nlines: 1 }),
@@ -758,7 +760,7 @@ pub fn run(p: &Project, env: &Env) -> Result<Asked, String> {
     let spec: Vec<String> = env
         .fns
         .iter()
-        .filter(|(n, f)| f.spec.is_some() && *n != "main" && !crate::library::is_foreign(n))
+        .filter(|(n, f)| f.spec.is_some() && *n != "main" && !f.is_foreign())
         .map(|(n, _)| n.clone())
         .collect();
     let base: HashMap<String, Cases> = spec.iter().cloned().zip(parallel(spec.len(), |i| ch.cases(&spec[i], None))).collect();

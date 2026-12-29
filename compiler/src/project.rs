@@ -34,6 +34,8 @@ pub struct Project {
     // Biblioteki z [libraries] i ich pliki z nazwami funkcji `biblioteka.funkcja` (library.rs).
     pub libs: Vec<Library>,
     pub lib_files: Vec<SourceFile>,
+    // Katalogi w src/ i impl/, czyli przedrostki nazw (dirs.rs).
+    pub dirs: Vec<String>,
 }
 
 pub fn find_root(start: &Path) -> Option<PathBuf> {
@@ -204,7 +206,12 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         gitattributes,
         libs: vec![],
         lib_files: vec![],
+        dirs: vec![],
     };
+    let diags = crate::dirs::attach(&mut p);
+    if !diags.is_empty() {
+        return Err(diags);
+    }
     implied_resources(&mut p);
     Ok((p, reals))
 }
@@ -339,7 +346,7 @@ fn read_md(rel: &str, src: &str) -> MdFile {
             } else if cs[j] == '{' && !in_tick {
                 let mut k = j + 1;
                 let mut name = String::new();
-                while k < cs.len() && (cs[k].is_alphanumeric() || cs[k] == '_') {
+                while k < cs.len() && (cs[k].is_alphanumeric() || matches!(cs[k], '_' | '.')) {
                     name.push(cs[k]);
                     k += 1;
                 }

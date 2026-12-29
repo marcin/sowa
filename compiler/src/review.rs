@@ -392,7 +392,12 @@ impl<'a> Rv<'a> {
             // Biblioteka to cudzy kod w programie, więc stoi na górze, choć sama nie dostaje uprawnień.
             (library::SECTION, Cat::Cap, Cat::Cap, "biblioteka"),
         ] {
-            let desc = |v: &Value| if s == library::SECTION { v.str("path").map_or_else(|| val_text(v), String::from) } else { res_desc(v) };
+            let desc = |e: &Entry| match (e.value.str("path"), e.value.str("name")) {
+                _ if s != library::SECTION => res_desc(&e.value),
+                (Some(path), Some(name)) => format!("{} ({} jako {})", path, name, e.key),
+                (Some(path), None) => path.to_string(),
+                _ => val_text(&e.value),
+            };
             let adj = |m: &str, f: &str| if s == library::SECTION { f.to_string() } else { m.to_string() };
             let (o, n) = (sec(self.old.p, s), sec(self.new.p, s));
             // Linia 0: zasób bez wpisu, wzięty z parametru main. Nowy albo usunięty widać w sygnaturze main.
@@ -401,12 +406,12 @@ impl<'a> Rv<'a> {
                 let loc = at(e.line);
                 match o.iter().find(|x| x.key == e.key) {
                     None if e.line == 0 => {}
-                    None => self.push(cat_new, &e.key, loc, format!("{} {} {}", adj("nowy", "nowa"), what, desc(&e.value)), None),
+                    None => self.push(cat_new, &e.key, loc, format!("{} {} {}", adj("nowy", "nowa"), what, desc(e)), None),
                     Some(x) if val_text(&x.value) != val_text(&e.value) => self.push(
                         cat_changed,
                         &e.key,
                         loc,
-                        format!("{} {}: {}{}{}", adj("zmieniony", "zmieniona"), what, desc(&x.value), ARROW, desc(&e.value)),
+                        format!("{} {}: {}{}{}", adj("zmieniony", "zmieniona"), what, desc(x), ARROW, desc(e)),
                         None,
                     ),
                     _ => {}
@@ -1028,6 +1033,7 @@ fn empty_project(p: &Project) -> Project {
         gitattributes: vec![],
         libs: vec![],
         lib_files: vec![],
+        dirs: vec![],
     }
 }
 

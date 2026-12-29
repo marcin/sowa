@@ -28,6 +28,22 @@ fn summary(total: Money(α >= 0 && α <= 999999999), currency: slownie.Currency)
 
 Nie ma `import`. Skąd jest funkcja albo typ, widać w miejscu użycia. `path` liczy się od katalogu z `sowa.toml` aplikacji.
 
+### Gdy nazwa jest zajęta
+
+Aplikacja może mieć katalog `src/sales/` i chcieć użyć biblioteki `sales`. Nadaje jej wtedy w `sowa.toml` inną nazwę, a w `name` podaje prawdziwą:
+
+```toml
+[libraries]
+sales_lib = { path = "../sales", name = "sales" }
+```
+
+`sales.total(x)` to funkcja z katalogu, a `sales_lib.total(x)` z biblioteki. Tak samo rozróżnia się dwie biblioteki o tej samej nazwie. Gdy nazwa jest zajęta, komunikat `sowa check` podaje gotową linię do wpisania.
+
+- **Tylko przy konflikcie.** Gdy nazwa jest wolna, inna to błąd. Dzięki temu biblioteka prawie wszędzie nazywa się tak samo.
+- Jedna biblioteka może mieć w aplikacji tylko jedną nazwę.
+- `sowa review` pokazuje obie nazwy: `nowa biblioteka ../sales (sales jako sales_lib)`.
+- Katalogi wewnątrz biblioteki nie kolidują z katalogami aplikacji.
+
 ### Typy
 
 - Nazwę biblioteki pisze się przed typem, rekordem i wariantem: `slownie.Currency`, `slownie.Eur`, `lib.Item(name: "a")`. Działa to w sygnaturach, polach, `match`, `is`, `as` i w przykładach.
@@ -46,8 +62,8 @@ slownie/
   impl/slownie.sowa    # ciała, funkcje pomocnicze i wewnętrzne typy
 ```
 
-- **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/` i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
-- **Nazwa** z `[project]` musi być taka sama jak w `[libraries]` aplikacji. Składa się z małych liter a-z, cyfr i `_`, bo stoi w kodzie przed kropką.
+- **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/`, także z [katalogów](zalozenia.md#katalogi-w-src), i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
+- **Nazwa** z `[project]` musi być taka sama jak w `[libraries]` aplikacji, chyba że [jest tam zajęta](#gdy-nazwa-jest-zajęta). Składa się z małych liter a-z, cyfr i `_`, bo stoi w kodzie przed kropką.
 - **`sowa check` i `sowa test`** działają w katalogu biblioteki jak w każdym projekcie. `sowa run` i `sowa build` kończą się błędem, bo nie ma programu do uruchomienia.
 
 ## Co sprawdza kompilator

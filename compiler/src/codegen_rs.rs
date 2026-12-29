@@ -1286,7 +1286,7 @@ impl<'a> Gen<'a> {
                 .collect();
             writeln!(out, "pub fn f_{}({}) -> Result<{}, Ctl> {{", ident(name), params.join(", "), ret.rs()).unwrap();
             let path = f.path.clone();
-            let mutate = self.mutate.as_ref().is_some_and(|m| m.is_empty() || m.contains(name)) && name != "main" && !self.fakes.contains(name) && !crate::library::is_foreign(name);
+            let mutate = self.mutate.as_ref().is_some_and(|m| m.is_empty() || m.contains(name)) && name != "main" && !self.fakes.contains(name) && !info.is_foreign();
             let start = self.mutants.len();
             let (chk, chk_code) = self.ret_check(name, &path, d, &prm, &brw, &ret).unzip();
             let mk = || {

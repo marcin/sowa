@@ -1,0 +1,16 @@
+desc Produkty w sprzedaży.
+
+type Product
+  code: String
+  name: String
+  price: Price
+
+type LookupError = Unknown
+
+fn find(code: String) -> Product | LookupError
+  example find("kubek") == Product(code: "kubek", name: "Kubek", price: 25)
+  example find("rower") == Unknown
+
+fn describe(product: Product) -> String
+  desc Nazwa i cena, np. na półkę.
+  example describe(Product(code: "kubek", name: "Kubek", price: 25)) == "Kubek, 25.00 zł"

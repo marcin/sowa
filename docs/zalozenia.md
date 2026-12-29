@@ -103,7 +103,7 @@ Reguły:
 - **Nie ma rozkładania na pola w `match`.** Zamiast `ShowInvoice(number: n) =>` jest `ShowInvoice r =>` i `r.number`. To ten sam zapis co przy rekordach i błędach (`Receipt r => return r`).
 - **Pola mogą mieć warunki**, tak jak parametry: `Redirect(to: String(starts_with(α, "/")))` nie przepuści przekierowania na inną domenę.
 - **Warunek może dotyczyć wariantu.** Dla wariantu bez danych wystarczy `==`: `Invoice(α.status == Issued)`. Dla wariantu z danymi jest `is`: `Invoice(α.status is SentToKsef)`, tak jak w `if input is not Percent`.
-- **Nazwa wariantu jest unikalna w projekcie.** Tworzenie wartości i `match` używają samej nazwy, bez `Route.`, więc dwa typy z wariantem `NotFound` to błąd kompilacji.
+- **Nazwa wariantu jest unikalna w projekcie, a gdy `src/` ma [katalogi](#katalogi-w-src), to w katalogu.** Tworzenie wartości i `match` używają samej nazwy, bez `Route.`, więc dwa typy z wariantem `NotFound` to błąd kompilacji.
 - **Błędy to też warianty**, więc mogą nieść dane: `KsefRejected(reason: String)`.
 - **Gałąź może objąć całą unię, jeśli ta ma nazwę.** `IssueError e => ...` obsługuje wszystkie warianty `IssueError`. Nowy wariant w `IssueError` nie psuje tej gałęzi, ale psuje każdy `match`, który rozpisuje jego warianty, np. w funkcji z komunikatami dla użytkownika.
 - **`as` zawęża unię.** `invoice = find_invoice(number, db) as Invoice or return NotFound(...)` zostawia tylko wariant `Invoice`, a `invoice as Invoice(α.status == Issued) or ...` sprawdza przy tym warunek.
@@ -601,6 +601,32 @@ fn read_nip(input: String) -> Nip | InvalidNip
 
 Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.sowa -linguist-generated`). `sowa.toml` nic o tym nie wie.
 
+### Katalogi w `src/`
+
+Większy program dzieli się na katalogi, np. `src/catalog/`, `src/stock/` i `src/sales/`, z tymi samymi ścieżkami w `impl/`. Do funkcji, typów i wariantów z innego katalogu pisze się jego nazwę i kropkę, tak jak przy [bibliotece](#biblioteki). Nie ma `import`:
+
+```
+// src/main.sowa
+fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
+
+// impl/main.sowa
+fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
+  product = try catalog.find(code)
+  left = try stock.left_after(code, quantity)
+  line = sales.Line(product: product, quantity: quantity)
+  return sales.describe(line) + ", zostało: " + to_string(left)
+```
+
+- **Bez przedrostka** są nazwy z własnego katalogu i z plików, które leżą wprost w `src/`. Tam trzyma się typy wspólne, np. `Quantity` w `src/types.sowa`.
+- **Nazwa pliku nie wchodzi do nazwy.** `total` z `src/sales/orders.sowa` to `sales.total`.
+- Dwa katalogi mogą mieć te same nazwy (`catalog.describe` i `sales.describe`). Nazwa z pliku wprost w `src/` nie może się powtórzyć w katalogu, więc `Quantity` wszędzie znaczy to samo.
+- Jest jeden poziom katalogów. Gdy to za mało, robi się nowy katalog obok albo bibliotekę.
+- Nazwa katalogu składa się z małych liter a-z, cyfr i `_`. Nie może się tak nazywać zmienna, parametr ani biblioteka (tej można [nadać inną nazwę](#biblioteki)), więc lepiej `sales` niż `orders`, bo zmienna `orders` jeszcze się przyda.
+- Do własnego typu wpisuje się cały typ z innego katalogu, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę katalogu.
+- Tak samo pisze się w `docs/`: `{sales.discount}` i `sales.discount(49) == 5` w bloku `sowa`.
+
+Mały program nie potrzebuje katalogów: pliki wprost w `src/` widzą się nawzajem bez przedrostków. Przykład z katalogami: [shop](../examples/shop/).
+
 ### Biblioteki
 
 Szczegóły, plan i odrzucone warianty: [biblioteki.md](biblioteki.md).
@@ -624,7 +650,8 @@ fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
 - Biblioteka nie ma własnych uprawnień i na razie nie może ich brać, więc jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
-- Nazwa biblioteki jest w aplikacji zajęta: nie może tak się nazywać zmienna ani parametr.
+- Nazwa biblioteki jest w aplikacji zajęta: nie może tak się nazywać zmienna, parametr ani katalog w `src/`.
+- Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.
 - `sowa check` w aplikacji sprawdza też biblioteki. Ich przykłady uruchamia `sowa test` w katalogu biblioteki.
 - Nowa albo zmieniona pozycja w `[libraries]` stoi w `sowa review` na górze, przy uprawnieniach.
 
