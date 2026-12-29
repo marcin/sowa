@@ -1,0 +1,47 @@
+desc Serwer: REST API w JSON-ie, fragmenty HTML dla HTMX i strona z impl/public.
+
+type Request
+  method: Method
+  path: String
+  query: String
+  body: String
+
+// Kod HTTP wynika z nazwy wariantu (200, 201, 204, 400, 404 i 500), a Content-Type z typu body.
+type Response = Ok(body: TodoView | List<TodoView> | Html) | Created(body: TodoView) | NoContent
+  | BadRequest(body: ApiError | String) | NotFound(body: ApiError | String)
+  | InternalServerError(body: ApiError)
+
+type TodoView
+  id: Int
+  title: String
+  completed: Bool
+  order: Int
+  url: String
+
+type ApiError
+  code: String
+  message: String
+
+fn handle(req: Request, db: Db) -> Response
+  desc Obsługuje jedno zapytanie.
+  doc api.md
+
+fn view(todo: Todo) -> TodoView
+  desc Zadanie z pełnym adresem, pod którym je widać.
+
+  example view(Todo(id: 7, title: "mleko", completed: false, order: 2)).url == "http://127.0.0.1:3000/todos/7"
+
+fn filtered(todos: List<Todo>, query: String) -> List<Todo>
+  desc Zadania wybrane w adresie: `filter=active`, `filter=completed` albo wszystkie.
+
+  example
+    done = Todo(id: 1, title: "mleko", completed: true, order: 0)
+    filtered([done], "filter=active") == []
+    filtered([done], "filter=completed") == [done]
+    filtered([done], "filter=inne") == [done]
+
+fn todo_item(todo: Todo) -> Html
+  desc Zadanie na liście dla HTMX. Tytuł od użytkownika jest w nim zawsze tekstem.
+  doc api.md
+
+fn main(db: Db, web: Server)

@@ -1,0 +1,14 @@
+# Katalog główny projektu Sowa. Ścieżki po doc i why liczą się od katalogu docs.
+[project]
+name = "todobackend"
+
+# Zasoby, które runtime przekazuje do main według nazwy parametru: fn main(db: Db, web: Server).
+# Baza to plik SQLite obok sowa.toml. Serwer słucha tylko na tym komputerze.
+# cors = "*" pozwala dowolnej stronie otwartej w przeglądarce czytać i zmieniać zadania. Tego wymagają
+# testy Todo-Backend, które działają z innego adresu; w prawdziwej aplikacji wpisz tu adres swojej strony.
+[resources]
+db  = { type = "Db", url = "sqlite:todos.db" }
+web = { type = "Server", listen = "127.0.0.1:3000", cors = "*", static = "impl/public" }
+
+[resources.test]
+db  = { type = "Db", url = "memory" }

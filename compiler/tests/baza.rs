@@ -1,6 +1,7 @@
 // Baza: usuwanie i transakcja w transakcji, w pamięci i w pliku. Maszyna wirtualna i rustc muszą dać to samo.
 // Cofanie transakcji po błędzie programu sprawdza serwer.rs, bo tylko serwer działa po nim dalej.
 mod wspolne;
+use std::collections::BTreeMap;
 use wspolne::*;
 
 const TOML: &str = r#"[project]
@@ -70,14 +71,6 @@ fn usuwanie_i_transakcje() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-// Polecenie SQL na pliku bazy, z pominięciem Sowy.
-fn sql(dir: &std::path::Path, text: &str) {
-    let mut c = std::process::Command::new("sqlite3");
-    c.arg(dir.join("dane.db")).arg(text);
-    let r = run(c, b"");
-    assert_eq!(r.code, Some(0), "{}", r.stderr);
-}
-
 // Wiersz zapisany w pliku bazy innym programem. Zbudowany program czyta pola prosto do struktury i musi odrzucić
 // to samo co maszyna wirtualna.
 #[test]
@@ -106,7 +99,7 @@ fn wiersz_z_innego_programu() {
         ("", ""),
     ];
     for (i, (row, want)) in cases.iter().enumerate() {
-        sql(&dir, &format!("INSERT INTO sowa_kv VALUES ('{}', '1', '{}')", i, row));
+        sql(&dir.join("dane.db"), &format!("INSERT INTO sowa_kv VALUES ('{}', '1', '{}')", i, row));
         let mut app = std::process::Command::new(dir.join(".sowa/app_rs"));
         app.current_dir(&dir);
         let input = format!("{}\n", i);
@@ -145,7 +138,7 @@ fn main(db: Db, terminal: Terminal)
     let r = sowa(&dir, &["run"], b"2\n");
     assert_eq!((r.code, r.text().as_str()), (Some(0), "2 2 [1,2,2]\n"), "{}", r.stderr);
     sql(
-        &dir,
+        &dir.join("dane.db"),
         "CREATE TRIGGER t BEFORE INSERT ON sowa_kv BEGIN
            SELECT RAISE(ABORT, 'jeden zapis') WHERE NEW.key = 'zapis';
            SELECT RAISE(ROLLBACK, 'całość') WHERE NEW.key = 'całość';
@@ -155,6 +148,194 @@ fn main(db: Db, terminal: Terminal)
         let r = sowa(&dir, args, "całość\nzapis\n2\ncałość\n".as_bytes());
         let want = "całość \"DbError\" []\nzapis 0 [1,0]\n2 2 [1,2,2]\ncałość \"DbError\" []\n";
         assert_eq!((r.code, r.text().as_str()), (Some(0), want), "{:?}: {}", args, r.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Kolekcja, którą program czyta kilka razy, zostaje w pamięci. Ma być taka, jak prosto z bazy, więc losowe polecenia
+// muszą dać to samo co prosty model: zapisy, usuwanie, transakcje cofnięte w środku i w całości, wyzwalacze, które
+// zmieniają inny wiersz albo po cichu odrzucają zapis, odczyt innym typem i lista, którą program trzyma po zapisie.
+const MEMO: &str = r#"fn number(text: String) -> Int
+  return parse_int(text) as Int or 0
+
+fn both(c: String, key: String, second: String, n: Int, db: Db) -> List<Int> | DbError
+  return db.transaction(tx =>
+    tx.save(c, key: key, value: n)
+    tx.save(c, key: second, value: n + 1)
+    return tx.all<Int>(c)
+  )
+
+fn inner(c: String, key: String, second: String, n: Int, db: Db) -> List<Int> | DbError
+  return db.transaction(tx =>
+    tx.save(c, key: key, value: n)
+    seen = tx.transaction(tx2 =>
+      tx2.delete(c, key: key)
+      tx2.save(c, key: second, value: n + 1)
+      return tx2.all<Int>(c)
+    ) as List<Int> or []
+    tx.save(c, key: "po", value: n + 2)
+    return seen + tx.all<Int>(c)
+  )
+
+fn main(db: Db, terminal: Terminal)
+  for line in terminal.lines()
+    match split(line, " ")
+      ["save", c, key, n]          => db.save(c, key: key, value: number(n))
+      ["text", c, key]             => db.save(c, key: key, value: "tekst")
+      ["item", key, n]             => db.save("items", key: key, value: Item(id: number(n), title: n))
+      ["delete", c, key]           => db.delete(c, key: key)
+      ["both", c, key, second, n]  => terminal.write(to_json(both(c, key, second, number(n), db)) + "\n")
+      ["inner", c, key, second, n] => terminal.write(to_json(inner(c, key, second, number(n), db)) + "\n")
+      ["all", c]                   => terminal.write(to_json(db.all<Int>(c)) + "\n")
+      ["floats", c]                => terminal.write(to_json(db.all<Float>(c).map(x => floor(x))) + "\n")
+      ["items"]                    => terminal.write(to_json(db.all<Item>("items")) + "\n")
+      ["hold", c, key, n]          =>
+        before = db.all<Int>(c)
+        db.save(c, key: key, value: number(n))
+        after = db.all<Int>(c)
+        terminal.write(to_json(before) + to_json(after) + "\n")
+      _ => terminal.write("?\n")
+"#;
+
+type Rows = BTreeMap<String, i64>;
+// Zapis razem z wyzwalaczami. Err(true): baza cofnęła całą transakcję.
+fn put(rows: &mut Rows, key: &str, n: i64) -> Result<(), bool> {
+    match key {
+        "zakaz" => return Err(false),
+        "całość" => return Err(true),
+        "cicho" => return Ok(()),
+        "zamiast" => {}
+        _ => {
+            rows.insert(key.to_string(), n);
+        }
+    }
+    if let ("echo" | "zamiast", Some(first)) = (key, rows.get_mut("1")) {
+        *first = n;
+    }
+    Ok(())
+}
+fn list(rows: &Rows) -> String {
+    format!("{:?}", rows.values().collect::<Vec<_>>()).replace(' ', "")
+}
+
+#[test]
+fn kolekcje_w_pamieci() {
+    let src = "type Item\n  id: Int\n  title: String\n\nfn main(db: Db, terminal: Terminal)\n";
+    let dir = files("baza-pamiec", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sowa", MEMO)]);
+    let mut g = Rng(0x9e3779b97f4a7c15);
+    let (mut input, mut want) = (vec![], vec![]);
+    let mut db = [("a", Rows::new()), ("b", Rows::new()), ("items", Rows::new())];
+    let keys = ["1", "2", "10", "a", "ą", "ż", "zz", "Z", "echo", "cicho", "zamiast"];
+    for _ in 0..800 {
+        // Najwyżej 64 zmiany czekają w pamięci na odczyt, więc czasem jest ich więcej.
+        for _ in 0..[0, 1, 1, 3, 10, 100][g.below(6) as usize] {
+            let (c, rows) = &mut db[g.below(3) as usize];
+            let (key, n) = (g.pick(&keys), g.below(1000));
+            if *c == "items" && g.below(3) > 0 {
+                put(rows, key, n).unwrap();
+                input.push(format!("item {} {}", key, n));
+                continue;
+            }
+            if *c == "items" || g.below(3) == 0 {
+                rows.remove(key);
+                input.push(format!("delete {} {}", c, key));
+                continue;
+            }
+            if g.below(8) > 0 {
+                put(rows, key, n).unwrap();
+                input.push(format!("save {} {} {}", c, key, n));
+                continue;
+            }
+            let second = g.pick(&["zakaz", "całość", "2", "echo", "nowy"]);
+            let before = rows.clone();
+            put(rows, key, n).unwrap();
+            if g.below(2) == 0 {
+                input.push(format!("both {} {} {} {}", c, key, second, n));
+                if put(rows, second, n + 1).is_err() {
+                    *rows = before;
+                    want.push("\"DbError\"".to_string());
+                } else {
+                    want.push(list(rows));
+                }
+                continue;
+            }
+            input.push(format!("inner {} {} {} {}", c, key, second, n));
+            let middle = rows.clone();
+            rows.remove(key);
+            let seen: Vec<i64> = match put(rows, second, n + 1) {
+                Ok(()) => rows.values().copied().collect(),
+                Err(false) => {
+                    *rows = middle;
+                    vec![]
+                }
+                Err(true) => {
+                    *rows = before;
+                    want.push("\"DbError\"".to_string());
+                    continue;
+                }
+            };
+            put(rows, "po", n + 2).unwrap();
+            let all: Vec<i64> = seen.into_iter().chain(rows.values().copied()).collect();
+            want.push(format!("{:?}", all).replace(' ', ""));
+        }
+        for _ in 0..1 + g.below(3) {
+            let (c, rows) = &mut db[g.below(3) as usize];
+            if *c == "items" {
+                let item = |n: &i64| format!("{{\"id\":{},\"title\":\"{}\"}}", n, n);
+                input.push("items".to_string());
+                want.push(format!("[{}]", rows.values().map(item).collect::<Vec<_>>().join(",")));
+                continue;
+            }
+            match g.below(8) {
+                0 => {
+                    let (key, n, before) = (g.pick(&keys), g.below(1000), list(rows));
+                    put(rows, key, n).unwrap();
+                    input.push(format!("hold {} {} {}", c, key, n));
+                    want.push(before + &list(rows));
+                }
+                1 => {
+                    input.push(format!("floats {}", c));
+                    want.push(list(rows));
+                }
+                _ => {
+                    input.push(format!("all {}", c));
+                    want.push(list(rows));
+                }
+            }
+        }
+    }
+    let triggers = "CREATE TRIGGER t BEFORE INSERT ON sowa_kv BEGIN
+        SELECT RAISE(ABORT, 'jeden zapis') WHERE NEW.key = 'zakaz';
+        SELECT RAISE(ROLLBACK, 'całość') WHERE NEW.key = 'całość';
+        UPDATE sowa_kv SET value = NEW.value WHERE NEW.key = 'zamiast' AND collection = NEW.collection AND key = '1';
+        SELECT RAISE(IGNORE) WHERE NEW.key IN ('cicho', 'zamiast');
+      END;
+      CREATE TRIGGER i AFTER INSERT ON sowa_kv WHEN NEW.key = 'echo' BEGIN
+        UPDATE sowa_kv SET value = NEW.value WHERE collection = NEW.collection AND key = '1';
+      END;
+      CREATE TRIGGER u AFTER UPDATE ON sowa_kv WHEN NEW.key = 'echo' BEGIN
+        UPDATE sowa_kv SET value = NEW.value WHERE collection = NEW.collection AND key = '1';
+      END";
+    let text = input.join("\n") + "\n";
+    for args in [&["run"][..], &["run", "--release"]] {
+        for name in ["dane.db", "dane.db-wal", "dane.db-shm"] {
+            let _ = std::fs::remove_file(dir.join(name));
+        }
+        sql(&dir.join("dane.db"), &format!("{} {}", KV, triggers));
+        let r = sowa(&dir, args, text.as_bytes());
+        assert_eq!((r.code, r.stderr.as_str()), (Some(0), ""), "{:?}", args);
+        // Polecenia, które coś wypisują, w tej samej kolejności co `want`.
+        let shown = input.iter().filter(|l| !["save", "item", "delete"].contains(&l.split(' ').next().unwrap()));
+        let out = r.text();
+        for (i, ((got, want), line)) in out.lines().zip(&want).zip(shown).enumerate() {
+            assert_eq!(got, want, "{:?}, odpowiedź {}: {}", args, i, line);
+        }
+        assert_eq!(out.lines().count(), want.len(), "{:?}", args);
+        // Wartość innego typu: ten sam błąd co w programie, który czyta kolekcję pierwszy raz.
+        let known = sowa(&dir, args, b"all a\nall a\nall a\ntext a 2\nall a\n");
+        let fresh = sowa(&dir, args, b"all a\n");
+        assert_eq!((known.code, &known.stderr), (Some(1), &fresh.stderr), "{:?}", args);
+        assert_eq!((known.text().lines().count(), fresh.text().as_str()), (3, ""), "{:?}", args);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
