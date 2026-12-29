@@ -5577,6 +5577,8 @@ impl Srv<'_> {
                     }
                     Got::Whole(r, n) => {
                         self.answer(&r);
+                        // Program mógł liczyć długo, a `sweep` porównuje z tym czasem ostatni ruch na połączeniu.
+                        self.tick();
                         at += n;
                         c.asked = false;
                         c.bye = !r.keep;

@@ -679,3 +679,32 @@ fn bledy_kompilacji() {
     assert_eq!(errs.len(), 6, "{:#?}", errs);
     assert_eq!(checked("bun-dawny", &["check", "--bun"], OK, "  path: String\n", " | Ok(body: Html) | Redirect(to: String)"), [""; 0]);
 }
+
+// Czas pracy programu nie liczy się do czasu, po którym serwer zamyka bezczynne połączenie (5 s).
+#[test]
+fn wolne_zapytanie() {
+    let src = "type Request\n  method: Method\n  path: String\n  body: String\n\ntype Response = Ok(body: String)\n\n\
+        fn handle(req: Request, clock: Clock) -> Response\n\nfn main(web: Server, clock: Clock)\n";
+    // Zegar chodzi co sekundę, więc 7 zmian to od 6 do 7 sekund.
+    let code = "fn main(web: Server, clock: Clock)\n  web.serve(req => handle(req, clock))\n\n\
+        fn handle(req: Request, clock: Clock) -> Response\n  if req.path != \"/slow\"\n    return Ok(body: \"szybko\")\n  \
+        var last = clock.now()\n  var ticks = 0\n  while ticks < 7\n    now = clock.now()\n    if now != last\n      \
+        last = now\n      ticks = ticks + 1\n  return Ok(body: \"wolno\")\n";
+    let toml = "[project]\nname = \"wolny\"\n\n[resources]\nweb = { type = \"Server\", listen = \"127.0.0.1:0\" }\n";
+    let dir = files("serwer-wolny", &[("sowa.toml", toml), ("src/web.sowa", src), ("impl/web.sowa", code)]);
+    std::thread::scope(|s| {
+        for (name, srv) in both(&dir) {
+            s.spawn(move || {
+                // Po wolnym żądaniu w tym samym kawałku zaczyna się następne, a jego reszta przychodzi później.
+                let next = request("GET /next", "");
+                let mut c = srv.open();
+                c.send(request("GET /slow", "") + &next[..12]);
+                assert_eq!(c.answer("GET /slow").body, "wolno", "{}", name);
+                std::thread::sleep(Duration::from_millis(1500));
+                c.send(&next[12..]);
+                assert_eq!(c.answer("GET /next").body, "szybko", "{}", name);
+            });
+        }
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
