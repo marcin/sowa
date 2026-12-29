@@ -77,6 +77,35 @@ Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie,
 
 Kierunek zależy od miejsca. Luźniejszy warunek w definicji typu albo w wyniku to osłabienie, bo reszta programu na nim polega. Luźniejszy warunek na parametrze to rozszerzenie: funkcja przyjmuje więcej danych, co widać, ale nic nie psuje. Ostrzejszy warunek na parametrze wyłapie kompilator u każdego wywołującego.
 
+## `sowa ask`: pytania o luki
+
+`sowa review` pokazuje, co się w specyfikacji zmieniło. `sowa ask` pokazuje, czego w niej brakuje: wynik, który daje obecny kod, a którego nie sprawdza żaden test.
+
+```
+$ sowa ask
+
+1. vat_percent  src/types.sowa:18
+   desc: „Stawka VAT w procentach. Zwolnienie (Exempt) liczy się jak 0%.”
+
+   Przy takich danych:
+     vat_percent(Vat5)
+   wynik to 5. Żaden test tego nie sprawdza: po zmianie 5 → 6 w impl/types.sowa:5
+   wynik to 6, a testy dalej przechodzą.
+   Czy obecny wynik jest dobry?
+
+   Jeśli wynik jest dobry, dopisz pod fn vat_percent w src/types.sowa:
+     example vat_percent(Vat5) == 5
+   Jeśli nie, dopisz ten przykład z dobrym wynikiem i popraw kod w impl/.
+```
+
+1. Agent uruchamia `sowa ask`, gdy testy przechodzą, i wkleja pytania do PR.
+2. Człowiek odpowiada „tak” albo podaje dobry wynik. Nie musi znać kodu, wystarczą dane i wynik.
+3. Agent dopisuje `example` do `src/`, a przy złym wyniku poprawia też `impl/`. Pytanie już się nie powtórzy.
+
+Agent nie odpowiada na pytania sam. Obecny wynik może być błędem, a `example` z takim wynikiem zapisałby błąd w specyfikacji. `sowa review` pokazuje nowe przykłady przed zatwierdzeniem.
+
+Jak powstają pytania i czego nie znajdą: [compiler/README.md](../compiler/README.md).
+
 ## Opisy: `docs.lock`
 
 Tekstu nie da się sprawdzić, ale da się wykryć, że mógł się zdezaktualizować. `docs.lock` trzyma hash sygnatury z warunkami i uprawnieniami z chwili, gdy człowiek potwierdził opis. Po zmianie sygnatury `sowa check` wskazuje akapity do przejrzenia, a `sowa review` na końcu pyta o każdy. Szczegóły w [zalozenia.md](zalozenia.md#co-sprawdza-kompilator).

@@ -254,6 +254,11 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - w bmd zdarzenia całego dokumentu w jednym rekordzie stanu: `sowa run` i `--bun` kopiowały wtedy całą listę przy każdej linii,
   - biblioteka standardowa Rusta w małych programach na macOS: dodaje ok. 300 KB i osobny wątek na duży stos. Zastępuje ją [ministd.rs](../compiler/src/ministd.rs), 480 linii. Na Linuksie i w programach z `Server` albo `Files` zostaje zwykła,
   - szukanie znaku po 16 bajtów także na x86: nie było na czym tego zmierzyć, więc działa tam pętla po jednym bajcie.
+- **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
+  - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
+  - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,
+  - zapisanie strony od nowa w Sowie: zgodność z oryginałem sprawdza się najłatwiej na tym samym pliku HTML,
+  - tabela `WITHOUT ROWID` w SQLite: dodanie krótkiego zadania jest wtedy szybsze o 13–17%, ale przy rekordach po 1,5 KB trwa 1,5–1,9 raza dłużej, zmiana ponad 2 razy dłużej, a plik jest ponad 2 razy większy.
 - **`Float` obok `Money` (2026-12-26).** Wcześniej `0.5` miało typ `Money`, więc średnia temperatur liczyła się jak kwota. Teraz liczba z kropką bierze typ z miejsca, a bez niego jest `Float`, bo taki jest w innych językach. `Money` i `Float` łączy się tylko przez `to_money(x, miejsca)` i `to_float(x)`. Odrzucone:
   - `Money` jako typ domyślny z osobnym zapisem dla `Float`: programy bez kwot (pomiary, grafika, statystyka) miałyby na każdym kroku nie ten typ,
   - automatyczna zamiana `Money` na `Float` w działaniach: kwota gubi grosze po cichu, a w sygnaturze tego nie widać,
@@ -349,9 +354,25 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `Files` i funkcja, która robi `Html` z pliku: program dostałby dostęp do dysku, a `Html` treść, której nie widać w kodzie,
   - dowolny katalog projektu: `static = "."` pokazałoby światu bazę. Katalog musi leżeć w `impl/` i nie może być dowiązaniem,
   - zatwierdzanie plików strony: zmieniają się często i są długie. `sowa review` wymienia je z nazwy, bo skryptów w przeglądarce nie ogranicza żadne uprawnienie.
-- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a serwer używa jednego rdzenia. Odrzucone:
+- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
+- **Wspólny zapis w serwerze (2026-12-29).** Zatwierdzenie w SQLite trwa dłużej niż sam zapis, więc zapytania, które przyszły w tej samej chwili, serwer zatwierdza razem. Odpowiedzi wysyła dopiero potem, więc klient nie dowie się o zapisie, którego nie ma w bazie. Gdy coś się nie uda, serwer cofa całość i obsługuje te same zapytania od nowa, każde osobno. Może tak zrobić, bo żadna zmienna programu nie przeżywa zapytania, a przed każdym działaniem poza bazą (plik, `Http`, wiersz na ekranie) wspólny zapis jest przerywany. W programie i w języku nic się nie zmienia. Razem z dwiema następnymi decyzjami dodawanie w `todobackend` przyspieszyło przy 8 połączeniach z 38 do 75 tys. na sekundę. Ograniczenie: gdy razem z zapisem przyjdzie wolne zapytanie, odpowiedź na zapis czeka, aż ono się skończy, a baza jest przez ten czas zablokowana dla zapisów z innych programów. Odrzucone:
+  - dobieranie do otwartego zapisu zapytań, które przyszły później: przy 8 połączeniach wolniej (50 zamiast 55 tys. dodań na sekundę), przy 64 prawie bez zmian (76 zamiast 73 tys.),
+  - powrót do osobnych zapisów po każdym zapytaniu dłuższym niż 1 ms: takie trafiają się stale, więc nic nie zostawało z zysku. Teraz po wolnym zapytaniu serwer wraca do nich na sekundę tylko wtedy, gdy czekały na nie gotowe odpowiedzi,
+  - aktywne czekanie na następne zapytanie: poniżej 1% zysku,
+  - mniejsze strony bazy (1 KB): dodawanie szybsze o 5–13%, ale dłuższe rekordy zajmują wtedy osobne strony, a istniejące bazy i tak zostałyby przy starych,
+  - `locking_mode = EXCLUSIVE`: gdy serwer działa, inny program nie otworzyłby bazy,
+  - `synchronous = OFF`: zanik zasilania mógłby uszkodzić bazę.
+- **Dziennik bazy w osobnym wątku (2026-12-29).** SQLite dopisuje zmiany do dziennika (WAL), a co 1000 stron przepisuje je do pliku bazy i czeka wtedy na dysk. Robił to co kilkaset zapisów jeden z nich i trwał sto razy dłużej niż inne. W serwerze robi to teraz osobny wątek, a zapis dopiero wtedy, gdy dziennik ma 16 MB. SQLite przed wersją 3.51.3 ma przy tym [błąd](https://www.sqlite.org/wal.html#walresetbug): może uszkodzić bazę, gdy jedno połączenie zapisuje, a drugie w tej samej chwili zaczyna przepisywać dziennik. macOS 15.7 ma wersję 3.43. Dlatego wątek dostaje zadanie dopiero wtedy, gdy już przy poprzednim zapisie nikt dziennika nie przepisywał. Ostatni zapis nie jest wtedy jeszcze przepisany, a takiego dziennika SQLite nie zaczyna od nowa. Przy ok. 785 tys. wymuszonych przestojów w najgorszym miejscu baza ani razu się nie uszkodziła. Nie chroni to przed innym programem, który pisze do tej samej bazy: na to pomaga tylko nowsze SQLite w systemie. Odrzucone:
+  - zadanie dla wątku, gdy tylko jest wolny: ta wersja w próbie z przestojami uszkadzała bazę,
+  - przepisywanie tylko w wątku: dziennik zaczyna się od nowa dopiero, gdy jest przepisany do końca, więc przy ciągłym zapisie urósł do 800 MB,
+  - rzadsze przepisywanie bez wątku: zapis szybszy o jedną czwartą, ale zanik zasilania zabrałby cztery razy więcej ostatnich zmian.
+- **Kolekcje w pamięci (2026-12-29).** `all` czytało przy każdym zapytaniu wszystkie wiersze z bazy i zamieniało je z JSON-a. Teraz kolekcja czytana drugi raz zostaje w pamięci, a zapisy ją poprawiają. Zmianę zrobioną przez inny program wykrywa `PRAGMA data_version`. Odhaczenie jednego z 1000 zadań przyspieszyło przy 8 połączeniach z 6 do 26 tys. na sekundę. Kolekcja powyżej 32 MB jest nadal czytana z bazy, żeby program nie zajął po cichu całej pamięci. Odrzucone:
+  - `get` z pamięci: samo sprawdzenie, czy ktoś nie zmienił bazy, trwa 1,2 µs, a zwykły odczyt 1,7 µs,
+  - kolekcja w pamięci od pierwszego odczytu: program, który czyta ją raz, traciłby na to czas,
+  - `BTreeMap` zamiast posortowanej listy: program większy o 33 KB,
+  - własna pamięć stron dla SQLite: ok. 100 wierszy `unsafe`. SQLite z macOS po każdym zapytaniu oddaje swoją pamięć i musi ją zbierać od nowa. Wystarczyło to wyłączyć: dodawanie przy 8 połączeniach przyspieszyło o 32%.
 
 ## Jak to robią inni
 
@@ -385,6 +406,43 @@ Czym Sowa może się wyróżnić (to akcenty, a nie przełom):
 - celowo znajoma, minimalistyczna składnia.
 
 Uczciwie: realistyczna droga może też polegać na dodaniu efektów, kontraktów i śledzenia recenzji do istniejącego stosu (linter lub reguła w CI) zamiast budowania nowego języka.
+
+## Dowody: czy iść drogą Rattle?
+
+PROPOZYCJA (26.12.2026). [Rattle](https://github.com/anthropics/rattle) (Anthropic, 17.12.2026) to język podobny do Rusta, w którym kontrakty `requires` / `ensures` są dowodzone aż do bajtów x86. Pytanie brzmiało, czy dodać takie dowody do Sowy.
+
+**Wniosek:** nie w tej postaci. Lepiej rozbudować dowody, które Sowa już ma: warunki wyniku dowodzone solverem, a bez dowodu sprawdzane w runtime.
+
+| Wariant | Ocena |
+|---|---|
+| dowody pisane w osobnym języku, jak AnTT w Rattle | odrzucone: człowiek musiałby poznać drugi język; autorzy Rattle sami mają czytelność kontraktów wśród otwartych pytań |
+| obowiązkowy dowód każdego warunku | odrzucone: dziś 19 z 43 warunków w przykładach nie ma dowodu, więc taki kod by się nie skompilował |
+| dowód kompilatora aż do kodu maszynowego | odrzucone: Sowa jest dla zwykłych aplikacji, nie dla kerneli, a program i tak przechodzi przez rustc |
+| **mocniejszy solver, a dowód wymagany tylko w wybranych modułach** | **kierunek**: bez nowej składni w kontraktach, zgodnie z zasadą „dowody tylko w krytycznych modułach” |
+
+Stan w tych przykładach według `sowa review` (29.12.2026):
+
+| Projekt | Udowodnione | W runtime |
+|---|---|---|
+| fakturownia_web | 10 | 3 |
+| invoices | 8 | 3 |
+| bmd | 4 | 10 |
+| ttfx_decrypt | 1 | 1 |
+| ttfx_decrypt_fast | 1 | 2 |
+
+Co z tego wynika:
+
+- **Dowód znajduje to, co testy pomijają.** `property line_net(line, 0) == line.unit_net * line.quantity` w [invoices](../examples/invoices/src/invoice.sowa) przechodzi 100 losowych przypadków, a jest fałszywa: dla ceny 0,005 i ilości 1 wynik to 0,01, bo `line_net` zaokrągla do grosza.
+- **Dowód nie naprawia słabego kontraktu.** `line_net` z ciałem `return 0` spełnia `Money(α >= 0)`. Wykrywają to dopiero przykłady i testy, więc dowody ich nie zastąpią.
+
+Proponowana kolejność:
+
+1. Reguły dla mnożenia i `round`: iloczyn liczb nieujemnych jest nieujemny, a `round` tego nie zmienia. Powinno wystarczyć na `line_net`.
+2. Kontrprzykłady dla `property`: generator próbuje też kwot poniżej grosza. Później dowód tam, gdzie się da.
+3. Fakty o zmiennych `var` i pętlach, które `prove.rs` dziś pomija. To prawdopodobnie główny powód słabego wyniku `bmd`.
+4. Wymóg dowodu w wybranych modułach: brak dowodu to błąd `sowa check`. Sposób oznaczania modułów jest otwarty.
+
+Jeśli solver kiedyś nie wystarczy, agent mógłby pisać lematy w `impl/`, a człowiek dalej czytałby tylko `src/`.
 
 ## Aplikacja webowa
 
@@ -503,6 +561,18 @@ process InvoiceWorker supervised(restart: 3/min)
 ```
 Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
 
+## Pytania o luki w specyfikacji (2026-12-29)
+
+Opis: [zatwierdzanie.md](zatwierdzanie.md#sowa-ask-pytania-o-luki). Lista mutacji, które przeżyły (`mark_paid: != → ==`), mówi coś tylko temu, kto czyta kod w `impl/`. `sowa ask` zamienia ją na pytanie o dane i wynik. Odrzucone:
+
+- **Dopisywanie przykładów do `src/` przez polecenie:** obecny wynik może być błędem, a wtedy specyfikacja by go utrwaliła. Przykład wchodzi dopiero po odpowiedzi człowieka.
+- **Pytania w `sowa review`:** review ma pokazywać tylko zmiany i mieścić się na ekranie. Pytania dotyczą też kodu, którego PR nie zmienia, i trwają dłużej.
+- **Pytania układane przez model językowy:** wynik byłby za każdym razem inny, a model mógłby pytać o coś, co test już sprawdza. Tu każde pytanie ma dowód: zmianę w kodzie, której testy nie widzą.
+- **Wszystkie pytania naraz:** w `examples/bmd` jest ich ponad 40. Nikt nie odpowie na tyle z uwagą, więc widać 5, najpierw o różne funkcje i o inny rodzaj wyniku.
+- **Pytania o wynik samego mutanta („czy ma być 6?”):** człowiek ma ocenić program, a nie jego zepsutą wersję. Wynik mutanta stoi obok jako wyjaśnienie, skąd pytanie.
+
+Do rozstrzygnięcia: scenariusze z kilku wywołań (np. druga faktura w roku), wyniki typu `Html` i czy CI ma wklejać pytania do PR razem z `sowa review`.
+
 ## Biblioteki (2026-12-27)
 
 Opis: [biblioteki.md](biblioteki.md). Odrzucone:
@@ -537,7 +607,7 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 - **Uprawnienia w długich łańcuchach wywołań:** czy przekazywanie `db` przez kilka warstw nie zaśmieci sygnatur na tyle, że agent zacznie dawać `Db` wszędzie „na zapas”? Może ostrzeżenie o nieużywanym uprawnieniu.
 - **Warunki wyniku sprawdzane w runtime:** czy niespełniony warunek na produkcji ma przerywać program, czy tylko logować?
 - **`property` dla złożonych typów:** jak generować dane dla rekordów z warunkami na polach, np. `Invoice(α.status == Issued)`?
-- **Granice dowodzenia:** czy ograniczyć warunki do arytmetyki liniowej? Co robić, gdy solver nie da rady (np. `total * pct / 100`)?
+- **Granice dowodzenia:** czy ograniczyć warunki do arytmetyki liniowej? Co robić, gdy solver nie da rady (np. `total * pct / 100`)? Jak oznaczyć moduł, w którym dowód jest wymagany? [Propozycja](#dowody-czy-iść-drogą-rattle).
 - **`or` z wartością domyślną:** czy `input as Percent or 0` nie połyka po cichu błędnych danych? Może dopuszczać tylko `return` i blok.
 - **Wartości limitów:** czy 3 linie `desc`, 3 przykłady i 5 linii na przykład to dobre wartości domyślne? Sprawdzić na większym kodzie.
 - **`docs.lock`:** jaki ostateczny format? Zatwierdzanie opisane w [zatwierdzanie.md](zatwierdzanie.md), tam też kolejne otwarte pytania.

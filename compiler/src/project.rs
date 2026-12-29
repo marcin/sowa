@@ -144,6 +144,8 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         }
     }
 
+    diags.extend(crate::ask::attach(root, &mut files));
+
     let mut docs = vec![];
     let mut mds = vec![];
     let docs_root = root.join(&docs_dir);

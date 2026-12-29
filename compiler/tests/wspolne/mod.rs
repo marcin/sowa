@@ -1,5 +1,6 @@
 // Wspólne dla testów z tests/: kopia projektu testowego, uruchomienie sowa i porównanie wyjść.
 #![allow(dead_code)]
+pub mod serwer;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -100,4 +101,34 @@ pub fn same(what: &str, fast: &Out, other: &Out) {
     }
     assert!(fast.stdout == other.stdout, "{}: stdout różni się bajtami", what);
     assert_eq!(fast.code, other.code, "{}: kod wyjścia", what);
+}
+
+// Te same „losowe” liczby w każdym uruchomieniu.
+pub struct Rng(pub u64);
+impl Rng {
+    pub fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    pub fn below(&mut self, n: u64) -> i64 {
+        (self.next() >> 11) as i64 % n as i64
+    }
+    pub fn pick<'a, X: ?Sized>(&mut self, all: &[&'a X]) -> &'a X {
+        all[self.below(all.len() as u64) as usize]
+    }
+}
+
+// Tabela, którą Sowa zakłada w pliku bazy. Test, który chce dodać wyzwalacze, zakłada ją sam.
+pub const KV: &str =
+    "CREATE TABLE sowa_kv (collection TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (collection, key));";
+
+// Polecenia SQL na pliku bazy, z pominięciem Sowy. Na inny zapis czeka najwyżej 5 s.
+pub fn sql(db: &Path, text: &str) -> String {
+    let mut c = Command::new("sqlite3");
+    c.args(["-cmd", ".timeout 5000"]).arg(db).arg(text);
+    let r = run(c, b"");
+    assert_eq!((r.code, r.stderr.as_str()), (Some(0), ""), "{}", text);
+    r.text()
 }

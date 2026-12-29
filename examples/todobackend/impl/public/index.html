@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Todos</title>
+<style>
+  :root {
+    --bg: #0e0f12;
+    --surface: #16181d;
+    --surface-2: #1c1f26;
+    --border: #272b35;
+    --text: #e8eaef;
+    --muted: #8b92a2;
+    --accent: #e05252;
+    --accent-hover: #eb6868;
+    --err-bg: #2a1518;
+    --err-border: #6c2830;
+    --err-text: #f7b2b7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 48px 16px 64px;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app {
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--accent);
+  }
+  .subtitle {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--err-border);
+    border-radius: 10px;
+    background: var(--err-bg);
+    color: var(--err-text);
+    font-size: 14px;
+  }
+  .error[hidden] { display: none; }
+  .error-close {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 6px;
+  }
+  .error-close:hover { background: rgba(255, 255, 255, 0.08); }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .composer {
+    display: flex;
+    gap: 8px;
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .composer input {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+  }
+  .composer input::placeholder { color: var(--muted); }
+  .composer input:focus,
+  .edit:focus,
+  button:focus-visible,
+  .title:focus-visible,
+  .toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .add-btn {
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .add-btn:hover { background: var(--accent-hover); }
+  .add-btn:disabled { opacity: 0.6; cursor: default; }
+  .todo-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .todo-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .toggle {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border: 1.5px solid var(--muted);
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+    position: relative;
+  }
+  .toggle:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .toggle:checked::after {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 2px;
+    width: 5px;
+    height: 10px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .title {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    cursor: text;
+    border-radius: 4px;
+    padding: 2px 4px;
+  }
+  .todo-item.completed .title {
+    color: var(--muted);
+    text-decoration: line-through;
+  }
+  .edit {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+  }
+  .delete {
+    flex: 0 0 auto;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .delete:hover {
+    color: var(--err-text);
+    background: rgba(224, 82, 82, 0.14);
+  }
+  .empty {
+    margin: 0;
+    padding: 36px 16px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .empty[hidden] { display: none; }
+  .footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .count { font-variant-numeric: tabular-nums; }
+  .filters {
+    display: flex;
+    gap: 4px;
+  }
+  .filter-btn,
+  .clear-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .filter-btn:hover,
+  .clear-btn:hover { color: var(--text); }
+  .filter-btn.active {
+    border-color: var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .clear-btn[hidden] { display: none; }
+  .hint {
+    margin: 14px 0 0;
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <h1>todos</h1>
+      <p class="subtitle">Sowa &middot; Server + SQLite</p>
+    </header>
+    <div id="error" class="error" role="alert" hidden>
+      <span id="error-text"></span>
+      <button id="error-close" class="error-close" type="button" aria-label="Dismiss error">&times;</button>
+    </div>
+    <section class="card" aria-label="Todo list">
+      <form id="new-form" class="composer">
+        <input id="new-todo" type="text" placeholder="What needs to be done?" autocomplete="off" aria-label="New todo" disabled>
+        <button id="add-btn" class="add-btn" type="submit" disabled>Add</button>
+      </form>
+      <ul id="todo-list" class="todo-list" aria-live="polite"></ul>
+      <p id="empty" class="empty" hidden></p>
+      <footer class="footer">
+        <span id="count" class="count">0 items left</span>
+        <div class="filters" role="tablist" aria-label="Filter todos">
+          <button type="button" class="filter-btn active" data-filter="all" role="tab" aria-selected="true">All</button>
+          <button type="button" class="filter-btn" data-filter="active" role="tab" aria-selected="false">Active</button>
+          <button type="button" class="filter-btn" data-filter="completed" role="tab" aria-selected="false">Completed</button>
+        </div>
+        <button id="clear-all" class="clear-btn" type="button" hidden disabled>Clear all</button>
+      </footer>
+    </section>
+    <p class="hint">Double-click a todo to edit. Stored in todos.db.</p>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+
+      let todos = [];
+      let filter = "all";
+      let adding = false;
+      let clearing = false;
+      let loadState = "loading";
+      let stateSeq = 0;
+      let loadController = null;
+      let loadKeepError = false;
+      let loadSeq = 0;
+      const pendingIds = new Set();
+      const staleIds = new Set();
+
+      const form = document.getElementById("new-form");
+      const input = document.getElementById("new-todo");
+      const addBtn = document.getElementById("add-btn");
+      const list = document.getElementById("todo-list");
+      const empty = document.getElementById("empty");
+      const count = document.getElementById("count");
+      const clearBtn = document.getElementById("clear-all");
+      const errorBox = document.getElementById("error");
+      const errorText = document.getElementById("error-text");
+      const errorClose = document.getElementById("error-close");
+      const filterBtns = Array.from(document.querySelectorAll(".filter-btn"));
+
+      function isRowLocked(id) {
+        return pendingIds.has(id) || staleIds.has(id);
+      }
+
+      function setRowDisabled(li, locked) {
+        if (!li) return;
+        for (const child of li.children) {
+          if (
+            child.classList.contains("toggle") ||
+            child.classList.contains("delete") ||
+            child.classList.contains("edit")
+          ) {
+            child.disabled = locked;
+          }
+        }
+      }
+
+      function sortTodos(items) {
+        return items.slice().sort((a, b) => (a.order - b.order) || (a.id - b.id));
+      }
+
+      function showError(message) {
+        errorText.textContent = message || "Something went wrong.";
+        errorBox.hidden = false;
+      }
+
+      function clearError() {
+        errorBox.hidden = true;
+        errorText.textContent = "";
+      }
+
+      async function api(path, options) {
+        const opts = options || {};
+        const init = { method: opts.method || "GET" };
+        if (opts.body !== undefined) {
+          init.headers = { "Content-Type": "application/json" };
+          init.body = JSON.stringify(opts.body);
+        }
+        if (opts.signal) init.signal = opts.signal;
+        const res = await fetch(path, init);
+        if (!res.ok) {
+          let detail = "";
+          const text = await res.text();
+          if (text) {
+            try {
+              const data = JSON.parse(text);
+              detail = data.message || data.code || text;
+            } catch (_) {
+              detail = text;
+            }
+          }
+          const err = new Error(detail || ("Request failed (HTTP " + res.status + ")"));
+          err.status = res.status;
+          throw err;
+        }
+        if (res.status === 204) {
+          return null;
+        }
+        return res.json();
+      }
+
+      function abortActiveLoad() {
+        loadSeq = 0;
+        const prev = loadController;
+        loadController = null;
+        if (prev) prev.abort();
+      }
+
+      async function loadTodos(keepError) {
+        const keep = !!keepError;
+        const seq = ++stateSeq;
+        abortActiveLoad();
+        if (seq !== stateSeq) return;
+        const controller = typeof AbortController === "function" ? new AbortController() : null;
+        loadController = controller;
+        loadSeq = seq;
+        loadKeepError = keep;
+        if (!keep) clearError();
+        if (loadState === "error") {
+          loadState = "loading";
+          render();
+        }
+        try {
+          const items = await api("/todos", controller ? { signal: controller.signal } : undefined);
+          if (seq !== stateSeq) return;
+          todos = sortTodos(items);
+          staleIds.clear();
+          loadState = "ready";
+          render();
+        } catch (err) {
+          if (seq !== stateSeq) return;
+          staleIds.clear();
+          if (loadState !== "ready") loadState = "error";
+          if (!keep || errorBox.hidden) showError(err.message);
+          render();
+        } finally {
+          if (loadSeq === seq) {
+            loadSeq = 0;
+            loadController = null;
+          }
+        }
+      }
+
+      function commitMutation(apply) {
+        stateSeq += 1;
+        let resync = false;
+        let resyncKeep = true;
+        if (loadSeq !== 0) {
+          resync = true;
+          resyncKeep = loadKeepError;
+          abortActiveLoad();
+        }
+        apply();
+        render();
+        if (resync) void loadTodos(resyncKeep);
+      }
+
+      function visibleTodos() {
+        if (filter === "active") return todos.filter((t) => !t.completed);
+        if (filter === "completed") return todos.filter((t) => t.completed);
+        return todos;
+      }
+
+      function startEdit(li, todo, label) {
+        if (li.classList.contains("editing") || isRowLocked(todo.id)) return;
+        li.classList.add("editing");
+        const editor = document.createElement("input");
+        editor.type = "text";
+        editor.className = "edit";
+        editor.value = todo.title;
+        editor.setAttribute("aria-label", "Edit todo");
+        label.replaceWith(editor);
+        editor.focus();
+        editor.select();
+
+        let done = false;
+        async function finish(save) {
+          if (done) return;
+          done = true;
+          if (!save) {
+            render();
+            return;
+          }
+          const next = editor.value.trim();
+          if (!next || next === todo.title) {
+            render();
+            return;
+          }
+          if (isRowLocked(todo.id)) {
+            render();
+            return;
+          }
+          setRowDisabled(li, true);
+          try {
+            clearError();
+            pendingIds.add(todo.id);
+            let updated;
+            try {
+              updated = await api("/todos/" + encodeURIComponent(todo.id), {
+                method: "PATCH",
+                body: { title: next }
+              });
+            } finally {
+              pendingIds.delete(todo.id);
+            }
+            commitMutation(() => {
+              todos = sortTodos(todos.map((t) => (t.id === updated.id ? updated : t)));
+            });
+          } catch (err) {
+            showError(err.message);
+            if (err && err.status === 404) {
+              staleIds.add(todo.id);
+              setRowDisabled(li, true);
+              await loadTodos(true);
+              return;
+            }
+            render();
+          }
+        }
+
+        editor.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            finish(true);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            finish(false);
+          }
+        });
+        editor.addEventListener("blur", () => finish(true));
+      }
+
+      async function toggleTodo(li, todo, checkbox) {
+        if (isRowLocked(todo.id)) {
+          checkbox.checked = !!todo.completed;
+          return;
+        }
+        setRowDisabled(li, true);
+        try {
+          clearError();
+          pendingIds.add(todo.id);
+          let updated;
+          try {
+            updated = await api("/todos/" + encodeURIComponent(todo.id), {
+              method: "PATCH",
+              body: { completed: !todo.completed }
+            });
+          } finally {
+            pendingIds.delete(todo.id);
+          }
+          commitMutation(() => {
+            todos = sortTodos(todos.map((t) => (t.id === updated.id ? updated : t)));
+          });
+        } catch (err) {
+          showError(err.message);
+          if (err && err.status === 404) {
+            staleIds.add(todo.id);
+            checkbox.checked = !!todo.completed;
+            setRowDisabled(li, true);
+            await loadTodos(true);
+            return;
+          }
+          if (checkbox.isConnected) {
+            checkbox.checked = !!todo.completed;
+            setRowDisabled(li, false);
+          } else {
+            render();
+          }
+        }
+      }
+
+      async function deleteTodo(li, id, btn) {
+        if (isRowLocked(id)) return;
+        setRowDisabled(li, true);
+        try {
+          clearError();
+          pendingIds.add(id);
+          try {
+            await api("/todos/" + encodeURIComponent(id), { method: "DELETE" });
+          } finally {
+            pendingIds.delete(id);
+          }
+          commitMutation(() => {
+            todos = todos.filter((t) => t.id !== id);
+          });
+        } catch (err) {
+          showError(err.message);
+          if (err && err.status === 404) {
+            staleIds.add(id);
+            setRowDisabled(li, true);
+            await loadTodos(true);
+            return;
+          }
+          if (btn.isConnected) {
+            setRowDisabled(li, false);
+          } else {
+            render();
+          }
+        }
+      }
+
+      function syncControls() {
+        const ready = loadState === "ready";
+        input.disabled = !ready;
+        addBtn.disabled = adding || !ready;
+        clearBtn.disabled = clearing || !ready;
+        clearBtn.hidden = !ready || todos.length === 0;
+      }
+
+      function render() {
+        const left = todos.filter((t) => !t.completed).length;
+        count.textContent = left === 1 ? "1 item left" : (left + " items left");
+        const ready = loadState === "ready";
+        syncControls();
+
+        for (const btn of filterBtns) {
+          const active = btn.dataset.filter === filter;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-selected", active ? "true" : "false");
+        }
+
+        const shown = ready ? visibleTodos() : [];
+        if (shown.length === 0) {
+          list.replaceChildren();
+          empty.hidden = false;
+          if (loadState === "loading") {
+            empty.textContent = "Loading...";
+          } else if (loadState === "error") {
+            empty.textContent = "Failed to load todos. ";
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "filter-btn";
+            retry.textContent = "Retry";
+            retry.addEventListener("click", () => loadTodos(false));
+            empty.append(retry);
+          } else if (todos.length === 0) {
+            empty.textContent = "No todos yet. Add one above.";
+          } else if (filter === "active") {
+            empty.textContent = "No active todos.";
+          } else {
+            empty.textContent = "No completed todos.";
+          }
+          return;
+        }
+
+        empty.hidden = true;
+        const frag = document.createDocumentFragment();
+        for (const todo of shown) {
+          const li = document.createElement("li");
+          li.className = todo.completed ? "todo-item completed" : "todo-item";
+          const locked = isRowLocked(todo.id);
+
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.className = "toggle";
+          checkbox.checked = !!todo.completed;
+          checkbox.disabled = locked;
+          checkbox.setAttribute(
+            "aria-label",
+            todo.completed ? "Mark as active" : "Mark as completed"
+          );
+          checkbox.addEventListener("change", () => toggleTodo(li, todo, checkbox));
+
+          const label = document.createElement("span");
+          label.className = "title";
+          label.tabIndex = 0;
+          label.title = "Double-click to edit";
+          label.textContent = todo.title;
+          label.addEventListener("dblclick", () => startEdit(li, todo, label));
+          label.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === "F2") {
+              e.preventDefault();
+              startEdit(li, todo, label);
+            }
+          });
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "delete";
+          delBtn.setAttribute("aria-label", "Delete todo");
+          delBtn.textContent = "\u00d7";
+          delBtn.disabled = locked;
+          delBtn.addEventListener("click", () => deleteTodo(li, todo.id, delBtn));
+
+          li.append(checkbox, label, delBtn);
+          frag.append(li);
+        }
+        list.replaceChildren(frag);
+      }
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (loadState !== "ready" || adding) return;
+        const title = input.value.trim();
+        if (!title) return;
+        adding = true;
+        syncControls();
+        try {
+          clearError();
+          const created = await api("/todos", { method: "POST", body: { title } });
+          commitMutation(() => {
+            if (todos.some((t) => t.id === created.id)) {
+              todos = sortTodos(todos.map((t) => (t.id === created.id ? created : t)));
+            } else {
+              todos = sortTodos(todos.concat([created]));
+            }
+          });
+          input.value = "";
+        } catch (err) {
+          showError(err.message);
+        } finally {
+          adding = false;
+          syncControls();
+          if (!document.activeElement || !document.activeElement.classList || !document.activeElement.classList.contains("edit")) {
+            input.focus();
+          }
+        }
+      });
+
+      for (const btn of filterBtns) {
+        btn.addEventListener("click", () => {
+          filter = btn.dataset.filter;
+          render();
+        });
+      }
+
+      clearBtn.addEventListener("click", async () => {
+        if (loadState !== "ready" || clearing) return;
+        clearing = true;
+        syncControls();
+        try {
+          clearError();
+          await api("/todos", { method: "DELETE" });
+          commitMutation(() => {
+            todos = [];
+            staleIds.clear();
+          });
+        } catch (err) {
+          showError(err.message);
+        } finally {
+          clearing = false;
+          syncControls();
+        }
+      });
+
+      errorClose.addEventListener("click", clearError);
+
+      render();
+      loadTodos(false);
+    })();
+  </script>
+</body>
+</html>
