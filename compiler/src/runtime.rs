@@ -1401,7 +1401,7 @@ pub fn init_builtins() {
     defnamed("MailError", tunion(vec![tvar("MailRejected"), tvar("MailTimeout")]));
     defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
     for n in [
-        "Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout", "NoKey",
+        "Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "MailRejected", "MailTimeout", "NoKey",
         "NotText", "FileSaved", "NoFile", "FileRefused", NO_VALUE, NO_FIELD,
     ] {
         defvar(n, None);
@@ -3161,6 +3161,9 @@ pub fn b_parse_money(x: V) -> R {
     }
     // Zapis jest już sprawdzony, więc błąd to tylko kwota poza zakresem.
     Ok(dec(&t).unwrap_or_else(|_| vsing("NotANumber")))
+}
+pub fn b_parse_date(x: V) -> R {
+    Ok(parse_date(st(&x, "parse_date")?.trim()).unwrap_or_else(|_| vsing("NotADate")))
 }
 pub fn b_to_string(x: V) -> R {
     Ok(s(&disp(&x)))

@@ -1672,6 +1672,7 @@ impl<'a> Vm<'a> {
             if at == key(e) {
                 match (&e.kind, op) {
                     (ExprKind::Int(n), _) => return konst(Kt::Int, V::Int(*n + 1)),
+                    (ExprKind::Dec(s), _) => return konst(Kt::Dyn, rt::dec_lit(&(s.parse::<i64>().unwrap_or(0) + 1).to_string())),
                     (ExprKind::Bool(b), _) => return konst(Kt::Bool, V::Bool(!*b)),
                     (ExprKind::Not(x), _) => {
                         let x = into_bool(self.ex(x, cx));
@@ -2510,6 +2511,7 @@ impl<'a> Vm<'a> {
             "segments" => Some(rt::b_segments),
             "parse_int" => Some(rt::b_parse_int),
             "parse_money" => Some(rt::b_parse_money),
+            "parse_date" => Some(rt::b_parse_date),
             "to_string" => Some(rt::b_to_string),
             "to_json" => Some(rt::b_to_json),
             "sum" => Some(rt::b_sum),

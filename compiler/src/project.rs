@@ -95,21 +95,21 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
 
 // Jak load, ale `at` mówi, gdzie leżą biblioteki: sowa review rozpakowuje je z gita gdzie indziej.
 pub fn load_with(root: &Path, at: &dyn Fn(&str) -> PathBuf) -> Result<Project, Vec<Diag>> {
-    let (mut p, floats) = parse(root)?;
+    let (mut p, reals) = parse(root)?;
     // Własne [libraries] biblioteki zgłasza library::rules.
     let diags = if library::is_library(&p) { vec![] } else { library::attach(&mut p, at) };
     if !diags.is_empty() {
         return Err(diags);
     }
-    let floats = floats || !p.libs.is_empty();
-    literals(&mut p, floats);
+    let reals = reals || !p.libs.is_empty();
+    literals(&mut p, reals);
     Ok(p)
 }
 
 // Biblioteka nie ma własnych bibliotek (library::rules), więc jej [libraries] zostaje nieczytane.
 pub fn load_library(root: &Path) -> Result<Project, Vec<Diag>> {
-    let (mut p, floats) = parse(root)?;
-    literals(&mut p, floats);
+    let (mut p, reals) = parse(root)?;
+    literals(&mut p, reals);
     Ok(p)
 }
 
@@ -124,7 +124,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let docs_dir = get("docs", "docs");
 
     let mut files = vec![];
-    let mut floats = false;
+    let mut reals = false;
     for (dir, is_impl) in [(&src_dir, false), (&impl_dir, true)] {
         let mut paths = vec![];
         walk(&root.join(dir), "sowa", &mut paths);
@@ -133,7 +133,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
             let module = rel(&root.join(dir), &p).trim_end_matches(".sowa").to_string();
             match fs::read_to_string(&p) {
                 Ok(src) => {
-                    floats |= has_float(&src);
+                    reals |= has_real(&src);
                     match parse_file(&src, &r, &module, is_impl) {
                         Ok(f) => files.push(f),
                         Err(d) => diags.push(d),
@@ -155,7 +155,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         let mut md = read_md(&rel(&docs_root, &p), &src);
         let path = format!("{}/{}", docs_dir, md.rel);
         md.stmts = md.blocks.iter().map(|(line, code)| parse_block_src(code, &path, *line)).collect();
-        floats |= md.blocks.iter().any(|(_, code)| has_float(code));
+        reals |= md.blocks.iter().any(|(_, code)| has_real(code));
         docs.push(md);
     }
 
@@ -206,7 +206,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         lib_files: vec![],
     };
     implied_resources(&mut p);
-    Ok((p, floats))
+    Ok((p, reals))
 }
 
 // Zasób bez ustawień nie potrzebuje wpisu w sowa.toml: wystarcza parametr main w src/. Dopisany tu
@@ -240,24 +240,26 @@ fn each_expr_all(p: &mut Project, g: &mut dyn FnMut(&mut Expr)) {
     p.docs.iter_mut().flat_map(|m| m.stmts.iter_mut().flatten()).for_each(|b| each_expr(b, g));
 }
 
-// Float poza literałem z kropką bierze się z typu albo z to_float, parse_float i sqrt.
-fn has_float(src: &str) -> bool {
-    ["Float", "to_float", "parse_float", "sqrt"].iter().any(|w| src.contains(w))
+// Float i Money poza literałem z kropką biorą się z typu albo z funkcji.
+fn has_real(src: &str) -> bool {
+    ["Float", "to_float", "parse_float", "sqrt", "Money", "to_money", "parse_money"].iter().any(|w| src.contains(w))
 }
 
-// `0.5` to Float, chyba że typ obok wymaga Money (check::money_literals). `1` w miejscu na Float też.
-fn literals(p: &mut Project, floats: bool) {
-    let mut any = floats;
+// `0.5` to Float, chyba że typ obok wymaga Money (check::money_literals). `1` w miejscu na Float to Float,
+// a w miejscu na Money kwota.
+fn literals(p: &mut Project, reals: bool) {
+    let mut any = reals;
     each_expr_all(p, &mut |e| any |= matches!(e.kind, ExprKind::Dec(_)));
     if !any {
         return;
     }
-    let money = crate::check::money_literals(p);
+    let found = crate::check::money_literals(p);
     each_expr_all(p, &mut |e| {
         let at = &raw const *e as usize;
         match &mut e.kind {
-            ExprKind::Dec(s) if !money.contains(&at) => e.kind = ExprKind::Float(std::mem::take(s)),
-            ExprKind::Int(n) if money.contains(&at) => e.kind = ExprKind::Float(n.to_string()),
+            ExprKind::Dec(s) if !found.money.contains(&at) => e.kind = ExprKind::Float(std::mem::take(s)),
+            ExprKind::Int(n) if found.int_float.contains(&at) => e.kind = ExprKind::Float(n.to_string()),
+            ExprKind::Int(n) if found.int_money.contains(&at) => e.kind = ExprKind::Dec(n.to_string()),
             _ => {}
         }
     });
