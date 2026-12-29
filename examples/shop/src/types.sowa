@@ -1,0 +1,7 @@
+desc Typy wspólne dla całego programu. Leżą wprost w src/, więc wszędzie pisze się je bez przedrostka.
+
+type Price = Money(α > 0 && α <= 100000)
+
+type Quantity = Int(α > 0 && α <= 1000)
+
+type Percent = Int(α >= 0 && α <= 100)

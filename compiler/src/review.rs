@@ -1028,6 +1028,7 @@ fn empty_project(p: &Project) -> Project {
         gitattributes: vec![],
         libs: vec![],
         lib_files: vec![],
+        dirs: vec![],
     }
 }
 

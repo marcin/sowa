@@ -2910,7 +2910,7 @@ impl<'a> Vm<'a> {
         let mut out = vec![];
         for (name, info) in &env.fns {
             let Some((d, f)) = info.spec else { continue };
-            if crate::library::is_foreign(name) || name == "main" {
+            if info.is_foreign() || name == "main" {
                 continue;
             }
             let Some(code) = self.fns.get(name).copied() else { continue };

@@ -153,6 +153,7 @@ impl Parser {
             path: path.into(),
             module: module.into(),
             is_impl,
+            is_lib: false,
             header: vec![],
             items: vec![],
             stray: vec![],

@@ -13,6 +13,7 @@ mod check;
 mod ci;
 mod codegen;
 mod codegen_rs;
+mod dirs;
 mod docslock;
 mod env;
 mod lexer;

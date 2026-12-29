@@ -46,7 +46,7 @@ slownie/
   impl/slownie.sowa    # ciała, funkcje pomocnicze i wewnętrzne typy
 ```
 
-- **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/` i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
+- **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/`, także z [katalogów](zalozenia.md#katalogi-w-src), i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
 - **Nazwa** z `[project]` musi być taka sama jak w `[libraries]` aplikacji. Składa się z małych liter a-z, cyfr i `_`, bo stoi w kodzie przed kropką.
 - **`sowa check` i `sowa test`** działają w katalogu biblioteki jak w każdym projekcie. `sowa run` i `sowa build` kończą się błędem, bo nie ma programu do uruchomienia.
 

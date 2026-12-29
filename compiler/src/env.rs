@@ -188,6 +188,10 @@ impl<'a> FnInfo<'a> {
     pub fn body(&self) -> Option<&'a Vec<Stmt>> {
         self.imp.and_then(|(d, _)| d.body.as_ref())
     }
+    // Funkcja z biblioteki, a nie z tego projektu.
+    pub fn is_foreign(&self) -> bool {
+        self.spec.or(self.imp).unwrap().1.is_lib
+    }
     pub fn is_private(&self) -> bool {
         self.spec.is_none()
     }
@@ -281,7 +285,7 @@ impl<'a> Env<'a> {
                                             &f.path,
                                             *line,
                                             format!(
-                                                "wariant {} jest już zdefiniowany ({}:{}); nazwy wariantów są unikalne w projekcie",
+                                                "wariant {} jest już zdefiniowany ({}:{}); nazwy wariantów są unikalne w katalogu",
                                                 name, prev.file, prev.line
                                             ),
                                         ));
@@ -303,7 +307,7 @@ impl<'a> Env<'a> {
                         let e = env.fns.entry(d.name.clone()).or_insert(FnInfo { spec: None, imp: None });
                         let slot = if f.is_impl { &mut e.imp } else { &mut e.spec };
                         if let Some((_, pf)) = slot {
-                            let msg = format!("funkcja {} jest już zdefiniowana w {}; nazwy funkcji są unikalne w projekcie", d.name, pf.path);
+                            let msg = format!("funkcja {} jest już zdefiniowana w {}; nazwy funkcji są unikalne w katalogu", d.name, pf.path);
                             env.diags.push(Diag::new(&f.path, d.line, msg));
                         } else {
                             *slot = Some((d, f));

@@ -143,6 +143,8 @@ pub struct SourceFile {
     pub path: String,
     pub module: String,
     pub is_impl: bool,
+    // Plik biblioteki z [libraries], a nie tego projektu.
+    pub is_lib: bool,
     pub header: Vec<Directive>,
     pub items: Vec<Item>,
     pub stray: Vec<Directive>,

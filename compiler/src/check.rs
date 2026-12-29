@@ -1,6 +1,7 @@
 // sowa check: reguły projektu, których nie pilnuje sama składnia.
 // Zwraca (błędy, uwagi). Nieznane nazwy i wywołania zgłasza też codegen.
 
+use crate::dirs;
 use crate::ast::*;
 use crate::codegen::is_cap;
 use crate::env::*;
@@ -271,7 +272,7 @@ impl<'a> Ck<'a> {
 
     fn signatures(&mut self) {
         // Funkcje bibliotek sprawdza library::errors, razem z całym ich projektem.
-        for (name, info) in self.env.fns.iter().filter(|(n, _)| !library::is_foreign(n)) {
+        for (name, info) in self.env.fns.iter().filter(|(_, i)| !i.is_foreign()) {
             match (info.spec, info.imp) {
                 (Some((s, sf)), Some((i, imf))) => {
                     if s.signature() != i.signature() {
@@ -365,11 +366,16 @@ impl<'a> Ck<'a> {
         }
     }
 
+    fn dir_hint(&self, name: &str) -> String {
+        dirs::hint(name, self.env.types.keys().chain(self.env.variants.keys()))
+    }
+
     fn type_known(&mut self, t: &TypeExpr, f: &SourceFile) {
         for a in t.alts() {
             if let TypeExpr::Name { name, args, line, .. } = a {
                 if !self.env.is_type(name) && !self.env.variants.contains_key(name) {
-                    self.err(&f.path, *line, format!("nieznany typ {}", name));
+                    let hint = self.dir_hint(name);
+                    self.err(&f.path, *line, format!("nieznany typ {}{}", name, hint));
                 }
                 if name == "List" && args.len() != 1 {
                     self.err(&f.path, *line, "List bierze jeden typ: List<T>");
@@ -726,7 +732,7 @@ impl<'a> Ck<'a> {
             "doc" | "why" => self.doc_target(&d.text, &f.path, d.line),
             "desc" => {
                 for name in brace_refs(&d.text) {
-                    if !self.symbol_exists(&name) {
+                    if !self.symbol_exists(&dirs::full(f, &name)) && !self.symbol_exists(&name) {
                         self.err(&f.path, d.line, format!("desc odwołuje się do {{{}}}, którego nie ma", name));
                     }
                 }
@@ -809,8 +815,12 @@ impl<'a> Ck<'a> {
             if self.p.libs.iter().any(|l| l.proj.name == v.name) {
                 self.errs.push(Diag::new(&f.path, v.line, format!("{} to nazwa biblioteki z [libraries]; zmień nazwę", v.name)));
             }
+            if self.p.dirs.contains(&v.name) {
+                let m = format!("{} to nazwa katalogu w {}/; zmień nazwę", v.name, self.p.src_dir);
+                self.errs.push(Diag::new(&f.path, v.line, m));
+            }
             // library::rename_all zmienia nazwy wariantów i nie rozróżnia zmiennych.
-            if self.env.variants.contains_key(&v.name) && library::is_library(self.p) {
+            if self.env.variants.contains_key(&dirs::full(f, &v.name)) && (dirs::of(f).is_some() || library::is_library(self.p)) {
                 self.errs.push(Diag::new(&f.path, v.line, format!("{} to nazwa wariantu; zmień nazwę zmiennej", v.name)));
             }
             if !v.used && !v.name.starts_with('_') {
@@ -1086,7 +1096,8 @@ impl<'a> Ck<'a> {
             }
             Pat::Name { name, bind } => {
                 if !self.env.variants.contains_key(name) && !self.env.is_type(name) {
-                    self.err(&f.path, line, format!("nieznany wariant albo typ {}", name));
+                    let hint = self.dir_hint(name);
+                    self.err(&f.path, line, format!("nieznany wariant albo typ {}{}", name, hint));
                 }
                 if let Some(b) = bind {
                     // `List xs` i `Map m` biorą typ elementów z typu podmiotu.
@@ -2420,7 +2431,7 @@ fn brace_refs(text: &str) -> Vec<String> {
         } else if cs[i] == '{' && !in_tick {
             let mut k = i + 1;
             let mut n = String::new();
-            while k < cs.len() && (cs[k].is_alphanumeric() || cs[k] == '_') {
+            while k < cs.len() && (cs[k].is_alphanumeric() || matches!(cs[k], '_' | '.')) {
                 n.push(cs[k]);
                 k += 1;
             }

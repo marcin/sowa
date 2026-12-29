@@ -45,6 +45,7 @@ Reguły:
 - Sygnatura w `impl/` musi być identyczna jak w `src/`. Zmiana sygnatury w samym `impl/` to błąd kompilacji, więc agent musi zmienić też `src/`, a to wymaga zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko to, co jest w `src/`.
 - Funkcja pomocnicza może mieć uprawnienie w parametrze, ale dostanie je tylko od funkcji z `src/`, która je ma. Moduł, w którego `src/` nie ma uprawnień, jest w całości czysty.
+- Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.sowa`. Z reszty programu pisze się `sales.total(x)` ([zalozenia.md](zalozenia.md#katalogi-w-src)).
 - `example` i `property` w `impl/` to własne testy agenta. Uruchamiają się, ale nie są specyfikacją i nie wymagają zgody.
 
 ## Zatwierdzenie na końcu

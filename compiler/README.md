@@ -102,6 +102,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/vm.rs` | program w pamięci dla `sowa test` i `run`: drzewo składni zamienione na domknięcia, `Int` i `Bool` w rejestrach, zmienne w ramkach na wspólnym stosie |
 | `src/watch.rs` | `--watch`: wykrywanie zmian i ponowne uruchamianie polecenia |
 | `src/moves.rs` | analiza dla `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
+| `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
 | `src/library.rs` | biblioteki z `[libraries]`: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
 | `src/solver.rs` | czy jeden warunek wynika z drugiego, z kontrprzykładem |
@@ -119,7 +120,8 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 ## Co sprawdza `sowa check`
 
 - Sygnatura w `impl/` jest taka sama jak w `src/`, a każda funkcja z `src/` ma ciało w `impl/` w pliku o tej samej nazwie. Funkcja tylko w `impl/` jest prywatna dla swojego modułu.
-- Nazwy typów, wariantów i funkcji są unikalne w projekcie. Nieznane typy, nazwy i funkcje to błąd.
+- Nazwy typów, wariantów i funkcji są unikalne w katalogu w `src/`, a nazwy z plików wprost w `src/` w całym projekcie. Nieznane typy, nazwy i funkcje to błąd, a gdy taka nazwa jest w innym katalogu, komunikat ją podaje (`jest sales.total`).
+- Katalogi w `src/` mają jeden poziom i nazwę z małych liter, inną niż biblioteki i zmienne.
 - Przypisanie do istniejącej nazwy bez `var` to błąd („jest niezmienne, użyj var”), a `var` o zajętej nazwie to przesłanianie. Nieużyte nazwy to uwaga.
 - Uprawnienia nie są polami, elementami list ani wynikiem. Metody uprawnień są z listy (`Db`: `get`, `all`, `save`, `delete`, `transaction`; `DbRead`: `get`, `all`; `Clock`: `now`, `today`; `Http`: `post`, `get`; `Mailer`: `send`; `Server`: `serve`; `Random`: `int`, `choice`; `Terminal`: `args`, `read`, `read_line`, `lines`, `read_bytes`, `write`, `write_bytes`, `write_error`, `exit`; `Files`: `read`, `lines`, `read_bytes`, `write`, `write_bytes`, `append`, `list`, `remove`). Przy `Db`, `Terminal` i `Files` sprawdza też liczbę, nazwy i typy argumentów (w `Db` typ tylko przy `collection`), a `x = terminal.write(…)` i `x = db.save(…)` to błąd, bo te metody nie mają wyniku. Metoda bez nawiasów (`terminal.args`) też jest błędem. Wyniku zapisu (`write`, `write_bytes`, `append`, `remove` w `Files`) nie można pominąć. `mail.send` dostaje tekst, tekst i `Html`. Uprawnienie przekazuje się tylko przez nazwę; `Db` można dać tam, gdzie `DbRead`.
 - Parametry `main` to dokładnie zasoby z `[resources]` o tych samych typach (`Terminal`, `Clock` i `Random` bez ustawień dopisuje `src/project.rs` na podstawie `main` z `src/`), a `[resources.test]` ma tylko te nazwy. `args` i `input` zasobu `Terminal` mogą stać tylko w `[resources.test]`.

@@ -32,6 +32,9 @@ pub fn project_not_in_bun(p: &Project, env: &Env) -> Vec<Diag> {
     if !p.libs.is_empty() {
         out.push(no_bun("sowa.toml", 0, "[libraries]"));
     }
+    if let Some(d) = p.dirs.first() {
+        out.push(no_bun(&format!("{}/{}", p.src_dir, d), 0, "katalogów w src/"));
+    }
     let servers: Vec<_> = p.toml.get("resources").into_iter().flatten().filter(|e| e.value.str("type") == Some("Server")).collect();
     for e in &servers {
         let fields = ["cors", "static"].into_iter().filter(|k| e.value.get(k).is_some());
@@ -591,7 +594,7 @@ impl<'a> Gen<'a> {
                         "break" => "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return",
                         "continue" => "; nie ma continue: resztę pętli włóż pod if",
                         "NaN" => "; nie ma NaN ani nieskończoności",
-                        _ => "",
+                        _ => &crate::dirs::hint(n, self.env.variants.keys()),
                     };
                     self.err(cx, e.line, format!("nieznana nazwa {}{}", n, hint));
                     "undefined".into()
@@ -828,7 +831,7 @@ impl<'a> Gen<'a> {
             "int" => "; Float na Int zamienia floor(x), a napis parse_int(s)",
             "str" => "; napis z wartości robi to_string(x)",
             "Map" | "dict" | "HashMap" => "; pusty słownik to empty_map()",
-            _ => "",
+            _ => &crate::dirs::hint(name, self.env.fns.keys().chain(self.env.types.keys()).chain(self.env.variants.keys())),
         };
         self.err(cx, line, format!("nieznana funkcja {}{}", name, hint));
         "undefined".into()

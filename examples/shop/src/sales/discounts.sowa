@@ -1,0 +1,8 @@
+desc Rabat za ilość.
+
+fn discount(quantity: Quantity) -> Percent
+  desc Od 10 sztuk 5%, od 50 sztuk 10%.
+  doc sprzedaz.md#rabat-za-ilość
+  example discount(9) == 0
+  example discount(10) == 5
+  example discount(50) == 10
