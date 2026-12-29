@@ -310,7 +310,7 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
             diags.push(Diag::new(&f.path, d.line, m));
         }
     }
-    for f in &mut p.files {
+    for f in p.files.iter_mut().chain(&mut p.tests) {
         foreign_variants(f, &libs, &mut diags);
         let path = f.path.clone();
         each_node_file(f, &mut |n| resolve(n, &path, &libs, &mut diags));

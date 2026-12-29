@@ -2,7 +2,7 @@
 
 use crate::ast::*;
 use crate::library::{self, Library};
-use crate::parser::{parse_block_src, parse_file};
+use crate::parser::{parse_block_src, parse_file, parse_tests};
 use crate::toml;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,7 +26,10 @@ pub struct Project {
     pub src_dir: String,
     pub impl_dir: String,
     pub docs_dir: String,
+    pub tests_dir: String,
     pub files: Vec<SourceFile>,
+    // Pliki z tests/. Osobno, bo niczego nie definiują: same testy funkcji z src/ i bloki `test`.
+    pub tests: Vec<SourceFile>,
     pub docs: Vec<MdFile>,
     // (wzorzec ścieżki, właściciele) z CODEOWNERS
     pub codeowners: Vec<(String, Vec<String>)>,
@@ -79,7 +82,7 @@ fn setting(doc: &toml::Doc, k: &str, def: &str) -> String {
 pub fn dirs(root: &Path) -> Vec<(PathBuf, &'static str)> {
     let read = |root: &Path| {
         let doc = fs::read_to_string(root.join("sowa.toml")).ok().and_then(|s| toml::parse(&s).ok()).unwrap_or_default();
-        let ds = [("src", "sowa"), ("impl", "sowa"), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec();
+        let ds = [("src", "sowa"), ("impl", "sowa"), ("tests", "sowa"), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec();
         (doc, ds)
     };
     let (doc, mut out) = read(root);
@@ -124,10 +127,12 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let src_dir = get("src", "src");
     let impl_dir = get("impl", "impl");
     let docs_dir = get("docs", "docs");
+    let tests_dir = get("tests", "tests");
 
     let mut files = vec![];
+    let mut tests = vec![];
     let mut reals = false;
-    for (dir, is_impl) in [(&src_dir, false), (&impl_dir, true)] {
+    for dir in [&src_dir, &impl_dir, &tests_dir] {
         let mut paths = vec![];
         walk(&root.join(dir), "sowa", &mut paths);
         for p in paths {
@@ -136,7 +141,9 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
             match fs::read_to_string(&p) {
                 Ok(src) => {
                     reals |= has_real(&src);
-                    match parse_file(&src, &r, &module, is_impl) {
+                    let parsed = if dir == &tests_dir { parse_tests(&src, &r, &module) } else { parse_file(&src, &r, &module, dir == &impl_dir) };
+                    match parsed {
+                        Ok(f) if dir == &tests_dir => tests.push(f),
                         Ok(f) => files.push(f),
                         Err(d) => diags.push(d),
                     }
@@ -200,7 +207,9 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         src_dir,
         impl_dir,
         docs_dir,
+        tests_dir,
         files,
+        tests,
         docs,
         codeowners,
         gitattributes,
@@ -243,7 +252,7 @@ fn implied_resources(p: &mut Project) {
 }
 
 fn each_expr_all(p: &mut Project, g: &mut dyn FnMut(&mut Expr)) {
-    p.files.iter_mut().for_each(|f| each_expr_file(f, g));
+    p.files.iter_mut().chain(&mut p.tests).for_each(|f| each_expr_file(f, g));
     p.docs.iter_mut().flat_map(|m| m.stmts.iter_mut().flatten()).for_each(|b| each_expr(b, g));
 }
 

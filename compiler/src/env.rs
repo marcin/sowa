@@ -11,10 +11,15 @@ pub const CAPS: [&str; 9] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server"
 pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
 
 // Wbudowane rekordy: nazwa → pola (nazwa, typ).
-pub const BUILTIN_RECORDS: [(&str, &[(&str, &str)]); 2] = [
+pub const BUILTIN_RECORDS: [(&str, &[(&str, &str)]); 3] = [
     ("HttpRequest", &[("method", "Method"), ("path", "String"), ("body", "String")]),
     ("HttpResponse", &[("status", "Int"), ("body", "String")]),
+    ("ProgramResult", &[("output", "String"), ("errors", "String"), ("code", "Int")]),
 ];
+
+// Uruchamia w teście cały program. Oba argumenty mają nazwy i oba można pominąć.
+pub const RUN_MAIN: &str = "run_main";
+pub const RUN_MAIN_ARGS: [(&str, &str); 2] = [("args", "List<String>"), ("input", "String")];
 
 // Wbudowane unie wariantów bez danych: nazwa typu → warianty.
 pub const BUILTIN_UNIONS: [(&str, &[&str]); 3] = [

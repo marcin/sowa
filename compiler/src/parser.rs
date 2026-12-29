@@ -1,7 +1,7 @@
 // Parser: tokeny → drzewo z ast.rs.
 
 use crate::ast::*;
-use crate::lexer::{HtmlPart, Tok, Token, lex};
+use crate::lexer::{HtmlPart, Tok, Token, lex, lex_file};
 
 pub struct Parser {
     toks: Vec<Token>,
@@ -23,6 +23,17 @@ pub fn parse_file(src: &str, path: &str, module: &str, is_impl: bool) -> R<Sourc
         file: path.to_string(),
     };
     p.file_items(path, module, is_impl)
+}
+
+// Plik z tests/: `fn` z testami pod spodem, bez ciała, i bloki `test`.
+pub fn parse_tests(src: &str, path: &str, module: &str) -> R<SourceFile> {
+    let toks = lex_file(src, path, 1, true)?;
+    let mut p = Parser {
+        toks,
+        pos: 0,
+        file: path.to_string(),
+    };
+    p.test_items(path, module)
 }
 
 // Blok kodu (przykład w .md): ciąg instrukcji na poziomie 0.
@@ -148,16 +159,38 @@ impl Parser {
         }
     }
 
+    fn test_items(&mut self, path: &str, module: &str) -> R<SourceFile> {
+        let mut f = SourceFile::new(path, module, false);
+        self.skip_nl();
+        while !self.at_eof() {
+            match self.peek().clone() {
+                Tok::Directive(kind, name, _) if kind == "test" => {
+                    let line = self.line();
+                    if name.is_empty() {
+                        return Err(self.err("po `test` stoi krótki opis tego, co się sprawdza, np. test Program wita po imieniu"));
+                    }
+                    self.pos += 1;
+                    if !(matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent)) {
+                        return Err(self.err("pod `test` brakuje wciętych kroków"));
+                    }
+                    let stmts = self.block()?;
+                    f.tests.push(TestDecl { name, line, stmts, nlines: self.last_line() - line + 1 });
+                }
+                Tok::Ident(k) if k == "fn" => {
+                    let d = self.fn_decl()?;
+                    f.items.push(Item::Fn(d));
+                }
+                Tok::Ident(k) if k == "type" => return Err(self.err("typy stoją w specyfikacji, a tu są same testy")),
+                Tok::Directive(kind, ..) => return Err(self.err(format!("`{}` stoi w specyfikacji, a tu są same testy", kind))),
+                t => return Err(self.err(format!("oczekiwano `fn` albo `test`, jest {}", show(&t)))),
+            }
+            self.skip_nl();
+        }
+        Ok(f)
+    }
+
     fn file_items(&mut self, path: &str, module: &str, is_impl: bool) -> R<SourceFile> {
-        let mut f = SourceFile {
-            path: path.into(),
-            module: module.into(),
-            is_impl,
-            is_lib: false,
-            header: vec![],
-            items: vec![],
-            stray: vec![],
-        };
+        let mut f = SourceFile::new(path, module, is_impl);
         self.skip_nl();
         while !self.at_eof() {
             match self.peek().clone() {
@@ -184,6 +217,7 @@ impl Parser {
                     let d = self.fn_decl()?;
                     f.items.push(Item::Fn(d));
                 }
+                Tok::Ident(k) if k == "test" => return Err(self.err("blok `test` stoi w plikach w tests/")),
                 t => return Err(self.err(format!("oczekiwano `fn` albo `type`, jest {}", show(&t)))),
             }
             self.skip_nl();

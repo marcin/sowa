@@ -7,6 +7,7 @@
 // rozstrzyga solver (solver.rs). Kod w impl/ jest tylko liczony, a zmienione pliki strony wymienione.
 
 use crate::ast::*;
+use crate::cases;
 use crate::check::glob_match;
 use crate::codegen::is_cap;
 use crate::env::{Env, BUILTIN_RECORDS};
@@ -126,21 +127,22 @@ impl<'a> Side<'a> {
     }
 
     fn example_text(&self, f: &SourceFile, ex: &Example) -> String {
-        if !ex.multiline {
-            if let Some(Stmt::Expr { expr, .. }) = ex.stmts.first() {
-                return expr.to_string();
-            }
-        }
-        let ls = self.lines(&f.path);
-        let mut parts = vec![];
-        for l in ls.iter().skip(ex.line.saturating_sub(1)).take(ex.nlines.max(1)) {
-            let t = l.trim();
-            if !t.is_empty() && !t.starts_with("//") {
-                parts.push(t.trim_start_matches("example").trim().to_string());
-            }
-        }
-        parts.retain(|p| !p.is_empty());
-        parts.join("; ")
+        cases::example_text(&self.lines(&f.path), ex)
+    }
+
+    // Testy z tests/ razem ze ścieżką pliku.
+    fn case_texts(&self) -> Vec<(&'a str, cases::Text)> {
+        let of = |f: &'a SourceFile| cases::texts(f, &self.lines(&f.path)).into_iter().map(move |t| (f.path.as_str(), t));
+        self.p.tests.iter().flat_map(of).collect()
+    }
+
+    fn in_cases(&self, name: &str, kind: &str, text: &str) -> bool {
+        self.case_texts().iter().any(|(_, t)| t.owner == name && t.kind == kind && t.shown == text)
+    }
+
+    fn in_spec(&self, t: &cases::Text) -> bool {
+        let found = self.spec_fns().get(t.owner.as_str()).map(|(d, f)| self.tests(d, f));
+        found.is_some_and(|ts| ts.iter().any(|(k, s, _)| *k == t.kind && *s == t.shown))
     }
 
     fn tests(&self, d: &FnDecl, f: &SourceFile) -> Vec<(&'static str, String, usize)> {
@@ -721,7 +723,12 @@ impl<'a> Rv<'a> {
             let (ot, nt) = (self.old.tests(o, ofile), self.new.tests(d, f));
             for (k, text, line) in &ot {
                 if !nt.iter().any(|(k2, t2, _)| k2 == k && t2 == text) {
-                    self.push(Cat::Test, name, format!("{}:{}", ofile.path, line), format!("{} {}", k, text), None);
+                    let loc = format!("{}:{}", ofile.path, line);
+                    if self.new.in_cases(name, k, text) {
+                        self.push(Cat::Plain, name, loc, format!("{} przeniesiony do {}/", k, self.new.p.tests_dir), None);
+                    } else {
+                        self.push(Cat::Test, name, loc, format!("{} {}", k, text), None);
+                    }
                 }
             }
             for (k, text, line) in &nt {
@@ -747,6 +754,53 @@ impl<'a> Rv<'a> {
             if let Some(o) = self.old.p.files.iter().find(|x| x.path == f.path) {
                 self.dirs(&f.path, &format!("{}:1", f.path), &o.header, &f.header);
             }
+        }
+    }
+
+    // ---------- tests/ ----------
+
+    // Dodane testy to jedna linia na funkcję albo plik. Usunięte i zmienione stoją po kolei.
+    fn cases(&self) {
+        let (old, new) = (self.old.case_texts(), self.new.case_texts());
+        let fns = self.new.spec_fns();
+        let mut added: Vec<(&str, &str, usize, usize)> = vec![];
+        for (path, t) in &new {
+            if old.iter().any(|(_, o)| o.same(t)) || self.old.in_spec(t) || t.kind == "test" && old.iter().any(|(p, o)| p == path && o.kind == "test" && o.owner == t.owner) {
+                continue;
+            }
+            let sym = if t.kind == "test" { "test" } else { t.owner.as_str() };
+            match added.iter_mut().find(|(s, p, ..)| *s == sym && p == path) {
+                Some(x) => x.3 += 1,
+                None => added.push((sym, path, t.line, 1)),
+            }
+        }
+        let mut gone: Vec<(&str, &str, usize, usize)> = vec![];
+        for (path, t) in &old {
+            if new.iter().any(|(_, n)| n.same(t)) || self.new.in_spec(t) {
+                continue;
+            }
+            if t.kind != "test" && !fns.contains_key(t.owner.as_str()) {
+                match gone.iter_mut().find(|(s, p, ..)| *s == t.owner && p == path) {
+                    Some(x) => x.3 += 1,
+                    None => gone.push((&t.owner, path, t.line, 1)),
+                }
+                continue;
+            }
+            let loc = |line: usize| format!("{}:{}", path, line);
+            if t.kind != "test" {
+                self.push(Cat::Test, &t.owner, loc(t.line), format!("{} {}", t.kind, t.shown), None);
+            } else if let Some((_, n)) = new.iter().find(|(p, n)| p == path && n.kind == "test" && n.owner == t.owner) {
+                self.push(Cat::Test, "test", loc(n.line), format!("{}: zmienione kroki", t.owner), None);
+            } else {
+                self.push(Cat::Test, "test", loc(t.line), t.owner.clone(), None);
+            }
+        }
+        for (sym, path, line, n) in gone {
+            let text = format!("usunięte razem z funkcją: {}", plural(n, "test", "testy", "testów"));
+            self.push(Cat::Test, sym, format!("{}:{}", path, line), text, None);
+        }
+        for (sym, path, line, n) in added {
+            self.push(Cat::Plain, sym, format!("{}:{}", path, line), plural(n, "nowy test", "nowe testy", "nowych testów"), None);
         }
     }
 
@@ -1027,7 +1081,9 @@ fn empty_project(p: &Project) -> Project {
         src_dir: p.src_dir.clone(),
         impl_dir: p.impl_dir.clone(),
         docs_dir: p.docs_dir.clone(),
+        tests_dir: p.tests_dir.clone(),
         files: vec![],
+        tests: vec![],
         docs: vec![],
         codeowners: vec![],
         gitattributes: vec![],
@@ -1093,6 +1149,7 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
     rv.toml();
     rv.types();
     rv.fns();
+    rv.cases();
     rv.docs();
     let mut all = rv.out.take();
     // Kolejność kategorii jest stała, a w kategorii zostaje kolejność z plików.
@@ -1106,15 +1163,18 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
         let ex: usize = fs.values().map(|(d, _)| d.examples.len()).sum();
         let pr: usize = fs.values().map(|(d, _)| d.properties.len()).sum();
         let bl: usize = p.docs.iter().map(|m| m.blocks.len()).sum();
+        let ts2: usize = p.tests.iter().map(|f| cases::texts(f, &[]).len()).sum();
+        let more = if ts2 > 0 { format!(", {} w {}/", plural(ts2, "test", "testy", "testów"), p.tests_dir) } else { String::new() };
         (n > 0).then(|| {
             format!(
-                "{}, {}, {} example, {} property, {} sowa w {}/",
+                "{}, {}, {} example, {} property, {} sowa w {}/{}",
                 plural(ts, "typ", "typy", "typów"),
                 plural(pure, "czysta funkcja", "czyste funkcje", "czystych funkcji"),
                 ex,
                 pr,
                 plural(bl, "blok", "bloki", "bloków"),
-                p.docs_dir
+                p.docs_dir,
+                more
             )
         })
     } else {
@@ -1122,7 +1182,8 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
     };
 
     let mut o = String::new();
-    let head = format!("Specyfikacja ({}/, {}/, sowa.toml)", p.src_dir, p.docs_dir);
+    let cases = if p.tests.is_empty() && base.tests.is_empty() { String::new() } else { format!("{}/, ", p.tests_dir) };
+    let head = format!("Specyfikacja ({}/, {}/, {}sowa.toml)", p.src_dir, p.docs_dir, cases);
     let count = plural(all.len(), "zmiana", "zmiany", "zmian");
     if fresh {
         let rest = if summary.is_some() { ", reszta zwykła" } else { "" };

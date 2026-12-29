@@ -48,6 +48,12 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
             dirs.push(d.to_string());
         }
     }
+    for f in &p.tests {
+        if f.module.matches('/').count() > 1 {
+            let m = format!("w {}/ jest tylko jeden poziom katalogów, tak jak w {}/", p.tests_dir, p.src_dir);
+            diags.push(Diag::new(&f.path, 0, m));
+        }
+    }
     for md in &mut p.docs {
         // `{orders.total}` to odnośnik tylko wtedy, gdy jest katalog orders.
         md.refs.retain(|(n, _)| n.split_once('.').is_none_or(|(d, _)| dirs.iter().any(|x| x == d)));
@@ -90,11 +96,12 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
         return diags;
     }
 
-    for f in &mut p.files {
+    for f in p.files.iter_mut().chain(&mut p.tests) {
         library::foreign_variants(f, &all, &mut diags);
         let path = f.path.clone();
         each_node_file(f, &mut |n| library::resolve(n, &path, &all, &mut diags));
-        if let Some(d) = of(f).map(str::to_string) {
+        // W tests/ może być katalog, którego nie ma w src/, np. z samymi blokami `test`.
+        if let Some(d) = of(f).map(str::to_string).filter(|d| all.contains_key(d)) {
             library::rename_all(f, &d, &all[&d], &mut BTreeMap::new());
         }
     }

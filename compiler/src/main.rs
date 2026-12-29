@@ -1,7 +1,7 @@
 // sowa check [--ci] | build | run [--fake NAZWA] | test [--mutate] | ask | review --base REF [--mutate] | review --approve
 //   [--watch] [--release] [--bun] [--panic-abort] [KATALOG] [-- ARGUMENTY PROGRAMU]
 //
-// Kompilator czyta projekt (sowa.toml, src/, impl/, docs/) i sprawdza go. sowa test i sowa run
+// Kompilator czyta projekt (sowa.toml, src/, impl/, tests/, docs/) i sprawdza go. sowa test i sowa run
 // wykonują program od razu w pamięci (vm.rs). sowa build i --release tłumaczą go na Rusta
 // i kompilują rustc do pliku wykonywalnego w <projekt>/.sowa/. Z --bun zamiast
 // tego zapisuje jeden plik JavaScript, który uruchamia Bun. Backend Bun jest przestarzały
@@ -9,6 +9,7 @@
 
 mod ask;
 mod ast;
+mod cases;
 mod check;
 mod ci;
 mod codegen;
@@ -46,7 +47,7 @@ polecenia:
   run [--fake ZASÓB] [KATALOG] [-- ARGUMENTY]
                         sprawdza i uruchamia program; --fake podmienia zasób na ten z [resources.test],
                         a wszystko po -- dostaje program (terminal.args())
-  test                  uruchamia przykłady, property i bloki sowa z docs/
+  test                  uruchamia przykłady i property, testy z tests/ i bloki sowa z docs/
   test --mutate         po testach sprawdza, czy wykrywają drobne zmiany w kodzie z impl/
                         (+ na -, < na <=, n na n+1 itd.) i pokazuje zmiany, których nie wykrywają
   ask                   pyta o to, czego nie rozstrzyga specyfikacja: podaje proste dane, wynik, którego
@@ -60,7 +61,8 @@ polecenia:
   review --approve      zatwierdza specyfikację z HEAD pustym commitem podpisanym kluczem SSH
                         (przy [review] sign = true, praca bez PR albo na jednym koncie)
 
-check --ci sprawdza też, czy specyfikacja nie zmieniła się od zatwierdzenia PR: zatwierdzenie
+check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacja i czy nie ubyło
+  testów w tests/ (dodawać je można): zatwierdzenie
   czyta z API GitHuba przez gh (GITHUB_REPOSITORY, GITHUB_REF, GH_TOKEN). --approved-at COMMIT
   podaje zatwierdzony commit ręcznie i porównuje go z katalogiem roboczym. Przy [review] sign = true
   zatwierdzeniem jest najnowszy commit z review --approve z ważnym podpisem osoby z approvers.
@@ -317,7 +319,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         println!("{}", msg);
     }
     if cmd == "check" {
-        let nfiles = proj.files.len();
+        let nfiles = proj.files.len() + proj.tests.len();
         println!(
             "{}: w porządku ({} .sowa, {} w docs/)",
             proj.name,

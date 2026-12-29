@@ -3,6 +3,7 @@
 
 use crate::dirs;
 use crate::ast::*;
+use crate::cases::{Case, cases};
 use crate::codegen::is_cap;
 use crate::env::*;
 use crate::library;
@@ -94,25 +95,11 @@ fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, Has
     };
     // Zasoby z main są widoczne w przykładach i w blokach w docs/.
     let caps: Vec<Param> = env.fns.get("main").map(|m| m.decl().params.clone()).unwrap_or_default();
-    let scope = |ps: &[Param]| {
-        let mut sc = Scopes::new();
-        for p in ps {
-            sc.declare(&p.name, false, p.line, Some(p.ty.clone()));
+    let none = no_fn();
+    for f in p.files.iter().chain(&p.tests) {
+        for t in &f.tests {
+            ck.block(&t.stmts, &mut scope(&caps), f, &none);
         }
-        sc
-    };
-    let none = FnDecl {
-        name: String::new(),
-        line: 0,
-        params: vec![],
-        ret: None,
-        directives: vec![],
-        examples: vec![],
-        properties: vec![],
-        body: None,
-        order: vec![],
-    };
-    for f in &p.files {
         for it in &f.items {
             match it {
                 Item::Type(t) => {
@@ -153,6 +140,47 @@ fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, Has
     (ck.money.unwrap(), ck.grown)
 }
 
+fn scope(ps: &[Param]) -> Scopes {
+    let mut sc = Scopes::new();
+    for p in ps {
+        sc.declare(&p.name, false, p.line, Some(p.ty.clone()));
+    }
+    sc
+}
+
+// Kroki testów nie stoją w żadnej funkcji.
+fn no_fn() -> FnDecl {
+    FnDecl {
+        name: String::new(),
+        line: 0,
+        params: vec![],
+        ret: None,
+        directives: vec![],
+        examples: vec![],
+        properties: vec![],
+        body: None,
+        order: vec![],
+    }
+}
+
+fn main_calls<'c>(env: &Env, cases: &'c [Case]) -> Vec<(&'c str, usize)> {
+    let mut out = vec![];
+    if env.fns.contains_key(RUN_MAIN) {
+        return out;
+    }
+    for c in cases {
+        let mut calls = vec![];
+        c.stmts.iter().for_each(|s| stmt_calls(s, &mut calls));
+        out.extend(calls.into_iter().filter(|(n, _)| n == RUN_MAIN).map(|(_, line)| (c.file.as_str(), line)));
+    }
+    out
+}
+
+// Czy któryś test uruchamia cały program.
+pub fn runs_main(env: &Env, cases: &[Case]) -> bool {
+    !main_calls(env, cases).is_empty()
+}
+
 pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
     let db_ty: &TypeExpr = Box::leak(Box::new(TypeExpr::Name {
         name: "Db".into(),
@@ -180,6 +208,7 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
     ck.signatures();
     ck.resources();
     ck.docs();
+    ck.tests();
     for f in &p.files {
         for it in &f.items {
             match it {
@@ -353,6 +382,9 @@ impl<'a> Ck<'a> {
 
     fn fn_types(&mut self, d: &FnDecl, f: &SourceFile) {
         let mut names: HashSet<&str> = HashSet::new();
+        if d.name == RUN_MAIN {
+            self.err(&f.path, d.line, "run_main to w testach uruchomienie całego programu; nazwij tę funkcję inaczej");
+        }
         for p in &d.params {
             if !names.insert(&p.name) {
                 self.err(&f.path, p.line, format!("parametr {} powtarza się", p.name));
@@ -478,6 +510,92 @@ impl<'a> Ck<'a> {
                     let m = format!("{} i {} mają w JSON-ie tę samą nazwę, więc nie mogą być w jednym polu", first, name);
                     self.err(&f.path, line, m);
                 }
+            }
+        }
+    }
+
+    // ---------- tests/ ----------
+
+    fn tests(&mut self) {
+        let caps: Vec<Param> = self.env.fns.get("main").map(|m| m.decl().params.clone()).unwrap_or_default();
+        let none = no_fn();
+        let p = self.p;
+        for f in &p.tests {
+            for it in &f.items {
+                let Item::Fn(d) = it else { continue };
+                self.tested(d, f);
+                for x in &d.examples {
+                    self.block(&x.stmts, &mut scope(&caps), f, &none);
+                }
+            }
+            let mut names: HashMap<&str, usize> = HashMap::new();
+            for t in &f.tests {
+                if let Some(old) = names.insert(&t.name, t.line) {
+                    self.err(&f.path, t.line, format!("test o tym opisie stoi już w linii {}; opisy odróżniają testy w raportach", old));
+                }
+                self.block(&t.stmts, &mut scope(&caps), f, &none);
+            }
+        }
+        self.whole_program();
+    }
+
+    // `fn` w tests/ to ta sama sygnatura co w src/, a pod nią same testy.
+    fn tested(&mut self, d: &FnDecl, f: &SourceFile) {
+        let p = self.p;
+        let Some((s, sf)) = self.env.fns.get(&d.name).filter(|i| !i.is_foreign()).and_then(|i| i.spec) else {
+            let m = match self.env.fns.get(&d.name) {
+                Some(i) if i.is_foreign() => format!("{} jest z biblioteki; jej testy należą do biblioteki", d.name),
+                Some(i) => {
+                    let m = i.module();
+                    format!("{} jest prywatna w {}/{}.sowa, więc jej testy należą właśnie tam", d.name, p.impl_dir, m)
+                }
+                None => format!("w {}/ nie ma funkcji {}", p.src_dir, d.name),
+            };
+            return self.err(&f.path, d.line, m);
+        };
+        if sf.module != f.module {
+            let m = format!("{} jest w {}, więc jej testy należą do {}/{}.sowa", d.name, sf.path, p.tests_dir, sf.module);
+            self.err(&f.path, d.line, m);
+        } else if s.signature() != d.signature() {
+            let m = format!(
+                "sygnatura różni się od specyfikacji ({}:{}):\n  {}: {}\n  {}: {}",
+                sf.path,
+                s.line,
+                p.src_dir,
+                s.signature(),
+                p.tests_dir,
+                d.signature()
+            );
+            self.err(&f.path, d.line, m);
+        }
+        if d.body.is_some() {
+            self.err(&f.path, d.line, format!("ciało {} należy do {}/{}.sowa; tu są same testy", d.name, p.impl_dir, sf.module));
+        }
+        if let Some(x) = d.directives.first() {
+            self.err(&f.path, x.line, format!("`{}` należy do {}; tu są same testy", x.kind, sf.path));
+        }
+        if d.examples.is_empty() && d.properties.is_empty() {
+            self.err(&f.path, d.line, format!("pod {} nie ma żadnego testu: dopisz `example` albo `property`", d.name));
+        }
+    }
+
+    // run_main potrzebuje main i zasobu testowego dla każdego parametru main.
+    fn whole_program(&mut self) {
+        let cases = cases(self.env, self.p);
+        let calls = main_calls(self.env, &cases);
+        let Some(&(file, line)) = calls.first() else { return };
+        let Some(main) = self.env.fns.get("main") else {
+            return self.err(file, line, "run_main uruchamia funkcję main, a ten projekt jej nie ma");
+        };
+        let test = resource_names(self.p, "resources.test");
+        for x in &main.decl().params {
+            if self.cap(&x.ty).as_deref() == Some("Server") {
+                let m = format!("run_main nie uruchomi main z serwerem ({}: Server), bo serwer działa bez końca; testuj funkcję, która obsługuje żądanie", x.name);
+                return self.err(file, line, m);
+            }
+            if !test.contains(&x.name) {
+                let m = format!("run_main uruchamia main, a main dostaje {}: {}, którego nie ma w [resources.test] w sowa.toml", x.name, x.ty);
+                self.err(file, line, m);
             }
         }
     }
@@ -774,9 +892,10 @@ impl<'a> Ck<'a> {
                 &f.path,
                 d.line,
                 format!(
-                    "{} ma {} przykładów i property; więcej niż 3 zwykle znaczy, że reguła należy do docs/",
+                    "{} ma {} przykładów i property; więcej niż 3 zwykle znaczy, że reguła należy do docs/, a dalsze przypadki do {}/",
                     d.name,
-                    d.examples.len() + d.properties.len()
+                    d.examples.len() + d.properties.len(),
+                    self.p.tests_dir
                 ),
             ));
         }
@@ -785,7 +904,7 @@ impl<'a> Ck<'a> {
                 self.warns.push(Diag::new(
                     &f.path,
                     ex.line,
-                    format!("przykład ma {} linii; dłuższe scenariusze należą do docs/", ex.nlines),
+                    format!("przykład ma {} linii; dłuższe scenariusze należą do docs/ albo do bloku `test` w {}/", ex.nlines, self.p.tests_dir),
                 ));
             }
         }
@@ -1418,6 +1537,7 @@ impl<'a> Ck<'a> {
                 }
                 let arg = |k: usize, sc: &mut Scopes| args.get(k).and_then(|a| self.ty(&a.value, sc));
                 match name.as_str() {
+                    RUN_MAIN => n("ProgramResult"),
                     "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => n("Int"),
                     "to_float" | "sqrt" => n("Float"),
                     "to_money" => n("Money"),
@@ -1796,6 +1916,15 @@ impl<'a> Ck<'a> {
                 if let Some(info) = self.env.fns.get(name) {
                     self.cap_args(info.decl(), args, sc, e.line, f);
                     self.arg_types(info.decl(), args, sc, e.line, f);
+                } else if name == RUN_MAIN {
+                    // Nazwy argumentów sprawdza generator JS.
+                    for a in args {
+                        let Some((n, t)) = RUN_MAIN_ARGS.iter().find(|(n, _)| a.name.as_deref() == Some(*n)) else { continue };
+                        let t = if *n == "args" { list_of(Some(named("String"))) } else { named(t) };
+                        if let Some((have, hint)) = self.misfit(&t, &a.value, sc) {
+                            self.err(&f.path, e.line, format!("run_main ma parametr {}: {}, a dostaje {}{}", n, t, have, hint));
+                        }
+                    }
                 } else if let Some((n, _)) = builtin_fn(name) {
                     if args.iter().any(|a| a.name.is_some()) {
                         self.err(&f.path, e.line, format!("{} bierze argumenty po kolei, bez nazw", name));
@@ -2325,6 +2454,10 @@ impl<'a> Ck<'a> {
             }
             _ => return,
         };
+        // Test (no_fn) nie ma wyniku: błąd po try kończy go porażką.
+        if d.name.is_empty() {
+            return;
+        }
         // try w przykładzie albo w lambdzie w transakcji: sprawdza je runtime.
         let Some(own) = &d.ret else {
             self.err(

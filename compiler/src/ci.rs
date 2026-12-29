@@ -2,12 +2,14 @@
 //
 // Zatwierdzenie to ostatnia recenzja APPROVED od właściciela z CODEOWNERS, czytana z API GitHuba
 // przez `gh`. Od zatwierdzonego commitu do bieżącej głowy PR mogą się zmieniać tylko pliki bez
-// właściciela, czyli zwykle impl/. Zmiana w src/, docs/, sowa.toml, docs.lock albo w pliku
+// właściciela, czyli zwykle impl/, a w tests/ mogą przybywać testy. Zmiana w src/, docs/, sowa.toml, docs.lock albo w pliku
 // z właścicielem wymaga ponownego zatwierdzenia. Z --approved-at COMMIT zatwierdzony commit
 // podaje się ręcznie, a porównanie idzie z katalogiem roboczym, bez GitHuba. Z [review] sign = true
 // zatwierdzeniem jest podpisany commit (src/sign.rs), a nie recenzja PR.
 
+use crate::cases;
 use crate::check::glob_match;
+use crate::parser::parse_tests;
 use crate::project::Project;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -72,9 +74,43 @@ pub fn short(c: &str) -> &str {
     }
 }
 
-// `approved` to skrót commitu, czasem z dopiskiem, np. „3f2a91c, podpis @anna”.
-pub fn verdict(p: &Project, approved: &str, files: Vec<String>) -> Result<String, String> {
-    let spec: Vec<String> = files.into_iter().filter(|f| is_spec(p, f)).collect();
+// Testy z zatwierdzonego commitu, których w plikach z tests/ już nie ma albo mają inną treść.
+fn lost_tests(p: &Project, files: &[String], from: &str, to: Option<&str>) -> Vec<String> {
+    let dir = format!("{}/", p.tests_dir);
+    let files: Vec<&String> = files.iter().filter(|f| f.starts_with(&dir) && f.ends_with(".sowa") && !is_spec(p, f)).collect();
+    let at = |c: &str, f: &str| run(&p.root, "git", &["show", &format!("{}:./{}", c, f)]).ok();
+    let texts = |f: &str, src: Option<String>| -> Option<Vec<cases::Text>> {
+        let Some(src) = src else { return Some(vec![]) };
+        let lines: Vec<String> = src.lines().map(str::to_string).collect();
+        let module = f[dir.len()..].trim_end_matches(".sowa");
+        parse_tests(&src, f, module).ok().map(|x| cases::texts(&x, &lines))
+    };
+    // Test przeniesiony do innego pliku w tests/ dalej jest.
+    let new: Vec<cases::Text> = files
+        .iter()
+        .filter_map(|f| texts(f, to.map_or_else(|| std::fs::read_to_string(p.root.join(f)).ok(), |c| at(c, f))))
+        .flatten()
+        .collect();
+    let mut out = vec![];
+    for f in files {
+        match texts(f, at(from, f)) {
+            Some(old) => out.extend(old.iter().filter(|t| !new.iter().any(|n| n.same(t))).map(|t| {
+                let what = if t.kind == "test" { &t.owner } else { &t.shown };
+                format!("{}: usunięty albo zmieniony {} {}", f, t.kind, what)
+            })),
+            // Zatwierdzony plik nie daje się odczytać, więc nie wiadomo, czego w nim ubyło.
+            None => out.push(f.clone()),
+        }
+    }
+    out
+}
+
+// Zmiany od zatwierdzonego commitu `from` do `to` albo do katalogu roboczego. `approved` to skrót
+// commitu, czasem z dopiskiem, np. „3f2a91c, podpis @anna”.
+pub fn verdict(p: &Project, approved: &str, from: &str, to: Option<&str>) -> Result<String, String> {
+    let files = changed(p, from, to)?;
+    let lost = lost_tests(p, &files, from, to);
+    let spec: Vec<String> = files.into_iter().filter(|f| is_spec(p, f)).chain(lost).collect();
     if spec.is_empty() {
         return Ok(format!("{}: specyfikacja bez zmian od zatwierdzenia ({})", p.name, approved));
     }
@@ -88,9 +124,8 @@ pub fn verdict(p: &Project, approved: &str, files: Vec<String>) -> Result<String
 
 pub fn verify(p: &Project, approved_at: Option<&str>) -> Result<String, String> {
     if let Some(c) = approved_at {
-        let files = changed(p, c, None)?;
         let sha = run(&p.root, "git", &["rev-parse", "--short", c]).unwrap_or_else(|_| c.to_string());
-        return verdict(p, &sha, files);
+        return verdict(p, &sha, c, None);
     }
     let cfg = crate::sign::config(p);
     if cfg.sign {
@@ -122,8 +157,7 @@ pub fn verify(p: &Project, approved_at: Option<&str>) -> Result<String, String> 
         ));
     };
     let head = run(root, "gh", &["api", &format!("repos/{}/pulls/{}", repo, pr), "--jq", ".head.sha"])?;
-    let files = changed(p, &approved, Some(head.trim()))?;
-    verdict(p, short(&approved), files)
+    verdict(p, short(&approved), &approved, Some(head.trim()))
 }
 
 // Commit z ostatniego zatwierdzenia właściciela. Wiersze: login, stan, commit (chronologicznie).

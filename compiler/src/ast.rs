@@ -108,6 +108,15 @@ pub struct Property {
     pub expr: Expr,
 }
 
+// Blok `test opis` z pliku w tests/: test złożony, zwykle całego programu.
+#[derive(Debug, Clone)]
+pub struct TestDecl {
+    pub name: String,
+    pub line: usize,
+    pub stmts: Vec<Stmt>,
+    pub nlines: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct FnDecl {
     pub name: String,
@@ -147,7 +156,24 @@ pub struct SourceFile {
     pub is_lib: bool,
     pub header: Vec<Directive>,
     pub items: Vec<Item>,
+    // Bloki `test`, tylko w plikach z tests/.
+    pub tests: Vec<TestDecl>,
     pub stray: Vec<Directive>,
+}
+
+impl SourceFile {
+    pub fn new(path: &str, module: &str, is_impl: bool) -> SourceFile {
+        SourceFile {
+            path: path.into(),
+            module: module.into(),
+            is_impl,
+            is_lib: false,
+            header: vec![],
+            items: vec![],
+            tests: vec![],
+            stray: vec![],
+        }
+    }
 }
 
 // Linie zostają w drzewie dla przyszłych komunikatów, nawet jeśli dziś nikt ich nie czyta.
@@ -609,6 +635,7 @@ pub fn each_node_file(f: &mut SourceFile, g: &mut dyn FnMut(Node)) {
             }
         }
     }
+    f.tests.iter_mut().for_each(|t| each_node(&mut t.stmts, g));
 }
 
 fn node_ty(t: &mut TypeExpr, g: &mut dyn FnMut(Node)) {

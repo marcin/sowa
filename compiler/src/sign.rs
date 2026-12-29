@@ -206,8 +206,7 @@ pub fn verify(p: &Project, approvers: &[String]) -> Result<String, String> {
             p.name, TRAILER
         )
     })?;
-    let files = changed(p, &commit, None)?;
-    verdict(p, &format!("{}, podpis {}", short(&commit), who), files)
+    verdict(p, &format!("{}, podpis {}", short(&commit), who), &commit, None)
         .map_err(|e| e.replace("ponowne zatwierdzenie PR", "ponowne zatwierdzenie: sowa review --approve"))
 }
 

@@ -15,6 +15,7 @@ Trzecia: czas człowieka. Zatwierdzanie specyfikacji przed kodem zmusza do czyta
 | Co | Dlaczego człowiek | Gdzie |
 |---|---|---|
 | specyfikacja: typy, warunki, sygnatury z uprawnieniami, `example`, `property` | kompilator sprawdzi, że kod jej się trzyma, ale nie wie, czy to dobra specyfikacja | `src/` |
+| zmiana albo usunięcie testu | agent mógłby dopasować test do kodu; nowy test zgody nie wymaga | `tests/` |
 | dokumentacja i decyzje | tekstu nie da się sprawdzić | `docs/` |
 | opis funkcji, której sygnatura się zmieniła | tekst mógł się zdezaktualizować | `docs.lock` |
 | zasoby i limity | adres serwera pocztowego albo bazy to decyzja człowieka | `sowa.toml` |
@@ -30,13 +31,21 @@ Wszystko inne, czyli to, że kod trzyma się typów, uprawnień i przykładów, 
 
 **3. Człowiek zatwierdza raz.** Czyta wynik `sowa review --base main` (zob. niżej), w razie potrzeby zagląda do plików w `src/` i zatwierdza PR. Lista pokazuje zmianę netto względem `main`, a nie historię poprawek w PR. Jeśli agent w trakcie pracy poluzował warunek albo usunął test, to jest na górze listy, z kontrprzykładem. Jeśli osłabienie jest niepożądane, człowiek je odrzuca, a agent poprawia kod, a nie specyfikację.
 
-**4. Po zatwierdzeniu specyfikacja stoi.** Agent może jeszcze poprawiać `impl/`. `sowa check --ci` pobiera z API GitHuba ostatnie zatwierdzenie PR przez właściciela z CODEOWNERS i commit, na którym je złożył. Potem sprawdza, czy od tego commitu zmienił się którykolwiek plik z właścicielem:
+**4. Po zatwierdzeniu specyfikacja stoi.** Agent może jeszcze poprawiać `impl/` i dopisywać testy w `tests/`. `sowa check --ci` pobiera z API GitHuba ostatnie zatwierdzenie PR przez właściciela z CODEOWNERS i commit, na którym je złożył. Potem sprawdza, czy od tego commitu zmienił się którykolwiek plik z właścicielem:
 
 ```
 błąd: specyfikacja zmieniła się po zatwierdzeniu (zatwierdzone na 3f2a91c)
         src/issuing.sowa
       potrzebne ponowne zatwierdzenie PR
 ```
+
+Tak samo działa test z `tests/`, którego po zatwierdzeniu brakuje albo który ma inne kroki:
+
+```
+        tests/main.sowa: usunięty albo zmieniony example total([]) == 0
+```
+
+`tests/` nie musi mieć właściciela w CODEOWNERS. Gdy ma, zgody wymaga także każdy nowy test.
 
 Przy ponownym zatwierdzeniu `sowa review --base 3f2a91c` pokazuje tylko to, co zmieniło się od poprzedniego.
 

@@ -16,6 +16,7 @@
 // sprawdzenie, nie jest sprawdzana znowu (pola rekordu, elementy listy).
 
 use crate::ast::*;
+use crate::cases::cases;
 use crate::env::*;
 use crate::moves::*;
 use crate::project::Project;
@@ -1364,80 +1365,51 @@ impl<'a> Gen<'a> {
         unions::reset();
         self.types_rs(&mut out);
         let mut units = self.fns_rs();
-        let env = self.env;
+        let cases = cases(self.env, project);
         let mut tests: Vec<String> = vec![];
-        let mut n = 0;
-        for (name, info) in &env.fns {
-            for (d, f) in [info.spec, info.imp].into_iter().flatten() {
-                for ex in &d.examples {
-                    let src = if ex.multiline {
-                        format!("przykład {}", name)
-                    } else {
-                        ex_src(&ex.stmts)
-                    };
-                    n += 1;
-                    let body = self.test_fn(&f.path, &ex.stmts, test_res, &[]);
-                    writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
-                    tests.push(format!(
-                        "Test {{ kind: \"example\", fname: {}, file: {}, line: {}, src: {}, gens: None, run: &t_{} }}",
-                        q(name),
-                        q(&f.path),
-                        ex.line,
-                        q(&src),
-                        n
-                    ));
+        for (n, c) in cases.iter().enumerate() {
+            let mut gens = "None".to_string();
+            if c.kind == "property" {
+                let mut arms = vec![];
+                let mut cx = Cx::new(&c.file, Ret::Test);
+                // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
+                let mut seen = String::new();
+                for (i, p) in c.params.iter().enumerate() {
+                    let t = self.ty(&p.ty, &mut cx);
+                    arms.push(format!("{} => {{ {}Some(({}, {}.clone())) }}", i, seen, q(&p.name), t));
+                    cx.declare(&p.name, Rt::Dyn, 0);
+                    let _ = write!(seen, "let {} = p[{}].clone(); ", v(&p.name), i);
                 }
-                for pr in &d.properties {
-                    let ps: Vec<&Param> = d.params.iter().filter(|p| !crate::codegen::is_cap(&p.ty)).collect();
-                    let mut gens = vec![];
-                    let mut cx = Cx::new(&f.path, Ret::Test);
-                    // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
-                    let mut seen = String::new();
-                    for (i, p) in ps.iter().enumerate() {
-                        let t = self.ty(&p.ty, &mut cx);
-                        gens.push(format!("{} => {{ {}Some(({}, {}.clone())) }}", i, seen, q(&p.name), t));
-                        cx.declare(&p.name, Rt::Dyn, 0);
-                        let _ = write!(seen, "let {} = p[{}].clone(); ", v(&p.name), i);
-                    }
-                    let stmts = vec![Stmt::Expr {
-                        expr: pr.expr.clone(),
-                        line: pr.line,
-                    }];
-                    n += 1;
-                    let body = self.test_fn(&f.path, &stmts, test_res, &ps);
-                    writeln!(out, "fn g_{}(i: usize, p: &[V]) -> Option<(&'static str, T)> {{ match i {{ {} _ => None }} }}", n, gens.concat()).unwrap();
-                    writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
-                    tests.push(format!(
-                        "Test {{ kind: \"property\", fname: {}, file: {}, line: {}, src: {}, gens: Some(&g_{}), run: &t_{} }}",
-                        q(name),
-                        q(&f.path),
-                        pr.line,
-                        q(&pr.expr.to_string()),
-                        n,
-                        n
-                    ));
-                }
+                writeln!(out, "fn g_{}(i: usize, p: &[V]) -> Option<(&'static str, T)> {{ match i {{ {} _ => None }} }}", n, arms.concat()).unwrap();
+                gens = format!("Some(&g_{})", n);
             }
+            let body = self.test_fn(&c.file, c.stmts, test_res, &c.params);
+            writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
+            tests.push(format!(
+                "Test {{ kind: {}, fname: {}, file: {}, line: {}, src: {}, gens: {}, run: &t_{} }}",
+                q(c.kind),
+                q(&c.fname),
+                q(&c.file),
+                c.line,
+                q(&c.src),
+                gens,
+                n
+            ));
         }
-        for md in &project.docs {
-            let path = format!("{}/{}", project.docs_dir, md.rel);
-            for ((line, _), stmts) in md.blocks.iter().zip(&md.stmts) {
-                // Błędy parsowania zgłasza już generator JS.
-                let Ok(stmts) = stmts else { continue };
-                n += 1;
-                let body = self.test_fn(&path, stmts, test_res, &[]);
-                writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
-                tests.push(format!(
-                    "Test {{ kind: \"doc\", fname: \"\", file: {}, line: {}, src: \"blok sowa\", gens: None, run: &t_{} }}",
-                    q(&path),
-                    line,
-                    n
-                ));
-            }
-        }
+        let main = if crate::check::runs_main(self.env, &cases) {
+            let args: Vec<String> = self.env.fns["main"].decl().params.iter().map(|p| format!("res(r, {})?", q(&p.name))).collect();
+            format!("Some(&|r| f_main({}).map(to_v))", args.join(", "))
+        } else {
+            "None".into()
+        };
         writeln!(out, "fn tests() -> Vec<Test> {{\n    vec![\n        {}\n    ]\n}}\n", tests.join(",\n        ")).unwrap();
         out.push_str(&spec_rs(project, "resources.test", &[]));
-        out.push_str("\nfn main() {\n    on_stack(cfg!(panic = \"abort\"), || {\n        init_types();\n        run_tests(tests(), spec());\n    });\n}\n");
+        writeln!(
+            out,
+            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_tests(tests(), spec(), {});\n    }});\n}}",
+            main
+        )
+        .unwrap();
         self.shapes_rs(&mut out);
         units.push(self.consts_unit());
         Program { root: out, units }
@@ -3069,6 +3041,15 @@ impl<'a> Gen<'a> {
             let f = if env.record_fields(name).is_some() { "mk" } else { "mkv" };
             return (wrap(pre, format!("{}({}, vec![{}])?", f, q(name), fs.join(", "))), Rt::Dyn);
         }
+        if name == RUN_MAIN {
+            let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
+            let (pre, xs) = self.items(&items, args.len() > 1, cx);
+            let [a, i] = [("args", "list(vec![])"), ("input", "s(\"\")")].map(|(n, none)| {
+                let k = args.iter().position(|a| a.name.as_deref() == Some(n));
+                k.map_or(none.to_string(), |k| coerce(xs[k].0.clone(), &xs[k].1, &Rt::Dyn))
+            });
+            return (wrap(pre, format!("b_run_main({}, {})?", a, i)), Rt::Dyn);
+        }
         if name == "sort_by" {
             if let Some(r) = self.sort_by(args, cx) {
                 return r;
@@ -3209,13 +3190,6 @@ impl<'a> Gen<'a> {
             return (wrap(pre, code), rt);
         }
         ("V::Unit".into(), Rt::Dyn)
-    }
-}
-
-fn ex_src(stmts: &[Stmt]) -> String {
-    match stmts.first() {
-        Some(Stmt::Expr { expr, .. }) => expr.to_string(),
-        _ => String::new(),
     }
 }
 

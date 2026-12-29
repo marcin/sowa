@@ -38,6 +38,7 @@ bcsv/
     numbers.sowa       odczyt, porównanie i zapis liczb
     commands.sowa      answer: polecenie i tekst CSV → tekst wyniku
   impl/                ciała funkcji z src/
+  tests/main.sowa      testy całego programu: argumenty i stdin → stdout, stderr i kod wyjścia
   docs/
     zalozenia.md       co program robi i dlaczego tak, z testami
     porownanie.md      zgodność z oryginałem, pomiary i braki

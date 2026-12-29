@@ -20,6 +20,9 @@ src/
   sales/orders.sowa       # pozycja zamówienia i jej wartość
   sales/discounts.sowa    # rabat za ilość
 impl/                     # te same ścieżki, w środku kod
+tests/                    # te same ścieżki, w środku dalsze testy
+  main.sowa               # testy całego programu: co klient wpisał i co zobaczył
+  sales/discounts.sowa    # rabat na granicach progów
 ```
 
 ## Jak odwołać się do rzeczy z katalogu

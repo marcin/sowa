@@ -1,0 +1,12 @@
+// Zapytania idą do atrap z src/open_meteo_fake.sowa, a nie do sieci.
+test Bez argumentów program podaje pogodę w Krakowie
+  r = run_main()
+  contains(r.output, "Kraków")
+  r.output == run_main(args: ["Kraków"]).output
+  r.code == 0
+
+test Nieznane miejsce to błąd i kod 1
+  r = run_main(args: ["Nigdzie", "Dolne"])
+  r.output == ""
+  r.errors == "Open-Meteo nie zna miejsca: Nigdzie Dolne\n"
+  r.code == 1

@@ -15,7 +15,7 @@ invoices/
   sowa.toml                    katalog główny projektu; ścieżki po doc i why liczą się od docs/
   docs.lock                    hashe sygnatur z chwili przejrzenia opisów (szkic formatu)
   .github/CODEOWNERS           src/, docs/, sowa.toml, docs.lock i impl/numbering.sowa wymagają zgody w PR
-  .gitattributes               impl/ zwinięty w PR, poza impl/numbering.sowa
+  .gitattributes               impl/ i tests/ zwinięte w PR, poza impl/numbering.sowa
   src/                         specyfikacja: typy, sygnatury z uprawnieniami, opisy, przykłady
     types.sowa                 Percent, Nip, VatRate, ...
     invoice.sowa               Line, Invoice, line_net, totals
@@ -28,6 +28,7 @@ invoices/
   impl/                        ciała funkcji, te same nazwy plików co w src/
     numbering.sowa             ten plik człowiek czyta (jest w CODEOWNERS)
     ...
+  tests/scenariusze.sowa       testy z kilku kroków: wystawienie, płatność, strona i wysyłka
   docs/
     zalozenia.md               ogólne zasady: kwoty, uprawnienia, błędy
     uzytkownik/faktury.md      instrukcja dla użytkownika

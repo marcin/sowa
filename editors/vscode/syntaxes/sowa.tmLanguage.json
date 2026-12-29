@@ -9,6 +9,7 @@
     { "include": "#desc-line" },
     { "include": "#doc-link" },
     { "include": "#example" },
+    { "include": "#test" },
     { "include": "#code" }
   ],
   "repository": {
@@ -51,6 +52,13 @@
         "1": { "name": "keyword.other.documentation.sowa" },
         "2": { "name": "markup.underline.link.sowa" },
         "3": { "name": "markup.underline.link.section.sowa" }
+      }
+    },
+    "test": {
+      "match": "^(test)\\s+(.*)$",
+      "captures": {
+        "1": { "name": "keyword.other.documentation.sowa" },
+        "2": { "name": "string.unquoted.documentation.sowa" }
       }
     },
     "example": {

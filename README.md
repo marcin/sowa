@@ -98,6 +98,18 @@ Kod (impl/): 3 pliki, 120 linii, nie wymaga przeglądu.
 
 Człowiek zatwierdza raz. Potem agent może jeszcze poprawiać `impl/`, ale każda zmiana w `src/` wymaga ponownego zatwierdzenia i pilnuje tego CI.
 
+W `src/` zostają 1–3 przykłady, które tłumaczą funkcję. Reszta testów leży w `tests/`, razem z testami całego programu:
+
+```
+// tests/main.sowa
+test Program pyta o imię i wita
+  r = run_main(input: "Marta\n")
+  r.output == "Jak się nazywasz? Witaj, Marta!\n"
+  r.code == 0
+```
+
+Agent może dopisać test w każdej chwili, ale zmiana albo usunięcie testu trafia na górę listy i wymaga zgody.
+
 ## Sowa i Blood
 
 [Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Blood dużo szybciej przetwarza duże pliki.**

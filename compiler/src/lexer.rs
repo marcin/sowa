@@ -55,9 +55,15 @@ pub struct Lexer {
     ctx: Vec<Ctx>,
     pending_nl: bool,
     file: String,
+    // Plik z tests/: `test opis` na początku wiersza.
+    tests: bool,
 }
 
 pub fn lex(src: &str, file: &str, first_line: usize) -> Result<Vec<Token>, Diag> {
+    lex_file(src, file, first_line, false)
+}
+
+pub fn lex_file(src: &str, file: &str, first_line: usize, tests: bool) -> Result<Vec<Token>, Diag> {
     let mut lx = Lexer {
         c: src.chars().collect(),
         pos: 0,
@@ -69,6 +75,7 @@ pub fn lex(src: &str, file: &str, first_line: usize) -> Result<Vec<Token>, Diag>
         }],
         pending_nl: false,
         file: file.to_string(),
+        tests,
     };
     lx.run()?;
     Ok(lx.toks)
@@ -275,9 +282,9 @@ impl Lexer {
 
     fn directive(&mut self, indent: usize) -> Result<(), Diag> {
         let rest = self.rest_of_line();
-        for kind in ["desc", "doc", "why"] {
+        for kind in ["desc", "doc", "why", "test"] {
             let is = rest == kind || rest.starts_with(&format!("{} ", kind));
-            if !is {
+            if !is || kind == "test" && !(self.tests && indent == 0) {
                 continue;
             }
             let start_line = self.line;
