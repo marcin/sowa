@@ -8,7 +8,7 @@ fn testy_daja_to_samo_co_przez_rustc() {
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(1), "{}", fast.stderr);
     let text = fast.text();
-    assert!(text.contains("23 z 92 testów nie przechodzi"), "{}", text);
+    assert!(text.contains("22 z 92 testów nie przechodzi"), "{}", text);
     for part in [
         "sqrt z liczby ujemnej: -1\n",
         "liczba poza zakresem Int: 1000000000000000000000\n",
@@ -22,30 +22,18 @@ fn testy_daja_to_samo_co_przez_rustc() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-struct Rng(u64);
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-    fn below(&mut self, n: u64) -> i64 {
-        (self.next() >> 11) as i64 % n as i64
-    }
-    // Połowa dowolnych liczb, reszta takich, jakie pisze człowiek, w tym z piątką na końcu.
-    fn float(&mut self) -> f64 {
-        let x = match self.below(8) {
-            0..=1 => f64::from_bits(self.next()),
-            2 => (self.below(2_000_001) - 1_000_000) as f64 / 1000.0,
-            3 => (self.below(200_001) - 100_000) as f64 / 1000.0 + 0.005,
-            4 => (self.below(2_001) - 1_000) as f64,
-            5 => (self.next() as i64 / 1024) as f64,
-            6 => self.below(1 << 53) as f64 / (1u64 << 53) as f64,
-            _ => (self.below(1 << 53) as f64) * 10f64.powi(self.below(60) as i32 - 40),
-        };
-        if x.is_finite() { x } else { 0.5 }
-    }
+// Połowa dowolnych liczb, reszta takich, jakie pisze człowiek, w tym z piątką na końcu.
+fn float(g: &mut Rng) -> f64 {
+    let x = match g.below(8) {
+        0..=1 => f64::from_bits(g.next()),
+        2 => (g.below(2_000_001) - 1_000_000) as f64 / 1000.0,
+        3 => (g.below(200_001) - 100_000) as f64 / 1000.0 + 0.005,
+        4 => (g.below(2_001) - 1_000) as f64,
+        5 => (g.next() as i64 / 1024) as f64,
+        6 => g.below(1 << 53) as f64 / (1u64 << 53) as f64,
+        _ => (g.below(1 << 53) as f64) * 10f64.powi(g.below(60) as i32 - 40),
+    };
+    if x.is_finite() { x } else { 0.5 }
 }
 
 const EDGES: [f64; 24] = [
@@ -172,7 +160,7 @@ fn liczby_jak_w_f64() {
             }
         }
         for _ in 0..3000 {
-            cases.push((op, g.float(), g.float()));
+            cases.push((op, float(&mut g), float(&mut g)));
         }
     }
     // Wejście też w zapisie z wykładnikiem, bo parse_float ma go przyjmować.

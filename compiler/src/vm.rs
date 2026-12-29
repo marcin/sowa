@@ -23,6 +23,7 @@ use crate::moves::{
     takes_value, type_names,
 };
 use crate::project::Project;
+use crate::ask::Call;
 use crate::runtime::{self as rt, Ctl, Fields, Obj, P, R, Res, Spec, T, Test, V, Wh};
 use crate::toml;
 use std::cell::{OnceCell, RefCell};
@@ -2803,7 +2804,7 @@ impl<'a> Vm<'a> {
                 (get("type").unwrap_or(""), get("url"), get("now"), get("seed_env"), get("listen"));
             let (token_env, server, from, login_env, seed) =
                 (get("token_env"), get("server"), get("from"), get("login_env"), get("seed"));
-            let (dir, input) = (get("dir"), get("input"));
+            let (dir, input, cors, public) = (get("dir"), get("input"), get("cors"), get("static").map(rt::Public::Dir));
             let seed = match e.value.get("seed") {
                 Some(toml::Value::Int(n)) => Some(self.intern(&n.to_string())),
                 _ => seed,
@@ -2820,7 +2821,7 @@ impl<'a> Vm<'a> {
                 _ => None,
             };
             let key = self.intern(&e.key);
-            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, dir, args, input }));
+            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, dir, args, input, cors, public }));
         }
         out
     }
@@ -2887,6 +2888,43 @@ impl<'a> Vm<'a> {
         }
     }
 
+    // Typy parametrów. Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
+    fn gens(&mut self, ps: &[&Param], file: &'static str) -> rt::Gens {
+        let ts: Vec<(&'static str, Tx)> = self.fix(|g| {
+            let mut cx = Cx::new(file);
+            let mut ts = vec![];
+            for p in ps {
+                ts.push((g.intern(&p.name), g.ty(&p.ty, &mut cx)));
+                g.declare(&mut cx, &p.name, *p as *const Param as usize, &Kt::Dyn);
+            }
+            ts
+        });
+        Box::leak(Box::new(move |i: usize, p: &[V]| ts.get(i).map(|(n, t)| (*n, t.get(p)))))
+    }
+
+    // Funkcje ze specyfikacji jako wywołania dla sowa ask.
+    fn calls(&mut self) -> Vec<Call> {
+        let env = self.env;
+        let mut out = vec![];
+        for (name, info) in &env.fns {
+            let Some((d, f)) = info.spec else { continue };
+            if crate::library::is_foreign(name) || name == "main" {
+                continue;
+            }
+            let Some(code) = self.fns.get(name).copied() else { continue };
+            let ps: Vec<&Param> = d.params.iter().filter(|p| !crate::codegen::is_cap(&p.ty)).collect();
+            let file = self.intern(&f.path);
+            out.push(Call {
+                name: self.intern(name),
+                caps: d.params.iter().map(|p| crate::codegen::is_cap(&p.ty).then(|| (p.name.clone(), env.flatten(&p.ty).0))).collect(),
+                gens: self.gens(&ps, file),
+                returns: d.ret.iter().flat_map(|t| t.alts()).map(|t| env.flatten(t).0).collect(),
+                go: Box::new(move |args| code.invoke(args)),
+            });
+        }
+        out
+    }
+
     fn tests(&mut self, project: &Project, res: &[String]) -> Vec<Test> {
         let env = self.env;
         let mut out = vec![];
@@ -2906,17 +2944,7 @@ impl<'a> Vm<'a> {
                 }
                 for pr in &d.properties {
                     let ps: Vec<&Param> = d.params.iter().filter(|p| !crate::codegen::is_cap(&p.ty)).collect();
-                    // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
-                    let ts: Vec<(&'static str, Tx)> = self.fix(|g| {
-                        let mut cx = Cx::new(file);
-                        let mut ts = vec![];
-                        for p in &ps {
-                            ts.push((g.intern(&p.name), g.ty(&p.ty, &mut cx)));
-                            g.declare(&mut cx, &p.name, *p as *const Param as usize, &Kt::Dyn);
-                        }
-                        ts
-                    });
-                    let gens: rt::Gens = Box::leak(Box::new(move |i: usize, p: &[V]| ts.get(i).map(|(n, t)| (*n, t.get(p)))));
+                    let gens = self.gens(&ps, file);
                     // Analiza przeniesień pamięta adresy wyrażeń, więc drzewo musi zostać w pamięci.
                     let st: &'static [Stmt] = Box::leak(Box::new([Stmt::Expr { expr: pr.expr.clone(), line: pr.line }]));
                     let src = self.intern(&pr.expr.to_string());
@@ -3086,6 +3114,15 @@ pub fn run_tests(project: &Project, env: &Env, res: &[String], mutant: Option<&M
         let tests = vm.tests(project, res);
         let spec = vm.spec(project, "resources.test", &[]);
         rt::run_tests(tests, spec);
+    })
+}
+
+// Proces potomny sowa ask: wywołuje funkcję `target` dla wielu prostych danych i wypisuje wyniki.
+pub fn probe(project: &Project, env: &Env, target: &str, mutant: Option<&Mutant>) -> i32 {
+    on_stack(env, mutant, |vm| {
+        let calls = vm.calls();
+        let spec = vm.spec(project, "resources.test", &[]);
+        crate::ask::probe(project, &calls, target, spec);
     })
 }
 

@@ -1,4 +1,4 @@
-// sowa check [--ci] | build | run [--fake NAZWA] | test [--mutate] | review --base REF [--mutate] | review --approve
+// sowa check [--ci] | build | run [--fake NAZWA] | test [--mutate] | ask | review --base REF [--mutate] | review --approve
 //   [--watch] [--release] [--bun] [--panic-abort] [KATALOG] [-- ARGUMENTY PROGRAMU]
 //
 // Kompilator czyta projekt (sowa.toml, src/, impl/, docs/) i sprawdza go. sowa test i sowa run
@@ -7,6 +7,7 @@
 // tego zapisuje jeden plik JavaScript, który uruchamia Bun. Backend Bun jest przestarzały
 // (Deprecated) i nie dostaje nowych funkcji.
 
+mod ask;
 mod ast;
 mod check;
 mod ci;
@@ -47,6 +48,8 @@ polecenia:
   test                  uruchamia przykłady, property i bloki sowa z docs/
   test --mutate         po testach sprawdza, czy wykrywają drobne zmiany w kodzie z impl/
                         (+ na -, < na <=, n na n+1 itd.) i pokazuje zmiany, których nie wykrywają
+  ask                   pyta o to, czego nie rozstrzyga specyfikacja: podaje proste dane, wynik, którego
+                        żaden test nie sprawdza, i gotowy example do dopisania; niczego nie zapisuje
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
                         ryzykownej: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe;
                         z --mutate także testy mutacyjne funkcji ze zmienionych plików impl/
@@ -145,7 +148,7 @@ fn main() -> ExitCode {
     }
     let dir = dir.unwrap_or_else(|| PathBuf::from("."));
     match cmd.as_str() {
-        "check" | "build" | "run" | "test" | "review" => {}
+        "check" | "build" | "run" | "test" | "ask" | "review" => {}
         "help" | "--help" | "-h" => {
             println!("{}", USAGE);
             return ExitCode::SUCCESS;
@@ -261,6 +264,12 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     if cmd == "review" {
         return review(&proj, &env, o);
     }
+    // Proces potomny sowa ask, bez mutacji albo z nią.
+    if cmd == "test" && let Some(f) = ask::target() {
+        std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
+        let code = vm::probe(&proj, &env, &f, mutate::current(&proj, &env).as_ref());
+        return Ok(ExitCode::from(code.clamp(0, 255) as u8));
+    }
     // Proces potomny testów mutacyjnych: projekt sprawdził już sowa test --mutate.
     if cmd == "test" && let Some(m) = mutate::current(&proj, &env) {
         std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
@@ -277,7 +286,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     let mut g = codegen::Gen::new(&env);
     let program = g.program();
     let test_res = check::resource_names(&proj, "resources.test");
-    let tests = if cmd == "test" || cmd == "check" {
+    let tests = if matches!(cmd, "test" | "check" | "ask") {
         g.tests(&proj, &test_res)
     } else {
         String::new()
@@ -286,9 +295,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     if !rust {
         eprintln!("uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun");
         errors.append(&mut g.not_in_bun);
-        if !proj.libs.is_empty() {
-            errors.push(Diag::new("sowa.toml", 0, "backend dla Buna jest przestarzały i nie zna [libraries]; uruchom bez --bun"));
-        }
+        errors.append(&mut codegen::project_not_in_bun(&proj, &env));
     }
     let (mut cerr, mut warns) = check::check(&proj, &env);
     warns.extend(docslock::warnings(&proj, &env));
@@ -321,6 +328,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
 
     let out_dir = root.join(".sowa");
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {}", out_dir.display(), e))?;
+    if cmd == "ask" {
+        print!("{}", ask::text(&proj, &env, &ask::run(&proj, &env)?));
+        return Ok(ExitCode::SUCCESS);
+    }
     if cmd == "test" && o.mutate {
         let r = mutate::run(&proj, &env, Default::default())?;
         print!("{}", r.baseline);
@@ -341,7 +352,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     }
     if let Some(rustc) = rustc {
         let mut g = codegen_rs::Gen::new(&env);
-        let (exe, lock) = if cmd == "test" {
+        let (exe, _lock) = if cmd == "test" {
             rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort, rustc)?
         } else {
             check_fakes(&proj, fakes)?;
@@ -351,15 +362,11 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             println!("{}: zapisano {}", proj.name, exe.display());
             return Ok(ExitCode::SUCCESS);
         }
-        let failed = |e| format!("{}: {}", exe.display(), e);
-        let mut program = Command::new(&exe).args(&o.prog).current_dir(&root).spawn().map_err(failed)?;
-        drop(lock);
-        let status = program.wait().map_err(failed)?;
-        // Bez tego program przerwany przez system (np. brak pamięci) kończyłby się bez słowa.
-        if let Some(n) = std::os::unix::process::ExitStatusExt::signal(&status) {
-            return Err(format!("{}: system przerwał program sygnałem {}", exe.display(), n));
-        }
-        return Ok(ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8));
+        // Program zastępuje proces `sowa`, więc zabicie `sowa` kończy też program. Osobny proces działałby
+        // dalej, a serwer trzymałby port. Przy zastąpieniu system zwalnia też blokadę.
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let e = std::os::unix::process::CommandExt::exec(Command::new(&exe).args(&o.prog).current_dir(&root));
+        return Err(format!("{}: {}", exe.display(), e));
     }
     let root_js = codegen::js_str(&proj.root.to_string_lossy());
     let (file, js) = if cmd == "test" {

@@ -4,15 +4,17 @@
 // - w `sowa test --release` to osobna biblioteka, kompilowana raz (rust.rs).
 // Dlatego nie używa innych modułów kompilatora, a to, czego używa wygenerowany kod, musi być `pub`.
 // Zachowanie jest takie samo jak w runtime.js: te same wartości, typy w runtime, JSON, formularze,
-// baza (SQLite z systemu przez FFI), serwer HTTP na std::net, Http przez systemowy libcurl
-// i ten sam generator liczb losowych w property. Bez zależności z crates.io.
+// baza (SQLite z systemu przez FFI), Http przez systemowy libcurl i ten sam generator liczb losowych
+// w property. Serwer HTTP potrafi więcej niż tamten. Bez zależności z crates.io.
 //
 // Wartości: Int to i64 w zakresie ±(2⁵³-1) jak w JS, Money to i128 ze skalą 10²⁰ (jak Dec w JS),
 // rekord i wariant to nazwa i pola w kolejności z definicji typu.
 #![allow(unused, unsafe_op_in_unsafe_fn, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::BTreeMap;
 use std::ffi::{c_char, c_int, c_long, c_uchar, CStr, CString};
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -41,7 +43,7 @@ impl Ctl {
     #[cold] #[inline(never)] pub fn Fail(m: String) -> Ctl { Ctl(Box::new(Why::Fail(m))) }
     #[cold] #[inline(never)] pub fn Db(m: String) -> Ctl { Ctl(Box::new(Why::Db(m))) }
     // Wartość nie pasuje do typu: przy próbowaniu kolejnych typów to nie jest jeszcze błąd.
-    fn misfit(&self) -> bool { matches!(*self.0, Why::Type(_)) }
+    pub(crate) fn misfit(&self) -> bool { matches!(*self.0, Why::Type(_)) }
 }
 
 fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
@@ -54,9 +56,9 @@ fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
 // listę bloków tego rozmiaru w swoim wątku, a następny przydział bierze go stamtąd. Nowe bloki są wycinane
 // po kolei z większych kawałków. Małe bloki nie wracają więc do systemu, a większe przydziela System.
 //
-// Z zasobem Server każde połączenie ma swój wątek, a jego listy przepadałyby razem z nim i pamięć rosłaby
-// z każdym żądaniem. Taki program używa więc tylko System. Listy włącza start programu bez Server: blok
-// wzięty wcześniej z System może potem trafić na listę, bo ma pełny rozmiar z tej listy.
+// Program działa w jednym wątku, a kompilator czasem w kilku i listy przepadałyby razem z wątkiem. Włącza
+// je więc dopiero start programu: blok wzięty wcześniej z System może potem trafić na listę, bo ma pełny
+// rozmiar z tej listy.
 
 struct Small;
 #[global_allocator]
@@ -107,11 +109,9 @@ fn pooled() -> bool {
     #[cfg(sowa_mini)]
     true
 }
-fn pools_on(_spec: &[(&'static str, Spec)]) {
+fn pools_on() {
     #[cfg(not(sowa_mini))]
-    if _spec.iter().all(|(_, s)| s.ty != "Server") {
-        POOLED.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
+    POOLED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 // Małe bloki poza listami: cały rozmiar z listy.
 unsafe fn full(l: Layout) -> Layout {
@@ -875,7 +875,7 @@ fn round_dec(m: i128, places: i64) -> i128 {
     if m < 0 { -r } else { r }
 }
 
-fn dec_text(m: i128, min: usize, max: Option<i64>) -> String {
+pub(crate) fn dec_text(m: i128, min: usize, max: Option<i64>) -> String {
     let x = match max {
         Some(p) => round_dec(m, p),
         None => m,
@@ -1093,24 +1093,49 @@ pub fn html_part(out: &mut String, x: &V) -> Result<(), Ctl> {
 
 fn js_quote(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 2);
+    quote_into(&mut o, s);
+    o
+}
+// Tekst w cudzysłowie, jak w JSON-ie. Odcinki między znakami, które trzeba zamienić, kopiuje w całości.
+fn quote_into(o: &mut String, s: &str) {
     o.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '\n' => o.push_str("\\n"),
-            '\r' => o.push_str("\\r"),
-            '\t' => o.push_str("\\t"),
-            '\u{8}' => o.push_str("\\b"),
-            '\u{c}' => o.push_str("\\f"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(o, "\\u{:04x}", c as u32);
+    let mut rest = s;
+    loop {
+        let n = plain(rest.as_bytes());
+        o.push_str(&rest[..n]);
+        let Some(&b) = rest.as_bytes().get(n) else { break };
+        rest = &rest[n + 1..];
+        match b {
+            b'"' => o.push_str("\\\""),
+            b'\\' => o.push_str("\\\\"),
+            b'\n' => o.push_str("\\n"),
+            b'\r' => o.push_str("\\r"),
+            b'\t' => o.push_str("\\t"),
+            8 => o.push_str("\\b"),
+            12 => o.push_str("\\f"),
+            b => {
+                let _ = write!(o, "\\u{:04x}", b);
             }
-            c => o.push(c),
         }
     }
     o.push('"');
-    o
+}
+// Ile bajtów na początku znaczy w JSON-ie to samo co poza nim: aż do cudzysłowu, ukośnika \ albo znaku
+// sterującego. Sprawdza po 8 bajtów naraz.
+fn plain(b: &[u8]) -> usize {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let mut i = 0;
+    while let Some(w) = b.get(i..i + 8) {
+        let w = u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
+        let (quote, slash) = (w ^ (ONES * b'"' as u64), w ^ (ONES * b'\\' as u64));
+        // Odejmowanie zapala najwyższy bit bajtu mniejszego od odjemnika. Pierwszy zapalony jest zawsze prawdziwy.
+        let hit = (w.wrapping_sub(ONES * 0x20) | quote.wrapping_sub(ONES) | slash.wrapping_sub(ONES)) & !w & (ONES << 7);
+        if hit != 0 {
+            return i + hit.trailing_zeros() as usize / 8;
+        }
+        i += 8;
+    }
+    i + b[i..].iter().position(|&c| c < 0x20 || c == b'"' || c == b'\\').unwrap_or(b.len() - i)
 }
 
 // Nazwa typu, wariantu albo funkcji bez nazwy biblioteki: `Pln` dla `slownie.Pln`.
@@ -1377,7 +1402,7 @@ pub fn init_builtins() {
     defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
     for n in [
         "Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout", "NoKey",
-        "NotText", "FileSaved", "NoFile", "FileRefused", "NoValue",
+        "NotText", "FileSaved", "NoFile", "FileRefused", NO_VALUE, NO_FIELD,
     ] {
         defvar(n, None);
     }
@@ -1415,7 +1440,7 @@ fn known<'a>(n: &str, t: &'a OnceCell<T>) -> Result<&'a T, Ctl> {
         }
     }
 }
-fn vfields(n: &str) -> Option<Rc<Fields>> {
+pub(crate) fn vfields(n: &str) -> Option<Rc<Fields>> {
     VD.with(|m| m.borrow().get(n).cloned().flatten())
 }
 
@@ -1774,8 +1799,8 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
 }
 fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
     let st = t.trim_start();
-    let data = if st.starts_with('{') || st.starts_with('[') { jparse(t)? } else { form_parse(t)? };
-    let x = from_json(r, &data, true)?;
+    let json = st.starts_with('{') || st.starts_with('[');
+    let x = if json { from_text(r, t, JSON_DEPTH)? } else { from_json(r, &form_parse(t)?, true)? };
     conform_s(d, x, "")
 }
 pub fn as_strict(d: &Ty, v: V, src: &str) -> R {
@@ -1999,19 +2024,63 @@ impl J {
     }
 }
 
+// Dane do komunikatu o błędzie, a z długich tylko początek. Unia przymierza je do kolejnych typów na każdym
+// poziomie, więc przy całym tekście czas rósłby z kwadratem jego długości.
 fn j_text(j: &J) -> String {
-    match j {
-        J::Null => "null".into(),
-        J::Bool(b) => b.to_string(),
-        J::Num(t) => t.clone(),
-        J::Str(s) => js_quote(s),
-        J::Arr(a) => format!("[{}]", a.iter().map(j_text).collect::<Vec<_>>().join(",")),
-        J::Obj(kv) => format!("{{{}}}", kv.iter().map(|(k, v)| format!("{}:{}", js_quote(k), j_text(v))).collect::<Vec<_>>().join(",")),
+    let mut o = String::new();
+    j_start(&mut o, j);
+    if o.len() > J_SHOWN {
+        o.truncate(cut(&o, J_SHOWN).len());
+        o.push('…');
     }
+    o
+}
+const J_SHOWN: usize = 200;
+fn j_start(o: &mut String, j: &J) {
+    match j {
+        J::Null => o.push_str("null"),
+        J::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
+        J::Num(t) => o.push_str(cut(t, J_SHOWN + 1)),
+        J::Str(s) => quote_into(o, cut(s, J_SHOWN + 1)),
+        J::Arr(a) => {
+            o.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if o.len() > J_SHOWN {
+                    return;
+                }
+                o.push_str(if i > 0 { "," } else { "" });
+                j_start(o, x);
+            }
+            o.push(']');
+        }
+        J::Obj(kv) => {
+            o.push('{');
+            for (i, (k, x)) in kv.iter().enumerate() {
+                if o.len() > J_SHOWN {
+                    return;
+                }
+                o.push_str(if i > 0 { "," } else { "" });
+                quote_into(o, cut(k, J_SHOWN + 1));
+                o.push(':');
+                j_start(o, x);
+            }
+            o.push('}');
+        }
+    }
+}
+// Początek tekstu: najwyżej n bajtów i tylko całe znaki.
+fn cut(s: &str, n: usize) -> &str {
+    let mut n = n.min(s.len());
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    &s[..n]
 }
 
 // Wariant, który w JSON-ie jest `null`. Pole, którego typ go dopuszcza, może też nie wystąpić.
 const NO_VALUE: &str = "NoValue";
+// Pole, którego w JSON-ie nie ma. Razem z NO_VALUE odróżnia brak pola od `null`.
+const NO_FIELD: &str = "NoField";
 
 pub fn json(x: &V) -> Result<String, Ctl> {
     let mut o = String::new();
@@ -2020,18 +2089,14 @@ pub fn json(x: &V) -> Result<String, Ctl> {
 }
 fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
     match x {
-        V::Str(s) => o.push_str(&js_quote(s)),
-        V::Int(n) => {
-            let _ = write!(o, "{}", n);
-        }
-        V::Bool(b) => {
-            let _ = write!(o, "{}", b);
-        }
+        V::Str(s) => quote_into(o, s),
+        V::Int(n) => push_int(o, *n),
+        V::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
         V::Dec(m) => o.push_str(&dec_text(*m, 2, None)),
         V::Float(x) => o.push_str(&float_text(*x)),
-        V::Date(y, m, d) => o.push_str(&js_quote(&date_text(*y as i64, *m as i64, *d as i64))),
-        V::DT(y, mo, d, h, mi, s) => o.push_str(&js_quote(&dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, 'T'))),
-        V::Html(h) => o.push_str(&js_quote(h)),
+        V::Date(y, m, d) => quote_into(o, &date_text(*y as i64, *m as i64, *d as i64)),
+        V::DT(y, mo, d, h, mi, s) => quote_into(o, &dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, 'T')),
+        V::Html(h) => quote_into(o, h),
         V::List(xs) => {
             o.push('[');
             for (i, x) in xs.iter().enumerate() {
@@ -2049,7 +2114,7 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
                 if i > 0 {
                     o.push(',');
                 }
-                o.push_str(&js_quote(k));
+                quote_into(o, k);
                 o.push(':');
                 json_into(o, v)?;
             }
@@ -2058,30 +2123,37 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
         V::Bytes(_) => return terr("Bytes nie da się zapisać w JSON (zamień przez to_hex albo to_text)"),
         V::Rec(r) => {
             o.push('{');
-            for (i, (k, v)) in r.f.iter().enumerate() {
-                if i > 0 {
-                    o.push(',');
-                }
-                o.push_str(&js_quote(k));
-                o.push(':');
-                json_into(o, v)?;
-            }
+            json_fields(o, &r.f, true)?;
             o.push('}');
         }
         V::Var(r) if r.n == NO_VALUE => o.push_str("null"),
-        V::Var(r) if r.f.is_empty() => o.push_str(&js_quote(own_name(r.n))),
+        V::Var(r) if r.n == NO_FIELD => return terr("NoField da się zapisać w JSON tylko jako pole rekordu albo wariantu"),
+        V::Var(r) if r.f.is_empty() => quote_into(o, own_name(r.n)),
         V::Var(r) => {
             o.push_str("{\"$v\":");
-            o.push_str(&js_quote(own_name(r.n)));
-            for (k, v) in r.f.iter() {
-                o.push(',');
-                o.push_str(&js_quote(k));
-                o.push(':');
-                json_into(o, v)?;
-            }
+            quote_into(o, own_name(r.n));
+            json_fields(o, &r.f, false)?;
             o.push('}');
         }
         x => return terr(format!("nie da się zapisać w JSON: {}", show(x))),
+    }
+    Ok(())
+}
+// Pola po przecinku. Pole z NoField się nie pojawia.
+fn json_fields(o: &mut String, fields: &[(&'static str, V)], mut first: bool) -> Result<(), Ctl> {
+    for (k, v) in fields {
+        if matches!(v, V::Var(x) if x.n == NO_FIELD) {
+            continue;
+        }
+        if !first {
+            o.push(',');
+        }
+        first = false;
+        // W nazwie pola nie ma znaków, które trzeba zamienić.
+        o.push('"');
+        o.push_str(k);
+        o.push_str("\":");
+        json_into(o, v)?;
     }
     Ok(())
 }
@@ -2102,284 +2174,496 @@ fn last_keys(kv: Vec<(String, J)>) -> Vec<(String, J)> {
     kv.into_iter().zip(keep).filter(|x| x.1).map(|x| x.0).collect()
 }
 
+// Czytanie JSON-a: `val` daje J, a `quick` od razu wartość podanego typu.
+pub struct Pz<'a> {
+    b: &'a [u8],
+    s: &'a str,
+    i: usize,
+    // Najwięcej poziomów zagnieżdżenia.
+    max: usize,
+}
+// Tyle poziomów może mieć tekst spoza programu. Każdy zajmuje miejsce na stosie, więc bez granicy megabajt
+// samych nawiasów zająłby setki megabajtów pamięci.
+const JSON_DEPTH: usize = 1000;
+
 pub fn jparse(s: &str) -> Result<J, Ctl> {
-    struct Pz<'a> {
-        b: &'a [u8],
-        s: &'a str,
-        i: usize,
-    }
-    impl Pz<'_> {
-        fn bad<X>(&self) -> Result<X, Ctl> {
-            terr(format!("niepoprawny JSON na pozycji {}", self.i))
-        }
-        fn ws(&mut self) {
-            while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\r' | b'\n') {
-                self.i += 1;
-            }
-        }
-        fn val(&mut self) -> Result<J, Ctl> {
-            self.ws();
-            match self.b.get(self.i) {
-                Some(b'{') => {
-                    self.i += 1;
-                    let mut kv: Vec<(String, J)> = vec![];
-                    self.ws();
-                    if self.b.get(self.i) == Some(&b'}') {
-                        self.i += 1;
-                        return Ok(J::Obj(kv));
-                    }
-                    loop {
-                        self.ws();
-                        if self.b.get(self.i) != Some(&b'"') {
-                            return self.bad();
-                        }
-                        let k = self.str()?;
-                        self.ws();
-                        if self.b.get(self.i) != Some(&b':') {
-                            return self.bad();
-                        }
-                        self.i += 1;
-                        let v = self.val()?;
-                        kv.push((k, v));
-                        self.ws();
-                        match self.b.get(self.i) {
-                            Some(b',') => self.i += 1,
-                            Some(b'}') => {
-                                self.i += 1;
-                                return Ok(J::Obj(last_keys(kv)));
-                            }
-                            _ => return self.bad(),
-                        }
-                    }
-                }
-                Some(b'[') => {
-                    self.i += 1;
-                    let mut a = vec![];
-                    self.ws();
-                    if self.b.get(self.i) == Some(&b']') {
-                        self.i += 1;
-                        return Ok(J::Arr(a));
-                    }
-                    loop {
-                        a.push(self.val()?);
-                        self.ws();
-                        match self.b.get(self.i) {
-                            Some(b',') => self.i += 1,
-                            Some(b']') => {
-                                self.i += 1;
-                                return Ok(J::Arr(a));
-                            }
-                            _ => return self.bad(),
-                        }
-                    }
-                }
-                Some(b'"') => Ok(J::Str(self.str()?)),
-                Some(c) if *c == b'-' || c.is_ascii_digit() => {
-                    let st = self.i;
-                    let b = self.b;
-                    let mut i = self.i;
-                    if b[i] == b'-' {
-                        i += 1;
-                    }
-                    let d0 = i;
-                    while i < b.len() && b[i].is_ascii_digit() {
-                        i += 1;
-                    }
-                    if i == d0 {
-                        return self.bad();
-                    }
-                    if i + 1 < b.len() && b[i] == b'.' && b[i + 1].is_ascii_digit() {
-                        i += 1;
-                        while i < b.len() && b[i].is_ascii_digit() {
-                            i += 1;
-                        }
-                    }
-                    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
-                        let mut k = i + 1;
-                        if k < b.len() && (b[k] == b'+' || b[k] == b'-') {
-                            k += 1;
-                        }
-                        if k < b.len() && b[k].is_ascii_digit() {
-                            while k < b.len() && b[k].is_ascii_digit() {
-                                k += 1;
-                            }
-                            i = k;
-                        }
-                    }
-                    self.i = i;
-                    Ok(J::Num(self.s[st..i].to_string()))
-                }
-                _ => {
-                    for (w, v) in [("true", Some(true)), ("false", Some(false)), ("null", None)] {
-                        if self.s[self.i..].starts_with(w) {
-                            self.i += w.len();
-                            return Ok(match v {
-                                Some(b) => J::Bool(b),
-                                None => J::Null,
-                            });
-                        }
-                    }
-                    self.bad()
-                }
-            }
-        }
-        fn hex4(&mut self) -> Result<u32, Ctl> {
-            let h = self.s.get(self.i..self.i + 4).and_then(|h| u32::from_str_radix(h, 16).ok());
-            match h {
-                Some(h) => {
-                    self.i += 4;
-                    Ok(h)
-                }
-                None => self.bad(),
-            }
-        }
-        fn str(&mut self) -> Result<String, Ctl> {
-            self.i += 1;
-            let mut out = String::new();
-            loop {
-                let Some(&c) = self.b.get(self.i) else { return self.bad() };
-                match c {
-                    b'"' => {
-                        self.i += 1;
-                        return Ok(out);
-                    }
-                    b'\\' => {
-                        self.i += 1;
-                        let Some(&e) = self.b.get(self.i) else { return self.bad() };
-                        self.i += 1;
-                        match e {
-                            b'"' => out.push('"'),
-                            b'\\' => out.push('\\'),
-                            b'/' => out.push('/'),
-                            b'b' => out.push('\u{8}'),
-                            b'f' => out.push('\u{c}'),
-                            b'n' => out.push('\n'),
-                            b'r' => out.push('\r'),
-                            b't' => out.push('\t'),
-                            b'u' => {
-                                let mut h = self.hex4()?;
-                                if (0xD800..0xDC00).contains(&h) && self.s[self.i..].starts_with("\\u") {
-                                    self.i += 2;
-                                    let l = self.hex4()?;
-                                    h = 0x10000 + ((h - 0xD800) << 10) + (l.wrapping_sub(0xDC00) & 0x3FF);
-                                }
-                                out.push(char::from_u32(h).unwrap_or('\u{FFFD}'));
-                            }
-                            _ => return self.bad(),
-                        }
-                    }
-                    c if c < 0x20 => return self.bad(),
-                    _ => {
-                        let st = self.i;
-                        while self.i < self.b.len() && !matches!(self.b[self.i], b'"' | b'\\') && self.b[self.i] >= 0x20 {
-                            self.i += 1;
-                        }
-                        out.push_str(&self.s[st..self.i]);
-                    }
-                }
-            }
-        }
-    }
-    let mut p = Pz { b: s.as_bytes(), s, i: 0 };
-    let v = p.val()?;
-    p.ws();
-    if p.i != s.len() {
-        return p.bad();
-    }
-    Ok(v)
+    Pz::new(s, JSON_DEPTH).all()
 }
 
-fn pct_decode(x: &str) -> Result<String, Ctl> {
-    let bad = || terr("niepoprawne kodowanie formularza");
+// Dlaczego `quick` nie dał wartości.
+pub enum No {
+    // Dane na pewno nie są tego typu, więc unia próbuje następnego.
+    Misfit,
+    // Nie wiadomo: rozstrzyga from_json.
+    Unsure,
+}
+impl From<Ctl> for No {
+    fn from(_: Ctl) -> No {
+        No::Unsure
+    }
+}
+
+impl<'a> Pz<'a> {
+    fn new(s: &'a str, max: usize) -> Pz<'a> {
+        Pz { b: s.as_bytes(), s, i: 0, max }
+    }
+    fn all(mut self) -> Result<J, Ctl> {
+        let v = self.val(0)?;
+        if self.peek().is_some() { self.bad() } else { Ok(v) }
+    }
+    fn bad<X>(&self) -> Result<X, Ctl> {
+        terr(format!("niepoprawny JSON na pozycji {}", self.i))
+    }
+    // Pierwszy znak po odstępach.
+    fn peek(&mut self) -> Option<u8> {
+        while matches!(self.b.get(self.i), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            self.i += 1;
+        }
+        self.b.get(self.i).copied()
+    }
+    fn word(&mut self, w: &str) -> bool {
+        let yes = self.b[self.i..].starts_with(w.as_bytes());
+        if yes {
+            self.i += w.len();
+        }
+        yes
+    }
+    fn open(&mut self, deep: usize) -> Result<(), Ctl> {
+        if deep >= self.max {
+            return terr(format!("JSON ma więcej niż {} poziomów zagnieżdżenia", self.max));
+        }
+        self.i += 1;
+        Ok(())
+    }
+    // Czy w liście albo obiekcie jest następny element. Przecinek stoi przed każdym poza pierwszym.
+    fn more(&mut self, end: u8, first: bool) -> Result<bool, Ctl> {
+        match self.peek() {
+            Some(c) if c == end => {
+                self.i += 1;
+                Ok(false)
+            }
+            _ if first => Ok(true),
+            Some(b',') => {
+                self.i += 1;
+                Ok(true)
+            }
+            _ => self.bad(),
+        }
+    }
+    // Klucz obiektu razem z dwukropkiem.
+    fn key(&mut self) -> Result<Cow<'a, str>, Ctl> {
+        if self.peek() != Some(b'"') {
+            return self.bad();
+        }
+        let k = self.str()?;
+        if self.peek() != Some(b':') {
+            return self.bad();
+        }
+        self.i += 1;
+        Ok(k)
+    }
+    fn val(&mut self, deep: usize) -> Result<J, Ctl> {
+        match self.peek() {
+            Some(b'{') => {
+                self.open(deep)?;
+                let mut kv: Vec<(String, J)> = vec![];
+                while self.more(b'}', kv.is_empty())? {
+                    let k = self.key()?.into_owned();
+                    kv.push((k, self.val(deep + 1)?));
+                }
+                Ok(J::Obj(last_keys(kv)))
+            }
+            Some(b'[') => {
+                self.open(deep)?;
+                let mut a = vec![];
+                while self.more(b']', a.is_empty())? {
+                    a.push(self.val(deep + 1)?);
+                }
+                Ok(J::Arr(a))
+            }
+            Some(b'"') => Ok(J::Str(self.str()?.into_owned())),
+            Some(b'-' | b'0'..=b'9') => Ok(J::Num(self.num()?.to_string())),
+            _ if self.word("true") => Ok(J::Bool(true)),
+            _ if self.word("false") => Ok(J::Bool(false)),
+            _ if self.word("null") => Ok(J::Null),
+            _ => self.bad(),
+        }
+    }
+    fn num(&mut self) -> Result<&'a str, Ctl> {
+        let (st, b) = (self.i, self.b);
+        let digits = |mut i: usize| {
+            while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+                i += 1;
+            }
+            i
+        };
+        let d0 = st + (b[st] == b'-') as usize;
+        let mut i = digits(d0);
+        // 007 to w JSON-ie nie liczba.
+        if i == d0 || b[d0] == b'0' && i > d0 + 1 {
+            return self.bad();
+        }
+        // Kropka albo wykładnik bez cyfr nie należy już do liczby.
+        if b.get(i) == Some(&b'.') && digits(i + 1) > i + 1 {
+            i = digits(i + 1);
+        }
+        if matches!(b.get(i), Some(b'e' | b'E')) {
+            let k = i + 1 + matches!(b.get(i + 1), Some(b'+' | b'-')) as usize;
+            if digits(k) > k {
+                i = digits(k);
+            }
+        }
+        self.i = i;
+        Ok(&self.s[st..i])
+    }
+    fn hex4(&mut self) -> Result<u32, Ctl> {
+        match self.s.get(self.i..self.i + 4).and_then(hex_num) {
+            Some(h) => {
+                self.i += 4;
+                Ok(h)
+            }
+            None => self.bad(),
+        }
+    }
+    // Tekst bez znaków zapisanych przez \ jest wycinkiem całości.
+    fn str(&mut self) -> Result<Cow<'a, str>, Ctl> {
+        self.i += 1;
+        let t = self.run();
+        if self.b.get(self.i) == Some(&b'"') {
+            self.i += 1;
+            return Ok(Cow::Borrowed(t));
+        }
+        let mut out = t.to_string();
+        loop {
+            match self.b.get(self.i) {
+                Some(b'"') => {
+                    self.i += 1;
+                    return Ok(Cow::Owned(out));
+                }
+                Some(b'\\') => {
+                    self.i += 1;
+                    let Some(&e) = self.b.get(self.i) else { return self.bad() };
+                    self.i += 1;
+                    match e {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{8}'),
+                        b'f' => out.push('\u{c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let mut h = self.hex4()?;
+                            if (0xD800..0xDC00).contains(&h) && self.word("\\u") {
+                                let l = self.hex4()?;
+                                h = 0x10000 + ((h - 0xD800) << 10) + (l.wrapping_sub(0xDC00) & 0x3FF);
+                            }
+                            out.push(char::from_u32(h).unwrap_or('\u{FFFD}'));
+                        }
+                        _ => return self.bad(),
+                    }
+                }
+                _ => return self.bad(),
+            }
+            out.push_str(self.run());
+        }
+    }
+    fn run(&mut self) -> &'a str {
+        let st = self.i;
+        self.i += plain(&self.b[st..]);
+        &self.s[st..self.i]
+    }
+
+    // Wartość typu d prosto z tekstu, bez J po drodze. Zna tylko JSON w takiej postaci, w jakiej zapisuje go
+    // to_json (pola w kolejności z definicji, każde raz). Gdy daje wartość, from_json dałby tę samą.
+    fn quick(&mut self, d: &Ty, deep: usize) -> Result<V, No> {
+        use No::*;
+        let c = self.peek();
+        match d {
+            Ty::Ref(n, t) => self.quick(known(n, t)?, deep),
+            Ty::Named(_, t) => self.quick(t, deep),
+            Ty::Refine(b, cond, _, _) => {
+                let x = self.quick(b, deep)?;
+                if matches!(cond(x.clone())?, V::Bool(true)) { Ok(x) } else { Err(Misfit) }
+            }
+            Ty::Union(a) => {
+                let at = self.i;
+                for t in a {
+                    self.i = at;
+                    match self.quick(t, deep) {
+                        Err(Misfit) => {}
+                        r => return r,
+                    }
+                }
+                Err(Misfit)
+            }
+            Ty::Var(n) if *n == NO_VALUE => if self.word("null") { Ok(vsing(n)) } else { Err(Misfit) },
+            Ty::Var(n) if *n == NO_FIELD => Err(Misfit),
+            Ty::Any => Err(Unsure),
+            _ => match (d, c) {
+                (Ty::Prim(P::Bool), Some(b't')) if self.word("true") => Ok(V::Bool(true)),
+                (Ty::Prim(P::Bool), Some(b'f')) if self.word("false") => Ok(V::Bool(false)),
+                (Ty::Prim(p), Some(b'-' | b'0'..=b'9')) => {
+                    let t = self.num()?;
+                    let x = match p {
+                        P::Int => int(t.parse().ok()),
+                        P::Money => dec(t),
+                        P::Float => float(float_of(t).unwrap_or(f64::NAN)),
+                        _ => return Err(Misfit),
+                    };
+                    x.map_err(|_| Misfit)
+                }
+                (Ty::Prim(p), Some(b'"')) => {
+                    let t = self.str()?;
+                    let x = match p {
+                        P::String => return Ok(s(&t)),
+                        P::Money => dec(&t),
+                        P::Date => parse_date(&t),
+                        P::DateTime => parse_dt(&t),
+                        _ => return Err(Misfit),
+                    };
+                    x.map_err(|_| Misfit)
+                }
+                (Ty::Var(n), Some(b'"')) if vfields(n).is_none() => {
+                    if self.str()? == own_name(n) { Ok(vsing(n)) } else { Err(Misfit) }
+                }
+                (Ty::List(e), Some(b'[')) => {
+                    self.open(deep)?;
+                    let mut out = vec![];
+                    while self.more(b']', out.is_empty())? {
+                        out.push(self.quick(e, deep + 1)?);
+                    }
+                    Ok(list(out))
+                }
+                // Obiekt z samymi numerami jako kluczami też jest listą.
+                (Ty::List(_), Some(b'{')) => Err(Unsure),
+                (Ty::Map(k, e), Some(b'{')) => {
+                    self.open(deep)?;
+                    let mut m = MapV::default();
+                    while self.more(b'}', m.len() == 0)? {
+                        let n = m.len();
+                        if n == 0 && !text_key(k)? {
+                            return Err(Unsure);
+                        }
+                        let a = conform_s(k, s(&self.key()?), "")?;
+                        // Gdy wartość nie pasuje, ten sam klucz może się jeszcze powtórzyć, a liczy się ostatni.
+                        m.put(a, self.quick(e, deep + 1).map_err(|_| Unsure)?);
+                        if m.len() == n {
+                            return Err(Unsure);
+                        }
+                    }
+                    Ok(V::Map(Rc::new(m)))
+                }
+                (Ty::Rec(n, fs), Some(b'{')) => {
+                    self.open(deep)?;
+                    let f = self.fields(n, fs, true, deep)?;
+                    Ok(V::Rec(Rc::new(Obj { n, f })))
+                }
+                (Ty::Var(n), Some(b'{')) => {
+                    let Some(fs) = vfields(n) else { return Err(Misfit) };
+                    self.open(deep)?;
+                    if !self.more(b'}', true)? || self.key()? != "$v" || self.peek() != Some(b'"') {
+                        return Err(Unsure);
+                    }
+                    if self.str()? != own_name(n) {
+                        return Err(Misfit);
+                    }
+                    let f = self.fields(n, &fs, false, deep)?;
+                    Ok(V::Var(Rc::new(Obj { n, f })))
+                }
+                _ => Err(Misfit),
+            },
+        }
+    }
+    fn fields(&mut self, n: &'static str, fs: &Fields, first: bool, deep: usize) -> Result<Vec<(&'static str, V)>, No> {
+        let mut r = Row { p: self, n, first, deep };
+        let mut out = Vec::with_capacity(fs.len());
+        for f in fs.iter() {
+            out.push((f.0, r.field(f.0, f)?));
+        }
+        r.end()?;
+        Ok(out)
+    }
+    // To samo co quick, ale dla typu znanego w kompilacji jako X: rekord powstaje od razu jako struktura.
+    fn typed<X: Val>(&mut self, d: &Ty, deep: usize) -> Result<X, No> {
+        match d {
+            Ty::Ref(n, t) => self.typed(known(n, t)?, deep),
+            Ty::Named(_, t) => self.typed(t, deep),
+            Ty::Refine(b, cond, _, _) => {
+                let x: X = self.typed(b, deep)?;
+                if matches!(cond(x.clone().tv())?, V::Bool(true)) { Ok(x) } else { Err(No::Misfit) }
+            }
+            _ => X::read(self, d, deep),
+        }
+    }
+}
+
+// Pola obiektu w kolejności z definicji rekordu.
+pub struct Row<'p, 'a> {
+    p: &'p mut Pz<'a>,
+    n: &'static str,
+    first: bool,
+    deep: usize,
+}
+impl Row<'_, '_> {
+    // Czy następny klucz to `f`. Jeśli tak, czytnik stoi już za dwukropkiem.
+    #[inline(always)]
+    fn at(&mut self, f: &str) -> Result<bool, No> {
+        let (p, n) = (&mut *self.p, f.len());
+        let i = p.i;
+        if !p.more(b'}', self.first)? {
+            p.i = i;
+            return Ok(false);
+        }
+        let yes = match p.b.get(p.i..p.i + n + 3) {
+            Some(k) if k[0] == b'"' && k[1..n + 1] == *f.as_bytes() && k[n + 1] == b'"' && k[n + 2] == b':' => {
+                p.i += n + 3;
+                true
+            }
+            _ => p.key()? == f,
+        };
+        if yes { self.first = false } else { p.i = i }
+        Ok(yes)
+    }
+    pub fn field<X: Val>(&mut self, f: &str, d: &(&'static str, T)) -> Result<X, No> {
+        if self.at(f)? {
+            // Gdy wartość nie pasuje, ten sam klucz może się jeszcze powtórzyć, a liczy się ostatni.
+            self.p.typed(&d.1, self.deep + 1).map_err(|_| No::Unsure)
+        } else {
+            Ok(X::fv(no_field(self.n, d.0, &d.1)?)?)
+        }
+    }
+    // Pole typu Int, Bool albo String. `ok` sprawdza warunki jego typu.
+    #[inline(always)]
+    pub fn plain<X: Val>(&mut self, f: &str, ok: impl FnOnce(&X) -> bool) -> Result<X, No> {
+        if self.at(f)? {
+            if let Some(x) = X::plain(self.p) {
+                if ok(&x) {
+                    return Ok(x);
+                }
+            }
+        }
+        Err(No::Unsure)
+    }
+    // Pole nieznane, powtórzone albo w innej kolejności rozstrzyga from_json.
+    pub fn end(self) -> Result<(), No> {
+        if self.p.more(b'}', self.first)? { Err(No::Unsure) } else { Ok(()) }
+    }
+}
+// Rekord typu d: pola i miejsce, z którego się je czyta.
+pub fn row<'p, 'a, 'd>(p: &'p mut Pz<'a>, d: &'d Ty, deep: usize) -> Result<(&'d Fields, Row<'p, 'a>), No> {
+    match d {
+        Ty::Rec(n, fs) if p.peek() == Some(b'{') => {
+            p.open(deep)?;
+            Ok((fs, Row { p, n, first: true, deep }))
+        }
+        _ => Err(No::Unsure),
+    }
+}
+// Wartość typu d z JSON-a.
+fn from_text<X: Val>(d: &Ty, t: &str, max: usize) -> Result<X, Ctl> {
+    let mut p = Pz::new(t, max);
+    if let Ok(x) = p.typed(d, 0) {
+        if p.peek().is_none() {
+            return Ok(x);
+        }
+    }
+    X::fv(from_json(d, &Pz::new(t, max).all()?, false)?)
+}
+
+// Same cyfry szesnastkowe: from_str_radix wziąłby też znak +.
+fn hex_num(x: &str) -> Option<u32> {
+    if x.bytes().all(|c| c.is_ascii_hexdigit()) { u32::from_str_radix(x, 16).ok() } else { None }
+}
+
+// Tekst z adresu: %XX to bajt, a w formularzu (`form`) + to spacja.
+fn pct_decode(x: &str, form: bool) -> Option<String> {
     let b = x.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            b'+' => out.push(b' '),
+            b'+' if form => out.push(b' '),
             b'%' => {
-                let h = x.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok());
-                match h {
-                    Some(h) => out.push(h),
-                    None => return bad(),
-                }
+                out.push(hex_num(x.get(i + 1..i + 3)?)? as u8);
                 i += 2;
             }
             c => out.push(c),
         }
         i += 1;
     }
-    String::from_utf8(out).or_else(|_| bad())
-}
-
-fn jobj_slot<'a>(o: &'a mut J, k: &str) -> &'a mut J {
-    let J::Obj(kv) = o else { unreachable!() };
-    let i = match kv.iter().position(|(n, _)| n == k) {
-        Some(i) => i,
-        None => {
-            kv.push((k.to_string(), J::Null));
-            kv.len() - 1
-        }
-    };
-    &mut kv[i].1
+    String::from_utf8(out).ok()
 }
 
 // buyer_name=Firma&lines[0].name=Usługa → {buyer_name: "Firma", lines: {"0": {name: "Usługa"}}}
 pub fn form_parse(s: &str) -> Result<J, Ctl> {
-    let mut root = J::Obj(vec![]);
-    for pair in s.split('&') {
-        if pair.is_empty() {
-            continue;
-        }
-        let (k, v) = match pair.find('=') {
-            Some(e) => (&pair[..e], pct_decode(&pair[e + 1..])?),
-            None => (pair, String::new()),
-        };
-        let key = pct_decode(k)?;
-        let mut path: Vec<String> = vec![];
-        let kc: Vec<char> = key.chars().collect();
-        let mut i = 0;
-        while i < kc.len() {
-            let c = kc[i];
-            if c != '.' && c != '[' && c != ']' {
-                let st = i;
-                while i < kc.len() && !matches!(kc[i], '.' | '[' | ']') {
-                    i += 1;
-                }
-                path.push(kc[st..i].iter().collect());
-                continue;
-            }
-            if c == '[' {
-                let mut j = i + 1;
-                while j < kc.len() && kc[j].is_ascii_digit() {
-                    j += 1;
-                }
-                if j > i + 1 && j < kc.len() && kc[j] == ']' {
-                    let n: String = kc[i + 1..j].iter().collect();
-                    path.push(n.trim_start_matches('0').to_string().chars().next().map_or("0".into(), |_| n.trim_start_matches('0').to_string()));
-                    i = j + 1;
-                    continue;
-                }
-            }
-            i += 1;
-        }
-        if path.is_empty() {
-            continue;
-        }
-        let mut o = &mut root;
-        for p in &path[..path.len() - 1] {
-            let slot = jobj_slot(o, p);
-            if !matches!(slot, J::Obj(_) | J::Arr(_)) {
-                *slot = J::Obj(vec![]);
-            }
-            if let J::Arr(_) = slot {
-                *slot = J::Obj(vec![]);
-            }
-            o = slot;
-        }
-        *jobj_slot(o, path.last().unwrap()) = J::Str(v);
+    // Bez tego zwykły tekst pasowałby do każdego rekordu, w którym żadne pole nie jest wymagane.
+    if !s.is_empty() && !s.contains('=') {
+        return terr("tekst nie jest JSON-em ani formularzem");
     }
-    Ok(root)
+    let decode = |x: &str| pct_decode(x, true).map_or_else(|| terr("niepoprawne kodowanie formularza"), Ok);
+    let mut rows = vec![];
+    for pair in s.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        rows.push((decode(k)?, decode(v)?));
+    }
+    let rows: Vec<FormRow> = rows.iter().map(|(k, v)| (form_path(k), v.as_str())).filter(|r| !r.0.is_empty()).collect();
+    if rows.iter().any(|r| r.0.len() > JSON_DEPTH) {
+        return terr(format!("formularz ma więcej niż {} poziomów zagnieżdżenia", JSON_DEPTH));
+    }
+    Ok(form_tree(rows.iter().collect(), 0))
+}
+// Klucz podzielony na części i wartość.
+type FormRow<'a> = (Vec<&'a str>, &'a str);
+// lines[0].name → lines, 0, name
+fn form_path(key: &str) -> Vec<&str> {
+    let b = key.as_bytes();
+    let (mut path, mut st) = (vec![], 0);
+    for i in 0..=b.len() {
+        if i < b.len() && !matches!(b[i], b'.' | b'[' | b']') {
+            continue;
+        }
+        let part = &key[st..i];
+        // [01] to ten sam element listy co [1].
+        let index = st > 0 && b[st - 1] == b'[' && b.get(i) == Some(&b']') && part.bytes().all(|c| c.is_ascii_digit());
+        if !part.is_empty() {
+            path.push(match part.trim_start_matches('0') {
+                "" if index => "0",
+                n if index => n,
+                _ => part,
+            });
+        }
+        st = i + 1;
+    }
+    path
+}
+// Obiekt z wierszy, których klucze mają taki sam początek długości `deep`. Późniejszy wiersz jest ważniejszy:
+// a=1&a.b=2 to obiekt z polem b, a a.b=2&a=1 to tekst.
+fn form_tree<'a>(rows: Vec<&'a FormRow<'a>>, deep: usize) -> J {
+    let last = |r: &FormRow| r.0.len() == deep + 1;
+    let mut fields: Vec<(&str, Vec<&FormRow>)> = vec![];
+    // Indeks nazw jest potrzebny dopiero przy wielu polach.
+    let (many, mut at) = (rows.len() > 16, Names::new());
+    for r in rows {
+        let k = r.0[deep];
+        let i = if many { at.get(k).copied() } else { fields.iter().position(|f| f.0 == k) };
+        let i = i.unwrap_or(fields.len());
+        if i == fields.len() {
+            fields.push((k, vec![]));
+            if many {
+                at.insert(k, i);
+            }
+        }
+        let same = &mut fields[i].1;
+        if last(r) || same.last().is_some_and(|x| last(x)) {
+            same.clear();
+        }
+        same.push(r);
+    }
+    drop(at);
+    let value = |same: Vec<&'a FormRow<'a>>| if last(same[0]) { J::Str(same[0].1.to_string()) } else { form_tree(same, deep + 1) };
+    J::Obj(fields.into_iter().map(|(k, same)| (k.to_string(), value(same))).collect())
 }
 
 // Obiekt z kluczami 0, 1, ... z formularza albo tablica z JSON.
@@ -2409,14 +2693,15 @@ fn j_any(j: &J) -> V {
     }
 }
 
-fn allows_no_value(d: &Ty) -> Result<bool, Ctl> {
+// Czy typ dopuszcza wariant bez danych.
+fn allows(d: &Ty, var: &str) -> Result<bool, Ctl> {
     Ok(match d {
-        Ty::Var(n) => *n == NO_VALUE,
-        Ty::Ref(n, t) => allows_no_value(known(n, t)?)?,
-        Ty::Named(_, t) | Ty::Refine(t, ..) => allows_no_value(t)?,
+        Ty::Var(n) => *n == var,
+        Ty::Ref(n, t) => allows(known(n, t)?, var)?,
+        Ty::Named(_, t) | Ty::Refine(t, ..) => allows(t, var)?,
         Ty::Union(a) => {
             for t in a {
-                if allows_no_value(t)? {
+                if allows(t, var)? {
                     return Ok(true);
                 }
             }
@@ -2426,15 +2711,43 @@ fn allows_no_value(d: &Ty) -> Result<bool, Ctl> {
     })
 }
 
-// `form`: dane z formularza, gdzie liczby przychodzą jako tekst.
+// Pole, którego nie ma w JSON-ie, to NoField, NoValue albo pusta lista, zależnie od typu, a przy innych
+// typach błąd.
+fn no_field(n: &str, f: &str, d: &Ty) -> R {
+    if allows(d, NO_FIELD)? {
+        Ok(vsing(NO_FIELD))
+    } else if allows(d, NO_VALUE)? {
+        Ok(vsing(NO_VALUE))
+    } else if target_list(d) {
+        Ok(list(vec![]))
+    } else {
+        terr(format!("{}: brak pola {}", n, f))
+    }
+}
+
+struct Read {
+    // Dane z formularza, gdzie liczby przychodzą jako tekst.
+    form: bool,
+    // Obiekty i listy czytane już jako unia kilku typów; None: żaden nie pasował. Przy type A z polem
+    // n: A | B i takim samym type B do tego samego obiektu prowadzi wiele dróg i bez tej pamięci każdy
+    // poziom podwajałby pracę.
+    seen: RefCell<BTreeMap<(*const Ty, *const J), Option<V>>>,
+}
+
 fn from_json(d: &Ty, j: &J, form: bool) -> R {
+    read(d, j, &Read { form, seen: RefCell::default() })
+}
+fn read(d: &Ty, j: &J, how: &Read) -> R {
+    let fields = |n: &str, fs: &Fields| -> Result<Vec<_>, Ctl> {
+        fs.iter().map(|(f, fd)| Ok((*f, j.get(f).map_or_else(|| no_field(n, f, fd), |x| read(fd, x, how))?))).collect()
+    };
     let bad = || -> R { terr(format!("dane nie pasują do {}: {}", tname(d), j_text(j))) };
     match d {
         Ty::Any => Ok(j_any(j)),
         Ty::Prim(p) => {
             let text = match j {
                 J::Num(t) => Some(t.as_str()),
-                J::Str(t) if form => Some(t.as_str()),
+                J::Str(t) if how.form => Some(t.as_str()),
                 _ => None,
             };
             match p {
@@ -2478,7 +2791,7 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             }
             let mut m = MapV::default();
             for (a, x) in kv {
-                m.put(conform_s(k, s(a), "")?, from_json(e, x, form)?);
+                m.put(conform_s(k, s(a), "")?, read(e, x, how)?);
             }
             Ok(V::Map(Rc::new(m)))
         }
@@ -2486,35 +2799,27 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
             let Some(a) = as_array(j) else { return bad() };
             let mut out = Vec::with_capacity(a.len());
             for x in a {
-                out.push(from_json(e, x, form)?);
+                out.push(read(e, x, how)?);
             }
             Ok(list(out))
         }
-        Ty::Ref(n, t) => from_json(known(n, t)?, j, form),
-        Ty::Named(_, t) => from_json(t, j, form),
+        Ty::Ref(n, t) => read(known(n, t)?, j, how),
+        Ty::Named(_, t) => read(t, j, how),
         Ty::Refine(b, ..) => {
-            let x = from_json(b, j, form)?;
+            let x = read(b, j, how)?;
             conform_s(d, x, "")
         }
         Ty::Rec(n, fs) => {
             if !matches!(j, J::Obj(_)) {
                 return bad();
             }
-            let mut out = Vec::with_capacity(fs.len());
-            for (f, fd) in fs.iter() {
-                match j.get(f) {
-                    None if allows_no_value(fd)? => out.push((*f, from_json(fd, &J::Null, form)?)),
-                    None if target_list(fd) => out.push((*f, list(vec![]))),
-                    None => return terr(format!("{}: brak pola {}", n, f)),
-                    Some(x) => out.push((*f, from_json(fd, x, form)?)),
-                }
-            }
-            mk(n, out)
+            mk(n, fields(n, fs)?)
         }
         Ty::Var(n) if *n == NO_VALUE => match j {
             J::Null => Ok(vsing(n)),
             _ => bad(),
         },
+        Ty::Var(n) if *n == NO_FIELD => bad(),
         Ty::Var(n) => {
             let Some(fs) = vfields(n) else {
                 return match j {
@@ -2526,20 +2831,30 @@ fn from_json(d: &Ty, j: &J, form: bool) -> R {
                 Some(J::Str(t)) if t == own_name(n) => {}
                 _ => return bad(),
             }
-            let mut out = Vec::with_capacity(fs.len());
-            for (f, fd) in fs.iter() {
-                out.push((*f, from_json(fd, j.get(f).unwrap_or(&J::Null), form)?));
-            }
-            mkv(n, out)
+            mkv(n, fields(n, &fs)?)
         }
         Ty::Union(a) => {
+            // Wariant rozpoznaje $v, więc drugą drogę daje dopiero drugi typ, który nie jest wariantem.
+            let many = matches!(j, J::Obj(_) | J::Arr(_)) && a.iter().filter(|t| !matches!(***t, Ty::Var(_))).count() > 1;
+            let at = (d as *const Ty, j as *const J);
+            let seen = if many { how.seen.borrow().get(&at).cloned() } else { None };
+            if let Some(x) = seen {
+                return x.map_or_else(bad, Ok);
+            }
+            let mut out = None;
             for t in a {
-                match from_json(t, j, form) {
+                match read(t, j, how) {
                     Err(e) if e.misfit() => continue,
-                    r => return r,
+                    r => {
+                        out = Some(r?);
+                        break;
+                    }
                 }
             }
-            bad()
+            if many {
+                how.seen.borrow_mut().insert(at, out.clone());
+            }
+            out.map_or_else(bad, Ok)
         }
         Ty::Cap(_) => bad(),
     }
@@ -2844,7 +3159,8 @@ pub fn b_parse_money(x: V) -> R {
     if !ok {
         return Ok(vsing("NotANumber"));
     }
-    dec(&t)
+    // Zapis jest już sprawdzony, więc błąd to tylko kwota poza zakresem.
+    Ok(dec(&t).unwrap_or_else(|_| vsing("NotANumber")))
 }
 pub fn b_to_string(x: V) -> R {
     Ok(s(&disp(&x)))
@@ -3585,7 +3901,15 @@ pub struct DbShared {
     get: *mut Stmt3,
     all: *mut Stmt3,
     save: *mut Stmt3,
-    sp: Cell<u32>,
+    delete: *mut Stmt3,
+    begin: *mut Stmt3,
+    commit: *mut Stmt3,
+    version: *mut Stmt3,
+    memo: RefCell<Memo>,
+    // Plik bazy (None: baza w pamięci) i wątek, który w serwerze przepisuje do niego dziennik.
+    path: Option<CString>,
+    #[cfg(not(sowa_mini))]
+    wal: OnceCell<Option<Box<Wal>>>,
 }
 
 //
@@ -3598,7 +3922,7 @@ pub enum Cap {
     Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str>, send: HttpSend },
     // Serwer SMTP z [resources] ("memory": wiadomości nigdzie nie wychodzą), nadawca i zmienna z loginem.
     Mailer { server: &'static str, from: &'static str, login_env: Option<&'static str>, send: MailSend },
-    Server(&'static str, fn(&str, &V) -> R),
+    Server(Site, fn(Site, &V) -> R),
     Random(RefCell<Xoshiro>),
     Terminal(Term),
     Files(Box<dyn FilesApi>),
@@ -3816,6 +4140,7 @@ impl Term {
 
 // `for line in x.lines(...)`. Wewnętrzne Err to wariant błędu z Files.
 pub fn lines_open(o: V, pos: Vec<V>, named: Vec<(&'static str, V)>, line: usize) -> Result<Result<Lines, V>, Ctl> {
+    outside()?;
     if let V::Cap(c) = &o {
         let path = pos.first().or(named.iter().find(|(n, _)| *n == "path").map(|(_, v)| v));
         match (&**c, path) {
@@ -3873,6 +4198,10 @@ thread_local! {
     static OUT: RefCell<String> = RefCell::new(String::with_capacity(1 << 17));
     // Bajty z write_bytes razem z tekstem napisanym przed nimi: wychodzą przed OUT.
     static OUT_BYTES: RefCell<Vec<u8>> = const { RefCell::new(vec![]) };
+}
+// Ile bajtów tekstu czeka w buforze.
+fn out_waiting() -> usize {
+    OUT.with(|o| o.borrow().len())
 }
 fn out_due(b: &[u8]) -> bool {
     b.len() > 1 << 16 || b.last() == Some(&b'\n') && TTY.with(|t| *t)
@@ -4009,11 +4338,19 @@ struct Sqlite {
     reset: unsafe extern "C" fn(*mut Stmt3) -> c_int,
     finalize: unsafe extern "C" fn(*mut Stmt3) -> c_int,
     errmsg: unsafe extern "C" fn(*mut Sqlite3) -> *const c_char,
+    get_autocommit: unsafe extern "C" fn(*mut Sqlite3) -> c_int,
+    changes: unsafe extern "C" fn(*mut Sqlite3) -> c_int,
+    total_changes: unsafe extern "C" fn(*mut Sqlite3) -> c_int,
+    threadsafe: unsafe extern "C" fn() -> c_int,
+    wal_hook: unsafe extern "C" fn(*mut Sqlite3, Option<WalHook>, *mut u8) -> *mut u8,
+    wal_checkpoint: unsafe extern "C" fn(*mut Sqlite3, *const c_char, c_int, *mut c_int, *mut c_int) -> c_int,
+    config: unsafe extern "C" fn(c_int, ...) -> c_int,
 }
+type WalHook = extern "C" fn(*mut u8, *mut Sqlite3, *const c_char, c_int) -> c_int;
 fn sqlite() -> Option<&'static Sqlite> {
     static LIB: std::sync::OnceLock<Option<Sqlite>> = std::sync::OnceLock::new();
     LIB.get_or_init(|| {
-        let p: [*mut u8; 11] = dlfuns(
+        let p: [*mut u8; 18] = dlfuns(
             &[c"/usr/lib/libsqlite3.dylib", c"libsqlite3.so.0", c"libsqlite3.so"],
             [
                 c"sqlite3_open",
@@ -4027,9 +4364,31 @@ fn sqlite() -> Option<&'static Sqlite> {
                 c"sqlite3_reset",
                 c"sqlite3_finalize",
                 c"sqlite3_errmsg",
+                c"sqlite3_get_autocommit",
+                c"sqlite3_changes",
+                c"sqlite3_total_changes",
+                c"sqlite3_threadsafe",
+                c"sqlite3_wal_hook",
+                c"sqlite3_wal_checkpoint_v2",
+                c"sqlite3_config",
             ],
         )?;
-        Some(unsafe { std::mem::transmute::<[*mut u8; 11], Sqlite>(p) })
+        let lib = unsafe { std::mem::transmute::<[*mut u8; 18], Sqlite>(p) };
+        // SQLite z macOS po każdym poleceniu oddaje systemowi pamięć przeczytanych stron, a przy następnym bierze ją
+        // z powrotem. Serwerowi pod obciążeniem zajmowało to piątą część czasu. Zwykłe SQLite tego nie robi: trzyma
+        // tyle stron, na ile pozwala `cache_size`, w macOS do 8 MB. Ostatnia z 13 pozycji `sqlite3_pcache_methods2`
+        // to `xShrink`, czyli właśnie to oddawanie.
+        const GETPCACHE2: c_int = 19;
+        const PCACHE2: c_int = 18;
+        extern "C" fn keep(_: *mut u8) {}
+        let mut cache = [0usize; 13];
+        unsafe {
+            if (lib.config)(GETPCACHE2, cache.as_mut_ptr()) == 0 {
+                cache[12] = keep as extern "C" fn(*mut u8) as usize;
+                (lib.config)(PCACHE2, cache.as_ptr());
+            }
+        }
+        Some(lib)
     })
     .as_ref()
 }
@@ -4045,10 +4404,12 @@ const SQLITE_TRANSIENT: isize = -1;
 
 impl Drop for DbShared {
     fn drop(&mut self) {
+        #[cfg(not(sowa_mini))]
+        self.wal.take();
         unsafe {
-            (self.lib.finalize)(self.get);
-            (self.lib.finalize)(self.all);
-            (self.lib.finalize)(self.save);
+            for st in [self.get, self.all, self.save, self.delete, self.begin, self.commit, self.version] {
+                (self.lib.finalize)(st);
+            }
             (self.lib.close)(self.db);
         }
     }
@@ -4056,6 +4417,7 @@ impl Drop for DbShared {
 
 impl DbShared {
     fn err(&self) -> Ctl {
+        self.forget();
         Ctl::Db(unsafe { CStr::from_ptr((self.lib.errmsg)(self.db)) }.to_string_lossy().into_owned())
     }
     fn exec(&self, sql: &str) -> Result<(), Ctl> {
@@ -4068,80 +4430,403 @@ impl DbShared {
             unsafe { (self.lib.bind_text)(st, i as c_int + 1, a.as_ptr() as *const c_char, a.len() as c_int, SQLITE_TRANSIENT) };
         }
     }
-    // Wiersze z jedną kolumną tekstu.
-    fn rows(&self, st: *mut Stmt3, args: &[&str]) -> Result<Vec<String>, Ctl> {
+    fn run(&self, st: *mut Stmt3, args: &[&str]) -> Result<(), Ctl> {
+        #[cfg(not(sowa_mini))]
+        if SERVING.get() {
+            self.wal.get_or_init(|| {
+                let w = Wal::start(self.lib, self.db, self.path.clone()?)?;
+                unsafe { (self.lib.wal_hook)(self.db, Some(wal_grew), &*w as *const Wal as *mut u8) };
+                Some(w)
+            });
+        }
+        self.rows(st, args, |_| Ok(()))
+    }
+    // Wiersze. `row` czyta kolumny przez column, a ich tekst leży w buforze SQLite, więc nic się nie kopiuje.
+    fn rows(&self, st: *mut Stmt3, args: &[&str], mut row: impl FnMut(&DbRow) -> Result<(), Ctl>) -> Result<(), Ctl> {
+        // Wspólną transakcję ma inna baza albo SQLite cofnął ją po błędzie. Inna może być w tym samym pliku, a wtedy nie
+        // widać w niej niezatwierdzonych zmian.
+        #[cfg(not(sowa_mini))]
+        if GROUP.get() == Group::Open && self.idle() {
+            outside()?;
+        }
+        let _reset = Reset(self.lib, st);
         self.bind(st, args);
-        let mut out = vec![];
         loop {
-            let rc = unsafe { (self.lib.step)(st) };
-            if rc == SQLITE_ROW {
-                let t = unsafe {
-                    let p = (self.lib.column_text)(st, 0);
-                    let n = (self.lib.column_bytes)(st, 0) as usize;
-                    String::from_utf8_lossy(std::slice::from_raw_parts(p, n)).into_owned()
-                };
-                out.push(t);
-            } else if rc == SQLITE_DONE {
-                break;
-            } else {
-                let e = self.err();
-                unsafe { (self.lib.reset)(st) };
-                return Err(e);
+            match unsafe { (self.lib.step)(st) } {
+                SQLITE_ROW => row(&DbRow(self.lib, st))?,
+                SQLITE_DONE => return Ok(()),
+                _ => return Err(self.err()),
             }
         }
-        unsafe { (self.lib.reset)(st) };
-        Ok(out)
+    }
+    // Zapis jednego wiersza. Lista w pamięci dowiaduje się o nim od razu, a zmieni się przy następnym odczycie.
+    fn change(&self, st: *mut Stmt3, coll: &str, key: String, json: Option<String>) -> Result<(), Ctl> {
+        let total = || unsafe { (self.lib.total_changes)(self.db) };
+        let before = total();
+        match &json {
+            Some(j) => self.run(st, &[coll, &key, j])?,
+            None => self.run(st, &[coll, &key])?,
+        }
+        match (unsafe { (self.lib.changes)(self.db) }, total().wrapping_sub(before)) {
+            (0, 0) => {}
+            (1, 1) => self.memo.borrow_mut().note(coll, key, json),
+            // Coś jeszcze zmienił wyzwalacz, który ktoś dodał do pliku bazy.
+            _ => self.forget(),
+        }
+        Ok(())
+    }
+    fn forget(&self) {
+        *self.memo.borrow_mut() = Memo::default();
+    }
+    // Żadna transakcja nie jest otwarta.
+    fn idle(&self) -> bool {
+        unsafe { (self.lib.get_autocommit)(self.db) != 0 }
+    }
+    // Przed każdym zapisem i transakcją: w serwerze pierwszy zapis może otworzyć wspólną transakcję.
+    #[cfg(not(sowa_mini))]
+    fn join(self: &Rc<Self>) {
+        if GROUP.get() == Group::May {
+            GROUP.set(Group::No);
+            // Baza w pamięci nie czeka na dysk, a gdy pisze akurat inny program, BEGIN IMMEDIATE się nie uda.
+            if self.path.is_some() && self.exec("BEGIN IMMEDIATE").is_ok() {
+                GROUP_DB.set(Some(self.clone()));
+                GROUP.set(Group::Open);
+            }
+        }
+    }
+    #[cfg(sowa_mini)]
+    fn join(self: &Rc<Self>) {}
+}
+// Wiersz, na którym stoi zapytanie.
+struct DbRow(&'static Sqlite, *mut Stmt3);
+impl DbRow {
+    fn bytes(&self, i: c_int) -> &[u8] {
+        // SAFETY: bufor jest ważny do następnego step albo reset, a DbRow istnieje tylko w czasie wywołania `row`.
+        unsafe { std::slice::from_raw_parts((self.0.column_text)(self.1, i), (self.0.column_bytes)(self.1, i) as usize) }
+    }
+    fn text(&self, i: c_int) -> Cow<'_, str> {
+        let b = self.bytes(i);
+        std::str::from_utf8(b).map_or_else(|_| String::from_utf8_lossy(b), Cow::Borrowed)
+    }
+}
+
+// Dziennik bazy (WAL) w serwerze. SQLite dopisuje zmiany do dziennika, a co WAL_COPY stron przepisuje je do pliku bazy
+// i dopiero wtedy czeka na dysk. Zwykle robi to zapis, który akurat trafił na tę stronę, i trwa sto razy dłużej niż inne.
+// W serwerze robi to osobny wątek na własnym połączeniu, więc żądania na to nie czekają. Dziennik zaczyna się od nowa
+// tylko wtedy, gdy przepisano go do końca, a przy ciągłych zapisach wątek zawsze jest trochę w tyle. Dlatego od WAL_MAX
+// stron (16 MB) przepisuje go zapis, jak zwykle.
+//
+// SQLite przed wersją 3.51.3 ma błąd (https://www.sqlite.org/wal.html#walresetbug): może uszkodzić bazę, gdy ktoś zaczyna
+// przepisywać dziennik już przepisany do końca, a zapis w tej samej chwili zaczyna go od nowa. macOS ma wersję 3.43.
+// Dlatego w całym programie dziennik przepisuje tylko jeden wątek naraz, a zadanie dostaje dopiero, gdy już przy
+// poprzednim zapisie nikt nie przepisywał. Wtedy ostatni zapis jest w dzienniku jeszcze nieprzepisany, a takiego
+// dziennika SQLite nie zaczyna od nowa.
+#[cfg(not(sowa_mini))]
+struct Wal {
+    lib: &'static Sqlite,
+    // Ile stron miał dziennik, gdy ostatnio zaczęto go przepisywać.
+    last: Cell<c_int>,
+    end: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+#[cfg(not(sowa_mini))]
+const WAL_COPY: c_int = 1000;
+#[cfg(not(sowa_mini))]
+const WAL_MAX: c_int = 4000;
+// Baza, której dziennik ma teraz przepisać jej wątek. 0: wszystkie wątki są wolne.
+#[cfg(not(sowa_mini))]
+static WAL_JOB: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(not(sowa_mini))]
+thread_local! {
+    // Czy wątki były wolne przy poprzednim zapisie, w którejkolwiek bazie, bo dwie mogą być w jednym pliku.
+    static WAL_FREE: Cell<bool> = const { Cell::new(true) };
+}
+#[cfg(not(sowa_mini))]
+impl Wal {
+    fn start(lib: &'static Sqlite, db: *mut Sqlite3, path: CString) -> Option<Box<Wal>> {
+        // Biblioteka zbudowana bez obsługi wątków.
+        if unsafe { (lib.threadsafe)() } == 0 {
+            return None;
+        }
+        let end = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (stop, job) = (end.clone(), db as usize);
+        let copy = move || {
+            let mut db = std::ptr::null_mut();
+            unsafe {
+                // Bez żadnego odczytu połączenie jeszcze nie wie, że baza ma dziennik.
+                let open = (lib.open)(path.as_ptr(), &mut db) == 0
+                    && (lib.exec)(db, c"PRAGMA user_version".as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut()) == 0;
+                loop {
+                    if WAL_JOB.load(std::sync::atomic::Ordering::Acquire) == job {
+                        // Bez połączenia zostaje przepisywanie przez zapis.
+                        if open {
+                            wal_copy(lib, db);
+                        }
+                        WAL_JOB.store(0, std::sync::atomic::Ordering::Release);
+                    } else if stop.load(std::sync::atomic::Ordering::Acquire) {
+                        break;
+                    } else {
+                        std::thread::park();
+                    }
+                }
+                (lib.close)(db);
+            }
+        };
+        let thread = std::thread::Builder::new().name("sowa-baza".into()).stack_size(512 << 10).spawn(copy).ok()?;
+        Some(Box::new(Wal { lib, last: Cell::new(0), end, thread: Some(thread) }))
+    }
+}
+#[cfg(not(sowa_mini))]
+impl Drop for Wal {
+    // Połączenie wątku zamyka się pierwsze, więc główne przepisze resztę dziennika i usunie jego plik.
+    fn drop(&mut self) {
+        self.end.store(true, std::sync::atomic::Ordering::Release);
+        if let Some(t) = self.thread.take() {
+            t.thread().unpark();
+            let _ = t.join();
+        }
+    }
+}
+// Przepisuje tyle, ile się da bez czekania na innych.
+#[cfg(not(sowa_mini))]
+fn wal_copy(lib: &Sqlite, db: *mut Sqlite3) {
+    const PASSIVE: c_int = 0;
+    unsafe { (lib.wal_checkpoint)(db, std::ptr::null(), PASSIVE, std::ptr::null_mut(), std::ptr::null_mut()) };
+}
+// SQLite woła to po każdym zatwierdzonym zapisie. `pages`: ile stron ma dziennik.
+#[cfg(not(sowa_mini))]
+extern "C" fn wal_grew(w: *mut u8, db: *mut Sqlite3, _: *const c_char, pages: c_int) -> c_int {
+    // SAFETY: to Wal z DbShared, a DbShared usuwa go dopiero przed zamknięciem bazy, bez zapisów pomiędzy.
+    let w = unsafe { &*(w as *const Wal) };
+    let free = WAL_JOB.load(std::sync::atomic::Ordering::Acquire) == 0;
+    let free = WAL_FREE.replace(free) && free;
+    if pages < w.last.get() {
+        w.last.set(0);
+    }
+    if free && pages - w.last.get() >= WAL_COPY {
+        w.last.set(pages);
+        if pages >= WAL_MAX {
+            wal_copy(w.lib, db);
+        } else if let Some(t) = &w.thread {
+            WAL_FREE.set(false);
+            WAL_JOB.store(db as usize, std::sync::atomic::Ordering::Release);
+            t.thread().unpark();
+        }
+    }
+    0
+}
+
+// Zapytanie do użycia od nowa, także po błędzie i po panice w `row`: niedokończone trzymałoby blokadę bazy.
+struct Reset(&'static Sqlite, *mut Stmt3);
+impl Drop for Reset {
+    fn drop(&mut self) {
+        unsafe { (self.0.reset)(self.1) };
+    }
+}
+
+// Transakcja w toku. Bez zatwierdzenia (błąd w środku, nieudany zapis, panika w żądaniu) jest cofana.
+struct Undo<'a>(&'a DbShared, &'static str);
+impl Drop for Undo<'_> {
+    fn drop(&mut self) {
+        if !self.1.is_empty() {
+            // Po niektórych błędach SQLite cofa transakcję sam i wtedy nie ma już czego cofać.
+            let _ = self.0.exec(self.1);
+            self.0.forget();
+        }
     }
 }
 
 // Metody uprawnienia Db.
 pub trait DbCalls {
     fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R;
+    // JSON i klucz każdej wartości z kolekcji.
+    fn each(&self, coll: &str, row: &mut dyn FnMut(&str, &[u8]) -> Result<(), Ctl>) -> Result<(), Ctl>;
+    // Wyjmuje kolekcję z pamięci. None: program nie czytał jej jeszcze jako listy tego typu.
+    fn recall(&self, coll: &str, t: &T) -> Result<Option<Kept>, Ctl>;
+    fn keep(&self, k: Kept);
+    // Zatwierdza albo cofa wspólną transakcję. Zwraca, czy się udało.
+    fn end(&self, save: bool) -> bool;
+}
+
+// Kolekcje w pamięci. Kolekcja, którą program czyta przez `all` drugi raz, zostaje jako gotowa lista. Zapis dodaje
+// do niej tylko swój JSON, a następny odczyt wpisuje go na miejsce. Bez tego serwer przy każdym żądaniu czytałby
+// wszystkie wiersze z bazy i zamieniał je z JSON-a. Lista jest taka jak prosto z bazy:
+// - zmieniony wiersz powstaje z zapisanego JSON-a tą samą drogą,
+// - zmianę, którą zrobił inny program, zdradza PRAGMA data_version,
+// - po błędzie bazy i po cofniętej transakcji pamięć jest pusta.
+#[derive(Default)]
+struct Memo {
+    all: Vec<Kept>,
+    version: Option<i64>,
+}
+pub struct Kept {
+    coll: String,
+    t: T,
+    // Listed<X>. None: był dopiero jeden odczyt.
+    list: Option<Box<dyn std::any::Any>>,
+    // Zmiany od ostatniego odczytu: klucz i JSON albo None, gdy wartość usunięto.
+    fresh: Vec<(String, Option<String>)>,
+    size: usize,
+}
+struct Listed<X> {
+    keys: Vec<String>,
+    rows: Rc<Vec<X>>,
+}
+// Najwięcej kolekcji i najwięcej zmian, które w jednej kolekcji czekają na odczyt.
+const MEMO_MAX: usize = 64;
+// Najwięcej miejsca na kolekcje jednej bazy: klucze, JSON i ROW_SIZE na każdy wiersz.
+const MEMO_SIZE: usize = 32 << 20;
+const ROW_SIZE: usize = 100;
+
+impl Memo {
+    fn note(&mut self, coll: &str, key: String, json: Option<String>) {
+        let Some(i) = self.all.iter().position(|k| k.coll == coll) else { return };
+        let k = &mut self.all[i];
+        k.size += ROW_SIZE + key.len() + json.as_ref().map_or(0, String::len);
+        k.fresh.push((key, json));
+        if k.fresh.len() > MEMO_MAX || k.size > MEMO_SIZE {
+            self.all.swap_remove(i);
+        }
+    }
+}
+impl<X: Val> Listed<X> {
+    fn update(&mut self, t: &Ty, fresh: Vec<(String, Option<String>)>) -> Result<(), Ctl> {
+        for (key, json) in fresh {
+            let x: Option<X> = json.map(|j| from_text(t, &j, usize::MAX)).transpose()?;
+            let rows = Rc::make_mut(&mut self.rows);
+            match (self.keys.binary_search(&key), x) {
+                (Ok(i), Some(x)) => rows[i] = x,
+                (Ok(i), None) => {
+                    self.keys.remove(i);
+                    rows.remove(i);
+                }
+                (Err(i), Some(x)) => {
+                    self.keys.insert(i, key);
+                    rows.insert(i, x);
+                }
+                (Err(_), None) => {}
+            }
+        }
+        Ok(())
+    }
+}
+fn db_list<X: Val>(db: &dyn DbCalls, coll: &str, t: &T) -> Result<Rc<Vec<X>>, Ctl> {
+    let kept = db.recall(coll, t)?;
+    let mut keep = kept.is_some();
+    if let Some(Kept { coll, t, list: Some(l), fresh, size }) = kept {
+        if let Ok(mut l) = l.downcast::<Listed<X>>() {
+            // Gdy zapisana wartość nie pasuje do typu, błąd zgłosi zwykły odczyt.
+            if l.update(&t, fresh).is_ok() {
+                let rows = l.rows.clone();
+                db.keep(Kept { coll, t, list: Some(l), fresh: vec![], size });
+                return Ok(rows);
+            }
+        }
+    }
+    let (mut keys, mut rows, mut size) = (vec![], vec![], 0);
+    db.each(coll, &mut |json, key| {
+        rows.push(from_text(t, json, usize::MAX)?);
+        size += ROW_SIZE + key.len() + json.len();
+        if keep {
+            // Klucze spoza UTF-8 i ułożone inaczej niż w Ruście (baza w UTF-16) mógł zapisać tylko inny program.
+            match std::str::from_utf8(key) {
+                Ok(k) if size <= MEMO_SIZE && keys.last().is_none_or(|l: &String| &**l < k) => keys.push(k.to_string()),
+                _ => keep = false,
+            }
+        }
+        Ok(())
+    })?;
+    let rows = Rc::new(rows);
+    if size <= MEMO_SIZE {
+        let list = keep.then(|| Box::new(Listed { keys, rows: rows.clone() }) as Box<dyn std::any::Any>);
+        db.keep(Kept { coll: coll.into(), t: t.clone(), list, fresh: vec![], size });
+    }
+    Ok(rows)
 }
 impl DbCalls for DbShared {
+    fn each(&self, coll: &str, row: &mut dyn FnMut(&str, &[u8]) -> Result<(), Ctl>) -> Result<(), Ctl> {
+        self.rows(self.all, &[coll], |r| row(&r.text(0), r.bytes(1)))
+    }
+    fn recall(&self, coll: &str, t: &T) -> Result<Option<Kept>, Ctl> {
+        let Some(i) = self.memo.borrow().all.iter().position(|k| k.coll == coll) else { return Ok(None) };
+        let mut now = None;
+        self.rows(self.version, &[], |r| {
+            now = r.text(0).parse().ok();
+            Ok(())
+        })?;
+        let mut m = self.memo.borrow_mut();
+        if std::mem::replace(&mut m.version, now).is_some_and(|v| Some(v) != now) {
+            m.all.clear();
+            return Ok(None);
+        }
+        // Ten sam typ: z tego samego miejsca w programie albo o tej samej nazwie.
+        let same = |k: &Kept| Rc::ptr_eq(&k.t, t) || matches!((&*k.t, &**t), (Ty::Ref(a, _), Ty::Ref(b, _)) if a == b);
+        Ok(Some(m.all.swap_remove(i)).filter(same))
+    }
+    fn keep(&self, k: Kept) {
+        let all = &mut self.memo.borrow_mut().all;
+        if all.len() >= MEMO_MAX || k.size + all.iter().map(|k| k.size).sum::<usize>() > MEMO_SIZE {
+            all.clear();
+        }
+        all.push(k);
+    }
+    fn end(&self, save: bool) -> bool {
+        let done = save && self.exec("COMMIT").is_ok();
+        if !done {
+            // Po niektórych błędach SQLite cofa transakcję sam i wtedy nie ma już czego cofać.
+            let _ = self.exec("ROLLBACK");
+            self.forget();
+        }
+        done
+    }
     fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R {
         match name {
             "get" => {
                 let key = disp(&arg(1, "key"));
                 let coll = disp(&arg(0, "collection"));
-                let rows = self.rows(self.get, &[&coll, &key])?;
-                let Some(row) = rows.first() else { return Ok(vsing("NoRow")) };
                 let t = targs.first().cloned().unwrap_or_else(tany);
-                match jparse(row).and_then(|j| from_json(&t, &j, false)) {
+                let mut got = Ok(vsing("NoRow"));
+                self.rows(self.get, &[&coll, &key], |r| {
+                    got = from_text(&t, &r.text(0), usize::MAX);
+                    Ok(())
+                })?;
+                match got {
                     Err(e) if e.misfit() => Ok(vsing("DbError")),
                     r => r,
                 }
             }
             "all" => {
-                let coll = disp(&arg(0, "collection"));
                 let t = targs.first().cloned().unwrap_or_else(tany);
-                let mut out = vec![];
-                for row in self.rows(self.all, &[&coll])? {
-                    out.push(from_json(&t, &jparse(&row)?, false)?);
-                }
-                Ok(list(out))
+                Ok(V::List(db_list(&*self, &disp(&arg(0, "collection")), &t)?))
             }
             "save" => {
                 let (coll, key, val) = (disp(&arg(0, "collection")), disp(&arg(1, "key")), json(&arg(2, "value"))?);
-                self.rows(self.save, &[&coll, &key, &val])?;
+                self.join();
+                self.change(self.save, &coll, key, Some(val))?;
                 Ok(V::Unit)
             }
+            "delete" => {
+                self.join();
+                self.change(self.delete, &disp(&arg(0, "collection")), disp(&arg(1, "key")), None)?;
+                Ok(V::Unit)
+            }
+            // Punkt zapisu ma zawsze tę samą nazwę: w transakcji w transakcji SQLite bierze ostatni.
             _ => {
                 let f = arg(0, "");
-                let n = self.sp.get() + 1;
-                self.sp.set(n);
-                self.exec(&format!("SAVEPOINT sp{}", n))?;
+                self.join();
+                let outer = self.idle();
+                self.run(self.begin, &[])?;
+                let mut undo = Undo(&self, if outer { "ROLLBACK" } else { "ROLLBACK TO sowa; RELEASE sowa" });
                 let inner = V::Cap(Rc::new(Cap::Db(self.clone(), depth + 1)));
-                match apply(&f, inner) {
+                match apply(&f, inner).and_then(|r| self.run(self.commit, &[]).map(|_| r)) {
                     Ok(r) => {
-                        self.exec(&format!("RELEASE sp{}", n))?;
+                        undo.1 = "";
                         Ok(r)
                     }
-                    Err(e) => {
-                        self.exec(&format!("ROLLBACK TO sp{}", n))?;
-                        self.exec(&format!("RELEASE sp{}", n))?;
-                        if matches!(*e.0, Why::Db(_)) { Ok(vsing("DbError")) } else { Err(e) }
-                    }
+                    // Po niektórych błędach SQLite sam cofa całość. Wtedy o błędzie musi wiedzieć zewnętrzna
+                    // transakcja, bo jej wcześniejszych zmian też już nie ma.
+                    Err(e) if matches!(*e.0, Why::Db(_)) && (outer || !self.idle()) => Ok(vsing("DbError")),
+                    Err(e) => Err(e),
                 }
             }
         }
@@ -4161,10 +4846,19 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
         get: std::ptr::null_mut(),
         all: std::ptr::null_mut(),
         save: std::ptr::null_mut(),
-        sp: Cell::new(0),
+        delete: std::ptr::null_mut(),
+        begin: std::ptr::null_mut(),
+        commit: std::ptr::null_mut(),
+        version: std::ptr::null_mut(),
+        memo: RefCell::default(),
+        path: (path != ":memory:").then_some(c),
+        #[cfg(not(sowa_mini))]
+        wal: OnceCell::new(),
     };
     if path != ":memory:" {
-        sh.exec("PRAGMA journal_mode = WAL")?;
+        // SQLite z macOS po przepisaniu dziennika do bazy obcina jego plik do 32 KB, więc następne zapisy od nowa go
+        // powiększają i trwają o jedną czwartą dłużej. Bez limitu, jak w zwykłym SQLite, plik zostaje.
+        sh.exec("PRAGMA journal_mode = WAL; PRAGMA journal_size_limit = -1")?;
     }
     sh.exec("CREATE TABLE IF NOT EXISTS sowa_kv (collection TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (collection, key))")?;
     let prep = |sql: &str| -> Result<*mut Stmt3, Ctl> {
@@ -4176,10 +4870,14 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
         Ok(st)
     };
     sh.get = prep("SELECT value FROM sowa_kv WHERE collection = ?1 AND key = ?2")?;
-    sh.all = prep("SELECT value FROM sowa_kv WHERE collection = ?1 ORDER BY key")?;
+    sh.all = prep("SELECT value, key FROM sowa_kv WHERE collection = ?1 ORDER BY key")?;
     sh.save = prep(
         "INSERT INTO sowa_kv (collection, key, value) VALUES (?1, ?2, ?3) ON CONFLICT (collection, key) DO UPDATE SET value = excluded.value",
     )?;
+    sh.delete = prep("DELETE FROM sowa_kv WHERE collection = ?1 AND key = ?2")?;
+    sh.begin = prep("SAVEPOINT sowa")?;
+    sh.commit = prep("RELEASE sowa")?;
+    sh.version = prep("PRAGMA data_version")?;
     Ok(V::Cap(Rc::new(Cap::Db(Rc::new(sh), 0))))
 }
 
@@ -4261,7 +4959,7 @@ mod files {
         // Po rozwinięciu dowiązań, bo z tym porównuje się rozwinięte ścieżki.
         Disk(std::path::PathBuf),
         // Ścieżka → treść, None to katalog. Każdy plik ma wpisy wszystkich swoich katalogów.
-        Mem(RefCell<std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>>),
+        Mem(RefCell<BTreeMap<String, Option<Rc<Vec<u8>>>>>),
     }
 
     pub fn files_new(sp: &Spec) -> R {
@@ -4424,7 +5122,7 @@ mod files {
         f.write_all(data)
     }
 
-    type MemFiles = std::collections::BTreeMap<String, Option<Rc<Vec<u8>>>>;
+    type MemFiles = BTreeMap<String, Option<Rc<Vec<u8>>>>;
 
     // W pamięci nie ma nic poza katalogiem zasobu, więc ścieżka bezwzględna zawsze z niego wychodzi.
     fn mem_path(path: &str) -> Result<String, FileErr> {
@@ -4564,6 +5262,8 @@ pub struct Spec {
     pub dir: Option<&'static str>,
     pub args: Option<&'static [&'static str]>,
     pub input: Option<&'static str>,
+    pub cors: Option<&'static str>,
+    pub public: Option<Public>,
 }
 
 // Nazwa i funkcja tworząca zasób danego typu. Generator wpisuje samą nazwę.
@@ -4603,7 +5303,8 @@ pub fn mk_mailer(sp: &Spec) -> R {
 }
 #[cfg(not(sowa_mini))]
 pub fn mk_server(sp: &Spec) -> R {
-    Ok(V::Cap(Rc::new(Cap::Server(sp.listen.unwrap_or("127.0.0.1:8080"), serve))))
+    let site = Site { listen: sp.listen.unwrap_or("127.0.0.1:8080"), cors: sp.cors, public: sp.public };
+    Ok(V::Cap(Rc::new(Cap::Server(site, serve))))
 }
 pub fn mk_small(sp: &Spec) -> R {
     match sp.ty {
@@ -4627,33 +5328,70 @@ pub fn mk_small(sp: &Spec) -> R {
     }
 }
 
-// ---------- Server: HTTP/1.1 na std::net ----------
+// ---------- Server: HTTP/1.1 ----------
 //
-// Jedno żądanie na połączenie (Connection: close). Każde połączenie czyta i pisze własny wątek, więc
-// wolny klient nie wstrzymuje innych. Program woła tylko wątek główny, po kolei: wartości Sowy (Rc)
-// i połączenie SQLite są jednowątkowe, a w runtime.js Bun też woła handler w jednym wątku.
+// Pętla zdarzeń na jednym wątku. System mówi, które połączenia mają dane (kqueue na macOS, epoll na
+// Linuksie), a serwer czyta to, co już przyszło, woła program i odpisuje. Nigdy nie czeka na jedno
+// połączenie, więc wolny klient nie wstrzymuje innych. Program dostaje żądania po kolei: wartości Sowy (Rc)
+// i połączenie SQLite są jednowątkowe, a osobne wątki na połączenia tylko czekałyby na siebie.
+//
+// Połączenie zostaje otwarte na następne żądania. Żądania wysłane jedno za drugim bez czekania (potok)
+// dostają odpowiedzi w tej samej kolejności, jednym zapisem.
 // Bez TLS, HTTP/2 i Transfer-Encoding: chunked w żądaniu. HTTPS robi reverse proxy przed aplikacją.
+
+// Pola zasobu Server z sowa.toml.
+#[derive(Clone, Copy)]
+pub struct Site {
+    listen: &'static str,
+    cors: Option<&'static str>,
+    public: Option<Public>,
+}
+
+// Pliki strony: katalog, czytany przy każdym żądaniu (`sowa run`), albo treść wbudowana w program.
+#[derive(Clone, Copy)]
+pub enum Public {
+    Dir(&'static str),
+    Files(&'static [(&'static str, &'static [u8])]),
+}
 
 const HTTP_MAX_HEAD: usize = 16 << 10;
 const HTTP_MAX_BODY: usize = 1 << 20;
-const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+// Bez postępu w zaczętym żądaniu albo w wysyłaniu odpowiedzi.
+const HTTP_STUCK: u64 = 5;
+// Bez żądania na otwartym połączeniu.
+const HTTP_IDLE: u64 = 75;
+// Tyle bajtów odpowiedzi na żądania z potoku czeka najwyżej na jeden zapis.
+const HTTP_BATCH: usize = 256 << 10;
+// Log wychodzi z bufora po tylu milisekundach ciszy, więc zatrzymany serwer gubi najwyżej wiersze z ostatniej chwili.
+const HTTP_LOG_QUIET: i64 = 1;
+// Gdy żądania przychodzą bez przerwy, log wychodzi co tyle milisekund.
+const HTTP_LOG: u64 = 20;
+// Po tym czasie serwer nie dokłada żądań do wspólnego zapisu. Żądania, które już trwa, nie przerywa, więc wolne
+// żądanie przedłuża wspólny zapis o swój czas.
+const HTTP_HOLD: std::time::Duration = std::time::Duration::from_millis(1);
 
-// Wariant Response → kod HTTP, jak $STATUS w runtime.js.
-fn http_status(v: &str) -> Option<u16> {
-    Some(match v {
-        "Ok" => 200,
-        "Redirect" => 303,
-        "BadRequest" => 400,
-        "NotFound" => 404,
-        "BadGateway" => 502,
-        _ => return None,
-    })
-}
+const HTML: &str = "text/html; charset=utf-8";
+const TEXT: &str = "text/plain; charset=utf-8";
+const JSON: &str = "application/json";
+
+// Wariant Response → kod HTTP.
+pub const RESPONSES: [(&str, u16); 9] = [
+    ("Ok", 200),
+    ("Created", 201),
+    ("NoContent", 204),
+    ("Redirect", 303),
+    ("BadRequest", 400),
+    ("NotFound", 404),
+    ("InternalServerError", 500),
+    ("BadGateway", 502),
+    ("Unavailable", 503),
+];
 
 fn http_reason(code: u16) -> &'static str {
     match code {
-        100 => "Continue",
         200 => "OK",
+        201 => "Created",
+        204 => "No Content",
         303 => "See Other",
         400 => "Bad Request",
         404 => "Not Found",
@@ -4662,178 +5400,887 @@ fn http_reason(code: u16) -> &'static str {
         413 => "Content Too Large",
         431 => "Request Header Fields Too Large",
         502 => "Bad Gateway",
+        503 => "Service Unavailable",
         _ => "Internal Server Error",
     }
 }
 
-struct HttpReq {
-    method: String,
-    path: String,
-    body: String,
+// Rodzaj pliku strony według rozszerzenia.
+fn http_type(name: &str) -> &'static str {
+    match name.rsplit_once('.').map_or("", |(_, x)| x).to_ascii_lowercase().as_str() {
+        "html" | "htm" => HTML,
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" | "map" => JSON,
+        "txt" | "md" => TEXT,
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "wasm" => "application/wasm",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
 }
 
-// Czyta jedno żądanie. Err(kod) to odpowiedź bez wołania programu, Err(0) to zerwane połączenie.
-#[cfg(not(sowa_mini))]
-fn http_read(c: &mut std::net::TcpStream, req: &mut HttpReq) -> Result<(), u16> {
-    use std::io::{Read, Write};
-    let mut buf = vec![0u8; 0];
-    let mut chunk = [0u8; 8192];
-    let head_end = loop {
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i;
+// Żądanie: wycinki tego, co przyszło z sieci.
+struct HttpReq<'a> {
+    method: &'a str,
+    path: &'a str,
+    query: &'a str,
+    body: &'a str,
+    // HTTP/1.1; w HTTP/1.0 o połączeniu, które zostaje otwarte, trzeba napisać w odpowiedzi.
+    v11: bool,
+    keep: bool,
+}
+
+enum Got<'a> {
+    // Żądanie nie przyszło jeszcze w całości: ile bajtów ma mieć (0, gdy tego nie wiadomo)
+    // i czy klient czeka z treścią na „100 Continue”.
+    Part(usize, bool),
+    // Niepoprawne żądanie: kod odpowiedzi.
+    Bad(u16),
+    // Żądanie i liczba jego bajtów.
+    Whole(HttpReq<'a>, usize),
+}
+
+// Czyta żądanie z początku `b`. Wszystko, co dwa serwery mogłyby odczytać różnie, jest tu błędem:
+// za reverse proxy taka różnica pozwala przemycić drugie żądanie w pierwszym.
+fn http_parse(b: &[u8]) -> Got<'_> {
+    // Pusty wiersz przed żądaniem: niektóre klienty kończą nim treść poprzedniego.
+    let start = if b.starts_with(b"\r\n") { 2 } else { 0 };
+    let part = || if b.len() - start > HTTP_MAX_HEAD { Got::Bad(431) } else { Got::Part(0, false) };
+    let mut at = start;
+    let mut first = None;
+    let (mut len, mut hosts, mut keep, mut close, mut expect) = (None, 0, false, false, false);
+    loop {
+        // Wiersz kończy się CRLF. Inny znak sterujący niż tabulator to błąd, także samo CR i samo LF.
+        let Some(n) = b[at..].iter().position(|&c| c < b' ' && c != b'\t' || c == 0x7f) else { return part() };
+        let l = &b[at..at + n];
+        match b[at + n..] {
+            [b'\r', b'\n', ..] => at += n + 2,
+            [b'\r'] => return part(),
+            _ => return Got::Bad(400),
         }
-        if buf.len() > HTTP_MAX_HEAD {
-            return Err(431);
+        if at - start > HTTP_MAX_HEAD {
+            return Got::Bad(431);
         }
-        match c.read(&mut chunk) {
-            Ok(0) | Err(_) => return Err(0),
-            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        if first.is_none() {
+            first = http_first(l);
+            if first.is_none() {
+                return Got::Bad(400);
+            }
+            continue;
         }
-    };
-    let head = std::str::from_utf8(&buf[..head_end]).map_err(|_| 400u16)?;
-    let mut lines = head.split("\r\n");
-    let mut first = lines.next().unwrap_or("").split(' ');
-    req.method = first.next().unwrap_or("").to_string();
-    let target = first.next().unwrap_or("");
-    req.path = target.split(['?', '#']).next().unwrap_or("").to_string();
-    if !req.path.starts_with('/') || !first.next().is_some_and(|v| v.starts_with("HTTP/1.")) {
-        return Err(400);
+        if l.is_empty() {
+            break;
+        }
+        // Spacja przed dwukropkiem i wiersz od spacji (dalszy ciąg poprzedniego) są niedozwolone.
+        let Some(colon) = l.iter().position(|&c| c == b':') else { return Got::Bad(400) };
+        let (k, v) = (&l[..colon], l[colon + 1..].trim_ascii());
+        if k.is_empty() || k.iter().any(|&c| c <= b' ') {
+            return Got::Bad(400);
+        }
+        if k.eq_ignore_ascii_case(b"content-length") {
+            if len.is_some() || v.is_empty() || !v.iter().all(u8::is_ascii_digit) {
+                return Got::Bad(400);
+            }
+            len = Some(v.iter().fold(0usize, |n, d| n.saturating_mul(10).saturating_add((d - b'0') as usize)));
+        } else if k.eq_ignore_ascii_case(b"transfer-encoding") {
+            return Got::Bad(411);
+        } else if k.eq_ignore_ascii_case(b"host") {
+            hosts += 1;
+        } else if k.eq_ignore_ascii_case(b"connection") {
+            for x in v.split(|&c| c == b',') {
+                close |= x.trim_ascii().eq_ignore_ascii_case(b"close");
+                keep |= x.trim_ascii().eq_ignore_ascii_case(b"keep-alive");
+            }
+        } else if k.eq_ignore_ascii_case(b"expect") {
+            expect = v.eq_ignore_ascii_case(b"100-continue");
+        }
     }
-    let (mut len, mut expect) = (0usize, false);
-    for l in lines {
-        let Some((k, v)) = l.split_once(':') else { return Err(400) };
-        let v = v.trim();
-        if k.eq_ignore_ascii_case("content-length") {
-            len = v.parse().map_err(|_| 400u16)?;
-        } else if k.eq_ignore_ascii_case("transfer-encoding") {
-            return Err(411);
-        } else if k.eq_ignore_ascii_case("expect") && v.eq_ignore_ascii_case("100-continue") {
-            expect = true;
-        }
+    let (Some((method, path, query, v11)), len) = (first, len.unwrap_or(0)) else { return Got::Bad(400) };
+    if hosts > 1 || v11 && hosts == 0 {
+        return Got::Bad(400);
     }
     if len > HTTP_MAX_BODY {
-        return Err(413);
+        return Got::Bad(413);
     }
-    let mut body = buf.split_off(head_end + 4);
-    if expect && body.len() < len {
-        let _ = c.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+    let Some(body) = b.get(at..at + len) else { return Got::Part(at + len, expect && v11) };
+    let Ok(body) = std::str::from_utf8(body) else { return Got::Bad(400) };
+    Got::Whole(HttpReq { method, path, query, body, v11, keep: !close && (v11 || keep) }, at + len)
+}
+
+// Pierwszy wiersz żądania: metoda, ścieżka, zapytanie i czy to HTTP/1.1.
+fn http_first(l: &[u8]) -> Option<(&str, &str, &str, bool)> {
+    let mut parts = std::str::from_utf8(l).ok()?.split(' ');
+    let (method, to, v) = (parts.next()?, parts.next()?, parts.next()?);
+    let minor = v.strip_prefix("HTTP/1.").filter(|m| m.len() == 1 && only_digits(m))?;
+    if parts.next().is_some() || method.is_empty() || !method.is_ascii() || !to.starts_with('/') {
+        return None;
     }
-    while body.len() < len {
-        match c.read(&mut chunk) {
-            Ok(0) | Err(_) => return Err(0),
-            Ok(n) => body.extend_from_slice(&chunk[..n]),
+    let to = to.split('#').next()?;
+    let (path, query) = to.split_once('?').unwrap_or((to, ""));
+    Some((method, path, query, minor != "0"))
+}
+
+// Pliki z katalogu strony i jego podkatalogów: nazwa z adresu i ścieżka na dysku. Bez plików ukrytych
+// i bez dowiązań symbolicznych, bo dowiązanie może prowadzić poza ten katalog.
+#[cfg(not(sowa_mini))]
+pub fn public_files(dir: &std::path::Path) -> std::io::Result<Vec<(String, std::path::PathBuf)>> {
+    let mut out = vec![];
+    let mut todo = vec![(String::new(), dir.to_path_buf())];
+    while let Some((at, dir)) = todo.pop() {
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            let (Ok(name), kind) = (e.file_name().into_string(), e.file_type()?) else { continue };
+            if name.starts_with('.') {
+                continue;
+            } else if kind.is_dir() {
+                todo.push((format!("{}{}/", at, name), e.path()));
+            } else if kind.is_file() {
+                out.push((format!("{}{}", at, name), e.path()));
+            }
         }
     }
-    body.truncate(len);
-    req.body = String::from_utf8(body).map_err(|_| 400u16)?;
+    out.sort();
+    Ok(out)
+}
+
+#[cfg(not(sowa_mini))]
+impl Public {
+    // Plik spod ścieżki z adresu. Adres kończący się na `/` to index.html w tym katalogu.
+    // O tym, co jest plikiem strony, decyduje tylko lista nazw, więc `..` nigdzie nie prowadzi.
+    fn file(self, path: &str) -> Option<(&'static str, std::borrow::Cow<'static, [u8]>)> {
+        let mut name = pct_decode(path.strip_prefix('/')?, false)?;
+        if name.is_empty() || name.ends_with('/') {
+            name.push_str("index.html");
+        }
+        let data = match self {
+            Public::Files(all) => all[all.binary_search_by(|f| f.0.cmp(&name)).ok()?].1.into(),
+            Public::Dir(dir) => {
+                let dir = std::path::Path::new(dir);
+                if !dir.join(&name).exists() {
+                    return None;
+                }
+                let (_, at) = public_files(dir).ok()?.into_iter().find(|f| f.0 == name)?;
+                std::fs::read(at).ok()?.into()
+            }
+        };
+        Some((http_type(&name), data))
+    }
+}
+
+// Powiadomienia systemu o połączeniach, które mają dane albo miejsce na dalszy zapis. Mówią o stanie, a nie
+// o zmianie: jeśli serwer nie odczyta wszystkiego, następne `wait` zwróci to samo połączenie.
+#[cfg(not(sowa_mini))]
+struct Poll {
+    fd: c_int,
+    events: Vec<Event>,
+}
+#[cfg(not(sowa_mini))]
+const EVENTS: usize = 256;
+
+#[cfg(all(not(sowa_mini), not(target_os = "linux")))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Event {
+    ident: usize,
+    filter: i16,
+    flags: u16,
+    fflags: u32,
+    data: isize,
+    udata: *mut u8,
+}
+#[cfg(all(not(sowa_mini), not(target_os = "linux")))]
+unsafe extern "C" {
+    fn kqueue() -> c_int;
+    fn kevent(kq: c_int, set: *const Event, n: c_int, got: *mut Event, max: c_int, wait: *const [i64; 2]) -> c_int;
+}
+#[cfg(all(not(sowa_mini), not(target_os = "linux")))]
+impl Poll {
+    fn new() -> std::io::Result<Poll> {
+        match unsafe { kqueue() } {
+            -1 => Err(std::io::Error::last_os_error()),
+            fd => Ok(Poll { fd, events: vec![Poll::event(0, 0, 0); EVENTS] }),
+        }
+    }
+    fn event(fd: c_int, filter: i16, flags: u16) -> Event {
+        Event { ident: fd as usize, filter, flags, fflags: 0, data: 0, udata: std::ptr::null_mut() }
+    }
+    // Pilnuje połączenia: czeka na dane albo (`write`) na miejsce na zapis. `new`: pierwszy raz.
+    fn watch(&self, fd: c_int, write: bool, new: bool) -> bool {
+        const READ: i16 = -1;
+        const WRITE: i16 = -2;
+        const ADD: u16 = 1;
+        const DELETE: u16 = 2;
+        let (on, off) = if write { (WRITE, READ) } else { (READ, WRITE) };
+        let set = [Poll::event(fd, on, ADD), Poll::event(fd, off, DELETE)];
+        unsafe { kevent(self.fd, set.as_ptr(), if new { 1 } else { 2 }, std::ptr::null_mut(), 0, std::ptr::null()) != -1 }
+    }
+    // Czeka na zdarzenia, najwyżej `ms` milisekund, a przy -1 bez końca. Zwraca ich liczbę.
+    fn wait(&mut self, ms: i64) -> usize {
+        let t = [ms / 1000, ms % 1000 * 1_000_000];
+        let t = if ms < 0 { std::ptr::null() } else { &t };
+        unsafe { kevent(self.fd, std::ptr::null(), 0, self.events.as_mut_ptr(), EVENTS as c_int, t) }.max(0) as usize
+    }
+    fn fd(&self, i: usize) -> c_int {
+        self.events[i].ident as c_int
+    }
+}
+
+#[cfg(all(not(sowa_mini), target_os = "linux"))]
+#[repr(C)]
+#[cfg_attr(target_arch = "x86_64", repr(packed))]
+#[derive(Clone, Copy)]
+struct Event {
+    events: u32,
+    data: u64,
+}
+#[cfg(all(not(sowa_mini), target_os = "linux"))]
+unsafe extern "C" {
+    fn epoll_create1(flags: c_int) -> c_int;
+    fn epoll_ctl(ep: c_int, what: c_int, fd: c_int, e: *mut Event) -> c_int;
+    fn epoll_wait(ep: c_int, got: *mut Event, max: c_int, ms: c_int) -> c_int;
+}
+#[cfg(all(not(sowa_mini), target_os = "linux"))]
+impl Poll {
+    fn new() -> std::io::Result<Poll> {
+        const CLOEXEC: c_int = 0o2000000;
+        match unsafe { epoll_create1(CLOEXEC) } {
+            -1 => Err(std::io::Error::last_os_error()),
+            fd => Ok(Poll { fd, events: vec![Event { events: 0, data: 0 }; EVENTS] }),
+        }
+    }
+    fn watch(&self, fd: c_int, write: bool, new: bool) -> bool {
+        const IN: u32 = 1;
+        const OUT: u32 = 4;
+        const ADD: c_int = 1;
+        const MOD: c_int = 3;
+        let mut e = Event { events: if write { OUT } else { IN }, data: fd as u64 };
+        unsafe { epoll_ctl(self.fd, if new { ADD } else { MOD }, fd, &mut e) != -1 }
+    }
+    fn wait(&mut self, ms: i64) -> usize {
+        unsafe { epoll_wait(self.fd, self.events.as_mut_ptr(), EVENTS as c_int, ms as c_int) }.max(0) as usize
+    }
+    fn fd(&self, i: usize) -> c_int {
+        self.events[i].data as c_int
+    }
+}
+
+// Wspólny zapis. Zatwierdzenie trwa dłużej niż sam zapis, więc żądania, które przyszły w tej samej chwili, serwer
+// zatwierdza razem: pierwszy zapis otwiera transakcję, następne żądania czytają i piszą w jej środku, a odpowiedzi
+// wychodzą dopiero po zatwierdzeniu. Klient dowiaduje się więc tylko o zapisach, które są już w bazie.
+//
+// Program tego nie widzi. Gdy we wspólnym zapisie coś pójdzie nie tak (błąd programu, panika, nieudane zatwierdzenie),
+// serwer cofa całość i obsługuje te same żądania od nowa, każde osobno. Może tak zrobić, bo program w Sowie nie ma
+// zmiennych, które przeżywają żądanie, a na zewnątrz działa tylko przez uprawnienia. Przed każdym z nich poza bazą,
+// zegarem i losowaniem stoi `outside`, więc list, plik ani wiersz na ekranie nie powstanie dwa razy.
+#[cfg(not(sowa_mini))]
+#[derive(Clone, Copy, PartialEq)]
+enum Group {
+    No,
+    // Zapis z tego żądania może otworzyć wspólną transakcję.
+    May,
+    Open,
+}
+#[cfg(not(sowa_mini))]
+thread_local! {
+    // W tym wątku działa serwer.
+    static SERVING: Cell<bool> = const { Cell::new(false) };
+    static GROUP: Cell<Group> = const { Cell::new(Group::No) };
+    // Baza z otwartą wspólną transakcją.
+    static GROUP_DB: RefCell<Option<Rc<dyn DbCalls>>> = const { RefCell::new(None) };
+}
+// Przed wszystkim, co zostawia ślad poza bazą. We wspólnym zapisie przerywa żądanie, a serwer powtarza je osobno.
+#[cfg(not(sowa_mini))]
+fn outside() -> Result<(), Ctl> {
+    if GROUP.get() == Group::Open {
+        // Tego błędu program nie może złapać, a tekstu nikt nie zobaczy.
+        return Err(Ctl::Fail("wspólny zapis".into()));
+    }
+    // Ślad już zostaje, więc późniejszy zapis z tego żądania nie otworzy wspólnego, bo tego nie wolno powtarzać.
+    GROUP.set(Group::No);
     Ok(())
 }
-
+#[cfg(sowa_mini)]
+fn outside() -> Result<(), Ctl> {
+    Ok(())
+}
 #[cfg(not(sowa_mini))]
-fn http_write(c: &mut std::net::TcpStream, code: u16, ctype: &str, location: Option<&str>, body: &str, head_only: bool) {
-    use std::io::Write;
-    let mut out = format!("HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n", code, http_reason(code), ctype, body.len());
-    if let Some(l) = location {
-        let _ = write!(out, "Location: {}\r\n", l);
-    }
-    out.push_str("\r\n");
-    if !head_only {
-        out.push_str(body);
-    }
-    let _ = c.write_all(out.as_bytes());
-    let _ = c.flush();
+fn group_end(save: bool) -> bool {
+    GROUP.set(Group::No);
+    GROUP_DB.take().is_some_and(|db| db.end(save))
+}
+// Połączenie, którego odpowiedź czeka na wspólny zapis. `b` i `asked` są po to, żeby w razie kłopotu zacząć od nowa.
+#[cfg(not(sowa_mini))]
+struct Held {
+    c: Box<Conn>,
+    fd: c_int,
+    b: Vec<u8>,
+    asked: bool,
 }
 
-// Odpowiedź programu: kod, Location przy Redirect i treść.
-fn http_answer(handler: &V, req_type: &'static str, req: &HttpReq) -> HttpReply {
-    let method = match req.method.as_str() {
-        "GET" | "HEAD" => "Get",
-        "POST" => "Post",
-        "PUT" => "Put",
-        "PATCH" => "Patch",
-        "DELETE" => "Delete",
-        _ => return (405, None, String::new()),
-    };
-    let body = if method == "Get" { "" } else { req.body.as_str() };
-    let res = mk(req_type, vec![("method", vsing(method)), ("path", s(&req.path)), ("body", s(body))]).and_then(|q| apply(handler, q));
-    let fail = || (500, None, "Błąd programu.".to_string());
-    match res {
-        Ok(V::Var(o)) if http_status(own_name(o.n)).is_some() => {
-            let code = http_status(own_name(o.n)).unwrap();
-            if own_name(o.n) == "Redirect" {
-                return (code, o.get("to").map(disp), String::new());
+#[cfg(not(sowa_mini))]
+struct Conn {
+    c: std::net::TcpStream,
+    // Początek żądania, które nie przyszło jeszcze w całości, i liczba bajtów, od której jest co czytać.
+    inp: Vec<u8>,
+    need: usize,
+    // Odpowiedzi, których system nie przyjął od razu, i ile z nich już wyszło.
+    out: Vec<u8>,
+    sent: usize,
+    // Serwer czeka, aż system przyjmie więcej, i do tej pory nie czyta następnych żądań. Klient, który nie odbiera
+    // odpowiedzi, nie zajmie więc całej pamięci.
+    full: bool,
+    // Ostatni postęp: przyszły dane albo wyszła część odpowiedzi.
+    seen: std::time::Instant,
+    // Klient dostał już „100 Continue”.
+    asked: bool,
+    // Po tej odpowiedzi koniec.
+    bye: bool,
+}
+
+#[cfg(not(sowa_mini))]
+impl Conn {
+    // Wysyła to, co jest w `out`. Some(false): system nie przyjmie teraz więcej, None: połączenie zerwane.
+    fn push(&mut self, now: std::time::Instant) -> Option<bool> {
+        use std::io::{ErrorKind, Write};
+        while self.sent < self.out.len() {
+            match self.c.write(&self.out[self.sent..]) {
+                Ok(n) if n > 0 => {
+                    self.sent += n;
+                    self.seen = now;
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return Some(false),
+                _ => return None,
             }
-            let text = match o.get("body") {
-                Some(V::Html(h)) => h.to_string(),
-                Some(v) => disp(v),
-                None => String::new(),
+        }
+        self.sent = 0;
+        self.out.clear();
+        Some(true)
+    }
+    // Ostatnia odpowiedź wyszła, więc serwer kończy wysyłanie i czeka, aż połączenie zamknie klient. Gdyby
+    // zamknął je sam, a klient coś jeszcze dosłał, system skasowałby klientowi nieodebraną część odpowiedzi.
+    fn over(&mut self) -> bool {
+        self.c.shutdown(std::net::Shutdown::Write).is_ok()
+    }
+}
+
+#[cfg(not(sowa_mini))]
+struct Srv<'a> {
+    site: Site,
+    handler: &'a V,
+    // Rekord żądania w programie.
+    req: T,
+    poll: Poll,
+    // Połączenia pod numerem deskryptora.
+    conns: Vec<Option<Box<Conn>>>,
+    open: usize,
+    now: std::time::Instant,
+    swept: std::time::Instant,
+    // Bufory wspólne dla połączeń: dane z sieci, odpowiedzi i treść w JSON-ie.
+    buf: Vec<u8>,
+    out: Vec<u8>,
+    json: String,
+    // Gotowe nagłówki: Date z bieżącej sekundy i Access-Control-Allow-Origin.
+    sec: i64,
+    date: String,
+    cors: String,
+    // Wspólny zapis: kto czeka na zatwierdzenie, od kiedy i ile tekstu było wtedy w logu.
+    held: Vec<Held>,
+    since: std::time::Instant,
+    log: usize,
+    // Do tej chwili każde żądanie zapisuje osobno.
+    alone: std::time::Instant,
+    // Ile zdarzeń czeka jeszcze w tym obrocie pętli.
+    left: usize,
+}
+
+#[cfg(not(sowa_mini))]
+impl Srv<'_> {
+    fn run(&mut self, l: std::net::TcpListener) -> R {
+        use std::os::fd::AsRawFd;
+        use std::time::{Duration, Instant};
+        // Od kiedy log czeka w buforze.
+        let mut since: Option<Instant> = None;
+        loop {
+            let before = Instant::now();
+            let ms = if since.is_some() {
+                HTTP_LOG_QUIET
+            } else if self.open > 0 {
+                1000
+            } else {
+                -1
             };
-            (code, None, text)
+            let n = self.poll.wait(ms);
+            self.tick();
+            for i in 0..n {
+                self.left = n - i - 1;
+                let fd = self.poll.fd(i);
+                if fd == l.as_raw_fd() {
+                    self.accept(&l);
+                } else if let Some(c) = self.conns.get_mut(fd as usize).and_then(Option::take) {
+                    self.turn(c, fd);
+                }
+            }
+            self.settle();
+            // Połączenia, które nie miały nic do odczytania, liczą czas do chwili przed `wait`: później mogły
+            // przyjść dane, gdy program zajmował się innym żądaniem.
+            if n < EVENTS && before.duration_since(self.swept).as_secs() >= 1 {
+                self.swept = before;
+                self.sweep(before);
+            }
+            match out_waiting() {
+                0 => since = None,
+                k => {
+                    let t = *since.get_or_insert(self.now);
+                    if n == 0 || k > 1 << 16 || self.now.duration_since(t) >= Duration::from_millis(HTTP_LOG) {
+                        out_flush();
+                        since = None;
+                    }
+                }
+            }
         }
-        Ok(v) => {
-            eprintln!("[sowa] nieznana odpowiedź: {}", show(&v));
-            fail()
+    }
+
+    // Czas i nagłówek Date.
+    fn tick(&mut self) {
+        self.now = std::time::Instant::now();
+        let sec = unsafe { time(std::ptr::null_mut()) };
+        if sec != self.sec {
+            self.sec = sec;
+            self.date = http_date(sec);
         }
-        Err(e) => {
-            let m = explain(&e);
-            eprintln!("[sowa] {}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
-            fail()
+    }
+
+    fn accept(&mut self, l: &std::net::TcpListener) {
+        use std::os::fd::AsRawFd;
+        const ENFILE: i32 = 23;
+        const EMFILE: i32 = 24;
+        for _ in 0..64 {
+            match l.accept() {
+                Ok((c, _)) => {
+                    let fd = c.as_raw_fd();
+                    let _ = c.set_nodelay(true);
+                    if c.set_nonblocking(true).is_err() || !self.poll.watch(fd, false, true) {
+                        continue;
+                    }
+                    if self.conns.len() <= fd as usize {
+                        self.conns.resize_with(fd as usize + 1, || None);
+                    }
+                    let (seen, no) = (self.now, false);
+                    let c = Conn { c, inp: vec![], need: 0, out: vec![], sent: 0, full: no, seen, asked: no, bye: no };
+                    self.conns[fd as usize] = Some(Box::new(c));
+                    self.open += 1;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return,
+                // Limit otwartych plików: ustępuje połączenie, na którym najdłużej nic się nie działo.
+                Err(e) if matches!(e.raw_os_error(), Some(ENFILE | EMFILE)) => {
+                    let old = self.conns.iter_mut().filter(|c| c.is_some()).min_by_key(|c| c.as_ref().map(|c| c.seen));
+                    match old {
+                        Some(c) => {
+                            *c = None;
+                            self.open -= 1;
+                        }
+                        None => return std::thread::sleep(std::time::Duration::from_millis(50)),
+                    }
+                }
+                // Klient zdążył się rozłączyć.
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionAborted => {}
+                // Inny błąd może trwać dłużej, a bez przerwy powtarzanie zajęłoby cały procesor.
+                Err(_) => return std::thread::sleep(std::time::Duration::from_millis(1)),
+            }
+        }
+    }
+
+    // Zamyka połączenia, na których za długo nic się nie dzieje.
+    fn sweep(&mut self, now: std::time::Instant) {
+        for x in self.conns.iter_mut() {
+            let Some(c) = x else { continue };
+            let busy = c.bye || !c.inp.is_empty() || !c.out.is_empty();
+            if now.saturating_duration_since(c.seen).as_secs() >= if busy { HTTP_STUCK } else { HTTP_IDLE } {
+                *x = None;
+                self.open -= 1;
+            }
+        }
+    }
+
+    // Połączenie ma dane albo miejsce na zapis.
+    fn turn(&mut self, mut c: Box<Conn>, fd: c_int) {
+        use std::io::{ErrorKind, Read};
+        if c.full {
+            match c.push(self.now) {
+                Some(true) => c.out = vec![],
+                more => return self.back(c, fd, more.is_some()),
+            }
+            c.full = false;
+            if !self.poll.watch(fd, false, false) {
+                return self.back(c, fd, false);
+            }
+            if c.bye {
+                let open = c.over();
+                return self.back(c, fd, open);
+            }
+            // Żądania, które przyszły, zanim wyszła odpowiedź.
+            let b = std::mem::take(&mut c.inp);
+            return self.requests(c, fd, &b);
+        }
+        let mut buf = std::mem::take(&mut self.buf);
+        match c.c.read(&mut buf) {
+            Ok(0) => self.back(c, fd, false),
+            // Po ostatniej odpowiedzi: do kosza.
+            Ok(_) if c.bye => self.back(c, fd, true),
+            Ok(n) => {
+                c.seen = self.now;
+                if c.inp.is_empty() {
+                    self.requests(c, fd, &buf[..n]);
+                } else {
+                    c.inp.extend_from_slice(&buf[..n]);
+                    if c.inp.len() < c.need {
+                        self.back(c, fd, true);
+                    } else {
+                        let b = std::mem::take(&mut c.inp);
+                        self.requests(c, fd, &b);
+                    }
+                }
+            }
+            Err(e) => self.back(c, fd, matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)),
+        }
+        self.buf = buf;
+    }
+
+    // Połączenie wraca na swoje miejsce albo się zamyka.
+    fn back(&mut self, c: Box<Conn>, fd: c_int, open: bool) {
+        if open {
+            self.conns[fd as usize] = Some(c);
+        } else {
+            self.open -= 1;
+        }
+    }
+
+    // Odpowiada na żądania z `b` i zostawia w połączeniu początek niepełnego.
+    fn requests(&mut self, mut c: Box<Conn>, fd: c_int, b: &[u8]) {
+        let (mut at, mut enough, asked) = (0, false, c.asked);
+        self.out.clear();
+        while at < b.len() && !c.bye && !enough {
+            match http_parse(&b[at..]) {
+                Got::Part(need, ask) => {
+                    if ask && !c.asked {
+                        c.asked = true;
+                        self.out.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
+                    }
+                    c.need = need;
+                    break;
+                }
+                Got::Bad(code) => {
+                    self.reply(code, "", "", b"", None);
+                    OUT.with(|o| writeln!(o.borrow_mut(), "niepoprawne żądanie → {}", code));
+                    c.bye = true;
+                }
+                Got::Whole(r, n) => {
+                    // Wspólny zapis otwiera tylko pierwsze żądanie z `b`, żeby od nowa szło zawsze całe `b`.
+                    if !self.answer(&r, at == 0 && (self.left > 0 || n < b.len())) {
+                        self.held.push(Held { c, fd, b: b.to_vec(), asked });
+                        return self.redo();
+                    }
+                    at += n;
+                    c.asked = false;
+                    c.bye = !r.keep;
+                    enough = self.out.len() > HTTP_BATCH || self.late();
+                }
+            }
+        }
+        // Po ostatniej odpowiedzi reszta żądań przepada.
+        c.full = enough && !c.bye && at < b.len();
+        // Sam pusty wiersz to jeszcze nie początek żądania, więc nie skraca czasu czekania na nie.
+        c.inp = if b[at..] == *b"\r\n" { vec![] } else { b[at..].to_vec() };
+        if GROUP.get() != Group::Open {
+            c.out = std::mem::take(&mut self.out);
+            return self.send(c, fd);
+        }
+        c.out = self.out.to_vec();
+        self.held.push(Held { c, fd, b: b.to_vec(), asked });
+        if enough {
+            self.settle();
+        }
+    }
+
+    // Wysyła odpowiedzi. Gdy system nie przyjmie wszystkich albo zostały jeszcze żądania, dalszy ciąg nastąpi, kiedy
+    // będzie miejsce na zapis.
+    fn send(&mut self, mut c: Box<Conn>, fd: c_int) {
+        let open = match c.push(self.now) {
+            None => false,
+            Some(true) if c.bye => c.over(),
+            Some(true) if !c.full => true,
+            _ => {
+                c.full = true;
+                self.poll.watch(fd, true, false)
+            }
+        };
+        // Pusty bufor wraca do wspólnego użytku.
+        if c.out.is_empty() {
+            let out = std::mem::take(&mut c.out);
+            if out.capacity() > self.out.capacity() && out.capacity() <= 1 << 20 {
+                self.out = out;
+            }
+        }
+        self.back(c, fd, open);
+    }
+
+    fn late(&self) -> bool {
+        GROUP.get() == Group::Open && self.since.elapsed() > HTTP_HOLD
+    }
+
+    // Zatwierdza wspólny zapis i wysyła odpowiedzi, które na to czekały.
+    fn settle(&mut self) {
+        if GROUP.get() != Group::Open {
+            return;
+        }
+        if !group_end(true) {
+            return self.redo();
+        }
+        for h in std::mem::take(&mut self.held) {
+            self.send(h.c, h.fd);
+        }
+    }
+
+    // Kłopot we wspólnym zapisie: te same żądania od nowa, każde osobno, i przez sekundę bez wspólnego zapisu.
+    fn redo(&mut self) {
+        group_end(false);
+        OUT.with(|o| o.borrow_mut().truncate(self.log));
+        self.alone = self.now + std::time::Duration::from_secs(1);
+        for Held { mut c, fd, b, asked } in std::mem::take(&mut self.held) {
+            (c.asked, c.bye) = (asked, false);
+            self.requests(c, fd, &b);
+        }
+    }
+
+    // Odpowiedź na jedno żądanie i wiersz w logu. W logu nie ma części adresu po `?`: bywają tam hasła i kody.
+    // Panika (błąd w runtime albo w kompilatorze) kończy tylko to żądanie kodem 500, chyba że program
+    // zbudowano z --panic-abort. Zwraca false, gdy kłopot trafił się we wspólnym zapisie.
+    fn answer(&mut self, r: &HttpReq, share: bool) -> bool {
+        let (start, had) = (std::time::Instant::now(), self.out.len());
+        if GROUP.get() != Group::Open {
+            GROUP.set(if share && self.now >= self.alone { Group::May } else { Group::No });
+            (self.since, self.log) = (start, out_waiting());
+        }
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.respond(r)));
+        // Program mógł liczyć długo, a `sweep` porównuje z tym czasem ostatni ruch na połączeniu.
+        self.tick();
+        let code = match got {
+            Ok(Ok(code)) => code,
+            _ if GROUP.get() == Group::Open => return false,
+            e => {
+                if let Ok(Err(e)) = e {
+                    let m = explain(&e);
+                    out_flush();
+                    eprintln!("[sowa] {}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
+                }
+                self.out.truncate(had);
+                self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
+            }
+        };
+        let took = start.elapsed();
+        if took > HTTP_HOLD && !self.held.is_empty() {
+            // Gotowe odpowiedzi czekały na wolne żądanie. Takich może być więcej.
+            self.alone = self.now + std::time::Duration::from_secs(1);
+        }
+        let t = (took.as_micros() + 50) / 100;
+        OUT.with(|o| {
+            let mut o = o.borrow_mut();
+            o.push_str(r.method);
+            o.push(' ');
+            if r.path.is_ascii() {
+                o.push_str(r.path);
+            } else {
+                // Znaki sterujące spoza ASCII niektóre terminale wykonują jak polecenia.
+                o.extend(r.path.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }));
+            }
+            let _ = writeln!(o, " → {} ({}.{} ms)", code, t / 10, t % 10);
+        });
+        true
+    }
+
+    fn respond(&mut self, r: &HttpReq) -> Result<u16, Ctl> {
+        let method = match r.method {
+            "GET" | "HEAD" => "Get",
+            "POST" => "Post",
+            "PUT" => "Put",
+            "PATCH" => "Patch",
+            "DELETE" => "Delete",
+            // Przeglądarka pyta tak o zgodę, zanim wyśle żądanie ze strony spod innego adresu.
+            "OPTIONS" if self.site.cors.is_some() => {
+                let more = "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE\r\n\
+                    Access-Control-Allow-Headers: Content-Type\r\nAccess-Control-Max-Age: 600\r\n";
+                return Ok(self.reply(204, more, "", b"", Some(r)));
+            }
+            _ => return Ok(self.reply(405, "Allow: GET, HEAD, POST, PUT, PATCH, DELETE\r\n", "", b"", Some(r))),
+        };
+        if method == "Get" {
+            if let Some((ctype, data)) = self.site.public.and_then(|p| p.file(r.path)) {
+                return Ok(self.reply(200, "", ctype, &data, Some(r)));
+            }
+        }
+        let mut json = std::mem::take(&mut self.json);
+        json.clear();
+        let code = self.program(method, r, &mut json);
+        if json.capacity() <= 1 << 20 {
+            self.json = json;
+        }
+        code
+    }
+
+    // Woła program. O rodzaju treści decyduje jej typ: Html to strona, String to zwykły tekst, więc znaczniki
+    // z danych nie zadziałają w przeglądarce, a pozostałe wartości wychodzą jako JSON.
+    fn program(&mut self, method: &str, r: &HttpReq, json: &mut String) -> Result<u16, Ctl> {
+        let req = self.req.clone();
+        let Ty::Rec(n, fs) = &*req else { return terr("Request nie jest rekordem") };
+        let mut given = Vec::with_capacity(fs.len());
+        for (k, _) in fs.iter() {
+            given.push((*k, match *k {
+                "method" => vsing(method),
+                "path" => s(r.path),
+                "query" => s(r.query),
+                "body" => s(if method == "Get" { "" } else { r.body }),
+                k => return terr(format!("serwer nie zna pola {}.{} (są method, path, query i body)", n, k)),
+            }));
+        }
+        let res = apply(self.handler, V::Rec(Rc::new(Obj { n, f: build(n, fs, given)? })))?;
+        let code = match &res {
+            V::Var(o) => RESPONSES.iter().find(|(v, _)| *v == own_name(o.n)).map(|(_, code)| (o, *code)),
+            _ => None,
+        };
+        let Some((o, code)) = code else { return terr(format!("serwer nie zna odpowiedzi {}", show(&res))) };
+        if code == 303 {
+            // Znaki, które w nagłówku są niedozwolone, w tym koniec wiersza, idą jako %XX.
+            let mut to = String::from("Location: ");
+            for b in o.get("to").map(disp).unwrap_or_default().bytes() {
+                match b {
+                    b'!'..=b'~' => to.push(b as char),
+                    b => write!(to, "%{:02X}", b).unwrap_or(()),
+                }
+            }
+            to.push_str("\r\n");
+            return Ok(self.reply(code, &to, "", b"", Some(r)));
+        }
+        Ok(match o.get("body") {
+            None => self.reply(code, "", "", b"", Some(r)),
+            Some(V::Html(h)) => self.reply(code, "", HTML, h.as_bytes(), Some(r)),
+            Some(V::Str(t)) => self.reply(code, "", TEXT, t.as_bytes(), Some(r)),
+            Some(v) => {
+                json_into(json, v)?;
+                self.reply(code, "", JSON, json.as_bytes(), Some(r))
+            }
+        })
+    }
+
+    // Dopisuje odpowiedź do `out`. Bez żądania (było niepoprawne) połączenie się po niej kończy.
+    fn reply(&mut self, code: u16, more: &str, ctype: &str, body: &[u8], r: Option<&HttpReq>) -> u16 {
+        use std::io::Write;
+        let o = &mut self.out;
+        let _ = write!(o, "HTTP/1.1 {} {}\r\n{}{}{}", code, http_reason(code), self.date, self.cors, more);
+        if !ctype.is_empty() {
+            let _ = write!(o, "Content-Type: {}\r\n", ctype);
+        }
+        if code != 204 {
+            let _ = write!(o, "Content-Length: {}\r\n", body.len());
+        }
+        o.extend_from_slice(match r {
+            Some(r) if r.keep && r.v11 => b"\r\n",
+            Some(r) if r.keep => b"Connection: keep-alive\r\n\r\n",
+            _ => b"Connection: close\r\n\r\n",
+        });
+        if code != 204 && r.is_none_or(|r| r.method != "HEAD") {
+            o.extend_from_slice(body);
+        }
+        code
+    }
+}
+
+// Nagłówek Date z sekund od 1970 roku, np. „Date: Mon, 28 Dec 2026 01:16:00 GMT”.
+fn http_date(t: i64) -> String {
+    unsafe extern "C" {
+        fn gmtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
+    }
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mut m: Tm = unsafe { std::mem::zeroed() };
+    unsafe { gmtime_r(&t, &mut m) };
+    let (day, month) = (DAYS[m.wday as usize % 7], MONTHS[m.mon as usize % 12]);
+    format!("Date: {}, {:02} {} {} {:02}:{:02}:{:02} GMT\r\n", day, m.mday, month, m.year + 1900, m.hour, m.min, m.sec)
+}
+
+// Każde połączenie to otwarty plik, a system pozwala programowi na 256 (macOS) albo 1024 (Linux), dopóki
+// ten sam nie poprosi o więcej.
+#[cfg(not(sowa_mini))]
+fn more_files() {
+    unsafe extern "C" {
+        fn getrlimit(what: c_int, l: *mut [u64; 2]) -> c_int;
+        fn setrlimit(what: c_int, l: *const [u64; 2]) -> c_int;
+    }
+    const NOFILE: c_int = if cfg!(target_os = "linux") { 7 } else { 8 };
+    let mut l = [0; 2];
+    unsafe {
+        if getrlimit(NOFILE, &mut l) == 0 && l[0] < l[1].min(10240) {
+            l[0] = l[1].min(10240);
+            setrlimit(NOFILE, &l);
         }
     }
 }
 
-type HttpReply = (u16, Option<String>, String);
-
 #[cfg(not(sowa_mini))]
-fn serve(listen: &str, handler: &V) -> R {
-    use std::sync::mpsc;
-    let l = match std::net::TcpListener::bind(listen) {
-        Ok(l) => l,
-        Err(e) => return terr(format!("Server: nie da się słuchać na {}: {}", listen, e)),
+fn serve(site: Site, handler: &V) -> R {
+    use std::os::fd::AsRawFd;
+    let listen = site.listen;
+    let bad = |e: std::io::Error| terr(format!("Server: nie da się słuchać na {}: {}", listen, e));
+    let (l, poll) = match (std::net::TcpListener::bind(listen), Poll::new()) {
+        (Ok(l), Ok(p)) => (l, p),
+        (Err(e), _) | (_, Err(e)) => return bad(e),
     };
-    let host = listen.rsplit_once(':').map(|(h, _)| h).unwrap_or("");
-    let port = l.local_addr().map(|a| a.port()).unwrap_or(0);
-    println!("Sowa: serwer na http://{}:{}", if host == "0.0.0.0" || host.is_empty() { "localhost" } else { host }, port);
-    // Program z własnym rekordem Request dostaje go zamiast wbudowanego HttpRequest.
-    let own = TYPES.with(|m| m.borrow().get("Request").is_some_and(|t| matches!(**t, Ty::Rec(..))));
-    let req_type = if own { "Request" } else { "HttpRequest" };
-    let (tx, rx) = mpsc::channel::<(HttpReq, mpsc::Sender<HttpReply>)>();
-    std::thread::spawn(move || {
-        for conn in l.incoming() {
-            let Ok(mut c) = conn else { continue };
-            let tx = tx.clone();
-            std::thread::spawn(move || {
-                let _ = c.set_read_timeout(Some(HTTP_TIMEOUT));
-                let _ = c.set_write_timeout(Some(HTTP_TIMEOUT));
-                let t0 = std::time::Instant::now();
-                let mut req = HttpReq { method: String::new(), path: String::new(), body: String::new() };
-                let (code, location, body) = match http_read(&mut c, &mut req) {
-                    Err(0) => return,
-                    Err(code) => (code, None, String::new()),
-                    Ok(()) => {
-                        let (rtx, rrx) = mpsc::channel();
-                        let (method, path) = (req.method.clone(), req.path.clone());
-                        if tx.send((req, rtx)).is_err() {
-                            return;
-                        }
-                        req = HttpReq { method, path, body: String::new() };
-                        rrx.recv().unwrap_or((500, None, "Błąd programu.".into()))
-                    }
-                };
-                let ctype = if code == 500 { "text/plain; charset=utf-8" } else { "text/html; charset=utf-8" };
-                http_write(&mut c, code, ctype, location.as_deref(), &body, req.method == "HEAD");
-                println!("{} {} → {} ({:.1} ms)", req.method, req.path, code, t0.elapsed().as_secs_f64() * 1000.0);
-            });
-        }
-    });
-    // Panika (błąd w runtime albo w kompilatorze) kończy tylko to żądanie kodem 500, chyba że
-    // program zbudowano z --panic-abort.
-    for (req, reply) in rx {
-        let ans = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| http_answer(handler, req_type, &req)));
-        out_flush();
-        let _ = reply.send(ans.unwrap_or_else(|_| (500, None, "Błąd programu.".into())));
+    if l.set_nonblocking(true).is_err() || !poll.watch(l.as_raw_fd(), false, true) {
+        return bad(std::io::Error::last_os_error());
     }
-    Ok(V::Unit)
+    more_files();
+    let host = listen.rsplit_once(':').map(|(h, _)| h).unwrap_or("");
+    let host = if host == "0.0.0.0" || host.is_empty() { "localhost" } else { host };
+    out_write(&format!("Sowa: serwer na http://{}:{}\n", host, l.local_addr().map(|a| a.port()).unwrap_or(0)));
+    out_flush();
+    // Program z własnym rekordem Request dostaje go zamiast wbudowanego HttpRequest.
+    let own = lookup("Request").ok().filter(|t| matches!(**t, Ty::Rec(..)));
+    let req = match own {
+        Some(t) => t,
+        None => lookup("HttpRequest")?,
+    };
+    SERVING.set(true);
+    let now = std::time::Instant::now();
+    let mut srv = Srv {
+        site,
+        handler,
+        req,
+        poll,
+        conns: vec![],
+        open: 0,
+        now,
+        swept: now,
+        buf: vec![0; 64 << 10],
+        out: vec![],
+        json: String::new(),
+        sec: -1,
+        date: String::new(),
+        cors: site.cors.map(|a| format!("Access-Control-Allow-Origin: {}\r\n", a)).unwrap_or_default(),
+        held: vec![],
+        since: now,
+        log: 0,
+        alone: now,
+        left: 0,
+    };
+    srv.run(l)
 }
 
 // ---------- Http: klient przez libcurl ----------
@@ -5095,6 +6542,9 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
         (o, _) => o,
     };
     let nomethod = || terr(format!("linia {}: {} nie ma metody {}", line, show(&o), name));
+    if matches!(&o, V::Cap(c) if !matches!(**c, Cap::Db(..) | Cap::Clock(_) | Cap::Random(_))) {
+        outside()?;
+    }
     match &o {
         V::List(xs) => match name {
             "map" => {
@@ -5119,7 +6569,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             _ => nomethod(),
         },
         V::Cap(c) => match (&**c, name) {
-            (Cap::Db(sh, depth), "get" | "all" | "save" | "transaction") => sh.clone().call(*depth, name, &arg, &targs),
+            (Cap::Db(sh, depth), "get" | "all" | "save" | "delete" | "transaction") => sh.clone().call(*depth, name, &arg, &targs),
             (Cap::Clock(now), "now") => Ok(now.clone().unwrap_or_else(now_dt)),
             (Cap::Clock(now), "today") => match now.clone().unwrap_or_else(now_dt) {
                 V::DT(y, m, d, ..) => Ok(V::Date(y, m, d)),
@@ -5201,10 +6651,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 }
                 send(server, from, *login_env, &to, &subject, &body)
             }
-            (Cap::Server(listen, serve), "serve") => {
-                out_flush();
-                serve(listen, &arg(0, "handler"))
-            }
+            (Cap::Server(site, serve), "serve") => serve(*site, &arg(0, "handler")),
             _ => nomethod(),
         },
         _ => nomethod(),
@@ -5247,23 +6694,23 @@ pub fn check_is(a: V, d: &Ty, negd: bool, src: &str) -> Result<(), Ctl> {
 }
 
 // Ten sam generator co w runtime.js (mulberry32), więc property dostają te same przypadki.
-pub struct Rng(u32);
+pub struct Rng(pub(crate) u32);
 impl Rng {
-    fn f(&mut self) -> f64 {
+    pub(crate) fn f(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6d2b79f5);
         let mut t = self.0;
         t = (t ^ (t >> 15)).wrapping_mul(t | 1);
         t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
         (t ^ (t >> 14)) as f64 / 4294967296.0
     }
-    fn int(&mut self, lo: i64, hi: i64) -> i64 {
+    pub(crate) fn int(&mut self, lo: i64, hi: i64) -> i64 {
         lo + (self.f() * (hi - lo + 1) as f64).floor() as i64
     }
-    fn pick<'a, X>(&mut self, a: &'a [X]) -> &'a X {
+    pub(crate) fn pick<'a, X>(&mut self, a: &'a [X]) -> &'a X {
         &a[(self.f() * a.len() as f64).floor() as usize]
     }
 }
-fn hash(s: &str) -> u32 {
+pub(crate) fn hash(s: &str) -> u32 {
     let mut h: u32 = 2166136261;
     for c in s.chars() {
         h = (h ^ c as u32).wrapping_mul(16777619);
@@ -5390,7 +6837,7 @@ fn gen_re(re: &str, g: &mut Rng) -> String {
     out
 }
 
-fn resolve(d: &T) -> Result<T, Ctl> {
+pub(crate) fn resolve(d: &T) -> Result<T, Ctl> {
     let mut d = d.clone();
     for _ in 0..20 {
         let next = match &*d {
@@ -5622,7 +7069,7 @@ pub struct Test {
     pub run: &'static dyn Fn(&Res, &[V]) -> R,
 }
 
-fn explain(e: &Ctl) -> String {
+pub(crate) fn explain(e: &Ctl) -> String {
     match &*e.0 {
         Why::Fail(m) => m.clone(),
         Why::Ret(v) => format!("try: wynik to błąd {}", show(v)),
@@ -5679,7 +7126,7 @@ pub fn on_stack(_: bool, go: impl FnOnce()) {
 
 // Program: zasoby z [resources] według nazw parametrów main.
 pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
-    pools_on(&spec);
+    pools_on();
     let r = main(&Res(&spec));
     out_flush();
     if let Err(e) = r {
@@ -5689,8 +7136,13 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     }
 }
 
+// Jak w testach: program niczego nie wypisuje i nie czyta z terminala.
+pub(crate) fn testing() {
+    TESTS.set(true);
+}
+
 pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
-    pools_on(&spec);
+    pools_on();
     TESTS.set(true);
     let (mut ex, mut pr, mut doc) = (0, 0, 0);
     let mut failed: Vec<String> = vec![];
@@ -5765,10 +7217,18 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
 // Generator zamienia Int na i64, Bool na bool, String na Str, List<String> na Strs, inne List<T> na Rc<Vec<T>>, a rekord
 // użytkownika na struct. Val przenosi je do V i z powrotem tam, gdzie typ nie jest znany.
 
-pub trait Val: Clone {
+pub trait Val: Clone + 'static {
     fn tv(self) -> V;
     fn fv(v: V) -> Result<Self, Ctl>;
     fn eqv(&self, o: &Self) -> bool;
+    // Wartość typu d z JSON-a (zob. Pz::typed). Rekord ma własny kod, a reszta idzie przez V.
+    fn read(p: &mut Pz, d: &Ty, deep: usize) -> Result<Self, No> {
+        Ok(Self::fv(p.quick(d, deep)?)?)
+    }
+    // Int, Bool albo String z JSON-a. None, gdy to coś innego.
+    fn plain(_: &mut Pz) -> Option<Self> {
+        None
+    }
     fn list_tv(xs: Rc<Vec<Self>>) -> V {
         V::List(Rc::new(match Rc::try_unwrap(xs) {
             Ok(v) => v.into_iter().map(Val::tv).collect(),
@@ -5831,6 +7291,26 @@ impl Val for V {
 }
 impl Val for i64 {
     #[inline]
+    fn plain(p: &mut Pz) -> Option<i64> {
+        p.peek();
+        let neg = p.b.get(p.i) == Some(&b'-');
+        let st = p.i + neg as usize;
+        let (mut i, mut n) = (st, 0);
+        while let Some(c @ b'0'..=b'9') = p.b.get(i) {
+            n = n * 10 + (c - b'0') as i64;
+            i += 1;
+            // Dłuższe mogą wyjść poza zakres Int, więc sprawdza je zwykła droga.
+            if i - st > 15 {
+                return None;
+            }
+        }
+        if i == st || p.b[st] == b'0' && i > st + 1 || matches!(p.b.get(i), Some(b'.' | b'e' | b'E')) {
+            return None;
+        }
+        p.i = i;
+        Some(if neg { -n } else { n })
+    }
+    #[inline]
     fn tv(self) -> V {
         V::Int(self)
     }
@@ -5864,6 +7344,17 @@ impl Val for f64 {
 }
 impl Val for bool {
     #[inline]
+    fn plain(p: &mut Pz) -> Option<bool> {
+        p.peek();
+        if p.word("true") {
+            Some(true)
+        } else if p.word("false") {
+            Some(false)
+        } else {
+            None
+        }
+    }
+    #[inline]
     fn tv(self) -> V {
         V::Bool(self)
     }
@@ -5880,6 +7371,10 @@ impl Val for bool {
     }
 }
 impl Val for Str {
+    #[inline]
+    fn plain(p: &mut Pz) -> Option<Str> {
+        if p.peek() == Some(b'"') { p.str().ok().map(|t| Str::new(&t)) } else { None }
+    }
     #[inline]
     fn tv(self) -> V {
         V::Str(self)
@@ -6222,6 +7717,11 @@ pub fn lsort_v<A: Clone, K: Val, F: FnMut(&A) -> Result<K, Ctl>>(xs: Rc<Vec<A>>,
     Ok(arrange(xs, order_v(ks)?))
 }
 fn order_v(mut ks: Vec<(V, usize)>) -> Result<Vec<usize>, Ctl> {
+    let ints: Option<Vec<(i64, usize)>> = ks.iter().map(|k| if let V::Int(n) = k.0 { Some((n, k.1)) } else { None }).collect();
+    if let Some(mut ks) = ints {
+        ks.sort_unstable();
+        return Ok(ks.into_iter().map(|k| k.1).collect());
+    }
     let mut err = None;
     ks.sort_by(|a, b| match cmp(&a.0, &b.0) {
         Ok(c) => c.cmp(&0),
@@ -6285,6 +7785,16 @@ fn arrange<A: Clone>(mut xs: Rc<Vec<A>>, mut ord: Vec<usize>) -> Rc<Vec<A>> {
     }
     xs
 }
+// `db.all<T>("kolekcja")` dla typu znanego w kompilacji jako X.
+pub fn db_all<X: Val>(db: &V, coll: &str, t: &T, line: usize) -> Result<Rc<Vec<X>>, Ctl> {
+    match db {
+        V::Cap(c) => match &**c {
+            Cap::Db(sh, _) => db_list(&**sh, coll, t),
+            _ => terr(format!("linia {}: {} nie ma metody all", line, show(db))),
+        },
+        _ => terr(format!("linia {}: {} nie ma metody all", line, show(db))),
+    }
+}
 pub fn lrev<A: Clone>(mut xs: Rc<Vec<A>>) -> Rc<Vec<A>> {
     Rc::make_mut(&mut xs).reverse();
     xs
@@ -6336,6 +7846,7 @@ pub fn out_take() -> String {
 }
 pub fn term_put(c: &V, mut b: String, st: usize, ok: Result<(), Ctl>, line: usize) -> R {
     let real = matches!(c, V::Cap(cap) if matches!(**cap, Cap::Terminal(_)));
+    let ok = ok.and_then(|_| outside());
     let t = if real && ok.is_ok() {
         None
     } else {
@@ -6357,6 +7868,7 @@ pub fn term_put(c: &V, mut b: String, st: usize, ok: Result<(), Ctl>, line: usiz
 pub fn term_write(c: &V, t: &str, line: usize) -> R {
     if let V::Cap(cap) = c {
         if let Cap::Terminal(_) = &**cap {
+            outside()?;
             out_write(t);
             return Ok(V::Unit);
         }

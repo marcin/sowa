@@ -1,0 +1,37 @@
+type Point
+  x: Int
+  y: Int | NoValue
+type Shape = Dot | Circle(r: Int(α > 0)) | Label(name: String, at: Point | NoField)
+type Item
+  id: Int(α > 0)
+  title: String(len(α) > 0 && α == trim(α))
+  done: Bool
+  order: Int
+type Tree
+  item: Item
+  share: Float
+  price: Money
+  day: Date
+  note: String | NoValue
+  extra: Int | NoField
+  state: Int | NoValue | NoField
+  mixed: Int | String | Bool
+  shape: Shape
+  shapes: List<Shape>
+  prices: Map<String, Money>
+  point: Point | NoValue
+  children: List<Tree>
+type ReadError = BadJson
+
+fn canonical(t: Tree) -> Tree | BadJson
+  property canonical(t) == t
+
+fn with_unknown(t: Tree) -> Tree | BadJson
+  property with_unknown(t) == t
+
+fn stored(items: List<Item>, db: Db) -> List<Item>
+  property stored(items, db) == items
+
+fn read_all(value: String) -> String
+
+fn main(db: Db, terminal: Terminal)
