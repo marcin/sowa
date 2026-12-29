@@ -1,5 +1,5 @@
-// NoValue: w JSON-ie `null` albo brak pola, ale tylko tam, gdzie typ go dopuszcza. Maszyna
-// wirtualna i program zbudowany przez rustc muszą dać to samo.
+// NoValue: w JSON-ie `null` albo brak pola, ale tylko tam, gdzie typ go dopuszcza. NoField: tylko brak pola.
+// Maszyna wirtualna i program zbudowany przez rustc muszą dać to samo.
 mod wspolne;
 use wspolne::*;
 
@@ -62,6 +62,30 @@ fn mixed_again(body: String) -> String
 fn read_back(t: Task) -> Task | BadJson
   property read_back(t) == t
 
+type Change
+  note: String | NoValue | NoField
+  hours: Int(α >= 0) | NoField
+  at: Place | NoField
+type Place = Home | Office(room: Int | NoField, floor: Int | NoValue | NoField)
+
+fn change_of(body: String) -> String
+  example change_of("{}") == "bez zmian, bez zmian"
+  example change_of("{\"note\":null}") == "usuń, bez zmian"
+  example change_of("{\"note\":\"\",\"hours\":0}") == ", 0"
+  example change_of("{\"hours\":null}") == "zły JSON"
+  example change_of("{\"hours\":-1}") == "zły JSON"
+  example change_of("{\"at\":null}") == "zły JSON"
+  example change_of("note=NoField&hours=3") == "NoField, 3"
+
+fn change_json(c: Change) -> String
+  example change_json(Change(note: NoField, hours: NoField, at: NoField)) == "{}"
+  example change_json(Change(note: NoValue, hours: 1, at: NoField)) == "{\"note\":null,\"hours\":1}"
+  example change_json(Change(note: NoField, hours: NoField, at: Home)) == "{\"at\":\"Home\"}"
+  example change_json(Change(note: NoField, hours: 1, at: Office(room: NoField, floor: NoValue))) == "{\"hours\":1,\"at\":{\"$v\":\"Office\",\"floor\":null}}"
+
+fn change_back(c: Change, db: Db) -> Bool
+  property change_back(c, db)
+
 fn stored(t: Task, db: Db) -> Task | NoRow | DbError
   property stored(t, db) == t
 
@@ -87,6 +111,24 @@ fn mixed_again(body: String) -> String
 
 fn read_back(t: Task) -> Task | BadJson
   return to_json(t) as Task or return BadJson
+
+fn change_of(body: String) -> String
+  c = body as Change or return "zły JSON"
+  hours = c.hours as Int or return note_of(c) + ", bez zmian"
+  return note_of(c) + ", " + to_string(hours)
+
+fn note_of(c: Change) -> String
+  match c.note
+    String note => return note
+    NoValue => return "usuń"
+    NoField => return "bez zmian"
+
+fn change_json(c: Change) -> String
+  return to_json(c)
+
+fn change_back(c: Change, db: Db) -> Bool
+  db.save("changes", key: 1, value: c)
+  return to_json(c) as Change == c && db.all<Change>("changes") == [c]
 
 fn stored(t: Task, db: Db) -> Task | NoRow | DbError
   db.save("tasks", key: 1, value: t)
@@ -124,13 +166,21 @@ fn bledy_kompilacji() {
         std::fs::remove_dir_all(dir).unwrap();
         r
     };
-    const T: &str = "type D = NoValue | String\ntype T\n  a: D\n  n: Int(α > 0) | NoValue\n\n";
+    const T: &str = "type D = NoValue | String\ntype T\n  a: D\n  n: Int(α > 0) | NoValue\ntype P\n  a: D | NoField\n  n: Int | NoField\n\n";
     let bad = [
-        ("match", "fn f(t: T) -> String\n  match t.a\n    String s => return s\n", 10, "match nie obsługuje: NoValue"),
-        ("return", "fn f(t: T) -> String\n  return t.a\n", 10, "return dostaje NoValue | String z t.a; obsłuż NoValue: `as String or …` albo `match`"),
-        ("argument", "fn f(t: T) -> Int\n  return len(t.a)\n", 10, "len dostaje"),
-        ("dzialanie", "fn f(t: T) -> Int\n  return t.n + 1\n", 10, "`as Int or …`"),
-        ("wlasny", "type Brak = NoValue(powod: String) | Inny\n", 9, "NoValue"),
+        ("match", "fn f(t: T) -> String\n  match t.a\n    String s => return s\n", 13, "match nie obsługuje: NoValue"),
+        ("return", "fn f(t: T) -> String\n  return t.a\n", 13, "return dostaje NoValue | String z t.a; obsłuż NoValue: `as String or …` albo `match`"),
+        ("argument", "fn f(t: T) -> Int\n  return len(t.a)\n", 13, "len dostaje"),
+        ("dzialanie", "fn f(t: T) -> Int\n  return t.n + 1\n", 13, "`as Int or …`"),
+        ("wlasny", "type Brak = NoValue(powod: String) | Inny\n", 12, "NoValue"),
+        ("pole-match", "fn f(p: P) -> String\n  match p.a\n    String s => return s\n    NoValue => return \"\"\n", 13, "match nie obsługuje: NoField"),
+        ("pole-return", "fn f(p: P) -> Int\n  return p.n\n", 13, "return dostaje Int | NoField z p.n; obsłuż NoField: `as Int or …` albo `match`"),
+        ("pole-dzialanie", "fn f(p: P) -> Int\n  return p.n + 1\n", 13, "+ dostaje Int | NoField z p.n"),
+        // Bez pola to nie to samo co bez wartości: zadanie nie może dostać NoField.
+        ("pole-with", "fn f(t: T) -> T\n  return t with a: NoField\n", 13, "pole T.a ma typ"),
+        ("pole-rekord", "fn f(p: P) -> T\n  return T(a: p.a, n: 1)\n", 13, "pole T.a dostaje NoValue | String | NoField z p.a; obsłuż NoField: "),
+        ("pole-brak", "fn f() -> P\n  return P(n: 1)\n", 13, "P: brak pól a"),
+        ("pole-wlasny", "type Brak = NoField(powod: String) | Inny\n", 12, "NoField"),
     ];
     for (name, imp, at, what) in bad {
         let r = check(&format!("brak-{}", name), &format!("{}{}", T, imp), &["check"]);
@@ -145,11 +195,17 @@ fn bledy_kompilacji() {
         ("po-match", "fn f(t: T) -> String\n  var n = 0\n  match t.a\n    String s => n = len(s)\n    NoValue => return \"\"\n  return t.a + to_string(n)\n"),
         ("dalej", "fn f(t: T) -> D\n  return t.a\n\nfn g(t: T) -> T\n  return T(a: t.a, n: t.n)\n"),
         ("or", "fn f(t: T) -> Int\n  return len(t.a as String or \"\") + (t.n as Int or 0)\n"),
+        ("pole-is", "fn f(p: P) -> Int\n  if p.n is NoField\n    return 0\n  return p.n\n"),
+        ("pole-trzy", "fn f(p: P, t: T) -> T\n  match p.a\n    String s => return t with a: s\n    NoValue => return t with a: NoValue\n    NoField => return t\n"),
+        ("pole-or", "fn f(p: P, t: T) -> T\n  return t with n: p.n as Int(α > 0) or t.n\n"),
     ];
     for (name, imp) in good {
         let r = check(&format!("brak-{}", name), &format!("{}{}", T, imp), &["check"]);
         assert_eq!(r.code, Some(0), "{}: {}", name, r.stderr);
     }
-    let r = check("brak-bun", "type T\n  a: String | NoValue\n\nfn f() -> T\n  return T(a: NoValue)\n", &["check", "--bun"]);
-    assert!(r.code == Some(1) && r.stderr.contains("nie zna NoValue"), "{}", r.stderr);
+    for none in ["NoValue", "NoField"] {
+        let imp = format!("type T\n  a: String | {none}\n\nfn f() -> T\n  return T(a: {none})\n");
+        let r = check("brak-bun", &imp, &["check", "--bun"]);
+        assert!(r.code == Some(1) && r.stderr.contains(&format!("nie zna {none}")), "{}", r.stderr);
+    }
 }

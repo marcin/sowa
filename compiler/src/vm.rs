@@ -2803,7 +2803,7 @@ impl<'a> Vm<'a> {
                 (get("type").unwrap_or(""), get("url"), get("now"), get("seed_env"), get("listen"));
             let (token_env, server, from, login_env, seed) =
                 (get("token_env"), get("server"), get("from"), get("login_env"), get("seed"));
-            let (dir, input) = (get("dir"), get("input"));
+            let (dir, input, cors, public) = (get("dir"), get("input"), get("cors"), get("static").map(rt::Public::Dir));
             let seed = match e.value.get("seed") {
                 Some(toml::Value::Int(n)) => Some(self.intern(&n.to_string())),
                 _ => seed,
@@ -2820,7 +2820,7 @@ impl<'a> Vm<'a> {
                 _ => None,
             };
             let key = self.intern(&e.key);
-            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, dir, args, input }));
+            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, dir, args, input, cors, public }));
         }
         out
     }

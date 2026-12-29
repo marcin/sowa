@@ -286,9 +286,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     if !rust {
         eprintln!("uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun");
         errors.append(&mut g.not_in_bun);
-        if !proj.libs.is_empty() {
-            errors.push(Diag::new("sowa.toml", 0, "backend dla Buna jest przestarzały i nie zna [libraries]; uruchom bez --bun"));
-        }
+        errors.append(&mut codegen::project_not_in_bun(&proj, &env));
     }
     let (mut cerr, mut warns) = check::check(&proj, &env);
     warns.extend(docslock::warnings(&proj, &env));
@@ -341,7 +339,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     }
     if let Some(rustc) = rustc {
         let mut g = codegen_rs::Gen::new(&env);
-        let (exe, lock) = if cmd == "test" {
+        let (exe, _lock) = if cmd == "test" {
             rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort, rustc)?
         } else {
             check_fakes(&proj, fakes)?;
@@ -351,15 +349,11 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             println!("{}: zapisano {}", proj.name, exe.display());
             return Ok(ExitCode::SUCCESS);
         }
-        let failed = |e| format!("{}: {}", exe.display(), e);
-        let mut program = Command::new(&exe).args(&o.prog).current_dir(&root).spawn().map_err(failed)?;
-        drop(lock);
-        let status = program.wait().map_err(failed)?;
-        // Bez tego program przerwany przez system (np. brak pamięci) kończyłby się bez słowa.
-        if let Some(n) = std::os::unix::process::ExitStatusExt::signal(&status) {
-            return Err(format!("{}: system przerwał program sygnałem {}", exe.display(), n));
-        }
-        return Ok(ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8));
+        // Program zastępuje proces `sowa`, więc zabicie `sowa` kończy też program. Osobny proces działałby
+        // dalej, a serwer trzymałby port. Przy zastąpieniu system zwalnia też blokadę.
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let e = std::os::unix::process::CommandExt::exec(Command::new(&exe).args(&o.prog).current_dir(&root));
+        return Err(format!("{}: {}", exe.display(), e));
     }
     let root_js = codegen::js_str(&proj.root.to_string_lossy());
     let (file, js) = if cmd == "test" {
