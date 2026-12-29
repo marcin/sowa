@@ -398,8 +398,8 @@ function $as(d, v) {
       const r = $target_rec(d);
       if (r) {
         const t = v.trimStart();
-        const data = t.startsWith("{") || t.startsWith("[") ? $jparse(v) : $form_parse(v);
-        return $conform(d, $from_json(r, data, "form"), "");
+        const json = t.startsWith("{") || t.startsWith("[");
+        return $conform(d, json ? $from_json(r, $jparse(v), "json") : $from_json(r, $form_parse(v), "form"), "");
       }
     }
     return $conform(d, v, "");
@@ -557,6 +557,7 @@ function $jparse(s) {
 
 // buyer_name=Firma&lines[0].name=Usługa → {buyer_name: "Firma", lines: [{name: "Usługa"}]}
 function $form_parse(s) {
+  if (s && !s.includes("=")) throw new $TypeErr("tekst nie jest JSON-em ani formularzem");
   const root = {};
   const dec = (x) => {
     try { return decodeURIComponent(x.replace(/\+/g, " ")); } catch { throw new $TypeErr("niepoprawne kodowanie formularza"); }
@@ -670,6 +671,8 @@ const $b = {
   parse_money: (s) => {
     const t = s.trim().replace(",", ".");
     if (!/^-?\d+(\.\d+)?$/.test(t)) return $V.NotANumber;
+    // Ten sam zakres co w Ruście: i128 z 20 miejscami po przecinku.
+    if (BigInt(t.replace(/^-|\..*/g, "")) >= 1701411834604692317n) return $V.NotANumber;
     return $dec(t);
   },
   to_string: (x) => $disp(x),

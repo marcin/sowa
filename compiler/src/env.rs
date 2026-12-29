@@ -24,8 +24,8 @@ pub const BUILTIN_UNIONS: [(&str, &[&str]); 3] = [
 ];
 
 // Wbudowane warianty bez typu-unii (zwracają je operacje wbudowane).
-pub const BUILTIN_VARIANTS: [&str; 10] =
-    ["HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "NoKey", "NotText", "FileSaved", "NoValue"];
+pub const BUILTIN_VARIANTS: [&str; 11] =
+    ["HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "NoKey", "NotText", "FileSaved", "NoValue", "NoField"];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
 pub const BUILTIN_FNS: [(&str, usize, bool); 51] = [
@@ -84,7 +84,7 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 51] = [
 
 // Metody: typ odbiorcy → dozwolone metody.
 pub const CAP_METHODS: [(&str, &[&str]); 9] = [
-    ("Db", &["get", "all", "save", "transaction"]),
+    ("Db", &["get", "all", "save", "delete", "transaction"]),
     ("DbRead", &["get", "all"]),
     ("Clock", &["now", "today"]),
     ("Http", &["post", "get"]),
@@ -113,6 +113,14 @@ pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 17] = [
     ("Files", "append", &["path", "text"], &["FileSaved", "FileError"]),
     ("Files", "list", &["path"], &["List<String>", "FileError"]),
     ("Files", "remove", &["path"], &["FileSaved", "FileError"]),
+];
+// Parametry metod Db i DbRead. Klucz i wartość mogą mieć dowolny typ. Metody save i delete nie mają wyniku.
+pub const DB_METHODS: [(&str, &[&str]); 5] = [
+    ("get", &["collection", "key"]),
+    ("all", &["collection"]),
+    ("save", &["collection", "key", "value"]),
+    ("delete", &["collection", "key"]),
+    ("transaction", &["work"]),
 ];
 // Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów).
 pub const CAP_TRY: [(&str, &str, &[&str]); 9] = [

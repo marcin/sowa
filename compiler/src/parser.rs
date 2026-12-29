@@ -123,6 +123,11 @@ impl Parser {
             self.pos += 1;
         }
     }
+    // Linia, na której kończy się przeczytany tekst. Newline i Dedent stoją już w linii następnego.
+    fn last_line(&self) -> usize {
+        let text = self.toks[..self.pos].iter().rev().find(|t| !matches!(t.tok, Tok::Newline | Tok::Dedent));
+        text.map_or(1, |t| t.end)
+    }
     fn end_line(&mut self) -> R<()> {
         match self.peek() {
             Tok::Newline => {
@@ -395,25 +400,22 @@ impl Parser {
                     self.pos += 1;
                     d.order.push(("example".into(), el));
                     if matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent) {
-                        let start = self.pos;
                         let stmts = self.block()?;
-                        let end_line = self.toks[self.pos.saturating_sub(1)].line;
-                        let _ = start;
                         d.examples.push(Example {
                             line: el,
                             stmts,
                             multiline: true,
-                            nlines: end_line.saturating_sub(el).max(1),
+                            nlines: self.last_line() - el + 1,
                         });
                     } else {
                         let e = self.expr()?;
-                        let last = self.toks[self.pos.saturating_sub(1)].line;
+                        let nlines = self.last_line() - el + 1;
                         self.end_line()?;
                         d.examples.push(Example {
                             line: el,
                             stmts: vec![Stmt::Expr { expr: e, line: el }],
                             multiline: false,
-                            nlines: last - el + 1,
+                            nlines,
                         });
                     }
                 }
@@ -1072,7 +1074,8 @@ fn show(t: &Tok) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_expr_src;
+    use super::{parse_expr_src, parse_file};
+    use crate::ast::Item;
 
     fn read(s: &str) -> Result<String, String> {
         parse_expr_src(s, "t.sowa", 1).map(|e| e.to_string()).map_err(|d| d.to_string())
@@ -1130,5 +1133,40 @@ mod tests {
             let s = format!("x as T or {}", rest);
             assert_eq!(read(&s), Ok(s));
         }
+    }
+
+    // Długość przykładu to jego linie, bez pustych i bez komentarza do następnej funkcji.
+    #[test]
+    fn dlugosc_przykladu() {
+        let src = r#"
+fn a(x: Int) -> Html
+  example a(1) == a(1)
+  example a(1)
+    == a(1)
+
+  example
+    b = a(1)
+
+    b == html"
+      <p>
+        {b}
+      </p>
+      "
+
+// Komentarz do c.
+fn c() -> Int
+  example
+    c() == 1
+"#;
+        let f = parse_file(src, "t.sowa", "t", false).unwrap();
+        let lines: Vec<usize> = f
+            .items
+            .iter()
+            .flat_map(|it| match it {
+                Item::Fn(d) => d.examples.iter().map(|e| e.nlines).collect(),
+                _ => vec![],
+            })
+            .collect();
+        assert_eq!(lines, [1, 2, 8, 2]);
     }
 }

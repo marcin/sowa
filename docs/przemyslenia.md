@@ -275,7 +275,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `Option<String>`: drugi mechanizm obok unii, trzeba znać `Some` i `None`,
   - dowolny własny wariant jako `null` (`String | NoDeadline`): przy dwóch wariantach bez danych nie wiadomo, który to `null`,
   - wartość domyślna (`deadline: String = ""`): „brak terminu” wygląda jak pusty tekst,
-  - rozróżnianie `null` i braku pola: potrzebne dopiero przy `PATCH`, którego `Http` nie ma. Blood ma do tego osobny typ `FieldPatch`.
+  - rozróżnianie `null` i braku pola w samym `NoValue`: potrzebuje go dopiero `PATCH`, a do tego jest `NoField` (niżej).
 - **Budowa słownika w runtime (2026-12-26).** Lista wpisów w kolejności dodania i własna tablica z haszowaniem, która wskazuje miejsca w tej liście. Odrzucone:
   - `HashMap` z biblioteki Rusta obok listy wpisów: każdy klucz trzeba by trzymać dwa razy,
   - osobny typ Rusta dla każdego `Map<K, V>` w kodzie z rustc: nie obejmuje unii ani zawężeń, a maszyna wirtualna i tak potrzebuje postaci ogólnej. Słownik pamięta za to ostatnio sprawdzony typ, więc granica funkcji nie przegląda go od nowa.
@@ -322,6 +322,36 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 - **`try` przed funkcjami wbudowanymi (2026-12-27).** `n = try parse_int(text)` działa tak samo jak przed funkcją z programu, więc znika wyjątek do zapamiętania. Odrzucone:
   - `try` tylko przed funkcjami z programu i metodami uprawnień: w zamian trzeba pisać `parse_int(text) as Int or return NotANumber` i powtarzać nazwę błędu,
   - `try` w lambdzie `map`, `filter`, `sort_by` i `group_by`: lambda nie może zakończyć funkcji, więc `ts.map(t => try parse_int(t))` dawało listę z błędem w środku, `[1, NotANumber]`. Teraz to błąd kompilacji z podpowiedzią, żeby napisać pętlę `for`. W `db.transaction(tx => …)` `try` zostaje, bo kończy transakcję, a jej wynik to ten błąd.
+- **`NoField`, czyli pole, którego nie podano (2026-12-28).** W `PATCH` brak pola znaczy „nie ruszaj”, a `null` „usuń”, więc jeden `NoValue` nie wystarcza. `title: String | NoField` dopuszcza brak pola, a `String | NoValue | NoField` rozróżnia wszystkie trzy stany. To drugi wbudowany wariant, a nie nowa składnia. Odrzucone:
+  - nazwa `Unchanged`, jak w `FieldPatch` Blooda: mówi, co program zrobi, a nie co było w danych,
+  - osobny typ `FieldPatch<T>`: trzeba by go znać, a unia mówi to samo.
+- **Czytanie danych z zewnątrz (2026-12-28).** Reguły, bez których złe dane przechodziły jako dobre albo zatrzymywały serwer ([zalozenia.md](zalozenia.md#dane-z-zewnątrz-json-i-formularz)):
+  - niepusty tekst bez `=` nie jest formularzem. Wcześniej `PATCH` z treścią, która nie była JSON-em, czytał się jako rekord bez pól i kończył kodem 200. Odrzucone: wymaganie `=` w każdej części, bo adresy miewają `?debug&filter=active`, i odrzucanie formularza bez znanych pól, bo linki miewają dodatki w rodzaju `utm_source`,
+  - liczba w cudzysłowie to w JSON-ie tekst. Wcześniej `{"order": "5"}` pasowało do `Int`, a przy `Int | String` tekst `"0123"` stawał się liczbą 123,
+  - JSON i formularz mają najwyżej 1000 poziomów zagnieżdżenia. Wcześniej 1 MB nawiasów `[` zajmował ponad 300 MB pamięci. Blood i serde mają granicę 128. Dane z własnej bazy granicy nie mają,
+  - czas odczytu nie zależy od tego, ilu typów trzeba spróbować. Wcześniej formularz `n.n.n…` o długości 16 KB czytał się 66 sekund, a przy unii dwóch rekordów, które zawierają same siebie, każdy poziom podwajał czas. Odrzucone: mniejsza granica głębokości, bo podwajanie zatrzymuje serwer już przy 30 poziomach.
+- **Usuwanie przez `db.delete` (2026-12-28).** Wystarczy samo `Db`, a funkcja, która tylko czyta, bierze `DbRead`. Przy okazji kompilator sprawdza argumenty metod bazy, bo `db.save("tasks", id: 1, …)` bez żadnego błędu zapisywało wartość pod złym kluczem. Odrzucone:
+  - osobne uprawnienie `DbDelete`: `save` też nadpisuje bezpowrotnie, więc podział obiecywałby ochronę, której nie ma,
+  - wynik `Deleted | NoRow`: `save` wyniku nie ma, a o tym, czy było co usunąć, mówi wcześniejszy `get`,
+  - `delete_all(kolekcja)`: potrzebne rzadko, a pętla po `all` w transakcji to cztery linie,
+  - tabela `WITHOUT ROWID` w SQLite: przy rekordach po 100 B odczyt wszystkich jest szybszy o 13%, ale przy 1 KB trzy razy wolniejszy, a plik trzy razy większy.
+- **Rodzaj treści z typu `body` (2026-12-28).** `Html` wychodzi jako `text/html`, `String` jako `text/plain`, a reszta jako JSON. Wcześniej każda treść była HTML-em, więc skrypt wpisany przez użytkownika i odesłany w `String` działał w przeglądarce. Odrzucone:
+  - pole `content_type` w odpowiedzi: jeszcze jedna rzecz do pomylenia przez agenta i do sprawdzenia przez człowieka,
+  - `Bytes` w `body`: z samych bajtów nie wynika rodzaj pliku. Dziś to błąd kompilacji.
+- **Odpowiedzi serwera z gotowej listy (2026-12-28).** `Created`, `NoContent` i `InternalServerError` nazywają się jak kody HTTP, a nieznana nazwa to błąd kompilacji. Wcześniej nieznany wariant dawał po cichu 500, także `Unavailable` w invoices. Odrzucone:
+  - `Response(status: 201, body: …)`: z typu w `src/` nie widać, co serwer może odpowiedzieć,
+  - `MethodNotAllowed(allow: List<Method>)`: lista metod powtarzałaby tabelę adresów z `match`. Zła metoda na znanym adresie daje 404.
+- **`query` jako tekst (2026-12-28).** Czyta się go jak formularz: `req.query as TaskFilter or …`. Odrzucone: `query: Map<String, String>`, bo typ rekordu sprawdza nazwy i wartości, a słownik nie.
+- **`cors` i `static` w `sowa.toml` (2026-12-28).** To, czy obca strona może wołać serwer i jaki katalog widzi świat, zatwierdza człowiek razem z adresem serwera. Odrzucone:
+  - nagłówki CORS w programie: agent mógłby otworzyć API w nieczytanym `impl/`, a obsługę `OPTIONS` pisałoby się w każdym programie,
+  - lista adresów w `cors`: na razie wystarcza jeden adres albo `"*"`,
+  - strona w `html"…"`: kilkaset linii HTML-a i JavaScriptu w pliku `.sowa`,
+  - `Files` i funkcja, która robi `Html` z pliku: program dostałby dostęp do dysku, a `Html` treść, której nie widać w kodzie,
+  - dowolny katalog projektu: `static = "."` pokazałoby światu bazę. Katalog musi leżeć w `impl/` i nie może być dowiązaniem,
+  - zatwierdzanie plików strony: zmieniają się często i są długie. `sowa review` wymienia je z nazwy, bo skryptów w przeglądarce nie ogranicza żadne uprawnienie.
+- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a serwer używa jednego rdzenia. Odrzucone:
+  - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
+  - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
 
 ## Jak to robią inni
 
@@ -382,15 +412,15 @@ Czego brakuje:
 | ~~blok po `=>`~~ | dwie linie w gałęzi `route` | **w specyfikacji** ([Warianty](zalozenia.md#warianty)) |
 | odczyt formularza i JSON | `req.body as InvoiceForm or ...` | `as` z tekstu na rekord, dekoder generuje kompilator z typu (bez makr, jak `derive` w Ruście); `as` mówi tylko „nie pasuje”, a formularz potrzebuje błędu przy polu, dlatego `InvoiceForm` trzyma tekst, a sprawdza go `read_buyer`; lista pozycji w formularzu HTML to nazwy `lines[0].name` albo JSON |
 | HTML | `html"..."` z `{...}` | wstawiony tekst escapowany według miejsca (treść, atrybut, adres), jak w `html/template` w Go; zwykłe napisy nie mają interpolacji, a literały wieloliniowe nie mają reguł wcięć |
-| uprawnienie `Server` | `web = { type = "Server", listen = "0.0.0.0:8080" }` | nowy wbudowany typ; przy Deno to kolejny adres w `--allow-net` |
+| ~~uprawnienie `Server`~~ | `web = { type = "Server", listen = "0.0.0.0:8080" }` | **w specyfikacji** ([Serwer](zalozenia.md#serwer)); przy Deno to kolejny adres w `--allow-net` |
 | ~~testy funkcji z uprawnieniami~~ | `post_invoice` bez `example` | **w specyfikacji** ([`[resources.test]`](zalozenia.md#zasoby-w-testach-resourcestest)); w fakturownia_web cały przepływ przez `handle` jest testem w instrukcji |
-| zapytania do bazy | `find_invoice` bez ciała | typowane i zawsze parametryzowane (bez SQL injection), wiersz zamieniany na rekord z warunkami |
+| zapytania do bazy | `find_invoice` bez ciała | `get` i `all` są **w specyfikacji** ([Baza](zalozenia.md#baza)): typowane i zawsze parametryzowane (bez SQL injection), wiersz zamieniany na rekord z warunkami. Zostają filtr, sortowanie i liczenie po stronie bazy |
 | sesje, logowanie, CSRF | nie ma | dziś każdy może wystawić fakturę; potrzeba ciasteczek w `Request` i `Response`, `Random` na tokeny i hashowania haseł (biblioteka spoza Sowy, `extern fn`) |
 | `as` na unii | `parse_int(year) as Int(α >= 2000)` | `as` zawęża `Int \| NotANumber` do `Int` z warunkiem |
 
 Przy okazji wyszedł słaby typ. Naturalna `property route(Get, invoice_path(number)) == ShowInvoice(number: number)` nie przejdzie, bo `InvoiceNumber` wymaga tylko prefiksu „FV/”: generator poda np. `"FV/x"`, a `route` zwróci `UnknownPath`. Typ powinien opisywać cały format, np. `matches(α, "FV/[0-9]{4}/[0-9]{4,}")`. W invoices tego nie poprawiono, bo to zmiana w numeracji, której kod czyta człowiek. W fakturownia_web typ opisuje już cały format i `property` przechodzi. To dobry argument za `property`: jedna linia pokazała lukę w specyfikacji, której nie wychwycił żaden przykład.
 
-Poza próbą zostały: wydajność serwera, strumieniowanie, WebSockety i przesyłanie plików.
+Poza próbą zostały: strumieniowanie, WebSockety i przesyłanie plików.
 
 Warianty z danymi, blok po `=>` i `[resources.test]` są już w specyfikacji. Następny krok: `match` na listach i `_`, a potem biblioteka standardowa (`html"..."`, odczyt formularza i JSON, API bazy, `Server`, `Http`).
 
@@ -492,7 +522,7 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Files`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?
@@ -518,7 +548,7 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
   - argumenty nazwane: `Line(name: "A", quantity: 1)`, czy obowiązkowe?
   - kopia z jednym zmienionym polem: `invoice with status: Paid`? Rozstrzygnięte: wartość pola to całe wyrażenie do przecinka, więc `p with ok: p.n >= 0` znaczy `p with ok: (p.n >= 0)`.
   - moduły: czy wszystkie pliki w `src/` to jedna przestrzeń nazw (jak pakiet w Go), czy potrzebne są importy? Rozstrzygnięte: w projekcie jest jedna przestrzeń nazw, a funkcji i typów bibliotek używa się z nazwą biblioteki, bez importów ([biblioteki.md](biblioteki.md)).
-  - transakcje: operacja na `Db` z lambdą (`db.transaction(tx => ...)`) czy osobna konstrukcja?
+  - transakcje: operacja na `Db` z lambdą (`db.transaction(tx => ...)`) czy osobna konstrukcja? Rozstrzygnięte: operacja z lambdą ([Baza](zalozenia.md#baza)).
   - manifest projektu: `sowa.toml`, jakie pola?
   - łamanie długich sygnatur i `example` na kilka linii.
   - nagłówek pliku: hash obejmuje sygnatury całego pliku, więc ostrzeżenie o nieaktualnym opisie pojawi się przy każdej zmianie w pliku. Czy to nie za często? Może tylko zmiana uprawnień?
@@ -528,7 +558,11 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
   - zasoby dla bazy: `Db` zawężony do jednej tabeli?
   - czy `impl/` musi powtarzać sygnatury, czy wystarczy sama nazwa funkcji?
 - **Kompilacja:** kiedy własny backend zamiast TypeScriptu? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? Po czym poznać, że język jest dość stabilny, żeby przepisać kompilator na Sowę? Propozycja: zacząć od parsera Sowy w Sowie jako dużego przykładu w `examples/`, bo sprawdzi język bez ryzyka dla kompilatora; potem `sowa check`, na końcu generator kodu. Słowniki i dostęp do plików jako uprawnienie już są, a kompilator w Sowie trzeba wydawać zbudowany przez `sowa build`, żeby pętla pracy nie zwolniła. Runtime zostaje w Ruście. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
-- **Aplikacja webowa:** luki z [próby](#aplikacja-webowa): `match` na listach i `_`, odczyt formularza i JSON, `html"..."`, `Server`, typy `HttpRequest` i `HttpResponse`, zapytania do bazy, sesje.
+- **Błąd zwrócony z transakcji:** czy ma ją cofać? Dziś `try` z błędem i `return NoStock` w `db.transaction(tx => …)` zatwierdzają to, co zapisano wcześniej, a cofa ją tylko błąd bazy i błąd programu. Kto zna transakcje z innych języków, spodziewa się cofnięcia. Propozycja: `try`, który przekazuje błąd, cofa transakcję, a `return` ją zatwierdza. Zmienia to wyniki istniejących programów, więc decyduje człowiek.
+- **Zapis do bazy w `example`:** linia `db.save(…)` jest sprawdzeniem bez wyniku, więc test nie przechodzi, a `x = db.save(…)` to błąd kompilacji. Dane do przykładu musi przygotować funkcja programu. Propozycja: metoda uprawnienia, która nie ma wyniku, może stać w przykładzie jako zwykła instrukcja.
+- **`match` na liście z błędem:** wynik `List<Task> | DbError` nie ma wzorca dla listy (`List<Task> tasks =>`), więc trzeba użyć `try` albo `as List<Task> or …`. Dodać taki wzorzec?
+- **`%XX` w ścieżce:** `segments` zostawia `%20`, więc nazwy ze spacją albo polskimi znakami trzeba rozwinąć samemu. Propozycja: `segments` rozwija `%XX` w każdej części po podzieleniu ścieżki.
+- **Aplikacja webowa:** co zostało z [próby](#aplikacja-webowa): sesje i logowanie (ciasteczka i inne nagłówki w `Request` i `Response`), filtr i sortowanie po stronie bazy, przesyłanie plików i `Bytes` w odpowiedzi, np. PDF.
 - **Kod użytkowników:** czy kompilacja cudzego kodu Sowy na serwerze albo do WASM to osobny tryb kompilatora (bez `main`, bez `[resources]`, z limitami)? Czy pierwszy backend (TS) wystarczy do czasu WASM? Jakie domyślne limity fuel i pamięci? Czy użytkownik widzi błędy kompilatora po polsku? Zob. [Kod użytkowników](#kod-użytkowników).
 - **Z przykładu [ttfx_decrypt](../examples/ttfx_decrypt/)** (propozycje, kompilator już je obsługuje; szczegóły w [README](../examples/ttfx_decrypt/README.md#propozycje-do-decyzji)):
   - `while warunek` z blokiem: przyjąć, czy wystarczy `for` po zakresie i rekurencja?
