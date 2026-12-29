@@ -1,0 +1,12 @@
+[project]
+name = "json"
+src = "src"
+impl = "impl"
+
+[resources]
+db = { type = "Db", url = "memory" }
+terminal = { type = "Terminal" }
+
+[resources.test]
+db = { type = "Db", url = "memory" }
+terminal = { type = "Terminal" }

@@ -25,7 +25,10 @@ fn set(dir: &Path, n: usize) {
     let code = format!(
         "fn main(terminal: Terminal)\n  terminal.write(\"wynik \" + label({n}))\n\nfn label(n: Int) -> String\n  return to_string(n)\n"
     );
-    std::fs::write(dir.join("impl/main.sowa"), code).unwrap();
+    // Najpierw obok: zwykły zapis na chwilę zostawia pusty plik, a budowanie w tle może go wtedy przeczytać.
+    let new = dir.join("main.nowy");
+    std::fs::write(&new, code).unwrap();
+    std::fs::rename(new, dir.join("impl/main.sowa")).unwrap();
 }
 
 fn build(dir: &Path, args: &[&str], rustc: Option<&Path>) -> Command {

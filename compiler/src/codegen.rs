@@ -13,14 +13,46 @@ use std::collections::HashSet;
 use std::fmt::Write;
 
 // Typy, warianty i funkcje wbudowane, których nie ma w runtime.js.
-const NOT_IN_BUN: [&str; 34] = [
-    "Float", "Map", "Bytes", "Files", "FileError", "NoFile", "FileRefused", "NoKey", "NotText", "FileSaved", "NoValue",
+const NOT_IN_BUN: [&str; 35] = [
+    "Float", "Map", "Bytes", "Files", "FileError", "NoFile", "FileRefused", "NoKey", "NotText", "FileSaved", "NoValue", "NoField",
     "parse_float", "to_float", "to_money", "floor", "abs", "sqrt",
     "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
     "bytes", "to_bytes", "to_text", "to_hex", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
 ];
-// Metody Terminal; o Files mówi już typ parametru.
-const METHODS_NOT_IN_BUN: [&str; 6] = ["args", "read_line", "lines", "read_bytes", "write_bytes", "write_error"];
+// Metody Terminal i Db; o Files mówi już typ parametru.
+const METHODS_NOT_IN_BUN: [&str; 7] = ["args", "read_line", "lines", "read_bytes", "write_bytes", "write_error", "delete"];
+
+fn no_bun(file: &str, line: usize, what: &str) -> Diag {
+    Diag::new(file, line, format!("backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", what))
+}
+
+// To, czego runtime.js nie umie poza kodem funkcji: biblioteki i serwer inny niż strony z Html.
+pub fn project_not_in_bun(p: &Project, env: &Env) -> Vec<Diag> {
+    let mut out = vec![];
+    if !p.libs.is_empty() {
+        out.push(no_bun("sowa.toml", 0, "[libraries]"));
+    }
+    let servers: Vec<_> = p.toml.get("resources").into_iter().flatten().filter(|e| e.value.str("type") == Some("Server")).collect();
+    for e in &servers {
+        let fields = ["cors", "static"].into_iter().filter(|k| e.value.get(k).is_some());
+        out.extend(fields.map(|k| no_bun("sowa.toml", e.line, &format!("pola {} w Server", k))));
+    }
+    if servers.is_empty() {
+        return out;
+    }
+    if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, f)) = env.types.get("Request") {
+        out.extend(fs.iter().filter(|x| x.name == "query").map(|x| no_bun(&f.path, x.line, "pola Request.query")));
+    }
+    for (name, code) in crate::runtime::RESPONSES {
+        let Some(v) = env.variants.get(name) else { continue };
+        if [201, 204, 500, 503].contains(&code) {
+            out.push(no_bun(&v.file, v.line, &format!("odpowiedzi {}", name)));
+        }
+        let body = v.fields.into_iter().flatten().find(|x| x.name == "body" && env.leaves(&x.ty) != ["Html"]);
+        out.extend(body.map(|x| no_bun(&v.file, x.line, &format!("odpowiedzi {} z treścią inną niż Html", name))));
+    }
+    out
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Ret {

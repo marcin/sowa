@@ -97,6 +97,8 @@ Kod w `impl/` jest odizolowany na trzech poziomach:
 2. **W kompilatorze.** Kod w `impl/` nie wyjdzie poza specyfikację: nie dostanie uprawnienia, którego nie ma w sygnaturze, nie doda wariantu błędu, nie osłabi warunku i nie wywoła kodu spoza Sowy. Uprawnienia nie da się utworzyć w kodzie, więc jedyne, jakie istnieją, to te z `[resources]` w `sowa.toml`. Wywołania bibliotek spoza Sowy (np. z npm) mogą stać tylko w `src/`, więc każda taka furtka jest zatwierdzana.
 3. **W runtime.** `sowa run` uruchamia skompilowany program z uprawnieniami wziętymi z `[resources]`. Przy kompilacji do TypeScriptu i uruchamianiu w Deno: `--allow-net=smtp.firma.pl:587,localhost:5432` i nic więcej. To druga linia obrony, na wypadek błędu w kompilatorze.
 
+Wyjątkiem są pliki strony z pola `static` ([zalozenia.md](zalozenia.md#serwer)). Leżą w `impl/`, ale skrypty wykonuje przeglądarka, a tam uprawnienia nie sięgają. Dlatego `sowa review` wymienia te pliki z nazwy, gdy się zmienią.
+
 ## Co blokuje zagrożenia w nieczytanym kodzie
 
 | Zagrożenie | Co to blokuje |
@@ -106,7 +108,7 @@ Kod w `impl/` jest odizolowany na trzech poziomach:
 | wyciek danych wrażliwych | typ `Secret` / `Pii`, którego nie da się wysłać ani zalogować poza funkcjami z `src/` (do ustalenia) |
 | furtka: kod spoza Sowy, `eval`, refleksja | brak w języku; wywołania bibliotek spoza Sowy tylko w `src/` |
 | nowa biblioteka | `[libraries]` w `sowa.toml`, pod CODEOWNERS i na górze `sowa review`; biblioteka jest czysta i nie ma zasobów ([biblioteki.md](biblioteki.md)) |
-| operacje nieodwracalne | osobne uprawnienie, np. `DbDelete` (do ustalenia), widoczne w sygnaturze i na górze `sowa review` |
+| operacje nieodwracalne | `Db` w sygnaturze i na górze `sowa review`; funkcja, która tylko czyta, ma `DbRead`. Osobne `DbDelete` odrzucone, bo `save` też nadpisuje bezpowrotnie ([przemyslenia.md](przemyslenia.md#inne-decyzje)) |
 | kod liczy źle | typy z warunkami, warunki wyniku, `example` i `property` w `src/`, których agent nie może osłabić; dane generowane z typów i mutacje |
 | agent dopasowuje specyfikację do kodu | `sowa review` porównuje z `main` i stawia osłabienia z kontrprzykładem na górze; check wykrywa zmianę specyfikacji po zatwierdzeniu |
 

@@ -36,6 +36,7 @@ pub enum Tok {
 pub struct Token {
     pub tok: Tok,
     pub line: usize,
+    pub end: usize, // ostatnia linia, dalsza niż `line` przy opisie i html"..." w kilku liniach
 }
 
 enum Ctx {
@@ -84,7 +85,11 @@ impl Lexer {
         self.c.get(self.pos + 1).copied()
     }
     fn push(&mut self, tok: Tok) {
-        self.toks.push(Token { tok, line: self.line });
+        self.toks.push(Token {
+            tok,
+            line: self.line,
+            end: self.line,
+        });
     }
     fn last_is(&self, s: &str) -> bool {
         matches!(self.toks.last(), Some(Token { tok: Tok::Sym(x), .. }) if *x == s)
@@ -285,6 +290,7 @@ impl Lexer {
                 self.toks.push(Token {
                     tok: Tok::Directive(kind.to_string(), text, 1),
                     line: start_line,
+                    end: start_line,
                 });
                 return Ok(());
             }
@@ -347,6 +353,7 @@ impl Lexer {
             self.toks.push(Token {
                 tok: Tok::Directive("desc".into(), lines.join("\n").trim().to_string(), n.max(1)),
                 line: start_line,
+                end: self.line,
             });
             return Ok(());
         }
@@ -579,6 +586,7 @@ impl Lexer {
         self.toks.push(Token {
             tok: Tok::Html(parts),
             line: start_line,
+            end: self.line,
         });
         Ok(())
     }
