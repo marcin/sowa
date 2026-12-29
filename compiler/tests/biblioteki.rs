@@ -109,6 +109,9 @@ fn zly_wpis_albo_biblioteka() {
         ("inny-klucz", "lib = { path = \"../lib\", version = \"1\" }", "podaj katalog biblioteki"),
         ("brak", "lib = { path = \"../nie_ma\" }", "nie ma ../nie_ma/sowa.toml"),
         ("inna-nazwa", "inna = { path = \"../lib\" }", "nazywa się lib"),
+        ("bez-konfliktu", "inna = { path = \"../lib\", name = \"lib\" }", "a lib jest wolne; napisz lib = { path = \"../lib\" }"),
+        ("zbedne-name", "lib = { path = \"../lib\", name = \"lib\" }", "name jest tu zbędne"),
+        ("dwa-razy", "lib = { path = \"../lib\" }\nlib = { path = \"../lib2\" }", "jeśli to inna biblioteka, napisz lib_lib = { path = \"../lib2\", name = \"lib\" }"),
         ("program", "app = { path = \"../app\" }", "../app nie jest biblioteką: ma funkcję main"),
     ] {
         fails(name, "app", &[("app/sowa.toml", &toml(entry))], want);
@@ -312,6 +315,16 @@ fn review_pokazuje_nowa_biblioteke() {
     assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
     let line = out.text().lines().find(|l| l.contains("nowa biblioteka ../lib")).unwrap_or_default().to_string();
     assert!(line.contains("[1] uprawnienie"), "{}", out.text());
+    // Inna nazwa w aplikacji stoi obok własnej nazwy biblioteki.
+    std::fs::create_dir_all(app.join("src/lib")).unwrap();
+    std::fs::write(app.join("src/lib/a.sowa"), "type Local = Int\n").unwrap();
+    std::fs::write(app.join("sowa.toml"), APP_TOML.replace("lib = { path = \"../lib\" }", "lib_lib = { path = \"../lib\", name = \"lib\" }")).unwrap();
+    std::fs::write(app.join("impl/main.sowa"), APP_IMPL.replace("lib.double", "lib_lib.double")).unwrap();
+    let out = sowa(&app, &["review", "--base", "HEAD"], b"");
+    assert!(out.text().contains("nowa biblioteka ../lib (lib jako lib_lib)"), "{}{}", out.text(), out.stderr);
+    std::fs::remove_dir_all(app.join("src/lib")).unwrap();
+    std::fs::write(app.join("sowa.toml"), APP_TOML).unwrap();
+    std::fs::write(app.join("impl/main.sowa"), APP_IMPL).unwrap();
     // Baza z biblioteką bierze ją z tego samego commita, choć w katalogu roboczym jej już nie ma.
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "-q", "-m", "b"]);

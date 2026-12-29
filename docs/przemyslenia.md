@@ -580,7 +580,9 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 - **`import` na początku pliku:** druga lista tego samego co w `sowa.toml`, a przy wywołaniu i tak trzeba sprawdzić, skąd jest funkcja. `slownie.amount(x)` mówi to od razu.
 - **Import samych nazw (`amount(x)` bez przedrostka):** nazwy z biblioteki mogłyby kolidować z nazwami aplikacji, a nowa wersja biblioteki mogłaby ją zepsuć samym dodaniem funkcji.
 - **Słowo `pub`:** w `src/` trzeba by czytać każdą funkcję, żeby poznać, co biblioteka udostępnia. Wystarczy jeden plik o nazwie biblioteki.
-- **Skracanie nazwy w aplikacji (`s = { path = "../slownie" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę.
+- **Skracanie nazwy w aplikacji (`s = { path = "../slownie" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę. Wyjątek (2026-12-29): gdy nazwę ma już katalog albo inna biblioteka, [nadaje się inną](biblioteki.md#gdy-nazwa-jest-zajęta) z jawnym `name`. Bez tego dwóch cudzych bibliotek o tej samej nazwie nie dałoby się użyć razem.
+- **Pierwszeństwo przy tej samej nazwie (wygrywa katalog albo biblioteka):** dodanie katalogu `sales` po cichu zmieniłoby znaczenie istniejących `sales.total(x)`.
+- **Stały znacznik biblioteki (`lib.sales.total(x)`, `@sales.total(x)`):** każde wywołanie byłoby dłuższe z powodu rzadkiego konfliktu.
 - **Publiczny rejestr pakietów:** konta, podszywanie się pod nazwy i przejęte paczki to osobny problem. Na początek wystarczy katalog, a potem git z hashem.
 - **Zasoby w `sowa.toml` biblioteki:** biblioteka sama dałaby sobie dostęp do sieci. Zasoby przyznaje tylko aplikacja.
 - **Przykłady biblioteki uruchamiane w aplikacji:** wydłużałyby testy aplikacji, a sprawdzają kod, którego ona nie zmienia. Uruchamia je `sowa test` w bibliotece.

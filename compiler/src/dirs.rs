@@ -42,7 +42,8 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
                 diags.push(Diag::new(&f.path, 0, m));
             }
             if let Some(e) = p.toml.get(library::SECTION).and_then(|es| es.iter().find(|e| e.key == d)) {
-                diags.push(Diag::new("sowa.toml", e.line, format!("{} to także katalog {}/{}; zmień jedną z nazw", d, root, d)));
+                let m = format!("{} to także katalog {}/{}; nazwij bibliotekę inaczej: {}", d, root, d, library::renamed(p, e));
+                diags.push(Diag::new("sowa.toml", e.line, m));
             }
             dirs.push(d.to_string());
         }

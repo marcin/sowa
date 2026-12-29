@@ -812,7 +812,7 @@ impl<'a> Ck<'a> {
             }
         }
         for v in sc.done.drain(..) {
-            if self.p.libs.iter().any(|l| l.proj.name == v.name) {
+            if self.p.libs.iter().any(|l| l.name == v.name) {
                 self.errs.push(Diag::new(&f.path, v.line, format!("{} to nazwa biblioteki z [libraries]; zmień nazwę", v.name)));
             }
             if self.p.dirs.contains(&v.name) {

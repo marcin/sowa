@@ -621,7 +621,7 @@ fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.To
 - **Nazwa pliku nie wchodzi do nazwy.** `total` z `src/sales/orders.sowa` to `sales.total`.
 - Dwa katalogi mogą mieć te same nazwy (`catalog.describe` i `sales.describe`). Nazwa z pliku wprost w `src/` nie może się powtórzyć w katalogu, więc `Quantity` wszędzie znaczy to samo.
 - Jest jeden poziom katalogów. Gdy to za mało, robi się nowy katalog obok albo bibliotekę.
-- Nazwa katalogu składa się z małych liter a-z, cyfr i `_`. Nie może się tak nazywać zmienna, parametr ani biblioteka, więc lepiej `sales` niż `orders`, bo zmienna `orders` jeszcze się przyda.
+- Nazwa katalogu składa się z małych liter a-z, cyfr i `_`. Nie może się tak nazywać zmienna, parametr ani biblioteka (tej można [nadać inną nazwę](#biblioteki)), więc lepiej `sales` niż `orders`, bo zmienna `orders` jeszcze się przyda.
 - Do własnego typu wpisuje się cały typ z innego katalogu, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę katalogu.
 - Tak samo pisze się w `docs/`: `{sales.discount}` i `sales.discount(49) == 5` w bloku `sowa`.
 
@@ -650,7 +650,8 @@ fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
 - Biblioteka nie ma własnych uprawnień i na razie nie może ich brać, więc jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
-- Nazwa biblioteki jest w aplikacji zajęta: nie może tak się nazywać zmienna ani parametr.
+- Nazwa biblioteki jest w aplikacji zajęta: nie może tak się nazywać zmienna, parametr ani katalog w `src/`.
+- Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.
 - `sowa check` w aplikacji sprawdza też biblioteki. Ich przykłady uruchamia `sowa test` w katalogu biblioteki.
 - Nowa albo zmieniona pozycja w `[libraries]` stoi w `sowa review` na górze, przy uprawnieniach.
 
