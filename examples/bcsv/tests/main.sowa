@@ -1,0 +1,26 @@
+// Cały program: argumenty i stdin albo plik na wejściu, a na wyjściu stdout, stderr i kod.
+test Liczy wiersze ze stdin
+  r = run_main(args: ["count"], input: "name,age\nAnna,30\nJan,25\n")
+  r.output == "2\t2\n"
+  r.errors == ""
+  r.code == 0
+
+test Czyta plik, gdy podano jego nazwę
+  files.write("a.csv", "a,b\n1,2\n") is FileSaved
+  run_main(args: ["select", "b", "a.csv"]).output == "b\n2\n"
+
+test Brak pliku to komunikat na stderr i kod 2
+  r = run_main(args: ["count", "brak.csv"])
+  r.output == ""
+  r.errors == "bcsv: brak.csv: No such file or directory\n"
+  r.code == 2
+
+test Przy błędzie w CSV nie ma żadnego wyniku
+  r = run_main(args: ["select", "a"], input: "a\n1\n\"x")
+  r.output == ""
+  r.code == 2
+
+test Nieznane polecenie to kod 2
+  r = run_main(args: ["cnt"])
+  r.errors == "bcsv: unknown command 'cnt' (try 'bcsv --help')\n"
+  r.code == 2

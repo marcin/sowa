@@ -536,7 +536,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 | `Mailer` | `server = "memory"`: wiadomości nigdzie nie wychodzą |
 | `Http` | `fake = "nazwa_funkcji"`: atrapa serwera (zob. niżej) |
 | `Files` | `dir = "memory"`: pusty katalog w pamięci |
-| `Terminal` | `args = ["dane.txt"]`, `input = "raz\ndwa\n"`: argumenty i wejście, domyślnie puste; to, co program wypisze, ginie, a `exit` to błąd testu |
+| `Terminal` | `args = ["dane.txt"]`, `input = "raz\ndwa\n"`: argumenty i wejście, domyślnie puste; to, co program wypisze, ginie, a `exit` to błąd testu. Wynik całego programu sprawdza [`run_main`](#test-całego-programu-run_main) |
 
 Reguły:
 
@@ -595,11 +595,72 @@ fn read_nip(input: String) -> Nip | InvalidNip
 
 - Sygnatura w `impl/` musi być identyczna jak w `src/`, razem z uprawnieniami. Zmiana sygnatury wymaga więc zmiany w `src/`, a ta zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko `src/`. Funkcja pomocnicza dostaje uprawnienie tylko od funkcji z `src/`, która je ma.
-- `example` i `property` w `src/` to specyfikacja, a w `impl/` własne testy agenta.
+- `example` i `property` w `src/` to specyfikacja, a w `impl/` własne testy agenta. Gdy testów jest dużo, trafiają do [`tests/`](#testy-w-tests).
 - Wywołania bibliotek spoza Sowy mogą stać tylko w `src/`.
 - `impl/` nie ma właściciela w CODEOWNERS i jest zwinięty w PR (`impl/** linguist-generated=true` w `.gitattributes`). `sowa check` sprawdza, czy CODEOWNERS obejmuje `src/`, `docs/`, `sowa.toml` i `docs.lock`.
 
 Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.sowa -linguist-generated`). `sowa.toml` nic o tym nie wie.
+
+### Testy w `tests/`
+
+W `src/` stoją 1–3 przykłady na funkcję, te, które pomagają ją zrozumieć. Reszta testów leży w `tests/`, w plikach o tych samych ścieżkach co w `src/`. Zapis jest ten sam: linia `fn`, a pod nią `example` i `property`, bez ciała:
+
+```
+// tests/sales/discounts.sowa
+fn discount(quantity: Quantity) -> Percent
+  example discount(1) == 0
+  example discount(11) == 5
+  example discount(49) == 5
+```
+
+| Gdzie | Co | Kto czyta | Zmiana albo usunięcie |
+|---|---|---|---|
+| `src/` | przykłady, bez których człowiek źle zrozumie funkcję | człowiek | wymaga zgody |
+| `tests/` | przypadki brzegowe, naprawione błędy, testy całego programu | człowiek widzi podsumowanie w `sowa review` | wymaga zgody |
+| `impl/` | robocze testy agenta, także funkcji prywatnych | nikt | dowolna |
+
+- **Dopisać test do `tests/` wolno zawsze**, także po zatwierdzeniu PR. Nowy test niczego nie osłabia. W `sowa review` nowe testy funkcji to jedna linia, np. `sales.discount  5 nowych testów`.
+- **Zmieniony albo usunięty test** stoi w `sowa review` na górze, jako „usunięty test”, a po zatwierdzeniu PR unieważnia zatwierdzenie. Test można przenieść do innego pliku w `tests/`.
+- Pod `fn` w `tests/` nie ma `desc`, `doc`, `why` ani ciała, a sygnatura jest taka sama jak w `src/`. Funkcje prywatne testuje się w `impl/`.
+- `tests/` nie ma limitu liczby ani długości przykładów. Katalog nie jest obowiązkowy.
+
+#### Test z kilku kroków: `test`
+
+Test, który dotyczy kilku funkcji, nie pasuje pod żadną z nich. Zapisuje się go w `tests/` jako `test`, z opisem do końca linii i krokami pod spodem:
+
+```
+test Zapłacić fakturę można tylko raz
+  line = Line(name: "Usługa", quantity: 1, unit_net: 100, vat: Vat23)
+  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@firma.pl", discount: 0, lines: [line])
+  invoice = try issue_invoice(form, db, clock)
+  paid = try pay_from_bank(invoice, 123, db)
+  paid.status == Paid
+  pay_from_bank(paid, 123, db) == AlreadyPaid
+```
+
+Kroki działają jak w `example` na kilka linii: linia, która nie jest przypisaniem, jest sprawdzeniem, a błąd po `try` kończy test porażką. Zasoby z `[resources.test]` są świeże dla każdego testu i wspólne dla jego kroków. Opis trafia do komunikatu o błędzie, więc nie może się powtórzyć w pliku. Plik, w którym są same bloki `test`, może mieć dowolną nazwę. `test` działa tylko w `tests/`.
+
+#### Test całego programu: `run_main`
+
+`run_main` uruchamia `main` tak, jak zrobiłby to człowiek w terminalu, i oddaje to, co program wypisał:
+
+```
+test Program pyta o imię i wita
+  r = run_main(input: "Marta\n")
+  r.output == "Jak się nazywasz? Witaj, Marta!\n"
+  r.code == 0
+
+test Brak pliku to komunikat na stderr i kod 2
+  r = run_main(args: ["count", "brak.csv"])
+  r.errors == "bcsv: brak.csv: No such file or directory\n"
+  r.code == 2
+```
+
+- `input` to tekst na wejściu, a `args` to argumenty. Oba podaje się z nazwą i oba można pominąć: wtedy są puste.
+- Wynik to `ProgramResult` z polami `output: String` (stdout), `errors: String` (stderr) i `code: Int` (kod wyjścia).
+- `main` dostaje zasoby z `[resources.test]`, te same co reszta testu. Można więc najpierw zapisać plik przez `files.write`, potem uruchomić program, a na końcu sprawdzić bazę. Drugie `run_main` w tym samym teście widzi dane z pierwszego.
+- Działa w `example`, `test` i w bloku `sowa` w `.md`. W kodzie programu i w `property` to błąd kompilacji. Funkcja w programie nie może nazywać się `run_main`.
+- `main` z zasobem `Server` działa bez końca, więc `run_main` go nie uruchomi. Taki program testuje się przez funkcję, która zamienia żądanie na odpowiedź, np. `handle(...)`.
 
 ### Katalogi w `src/`
 
@@ -703,9 +764,9 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 |---|---|---|
 | uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]`; nowa albo zmieniona biblioteka w `[libraries]` | kod może zrobić coś, czego wcześniej nie mógł |
 | osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku | gwarancje, na których polega reszta programu, są słabsze |
-| usunięty test | usunięty albo zmieniony `example`, `property` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]` albo atrapa | agent mógł dopasować test do kodu |
+| usunięty test | usunięty albo zmieniony `example`, `property`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]` albo atrapa | agent mógł dopasować test do kodu |
 | rozszerzenie | luźniejszy warunek na parametrze | funkcja przyjmuje więcej danych; to widać, ale niczego nie psuje |
-| zwykłe | reszta: nowy przykład, nowa czysta funkcja, zmiana `desc` | |
+| zwykłe | reszta: nowy przykład, nowe testy w `tests/` (jedna linia na funkcję), nowa czysta funkcja, zmiana `desc` | |
 
 Osłabienie rozpoznaje solver: sprawdza, czy stary warunek wynika z nowego. Jeśli nie wynika, pokazuje kontrprzykład, np. „dopuszcza 101”. Gdy solver nie umie tego rozstrzygnąć, np. przy arytmetyce nieliniowej, zmiana trafia do osłabień z dopiskiem „nie udało się porównać”. Lepiej pokazać za dużo, niż przepuścić osłabienie.
 
@@ -789,6 +850,8 @@ Każde słowo ma jedną formę, więc po samym słowie widać, czy to tekst, czy
 | `example` | przykład, który uruchamia się jako test i pojawia się w dokumentacji | wyrażenie |
 | `property` | warunek, który ma być prawdziwy dla dowolnych danych (zob. niżej) | wyrażenie z nazwami parametrów |
 
+Test, który nie należy do jednej funkcji, zapisuje się słowem `test` w katalogu [`tests/`](#testy-w-tests).
+
 Linie stoją pod sygnaturą w stałej kolejności: `desc`, `doc`, `why`, `example`, `property`. Każdą z nich można powtórzyć, np. dwie linie `why`, gdy funkcja wynika z dwóch decyzji. `desc`, `doc` i `why` działają też pod definicją typu.
 
 Funkcja ma trzy grupy oddzielone pustą linią, żeby się nie zlewały. Kolejności i odstępów pilnuje formatter:
@@ -858,14 +921,14 @@ Reguły:
 
 #### Limity
 
-Tekst i przykłady przy kodzie mają limity. Po przekroczeniu `sowa check` zgłasza ostrzeżenie z prośbą o przeniesienie do `.md`. Pilnuje tego `sowa check`, a nie formatter, bo formatter tylko układa kod i niczego nie zgłasza.
+Tekst i przykłady przy kodzie mają limity. Po przekroczeniu `sowa check` zgłasza ostrzeżenie z prośbą o przeniesienie do `.md` albo do [`tests/`](#testy-w-tests). Pilnuje tego `sowa check`, a nie formatter, bo formatter tylko układa kod i niczego nie zgłasza.
 
 Wartości domyślne są w języku, a projekt może je zmienić w `sowa.toml`:
 
 ```toml
 [limits]
 desc_lines    = 3   # linii w desc; dłuższy opis przenieś do .md i wskaż przez doc
-examples      = 3   # example i property razem na funkcję; resztę przenieś do bloków sowa w .md
+examples      = 3   # example i property razem na funkcję; resztę przenieś do tests/ albo do bloków sowa w .md
 example_lines = 5   # linii w jednym przykładzie
 ```
 
@@ -874,7 +937,7 @@ ostrzeżenie: src/invoice.sowa:44 totals ma 4 przykłady (limit 3 z sowa.toml)
              przenieś część do bloku ```sowa w pliku .md, np. decyzje/001-vat-od-sumy-w-stawce.md
 ```
 
-Przykład przeniesiony do bloku ` ```sowa ` w `.md` dalej jest testem. Często pasuje tam lepiej: przykład, który udowadnia decyzję, leży przy jej opisie.
+Przykład przeniesiony do bloku ` ```sowa ` w `.md` dalej jest testem. Często pasuje tam lepiej: przykład, który udowadnia decyzję, leży przy jej opisie. Przypadki, które niczego nie tłumaczą, a tylko pilnują kodu, należą do `tests/`.
 
 Agent, który dostanie takie ostrzeżenie, mógłby po prostu usunąć przykład zamiast go przenieść. Dlatego `sowa check` pokazuje przy każdej funkcji wszystkie jej testy, z kodu i z `.md` razem:
 

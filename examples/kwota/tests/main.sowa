@@ -1,0 +1,13 @@
+test Program podaje kwotę słownie w wybranej walucie
+  r = run_main(input: "123.45\nPLN\n")
+  r.output == "Kwota: Waluta (PLN, EUR, USD): Do zapłaty: 123.45 zł (słownie: sto dwadzieścia trzy złote 45/100)\n"
+  r.errors == ""
+
+test Program nie pyta o walutę, gdy kwota jest zła
+  run_main(input: "sto\n").errors == "to nie jest liczba\n"
+  r = run_main(input: "-1\n")
+  r.errors == "kwota spoza zakresu\n"
+  r.output == "Kwota: "
+
+test Program nie zna waluty
+  run_main(input: "10\nCHF\n").errors == "nie znam tej waluty\n"

@@ -1229,7 +1229,7 @@ function $gen_case(gens, g, vals) {
 }
 
 async function $run_tests(tests, spec, quiet) {
-  const passed = { example: 0, property: 0, doc: 0 };
+  const passed = { example: 0, property: 0, doc: 0, test: 0 };
   const failed = [];
   for (const t of tests) {
     const where = `${t.file}:${t.line}`;
@@ -1254,13 +1254,14 @@ async function $run_tests(tests, spec, quiet) {
         await t.run($test_res(spec));
         passed[t.kind]++;
       } catch (e) {
-        failed.push(`${where}: ${t.kind === "doc" ? "blok sowa" : "przykład"}${t.fn ? " (" + t.fn + ")" : ""}\n    ${$explain(e)}`);
+        const what = { doc: "blok sowa", test: `test ${t.src}` }[t.kind] ?? "przykład";
+        failed.push(`${where}: ${what}${t.fn ? " (" + t.fn + ")" : ""}\n    ${$explain(e)}`);
       }
     }
   }
   for (const f of failed) console.log(`BŁĄD ${f}\n`);
   const total = tests.length;
-  const summary = `przykłady: ${passed.example}, property: ${passed.property} (po 100 przypadków), bloki sowa w docs/: ${passed.doc}`;
+  const summary = `przykłady: ${passed.example}, property: ${passed.property} (po 100 przypadków), bloki sowa w docs/: ${passed.doc}${tests.some((t) => t.kind === "test") ? `, testy: ${passed.test}` : ""}`;
   if (failed.length) {
     console.log(`${failed.length} z ${total} testów nie przechodzi. Przechodzą: ${summary}`);
     process.exit(1);

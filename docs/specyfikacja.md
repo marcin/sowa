@@ -6,7 +6,7 @@ Agent pisze szybciej, niż człowiek czyta. Przy dużych zmianach „człowiek c
 |---|---|
 | co czyta człowiek | specyfikację: typy, sygnatury z uprawnieniami, warunki wyniku, `desc`, `doc`, `why`, `example`, `property`, dokumentację |
 | kiedy | raz, gdy PR jest gotowy i testy przechodzą (zob. [Zatwierdzenie na końcu](#zatwierdzenie-na-końcu)) |
-| układ plików | `src/` ze specyfikacją, `impl/` z ciałami funkcji |
+| układ plików | `src/` ze specyfikacją, `impl/` z ciałami funkcji, `tests/` z dalszymi testami |
 | co chroni CODEOWNERS | `src/`, `docs/`, `sowa.toml`, `docs.lock` |
 | co pilnuje ciał funkcji | kompilator, uprawnienia, testy, których agent nie może osłabić, i runtime |
 
@@ -47,6 +47,7 @@ Reguły:
 - Funkcja pomocnicza może mieć uprawnienie w parametrze, ale dostanie je tylko od funkcji z `src/`, która je ma. Moduł, w którego `src/` nie ma uprawnień, jest w całości czysty.
 - Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.sowa`. Z reszty programu pisze się `sales.total(x)` ([zalozenia.md](zalozenia.md#katalogi-w-src)).
 - `example` i `property` w `impl/` to własne testy agenta. Uruchamiają się, ale nie są specyfikacją i nie wymagają zgody.
+- W `src/` stoją przykłady, które tłumaczą funkcję. Dalsze przypadki, scenariusze z kilku kroków i testy całego programu leżą w `tests/` ([zalozenia.md](zalozenia.md#testy-w-tests)). Człowiek ich nie czyta, ale zmiana albo usunięcie testu wymaga jego zgody.
 
 ## Zatwierdzenie na końcu
 
@@ -54,7 +55,7 @@ Specyfikacja zatwierdzana przed kodem kosztuje dwa razy: człowiek czyta pomysł
 
 1. Agent w jednym PR zmienia `src/`, `impl/` i `docs/`, aż testy przejdą. Specyfikacja zmienia się razem z kodem i nikt jej po drodze nie zatwierdza.
 2. CI wkleja do PR wynik `sowa review --base main`. Człowiek sprawdza, że program działa, czyta listę zmian w znaczeniu i zatwierdza PR.
-3. Po zatwierdzeniu agent może jeszcze poprawiać `impl/`. `sowa check --ci` sprawdza, czy od zatwierdzonego commitu nie zmienił się żaden plik z właścicielem w CODEOWNERS. Jeśli się zmienił, trzeba zatwierdzić jeszcze raz.
+3. Po zatwierdzeniu agent może jeszcze poprawiać `impl/` i dopisywać testy w `tests/`. `sowa check --ci` sprawdza, czy od zatwierdzonego commitu nie zmienił się żaden plik z właścicielem w CODEOWNERS. Jeśli się zmienił, trzeba zatwierdzić jeszcze raz.
 
 Zatwierdzanie gotowego kodu ma jedną pułapkę: specyfikacja jest już dopasowana do kodu, a agent mógł poluzować warunek, żeby test przeszedł. Tę pułapkę rozbraja `sowa review`. Porównuje z `main`, a nie z poprzednią wersją w PR, i każde osłabienie oraz każdy usunięty test stawia na górze, z kontrprzykładem. Człowiek nie musi śledzić, co działo się w PR. Widzi wynik netto. Szczegóły: [zatwierdzanie.md](zatwierdzanie.md#zatwierdzenie-na-końcu).
 
@@ -132,7 +133,7 @@ Reguły uprawnień: [zalozenia.md](zalozenia.md#uprawnienia).
 
 ## Specyfikacja, której agent nie osłabi
 
-Jeśli agent pisze i kod, i testy, testy niczego nie dowodzą: agent może poprawić test, żeby przeszedł. Tu `example` i `property` w `src/` oraz bloki `sowa` w `.md` są częścią specyfikacji, więc ich zmiana albo usunięcie wymaga zgody. Agent może dopisywać własne testy w `impl/`.
+Jeśli agent pisze i kod, i testy, testy niczego nie dowodzą: agent może poprawić test, żeby przeszedł. Tu `example` i `property` w `src/` oraz bloki `sowa` w `.md` są częścią specyfikacji, więc ich zmiana albo usunięcie wymaga zgody. Tak samo test, który raz trafił do `tests/`. Agent może tam dopisywać nowe, a robocze trzyma w `impl/`.
 
 Sam `example` to słaba specyfikacja: sprawdza jeden przypadek, a kod można do niego dopasować. Dlatego specyfikacja ma trzy poziomy:
 

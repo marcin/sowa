@@ -32,6 +32,8 @@ pub enum Why {
     Fail(String),
     // Błąd SQLite; w transakcji zamienia się na DbError.
     Db(String),
+    // terminal.exit w programie uruchomionym przez run_main.
+    Exit(i64),
 }
 pub type R = Result<V, Ctl>;
 
@@ -42,6 +44,7 @@ impl Ctl {
     #[cold] #[inline(never)] pub fn Type(m: String) -> Ctl { Ctl(Box::new(Why::Type(m))) }
     #[cold] #[inline(never)] pub fn Fail(m: String) -> Ctl { Ctl(Box::new(Why::Fail(m))) }
     #[cold] #[inline(never)] pub fn Db(m: String) -> Ctl { Ctl(Box::new(Why::Db(m))) }
+    #[cold] #[inline(never)] pub fn Exit(n: i64) -> Ctl { Ctl(Box::new(Why::Exit(n))) }
     // Wartość nie pasuje do typu: przy próbowaniu kolejnych typów to nie jest jeszcze błąd.
     pub(crate) fn misfit(&self) -> bool { matches!(*self.0, Why::Type(_)) }
 }
@@ -1397,6 +1400,7 @@ pub fn defvar(n: &'static str, f: Option<Fields>) {
 pub fn init_builtins() {
     defrec("HttpRequest", vec![("method", tref("Method")), ("path", tp(P::String)), ("body", tp(P::String))]);
     defrec("HttpResponse", vec![("status", tp(P::Int)), ("body", tp(P::String))]);
+    defrec("ProgramResult", vec![("output", tp(P::String)), ("errors", tp(P::String)), ("code", tp(P::Int))]);
     defnamed("Method", tunion(["Get", "Post", "Put", "Patch", "Delete"].iter().map(|n| tvar(n)).collect()));
     defnamed("MailError", tunion(vec![tvar("MailRejected"), tvar("MailTimeout")]));
     defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
@@ -4114,9 +4118,9 @@ impl Lines {
     }
 }
 
-// Terminal: argumenty i wejście programu albo podane w sowa.toml.
+// Terminal: argumenty i wejście programu albo podane w sowa.toml lub w run_main.
 pub struct Term {
-    args: Option<&'static [&'static str]>,
+    args: Option<V>,
     input: Rc<RefCell<Lines>>,
 }
 
@@ -4125,15 +4129,28 @@ thread_local! {
     static STDIN: Rc<RefCell<Lines>> = Rc::new(RefCell::new(Lines { stdin: true, ..Lines::new(Box::new(Stdin), "terminal.lines") }));
     // W testach program nie czyta wejścia, nic nie wypisuje i nie kończy procesu.
     static TESTS: Cell<bool> = const { Cell::new(false) };
+    // Program uruchomiony w teście przez run_main.
+    static RUN: RefCell<Option<Run>> = const { RefCell::new(None) };
+}
+
+struct Run {
+    args: V,
+    input: Rc<RefCell<Lines>>,
+    output: Vec<u8>,
+    errors: String,
 }
 
 impl Term {
     fn new(sp: &Spec) -> Term {
+        if let Some(t) = RUN.with(|r| r.borrow().as_ref().map(|r| Term { args: Some(r.args.clone()), input: r.input.clone() })) {
+            return t;
+        }
         let input = match sp.input.or(TESTS.get().then_some("")) {
             Some(t) => Rc::new(RefCell::new(Lines::new(Box::new(t.as_bytes()), "terminal.lines"))),
             None => STDIN.with(Rc::clone),
         };
-        Term { args: sp.args.or(TESTS.get().then_some(&[])), input }
+        let args = sp.args.or(TESTS.get().then_some(&[]));
+        Term { args: args.map(|a| list(a.iter().map(|x| s(x)).collect())), input }
     }
     // Lista wierszy zabiera całe wejście, więc pętla czytająca po wierszu też.
     fn lines(&self) -> Lines {
@@ -4221,8 +4238,11 @@ fn out_flush() {
 // Zamknięte wyjście (`sowa run | head -1`) kończy program po cichu, z kodem jak po SIGPIPE.
 fn out_raw(b: &[u8]) {
     use std::io::Write;
-    if b.is_empty() || TESTS.get() {
+    if b.is_empty() {
         return;
+    }
+    if TESTS.get() {
+        return RUN.with(|r| r.borrow_mut().iter_mut().for_each(|r| r.output.extend_from_slice(b)));
     }
     let mut o = std::io::stdout().lock();
     if let Err(e) = o.write_all(b).and_then(|_| o.flush()) {
@@ -6589,8 +6609,8 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 V::List(xs) if !xs.is_empty() => Ok(xs[g.borrow_mut().below(xs.len() as u64) as usize].clone()),
                 _ => terr("random.choice: pusta lista"),
             },
-            (Cap::Terminal(t), "args") => match t.args {
-                Some(a) => Ok(list(a.iter().map(|x| s(x)).collect())),
+            (Cap::Terminal(t), "args") => match &t.args {
+                Some(a) => Ok(a.clone()),
                 None => prog_args(),
             },
             (Cap::Terminal(t), "read") => t.input.borrow_mut().text(),
@@ -6608,7 +6628,9 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             (Cap::Terminal(_), "write_error") => {
                 use std::io::Write;
                 let t = st(&arg(0, "text"), "terminal.write_error")?;
-                if !TESTS.get() {
+                if TESTS.get() {
+                    RUN.with(|r| r.borrow_mut().iter_mut().for_each(|r| r.errors.push_str(&t)));
+                } else {
                     out_flush();
                     let _ = std::io::stderr().write_all(t.as_bytes());
                 }
@@ -6619,8 +6641,11 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 if !(0..=255).contains(&code) {
                     return terr(format!("terminal.exit: kod {} jest poza zakresem 0..255", code));
                 }
+                if RUN.with(|r| r.borrow().is_some()) {
+                    return Err(Ctl::Exit(code));
+                }
                 if TESTS.get() {
-                    return terr(format!("terminal.exit({}) kończy program, a test ma dojść do końca", code));
+                    return terr(format!("terminal.exit({}) kończy program, a test ma dojść do końca; cały program uruchamia w teście run_main(…)", code));
                 }
                 out_flush();
                 std::process::exit(code as i32)
@@ -7032,10 +7057,29 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
 
 // Zasoby z sowa.toml. Zasób powstaje, gdy program albo test o niego pyta: otwarcie bazy trwa
 // dłużej niż większość testów, a każdy przypadek property dostaje świeże zasoby.
-pub struct Res<'a>(&'a [(&'static str, Spec)]);
+#[derive(Clone)]
+pub struct Res {
+    spec: Rc<Vec<(&'static str, Spec)>>,
+    // Bazy i pliki, które już powstały: program z run_main dostaje te same co kroki testu.
+    made: Rc<RefCell<Vec<(&'static str, V)>>>,
+}
+impl Res {
+    fn new(spec: &Rc<Vec<(&'static str, Spec)>>) -> Res {
+        Res { spec: spec.clone(), made: Rc::default() }
+    }
+}
 
 pub fn res(r: &Res, n: &str) -> R {
-    r.0.iter().find(|(k, _)| *k == n).map_or(Ok(V::Unit), |(_, sp)| (sp.mk)(sp))
+    let Some((k, sp)) = r.spec.iter().find(|(k, _)| *k == n) else { return Ok(V::Unit) };
+    if !matches!(sp.ty, "Db" | "DbRead" | "Files") {
+        return (sp.mk)(sp);
+    }
+    if let Some((_, x)) = r.made.borrow().iter().find(|(m, _)| m == k) {
+        return Ok(x.clone());
+    }
+    let x = (sp.mk)(sp)?;
+    r.made.borrow_mut().push((k, x.clone()));
+    Ok(x)
 }
 
 // Nazwa i typ i-tego parametru property, gdy wcześniejsze mają już wartości. None za ostatnim.
@@ -7078,6 +7122,7 @@ pub(crate) fn explain(e: &Ctl) -> String {
         Why::Ret(v) => format!("try: wynik to błąd {}", show(v)),
         Why::Type(m) => format!("błąd programu: {}", m),
         Why::Db(m) => format!("błąd: SQLiteError: {}", m),
+        Why::Exit(n) => format!("terminal.exit({}) poza programem", n),
     }
 }
 
@@ -7130,7 +7175,7 @@ pub fn on_stack(_: bool, go: impl FnOnce()) {
 // Program: zasoby z [resources] według nazw parametrów main.
 pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     pools_on();
-    let r = main(&Res(&spec));
+    let r = main(&Res::new(&Rc::new(spec)));
     out_flush();
     if let Err(e) = r {
         let m = explain(&e);
@@ -7144,10 +7189,53 @@ pub(crate) fn testing() {
     TESTS.set(true);
 }
 
-pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
+pub type Main = &'static dyn Fn(&Res) -> R;
+
+thread_local! {
+    // Funkcja main, gdy testy używają run_main, i zasoby bieżącego testu.
+    static MAIN: Cell<Option<Main>> = const { Cell::new(None) };
+    static NOW: RefCell<Option<Res>> = const { RefCell::new(None) };
+}
+
+// run_main(args: ["…"], input: "…"): cały program z zasobami testu. Wynik to wszystko, co wypisał, i kod
+// wyjścia. Błąd programu to błąd testu.
+pub fn b_run_main(args: V, input: V) -> R {
+    let args = conform(&tlist(tp(P::String)), args, &Wh::S("run_main: args"))?;
+    let input = st(&input, "run_main: input")?;
+    let now = NOW.with(|n| n.borrow().clone());
+    let (Some(main), Some(now)) = (MAIN.get(), now) else { return terr("run_main działa tylko w testach") };
+    // Kroki testu mogły coś wypisać.
+    out_flush();
+    let input = Box::leak(input.to_string().into_boxed_str()).as_bytes();
+    let input = Rc::new(RefCell::new(Lines::new(Box::new(input), "terminal.lines")));
+    RUN.with(|x| *x.borrow_mut() = Some(Run { args, input, output: vec![], errors: String::new() }));
+    let r = main(&now);
+    out_flush();
+    let run = RUN.take().unwrap();
+    let code = match r {
+        Ok(_) => 0,
+        Err(Ctl(w)) => match *w {
+            Why::Exit(n) => n,
+            w => return Err(Ctl(Box::new(w))),
+        },
+    };
+    let Ok(output) = std::str::from_utf8(&run.output) else {
+        return terr("run_main: program wypisał bajty, które nie są tekstem UTF-8");
+    };
+    mk("ProgramResult", vec![("output", s(output)), ("errors", s(&run.errors)), ("code", V::Int(code))])
+}
+
+pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option<Main>) {
     pools_on();
     TESTS.set(true);
-    let (mut ex, mut pr, mut doc) = (0, 0, 0);
+    MAIN.set(main);
+    let spec = Rc::new(spec);
+    let fresh = || {
+        let r = Res::new(&spec);
+        NOW.with(|x| *x.borrow_mut() = Some(r.clone()));
+        r
+    };
+    let (mut ex, mut pr, mut doc, mut long) = (0, 0, 0, 0);
     let mut failed: Vec<String> = vec![];
     let mutant = std::env::var_os("SOWA_MUTANT").is_some();
     for t in &tests {
@@ -7167,7 +7255,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
                 let r = (|| {
                     let mut p = vec![];
                     gen_case(gens, &mut g, &mut vals, &mut p)?;
-                    (t.run)(&Res(&spec), &p)
+                    (t.run)(&fresh(), &p)
                 })();
                 if let Err(e) = r {
                     ok = false;
@@ -7187,14 +7275,13 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
                 pr += 1;
             }
         } else {
-            match (t.run)(&Res(&spec), &[]) {
-                Ok(_) => {
-                    if t.kind == "doc" {
-                        doc += 1
-                    } else {
-                        ex += 1
-                    }
-                }
+            match (t.run)(&fresh(), &[]) {
+                Ok(_) => match t.kind {
+                    "doc" => doc += 1,
+                    "test" => long += 1,
+                    _ => ex += 1,
+                },
+                Err(e) if t.kind == "test" => failed.push(format!("{}: test {}\n    {}", wher, t.src, explain(&e))),
                 Err(e) => failed.push(format!(
                     "{}: {}{}\n    {}",
                     wher,
@@ -7208,7 +7295,10 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
     for f in &failed {
         println!("BŁĄD {}\n", f);
     }
-    let summary = format!("przykłady: {}, property: {} (po 100 przypadków), bloki sowa w docs/: {}", ex, pr, doc);
+    let mut summary = format!("przykłady: {}, property: {} (po 100 przypadków), bloki sowa w docs/: {}", ex, pr, doc);
+    if tests.iter().any(|t| t.kind == "test") {
+        summary.push_str(&format!(", testy: {}", long));
+    }
     if !failed.is_empty() {
         println!("{} z {} testów nie przechodzi. Przechodzą: {}", failed.len(), tests.len(), summary);
         std::process::exit(1);

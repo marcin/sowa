@@ -190,6 +190,7 @@ impl Probe<'_> {
         let fns = || p.files.iter().flat_map(|f| &f.items).filter_map(|it| if let Item::Fn(d) = it { Some(d) } else { None });
         fns().flat_map(|d| &d.examples).for_each(|e| read(&e.stmts));
         p.docs.iter().flat_map(|m| &m.stmts).flatten().for_each(|b| read(b));
+        case_steps(p).for_each(|b| read(b));
         for (k, v) in found {
             let vs = self.known.entry(k).or_default();
             if !vs.iter().any(|x| rt::eq(x, &v)) {
@@ -858,6 +859,12 @@ fn questions(f: &str, b: &Cases, mut muts: Vec<(usize, &Cases)>) -> Vec<Question
     out
 }
 
+// Kroki testów z tests/.
+fn case_steps(p: &Project) -> impl Iterator<Item = &Vec<Stmt>> {
+    let fns = p.tests.iter().flat_map(|f| &f.items).filter_map(|it| if let Item::Fn(d) = it { Some(d) } else { None });
+    fns.flat_map(|d| &d.examples).map(|e| &e.stmts).chain(p.tests.iter().flat_map(|f| &f.tests).map(|t| &t.stmts))
+}
+
 // Ułamek grosza po kropce, np. 5.005.
 fn below_cent(t: &str) -> bool {
     t.split(|c: char| !c.is_ascii_digit() && c != '.').any(|n| n.split_once('.').is_some_and(|(a, b)| !a.is_empty() && b.len() > 2))
@@ -881,7 +888,7 @@ fn fraction(p: &Project, f: &str, b: &Cases) -> Option<Question> {
         calls && cents
     };
     let examples = p.files.iter().flat_map(|f| &f.items).filter_map(|it| if let Item::Fn(d) = it { Some(&d.examples) } else { None });
-    if examples.flatten().any(|e| settled(&e.stmts)) || p.docs.iter().flat_map(|m| &m.stmts).flatten().any(|s| settled(s)) {
+    if examples.flatten().any(|e| settled(&e.stmts)) || p.docs.iter().flat_map(|m| &m.stmts).flatten().any(|s| settled(s)) || case_steps(p).any(|s| settled(s)) {
         return None;
     }
     let (c, path, cost) = b
@@ -975,9 +982,14 @@ pub fn text(p: &Project, env: &Env, a: &Asked) -> String {
             None => s.push_str("To kwota z ułamkiem grosza.\n   Czy tak ma zostać, czy trzeba ją zaokrąglić?\n"),
         }
         let ex = q.example();
-        // Czwarty przykład i długi scenariusz należą do docs/ (te same granice co w sowa check).
-        let doc = d.directives.iter().find(|x| x.kind == "doc").filter(|_| d.examples.len() + d.properties.len() >= 3 || ex.len() > 5);
-        let to = doc.map_or(format!("pod fn {} w {}", d.name, f.path), |x| format!("w {}/{}", p.docs_dir, x.text.trim()));
+        // Czwarty przykład i długi scenariusz należą do docs/ albo do tests/ (te same granice co w sowa check).
+        let more = d.examples.len() + d.properties.len() >= 3 || ex.len() > 5;
+        let doc = d.directives.iter().find(|x| x.kind == "doc").filter(|_| more);
+        let to = match doc {
+            Some(x) => format!("w {}/{}", p.docs_dir, x.text.trim()),
+            None if more => format!("w {}/{}.sowa pod {}", p.tests_dir, f.module, d.signature()),
+            None => format!("pod fn {} w {}", d.name, f.path),
+        };
         s.push_str(&format!("\n   Jeśli wynik jest dobry, dopisz {}:\n", to));
         let (head, pad, tail) = match (doc, &ex[..]) {
             (Some(_), _) => ("```sowa\n", "     ", "     ```\n"),

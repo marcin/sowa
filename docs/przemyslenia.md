@@ -607,6 +607,21 @@ Koszty:
 - Przeniesienie funkcji do innego katalogu zmienia jej nazwę w całym programie, a `sowa review` pokazuje je jako usuniętą i nową funkcję.
 - Każdy katalog widzi każdy inny. Nie da się zapisać, że `catalog` nie może używać `sales`.
 
+## Testy w `tests/` i test całego programu (2026-12-30)
+
+Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie: człowiek ma zatwierdzać specyfikację, a przewija przypadki brzegowe. Testy z `impl/` nie wystarczą, bo agent może je dowolnie zmieniać. Stąd trzecie miejsce: człowiek go nie czyta, ale testu nie da się po cichu osłabić ([zalozenia.md](zalozenia.md#testy-w-tests)). Odrzucone:
+
+- **Wszystkie testy w `.md`:** dobre dla przykładu, który udowadnia decyzję. Czterdzieści przypadków brzegowych zasypałoby dokumentację tak samo jak `src/`.
+- **Plik testów obok specyfikacji (`src/sales/orders_test.sowa`, jak w Go):** `src/` przestaje być tym, co człowiek czyta w całości, a CODEOWNERS wymagałby zgody na każdy nowy test.
+- **Zgoda na każdą zmianę w `tests/`:** agent po zatwierdzeniu nie mógłby dopisać testu do naprawionego błędu. Projekt, który tego chce, dopisuje `tests/` do CODEOWNERS.
+- **Wejście i wyjście programu w plikach `.in` i `.out`:** żeby zrozumieć jeden test, trzeba otworzyć trzy pliki.
+- **Wejście tylko w `[resources.test]`:** jedno na cały projekt, więc nie da się sprawdzić dobrej i złej odpowiedzi.
+- **`terminal.type("Marta")`, a potem `terminal.printed()`:** ukryty stan terminala, a z testu nie widać, kiedy program się zaczął i skończył. `run_main` dostaje wejście i oddaje wynik jak każda funkcja.
+- **Własna funkcja `run_main` w programie:** zasłaniałaby wbudowaną, więc kod z `impl/` mógłby podmienić wynik testów. To błąd kompilacji.
+- **`test` w `src/`:** scenariusz opisuje kilka funkcji naraz, więc specyfikacja znowu by puchła. To, co człowiek ma przeczytać, może stać w bloku `sowa` w `.md`, obok opisu.
+
+Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenariusze.sowa](../examples/invoices/tests/scenariusze.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
+
 ## Otwarte pytania
 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?

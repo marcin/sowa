@@ -19,9 +19,10 @@ Zasady przy zmianach:
 - Dokumentacja jest po polsku.
 
 W projektach w Sowie (np. examples/invoices):
-- Pracuj w jednym PR: zmieniaj `src/`, `impl/` i `docs/`, aż testy przejdą. Człowiek zatwierdza PR raz, gdy całość działa.
-- Po zatwierdzeniu PR zmieniaj już tylko `impl/`. Zmiana w `src/`, `docs/`, `sowa.toml` albo `docs.lock` unieważnia zatwierdzenie (`sowa check --ci`).
-- Nie osłabiaj warunków w typach i w wynikach i nie zmieniaj ani nie usuwaj `example` i `property` w `src/`, żeby przeszły testy. Popraw kod. Własne testy dopisuj w `impl/`.
+- Pracuj w jednym PR: zmieniaj `src/`, `impl/`, `tests/` i `docs/`, aż testy przejdą. Człowiek zatwierdza PR raz, gdy całość działa.
+- Po zatwierdzeniu PR zmieniaj już tylko `impl/` i dopisuj testy w `tests/`. Zmieniony albo usunięty test z `tests/`, a także zmiana w `src/`, `docs/`, `sowa.toml` albo `docs.lock` unieważnia zatwierdzenie (`sowa check --ci`).
+- Nie osłabiaj warunków w typach i w wynikach i nie zmieniaj ani nie usuwaj `example` i `property` w `src/`, żeby przeszły testy. To samo dotyczy testów, które już są w `tests/`. Popraw kod.
+- W `src/` trzymaj 1–3 przykłady, które tłumaczą funkcję. Przypadki brzegowe, naprawione błędy, scenariusze (`test`) i testy całego programu (`run_main`) dopisuj w `tests/`, a robocze testy, także funkcji prywatnych, w `impl/`.
 - Gdy osłabienie specyfikacji jest naprawdę potrzebne, napisz w opisie PR dlaczego. `sowa review` i tak pokaże je na górze.
 - Nie edytuj `docs.lock` i nie uruchamiaj `sowa review --approve`. Zatwierdza człowiek.
 - Nie zmieniaj `[resources]` ani `[limits]` w `sowa.toml`. Jeśli uważasz, że trzeba, zaproponuj zmianę człowiekowi.

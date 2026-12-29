@@ -1,0 +1,18 @@
+fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
+  example sell("kubek", 8) == "Kubek, 25.00 zł x 8 = 200.00 zł, zostało: 0"
+
+test Klient kupuje dwa kubki
+  r = run_main(input: "kubek\n2\n")
+  r.output == "Kod produktu (kubek, koszulka, plakat): Liczba sztuk: Kubek, 25.00 zł x 2 = 50.00 zł, zostało: 6\n"
+  r.errors == ""
+
+test Program mówi, ile zostało, gdy sztuk jest za mało
+  run_main(input: "kubek\n9\n").errors == "w magazynie zostało: 8\n"
+
+test Program odrzuca złą liczbę sztuk
+  run_main(input: "kubek\ndwa\n").errors == "to nie jest liczba\n"
+  run_main(input: "kubek\n0\n").errors == "liczba sztuk to od 1 do 1000\n"
+  run_main(input: "kubek\n1001\n").errors == "liczba sztuk to od 1 do 1000\n"
+
+test Program nie zna produktu
+  run_main(input: "rower\n1\n").errors == "nie ma takiego produktu\n"

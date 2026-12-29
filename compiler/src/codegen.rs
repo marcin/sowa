@@ -7,6 +7,7 @@
 // to błąd kompilacji.
 
 use crate::ast::*;
+use crate::cases::cases;
 use crate::env::*;
 use crate::project::Project;
 use std::collections::HashSet;
@@ -74,6 +75,8 @@ struct Cx {
     sync: bool,
     tmp: usize,
     file: String,
+    // Kroki testu: tylko tu działa run_main.
+    test: bool,
 }
 
 pub struct Gen<'a> {
@@ -113,6 +116,7 @@ impl Cx {
             sync: false,
             tmp: 0,
             file: file.to_string(),
+            test: false,
         }
     }
     fn has(&self, n: &str) -> bool {
@@ -293,91 +297,38 @@ impl<'a> Gen<'a> {
         out
     }
 
-    // Testy: przykłady, property i bloki sowa z dokumentacji.
+    // Testy: przykłady, property, bloki `test` i bloki sowa z dokumentacji.
     pub fn tests(&mut self, project: &Project, test_res: &[String]) -> String {
-        let env = self.env;
         let mut out = String::from("const $TESTS = [];\n");
-        for (name, info) in &env.fns {
-            for (d, f) in [info.spec, info.imp].into_iter().flatten() {
-                for ex in &d.examples {
-                    let src = if ex.multiline {
-                        format!("przykład {}", name)
-                    } else {
-                        format!("{}", ex_src(&ex.stmts))
-                    };
-                    let mut cx = Cx::new(&f.path, Ret::Plain);
-                    let body = self.test_body(&ex.stmts, &mut cx, test_res);
-                    writeln!(
-                        out,
-                        "$TESTS.push({{kind: \"example\", fn: {}, file: {}, line: {}, src: {}, run: async ($R) => {{\n{}}}}});",
-                        js_str(name),
-                        js_str(&f.path),
-                        ex.line,
-                        js_str(&src),
-                        body
-                    )
-                    .unwrap();
-                }
-                for pr in &d.properties {
-                    let mut cx = Cx::new(&f.path, Ret::Plain);
-                    let mut gens = vec![];
-                    // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
-                    let mut names: Vec<String> = vec![];
-                    for p in &d.params {
-                        if is_cap(&p.ty) {
-                            continue;
-                        }
-                        let t = self.ty(&p.ty, &mut cx);
-                        let seen: String = names.iter().map(|n| format!("const {} = $p[{}]; ", v(n), js_str(n))).collect();
-                        gens.push(format!("[{}, ($p) => {{ {}return {}; }}]", js_str(&p.name), seen, t));
-                        cx.declare(&p.name);
-                        names.push(p.name.clone());
-                    }
-                    let stmts = vec![Stmt::Expr {
-                        expr: pr.expr.clone(),
-                        line: pr.line,
-                    }];
-                    let body = self.test_body(&stmts, &mut cx, test_res);
-                    writeln!(
-                        out,
-                        "$TESTS.push({{kind: \"property\", fn: {}, file: {}, line: {}, src: {}, gens: [{}], run: async ($R, $p) => {{\n{}{}}}}});",
-                        js_str(name),
-                        js_str(&f.path),
-                        pr.line,
-                        js_str(&pr.expr.to_string()),
-                        gens.join(", "),
-                        d.params
-                            .iter()
-                            .filter(|p| !is_cap(&p.ty))
-                            .map(|p| format!("  const {} = $p[{}];\n", v(&p.name), js_str(&p.name)))
-                            .collect::<String>(),
-                        body
-                    )
-                    .unwrap();
-                }
+        for c in cases(self.env, project) {
+            let mut cx = Cx::new(&c.file, Ret::Plain);
+            cx.test = c.kind != "property";
+            let mut gens = vec![];
+            // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
+            let mut seen = String::new();
+            for p in &c.params {
+                let t = self.ty(&p.ty, &mut cx);
+                gens.push(format!("[{}, ($p) => {{ {}return {}; }}]", js_str(&p.name), seen, t));
+                cx.declare(&p.name);
+                let _ = write!(seen, "const {} = $p[{}]; ", v(&p.name), js_str(&p.name));
             }
+            let body = self.test_body(c.stmts, &mut cx, test_res);
+            writeln!(
+                out,
+                "$TESTS.push({{kind: {}, fn: {}, file: {}, line: {}, src: {}, gens: [{}], run: async ($R, $p) => {{\n  {}\n{}}}}});",
+                js_str(c.kind),
+                js_str(&c.fname),
+                js_str(&c.file),
+                c.line,
+                js_str(&c.src),
+                gens.join(", "),
+                seen,
+                body
+            )
+            .unwrap();
         }
-        for md in &project.docs {
-            let path = format!("{}/{}", project.docs_dir, md.rel);
-            for ((line, _), stmts) in md.blocks.iter().zip(&md.stmts) {
-                match stmts {
-                    Ok(stmts) => {
-                        let mut cx = Cx::new(&path, Ret::Plain);
-                        let body = self.test_body(stmts, &mut cx, test_res);
-                        writeln!(
-                            out,
-                            "$TESTS.push({{kind: \"doc\", fn: null, file: {}, line: {}, src: {}, run: async ($R) => {{\n{}}}}});",
-                            js_str(&path),
-                            line,
-                            js_str("blok sowa"),
-                            body
-                        )
-                        .unwrap();
-                    }
-                    Err(d) => self.diags.push(d.clone()),
-                }
-            }
-        }
+        let bad = project.docs.iter().flat_map(|m| &m.stmts).filter_map(|s| s.as_ref().err());
+        self.diags.extend(bad.cloned());
         out
     }
 
@@ -760,6 +711,23 @@ impl<'a> Gen<'a> {
         }
     }
 
+    // Ten backend nie uruchamia programu w teście, ale to on zgłasza błędy w krokach testów.
+    fn run_main(&mut self, args: &[Arg], line: usize, cx: &mut Cx) {
+        for (i, a) in args.iter().enumerate() {
+            self.expr(&a.value, cx);
+            let known = a.name.as_deref().is_some_and(|n| RUN_MAIN_ARGS.iter().any(|(k, _)| *k == n));
+            if !known || args[..i].iter().any(|b| b.name == a.name) {
+                self.err(cx, line, "run_main bierze najwyżej args i input, z nazwami: run_main(args: [\"plik.txt\"], input: \"Marta\\n\")");
+                break;
+            }
+        }
+        if cx.test {
+            self.not_in_bun(cx, line, RUN_MAIN);
+        } else {
+            self.err(cx, line, "run_main uruchamia program tylko w testach: w example, w bloku `test` i w bloku sowa w docs/");
+        }
+    }
+
     fn call(&mut self, name: &str, args: &[Arg], line: usize, cx: &mut Cx) -> String {
         let env = self.env;
         if let Some(info) = env.fns.get(name) {
@@ -811,6 +779,10 @@ impl<'a> Gen<'a> {
             let f = if env.record_fields(name).is_some() { "$mk" } else { "$mkv" };
             return format!("{}({}, {{{}}})", f, js_str(name), fs.join(", "));
         }
+        if name == RUN_MAIN {
+            self.run_main(args, line, cx);
+            return "undefined".into();
+        }
         if let Some((_, is_async)) = builtin_fn(name) {
             if NOT_IN_BUN.contains(&name) {
                 self.not_in_bun(cx, line, name);
@@ -840,13 +812,6 @@ impl<'a> Gen<'a> {
 
 pub fn is_cap(t: &TypeExpr) -> bool {
     matches!(t, TypeExpr::Name { name, .. } if CAPS.contains(&name.as_str()))
-}
-
-fn ex_src(stmts: &[Stmt]) -> String {
-    match stmts.first() {
-        Some(Stmt::Expr { expr, .. }) => expr.to_string(),
-        _ => String::new(),
-    }
 }
 
 // Podpowiedzi dla generatora w property: z warunku typu, bez rozwiązywania go.

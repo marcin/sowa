@@ -17,6 +17,7 @@
 
 use crate::ast::*;
 use crate::env::*;
+use crate::cases::{Case, cases};
 use crate::codegen_rs::Mutant;
 use crate::moves::{
     Live, Moves, args_order, assigned, block_names, call_order, expr_names, key, right_first, taken_any, taken_in, takes,
@@ -2267,6 +2268,15 @@ impl<'a> Vm<'a> {
             let g = if rec { rt::mk } else { rt::mkv };
             return dynv(Box::new(move |f| Ok(g(n, names.iter().copied().zip(items.eval(f)?).collect())?)));
         }
+        if name == RUN_MAIN {
+            let (items, _) = self.items(&items, cx);
+            let at = RUN_MAIN_ARGS.map(|(n, _)| args.iter().position(|a| a.name.as_deref() == Some(n)));
+            return dynv(Box::new(move |f| {
+                let xs = items.eval(f)?;
+                let get = |i: usize, none: V| at[i].map_or(none, |k| xs[k].clone());
+                Ok(rt::b_run_main(get(0, rt::list(vec![])), get(1, rt::s("")))?)
+            }));
+        }
         let Some((arity, _)) = builtin_fn(name) else { return konst(Kt::Dyn, V::Unit) };
         self.builtin(name, arity, &items, cx)
     }
@@ -2927,42 +2937,13 @@ impl<'a> Vm<'a> {
         out
     }
 
-    fn tests(&mut self, project: &Project, res: &[String]) -> Vec<Test> {
-        let env = self.env;
+    fn tests(&mut self, cases: &[Case], res: &[String]) -> Vec<Test> {
         let mut out = vec![];
-        for (name, info) in &env.fns {
-            let fname = self.intern(name);
-            for (d, f) in [info.spec, info.imp].into_iter().flatten() {
-                let file = self.intern(&f.path);
-                for ex in &d.examples {
-                    let src = match ex.stmts.first() {
-                        _ if ex.multiline => format!("przykład {}", name),
-                        Some(Stmt::Expr { expr, .. }) => expr.to_string(),
-                        _ => String::new(),
-                    };
-                    let src = self.intern(&src);
-                    let run = self.test_body(&ex.stmts, res, &[], file);
-                    out.push(Test { kind: "example", fname, file, line: ex.line, src, gens: None, run });
-                }
-                for pr in &d.properties {
-                    let ps: Vec<&Param> = d.params.iter().filter(|p| !crate::codegen::is_cap(&p.ty)).collect();
-                    let gens = self.gens(&ps, file);
-                    // Analiza przeniesień pamięta adresy wyrażeń, więc drzewo musi zostać w pamięci.
-                    let st: &'static [Stmt] = Box::leak(Box::new([Stmt::Expr { expr: pr.expr.clone(), line: pr.line }]));
-                    let src = self.intern(&pr.expr.to_string());
-                    let run = self.test_body(st, res, &ps, file);
-                    out.push(Test { kind: "property", fname, file, line: pr.line, src, gens: Some(gens), run });
-                }
-            }
-        }
-        for md in &project.docs {
-            let file = self.intern(&format!("{}/{}", project.docs_dir, md.rel));
-            for ((line, _), st) in md.blocks.iter().zip(&md.stmts) {
-                // Błędy parsowania zgłasza już generator JS.
-                let Ok(st) = st else { continue };
-                let run = self.test_body(Vec::leak(st.clone()), res, &[], file);
-                out.push(Test { kind: "doc", fname: "", file, line: *line, src: "blok sowa", gens: None, run });
-            }
+        for c in cases {
+            let file = self.intern(&c.file);
+            let gens = (c.kind == "property").then(|| self.gens(&c.params, file));
+            let run = self.test_body(c.stmts, res, &c.params, file);
+            out.push(Test { kind: c.kind, fname: self.intern(&c.fname), file, line: c.line, src: self.intern(&c.src), gens, run });
         }
         out
     }
@@ -3113,9 +3094,15 @@ fn on_stack(env: &Env, mutant: Option<&Mutant>, go: impl FnOnce(&mut Vm) + Send)
 
 pub fn run_tests(project: &Project, env: &Env, res: &[String], mutant: Option<&Mutant>) -> i32 {
     on_stack(env, mutant, |vm| {
-        let tests = vm.tests(project, res);
+        let cases = cases(env, project);
+        let tests = vm.tests(&cases, res);
         let spec = vm.spec(project, "resources.test", &[]);
-        rt::run_tests(tests, spec);
+        let main = crate::check::runs_main(env, &cases).then(|| {
+            let main = vm.fns["main"];
+            let names: Vec<&'static str> = env.fns["main"].decl().params.iter().map(|p| vm.intern(&p.name)).collect();
+            &*Box::leak(Box::new(move |r: &Res| main.invoke(names.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?))) as rt::Main
+        });
+        rt::run_tests(tests, spec, main);
     })
 }
 

@@ -30,7 +30,7 @@ sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.s
 
 **Praca bez rustc.** `sowa test` i `sowa run` nie kompilują programu do pliku. Kompilator zamienia go w pamięci na domknięcia Rusta (`src/vm.rs`) i od razu wykonuje, na tym samym runtime, który trafia do gotowego programu. Po zmianie w kodzie wynik testów każdego z przykładów jest po ok. 0,01 s. To nie jest kod maszynowy, więc ciężkie obliczenia trwają do ok. 10 razy dłużej niż po `sowa build`. Do nich służy `--release`.
 
-**`--watch`** przy `check`, `test` i `run` powtarza polecenie po każdej zmianie w `sowa.toml`, `src/`, `impl/` albo `docs/`, także w bibliotekach. Od zapisu pliku do wyniku mija ok. 0,04 s. Polecenie działa w osobnym procesie, więc test w pętli bez końca nie blokuje obserwowania, a `sowa run --watch` po zmianie uruchamia serwer od nowa. Zatrzymanie `sowa` (Ctrl+C, `kill`) kończy też program, więc po serwerze nie zostaje zajęty port.
+**`--watch`** przy `check`, `test` i `run` powtarza polecenie po każdej zmianie w `sowa.toml`, `src/`, `impl/`, `tests/` albo `docs/`, także w bibliotekach. Od zapisu pliku do wyniku mija ok. 0,04 s. Polecenie działa w osobnym procesie, więc test w pętli bez końca nie blokuje obserwowania, a `sowa run --watch` po zmianie uruchamia serwer od nowa. Zatrzymanie `sowa` (Ctrl+C, `kill`) kończy też program, więc po serwerze nie zostaje zajęty port.
 
 **Wydanie przez rustc.** `sowa build` i `sowa run --release` kompilują `main` do `.sowa/app_rs`, a `sowa test --release` testy do `.sowa/test_rs`, zawsze z `rustc -O`. Każda funkcja Sowy to osobny plik Rusta w `.sowa/app_rs.d/`, a rustc zapamiętuje wynik dla każdego pliku (`-C incremental`), więc po zmianie jednej funkcji kompiluje od nowa tylko ją i funkcje, w które została wklejona. Runtime jest gotową biblioteką wbudowaną w `sowa`. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, runtime kompiluje się raz w `.sowa/` (ok. 4 s). Na macOS program bez zasobów `Server` i `Files` nie zawiera biblioteki standardowej Rusta: kilka funkcji systemu, których potrzebuje, daje pod tymi samymi nazwami `src/ministd.rs`. Najmniejszy program ma dzięki temu 0,17 MB zamiast 0,45 MB. Wszystko leży w `.sowa/` i po usunięciu tego katalogu budowanie zaczyna się od zera. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Bez zmian w kodzie kompilacja jest pomijana.
 
@@ -143,6 +143,8 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 - Błędy funkcji po `try` mieszczą się w wyniku funkcji, w której stoi `try`. W lambdzie `map`, `filter`, `sort_by` i `group_by` `try` to błąd, bo nie kończy funkcji.
 - Działanie po `or` ma nawias: `(get(m, k) as Int or 0) + 1` albo `… or (0 + 1)`.
 - Kolejność pod sygnaturą: `desc`, `doc`, `why`, `example`, `property`. Pliki i nagłówki z `doc`/`why` istnieją, a `{Symbol}` w `desc` i w `docs/` wskazuje typ albo funkcję.
+- `tests/`: pod `fn` stoją same testy, sygnatura jest taka sama jak w `src/`, a plik leży pod tą samą ścieżką. Nieznana, prywatna albo cudza funkcja, `desc`, ciało i `fn` bez testu to błędy. Kroki bloków `test` i przykładów w `tests/` przechodzą te same sprawdzenia typów co kod.
+- `run_main` działa tylko w `example`, `test` i w bloku `sowa` w `.md`. Każdy zasób `main` musi mieć wpis w `[resources.test]`, a `main` z `Server` nie da się tak uruchomić.
 - Uwagi: `desc` dłuższy niż 3 linie, więcej niż 3 przykłady i property, przykład dłuższy niż 5 linii, opis z `docs.lock` do przejrzenia.
 
 ## Reguły, których nie ma w specyfikacji

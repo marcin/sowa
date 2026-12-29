@@ -1,0 +1,9 @@
+fn greet(name: String) -> String
+  example greet("") == "Witaj, !"
+  example greet("Żaneta Łoś") == "Witaj, Żaneta Łoś!"
+
+// Cały program: to, co ktoś wpisał, i to, co zobaczy na ekranie.
+test Program pyta o imię i wita
+  r = run_main(input: "Marta\n")
+  r.output == "Jak się nazywasz? Witaj, Marta!\n"
+  r.code == 0
