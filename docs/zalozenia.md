@@ -215,7 +215,7 @@ Reguły:
 - **Do zmiennej, listy i słownika z `Float` `Int` wchodzi tylko przez `to_float(n)`.** Pisze się `x = to_float(n)`, `[to_float(n), 0.5]`, `xs + [to_float(n)]` i `put(m, k, to_float(n))`. Inaczej liczba zostałaby `Int` i dzielenie jej przez `Int` ucinałoby ułamek, więc `sowa check` zgłasza błąd. Literał jest od razu `Float`: `[3, 0.5]` to `[3.0, 0.5]`. Lista, która ma trzymać oba typy, mówi to w typie: `List<Num>`, gdzie `type Num = Int | Float`.
 - **Nie ma `NaN` ani nieskończoności.** Dzielenie przez zero i wynik poza zakresem to błąd programu, tak jak przy `Int`.
 - **`to_string` nie używa wykładnika** i daje najkrótszy zapis: `3.0` to `3`, a `0.1 + 0.2` w `Float` to `0.30000000000000004`. Do podanej liczby miejsc zaokrągla `round(x, 2)`, połówki od zera.
-- **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`, więc `n = try parse_int(text)` przekazuje błąd wyżej (zob. [Błędy](#błędy)).
+- **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`, także gdy liczba jest poza zakresem, więc `n = try parse_int(text)` przekazuje błąd wyżej (zob. [Błędy](#błędy)).
 
 ### Słowniki: `Map<K, V>`
 
