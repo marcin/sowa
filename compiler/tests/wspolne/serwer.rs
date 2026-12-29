@@ -13,6 +13,7 @@ pub struct Server {
     pub port: u16,
     pub log: Arc<Mutex<String>>,
     pub err: Arc<Mutex<String>>,
+    readers: Vec<std::thread::JoinHandle<()>>,
 }
 impl Drop for Server {
     fn drop(&mut self) {
@@ -43,15 +44,16 @@ impl Server {
         let mut line = String::new();
         out.read_line(&mut line).unwrap();
         let port = line.trim_end().strip_prefix("Sowa: serwer na http://127.0.0.1:").and_then(|p| p.parse().ok());
-        let keep = |mut from: Box<dyn BufRead + Send>| {
+        let mut readers = vec![];
+        let mut keep = |mut from: Box<dyn BufRead + Send>| {
             let all = Arc::new(Mutex::new(String::new()));
             let to = all.clone();
-            std::thread::spawn(move || {
+            readers.push(std::thread::spawn(move || {
                 let mut line = String::new();
                 while from.read_line(&mut line).is_ok_and(|n| n > 0) {
                     to.lock().unwrap().push_str(&std::mem::take(&mut line));
                 }
-            });
+            }));
             all
         };
         let (log, err) = (keep(Box::new(out)), keep(Box::new(BufReader::new(err))));
@@ -60,7 +62,18 @@ impl Server {
             std::thread::sleep(Duration::from_millis(100));
             panic!("serwer nie działa: {:?} {}", line, err.lock().unwrap());
         };
-        Server { p, port, log, err }
+        Server { p, port, log, err, readers }
+    }
+    // Zatrzymuje program i oddaje cały jego log i stderr. Każdy strumień czyta osobny wątek, więc przed końcem programu
+    // wiersz z jednego może już być, a wcześniejszego z drugiego jeszcze nie.
+    pub fn stop(mut self) -> (String, String) {
+        kill("-TERM", &self.p);
+        self.p.wait().unwrap();
+        for r in self.readers.drain(..) {
+            r.join().unwrap();
+        }
+        let text = |t: &Mutex<String>| t.lock().unwrap().clone();
+        (text(&self.log), text(&self.err))
     }
     pub fn open(&self) -> Client {
         let c = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
