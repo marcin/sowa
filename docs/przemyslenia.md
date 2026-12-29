@@ -254,6 +254,11 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - w bmd zdarzenia całego dokumentu w jednym rekordzie stanu: `sowa run` i `--bun` kopiowały wtedy całą listę przy każdej linii,
   - biblioteka standardowa Rusta w małych programach na macOS: dodaje ok. 300 KB i osobny wątek na duży stos. Zastępuje ją [ministd.rs](../compiler/src/ministd.rs), 480 linii. Na Linuksie i w programach z `Server` albo `Files` zostaje zwykła,
   - szukanie znaku po 16 bajtów także na x86: nie było na czym tego zmierzyć, więc działa tam pętla po jednym bajcie.
+- **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
+  - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
+  - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,
+  - zapisanie strony od nowa w Sowie: zgodność z oryginałem sprawdza się najłatwiej na tym samym pliku HTML,
+  - tabela `WITHOUT ROWID` w SQLite: krótkie zadania dodaje się wtedy o 12% szybciej, ale przy rekordach po 1,5 KB dodawanie jest wolniejsze o ok. 33%, a zmiana o 22%.
 - **`Float` obok `Money` (2026-12-26).** Wcześniej `0.5` miało typ `Money`, więc średnia temperatur liczyła się jak kwota. Teraz liczba z kropką bierze typ z miejsca, a bez niego jest `Float`, bo taki jest w innych językach. `Money` i `Float` łączy się tylko przez `to_money(x, miejsca)` i `to_float(x)`. Odrzucone:
   - `Money` jako typ domyślny z osobnym zapisem dla `Float`: programy bez kwot (pomiary, grafika, statystyka) miałyby na każdym kroku nie ten typ,
   - automatyczna zamiana `Money` na `Float` w działaniach: kwota gubi grosze po cichu, a w sygnaturze tego nie widać,
