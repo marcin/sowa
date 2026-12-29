@@ -2844,7 +2844,8 @@ pub fn b_parse_money(x: V) -> R {
     if !ok {
         return Ok(vsing("NotANumber"));
     }
-    dec(&t)
+    // Zapis jest już sprawdzony, więc błąd to tylko kwota poza zakresem.
+    Ok(dec(&t).unwrap_or_else(|_| vsing("NotANumber")))
 }
 pub fn b_to_string(x: V) -> R {
     Ok(s(&disp(&x)))

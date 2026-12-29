@@ -670,6 +670,8 @@ const $b = {
   parse_money: (s) => {
     const t = s.trim().replace(",", ".");
     if (!/^-?\d+(\.\d+)?$/.test(t)) return $V.NotANumber;
+    // Ten sam zakres co w Ruście: i128 z 20 miejscami po przecinku.
+    if (BigInt(t.replace(/^-|\..*/g, "")) >= 1701411834604692317n) return $V.NotANumber;
     return $dec(t);
   },
   to_string: (x) => $disp(x),
