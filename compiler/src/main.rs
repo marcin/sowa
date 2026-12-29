@@ -47,7 +47,8 @@ polecenia:
   run [--fake ZASÓB] [KATALOG] [-- ARGUMENTY]
                         sprawdza i uruchamia program; --fake podmienia zasób na ten z [resources.test],
                         a wszystko po -- dostaje program (terminal.args())
-  test                  uruchamia przykłady i property, testy z tests/ i bloki sowa z docs/
+  test                  uruchamia przykłady i property, testy z tests/ i bloki sowa z docs/, a warunki
+                        wyniku sprawdza na losowych danych
   test --mutate         po testach sprawdza, czy wykrywają drobne zmiany w kodzie z impl/
                         (+ na -, < na <=, n na n+1 itd.) i pokazuje zmiany, których nie wykrywają
   ask                   pyta o to, czego nie rozstrzyga specyfikacja: podaje proste dane, wynik, którego

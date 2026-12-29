@@ -1,0 +1,4 @@
+// Nazwa z katalogu stoi w raporcie z przedrostkiem.
+fn total(price: Money(α >= 0), n: Int(α > 0)) -> Money(α >= price)
+
+fn left(stock: Int(α >= 0), n: Int(α > 0)) -> Int(α >= 0)

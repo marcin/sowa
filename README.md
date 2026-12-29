@@ -66,7 +66,7 @@ fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
 ```
 
 - **`α` to sprawdzana wartość.** `Percent` nigdy nie będzie spoza zakresu 0–100, a cena po rabacie nie będzie wyższa niż przed nim.
-- **`example` i `property` to testy.** `property` ma zachodzić dla każdej ceny, więc Sowa sprawdza ją na 100 losowych.
+- **`example` i `property` to testy.** `property` ma zachodzić dla każdej ceny, więc Sowa sprawdza ją na 100 losowych. Tak samo sprawdza warunek `α <= price` w wyniku `apply_discount`.
 - **`Sent | MailError`** mówi, że wysyłka może się nie udać. `try` przekazuje błąd wyżej.
 - **`mail: Mailer` to uprawnienie.** `apply_discount` go nie ma, więc nie wyśle e-maila.
 
@@ -147,7 +147,7 @@ Porównanie objęło popularne języki i kilkadziesiąt projektów języków dla
 2. **Zatwierdzasz raz, działającą całość.** Nie czytasz pomysłu, który za godzinę się zmieni. Agent buduje, aż testy przejdą, a ty zatwierdzasz wersję końcową. Po zatwierdzeniu `sowa check --ci` pilnuje, że specyfikacja już się nie zmieni, a poprawki w `impl/` nie wymagają ponownej zgody. [Zatwierdzanie](docs/zatwierdzanie.md)
 3. **Lista decyzji zamiast diffu.** Nowe uprawnienie, luźniejszy warunek w typie, usunięty test: `sowa review` wyciąga je z całej zmiany i ustawia na górze. Czy warunek jest luźniejszy, rozstrzyga solver i pokazuje kontrprzykład („dopuszcza 101”). Zwykły diff pokazuje to tak samo jak zmianę nazwy zmiennej.
 4. **Uprawnienia jako zwykłe parametry.** `mail: Mailer` w sygnaturze znaczy „ten jeden serwer z `sowa.toml`”, a funkcja bez takich parametrów jest czysta. Nie trzeba osobnej konfiguracji architektury: z sygnatur w `src/` widać, który moduł może wysyłać, a który tylko liczy. Deno ma listę dozwolonych hostów, ale dla całego programu i dopiero w runtime. Języki z object capabilities (E, Pony, Austral) znają ten pomysł. Sowa łączy go z zatwierdzaniem: nowe uprawnienie zawsze jest na górze listy.
-5. **Testy, których agent nie osłabi.** `example`, `property` i warunki wyniku (`-> Money(α <= total)`) w `src/` są częścią specyfikacji, więc agent nie poprawi testu, żeby przeszedł. Dane do `property` generują się z typów. Testy mutacyjne (`--mutate`) pokazują, ile drobnych zmian w kodzie testy wykrywają, a których nie. `sowa ask` zamienia te niewykryte na [pytania do człowieka](docs/zatwierdzanie.md#sowa-ask-pytania-o-luki) z gotowym `example`.
+5. **Testy, których agent nie osłabi.** `example`, `property` i warunki wyniku (`-> Money(α <= total)`) w `src/` są częścią specyfikacji, więc agent nie poprawi testu, żeby przeszedł. Dane do `property` i do warunków wyniku generują się z typów. Testy mutacyjne (`--mutate`) pokazują, ile drobnych zmian w kodzie testy wykrywają, a których nie. `sowa ask` zamienia te niewykryte na [pytania do człowieka](docs/zatwierdzanie.md#sowa-ask-pytania-o-luki) z gotowym `example`.
 6. **Opisy, które nie zestarzeją się po cichu.** Doctesty (Rust, Elixir) sprawdzają kod w dokumentacji, ale nie tekst. Gdy zmieni się sygnatura, `docs.lock` wskaże akapity, które trzeba przejrzeć. Odnośniki z kodu do `.md` i `{Symbol}` w `.md` sprawdza kompilator.
 7. **Proces, którego nie da się obejść po cichu.** `sowa check` sprawdza też sam proces: czy CODEOWNERS obejmuje `src/`, `docs/`, `sowa.toml` i `docs.lock`. Bez tego wszystkie powyższe zabezpieczenia byłyby tylko umową.
 

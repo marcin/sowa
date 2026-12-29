@@ -84,7 +84,7 @@ fn whole_program() {
     assert!(out.text().contains("3 pliki .sowa"), "{}", out.text());
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
-    assert!(fast.text().contains("przykłady: 3, property: 1 (po 100 przypadków), bloki sowa w docs/: 0, testy: 2"), "{}", fast.text());
+    assert!(fast.text().contains("przykłady: 3, property: 1 (po 100 przypadków), warunki wyniku: 0 (po 100 przypadków), bloki sowa w docs/: 0, testy: 2"), "{}", fast.text());
     same("testy", &fast, &sowa(&dir, &["test", "--release"], b""));
 }
 
@@ -155,7 +155,7 @@ fn server_and_library() {
         )
     };
     let out = sowa(&lib("fn twice(n: Int) -> Int\n  example twice(0) == 0\n\ntest Dwa razy\n  twice(twice(1)) == 4\n"), &["test"], b"");
-    assert!(out.text().contains("przykłady: 2, property: 0 (po 100 przypadków), bloki sowa w docs/: 0, testy: 1"), "{}{}", out.text(), out.stderr);
+    assert!(out.text().contains("przykłady: 2, property: 0 (po 100 przypadków), warunki wyniku: 0 (po 100 przypadków), bloki sowa w docs/: 0, testy: 1"), "{}{}", out.text(), out.stderr);
     let out = sowa(&lib("test A\n  run_main().code == 0\n"), &["check"], b"");
     assert!(out.stderr.contains("run_main uruchamia funkcję main, a ten projekt jej nie ma"), "{}", out.stderr);
 }
