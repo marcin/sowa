@@ -1459,3 +1459,34 @@ fn b(files: Files) -> FileError
 "#,
     );
 }
+
+// Limit długości przykładu liczy linie od słowa example do ostatniej linii bloku, bez tego, co jest dalej.
+#[test]
+fn dlugosc_przykladu_bez_linii_po_nim() {
+    let warnings = |name: &str, body: usize, after: &str| {
+        let mut src = "fn main(terminal: Terminal)\n\nfn f(a: Int) -> Int\n  example\n".to_string();
+        for n in 1..body {
+            src += &format!("    x{n} = f({n})\n");
+        }
+        src += &format!("    f(1) == 1\n{after}");
+        let mut code = "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn f(a: Int) -> Int\n  return a\n".to_string();
+        if after.contains("fn g") {
+            code += "\nfn g(a: Int) -> Int\n  return a\n";
+        }
+        let dir = files(
+            &format!("dlugosc-{name}"),
+            &[("sowa.toml", "[project]\nname = \"p\"\n"), ("docs/README.md", "# p\n"), ("src/main.sowa", &src), ("impl/main.sowa", &code)],
+        );
+        let out = sowa(&dir, &["check"], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        std::fs::remove_dir_all(dir).unwrap();
+        format!("{}{}", out.text(), out.stderr)
+    };
+    let next = "fn g(a: Int) -> Int\n";
+    for (i, after) in ["", "\n\n", next, &format!("\n{next}"), &format!("\n\n// Komentarz.\n{next}")].into_iter().enumerate() {
+        let five = warnings(&format!("5-{i}"), 4, after);
+        assert!(!five.contains("dłuższe scenariusze"), "{after:?}: {five}");
+        let six = warnings(&format!("6-{i}"), 5, after);
+        assert!(six.contains("przykład ma 6 linii"), "{after:?}: {six}");
+    }
+}
