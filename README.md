@@ -4,34 +4,82 @@ Szkic języka programowania na erę AI: **kod pisze agent, człowiek (lub bardzi
 
 Agent w godzinę napisze 800 linii kodu. Nikt ich uczciwie nie przeczyta, więc review kończy się na „wygląda OK”. Sowa odwraca ten układ: człowiek czyta i zatwierdza krótką specyfikację, a kod, którego nie czyta, nie może wyjść poza to, co zatwierdził. Pilnuje tego kompilator, a nie dobra wola agenta.
 
-## Jak to wygląda
+## Jak wygląda kod
 
-Moduł ma dwa pliki. W `src/` jest specyfikacja, którą zatwierdza człowiek:
+Najprostszy program ma dwa pliki. W `src/` jest specyfikacja, którą zatwierdza człowiek: co funkcja robi, jaki ma typ i przykład, który jest testem.
 
 ```
-// src/sending.sowa
-fn send_invoice(invoice: Invoice, mail: Mailer) -> Sent | SendError
-  doc uzytkownik/faktury.md#wysyłka-e-mailem
-  why decyzje/003-wysylka-osobno.md
+// src/main.sowa
+fn greet(name: String) -> String
+  desc Powitanie osoby o podanym imieniu.
+  example greet("Marta") == "Witaj, Marta!"
+
+fn main(terminal: Terminal)
+  desc Pyta o imię i wypisuje powitanie.
 ```
 
 W `impl/` jest kod, który pisze agent i którego człowiek nie musi czytać:
 
 ```
-// impl/sending.sowa
-fn send_invoice(invoice: Invoice, mail: Mailer) -> Sent | SendError
-  body = mail_body(invoice)
-  return try mail.send(invoice.buyer.email, subject(invoice), body)
+// impl/main.sowa
+fn greet(name: String) -> String
+  return "Witaj, " + name + "!"
+
+fn main(terminal: Terminal)
+  terminal.write("Jak się nazywasz? ")
+  name = terminal.read_line()
+  terminal.write(greet(name) + "\n")
 ```
 
-`mail: Mailer` to uprawnienie: bez tego parametru funkcja nie ma czym wysłać e-maila. Uprawnienia nie da się utworzyć w kodzie, więc jedyny `Mailer` w programie to serwer zatwierdzony w `sowa.toml`:
+```
+$ sowa run examples/hello
+Jak się nazywasz? Marta
+Witaj, Marta!
+```
+
+Cały program jest w [examples/hello/](examples/hello/).
+
+### Większy przykład: oferta z rabatem
+
+```
+// src/offer.sowa – to czyta człowiek
+type Price   = Money(α > 0)
+type Percent = Int(α >= 0 && α <= 100)
+type Email   = String(valid_email(α))
+
+fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
+  desc Cena po rabacie. Nigdy wyższa niż przed rabatem.
+  example  apply_discount(200, 25) == 150
+  property apply_discount(price, 0) == price
+
+fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
+  desc Wysyła ofertę e-mailem.
+```
+
+```
+// impl/offer.sowa – to pisze agent
+fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
+  return price - price * pct / 100
+
+fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
+  return try mail.send(to, "Oferta", html"<p>Cena: {price} zł</p>")
+```
+
+- **`α` to sprawdzana wartość.** `Percent` nigdy nie będzie spoza zakresu 0–100, a cena po rabacie nie będzie wyższa niż przed nim.
+- **`example` i `property` to testy.** `property` ma zachodzić dla każdej ceny, więc Sowa sprawdza ją na 100 losowych.
+- **`Sent | MailError`** mówi, że wysyłka może się nie udać. `try` przekazuje błąd wyżej.
+- **`mail: Mailer` to uprawnienie.** `apply_discount` go nie ma, więc nie wyśle e-maila.
+
+Uprawnienia nie da się utworzyć w kodzie. Jedyny `Mailer` w programie to serwer zatwierdzony w `sowa.toml`:
 
 ```toml
 [resources]
-mail = { type = "Mailer", server = "smtp.firma.pl:587" }
+mail = { type = "Mailer", server = "smtp.firma.pl:587", from = "oferty@firma.pl" }
 ```
 
-Jeśli agent w `impl/` spróbuje wysłać fakturę gdzie indziej, zapisać coś do bazy albo zwrócić nowy rodzaj błędu, kod się nie skompiluje. Żeby to zrobić, musi zmienić `src/`, a tego nie da się scalić bez zgody człowieka.
+## Jak działa zatwierdzanie
+
+Jeśli agent w `impl/` spróbuje wysłać ofertę innym serwerem, zapisać coś do bazy albo zwrócić nowy rodzaj błędu, kod się nie skompiluje. Żeby to zrobić, musi zmienić `src/`, a tego nie da się scalić bez zgody człowieka.
 
 Agent pracuje swobodnie, aż całość działa. Wtedy zamiast diffu 800 linii człowiek dostaje listę decyzji, od najbardziej ryzykownej:
 
@@ -49,6 +97,35 @@ Kod (impl/): 3 pliki, 120 linii, nie wymaga przeglądu.
 ```
 
 Człowiek zatwierdza raz. Potem agent może jeszcze poprawiać `impl/`, ale każda zmiana w `src/` wymaga ponownego zatwierdzenia i pilnuje tego CI.
+
+## Sowa i Blood
+
+[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Blood dużo szybciej przetwarza duże pliki.**
+
+| | Sowa | Blood |
+|---|---|---|
+| **Praca nad kodem, po małej zmianie** | | |
+| testy konwertera Markdowna | **0,03 s** | 0,76 s |
+| gotowy program: konwerter Markdowna | **0,42 s** | 0,60 s |
+| gotowy program: serwer zadań | **0,20 s** | 1,6 s |
+| **Serwer z bazą SQLite, zapytania na sekundę** | | |
+| lista 3 zadań w JSON-ie | **158 700** | 78 200 |
+| dodanie zadania | **74 700** | 17 800 |
+| dodanie zadania, gdy oba tak samo zapisują na dysk | **74 700** | 53 500 |
+| **Pliki** | | |
+| Markdown na HTML, 10 KB | 1,9 ms | **1,8 ms** |
+| Markdown na HTML, 1,9 MB | 21 ms | **8 ms** |
+| statystyki z CSV, 54 MB | 250 ms | **31 ms** |
+| pamięć przy tym pliku CSV | ok. 300 MB | **3 MB** |
+
+Pełne porównania mówią też, co kopie robią inaczej niż oryginały, skąd biorą się różnice i jak powtórzyć pomiar:
+
+- [bmd](examples/bmd/docs/porownanie.md): Markdown na HTML. Wynik identyczny bajt w bajt, a na dużych plikach Blood jest 2,5–4,5 raza szybszy.
+- [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Na małych plikach czasy są podobne, a na dużych Blood jest co najmniej 5 razy szybszy, bo czyta plik kawałkami, a Sowa wczytuje całość.
+- [todobackend](examples/todobackend/docs/porownanie.md): serwer z SQLite, REST API i HTMX. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys.
+- [kompilacja.md](docs/kompilacja.md#pętla-zmiana--test): sześć małych programów i czas od zmiany do wyniku testu, także na tle Rusta.
+
+Pomiary są z 27–29 grudnia 2026, z Apple M3 Ultra i wersji Blooda 0.0.23–0.0.26.
 
 ## Czego nie ma w innych językach
 
@@ -86,9 +163,9 @@ Z samej sygnatury widać, że funkcja łączy się z bankiem, zapisuje do bazy i
 - [examples/weather-from-files/](examples/weather-from-files/): mały program z wiersza poleceń: argumenty, plik czytany wiersz po wierszu, słownik i `Float`.
 - [examples/fakturownia_web/](examples/fakturownia_web/): aplikacja webowa napisana tak, jakby pisał ją agent: wystawienie, zapis w bazie, wysyłka do KSeF. W [PR.md](examples/fakturownia_web/PR.md) jest wynik `sowa review`, z którego człowiek ją zatwierdza.
 - [examples/ttfx_decrypt/](examples/ttfx_decrypt/): efekt `decrypt` z [ttfx](https://github.com/omacom/ttfx) przepisany na Sowę. Wyjście jest identyczne z ttfx bajt w bajt, a przykład służy do pomiaru szybkości (niżej). [examples/ttfx_decrypt_fast/](examples/ttfx_decrypt_fast/) to ten sam efekt z inną pętlą animacji: w każdej klatce przelicza tylko zmienione wiersze. W Ruście jest ok. 1,3–1,6 raza szybszy od ttfx.
-- [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do porównania czasów z Bloodem (niżej).
+- [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do [porównania z Bloodem](#sowa-i-blood).
 - [examples/bcsv/](examples/bcsv/): program do plików CSV: liczenie, wybór kolumn, filtr i statystyki. Kopia pięciu poleceń `bcsv` z Blooda, z tym samym wynikiem i tymi samymi komunikatami błędów. Na dużych plikach jest wolniejsza od oryginału, a [porownanie.md](examples/bcsv/docs/porownanie.md) mówi, ile i dlaczego.
-- [examples/todobackend/](examples/todobackend/): serwer zadań z bazą SQLite: REST API, strona i HTMX, kopia programu `todobackend` z Blooda. Pokazuje JSON w obie strony, pliki strony i porównanie szybkości serwera (niżej).
+- [examples/todobackend/](examples/todobackend/): serwer zadań z bazą SQLite: REST API, strona i HTMX, kopia programu `todobackend` z Blooda. Pokazuje JSON w obie strony, pliki strony i [porównanie szybkości serwera](#sowa-i-blood).
 - [docs/specyfikacja.md](docs/specyfikacja.md): specyfikacja i kod osobno, izolacja, uprawnienia, co blokuje które zagrożenie.
 - [docs/zatwierdzanie.md](docs/zatwierdzanie.md): zatwierdzenie na końcu, `sowa review`, `docs.lock`, CODEOWNERS i kiedy to nie wystarcza.
 - [docs/zalozenia.md](docs/zalozenia.md): zasady i ustalona składnia.
@@ -117,32 +194,7 @@ Na wejściu 4 razy większym Sowa → Rust jest ok. 12% wolniejsza od ttfx. Szcz
 
 [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/) daje to samo wyjście, ale w każdej klatce przelicza tylko wiersze w trakcie sceny, a tekst składa tylko ze zmienionych wierszy. W Ruście liczy 60 wierszy w 41 ms zamiast 55 ms (ttfx), a 180 wierszy w 130 ms zamiast 213 ms, czyli ok. 1,3–1,6 raza szybciej. W Bunie jest wolniejszy od pierwszej wersji. Szczegóły są w [porownanie.md](examples/ttfx_decrypt_fast/docs/porownanie.md).
 
-[examples/bmd](examples/bmd/) porównuje Sowę z Bloodem, językiem nastawionym na szybkie budowanie. Oba programy zamieniają Markdown na ten sam HTML i mają te same 281 testów (w Sowie dochodzą 83 przykłady ze specyfikacji):
-
-| | Sowa | Blood |
-|---|---|---|
-| testy po zmianie w kodzie | **0,03 s** | 0,76 s |
-| gotowy program po zmianie w kodzie | **0,42 s** | 0,60 s |
-| gotowy program od zera | **0,91 s** | 1,76 s |
-| rozmiar programu | **516 KB** | 682 KB |
-| działanie: README, 10 KB | 3,7 ms | **3,4 ms** |
-| działanie: plik 1,9 MB | 36 ms | **22 ms** |
-
-Sowa szybciej sprawdza, testuje i buduje. Ten program działa szybciej w Bloodzie: na małym pliku prawie tak samo, na dużym ok. 1,6 raza. W sześciu małych programach z [kompilacja.md](docs/kompilacja.md#pętla-zmiana--test) szybsza jest Sowa w pięciu, a Blood w rekurencji. Szczegóły są w [porownanie.md](examples/bmd/docs/porownanie.md).
-
-[examples/todobackend](examples/todobackend/) porównuje serwery z bazą SQLite. Oba mają te same adresy i przechodzą 16 publicznych testów Todo-Backend. W ostatnich czterech wierszach są zapytania na sekundę przy 8 połączeniach:
-
-| | Sowa | Blood |
-|---|---|---|
-| testy po zmianie w kodzie (w Bloodzie sprawdzają więcej) | **0,007 s** | 4,9 s |
-| gotowy program po zmianie w kodzie | **0,20 s** | 1,6 s |
-| rozmiar programu | **0,9 MB** | 5,0 MB |
-| lista 3 zadań w JSON-ie | **158 700** | 78 200 |
-| zmiana zadania | **100 200** | 26 300 |
-| dodanie zadania | **74 700** | 17 800 |
-| odhaczenie jednego z 1000 zadań | **26 300** | 11 000 |
-
-Część przewagi przy zapisie bierze się stąd, że SQLite z macOS lżej zapisuje na dysk. Gdy oba programy zapisują tak samo, Sowa jest szybsza 2,2 raza przy zmianie, 1,4 przy dodaniu i 1,9 przy odhaczeniu. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys. Szczegóły są w [porownanie.md](examples/todobackend/docs/porownanie.md).
+Porównanie z Bloodem jest [wyżej](#sowa-i-blood).
 
 ## Status
 

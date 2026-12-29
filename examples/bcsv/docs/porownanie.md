@@ -76,13 +76,8 @@ Jedna zmiana w `impl/` dużo dała: {read_number} najpierw próbuje `parse_float
 
 - **Wycinka tekstu i miejsca znaku.** Nie ma `slice` ani `find`, więc wszystko robi `split` po znaku. Dla CSV to działa, ale numer bajtu w komunikacie o cudzysłowie trzeba liczyć od końca pliku.
 - **Czytania stdin i pliku tym samym kodem kawałek po kawałku**, z końcami linii `\r` i bez wymagania UTF-8.
-- **`parse_money` przerywa program przy za dużej kwocie**, choć w sygnaturze ma `NotANumber`. To błąd w Sowie. Kopia go omija, bo długie liczby porównuje jako cyfry. Najmniejszy przykład kończy się z `kwota poza zakresem` zamiast wypisać `za dużo`:
 
-```
-fn main(terminal: Terminal)
-  if parse_money("4177812114578843656") is NotANumber
-    terminal.write("za dużo\n")
-```
+Przy pisaniu tej kopii wyszedł też błąd: `parse_money` przy za dużej kwocie przerywał program zamiast zwrócić `NotANumber`. Jest już naprawiony ([#40](https://github.com/marcin/sowa/pull/40)). Kopia nadal porównuje długie liczby jako cyfry.
 
 ## Testy
 
