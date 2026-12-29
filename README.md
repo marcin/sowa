@@ -135,13 +135,13 @@ Sowa szybciej sprawdza, testuje i buduje. Ten program działa szybciej w Bloodzi
 |---|---|---|
 | testy po zmianie w kodzie (w Bloodzie sprawdzają więcej) | **0,007 s** | 4,9 s |
 | gotowy program po zmianie w kodzie | **0,20 s** | 1,6 s |
-| rozmiar programu | **0,8 MB** | 5,0 MB |
-| lista 3 zadań w JSON-ie | **134 300** | 78 800 |
-| zmiana zadania | **65 400** | 25 700 |
-| dodanie zadania | **38 000** | 18 000 |
-| odhaczenie jednego z 1000 zadań | 6 300 | **11 000** |
+| rozmiar programu | **0,9 MB** | 5,0 MB |
+| lista 3 zadań w JSON-ie | **158 700** | 78 200 |
+| zmiana zadania | **100 200** | 26 300 |
+| dodanie zadania | **74 700** | 17 800 |
+| odhaczenie jednego z 1000 zadań | **26 300** | 11 000 |
 
-Część przewagi przy zapisie bierze się stąd, że SQLite z macOS lżej zapisuje na dysk. Gdy oba programy zapisują tak samo, Sowa nadal szybciej zmienia zadania (1,4 raza), a Blood szybciej je dodaje (1,4 raza). Szczegóły są w [porownanie.md](examples/todobackend/docs/porownanie.md).
+Część przewagi przy zapisie bierze się stąd, że SQLite z macOS lżej zapisuje na dysk. Gdy oba programy zapisują tak samo, Sowa jest szybsza 2,2 raza przy zmianie, 1,4 przy dodaniu i 1,9 przy odhaczeniu. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys. Szczegóły są w [porownanie.md](examples/todobackend/docs/porownanie.md).
 
 ## Status
 

@@ -1,11 +1,11 @@
 // Serwer HTTP: `sowa run` i program z `sowa build` odpowiadają tak samo, bajt w bajt.
 mod wspolne;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufReader, Read};
 use std::net::TcpStream;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::process::Command;
 use std::time::{Duration, Instant};
+use wspolne::serwer::*;
 use wspolne::*;
 
 const TOML: &str = r#"[project]
@@ -124,143 +124,6 @@ fn project_for(name: &str) -> PathBuf {
     );
     std::os::unix::fs::symlink(dir.join("sowa.toml"), dir.join("impl/public/skrot.txt")).unwrap();
     dir
-}
-
-// Działający serwer. Koniec testu, także nieudanego, zatrzymuje program.
-struct Server {
-    p: Child,
-    port: u16,
-    log: Arc<Mutex<String>>,
-    err: Arc<Mutex<String>>,
-}
-impl Drop for Server {
-    fn drop(&mut self) {
-        // SIGTERM, a nie SIGKILL: `--watch` kończy wtedy też program.
-        if let Ok(None) = self.p.try_wait() {
-            kill("-TERM", &self.p);
-            let _ = self.p.wait();
-        }
-    }
-}
-impl Server {
-    fn start(mut c: Command) -> Server {
-        // `cargo test &` w skrypcie pomija SIGINT, a uruchomiony program przejmuje to ustawienie.
-        unsafe {
-            std::os::unix::process::CommandExt::pre_exec(&mut c, || {
-                for sig in [1, 2, 15] {
-                    signal(sig, 0);
-                }
-                Ok(())
-            });
-        }
-        let mut p = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-        let (mut out, err) = (BufReader::new(p.stdout.take().unwrap()), p.stderr.take().unwrap());
-        let mut line = String::new();
-        out.read_line(&mut line).unwrap();
-        let port = line.trim_end().strip_prefix("Sowa: serwer na http://127.0.0.1:").and_then(|p| p.parse().ok());
-        let keep = |mut from: Box<dyn BufRead + Send>| {
-            let all = Arc::new(Mutex::new(String::new()));
-            let to = all.clone();
-            std::thread::spawn(move || {
-                let mut line = String::new();
-                while from.read_line(&mut line).is_ok_and(|n| n > 0) {
-                    to.lock().unwrap().push_str(&std::mem::take(&mut line));
-                }
-            });
-            all
-        };
-        let (log, err) = (keep(Box::new(out)), keep(Box::new(BufReader::new(err))));
-        let Some(port) = port else {
-            let _ = p.wait();
-            std::thread::sleep(Duration::from_millis(100));
-            panic!("serwer nie działa: {:?} {}", line, err.lock().unwrap());
-        };
-        Server { p, port, log, err }
-    }
-    fn open(&self) -> Client {
-        let c = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        c.set_nodelay(true).unwrap();
-        c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        Client(BufReader::new(c))
-    }
-    // Jedno żądanie na osobnym połączeniu.
-    fn ask(&self, line: &str, body: &str) -> Answer {
-        let mut c = self.open();
-        c.send(&request(line, body));
-        c.answer(line)
-    }
-}
-
-unsafe extern "C" {
-    fn signal(sig: i32, on: usize) -> usize;
-}
-
-fn kill(sig: &str, p: &Child) {
-    assert!(Command::new("kill").args([sig, &p.id().to_string()]).status().unwrap().success());
-}
-
-// Ten sam projekt przez `sowa run` i jako program z `sowa build`.
-fn both(dir: &Path) -> [(&'static str, Server); 2] {
-    let b = sowa(dir, &["build"], b"");
-    assert_eq!(b.code, Some(0), "{}", b.stderr);
-    let mut run = Command::new(env!("CARGO_BIN_EXE_sowa"));
-    run.arg("run").arg(dir);
-    let mut app = Command::new(dir.join(".sowa/app_rs"));
-    app.current_dir(dir);
-    [("sowa run", Server::start(run)), ("sowa build", Server::start(app))]
-}
-
-fn request(line: &str, body: &str) -> String {
-    format!("{} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{}", line, body.len(), body)
-}
-
-#[derive(PartialEq, Debug)]
-struct Answer {
-    code: u16,
-    // Bez Date, którego wartość jest za każdym razem inna.
-    head: String,
-    body: String,
-}
-impl Answer {
-    fn get(&self, name: &str) -> Option<&str> {
-        self.head.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(": "))
-    }
-}
-
-struct Client(BufReader<TcpStream>);
-impl Client {
-    fn send(&mut self, text: impl AsRef<[u8]>) {
-        self.0.get_mut().write_all(text.as_ref()).unwrap();
-    }
-    // Następna odpowiedź. `line` to żądanie: na HEAD przychodzą same nagłówki.
-    fn answer(&mut self, line: &str) -> Answer {
-        let (mut head, mut date) = (String::new(), 0);
-        loop {
-            let mut l = String::new();
-            assert!(self.0.read_line(&mut l).unwrap() > 0, "{}: koniec połączenia po {:?}", line, head);
-            match l.strip_suffix("\r\n").unwrap_or_else(|| panic!("{}: wiersz bez CRLF: {:?}", line, l)) {
-                "" => break,
-                l if l.starts_with("Date: ") => {
-                    assert!(l.len() == 35 && l.ends_with(" GMT"), "{:?}", l);
-                    date += 1;
-                }
-                l => head += &format!("{}\n", l),
-            }
-        }
-        assert_eq!(date, 1, "{}: nagłówek Date w {:?}", line, head);
-        let code = head.strip_prefix("HTTP/1.1 ").and_then(|h| h.get(..3)?.parse().ok()).unwrap_or_else(|| panic!("{:?}", head));
-        let mut a = Answer { code, head, body: String::new() };
-        let len = a.get("Content-Length").map(|n| n.parse::<usize>().unwrap());
-        assert_eq!(len.is_none(), code == 204, "{}: {:?}", line, a);
-        let mut body = vec![0; if line.starts_with("HEAD ") { 0 } else { len.unwrap_or(0) }];
-        self.0.read_exact(&mut body).unwrap();
-        a.body = String::from_utf8(body).unwrap();
-        a
-    }
-    // Serwer zamknął połączenie i nic więcej nie wysłał.
-    fn closed(&mut self) -> bool {
-        self.0.read(&mut [0]).unwrap() == 0
-    }
 }
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -536,17 +399,6 @@ fn niepoprawne_zadania() {
         }
     });
     std::fs::remove_dir_all(dir).unwrap();
-}
-
-// Czeka najwyżej 60 s, bo pierwsze budowanie przez rustc trwa kilka sekund.
-fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    for _ in 0..6000 {
-        if ok() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    panic!("{}: za długo", what);
 }
 
 fn listens(port: u16) -> bool {
