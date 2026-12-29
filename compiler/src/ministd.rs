@@ -10,7 +10,7 @@
 extern crate alloc as alloc_crate;
 
 pub use alloc_crate::{borrow, boxed, collections, fmt, format, rc, slice, str, string, vec};
-pub use core::{cell, char, cmp, hash, hint, iter, mem, ops, ptr};
+pub use core::{any, cell, char, cmp, hash, hint, iter, mem, ops, ptr};
 
 pub mod alloc {
     pub use crate::System;

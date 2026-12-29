@@ -3903,6 +3903,12 @@ pub struct DbShared {
     delete: *mut Stmt3,
     begin: *mut Stmt3,
     commit: *mut Stmt3,
+    version: *mut Stmt3,
+    memo: RefCell<Memo>,
+    // Plik bazy (None: baza w pamięci) i wątek, który w serwerze przepisuje do niego dziennik.
+    path: Option<CString>,
+    #[cfg(not(sowa_mini))]
+    wal: OnceCell<Option<Box<Wal>>>,
 }
 
 //
@@ -4133,6 +4139,7 @@ impl Term {
 
 // `for line in x.lines(...)`. Wewnętrzne Err to wariant błędu z Files.
 pub fn lines_open(o: V, pos: Vec<V>, named: Vec<(&'static str, V)>, line: usize) -> Result<Result<Lines, V>, Ctl> {
+    outside()?;
     if let V::Cap(c) = &o {
         let path = pos.first().or(named.iter().find(|(n, _)| *n == "path").map(|(_, v)| v));
         match (&**c, path) {
@@ -4331,11 +4338,18 @@ struct Sqlite {
     finalize: unsafe extern "C" fn(*mut Stmt3) -> c_int,
     errmsg: unsafe extern "C" fn(*mut Sqlite3) -> *const c_char,
     get_autocommit: unsafe extern "C" fn(*mut Sqlite3) -> c_int,
+    changes: unsafe extern "C" fn(*mut Sqlite3) -> c_int,
+    total_changes: unsafe extern "C" fn(*mut Sqlite3) -> c_int,
+    threadsafe: unsafe extern "C" fn() -> c_int,
+    wal_hook: unsafe extern "C" fn(*mut Sqlite3, Option<WalHook>, *mut u8) -> *mut u8,
+    wal_checkpoint: unsafe extern "C" fn(*mut Sqlite3, *const c_char, c_int, *mut c_int, *mut c_int) -> c_int,
+    config: unsafe extern "C" fn(c_int, ...) -> c_int,
 }
+type WalHook = extern "C" fn(*mut u8, *mut Sqlite3, *const c_char, c_int) -> c_int;
 fn sqlite() -> Option<&'static Sqlite> {
     static LIB: std::sync::OnceLock<Option<Sqlite>> = std::sync::OnceLock::new();
     LIB.get_or_init(|| {
-        let p: [*mut u8; 12] = dlfuns(
+        let p: [*mut u8; 18] = dlfuns(
             &[c"/usr/lib/libsqlite3.dylib", c"libsqlite3.so.0", c"libsqlite3.so"],
             [
                 c"sqlite3_open",
@@ -4350,9 +4364,30 @@ fn sqlite() -> Option<&'static Sqlite> {
                 c"sqlite3_finalize",
                 c"sqlite3_errmsg",
                 c"sqlite3_get_autocommit",
+                c"sqlite3_changes",
+                c"sqlite3_total_changes",
+                c"sqlite3_threadsafe",
+                c"sqlite3_wal_hook",
+                c"sqlite3_wal_checkpoint_v2",
+                c"sqlite3_config",
             ],
         )?;
-        Some(unsafe { std::mem::transmute::<[*mut u8; 12], Sqlite>(p) })
+        let lib = unsafe { std::mem::transmute::<[*mut u8; 18], Sqlite>(p) };
+        // SQLite z macOS po każdym poleceniu oddaje systemowi pamięć przeczytanych stron, a przy następnym bierze ją
+        // z powrotem. Serwerowi pod obciążeniem zajmowało to piątą część czasu. Zwykłe SQLite tego nie robi: trzyma
+        // tyle stron, na ile pozwala `cache_size`, w macOS do 8 MB. Ostatnia z 13 pozycji `sqlite3_pcache_methods2`
+        // to `xShrink`, czyli właśnie to oddawanie.
+        const GETPCACHE2: c_int = 19;
+        const PCACHE2: c_int = 18;
+        extern "C" fn keep(_: *mut u8) {}
+        let mut cache = [0usize; 13];
+        unsafe {
+            if (lib.config)(GETPCACHE2, cache.as_mut_ptr()) == 0 {
+                cache[12] = keep as extern "C" fn(*mut u8) as usize;
+                (lib.config)(PCACHE2, cache.as_ptr());
+            }
+        }
+        Some(lib)
     })
     .as_ref()
 }
@@ -4368,8 +4403,10 @@ const SQLITE_TRANSIENT: isize = -1;
 
 impl Drop for DbShared {
     fn drop(&mut self) {
+        #[cfg(not(sowa_mini))]
+        self.wal.take();
         unsafe {
-            for st in [self.get, self.all, self.save, self.delete, self.begin, self.commit] {
+            for st in [self.get, self.all, self.save, self.delete, self.begin, self.commit, self.version] {
                 (self.lib.finalize)(st);
             }
             (self.lib.close)(self.db);
@@ -4379,6 +4416,7 @@ impl Drop for DbShared {
 
 impl DbShared {
     fn err(&self) -> Ctl {
+        self.forget();
         Ctl::Db(unsafe { CStr::from_ptr((self.lib.errmsg)(self.db)) }.to_string_lossy().into_owned())
     }
     fn exec(&self, sql: &str) -> Result<(), Ctl> {
@@ -4392,27 +4430,189 @@ impl DbShared {
         }
     }
     fn run(&self, st: *mut Stmt3, args: &[&str]) -> Result<(), Ctl> {
+        #[cfg(not(sowa_mini))]
+        if SERVING.get() {
+            self.wal.get_or_init(|| {
+                let w = Wal::start(self.lib, self.db, self.path.clone()?)?;
+                unsafe { (self.lib.wal_hook)(self.db, Some(wal_grew), &*w as *const Wal as *mut u8) };
+                Some(w)
+            });
+        }
         self.rows(st, args, |_| Ok(()))
     }
-    // Wiersze z jedną kolumną tekstu. Tekst leży w buforze SQLite, więc `row` dostaje go bez kopiowania.
-    fn rows(&self, st: *mut Stmt3, args: &[&str], mut row: impl FnMut(&str) -> Result<(), Ctl>) -> Result<(), Ctl> {
+    // Wiersze. `row` czyta kolumny przez column, a ich tekst leży w buforze SQLite, więc nic się nie kopiuje.
+    fn rows(&self, st: *mut Stmt3, args: &[&str], mut row: impl FnMut(&DbRow) -> Result<(), Ctl>) -> Result<(), Ctl> {
+        // Wspólną transakcję ma inna baza albo SQLite cofnął ją po błędzie. Inna może być w tym samym pliku, a wtedy nie
+        // widać w niej niezatwierdzonych zmian.
+        #[cfg(not(sowa_mini))]
+        if GROUP.get() == Group::Open && self.idle() {
+            outside()?;
+        }
         let _reset = Reset(self.lib, st);
         self.bind(st, args);
         loop {
             match unsafe { (self.lib.step)(st) } {
-                SQLITE_ROW => {
-                    // SAFETY: bufor jest ważny do następnego step albo reset.
-                    let b = unsafe {
-                        let p = (self.lib.column_text)(st, 0);
-                        std::slice::from_raw_parts(p, (self.lib.column_bytes)(st, 0) as usize)
-                    };
-                    row(&std::str::from_utf8(b).map_or_else(|_| String::from_utf8_lossy(b), Cow::Borrowed))?;
-                }
+                SQLITE_ROW => row(&DbRow(self.lib, st))?,
                 SQLITE_DONE => return Ok(()),
                 _ => return Err(self.err()),
             }
         }
     }
+    // Zapis jednego wiersza. Lista w pamięci dowiaduje się o nim od razu, a zmieni się przy następnym odczycie.
+    fn change(&self, st: *mut Stmt3, coll: &str, key: String, json: Option<String>) -> Result<(), Ctl> {
+        let total = || unsafe { (self.lib.total_changes)(self.db) };
+        let before = total();
+        match &json {
+            Some(j) => self.run(st, &[coll, &key, j])?,
+            None => self.run(st, &[coll, &key])?,
+        }
+        match (unsafe { (self.lib.changes)(self.db) }, total().wrapping_sub(before)) {
+            (0, 0) => {}
+            (1, 1) => self.memo.borrow_mut().note(coll, key, json),
+            // Coś jeszcze zmienił wyzwalacz, który ktoś dodał do pliku bazy.
+            _ => self.forget(),
+        }
+        Ok(())
+    }
+    fn forget(&self) {
+        *self.memo.borrow_mut() = Memo::default();
+    }
+    // Żadna transakcja nie jest otwarta.
+    fn idle(&self) -> bool {
+        unsafe { (self.lib.get_autocommit)(self.db) != 0 }
+    }
+    // Przed każdym zapisem i transakcją: w serwerze pierwszy zapis może otworzyć wspólną transakcję.
+    #[cfg(not(sowa_mini))]
+    fn join(self: &Rc<Self>) {
+        if GROUP.get() == Group::May {
+            GROUP.set(Group::No);
+            // Baza w pamięci nie czeka na dysk, a gdy pisze akurat inny program, BEGIN IMMEDIATE się nie uda.
+            if self.path.is_some() && self.exec("BEGIN IMMEDIATE").is_ok() {
+                GROUP_DB.set(Some(self.clone()));
+                GROUP.set(Group::Open);
+            }
+        }
+    }
+    #[cfg(sowa_mini)]
+    fn join(self: &Rc<Self>) {}
+}
+// Wiersz, na którym stoi zapytanie.
+struct DbRow(&'static Sqlite, *mut Stmt3);
+impl DbRow {
+    fn bytes(&self, i: c_int) -> &[u8] {
+        // SAFETY: bufor jest ważny do następnego step albo reset, a DbRow istnieje tylko w czasie wywołania `row`.
+        unsafe { std::slice::from_raw_parts((self.0.column_text)(self.1, i), (self.0.column_bytes)(self.1, i) as usize) }
+    }
+    fn text(&self, i: c_int) -> Cow<'_, str> {
+        let b = self.bytes(i);
+        std::str::from_utf8(b).map_or_else(|_| String::from_utf8_lossy(b), Cow::Borrowed)
+    }
+}
+
+// Dziennik bazy (WAL) w serwerze. SQLite dopisuje zmiany do dziennika, a co WAL_COPY stron przepisuje je do pliku bazy
+// i dopiero wtedy czeka na dysk. Zwykle robi to zapis, który akurat trafił na tę stronę, i trwa sto razy dłużej niż inne.
+// W serwerze robi to osobny wątek na własnym połączeniu, więc żądania na to nie czekają. Dziennik zaczyna się od nowa
+// tylko wtedy, gdy przepisano go do końca, a przy ciągłych zapisach wątek zawsze jest trochę w tyle. Dlatego od WAL_MAX
+// stron (16 MB) przepisuje go zapis, jak zwykle.
+//
+// SQLite przed wersją 3.51.3 ma błąd (https://www.sqlite.org/wal.html#walresetbug): może uszkodzić bazę, gdy ktoś zaczyna
+// przepisywać dziennik już przepisany do końca, a zapis w tej samej chwili zaczyna go od nowa. macOS ma wersję 3.43.
+// Dlatego w całym programie dziennik przepisuje tylko jeden wątek naraz, a zadanie dostaje dopiero, gdy już przy
+// poprzednim zapisie nikt nie przepisywał. Wtedy ostatni zapis jest w dzienniku jeszcze nieprzepisany, a takiego
+// dziennika SQLite nie zaczyna od nowa.
+#[cfg(not(sowa_mini))]
+struct Wal {
+    lib: &'static Sqlite,
+    // Ile stron miał dziennik, gdy ostatnio zaczęto go przepisywać.
+    last: Cell<c_int>,
+    end: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+#[cfg(not(sowa_mini))]
+const WAL_COPY: c_int = 1000;
+#[cfg(not(sowa_mini))]
+const WAL_MAX: c_int = 4000;
+// Baza, której dziennik ma teraz przepisać jej wątek. 0: wszystkie wątki są wolne.
+#[cfg(not(sowa_mini))]
+static WAL_JOB: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(not(sowa_mini))]
+thread_local! {
+    // Czy wątki były wolne przy poprzednim zapisie, w którejkolwiek bazie, bo dwie mogą być w jednym pliku.
+    static WAL_FREE: Cell<bool> = const { Cell::new(true) };
+}
+#[cfg(not(sowa_mini))]
+impl Wal {
+    fn start(lib: &'static Sqlite, db: *mut Sqlite3, path: CString) -> Option<Box<Wal>> {
+        // Biblioteka zbudowana bez obsługi wątków.
+        if unsafe { (lib.threadsafe)() } == 0 {
+            return None;
+        }
+        let end = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (stop, job) = (end.clone(), db as usize);
+        let copy = move || {
+            let mut db = std::ptr::null_mut();
+            unsafe {
+                // Bez żadnego odczytu połączenie jeszcze nie wie, że baza ma dziennik.
+                let open = (lib.open)(path.as_ptr(), &mut db) == 0
+                    && (lib.exec)(db, c"PRAGMA user_version".as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut()) == 0;
+                loop {
+                    if WAL_JOB.load(std::sync::atomic::Ordering::Acquire) == job {
+                        // Bez połączenia zostaje przepisywanie przez zapis.
+                        if open {
+                            wal_copy(lib, db);
+                        }
+                        WAL_JOB.store(0, std::sync::atomic::Ordering::Release);
+                    } else if stop.load(std::sync::atomic::Ordering::Acquire) {
+                        break;
+                    } else {
+                        std::thread::park();
+                    }
+                }
+                (lib.close)(db);
+            }
+        };
+        let thread = std::thread::Builder::new().name("sowa-baza".into()).stack_size(512 << 10).spawn(copy).ok()?;
+        Some(Box::new(Wal { lib, last: Cell::new(0), end, thread: Some(thread) }))
+    }
+}
+#[cfg(not(sowa_mini))]
+impl Drop for Wal {
+    // Połączenie wątku zamyka się pierwsze, więc główne przepisze resztę dziennika i usunie jego plik.
+    fn drop(&mut self) {
+        self.end.store(true, std::sync::atomic::Ordering::Release);
+        if let Some(t) = self.thread.take() {
+            t.thread().unpark();
+            let _ = t.join();
+        }
+    }
+}
+// Przepisuje tyle, ile się da bez czekania na innych.
+#[cfg(not(sowa_mini))]
+fn wal_copy(lib: &Sqlite, db: *mut Sqlite3) {
+    const PASSIVE: c_int = 0;
+    unsafe { (lib.wal_checkpoint)(db, std::ptr::null(), PASSIVE, std::ptr::null_mut(), std::ptr::null_mut()) };
+}
+// SQLite woła to po każdym zatwierdzonym zapisie. `pages`: ile stron ma dziennik.
+#[cfg(not(sowa_mini))]
+extern "C" fn wal_grew(w: *mut u8, db: *mut Sqlite3, _: *const c_char, pages: c_int) -> c_int {
+    // SAFETY: to Wal z DbShared, a DbShared usuwa go dopiero przed zamknięciem bazy, bez zapisów pomiędzy.
+    let w = unsafe { &*(w as *const Wal) };
+    let free = WAL_JOB.load(std::sync::atomic::Ordering::Acquire) == 0;
+    let free = WAL_FREE.replace(free) && free;
+    if pages < w.last.get() {
+        w.last.set(0);
+    }
+    if free && pages - w.last.get() >= WAL_COPY {
+        w.last.set(pages);
+        if pages >= WAL_MAX {
+            wal_copy(w.lib, db);
+        } else if let Some(t) = &w.thread {
+            WAL_FREE.set(false);
+            WAL_JOB.store(db as usize, std::sync::atomic::Ordering::Release);
+            t.thread().unpark();
+        }
+    }
+    0
 }
 
 // Zapytanie do użycia od nowa, także po błędzie i po panice w `row`: niedokończone trzymałoby blokadę bazy.
@@ -4430,6 +4630,7 @@ impl Drop for Undo<'_> {
         if !self.1.is_empty() {
             // Po niektórych błędach SQLite cofa transakcję sam i wtedy nie ma już czego cofać.
             let _ = self.0.exec(self.1);
+            self.0.forget();
         }
     }
 }
@@ -4437,20 +4638,145 @@ impl Drop for Undo<'_> {
 // Metody uprawnienia Db.
 pub trait DbCalls {
     fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R;
-    // JSON każdej wartości z kolekcji.
-    fn each(&self, coll: &str, row: &mut dyn FnMut(&str) -> Result<(), Ctl>) -> Result<(), Ctl>;
+    // JSON i klucz każdej wartości z kolekcji.
+    fn each(&self, coll: &str, row: &mut dyn FnMut(&str, &[u8]) -> Result<(), Ctl>) -> Result<(), Ctl>;
+    // Wyjmuje kolekcję z pamięci. None: program nie czytał jej jeszcze jako listy tego typu.
+    fn recall(&self, coll: &str, t: &T) -> Result<Option<Kept>, Ctl>;
+    fn keep(&self, k: Kept);
+    // Zatwierdza albo cofa wspólną transakcję. Zwraca, czy się udało.
+    fn end(&self, save: bool) -> bool;
 }
-fn db_list<X: Val>(db: &dyn DbCalls, coll: &str, t: &Ty) -> Result<Vec<X>, Ctl> {
-    let mut out = vec![];
-    db.each(coll, &mut |row| {
-        out.push(from_text(t, row, usize::MAX)?);
+
+// Kolekcje w pamięci. Kolekcja, którą program czyta przez `all` drugi raz, zostaje jako gotowa lista. Zapis dodaje
+// do niej tylko swój JSON, a następny odczyt wpisuje go na miejsce. Bez tego serwer przy każdym żądaniu czytałby
+// wszystkie wiersze z bazy i zamieniał je z JSON-a. Lista jest taka jak prosto z bazy:
+// - zmieniony wiersz powstaje z zapisanego JSON-a tą samą drogą,
+// - zmianę, którą zrobił inny program, zdradza PRAGMA data_version,
+// - po błędzie bazy i po cofniętej transakcji pamięć jest pusta.
+#[derive(Default)]
+struct Memo {
+    all: Vec<Kept>,
+    version: Option<i64>,
+}
+pub struct Kept {
+    coll: String,
+    t: T,
+    // Listed<X>. None: był dopiero jeden odczyt.
+    list: Option<Box<dyn std::any::Any>>,
+    // Zmiany od ostatniego odczytu: klucz i JSON albo None, gdy wartość usunięto.
+    fresh: Vec<(String, Option<String>)>,
+    size: usize,
+}
+struct Listed<X> {
+    keys: Vec<String>,
+    rows: Rc<Vec<X>>,
+}
+// Najwięcej kolekcji i najwięcej zmian, które w jednej kolekcji czekają na odczyt.
+const MEMO_MAX: usize = 64;
+// Najwięcej miejsca na kolekcje jednej bazy: klucze, JSON i ROW_SIZE na każdy wiersz.
+const MEMO_SIZE: usize = 32 << 20;
+const ROW_SIZE: usize = 100;
+
+impl Memo {
+    fn note(&mut self, coll: &str, key: String, json: Option<String>) {
+        let Some(i) = self.all.iter().position(|k| k.coll == coll) else { return };
+        let k = &mut self.all[i];
+        k.size += ROW_SIZE + key.len() + json.as_ref().map_or(0, String::len);
+        k.fresh.push((key, json));
+        if k.fresh.len() > MEMO_MAX || k.size > MEMO_SIZE {
+            self.all.swap_remove(i);
+        }
+    }
+}
+impl<X: Val> Listed<X> {
+    fn update(&mut self, t: &Ty, fresh: Vec<(String, Option<String>)>) -> Result<(), Ctl> {
+        for (key, json) in fresh {
+            let x: Option<X> = json.map(|j| from_text(t, &j, usize::MAX)).transpose()?;
+            let rows = Rc::make_mut(&mut self.rows);
+            match (self.keys.binary_search(&key), x) {
+                (Ok(i), Some(x)) => rows[i] = x,
+                (Ok(i), None) => {
+                    self.keys.remove(i);
+                    rows.remove(i);
+                }
+                (Err(i), Some(x)) => {
+                    self.keys.insert(i, key);
+                    rows.insert(i, x);
+                }
+                (Err(_), None) => {}
+            }
+        }
+        Ok(())
+    }
+}
+fn db_list<X: Val>(db: &dyn DbCalls, coll: &str, t: &T) -> Result<Rc<Vec<X>>, Ctl> {
+    let kept = db.recall(coll, t)?;
+    let mut keep = kept.is_some();
+    if let Some(Kept { coll, t, list: Some(l), fresh, size }) = kept {
+        if let Ok(mut l) = l.downcast::<Listed<X>>() {
+            // Gdy zapisana wartość nie pasuje do typu, błąd zgłosi zwykły odczyt.
+            if l.update(&t, fresh).is_ok() {
+                let rows = l.rows.clone();
+                db.keep(Kept { coll, t, list: Some(l), fresh: vec![], size });
+                return Ok(rows);
+            }
+        }
+    }
+    let (mut keys, mut rows, mut size) = (vec![], vec![], 0);
+    db.each(coll, &mut |json, key| {
+        rows.push(from_text(t, json, usize::MAX)?);
+        size += ROW_SIZE + key.len() + json.len();
+        if keep {
+            // Klucze spoza UTF-8 i ułożone inaczej niż w Ruście (baza w UTF-16) mógł zapisać tylko inny program.
+            match std::str::from_utf8(key) {
+                Ok(k) if size <= MEMO_SIZE && keys.last().is_none_or(|l: &String| &**l < k) => keys.push(k.to_string()),
+                _ => keep = false,
+            }
+        }
         Ok(())
     })?;
-    Ok(out)
+    let rows = Rc::new(rows);
+    if size <= MEMO_SIZE {
+        let list = keep.then(|| Box::new(Listed { keys, rows: rows.clone() }) as Box<dyn std::any::Any>);
+        db.keep(Kept { coll: coll.into(), t: t.clone(), list, fresh: vec![], size });
+    }
+    Ok(rows)
 }
 impl DbCalls for DbShared {
-    fn each(&self, coll: &str, row: &mut dyn FnMut(&str) -> Result<(), Ctl>) -> Result<(), Ctl> {
-        self.rows(self.all, &[coll], row)
+    fn each(&self, coll: &str, row: &mut dyn FnMut(&str, &[u8]) -> Result<(), Ctl>) -> Result<(), Ctl> {
+        self.rows(self.all, &[coll], |r| row(&r.text(0), r.bytes(1)))
+    }
+    fn recall(&self, coll: &str, t: &T) -> Result<Option<Kept>, Ctl> {
+        let Some(i) = self.memo.borrow().all.iter().position(|k| k.coll == coll) else { return Ok(None) };
+        let mut now = None;
+        self.rows(self.version, &[], |r| {
+            now = r.text(0).parse().ok();
+            Ok(())
+        })?;
+        let mut m = self.memo.borrow_mut();
+        if std::mem::replace(&mut m.version, now).is_some_and(|v| Some(v) != now) {
+            m.all.clear();
+            return Ok(None);
+        }
+        // Ten sam typ: z tego samego miejsca w programie albo o tej samej nazwie.
+        let same = |k: &Kept| Rc::ptr_eq(&k.t, t) || matches!((&*k.t, &**t), (Ty::Ref(a, _), Ty::Ref(b, _)) if a == b);
+        Ok(Some(m.all.swap_remove(i)).filter(same))
+    }
+    fn keep(&self, k: Kept) {
+        let all = &mut self.memo.borrow_mut().all;
+        if all.len() >= MEMO_MAX || k.size + all.iter().map(|k| k.size).sum::<usize>() > MEMO_SIZE {
+            all.clear();
+        }
+        all.push(k);
+    }
+    fn end(&self, save: bool) -> bool {
+        let done = save && self.exec("COMMIT").is_ok();
+        if !done {
+            // Po niektórych błędach SQLite cofa transakcję sam i wtedy nie ma już czego cofać.
+            let _ = self.exec("ROLLBACK");
+            self.forget();
+        }
+        done
     }
     fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R {
         match name {
@@ -4459,8 +4785,8 @@ impl DbCalls for DbShared {
                 let coll = disp(&arg(0, "collection"));
                 let t = targs.first().cloned().unwrap_or_else(tany);
                 let mut got = Ok(vsing("NoRow"));
-                self.rows(self.get, &[&coll, &key], |row| {
-                    got = from_text(&t, row, usize::MAX);
+                self.rows(self.get, &[&coll, &key], |r| {
+                    got = from_text(&t, &r.text(0), usize::MAX);
                     Ok(())
                 })?;
                 match got {
@@ -4470,21 +4796,24 @@ impl DbCalls for DbShared {
             }
             "all" => {
                 let t = targs.first().cloned().unwrap_or_else(tany);
-                Ok(list(db_list(&*self, &disp(&arg(0, "collection")), &t)?))
+                Ok(V::List(db_list(&*self, &disp(&arg(0, "collection")), &t)?))
             }
             "save" => {
                 let (coll, key, val) = (disp(&arg(0, "collection")), disp(&arg(1, "key")), json(&arg(2, "value"))?);
-                self.run(self.save, &[&coll, &key, &val])?;
+                self.join();
+                self.change(self.save, &coll, key, Some(val))?;
                 Ok(V::Unit)
             }
             "delete" => {
-                self.run(self.delete, &[&disp(&arg(0, "collection")), &disp(&arg(1, "key"))])?;
+                self.join();
+                self.change(self.delete, &disp(&arg(0, "collection")), disp(&arg(1, "key")), None)?;
                 Ok(V::Unit)
             }
             // Punkt zapisu ma zawsze tę samą nazwę: w transakcji w transakcji SQLite bierze ostatni.
             _ => {
                 let f = arg(0, "");
-                let outer = unsafe { (self.lib.get_autocommit)(self.db) } != 0;
+                self.join();
+                let outer = self.idle();
                 self.run(self.begin, &[])?;
                 let mut undo = Undo(&self, if outer { "ROLLBACK" } else { "ROLLBACK TO sowa; RELEASE sowa" });
                 let inner = V::Cap(Rc::new(Cap::Db(self.clone(), depth + 1)));
@@ -4495,9 +4824,7 @@ impl DbCalls for DbShared {
                     }
                     // Po niektórych błędach SQLite sam cofa całość. Wtedy o błędzie musi wiedzieć zewnętrzna
                     // transakcja, bo jej wcześniejszych zmian też już nie ma.
-                    Err(e) if matches!(*e.0, Why::Db(_)) && (outer || unsafe { (self.lib.get_autocommit)(self.db) } == 0) => {
-                        Ok(vsing("DbError"))
-                    }
+                    Err(e) if matches!(*e.0, Why::Db(_)) && (outer || !self.idle()) => Ok(vsing("DbError")),
                     Err(e) => Err(e),
                 }
             }
@@ -4521,9 +4848,16 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
         delete: std::ptr::null_mut(),
         begin: std::ptr::null_mut(),
         commit: std::ptr::null_mut(),
+        version: std::ptr::null_mut(),
+        memo: RefCell::default(),
+        path: (path != ":memory:").then_some(c),
+        #[cfg(not(sowa_mini))]
+        wal: OnceCell::new(),
     };
     if path != ":memory:" {
-        sh.exec("PRAGMA journal_mode = WAL")?;
+        // SQLite z macOS po przepisaniu dziennika do bazy obcina jego plik do 32 KB, więc następne zapisy od nowa go
+        // powiększają i trwają o jedną czwartą dłużej. Bez limitu, jak w zwykłym SQLite, plik zostaje.
+        sh.exec("PRAGMA journal_mode = WAL; PRAGMA journal_size_limit = -1")?;
     }
     sh.exec("CREATE TABLE IF NOT EXISTS sowa_kv (collection TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (collection, key))")?;
     let prep = |sql: &str| -> Result<*mut Stmt3, Ctl> {
@@ -4535,13 +4869,14 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
         Ok(st)
     };
     sh.get = prep("SELECT value FROM sowa_kv WHERE collection = ?1 AND key = ?2")?;
-    sh.all = prep("SELECT value FROM sowa_kv WHERE collection = ?1 ORDER BY key")?;
+    sh.all = prep("SELECT value, key FROM sowa_kv WHERE collection = ?1 ORDER BY key")?;
     sh.save = prep(
         "INSERT INTO sowa_kv (collection, key, value) VALUES (?1, ?2, ?3) ON CONFLICT (collection, key) DO UPDATE SET value = excluded.value",
     )?;
     sh.delete = prep("DELETE FROM sowa_kv WHERE collection = ?1 AND key = ?2")?;
     sh.begin = prep("SAVEPOINT sowa")?;
     sh.commit = prep("RELEASE sowa")?;
+    sh.version = prep("PRAGMA data_version")?;
     Ok(V::Cap(Rc::new(Cap::Db(Rc::new(sh), 0))))
 }
 
@@ -5030,6 +5365,8 @@ const HTTP_BATCH: usize = 256 << 10;
 const HTTP_LOG_QUIET: i64 = 1;
 // Gdy żądania przychodzą bez przerwy, log wychodzi co tyle milisekund.
 const HTTP_LOG: u64 = 20;
+// Tyle najwyżej trwa wspólny zapis, zanim serwer go zatwierdzi.
+const HTTP_HOLD: std::time::Duration = std::time::Duration::from_millis(1);
 
 const HTML: &str = "text/html; charset=utf-8";
 const TEXT: &str = "text/plain; charset=utf-8";
@@ -5333,16 +5670,71 @@ impl Poll {
     }
 }
 
+// Wspólny zapis. Zatwierdzenie trwa dłużej niż sam zapis, więc żądania, które przyszły w tej samej chwili, serwer
+// zatwierdza razem: pierwszy zapis otwiera transakcję, następne żądania czytają i piszą w jej środku, a odpowiedzi
+// wychodzą dopiero po zatwierdzeniu. Klient dowiaduje się więc tylko o zapisach, które są już w bazie.
+//
+// Program tego nie widzi. Gdy we wspólnym zapisie coś pójdzie nie tak (błąd programu, panika, nieudane zatwierdzenie),
+// serwer cofa całość i obsługuje te same żądania od nowa, każde osobno. Może tak zrobić, bo program w Sowie nie ma
+// zmiennych, które przeżywają żądanie, a na zewnątrz działa tylko przez uprawnienia. Przed każdym z nich poza bazą,
+// zegarem i losowaniem stoi `outside`, więc list, plik ani wiersz na ekranie nie powstanie dwa razy.
+#[cfg(not(sowa_mini))]
+#[derive(Clone, Copy, PartialEq)]
+enum Group {
+    No,
+    // Zapis z tego żądania może otworzyć wspólną transakcję.
+    May,
+    Open,
+}
+#[cfg(not(sowa_mini))]
+thread_local! {
+    // W tym wątku działa serwer.
+    static SERVING: Cell<bool> = const { Cell::new(false) };
+    static GROUP: Cell<Group> = const { Cell::new(Group::No) };
+    // Baza z otwartą wspólną transakcją.
+    static GROUP_DB: RefCell<Option<Rc<dyn DbCalls>>> = const { RefCell::new(None) };
+}
+// Przed wszystkim, co zostawia ślad poza bazą. We wspólnym zapisie przerywa żądanie, a serwer powtarza je osobno.
+#[cfg(not(sowa_mini))]
+fn outside() -> Result<(), Ctl> {
+    if GROUP.get() == Group::Open {
+        // Tego błędu program nie może złapać, a tekstu nikt nie zobaczy.
+        return Err(Ctl::Fail("wspólny zapis".into()));
+    }
+    // Ślad już zostaje, więc późniejszy zapis z tego żądania nie otworzy wspólnego, bo tego nie wolno powtarzać.
+    GROUP.set(Group::No);
+    Ok(())
+}
+#[cfg(sowa_mini)]
+fn outside() -> Result<(), Ctl> {
+    Ok(())
+}
+#[cfg(not(sowa_mini))]
+fn group_end(save: bool) -> bool {
+    GROUP.set(Group::No);
+    GROUP_DB.take().is_some_and(|db| db.end(save))
+}
+// Połączenie, którego odpowiedź czeka na wspólny zapis. `b` i `asked` są po to, żeby w razie kłopotu zacząć od nowa.
+#[cfg(not(sowa_mini))]
+struct Held {
+    c: Box<Conn>,
+    fd: c_int,
+    b: Vec<u8>,
+    asked: bool,
+}
+
 #[cfg(not(sowa_mini))]
 struct Conn {
     c: std::net::TcpStream,
     // Początek żądania, które nie przyszło jeszcze w całości, i liczba bajtów, od której jest co czytać.
     inp: Vec<u8>,
     need: usize,
-    // Odpowiedzi, których system nie przyjął od razu, i ile z nich już wyszło. Póki tu coś jest, serwer
-    // nie czyta następnych żądań, więc klient, który nie odbiera odpowiedzi, nie zajmie całej pamięci.
+    // Odpowiedzi, których system nie przyjął od razu, i ile z nich już wyszło.
     out: Vec<u8>,
     sent: usize,
+    // Serwer czeka, aż system przyjmie więcej, i do tej pory nie czyta następnych żądań. Klient, który nie odbiera
+    // odpowiedzi, nie zajmie więc całej pamięci.
+    full: bool,
     // Ostatni postęp: przyszły dane albo wyszła część odpowiedzi.
     seen: std::time::Instant,
     // Klient dostał już „100 Continue”.
@@ -5398,6 +5790,14 @@ struct Srv<'a> {
     sec: i64,
     date: String,
     cors: String,
+    // Wspólny zapis: kto czeka na zatwierdzenie, od kiedy i ile tekstu było wtedy w logu.
+    held: Vec<Held>,
+    since: std::time::Instant,
+    log: usize,
+    // Do tej chwili każde żądanie zapisuje osobno.
+    alone: std::time::Instant,
+    // Ile zdarzeń czeka jeszcze w tym obrocie pętli.
+    left: usize,
 }
 
 #[cfg(not(sowa_mini))]
@@ -5419,17 +5819,15 @@ impl Srv<'_> {
             let n = self.poll.wait(ms);
             self.tick();
             for i in 0..n {
+                self.left = n - i - 1;
                 let fd = self.poll.fd(i);
                 if fd == l.as_raw_fd() {
                     self.accept(&l);
-                } else if let Some(mut c) = self.conns.get_mut(fd as usize).and_then(Option::take) {
-                    if self.turn(&mut c, fd) {
-                        self.conns[fd as usize] = Some(c);
-                    } else {
-                        self.open -= 1;
-                    }
+                } else if let Some(c) = self.conns.get_mut(fd as usize).and_then(Option::take) {
+                    self.turn(c, fd);
                 }
             }
+            self.settle();
             // Połączenia, które nie miały nic do odczytania, liczą czas do chwili przed `wait`: później mogły
             // przyjść dane, gdy program zajmował się innym żądaniem.
             if n < EVENTS && before.duration_since(self.swept).as_secs() >= 1 {
@@ -5475,7 +5873,7 @@ impl Srv<'_> {
                         self.conns.resize_with(fd as usize + 1, || None);
                     }
                     let (seen, no) = (self.now, false);
-                    let c = Conn { c, inp: vec![], need: 0, out: vec![], sent: 0, seen, asked: no, bye: no };
+                    let c = Conn { c, inp: vec![], need: 0, out: vec![], sent: 0, full: no, seen, asked: no, bye: no };
                     self.conns[fd as usize] = Some(Box::new(c));
                     self.open += 1;
                 }
@@ -5511,112 +5909,184 @@ impl Srv<'_> {
         }
     }
 
-    // Połączenie ma dane albo miejsce na zapis. Zwraca, czy zostaje otwarte.
-    fn turn(&mut self, c: &mut Conn, fd: c_int) -> bool {
+    // Połączenie ma dane albo miejsce na zapis.
+    fn turn(&mut self, mut c: Box<Conn>, fd: c_int) {
         use std::io::{ErrorKind, Read};
-        if !c.out.is_empty() {
+        if c.full {
             match c.push(self.now) {
                 Some(true) => c.out = vec![],
-                Some(false) => return true,
-                None => return false,
+                more => return self.back(c, fd, more.is_some()),
             }
+            c.full = false;
             if !self.poll.watch(fd, false, false) {
-                return false;
+                return self.back(c, fd, false);
             }
             if c.bye {
-                return c.over();
+                let open = c.over();
+                return self.back(c, fd, open);
             }
             // Żądania, które przyszły, zanim wyszła odpowiedź.
             let b = std::mem::take(&mut c.inp);
             return self.requests(c, fd, &b);
         }
         let mut buf = std::mem::take(&mut self.buf);
-        let open = match c.c.read(&mut buf) {
-            Ok(0) => false,
+        match c.c.read(&mut buf) {
+            Ok(0) => self.back(c, fd, false),
             // Po ostatniej odpowiedzi: do kosza.
-            Ok(_) if c.bye => true,
+            Ok(_) if c.bye => self.back(c, fd, true),
             Ok(n) => {
                 c.seen = self.now;
                 if c.inp.is_empty() {
-                    self.requests(c, fd, &buf[..n])
+                    self.requests(c, fd, &buf[..n]);
                 } else {
                     c.inp.extend_from_slice(&buf[..n]);
-                    c.inp.len() < c.need || {
+                    if c.inp.len() < c.need {
+                        self.back(c, fd, true);
+                    } else {
                         let b = std::mem::take(&mut c.inp);
-                        self.requests(c, fd, &b)
+                        self.requests(c, fd, &b);
                     }
                 }
             }
-            Err(e) => matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
-        };
+            Err(e) => self.back(c, fd, matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)),
+        }
         self.buf = buf;
-        open
     }
 
-    // Odpowiada na żądania z `b` i zostawia w połączeniu początek niepełnego. Zwraca, czy zostaje otwarte.
-    fn requests(&mut self, c: &mut Conn, fd: c_int, b: &[u8]) -> bool {
-        let mut at = 0;
-        loop {
-            self.out.clear();
-            let mut more = false;
-            while at < b.len() && !c.bye && !more {
-                match http_parse(&b[at..]) {
-                    Got::Part(need, ask) => {
-                        if ask && !c.asked {
-                            c.asked = true;
-                            self.out.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
-                        }
-                        c.need = need;
-                        break;
+    // Połączenie wraca na swoje miejsce albo się zamyka.
+    fn back(&mut self, c: Box<Conn>, fd: c_int, open: bool) {
+        if open {
+            self.conns[fd as usize] = Some(c);
+        } else {
+            self.open -= 1;
+        }
+    }
+
+    // Odpowiada na żądania z `b` i zostawia w połączeniu początek niepełnego.
+    fn requests(&mut self, mut c: Box<Conn>, fd: c_int, b: &[u8]) {
+        let (mut at, mut enough, asked) = (0, false, c.asked);
+        self.out.clear();
+        while at < b.len() && !c.bye && !enough {
+            match http_parse(&b[at..]) {
+                Got::Part(need, ask) => {
+                    if ask && !c.asked {
+                        c.asked = true;
+                        self.out.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
                     }
-                    Got::Bad(code) => {
-                        self.reply(code, "", "", b"", None);
-                        OUT.with(|o| writeln!(o.borrow_mut(), "niepoprawne żądanie → {}", code));
-                        c.bye = true;
+                    c.need = need;
+                    break;
+                }
+                Got::Bad(code) => {
+                    self.reply(code, "", "", b"", None);
+                    OUT.with(|o| writeln!(o.borrow_mut(), "niepoprawne żądanie → {}", code));
+                    c.bye = true;
+                }
+                Got::Whole(r, n) => {
+                    // Wspólny zapis otwiera tylko pierwsze żądanie z `b`, żeby od nowa szło zawsze całe `b`.
+                    if !self.answer(&r, at == 0 && (self.left > 0 || n < b.len())) {
+                        self.held.push(Held { c, fd, b: b.to_vec(), asked });
+                        return self.redo();
                     }
-                    Got::Whole(r, n) => {
-                        self.answer(&r);
-                        at += n;
-                        c.asked = false;
-                        c.bye = !r.keep;
-                        more = self.out.len() > HTTP_BATCH;
-                    }
+                    at += n;
+                    c.asked = false;
+                    c.bye = !r.keep;
+                    enough = self.out.len() > HTTP_BATCH || self.late();
                 }
             }
-            // Bufor odpowiedzi wraca do wspólnego użytku, chyba że system nie przyjął jej w całości.
+        }
+        // Po ostatniej odpowiedzi reszta żądań przepada.
+        c.full = enough && !c.bye && at < b.len();
+        // Sam pusty wiersz to jeszcze nie początek żądania, więc nie skraca czasu czekania na nie.
+        c.inp = if b[at..] == *b"\r\n" { vec![] } else { b[at..].to_vec() };
+        if GROUP.get() != Group::Open {
             c.out = std::mem::take(&mut self.out);
-            match c.push(self.now) {
-                None => return false,
-                Some(false) => {
-                    c.inp = b[at..].to_vec();
-                    return self.poll.watch(fd, true, false);
-                }
-                Some(true) => self.out = std::mem::take(&mut c.out),
+            return self.send(c, fd);
+        }
+        c.out = self.out.to_vec();
+        self.held.push(Held { c, fd, b: b.to_vec(), asked });
+        if enough {
+            self.settle();
+        }
+    }
+
+    // Wysyła odpowiedzi. Gdy system nie przyjmie wszystkich albo zostały jeszcze żądania, dalszy ciąg nastąpi, kiedy
+    // będzie miejsce na zapis.
+    fn send(&mut self, mut c: Box<Conn>, fd: c_int) {
+        let open = match c.push(self.now) {
+            None => false,
+            Some(true) if c.bye => c.over(),
+            Some(true) if !c.full => true,
+            _ => {
+                c.full = true;
+                self.poll.watch(fd, true, false)
             }
-            if self.out.capacity() > 1 << 20 {
-                self.out = vec![];
+        };
+        // Pusty bufor wraca do wspólnego użytku.
+        if c.out.is_empty() {
+            let out = std::mem::take(&mut c.out);
+            if out.capacity() > self.out.capacity() && out.capacity() <= 1 << 20 {
+                self.out = out;
             }
-            if c.bye {
-                return c.over();
-            }
-            if !more {
-                // Sam pusty wiersz to jeszcze nie początek żądania, więc nie skraca czasu czekania na nie.
-                c.inp = if b[at..] == *b"\r\n" { vec![] } else { b[at..].to_vec() };
-                return true;
-            }
+        }
+        self.back(c, fd, open);
+    }
+
+    fn late(&self) -> bool {
+        GROUP.get() == Group::Open && self.since.elapsed() > HTTP_HOLD
+    }
+
+    // Zatwierdza wspólny zapis i wysyła odpowiedzi, które na to czekały.
+    fn settle(&mut self) {
+        if GROUP.get() != Group::Open {
+            return;
+        }
+        if !group_end(true) {
+            return self.redo();
+        }
+        for h in std::mem::take(&mut self.held) {
+            self.send(h.c, h.fd);
+        }
+    }
+
+    // Kłopot we wspólnym zapisie: te same żądania od nowa, każde osobno, i przez sekundę bez wspólnego zapisu.
+    fn redo(&mut self) {
+        group_end(false);
+        OUT.with(|o| o.borrow_mut().truncate(self.log));
+        self.alone = self.now + std::time::Duration::from_secs(1);
+        for Held { mut c, fd, b, asked } in std::mem::take(&mut self.held) {
+            (c.asked, c.bye) = (asked, false);
+            self.requests(c, fd, &b);
         }
     }
 
     // Odpowiedź na jedno żądanie i wiersz w logu. W logu nie ma części adresu po `?`: bywają tam hasła i kody.
     // Panika (błąd w runtime albo w kompilatorze) kończy tylko to żądanie kodem 500, chyba że program
-    // zbudowano z --panic-abort.
-    fn answer(&mut self, r: &HttpReq) {
+    // zbudowano z --panic-abort. Zwraca false, gdy kłopot trafił się we wspólnym zapisie.
+    fn answer(&mut self, r: &HttpReq, share: bool) -> bool {
         let (start, had) = (std::time::Instant::now(), self.out.len());
-        let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.respond(r))).unwrap_or_else(|_| {
-            self.out.truncate(had);
-            self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
-        });
-        let t = (start.elapsed().as_micros() + 50) / 100;
+        if GROUP.get() != Group::Open {
+            GROUP.set(if share && self.now >= self.alone { Group::May } else { Group::No });
+            (self.since, self.log) = (start, out_waiting());
+        }
+        let code = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.respond(r))) {
+            Ok(Ok(code)) => code,
+            _ if GROUP.get() == Group::Open => return false,
+            e => {
+                if let Ok(Err(e)) = e {
+                    let m = explain(&e);
+                    out_flush();
+                    eprintln!("[sowa] {}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
+                }
+                self.out.truncate(had);
+                self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
+            }
+        };
+        let took = start.elapsed();
+        if took > HTTP_HOLD && !self.held.is_empty() {
+            // Gotowe odpowiedzi czekały na wolne żądanie. Takich może być więcej.
+            self.alone = self.now + std::time::Duration::from_secs(1);
+        }
+        let t = (took.as_micros() + 50) / 100;
         OUT.with(|o| {
             let mut o = o.borrow_mut();
             o.push_str(r.method);
@@ -5629,9 +6099,10 @@ impl Srv<'_> {
             }
             let _ = writeln!(o, " → {} ({}.{} ms)", code, t / 10, t % 10);
         });
+        true
     }
 
-    fn respond(&mut self, r: &HttpReq) -> u16 {
+    fn respond(&mut self, r: &HttpReq) -> Result<u16, Ctl> {
         let method = match r.method {
             "GET" | "HEAD" => "Get",
             "POST" => "Post",
@@ -5642,26 +6113,18 @@ impl Srv<'_> {
             "OPTIONS" if self.site.cors.is_some() => {
                 let more = "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE\r\n\
                     Access-Control-Allow-Headers: Content-Type\r\nAccess-Control-Max-Age: 600\r\n";
-                return self.reply(204, more, "", b"", Some(r));
+                return Ok(self.reply(204, more, "", b"", Some(r)));
             }
-            _ => return self.reply(405, "Allow: GET, HEAD, POST, PUT, PATCH, DELETE\r\n", "", b"", Some(r)),
+            _ => return Ok(self.reply(405, "Allow: GET, HEAD, POST, PUT, PATCH, DELETE\r\n", "", b"", Some(r))),
         };
         if method == "Get" {
             if let Some((ctype, data)) = self.site.public.and_then(|p| p.file(r.path)) {
-                return self.reply(200, "", ctype, &data, Some(r));
+                return Ok(self.reply(200, "", ctype, &data, Some(r)));
             }
         }
         let mut json = std::mem::take(&mut self.json);
         json.clear();
-        let code = match self.program(method, r, &mut json) {
-            Ok(code) => code,
-            Err(e) => {
-                let m = explain(&e);
-                out_flush();
-                eprintln!("[sowa] {}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
-                self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
-            }
-        };
+        let code = self.program(method, r, &mut json);
         if json.capacity() <= 1 << 20 {
             self.json = json;
         }
@@ -5789,6 +6252,7 @@ fn serve(site: Site, handler: &V) -> R {
         Some(t) => t,
         None => lookup("HttpRequest")?,
     };
+    SERVING.set(true);
     let now = std::time::Instant::now();
     let mut srv = Srv {
         site,
@@ -5805,6 +6269,11 @@ fn serve(site: Site, handler: &V) -> R {
         sec: -1,
         date: String::new(),
         cors: site.cors.map(|a| format!("Access-Control-Allow-Origin: {}\r\n", a)).unwrap_or_default(),
+        held: vec![],
+        since: now,
+        log: 0,
+        alone: now,
+        left: 0,
     };
     srv.run(l)
 }
@@ -6068,6 +6537,9 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
         (o, _) => o,
     };
     let nomethod = || terr(format!("linia {}: {} nie ma metody {}", line, show(&o), name));
+    if matches!(&o, V::Cap(c) if !matches!(**c, Cap::Db(..) | Cap::Clock(_) | Cap::Random(_))) {
+        outside()?;
+    }
     match &o {
         V::List(xs) => match name {
             "map" => {
@@ -6735,7 +7207,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>) {
 // Generator zamienia Int na i64, Bool na bool, String na Str, List<String> na Strs, inne List<T> na Rc<Vec<T>>, a rekord
 // użytkownika na struct. Val przenosi je do V i z powrotem tam, gdzie typ nie jest znany.
 
-pub trait Val: Clone {
+pub trait Val: Clone + 'static {
     fn tv(self) -> V;
     fn fv(v: V) -> Result<Self, Ctl>;
     fn eqv(&self, o: &Self) -> bool;
@@ -7307,7 +7779,7 @@ fn arrange<A: Clone>(mut xs: Rc<Vec<A>>, mut ord: Vec<usize>) -> Rc<Vec<A>> {
 pub fn db_all<X: Val>(db: &V, coll: &str, t: &T, line: usize) -> Result<Rc<Vec<X>>, Ctl> {
     match db {
         V::Cap(c) => match &**c {
-            Cap::Db(sh, _) => Ok(Rc::new(db_list(&**sh, coll, t)?)),
+            Cap::Db(sh, _) => db_list(&**sh, coll, t),
             _ => terr(format!("linia {}: {} nie ma metody all", line, show(db))),
         },
         _ => terr(format!("linia {}: {} nie ma metody all", line, show(db))),
@@ -7364,6 +7836,7 @@ pub fn out_take() -> String {
 }
 pub fn term_put(c: &V, mut b: String, st: usize, ok: Result<(), Ctl>, line: usize) -> R {
     let real = matches!(c, V::Cap(cap) if matches!(**cap, Cap::Terminal(_)));
+    let ok = ok.and_then(|_| outside());
     let t = if real && ok.is_ok() {
         None
     } else {
@@ -7385,6 +7858,7 @@ pub fn term_put(c: &V, mut b: String, st: usize, ok: Result<(), Ctl>, line: usiz
 pub fn term_write(c: &V, t: &str, line: usize) -> R {
     if let V::Cap(cap) = c {
         if let Cap::Terminal(_) = &**cap {
+            outside()?;
             out_write(t);
             return Ok(V::Unit);
         }
