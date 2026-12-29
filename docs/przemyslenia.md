@@ -375,6 +375,43 @@ Czym Sowa może się wyróżnić (to akcenty, a nie przełom):
 
 Uczciwie: realistyczna droga może też polegać na dodaniu efektów, kontraktów i śledzenia recenzji do istniejącego stosu (linter lub reguła w CI) zamiast budowania nowego języka.
 
+## Dowody: czy iść drogą Rattle?
+
+PROPOZYCJA (26.12.2026). [Rattle](https://github.com/anthropics/rattle) (Anthropic, 17.12.2026) to język podobny do Rusta, w którym kontrakty `requires` / `ensures` są dowodzone aż do bajtów x86. Pytanie brzmiało, czy dodać takie dowody do Sowy.
+
+**Wniosek:** nie w tej postaci. Lepiej rozbudować dowody, które Sowa już ma: warunki wyniku dowodzone solverem, a bez dowodu sprawdzane w runtime.
+
+| Wariant | Ocena |
+|---|---|
+| dowody pisane w osobnym języku, jak AnTT w Rattle | odrzucone: człowiek musiałby poznać drugi język; autorzy Rattle sami mają czytelność kontraktów wśród otwartych pytań |
+| obowiązkowy dowód każdego warunku | odrzucone: dziś 19 z 43 warunków w przykładach nie ma dowodu, więc taki kod by się nie skompilował |
+| dowód kompilatora aż do kodu maszynowego | odrzucone: Sowa jest dla zwykłych aplikacji, nie dla kerneli, a program i tak przechodzi przez rustc |
+| **mocniejszy solver, a dowód wymagany tylko w wybranych modułach** | **kierunek**: bez nowej składni w kontraktach, zgodnie z zasadą „dowody tylko w krytycznych modułach” |
+
+Stan w tych przykładach według `sowa review` (29.12.2026):
+
+| Projekt | Udowodnione | W runtime |
+|---|---|---|
+| fakturownia_web | 10 | 3 |
+| invoices | 8 | 3 |
+| bmd | 4 | 10 |
+| ttfx_decrypt | 1 | 1 |
+| ttfx_decrypt_fast | 1 | 2 |
+
+Co z tego wynika:
+
+- **Dowód znajduje to, co testy pomijają.** `property line_net(line, 0) == line.unit_net * line.quantity` w [invoices](../examples/invoices/src/invoice.sowa) przechodzi 100 losowych przypadków, a jest fałszywa: dla ceny 0,005 i ilości 1 wynik to 0,01, bo `line_net` zaokrągla do grosza.
+- **Dowód nie naprawia słabego kontraktu.** `line_net` z ciałem `return 0` spełnia `Money(α >= 0)`. Wykrywają to dopiero przykłady i testy, więc dowody ich nie zastąpią.
+
+Proponowana kolejność:
+
+1. Reguły dla mnożenia i `round`: iloczyn liczb nieujemnych jest nieujemny, a `round` tego nie zmienia. Powinno wystarczyć na `line_net`.
+2. Kontrprzykłady dla `property`: generator próbuje też kwot poniżej grosza. Później dowód tam, gdzie się da.
+3. Fakty o zmiennych `var` i pętlach, które `prove.rs` dziś pomija. To prawdopodobnie główny powód słabego wyniku `bmd`.
+4. Wymóg dowodu w wybranych modułach: brak dowodu to błąd `sowa check`. Sposób oznaczania modułów jest otwarty.
+
+Jeśli solver kiedyś nie wystarczy, agent mógłby pisać lematy w `impl/`, a człowiek dalej czytałby tylko `src/`.
+
 ## Aplikacja webowa
 
 Próba: czy w Sowie da się napisać prostą aplikację webową. Szkic leży w przykładzie [invoices](../examples/invoices/): `src/web.sowa`, `impl/web.sowa` i `main` z `web: Server`. Aplikacja ma formularz nowej faktury, stronę faktury i przycisk wysyłki e-mailem. Druga, pełniejsza próba to [fakturownia_web](../examples/fakturownia_web/): wystawienie, zapis w bazie i wysyłka do ksef.pl, napisane tak, jakby pisał je agent, z [wynikiem `sowa review`](../examples/fakturownia_web/PR.md) dla człowieka.
@@ -540,7 +577,7 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 - **Uprawnienia w długich łańcuchach wywołań:** czy przekazywanie `db` przez kilka warstw nie zaśmieci sygnatur na tyle, że agent zacznie dawać `Db` wszędzie „na zapas”? Może ostrzeżenie o nieużywanym uprawnieniu.
 - **Warunki wyniku sprawdzane w runtime:** czy niespełniony warunek na produkcji ma przerywać program, czy tylko logować?
 - **`property` dla złożonych typów:** jak generować dane dla rekordów z warunkami na polach, np. `Invoice(α.status == Issued)`?
-- **Granice dowodzenia:** czy ograniczyć warunki do arytmetyki liniowej? Co robić, gdy solver nie da rady (np. `total * pct / 100`)?
+- **Granice dowodzenia:** czy ograniczyć warunki do arytmetyki liniowej? Co robić, gdy solver nie da rady (np. `total * pct / 100`)? Jak oznaczyć moduł, w którym dowód jest wymagany? [Propozycja](#dowody-czy-iść-drogą-rattle).
 - **`or` z wartością domyślną:** czy `input as Percent or 0` nie połyka po cichu błędnych danych? Może dopuszczać tylko `return` i blok.
 - **Wartości limitów:** czy 3 linie `desc`, 3 przykłady i 5 linii na przykład to dobre wartości domyślne? Sprawdzić na większym kodzie.
 - **`docs.lock`:** jaki ostateczny format? Zatwierdzanie opisane w [zatwierdzanie.md](zatwierdzanie.md), tam też kolejne otwarte pytania.
