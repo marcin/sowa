@@ -393,6 +393,7 @@ Wbudowane typy uprawnień:
 | `ExecutableFiles` | zapisywać w jednym katalogu pliki, które można uruchomić | katalog |
 | `Terminal` | czytać argumenty i wejście programu, pisać na wyjście, zakończyć program | – |
 | `Window` | pokazywać obraz w oknie i czytać klawisze | – |
+| `Speaker` | grać dźwięk | – |
 
 Własnych typów uprawnień na razie nie ma.
 
@@ -484,9 +485,42 @@ fn picture(x: Int) -> List<Int>
 - **Klawisze zbiera `show`.** Pętla bez `show` nie zobaczy nowych klawiszy ani zamknięcia okna.
 - **Nazwy klawiszy:** `left`, `right`, `up`, `down`, `space`, `enter`, `escape`, `tab`, `backspace`, `shift`, `control`, `option`, a pozostałe nazywają się jak ich znak, małą literą: `a`, `7`.
 - **Zamknięte okno nie kończy programu.** Kończy go pętla z `is_open`, więc program może jeszcze coś zapisać.
-- **Na razie tylko macOS.** Na innym systemie pierwsze użycie okna to błąd programu, a w WebAssembly błąd przy budowaniu.
+- **Działa na macOS i w przeglądarce** (`sowa build --target wasm`). Na innym systemie pierwsze użycie okna to błąd programu.
 
 Całe programy z oknem to [examples/tetris](../examples/tetris/) i [examples/doom](../examples/doom/).
+
+#### Dźwięk
+
+`Speaker` gra dźwięk podany jako lista próbek, czyli kolejnych wychyleń membrany głośnika. Krótki sygnał o częstotliwości 441 Hz przy każdym naciśnięciu spacji:
+
+```
+fn main(window: Window, speaker: Speaker)
+  while window.is_open()
+    window.show([0], 1)
+    if contains(window.pressed(), "space")
+      speaker.play(beep())
+
+fn beep() -> List<Int>
+  var samples = []
+  while len(samples) < 4410
+    if len(samples) % 100 < 50
+      samples = samples + [8000]
+    else
+      samples = samples + [-8000]
+  return samples
+```
+
+| `Speaker` | Wynik |
+|---|---|
+| `play(samples)` | gra dźwięk; `samples` to `List<Int>`, 44100 próbek na sekundę |
+
+- **Próbka to liczba od -32768 do 32767.** Zero to cisza. Inna wartość to błąd programu.
+- **`play` nie czeka na koniec dźwięku.** Następny `play` gra po poprzednim, a nie razem z nim.
+- **Koniec programu ucisza dźwięk.**
+- **Komputer bez głośników to nie błąd:** program działa dalej, tylko po cichu.
+- **Działa na macOS i w przeglądarce**, a tam dopiero po pierwszym klawiszu albo kliknięciu. Na innym systemie pierwsze użycie głośnika to błąd programu.
+
+Dźwięk liczony próbka po próbce jest w [examples/tasman](../examples/tasman/).
 
 #### Baza
 
@@ -596,7 +630,7 @@ mail  = { type = "Mailer", server = "smtp.firma.pl:587" }
 fn main(db: Db, clock: Clock, mail: Mailer)
 ```
 
-- **Zasób bez ustawień nie potrzebuje wpisu.** `Terminal`, `Window`, `Clock` i `Random` działają od razu, gdy są parametrem `main` w `src/`, a wpis `clock` wyżej można pominąć. Wpis jest potrzebny, gdy jest co ustawić: adres, katalog, `seed_env`.
+- **Zasób bez ustawień nie potrzebuje wpisu.** `Terminal`, `Window`, `Speaker`, `Clock` i `Random` działają od razu, gdy są parametrem `main` w `src/`, a wpis `clock` wyżej można pominąć. Wpis jest potrzebny, gdy jest co ustawić: adres, katalog, `seed_env`.
 - Runtime przekazuje zasoby do `main` według nazw parametrów. Parametr bez zasobu o tej nazwie albo zasób innego typu to błąd kompilacji.
 - Skoro uprawnienia nie da się utworzyć w kodzie, każdy `Mailer` w programie to `smtp.firma.pl:587`. `mail.send(...)` nie przyjmuje adresu serwera. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
 - `Http` łączy się tylko z serwerem z `url`, a kod podaje samą ścieżkę: `ksef.post("/invoices", body)`. Ścieżka jest pusta albo zaczyna się od `/` lub `?`. Inna, np. `@inny.pl/x`, mogłaby zmienić serwer, więc daje `HttpError`, także w testach z atrapą. Runtime nie idzie też za przekierowaniem: program dostaje je jako zwykłą odpowiedź, np. ze statusem 302.
@@ -648,6 +682,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 | `ExecutableFiles` | `dir = "memory"`: nic nie trafia na dysk, a przykład widzi tylko wynik zapisu |
 | `Terminal` | `args = ["dane.txt"]`, `input = "raz\ndwa\n"`: argumenty i wejście, domyślnie puste; to, co program wypisze, ginie, a `exit` to błąd testu. Wynik całego programu sprawdza [`run_main`](#test-całego-programu-run_main) |
 | `Window` | bez wpisu: okna nie ma, klawiszy nikt nie naciska, a pierwszy `show` je zamyka, więc pętla z `is_open` przechodzi raz |
+| `Speaker` | bez wpisu: nic nie gra, a próbki są sprawdzane tak samo |
 
 Reguły:
 
@@ -656,7 +691,7 @@ Reguły:
 - **Przykład może mieć kilka linii.** Samo słowo `example`, a pod nim blok z wcięciem, jak przy `desc`. Linia, która nie jest przypisaniem, jest sprawdzeniem, a test przechodzi, gdy wszystkie są prawdziwe. `try` przy błędzie kończy test porażką i pokazuje ten błąd. Tak samo działa blok `sowa` w `.md`. Limit długości to `example_lines`.
 - **Atrapa zewnętrznego serwera to czysta funkcja.** `fake = "ksef_fake"` wskazuje funkcję z `src/` bez uprawnień: `fn ksef_fake(req: HttpRequest) -> HttpResponse`. Jest czysta, więc to samo zapytanie daje zawsze tę samą odpowiedź.
 - **Atrapa to specyfikacja, a nie kod.** Zapisuje założenia o cudzym serwerze, a testy przechodzą tylko wobec tych założeń. Atrapa, która wszystko przyjmuje, ułatwiłaby agentowi testy, więc `sowa check` wymaga, żeby plik z jej ciałem w `impl/` był w CODEOWNERS i nie był zwinięty w PR.
-- **Te same nazwy i typy co w `[resources]`.** Zasób testowy innego typu to błąd kompilacji. Brak zasobu testowego to błąd tylko wtedy, gdy potrzebuje go jakiś przykład. `Terminal` bez wpisu ma w testach puste argumenty i wejście, `Window` wpisu nie ma nigdy, a `Clock` i `Random` potrzebują `now` i `seed`, żeby wynik był zawsze ten sam.
+- **Te same nazwy i typy co w `[resources]`.** Zasób testowy innego typu to błąd kompilacji. Brak zasobu testowego to błąd tylko wtedy, gdy potrzebuje go jakiś przykład. `Terminal` bez wpisu ma w testach puste argumenty i wejście, `Window` i `Speaker` wpisu nie mają nigdy, a `Clock` i `Random` potrzebują `now` i `seed`, żeby wynik był zawsze ten sam.
 - **Testy i program nie dzielą zasobów.** `sowa test` nigdy nie używa `[resources]`, a `sowa run` nigdy nie używa `[resources.test]`. W testach runtime nie dostaje żadnego adresu w `--allow-net`, więc test nie połączy się z prawdziwym serwerem nawet przez pomyłkę.
 - **Zmiana zasobu testowego albo atrapy zmienia istniejące testy**, więc `sowa review` pokazuje ją w kategorii „usunięty test”.
 

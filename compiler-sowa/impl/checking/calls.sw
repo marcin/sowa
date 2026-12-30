@@ -395,7 +395,7 @@ fn check_method_arg(s: State, method: String, param: String, value: Expr, line: 
   var want = "String"
   if param == "bytes"
     want = "Bytes"
-  if param == "pixels"
+  if param == "pixels" || param == "samples"
     want = "List"
   if param == "code" || param == "width"
     want = "Int"

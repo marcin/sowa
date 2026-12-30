@@ -699,9 +699,9 @@ impl<'a> Ck<'a> {
         for sec in ["resources", "resources.test"] {
             for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
                 let Value::Table(fields) = &e.value else { continue };
-                if e.value.str("type") == Some("Window") {
+                if let Some(ty @ ("Window" | "Speaker")) = e.value.str("type") {
                     for (k, _) in fields.iter().filter(|(k, _)| k != "type" && k != "only") {
-                        self.err("sowa.toml", e.line, format!("[{}] {}: {} nie jest polem Window (jest tylko only)", sec, e.key, k));
+                        self.err("sowa.toml", e.line, format!("[{}] {}: {} nie jest polem {} (jest tylko only)", sec, e.key, k, ty));
                     }
                 }
             }
@@ -1209,7 +1209,7 @@ impl<'a> Ck<'a> {
         true
     }
 
-    // Metoda Terminal, Files, ExecutableFiles albo Window z env::IO_METHODS.
+    // Metoda Terminal, Files, ExecutableFiles, Window albo Speaker z env::IO_METHODS.
     #[allow(clippy::type_complexity)]
     fn io_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<&'static (&'static str, &'static str, &'static [&'static str], &'static [&'static str])> {
         let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
@@ -1242,7 +1242,7 @@ impl<'a> Ck<'a> {
                 "key" | "value" | "work" => continue,
                 "bytes" => "Bytes",
                 "code" | "width" => "Int",
-                "pixels" => "List",
+                "pixels" | "samples" => "List",
                 _ => "String",
             };
             if self.unhandled(&a.value, None, &format!("{}.{}", cap, name), line, sc, f) {

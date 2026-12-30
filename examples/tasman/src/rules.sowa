@@ -1,0 +1,66 @@
+desc Reguły ruchu: co spada, co się toczy, co wybucha i gdzie może wejść Tasman.
+why reguly.md
+
+type Rolling = Resting | RollingRight | RollingLeft
+type Direction = ToRight | ToLeft | Up | Down | Standing
+
+type Square
+  desc
+    Pole planszy. falling: rzecz właśnie tu spadła. fuse: nitrogliceryna na tym polu wybuchnie w następnym ruchu.
+    Oba znaczniki i rolling należą do pola, a nie do rzeczy, tak jak w oryginale.
+  why reguly.md#znaczniki-pól
+
+  item: Item
+  falling: Bool
+  fuse: Bool
+  rolling: Rolling
+
+type Board
+  desc
+    Plansza w trakcie gry. stone_pause to obiegi do następnego toczenia (toczy się, gdy jest poniżej zera),
+    coins to zebrane monety, a show to polecenia, które pokażą zmiany na ekranie.
+
+  squares: List<Square>
+  stone_pause: Int
+  coins: Int
+  crushed: Bool
+  show: List<Draw>
+
+fn new_board(items: List<Item>) -> Board
+  desc Plansza na początku gry.
+
+fn items_of(board: Board) -> List<Item>
+  desc Same rzeczy, bez znaczników.
+
+fn physics(board: Board) -> Board
+  desc Jeden ruch wszystkich rzeczy na planszy, od prawego dolnego rogu do lewego górnego.
+  doc reguly.md
+
+  example drawing(items_of(physics(new_board(level_items(["o", " ", " ", "#"])))), 1, 4) == [" ", "o", " ", "#"]
+  example drawing(items_of(physics(new_board(level_items(["o ", "# "])))), 2, 2) == [" o", "# "]
+
+fn walk(board: Board, direction: Direction) -> Board
+  desc Krok Tasmana, także z pchaniem kamienia albo nitrogliceryny. Gdy nie może wejść, plansza się nie zmienia.
+  doc reguly.md#tasman
+
+  example drawing(items_of(walk(new_board(level_items(["T$"])), ToRight)), 2, 1) == [" T"]
+  example drawing(items_of(walk(new_board(level_items(["To "])), ToRight)), 3, 1) == [" To"]
+  example walk(new_board(level_items(["T#"])), ToRight) == new_board(level_items(["T#"]))
+
+fn image_name(item: Item) -> String
+  desc Nazwa obrazka rzeczy z {load_pictures}. Puste pole i trawa mają własne rysowanie w {draw_item}.
+
+fn draw_item(item: Item, x: Int, y: Int) -> Draw
+  desc Rysuje rzecz w podanym miejscu ekranu.
+
+  example draw_item(Coin, 100, 10) == Image(x: 100, y: 10, name: "coin")
+
+fn square_x(i: Int) -> Int
+  desc Lewy brzeg pola na ekranie.
+
+  example square_x(23) == 250
+
+fn square_y(i: Int) -> Int
+  desc Górny brzeg pola na ekranie.
+
+  example square_y(23) == 70

@@ -1,0 +1,27 @@
+desc Obrazki z plików MST, własnego formatu gry.
+why format-plikow.md#obrazki-mst
+
+type Picture
+  desc Obrazek, w którym każdy punkt to jedna cyfra szesnastkowa: numer koloru.
+
+  width: Int
+  height: Int
+  pixels: String
+
+fn decode_mst(text: String, count: Int(α >= 0)) -> List<String>
+  desc Rozpakowuje count punktów. Gdy danych jest mniej, resztę wypełnia ostatni kolor.
+  why format-plikow.md#obrazki-mst
+
+  example decode_mst("0a3p4b", 7) == ["0", "a", "3", "3", "3", "3", "3"]
+  example decode_mst("7r12", 13) == split("7777777777777", "")
+  property len(decode_mst("7", count)) == count
+
+fn cut(sheet: List<String>, sheet_width: Int(α > 0), x: Int, y: Int, width: Int, height: Int) -> Picture
+  desc Wycina obrazek z arkusza. Punkty poniżej arkusza są czarne.
+
+  example cut(["1", "2", "3", "4", "5", "6"], 3, 1, 0, 2, 3) == Picture(width: 2, height: 3, pixels: "235600")
+
+fn load_pictures(data: Files) -> Map<String, Picture>
+  desc Wszystkie obrazki gry według nazw używanych w {Draw}.
+
+  example (get(load_pictures(data), "coin") as Picture or Picture(width: 0, height: 0, pixels: "")).width == 51

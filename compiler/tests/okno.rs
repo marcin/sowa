@@ -63,7 +63,7 @@ fn zly_obraz_to_blad_programu() {
         let input = i.to_string();
         let mut all = vec![sowa(&dir, &["run"], input.as_bytes())];
         all.extend(exes.iter().map(|e| run(std::process::Command::new(e), input.as_bytes())));
-        let want = if cfg!(target_os = "macos") { format!("window.show: {}", want) } else { "Window działa na razie tylko na macOS".into() };
+        let want = if cfg!(target_os = "macos") { format!("window.show: {}", want) } else { "Window działa na razie tylko na macOS i w przeglądarce".into() };
         for out in all {
             assert_eq!(bare(&out.stderr), format!("błąd programu: {}\n", want), "show({})", args);
             assert_eq!(out.code, Some(1), "show({})", args);
@@ -109,14 +109,4 @@ fn window_nie_ma_ustawien() {
         assert_eq!(code, Some(if want.is_empty() { 0 } else { 1 }), "{}", section);
         fs::remove_dir_all(dir).unwrap();
     }
-}
-
-// Window nie musi stać w sowa.toml, a i tak błąd jest przy budowaniu, a nie dopiero w przeglądarce.
-#[test]
-fn w_wasm_nie_ma_okna() {
-    let dir = project_with("okno-wasm", TOML, "  window.set_title(\"a\")\n", "");
-    let out = sowa(&dir, &["build", "--target", "wasm"], b"");
-    assert_eq!(out.code, Some(1), "{}", out.stderr);
-    assert!(out.stderr.contains("zasób window: Window nie działa w WebAssembly"), "{}", out.stderr);
-    fs::remove_dir_all(dir).unwrap();
 }

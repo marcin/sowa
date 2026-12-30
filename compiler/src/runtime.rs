@@ -5719,6 +5719,7 @@ pub enum Cap {
     Files(Box<dyn FilesApi>),
     ExecutableFiles(Box<dyn FilesApi>),
     Window(Box<dyn WindowApi>),
+    Speaker(Box<dyn SpeakerApi>),
 }
 impl Cap {
     fn name(&self) -> &'static str {
@@ -5733,6 +5734,7 @@ impl Cap {
             Cap::Files(_) => "Files",
             Cap::ExecutableFiles(_) => "ExecutableFiles",
             Cap::Window(_) => "Window",
+            Cap::Speaker(_) => "Speaker",
         }
     }
 }
@@ -6823,7 +6825,8 @@ mod files {
         // Po rozwinięciu dowiązań, bo z tym porównuje się rozwinięte ścieżki.
         Disk(std::path::PathBuf),
         // Ścieżka → treść, None to katalog. Każdy plik ma wpisy wszystkich swoich katalogów.
-        Mem(RefCell<MemFiles>),
+        // W przeglądarce dir z sowa.toml też jest w pamięci, a strona trzyma kopię pod tą nazwą.
+        Mem(RefCell<MemFiles>, Option<&'static str>),
         // Katalog `static`, tylko do odczytu: drzewo nazw bez treści i miejsce, z którego ją wziąć.
         Static(RefCell<MemFiles>, Public),
     }
@@ -6851,7 +6854,16 @@ mod files {
             }
             match sp.dir {
                 None => terr(format!("{}: brak dir w sowa.toml (katalog z plikami, np. dir = \"dane\")", sp.ty)),
-                Some("memory") => Ok(FilesDir::Mem(Default::default())),
+                Some("memory") => Ok(FilesDir::Mem(Default::default(), None)),
+                #[cfg(target_family = "wasm")]
+                Some(d) => {
+                    let mut m = MemFiles::new();
+                    for (name, data) in page::files(d)? {
+                        let _ = mem_path(&name).and_then(|p| mem_write(&mut m, &p, &data, false));
+                    }
+                    Ok(FilesDir::Mem(RefCell::new(m), Some(d)))
+                }
+                #[cfg(not(target_family = "wasm"))]
                 Some(d) => match std::fs::canonicalize(d) {
                     Ok(p) if p.is_dir() => Ok(FilesDir::Disk(p)),
                     Ok(_) => terr(format!("{}: {} to plik, a dir w sowa.toml ma być katalogiem", sp.ty, d)),
@@ -6863,7 +6875,7 @@ mod files {
         fn read(&self, path: &str) -> Result<Rc<Vec<u8>>, FileErr> {
             match self {
                 FilesDir::Disk(root) => Ok(Rc::new(std::fs::read(disk_path(root, path)?)?)),
-                FilesDir::Mem(m) => mem_get(&m.borrow(), &mem_path(path)?)?.ok_or(Refused),
+                FilesDir::Mem(m, _) => mem_get(&m.borrow(), &mem_path(path)?)?.ok_or(Refused),
                 FilesDir::Static(m, public) => {
                     let p = mem_path(path)?;
                     mem_get(&m.borrow(), &p)?.ok_or(Refused)?;
@@ -6896,7 +6908,19 @@ mod files {
                     }
                     Err(e) => Ok(Err(e)),
                 },
-                FilesDir::Mem(m) => Ok(mem_path(path).and_then(|p| mem_write(&mut m.borrow_mut(), &p, data, append))),
+                FilesDir::Mem(m, dir) => Ok(mem_path(path).and_then(|p| {
+                    let mut m = m.borrow_mut();
+                    let old = m.get(&p).cloned();
+                    mem_write(&mut m, &p, data, append)?;
+                    let kept = keep(*dir, &p, m.get(&p).and_then(|f| f.as_deref()).map(|f| f.as_slice()));
+                    if kept.is_err() {
+                        match old {
+                            Some(f) => m.insert(p, f),
+                            None => m.remove(&p),
+                        };
+                    }
+                    kept
+                })),
                 FilesDir::Static(..) => Ok(Err(Refused)),
             }
         }
@@ -6916,7 +6940,7 @@ mod files {
                         out.push(name);
                     }
                 }
-                FilesDir::Mem(m) | FilesDir::Static(m, _) => {
+                FilesDir::Mem(m, _) | FilesDir::Static(m, _) => {
                     let (m, p) = (m.borrow(), mem_path(path)?);
                     if mem_get(&m, &p)?.is_some() {
                         return Err(Refused);
@@ -6947,9 +6971,10 @@ mod files {
                     }
                     Ok(std::fs::remove_file(p)?)
                 }
-                FilesDir::Mem(m) => {
+                FilesDir::Mem(m, dir) => {
                     let (mut m, p) = (m.borrow_mut(), mem_path(path)?);
                     mem_get(&m, &p)?.ok_or(Refused)?;
+                    keep(*dir, &p, None)?;
                     m.remove(&p);
                     Ok(())
                 }
@@ -7084,6 +7109,16 @@ mod files {
         } else {
             *f = Rc::new(data.to_vec());
         }
+        Ok(())
+    }
+
+    // Kopia pliku u strony; None usuwa. Tylko w przeglądarce, i tylko dla zasobu z dir.
+    fn keep(dir: Option<&str>, path: &str, data: Option<&[u8]>) -> Result<(), FileErr> {
+        #[cfg(target_family = "wasm")]
+        if let Some(d) = dir {
+            return if page::keep(d, path, data) { Ok(()) } else { Err(Refused) };
+        }
+        let _ = (dir, path, data);
         Ok(())
     }
 
@@ -7246,9 +7281,13 @@ pub fn mk_window(_: &Spec) -> R {
 fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
     mac::open()
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_family = "wasm")]
 fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
-    terr("Window działa na razie tylko na macOS")
+    page::window()
+}
+#[cfg(not(any(target_os = "macos", target_family = "wasm")))]
+fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
+    terr("Window działa na razie tylko na macOS i w przeglądarce")
 }
 
 // W testach okna nie ma i nikt nie naciska klawiszy. Pierwszy obraz je zamyka, więc pętla programu
@@ -7270,6 +7309,244 @@ impl WindowApi for NoWindow {
     }
     fn held(&self) -> Vec<String> {
         vec![]
+    }
+}
+
+// ---------- Speaker ----------
+
+// Tak jak przy oknie, runtime zna głośnik tylko przez dyn, więc program bez zasobu Speaker nie ma tego kodu.
+pub trait SpeakerApi {
+    // Próbki trafiają na koniec tego, co już gra; funkcja nie czeka, aż zabrzmią.
+    fn play(&self, samples: &[i16]) -> Result<(), Ctl>;
+}
+fn speaker_play(speaker: &dyn SpeakerApi, samples: &V) -> R {
+    let V::List(xs) = samples else { return terr("speaker.play: dźwięk musi być listą próbek Int") };
+    let mut out = Vec::with_capacity(xs.len());
+    for (i, x) in xs.iter().enumerate() {
+        match x {
+            V::Int(n @ -32768..=32767) => out.push(*n as i16),
+            _ => return terr(format!("speaker.play: próbka {} to {}, a ma być liczbą od -32768 do 32767", i, show(x))),
+        }
+    }
+    if !out.is_empty() {
+        speaker.play(&out)?;
+    }
+    Ok(V::Unit)
+}
+
+pub fn mk_speaker(_: &Spec) -> R {
+    let sp: Box<dyn SpeakerApi> = if TESTS.get() { Box::new(NoSpeaker) } else { real_speaker()? };
+    Ok(V::Cap(Rc::new(Cap::Speaker(sp))))
+}
+#[cfg(target_os = "macos")]
+fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
+    mac_sound::open()
+}
+#[cfg(target_family = "wasm")]
+fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
+    page::speaker()
+}
+#[cfg(not(any(target_os = "macos", target_family = "wasm")))]
+fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
+    terr("Speaker działa na razie tylko na macOS i w przeglądarce")
+}
+
+// W testach nic nie gra, a próbki i tak są sprawdzane.
+struct NoSpeaker;
+impl SpeakerApi for NoSpeaker {
+    fn play(&self, _: &[i16]) -> Result<(), Ctl> {
+        Ok(())
+    }
+}
+
+// Domyślne wyjście dźwięku z systemu (AudioUnit); funkcje daje dlopen, tak jak w oknie. Działa od pierwszego
+// dźwięku do końca programu, a gdy nie ma co grać, dostaje ciszę.
+#[cfg(target_os = "macos")]
+mod mac_sound {
+    use super::*;
+    use core::sync::atomic::{
+        AtomicPtr, AtomicUsize,
+        Ordering::{Acquire, Relaxed, Release},
+    };
+    use std::ffi::c_void;
+    use std::mem::transmute;
+    use std::ptr::null_mut;
+
+    type Ptr = *mut c_void;
+
+    // AudioComponentDescription
+    #[repr(C)]
+    struct Component {
+        kind: u32,
+        subkind: u32,
+        maker: u32,
+        flags: u32,
+        mask: u32,
+    }
+    // AudioStreamBasicDescription
+    #[repr(C)]
+    struct Format {
+        rate: f64,
+        id: u32,
+        flags: u32,
+        packet_bytes: u32,
+        packet_frames: u32,
+        frame_bytes: u32,
+        channels: u32,
+        bits: u32,
+        reserved: u32,
+    }
+    // AudioBufferList z jednym buforem, bo dźwięk jest mono.
+    #[repr(C)]
+    struct Buffers {
+        count: u32,
+        // Opis bufora zaczyna się od adresu podzielnego przez 8.
+        gap: u32,
+        channels: u32,
+        bytes: u32,
+        data: *mut i16,
+    }
+    type Render = unsafe extern "C" fn(Ptr, Ptr, Ptr, u32, u32, *mut Buffers) -> i32;
+    // AURenderCallbackStruct
+    #[repr(C)]
+    struct Callback(Render, Ptr);
+
+    #[repr(C)]
+    struct Api {
+        find: unsafe extern "C" fn(Ptr, *const Component) -> Ptr,
+        new: unsafe extern "C" fn(Ptr, *mut Ptr) -> i32,
+        set: unsafe extern "C" fn(Ptr, u32, u32, u32, *const c_void, u32) -> i32,
+        init: unsafe extern "C" fn(Ptr) -> i32,
+        start: unsafe extern "C" fn(Ptr) -> i32,
+    }
+
+    // Dźwięk z jednego play. Program dopisuje następne na końcu, a wątek systemu idzie po nich i niczego nie
+    // przydziela ani nie zwalnia, bo pamięć w programie z ministd.rs jest dla jednego wątku.
+    struct Part {
+        samples: Vec<i16>,
+        next: AtomicPtr<Part>,
+    }
+    fn part(samples: &[i16]) -> *mut Part {
+        Box::into_raw(Box::new(Part { samples: samples.to_vec(), next: AtomicPtr::new(null_mut()) }))
+    }
+    // Miejsce, w którym jest wątek systemu.
+    struct Place {
+        part: AtomicPtr<Part>,
+        index: AtomicUsize,
+    }
+    unsafe extern "C" fn render(place: Ptr, _: Ptr, _: Ptr, _: u32, _: u32, out: *mut Buffers) -> i32 {
+        // SAFETY: Place żyje do końca programu, a części od `part` w przód zwalnia dopiero play po ich zagraniu.
+        // System daje bufor na `bytes` bajtów.
+        unsafe {
+            let place = &*(place as *const Place);
+            let out = std::slice::from_raw_parts_mut((*out).data, (*out).bytes as usize / 2);
+            let mut now = place.part.load(Relaxed);
+            let mut index = place.index.load(Relaxed);
+            for x in out {
+                while index == (&(*now).samples).len() {
+                    let next = (*now).next.load(Acquire);
+                    if next.is_null() {
+                        break;
+                    }
+                    (now, index) = (next, 0);
+                }
+                let sample = (&(*now).samples).get(index);
+                *x = sample.copied().unwrap_or(0);
+                index += sample.is_some() as usize;
+            }
+            place.index.store(index, Relaxed);
+            place.part.store(now, Release);
+        }
+        0
+    }
+
+    enum Output {
+        New,
+        // Miejsce, pierwsza niezwolniona część i ostatnia. Nikt ich nie zwalnia na końcu programu, bo wątek
+        // systemu może jeszcze z nich czytać.
+        Runs(&'static Place, *mut Part, *mut Part),
+        // Komputer bez głośników: program działa dalej, tylko po cichu.
+        Silent,
+    }
+    struct Mac(Api, RefCell<Output>);
+
+    pub fn open() -> Result<Box<dyn SpeakerApi>, Ctl> {
+        let p = dlfuns(
+            &[c"/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox"],
+            [
+                c"AudioComponentFindNext",
+                c"AudioComponentInstanceNew",
+                c"AudioUnitSetProperty",
+                c"AudioUnitInitialize",
+                c"AudioOutputUnitStart",
+            ],
+        );
+        let Some(p) = p else { return terr("Speaker: nie ma biblioteki AudioToolbox") };
+        // SAFETY: pola Api stoją w tej samej kolejności co nazwy.
+        Ok(Box::new(Mac(unsafe { transmute::<[*mut u8; 5], Api>(p) }, RefCell::new(Output::New))))
+    }
+
+    impl Mac {
+        // false: nie ma na czym grać.
+        fn start(&self, place: &'static Place) -> bool {
+            // 'auou', 'def ', 'appl': wyjście, które człowiek wybrał w ustawieniach.
+            let wanted = Component { kind: 0x6175_6f75, subkind: 0x6465_6620, maker: 0x6170_706c, flags: 0, mask: 0 };
+            // 'lpcm', liczby ze znakiem (4) bez przerw między próbkami (8)
+            let format = Format {
+                rate: 44100.0,
+                id: 0x6c70_636d,
+                flags: 4 | 8,
+                packet_bytes: 2,
+                packet_frames: 1,
+                frame_bytes: 2,
+                channels: 1,
+                bits: 16,
+                reserved: 0,
+            };
+            let callback = Callback(render, place as *const Place as Ptr);
+            let a = &self.0;
+            // SAFETY: opisy żyją przez całe wywołania, a rozmiary to rozmiary tych struktur.
+            unsafe {
+                let found = (a.find)(null_mut(), &wanted);
+                let mut unit = null_mut();
+                !found.is_null()
+                    && (a.new)(found, &mut unit) == 0
+                    // StreamFormat (8) i SetRenderCallback (23) na wejściu (1) tego wyjścia
+                    && (a.set)(unit, 8, 1, 0, &raw const format as *const c_void, size_of::<Format>() as u32) == 0
+                    && (a.set)(unit, 23, 1, 0, &raw const callback as *const c_void, size_of::<Callback>() as u32) == 0
+                    && (a.init)(unit) == 0
+                    && (a.start)(unit) == 0
+            }
+        }
+    }
+    impl SpeakerApi for Mac {
+        fn play(&self, samples: &[i16]) -> Result<(), Ctl> {
+            let mut output = self.1.borrow_mut();
+            match &mut *output {
+                Output::Silent => {}
+                Output::New => {
+                    let first = part(samples);
+                    let place = Place { part: AtomicPtr::new(first), index: AtomicUsize::new(0) };
+                    let place: &'static Place = Box::leak(Box::new(place));
+                    *output = if self.start(place) { Output::Runs(place, first, first) } else { Output::Silent };
+                }
+                Output::Runs(place, first, last) => {
+                    let new = part(samples);
+                    // SAFETY: wątek systemu nie wraca do części przed `part`, a `last` jest zawsze niezwolniona.
+                    unsafe {
+                        (**last).next.store(new, Release);
+                        *last = new;
+                        let now = place.part.load(Acquire);
+                        while *first != now {
+                            let next = (**first).next.load(Relaxed);
+                            drop(Box::from_raw(*first));
+                            *first = next;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
     }
 }
 
@@ -7698,6 +7975,114 @@ mod mac {
     }
 }
 
+// Okno, dźwięk i pliki w przeglądarce. Funkcje daje sowa.js, a tam strona decyduje, co program dostanie.
+#[cfg(target_family = "wasm")]
+mod page {
+    use super::*;
+
+    #[link(wasm_import_module = "sowa")]
+    unsafe extern "C" {
+        // Każde *_open: 0, gdy strona tego nie podała.
+        fn window_open() -> i32;
+        fn window_is_open() -> i32;
+        // Wstrzymuje program do następnej klatki, a strona w tym czasie działa.
+        fn window_show(pixels: *const u32, count: usize, width: usize);
+        fn window_title(text: *const u8, len: usize);
+        // Nazwy klawiszy rozdzielone zerem; długość wyniku, a treść odbiera take.
+        fn window_keys(held: i32) -> usize;
+        fn speaker_open() -> i32;
+        fn speaker_play(samples: *const i16, count: usize);
+        fn files_open() -> i32;
+        fn files_list(dir: *const u8, len: usize) -> usize;
+        fn files_read(path: *const u8, len: usize) -> usize;
+        // 0, gdy strona nie ma już miejsca.
+        fn files_write(path: *const u8, len: usize, data: *const u8, size: usize) -> i32;
+        fn files_remove(path: *const u8, len: usize);
+        fn take(to: *mut u8);
+    }
+
+    // SAFETY (cały moduł): sowa.js czyta podane kawałki pamięci tylko w czasie wywołania, a take zapisuje
+    // dokładnie tyle bajtów, ile zwróciła funkcja przed nim.
+    fn taken(len: usize) -> Vec<u8> {
+        let mut out = vec![0; len];
+        unsafe { take(out.as_mut_ptr()) };
+        out
+    }
+    fn names(len: usize) -> Vec<String> {
+        let all = String::from_utf8_lossy(&taken(len)).into_owned();
+        all.split('\0').filter(|x| !x.is_empty()).map(String::from).collect()
+    }
+
+    struct Page;
+    pub fn window() -> Result<Box<dyn WindowApi>, Ctl> {
+        if unsafe { window_open() } == 0 {
+            return terr("Window: strona nie dała programowi miejsca na obraz (canvas w run z sowa.js)");
+        }
+        Ok(Box::new(Page))
+    }
+    impl WindowApi for Page {
+        fn is_open(&self) -> bool {
+            unsafe { window_is_open() != 0 }
+        }
+        fn show(&self, pixels: Vec<u32>, width: usize) -> Result<(), Ctl> {
+            out_flush();
+            unsafe { window_show(pixels.as_ptr(), pixels.len(), width) };
+            Ok(())
+        }
+        fn set_title(&self, title: &str) -> Result<(), Ctl> {
+            unsafe { window_title(title.as_ptr(), title.len()) };
+            Ok(())
+        }
+        fn pressed(&self) -> Vec<String> {
+            names(unsafe { window_keys(0) })
+        }
+        fn held(&self) -> Vec<String> {
+            names(unsafe { window_keys(1) })
+        }
+    }
+
+    pub fn speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
+        if unsafe { speaker_open() } == 0 {
+            return terr("Speaker: strona nie pozwoliła programowi grać (sound w run z sowa.js)");
+        }
+        Ok(Box::new(Page))
+    }
+    impl SpeakerApi for Page {
+        fn play(&self, samples: &[i16]) -> Result<(), Ctl> {
+            unsafe { speaker_play(samples.as_ptr(), samples.len()) };
+            Ok(())
+        }
+    }
+
+    // Pliki z katalogu dir: ścieżka wewnątrz niego i treść.
+    pub fn files(dir: &str) -> Result<Vec<(String, Vec<u8>)>, Ctl> {
+        if unsafe { files_open() } == 0 {
+            return terr(format!("Files: strona nie dała programowi miejsca na pliki z katalogu {} (files w run z sowa.js)", dir));
+        }
+        let all = names(unsafe { files_list(dir.as_ptr(), dir.len()) });
+        Ok(all
+            .into_iter()
+            .map(|name| {
+                let path = format!("{}/{}", dir, name);
+                let data = taken(unsafe { files_read(path.as_ptr(), path.len()) });
+                (name, data)
+            })
+            .collect())
+    }
+    pub fn keep(dir: &str, path: &str, data: Option<&[u8]>) -> bool {
+        let path = format!("{}/{}", dir, path);
+        unsafe {
+            match data {
+                Some(d) => files_write(path.as_ptr(), path.len(), d.as_ptr(), d.len()) != 0,
+                None => {
+                    files_remove(path.as_ptr(), path.len());
+                    true
+                }
+            }
+        }
+    }
+}
+
 pub struct Spec {
     // Funkcja, która tworzy zasób (maker).
     pub mk: fn(&Spec) -> R,
@@ -7726,6 +8111,7 @@ pub fn maker(ty: &str) -> (&'static str, fn(&Spec) -> R) {
         "Http" => ("mk_http", mk_http),
         "Mailer" => ("mk_mailer", mk_mailer),
         "Window" => ("mk_window", mk_window),
+        "Speaker" => ("mk_speaker", mk_speaker),
         #[cfg(not(sowa_mini))]
         "Server" => ("mk_server", mk_server),
         #[cfg(not(sowa_mini))]
@@ -9124,6 +9510,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held") => {
                 window_call(&**w, name, arg(0, if name == "show" { "pixels" } else { "text" }), arg(1, "width"))
             }
+            (Cap::Speaker(sp), "play") => speaker_play(&**sp, &arg(0, "samples")),
             (Cap::Server(site, serve), "serve") => serve(*site, &arg(0, "handler")),
             _ => nomethod(),
         },

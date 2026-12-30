@@ -1,0 +1,51 @@
+desc Polecenia dla ekranu 640×350 w 16 kolorach i ramki, z których składają się wszystkie okna gry.
+
+type Colour = Int(α >= 0 && α <= 15)
+  desc Numer koloru karty EGA, np. 0 czarny, 1 niebieski, 4 czerwony, 6 brązowy, 7 jasnoszary, 8 ciemnoszary, 15 biały.
+type Face = Small | Slim | Upright
+  desc Krój pisma: Small to znaki 8×8, Slim to napisy na przyciskach, a Upright to duży napis pisany z dołu do góry.
+type Draw = Fill(x: Int, y: Int, width: Int, height: Int, colour: Colour)
+  | Image(x: Int, y: Int, name: String)
+  | Label(x: Int, y: Int, colour: Colour, face: Face, text: String)
+  | Dots(x: Int, y: Int, colour: Colour, rows: List<String>)
+  | Wait(ms: Int(α >= 0))
+  | Sound(from_hz: Int, to_hz: Int, ms: Int(α >= 0))
+  desc
+    Jedno polecenie. Dots stawia punkt tam, gdzie w wierszu jest `1`, a resztę zostawia.
+    Wait i Sound wstrzymują następne polecenia o podany czas.
+
+fn box(x1: Int, y1: Int, x2: Int, y2: Int, colour: Colour) -> Draw
+  desc Prostokąt podany przez dwa rogi, które też do niego należą.
+
+  example box(10, 20, 12, 20, 7) == Fill(x: 10, y: 20, width: 3, height: 1, colour: 7)
+
+fn frame(x1: Int, y1: Int, x2: Int, y2: Int, colour: Colour) -> List<Draw>
+  desc Ramka gruba na jeden punkt.
+
+fn raised(x1: Int, y1: Int, x2: Int, y2: Int, colour: Colour, light: Colour, dark: Colour) -> List<Draw>
+  desc Płyta z grubym brzegiem: light od góry i z lewej, dark od dołu i z prawej.
+
+fn panel(x1: Int, y1: Int, x2: Int, y2: Int, colour: Colour, light: Colour, dark: Colour) -> List<Draw>
+  desc Płyta z cienkim brzegiem, narysowanym na zewnątrz podanych rogów.
+
+fn window(x1: Int, y1: Int, x2: Int, y2: Int, colour: Colour, light: Colour, dark: Colour) -> List<Draw>
+  desc {panel} z brązową ramką dookoła.
+
+fn write(x: Int, y: Int, colour: Colour, text: String) -> Draw
+  desc Napis znakami 8×8.
+
+fn write_bold(x: Int, y: Int, colour: Colour, text: String) -> List<Draw>
+  desc Ten sam napis dwa razy, drugi raz o punkt w prawo.
+
+fn clear_screen() -> Draw
+  desc Czarny ekran.
+
+fn moved_down(show: List<Draw>, by: Int) -> List<Draw>
+  desc Te same polecenia niżej o podaną liczbę punktów.
+
+  example moved_down([box(1, 2, 3, 4, 7), Wait(ms: 5)], 10) == [box(1, 12, 3, 14, 7), Wait(ms: 5)]
+
+fn duration(show: List<Draw>) -> Int(α >= 0)
+  desc Ile milisekund trwa pokaz.
+
+  example duration([Wait(ms: 50), clear_screen(), Sound(from_hz: 100, to_hz: 100, ms: 20)]) == 70

@@ -5,8 +5,8 @@ fn check_resources(s: State, project: load.Project) -> State
       var out = check_main(s, project, f.decl, f.file.path)
       out = check_terminals(out, project, "resources")
       out = check_terminals(out, project, "resources.test")
-      out = check_windows(out, project, "resources")
-      out = check_windows(out, project, "resources.test")
+      out = check_no_settings(out, project, "resources")
+      out = check_no_settings(out, project, "resources.test")
       out = check_files(out, project, "resources", ".")
       out = check_files(out, project, "resources.test", "memory")
       out = check_servers(out, project, "resources")
@@ -57,7 +57,7 @@ fn check_resource(s: State, project: load.Project, part: String, name: String, s
   start = "[" + part + "] " + name + ": type = \"" + declared
   return toml_err(s, e.line, start + "\", a main ma " + name + ": " + shape)
 
-// ---------- Terminal, Window, Files i ExecutableFiles ----------
+// ---------- Terminal, Window, Speaker, Files i ExecutableFiles ----------
 
 fn kind_text(e: load.TomlEntry) -> String
   return load.toml_text(e.value, "type") as String or ""
@@ -80,13 +80,15 @@ fn check_terminals(s: State, project: load.Project, part: String) -> State
         out = toml_err(out, e.line, "[" + part + "] " + e.key + ": " + f.name + " " + problem)
   return out
 
-fn check_windows(s: State, project: load.Project, part: String) -> State
+fn check_no_settings(s: State, project: load.Project, part: String) -> State
   var out = s
-  for e in of_type(project, part, "Window")
-    for f in fields_in(e)
-      if not contains(["type", "only"], f.name)
-        start = "[" + part + "] " + e.key + ": " + f.name
-        out = toml_err(out, e.line, start + " nie jest polem Window (jest tylko only)")
+  for e in load.section(project.toml, part)
+    shape = kind_text(e)
+    if shape == "Window" || shape == "Speaker"
+      for f in fields_in(e)
+        if not contains(["type", "only"], f.name)
+          start = "[" + part + "] " + e.key + ": " + f.name
+          out = toml_err(out, e.line, start + " nie jest polem " + shape + " (jest tylko only)")
   return out
 
 fn terminal_problem(part: String, f: load.TomlField) -> String

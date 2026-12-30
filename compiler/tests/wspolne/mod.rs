@@ -120,6 +120,18 @@ pub fn wasm(dir: &Path, args: &[String]) -> Command {
     c
 }
 
+// Node albo Bun, który umie wstrzymać program na czas jednej klatki (JSPI); Node umie to od wersji 25.
+// W CI brak obu to błąd.
+pub fn has_jspi() -> Option<&'static str> {
+    let ok = |c: &&str| Command::new(c).args(["-e", "process.exit(WebAssembly.Suspending ? 0 : 1)"]).output().is_ok_and(|o| o.status.success());
+    let found = ["node", "bun"].into_iter().find(ok);
+    assert!(found.is_some() || std::env::var_os("CI").is_none(), "ani node, ani bun nie ma WebAssembly.Suspending");
+    if found.is_none() {
+        eprintln!("pominięte: ani node, ani bun nie ma WebAssembly.Suspending");
+    }
+    found
+}
+
 pub fn run(mut c: Command, input: &[u8]) -> Out {
     let mut p = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     // Osobny wątek, bo duże wejście i duże wyjście naraz zablokowałyby oba potoki. Program może też nie czytać wejścia.

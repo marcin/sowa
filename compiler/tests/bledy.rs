@@ -1,4 +1,4 @@
-// Co sowa check zgłasza dla Float, Map, Bytes, bitów, Terminal, Files, ExecutableFiles i Window, i że poprawne programy
+// Co sowa check zgłasza dla Float, Map, Bytes, bitów, Terminal, Files, ExecutableFiles, Window i Speaker, i że poprawne programy
 // nie dostają błędów. Linia, która ma dać błąd, kończy się komentarzem `// błąd: fragment`;
 // kilka fragmentów (także od kilku błędów w tej linii) rozdziela ` & `.
 mod wspolne;
@@ -919,6 +919,22 @@ fn zapis(output: ExecutableFiles) -> Bool
 fn klawisze(window: Window) -> Bool
   k = window.pressed()
   return contains(window.held(), "left") && window.is_open() && len(k) > 0
+"#,
+    );
+    check(
+        "metody-speaker",
+        r#"fn speaker_zle(speaker: Speaker, window: Window) -> Int
+  speaker.play() // błąd: Speaker.play & argument
+  speaker.play([1], 2) // błąd: Speaker.play & argument
+  speaker.play(1) // błąd: Speaker.play & List & Int
+  a1 = speaker.play([1]) // błąd: Speaker.play
+  speaker.stop() // błąd: nie ma metody stop & play
+  return dobrze(window) // błąd: Speaker & Window
+
+fn dobrze(speaker: Speaker) -> Int
+  speaker.play([])
+  speaker.play(samples: [0, 32767, -32768])
+  return 1
 "#,
     );
 }

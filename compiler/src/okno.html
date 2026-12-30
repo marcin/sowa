@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Sowa</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #111; color: #ddd; font: 16px system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; }
+  canvas { max-width: 100%; outline: none; }
+  pre { max-width: 90%; margin: 0; overflow: auto; }
+  pre:empty { display: none; }
+</style>
+<canvas width="1" height="1"></canvas>
+<pre></pre>
+<button hidden>Uruchom jeszcze raz</button>
+
+<!-- Uruchamia program z oknem. sowa zapisuje tę stronę obok programu, jako .sowa/index.html. -->
+<script type="module">
+  import { load, run } from "./sowa.js";
+
+  const canvas = document.querySelector("canvas");
+  const text = document.querySelector("pre");
+  const again = document.querySelector("button");
+
+  async function start() {
+    again.hidden = true;
+    text.textContent = "";
+    try {
+      const { output, errors } = await run(await app, { canvas, sound: true, files: localStorage });
+      text.textContent = output + errors;
+    } catch (e) {
+      text.textContent = e.message;
+    }
+    again.hidden = false;
+  }
+  const app = load("app.wasm");
+  again.onclick = start;
+  start();
+</script>

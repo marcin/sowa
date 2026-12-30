@@ -1,0 +1,16 @@
+fn play(game: Game, direction: Direction, ms: Int) -> Played
+  // Moneta daje 10 punktów, a po trzech sekundach znika 5.
+  example play(new_game(level_items(["T$E"]), 100, 0, 0), ToRight, 10).game.points == 10
+  example play(new_game(level_items(["T.E"]), 100, 0, 0), Standing, 2900).game.points == 0
+  example play(new_game(level_items(["T.E"]), 100, 0, 0), Standing, 3100).game.points == -5
+  // Trzymany klawisz nie przyspiesza: jedno wywołanie to jeden krok.
+  example drawing(items_of(play(new_game(level_items(["T..E"]), 100, 0, 0), ToRight, 1000).game.board), 4, 1) == [" T.E"]
+
+fn next_tick(game: Game) -> Int(α >= 10 && α <= 100)
+  example next_tick(new_game(level_items(["T.E"]), 800, 0, 0)) == 10
+  example next_tick(play(new_game(level_items(["T.E"]), 800, 0, 0), Standing, 1).game) == 100
+
+test Kamień spada na Tasmana, gdy ten nie ucieknie
+  game = new_game(level_items(["oE", " ", "T"]), 100, 0, 0)
+  play(game, Standing, 10).outcome == Going
+  play(game, Standing, 100).outcome == Dead
