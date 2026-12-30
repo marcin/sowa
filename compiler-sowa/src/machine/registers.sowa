@@ -1,0 +1,13 @@
+desc Rejestry i skoki pojedynczej instrukcji kodu pośredniego.
+
+fn reads(ins: Ins) -> List<Int>
+  desc Rejestry, które instrukcja czyta. Rejestr czytany dwa razy jest na liście dwa razy.
+  example reads(IntOp(op: AluAdd, d: 5, left: 3, right: InReg(reg: 4))) == [3, 4]
+
+fn written(ins: Ins) -> MaybeReg
+  desc Rejestr, do którego instrukcja zapisuje wynik.
+  example written(Move(d: 5, from: 3)) == Reg(reg: 5)
+
+fn targets(ins: Ins) -> List<Int>
+  desc Bloki, do których instrukcja skacze.
+  example targets(Jump(to: 2)) == [2]
