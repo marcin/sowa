@@ -1,0 +1,6 @@
+desc
+  Które opisy z docs/ człowiek przejrzał i przy jakiej wersji kodu: czyta docs.lock.
+  Odpowiada compiler/src/docslock.rs, a zapis pliku zostaje na razie tam.
+
+fn warnings(project: load.Project, env: names.Env, files: Files) -> List<Diag>
+  desc Opisy do przejrzenia: nowe powiązania z kodem i zmienione symbole. Bez docs.lock nie ma żadnych.

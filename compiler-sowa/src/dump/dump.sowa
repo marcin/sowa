@@ -1,0 +1,8 @@
+desc
+  sowa dump ETAP ŚCIEŻKA…: wynik jednego etapu jako tekst, do porównania z `sowa dump` z kompilatora w Ruście.
+  Odpowiada compiler/src/dump.rs.
+
+fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFiles, words: List<String>)
+  desc
+    words: etap i ścieżki. Tylko `image PLIK WYNIK` coś zapisuje: program z rozkazów i danych
+    w postaci z `sowa dump image`.

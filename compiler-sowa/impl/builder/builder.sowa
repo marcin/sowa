@@ -1,7 +1,3 @@
-fn problems(p: load.Project, env: names.Env, tests: Bool) -> Problems
-  found = checking.problems(p, env, [], tests)
-  return Problems(errors: found.errors, warnings: found.warnings)
-
 fn program_file(p: load.Project, env: names.Env, fakes: List<String>, name: String, files: Files, templates: Files) -> Bytes | BuildError
   match lower.lower_program(p, env, checking.resource_names(p, "resources"), fakes, true, helper_names(), files)
     lower.CannotLower e => return BuildError(message: e.text)

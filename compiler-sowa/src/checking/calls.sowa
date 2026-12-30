@@ -28,7 +28,7 @@ fn check_fields(s: State, record: String, given: List<WithField>, line: Int) -> 
     podstawie typu musi do niego pasować.
 
 fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, line: Int) -> State
-  desc Argumenty metody Terminal, Files albo bazy: liczba, nazwy i typy.
+  desc Argumenty metody Terminal, Files, ExecutableFiles albo bazy: liczba, nazwy i typy.
 
 fn check_mail(s: State, args: List<Arg>, line: Int) -> State
   desc mail.send(to, subject, body): adresat, temat i treść HTML.
