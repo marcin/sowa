@@ -4,7 +4,7 @@
 mod wspolne;
 use std::path::Path;
 use std::process::Command;
-use wspolne::{Out, files, project, run, sowa};
+use wspolne::{Out, bare, files, project, run, sowa};
 
 const THREADS: [&str; 5] = ["1", "2", "7", "20", "test"];
 
@@ -22,7 +22,7 @@ fn same(dir: &Path) -> String {
     for n in THREADS {
         let out = built(dir, n);
         assert_eq!(out.text(), plain.text(), "SOWA_THREADS={n}");
-        assert_eq!(out.stderr, plain.stderr, "SOWA_THREADS={n}");
+        assert_eq!(out.stderr, bare(&plain.stderr), "SOWA_THREADS={n}");
         assert_eq!(out.code, plain.code, "SOWA_THREADS={n}");
     }
     let mut code = String::new();

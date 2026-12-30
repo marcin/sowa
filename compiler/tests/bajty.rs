@@ -125,7 +125,7 @@ fn sumy_kontrolne_i_dzialania_na_bitach() {
     ] {
         let o = both(&p, &["do", x]);
         assert_eq!((o.text().as_str(), o.code), ("", Some(1)), "{}", x);
-        assert_eq!(o.stderr, format!("błąd programu: {}\n", want), "{}", x);
+        assert_eq!(bare(&o.stderr), format!("błąd programu: {}\n", want), "{}", x);
     }
     let _ = fs::remove_dir_all(&p);
 }
@@ -158,7 +158,7 @@ fn bajty_w_json_to_blad_z_podpowiedzia() {
     for x in ["rekord", "lista", "same"] {
         let o = both(&p, &[x]);
         assert_eq!((o.text().as_str(), o.code), ("", Some(1)), "{}", x);
-        assert_eq!(o.stderr, "błąd programu: Bytes nie da się zapisać w JSON (zamień przez to_hex albo to_text)\n", "{}", x);
+        assert_eq!(bare(&o.stderr), "błąd programu: Bytes nie da się zapisać w JSON (zamień przez to_hex albo to_text)\n", "{}", x);
     }
     let _ = fs::remove_dir_all(&p);
 }

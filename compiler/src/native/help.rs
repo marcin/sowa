@@ -25,7 +25,7 @@ fn bad(e: Ctl) -> Ri {
     Ri { v: 0, e: Box::into_raw(e.0) as usize }
 }
 unsafe fn ctl(e: usize) -> Ctl {
-    Ctl(Box::from_raw(e as *mut Why))
+    Ctl(Box::from_raw(e as *mut Fault))
 }
 #[inline(always)]
 unsafe fn out<T>(p: *mut T, r: Result<T, Ctl>) -> Ri {

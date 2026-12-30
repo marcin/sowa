@@ -42,7 +42,7 @@ fn check(dir: &Path, exes: &[PathBuf], prog: &[&str], input: &[u8], code: i32, s
     for built in all {
         same(&what, &vm, &built);
     }
-    assert_eq!(vm.stderr, stderr, "{}: stderr", what);
+    assert_eq!(bare(&vm.stderr), stderr, "{}: stderr", what);
     assert!(vm.stdout == stdout, "{}: stdout {:?}", what, vm.text().chars().take(300).collect::<String>());
     assert_eq!(vm.code, Some(code), "{}: kod", what);
 }
@@ -341,7 +341,7 @@ fn blad_odczytu_wejscia() {
     for (cmd, method) in [("text", "read"), ("hex", "read_bytes"), ("all", "lines"), ("copy", "lines")] {
         for mut c in both(&dir, &exes, &[cmd]) {
             let o = c.stdin(std::fs::File::open(&dir).unwrap()).output().unwrap();
-            assert_eq!(String::from_utf8_lossy(&o.stderr), format!("błąd programu: terminal.{}: błąd odczytu\n", method));
+            assert_eq!(bare(&String::from_utf8_lossy(&o.stderr)), format!("błąd programu: terminal.{}: błąd odczytu\n", method));
             assert_eq!((o.status.code(), o.stdout.as_slice()), (Some(1), &b""[..]));
         }
     }
@@ -349,7 +349,7 @@ fn blad_odczytu_wejscia() {
     let bad = std::ffi::OsStr::from_bytes(b"x\xff");
     for mut c in both(&dir, &exes, &["args"]) {
         let o = c.arg(bad).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&o.stderr), "błąd programu: terminal.args: argument 2 nie jest tekstem UTF-8\n");
+        assert_eq!(bare(&String::from_utf8_lossy(&o.stderr)), "błąd programu: terminal.args: argument 2 nie jest tekstem UTF-8\n");
         assert_eq!(o.status.code(), Some(1));
     }
     let o = Command::new(EXE).arg("run").arg(bad).output().unwrap();

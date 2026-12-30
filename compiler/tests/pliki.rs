@@ -397,7 +397,7 @@ fn bad_text(p: &Path) {
     for c in ["lines|k/zle", "each|k/zle|list,", "all|k/zle|list,"] {
         let o = both(p, c, &format!("write_bytes|k/zle|97,10,98,10,255,10,99\n{}\nlist|\n", c), &clean);
         assert_eq!(o.text(), "FileSaved\n", "{}", c);
-        assert_eq!(o.stderr, "błąd programu: files.lines(k/zle): wiersz 3 nie jest tekstem UTF-8 (surowe bajty daje read_bytes)\n");
+        assert_eq!(bare(&o.stderr), "błąd programu: files.lines(k/zle): wiersz 3 nie jest tekstem UTF-8 (surowe bajty daje read_bytes)\n");
         assert_eq!(o.code, Some(1), "{}", c);
     }
 }
@@ -411,14 +411,14 @@ fn bad_dir(p: &Path) {
     };
     let o = both(p, "brak katalogu", "list|\n", &gone);
     assert_eq!((o.code, o.text().as_str()), (Some(1), ""));
-    assert_eq!(o.stderr, "błąd programu: Files: nie ma katalogu dane (dir w sowa.toml)\n");
+    assert_eq!(bare(&o.stderr), "błąd programu: Files: nie ma katalogu dane (dir w sowa.toml)\n");
     let file = || {
         gone();
         fs::write(&dane, "x").unwrap();
     };
     let o = both(p, "plik zamiast katalogu", "list|\n", &file);
     assert_eq!((o.code, o.text().as_str()), (Some(1), ""));
-    assert_eq!(o.stderr, "błąd programu: Files: dane to plik, a dir w sowa.toml ma być katalogiem\n");
+    assert_eq!(bare(&o.stderr), "błąd programu: Files: dane to plik, a dir w sowa.toml ma być katalogiem\n");
     let link = || {
         gone();
         let _ = fs::remove_dir_all(p.join("inne"));
