@@ -1,0 +1,288 @@
+// LoadFact: pod adresem leży wartość rejestru. SameFact: copy jest kopią of. RangeFact: Int jest w zakresie
+// z tej strony (dół, góra). IndexFact: indeks mieści się w długości.
+type Fact = LoadFact(size: Size, at: Memory, reg: Int)
+  | OpFact(op: Alu, left: Int, right: Operand, reg: Int)
+  | SameFact(copy: Int, of: Int)
+  | RangeFact(reg: Int, low: Bool, high: Bool)
+  | IndexFact(index: Int, length: Operand)
+
+type Step
+  ins: List<Ins>
+  facts: List<Fact>
+
+fn reuse(w: Work) -> Work
+  ways = added(ways_in(w), at(w.func.order, 0), 2)
+  mixed = frame_escapes(w)
+  var code = w.code
+  // Fakty na wejściu do bloku.
+  var ends = empty_map()
+  for b in w.func.order
+    var facts = get(ends, b) as List<Fact> or []
+    var out = []
+    for i in code_at(code, b)
+      s = step(facts, i, mixed)
+      out = out + s.ins
+      facts = s.facts
+    code = put(code, b, out)
+    for t in machine.targets(last_ins(out))
+      if number_at(ways, t) == 1
+        ends = put(ends, t, facts)
+  return w with code: code
+
+// Czy adres miejsca w ramce trafia gdzieś poza argumenty pomocników. Wtedy zapis do ramki może zmienić to,
+// co czytamy przez rejestr.
+fn frame_escapes(w: Work) -> Bool
+  var frame = empty_map()
+  for b in w.func.order
+    for i in code_at(w.code, b)
+      match i
+        AddressOf a =>
+          if a.at is SlotAt
+            frame = put(frame, a.d, true)
+        _ => _ = i
+  if len(frame) == 0
+    return false
+  for b in w.func.order
+    for i in code_at(w.code, b)
+      if not i is CallFn
+        for r in machine.reads(i)
+          if has_key(frame, r)
+            return true
+  return false
+
+fn step(facts: List<Fact>, original: Ins, mixed: Bool) -> Step
+  ins = swapped(facts, original)
+  match ins
+    Load i =>
+      had = loaded(facts, i)
+      if had >= 0
+        return copied(facts, i.d, had)
+      if i.at is RegAt && machine.reads(i) == [i.d]
+        return Step(ins: [i], facts: forget(facts, i.d))
+      return Step(ins: [i], facts: remember(forget(facts, i.d), LoadFact(size: i.size, at: i.at, reg: i.d)))
+    IntOp i =>
+      had = computed(facts, i)
+      if had >= 0
+        return copied(facts, i.d, had)
+      if i.left == i.d || i.right == InReg(reg: i.d)
+        return Step(ins: [i], facts: forget(facts, i.d))
+      return Step(ins: [i], facts: remember(forget(facts, i.d), OpFact(op: i.op, left: i.left, right: i.right, reg: i.d)))
+    Move i => return copied(facts, i.d, i.from)
+    CheckInt i =>
+      c = unchecked(facts, i)
+      if not c.low && not c.high
+        return Step(ins: [], facts: facts)
+      return Step(ins: [c], facts: remember(facts, RangeFact(reg: c.reg, low: c.low, high: c.high)))
+    Trap i =>
+      if i.cc == CcHs && i.why is WhyAt
+        if in_range(facts, i)
+          return Step(ins: [], facts: facts)
+        return Step(ins: [i], facts: remember(facts, IndexFact(index: i.left, length: i.right)))
+      return Step(ins: [i], facts: facts)
+    Store i =>
+      after = wrote(facts, i.at, 8, mixed)
+      match i.value
+        InReg r =>
+          if i.size == SizeX || i.size == SizeD
+            return Step(ins: [i], facts: remember(after, LoadFact(size: i.size, at: i.at, reg: r.reg)))
+          return Step(ins: [i], facts: after)
+        _ => return Step(ins: [i], facts: after)
+    CopyBytes i => return Step(ins: [i], facts: wrote(facts, i.to, i.size, mixed))
+    // Po wołaniu nie trzymamy niczego: to, co czekałoby na użycie, zajmowałoby zachowywane rejestry.
+    CallFn => return Step(ins: [ins], facts: [])
+    Retain => return Step(ins: [ins], facts: counted(facts))
+    Release => return Step(ins: [ins], facts: counted(facts))
+    ReleaseMemory => return Step(ins: [ins], facts: counted(facts))
+    _ =>
+      match machine.written(ins)
+        Reg d => return Step(ins: [ins], facts: forget(facts, d.reg))
+        NoReg => return Step(ins: [ins], facts: facts)
+
+fn copied(facts: List<Fact>, d: Int, from: Int) -> Step
+  if d == from
+    return Step(ins: [], facts: facts)
+  return Step(ins: [Move(d: d, from: from)], facts: remember(forget(facts, d), SameFact(copy: d, of: from)))
+
+// Pamiętamy najwyżej 24 fakty: starsze i tak rzadko się przydają, a dłużej trzymałyby rejestry.
+fn remember(facts: List<Fact>, f: Fact) -> List<Fact>
+  if len(facts) < 24
+    return facts + [f]
+  var out = []
+  var k = 1
+  while k < len(facts)
+    out = out + [at(facts, k)]
+    k = k + 1
+  return out + [f]
+
+fn loaded(facts: List<Fact>, i: Load) -> Int
+  for f in facts
+    match f
+      LoadFact x =>
+        if x.size == i.size && x.at == i.at
+          return x.reg
+      _ => _ = f
+  return -1
+
+fn computed(facts: List<Fact>, i: IntOp) -> Int
+  for f in facts
+    match f
+      OpFact x =>
+        if x.left == i.left && x.op == i.op && x.right == i.right
+          return x.reg
+      _ => _ = f
+  return -1
+
+fn unchecked(facts: List<Fact>, i: CheckInt) -> CheckInt
+  var low = i.low
+  var high = i.high
+  for f in facts
+    match f
+      RangeFact x =>
+        if x.reg == i.reg
+          low = low && not x.low
+          high = high && not x.high
+      _ => _ = f
+  return i with low: low, high: high
+
+fn in_range(facts: List<Fact>, i: Trap) -> Bool
+  for f in facts
+    match f
+      IndexFact x =>
+        if x.index == i.left && x.length == i.right
+          return true
+      _ => _ = f
+  return false
+
+// Rejestr dostaje nową wartość.
+fn forget(facts: List<Fact>, r: Int) -> List<Fact>
+  return facts.filter(f => not about(f, r))
+
+fn about(f: Fact, r: Int) -> Bool
+  match f
+    LoadFact x => return x.reg == r || based_on(x.at, r)
+    OpFact x => return x.left == r || x.reg == r || is_reg(x.right, r)
+    SameFact x => return x.copy == r || x.of == r
+    RangeFact x => return x.reg == r
+    IndexFact x => return x.index == r || is_reg(x.length, r)
+
+fn based_on(m: Memory, r: Int) -> Bool
+  match m
+    RegAt x => return x.reg == r
+    SlotAt => return false
+
+// Zapis size bajtów pod adres.
+fn wrote(facts: List<Fact>, to: Memory, size: Int, mixed: Bool) -> List<Fact>
+  return facts.filter(f => survives(f, to, size, mixed))
+
+fn survives(f: Fact, to: Memory, size: Int, mixed: Bool) -> Bool
+  match f
+    LoadFact x =>
+      match x.at, to
+        SlotAt a, SlotAt b => return a.slot != b.slot || apart(a.offset, x.size, b.offset, size)
+        RegAt a, RegAt b => return a.reg == b.reg && apart(a.offset, x.size, b.offset, size)
+        _, _ => return not mixed
+    _ => return true
+
+fn apart(offset: Int, read: Size, to: Int, size: Int) -> Bool
+  return offset + bytes_of(read) <= to || to + size <= offset
+
+fn bytes_of(size: Size) -> Int
+  match size
+    SizeB => return 1
+    SizeW => return 4
+    _ => return 8
+
+// Zmienia się licznik któregoś bloku.
+fn counted(facts: List<Fact>) -> List<Fact>
+  return facts.filter(f => not reads_count(f))
+
+fn reads_count(f: Fact) -> Bool
+  match f
+    LoadFact x =>
+      match x.at
+        RegAt m => return m.offset == 0
+        SlotAt => return false
+    _ => return false
+
+// Czyta oryginał zamiast kopii, więc kopia często staje się zbędna.
+fn swapped(facts: List<Fact>, ins: Ins) -> Ins
+  if len(facts.filter(f => f is SameFact)) == 0
+    return ins
+  match ins
+    Move i => return i with from: origin(facts, i.from)
+    FloatUnary i => return i with value: origin(facts, i.value)
+    ToFloat i => return i with value: origin(facts, i.value)
+    FloorOf i => return i with value: origin(facts, i.value)
+    CheckInt i => return i with reg: origin(facts, i.reg)
+    CheckFloat i => return i with reg: origin(facts, i.reg)
+    IntOp i => return i with left: origin(facts, i.left), right: origin_operand(facts, i.right)
+    SetIf i => return i with left: origin(facts, i.left), right: origin_operand(facts, i.right)
+    MulCheck i => return i with left: origin(facts, i.left), right: origin_operand(facts, i.right)
+    Branch i => return i with left: origin(facts, i.left), right: origin_operand(facts, i.right)
+    FloatBin i => return i with left: origin(facts, i.left), right: origin(facts, i.right)
+    FloatSetIf i => return i with left: origin(facts, i.left), right: origin(facts, i.right)
+    FloatBranch i => return i with left: origin(facts, i.left), right: origin(facts, i.right)
+    LoadIndex i => return i with base: origin(facts, i.base), index: origin(facts, i.index)
+    Load i => return i with at: origin_memory(facts, i.at)
+    Store i => return i with value: origin_operand(facts, i.value), at: origin_memory(facts, i.at)
+    CopyBytes i => return i with to: origin_memory(facts, i.to), from: origin_memory(facts, i.from)
+    Trap i =>
+      right = origin_operand(facts, i.right)
+      return i with left: origin(facts, i.left), right: right, why: origin_why(facts, i.why)
+    _ => return ins
+
+fn origin(facts: List<Fact>, r: Int) -> Int
+  for f in facts
+    match f
+      SameFact x =>
+        if x.copy == r
+          return x.of
+      _ => _ = f
+  return r
+
+fn origin_operand(facts: List<Fact>, o: Operand) -> Operand
+  match o
+    InReg r => return InReg(reg: origin(facts, r.reg))
+    _ => return o
+
+fn origin_memory(facts: List<Fact>, m: Memory) -> Memory
+  match m
+    RegAt r => return r with reg: origin(facts, r.reg)
+    SlotAt => return m
+
+fn origin_why(facts: List<Fact>, w: Why) -> Why
+  match w
+    WhyInt x => return WhyInt(reg: origin(facts, x.reg))
+    WhyRem x => return WhyRem(reg: origin(facts, x.reg))
+    WhyAt x => return WhyAt(index: origin(facts, x.index), length: origin(facts, x.length))
+    _ => return w
+
+fn unused(w: Work, before: Uses) -> Used
+  var code = w.code
+  var reads = before.reads
+  var writes = before.writes
+  for b in w.func.order.reverse()
+    ins = code_at(code, b)
+    var left = []
+    for i in ins.reverse()
+      d = removable(i)
+      if d >= 0 && number_at(reads, d) == 0
+        writes = added(writes, d, -1)
+        for r in machine.reads(i)
+          reads = added(reads, r, -1)
+      else
+        left = left + [i]
+    if len(left) < len(ins)
+      code = put(code, b, left.reverse())
+  return Used(work: (w with code: code), uses: Uses(reads: reads, writes: writes))
+
+// Rejestr wyniku działania, które poza tym niczego nie zmienia, albo -1.
+fn removable(i: Ins) -> Int
+  match i
+    Load x => return x.d
+    Move x => return x.d
+    IntOp x => return x.d
+    LoadInt x => return x.d
+    LoadWide x => return x.d
+    SetIf x => return x.d
+    _ => return -1

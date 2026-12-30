@@ -1,0 +1,118 @@
+fn opened(f: Func) -> Work
+  var code = empty_map()
+  var label = 0
+  for b in f.blocks
+    code = put(code, label, b.ins)
+    label = label + 1
+  return Work(func: (f with blocks: []), code: code, depths: f.blocks.map(b => b.depth))
+
+fn closed(w: Work) -> Func
+  var blocks = []
+  for depth in w.depths
+    blocks = blocks + [Block(ins: code_at(w.code, len(blocks)), depth: depth)]
+  return w.func with blocks: blocks
+
+fn with_order(w: Work, code: Map<Int, List<Ins>>, order: List<Int>) -> Work
+  return w with code: code, func: (w.func with order: order)
+
+fn code_at(code: Map<Int, List<Ins>>, label: Int) -> List<Ins>
+  return get(code, label) as List<Ins> or []
+
+fn last_ins(ins: List<Ins>) -> Ins
+  if len(ins) == 0
+    return Ret(value: NoReg)
+  return at(ins, len(ins) - 1)
+
+fn without_last(ins: List<Ins>) -> List<Ins>
+  var out = []
+  for i in ins
+    if len(out) + 1 < len(ins)
+      out = out + [i]
+  return out
+
+fn number_at(m: Map<Int, Int>, key: Int) -> Int
+  return get(m, key) as Int or 0
+
+fn added(m: Map<Int, Int>, key: Int, n: Int) -> Map<Int, Int>
+  before = number_at(m, key)
+  return put(m, key, before + n)
+
+fn counts(w: Work) -> Uses
+  var reads = empty_map()
+  var writes = empty_map()
+  for b in w.func.order
+    for i in code_at(w.code, b)
+      for r in machine.reads(i)
+        reads = added(reads, r, 1)
+      match machine.written(i)
+        Reg d => writes = added(writes, d.reg, 1)
+        NoReg => _ = b
+  for c in w.func.cleans
+    match held_reg(c)
+      Reg r => reads = added(reads, r.reg, 1000)
+      NoReg => _ = c
+  return Uses(reads: reads, writes: writes)
+
+fn held_reg(c: Clean) -> MaybeReg
+  match c.what
+    HeldReg h => return Reg(reg: h.reg)
+    HeldMemory h =>
+      match h.at
+        RegAt m => return Reg(reg: m.reg)
+        SlotAt => return NoReg
+
+fn ways_in(w: Work) -> Map<Int, Int>
+  var ways = empty_map()
+  for b in w.func.order
+    for t in machine.targets(last_ins(code_at(w.code, b)))
+      ways = added(ways, t, 1)
+  return ways
+
+fn glue(w: Work) -> Work
+  ways = added(ways_in(w), at(w.func.order, 0), 2)
+  var code = w.code
+  var gone = empty_map()
+  for b in w.func.order
+    if not has_key(gone, b)
+      var out = []
+      var ins = code_at(code, b)
+      var next = only_next(w, ways, b, ins)
+      var longer = false
+      while next >= 0
+        gone = put(gone, next, true)
+        out = out + without_last(ins)
+        ins = code_at(code, next)
+        next = only_next(w, ways, b, ins)
+        longer = true
+      if longer
+        code = put(code, b, out + ins)
+  return with_order(w, code, w.func.order.filter(b => not has_key(gone, b)))
+
+// Blok, który można dokleić do bloku b kończącego się na ins, albo -1.
+fn only_next(w: Work, ways: Map<Int, Int>, b: Int, ins: List<Ins>) -> Int
+  match last_ins(ins)
+    Jump j =>
+      if j.to != b && number_at(ways, j.to) == 1 && at(w.depths, j.to) == at(w.depths, b)
+        return j.to
+      return -1
+    _ => return -1
+
+fn is_reg(o: Operand, r: Int) -> Bool
+  match o
+    InReg x => return x.reg == r
+    _ => return false
+
+fn opposite(cc: Compare) -> Compare
+  match cc
+    CcEq => return CcNe
+    CcNe => return CcEq
+    CcHs => return CcLo
+    CcLo => return CcHs
+    CcMi => return CcPl
+    CcPl => return CcMi
+    CcHi => return CcLs
+    CcLs => return CcHi
+    CcGe => return CcLt
+    CcLt => return CcGe
+    CcGt => return CcLe
+    CcLe => return CcGt

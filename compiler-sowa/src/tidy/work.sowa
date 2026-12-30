@@ -1,0 +1,50 @@
+desc Funkcja w trakcie poprawek i to, czego potrzebuje każda z nich.
+
+type Work
+  desc
+    Elementu listy nie da się zmienić w miejscu, więc treść bloków leży w mapie code, a pole blocks
+    w func jest puste.
+
+  func: Func
+  code: Map<Int, List<Ins>>
+  depths: List<Int>
+
+type Uses
+  desc Ile razy rejestr jest czytany i zapisywany.
+
+  reads: Map<Int, Int>
+  writes: Map<Int, Int>
+
+fn opened(f: Func) -> Work
+
+fn closed(w: Work) -> Func
+
+fn with_order(w: Work, code: Map<Int, List<Ins>>, order: List<Int>) -> Work
+
+fn code_at(code: Map<Int, List<Ins>>, label: Int) -> List<Ins>
+
+fn last_ins(ins: List<Ins>) -> Ins
+  desc Ostatnia instrukcja. Pusty blok donikąd nie prowadzi, więc liczy się jak koniec funkcji.
+
+fn without_last(ins: List<Ins>) -> List<Ins>
+
+fn number_at(m: Map<Int, Int>, key: Int) -> Int
+
+fn added(m: Map<Int, Int>, key: Int, n: Int) -> Map<Int, Int>
+  example number_at(added(empty_map(), 3, 2), 3) == 2
+
+fn counts(w: Work) -> Uses
+
+fn ways_in(w: Work) -> Map<Int, Int>
+  desc Ile skoków prowadzi do bloku.
+
+fn glue(w: Work) -> Work
+  desc Blok, do którego prowadzi tylko jeden skok, staje się dalszym ciągiem tego, który skacze.
+
+fn held_reg(c: Clean) -> MaybeReg
+  desc Rejestr potrzebny przy sprzątaniu.
+
+fn is_reg(o: Operand, r: Int) -> Bool
+
+fn opposite(cc: Compare) -> Compare
+  example opposite(CcLt) == CcGe
