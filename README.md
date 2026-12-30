@@ -112,7 +112,7 @@ Agent może dopisać test w każdej chwili, ale zmiana albo usunięcie testu tra
 
 ## Sowa i Blood
 
-[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Blood dużo szybciej przetwarza duże pliki.**
+[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Na dużych plikach raz szybsza jest Sowa, raz Blood**, przy czym Sowa dzieli pracę między wiele rdzeni, a Blood używa jednego oraz dużo mniej procesora i pamięci.
 
 Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (domyślnie), a `sowa build --native` sam tworzy kod maszynowy, na razie tylko na macOS na Apple Silicon.
 
@@ -120,7 +120,7 @@ Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (d
 |---|---|---|---|
 | **Praca nad kodem, po małej zmianie** | | | |
 | testy konwertera Markdowna (`sowa test`, bez budowania) | **0,03 s** | **0,03 s** | 0,76 s |
-| gotowy program: konwerter Markdowna | 0,39 s | **0,02 s** | 0,52 s |
+| gotowy program: konwerter Markdowna | 0,42 s | **0,02 s** | 0,51 s |
 | gotowy program: serwer zadań | 0,19 s | **0,007 s** | 1,3 s |
 | **Serwer z bazą SQLite, zapytania na sekundę** | | | |
 | lista 3 zadań w JSON-ie | **160 400** | 138 000 | 86 100 |
@@ -128,17 +128,21 @@ Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (d
 | dodanie zadania | **75 300** | 73 600 | 18 700 |
 | dodanie zadania, gdy oba tak samo zapisują na dysk | **75 300** | 73 600 | 48 100 |
 | **Pliki** | | | |
-| Markdown na HTML, 10 KB | 2,0 ms | 2,2 ms | 2,0 ms |
-| Markdown na HTML, 1,9 MB | 20 ms | 38 ms | **8 ms** |
-| statystyki z CSV, 56 MB | 223 ms | 271 ms | **25 ms** |
-| pamięć przy tym pliku CSV | ok. 350 MB | ok. 400 MB | **3 MB** |
+| Markdown na HTML, 10 KB | 1,9 ms | 2,0 ms | 1,8 ms |
+| Markdown na HTML, 1,9 MB | 9,6 ms | 36 ms | **7,4 ms** |
+| Markdown na HTML, 30 MB | **76 ms** | 516 ms | 81 ms |
+| filtr po liczbie w CSV, 56 MB | **27 ms** | 286 ms | 35 ms |
+| statystyki z CSV, 56 MB | 29 ms | 193 ms | **25 ms** |
+| liczba wierszy CSV, 56 MB | 17 ms | 65 ms | **9 ms** |
+| czas procesora przy statystykach, wszystkie rdzenie razem | 216 ms | ok. 190 ms | **26 ms** |
+| pamięć przy statystykach | 145 MB | 251 MB | **3 MB** |
 
-`--native` buduje najszybciej, ale program po Ruście działa szybciej na długich tekstach i listach.
+Długie pętle program po `sowa build` sam dzieli między rdzenie ([jak to działa](docs/kompilacja.md#pętle-na-wielu-rdzeniach)). Pomiar był na komputerze z 28 rdzeniami; na mniejszym przewaga zmaleje albo zniknie. `--native` buduje najszybciej, ale pętli nie dzieli, więc na długich tekstach i listach program jest dużo wolniejszy.
 
 Pełne porównania mówią też, co kopie robią inaczej niż oryginały, skąd biorą się różnice i jak powtórzyć pomiar:
 
-- [bmd](examples/bmd/docs/porownanie.md): Markdown na HTML. Wynik identyczny bajt w bajt, a na dużych plikach Blood jest 2,5–4,5 raza szybszy (5–7 razy wobec `--native`).
-- [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Na małych plikach czasy są podobne, a na dużych Blood jest co najmniej 6 razy szybszy, bo czyta plik kawałkami, a Sowa wczytuje całość.
+- [bmd](examples/bmd/docs/porownanie.md): Markdown na HTML. Wynik identyczny bajt w bajt. Na plikach ok. 2 MB Blood jest 1,3–1,4 raza szybszy, a na 30 MB trochę szybsza jest Sowa. Wobec `--native` Blood jest szybszy 5–8 razy.
+- [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Na małych plikach czasy są podobne. Na dużych Sowa wygrywa 4 z 12 pomiarów, a Blood pozostałe, najwyraźniej liczenie wierszy i nagłówek, bo czyta plik kawałkami, a Sowa wczytuje całość.
 - [todobackend](examples/todobackend/docs/porownanie.md): serwer z SQLite, REST API i HTMX. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys., a od `--native` już przy 1000.
 - [kompilacja.md](docs/kompilacja.md#pętla-zmiana--test): sześć małych programów i czas od zmiany do wyniku testu, także na tle Rusta.
 
@@ -182,7 +186,7 @@ Z samej sygnatury widać, że funkcja łączy się z bankiem, zapisuje do bazy i
 - [examples/fakturownia_web/](examples/fakturownia_web/): aplikacja webowa napisana tak, jakby pisał ją agent: wystawienie, zapis w bazie, wysyłka do KSeF. W [PR.md](examples/fakturownia_web/PR.md) jest wynik `sowa review`, z którego człowiek ją zatwierdza.
 - [examples/ttfx_decrypt/](examples/ttfx_decrypt/): efekt `decrypt` z [ttfx](https://github.com/omacom/ttfx) przepisany na Sowę. Wyjście jest identyczne z ttfx bajt w bajt, a przykład służy do pomiaru szybkości (niżej). [examples/ttfx_decrypt_fast/](examples/ttfx_decrypt_fast/) to ten sam efekt z inną pętlą animacji: w każdej klatce przelicza tylko zmienione wiersze. W Ruście jest ok. 1,3–1,6 raza szybszy od ttfx.
 - [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do [porównania z Bloodem](#sowa-i-blood).
-- [examples/bcsv/](examples/bcsv/): program do plików CSV: liczenie, wybór kolumn, filtr i statystyki. Kopia pięciu poleceń `bcsv` z Blooda, z tym samym wynikiem i tymi samymi komunikatami błędów. Na dużych plikach jest wolniejsza od oryginału, a [porownanie.md](examples/bcsv/docs/porownanie.md) mówi, ile i dlaczego.
+- [examples/bcsv/](examples/bcsv/): program do plików CSV: liczenie, wybór kolumn, filtr i statystyki. Kopia pięciu poleceń `bcsv` z Blooda, z tym samym wynikiem i tymi samymi komunikatami błędów. Na dużych plikach raz wygrywa z oryginałem, a raz przegrywa, a [porownanie.md](examples/bcsv/docs/porownanie.md) mówi, ile i dlaczego.
 - [examples/todobackend/](examples/todobackend/): serwer zadań z bazą SQLite: REST API, strona i HTMX, kopia programu `todobackend` z Blooda. Pokazuje JSON w obie strony, pliki strony i [porównanie szybkości serwera](#sowa-i-blood).
 - [docs/specyfikacja.md](docs/specyfikacja.md): specyfikacja i kod osobno, izolacja, uprawnienia, co blokuje które zagrożenie.
 - [docs/zatwierdzanie.md](docs/zatwierdzanie.md): zatwierdzenie na końcu, `sowa review`, `docs.lock`, CODEOWNERS i kiedy to nie wystarcza.

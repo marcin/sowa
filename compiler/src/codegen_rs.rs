@@ -20,12 +20,13 @@ use crate::cases::{Case, cases};
 use crate::env::*;
 use crate::moves::*;
 use crate::project::Project;
-use crate::runtime::{own_name, Hints};
+use crate::runtime::{own_name, Hints, Regex};
 use crate::toml;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 use std::hash::{Hash, Hasher};
 
+mod par;
 mod unions;
 use unions::outer_cond;
 
@@ -225,6 +226,23 @@ fn str_ref(e: &Expr, code: &str) -> String {
 
 // Porównanie dwóch napisów. Krótki literał to stała liczba (key_of, ord_of w runtime.rs), a element listy
 // napisów jest z nim porównywany bez tworzenia napisu.
+fn empty_list(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::List(xs) if xs.is_empty())
+}
+// Czy instrukcje czytają zmienną tylko w `x == ""` i `x != ""`.
+fn only_empty(ss: &[Stmt], x: &str) -> bool {
+    let is_x = |e: &Expr| matches!(&e.kind, ExprKind::Ident(n) if n == x);
+    let empty = |e: &Expr| matches!(&e.kind, ExprKind::Str(s) if s.is_empty());
+    let (mut all, mut good) = (0, 0);
+    each_expr(&mut ss.to_vec(), &mut |e| {
+        all += is_x(e) as usize;
+        if let ExprKind::Bin { op: "==" | "!=", l, r } = &e.kind {
+            good += (is_x(l) && empty(r) || is_x(r) && empty(l)) as usize;
+        }
+    });
+    all == good
+}
+
 fn str_cmp(op: &str, l: &Expr, a: &str, r: &Expr, b: &str) -> String {
     let eq = op == "==" || op == "!=";
     let neg = if op == "!=" { "!" } else { "" };
@@ -237,6 +255,11 @@ fn str_cmp(op: &str, l: &Expr, a: &str, r: &Expr, b: &str) -> String {
         if eq && short(e) {
             let ExprKind::Str(s) = &e.kind else { continue };
             return format!("(({}).key() {} const {{ key_of({}) }})", by_ref(x), op, q(s));
+        }
+    }
+    for (e, x) in [(b, a), (a, b)] {
+        if let (true, Some(p), Some(inner)) = (eq, clone_path(e), sat(x)) {
+            return format!("{}sat_eq({}, &{})?", neg, inner, p);
         }
     }
     if eq || !(short(l) || short(r)) {
@@ -273,8 +296,12 @@ struct Cx {
     seen: HashMap<usize, Rt>,
     // Zmienna, do której Gen::sink dopisuje w miejscu (klucz wyrażenia).
     grown: Option<usize>,
+    // Pętla podzielona między wątki, której ciało właśnie powstaje.
+    par: Option<par::ParCx>,
     // Zmienne typu V, o których wiadomo, jaki rekord albo wariant trzymają: `Wariant x => ...` i parametr `x: Wariant`.
     named: HashMap<String, String>,
+    // Zmienne, których treści nikt nie potrzebuje (returned_only).
+    drop: HashSet<String>,
 }
 
 impl Cx {
@@ -294,7 +321,16 @@ impl Cx {
             file: file.to_string(),
             hints: HashMap::new(),
             seen: HashMap::new(),
+            par: None,
             named: HashMap::new(),
+            drop: HashSet::new(),
+        }
+    }
+    // return w pętli podzielonej między wątki.
+    fn leaves(&mut self) {
+        let depth = self.caps.len();
+        if let Some(p) = self.par.as_mut().filter(|p| p.depth == depth) {
+            p.leaves = true;
         }
     }
     fn has(&self, n: &str) -> bool {
@@ -376,6 +412,10 @@ pub struct Gen<'a> {
     borrowed: HashMap<String, Vec<bool>>,
     // Przypisania `x = at(xs, i)` z referencją do elementu (moves::ref_lets).
     ref_lets: HashSet<usize>,
+    // W pętli równoległej: przypisania, których wynik wątki liczą wcześniej (par::Memo), i te, które liczą się
+    // tylko w ostatnim obrocie.
+    memo: HashMap<usize, String>,
+    last: HashSet<usize>,
     // Funkcje k_N według typu i te z nich, które nie mogą się nie udać (wynik bool zamiast Result).
     checks: HashMap<String, Option<String>>,
     sure: HashSet<String>,
@@ -385,8 +425,13 @@ pub struct Gen<'a> {
     pub mutants: Vec<Mutant>,
     mut_on: bool,
     fakes: HashSet<String>,
+    // Funkcje, które potrzebują wersji KIND.
+    kinds: BTreeSet<String>,
     // at(xs, i) w warunku pętli skip_loop (moves::key) i zmienna, w której jest ten element.
     item: Option<(usize, String)>,
+    // Czy pisać też pętle podzielone między wątki (par.rs) i instrukcje, które ciało takiej pętli teraz pomija.
+    par: bool,
+    skip: HashSet<usize>,
 }
 
 pub struct Mutant {
@@ -653,6 +698,30 @@ fn simple(e: &Expr, param: &str) -> bool {
     }
 }
 
+// Końcówka nazwy wersji funkcji, z której wyniku potrzebny jest tylko rodzaj.
+const KIND: &str = "__kind";
+
+// Zmienne, które funkcja tylko zwraca, a czyta najwyżej po to, żeby nadać im nową wartość.
+fn returned_only(d: &FnDecl, body: &[Stmt]) -> HashSet<String> {
+    fn read(ss: &[Stmt], n: &str) -> bool {
+        let has = |e: &Expr| expr_names(e).contains(n);
+        ss.iter().any(|s| match s {
+            Stmt::Set { name, expr, .. } => name != n && has(expr),
+            Stmt::Return { expr: Some(Expr { kind: ExprKind::Ident(x), .. }), .. } if x == n => false,
+            Stmt::Return { expr, .. } => expr.as_ref().is_some_and(has),
+            Stmt::Expr { expr, .. } => has(expr),
+            Stmt::If { cond, then, els, .. } => has(cond) || read(then, n) || els.as_ref().is_some_and(|b| read(b, n)),
+            Stmt::For { iter: e, body, .. } | Stmt::While { cond: e, body, .. } => has(e) || read(body, n),
+            Stmt::Match { subjects, arms, .. } => subjects.iter().any(has) || arms.iter().any(|a| read(&a.body, n)),
+        })
+    }
+    let mut set = HashSet::new();
+    assigned(body, &mut set);
+    let other = binders(body);
+    set.retain(|n| !other.contains(n) && d.params.iter().all(|p| &p.name != n) && !read(body, n));
+    set
+}
+
 // Czy kod może przerwać działanie błędem.
 fn fallible(code: &str) -> bool {
     code.contains('?') || code.contains("return ")
@@ -671,13 +740,18 @@ impl<'a> Gen<'a> {
             sigs: HashMap::new(),
             borrowed: HashMap::new(),
             ref_lets: HashSet::new(),
+            memo: HashMap::new(),
+            last: HashSet::new(),
             checks: HashMap::new(),
             sure: HashSet::new(),
             mutate: None,
             mutants: vec![],
             mut_on: false,
             item: None,
+            par: false,
+            skip: HashSet::new(),
             fakes: HashSet::new(),
+            kinds: BTreeSet::new(),
         }
     }
 
@@ -1106,7 +1180,7 @@ impl<'a> Gen<'a> {
         let f = format!("r_{}", ident(name));
         let wh = q(&format!("{}: wynik", name));
         let code = format!(
-            "\nfn {}(x: {}{}) -> Result<{}, Ctl> {{\n    if {} {{ return Ok(x); }}\n    Err(fail_conform(to_v(x), &{}, &Wh::S({})))\n}}\n",
+            "\nfn {}(x: {}{}) -> Result<{}, Ctl> {{\n    if {} {{ return Ok(x); }}\n    Err(par::fail(|| fail_conform(to_v(x), &{}, &Wh::S({}))))\n}}\n",
             f,
             ret.rs(),
             decl,
@@ -1140,7 +1214,7 @@ impl<'a> Gen<'a> {
                 Some(k) => {
                     // Opis typu i błąd są w jednej funkcji na typ i miejsce, a tu tylko warunek.
                     let ok = self.k_ok(&k, "&x");
-                    let f = format!("(x: {}) -> Ctl {{ fail_conform(to_v(x), &{}, &{}) }}", to.rs(), t, wh);
+                    let f = format!("(x: {}) -> Ctl {{ par::fail(|| fail_conform(to_v(x), &{}, &{})) }}", to.rs(), t, wh);
                     let id = match self.const_ids.get(&f) {
                         Some(id) => *id,
                         None => self.add_const(f.clone(), |id| format!("#[cold]\n#[inline(never)]\npub fn q_{id:08X}{f}\n")),
@@ -1212,7 +1286,7 @@ impl<'a> Gen<'a> {
                         cx.scopes.pop();
                         let caps = cx.pop_caps();
                         format!(
-                            "trefine({}, {{ {}Rc::new(move |{}: V| -> R {{ {}Ok({}) }}) }}, {}, {})",
+                            "trefine({}, {{ {}Dc::new(move |{}: V| -> R {{ {}Ok({}) }}) }}, {}, {})",
                             base,
                             clones(&caps),
                             v(&c.param),
@@ -1308,9 +1382,36 @@ impl<'a> Gen<'a> {
     // kodu pozostałych.
     fn fns_rs(&mut self) -> Vec<(String, String)> {
         let env = self.env;
-        let mut units = vec![];
-        for (name, info) in &env.fns {
-            let Some(body) = info.body() else { continue };
+        self.kinds.clear();
+        let mut units: Vec<_> = env.fns.keys().filter_map(|n| self.fn_rs(n, "", HashSet::new())).collect();
+        // Wersje dla `f(x) is Wariant` mogą wołać następne.
+        let mut done = HashSet::new();
+        while let Some(n) = self.kinds.iter().find(|n| !done.contains(*n)).cloned() {
+            let info = &env.fns[&n];
+            units.extend(self.fn_rs(&n, KIND, returned_only(info.decl(), info.body().unwrap())));
+            done.insert(n);
+        }
+        units
+    }
+
+    // Czy `f(x) is Wariant` może wołać wersję f, która nie buduje zwracanej treści.
+    fn has_kind(&mut self, name: &str) -> bool {
+        let env = self.env;
+        let Some(info) = env.fns.get(name) else { return false };
+        let (Some(body), Some(te), Some((_, ret))) = (info.body(), &info.decl().ret, self.sigs.get(name).cloned()) else { return false };
+        matches!(ret, Rt::Uni(_))
+            && outer_cond(te).is_none()
+            && self.check_fn(te, &ret).is_none()
+            && !env.fns.contains_key(&format!("{name}{KIND}"))
+            && !returned_only(info.decl(), body).is_empty()
+    }
+
+    // drop: zmienne, których treści nikt nie potrzebuje.
+    fn fn_rs(&mut self, name: &String, tail: &str, drop: HashSet<String>) -> Option<(String, String)> {
+        let env = self.env;
+        let info = &env.fns[name];
+        {
+            let body = info.body()?;
             let mut out = String::new();
             let (d, f) = info.imp.unwrap();
             let (prm, ret) = self.sigs[name].clone();
@@ -1322,7 +1423,10 @@ impl<'a> Gen<'a> {
                 .zip(&brw)
                 .map(|((p, rt), b)| if *b { format!("{}: &{}", v(&p.name), rt.rs()) } else { format!("mut {}: {}", v(&p.name), rt.rs()) })
                 .collect();
-            writeln!(out, "pub fn f_{}({}) -> Result<{}, Ctl> {{", ident(name), params.join(", "), ret.rs()).unwrap();
+            writeln!(out, "pub fn f_{}{tail}({}) -> Result<{}, Ctl> {{", ident(name), params.join(", "), ret.rs()).unwrap();
+            if self.par {
+                writeln!(out, "{}", par::START).unwrap();
+            }
             let path = f.path.clone();
             let mutate = self.mutate.as_ref().is_some_and(|m| m.is_empty() || m.contains(name)) && name != "main" && !self.fakes.contains(name) && !info.is_foreign();
             let start = self.mutants.len();
@@ -1330,6 +1434,7 @@ impl<'a> Gen<'a> {
             let mk = || {
                 let mut cx = Cx::new(&path, Ret::Conform);
                 cx.fname = name.clone();
+                cx.drop = drop.clone();
                 cx.ret_rt = ret.clone();
                 cx.ret_te = if chk.is_some() { d.ret.as_ref().and_then(outer_cond).map(|x| x.0) } else { d.ret.clone() };
                 cx.ret_chk = chk.clone();
@@ -1354,12 +1459,12 @@ impl<'a> Gen<'a> {
                         if let Some(k) = g.check_fn(te, rt) {
                             let t = g.ty_static(te);
                             let ok = g.k_ok(&k, &at);
-                            writeln!(o, "    if !{} {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}", ok, n, t, wh).unwrap();
+                            writeln!(o, "    if !{} {{ return Err(par::fail(|| fail_conform(to_v({}.clone()), &{}, &{}))); }}", ok, n, t, wh).unwrap();
                         }
                         if let Some((_, conds)) = &outer {
                             let ok = g.outer_ok(conds, rt, &at, cx);
                             let t = g.ty(&p.ty, cx);
-                            writeln!(o, "    if !{} {{ return Err(fail_conform(to_v({}.clone()), &{}, &{})); }}", ok, n, t, wh).unwrap();
+                            writeln!(o, "    if !{} {{ return Err(par::fail(|| fail_conform(to_v({}.clone()), &{}, &{}))); }}", ok, n, t, wh).unwrap();
                         }
                     }
                 }
@@ -1370,6 +1475,16 @@ impl<'a> Gen<'a> {
                     };
                     writeln!(o, "    let rt: &T = &{};", t).unwrap();
                     writeln!(o, "    let rtn: &str = {};", q(&format!("{}: wynik", name))).unwrap();
+                }
+                // Najpierw wersja z połączonymi pętlami (fuse.rs). Błąd liczy się od nowa, po kolei.
+                let fused = format!("{name}{}", crate::fuse::TAIL);
+                if let Some(to) = g.borrowed.get(&fused).filter(|_| env.fns.contains_key(&fused) && !ret.dynamic()) {
+                    let args: Vec<String> = d.params.iter().zip(&brw).zip(to).map(|((p, mine), its)| match (mine, its) {
+                        (true, true) => v(&p.name),
+                        (false, true) => format!("&{}", v(&p.name)),
+                        _ => format!("{}.clone()", v(&p.name)),
+                    }).collect();
+                    writeln!(o, "    if let Ok(x) = f_{}({}) {{ return Ok(x); }}", ident(&fused), args.join(", ")).unwrap();
                 }
                 // Każdy przebieg infer generuje ciało od nowa, więc i mutanty numeruje od nowa.
                 g.mutants.truncate(start);
@@ -1390,9 +1505,8 @@ impl<'a> Gen<'a> {
             out.push_str(&text);
             out.push_str("}\n");
             out.push_str(&chk_code.unwrap_or_default());
-            units.push((format!("f_{}", ident(name)), out));
+            Some((format!("f_{}{tail}", ident(name)), out))
         }
-        units
     }
 
     // Cały program testów bez runtime.
@@ -1456,15 +1570,18 @@ impl<'a> Gen<'a> {
     }
 
     // Program dla `sowa build` i `sowa run --release`: main dostaje zasoby z [resources] w kolejności parametrów.
-    pub fn main_program(&mut self, project: &Project, fakes: &[String]) -> Program {
+    pub fn main_program(&mut self, project: &Project, fakes: &[String], panic_abort: bool) -> Program {
         self.prepare(project);
         let mut out = String::new();
         unions::reset();
         self.types_rs(&mut out);
-        let mut units = self.fns_rs();
         let names = crate::check::resource_names(project, "resources");
+        let spec = spec_rs(project, "resources", fakes);
+        self.par = crate::rust::kind(&spec, panic_abort) != "unwind";
+        let mut units = self.fns_rs();
+        self.par = false;
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
-        out.push_str(&spec_rs(project, "resources", fakes));
+        out.push_str(&spec);
         writeln!(
             out,
             "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}",
@@ -1473,6 +1590,7 @@ impl<'a> Gen<'a> {
         .unwrap();
         self.shapes_rs(&mut out);
         units.push(self.consts_unit());
+        par::settle(&out, &mut units);
         Program { root: out, units }
     }
 
@@ -1556,6 +1674,7 @@ impl<'a> Gen<'a> {
 
     // Wyjście z funkcji z wartością: return, `try` i `or return`.
     fn ret_code(&mut self, cx: &mut Cx, code: String, rt: &Rt, err: bool) -> String {
+        cx.leaves();
         match cx.ret {
             Ret::Conform if cx.ret_rt.dynamic() => {
                 format!("return conform(&rt, {}, &Wh::S(rtn));", coerce(code, rt, &Rt::Dyn))
@@ -1581,6 +1700,16 @@ impl<'a> Gen<'a> {
     }
 
     fn stmt(&mut self, s: &Stmt, cx: &mut Cx, out: &mut String, ind: usize) {
+        if self.skip.contains(&stmt_key(s)) {
+            return;
+        }
+        let pad = "    ".repeat(ind);
+        self.par_before(s, cx, out, &pad);
+        self.stmt_code(s, cx, out, ind);
+        self.par_after(s, cx, out, &pad);
+    }
+
+    fn stmt_code(&mut self, s: &Stmt, cx: &mut Cx, out: &mut String, ind: usize) {
         let pad = "    ".repeat(ind);
         match s {
             Stmt::Set { name, is_var, expr, .. } => {
@@ -1588,7 +1717,12 @@ impl<'a> Gen<'a> {
                 match cx.get(name) {
                     Some((vt, key)) if !*is_var => {
                         cx.observe(key, &et);
-                        writeln!(out, "{}{} = {};", pad, v(name), coerce(e, &et, &vt)).unwrap();
+                        if et == vt && cx.drop.contains(name) && !fallible(&e) {
+                            return;
+                        }
+                        let when = if self.last.contains(&stmt_key(s)) { "if it + 1 == hi { " } else { "" };
+                        let end = if when.is_empty() { "" } else { " }" };
+                        writeln!(out, "{}{}{} = {};{}", pad, when, v(name), coerce(e, &et, &vt), end).unwrap();
                     }
                     None if self.ref_lets.contains(&stmt_key(s)) && !et.dynamic() && !et.copy() && e.starts_with("at_(") => {
                         writeln!(out, "{}let {}: &{} = {};", pad, v(name), et.rs(), ref_arg(&e)).unwrap();
@@ -1596,6 +1730,10 @@ impl<'a> Gen<'a> {
                     }
                     _ => {
                         let key = stmt_key(s);
+                        let e = match self.memo.get(&key) {
+                            Some(m) if !et.dynamic() => format!("{m}.get(it, || Ok({e}))?"),
+                            _ => e,
+                        };
                         let dt = cx.hints.get(&key).cloned().unwrap_or_else(|| et.clone());
                         cx.observe(key, &et);
                         writeln!(out, "{}let mut {}: {} = {};", pad, v(name), dt.rs(), coerce(e, &et, &dt)).unwrap();
@@ -1636,17 +1774,27 @@ impl<'a> Gen<'a> {
                     writeln!(out, "{}{}", pad, code).unwrap();
                     return;
                 }
+                if let Some(code) = self.seek_loop(cond, body, cx) {
+                    writeln!(out, "{}{}", pad, code).unwrap();
+                }
+                let split = self.par_loop(s, cx, out, ind);
                 let (c, ct) = self.ex(cond, cx);
                 writeln!(out, "{}while {} {{", pad, bool_code(c, &ct)).unwrap();
+                if self.par {
+                    writeln!(out, "{}", par::TURN).unwrap();
+                }
                 self.block(body, cx, out, ind + 1);
                 writeln!(out, "{}}}", pad).unwrap();
+                if split {
+                    par::end(out);
+                }
             }
             Stmt::For { var, iter, body, .. } => {
                 if let Some((m, tried)) = iter.lines_call() {
                     return self.for_lines(s, var, m, tried, body, cx, out, ind);
                 }
+                let split = self.par_loop(s, cx, out, ind);
                 let (it, irt) = self.ex(iter, cx);
-                let key = stmt_key(s);
                 let t = cx.tmp();
                 let et = match &irt {
                     Rt::List(e) => {
@@ -1654,6 +1802,14 @@ impl<'a> Gen<'a> {
                             // Własna kopia napisu (bez kopiowania znaków), bo pętla może zmieniać zmienną.
                             Some(x) if matches!(&iter.kind, ExprKind::Call { name, .. } if name == "chars") => {
                                 writeln!(out, "{}for {} in each_(&Str::clone({}) {{", pad, t, x).unwrap()
+                            }
+                            // Tak samo kawałki ze split, gdy pętla nie zmienia ani nie przenosi tekstu i separatora.
+                            None if it.starts_with("split_(")
+                                && matches!(&iter.kind, ExprKind::Call { name, .. } if name == "split")
+                                && self.fixed_in(iter, body) =>
+                            {
+                                let f = if only_empty(body, var) { "holes_" } else { "pieces_" };
+                                writeln!(out, "{}for {} in {}({} {{", pad, t, f, &it["split_(".len()..]).unwrap()
                             }
                             // Parametr przez referencję nie zmienia się w pętli.
                             _ => {
@@ -1668,27 +1824,11 @@ impl<'a> Gen<'a> {
                         Rt::Dyn
                     }
                 };
-                let dt = cx.hints.get(&key).cloned().unwrap_or_else(|| et.clone());
-                cx.observe(key, &et);
-                // Element, którego ciało pętli nie zmienia ani nie przenosi, jest czytany przez referencję.
-                let mut set = HashSet::new();
-                assigned(body, &mut set);
-                let own = irt.strs();
-                let by_ref =
-                    dt == et && !own && !et.dynamic() && !et.copy() && !set.contains(var) && !moved_any(body, var, &self.moves);
-                if own {
-                    writeln!(out, "{}    let mut {}: {} = {};", pad, v(var), dt.rs(), coerce(t, &et, &dt)).unwrap();
-                } else if by_ref {
-                    writeln!(out, "{}    let {}: &{} = {};", pad, v(var), et.rs(), t).unwrap();
-                } else {
-                    writeln!(out, "{}    let mut {}: {} = {};", pad, v(var), dt.rs(), coerce(format!("{}.clone()", t), &et, &dt))
-                        .unwrap();
-                }
-                cx.scopes.push(HashMap::new());
-                cx.declare(var, dt, if by_ref { REF } else { key });
-                self.block(body, cx, out, ind + 1);
-                cx.scopes.pop();
+                self.for_body(s, var, &t, &et, irt.strs(), body, cx, out, ind);
                 writeln!(out, "{}}}", pad).unwrap();
+                if split {
+                    par::end(out);
+                }
             }
             Stmt::Match { subjects, arms, line } => {
                 let (mut subs, mut codes) = (vec![], vec![]);
@@ -1768,7 +1908,7 @@ impl<'a> Gen<'a> {
                 let vals: Vec<String> = subs.iter().map(|s| format!("{}.clone()", s)).collect();
                 writeln!(
                     out,
-                    "{}    else {{ return Err(nomatch(vec![{}], {}, {})); }}",
+                    "{}    else {{ return Err(par::fail(|| nomatch(vec![{}], {}, {}))); }}",
                     pad,
                     vals.join(", "),
                     q(&cx.file),
@@ -1811,6 +1951,59 @@ impl<'a> Gen<'a> {
         })
     }
 
+    // `while i < len(xs)` albo `while i >= 0` z ciałem `if at(xs, i) == x`, które kończy się przez return,
+    // i krokiem o 1: od razu numer tego elementu, a potem ta sama pętla. Obroty, które omija, nic nie robią.
+    fn seek_loop(&mut self, cond: &Expr, body: &[Stmt], cx: &mut Cx) -> Option<String> {
+        let [Stmt::If { cond: test, then, els: None, .. }, Stmt::Set { name: next, is_var: false, expr: step, .. }] = body else { return None };
+        let ident = |e: &Expr| if let ExprKind::Ident(n) = &e.kind { Some(n.clone()) } else { None };
+        let ExprKind::Bin { op: more, l: i, r: end } = &cond.kind else { return None };
+        let ExprKind::Bin { op: go, l: from, r: one } = &step.kind else { return None };
+        let i = ident(i)?;
+        if self.mut_on || cx.par.is_some() || *next != i || ident(from).as_ref() != Some(&i) || !matches!(one.kind, ExprKind::Int(1)) {
+            return None;
+        }
+        let ExprKind::Bin { op: "==", l, r } = &test.kind else { return None };
+        let list = |e: &Expr| match &e.kind {
+            ExprKind::Call { name, args } if name == "at" => match &args[..] {
+                [xs, k] if xs.name.is_none() && k.name.is_none() && ident(&k.value).as_ref() == Some(&i) => ident(&xs.value),
+                _ => None,
+            },
+            _ => None,
+        };
+        let (xs, x) = match (list(l), list(r)) {
+            (Some(xs), None) => (xs, r),
+            (None, Some(xs)) => (xs, l),
+            _ => return None,
+        };
+        let back = match (*more, *go, &end.kind) {
+            (">=", "-", ExprKind::Int(0)) => true,
+            ("<", "+", ExprKind::Call { name, args }) if name == "len" => {
+                if !matches!(&args[..], [a] if a.name.is_none() && ident(&a.value).as_ref() == Some(&xs)) {
+                    return None;
+                }
+                false
+            }
+            _ => return None,
+        };
+        let own = |n: &String| *n != i && *n != xs && cx.get(n).is_some_and(|x| x.0 == Rt::Str);
+        let plain = matches!(&x.kind, ExprKind::Str(_)) || matches!(&x.kind, ExprKind::Ident(n) if own(n));
+        if !plain || !matches!(then.last(), Some(Stmt::Return { .. })) || ["len", "at"].iter().any(|f| self.env.fns.contains_key(*f)) {
+            return None;
+        }
+        if cx.get(&xs)?.0 != Rt::List(Box::new(Rt::Str)) || !cx.get(&i).is_some_and(|(t, k)| t == Rt::Int && k != REF) {
+            return None;
+        }
+        let code = |n: &str, cx: &Cx| if cx.get(n).is_some_and(|x| x.1 == REF) { format!("&*{}", v(n)) } else { format!("&{}", v(n)) };
+        let x = match &x.kind {
+            ExprKind::Str(s) => q(s),
+            ExprKind::Ident(n) => code(n, cx),
+            _ => return None,
+        };
+        let xs = code(&xs, cx);
+        cx.used(&i);
+        Some(format!("{i} = seek({xs}, {i}, {back}, {x});", i = v(&i)))
+    }
+
     // `while i < len(xs) && warunek` z samym `i = i + 1`, gdy warunek czyta i tylko w at(xs, i): pętla po
     // elementach listy napisów.
     fn skip_loop(&mut self, cond: &Expr, body: &[Stmt], cx: &mut Cx) -> Option<String> {
@@ -1843,9 +2036,41 @@ impl<'a> Gen<'a> {
         let test = format!("|{t}: Str| Ok({})", bool_code(c, &ct));
         // Bez innych zmiennych wynik zależy tylko od znaku, więc dla znaków ASCII można go zapamiętać.
         Some(match &names[..] {
-            [_, _] => format!("{{ static T: Table = table(); {i} = skip_ascii({from}, {i}, &T, {test})?; }}", i = v(i)),
+            [_, _] => format!("{{ static ASCII: Table = table(); {i} = skip_ascii({from}, {i}, &ASCII, {test})?; }}", i = v(i)),
             _ => format!("{i} = skip_({from}, {i}, {test})?;", i = v(i)),
         })
+    }
+
+    // Czy blok nie zmienia ani nie przenosi żadnej zmiennej z wyrażenia.
+    fn fixed_in(&self, e: &Expr, body: &[Stmt]) -> bool {
+        let mut set = HashSet::new();
+        assigned(body, &mut set);
+        expr_names(e).iter().all(|n| !set.contains(n) && !moved_any(body, n, &self.moves))
+    }
+
+    // Obrót pętli `for`: t to element, własny albo przez referencję.
+    #[allow(clippy::too_many_arguments)]
+    fn for_body(&mut self, s: &Stmt, var: &str, t: &str, et: &Rt, own: bool, body: &[Stmt], cx: &mut Cx, out: &mut String, ind: usize) {
+        let (pad, key) = ("    ".repeat(ind), stmt_key(s));
+        let dt = cx.hints.get(&key).cloned().unwrap_or_else(|| et.clone());
+        cx.observe(key, et);
+        // Element, którego ciało pętli nie zmienia ani nie przenosi, jest czytany przez referencję.
+        let mut set = HashSet::new();
+        assigned(body, &mut set);
+        let by_ref =
+            dt == *et && !own && !et.dynamic() && !et.copy() && !set.contains(var) && !moved_any(body, var, &self.moves);
+        if own {
+            writeln!(out, "{}    let mut {}: {} = {};", pad, v(var), dt.rs(), coerce(t.to_string(), et, &dt)).unwrap();
+        } else if by_ref {
+            writeln!(out, "{}    let {}: &{} = {};", pad, v(var), et.rs(), t).unwrap();
+        } else {
+            writeln!(out, "{}    let mut {}: {} = {};", pad, v(var), dt.rs(), coerce(format!("{}.clone()", t), et, &dt))
+                .unwrap();
+        }
+        cx.scopes.push(HashMap::new());
+        cx.declare(var, dt, if by_ref { REF } else { key });
+        self.block(body, cx, out, ind + 1);
+        cx.scopes.pop();
     }
 
     // `match` na napisie: krótkie wzorce to pary liczb (key_of w runtime.rs), z których Rust robi skok.
@@ -1876,7 +2101,7 @@ impl<'a> Gen<'a> {
             self.block(&arm.body, cx, out, ind + 2);
             writeln!(out, "{}    }}", pad).unwrap();
         }
-        writeln!(out, "{}    _ => return Err(nomatch(vec![V::Str({}.clone())], {}, {})),", pad, t, q(&cx.file), line).unwrap();
+        writeln!(out, "{}    _ => return Err(par::fail(|| nomatch(vec![V::Str({}.clone())], {}, {}))),", pad, t, q(&cx.file), line).unwrap();
         writeln!(out, "{}}}", pad).unwrap();
     }
 
@@ -2227,8 +2452,17 @@ impl<'a> Gen<'a> {
                 }
             }
             ExprKind::Is { e: x, ty, neg } => {
-                let (a, at) = self.ex(x, cx);
+                let (mut a, at) = self.ex(x, cx);
                 let neg = if *neg { "!" } else { "" };
+                if let ExprKind::Call { name, .. } = &x.kind
+                    && self.is_uni(&a, &at, ty).is_some()
+                    && self.mutate.is_none()
+                    && let Some(args) = a.strip_prefix(&format!("f_{}(", ident(name)))
+                    && self.has_kind(name)
+                {
+                    a = format!("f_{}{KIND}({args}", ident(name));
+                    self.kinds.insert(name.clone());
+                }
                 if let Some(c) = self.is_uni(&a, &at, ty) {
                     return (format!("{}{}", neg, c), Rt::Bool);
                 }
@@ -2378,7 +2612,7 @@ impl<'a> Gen<'a> {
             }
             ExprKind::Lambda { param, body } => {
                 let (pre, clo) = self.lambda(param, body, &Rt::Dyn, Some(&Rt::Dyn), false, cx);
-                (format!("{{ {}V::Fn(Rc::new({})) }}", pre, clo), Rt::Dyn)
+                (format!("{{ {}V::Fn(Dc::new({})) }}", pre, clo), Rt::Dyn)
             }
             ExprKind::Try(x) => {
                 let rest = self.env.try_rest(x);
@@ -2686,6 +2920,8 @@ impl<'a> Gen<'a> {
                 let code = match (&at, &bt) {
                     (Rt::Int, Rt::Int) | (Rt::Bool, Rt::Bool) => format!("({} {} {})", a, op, b),
                     (Rt::Str, Rt::Str) => str_cmp(op, l, &a, r, &b),
+                    (Rt::List(_), _) if empty_list(r) => format!("{}({}).is_empty()", neg, by_ref(&a)),
+                    (_, Rt::List(_)) if empty_list(l) => format!("{}({}).is_empty()", neg, by_ref(&b)),
                     (x, y) if x == y && !x.dynamic() => format!("{}({}).eqv({})", neg, by_ref(&a), by_ref(&b)),
                     _ => match unions::eq_uni(&a, &at, &b, &bt) {
                         Some(c) => format!("{}{}", neg, c),
@@ -3157,6 +3393,17 @@ impl<'a> Gen<'a> {
                         let (a, b) = (coerce("x".into(), &Rt::Int, &u), coerce(none.rs(), &none, &u));
                         Some((format!("match parse_({}) {{ Some(x) => {}, None => {} }}", s(0), a, b), u))
                     }
+                    ("parse_float", [Rt::Str]) => {
+                        let none = Rt::Rec("NotANumber".into());
+                        let u = Rt::Uni(vec![Rt::Float, none.clone()]);
+                        let (a, b) = (coerce("x".into(), &Rt::Float, &u), coerce(none.rs(), &none, &u));
+                        Some((format!("match float_({}) {{ Some(x) => {}, None => {} }}", s(0), a, b), u))
+                    }
+                    ("matches", [Rt::Str, Rt::Str]) if matches!(&items[1].kind, ExprKind::Str(x) if Regex::new(x).is_ok()) => {
+                        let ExprKind::Str(x) = &items[1].kind else { unreachable!() };
+                        let re = self.konst("Regex", format!("regex_({})", q(x)));
+                        Some((format!("matches_({}, {})", s(0), re), Rt::Bool))
+                    }
                     ("to_string", [Rt::Int]) => Some((format!("int_str({})", c(0)), Rt::Str)),
                     ("to_string", [Rt::Str]) => Some((c(0), Rt::Str)),
                     ("contains", [Rt::List(t), Rt::Str]) if **t == Rt::Str => {
@@ -3196,7 +3443,7 @@ impl<'a> Gen<'a> {
                         };
                         Some((code, Rt::Bool))
                     }
-                    ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("({}).starts_with({})", s(0), s(1)), Rt::Bool)),
+                    ("starts_with", [Rt::Str, Rt::Str]) => Some((format!("starts_({}, {})", s(0), s(1)), Rt::Bool)),
                     ("trim", [Rt::Str]) => Some((format!("trim_({})", by_ref(&c(0))), Rt::Str)),
                     ("split", [Rt::Str, Rt::Str]) => {
                         Some((format!("split_({}, {})", by_ref(&c(0)), s(1)), Rt::List(Box::new(Rt::Str))))

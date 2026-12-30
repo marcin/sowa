@@ -7,8 +7,9 @@ W skrócie:
 - **Wynik jest ten sam** w 40 000 losowych wywołań, razem z komunikatami błędów i kodem wyjścia. Różnice zostały przy skrajnych liczbach w `stats` i w opcjach, których kopia nie ma.
 - **Kopia ma 901 linii**: 189 w `src/` do przeczytania i 712 w `impl/`.
 - **Na pliku 35–45 KB oba programy działają ok. 3 ms.**
-- **Na dużym pliku Blood jest dużo szybszy** od programu po `sowa build` (przez Rust, domyślnie): 6–11 razy, gdy w pliku nie ma cudzysłowów, i 15–38 razy, gdy są w każdym wierszu. `headers` ma jeszcze większą różnicę, bo oryginał czyta tylko początek pliku. Zużywa 3 MB pamięci, a kopia ok. 6 razy tyle, ile waży plik.
-- **`sowa build --native` buduje w 0,01 s zamiast 0,47 s, ale program jest wolniejszy**: o 5–40%, a przy cudzysłowach o 50–60%.
+- **Na dużym pliku raz szybsza jest Sowa, raz Blood.** Po `sowa build` (przez Rust, domyślnie) kopia wygrywa w obu poleceniach `filter` i minimalnie w `select` na pliku bez cudzysłowów oraz w `filter amount` na pliku z cudzysłowami. W `stats`, `count` i w reszcie poleceń przy cudzysłowach szybszy jest oryginał, zwykle od 1,2 do 2,7 raza. `headers` ma większą różnicę (6–11 razy), bo oryginał czyta tylko początek pliku.
+- **Sowa płaci za to procesorem i pamięcią.** Dzieli pracę między rdzenie i razem zużywa ich 7–15 razy więcej niż oryginał, a przy cudzysłowach 12–35 razy. Na jednym rdzeniu Blood jest szybszy wszędzie, 4,5–27 razy, a w `headers` jeszcze więcej. Potrzebuje 3 MB pamięci, a kopia 2–3 razy tyle, ile waży plik.
+- **`sowa build --native` buduje w 0,01 s zamiast 0,65 s, ale program jest dużo wolniejszy**: 4–10 razy, a przy cudzysłowach ok. 20 razy, bo używa jednego rdzenia.
 
 ## Zgodność bajt w bajt
 
@@ -51,41 +52,54 @@ To nie jest porównanie języków. W 7934 liniach Blooda są też funkcje, któr
 
 ## Szybkość programu
 
-Apple M3 Ultra, 2026-12-30, mediana z 7 pomiarów, programy na przemian. Oryginał zbudowany przez `blood build --release`, jeden wątek (tak działa domyślnie). Oba pliki mają 1,5 mln wierszy i 4 kolumny. Wynik wszystkich trzech programów jest identyczny.
+Apple M3 Ultra (28 rdzeni), 2026-12-30, mediana z 15 pomiarów (`--native` z 7), programy na przemian. Oryginał zbudowany przez `blood build --release`, jeden wątek (tak działa domyślnie). Oba pliki mają 1,5 mln wierszy i 4 kolumny. Wynik wszystkich trzech programów jest identyczny.
 
 Plik bez cudzysłowów, 56 MB:
 
 | Polecenie | `sowa build` (Rust, domyślnie) | `sowa build --native` | Blood |
 |---|---|---|---|
-| `count` | 92 ms | 97 ms | **9 ms** |
-| `headers` | 92 ms | 98 ms | **3 ms** |
-| `select 3,1` | 191 ms | 233 ms | **26 ms** |
-| `filter amount > 500` | 348 ms | 373 ms | **36 ms** |
-| `filter city == Kraków` | 163 ms | 222 ms | **25 ms** |
-| `stats amount` | 223 ms | 271 ms | **25 ms** |
-| pamięć | 311–347 MB | 391–400 MB | **3 MB** |
+| `count` | 17 ms | 65 ms | **9 ms** |
+| `headers` | 17 ms | 65 ms | **3 ms** |
+| `select 3,1` | **24,5 ms** | 183 ms | 25,4 ms |
+| `filter amount > 500` | **27 ms** | 286 ms | 35 ms |
+| `filter city == Kraków` | **21 ms** | 163 ms | 24 ms |
+| `stats amount` | 29 ms | 193 ms | **25 ms** |
+| pamięć | 120–177 MB | 247–259 MB | **3 MB** |
 
 Plik z dwiema kolumnami w cudzysłowach, 67 MB:
 
 | Polecenie | `sowa build` (Rust, domyślnie) | `sowa build --native` | Blood |
 |---|---|---|---|
-| `count` | 433 ms | 700 ms | **12 ms** |
-| `headers` | 469 ms | 755 ms | **3 ms** |
-| `select 3,1` | 805 ms | 1283 ms | **43 ms** |
-| `filter amount > 500` | 1152 ms | 1707 ms | **76 ms** |
-| `filter city == Kraków` | 838 ms | 1361 ms | **39 ms** |
-| `stats amount` | 803 ms | 1300 ms | **35 ms** |
-| pamięć | 340–368 MB | 415–441 MB | **3 MB** |
+| `count` | 31 ms | 601 ms | **12 ms** |
+| `headers` | 31 ms | 598 ms | **3 ms** |
+| `select 3,1` | 51 ms | 1091 ms | **42 ms** |
+| `filter amount > 500` | **60 ms** | 1364 ms | 69 ms |
+| `filter city == Kraków` | 52 ms | 1175 ms | **39 ms** |
+| `stats amount` | 53 ms | 1105 ms | **34 ms** |
+| pamięć | 130–184 MB | 262–274 MB | **3 MB** |
 
-Program po `sowa build` ma 801 KB, po `sowa build --native` 1215 KB, a oryginał 1695 KB, ale oryginał umie więcej. Z tego samego powodu nie ma tu porównania czasów budowania z Bloodem. Sama Sowa sprawdza ten projekt i uruchamia jego testy w ok. 0,01 s. Od zera `sowa build` trwa 0,47 s, a `sowa build --native` 0,01 s.
+Tyle samo pracy na jednym rdzeniu (`SOWA_THREADS=1`) i łączny czas procesora wszystkich rdzeni:
+
+| Polecenie | Sowa, jeden rdzeń | procesor: Sowa, wiele rdzeni | procesor: Blood |
+|---|---|---|---|
+| `count`, bez cudzysłowów | 44 ms | 120 ms | **8 ms** |
+| `select 3,1`, bez cudzysłowów | 134 ms | 230 ms | **26 ms** |
+| `filter amount > 500`, bez cudzysłowów | 167 ms | 265 ms | **36 ms** |
+| `stats amount`, bez cudzysłowów | 123 ms | 216 ms | **26 ms** |
+| `count`, z cudzysłowami | 313 ms | 421 ms | **12 ms** |
+| `filter amount > 500`, z cudzysłowami | 704 ms | 859 ms | **70 ms** |
+| `stats amount`, z cudzysłowami | 541 ms | 661 ms | **34 ms** |
+
+Program po `sowa build` ma 950 KB, po `sowa build --native` 1232 KB, a oryginał 1695 KB, ale oryginał umie więcej. Z tego samego powodu nie ma tu porównania czasów budowania z Bloodem. Sama Sowa sprawdza ten projekt i uruchamia jego testy w ok. 0,01 s. Od zera `sowa build` trwa 0,65 s, a `sowa build --native` 0,01 s.
 
 ## Skąd wynik
 
 - **Oryginał czyta strumień i szuka znaków blokami (SIMD).** Kopia wczytuje cały plik i dzieli go funkcją `split`. `headers` w oryginale kończy po pierwszym wierszu, a kopia i tak dzieli cały plik.
+- **Kopia używa wielu rdzeni.** Kompilator [sam dzieli pętle](../../../docs/kompilacja.md#pętle-na-wielu-rdzeniach), bo funkcje w `impl/` nie mają uprawnień. W kodzie przykładu nic o tym nie ma. Na komputerze z kilkoma rdzeniami kopia byłaby wolniejsza od oryginału także w `filter`. Oryginał ma opcję `--jobs`, ale domyślnie używa jednego rdzenia i tak był mierzony.
 - **Cudzysłowy kosztują najwięcej.** Wiersz z cudzysłowem kopia dzieli na komórki dwa razy: raz, żeby sprawdzić, czy się kończy, a drugi raz w poleceniu, które potrzebuje komórek.
 - **`src/` jest napisane dla czytelnika.** Funkcje z tekstu w tekst łatwo przeczytać i sprawdzić przykładem, ale trzeba trzymać w pamięci cały plik i cały wynik.
 
-Jedna zmiana w `impl/` dużo dała: {read_number} najpierw próbuje `parse_float`, a wyrażenia regularnego używa tylko przy nietypowym zapisie. `filter amount > 500` przyspieszył z 1101 do 352 ms.
+Jedna zmiana w `impl/` dużo dała: {read_number} najpierw próbuje `parse_float`, a wyrażenia regularnego używa tylko przy nietypowym zapisie. `filter amount > 500` przyspieszył z 1101 do 352 ms. Resztę, z 348 do 27 ms, dały kompilator i runtime, bez zmiany kodu przykładu.
 
 ## Czego zabrakło w Sowie
 

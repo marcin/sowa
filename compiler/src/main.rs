@@ -20,6 +20,7 @@ mod dirs;
 mod docslock;
 mod env;
 mod lexer;
+mod fuse;
 mod library;
 mod moves;
 mod mutate;
@@ -33,6 +34,8 @@ mod prove_random;
 mod review;
 mod rtlib;
 mod runtime;
+#[cfg(test)]
+mod runtime_random;
 mod rust;
 mod sign;
 mod solver;
@@ -457,7 +460,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort, rustc)?
         } else {
             check_fakes(&proj, fakes)?;
-            rust::compile(&out_dir, "app_rs", &g.main_program(&proj, fakes), panic_abort, rustc)?
+            let (files, libs) = fuse::fused(&proj);
+            let env = env::Env::build(files.iter().chain(&libs));
+            let mut g = codegen_rs::Gen::new(&env);
+            rust::compile(&out_dir, "app_rs", &g.main_program(&proj, fakes, panic_abort), panic_abort, rustc)?
         };
         if cmd == "build" {
             println!("{}: zapisano {}", proj.name, exe.display());

@@ -21,7 +21,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 // Najwyżej tyle pytań naraz: dłuższej listy nikt nie przeczyta uważnie.
@@ -513,7 +512,7 @@ fn has_date(t: &T, seen: &mut HashSet<&'static str>) -> bool {
         Ty::List(e) | Ty::Refine(e, ..) => has_date(e, seen),
         Ty::Union(a) => a.iter().any(|t| has_date(t, seen)),
         Ty::Rec(n, fs) => seen.insert(n) && fs.iter().any(|(_, t)| has_date(t, seen)),
-        Ty::Var(n) => seen.insert(n) && rt::vfields(n).is_some_and(|fs: Rc<_>| fs.iter().any(|(_, t)| has_date(t, seen))),
+        Ty::Var(n) => seen.insert(n) && rt::vfields(n).is_some_and(|fs: rt::Rc<_>| fs.iter().any(|(_, t)| has_date(t, seen))),
         Ty::Ref(..) | Ty::Named(..) => rt::resolve(t).is_ok_and(|t| has_date(&t, seen)),
         _ => false,
     }

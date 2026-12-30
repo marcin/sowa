@@ -37,9 +37,9 @@ fn layout() {
     let mut xs: Vec<u64> = Vec::with_capacity(5);
     xs.extend([7, 8, 9]);
     let p = xs.as_ptr() as usize;
-    let l = std::rc::Rc::new(xs);
+    let l = super::Rc::new(xs);
     // SAFETY: blok Rc<Vec<_>> ma dwa liczniki i trzy słowa wektora.
-    let w = unsafe { *((std::rc::Rc::as_ptr(&l) as *const u8).sub(16) as *const [usize; 5]) };
+    let w = unsafe { *((&raw const *l as *const u8).sub(16) as *const [usize; 5]) };
     assert!(w == [1, 1, 5, p, 3], "Rc<Vec> ma inny układ niż w native/expr.rs");
 }
 

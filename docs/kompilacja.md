@@ -14,8 +14,8 @@ Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inn
 | | bez rustc (w pracy) | Rust (wydanie) | własny kompilator (nowość) | JS dla Buna (Deprecated) |
 |---|---|---|---|---|
 | polecenie | `sowa test`, `run` | `sowa build`, `test --release`, `run --release` | `run --native`, `build --native` | to samo z `--bun` |
-| kompilacja | w pamięci, milisekundy | generowanie Rusta i rustc: po zmianie 0,2–0,4 s, od zera 0,3–0,9 s | milisekundy: hello 3 ms, bmd 24 ms | tylko generowanie JS, ok. 10 ms |
-| program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | szybki: w pomiarach niżej zwykle od 0,7 do 1,9 czasu programu po rustc, ale na długiej liście w serwerze do 4,7 | wolny: ttfx_decrypt 2,48 s, 406 MB |
+| kompilacja | w pamięci, milisekundy | generowanie Rusta i rustc: po zmianie 0,2–0,4 s, od zera 0,3–1,0 s | milisekundy: hello 3 ms, bmd 24 ms | tylko generowanie JS, ok. 10 ms |
+| program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | szybki: w pomiarach niżej zwykle od 0,7 do 1,9 czasu programu po rustc, na długiej liście w serwerze do 4,7, a na dużych plikach, gdzie program po rustc dzieli pętle między rdzenie, 4–23 | wolny: ttfx_decrypt 2,48 s, 406 MB |
 | do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | szybki program bez czekania na rustc; tylko macOS na Apple Silicon | przestarzały, bez nowych funkcji języka |
 
 Wszystkie drogi dają to samo: te same wyniki testów i te same komunikaty, a obie drogi przez Rusta także te same wylosowane przypadki. Bun losuje `property` inaczej, warunków wyniku na losowych danych nie sprawdza i nie zna `--cases`. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
@@ -78,7 +78,7 @@ Czas całego polecenia (Apple M3 Ultra, mediana):
 | `sowa build --native` (2026-12-30) | **0,010 s** | **0,008 s** | **0,006 s** | **0,024 s** |
 | `sowa build`, po zmianie | 0,25 s | 0,23 s | 0,20 s | 0,42 s |
 
-Nowy plik programu macOS sprawdza przy pierwszym uruchomieniu, co trwa ok. 0,5 s, także po rustc i w Bloodzie. `sowa run --native` kompiluje w pamięci i nie tworzy pliku, więc tego nie ma. Plik jest większy: najmniejszy program ma 532 KB, a bmd 978 KB zamiast 516 KB.
+Nowy plik programu macOS sprawdza przy pierwszym uruchomieniu, co trwa ok. 0,5 s, także po rustc i w Bloodzie. `sowa run --native` kompiluje w pamięci i nie tworzy pliku, więc tego nie ma. Plik jest większy: najmniejszy program ma 532 KB, a bmd 995 KB zamiast 666 KB.
 
 Sześć małych programów, każdy obciąża jedną rzecz (Apple M3 Ultra, 2026-12-30, mediana z 9). Czas `sowa run --native` obejmuje kompilację, pozostałe kolumny tylko działanie gotowego programu:
 
@@ -99,10 +99,29 @@ Większe programy z `examples/`, które dużo pracują na tekście, są po rustc
 |---|---|---|
 | ttfx_decrypt, 60 wierszy | 65 ms | **38 ms** |
 | ttfx_decrypt_fast, 60 wierszy | 41 ms | **29 ms** |
-| bmd, 1,9 MB Markdownu | 38 ms | **20 ms** |
-| bcsv, `stats` na 56 MB | 271 ms | **223 ms** |
+| bmd, 1,9 MB Markdownu | 36 ms | **9,6 ms** |
+| bcsv, `stats` na 56 MB | 193 ms | **29 ms** |
+
+W bmd i bcsv program po rustc [dzieli pętle między rdzenie](#pętle-na-wielu-rdzeniach), a po `--native` nie. Na jednym rdzeniu (`SOWA_THREADS=1`) byłoby to 22 i 123 ms.
 
 Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odhaczenie jednego trwa po `--native` 3–5 razy dłużej niż po rustc. Przy kilku zadaniach oba programy są podobnie szybkie. Porównania z Bloodem: [bmd](../examples/bmd/docs/porownanie.md), [bcsv](../examples/bcsv/docs/porownanie.md), [todobackend](../examples/todobackend/docs/porownanie.md).
+
+## Pętle na wielu rdzeniach
+
+Program z `sowa build` i `run --release` sam dzieli długie pętle między rdzenie. Nie trzeba nic pisać i nic się nie zmienia w wyniku: ani tekst, ani kolejność, ani komunikat błędu.
+
+Może to robić, bo funkcja bez uprawnień niczego nie zmienia poza swoimi zmiennymi. Obroty pętli wiąże więc tylko to, co przechodzi w zmiennych z jednego do drugiego. Pętlę, która tylko dopisuje do listy, tekstu albo sumy, wystarczy pociąć na kawałki i skleić wyniki. Gdy zmienna zależy od poprzedniego obrotu, kawałek zgaduje jej wartość, a program potem sprawdza, czy zgadł. Zły kawałek i kawałek z błędem liczy jeszcze raz po kolei.
+
+- Pętla zaczyna na jednym rdzeniu. Program mierzy pierwsze obroty i dzieli resztę dopiero wtedy, gdy się to opłaca. Liczba wątków zależy od ilości pracy: najwyżej tyle, ile jest rdzeni, i nie więcej niż 20.
+- Pętla, która używa uprawnienia, zostaje na jednym rdzeniu. Program z `Server` nie dzieli żadnej: rdzenie są tam dla wielu zapytań, a nie dla jednego.
+- Drugie przyspieszenie działa także na jednym rdzeniu i w programie z `Server`. Gdy funkcja buduje listę, a program raz po niej przechodzi, kompilator łączy obie pętle i listy nie ma w pamięci.
+- `sowa run`, `sowa test` i `--native` nie dzielą pętli.
+
+Ceną jest praca procesora i pamięć. Na M3 Ultra (28 rdzeni) `stats` na pliku 56 MB trwa 29 ms, a na jednym rdzeniu 123 ms, ale wszystkie rdzenie razem pracują 216 ms. Kto płaci za czas procesora albo uruchamia wiele programów naraz, może ustawić `SOWA_THREADS=1`.
+
+Budowanie od zera też trwa dłużej, bo podzielona pętla to więcej kodu: bmd 0,96 s zamiast 0,80 s, bcsv 0,65 s zamiast 0,47 s. Po zmianie jednej funkcji różnica jest mała (bmd 0,42 zamiast 0,39 s).
+
+Pomiary są z 30 grudnia 2026. Działanie jest opisane w [compiler/README.md](../compiler/README.md#pętle-równoległe).
 
 ## Starsze pomiary
 

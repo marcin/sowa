@@ -29,7 +29,7 @@ use crate::runtime::{self as rt, Ctl, Fields, Obj, P, R, Res, Spec, T, Test, V, 
 use crate::toml;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use crate::runtime::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -1136,7 +1136,7 @@ impl<'a> Vm<'a> {
                 let (lam, from) = self.lam(&c.param, names, &Kt::Dyn, key(&c.expr) ^ 1, cx, |g, cx| g.ex(&c.expr, cx));
                 let make = move |b: T, caps: Vec<V>| {
                     let lam = lam.clone();
-                    rt::trefine(b, Rc::new(move |x| lam.run(&caps, x)), src, hints.clone())
+                    rt::trefine(b, rt::Dc::new(move |x| lam.run(&caps, x)), src, hints.clone())
                 };
                 match base {
                     Tx::S(b) if from.is_empty() => Tx::S(make(b, vec![])),
@@ -3038,7 +3038,7 @@ fn closure(lam: Rc<Lam>, from: Vec<usize>) -> E {
     dynv(Box::new(move |f| {
         let caps: Vec<V> = from.iter().map(|s| f[*s].clone()).collect();
         let lam = lam.clone();
-        Ok(V::Fn(Rc::new(move |x| lam.run(&caps, x))))
+        Ok(V::Fn(rt::Dc::new(move |x| lam.run(&caps, x))))
     }))
 }
 

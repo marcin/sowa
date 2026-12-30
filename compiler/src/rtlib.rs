@@ -22,10 +22,12 @@ pub fn crates(kind: &str) -> Vec<(&'static str, String, String)> {
         format!("--edition=2021 -O -C codegen-units=1 -C embed-bitcode=no -C panic={panic} --crate-type=rlib --crate-name {name}")
     };
     if kind != "mini" {
-        return vec![("sowa_rt", RUNTIME.into(), flags("sowa_rt"))];
+        // W serwerze pętle równoległe zabierałyby czas innym żądaniom.
+        let par = if kind == "abort" { " --cfg sowa_par" } else { "" };
+        return vec![("sowa_rt", RUNTIME.into(), flags("sowa_rt") + par)];
     }
     let code = format!("#![no_std]\n{RUNTIME}\n#[macro_use]\nextern crate sowa_std as std;\nuse std::prelude::v1::*;\n");
-    vec![("sowa_std", MINISTD.into(), flags("sowa_std")), ("sowa_rt", code, flags("sowa_rt") + " --cfg sowa_mini -L .")]
+    vec![("sowa_std", MINISTD.into(), flags("sowa_std")), ("sowa_rt", code, flags("sowa_rt") + " --cfg sowa_mini --cfg sowa_par -L .")]
 }
 
 // Kompiluje biblioteki do katalogu `dir`. Względne nazwy plików: biblioteka nie zawiera ścieżek z dysku.
@@ -41,4 +43,50 @@ pub fn build(rustc: &Path, dir: &Path, kind: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::runtime::{Str, split_, utf8};
+
+    // Kawałki poprawnych i zepsutych znaków w losowej kolejności: utf8 musi dać to samo co biblioteka Rusta.
+    #[test]
+    fn utf8_jak_w_ruscie() {
+        let bits: [&[u8]; 24] = [
+            b"a", b"zwykly tekst ", b"0123456789abcdefghijklmnopqrstuvwxyz", "ą".as_bytes(), "€".as_bytes(), "😀".as_bytes(),
+            "\u{7ff}\u{800}".as_bytes(), "\u{ffff}\u{10000}".as_bytes(), "\u{10ffff}".as_bytes(), "\u{d7ff}\u{e000}".as_bytes(),
+            b"\x80", b"\xc0\x80", b"\xc1\xbf", b"\xc3", b"\xe0\x80\x80", b"\xe0\x9f\xbf", b"\xe2\x82", b"\xed\xa0\x80", b"\xf0\x80\x80\x80",
+            b"\xf0\x9f\x98", b"\xf4\x90\x80\x80", b"\xf5\x80\x80\x80", b"\xff", b"\xe2\x82\xac\x80",
+        ];
+        let mut r = 7u64;
+        let mut next = |n: usize| {
+            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (r >> 33) as usize % n
+        };
+        let (mut good, mut bad) = (0, 0);
+        for round in 0..40_000 {
+            let mut b = vec![b' '; next(70)];
+            // Najwyżej jeden zepsuty kawałek, żeby wynik zależał właśnie od niego.
+            let at = next(40);
+            for k in 0..40 {
+                b.extend_from_slice(if k == at && round % 2 == 0 { bits[next(24)] } else { bits[next(10)] });
+            }
+            b.truncate(b.len() - next(6));
+            let want = std::str::from_utf8(&b).is_ok();
+            assert_eq!(utf8(&b), want, "{b:?}");
+            *if want { &mut good } else { &mut bad } += 1;
+        }
+        assert!(good > 5_000 && bad > 5_000);
+    }
+
+    #[test]
+    fn split_jak_w_ruscie() {
+        for n in 0..300 {
+            for step in [1, 2, 7, 40] {
+                let t: String = (0..n).map(|i| if i % step == step - 1 { ',' } else { 'x' }).collect();
+                let got: Vec<String> = split_(&Str::new(&t), ",").iter().map(|x| x.to_string()).collect();
+                assert_eq!(got, t.split(',').collect::<Vec<_>>());
+            }
+        }
+    }
 }

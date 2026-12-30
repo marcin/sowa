@@ -428,8 +428,13 @@ pub fn assigned(ss: &[Stmt], out: &mut HashSet<String>) {
 
 // Nazwy, które blok wprowadza sam: zmienne, element `for` i wartość gałęzi `match`.
 pub fn bound(ss: &[Stmt]) -> HashSet<String> {
-    let mut out = HashSet::new();
+    let mut out = binders(ss);
     assigned(ss, &mut out);
+    out
+}
+// To samo bez zmiennych: element `for` i wartość gałęzi `match`.
+pub fn binders(ss: &[Stmt]) -> HashSet<String> {
+    let mut out = HashSet::new();
     fn walk(ss: &[Stmt], out: &mut HashSet<String>) {
         for s in ss {
             match s {

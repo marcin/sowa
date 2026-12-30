@@ -54,7 +54,7 @@ use sowa_rt::*;
 ";
 const USES: &str = "use std::cell::{Cell, OnceCell, RefCell};
 use std::fmt::Write as _;
-use std::rc::Rc;
+use std::rc::Rc as Dc;
 ";
 const ALLOW: &str = "#![allow(unused, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]";
 
@@ -90,7 +90,7 @@ fn words(code: &str) -> impl Iterator<Item = &str> {
 
 // Nazwa z definicji zapisanej od początku wiersza (`pub fn f_x(`, `enum U_1 {`) i czy to `trait`.
 fn item(line: &str) -> Option<(&str, bool)> {
-    let before = |w: &&str| matches!(*w, "pub" | "unsafe" | "const" | "static" | "type" | "fn" | "struct" | "enum" | "trait");
+    let before = |w: &&str| matches!(*w, "pub" | "unsafe" | "const" | "static" | "type" | "fn" | "struct" | "enum" | "trait" | "mod");
     let kind = words(line).take_while(before).last().filter(|k| !matches!(*k, "pub" | "unsafe"))?;
     Some((words(line).find(|w| !before(w))?, kind == "trait"))
 }
@@ -113,33 +113,35 @@ fn imports(code: &str, all: &HashMap<&str, bool>) -> String {
     used.into_iter().collect::<Vec<_>>().join(", ")
 }
 
+// Rodzaj runtime z rtlib::KINDS zależy od zasobów programu.
+pub fn kind(root: &str, panic_abort: bool) -> &'static str {
+    let has = |mk: &str| root.contains(&format!("mk: {}", mk));
+    match has("mk_server") {
+        true if !panic_abort => "unwind",
+        false if !has("files_new") && rtlib::HAS_MINI => "mini",
+        _ => "abort",
+    }
+}
+
 // Kompiluje program do .sowa/<name>, tylko gdy kod, runtime, flagi albo rustc się zmieniły. Oddaje też
 // blokadę: dopóki istnieje, drugie `sowa` nie podmieni programu, którego to jeszcze nie uruchomiło.
 pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc: Rustc) -> Result<(PathBuf, Lock), String> {
     let (rustc, ver) = rustc.0.join().map_err(|_| "rustc -vV: przerwane")??;
     let mut flags = FLAGS.to_vec();
-    // Rodzaj runtime z rtlib::KINDS zależy od zasobów programu.
-    let has = |mk: &str| p.root.contains(&format!("mk: {}", mk));
-    let kind = if has("mk_server") && !panic_abort {
-        0
-    } else if has("mk_server") || has("files_new") || !rtlib::HAS_MINI {
-        1
-    } else {
-        2
-    };
-    flags.extend(["-C", if kind == 0 { "panic=unwind" } else { "panic=abort" }]);
+    let kind = kind(&p.root, panic_abort);
+    flags.extend(["-C", if kind == "unwind" { "panic=unwind" } else { "panic=abort" }]);
     if std::env::var_os("SOWA_SYMBOLS").is_none() {
         flags.extend(STRIP);
     }
     let (mut head, mut uses) = (String::new(), USES.to_string());
-    if rtlib::KINDS[kind] == "mini" {
+    if kind == "mini" {
         flags.extend(MINI_FLAGS);
         head += MINI_HEAD;
         uses += "use std::prelude::own::*;\n";
     }
     let mut h = DefaultHasher::new();
-    (rtlib::crates(rtlib::KINDS[kind]), &ver).hash(&mut h);
-    let lib = format!("rt-{}-{:016x}", rtlib::KINDS[kind], h.finish());
+    (rtlib::crates(kind), &ver).hash(&mut h);
+    let lib = format!("rt-{}-{:016x}", kind, h.finish());
 
     let ver_line = ver.trim().replace('\n', ", ");
     let mut main = format!("// rustc {}\n// {}\n// {}\n{}\n{}{}{}\n", flags.join(" "), ver_line, lib, ALLOW, head + HEAD, USES, p.root);
@@ -212,7 +214,7 @@ fn file_name(f: &str) -> String {
 }
 
 // Runtime jako katalog z biblioteką w .sowa/. Nazwa zawiera skrót kodu runtime, flag i wersji rustc.
-fn runtime_lib(out_dir: &Path, name: &str, kind: usize, rustc: &Path, ver: &str) -> Result<(), String> {
+fn runtime_lib(out_dir: &Path, name: &str, kind: &str, rustc: &Path, ver: &str) -> Result<(), String> {
     let lib = out_dir.join(name);
     if lib.is_dir() {
         return Ok(());
@@ -222,11 +224,11 @@ fn runtime_lib(out_dir: &Path, name: &str, kind: usize, rustc: &Path, ver: &str)
     let _ = std::fs::remove_dir_all(&tmp);
     if ver == PREBUILT_BY {
         std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-        for (f, data) in PREBUILT[kind].iter().filter(|(_, data)| !data.is_empty()) {
+        for (f, data) in PREBUILT[rtlib::KINDS.iter().position(|k| *k == kind).unwrap()].iter().filter(|(_, data)| !data.is_empty()) {
             write(&tmp.join(f), data)?;
         }
     } else {
-        rtlib::build(rustc, &tmp, rtlib::KINDS[kind])?;
+        rtlib::build(rustc, &tmp, kind)?;
     }
     // Biblioteki poprzednich wersji nie są już potrzebne. Program i testy mogą mieć różny rodzaj biblioteki.
     for e in std::fs::read_dir(out_dir).into_iter().flatten().flatten() {

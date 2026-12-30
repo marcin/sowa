@@ -548,8 +548,8 @@ unsafe fn run(code: usize, env: usize, arg: V) -> R {
         e => Err(ctl(e)),
     }
 }
-fn closure(code: usize, env: Env) -> Rc<dyn Fn(V) -> R> {
-    Rc::new(move |v| {
+fn closure(code: usize, env: Env) -> Dc<dyn Fn(V) -> R> {
+    Dc::new(move |v| {
         // Domknięcie trzyma całe `env`. Samo `env.0` skopiowałoby wskaźnik, a zmienne zwolniły się od razu.
         let env = &env;
         unsafe { run(code, env.0, v) }
