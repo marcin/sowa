@@ -44,8 +44,25 @@ fn parse(source: String, path: String, tests: Bool, is_impl: Bool) -> syntax.Par
 // Wynik etapu dla projektu, taki jak z `sowa dump`.
 fn dump(stage: String, root: String, files: Files) -> String
   match load.load(root, files)
-    load.NotLoaded e => return join(e.diags.map(d => "błąd: " + names.diag_text(d) + "\n"), "")
+    load.NotLoaded e => return lines("błąd", e.diags)
     load.Project p =>
       if stage == "names"
-        return join(names.build(p.files + p.lib_files).diags.map(d => "nazwy: " + names.diag_text(d) + "\n"), "")
+        return lines("nazwy", names.build(p.files + p.lib_files).diags)
+      if stage == "check"
+        return dump_check(p)
       return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
+
+// Bez błędów, które w bibliotekach zgłasza sam generator kodu.
+fn dump_check(p: load.Project) -> String
+  env = names.build(p.files + p.lib_files)
+  done = checking.check(p, env)
+  libs = join(p.libs.map(l => lib_lines(l)), "")
+  return libs + lines("nazwy", env.diags) + lines("uwaga", done.warnings) + lines("błąd", done.errors)
+
+fn lib_lines(l: load.Library) -> String
+  env = names.build(l.proj.files + l.proj.lib_files)
+  found = env.diags + checking.check(l.proj, env).errors
+  return lines("biblioteka", found.map(d => d with file: l.path + "/" + d.file))
+
+fn lines(kind: String, found: List<Diag>) -> String
+  return join(found.map(d => kind + ": " + names.diag_text(d) + "\n"), "")
