@@ -294,7 +294,7 @@ fn check_exprs(s: State, items: List<Expr>) -> State
 
 fn check_expr(s: State, e: Expr) -> State
   match e.kind
-    Ident i => return mark_used(s, i.name)
+    Ident i => return check_name(s, e, i.name)
     HtmlLit h =>
       var out = s
       for part in h.parts
@@ -305,7 +305,7 @@ fn check_expr(s: State, e: Expr) -> State
     ListLit l => return mix(want_same(check_exprs(s, l.items), l.items), e, "lista", l.items)
     Call c => return check_call(s, e, c)
     MethodCall m => return check_method(s, e, m)
-    FieldOf f => return check_cap_field(check_expr(s, f.object), f, e.line)
+    FieldOf f => return check_cap_field(check_cap_or_expr(s, f.object), f, e.line)
     NotOp n => return want_bool(check_expr(s, n.value), n.value, "argument !", e.line)
     Negate n => return check_negate(check_expr(s, n.value), n.value, e.line)
     Binary b => return check_binary(s, e, b)
@@ -321,6 +321,21 @@ fn check_expr(s: State, e: Expr) -> State
       start = "`try` nie działa w lambdzie " + out.lambda.each
       return err(out, e.line, start + ", bo nie kończy funkcji; napisz pętlę for")
     _ => return s
+
+fn check_name(s: State, e: Expr, name: String) -> State
+  out = mark_used(s, name)
+  cap = cap_in(type_of(out, e))
+  if cap == ""
+    return out
+  start = name + " to uprawnienie (" + cap + "): "
+  return err(out, e.line, start + "można tylko wywołać jego metodę albo przekazać je funkcji w parametrze")
+
+// Miejsce, w którym może stać nazwa uprawnienia: przed metodą albo w argumencie, którego parametr nim jest.
+// Wszędzie indziej uprawnienie dostałoby drugą nazwę i nie byłoby widać, dokąd idzie.
+fn check_cap_or_expr(s: State, e: Expr) -> State
+  match e.kind
+    Ident i => return mark_used(s, i.name)
+    _ => return check_expr(s, e)
 
 fn check_negate(s: State, value: Expr, line: Int) -> State
   kind = kind_of(s, value)
@@ -435,9 +450,16 @@ fn each_name(name: String) -> String
 fn check_call(s: State, e: Expr, c: Call) -> State
   // Lambda w sort_by(lista, x => ...) dostaje element listy.
   item = first_item(s, c)
+  params = call_params(s.env, c.name)
   var out = s
+  var place = 0
   for a in c.args
-    out = check_lambda(out, c.name, a.value, item)
+    if takes_cap(params, a, place)
+      out = check_cap_or_expr(out, a.value)
+    else
+      out = check_lambda(out, c.name, a.value, item)
+    if a.name == NoName
+      place = place + 1
   out = check_constructor(want_args(out, c.name, c.args), c.name, c.args, e.line)
   match names.find_fn(out.env, c.name)
     names.FnEntry f => return check_function(out, f.decl, c.args, e.line)
@@ -448,6 +470,16 @@ fn check_call(s: State, e: Expr, c: Call) -> State
   if c.name == "run_main"
     return check_run_main(out, c.args, e.line)
   return check_builtin(out, e, c.name, c.args)
+
+fn call_params(env: names.Env, name: String) -> List<Param>
+  match names.find_fn(env, name)
+    names.FnEntry f => return f.decl.params
+    NoKey => return []
+
+fn takes_cap(params: List<Param>, arg: Arg, place: Int) -> Bool
+  match param_for(params, arg, place)
+    Param p => return cap_of(p.shape) != ""
+    NoParam => return false
 
 fn first_item(s: State, c: Call) -> MaybeType
   if len(c.args) == 0 || has_key(s.env.fns, c.name)
@@ -463,7 +495,7 @@ fn named_args(args: List<Arg>) -> List<WithField>
   return out
 
 fn check_method(s: State, e: Expr, m: MethodCall) -> State
-  var out = check_expr(s, m.object)
+  var out = check_cap_or_expr(s, m.object)
   owner = type_of(out, m.object)
   cap = cap_in(owner)
   serve = cap == "Server" && m.name == "serve"

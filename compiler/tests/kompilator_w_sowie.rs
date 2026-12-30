@@ -26,6 +26,9 @@ fn sprawdzenie_i_przyklady() {
     }
 }
 
+#[path = "wspolne/only.rs"]
+mod only;
+
 // Własny generator kodu działa na razie tylko na macOS na Apple Silicon.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod bootstrap {
@@ -111,7 +114,20 @@ mod bootstrap {
     const CODE: &str = "fn main(terminal: Terminal)\n  terminal.write(\"\")\n";
 
     // Projekty z błędem: nazwa i pliki.
+    // Zła lista w only, only w [resources.test] i literówki w polach.
+    const ONLY_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\", only = [] }\nksef = { type = \"Http\", url = \"https://ksef.example\", only = [\"main\", \"brak\"] }\ngus = { type = \"Http\", url = \"https://gus.example\", onyl = [\"main\"] }\ndb = { type = \"Db\", url = \"memory\", only = \"main\" }\nrnd = { type = \"Random\", sed = 1, only = [1] }\n\n[resources.test]\ndb = { type = \"Db\", url = \"memory\", only = [\"main\"] }\n";
+    const ONLY_SPEC: &str = "fn main(terminal: Terminal, ksef: Http, gus: Http, db: Db, rnd: Random)\n";
+
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        ("only-w-kodzie", super::only::ONLY),
+        (
+            "only-w-toml",
+            &[
+                ("sowa.toml", ONLY_TOML),
+                ("src/main.sowa", ONLY_SPEC),
+                ("impl/main.sw", "fn main(terminal: Terminal, ksef: Http, gus: Http, db: Db, rnd: Random)\n  terminal.write(\"\")\n"),
+            ],
+        ),
         ("sowa-w-impl", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.sowa", CODE)]),
         ("sw-w-src-i-tests", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("src/a/b.sw", ""), ("tests/c.sw", ""), ("impl/main.sw", CODE)]),
         (
@@ -131,6 +147,17 @@ mod bootstrap {
                 ("sowa.toml", TOML),
                 ("src/main.sowa", SPEC),
                 ("impl/main.sw", "fn main(terminal: Terminal)\n  m = \"{}\" as Map<Int, String> or return\n  terminal.write(to_string(len(m)))\n"),
+            ],
+        ),
+        (
+            "druga-nazwa-uprawnienia",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                (
+                    "impl/main.sw",
+                    "fn main(terminal: Terminal)\n  a = terminal\n  a.write(\"\")\n  for b in [terminal]\n    b.write(\"\")\n  match terminal\n    c => c.write(\"\")\n  put(t: terminal)\n  _ = terminal\n  any(terminal)\n\nfn put(t: Terminal)\n  t.write(\"\")\n\nfn any(x: Terminal | String)\n  _ = x\n",
+                ),
             ],
         ),
     ];

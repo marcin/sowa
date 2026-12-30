@@ -95,11 +95,11 @@ fn window_nie_ma_ustawien() {
         ("\n[resources.test]\nwindow = { type = \"Window\" }\n", &[]),
         (
             "\n[resources]\nwindow = { type = \"Window\", title = \"Gra\" }\n",
-            &["sowa.toml:5: [resources] window: title nie jest polem Window (nie ma ustawień)"],
+            &["sowa.toml:5: [resources] window: title nie jest polem Window (jest tylko only)"],
         ),
         (
             "\n[resources.test]\nwindow = { type = \"Window\", width = 1 }\n",
-            &["sowa.toml:5: [resources.test] window: width nie jest polem Window (nie ma ustawień)"],
+            &["sowa.toml:5: [resources.test] window: width nie jest polem Window (jest tylko only)"],
         ),
     ];
     for (i, (section, want)) in cases.iter().enumerate() {
