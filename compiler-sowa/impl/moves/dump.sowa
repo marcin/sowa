@@ -55,9 +55,10 @@ fn marks(es: List<Expr>, a: Moves, b: Moves) -> String
   var found = []
   var i = 0
   for e in es
-    m = if_new(moved(e, a), moved(e, b), "m")
-    t = if_new(takes(e, a), takes(e, b), "t")
-    flags = m + t + if_new(takes_value(e, a), takes_value(e, b), "v")
+    key = 3 * e.id
+    m = if_new(has_key(a, key), has_key(b, key), "m")
+    t = if_new(has_key(a, key + 1), has_key(b, key + 1), "t")
+    flags = m + t + if_new(has_key(a, key + 2), has_key(b, key + 2), "v")
     if flags != ""
       found = found + [to_string(i) + ":" + to_string(e.line) + flags]
     i = i + 1
