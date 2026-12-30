@@ -1,0 +1,1 @@
+błąd programu: at: indeks -1 poza listą o długości 3

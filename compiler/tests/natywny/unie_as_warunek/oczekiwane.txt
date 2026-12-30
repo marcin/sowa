@@ -1,0 +1,25 @@
+Small 3; za krótki albo nie tekst
+cicho 3
+nie Small; za krótki albo nie tekst
+Small -1; za krótki albo nie tekst
+cicho -1
+nie Small; za krótki albo nie tekst
+nie Small; tekst dłuższy niż piętnaście znaków
+blok
+-1 brak false
+blok
+2 brak true
+blok
+-1 brak false
+blok
+-1 brak false
+-1 nazwa dłuższa niż piętnaście bajtów false
+{"id":5,"shape":{"$v":"Circle","r":4},"note":"notatka dłuższa niż piętnaście"}
+tekst notatka dłuższa niż piętnaście
+{"id":"identyfikator-dłuższy-niż-piętnaście","shape":"Dot","note":41}
+liczba 42
+{"id":1,"shape":{"$v":"Named","name":"n"},"note":null}
+bez
+{"id":1,"shape":"Dot","note":null}
+bez
+7 -1 -100

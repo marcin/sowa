@@ -1,0 +1,1 @@
+błąd programu: 20 as Small: wartość nie pasuje do typu

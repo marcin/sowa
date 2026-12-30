@@ -1,0 +1,3 @@
+binarne: zażółć
+druga linia
+

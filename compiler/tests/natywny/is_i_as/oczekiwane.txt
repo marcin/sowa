@@ -1,0 +1,15 @@
+int small niebool
+int niebool
+str niebool
+p niebool
+shape dot niebool
+shape circle niebool
+lista niebool
+
+lista niebool
+5 int 5 10
+bare 5
+blok pięć i jeszcze trochę tekstu
+-1 nie int pięć i jeszcze trochę tekstu?
+2 2.5 0
+zła: x

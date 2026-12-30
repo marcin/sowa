@@ -1,0 +1,5 @@
+1 1
+{"$v":"A","v":10,"s":"długi tekst w wariancie A!"}{"$v":"A","v":1,"s":"długi tekst w wariancie A!"}
+2 2
+{"$v":"B","v":20,"other":[3]}{"$v":"B","v":2,"other":[3]}
+długi tekst w wariancie A!

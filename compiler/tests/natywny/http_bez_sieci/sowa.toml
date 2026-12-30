@@ -1,0 +1,5 @@
+[project]
+name = "http_bez_sieci"
+
+[resources]
+http = { type = "Http", url = "http://127.0.0.1:1" }

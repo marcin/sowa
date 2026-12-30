@@ -1,0 +1,1 @@
+błąd programu: impl/main.sowa:2: match bez pasującej gałęzi dla ["b"]

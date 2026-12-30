@@ -1,0 +1,10 @@
+type Point
+  x: Int
+  y: Int
+type Size
+  w: Int
+type Item = Point | Size | Money | Bytes
+
+fn mixed(items: List<Item>) -> String
+fn picked(found: Map<String, List<Item>>, items: List<Item>) -> String
+fn main(terminal: Terminal)

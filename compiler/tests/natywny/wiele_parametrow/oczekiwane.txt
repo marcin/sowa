@@ -1,0 +1,11 @@
+16
+1 2 trzy true 4.50
+-1 0.5 c jest długim tekstem false 1.00
+-36
+47.5
+1b2.5rekord z długim tekstem w polu5[3]45h6true7.008m9
+1rekord z długim tekstem w polu7rekord z długim tekstem w polu5[5,5]65rekord z długim tekstem w polu4false3.002rekord z długim tekstem w polu1.25
+17395.5
+25431
+caabbb231
+xyyzzz123

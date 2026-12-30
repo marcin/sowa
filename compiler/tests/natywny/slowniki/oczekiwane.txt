@@ -1,0 +1,16 @@
+ala=1 ma=2 kota=1 a=2 kot=1 alę=1 długie-słowo-ponad-piętnaście=2 | 7 [1,2,1,2,1,1,2]
+ala=1 kota=1 a=2 kot=1 alę=1 długie-słowo-ponad-piętnaście=2 | 6 [1,1,2,1,1,2]
+ala=1 ma=2 kota=1 a=2 kot=1 alę=1 długie-słowo-ponad-piętnaście=2 | 7 [1,2,1,2,1,1,2]
+ala=1 ma=2 kota=1 a=2 kot=1 alę=1 długie-słowo-ponad-piętnaście=2 | 7 [1,2,1,2,1,1,2]
+ala=1 ma=100 kota=1 a=2 kot=1 alę=1 długie-słowo-ponad-piętnaście=2 | 7 [1,100,1,2,1,1,2]
+ala=1 ma=2 kota=1 a=2 kot=1 alę=1 długie-słowo-ponad-piętnaście=2 | 7 [1,2,1,2,1,1,2]
+ala=1 ma=2 kota=1 kot=1 alę=1 długie-słowo-ponad-piętnaście=2 nowy=1 | 7 [1,2,1,1,1,2,1]
+ala=1 ma=2 kota=1 a=2 kot=1 alę=1 długie-słowo-ponad-piętnaście=2 | 7 [1,2,1,2,1,1,2]
+truefalsetruetrue
+25 1 81 9 49
+[5,1,9,3,7] 25,1,81,9,49 81?
+[true,false][1.5,2]
+["2026-03-01","2025-12-31"]["b","a"] a
+Jan3;Ewa5;34
+{"a":["ala","a","alę","a"],"m":["ma","ma"],"k":["kota","kot"],"d":["długie-słowo-ponad-piętnaście","długie-słowo-ponad-piętnaście"]}
+0{}

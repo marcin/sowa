@@ -1,0 +1,1 @@
+błąd na stderr: 40

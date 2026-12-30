@@ -1,0 +1,1 @@
+błąd programu: f: parametr a: -1 nie jest Age

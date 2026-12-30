@@ -1,0 +1,1 @@
+=0 a=1 b=2 ą=3 ab=4 abc=5 abd=103 ac=102  =101 a =102 dokładnie 15 b=6 dokładnie 15 c=114 dokładnie 15 ba=7 dokładnie 15 bb=115 dokładnie 15 bab=8 dokładnie 15 bac=116 tekst dłuższy niż piętnaście bajtów=9 tekst dłuższy niż piętnaście bajtóW=135 2 101 4 102 115 115 8 116 135 9 a1 b2 ą3  101 ż101 

@@ -1,0 +1,51 @@
+== raport ==
+  KB01   10 x    24.90 kubek []
+  KO-L    3 x    59.00 koszulka-czarna-z-sową []
+    PL    0 x    15.50 plakat []
+magazyn: 426.00
+przychód: 0.00
+wyprzedane: plakat
+tagów 0: KB01 KO-L PL
+== raport ==
+  KB01    7 x    24.90 kubek [ceramika,prezent]
+  KO-L    0 x    59.00 koszulka-czarna-z-sową []
+    PL  100 x    15.50 plakat [papier]
+magazyn: 1724.30
+przychód: 251.70
+wyprzedane: koszulka-czarna-z-sową
+tagów 2: KB01
+tagów 0: KO-L
+tagów 1: PL
+== raport ==
+  KB01    7 x    24.90 kubek [ceramika,prezent]
+  KO-L    0 x    59.00 koszulka-czarna-z-sową []
+    PL   93 x    15.50 plakat [papier]
+magazyn: 1615.80
+przychód: 360.20
+wyprzedane: koszulka-czarna-z-sową
+tagów 2: KB01
+tagów 0: KO-L
+tagów 1: PL
+== dziennik ==
+dodano kubek
+dodano koszulka-czarna-z-sową
+dodano plakat
+wiersz 4 (sku): add X zly 1 1
+wiersz 5 (ilość): add YY ujemny -1 1
+wiersz 6 (cena): add ZZ cena 1 abc
+sprzedano kubek x3 za 74.70
+za mało koszulka-czarna-z-sową: 3 < 5
+sprzedano koszulka-czarna-z-sową x3 za 177.00
+brak towaru nic
+zła liczba sztuk 0
+dostawa PL 100
+ujemny stan PL
+brak towaru nic
+brak towaru brak
+wiersz 21 (nieznane polecenie): cos dziwnego
+wiersz 22 (nieznane polecenie): 
+sprzedano plakat x7 za 108.50
+wiersz 25 (nieznane polecenie): 
+== historia ==
+0.00 6 426.00
+251.70 17 1724.30

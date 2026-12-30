@@ -1,0 +1,5 @@
+type Pair
+  a: String
+  b: String
+
+fn main(terminal: Terminal)

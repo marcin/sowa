@@ -1,0 +1,12 @@
+abardzo długi tekst wariantu
+wiele
+abardzo długi tekst wariantua 2
+ab
+dwa "A"
+ab 0
+stop 
+puste
+x+x
+q+x
+nic
+temp ok

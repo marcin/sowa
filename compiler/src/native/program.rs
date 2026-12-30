@@ -1,0 +1,273 @@
+// Cały program: funkcje osiągalne z main, opisy typów i zasobów, kod maszynowy i dane.
+//
+// Kolejne etapy to zwykłe funkcje na zwykłych danych: drzewo → kod pośredni (lower, expr, call, flow) →
+// rozkazy (arm) → plik (image) albo pamięć (jit). Kompilator Sowy w Sowie może przejąć je po jednym.
+
+use super::arm;
+use super::data::Desc;
+use super::func::Gen;
+use super::ir::*;
+use super::lower::*;
+use crate::ast::*;
+use crate::env::Env;
+use crate::project::Project;
+use crate::toml;
+
+pub struct Program {
+    pub code: arm::Code,
+    pub data: Vec<u8>,
+    // Ile jest wspólnych bloków wariantów bez pól.
+    pub ones: usize,
+    // Miejsca w danych, w które trzeba wpisać położenie funkcji.
+    fns: Vec<(u32, u32)>,
+}
+
+// Program main z zasobami `res` (w kolejności parametrów main). Err: czego ten kompilator nie umie.
+pub fn compile(project: &Project, env: &Env, res: &[String], fakes: &[String], embed: bool) -> Result<Program, String> {
+    let mut l = Low::new(env);
+    // Na początku danych leży położenie nagłówka.
+    l.data.b.extend([0; 4]);
+    l.program();
+    if !l.fns.contains_key("main") {
+        return Err("program nie ma funkcji main".into());
+    }
+    let main = l.entry("main", res.len());
+    let mut specs = Desc::default();
+    let entries = project.toml.get("resources").cloned().unwrap_or_default();
+    let test = project.toml.get("resources.test").cloned().unwrap_or_default();
+    specs.n(entries.len() as u32);
+    for e in &entries {
+        // Zasoby z `fakes` biorą opis z [resources.test].
+        let e = test.iter().find(|t| fakes.contains(&e.key) && t.key == e.key).unwrap_or(e);
+        l.spec(project, e, embed, &mut specs)?;
+    }
+    let defs = l.defs();
+    while let Some(j) = l.jobs.pop() {
+        l.job(&j);
+        if let Some(o) = &l.odd {
+            return Err(o.clone());
+        }
+    }
+
+    let mut head = Desc::default();
+    let reps = std::mem::take(&mut l.rep_descs);
+    head.n(reps.len() as u32);
+    for r in &reps {
+        head.add(r);
+    }
+    let types = std::mem::take(&mut l.types);
+    head.n(types.len() as u32);
+    for t in &types {
+        head.n(l.data.put(t));
+    }
+    head.add(&defs);
+    head.f(main).n(res.len() as u32);
+    for n in res {
+        head.s(&mut l.data, n);
+    }
+    head.add(&specs);
+    let at = l.data.put(&head);
+    l.data.b[..4].copy_from_slice(&at.to_le_bytes());
+
+    let n = |s: &str| l.helps[s];
+    let h = arm::Helps {
+        free: n("free"),
+        err_int: n("err_int"),
+        err_mul: n("err_mul"),
+        err_fin: n("err_fin"),
+        err_div: n("err_div"),
+        err_at: n("err_at"),
+        err_rem: n("err_rem"),
+    };
+    super::inline::inline(&mut l.funcs);
+    for f in l.funcs.iter_mut().flatten() {
+        super::opt::tidy(f);
+    }
+    if std::env::var_os("SOWA_IR").is_some() {
+        for (i, f) in l.funcs.iter().enumerate() {
+            if let Some(f) = f {
+                eprintln!("{}", f.show(i));
+            }
+        }
+    }
+    let mut code = arm::Code::default();
+    for (i, f) in l.funcs.iter().enumerate() {
+        if let Some(f) = f {
+            arm::function(&mut code, i as u32, f, &h);
+        }
+    }
+    code.thunks(&h);
+    Ok(Program { code, ones: l.ones.len(), data: l.data.b, fns: l.data.fns })
+}
+
+impl Program {
+    // Wpisuje w dane położenie funkcji względem początku kodu.
+    pub fn place(&mut self) {
+        for (at, id) in &self.fns {
+            // Opisy z odrzuconych prób mogą wspominać funkcje, których nie ma.
+            if let Some(o) = self.code.fn_at(*id) {
+                let at = *at as usize;
+                self.data[at..at + 4].copy_from_slice(&(o as u32).to_le_bytes());
+            }
+        }
+    }
+    pub fn bytes(&self) -> Vec<u8> {
+        self.code.w.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+}
+
+impl<'a> Low<'a> {
+    // Funkcja będzie potrzebna.
+    pub fn want(&mut self, name: &str, any: bool) -> u32 {
+        let s = &self.fns[name];
+        let (n, id) = (s.name, if any { s.any } else { s.id });
+        if self.asked.insert(id) {
+            self.jobs.push(if any { Job::Any(n) } else { Job::Fun(n) });
+        }
+        id
+    }
+    // Funkcja, którą woła runtime: (0, *argumenty V, *wynik) → błąd.
+    fn entry(&mut self, name: &str, given: usize) -> u32 {
+        let id = self.funcs.len() as u32;
+        self.funcs.push(None);
+        self.fix(&mut |g| {
+            g.b = Gen::new(name);
+            g.scopes = vec![vec![]];
+            g.rets = vec![];
+            let (env, arg, out) = (g.b.int(), g.b.int(), g.b.int());
+            g.b.f.params = vec![env, arg, out];
+            let n = g.fns[name].params.len();
+            let mut vs: Vec<Val> =
+                (0..given).map(|i| g.owned(Kt::Dyn, At::M(Mem { base: Base::Reg(arg), off: 32 * i as i32 }))).collect();
+            for v in vs.split_off(n.min(given)) {
+                g.done(v);
+            }
+            vs.resize_with(n, Val::unit);
+            let ret = g.fns[name].ret.clone();
+            let any = g.want(name, true);
+            let v = g.call_sig(any, &ret, &vec![Kt::Dyn; n], &vec![false; n], vs);
+            let v = g.to_dyn(v);
+            let at = g.own(v);
+            g.store(at, &Kt::Dyn, Mem { base: Base::Reg(out), off: 0 });
+            g.b.ret(None);
+        });
+        let g = std::mem::replace(&mut self.b, Gen::new(""));
+        self.funcs[id as usize] = Some(g.f);
+        id
+    }
+
+    // Typy programu, w tej samej kolejności co w vm.rs.
+    fn defs(&mut self) -> Desc {
+        let env = self.env;
+        let mut n = 0;
+        let mut all = Desc::default();
+        for (name, (d, f)) in &env.types {
+            self.file = &f.path;
+            let mut out = vec![];
+            self.fix(&mut |g| {
+                g.scopes = vec![vec![]];
+                out = g.def(name, &d.body);
+            });
+            n += out.len() as u32;
+            for d in &out {
+                all.add(d);
+            }
+        }
+        let mut r = Desc::default();
+        r.n(n).add(&all);
+        r
+    }
+    fn def(&mut self, name: &str, body: &TypeBody) -> Vec<Desc> {
+        let mut out = vec![];
+        match body {
+            TypeBody::Record(fs) => {
+                let mut d = Desc::default();
+                d.n(0).s(&mut self.data, name);
+                self.def_fields(fs, &mut d);
+                out.push(d);
+            }
+            TypeBody::Rhs(terms) => {
+                let mut alts = vec![];
+                for t in terms {
+                    let TypeExpr::Name { name: tn, fields, .. } = t else { continue };
+                    let mut a = Desc::default();
+                    if self.env.is_type(tn) {
+                        self.ty_desc(t, &[], &mut a);
+                    } else {
+                        let mut d = Desc::default();
+                        d.n(if fields.is_some() { 2 } else { 1 }).s(&mut self.data, tn);
+                        if let Some(fs) = fields {
+                            self.def_fields(fs, &mut d);
+                        }
+                        out.push(d);
+                        a.n(6).s(&mut self.data, tn);
+                    }
+                    alts.push(a);
+                }
+                let mut d = Desc::default();
+                d.n(3).s(&mut self.data, name);
+                if alts.len() != 1 {
+                    d.n(7).n(alts.len() as u32);
+                }
+                for a in &alts {
+                    d.add(a);
+                }
+                out.push(d);
+            }
+        }
+        out
+    }
+    fn def_fields(&mut self, fs: &[Field], d: &mut Desc) {
+        d.n(fs.len() as u32);
+        for f in fs {
+            d.s(&mut self.data, &f.name);
+            self.ty_desc(&f.ty, &[], d);
+        }
+    }
+
+    // Zasób z sowa.toml.
+    fn spec(&mut self, project: &Project, e: &toml::Entry, embed: bool, d: &mut Desc) -> Result<(), String> {
+        let get = |k: &str| match e.value.get(k) {
+            Some(toml::Value::Str(s)) => Some(s.to_string()),
+            _ => None,
+        };
+        d.s(&mut self.data, &e.key).s(&mut self.data, &get("type").unwrap_or_default());
+        for k in ["url", "now", "seed", "seed_env", "listen", "token_env", "server", "from", "login_env", "dir", "input", "cors"] {
+            let v = match (k, e.value.get(k)) {
+                ("seed", Some(toml::Value::Int(n))) => Some(n.to_string()),
+                _ => get(k),
+            };
+            d.opt(&mut self.data, v.as_deref());
+        }
+        match get("fake") {
+            Some(f) if self.fns.contains_key(f.as_str()) => {
+                let id = self.entry(&f, 1);
+                d.f(id);
+            }
+            _ => _ = d.n(0),
+        }
+        match e.value.get("args") {
+            Some(toml::Value::List(xs)) => {
+                let xs: Vec<&String> = xs.iter().filter_map(|x| if let toml::Value::Str(s) = x { Some(s) } else { None }).collect();
+                d.n(1).n(xs.len() as u32);
+                for x in xs {
+                    d.s(&mut self.data, x);
+                }
+            }
+            _ => _ = d.n(0),
+        }
+        match get("static") {
+            None => _ = d.n(0),
+            Some(dir) if !embed => _ = d.n(1).s(&mut self.data, &dir),
+            Some(dir) => {
+                let files = crate::runtime::public_files(&project.root.join(dir)).unwrap_or_default();
+                d.n(2).n(files.len() as u32);
+                for (n, at) in &files {
+                    let b = std::fs::read(at).map_err(|e| format!("{}: {}", at.display(), e))?;
+                    d.s(&mut self.data, n).bytes(&mut self.data, &b);
+                }
+            }
+        }
+        Ok(())
+    }
+}

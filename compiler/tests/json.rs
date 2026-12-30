@@ -45,12 +45,11 @@ fn wiersze_innego_typu() {
         (r#"{"id":3,"title":4,"done":true,"order":1}"#, Err("dane nie pasują do String: 4".into())),
         (r#"{"id":3,"title":"x","done":null,"order":1}"#, Err("dane nie pasują do Bool: null".into())),
     ];
-    let built = sowa(&dir, &["build"], b"");
-    assert_eq!(built.code, Some(0), "{}", built.stderr);
+    let exes = build(&dir);
     for (row, want) in cases {
         let line = format!("{{\"row\":{}}}\n", row);
-        let app = std::process::Command::new(dir.join(".sowa/app_rs"));
-        for r in [sowa(&dir, &["run"], line.as_bytes()), run(app, line.as_bytes())] {
+        let built = exes.iter().map(|exe| run(std::process::Command::new(exe), line.as_bytes()));
+        for r in std::iter::once(sowa(&dir, &["run"], line.as_bytes())).chain(built) {
             match &want {
                 Ok(item) => assert_eq!((r.code, r.text()), (Some(0), format!("[{}]\n", item)), "{}: {}", row, r.stderr),
                 Err(e) => assert_eq!((r.code, r.stderr.trim_end()), (Some(1), &*format!("błąd programu: {}", e)), "{}", row),
@@ -237,11 +236,21 @@ fn pair(line: String) -> String
         (json(900, r#"{"n":7,"x":1,"y":1}"#, r#","x":1,"y":1"#), "nie nie"),
     ];
     let input: String = cases.iter().map(|(line, _)| format!("{}\n", line)).collect();
-    let built = sowa(&dir, &["build"], b"");
-    assert_eq!(built.code, Some(0), "{}", built.stderr);
-    for (name, args) in [("sowa run", &["run"][..]), ("sowa build", &["run", "--release"])] {
+    let exes = build(&dir);
+    // Ostatni przebieg to `.sowa/app` z `--native`, tam gdzie działa.
+    let app = exes.iter().find(|e| e.ends_with("app"));
+    let mut runs = vec![("sowa run", &["run"][..], None), ("sowa build", &["run", "--release"], None)];
+    runs.extend(app.map(|exe| ("sowa build --native", &[][..], Some(exe))));
+    for (name, args, exe) in runs {
         let t = std::time::Instant::now();
-        let r = sowa(&dir, args, input.as_bytes());
+        let r = match exe {
+            Some(exe) => {
+                let mut c = std::process::Command::new(exe);
+                c.current_dir(&dir);
+                run(c, input.as_bytes())
+            }
+            None => sowa(&dir, args, input.as_bytes()),
+        };
         assert_eq!(r.code, Some(0), "{}: {}", name, r.stderr);
         for ((line, want), got) in cases.iter().zip(r.text().lines()) {
             assert_eq!(got, *want, "{}: {}", name, &line[..line.len().min(60)]);

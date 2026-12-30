@@ -12,8 +12,7 @@ use wspolne::*;
 fn built(name: &str, dir: &str) -> PathBuf {
     let p = project("pliki", name);
     set_dir(&p, &format!("dir = {:?}", dir));
-    let o = sowa(&p, &["build"], b"");
-    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    build(&p);
     p
 }
 
@@ -27,11 +26,13 @@ fn set_dir(p: &Path, dir: &str) {
 fn both(p: &Path, what: &str, script: &str, fresh: &dyn Fn()) -> Out {
     fresh();
     let vm = sowa(p, &["run"], script.as_bytes());
-    fresh();
-    let mut c = Command::new(p.join(".sowa/app_rs"));
-    c.current_dir(p);
-    let rs = run(c, script.as_bytes());
-    same(what, &vm, &rs);
+    for exe in EXES {
+        fresh();
+        let mut c = Command::new(p.join(".sowa").join(exe));
+        c.current_dir(p);
+        let built = run(c, script.as_bytes());
+        same(&format!("{}: {}", exe, what), &vm, &built);
+    }
     vm
 }
 

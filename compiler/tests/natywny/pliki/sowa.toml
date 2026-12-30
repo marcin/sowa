@@ -1,0 +1,5 @@
+[project]
+name = "pliki"
+
+[resources]
+files = { type = "Files", dir = "dane" }

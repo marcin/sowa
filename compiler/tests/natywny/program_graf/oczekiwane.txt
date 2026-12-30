@@ -1,0 +1,13 @@
+z Warszawa:
+  Warszawa 0 Warszawa
+  Poznań 7 Warszawa > Poznań
+  Białystok 11 Warszawa > Poznań > Białystok
+  osiągalne: 3 z 11
+z Szczecin:
+  Szczecin 0 Szczecin
+  Gdańsk 12 Szczecin > Gdańsk
+  osiągalne: 2 z 11
+z Wyspa:
+  Wyspa 0 Wyspa
+  osiągalne: 1 z 11
+[4,4,4,4,4,4,2,2,2,3] 33

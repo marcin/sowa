@@ -1,0 +1,7 @@
+type Small = Int(α * α < 100)
+type Far = Int(α + 9007199254740000 > 0 && α * 2 != 6)
+type Span
+  b: Int(α * 3000000000 < 1000)
+fn small(x: Int) -> Int
+fn far(x: Int) -> Int
+fn main(terminal: Terminal)

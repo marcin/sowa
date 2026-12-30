@@ -1,0 +1,2 @@
+start na stderr
+błąd programu: zbyt głęboka rekurencja

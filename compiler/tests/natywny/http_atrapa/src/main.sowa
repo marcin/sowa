@@ -1,0 +1,3 @@
+fn fake_api(request: HttpRequest) -> HttpResponse
+
+fn main(terminal: Terminal, http: Http)

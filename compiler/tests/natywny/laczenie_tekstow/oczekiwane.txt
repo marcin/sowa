@@ -1,0 +1,5 @@
+[][][][][abcd][12345677654321][123456787654321][1234567887654321][separator dłuższy niż piętnaście bajtówseparator dłuższy niż piętnaście bajtów]
+[][][][,][ab,,cd][1234567,7654321][12345678,7654321][12345678,87654321][separator dłuższy niż piętnaście bajtów,separator dłuższy niż piętnaście bajtów]
+[][][][ż][abżżcd][1234567ż7654321][12345678ż7654321][12345678ż87654321][separator dłuższy niż piętnaście bajtówżseparator dłuższy niż piętnaście bajtów]
+[][][][separator dłuższy niż piętnaście bajtów][abseparator dłuższy niż piętnaście bajtówseparator dłuższy niż piętnaście bajtówcd][1234567separator dłuższy niż piętnaście bajtów7654321][12345678separator dłuższy niż piętnaście bajtów7654321][12345678separator dłuższy niż piętnaście bajtów87654321][separator dłuższy niż piętnaście bajtówseparator dłuższy niż piętnaście bajtówseparator dłuższy niż piętnaście bajtów]
+28888 5000

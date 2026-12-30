@@ -1,0 +1,10 @@
+[]  0
+[][] ;. 101
+[a] a. 100
+[a][b] a.;.b. 301
+[][a][][b][] ;.a.;.;.b.;. 604
+[zażółć][gęślą🙂jaźń] z.a.ŻÓŁĆ;.g.ĘŚl.Ą🙂j.a.ŹŃ 1701
+[bardzo długi tekst][drugi bardzo długi kawałek][x] b.a.r.d.z.o.d.Łu.g.i.t.e.k.s.t.;.d.r.u.g.i.b.a.r.d.z.o.d.Łu.g.i.k.a.w.a.Łe.k.;.x. 3502
+zzzzzzzzraz;dwa;trzy;cztery i pięć i sześć|raz|dwa|trzy|cztery i pięć i sześć
+koniec tego długiego tekstu,dziewięć,pięć sześć siedem osiem,raz dwa trzy cztery
+def ghi jkl mno pqrg

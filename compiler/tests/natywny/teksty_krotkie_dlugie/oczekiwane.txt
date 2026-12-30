@@ -1,0 +1,28 @@
+[] 0
+[] 0
+[abcdefghijklmn] 14
+[abcdefghijklmnabcdefghijklmn] 28
+[ABCDEFGHIJKLMN] 14
+[abcdefghijklmno] 15
+[abcdefghijklmnoabcdefghijklmno] 30
+[ABCDEFGHIJKLMNO] 15
+[abcdefghijklmnop] 16
+[abcdefghijklmnopabcdefghijklmnop] 32
+[ABCDEFGHIJKLMNOP] 16
+[abcdefghijklmnopq] 17
+[abcdefghijklmnopqabcdefghijklmnopq] 34
+[ABCDEFGHIJKLMNOPQ] 17
+[zażółć gęślą jaźń] 17
+[ZAŻÓŁĆ GĘŚLĄ JAŹŃ] 17
+[żółw ąę] 7
+[żółćżół] 7
+[żółćżółć] 8
+[日本語テキスト] 7
+[😀 emoji 🎉] 9
+[tab	here "q" back\slash] 23
+[a] 1
+[ż] 1
+[€] 1
+[😀] 1
+[zażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźńzażółć gęślą jaźń] 272
+truefalsetruetruetruetruetrue

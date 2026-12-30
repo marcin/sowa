@@ -1,0 +1,1 @@
+błąd programu: inc: wynik: 10 nie jest Small

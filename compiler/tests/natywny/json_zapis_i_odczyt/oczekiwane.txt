@@ -1,0 +1,28 @@
+{"name":"Ąę \"q\" \\ \n \t koniec","age":3,"score":1,"price":2.50,"ok":false,"tags":[],"shapes":["Dot",{"$v":"Circle","r":2},{"$v":"Named","name":"n","c":"Red"}],"meta":{"z":1},"note":null,"born":"2000-02-29"}
+OK Ąę "q" \ 
+ 	 koniec 3 1 2.50 3 {"name":"Ąę \"q\" \\ \n \t koniec","age":3,"score":1,"price":2.50,"ok":false,"tags":[],"shapes":["Dot",{"$v":"Circle","r":2},{"$v":"Named","name":"n","c":"Red"}],"meta":{"z":1},"note":null,"born":"2000-02-29"}
+OK Ąę "q" \ 
+ 	 koniec 3 0.125 2.50 3 {"name":"Ąę \"q\" \\ \n \t koniec","age":3,"score":0.125,"price":2.50,"ok":false,"tags":[],"shapes":["Dot",{"$v":"Circle","r":2},{"$v":"Named","name":"n","c":"Red"}],"meta":{"z":1},"note":"jest notatka dłuższa niż 15","born":"2000-02-29","nick":"n"}
+OK - 0 0 0.00 0 {"name":"-","age":0,"score":0,"price":0.00,"ok":false,"tags":[],"shapes":[],"meta":{},"note":null,"born":"2000-01-01"}
+OK - 0 0 0.00 0 {"name":"-","age":0,"score":0,"price":0.00,"ok":false,"tags":[],"shapes":[],"meta":{},"note":null,"born":"2000-01-01"}
+OK - 0 0 0.00 0 {"name":"-","age":0,"score":0,"price":0.00,"ok":false,"tags":[],"shapes":[],"meta":{},"note":null,"born":"2000-01-01"}
+OK - 0 0 0.00 0 {"name":"-","age":0,"score":0,"price":0.00,"ok":false,"tags":[],"shapes":[],"meta":{},"note":null,"born":"2000-01-01"}
+1 -> 1 [-999] ? {} 1 1.00
+-7 -> -7 [-999] ? {} -7 -7.00
+1.5 -> -999 [-999] ? {} 1.5 1.50
+true -> -999 [-999] ? {} -1 -1.00
+null -> -999 [-999] ? {} -1 -1.00
+"tekst \u0105 \ud83d\ude00" -> -999 [-999] tekst ą 😀 {} -1 -1.00
+[1,2,3] -> -999 [1,2,3] ? {} -1 -1.00
+[1,"a"] -> -999 [-999] ? {} -1 -1.00
+{"a":1} -> -999 [-999] ? {"a":1} -1 -1.00
+ [ ]  -> -999 [] ? {} -1 -1.00
+01 -> -999 [-999] ? {} -1 -1.00
+1e3 -> -999 [-999] ? {} 1000 -1.00
+9007199254740992 -> -999 [-999] ? {} 9007199254740992 9007199254740992.00
+[1,2,] -> -999 [-999] ? {} -1 -1.00
+"niedomknięty -> -999 [-999] ? {} -1 -1.00
+{"v":["Red","Green"]}
+{"v":[]}
+{"v":["Dot"]}
+[1,2.5,0][true]"zwykły"5null

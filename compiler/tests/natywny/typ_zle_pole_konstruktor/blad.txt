@@ -1,0 +1,1 @@
+błąd programu: P.name: "za długie imię" nie jest Name

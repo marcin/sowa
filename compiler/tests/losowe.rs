@@ -21,8 +21,7 @@ fn testy_daja_to_samo_co_przez_rustc() {
 #[test]
 fn program_daje_to_samo_co_przez_rustc() {
     let dir = project("losowe", "program");
-    let build = sowa(&dir, &["build"], b"");
-    assert_eq!(build.code, Some(0), "{}", build.stderr);
+    let exes = build(&dir);
     for (n, code, err) in [
         ("-1", 0, ""),
         ("0", 1, "Deep.p: 1.5 nie jest Prob"),
@@ -37,9 +36,11 @@ fn program_daje_to_samo_co_przez_rustc() {
         assert!(fast.stderr.contains(err), "argument {}: {}", n, fast.stderr);
         // Przed błędem program wypisuje dziewięć wierszy z churn i jeden ze stored.
         assert_eq!(fast.text().lines().count(), if code == 0 { 11 } else { 10 }, "argument {}", n);
-        let mut c = Command::new(dir.join(".sowa/app_rs"));
-        c.arg(n);
-        same(&format!("argument {}", n), &fast, &run(c, b""));
+        for exe in &exes {
+            let mut c = Command::new(exe);
+            c.arg(n);
+            same(&format!("{}: argument {}", exe.display(), n), &fast, &run(c, b""));
+        }
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

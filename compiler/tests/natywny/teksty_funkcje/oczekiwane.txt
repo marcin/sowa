@@ -1,0 +1,25 @@
+[Ala ma kota, a kot ma Alę i więcej niż piętnaście bajtów]
+[]
+[a]
+[Alamakota,akotmaAlęiwięcejniżpiętnaściebajtów]
+[  Ala  kota, a kot  Alę i więcej niż piętnaście bajtów  ]
+[]
+[reszta]
+[abc]
+[]
+[007]
+[...żół]
+[długi tekst bez zmian]
+truefalsetruefalsetrue
+truefalse
+falsetruefalse
+truefalsetruefalse
+[a|b||c|]
+[]
+[bez separatora tutaj na pewno]
+[a|b|c]
+[k-o-t]
+[]
+[tasks|12|x]
+[Ał😀]
+[truefalse-5x]

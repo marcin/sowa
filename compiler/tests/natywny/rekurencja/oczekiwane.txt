@@ -1,0 +1,11 @@
+6765
+truetrue
+15
+element numer 5; element numer 4; element numer 3; element numer 2; element numer 1
+abababababababababababababababababababababababababababababab
+13
+abcd abdc acbd acdb adbc adcb bacd badc bcad bcda bdac bdca cabd cadb cbad cbda cdab cdba dabc dacb dbac dbca dcab dcba
+[4,7,18,22,27,29,32,36,37,40,43,44,45,46,53,56,66,68,70,72,87,88,93,99,100]
+[18,32,70,87,88,100]
+10
+5000

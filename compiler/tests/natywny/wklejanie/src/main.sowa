@@ -1,0 +1,18 @@
+type Point
+  x: Int
+  y: Float
+  name: String
+type Shape = Dot | Circle(radius: Int) | Named(name: String)
+fn inc(n: Int) -> Int
+fn drain(n: Int, step: Int) -> Int
+fn half(f: Float) -> Float
+fn mixed(a: Int, f: Float, s: String, b: Int) -> String
+fn moved(p: Point, by: Int) -> Point
+fn shape(n: Int) -> Shape
+fn size(s: Shape) -> Int
+fn even(n: Int) -> Bool
+fn odd(n: Int) -> Bool
+fn fib(n: Int) -> Int
+fn ends(s: String) -> String
+fn pick(xs: List<String>, i: Int) -> String
+fn main(terminal: Terminal)

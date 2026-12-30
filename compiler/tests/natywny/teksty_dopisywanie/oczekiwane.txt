@@ -1,0 +1,94 @@
+0 0 []
+9 9 [aaaaaaaaa]
+135 135 [123456789012345123456789012345123456789012345123456789012345123456789012345123456789012345123456789012345123456789012345123456789012345]
+144 144 [123456789012345612345678901234561234567890123456123456789012345612345678901234561234567890123456123456789012345612345678901234561234567890123456]
+153 153 [123456789012345671234567890123456712345678901234567123456789012345671234567890123456712345678901234567123456789012345671234567890123456712345678901234567]
+9 18 [żżżżżżżżż]
+27 81 [日本語日本語日本語日本語日本語日本語日本語日本語日本語]
+9 36 [😀😀😀😀😀😀😀😀😀]
+423 522 [zażółć gęślą jaźń i jeszcze kawałek ponad miaręzażółć gęślą jaźń i jeszcze kawałek ponad miaręzażółć gęślą jaźń i jeszcze kawałek ponad miaręzażółć gęślą jaźń i jeszcze kawałek ponad miaręzażółć gęślą jaźń i jeszcze kawałek ponad miaręzażółć gęślą jaźń i jeszcze kawałek ponad miaręzażółć gęślą jaźń i jeszcze kawałek ponad miaręzażółć gęślą jaźń i jeszcze kawałek ponad miaręzażółć gęślą jaźń i jeszcze kawałek ponad miarę]
+72 144 [żółćżółćżółćżółćżółćżółćżółćżółćżółćżółćżółćżółćżółćżółćżółćżółćżółćżółć]
+0 
+2 0a
+18 0a0123456789012345
+35 0a012345678901234501234567890123456
+53 0a012345678901234501234567890123456012345678901234567
+55 0a0123456789012345012345678901234560123456789012345670ż
+59 0a0123456789012345012345678901234560123456789012345670ż0日本語
+61 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀
+109 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę
+118 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć
+119 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć0
+121 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a
+137 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345
+154 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a112345678901234511234567890123456
+172 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a112345678901234511234567890123456112345678901234567
+174 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż
+178 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語
+180 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀
+228 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę
+237 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć
+238 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć1
+240 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć12a
+256 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć12a2123456789012345
+273 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć12a212345678901234521234567890123456
+291 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć12a212345678901234521234567890123456212345678901234567
+293 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć12a2123456789012345212345678901234562123456789012345672ż
+297 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć12a2123456789012345212345678901234562123456789012345672ż2日本語
+299 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć12a2123456789012345212345678901234562123456789012345672ż2日本語2😀
+347 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć12a2123456789012345212345678901234562123456789012345672ż2日本語2😀2zażółć gęślą jaźń i jeszcze kawałek ponad miarę
+356 0a0123456789012345012345678901234560123456789012345670ż0日本語0😀0zażółć gęślą jaźń i jeszcze kawałek ponad miarę0żółćżółć01a1123456789012345112345678901234561123456789012345671ż1日本語1😀1zażółć gęślą jaźń i jeszcze kawałek ponad miarę1żółćżółć12a2123456789012345212345678901234562123456789012345672ż2日本語2😀2zażółć gęślą jaźń i jeszcze kawałek ponad miarę2żółćżółć
+0 
+1 0
+14 01234567890123
+15 012345678901234
+16 0123456789012345
+17 01234567890123456
+95 01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234
+96 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345
+97 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456
+111 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890
+112 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901
+113 01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012
+129 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678
+0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+|||!|+|+ogon dłuższy niż piętnaście bajtów
+a|a|a|a!|a+|a+ogon dłuższy niż piętnaście bajtów
+abcdefghijklmn|abcdefghijklmn|abcdefghijklmn|abcdefghijklmn!|abcdefghijklmn+|abcdefghijklmn+ogon dłuższy niż piętnaście bajtów
+abcdefghijklmno|abcdefghijklmno|abcdefghijklmno|abcdefghijklmno!|abcdefghijklmno+|abcdefghijklmno+ogon dłuższy niż piętnaście bajtów
+abcdefghijklmnop|abcdefghijklmnop|abcdefghijklmnop|abcdefghijklmnop!|abcdefghijklmnop+|abcdefghijklmnop+ogon dłuższy niż piętnaście bajtów
+abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopq|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopq|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopq|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopq!|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopq+|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopq+ogon dłuższy niż piętnaście bajtów
+abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr!|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr+|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr+ogon dłuższy niż piętnaście bajtów
+abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg!|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg+|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg+ogon dłuższy niż piętnaście bajtów
+abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh!|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh+|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh+ogon dłuższy niż piętnaście bajtów
+abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr!|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr+|abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqr+ogon dłuższy niż piętnaście bajtów
+
+-
+---
+---..---.  9
+qq
+qq-qq
+qq-qqqq-qqqq-qq
+qq-qqqq-qqqq-qq.q.qq-qqqq-qqqq-qq. q 34
+siedem!siedem!
+siedem!siedem!-siedem!siedem!
+siedem!siedem!-siedem!siedem!siedem!siedem!-siedem!siedem!siedem!siedem!-siedem!siedem!
+siedem!siedem!-siedem!siedem!siedem!siedem!-siedem!siedem!siedem!siedem!-siedem!siedem!.siedem!.siedem!siedem!-siedem!siedem!siedem!siedem!-siedem!siedem!siedem!siedem!-siedem!siedem!. siedem! 184
+piętnaście bajtpiętnaście bajt
+piętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajt
+piętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajtpiętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajtpiętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajt
+piętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajtpiętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajtpiętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajt.piętnaście bajt.piętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajtpiętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajtpiętnaście bajtpiętnaście bajt-piętnaście bajtpiętnaście bajt. piętnaście bajt 384
+napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów
+napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów
+napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów
+napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów.napis dłuższy niż piętnaście bajtów.napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów-napis dłuższy niż piętnaście bajtównapis dłuższy niż piętnaście bajtów. napis dłuższy niż piętnaście bajtów 884
+RDZEŃ-rdzeń
+12345RDZEŃ-rdzeńtrue
+przycięty napis dłuższy niż bufor/12345RDZEŃ-rdzeńtrue
+a,bc;dprzycięty napis dłuższy niż bufor/12345RDZEŃ-rdzeńtrue przycięty napis dłuższy niż bufor/12345RDZEŃ-rdzeńtrue
+[przycięty napis dłuższy niż bufor/12345RDZEŃ-rdzeńtrue]
+0v1ośmbajtó2piętnaście bajt3szesnaście bajtów!45v6ośmbajtó7piętnaście bajt8szesnaście bajtów!910v11ośmbajtó12piętnaście bajt13szesnaście bajtów!1415v16ośmbajtó17piętnaście bajt18szesnaście bajtów!1920v21ośmbajtó22piętnaście bajt23
+1 288 start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:
+2 852 start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:
+3 1980 start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:0, v1, ośmbajtó2, piętnaście bajt3, szesnaście bajtów!4, 5, v6, ośmbajtó7, piętnaście bajt8, szesnaście bajtów!9, 10, v11, ośmbajtó12, piętnaście bajt13, szesnaście bajtów!14, 15, v16, ośmbajtó17, piętnaście bajt18, szesnaście bajtów!19, 20, v21, ośmbajtó22, piętnaście bajt23start:
+p0.1.2.3.4.5.6.7.8.9.10.11.12.13.14.15.16.17.18.19.20.21.22.23.24.25.26.27.28.29.30.31.32.33.34.35.36.37.38.39.p

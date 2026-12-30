@@ -1,0 +1,42 @@
+kawa x1 @12.50 a
+herbata bardzo długa nazwa x3 @7.00 
+cukier x10 @1.99 x/y
+--
+kawa x3 @12.50 a/bump/bump
+herbata bardzo długa nazwa x3 @7.00 
+cukier x11 @1.99 x/y/bump
+--
+kawa x1 @12.50 a
+herbata bardzo długa nazwa x3 @7.00 
+cukier x10 @1.99 x/y
+--
+cukier x11 @1.99 x/y/bump
+herbata bardzo długa nazwa x3 @7.00 
+kawa x3 @12.50 a/bump/bump
+--
+herbata bardzo długa nazwa x3 @7.00 
+cukier x11 @1.99 x/y/bump
+kawa x3 @12.50 a/bump/bump
+--
+kawa x3 @12.50 a/bump/bump
+cukier x11 @1.99 x/y/bump
+--
+kawa x3 @25.00 a/bump/bump
+herbata bardzo długa nazwa x3 @14.00 
+cukier x11 @3.98 x/y/bump
+--
+cukier x11 @1.99 x/y/bump
+herbata bardzo długa nazwa x3 @7.00 
+kawa x3 @12.50 a/bump/bump
+--
+kawa x3 @12.50 a/bump/bump;herbata bardzo długa nazwa x3 @7.00 ;cukier x11 @1.99 x/y/bump
+80.39
+kawa,herbata bardzo długa nazwa,cukier
+falsetruetrue
+kawa a,bump,bump kawa x3 @12.50 a/bump/bump
+--
+kawa x1 @12.50 a
+herbata bardzo długa nazwa x3 @7.00 
+cukier x10 @1.99 x/y
+--
+[{"name":"kawa","qty":1,"price":12.50,"tags":["a"]},{"name":"herbata bardzo długa nazwa","qty":3,"price":7.00,"tags":[]},{"name":"cukier","qty":10,"price":1.99,"tags":["x","y"]}]

@@ -1,0 +1,6 @@
+a wartość dłuższa niż piętnaście
+q wartość dłuższa niż piętnaście
+z wartość dłuższa niż piętnaście brak y
+z wartość dłuższa niż piętnaście 2
+k wartość dłuższa niż piętnaściek wartość dłuższa niż piętnaście
+{"w":"w wartość dłuższa niż piętnaście!","x":"y"}

@@ -547,6 +547,43 @@ fn always_returns(ss: &[Stmt]) -> bool {
     }
 }
 
+// `while i < end` z ciałem `out = out + at(xs, i)` (albo `+ [at(xs, i)]`: list) i `i = i + 1`.
+pub struct CopyLoop<'a> {
+    pub out: &'a String,
+    pub i: &'a String,
+    // Odczyt out w pętli.
+    pub old: &'a Expr,
+    pub list: bool,
+    pub from: &'a Expr,
+    pub xs: &'a String,
+    pub end: &'a Expr,
+}
+pub fn copy_loop<'a>(cond: &'a Expr, body: &'a [Stmt], env: &Env) -> Option<CopyLoop<'a>> {
+    let is = |e: &Expr, n: &str| matches!(&e.kind, ExprKind::Ident(x) if x == n);
+    let ExprKind::Bin { op: "<", l: i, r: end } = &cond.kind else { return None };
+    let ExprKind::Ident(i) = &i.kind else { return None };
+    let [Stmt::Set { name: out, is_var: false, expr: add, .. }, Stmt::Set { name: next, is_var: false, expr: step, .. }] = body else {
+        return None;
+    };
+    let ExprKind::Bin { op: "+", l, r } = &step.kind else { return None };
+    if next != i || out == i || !is(l, i) || !matches!(r.kind, ExprKind::Int(1)) {
+        return None;
+    }
+    let ExprKind::Bin { op: "+", l: old, r } = &add.kind else { return None };
+    let (item, list) = match &r.kind {
+        ExprKind::List(xs) if xs.len() == 1 => (&xs[0], true),
+        _ => (&**r, false),
+    };
+    let ExprKind::Call { name, args } = &item.kind else { return None };
+    if name != "at" || env.fns.contains_key("at") || args.len() != 2 || args.iter().any(|a| a.name.is_some()) {
+        return None;
+    }
+    let from = &args[0].value;
+    let ExprKind::Ident(xs) = &from.kind else { return None };
+    let fits = is(old, out) && is(&args[1].value, i) && xs != out && xs != i && steady(end, &[out, i], env);
+    fits.then_some(CopyLoop { out, i, old, list, from, xs, end })
+}
+
 // Liczba, która w pętli się nie zmienia: bez zmiennych z not i bez wywołań innych niż len(zmienna).
 fn steady(e: &Expr, not: &[&String], env: &Env) -> bool {
     match &e.kind {
@@ -812,7 +849,7 @@ impl<'a> Gen<'a> {
                 (ps, ret)
             };
             if let Some(body) = info.body() {
-                Live { outer: &HashSet::new(), moves: &mut self.moves }.body(body);
+                Live { outer: &HashSet::new(), moves: &mut self.moves, look: false }.body(body);
                 if let Some(r) = d.ret.as_ref().filter(|r| !sig.1.dynamic() && outer_cond(r).is_some()) {
                     keep_all(body, &type_names(r), &mut self.moves);
                 }
@@ -1725,40 +1762,22 @@ impl<'a> Gen<'a> {
     // `while i < koniec` z ciałem `out = out + at(xs, i)` (albo `+ [at(xs, i)]`) i `i = i + 1`: wycinek
     // listy napisów jednym kopiowaniem. Koniec nie może zależeć od out ani od i.
     fn copy_loop(&mut self, cond: &Expr, body: &[Stmt], cx: &mut Cx) -> Option<String> {
-        let is = |e: &Expr, n: &str| matches!(&e.kind, ExprKind::Ident(x) if x == n);
-        let ExprKind::Bin { op: "<", l: i, r: end } = &cond.kind else { return None };
-        let ExprKind::Ident(i) = &i.kind else { return None };
-        let [Stmt::Set { name: out, is_var: false, expr: add, .. }, Stmt::Set { name: next, is_var: false, expr: step, .. }] = body
-        else {
-            return None;
-        };
-        let ExprKind::Bin { op: "+", l, r } = &step.kind else { return None };
-        if self.mut_on || next != i || out == i || !is(l, i) || !matches!(r.kind, ExprKind::Int(1)) {
+        let CopyLoop { out, i, old, list, from, xs, end } = copy_loop(cond, body, self.env)?;
+        if self.mut_on {
             return None;
         }
-        let ExprKind::Bin { op: "+", l: old, r } = &add.kind else { return None };
-        let (item, list) = match &r.kind {
-            ExprKind::List(xs) if xs.len() == 1 => (&xs[0], true),
-            _ => (&**r, false),
-        };
-        let ExprKind::Call { name, args } = &item.kind else { return None };
-        if name != "at" || self.env.fns.contains_key("at") || args.len() != 2 || args.iter().any(|a| a.name.is_some()) {
-            return None;
-        }
-        let ExprKind::Ident(xs) = &args[0].value.kind else { return None };
         let strs = Rt::List(Box::new(Rt::Str));
         let ot = if list { strs.clone() } else { Rt::Str };
         let var = |n: &str, rt: &Rt| cx.get(n).filter(|(t, k)| t == rt && *k != REF).map(|(_, k)| k);
         let (ok, ik) = (var(out, &ot)?, var(i, &Rt::Int)?);
-        let fits = is(old, out) && self.moves.contains(&key(old)) && is(&args[1].value, i) && xs != out;
-        if !fits || cx.get(xs)?.0 != strs || !steady(end, &[out, i], self.env) {
+        if !self.moves.contains(&key(old)) || cx.get(xs)?.0 != strs {
             return None;
         }
         let (e, et) = self.ex(end, cx);
         if et != Rt::Int {
             return None;
         }
-        let from = by_ref(&self.ex(&args[0].value, cx).0);
+        let from = by_ref(&self.ex(from, cx).0);
         for n in [out, i] {
             cx.used(n);
         }
@@ -2400,7 +2419,7 @@ impl<'a> Gen<'a> {
         let mut outer = cx.names();
         outer.remove(param);
         let mut set = HashSet::new();
-        let mut live = Live { outer: &outer, moves: &mut self.moves };
+        let mut live = Live { outer: &outer, moves: &mut self.moves, look: false };
         match body {
             LambdaBody::Expr(x) => live.expr_body(x),
             LambdaBody::Block(stmts) => {

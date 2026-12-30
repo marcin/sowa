@@ -1,0 +1,8 @@
+3 3 1 -1 truetrue [1,2]
+-1 100 1 4 truefalse [1,0]
+pusta
+0 100 0 -1 falsefalse []
+5 5 5 -1 truetrue [5]
+4 -1
+[1] falsetrue
+["słowo które ma ponad piętnaście bajtów"]["","słowo które ma ponad piętnaście bajtów"]

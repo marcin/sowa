@@ -1,0 +1,16 @@
+c1 c2 n1 a 
+{"a":"a długi ogon tekstu","b":1,"c":["c1 długi ogon tekstu","c2 długi ogon tekstu"]}
+C n2 A 
+A długi ogon tekstu2C długi ogon tekstu
+w1 n3 
+{"a":"a długi ogon tekstu","b":3,"c":["w1 długi ogon tekstu"]}
+l1 l2 l3 
+l1 długi ogon tekstu,l2 długi ogon tekstu,l3 długi ogon tekstu
+x y z 
+x długi ogon tekstuy długi ogon tekstuz długi ogon tekstu
+n10 n3 n2 n1 n1 
+5
+k1 n4 k2 n5 
+{"k1 długi ogon tekstu":4,"k2 długi ogon tekstu":5}
+h1 n6 
+<a>h1 długi ogon tekstu6</a>

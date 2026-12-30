@@ -1,0 +1,3 @@
+{"a":"pole numer 3","b":["x długie długie długie","3"],"c":4}
+{"a":"pole numer 2","b":["x długie długie długie","2"],"c":6}
+{"a":"pole numer 1","b":["x długie długie długie","1"],"c":12}

@@ -233,7 +233,7 @@ fn odpowiedzi() {
         // `sowa run` czyta pliki strony z dysku przy każdym żądaniu, a program z `sowa build` ma je w sobie.
         std::fs::write(dir.join("impl/public/css/a.css"), "nowe").unwrap();
         let css = srv.ask("GET /css/a.css", "").body;
-        assert_eq!(css, if name == "sowa run" { "nowe" } else { "b { color: red }\n" }, "{}", name);
+        assert_eq!(css, if name.starts_with("sowa run") { "nowe" } else { "b { color: red }\n" }, "{}", name);
         std::fs::write(dir.join("impl/public/css/a.css"), "b { color: red }\n").unwrap();
         // Gdy nic się nie dzieje, wiersz wychodzi po ok. 1 ms, a nie dopiero po 20 ms, jak pod ciągłym obciążeniem.
         // Zajęty komputer może czasem nie zdążyć, więc liczy się najkrótszy czas z 30 prób.
@@ -251,7 +251,9 @@ fn odpowiedzi() {
         let quickest = quickest.min().unwrap();
         assert!(quickest < Duration::from_millis(10), "{}: {:?}", name, quickest);
     }
-    assert_eq!(raw[0], raw[1]);
+    for other in &raw[1..] {
+        assert_eq!(&raw[0], other);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -409,7 +411,8 @@ fn listens(port: u16) -> bool {
 #[test]
 fn zabite_polecenie() {
     let dir = project_for("zabite");
-    for args in [&["run"][..], &["run", "--release"], &["run", "--watch"], &["run", "--release", "--watch"]] {
+    let more = [&["run", "--release"][..], &["run", "--watch"], &["run", "--release", "--watch"]];
+    for args in RUNS.iter().copied().chain(more) {
         for sig in ["-TERM", "-INT", "-HUP"] {
             let mut c = Command::new(env!("CARGO_BIN_EXE_sowa"));
             c.args(args).arg(&dir);

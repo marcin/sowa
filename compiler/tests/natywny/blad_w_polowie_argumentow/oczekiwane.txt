@@ -1,0 +1,2 @@
+wartość początkowa dość długa![1,2,3,4]5wartość początkowa dość długa
+(a)

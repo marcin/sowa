@@ -430,6 +430,13 @@ struct AltStack {
 }
 static mut ALT: [u8; 1 << 16] = [0; 1 << 16];
 
+static mut RESCUE: fn() = || {};
+// Co zrobić po przepełnieniu stosu, zanim program się skończy.
+pub fn on_overflow(f: fn()) {
+    // SAFETY: program ma jeden wątek.
+    unsafe { RESCUE = f }
+}
+
 // Przepełniony stos: system wysyła sygnał, a jego obsługa ma własny stos.
 extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const c_void) {
     unsafe {
@@ -438,6 +445,7 @@ extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const c_void) {
         // si_addr leży 24 bajty od początku siginfo_t.
         let at = *info.add(3);
         if at < end + (1 << 16) && at + (1 << 20) > end {
+            RESCUE();
             let text = "błąd programu: zbyt głęboka rekurencja\n";
             write(2, text.as_ptr() as *const c_void, text.len());
             _exit(1);

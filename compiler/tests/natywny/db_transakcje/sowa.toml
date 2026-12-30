@@ -1,0 +1,5 @@
+[project]
+name = "db_transakcje"
+
+[resources]
+db = { type = "Db", url = "memory" }

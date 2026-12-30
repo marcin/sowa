@@ -1,0 +1,20 @@
+            ma 5 1
+           kot 5 4
+          kota 3 2
+           ala 2 0
+         kajak 2 15
+            do 2 16
+             i 2 18
+             a 1 3
+słów 39, różnych 25, znaków 212, bajtów 226
+|..ala ma kota a kot ma alę kot|
+|..ma też oko zażółć gęślą jaźń|
+|..powiedział kajak do kajaka i|
+|do radaru ala kajak radar anna|
+|.i kot kot ma kota kota ma kot|
+|.aaaa bbbbbbbbbbbbbbbbbbbb ccc|
+|.............potop sedes zakaz|
+cnc oc mqwc c mqw oc cnh mqw oc wgb qmq acbrńę jhvnć łcąp sqzlgfalcń mcłcm fq mcłcmc l fq tcfctx cnc mcłcm tcfct cóóc l mqw mqw oc mqwc mqwc oc mqw cccc dddddddddddddddddddd eee sqwqs ugfgu acmca
+true
+1a1l1a1 1m1a1 1k1o1t1a1 1a1 1k1o1t1 1m1a1 1a1l1ę1 1k1o1t1 1m1a1 1t1e1ż1 1o1k1o1z1a1ż1ó1ł1ć1 1g1ę1ś1l1ą1 1j1a1ź1ń2 1p1o1w1i1e1d1z1i1a1ł1 1k1a1j1a1k1 1d1o1 1k1a1j1a1k1a1 1i1 1d1o1 1r1a1d1a1r1u1a1l1a1 1k1a1j1a1k1 1r1a1d1a1r1 1a2n1a1 1i1 1k1o1t1 1k1o1t1 1m1a1 1k1o1t1a1 1k1o1t1a1 1m1a1 1k1o1t4a1 20b1 3c1 1p1o1t1o1p1 1s1e1d1e1s1 1z1a1k1a1z
+ala,oko,kajak,radar,anna,aaaa,bbbbbbbbbbbbbbbbbbbb,ccc,potop,sedes,zakaz

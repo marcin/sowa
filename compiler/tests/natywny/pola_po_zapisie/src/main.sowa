@@ -1,0 +1,5 @@
+type Item
+  name: String
+  n: Int
+  tags: List<String>
+fn main(terminal: Terminal)

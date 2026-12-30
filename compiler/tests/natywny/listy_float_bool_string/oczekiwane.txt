@@ -1,0 +1,16 @@
+[1.5,-2,3,4,0.25,7] 13.75
+[-2,0.25,1.5,3,4,7]
+[3,-4,6,8,0.5,14][1.5,3,4,7][7,0.25,4,3,-2,1.5]
+[1,2,2.5]
+[true,false,true,false,true,false][true,false][true,true,true][false,false,false,true,true,true]
+|alfa|alfa|beta|długi tekst ponad piętnaście bajtów|true|zebra|żuk
+|żuk|beta|alfa|alfa|true|zebra|długi tekst ponad piętnaście bajtów
+beta||alfa|żuk|zebra|długi tekst ponad piętnaście bajtów|true
+<beta><><alfa><żuk><zebra><długi tekst ponad piętnaście bajtów><alfa><true>
+BETA||ALFA|ŻUK|ZEBRA|DŁUGI TEKST PONAD PIĘTNAŚCIE BAJTÓW|ALFA|TRUE
+betabeta|alfaalfa|zebrazebra|długi tekst ponad piętnaście bajtówdługi tekst ponad piętnaście bajtów|alfaalfa|truetrue
+true|alfa|długi tekst ponad piętnaście bajtów|zebra|żuk|alfa||beta
+długi tekst ponad piętnaście bajtów
+beta beta!!alfa!żuk!zebra!długi tekst ponad piętnaście bajtów!alfa!true!
+raz,dwa,trzy 3
+[3,3,4,3,3,3]

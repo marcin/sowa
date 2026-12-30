@@ -1,0 +1,1 @@
+błąd programu: twice: parametr x: 120000000 nie jest Small

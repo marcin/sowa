@@ -1,0 +1,12 @@
+bardzo długi tekst klatki, który nie mieści się w wartości 1 2 2
+bardzo długi tekst klatki, który nie mieści się w wartości 2 2 0
+bardzo długi tekst klatki, który nie mieści się w wartości 3 3 0
+start 9 2
+bardzo długi tekst klatki, który nie mieści się w wartości 1 2 2
+bardzo długi tekst klatki, który nie mieści się w wartości 1 2 2
+bardzo długi tekst klatki, który nie mieści się w wartości 1 2 0
+bardzo długi tekst klatki, który nie mieści się w wartości 1 2 0
+start 1 2
+start 2 2
+start 3 2
+start 9 2

@@ -57,11 +57,15 @@ fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
 //
 // Programy w Sowie tworzą dużo małych wartości, które żyją krótko. Zwolniony blok do 512 bajtów trafia na
 // listę bloków tego rozmiaru w swoim wątku, a następny przydział bierze go stamtąd. Nowe bloki są wycinane
-// po kolei z większych kawałków. Małe bloki nie wracają więc do systemu, a większe przydziela System.
+// po kolei z większych kawałków. Małe bloki nie wracają więc do systemu. O większych: patrz BIG_MAX.
 //
 // Program działa w jednym wątku, a kompilator czasem w kilku i listy przepadałyby razem z wątkiem. Włącza
 // je więc dopiero start programu: blok wzięty wcześniej z System może potem trafić na listę, bo ma pełny
 // rozmiar z tej listy.
+
+// Kontrola pamięci w testach (RUSTFLAGS="--cfg sowa_guard"): ile bloków jest w użyciu.
+#[cfg(sowa_guard)]
+pub static LIVE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 struct Small;
 #[global_allocator]
@@ -70,6 +74,12 @@ static ALLOC: Small = Small;
 const SMALL_STEP: usize = 16;
 const SMALL_MAX: usize = 512;
 const SMALL_CHUNK: usize = 64 << 10;
+// Większe bloki też wracają na listy, po osiem rozmiarów na każde podwojenie. System oddaje świeże strony
+// i zeruje je przy pierwszym zapisie, a program w pętli potrzebuje zwykle znowu tyle samo.
+const BIG_MAX: usize = 32 << 20;
+const BIG_LISTS: usize = 128;
+// Tyle bajtów może czekać na listach. Potem wszystkie wracają do systemu.
+const BIG_KEEP: usize = 32 << 20;
 
 struct Pools {
     // Listy wolnych bloków: pierwsze słowo wolnego bloku to adres następnego.
@@ -77,6 +87,8 @@ struct Pools {
     // Niewykorzystana część ostatniego kawałka.
     next: Cell<*mut u8>,
     left: Cell<usize>,
+    big: [Cell<*mut u8>; BIG_LISTS],
+    kept: Cell<usize>,
 }
 thread_local! {
     static POOLS: Pools = const {
@@ -84,10 +96,43 @@ thread_local! {
             free: [const { Cell::new(std::ptr::null_mut()) }; SMALL_MAX / SMALL_STEP + 1],
             next: Cell::new(std::ptr::null_mut()),
             left: Cell::new(0),
+            big: [const { Cell::new(std::ptr::null_mut()) }; BIG_LISTS],
+            kept: Cell::new(0),
         }
     };
 }
 impl Pools {
+    fn big_take(&self, (i, size): (usize, usize)) -> *mut u8 {
+        let x = self.big[i].get();
+        if !x.is_null() {
+            // SAFETY: pierwsze słowo wolnego bloku to adres następnego.
+            self.big[i].set(unsafe { *(x as *mut *mut u8) });
+            self.kept.set(self.kept.get() - size);
+        }
+        x
+    }
+    unsafe fn big_give(&self, x: *mut u8, (i, size): (usize, usize)) {
+        if self.kept.get() + size > BIG_KEEP {
+            self.big_clear();
+        }
+        *(x as *mut *mut u8) = self.big[i].get();
+        self.big[i].set(x);
+        self.kept.set(self.kept.get() + size);
+    }
+    #[cold]
+    #[inline(never)]
+    unsafe fn big_clear(&self) {
+        for (i, list) in self.big.iter().enumerate() {
+            let size = (i % 8 + 9) << (i / 8 + 6);
+            let mut x = list.replace(std::ptr::null_mut());
+            while !x.is_null() {
+                let next = *(x as *mut *mut u8);
+                System.dealloc(x, Layout::from_size_align_unchecked(size, SMALL_STEP));
+                x = next;
+            }
+        }
+        self.kept.set(0);
+    }
     #[cold]
     #[inline(never)]
     unsafe fn chunk(&self, size: usize) -> *mut u8 {
@@ -116,15 +161,52 @@ fn pools_on() {
     #[cfg(not(sowa_mini))]
     POOLED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
-// Małe bloki poza listami: cały rozmiar z listy.
+// Numer listy większych bloków i rozmiar każdego bloku na niej.
+#[inline]
+fn big_list(size: usize, align: usize) -> Option<(usize, usize)> {
+    if size > BIG_MAX || align > SMALL_STEP {
+        return None;
+    }
+    let (s, e) = (size - 1, (size - 1).ilog2() as usize);
+    let k = s >> (e - 3) & 7;
+    Some(((e - 9) * 8 + k, (k + 9) << (e - 3)))
+}
+// Rozmiar, z jakim blok bierze się z System: cały rozmiar z listy, na którą może trafić.
+#[inline]
 unsafe fn full(l: Layout) -> Layout {
-    Layout::from_size_align_unchecked(l.size().next_multiple_of(SMALL_STEP), SMALL_STEP)
+    if is_small(l.size(), l.align()) {
+        return Layout::from_size_align_unchecked(l.size().next_multiple_of(SMALL_STEP), SMALL_STEP);
+    }
+    big_list(l.size(), l.align()).map_or(l, |(_, n)| Layout::from_size_align_unchecked(n, SMALL_STEP))
+}
+// Większy blok: z listy albo z System.
+#[inline(never)]
+unsafe fn big_alloc(l: Layout, zeroed: bool) -> *mut u8 {
+    if let (true, Some(list)) = (pooled(), big_list(l.size(), l.align())) {
+        let x = POOLS.with(|p| p.big_take(list));
+        if !x.is_null() {
+            if zeroed {
+                std::ptr::write_bytes(x, 0, l.size());
+            }
+            return x;
+        }
+    }
+    if zeroed { System.alloc_zeroed(full(l)) } else { System.alloc(full(l)) }
+}
+#[inline(never)]
+unsafe fn big_dealloc(x: *mut u8, l: Layout) {
+    match big_list(l.size(), l.align()) {
+        Some(list) if pooled() => POOLS.with(|p| p.big_give(x, list)),
+        _ => System.dealloc(x, full(l)),
+    }
 }
 unsafe impl GlobalAlloc for Small {
     #[inline]
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        #[cfg(sowa_guard)]
+        LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !is_small(l.size(), l.align()) {
-            return System.alloc(l);
+            return big_alloc(l, false);
         }
         if !pooled() {
             return System.alloc(full(l));
@@ -149,8 +231,14 @@ unsafe impl GlobalAlloc for Small {
     }
     #[inline]
     unsafe fn dealloc(&self, x: *mut u8, l: Layout) {
+        // Zwolniony blok nie wraca do użytku, a jego treść wskazuje donikąd.
+        #[cfg(sowa_guard)]
+        if pooled() {
+            LIVE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            return std::ptr::write_bytes(x, 0xdb, l.size());
+        }
         if !is_small(l.size(), l.align()) {
-            return System.dealloc(x, l);
+            return big_dealloc(x, l);
         }
         if !pooled() {
             return System.dealloc(x, full(l));
@@ -163,7 +251,9 @@ unsafe impl GlobalAlloc for Small {
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         if !is_small(l.size(), l.align()) {
-            return System.alloc_zeroed(l);
+            #[cfg(sowa_guard)]
+            LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return big_alloc(l, true);
         }
         let x = self.alloc(l);
         if !x.is_null() {
@@ -174,7 +264,8 @@ unsafe impl GlobalAlloc for Small {
     unsafe fn realloc(&self, x: *mut u8, l: Layout, size: usize) -> *mut u8 {
         let (old, new) = (is_small(l.size(), l.align()), is_small(size, l.align()));
         if !old && !new {
-            return System.realloc(x, l, size);
+            let (was, now) = (full(l), full(Layout::from_size_align_unchecked(size, l.align())));
+            return if was.size() == now.size() { x } else { System.realloc(x, was, now.size()) };
         }
         if old && new && l.size().div_ceil(SMALL_STEP) == size.div_ceil(SMALL_STEP) {
             return x;
@@ -613,6 +704,82 @@ pub fn sone(a: Str, b: &Str) -> Str {
     }
     if m < 16 { sshort(a, b.key()) } else { slong(a, b) }
 }
+// Dopisanie krótkiego b, gdy w buforze a jest na nie miejsce. Tak kończy się prawie każde dopisanie w pętli.
+#[inline(always)]
+pub fn sput(a: &mut Str, b: &Str) -> bool {
+    let k = b.key();
+    let m = (k[1] >> 56) as usize;
+    if a.t != Tag::Buf || m > 15 {
+        return false;
+    }
+    // SAFETY: za końcem zajętej części bufora nikt nie czyta, a zapis mieści się w buforze.
+    unsafe {
+        let w = a.buf();
+        let end = a.at() + a.n as usize;
+        if end != (*w).used.get() as usize || end + 16 > (*w).cap as usize {
+            return false;
+        }
+        (Buf::data(w).add(end) as *mut [u64; 2]).write_unaligned(k);
+        (*w).used.set((end + m) as u32);
+        a.n += m as u32;
+    }
+    true
+}
+// Teksty z xs rozdzielone przez sep, w jednym buforze. None: wynik zmieści się w samej wartości.
+fn packed(xs: &[Str], sep: &Str) -> Option<Str> {
+    let n = xs.iter().map(|x| x.len()).sum::<usize>() + sep.len() * xs.len().saturating_sub(1);
+    if n < 16 {
+        return None;
+    }
+    let b = Buf::new(n + 16);
+    // SAFETY: bufor ma miejsce na wszystkie teksty i 16 bajtów, które zapisuje ostatni krótki.
+    unsafe {
+        let mut p = Buf::data(b);
+        let mut add = |x: &Str| {
+            let m = x.len();
+            if m < 16 { (p as *mut [u64; 2]).write_unaligned(x.key()) } else { put(p, x.p, m) }
+            p = p.add(m);
+        };
+        for (i, x) in xs.iter().enumerate() {
+            if i > 0 && !sep.is_empty() {
+                add(sep);
+            }
+            add(x);
+        }
+        (*b).used.set(n as u32);
+        Some(Str::heap(b, 0, n))
+    }
+}
+// a i kolejne teksty z xs. Nowy tekst dostaje bufor dokładnie na swoją długość.
+pub fn sall(mut a: Str, xs: &[Str]) -> Str {
+    if a.is_empty() {
+        // Najwyższy bajt krótkiego tekstu to jego długość, więc jedynka oznacza jeden znak ASCII.
+        let ascii = xs.iter().fold(true, |ok, x| ok & (x.key()[1] >> 56 == 1));
+        let n = xs.len();
+        if !ascii {
+            if let Some(t) = packed(xs, &Str::new("")) {
+                return t;
+            }
+        } else if n > 15 {
+            let b = Buf::new(n);
+            // SAFETY: bufor ma miejsce na wszystkie znaki.
+            unsafe {
+                let p = Buf::data(b);
+                for (i, x) in xs.iter().enumerate() {
+                    *p.add(i) = x.key()[0] as u8;
+                }
+                (*b).used.set(n as u32);
+                return Str::heap(b, 0, n);
+            }
+        }
+    }
+    for x in xs {
+        if !sput(&mut a, x) {
+            a = sone(a, x);
+        }
+    }
+    a
+}
 #[inline(never)]
 fn slong(mut a: Str, b: &Str) -> Str {
     if a.t == Tag::Buf {
@@ -655,19 +822,22 @@ fn sshort(mut a: Str, k: [u64; 2]) -> Str {
 
 // ---------- wartości ----------
 
+// Stały układ: numer wariantu w pierwszym bajcie, bo czyta go też kod z native/arm.rs. Warianty od Str
+// trzymają pamięć (native/ir.rs: FIRST_HELD), wcześniejsze to same liczby.
 #[derive(Clone)]
+#[repr(u8)]
 pub enum V {
     Unit,
     Int(i64),
     Dec(i128),
     // Zawsze skończona i nigdy −0: pilnuje tego float().
     Float(f64),
-    Str(Str),
     Bool(bool),
-    Html(Str),
     // Rok, miesiąc, dzień (i godzina, minuta, sekunda). Małe pola, żeby cała wartość miała 32 bajty.
     Date(i32, u8, u8),
     DT(i32, u8, u8, u8, u8, u8),
+    Str(Str),
+    Html(Str),
     List(Rc<Vec<V>>),
     Map(Rc<MapV>),
     Bytes(Rc<Vec<u8>>),
@@ -702,7 +872,7 @@ pub fn list(v: Vec<V>) -> V {
 // ---------- liczby ----------
 
 const S: i128 = 100_000_000_000_000_000_000;
-const MAX_SAFE: i64 = 9_007_199_254_740_991;
+pub const MAX_SAFE: i64 = 9_007_199_254_740_991;
 
 fn int(n: Option<i64>) -> R {
     match n {
@@ -4235,6 +4405,11 @@ fn out_flush() {
         o.clear();
     });
 }
+// Po przepełnieniu stosu, tuż przed końcem programu: wypisuje to, co czeka w buforze.
+pub fn out_rescue() {
+    OUT_BYTES.with(|b| b.try_borrow().map_or((), |b| out_raw(&b[..])));
+    OUT.with(|o| o.try_borrow().map_or((), |o| out_raw(o.as_bytes())));
+}
 // Zamknięte wyjście (`sowa run | head -1`) kończy program po cichu, z kodem jak po SIGPIPE.
 fn out_raw(b: &[u8]) {
     use std::io::Write;
@@ -7174,6 +7349,8 @@ pub fn on_stack(_: bool, go: impl FnOnce()) {
 
 // Program: zasoby z [resources] według nazw parametrów main.
 pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
+    #[cfg(sowa_mini)]
+    std::on_overflow(out_rescue);
     pools_on();
     let r = main(&Res::new(&Rc::new(spec)));
     out_flush();
@@ -7690,9 +7867,11 @@ pub fn lcat<T: Clone>(mut a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
     if a.is_empty() {
         return b;
     }
+    // Najpierw `a`: przy `xs + xs` dopiero po jego skopiowaniu `b` ma jednego właściciela.
+    let to = Rc::make_mut(&mut a);
     match Rc::try_unwrap(b) {
-        Ok(v) => Rc::make_mut(&mut a).extend(v),
-        Err(rc) => Rc::make_mut(&mut a).extend(rc.iter().cloned()),
+        Ok(v) => to.extend(v),
+        Err(rc) => to.extend(rc.iter().cloned()),
     }
     a
 }
@@ -7702,7 +7881,7 @@ pub fn slen(t: &str) -> i64 {
 // Błąd poza gorącą ścieżką, żeby at_ref i at_ dało się wkleić w pętlę.
 #[cold]
 #[inline(never)]
-fn at_err(i: i64, n: usize) -> Ctl {
+pub fn at_err(i: i64, n: usize) -> Ctl {
     Ctl::Type(format!("at: indeks {} poza listą o długości {}", i, n))
 }
 #[inline]
@@ -7904,6 +8083,16 @@ pub fn rnd_int(c: &V, lo: i64, hi: i64, line: usize) -> Result<i64, Ctl> {
     }
     from_v(call(c.clone(), "int", vec![V::Int(lo), V::Int(hi)], vec![], vec![], line)?)
 }
+// Miejsce elementu dla random.choice, o ile losuje prawdziwe Random i lista nie jest pusta.
+pub fn rnd_at(c: &V, n: usize) -> Option<usize> {
+    match c {
+        V::Cap(cap) if n > 0 => match &**cap {
+            Cap::Random(g) => Some(g.borrow_mut().below(n as u64) as usize),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 pub fn rnd_choice<T: Val>(c: &V, xs: &Rc<Vec<T>>, line: usize) -> Result<T, Ctl> {
     if let V::Cap(cap) = c {
         if let Cap::Random(g) = &**cap {
@@ -8049,6 +8238,7 @@ impl Strs {
     pub fn list(self) -> Rc<Vec<Str>> {
         match self {
             Strs::L(v) => v,
+            Strs::A(t) => Rc::new(t.as_bytes().iter().map(|b| Str::byte(*b)).collect()),
             xs => Rc::new(xs.iter().collect()),
         }
     }
@@ -8306,6 +8496,7 @@ pub fn join_(xs: &Strs, sep: &str) -> Str {
             let k = p.pos.len() - 2;
             join_n(xs.texts(), sep, p.t.len() - p.gap * k + sep.len() * k)
         }
+        Strs::L(v) => packed(v, &Str::new(sep)).unwrap_or_else(|| join_all(xs.texts(), sep)),
         _ => join_all(xs.texts(), sep),
     }
 }
@@ -8554,3 +8745,8 @@ pub fn chars_(t: &Str) -> Strs {
     }
     Strs::P(Rc::new(Parts { t: t.clone(), gap: 0, pos }))
 }
+
+// Pomocnicy kodu z własnego generatora (native/).
+#[cfg(sowa_native)]
+#[path = "native/help.rs"]
+pub mod help;

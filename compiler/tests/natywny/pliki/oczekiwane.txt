@@ -1,0 +1,32 @@
+a.txt: brak
+ok a.txt
+a.txt: [pierwsza linia
+zażółć gęślą jaźń i jeszcze trochę
+]
+"dopisane"
+"dopisane"
+a.txt: [pierwsza linia
+zażółć gęślą jaźń i jeszcze trochę
+trzecia
+]
+nowy.txt: [n]
+1>pierwsza linia
+2>zażółć gęślą jaźń i jeszcze trochę
+3>trzecia
+razem 3
+nie ma pliku
+"pierwsza linia,zażółć gęślą jaźń i jeszcze trochę,"
+"pierwsza linia,zażółć gęślą jaźń i jeszcze trochę,trzecia,eof"
+ok b
+b.bin: nie tekst
+0001feff
+brak bin
+a.txt b.bin nowy.txt start.txt
+usunięty
+brak
+../poza.txt: odmowa
+/etc/hosts: odmowa
+nie ../poza.txt
+ok sub/dir/c.txt
+sub/dir/c.txt: [w podkatalogu]
+c.txt

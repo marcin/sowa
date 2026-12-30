@@ -1,6 +1,6 @@
 # Kompilator Sowy (prototyp)
 
-Najprostszy kompilator, który wystarcza, żeby sprawdzić, przetestować i uruchomić [examples/fakturownia_web](../examples/fakturownia_web/). Napisany w Ruście bez zależności z crates.io. W pracy (`sowa test`, `sowa run`) wykonuje program od razu, bez rustc. Na wydanie (`sowa build`) tłumaczy cały projekt na Rusta i kompiluje go rustc do jednego pliku wykonywalnego. Bazę daje systemowy `libsqlite3`, a zapytania HTTP systemowy libcurl.
+Najprostszy kompilator, który wystarcza, żeby sprawdzić, przetestować i uruchomić [examples/fakturownia_web](../examples/fakturownia_web/). Napisany w Ruście bez zależności z crates.io. W pracy (`sowa test`, `sowa run`) wykonuje program od razu, bez rustc. Na wydanie (`sowa build`) tłumaczy cały projekt na Rusta i kompiluje go rustc do jednego pliku wykonywalnego. Z `--native` program kompiluje sama Sowa, bez rustc. Bazę daje systemowy `libsqlite3`, a zapytania HTTP systemowy libcurl.
 
 **Deprecated:** drugi backend, `--bun`, tłumaczy projekt na jeden plik JavaScript, który uruchamia [Bun](https://bun.sh) (baza z `bun:sqlite`). Jest przestarzały i nie dostaje nowych funkcji. Nie zna `Float`, `Map`, `Bytes`, operacji na bitach, `NoValue`, `NoField`, `Files`, `db.delete`, metod `args`, `read_line`, `lines`, `read_bytes`, `write_bytes` i `write_error` z `Terminal` ani bibliotek z `[libraries]`. Jego serwer umie tylko strony z `Html`, bez `query`, `cors`, `static` i odpowiedzi 201, 204, 500 i 503. Program, który używa czegoś z tej listy, z `--bun` kończy się błędem kompilacji z plikiem i linią.
 
@@ -17,6 +17,8 @@ sowa test --release [KATALOG]      # to samo przez rustc, na testy z ciężkimi 
 sowa ask [KATALOG]                 # pyta o wyniki, których nie sprawdza żaden test, i podaje gotowe example
 sowa build [KATALOG]               # kompiluje program do KATALOG/.sowa/app_rs
 sowa run [--fake ZASÓB] [KATALOG]  # sprawdza i uruchamia, bez rustc (z --release przez rustc)
+sowa build --native [KATALOG]      # własnym kompilatorem do KATALOG/.sowa/app, bez rustc (macOS, Apple Silicon)
+sowa run --native [KATALOG]        # uruchamia od razu kod maszynowy, bez rustc
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
 sowa review --base REF [KATALOG]   # zmiany w znaczeniu specyfikacji względem REF (gałąź, tag, commit)
 sowa review --confirm-docs[=OPIS]  # zapisuje w docs.lock przejrzane opisy (wszystkie albo jeden)
@@ -34,7 +36,13 @@ sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.s
 
 **Wydanie przez rustc.** `sowa build` i `sowa run --release` kompilują `main` do `.sowa/app_rs`, a `sowa test --release` testy do `.sowa/test_rs`, zawsze z `rustc -O`. Każda funkcja Sowy to osobny plik Rusta w `.sowa/app_rs.d/`, a rustc zapamiętuje wynik dla każdego pliku (`-C incremental`), więc po zmianie jednej funkcji kompiluje od nowa tylko ją i funkcje, w które została wklejona. Runtime jest gotową biblioteką wbudowaną w `sowa`. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, runtime kompiluje się raz w `.sowa/` (ok. 4 s). Na macOS program bez zasobów `Server` i `Files` nie zawiera biblioteki standardowej Rusta: kilka funkcji systemu, których potrzebuje, daje pod tymi samymi nazwami `src/ministd.rs`. Najmniejszy program ma dzięki temu 0,17 MB zamiast 0,45 MB. Wszystko leży w `.sowa/` i po usunięciu tego katalogu budowanie zaczyna się od zera. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Bez zmian w kodzie kompilacja jest pomijana.
 
-Wynik i komunikaty wszystkich trybów są takie same, łącznie z wylosowanymi przypadkami property. Pilnuje tego `cargo test`: projekt [tests/zgodnosc](tests/zgodnosc/) używa większości konstrukcji języka, także z testami, które celowo nie przechodzą, a `tests/zgodnosc.rs` porównuje wyjście bez rustc i przez rustc. To samo robią osobne projekty testowe dla `Float`, `Map`, `Bytes`, `Terminal`, `Files`, bazy, JSON-a i serwera w [tests/](tests/). Działają wszystkie zasoby: `Db`, `Clock`, `Random`, `Terminal`, `Files`, `Server`, `Http` i `Mailer`. Zasób powstaje dopiero, gdy test go używa.
+**Własny kompilator, `--native`** (`src/native/`, na razie tylko macOS na Apple Silicon). `sowa run --native` zapisuje kod maszynowy prosto w pamięci i od razu go uruchamia. `sowa build --native` tworzy plik `.sowa/app`: bierze gotowy runtime, który `sowa` ma w sobie, dokłada kod i dane programu i podpisuje całość (system wymaga podpisu, wystarcza taki bez certyfikatu). Trwa to milisekundy, bez rustc i bez linkera. Gotowy program nie potrzebuje ani `sowa`, ani rustc. Sprawdzenia są takie same jak w pozostałych trybach: każde działanie na `Int` sprawdza zakres, każdy odczyt z listy granice, każdy parametr i wynik warunek z typu, a pamięć zwalnia licznik odwołań. To nowość, więc trzeba ją włączyć. Program, który dużo pracuje na tekście, bywa po rustc do 2 razy szybszy ([pomiary](../docs/kompilacja.md#własny-kompilator---native)).
+
+- Gdy generator czegoś nie umie, wypisuje uwagę z powodem, a program działa tak jak bez `--native`. Dziś nie dotyczy to żadnego przykładu w repozytorium.
+- Na innym systemie `--native` kończy się komunikatem. Nie łączy się z `--release`, `--panic-abort` i `--bun`.
+- `SOWA_IR=1` wypisuje kod pośredni.
+
+Wynik i komunikaty wszystkich trybów są takie same, łącznie z wylosowanymi przypadkami property. Pilnuje tego `cargo test`: projekt [tests/zgodnosc](tests/zgodnosc/) używa większości konstrukcji języka, także z testami, które celowo nie przechodzą, a `tests/zgodnosc.rs` porównuje wyjście bez rustc i przez rustc. Własny kompilator sprawdza 161 małych programów z [tests/natywny](tests/natywny/): `tests/natywny.rs` uruchamia każdy przez `sowa run --native` i `sowa build --native` i porównuje wyjście, komunikat błędu i kod wyjścia. To samo robią osobne projekty testowe dla `Float`, `Map`, `Bytes`, `Terminal`, `Files`, bazy, JSON-a i serwera w [tests/](tests/). Działają wszystkie zasoby: `Db`, `Clock`, `Random`, `Terminal`, `Files`, `Server`, `Http` i `Mailer`. Zasób powstaje dopiero, gdy test go używa.
 
 **Terminal i Files.** `for line in terminal.lines()` i `for line in try files.lines(p)` czytają po jednym wierszu: 500 MB i 7,5 mln wierszy to ok. 1 s i mniej niż 10 MB pamięci, w `sowa run` tak samo jak przez rustc. Pętla zabiera całe wejście także wtedy, gdy kończy ją `return`. Wszystko, co program wypisał, jest na wyjściu przed `write_error`, przed `exit` i przed czekaniem na wejście albo na sieć. W oknie terminala każdy wiersz widać od razu. Gdy ktoś zamknie wyjście (`sowa run … | head -1`), program kończy się po cichu z kodem 141, a błąd programu daje kod 1. Katalogiem bieżącym w `sowa run` jest katalog projektu, więc ścieżki z argumentów liczą się od niego. `--fake terminal` bierze argumenty i wejście z `[resources.test]`, a wypisuje naprawdę. Napisy w `sowa.toml` znają `\n`, `\r`, `\t`, `\"` i `\\`.
 
@@ -101,7 +109,14 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/codegen_rs/unions.rs` | warianty jako `struct`, a unie jako `enum` Rusta: tworzenie, `match`, `is`, `as`, `try` |
 | `src/vm.rs` | program w pamięci dla `sowa test` i `run`: drzewo składni zamienione na domknięcia, `Int` i `Bool` w rejestrach, zmienne w ramkach na wspólnym stosie |
 | `src/watch.rs` | `--watch`: wykrywanie zmian i ponowne uruchamianie polecenia |
-| `src/moves.rs` | analiza dla `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
+| `src/native/program.rs`, `func.rs` | własny kompilator: funkcje osiągalne z `main` i kolejne etapy, od drzewa do rozkazów |
+| `src/native/lower.rs`, `expr.rs`, `call.rs`, `flow.rs` | drzewo składni zamienione na kod pośredni (`ir.rs`): wartości, wyrażenia, wywołania, instrukcje; tu powstają zwolnienia pamięci |
+| `src/native/inline.rs`, `opt.rs`, `reuse.rs`, `choose.rs` | przyspieszanie kodu pośredniego: małe funkcje w miejscu wołania, bez powtórzonych działań i sprawdzeń, krótkie `if` bez skoku |
+| `src/native/arm.rs` | kod pośredni zamieniony na rozkazy ARM64, z przydziałem rejestrów; jedyny plik, który zna procesor |
+| `src/native/image.rs`, `sha.rs`, `build.rs`, `template.rs` | plik wykonywalny z gotowego programu bez kodu, z podpisem |
+| `src/native/jit.rs` | kod w pamięci dla `sowa run --native` |
+| `src/native/data.rs`, `help.rs` | dane programu (typy, stałe, teksty) i funkcje runtime, które woła kod maszynowy; `help.rs` jest częścią runtime |
+| `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
 | `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
 | `src/library.rs` | biblioteki z `[libraries]`: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
@@ -113,9 +128,20 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/ci.rs` | `sowa check --ci`: zatwierdzenie z API GitHuba i zmienione pliki od niego |
 | `src/sign.rs` | `[review]`, `sowa review --approve` i sprawdzenie podpisanego zatwierdzenia |
 | `src/rust.rs` | wywołanie rustc dla `build` i `--release`: flagi dla programu i dla testów, runtime jako biblioteka, cache w `.sowa/` |
-| `src/rtlib.rs`, `build.rs` | kompilacja runtime do bibliotek: `unwind` (Server), `abort` i `mini` (z `ministd.rs`); `build.rs` wbudowuje je w `sowa` |
+| `src/rtlib.rs`, `build.rs` | kompilacja runtime do bibliotek: `unwind` (Server), `abort` i `mini` (z `ministd.rs`); `build.rs` wbudowuje je w `sowa`, razem z dwoma gotowymi programami bez kodu, z których powstaje plik z `sowa build --native` |
 | `src/ministd.rs` | zastępuje `std` w małych programach na macOS: wejście i wyjście, zmienne środowiska, czas, pamięć, początek programu |
-| `src/runtime.rs` | runtime: moduł kompilatora dla `vm.rs`, a przy rustc osobna biblioteka; te same wartości, typy, JSON, baza przez FFI do SQLite, serwer HTTP na kqueue albo epoll, Http przez libcurl, generator property i raport |
+| `src/runtime.rs` | runtime: moduł kompilatora dla `vm.rs` i `sowa run --native`, część programu z `sowa build --native`, a przy rustc osobna biblioteka; te same wartości, typy, JSON, baza przez FFI do SQLite, serwer HTTP na kqueue albo epoll, Http przez libcurl, generator property i raport |
+
+## Testy pamięci
+
+Kod maszynowy sam zwalnia pamięć, więc pomyłka w generatorze mogłaby zwolnić coś dwa razy albo wcale. Szuka tego kompilator zbudowany z kontrolą pamięci: zlicza bloki, których program nie oddał, i zamazuje oddane, więc użycie pamięci po zwolnieniu zmienia wynik albo przerywa program.
+
+```sh
+cd compiler
+RUSTFLAGS="--cfg sowa_guard" cargo build --release --target-dir target/guard
+python3 tests/natywny/wycieki.py target/guard/release/sowa          # programy testowe
+python3 tests/natywny/run.py target/release/sowa --pamiec           # szczyt pamięci w tych, które dużo liczą
+```
 
 ## Co sprawdza `sowa check`
 

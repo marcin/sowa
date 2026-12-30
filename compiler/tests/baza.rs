@@ -81,8 +81,7 @@ fn wiersz_z_innego_programu() {
     terminal.write(to_json(db.all<Item>(name)) + "\n")
 "#;
     let dir = files("baza-wiersz", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sowa", imp)]);
-    let built = sowa(&dir, &["build"], b"");
-    assert_eq!(built.code, Some(0), "{}", built.stderr);
+    let exes = build(&dir);
     assert_eq!(sowa(&dir, &["run"], b"pusta\n").text(), "[]\n");
     let ok = "[{\"id\":7,\"title\":\"A\"}]\n";
     let cases = [
@@ -100,11 +99,13 @@ fn wiersz_z_innego_programu() {
     ];
     for (i, (row, want)) in cases.iter().enumerate() {
         sql(&dir.join("dane.db"), &format!("INSERT INTO sowa_kv VALUES ('{}', '1', '{}')", i, row));
-        let mut app = std::process::Command::new(dir.join(".sowa/app_rs"));
-        app.current_dir(&dir);
         let input = format!("{}\n", i);
-        let (fast, built) = (sowa(&dir, &["run"], input.as_bytes()), run(app, input.as_bytes()));
-        same(row, &fast, &built);
+        let fast = sowa(&dir, &["run"], input.as_bytes());
+        for exe in &exes {
+            let mut app = std::process::Command::new(exe);
+            app.current_dir(&dir);
+            same(row, &fast, &run(app, input.as_bytes()));
+        }
         assert_eq!((fast.text().as_str(), fast.code), (*want, Some(want.is_empty() as i32)), "{}: {}", row, fast.stderr);
     }
     std::fs::remove_dir_all(dir).unwrap();

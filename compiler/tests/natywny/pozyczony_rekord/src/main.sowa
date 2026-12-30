@@ -1,0 +1,14 @@
+type Frame
+  text: String
+  duration: Int(α > 0)
+
+type Glyph
+  frames: List<Frame>
+  ticks: Int
+  text: String
+
+fn main(terminal: Terminal)
+fn step(glyph: Glyph, frame: Frame) -> Glyph
+fn both(a: Glyph, b: Glyph) -> Glyph
+fn run(glyphs: List<Glyph>) -> List<Glyph>
+fn show(g: Glyph) -> String

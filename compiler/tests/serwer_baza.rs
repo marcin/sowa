@@ -151,8 +151,7 @@ const TRIGGER: &str = "CREATE TRIGGER t BEFORE INSERT ON sowa_kv BEGIN
 // Zbudowany projekt i pusta baza z wyzwalaczem.
 fn built(name: &str) -> PathBuf {
     let dir = files(name, &[("sowa.toml", TOML), ("src/web.sowa", SRC), ("impl/web.sowa", IMPL)]);
-    let b = sowa(&dir, &["build"], b"");
-    assert_eq!(b.code, Some(0), "{}", b.stderr);
+    build(&dir);
     sql(&dir.join("dane.db"), &format!("PRAGMA journal_mode = WAL; {} {}", KV, TRIGGER));
     dir
 }
@@ -165,9 +164,9 @@ fn work(dir: &Path, name: &str) -> PathBuf {
 }
 const INPUT: &str = "wejscie.txt";
 
-// Program zbudowany w `dir`, który pracuje w katalogu `at`.
-fn app(dir: &Path, at: &Path) -> Command {
-    let mut c = Command::new(dir.join(".sowa/app_rs"));
+// Program `.sowa/<exe>` zbudowany w `dir`, który pracuje w katalogu `at`.
+fn app(dir: &Path, exe: &str, at: &Path) -> Command {
+    let mut c = Command::new(dir.join(".sowa").join(exe));
     c.current_dir(at);
     c
 }
@@ -312,20 +311,23 @@ fn wspolny_zapis_niczego_nie_zmienia() {
                 let asked: Vec<_> = (0..count).map(|c| requests(&mut g, c, trouble)).collect();
                 let most = [2, 8, 40][g.below(3) as usize];
                 let chunks: Vec<_> = asked.iter().map(|a| a.iter().map(|_| 1 + g.below(most) as usize).collect()).collect();
-                let seen = |kind: &str, chunks: Option<&[Vec<usize>]>| {
-                    let at = work(&dir, &format!("zapis-{}-{}", round, kind));
-                    let c = if round % 2 == 0 { app(&dir, &at) } else { run(&at) };
-                    let seen = serve(c, &at, &asked, chunks);
-                    std::fs::remove_dir_all(at).unwrap();
-                    seen
-                };
-                let (want, got) = (seen("osobno", None), seen("razem", Some(&chunks)));
-                for (c, (want, got)) in want.answers.iter().zip(&got.answers).enumerate() {
-                    for (i, (w, g)) in want.iter().zip(got).enumerate() {
-                        assert_eq!(w, g, "runda {}, połączenie {}, żądanie {}: {:?}", round, c, i, asked[c][i]);
+                let programs: &[&str] = if round % 2 == 0 { EXES } else { &["sowa run"] };
+                for &program in programs {
+                    let seen = |kind: &str, chunks: Option<&[Vec<usize>]>| {
+                        let at = work(&dir, &format!("zapis-{}-{}", round, kind));
+                        let c = if round % 2 == 0 { app(&dir, program, &at) } else { run(&at) };
+                        let seen = serve(c, &at, &asked, chunks);
+                        std::fs::remove_dir_all(at).unwrap();
+                        seen
+                    };
+                    let (want, got) = (seen("osobno", None), seen("razem", Some(&chunks)));
+                    for (c, (want, got)) in want.answers.iter().zip(&got.answers).enumerate() {
+                        for (i, (w, g)) in want.iter().zip(got).enumerate() {
+                            assert_eq!(w, g, "{}: runda {}, połączenie {}, żądanie {}: {:?}", program, round, c, i, asked[c][i]);
+                        }
                     }
+                    assert!(want == got, "{}: runda {}\nosobno: {:#?}\nrazem: {:#?}", program, round, want, got);
                 }
-                assert!(want == got, "runda {}\nosobno: {:#?}\nrazem: {:#?}", round, want, got);
             });
         }
     });
@@ -341,17 +343,25 @@ fn slad_powstaje_raz() {
         let trace = request(&format!("POST /c0/{}/1", name), body);
         for asked in [[&save, &trace, &bad], [&trace, &save, &bad]] {
             let asked = asked.map(String::clone).to_vec();
-            let seen = |kind: &str, vm: bool, chunks: Option<&[Vec<usize>]>| {
+            // `exe` None to `sowa run`.
+            let seen = |kind: &str, exe: Option<&str>, chunks: Option<&[Vec<usize>]>| {
                 let at = work(&dir, &format!("slad-{}{}-{}", name, body, kind));
-                let c = if vm { run(&at) } else { app(&dir, &at) };
+                let c = match exe {
+                    Some(exe) => app(&dir, exe, &at),
+                    None => run(&at),
+                };
                 let seen = serve(c, &at, &[asked.clone()], chunks);
                 std::fs::remove_dir_all(at).unwrap();
                 seen
             };
-            let (want, all) = (seen("osobno", false, None), Some(&[vec![3]][..]));
-            for (kind, vm) in [("sowa build", false), ("sowa run", true)] {
-                let got = seen(kind, vm, all);
-                assert!(want == got, "{:?}\nosobno: {:#?}\n{}: {:#?}", asked, want, kind, got);
+            let all = Some(&[vec![3]][..]);
+            for &first in EXES {
+                let want = seen("osobno", Some(first), None);
+                for exe in [Some(first), None] {
+                    let kind = exe.unwrap_or("sowa run");
+                    let got = seen(kind, exe, all);
+                    assert!(want == got, "{:?}\n{} osobno: {:#?}\n{}: {:#?}", asked, first, want, kind, got);
+                }
             }
         }
     };
@@ -370,23 +380,25 @@ fn slad_powstaje_raz() {
 #[test]
 fn wspolny_zapis_oszczedza_dziennik() {
     let dir = built("oszczedny");
-    let size = [1, 100].map(|n| {
-        let at = files(&format!("oszczedny-{}", n), &[]);
-        let srv = Server::start(app(&dir, &at));
-        let mut c = srv.open();
-        for i in 0..100 / n {
-            c.send(request("POST /a/next", "").repeat(n));
-            for k in 1..=n {
-                assert_eq!(c.answer("POST").body, (i * n + k).to_string());
+    for &exe in EXES {
+        let size = [1, 100].map(|n| {
+            let at = files(&format!("oszczedny-{}", n), &[]);
+            let srv = Server::start(app(&dir, exe, &at));
+            let mut c = srv.open();
+            for i in 0..100 / n {
+                c.send(request("POST /a/next", "").repeat(n));
+                for k in 1..=n {
+                    assert_eq!(c.answer("POST").body, (i * n + k).to_string());
+                }
             }
-        }
-        let size = std::fs::metadata(at.join("dane.db-wal")).unwrap().len();
-        drop(srv);
-        assert_eq!(sql(&at.join("dane.db"), "SELECT count(*), max(value + 0) FROM sowa_kv WHERE collection = 'a'"), "100|100\n");
-        std::fs::remove_dir_all(at).unwrap();
-        size
-    });
-    assert!(size[0] > 3 * size[1], "{:?}", size);
+            let size = std::fs::metadata(at.join("dane.db-wal")).unwrap().len();
+            drop(srv);
+            assert_eq!(sql(&at.join("dane.db"), "SELECT count(*), max(value + 0) FROM sowa_kv WHERE collection = 'a'"), "100|100\n");
+            std::fs::remove_dir_all(at).unwrap();
+            size
+        });
+        assert!(size[0] > 3 * size[1], "{:?}", size);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -395,31 +407,33 @@ fn wspolny_zapis_oszczedza_dziennik() {
 #[test]
 fn prosba_o_tresc_i_klopot() {
     let dir = built("tresc");
-    let at = work(&dir, "tresc-praca");
-    let srv = Server::start(app(&dir, &at));
-    let [mut slow, mut save, mut c, mut last, mut bad] = [(); 5].map(|_| srv.open());
-    for c in [&mut slow, &mut save, &mut c, &mut last, &mut bad] {
-        c.send(request("PUT /a/1", ""));
-        assert_eq!(c.answer("PUT").body, "[0]");
+    for &exe in EXES {
+        let at = work(&dir, "tresc-praca");
+        let srv = Server::start(app(&dir, exe, &at));
+        let [mut slow, mut save, mut c, mut last, mut bad] = [(); 5].map(|_| srv.open());
+        for c in [&mut slow, &mut save, &mut c, &mut last, &mut bad] {
+            c.send(request("PUT /a/1", ""));
+            assert_eq!(c.answer("PUT").body, "[0]");
+        }
+        // Serwer jest przez kilka milisekund zajęty, więc żądania z pozostałych połączeń przyjdą w tym czasie razem.
+        slow.send(request("GET /a/slow", "").repeat(10));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        save.send(request("PUT /a/1", "x"));
+        c.send("PUT /a/2 HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n");
+        last.send("PUT /a/3 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\nxx");
+        bad.send(request("POST /a/undo/1", ""));
+        assert_eq!((save.answer("PUT").body.as_str(), bad.answer("POST").code), ("[1]", 500));
+        assert_eq!((last.answer("PUT").body.as_str(), last.closed()), ("[1,2]", true));
+        for want in ["HTTP/1.1 100 Continue\r\n", "\r\n"] {
+            let mut line = String::new();
+            c.0.read_line(&mut line).unwrap();
+            assert_eq!(line, want);
+        }
+        c.send("abc");
+        assert_eq!(c.answer("PUT").body, "[1,3,2]");
+        drop(srv);
+        std::fs::remove_dir_all(at).unwrap();
     }
-    // Serwer jest przez kilka milisekund zajęty, więc żądania z pozostałych połączeń przyjdą w tym czasie razem.
-    slow.send(request("GET /a/slow", "").repeat(10));
-    std::thread::sleep(std::time::Duration::from_millis(2));
-    save.send(request("PUT /a/1", "x"));
-    c.send("PUT /a/2 HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n");
-    last.send("PUT /a/3 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\nxx");
-    bad.send(request("POST /a/undo/1", ""));
-    assert_eq!((save.answer("PUT").body.as_str(), bad.answer("POST").code), ("[1]", 500));
-    assert_eq!((last.answer("PUT").body.as_str(), last.closed()), ("[1,2]", true));
-    for want in ["HTTP/1.1 100 Continue\r\n", "\r\n"] {
-        let mut line = String::new();
-        c.0.read_line(&mut line).unwrap();
-        assert_eq!(line, want);
-    }
-    c.send("abc");
-    assert_eq!(c.answer("PUT").body, "[1,3,2]");
-    drop(srv);
-    std::fs::remove_dir_all(at).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -428,38 +442,40 @@ fn prosba_o_tresc_i_klopot() {
 #[test]
 fn brak_miejsca() {
     let dir = built("miejsce");
-    let at = files("miejsce-praca", &[]);
-    let mut c = app(&dir, &at);
-    unsafe {
-        c.pre_exec(|| {
-            const FSIZE: i32 = 1;
-            const XFSZ: i32 = 25;
-            const IGNORE: usize = 1;
-            signal(XFSZ, IGNORE);
-            assert!(setrlimit(FSIZE, &[300_000, 300_000]) == 0);
-            Ok(())
-        });
-    }
-    let srv = Server::start(c);
-    let mut c = srv.open();
-    let text = "x".repeat(3000);
-    let mut kept = vec![];
-    for part in 0..10 {
-        let keys: Vec<String> = (0..20).map(|i| format!("{:03}", part * 20 + i)).collect();
-        c.send(keys.iter().map(|k| request(&format!("PUT /texts/{}", k), &text)).collect::<String>());
-        for k in keys {
-            match c.answer("PUT").code {
-                204 => kept.push(k),
-                code => assert_eq!(code, 500, "{}", k),
+    for &exe in EXES {
+        let at = files("miejsce-praca", &[]);
+        let mut c = app(&dir, exe, &at);
+        unsafe {
+            c.pre_exec(|| {
+                const FSIZE: i32 = 1;
+                const XFSZ: i32 = 25;
+                const IGNORE: usize = 1;
+                signal(XFSZ, IGNORE);
+                assert!(setrlimit(FSIZE, &[300_000, 300_000]) == 0);
+                Ok(())
+            });
+        }
+        let srv = Server::start(c);
+        let mut c = srv.open();
+        let text = "x".repeat(3000);
+        let mut kept = vec![];
+        for part in 0..10 {
+            let keys: Vec<String> = (0..20).map(|i| format!("{:03}", part * 20 + i)).collect();
+            c.send(keys.iter().map(|k| request(&format!("PUT /texts/{}", k), &text)).collect::<String>());
+            for k in keys {
+                match c.answer("PUT").code {
+                    204 => kept.push(k),
+                    code => assert_eq!(code, 500, "{}", k),
+                }
             }
         }
+        assert!(kept.len() > 20 && kept.len() < 200, "{}", kept.len());
+        assert_eq!(c.0.get_ref().peer_addr().unwrap().port(), srv.port);
+        assert_eq!(srv.ask("GET /pusta", "").body, "[]");
+        drop(srv);
+        assert_eq!(sql(&at.join("dane.db"), "SELECT key FROM sowa_kv ORDER BY key").lines().collect::<Vec<_>>(), kept);
+        std::fs::remove_dir_all(at).unwrap();
     }
-    assert!(kept.len() > 20 && kept.len() < 200, "{}", kept.len());
-    assert_eq!(c.0.get_ref().peer_addr().unwrap().port(), srv.port);
-    assert_eq!(srv.ask("GET /pusta", "").body, "[]");
-    drop(srv);
-    assert_eq!(sql(&at.join("dane.db"), "SELECT key FROM sowa_kv ORDER BY key").lines().collect::<Vec<_>>(), kept);
-    std::fs::remove_dir_all(at).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -471,46 +487,48 @@ unsafe extern "C" {
 #[test]
 fn dziennik_i_inny_program() {
     let dir = built("dziennik");
-    let at = work(&dir, "dziennik-praca");
-    let db = at.join("dane.db");
-    let srv = Server::start(app(&dir, &at));
-    for before in [true, false] {
-        // Listę, którą serwer ma już w pamięci, zmienia inny program.
-        for (change, want) in [
-            ("INSERT INTO sowa_kv VALUES ('a', '1', '5')", "[5]"),
-            ("INSERT INTO sowa_kv VALUES ('a', '2', '6')", "[5,6]"),
-            ("UPDATE sowa_kv SET value = '7' WHERE collection = 'a' AND key = '1'", "[7,6]"),
-            ("DELETE FROM sowa_kv WHERE collection = 'a'", "[]"),
-        ] {
-            sql(&db, change);
-            for _ in 0..3 {
-                assert_eq!(srv.ask("GET /a", "").body, want, "{}", change);
+    for &exe in EXES {
+        let at = work(&dir, "dziennik-praca");
+        let db = at.join("dane.db");
+        let srv = Server::start(app(&dir, exe, &at));
+        for before in [true, false] {
+            // Listę, którą serwer ma już w pamięci, zmienia inny program.
+            for (change, want) in [
+                ("INSERT INTO sowa_kv VALUES ('a', '1', '5')", "[5]"),
+                ("INSERT INTO sowa_kv VALUES ('a', '2', '6')", "[5,6]"),
+                ("UPDATE sowa_kv SET value = '7' WHERE collection = 'a' AND key = '1'", "[7,6]"),
+                ("DELETE FROM sowa_kv WHERE collection = 'a'", "[]"),
+            ] {
+                sql(&db, change);
+                for _ in 0..3 {
+                    assert_eq!(srv.ask("GET /a", "").body, want, "{}", change);
+                }
             }
-        }
-        if !before {
-            break;
-        }
-        // Cztery połączenia piszą bez chwili przerwy, więc samo przepisywanie w tle nigdy by ich nie dogoniło. Kluczy
-        // jest tylko tysiąc: baza zostaje mała, a do dziennika idzie razem ponad 160 MB.
-        std::thread::scope(|s| {
-            for t in 0..4 {
-                let mut c = srv.open();
-                let mut to = c.0.get_ref().try_clone().unwrap();
-                let keys = move || (t..20_000).step_by(4);
-                let put = |i| request(&format!("PUT /texts/{}", i % 1000), &format!("{:06000}", i));
-                s.spawn(move || to.write_all(keys().map(put).collect::<String>().as_bytes()).unwrap());
-                s.spawn(move || keys().for_each(|i| assert_eq!(c.answer("PUT").code, 204, "{}", i)));
+            if !before {
+                break;
             }
-        });
-        // Serwer nie zmniejsza pliku dziennika, więc tyle miał najwięcej.
-        let most = std::fs::metadata(at.join("dane.db-wal")).unwrap().len();
-        assert!((4 << 20..80 << 20).contains(&most), "{}", most);
+            // Cztery połączenia piszą bez chwili przerwy, więc samo przepisywanie w tle nigdy by ich nie dogoniło. Kluczy
+            // jest tylko tysiąc: baza zostaje mała, a do dziennika idzie razem ponad 160 MB.
+            std::thread::scope(|s| {
+                for t in 0..4 {
+                    let mut c = srv.open();
+                    let mut to = c.0.get_ref().try_clone().unwrap();
+                    let keys = move || (t..20_000).step_by(4);
+                    let put = |i| request(&format!("PUT /texts/{}", i % 1000), &format!("{:06000}", i));
+                    s.spawn(move || to.write_all(keys().map(put).collect::<String>().as_bytes()).unwrap());
+                    s.spawn(move || keys().for_each(|i| assert_eq!(c.answer("PUT").code, 204, "{}", i)));
+                }
+            });
+            // Serwer nie zmniejsza pliku dziennika, więc tyle miał najwięcej.
+            let most = std::fs::metadata(at.join("dane.db-wal")).unwrap().len();
+            assert!((4 << 20..80 << 20).contains(&most), "{}", most);
+        }
+        // Ostatnia wartość pod każdym kluczem to 19000 + klucz.
+        let last = "PRAGMA integrity_check; SELECT count(*), sum(trim(value, '\"') - key) FROM sowa_kv";
+        assert_eq!(sql(&db, last), "ok\n1000|19000000\n");
+        drop(srv);
+        std::fs::remove_dir_all(at).unwrap();
     }
-    // Ostatnia wartość pod każdym kluczem to 19000 + klucz.
-    let last = "PRAGMA integrity_check; SELECT count(*), sum(trim(value, '\"') - key) FROM sowa_kv";
-    assert_eq!(sql(&db, last), "ok\n1000|19000000\n");
-    drop(srv);
-    std::fs::remove_dir_all(at).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -518,36 +536,38 @@ fn dziennik_i_inny_program() {
 #[test]
 fn nagly_koniec() {
     let dir = built("koniec");
-    for round in 0..10 {
-        let at = work(&dir, "koniec-praca");
-        let srv = Server::start(app(&dir, &at));
-        let answers: Vec<usize> = std::thread::scope(|s| {
-            let ask = |t| {
-                let mut c = srv.open();
-                let mut to = c.0.get_ref().try_clone().unwrap();
-                s.spawn(move || to.write_all(request(&format!("POST /c{}/next", t), "").repeat(100_000).as_bytes()));
-                assert_eq!(c.answer("POST").body, "1");
-                s.spawn(move || {
-                    let mut got = vec![];
-                    let _ = c.0.read_to_end(&mut got);
-                    1 + String::from_utf8_lossy(&got).matches("HTTP/1.1 201 Created").count()
-                })
-            };
-            let all: Vec<_> = (0..4).map(ask).collect();
-            std::thread::sleep(std::time::Duration::from_millis(20 + round));
-            kill("-KILL", &srv.p);
-            all.into_iter().map(|t| t.join().unwrap()).collect()
-        });
-        drop(srv);
-        let db = at.join("dane.db");
-        assert_eq!(sql(&db, "PRAGMA integrity_check"), "ok\n");
-        for (t, n) in answers.into_iter().enumerate() {
-            let one = format!("SELECT count(*) FROM sowa_kv WHERE collection = 'c{t}' UNION ALL SELECT max(value + 0) FROM sowa_kv \
-                WHERE collection = 'c{t}' UNION ALL SELECT value + 0 FROM sowa_kv WHERE collection = 'counters' AND key = 'c{t}'");
-            let kept: Vec<usize> = sql(&db, &one).lines().map(|l| l.parse().unwrap()).collect();
-            assert!(kept[0] >= n && kept == [kept[0]; 3], "odpowiedzi: {}, w bazie: {:?}", n, kept);
+    for &exe in EXES {
+        for round in 0..10 {
+            let at = work(&dir, "koniec-praca");
+            let srv = Server::start(app(&dir, exe, &at));
+            let answers: Vec<usize> = std::thread::scope(|s| {
+                let ask = |t| {
+                    let mut c = srv.open();
+                    let mut to = c.0.get_ref().try_clone().unwrap();
+                    s.spawn(move || to.write_all(request(&format!("POST /c{}/next", t), "").repeat(100_000).as_bytes()));
+                    assert_eq!(c.answer("POST").body, "1");
+                    s.spawn(move || {
+                        let mut got = vec![];
+                        let _ = c.0.read_to_end(&mut got);
+                        1 + String::from_utf8_lossy(&got).matches("HTTP/1.1 201 Created").count()
+                    })
+                };
+                let all: Vec<_> = (0..4).map(ask).collect();
+                std::thread::sleep(std::time::Duration::from_millis(20 + round));
+                kill("-KILL", &srv.p);
+                all.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            drop(srv);
+            let db = at.join("dane.db");
+            assert_eq!(sql(&db, "PRAGMA integrity_check"), "ok\n");
+            for (t, n) in answers.into_iter().enumerate() {
+                let one = format!("SELECT count(*) FROM sowa_kv WHERE collection = 'c{t}' UNION ALL SELECT max(value + 0) FROM sowa_kv \
+                    WHERE collection = 'c{t}' UNION ALL SELECT value + 0 FROM sowa_kv WHERE collection = 'counters' AND key = 'c{t}'");
+                let kept: Vec<usize> = sql(&db, &one).lines().map(|l| l.parse().unwrap()).collect();
+                assert!(kept[0] >= n && kept == [kept[0]; 3], "odpowiedzi: {}, w bazie: {:?}", n, kept);
+            }
+            std::fs::remove_dir_all(at).unwrap();
         }
-        std::fs::remove_dir_all(at).unwrap();
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -1,0 +1,11 @@
+1 kupić mleko i coś jeszcze
+brak /bad
+brak /nie
+błąd bez-ukosnika
+brak ?q=1
+201 {"method":"Post","path":"/echo","body":"treść numer 0 dłuższa niż piętnaście"}
+201 {"method":"Post","path":"/echo","body":"treść numer 1 dłuższa niż piętnaście"}
+201 {"method":"Post","path":"/echo","body":"treść numer 2 dłuższa niż piętnaście"}
+201 {"method":"Post","path":"/echo","body":"treść numer 3 dłuższa niż piętnaście"}
+201 {"method":"Post","path":"/echo","body":"treść numer 4 dłuższa niż piętnaście"}
+brak /x "Get"

@@ -1,0 +1,4 @@
+5 — tekst dłuższy niż piętnaście?5["5 — tekst dłuższy niż piętnaście","5 — tekst dłuższy niż piętnaście","5 — tekst dłuższy niż piętnaście"]5 — tekst dłuższy niż piętnaście;5 — tekst dłuższy niż piętnaście;5
+nie: x
+nie: 50
+7 — tekst dłuższy niż piętnaście?7["7 — tekst dłuższy niż piętnaście","7 — tekst dłuższy niż piętnaście","7 — tekst dłuższy niż piętnaście"]7 — tekst dłuższy niż piętnaście;7 — tekst dłuższy niż piętnaście;7

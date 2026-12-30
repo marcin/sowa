@@ -1,0 +1,28 @@
+pusto
+pomoc
+add 1
+add2 1 2
+coś x
+para bc
+trójka pr
+inne 4
+inne 1
+0
+[[]]
+a=q
+bc=bc
+jeden x,y
+other 2
+D0 __ Di0 
+C7zero C7s C_ 
+__ __ S0{"$v":"Sq","a":1} 
+float 3
+float 33
+float 1.5
+litera a
+długi
+string
+p n
+lista 2
+reszta true
+2.5 -1
