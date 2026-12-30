@@ -133,7 +133,7 @@ fn new_sig(c: Ctx, s: Low, d: FnDecl, steps: List<Stmt>, file: String) -> MadeSi
   var out = KDyn as Kind
   match d.result
     NoType => _ = id
-    shape =>
+    TypeExpr shape =>
       if facts.always_returns(steps)
         m = kind_of(c, g, shape)
         out = m.value
@@ -531,7 +531,7 @@ fn function_body(c: Ctx, s: Low, x: Sig, out: At, low: List<Int>, seen: List<Var
   var check = NoCheck as MaybeCheck
   match x.decl.result
     NoType => _ = exit
-    shape =>
+    TypeExpr shape =>
       w = wh(g, x.decl.name + ": wynik")
       place = w.value
       g = w.state
