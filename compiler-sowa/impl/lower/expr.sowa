@@ -532,19 +532,104 @@ fn convert(c: Ctx, s: Low, e: Expr, x: Expr, t: PlacedType, alt: MaybeAlt) -> Ma
 
 // expr.rs:659
 fn try_expr(c: Ctx, s: Low, x: Expr) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji try_expr"), value: never_val())
+  rest = names.try_rest(c.env, x)
+  m = ex(c, s, x)
+  v = m.value
+  g = m.state
+  if len(rest) == 0 || not (v.kind is KDyn || is_rec(v.kind) || is_one(v.kind) || is_union(v.kind))
+    return MadeVal(state: g, value: v)
+  t = leaked(x.id, rest)
+  if is_union(v.kind) && not has_arm(g.kinds, v.kind, KDyn)
+    l = leaf(c, t.shape)
+    if not l.more
+      return try_uni(c, g, t, l, v)
+  return try_expr_dyn(c, g, t, v)
+
+fn try_expr_dyn(c: Ctx, s: Low, t: PlacedType, v: Val) -> MadeVal
+  d = to_dyn(c, s, v)
+  x = d.value
+  m = mem(d.state, x)
+  w = x with at: AtMemory(at: m.value)
+  go = next_label(m.state)
+  bad = go + 1
+  var g = fits_type(c, labels(m.state, 2), t, w, go, false)
+  g = start(jmp(g, bad), bad)
+  if is_open(g)
+    a = aside_of(g)
+    g = aside_end(return_value(c, g, w), a)
+  return MadeVal(state: start(g, go), value: w)
 
 // expr.rs:688
 fn try_uni(c: Ctx, s: Low, t: PlacedType, l: Leaf, v: Val) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji try_uni"), value: never_val())
+  arms = arms_of(s.kinds, v.kind)
+  bad = arms.filter(a => is_error(l, a))
+  good = arms.filter(a => not is_error(l, a))
+  go = next_label(s)
+  var g = fits_type(c, labels(s, 1), t, v, go, false)
+  if is_open(g)
+    a = aside_of(g)
+    n = narrow_to(c, g, v, bad)
+    w = n.value
+    g = aside_end(return_value(c, n.state, w), a)
+  return narrow_to(c, start(g, go), v, good)
+
+fn is_error(l: Leaf, k: Kind) -> Bool
+  return (is_rec(k) || is_one(k)) && contains(l.labels, label_of(k))
+
+fn narrow_to(c: Ctx, s: Low, v: Val, arms: List<Kind>) -> MadeVal
+  if len(arms) == 0
+    return MadeVal(state: s, value: v)
+  u = union_kind(s, arms)
+  k = u.value
+  return narrow(c, u.state, v, k)
 
 // expr.rs:706
 fn leaf(c: Ctx, t: TypeExpr) -> Leaf
-  return Leaf(labels: [], prims: [], more: true)
+  return leaf_in(c, t, Leaf(labels: [], prims: [], more: false), 0)
 
 // expr.rs:711
 fn leaf_in(c: Ctx, t: TypeExpr, l: Leaf, depth: Int) -> Leaf
-  return Leaf(labels: [], prims: [], more: true)
+  var out = l
+  for a in names.alts(t)
+    match a
+      NamedType n =>
+        if n.cond is not NoCond || depth > 20
+          out = out with more: true
+        else
+          out = leaf_name(c, n.name, out, depth)
+      UnionType => _ = a
+  return out
+
+fn leaf_name(c: Ctx, name: String, l: Leaf, depth: Int) -> Leaf
+  match facts.prim(name)
+    facts.NoPrim => _ = name
+    p => return l with prims: l.prims + [p]
+  match names.builtin_union(name)
+    NoKey => _ = name
+    arms => return l with labels: l.labels + arms
+  if names.builtin_record(name) is not NoKey
+    return l with labels: l.labels + [name]
+  match names.find_type(c.env, name)
+    names.TypeEntry d =>
+      match d.decl.body
+        RecordBody => return l with labels: l.labels + [name]
+        Rhs r => return leaf_alts(c, r.alts, l, depth)
+    NoKey => _ = name
+  if has_key(c.env.variants, name) && not names.is_type(c.env, name)
+    return l with labels: l.labels + [name]
+  return l with more: true
+
+fn leaf_alts(c: Ctx, shapes: List<TypeExpr>, l: Leaf, depth: Int) -> Leaf
+  var out = l
+  for t in shapes
+    match t
+      NamedType n =>
+        if names.is_type(c.env, n.name)
+          out = leaf_in(c, t, out, depth + 1)
+        else
+          out = out with labels: out.labels + [n.name]
+      UnionType => out = leaf_in(c, t, out, depth + 1)
+  return out
 
 // expr.rs:742
 fn is_strict(c: Ctx, s: Low, t: PlacedType, v: Val, no: Int) -> Low
@@ -552,19 +637,165 @@ fn is_strict(c: Ctx, s: Low, t: PlacedType, v: Val, no: Int) -> Low
 
 // expr.rs:746
 fn inside(s: Low, p: Int, k: Kind) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji inside"), value: never_val())
+  if is_rec(k) || is_one(k)
+    return MadeVal(state: s, value: new_val(k, AtOperand(value: InReg(reg: p)), 0))
+  return load(s, RegAt(reg: p, offset: 16), k)
 
 // expr.rs:753
 fn retag(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji retag"), value: never_val())
+  if v.tok == 0
+    return MadeVal(state: s, value: v with kind: k)
+  return owned(c, let_go(s, v.tok), k, v.at)
 
 // expr.rs:764
 fn narrow(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji narrow"), value: never_val())
+  if not is_union(v.kind) || k is KDyn || k is KNever
+    return MadeVal(state: s, value: v)
+  if is_union(k)
+    if len(arms_of(s.kinds, k).filter(a => not has_arm(s.kinds, v.kind, a))) > 0
+      return MadeVal(state: s, value: v)
+    return retag(c, s, v, k)
+  if not has_arm(s.kinds, v.kind, k)
+    return MadeVal(state: s, value: v)
+  if is_rec(k) || is_one(k)
+    return retag(c, s, v, k)
+  return coerce(c, s, v, k)
 
 // expr.rs:776
 fn fits_type(c: Ctx, s: Low, t: PlacedType, v: Val, no: Int, strict: Bool) -> Low
-  return bug(s, "nie ma jeszcze funkcji fits_type")
+  l = leaf(c, t.shape)
+  if fits_type_sure(l, strict, v.kind)
+    return s
+  if is_union(v.kind)
+    return fits_type_arms(c, s, t, l, v, no, strict)
+  if v.kind is not KDyn && (strict || not l.more)
+    return jmp(s, no)
+  return fits_type_dyn(c, s, t, l, v, no, strict)
+
+// Czy każda wartość tego rodzaju pasuje.
+fn fits_type_sure(l: Leaf, strict: Bool, k: Kind) -> Bool
+  match k
+    KNever => return true
+    KInt => return fits_type_ints(l, strict)
+    KFloat => return contains(l.prims, facts.FloatPrim)
+    KBool => return contains(l.prims, facts.BoolPrim)
+    KText => return contains(l.prims, facts.StringPrim)
+    KBytes => return contains(l.prims, facts.BytesPrim)
+    KRec r => return contains(l.labels, r.name)
+    KOne o => return contains(l.labels, o.name)
+    _ => return false
+
+fn fits_type_ints(l: Leaf, strict: Bool) -> Bool
+  whole = contains(l.prims, facts.IntPrim)
+  others = contains(l.prims, facts.MoneyPrim) || contains(l.prims, facts.FloatPrim)
+  if strict
+    return whole && not others
+  return whole || others
+
+// Numer w bloku mówi, który to człon. O członie, którego typ nie rozstrzyga, decyduje jego wartość.
+fn fits_type_arms(c: Ctx, s: Low, t: PlacedType, l: Leaf, v: Val, no: Int, strict: Bool) -> Low
+  arms = arms_of(s.kinds, v.kind)
+  more = l.more && not strict
+  good = arms.filter(a => fits_type_sure(l, strict, a))
+  rest = arms.filter(a => not fits_type_sure(l, strict, a))
+  open = rest.filter(a => more || a is KDyn)
+  if len(good) == 0 && len(open) == 0
+    return jmp(s, no)
+  if len(rest) == 0
+    return s
+  o = opnd(v)
+  p = reg_of(s, o)
+  var g = arm_of(reg(s, o), p)
+  r = last_reg(g)
+  yes = next_label(g)
+  g = labels(g, 1)
+  // Prościej zapytać o te człony, których jest mniej.
+  if len(open) == 0 && len(rest) < len(good)
+    return fits_type_jumps(c, g, rest, r, no)
+  g = fits_type_jumps(c, g, good, r, yes)
+  for a in open
+    n = arm_rep(c, g, a)
+    number = n.value
+    look = next_label(n.state)
+    g = start(br(labels(n.state, 2), CcEq, r, Imm(value: number), look, look + 1), look)
+    x = inside(g, p, a)
+    w = x.value
+    g = jmp(fits_type(c, x.state, t, w, no, strict), yes)
+    g = start(g, look + 1)
+  return start(jmp(g, no), yes)
+
+fn fits_type_jumps(c: Ctx, s: Low, arms: List<Kind>, r: Int, to: Int) -> Low
+  var g = s
+  for a in arms
+    n = arm_rep(c, g, a)
+    number = n.value
+    next = next_label(n.state)
+    g = start(br(labels(n.state, 1), CcEq, r, Imm(value: number), to, next), next)
+  return g
+
+fn fits_type_dyn(c: Ctx, s: Low, t: PlacedType, l: Leaf, v: Val, no: Int, strict: Bool) -> Low
+  d = to_dyn(c, s, (v with tok: 0))
+  x = d.value
+  m = mem(d.state, x)
+  from = m.value
+  // Kopia rekordu na czas pytania runtime ma własnego właściciela, więc obie drogi ją zwalniają.
+  yes = next_label(m.state)
+  end = yes + 1
+  var g = labels(m.state, 2)
+  if x.tok == 0
+    g = fits_type_tags(c, g, l, strict, from, yes)
+  if strict || not l.more || not is_open(g)
+    return start(jmp(done(g, x), no), yes)
+  y = ty(c, g, t)
+  shape = y.value
+  a = addr_of(y.state, from)
+  g = call_b(c, addr(y.state, from), "v_is", [shape, a])
+  r = last_reg(g)
+  if x.tok != 0
+    return start(br(done(g, x), CcNe, r, Imm(value: 0), end, no), end)
+  return start(br(g, CcNe, r, Imm(value: 0), yes, no), yes)
+
+// Skacze do yes, gdy o typie rozstrzyga numer wariantu albo nazwa.
+fn fits_type_tags(c: Ctx, s: Low, l: Leaf, strict: Bool, m: Memory, yes: Int) -> Low
+  var tags = []
+  if fits_type_ints(l, strict)
+    tags = [1]
+  for p in l.prims
+    if p is not facts.IntPrim
+      tags = tags + [fits_type_tag(p)]
+  tag = next_reg(s)
+  var g = int_ins(s, Load(size: SizeB, d: tag, at: m))
+  for n in tags
+    next = next_label(g)
+    g = start(br(labels(g, 1), CcEq, tag, Imm(value: n), yes, next), next)
+  if len(l.labels) == 0
+    return g
+  check = next_label(g)
+  over = check + 1
+  d = next_reg(g)
+  g = int_ins(labels(g, 2), IntOp(op: AluSub, d: d, left: tag, right: Imm(value: 12)))
+  g = start(br(g, CcLo, d, Imm(value: 2), check, over), check)
+  a = addr_of(g, m)
+  g = addr(g, m)
+  for name in l.labels
+    w = text_desc(g, name)
+    text_at = w.value
+    after = next_label(w.state)
+    g = call_b(c, labels(w.state, 1), "v_named", [a, Imm(value: text_at)])
+    g = start(br(g, CcNe, last_reg(g), Imm(value: 0), yes, after), after)
+  return start(jmp(g, over), over)
+
+fn fits_type_tag(p: facts.Prim) -> Int
+  match p
+    facts.IntPrim => return 1
+    facts.MoneyPrim => return 2
+    facts.FloatPrim => return 3
+    facts.StringPrim => return 7
+    facts.BoolPrim => return 4
+    facts.HtmlPrim => return 8
+    facts.DatePrim => return 5
+    facts.DateTimePrim => return 6
+    facts.BytesPrim => return 11
 
 // expr.rs:902
 fn cond(c: Ctx, s: Low, e: Expr, yes: Int, no: Int) -> Low
