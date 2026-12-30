@@ -3119,7 +3119,7 @@ pub fn run_tests(project: &Project, env: &Env, res: &[String], mutant: Option<&M
             let names: Vec<&'static str> = env.fns["main"].decl().params.iter().map(|p| vm.intern(&p.name)).collect();
             &*Box::leak(Box::new(move |r: &Res| main.invoke(names.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?))) as rt::Main
         });
-        rt::run_tests(tests, spec, main);
+        rt::run_tests(tests, spec, main, project.cases);
     })
 }
 

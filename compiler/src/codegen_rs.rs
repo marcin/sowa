@@ -1409,8 +1409,8 @@ impl<'a> Gen<'a> {
         out.push_str(&spec_rs(project, "resources.test", &[]));
         writeln!(
             out,
-            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_tests(tests(), spec(), {});\n    }});\n}}",
-            main
+            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_tests(tests(), spec(), {}, {});\n    }});\n}}",
+            main, project.cases
         )
         .unwrap();
         self.shapes_rs(&mut out);
