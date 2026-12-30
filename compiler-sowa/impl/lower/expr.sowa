@@ -656,6 +656,7 @@ fn with_fields(c: Ctx, s: Low, x: Expr, changes: List<WithField>) -> MadeVal
   o = t.value
   w = dyn_out(t.state)
   to = w.at
+  out = w.address
   g = w.state
   var vs = []
   var i = 1
@@ -671,7 +672,7 @@ fn with_fields(c: Ctx, s: Low, x: Expr, changes: List<WithField>) -> MadeVal
   a = addr_of(q.state, here)
   p = array(c, addr(q.state, here), vs)
   table = p.value
-  g = try_call(c, p.state, "v_with", [w.address, a, Imm(value: number), table])
+  g = try_call(c, p.state, "v_with", [out, a, Imm(value: number), table])
   return owned(c, g, KDyn, AtMemory(at: to))
 
 // all: rekord, a po nim nowe wartości pól known.
