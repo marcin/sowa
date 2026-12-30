@@ -48,4 +48,6 @@ fn dump(stage: String, root: String, files: Files) -> String
     load.Project p =>
       if stage == "names"
         return join(names.build(p.files + p.lib_files).diags.map(d => "nazwy: " + names.diag_text(d) + "\n"), "")
+      if stage == "moves"
+        return moves.dump(names.build(p.files + p.lib_files))
       return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
