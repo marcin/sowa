@@ -41,6 +41,10 @@ const STRIP: [&str; 2] = ["-C", "strip=symbols"];
 
 // Z ministd.rs program działa w głównym wątku, więc rozmiar stosu (512 MB, jak w on_stack) podaje linker.
 const MINI_FLAGS: [&str; 2] = ["-C", "link-arg=-Wl,-stack_size,0x20000000"];
+// Domyślny 1 MB to za mało dla głębszej rekurencji. Drugi limit, stos silnika JavaScriptu, nie zależy od programu.
+const WASM_FLAGS: [&str; 6] = ["--target", rtlib::WASM, "-C", "strip=symbols", "-C", "link-arg=-zstack-size=16777216"];
+// Uruchamia program w przeglądarce, w Node i w Bunie.
+pub const WASM_HOST: &str = include_str!("sowa.js");
 const MINI_HEAD: &str = "#![no_std]
 #![no_main]
 #[macro_use]
@@ -113,11 +117,22 @@ fn imports(code: &str, all: &HashMap<&str, bool>) -> String {
     used.into_iter().collect::<Vec<_>>().join(", ")
 }
 
-// Rodzaj runtime z rtlib::KINDS zależy od zasobów programu.
-pub fn kind(root: &str, panic_abort: bool) -> &'static str {
+// Dla czego powstaje program: zwykły, z --panic-abort albo z --target wasm.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Goal {
+    Usual,
+    PanicAbort,
+    Wasm,
+}
+
+// Rodzaj runtime z rtlib.rs zależy od zasobów programu.
+pub fn kind(root: &str, goal: Goal) -> &'static str {
+    if goal == Goal::Wasm {
+        return "wasm";
+    }
     let has = |mk: &str| root.contains(&format!("mk: {}", mk));
     match has("mk_server") {
-        true if !panic_abort => "unwind",
+        true if goal == Goal::Usual => "unwind",
         false if !has("files_new") && rtlib::HAS_MINI => "mini",
         _ => "abort",
     }
@@ -125,12 +140,14 @@ pub fn kind(root: &str, panic_abort: bool) -> &'static str {
 
 // Kompiluje program do .sowa/<name>, tylko gdy kod, runtime, flagi albo rustc się zmieniły. Oddaje też
 // blokadę: dopóki istnieje, drugie `sowa` nie podmieni programu, którego to jeszcze nie uruchomiło.
-pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc: Rustc) -> Result<(PathBuf, Lock), String> {
+pub fn compile(out_dir: &Path, name: &str, p: &Program, goal: Goal, rustc: Rustc) -> Result<(PathBuf, Lock), String> {
     let (rustc, ver) = rustc.0.join().map_err(|_| "rustc -vV: przerwane")??;
     let mut flags = FLAGS.to_vec();
-    let kind = kind(&p.root, panic_abort);
+    let kind = kind(&p.root, goal);
     flags.extend(["-C", if kind == "unwind" { "panic=unwind" } else { "panic=abort" }]);
-    if std::env::var_os("SOWA_SYMBOLS").is_none() {
+    if kind == "wasm" {
+        flags.extend(WASM_FLAGS);
+    } else if std::env::var_os("SOWA_SYMBOLS").is_none() {
         flags.extend(STRIP);
     }
     let (mut head, mut uses) = (String::new(), USES.to_string());
@@ -170,6 +187,9 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc
         return Ok((exe, lock));
     }
     let _ = std::fs::remove_file(&exe);
+    if kind == "wasm" {
+        has_wasm(&rustc)?;
+    }
     runtime_lib(out_dir, &lib, kind, &rustc, &ver)?;
     for (f, text) in changed {
         write(&dir.join(f), text.as_bytes())?;
@@ -184,7 +204,7 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc
 
     // Nazwy względem katalogu: program nie zawiera ścieżek z dysku, a cache przetrwa przeniesienie projektu.
     let mut cmd = Command::new(&rustc);
-    cmd.current_dir(&dir).args(&flags).args(["--crate-name", &format!("sowa_{}", name)]);
+    cmd.current_dir(&dir).args(&flags).args(["--crate-name", &format!("sowa_{}", name.replace('.', "_"))]);
     cmd.args(["-L", &format!("../{}", lib), "-o", "out", "main.rs"]);
     let first = cmd.output().map_err(|e| format!("rustc: {}", e))?;
     if !first.status.success() {
@@ -199,6 +219,21 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, panic_abort: bool, rustc
     }
     rename(&dir.join("out"), &exe)?;
     Ok((exe, lock))
+}
+
+// Bez biblioteki standardowej dla WebAssembly rustc wypisałby kilkaset błędów.
+fn has_wasm(rustc: &Path) -> Result<(), String> {
+    let out = Command::new(rustc).args(["--print", "target-libdir", "--target", rtlib::WASM]).output();
+    let out = out.map_err(|e| format!("{}: {}", rustc.display(), e))?;
+    if out.status.success() && Path::new(String::from_utf8_lossy(&out.stdout).trim()).is_dir() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} nie ma biblioteki standardowej dla WebAssembly. Zainstaluj ją: rustup target add {}. Rust z Homebrew \
+         jej nie ma: zainstaluj Rusta z https://rustup.rs i podaj jego rustc w SOWA_RUSTC, np. SOWA_RUSTC=~/.cargo/bin/rustc",
+        rustc.display(),
+        rtlib::WASM
+    ))
 }
 
 // Nazwa pliku modułu. Wielka litera dostaje `+`, bo system plików może nie odróżniać wielkości liter.
@@ -222,9 +257,10 @@ fn runtime_lib(out_dir: &Path, name: &str, kind: &str, rustc: &Path, ver: &str) 
     // Osobny katalog na proces, bo program i testy mogą kompilować się naraz.
     let tmp = out_dir.join(format!("rt-{}.tmp", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
-    if ver == PREBUILT_BY {
+    let built = rtlib::KINDS.iter().position(|k| *k == kind).filter(|_| ver == PREBUILT_BY);
+    if let Some(i) = built {
         std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-        for (f, data) in PREBUILT[rtlib::KINDS.iter().position(|k| *k == kind).unwrap()].iter().filter(|(_, data)| !data.is_empty()) {
+        for (f, data) in PREBUILT[i].iter().filter(|(_, data)| !data.is_empty()) {
             write(&tmp.join(f), data)?;
         }
     } else {

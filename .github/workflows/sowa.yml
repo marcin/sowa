@@ -41,9 +41,11 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('compiler/Cargo.lock', 'compiler/src/**') }}
           restore-keys: cargo-${{ runner.os }}-
 
+      # wasm32-wasip1 jest potrzebne testom `sowa build --target wasm`, które uruchamiają programy w Node.
       - name: Kompilator
         working-directory: compiler
         run: |
+          rustup target add wasm32-wasip1
           cargo build --release
           cargo test --release
           echo "$PWD/target/release" >> "$GITHUB_PATH"

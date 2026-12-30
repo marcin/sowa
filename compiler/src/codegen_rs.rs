@@ -1570,14 +1570,14 @@ impl<'a> Gen<'a> {
     }
 
     // Program dla `sowa build` i `sowa run --release`: main dostaje zasoby z [resources] w kolejności parametrów.
-    pub fn main_program(&mut self, project: &Project, fakes: &[String], panic_abort: bool) -> Program {
+    pub fn main_program(&mut self, project: &Project, fakes: &[String], goal: crate::rust::Goal) -> Program {
         self.prepare(project);
         let mut out = String::new();
         unions::reset();
         self.types_rs(&mut out);
         let names = crate::check::resource_names(project, "resources");
         let spec = spec_rs(project, "resources", fakes);
-        self.par = crate::rust::kind(&spec, panic_abort) != "unwind";
+        self.par = !matches!(crate::rust::kind(&spec, goal), "unwind" | "wasm");
         let mut units = self.fns_rs();
         self.par = false;
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();

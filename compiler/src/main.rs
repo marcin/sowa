@@ -87,6 +87,9 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
   obliczenia są potem kilka razy szybsze. Bez --release test i run ruszają od razu, bez rustc.
 --native przy run i build wybiera własny kompilator Sowy zamiast rustc: program powstaje w milisekundach.
   To nowość, na razie tylko na macOS na Apple Silicon.
+--target wasm przy build tworzy program WebAssembly .sowa/app.wasm i obok .sowa/sowa.js, który uruchamia go w
+  przeglądarce, w Node i w Bunie. Działa dla programów z zasobami Terminal, Clock, Random i Files z plikami
+  wbudowanymi (static). Potrzebuje rustc z rustup i raz polecenia: rustup target add wasm32-wasip1.
 --bun (Deprecated) kompiluje do JS dla Buna. Ten backend jest przestarzały i nie dostaje nowych funkcji.
 --panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
   panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
@@ -171,6 +174,17 @@ fn main() -> ExitCode {
             }
             "--release" => o.release = true,
             "--native" => o.native = true,
+            a if a == "--target" || a.starts_with("--target=") => {
+                let t = a.strip_prefix("--target=").or_else(|| {
+                    i += 1;
+                    args.get(i).map(String::as_str)
+                });
+                if t != Some("wasm") {
+                    eprintln!("--target: oczekiwano: wasm, np. sowa build --target wasm");
+                    return ExitCode::from(2);
+                }
+                o.wasm = true;
+            }
             "--fake" if i + 1 < args.len() => {
                 fakes.push(args[i + 1].clone());
                 i += 2;
@@ -248,6 +262,10 @@ fn main() -> ExitCode {
     }
     if o.native && !((cmd == "run" || cmd == "build") && rust && !o.release && !panic_abort) {
         eprintln!("--native działa z sowa run i sowa build (bez --release, --panic-abort i --bun)");
+        return ExitCode::from(2);
+    }
+    if o.wasm && !(cmd == "build" && rust && !o.native && !panic_abort) {
+        eprintln!("--target wasm działa z sowa build (bez --native, --panic-abort i --bun)");
         return ExitCode::from(2);
     }
     if o.native && !cfg!(sowa_native) {
@@ -330,6 +348,8 @@ struct Opts {
     release: bool,
     // Własny kompilator (native/) zamiast vm.rs i rustc.
     native: bool,
+    // Program WebAssembly zamiast programu dla tego systemu.
+    wasm: bool,
     // Argumenty programu po `--`.
     prog: Vec<OsString>,
 }
@@ -430,6 +450,13 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         return Ok(ExitCode::SUCCESS);
     }
 
+    if o.wasm {
+        let bad = not_in_wasm(&proj);
+        if !bad.is_empty() {
+            print_diags("błąd", &bad);
+            return Ok(ExitCode::FAILURE);
+        }
+    }
     let out_dir = root.join(".sowa");
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {}", out_dir.display(), e))?;
     if cmd == "ask" {
@@ -474,19 +501,30 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         }
     }
     if rust {
+        let goal = match (o.wasm, panic_abort) {
+            (true, _) => rust::Goal::Wasm,
+            (_, true) => rust::Goal::PanicAbort,
+            _ => rust::Goal::Usual,
+        };
         let rustc = rustc.unwrap_or_else(rust::Rustc::find);
         let mut g = codegen_rs::Gen::new(&env);
         let (exe, _lock) = if cmd == "test" {
-            rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort, rustc)?
+            rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), goal, rustc)?
         } else {
             check_fakes(&proj, fakes)?;
             let (files, libs) = fuse::fused(&proj);
             let env = env::Env::build(files.iter().chain(&libs));
             let mut g = codegen_rs::Gen::new(&env);
-            rust::compile(&out_dir, "app_rs", &g.main_program(&proj, fakes, panic_abort), panic_abort, rustc)?
+            let name = if o.wasm { "app.wasm" } else { "app_rs" };
+            rust::compile(&out_dir, name, &g.main_program(&proj, fakes, goal), goal, rustc)?
         };
         if cmd == "build" {
             println!("{}: zapisano {}", proj.name, exe.display());
+            if o.wasm {
+                let host = out_dir.join("sowa.js");
+                std::fs::write(&host, rust::WASM_HOST).map_err(|e| format!("{}: {}", host.display(), e))?;
+                println!("{}: zapisano {}", proj.name, host.display());
+            }
             return Ok(ExitCode::SUCCESS);
         }
         // Program zastępuje proces `sowa`, więc zabicie `sowa` kończy też program. Osobny proces działałby
@@ -570,6 +608,26 @@ fn today() -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
     format!("{:04}-{:02}-{:02}", y, m, d)
+}
+
+// Zasoby, których program WebAssembly nie ma skąd wziąć: sieć, baza i pliki z dysku.
+fn not_in_wasm(proj: &project::Project) -> Vec<Diag> {
+    let entries = proj.toml.get("resources").map(Vec::as_slice).unwrap_or_default();
+    let mut bad = vec![];
+    for e in entries {
+        let get = |k: &str| match e.value.get(k) {
+            Some(toml::Value::Str(s)) => s.as_str(),
+            _ => "",
+        };
+        let why = match get("type") {
+            "Terminal" | "Clock" | "Random" => continue,
+            "Files" if e.value.get("static").is_some() || get("dir") == "memory" => continue,
+            "Files" => "Files z dir czyta dysk; w WebAssembly działa Files z plikami wbudowanymi w program (static = \"katalog\")".into(),
+            ty => format!("{} nie działa w WebAssembly; działają Terminal, Clock, Random i Files ze static", ty),
+        };
+        bad.push(Diag::new("sowa.toml", e.line, format!("zasób {}: {}", e.key, why)));
+    }
+    bad
 }
 
 fn check_fakes(proj: &project::Project, fakes: &[String]) -> Result<(), String> {

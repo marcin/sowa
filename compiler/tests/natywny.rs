@@ -188,6 +188,46 @@ fn programy_przez_sowa_build() {
     });
 }
 
+// WebAssembly ma 32-bitowe adresy, a runtime powstał dla 64-bitowych. Bez programów z atrapą i z zasobami,
+// których tam nie ma. Programy z TOO_DEEP wchodzą w rekurencję głębiej, niż pozwala stos silnika JavaScriptu.
+const TOO_DEEP: [&str; 2] = ["rekurencja_prawie_za_gleboka", "unie_dlugi_lancuch"];
+
+#[test]
+fn programy_przez_wasm() {
+    if !has_wasm() {
+        return;
+    }
+    // Runtime kompiluje się kilka sekund, więc robi to raz, a potem każdy projekt dostaje jego kopię.
+    let first = project(&format!("{}/bajty", GROUP), "wasm-runtime");
+    let o = sowa(&first, &["build", "--target", "wasm"], b"");
+    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    let lib = fs::read_dir(first.join(".sowa")).unwrap().map(|e| e.unwrap());
+    let lib = lib.map(|e| e.file_name().into_string().unwrap()).find(|n| n.starts_with("rt-wasm-")).unwrap();
+    let count = AtomicUsize::new(0);
+    all(&cases(), |c| {
+        if !c.release || !c.fakes.is_empty() || TOO_DEEP.contains(&c.name.as_str()) {
+            return vec![];
+        }
+        let dir = project(&format!("{}/{}", GROUP, c.name), "wasm");
+        let [from, to] = [&first, &dir].map(|d| d.join(".sowa").join(&lib));
+        fs::create_dir_all(&to).unwrap();
+        fs::copy(from.join("libsowa_rt.rlib"), to.join("libsowa_rt.rlib")).unwrap();
+        let o = sowa(&dir, &["build", "--target", "wasm"], b"");
+        let r = if o.code == Some(0) {
+            count.fetch_add(1, Ordering::Relaxed);
+            diff(c, "wasm", &execute(wasm(&dir, &c.args), &dir, &c.stdin)).into_iter().collect()
+        } else if o.stderr.contains("WebAssembly") {
+            vec![]
+        } else {
+            vec![format!("=== {}: {}", c.name, o.stderr)]
+        };
+        fs::remove_dir_all(dir).unwrap();
+        r
+    });
+    fs::remove_dir_all(first).unwrap();
+    assert!(count.into_inner() > 140);
+}
+
 // Gdy zmienna w lambdzie traci rodzaj znany z listy, każdy odczyt przepisuje całą listę: tu 20 s zamiast kilku milisekund.
 #[cfg(sowa_native)]
 #[test]

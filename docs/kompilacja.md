@@ -202,12 +202,12 @@ Wnioski:
 
 ## Inne możliwe cele
 
-Tych dróg nie mierzono. Oceny pochodzą z opisów samych projektów.
+Tych dróg, poza WebAssembly i własnym asemblerem, nie mierzono. Oceny pochodzą z opisów samych projektów.
 
 | Cel | Program | Kompilacja | Nakład | Co daje Sowie |
 |---|---|---|---|---|
 | **C** (tcc w pracy, clang na wydanie) | jak Rust (clang też używa LLVM) | tcc: dziesiątki ms | drugi generator i runtime w C; pamięć i granice tablic sprawdza sam generator | jedna droga do pracy i do wydania; tak kompilują Koka i Lean, z tym samym modelem pamięci co Sowa (liczenie referencji i zmiana w miejscu) |
-| **WebAssembly** (wasmtime, przeglądarka, Bun) | ok. 1,2–2 razy wolniej niż natywnie | jak Rust | mały: obecny Rust z `--target wasm32-wasip1` | piaskownica dla [kodu użytkowników](przemyslenia.md#kod-użytkowników); uprawnienia Sowy stają się importami WASI |
+| **WebAssembly** (wasmtime, przeglądarka, Bun) | ok. 2 razy wolniej niż natywnie na jednym wątku ([pomiar](#webassembly)) | jak Rust | mały: obecny Rust z `--target wasm32-wasip1` | **zrobione** jako `sowa build --target wasm`, dla programów bez bazy, sieci i dysku; dalej: piaskownica dla [kodu użytkowników](przemyslenia.md#kod-użytkowników) |
 | **QBE** | ok. 70% szybkości LLVM | bardzo szybka | średni | mały backend bez zależności; nie ma Windowsa |
 | **LLVM IR bezpośrednio** | jak teraz | oszczędza tylko front rustc (ok. 0,5 s) | największy | w praktyce nic ponad Rusta |
 | **Zig** (kod Zig albo `zig cc`) | jak C | średnia | jak C | łatwa kompilacja pod inne systemy |
@@ -215,13 +215,28 @@ Tych dróg nie mierzono. Oceny pochodzą z opisów samych projektów.
 | **własny asembler** | w pomiarach wyżej zwykle od 0,7 do 1,9 czasu po rustc, najgorzej 4,7 | natychmiastowa | duży, osobno dla każdego procesora | **zrobione** jako `--native` dla macOS na Apple Silicon |
 | `bun build --compile` | jak Bun | szybka | zero | jeden plik do rozprowadzenia, ale to nadal Bun, a nie kod natywny |
 
+### WebAssembly
+
+`sowa build --target wasm` daje program dla przeglądarki, Node i Buna ([użycie](../compiler/README.md#webassembly)). Wygenerowany kod jest taki sam jak przy `sowa build`, tylko bez podziału pętli między wątki. W runtime wystarczyło kilkanaście poprawek, głównie tam, gdzie zakładał adresy 64-bitowe.
+
+[examples/bmd](../examples/bmd/) na 10 MB Markdowna (Apple Silicon, 2026-12-30, całe polecenie, mediana z 9), wyjście identyczne bajt w bajt:
+
+| | 10 MB | puste wejście |
+|---|---|---|
+| `sowa build`, pętle na wielu rdzeniach | 98 ms | 5 ms |
+| `sowa build`, jeden wątek (`SOWA_THREADS=1`) | 163 ms | 5 ms |
+| WebAssembly, Bun 1.4.3 | 282 ms | 19 ms |
+| WebAssembly, Node 22 | 344 ms | 31 ms |
+
+Po odjęciu startu WebAssembly jest 1,7–2 razy wolniejsze niż jeden wątek zwykłego programu. `app.wasm` ma 0,22 MB (hello) i 0,66 MB (bmd), a bmd po spakowaniu gzipem 0,21 MB.
+
 ## Propozycje do decyzji
 
 Poniższe zmiany dotyczą kompilatora, a nie języka:
 
 1. **`sowa test` bez `codegen-units=1`.** Zrobione. `build` też go już nie używa.
 2. **Cranelift w `sowa test`.** Nieaktualne: `sowa test` działa bez rustc. Powód jest w [przemyslenia.md](przemyslenia.md).
-3. **Pomiar WebAssembly.** Najmniejszy nakład, bo obecny kod w Ruście prawdopodobnie skompiluje się do `wasm32-wasip1` prawie bez zmian. Pomiar pokaże, ile kosztuje piaskownica.
+3. **Pomiar WebAssembly.** Zrobione, razem z `sowa build --target wasm`. Wynik jest [wyżej](#webassembly).
 4. **Backend C na później.** Mniej potrzebny, odkąd w pracy nie ma rustc. Zostaje jako droga do szybszego wydania (clang zamiast rustc).
 5. **Usunięcie `--bun`.** Backend jest przestarzały (Deprecated): nie dostaje nowych funkcji, a program, który ich używa, z `--bun` się nie kompiluje. Jego zaletą była szybka pętla testów. Teraz `sowa test` jest szybszy i nie potrzebuje Buna.
 
