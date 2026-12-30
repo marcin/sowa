@@ -1,0 +1,43 @@
+// Każda linia proof w tym pliku ma być błędem sowa check: typy nie pasują, tak samo jak nie pasowałyby w kodzie funkcji.
+type Line
+  unit: Money(α >= 0)
+  quantity: Int(α > 0)
+
+fn types(n: Int, s: String, xs: List<Int>, m: Map<String, Int>, line: Line) -> Int
+  desc Złe typy argumentów i działań.
+  proof at("abc", 0) == at("abc", 0)
+  proof sum([s]) == sum([s])
+  proof contains(m, "a") == contains(m, "a")
+  proof len(n) == len(n)
+  proof len(line) == len(line)
+  proof distinct(s) == distinct(s)
+  proof get(n, "a") == get(n, "a")
+  proof keys(xs) == keys(xs)
+  proof abs(s) == abs(s)
+  proof floor(s) == floor(s)
+  proof to_money(s, 2) == to_money(s, 2)
+  proof (s < n) == (s < n)
+  proof (line < line) == (line < line)
+  proof (true < false) == (true < false)
+  proof s * 2 == s * 2
+  proof xs - xs == xs - xs
+  proof s.map(x => x) == s.map(x => x)
+  proof (n && true) == (n && true)
+  proof (not n) == (not n)
+
+fn counts(n: Int, x: Money, m: Map<String, Int>, line: Line) -> Int
+  desc Zła liczba argumentów i złe pola.
+  proof len() == len()
+  proof len("a", 1) == len("a", 1)
+  proof get(m) == get(m)
+  proof round(x) == round(x)
+  proof counts(n, x, m) == n
+  proof Line(1, 2) == line
+  proof Line(unit: 1) == line
+  proof (line with price: 1) == line
+
+fn claims(n: Int) -> Int
+  desc Twierdzenie musi być Bool i widzi tylko parametry funkcji.
+  proof claims(n)
+  proof claims(k) == 1
+  proof unknown(n) == 1

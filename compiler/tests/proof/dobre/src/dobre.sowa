@@ -1,0 +1,135 @@
+// Każda linia proof w tym pliku jest prawdziwa i sowa check umie ją udowodnić.
+type Percent = Int(α >= 0 && α <= 100)
+type Cents = Money(round(α, 2) == α && α >= 0)
+type Day = Int(α >= 1 && α <= 31)
+type Status = Draft | Sent | Paid(day: Day)
+type Line
+  unit: Money(α >= 0)
+  quantity: Int(α > 0)
+type Totals = Sum(net: Money, vat: Money, gross: Money)
+
+fn apply_discount(price: Money(α >= 0), pct: Percent) -> Money(α <= price)
+  desc Cena po rabacie w procentach.
+  proof apply_discount(price, pct) <= price
+  proof apply_discount(price, pct) >= 0
+  proof apply_discount(price, 0) == price
+  proof apply_discount(price, 100) == 0
+
+fn discounted(price: Cents, pct: Percent) -> Money
+  desc Rabat zaokrąglony do grosza, liczony od pełnych groszy.
+  proof discounted(price, pct) >= 0
+  proof discounted(price, pct) <= price
+  proof round(discounted(price, pct), 2) == discounted(price, pct)
+
+fn line_net(line: Line, discount: Percent) -> Money
+  desc Wartość linii.
+  proof line_net(line, discount) >= 0
+  proof line_net(line, discount) <= line_net(line, 0)
+  proof line_net(line, 0) == round(line.unit * line.quantity, 2)
+
+fn total(lines: List<Line>, discount: Percent) -> Money
+  desc Suma linii.
+  proof total(lines, discount) >= 0
+  proof total([], discount) == 0
+  proof total(lines, 0) == sum(lines.map(l => line_net(l, 0)))
+
+fn totals(net: Cents, vat: Cents) -> Totals
+  desc Brutto to netto i VAT.
+  proof totals(net, vat).gross == totals(net, vat).net + totals(net, vat).vat
+  proof totals(net, vat).gross >= net
+
+fn half(price: Money) -> Money
+  desc Połowa kwoty.
+  proof half(7) == 3.5
+  proof half(price) * 2 <= price || price < 0
+
+fn digit(n: Int(α >= 0 && α <= 999999999)) -> Int
+  desc Ostatnia cyfra.
+  proof digit(n) >= 0 && digit(n) <= 9
+  proof n / 1000000 < 1000
+  proof n / 1000 % 1000 >= 0 && n / 1000 % 1000 <= 999
+  proof n / 10 * 10 + digit(n) == n
+
+fn whole(value: Money(α >= 0 && α <= 999999999)) -> Int
+  desc Pełne złote.
+  proof whole(value) <= 999999999
+  proof whole(value) >= 0
+
+fn clamp(x: Int, lo: Int, hi: Int(α >= lo)) -> Int
+  desc Przycina do przedziału.
+  proof clamp(x, lo, hi) >= lo
+  proof clamp(x, lo, hi) <= hi
+  proof clamp(clamp(x, lo, hi), lo, hi) == clamp(x, lo, hi)
+  proof clamp(hi: 9, x: 5, lo: 1) == 5
+
+fn square(x: Int) -> Int
+  desc Kwadrat.
+  proof square(x) >= x
+  proof square(x) == square(0 - x)
+
+fn status_name(s: Status) -> String
+  desc Nazwa stanu.
+  proof status_name(s) != ""
+  proof starts_with(status_name(Paid(day: 3)), "zapłacona")
+
+fn code(s: Status) -> Int(α >= 1 && α <= 3)
+  desc Numer stanu.
+  proof code(s) != 0
+  proof code(Draft) == 1
+  proof status(code(s)) != Draft || s == Draft
+
+fn status(n: Int) -> Status
+  desc Stan o numerze; dzień nie jest zapisany w numerze.
+  proof code(status(1)) == 1 && code(status(2)) == 2
+
+fn is_sent(s: Status) -> Bool
+  desc Czy wysłane. Prawą stronę || i && dowód czyta tylko wtedy, gdy program by do niej doszedł.
+  proof 1 < 2 || is_sent(s)
+  proof not (1 > 2 && is_sent(s))
+
+fn is_money(x: Int | Money) -> Bool
+  desc Każda liczba całkowita jest też kwotą.
+  proof is_money(x)
+
+fn mean(xs: List<Money(α >= 0)>) -> Money
+  desc Literał obok kwoty jest kwotą, także gdy lista jest pusta.
+  proof mean(xs) > 0
+  proof mean([]) == 0.5
+
+fn first(xs: List<Int>) -> Int
+  desc Pierwszy element albo 0.
+  proof first([]) == 0
+  proof first([4, 5]) == 4
+  proof xs == [] || first(xs) == at(xs, 0)
+
+fn picked(xs: List<Percent>, x: Percent) -> List<Percent>
+  desc Lista z dopisanym elementem.
+  proof sum(picked(xs, x)) >= 0
+  proof len(group_by(xs, p => p % 3)) >= 0
+
+fn count_of(m: Map<String, Percent>, name: String) -> Int
+  desc Wartość ze słownika albo 0.
+  proof count_of(m, name) >= 0
+  proof count_of(put(m, name, 5), "a") <= 100
+
+fn more(line: Line, n: Int(α > 0)) -> Line
+  desc Linia z inną liczbą sztuk.
+  proof more(line, n).unit == line.unit
+  proof more(line, n).quantity == n
+
+fn below(xs: List<Int>, n: Int) -> List<Int(α < n)>
+  desc Elementy poniżej progu.
+  proof below(xs, n) is List<Int(α < n)>
+  proof len(below(xs, n)) <= len(xs)
+
+fn all_below(xs: List<Int>, n: Int) -> Bool
+  desc Zmienna w warunku typu znaczy to, co jej wartość.
+  proof all_below(xs, n) == (xs is List<Int(α < n)>)
+  proof all_below(below(xs, n), n)
+
+fn doubled(xs: List<Int>) -> List<Int>
+  desc Dowód zna długość listy po map, filter, reverse, sort_by i distinct.
+  proof len(doubled(xs)) == len(xs)
+  proof len(distinct(xs)) <= len(xs)
+  proof len(sort_by(xs, x => 0 - x)) == len(xs.reverse())
+  proof len(doubled(xs.filter(x => x > 0))) <= len(xs)

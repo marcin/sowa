@@ -1,4 +1,4 @@
-// Lista testów projektu, wspólna dla vm.rs i obu generatorów kodu: przykłady i property z src/, impl/
+// Lista testów projektu, wspólna dla vm.rs i obu generatorów kodu: przykłady, property i proof z src/, impl/
 // i tests/, bloki `test` z tests/, warunki wyniku funkcji z src/ i bloki sowa z docs/.
 
 use crate::ast::*;
@@ -7,7 +7,7 @@ use crate::env::Env;
 use crate::project::Project;
 
 pub struct Case<'a> {
-    // example, property, test, result (warunek wyniku) albo doc.
+    // example, property, proof, test, result (warunek wyniku) albo doc.
     pub kind: &'static str,
     // Funkcja, pod którą stoi test albo której wynik sprawdza; pusta dla bloków `test` i bloków sowa.
     pub fname: String,
@@ -16,13 +16,13 @@ pub struct Case<'a> {
     pub src: String,
     // Zostają w pamięci do końca, bo analiza przeniesień pamięta adresy wyrażeń. Puste dla result.
     pub stmts: &'static [Stmt],
-    // Parametry dla losowych danych, w property bez uprawnień.
+    // Parametry dla losowych danych, w property i proof bez uprawnień.
     pub params: Vec<&'a Param>,
 }
 
 impl Case<'_> {
     pub fn random(&self) -> bool {
-        matches!(self.kind, "property" | "result")
+        matches!(self.kind, "property" | "proof" | "result")
     }
 }
 
@@ -107,7 +107,7 @@ fn of_fn<'a>(name: &str, d: &'a FnDecl, f: &SourceFile, out: &mut Vec<Case<'a>>)
     }
     for pr in &d.properties {
         out.push(Case {
-            kind: "property",
+            kind: pr.kind(),
             fname: name.into(),
             file: f.path.clone(),
             line: pr.line,
@@ -132,8 +132,18 @@ pub struct Text {
 
 impl Text {
     pub fn same(&self, o: &Text) -> bool {
-        self.owner == o.owner && self.kind == o.kind && self.text == o.text
+        self.kind == o.kind && self.covers(o)
     }
+
+    // Czy ten test sprawdza wszystko to, co `o`.
+    pub fn covers(&self, o: &Text) -> bool {
+        self.owner == o.owner && covers(self.kind, o.kind) && self.text == o.text
+    }
+}
+
+// proof obejmuje wszystkie dane, więc zastępuje property o tej samej treści, ale nie odwrotnie.
+pub fn covers(kind: &str, old: &str) -> bool {
+    kind == old || kind == "proof" && old == "property"
 }
 
 fn body<'l>(lines: &'l [String], line: usize, n: usize) -> impl Iterator<Item = &'l str> {
@@ -165,7 +175,7 @@ pub fn texts(f: &SourceFile, lines: &[String]) -> Vec<Text> {
         }
         for x in &d.properties {
             let shown = x.expr.to_string();
-            out.push(Text { owner: owner.clone(), kind: "property", text: shown.clone(), shown, line: x.line });
+            out.push(Text { owner: owner.clone(), kind: x.kind(), text: shown.clone(), shown, line: x.line });
         }
     }
     for t in &f.tests {

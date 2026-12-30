@@ -7,6 +7,7 @@
 // tego zapisuje jeden plik JavaScript, który uruchamia Bun. Backend Bun jest przestarzały
 // (Deprecated) i nie dostaje nowych funkcji.
 
+mod algebra;
 mod ask;
 mod ast;
 mod cases;
@@ -24,6 +25,8 @@ mod mutate;
 mod parser;
 mod project;
 mod prove;
+#[cfg(test)]
+mod prove_random;
 mod review;
 mod rtlib;
 mod runtime;
@@ -42,12 +45,12 @@ use std::process::{Command, ExitCode};
 const USAGE: &str = "użycie: sowa <polecenie> [KATALOG]
 
 polecenia:
-  check                 sprawdza projekt: typy, sygnatury, uprawnienia, dokumentację
+  check                 sprawdza projekt: typy, sygnatury, uprawnienia, dokumentację i dowody (proof)
   build                 sprawdza i kompiluje program do .sowa/app_rs (z --bun: .sowa/app.js)
   run [--fake ZASÓB] [KATALOG] [-- ARGUMENTY]
                         sprawdza i uruchamia program; --fake podmienia zasób na ten z [resources.test],
                         a wszystko po -- dostaje program (terminal.args())
-  test                  uruchamia przykłady i property, testy z tests/ i bloki sowa z docs/, a warunki
+  test                  uruchamia przykłady, property i proof, testy z tests/ i bloki sowa z docs/, a warunki
                         wyniku sprawdza na losowych danych
   test --cases N        sprawdza każdy warunek wyniku na N losowych danych zamiast 10, a property na N, gdy N
                         jest większe od 100; na stałe ustawia to [test] cases = N w sowa.toml
@@ -251,6 +254,32 @@ fn print_diags(kind: &str, ds: &[Diag]) {
     }
 }
 
+// Kończy `sowa check` błędami dla linii `proof` bez dowodu, w miarę możliwości z danymi, dla których
+// twierdzenie nie zachodzi. Na losowych danych kod może liczyć się bez końca, więc szukanie trwa najwyżej
+// 2 sekundy.
+fn refuse(proj: &project::Project, env: &env::Env, bad: Vec<(cases::Case, String)>) -> ! {
+    let (claims, why): (Vec<_>, Vec<_>) = bad.into_iter().unzip();
+    let found = std::sync::Mutex::new(vec![None; claims.len()]);
+    std::thread::scope(|s| {
+        let (done, wait) = std::sync::mpsc::channel();
+        let (claims, found) = (&claims, &found);
+        s.spawn(move || {
+            vm::refute(env, claims, found);
+            let _ = done.send(());
+        });
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+        let found = found.lock().unwrap();
+        let text = |i: usize| match &found[i] {
+            Some(x) => format!("proof nie zachodzi{}", x),
+            None => why[i].clone(),
+        };
+        let errors: Vec<Diag> = claims.iter().enumerate().map(|(i, c)| Diag::new(&c.file, c.line, text(i))).collect();
+        print_diags("błąd", &errors);
+        eprintln!("{}: {}", proj.name, plural(errors.len(), "błąd", "błędy", "błędów"));
+        std::process::exit(1)
+    })
+}
+
 #[derive(Default)]
 struct Opts {
     base: Option<String>,
@@ -334,6 +363,12 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     if !errors.is_empty() {
         eprintln!("{}: {}", proj.name, plural(errors.len(), "błąd", "błędy", "błędów"));
         return Ok(ExitCode::FAILURE);
+    }
+    if cmd == "check" {
+        let bad = prove::unproved(&proj, &env);
+        if !bad.is_empty() {
+            refuse(&proj, &env, bad);
+        }
     }
     if cmd == "check" && o.ci {
         let msg = ci::verify(&proj, o.approved_at.as_deref())?;

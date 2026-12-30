@@ -1,0 +1,199 @@
+// Każda linia proof w tym pliku ma być błędem sowa check: twierdzenie jest fałszywe albo psuje się dla jakichś danych.
+type Percent = Int(α >= 0 && α <= 100)
+type Status = Draft | Sent | Paid(day: Int(α >= 1 && α <= 31))
+type Line
+  unit: Money(α >= 0)
+  quantity: Int(α > 0)
+// Żadna liczba nie pasuje do pola, więc jest tylko Fine.
+type Odd = Never(x: Int(α > 0 && α < 0)) | Fine
+type Nothing = Int(α > 0 && α < 0)
+type Range
+  size: Int
+
+fn rounded(price: Money(α >= 0), pct: Percent) -> Money
+  desc Rabat zaokrąglony do grosza.
+  proof rounded(price, pct) >= 0
+  proof rounded(price, pct) < price
+
+fn half(price: Money) -> Money
+  desc Połowa kwoty.
+  proof half(price) + half(price) == price
+  proof half(7) == 3
+
+fn third(x: Money) -> Money
+  desc Trzecia część kwoty.
+  proof third(1) * 3 == 1
+  proof third(x) * 3 <= x
+
+fn split(n: Int, parts: Int) -> Int
+  desc Równe części.
+  proof split(n, parts) * parts <= n
+  proof split(n, 3) * 3 == n
+  proof split(7, 2) == 3.5
+
+fn rest(x: Int, n: Int(α != 0)) -> Int
+  desc Reszta z dzielenia.
+  proof rest(x, 2) >= 0
+  proof rest(x, n) < n
+
+fn line_net(line: Line, discount: Percent) -> Money
+  desc Wartość linii.
+  proof line_net(line, 0) == line.unit * line.quantity
+  proof line_net(line, discount) < line_net(line, 0)
+
+fn square(x: Money) -> Money
+  desc Kwadrat kwoty.
+  proof square(x) >= x
+  proof square(x) == x * x + 0.01
+
+fn huge(x: Int, y: Int) -> Int
+  desc Wielkie liczby.
+  proof huge(x, y) >= x
+  proof x * 9007199254740991 * 9007199254740991 * y * 9007199254740991 * 9007199254740991 == 0
+
+fn is_sent(s: Status) -> Bool
+  desc Czy wysłane.
+  proof 1 > 2 && is_sent(s)
+  proof not (1 < 2 || is_sent(s))
+  proof is_sent(s) || is_sent(Paid(day: 32))
+
+fn is_fine(o: Odd) -> Bool
+  desc Wariant, którego nie ma, niczego nie dowodzi.
+  proof not is_fine(o)
+  proof 1 > 2
+
+fn first(xs: List<Nothing>) -> Int
+  desc Lista, która może być tylko pusta.
+  proof first(xs) == 1
+  proof len(xs.map(x => x)) > 0
+  proof xs.filter(x => x > 0) != []
+  proof len(group_by(xs, x => x)) == 1
+
+fn is_money(x: Int | Money) -> Bool
+  desc Liczba całkowita też pasuje do Money.
+  proof not is_money(x)
+
+fn total(xs: List<Money(α >= 0)>, n: Int(α == 1), m: Int(α == 2)) -> Money | Int
+  desc Suma pustej listy to 0 typu Int, więc (0 + 1) / 2 to 0.
+  proof total(xs, n, m) > 0
+
+fn halves(xs: List<Int>) -> List<Int>
+  desc Ten sam zapis 1 / 2 raz jest liczbą całkowitą, a raz kwotą.
+  proof halves(xs) == half_prices(xs)
+
+fn half_prices(xs: List<Int>) -> List<Money>
+  desc Połowa kwoty dla każdego elementu.
+
+fn pick(xs: List<Int>, i: Int) -> Int
+  desc Element na pozycji.
+  proof pick(xs, i) == pick(xs, i)
+  proof len(group_by(xs, x => 10 / x)) >= 0
+  proof xs.map(x => x + 1) == xs
+  proof len(xs.filter(x => x != 0)) == len(xs)
+  proof len(distinct(xs)) == len(xs)
+  proof len(group_by(xs, x => 1)) == len(xs)
+
+fn others(xs: List<Int>) -> Int
+  desc Dwa różne elementy tej samej listy to różne liczby.
+  proof others(xs) >= 0
+
+fn above(xs: List<Int(α >= 0)>, x: Int) -> Int
+  desc Wymaga listy liczb nieujemnych.
+  proof xs.map(y => above(xs.map(z => z - 1), y)) == xs.map(y => above(xs, y))
+
+fn below(a: Money, b: Money(α > a)) -> Money
+  desc Obcięcie do 20 miejsc może zrównać dwie różne kwoty.
+  proof below(a, b) < b / 3
+  proof b / 3 > below(a, b)
+  proof abs(a) == a
+
+fn minus(a: Int, b: Int) -> Int
+  desc Argumenty z nazwami w innej kolejności.
+  proof minus(b: 1, a: 3) == minus(1, 3)
+
+fn types(n: Int, s: String, xs: List<Int>, m: Map<String, Int>, line: Line) -> Int
+  desc Złe typy, które program odrzuca dopiero w czasie działania.
+  proof lower(n) == lower(n)
+  proof starts_with(n, "a") == starts_with(n, "a")
+  proof n + NoValue == n + NoValue
+  proof -NoValue == -NoValue
+  proof sum(xs + [s]) == sum(xs + [s])
+  proof join([1, 2], ",") == join([1, 2], ",")
+  proof contains(n, 1) == contains(n, 1)
+  proof sort_by(xs, x => line) == sort_by(xs, x => line)
+  proof parse_int(n) == parse_int(n)
+  proof pad_left(n, 3, "0") == pad_left(n, 3, "0")
+  proof xs.filter(x => x) == xs.filter(x => x)
+  proof s.unit == s.unit
+  proof xs.map() == xs.map()
+  proof xs.reverse(1) == xs.reverse(1)
+
+fn more(line: Line, n: Int) -> Line
+  desc Linia z inną liczbą sztuk.
+  proof more(line, n).unit == line.unit
+  proof more(line, 0).quantity == 0
+  proof line.price == line.price
+  proof Line(unit: 1, unit: 2, quantity: 3).unit == 2
+  proof (line with unit: 5, unit: 6).unit == 6
+
+fn label(n: Int) -> String
+  desc Funkcja tekstowa na liczbie przerywa program.
+  proof trim(n) == trim(n)
+  proof label(n) == "1"
+  proof len(label(n)) == 1
+
+fn never(x: Nothing) -> Int
+  desc Takich danych nie ma, więc proof niczego nie sprawdza.
+  proof never(x) == 1
+
+fn tiny(x: Money) -> Money
+  desc Program obcina literał kwoty do 20 miejsc, a za dużego nie umie zapisać.
+  proof tiny(x) + 0.000000000000000000001 > x
+  proof x - 99999999999999999999999999.5 < x
+
+fn negated(xs: List<Int(α > 0)>) -> Int
+  desc Lambda ze zmiennej to dalej ta sama lambda.
+  proof negated(xs) >= 0
+
+fn inverses(xs: List<Int>) -> Int
+  desc Lambda ze zmiennej może podzielić przez zero.
+  proof inverses(xs) == 0
+
+fn same_name(xss: List<List<Int>>) -> Bool
+  desc Zmienna y i parametr lambdy y to różne wartości.
+  proof same_name(xss)
+
+fn blocks(xss: List<List<Int>>) -> Bool
+  desc Lambdy różnią się tylko tym, co zwraca blok.
+  proof blocks(xss)
+
+fn as_float(v: Float | NoValue, n: Int) -> Bool
+  desc Po as Float or liczba całkowita staje się liczbą Float.
+  proof as_float(v, n)
+
+fn as_money(x: Int | Money) -> Bool
+  desc Wzorzec Money przyjmuje liczbę całkowitą i zostawia ją całkowitą.
+  proof not as_money(x)
+
+fn all_below(xs: List<Int>, n: Int) -> Bool
+  desc Ten sam zapis warunku z inną wartością n to inny warunek.
+  proof all_below(xs, 0) == all_below(xs, 10)
+
+fn read_twice(text: String) -> Int
+  desc Drugi odczyt ma ostrzejszy warunek i może przerwać program.
+  proof read_twice(text) == 1
+
+fn no_return(x: Int | NoValue) -> Int
+  desc Blok po or bez return przerywa program.
+  proof no_return(x) == 1
+
+fn reverse(xs: List<Int>) -> List<Int>
+  desc Własna funkcja nazwana tak jak wbudowana metoda.
+  proof reverse(xs) == xs.reverse()
+
+fn only(xs: List<Money(α > 0)> | List<Int>) -> Money
+  desc Do tej listy pasują dwa typy i każdy mówi o elementach co innego.
+
+fn only_one(x: Int(α < 0)) -> Money
+  desc Lista [x] ma tylko liczby całkowite.
+  proof only_one(x) == x

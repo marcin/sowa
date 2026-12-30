@@ -14,7 +14,7 @@ Trzecia: czas człowieka. Zatwierdzanie specyfikacji przed kodem zmusza do czyta
 
 | Co | Dlaczego człowiek | Gdzie |
 |---|---|---|
-| specyfikacja: typy, warunki, sygnatury z uprawnieniami, `example`, `property` | kompilator sprawdzi, że kod jej się trzyma, ale nie wie, czy to dobra specyfikacja | `src/` |
+| specyfikacja: typy, warunki, sygnatury z uprawnieniami, `example`, `property`, `proof` | kompilator sprawdzi, że kod jej się trzyma, ale nie wie, czy to dobra specyfikacja | `src/` |
 | zmiana albo usunięcie testu | agent mógłby dopasować test do kodu; nowy test zgody nie wymaga | `tests/` |
 | dokumentacja i decyzje | tekstu nie da się sprawdzić | `docs/` |
 | opis funkcji, której sygnatura się zmieniła | tekst mógł się zdezaktualizować | `docs.lock` |
@@ -85,6 +85,8 @@ Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie,
 - solver nie wie, np. przy arytmetyce nieliniowej: zmiana trafia do osłabień z dopiskiem „nie udało się porównać”.
 
 Kierunek zależy od miejsca. Luźniejszy warunek w definicji typu albo w wyniku to osłabienie, bo reszta programu na nim polega. Luźniejszy warunek na parametrze to rozszerzenie: funkcja przyjmuje więcej danych, co widać, ale nic nie psuje. Ostrzejszy warunek na parametrze wyłapie kompilator u każdego wywołującego.
+
+Osłabieniem jest też zamiana `proof` na `property`: twierdzenie zostaje to samo, ale zamiast dowodu jest tylko 100 losowych przypadków. Zamiana w drugą stronę to zwykła zmiana.
 
 ## `sowa ask`: pytania o luki
 

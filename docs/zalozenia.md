@@ -68,7 +68,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 
 Przy wyniku z błędami warunek dotyczy tylko wariantu, przy którym stoi. Nie ma osobnego słowa `ensures`: warunek wyniku zapisuje się tak samo jak warunek parametru.
 
-Kompilator próbuje udowodnić warunek wyniku przy każdym `return`. Jeśli nie umie, np. przy `total - total * pct / 100`, wstawia sprawdzenie w runtime. `sowa review` pokazuje, które warunki są udowodnione, a które tylko sprawdzane. Niespełniony warunek wyniku to błąd programu, a nie wariant w typie wyniku, bo oznacza błąd w kodzie, a nie w danych.
+Kompilator próbuje udowodnić warunek wyniku przy każdym `return`. Jeśli nie umie, np. gdy wynik liczy pętla, wstawia sprawdzenie w runtime. `sowa review` pokazuje, które warunki są udowodnione, a które tylko sprawdzane. Niespełniony warunek wyniku to błąd programu, a nie wariant w typie wyniku, bo oznacza błąd w kodzie, a nie w danych.
 
 `sowa test` wywołuje też każdą funkcję ze `src/`, która ma warunek w wyniku i nie ma uprawnień, na 10 zestawach parametrów. Trzy pierwsze są skrajne: najmniejsze wartości (0, pusta lista, dolna granica z typu), ujemne i największe. Pozostałe są losowe. Nie trzeba do tego pisać żadnego testu. Tak wychodzi na jaw również zbyt szeroki typ parametru. Z `total: Money` warunek `α <= total` byłby fałszywy, bo rabat od kwoty ujemnej ją zwiększa:
 
@@ -88,7 +88,7 @@ Inną liczbę zestawów podaje się w poleceniu, np. `sowa test --cases 100`, al
 cases = 50   # zestawów parametrów na każdy warunek wyniku, domyślnie 10
 ```
 
-`property` zawsze dostaje co najmniej 100 zestawów, bo ktoś ją napisał po to, żeby ją sprawdzać. Mniejsze `cases` jej nie osłabia, a większe zwiększa też jej liczbę. Dane są przy każdym uruchomieniu te same, więc ponowne `sowa test` nie znajdzie nic nowego. Żeby szukać dalej, trzeba zwiększyć liczbę.
+`property` i `proof` zawsze dostają co najmniej 100 zestawów, bo ktoś je napisał po to, żeby je sprawdzać. Mniejsze `cases` ich nie osłabia, a większe zwiększa też ich liczbę. Dane są przy każdym uruchomieniu te same, więc ponowne `sowa test` nie znajdzie nic nowego. Żeby szukać dalej, trzeba zwiększyć liczbę.
 
 ### Warianty
 
@@ -560,8 +560,8 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 
 Reguły:
 
-- **W przykładzie nazwa uprawnienia to zasób testowy.** `db` w przykładzie to baza z `[resources.test]`. W `property` tak samo: dane generuje się tylko dla zwykłych parametrów.
-- **Każdy przykład dostaje świeże zasoby.** Pusta baza i zegar ustawiony na `now`, także dla każdego przypadku w `property`. Przykłady nie zależą od siebie ani od kolejności, więc `FV/2026/0001` jest zawsze pierwszym numerem.
+- **W przykładzie nazwa uprawnienia to zasób testowy.** `db` w przykładzie to baza z `[resources.test]`. W `property` i `proof` tak samo: dane generuje się tylko dla zwykłych parametrów.
+- **Każdy przykład dostaje świeże zasoby.** Pusta baza i zegar ustawiony na `now`, także dla każdego przypadku w `property` i `proof`. Przykłady nie zależą od siebie ani od kolejności, więc `FV/2026/0001` jest zawsze pierwszym numerem.
 - **Przykład może mieć kilka linii.** Samo słowo `example`, a pod nim blok z wcięciem, jak przy `desc`. Linia, która nie jest przypisaniem, jest sprawdzeniem, a test przechodzi, gdy wszystkie są prawdziwe. `try` przy błędzie kończy test porażką i pokazuje ten błąd. Tak samo działa blok `sowa` w `.md`. Limit długości to `example_lines`.
 - **Atrapa zewnętrznego serwera to czysta funkcja.** `fake = "ksef_fake"` wskazuje funkcję z `src/` bez uprawnień: `fn ksef_fake(req: HttpRequest) -> HttpResponse`. Jest czysta, więc to samo zapytanie daje zawsze tę samą odpowiedź.
 - **Atrapa to specyfikacja, a nie kod.** Zapisuje założenia o cudzym serwerze, a testy przechodzą tylko wobec tych założeń. Atrapa, która wszystko przyjmuje, ułatwiłaby agentowi testy, więc `sowa check` wymaga, żeby plik z jej ciałem w `impl/` był w CODEOWNERS i nie był zwinięty w PR.
@@ -615,7 +615,7 @@ fn read_nip(input: String) -> Nip | InvalidNip
 
 - Sygnatura w `impl/` musi być identyczna jak w `src/`, razem z uprawnieniami. Zmiana sygnatury wymaga więc zmiany w `src/`, a ta zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko `src/`. Funkcja pomocnicza dostaje uprawnienie tylko od funkcji z `src/`, która je ma.
-- `example` i `property` w `src/` to specyfikacja, a w `impl/` własne testy agenta. Gdy testów jest dużo, trafiają do [`tests/`](#testy-w-tests).
+- `example`, `property` i `proof` w `src/` to specyfikacja, a w `impl/` własne testy agenta. Gdy testów jest dużo, trafiają do [`tests/`](#testy-w-tests).
 - Wywołania bibliotek spoza Sowy mogą stać tylko w `src/`.
 - `impl/` nie ma właściciela w CODEOWNERS i jest zwinięty w PR (`impl/** linguist-generated=true` w `.gitattributes`). `sowa check` sprawdza, czy CODEOWNERS obejmuje `src/`, `docs/`, `sowa.toml` i `docs.lock`.
 
@@ -623,7 +623,7 @@ Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do 
 
 ### Testy w `tests/`
 
-W `src/` stoją 1–3 przykłady na funkcję, te, które pomagają ją zrozumieć. Reszta testów leży w `tests/`, w plikach o tych samych ścieżkach co w `src/`. Zapis jest ten sam: linia `fn`, a pod nią `example` i `property`, bez ciała:
+W `src/` stoją 1–3 przykłady na funkcję, te, które pomagają ją zrozumieć. Reszta testów leży w `tests/`, w plikach o tych samych ścieżkach co w `src/`. Zapis jest ten sam: linia `fn`, a pod nią `example`, `property` i `proof`, bez ciała:
 
 ```
 // tests/sales/discounts.sowa
@@ -679,7 +679,7 @@ test Brak pliku to komunikat na stderr i kod 2
 - `input` to tekst na wejściu, a `args` to argumenty. Oba podaje się z nazwą i oba można pominąć: wtedy są puste.
 - Wynik to `ProgramResult` z polami `output: String` (stdout), `errors: String` (stderr) i `code: Int` (kod wyjścia).
 - `main` dostaje zasoby z `[resources.test]`, te same co reszta testu. Można więc najpierw zapisać plik przez `files.write`, potem uruchomić program, a na końcu sprawdzić bazę. Drugie `run_main` w tym samym teście widzi dane z pierwszego.
-- Działa w `example`, `test` i w bloku `sowa` w `.md`. W kodzie programu i w `property` to błąd kompilacji. Funkcja w programie nie może nazywać się `run_main`.
+- Działa w `example`, `test` i w bloku `sowa` w `.md`. W kodzie programu, w `property` i w `proof` to błąd kompilacji. Funkcja w programie nie może nazywać się `run_main`.
 - `main` z zasobem `Server` działa bez końca, więc `run_main` go nie uruchomi. Taki program testuje się przez funkcję, która zamienia żądanie na odpowiedź, np. `handle(...)`.
 
 ### Katalogi w `src/`
@@ -783,8 +783,8 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 | Kategoria | Co | Dlaczego tak wysoko |
 |---|---|---|
 | uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]`; nowa albo zmieniona biblioteka w `[libraries]` | kod może zrobić coś, czego wcześniej nie mógł |
-| osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku | gwarancje, na których polega reszta programu, są słabsze |
-| usunięty test | usunięty albo zmieniony `example`, `property`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]` albo atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
+| osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku; `proof` zamieniony na `property` | gwarancje, na których polega reszta programu, są słabsze |
+| usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]` albo atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
 | rozszerzenie | luźniejszy warunek na parametrze | funkcja przyjmuje więcej danych; to widać, ale niczego nie psuje |
 | zwykłe | reszta: nowy przykład, nowe testy w `tests/` (jedna linia na funkcję), nowa czysta funkcja, zmiana `desc` | |
 
@@ -848,7 +848,7 @@ fn numbers(texts: List<String>) -> List<Int> | NotANumber
   return out
 ```
 
-### Dokumentacja: `desc`, `doc`, `why`, `example`, `property`
+### Dokumentacja: `desc`, `doc`, `why`, `example`, `property`, `proof`
 
 Dokumentacja i założenia są częścią języka, a nie komentarzami. Kompilator je zna i sprawdza.
 
@@ -856,8 +856,8 @@ Każde założenie powinno trafić na najwyższy poziom, na jaki się da:
 
 | Poziom | Przykład | Zapis |
 |---|---|---|
-| sprawdzane | „rabat jest od 0 do 100”, „rabat nie zwiększa kwoty”, „nie łączy się z siecią” | typ z warunkiem, warunek wyniku, uprawnienia w parametrach |
-| testowane | „rabat 20% od 100 daje 80”, „rabat 0 nie zmienia kwoty” | `example`, `property` |
+| sprawdzane | „rabat jest od 0 do 100”, „rabat nie zwiększa kwoty”, „rabat 0 nie zmienia kwoty”, „nie łączy się z siecią” | typ z warunkiem, warunek wyniku, `proof`, uprawnienia w parametrach |
+| testowane | „rabat 20% od 100 daje 80”, „strona faktury zawiera jej numer” | `example`, `property` |
 | opisowe | co robi funkcja, instrukcja dla użytkownika, dlaczego tak | `desc`, `doc`, `why` |
 
 Każde słowo ma jedną formę, więc po samym słowie widać, czy to tekst, czy odnośnik:
@@ -868,16 +868,17 @@ Każde słowo ma jedną formę, więc po samym słowie widać, czy to tekst, czy
 | `doc` | dokumentacja dla użytkownika | ścieżka do pliku `.md`, opcjonalnie z `#sekcją` |
 | `why` | dlaczego tak: założenie, wymóg biznesowy albo decyzja | ścieżka do pliku `.md`, opcjonalnie z `#sekcją` |
 | `example` | przykład, który uruchamia się jako test i pojawia się w dokumentacji | wyrażenie |
-| `property` | warunek, który ma być prawdziwy dla dowolnych danych (zob. niżej) | wyrażenie z nazwami parametrów |
+| `property` | warunek, który ma być prawdziwy dla dowolnych danych; sprawdzany na losowych (zob. niżej) | wyrażenie z nazwami parametrów |
+| `proof` | to samo, ale kompilator musi znaleźć [dowód](#dowody-proof) | wyrażenie z nazwami parametrów |
 
 Test, który nie należy do jednej funkcji, zapisuje się słowem `test` w katalogu [`tests/`](#testy-w-tests).
 
-Linie stoją pod sygnaturą w stałej kolejności: `desc`, `doc`, `why`, `example`, `property`. Każdą z nich można powtórzyć, np. dwie linie `why`, gdy funkcja wynika z dwóch decyzji. `desc`, `doc` i `why` działają też pod definicją typu.
+Linie stoją pod sygnaturą w stałej kolejności: `desc`, `doc`, `why`, `example`, `property`, `proof`. Każdą z nich można powtórzyć, np. dwie linie `why`, gdy funkcja wynika z dwóch decyzji. `desc`, `doc` i `why` działają też pod definicją typu.
 
 Funkcja ma trzy grupy oddzielone pustą linią, żeby się nie zlewały. Kolejności i odstępów pilnuje formatter:
 
 1. opis: `desc`, `doc`, `why`,
-2. przykłady: `example`, `property`,
+2. przykłady: `example`, `property`, `proof`,
 3. kod (w `impl/`).
 
 Przykłady są osobno, bo to kod, a nie tekst. Czyta się je inaczej niż opis, a przy kilku przykładach opis ginąłby w grupie.
@@ -899,7 +900,7 @@ fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
   why decyzje/rabat-od-brutto.md
 
   example apply_discount(100, 20) == 80
-  property apply_discount(total, 0) == total
+  proof apply_discount(total, 0) == total
 
   return total - total * pct / 100
 ```
@@ -939,6 +940,45 @@ Reguły:
 - **Ścieżki liczą się od katalogu z dokumentacją** podanego w `sowa.toml` (`docs = "docs"`), więc nie powtarzamy `docs/` w każdej linii. Obowiązuje najbliższy `sowa.toml` w górę drzewa katalogów.
 - **Sekcja** (`#nagłówek`) ma nazwę w stylu GitHuba: małe litery, spacje jako `-`, polskie litery zostają, np. `#płatność`.
 
+#### Dowody: `proof`
+
+`proof` zapisuje się tak samo jak `property`, ale `sowa check` nie losuje danych, tylko szuka dowodu, że warunek zachodzi zawsze. Brak dowodu to błąd. `sowa build` i `sowa run` dowodów nie szukają, tak samo jak nie uruchamiają przykładów.
+
+```
+example apply_discount(200, 25) == 150     // ten jeden przypadek
+property apply_discount(price, 0) == price // 100 losowych przypadków
+proof apply_discount(price, 0) == price    // wszystkie dane
+```
+
+W `proof` stoi samo twierdzenie. Dowodu nikt nie pisze ani nie czyta, szuka go kompilator. Gdy twierdzenie jest fałszywe, `sowa check` pokazuje dane, dla których nie zachodzi:
+
+```
+błąd: src/invoice.sowa:39: proof nie zachodzi
+    line = Line(name: "a", quantity: 1, unit_net: 0.005, vat: Vat23)
+    discount = 36
+    line_net(line, 0) == line.unit_net * line.quantity
+        lewa strona:  0.01
+        prawa strona: 0.005
+```
+
+Gdy nie znajdzie ani dowodu, ani takich danych, mówi, czego nie umie. Wtedy zmienia się kod, zawęża typ parametru albo zostawia `property`:
+
+```
+błąd: src/invoice.sowa:50: nie umiem udowodnić, że zawsze totals(lines, discount).net <= totals(lines, 0).net;
+      o wyniku totals wiadomo tylko to, co mówi jego typ, bo funkcja ma pętlę
+    popraw kod, zawęź typ parametru albo zamień proof na property
+```
+
+- **Co mówi dowód.** Warunek zachodzi dla wszystkich wartości z typów parametrów, a po drodze nic się nie psuje: żadnego dzielenia przez zero, pozycji poza listą ani wartości, która nie pasuje do typu. Linia `proof` przechodzi to samo sprawdzenie typów co ciało funkcji.
+- **Muszą istnieć dane.** Gdy żadna wartość nie spełnia warunków w typach parametrów, np. `Int(α > 0 && α < 0)`, `proof` jest błędem, bo niczego by nie sprawdzał.
+- **Czego nie mówi.** Program może przerwać działanie, gdy liczba wyjdzie poza zakres. Dowód nie zagląda też do funkcji z pętlą, z rekurencją i z uprawnieniami. O ich wyniku wie tylko to, co mówi typ, a zgodności z typem pilnuje runtime.
+- **Do czego się nadaje.** Do liczb całkowitych, kwot, wariantów, rekordów i prostych działań na listach. Dla `Float`, treści tekstów i HTML oraz wyników pętli zostaje `property`.
+- **Kwota może mieć ułamki grosza.** Jeśli twierdzenie zachodzi tylko dla pełnych groszy, musi to mówić typ: `type Cents = Money(round(α, 2) == α)`.
+- **Zamiana `proof` na `property` to osłabienie**, więc `sowa review` pokazuje ją na górze. Zamiana w drugą stronę to zwykła zmiana.
+- **`sowa test` liczy `proof` na 100 losowych przypadkach**, tak samo jak `property`. Gdyby kompilator pomylił się w dowodzie, jest szansa, że wyjdzie to tutaj.
+
+`proof` działa w `src/`, `impl/` i `tests/`. Oznacza się nim jedno twierdzenie, a nie cały moduł, więc w tej samej funkcji mogą stać `example`, `property` i `proof`. Dlaczego tak: [przemyslenia.md](przemyslenia.md#proof-trzeci-rodzaj-sprawdzenia-2026-12-30).
+
 #### Limity
 
 Tekst i przykłady przy kodzie mają limity. Po przekroczeniu `sowa check` zgłasza ostrzeżenie z prośbą o przeniesienie do `.md` albo do [`tests/`](#testy-w-tests). Pilnuje tego `sowa check`, a nie formatter, bo formatter tylko układa kod i niczego nie zgłasza.
@@ -948,7 +988,7 @@ Wartości domyślne są w języku, a projekt może je zmienić w `sowa.toml`:
 ```toml
 [limits]
 desc_lines    = 3   # linii w desc; dłuższy opis przenieś do .md i wskaż przez doc
-examples      = 3   # example i property razem na funkcję; resztę przenieś do tests/ albo do bloków sowa w .md
+examples      = 3   # example, property i proof razem na funkcję; resztę przenieś do tests/ albo do bloków sowa w .md
 example_lines = 5   # linii w jednym przykładzie
 ```
 

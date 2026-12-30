@@ -4,7 +4,7 @@ Agent pisze szybciej, niż człowiek czyta. Przy dużych zmianach „człowiek c
 
 | | |
 |---|---|
-| co czyta człowiek | specyfikację: typy, sygnatury z uprawnieniami, warunki wyniku, `desc`, `doc`, `why`, `example`, `property`, dokumentację |
+| co czyta człowiek | specyfikację: typy, sygnatury z uprawnieniami, warunki wyniku, `desc`, `doc`, `why`, `example`, `property`, `proof`, dokumentację |
 | kiedy | raz, gdy PR jest gotowy i testy przechodzą (zob. [Zatwierdzenie na końcu](#zatwierdzenie-na-końcu)) |
 | układ plików | `src/` ze specyfikacją, `impl/` z ciałami funkcji, `tests/` z dalszymi testami |
 | co chroni CODEOWNERS | `src/`, `docs/`, `sowa.toml`, `docs.lock` |
@@ -46,7 +46,7 @@ Reguły:
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko to, co jest w `src/`.
 - Funkcja pomocnicza może mieć uprawnienie w parametrze, ale dostanie je tylko od funkcji z `src/`, która je ma. Moduł, w którego `src/` nie ma uprawnień, jest w całości czysty.
 - Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.sowa`. Z reszty programu pisze się `sales.total(x)` ([zalozenia.md](zalozenia.md#katalogi-w-src)).
-- `example` i `property` w `impl/` to własne testy agenta. Uruchamiają się, ale nie są specyfikacją i nie wymagają zgody.
+- `example`, `property` i `proof` w `impl/` to własne testy agenta. Uruchamiają się, ale nie są specyfikacją i nie wymagają zgody.
 - W `src/` stoją przykłady, które tłumaczą funkcję. Dalsze przypadki, scenariusze z kilku kroków i testy całego programu leżą w `tests/` ([zalozenia.md](zalozenia.md#testy-w-tests)). Człowiek ich nie czyta, ale zmiana albo usunięcie testu wymaga jego zgody.
 
 ## Zatwierdzenie na końcu
@@ -66,7 +66,7 @@ Tylko to, co leży w `src/`, `docs/`, `sowa.toml` i `docs.lock`, czyli wszystko 
 - typy i warunki na nich, także warunki wyniku,
 - sygnatury, razem z uprawnieniami, np. `mail: Mailer`,
 - `desc`, `doc`, `why`,
-- `example` i `property` w `src/` oraz bloki `sowa` w `.md`, czyli testy, które agent musi spełnić,
+- `example`, `property` i `proof` w `src/` oraz bloki `sowa` w `.md`, czyli testy, które agent musi spełnić,
 - zasoby w `sowa.toml`, np. adres serwera pocztowego.
 
 `sowa review` pokazuje zmiany w znaczeniu, uporządkowane od najbardziej ryzykownych, a nie w kolejności plików:
@@ -84,7 +84,7 @@ Specyfikacja (src/, docs/, sowa.toml): 5 zmian
   [5] zwykłe          line_net       src/invoice.sowa:38   nowy example
 
 Kod (impl/): 3 pliki, 120 linii, nie wymaga przeglądu.
-  warunki wyniku: 3 udowodnione, 1 sprawdzany w runtime (line_net)
+  warunki wyniku: 3 udowodnione, 1 sprawdzany w runtime (format_number)
   testy: 14 przykładów, 3 właściwości na 300 generowanych danych
   mutacje wykryte przez testy: 41 z 44
 ```
@@ -111,7 +111,7 @@ Wyjątkiem są pliki strony z pola `static` ([zalozenia.md](zalozenia.md#serwer)
 | furtka: kod spoza Sowy, `eval`, refleksja | brak w języku; wywołania bibliotek spoza Sowy tylko w `src/` |
 | nowa biblioteka | `[libraries]` w `sowa.toml`, pod CODEOWNERS i na górze `sowa review`; biblioteka jest czysta i nie ma zasobów ([biblioteki.md](biblioteki.md)) |
 | operacje nieodwracalne | `Db` w sygnaturze i na górze `sowa review`; funkcja, która tylko czyta, ma `DbRead`. Osobne `DbDelete` odrzucone, bo `save` też nadpisuje bezpowrotnie ([przemyslenia.md](przemyslenia.md#inne-decyzje)) |
-| kod liczy źle | typy z warunkami, warunki wyniku, `example` i `property` w `src/`, których agent nie może osłabić; dane generowane z typów i mutacje |
+| kod liczy źle | typy z warunkami, warunki wyniku, `example`, `property` i `proof` w `src/`, których agent nie może osłabić; dane generowane z typów i mutacje |
 | agent dopasowuje specyfikację do kodu | `sowa review` porównuje z `main` i stawia osłabienia z kontrprzykładem na górze; check wykrywa zmianę specyfikacji po zatwierdzeniu |
 
 ## Uprawnienia z zasobem
@@ -133,17 +133,18 @@ Reguły uprawnień: [zalozenia.md](zalozenia.md#uprawnienia).
 
 ## Specyfikacja, której agent nie osłabi
 
-Jeśli agent pisze i kod, i testy, testy niczego nie dowodzą: agent może poprawić test, żeby przeszedł. Tu `example` i `property` w `src/` oraz bloki `sowa` w `.md` są częścią specyfikacji, więc ich zmiana albo usunięcie wymaga zgody. Tak samo test, który raz trafił do `tests/`. Agent może tam dopisywać nowe, a robocze trzyma w `impl/`.
+Jeśli agent pisze i kod, i testy, testy niczego nie dowodzą: agent może poprawić test, żeby przeszedł. Tu `example`, `property` i `proof` w `src/` oraz bloki `sowa` w `.md` są częścią specyfikacji, więc ich zmiana albo usunięcie wymaga zgody. Tak samo test, który raz trafił do `tests/`. Agent może tam dopisywać nowe, a robocze trzyma w `impl/`.
 
-Sam `example` to słaba specyfikacja: sprawdza jeden przypadek, a kod można do niego dopasować. Dlatego specyfikacja ma trzy poziomy:
+Sam `example` to słaba specyfikacja: sprawdza jeden przypadek, a kod można do niego dopasować. Dlatego specyfikacja ma cztery poziomy:
 
 - **warunek wyniku**, np. `-> Totals(α.gross == α.net + α.vat)`: kompilator próbuje go udowodnić, a jeśli nie umie, sprawdza go w runtime; `sowa test` sprawdza go też na losowych danych,
+- **`proof`**, np. `proof apply_discount(price, 0) == price`: warunek dla wszystkich danych; gdy kompilator go nie udowodni, `sowa check` kończy się błędem ([jak to działa](zalozenia.md#dowody-proof)),
 - **`property`**, np. `property totals(lines, discount).net <= totals(lines, 0).net`: warunek dla dowolnych danych, sprawdzany na danych generowanych z typów,
 - **`example`**: jeden konkretny przypadek, najłatwiejszy do przeczytania.
 
 Do tego `sowa test`:
 
-- **generuje dane z typów z warunkami**, np. dla `Percent`: 0, 25, 100 i losowe, i sprawdza na nich `property` i warunki wyniku,
+- **generuje dane z typów z warunkami**, np. dla `Percent`: 0, 25, 100 i losowe, i sprawdza na nich `property`, `proof` i warunki wyniku,
 - **sprawdza testy mutacjami**: zmienia kod w `impl/` (np. `-` na `+`, `<` na `<=`) i sprawdza, czy któryś test to wykrywa. Wynik, np. „mutacje wykryte 41 z 44”, człowiek widzi w `sowa review` zamiast kodu. Niewykryte mutacje `sowa ask` zamienia na [pytania do człowieka](zatwierdzanie.md#sowa-ask-pytania-o-luki).
 
 ## Czego to nie załatwi
