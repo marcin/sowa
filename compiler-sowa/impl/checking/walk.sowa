@@ -1,0 +1,158 @@
+fn calls_in(steps: List<Stmt>) -> List<CallAt>
+  return block_calls([], steps)
+
+fn block_calls(found: List<CallAt>, steps: List<Stmt>) -> List<CallAt>
+  var out = found
+  for step in steps
+    match step
+      SetStmt s => out = expr_calls(out, s.value)
+      ExprStmt s => out = expr_calls(out, s.value)
+      ReturnStmt s => out = maybe_calls(out, s.value)
+      IfStmt s =>
+        out = block_calls(expr_calls(out, s.cond), s.then)
+        match s.otherwise
+          Body b => out = block_calls(out, b.steps)
+          NoBody => out = out
+      ForStmt s => out = block_calls(expr_calls(out, s.list), s.body)
+      WhileStmt s => out = block_calls(expr_calls(out, s.cond), s.body)
+      MatchStmt s =>
+        for x in s.subjects
+          out = expr_calls(out, x)
+        for arm in s.arms
+          out = block_calls(out, arm.body)
+  return out
+
+fn maybe_calls(found: List<CallAt>, e: MaybeExpr) -> List<CallAt>
+  match e
+    Expr x => return expr_calls(found, x)
+    NoExpr => return found
+
+fn args_calls(found: List<CallAt>, args: List<Arg>) -> List<CallAt>
+  var out = found
+  for a in args
+    out = expr_calls(out, a.value)
+  return out
+
+fn expr_calls(found: List<CallAt>, e: Expr) -> List<CallAt>
+  match e.kind
+    Call c => return args_calls(found + [CallAt(name: c.name, line: e.line)], c.args)
+    MethodCall m => return args_calls(expr_calls(found, m.object), m.args)
+    HtmlLit h =>
+      var out = found
+      for part in h.parts
+        match part
+          HtmlValue v => out = expr_calls(out, v.value)
+          HtmlText => out = out
+      return out
+    ListLit l =>
+      var out = found
+      for x in l.items
+        out = expr_calls(out, x)
+      return out
+    FieldOf f => return expr_calls(found, f.object)
+    NotOp n => return expr_calls(found, n.value)
+    Negate n => return expr_calls(found, n.value)
+    TryOp t => return expr_calls(found, t.value)
+    Binary b => return expr_calls(expr_calls(found, b.left), b.right)
+    IsType i => return expr_calls(found, i.value)
+    AsType a =>
+      out = expr_calls(found, a.value)
+      match a.alt
+        ValueAlt v => return expr_calls(out, v.value)
+        ReturnAlt r => return maybe_calls(out, r.value)
+        BlockAlt b => return block_calls(out, b.steps)
+        NoAlt => return out
+    WithFields w =>
+      var out = expr_calls(found, w.value)
+      for x in w.fields
+        out = expr_calls(out, x.value)
+      return out
+    Lambda l =>
+      match l.body
+        ExprBody b => return expr_calls(found, b.value)
+        BlockBody b => return block_calls(found, b.steps)
+    _ => return found
+
+// ---------- wyrażenia ----------
+
+fn exprs_in(steps: List<Stmt>) -> List<Expr>
+  return block_exprs([], steps)
+
+fn block_exprs(found: List<Expr>, steps: List<Stmt>) -> List<Expr>
+  var out = found
+  for step in steps
+    match step
+      SetStmt s => out = add_exprs(out, s.value)
+      ExprStmt s => out = add_exprs(out, s.value)
+      ReturnStmt s => out = maybe_exprs(out, s.value)
+      IfStmt s =>
+        out = block_exprs(add_exprs(out, s.cond), s.then)
+        match s.otherwise
+          Body b => out = block_exprs(out, b.steps)
+          NoBody => out = out
+      ForStmt s => out = block_exprs(add_exprs(out, s.list), s.body)
+      WhileStmt s => out = block_exprs(add_exprs(out, s.cond), s.body)
+      MatchStmt s =>
+        out = all_exprs(out, s.subjects)
+        for arm in s.arms
+          out = block_exprs(out, arm.body)
+  return out
+
+fn maybe_exprs(found: List<Expr>, e: MaybeExpr) -> List<Expr>
+  match e
+    Expr x => return add_exprs(found, x)
+    NoExpr => return found
+
+fn all_exprs(found: List<Expr>, items: List<Expr>) -> List<Expr>
+  var out = found
+  for x in items
+    out = add_exprs(out, x)
+  return out
+
+fn add_exprs(found: List<Expr>, e: Expr) -> List<Expr>
+  out = found + [e]
+  match e.kind
+    HtmlLit h =>
+      var parts = out
+      for part in h.parts
+        match part
+          HtmlValue v => parts = add_exprs(parts, v.value)
+          HtmlText => parts = parts
+      return parts
+    ListLit l => return all_exprs(out, l.items)
+    Call c => return all_exprs(out, value_exprs(c.args))
+    MethodCall m => return all_exprs(add_exprs(out, m.object), value_exprs(m.args))
+    FieldOf f => return add_exprs(out, f.object)
+    NotOp n => return add_exprs(out, n.value)
+    Negate n => return add_exprs(out, n.value)
+    TryOp t => return add_exprs(out, t.value)
+    Binary b => return add_exprs(add_exprs(out, b.left), b.right)
+    IsType i => return shape_exprs(add_exprs(out, i.value), i.shape)
+    AsType a => return alt_exprs(shape_exprs(add_exprs(out, a.value), a.shape), a.alt)
+    WithFields w => return all_exprs(add_exprs(out, w.value), w.fields.map(x => x.value))
+    Lambda l =>
+      match l.body
+        ExprBody b => return add_exprs(out, b.value)
+        BlockBody b => return block_exprs(out, b.steps)
+    _ => return out
+
+fn alt_exprs(found: List<Expr>, alt: MaybeAlt) -> List<Expr>
+  match alt
+    ValueAlt v => return add_exprs(found, v.value)
+    ReturnAlt r => return maybe_exprs(found, r.value)
+    BlockAlt b => return block_exprs(found, b.steps)
+    NoAlt => return found
+
+fn shape_exprs(found: List<Expr>, shape: TypeExpr) -> List<Expr>
+  var out = found
+  match shape
+    UnionType u =>
+      for x in u.alts
+        out = shape_exprs(out, x)
+    NamedType t =>
+      for x in t.args
+        out = shape_exprs(out, x)
+      match t.cond
+        Cond c => out = add_exprs(out, c.test)
+        NoCond => out = out
+  return out
