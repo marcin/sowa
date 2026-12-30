@@ -57,10 +57,6 @@ fn prim_number(p: Prim) -> Int
   example prim_number(IntPrim) == 0
   example prim_number(BytesPrim) == 8
 
-fn named(name: String) -> TypeExpr
-  desc Sama nazwa jako typ, bez miejsca w kodzie.
-  example named("Int") == NamedType(name: "Int", args: [], cond: NoCond, fields: NoFields, line: 0)
-
 fn always_returns(steps: List<Stmt>) -> Bool
   desc Czy blok na każdej drodze kończy się przez return.
   example always_returns([ReturnStmt(value: NoExpr, line: 1)])
@@ -68,6 +64,9 @@ fn always_returns(steps: List<Stmt>) -> Bool
 
 fn hints(cond: Cond) -> Hints
   desc Podpowiedzi z warunku typu. Z kilku o tym samym wygrywa ostatnia.
+
+fn copy_loop(cond: Expr, body: List<Stmt>, env: names.Env) -> MaybeCopyLoop
+  desc Rozpoznaje pętlę kopiującą po warunku i ciele `while`. Własna funkcja `at` albo `len` wyklucza skrót.
 
 fn max_safe() -> Int
   desc Największa liczba typu Int.

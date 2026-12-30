@@ -242,10 +242,10 @@ fn taken_reads(found: List<Read>, name: String, known: Moves) -> List<Read>
   return found.filter(r => r.name == name && is_taken(r, known))
 
 fn assigned(steps: List<Stmt>) -> Names
-  var names = empty_map()
+  var found = empty_map()
   for s in all_sets(steps, [])
-    names = put(names, s.name, true)
-  return names
+    found = put(found, s.name, true)
+  return found
 
 type Set
   name: String
@@ -379,9 +379,9 @@ fn pinned() -> Around
 
 // Te funkcje czytają argument przez odwołanie.
 fn by_ref(name: String) -> Bool
-  names = ["len", "at", "join", "contains", "starts_with", "trim", "split", "chars", "lower", "upper", "remove", "drop_prefix",
+  found = ["len", "at", "join", "contains", "starts_with", "trim", "split", "chars", "lower", "upper", "remove", "drop_prefix",
     "only_digits", "get", "has_key", "keys", "values"]
-  return contains(names, name)
+  return contains(found, name)
 
 fn is_var(e: Expr) -> Bool
   return e.kind is Ident
@@ -528,7 +528,7 @@ fn add_reads(e: Expr, place: Place, around: Around, found: List<Read>) -> List<R
       if by_ref(c.name)
         return add_by_ref(c, around, found)
       return add_call(c, place, around, found)
-    Method m =>
+    MethodCall m =>
       var all = add_list(plain_items([m.object] + m.args.map(a => a.value)), around, found)
       for t in m.types
         all = add_type(t, all)
@@ -621,10 +621,10 @@ fn fields_of(fields: MaybeFields) -> List<Field>
     Fields f => return f.list
 
 fn names_of(found: List<Read>) -> Names
-  var names = empty_map()
+  var seen = empty_map()
   for r in found
-    names = put(names, r.name, true)
-  return names
+    seen = put(seen, r.name, true)
+  return seen
 
 fn expr_names(e: Expr) -> Names
   return names_of(reads(e))

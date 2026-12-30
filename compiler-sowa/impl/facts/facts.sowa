@@ -23,9 +23,6 @@ fn prim_number(p: Prim) -> Int
     DateTimePrim => return 7
     BytesPrim => return 8
 
-fn named(name: String) -> TypeExpr
-  return NamedType(name: name, args: [], cond: NoCond, fields: NoFields, line: 0)
-
 fn always_returns(steps: List<Stmt>) -> Bool
   return len(steps.filter(s => returns(s))) > 0
 
@@ -143,11 +140,80 @@ fn public_files(dir: String, files: Files) -> List<PublicFile> | FileError
 
 // dir i url to ten sam katalog na dysku i w adresie, z ukośnikiem na końcu.
 fn files_in(dir: String, url: String, files: Files) -> List<PublicFile> | FileError
-  names = try files.list(dir)
+  listed = try files.list(dir)
   var found = []
-  for name in names.filter(n => not starts_with(n, "."))
+  for name in listed.filter(n => not starts_with(n, "."))
     if matches(name, ".*/")
       found = found + try files_in(dir + name, url + name, files)
     else
       found = found + [PublicFile(name: url + name, path: dir + name)]
   return found
+
+fn copy_loop(cond: Expr, body: List<Stmt>, env: names.Env) -> MaybeCopyLoop
+  match cond.kind
+    Binary b =>
+      if b.op != "<" || len(body) != 2
+        return NoCopyLoop
+      match b.left.kind, at(body, 0), at(body, 1)
+        Ident i, SetStmt add, SetStmt step =>
+          if add.is_var || step.is_var || step.name != i.name || add.name == i.name || not adds_one(step.value, i.name)
+            return NoCopyLoop
+          return copied(add, i.name, b.right, env)
+        _, _, _ => return NoCopyLoop
+    _ => return NoCopyLoop
+
+// i + 1
+fn adds_one(e: Expr, i: String) -> Bool
+  match e.kind
+    Binary b =>
+      match b.right.kind
+        IntLit n => return b.op == "+" && is_name(b.left, i) && n.value == 1
+        _ => return false
+    _ => return false
+
+fn copied(add: SetStmt, i: String, end: Expr, env: names.Env) -> MaybeCopyLoop
+  match add.value.kind
+    Binary b =>
+      if b.op != "+" || not is_name(b.left, add.name)
+        return NoCopyLoop
+      match b.right.kind
+        ListLit l =>
+          if len(l.items) != 1
+            return NoCopyLoop
+          return copied_item(add.name, i, b.left, true, at(l.items, 0), end, env)
+        _ => return copied_item(add.name, i, b.left, false, b.right, end, env)
+    _ => return NoCopyLoop
+
+fn copied_item(out: String, i: String, old: Expr, list: Bool, item: Expr, end: Expr, env: names.Env) -> MaybeCopyLoop
+  match item.kind
+    Call c =>
+      if c.name != "at" || own_fn(env, "at") || len(c.args) != 2 || len(c.args.filter(a => a.name is Named)) > 0
+        return NoCopyLoop
+      from = at(c.args, 0).value
+      match from.kind
+        Ident xs =>
+          if is_name(at(c.args, 1).value, i) && xs.name != out && xs.name != i && steady(end, [out, i], env)
+            return CopyLoop(out: out, index: i, old: old, list: list, from: from, xs: xs.name, end: end)
+          return NoCopyLoop
+        _ => return NoCopyLoop
+    _ => return NoCopyLoop
+
+fn own_fn(env: names.Env, name: String) -> Bool
+  return get(env.fns, name) is names.FnEntry
+
+// Liczba, która w pętli się nie zmienia: bez zmiennych z changing i bez wywołań innych niż len(zmienna).
+fn steady(e: Expr, changing: List<String>, env: names.Env) -> Bool
+  match e.kind
+    IntLit _ => return true
+    FieldOf f => return is_steady_name(f.object, changing)
+    Call c =>
+      if c.name != "len" || own_fn(env, "len") || len(c.args) != 1
+        return false
+      return at(c.args, 0).name is NoName && is_steady_name(at(c.args, 0).value, changing)
+    Binary b => return (b.op == "+" || b.op == "-") && steady(b.left, changing, env) && steady(b.right, changing, env)
+    _ => return is_steady_name(e, changing)
+
+fn is_steady_name(e: Expr, changing: List<String>) -> Bool
+  match e.kind
+    Ident i => return not contains(changing, i.name)
+    _ => return false
