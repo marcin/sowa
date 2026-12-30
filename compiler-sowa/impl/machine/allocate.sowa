@@ -21,31 +21,23 @@ type Scan
   floats: Bool
 
 fn allocate(f: Func) -> Homes
-  ranges = live_ranges(f)
   hints = register_hints(f)
   friends = move_friends(f)
   calls = call_places(f)
-  var order = []
-  var r = 0
-  while r < len(f.regs)
-    if has_key(ranges, r)
-      order = order + [r]
-    r = r + 1
   var scan = Scan(
     homes: empty_map(), active: [], in_frame: [], free_slots: [], slots: 0, saved: [], saved_floats: [], floats: false,
   )
   // Pierwsze wołanie, które nie leży przed bieżącym odcinkiem.
   var call = 0
-  for reg in sort_by(order, x => (get(ranges, x) as Range).from)
-    range = get(ranges, reg) as Range
+  for range in live_ranges(f)
     while call < len(calls) && at(calls, call) < range.from
       call = call + 1
     crosses = call < len(calls) && at(calls, call) < range.to
     scan = expire(scan, range.from)
-    friend = get(friends, reg) as Int or -1
+    friend = get(friends, range.reg) as Int or -1
     // Najlepiej rejestr, z którego albo do którego wartość i tak trzeba przepisać.
-    wanted = home_reg(scan.homes, friend) + hint(hints, reg) + hint(hints, friend)
-    entry = Active(reg: reg, class: at(f.regs, reg), p: 0, to: range.to, cost: use_cost(range))
+    wanted = home_reg(scan.homes, friend) + hint(hints, range.reg) + hint(hints, friend)
+    entry = Active(reg: range.reg, class: at(f.regs, range.reg), p: 0, to: range.to, cost: use_cost(range))
     scan = settle(scan, entry, crosses, wanted)
   var homes = []
   while len(homes) < len(f.regs)

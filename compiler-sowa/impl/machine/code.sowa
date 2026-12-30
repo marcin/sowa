@@ -17,7 +17,7 @@ fn assemble(funcs: List<MaybeFunc>, helpers: Helpers) -> Code
 
 // Procedury wspólne dla programu; na końcu kodu, i tylko te, które ktoś woła.
 fn add_thunks(code: Code, helpers: Helpers) -> Code
-  used = distinct(code.refs.map(r => r.symbol))
+  used = code.refs.map(r => r.symbol).filter(s => s is ThunkSymbol)
   var out = code
   for thunk in [FreeThunk, FreeFloatThunk, KeepThunk]
     if contains(used, ThunkSymbol(thunk: thunk))
