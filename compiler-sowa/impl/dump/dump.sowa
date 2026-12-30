@@ -1,30 +1,42 @@
+type DumpError
+  message: String
+
 fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFiles, words: List<String>)
   match words
     ["image", path, out] =>
       match write_image(files, templates, output, path, out)
-        FileSaved => _ = path
-        image.BadImage bad => terminal.write_error(bad.message + "\n")
-        _ => terminal.write_error("nie można czytać " + path + " albo zapisać " + out + "\n")
+        FileSaved => return
+        image.BadImage bad => fail(terminal, bad.message, 1)
+        FileError => fail(terminal, "nie można czytać " + path + " albo zapisać " + out, 1)
     _ =>
       if len(words) < 2
-        terminal.write_error("użycie: sowa dump ETAP ŚCIEŻKA…\n")
-        terminal.exit(2)
+        fail(terminal, "użycie: sowa dump ETAP ŚCIEŻKA…", 2)
       for path in drop_first(words, 1)
-        dump_path(terminal, files, at(words, 0), path)
+        match dump(at(words, 0), path, files)
+          String text => terminal.write(text)
+          DumpError e => fail(terminal, e.message, 1)
 
-// tidy i code czytają kod pośredni z pliku, a ir bierze go z pliku albo z projektu, gdy ścieżka to katalog.
-fn dump_path(terminal: Terminal, files: Files, stage: String, path: String)
-  file_stages = ["tokens", "tree", "exprs", "block", "ir", "tidy", "code"]
-  if contains(file_stages, stage) && not (stage == "ir" && files.read(path + "/sowa.toml") is String)
+fn fail(terminal: Terminal, message: String, code: Int)
+  terminal.write_error(message + "\n")
+  terminal.exit(code)
+
+// Etapy z kodem pośrednim biorą go z projektu albo z pliku, który zapisał `sowa dump ir`.
+fn dump(stage: String, path: String, files: Files) -> String | DumpError
+  file_stages = ["tokens", "tree", "exprs", "block"]
+  ir_stages = ["ir", "tidy", "code"]
+  project_stages = ["project", "load", "names", "types", "check", "uses", "errors", "moves", "data"]
+  if contains(file_stages, stage) || (contains(ir_stages, stage) && files.list(path) is FileError)
     match files.read(path)
-      String source => terminal.write(dump_file(stage, source, path))
-      _ => terminal.write("błąd: " + path + ": nie da się przeczytać\n")
-    return
+      String source => return dump_file(stage, source, path)
+      _ => return "błąd: " + path + ": nie da się przeczytać\n"
+  if not contains(project_stages + ir_stages, stage)
+    return DumpError(message: "nieznany etap " + stage + "; są: " + join(file_stages + project_stages + ir_stages, ", ") + ", image")
   match load.find_root(path, files)
-    String root => terminal.write(dump(stage, root, files))
-    NoKey =>
-      terminal.write_error("nie ma sowa.toml w " + path + " ani wyżej\n")
-      terminal.exit(1)
+    NoKey => return DumpError(message: "nie ma sowa.toml w " + path + " ani wyżej")
+    String root =>
+      match load.load(root, files)
+        load.NotLoaded e => return lines("błąd", e.diags)
+        load.Project p => return try dump_project(stage, p, names.build(p.files + p.lib_files), files)
 
 fn drop_first(words: List<String>, count: Int) -> List<String>
   var rest = []
@@ -43,7 +55,9 @@ fn dump_file(stage: String, source: String, path: String) -> String
       String text => return text
       Diag d => return "błąd: " + names.diag_text(d) + "\n"
   if contains(["ir", "tidy", "code"], stage)
-    return dump_ir(stage, source)
+    match irtext.read_funcs(source)
+      irtext.BadIr bad => return stage + ": zła linia: " + bad.line + "\n"
+      List funcs => return ir_text(stage, funcs)
   if stage == "block"
     match syntax.parse_block(source, path, 1, 0)
       syntax.ParsedBlock b => return exprs_text(b.steps)
@@ -80,40 +94,36 @@ fn exprs_text(steps: List<Stmt>) -> String
   return join(syntax.exprs(steps).map(x => to_string(x.line) + " " + names.quote(names.expr_text(x)) + "\n"), "")
 
 // Wynik etapu dla projektu, taki jak z `sowa dump`.
-fn dump(stage: String, root: String, files: Files) -> String
-  match load.load(root, files)
-    load.NotLoaded e => return lines("błąd", e.diags)
-    load.Project p =>
-      if stage == "names"
-        return lines("nazwy", names.build(p.files + p.lib_files).diags)
-      if stage == "types"
-        return types_text(p, names.build(p.files + p.lib_files))
-      if stage == "check"
-        return dump_check(p)
-      if stage == "uses"
-        return dump_uses(p, names.build(p.files + p.lib_files))
-      if stage == "errors"
-        match checking.problems(p, names.build(p.files + p.lib_files), [], false)
-          checking.BrokenLibraries broken => return lines("błąd", broken.errors)
-          checking.Checked done => return lines("uwaga", done.warnings) + lines("błąd", done.errors)
-      if stage == "moves"
-        return moves.dump(names.build(p.files + p.lib_files))
-      if stage == "load"
-        return loaded(p)
-      if contains(["ir", "data"], stage)
-        return dump_lowered(stage, p, files)
-      return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
+fn dump_project(stage: String, p: load.Project, env: names.Env, files: Files) -> String | DumpError
+  match stage
+    "project" => return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
+    "load" => return loaded(p)
+    "names" => return lines("nazwy", env.diags)
+    "types" => return types_text(p, env)
+    "check" => return dump_check(p, env)
+    "uses" => return lines("błąd", checking.uses(env) + checking.test_uses(p, env, checking.resource_names(p, "resources.test")))
+    "errors" =>
+      match checking.problems(p, env, [], false)
+        checking.BrokenLibraries broken => return lines("błąd", broken.errors)
+        checking.Checked done => return lines("uwaga", done.warnings) + lines("błąd", done.errors)
+    "moves" => return moves.dump(env)
+    _ =>
+      match lower.lower_program(p, env, checking.resource_names(p, "resources"), [], true, builder.helper_names(), files)
+        lower.CannotLower e => return DumpError(message: e.text)
+        lower.Lowered l =>
+          if stage == "data"
+            return data_text(l.program)
+          return ir_text(stage, l.program.funcs)
 
-// Kod pośredni albo dane programu, tak jak przed przyspieszeniem.
-fn dump_lowered(stage: String, p: load.Project, files: Files) -> String
-  env = names.build(p.files + p.lib_files)
-  match lower.lower_program(p, env, checking.resource_names(p, "resources"), [], true, builder.helper_names(), files)
-    lower.CannotLower e => return "błąd: " + e.text + "\n"
-    lower.Lowered l =>
-      if stage == "ir"
-        return irtext.show_funcs(l.program.funcs)
-      places = l.program.places.map(f => "(" + to_string(f.offset) + ", " + to_string(f.id) + ")")
-      return hex_lines(l.program.data) + "ones " + to_string(l.program.ones) + "\nfns [" + join(places, ", ") + "]\n"
+fn ir_text(stage: String, funcs: List<MaybeFunc>) -> String
+  match stage
+    "tidy" => return irtext.show_funcs(tidy.tidy_funcs(funcs))
+    "code" => return machine.code_text(machine.assemble(funcs, builder.helpers()))
+    _ => return irtext.show_funcs(funcs)
+
+fn data_text(p: Program) -> String
+  places = p.places.map(f => "(" + to_string(f.offset) + ", " + to_string(f.id) + ")")
+  return hex_lines(p.data) + "ones " + to_string(p.ones) + "\nfns [" + join(places, ", ") + "]\n"
 
 fn hex_lines(b: Bytes) -> String
   text = to_hex(b)
@@ -128,15 +138,10 @@ fn hex_lines(b: Bytes) -> String
     out = out + line + "\n"
   return out
 
-fn dump_check(p: load.Project) -> String
-  env = names.build(p.files + p.lib_files)
+fn dump_check(p: load.Project, env: names.Env) -> String
   done = checking.check(p, env)
   libs = join(p.libs.map(l => lines("biblioteka", checking.library_errors(l))), "")
   return libs + lines("nazwy", env.diags) + lines("uwaga", done.warnings) + lines("błąd", done.errors)
-
-fn dump_uses(p: load.Project, env: names.Env) -> String
-  given = checking.resource_names(p, "resources.test")
-  return lines("błąd", checking.uses(env) + checking.test_uses(p, env, given))
 
 fn lines(kind: String, found: List<Diag>) -> String
   return join(found.map(d => kind + ": " + names.diag_text(d) + "\n"), "")
@@ -229,16 +234,6 @@ fn type_line(env: names.Env, shape: TypeExpr) -> String
   flat = names.flatten(env, shape)
   conds = join(flat.conds.map(c => names.expr_text(c)), "; ")
   return names.type_text(shape) + ": " + join(names.leaves(env, shape), "|") + " " + to_string(names.is_refine(env, shape)) + " " + flat.base + " " + conds
-
-fn dump_ir(stage: String, text: String) -> String
-  match irtext.read_funcs(text)
-    irtext.BadIr bad => return stage + ": zła linia: " + bad.line + "\n"
-    List funcs =>
-      if stage == "tidy"
-        return irtext.show_funcs(tidy.tidy_funcs(funcs))
-      if stage == "code"
-        return machine.code_text(machine.assemble(funcs, builder.helpers()))
-      return irtext.show_funcs(funcs)
 
 // Plik z `sowa dump image`: rodzaj szablonu, miejsca na funkcje, dane, pusta linia i rozkazy.
 fn write_image(files: Files, templates: Files, output: ExecutableFiles, path: String, out: String) -> FileSaved | FileError | image.BadImage
