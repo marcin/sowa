@@ -484,7 +484,7 @@ fn picture(x: Int) -> List<Int>
 - **Klawisze zbiera `show`.** Pętla bez `show` nie zobaczy nowych klawiszy ani zamknięcia okna.
 - **Nazwy klawiszy:** `left`, `right`, `up`, `down`, `space`, `enter`, `escape`, `tab`, `backspace`, `shift`, `control`, `option`, a pozostałe nazywają się jak ich znak, małą literą: `a`, `7`.
 - **Zamknięte okno nie kończy programu.** Kończy go pętla z `is_open`, więc program może jeszcze coś zapisać.
-- **Na razie tylko macOS.** Na innym systemie pierwsze użycie okna to błąd programu, a w WebAssembly błąd przy budowaniu.
+- **Działa na macOS i w przeglądarce** (`sowa build --target wasm`). Na innym systemie pierwsze użycie okna to błąd programu.
 
 Całe programy z oknem to [examples/tetris](../examples/tetris/) i [examples/doom](../examples/doom/).
 
@@ -517,7 +517,7 @@ fn beep() -> List<Int>
 - **`play` nie czeka na koniec dźwięku.** Następny `play` gra po poprzednim, a nie razem z nim.
 - **Koniec programu ucisza dźwięk.**
 - **Komputer bez głośników to nie błąd:** program działa dalej, tylko po cichu.
-- **Na razie tylko macOS.** Na innym systemie pierwsze użycie głośnika to błąd programu, a w WebAssembly błąd przy budowaniu.
+- **Działa na macOS i w przeglądarce**, a tam dopiero po pierwszym klawiszu albo kliknięciu. Na innym systemie pierwsze użycie głośnika to błąd programu.
 
 Dźwięk liczony próbka po próbce jest w [examples/tasman](../examples/tasman/).
 

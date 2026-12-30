@@ -819,9 +819,14 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 | własny kompilator (`--native`) z drugim generatorem dla WASM | odłożone: usunąłby rustc, ale runtime i tak kompiluje rustc, a generator to dużo pracy |
 | gotowy moduł `node:wasi` zamiast `sowa.js` | odrzucone: nie działa w przeglądarce, a w Node 22 kończył się awarią przy dużym wyjściu |
 | brakujące zasoby dopiero jako błąd w działaniu | odrzucone: program z `Db` zbudowałby się i zawiódł dopiero u użytkownika strony; błąd przy budowaniu ma linię `sowa.toml` |
-| `Files` z dysku przez WASI | odłożone: w przeglądarce nie ma dysku, a sprawdzanie, że ścieżka nie wychodzi z katalogu, używa funkcji, której WASI nie ma |
+| `Files` z dysku przez WASI | odrzucone: w przeglądarce nie ma dysku, a sprawdzanie, że ścieżka nie wychodzi z katalogu, używa funkcji, której WASI nie ma. Zamiast tego katalog jest w pamięci programu, a strona trzyma jego kopię w `localStorage` |
 
-`Window` i `Speaker` też jeszcze nie działają w przeglądarce. `run` zajmuje wątek aż do końca programu, więc strona nie narysowałaby obrazu między jednym `show` a drugim. Pasuje do tego worker, ale to osobna praca.
+`Window` i `Speaker` działają w przeglądarce bez zmian w programie. Pętla gry nie oddaje sterowania, a strona narysuje obraz dopiero wtedy, gdy program stanie. Dlatego `show` wstrzymuje cały program do następnej klatki przez JSPI (`WebAssembly.Suspending`), które od września 2026 mają wszystkie duże przeglądarki. Odrzucone:
+
+- **Worker i wspólna pamięć (`SharedArrayBuffer`):** działa w starszych przeglądarkach, ale serwer musi wysyłać dwa dodatkowe nagłówki (COOP i COEP), więc zwykły serwer plików by nie wystarczył.
+- **Asyncify:** przerabia gotowy program tak, żeby umiał stanąć. Program jest większy i wolniejszy, a do budowania potrzeba dodatkowego narzędzia.
+- **Funkcja „jedna klatka” zamiast pętli:** ten sam program musiałby wyglądać inaczej na komputerze i na stronie.
+- **Zgoda na obraz, dźwięk i pliki bez pytania strony:** program dostaje tylko to, co strona poda w `run`, tak jak `main` dostaje tylko to, co stoi w `sowa.toml`.
 
 To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
 

@@ -1,6 +1,6 @@
 # Przykładowy projekt: tasman
 
-Gra logiczna z 1995 roku, napisana wtedy w Turbo Pascalu 7 na DOS-a, a tu przepisana na Sowę. Tasman zbiera monety na planszy 10×10, ucieka przed spadającymi kamieniami, uważa na nitroglicerynę i szuka wyjścia. Gra działa w oknie, na razie tylko na macOS.
+Gra logiczna z 1995 roku, napisana wtedy w Turbo Pascalu 7 na DOS-a, a tu przepisana na Sowę. Tasman zbiera monety na planszy 10×10, ucieka przed spadającymi kamieniami, uważa na nitroglicerynę i szuka wyjścia. Gra działa w oknie na macOS i w przeglądarce.
 
 ![Dwa ekrany gry: tytuł ułożony z desek i plansza 1 z Tasmanem, monetami, kamieniami i murem](widok.png)
 
@@ -25,6 +25,15 @@ compiler/target/release/sowa run examples/tasman
 ```
 
 Otworzy się okno z grą. `sowa build examples/tasman` tworzy zwykły program `examples/tasman/.sowa/app_rs`, z grafiką w środku. Uruchamia się go w katalogu, w którym jest podkatalog `plansze`.
+
+Ta sama gra w przeglądarce ([szczegóły](../../README.md#gra-w-oknie-i-na-stronie)):
+
+```sh
+compiler/target/release/sowa build --target wasm examples/tasman
+python3 -m http.server 7777 --bind 127.0.0.1 --directory examples/tasman/.sowa
+```
+
+Adres: http://localhost:7777. Plansza z edytora zostaje w pamięci przeglądarki.
 
 Sprawdzenie:
 

@@ -1,6 +1,6 @@
 # Przykładowy projekt: tetris
 
-Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na razie tylko na macOS.
+Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS i w przeglądarce.
 
 ![Okno gry: plansza z ułożonymi klockami, spadający klocek z cieniem na dole, a obok punkty, linie, poziom i następny klocek](widok.png)
 
@@ -24,6 +24,15 @@ compiler/target/release/sowa run examples/tetris
 Strzałki przesuwają i obracają klocek, spacja go upuszcza, Enter zaczyna nową grę po końcu, a Esc zamyka okno.
 
 `sowa build examples/tetris` tworzy zwykły program `examples/tetris/.sowa/app_rs`, a z `--native` program `examples/tetris/.sowa/app`, bez rustc i w ok. 7 ms. Ile trwa jedna klatka, opisuje [docs/kompilacja.md](../../docs/kompilacja.md#okno-gra-tetris).
+
+Ta sama gra w przeglądarce ([szczegóły](../../README.md#gra-w-oknie-i-na-stronie)):
+
+```sh
+compiler/target/release/sowa build --target wasm examples/tetris
+python3 -m http.server 7777 --bind 127.0.0.1 --directory examples/tetris/.sowa
+```
+
+Adres: http://localhost:7777.
 
 Sprawdzenie:
 
