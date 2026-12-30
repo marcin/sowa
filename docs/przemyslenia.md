@@ -268,6 +268,19 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `--native` od razu jako domyślny: generator ma kilka dni, działa na jednym systemie, a błąd w nim może zepsuć pamięć. Najpierw niech go sprawdzą prawdziwe programy,
   - własny kompilator włączany w `sowa.toml` albo zmienną środowiskową: z polecenia nie byłoby widać, który kompilator działa,
   - ciche przejście na rustc albo interpreter, gdy generator czegoś nie umie: `--native` mówi o tym w uwadze, bo czas i plik są inne.
+- **Szybszy program: pętle na wielu rdzeniach (2026-12-30).** Celem był program szybszy od tego z [Blooda](../examples/bcsv/docs/porownanie.md) także na dużych plikach. Program z `sowa build` sam dzieli długie pętle między rdzenie ([kompilacja.md](kompilacja.md#pętle-na-wielu-rdzeniach)). W kodzie nic się nie zmienia, bo jawne uprawnienia już mówią, która funkcja jest czysta. Kompilator łączy też pętlę, która buduje listę, z pętlą, która po niej przechodzi, a runtime szybciej dzieli i skleja teksty. Cel jest osiągnięty tylko częściowo. Sowa wygrywa w serwerze, w bmd na 30 MB i w 4 z 12 pomiarów bcsv. Przegrywa w liczeniu wierszy, w nagłówku, w `stats` i na większości pliku z cudzysłowami. Wygrane na dużych plikach CSV kosztują 7–12 razy więcej pracy procesora, a na jednym rdzeniu Blood jest szybszy. Odrzucone:
+  - słowo w języku, np. `parallel for`: człowiek musiałby wiedzieć, kiedy wolno go użyć, a kompilator i tak to sprawdza,
+  - stała liczba wątków: dla krótkich pętli za dużo, dla długich za mało. Liczba zależy od zmierzonej pracy,
+  - atomowe liczniki odwołań: spowolniłyby każdy program, także na jednym rdzeniu,
+  - równoległe pętle w serwerze: rdzenie są potrzebne innym zapytaniom,
+  - podział sumy `Float` w `stats`: inna kolejność dodawania daje inną ostatnią cyfrę,
+  - `mmap` zamiast wczytania pliku: gdy inny program zmieni plik w trakcie, tekst przestałby być poprawnym UTF-8,
+  - pełne LTO i cały program w jednym module: mały zysk, a budowanie trwa ponad 3 s,
+  - wycinki pliku w warunkach `match` zamiast tekstów: psuły porównywanie wartości,
+  - nieudokumentowany rejestr z numerem wątku: Apple może go zmienić,
+  - wyższy priorytet wątków i ręczne instrukcje NEON przy szukaniu nazw: bez zysku.
+
+  Do nadrobienia: czytanie dużego pliku kawałkami. Bez tego `headers` i `count` nie dogonią Blooda, a pamięć będzie rosła z plikiem.
 - **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
   - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
   - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,

@@ -387,7 +387,7 @@ impl<'a> Gen<'a> {
         }
         if !left.is_empty() {
             let own = if place.is_some() { ".clone()" } else { "" };
-            writeln!(out, "{}    t => return Err(nomatch(vec![to_v(t{})], {}, {})),", pad, own, q(&cx.file), line).unwrap();
+            writeln!(out, "{}    t => return Err(par::fail(|| nomatch(vec![to_v(t{})], {}, {}))),", pad, own, q(&cx.file), line).unwrap();
         }
         writeln!(out, "{}}}", pad).unwrap();
         true
@@ -469,7 +469,7 @@ impl<'a> Gen<'a> {
         }
         if open {
             let vals: Vec<String> = codes.iter().map(|(t, _, _)| format!("to_v({}.clone())", t)).collect();
-            writeln!(out, "{}    _ => return Err(nomatch(vec![{}], {}, {})),", pad, vals.join(", "), q(&cx.file), line).unwrap();
+            writeln!(out, "{}    _ => return Err(par::fail(|| nomatch(vec![{}], {}, {}))),", pad, vals.join(", "), q(&cx.file), line).unwrap();
         }
         writeln!(out, "{}}}", pad).unwrap();
         true

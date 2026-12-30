@@ -1,0 +1,781 @@
+// Pętle równoległe: które pętle runtime może podzielić między wątki (moduł par w runtime.rs).
+//
+// Funkcja bez uprawnień nie ma skutków ubocznych, więc obroty pętli wiążą tylko zmienne, które pętla ustawia.
+// Generator ustala, jak zmienia się każda z nich (Way), i pisze pętlę dwa razy: podzieloną i zwykłą. Która
+// zostaje, wiadomo dopiero po wygenerowaniu wszystkich funkcji (settle): podzielona wymaga, żeby cały kod, do
+// którego dochodzi, używał tylko tych funkcji runtime, które mogą działać naraz w kilku wątkach (SAFE).
+
+use super::*;
+
+// Znaczniki w kodzie: początek pętli podzielonej, zwykłej i koniec, stałe do policzenia przed wątkami, początek
+// obrotu `while` i początek funkcji.
+const PAR: &str = "//#P";
+const SEQ: &str = "//#S";
+const END: &str = "//#E";
+const INIT: &str = "/*#C*/";
+pub(super) const TURN: &str = "//#W";
+pub(super) const START: &str = "//#R";
+
+// Pętla podzielona, której ciało właśnie powstaje.
+pub(super) struct ParCx {
+    // Zmienne, o których kawałek musi wiedzieć, czy czytał je przed przypisaniem.
+    guess: Vec<String>,
+    // Ile lambd było dookoła pętli.
+    pub depth: usize,
+    // Ciało wychodzi z funkcji.
+    pub leaves: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    // Pętla tylko do niej dopisuje.
+    Acc,
+    // W każdym obrocie zmienia się o tyle samo.
+    Step(i64),
+    // Zwykle na początku kawałka jest taka sama jak przed pętlą albo jak po poprzednim obrocie.
+    Guess,
+    // Zależy od wszystkich wcześniejszych obrotów.
+    Chain,
+}
+
+// Przypisania zmiennych z otoczenia: nazwa, wyrażenie i czy wykonuje je każdy obrót.
+fn sets<'e>(ss: &'e [Stmt], top: bool, out: &mut Vec<(&'e str, &'e Expr, bool)>) {
+    for s in ss {
+        match s {
+            Stmt::Set { name, expr, .. } => out.push((name, expr, top)),
+            Stmt::If { then, els, .. } => {
+                sets(then, false, out);
+                sets(els.as_deref().unwrap_or(&[]), false, out);
+            }
+            Stmt::While { body, .. } | Stmt::For { body, .. } => sets(body, false, out),
+            Stmt::Match { arms, .. } => arms.iter().for_each(|a| sets(&a.body, false, out)),
+            Stmt::Return { .. } | Stmt::Expr { .. } => {}
+        }
+    }
+}
+
+// `x + a + b`: czy pierwszym składnikiem jest x.
+fn grows(e: &Expr, x: &str) -> bool {
+    match &e.kind {
+        ExprKind::Bin { op: "+", l, .. } => matches!(&l.kind, ExprKind::Ident(n) if n == x) || grows(l, x),
+        _ => false,
+    }
+}
+// `x + 1` albo `x - 1`.
+fn stride(e: &Expr, x: &str) -> Option<i64> {
+    let ExprKind::Bin { op: op @ ("+" | "-"), l, r } = &e.kind else { return None };
+    match (&l.kind, &r.kind) {
+        (ExprKind::Ident(n), ExprKind::Int(k)) if n == x => Some(if *op == "+" { *k } else { -k }),
+        _ => None,
+    }
+}
+
+fn way(x: &str, rt: &Rt, sets: &[(&str, &Expr, bool)], reads: &[String]) -> Way {
+    let own: Vec<&(&str, &Expr, bool)> = sets.iter().filter(|s| s.0 == x).collect();
+    let once = own.len() == reads.iter().filter(|n| *n == x).count();
+    let steps: Vec<Option<i64>> = own.iter().map(|s| stride(s.1, x)).collect();
+    match (rt, &steps[..]) {
+        (Rt::Int, [Some(k)]) if own[0].2 => return Way::Step(*k),
+        (Rt::Int, _) if once && (steps.iter().all(|k| k.is_some_and(|k| k >= 0)) || steps.iter().all(|k| k.is_some_and(|k| k <= 0))) => return Way::Acc,
+        (Rt::Str | Rt::List(_), _) if once && own.iter().all(|s| grows(s.1, x) || matches!(&s.1.kind, ExprKind::Ident(n) if n == x)) => return Way::Acc,
+        _ => {}
+    }
+    let chain = *rt != Rt::Bool && own.iter().any(|s| expr_names(s.1).contains(x));
+    if chain { Way::Chain } else { Way::Guess }
+}
+
+// Czy instrukcje wołają funkcję programu albo mają w sobie pętlę. Inaczej obrót jest za krótki, żeby warto
+// było pisać pętlę dwa razy.
+fn heavy(ss: &[Stmt], env: &Env) -> bool {
+    ss.iter().any(|s| match s {
+        Stmt::While { .. } | Stmt::For { .. } => true,
+        Stmt::Set { expr, .. } | Stmt::Expr { expr, .. } => calls(expr, env),
+        Stmt::Return { expr, .. } => expr.as_ref().is_some_and(|e| calls(e, env)),
+        Stmt::If { cond, then, els, .. } => calls(cond, env) || heavy(then, env) || heavy(els.as_deref().unwrap_or(&[]), env),
+        Stmt::Match { subjects, arms, .. } => subjects.iter().any(|e| calls(e, env)) || arms.iter().any(|a| heavy(&a.body, env)),
+    })
+}
+fn calls(e: &Expr, env: &Env) -> bool {
+    let mut found = false;
+    node_expr(&mut e.clone(), &mut |n| {
+        if let Node::Expr(Expr { kind: ExprKind::Call { name, .. }, .. }) = n {
+            found |= env.fns.contains_key(name);
+        }
+    });
+    found
+}
+
+// Instrukcje, bez których zostaje to, co wyznacza stan następnego obrotu: `keep` to zmienne stanu bez Acc.
+fn skipped(ss: &[Stmt], keep: &[&str]) -> HashSet<usize> {
+    fn left<'e>(ss: &'e [Stmt], skip: &HashSet<usize>, reads: &mut HashSet<String>, out: &mut Vec<&'e Stmt>) {
+        for s in ss.iter().filter(|s| !skip.contains(&stmt_key(s))) {
+            let mut own = own_reads(s);
+            // `x = x + …` nie jest potrzebne tylko dlatego, że samo czyta x.
+            if let Stmt::Set { name, .. } = s {
+                own.remove(name);
+            }
+            reads.extend(own);
+            out.push(s);
+            each_block(s, &mut |b| left(b, skip, reads, out));
+        }
+    }
+    let mut skip = HashSet::new();
+    loop {
+        let (mut reads, mut all) = (HashSet::new(), vec![]);
+        left(ss, &skip, &mut reads, &mut all);
+        let was = skip.len();
+        for s in all {
+            let gone = match s {
+                Stmt::Set { name, .. } => !keep.contains(&name.as_str()) && !reads.contains(name),
+                Stmt::If { .. } | Stmt::For { .. } | Stmt::Match { .. } => {
+                    let mut empty = true;
+                    each_block(s, &mut |b| empty &= b.iter().all(|s| skip.contains(&stmt_key(s))));
+                    empty
+                }
+                _ => false,
+            };
+            if gone {
+                skip.insert(stmt_key(s));
+            }
+        }
+        if skip.len() == was {
+            return skip;
+        }
+    }
+}
+// Nazwy, które czytają instrukcje spoza `skip`.
+fn left_reads(ss: &[Stmt], skip: &HashSet<usize>, out: &mut HashSet<String>) {
+    for s in ss.iter().filter(|s| !skip.contains(&stmt_key(s))) {
+        out.extend(own_reads(s));
+        each_block(s, &mut |b| left_reads(b, skip, out));
+    }
+}
+// Wywołania funkcji programu `x = f(…)`, których wynik zależy tylko od numeru obrotu: argumenty nie pochodzą
+// od zmiennych stanu z `state`. Wątki mogą policzyć je przed pętlą.
+fn ahead<'e>(ss: &'e [Stmt], state: &[&str], env: &Env) -> Vec<&'e Stmt> {
+    fn walk<'e>(ss: &'e [Stmt], top: bool, bad: &mut HashSet<String>, env: &Env, out: &mut Vec<&'e Stmt>) {
+        for s in ss {
+            let clean = own_reads(s).is_disjoint(bad);
+            match s {
+                Stmt::Set { name, is_var, expr, .. } => {
+                    if *is_var || !clean {
+                        bad.insert(name.clone());
+                    } else if matches!(&expr.kind, ExprKind::Call { name: f, .. } if env.fns.contains_key(f)) && top {
+                        out.push(s);
+                    }
+                }
+                Stmt::For { .. } => bad.extend(binders(std::slice::from_ref(s))),
+                Stmt::Match { .. } if !clean => bad.extend(binders(std::slice::from_ref(s))),
+                _ => {}
+            }
+            let inner = top && !matches!(s, Stmt::For { .. } | Stmt::While { .. });
+            each_block(s, &mut |b| walk(b, inner, bad, env, out));
+        }
+    }
+    let mut bad: HashSet<String> = state.iter().map(|n| n.to_string()).collect();
+    loop {
+        let (was, mut out) = (bad.len(), vec![]);
+        walk(ss, true, &mut bad, env, &mut out);
+        if bad.len() == was {
+            out.retain(|s| matches!(s, Stmt::Set { name, .. } if !bad.contains(name)));
+            return out;
+        }
+    }
+}
+fn each_block<'e>(s: &'e Stmt, f: &mut dyn FnMut(&'e [Stmt])) {
+    match s {
+        Stmt::If { then, els, .. } => {
+            f(then);
+            f(els.as_deref().unwrap_or(&[]));
+        }
+        Stmt::While { body, .. } | Stmt::For { body, .. } => f(body),
+        Stmt::Match { arms, .. } => arms.iter().for_each(|a| f(&a.body)),
+        _ => {}
+    }
+}
+// Nazwy, które instrukcja czyta sama, bez instrukcji w środku.
+fn own_reads(s: &Stmt) -> HashSet<String> {
+    match s {
+        Stmt::Set { expr, .. } | Stmt::Expr { expr, .. } | Stmt::Return { expr: Some(expr), .. } => expr_names(expr),
+        Stmt::Return { expr: None, .. } => HashSet::new(),
+        // Krótkie pętle bywają jednym wywołaniem (copy_loop, skip_loop).
+        Stmt::While { cond, body, .. } if body.len() <= 2 => expr_names(cond).into_iter().chain(all_reads(body)).collect(),
+        Stmt::If { cond, .. } | Stmt::While { cond, .. } => expr_names(cond),
+        Stmt::For { iter, .. } => expr_names(iter),
+        Stmt::Match { subjects, .. } => subjects.iter().flat_map(expr_names).collect(),
+    }
+}
+
+pub(super) fn end(out: &mut String) {
+    writeln!(out, "{END}").unwrap();
+}
+
+// Odczyty zmiennych w bloku, każdy osobno.
+fn all_reads(ss: &[Stmt]) -> Vec<String> {
+    let mut out = vec![];
+    each_expr(&mut ss.to_vec(), &mut |e| {
+        if let ExprKind::Ident(n) = &e.kind {
+            out.push(n.clone());
+        }
+    });
+    out
+}
+// Zmienne, które ustawiają bloki `or` i lambdy w wyrażeniach.
+fn hidden_sets(ss: &[Stmt]) -> HashSet<String> {
+    let mut out = HashSet::new();
+    each_expr(&mut ss.to_vec(), &mut |e| match &e.kind {
+        ExprKind::As { alt: Some(a), .. } => {
+            if let Alt::Block(b) = &**a {
+                assigned(b, &mut out);
+            }
+        }
+        ExprKind::Lambda { body: LambdaBody::Block(b), .. } => assigned(b, &mut out),
+        _ => {}
+    });
+    out
+}
+
+impl Gen<'_> {
+    // Przed instrukcją w podzielonej pętli: zmienne, które czyta, a kawałek jeszcze ich nie ustawił.
+    pub(super) fn par_before(&self, s: &Stmt, cx: &Cx, out: &mut String, pad: &str) {
+        let Some(p) = cx.par.as_ref().filter(|p| p.depth == cx.caps.len() && !p.guess.is_empty()) else { return };
+        let reads = own_reads(s);
+        for n in p.guess.iter().filter(|n| reads.contains(*n)) {
+            writeln!(out, "{pad}u{0} |= !w{0};", v(n)).unwrap();
+        }
+    }
+    pub(super) fn par_after(&self, s: &Stmt, cx: &Cx, out: &mut String, pad: &str) {
+        let Some(p) = cx.par.as_ref().filter(|p| p.depth == cx.caps.len() && !p.guess.is_empty()) else { return };
+        let mut set = HashSet::new();
+        match s {
+            Stmt::Set { name, .. } => drop(set.insert(name.clone())),
+            Stmt::While { body, .. } if body.len() <= 2 => {
+                // Pętla mogła nie zrobić ani jednego obrotu, więc liczą się tylko zmienne, które już czytała.
+                assigned(body, &mut set);
+                let reads = own_reads(s);
+                set.retain(|n| reads.contains(n));
+            }
+            _ => {}
+        }
+        for n in p.guess.iter().filter(|n| set.contains(*n)) {
+            writeln!(out, "{pad}w{} = true;", v(n)).unwrap();
+        }
+    }
+
+    // Pętla podzielona: jej kod, a po nim powinna być ta sama pętla zwykła i `end`.
+    pub(super) fn par_loop(&mut self, s: &Stmt, cx: &mut Cx, out: &mut String, ind: usize) -> bool {
+        if !self.par || self.mut_on || cx.par.is_some() || matches!(cx.ret, Ret::Test | Ret::TestThrow) {
+            return false;
+        }
+        let was = cx.par.take();
+        let caps = cx.caps.len();
+        let code = self.split_loop(s, cx, ind);
+        cx.par = was;
+        debug_assert!(caps == cx.caps.len());
+        match code {
+            Some(c) => {
+                out.push_str(&c);
+                writeln!(out, "{SEQ}").unwrap();
+                true
+            }
+            None => false,
+        }
+    }
+    fn split_loop(&mut self, s: &Stmt, cx: &mut Cx, ind: usize) -> Option<String> {
+        let (body, turns) = match s {
+            Stmt::For { iter, body, .. } => (body, expr_names(iter)),
+            Stmt::While { cond, body, .. } => (body, expr_names(cond)),
+            _ => return None,
+        };
+        if !heavy(body, self.env) {
+            return None;
+        }
+        // Zmienne stanu.
+        let mut list = vec![];
+        sets(body, true, &mut list);
+        let reads = all_reads(body);
+        let local = bound_here(body);
+        let mut names: Vec<&str> = list.iter().map(|s| s.0).filter(|n| cx.has(n)).collect();
+        names.sort();
+        names.dedup();
+        if hidden_sets(body).iter().any(|n| cx.has(n)) {
+            return None;
+        }
+        if names.is_empty() || names.len() > 8 || names.iter().any(|n| local.contains(*n)) {
+            return None;
+        }
+        let mut state = vec![];
+        for n in names {
+            let (rt, key) = cx.get(n)?;
+            if key == REF || rt.dynamic() || rt.unknown() {
+                return None;
+            }
+            state.push((n, way(n, &rt, &list, &reads), rt));
+        }
+        // Liczba obrotów.
+        let mut code = String::new();
+        let pad = "    ".repeat(ind);
+        let (n, xs, item) = match s {
+            Stmt::For { iter, .. } => {
+                if iter.lines_call().is_some() || state.iter().any(|x| turns.contains(x.0)) {
+                    return None;
+                }
+                let (it, irt) = self.ex(iter, cx);
+                let Rt::List(item) = &irt else { return None };
+                if item.dynamic() || it.starts_with("chars_(") {
+                    return None;
+                }
+                let xs = cx.tmp();
+                writeln!(code, "{pad}    let {xs} = {};", by_ref(&it)).unwrap();
+                (format!("{xs}.len()"), xs, Some((**item).clone()))
+            }
+            Stmt::While { cond, .. } => {
+                let ExprKind::Bin { op: "<", l, r } = &cond.kind else { return None };
+                let ExprKind::Ident(i) = &l.kind else { return None };
+                let not: Vec<String> = state.iter().map(|x| x.0.to_string()).collect();
+                if !state.iter().any(|x| x.0 == i && x.1 == Way::Step(1)) || !steady(r, &not.iter().collect::<Vec<_>>(), self.env) {
+                    return None;
+                }
+                let (end, et) = self.ex(r, cx);
+                if et != Rt::Int {
+                    return None;
+                }
+                cx.used(i);
+                let n = cx.tmp();
+                writeln!(code, "{pad}    let {n} = i64::saturating_sub({end}, {}).max(0) as usize;", v(i)).unwrap();
+                (n.clone(), n, None)
+            }
+            _ => return None,
+        };
+        // Stan, który zależy od wszystkich poprzednich obrotów, można policzyć wcześniej, gdy droga praca
+        // służy tylko do dopisywania.
+        let chain = state.iter().any(|x| x.1 == Way::Chain);
+        let keep: Vec<&str> = state.iter().filter(|x| x.1 != Way::Acc).map(|x| x.0).collect();
+        let skip = if chain { skipped(body, &keep) } else { HashSet::new() };
+        let mut link = false;
+        let lite = chain && has_heavy(body, &skip, self.env);
+        if chain && !lite {
+            let always = |x: &str| list.iter().any(|s| s.0 == x && s.2 && expr_names(s.1).contains(x));
+            for x in state.iter().filter(|x| x.1 == Way::Chain && always(x.0)) {
+                // Liczba prawie nigdy nie wraca do wartości początkowej.
+                if matches!(x.2, Rt::Int | Rt::Float) {
+                    return None;
+                }
+                link = true;
+            }
+        }
+        let (mut init, mut pats, mut done, mut back, mut guess) = (vec![], vec![], vec![], vec![], vec![]);
+        for (name, way, rt) in &state {
+            let n = v(name);
+            let (a, b, c, d) = match way {
+                Way::Acc => (format!("par::Acc({n})"), format!("par::Acc(mut {n})"), format!("par::Acc({n})"), format!("par::Acc({n})")),
+                Way::Step(k) => (
+                    format!("par::Step({n}, {k})"),
+                    format!("par::Step(mut {n}, _)"),
+                    format!("par::Step({n}, {k})"),
+                    format!("par::Step({n}, _)"),
+                ),
+                _ if lite && matches!(rt, Rt::Str | Rt::List(_)) && list.iter().filter(|s| s.0 == *name).all(|s| grows(s.1, name)) => {
+                    (format!("par::Tail({n})"), format!("par::Tail(mut {n})"), format!("par::Tail({n})"), format!("par::Tail({n})"))
+                }
+                _ if lite => {
+                    (format!("par::Exact({n})"), format!("par::Exact(mut {n})"), format!("par::Exact({n})"), format!("par::Exact({n})"))
+                }
+                _ if link => {
+                    (format!("par::Link({n})"), format!("par::Link(mut {n})"), format!("par::Link({n})"), format!("par::Link({n})"))
+                }
+                _ => {
+                    guess.push(n.clone());
+                    let g = format!("par::Guess {{ x: {n}, set: w{n}, used: u{n} }}");
+                    (
+                        format!("par::Guess::new({n})"),
+                        format!("par::Guess {{ x: mut {n}, set: mut w{n}, used: mut u{n} }}"),
+                        g,
+                        format!("par::Guess {{ x: {n}, .. }}"),
+                    )
+                }
+            };
+            init.push(a);
+            pats.push(b);
+            done.push(c);
+            back.push(d);
+        }
+        let tuple = |xs: &[String]| format!("({},)", xs.join(", "));
+        let guessed: Vec<String> =
+            if lite || link { vec![] } else { state.iter().filter(|x| matches!(x.1, Way::Guess | Way::Chain)).map(|x| x.0.to_string()).collect() };
+        // Typy, które widzą wątki: zmiennych stanu i zmiennych z otoczenia.
+        let mut types: Vec<String> = state.iter().map(|x| x.2.rs()).collect();
+        types.extend(item.iter().map(|t| t.rs()));
+        for n in reads.iter().chain(&turns) {
+            if let Some((rt, _)) = cx.get(n).filter(|_| !local.contains(n)) {
+                if rt.dynamic() {
+                    return None;
+                }
+                types.push(rt.rs());
+            }
+        }
+        let compared = |x: &(&str, Way, Rt)| if link { !matches!(x.1, Way::Acc | Way::Step(_)) } else { guessed.iter().any(|g| g == x.0) };
+        let same: Vec<String> = state.iter().filter(|x| compared(x)).map(|x| x.2.rs()).collect();
+        if lite {
+            let state: Vec<&str> = state.iter().filter(|x| !matches!(x.1, Way::Step(_))).map(|x| x.0).collect();
+            for s in ahead(body, &state, self.env).into_iter().filter(|s| !skip.contains(&stmt_key(s))) {
+                let t = cx.tmp();
+                writeln!(code, "{pad}    let {t} = par::Memo::new();").unwrap();
+                self.memo.insert(stmt_key(s), t);
+            }
+        }
+        let mut memos: Vec<String> = self.memo.values().map(|m| format!("&{m}")).collect();
+        memos.sort();
+        let full = self.turns_code(s, &xs, item.as_ref(), body, guessed, cx, ind + 2);
+        let Some(full) = full else {
+            self.memo.clear();
+            return None;
+        };
+        let tail = format!("{pad}        Ok({})\n{pad}    }}", tuple(&done));
+        let head = format!("|lo: usize, hi: usize, {}| {{\n", tuple(&pats));
+        let mut second = String::new();
+        if lite {
+            let old = std::mem::replace(&mut self.skip, skip);
+            // Zmienna stanu, której nikt tu nie czyta, liczy się dopiero po ostatnim obrocie.
+            let mut read = HashSet::new();
+            left_reads(body, &self.skip, &mut read);
+            self.last = body
+                .iter()
+                .filter(|s| matches!(s, Stmt::Set { name, .. } if keep.contains(&name.as_str()) && !read.contains(name)))
+                .filter(|s| matches!(s, Stmt::Set { name, .. } if list.iter().filter(|x| x.0 == name).count() == 1))
+                .map(|s| stmt_key(s))
+                .collect();
+            // Element listy z otoczenia wystarczy czytać: ta lista nie zmienia się w pętli.
+            let lets = self.ref_lets.clone();
+            let outer = |n: &str| cx.has(n) && !local.contains(n) && !list.iter().any(|x| x.0 == n);
+            self.ref_lets.extend(body.iter().filter(|s| {
+                let Stmt::Set { name, expr: Expr { kind: ExprKind::Call { name: f, args }, .. }, .. } = s else { return false };
+                let [xs, _] = &args[..] else { return false };
+                let once = list.iter().filter(|x| x.0 == name).count() == 1;
+                f == "at" && once && !cx.has(name) && matches!(&xs.value.kind, ExprKind::Ident(n) if outer(n))
+            }).map(|s| stmt_key(s)));
+            let code = self.turns_code(s, &xs, item.as_ref(), body, vec![], cx, ind + 2);
+            self.skip = old;
+            self.last.clear();
+            self.ref_lets = lets;
+            self.memo.clear();
+            second = format!(", {head}{}{tail}, &[{}]", code?, memos.join(", "));
+        }
+        let which = if lite { "each_after" } else if link { "each_link" } else { "each" };
+        for (n, _, _) in &state {
+            cx.used(n);
+        }
+        Some(format!(
+            "{PAR} {} ; {}\n{pad}{{\n{code}{pad}    {} = par::{which}({n}, {}, || {{ {INIT} }}, {head}{full}{tail}{second})?;\n{pad}}}\n",
+            types.join(" "),
+            same.join(" "),
+            tuple(&back),
+            tuple(&init),
+        ))
+    }
+
+    // Obroty od lo do hi.
+    #[allow(clippy::too_many_arguments)]
+    fn turns_code(&mut self, s: &Stmt, xs: &str, item: Option<&Rt>, body: &[Stmt], guess: Vec<String>, cx: &mut Cx, ind: usize) -> Option<String> {
+        let pad = "    ".repeat(ind);
+        let mut out = String::new();
+        cx.par = Some(ParCx { guess, depth: cx.caps.len(), leaves: false });
+        match (s, item) {
+            (Stmt::For { var, .. }, Some(rt)) => {
+                let t = cx.tmp();
+                if *rt == Rt::Str {
+                    writeln!(out, "{pad}for (it, {t}) in (lo..hi).map(|i| (i, {xs}.get(i))) {{").unwrap();
+                } else {
+                    writeln!(out, "{pad}for (it, {t}) in (lo..hi).zip({xs}[lo..hi].iter()) {{").unwrap();
+                }
+                self.for_body(s, var, &t, rt, *rt == Rt::Str, body, cx, &mut out, ind);
+            }
+            _ => {
+                writeln!(out, "{pad}for it in lo..hi {{").unwrap();
+                self.block(body, cx, &mut out, ind + 1);
+            }
+        }
+        writeln!(out, "{pad}}}").unwrap();
+        let p = cx.par.take()?;
+        (!p.leaves).then_some(out)
+    }
+}
+
+// Czy wśród pominiętych instrukcji jest wywołanie funkcji programu albo pętla.
+fn has_heavy(ss: &[Stmt], skip: &HashSet<usize>, env: &Env) -> bool {
+    ss.iter().any(|s| {
+        if skip.contains(&stmt_key(s)) {
+            return heavy(std::slice::from_ref(s), env);
+        }
+        let mut found = false;
+        each_block(s, &mut |b| found |= has_heavy(b, skip, env));
+        found
+    })
+}
+
+// Nazwy, które w bloku zasłaniają zmienne z otoczenia: `var`, element `for` i wartość gałęzi `match`.
+fn bound_here(ss: &[Stmt]) -> HashSet<String> {
+    fn vars(ss: &[Stmt], out: &mut HashSet<String>) {
+        for s in ss {
+            if let Stmt::Set { name, is_var: true, .. } = s {
+                out.insert(name.clone());
+            }
+            each_block(s, &mut |b| vars(b, out));
+        }
+    }
+    let mut out = binders(ss);
+    vars(ss, &mut out);
+    out
+}
+
+// ---------- wybór ----------
+
+// Nazwy z runtime i z Rusta, których wolno używać naraz w kilku wątkach: działają tylko na swoich argumentach
+// i na pamięci swojego wątku. Każda inna nazwa zostawia pętlę zwykłą. Metody mają z przodu kropkę.
+const SAFE: &str = "
+    let mut pub fn const static if else for in while loop match return struct enum as move ref true false break continue _
+    i64 f64 bool usize u8 str Str Strs Rc Vec String Result Ok Err Ctl Type Option Some None Default default Fn Table
+    std mem take replace new lit from inline always never cold allow matches unreachable x e l r a b c n lo hi it i o t cmp
+    key_of ord_of max min saturating_sub
+    par each each_after each_link check fail Memo Acc Step Exact Tail Guess Link set used
+    .clone .len .is_empty .iter .get .map .zip .all .any .key .ord .as_str .eqv .eq .starts_with .ends_with .max .min .saturating_sub
+    .x .set .used .add .list .text .peek .abs
+    iadd isub imul idiv irem fadd fsub fmul fdiv
+    scat sadd scut sapp srange sone spush lpush lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref
+    chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
+    skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
+";
+
+struct Item<'t> {
+    words: HashSet<&'t str>,
+    body: HashSet<&'t str>,
+}
+
+fn is_word(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b >= 128
+}
+
+// Nazwy z kodu, bez napisów, komentarzy i tego, co stoi w `par::fail(…)`: ten kod nie działa w wątkach.
+fn code_words(code: &str) -> HashSet<&str> {
+    let (b, mut i, mut out) = (code.as_bytes(), 0, HashSet::new());
+    let text = |mut i: usize| {
+        while b[i] != b'"' {
+            i += 1 + (b[i] == b'\\') as usize;
+        }
+        i + 1
+    };
+    let mut skip = 0;
+    while i < b.len() {
+        match b[i] {
+            b'"' => i = text(i + 1),
+            b'\'' if b.get(i + 1) == Some(&b'\\') => i += 2 + b[i + 3..].iter().position(|x| *x == b'\'').unwrap_or(0) + 2,
+            b'\'' if b.get(i + 2) == Some(&b'\'') => i += 3,
+            b'/' if b.get(i + 1) == Some(&b'/') => i += b[i..].iter().position(|x| *x == b'\n').unwrap_or(b.len() - i),
+            b'/' if b.get(i + 1) == Some(&b'*') => i += code[i..].find("*/").map_or(b.len() - i, |n| n + 2),
+            b'(' if skip > 0 => (skip, i) = (skip + 1, i + 1),
+            b')' if skip > 0 => {
+                skip -= 1;
+                // Nawias samego `par::fail(`.
+                skip -= (skip == 1) as usize;
+                i += 1;
+            }
+            x if x.is_ascii_digit() => {
+                while i < b.len() && (is_word(b[i]) || (b[i] == b'.' && b.get(i + 1).is_some_and(|x| x.is_ascii_digit()))) {
+                    i += 1;
+                }
+            }
+            x if is_word(x) => {
+                let from = i;
+                while i < b.len() && is_word(b[i]) {
+                    i += 1;
+                }
+                let dot = from > 0 && b[from - 1] == b'.' && !(from > 1 && b[from - 2] == b'.');
+                // `f_x: …` to pole rekordu, a nie funkcja.
+                let field = code[from..].starts_with("f_") && b.get(i) == Some(&b':') && b.get(i + 1) != Some(&b':');
+                if skip == 0 && !field {
+                    out.insert(&code[from - dot as usize..i]);
+                    if &code[from..i] == "fail" && code[..from].ends_with("par::") {
+                        skip = 1;
+                    }
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
+// Kod bez podzielonych pętli.
+fn plain(code: &str) -> String {
+    let (mut out, mut par) = (String::new(), false);
+    for l in code.split_inclusive('\n') {
+        if l.starts_with(PAR) {
+            par = true;
+        } else if l.starts_with(SEQ) {
+            par = false;
+        } else if !par && !l.starts_with(END) {
+            out.push_str(l);
+        }
+    }
+    out
+}
+
+// Definicja zaczyna się na początku wiersza: `pub fn f_x(`, `struct S_X {`.
+fn defined(line: &str) -> Option<&str> {
+    let l = line.strip_prefix("pub ").unwrap_or(line);
+    let l = ["fn ", "static ", "struct ", "enum "].iter().find_map(|k| l.strip_prefix(k))?;
+    Some(&l[..l.bytes().position(|b| !is_word(b)).unwrap_or(l.len())])
+}
+fn own_name(w: &str) -> bool {
+    ["f_", "k_", "q_", "r_", "C_", "S_", "U_", "F_"].iter().any(|p| w.starts_with(p))
+}
+fn local_name(w: &str) -> bool {
+    let digits = |x: &str| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit());
+    ["v_", "A_", ".f_", "uv_", "wv_", ".A_"].iter().any(|p| w.starts_with(p)) || w.strip_prefix(['t', 'c']).is_some_and(digits)
+}
+
+struct Graph<'t> {
+    items: HashMap<&'t str, Item<'t>>,
+    safe: HashSet<&'t str>,
+}
+impl<'t> Graph<'t> {
+    // Definicje, do których dochodzi kod z tymi nazwami, albo nazwa, której wątkom nie wolno używać.
+    fn reach(&self, words: HashSet<&'t str>) -> Result<HashSet<&'t str>, String> {
+        let mut bad: Vec<&str> = vec![];
+        let (mut seen, mut todo) = (HashSet::new(), words.into_iter().collect::<Vec<_>>());
+        while let Some(w) = todo.pop() {
+            if self.safe.contains(w) || local_name(w) || seen.contains(w) {
+                continue;
+            }
+            match self.items.get(w) {
+                Some(x) if own_name(w) => {
+                    seen.insert(w);
+                    todo.extend(x.words.iter().copied());
+                }
+                _ => {
+                    seen.insert(w);
+                    bad.push(w);
+                }
+            }
+        }
+        bad.sort();
+        if bad.is_empty() { Ok(seen) } else { Err(bad.join(", ")) }
+    }
+}
+
+// Wybiera pętle i usuwa znaczniki. `root` to kod z definicjami rekordów i unii.
+pub(super) fn settle(root: &str, units: &mut [(String, String)]) {
+    let show = std::env::var_os("SOWA_PAR").is_some();
+    let flat: Vec<String> = units.iter().map(|(_, c)| plain(c)).collect();
+    let safe: HashSet<&str> = SAFE.split_whitespace().collect();
+    let mut items: HashMap<&str, Item> = HashMap::new();
+    for code in flat.iter().map(|x| x.as_str()).chain([root]) {
+        let mut at: Vec<(usize, &str)> = vec![];
+        let mut pos = 0;
+        for l in code.split_inclusive('\n') {
+            match defined(l) {
+                Some(n) if own_name(n) => at.push((pos, n)),
+                // Każdy inny wiersz od początku kolumny kończy poprzednią definicję.
+                _ if !l.starts_with([' ', '}', '\n', '/']) => at.push((pos, "")),
+                _ => {}
+            }
+            pos += l.len();
+        }
+        for (k, (from, n)) in at.iter().enumerate() {
+            if !n.is_empty() {
+                let end = at.get(k + 1).map_or(code.len(), |x| x.0);
+                // Stałą liczy wątek programu przed pętlą, a wątki tylko ją czytają: liczy się jej typ.
+                let text = &code[*from..end];
+                let text = if n.starts_with("C_") { text.split(" = ").next().unwrap().trim_start_matches("pub static") } else { text };
+                // Bez nagłówka, w którym każda funkcja ma swoją nazwę.
+                let body = text.split_once('\n').map_or("", |x| x.1);
+                items.insert(n, Item { words: code_words(text), body: code_words(body) });
+            }
+        }
+    }
+    let graph = Graph { items, safe };
+    // Funkcje, do których dochodzą wątki.
+    let mut shared: HashSet<String> = HashSet::new();
+    for (name, code) in units.iter_mut() {
+        if !code.contains(PAR) {
+            continue;
+        }
+        let mut out = String::new();
+        let mut rest = code.as_str();
+        while let Some(p) = rest.find(PAR) {
+            out.push_str(&rest[..p]);
+            let s = p + rest[p..].find(SEQ).unwrap();
+            let (head, body) = rest[p..s].split_once('\n').unwrap();
+            let (types, same) = head[PAR.len()..].split_once(';').unwrap();
+            let mut words = code_words(body);
+            words.extend(code_words(types));
+            let seq = rest[s..].split_once('\n').unwrap().1;
+            match choose(&graph, &words, &code_words(same)) {
+                Ok(seen) => {
+                    let mut consts: Vec<String> = seen.iter().filter(|n| n.starts_with("C_")).map(|n| format!("{n}.get();")).collect();
+                    consts.sort();
+                    shared.extend(seen);
+                    out.push_str(&body.replace(INIT, &consts.join(" ")).replace(&format!("{TURN}\n"), "par::check()?;\n"));
+                    if show {
+                        eprintln!("{name}: pętla równoległa");
+                    }
+                    rest = after(seq);
+                }
+                // W zwykłej pętli mogą być następne podzielone.
+                Err(why) => {
+                    if show {
+                        eprintln!("{name}: pętla zwykła przez {why}");
+                    }
+                    rest = seq;
+                }
+            }
+        }
+        out.push_str(rest);
+        *code = out.replace(&format!("{END}\n"), "");
+    }
+    // Funkcja rekurencyjna: dochodzi do siebie samej.
+    let back = |n: &str| graph.items.get(n).is_some_and(|x| graph.reach(x.body.clone()).is_ok_and(|r| r.contains(n)));
+    for (name, code) in units.iter_mut() {
+        let here = shared.contains(name.as_str());
+        let turn = if here { "par::check()?;\n" } else { "" };
+        let start = if here && back(name) { "par::check()?;\n" } else { "" };
+        *code = code.replace(&format!("{TURN}\n"), turn).replace(&format!("{START}\n"), start);
+    }
+}
+// Kod za końcem pętli, w której mogą być inne.
+fn after(mut code: &str) -> &str {
+    let mut open = 1;
+    while open > 0 {
+        let (line, rest) = code.split_once('\n').unwrap();
+        open += line.starts_with(PAR) as usize;
+        open -= line.starts_with(END) as usize;
+        code = rest;
+    }
+    code
+}
+// Definicje, do których dochodzi pętla podzielona, albo powód, dla którego zostaje zwykła. `same` to typy
+// zmiennych, które trzeba porównać: Float się nie nadaje, bo -0 równa się 0.
+fn choose(g: &Graph, words: &HashSet<&str>, same: &HashSet<&str>) -> Result<HashSet<String>, String> {
+    if same.contains("f64") || from_words(g, same)?.iter().any(|n| g.items[n].words.contains("f64")) {
+        return Err("Float".into());
+    }
+    Ok(from_words(g, words)?.into_iter().map(String::from).collect())
+}
+fn from_words<'t>(g: &Graph<'t>, words: &HashSet<&str>) -> Result<HashSet<&'t str>, String> {
+    let (mut start, mut bad) = (HashSet::new(), vec![]);
+    for w in words {
+        match g.items.get_key_value::<str>(w) {
+            Some((k, _)) => drop(start.insert(*k)),
+            None if g.safe.contains(w) || local_name(w) => {}
+            None => bad.push(w.to_string()),
+        }
+    }
+    match g.reach(start) {
+        Ok(x) if bad.is_empty() => Ok(x),
+        x => {
+            bad.extend(x.err());
+            bad.sort();
+            Err(bad.join(", "))
+        }
+    }
+}

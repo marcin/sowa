@@ -17,7 +17,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::{c_char, c_int, c_long, c_uchar, CStr, CString};
 use std::fmt::Write as _;
-use std::rc::Rc;
+pub use std::rc::Rc as Dc;
 
 // ---------- błędy ----------
 
@@ -89,19 +89,31 @@ struct Pools {
     left: Cell<usize>,
     big: [Cell<*mut u8>; BIG_LISTS],
     kept: Cell<usize>,
+    keep: usize,
 }
 thread_local! {
-    static POOLS: Pools = const {
+    static POOLS: Pools = const { Pools::new(BIG_KEEP) };
+}
+// Listy tego wątku. W pętli równoległej: patrz moduł par.
+#[inline(always)]
+fn pools() -> *const Pools {
+    if region() == 0 { main_pools() } else { par::pools() }
+}
+#[inline(always)]
+fn main_pools() -> *const Pools {
+    POOLS.with(|p| p as *const Pools)
+}
+impl Pools {
+    const fn new(keep: usize) -> Pools {
         Pools {
             free: [const { Cell::new(std::ptr::null_mut()) }; SMALL_MAX / SMALL_STEP + 1],
             next: Cell::new(std::ptr::null_mut()),
             left: Cell::new(0),
             big: [const { Cell::new(std::ptr::null_mut()) }; BIG_LISTS],
             kept: Cell::new(0),
+            keep,
         }
-    };
-}
-impl Pools {
+    }
     fn big_take(&self, (i, size): (usize, usize)) -> *mut u8 {
         let x = self.big[i].get();
         if !x.is_null() {
@@ -112,7 +124,7 @@ impl Pools {
         x
     }
     unsafe fn big_give(&self, x: *mut u8, (i, size): (usize, usize)) {
-        if self.kept.get() + size > BIG_KEEP {
+        if self.kept.get() + size > self.keep {
             self.big_clear();
         }
         *(x as *mut *mut u8) = self.big[i].get();
@@ -183,7 +195,7 @@ unsafe fn full(l: Layout) -> Layout {
 #[inline(never)]
 unsafe fn big_alloc(l: Layout, zeroed: bool) -> *mut u8 {
     if let (true, Some(list)) = (pooled(), big_list(l.size(), l.align())) {
-        let x = POOLS.with(|p| p.big_take(list));
+        let x = (*pools()).big_take(list);
         if !x.is_null() {
             if zeroed {
                 std::ptr::write_bytes(x, 0, l.size());
@@ -196,7 +208,7 @@ unsafe fn big_alloc(l: Layout, zeroed: bool) -> *mut u8 {
 #[inline(never)]
 unsafe fn big_dealloc(x: *mut u8, l: Layout) {
     match big_list(l.size(), l.align()) {
-        Some(list) if pooled() => POOLS.with(|p| p.big_give(x, list)),
+        Some(list) if pooled() => (*pools()).big_give(x, list),
         _ => System.dealloc(x, full(l)),
     }
 }
@@ -211,23 +223,29 @@ unsafe impl GlobalAlloc for Small {
         if !pooled() {
             return System.alloc(full(l));
         }
-        POOLS.with(|p| {
-            let n = l.size().div_ceil(SMALL_STEP);
-            let free = p.free[n].get();
-            if !free.is_null() {
-                p.free[n].set(*(free as *mut *mut u8));
-                return free;
+        let p = &*pools();
+        let n = l.size().div_ceil(SMALL_STEP);
+        let free = p.free[n].get();
+        if !free.is_null() {
+            p.free[n].set(*(free as *mut *mut u8));
+            return free;
+        }
+        if region() != 0 {
+            let x = par::from_stash(n);
+            if !x.is_null() {
+                p.free[n].set(*(x as *mut *mut u8));
+                return x;
             }
-            let size = n * SMALL_STEP;
-            let left = p.left.get();
-            if left < size {
-                return p.chunk(size);
-            }
-            let next = p.next.get();
-            p.next.set(next.add(size));
-            p.left.set(left - size);
-            next
-        })
+        }
+        let size = n * SMALL_STEP;
+        let left = p.left.get();
+        if left < size {
+            return p.chunk(size);
+        }
+        let next = p.next.get();
+        p.next.set(next.add(size));
+        p.left.set(left - size);
+        next
     }
     #[inline]
     unsafe fn dealloc(&self, x: *mut u8, l: Layout) {
@@ -243,11 +261,9 @@ unsafe impl GlobalAlloc for Small {
         if !pooled() {
             return System.dealloc(x, full(l));
         }
-        POOLS.with(|p| {
-            let free = &p.free[l.size().div_ceil(SMALL_STEP)];
-            *(x as *mut *mut u8) = free.get();
-            free.set(x);
-        })
+        let free = &(*pools()).free[l.size().div_ceil(SMALL_STEP)];
+        *(x as *mut *mut u8) = free.get();
+        free.set(x);
     }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         if !is_small(l.size(), l.align()) {
@@ -279,6 +295,171 @@ unsafe impl GlobalAlloc for Small {
     }
 }
 
+// ---------- liczniki referencji ----------
+//
+// Rc jak w `std`, ale z licznikiem, z którym pętla może działać w kilku wątkach (patrz „pętle równoległe")
+// bez kosztownych działań atomowych. Starsze 24 bity licznika to numer pętli równoległej, w której wartość
+// powstała, a 0 to każde inne miejsce. W trakcie pętli wartość z jej numerem widzi tylko wątek, który ją
+// utworzył, więc zmienia jej licznik zwyczajnie. Każda inna jest wspólna: wątek zapisuje u siebie, ile
+// referencji przybyło, a dodaje je na końcu. Program trzyma ją przez całą pętlę, więc nic jej nie zwolni.
+// Wartości z domknięciami i innymi `dyn` trzyma Dc, czyli zwykły Rc. Pętle równoległe ich nie widzą.
+const PAR: bool = cfg!(sowa_par);
+const REFS: usize = (1 << 40) - 1;
+// Numer trwającej pętli równoległej razy 2^40.
+static REGION: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+use core::sync::atomic::Ordering::Relaxed;
+
+#[inline(always)]
+fn region() -> usize {
+    if PAR { REGION.load(Relaxed) } else { 0 }
+}
+#[repr(transparent)]
+pub struct Count(core::sync::atomic::AtomicUsize);
+impl Count {
+    #[inline(always)]
+    fn new() -> Count {
+        Count(core::sync::atomic::AtomicUsize::new(region() | 1))
+    }
+    // Czy wartość widzi tylko ten wątek.
+    #[inline(always)]
+    fn mine(n: usize) -> bool {
+        let r = region();
+        r == 0 || n & !REFS == r
+    }
+    #[inline(always)]
+    fn up(&self) {
+        let n = self.0.load(Relaxed);
+        if Count::mine(n) { self.0.store(n + 1, Relaxed) } else { par::later(self, 1) }
+    }
+    // Zwraca, czy to była ostatnia referencja.
+    #[inline(always)]
+    fn down(&self) -> bool {
+        let n = self.0.load(Relaxed);
+        if Count::mine(n) {
+            self.0.store(n - 1, Relaxed);
+            n & REFS == 1
+        } else {
+            par::later(self, -1);
+            false
+        }
+    }
+    #[inline(always)]
+    fn one(&self) -> bool {
+        let n = self.0.load(Relaxed);
+        n & REFS == 1 && Count::mine(n)
+    }
+}
+
+// Układ jak w `std`, bo czyta go kod z native/: licznik, nieużywane słowo i wartość.
+#[repr(C)]
+struct Shared<T> {
+    rc: Count,
+    _weak: usize,
+    x: T,
+}
+pub struct Rc<T: 'static>(std::ptr::NonNull<Shared<T>>, core::marker::PhantomData<Shared<T>>);
+impl<T: 'static> Rc<T> {
+    #[inline(always)]
+    pub fn new(x: T) -> Rc<T> {
+        let b = Box::new(Shared { rc: Count::new(), _weak: 1, x });
+        Rc(std::ptr::NonNull::from(Box::leak(b)), core::marker::PhantomData)
+    }
+    #[inline(always)]
+    fn at(r: &Rc<T>) -> &Shared<T> {
+        // SAFETY: blok żyje, dopóki jest choć jedna referencja.
+        unsafe { r.0.as_ref() }
+    }
+    #[inline(always)]
+    pub fn ptr_eq(a: &Rc<T>, b: &Rc<T>) -> bool {
+        a.0 == b.0
+    }
+    // Czy to jedyna referencja.
+    #[inline(always)]
+    pub fn alone(r: &Rc<T>) -> bool {
+        Rc::at(r).rc.one()
+    }
+    #[inline(always)]
+    pub fn get_mut(r: &mut Rc<T>) -> Option<&mut T> {
+        // SAFETY: to jedyna referencja.
+        if Rc::at(r).rc.one() { Some(unsafe { &mut r.0.as_mut().x }) } else { None }
+    }
+    #[inline(always)]
+    pub fn try_unwrap(r: Rc<T>) -> Result<T, Rc<T>> {
+        if !Rc::at(&r).rc.one() {
+            return Err(r);
+        }
+        let r = std::mem::ManuallyDrop::new(r);
+        // SAFETY: to jedyna referencja, a blok powstał w new.
+        Ok(unsafe { Box::from_raw(r.0.as_ptr()) }.x)
+    }
+    // Wskaźnik na wartość; blok zaczyna się 16 bajtów wcześniej.
+    pub fn into_raw(r: Rc<T>) -> *const T {
+        let r = std::mem::ManuallyDrop::new(r);
+        unsafe { &raw const (*r.0.as_ptr()).x }
+    }
+    // SAFETY: p pochodzi z into_raw.
+    pub unsafe fn from_raw(p: *const T) -> Rc<T> {
+        let b = unsafe { (p as *mut u8).sub(std::mem::offset_of!(Shared<T>, x)) } as *mut Shared<T>;
+        Rc(unsafe { std::ptr::NonNull::new_unchecked(b) }, core::marker::PhantomData)
+    }
+    #[inline(never)]
+    unsafe fn free(b: *mut Shared<T>) {
+        if core::any::TypeId::of::<T>() == core::any::TypeId::of::<Vec<Str>>() {
+            // SAFETY: T to Vec<Str>, a nikt inny już jej nie widzi.
+            drop_all(unsafe { &mut *(&raw mut (*b).x).cast::<Vec<Str>>() });
+        }
+        drop(unsafe { Box::from_raw(b) })
+    }
+}
+impl<T: Clone + 'static> Rc<T> {
+    #[inline(always)]
+    pub fn make_mut(r: &mut Rc<T>) -> &mut T {
+        if !Rc::at(r).rc.one() {
+            *r = Rc::new(T::clone(r));
+        }
+        // SAFETY: to jedyna referencja.
+        unsafe { &mut r.0.as_mut().x }
+    }
+}
+impl<T: 'static> Drop for Rc<T> {
+    #[inline(always)]
+    fn drop(&mut self) {
+        if Rc::at(self).rc.down() {
+            // SAFETY: to była ostatnia referencja.
+            unsafe { Rc::free(self.0.as_ptr()) }
+        }
+    }
+}
+impl<T: 'static> Clone for Rc<T> {
+    #[inline(always)]
+    fn clone(&self) -> Rc<T> {
+        Rc::at(self).rc.up();
+        Rc(self.0, core::marker::PhantomData)
+    }
+}
+impl<T: 'static> std::ops::Deref for Rc<T> {
+    type Target = T;
+    #[inline(always)]
+    fn deref(&self) -> &T {
+        &Rc::at(self).x
+    }
+}
+impl<T: Default + 'static> Default for Rc<T> {
+    fn default() -> Rc<T> {
+        Rc::new(T::default())
+    }
+}
+impl<T: std::fmt::Debug + 'static> std::fmt::Debug for Rc<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
+    }
+}
+impl<T: PartialEq + 'static> PartialEq for Rc<T> {
+    fn eq(&self, o: &Rc<T>) -> bool {
+        **self == **o
+    }
+}
+
 // ---------- tekst ----------
 //
 // String zajmuje 16 bajtów. Tekst do 15 bajtów leży w samej wartości, dopełniony zerami, a dłuższy
@@ -293,7 +474,8 @@ enum Tag { L0, L1, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11, L12, L13, L14, L15,
 
 #[repr(C)]
 pub struct Str {
-    // Początek tekstu, jego długość i odległość od początku bufora. W krótkim tekście: 15 bajtów tekstu.
+    // Początek tekstu, jego długość i odległość od początku bufora w szesnastkach bajtów. W krótkim tekście:
+    // 15 bajtów tekstu.
     p: *const u8,
     n: u32,
     o: [u8; 3],
@@ -302,13 +484,17 @@ pub struct Str {
 
 #[repr(C)]
 struct Buf {
-    rc: Cell<usize>,
+    rc: Count,
     used: Cell<u32>,
     cap: u32,
 }
 const BUF: usize = std::mem::size_of::<Buf>();
-// Mały wycinek większego bufora jest kopiowany, żeby nie trzymał w pamięci całego tekstu.
+// Mały wycinek większego bufora jest kopiowany, żeby nie trzymał w pamięci całego tekstu. Gdy kopie zajmą
+// razem 1/64 bufora, program najwyraźniej potrzebuje całości, więc następne wycinki już go dzielą. Ile bajtów
+// skopiowano, mówi licznik za końcem takiego bufora.
 const SHARE: usize = 4 << 20;
+// Dalej niż 2^24 szesnastek bajtów wycinek nie może się zacząć.
+const FAR: usize = 1 << 28;
 
 #[allow(unsafe_op_in_unsafe_fn)]
 impl Buf {
@@ -320,14 +506,27 @@ impl Buf {
         }
         // SAFETY: rozmiar jest większy od zera, a pamięć zwalnia Buf::free z tym samym rozmiarem.
         unsafe {
-            let l = std::alloc::Layout::from_size_align_unchecked(size, 8);
+            let l = Buf::layout(size - BUF);
             let b = std::alloc::alloc(l) as *mut Buf;
             if b.is_null() {
                 std::alloc::handle_alloc_error(l);
             }
-            b.write(Buf { rc: Cell::new(1), used: Cell::new(0), cap: (size - BUF) as u32 });
+            b.write(Buf { rc: Count::new(), used: Cell::new(0), cap: (size - BUF) as u32 });
+            if size - BUF > SHARE {
+                Buf::copied(b).store(0, Relaxed);
+            }
             b
         }
+    }
+    #[inline(always)]
+    fn layout(cap: usize) -> std::alloc::Layout {
+        let size = cap + BUF + if cap > SHARE { 16 } else { 0 };
+        // SAFETY: rozmiar jest mniejszy niż 5 GB, a wyrównanie to potęga dwójki.
+        unsafe { std::alloc::Layout::from_size_align_unchecked(size, 16) }
+    }
+    // Tylko dla bufora większego niż SHARE.
+    unsafe fn copied<'a>(b: *mut Buf) -> &'a core::sync::atomic::AtomicUsize {
+        &*(Buf::data(b).add((*b).cap as usize) as *const core::sync::atomic::AtomicUsize)
     }
     // Większy bufor z tą samą treścią. Woła go tylko jedyny właściciel.
     unsafe fn grow(b: *mut Buf, cap: usize) -> *mut Buf {
@@ -335,17 +534,24 @@ impl Buf {
         if size > u32::MAX as usize {
             too_long();
         }
-        let old = std::alloc::Layout::from_size_align_unchecked((*b).cap as usize + BUF, 8);
-        let b = std::alloc::realloc(b as *mut u8, old, size) as *mut Buf;
+        let new = Buf::layout(size - BUF);
+        let b = std::alloc::realloc(b as *mut u8, Buf::layout((*b).cap as usize), new.size()) as *mut Buf;
         if b.is_null() {
-            std::alloc::handle_alloc_error(std::alloc::Layout::from_size_align_unchecked(size, 8));
+            std::alloc::handle_alloc_error(new);
         }
         (*b).cap = (size - BUF) as u32;
+        if size - BUF > SHARE {
+            Buf::copied(b).store(0, Relaxed);
+        }
         b
     }
     #[inline(never)]
     unsafe fn free(b: *mut Buf) {
-        std::alloc::dealloc(b as *mut u8, std::alloc::Layout::from_size_align_unchecked((*b).cap as usize + BUF, 8));
+        std::alloc::dealloc(b as *mut u8, Buf::layout((*b).cap as usize));
+    }
+    #[inline(always)]
+    fn own(&self) -> bool {
+        Count::mine(self.rc.0.load(Relaxed))
     }
     #[inline(always)]
     unsafe fn data(b: *mut Buf) -> *mut u8 {
@@ -458,10 +664,12 @@ impl Str {
         // SAFETY: znak ma najwyżej 4 bajty.
         unsafe { Str::small(s.as_ptr(), s.len()) }
     }
-    // Przejmuje jedną referencję do bufora. Tekst ma co najmniej 16 bajtów, a at mieści się w 24 bitach.
+    // Przejmuje jedną referencję do bufora. Tekst ma co najmniej 16 bajtów, a at jest mniejsze od FAR. Bufor
+    // zaczyna się na granicy 16 bajtów, więc wystarczy zapamiętać, ile szesnastek przed początkiem tekstu.
     #[inline(always)]
     unsafe fn heap(b: *mut Buf, at: usize, n: usize) -> Str {
-        Str { p: Buf::data(b).add(at), n: n as u32, o: [at as u8, (at >> 8) as u8, (at >> 16) as u8], t: Tag::Buf }
+        let k = at >> 4;
+        Str { p: Buf::data(b).add(at), n: n as u32, o: [k as u8, (k >> 8) as u8, (k >> 16) as u8], t: Tag::Buf }
     }
     #[inline(always)]
     pub fn key(&self) -> [u64; 2] {
@@ -481,12 +689,14 @@ impl Str {
         (k[0].to_be() as u128) << 64 | k[1].to_be() as u128
     }
     #[inline(always)]
-    fn at(&self) -> usize {
-        (self.key()[1] >> 32) as usize & 0xff_ffff
-    }
-    #[inline(always)]
     unsafe fn buf(&self) -> *mut Buf {
-        self.p.sub(self.at() + BUF) as *mut Buf
+        let back = (self.key()[1] >> 32) as usize & 0xff_ffff;
+        self.p.wrapping_sub((self.p as usize & 15) + (back << 4) + BUF) as *mut Buf
+    }
+    // Początek tekstu w buforze.
+    #[inline(always)]
+    unsafe fn at(&self) -> usize {
+        self.p as usize - Buf::data(self.buf()) as usize
     }
     #[inline(always)]
     fn raw(&self) -> (*const u8, usize) {
@@ -522,11 +732,55 @@ impl Str {
                 return Str { p: q, n: n as u32, o: [0; 3], t: Tag::Lit };
             }
             let (f, at) = (self.buf(), self.at() + a);
-            if at >> 24 != 0 || (*f).cap as usize > SHARE && n < (*f).cap as usize / 16 {
+            if at >= FAR || (*f).cap as usize > SHARE && n < (*f).cap as usize / 16 && Str::apart(f, n) {
                 return Str::new(std::str::from_utf8_unchecked(std::slice::from_raw_parts(q, n)));
             }
-            (*f).rc.set((*f).rc.get() + 1);
+            (*f).rc.up();
             Str::heap(f, at, n)
+        }
+    }
+    // Czy wycinek n bajtów dużego bufora skopiować.
+    #[inline]
+    unsafe fn apart(f: *mut Buf, n: usize) -> bool {
+        let done = Buf::copied(f);
+        if done.load(Relaxed) + n > (*f).cap as usize / 64 {
+            return false;
+        }
+        done.fetch_add(n, Relaxed);
+        true
+    }
+    // Miejsce na n bajtów za końcem tekstu, w buforze, do którego nikt inny nie dopisze. None: tekst z nimi
+    // jest za krótki albo za długi na bufor.
+    unsafe fn room(&mut self, n: usize) -> Option<*mut u8> {
+        let (k, all) = (self.len(), self.len() + n);
+        if all < 16 || all + BUF + 15 > u32::MAX as usize {
+            return None;
+        }
+        if self.t == Tag::Buf {
+            let b = self.buf();
+            let end = self.at() + k;
+            if end == (*b).used.get() as usize && (*b).own() {
+                if end + n <= (*b).cap as usize {
+                    return Some(Buf::data(b).add(end));
+                }
+                if self.at() == 0 && (*b).rc.one() {
+                    self.p = Buf::data(Buf::grow(b, all));
+                    return Some((self.p as *mut u8).add(k));
+                }
+            }
+        }
+        let b = Buf::new(all);
+        std::ptr::copy_nonoverlapping(self.as_ptr(), Buf::data(b), k);
+        (*b).used.set(k as u32);
+        *self = Str::heap(b, 0, k);
+        Some(Buf::data(b).add(k))
+    }
+    // Miejsce z room jest już zapisane.
+    unsafe fn longer(&mut self, n: usize) {
+        if n > 0 {
+            let used = &(*self.buf()).used;
+            used.set(used.get() + n as u32);
+            self.n += n as u32;
         }
     }
     // Wycinek podany jako &str, który leży w tym tekście.
@@ -543,13 +797,46 @@ impl Drop for Str {
             // SAFETY: ta wartość trzyma jedną referencję do bufora.
             unsafe {
                 let b = self.buf();
-                let r = (*b).rc.get() - 1;
-                (*b).rc.set(r);
-                if r == 0 {
+                if (*b).rc.down() {
                     Buf::free(b);
                 }
             }
         }
+    }
+}
+// Wycinki jednego tekstu leżą zwykle na liście obok siebie. Licznik ich bufora maleje raz o tyle, ile ich jest,
+// bo każde zmniejszenie z osobna czekałoby na poprzednie.
+fn drop_all(v: &mut Vec<Str>) {
+    if region() != 0 {
+        return;
+    }
+    let (p, n) = (v.as_ptr(), v.len());
+    // SAFETY: po set_len lista nie zwolni już tekstów, a każdy oddaje tu swoją jedną referencję. Bufor
+    // znika dopiero z ostatnią, więc żyje, gdy zmniejsza się jego licznik.
+    unsafe {
+        v.set_len(0);
+        let give = |b: *mut Buf, k: usize| {
+            if k > 0 {
+                let c = &(*b).rc.0;
+                c.store(c.load(Relaxed) - k, Relaxed);
+                if (c.load(Relaxed) & REFS) == 0 {
+                    Buf::free(b);
+                }
+            }
+        };
+        let (mut last, mut k) = (std::ptr::null_mut(), 0);
+        for i in 0..n {
+            let s = &*p.add(i);
+            if s.t == Tag::Buf {
+                let b = s.buf();
+                if b != last {
+                    give(last, k);
+                    (last, k) = (b, 0);
+                }
+                k += 1;
+            }
+        }
+        give(last, k);
     }
 }
 impl Clone for Str {
@@ -558,8 +845,7 @@ impl Clone for Str {
         // SAFETY: kopia dostaje własną referencję do bufora.
         unsafe {
             if self.t == Tag::Buf {
-                let b = self.buf();
-                (*b).rc.set((*b).rc.get() + 1);
+                (*self.buf()).rc.up();
             }
             std::ptr::read(self)
         }
@@ -598,8 +884,8 @@ impl From<&str> for Str {
         Str::new(s)
     }
 }
-impl From<Rc<str>> for Str {
-    fn from(s: Rc<str>) -> Str {
+impl From<Dc<str>> for Str {
+    fn from(s: Dc<str>) -> Str {
         Str::new(&s)
     }
 }
@@ -669,10 +955,11 @@ pub fn sadd(mut a: Str, parts: &[&str]) -> Str {
         let mut b = a.buf();
         let (at, k) = (a.at(), a.len());
         let end = at + k;
-        let last = end == (*b).used.get() as usize;
+        // W pętli równoległej do wspólnego bufora nie dopisuje nikt.
+        let last = end == (*b).used.get() as usize && (*b).own();
         if !last || end + more > (*b).cap as usize {
             let cap = n.max(2 * k);
-            if last && at == 0 && (*b).rc.get() == 1 {
+            if last && at == 0 && (*b).rc.one() {
                 b = Buf::grow(b, cap);
                 a.p = Buf::data(b);
             } else {
@@ -716,7 +1003,7 @@ pub fn sput(a: &mut Str, b: &Str) -> bool {
     unsafe {
         let w = a.buf();
         let end = a.at() + a.n as usize;
-        if end != (*w).used.get() as usize || end + 16 > (*w).cap as usize {
+        if end != (*w).used.get() as usize || end + 16 > (*w).cap as usize || !(*w).own() {
             return false;
         }
         (Buf::data(w).add(end) as *mut [u64; 2]).write_unaligned(k);
@@ -788,7 +1075,7 @@ fn slong(mut a: Str, b: &Str) -> Str {
         unsafe {
             let w = a.buf();
             let end = a.at() + a.len();
-            if end == (*w).used.get() as usize && end + m <= (*w).cap as usize {
+            if end == (*w).used.get() as usize && end + m <= (*w).cap as usize && (*w).own() {
                 put(Buf::data(w).add(end), p, m);
                 (*w).used.set((end + m) as u32);
                 a.n += m as u32;
@@ -807,7 +1094,7 @@ fn sshort(mut a: Str, k: [u64; 2]) -> Str {
         unsafe {
             let w = a.buf();
             let end = a.at() + a.len();
-            if end == (*w).used.get() as usize && end + 16 <= (*w).cap as usize {
+            if end == (*w).used.get() as usize && end + 16 <= (*w).cap as usize && (*w).own() {
                 (Buf::data(w).add(end) as *mut [u64; 2]).write_unaligned(k);
                 (*w).used.set((end + m) as u32);
                 a.n += m as u32;
@@ -819,6 +1106,1137 @@ fn sshort(mut a: Str, k: [u64; 2]) -> Str {
     let b = unsafe { std::mem::transmute::<[u64; 2], Str>(k) };
     sadd(a, &[&b])
 }
+
+// ---------- pętle równoległe ----------
+//
+// Kod Sowy bez uprawnień niczego nie zmienia poza swoimi zmiennymi, więc kolejność obrotów pętli widać tylko
+// w tym, co przechodzi z obrotu do obrotu. Takie zmienne są trzech rodzajów (generator wybiera je w par.rs):
+// - Acc: pętla tylko do niej dopisuje. Każdy kawałek pętli zaczyna od pustej, a na końcu są sklejane.
+// - Step: w każdym obrocie zmienia się o tyle samo, więc wartość na początku kawałka jest znana.
+// - Guess: każda inna. Kawałek zaczyna od wartości sprzed pętli równoległej, robi na próbę obrót tuż przed
+//   swoim i dopiero potem liczy swoje. Po pętli trzeba sprawdzić, czy zaczął od tego, co zostawił poprzedni
+//   kawałek, albo czy nie czytał zmiennej przed pierwszym przypisaniem.
+// - Exact: wartości na początku kawałków policzył wcześniej wątek programu (each_after).
+// - Tail: jak Exact, ale pętla do niej tylko dopisuje, więc wartość na początku kawałka to początek końcowej.
+//   Wystarczy zapamiętać długość, a skopiuje go dopiero wątek.
+// Pętla zaczyna zwyczajnie. Dopiero gdy z czasu pierwszych obrotów widać, że reszta potrwa dłużej niż
+// uruchomienie wątków, resztę dzielą między siebie wątki. Kawałek, który trafił na błąd albo na złe
+// przypuszczenie, jest liczony jeszcze raz zwyczajnie, więc wynik i błąd są zawsze takie jak bez wątków.
+pub mod par {
+    use super::*;
+    use std::cell::UnsafeCell;
+    use std::ffi::c_void;
+    use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering::*};
+
+    // Program widzi obrót pętli od a do b jako zwykłą funkcję, która zmienia stan.
+    pub trait State: Sized {
+        // Stan na początku kawałka, który zaczyna się `ahead` obrotów dalej.
+        fn fork(&self, ahead: i64) -> Self;
+        // Czy kawałek o numerze k zaczął od właściwego stanu: `from` daje stan na początku kawałka, a `all`
+        // po nim.
+        fn fits(&self, from: Nth<Self>, all: Nth<Self>, k: usize) -> bool;
+        // Stan po wszystkich kawałkach.
+        fn join(&mut self, all: Vec<Self>);
+        // Dla `each_link`: czy następne obroty wyjdą z obu stanów tak samo, ile już dopisano i stan bez tego,
+        // co dopisano wcześniej.
+        fn same(&self, _: &Self) -> bool {
+            true
+        }
+        fn sizes(&self, _: &mut Vec<i64>) {}
+        // Dla `each_after`: stan bez tego, co odtworzy `fill` ze stanu po pętli i z długości z `sizes`.
+        fn mark(&self) -> Self {
+            self.fork(0)
+        }
+        fn fill(&mut self, _: &Self, _: &mut dyn Iterator<Item = i64>) {}
+        fn cut(&mut self, _: &mut dyn Iterator<Item = i64>) {}
+    }
+    // Stan z kawałka o podanym numerze.
+    type Nth<'a, S> = &'a dyn Fn(usize) -> &'a S;
+    pub struct Acc<T>(pub T);
+    pub struct Link<T>(pub T);
+    pub struct Step(pub i64, pub i64);
+    pub struct Exact<T>(pub T);
+    pub struct Tail<T>(pub T);
+    pub struct Guess<T> {
+        pub x: T,
+        // Czy kawałek przypisał zmienną i czy czytał ją wcześniej.
+        pub set: bool,
+        pub used: bool,
+    }
+    impl<T> Guess<T> {
+        #[inline(always)]
+        pub fn new(x: T) -> Guess<T> {
+            Guess { x, set: false, used: false }
+        }
+    }
+    impl<T: Grow> State for Acc<T> {
+        fn fork(&self, _: i64) -> Self {
+            Acc(T::none())
+        }
+        fn fits(&self, _: Nth<Self>, all: Nth<Self>, k: usize) -> bool {
+            self.0.fits(&mut (0..=k).map(|j| &all(j).0))
+        }
+        fn join(&mut self, all: Vec<Self>) {
+            self.0.grow(all.into_iter().map(|x| x.0).collect())
+        }
+        fn sizes(&self, out: &mut Vec<i64>) {
+            out.push(self.0.size());
+        }
+        fn fill(&mut self, _: &Self, sizes: &mut dyn Iterator<Item = i64>) {
+            sizes.next();
+        }
+        fn cut(&mut self, sizes: &mut dyn Iterator<Item = i64>) {
+            match sizes.next() {
+                Some(n) if n != 0 => self.0.cut(n),
+                _ => {}
+            }
+        }
+    }
+    impl<T: Val> State for Link<T> {
+        fn fork(&self, _: i64) -> Self {
+            Link(self.0.clone())
+        }
+        fn fits(&self, _: Nth<Self>, _: Nth<Self>, _: usize) -> bool {
+            true
+        }
+        fn join(&mut self, all: Vec<Self>) {
+            if let Some(x) = all.into_iter().last() {
+                self.0 = x.0;
+            }
+        }
+        fn same(&self, o: &Self) -> bool {
+            self.0.eqv(&o.0)
+        }
+    }
+    impl State for Step {
+        fn fork(&self, ahead: i64) -> Self {
+            // Poza zakresem obrót i tak skończy się błędem, a powtórzy go zwykła pętla.
+            Step(self.0.wrapping_add(self.1.wrapping_mul(ahead)), self.1)
+        }
+        fn fits(&self, _: Nth<Self>, _: Nth<Self>, _: usize) -> bool {
+            true
+        }
+        fn join(&mut self, all: Vec<Self>) {
+            if let Some(x) = all.last() {
+                self.0 = x.0;
+            }
+        }
+    }
+    impl<T: Val> State for Exact<T> {
+        fn fork(&self, _: i64) -> Self {
+            Exact(self.0.clone())
+        }
+        fn fits(&self, _: Nth<Self>, _: Nth<Self>, _: usize) -> bool {
+            true
+        }
+        fn join(&mut self, all: Vec<Self>) {
+            if let Some(x) = all.into_iter().last() {
+                self.0 = x.0;
+            }
+        }
+    }
+    impl<T: Grow + Clone> State for Tail<T> {
+        fn fork(&self, _: i64) -> Self {
+            Tail(self.0.clone())
+        }
+        fn mark(&self) -> Self {
+            Tail(T::none())
+        }
+        fn fits(&self, _: Nth<Self>, _: Nth<Self>, _: usize) -> bool {
+            true
+        }
+        fn join(&mut self, all: Vec<Self>) {
+            if let Some(x) = all.into_iter().last() {
+                self.0 = x.0;
+            }
+        }
+        fn sizes(&self, out: &mut Vec<i64>) {
+            out.push(self.0.size());
+        }
+        fn fill(&mut self, end: &Self, sizes: &mut dyn Iterator<Item = i64>) {
+            if let Some(n) = sizes.next() {
+                self.0 = end.0.first(n as usize);
+            }
+        }
+    }
+    impl<T: Val> State for Guess<T> {
+        fn fork(&self, _: i64) -> Self {
+            Guess::new(self.x.clone())
+        }
+        fn fits(&self, from: Nth<Self>, all: Nth<Self>, k: usize) -> bool {
+            !all(k).used || (0..k).rev().map(all).find(|g| g.set).map_or(&self.x, |g| &g.x).eqv(&from(k).x)
+        }
+        fn join(&mut self, all: Vec<Self>) {
+            if let Some(g) = all.into_iter().rev().find(|g| g.set) {
+                self.x = g.x;
+            }
+        }
+    }
+    macro_rules! states {
+        ($($x:ident $i:tt),*) => {
+            impl<$($x: State),*> State for ($($x,)*) {
+                fn fork(&self, ahead: i64) -> Self {
+                    ($(self.$i.fork(ahead),)*)
+                }
+                fn fits(&self, from: Nth<Self>, all: Nth<Self>, k: usize) -> bool {
+                    $(self.$i.fits(&|j| &from(j).$i, &|j| &all(j).$i, k))&&*
+                }
+                fn join(&mut self, all: Vec<Self>) {
+                    $(#[allow(non_snake_case)] let mut $x = Vec::with_capacity(all.len());)*
+                    for s in all {
+                        $($x.push(s.$i);)*
+                    }
+                    $(self.$i.join($x);)*
+                }
+                fn same(&self, o: &Self) -> bool {
+                    $(self.$i.same(&o.$i))&&*
+                }
+                fn sizes(&self, out: &mut Vec<i64>) {
+                    $(self.$i.sizes(out);)*
+                }
+                fn mark(&self) -> Self {
+                    ($(self.$i.mark(),)*)
+                }
+                fn fill(&mut self, end: &Self, sizes: &mut dyn Iterator<Item = i64>) {
+                    $(self.$i.fill(&end.$i, sizes);)*
+                }
+                fn cut(&mut self, sizes: &mut dyn Iterator<Item = i64>) {
+                    $(self.$i.cut(sizes);)*
+                }
+            }
+        };
+    }
+    states!(A 0);
+    states!(A 0, B 1);
+    states!(A 0, B 1, C 2);
+    states!(A 0, B 1, C 2, D 3);
+    states!(A 0, B 1, C 2, D 3, E 4);
+    states!(A 0, B 1, C 2, D 3, E 4, F 5);
+    states!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+    states!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
+
+    // Zmienna, do której pętla tylko dopisuje.
+    pub trait Grow: Sized {
+        fn none() -> Self;
+        fn grow(&mut self, more: Vec<Self>);
+        // Ile dopisano do pustej wartości i ta wartość bez pierwszych n.
+        fn size(&self) -> i64;
+        fn cut(&mut self, n: i64);
+        // Pierwsze n.
+        fn first(&self, n: usize) -> Self;
+        // Czy zwykła pętla doszłaby do końca tych kawałków bez błędu.
+        fn fits(&self, _: &mut dyn Iterator<Item = &Self>) -> bool {
+            true
+        }
+    }
+    // Licznik: pętla tylko dodaje do niego liczby jednego znaku i go nie czyta, więc wystarczy sprawdzić zakres
+    // na końcu kawałka.
+    impl Grow for i64 {
+        fn none() -> i64 {
+            0
+        }
+        fn grow(&mut self, more: Vec<i64>) {
+            for x in more {
+                *self += x;
+            }
+        }
+        fn size(&self) -> i64 {
+            *self
+        }
+        fn cut(&mut self, n: i64) {
+            *self -= n;
+        }
+        fn first(&self, n: usize) -> i64 {
+            n as i64
+        }
+        fn fits(&self, more: &mut dyn Iterator<Item = &i64>) -> bool {
+            more.fold(*self, |a, b| a + b).unsigned_abs() < 1 << 53
+        }
+    }
+    impl Grow for Str {
+        fn none() -> Str {
+            const { Str::lit("") }
+        }
+        fn grow(&mut self, more: Vec<Str>) {
+            let n: usize = more.iter().map(|x| x.len()).sum();
+            // SAFETY: room daje bufor tylko dla tego tekstu, z miejscem na n bajtów za jego końcem.
+            unsafe {
+                let Some(to) = self.room(n) else { return more.iter().for_each(|x| *self = sone(std::mem::replace(self, Str::none()), x)) };
+                let mut at = 0;
+                let from: Vec<(*const u8, usize, usize)> = more.iter().map(|x| (x.as_ptr(), x.len(), place(&mut at, x.len()))).collect();
+                copy(to, &from, n);
+                self.longer(n);
+            }
+        }
+        fn size(&self) -> i64 {
+            self.len() as i64
+        }
+        fn cut(&mut self, n: i64) {
+            *self = sadd(Str::none(), &[&self[n as usize..]]);
+        }
+        fn first(&self, n: usize) -> Str {
+            Str::new(&self[..n])
+        }
+    }
+    impl<T: Clone> Grow for Rc<Vec<T>> {
+        fn none() -> Self {
+            Rc::new(vec![])
+        }
+        fn grow(&mut self, more: Vec<Self>) {
+            let to = Rc::make_mut(self);
+            let mut own: Vec<Vec<T>> = more.into_iter().map(|x| Rc::try_unwrap(x).unwrap_or_else(|x| (*x).clone())).collect();
+            append(to, &mut own);
+        }
+        fn size(&self) -> i64 {
+            self.len() as i64
+        }
+        fn cut(&mut self, n: i64) {
+            Rc::make_mut(self).drain(..n as usize);
+        }
+        fn first(&self, n: usize) -> Self {
+            Rc::new(self[..n].to_vec())
+        }
+    }
+    impl Grow for Strs {
+        fn none() -> Strs {
+            Strs::E
+        }
+        fn grow(&mut self, more: Vec<Strs>) {
+            let mut more: Vec<Strs> = more.into_iter().filter(|x| !x.is_empty()).collect();
+            if self.is_empty() && more.len() == 1 {
+                *self = more.pop().unwrap();
+                return;
+            }
+            if let (Strs::A(t), true) = (&mut *self, more.iter().all(|x| matches!(x, Strs::A(_)))) {
+                return t.grow(more.into_iter().map(|x| x.text()).collect());
+            }
+            let mut all = std::mem::take(self).list();
+            all.grow(more.into_iter().map(|x| x.list()).collect());
+            *self = Strs::L(all);
+        }
+        fn size(&self) -> i64 {
+            self.len() as i64
+        }
+        fn cut(&mut self, n: i64) {
+            let mut all = std::mem::take(self).list();
+            all.cut(n);
+            *self = Strs::L(all);
+        }
+        fn first(&self, n: usize) -> Strs {
+            match self {
+                Strs::A(t) => Strs::A(Str::new(&t[..n])),
+                Strs::L(v) => Strs::L(v.first(n)),
+                Strs::P(_) => Strs::of(self.iter().take(n).collect()),
+            }
+        }
+    }
+    // Przenosi elementy na koniec `to`.
+    pub(super) fn append<T>(to: &mut Vec<T>, own: &mut [Vec<T>]) {
+        let n: usize = own.iter().map(|x| x.len()).sum();
+        to.reserve(n);
+        let size = std::mem::size_of::<T>();
+        let mut at = 0;
+        let from: Vec<(*const u8, usize, usize)> =
+            own.iter().map(|x| (x.as_ptr() as *const u8, x.len() * size, place(&mut at, x.len() * size))).collect();
+        // SAFETY: miejsce jest zarezerwowane, a stare wektory oddają swoje elementy.
+        unsafe {
+            copy(to.as_mut_ptr().add(to.len()) as *mut u8, &from, n * size);
+            own.iter_mut().for_each(|x| x.set_len(0));
+            to.set_len(to.len() + n);
+        }
+    }
+    fn place(at: &mut usize, n: usize) -> usize {
+        *at += n;
+        *at - n
+    }
+    // Kopiuje kawałki (skąd, ile, gdzie względem `to`). Dużo bajtów kopiuje kilka wątków.
+    pub(super) unsafe fn copy(to: *mut u8, from: &[(*const u8, usize, usize)], n: usize) {
+        let one = |&(p, n, at): &(*const u8, usize, usize)| unsafe { std::ptr::copy_nonoverlapping(p, to.add(at), n) };
+        if n < 1 << 20 || !ready() {
+            return from.iter().for_each(one);
+        }
+        run(from.len(), 6, &|k| one(&from[k]));
+    }
+
+    // ---------- wątki ----------
+
+    unsafe extern "C" {
+        fn pthread_create(t: *mut usize, attr: *const c_void, f: extern "C" fn(*mut c_void) -> *mut c_void, x: *mut c_void) -> c_int;
+        fn pthread_attr_init(a: *mut c_void) -> c_int;
+        fn pthread_attr_setstack(a: *mut c_void, x: *mut c_void, n: usize) -> c_int;
+        fn pthread_attr_destroy(a: *mut c_void) -> c_int;
+        fn pthread_mutex_init(m: *mut c_void, a: *const c_void) -> c_int;
+        fn pthread_mutex_lock(m: *mut c_void) -> c_int;
+        fn pthread_mutex_unlock(m: *mut c_void) -> c_int;
+        fn pthread_cond_init(c: *mut c_void, a: *const c_void) -> c_int;
+        fn pthread_cond_wait(c: *mut c_void, m: *mut c_void) -> c_int;
+        fn pthread_cond_broadcast(c: *mut c_void) -> c_int;
+        fn mmap(x: *mut u8, n: usize, prot: c_int, flags: c_int, file: c_int, at: i64) -> *mut u8;
+        fn mprotect(x: *mut u8, n: usize, prot: c_int) -> c_int;
+        fn sysconf(what: c_int) -> c_long;
+    }
+    // Więcej wątków przeszkadza sobie w systemie przy przydzielaniu pamięci.
+    const MOST: usize = 20;
+    // Tyle stosu ma wątek; dalej niż do LIMIT nie wejdzie żadna funkcja rekurencyjna.
+    const STACK: usize = 256 << 20;
+    const LIMIT: usize = 192 << 20;
+    // Stosy wątków leżą obok siebie od adresu AREA, każdy na granicy STACK, więc swoje dane wątek znajduje
+    // po adresie stosu. Są na początku tej pamięci, przed stroną, której nie wolno dotknąć: stos kończy się
+    // przed nią. Wątek programu ma dane w MINE.
+    static AREA: AtomicUsize = AtomicUsize::new(0);
+    static MINE: AtomicPtr<Own> = AtomicPtr::new(std::ptr::null_mut());
+    const GAP: usize = 64 << 10;
+
+    // To, co wątek ma tylko dla siebie w trakcie pętli równoległej.
+    #[repr(C, align(64))]
+    struct Own {
+        // Wątek programu używa swoich zwykłych list.
+        pools: *const Pools,
+        late: [Cell<(usize, isize)>; LATE],
+        // Adres, poniżej którego stos jest za głęboki.
+        deep: usize,
+        // Kawałek liczony od złego stanu może nie mieć końca, więc ma czas do tej chwili.
+        until: Cell<u64>,
+        tick: Cell<u32>,
+        no: usize,
+    }
+    impl Own {
+        fn new(pools: *const Pools, no: usize, deep: usize) -> Own {
+            let late = [const { Cell::new((0, 0)) }; LATE];
+            Own { pools, late, deep, until: Cell::new(0), tick: Cell::new(0), no }
+        }
+    }
+    // Początek stosu programu, który ma go 512 MB.
+    static BASE: AtomicUsize = AtomicUsize::new(0);
+    #[inline(always)]
+    fn sp() -> usize {
+        let x: usize;
+        // SAFETY: tylko odczyt rejestru.
+        unsafe {
+            #[cfg(target_arch = "aarch64")]
+            core::arch::asm!("mov {}, sp", out(reg) x, options(pure, nomem, nostack, preserves_flags));
+            #[cfg(target_arch = "x86_64")]
+            core::arch::asm!("mov {}, rsp", out(reg) x, options(pure, nomem, nostack, preserves_flags));
+        }
+        #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+        {
+            let y = 0u8;
+            x = std::hint::black_box(&y) as *const u8 as usize;
+        }
+        x
+    }
+    pub(super) fn base() {
+        BASE.store(sp(), Relaxed);
+        if std::env::var("SOWA_THREADS").is_ok_and(|x| x == "test") {
+            LEAST.store(2, Relaxed);
+        }
+    }
+    // Komunikat o błędzie składa tylko wątek programu, bo opisy typów nie są wspólne dla wątków. W pętli
+    // równoległej błąd bez treści oznacza, że kawałek trzeba policzyć zwyczajnie.
+    #[cold]
+    #[inline(never)]
+    pub fn fail(f: impl FnOnce() -> Ctl) -> Ctl {
+        if region() != 0 { Ctl::Type(String::new()) } else { f() }
+    }
+    const LATE: usize = 64;
+    #[repr(C, align(16))]
+    struct Room(UnsafeCell<[u64; 16]>);
+    unsafe impl Sync for Room {}
+    static LOCK: Room = Room(UnsafeCell::new([0; 16]));
+    static WAKE: Room = Room(UnsafeCell::new([0; 16]));
+    static DONE: Room = Room(UnsafeCell::new([0; 16]));
+    // Ile wątków może pracować razem z wątkiem programu. 0: jeszcze nie wiadomo, 1: tylko on.
+    static THREADS: AtomicUsize = AtomicUsize::new(0);
+    static STARTED: AtomicUsize = AtomicUsize::new(0);
+    // Numer pętli, zlecenie, ile wątków ma je wykonać i ile jeszcze je wykonuje. Zmienia je tylko ten, kto ma LOCK.
+    struct Job {
+        no: Cell<usize>,
+        f: Cell<Option<*const dyn Fn(usize)>>,
+        want: Cell<usize>,
+        busy: Cell<usize>,
+    }
+    unsafe impl Sync for Job {}
+    static JOB: Job = Job { no: Cell::new(0), f: Cell::new(None), want: Cell::new(0), busy: Cell::new(0) };
+    static LAST: AtomicUsize = AtomicUsize::new(0);
+
+    fn room(r: &'static Room) -> *mut c_void {
+        r.0.get() as *mut c_void
+    }
+    #[inline(always)]
+    fn own() -> &'static Own {
+        let area = AREA.load(Relaxed);
+        let at = sp().wrapping_sub(area);
+        let x = if at < STACK * MOST { (area + (at & !(STACK - 1))) as *const Own } else { MINE.load(Relaxed) };
+        // SAFETY: w pętli równoległej każdy wątek ma tu swój Own, który nigdy nie znika.
+        unsafe { &*x }
+    }
+    #[inline(always)]
+    pub(super) fn pools() -> &'static Pools {
+        // SAFETY: jak w own.
+        unsafe { &*own().pools }
+    }
+    // Zmiana licznika wspólnej wartości, zapisana u siebie.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn later(c: &Count, d: isize) {
+        let p = c as *const Count as usize;
+        let at = &own().late[(p >> 4 ^ p >> 12) % LATE];
+        let (q, n) = at.get();
+        if q == p {
+            return at.set((p, n + d));
+        }
+        settle((q, n));
+        at.set((p, d));
+    }
+    fn settle((p, n): (usize, isize)) {
+        if p != 0 && n != 0 {
+            // SAFETY: wspólna wartość żyje co najmniej do końca pętli równoległej.
+            unsafe { &*(p as *const Count) }.0.fetch_add(n as usize, Relaxed);
+        }
+    }
+    // Pętla `while` i funkcja rekurencyjna sprawdzają, czy wątek ma przerwać kawałek, bo stos jest za głęboki
+    // albo praca trwa za długo.
+    #[inline(always)]
+    pub fn check() -> Result<(), Ctl> {
+        if region() != 0 { slow_check() } else { Ok(()) }
+    }
+    #[inline(never)]
+    fn slow_check() -> Result<(), Ctl> {
+        let own = own();
+        own.tick.set(own.tick.get().wrapping_add(1));
+        let late = || own.tick.get() % 1024 == 0 && now() > own.until.get();
+        if sp() < own.deep || late() { Err(Ctl::Type(String::new())) } else { Ok(()) }
+    }
+
+    fn cores() -> usize {
+        let n = match std::env::var("SOWA_THREADS").ok().and_then(|x| x.parse().ok()) {
+            Some(n) => {
+                SHARE_NS.store(1, Relaxed);
+                n
+            }
+            None => unsafe { sysconf(if cfg!(target_os = "macos") { 58 } else { 84 }) }.max(1) as usize,
+        };
+        n.clamp(1, MOST)
+    }
+    // Uruchomienie wątku i jego pamięć też kosztują, więc na każdy ma przypaść co najmniej tyle nanosekund
+    // przewidywanej pracy. SOWA_THREADS=n (pomiary) daje zawsze n wątków.
+    static SHARE_NS: AtomicUsize = AtomicUsize::new(2_500_000);
+    static CREW: AtomicUsize = AtomicUsize::new(1);
+    // Ile wątków weźmie pętla, w której zostało tyle pracy.
+    fn crew(work: f64) -> usize {
+        let n = ((work / SHARE_NS.load(Relaxed) as f64) as usize + 1).clamp(2, THREADS.load(Relaxed).max(2));
+        CREW.store(n, Relaxed);
+        n
+    }
+    // Czy są wątki do pomocy. Pierwsze pytanie tworzy to, czego potrzebują.
+    pub(super) fn ready() -> bool {
+        if !PAR || region() != 0 {
+            return false;
+        }
+        if THREADS.load(Relaxed) == 0 {
+            // SAFETY: tylko wątek programu, raz. Miejsce na stosy jest o jeden za duże, żeby je wyrównać, a pamięć
+            // zajmie dopiero to, czego wątki dotkną.
+            unsafe {
+                pthread_mutex_init(room(&LOCK), std::ptr::null());
+                pthread_cond_init(room(&WAKE), std::ptr::null());
+                pthread_cond_init(room(&DONE), std::ptr::null());
+                let flags = if cfg!(target_os = "macos") { 0x1042 } else { 0x4022 };
+                let x = mmap(std::ptr::null_mut(), STACK * (MOST + 1), 3, flags, -1, 0) as usize;
+                if x != usize::MAX {
+                    AREA.store(x.next_multiple_of(STACK), Relaxed);
+                }
+                let mine = Own::new(main_pools(), 0, BASE.load(Relaxed).saturating_sub(448 << 20));
+                MINE.store(Box::leak(Box::new(mine)), Relaxed);
+                THREADS.store(if x != usize::MAX { cores() } else { 1 }, Relaxed);
+            }
+        }
+        THREADS.load(Relaxed) > 1
+    }
+    extern "C" fn worker(own: *mut c_void) -> *mut c_void {
+        // SAFETY: pola JOB czyta i zmienia tylko ten, kto ma LOCK, a zlecenie żyje, dopóki busy > 0.
+        unsafe {
+            let own = &*(own as *const Own);
+            let no = own.no;
+            let mut seen = 0;
+            pthread_mutex_lock(room(&LOCK));
+            loop {
+                while JOB.no.get() == seen || JOB.f.get().is_none() {
+                    pthread_cond_wait(room(&WAKE), room(&LOCK));
+                }
+                seen = JOB.no.get();
+                if no > JOB.want.get() {
+                    continue;
+                }
+                let f = JOB.f.get().unwrap();
+                pthread_mutex_unlock(room(&LOCK));
+                (*f)(no);
+                finish();
+                pthread_mutex_lock(room(&LOCK));
+                JOB.busy.set(JOB.busy.get() - 1);
+                if JOB.busy.get() == 0 {
+                    pthread_cond_broadcast(room(&DONE));
+                }
+            }
+        }
+    }
+    fn finish() {
+        for x in &own().late {
+            settle(x.replace((0, 0)));
+        }
+    }
+    // Wykonuje f(k) dla każdego k < n: w wątku programu i w najwyżej `most - 1` innych.
+    pub(super) fn run(n: usize, most: usize, f: &dyn Fn(usize)) {
+        let next = AtomicUsize::new(0);
+        together(n.min(most), &|_| loop {
+            let k = next.fetch_add(1, Relaxed);
+            if k >= n {
+                break;
+            }
+            f(k);
+        });
+    }
+    // Wykonuje f naraz w tylu wątkach. Wraca, gdy skończą wszystkie.
+    fn together(most: usize, f: &dyn Fn(usize)) {
+        let want = most.min(THREADS.load(Relaxed)).saturating_sub(1);
+        // SAFETY: jak w worker; f żyje dłużej niż praca wątków, bo ta funkcja na nie czeka.
+        unsafe {
+            while STARTED.load(Relaxed) < want {
+                let (no, mut t, mut a) = (STARTED.load(Relaxed) + 1, 0, [0u64; 16]);
+                let attr = a.as_mut_ptr() as *mut c_void;
+                pthread_attr_init(attr);
+                let x = AREA.load(Relaxed) + (no - 1) * STACK;
+                let own = x as *mut Own;
+                let pools = Box::leak(Box::new(Pools::new(BIG_KEEP / MOST)));
+                own.write(Own::new(pools, no, x + STACK - LIMIT));
+                let bad = mprotect((x + GAP) as *mut u8, GAP, 0) != 0
+                    || pthread_attr_setstack(attr, (x + 2 * GAP) as *mut c_void, STACK - 2 * GAP) != 0
+                    || pthread_create(&mut t, attr, worker, own as *mut c_void) != 0;
+                pthread_attr_destroy(attr);
+                if bad {
+                    break;
+                }
+                STARTED.store(no, Relaxed);
+            }
+            let want = want.min(STARTED.load(Relaxed));
+            if want > 0 {
+                pthread_mutex_lock(room(&LOCK));
+                JOB.f.set(Some(std::mem::transmute::<*const dyn Fn(usize), *const dyn Fn(usize)>(f)));
+                JOB.want.set(want);
+                JOB.busy.set(want);
+                JOB.no.set(JOB.no.get() + 1);
+                pthread_cond_broadcast(room(&WAKE));
+                pthread_mutex_unlock(room(&LOCK));
+            }
+            f(0);
+            finish();
+            if want > 0 {
+                pthread_mutex_lock(room(&LOCK));
+                while JOB.busy.get() > 0 {
+                    pthread_cond_wait(room(&DONE), room(&LOCK));
+                }
+                JOB.f.set(None);
+                pthread_mutex_unlock(room(&LOCK));
+            }
+        }
+    }
+
+    // ---------- pętla ----------
+
+    fn now() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
+    }
+    // Od tylu nanosekund przewidywanej reszty pętli warto uruchomić wątki, a krótszych kawałków nie warto dzielić.
+    const WORTH: f64 = 250_000.0;
+    const PIECE: f64 = 40_000.0;
+    // Ile nanosekund trwał obrót od poprzedniego pytania i czy to dość długo, żeby zegar i zimna pamięć podręczna
+    // nie zawyżyły wyniku.
+    fn pace(from: &mut u64, turns: usize) -> (f64, bool) {
+        let was = std::mem::replace(from, now());
+        let took = from.saturating_sub(was);
+        ((took as f64 / turns as f64).max(0.1), took >= 10_000)
+    }
+    // Od tylu obrotów pętla może być równoległa. SOWA_THREADS=test (testy kompilatora) ustawia 2, a wtedy
+    // równoległa jest każda pętla, która może, i dzieli się na małe kawałki.
+    static LEAST: AtomicUsize = AtomicUsize::new(64);
+    // Ile kawałków było na nic w całym programie, po odjęciu dobrych.
+    static BAD: AtomicUsize = AtomicUsize::new(0);
+    const TOO_BAD: usize = 64;
+
+    // Pętla od 0 do n. `body(a, b, stan)` wykonuje obroty od a do b i oddaje stan po nich. `init` liczy stałe
+    // programu, których używa pętla, bo robi to tylko wątek programu.
+    #[inline(always)]
+    pub fn each<S: State>(n: usize, st: S, init: impl Fn(), body: impl Fn(usize, usize, S) -> Result<S, Ctl>) -> Result<S, Ctl> {
+        if !PAR || n < LEAST.load(Relaxed) || region() != 0 { body(0, n, st) } else { wide(n, st, &init, &body, None) }
+    }
+    // To samo, gdy obrót zależy od wyniku poprzedniego. `lite` to pętla bez dopisywania do Acc: wątek programu
+    // wykonuje ją najpierw całą i zapamiętuje stany, od których wątki zaczną swoje kawałki.
+    #[inline(always)]
+    pub fn each_after<S: State>(
+        n: usize,
+        st: S,
+        init: impl Fn(),
+        body: impl Fn(usize, usize, S) -> Result<S, Ctl>,
+        lite: impl Fn(usize, usize, S) -> Result<S, Ctl>,
+        memos: &[&dyn Early],
+    ) -> Result<S, Ctl> {
+        if !PAR || n < LEAST.load(Relaxed) || region() != 0 { body(0, n, st) } else { wide(n, st, &init, &body, Some((&lite, memos))) }
+    }
+    type Lite<'a, S> = Option<(&'a dyn Fn(usize, usize, S) -> Result<S, Ctl>, &'a [&'a dyn Early])>;
+
+    // Wyniki, które zależą tylko od numeru obrotu, a są potrzebne w `lite`. Wątki wykonują najpierw `lite` od
+    // przypadkowych stanów, żeby je policzyć, a potem te obroty tylko je czytają.
+    pub struct Memo<T> {
+        // Kawałek k zaczyna się od obrotu from + k * size. Numery obrotów w kawałku rosną.
+        parts: UnsafeCell<Vec<UnsafeCell<Vec<(usize, T)>>>>,
+        from: Cell<usize>,
+        size: Cell<usize>,
+        fill: Cell<bool>,
+    }
+    pub trait Early {
+        fn open(&self, from: usize, size: usize, count: usize);
+        fn close(&self);
+    }
+    impl<T: Clone> Memo<T> {
+        #[inline(always)]
+        pub fn new() -> Memo<T> {
+            Memo { parts: UnsafeCell::new(vec![]), from: Cell::new(0), size: Cell::new(1), fill: Cell::new(false) }
+        }
+        #[inline(always)]
+        pub fn get(&self, i: usize, f: impl FnOnce() -> Result<T, Ctl>) -> Result<T, Ctl> {
+            // SAFETY: tablicę zmieniają tylko `open` i `new`, gdy pętla nie działa.
+            let Some(part) = unsafe { &*self.parts.get() }.get(i.wrapping_sub(self.from.get()) / self.size.get()) else { return f() };
+            if self.fill.get() {
+                let x = f()?;
+                // SAFETY: kawałek liczy jeden wątek, a czytać można dopiero po `close`.
+                unsafe { (*part.get()).push((i, x.clone())) };
+                return Ok(x);
+            }
+            // SAFETY: po `close` nikt nie zapisuje.
+            let part = unsafe { &*part.get() };
+            match part.binary_search_by_key(&i, |x| x.0) {
+                Ok(k) => Ok(part[k].1.clone()),
+                Err(_) => f(),
+            }
+        }
+    }
+    impl<T> Early for Memo<T> {
+        fn open(&self, from: usize, size: usize, count: usize) {
+            // SAFETY: pętla jeszcze nie działa.
+            unsafe { *self.parts.get() = (0..count).map(|_| UnsafeCell::new(vec![])).collect() };
+            self.from.set(from);
+            self.size.set(size);
+            self.fill.set(true);
+        }
+        fn close(&self) {
+            self.fill.set(false);
+        }
+    }
+    // Funkcje ogólne niżej mają `#[inline]`, żeby rustc kompilował je razem z funkcją, która ich używa. Inaczej
+    // wszystkie trafiłyby do jednego modułu, na który czekałaby reszta.
+    #[cold]
+    #[inline]
+    fn wide<S: State>(
+        n: usize,
+        mut st: S,
+        init: &dyn Fn(),
+        body: &impl Fn(usize, usize, S) -> Result<S, Ctl>,
+        lite: Lite<S>,
+    ) -> Result<S, Ctl> {
+        let test = LEAST.load(Relaxed) == 2;
+        let (mut i, mut more, mut from) = (0, if test { 1 } else { 32 }, now());
+        let each = loop {
+            let end = n.min(i + more);
+            let was = i;
+            st = body(i, end, st)?;
+            i = end;
+            if i == n {
+                return Ok(st);
+            }
+            let (ns, sure) = pace(&mut from, i - was);
+            if sure && ns * (n - i) as f64 > WORTH || test {
+                break ns;
+            }
+            more = i;
+        };
+        if BAD.load(Relaxed) > TOO_BAD || !ready() {
+            return body(i, n, st);
+        }
+        init();
+        let crew = crew(if test { f64::MAX } else { each * (n - i) as f64 });
+        let size = if test { ((n - i) / 200).max(3) } else { (n - i).div_ceil(crew * 6).max((PIECE / each) as usize).max(1) };
+        split(i, n, size, each, st, body, lite)
+    }
+    // Stan na początku i na końcu kawałka.
+    type Piece<S> = UnsafeCell<Option<(S, S)>>;
+    // Obroty od i do n w kawałkach po `size`.
+    #[inline]
+    fn split<S: State>(
+        i: usize,
+        n: usize,
+        size: usize,
+        each: f64,
+        mut st: S,
+        body: &impl Fn(usize, usize, S) -> Result<S, Ctl>,
+        lite: Lite<S>,
+    ) -> Result<S, Ctl> {
+        let count = (n - i).div_ceil(size);
+        let at = |k: usize| n.min(i + k * size);
+        let time = 50_000_000 + (20.0 * each * size as f64) as u64;
+        // Stany z each_after. Powstają przed pętlą równoległą, więc są wspólne dla wątków.
+        let mut known: Vec<(S, Vec<i64>)> = vec![];
+        let mut last = None;
+        if let Some((lite, memos)) = lite {
+            if !memos.is_empty() {
+                memos.iter().for_each(|m| m.open(i, size, count));
+                // Stany na początku kawałków są złe, więc wyniki i błędy są nieważne.
+                region_run(count, time, &|k| lite(at(k), at(k + 1), st.fork((k * size) as i64)).ok().map(drop));
+                memos.iter().for_each(|m| m.close());
+            }
+            let from = now();
+            let mut s = st.fork(0);
+            for k in 0..count {
+                let mut sizes = vec![];
+                s.sizes(&mut sizes);
+                known.push((s.mark(), sizes));
+                // Błąd albo pętla, w której prawie cała praca jest w `lite`.
+                let slow = k % 8 == 1 && now().saturating_sub(from) as f64 > 20_000.0 + 0.6 * each * (k * size) as f64;
+                match lite(at(k), at(k + 1), s) {
+                    Ok(x) if !slow || LEAST.load(Relaxed) == 2 => s = x,
+                    _ => {
+                        BAD.fetch_add(8, Relaxed);
+                        return body(i, n, st);
+                    }
+                }
+            }
+            last = Some(s);
+        }
+        let done: Vec<Piece<S>> = (0..count).map(|_| UnsafeCell::new(None)).collect();
+        let base = &st;
+        let start = |k: usize| {
+            if let (Some((s, sizes)), Some(end)) = (known.get(k), &last) {
+                let mut s = s.fork(0);
+                s.fill(end, &mut sizes.iter().copied());
+                return s;
+            }
+            let from = (k * size) as i64;
+            if k > 0 && size > 2 {
+                if let Ok(s) = body(at(k) - 1, at(k), base.fork(from - 1)) {
+                    return s.fork(0);
+                }
+            }
+            base.fork(from)
+        };
+        let ran = share(count, time, &|k| {
+            let s = start(k);
+            let was = s.mark();
+            if let Ok(s) = body(at(k), at(k + 1), s) {
+                // SAFETY: kawałek k ma tylko ten wątek.
+                unsafe { *done[k].get() = Some((was, s)) };
+            }
+        });
+        if !ran {
+            return body(i, n, st);
+        }
+        // Dobre kawałki po kolei trafiają do stanu, a pozostałe trzeba policzyć jeszcze raz.
+        let mut done = done.into_iter().map(|p| p.into_inner());
+        let mut k = 0;
+        while k < count {
+            let mut run: Vec<(S, S)> = vec![];
+            let mut wrong = false;
+            for p in done.by_ref() {
+                let Some(p) = p else {
+                    wrong = true;
+                    break;
+                };
+                run.push(p);
+                if !st.fits(&|j| &run[j].0, &|j| &run[j].1, run.len() - 1) {
+                    run.pop();
+                    wrong = true;
+                    break;
+                }
+            }
+            k += run.len();
+            BAD.store(BAD.load(Relaxed).saturating_sub(run.len()), Relaxed);
+            st.join(run.into_iter().map(|p| p.1).collect());
+            if wrong {
+                st = body(at(k), at(k + 1), st)?;
+                BAD.fetch_add(1, Relaxed);
+                k += 1;
+            }
+        }
+        Ok(st)
+    }
+
+    // ---------- pętla ze stanem ----------
+
+    // Pętla, w której obrót zależy od stanu po poprzednim, ale stan często wraca do początkowego, jak po pustej
+    // linii w Markdownie. Każdy kawałek zaczyna od stanu sprzed pętli i zapisuje stany po drodze. Potem kawałek
+    // przed nim liczy dalej za swój koniec, aż trafi na taki sam stan. Od tego miejsca wynik jest ten sam.
+    #[inline(always)]
+    pub fn each_link<S: State>(n: usize, st: S, init: impl Fn(), body: impl Fn(usize, usize, S) -> Result<S, Ctl>) -> Result<S, Ctl> {
+        if !PAR || n < LEAST.load(Relaxed) || region() != 0 { body(0, n, st) } else { wide_link(n, st, &init, &body) }
+    }
+    // Stan przed obrotem `at` i ile do tego miejsca dopisano.
+    struct Mark<S> {
+        at: usize,
+        s: S,
+        sizes: Vec<i64>,
+    }
+    struct Part<S> {
+        marks: Vec<Mark<S>>,
+        end: S,
+    }
+    // Pierwsze stany kawałka są zapisane co obrót, a dalsze rzadziej.
+    const DENSE: usize = 48;
+    const RARE: usize = 16;
+    #[inline]
+    fn part<S: State>(lo: usize, hi: usize, mut s: S, body: &impl Fn(usize, usize, S) -> Result<S, Ctl>) -> Result<Part<S>, Ctl> {
+        let mut marks = Vec::with_capacity(DENSE + (hi - lo) / RARE + 2);
+        let mut at = lo;
+        loop {
+            let mut sizes = vec![];
+            s.sizes(&mut sizes);
+            marks.push(Mark { at, s: s.fork(0), sizes });
+            if at == hi {
+                return Ok(Part { marks, end: s });
+            }
+            let to = hi.min(at + if at - lo < DENSE { 1 } else { RARE });
+            s = body(at, to, s)?;
+            at = to;
+        }
+    }
+    // Liczy od pierwszego zapisanego stanu do takiego samego: stan i numer zapisanego. Bez niego dochodzi do
+    // ostatniego.
+    #[inline]
+    fn meet<S: State>(mut s: S, marks: &[Mark<S>], body: &impl Fn(usize, usize, S) -> Result<S, Ctl>) -> Result<(S, Option<usize>), Ctl> {
+        for (j, m) in marks.iter().enumerate() {
+            if j > 0 {
+                s = body(marks[j - 1].at, m.at, s)?;
+            }
+            if s.same(&m.s) {
+                return Ok((s, Some(j)));
+            }
+        }
+        Ok((s, None))
+    }
+    #[cold]
+    #[inline]
+    fn wide_link<S: State>(n: usize, mut st: S, init: &dyn Fn(), body: &impl Fn(usize, usize, S) -> Result<S, Ctl>) -> Result<S, Ctl> {
+        let test = LEAST.load(Relaxed) == 2;
+        // Stan, od którego zaczynają kawałki, i numer obrotu przed nim.
+        let mut origin = (st.fork(0), 0);
+        let (mut i, mut more, mut from) = (0, if test { 1 } else { 32 }, now());
+        let each = loop {
+            let end = n.min(i + more);
+            let was = i;
+            st = body(i, end, st)?;
+            i = end;
+            if i == n {
+                return Ok(st);
+            }
+            let (ns, sure) = pace(&mut from, i - was);
+            // Część pracy pójdzie na marne, więc musi jej być więcej niż w zwykłej pętli.
+            if sure && ns * (n - i) as f64 > 4.0 * WORTH || test {
+                break ns;
+            }
+            more = i;
+        };
+        if BAD.load(Relaxed) > TOO_BAD || !ready() {
+            return body(i, n, st);
+        }
+        // Najpierw próba na małym kawałku: czy stan liczony od początkowego w ogóle dogoni prawdziwy.
+        let mut tries = 0;
+        while !test {
+            let to = n.min(i + ((n - i) / 64).max(64));
+            let Ok(p) = part(i, to, origin.0.fork((i - origin.1) as i64), body) else { return body(i, n, st) };
+            let (s, met) = match meet(st.fork(0), &p.marks, body) {
+                Ok(x) => x,
+                // Błąd zwykłej pętli.
+                Err(_) => return body(i, n, st),
+            };
+            let mut found = vec![s];
+            if let Some(j) = met {
+                found.push(p.rest(j));
+            }
+            if !st.fits(&|j| &found[j], &|j| &found[j], found.len() - 1) {
+                return body(i, n, st);
+            }
+            st.join(found);
+            i = to;
+            if met.is_some() {
+                break;
+            }
+            origin = (st.fork(0), i);
+            tries += 1;
+            if tries == 3 || i == n {
+                BAD.fetch_add(8, Relaxed);
+                return body(i, n, st);
+            }
+        }
+        if i == n {
+            return Ok(st);
+        }
+        init();
+        let crew = crew(if test { f64::MAX } else { each * (n - i) as f64 });
+        let size = if test { ((n - i) / 40).max(3) } else { (n - i).div_ceil(crew * 4).max((PIECE / each) as usize).max(1) };
+        // Gdy kawałek nie spotka się z następnym, w stanie mogło zostać coś, czego początkowy nie ma. Następne
+        // kawałki zaczynają wtedy od nowego stanu.
+        let (mut all, mut at, mut starts) = (vec![st.fork(0)], i, 0);
+        while at < n {
+            let Some(end) = link(at, n, size, each, &mut all, &origin, starts < 6, body) else { return body(i, n, st) };
+            origin = (all[all.len() - 1].fork(0), end);
+            at = end;
+            starts += 1;
+        }
+        // Błąd ma zgłosić zwykła pętla, od początku.
+        if !st.fits(&|j| &all[j], &|j| &all[j], all.len() - 1) {
+            return body(i, n, st);
+        }
+        st.join(all);
+        Ok(st)
+    }
+    impl<S: State> Part<S> {
+        // Koniec kawałka bez tego, co dopisał przed stanem j.
+        #[inline]
+        fn rest(self, j: usize) -> S {
+            let mut end = self.end;
+            end.cut(&mut self.marks[j].sizes.iter().copied());
+            end
+        }
+    }
+    // Wykonuje f(k) dla k < n w pętli równoległej. Na jeden kawałek wątek ma `time` nanosekund. False: skończyły
+    // się numery pętli i nic się nie wykonało.
+    fn share(n: usize, time: u64, f: &dyn Fn(usize)) -> bool {
+        let no = LAST.load(Relaxed) + 1;
+        if no >> 24 != 0 {
+            return false;
+        }
+        LAST.store(no, Relaxed);
+        let next = AtomicUsize::new(0);
+        stash(true);
+        REGION.store(no << 40, SeqCst);
+        together(n.min(CREW.load(Relaxed)), &|_| loop {
+            let k = next.fetch_add(1, Relaxed);
+            if k >= n {
+                break;
+            }
+            own().until.set(now() + time);
+            f(k);
+        });
+        REGION.store(0, SeqCst);
+        stash(false);
+        true
+    }
+    // To samo z wynikami. None w środku: kawałek się nie udał.
+    #[inline]
+    fn region_run<T>(n: usize, time: u64, f: &dyn Fn(usize) -> Option<T>) -> Option<Vec<Option<T>>> {
+        let out: Vec<UnsafeCell<Option<T>>> = (0..n).map(|_| UnsafeCell::new(None)).collect();
+        // SAFETY: wynik k ma tylko ten wątek.
+        share(n, time, &|k| unsafe { *out[k].get() = f(k) }).then(|| out.into_iter().map(|x| x.into_inner()).collect())
+    }
+    // Dopisuje do `all` stany po kolejnych częściach pętli od i do n i oddaje numer obrotu, na którym skończył.
+    // None: pętla kończy się błędem.
+    #[inline]
+    fn link<S: State>(
+        i: usize,
+        n: usize,
+        size: usize,
+        each: f64,
+        all: &mut Vec<S>,
+        origin: &(S, usize),
+        again: bool,
+        body: &impl Fn(usize, usize, S) -> Result<S, Ctl>,
+    ) -> Option<usize> {
+        let count = (n - i).div_ceil(size);
+        let at = |k: usize| n.min(i + k * size);
+        let time = 50_000_000 + (20.0 * each * size as f64) as u64;
+        let st = &all[all.len() - 1];
+        let parts = region_run(count, time, &|k| {
+            let from = if k == 0 { st.fork(0) } else { origin.0.fork((at(k) - origin.1) as i64) };
+            part(at(k), at(k + 1), from, body).ok()
+        })?;
+        let ends = region_run(count - 1, time, &|k| meet(parts[k].as_ref()?.end.fork(0), &parts[k + 1].as_ref()?.marks, body).ok())?;
+        let mut parts = parts.into_iter();
+        all.push(parts.next()??.end);
+        // Czy stan na końcu kawałka jest prawdziwy, a nie tylko policzony od stanu początkowego.
+        let mut right = true;
+        for (k, (p, end)) in parts.zip(ends).enumerate() {
+            let last = all.last()?.fork(0);
+            let (s, met) = match (end.filter(|_| right), &p) {
+                (Some(x), _) => x,
+                (None, Some(p)) => meet(last, &p.marks, body).ok()?,
+                (None, None) => (body(at(k + 1), at(k + 2), last).ok()?, None),
+            };
+            all.push(s);
+            let twice = !right && met.is_none();
+            right = met.is_some();
+            match (met, p) {
+                (Some(j), Some(p)) => {
+                    all.push(p.rest(j));
+                    BAD.store(BAD.load(Relaxed).saturating_sub(1), Relaxed);
+                }
+                _ => {
+                    BAD.fetch_add(1, Relaxed);
+                    if again && twice && k + 8 < count {
+                        return Some(at(k + 2));
+                    }
+                }
+            }
+        }
+        Some(n)
+    }
+
+    // ---------- pamięć ----------
+    //
+    // Wyniki kawałków zwalnia potem wątek programu, więc wolne bloki zbierałyby się u niego, a wątki brałyby
+    // ciągle nowe. Na czas pętli jego listy małych bloków są więc wspólne.
+    static STASH: [AtomicPtr<u8>; SMALL_MAX / SMALL_STEP + 1] = [const { AtomicPtr::new(std::ptr::null_mut()) }; SMALL_MAX / SMALL_STEP + 1];
+    fn stash(give: bool) {
+        let p = main_pools();
+        // SAFETY: listy zmienia teraz tylko wątek programu.
+        for (free, common) in unsafe { &(*p).free }.iter().zip(&STASH) {
+            if give {
+                common.store(free.replace(std::ptr::null_mut()), Relaxed);
+            } else {
+                let mut x = common.swap(std::ptr::null_mut(), Relaxed);
+                if free.get().is_null() {
+                    free.set(x);
+                } else {
+                    // To, co wątek programu sam zwolnił w pętli, trafia przed resztę.
+                    unsafe {
+                        let mut last = free.get();
+                        while !(*(last as *mut *mut u8)).is_null() {
+                            last = *(last as *mut *mut u8);
+                        }
+                        std::mem::swap(&mut *(last as *mut *mut u8), &mut x);
+                    }
+                }
+            }
+        }
+    }
+    // Do 256 wolnych bloków ze wspólnej listy.
+    #[cold]
+    #[inline(never)]
+    pub(super) unsafe fn from_stash(n: usize) -> *mut u8 {
+        unsafe {
+            let x = STASH[n].swap(std::ptr::null_mut(), AcqRel);
+            if x.is_null() {
+                return x;
+            }
+            let mut last = x;
+            for _ in 0..255 {
+                let next = *(last as *mut *mut u8);
+                if next.is_null() {
+                    return x;
+                }
+                last = next;
+            }
+            STASH[n].store(std::mem::replace(&mut *(last as *mut *mut u8), std::ptr::null_mut()), Release);
+            x
+        }
+    }
+}
+
 
 // ---------- wartości ----------
 
@@ -844,7 +2262,7 @@ pub enum V {
     Rec(Rc<Obj>),
     Var(Rc<Obj>),
     Cap(Rc<Cap>),
-    Fn(Rc<dyn Fn(V) -> R>),
+    Fn(Dc<dyn Fn(V) -> R>),
 }
 
 #[derive(Clone)]
@@ -1385,7 +2803,7 @@ pub fn eq(a: &V, b: &V) -> bool {
             Rc::ptr_eq(x, y) || (x.n == y.n && x.f.len() == y.f.len() && x.f.iter().all(|(k, v)| y.get(k).is_some_and(|w| eq(v, w))))
         }
         (V::Cap(x), V::Cap(y)) => Rc::ptr_eq(x, y),
-        (V::Fn(x), V::Fn(y)) => Rc::ptr_eq(x, y),
+        (V::Fn(x), V::Fn(y)) => Dc::ptr_eq(x, y),
         _ => false,
     }
 }
@@ -1470,7 +2888,7 @@ pub enum Ty {
     Ref(&'static str, OnceCell<T>),
     Var(&'static str),
     Union(Vec<T>),
-    Refine(T, Rc<dyn Fn(V) -> R>, &'static str, Hints),
+    Refine(T, Dc<dyn Fn(V) -> R>, &'static str, Hints),
     Rec(&'static str, Fields),
     Named(&'static str, T),
 }
@@ -1500,7 +2918,7 @@ pub fn tvar(n: &'static str) -> T {
 pub fn tunion(a: Vec<T>) -> T {
     Rc::new(Ty::Union(a))
 }
-pub fn trefine(b: T, c: Rc<dyn Fn(V) -> R>, src: &'static str, h: Hints) -> T {
+pub fn trefine(b: T, c: Dc<dyn Fn(V) -> R>, src: &'static str, h: Hints) -> T {
     Rc::new(Ty::Refine(b, c, src, h))
 }
 
@@ -3240,28 +4658,35 @@ impl Regex {
     }
 
     pub fn test(&self, s: &str) -> bool {
-        let cs: Vec<char> = s.chars().collect();
-        (0..=cs.len()).any(|st| self.0.iter().any(|a| m_seq(a, &cs, st, &|_| true)))
+        if s.is_ascii() {
+            return self.find(s.as_bytes());
+        }
+        self.find(&s.chars().collect::<Vec<char>>())
+    }
+    fn find<C: Copy + Into<char>>(&self, s: &[C]) -> bool {
+        // Wyrażenie zaczęte od ^ pasuje tylko od początku.
+        let first = self.0.iter().all(|a| a.first().is_some_and(|p| matches!(p.node, Node::Start) && p.min > 0));
+        (0..=if first { 0 } else { s.len() }).any(|st| self.0.iter().any(|a| m_seq(a, s, st, &|_| true)))
     }
 }
 
-fn m_seq(p: &[Piece], s: &[char], i: usize, k: &dyn Fn(usize) -> bool) -> bool {
+fn m_seq<C: Copy + Into<char>>(p: &[Piece], s: &[C], i: usize, k: &dyn Fn(usize) -> bool) -> bool {
     match p.split_first() {
         None => k(i),
         Some((pc, rest)) => m_rep(pc, rest, s, i, 0, k),
     }
 }
-fn m_rep(pc: &Piece, rest: &[Piece], s: &[char], i: usize, count: usize, k: &dyn Fn(usize) -> bool) -> bool {
+fn m_rep<C: Copy + Into<char>>(pc: &Piece, rest: &[Piece], s: &[C], i: usize, count: usize, k: &dyn Fn(usize) -> bool) -> bool {
     if count < pc.max && m_node(&pc.node, s, i, &|j| !(j == i && count >= pc.min) && m_rep(pc, rest, s, j, count + 1, k)) {
         return true;
     }
     count >= pc.min && m_seq(rest, s, i, k)
 }
-fn m_node(n: &Node, s: &[char], i: usize, k: &dyn Fn(usize) -> bool) -> bool {
+fn m_node<C: Copy + Into<char>>(n: &Node, s: &[C], i: usize, k: &dyn Fn(usize) -> bool) -> bool {
     match n {
-        Node::Ch(c) => i < s.len() && s[i] == *c && k(i + 1),
-        Node::Any => i < s.len() && !matches!(s[i], '\n' | '\r' | '\u{2028}' | '\u{2029}') && k(i + 1),
-        Node::Class(items, negd) => i < s.len() && items.iter().any(|it| cl_match(s[i], it)) != *negd && k(i + 1),
+        Node::Ch(c) => i < s.len() && s[i].into() == *c && k(i + 1),
+        Node::Any => i < s.len() && !matches!(s[i].into(), '\n' | '\r' | '\u{2028}' | '\u{2029}') && k(i + 1),
+        Node::Class(items, negd) => i < s.len() && items.iter().any(|it| cl_match(s[i].into(), it)) != *negd && k(i + 1),
         Node::Start => i == 0 && k(i),
         Node::End => i == s.len() && k(i),
         Node::Group(alts) => alts.iter().any(|a| m_seq(a, s, i, k)),
@@ -3493,6 +4918,13 @@ pub fn b_matches(x: V, re: V) -> R {
     let t = st(&x, "matches")?;
     Ok(V::Bool(regex(&st(&re, "matches")?)?.test(&t)))
 }
+// matches ze stałym wyrażeniem, które kompilator już sprawdził.
+pub fn matches_(t: &str, re: &Regex) -> bool {
+    re.test(t)
+}
+pub fn regex_(src: &str) -> Regex {
+    Regex::new(src).unwrap_or(Regex(vec![]))
+}
 pub fn b_only_digits(x: V) -> R {
     Ok(V::Bool(only_digits(&st(&x, "only_digits")?)))
 }
@@ -3525,6 +4957,29 @@ pub fn b_valid_email(x: V) -> R {
 
 // Zapis liczby: [-]cyfry[.cyfry][e[+-]cyfry]. None także dla liczby poza zakresem.
 fn float_of(t: &str) -> Option<f64> {
+    // Do 15 cyfr i do 22 miejsc po kropce: obie liczby są dokładne, więc iloraz jest zaokrąglony raz, tak jak
+    // w zwykłym czytaniu.
+    let digits = t.strip_prefix('-').unwrap_or(t).as_bytes();
+    if let 1..=16 = digits.len() {
+        let (mut n, mut dot) = (0u64, None);
+        for (i, d) in digits.iter().enumerate() {
+            match d {
+                b'0'..=b'9' => n = n * 10 + (d - b'0') as u64,
+                b'.' if dot.is_none() && i > 0 && i + 1 < digits.len() => dot = Some(i),
+                _ => return float_any(t),
+            }
+        }
+        if n < 1 << 53 {
+            let x = n as f64 / POW10[dot.map_or(0, |i| digits.len() - 1 - i)];
+            return Some(if digits.len() < t.len() { 0.0 - x } else { x });
+        }
+    }
+    float_any(t)
+}
+#[rustfmt::skip]
+static POW10: [f64; 17] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16];
+#[inline(never)]
+fn float_any(t: &str) -> Option<f64> {
     let body = t.strip_prefix('-').unwrap_or(t);
     let (m, e) = match body.split_once(['e', 'E']) {
         Some((m, e)) => (m, Some(e.strip_prefix(['+', '-']).unwrap_or(e))),
@@ -3541,6 +4996,9 @@ fn float_of(t: &str) -> Option<f64> {
 }
 pub fn b_parse_float(x: V) -> R {
     Ok(float_of(st(&x, "parse_float")?.trim()).map_or_else(|| vsing("NotANumber"), V::Float))
+}
+pub fn float_(t: &str) -> Option<f64> {
+    float_of(t.trim())
 }
 pub fn b_to_float(x: V) -> R {
     match &x {
@@ -4000,10 +5458,9 @@ pub fn b_to_bytes(x: V) -> R {
     Ok(V::Bytes(to_bytes_(&st(&x, "to_bytes")?)))
 }
 pub fn b_to_text(x: V) -> R {
-    Ok(match std::str::from_utf8(&bytes_of(&x, "to_text")?) {
-        Ok(t) => s(t),
-        Err(_) => vsing("NotText"),
-    })
+    let b = bytes_of(&x, "to_text")?;
+    // SAFETY: utf8 sprawdza to samo, co std::str::from_utf8.
+    Ok(if utf8(&b) { s(unsafe { std::str::from_utf8_unchecked(&b) }) } else { vsing("NotText") })
 }
 pub fn b_to_hex(x: V) -> R {
     Ok(s(&hex(&bytes_of(&x, "to_hex")?)))
@@ -4093,7 +5550,7 @@ pub struct DbShared {
 // Kod bazy, HTTP, poczty i serwera program zna tylko przez `dyn` albo wskaźnik na funkcję, który wpisuje
 // mk_… danego zasobu. Program bez tego zasobu nie ma więc jego kodu ani SQLite: linker je pomija.
 pub enum Cap {
-    Db(Rc<dyn DbCalls>, u32),
+    Db(Dc<dyn DbCalls>, u32),
     Clock(Option<V>),
     // Atrapa z [resources.test] albo prawdziwy serwer: adres i nazwa zmiennej z tokenem.
     Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str>, send: HttpSend },
@@ -4264,7 +5721,7 @@ impl Lines {
     fn text(&mut self) -> R {
         let t = if self.stdin && !self.done && self.buf.is_empty() {
             self.done = true;
-            match read_all() {
+            match read_all(0) {
                 Ok(t) => Ok(t),
                 Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Err(()),
                 Err(_) => return terr("terminal.read: błąd odczytu"),
@@ -4462,8 +5919,9 @@ fn out_bytes(b: &[u8]) {
         out_flush();
     }
 }
-// Całe stdin czytane od razu do bufora napisu. Plik ma znany rozmiar, więc wystarcza jedna alokacja.
-fn read_all() -> std::io::Result<Str> {
+// Cały plik albo potok czytany od razu do bufora napisu. Plik ma znany rozmiar, więc wystarcza jedna alokacja.
+// Błąd InvalidData: to nie jest tekst UTF-8.
+fn read_all(fd: c_int) -> std::io::Result<Str> {
     use std::io::{Error, ErrorKind};
     unsafe extern "C" {
         fn read(fd: c_int, to: *mut std::ffi::c_void, n: usize) -> isize;
@@ -4472,21 +5930,27 @@ fn read_all() -> std::io::Result<Str> {
     // SAFETY: read pisze tylko w wolnym miejscu bufora b, a b ma jednego właściciela.
     unsafe {
         // Pozycja w pliku i jego koniec. Potok i terminal nie mają pozycji.
-        let at = lseek(0, 0, 1);
-        let end = if at < 0 { -1 } else { lseek(0, 0, 2) };
-        if at >= 0 {
-            lseek(0, at, 0);
-        }
+        let at = lseek(fd, 0, 1);
+        let end = if at < 0 { -1 } else { lseek(fd, 0, 2) };
         // Jeden bajt więcej, żeby koniec pliku zauważyć bez powiększania bufora. Katalog na Linuksie podaje
         // koniec ok. i64::MAX, więc rozmiarowi ponad 1 GB nie ufamy: bufor rośnie wtedy w trakcie czytania.
         let left = if (1..1 << 30).contains(&end.saturating_sub(at)) { (end - at) as usize + 1 } else { 1 << 14 };
         let (mut b, mut n) = (Buf::new(left), 0);
+        // Duży plik czytają i sprawdzają wątki, a pętla niżej dokańcza od miejsca, do którego doszły.
+        let mut checked = 0;
+        if left > PARTS && par::ready() {
+            n = read_parts(fd, at, std::slice::from_raw_parts_mut(Buf::data(b), left - 1));
+            checked = n;
+        }
+        if at >= 0 {
+            lseek(fd, at + n as i64, 0);
+        }
         let r = loop {
             if n == (*b).cap as usize {
                 b = Buf::grow(b, 2 * n);
             }
             // Dłuższego odczytu niż i32::MAX macOS nie przyjmuje.
-            let k = read(0, Buf::data(b).add(n) as *mut _, ((*b).cap as usize - n).min(1 << 30));
+            let k = read(fd, Buf::data(b).add(n) as *mut _, ((*b).cap as usize - n).min(1 << 30));
             if k > 0 {
                 n += k as usize;
                 continue;
@@ -4498,8 +5962,8 @@ fn read_all() -> std::io::Result<Str> {
                 break Err(e);
             }
         };
-        let t = std::str::from_utf8(std::slice::from_raw_parts(Buf::data(b), n));
-        let bad = r.err().or(t.err().map(|_| Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8")));
+        let good = checked == n || utf8(std::slice::from_raw_parts(Buf::data(b), n));
+        let bad = r.err().or((!good).then(|| Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8")));
         if bad.is_some() || n < 16 {
             let t = Str::small(Buf::data(b), if bad.is_some() { 0 } else { n });
             Buf::free(b);
@@ -4512,7 +5976,44 @@ fn read_all() -> std::io::Result<Str> {
         Ok(Str::heap(b, 0, n))
     }
 }
-
+// Od tylu bajtów plik czyta kilka wątków. Więcej niż cztery przeszkadzają sobie w systemie.
+const PARTS: usize = 2 << 20;
+// Czyta plik od miejsca `at` w kawałkach. Wynik: b.len(), gdy udało się przeczytać wszystko i jest to UTF-8,
+// a 0, gdy trzeba zacząć od nowa zwykłym czytaniem.
+fn read_parts(fd: c_int, at: i64, b: &mut [u8]) -> usize {
+    unsafe extern "C" {
+        fn pread(fd: c_int, to: *mut std::ffi::c_void, n: usize, at: i64) -> isize;
+    }
+    const PART: usize = 1 << 20;
+    let (n, to) = (b.len(), b.as_mut_ptr() as usize);
+    let count = n.div_ceil(PART);
+    let bad = core::sync::atomic::AtomicBool::new(false);
+    // Pierwszy początek znaku od i. Znak ma najwyżej trzy dalsze bajty, więc gdy go nie ma, tekst jest zły.
+    let next = |b: &[u8], i: usize| (i..b.len().min(i + 4)).find(|i| b[*i] & 0xc0 != 0x80).unwrap_or(b.len().min(i + 4));
+    let last = |b: &[u8]| (b.len().saturating_sub(4)..b.len()).rev().find(|i| b[*i] & 0xc0 != 0x80).unwrap_or(b.len());
+    par::run(count, 4, &|k| {
+        let (from, end) = (k * PART, n.min((k + 1) * PART));
+        let mut i = from;
+        while i < end {
+            // SAFETY: kawałek k zapisuje i czyta tylko to wywołanie.
+            let got = unsafe { pread(fd, (to + i) as *mut _, end - i, at + i as i64) };
+            if got <= 0 {
+                bad.store(true, Relaxed);
+                return;
+            }
+            i += got as usize;
+        }
+        // SAFETY: jak wyżej.
+        let b = unsafe { std::slice::from_raw_parts((to + from) as *const u8, end - from) };
+        let (first, last) = (if k == 0 { 0 } else { next(b, 0) }, if end == n { b.len() } else { last(b) });
+        if first > last || !utf8(&b[first..last]) {
+            bad.store(true, Relaxed);
+        }
+    });
+    // Znaki na granicach kawałków.
+    let seam = |i: usize| utf8(&b[i - PART + last(&b[i - PART..i])..next(b, i)]);
+    if bad.load(Relaxed) || !(1..count).all(|k| seam(k * PART)) { 0 } else { n }
+}
 #[repr(C)]
 pub struct Sqlite3 {
     _p: [u8; 0],
@@ -4682,7 +6183,7 @@ impl DbShared {
     }
     // Przed każdym zapisem i transakcją: w serwerze pierwszy zapis może otworzyć wspólną transakcję.
     #[cfg(not(sowa_mini))]
-    fn join(self: &Rc<Self>) {
+    fn join(self: &Dc<Self>) {
         if GROUP.get() == Group::May {
             GROUP.set(Group::No);
             // Baza w pamięci nie czeka na dysk, a gdy pisze akurat inny program, BEGIN IMMEDIATE się nie uda.
@@ -4693,7 +6194,7 @@ impl DbShared {
         }
     }
     #[cfg(sowa_mini)]
-    fn join(self: &Rc<Self>) {}
+    fn join(self: &Dc<Self>) {}
 }
 // Wiersz, na którym stoi zapytanie.
 struct DbRow(&'static Sqlite, *mut Stmt3);
@@ -4733,7 +6234,7 @@ const WAL_COPY: c_int = 1000;
 const WAL_MAX: c_int = 4000;
 // Baza, której dziennik ma teraz przepisać jej wątek. 0: wszystkie wątki są wolne.
 #[cfg(not(sowa_mini))]
-static WAL_JOB: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static WAL_JOB: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 #[cfg(not(sowa_mini))]
 thread_local! {
     // Czy wątki były wolne przy poprzednim zapisie, w którejkolwiek bazie, bo dwie mogą być w jednym pliku.
@@ -4836,7 +6337,7 @@ impl Drop for Undo<'_> {
 
 // Metody uprawnienia Db.
 pub trait DbCalls {
-    fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R;
+    fn call(self: Dc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R;
     // JSON i klucz każdej wartości z kolekcji.
     fn each(&self, coll: &str, row: &mut dyn FnMut(&str, &[u8]) -> Result<(), Ctl>) -> Result<(), Ctl>;
     // Wyjmuje kolekcję z pamięci. None: program nie czytał jej jeszcze jako listy tego typu.
@@ -4866,7 +6367,7 @@ pub struct Kept {
     fresh: Vec<(String, Option<String>)>,
     size: usize,
 }
-struct Listed<X> {
+struct Listed<X: 'static> {
     keys: Vec<String>,
     rows: Rc<Vec<X>>,
 }
@@ -4977,7 +6478,7 @@ impl DbCalls for DbShared {
         }
         done
     }
-    fn call(self: Rc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R {
+    fn call(self: Dc<Self>, depth: u32, name: &str, arg: &dyn Fn(usize, &str) -> V, targs: &[T]) -> R {
         match name {
             "get" => {
                 let key = disp(&arg(1, "key"));
@@ -5076,7 +6577,7 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
     sh.begin = prep("SAVEPOINT sowa")?;
     sh.commit = prep("RELEASE sowa")?;
     sh.version = prep("PRAGMA data_version")?;
-    Ok(V::Cap(Rc::new(Cap::Db(Rc::new(sh), 0))))
+    Ok(V::Cap(Rc::new(Cap::Db(Dc::new(sh), 0))))
 }
 
 #[repr(C)]
@@ -5188,6 +6689,19 @@ mod files {
                 FilesDir::Disk(root) => Ok(Rc::new(std::fs::read(disk_path(root, path)?)?)),
                 FilesDir::Mem(m) => mem_get(&m.borrow(), &mem_path(path)?)?.ok_or(Refused),
             }
+        }
+
+        // None: plik nie jest tekstem UTF-8.
+        fn text(&self, path: &str) -> Result<Option<Str>, FileErr> {
+            use std::os::fd::AsRawFd;
+            if let FilesDir::Disk(root) = self {
+                return match read_all(std::fs::File::open(disk_path(root, path)?)?.as_raw_fd()) {
+                    Ok(t) => Ok(Some(t)),
+                    Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Ok(None),
+                    Err(e) => Err(e.into()),
+                };
+            }
+            Ok(std::str::from_utf8(&self.read(path)?).ok().map(Str::new))
         }
 
         fn write(&self, path: &str, data: &[u8], append: bool) -> Result<Result<(), FileErr>, Ctl> {
@@ -5368,7 +6882,7 @@ mod files {
     thread_local! {
         static READING: RefCell<Vec<std::rc::Weak<Reading>>> = const { RefCell::new(vec![]) };
     }
-    struct DiskFile(Rc<Reading>);
+    struct DiskFile(Dc<Reading>);
     impl std::io::Read for DiskFile {
         fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
             self.0.src.borrow_mut().read(b)
@@ -5385,7 +6899,7 @@ mod files {
 
     fn finish_reading(p: &std::path::Path) -> Result<(), Ctl> {
         use std::os::unix::fs::MetadataExt;
-        let open: Vec<Rc<Reading>> = READING.with_borrow(|r| r.iter().filter_map(|x| x.upgrade()).collect());
+        let open: Vec<Dc<Reading>> = READING.with_borrow(|r| r.iter().filter_map(|x| x.upgrade()).collect());
         if open.is_empty() {
             return Ok(());
         }
@@ -5412,10 +6926,10 @@ mod files {
             }
             // Pliki systemowe (np. w /proc) mają długość 0, choć mają treść.
             let src: Box<dyn Read> = if m.is_file() && m.len() > 0 { Box::new(f.take(m.len())) } else { Box::new(f) };
-            let r = Rc::new(Reading { id: (m.dev(), m.ino()), wh: format!("files.lines({})", path), src: RefCell::new(src) });
+            let r = Dc::new(Reading { id: (m.dev(), m.ino()), wh: format!("files.lines({})", path), src: RefCell::new(src) });
             READING.with_borrow_mut(|all| {
                 all.retain(|x| x.strong_count() > 0);
-                all.push(Rc::downgrade(&r));
+                all.push(Dc::downgrade(&r));
             });
             Ok(Box::new(DiskFile(r)))
         }
@@ -5425,8 +6939,8 @@ mod files {
             let p = st(&path, &wh)?;
             let saved = |r: Result<(), FileErr>| r.map_or_else(FileErr::v, |_| vsing("FileSaved"));
             Ok(match name {
-                "read" => match self.read(&p) {
-                    Ok(b) => std::str::from_utf8(&b).map_or_else(|_| vsing("NotText"), s),
+                "read" => match self.text(&p) {
+                    Ok(t) => t.map_or_else(|| vsing("NotText"), V::Str),
                     Err(e) => e.v(),
                 },
                 "read_bytes" => self.read(&p).map_or_else(FileErr::v, V::Bytes),
@@ -5892,7 +7406,7 @@ thread_local! {
     static SERVING: Cell<bool> = const { Cell::new(false) };
     static GROUP: Cell<Group> = const { Cell::new(Group::No) };
     // Baza z otwartą wspólną transakcją.
-    static GROUP_DB: RefCell<Option<Rc<dyn DbCalls>>> = const { RefCell::new(None) };
+    static GROUP_DB: RefCell<Option<Dc<dyn DbCalls>>> = const { RefCell::new(None) };
 }
 // Przed wszystkim, co zostawia ślad poza bazą. We wspólnym zapisie przerywa żądanie, a serwer powtarza je osobno.
 #[cfg(not(sowa_mini))]
@@ -6728,7 +8242,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
     };
     // Lista bez innych referencji: map zapisuje wyniki w tej samej tablicy.
     let o = match (o, name) {
-        (V::List(mut xs), "map") if Rc::strong_count(&xs) == 1 && Rc::weak_count(&xs) == 0 => {
+        (V::List(mut xs), "map") if Rc::alone(&xs) => {
             let f = arg(0, "");
             let out = Rc::get_mut(&mut xs).unwrap();
             for x in out.iter_mut() {
@@ -7448,6 +8962,7 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     #[cfg(sowa_mini)]
     std::on_overflow(out_rescue);
     pools_on();
+    par::base();
     let r = main(&Res::new(&Rc::new(spec)));
     out_flush();
     if let Err(e) = r {
@@ -7968,6 +9483,10 @@ thread_local! {
 }
 #[inline]
 pub fn sbuf() -> String {
+    // W ministd bufor jest jeden dla wszystkich wątków.
+    if region() != 0 {
+        return String::with_capacity(64);
+    }
     let mut b = SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
     b.reserve(64);
     b
@@ -7975,6 +9494,9 @@ pub fn sbuf() -> String {
 #[inline]
 pub fn sdone(mut b: String) -> Str {
     let r = Str::new(&b);
+    if region() != 0 {
+        return r;
+    }
     b.clear();
     SCRATCH.with(|s| *s.borrow_mut() = b);
     r
@@ -8052,7 +9574,12 @@ pub fn lcat<T: Clone>(mut a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
     }
     a
 }
+#[inline]
 pub fn slen(t: &str) -> i64 {
+    if t.len() < 2 { t.len() as i64 } else { chars_in(t) }
+}
+#[inline(never)]
+fn chars_in(t: &str) -> i64 {
     t.chars().count() as i64
 }
 // Błąd poza gorącą ścieżką, żeby at_ref i at_ dało się wkleić w pętlę.
@@ -8348,14 +9875,43 @@ pub enum Strs {
 }
 pub struct Parts {
     t: Str,
-    gap: usize,
-    // Kawałek i leży od pos[i] do pos[i + 1] - gap.
-    pos: Vec<u32>,
+    gap: u32,
+    // Odstęp 0 mają tylko znaki tekstu z chars(). Kawałek i leży od pos()[i] do pos()[i + 1] - gap. Do FEW pozycji mieści się w samej wartości.
+    n: u32,
+    few: [u32; FEW],
+    many: Vec<u32>,
 }
+const FEW: usize = 14;
 impl Parts {
+    fn of(t: Str, gap: usize, pos: &[u32]) -> Strs {
+        let mut few = [0; FEW];
+        let many = match few.get_mut(..pos.len()) {
+            Some(x) => {
+                x.copy_from_slice(pos);
+                vec![]
+            }
+            None => pos.to_vec(),
+        };
+        Strs::P(Rc::new(Parts { t, gap: gap as u32, n: pos.len() as u32, few, many }))
+    }
+    fn from(t: Str, gap: usize, pos: Vec<u32>) -> Strs {
+        if pos.len() <= FEW {
+            return Parts::of(t, gap, &pos);
+        }
+        Strs::P(Rc::new(Parts { t, gap: gap as u32, n: 0, few: [0; FEW], many: pos }))
+    }
+    #[inline(always)]
+    fn pos(&self) -> &[u32] {
+        if self.many.is_empty() { &self.few[..self.n as usize] } else { &self.many }
+    }
+    #[inline(always)]
+    fn gap(&self) -> usize {
+        self.gap as usize
+    }
     #[inline(always)]
     fn at(&self, i: usize) -> (usize, usize) {
-        (self.pos[i] as usize, self.pos[i + 1] as usize - self.gap)
+        let pos = self.pos();
+        (pos[i] as usize, pos[i + 1] as usize - self.gap())
     }
 }
 
@@ -8368,7 +9924,7 @@ impl Strs {
     pub fn len(&self) -> usize {
         match self {
             Strs::A(t) => t.raw().1,
-            Strs::P(p) => p.pos.len() - 1,
+            Strs::P(p) => p.pos().len() - 1,
             Strs::L(v) => v.len(),
         }
     }
@@ -8376,7 +9932,7 @@ impl Strs {
         self.len() == 0
     }
     #[inline]
-    fn get(&self, i: usize) -> Str {
+    pub fn get(&self, i: usize) -> Str {
         match self {
             Strs::A(t) => Str::byte(t.as_bytes()[i]),
             Strs::P(p) => {
@@ -8450,6 +10006,73 @@ impl Iterator for Each<'_> {
         }
     }
 }
+// `for x in split(t, p)`: kolejne kawałki bez tablicy pozycji. Szuka tylko separatora z jednego bajtu,
+// inne dzieli split_.
+pub struct Pieces<'a> {
+    t: &'a Str,
+    sep: Option<u8>,
+    // Początek następnego kawałka. Bez `sep` numer kawałka w `all`.
+    from: usize,
+    // Separatory w 64 bajtach od `at`, których jeszcze nie było.
+    at: usize,
+    hits: u64,
+    all: Strs,
+}
+#[inline]
+pub fn pieces_<'a>(t: &'a Str, p: &str) -> Pieces<'a> {
+    match p.as_bytes() {
+        [x] => Pieces { t, sep: Some(*x), from: 0, at: 0, hits: hits_at(t.as_bytes(), 0, *x), all: Strs::E },
+        _ => Pieces { t, sep: None, from: 0, at: 0, hits: 0, all: split_(t, p) },
+    }
+}
+impl Iterator for Pieces<'_> {
+    type Item = Str;
+    #[inline]
+    fn next(&mut self) -> Option<Str> {
+        let Some(x) = self.sep else {
+            let i = self.from;
+            self.from += 1;
+            return (i < self.all.len()).then(|| self.all.get(i));
+        };
+        self.range(x).map(|(a, b)| self.t.cut(a, b))
+    }
+}
+// `for piece in split(t, p)`, gdy pętla sprawdza tylko, czy kawałek jest pusty: zamiast niepustego jest "?".
+pub struct Holes<'a>(Pieces<'a>);
+pub fn holes_<'a>(t: &'a Str, p: &str) -> Holes<'a> {
+    Holes(pieces_(t, p))
+}
+impl Iterator for Holes<'_> {
+    type Item = Str;
+    #[inline]
+    fn next(&mut self) -> Option<Str> {
+        let empty = match self.0.sep {
+            Some(x) => self.0.range(x).map(|(a, b)| a == b)?,
+            None => self.0.next()?.is_empty(),
+        };
+        Some(if empty { const { Str::lit("") } } else { const { Str::lit("?") } })
+    }
+}
+impl Pieces<'_> {
+    // Początek i koniec następnego kawałka tekstu rozdzielonego bajtem x.
+    #[inline]
+    fn range(&mut self, x: u8) -> Option<(usize, usize)> {
+        let n = self.t.len();
+        while self.hits == 0 {
+            self.at += 64;
+            if self.at >= n {
+                if self.from > n {
+                    return None;
+                }
+                return Some((std::mem::replace(&mut self.from, n + 1), n));
+            }
+            self.hits = hits_at(self.t.as_bytes(), self.at, x);
+        }
+        let to = self.at + self.hits.trailing_zeros() as usize;
+        self.hits &= self.hits - 1;
+        Some((std::mem::replace(&mut self.from, to + 1), to))
+    }
+}
 impl Val for Strs {
     fn tv(self) -> V {
         V::List(Rc::new(self.iter().map(V::Str).collect()))
@@ -8493,6 +10116,14 @@ pub fn sat_is(xs: &Strs, i: i64, lit: &'static str) -> Result<bool, Ctl> {
     }
     sat_is_other(xs, i, lit)
 }
+// `at(xs, i) == x` bez kopii elementu.
+#[inline(always)]
+pub fn sat_eq(xs: &Strs, i: i64, x: &Str) -> Result<bool, Ctl> {
+    match xs {
+        Strs::L(v) if (i as u64) < v.len() as u64 => Ok(v[i as usize] == *x),
+        _ => sat_is_other(xs, i, x),
+    }
+}
 #[inline(never)]
 fn sat_is_other(xs: &Strs, i: i64, lit: &str) -> Result<bool, Ctl> {
     if i >= 0 && (i as usize) < xs.len() { Ok(xs.peek(i as usize) == lit) } else { Err(at_err(i, xs.len())) }
@@ -8502,6 +10133,11 @@ pub fn spush(xs: Strs, x: Str) -> Strs {
     match xs {
         // Jeden bajt to znak ASCII.
         Strs::A(t) if x.t == Tag::L1 => Strs::A(sone(t, &x)),
+        Strs::A(t) if t.is_empty() => {
+            let mut v = Vec::with_capacity(8);
+            v.push(x);
+            Strs::of(v)
+        }
         xs => {
             let mut v = xs.list();
             Rc::make_mut(&mut v).push(x);
@@ -8578,8 +10214,8 @@ fn srange_other(xs: &Strs, i: &mut i64, end: i64) -> Result<Strs, Ctl> {
         Strs::A(t) => Strs::A(t.cut(a, b)),
         Strs::P(p) => {
             let (from, to) = (p.at(a).0, p.at(b - 1).1);
-            let pos = p.pos[a..=b].iter().map(|x| x - from as u32).collect();
-            Strs::P(Rc::new(Parts { t: p.t.cut(from, to), gap: p.gap, pos }))
+            let pos = p.pos()[a..=b].iter().map(|x| x - from as u32).collect();
+            Parts::from(p.t.cut(from, to), p.gap(), pos)
         }
         Strs::L(v) => Strs::of(v[a..b].to_vec()),
     })
@@ -8590,6 +10226,12 @@ pub fn scut(out: Str, xs: &Strs, i: &mut i64, end: i64) -> Result<Str, Ctl> {
         Strs::A(t) if !out.is_empty() && *i >= 0 && *i < end && end as usize <= t.len() => {
             let from = std::mem::replace(i, end) as usize;
             Ok(sadd(out, &[&t[from..end as usize]]))
+        }
+        // Sąsiednie znaki tekstu leżą obok siebie.
+        Strs::P(p) if p.gap() == 0 && *i >= 0 && *i < end && (end as usize) < p.pos().len() => {
+            let (from, to) = (p.pos()[*i as usize] as usize, p.pos()[end as usize] as usize);
+            *i = end;
+            Ok(if out.is_empty() { p.t.cut(from, to) } else { sadd(out, &[&p.t[from..to]]) })
         }
         _ => {
             let x = srange(xs, i, end)?.text();
@@ -8609,33 +10251,78 @@ pub fn skip_(xs: &Strs, mut i: i64, mut f: impl FnMut(Str) -> Result<bool, Ctl>)
         }
         return Ok(i);
     }
+    if let (Strs::P(p), 0..) = (xs, i) {
+        // Kawałki po kolei: koniec jednego to początek następnego.
+        let pos = p.pos().get(i as usize..).unwrap_or(&[]);
+        for w in pos.windows(2) {
+            if !f(p.t.cut(w[0] as usize, w[1] as usize - p.gap()))? {
+                break;
+            }
+            i += 1;
+        }
+        return Ok(i);
+    }
     while i < xs.len() as i64 && f(sat_other(xs, i)?)? {
         i += 1;
     }
     Ok(i)
 }
-// To samo dla f, które zależy tylko od znaku: znaki ASCII, dla których f już coś zwróciło, są w dwóch zbiorach.
+// To samo dla f, które zależy tylko od znaku: znaki do dwóch bajtów w UTF-8, dla których f już coś zwróciło,
+// są w dwóch zbiorach. Znaki ASCII mają osobne, bo ich zbiór przegląda się po 16 bajtów.
 pub struct Table {
     yes: [core::sync::atomic::AtomicU64; 2],
     no: [core::sync::atomic::AtomicU64; 2],
+    yes2: [core::sync::atomic::AtomicU64; 32],
+    no2: [core::sync::atomic::AtomicU64; 32],
 }
 pub const fn table() -> Table {
     const NONE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-    Table { yes: [NONE; 2], no: [NONE; 2] }
+    Table { yes: [NONE; 2], no: [NONE; 2], yes2: [NONE; 32], no2: [NONE; 32] }
 }
 pub fn skip_ascii(xs: &Strs, i: i64, known: &Table, f: fn(Str) -> Result<bool, Ctl>) -> Result<i64, Ctl> {
     use core::sync::atomic::Ordering::Relaxed;
     let test = |c: Str| -> Result<bool, Ctl> {
-        let [b @ 0..=127] = c.as_bytes()[..] else { return f(c) };
-        let (word, bit) = spot(b);
-        if (known.yes[word].load(Relaxed) | known.no[word].load(Relaxed)) & bit == 0 {
-            let set = if f(c)? { &known.yes } else { &known.no };
-            set[word].fetch_or(bit, Relaxed);
+        let (yes, no, bit) = match c.as_bytes()[..] {
+            [b @ 0..=127] => {
+                let (word, bit) = spot(b);
+                (&known.yes[word], &known.no[word], bit)
+            }
+            [a @ 0xc0..=0xdf, b @ 0x80..=0xbf] => {
+                let word = a as usize & 31;
+                (&known.yes2[word], &known.no2[word], 1 << (b & 63))
+            }
+            _ => return f(c),
+        };
+        if yes.load(Relaxed) & bit != 0 {
+            return Ok(true);
         }
-        Ok(known.yes[word].load(Relaxed) & bit != 0)
+        if no.load(Relaxed) & bit != 0 {
+            return Ok(false);
+        }
+        let ok = f(c)?;
+        if ok { yes } else { no }.fetch_or(bit, Relaxed);
+        Ok(ok)
     };
-    let (Strs::A(t), 0..) = (xs, i) else { return skip_(xs, i, test) };
-    let mut i = i as usize;
+    let mut i = match (xs, i) {
+        (Strs::A(_), 0..) => i as usize,
+        // Znaki tekstu, z których każdy bajt ASCII to osobny znak.
+        (Strs::P(p), 0..) if p.gap() == 0 => {
+            let pos = p.pos();
+            let mut i = i as usize;
+            while i + 1 < pos.len() {
+                let from = pos[i] as usize;
+                let to = scan(&p.t, from, &In([known.yes[0].load(Relaxed), known.yes[1].load(Relaxed)]));
+                i += to - from;
+                if i + 1 >= pos.len() || !test(p.t.cut(to, pos[i + 1] as usize))? {
+                    break;
+                }
+                i += 1;
+            }
+            return Ok(i as i64);
+        }
+        _ => return skip_(xs, i, test),
+    };
+    let Strs::A(t) = xs else { unreachable!() };
     loop {
         i = scan(t, i, &In([known.yes[0].load(Relaxed), known.yes[1].load(Relaxed)]));
         match t.as_bytes().get(i) {
@@ -8649,15 +10336,58 @@ pub fn shas(xs: &Strs, x: &str) -> bool {
     match xs {
         Strs::A(t) => x.len() == 1 && find_byte(t.as_bytes(), 0, x.as_bytes()[0]) < t.len(),
         Strs::P(p) => {
-            let (t, n) = (p.t.as_bytes(), (x.len() + p.gap) as u32);
-            p.pos.windows(2).any(|w| w[1] - w[0] == n && &t[w[0] as usize..][..x.len()] == x.as_bytes())
+            let (t, n) = (p.t.as_bytes(), (x.len() + p.gap()) as u32);
+            p.pos().windows(2).any(|w| w[1] - w[0] == n && &t[w[0] as usize..][..x.len()] == x.as_bytes())
         }
-        Strs::L(v) if x.len() < 16 => {
-            let k = key_of(x);
-            v.iter().any(|y| y.key() == k)
-        }
-        Strs::L(v) => v.iter().any(|y| y.t as u8 >= 16 && y.n as usize == x.len() && y.as_str() == x),
+        Strs::L(v) if x.len() < 16 => some_key(v, [u64::MAX; 2], key_of(x), |_| true),
+        Strs::L(v) => some_key(v, LONG, long_key(x), |y| y.as_str() == x),
     }
+}
+// Tag dłuższego tekstu ma bit 16, a długość leży w młodszej połowie drugiej liczby.
+const LONG: [u64; 2] = [0, 16 << 56 | 0xffff_ffff];
+fn long_key(x: &str) -> [u64; 2] {
+    [0, 16 << 56 | x.len() as u64]
+}
+// Przed pętlą, która szuka x od i w przód albo w tył: numer pierwszego takiego elementu, a gdy go nie ma,
+// numer, na którym pętla się kończy. Gdy i leży poza listą, zostaje: pętla sama zgłosi błąd.
+pub fn seek(xs: &Strs, i: i64, back: bool, x: &str) -> i64 {
+    let n = xs.len();
+    if i < 0 || i as usize >= n {
+        return i;
+    }
+    let i = i as usize;
+    let found = match xs {
+        Strs::L(v) => {
+            let (mask, want) = if x.len() < 16 { ([u64::MAX; 2], key_of(x)) } else { (LONG, long_key(x)) };
+            let is = |y: &Str| x.len() < 16 || y.as_str() == x;
+            let hit = |y: &Str| ((y.key()[0] & mask[0]) ^ want[0]) | ((y.key()[1] & mask[1]) ^ want[1]) == 0 && is(y);
+            // Po 16 elementów naraz, a dokładny numer dopiero w szesnastce, w której coś jest.
+            let mut v = if back { &v[..=i] } else { &v[i..] };
+            let skipped = |v: &[Str]| n - v.len();
+            loop {
+                let many = if back { v.last_chunk::<16>() } else { v.first_chunk::<16>() };
+                match many {
+                    Some(c) if !some_key(c, mask, want, is) => v = if back { &v[..v.len() - 16] } else { &v[16..] },
+                    _ if back => break v.iter().rposition(hit),
+                    _ => break v.iter().position(hit).map(|k| skipped(v) + k),
+                }
+                if v.is_empty() {
+                    break None;
+                }
+            }
+        }
+        _ if back => (0..=i).rev().find(|k| xs.peek(*k) == x),
+        _ => (i..n).find(|k| xs.peek(*k) == x),
+    };
+    found.map_or(if back { -1 } else { n as i64 }, |k| k as i64)
+}
+// Czy jest napis, którego key() po masce ma tę wartość i który spełnia `is`. Porównuje po 16 naraz, bez
+// skoków, więc kompilator robi z tego instrukcje wektorowe.
+fn some_key(v: &[Str], mask: [u64; 2], want: [u64; 2], is: impl Fn(&Str) -> bool) -> bool {
+    let hit = |y: &Str| ((y.key()[0] & mask[0]) ^ want[0]) | ((y.key()[1] & mask[1]) ^ want[1]) == 0;
+    let (many, rest) = v.as_chunks::<16>();
+    many.iter().any(|c| c.iter().fold(false, |any, y| any | hit(y)) && c.iter().any(|y| hit(y) && is(y)))
+        || rest.iter().any(|y| hit(y) && is(y))
 }
 #[inline]
 pub fn lhas<T: Val>(xs: &[T], x: &T) -> bool {
@@ -8668,10 +10398,10 @@ pub fn join_(xs: &Strs, sep: &str) -> Str {
     match xs {
         Strs::A(t) if sep.is_empty() => t.clone(),
         // Kawałki rozdzielone tym samym, czym były w tekście.
-        Strs::P(p) if p.pos.len() < 3 || p.gap == sep.len() && p.t[p.at(0).1..].starts_with(sep) => p.t.clone(),
+        Strs::P(p) if p.pos().len() < 3 || p.gap() == sep.len() && p.t[p.at(0).1..].starts_with(sep) => p.t.clone(),
         Strs::P(p) => {
-            let k = p.pos.len() - 2;
-            join_n(xs.texts(), sep, p.t.len() - p.gap * k + sep.len() * k)
+            let k = p.pos().len() - 2;
+            join_n(xs.texts(), sep, p.t.len() - p.gap() * k + sep.len() * k)
         }
         Strs::L(v) => packed(v, &Str::new(sep)).unwrap_or_else(|| join_all(xs.texts(), sep)),
         _ => join_all(xs.texts(), sep),
@@ -8805,6 +10535,175 @@ unsafe fn misses(p: *const u8, k: &impl Kind) -> u64 {
     let x = k.wide(vld1q_u8(p));
     !vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(x))))
 }
+// Czy bajty to poprawny UTF-8. Na aarch64 po 16 bajtów, metodą z „Validating UTF-8 In Less Than One
+// Instruction Per Byte” (Keiser, Lemire): trzy tablice mówią, jakie błędy dopuszcza para sąsiednich bajtów.
+pub fn utf8(b: &[u8]) -> bool {
+    #[cfg(target_arch = "aarch64")]
+    if b.len() >= 64 {
+        // SAFETY: utf8_wide czyta tylko b.
+        return unsafe { utf8_wide(b) };
+    }
+    std::str::from_utf8(b).is_ok()
+}
+#[cfg(target_arch = "aarch64")]
+#[rustfmt::skip]
+unsafe fn utf8_wide(b: &[u8]) -> bool {
+    use core::arch::aarch64::*;
+    const SHORT: u8 = 1;
+    const LONG: u8 = 2;
+    const OVER_3: u8 = 4;
+    const LARGE: u8 = 8;
+    const SURROGATE: u8 = 16;
+    const OVER_2: u8 = 32;
+    // Ten sam bit: za długi zapis czterobajtowy i znak od U+110000 w innym zakresie drugiego bajtu.
+    const LARGE_1000: u8 = 64;
+    const OVER_4: u8 = 64;
+    const TWO: u8 = 128;
+    const ANY: u8 = SHORT | LONG | TWO;
+    const TOP: u8 = ANY | LARGE | LARGE_1000;
+    const NEXT: u8 = LONG | OVER_2 | TWO;
+    static HIGH: [u8; 16] = [
+        LONG, LONG, LONG, LONG, LONG, LONG, LONG, LONG, TWO, TWO, TWO, TWO,
+        SHORT | OVER_2, SHORT, SHORT | OVER_3 | SURROGATE, SHORT | LARGE | LARGE_1000 | OVER_4,
+    ];
+    static LOW: [u8; 16] = [
+        ANY | OVER_3 | OVER_2 | OVER_4, ANY | OVER_2, ANY, ANY, ANY | LARGE, TOP, TOP, TOP,
+        TOP, TOP, TOP, TOP, TOP, TOP | SURROGATE, TOP, TOP,
+    ];
+    static SECOND: [u8; 16] = [
+        SHORT, SHORT, SHORT, SHORT, SHORT, SHORT, SHORT, SHORT,
+        NEXT | OVER_3 | LARGE_1000 | OVER_4, NEXT | OVER_3 | LARGE, NEXT | SURROGATE | LARGE, NEXT | SURROGATE | LARGE,
+        SHORT, SHORT, SHORT, SHORT,
+    ];
+    // Znak zaczęty w ostatnich trzech bajtach, ale nieskończony.
+    static END: [u8; 16] = [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0xef, 0xdf, 0xbf];
+    let (high, low, second, end) = (vld1q_u8(HIGH.as_ptr()), vld1q_u8(LOW.as_ptr()), vld1q_u8(SECOND.as_ptr()), vld1q_u8(END.as_ptr()));
+    let (four, top) = (vdupq_n_u8(15), vdupq_n_u8(0x80));
+    let check = |x: uint8x16_t, was: uint8x16_t| {
+        let p1 = vextq_u8::<15>(was, x);
+        let two = vandq_u8(
+            vandq_u8(vqtbl1q_u8(high, vshrq_n_u8::<4>(p1)), vqtbl1q_u8(low, vandq_u8(p1, four))),
+            vqtbl1q_u8(second, vshrq_n_u8::<4>(x)),
+        );
+        // Trzeci bajt po 1110xxxx i czwarty po 11110xxx muszą być dalszymi bajtami znaku.
+        let third = vqsubq_u8(vextq_u8::<14>(was, x), vdupq_n_u8(0xe0 - 0x80));
+        let fourth = vqsubq_u8(vextq_u8::<13>(was, x), vdupq_n_u8(0xf0 - 0x80));
+        veorq_u8(vandq_u8(vorrq_u8(third, fourth), top), two)
+    };
+    let (mut was, mut bad, mut i) = (vdupq_n_u8(0), vdupq_n_u8(0), 0);
+    while i + 64 <= b.len() {
+        let p = b.as_ptr().add(i);
+        let (x, y, z, w) = (vld1q_u8(p), vld1q_u8(p.add(16)), vld1q_u8(p.add(32)), vld1q_u8(p.add(48)));
+        if vmaxvq_u8(vorrq_u8(vorrq_u8(x, y), vorrq_u8(z, w))) < 128 {
+            bad = vorrq_u8(bad, vqsubq_u8(was, end));
+        } else {
+            bad = vorrq_u8(bad, vorrq_u8(vorrq_u8(check(x, was), check(y, x)), vorrq_u8(check(z, y), check(w, z))));
+        }
+        (was, i) = (w, i + 64);
+    }
+    if vmaxvq_u8(bad) != 0 {
+        return false;
+    }
+    // Reszta: od początku ostatniego znaku sprawdzonej części.
+    let from = (i - 4..i).rev().find(|k| b[*k] & 0xc0 != 0x80).unwrap_or(i);
+    std::str::from_utf8(&b[from..]).is_ok()
+}
+// Bity 0–15: które z 16 bajtów od p są równe x.
+#[cfg(target_arch = "aarch64")]
+#[inline(always)]
+unsafe fn hits(p: *const u8, n: usize, x: core::arch::aarch64::uint8x16_t) -> u64 {
+    use core::arch::aarch64::*;
+    let bits = vreinterpretq_u8_u64(vdupq_n_u64(0x8040_2010_0804_0201));
+    let at = |k: usize| if k < n { vandq_u8(vceqq_u8(vld1q_u8(p.add(k)), x), bits) } else { vdupq_n_u8(0) };
+    let (a, b) = (vpaddq_u8(at(0), at(16)), vpaddq_u8(at(32), at(48)));
+    let all = vpaddq_u8(a, b);
+    vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(all, all)))
+}
+// Woła f(i, bity) dla kolejnych 64 bajtów h od i: bit k oznacza, że h[i + k] == x.
+#[inline(always)]
+fn each_hits(h: &[u8], x: u8, mut f: impl FnMut(usize, u64)) {
+    let (n, mut i) = (h.len(), 0);
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: odczyty kończą się przed n.
+    unsafe {
+        let v = core::arch::aarch64::vdupq_n_u8(x);
+        while i + 64 <= n {
+            f(i, hits(h.as_ptr().add(i), 64, v));
+            i += 64;
+        }
+        let wide = (n - i) & !15;
+        if wide > 0 {
+            f(i, hits(h.as_ptr().add(i), wide, v));
+            i += wide;
+        }
+        // Reszta: ostatnie 16 bajtów, a w krótszym tekście jego kopia z zerami na końcu.
+        if i < n {
+            let m = if n >= 16 {
+                hits(h.as_ptr().add(n - 16), 16, v) >> (16 - (n - i))
+            } else {
+                let mut w = [0u8; 16];
+                put(w.as_mut_ptr(), h.as_ptr(), n);
+                hits(w.as_ptr(), 16, v) & ((1 << n) - 1)
+            };
+            return f(i, m);
+        }
+    }
+    while i < n {
+        let end = n.min(i + 64);
+        f(i, h[i..end].iter().rev().fold(0, |m, b| m << 1 | (*b == x) as u64));
+        i = end;
+    }
+}
+// Bity bajtów x w najwyżej 64 bajtach h od i.
+#[inline]
+fn hits_at(h: &[u8], i: usize, x: u8) -> u64 {
+    let (mut all, h) = (0, &h[i..h.len().min(i + 64)]);
+    each_hits(h, x, |i, m| all |= m << i);
+    all
+}
+fn count_byte(h: &[u8], x: u8) -> usize {
+    let mut n = 0;
+    each_hits(h, x, |_, m| n += m.count_ones() as usize);
+    n
+}
+// Zapisuje do `to` pozycje bajtów x w h, każdą powiększoną o base.
+// SAFETY: `to` ma miejsce na count_byte(h, x) pozycji.
+unsafe fn put_hits(h: &[u8], x: u8, base: u32, mut to: *mut u32) {
+    each_hits(h, x, |i, mut m| {
+        while m != 0 {
+            // SAFETY: jak wyżej.
+            unsafe {
+                *to = base + i as u32 + m.trailing_zeros();
+                to = to.add(1);
+            }
+            m &= m - 1;
+        }
+    });
+}
+// Początki kawałków tekstu rozdzielonego bajtem x: 0, a potem pozycja za każdym x. Na końcu n + 1.
+fn cuts(h: &[u8], x: u8) -> Vec<u32> {
+    // Duży tekst liczą wątki, każdy swoje kawałki.
+    const PART: usize = 1 << 20;
+    let parts = if h.len() > 2 * PART && par::ready() { h.len().div_ceil(PART) } else { 1 };
+    let part = |k: usize| if parts == 1 { h } else { &h[k * PART..h.len().min((k + 1) * PART)] };
+    let count: Vec<core::sync::atomic::AtomicUsize> = (0..parts).map(|_| core::sync::atomic::AtomicUsize::new(0)).collect();
+    let all = |f: &dyn Fn(usize)| if parts == 1 { f(0) } else { par::run(parts, 6, f) };
+    all(&|k| count[k].store(count_byte(part(k), x), Relaxed));
+    let mut n = 1;
+    for c in &count {
+        n += c.swap(n, Relaxed);
+    }
+    let mut pos: Vec<u32> = Vec::with_capacity(n + 1);
+    let to = pos.as_mut_ptr() as usize;
+    // SAFETY: każda część pisze od swojego miejsca tyle pozycji, ile naliczyła.
+    unsafe {
+        *(to as *mut u32) = 0;
+        all(&|k| put_hits(part(k), x, (k * PART + 1) as u32, (to as *mut u32).add(count[k].load(Relaxed))));
+        *(to as *mut u32).add(n) = h.len() as u32 + 1;
+        pos.set_len(n + 1);
+    }
+    pos
+}
 // contains(t, x) dla jednego znaku ASCII.
 #[inline]
 pub fn has_byte(t: &Str, x: u8) -> bool {
@@ -8814,6 +10713,14 @@ pub fn has_byte(t: &Str, x: u8) -> bool {
 #[inline]
 pub fn find_byte(h: &[u8], i: usize, x: u8) -> usize {
     scan_bytes(h, i, &Not(x))
+}
+// Początek to zwykle jeden znak, a wtedy nie trzeba wołać memcmp.
+#[inline(always)]
+pub fn starts_(t: &str, p: &str) -> bool {
+    match p.as_bytes() {
+        [x] => t.as_bytes().first() == Some(x),
+        _ => t.starts_with(p),
+    }
 }
 pub fn str_contains(t: &str, part: &str) -> bool {
     match part.as_bytes() {
@@ -8880,50 +10787,91 @@ pub fn split_(t: &Str, p: &str) -> Strs {
     if t.len() + p.len() > u32::MAX as usize {
         return Strs::of(t.split(p).map(|x| t.part(x)).collect());
     }
-    let mut pos = vec![0u32];
-    if let [x] = p.as_bytes() {
-        let mut i = find_byte(t.as_bytes(), 0, *x);
-        while i < t.len() {
-            pos.push(i as u32 + 1);
-            i = find_byte(t.as_bytes(), i + 1, *x);
+    let pos = if let [x] = p.as_bytes() {
+        // Krótki tekst: jedno przejście i pozycje w samej wartości, jeśli się mieszczą.
+        if t.len() < 4096 {
+            let (mut pos, mut n) = ([0u32; FEW], 1);
+            each_hits(t.as_bytes(), *x, |i, mut m| {
+                if n + m.count_ones() as usize >= FEW {
+                    n = FEW;
+                    return;
+                }
+                while m != 0 {
+                    pos[n] = i as u32 + m.trailing_zeros() + 1;
+                    (n, m) = (n + 1, m & (m - 1));
+                }
+            });
+            if n < FEW {
+                pos[n] = t.len() as u32 + 1;
+                return Parts::of(t.clone(), 1, &pos[..n + 1]);
+            }
         }
+        cuts(t.as_bytes(), *x)
     } else {
+        let mut pos = vec![0u32];
         pos.extend(t.match_indices(p).map(|(i, _)| (i + p.len()) as u32));
+        pos.push((t.len() + p.len()) as u32);
+        pos
+    };
+    Parts::from(t.clone(), p.len(), pos)
+}
+// Pozycje pierwszych bajtów znaków, czyli wszystkich poza 10xxxxxx. Zwraca ich liczbę.
+// Każda ósemka bajtów zapisuje 8 miejsc, a następna przykrywa zbędne.
+unsafe fn starts(b: &[u8], to: *mut u32) -> usize {
+    let (mut k, mut i, n) = (0, 0, b.len());
+    #[cfg(target_arch = "aarch64")]
+    {
+        use core::arch::aarch64::*;
+        // Numery jedynek w liczbie od 0 do 255, od najmłodszej.
+        static ONES: [[u8; 8]; 256] = {
+            let mut all = [[0; 8]; 256];
+            let mut m = 0;
+            while m < 256 {
+                let (mut j, mut k) = (0, 0);
+                while j < 8 {
+                    if m >> j & 1 == 1 {
+                        all[m][k] = j as u8;
+                        k += 1;
+                    }
+                    j += 1;
+                }
+                m += 1;
+            }
+            all
+        };
+        let bits = vcreate_u8(0x8040_2010_0804_0201);
+        while i + 8 <= n {
+            let start = vcgt_s8(vld1_s8(b.as_ptr().add(i) as *const i8), vdup_n_s8(-65));
+            let m = vaddv_u8(vand_u8(start, bits)) as usize;
+            let at = vmovl_u8(vld1_u8(ONES[m].as_ptr()));
+            let from = vdupq_n_u32(i as u32);
+            vst1q_u32(to.add(k), vaddw_u16(from, vget_low_u16(at)));
+            vst1q_u32(to.add(k + 4), vaddw_u16(from, vget_high_u16(at)));
+            (k, i) = (k + m.count_ones() as usize, i + 8);
+        }
     }
-    pos.push((t.len() + p.len()) as u32);
-    Strs::P(Rc::new(Parts { t: t.clone(), gap: p.len(), pos }))
+    while i < n {
+        *to.add(k) = i as u32;
+        k += (b[i] & 0xc0 != 0x80) as usize;
+        i += 1;
+    }
+    k
 }
 pub fn chars_(t: &Str) -> Strs {
     if scan(t, 0, &Low) == t.len() {
         return Strs::A(t.clone());
     }
-    let (b, n) = (t.as_bytes(), t.len());
-    let mut pos: Vec<u32> = Vec::with_capacity(n + 1);
-    let (p, mut k, mut i) = (pos.as_mut_ptr(), 0, 0);
-    // SAFETY: znaków jest najwyżej tyle, ile bajtów, więc k <= i i każdy zapis trafia w miejsca do n włącznie.
+    let mut pos: Vec<u32> = Vec::with_capacity(t.len() + 9);
+    // SAFETY: starts zapisuje najwyżej tyle pozycji, ile bajtów ma tekst, i 8 miejsc zapasu.
     unsafe {
-        while i < n {
-            if i + 8 <= n && u64::from_ne_bytes(b[i..i + 8].try_into().unwrap()) & 0x8080_8080_8080_8080 == 0 {
-                for j in 0..8 {
-                    *p.add(k + j) = (i + j) as u32;
-                }
-                (k, i) = (k + 8, i + 8);
-                continue;
-            }
-            // Znak zaczyna się w każdym bajcie poza 10xxxxxx. Pozostałe zapisy przykryje następny znak.
-            for (j, x) in b.iter().enumerate().take(n.min(i + 8)).skip(i) {
-                *p.add(k) = j as u32;
-                k += (*x & 0xc0 != 0x80) as usize;
-            }
-            i = n.min(i + 8);
-        }
-        *p.add(k) = n as u32;
+        let k = starts(t.as_bytes(), pos.as_mut_ptr());
+        *pos.as_mut_ptr().add(k) = t.len() as u32;
         pos.set_len(k + 1);
     }
-    Strs::P(Rc::new(Parts { t: t.clone(), gap: 0, pos }))
+    Parts::from(t.clone(), 0, pos)
 }
 
 // Pomocnicy kodu z własnego generatora (native/).
-#[cfg(sowa_native)]
 #[path = "native/help.rs"]
+#[cfg(sowa_native)]
 pub mod help;
