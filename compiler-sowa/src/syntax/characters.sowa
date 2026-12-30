@@ -1,0 +1,23 @@
+desc Rodzaje znaków, takie same jak w Ruście. Każda funkcja poza starts_upper dostaje jeden znak.
+
+fn is_digit(c: String) -> Bool
+  desc Cyfra od 0 do 9.
+
+fn is_letter(c: String) -> Bool
+  example is_letter("ż")
+  example not is_letter("²")
+
+fn is_letter_or_digit(c: String) -> Bool
+  desc Także inne znaki liczb.
+  example is_letter_or_digit("²")
+
+fn starts_upper(name: String) -> Bool
+  example starts_upper("Łódź")
+  example not starts_upper("łódź")
+
+fn is_white(c: String) -> Bool
+
+fn is_printable(c: String) -> Bool
+  desc Czy Rust wypisuje znak spoza ASCII wprost, a nie jako `\\u{...}`.
+  example is_printable("ż")
+  example not is_printable(char(173))

@@ -1,0 +1,64 @@
+desc Nazwy wbudowane w język. Gdy nazwy nie ma, wynik to NoKey.
+
+type BuiltinField
+  name: String
+  shape: String
+
+type BuiltinFn
+  desc Liczba argumentów i czy jednym z nich jest lambda.
+
+  arity: Int
+  lambda: Bool
+
+type BuiltinTry
+  desc Funkcja, przed którą może stać `try`. Pusty result to typ wartości słownika.
+
+  result: String
+  error: String
+
+type IoMethod
+  desc Parametry i człony wyniku metody Terminal albo Files.
+
+  params: List<String>
+  result: List<String>
+
+fn is_prim(name: String) -> Bool
+
+fn is_cap(name: String) -> Bool
+  desc Typ uprawnienia, np. `Files`.
+
+fn key_types() -> List<String>
+  desc Typy, które mogą być kluczem słownika, poza wariantami bez danych.
+
+fn is_builtin_type(name: String) -> Bool
+
+fn builtin_record(name: String) -> List<BuiltinField> | NoKey
+
+fn builtin_union(name: String) -> List<String> | NoKey
+  example builtin_union("FileError") == ["NoFile", "FileRefused"]
+
+fn builtin_fn(name: String) -> BuiltinFn | NoKey
+  example builtin_fn("sort_by") == BuiltinFn(arity: 2, lambda: true)
+
+fn builtin_try(name: String) -> BuiltinTry | NoKey
+  example builtin_try("parse_int") == BuiltinTry(result: "Int", error: "NotANumber")
+
+fn cap_methods(cap: String) -> List<String>
+  example cap_methods("Clock") == ["now", "today"]
+
+fn list_methods() -> List<String>
+
+fn io_method(cap: String, method: String) -> IoMethod | NoKey
+
+fn db_method(method: String) -> List<String> | NoKey
+  desc Parametry metody Db i DbRead.
+
+fn cap_try(cap: String, method: String) -> List<String>
+  desc Typy błędów metody, przed którą może stać `try`. Pusta lista: nie może.
+  example cap_try("Files", "read") == ["NotText", "FileError"]
+
+fn cap_tries() -> List<String>
+  desc Wszystkie takie metody, np. `Files.read`.
+
+fn run_main_args() -> List<BuiltinField>
+  desc Argumenty run_main. Oba mają nazwy i oba można pominąć.
