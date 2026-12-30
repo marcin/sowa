@@ -448,7 +448,93 @@ fn rec_field(c: Ctx, s: Low, k: Kind, name: String) -> MadeField
 
 // expr.rs:359
 fn field(c: Ctx, s: Low, e: Expr, object: Expr, name: String) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji field"), value: never_val())
+  i = field_var(s, object)
+  var g = s
+  if i >= 0 && var_at(s, i).tok != 0 && moves.takes(e, s.moved)
+    t = field_taken(c, s, i, name)
+    out = t.value
+    g = t.state
+    match out
+      Val v => return MadeVal(state: g, value: v)
+      NoVal => _ = i
+  o = field_object(c, g, e, object, i)
+  from = o.value
+  if from.kind is KNever
+    return MadeVal(state: o.state, value: from)
+  f = rec_field(c, o.state, from.kind, name)
+  match f.value
+    LayoutField x => return field_known(c, f.state, from, x)
+    NoField => _ = f
+  h = shared(c, f.state, from, name)
+  w = h.value
+  if h.ok
+    return MadeVal(state: h.state, value: w)
+  q = seen(c, h.state, w)
+  x = q.value
+  a = q.address
+  d = dyn_out(q.state)
+  to = d.at
+  n = text_desc(d.state, name)
+  number = n.value
+  g = try_call(c, n.state, "v_field", [d.address, a, Imm(value: number)])
+  return owned(c, done(g, x), KDyn, AtMemory(at: to))
+
+// Numer zmiennej, z której czytamy pole, a -1, gdy to inne wyrażenie albo cała zmienna i tak przechodzi dalej.
+fn field_var(s: Low, object: Expr) -> Int
+  match object.kind
+    Ident x =>
+      if moves.moved(object, s.moved)
+        return -1
+      return find(s, x.name)
+    _ => return -1
+
+fn field_object(c: Ctx, s: Low, e: Expr, object: Expr, i: Int) -> MadeVal
+  if i < 0
+    return ex(c, s, object)
+  if moves.moved(e, s.moved)
+    return take_var(c, s, i)
+  return MadeVal(state: s, value: read_var(s, i))
+
+// Pole wyjęte ze zmiennej, która zostaje bez niego. NoVal: wystarczy zwykły odczyt.
+fn field_taken(c: Ctx, s: Low, i: Int, name: String) -> MadeMaybeVal
+  v = read_var(s, i)
+  f = rec_field(c, s, v.kind, name)
+  match f.value
+    LayoutField x =>
+      if is_scalar(x.kind)
+        return MadeMaybeVal(state: f.state, value: NoVal)
+      o = opnd(v)
+      r = reg_of(f.state, o)
+      t = take_out(c, reg(f.state, o), r, x.kind, x.offset)
+      out = t.value
+      return MadeMaybeVal(state: t.state, value: out)
+    NoField => _ = f
+  if v.kind is not KDyn
+    return MadeMaybeVal(state: f.state, value: NoVal)
+  d = dyn_out(f.state)
+  to = d.at
+  a = str_addr(d.state, v)
+  from = a.value
+  n = text_desc(a.state, name)
+  number = n.value
+  g = try_call(c, n.state, "v_take", [d.address, from, Imm(value: number)])
+  w = owned(c, g, KDyn, AtMemory(at: to))
+  taken = w.value
+  return MadeMaybeVal(state: w.state, value: taken)
+
+fn field_known(c: Ctx, s: Low, from: Val, f: LayoutField) -> MadeVal
+  o = opnd(from)
+  r = reg_of(s, o)
+  g = reg(s, o)
+  if from.tok == 0
+    return load(g, RegAt(reg: r, offset: f.offset), f.kind)
+  if is_scalar(f.kind)
+    x = load(g, RegAt(reg: r, offset: f.offset), f.kind)
+    v = x.value
+    return MadeVal(state: done(x.state, from), value: v)
+  t = take_out(c, g, r, f.kind, f.offset)
+  out = t.value
+  return MadeVal(state: done(t.state, from), value: out)
 
 // Pole, które ma każdy człon unii. ok = false: nie ma go któryś człon i nic się nie stało.
 // expr.rs:414
@@ -541,15 +627,274 @@ fn if_only(s: Low, r: Int, yes: Int, no: Int) -> Low
 
 // expr.rs:475 (with)
 fn with_fields(c: Ctx, s: Low, x: Expr, changes: List<WithField>) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji with_fields"), value: never_val())
+  m = in_order(c, s, [x] + changes.map(f => f.value))
+  all = m.value
+  from = at(all, 0)
+  var g = m.state
+  var known = []
+  for f in changes
+    k = rec_field(c, g, from.kind, f.name)
+    got = k.value
+    g = k.state
+    match got
+      LayoutField y => known = known + [y]
+      NoField => _ = f
+  match from.kind
+    KRec r =>
+      if len(known) == len(changes)
+        return with_fields_rec(c, g, r.name, from, all, known)
+    _ => _ = x
+  d = desc_texts(g, add_words(new_desc(), [len(changes)]), changes.map(f => f.name))
+  words = d.value
+  n = put_desc(d.state, words)
+  number = n.value
+  t = to_dyn(c, n.state, from)
+  o = t.value
+  w = dyn_out(t.state)
+  to = w.at
+  g = w.state
+  var vs = []
+  var i = 1
+  while i < len(all)
+    v = to_dyn(c, g, at(all, i))
+    vs = vs + [v.value]
+    g = v.state
+    i = i + 1
+  h = own(c, g, o)
+  place = h.value
+  q = mem_at(h.state, place, KDyn)
+  here = q.value
+  a = addr_of(q.state, here)
+  p = array(c, addr(q.state, here), vs)
+  table = p.value
+  g = try_call(c, p.state, "v_with", [w.address, a, Imm(value: number), table])
+  return owned(c, g, KDyn, AtMemory(at: to))
+
+// all: rekord, a po nim nowe wartości pól known.
+fn with_fields_rec(c: Ctx, s: Low, name: String, from: Val, all: List<Val>, known: List<LayoutField>) -> MadeVal
+  var g = s
+  var vs = []
+  for f in known
+    w = wh_field(g, name, f.name)
+    wh_at = w.value
+    v = checked(c, w.state, at(all, len(vs) + 1), field_type(c, name, f.name), wh_at, f.kind)
+    vs = vs + [v.value]
+    g = v.state
+  n = rep(c, g, from.kind)
+  number = n.value
+  o = own(c, n.state, from)
+  place = opnd(from with at: o.value)
+  g = o.state
+  r = reg_of(g, place)
+  g = reg(g, place)
+  to = next_reg(g)
+  g = with_fields_block(c, g, r, number)
+  var i = 0
+  for f in known
+    m = RegAt(reg: to, offset: f.offset)
+    if not is_scalar(f.kind)
+      e = rep(c, g, f.kind)
+      other = e.value
+      g = ins(e.state, ReleaseMemory(at: m, rep: other))
+    h = own(c, g, at(vs, i))
+    here = h.value
+    g = store(h.state, here, f.kind, m)
+    i = i + 1
+  return owned(c, g, from.kind, AtOperand(value: InReg(reg: to)))
+
+// Rekord tylko do naszego użytku: ten sam blok, gdy nie ma innego właściciela, a inaczej kopia.
+fn with_fields_block(c: Ctx, s: Low, from: Int, number: Int) -> Low
+  r = next_reg(s)
+  one = next_label(s)
+  many = one + 1
+  var g = labels(int_ins(s, Move(d: r, from: from)), 2)
+  g = start(if_only(g, r, one, many), many)
+  g = call_r(c, g, "rec_copy", [InReg(reg: r), Imm(value: number)])
+  g = ins(g, Move(d: r, from: last_reg(g)))
+  return start(jmp(g, one), one)
+
+fn field_type(c: Ctx, name: String, field_name: String) -> PlacedType
+  match fields(c, name)
+    Fields f =>
+      var i = 0
+      for x in f.list
+        if x.name == field_name
+          return placed(x.shape, "f" + name + "." + to_string(i))
+        i = i + 1
+    NoFields => _ = name
+  return placed(UnionType(alts: []), "")
 
 // expr.rs:530
 fn checked(c: Ctx, s: Low, v: Val, t: PlacedType, wh: Int, to: Kind) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji checked"), value: never_val())
+  k = trusted(c, s, t, v.kind)
+  g = k.state
+  if k.value
+    m = coerce(c, g, v, to)
+    x = m.value
+    n = sure(m.state, x)
+    y = n.value
+    return own_val(c, n.state, y)
+  if fits(g.kinds, v.kind, to) || v.kind is KInt && to is KFloat
+    return checked_here(c, g, v, t, wh, to)
+  m = conform(c, g, v, t, wh, to)
+  x = m.value
+  return own_val(c, m.state, x)
+
+fn checked_here(c: Ctx, s: Low, v: Val, t: PlacedType, wh: Int, to: Kind) -> MadeVal
+  m = coerce(c, s, v, to)
+  x = m.value
+  o = own(c, m.state, x)
+  from = o.value
+  var g = o.state
+  var place = from
+  if not is_wide(to) || from is AtNone
+    f = fresh(g, to)
+    place = f.value
+    g = f.state
+  g = check_at(c, put_at(g, from, to, place), t, to, place, wh)
+  return owned(c, g, to, place)
 
 // expr.rs:550
 fn convert(c: Ctx, s: Low, e: Expr, x: Expr, t: PlacedType, alt: MaybeAlt) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji convert"), value: never_val())
+  m = ex(c, s, x)
+  first = m.value
+  k = kind_of(c, m.state, t.shape)
+  to = k.value
+  if first.kind is KNever
+    return MadeVal(state: k.state, value: first)
+  if first.kind != to
+    return convert_with(c, k.state, e, first, t, to, alt)
+  same = trusted(c, k.state, t, to)
+  if same.value
+    return MadeVal(state: same.state, value: first)
+  return convert_with(c, same.state, e, first, t, to, alt)
+
+// Najczęściej wartość jest już właściwego rodzaju: sprawdzamy ją na miejscu. Dopiero gdy nie
+// pasuje, pytamy runtime, bo `as` umie też zamieniać (np. tekst JSON na rekord).
+fn convert_with(c: Ctx, s: Low, e: Expr, first: Val, t: PlacedType, to: Kind, alt: MaybeAlt) -> MadeVal
+  p = pin(c, s, first)
+  var v = p.value
+  var g = p.state
+  if v.kind is KDyn
+    m = mem(g, v)
+    v = v with at: AtMemory(at: m.value)
+    g = m.state
+  fast = next_label(g)
+  yes = fast + 1
+  no = fast + 2
+  g = quick(c, labels(g, 3), t, v.kind, v.at, fast)
+  // Obie drogi zaczynają z tą wartością i żadna jej nie zostawia.
+  held = g.gen.kept
+  // Liczba, tekst i Bool nie powstają przez `as` z niczego innego.
+  only = alt is not NoAlt && convert_only(t.shape, to)
+  o = dyn_out(g)
+  out = o.at
+  if only
+    g = jmp(done(o.state, v), no)
+  else
+    g = convert_ask(c, o.state, v, t, alt is not NoAlt, o.address, yes, no)
+  after = g.gen.kept
+  end = next_label(g)
+  g = labels(g, 1)
+  var w = merge_of(g, note_key(e.id, 3), end)
+  g = start(restore(way_begin(g, w.ways), held), fast)
+  a = convert_fast(c, g, v, to)
+  here = a.value
+  r = merge_way(c, a.state, w, here)
+  w = r.value
+  g = r.state
+  if not only
+    g = start(restore(way_begin(g, w.ways), after), yes)
+    asked = owned(c, g, KDyn, AtMemory(at: out))
+    got = asked.value
+    b = coerce(c, asked.state, got, to)
+    there = b.value
+    q = merge_way(c, b.state, w, there)
+    w = q.value
+    g = q.state
+  if alt is not NoAlt
+    g = start(restore(way_begin(g, w.ways), after), no)
+    d = convert_alt(c, g, alt, names.flatten(c.env, t.shape).base == "Float")
+    other = d.value
+    z = merge_way(c, d.state, w, other)
+    w = z.value
+    g = z.state
+  return merge_end(c, g, w)
+
+fn convert_only(t: TypeExpr, to: Kind) -> Bool
+  match t
+    NamedType n => return n.cond is NoCond && facts.prim(n.name) is not facts.NoPrim && (to is KInt || to is KBool || to is KText)
+    UnionType => return false
+
+fn convert_ask(c: Ctx, s: Low, v: Val, t: PlacedType, has_alt: Bool, out: Operand, yes: Int, no: Int) -> Low
+  d = to_dyn(c, s, v)
+  x = d.value
+  m = ty(c, d.state, t)
+  shape = m.value
+  o = own(c, m.state, x)
+  place = o.value
+  p = mem_at(o.state, place, KDyn)
+  from = p.value
+  a = addr_of(p.state, from)
+  var g = addr(p.state, from)
+  if has_alt
+    g = try_call(c, g, "v_as", [out, shape, a])
+    return br(g, CcNe, last_reg(g), Imm(value: 0), yes, no)
+  n = text_desc(g, names.type_text(t.shape))
+  source = n.value
+  return jmp(try_call(c, n.state, "v_strict", [out, shape, a, Imm(value: source)]), yes)
+
+fn convert_fast(c: Ctx, s: Low, v: Val, to: Kind) -> MadeVal
+  if v.kind is not KDyn || not (to is KInt || to is KFloat || to is KBool || to is KText || to is KBytes)
+    n = narrow(c, s, v, to)
+    x = n.value
+    return coerce(c, n.state, x, to)
+  u = unwrapped(s, v.at, to)
+  y = u.value
+  if v.tok == 0
+    return MadeVal(state: u.state, value: y with konst: v.konst)
+  return owned(c, let_go(u.state, v.tok), to, y.at)
+
+// Droga po `or`. Dla Float runtime zamienia Int na Float.
+fn convert_alt(c: Ctx, s: Low, alt: MaybeAlt, float: Bool) -> MadeVal
+  match alt
+    ValueAlt a =>
+      m = ex(c, s, a.value)
+      v = m.value
+      if not float
+        return MadeVal(state: m.state, value: v)
+      if is_num(v.kind)
+        return coerce(c, m.state, v, KFloat)
+      return convert_widen(c, m.state, v)
+    ReturnAlt a =>
+      way = aside_of(s)
+      m = convert_result(c, s, a.value)
+      v = m.value
+      return MadeVal(state: aside_end(return_value(c, m.state, v), way), value: never_val())
+    BlockAlt b =>
+      way = aside_of(s)
+      var g = close_scope(stmts(c, open_scope(s), b.steps))
+      if is_open(g)
+        g = call_r(c, g, "v_orblock", [])
+        g = fail(g, last_reg(g))
+      return MadeVal(state: aside_end(g, way), value: never_val())
+    NoAlt => return MadeVal(state: s, value: never_val())
+
+fn convert_result(c: Ctx, s: Low, value: MaybeExpr) -> MadeVal
+  match value
+    NoExpr => return MadeVal(state: s, value: unit_val())
+    e => return ex(c, s, e)
+
+fn convert_widen(c: Ctx, s: Low, v: Val) -> MadeVal
+  d = to_dyn(c, s, v)
+  x = d.value
+  o = own(c, d.state, x)
+  place = o.value
+  m = mem_at(o.state, place, KDyn)
+  from = m.value
+  a = addr_of(m.state, from)
+  g = call(c, addr(m.state, from), "v_widen", [a])
+  return owned(c, g, KDyn, AtMemory(at: from))
 
 // expr.rs:659
 fn try_expr(c: Ctx, s: Low, x: Expr) -> MadeVal
