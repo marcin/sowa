@@ -14,15 +14,15 @@ use std::collections::HashSet;
 use std::fmt::Write;
 
 // Typy, warianty i funkcje wbudowane, których nie ma w runtime.js.
-const NOT_IN_BUN: [&str; 39] = [
-    "Float", "Map", "Bytes", "Files", "ExecutableFiles", "FileError", "NoFile", "FileRefused", "FileSaved",
+const NOT_IN_BUN: [&str; 40] = [
+    "Float", "Map", "Bytes", "Files", "ExecutableFiles", "Window", "FileError", "NoFile", "FileRefused", "FileSaved",
     "NoKey", "NotText", "NoValue", "NoField",
     "parse_date", "NotADate", "parse_float", "to_float", "to_money", "floor", "abs", "sqrt",
     "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
     "bytes", "to_bytes", "to_text", "to_hex", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
     "replace_at",
 ];
-// Metody Terminal i Db; o Files i ExecutableFiles mówi już typ parametru.
+// Metody Terminal i Db; o Files, ExecutableFiles i Window mówi już typ parametru.
 const METHODS_NOT_IN_BUN: [&str; 7] = ["args", "read_line", "lines", "read_bytes", "write_bytes", "write_error", "delete"];
 
 fn no_bun(file: &str, line: usize, what: &str) -> Diag {

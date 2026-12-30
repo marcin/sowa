@@ -1,0 +1,12 @@
+desc Obraz gry: kolory 0xRRGGBB, wiersz po wierszu od góry.
+
+fn picture_width() -> Int
+  desc Szerokość obrazu w punktach.
+
+fn picture(game: Game) -> List<Int>
+  desc Plansza, a obok niej punkty, poziom i następny klocek.
+  example len(picture(new_game(T, I))) == picture_width() * 264
+
+fn rgb(red: Int, green: Int, blue: Int) -> Int
+  desc Kolor z trzech składowych od 0 do 255.
+  example rgb(255, 128, 0) == 16744448

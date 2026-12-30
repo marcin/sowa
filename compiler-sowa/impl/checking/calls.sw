@@ -395,7 +395,9 @@ fn check_method_arg(s: State, method: String, param: String, value: Expr, line: 
   var want = "String"
   if param == "bytes"
     want = "Bytes"
-  if param == "code"
+  if param == "pixels"
+    want = "List"
+  if param == "code" || param == "width"
     want = "Int"
   problem = unhandled(s, value, NoType, method)
   if problem != ""

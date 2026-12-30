@@ -321,9 +321,9 @@ fn with_main_resources(project: Project) -> Project
   for p in main_params(project.files)
     shape = names.type_text(p.shape)
     // W testach zegar i losowanie potrzebują ustawień (now, seed), żeby wynik był zawsze ten sam.
-    if shape == "Terminal" || shape == "Clock" || shape == "Random"
+    if contains(["Terminal", "Window", "Clock", "Random"], shape)
       toml = add_resource(toml, "resources", p.name, shape, place)
-    if shape == "Terminal"
+    if shape == "Terminal" || shape == "Window"
       toml = add_resource(toml, "resources.test", p.name, shape, place)
     place = place + 1
   return project with toml: sorted_sections(toml)

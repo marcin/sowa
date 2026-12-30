@@ -177,8 +177,8 @@ fn is_type_name(env: names.Env, name: String) -> Bool
 // typu i tylko w nich zagląda do każdego argumentu.
 fn is_newer(name: String) -> Bool
   return contains([
-    "Float", "Map", "Bytes", "Files", "ExecutableFiles", "FileError", "NoFile", "FileRefused", "FileSaved",
-    "NoKey", "NotText", "NoValue", "NoField",
+    "Float", "Map", "Bytes", "Files", "ExecutableFiles", "Window", "FileError", "NoFile", "FileRefused",
+    "FileSaved", "NoKey", "NotText", "NoValue", "NoField",
     "parse_date", "NotADate", "parse_float", "to_float", "to_money", "floor", "abs", "sqrt",
     "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
     "bytes", "to_bytes", "to_text", "to_hex", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",

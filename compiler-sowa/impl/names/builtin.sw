@@ -5,7 +5,7 @@ fn is_prim(name: String) -> Bool
 fn is_cap(name: String) -> Bool
   return name == "Db" || name == "DbRead" || name == "Clock" || name == "Http" || name == "Mailer"
     || name == "Server" || name == "Random" || name == "Terminal" || name == "Files"
-    || name == "ExecutableFiles"
+    || name == "ExecutableFiles" || name == "Window"
 
 fn key_types() -> List<String>
   return ["Int", "String", "Bool", "Date", "DateTime"]
@@ -116,6 +116,7 @@ fn cap_methods(cap: String) -> List<String>
     "Terminal" => return ["args", "read", "read_line", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]
     "Files" => return ["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]
     "ExecutableFiles" => return ["write"]
+    "Window" => return ["is_open", "show", "set_title", "pressed", "held"]
     _ => return []
 
 fn list_methods() -> List<String>
@@ -141,6 +142,11 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Files", "list" => return IoMethod(params: ["path"], result: ["List<String>", "FileError"])
     "Files", "remove" => return IoMethod(params: ["path"], result: ["FileSaved", "FileError"])
     "ExecutableFiles", "write" => return IoMethod(params: ["path", "bytes"], result: ["FileSaved", "FileError"])
+    "Window", "is_open" => return IoMethod(params: [], result: ["Bool"])
+    "Window", "show" => return IoMethod(params: ["pixels", "width"], result: [])
+    "Window", "set_title" => return IoMethod(params: ["text"], result: [])
+    "Window", "pressed" => return IoMethod(params: [], result: ["List<String>"])
+    "Window", "held" => return IoMethod(params: [], result: ["List<String>"])
     _, _ => return NoKey
 
 fn db_method(method: String) -> List<String> | NoKey

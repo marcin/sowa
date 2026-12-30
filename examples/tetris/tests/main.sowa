@@ -1,0 +1,5 @@
+// W testach okna nie ma i zamyka się po pierwszym obrazie.
+test Program pokazuje obraz i się kończy
+  r = run_main()
+  r.code == 0
+  r.output == ""

@@ -377,6 +377,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - samo `replace`: kojarzy się z zamianą fragmentu tekstu i nie mówi, że chodzi o indeks,
   - osobny typ zmiennej tablicy: czytelnik musiałby wiedzieć, które wartości zmieniają się pod ręką,
   - `replace_at` dla tekstu: znak ma od 1 do 4 bajtów, więc podmiana i tak przesuwa resztę tekstu.
+- **Okno: uprawnienie `Window` (2026-12-30).** Gra i program z rysunkiem potrzebują obrazu i klawiszy, a terminal nie pokaże punktów ani nie powie, że klawisz jest trzymany. Program oddaje gotowy obraz jako zwykłą listę liczb, więc rysowanie to czysta funkcja, którą sprawdza zwykły `example`. Odrzucone:
+  - metody `line`, `rect`, `text` w `Window`: każda to kolejna rzecz do zapamiętania, a rysowanie przez uprawnienie trudniej sprawdzić w teście. Linie i napisy to zwykłe funkcje na liście,
+  - `window.run(state, step, draw)`, w którym pętlę prowadzi runtime: czytelnik musiałby wiedzieć, kto i kiedy woła te funkcje. Zwykłe `while window.is_open()` widać w całości,
+  - osobne `wait` albo zegar do pilnowania tempa: zapomniane daje grę, która na szybszym komputerze jest szybsza. Tempo jest więc częścią `show`,
+  - wbudowany typ z wariantami `Left`, `Up`, `Space`: warianty nie mają przedrostka, więc te nazwy byłyby zajęte we wszystkich programach. Koszt tekstów: literówki `"rigth"` kompilator nie zauważy,
+  - tytuł i rozmiar w `sowa.toml`: rozmiar wynika z obrazu, a tytuł zmienia się w trakcie, np. na liczbę punktów,
+  - biblioteka do okien, np. SDL albo winit: programy musiałyby ją mieć obok siebie albo w środku. AppKit jest w każdym macOS i ładuje się dopiero, gdy program otwiera okno.
 - **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([kompilacja.md](kompilacja.md)).
 - **Nawias przy działaniu po `or` (2026-12-27).** `get(m, k) as Int or 0 + 1` to błąd, który podaje oba zapisy: `(… or 0) + 1` i `… or (0 + 1)`. Czytający nie musi znać kolejności działań, a pomyłka w liczniku nie liczy już po cichu źle. Odrzucone:
   - po `or` całe wyrażenie, jak wcześniej: `or 0 + 1` dodawało jeden tylko wtedy, gdy klucza nie było,
@@ -807,6 +814,8 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 | brakujące zasoby dopiero jako błąd w działaniu | odrzucone: program z `Db` zbudowałby się i zawiódł dopiero u użytkownika strony; błąd przy budowaniu ma linię `sowa.toml` |
 | `Files` z dysku przez WASI | odłożone: w przeglądarce nie ma dysku, a sprawdzanie, że ścieżka nie wychodzi z katalogu, używa funkcji, której WASI nie ma |
 
+`Window` też jeszcze nie działa w przeglądarce. `run` zajmuje wątek aż do końca programu, więc strona nie narysowałaby obrazu między jednym `show` a drugim. Pasuje do tego worker, ale to osobna praca.
+
 To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
 
 ## Gra w przeglądarce (2026-12-30)
@@ -823,7 +832,7 @@ To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?
