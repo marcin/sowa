@@ -423,7 +423,7 @@ fn check_call(s: State, e: Expr, c: Call) -> State
   for a in c.args
     out = check_lambda(out, c.name, a.value, item)
   out = check_constructor(want_args(out, c.name, c.args), c.name, c.args, e.line)
-  match fn_entry(out.env, c.name)
+  match names.find_fn(out.env, c.name)
     names.FnEntry f => return check_function(out, f.decl, c.args, e.line)
     NoKey => out = out
   if is_record(out.env, c.name)

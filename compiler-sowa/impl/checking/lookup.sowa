@@ -1,8 +1,0 @@
-fn fn_entry(env: names.Env, name: String) -> names.FnEntry | NoKey
-  return get(env.fns, name)
-
-fn type_entry(env: names.Env, name: String) -> names.TypeEntry | NoKey
-  return get(env.types, name)
-
-fn variant_entry(env: names.Env, name: String) -> names.VariantEntry | NoKey
-  return get(env.variants, name)

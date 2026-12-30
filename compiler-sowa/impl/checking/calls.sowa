@@ -410,7 +410,7 @@ fn check_mail_arg(s: State, param: String, value: Expr, line: Int) -> State
 
 fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
   var out = s
-  match type_entry(s.env, "Request")
+  match names.find_type(s.env, "Request")
     names.TypeEntry t =>
       match t.decl.body
         RecordBody r =>
@@ -445,7 +445,7 @@ fn check_answer(s: State, leaf: String, line: Int) -> State
   name = own_name(leaf)
   if not contains(responses(), name)
     return err(s, line, "serwer nie zna odpowiedzi " + leaf + "; są " + join(responses(), ", "))
-  found = variant_entry(s.env, leaf) as names.VariantEntry or return s
+  found = names.find_variant(s.env, leaf) as names.VariantEntry or return s
   match name
     "Redirect" => return check_answer_fields(s, leaf, found, "to", "adres stoi w polu to")
     "NoContent" => return check_answer_fields(s, leaf, found, "", "ta odpowiedź nie ma treści")

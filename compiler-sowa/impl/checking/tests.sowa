@@ -34,7 +34,7 @@ fn check_proofs(s: State, decl: FnDecl) -> State
 
 // `fn` w tests/ to ta sama sygnatura co w src/, a pod nią same testy.
 fn check_test_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
-  match fn_entry(s.env, d.name)
+  match names.find_fn(s.env, d.name)
     names.FnEntry f =>
       if f.file.is_lib
         return err(s, d.line, d.name + " jest z biblioteki; jej testy należą do biblioteki")
@@ -75,7 +75,7 @@ fn check_whole_program(s: State, project: load.Project) -> State
   place = at(calls, 0)
   var out = s with path: place.file
   no_main = "run_main uruchamia funkcję main, a ten projekt jej nie ma"
-  main_fn = fn_entry(s.env, "main") as names.FnEntry or return err(out, place.line, no_main)
+  main_fn = names.find_fn(s.env, "main") as names.FnEntry or return err(out, place.line, no_main)
   given = resource_names(project, "resources.test")
   for x in main_fn.decl.params
     if cap_of(x.shape) == "Server"
@@ -90,8 +90,7 @@ fn main_calls(env: names.Env, project: load.Project) -> List<Diag>
   if has_key(env.fns, "run_main")
     return []
   var out = []
-  for name in keys(env.fns)
-    f = fn_entry(env, name) as names.FnEntry or return out
+  for f in env.fn_list
     for x in [f.spec, f.imp]
       match x
         names.FnSource source => out = fn_main_calls(out, source.file.path, source.decl)

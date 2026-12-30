@@ -50,7 +50,7 @@ fn lambda_type(s: State, lambda: Expr, item: MaybeType) -> MaybeType
 // ---------- wywołania ----------
 
 fn call_type(s: State, c: Call) -> MaybeType
-  match fn_entry(s.env, c.name)
+  match names.find_fn(s.env, c.name)
     names.FnEntry f => return f.decl.result
     NoKey => return builtin_type(s, c)
 
@@ -274,7 +274,7 @@ fn loose(s: State, shape: TypeExpr) -> TypeExpr
   match shape
     UnionType => return shape
     NamedType t =>
-      match variant_entry(s.env, t.name)
+      match names.find_variant(s.env, t.name)
         names.VariantEntry v =>
           if v.line != 0
             home = get(s.homes, t.name) as String or return shape

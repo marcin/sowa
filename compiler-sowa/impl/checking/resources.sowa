@@ -1,6 +1,6 @@
 fn check_resources(s: State, project: load.Project) -> State
   no_main = "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, a to, co udostępnia,"
-  match fn_entry(s.env, "main")
+  match names.find_fn(s.env, "main")
     names.FnEntry f =>
       var out = check_main(s, project, f.decl, f.file.path)
       out = check_terminals(out, project, "resources")
@@ -196,7 +196,7 @@ fn check_fakes(s: State, project: load.Project) -> State
   return out
 
 fn check_fake(s: State, project: load.Project, fake: String, line: Int) -> State
-  f = fn_entry(s.env, fake) as names.FnEntry or return toml_err(s, line, "atrapa " + fake + " nie istnieje")
+  f = names.find_fn(s.env, fake) as names.FnEntry or return toml_err(s, line, "atrapa " + fake + " nie istnieje")
   var out = s
   if not answers_http(f.decl)
     start = "atrapa " + fake + " musi mieć sygnaturę fn "

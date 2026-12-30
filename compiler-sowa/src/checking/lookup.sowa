@@ -1,7 +1,0 @@
-desc Wpisy z Env. Tylko tu widać, jak są w nim zapisane.
-
-fn fn_entry(env: names.Env, name: String) -> names.FnEntry | NoKey
-
-fn type_entry(env: names.Env, name: String) -> names.TypeEntry | NoKey
-
-fn variant_entry(env: names.Env, name: String) -> names.VariantEntry | NoKey
