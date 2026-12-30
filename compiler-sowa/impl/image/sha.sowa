@@ -53,13 +53,14 @@ fn words(b: Bytes, from: Int) -> List<Int>
   while i < 64
     x = twice(at(w, i - 15))
     y = twice(at(w, i - 2))
-    s0 = low32(bit_xor(bit_xor(shift_right(x, 7), shift_right(x, 18)), shift_right(at(w, i - 15), 3)))
-    s1 = low32(bit_xor(bit_xor(shift_right(y, 17), shift_right(y, 19)), shift_right(at(w, i - 2), 10)))
+    s0 = bit_xor(bit_xor(shift_right(x, 7), shift_right(x, 18)), shift_right(at(w, i - 15), 3))
+    s1 = bit_xor(bit_xor(shift_right(y, 17), shift_right(y, 19)), shift_right(at(w, i - 2), 10))
     w = w + [low32(at(w, i - 16) + s0 + at(w, i - 7) + s1)]
     i = i + 1
   return w
 
 // Najniższe 20 bitów powtórzone nad 32 bitami. Dolne 32 bity po przesunięciu w prawo o n, najwyżej 20, to obrót o n.
+// Wyższe bity obcina dopiero low32 całej sumy.
 fn twice(x: Int) -> Int
   return x + shift_left(bit_and(x, 1048575), 32)
 
@@ -81,7 +82,7 @@ fn mixed(s: State, w: List<Int>, keys: List<Int>) -> State
     e3 = twice(low32(bit_xor(e, bit_xor(shift_right(e2, 5), shift_right(e2, 19)))))
     a2 = twice(a)
     a3 = twice(low32(bit_xor(a, bit_xor(shift_right(a2, 11), shift_right(a2, 20)))))
-    t = h + low32(shift_right(e3, 6)) + choice + at(keys, i) + at(w, i)
+    t = h + shift_right(e3, 6) + choice + at(keys, i) + at(w, i)
     h = g
     g = f
     f = e
@@ -89,7 +90,7 @@ fn mixed(s: State, w: List<Int>, keys: List<Int>) -> State
     d = c
     c = b
     b = a
-    a = low32(t + low32(shift_right(a3, 2)) + most)
+    a = low32(t + shift_right(a3, 2) + most)
     i = i + 1
   return State(a: low32(s.a + a), b: low32(s.b + b), c: low32(s.c + c), d: low32(s.d + d), e: low32(s.e + e), f: low32(s.f + f), g: low32(s.g + g), h: low32(s.h + h))
 
