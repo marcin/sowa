@@ -8,7 +8,7 @@ type Fact = LoadFact(size: Size, at: Memory, reg: Int)
 
 type Step
   ins: List<Ins>
-  facts: List<Fact>
+  known: List<Fact>
 
 fn reuse(w: Work) -> Work
   ways = ways_in(w)
@@ -24,18 +24,18 @@ fn reuse(w: Work) -> Work
   var ends = []
   for ins in w.code
     b = at(w.labels, len(code))
-    var facts = []
+    var known = []
     if len(code) > 0 && number_at(ways, b) == 1
       before = number_at(from, b)
       if before < len(ends)
-        facts = at(ends, before)
+        known = at(ends, before)
     var out = []
     for i in ins
-      s = step(facts, i, mixed)
+      s = step(known, i, mixed)
       out = out + s.ins
-      facts = s.facts
+      known = s.known
     code = code + [out]
-    ends = ends + [facts]
+    ends = ends + [known]
   return w with code: code
 
 // Czy adres miejsca w ramce trafia gdzieś poza argumenty pomocników. Wtedy zapis do ramki może zmienić to,
@@ -59,72 +59,72 @@ fn frame_escapes(w: Work) -> Bool
             return true
   return false
 
-fn step(facts: List<Fact>, original: Ins, mixed: Bool) -> Step
-  ins = swapped(facts, original)
+fn step(known: List<Fact>, original: Ins, mixed: Bool) -> Step
+  ins = swapped(known, original)
   match ins
     Load i =>
-      had = loaded(facts, i)
+      had = loaded(known, i)
       if had >= 0
-        return copied(facts, i.d, had)
+        return copied(known, i.d, had)
       if i.at is RegAt && machine.reads(i) == [i.d]
-        return Step(ins: [i], facts: forget(facts, i.d))
-      return Step(ins: [i], facts: remember(forget(facts, i.d), LoadFact(size: i.size, at: i.at, reg: i.d)))
+        return Step(ins: [i], known: forget(known, i.d))
+      return Step(ins: [i], known: remember(forget(known, i.d), LoadFact(size: i.size, at: i.at, reg: i.d)))
     IntOp i =>
-      had = computed(facts, i)
+      had = computed(known, i)
       if had >= 0
-        return copied(facts, i.d, had)
+        return copied(known, i.d, had)
       if i.left == i.d || i.right == InReg(reg: i.d)
-        return Step(ins: [i], facts: forget(facts, i.d))
-      return Step(ins: [i], facts: remember(forget(facts, i.d), OpFact(op: i.op, left: i.left, right: i.right, reg: i.d)))
-    Move i => return copied(facts, i.d, i.from)
+        return Step(ins: [i], known: forget(known, i.d))
+      return Step(ins: [i], known: remember(forget(known, i.d), OpFact(op: i.op, left: i.left, right: i.right, reg: i.d)))
+    Move i => return copied(known, i.d, i.from)
     CheckInt i =>
-      c = unchecked(facts, i)
+      c = unchecked(known, i)
       if not c.low && not c.high
-        return Step(ins: [], facts: facts)
-      return Step(ins: [c], facts: remember(facts, RangeFact(reg: c.reg, low: c.low, high: c.high)))
+        return Step(ins: [], known: known)
+      return Step(ins: [c], known: remember(known, RangeFact(reg: c.reg, low: c.low, high: c.high)))
     Trap i =>
       if i.cc == CcHs && i.why is WhyAt
-        if in_range(facts, i)
-          return Step(ins: [], facts: facts)
-        return Step(ins: [i], facts: remember(facts, IndexFact(index: i.left, length: i.right)))
-      return Step(ins: [i], facts: facts)
+        if in_range(known, i)
+          return Step(ins: [], known: known)
+        return Step(ins: [i], known: remember(known, IndexFact(index: i.left, length: i.right)))
+      return Step(ins: [i], known: known)
     Store i =>
-      after = wrote(facts, i.at, 8, mixed)
+      after = wrote(known, i.at, 8, mixed)
       match i.value
         InReg r =>
           if i.size == SizeX || i.size == SizeD
-            return Step(ins: [i], facts: remember(after, LoadFact(size: i.size, at: i.at, reg: r.reg)))
-          return Step(ins: [i], facts: after)
-        _ => return Step(ins: [i], facts: after)
-    CopyBytes i => return Step(ins: [i], facts: wrote(facts, i.to, i.size, mixed))
+            return Step(ins: [i], known: remember(after, LoadFact(size: i.size, at: i.at, reg: r.reg)))
+          return Step(ins: [i], known: after)
+        _ => return Step(ins: [i], known: after)
+    CopyBytes i => return Step(ins: [i], known: wrote(known, i.to, i.size, mixed))
     // Po wołaniu nie trzymamy niczego: to, co czekałoby na użycie, zajmowałoby zachowywane rejestry.
-    CallFn => return Step(ins: [ins], facts: [])
-    Retain => return Step(ins: [ins], facts: counted(facts))
-    Release => return Step(ins: [ins], facts: counted(facts))
-    ReleaseMemory => return Step(ins: [ins], facts: counted(facts))
+    CallFn => return Step(ins: [ins], known: [])
+    Retain => return Step(ins: [ins], known: counted(known))
+    Release => return Step(ins: [ins], known: counted(known))
+    ReleaseMemory => return Step(ins: [ins], known: counted(known))
     _ =>
       match machine.written(ins)
-        Reg d => return Step(ins: [ins], facts: forget(facts, d.reg))
-        NoReg => return Step(ins: [ins], facts: facts)
+        Reg d => return Step(ins: [ins], known: forget(known, d.reg))
+        NoReg => return Step(ins: [ins], known: known)
 
-fn copied(facts: List<Fact>, d: Int, from: Int) -> Step
+fn copied(known: List<Fact>, d: Int, from: Int) -> Step
   if d == from
-    return Step(ins: [], facts: facts)
-  return Step(ins: [Move(d: d, from: from)], facts: remember(forget(facts, d), SameFact(copy: d, of: from)))
+    return Step(ins: [], known: known)
+  return Step(ins: [Move(d: d, from: from)], known: remember(forget(known, d), SameFact(copy: d, of: from)))
 
 // Pamiętamy najwyżej 24 fakty: starsze i tak rzadko się przydają, a dłużej trzymałyby rejestry.
-fn remember(facts: List<Fact>, f: Fact) -> List<Fact>
-  if len(facts) < 24
-    return facts + [f]
+fn remember(known: List<Fact>, f: Fact) -> List<Fact>
+  if len(known) < 24
+    return known + [f]
   var out = []
   var k = 1
-  while k < len(facts)
-    out = out + [at(facts, k)]
+  while k < len(known)
+    out = out + [at(known, k)]
     k = k + 1
   return out + [f]
 
-fn loaded(facts: List<Fact>, i: Load) -> Int
-  for f in facts
+fn loaded(known: List<Fact>, i: Load) -> Int
+  for f in known
     match f
       LoadFact x =>
         if x.size == i.size && x.at == i.at
@@ -132,8 +132,8 @@ fn loaded(facts: List<Fact>, i: Load) -> Int
       _ => _ = f
   return -1
 
-fn computed(facts: List<Fact>, i: IntOp) -> Int
-  for f in facts
+fn computed(known: List<Fact>, i: IntOp) -> Int
+  for f in known
     match f
       OpFact x =>
         if x.left == i.left && x.op == i.op && x.right == i.right
@@ -141,10 +141,10 @@ fn computed(facts: List<Fact>, i: IntOp) -> Int
       _ => _ = f
   return -1
 
-fn unchecked(facts: List<Fact>, i: CheckInt) -> CheckInt
+fn unchecked(known: List<Fact>, i: CheckInt) -> CheckInt
   var low = i.low
   var high = i.high
-  for f in facts
+  for f in known
     match f
       RangeFact x =>
         if x.reg == i.reg
@@ -153,8 +153,8 @@ fn unchecked(facts: List<Fact>, i: CheckInt) -> CheckInt
       _ => _ = f
   return i with low: low, high: high
 
-fn in_range(facts: List<Fact>, i: Trap) -> Bool
-  for f in facts
+fn in_range(known: List<Fact>, i: Trap) -> Bool
+  for f in known
     match f
       IndexFact x =>
         if x.index == i.left && x.length == i.right
@@ -163,8 +163,8 @@ fn in_range(facts: List<Fact>, i: Trap) -> Bool
   return false
 
 // Rejestr dostaje nową wartość.
-fn forget(facts: List<Fact>, r: Int) -> List<Fact>
-  return facts.filter(f => not about(f, r))
+fn forget(known: List<Fact>, r: Int) -> List<Fact>
+  return known.filter(f => not about(f, r))
 
 fn about(f: Fact, r: Int) -> Bool
   match f
@@ -180,8 +180,8 @@ fn based_on(m: Memory, r: Int) -> Bool
     SlotAt => return false
 
 // Zapis size bajtów pod adres.
-fn wrote(facts: List<Fact>, to: Memory, size: Int, mixed: Bool) -> List<Fact>
-  return facts.filter(f => survives(f, to, size, mixed))
+fn wrote(known: List<Fact>, to: Memory, size: Int, mixed: Bool) -> List<Fact>
+  return known.filter(f => survives(f, to, size, mixed))
 
 fn survives(f: Fact, to: Memory, size: Int, mixed: Bool) -> Bool
   match f
@@ -202,8 +202,8 @@ fn bytes_of(size: Size) -> Int
     _ => return 8
 
 // Zmienia się licznik któregoś bloku.
-fn counted(facts: List<Fact>) -> List<Fact>
-  return facts.filter(f => not reads_count(f))
+fn counted(known: List<Fact>) -> List<Fact>
+  return known.filter(f => not reads_count(f))
 
 fn reads_count(f: Fact) -> Bool
   match f
@@ -214,34 +214,34 @@ fn reads_count(f: Fact) -> Bool
     _ => return false
 
 // Czyta oryginał zamiast kopii, więc kopia często staje się zbędna.
-fn swapped(facts: List<Fact>, ins: Ins) -> Ins
-  if len(facts.filter(f => f is SameFact)) == 0
+fn swapped(known: List<Fact>, ins: Ins) -> Ins
+  if len(known.filter(f => f is SameFact)) == 0
     return ins
   match ins
-    Move i => return i with from: origin(facts, i.from)
-    FloatUnary i => return i with value: origin(facts, i.value)
-    ToFloat i => return i with value: origin(facts, i.value)
-    FloorOf i => return i with value: origin(facts, i.value)
-    CheckInt i => return i with reg: origin(facts, i.reg)
-    CheckFloat i => return i with reg: origin(facts, i.reg)
-    IntOp i => return i with left: origin(facts, i.left), right: origin_operand(facts, i.right)
-    SetIf i => return i with left: origin(facts, i.left), right: origin_operand(facts, i.right)
-    MulCheck i => return i with left: origin(facts, i.left), right: origin_operand(facts, i.right)
-    Branch i => return i with left: origin(facts, i.left), right: origin_operand(facts, i.right)
-    FloatBin i => return i with left: origin(facts, i.left), right: origin(facts, i.right)
-    FloatSetIf i => return i with left: origin(facts, i.left), right: origin(facts, i.right)
-    FloatBranch i => return i with left: origin(facts, i.left), right: origin(facts, i.right)
-    LoadIndex i => return i with base: origin(facts, i.base), index: origin(facts, i.index)
-    Load i => return i with at: origin_memory(facts, i.at)
-    Store i => return i with value: origin_operand(facts, i.value), at: origin_memory(facts, i.at)
-    CopyBytes i => return i with to: origin_memory(facts, i.to), from: origin_memory(facts, i.from)
+    Move i => return i with from: origin(known, i.from)
+    FloatUnary i => return i with value: origin(known, i.value)
+    ToFloat i => return i with value: origin(known, i.value)
+    FloorOf i => return i with value: origin(known, i.value)
+    CheckInt i => return i with reg: origin(known, i.reg)
+    CheckFloat i => return i with reg: origin(known, i.reg)
+    IntOp i => return i with left: origin(known, i.left), right: origin_operand(known, i.right)
+    SetIf i => return i with left: origin(known, i.left), right: origin_operand(known, i.right)
+    MulCheck i => return i with left: origin(known, i.left), right: origin_operand(known, i.right)
+    Branch i => return i with left: origin(known, i.left), right: origin_operand(known, i.right)
+    FloatBin i => return i with left: origin(known, i.left), right: origin(known, i.right)
+    FloatSetIf i => return i with left: origin(known, i.left), right: origin(known, i.right)
+    FloatBranch i => return i with left: origin(known, i.left), right: origin(known, i.right)
+    LoadIndex i => return i with base: origin(known, i.base), index: origin(known, i.index)
+    Load i => return i with at: origin_memory(known, i.at)
+    Store i => return i with value: origin_operand(known, i.value), at: origin_memory(known, i.at)
+    CopyBytes i => return i with to: origin_memory(known, i.to), from: origin_memory(known, i.from)
     Trap i =>
-      right = origin_operand(facts, i.right)
-      return i with left: origin(facts, i.left), right: right, why: origin_why(facts, i.why)
+      right = origin_operand(known, i.right)
+      return i with left: origin(known, i.left), right: right, why: origin_why(known, i.why)
     _ => return ins
 
-fn origin(facts: List<Fact>, r: Int) -> Int
-  for f in facts
+fn origin(known: List<Fact>, r: Int) -> Int
+  for f in known
     match f
       SameFact x =>
         if x.copy == r
@@ -249,21 +249,21 @@ fn origin(facts: List<Fact>, r: Int) -> Int
       _ => _ = f
   return r
 
-fn origin_operand(facts: List<Fact>, o: Operand) -> Operand
+fn origin_operand(known: List<Fact>, o: Operand) -> Operand
   match o
-    InReg r => return InReg(reg: origin(facts, r.reg))
+    InReg r => return InReg(reg: origin(known, r.reg))
     _ => return o
 
-fn origin_memory(facts: List<Fact>, m: Memory) -> Memory
+fn origin_memory(known: List<Fact>, m: Memory) -> Memory
   match m
-    RegAt r => return r with reg: origin(facts, r.reg)
+    RegAt r => return r with reg: origin(known, r.reg)
     SlotAt => return m
 
-fn origin_why(facts: List<Fact>, w: Why) -> Why
+fn origin_why(known: List<Fact>, w: Why) -> Why
   match w
-    WhyInt x => return WhyInt(reg: origin(facts, x.reg))
-    WhyRem x => return WhyRem(reg: origin(facts, x.reg))
-    WhyAt x => return WhyAt(index: origin(facts, x.index), length: origin(facts, x.length))
+    WhyInt x => return WhyInt(reg: origin(known, x.reg))
+    WhyRem x => return WhyRem(reg: origin(known, x.reg))
+    WhyAt x => return WhyAt(index: origin(known, x.index), length: origin(known, x.length))
     _ => return w
 
 fn unused(w: Work, uses: Uses) -> Work

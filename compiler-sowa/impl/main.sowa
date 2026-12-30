@@ -89,6 +89,8 @@ fn dump(stage: String, root: String, files: Files) -> String
         return join(names.build(p.files + p.lib_files).diags.map(d => "nazwy: " + names.diag_text(d) + "\n"), "")
       if stage == "types"
         return types_text(p, names.build(p.files + p.lib_files))
+      if stage == "moves"
+        return moves.dump(names.build(p.files + p.lib_files))
       if stage == "load"
         return loaded(p)
       return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
