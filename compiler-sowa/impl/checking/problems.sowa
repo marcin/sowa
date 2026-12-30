@@ -1,4 +1,4 @@
-fn problems(project: load.Project, env: names.Env, tests: Bool) -> Checked
+fn problems(project: load.Project, env: names.Env, docs: List<Diag>, tests: Bool) -> Checked
   var broken = []
   for l in project.libs
     broken = broken + library_errors(l)
@@ -9,7 +9,7 @@ fn problems(project: load.Project, env: names.Env, tests: Bool) -> Checked
     found = found + test_uses(project, env, resource_names(project, "resources.test"))
   done = check(project, env)
   review = check_review(project)
-  return Checked(errors: in_order(found + done.errors + review.errors), warnings: done.warnings + review.warnings)
+  return Checked(errors: in_order(found + done.errors + review.errors), warnings: done.warnings + docs + review.warnings)
 
 // Według pliku i linii, a w jednej linii w kolejności znalezienia. Powtórzenia obok siebie wypadają.
 fn in_order(found: List<Diag>) -> List<Diag>

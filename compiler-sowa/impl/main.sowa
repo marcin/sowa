@@ -94,7 +94,7 @@ fn dump(stage: String, root: String, files: Files) -> String
       if stage == "uses"
         return dump_uses(p, names.build(p.files + p.lib_files))
       if stage == "errors"
-        done = checking.problems(p, names.build(p.files + p.lib_files), false)
+        done = checking.problems(p, names.build(p.files + p.lib_files), [], false)
         return lines("uwaga", done.warnings) + lines("błąd", done.errors)
       if stage == "moves"
         return moves.dump(names.build(p.files + p.lib_files))
