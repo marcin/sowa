@@ -4,3 +4,6 @@ compiler/target/
 *.db-shm
 *.db-wal
 .DS_Store
+# Program i jego uruchamianie w przeglądarce, kopiowane po sowa build --target wasm.
+examples/bmd_web/impl/public/app.wasm
+examples/bmd_web/impl/public/sowa.js

@@ -1,9 +1,6 @@
 <!doctype html>
-<!-- Podgląd Markdowna w przeglądarce: program z ../src i ../impl skompilowany do WebAssembly.
-     Z katalogu głównego repozytorium:
-       sowa build --target wasm examples/bmd
-       python3 -m http.server -d examples/bmd
-     i otwórz http://localhost:8000/web/ -->
+<!-- Podgląd Markdowna w przeglądarce: program z examples/bmd skompilowany do WebAssembly.
+     Jak go uruchomić, mówi examples/bmd_web/README.md. -->
 <html lang="pl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -42,8 +39,8 @@ Wpisany HTML zostaje tekstem: <b>bez pogrubienia</b>.
 <script type="module">
   const [source, page, status] = ["source", "page", "status"].map((id) => document.getElementById(id));
   try {
-    const { load, run } = await import("../.sowa/sowa.js");
-    const app = await load("../.sowa/app.wasm");
+    const { load, run } = await import("./sowa.js");
+    const app = await load("./app.wasm");
 
     const show = async () => {
       const start = performance.now();
@@ -55,7 +52,7 @@ Wpisany HTML zostaje tekstem: <b>bez pogrubienia</b>.
     source.addEventListener("input", show);
     await show();
   } catch (e) {
-    status.textContent = `Nie udało się wczytać programu. Czy było „sowa build --target wasm examples/bmd”? (${e.message})`;
+    status.textContent = `Nie udało się wczytać programu. Czy app.wasm i sowa.js są w impl/public? (${e.message})`;
   }
 </script>
 </html>
