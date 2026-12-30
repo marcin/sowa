@@ -15,5 +15,5 @@ pub mod jit;
 pub mod lower;
 pub mod opt;
 mod reuse;
-mod program;
+pub mod program;
 pub mod sha;

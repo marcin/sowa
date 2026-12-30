@@ -1,0 +1,19 @@
+desc
+  Małe funkcje trafiają w miejsce wołania. Znika koszt samego wołania, a dalsze poprawki widzą kod po obu
+  stronach. Każde wołanie rozwija się najwyżej raz, więc rekurencja niczego tu nie zapętla.
+
+type MaybeSmall = NotSmall | Small
+
+type Small
+  desc Funkcja do wklejenia. Parametry, które sama zmienia (written), muszą dostać własny rejestr.
+
+  func: Func
+  size: Int
+  written: Map<Int, Bool>
+
+fn small_of(f: MaybeFunc) -> MaybeSmall
+  desc
+    Do wklejenia nadaje się funkcja do 40 instrukcji i do 256 bajtów ramki: ramka rekurencji ma zostać
+    mała.
+
+fn inlined(f: Func, small: List<MaybeSmall>) -> Work

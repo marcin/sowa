@@ -1,0 +1,6 @@
+desc Szybszy kod pośredni o tym samym działaniu, zanim funkcje dostaną rejestry procesora.
+
+fn tidy_funcs(funcs: List<MaybeFunc>) -> List<MaybeFunc>
+  desc
+    Wkleja małe funkcje w miejsce wołania, usuwa powtórzone i zbędne działania, zamienia krótkie `if`
+    na wybór bez skoku i prostuje skoki. Numery funkcji się nie zmieniają.

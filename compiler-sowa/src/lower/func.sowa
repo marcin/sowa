@@ -1,0 +1,131 @@
+desc Budowanie jednej funkcji w kodzie pośrednim: rejestry, miejsca w ramce, bloki i wartości do zwolnienia (func.rs).
+
+fn new_gen(name: String) -> Gen
+  desc Pusta funkcja z rozpoczętym blokiem 0.
+
+fn gen_func(g: Gen) -> Func
+  desc Gotowa funkcja.
+  example gen_func(new_gen("f")).order == [0]
+
+fn next_reg(s: Low) -> Int
+  desc Numer, który dostanie następny rejestr.
+
+fn last_reg(s: Low) -> Int
+  desc Rejestr utworzony na końcu, więc zaraz po call_r, try_call, new_int… to ich wynik.
+
+fn new_int(s: Low) -> Low
+  desc Nowy rejestr liczby albo wskaźnika.
+
+fn new_float(s: Low) -> Low
+  desc Nowy rejestr Float.
+
+fn int_ins(s: Low, i: Ins) -> Low
+  desc Nowy rejestr i instrukcja, która go wypełnia. Jego numer to `next_reg` sprzed wywołania.
+
+fn float_ins(s: Low, i: Ins) -> Low
+  desc Jak int_ins, dla Float.
+
+fn add_param(s: Low, reg: Int) -> Low
+  desc Rejestr jest kolejnym parametrem funkcji.
+
+fn place(s: Low, size: Int) -> Low
+  desc Miejsce w ramce na zmienną. Które, mówi zaraz potem last_place.
+
+fn temp_place(s: Low, size: Int) -> Low
+  desc Miejsce na wartość tymczasową: wolne znowu po końcu instrukcji.
+
+fn last_place(s: Low) -> Memory
+  desc Miejsce, które dało ostatnie wywołanie place albo temp.
+
+fn give(s: Low, m: Memory) -> Low
+  desc Miejsce w ramce jest wolne.
+
+fn temp_count(s: Low) -> Int
+  desc Ile miejsc zajmują wartości tymczasowe.
+
+fn end_temps(s: Low, from: Int) -> Low
+  desc Zwalnia miejsca wartości tymczasowych zajęte od znacznika `temp_count`.
+
+fn ins(s: Low, i: Ins) -> Low
+  desc Dopisuje instrukcję, o ile kod w tym miejscu może się wykonać.
+
+fn next_label(s: Low) -> Int
+  desc Numer, który dostanie następna etykieta.
+
+fn labels(s: Low, n: Int) -> Low
+  desc n nowych etykiet. Mają kolejne numery od `next_label` sprzed wywołania.
+
+fn start(s: Low, to: Int) -> Low
+  desc Tu zaczyna się blok. Gdy nikt do niego nie skacze, dalszy kod jest pomijany.
+
+fn is_open(s: Low) -> Bool
+  desc Czy kod w tym miejscu może się wykonać.
+
+fn jmp(s: Low, to: Int) -> Low
+  desc Skok.
+
+fn br(s: Low, cc: Compare, left: Int, right: Operand, yes: Int, no: Int) -> Low
+  desc Skok zależny od porównania liczb.
+
+fn fbr(s: Low, cc: Compare, left: Int, right: Int, yes: Int, no: Int) -> Low
+  desc Skok zależny od porównania liczb Float.
+
+fn ret(s: Low, value: MaybeReg) -> Low
+  desc Wyjście z funkcji.
+
+fn fail(s: Low, error: Int) -> Low
+  desc Wyjście z funkcji z błędem.
+
+fn deeper(s: Low, by: Int) -> Low
+  desc Zagnieżdżenie w pętlach: +1 na początku pętli, −1 za nią.
+
+fn clean_id(s: Low) -> Int
+  desc Co zwolnić, gdy w tym miejscu wystąpi błąd. Zawsze razem z `risk`.
+
+fn risk(s: Low) -> Low
+  desc Kod w tym miejscu może zgłosić błąd.
+
+fn hold(s: Low, what: Held, rep: Int) -> Low
+  desc Funkcja ma tę wartość zwolnić. Jej numer daje zaraz potem last_tok.
+
+fn last_tok(s: Low) -> Int
+  desc Numer wartości z ostatniego `hold`.
+
+fn let_go(s: Low, tok: Int) -> Low
+  desc Wartość zmienia właściciela: ta funkcja już jej nie zwalnia.
+
+fn to_bottom(s: Low, tok: Int) -> Low
+  desc Wartość na spód listy: `return` jej nie zwalnia.
+
+fn restore(s: Low, kept: List<Kept>) -> Low
+  desc Przywraca trzymane wartości, zapamiętane wcześniej z `s.gen.kept`.
+
+fn held_count(s: Low) -> Int
+  desc Ile wartości trzyma funkcja w tym miejscu.
+
+fn drop_what(s: Low, what: Held, rep: Int) -> Low
+  desc Zwalnia wartość.
+
+fn drop_tok(s: Low, tok: Int) -> Low
+  desc Zwalnia trzymaną wartość i o niej zapomina.
+
+fn drop_down_to(s: Low, n: Int, skip: Toks) -> Low
+  desc Zwalnia wszystko powyżej n, bez numerów ze skip. Lista się nie zmienia: kod za tym miejscem to inna droga.
+
+fn forget_to(s: Low, n: Int) -> Low
+  desc Zapomina trzymane wartości powyżej n.
+
+fn in_range(s: Low, reg: Int, low: Bool, high: Bool) -> Low
+  desc Int poza zakresem to błąd. Które końce trzeba sprawdzić, mówią low i high.
+
+fn set_soft(s: Low, label: Int, held: Int) -> Low
+  desc Dokąd skacze działanie poza zakresem w warunku typu. −1 kończy.
+
+fn mark(s: Low) -> GenMark
+  desc Kod napisany od znacznika można wycofać przez `undo`.
+
+fn risky(s: Low, m: GenMark) -> Bool
+  desc Czy kod od znacznika mógł zgłosić błąd.
+
+fn undo(s: Low, m: GenMark) -> Low
+  desc Wycofuje kod do znacznika.

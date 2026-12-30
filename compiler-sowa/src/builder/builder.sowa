@@ -1,0 +1,17 @@
+desc Z wczytanego projektu do pliku wykonywalnego. Odpowiada compiler/src/native/build.rs.
+
+type BuildError
+  message: String
+
+fn program_file(p: load.Project, env: names.Env, fakes: List<String>, name: String, files: Files, templates: Files) -> Bytes | BuildError
+  desc
+    Plik wykonywalny. files czyta pliki, które program bierze przez `static`, a templates to katalog z szablonami.
+    fakes: zasoby z opisem z [resources.test]. name trafia do podpisu.
+
+fn helper_names() -> List<String>
+  desc Pomocnicy runtime w kolejności tablicy TABLE z compiler/src/native/help.rs.
+
+fn helpers() -> machine.Helpers
+  desc Numery tych pomocników, których woła sam kod maszynowy.
+  example at(helper_names(), helpers().free) == "free"
+  example at(helper_names(), helpers().err_at) == "err_at"

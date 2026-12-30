@@ -1,0 +1,42 @@
+desc Rozkazy jednej funkcji w trakcie pisania. Położenie to numer rozkazu od początku funkcji.
+
+type Cold = ErrorCold(why: Why, clean: Int) | CleanCold(clean: Int) | FreeCold(rep: Int, pointer: Bool)
+  desc
+    Rzadko wykonywany kod, który leży za resztą funkcji: błąd z tej funkcji, błąd z wołania albo zwolnienie
+    wartości i powrót. pointer: w s0 jest sam wskaźnik, a nie adres wartości.
+
+type ColdAt
+  from: Int
+  what: Cold
+
+type Compared = NotCompared | JustCompared(left: Int, right: Operand)
+  desc Co porównał poprzedni wybór. Kilka wyborów z tym samym warunkiem porównuje raz.
+
+type Skip
+  desc Skok spod położenia at do bloku albo położenia to.
+
+  at: Int
+  to: Int
+
+type Out
+  desc
+    blocks to położenia bloków, a next to blok, który stoi zaraz za bieżącym (-1: żaden). W jumps są skoki do
+    bloków, a w patches do położeń. released to położenia zwolnień z listy sprzątania.
+
+  words: List<Int>
+  refs: List<Reference>
+  blocks: Map<Int, Int>
+  next: Int
+  jumps: List<Skip>
+  patches: List<Skip>
+  cold: List<ColdAt>
+  released: Map<Int, Int>
+  compared: Compared
+
+fn add(out: Out, words: List<Int>) -> Out
+fn add_call(out: Out, symbol: Symbol) -> Out
+fn add_address(out: Out, d: Int, symbol: Symbol) -> Out
+  desc Wpisuje adres do rejestru d.
+
+fn add_jump(out: Out, to: Int) -> Out
+  desc Skok do położenia to.

@@ -1,0 +1,18 @@
+desc
+  Odcinki życia rejestrów kodu pośredniego. Instrukcja k ma miejsca 2k (odczyt) i 2k + 1 (zapis), a parametry
+  są gotowe w miejscu 1.
+
+type Range
+  desc Życie rejestru od from do to. weight rośnie z każdym użyciem, w pętlach szybciej.
+
+  reg: Int
+  from: Int
+  to: Int
+  weight: Int
+
+fn live_ranges(f: Func) -> List<Range>
+  desc Odcinki rejestrów, które kod czyta albo zapisuje, od najwcześniejszego.
+
+fn use_cost(range: Range) -> Float
+  desc Ile użyć przypada na jedno miejsce życia, zaokrąglone do 24 bitów jak we wzorcu.
+  example use_cost(Range(reg: 0, from: 1, to: 4, weight: 2)) == 0.5

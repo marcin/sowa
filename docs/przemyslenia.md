@@ -227,6 +227,17 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 
   Własny generator kodu (2026-12-30) jest już pisany pod to przepisanie. Kod pośredni to zwykłe rekordy i warianty bez wskaźników, a każdy etap to funkcja z danych w dane: drzewo → kod pośredni → krótszy kod pośredni → rozkazy → plik. Wejście i wyjście etapu da się wypisać (`SOWA_IR=1`), więc etapy można przenosić do Sowy po jednym i porównywać z wersją w Ruście bajt w bajt. Procesor zna tylko `arm.rs`, a format pliku tylko `image.rs`. Kompilator w Sowie nie będzie potrzebował rustc, tylko gotowego programu z runtime, który `sowa` już ma w sobie.
 
+  Kompilator w Sowie (2026-12-30) jest w [compiler-sowa](../compiler-sowa/docs/kompilator.md) i zbudował sam siebie: etapy 1, 2 i 3 są takie same co do bajtu. Krok 4 z tej listy trwa: wzorcem zostaje Rust, bo wersja w Sowie nie ma jeszcze `test`, `run`, `review`, `ask` ani dowodów. Co z tego wynikło:
+  - Tłumaczenie prawie 1:1 się sprawdziło. Te same numery rejestrów i miejsc w ramce co w Ruście kosztowały trochę pracy, ale każdą różnicę było widać od razu w porównaniu tekstów, a nie dopiero w źle działającym programie.
+  - Kompilator potrzebował dwóch rzeczy, których Sowa nie miała: plików wbudowanych w program (`static` w `Files`) i zapisu programów (`ExecutableFiles`).
+  - Bez własnych generyków dało się napisać całość: `List<T>` i `Map<K, V>` wystarczyły, a moduły dały [katalogi](#katalogi-w-src-2026-12-29).
+  - Najwięcej kłopotu z szybkością sprawiło ciche kopiowanie. `var g = s`, po którym kod jeszcze raz czyta `s`, kopiuje cały stan przy każdej zmianie, a `sowa check` o tym nie mówi. Program działa dobrze, tylko coraz wolniej, im więcej ma danych ([otwarte pytanie](#otwarte-pytania)).
+
+  Odrzucone:
+  - osobny, prostszy generator kodu dla wersji w Sowie: szybciej by powstał, ale nie byłoby z czym go porównać, a program wynikowy zależałby od tego, którym kompilatorem go zbudowano,
+  - gotowe szablony programów w repozytorium: to 1,5 MB plików binarnych, których nikt nie przeczyta. Tworzy je `bootstrap.sh` ze źródeł w `compiler/`,
+  - usunięcie kompilatora w Ruście: buduje bibliotekę uruchomieniową i szablony, a bootstrap zaczyna się od niego.
+
   Nie przepisywać za wcześnie: przy każdej zmianie składni trzeba wtedy poprawiać dwa kompilatory i łańcuch bootstrapu. Rust przepisał kompilator na siebie po około 5 latach, Go po 3. Dobry moment to chwila, gdy specyfikacja przestanie się zmieniać co tydzień.
 - **Ruby: składnia tak, semantyka nie.** Z Ruby'ego warto wziąć brak średników i lekkość zapisu. Nie bierzemy monkey-patchingu, `method_missing`, metaprogramowania ani DSL-i, w których nie wiadomo, skąd bierze się metoda. Tą drogą poszły już Elixir (składnia z Ruby'ego, semantyka z Erlanga) i Crystal.
 - **Jawne zamiast skrótów:**
@@ -254,7 +265,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - krótsze sprawdzanie zakresu `Int` (przesunięcie bitów zamiast dwóch porównań): rekurencja o 4% mniej instrukcji, ale pętle na liczbach o 15% więcej,
   - `Map` dla identyfikatorów nagłówków w bmd: tylko 4,5% mniej instrukcji, a program przestaje działać z `--bun`,
   - w bmd zdarzenia całego dokumentu w jednym rekordzie stanu: `sowa run` i `--bun` kopiowały wtedy całą listę przy każdej linii,
-  - biblioteka standardowa Rusta w małych programach na macOS: dodaje ok. 300 KB i osobny wątek na duży stos. Zastępuje ją [ministd.rs](../compiler/src/ministd.rs), 480 linii. Na Linuksie i w programach z `Server` albo `Files` zostaje zwykła,
+  - biblioteka standardowa Rusta w małych programach na macOS: dodaje ok. 300 KB i osobny wątek na duży stos. Zastępuje ją [ministd.rs](../compiler/src/ministd.rs), 480 linii. Na Linuksie i w programach z `Server`, `Files` albo `ExecutableFiles` zostaje zwykła,
   - szukanie znaku po 16 bajtów także na x86: nie było na czym tego zmierzyć, więc działa tam pętla po jednym bajcie.
 - **Własny kompilator bez rustc (2026-12-30).** Z `--native` `sowa run` i `sowa build` same tworzą kod maszynowy ([kompilacja.md](kompilacja.md#własny-kompilator---native)). Wcześniej było to odrzucone jako za drogie: osobny generator dla każdego procesora i dziesiątki tysięcy linii, jak w Kovie. Zmieniły to trzy rzeczy. Runtime zostaje jeden i gotowy, więc generator tłumaczy tylko sam program. Linker nie jest potrzebny, bo kod dokłada się do gotowego programu z runtime. Wystarczyły proste etapy, z których każdy przechodzi funkcję raz. Całość ma ok. 10 tys. linii i zdejmuje z Sowy dwa ograniczenia: czekanie na rustc przy `sowa build` i 10 razy wolniejszy program w `sowa run`. Na razie jest tylko macOS z procesorem ARM. Własny kompilator jest opcjonalny, bo jest nowy: bez `--native` wszystko działa jak dotąd.
 
@@ -320,6 +331,19 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - domyślny `dir = "."`: człowiek ma widzieć w `sowa.toml`, do czego program ma dostęp.
 
   Znane ograniczenia: zapis przerwany w połowie zostawia część pliku, granica `dir` nie chroni przed innym programem, który w tej samej chwili podmienia dowiązanie, a na macOS `A.txt` i `a.txt` to zwykle ten sam plik (w `memory` i na Linuksie dwa różne). Nazwę pliku spoza UTF-8, możliwą na Linuksie, `list` pokazuje ze znakiem `�`, więc takiego pliku nie da się otworzyć.
+- **`ExecutableFiles`: zapis programów jako osobne uprawnienie (2026-12-30).** Program, który tworzy inne programy, ma to mieć w sygnaturze, tak jak dostęp do terminala: `fn build(code: Bytes, output: ExecutableFiles)`. Jest jedna metoda, `write`. Plik powstaje obok pod nazwą tymczasową i dopiero gotowy zastępuje stary. Przy zapisie w miejscu macOS zabijał nowy program, gdy stary jeszcze działał (3 próby na 3), a z `rename` ani razu. Odrzucone:
+  - metoda w `Files`, np. `files.write_executable(…)`: z sygnatury z `files: Files` nie byłoby widać, że funkcja tworzy programy,
+  - pole `executable = true` w zasobie `Files`: widać je tylko w `sowa.toml`, a w sygnaturze nadal jest `Files`,
+  - prawo do uruchomienia dla każdego pliku: każdy program, który zapisuje raport, mógłby też zapisać program,
+  - nazwa `Programs`: sugeruje uruchamianie programów, a to uprawnienie tylko zapisuje pliki, które można uruchomić,
+  - nazwa `Executables`: skrót, który trzeba znać,
+  - nazwa `Binaries`: myli się z dowolnymi bajtami,
+  - nazwa `Installer`: niczego nie instaluje.
+
+  Znane ograniczenie: `Files` nie zmienia praw istniejącego pliku, więc z tym samym katalogiem może podmienić treść programu, który już tam jest.
+- **`static` w `Files` (2026-12-30).** Program z szablonami ma działać jako jeden plik. Pole, reguły i komunikaty są te same co w `Server`, więc nie ma nowego pojęcia. Odrzucone:
+  - `dir` i `static` razem, czyli pliki z dysku przykrywające wbudowane: z kodu nie byłoby widać, skąd jest treść,
+  - katalog poza `impl/`: agent zmienia szablony razem z kodem, więc zatwierdzanie ich zatrzymywałoby każdą zmianę.
 - **Bez wpisów domyślnych w `sowa.toml` (2026-12-27).** `src`, `impl` i `docs` to domyślne katalogi, a `Terminal`, `Clock` i `Random` bez ustawień bierze się z parametrów `main` w `src/`. Wpis `terminal = { type = "Terminal" }` powtarzał tylko sygnaturę, którą człowiek i tak zatwierdza. `sowa review` dalej pokazuje nowy parametr `main` jako uprawnienie. Koszt: `sowa.toml` nie jest już pełną listą zasobów, pełna jest sygnatura `main`. Odrzucone:
   - krótszy wpis `terminal = {}`: nadal powtarza nazwę z `main`,
   - pominięcie samego `type` przy bazie albo serwerze: wpis z adresem ma być zrozumiały bez zaglądania do `main`,
@@ -744,7 +768,7 @@ Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktu
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?
@@ -779,7 +803,8 @@ Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktu
   - `Secret` / `Pii` dla danych wrażliwych: typ opakowujący czy etykieta na polu?
   - zasoby dla bazy: `Db` zawężony do jednej tabeli?
   - czy `impl/` musi powtarzać sygnatury, czy wystarczy sama nazwa funkcji?
-- **Kompilacja:** własny generator kodu (`--native`) działa na macOS z procesorem ARM. Po czym poznać, że może być domyślny? Co następne: Linux na ARM (ten sam zapis rozkazów, inny format pliku), czy x86-64 (nowy zapis rozkazów)? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? Po czym poznać, że język jest dość stabilny, żeby przepisać kompilator na Sowę? Propozycja: zacząć od parsera Sowy w Sowie jako dużego przykładu w `examples/`, bo sprawdzi język bez ryzyka dla kompilatora; potem `sowa check`, na końcu generator kodu. Słowniki i dostęp do plików jako uprawnienie już są, a kompilator w Sowie trzeba wydawać zbudowany przez `sowa build`, żeby pętla pracy nie zwolniła. Runtime zostaje w Ruście, więc rustc jest potrzebny do zbudowania `sowa`, ale nie do kompilacji programów. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
+- **Kompilacja:** własny generator kodu (`--native`) działa na macOS z procesorem ARM. Po czym poznać, że może być domyślny? Co następne: Linux na ARM (ten sam zapis rozkazów, inny format pliku), czy x86-64 (nowy zapis rozkazów)? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? [Kompilator w Sowie](../compiler-sowa/docs/kompilator.md) już buduje sam siebie. Kiedy ma się stać głównym? Dopóki są dwa, każda zmiana w języku wymaga poprawki w obu. Runtime zostaje w Ruście, więc rustc jest potrzebny do zbudowania `sowa`, ale nie do kompilacji programów. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
+- **Ciche kopiowanie:** czy `sowa check` ma uwagę, gdy zmiana listy, słownika albo rekordu w pętli kopiuje całość, bo ktoś jeszcze trzyma starą wartość? W kompilatorze w Sowie to główny powód wolnych miejsc, a z kodu tego nie widać. Kompilator już wie, który odczyt jest ostatni, więc może to wypisać. Trudność: uwaga ma się pojawiać tylko tam, gdzie kopia naprawdę kosztuje.
 - **Błąd zwrócony z transakcji:** czy ma ją cofać? Dziś `try` z błędem i `return NoStock` w `db.transaction(tx => …)` zatwierdzają to, co zapisano wcześniej, a cofa ją tylko błąd bazy i błąd programu. Kto zna transakcje z innych języków, spodziewa się cofnięcia. Propozycja: `try`, który przekazuje błąd, cofa transakcję, a `return` ją zatwierdza. Zmienia to wyniki istniejących programów, więc decyduje człowiek.
 - **Zapis do bazy w `example`:** linia `db.save(…)` jest sprawdzeniem bez wyniku, więc test nie przechodzi, a `x = db.save(…)` to błąd kompilacji. Dane do przykładu musi przygotować funkcja programu. Propozycja: metoda uprawnienia, która nie ma wyniku, może stać w przykładzie jako zwykła instrukcja.
 - **`match` na liście z błędem:** wynik `List<Task> | DbError` nie ma wzorca dla listy (`List<Task> tasks =>`), więc trzeba użyć `try` albo `as List<Task> or …`. Dodać taki wzorzec?

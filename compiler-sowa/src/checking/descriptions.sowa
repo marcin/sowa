@@ -1,0 +1,14 @@
+desc Opisy: `desc`, `doc` i `why`, ich kolejność i długość, i odnośniki w docs/.
+
+fn check_docs(s: State, project: load.Project) -> State
+
+fn check_directives(s: State, project: load.Project, file: SourceFile, given: List<Directive>, order: List<OrderLine>) -> State
+
+fn check_directive(s: State, project: load.Project, file: SourceFile, d: Directive) -> State
+  desc Czy to, do czego odsyła, istnieje.
+
+fn check_sizes(s: State, project: load.Project, d: FnDecl) -> State
+
+fn brace_refs(text: String) -> List<String>
+  desc Nazwy w klamrach poza kodem w odwróconych apostrofach.
+  example brace_refs("Zob. {orders.total} i `{kod}`, a nie { tekst }.") == ["orders.total"]

@@ -1,0 +1,86 @@
+desc Wartości początkowe i małe działania na stanie, których potrzebuje każdy plik.
+
+fn new_val(kind: Kind, at: At, tok: Int) -> Val
+  desc Wartość bez znanego zakresu.
+  example new_val(KText, AtNone, 3).tok == 3
+
+fn never_val() -> Val
+  desc Wartość kodu, który nigdy nie dochodzi do końca.
+
+fn unit_val() -> Val
+  desc Unit: funkcja nic nie zwraca.
+
+fn int_val(reg: Int) -> Val
+  desc Int w rejestrze.
+
+fn bool_val(reg: Int) -> Val
+  desc Bool w rejestrze.
+
+fn num_val(n: Int) -> Val
+  desc Liczba znana już teraz.
+  example num_val(7).lo == 7
+
+fn within(v: Val, lo: Int, hi: Int) -> Val
+  desc Ta sama liczba z węższym zakresem.
+
+fn no_ret() -> RetTo
+  desc Miejsce wyniku, zanim zacznie się funkcja.
+
+fn no_scopes() -> Scopes
+  desc Jeden zakres bez zmiennych.
+
+fn new_low(moved: moves.Moves) -> Low
+  desc Stan przed pierwszą funkcją. Opisy 0–3 to wartości Dyn, String, Bytes i linie z wejścia.
+
+fn cannot(s: Low, text: String) -> Low
+  desc Tego kompilator nie umie. Kod powstaje dalej, a program na końcu się nie zbuduje. Liczy się pierwszy powód.
+
+fn bug(s: Low, text: String) -> Low
+  desc Stan, który nie powinien się zdarzyć (w Ruście unreachable! i panic!).
+
+fn new_rep(s: Low, d: Desc) -> Low
+  desc Nowy opis zwalniania. Jego numer to `s.rep_count` sprzed wywołania.
+
+fn keep_rep(s: Low, id: Int, d: Desc) -> Low
+  desc Opis zwalniania pod zarezerwowanym numerem.
+
+fn rep_desc(s: Low, id: Int) -> Desc
+  desc Opis zwalniania o tym numerze.
+
+fn new_type(s: Low, d: Desc) -> Low
+  desc Nowy opis typu do sprawdzania. Jego numer to `s.type_count` sprzed wywołania.
+
+fn keep_type(s: Low, id: Int, d: Desc) -> Low
+  desc Opis typu pod zarezerwowanym numerem.
+
+fn type_desc(s: Low, id: Int) -> Desc
+  desc Opis typu o tym numerze.
+
+fn keep_func(s: Low, id: Int, f: Func) -> Low
+  desc Gotowa funkcja pod zarezerwowanym numerem.
+
+fn note_key(id: Int, part: Int) -> Int
+  desc
+    Klucz `note` wyrażenia. part: 0 parametr lambdy, 1 warunek typu, 2 instrukcja `x = …` i `for`, 3 wspólny wynik
+    dróg, 4 wynik lambdy, 5 element map. Klucze parametrów funkcji i zmiennych z wzorców są ujemne.
+  example note_key(0, 0) == 8
+
+fn pattern_key(id: Int, arm: Int, n: Int) -> Int
+  desc Klucz n-tej zmiennej z gałęzi `match`, którego pierwszy podmiot ma numer id.
+
+fn placed(shape: TypeExpr, place: String) -> PlacedType
+  desc Typ z miejscem, w którym jest zapisany.
+
+fn alts(t: PlacedType) -> List<PlacedType>
+  desc Człony unii, każdy ze swoim miejscem. Typ, który nie jest unią, to jeden człon.
+
+fn type_args(t: PlacedType) -> List<PlacedType>
+  desc Typy w nawiasach ostrych, np. element listy.
+
+fn wide(high: Int, low: Int) -> Operand
+  desc Stała 64-bitowa z dwóch połówek po 32 bity.
+  example wide(0, 5) == Imm(value: 5)
+
+fn past(m: Memory, by: Int) -> Memory
+  desc Pamięć o tyle bajtów dalej (Mem::at).
+  example past(SlotAt(slot: 1, offset: 8), 8) == SlotAt(slot: 1, offset: 16)

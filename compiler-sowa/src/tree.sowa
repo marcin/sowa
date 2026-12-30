@@ -1,0 +1,165 @@
+desc
+  Drzewo składni Sowy. Buduje je parser, a następne etapy tylko czytają.
+  Odpowiada compiler/src/ast.rs.
+
+type Diag
+  desc Błąd w programie, który się kompiluje. Linia 0 to cały plik.
+
+  file: String
+  line: Int(α >= 0)
+  message: String
+
+type TypeExpr = NamedType(name: String, args: List<TypeExpr>, cond: MaybeCond, fields: MaybeFields, line: Int)
+  | UnionType(alts: List<TypeExpr>)
+  desc Typ. Pola ma tylko wariant w definicji unii, np. `Paid(date: Date)`.
+
+type MaybeCond = NoCond | Cond
+
+type Cond
+  desc Warunek typu, np. `Int(α >= 0)`. named: autor sam nazwał parametr, inaczej nazywa się `α`.
+
+  param: String
+  named: Bool
+  test: Expr
+
+type MaybeFields = NoFields | Fields(list: List<Field>)
+
+type Field
+  name: String
+  shape: TypeExpr
+  line: Int
+
+type Directive
+  desc Linia `desc`, `doc` albo `why`. lines to liczba niepustych linii tekstu.
+
+  kind: String
+  text: String
+  line: Int
+  lines: Int
+
+type TypeBody = Rhs(alts: List<TypeExpr>) | RecordBody(fields: List<Field>)
+
+type TypeDecl
+  name: String
+  line: Int
+  body: TypeBody
+  directives: List<Directive>
+
+type Param
+  name: String
+  shape: TypeExpr
+  line: Int
+
+type Example
+  line: Int
+  steps: List<Stmt>
+  multiline: Bool
+  lines: Int
+
+type Property
+  line: Int
+  test: Expr
+  proof: Bool
+
+type TestDecl
+  desc Blok `test` z pliku w tests/.
+
+  name: String
+  line: Int
+  steps: List<Stmt>
+  lines: Int
+
+type FnDecl
+  desc Funkcja. order to rodzaje linii pod sygnaturą w kolejności z pliku.
+
+  name: String
+  line: Int
+  params: List<Param>
+  result: MaybeType
+  directives: List<Directive>
+  examples: List<Example>
+  properties: List<Property>
+  body: MaybeBody
+  order: List<OrderLine>
+
+type OrderLine
+  kind: String
+  line: Int
+
+type MaybeType = NoType | TypeExpr
+
+type MaybeBody = NoBody | Body(steps: List<Stmt>)
+
+type Item = TypeDecl | FnDecl
+
+type SourceFile
+  desc Jeden plik .sowa. module to ścieżka bez rozszerzenia, liczona od src/, impl/ albo tests/.
+
+  path: String
+  module: String
+  is_impl: Bool
+  is_lib: Bool
+  header: List<Directive>
+  items: List<Item>
+  tests: List<TestDecl>
+  stray: List<Directive>
+
+type Stmt = SetStmt(name: String, is_var: Bool, value: Expr, line: Int)
+  | ReturnStmt(value: MaybeExpr, line: Int)
+  | ExprStmt(value: Expr, line: Int)
+  | IfStmt(cond: Expr, then: List<Stmt>, otherwise: MaybeBody, line: Int)
+  | ForStmt(name: String, list: Expr, body: List<Stmt>, line: Int)
+  | WhileStmt(cond: Expr, body: List<Stmt>, line: Int)
+  | MatchStmt(subjects: List<Expr>, arms: List<Arm>, line: Int)
+
+type Arm
+  patterns: List<Pattern>
+  body: List<Stmt>
+  line: Int
+
+type Pattern = AnyPattern | TextPattern(text: String) | ListPattern(items: List<Pattern>) | BindPattern(name: String)
+  | NamePattern(name: String, bind: MaybeName)
+
+type MaybeName = NoName | Named(name: String)
+
+type Expr
+  desc
+    Wyrażenie. id jest inne dla każdego wyrażenia w projekcie: zastępuje adres, którym posługuje się
+    kompilator w Ruście. Kopia wyrażenia ma ten sam id.
+
+  kind: ExprKind
+  line: Int
+  id: Int
+
+type MaybeExpr = NoExpr | Expr
+
+type Arg
+  name: MaybeName
+  value: Expr
+
+type HtmlPart = HtmlText(text: String) | HtmlValue(value: Expr)
+
+type Alt = ReturnAlt(value: MaybeExpr) | ValueAlt(value: Expr) | BlockAlt(steps: List<Stmt>)
+  desc Co stoi po `or`.
+
+type MaybeAlt = NoAlt | Alt
+
+type LambdaBody = ExprBody(value: Expr) | BlockBody(steps: List<Stmt>)
+
+type WithField
+  name: String
+  value: Expr
+
+type ExprKind = IntLit(value: Int) | DecLit(text: String) | FloatLit(text: String) | StrLit(text: String)
+  | BoolLit(value: Bool) | HtmlLit(parts: List<HtmlPart>) | Ident(name: String) | ListLit(items: List<Expr>)
+  | Call(name: String, args: List<Arg>)
+  | MethodCall(object: Expr, name: String, types: List<TypeExpr>, args: List<Arg>)
+  | FieldOf(object: Expr, name: String)
+  | Binary(op: String, left: Expr, right: Expr)
+  | NotOp(value: Expr) | Negate(value: Expr)
+  | IsType(value: Expr, shape: TypeExpr, negated: Bool)
+  | AsType(value: Expr, shape: TypeExpr, alt: MaybeAlt)
+  | WithFields(value: Expr, fields: List<WithField>)
+  | Lambda(param: String, body: LambdaBody)
+  | TryOp(value: Expr)
+  desc Rodzaj wyrażenia. DecLit to kwota (Money), a FloatLit to Float; parser daje zawsze DecLit.

@@ -1,7 +1,7 @@
 // `sowa build`: program jako plik wykonywalny, bez rustc i bez linkera.
 
 use super::image::{self, Kind};
-use super::program::compile;
+use super::program::{Program, compile};
 use crate::env::Env;
 use crate::project::Project;
 use crate::toml::Value;
@@ -12,18 +12,26 @@ fn uses(project: &Project, ty: &str) -> bool {
     entries.filter_map(|e| e.value.get("type")).any(|t| matches!(t, Value::Str(s) if s == ty))
 }
 
-// Err: program używa czegoś, czego ten kompilator jeszcze nie umie, albo pliku nie da się zapisać.
-pub fn build(project: &Project, env: &Env, res: &[String], fakes: &[String], exe: &Path) -> Result<(), String> {
-    let mut p = compile(project, env, res, fakes, true)?;
+pub fn kind(project: &Project) -> Kind {
     // Pełny szablon ma `std` z wątkami i siecią; reszcie programów wystarcza mały.
-    let full = ["Server", "Files"].iter().any(|t| uses(project, t));
-    let kind = if full { Kind::Full } else { Kind::Mini };
+    if ["Server", "Files", "ExecutableFiles"].iter().any(|t| uses(project, t)) { Kind::Full } else { Kind::Mini }
+}
+
+// Wpisuje w kod adresy, pod którymi będzie leżał w pliku.
+pub fn link(kind: Kind, p: &mut Program) -> Result<(), String> {
     if p.ones > image::ONES {
         return Err("za dużo wariantów bez pól".into());
     }
     let base = image::code_base(kind);
     let data = base + (p.code.w.len() as u64 * 4).next_multiple_of(16);
-    p.code.link(base, data, image::ones(kind), &|h| image::helper(kind, h))?;
+    p.code.link(base, data, image::ones(kind), &|h| image::helper(kind, h))
+}
+
+// Err: program używa czegoś, czego ten kompilator jeszcze nie umie, albo pliku nie da się zapisać.
+pub fn build(project: &Project, env: &Env, res: &[String], fakes: &[String], exe: &Path) -> Result<(), String> {
+    let mut p = compile(project, env, res, fakes, true)?;
+    let kind = kind(project);
+    link(kind, &mut p)?;
     p.place();
     let ident = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     image::write(exe, &image::link(kind, &p.bytes(), &p.data, &ident)?)

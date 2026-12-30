@@ -1,0 +1,1 @@
+fn main(terminal: Terminal, files: Files, output: ExecutableFiles)

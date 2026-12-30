@@ -1,0 +1,27 @@
+desc Mały podzbiór TOML, który wystarcza na sowa.toml. Odpowiada compiler/src/toml.rs.
+
+type TomlEntry
+  key: String
+  value: TomlValue
+  line: Int
+
+type TomlValue = TomlText(text: String) | TomlInt(value: Int) | TomlBool(value: Bool) | TomlList(items: List<TomlValue>)
+  | TomlTable(fields: List<TomlField>)
+
+type TomlField
+  name: String
+  value: TomlValue
+
+type TomlError = BadToml(line: Int, message: String)
+
+fn parse_toml(source: String) -> Map<String, List<TomlEntry>> | TomlError
+  desc Sekcje po kolei alfabetycznie, a w nich wpisy w kolejności z pliku. Wpisy przed pierwszą sekcją mają pustą nazwę.
+
+fn section(toml: Map<String, List<TomlEntry>>, name: String) -> List<TomlEntry>
+  desc Wpisy sekcji, a gdy jej nie ma, pusta lista.
+
+fn toml_field(value: TomlValue, name: String) -> TomlValue | NoKey
+  desc Pole tabeli.
+
+fn toml_text(value: TomlValue, name: String) -> String | NoKey
+  desc Pole tabeli, które jest tekstem.

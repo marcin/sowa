@@ -1,0 +1,12 @@
+[project]
+name = "compiler"
+
+[resources]
+files = { type = "Files", dir = "." }
+templates = { type = "Files", static = "impl/templates" }
+output = { type = "ExecutableFiles", dir = "." }
+
+[resources.test]
+files = { type = "Files", dir = "memory" }
+templates = { type = "Files", dir = "memory" }
+output = { type = "ExecutableFiles", dir = "memory" }

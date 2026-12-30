@@ -1,0 +1,4 @@
+desc Wynik analizy jako tekst, taki sam jak z `sowa dump moves` w kompilatorze w Ruście.
+
+fn dump(env: names.Env) -> String
+  desc Odpowiedzi funkcji z tego katalogu dla każdej funkcji projektu: o każdą zmienną i każde złożone wyrażenie.

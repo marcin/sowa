@@ -20,9 +20,9 @@ Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inn
 
 Wszystkie drogi dają to samo: te same wyniki testów i te same komunikaty, a obie drogi przez Rusta także te same wylosowane przypadki. Bun losuje `property` inaczej, warunków wyniku na losowych danych nie sprawdza i nie zna `--cases`. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
 
-Znany wyjątek to rekurencja bez końca. Bez rustc, także z `--native`, kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu: na macOS z tym samym komunikatem, a na Linuksie i w programach z `Server` albo `Files` z komunikatem systemu. Przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Gdy taką rekurencję wywołają losowe dane, `sowa test --release` nie poda, dla której funkcji i jakich danych, a `sowa test` poda. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
+Znany wyjątek to rekurencja bez końca. Bez rustc, także z `--native`, kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu: na macOS z tym samym komunikatem, a na Linuksie i w programach z `Server`, `Files` albo `ExecutableFiles` z komunikatem systemu. Przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Gdy taką rekurencję wywołają losowe dane, `sowa test --release` nie poda, dla której funkcji i jakich danych, a `sowa test` poda. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
 
-Bez rustc program działa na runtime wkompilowanym w `sowa`. Przy rustc ten sam runtime jest gotową biblioteką, także wbudowaną w `sowa`, w trzech odmianach: `unwind` dla programów z `Server`, `abort` dla pozostałych i `mini` dla programów na macOS bez `Server` i `Files`, które nie zawierają biblioteki standardowej Rusta. Każda funkcja Sowy to osobny plik Rusta, a rustc (`-O -C incremental`) pamięta wynik dla każdego pliku i po zmianie kompiluje tylko to, co się zmieniło. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje runtime. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [porownanie.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/porownanie.md#skąd-wynik).
+Bez rustc program działa na runtime wkompilowanym w `sowa`. Przy rustc ten sam runtime jest gotową biblioteką, także wbudowaną w `sowa`, w trzech odmianach: `unwind` dla programów z `Server`, `abort` dla pozostałych i `mini` dla programów na macOS bez `Server`, `Files` i `ExecutableFiles`, które nie zawierają biblioteki standardowej Rusta. Każda funkcja Sowy to osobny plik Rusta, a rustc (`-O -C incremental`) pamięta wynik dla każdego pliku i po zmianie kompiluje tylko to, co się zmieniło. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje runtime. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [porownanie.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/porownanie.md#skąd-wynik).
 
 ## Pętla „zmiana → test”
 
@@ -105,6 +105,24 @@ Większe programy z `examples/`, które dużo pracują na tekście, są po rustc
 W bmd i bcsv program po rustc [dzieli pętle między rdzenie](#pętle-na-wielu-rdzeniach), a po `--native` nie. Na jednym rdzeniu (`SOWA_THREADS=1`) byłoby to 22 i 123 ms.
 
 Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odhaczenie jednego trwa po `--native` 3–5 razy dłużej niż po rustc. Przy kilku zadaniach oba programy są podobnie szybkie. Porównania z Bloodem: [bmd](../examples/bmd/docs/porownanie.md), [bcsv](../examples/bcsv/docs/porownanie.md), [todobackend](../examples/todobackend/docs/porownanie.md).
+
+## Kompilator w Sowie
+
+[compiler-sowa](../compiler-sowa/docs/kompilator.md) to drugi kompilator, napisany w Sowie. Umie `check` i `build`, na razie tylko na macOS na Apple Silicon. Buduje sam siebie, a programy z niego są takie same co do bajtu jak po `sowa build --native`, więc działają tak samo szybko. Wolniejsza jest tylko kompilacja.
+
+Czas całego polecenia (Apple M3 Ultra, 2026-12-30, najkrótszy z 9, a dla `compiler-sowa` z 3 uruchomień):
+
+| Projekt | wiersze `.sowa` | `check`, w Sowie | `check`, w Ruście | `build`, w Sowie | `build --native`, w Ruście |
+|---|---|---|---|---|---|
+| hello | 30 | 0,002 s | 0,002 s | 0,008 s | **0,003 s** |
+| todobackend | 291 | 0,004 s | 0,003 s | 0,023 s | **0,006 s** |
+| invoices | 472 | 0,006 s | 0,005 s | 0,029 s | **0,008 s** |
+| bmd | 4474 | 0,013 s | 0,010 s | 0,111 s | **0,024 s** |
+| compiler-sowa | 24 241 | **0,133 s** | 0,167 s | 1,01 s | **0,33 s** |
+
+Przy budowaniu samego siebie kompilator w Sowie zajmuje 396 MB pamięci, a w Ruście 82 MB.
+
+`check` w Sowie nie sprawdza dowodów (`proof`), a w Ruście sprawdza. Z tych projektów żaden ich nie ma. Przy literałach szuka `Float` i `Money` tylko tam, gdzie mogą wystąpić, dlatego na dużym projekcie jest szybszy.
 
 ## Pętle na wielu rdzeniach
 

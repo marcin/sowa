@@ -1,0 +1,3 @@
+desc Instrukcje, które nie skaczą i nie potrzebują adresów.
+
+fn plain(frame: Frame, ins: Ins) -> List<Int>

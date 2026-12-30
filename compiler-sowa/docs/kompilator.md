@@ -1,0 +1,67 @@
+# Kompilator Sowy w Sowie
+
+To kompilator Sowy napisany w Sowie. Sprawdza projekt i buduje z niego gotowy program, bez Rusta i bez linkera.
+Umie zbudować sam siebie. Na razie działa tylko na macOS na Apple Silicon.
+
+```text
+sh compiler-sowa/bootstrap.sh                          buduje kompilator, wynik: compiler-sowa/.sowa/app
+compiler-sowa/.sowa/app check examples/hello           sprawdza projekt
+compiler-sowa/.sowa/app build examples/hello           buduje program do examples/hello/.sowa/app
+```
+
+Katalog projektu podaje się względem bieżącego katalogu. Kompilator nie widzi niczego poza nim, więc ścieżki
+bezwzględne i z `..` nie działają.
+
+## Skąd wiadomo, że działa
+
+Wzorcem jest kompilator w Ruście (`compiler/`). Oba mają dawać to samo: ten sam plik programu co do bajtu i te same
+komunikaty. Pilnuje tego `compiler/tests/kompilator_w_sowie.rs`, a przy pracy `bootstrap.sh`:
+
+1. Kompilator w Ruście buduje kompilator w Sowie. To etap 1.
+2. Etap 1 buduje te same źródła. To etap 2.
+3. Etap 2 buduje je jeszcze raz. To etap 3.
+
+Wszystkie trzy pliki muszą być takie same.
+
+Każdy krok kompilacji da się wypisać i porównać osobno, np. `dump ir PROJEKT` w obu kompilatorach. Dzięki temu widać,
+w którym miejscu zaczyna się różnica. Listę kroków ma `dump`.
+
+## Droga od plików do programu
+
+| Katalog | Co robi | W Ruście |
+| --- | --- | --- |
+| `load` | czyta `sowa.toml`, źródła, biblioteki i `docs/` | `project.rs`, `library.rs`, `dirs.rs`, `toml.rs` |
+| `syntax` | tekst → drzewo (`tree.sowa`) | `lexer.rs`, `parser.rs` |
+| `names` | co znaczy nazwa: typy, funkcje, uprawnienia | `env.rs` |
+| `checking` | błędy i uwagi: typy, uprawnienia, opisy, testy | `check.rs`, `codegen.rs` |
+| `docslock` | które opisy człowiek już przejrzał | `docslock.rs` |
+| `facts` | małe pytania o drzewo i stałe, z których korzysta generator | `codegen_rs.rs`, `runtime.rs` |
+| `moves` | który odczyt zmiennej jest ostatni, więc zabiera wartość zamiast ją kopiować | `moves.rs` |
+| `lower` | drzewo → kod pośredni (`ir.sowa`) | `native/{lower,expr,call,flow,func,data,program}.rs` |
+| `tidy` | krótszy kod pośredni | `native/{opt,inline,choose,reuse}.rs` |
+| `machine` | kod pośredni → rozkazy procesora ARM64 | `native/arm.rs` |
+| `image` | rozkazy i dane → podpisany plik programu macOS | `native/{image,sha}.rs` |
+| `builder` | łączy kroki od `lower` do `image` | `native/build.rs` |
+| `irtext`, `dump` | kod pośredni jako tekst, do porównań | `dump.rs` |
+
+Najtrudniejszą część opisuje [lower.md](lower.md).
+
+## Do czego ma dostęp
+
+Widać to w sygnaturze `main`:
+
+- `files`: czyta projekt, tylko z bieżącego katalogu i niżej,
+- `templates`: gotowy początek każdego programu, wbudowany w kompilator,
+- `output`: zapisuje zbudowany program, też tylko w bieżącym katalogu i niżej,
+- `terminal`: argumenty i komunikaty.
+
+Nie ma `Http` ani `Db`, więc kompilator nie wyśle nigdzie kodu, który czyta.
+
+## Czego jeszcze nie ma
+
+- **Poleceń `test`, `run`, `review` i `ask`.** Ma je tylko kompilator w Ruście.
+- **Dowodów (`proof`).** `check` wypisuje przy nich uwagę, że ich nie sprawdził.
+- **Własnego runtime.** Początek programu (`templates`) to biblioteka napisana w Ruście: pamięć, teksty, słowniki, serwer,
+  baza. Buduje ją `bootstrap.sh`, więc do zbudowania kompilatora od zera Rust jest nadal potrzebny. Do używania
+  gotowego już nie.
+- **Linuksa i procesorów Intela.**

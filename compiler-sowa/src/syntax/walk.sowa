@@ -1,0 +1,8 @@
+desc Przejście po drzewie, w kolejności each_expr z compiler/src/ast.rs: od najgłębszych, od lewej.
+
+fn exprs(steps: List<Stmt>) -> List<Expr>
+  desc Wszystkie wyrażenia z bloku, także z warunków typów i z lambd.
+  example exprs([]) == []
+
+fn exprs_of(expr: Expr) -> List<Expr>
+  desc To wyrażenie i wszystkie w środku; ono samo jest ostatnie.
