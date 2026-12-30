@@ -1,0 +1,29 @@
+desc Chodzenie: na co gracz wpada i gdzie stoi. Gracz to kwadrat o boku 32, wysoki na 56, który wchodzi na stopnie do 24.
+
+type Spot
+  desc Miejsce na mapie.
+
+  x: Float
+  y: Float
+
+type Contact
+  desc Czego dotyka gracz: najwyższa podłoga, najniższy sufit i numer linii, która go zatrzymuje (-1 to brak).
+
+  floor: Float
+  ceiling: Float
+  line: Int
+
+fn contact(level: Level, from: Spot, to: Spot, feet: Float) -> Contact
+  desc Czego dotyka gracz po przejściu z from do to, gdy stopy ma na wysokości feet. Od linii, której już dotyka, zawsze może się odsunąć.
+
+fn walk(level: Level, solids: List<Spot>, from: Spot, to: Spot, feet: Float) -> Spot
+  desc Dokąd gracz dojdzie. Przy ścianie ślizga się wzdłuż niej, a solids to rzeczy, które zagradzają drogę.
+
+fn crossing(line: Line, from: Spot, to: Spot) -> Float | NotCrossed
+  desc W jakiej części drogi z from do to jest przecięcie z linią: 0.0 to początek, a 1.0 koniec.
+
+type NotCrossed
+  desc Droga nie przecina linii.
+
+fn is_in_front(line: Line, spot: Spot) -> Bool
+  desc Czy miejsce leży z przodu linii, czyli po prawej stronie, gdy patrzy się od jej początku do końca.
