@@ -113,7 +113,7 @@ pub fn probe(p: &Project, calls: &[Call], target: &str, spec: Vec<(&'static str,
         "Mailer" => s.server == Some("memory"),
         "Random" => s.seed.is_some(),
         "Files" | "ExecutableFiles" => s.public.is_some() || s.dir == Some("memory"),
-        "Terminal" | "Window" => true,
+        "Terminal" | "Window" | "Speaker" => true,
         _ => false,
     });
     pr.clock = pr.spec.iter().find(|(_, s)| s.ty == "Clock").and_then(|(n, s)| match (s.mk)(s) {

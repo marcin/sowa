@@ -5,6 +5,10 @@
 //   const app = await load("app.wasm");
 //   const { output, errors, code } = await run(app, { input: "Marta\n" });
 //
+// Program z oknem rysuje na elemencie <canvas>:
+//
+//   await run(app, { canvas: document.querySelector("canvas"), sound: true, files: localStorage });
+//
 // Program dostaje tylko to, co tu podasz. Nie widzi strony, sieci, ciasteczek ani plików.
 
 // Pobiera program i kompiluje go. Wystarczy raz, a uruchamiać można go potem wiele razy.
@@ -17,7 +21,9 @@ export async function load(url) {
 // input: wejście terminala, tekst albo bajty; args: argumenty programu; env: zmienne środowiska (seed_env).
 // write: funkcja, która dostaje kolejne kawałki wyjścia jako Uint8Array, np. gdy program wypisuje obraz.
 // Bez niej całe wyjście jest w polu output wyniku.
-export async function run(app, { input = "", args = [], env = {}, write } = {}) {
+// canvas: element, na którym rysuje Window i z którego bierze klawisze; signal: AbortSignal, który zamyka okno.
+// sound: true pozwala grać (Speaker). files: gdzie trzymać pliki z Files z dir, np. localStorage.
+export async function run(app, { input = "", args = [], env = {}, write, canvas, signal, sound = false, files } = {}) {
   const text = new TextEncoder();
   const stdin = typeof input === "string" ? text.encode(input) : input;
   const out = write ? null : new TextDecoder();
@@ -107,13 +113,64 @@ export async function run(app, { input = "", args = [], env = {}, write } = {}) 
     },
   };
   // Reszta WASI (pliki, katalogi) odpowiada, że nie działa.
-  const missing = WebAssembly.Module.imports(app).filter((i) => !(i.name in host)).map((i) => [i.name, () => NOSYS]);
-  const instance = await WebAssembly.instantiate(app, { wasi_snapshot_preview1: { ...Object.fromEntries(missing), ...host } });
+  const imports = WebAssembly.Module.imports(app);
+  const missing = imports.filter((i) => !(i.name in host)).map((i) => [i.name, () => NOSYS]);
+
+  // Okno, dźwięk i pliki. Program odbiera wynik dłuższy niż liczba przez take.
+  let result;
+  const give = (x) => (result = x).length;
+  const string = (p, n) => new TextDecoder().decode(bytes(p, n));
+  const window = canvas ? openWindow(canvas, signal) : null;
+  const speaker = sound ? openSpeaker() : null;
+  // Treść pliku to tekst, w którym każdy znak jest jednym bajtem, bo localStorage trzyma tylko teksty.
+  const page = {
+    take: (to) => bytes(to, result.length).set(result),
+    window_open: () => window ? 1 : 0,
+    window_is_open: () => window.isOpen() ? 1 : 0,
+    window_show: (p, count, width) => window.show(new Uint32Array(memory.buffer, p >>> 0, count), width),
+    window_title: (p, n) => window.title(string(p, n)),
+    window_keys: (held) => give(text.encode((held ? window.held() : window.pressed()).join("\0"))),
+    speaker_open: () => speaker ? 1 : 0,
+    speaker_play: (p, count) => speaker.play(new Int16Array(memory.buffer, p >>> 0, count)),
+    files_open: () => files ? 1 : 0,
+    files_list: (p, n) => {
+      const dir = string(p, n) + "/";
+      const names = Array.from({ length: files.length }, (_, i) => files.key(i)).filter((k) => k.startsWith(dir));
+      return give(text.encode(names.map((k) => k.slice(dir.length)).join("\0")));
+    },
+    files_read: (p, n) => give(Uint8Array.from(files.getItem(string(p, n)) ?? "", (c) => c.charCodeAt(0))),
+    files_write: (p, n, data, size) => {
+      let content = "";
+      for (const b of bytes(data, size)) content += String.fromCharCode(b);
+      try {
+        files.setItem(string(p, n), content);
+        return 1;
+      } catch {
+        // Skończyło się miejsce, które przeglądarka daje stronie.
+        return 0;
+      }
+    },
+    files_remove: (p, n) => files.removeItem(string(p, n)),
+  };
+  // Program z oknem czeka w show na następną klatkę, a strona musi wtedy działać. Umożliwia to JSPI: obietnica
+  // zwrócona przez show wstrzymuje program, a start programu też zwraca obietnicę.
+  const waits = imports.some((i) => i.name === "window_show");
+  if (waits) {
+    if (!WebAssembly.Suspending) {
+      throw new Error("ta przeglądarka jest za stara na programy z oknem; działają Chrome i Edge od 137, Firefox od 153 i Safari od 27");
+    }
+    page.window_show = new WebAssembly.Suspending(page.window_show);
+  }
+  const instance = await WebAssembly.instantiate(app, {
+    wasi_snapshot_preview1: { ...Object.fromEntries(missing), ...host },
+    sowa: page,
+  });
   memory = instance.exports.memory;
 
   let code = 0;
   try {
-    instance.exports._start();
+    if (waits) await WebAssembly.promising(instance.exports._start)();
+    else instance.exports._start();
   } catch (e) {
     if (e instanceof Exit) {
       code = e.code;
@@ -128,6 +185,9 @@ export async function run(app, { input = "", args = [], env = {}, write } = {}) 
     } else {
       throw e;
     }
+  } finally {
+    window?.end();
+    speaker?.end();
   }
   if (out) output += out.decode();
   errors += err.decode();
@@ -138,4 +198,143 @@ class Exit {
   constructor(code) {
     this.code = code;
   }
+}
+
+// Klawisze nazywają się tak samo jak w programie na macOS; reszta nazywa się jak jej znak, małą literą.
+const KEYS = {
+  ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", " ": "space", Enter: "enter",
+  Escape: "escape", Tab: "tab", Backspace: "backspace", Shift: "shift", Control: "control", Alt: "option",
+};
+function keyName(e) {
+  if (KEYS[e.key]) return KEYS[e.key];
+  // Option na Macu zmienia znak (a → å), a program ma dostać sam klawisz.
+  const plain = e.altKey && /^(?:Key|Digit)(.)$/.exec(e.code);
+  if (plain) return plain[1].toLowerCase();
+  // Dłuższe nazwy, np. F5, to klawisze bez znaku.
+  return [...e.key].length === 1 ? e.key.toLowerCase() : null;
+}
+
+// Elementy, którym rozmiar wpisał ten moduł.
+const fitted = new WeakSet();
+
+function openWindow(canvas, signal) {
+  const FRAME = 1000 / 60;
+  const picture = canvas.getContext("2d", { alpha: false });
+  const listeners = new AbortController();
+  // Kod klawisza → nazwa: puszczony klawisz ma czasem inny znak, bo zmienił się Shift.
+  const held = new Map();
+  // Rozmiar wpisany w style elementu przez stronę, a nie przez poprzednie uruchomienie: wtedy strona sama
+  // decyduje o powiększeniu.
+  const ownSize = canvas.style.width !== "" && !fitted.has(canvas);
+  let pressed = [], image, pixels, next = 0, shown = false;
+  const on = (type, f) => canvas.addEventListener(type, f, { signal: listeners.signal });
+  on("keydown", (e) => {
+    const name = keyName(e);
+    // Skróty z Command należą do przeglądarki.
+    if (!name || e.metaKey) return;
+    // Inaczej strzałki i spacja przewijałyby stronę. Skróty z Control mają też działać w przeglądarce.
+    if (!e.ctrlKey) e.preventDefault();
+    if (held.has(e.code)) return;
+    held.set(e.code, name);
+    pressed.push(name);
+  });
+  on("keyup", (e) => {
+    // Gdy trzyma się Command, o puszczeniu innych klawiszy macOS nie mówi.
+    if (e.key === "Meta") held.clear();
+    held.delete(e.code);
+  });
+  on("blur", () => held.clear());
+  on("pointerdown", () => canvas.focus());
+
+  const resize = (width, height) => {
+    canvas.width = width;
+    canvas.height = height;
+    image = picture.createImageData(width, height);
+    pixels = new Uint32Array(image.data.buffer);
+    fit();
+  };
+  // Obraz ma największą całkowitą wielokrotność, która mieści się w karcie, i ostre piksele, a większy od karty
+  // jest zmniejszony. Gdy strona sama wpisała rozmiar w style elementu, on zostaje.
+  const fit = () => {
+    if (!image || ownSize) return;
+    const times = Math.min(innerWidth / image.width, innerHeight / image.height);
+    fitted.add(canvas);
+    canvas.style.width = `${image.width * (times < 1 ? times : Math.floor(times))}px`;
+    canvas.style.imageRendering = times < 1 ? "auto" : "pixelated";
+  };
+  addEventListener("resize", fit, { signal: listeners.signal });
+  return {
+    isOpen: () => !signal?.aborted,
+    held: () => [...new Set(held.values())],
+    pressed: () => pressed.splice(0),
+    title: (text) => { document.title = text; },
+    end: () => listeners.abort(),
+    show: async (colors, width) => {
+      if (signal?.aborted) return;
+      const height = colors.length / width;
+      if (image?.width !== width || image.height !== height) resize(width, height);
+      // 0xRRGGBB na bajty R, G, B, A.
+      for (let i = 0; i < colors.length; i++) {
+        const c = colors[i];
+        pixels[i] = 0xff000000 | (c & 0xff) << 16 | c & 0xff00 | c >> 16;
+      }
+      picture.putImageData(image, 0, 0);
+      if (!shown) {
+        shown = true;
+        if (canvas.tabIndex < 0) canvas.tabIndex = 0;
+        canvas.focus({ preventScroll: true });
+      }
+      // Najwyżej 60 obrazów na sekundę, także na szybszym ekranie. Po przerwie nikt nie nadrabia zaległych.
+      let now;
+      do now = await frame(signal); while (now < next - 2 && !signal?.aborted);
+      next = Math.max(next, now - FRAME) + FRAME;
+    },
+  };
+}
+// Najbliższa klatka strony. W schowanej karcie klatek nie ma, więc czeka też na zamknięcie okna.
+function frame(signal) {
+  return new Promise((done) => {
+    const close = () => done(performance.now());
+    signal?.addEventListener("abort", close, { once: true });
+    requestAnimationFrame((now) => {
+      signal?.removeEventListener("abort", close);
+      done(now);
+    });
+  });
+}
+
+function openSpeaker() {
+  const RATE = 44100;
+  // Bez głośników program działa dalej, tylko po cichu.
+  if (!globalThis.AudioContext) return { play: () => {}, end: () => {} };
+  const audio = new AudioContext({ sampleRate: RATE });
+  const listeners = new AbortController();
+  // Przeglądarka pozwala grać dopiero po kliknięciu albo klawiszu.
+  const wake = () => audio.resume();
+  for (const type of ["keydown", "pointerdown"]) {
+    addEventListener(type, wake, { capture: true, signal: listeners.signal });
+  }
+  // Numer próbki, na której kończy się to, co już czeka na zagranie.
+  let end = 0;
+  return {
+    play: (samples) => {
+      // Dźwięk sprzed pozwolenia przepada; inaczej zagrałby cały naraz później niż obraz.
+      if (audio.state !== "running") return;
+      const part = audio.createBuffer(1, samples.length, RATE);
+      const to = part.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) to[i] = samples[i] / 32768;
+      const source = audio.createBufferSource();
+      source.buffer = part;
+      source.connect(audio.destination);
+      // Po ciszy 50 ms zapasu, żeby spóźniona klatka nie przerwała dźwięku.
+      const now = Math.ceil(audio.currentTime * RATE);
+      if (end < now) end = now + RATE / 20;
+      source.start(end / RATE);
+      end += samples.length;
+    },
+    end: () => {
+      listeners.abort();
+      audio.close();
+    },
+  };
 }

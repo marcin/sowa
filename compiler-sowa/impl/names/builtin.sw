@@ -5,7 +5,7 @@ fn is_prim(name: String) -> Bool
 fn is_cap(name: String) -> Bool
   return name == "Db" || name == "DbRead" || name == "Clock" || name == "Http" || name == "Mailer"
     || name == "Server" || name == "Random" || name == "Terminal" || name == "Files"
-    || name == "ExecutableFiles" || name == "Window"
+    || name == "ExecutableFiles" || name == "Window" || name == "Speaker"
 
 fn key_types() -> List<String>
   return ["Int", "String", "Bool", "Date", "DateTime"]
@@ -117,6 +117,7 @@ fn cap_methods(cap: String) -> List<String>
     "Files" => return ["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]
     "ExecutableFiles" => return ["write"]
     "Window" => return ["is_open", "show", "set_title", "pressed", "held"]
+    "Speaker" => return ["play"]
     _ => return []
 
 fn list_methods() -> List<String>
@@ -147,6 +148,7 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Window", "set_title" => return IoMethod(params: ["text"], result: [])
     "Window", "pressed" => return IoMethod(params: [], result: ["List<String>"])
     "Window", "held" => return IoMethod(params: [], result: ["List<String>"])
+    "Speaker", "play" => return IoMethod(params: ["samples"], result: [])
     _, _ => return NoKey
 
 fn db_method(method: String) -> List<String> | NoKey

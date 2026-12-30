@@ -45,6 +45,8 @@ const MINI_FLAGS: [&str; 2] = ["-C", "link-arg=-Wl,-stack_size,0x20000000"];
 const WASM_FLAGS: [&str; 6] = ["--target", rtlib::WASM, "-C", "strip=symbols", "-C", "link-arg=-zstack-size=16777216"];
 // Uruchamia program w przeglądarce, w Node i w Bunie.
 pub const WASM_HOST: &str = include_str!("sowa.js");
+// Strona dla programu z oknem.
+pub const WASM_PAGE: &str = include_str!("okno.html");
 const MINI_HEAD: &str = "#![no_std]
 #![no_main]
 #[macro_use]

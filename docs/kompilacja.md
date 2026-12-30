@@ -245,7 +245,7 @@ Tych dróg, poza WebAssembly i własnym asemblerem, nie mierzono. Oceny pochodz�
 | Cel | Program | Kompilacja | Nakład | Co daje Sowie |
 |---|---|---|---|---|
 | **C** (tcc w pracy, clang na wydanie) | jak Rust (clang też używa LLVM) | tcc: dziesiątki ms | drugi generator i runtime w C; pamięć i granice tablic sprawdza sam generator | jedna droga do pracy i do wydania; tak kompilują Koka i Lean, z tym samym modelem pamięci co Sowa (liczenie referencji i zmiana w miejscu) |
-| **WebAssembly** (wasmtime, przeglądarka, Bun) | ok. 2 razy wolniej niż natywnie na jednym wątku ([pomiar](#webassembly)) | jak Rust | mały: obecny Rust z `--target wasm32-wasip1` | **zrobione** jako `sowa build --target wasm`, dla programów bez bazy, sieci i dysku; dalej: piaskownica dla [kodu użytkowników](przemyslenia.md#kod-użytkowników) |
+| **WebAssembly** (wasmtime, przeglądarka, Bun) | ok. 2 razy wolniej niż natywnie na jednym wątku ([pomiar](#webassembly)) | jak Rust | mały: obecny Rust z `--target wasm32-wasip1` | **zrobione** jako `sowa build --target wasm`, dla programów bez bazy i sieci; dalej: piaskownica dla [kodu użytkowników](przemyslenia.md#kod-użytkowników) |
 | **QBE** | ok. 70% szybkości LLVM | bardzo szybka | średni | mały backend bez zależności; nie ma Windowsa |
 | **LLVM IR bezpośrednio** | jak teraz | oszczędza tylko front rustc (ok. 0,5 s) | największy | w praktyce nic ponad Rusta |
 | **Zig** (kod Zig albo `zig cc`) | jak C | średnia | jak C | łatwa kompilacja pod inne systemy |
@@ -267,6 +267,8 @@ Tych dróg, poza WebAssembly i własnym asemblerem, nie mierzono. Oceny pochodz�
 | WebAssembly, Node 22 | 344 ms | 31 ms |
 
 Po odjęciu startu WebAssembly jest 1,7–2 razy wolniejsze niż jeden wątek zwykłego programu. `app.wasm` ma 0,22 MB (hello) i 0,66 MB (bmd), a bmd po spakowaniu gzipem 0,21 MB.
+
+Gry w Chrome 159 na tym samym komputerze: [tasman](../examples/tasman/) z obrazem 1280×960 trzyma 60 klatek na sekundę (średnio 16,7 ms na klatkę, 99% poniżej 21 ms, najdłuższa 32 ms w 1529 klatkach).
 
 ## Propozycje do decyzji
 

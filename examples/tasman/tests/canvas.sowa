@@ -1,0 +1,31 @@
+// Każda liczba to skrót klatki, którą narysowała gra z 1995 roku w emulatorze DOSBox-X.
+// Wystarczy jeden inny punkt, żeby test nie przeszedł.
+
+fn screen_after(keys: List<String>, data: Files, own: Files) -> Canvas
+  // Tytuł po całym przejeździe z taczką, bez klawiszy, i po przerwaniu przejazdu.
+  example checksum(screen_after([], data, own)) == 27190881
+  example checksum(screen_after(["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""], data, own)) == 45085113
+  // Okno z kodem i plansza 1.
+  example checksum(screen_after(["Escape", "s"], data, own)) == 687792461
+  example checksum(screen_after(["Escape", "s", "1"], data, own)) == 413694746
+  // Edytor: pusta plansza, brak Tasmana, wybór Tasmana, postawiony Tasman i kursor obok, wybór wyjścia.
+  example checksum(screen_after(["Escape", "e"], data, own)) == 67578430
+  example checksum(screen_after(["Escape", "e", "Alt+z"], data, own)) == 305178878
+  example checksum(screen_after(["Escape", "e", "Alt+z", "7"], data, own)) == 686435734
+  example checksum(screen_after(["Escape", "e", "Alt+z", "7", " ", "ArrowRight"], data, own)) == 893850243
+  example checksum(screen_after(["Escape", "e", "Alt+z", "7", " ", "ArrowRight", "8"], data, own)) == 857204615
+  // Koniec.
+  example checksum(screen_after(["Escape", "F10"], data, own)) == 272931915
+
+test Ekrany widoczne tylko przez chwilę
+  pictures = load_pictures(data)
+  fonts = load_fonts(data)
+  checksum(painted(black_canvas(), loading_screen(), pictures, fonts)) == 877745615
+  title = screen_after(["Escape"], data, own)
+  checksum(painted(title, pressed_button(InfoButton), pictures, fonts)) == 451341810
+  editor = screen_after(["Escape", "e"], data, own)
+  checksum(painted(editor, missing_screen(), pictures, fonts)) == 46705848
+
+// Napis „Test” z boku, gdy gracz próbuje własną planszę. Skrót jest z tej wersji, a nie z klatki oryginału.
+test Pionowy napis
+  checksum(painted(black_canvas(), test_sign(), load_pictures(data), load_fonts(data))) == 28361289
