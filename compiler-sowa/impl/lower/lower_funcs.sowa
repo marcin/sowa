@@ -495,12 +495,12 @@ fn first_vars(list: List<Var>, n: Int) -> List<Var>
 
 // Warunek wyniku czyta parametry z wejścia. Kopia jest potrzebna, gdy ciało je zmienia.
 fn seen_params(c: Ctx, s: Low, x: Sig) -> MadeVars
-  var g = s
-  var seen = []
   match x.decl.result
     NoType => return MadeVars(state: s, value: [])
     shape =>
       used = moves.type_names(shape)
+      var g = s
+      var seen = []
       var i = 0
       for p in x.decl.params
         if has_key(used, p.name)
