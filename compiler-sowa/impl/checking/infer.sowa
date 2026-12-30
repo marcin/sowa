@@ -375,7 +375,7 @@ fn is_none(leaf: String) -> Bool
   return leaf == "NoValue" || leaf == "NoField"
 
 fn is_tested(body: List<Stmt>, text: String) -> Bool
-  for x in exprs_in(body)
+  for x in syntax.exprs(body)
     match x.kind
       IsType i =>
         if names.expr_text(i.value) == text
