@@ -15,7 +15,7 @@ use crate::env::{Env, BUILTIN_RECORDS};
 use crate::project::{self, MdFile, Project};
 use crate::solver::{self, Num, Verdict};
 use crate::toml::{Entry, Value};
-use crate::{docslock, library, plural};
+use crate::{docslock, graph, library, plural, results, uses};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -976,7 +976,7 @@ fn quoted(v: &Value) -> String {
     }
 }
 
-fn first_field(v: &Value) -> Option<String> {
+pub fn first_field(v: &Value) -> Option<String> {
     let Value::Table(kv) = v else { return None };
     kv.iter().find_map(|(k, x)| match x {
         Value::Str(s) if k != "type" && !k.ends_with("_env") => Some(s.clone()),
@@ -1082,12 +1082,14 @@ fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>
     }
     let _ = std::fs::remove_dir_all(tmp);
     std::fs::create_dir_all(tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-    let dir = tmp.join("base");
+    // Ten sam układ co w repozytorium, bo results.rs uruchamia tę wersję, a ona szuka bibliotek obok siebie.
+    let repo = tmp.join("repo");
+    let dir = repo.join(&prefix);
     unpack(&top, &tree, &dir)?;
     // Biblioteka z tego samego repozytorium też jest z REF, a spoza niego bierze się z dysku.
     let lib = |path: &str| match library::in_repo(&prefix, path) {
         Some(rel) => {
-            let dir = tmp.join("libs").join(&rel);
+            let dir = repo.join(&rel);
             // Gdy w REF jej nie ma, katalog zostaje pusty i load_with zgłasza brak sowa.toml.
             let _ = unpack(&top, &format!("{}:{}", reference, rel), &dir);
             dir
@@ -1256,6 +1258,14 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
     }
     if let Some(s) = summary {
         o.push_str(&format!("{}zwykłe: {}\n", " ".repeat(6), s));
+    }
+
+    if !fresh {
+        let (og, ng) = (graph::nodes(&benv), graph::nodes(env));
+        let changed = graph::changed(&og, &ng);
+        let res = p.toml.get("resources").map_or(&[][..], |r| r);
+        o.push_str(&uses::text((&benv, &og), (env, &ng), &changed, res));
+        o.push_str(&results::text((&base, &benv, &og), (p, env, &ng), &changed));
     }
 
     let (files, lines, owned) = rv.impl_stats();

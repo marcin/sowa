@@ -742,6 +742,33 @@ Opis: [zatwierdzanie.md](zatwierdzanie.md#sowa-ask-pytania-o-luki). Lista mutacj
 
 Do rozstrzygnięcia: scenariusze z kilku wywołań (np. druga faktura w roku), wyniki typu `Html` i czy CI ma wklejać pytania do PR razem z `sowa review`.
 
+## Zmienione wyniki w `sowa review` (2026-12-30)
+
+Opis: [zatwierdzanie.md](zatwierdzanie.md#zmienione-wyniki). Punkt wyjścia: większości funkcji w `src/` człowiek nie będzie czytał, bo to technika, a nie decyzje. Ktoś musiałby jednak rozstrzygnąć, co jest decyzją, a agent mógłby ważną regułę ukryć. Porównanie wyników działa bez względu na to, gdzie leży kod. Odrzucone:
+
+- **Agent oznacza ważne funkcje:** ten, kogo sprawdzamy, wybierałby, co sprawdzamy.
+- **Przenoszenie techniki do `impl/` bez porównania wyników:** `src/` byłoby krótsze, ale zmiana reguły przeniesionej do `impl/` nie zostawiłaby śladu w raporcie.
+- **Pokazywanie zmienionego kodu z `impl/`:** wraca czytanie kodu, a refaktoryzacja wygląda tak samo jak zmiana reguły.
+- **Te same dane co w `sowa ask`, czyli z jednej wersji kodu:** próba na `bmd` tego nie wykryła. Po dopisaniu `"data"` do dozwolonych schematów w `is_safe_url` raport pisał „bez różnic”. Teraz dane powstają z liczb i tekstów obu wersji, najczęściej z tych, które są tylko w jednej, a tekst z kodu jest też wstawiany w teksty z przykładów (`data://x.pl`).
+
+Ograniczenia: rzadki przypadek bez śladu w kodzie, nowa funkcja, zapisy do bazy i wysłane dane.
+
+Do rozstrzygnięcia: czy skoro zmiana wyniku i tak jest widoczna, można odchudzić `src/` do funkcji, które człowiek chce czytać; czy porównywać także scenariusze z `tests/`, żeby objąć zapisy do bazy.
+
+## Użycie zasobów w `sowa review` (2026-12-30)
+
+Opis: [zatwierdzanie.md](zatwierdzanie.md#użycie-zasobów). Uprawnienie mówi, z jakim serwerem wolno się łączyć, ale nie, co tam wolno wysłać. Odrzucone:
+
+- **Zapisywanie użycia w czasie testów:** pokazałoby tylko to, co uruchomił test, a ukryte wywołanie pod rzadkim warunkiem by przeszło. Z kodu widać wszystkie wywołania.
+- **Tylko wywołania metod (`ksef.post`):** ścieżkę i dane może liczyć inna funkcja, więc samo wywołanie się nie zmienia. Stąd lista funkcji, od których zależą dane.
+- **Pokazywanie całego kodu funkcji z uprawnieniami:** to znowu czytanie kodu.
+- **Terminal, zegar, losowość i okno:** nie wynoszą danych ani nic trwale nie zmieniają, a `terminal.write` zagłuszyłby resztę.
+
+Do rozstrzygnięcia:
+
+- **Druga nazwa uprawnienia.** `check` przepuszcza `kopia = ksef`, `[ksef]` i `match ksef`, choć według [zalozenia.md](zalozenia.md) uprawnienie przechodzi tylko przez parametry. Raport to pokazuje, ale prościej byłoby tego zabronić, w obu kompilatorach.
+- **Dozwolone ścieżki w `sowa.toml`**, np. `paths = ["/invoices"]` przy `Http` i podkatalog tylko do odczytu przy `Files`. Wtedy inną ścieżkę zatrzymałby runtime, a nie uwaga człowieka.
+
 ## Biblioteki (2026-12-27)
 
 Opis: [biblioteki.md](biblioteki.md). Odrzucone:

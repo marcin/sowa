@@ -882,6 +882,10 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 
 Osłabienie rozpoznaje solver: sprawdza, czy stary warunek wynika z nowego. Jeśli nie wynika, pokazuje kontrprzykład, np. „dopuszcza 101”. Gdy solver nie umie tego rozstrzygnąć, np. przy arytmetyce nieliniowej, zmiana trafia do osłabień z dopiskiem „nie udało się porównać”. Lepiej pokazać za dużo, niż przepuścić osłabienie.
 
+Pod zmianami w specyfikacji jest część „Użycie zasobów”: każde nowe, zmienione i usunięte użycie sieci, plików, bazy i poczty w kodzie, także w `impl/` i w bibliotekach ([zatwierdzanie.md](zatwierdzanie.md#użycie-zasobów)).
+
+Dalej jest część „Wyniki”: funkcje ze `src/`, które dla tych samych danych dają inny wynik niż w gałęzi bazowej, z przykładem („było”, „jest”) i miejscem zmiany w kodzie. Obejmuje każdą funkcję ze `src/`, do której sięga zmiana, więc agent nie wybiera, co człowiek zobaczy. Dane są losowe: brak różnic to nie dowód ([zatwierdzanie.md](zatwierdzanie.md#zmienione-wyniki)).
+
 Na końcu `sowa review` pyta o opisy, które mogły się zdezaktualizować. Potwierdzenie zapisuje wiersz w `docs.lock` (punkt 5 w [Co sprawdza kompilator](#co-sprawdza-kompilator)).
 
 #### Bez PR albo na jednym koncie
