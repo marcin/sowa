@@ -9,7 +9,7 @@ type Clash = Fits | Differs(want: String, have: String)
 fn terms_of(env: names.Env, name: String) -> List<TypeExpr>
   desc Człony typu zapisanego po `=`. Pusta lista: to rekord, wariant albo nazwa wbudowana.
 
-fn fields_of(env: names.Env, name: String) -> List<Field> | NoKey
+fn fields_of(env: names.Env, name: String) -> MaybeFields
   desc Pola rekordu z programu.
 
 fn is_record(env: names.Env, name: String) -> Bool

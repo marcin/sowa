@@ -4,11 +4,11 @@ fn terms_of(env: names.Env, name: String) -> List<TypeExpr>
     Rhs r => return r.alts
     RecordBody => return []
 
-fn fields_of(env: names.Env, name: String) -> List<Field> | NoKey
-  found = try names.find_type(env, name)
+fn fields_of(env: names.Env, name: String) -> MaybeFields
+  found = names.find_type(env, name) as names.TypeEntry or return NoFields
   match found.decl.body
-    RecordBody r => return r.fields
-    Rhs => return NoKey
+    RecordBody r => return Fields(list: r.fields)
+    Rhs => return NoFields
 
 fn is_record(env: names.Env, name: String) -> Bool
   found = names.find_type(env, name) as names.TypeEntry or return false
@@ -103,8 +103,8 @@ fn entry_in(env: names.Env, shape: MaybeType) -> MaybeEntry
 
 fn field_type(env: names.Env, shape: TypeExpr, name: String) -> MaybeType
   match fields_of(env, base(env, shape))
-    List fields => return find_field(fields, name)
-    NoKey => _ = shape
+    Fields f => return find_field(f.list, name)
+    NoFields => _ = shape
   found = names.find_variant(env, name_of(shape)) as names.VariantEntry or return NoType
   match found.fields
     Fields f => return find_field(f.list, name)

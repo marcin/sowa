@@ -32,7 +32,7 @@ fn warn_in(s: State, file: String, line: Int, message: String) -> State
 // ---------- zmienne ----------
 
 fn no_vars() -> Scopes
-  return Scopes(vars: empty_map(), height: 0, floor: 0, visible: empty_map(), done: [])
+  return Scopes(all: [], vars: empty_map(), height: 0, floor: 0, visible: empty_map(), done: [])
 
 fn in_params(s: State, params: List<Param>) -> State
   var out = s with scopes: no_vars()
@@ -60,7 +60,7 @@ fn close_top(scopes: Scopes, floor: Int) -> Scopes
   return out with height: first, floor: floor
 
 fn hide(scopes: Scopes, place: Int) -> Scopes
-  v = get(scopes.vars, place) as Var or return scopes
+  v = var_at(scopes, place) as Var or return scopes
   if v.hides == -2
     return scopes with done: scopes.done + [v]
   return scopes with visible: put(scopes.visible, v.name, v.hides), done: scopes.done + [v]
@@ -73,9 +73,9 @@ fn push(scopes: Scopes, name: String, is_var: Bool, line: Int, shape: MaybeType)
   place = scopes.height
   if old >= scopes.floor
     twin = Var(name: name, is_var: is_var, used: false, line: line, shape: shape, first: NoFirst, hides: -2)
-    return scopes with vars: put(scopes.vars, place, twin), height: place + 1
+    return replace(scopes, place, twin) with height: place + 1
   v = Var(name: name, is_var: is_var, used: false, line: line, shape: shape, first: NoFirst, hides: old)
-  return scopes with vars: put(scopes.vars, place, v), height: place + 1, visible: put(scopes.visible, name, place)
+  return replace(scopes, place, v) with height: place + 1, visible: put(scopes.visible, name, place)
 
 fn place_of(scopes: Scopes, name: String) -> Int
   return get(scopes.visible, name) as Int or -1
@@ -86,14 +86,19 @@ fn bind(s: State, name: String, line: Int, shape: MaybeType) -> State
   return declare(err(s, line, name + " jest już zdefiniowane; nazwy się nie przesłaniają"), name, false, line, shape)
 
 fn find_var(s: State, name: String) -> MaybeVar
-  return get(s.scopes.vars, place_of(s.scopes, name)) as Var or NoVar
+  return var_at(s.scopes, place_of(s.scopes, name))
+
+fn var_at(scopes: Scopes, place: Int) -> MaybeVar
+  match get(scopes.vars, place)
+    Int i => return at(scopes.all, i)
+    NoKey => return NoVar
 
 fn is_outside(s: State, name: String) -> Bool
   var place = place_of(s.scopes, name)
   while place >= s.lambda.outside
     if place < 0
       return false
-    v = get(s.scopes.vars, place) as Var or return false
+    v = var_at(s.scopes, place) as Var or return false
     place = v.hides
   return place >= 0
 
@@ -119,7 +124,7 @@ fn change(s: State, name: String, v: Var) -> State
   return s with scopes: replace(s.scopes, place_of(s.scopes, name), v)
 
 fn replace(scopes: Scopes, place: Int, v: Var) -> Scopes
-  return scopes with vars: put(scopes.vars, place, v)
+  return scopes with vars: put(scopes.vars, place, len(scopes.all)), all: scopes.all + [v]
 
 fn local_shape(s: State, name: String) -> MaybeType
   var i = len(s.overlay) - 1
