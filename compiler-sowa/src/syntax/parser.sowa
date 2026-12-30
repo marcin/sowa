@@ -1,0 +1,27 @@
+desc
+  Parser Sowy: z tekstu pliku robi drzewo z tree.sowa. Odpowiada compiler/src/{lexer,parser}.rs.
+  Każde wyrażenie dostaje inny `id`, od first_id do next_id - 1, ale nie po kolei.
+
+type ParsedFile
+  file: SourceFile
+  next_id: Int
+
+type ParsedBlock
+  steps: List<Stmt>
+  next_id: Int
+
+fn parse_file(source: String, path: String, module: String, is_impl: Bool, first_id: Int) -> ParsedFile | Diag
+  desc Czyta plik z src/ albo impl/.
+  example parse_file("typ A", "a.sowa", "a", false, 0) == Diag(file: "a.sowa", line: 1, message: "oczekiwano `fn` albo `type`, jest `typ`")
+
+fn parse_tests(source: String, path: String, module: String, first_id: Int) -> ParsedFile | Diag
+  desc Czyta plik z tests/.
+  example parse_tests("type A", "a.sowa", "a", 0) == Diag(file: "a.sowa", line: 1, message: "typy stoją w specyfikacji, a tu są same testy")
+
+fn parse_block(code: String, path: String, line: Int, first_id: Int) -> ParsedBlock | Diag
+  desc Czyta same instrukcje, np. przykład kodu z pliku .md. line to numer pierwszej linii.
+  example parse_block("", "a.md", 7, 5) == ParsedBlock(steps: [], next_id: 6)
+
+fn is_keyword(name: String) -> Bool
+  example is_keyword("match")
+  example not is_keyword("desc")
