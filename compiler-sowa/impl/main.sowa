@@ -1,13 +1,45 @@
 fn main(terminal: Terminal, files: Files)
   words = terminal.args()
-  if len(words) != 3 || at(words, 0) != "dump"
-    terminal.write_error("użycie: dump ETAP ŚCIEŻKA\n")
+  if len(words) < 3 || at(words, 0) != "dump"
+    terminal.write_error("użycie: dump ETAP ŚCIEŻKA…\n")
     terminal.exit(2)
-  match load.find_root(at(words, 2), files)
-    String root => terminal.write(dump(at(words, 1), root, files))
-    NoKey =>
-      terminal.write_error("nie ma sowa.toml w " + at(words, 2) + " ani wyżej\n")
-      terminal.exit(1)
+  stage = at(words, 1)
+  for path in drop_first(words, 2)
+    if stage == "tokens" || stage == "tree"
+      match files.read(path)
+        String source => terminal.write(dump_file(stage, source, path))
+        _ => terminal.write("błąd: " + path + ": nie da się przeczytać\n")
+    else
+      match load.find_root(path, files)
+        String root => terminal.write(dump(stage, root, files))
+        NoKey =>
+          terminal.write_error("nie ma sowa.toml w " + path + " ani wyżej\n")
+          terminal.exit(1)
+
+fn drop_first(words: List<String>, count: Int) -> List<String>
+  var rest = []
+  var i = count
+  while i < len(words)
+    rest = rest + [at(words, i)]
+    i = i + 1
+  return rest
+
+// Wynik etapu dla jednego pliku, taki jak z `sowa dump`.
+fn dump_file(stage: String, source: String, path: String) -> String
+  dirs = split(path, "/")
+  tests = contains(dirs, "tests") && not contains(path, "tests/natywny")
+  if stage == "tokens"
+    match syntax.show_tokens(source, path, tests)
+      String text => return text
+      Diag d => return "błąd: " + names.diag_text(d) + "\n"
+  match parse(source, path, tests, contains(dirs, "impl"))
+    syntax.ParsedFile p => return syntax.show_tree(p.file)
+    Diag d => return "błąd: " + names.diag_text(d) + "\n"
+
+fn parse(source: String, path: String, tests: Bool, is_impl: Bool) -> syntax.ParsedFile | Diag
+  if tests
+    return syntax.parse_tests(source, path, "m", 0)
+  return syntax.parse_file(source, path, "m", is_impl, 0)
 
 // Wynik etapu dla projektu, taki jak z `sowa dump`.
 fn dump(stage: String, root: String, files: Files) -> String

@@ -598,16 +598,15 @@ fn unary(s: Source, start: Int) -> ExprAt | Diag
 
 fn postfix(s: Source, start: Int) -> ExprAt | Diag
   var value = try primary(s, start)
-  while true
-    pos = value.pos
-    if is_mark(s, pos, "[") && pos > 0 && line_at(s, pos - 1) == line_at(s, pos)
-      return fail(s, pos, "nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k)")
-    if is_mark(s, pos, "(")
+  while is_mark(s, value.pos, "(") || is_mark(s, value.pos, ".")
+    if is_mark(s, value.pos, "(")
       value = try call(s, value)
-    else if is_mark(s, pos, ".")
-      value = try member(s, value)
     else
-      return value
+      value = try member(s, value)
+  pos = value.pos
+  if is_mark(s, pos, "[") && pos > 0 && line_at(s, pos - 1) == line_at(s, pos)
+    return fail(s, pos, "nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k)")
+  return value
 
 fn call(s: Source, callee: ExprAt) -> ExprAt | Diag
   match callee.expr.kind
