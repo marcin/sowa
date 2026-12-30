@@ -11,9 +11,12 @@ pub const MINISTD: &str = include_str!("ministd.rs");
 // - unwind: rozwija stos przy panice, bo panika w obsłudze żądania nie zatrzymuje serwera (Server),
 // - abort: bez rozwijania stosu, bo panika i tak kończy program,
 // - mini: jak abort, a w miejscu `std` jest ministd.rs. Tylko na macOS (na innych systemach nie było to
-//   sprawdzone) i tylko dla programów bez zasobów Server, Files i ExecutableFiles, które potrzebują więcej ze `std`.
+//   sprawdzone) i tylko dla programów bez zasobów Server, Files i ExecutableFiles, które potrzebują więcej ze `std`,
+// - wasm: jak abort, dla `sowa build --target wasm`. Nie ma go na tej liście, bo nie jest wbudowany w `sowa`:
+//   rustc, który buduje `sowa`, nie musi mieć biblioteki standardowej dla WebAssembly. Kompiluje się w .sowa/.
 pub const KINDS: [&str; 3] = ["unwind", "abort", "mini"];
 pub const HAS_MINI: bool = cfg!(target_os = "macos");
+pub const WASM: &str = "wasm32-wasip1";
 
 // Biblioteki w kolejności kompilacji: nazwa, kod i flagi rustc.
 pub fn crates(kind: &str) -> Vec<(&'static str, String, String)> {
@@ -22,9 +25,13 @@ pub fn crates(kind: &str) -> Vec<(&'static str, String, String)> {
         format!("--edition=2021 -O -C codegen-units=1 -C embed-bitcode=no -C panic={panic} --crate-type=rlib --crate-name {name}")
     };
     if kind != "mini" {
-        // W serwerze pętle równoległe zabierałyby czas innym żądaniom.
-        let par = if kind == "abort" { " --cfg sowa_par" } else { "" };
-        return vec![("sowa_rt", RUNTIME.into(), flags("sowa_rt") + par)];
+        let more = match kind {
+            "abort" => " --cfg sowa_par".to_string(),
+            "wasm" => format!(" --target {WASM}"),
+            // W serwerze pętle równoległe zabierałyby czas innym żądaniom.
+            _ => String::new(),
+        };
+        return vec![("sowa_rt", RUNTIME.into(), flags("sowa_rt") + &more)];
     }
     let code = format!("#![no_std]\n{RUNTIME}\n#[macro_use]\nextern crate sowa_std as std;\nuse std::prelude::v1::*;\n");
     vec![("sowa_std", MINISTD.into(), flags("sowa_std")), ("sowa_rt", code, flags("sowa_rt") + " --cfg sowa_mini --cfg sowa_par -L .")]

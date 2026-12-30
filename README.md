@@ -175,6 +175,53 @@ fn checkout(user: User, input: Int, bank: Http, db: Db) -> Receipt | CheckoutErr
 
 Z samej sygnatury widać, że funkcja łączy się z bankiem, zapisuje do bazy i może zwrócić `CheckoutError`, a `Percent` nigdy nie będzie spoza zakresu 0–100.
 
+## W przeglądarce (WebAssembly)
+
+`sowa build --target wasm` buduje program, który działa na stronie, bez serwera i bez instalowania czegokolwiek u odwiedzającego. Rust musi mieć bibliotekę dla WebAssembly, co ustawia się raz:
+
+```sh
+rustup target add wasm32-wasip1
+```
+
+Rust z Homebrew jej nie ma. Wtedy zainstaluj Rusta z [rustup.rs](https://rustup.rs) i podaj jego kompilator: `SOWA_RUSTC=~/.cargo/bin/rustc sowa build …`.
+
+```sh
+sowa build --target wasm examples/hello
+```
+
+W `examples/hello/.sowa/` powstają dwa pliki: program `app.wasm` i `sowa.js`, który go uruchamia. Strona obok nich, np. `examples/hello/index.html`:
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<input id="name" value="Marta">
+<button id="go">Powitaj</button>
+<pre id="result"></pre>
+
+<script type="module">
+  import { load, run } from "./.sowa/sowa.js";
+
+  const app = await load("./.sowa/app.wasm");
+  document.getElementById("go").onclick = async () => {
+    const input = document.getElementById("name").value + "\n";
+    const { output, errors } = await run(app, { input });
+    document.getElementById("result").textContent = output + errors;
+  };
+</script>
+```
+
+Przeglądarka nie wczyta programu z pliku otwartego z dysku (`file://`), więc potrzebny jest dowolny serwer plików:
+
+```sh
+python3 -m http.server -d examples/hello     # http://localhost:8000
+```
+
+`input` to wejście terminala, a `output` to, co program wypisał. Program widzi tylko to, co dostał od `run`: nie ma dostępu do strony, ciasteczek ani sieci. Większy przykład to [podgląd Markdowna na żywo](examples/bmd/web/index.html), a te same dwa pliki działają też w Node i w Bunie.
+
+- **Działają `Terminal`, `Clock`, `Random` i `Files` z plikami wbudowanymi** (`static = "impl/…"`). `Db`, `Server`, `Http`, `Mailer`, `ExecutableFiles` i `Files` z katalogiem na dysku to błąd przy budowaniu.
+- **Szybkość:** konwersja 10 MB Markdowna trwa ok. 2 razy dłużej niż w zwykłym programie na jednym wątku. `app.wasm` ma 0,2–0,7 MB, a po spakowaniu gzipem ok. jednej trzeciej tego.
+- Pozostałe opcje i ograniczenia opisuje [compiler/README.md](compiler/README.md#webassembly).
+
 ## Zobacz
 
 - [examples/hello/](examples/hello/): najprostszy program: pyta o imię i wypisuje powitanie.
@@ -185,7 +232,7 @@ Z samej sygnatury widać, że funkcja łączy się z bankiem, zapisuje do bazy i
 - [examples/weather-from-files/](examples/weather-from-files/): mały program z wiersza poleceń: argumenty, plik czytany wiersz po wierszu, słownik i `Float`.
 - [examples/fakturownia_web/](examples/fakturownia_web/): aplikacja webowa napisana tak, jakby pisał ją agent: wystawienie, zapis w bazie, wysyłka do KSeF. W [PR.md](examples/fakturownia_web/PR.md) jest wynik `sowa review`, z którego człowiek ją zatwierdza.
 - [examples/ttfx_decrypt/](examples/ttfx_decrypt/): efekt `decrypt` z [ttfx](https://github.com/omacom/ttfx) przepisany na Sowę. Wyjście jest identyczne z ttfx bajt w bajt, a przykład służy do pomiaru szybkości (niżej). [examples/ttfx_decrypt_fast/](examples/ttfx_decrypt_fast/) to ten sam efekt z inną pętlą animacji: w każdej klatce przelicza tylko zmienione wiersze. W Ruście jest ok. 1,3–1,6 raza szybszy od ttfx.
-- [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do [porównania z Bloodem](#sowa-i-blood).
+- [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do [porównania z Bloodem](#sowa-i-blood), a [web/index.html](examples/bmd/web/index.html) uruchamia go [w przeglądarce](#w-przeglądarce-webassembly).
 - [examples/bcsv/](examples/bcsv/): program do plików CSV: liczenie, wybór kolumn, filtr i statystyki. Kopia pięciu poleceń `bcsv` z Blooda, z tym samym wynikiem i tymi samymi komunikatami błędów. Na dużych plikach raz wygrywa z oryginałem, a raz przegrywa, a [porownanie.md](examples/bcsv/docs/porownanie.md) mówi, ile i dlaczego.
 - [examples/todobackend/](examples/todobackend/): serwer zadań z bazą SQLite: REST API, strona i HTMX, kopia programu `todobackend` z Blooda. Pokazuje JSON w obie strony, pliki strony i [porównanie szybkości serwera](#sowa-i-blood).
 - [docs/specyfikacja.md](docs/specyfikacja.md): specyfikacja i kod osobno, izolacja, uprawnienia, co blokuje które zagrożenie.
@@ -222,4 +269,4 @@ Porównanie z Bloodem jest [wyżej](#sowa-i-blood).
 
 ## Status
 
-[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. Z `--native` (nowość, na razie tylko macOS na Apple Silicon) `sowa build` i `sowa run` używają własnego kompilatora Sowy: gotowy program powstaje w kilka–kilkadziesiąt milisekund, bez rustc ([pomiary](docs/kompilacja.md#własny-kompilator---native)). `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/weather-from-files](examples/weather-from-files/), [examples/ttfx_decrypt](examples/ttfx_decrypt/), [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/), [examples/bmd](examples/bmd/), [examples/bcsv](examples/bcsv/) i [examples/todobackend](examples/todobackend/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.
+[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. Z `--native` (nowość, na razie tylko macOS na Apple Silicon) `sowa build` i `sowa run` używają własnego kompilatora Sowy: gotowy program powstaje w kilka–kilkadziesiąt milisekund, bez rustc ([pomiary](docs/kompilacja.md#własny-kompilator---native)). `sowa build --target wasm` daje program dla [przeglądarki](#w-przeglądarce-webassembly). `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/weather-from-files](examples/weather-from-files/), [examples/ttfx_decrypt](examples/ttfx_decrypt/), [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/), [examples/bmd](examples/bmd/), [examples/bcsv](examples/bcsv/) i [examples/todobackend](examples/todobackend/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.

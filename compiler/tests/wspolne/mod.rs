@@ -98,6 +98,28 @@ pub fn build(dir: &Path) -> Vec<PathBuf> {
     EXES.iter().map(|n| dir.join(".sowa").join(n)).collect()
 }
 
+// Czy da się sprawdzić `--target wasm`: rustc musi mieć bibliotekę dla WebAssembly (Rust z Homebrew jej nie ma),
+// a program uruchamia Node. W CI brak jednego z nich to błąd, żeby testy nie zniknęły po cichu.
+pub fn has_wasm() -> bool {
+    let rustc = std::env::var("SOWA_RUSTC").unwrap_or("rustc".into());
+    let lib = Command::new(&rustc).args(["--print", "target-libdir", "--target", "wasm32-wasip1"]).output();
+    let lib = lib.is_ok_and(|o| Path::new(String::from_utf8_lossy(&o.stdout).trim()).is_dir());
+    let node = Command::new("node").arg("--version").output().is_ok_and(|o| o.status.success());
+    let ok = lib && node;
+    assert!(ok || std::env::var_os("CI").is_none(), "biblioteka dla wasm32-wasip1: {lib}, node: {node}");
+    if !ok {
+        eprintln!("pominięte: {rustc} nie ma wasm32-wasip1 albo nie ma node");
+    }
+    ok
+}
+
+// Program z `sowa build --target wasm` uruchomiony w Node przez .sowa/sowa.js.
+pub fn wasm(dir: &Path, args: &[String]) -> Command {
+    let mut c = Command::new("node");
+    c.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wspolne/wasm.mjs")).arg(dir).args(args);
+    c
+}
+
 pub fn run(mut c: Command, input: &[u8]) -> Out {
     let mut p = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     // Osobny wątek, bo duże wejście i duże wyjście naraz zablokowałyby oba potoki. Program może też nie czytać wejścia.

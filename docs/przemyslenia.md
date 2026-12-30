@@ -788,6 +788,21 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 - **To samo w programie z `sowa build`:** działa u innych, więc dane użytkowników trafiałyby do logu. Zostaje sama treść, a miejsce ma dać odtworzenie nagrania ([pomysł](todo/todo-2026-12-28.md)).
 - **Osobny format dla agenta, np. JSON:** dwa opisy tego samego, a tekst jest krótszy i agent czyta go bez kłopotu.
 
+## WebAssembly (2026-12-30)
+
+`sowa build --target wasm` ma uruchamiać programy w Sowie na stronie. Najwięcej dał wybór najkrótszej drogi: ten sam wygenerowany Rust i ten sam runtime co przy `sowa build`, więc program zachowuje się tak samo.
+
+| Wariant | Ocena |
+|---|---|
+| **rustc z `wasm32-wasip1` i mały `sowa.js`** | **wybrane**: jeden generator, jeden runtime, a `sowa.js` to jeden plik bez zależności, który człowiek może przeczytać |
+| `wasm32-unknown-unknown` | odrzucone: `std` nie ma tam wejścia, zegara ani argumentów, więc runtime potrzebowałby drugiej wersji tych części |
+| własny kompilator (`--native`) z drugim generatorem dla WASM | odłożone: usunąłby rustc, ale runtime i tak kompiluje rustc, a generator to dużo pracy |
+| gotowy moduł `node:wasi` zamiast `sowa.js` | odrzucone: nie działa w przeglądarce, a w Node 22 kończył się awarią przy dużym wyjściu |
+| brakujące zasoby dopiero jako błąd w działaniu | odrzucone: program z `Db` zbudowałby się i zawiódł dopiero u użytkownika strony; błąd przy budowaniu ma linię `sowa.toml` |
+| `Files` z dysku przez WASI | odłożone: w przeglądarce nie ma dysku, a sprawdzanie, że ścieżka nie wychodzi z katalogu, używa funkcji, której WASI nie ma |
+
+To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
+
 ## Otwarte pytania
 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?

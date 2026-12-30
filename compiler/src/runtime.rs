@@ -365,7 +365,8 @@ unsafe impl GlobalAlloc for Small {
 // referencji przybyło, a dodaje je na końcu. Program trzyma ją przez całą pętlę, więc nic jej nie zwolni.
 // Wartości z domknięciami i innymi `dyn` trzyma Dc, czyli zwykły Rc. Pętle równoległe ich nie widzą.
 const PAR: bool = cfg!(sowa_par);
-const REFS: usize = (1 << 40) - 1;
+const REFS_BITS: u32 = if usize::BITS == 64 { 40 } else { 31 };
+const REFS: usize = (1 << REFS_BITS) - 1;
 // Numer trwającej pętli równoległej razy 2^40.
 static REGION: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 use core::sync::atomic::Ordering::Relaxed;
@@ -533,17 +534,22 @@ impl<T: PartialEq + 'static> PartialEq for Rc<T> {
 #[rustfmt::skip]
 enum Tag { L0, L1, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11, L12, L13, L14, L15, Buf, Lit }
 
-#[repr(C)]
+// Na WebAssembly wskaźnik ma 4 bajty, więc `pad` dopełnia go do 8 i układ jest wszędzie ten sam.
+#[repr(C, align(8))]
 pub struct Str {
     // Początek tekstu, jego długość i odległość od początku bufora w szesnastkach bajtów. W krótkim tekście:
     // 15 bajtów tekstu.
     p: *const u8,
+    pad: Pad,
     n: u32,
     o: [u8; 3],
     t: Tag,
 }
+type Pad = [u32; 2 - std::mem::size_of::<usize>() / 4];
+const PAD: Pad = [0; 2 - std::mem::size_of::<usize>() / 4];
 
-#[repr(C)]
+// 16 bajtów także na WebAssembly: `o` w Str liczy szesnastki bajtów od początku bufora.
+#[repr(C, align(16))]
 struct Buf {
     rc: Count,
     used: Cell<u32>,
@@ -675,7 +681,7 @@ impl Str {
     pub const fn lit(s: &'static str) -> Str {
         if s.len() > 15 {
             assert!(s.len() <= u32::MAX as usize);
-            return Str { p: s.as_ptr(), n: s.len() as u32, o: [0; 3], t: Tag::Lit };
+            return Str { p: s.as_ptr(), pad: PAD, n: s.len() as u32, o: [0; 3], t: Tag::Lit };
         }
         // SAFETY: ostatni bajt to długość do 15, czyli poprawny Tag.
         unsafe { std::mem::transmute(short(s)) }
@@ -730,7 +736,7 @@ impl Str {
     #[inline(always)]
     unsafe fn heap(b: *mut Buf, at: usize, n: usize) -> Str {
         let k = at >> 4;
-        Str { p: Buf::data(b).add(at), n: n as u32, o: [k as u8, (k >> 8) as u8, (k >> 16) as u8], t: Tag::Buf }
+        Str { p: Buf::data(b).add(at), pad: PAD, n: n as u32, o: [k as u8, (k >> 8) as u8, (k >> 16) as u8], t: Tag::Buf }
     }
     #[inline(always)]
     pub fn key(&self) -> [u64; 2] {
@@ -790,7 +796,7 @@ impl Str {
                 return Str::small(q, n);
             }
             if self.t == Tag::Lit {
-                return Str { p: q, n: n as u32, o: [0; 3], t: Tag::Lit };
+                return Str { p: q, pad: PAD, n: n as u32, o: [0; 3], t: Tag::Lit };
             }
             let (f, at) = (self.buf(), self.at() + a);
             if at >= FAR || (*f).cap as usize > SHARE && n < (*f).cap as usize / 16 && Str::apart(f, n) {
@@ -1627,7 +1633,7 @@ pub mod par {
     fn own() -> &'static Own {
         let area = AREA.load(Relaxed);
         let at = sp().wrapping_sub(area);
-        let x = if at < STACK * MOST { (area + (at & !(STACK - 1))) as *const Own } else { MINE.load(Relaxed) };
+        let x = if (at as u64) < STACK as u64 * MOST as u64 { (area + (at & !(STACK - 1))) as *const Own } else { MINE.load(Relaxed) };
         // SAFETY: w pętli równoległej każdy wątek ma tu swój Own, który nigdy nie znika.
         unsafe { &*x }
     }
@@ -2175,7 +2181,7 @@ pub mod par {
         LAST.store(no, Relaxed);
         let next = AtomicUsize::new(0);
         stash(true);
-        REGION.store(no << 40, SeqCst);
+        REGION.store(no << REFS_BITS, SeqCst);
         together(n.min(CREW.load(Relaxed)), &|_| loop {
             let k = next.fetch_add(1, Relaxed);
             if k >= n {
@@ -6729,6 +6735,9 @@ struct Tm {
     isdst: c_int,
     gmtoff: c_long,
     zone: *const c_char,
+    // Biblioteka C dla WASI ma tu jeszcze jedno pole.
+    #[cfg(target_family = "wasm")]
+    nsec: c_int,
 }
 unsafe extern "C" {
     fn time(t: *mut i64) -> i64;
@@ -6994,6 +7003,7 @@ mod files {
     // program jeszcze działa, nowy byłby zabijany: jądro pamięta podpis poprzedniej treści.
     pub fn write_executable(p: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
         use std::io::Write;
+        #[cfg(unix)]
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         // Plik tymczasowy dla katalogu samego zasobu leżałby już poza zasobem.
@@ -7005,7 +7015,11 @@ mod files {
         let tmp = dir.join(format!(".sowa-{}-{}.tmp", std::process::id(), n));
         // Mógł zostać po przerwanym procesie o tym samym numerze.
         let _ = std::fs::remove_file(&tmp);
-        let done = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o755).open(&tmp).and_then(|mut f| {
+        let mut how = std::fs::OpenOptions::new();
+        #[cfg(unix)]
+        how.mode(0o755);
+        let done = how.write(true).create_new(true).open(&tmp).and_then(|mut f| {
+            #[cfg(unix)]
             f.set_permissions(std::fs::Permissions::from_mode(0o755))?;
             f.write_all(data)?;
             std::fs::rename(&tmp, p)
@@ -7079,14 +7093,25 @@ mod files {
         }
     }
 
-    fn finish_reading(p: &std::path::Path) -> Result<(), Ctl> {
+    // Numer pliku w systemie: ten sam plik pod dwiema ścieżkami ma ten sam.
+    #[cfg(unix)]
+    fn file_id(m: &std::fs::Metadata) -> (u64, u64) {
         use std::os::unix::fs::MetadataExt;
+        (m.dev(), m.ino())
+    }
+    // Na WebAssembly nie ma plików z dysku.
+    #[cfg(not(unix))]
+    fn file_id(_: &std::fs::Metadata) -> (u64, u64) {
+        (0, 0)
+    }
+
+    fn finish_reading(p: &std::path::Path) -> Result<(), Ctl> {
         let open: Vec<Dc<Reading>> = READING.with_borrow(|r| r.iter().filter_map(|x| x.upgrade()).collect());
         if open.is_empty() {
             return Ok(());
         }
         let Ok(m) = std::fs::metadata(p) else { return Ok(()) };
-        for x in open.iter().filter(|x| x.id == (m.dev(), m.ino())) {
+        for x in open.iter().filter(|x| x.id == file_id(&m)) {
             let mut rest = vec![];
             if x.src.borrow_mut().read_to_end(&mut rest).is_err() {
                 return terr(format!("{}: błąd odczytu", x.wh));
@@ -7103,7 +7128,6 @@ mod files {
     impl FilesApi for FilesDir {
         fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr> {
             use std::io::Read;
-            use std::os::unix::fs::MetadataExt;
             let FilesDir::Disk(root) = self else { return Ok(Box::new(MemFile(self.read(path)?, 0))) };
             let f = std::fs::File::open(disk_path(root, path)?)?;
             let m = f.metadata()?;
@@ -7112,7 +7136,7 @@ mod files {
             }
             // Pliki systemowe (np. w /proc) mają długość 0, choć mają treść.
             let src: Box<dyn Read> = if m.is_file() && m.len() > 0 { Box::new(f.take(m.len())) } else { Box::new(f) };
-            let r = Dc::new(Reading { id: (m.dev(), m.ino()), wh: format!("files.lines({})", path), src: RefCell::new(src) });
+            let r = Dc::new(Reading { id: file_id(&m), wh: format!("files.lines({})", path), src: RefCell::new(src) });
             READING.with_borrow_mut(|all| {
                 all.retain(|x| x.strong_count() > 0);
                 all.push(Dc::downgrade(&r));
@@ -9185,7 +9209,7 @@ impl<X> Konst<X> {
 
 // Stos taki jak w `sowa run`: rekurencja, która tam działa, działa też tutaj. System przydziela
 // pamięć stosu dopiero przy użyciu. `abort`: program skompilowany bez rozwijania stosu kończyłby się
-// przy panice sygnałem, a nie kodem 101.
+// przy panice sygnałem, a nie kodem 101. WebAssembly nie ma wątków, a rozmiar stosu podaje linker (rust.rs).
 #[cfg(not(sowa_mini))]
 pub fn on_stack(abort: bool, go: impl FnOnce() + Send + 'static) {
     if abort {
@@ -9194,6 +9218,9 @@ pub fn on_stack(abort: bool, go: impl FnOnce() + Send + 'static) {
             std::process::exit(101)
         }));
     }
+    #[cfg(target_family = "wasm")]
+    return go();
+    #[cfg(not(target_family = "wasm"))]
     if std::thread::Builder::new().stack_size(512 << 20).spawn(go).unwrap().join().is_err() {
         std::process::exit(101);
     }

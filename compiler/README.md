@@ -20,6 +20,7 @@ sowa build [KATALOG]               # kompiluje program do KATALOG/.sowa/app_rs
 sowa run [--fake ZASÓB] [KATALOG]  # sprawdza i uruchamia, bez rustc (z --release przez rustc)
 sowa build --native [KATALOG]      # własnym kompilatorem do KATALOG/.sowa/app, bez rustc (macOS, Apple Silicon)
 sowa run --native [KATALOG]        # uruchamia od razu kod maszynowy, bez rustc
+sowa build --target wasm [KATALOG] # dla przeglądarki, Node i Buna: KATALOG/.sowa/app.wasm i sowa.js
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
 sowa review --base REF [KATALOG]   # zmiany w znaczeniu specyfikacji względem REF (gałąź, tag, commit)
 sowa review --confirm-docs[=OPIS]  # zapisuje w docs.lock przejrzane opisy (wszystkie albo jeden)
@@ -162,9 +163,32 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/rust.rs` | wywołanie rustc dla `build` i `--release`: flagi dla programu i dla testów, runtime jako biblioteka, cache w `.sowa/` |
 | `src/rtlib.rs`, `build.rs` | kompilacja runtime do bibliotek: `unwind` (Server), `abort` i `mini` (z `ministd.rs`); `build.rs` wbudowuje je w `sowa`, razem z dwoma gotowymi programami bez kodu, z których powstaje plik z `sowa build --native` |
 | `src/dump.rs` | `sowa dump ETAP ŚCIEŻKA`: wynik jednego kroku kompilacji jako tekst. Służy do porównań z [kompilatorem w Sowie](../compiler-sowa/docs/kompilator.md) i tworzy dla niego szablony programów (`sowa dump template KATALOG`) |
+| `src/sowa.js` | uruchamia program z `--target wasm`: daje mu wejście, wyjście, argumenty, zegar i losowanie. `sowa build` zapisuje go obok programu |
 | `src/ministd.rs` | zastępuje `std` w małych programach na macOS: wejście i wyjście, zmienne środowiska, czas, pamięć, początek programu |
 | `src/runtime.rs` | runtime: moduł kompilatora dla `vm.rs` i `sowa run --native`, część programu z `sowa build --native`, a przy rustc osobna biblioteka; te same wartości, typy, JSON, baza przez FFI do SQLite, serwer HTTP na kqueue albo epoll, Http przez libcurl, generator losowych danych, raport z testów i wątki dla pętli równoległych (moduł `par`) |
 | `src/runtime_random.rs` | test na losowych danych: szybkie funkcje na tekstach z `runtime.rs` dają to samo co proste wersje z biblioteki standardowej |
+
+## WebAssembly
+
+`sowa build --target wasm` kompiluje ten sam kod Rusta co `sowa build`, tylko z `rustc --target wasm32-wasip1`, i zapisuje `.sowa/app.wasm` oraz `.sowa/sowa.js`. Jak uruchomić to na stronie, pokazuje [README](../README.md#w-przeglądarce-webassembly).
+
+`sowa.js` to moduł bez zależności, z dwiema funkcjami:
+
+- `load(url)` pobiera i kompiluje program. Wystarczy raz.
+- `run(app, { input, args, env, write })` uruchamia go od początku, z nową pamięcią, i zwraca `{ code, output, errors }`: kod wyjścia, to, co wypisał, i to, co trafiło na stderr. Wszystkie opcje można pominąć. `input` to tekst albo `Uint8Array`, `args` to argumenty programu, a `env` zmienne środowiska. `write` dostaje kolejne kawałki wyjścia jako `Uint8Array`; wtedy pole `output` jest puste. Przydaje się, gdy program wypisuje dane, które nie są tekstem, albo bardzo dużo tekstu.
+
+Bez przeglądarki, np. w Node: `const app = await WebAssembly.compile(readFileSync(".sowa/app.wasm"))`, a potem `run(app, …)`.
+
+- **Zasoby:** `Terminal`, `Clock`, `Random` i `Files` ze `static` albo `dir = "memory"`. Inny zasób to błąd z linią `sowa.toml`, zanim ruszy rustc.
+- **Wejście trzeba podać z góry.** Program nie może poczekać, aż ktoś coś wpisze.
+- **`run` zajmuje wątek aż do końca programu.** Dłuższe obliczenia uruchamiaj w workerze, bo inaczej strona przestanie odpowiadać.
+- **Rekurencja jest płytsza.** Jej granicę wyznacza stos silnika JavaScriptu, a nie Sowa. Po przekroczeniu program kończy się tak jak zawsze: `błąd programu: zbyt głęboka rekurencja` i kod 1, ale może przepaść tekst, który czekał w buforze.
+- **Jeden wątek.** [Pętle równoległe](#pętle-równoległe) działają po kolei. Zegar podaje czas UTC.
+- **Najwyżej 4 GB pamięci**, bo adresy są 32-bitowe.
+- **Runtime kompiluje się przy pierwszym budowaniu projektu** (ok. 8 s) i zostaje w `.sowa/`. Nie jest wbudowany w `sowa`, żeby do jej zbudowania wystarczał zwykły Rust.
+- `--target` nie łączy się z `--native`, `--panic-abort` i `--bun`, a `sowa run` i `sowa test` go nie mają. Testy uruchamia zwykłe `sowa test`.
+
+`tests/wasm.rs` i `tests/natywny.rs` porównują w Node wyjście, komunikaty i kod wyjścia ze zwykłym programem. Bez rustc z `wasm32-wasip1` albo bez Node pomijają to z uwagą, a w CI zgłaszają błąd.
 
 ## Pętle równoległe
 
