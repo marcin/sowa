@@ -318,10 +318,10 @@ fn constructor_fields(env: names.Env, name: String) -> List<String> | NoKey
     NoKey => return names.variant_fields(env, name)
 
 fn check_fields(s: State, record: String, given: List<WithField>, line: Int) -> State
-  fields = fields_of(s.env, record) as List<Field> or return s
+  known = fields_of(s.env, record) as Fields or return s
   var out = s
   for g in given
-    found = fields.filter(x => x.name == g.name)
+    found = known.list.filter(x => x.name == g.name)
     if len(found) == 0
       out = err(out, line, record + " nie ma pola " + g.name)
     else

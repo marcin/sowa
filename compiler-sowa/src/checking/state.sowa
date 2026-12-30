@@ -55,10 +55,12 @@ type Local
 
 type Scopes
   desc
-    Zmienne na stosie: vars po numerze miejsca, floor to początek najbliższego zakresu, visible to miejsce
-    zmiennej o danej nazwie (-1: poza zasięgiem), a done to zmienne z zamkniętych zakresów.
+    Zmienne na stosie: vars to numer w all po numerze miejsca, floor to początek najbliższego zakresu, visible
+    to miejsce zmiennej o danej nazwie (-1: poza zasięgiem), a done to zmienne z zamkniętych zakresów. Zmieniona
+    zmienna dostaje nowy numer w all.
 
-  vars: Map<Int, Var>
+  all: List<Var>
+  vars: Map<Int, Int>
   height: Int
   floor: Int
   visible: Map<String, Int>
