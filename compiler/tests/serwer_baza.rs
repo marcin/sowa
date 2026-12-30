@@ -281,7 +281,7 @@ fn serve(c: Command, dir: &Path, asked: &[Vec<String>], chunks: Option<&[Vec<usi
     let log = log.replace(&"x".repeat(70000), "…");
     let log = log.lines().map(|l| l.split(" (").next().unwrap().to_string()).collect();
     let mut seen = Seen { answers, log, err: vec![], file: vec![], db: Default::default() };
-    seen.err = err.lines().map(String::from).collect();
+    seen.err = bare(&err).replace("[sowa] błąd programu: ", "błąd programu: ").lines().map(String::from).collect();
     seen.file = std::fs::read_to_string(dir.join("slad.txt")).unwrap_or_default().lines().map(String::from).collect();
     seen.db = ["dane.db", "inna.db"].map(|db| sql(&dir.join(db), "SELECT collection, key, value FROM sowa_kv ORDER BY 1, 2"));
     if asked.len() > 1 {

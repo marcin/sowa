@@ -33,6 +33,23 @@ sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.s
 
 **Praca bez rustc.** `sowa test` i `sowa run` nie kompilują programu do pliku. Kompilator zamienia go w pamięci na domknięcia Rusta (`src/vm.rs`) i od razu wykonuje, na tym samym runtime, który trafia do gotowego programu. Po zmianie w kodzie wynik testów każdego z przykładów jest po ok. 0,01 s. To nie jest kod maszynowy, więc ciężkie obliczenia trwają do ok. 10 razy dłużej niż po `sowa build`. Do nich służy `--release`.
 
+**Błąd w `sowa run`** ma od razu wszystko, czego potrzeba do poprawki: miejsce, linię kodu, parametry funkcji, w której powstał, i drogę do `main`. Serwer wypisuje to samo na stderr, odpowiada 500 i działa dalej.
+
+```
+BŁĄD impl/main.sowa:5: dzielenie przez zero
+    return sum / len(order.prices)
+    average(order = Order(name: "B", prices: []))
+    z handle, impl/main.sowa:9
+    z main, impl/main.sowa:12
+```
+
+- Gdy argument nie spełnia warunku z typu, miejscem jest wywołanie, a gdy wynik, deklaracja funkcji.
+- Wartość dłuższa niż ok. 300 znaków jest skrócona (`…`), a z długiej drogi zostaje 8 miejsc z początku i 8 z końca. Rekurencja to jeden wiersz z liczbą powtórzeń.
+- `(wartość już zużyta)` znaczy, że funkcja oddała wartość dalej, np. do `map` albo do nowej listy, i już jej nie ma. Kopia na wszelki wypadek spowalniałaby każdy program.
+- Pole `query` żądania ma zamiast treści `…`, bo w adresie po `?` bywają hasła i kody. Inne dane są widoczne, także treść żądania i tekst z `query` podany funkcji jako osobny parametr, więc przed wklejeniem opisu w publiczne miejsce trzeba go przejrzeć.
+- W lambdzie opis podaje parametry funkcji, w której ona stoi, bez parametru samej lambdy.
+- Program z `sowa build`, `--release` i `--native` podaje samą treść: `błąd programu: dzielenie przez zero`.
+
 **`--watch`** przy `check`, `test` i `run` powtarza polecenie po każdej zmianie w `sowa.toml`, `src/`, `impl/`, `tests/` albo `docs/`, także w bibliotekach. Od zapisu pliku do wyniku mija ok. 0,04 s. Polecenie działa w osobnym procesie, więc test w pętli bez końca nie blokuje obserwowania, a `sowa run --watch` po zmianie uruchamia serwer od nowa. Zatrzymanie `sowa` (Ctrl+C, `kill`) kończy też program, więc po serwerze nie zostaje zajęty port.
 
 **Wydanie przez rustc.** `sowa build` i `sowa run --release` kompilują `main` do `.sowa/app_rs`, a `sowa test --release` testy do `.sowa/test_rs`, zawsze z `rustc -O`. Każda funkcja Sowy to osobny plik Rusta w `.sowa/app_rs.d/`, a rustc zapamiętuje wynik dla każdego pliku (`-C incremental`), więc po zmianie jednej funkcji kompiluje od nowa tylko ją i funkcje, w które została wklejona. Runtime jest gotową biblioteką wbudowaną w `sowa`. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, runtime kompiluje się raz w `.sowa/` (ok. 4 s). Na macOS program bez zasobów `Server` i `Files` nie zawiera biblioteki standardowej Rusta: kilka funkcji systemu, których potrzebuje, daje pod tymi samymi nazwami `src/ministd.rs`. Najmniejszy program ma dzięki temu 0,17 MB zamiast 0,45 MB. Wszystko leży w `.sowa/` i po usunięciu tego katalogu budowanie zaczyna się od zera. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Bez zmian w kodzie kompilacja jest pomijana.
@@ -45,7 +62,7 @@ sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.s
 - Na innym systemie `--native` kończy się komunikatem. Nie łączy się z `--release`, `--panic-abort` i `--bun`.
 - `SOWA_IR=1` wypisuje kod pośredni.
 
-Wynik i komunikaty wszystkich trybów są takie same, w obu drogach przez Rusta łącznie z wylosowanymi przypadkami. Pilnuje tego `cargo test`: projekt [tests/zgodnosc](tests/zgodnosc/) używa większości konstrukcji języka, także z testami, które celowo nie przechodzą, a `tests/zgodnosc.rs` porównuje wyjście bez rustc i przez rustc. Własny kompilator sprawdza 162 małe programy z [tests/natywny](tests/natywny/): `tests/natywny.rs` uruchamia każdy przez `sowa run --native` i `sowa build --native` i porównuje wyjście, komunikat błędu i kod wyjścia. To samo robią osobne projekty testowe dla `Float`, `Map`, `Bytes`, `Terminal`, `Files`, bazy, JSON-a i serwera w [tests/](tests/). Działają wszystkie zasoby: `Db`, `Clock`, `Random`, `Terminal`, `Files`, `Server`, `Http` i `Mailer`. Zasób powstaje dopiero, gdy test go używa.
+Wynik i treść błędów wszystkich trybów są takie same (miejsce, dane i drogę dodaje tylko `sowa run`), w obu drogach przez Rusta łącznie z wylosowanymi przypadkami. Pilnuje tego `cargo test`: projekt [tests/zgodnosc](tests/zgodnosc/) używa większości konstrukcji języka, także z testami, które celowo nie przechodzą, a `tests/zgodnosc.rs` porównuje wyjście bez rustc i przez rustc. Własny kompilator sprawdza 162 małe programy z [tests/natywny](tests/natywny/): `tests/natywny.rs` uruchamia każdy przez `sowa run --native` i `sowa build --native` i porównuje wyjście, komunikat błędu i kod wyjścia. To samo robią osobne projekty testowe dla `Float`, `Map`, `Bytes`, `Terminal`, `Files`, bazy, JSON-a i serwera w [tests/](tests/). Działają wszystkie zasoby: `Db`, `Clock`, `Random`, `Terminal`, `Files`, `Server`, `Http` i `Mailer`. Zasób powstaje dopiero, gdy test go używa.
 
 **Terminal i Files.** `for line in terminal.lines()` i `for line in try files.lines(p)` czytają po jednym wierszu: 500 MB i 7,5 mln wierszy to ok. 1 s i mniej niż 10 MB pamięci, w `sowa run` tak samo jak przez rustc. Pętla zabiera całe wejście także wtedy, gdy kończy ją `return`. Wszystko, co program wypisał, jest na wyjściu przed `write_error`, przed `exit` i przed czekaniem na wejście albo na sieć. W oknie terminala każdy wiersz widać od razu. Gdy ktoś zamknie wyjście (`sowa run … | head -1`), program kończy się po cichu z kodem 141, a błąd programu daje kod 1. Katalogiem bieżącym w `sowa run` jest katalog projektu, więc ścieżki z argumentów liczą się od niego. `--fake terminal` bierze argumenty i wejście z `[resources.test]`, a wypisuje naprawdę. Napisy w `sowa.toml` znają `\n`, `\r`, `\t`, `\"` i `\\`.
 
@@ -235,7 +252,7 @@ Kompilator musiał jakoś rozstrzygnąć rzeczy, których [specyfikacja](../docs
 - **Słowniki.** `Map` to tablica z haszowaniem, która pamięta kolejność dodania. `put` i `drop_key` zmieniają ją w miejscu, gdy słownika nikt inny nie trzyma, a inaczej kopiują. W miejscu zmienia się też słownik w polu rekordu (`s = s with counts: put(s.counts, …)`) oraz lista i słownik w słowniku (`old = get(m, k) as … or …`, potem `m = put(m, k, …)`). Ziarno hasza jest losowe przy każdym uruchomieniu, żeby danymi z zewnątrz trudno było spowolnić słownik; kolejność od niego nie zależy. W JSON-ie jest obiektem, więc klucz inny niż `String` to błąd programu. `to_string(m)` daje `Map("a": 1)`.
 - **Bajty.** W JSON-ie `Bytes` to błąd programu z podpowiedzią `to_hex`. `to_string(b)` daje `Bytes(48656c)`. Nie ma wycinania fragmentu ani `for` po bajtach: jest `at(b, i)`.
 - **Wykonanie.** Każda funkcja jest asynchroniczna i każde wywołanie czeka na wynik, więc kod w Sowie nie ma `async`. Warunki w typach są synchroniczne i nie mogą wołać funkcji z programu, metod, lambd, `or` ani `try`.
-- **Warunki w runtime.** Każdy parametr i wynik funkcji jest sprawdzany z typem przy wywołaniu. Niespełniony warunek to błąd programu z nazwą funkcji, a nie zwykły wariant.
+- **Warunki w runtime.** Każdy parametr i wynik funkcji jest sprawdzany z typem przy wywołaniu. Niespełniony warunek to błąd programu z nazwą funkcji, a nie zwykły wariant. `sowa run` podaje też miejsce i dane.
 - **Typ zmiennej `var`.** PROPOZYCJA: `var` ma stały typ, a nadpisanie wartością innego typu to błąd w `sowa check`. Wyjątki: zmienna zaczęta od literału całkowitego, do której trafia `Money` albo `Float`, ma ten typ od początku (`var total = 0`, potem kwoty), a `[]` dostaje typ pierwszej listy ze znanym elementem. Runtime na to pozwala: w Bunie zmienna nie ma typu, a w Ruście staje się dynamiczna.
 - **`==` na różnych typach.** PROPOZYCJA: w runtime `"1" == 1` to `false`, a `sowa check` zgłasza to jako błąd, bo taki warunek nigdy nie jest prawdziwy.
 - **Typy w `impl/`.** Plik w `impl/` może definiować własne typy (np. `VatInputError` w `impl/issuing.sowa`). Ich nazwy są globalne jak wszystkie inne.

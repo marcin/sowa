@@ -739,6 +739,16 @@ Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie:
 
 Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenariusze.sowa](../examples/invoices/tests/scenariusze.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
 
+## Opis błędu w `sowa run` (2026-12-30)
+
+Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, więc agent dopisuje wydruki i uruchamia program jeszcze raz. `sowa run` podaje od razu miejsce, linię, dane i drogę do `main` ([README](../compiler/README.md#użycie)), w takim samym układzie jak niezdany test, więc człowiek i agent czytają to samo. Droga powstaje dopiero wtedy, gdy błąd wychodzi z kolejnych funkcji. Wywołania kosztują tyle co przedtem, a ciasna pętla jest o ok. 3–6% wolniejsza. Odrzucone:
+
+- **Numer linii zapisywany przy każdej instrukcji:** płaciłby za to każdy program, także ten bez błędów.
+- **Sprawdzanie błędu osobno w każdym wywołaniu:** najprostsze w kompilatorze, ale rekurencja była o ok. 30% wolniejsza i mieściła się na stosie o ponad jedną trzecią płytsza.
+- **Kopia parametrów na początku funkcji,** żeby zawsze było co pokazać: lista zmieniana w miejscu byłaby za każdym razem kopiowana. Zamiast tego parametr, do którego funkcja tylko zagląda, zostaje do jej końca, a oddany dalej jest opisany jako zużyty.
+- **To samo w programie z `sowa build`:** działa u innych, więc dane użytkowników trafiałyby do logu. Zostaje sama treść, a miejsce ma dać odtworzenie nagrania ([pomysł](todo/todo-2026-12-28.md)).
+- **Osobny format dla agenta, np. JSON:** dwa opisy tego samego, a tekst jest krótszy i agent czyta go bez kłopotu.
+
 ## Otwarte pytania
 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?

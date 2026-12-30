@@ -22,7 +22,12 @@ pub use std::rc::Rc as Dc;
 // ---------- błędy ----------
 
 // Jedno słowo: Result<Int, Ctl> i Result<String, Ctl> wracają z funkcji w rejestrach.
-pub struct Ctl(pub Box<Why>);
+pub struct Ctl(pub Box<Fault>);
+pub struct Fault {
+    pub why: Why,
+    // Dokleja ją maszyna wirtualna (vm.rs). Program z sowa build jej nie ma.
+    pub trace: Option<Box<Trace>>,
+}
 pub enum Why {
     // Wynik `try` w teście: błąd wołanej funkcji.
     Ret(V),
@@ -40,13 +45,69 @@ pub type R = Result<V, Ctl>;
 #[rustfmt::skip]
 #[allow(non_snake_case)]
 impl Ctl {
-    #[cold] #[inline(never)] pub fn Ret(v: V) -> Ctl { Ctl(Box::new(Why::Ret(v))) }
-    #[cold] #[inline(never)] pub fn Type(m: String) -> Ctl { Ctl(Box::new(Why::Type(m))) }
-    #[cold] #[inline(never)] pub fn Fail(m: String) -> Ctl { Ctl(Box::new(Why::Fail(m))) }
-    #[cold] #[inline(never)] pub fn Db(m: String) -> Ctl { Ctl(Box::new(Why::Db(m))) }
-    #[cold] #[inline(never)] pub fn Exit(n: i64) -> Ctl { Ctl(Box::new(Why::Exit(n))) }
+    #[cold] #[inline(never)] pub fn Ret(v: V) -> Ctl { Ctl::new(Why::Ret(v)) }
+    #[cold] #[inline(never)] pub fn Type(m: String) -> Ctl { Ctl::new(Why::Type(m)) }
+    #[cold] #[inline(never)] pub fn Fail(m: String) -> Ctl { Ctl::new(Why::Fail(m)) }
+    #[cold] #[inline(never)] pub fn Db(m: String) -> Ctl { Ctl::new(Why::Db(m)) }
+    #[cold] #[inline(never)] pub fn Exit(n: i64) -> Ctl { Ctl::new(Why::Exit(n)) }
+    #[inline] fn new(why: Why) -> Ctl { Ctl(Box::new(Fault { why, trace: None })) }
     // Wartość nie pasuje do typu: przy próbowaniu kolejnych typów to nie jest jeszcze błąd.
-    pub(crate) fn misfit(&self) -> bool { matches!(*self.0, Why::Type(_)) }
+    pub(crate) fn misfit(&self) -> bool { matches!(self.0.why, Why::Type(_)) }
+}
+
+// Miejsce w kodzie: funkcja, plik, linia i jej tekst.
+pub struct Spot {
+    pub func: &'static str,
+    pub file: &'static str,
+    pub line: usize,
+    pub code: &'static str,
+}
+
+// Droga błędu od miejsca, w którym powstał, do main. Jest częścią błędu, więc znika razem z nim, gdy
+// program błąd obsłuży.
+#[derive(Default)]
+pub struct Trace {
+    // Po jednym miejscu na funkcję i ile razy pod rząd wystąpiło, bo rekurencja wraca tą samą linią.
+    stops: Vec<(&'static Spot, usize)>,
+    // Ile wywołań wypadło ze środka, gdy głęboka rekurencja idzie przez kilka miejsc.
+    cut: usize,
+    // Ostatnie miejsce jest w funkcji, z której błąd jeszcze nie wyszedł.
+    open: bool,
+    // Parametry funkcji, w której błąd powstał.
+    args: Option<Vec<(&'static str, Option<V>)>>,
+}
+// Tyle miejsc zostaje z początku drogi i tyle z końca.
+const STOPS: usize = 8;
+
+impl Ctl {
+    // Miejsce w bieżącej funkcji. Błąd idzie od środka na zewnątrz, więc pierwsze jest najdokładniejsze.
+    #[cold]
+    #[inline(never)]
+    pub fn at(&mut self, spot: Option<&'static Spot>) {
+        let Some(spot) = spot else { return };
+        if matches!(self.0.why, Why::Ret(_) | Why::Exit(_)) {
+            return;
+        }
+        let t = self.0.trace.get_or_insert_default();
+        if !t.open {
+            t.open = true;
+            match t.stops.as_mut_slice() {
+                // Pierwsze miejsce to sam błąd, więc zostaje osobno.
+                [_, .., (s, n)] if std::ptr::eq(*s, spot) => *n += 1,
+                _ => t.stops.push((spot, 1)),
+            }
+            if t.stops.len() > 2 * STOPS {
+                t.cut += t.stops.remove(STOPS).1;
+            }
+        }
+    }
+    // Błąd wychodzi z funkcji.
+    pub fn leave(&mut self, args: impl FnOnce() -> Vec<(&'static str, Option<V>)>) {
+        if let Some(t) = &mut self.0.trace {
+            t.open = false;
+            t.args.get_or_insert_with(args);
+        }
+    }
 }
 
 fn terr<T>(msg: impl Into<String>) -> Result<T, Ctl> {
@@ -2805,6 +2866,65 @@ pub fn eq(a: &V, b: &V) -> bool {
         (V::Cap(x), V::Cap(y)) => Rc::ptr_eq(x, y),
         (V::Fn(x), V::Fn(y)) => Dc::ptr_eq(x, y),
         _ => false,
+    }
+}
+
+// Wartość parametru przy błędzie: jak show, ale krótko, bo lista może mieć miliony elementów. `end` to długość
+// `out`, po której zamiast reszty jest `…`.
+fn brief(out: &mut String, end: usize, x: &V) {
+    fn each<X>(out: &mut String, end: usize, xs: impl Iterator<Item = X>, one: impl Fn(&mut String, X)) {
+        for (i, x) in xs.enumerate() {
+            out.push_str(if i > 0 { ", " } else { "" });
+            if out.len() >= end {
+                out.push('…');
+                return;
+            }
+            one(out, x);
+        }
+    }
+    let left = end.saturating_sub(out.len()).max(20);
+    let quote = |s: &str| {
+        let n = (0..=left.min(s.len())).rev().find(|i| s.is_char_boundary(*i)).unwrap_or(0);
+        format!("{}{}", js_quote(&s[..n]), if n < s.len() { "…" } else { "" })
+    };
+    match x {
+        // Ostatni odczyt zabiera wartość ze zmiennej.
+        V::Unit => out.push_str("(wartość już zużyta)"),
+        V::Str(s) => out.push_str(&quote(s)),
+        V::Html(h) => {
+            out.push_str("html");
+            out.push_str(&quote(h));
+        }
+        V::Bytes(b) => {
+            let n = b.len().min(left / 2);
+            let _ = write!(out, "Bytes({}{})", hex(&b[..n]), if n < b.len() { "…" } else { "" });
+        }
+        V::List(xs) => {
+            out.push('[');
+            each(out, end, xs.iter(), |out, x| brief(out, end, x));
+            out.push(']');
+        }
+        V::Map(m) => {
+            out.push_str("Map(");
+            each(out, end, m.iter(), |out, (k, v)| {
+                brief(out, end, k);
+                out.push_str(": ");
+                brief(out, end, v);
+            });
+            out.push(')');
+        }
+        V::Rec(o) | V::Var(o) if !o.f.is_empty() => {
+            out.push_str(o.n);
+            out.push('(');
+            each(out, end, o.f.iter(), |out, (k, v)| {
+                out.push_str(k);
+                out.push_str(": ");
+                // Log serwera też tego nie pokazuje: w adresie po `?` bywają hasła i kody.
+                if o.n == "Request" && *k == "query" { out.push('…') } else { brief(out, end, v) }
+            });
+            out.push(')');
+        }
+        x => out.push_str(&show(x)),
     }
 }
 
@@ -6524,7 +6644,7 @@ impl DbCalls for DbShared {
                     }
                     // Po niektórych błędach SQLite sam cofa całość. Wtedy o błędzie musi wiedzieć zewnętrzna
                     // transakcja, bo jej wcześniejszych zmian też już nie ma.
-                    Err(e) if matches!(*e.0, Why::Db(_)) && (outer || !self.idle()) => Ok(vsing("DbError")),
+                    Err(e) if matches!(e.0.why, Why::Db(_)) && (outer || !self.idle()) => Ok(vsing("DbError")),
                     Err(e) => Err(e),
                 }
             }
@@ -7790,9 +7910,8 @@ impl Srv<'_> {
             _ if GROUP.get() == Group::Open => return false,
             e => {
                 if let Ok(Err(e)) = e {
-                    let m = explain(&e);
                     out_flush();
-                    eprintln!("[sowa] {}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
+                    eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(&e));
                 }
                 self.out.truncate(had);
                 self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
@@ -8897,7 +9016,7 @@ pub fn hit(t: &T, v: V) -> R {
 }
 
 pub(crate) fn explain(e: &Ctl) -> String {
-    match &*e.0 {
+    match &e.0.why {
         Why::Fail(m) => m.clone(),
         Why::Ret(v) => format!("try: wynik to błąd {}", show(v)),
         Why::Type(m) => format!("błąd programu: {}", m),
@@ -8906,9 +9025,51 @@ pub(crate) fn explain(e: &Ctl) -> String {
     }
 }
 
+// Błąd, który kończy program albo żądanie. Z `sowa run` ma miejsce, dane i drogę do main, w układzie takim
+// jak niezdany test.
+pub(crate) fn report(e: &Ctl) -> String {
+    let m = explain(e);
+    let Some(t) = &e.0.trace else { return if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) } };
+    let at = t.stops[0].0;
+    let place = format!("{}:{}: ", at.file, at.line);
+    let mut m = m.as_str();
+    // Miejsce jest już na początku.
+    for p in ["błąd programu: ", "błąd: ", &place] {
+        m = m.strip_prefix(p).unwrap_or(m);
+    }
+    let mut out = format!("BŁĄD {}{}", place, m.replace('\n', "\n    "));
+    if !at.code.is_empty() {
+        let _ = write!(out, "\n    {}", at.code);
+    }
+    let _ = write!(out, "\n    {}", at.func);
+    if let Some(args) = &t.args {
+        out.push('(');
+        for (i, (name, x)) in args.iter().enumerate() {
+            let _ = write!(out, "{}{}", if i > 0 { ", " } else { "" }, name);
+            // Uprawnienie nie jest daną, więc ma tylko nazwę.
+            if let Some(x) = x {
+                out.push_str(" = ");
+                let end = out.len() + 300;
+                brief(&mut out, end, x);
+            }
+        }
+        out.push(')');
+    }
+    for (i, (s, n)) in t.stops.iter().enumerate().skip(1) {
+        if i == STOPS && t.cut > 0 {
+            let _ = write!(out, "\n    … (pominięte wywołania: {})", t.cut);
+        }
+        let _ = write!(out, "\n    z {}, {}:{}", s.func, s.file, s.line);
+        if *n > 1 {
+            let _ = write!(out, " ({} razy)", n);
+        }
+    }
+    out
+}
+
 // Liczby poza zakresem przerywają program, ale proof o nich nie mówi.
 pub(crate) fn too_big(e: &Ctl) -> bool {
-    matches!(&*e.0, Why::Type(m) if m.contains("poza zakresem"))
+    matches!(&e.0.why, Why::Type(m) if m.contains("poza zakresem"))
 }
 
 // Stała programu, liczona przy pierwszym użyciu. Kod Sowy działa tylko w wątku z on_stack, więc nie
@@ -8966,8 +9127,7 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     let r = main(&Res::new(&Rc::new(spec)));
     out_flush();
     if let Err(e) = r {
-        let m = explain(&e);
-        eprintln!("{}", if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) });
+        eprintln!("{}", report(&e));
         std::process::exit(1);
     }
 }
@@ -9002,9 +9162,9 @@ pub fn b_run_main(args: V, input: V) -> R {
     let run = RUN.take().unwrap();
     let code = match r {
         Ok(_) => 0,
-        Err(Ctl(w)) => match *w {
+        Err(e) => match e.0.why {
             Why::Exit(n) => n,
-            w => return Err(Ctl(Box::new(w))),
+            _ => return Err(e),
         },
     };
     let Ok(output) = std::str::from_utf8(&run.output) else {

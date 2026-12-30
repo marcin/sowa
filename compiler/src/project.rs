@@ -167,7 +167,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
                     let parsed = if dir == &tests_dir { parse_tests(&src, &r, &module) } else { parse_file(&src, &r, &module, dir == &impl_dir) };
                     match parsed {
                         Ok(f) if dir == &tests_dir => tests.push(f),
-                        Ok(f) => files.push(f),
+                        Ok(f) => files.push(SourceFile { text: src, ..f }),
                         Err(d) => diags.push(d),
                     }
                 }
