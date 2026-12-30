@@ -1,0 +1,8 @@
+desc Serwer strony z podglądem Markdowna. Podaje tylko pliki z impl/public.
+
+type Request
+  path: String
+
+type Response = NotFound(body: String)
+
+fn main(web: Server)
