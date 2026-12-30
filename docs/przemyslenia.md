@@ -254,7 +254,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - krótsze sprawdzanie zakresu `Int` (przesunięcie bitów zamiast dwóch porównań): rekurencja o 4% mniej instrukcji, ale pętle na liczbach o 15% więcej,
   - `Map` dla identyfikatorów nagłówków w bmd: tylko 4,5% mniej instrukcji, a program przestaje działać z `--bun`,
   - w bmd zdarzenia całego dokumentu w jednym rekordzie stanu: `sowa run` i `--bun` kopiowały wtedy całą listę przy każdej linii,
-  - biblioteka standardowa Rusta w małych programach na macOS: dodaje ok. 300 KB i osobny wątek na duży stos. Zastępuje ją [ministd.rs](../compiler/src/ministd.rs), 480 linii. Na Linuksie i w programach z `Server` albo `Files` zostaje zwykła,
+  - biblioteka standardowa Rusta w małych programach na macOS: dodaje ok. 300 KB i osobny wątek na duży stos. Zastępuje ją [ministd.rs](../compiler/src/ministd.rs), 480 linii. Na Linuksie i w programach z `Server`, `Files` albo `ExecutableFiles` zostaje zwykła,
   - szukanie znaku po 16 bajtów także na x86: nie było na czym tego zmierzyć, więc działa tam pętla po jednym bajcie.
 - **Własny kompilator bez rustc (2026-12-30).** Z `--native` `sowa run` i `sowa build` same tworzą kod maszynowy ([kompilacja.md](kompilacja.md#własny-kompilator---native)). Wcześniej było to odrzucone jako za drogie: osobny generator dla każdego procesora i dziesiątki tysięcy linii, jak w Kovie. Zmieniły to trzy rzeczy. Runtime zostaje jeden i gotowy, więc generator tłumaczy tylko sam program. Linker nie jest potrzebny, bo kod dokłada się do gotowego programu z runtime. Wystarczyły proste etapy, z których każdy przechodzi funkcję raz. Całość ma ok. 10 tys. linii i zdejmuje z Sowy dwa ograniczenia: czekanie na rustc przy `sowa build` i 10 razy wolniejszy program w `sowa run`. Na razie jest tylko macOS z procesorem ARM. Własny kompilator jest opcjonalny, bo jest nowy: bez `--native` wszystko działa jak dotąd.
 
@@ -320,6 +320,19 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - domyślny `dir = "."`: człowiek ma widzieć w `sowa.toml`, do czego program ma dostęp.
 
   Znane ograniczenia: zapis przerwany w połowie zostawia część pliku, granica `dir` nie chroni przed innym programem, który w tej samej chwili podmienia dowiązanie, a na macOS `A.txt` i `a.txt` to zwykle ten sam plik (w `memory` i na Linuksie dwa różne). Nazwę pliku spoza UTF-8, możliwą na Linuksie, `list` pokazuje ze znakiem `�`, więc takiego pliku nie da się otworzyć.
+- **`ExecutableFiles`: zapis programów jako osobne uprawnienie (2026-12-30).** Program, który tworzy inne programy, ma to mieć w sygnaturze, tak jak dostęp do terminala: `fn build(code: Bytes, output: ExecutableFiles)`. Jest jedna metoda, `write`. Plik powstaje obok pod nazwą tymczasową i dopiero gotowy zastępuje stary. Przy zapisie w miejscu macOS zabijał nowy program, gdy stary jeszcze działał (3 próby na 3), a z `rename` ani razu. Odrzucone:
+  - metoda w `Files`, np. `files.write_executable(…)`: z sygnatury z `files: Files` nie byłoby widać, że funkcja tworzy programy,
+  - pole `executable = true` w zasobie `Files`: widać je tylko w `sowa.toml`, a w sygnaturze nadal jest `Files`,
+  - prawo do uruchomienia dla każdego pliku: każdy program, który zapisuje raport, mógłby też zapisać program,
+  - nazwa `Programs`: sugeruje uruchamianie programów, a to uprawnienie tylko zapisuje pliki, które można uruchomić,
+  - nazwa `Executables`: skrót, który trzeba znać,
+  - nazwa `Binaries`: myli się z dowolnymi bajtami,
+  - nazwa `Installer`: niczego nie instaluje.
+
+  Znane ograniczenie: `Files` nie zmienia praw istniejącego pliku, więc z tym samym katalogiem może podmienić treść programu, który już tam jest.
+- **`static` w `Files` (2026-12-30).** Program z szablonami ma działać jako jeden plik. Pole, reguły i komunikaty są te same co w `Server`, więc nie ma nowego pojęcia. Odrzucone:
+  - `dir` i `static` razem, czyli pliki z dysku przykrywające wbudowane: z kodu nie byłoby widać, skąd jest treść,
+  - katalog poza `impl/`: agent zmienia szablony razem z kodem, więc zatwierdzanie ich zatrzymywałoby każdą zmianę.
 - **Bez wpisów domyślnych w `sowa.toml` (2026-12-27).** `src`, `impl` i `docs` to domyślne katalogi, a `Terminal`, `Clock` i `Random` bez ustawień bierze się z parametrów `main` w `src/`. Wpis `terminal = { type = "Terminal" }` powtarzał tylko sygnaturę, którą człowiek i tak zatwierdza. `sowa review` dalej pokazuje nowy parametr `main` jako uprawnienie. Koszt: `sowa.toml` nie jest już pełną listą zasobów, pełna jest sygnatura `main`. Odrzucone:
   - krótszy wpis `terminal = {}`: nadal powtarza nazwę z `main`,
   - pominięcie samego `type` przy bazie albo serwerze: wpis z adresem ma być zrozumiały bez zaglądania do `main`,
@@ -744,7 +757,7 @@ Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktu
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?

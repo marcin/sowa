@@ -14,7 +14,7 @@ fn uses(project: &Project, ty: &str) -> bool {
 
 pub fn kind(project: &Project) -> Kind {
     // Pełny szablon ma `std` z wątkami i siecią; reszcie programów wystarcza mały.
-    if ["Server", "Files"].iter().any(|t| uses(project, t)) { Kind::Full } else { Kind::Mini }
+    if ["Server", "Files", "ExecutableFiles"].iter().any(|t| uses(project, t)) { Kind::Full } else { Kind::Mini }
 }
 
 // Wpisuje w kod adresy, pod którymi będzie leżał w pliku.
