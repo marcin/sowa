@@ -138,14 +138,15 @@ fn max_safe() -> Int
 fn public_files(dir: String, files: Files) -> List<PublicFile> | FileError
   return sort_by(try files_in(dir + "/", "", files), f => f.name)
 
-// dir i url to ten sam katalog na dysku i w adresie, z ukośnikiem na końcu.
+// dir i url to ten sam katalog na dysku i w adresie, z ukośnikiem na końcu. Dowiązanie do katalogu
+// stoi na liście bez ukośnika, ale daje się wypisać, i po tym widać, że to nie plik.
 fn files_in(dir: String, url: String, files: Files) -> List<PublicFile> | FileError
   listed = try files.list(dir)
   var found = []
   for name in listed.filter(n => not starts_with(n, "."))
     if matches(name, ".*/")
       found = found + try files_in(dir + name, url + name, files)
-    else
+    else if files.list(dir + name) is FileError
       found = found + [PublicFile(name: url + name, path: dir + name)]
   return found
 
@@ -199,7 +200,7 @@ fn copied_item(out: String, i: String, old: Expr, list: Bool, item: Expr, end: E
     _ => return NoCopyLoop
 
 fn own_fn(env: names.Env, name: String) -> Bool
-  return get(env.fns, name) is names.FnEntry
+  return has_key(env.fns, name)
 
 // Liczba, która w pętli się nie zmienia: bez zmiennych z changing i bez wywołań innych niż len(zmienna).
 fn steady(e: Expr, changing: List<String>, env: names.Env) -> Bool

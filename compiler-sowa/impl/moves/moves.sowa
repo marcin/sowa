@@ -449,7 +449,7 @@ fn add_list(items: List<Placed>, around: Around, found: List<Read>) -> List<Read
 
 // Zwykła funkcja. Funkcja o nazwie z wielkiej litery buduje rekord.
 fn add_call(call: Call, place: Place, around: Around, found: List<Read>) -> List<Read>
-  record = place.returned && starts_upper(call.name)
+  record = place.returned && syntax.starts_upper(call.name)
   var items = []
   var i = 0
   for a in call.args
@@ -457,10 +457,6 @@ fn add_call(call: Call, place: Place, around: Around, found: List<Read>) -> List
     items = items + [Placed(value: a.value, place: (anywhere() with goal: goal))]
     i = i + 1
   return add_items(items, call_order(call.name, call.args.map(a => a.value)), around, found)
-
-fn starts_upper(name: String) -> Bool
-  first = at(chars(name), 0)
-  return lower(first) != first && upper(first) == first
 
 fn arg_goal(e: Expr, arg: LentArg, record: Bool) -> Goal
   if is_var(e)

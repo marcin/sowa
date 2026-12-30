@@ -73,4 +73,6 @@ fn max_safe() -> Int
   example max_safe() == 9007199254740991
 
 fn public_files(dir: String, files: Files) -> List<PublicFile> | FileError
-  desc Pliki z katalogu strony i jego podkatalogów, według nazw, bez plików ukrytych.
+  desc
+    Pliki z katalogu strony i jego podkatalogów, według nazw, bez plików ukrytych i dowiązań do katalogów.
+    Dowiązania do plików tu są, choć runtime.rs je pomija, bo `files.list` nie odróżnia ich od plików.
