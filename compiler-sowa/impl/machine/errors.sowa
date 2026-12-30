@@ -2,7 +2,7 @@ fn add_cold(frame: Frame, out: Out) -> Out
   var next = out
   for c in out.cold
     start = len(next.words)
-    next = next with patches: put(next.patches, c.from, start)
+    next = next with patches: next.patches + [Skip(at: c.from, to: start)]
     match c.what
       ErrorCold e => next = add_error(frame, next, e.why, e.clean)
       CleanCold e => next = add_cleaning(frame, next, e.clean)

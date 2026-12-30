@@ -21,7 +21,8 @@ type ThunkStart
   at: Int
 
 type Code
-  desc Rozkazy całego programu. starts to numer pierwszego rozkazu każdej funkcji.
+  desc
+    Rozkazy całego programu. refs są w kolejności rozkazów, a starts to numer pierwszego rozkazu każdej funkcji.
 
   words: List<Int>
   refs: List<Reference>

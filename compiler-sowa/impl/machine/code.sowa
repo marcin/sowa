@@ -69,8 +69,13 @@ fn thunk_pair(op: Int, r: Int, place: Int) -> Int
 
 // ---------- adresy ----------
 
+// Liczba do dodania do rozkazu o numerze at.
+type Patch
+  at: Int
+  value: Int
+
 fn link(code: Code, bases: Bases) -> List<Int> | LinkError
-  var patches = empty_map()
+  var patches = []
   for r in code.refs
     to = try address(code, bases, r.symbol)
     from = bases.code + 4 * r.at
@@ -80,16 +85,22 @@ fn link(code: Code, bases: Bases) -> List<Int> | LinkError
       if pages < -1048576 || pages >= 1048576
         return LinkError(message: "dane programu za daleko od kodu")
       p = low_part(pages, 2097152)
-      patches = put(patches, r.at, p % 4 * 536870912 + p / 4 * 32)
-      patches = put(patches, r.at + 1, to % 4096 * 1024)
+      patches = patches + [Patch(at: r.at, value: p % 4 * 536870912 + p / 4 * 32)]
+      patches = patches + [Patch(at: r.at + 1, value: to % 4096 * 1024)]
     else
       words = (to - from) / 4
       if words < -33554432 || words >= 33554432
         return LinkError(message: "program większy niż 128 MB")
-      patches = put(patches, r.at, low_part(words, 67108864))
+      patches = patches + [Patch(at: r.at, value: low_part(words, 67108864))]
   var out = []
+  // Następna liczba do dodania.
+  var k = 0
   for w in code.words
-    out = out + [w + (get(patches, len(out)) as Int or 0)]
+    if k < len(patches) && at(patches, k).at == len(out)
+      out = out + [w + at(patches, k).value]
+      k = k + 1
+    else
+      out = out + [w]
   return out
 
 // Testy link: rozkaz spod adresu 4096 odnosi się do funkcji runtime pod adresem helper.
