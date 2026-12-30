@@ -478,7 +478,7 @@ fn picture(x: Int) -> List<Int>
 | `set_title(text)` | zmienia tytuł okna, na początku `Sowa` |
 
 - **Kolor to liczba:** `czerwony * 65536 + zielony * 256 + niebieski`, każda składowa od 0 do 255. Wysokość obrazu wynika z długości listy. Niepełny wiersz i kolor spoza zakresu to błąd programu.
-- **Okno otwiera pierwszy `show`.** Wcześniej `is_open` też daje prawdę, więc wystarcza jedna pętla. Mały obraz jest powiększany całkowitą liczbę razy, bez rozmywania.
+- **Okno otwiera pierwszy `show`.** Wcześniej `is_open` też daje prawdę, więc wystarcza jedna pętla. Bez ekranu, np. na serwerze, dopiero to pierwsze `show` jest błędem, więc program, który okna nie otwiera, działa wszędzie. Mały obraz jest powiększany całkowitą liczbę razy, bez rozmywania.
 - **`show` trzyma stałe tempo: najwyżej 60 obrazów na sekundę.** Czeka tyle, ile trzeba, więc program nie potrzebuje zegara, żeby gra szła równo. Gdy obliczenia trwają dłużej, obrazów jest mniej, a zaległych nikt nie nadrabia.
 - **Klawisze zbiera `show`.** Pętla bez `show` nie zobaczy nowych klawiszy ani zamknięcia okna.
 - **Nazwy klawiszy:** `left`, `right`, `up`, `down`, `space`, `enter`, `escape`, `tab`, `backspace`, `shift`, `control`, `option`, a pozostałe nazywają się jak ich znak, małą literą: `a`, `7`.

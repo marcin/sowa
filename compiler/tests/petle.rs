@@ -178,3 +178,197 @@ fn duzy_plik_na_granicach_kawalkow() {
         }
     }
 }
+
+// Pętla z krokami sprawdzonymi raz przed pętlą (codegen_rs/steps.rs) daje te same wyniki i ten sam błąd
+// w tym samym obrocie co pętla ze sprawdzaniem w każdym kroku.
+const STEPS: &str = r#"
+fn marked(before: List<Int>, start: Int, step: Int, end: Int) -> List<Int>
+  var out = before
+  var v = start
+  var i = 0
+  while i < end
+    out = replace_at(out, i, v)
+    v = v + step
+    i = i + 2
+  return out
+
+fn masked(texels: Bytes, before: List<Int>, start: Int, step: Int) -> List<Int>
+  var out = before
+  var v = start
+  var i = 0
+  while i < len(before) && i < 6
+    out = replace_at(out, i, at(texels, 1 + bit_and(shift_right(v, 1), 2) + bit_and(v, 1)))
+    v = v + step
+    i = i + 1
+  return out
+
+fn capped(before: List<Int>, start: Int, step: Int, end: Int) -> List<Int>
+  var out = before
+  var v = start
+  var i = 0
+  while i < end
+    out = replace_at(out, i, v)
+    v = v + step
+    if v > 5
+      v = v - 5
+    i = i + 1
+  return out
+
+fn counted(from: Int, end: Int) -> Int
+  var i = from
+  var turns = 0
+  while i < end && turns < 10
+    i = i + 1
+    turns = turns + 1
+  return i
+
+fn main(terminal: Terminal)
+  zeros = [0, 0, 0, 0, 0, 0, 0]
+  big = 9007199254740000
+  terminal.write(to_string(marked(zeros, 5, -3, 7)) + "\n")
+  terminal.write(to_string(marked(zeros, 5, 3, -7)) + "\n")
+  terminal.write(to_string(marked(zeros, big, 300, 6)) + "\n")
+  terminal.write(to_string(marked(zeros, -big, -300, 6)) + "\n")
+  terminal.write(to_string(masked(bytes([9, 8, 7, 6, 5]), zeros, 3, 3)) + "\n")
+  terminal.write(to_string(masked(bytes([9, 8, 7, 6, 5]), [], -3, 3)) + "\n")
+  terminal.write(to_string(capped(zeros, 1, 4, 7)) + "\n")
+  terminal.write(to_string(counted(9007199254740989, 9007199254740991)) + "\n")
+LAST
+"#;
+
+#[test]
+fn kroki_sprawdzone_raz_przed_petla() {
+    let last = [
+        "",
+        "marked(zeros, big, 300, 7)",       // za duża suma w ostatnim obrocie
+        "marked(zeros, -big, -400, 7)",     // to samo w dół
+        "marked(zeros, 0, 1, 9)",           // zły numer, zanim skończy się pętla
+        "masked(bytes([1, 2, 3, 4, 5]), zeros, -3, 3)", // ujemna liczba w shift_right
+        "masked(bytes([1, 2, 3, 4, 5]), zeros, 3, -2)", // ujemna dopiero w trzecim obrocie
+        "masked(bytes([1, 2]), zeros, 3, 1)", // numer spoza bajtów, suma trzech liczb
+        "capped(zeros, big, big, 7)",
+    ];
+    std::thread::scope(|s| {
+        for (i, call) in last.iter().enumerate() {
+            s.spawn(move || {
+                let line = if call.is_empty() { String::new() } else { format!("  terminal.write(to_string({call}) + \"\\n\")") };
+                let code = one(&format!("kroki{i}"), &STEPS.replace("LAST", &line));
+                for part in ["steps_ok(", "step_on(", "not_neg(", "byte_add3("] {
+                    assert!(code.contains(part), "w kodzie programu brakuje {part}");
+                }
+            });
+        }
+    });
+}
+
+// Kawałek listy przepisany albo wypełniony przed pętlą jednym ruchem.
+const RUNS: &str = r#"
+fn copied(before: Bytes, start: Int, end: Int, source: Bytes, from: Int) -> Bytes
+  var out = before
+  var i = start
+  var j = from
+  while i < end
+    out = replace_at(out, i, at(source, j))
+    i = i + 1
+    j = j + 1
+  return out
+
+// Kroki w odwrotnej kolejności i liczniki potrzebne po pętli.
+fn moved(before: List<Int>, start: Int, end: Int, source: List<Int>, from: Int) -> List<Int>
+  var out = before
+  var i = start
+  var j = from
+  while i < end
+    out = replace_at(out, i, at(source, j))
+    j = j + 1
+    i = i + 1
+  return out + [i, j]
+
+fn same_place(before: List<Int>, start: Int, source: List<Int>) -> List<Int>
+  var out = before
+  var i = start
+  while i < len(out)
+    out = replace_at(out, i, at(source, i))
+    i = i + 1
+  return out + [i]
+
+fn painted(before: Bytes, start: Int, end: Int, value: Int) -> Bytes
+  var out = before
+  var i = start
+  while i < end
+    out = replace_at(out, i, value)
+    i = i + 1
+  return out
+
+// Pętla w pętli: lista jest już wycinkiem pętli zewnętrznej.
+fn squares(before: List<Int>, width: Int) -> List<Int>
+  var out = before
+  var y = 0
+  while y < 3 && at(out, 1) < 100
+    out = replace_at(out, 0, y)
+    var x = y * width + 1
+    end = y * width + width
+    while x < end
+      out = replace_at(out, x, y)
+      x = x + 1
+    y = y + 1
+  return out
+
+fn text(b: Bytes) -> String
+  var out = ""
+  var i = 0
+  while i < len(b)
+    out = out + to_string(at(b, i)) + " "
+    i = i + 1
+  return out + "\n"
+
+fn main(terminal: Terminal)
+  zeros = bytes([0, 0, 0, 0, 0, 0])
+  numbers = [1, 2, 3, 4, 5, 6]
+  letters = bytes([9, 8, 7, 6, 5])
+  terminal.write(text(copied(zeros, 1, 5, letters, 0)))
+  terminal.write(text(copied(letters, 0, 4, letters, 1)))
+  terminal.write(text(copied(zeros, 5, 5, letters, 99)))
+  terminal.write(text(copied(zeros, 7, 2, letters, -4)))
+  terminal.write(to_string(moved(numbers, 2, 6, numbers, 0)) + "\n")
+  terminal.write(to_string(moved(numbers, 9, 6, numbers, 7)) + "\n")
+  terminal.write(to_string(same_place([0, 0, 0], 1, numbers)) + "\n")
+  terminal.write(text(painted(zeros, 2, 6, 255)))
+  terminal.write(text(painted(zeros, 6, 2, 256)))
+  terminal.write(to_string(squares(numbers + numbers, 4)) + "\n")
+  terminal.write(to_string(numbers) + text(zeros) + text(letters + letters))
+LAST
+"#;
+
+#[test]
+fn kawalek_listy_jednym_kopiowaniem() {
+    let last = [
+        "",
+        "len(copied(zeros, 1, 7, letters, 0))",  // za daleko w obu, najpierw kończy się źródło
+        "len(copied(zeros, 3, 7, letters, 0))",  // za daleko w liście
+        "len(copied(zeros, 0, 3, letters, 3))",  // za daleko w źródle
+        "len(copied(zeros, -1, 3, letters, 0))", // ujemny numer w liście
+        "len(copied(zeros, 0, 3, letters, -1))", // ujemny numer w źródle
+        "len(copied(zeros, 0, 9007199254740991, letters, 0))",
+        "len(copied(zeros, 0, 3, letters, 9007199254740991))",
+        "len(copied(zeros, -9007199254740991, 9007199254740991, letters, 0))",
+        "moved(numbers, 4, 7, numbers, 0)",
+        "same_place([0, 0, 0, 0], 1, [1, 2])",
+        "len(painted(zeros, 2, 4, 256))",
+        "len(painted(zeros, 2, 4, -1))",
+        "len(painted(zeros, 2, 7, 1))",
+        "len(painted(zeros, 6, 7, 256))", // zły numer i zła liczba naraz
+        "squares(numbers, 4)",
+    ];
+    std::thread::scope(|s| {
+        for (i, call) in last.iter().enumerate() {
+            s.spawn(move || {
+                let line = if call.is_empty() { String::new() } else { format!("  terminal.write(to_string({call}) + \"\\n\")") };
+                let code = one(&format!("kawalek{i}"), &RUNS.replace("LAST", &line));
+                for part in ["run_copy(", "run_fill(", "run_fill_bytes("] {
+                    assert!(code.contains(part), "w kodzie programu brakuje {part}");
+                }
+            });
+        }
+    });
+}

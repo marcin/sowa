@@ -342,7 +342,20 @@ unsafe impl GlobalAlloc for Small {
         let (old, new) = (is_small(l.size(), l.align()), is_small(size, l.align()));
         if !old && !new {
             let (was, now) = (full(l), full(Layout::from_size_align_unchecked(size, l.align())));
-            return if was.size() == now.size() { x } else { System.realloc(x, was, now.size()) };
+            if was.size() == now.size() {
+                return x;
+            }
+            // Rosnąca lista bierze większy blok z zapasu, a mniejszy tam oddaje. Inaczej w każdym obrocie pętli
+            // programu prosiłaby system o nowy, a zapas tylko by rósł.
+            if let (true, Some(from), Some(to)) = (pooled(), big_list(l.size(), l.align()), big_list(size, l.align())) {
+                let y = (*pools()).big_take(to);
+                if !y.is_null() {
+                    std::ptr::copy_nonoverlapping(x, y, l.size().min(size));
+                    (*pools()).big_give(x, from);
+                    return y;
+                }
+            }
+            return System.realloc(x, was, now.size());
         }
         if old && new && l.size().div_ceil(SMALL_STEP) == size.div_ceil(SMALL_STEP) {
             return x;
@@ -7463,9 +7476,14 @@ mod mac {
         last: f64,
     }
     // Stan czyta i zmienia tylko główny wątek.
-    struct Mac(&'static Api, RefCell<State>);
+    struct Mac(RefCell<State>);
 
     pub fn open() -> Result<Box<dyn WindowApi>, Ctl> {
+        Ok(Box::new(Mac(RefCell::new(State { title: "Sowa".into(), ..State::default() }))))
+    }
+    // AppKit ładuje się kilka milisekund i zajmuje pamięć, więc dopiero przy pierwszym obrazie: program,
+    // który tym razem okna nie otwiera, nie płaci za nie i działa też bez ekranu.
+    fn first() -> Result<&'static Api, Ctl> {
         let Some(a) = api() else { return terr("Window: nie ma biblioteki AppKit") };
         // SAFETY: funkcje systemu; słownik sesji oddajemy.
         unsafe {
@@ -7475,7 +7493,7 @@ mod mac {
             }
             (a.release)(session);
         }
-        Ok(Box::new(Mac(a, RefCell::new(State { title: "Sowa".into(), ..State::default() }))))
+        Ok(a)
     }
 
     fn now() -> f64 {
@@ -7502,13 +7520,17 @@ mod mac {
 
     impl Mac {
         fn run<X>(&self, f: impl Fn(&Api, &mut State) -> X) -> Result<X, Ctl> {
+            let a = match api() {
+                Some(a) if self.0.borrow().window != 0 => a,
+                _ => first()?,
+            };
             let mut out = None;
             let ok = main_thread::do_main(&mut || {
                 // SAFETY: pula żyje tylko na czas f.
                 unsafe {
-                    let pool = (self.0.push)();
-                    out = Some(f(self.0, &mut self.1.borrow_mut()));
-                    (self.0.pop)(pool);
+                    let pool = (a.push)();
+                    out = Some(f(a, &mut self.0.borrow_mut()));
+                    (a.pop)(pool);
                 }
             });
             match out {
@@ -7673,22 +7695,25 @@ mod mac {
             })
         }
         fn set_title(&self, title: &str) -> Result<(), Ctl> {
-            self.run(|a, s| unsafe {
-                if s.title != title {
-                    s.title = title.to_string();
-                    if s.window != 0 {
-                        msg!(a, s.window as Id, "setTitle:", Id = text(a, title) => ());
-                    }
-                }
-            })
+            let mut s = self.0.borrow_mut();
+            if s.title == title {
+                return Ok(());
+            }
+            s.title = title.to_string();
+            let window = s.window;
+            drop(s);
+            if window == 0 {
+                return Ok(());
+            }
+            self.run(|a, _| unsafe { msg!(a, window as Id, "setTitle:", Id = text(a, title) => ()) })
         }
         // Klawisze zbiera show, więc te dwie metody niczego nie pytają systemu.
         fn pressed(&self) -> Vec<String> {
-            std::mem::take(&mut self.1.borrow_mut().pressed)
+            std::mem::take(&mut self.0.borrow_mut().pressed)
         }
         fn held(&self) -> Vec<String> {
             let mut out: Vec<String> = vec![];
-            for (_, k) in &self.1.borrow().held {
+            for (_, k) in &self.0.borrow().held {
                 if !out.contains(k) {
                     out.push(k.clone());
                 }
@@ -10396,7 +10421,12 @@ pub fn lcat<T: Clone>(mut a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
     if a.is_empty() {
         return b;
     }
-    // Najpierw `a`: przy `xs + xs` dopiero po jego skopiowaniu `b` ma jednego właściciela.
+    // `xs + xs`: gdy nikt inny tej listy nie trzyma, rośnie w miejscu, bez drugiej kopii obok.
+    if Rc::ptr_eq(&a, &b) {
+        drop(b);
+        Rc::make_mut(&mut a).extend_from_within(..);
+        return a;
+    }
     let to = Rc::make_mut(&mut a);
     match Rc::try_unwrap(b) {
         Ok(v) => to.extend(v),
@@ -10551,6 +10581,31 @@ pub fn bset_in(a: &mut [u8], i: i64, x: i64) -> Result<(), Ctl> {
     let Ok(x) = u8::try_from(x) else { return Err(set_byte(x)) };
     a[i as usize] = x;
     Ok(())
+}
+// Podmiana elementów od i do end jednym kopiowaniem z xs od j (patrz runs.rs). Oddaje, ile ich było:
+// wszystkie albo 0, gdy któryś numer jest poza listą.
+#[inline]
+pub fn run_copy<T: Copy>(a: &mut [T], i: i64, end: i64, xs: &[T], j: i64) -> i64 {
+    let n = end.wrapping_sub(i);
+    let to = a.get_mut(index(i)..index(end));
+    let from = xs.get(index(j)..index(j.wrapping_add(n)));
+    let (Some(to), Some(from), true) = (to, from, n > 0 && i >= 0 && j >= 0) else { return 0 };
+    to.copy_from_slice(from);
+    n
+}
+#[inline]
+pub fn run_fill<T: Copy>(a: &mut [T], i: i64, end: i64, x: T) -> i64 {
+    match a.get_mut(index(i)..index(end)) {
+        Some(to) if i >= 0 => {
+            to.fill(x);
+            end - i
+        }
+        _ => 0,
+    }
+}
+#[inline]
+pub fn run_fill_bytes(a: &mut [u8], i: i64, end: i64, x: i64) -> i64 {
+    u8::try_from(x).map_or(0, |x| run_fill(a, i, end, x))
 }
 #[inline]
 pub fn sset(a: Strs, i: i64, x: Str) -> Result<Strs, Ctl> {

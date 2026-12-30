@@ -34,11 +34,17 @@ fn bounds<'e>(e: &'e Expr, out: &mut Vec<(&'e str, &'e Expr)>) {
 }
 
 impl Gen<'_> {
-    // Liczba całkowita, która w pętli się nie zmienia: literał albo zmienna.
+    // Liczba całkowita, która w pętli się nie zmienia: literał, zmienna albo długość listy.
     fn fixed(&mut self, e: &Expr, sets: &[(&str, &Expr, bool)], cx: &mut Cx) -> Option<String> {
         match &e.kind {
             ExprKind::Int(_) => {}
             ExprKind::Ident(n) if sets.iter().all(|s| s.0 != n) && matches!(cx.get(n), Some((Rt::Int, _))) => {}
+            ExprKind::Call { name, args } if name == "len" && args.len() == 1 && !self.env.fns.contains_key("len") => {
+                let n = ident(&args[0].value)?;
+                if sets.iter().any(|s| s.0 == n) || !matches!(cx.get(n), Some((Rt::Bytes | Rt::List(_), _))) {
+                    return None;
+                }
+            }
             _ => return None,
         }
         Some(self.ex(e, cx).0)

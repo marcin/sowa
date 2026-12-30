@@ -27,6 +27,7 @@ use std::fmt::Write;
 use std::hash::{Hash, Hasher};
 
 mod par;
+mod runs;
 mod steps;
 mod unions;
 mod views;
@@ -1835,6 +1836,9 @@ impl<'a> Gen<'a> {
                     return;
                 }
                 if let Some(code) = self.seek_loop(cond, body, cx) {
+                    writeln!(out, "{}{}", pad, code).unwrap();
+                }
+                if let Some(code) = self.run_loop(cond, body, cx) {
                     writeln!(out, "{}{}", pad, code).unwrap();
                 }
                 let split = self.par_loop(s, cx, out, ind);
