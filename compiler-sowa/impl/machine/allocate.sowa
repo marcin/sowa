@@ -98,8 +98,9 @@ fn settle(scan: Scan, entry: Active, crosses: Bool, wanted: List<Int>) -> Scan
   if victim.cost >= entry.cost
     return take_slot(scan, entry)
   // Wartość wyrzucona do ramki leży tam przez całe swoje życie, więc miejsce musi być nowe.
-  var next = scan with regs: drop_key(scan.regs, victim.reg), places: put(scan.places, victim.reg, scan.slots)
-  next = next with active: scan.active.filter(x => x.reg != victim.reg), slots: scan.slots + 1
+  active = scan.active.filter(x => x.reg != victim.reg)
+  places = put(scan.places, victim.reg, scan.slots)
+  next = scan with active: active, places: places, regs: drop_key(scan.regs, victim.reg), slots: scan.slots + 1
   return take_reg(next, entry with p: victim.p)
 
 fn take_reg(scan: Scan, entry: Active) -> Scan

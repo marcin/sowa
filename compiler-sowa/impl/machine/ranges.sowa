@@ -12,9 +12,11 @@ type Crossing
   start: Int
   finish: Int
 
-// Przejście do bloku z bloku from. next to numer następnego przejścia do tego samego bloku, a -1 oznacza koniec.
+// Przejście do bloku z bloku from, którego instrukcje kończą się przed miejscem finish. next to numer następnego
+// przejścia do tego samego bloku, a -1 oznacza koniec.
 type Edge
   from: Int
+  finish: Int
   next: Int
 
 fn live_ranges(f: Func) -> List<Range>
@@ -123,17 +125,16 @@ fn crossings(f: Func, early_reads: List<Place>, writes: List<Place>) -> List<Cro
     if has_key(crossing, x.reg)
       done = put(done, x.reg * count + x.block, true)
   var starts = empty_map()
-  var pos = 2
-  for id in f.order
-    starts = put(starts, id, pos)
-    pos = pos + 2 * len(at(f.blocks, id).ins)
   var edges = []
   var last_edge = empty_map()
+  var pos = 2
   for id in f.order
     ins = at(f.blocks, id).ins
+    starts = put(starts, id, pos)
+    pos = pos + 2 * len(ins)
     if len(ins) > 0
       for to in targets(at(ins, len(ins) - 1))
-        edges = edges + [Edge(from: id, next: get(last_edge, to) as Int or -1)]
+        edges = edges + [Edge(from: id, finish: pos, next: get(last_edge, to) as Int or -1)]
         last_edge = put(last_edge, to, len(edges) - 1)
   var queue = early_reads
   var i = 0
@@ -144,7 +145,7 @@ fn crossings(f: Func, early_reads: List<Place>, writes: List<Place>) -> List<Cro
     var e = get(last_edge, x.block) as Int or -1
     while e >= 0
       edge = at(edges, e)
-      finish = larger(finish, (get(starts, edge.from) as Int or 0) + 2 * len(at(f.blocks, edge.from).ins))
+      finish = larger(finish, edge.finish)
       pair = x.reg * count + edge.from
       if not has_key(done, pair)
         done = put(done, pair, true)
