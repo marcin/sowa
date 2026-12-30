@@ -162,6 +162,38 @@ fn serwer_i_pliki_strony() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Lista modułów przy zasobie mówi, gdzie wolno go używać, więc dodanie, poszerzenie i usunięcie widać na górze.
+#[test]
+fn lista_modulow_przy_zasobie() {
+    let toml = |only: &str| format!("[project]\nname = \"p\"\n\n[resources]\nksef = {{ type = \"Http\", url = \"https://ksef.example\"{} }}\n", only);
+    let all = [
+        ("sowa.toml", &*toml("")),
+        ("docs/README.md", "# p\n"),
+        ("src/main.sowa", "fn main(ksef: Http)\n"),
+        ("impl/main.sw", "fn main(ksef: Http)\n  send(ksef)\n"),
+        ("src/orders.sowa", "fn send(ksef: Http)\n"),
+        ("impl/orders.sw", "fn send(ksef: Http)\n  ksef.post(\"/\", \"\")\n"),
+    ];
+    let dir = files("review-only", &all);
+    git(&dir, &["init", "-q"]);
+    let steps = [("", "https://ksef.example"), (", only = [\"orders\"]", "tylko w orders"), (", only = [\"orders\", \"main\"]", "tylko w orders, main"), ("", "")];
+    for w in steps.windows(2) {
+        let ((old, before), (new, after)) = (w[0], w[1]);
+        std::fs::write(dir.join("sowa.toml"), toml(old)).unwrap();
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "a"]);
+        std::fs::write(dir.join("sowa.toml"), toml(new)).unwrap();
+        let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        let text = out.text();
+        let line = text.lines().find(|l| l.contains("zmieniony zasób")).unwrap_or_else(|| panic!("{}", text));
+        let (from, to) = line.split_once(" → ").unwrap();
+        assert!(from.contains(before) && to.contains(after), "{}", line);
+        assert!(!new.is_empty() || !to.contains("tylko w"), "{}", line);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Zapis programów to osobne uprawnienie, więc widać je na górze raportu. Pliki wbudowane w program leżą
 // w impl/ i nikt ich nie zatwierdza, ale raport wymienia je z nazwy.
 #[test]

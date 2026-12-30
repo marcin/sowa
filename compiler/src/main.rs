@@ -27,6 +27,7 @@ mod moves;
 mod mutate;
 #[cfg(sowa_native)]
 mod native;
+mod only;
 mod parser;
 mod project;
 mod prove;
