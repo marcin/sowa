@@ -23,7 +23,7 @@
     "offSide": true
   },
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*(fn|type|match|if|else|for)\\b.*$|^.*\\bor\\s*$|^\\s*desc\\s*$|^.*=>\\s*$",
+    "increaseIndentPattern": "^\\s*(fn|type|match|if|else|for|while)\\b.*$|^.*\\bor\\s*$|^\\s*desc\\s*$|^.*=>\\s*$",
     "decreaseIndentPattern": "^\\s*else\\b"
   }
 }
