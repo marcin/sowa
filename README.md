@@ -241,7 +241,26 @@ Po `sowa run strona` strona jest pod adresem http://localhost:7777.
 
 `input` to wejście terminala, a `output` to, co program wypisał. Program widzi tylko to, co dostał od `run`: nie ma dostępu do strony, ciasteczek ani sieci. Gotowy przykład z serwerem to [podgląd Markdowna na żywo](examples/bmd_web/), a te same dwa pliki działają też w Node i w Bunie.
 
-- **Działają `Terminal`, `Clock`, `Random` i `Files` z plikami wbudowanymi** (`static = "impl/…"`). `Db`, `Server`, `Http`, `Mailer`, `Window`, `Speaker`, `ExecutableFiles` i `Files` z katalogiem na dysku to błąd przy budowaniu.
+### Gra w oknie i na stronie
+
+Ten sam program z `Window` działa jako okno na komputerze (`sowa run`) i na stronie. Gotowa strona `index.html` powstaje obok programu, więc wystarczy podać ją dowolnym serwerem plików:
+
+```sh
+sowa build --target wasm examples/tetris
+python3 -m http.server 7777 --bind 127.0.0.1 --directory examples/tetris/.sowa
+```
+
+Gra jest pod adresem http://localhost:7777. Na własnej stronie `run` dostaje miejsce na obraz, zgodę na dźwięk i miejsce na pliki:
+
+```js
+await run(app, { canvas: document.querySelector("canvas"), sound: true, files: localStorage });
+```
+
+Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. Dźwięk zaczyna się po pierwszym klawiszu albo kliknięciu, bo wcześniej przeglądarka na niego nie pozwala.
+
+### Co działa
+
+- **Działają `Terminal`, `Clock`, `Random`, `Files`, `Window` i `Speaker`.** `Db`, `Server`, `Http`, `Mailer` i `ExecutableFiles` to błąd przy budowaniu. Pliki z katalogu na dysku (`dir`) są na stronie w jej pamięci (`localStorage`), osobno w każdej przeglądarce.
 - **Szybkość:** konwersja 10 MB Markdowna trwa ok. 2 razy dłużej niż w zwykłym programie na jednym wątku. `app.wasm` ma 0,2–0,7 MB, a po spakowaniu gzipem ok. jednej trzeciej tego.
 - Pozostałe opcje i ograniczenia opisuje [compiler/README.md](compiler/README.md#webassembly).
 
@@ -250,7 +269,7 @@ Po `sowa run strona` strona jest pod adresem http://localhost:7777.
 - [examples/hello/](examples/hello/): najprostszy program: pyta o imię i wypisuje powitanie.
 - [examples/shop/](examples/shop/): sklep w terminalu podzielony na katalogi. Funkcję z innego katalogu woła się z jego nazwą: `sales.total(x)`.
 - [examples/kwota/](examples/kwota/): program, który wypisuje kwotę słownie w wybranej walucie przez bibliotekę [examples/slownie/](examples/slownie/).
-- [examples/tetris/](examples/tetris/): Tetris w oknie: kolory, punkty i podgląd następnego klocka. Okna działają na razie tylko na macOS.
+- [examples/tetris/](examples/tetris/): Tetris w oknie: kolory, punkty i podgląd następnego klocka. Działa na macOS i w przeglądarce.
 - [examples/invoices/](examples/invoices/): cały mały projekt do wystawiania faktur. Najszybciej pokazuje, o co chodzi.
 - [examples/weather/](examples/weather/): pogoda w terminalu. Pobiera prognozę z otwartego serwera Open-Meteo, a testy działają bez sieci.
 - [examples/weather-from-files/](examples/weather-from-files/): mały program z wiersza poleceń: argumenty, plik czytany wiersz po wierszu, słownik i `Float`.
@@ -259,7 +278,7 @@ Po `sowa run strona` strona jest pod adresem http://localhost:7777.
 - [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do [porównania z Bloodem](#sowa-i-blood), a [examples/bmd_web/](examples/bmd_web/) uruchamia go [w przeglądarce](#w-przeglądarce-webassembly) i podaje stronę serwerem w Sowie.
 - [examples/bcsv/](examples/bcsv/): program do plików CSV: liczenie, wybór kolumn, filtr i statystyki. Kopia pięciu poleceń `bcsv` z Blooda, z tym samym wynikiem i tymi samymi komunikatami błędów. Na dużych plikach raz wygrywa z oryginałem, a raz przegrywa, a [porownanie.md](examples/bcsv/docs/porownanie.md) mówi, ile i dlaczego.
 - [examples/todobackend/](examples/todobackend/): serwer zadań z bazą SQLite: REST API, strona i HTMX, kopia programu `todobackend` z Blooda. Pokazuje JSON w obie strony, pliki strony i [porównanie szybkości serwera](#sowa-i-blood).
-- [examples/tasman/](examples/tasman/): gra logiczna z 1995 roku przepisana z Turbo Pascala. Działa w oknie i gra dźwiękiem głośnika PC, a testy porównują jej ekrany co do punktu z klatkami oryginału. Na razie tylko na macOS.
+- [examples/tasman/](examples/tasman/): gra logiczna z 1995 roku przepisana z Turbo Pascala. Działa w oknie i gra dźwiękiem głośnika PC, a testy porównują jej ekrany co do punktu z klatkami oryginału. Działa na macOS i w przeglądarce.
 - [docs/specyfikacja.md](docs/specyfikacja.md): specyfikacja i kod osobno, izolacja, uprawnienia, co blokuje które zagrożenie.
 - [docs/zatwierdzanie.md](docs/zatwierdzanie.md): zatwierdzenie na końcu, `sowa review`, `docs.lock`, CODEOWNERS i kiedy to nie wystarcza.
 - [docs/zalozenia.md](docs/zalozenia.md): zasady i ustalona składnia.

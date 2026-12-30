@@ -69,7 +69,7 @@ fn zla_probka_to_blad_programu() {
     }
     let dir = project_with("dzwiek-probka", TOML, &body, "");
     for (i, (samples, want)) in cases.iter().enumerate() {
-        let want = if cfg!(target_os = "macos") { format!("speaker.play: {}", want) } else { "Speaker działa na razie tylko na macOS".into() };
+        let want = if cfg!(target_os = "macos") { format!("speaker.play: {}", want) } else { "Speaker działa na razie tylko na macOS i w przeglądarce".into() };
         for out in runs(&dir, &i.to_string()) {
             assert_eq!(bare(&out.stderr), format!("błąd programu: {}\n", want), "play({})", samples);
             assert_eq!(out.code, Some(1), "play({})", samples);
@@ -98,13 +98,4 @@ fn speaker_nie_ma_ustawien() {
         assert_eq!(code, Some(if want.is_empty() { 0 } else { 1 }), "{}", section);
         fs::remove_dir_all(dir).unwrap();
     }
-}
-
-#[test]
-fn w_wasm_nie_ma_glosnika() {
-    let dir = project_with("dzwiek-wasm", TOML, "  speaker.play([0])\n", "");
-    let out = sowa(&dir, &["build", "--target", "wasm"], b"");
-    assert_eq!(out.code, Some(1), "{}", out.stderr);
-    assert!(out.stderr.contains("zasób speaker: Speaker nie działa w WebAssembly"), "{}", out.stderr);
-    fs::remove_dir_all(dir).unwrap();
 }
