@@ -18,7 +18,7 @@ Trzecia: czas człowieka. Zatwierdzanie specyfikacji przed kodem zmusza do czyta
 | zmiana albo usunięcie testu | agent mógłby dopasować test do kodu; nowy test zgody nie wymaga | `tests/` |
 | dokumentacja i decyzje | tekstu nie da się sprawdzić | `docs/` |
 | opis funkcji, której sygnatura się zmieniła | tekst mógł się zdezaktualizować | `docs.lock` |
-| zasoby i limity | adres serwera pocztowego albo bazy to decyzja człowieka | `sowa.toml` |
+| zasoby i limity | adres serwera pocztowego albo bazy i [moduły, które go używają](#gdzie-wolno-używać-zasobu-only), to decyzja człowieka | `sowa.toml` |
 | opcjonalnie: kod wybranych modułów | gdy poprawności nie da się wyrazić w specyfikacji | pliki z `impl/` dopisane do CODEOWNERS |
 
 Wszystko inne, czyli to, że kod trzyma się typów, uprawnień i przykładów, sprawdza kompilator. Człowiek nie musi.
@@ -116,6 +116,39 @@ $ sowa ask
 Agent nie odpowiada na pytania sam. Obecny wynik może być błędem, a `example` z takim wynikiem zapisałby błąd w specyfikacji. `sowa review` pokazuje nowe przykłady przed zatwierdzeniem.
 
 Jak powstają pytania i czego nie znajdą: [compiler/README.md](../compiler/README.md).
+
+## Gdzie wolno używać zasobu: `only`
+
+Większości `impl/` człowiek nie czyta. Zatwierdza więc serwer w `sowa.toml` i wie, że program nie połączy się z innym, ale nie wie, **które miejsca w kodzie** coś do niego wysyłają. Agent może później dopisać w `impl/` prywatną funkcję, która wyśle coś jeszcze przez zasób dostępny w tym miejscu, i żadna sygnatura w `src/` się nie zmieni.
+
+`only` przy zasobie to zamyka:
+
+```toml
+[resources]
+ksef = { type = "Http", url = "https://ksef.example/api", only = ["ksef"] }
+```
+
+Metodę zasobu `ksef` wolno teraz wywołać tylko w `src/ksef.sowa` i `impl/ksef.sw`. Gdy agent dopisze w `impl/orders.sw` funkcję `audit`, która woła `ksef.post("/copy", body)`, program się nie skompiluje:
+
+```
+błąd: impl/orders.sw:6: ksef.post: zasobu ksef można używać tylko w ksef (only w sowa.toml), a to moduł orders; wywołaj funkcję stamtąd i przekaż jej ksef
+```
+
+Agent ma dwie drogi. Może użyć funkcji z `ksef`, czyli z pliku, który człowiek obserwuje, albo poprosić o zmianę listy. Listę zmienia człowiek, a `sowa review` pokazuje to na górze:
+
+```
+  [1] uprawnienie     ksef  sowa.toml:5   zmieniony zasób: Http: https://ksef.example/api  →  Http: https://ksef.example/api, tylko w ksef
+```
+
+Jak z tego korzystać:
+
+1. **Zbierz używanie ważnego zasobu w jednym małym module**, np. `ksef`. Reszta programu woła jego funkcje i tylko przekazuje im zasób.
+2. **Wpisz ten moduł w `only`.** Zacznij od zasobów, przez które dane wychodzą na zewnątrz albo giną: `Http`, `Mailer`, `Db`, `Files`.
+3. **Dopisz `impl/ksef.sw` do CODEOWNERS**, jeśli chcesz zatwierdzać każdą zmianę w tym pliku. Samo `only` tego nie wymaga.
+
+`only` nie sprawdza, co dozwolony moduł wysyła. Zmniejsza tylko liczbę plików, które trzeba pod tym kątem przeczytać. Inny moduł nadal może przekazać złe dane funkcji z `ksef`, dlatego jej parametry powinny mieć dokładne typy, np. `Invoice` zamiast `String`.
+
+Listy nie da się obejść drugą nazwą, bo `kopia = ksef` to błąd kompilacji. Literówka w nazwie pola, np. `onyl`, też jest błędem. Pełne reguły są w [zalozenia.md](zalozenia.md#zasoby-resources-w-sowatoml), a odrzucone warianty w [przemyslenia.md](przemyslenia.md#only-gdzie-wolno-używać-zasobu-2026-12-30).
 
 ## Opisy: `docs.lock`
 
