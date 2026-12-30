@@ -1,18 +1,23 @@
 fn terms_of(env: names.Env, name: String) -> List<TypeExpr>
-  found = names.find_type(env, name) as names.TypeEntry or return []
-  match found.decl.body
-    Rhs r => return r.alts
-    RecordBody => return []
+  match names.find_type(env, name)
+    names.TypeEntry t =>
+      match t.decl.body
+        Rhs r => return r.alts
+        RecordBody => return []
+    NoKey => return []
 
 fn fields_of(env: names.Env, name: String) -> MaybeFields
-  found = names.find_type(env, name) as names.TypeEntry or return NoFields
-  match found.decl.body
-    RecordBody r => return Fields(list: r.fields)
-    Rhs => return NoFields
+  match names.find_type(env, name)
+    names.TypeEntry t =>
+      match t.decl.body
+        RecordBody r => return Fields(list: r.fields)
+        Rhs => return NoFields
+    NoKey => return NoFields
 
 fn is_record(env: names.Env, name: String) -> Bool
-  found = names.find_type(env, name) as names.TypeEntry or return false
-  return found.decl.body is RecordBody
+  match names.find_type(env, name)
+    names.TypeEntry t => return t.decl.body is RecordBody
+    NoKey => return false
 
 fn flat(env: names.Env, shape: TypeExpr) -> List<TypeExpr>
   return add_flat(env, shape, [], 0)

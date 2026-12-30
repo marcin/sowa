@@ -48,11 +48,13 @@ fn check_set(s: State, x: SetStmt) -> State
     NoVar => return declare(out, x.name, false, x.line, shape)
 
 fn check_no_result(s: State, x: SetStmt) -> State
-  m = x.value.kind as MethodCall or return s
-  found = operation(s, m.object, m.name) as Operation or return s
-  if not found.silent
-    return s
-  return err(s, x.line, found.cap + "." + m.name + " nie ma wyniku, więc nie ma czego przypisać do " + x.name)
+  match x.value.kind
+    MethodCall m =>
+      found = operation(s, m.object, m.name) as Operation or return s
+      if not found.silent
+        return s
+      return err(s, x.line, found.cap + "." + m.name + " nie ma wyniku, więc nie ma czego przypisać do " + x.name)
+    _ => return s
 
 fn check_new_var(s: State, x: SetStmt, shape: MaybeType) -> State
   var out = s
@@ -399,12 +401,14 @@ fn check_with(s: State, e: Expr, w: WithFields) -> State
 
 // Argument funkcji albo metody name: lambda z parametrem typu item albo zwykłe wyrażenie.
 fn check_lambda(s: State, name: String, e: Expr, item: MaybeType) -> State
-  l = e.kind as Lambda or return check_expr(s, e)
-  floor = s.scopes.floor
-  outer = s.lambda
-  inside = InLambda(depth: outer.depth + 1, each: each_name(name), owner: name, outside: s.scopes.height)
-  start = bind(open_scope(s), l.param, e.line, item) with lambda: inside
-  return close_scope((lambda_body(start, l.body) with lambda: outer), floor)
+  match e.kind
+    Lambda l =>
+      floor = s.scopes.floor
+      outer = s.lambda
+      inside = InLambda(depth: outer.depth + 1, each: each_name(name), owner: name, outside: s.scopes.height)
+      start = bind(open_scope(s), l.param, e.line, item) with lambda: inside
+      return close_scope((lambda_body(start, l.body) with lambda: outer), floor)
+    _ => return check_expr(s, e)
 
 fn lambda_body(s: State, body: LambdaBody) -> State
   match body
