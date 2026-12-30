@@ -99,7 +99,7 @@ Kod w `impl/` jest odizolowany na trzech poziomach:
 2. **W kompilatorze.** Kod w `impl/` nie wyjdzie poza specyfikację: nie dostanie uprawnienia, którego nie ma w sygnaturze, nie doda wariantu błędu, nie osłabi warunku i nie wywoła kodu spoza Sowy. Uprawnienia nie da się utworzyć w kodzie, więc jedyne, jakie istnieją, to te z `[resources]` w `sowa.toml`. Wywołania bibliotek spoza Sowy (np. z npm) mogą stać tylko w `src/`, więc każda taka furtka jest zatwierdzana.
 3. **W runtime.** `sowa run` uruchamia skompilowany program z uprawnieniami wziętymi z `[resources]`. Przy kompilacji do TypeScriptu i uruchamianiu w Deno: `--allow-net=smtp.firma.pl:587,localhost:5432` i nic więcej. To druga linia obrony, na wypadek błędu w kompilatorze.
 
-Wyjątkiem są pliki strony z pola `static` ([zalozenia.md](zalozenia.md#serwer)). Leżą w `impl/`, ale skrypty wykonuje przeglądarka, a tam uprawnienia nie sięgają. Dlatego `sowa review` wymienia te pliki z nazwy, gdy się zmienią.
+Wyjątkiem są pliki strony z pola `static` ([zalozenia.md](zalozenia.md#serwer)). Leżą w `impl/`, ale skrypty wykonuje przeglądarka, a tam uprawnienia nie sięgają. Dlatego `sowa review` wymienia te pliki z nazwy, gdy się zmienią. Tak samo wymienia zmienione pliki, które `Files` ma wbudowane w program.
 
 ## Co blokuje zagrożenia w nieczytanym kodzie
 
