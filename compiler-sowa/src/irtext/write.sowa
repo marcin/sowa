@@ -1,0 +1,3 @@
+desc Kod pośredni jako tekst, taki sam jak z `sowa dump ir` i `sowa dump tidy`.
+
+fn show_funcs(funcs: List<MaybeFunc>) -> String
