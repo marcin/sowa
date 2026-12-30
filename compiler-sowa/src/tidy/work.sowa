@@ -11,11 +11,8 @@ type Work
   depths: List<Int>
   total: Int
 
-type Uses
-  desc Ile razy rejestr jest czytany i zapisywany.
-
-  reads: List<Int>
-  writes: List<Int>
+type Uses = Map<Int, Int>
+  desc Ile razy rejestr jest czytany albo zapisywany.
 
 fn opened(f: Func) -> Work
 
@@ -36,7 +33,10 @@ fn last_ins(ins: List<Ins>) -> Ins
 
 fn without_last(ins: List<Ins>) -> List<Ins>
 
-fn counts(w: Work) -> Uses
+fn read_counts(w: Work) -> Uses
+  desc Rejestr potrzebny przy sprzątaniu ma dodatkowe 1000 odczytów.
+
+fn write_counts(w: Work) -> Uses
 
 fn ways_in(w: Work) -> List<Int>
   desc Ile skoków prowadzi do bloku o danym numerze.

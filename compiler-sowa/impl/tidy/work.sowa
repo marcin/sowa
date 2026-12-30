@@ -42,28 +42,31 @@ fn without_last(ins: List<Ins>) -> List<Ins>
       out = out + [i]
   return out
 
-fn counts(w: Work) -> Uses
+fn read_counts(w: Work) -> Uses
   var reads = empty_map()
-  var writes = empty_map()
   for ins in w.code
     for i in ins
       for r in machine.reads(i)
         match get(reads, r)
           Int n => reads = put(reads, r, n + 1)
           NoKey => reads = put(reads, r, 1)
+  for c in w.func.cleans
+    match held_reg(c)
+      Reg r => reads = put(reads, r.reg, (get(reads, r.reg) as Int or 0) + 1000)
+      NoReg => _ = c
+  return reads
+
+fn write_counts(w: Work) -> Uses
+  var writes = empty_map()
+  for ins in w.code
+    for i in ins
       match machine.written(i)
         Reg d =>
           match get(writes, d.reg)
             Int n => writes = put(writes, d.reg, n + 1)
             NoKey => writes = put(writes, d.reg, 1)
         NoReg => _ = i
-  for c in w.func.cleans
-    match held_reg(c)
-      Reg r =>
-        before = number_at(reads, r.reg)
-        reads = put(reads, r.reg, before + 1000)
-      NoReg => _ = c
-  return Uses(reads: listed(reads, len(w.func.regs), 0), writes: listed(writes, len(w.func.regs), 0))
+  return writes
 
 // Wartości spod kluczy 0, 1, …, count - 1.
 fn listed(m: Map<Int, Int>, count: Int, missing: Int) -> List<Int>

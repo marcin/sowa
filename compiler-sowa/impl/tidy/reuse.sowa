@@ -266,18 +266,16 @@ fn origin_why(known: List<Fact>, w: Why) -> Why
     WhyAt x => return WhyAt(index: origin(known, x.index), length: origin(known, x.length))
     _ => return w
 
-fn unused(w: Work, uses: Uses) -> Work
-  // Ile odczytów rejestru już zniknęło.
-  var fewer = empty_map()
+fn unused(w: Work, reads: Uses) -> Work
+  var left_reads = reads
   var code = []
   for ins in w.code.reverse()
     var left = []
     for i in ins.reverse()
       d = removable(i)
-      if d >= 0 && at(uses.reads, d) == number_at(fewer, d)
+      if d >= 0 && (get(left_reads, d) as Int or 0) == 0
         for r in machine.reads(i)
-          before = number_at(fewer, r)
-          fewer = put(fewer, r, before + 1)
+          left_reads = put(left_reads, r, (get(left_reads, r) as Int or 0) - 1)
       else
         left = left + [i]
     code = code + [left.reverse()]

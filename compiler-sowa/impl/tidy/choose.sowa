@@ -3,7 +3,7 @@ fn choose(w: Work) -> Work
   place = places(w.labels, w.total)
   if not any_fork(w, ways, place)
     return w
-  uses = counts(w)
+  reads = read_counts(w)
   var code = []
   var gone = empty_map()
   var made = 0
@@ -13,7 +13,7 @@ fn choose(w: Work) -> Work
       Branch i =>
         match fork_of(w, code, ways, place, b, i)
           Fork f =>
-            match chosen(f, i, w.func, uses, made)
+            match chosen(f, i, w.func, reads, made)
               Chosen c =>
                 ins = without_last(ins) + c.ins
                 made = c.made
@@ -88,7 +88,7 @@ type Pick
   yes: Int
   no: Int
 
-fn chosen(f: Fork, i: Branch, func: Func, uses: Uses, made: Int) -> Chosen | Unfit
+fn chosen(f: Fork, i: Branch, func: Func, reads: Uses, made: Int) -> Chosen | Unfit
   start = Plan(func: func, made: made, ins: [], picks: [], checks: [], cost: 0, now: [])
   yes = try side(start, f.yes, i.cc, i)
   no = try side((yes with now: []), f.no, opposite(i.cc), i)
@@ -97,7 +97,7 @@ fn chosen(f: Fork, i: Branch, func: Func, uses: Uses, made: Int) -> Chosen | Unf
   for s in yes.now + no.now
     a = now_of(yes.now, s.reg)
     b = now_of(no.now, s.reg)
-    if at(uses.reads, s.reg) > a.reads + b.reads && len(picks.filter(p => p.d == s.reg)) == 0
+    if (get(reads, s.reg) as Int or 0) > a.reads + b.reads && len(picks.filter(p => p.d == s.reg)) == 0
       picks = picks + [Pick(d: s.reg, yes: a.now, no: b.now)]
   // Warunek musi przetrwać do ostatniego wyboru.
   last = picks.filter(p => i.left == p.d || is_reg(i.right, p.d))

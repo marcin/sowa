@@ -9,16 +9,18 @@ fn tidy_maybe(f: MaybeFunc, small: List<MaybeSmall>) -> MaybeFunc
 
 fn tidy_func(f: Func, small: List<MaybeSmall>) -> Func
   pasted = inlined(f, small)
-  shared = reuse(straight_all(pasted, counts(pasted)))
-  used = unused(shared, counts(shared))
+  shared = reuse(straight_all(pasted))
+  used = unused(shared, read_counts(shared))
   return closed(shorten(rotate(choose(early(parity_all(used))))))
 
-fn straight_all(w: Work, uses: Uses) -> Work
-  return w with code: w.code.map(ins => straight(ins, uses))
+fn straight_all(w: Work) -> Work
+  reads = read_counts(w)
+  writes = write_counts(w)
+  return w with code: w.code.map(ins => straight(ins, reads, writes))
 
 // t = a + 1; sprawdzenie t; v = t  →  v = a + 1; sprawdzenie v. Błąd kończy funkcję, więc nikt już nie
 // zobaczy, że v ma nową wartość za wcześnie.
-fn straight(ins: List<Ins>, uses: Uses) -> List<Ins>
+fn straight(ins: List<Ins>, reads: Uses, writes: Uses) -> List<Ins>
   var out = []
   // Działanie z wynikiem w rejestrze made i same sprawdzenia tego wyniku po nim.
   var tail = []
@@ -26,7 +28,7 @@ fn straight(ins: List<Ins>, uses: Uses) -> List<Ins>
   for i in ins
     match i
       Move m =>
-        if m.from == made && m.d != made && at(uses.reads, made) == len(tail) && at(uses.writes, made) == 1
+        if m.from == made && m.d != made && get(reads, made) == len(tail) && get(writes, made) == 1
           tail = tail.map(x => redirected(x, m.d))
           made = m.d
         else
@@ -86,8 +88,9 @@ fn redirected(i: Ins, d: Int) -> Ins
 fn parity_all(w: Work) -> Work
   if len(w.code.filter(ins => even_test(ins))) == 0
     return w
-  uses = counts(w)
-  return w with code: w.code.map(ins => parity(ins, uses))
+  reads = read_counts(w)
+  writes = write_counts(w)
+  return w with code: w.code.map(ins => parity(ins, reads, writes))
 
 fn even_test(ins: List<Ins>) -> Bool
   if len(ins) < 2
@@ -102,12 +105,12 @@ fn even_test(ins: List<Ins>) -> Bool
     _, _ => return false
 
 // x % 8 == 0  →  x & 7 == 0: to samo także dla liczb ujemnych.
-fn parity(ins: List<Ins>, uses: Uses) -> List<Ins>
+fn parity(ins: List<Ins>, reads: Uses, writes: Uses) -> List<Ins>
   if not even_test(ins)
     return ins
   match at(ins, len(ins) - 2)
     IntOp o =>
-      if at(uses.reads, o.d) == 1 && at(uses.writes, o.d) == 1
+      if get(reads, o.d) == 1 && get(writes, o.d) == 1
         return replaced(ins, len(ins) - 2, masked(o))
       return ins
     _ => return ins

@@ -5,5 +5,5 @@ desc
 
 fn reuse(w: Work) -> Work
 
-fn unused(w: Work, uses: Uses) -> Work
-  desc Usuwa działania, których wyniku nikt nie czyta.
+fn unused(w: Work, reads: Uses) -> Work
+  desc Usuwa działania, których wyniku nikt nie czyta. reads to odczyty przed zmianą.
