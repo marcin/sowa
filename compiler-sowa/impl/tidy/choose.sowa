@@ -1,9 +1,7 @@
 fn choose(w: Work) -> Work
   ways = ways_in(w)
-  place = places(w.labels)
-  if not any_fork(w, ways, place)
-    return w
-  uses = counts(w)
+  // Liczone dopiero wtedy, gdy obie gałęzie któregoś rozwidlenia się nadają.
+  var reads = empty_map()
   var code = []
   var gone = empty_map()
   var made = 0
@@ -11,14 +9,19 @@ fn choose(w: Work) -> Work
     var ins = at(w.code, len(code))
     match last_ins(ins)
       Branch i =>
-        match fork_of(w, code, ways, place, b, i)
+        match fork_of(w, code, ways, b, i)
           Fork f =>
-            match chosen(f, i, w.func, uses, made)
-              Chosen c =>
-                ins = without_last(ins) + c.ins
-                made = c.made
-                for t in f.dead
-                  gone = put(gone, t, true)
+            match both_sides(f, i, w.func, made)
+              Sides s =>
+                if len(reads) == 0
+                  reads = read_counts(w)
+                match chosen(f, i, s, reads)
+                  Chosen c =>
+                    ins = without_last(ins) + c.ins
+                    made = c.made
+                    for t in f.dead
+                      gone = put(gone, t, true)
+                  _ => _ = b
               _ => _ = b
           NoFork => _ = b
       _ => _ = b
@@ -30,17 +33,6 @@ fn choose(w: Work) -> Work
     regs = regs + [IntClass]
   return glue(without((w with code: code, func: (w.func with regs: regs)), gone))
 
-fn any_fork(w: Work, ways: Map<Int, Int>, place: Map<Int, Int>) -> Bool
-  var k = 0
-  for b in w.labels
-    match last_ins(at(w.code, k))
-      Branch i =>
-        if fork_of(w, [], ways, place, b, i) is Fork
-          return true
-      _ => _ = b
-    k = k + 1
-  return false
-
 type MaybeFork = NoFork | Fork
 
 type Fork
@@ -51,11 +43,11 @@ type Fork
   dead: List<Int>
 
 // Rozwidlenie na końcu bloku b. Bloki z done są już zmienione.
-fn fork_of(w: Work, done: List<List<Ins>>, ways: Map<Int, Int>, place: Map<Int, Int>, b: Int, i: Branch) -> MaybeFork
+fn fork_of(w: Work, done: List<List<Ins>>, ways: List<Int>, b: Int, i: Branch) -> MaybeFork
   if i.yes == b || i.no == b
     return NoFork
-  yes = current(w, done, number_at(place, i.yes))
-  no = current(w, done, number_at(place, i.no))
+  yes = current(w, done, at(w.place, i.yes))
+  no = current(w, done, at(w.place, i.no))
   yes_end = side_end(ways, i.yes, yes)
   no_end = side_end(ways, i.no, no)
   if yes_end >= 0 && yes_end == no_end
@@ -67,10 +59,10 @@ fn fork_of(w: Work, done: List<List<Ins>>, ways: Map<Int, Int>, place: Map<Int, 
   return NoFork
 
 // Dokąd prowadzi blok t, albo -1, gdy nie jest prostą gałęzią.
-fn side_end(ways: Map<Int, Int>, t: Int, ins: List<Ins>) -> Int
+fn side_end(ways: List<Int>, t: Int, ins: List<Ins>) -> Int
   match last_ins(ins)
     Jump j =>
-      if number_at(ways, t) == 1
+      if at(ways, t) == 1
         return j.to
       return -1
     _ => return -1
@@ -88,16 +80,26 @@ type Pick
   yes: Int
   no: Int
 
-fn chosen(f: Fork, i: Branch, func: Func, uses: Uses, made: Int) -> Chosen | Unfit
+type Sides
+  yes: Plan
+  // Zawiera też wszystko, co zaplanowała gałąź yes, poza now.
+  no: Plan
+
+fn both_sides(f: Fork, i: Branch, func: Func, made: Int) -> Sides | Unfit
   start = Plan(func: func, made: made, ins: [], picks: [], checks: [], cost: 0, now: [])
   yes = try side(start, f.yes, i.cc, i)
   no = try side((yes with now: []), f.no, opposite(i.cc), i)
+  return Sides(yes: yes, no: no)
+
+fn chosen(f: Fork, i: Branch, sides: Sides, reads: Uses) -> Chosen | Unfit
+  yes = sides.yes
+  no = sides.no
   // Rejestry potrzebne także poza gałęziami.
   var picks = []
   for s in yes.now + no.now
     a = now_of(yes.now, s.reg)
     b = now_of(no.now, s.reg)
-    if at(uses.reads, s.reg) > a.reads + b.reads && len(picks.filter(p => p.d == s.reg)) == 0
+    if (get(reads, s.reg) as Int or 0) > a.reads + b.reads && len(picks.filter(p => p.d == s.reg)) == 0
       picks = picks + [Pick(d: s.reg, yes: a.now, no: b.now)]
   // Warunek musi przetrwać do ostatniego wyboru.
   last = picks.filter(p => i.left == p.d || is_reg(i.right, p.d))

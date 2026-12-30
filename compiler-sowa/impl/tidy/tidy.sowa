@@ -9,16 +9,18 @@ fn tidy_maybe(f: MaybeFunc, small: List<MaybeSmall>) -> MaybeFunc
 
 fn tidy_func(f: Func, small: List<MaybeSmall>) -> Func
   pasted = inlined(f, small)
-  shared = reuse(straight_all(pasted, counts(pasted)))
-  used = unused(shared, counts(shared))
+  shared = reuse(straight_all(pasted))
+  used = unused(shared, read_counts(shared))
   return closed(shorten(rotate(choose(early(parity_all(used))))))
 
-fn straight_all(w: Work, uses: Uses) -> Work
-  return w with code: w.code.map(ins => straight(ins, uses))
+fn straight_all(w: Work) -> Work
+  reads = read_counts(w)
+  writes = write_counts(w)
+  return w with code: w.code.map(ins => straight(ins, reads, writes))
 
 // t = a + 1; sprawdzenie t; v = t  →  v = a + 1; sprawdzenie v. Błąd kończy funkcję, więc nikt już nie
 // zobaczy, że v ma nową wartość za wcześnie.
-fn straight(ins: List<Ins>, uses: Uses) -> List<Ins>
+fn straight(ins: List<Ins>, reads: Uses, writes: Uses) -> List<Ins>
   var out = []
   // Działanie z wynikiem w rejestrze made i same sprawdzenia tego wyniku po nim.
   var tail = []
@@ -26,7 +28,7 @@ fn straight(ins: List<Ins>, uses: Uses) -> List<Ins>
   for i in ins
     match i
       Move m =>
-        if m.from == made && m.d != made && at(uses.reads, made) == len(tail) && at(uses.writes, made) == 1
+        if m.from == made && m.d != made && get(reads, made) == len(tail) && get(writes, made) == 1
           tail = tail.map(x => redirected(x, m.d))
           made = m.d
         else
@@ -86,8 +88,9 @@ fn redirected(i: Ins, d: Int) -> Ins
 fn parity_all(w: Work) -> Work
   if len(w.code.filter(ins => even_test(ins))) == 0
     return w
-  uses = counts(w)
-  return w with code: w.code.map(ins => parity(ins, uses))
+  reads = read_counts(w)
+  writes = write_counts(w)
+  return w with code: w.code.map(ins => parity(ins, reads, writes))
 
 fn even_test(ins: List<Ins>) -> Bool
   if len(ins) < 2
@@ -102,12 +105,12 @@ fn even_test(ins: List<Ins>) -> Bool
     _, _ => return false
 
 // x % 8 == 0  →  x & 7 == 0: to samo także dla liczb ujemnych.
-fn parity(ins: List<Ins>, uses: Uses) -> List<Ins>
+fn parity(ins: List<Ins>, reads: Uses, writes: Uses) -> List<Ins>
   if not even_test(ins)
     return ins
   match at(ins, len(ins) - 2)
     IntOp o =>
-      if at(uses.reads, o.d) == 1 && at(uses.writes, o.d) == 1
+      if get(reads, o.d) == 1 && get(writes, o.d) == 1
         return replaced(ins, len(ins) - 2, masked(o))
       return ins
     _ => return ins
@@ -128,14 +131,10 @@ fn masked(o: IntOp) -> Ins
 
 // Pętla sprawdza warunek na końcu, a nie skacze po niego na początek: jeden skok mniej na obrót.
 fn rotate(w: Work) -> Work
-  place = places(w.labels)
   var code = []
   for ins in w.code
     match last_ins(ins)
-      Jump j =>
-        match get(place, j.to)
-          Int k => code = code + [with_test(code, k, ins)]
-          NoKey => code = code + [ins]
+      Jump j => code = code + [with_test(code, at(w.place, j.to), ins)]
       _ => code = code + [ins]
   return w with code: code
 
@@ -150,19 +149,18 @@ fn with_test(done: List<List<Ins>>, k: Int, ins: List<Ins>) -> List<Ins>
 
 // Krótkie drogi od wejścia do wyniku, np. `if n < 2: return n`, nie potrzebują ramki ani zachowanych rejestrów.
 fn early(w: Work) -> Work
-  place = places(w.labels)
   var code = w.code
   var exits = w.func.early
   var label = at(w.labels, 0)
   var steps = 0
   while steps < 8
     steps = steps + 1
-    match at(code, number_at(place, label))
+    match at(code, at(w.place, label))
       [one] =>
         match one
           Jump j => label = j.to
           Branch b =>
-            match early_exit(w.func, code, place, b)
+            match early_exit(w.func, code, w.place, b)
               Exit e =>
                 exits = exits + [e.early]
                 code = replaced_block(code, [Jump(to: e.to)])
@@ -180,7 +178,7 @@ fn replaced_block(code: List<List<Ins>>, first: List<Ins>) -> List<List<Ins>>
 
 type MaybeExit = NoExit | Exit(early: Early, to: Int)
 
-fn early_exit(f: Func, code: List<List<Ins>>, place: Map<Int, Int>, b: Branch) -> MaybeExit
+fn early_exit(f: Func, code: List<List<Ins>>, place: List<Int>, b: Branch) -> MaybeExit
   if not int_param(f, b.left) || not int_operand(f, b.right)
     return NoExit
   match known(f, code, place, b.yes), known(f, code, place, b.no)
@@ -200,13 +198,13 @@ fn int_operand(f: Func, o: Operand) -> Bool
 type MaybeKnown = Unknown | Known(value: Operand)
 
 // Wynik funkcji od tego bloku, gdy to stała albo parametr.
-fn known(f: Func, code: List<List<Ins>>, place: Map<Int, Int>, start: Int) -> MaybeKnown
+fn known(f: Func, code: List<List<Ins>>, place: List<Int>, start: Int) -> MaybeKnown
   var values = empty_map()
   var label = start
   var steps = 0
   while steps < 6
     steps = steps + 1
-    for i in at(code, number_at(place, label))
+    for i in at(code, at(place, label))
       match i
         LoadInt x => values = put(values, x.d, Imm(value: x.value) as Operand)
         LoadWide x => values = put(values, x.d, WideImm(high: x.high, low: x.low) as Operand)
@@ -230,10 +228,9 @@ fn value_of(values: Map<Int, Operand>, r: Int) -> Operand
 
 // Skok do bloku, który tylko skacze dalej, idzie od razu do celu. Bloki, do których nic nie prowadzi, znikają.
 fn shorten(w: Work) -> Work
-  place = places(w.labels)
   var ends = empty_map()
   for b in w.labels
-    ends = put(ends, b, end_of(w.code, place, b))
+    ends = put(ends, b, end_of(w.code, w.place, b))
   code = w.code.map(ins => shortened(ins, ends))
   var seen = empty_map()
   var todo = [at(w.labels, 0)]
@@ -243,19 +240,19 @@ fn shorten(w: Work) -> Work
     k = k + 1
     if not has_key(seen, b)
       seen = put(seen, b, true)
-      todo = todo + machine.targets(last_ins(at(code, number_at(place, b))))
+      todo = todo + machine.targets(last_ins(at(code, at(w.place, b))))
   var gone = empty_map()
   for b in w.labels
     if not has_key(seen, b)
       gone = put(gone, b, true)
   return without((w with code: code), gone)
 
-fn end_of(code: List<List<Ins>>, place: Map<Int, Int>, start: Int) -> Int
+fn end_of(code: List<List<Ins>>, place: List<Int>, start: Int) -> Int
   var label = start
   var steps = 0
   while steps < 8
     steps = steps + 1
-    match at(code, number_at(place, label))
+    match at(code, at(place, label))
       [one] =>
         match one
           Jump j => label = j.to
