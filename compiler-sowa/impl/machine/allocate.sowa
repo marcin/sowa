@@ -10,8 +10,10 @@ type Active
   to: Int
   cost: Float
 
+// Dom wartości jest albo w regs (numer rejestru procesora), albo w places (miejsce w ramce).
 type Scan
-  homes: Map<Int, Home>
+  regs: Map<Int, Int>
+  places: Map<Int, Int>
   active: List<Active>
   in_frame: List<Active>
   free_slots: List<Int>
@@ -25,7 +27,8 @@ fn allocate(f: Func) -> Homes
   friends = move_friends(f)
   calls = call_places(f)
   var scan = Scan(
-    homes: empty_map(), active: [], in_frame: [], free_slots: [], slots: 0, saved: [], saved_floats: [], floats: false,
+    regs: empty_map(), places: empty_map(), active: [], in_frame: [], free_slots: [], slots: 0, saved: [],
+    saved_floats: [], floats: false,
   )
   // Pierwsze wołanie, które nie leży przed bieżącym odcinkiem.
   var call = 0
@@ -36,16 +39,24 @@ fn allocate(f: Func) -> Homes
     scan = expire(scan, range.from)
     friend = get(friends, range.reg) as Int or -1
     // Najlepiej rejestr, z którego albo do którego wartość i tak trzeba przepisać.
-    wanted = home_reg(scan.homes, friend) + hint(hints, range.reg) + hint(hints, friend)
+    wanted = [get(scan.regs, friend) as Int or -1, get(hints, range.reg) as Int or -1, get(hints, friend) as Int or -1]
     entry = Active(reg: range.reg, class: at(f.regs, range.reg), p: 0, to: range.to, cost: use_cost(range))
     scan = settle(scan, entry, crosses, wanted)
   var homes = []
   while len(homes) < len(f.regs)
-    homes = homes + [get(scan.homes, len(homes)) as Home or NoHome]
+    homes = homes + [home(scan, len(homes))]
   return Homes(
     homes: homes, slots: scan.slots, saved: scan.saved, saved_floats: scan.saved_floats, calls: len(calls) > 0,
     floats: scan.floats,
   )
+
+fn home(scan: Scan, reg: Int) -> Home
+  match get(scan.regs, reg)
+    Int p => return RegHome(p: p)
+    _ => _ = reg
+  match get(scan.places, reg)
+    Int slot => return FrameHome(slot: slot)
+    _ => return NoHome
 
 // Rejestry, które wołana funkcja zachowuje, stoją na końcu.
 fn registers(class: Class, crosses: Bool) -> List<Int>
@@ -87,13 +98,13 @@ fn settle(scan: Scan, entry: Active, crosses: Bool, wanted: List<Int>) -> Scan
   if victim.cost >= entry.cost
     return take_slot(scan, entry)
   // Wartość wyrzucona do ramki leży tam przez całe swoje życie, więc miejsce musi być nowe.
-  homes = put(scan.homes, victim.reg, FrameHome(slot: scan.slots))
-  active = scan.active.filter(x => x.reg != victim.reg)
-  return take_reg((scan with homes: homes, active: active, slots: scan.slots + 1), entry with p: victim.p)
+  var next = scan with regs: drop_key(scan.regs, victim.reg), places: put(scan.places, victim.reg, scan.slots)
+  next = next with active: scan.active.filter(x => x.reg != victim.reg), slots: scan.slots + 1
+  return take_reg(next, entry with p: victim.p)
 
 fn take_reg(scan: Scan, entry: Active) -> Scan
   p = entry.p
-  next = scan with homes: put(scan.homes, entry.reg, RegHome(p: p)), active: scan.active + [entry]
+  next = scan with regs: put(scan.regs, entry.reg, p), active: scan.active + [entry]
   if entry.class is IntClass
     if p >= 19 && not contains(next.saved, p)
       return next with saved: next.saved + [p]
@@ -112,7 +123,7 @@ fn take_slot(scan: Scan, entry: Active) -> Scan
   return keep_slot((scan with free_slots: without_last(scan.free_slots)), entry with p: slot)
 
 fn keep_slot(scan: Scan, entry: Active) -> Scan
-  return scan with homes: put(scan.homes, entry.reg, FrameHome(slot: entry.p)), in_frame: scan.in_frame + [entry]
+  return scan with places: put(scan.places, entry.reg, entry.p), in_frame: scan.in_frame + [entry]
 
 fn without_last(list: List<Int>) -> List<Int>
   var out = []
@@ -122,16 +133,6 @@ fn without_last(list: List<Int>) -> List<Int>
   return out
 
 // ---------- podpowiedzi ----------
-
-fn home_reg(homes: Map<Int, Home>, reg: Int) -> List<Int>
-  match get(homes, reg)
-    RegHome h => return [h.p]
-    _ => return []
-
-fn hint(hints: Map<Int, Int>, reg: Int) -> List<Int>
-  match get(hints, reg)
-    Int p => return [p]
-    _ => return []
 
 // Rejestry, w których wartość przychodzi albo ma się znaleźć: parametry, argumenty i wyniki.
 fn register_hints(f: Func) -> Map<Int, Int>
