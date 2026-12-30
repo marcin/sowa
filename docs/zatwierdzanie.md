@@ -88,6 +88,58 @@ Kierunek zależy od miejsca. Luźniejszy warunek w definicji typu albo w wyniku 
 
 Osłabieniem jest też zamiana `proof` na `property`: twierdzenie zostaje to samo, ale zamiast dowodu jest tylko 100 losowych przypadków. Zamiana w drugą stronę to zwykła zmiana.
 
+### Użycie zasobów
+
+Adres serwera i katalog ustala `sowa.toml`, więc kod nie połączy się z innym serwerem, a zmianę adresu widać na górze raportu jako „uprawnienie”. Funkcja, która ma już `ksef: Http`, może jednak zacząć wysyłać co innego albo pod inną ścieżkę, a jej kodu w `impl/` nikt nie czyta. Dlatego `sowa review` wypisuje każde nowe, zmienione i usunięte użycie sieci, plików, bazy i poczty, także w funkcjach z `impl/` i w bibliotekach:
+
+```
+Użycie zasobów (sieć, pliki, baza, poczta): 1 zmiana
+
+  nowe       send_to_ksef  impl/ksef.sw:23  (ksef: https://ksef.example/api)
+        ksef.post("/kopia", to_json(invoice))
+```
+
+Użycie to wywołanie metody (`ksef.post(…)`), przekazanie zasobu innej funkcji (`send(x, ksef)`) i nadanie mu drugiej nazwy (`kopia = ksef`). Gdy wywołanie jest to samo, ale zmienił się kod, od którego mogą zależeć jego dane, np. funkcja licząca ścieżkę, raport podaje obie funkcje:
+
+```
+      wywołania te same, ale zmienił się kod, od którego mogą zależeć ich dane:
+        send_to_ksef  impl/ksef.sw:20, przez: to_ksef
+```
+
+To pełna lista z kodu, a nie próba na losowych danych, i niczego się w niej nie skraca do „i 5 innych”. Raport nie ocenia, czy użycie jest dobre. Zegara, losowości, terminala i okna nie obejmuje.
+
+### Zmienione wyniki
+
+Kodu z `impl/` człowiek nie czyta, a w `src/` widać tylko sygnatury i kilka przykładów. Zmiana, której nie sprawdza żaden test, mogłaby więc przejść niezauważona. Dlatego `sowa review` uruchamia starą i nową wersję na tych samych danych i pokazuje, gdzie wynik jest inny:
+
+```
+Wyniki: 3 funkcje dają inny wynik dla tych samych danych
+
+  totals  inny wynik dla 6 z 1000 danych
+      zmieniony kod: line_vat impl/invoice.sw:16, totals impl/invoice.sw:7
+      line = Line(name: "Usługa", quantity: 1, unit_net: 33.33, vat: Vat23)
+      line2 = Line(name: "Usługa", quantity: 1, unit_net: 33.33, vat: Vat23)
+      totals([line, line2]).gross
+        było: 81.99
+        jest: 82.00
+
+      zmienia się przez to także: list_page, to_ksef
+      porównane: 9 funkcji, na każdą 1000 losowych danych
+```
+
+Tu agent zaczął zaokrąglać VAT osobno dla każdej pozycji. Specyfikacja się nie zmieniła i wszystkie testy przeszły.
+
+O tym, co jest w raporcie, nie decyduje agent. Porównywane są funkcje ze `src/`, z których da się dojść do zmienionego kodu, także przez funkcje z `impl/`, typy i biblioteki. Przeniesienie reguły do `impl/` jej nie ukryje, jeśli wpływa na wynik funkcji ze `src/`.
+
+Zmieniony wynik nie musi być błędem: człowiek ocenia, czy tak miało być. Dobry wynik warto zapisać jako `example`.
+
+**„Bez różnic” to nie dowód.** Dane są losowe, więc raport może przeoczyć rzadki przypadek. Nie porówna też:
+
+- nowej funkcji, bo nie ma starej wersji, i funkcji ze zmienionymi parametrami,
+- funkcji, która nic nie zwraca, np. `main`, i tego, co funkcja zapisała w bazie albo wysłała: porównywany jest tylko zwrócony wynik. Zmiany w takim kodzie pokazuje [Użycie zasobów](#użycie-zasobów).
+
+Funkcje ze zmienionymi parametrami i bez wyniku raport wymienia z nazwy jako nieporównane.
+
 ## `sowa ask`: pytania o luki
 
 `sowa review` pokazuje, co się w specyfikacji zmieniło. `sowa ask` pokazuje, czego w niej brakuje: wynik, który daje obecny kod, a którego nie sprawdza żaden test.

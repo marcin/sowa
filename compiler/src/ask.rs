@@ -11,6 +11,7 @@
 // przechodzi z obecnym kodem i nie przechodzi z mutantem. Polecenie niczego nie zapisuje w projekcie.
 
 use crate::ast::*;
+use crate::codegen::is_cap;
 use crate::codegen_rs::Mutant;
 use crate::env::Env;
 use crate::mutate::{self, parallel};
@@ -27,13 +28,19 @@ use std::time::{Duration, Instant};
 const SHOWN: usize = 5;
 // Ile różnych danych dostaje funkcja i jak długo wolno ją wywoływać.
 const CASES: u32 = 300;
+// Porównanie wersji nie szuka danych do pytania, tylko różnicy, więc danych jest więcej.
+const PEER_CASES: u32 = 1000;
 const TIME: Duration = Duration::from_millis(1500);
 // Dłuższy wynik nie nadaje się do przeczytania w pytaniu.
 const SHORT: usize = 60;
 const WIDE: usize = 100;
+// Przy porównaniu wersji wynik idzie prawie cały, bo różnica może być daleko od początku.
+const WHOLE: usize = 4000;
 
 const TARGET: &str = "SOWA_ASK";
 const TRY: &str = "SOWA_ASK_TRY";
+// Katalogi starej i nowej wersji projektu, po jednym w linii: sowa review porównuje ich wyniki (results.rs).
+const PEERS: &str = "SOWA_ASK_PEERS";
 
 // Separatory w wyjściu procesu potomnego: pole, część pola, linia przykładu.
 const FIELD: char = '\u{1f}';
@@ -70,6 +77,13 @@ struct Probe<'a> {
     numbers: Vec<V>,
     // Nazwa zegara i jego stały czas.
     clock: Option<(&'static str, V)>,
+    // Porównanie wersji: danych nie trzeba umieć zapisać w Sowie, bo nie powstaje z nich przykład.
+    peers: bool,
+    // Teksty z kodu funkcji w każdej z wersji, a po nauce: wszystkie i te, które są tylko w jednej wersji,
+    // bo tam zmienia się wynik. Tak samo liczby.
+    words: Vec<BTreeSet<String>>,
+    fresh_words: Vec<String>,
+    fresh_numbers: Vec<V>,
 }
 
 // Przygotowane argumenty jednego wywołania.
@@ -85,7 +99,12 @@ struct Ready {
 pub fn probe(p: &Project, calls: &[Call], target: &str, spec: Vec<(&'static str, Spec)>) {
     rt::testing();
     let Some(call) = calls.iter().find(|c| c.name == target) else { return };
-    let mut pr = Probe { calls, spec, known: HashMap::new(), strings: vec![], numbers: vec![], clock: None };
+    // Obie wersje muszą dostać te same dane, więc każda uczy się z kodu i testów obu.
+    let peers: Option<Vec<Project>> = std::env::var(PEERS).ok().map(|t| t.lines().filter_map(|d| crate::project::load(Path::new(d)).ok()).collect());
+    if peers.as_ref().is_some_and(|ps| ps.len() != 2) {
+        return;
+    }
+    let mut pr = Probe { calls, spec, known: HashMap::new(), strings: vec![], numbers: vec![], clock: None, peers: peers.is_some(), words: vec![], fresh_words: vec![], fresh_numbers: vec![] };
     // Funkcja dostaje przypadkowe dane, więc nie może dostać prawdziwego pliku, bazy ani serwera.
     pr.spec.retain(|(_, s)| match s.ty {
         "Db" => s.url.is_none_or(|u| u == "memory"),
@@ -104,10 +123,25 @@ pub fn probe(p: &Project, calls: &[Call], target: &str, spec: Vec<(&'static str,
         },
         _ => None,
     });
-    pr.learn(p, target);
+    match &peers {
+        Some(ps) => {
+            let ends: Vec<usize> = ps
+                .iter()
+                .map(|p| {
+                    pr.learn(p, target);
+                    pr.numbers.len()
+                })
+                .collect();
+            pr.fresh_words = pr.words[0].symmetric_difference(&pr.words[1]).cloned().collect();
+            let (a, b) = pr.numbers.split_at(ends[0]);
+            let only = |a: &[V], b: &[V]| a.iter().filter(|x| !b.iter().any(|y| rt::eq(x, y))).cloned().collect::<Vec<_>>();
+            pr.fresh_numbers = [only(a, b), only(b, a)].concat();
+        }
+        None => pr.learn(p, target),
+    }
     let end = Instant::now() + TIME;
     let mut out = std::io::stdout();
-    for i in 0..CASES {
+    for i in 0..if pr.peers { PEER_CASES } else { CASES } {
         if Instant::now() > end {
             break;
         }
@@ -162,16 +196,9 @@ impl Probe<'_> {
     fn learn(&mut self, p: &Project, target: &str) {
         let mut found: Vec<((String, String), V)> = vec![];
         let mut texts = vec![];
-        let mut params: HashMap<&str, Vec<&str>> = HashMap::new();
-        for c in self.calls {
-            let mut names = vec![];
-            let mut i = 0;
-            for cap in &c.caps {
-                names.push(cap.is_none().then(|| (c.gens)(i, &vec![V::Unit; i])).flatten().map_or("", |(n, _)| n));
-                i += cap.is_none() as usize;
-            }
-            params.insert(c.name, names);
-        }
+        let fns = || p.files.iter().flat_map(|f| &f.items).filter_map(|it| if let Item::Fn(d) = it { Some(d) } else { None });
+        let name = |p: &'_ Param| if is_cap(&p.ty) { String::new() } else { p.name.clone() };
+        let params: HashMap<&str, Vec<String>> = fns().map(|d| (d.name.as_str(), d.params.iter().map(name).collect())).collect();
         let mut read = |b: &[Stmt]| {
             each_node(&mut b.to_vec(), &mut |n| {
                 let Node::Expr(e) = n else { return };
@@ -180,13 +207,12 @@ impl Probe<'_> {
                 }
                 let ExprKind::Call { name, args } = &e.kind else { return };
                 for (i, a) in args.iter().enumerate() {
-                    let field = a.name.as_deref().or_else(|| params.get(name.as_str())?.get(i).copied()).unwrap_or("");
+                    let field = a.name.as_deref().or_else(|| params.get(name.as_str())?.get(i).map(String::as_str)).unwrap_or("");
                     let items = if let ExprKind::List(xs) = &a.value.kind { &xs[..] } else { std::slice::from_ref(&a.value) };
                     found.extend(items.iter().filter_map(literal).map(|v| ((name.clone(), field.to_string()), v)));
                 }
             })
         };
-        let fns = || p.files.iter().flat_map(|f| &f.items).filter_map(|it| if let Item::Fn(d) = it { Some(d) } else { None });
         fns().flat_map(|d| &d.examples).for_each(|e| read(&e.stmts));
         p.docs.iter().flat_map(|m| &m.stmts).flatten().for_each(|b| read(b));
         case_steps(p).for_each(|b| read(b));
@@ -196,11 +222,12 @@ impl Probe<'_> {
                 vs.push(v);
             }
         }
-        self.strings = texts;
+        self.strings.extend(texts);
         // Kod funkcji i wszystkiego, co ona wywołuje.
         let bodies: HashMap<&str, &Vec<Stmt>> = fns().filter_map(|d| Some((d.name.as_str(), d.body.as_ref()?))).collect();
         let mut names = vec![target.to_string()];
         let mut ints = BTreeSet::new();
+        let mut words = BTreeSet::new();
         let mut i = 0;
         while i < names.len() {
             i += 1;
@@ -213,6 +240,9 @@ impl Probe<'_> {
                                 names.push(f.clone());
                             }
                         }
+                        ExprKind::Str(t) if !t.is_empty() => {
+                            words.insert(t.clone());
+                        }
                         ExprKind::Int(k) => ints.extend([k.saturating_sub(1), *k, k.saturating_add(1)]),
                         ExprKind::Dec(t) => match t.parse::<i64>() {
                             Ok(k) => ints.extend([k.saturating_sub(1), k, k.saturating_add(1)]),
@@ -224,6 +254,7 @@ impl Probe<'_> {
             });
         }
         self.numbers.extend(ints.into_iter().map(V::Int));
+        self.words.push(words);
     }
 
     // Uprawnienie do parametru: zasób testowy o tej samej nazwie albo pierwszy o tym typie.
@@ -317,9 +348,49 @@ impl Probe<'_> {
         None
     }
 
+    // Wartość blisko zmiany: liczba z kodu albo tekst z przykładu, w który wchodzi tekst z kodu.
+    // Dopisanie "data" do listy schematów widać dopiero przy `data:…`, a nie przy samym `data`.
+    fn near(&self, g: &mut Rng, key: Key) -> Option<V> {
+        if !self.fresh_numbers.is_empty() && g.f() < 0.5 {
+            return Some(g.pick(&self.fresh_numbers).clone());
+        }
+        let all: Vec<&String> = self.words.iter().flatten().collect();
+        let word = if !self.fresh_words.is_empty() && g.f() < 0.7 {
+            g.pick(&self.fresh_words)
+        } else if all.is_empty() {
+            return None;
+        } else {
+            *g.pick(&all)
+        };
+        let own = key.and_then(|(a, b)| self.known.get(&(a.to_string(), b.to_string())));
+        let texts = own.filter(|_| g.f() < 0.8).unwrap_or(&self.strings);
+        let V::Str(text) = (if texts.is_empty() { rt::s("") } else { g.pick(texts).clone() }) else { return None };
+        let cs: Vec<char> = text.chars().collect();
+        let at = (g.f() * (cs.len() + 1) as f64) as usize;
+        let (mut from, mut to) = (at, at);
+        if g.f() < 0.7 {
+            // Zamiast całego słowa, a poza słowem zamiast jednego znaku.
+            while from > 0 && cs[from - 1].is_alphanumeric() {
+                from -= 1;
+            }
+            while to < cs.len() && cs[to].is_alphanumeric() {
+                to += 1;
+            }
+            to = if from == to { (to + 1).min(cs.len()) } else { to };
+        }
+        Some(rt::s(&format!("{}{}{}", cs[..from].iter().collect::<String>(), word, cs[to..].iter().collect::<String>())))
+    }
+
     fn value(&self, d: &T, g: &mut Rng, key: Key, depth: usize) -> R {
         if depth > 12 {
             return Err(rt::Ctl::Type("za głęboki typ".into()));
+        }
+        if self.peers
+            && g.f() < 0.3
+            && let Some(v) = self.near(g, key)
+            && let Ok(v) = rt::conform_s(d, v, "")
+        {
+            return Ok(v);
         }
         if let Some(vs) = key.and_then(|(a, b)| self.known.get(&(a.to_string(), b.to_string())))
             && g.f() < 0.6
@@ -345,6 +416,10 @@ impl Probe<'_> {
                     V::Int(*g.pick(&[0, 1, 1, 2, 2, 3, 5, 10, 100, -1]))
                 }
                 P::Money => {
+                    // Różnicę w zaokrągleniu widać tylko przy niektórych kwotach.
+                    if self.peers && g.f() < 0.5 {
+                        return Ok(rt::dec_lit(&format!("{}.{:02}", (g.f() * 200.0) as u32, (g.f() * 100.0) as u32)));
+                    }
                     if g.f() < 0.2 && let Some(n) = self.number(g) {
                         return rt::conform_s(d, n, "");
                     }
@@ -413,7 +488,10 @@ impl Probe<'_> {
 
     // Argument wywołania. Długi rekord dostaje własną zmienną, a za nim jego długie pola.
     fn arg(&self, v: &V, name: &str, r: &mut Ready) -> Option<String> {
-        let whole = self.src(v)?;
+        let whole = match self.src(v) {
+            None if self.peers => return Some(cut(&rt::show(v), WIDE)),
+            t => t?,
+        };
         if whole.chars().count() <= SHORT {
             return Some(whole);
         }
@@ -441,7 +519,13 @@ impl Probe<'_> {
     fn paths(&self, v: &V, path: String, out: &mut String, depth: usize) {
         let shown = rt::show(v);
         // Z długiego rekordu wystarczy nazwa.
-        let brief = if shown.chars().count() > SHORT && !tag(v).is_empty() { format!("{}(…)", tag(v)) } else { cut(&shown, SHORT) };
+        let brief = if self.peers {
+            cut(&shown, WHOLE)
+        } else if shown.chars().count() > SHORT && !tag(v).is_empty() {
+            format!("{}(…)", tag(v))
+        } else {
+            cut(&shown, SHORT)
+        };
         let src = self.src(v).filter(|t| t.chars().count() <= 2 * WIDE).unwrap_or_default();
         let kind = match v {
             V::Bool(_) => "Bool",
@@ -547,25 +631,25 @@ pub fn attach(root: &Path, files: &mut [SourceFile]) -> Option<Diag> {
 
 // ---------- pytania ----------
 
-struct Part {
+pub struct Part {
     kind: String,
-    id: String,
-    shown: String,
+    pub id: String,
+    pub shown: String,
     src: String,
 }
 
-struct Case {
-    args: String,
-    cost: usize,
-    lines: Vec<String>,
-    call: String,
+pub struct Case {
+    pub args: String,
+    pub cost: usize,
+    pub lines: Vec<String>,
+    pub call: String,
     tried: bool,
     var: String,
     // Ścieżki w wyniku ("" to cały wynik) albo komunikat błędu programu.
-    out: Result<BTreeMap<String, Part>, String>,
+    pub out: Result<BTreeMap<String, Part>, String>,
 }
 
-type Cases = BTreeMap<u32, Case>;
+pub type Cases = BTreeMap<u32, Case>;
 
 fn read_cases(text: &str) -> Cases {
     let mut all = Cases::new();
@@ -681,7 +765,7 @@ impl Child<'_> {
     fn cmd(&self, mutant: Option<usize>) -> Command {
         let mut c = Command::new(&self.exe);
         c.arg("test").arg(&self.p.root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        for k in [mutate::MUTANT, mutate::ONLY, TARGET, TRY] {
+        for k in [mutate::MUTANT, mutate::ONLY, TARGET, TRY, PEERS] {
             c.env_remove(k);
         }
         if let Some(k) = mutant {
@@ -691,15 +775,7 @@ impl Child<'_> {
     }
 
     fn cases(&self, target: &str, mutant: Option<usize>) -> Cases {
-        let Ok(mut ch) = self.cmd(mutant).env(TARGET, target).stdout(Stdio::piped()).spawn() else { return Cases::new() };
-        let mut pipe = ch.stdout.take().unwrap();
-        let read = std::thread::spawn(move || {
-            let mut b = vec![];
-            let _ = pipe.read_to_end(&mut b);
-            b
-        });
-        mutate::wait(&mut ch, TIME * 2);
-        read_cases(&String::from_utf8_lossy(&read.join().unwrap_or_default()))
+        run_child(self.cmd(mutant).env(TARGET, target))
     }
 
     // Czy przykład przechodzi z obecnym kodem i nie przechodzi z mutantem.
@@ -717,6 +793,25 @@ impl Child<'_> {
         let _ = std::fs::remove_file(&file);
         r
     }
+}
+
+fn run_child(c: &mut Command) -> Cases {
+    let Ok(mut ch) = c.stdout(Stdio::piped()).spawn() else { return Cases::new() };
+    let mut pipe = ch.stdout.take().unwrap();
+    let read = std::thread::spawn(move || {
+        let mut b = vec![];
+        let _ = pipe.read_to_end(&mut b);
+        b
+    });
+    mutate::wait(&mut ch, TIME * 2);
+    read_cases(&String::from_utf8_lossy(&read.join().unwrap_or_default()))
+}
+
+// Wyniki funkcji w dwóch wersjach projektu, dla tych samych danych.
+pub fn both(exe: &Path, old: &Project, new: &Project, target: &str) -> (Cases, Cases) {
+    let peers = format!("{}\n{}", old.root.display(), new.root.display());
+    let of = |p| run_child(Child { exe: exe.to_path_buf(), p }.cmd(None).env(PEERS, &peers).env(TARGET, target));
+    (of(old), of(new))
 }
 
 // Funkcje ze specyfikacji, przez które widać zmianę w funkcji `name`: ona sama i jej najbliżsi wywołujący.
