@@ -1,0 +1,12 @@
+desc Parametry i argumenty.
+
+fn argument_places(f: Func, args: List<Operand>) -> List<Int>
+  desc Kolejne argumenty Int idą do x0, x1 i dalej, a Float do d0, d1 i dalej.
+
+fn early_exits(f: Func) -> List<Int>
+  desc Wyniki znane, zanim powstanie ramka.
+
+fn take_params(frame: Frame) -> List<Int>
+  desc Przenosi parametry z rejestrów, w których przyszły, do ich domów.
+
+fn pass_args(frame: Frame, args: List<Operand>) -> List<Int>

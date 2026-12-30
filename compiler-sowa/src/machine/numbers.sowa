@@ -1,0 +1,41 @@
+desc
+  Liczby w rozkazach. Rejestr ma 64 bity, a Int mniej, więc liczba to dwie połówki po 32 bity, ujemna
+  w dopełnieniu do dwóch.
+
+type Wide
+  high: Int
+  low: Int
+
+type Constant = NoConstant | ConstantBits(bits: Int)
+  desc Stała wpisana w rozkaz: bity na swoim miejscu albo nic, gdy się w nim nie mieści.
+
+fn wide(x: Int) -> Wide
+  example wide(-1) == Wide(high: 4294967295, low: 4294967295)
+  example wide(4294967298) == Wide(high: 1, low: 2)
+
+fn negate(w: Wide) -> Wide
+  desc Liczba z przeciwnym znakiem.
+  example negate(wide(5)) == wide(-5)
+  example negate(wide(0)) == wide(0)
+
+fn power_of_two(w: Wide) -> Int
+  desc Której potędze dwójki równa się liczba; -1, gdy żadnej.
+  example power_of_two(wide(4096)) == 12
+  example power_of_two(wide(-4096)) == -1
+
+fn small_constant(x: Int) -> Constant
+  desc Stała w add, sub i cmp: 12 bitów, także przesuniętych o 12.
+  example small_constant(5) == ConstantBits(bits: 5120)
+  example small_constant(4097) == NoConstant
+
+fn pattern_constant(w: Wide) -> Constant
+  desc
+    Stała w and, orr i eor: powtórzony wzór z jednym ciągiem jedynek, który może przechodzić przez koniec wzoru.
+  example pattern_constant(wide(255)) == ConstantBits(bits: 4201472)
+  example pattern_constant(wide(5)) == NoConstant
+
+fn float_bits(x: Float) -> Wide
+  desc Bity liczby Float.
+  example float_bits(1.0) == Wide(high: 1072693248, low: 0)
+  example float_bits(-2.5) == Wide(high: 3221487616, low: 0)
+  example float_bits(0.1) == Wide(high: 1069128089, low: 2576980378)

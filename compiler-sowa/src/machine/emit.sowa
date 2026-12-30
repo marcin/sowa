@@ -1,0 +1,10 @@
+desc Rozkazy jednej funkcji.
+
+type Piece
+  desc short: skok z warunkiem nie sięga celu.
+
+  words: List<Int>
+  refs: List<Reference>
+  short: Bool
+
+fn translate(f: Func, helpers: Helpers) -> Piece
