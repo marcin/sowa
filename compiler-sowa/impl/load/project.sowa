@@ -75,6 +75,8 @@ fn without_end(text: String, end: String) -> String
 fn under(dir: String, path: String) -> String
   if dir == "" || dir == "."
     return path
+  if without_end(dir, "/") != dir
+    return dir + path
   return dir + "/" + path
 
 fn setting(toml: Map<String, List<TomlEntry>>, key: String, default: String) -> String
@@ -114,23 +116,21 @@ fn read_project(root: String, first_id: Int, files: Files) -> Read | LoadError
   tests_dir = setting(toml, "tests", "tests")
   docs_dir = setting(toml, "docs", "docs")
   cases = read_cases(section(toml, "test"))
-  src = read_sources(root, src_dir, false, false, first_id, files)
-  bodies = read_sources(root, impl_dir, true, false, src.next_id, files)
-  tests = read_sources(root, tests_dir, false, true, bodies.next_id, files)
-  docs = read_docs(root, docs_dir, tests.next_id, files)
-  diags = cases.diags + src.diags + bodies.diags + tests.diags
-  if len(diags) > 0
-    return NotLoaded(diags: diags)
+  var read = Sources(files: [], tests: [], diags: cases.diags, next_id: first_id, reals: false)
+  for dir in [src_dir, impl_dir, tests_dir]
+    read = read_sources(read, under(root, clean(dir)), clean(dir), dir == impl_dir, dir == tests_dir, files)
+  docs = read_docs(root, docs_dir, read.next_id, files)
+  if len(read.diags) > 0
+    return NotLoaded(diags: read.diags)
   project = Project(
     root: root, name: setting(toml, "name", "app"), toml: toml, src_dir: src_dir, impl_dir: impl_dir, docs_dir: docs_dir,
-    tests_dir: tests_dir, files: src.found + bodies.found, tests: tests.found, docs: docs.docs,
+    tests_dir: tests_dir, files: read.files, tests: read.tests, docs: docs.docs,
     codeowners: read_rules([".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"], root, files),
     gitattributes: read_rules([".gitattributes"], root, files), libs: [], lib_files: [], dirs: [], cases: cases.cases,
     kinds: static_kinds(toml, impl_dir, root, files)
   )
   attached = try attach_dirs(project)
-  reals = src.reals || bodies.reals || tests.reals || docs.reals
-  return Read(project: with_main_resources(attached), next_id: docs.next_id, reals: reals)
+  return Read(project: with_main_resources(attached), next_id: docs.next_id, reals: read.reals || docs.reals)
 
 type Cases
   cases: Int
@@ -157,31 +157,41 @@ fn int_value(value: TomlValue) -> Int
     _ => return 0
 
 type Sources
-  found: List<SourceFile>
+  files: List<SourceFile>
+  tests: List<SourceFile>
   diags: List<Diag>
   next_id: Int
   reals: Bool
 
-fn read_sources(root: String, dir: String, is_impl: Bool, is_tests: Bool, first_id: Int, files: Files) -> Sources
-  start = without_end(dir, "/")
-  var found = []
-  var diags = []
-  var id = first_id
-  var reals = false
-  for name in walk(under(root, start), "sowa", files)
-    path = under(start, name)
-    module = without_extensions(name)
-    match files.read(under(root, path))
+fn read_sources(before: Sources, place: String, dir: String, is_impl: Bool, is_tests: Bool, files: Files) -> Sources
+  var out = before
+  for name in walk(place, "sowa", files)
+    path = under(dir, name)
+    match files.read(under(place, name))
       String source =>
-        reals = reals || has_real(source)
-        match (parse(source, path, module, is_impl, is_tests, id))
+        id = out.next_id
+        out = out with reals: out.reals || has_real(source)
+        match (parse(source, path, without_extensions(name), is_impl, is_tests, id))
           syntax.ParsedFile p =>
-            found = found + [p.file]
-            id = p.next_id
-          Diag d => diags = diags + [d]
-      NotText => diags = diags + [Diag(file: path, line: 0, message: read_error(path, NotText, files))]
-      FileError e => diags = diags + [Diag(file: path, line: 0, message: read_error(under(root, path), e, files))]
-  return Sources(found: found, diags: diags, next_id: id, reals: reals)
+            if is_tests
+              out = out with tests: out.tests + [p.file], next_id: p.next_id
+            else
+              out = out with files: out.files + [p.file], next_id: p.next_id
+          Diag d => out = out with diags: out.diags + [d]
+      NotText => out = out with diags: out.diags + [Diag(file: path, line: 0, message: read_error(path, NotText, files))]
+      FileError e => out = out with diags: out.diags + [Diag(file: path, line: 0, message: read_error(under(place, name), e, files))]
+  return out
+
+// Ścieżka z sowa.toml bez `./` na początku: tak stoi w komunikatach.
+fn clean(dir: String) -> String
+  if dir == "."
+    return ""
+  var out = dir
+  while starts_with(out, "./")
+    out = drop_prefix(out, "./")
+    while starts_with(out, "/")
+      out = drop_prefix(out, "/")
+  return out
 
 fn parse(source: String, path: String, module: String, is_impl: Bool, is_tests: Bool, id: Int) -> syntax.ParsedFile | Diag
   if is_tests
@@ -205,12 +215,12 @@ type Docs
   reals: Bool
 
 fn read_docs(root: String, dir: String, first_id: Int, files: Files) -> Docs
-  start = without_end(dir, "/")
+  place = under(root, clean(dir))
   var docs = []
   var id = first_id
   var reals = false
-  for name in walk(under(root, start), "md", files)
-    source = files.read(under(root, under(start, name))) as String or ""
+  for name in walk(place, "md", files)
+    source = files.read(under(place, name)) as String or ""
     read = read_doc(name, dir + "/" + name, source, id)
     id = read.next_id
     reals = reals || len(read.doc.blocks.filter(b => has_real(b.code))) > 0

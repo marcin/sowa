@@ -5,7 +5,7 @@ fn parse_toml(source: String) -> Map<String, List<TomlEntry>> | TomlError
   var line = 0
   for raw in split(source, "\n")
     line = line + 1
-    text = trim(strip_comment(raw))
+    text = trim_line(strip_comment(raw))
     if starts_with(text, "[")
       cs = chars(text)
       if at(cs, len(cs) - 1) != "]"
@@ -17,7 +17,7 @@ fn parse_toml(source: String) -> Map<String, List<TomlEntry>> | TomlError
       if key == text
         return BadToml(line: line, message: "oczekiwano `klucz = wartość`")
       value = try entry_value(chars(drop_prefix(text, key + "=")), line)
-      found = found + [Found(section: name, entry: TomlEntry(key: trim(key), value: value, line: line))]
+      found = found + [Found(section: name, entry: TomlEntry(key: trim_line(key), value: value, line: line))]
   by_section = group_by(found, f => f.section)
   var out = empty_map()
   for s in sort_by(distinct(sections), s => s)

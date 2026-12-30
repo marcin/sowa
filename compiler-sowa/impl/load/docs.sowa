@@ -9,7 +9,7 @@ fn read_doc(rel: String, path: String, source: String, first_id: Int) -> ReadDoc
   var n = 0
   for line in lines_of(source)
     n = n + 1
-    text = trim(line)
+    text = trim_line(line)
     if starts_with(text, "```")
       if in_code && is_sowa
         blocks = blocks + [DocBlock(line: start, code: join(code, ""), steps: DocBody(steps: []))]
@@ -43,6 +43,12 @@ fn lines_of(text: String) -> List<String>
     if len(out) + 1 < len(lines) || line != ""
       out = out + [without_return(line)]
   return out
+
+fn trim_line(line: String) -> String
+  mark = char(65279)
+  if starts_with(line, mark)
+    return mark + trim(line)
+  return trim(line)
 
 fn without_return(line: String) -> String
   if not contains(line, char(13))

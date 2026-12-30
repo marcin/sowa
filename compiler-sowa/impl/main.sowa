@@ -48,4 +48,44 @@ fn dump(stage: String, root: String, files: Files) -> String
     load.Project p =>
       if stage == "names"
         return join(names.build(p.files + p.lib_files).diags.map(d => "nazwy: " + names.diag_text(d) + "\n"), "")
+      if stage == "load"
+        return loaded(p)
       return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
+
+// To, czego nie ma w `project`: sowa.toml, docs/, CODEOWNERS i biblioteki.
+fn loaded(p: load.Project) -> String
+  var out = ["projekt " + p.name + " przypadki " + to_string(p.cases) + " biblioteka " + to_string(load.is_library(p))]
+  out = out + ([p.src_dir, p.impl_dir, p.docs_dir, p.tests_dir] + p.dirs).map(d => "katalog " + d)
+  for name in keys(p.toml)
+    out = out + ["[" + name + "]"] + load.section(p.toml, name).map(e => to_string(e.line) + " " + e.key + " " + value_text(e.value))
+  out = out + p.codeowners.map(r => "właściciele " + r.pattern + " " + join(r.words, "|"))
+  out = out + p.gitattributes.map(r => "atrybuty " + r.pattern + " " + join(r.words, "|"))
+  for d in p.docs
+    out = out + ["dokument " + d.rel, "kotwice " + join(d.anchors, "|")]
+    out = out + d.headings.map(h => "nagłówek " + to_string(h.line) + " " + h.name) + d.refs.map(r => "odnośnik " + to_string(r.line) + " " + r.name)
+    for b in d.blocks
+      out = out + ["blok " + to_string(b.line), b.code, steps_text(d.rel, b)]
+  text = join(out.map(line => line + "\n"), "") + join(load.library_rules(p).map(d => "zasada: " + names.diag_text(d) + "\n"), "")
+  return text + join(p.libs.map(l => library_text(l)), "")
+
+fn library_text(l: load.Library) -> String
+  trees = (l.proj.files + l.proj.tests).map(f => syntax.show_tree(f))
+  return "biblioteka " + l.name + " " + l.path + "\n" + loaded(l.proj) + join(trees, "")
+
+// Bez ostatniego końca linii.
+fn steps_text(path: String, block: load.DocBlock) -> String
+  match block.steps
+    load.DocError e => return "błąd: " + names.diag_text(e.diag)
+    load.DocBody b =>
+      test = TestDecl(name: "", line: block.line, steps: b.steps, lines: 0)
+      file = SourceFile(path: path, module: "", is_impl: false, is_lib: false, header: [], items: [], tests: [test], stray: [])
+      parts = split(syntax.show_tree(file), "\n")
+      return at(parts, 0) + "\n" + at(parts, 1)
+
+fn value_text(value: load.TomlValue) -> String
+  match value
+    load.TomlText t => return "\"" + t.text + "\""
+    load.TomlInt n => return to_string(n.value)
+    load.TomlBool b => return to_string(b.value)
+    load.TomlList l => return "[" + join(l.items.map(v => value_text(v)), ", ") + "]"
+    load.TomlTable t => return "{" + join(t.fields.map(f => f.name + " = " + value_text(f.value)), ", ") + "}"
