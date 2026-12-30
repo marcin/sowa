@@ -111,9 +111,10 @@ fn dump_project(stage: String, p: load.Project, env: names.Env, files: Files) ->
       match lower.lower_program(p, env, checking.resource_names(p, "resources"), [], true, builder.helper_names(), files)
         lower.CannotLower e => return DumpError(message: e.text)
         lower.Lowered l =>
-          if stage == "data"
-            return data_text(l.program)
-          return ir_text(stage, l.program.funcs)
+          match stage
+            "data" => return data_text(l.program)
+            "code" => return ir_text(stage, tidy.tidy_funcs(l.program.funcs))
+            _ => return ir_text(stage, l.program.funcs)
 
 fn ir_text(stage: String, funcs: List<MaybeFunc>) -> String
   match stage
