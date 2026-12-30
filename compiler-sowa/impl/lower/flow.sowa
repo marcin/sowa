@@ -708,9 +708,10 @@ fn bind_pattern_list(c: Ctx, s: Low, v: Val, never: Int) -> MadeMaybeVal
     g = m.state
   if not (lent.kind is KDyn)
     return as_list(c, g, lent, never)
+  dyns = list_kind(g.kinds, KDyn)
   m = mem(g, lent)
   here = m.value
-  x = load(m.state, past(here, 8), list_kind(m.state.kinds, KDyn))
+  x = load(m.state, past(here, 8), dyns)
   list = x.value
   return MadeMaybeVal(state: x.state, value: list)
 
