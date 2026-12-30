@@ -24,7 +24,7 @@ type Pending
   line: Int
 
 fn warnings(project: load.Project, env: names.Env, files: Files) -> List<Diag>
-  match files.read(project.root + "/docs.lock")
+  match files.read(load.under(project.root, "docs.lock"))
     String text => return pending(project, env, rows(text)).map(p => warning(project.docs_dir, p))
     _ => return []
 

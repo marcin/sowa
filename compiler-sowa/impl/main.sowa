@@ -92,18 +92,13 @@ fn skipped_proofs(project: load.Project) -> List<Diag>
   return out
 
 fn build(project: load.Project, env: names.Env, files: Files, templates: Files, output: ExecutableFiles) -> String | Failure
-  path = without_dot(project.root) + ".sowa/app"
+  path = load.under(project.root, ".sowa/app")
   match builder.program_file(project, env, [], "app", files, templates)
     builder.BuildError e => return Failure(code: 1, message: project.name + ": " + e.message)
     Bytes program =>
       match output.write(path, program)
         FileSaved => return project.name + ": zapisano " + path
         FileError => return Failure(code: 1, message: project.name + ": nie można zapisać " + path)
-
-fn without_dot(root: String) -> String
-  if root == "."
-    return ""
-  return root + "/"
 
 fn diag_lines(kind: String, found: List<Diag>) -> String
   return join(found.map(d => kind + ": " + names.diag_text(d) + "\n"), "")
