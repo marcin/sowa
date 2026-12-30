@@ -883,7 +883,7 @@ fn convert_alt(c: Ctx, s: Low, alt: MaybeAlt, float: Bool) -> MadeVal
 fn convert_result(c: Ctx, s: Low, value: MaybeExpr) -> MadeVal
   match value
     NoExpr => return MadeVal(state: s, value: unit_val())
-    e => return ex(c, s, e)
+    Expr e => return ex(c, s, e)
 
 fn convert_widen(c: Ctx, s: Low, v: Val) -> MadeVal
   d = to_dyn(c, s, v)
