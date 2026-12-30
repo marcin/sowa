@@ -1,6 +1,76 @@
 // program.rs:66 (lower)
-fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, helpers: List<String>) -> Lowered | CannotLower
-  return CannotLower(text: "tłumaczenie całego programu nie jest jeszcze gotowe")
+fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, embed: Bool, helpers: List<String>, files: Files) -> Lowered | CannotLower
+  if names.find_fn(env, "main") is NoKey
+    return CannotLower(text: "program nie ma funkcji main")
+  begin = program(env, helpers)
+  c = begin.ctx
+  m = entry(c, begin.state, "main", len(resources))
+  main_id = m.value
+  r = resource_specs(c, m.state, p, fakes, embed, files)
+  if r.error != ""
+    return CannotLower(text: r.error)
+  specs = r.value
+  d = defs(c, r.state)
+  types = d.value
+  s = run_jobs(c, d.state)
+  if s.odd != ""
+    return CannotLower(text: s.odd)
+  h = head(s, types, main_id, resources, specs)
+  words = h.value
+  at_ = put_desc(h.state, words)
+  start_at = at_.value
+  g = at_.state
+  data = with_start(g.data.b, start_at)
+  return Lowered(program: Program(funcs: all_funcs(g), data: data, ones: len(g.ones), places: g.data.fns), helps: c.helps)
+
+fn run_jobs(c: Ctx, s: Low) -> Low
+  var g = s
+  while g.todo_count > 0 && g.odd == ""
+    n = get(g.todo, g.todo_count - 1) as Int or 0
+    j = at(g.jobs, n)
+    g = run_job(c, (g with todo_count: g.todo_count - 1), j)
+  return g
+
+// Numery bez funkcji zostają puste.
+fn all_funcs(s: Low) -> List<MaybeFunc>
+  var out = []
+  var id = 0
+  while id < s.func_count
+    match get(s.func_at, id)
+      Int i => out = out + [at(s.func_list, i)]
+      NoKey => out = out + [NoFunc]
+    id = id + 1
+  return out
+
+// Położenie nagłówka zajmuje pierwsze cztery bajty danych.
+fn with_start(b: Bytes, offset: Int) -> Bytes
+  var out = le_word(offset)
+  var i = 4
+  while i < len(b)
+    out = out + bytes([at(b, i)])
+    i = i + 1
+  return out
+
+// Nagłówek danych: typy wartości, typy sprawdzane w runtime, typy programu, main i zasoby.
+fn head(s: Low, types: Desc, main_id: Int, resources: List<String>, specs: Desc) -> MadeDesc
+  var d = add_words(new_desc(), [s.rep_count])
+  var i = 0
+  while i < s.rep_count
+    d = join_desc(d, rep_desc(s, i))
+    i = i + 1
+  d = add_words(d, [s.type_count])
+  var g = s
+  i = 0
+  while i < s.type_count
+    m = put_desc(g, type_desc(g, i))
+    offset = m.value
+    g = m.state
+    d = add_words(d, [offset])
+    i = i + 1
+  d = add_words(desc_fn(join_desc(d, types), main_id), [len(resources)])
+  m = desc_texts(g, d, resources)
+  out = m.value
+  return MadeDesc(state: m.state, value: join_desc(out, specs))
 
 // program.rs:143
 fn want(c: Ctx, s: Low, name: String, any: Bool) -> Low
@@ -132,7 +202,87 @@ fn def_fields(c: Ctx, s: Low, fs: List<Field>, name: String, d: Desc) -> MadeDes
     g = m.state
   return MadeDesc(state: g, value: out)
 
+fn resource_specs(c: Ctx, s: Low, p: load.Project, fakes: List<String>, embed: Bool, files: Files) -> MadeSpec
+  test = load.section(p.toml, "resources.test")
+  entries = load.section(p.toml, "resources")
+  var out = MadeSpec(state: s, value: add_words(new_desc(), [len(entries)]), error: "")
+  for e in entries
+    var used = e
+    if contains(fakes, e.key)
+      for t in test
+        if t.key == e.key
+          used = t
+    d = out.value
+    if out.error == ""
+      out = spec(c, out.state, p, used, embed, files, d)
+  return out
+
 // Zasób z sowa.toml. Dopisuje jego opis do d.
 // program.rs:251
-fn spec(c: Ctx, s: Low, p: load.Project, e: load.TomlEntry, d: Desc) -> MadeSpec
-  return MadeSpec(state: bug(s, "nie ma jeszcze funkcji spec"), value: d, error: "")
+fn spec(c: Ctx, s: Low, p: load.Project, e: load.TomlEntry, embed: Bool, files: Files, d: Desc) -> MadeSpec
+  m = desc_texts(s, d, [e.key, load.toml_text(e.value, "type") as String or ""])
+  var out = m.value
+  var g = m.state
+  for k in ["url", "now", "seed", "seed_env", "listen", "token_env", "server", "from", "login_env", "dir", "input", "cors"]
+    o = desc_opt(g, out, option(e.value, k))
+    out = o.value
+    g = o.state
+  f = load.toml_text(e.value, "fake") as String or ""
+  if f != "" && has_key(c.sig_ids, f)
+    n = entry(c, g, f, 1)
+    out = desc_fn(out, n.value)
+    g = n.state
+  else
+    out = add_words(out, [0])
+  match load.toml_field(e.value, "args")
+    load.TomlList l =>
+      texts = arg_texts(l.items)
+      a = desc_texts(g, add_words(out, [1, len(texts)]), texts)
+      out = a.value
+      g = a.state
+    _ => out = add_words(out, [0])
+  match load.toml_text(e.value, "static")
+    NoKey => return MadeSpec(state: g, value: add_words(out, [0]), error: "")
+    String dir =>
+      if embed
+        return static_files(g, p.root + "/" + dir, files, out)
+      t = desc_text(g, add_words(out, [1]), dir)
+      d2 = t.value
+      return MadeSpec(state: t.state, value: d2, error: "")
+
+fn option(value: load.TomlValue, name: String) -> facts.MaybeText
+  match load.toml_field(value, name)
+    load.TomlText t => return t.text
+    load.TomlInt n =>
+      if name == "seed"
+        return to_string(n.value)
+      return facts.NoText
+    _ => return facts.NoText
+
+fn arg_texts(items: List<load.TomlValue>) -> List<String>
+  var out = []
+  for x in items
+    match x
+      load.TomlText t => out = out + [t.text]
+      _ => _ = x
+  return out
+
+// Pliki strony razem z zawartością. Katalogu, którego nie da się przeczytać, nie zgłasza, tak jak Rust.
+fn static_files(s: Low, dir: String, files: Files, d: Desc) -> MadeSpec
+  match facts.public_files(dir, files)
+    List list => return embed_files(s, list, files, d)
+    _ => return MadeSpec(state: s, value: add_words(d, [2, 0]), error: "")
+
+fn embed_files(s: Low, list: List<facts.PublicFile>, files: Files, d: Desc) -> MadeSpec
+  var out = add_words(d, [2, len(list)])
+  var g = s
+  for f in list
+    match files.read_bytes(f.path)
+      Bytes b =>
+        n = desc_text(g, out, f.name)
+        out = n.value
+        w = desc_bytes(n.state, out, b)
+        out = w.value
+        g = w.state
+      _ => return MadeSpec(state: g, value: out, error: f.path + ": nie da się przeczytać")
+  return MadeSpec(state: g, value: out, error: "")

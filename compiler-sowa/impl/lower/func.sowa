@@ -258,11 +258,11 @@ fn gen_keep(g: Gen, tok: Int, what: Held, rep: Int) -> Gen
 
 fn clean_key(what: Held, rep: Int, next: Int) -> String
   match what
-    HeldReg h => return "r{h.reg}:{rep}:{next}"
+    HeldReg h => return "r" + to_string(h.reg) + ":" + to_string(rep) + ":" + to_string(next)
     HeldMemory h =>
       match h.at
-        SlotAt a => return "s{a.slot}.{a.offset}:{rep}:{next}"
-        RegAt a => return "m{a.reg}.{a.offset}:{rep}:{next}"
+        SlotAt a => return "s" + to_string(a.slot) + "." + to_string(a.offset) + ":" + to_string(rep) + ":" + to_string(next)
+        RegAt a => return "m" + to_string(a.reg) + "." + to_string(a.offset) + ":" + to_string(rep) + ":" + to_string(next)
 
 // func.rs:176
 fn let_go(s: Low, tok: Int) -> Low

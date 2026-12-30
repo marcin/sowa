@@ -548,7 +548,7 @@ fn is_text(c: Ctx, s: Low, v: Val, t: String) -> MadeCmp
 
 // expr.rs:1080
 fn leaked(id: Int, shapes: List<TypeExpr>) -> PlacedType
-  return placed(UnionType(alts: shapes), "try{id}")
+  return placed(UnionType(alts: shapes), "try" + to_string(id))
 
 // expr.rs:1083
 fn is_word(s: Low, v: Val, t: String, w: List<Operand>) -> MadeCmp

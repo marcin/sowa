@@ -89,13 +89,15 @@ fn ask_holds(a: Ask, lent: List<List<Bool>>) -> Bool
 
 // lower.rs:1777
 fn program(env: names.Env, helpers: List<String>) -> Setup
-  var s = new_low(empty_map())
+  // Na początku danych leży położenie nagłówka.
+  low = new_low(empty_map())
+  var s = low with data: (low.data with b: bytes([0, 0, 0, 0]))
   var c = Ctx(env: env, sig_ids: empty_map(), sigs: [], helps: help_ids(helpers))
   for f in env.fn_list
     match f.body
       Body b =>
         s = s with moved: moves.body_moves(b.steps, s.moved)
-        m = new_sig(c, s, f.decl, b.steps, f.file.path)
+        m = new_sig(c, s, f.decl, b.steps, code_file(f))
         sig = m.value
         s = m.state
         number = len(c.sigs)
@@ -104,6 +106,12 @@ fn program(env: names.Env, helpers: List<String>) -> Setup
   l = lend(c, s)
   sigs = l.value
   return Setup(state: l.state, ctx: (c with sigs: sigs))
+
+// Plik z kodem funkcji: ten z impl/, gdy jest.
+fn code_file(f: names.FnEntry) -> String
+  match f.imp
+    names.FnSource i => return i.file.path
+    names.NoFn => return f.file.path
 
 fn help_ids(list: List<String>) -> Map<String, Int>
   var out = empty_map()
@@ -309,13 +317,13 @@ fn function_any(c: Ctx, s: Low, name: String) -> Low
       var known = []
       i = 0
       for p in x.decl.params
-        w = wh(g, "{name}: parametr {p.name}")
+        w = wh(g, name + ": parametr " + p.name)
         place = w.value
         var_ = at(all, i)
         g = w.state with scopes: scopes_of(known + [var_])
         t = take_var(c, g, i)
         raw = t.value
-        m = conform(c, t.state, raw, placed(p.shape, "p{x.id}.{i}"), place, at(x.params, i))
+        m = conform(c, t.state, raw, placed(p.shape, "p" + to_string(x.id) + "." + to_string(i)), place, at(x.params, i))
         v = m.value
         g = m.state
         // Następne typy czytają już sprawdzoną wartość.
@@ -458,12 +466,12 @@ fn check_params(c: Ctx, s: Low, x: Sig) -> MadeToks
   var toks = []
   var i = 0
   for p in x.decl.params
-    t = placed(p.shape, "p{x.id}.{i}")
+    t = placed(p.shape, "p" + to_string(x.id) + "." + to_string(i))
     m = trusted(c, g, t, at(x.params, i))
     known = m.value
     g = m.state
     if not known
-      w = wh(g, "{x.decl.name}: parametr {p.name}")
+      w = wh(g, x.decl.name + ": parametr " + p.name)
       place = w.value
       g = w.state
       // Typ parametru widzi tylko wcześniejsze parametry.
@@ -527,7 +535,7 @@ fn function_body(c: Ctx, s: Low, x: Sig, out: At, low: List<Int>, seen: List<Var
       w = wh(g, x.decl.name + ": wynik")
       place = w.value
       g = w.state
-      check = CheckType(shape: placed(shape, "r{x.id}"), wh: place)
+      check = CheckType(shape: placed(shape, "r" + to_string(x.id)), wh: place)
   var keep = low
   for v in seen
     if v.tok != 0

@@ -1,9 +1,13 @@
 desc Cały program: funkcje, które wołają się nawzajem, typy, zasoby i nagłówek danych.
 
-fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, helpers: List<String>) -> Lowered | CannotLower
+fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, embed: Bool, helpers: List<String>, files: Files) -> Lowered | CannotLower
   desc
     Kod pośredni i dane całego programu. resources: zasoby dla main, w kolejności parametrów. fakes: te z nich,
-    które biorą opis z [resources.test]. helpers: nazwy pomocników w kolejności TABLE.
+    które biorą opis z [resources.test]. embed: pliki ze `static` trafiają do programu. helpers: nazwy pomocników
+    w kolejności TABLE.
+
+fn run_jobs(c: Ctx, s: Low) -> Low
+  desc Tłumaczy funkcje, dopóki są potrzebne następne. Kończy przy pierwszej, której nie umie.
 
 fn want(c: Ctx, s: Low, name: String, any: Bool) -> Low
   desc Funkcja będzie potrzebna. Jej numer daje `fn_id`.
