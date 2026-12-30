@@ -112,7 +112,7 @@ pub fn probe(p: &Project, calls: &[Call], target: &str, spec: Vec<(&'static str,
         if Instant::now() > end {
             break;
         }
-        let mut g = Rng(rt::hash(&format!("{} {}", target, i)));
+        let mut g = Rng::new(rt::hash(&format!("{} {}", target, i)));
         let mut res = HashMap::new();
         let Some(ready) = pr.ready(call, &mut g, &mut res, 0) else { continue };
         let mut s = format!("{}{FIELD}{}{FIELD}", i, ready.args.iter().map(rt::show).collect::<Vec<_>>().join(", "));

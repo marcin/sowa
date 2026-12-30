@@ -1,0 +1,12 @@
+[project]
+name = "app"
+
+[libraries]
+lib = { path = "../lib" }
+
+[resources]
+terminal = { type = "Terminal" }
+db       = { type = "Db", url = "sqlite:app.db" }
+
+[resources.test]
+db = { type = "Db", url = "memory" }

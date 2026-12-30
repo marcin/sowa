@@ -49,7 +49,7 @@ fn is_space(c: String) -> Bool
   example is_space(char(160))
   example is_space("")
 
-fn skip_gap(cells: List<String>, start: Int) -> Int(α >= start)
+fn skip_gap(cells: List<String>, start: Int(α >= 0)) -> Int(α >= start)
   desc Pomija spacje i tabulatory, a w nich najwyżej jeden koniec linii.
 
   example skip_gap(chars("  \n x"), 0) == 4

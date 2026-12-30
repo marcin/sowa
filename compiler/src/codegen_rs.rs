@@ -16,7 +16,7 @@
 // sprawdzenie, nie jest sprawdzana znowu (pola rekordu, elementy listy).
 
 use crate::ast::*;
-use crate::cases::cases;
+use crate::cases::{Case, cases};
 use crate::env::*;
 use crate::moves::*;
 use crate::project::Project;
@@ -1369,7 +1369,7 @@ impl<'a> Gen<'a> {
         let mut tests: Vec<String> = vec![];
         for (n, c) in cases.iter().enumerate() {
             let mut gens = "None".to_string();
-            if c.kind == "property" {
+            if c.random() {
                 let mut arms = vec![];
                 let mut cx = Cx::new(&c.file, Ret::Test);
                 // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
@@ -1383,8 +1383,11 @@ impl<'a> Gen<'a> {
                 writeln!(out, "fn g_{}(i: usize, p: &[V]) -> Option<(&'static str, T)> {{ match i {{ {} _ => None }} }}", n, arms.concat()).unwrap();
                 gens = format!("Some(&g_{})", n);
             }
-            let body = self.test_fn(&c.file, c.stmts, test_res, &c.params);
-            writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}    Ok(V::Unit)\n}}\n", n, body).unwrap();
+            let body = match c.kind {
+                "result" => self.result_fn(c),
+                _ => self.test_fn(&c.file, c.stmts, test_res, &c.params) + "    Ok(V::Unit)\n",
+            };
+            writeln!(out, "fn t_{}(r: &Res, p: &[V]) -> R {{\n{}}}\n", n, body).unwrap();
             tests.push(format!(
                 "Test {{ kind: {}, fname: {}, file: {}, line: {}, src: {}, gens: {}, run: &t_{} }}",
                 q(c.kind),
@@ -1406,8 +1409,8 @@ impl<'a> Gen<'a> {
         out.push_str(&spec_rs(project, "resources.test", &[]));
         writeln!(
             out,
-            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_tests(tests(), spec(), {});\n    }});\n}}",
-            main
+            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_tests(tests(), spec(), {}, {});\n    }});\n}}",
+            main, project.cases
         )
         .unwrap();
         self.shapes_rs(&mut out);
@@ -1446,6 +1449,24 @@ impl<'a> Gen<'a> {
                 writeln!(out, "    let mut {} = p[{}].clone();", v(&p.name), i).unwrap();
             }
             out.push_str(&g.test_body(stmts, cx, test_res));
+            out
+        })
+    }
+
+    // Warunek wyniku: wywołanie funkcji z wylosowanymi parametrami.
+    fn result_fn(&mut self, c: &Case) -> String {
+        let ret = self.env.fns[&c.fname].decl().ret.as_ref().unwrap();
+        let args = c.params.iter().map(|p| Arg { name: None, value: Expr { kind: ExprKind::Ident(p.name.clone()), line: c.line } }).collect();
+        let call = Expr { kind: ExprKind::Call { name: c.fname.clone(), args }, line: c.line };
+        let mk = || Cx::new(&c.file, Ret::Test);
+        self.infer(&mk, &mut |g, cx| {
+            let mut out = String::new();
+            for (i, p) in c.params.iter().enumerate() {
+                cx.declare(&p.name, Rt::Dyn, 0);
+                writeln!(out, "    let mut {} = p[{}].clone();", v(&p.name), i).unwrap();
+            }
+            let t = g.ty(ret, cx);
+            writeln!(out, "    hit(&{}, {})", t, g.exd(&call, cx)).unwrap();
             out
         })
     }

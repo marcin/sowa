@@ -137,13 +137,13 @@ Jeśli agent pisze i kod, i testy, testy niczego nie dowodzą: agent może popra
 
 Sam `example` to słaba specyfikacja: sprawdza jeden przypadek, a kod można do niego dopasować. Dlatego specyfikacja ma trzy poziomy:
 
-- **warunek wyniku**, np. `-> Totals(α.gross == α.net + α.vat)`: kompilator próbuje go udowodnić, a jeśli nie umie, sprawdza go w runtime i w testach,
+- **warunek wyniku**, np. `-> Totals(α.gross == α.net + α.vat)`: kompilator próbuje go udowodnić, a jeśli nie umie, sprawdza go w runtime; `sowa test` sprawdza go też na losowych danych,
 - **`property`**, np. `property totals(lines, discount).net <= totals(lines, 0).net`: warunek dla dowolnych danych, sprawdzany na danych generowanych z typów,
 - **`example`**: jeden konkretny przypadek, najłatwiejszy do przeczytania.
 
-Do tego `sowa check`:
+Do tego `sowa test`:
 
-- **generuje dane z typów z warunkami**, np. dla `Percent`: 0, 1, 99, 100 i losowe, i sprawdza na nich `property` i warunki wyniku,
+- **generuje dane z typów z warunkami**, np. dla `Percent`: 0, 25, 100 i losowe, i sprawdza na nich `property` i warunki wyniku,
 - **sprawdza testy mutacjami**: zmienia kod w `impl/` (np. `-` na `+`, `<` na `<=`) i sprawdza, czy któryś test to wykrywa. Wynik, np. „mutacje wykryte 41 z 44”, człowiek widzi w `sowa review` zamiast kodu. Niewykryte mutacje `sowa ask` zamienia na [pytania do człowieka](zatwierdzanie.md#sowa-ask-pytania-o-luki).
 
 ## Czego to nie załatwi

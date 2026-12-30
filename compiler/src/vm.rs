@@ -2900,6 +2900,20 @@ impl<'a> Vm<'a> {
         }
     }
 
+    // Warunek wyniku: wywołanie funkcji z wylosowanymi parametrami.
+    fn result(&mut self, c: &Case, file: &'static str) -> &'static dyn Fn(&Res, &[V]) -> R {
+        let code = self.fns[c.fname.as_str()];
+        let ret = self.env.fns[&c.fname].decl().ret.as_ref().unwrap();
+        let t = self.fix(|g| {
+            let mut cx = Cx::new(file);
+            for p in &c.params {
+                g.declare(&mut cx, &p.name, *p as *const Param as usize, &Kt::Dyn);
+            }
+            g.ty(ret, &mut cx)
+        });
+        Box::leak(Box::new(move |_: &Res, p: &[V]| rt::hit(&t.get(p), code.invoke(p.to_vec())?)))
+    }
+
     // Typy parametrów. Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
     fn gens(&mut self, ps: &[&Param], file: &'static str) -> rt::Gens {
         let ts: Vec<(&'static str, Tx)> = self.fix(|g| {
@@ -2941,8 +2955,11 @@ impl<'a> Vm<'a> {
         let mut out = vec![];
         for c in cases {
             let file = self.intern(&c.file);
-            let gens = (c.kind == "property").then(|| self.gens(&c.params, file));
-            let run = self.test_body(c.stmts, res, &c.params, file);
+            let gens = c.random().then(|| self.gens(&c.params, file));
+            let run = match c.kind {
+                "result" => self.result(c, file),
+                _ => self.test_body(c.stmts, res, &c.params, file),
+            };
             out.push(Test { kind: c.kind, fname: self.intern(&c.fname), file, line: c.line, src: self.intern(&c.src), gens, run });
         }
         out
@@ -3102,7 +3119,7 @@ pub fn run_tests(project: &Project, env: &Env, res: &[String], mutant: Option<&M
             let names: Vec<&'static str> = env.fns["main"].decl().params.iter().map(|p| vm.intern(&p.name)).collect();
             &*Box::leak(Box::new(move |r: &Res| main.invoke(names.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?))) as rt::Main
         });
-        rt::run_tests(tests, spec, main);
+        rt::run_tests(tests, spec, main, project.cases);
     })
 }
 

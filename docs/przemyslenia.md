@@ -136,7 +136,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   | `test property for all total, pct` | osobna konstrukcja z kwantyfikatorem |
   | **`property apply_discount(total, 0) == total`** | **wybrane**: wygląda jak `example`, tylko nazwy parametrów znaczą „dowolna wartość tego typu”; dane generują się z warunków na typach |
 
-  Warunek wyniku, którego solver nie udowodni, nie jest błędem kompilacji. Zamienia się w sprawdzenie w runtime i w wygenerowane testy, a `sowa review` pokazuje, które warunki są udowodnione, a które tylko sprawdzane. Niespełniony warunek w runtime to błąd programu, a nie wariant wyniku.
+  Warunek wyniku, którego solver nie udowodni, nie jest błędem kompilacji. Zamienia się w sprawdzenie w runtime i w [testy na losowych danych](#warunki-wyniku-na-losowych-danych-2026-12-30), a `sowa review` pokazuje, które warunki są udowodnione, a które tylko sprawdzane. Niespełniony warunek w runtime to błąd programu, a nie wariant wyniku.
 - **Człowiek nie czyta kodu.** Agent pisze więcej, niż człowiek przeczyta, więc „człowiek czyta i zatwierdza” kończy się zatwierdzaniem bez czytania. Uczciwiej jest powiedzieć wprost, co człowiek zatwierdza: specyfikację (typy, sygnatury z uprawnieniami, opisy, przykłady). Kod leży osobno, w `impl/`, a pilnują go kompilator, testy, których agent nie może osłabić, i uprawnienia. Szczegóły w [specyfikacja.md](specyfikacja.md).
 
   | Wariant | Ocena |
@@ -443,6 +443,55 @@ Proponowana kolejność:
 4. Wymóg dowodu w wybranych modułach: brak dowodu to błąd `sowa check`. Sposób oznaczania modułów jest otwarty.
 
 Jeśli solver kiedyś nie wystarczy, agent mógłby pisać lematy w `impl/`, a człowiek dalej czytałby tylko `src/`.
+
+## Warunki wyniku na losowych danych (2026-12-30)
+
+[Założenia](zalozenia.md#warunek-wyniku) od początku mówiły, że warunek wyniku sprawdzają też testy na wylosowanych danych, a kompilator robił to tylko w runtime, gdy funkcję coś wywołało. Teraz robi to `sowa test`. Człowiek nie pisze nic nowego: `-> Money(α <= total)` jest od razu testem na 10 zestawach parametrów.
+
+Pierwsze uruchomienie na przykładach znalazło dwa miejsca, w których typ parametru dopuszczał za dużo:
+
+- `invoices`: `format_number(year: Int, …) -> InvoiceNumber` dla roku 99999 zwracało `FV/99999/0001`, a numer ma mieć rok z czterech cyfr. Do tej funkcji prowadzi adres strony, więc `/invoices/99999/1` kończyło się błędem programu zamiast odpowiedzią 404. Rok jest teraz `Int(α >= 2000 && α <= 9999)`.
+- `bmd`: `skip_gap(cells, start: Int) -> Int(α >= start)` dla ujemnego `start` kończyło się błędem programu, bo `cell` nie przyjmuje ujemnego indeksu. Kod nigdy tak nie woła, ale sygnatura na to pozwalała.
+
+Ten sam błąd był w przykładzie z założeń: `apply_discount(total: Money, …) -> Money(α <= total)` jest fałszywe dla kwot ujemnych.
+
+| Pytanie | Wybór | Odrzucone |
+|---|---|---|
+| które funkcje | ze `src/`, bo ich warunki czyta i zatwierdza człowiek | także prywatne z `impl/`: w próbie wszystkie 7 niepowodzeń to warunki, których pilnuje kod wołający (np. `position` w `weather`), a dopisanie ich do typu dałoby sprawdzenie w każdym obrocie pętli |
+| warunki udowodnione | też losowane: reguła jest prosta, a test kontroluje solver | tylko nieudowodnione: żeby wiedzieć, co było sprawdzone, trzeba by znać możliwości solvera |
+| błąd programu w środku funkcji | niezdany test, tak jak w `property` | pomijanie: `total / parts` dla `parts = 0` przeszłoby bez słowa |
+| funkcje z `Db` i innymi uprawnieniami | bez losowych danych | pusta baza dla każdego przypadku: `last_invoice_seq` zawsze zwracałoby 0, a `pay_from_bank` prawie zawsze błąd, więc test niewiele by mówił |
+| warunek, którego losowe dane nie sprawdziły | nazwa funkcji w podsumowaniu (`niesprawdzone: html_tag_end`) | błąd: nie ma czego poprawić w kodzie; milczenie: człowiek myślałby, że warunek jest sprawdzony |
+| przypadek bez końca, np. `fib(847)` | po 5 s koniec testów i dane tego przypadku | brak limitu: `sowa test` wisiałoby bez słowa, choć nikt nie napisał testu z takimi danymi; pominięcie funkcji: wynik zależałby od szybkości komputera |
+
+Generator kwot okazał się za słaby. Liczba ujemna trafiała się w 0,7% losowań, więc błąd widoczny tylko dla kwot ujemnych 100 przypadków znajdowało w 24 próbach na 60. Teraz wśród typowych kwot są dwie ujemne, a kwota z warunkiem częściej trafia na granicę. Ten sam pomiar daje 60 na 60.
+
+### Ile zestawów parametrów
+
+Najpierw było 100, tak jak w `property`. Teraz jest 10, bo te wywołania są automatyczne i nikt o nie nie prosił, a funkcja może być wolna: przy warunku na funkcji z pętlą na milion obrotów `sowa test` trwa 29 ms zamiast 254 ms. Dla szybkich funkcji różnicy prawie nie ma (13 przykładów razem: 90 i 96 ms). Liczbę zmienia `--cases N` albo `[test] cases = N`.
+
+| Pytanie | Wybór | Odrzucone |
+|---|---|---|
+| co z `property` | zawsze co najmniej 100, a większe `cases` podnosi też jej liczbę | ta sama liczba dla obu: `cases = 20`, dopisane po to, żeby wzmocnić warunki wyniku, po cichu osłabiłoby `property` ze 100 do 20; bez wpływu na `property`: `--cases 1000` nie szukałoby w niej dokładniej; dwa klucze: więcej do nauczenia |
+| gdzie na stałe | `[test]` w `sowa.toml` | `[limits]`: to limity długości opisów; zmienna środowiskowa: ustawienie, którego nie widać w projekcie |
+| mniejsza liczba w `sowa.toml` | w `sowa review` jako „usunięty test” | „zwykłe”: agent mógłby ukryć niezdany warunek na dole raportu |
+| jakie dane | trzy pierwsze zestawy skrajne, reszta losowa | same losowe: przy 10 zestawach błąd widoczny tylko dla zera wychodził w 77 funkcjach na 200 |
+
+Próba: po 200 funkcji z każdym rodzajem błędu. W tabeli jest liczba funkcji, w których `sowa test` go znalazło.
+
+| Błąd widoczny tylko, gdy | 10 losowych | 10, w tym 3 skrajne | 100, w tym 3 skrajne |
+|---|---|---|---|
+| `n == 0` | 77 | 200 | 200 |
+| `a == b` | 102 | 200 | 200 |
+| kwota jest ujemna | 115 | 200 | 200 |
+| lista jest pusta | 187 | 200 | 200 |
+| `n` jest od 4000 do 6000 | 151 | 137 | 200 |
+| `n == 100` | 73 | 57 | 195 |
+| `pct == 37` | 16 | 11 | 102 |
+
+Skrajne zestawy wystarczają na błędy na brzegach. Błąd przy jednej wartości ze środka zakresu 10 zestawów zwykle pominie. Testy mutacyjne przykładów wykrywają przy 10 tyle samo co przy 100.
+
+`sowa review` nadal pisze o takich warunkach „sprawdzane w runtime”, bo nie uruchamia testów.
 
 ## Aplikacja webowa
 

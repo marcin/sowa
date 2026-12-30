@@ -161,3 +161,41 @@ fn serwer_i_pliki_strony() {
     assert!(text.contains("sowa.toml): bez zmian") && text.contains(want), "{}", text);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// Mniej losowych danych na warunek wyniku to słabsze testy, więc raport pokazuje to wyżej niż zwykłe
+// zmiany. Bez wpisu w sowa.toml jest ich 10.
+#[test]
+fn liczba_losowych_danych() {
+    let toml = |cases: &str| format!("[project]\nname = \"p\"\n{}", cases);
+    let dir = files(
+        "review-liczba",
+        &[
+            ("sowa.toml", &toml("")),
+            ("docs/README.md", "# p\n"),
+            ("src/main.sowa", "fn main(terminal: Terminal)\n"),
+            ("impl/main.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n"),
+        ],
+    );
+    git(&dir, &["init", "-q"]);
+    let after = |before: &str, after: &str| {
+        std::fs::write(dir.join("sowa.toml"), toml(before)).unwrap();
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        std::fs::write(dir.join("sowa.toml"), toml(after)).unwrap();
+        let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        let lines = out.text().lines().filter(|l| l.contains("[test]")).map(str::to_string).collect::<Vec<_>>().join("\n");
+        lines.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let test = |n: u32| format!("\n[test]\ncases = {}\n", n);
+    for (old, new, want) in [
+        ("", &*test(3), "[1] usunięty test cases sowa.toml:5 [test] cases: 10 → 3 losowych danych na warunek wyniku"),
+        (&*test(50), "", "[1] usunięty test cases sowa.toml:5 [test] cases: 50 → 10 losowych danych na warunek wyniku"),
+        ("", &*test(50), "[1] zwykłe cases sowa.toml:5 [test] cases: 10 → 50 losowych danych na warunek wyniku"),
+    ] {
+        assert_eq!(after(old, new), want);
+    }
+    // Sam wpis z liczbą domyślną nic nie zmienia.
+    assert_eq!(after("", &test(10)), "");
+    std::fs::remove_dir_all(dir).unwrap();
+}
