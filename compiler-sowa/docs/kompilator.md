@@ -9,6 +9,9 @@ compiler-sowa/.sowa/app check examples/hello           sprawdza projekt
 compiler-sowa/.sowa/app build examples/hello           buduje program do examples/hello/.sowa/app
 ```
 
+Katalog projektu podaje się względem bieżącego katalogu. Kompilator nie widzi niczego poza nim, więc ścieżki
+bezwzględne i z `..` nie działają.
+
 ## Skąd wiadomo, że działa
 
 Wzorcem jest kompilator w Ruście (`compiler/`). Oba mają dawać to samo: ten sam plik programu co do bajtu i te same

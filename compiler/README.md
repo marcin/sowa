@@ -144,6 +144,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/sign.rs` | `[review]`, `sowa review --approve` i sprawdzenie podpisanego zatwierdzenia |
 | `src/rust.rs` | wywołanie rustc dla `build` i `--release`: flagi dla programu i dla testów, runtime jako biblioteka, cache w `.sowa/` |
 | `src/rtlib.rs`, `build.rs` | kompilacja runtime do bibliotek: `unwind` (Server), `abort` i `mini` (z `ministd.rs`); `build.rs` wbudowuje je w `sowa`, razem z dwoma gotowymi programami bez kodu, z których powstaje plik z `sowa build --native` |
+| `src/dump.rs` | `sowa dump ETAP ŚCIEŻKA`: wynik jednego kroku kompilacji jako tekst. Służy do porównań z [kompilatorem w Sowie](../compiler-sowa/docs/kompilator.md) i tworzy dla niego szablony programów (`sowa dump template KATALOG`) |
 | `src/ministd.rs` | zastępuje `std` w małych programach na macOS: wejście i wyjście, zmienne środowiska, czas, pamięć, początek programu |
 | `src/runtime.rs` | runtime: moduł kompilatora dla `vm.rs` i `sowa run --native`, część programu z `sowa build --native`, a przy rustc osobna biblioteka; te same wartości, typy, JSON, baza przez FFI do SQLite, serwer HTTP na kqueue albo epoll, Http przez libcurl, generator losowych danych, raport z testów i wątki dla pętli równoległych (moduł `par`) |
 | `src/runtime_random.rs` | test na losowych danych: szybkie funkcje na tekstach z `runtime.rs` dają to samo co proste wersje z biblioteki standardowej |

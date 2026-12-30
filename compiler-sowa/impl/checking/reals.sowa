@@ -1,5 +1,6 @@
 fn reals_of(env: names.Env, caps: List<Param>) -> Reals
   var out = Reals(names: empty_map(), fields: empty_map(), scenery: false)
+  // Typy i wszystkie funkcje wbudowane, które robią Float albo Money z czegoś innego. Nową trzeba tu dopisać.
   for name in ["Float", "Money", "to_float", "parse_float", "sqrt", "to_money", "parse_money"]
     out = add_real(out, name)
   var before = 0

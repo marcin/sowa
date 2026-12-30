@@ -59,11 +59,20 @@ fn project_dir(words: List<String>) -> String | Failure
 
 fn read_project(dir: String, files: Files) -> load.Project | Failure
   match load.find_root(dir, files)
-    NoKey => return Failure(code: 1, message: "nie ma sowa.toml w " + dir + " ani wyżej")
+    NoKey => return Failure(code: 1, message: no_project(dir))
     String root =>
       match load.load(root, files)
         load.Project p => return p
         load.NotLoaded e => return Failure(code: 1, message: trim(diag_lines("błąd", e.diags)))
+
+// Files widzi tylko bieżący katalog, więc przy innej ścieżce sowa.toml może być, tylko nie dla tego kompilatora.
+fn no_project(dir: String) -> String
+  example no_project("examples/nic") == "nie ma sowa.toml w examples/nic ani wyżej"
+  example contains(no_project("../inny"), "ścieżkę względną")
+
+  if starts_with(dir, "/") || contains(split(dir, "/"), "..")
+    return "nie mogę wczytać " + dir + ": widzę tylko bieżący katalog i to, co jest pod nim, więc podaj stąd ścieżkę względną"
+  return "nie ma sowa.toml w " + dir + " ani wyżej"
 
 // Tekst z uwagami albo, gdy są błędy, uwagi i błędy razem.
 fn warnings(project: load.Project, env: names.Env, files: Files, tests: Bool) -> String | Failure

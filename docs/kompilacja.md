@@ -112,7 +112,17 @@ Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odh
 
 Czas całego polecenia (Apple M3 Ultra, 2026-12-30, najkrótszy z 9, a dla `compiler-sowa` z 3 uruchomień):
 
-@@TABELA@@
+| Projekt | wiersze `.sowa` | `check`, w Sowie | `check`, w Ruście | `build`, w Sowie | `build --native`, w Ruście |
+|---|---|---|---|---|---|
+| hello | 30 | 0,002 s | 0,002 s | 0,008 s | **0,003 s** |
+| todobackend | 291 | 0,004 s | 0,003 s | 0,023 s | **0,006 s** |
+| invoices | 472 | 0,006 s | 0,005 s | 0,029 s | **0,008 s** |
+| bmd | 4474 | 0,013 s | 0,010 s | 0,111 s | **0,024 s** |
+| compiler-sowa | 24 241 | **0,133 s** | 0,167 s | 1,01 s | **0,33 s** |
+
+Przy budowaniu samego siebie kompilator w Sowie zajmuje 396 MB pamięci, a w Ruście 82 MB.
+
+`check` w Sowie nie sprawdza dowodów (`proof`), a w Ruście sprawdza. Z tych projektów żaden ich nie ma. Przy literałach szuka `Float` i `Money` tylko tam, gdzie mogą wystąpić, dlatego na dużym projekcie jest szybszy.
 
 ## Pętle na wielu rdzeniach
 
