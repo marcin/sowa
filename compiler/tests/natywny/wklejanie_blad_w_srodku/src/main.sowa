@@ -1,0 +1,3 @@
+fn join3(a: String, b: String, n: Int) -> String
+fn part(n: Int, by: Int) -> Int
+fn main(terminal: Terminal)

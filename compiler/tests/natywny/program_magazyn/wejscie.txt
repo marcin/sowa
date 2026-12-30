@@ -1,0 +1,25 @@
+add KB01 kubek 10 24.90
+add KO-L koszulka-czarna-z-sową 3 59
+add PL plakat 0 15.50
+add X zly 1 1
+add YY ujemny -1 1
+add ZZ cena 1 abc
+report
+sell KB01 3
+sell KO-L 5
+sell KO-L 3
+sell nic 1
+sell KB01 0
+restock PL 100
+restock PL -200
+restock nic 5
+tag KB01 Ceramika
+tag KB01 prezent
+tag KB01 ceramika
+tag PL Papier
+tag brak x
+cos dziwnego
+
+report
+sell PL 7
+

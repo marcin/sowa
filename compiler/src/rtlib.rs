@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 pub const RUNTIME: &str = include_str!("runtime.rs");
-const MINISTD: &str = include_str!("ministd.rs");
+pub const MINISTD: &str = include_str!("ministd.rs");
 
 // Rodzaje biblioteki:
 // - unwind: rozwija stos przy panice, bo panika w obsłudze żądania nie zatrzymuje serwera (Server),

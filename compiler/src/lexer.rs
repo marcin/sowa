@@ -110,6 +110,9 @@ impl Lexer {
         }
         s
     }
+    fn starts(&self, s: &str) -> bool {
+        s.chars().enumerate().all(|(k, ch)| self.c.get(self.pos + k) == Some(&ch))
+    }
     fn in_block(&self) -> bool {
         matches!(self.ctx.last(), Some(Ctx::Block { .. }))
     }
@@ -219,8 +222,7 @@ impl Lexer {
                 Ok(true)
             }
             _ => {
-                let rest = self.rest_of_line();
-                let cont = ["|", "->", "==", "!=", "&&"].iter().any(|p| rest.starts_with(p));
+                let cont = ["|", "->", "==", "!=", "&&"].iter().any(|p| self.starts(p));
                 if self.pending_nl && cont {
                     self.pending_nl = false;
                     return Ok(true);
@@ -281,8 +283,12 @@ impl Lexer {
     }
 
     fn directive(&mut self, indent: usize) -> Result<(), Diag> {
+        const KINDS: [&str; 4] = ["desc", "doc", "why", "test"];
+        if !KINDS.iter().any(|k| self.starts(k)) {
+            return Ok(());
+        }
         let rest = self.rest_of_line();
-        for kind in ["desc", "doc", "why", "test"] {
+        for kind in KINDS {
             let is = rest == kind || rest.starts_with(&format!("{} ", kind));
             if !is || kind == "test" && !(self.tests && indent == 0) {
                 continue;
@@ -429,9 +435,8 @@ impl Lexer {
             self.push(Tok::Str(s));
             return Ok(());
         }
-        let two: String = self.c[self.pos..(self.pos + 2).min(self.c.len())].iter().collect();
         for s in SYMS2 {
-            if two == s {
+            if self.starts(s) {
                 self.pos += 2;
                 self.push(Tok::Sym(s));
                 return Ok(());

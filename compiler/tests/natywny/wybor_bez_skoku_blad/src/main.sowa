@@ -1,0 +1,7 @@
+fn abs_value(n: Int) -> Int
+fn larger(a: Int, b: Int) -> Int
+fn between(n: Int, low: Int, high: Int) -> Int
+fn steps(n: Int) -> Int
+fn order(a: Int, b: Int) -> String
+fn next(n: Int, up: Bool) -> Int
+fn main(terminal: Terminal)

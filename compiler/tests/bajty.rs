@@ -7,17 +7,18 @@ use std::process::Command;
 use wspolne::*;
 
 fn built(dir: PathBuf) -> PathBuf {
-    let o = sowa(&dir, &["build"], b"");
-    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    build(&dir);
     dir
 }
 
 fn both(p: &Path, args: &[&str]) -> Out {
     let vm = sowa_args(p, &["run"], args, b"");
-    let mut c = Command::new(p.join(".sowa/app_rs"));
-    c.args(args).current_dir(p);
-    let rs = run(c, b"");
-    same(&args.join(" "), &vm, &rs);
+    for exe in EXES {
+        let mut c = Command::new(p.join(".sowa").join(exe));
+        c.args(args).current_dir(p);
+        let built = run(c, b"");
+        same(&format!("{}: {}", exe, args.join(" ")), &vm, &built);
+    }
     vm
 }
 

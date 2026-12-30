@@ -1,0 +1,5 @@
+type Cell
+  order: Int
+  frame: Int
+
+fn main(terminal: Terminal)

@@ -1,0 +1,1 @@
+błąd programu: adult: parametr a: 17 nie jest Adult

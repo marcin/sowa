@@ -2,24 +2,25 @@
 
 Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inne drogi. Wszystkie pomiary zrobiono na macOS (Apple Silicon) na przykładach [fakturownia_web](../examples/fakturownia_web/) i [ttfx_decrypt](../examples/ttfx_decrypt/).
 
-## Trzy drogi dziś
+## Cztery drogi dziś
 
 ```
 .sowa ─ lexer → parser → check ─┬─ vm.rs         → domknięcia w pamięci, od razu działa
                                 ├─ codegen_rs.rs → .sowa/app_rs.d/ → rustc (LLVM) → .sowa/app_rs
+                                ├─ native/       → kod maszynowy: w pamięci (run) albo .sowa/app (--native)
                                 └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
 ```
 
-| | bez rustc (w pracy) | Rust (wydanie) | JS dla Buna (Deprecated) |
-|---|---|---|---|
-| polecenie | `sowa test`, `run` | `sowa build`, `test --release`, `run --release` | to samo z `--bun` |
-| kompilacja | w pamięci, milisekundy | generowanie Rusta i rustc: po zmianie 0,2–0,4 s, od zera 0,3–0,9 s | tylko generowanie JS, ok. 10 ms |
-| program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | wolny: ttfx_decrypt 2,48 s, 406 MB |
-| do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | przestarzały, bez nowych funkcji języka |
+| | bez rustc (w pracy) | Rust (wydanie) | własny kompilator (nowość) | JS dla Buna (Deprecated) |
+|---|---|---|---|---|
+| polecenie | `sowa test`, `run` | `sowa build`, `test --release`, `run --release` | `run --native`, `build --native` | to samo z `--bun` |
+| kompilacja | w pamięci, milisekundy | generowanie Rusta i rustc: po zmianie 0,2–0,4 s, od zera 0,3–0,9 s | milisekundy: hello 3 ms, bmd 24 ms | tylko generowanie JS, ok. 10 ms |
+| program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | szybki: w pomiarach niżej zwykle od 0,7 do 1,9 czasu programu po rustc, ale na długiej liście w serwerze do 4,7 | wolny: ttfx_decrypt 2,48 s, 406 MB |
+| do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | szybki program bez czekania na rustc; tylko macOS na Apple Silicon | przestarzały, bez nowych funkcji języka |
 
 Wszystkie drogi dają to samo: te same wyniki testów i te same komunikaty, a obie drogi przez Rusta także te same wylosowane przypadki. Bun losuje `property` inaczej, warunków wyniku na losowych danych nie sprawdza i nie zna `--cases`. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
 
-Znany wyjątek to rekurencja bez końca. Bez rustc kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu: na macOS z tym samym komunikatem, a na Linuksie i w programach z `Server` albo `Files` z komunikatem systemu. Przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Gdy taką rekurencję wywołają losowe dane, `sowa test --release` nie poda, dla której funkcji i jakich danych, a `sowa test` poda. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
+Znany wyjątek to rekurencja bez końca. Bez rustc, także z `--native`, kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu: na macOS z tym samym komunikatem, a na Linuksie i w programach z `Server` albo `Files` z komunikatem systemu. Przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Gdy taką rekurencję wywołają losowe dane, `sowa test --release` nie poda, dla której funkcji i jakich danych, a `sowa test` poda. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
 
 Bez rustc program działa na runtime wkompilowanym w `sowa`. Przy rustc ten sam runtime jest gotową biblioteką, także wbudowaną w `sowa`, w trzech odmianach: `unwind` dla programów z `Server`, `abort` dla pozostałych i `mini` dla programów na macOS bez `Server` i `Files`, które nie zawierają biblioteki standardowej Rusta. Każda funkcja Sowy to osobny plik Rusta, a rustc (`-O -C incremental`) pamięta wynik dla każdego pliku i po zmianie kompiluje tylko to, co się zmieniło. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje runtime. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [porownanie.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/porownanie.md#skąd-wynik).
 
@@ -64,7 +65,46 @@ Sowa nie ma cache między uruchomieniami: za każdym razem czyta i sprawdza cał
 
 Rekurencja jest wolniejsza niż w Bloodzie, bo każde wywołanie może zwrócić błąd programu, a każde działanie sprawdza zakres `Int`. Programy napisano tylko do tego pomiaru, w obu językach tak samo, i nie ma ich w repozytorium. W wyrażeniach Sowa zajmuje więcej pamięci (6,5 wobec 4,8 MB), w pozostałych tyle samo albo mniej.
 
-### Starsze pomiary
+## Własny kompilator: `--native`
+
+`sowa run --native` i `sowa build --native` same tworzą kod maszynowy, bez rustc i bez linkera. Gotowy runtime leży w `sowa` jako szablon programu, a kompilator dopisuje do niego kod i dane oraz podpisuje całość. Rust jest potrzebny tylko do zbudowania samego `sowa`.
+
+To nowość, więc jest opcjonalna. Działa na razie tylko na macOS na Apple Silicon, a gdzie indziej kończy się komunikatem. Programu, którego generator jeszcze nie umie skompilować, nie odrzuca: wypisuje uwagę z powodem i robi to samo co bez `--native`. Wszystkie programy z `examples/` umie.
+
+Czas całego polecenia (Apple M3 Ultra, mediana):
+
+| Polecenie | fakturownia_web | invoices | todobackend | bmd |
+|---|---|---|---|---|
+| `sowa build --native` (2026-12-30) | **0,010 s** | **0,008 s** | **0,006 s** | **0,024 s** |
+| `sowa build`, po zmianie | 0,25 s | 0,23 s | 0,20 s | 0,42 s |
+
+Nowy plik programu macOS sprawdza przy pierwszym uruchomieniu, co trwa ok. 0,5 s, także po rustc i w Bloodzie. `sowa run --native` kompiluje w pamięci i nie tworzy pliku, więc tego nie ma. Plik jest większy: najmniejszy program ma 532 KB, a bmd 978 KB zamiast 516 KB.
+
+Sześć małych programów, każdy obciąża jedną rzecz (Apple M3 Ultra, 2026-12-30, mediana z 9). Czas `sowa run --native` obejmuje kompilację, pozostałe kolumny tylko działanie gotowego programu:
+
+| Program | `sowa run --native` | `sowa build --native` | `sowa build` | Blood `--release` |
+|---|---|---|---|---|
+| liczby: pętle na `Int` | 63 ms | 61 ms | **60 ms** | 65 ms |
+| rekurencja: dużo krótkich wywołań | 15,9 ms | **14,4 ms** | 20,1 ms | 16,5 ms |
+| rekordy: lista rekordów, `map`, `filter`, sortowanie | 18,7 ms | 16,0 ms | **13,5 ms** | 31,3 ms |
+| słowa: podział tekstu 1,9 MB i liczenie | 30,7 ms | 28,0 ms | **27,1 ms** | 31,9 ms |
+| csv: składanie i czytanie tekstu | 48,3 ms | **39,3 ms** | 39,5 ms | 42,2 ms |
+| wyrażenia: rekurencyjna unia | 9,4 ms | 7,2 ms | **5,8 ms** | 8,9 ms |
+
+W wierszu „liczby” podane są najkrótsze czasy, bo mediany z tego przebiegu zaburzyło obciążenie komputera. Programy napisano tylko do tego pomiaru, w obu językach tak samo, i nie ma ich w repozytorium. W słowach i wyrażeniach Sowa zajmuje więcej pamięci (26 wobec 22 MB i 7 wobec 5 MB), w pozostałych tyle samo albo mniej.
+
+Większe programy z `examples/`, które dużo pracują na tekście, są po rustc szybsze:
+
+| Program | `sowa build --native` | `sowa build` |
+|---|---|---|
+| ttfx_decrypt, 60 wierszy | 65 ms | **38 ms** |
+| ttfx_decrypt_fast, 60 wierszy | 41 ms | **29 ms** |
+| bmd, 1,9 MB Markdownu | 38 ms | **20 ms** |
+| bcsv, `stats` na 56 MB | 271 ms | **223 ms** |
+
+Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odhaczenie jednego trwa po `--native` 3–5 razy dłużej niż po rustc. Przy kilku zadaniach oba programy są podobnie szybkie. Porównania z Bloodem: [bmd](../examples/bmd/docs/porownanie.md), [bcsv](../examples/bcsv/docs/porownanie.md), [todobackend](../examples/todobackend/docs/porownanie.md).
+
+## Starsze pomiary
 
 Tabela podaje czas od wpisania polecenia do wyniku, po zmianie w kodzie. Pomiar objął całe polecenie `sowa` (kompilator zbudowany z `--release`), z medianą z 3 uruchomień.
 
@@ -85,7 +125,7 @@ Potem runtime stał się w testach osobną biblioteką, a program testów kompil
 | `sowa test`, wszystko razem przez rustc | 5,10 s | 2,89 s | 3,00 s | 3,21 s |
 | `sowa test`, osobny runtime, bez optymalizacji | 0,67 s | 0,50 s | 0,40 s | 0,44 s |
 
-Wydanie idzie przez Rusta, bo tylko on daje szybki program. Przy długich testach Rust wygrywał z Bunem także w pętli. Przy 10 000 przypadków na property w fakturownia_web Bun potrzebował 3,48 s, a Rust 1,97 s bez kompilacji. Ten pomiar zrobiono jeszcze przed typami w kompilacji, gdy każda wartość w Ruście była dynamicznym `V`, a nowego nie było.
+Wydanie idzie przez Rusta, bo daje najszybszy program na dużych tekstach i działa na każdym systemie. Przy długich testach Rust wygrywał z Bunem także w pętli. Przy 10 000 przypadków na property w fakturownia_web Bun potrzebował 3,48 s, a Rust 1,97 s bez kompilacji. Ten pomiar zrobiono jeszcze przed typami w kompilacji, gdy każda wartość w Ruście była dynamicznym `V`, a nowego nie było.
 
 ## Dlaczego plik na funkcję
 
@@ -135,7 +175,7 @@ Tych dróg nie mierzono. Oceny pochodzą z opisów samych projektów.
 | **LLVM IR bezpośrednio** | jak teraz | oszczędza tylko front rustc (ok. 0,5 s) | największy | w praktyce nic ponad Rusta |
 | **Zig** (kod Zig albo `zig cc`) | jak C | średnia | jak C | łatwa kompilacja pod inne systemy |
 | **Go** | ok. 1,5–2 razy wolniej | bardzo szybka | średni | ma garbage collector, więc ginie zmiana w miejscu, na której stoi szybkość backendu Rust |
-| **własny asembler** | najwyższa, np. SIMD | natychmiastowa | ogromny, osobno dla każdego procesora | tylko dla wąskich pętli, nie jako backend języka |
+| **własny asembler** | w pomiarach wyżej zwykle od 0,7 do 1,9 czasu po rustc, najgorzej 4,7 | natychmiastowa | duży, osobno dla każdego procesora | **zrobione** jako `--native` dla macOS na Apple Silicon |
 | `bun build --compile` | jak Bun | szybka | zero | jeden plik do rozprowadzenia, ale to nadal Bun, a nie kod natywny |
 
 ## Propozycje do decyzji

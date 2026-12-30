@@ -12,28 +12,36 @@ use wspolne::*;
 
 const EXE: &str = env!("CARGO_BIN_EXE_sowa");
 
-// Kopia projektu terminal/ i program zbudowany przez rustc.
-fn built(name: &str) -> (PathBuf, PathBuf) {
+// Kopia projektu terminal/ i zbudowane z niej programy.
+fn built(name: &str) -> (PathBuf, Vec<PathBuf>) {
     let dir = project("terminal", name);
-    let o = sowa(&dir, &["build"], b"");
-    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
-    let exe = dir.join(".sowa/app_rs");
-    (dir, exe)
+    let exes = build(&dir);
+    (dir, exes)
 }
 
-// Dwa polecenia, które mają zrobić to samo: `sowa run KATALOG -- PROG` i zbudowany program.
-fn both(dir: &Path, exe: &Path, prog: &[&str]) -> [Command; 2] {
-    let mut vm = Command::new(EXE);
-    vm.arg("run").arg(dir).arg("--").args(prog);
-    let mut rs = Command::new(exe);
-    rs.args(prog).current_dir(dir);
-    [vm, rs]
+// Polecenia, które mają zrobić to samo: `sowa run KATALOG -- PROG` (pierwsze), to samo z `--native` i zbudowane programy.
+fn both(dir: &Path, exes: &[PathBuf], prog: &[&str]) -> Vec<Command> {
+    let mut all = vec![];
+    for args in RUNS {
+        let mut c = Command::new(EXE);
+        c.args(*args).arg(dir).arg("--").args(prog);
+        all.push(c);
+    }
+    for exe in exes {
+        let mut c = Command::new(exe);
+        c.args(prog).current_dir(dir);
+        all.push(c);
+    }
+    all
 }
 
-fn check(dir: &Path, exe: &Path, prog: &[&str], input: &[u8], code: i32, stdout: &[u8], stderr: &str) {
+fn check(dir: &Path, exes: &[PathBuf], prog: &[&str], input: &[u8], code: i32, stdout: &[u8], stderr: &str) {
     let what = format!("{:?}, wejście {:?}", prog, String::from_utf8_lossy(&input[..input.len().min(60)]));
-    let [vm, rs] = both(dir, exe, prog).map(|c| run(c, input));
-    same(&what, &vm, &rs);
+    let mut all = both(dir, exes, prog).into_iter().map(|c| run(c, input));
+    let vm = all.next().unwrap();
+    for built in all {
+        same(&what, &vm, &built);
+    }
     assert_eq!(vm.stderr, stderr, "{}: stderr", what);
     assert!(vm.stdout == stdout, "{}: stdout {:?}", what, vm.text().chars().take(300).collect::<String>());
     assert_eq!(vm.code, Some(code), "{}: kod", what);
@@ -41,10 +49,10 @@ fn check(dir: &Path, exe: &Path, prog: &[&str], input: &[u8], code: i32, stdout:
 
 #[test]
 fn program_daje_to_samo_co_przez_rustc() {
-    let (dir, exe) = built("program");
-    let ok = |prog: &[&str], input: &[u8], stdout: &str| check(&dir, &exe, prog, input, 0, stdout.as_bytes(), "");
+    let (dir, exes) = built("program");
+    let ok = |prog: &[&str], input: &[u8], stdout: &str| check(&dir, &exes, prog, input, 0, stdout.as_bytes(), "");
     let err = |prog: &[&str], input: &[u8], stdout: &str, msg: &str| {
-        check(&dir, &exe, prog, input, 1, stdout.as_bytes(), &format!("błąd programu: {}\n", msg))
+        check(&dir, &exes, prog, input, 1, stdout.as_bytes(), &format!("błąd programu: {}\n", msg))
     };
 
     // Argumenty: spacje, pusty, cudzysłowy i opcje sowa po `--` dochodzą bez zmian.
@@ -94,7 +102,7 @@ fn program_daje_to_samo_co_przez_rustc() {
 
     // Bajty przechodzą w obie strony bez zmian; tekst spoza UTF-8 to błąd programu.
     let bytes: Vec<u8> = (0..=255).chain([b'\r', b'\n', 0xff]).collect();
-    check(&dir, &exe, &["echo"], &bytes, 0, &bytes, "");
+    check(&dir, &exes, &["echo"], &bytes, 0, &bytes, "");
     ok(&["hex"], b"x\xff\0y", "78ff0079\n");
     ok(&["hex"], b"", "\n");
     let hint = "nie jest tekstem UTF-8 (surowe bajty daje read_bytes)";
@@ -106,7 +114,7 @@ fn program_daje_to_samo_co_przez_rustc() {
     err(&["head"], b"a\nb\n\xff\n", "", &format!("terminal.lines: wiersz 3 {}", hint));
 
     // Tekst, bajty i wyjście błędów na przemian.
-    check(&dir, &exe, &["mix"], b"", 0, &[b"a\xff\0\nb", "żc\nd".as_bytes()].concat(), "błąd 1\nbłąd 2");
+    check(&dir, &exes, &["mix"], b"", 0, &[b"a\xff\0\nb", "żc\nd".as_bytes()].concat(), "błąd 1\nbłąd 2");
     let mut many = vec![];
     for i in 0..20000 {
         many.extend(format!("{},", i).bytes());
@@ -114,11 +122,11 @@ fn program_daje_to_samo_co_przez_rustc() {
             many.extend([(i % 256) as u8, b'\n']);
         }
     }
-    check(&dir, &exe, &["many"], b"", 0, &many, "");
+    check(&dir, &exes, &["many"], b"", 0, &many, "");
 
     // exit wypisuje to, co program zapisał wcześniej, i niczego po nim nie robi.
-    check(&dir, &exe, &["exit", "0"], b"", 0, b"przed", "");
-    check(&dir, &exe, &["exit", "255"], b"", 255, b"przed", "");
+    check(&dir, &exes, &["exit", "0"], b"", 0, b"przed", "");
+    check(&dir, &exes, &["exit", "255"], b"", 255, b"przed", "");
     err(&["exit", "256"], b"", "przed", "terminal.exit: kod 256 jest poza zakresem 0..255");
     err(&["exit", "-1"], b"", "przed", "terminal.exit: kod -1 jest poza zakresem 0..255");
     err(&["crash"], b"", "przed", "dzielenie przez zero");
@@ -141,7 +149,7 @@ fn program_daje_to_samo_co_przez_rustc() {
 // Granice wierszy w każdym miejscu bufora czytnika i wiersze dłuższe od niego.
 #[test]
 fn dlugie_wejscie_dzieli_sie_na_te_same_wiersze() {
-    let (dir, exe) = built("dlugie");
+    let (dir, exes) = built("dlugie");
     let mut x: u64 = 7;
     let mut rnd = |n: u64| {
         x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -156,8 +164,8 @@ fn dlugie_wejscie_dzieli_sie_na_te_same_wiersze() {
             input += ["\n", "\r\n"][rnd(2) as usize];
             copy += &format!("{}:{}|\n", i, line);
         }
-        check(&dir, &exe, &["copy"], input.as_bytes(), 0, (copy + "koniec\n").as_bytes(), "");
-        check(&dir, &exe, &["echo"], input.as_bytes(), 0, input.as_bytes(), "");
+        check(&dir, &exes, &["copy"], input.as_bytes(), 0, (copy + "koniec\n").as_bytes(), "");
+        check(&dir, &exes, &["echo"], input.as_bytes(), 0, input.as_bytes(), "");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -199,12 +207,13 @@ fn petla_po_wierszach_daje_to_samo_co_po_liscie() {
         std::fs::create_dir_all(dir.join("dane")).unwrap();
         std::fs::write(dir.join("dane").join(name), text).unwrap();
     }
-    let o = sowa(&dir, &["build"], b"");
-    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
-    let exe = dir.join(".sowa/app_rs");
+    let exes = build(&dir);
     let names = ["a.txt", "b.txt", "pusty.txt", "nie-ma.txt", "../x"];
-    let [vm, rs] = both(&dir, &exe, &names).map(|c| run(c, b""));
-    same("wiersze", &vm, &rs);
+    let mut all = both(&dir, &exes, &names).into_iter().map(|c| run(c, b""));
+    let vm = all.next().unwrap();
+    for built in all {
+        same("wiersze", &vm, &built);
+    }
     assert_eq!((vm.code, vm.stderr.as_str()), (Some(0), ""));
     let text = vm.text();
     let lines: Vec<&str> = text.lines().collect();
@@ -213,15 +222,15 @@ fn petla_po_wierszach_daje_to_samo_co_po_liscie() {
         assert_eq!(pair[0], pair[1], "{}: pętla po wierszach i po liście", name);
     }
     assert!(lines[0].starts_with("[1,2,3,1] ; 6 ; [\"1abbccca\",\"2abbccca\"] ; "), "{}", lines[0]);
-    check(&dir, &exe, &["zly.txt"], b"", 1, b"", "błąd programu: files.lines(zly.txt): wiersz 3 nie jest tekstem UTF-8 (surowe bajty daje read_bytes)\n");
+    check(&dir, &exes, &["zly.txt"], b"", 1, b"", "błąd programu: files.lines(zly.txt): wiersz 3 nie jest tekstem UTF-8 (surowe bajty daje read_bytes)\n");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
 // Rozmowa z programem: odpowiedź na wiersz przychodzi, zanim pojawi się następny.
 #[test]
 fn petla_po_wierszach_nie_czeka_na_koniec_wejscia() {
-    let (dir, exe) = built("rozmowa");
-    for mut c in both(&dir, &exe, &["copy"]) {
+    let (dir, exes) = built("rozmowa");
+    for mut c in both(&dir, &exes, &["copy"]) {
         let mut p = Kill(c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap());
         let (mut to, mut from) = (p.0.stdin.take().unwrap(), p.0.stdout.take().unwrap());
         for (send, want) in [("raz\n", "1:raz|\n"), ("dwa\r\ntrzy\r", "2:dwa|\n"), ("\n\n", "3:trzy|\n4:|\n"), ("cz", ""), ("tery\npi", "5:cztery|\n")] {
@@ -239,8 +248,8 @@ fn petla_po_wierszach_nie_czeka_na_koniec_wejscia() {
 // Pytanie widać przed odpowiedzią, a program idzie dalej po jednym wierszu, bez końca wejścia.
 #[test]
 fn read_line_czeka_na_jeden_wiersz() {
-    let (dir, exe) = built("pytanie");
-    for mut c in both(&dir, &exe, &["ask"]) {
+    let (dir, exes) = built("pytanie");
+    for mut c in both(&dir, &exes, &["ask"]) {
         let mut p = Kill(c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap());
         let (mut to, mut from) = (p.0.stdin.take().unwrap(), p.0.stdout.take().unwrap());
         for (send, want) in [("", "Imię? "), ("An", ""), ("na\r\n", "Miasto? "), ("Łódź\n", "Anna z Łódź\n")] {
@@ -257,11 +266,12 @@ fn read_line_czeka_na_jeden_wiersz() {
 // `sowa run … | head -1`: program kończy się po cichu, a nie pisze dalej ani nie zgłasza błędu.
 #[test]
 fn zamkniete_wyjscie_konczy_program_po_cichu() {
-    let (dir, exe) = built("zamkniete");
-    let [vm, rs] = both(&dir, &exe, &["endless"]);
+    let (dir, exes) = built("zamkniete");
+    let mut all = both(&dir, &exes, &["endless"]);
     let mut release = Command::new(EXE);
     release.args(["run", "--release"]).arg(&dir).args(["--", "endless"]);
-    for mut c in [vm, rs, release] {
+    all.push(release);
+    for mut c in all {
         let mut p = Kill(c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap());
         drop(expect(p.0.stdout.take().unwrap(), "w kółko\n"));
         let mut err = String::new();
@@ -281,8 +291,8 @@ unsafe extern "C" {
 // W oknie terminala wiersz widać od razu, choć program dalej liczy.
 #[test]
 fn w_oknie_terminala_wiersz_widac_od_razu() {
-    let (dir, exe) = built("okno");
-    for mut c in both(&dir, &exe, &["busy"]) {
+    let (dir, exes) = built("okno");
+    for mut c in both(&dir, &exes, &["busy"]) {
         // Pseudoterminal: program pisze do `window`, a test czyta z `from`. Stała 2 to O_RDWR.
         let (from, window) = unsafe {
             let fd = posix_openpt(2);
@@ -308,9 +318,8 @@ fn serwer_wypisuje_tekst_programu_od_razu() {
             ("impl/main.sowa", "fn main(term: Terminal, web: Server)\n  term.write(\"start\\n\")\n  web.serve(req => answer(term, req))\n\nfn answer(term: Terminal, req: HttpRequest) -> Response\n  term.write(\"pytanie \" + req.path + \"\\n\")\n  return Ok(body: \"tak\")\n"),
         ],
     );
-    let o = sowa(&dir, &["build"], b"");
-    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
-    for mut c in both(&dir, &dir.join(".sowa/app_rs"), &[]) {
+    let exes = build(&dir);
+    for mut c in both(&dir, &exes, &[]) {
         let mut p = Kill(c.stdin(Stdio::null()).stdout(Stdio::piped()).spawn().unwrap());
         let mut from = expect(p.0.stdout.take().unwrap(), "start\nSowa: serwer na http://127.0.0.1:");
         let port: String = from.by_ref().bytes().map(|b| b.unwrap() as char).take_while(|c| *c != '\n').collect();
@@ -328,9 +337,9 @@ fn serwer_wypisuje_tekst_programu_od_razu() {
 // Katalog zamiast pliku na wejściu: błąd odczytu bez treści z systemu, bo ta zależy od systemu.
 #[test]
 fn blad_odczytu_wejscia() {
-    let (dir, exe) = built("odczyt");
+    let (dir, exes) = built("odczyt");
     for (cmd, method) in [("text", "read"), ("hex", "read_bytes"), ("all", "lines"), ("copy", "lines")] {
-        for mut c in both(&dir, &exe, &[cmd]) {
+        for mut c in both(&dir, &exes, &[cmd]) {
             let o = c.stdin(std::fs::File::open(&dir).unwrap()).output().unwrap();
             assert_eq!(String::from_utf8_lossy(&o.stderr), format!("błąd programu: terminal.{}: błąd odczytu\n", method));
             assert_eq!((o.status.code(), o.stdout.as_slice()), (Some(1), &b""[..]));
@@ -338,7 +347,7 @@ fn blad_odczytu_wejscia() {
     }
     // Argument spoza UTF-8 po `--` psuje dopiero terminal.args(), a przed `--` to błąd wywołania sowa.
     let bad = std::ffi::OsStr::from_bytes(b"x\xff");
-    for mut c in both(&dir, &exe, &["args"]) {
+    for mut c in both(&dir, &exes, &["args"]) {
         let o = c.arg(bad).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&o.stderr), "błąd programu: terminal.args: argument 2 nie jest tekstem UTF-8\n");
         assert_eq!(o.status.code(), Some(1));
@@ -389,6 +398,11 @@ fn bledne_wywolania_sowa() {
         (vec!["check", d, "--"], "argumenty programu po -- działają tylko z sowa run"),
         (vec!["run", d, "dane.txt"], "nieoczekiwany argument dane.txt (katalog projektu jest już podany; argumenty programu stoją po --: sowa run KATALOG -- dane.txt)"),
         (vec!["run", "--nie-ma", d], "--nie-ma"),
+        (vec!["test", "--native", d], "--native działa z sowa run i sowa build"),
+        (vec!["run", "--native", "--release", d], "--native działa z sowa run i sowa build"),
+        (vec!["build", "--native", "--panic-abort", d], "--native działa z sowa run i sowa build"),
+        #[cfg(not(sowa_native))]
+        (vec!["run", "--native", d], "--native działa na razie tylko na macOS"),
     ] {
         let o = Command::new(EXE).args(&args).output().unwrap();
         let err = String::from_utf8_lossy(&o.stderr);

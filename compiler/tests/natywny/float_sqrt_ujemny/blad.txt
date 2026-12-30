@@ -1,0 +1,1 @@
+błąd programu: sqrt z liczby ujemnej: -1

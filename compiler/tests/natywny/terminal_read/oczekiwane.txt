@@ -1,0 +1,7 @@
+1[pierwszy wiersz dość długi]
+2[drugi]
+reszta[trzeci
+czwarty
+
+]
+""

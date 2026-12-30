@@ -1,0 +1,14 @@
+-20 3 false [] szesnaście bajtów
+{"name":"Ala","n":1}{"$v":"Circle","r":7}[2,3,4]["x","y"]1
+10 1.5 false [a] napis zdecydowanie dłuższy niż piętnaście bajtów
+{"name":"Ala","n":1}{"$v":"Circle","r":7}[1]["x","y"]"dwa i jeszcze trochę tekstu"
+9007199254740991 -0.25 false [a] szesnaście bajtów
+{"name":"bardzo długie imię numer dwa","n":2}{"$v":"Circle","r":7}[2,3,4]["x","y"]"dwa i jeszcze trochę tekstu"
+9007199254740991 1.5 true [piętnaście bajt] szesnaście bajtów
+{"name":"Ala","n":1}"Dot"[2,3,4]["x","y"]"Dot"
+10 1.5 false [a] napis zdecydowanie dłuższy niż piętnaście bajtów
+{"name":"Ala","n":1}"Dot"[2,3,4]["jeden długi napis w liście"]1
+-20 1.5 true [piętnaście bajt] szesnaście bajtów
+{"name":"Ala","n":1}{"$v":"Circle","r":7}[2,3,4]["x","y"]1
+drugi element, też długi 0
+200 2 2

@@ -1,0 +1,32 @@
+int 5 | 5
+int -9007199254740991 | -9007199254740991
+tekst  | ""
+tekst krótki | "krótki"
+tekst tekst dłuższy niż piętnaście bajtów | "tekst dłuższy niż piętnaście bajtów"
+lista 3 [1,2,3] | [1,2,3]
+lista 0 [] | []
+p etykieta dłuższa niż piętnaście bajtów 2 | {"name":"etykieta dłuższa niż piętnaście bajtów","n":2}
+kropka | "Dot"
+koło 3 etykieta dłuższa niż piętnaście bajtów | {"$v":"Circle","r":3,"label":"etykieta dłuższa niż piętnaście bajtów"}
+prostokąt 10 | {"$v":"Rect","w":2,"h":5}
+bool true | true
+bool false | false
+1000000000000
+0100000000000
+0010000000000
+0001000000000
+0000100000000
+0000010000000
+0000001000000
+0000000100000
+0000000010000
+0000000001000
+0000000000100
+0000000000010
+0000000000001
+koło 3 etykieta dłuższa niż piętnaście bajtów; koło 4 etykieta dłuższa niż piętnaście bajtów; koło 6 etykieta dłuższa niż piętnaście bajtów!; koło 3 etykieta dłuższa niż piętnaście bajtów
+falsetruetruefalse
+koło 512 z kropki, dość długa etykieta!!!!!!!!!
+koło 524288 z kropki, dość długa etykieta!!!!!!!!!!!!!!!!!!!
+koło 536870912 z kropki, dość długa etykieta!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+prostokąt 18 lista 3 [1,2,3]

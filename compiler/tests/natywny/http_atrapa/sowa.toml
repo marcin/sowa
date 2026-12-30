@@ -1,0 +1,8 @@
+[project]
+name = "http_atrapa"
+
+[resources]
+http = { type = "Http", url = "http://127.0.0.1:1" }
+
+[resources.test]
+http = { type = "Http", fake = "fake_api" }

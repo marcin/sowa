@@ -1,0 +1,10 @@
+5 50 | stos [50] | {} | kroki 7
+628791 silnia | stos [9,8,7,6,5,4,3,2,1,0,628791] | {"acc":628791,"i":0} | kroki 107
+dzielenie przez zero w 2
+pusty stos w 0 "Add"
+zły skok w 1
+za długo, out=0
+drop 5 | stos [5] | {} | kroki 5
+nieznane polecenie: bzdura tutaj jest bardzo długa
+pusty stos w 4 "Swap"
+ | stos [] | {} | kroki 0

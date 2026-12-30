@@ -785,7 +785,7 @@ struct Vm<'a> {
     mutant: Option<(usize, Option<&'static str>)>,
 }
 
-fn always_returns(ss: &[Stmt]) -> bool {
+pub fn always_returns(ss: &[Stmt]) -> bool {
     ss.iter().any(|s| match s {
         Stmt::Return { .. } => true,
         Stmt::If { then, els: Some(e), .. } => always_returns(then) && always_returns(e),
@@ -2092,7 +2092,7 @@ impl<'a> Vm<'a> {
     fn mark_lambda(&mut self, param: &str, body: &LambdaBody, cx: &Cx) {
         let mut outer = cx.names();
         outer.remove(param);
-        let mut live = Live { outer: &outer, moves: &mut self.moves };
+        let mut live = Live { outer: &outer, moves: &mut self.moves, look: false };
         match body {
             LambdaBody::Expr(x) => live.expr_body(x),
             LambdaBody::Block(ss) => live.body(ss),
@@ -2624,7 +2624,7 @@ impl<'a> Vm<'a> {
             let code = Code { name: self.intern(name), np: d.params.len(), ret, comp: OnceCell::new() };
             self.fns.insert(name.clone(), Box::leak(Box::new(code)));
             if let Some(b) = info.body() {
-                Live { outer: &HashSet::new(), moves: &mut self.moves }.body(b);
+                Live { outer: &HashSet::new(), moves: &mut self.moves, look: false }.body(b);
             }
         }
         self.types();
@@ -3064,7 +3064,7 @@ fn choose(c: BoolEx, a: E, b: E) -> E {
     }
 }
 
-fn prim(n: &str) -> Option<P> {
+pub fn prim(n: &str) -> Option<P> {
     Some(match n {
         "Int" => P::Int,
         "Money" => P::Money,

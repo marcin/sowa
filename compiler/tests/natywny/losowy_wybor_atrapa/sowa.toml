@@ -1,0 +1,8 @@
+[project]
+name = "losowy_wybor_atrapa"
+
+[resources]
+random = { type = "Random" }
+
+[resources.test]
+random = { type = "Random", seed = 2024 }

@@ -1,0 +1,13 @@
+<początkowa wartość tekstu|początkowa wartość tekstu>
+<początkowa wartość tekstu|początkowa wartość tekstu><początkowa wartość tekstu|początkowa wartość tekstu>
+[<początkowa wartość tekstu|początkowa wartość tekstu><początkowa wartość tekstu|początkowa wartość tekstu>]<początkowa wartość tekstu|początkowa wartość tekstu><początkowa wartość tekstu|początkowa wartość tekstu>
+[1,2,3,3,1,2,3]
+[1,1,2,3,3,1,2,3,15,15]
+[2,2,3,4,4,2,3,4,16,16]
+[3,4,4,3,4,16,16]
+[3,3,4,4,4,16,16]
+{"s":"<rr|rr>[1,1,1,1]","xs":[1,1,1,1,7]}
+29
+abc def ghi jkl mno pqr stuabcabc def ghi jkl mno pqr studefabc def ghi jkl mno pqr stughiabc def ghi jkl mno pqr stujklabc def ghi jkl mno pqr stumnoabc def ghi jkl mno pqr stupqrabc def ghi jkl mno pqr stustu
+["a long long long string","a long long long stringx","a long long long string","a long long long stringx"]
+{"k":"wartość pierwsza długa","k2":"wartość pierwsza długa","wartość pierwsza długa":"trzecia"}

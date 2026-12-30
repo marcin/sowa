@@ -1,0 +1,5 @@
+[project]
+name = "ciezki_db"
+
+[resources]
+db = { type = "Db", url = "memory" }

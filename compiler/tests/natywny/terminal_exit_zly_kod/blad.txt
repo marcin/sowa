@@ -1,0 +1,1 @@
+błąd programu: terminal.exit: kod 256 jest poza zakresem 0..255

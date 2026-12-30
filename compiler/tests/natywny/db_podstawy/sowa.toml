@@ -1,0 +1,5 @@
+[project]
+name = "db_podstawy"
+
+[resources]
+db = { type = "Db", url = "memory" }

@@ -1,0 +1,5 @@
+[project]
+name = "daty"
+
+[resources]
+clock = { type = "Clock", now = "2026-09-27T10:05:09" }

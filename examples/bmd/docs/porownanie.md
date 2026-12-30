@@ -1,13 +1,13 @@
 # Porównanie z Bloodem
 
-[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. `bmd` to jeden z programów w jego repozytorium. Porównanie dotyczy wersji Blood 0.0.23, commit `8e8035d`.
+[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. `bmd` to jeden z programów w jego repozytorium. Gotowe programy porównano z wersją 0.0.26 (commit `5e39bf1`), a resztę z 0.0.23 (commit `8e8035d`).
 
 W skrócie:
 
 - **W pracy Sowa jest szybsza.** Od zmiany w kodzie do wyniku testów mija 0,03 s, a w Bloodzie 0,76 s.
-- **Gotowy program Sowa buduje szybciej**: 0,42 s po zmianie i 0,91 s od zera, a Blood 0,60 i 1,76 s.
-- **Na małym pliku różnicy nie widać**: README tego repozytorium (10 KB) oba programy zamieniają w ok. 2 ms. **Program Sowy jest mniejszy: 516 KB, a w Bloodzie 682 KB.**
-- **Na dużym pliku szybszy jest Blood, 2,5–4,5 raza**: plik 1,9 MB zamienia w 8 ms, a Sowa w 21 ms. Na pliku 2,1 MB z polskim tekstem jest to 8 i 37 ms.
+- **Gotowy program Sowa buduje szybciej**: po zmianie `sowa build` (przez Rust, domyślnie) trwa 0,39 s, `sowa build --native` 0,02 s, a Blood 0,52 s.
+- **Na małym pliku różnicy nie widać**: README tego repozytorium (10 KB) wszystkie programy zamieniają w ok. 2 ms. Program po `sowa build` ma 516 KB, w Bloodzie 666 KB, a po `--native` 978 KB.
+- **Na dużym pliku szybszy jest Blood**: plik 1,9 MB zamienia w 8 ms, Sowa po `sowa build` w 20 ms, a po `--native` w 38 ms. Na pliku 2,1 MB z polskim tekstem jest to 8, 34 i 57 ms.
 
 ## Co porównano
 
@@ -38,23 +38,38 @@ Mediana czasu całego polecenia na Apple M3 Ultra, 2026-12-27. „Po zmianie” 
 | sprawdzenie: `sowa check`, `blood check` | **0,02 s** | 0,06 s | **0,02 s** | 0,97 s |
 | testy: `sowa test`, `blood test` | **0,03 s** | 0,76 s | **0,03 s** | 1,93 s |
 | szybki program: `sowa run`, `blood build --dev` | **0,02 s** | 0,31 s | **0,02 s** | 1,34 s |
-| gotowy program: `sowa build`, `blood build --release` | **0,42 s** | 0,60 s | **0,91 s** | 1,76 s |
 | testy po rustc: `sowa test --release` | 0,61 s | – | 2,95 s | – |
 
-`sowa run` nie tworzy pliku: to czas od polecenia do gotowego HTML-a z README tego repozytorium. Jeśli potrzebny jest plik z programem, a nie sam wynik, po zmianie najszybciej daje go `blood build --dev` (0,31 s wobec 0,42 s w `sowa build`).
+`sowa run` nie tworzy pliku: to czas od polecenia do gotowego HTML-a z README tego repozytorium.
 
-„Od zera” zakłada, że `rustc` jest w tej samej wersji co ten, którym zbudowano `sowa`. Przy innej wersji pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje się też runtime.
+Gotowy program, 2026-12-30, Blood 0.0.26 (po zmianie mediana z 7 prób, od zera z 5, a w Bloodzie z 3):
+
+| | po zmianie | od zera |
+|---|---|---|
+| `sowa build` (Rust, domyślnie) | 0,39 s | 0,79 s |
+| `sowa build --native` (macOS na Apple Silicon) | **0,02 s** | **0,02 s** |
+| `blood build --release` | 0,52 s | 1,34 s |
+
+`--native` tworzy kod maszynowy bez rustc i nie ma cache, więc oba czasy są takie same. Program działa wtedy wolniej (niżej).
+
+„Od zera” w `sowa build` zakłada, że `rustc` jest w tej samej wersji co ten, którym zbudowano `sowa`. Przy innej wersji pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje się też runtime.
 
 ## Szybkość programu
 
-Czas całego procesu i największe zużycie pamięci na Apple M3 Ultra, 2026-12-29. Wejście to plik podany przez `<`, a wyjście trafia do `/dev/null`. Programy działały na przemian. Mediana z 41 uruchomień dla małego pliku, z 21 dla pliku 1,9 MB i z 15 dla pliku 2,1 MB (`sowa run` 3 razy mniej).
+Czas całego procesu i największe zużycie pamięci na Apple M3 Ultra, 2026-12-30, Blood 0.0.26. Wejście to plik podany przez `<`, a wyjście trafia do `/dev/null`. Programy działały na przemian. Mediana z 41 uruchomień dla małego pliku i z 21 dla dużych. Wynik wszystkich trzech jest identyczny.
 
-| Program | README, 10 KB | plik 1,9 MB, głównie po angielsku | pamięć | plik 2,1 MB, po polsku | pamięć | rozmiar programu |
+| Program | plik 10 KB | plik 1,9 MB, głównie po angielsku | pamięć | plik 2,1 MB, po polsku | pamięć | rozmiar programu |
 |---|---|---|---|---|---|---|
-| `bmd` (oryginał) | 2,0 ms | 9,0 ms | **3,7 MB** | 9,0 ms | **3,4 MB** | 1097 KB |
-| Blood `--release` | **1,8 ms** | **8,2 ms** | 11,7 MB | **8,3 ms** | 14,4 MB | 682 KB |
+| `sowa build` (Rust, domyślnie) | 2,0 ms | 20 ms | 11,3 MB | 34 ms | **11,0 MB** | **516 KB** |
+| `sowa build --native` | 2,2 ms | 38 ms | 14,8 MB | 57 ms | 13,5 MB | 978 KB |
+| Blood `--release` | 2,0 ms | **7,9 ms** | 11,4 MB | **7,6 ms** | 11,2 MB | 666 KB |
+
+Pozostałe sposoby, zmierzone 2026-12-29 na podobnych plikach z Bloodem 0.0.23:
+
+| Program | plik 10 KB | plik 1,9 MB | pamięć | plik 2,1 MB, po polsku | pamięć | rozmiar programu |
+|---|---|---|---|---|---|---|
+| `bmd` (oryginał) | 2,0 ms | 9,0 ms | 3,7 MB | 9,0 ms | 3,4 MB | 1097 KB |
 | Blood `--dev` | 2,3 ms | 29 ms | 13,6 MB | 30 ms | 16,4 MB | 5642 KB |
-| `sowa build` | 1,9 ms | 21 ms | 9,2 MB | 37 ms | 11,6 MB | **516 KB** |
 | `sowa run` | 18 ms | 460 ms | 27,7 MB | 541 ms | 29,5 MB | – |
 
 Plik 1,9 MB jest sklejony z plików `.md` z repozytoriów Blooda i Sowy, a plik 2,1 MB z samych plików `.md` tego repozytorium.
@@ -65,17 +80,19 @@ Wcześniej były tu dla pliku 1,9 MB czasy 36 ms (Sowa) i 22 ms (Blood), czyli r
 
 `sowa test` i `sowa run` nie tworzą kodu maszynowego. Kompilator zamienia program na funkcje w pamięci i od razu je uruchamia, więc nie ma na co czekać. Ceną jest wolniejsze działanie przy dużej pracy.
 
+`sowa build --native` też nie czeka na rustc: sam tworzy kod maszynowy, ale upraszcza go mniej niż rustc. Dlatego program działa tu ok. 1,7–1,9 raza wolniej niż po `sowa build`.
+
 `sowa build` zapisuje każdą funkcję jako osobny plik Rusta, a rustc pamięta wynik dla każdego pliku. Po zmianie jednej funkcji kompiluje tylko ją i te, w które została wklejona. Runtime jest gotową biblioteką wbudowaną w `sowa`.
 
 Gotowy program w Bloodzie jest na dużym pliku szybszy głównie z trzech powodów:
 
 - przechowuje pozycje w tekście i pisze HTML od razu do jednego bufora. Kopia w Sowie buduje najpierw listę zdarzeń, a dla każdego akapitu osobno HTML i sam tekst. Zmiana wymagałaby innej specyfikacji w `src/`,
 - szuka znaków specjalnych w blokach po 16–64 bajty naraz (SIMD). Runtime Sowy też to robi, ale tylko dla jednego szukanego znaku i dla sprawdzenia, czy tekst jest w ASCII,
-- nie zwalnia na polskich literach. Ten sam plik 2,1 MB z literami zamienionymi na ASCII (`ą` na `a`) Sowa zamienia w 21 ms zamiast 37 ms, a Blood w 7,6 ms zamiast 8,3 ms.
+- nie zwalnia na polskich literach. Ten sam plik 2,1 MB z literami zamienionymi na ASCII (`ą` na `a`) Sowa zamienia w 21 ms zamiast 37 ms, a Blood w 7,6 ms zamiast 8,3 ms (`sowa build`, 2026-12-29).
 
 ## Co ta kopia poprawiła w Sowie
 
-Pierwsza wersja tej kopii budowała się 6,0 s i zamieniała plik 1,9 MB w 382 ms. Teraz to 0,42 s i 21 ms. Język się nie zmienił, tylko kompilator i ciała funkcji w `impl/`:
+Pierwsza wersja tej kopii budowała się 6,0 s i zamieniała plik 1,9 MB w 382 ms. Teraz to w `sowa build` 0,39 s i 20 ms. Język się nie zmienił, tylko kompilator i ciała funkcji w `impl/`:
 
 - **Budowanie po funkcji**, jak wyżej, z gotowym runtime.
 - **Napisy.** Tekst do 15 bajtów leży w samej wartości, a wycinek i `chars(t)` nie kopiują tekstu. `out = out + …` dopisuje w miejscu, także w `sowa run`.

@@ -578,8 +578,9 @@ impl Parser {
             }
             return Ok(Stmt::Match { subjects, arms, line });
         }
-        if let (Tok::Ident(n), Tok::Sym("=")) = (self.peek().clone(), self.peek_at(1).clone()) {
+        if let (Tok::Ident(n), Tok::Sym("=")) = (self.peek(), self.peek_at(1)) {
             if !KEYWORDS.contains(&n.as_str()) {
+                let n = n.clone();
                 self.pos += 2;
                 let e = self.expr()?;
                 self.end_stmt()?;
@@ -662,8 +663,9 @@ impl Parser {
 
     // Wyrażenia, od najniższego priorytetu.
     pub fn expr(&mut self) -> R<Expr> {
-        if let (Tok::Ident(n), Tok::Sym("=>")) = (self.peek().clone(), self.peek_at(1).clone()) {
+        if let (Tok::Ident(n), Tok::Sym("=>")) = (self.peek(), self.peek_at(1)) {
             if !KEYWORDS.contains(&n.as_str()) {
+                let n = n.clone();
                 let line = self.line();
                 self.pos += 2;
                 let body = if matches!(self.peek(), Tok::Indent) || (matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent)) {

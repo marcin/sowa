@@ -1,0 +1,6 @@
+fn main(terminal: Terminal)
+  for l in terminal.lines()
+    terminal.write("[" + l + "]\n")
+  for l in terminal.lines()
+    terminal.write("znowu " + l + "\n")
+  terminal.write("x\n")

@@ -1,5 +1,5 @@
 // Uruchomiony serwer i klient HTTP, który widzi każdy bajt odpowiedzi.
-use super::sowa;
+use super::{RUNS, build};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
@@ -97,15 +97,22 @@ pub fn kill(sig: &str, p: &Child) {
     assert!(Command::new("kill").args([sig, &p.id().to_string()]).status().unwrap().success());
 }
 
-// Ten sam projekt przez `sowa run` i jako program z `sowa build`.
-pub fn both(dir: &Path) -> [(&'static str, Server); 2] {
-    let b = sowa(dir, &["build"], b"");
-    assert_eq!(b.code, Some(0), "{}", b.stderr);
-    let mut run = Command::new(env!("CARGO_BIN_EXE_sowa"));
-    run.arg("run").arg(dir);
-    let mut app = Command::new(dir.join(".sowa/app_rs"));
-    app.current_dir(dir);
-    [("sowa run", Server::start(run)), ("sowa build", Server::start(app))]
+// Ten sam projekt przez `sowa run` i jako programy z `sowa build`, z `--native` i bez.
+pub fn both(dir: &Path) -> Vec<(&'static str, Server)> {
+    let exes = build(dir);
+    let mut all = vec![];
+    for args in RUNS {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_sowa"));
+        run.args(*args).arg(dir);
+        all.push((if args.len() > 1 { "sowa run --native" } else { "sowa run" }, Server::start(run)));
+    }
+    for exe in exes {
+        let name = if exe.ends_with("app_rs") { "sowa build" } else { "sowa build --native" };
+        let mut app = Command::new(exe);
+        app.current_dir(dir);
+        all.push((name, Server::start(app)));
+    }
+    all
 }
 
 pub fn request(line: &str, body: &str) -> String {

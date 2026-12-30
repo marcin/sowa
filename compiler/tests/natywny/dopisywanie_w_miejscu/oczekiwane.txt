@@ -1,0 +1,26 @@
+123456789.0
+--
+ +0 +0+1 +0+1+2 +0+1+2+3
+0|1|2|
+
+ab1ab2ab3ab4ab5ab6ab7ab8ab9ab.2
+abab-abab-abab
+ab ab+0 ab+0+1 ab+0+1+2 ab+0+1+2+3
+abab0|ab1|ab2|
+ab
+dokładnie 15 b1dokładnie 15 b2dokładnie 15 b3dokładnie 15 b4dokładnie 15 b5dokładnie 15 b6dokładnie 15 b7dokładnie 15 b8dokładnie 15 b9dokładnie 15 b.14
+dokładnie 15 bdokładnie 15 b-dokładnie 15 bdokładnie 15 b-dokładnie 15 bdokładnie 15 b
+dokładnie 15 b dokładnie 15 b+0 dokładnie 15 b+0+1 dokładnie 15 b+0+1+2 dokładnie 15 b+0+1+2+3
+dokładnie 15 bdokładnie 15 b0|dokładnie 15 b1|dokładnie 15 b2|
+dokładnie 15 b
+dokładnie 15 ba1dokładnie 15 ba2dokładnie 15 ba3dokładnie 15 ba4dokładnie 15 ba5dokładnie 15 ba6dokładnie 15 ba7dokładnie 15 ba8dokładnie 15 ba9dokładnie 15 ba.15
+dokładnie 15 badokładnie 15 ba-dokładnie 15 badokładnie 15 ba-dokładnie 15 badokładnie 15 ba
+dokładnie 15 ba dokładnie 15 ba+0 dokładnie 15 ba+0+1 dokładnie 15 ba+0+1+2 dokładnie 15 ba+0+1+2+3
+dokładnie 15 badokładnie 15 ba0|dokładnie 15 ba1|dokładnie 15 ba2|
+dokładnie 15 ba
+tekst dłuższy niż piętnaście bajtów1tekst dłuższy niż piętnaście bajtów2tekst dłuższy niż piętnaście bajtów3tekst dłuższy niż piętnaście bajtów4tekst dłuższy niż piętnaście bajtów5tekst dłuższy niż piętnaście bajtów6tekst dłuższy niż piętnaście bajtów7tekst dłuższy niż piętnaście bajtów8tekst dłuższy niż piętnaście bajtów9tekst dłuższy niż piętnaście bajtów.35
+tekst dłuższy niż piętnaście bajtówtekst dłuższy niż piętnaście bajtów-tekst dłuższy niż piętnaście bajtówtekst dłuższy niż piętnaście bajtów-tekst dłuższy niż piętnaście bajtówtekst dłuższy niż piętnaście bajtów
+tekst dłuższy niż piętnaście bajtów tekst dłuższy niż piętnaście bajtów+0 tekst dłuższy niż piętnaście bajtów+0+1 tekst dłuższy niż piętnaście bajtów+0+1+2 tekst dłuższy niż piętnaście bajtów+0+1+2+3
+tekst dłuższy niż piętnaście bajtówtekst dłuższy niż piętnaście bajtów0|tekst dłuższy niż piętnaście bajtów1|tekst dłuższy niż piętnaście bajtów2|
+tekst dłuższy niż piętnaście bajtów
+40000 2000

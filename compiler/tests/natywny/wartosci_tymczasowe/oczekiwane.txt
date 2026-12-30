@@ -1,0 +1,12 @@
+pole a numer 1 długie
+2|drugie pole listy długie
+drugie pole listy długie
+pole a numer 5 długie
+5
+221
+truetruetrue
+pole a numer 10 długiepole a numer 11 długiepole a numer 12 długie
+12;drugie pole listy długie;13;drugie pole listy długie;
+pole a numer 14 długie13drugie pole listy długie
+pole a numer 15 długie
+{"a":"pole a numer 22 długiepole a numer 22 długie","b":["22pole a numer 22 długiepole a numer 22 długie","drugie pole listy długiepole a numer 22 długiepole a numer 22 długie","22pole a numer 22 długiepole a numer 22 długie","drugie pole listy długiepole a numer 22 długiepole a numer 22 długie"]}

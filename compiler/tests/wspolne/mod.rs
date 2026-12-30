@@ -37,7 +37,7 @@ fn copy(from: &Path, to: &Path) {
 
 // Kopia tests/<from> w katalogu tymczasowym; `name` odróżnia kopie z różnych testów.
 pub fn project(from: &str, name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("sowa-{}-{}-{}", from, name, std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sowa-{}-{}-{}", from.replace('/', "-"), name, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(from), &dir);
     dir
@@ -76,6 +76,26 @@ pub fn sowa_args(dir: &Path, args: &[&str], prog: &[&str], input: &[u8]) -> Out 
         }
     }
     out
+}
+
+// Programy, które powstają z projektu: z `--native` (.sowa/app, tylko tam, gdzie działa) i przez rustc
+// (.sowa/app_rs).
+pub const EXES: &[&str] = if cfg!(sowa_native) { &["app", "app_rs"] } else { &["app_rs"] };
+
+// Opcje `sowa run` bez rustc: interpreter i, tam gdzie działa, własny kompilator.
+pub const RUNS: &[&[&str]] = if cfg!(sowa_native) { &[&["run"], &["run", "--native"]] } else { &[&["run"]] };
+
+// Buduje oba i podaje ich ścieżki w kolejności z EXES.
+pub fn build(dir: &Path) -> Vec<PathBuf> {
+    let o = sowa(dir, &["build"], b"");
+    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    if cfg!(sowa_native) {
+        let o = sowa(dir, &["build", "--native"], b"");
+        assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+        // Gdy własny kompilator czegoś nie umie, `sowa build --native` idzie przez rustc i nie zapisuje .sowa/app.
+        assert!(!o.stderr.contains("kompiluję przez rustc"), "{}", o.stderr);
+    }
+    EXES.iter().map(|n| dir.join(".sowa").join(n)).collect()
 }
 
 pub fn run(mut c: Command, input: &[u8]) -> Out {

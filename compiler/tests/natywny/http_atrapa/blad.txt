@@ -1,0 +1,1 @@
+[sowa] Http: ścieżka "bez-ukosnika" nie zaczyna się od / ani ?, więc mogłaby zmienić serwer

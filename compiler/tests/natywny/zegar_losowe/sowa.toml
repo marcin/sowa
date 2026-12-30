@@ -1,0 +1,6 @@
+[project]
+name = "zegar_losowe"
+
+[resources]
+clock = { type = "Clock", now = "2026-01-02T03:04:05" }
+random = { type = "Random", seed = 12345 }

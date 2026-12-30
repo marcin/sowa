@@ -1,0 +1,5 @@
+[project]
+name = "losowe_zly_zakres"
+
+[resources]
+random = { type = "Random", seed = 1 }

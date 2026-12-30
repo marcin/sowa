@@ -1,0 +1,5 @@
+7 6 0
+11 [2,1,0] []
+9 a+długi napis dłuższy niż piętnaście []
+{"items":[1,2],"tags":["x","y","z"]}{"items":[1,2,3],"tags":["x","y","z"]}
+256 256

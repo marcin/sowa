@@ -1,0 +1,12 @@
+kropka -> 0
+koło 2 -> 12
+prostokąt 4x3 -> 12
+napis długi napis ponad piętnaście[1,2] -> -1
+grupa(kropka, koło 1, grupa(prostokąt 2x2)) -> 7
+["Dot",{"$v":"Circle","radius":2},{"$v":"Rect","w":4,"h":3},{"$v":"Label","text":"długi napis ponad piętnaście","at":[1,2]},{"$v":"Group","items":["Dot",{"$v":"Circle","radius":1},{"$v":"Group","items":[{"$v":"Rect","w":2,"h":2}]}]}]
+1"East";2"South";3"West";4"North";5"East";6"South";
+truetruetruetrue
+truefalsetruetrue
+napis długi napis ponad piętnaście[1,2]|kropka|grupa(kropka, koło 1, grupa(prostokąt 2x2))|koło 2|prostokąt 4x3|
+5
+koło 3 koło 2 3

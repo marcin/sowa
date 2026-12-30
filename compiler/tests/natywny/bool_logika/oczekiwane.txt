@@ -1,0 +1,4 @@
+abc true true false false
+abce false true true false
+acde false true true true
+acd false false false false

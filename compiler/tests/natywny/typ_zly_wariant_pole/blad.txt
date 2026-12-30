@@ -1,0 +1,1 @@
+błąd programu: C.r: 0 nie jest Int(α > 0) (warunek)

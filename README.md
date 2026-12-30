@@ -114,30 +114,35 @@ Agent może dopisać test w każdej chwili, ale zmiana albo usunięcie testu tra
 
 [Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Blood dużo szybciej przetwarza duże pliki.**
 
-| | Sowa | Blood |
-|---|---|---|
-| **Praca nad kodem, po małej zmianie** | | |
-| testy konwertera Markdowna | **0,03 s** | 0,76 s |
-| gotowy program: konwerter Markdowna | **0,42 s** | 0,60 s |
-| gotowy program: serwer zadań | **0,20 s** | 1,6 s |
-| **Serwer z bazą SQLite, zapytania na sekundę** | | |
-| lista 3 zadań w JSON-ie | **158 700** | 78 200 |
-| dodanie zadania | **74 700** | 17 800 |
-| dodanie zadania, gdy oba tak samo zapisują na dysk | **74 700** | 53 500 |
-| **Pliki** | | |
-| Markdown na HTML, 10 KB | 1,9 ms | **1,8 ms** |
-| Markdown na HTML, 1,9 MB | 21 ms | **8 ms** |
-| statystyki z CSV, 54 MB | 250 ms | **31 ms** |
-| pamięć przy tym pliku CSV | ok. 300 MB | **3 MB** |
+Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (domyślnie), a `sowa build --native` sam tworzy kod maszynowy, na razie tylko na macOS na Apple Silicon.
+
+| | Sowa, `sowa build` (Rust, domyślnie) | Sowa, `sowa build --native` | Blood |
+|---|---|---|---|
+| **Praca nad kodem, po małej zmianie** | | | |
+| testy konwertera Markdowna (`sowa test`, bez budowania) | **0,03 s** | **0,03 s** | 0,76 s |
+| gotowy program: konwerter Markdowna | 0,39 s | **0,02 s** | 0,52 s |
+| gotowy program: serwer zadań | 0,19 s | **0,007 s** | 1,3 s |
+| **Serwer z bazą SQLite, zapytania na sekundę** | | | |
+| lista 3 zadań w JSON-ie | **160 400** | 138 000 | 86 100 |
+| lista 1000 zadań w JSON-ie | **6 330** | 2 770 | 3 150 |
+| dodanie zadania | **75 300** | 73 600 | 18 700 |
+| dodanie zadania, gdy oba tak samo zapisują na dysk | **75 300** | 73 600 | 48 100 |
+| **Pliki** | | | |
+| Markdown na HTML, 10 KB | 2,0 ms | 2,2 ms | 2,0 ms |
+| Markdown na HTML, 1,9 MB | 20 ms | 38 ms | **8 ms** |
+| statystyki z CSV, 56 MB | 223 ms | 271 ms | **25 ms** |
+| pamięć przy tym pliku CSV | ok. 350 MB | ok. 400 MB | **3 MB** |
+
+`--native` buduje najszybciej, ale program po Ruście działa szybciej na długich tekstach i listach.
 
 Pełne porównania mówią też, co kopie robią inaczej niż oryginały, skąd biorą się różnice i jak powtórzyć pomiar:
 
-- [bmd](examples/bmd/docs/porownanie.md): Markdown na HTML. Wynik identyczny bajt w bajt, a na dużych plikach Blood jest 2,5–4,5 raza szybszy.
-- [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Na małych plikach czasy są podobne, a na dużych Blood jest co najmniej 5 razy szybszy, bo czyta plik kawałkami, a Sowa wczytuje całość.
-- [todobackend](examples/todobackend/docs/porownanie.md): serwer z SQLite, REST API i HTMX. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys.
+- [bmd](examples/bmd/docs/porownanie.md): Markdown na HTML. Wynik identyczny bajt w bajt, a na dużych plikach Blood jest 2,5–4,5 raza szybszy (5–7 razy wobec `--native`).
+- [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Na małych plikach czasy są podobne, a na dużych Blood jest co najmniej 6 razy szybszy, bo czyta plik kawałkami, a Sowa wczytuje całość.
+- [todobackend](examples/todobackend/docs/porownanie.md): serwer z SQLite, REST API i HTMX. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys., a od `--native` już przy 1000.
 - [kompilacja.md](docs/kompilacja.md#pętla-zmiana--test): sześć małych programów i czas od zmiany do wyniku testu, także na tle Rusta.
 
-Pomiary są z 27–29 grudnia 2026, z Apple M3 Ultra i wersji Blooda 0.0.23–0.0.26.
+Pomiary są z 30 grudnia 2026, z Apple M3 Ultra i Blooda 0.0.26. Tylko czas testów jest z 27 grudnia i Blooda 0.0.23.
 
 ## Czego nie ma w innych językach
 
@@ -187,7 +192,7 @@ Z samej sygnatury widać, że funkcja łączy się z bankiem, zapisuje do bazy i
 - [docs/biblioteki.md](docs/biblioteki.md): jak zrobić bibliotekę i jak jej użyć, co działa dziś i co jest w planie.
 - [docs/przemyslenia.md](docs/przemyslenia.md): skąd te decyzje, odrzucone warianty, otwarte pytania, podobne projekty.
 - [docs/porownanie.md](docs/porownanie.md): tabele porównawcze z popularnymi językami i z językami ery AI.
-- [docs/kompilacja.md](docs/kompilacja.md): kompilacja przez Rusta i przestarzały (Deprecated) JS dla Buna, ich czasy, Cranelift i inne możliwe cele.
+- [docs/kompilacja.md](docs/kompilacja.md): kompilacja przez Rusta, własny kompilator (`--native`) i przestarzały (Deprecated) JS dla Buna, ich czasy, Cranelift i inne możliwe cele.
 - [docs/ocena.md](docs/ocena.md): szczera ocena, mocne i słabe strony, następny krok.
 - [examples/](examples/): krótkie przykłady składni.
 - [editors/vscode/](editors/vscode/): kolorowanie składni w VS Code.
@@ -212,4 +217,4 @@ Porównanie z Bloodem jest [wyżej](#sowa-i-blood).
 
 ## Status
 
-[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/weather-from-files](examples/weather-from-files/), [examples/ttfx_decrypt](examples/ttfx_decrypt/), [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/), [examples/bmd](examples/bmd/), [examples/bcsv](examples/bcsv/) i [examples/todobackend](examples/todobackend/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.
+[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. Z `--native` (nowość, na razie tylko macOS na Apple Silicon) `sowa build` i `sowa run` używają własnego kompilatora Sowy: gotowy program powstaje w kilka–kilkadziesiąt milisekund, bez rustc ([pomiary](docs/kompilacja.md#własny-kompilator---native)). `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/weather-from-files](examples/weather-from-files/), [examples/ttfx_decrypt](examples/ttfx_decrypt/), [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/), [examples/bmd](examples/bmd/), [examples/bcsv](examples/bcsv/) i [examples/todobackend](examples/todobackend/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.

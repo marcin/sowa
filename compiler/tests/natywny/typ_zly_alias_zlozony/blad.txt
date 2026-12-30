@@ -1,0 +1,1 @@
+błąd programu: f: parametr a: 3 nie jest Adult

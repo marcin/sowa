@@ -1,0 +1,1 @@
+błąd programu: w JSON kluczem słownika może być tylko String, a jest 5

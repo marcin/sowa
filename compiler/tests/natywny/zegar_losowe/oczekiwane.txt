@@ -1,0 +1,5 @@
+2026-01-02 03:04:05 2026-01-02 2026
+[5,2,1,2,3,6,2,4,3,2,2,4,5,4,5,5,6,6,4,4]
+-746577 5 -7638635365805814
+"gamma""Czerwony"2"gamma""Zielony"3"alfa długi napis numer jeden""Zielony"2"beta""Czerwony"2"beta""Czerwony"1"beta""Zielony"2"beta""Czerwony"1"gamma""Zielony"1"gamma""Czerwony"3"gamma""Zielony"1
+["alfa długi napis numer jeden","beta","gamma"]

@@ -1,0 +1,16 @@
+201 a
+"Post" {"status":201,"body":"a"}
+400 zła treść
+"Post" {"status":400,"body":"zła treść"}
+200 [{"text":"pierwsza notatka o sporej długości"}]
+"Get" {"status":200,"body":"[{\"text\":\"pierwsza notatka o sporej długości\"}]"}
+200 pierwsza notatka o sporej długości
+"Get" {"status":200,"body":"pierwsza notatka o sporej długości"}
+405 /x/y
+"Put" {"status":405,"body":"/x/y"}
+204 
+"Delete" {"status":204,"body":""}
+404 brak
+"Get" {"status":404,"body":"brak"}
+404 a,b
+"Patch" {"status":404,"body":"a,b"}

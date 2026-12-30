@@ -1,11 +1,12 @@
 // sowa check [--ci] | build | run [--fake NAZWA] | test [--mutate] | ask | review --base REF [--mutate] | review --approve
-//   [--watch] [--release] [--bun] [--panic-abort] [KATALOG] [-- ARGUMENTY PROGRAMU]
+//   [--watch] [--release] [--native] [--bun] [--panic-abort] [KATALOG] [-- ARGUMENTY PROGRAMU]
 //
 // Kompilator czyta projekt (sowa.toml, src/, impl/, tests/, docs/) i sprawdza go. sowa test i sowa run
 // wykonują program od razu w pamięci (vm.rs). sowa build i --release tłumaczą go na Rusta
-// i kompilują rustc do pliku wykonywalnego w <projekt>/.sowa/. Z --bun zamiast
-// tego zapisuje jeden plik JavaScript, który uruchamia Bun. Backend Bun jest przestarzały
-// (Deprecated) i nie dostaje nowych funkcji.
+// i kompilują rustc do pliku wykonywalnego w <projekt>/.sowa/. Z --native sowa run i sowa build same
+// tworzą kod maszynowy (native/), na razie tylko na macOS na Apple Silicon: run wykonuje go w pamięci,
+// a build zapisuje w .sowa/app. Z --bun powstaje jeden plik JavaScript, który uruchamia Bun.
+// Ten backend jest przestarzały (Deprecated) i nie dostaje nowych funkcji.
 
 mod algebra;
 mod ask;
@@ -22,6 +23,8 @@ mod lexer;
 mod library;
 mod moves;
 mod mutate;
+#[cfg(sowa_native)]
+mod native;
 mod parser;
 mod project;
 mod prove;
@@ -46,7 +49,8 @@ const USAGE: &str = "użycie: sowa <polecenie> [KATALOG]
 
 polecenia:
   check                 sprawdza projekt: typy, sygnatury, uprawnienia, dokumentację i dowody (proof)
-  build                 sprawdza i kompiluje program do .sowa/app_rs (z --bun: .sowa/app.js)
+  build                 sprawdza i kompiluje program do .sowa/app_rs (z --native: .sowa/app,
+                        z --bun: .sowa/app.js)
   run [--fake ZASÓB] [KATALOG] [-- ARGUMENTY]
                         sprawdza i uruchamia program; --fake podmienia zasób na ten z [resources.test],
                         a wszystko po -- dostaje program (terminal.args())
@@ -77,6 +81,8 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
   program zatrzymuje i uruchamia od nowa.
 --release przy test i run kompiluje najpierw przez rustc, tak jak build. Trwa to dłużej, ale ciężkie
   obliczenia są potem kilka razy szybsze. Bez --release test i run ruszają od razu, bez rustc.
+--native przy run i build wybiera własny kompilator Sowy zamiast rustc: program powstaje w milisekundach.
+  To nowość, na razie tylko na macOS na Apple Silicon.
 --bun (Deprecated) kompiluje do JS dla Buna. Ten backend jest przestarzały i nie dostaje nowych funkcji.
 --panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
   panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
@@ -143,6 +149,7 @@ fn main() -> ExitCode {
                 }
             }
             "--release" => o.release = true,
+            "--native" => o.native = true,
             "--fake" if i + 1 < args.len() => {
                 fakes.push(args[i + 1].clone());
                 i += 2;
@@ -216,6 +223,14 @@ fn main() -> ExitCode {
     }
     if panic_abort && !rust {
         eprintln!("--panic-abort nie działa z --bun");
+        return ExitCode::from(2);
+    }
+    if o.native && !((cmd == "run" || cmd == "build") && rust && !o.release && !panic_abort) {
+        eprintln!("--native działa z sowa run i sowa build (bez --release, --panic-abort i --bun)");
+        return ExitCode::from(2);
+    }
+    if o.native && !cfg!(sowa_native) {
+        eprintln!("--native działa na razie tylko na macOS na Apple Silicon; uruchom bez --native");
         return ExitCode::from(2);
     }
     // --panic-abort to flaga rustc.
@@ -292,13 +307,15 @@ struct Opts {
     // Zamiast [test] cases z sowa.toml.
     cases: Option<usize>,
     release: bool,
+    // Własny kompilator (native/) zamiast vm.rs i rustc.
+    native: bool,
     // Argumenty programu po `--`.
     prog: Vec<OsString>,
 }
 
 fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
     let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))?;
-    let rustc = (rust && (cmd == "build" || o.release)).then(rust::Rustc::find);
+    let rustc = (rust && (cmd == "build" && !o.native || o.release)).then(rust::Rustc::find);
     let mut proj = match project::load(&root) {
         Ok(p) => p,
         Err(ds) => {
@@ -336,21 +353,26 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         return Ok(ExitCode::FAILURE);
     }
     let mut errors: Vec<Diag> = env.diags.iter().map(|d| Diag::new(&d.file, d.line, d.msg.clone())).collect();
-    let mut g = codegen::Gen::new(&env);
-    let program = g.program();
     let test_res = check::resource_names(&proj, "resources.test");
-    let tests = if matches!(cmd, "test" | "check" | "ask") {
-        g.tests(&proj, &test_res)
-    } else {
-        String::new()
-    };
+    // Generator i sprawdzanie tylko czytają program, więc idą równolegle.
+    let (mut g, program, tests, (mut cerr, mut warns)) = std::thread::scope(|s| {
+        let checked = s.spawn(|| check::check(&proj, &env));
+        let mut g = codegen::Gen::new(&env);
+        let program = g.program();
+        let tests = if matches!(cmd, "test" | "check" | "ask") {
+            g.tests(&proj, &test_res)
+        } else {
+            String::new()
+        };
+        let checked = checked.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        (g, program, tests, checked)
+    });
     errors.append(&mut g.diags);
     if !rust {
         eprintln!("uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun");
         errors.append(&mut g.not_in_bun);
         errors.append(&mut codegen::project_not_in_bun(&proj, &env));
     }
-    let (mut cerr, mut warns) = check::check(&proj, &env);
     warns.extend(docslock::warnings(&proj, &env));
     let (mut rerr, mut rwarn) = sign::diags(&proj);
     cerr.append(&mut rerr);
@@ -405,11 +427,31 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             vm::run_tests(&proj, &env, &test_res, None)
         } else {
             runtime::set_args(o.prog.clone());
+            #[cfg(sowa_native)]
+            if o.native {
+                match native::jit::run(&proj, &env, &check::resource_names(&proj, "resources"), fakes) {
+                    Ok(code) => return Ok(ExitCode::from(code.clamp(0, 255) as u8)),
+                    Err(e) => eprintln!("uwaga: {}; uruchamiam bez --native", e),
+                }
+            }
             vm::run_main(&proj, &env, &check::resource_names(&proj, "resources"), fakes)
         };
         return Ok(ExitCode::from(code.clamp(0, 255) as u8));
     }
-    if let Some(rustc) = rustc {
+    #[cfg(sowa_native)]
+    if cmd == "build" && o.native {
+        check_fakes(&proj, fakes)?;
+        let exe = out_dir.join("app");
+        match native::build::build(&proj, &env, &check::resource_names(&proj, "resources"), fakes, &exe) {
+            Ok(()) => {
+                println!("{}: zapisano {}", proj.name, exe.display());
+                return Ok(ExitCode::SUCCESS);
+            }
+            Err(e) => eprintln!("uwaga: {}; kompiluję przez rustc", e),
+        }
+    }
+    if rust {
+        let rustc = rustc.unwrap_or_else(rust::Rustc::find);
         let mut g = codegen_rs::Gen::new(&env);
         let (exe, _lock) = if cmd == "test" {
             rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), panic_abort, rustc)?

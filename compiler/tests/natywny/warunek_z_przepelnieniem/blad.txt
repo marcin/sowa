@@ -1,0 +1,1 @@
+błąd programu: liczba poza zakresem Int: -12000000000000000

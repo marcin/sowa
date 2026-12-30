@@ -1,0 +1,22 @@
+=tekst A numer 0 dość długi.
+["tekst A numer 0 dość długi"]
+element 1
+_
+=koniec tekst A numer 1 dość długi
+[]
+=tekst A numer 2 dość długi?
+["tekst A numer 2 dość długi"]
+=element 3+tekst A numer 3 dość długi
+tekst A numer 3 dość długi.
+[]
+tekst A numer 4 dość długi?
+=koniec tekst A numer 4 dość długi
+tekst A numer 4 dość długi.
+["tekst A numer 4 dość długi"]
+_
+=koniec tekst A numer 5 dość długi
+tekst A numer 5 dość długi.
+[]
+nowa 2 wartość w pętli dość długa
+nowa 6 wartość w pętli dość długa ["niesiona w pętli wartość!","nowa 2 wartość w pętli dość długa","nowa 4 wartość w pętli dość długa!"]
+["start start start start","start start start start","start start start start","start start start start","start start start start","start start start start"]

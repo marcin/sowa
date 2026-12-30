@@ -1,0 +1,1 @@
+rustc -O nie kończy w kilka minut (i bierze ponad 6 GB pamięci) na funkcji mającej 20 tys. wierszy.

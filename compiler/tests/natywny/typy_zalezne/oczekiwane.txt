@@ -1,0 +1,4 @@
+1015
+długi element listy łańcuchów
+[   ab]
+8 4 x!

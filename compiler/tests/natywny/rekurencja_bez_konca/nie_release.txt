@@ -1,0 +1,1 @@
+Tekst z bufora przepada albo rustc zamienia rekurencję na pętlę: docs/kompilacja.md.

@@ -1,0 +1,1 @@
+wynik: element dłuższy niż piętnaście bajtów nr 1;element dłuższy niż piętnaście bajtów nr 2;element dłuższy niż piętnaście bajtów nr 3;

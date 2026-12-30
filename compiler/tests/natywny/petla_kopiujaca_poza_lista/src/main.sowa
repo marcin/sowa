@@ -1,0 +1,2 @@
+fn copy(xs: List<String>, from: Int, end: Int) -> String
+fn main(terminal: Terminal)

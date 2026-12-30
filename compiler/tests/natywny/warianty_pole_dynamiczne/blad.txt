@@ -1,0 +1,1 @@
+błąd programu: A(v: 1, s: "długi tekst w wariancie A!") nie ma pola other

@@ -1,0 +1,9 @@
+liczba 2 liczba 2 1
+tekst dwa tekst dwa "dwa"
+liczba 4 liczba 4 3
+tekst cztery, ale to dłuższy tekst tekst cztery, ale to dłuższy tekst "cztery, ale to dłuższy tekst"
+[f1 f2.5 sx btrue [i2 []]]
+5 nic
+liczba 3
+truefalsefalsefalsetruetruetrue
+14siedem

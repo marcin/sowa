@@ -1,0 +1,3 @@
+fn copy(xs: List<String>, start: String, from: Int, end: Int) -> String
+fn copy_twice(xs: List<String>, end: Int) -> String
+fn main(terminal: Terminal)

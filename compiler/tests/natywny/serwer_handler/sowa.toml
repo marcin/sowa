@@ -1,0 +1,5 @@
+[project]
+name = "serwer_handler"
+
+[resources]
+db = { type = "Db", url = "memory" }

@@ -1,0 +1,5 @@
+3 NaN NaN
+[1,2,3]"NotANumber"
+"2001""NotADate"
+44NaN
+"9""HttpError""HttpError"

@@ -1,0 +1,4 @@
+<h1>Lista &amp; więcej</h1><ul><li class='true'>&lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;: 2 x 3.50</li><li class='false'>zażółć gęślą jaźń długa: -1 x 0.00</li></ul>
+<p>2.5 2026-02-03 true 12 2</p>
+<i>1</i><i>2</i><i>3</i>
+truetrue

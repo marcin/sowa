@@ -1,0 +1,7 @@
+[a]
+[]
+[  spacje  ]
+[crlf]
+[bez końca]
+[]
+x
