@@ -2,10 +2,6 @@ desc
   Parser plików, definicji i instrukcji. Funkcje czytają od tokenu `pos` i zwracają to, co przeczytały,
   razem z miejscem następnego tokenu.
 
-type Source
-  tokens: List<Token>
-  file: String
-
 type NameAt
   name: String
   pos: Int
@@ -67,7 +63,7 @@ type TypesAt
   pos: Int
 
 fn parse_file(source: String, path: String, module: String, is_impl: Bool, first_id: Int) -> ParsedFile | Diag
-  s = Source(tokens: try lex(source, path, 1, first_id, false), file: path)
+  s = try lex(source, path, 1, first_id, false)
   var file = empty_file(path, module, is_impl)
   var pos = skip_lines(s, 0)
   while kind(s, pos) is not End
@@ -96,7 +92,7 @@ fn item(s: Source, pos: Int) -> ItemAt | Diag
   return fail(s, pos, "oczekiwano `fn` albo `type`, jest " + show(s, pos))
 
 fn parse_tests(source: String, path: String, module: String, first_id: Int) -> ParsedFile | Diag
-  s = Source(tokens: try lex(source, path, 1, first_id, true), file: path)
+  s = try lex(source, path, 1, first_id, true)
   var file = empty_file(path, module, false)
   var pos = skip_lines(s, 0)
   while kind(s, pos) is not End
@@ -129,7 +125,7 @@ fn test_steps(s: Source, pos: Int) -> StepsAt | Diag
       return fail(s, pos, "oczekiwano `fn` albo `test`, jest " + show(s, pos))
 
 fn parse_block(code: String, path: String, line: Int, first_id: Int) -> ParsedBlock | Diag
-  s = Source(tokens: try lex(code, path, line, first_id, false), file: path)
+  s = try lex(code, path, line, first_id, false)
   var steps = []
   var pos = skip_lines(s, 0)
   while kind(s, pos) is not End
@@ -713,7 +709,7 @@ fn markup_parts(s: Source, pieces: List<Piece>) -> List<HtmlPart> | Diag
   return parts
 
 fn parse_code(code: Code, file: String) -> Expr | Diag
-  s = Source(tokens: try lex(code.text, file, code.line, code.id, false), file: file)
+  s = try lex(code.text, file, code.line, code.id, false)
   value = try expr(s, 0)
   end = skip_lines(s, value.pos)
   if kind(s, end) is not End

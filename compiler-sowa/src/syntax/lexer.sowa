@@ -17,6 +17,10 @@ type Token
   end: Int
   id: Int
 
-fn lex(source: String, file: String, first_line: Int, first_id: Int, tests: Bool) -> List<Token> | Diag
+type Source
+  tokens: List<Token>
+  file: String
+
+fn lex(source: String, file: String, first_line: Int, first_id: Int, tests: Bool) -> Source | Diag
   desc tests: plik z tests/, w którym linia `test opis` zaczyna blok testu.
   example lex("$", "a.sowa", 7, 0, false) == Diag(file: "a.sowa", line: 7, message: "nieznany znak `$`")

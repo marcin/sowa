@@ -1,8 +1,8 @@
 desc Zapis tokenów i drzewa jak `{:?}` w Ruście. Nazwy pól i wariantów są z lexer.rs i ast.rs.
 
 fn show_tokens(source: String, path: String, tests: Bool) -> String | Diag
-  tokens = try lex(source, path, 1, 0, tests)
-  return join(tokens.map(t => show_token(t) + "\n"), "")
+  s = try lex(source, path, 1, 0, tests)
+  return join(s.tokens.map(t => show_token(t) + "\n"), "")
 
 fn show_token(t: Token) -> String
   return "Token { tok: " + show_kind(t) + ", line: " + to_string(t.line) + ", end: " + to_string(t.end) + " }"
