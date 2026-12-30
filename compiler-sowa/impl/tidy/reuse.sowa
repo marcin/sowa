@@ -164,7 +164,11 @@ fn in_range(known: List<Fact>, i: Trap) -> Bool
 
 // Rejestr dostaje nową wartość.
 fn forget(known: List<Fact>, r: Int) -> List<Fact>
-  return known.filter(f => not about(f, r))
+  for f in known
+    if about(f, r)
+      return known.filter(x => not about(x, r))
+  // Zwykle nie ma czego zapomnieć i lista zostaje ta sama, bez kopii.
+  return known
 
 fn about(f: Fact, r: Int) -> Bool
   match f
@@ -215,7 +219,7 @@ fn reads_count(f: Fact) -> Bool
 
 // Czyta oryginał zamiast kopii, więc kopia często staje się zbędna.
 fn swapped(known: List<Fact>, ins: Ins) -> Ins
-  if len(known.filter(f => f is SameFact)) == 0
+  if not any_same(known)
     return ins
   match ins
     Move i => return i with from: origin(known, i.from)
@@ -239,6 +243,12 @@ fn swapped(known: List<Fact>, ins: Ins) -> Ins
       right = origin_operand(known, i.right)
       return i with left: origin(known, i.left), right: right, why: origin_why(known, i.why)
     _ => return ins
+
+fn any_same(known: List<Fact>) -> Bool
+  for f in known
+    if f is SameFact
+      return true
+  return false
 
 fn origin(known: List<Fact>, r: Int) -> Int
   for f in known
