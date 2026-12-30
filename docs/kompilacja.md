@@ -15,7 +15,7 @@ Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inn
 |---|---|---|---|---|
 | polecenie | `sowa test`, `run` | `sowa build`, `test --release`, `run --release` | `run --native`, `build --native` | to samo z `--bun` |
 | kompilacja | w pamięci, milisekundy | generowanie Rusta i rustc: po zmianie 0,2–0,4 s, od zera 0,3–0,9 s | milisekundy: hello 3 ms, bmd 24 ms | tylko generowanie JS, ok. 10 ms |
-| program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | szybki: w pomiarach niżej od 0,7 do 1,8 czasu programu po rustc | wolny: ttfx_decrypt 2,48 s, 406 MB |
+| program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | szybki: w pomiarach niżej zwykle od 0,7 do 1,9 czasu programu po rustc, ale na długiej liście w serwerze do 4,7 | wolny: ttfx_decrypt 2,48 s, 406 MB |
 | do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | szybki program bez czekania na rustc; tylko macOS na Apple Silicon | przestarzały, bez nowych funkcji języka |
 
 Wszystkie drogi dają to samo: te same wyniki testów, te same komunikaty i te same wylosowane przypadki property. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
@@ -99,7 +99,10 @@ Większe programy z `examples/`, które dużo pracują na tekście, są po rustc
 |---|---|---|
 | ttfx_decrypt, 60 wierszy | 65 ms | **38 ms** |
 | ttfx_decrypt_fast, 60 wierszy | 41 ms | **29 ms** |
-| bmd, 1,9 MB Markdownu | 37 ms | **21 ms** |
+| bmd, 1,9 MB Markdownu | 38 ms | **20 ms** |
+| bcsv, `stats` na 56 MB | 271 ms | **223 ms** |
+
+Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odhaczenie jednego trwa po `--native` 3–5 razy dłużej niż po rustc. Przy kilku zadaniach oba programy są podobnie szybkie. Porównania z Bloodem: [bmd](../examples/bmd/docs/porownanie.md), [bcsv](../examples/bcsv/docs/porownanie.md), [todobackend](../examples/todobackend/docs/porownanie.md).
 
 ## Starsze pomiary
 
@@ -172,7 +175,7 @@ Tych dróg nie mierzono. Oceny pochodzą z opisów samych projektów.
 | **LLVM IR bezpośrednio** | jak teraz | oszczędza tylko front rustc (ok. 0,5 s) | największy | w praktyce nic ponad Rusta |
 | **Zig** (kod Zig albo `zig cc`) | jak C | średnia | jak C | łatwa kompilacja pod inne systemy |
 | **Go** | ok. 1,5–2 razy wolniej | bardzo szybka | średni | ma garbage collector, więc ginie zmiana w miejscu, na której stoi szybkość backendu Rust |
-| **własny asembler** | w pomiarach wyżej od 0,7 do 1,8 czasu po rustc | natychmiastowa | duży, osobno dla każdego procesora | **zrobione** jako `--native` dla macOS na Apple Silicon |
+| **własny asembler** | w pomiarach wyżej zwykle od 0,7 do 1,9 czasu po rustc, najgorzej 4,7 | natychmiastowa | duży, osobno dla każdego procesora | **zrobione** jako `--native` dla macOS na Apple Silicon |
 | `bun build --compile` | jak Bun | szybka | zero | jeden plik do rozprowadzenia, ale to nadal Bun, a nie kod natywny |
 
 ## Propozycje do decyzji

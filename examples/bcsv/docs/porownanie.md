@@ -7,7 +7,8 @@ W skrócie:
 - **Wynik jest ten sam** w 40 000 losowych wywołań, razem z komunikatami błędów i kodem wyjścia. Różnice zostały przy skrajnych liczbach w `stats` i w opcjach, których kopia nie ma.
 - **Kopia ma 901 linii**: 189 w `src/` do przeczytania i 712 w `impl/`.
 - **Na pliku 35–45 KB oba programy działają ok. 3 ms.**
-- **Na dużym pliku Blood jest dużo szybszy**: 5–15 razy, gdy w pliku nie ma cudzysłowów, i 16–50 razy, gdy są w każdym wierszu. `headers` ma jeszcze większą różnicę, bo oryginał czyta tylko początek pliku. Zużywa 3 MB pamięci, a kopia ok. 6 razy tyle, ile waży plik.
+- **Na dużym pliku Blood jest dużo szybszy** od programu po `sowa build` (przez Rust, domyślnie): 6–11 razy, gdy w pliku nie ma cudzysłowów, i 15–38 razy, gdy są w każdym wierszu. `headers` ma jeszcze większą różnicę, bo oryginał czyta tylko początek pliku. Zużywa 3 MB pamięci, a kopia ok. 6 razy tyle, ile waży plik.
+- **`sowa build --native` buduje w 0,01 s zamiast 0,47 s, ale program jest wolniejszy**: o 5–40%, a przy cudzysłowach o 50–60%.
 
 ## Zgodność bajt w bajt
 
@@ -50,19 +51,33 @@ To nie jest porównanie języków. W 7934 liniach Blooda są też funkcje, któr
 
 ## Szybkość programu
 
-Apple M3 Ultra, 2026-12-29, najkrótszy z 7 pomiarów, bo komputer był zajęty też czym innym. Oryginał zbudowany przez `blood build --release`, jeden wątek (tak działa domyślnie). Oba pliki mają 1,5 mln wierszy i 4 kolumny. W drugim dwie kolumny są w cudzysłowach.
+Apple M3 Ultra, 2026-12-30, mediana z 7 pomiarów, programy na przemian. Oryginał zbudowany przez `blood build --release`, jeden wątek (tak działa domyślnie). Oba pliki mają 1,5 mln wierszy i 4 kolumny. Wynik wszystkich trzech programów jest identyczny.
 
-| Polecenie | Sowa, bez cudzysłowów, 54 MB | Blood | Sowa, z cudzysłowami, 67 MB | Blood |
-|---|---|---|---|---|
-| `count` | 109 ms | **7 ms** | 541 ms | **11 ms** |
-| `headers` | 103 ms | **2 ms** | 536 ms | **3 ms** |
-| `select 3,1` | 207 ms | **25 ms** | 962 ms | **46 ms** |
-| `filter amount > 500` | 349 ms | **35 ms** | 1088 ms | **67 ms** |
-| `filter city == Kraków` | 185 ms | **35 ms** | 924 ms | **41 ms** |
-| `stats amount` | 250 ms | **31 ms** | 1006 ms | **37 ms** |
-| pamięć | 285–328 MB | **3 MB** | 319–341 MB | **3 MB** |
+Plik bez cudzysłowów, 56 MB:
 
-Program ma 768 KB, a oryginał 1695 KB, ale oryginał umie więcej. Z tego samego powodu nie ma tu porównania czasów budowania. Sama Sowa sprawdza ten projekt i uruchamia jego testy w ok. 0,01 s, a buduje od zera w 0,55 s.
+| Polecenie | `sowa build` (Rust, domyślnie) | `sowa build --native` | Blood |
+|---|---|---|---|
+| `count` | 92 ms | 97 ms | **9 ms** |
+| `headers` | 92 ms | 98 ms | **3 ms** |
+| `select 3,1` | 191 ms | 233 ms | **26 ms** |
+| `filter amount > 500` | 348 ms | 373 ms | **36 ms** |
+| `filter city == Kraków` | 163 ms | 222 ms | **25 ms** |
+| `stats amount` | 223 ms | 271 ms | **25 ms** |
+| pamięć | 311–347 MB | 391–400 MB | **3 MB** |
+
+Plik z dwiema kolumnami w cudzysłowach, 67 MB:
+
+| Polecenie | `sowa build` (Rust, domyślnie) | `sowa build --native` | Blood |
+|---|---|---|---|
+| `count` | 433 ms | 700 ms | **12 ms** |
+| `headers` | 469 ms | 755 ms | **3 ms** |
+| `select 3,1` | 805 ms | 1283 ms | **43 ms** |
+| `filter amount > 500` | 1152 ms | 1707 ms | **76 ms** |
+| `filter city == Kraków` | 838 ms | 1361 ms | **39 ms** |
+| `stats amount` | 803 ms | 1300 ms | **35 ms** |
+| pamięć | 340–368 MB | 415–441 MB | **3 MB** |
+
+Program po `sowa build` ma 801 KB, po `sowa build --native` 1215 KB, a oryginał 1695 KB, ale oryginał umie więcej. Z tego samego powodu nie ma tu porównania czasów budowania z Bloodem. Sama Sowa sprawdza ten projekt i uruchamia jego testy w ok. 0,01 s. Od zera `sowa build` trwa 0,47 s, a `sowa build --native` 0,01 s.
 
 ## Skąd wynik
 
