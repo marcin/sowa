@@ -1,22 +1,37 @@
 // Lista testów projektu, wspólna dla vm.rs i obu generatorów kodu: przykłady i property z src/, impl/
-// i tests/, bloki `test` z tests/ i bloki sowa z docs/.
+// i tests/, bloki `test` z tests/, warunki wyniku funkcji z src/ i bloki sowa z docs/.
 
 use crate::ast::*;
+use crate::codegen::is_cap;
 use crate::env::Env;
 use crate::project::Project;
 
 pub struct Case<'a> {
-    // example, property, test albo doc.
+    // example, property, test, result (warunek wyniku) albo doc.
     pub kind: &'static str,
-    // Funkcja, pod którą stoi test; pusta dla bloków `test` i bloków sowa.
+    // Funkcja, pod którą stoi test albo której wynik sprawdza; pusta dla bloków `test` i bloków sowa.
     pub fname: String,
     pub file: String,
     pub line: usize,
     pub src: String,
-    // Zostają w pamięci do końca, bo analiza przeniesień pamięta adresy wyrażeń.
+    // Zostają w pamięci do końca, bo analiza przeniesień pamięta adresy wyrażeń. Puste dla result.
     pub stmts: &'static [Stmt],
-    // Parametry property, bez uprawnień.
+    // Parametry dla losowych danych, w property bez uprawnień.
     pub params: Vec<&'a Param>,
+}
+
+impl Case<'_> {
+    pub fn random(&self) -> bool {
+        matches!(self.kind, "property" | "result")
+    }
+}
+
+// Funkcje, których warunek wyniku `sowa test` sprawdza na losowych danych: te ze specyfikacji, bo ich
+// warunki czyta i zatwierdza człowiek. Uprawnień nie da się wylosować, a biblioteka ma własne testy.
+fn sampled<'a>(env: &Env<'a>) -> Vec<(&'a FnDecl, &'a SourceFile)> {
+    let has_cond = |d: &FnDecl| d.ret.iter().flat_map(|t| t.alts()).any(|t| !env.flatten(t).1.is_empty());
+    let open = env.fns.values().filter(|i| i.body().is_some() && !i.is_foreign());
+    open.filter_map(|i| i.spec).filter(|(d, _)| has_cond(d) && !d.params.iter().any(|p| is_cap(&p.ty))).collect()
 }
 
 pub fn cases<'a>(env: &Env<'a>, p: &'a Project) -> Vec<Case<'a>> {
@@ -43,6 +58,17 @@ pub fn cases<'a>(env: &Env<'a>, p: &'a Project) -> Vec<Case<'a>> {
                 params: vec![],
             });
         }
+    }
+    for (d, f) in sampled(env) {
+        out.push(Case {
+            kind: "result",
+            fname: d.name.clone(),
+            file: f.path.clone(),
+            line: d.line,
+            src: d.name.clone(),
+            stmts: &[],
+            params: d.params.iter().collect(),
+        });
     }
     for md in &p.docs {
         for ((line, _), stmts) in md.blocks.iter().zip(&md.stmts) {
@@ -87,7 +113,7 @@ fn of_fn<'a>(name: &str, d: &'a FnDecl, f: &SourceFile, out: &mut Vec<Case<'a>>)
             line: pr.line,
             src: pr.expr.to_string(),
             stmts: Vec::leak(vec![Stmt::Expr { expr: pr.expr.clone(), line: pr.line }]),
-            params: d.params.iter().filter(|p| !crate::codegen::is_cap(&p.ty)).collect(),
+            params: d.params.iter().filter(|p| !is_cap(&p.ty)).collect(),
         });
     }
 }

@@ -51,7 +51,10 @@ polecenia:
   run [--fake ZASÓB] [KATALOG] [-- ARGUMENTY]
                         sprawdza i uruchamia program; --fake podmienia zasób na ten z [resources.test],
                         a wszystko po -- dostaje program (terminal.args())
-  test                  uruchamia przykłady i property, testy z tests/ i bloki sowa z docs/
+  test                  uruchamia przykłady i property, testy z tests/ i bloki sowa z docs/, a warunki
+                        wyniku sprawdza na losowych danych
+  test --cases N        sprawdza każdy warunek wyniku na N losowych danych zamiast 10, a property na N, gdy N
+                        jest większe od 100; na stałe ustawia to [test] cases = N w sowa.toml
   test --mutate         po testach sprawdza, czy wykrywają drobne zmiany w kodzie z impl/
                         (+ na -, < na <=, n na n+1 itd.) i pokazuje zmiany, których nie wykrywają
   ask                   pyta o to, czego nie rozstrzyga specyfikacja: podaje proste dane, wynik, którego
@@ -131,6 +134,17 @@ fn main() -> ExitCode {
             "--ci" => o.ci = true,
             "--approve" => o.approve = true,
             "--mutate" => o.mutate = true,
+            a if a == "--cases" || a.starts_with("--cases=") => {
+                let n = a.strip_prefix("--cases=").or_else(|| {
+                    i += 1;
+                    args.get(i).map(String::as_str)
+                });
+                o.cases = n.and_then(|n| n.parse().ok()).filter(|n| *n > 0);
+                if o.cases.is_none() {
+                    eprintln!("--cases: oczekiwano: liczba całkowita od 1, np. --cases 100");
+                    return ExitCode::from(2);
+                }
+            }
             "--release" => o.release = true,
             "--native" => o.native = true,
             "--fake" if i + 1 < args.len() => {
@@ -196,6 +210,10 @@ fn main() -> ExitCode {
         eprintln!("--mutate działa z sowa test (bez --bun) i z sowa review --base REF");
         return ExitCode::from(2);
     }
+    if o.cases.is_some() && !(cmd == "test" && rust) {
+        eprintln!("--cases działa tylko z sowa test (bez --bun)");
+        return ExitCode::from(2);
+    }
     if o.release && !((cmd == "test" || cmd == "run") && rust && !o.mutate) {
         eprintln!("--release działa z sowa test i sowa run (bez --bun i --mutate)");
         return ExitCode::from(2);
@@ -257,6 +275,8 @@ struct Opts {
     approved_at: Option<String>,
     approve: bool,
     mutate: bool,
+    // Zamiast [test] cases z sowa.toml.
+    cases: Option<usize>,
     release: bool,
     // Własny kompilator (native/) zamiast vm.rs i rustc.
     native: bool,
@@ -267,13 +287,14 @@ struct Opts {
 fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
     let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))?;
     let rustc = (rust && (cmd == "build" && !o.native || o.release)).then(rust::Rustc::find);
-    let proj = match project::load(&root) {
+    let mut proj = match project::load(&root) {
         Ok(p) => p,
         Err(ds) => {
             print_diags("błąd", &ds);
             return Ok(ExitCode::FAILURE);
         }
     };
+    proj.cases = o.cases.unwrap_or(proj.cases);
     if matches!(cmd, "build" | "run") && library::is_library(&proj) {
         return Err(format!(
             "{}: to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test",

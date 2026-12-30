@@ -43,7 +43,7 @@ fn is_space(c: String) -> Bool
   return (c == char(160) || c == char(5760) || (c >= char(8192) && c <= char(8202)) || c == char(8239)
     || c == char(8287) || c == char(12288))
 
-fn skip_gap(cells: List<String>, start: Int) -> Int(α >= start)
+fn skip_gap(cells: List<String>, start: Int(α >= 0)) -> Int(α >= start)
   line_end = skip_inline_gap(cells, start)
   if cell(cells, line_end) == "\n"
     return skip_inline_gap(cells, line_end + 1)

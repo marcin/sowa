@@ -1,0 +1,2 @@
+// Zły warunek w bibliotece znajduje sowa test w jej katalogu, a nie w aplikacji.
+fn next(n: Int) -> Int(α > n)

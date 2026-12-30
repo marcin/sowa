@@ -435,6 +435,16 @@ impl<'a> Rv<'a> {
             }
             let cat = if s == "review" { Cat::Cap } else { Cat::Plain };
             let (o, n) = (sec(self.old.p, s), sec(self.new.p, s));
+            if s == "test" {
+                // Bez wpisu obowiązuje liczba domyślna, więc tekst podaje obie. Mniej losowych danych to słabsze testy.
+                let (a, b) = (self.old.p.cases, self.new.p.cases);
+                if a != b {
+                    let line = n.first().or(o.first()).map_or(0, |e| e.line);
+                    let text = format!("[test] cases: {}{}{} losowych danych na warunek wyniku", a, ARROW, b);
+                    self.push(if b < a { Cat::Test } else { Cat::Plain }, "cases", format!("sowa.toml:{}", line), text, None);
+                }
+                continue;
+            }
             let label = |k: &str| if s.is_empty() { k.to_string() } else { format!("[{}] {}", s, k) };
             for e in n {
                 let loc = format!("sowa.toml:{}", e.line);
@@ -1090,6 +1100,7 @@ fn empty_project(p: &Project) -> Project {
         libs: vec![],
         lib_files: vec![],
         dirs: vec![],
+        cases: p.cases,
     }
 }
 

@@ -48,9 +48,7 @@ pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, Str
     let exe = std::env::current_exe().map_err(|e| format!("sowa: {}", e))?;
     // Bez SOWA_MUTANT to zwykłe testy: muszą przechodzić, inaczej wynik mutacji nic nie znaczy.
     let t0 = Instant::now();
-    let base = Command::new(&exe)
-        .arg("test")
-        .arg(&p.root)
+    let base = tests(&exe, p)
         .env_remove(MUTANT)
         .output()
         .map_err(|e| format!("{}: {}", exe.display(), e))?;
@@ -60,7 +58,7 @@ pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, Str
     }
     let limit = (t0.elapsed() * 10).max(Duration::from_secs(2));
     let n = mutants.len();
-    let killed = parallel(n, |k| run_one(&exe, &p.root, k, &names, limit));
+    let killed = parallel(n, |k| run_one(&exe, p, k, &names, limit));
     if killed.iter().any(|k| k.is_none()) {
         return Err(format!("testy mutacyjne: nie da się uruchomić {}", exe.display()));
     }
@@ -70,11 +68,16 @@ pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, Str
     Ok(Outcome { total: n, survived, baseline })
 }
 
+// sowa test z tyloma losowymi danymi, ile ma ten proces.
+fn tests(exe: &Path, p: &Project) -> Command {
+    let mut c = Command::new(exe);
+    c.arg("test").arg(&p.root).arg(format!("--cases={}", p.cases));
+    c
+}
+
 // Czy mutant k jest wykryty: błąd testu, panika albo przekroczony czas.
-fn run_one(exe: &Path, root: &Path, k: usize, names: &str, limit: Duration) -> Option<bool> {
-    let mut ch = Command::new(exe)
-        .arg("test")
-        .arg(root)
+fn run_one(exe: &Path, p: &Project, k: usize, names: &str, limit: Duration) -> Option<bool> {
+    let mut ch = tests(exe, p)
         .env(MUTANT, k.to_string())
         .env(ONLY, names)
         .stdin(Stdio::null())

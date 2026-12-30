@@ -21,20 +21,14 @@ type Mark = Seen | Fresh
 fn main(terminal: Terminal)
 
 // Warunek wyniku czyta parametry takie, jakie były na wejściu, także gdy ciało zmieniło je w miejscu.
-fn moved(m: Map<String, List<Int>>, k: String) -> Map<String, List<Int>>(get(α, "old") == get(m, k))
+fn moved(m: Map<String, List<Int>>, k: String) -> Map<String, List<Int>>(not has_key(m, k) || get(α, "old") == get(m, k))
   example moved(put(empty_map(), "a", [5]), "a") == put(put(empty_map(), "a", [7]), "old", [5])
 
-fn from_shelf(s: Shelf, k: String) -> Map<String, List<Int>>(get(α, "old") == get(s.books, k))
+fn from_shelf(s: Shelf, k: String) -> Map<String, List<Int>>(not has_key(s.books, k) || get(α, "old") == get(s.books, k))
   example from_shelf(Shelf(books: put(empty_map(), "a", [5]), inner: empty_map(), total: 1), "a") == put(put(empty_map(), "a", [5, 1]), "old", [5])
 
 fn by_text(m: Map<String, Int>, k: String) -> Map<String, Int>(get(α, k) == get(m, k))
   example by_text(put(empty_map(), "a", 5), "a") == put(put(empty_map(), "a", 5), "zz", 1)
-
-fn by_mark(m: Map<Mark, Int>, k: Mark) -> Int(has_key(m, k) && get(m, k) != 7)
-  example by_mark(put(empty_map(), Seen, 5), Seen) == 1
-
-fn by_list(m: Map<Int, List<Int>>, k: Int, xs: List<Int>) -> Int(get(m, k) == xs && contains(xs, α))
-  example by_list(put(empty_map(), 1, [1, 2]), 1, [1, 2]) == 2
 
 // group_by: klucze w kolejności pierwszego wystąpienia.
 fn first_seen(xs: List<Int>) -> List<Int>

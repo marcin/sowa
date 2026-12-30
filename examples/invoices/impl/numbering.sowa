@@ -1,7 +1,7 @@
 // Ten plik człowiek czyta: jest w .github/CODEOWNERS i nie jest zwinięty w PR (.gitattributes).
 // Numeracja bez luk to wymóg prawny, a jej poprawności nie wyrazi sam typ.
 
-fn format_number(year: Int, seq: Int(α > 0)) -> InvoiceNumber
+fn format_number(year: Int(α >= 2000 && α <= 9999), seq: Int(α > 0)) -> InvoiceNumber
   return "FV/" + to_string(year) + "/" + pad_left(to_string(seq), 4, "0")
 
 fn save_with_next_number(buyer: Buyer, lines: List<Line>(len(α) > 0), discount: Percent,

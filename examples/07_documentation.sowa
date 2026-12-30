@@ -13,7 +13,7 @@ type DiscountError = InvalidDiscount
 // Jedno zdanie przy kodzie + odnośniki do .md.
 // property: w miejscu parametrów (total, pct) kompilator podstawia dane generowane
 // z typów, np. dla Percent 0, 1, 99, 100 i losowe. example sprawdza jeden przypadek.
-fn apply_discount(total: Money, pct: Percent) -> Money(α <= total)
+fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
   desc Odejmuje rabat procentowy od kwoty.
   doc rabaty.md#naliczanie-rabatu
   why decyzje/rabat-od-brutto.md

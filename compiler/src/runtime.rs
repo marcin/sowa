@@ -6896,12 +6896,21 @@ pub fn check_is(a: V, d: &Ty, negd: bool, src: &str) -> Result<(), Ctl> {
     Ok(())
 }
 
-// Ten sam generator co w runtime.js (mulberry32), więc property dostają te same przypadki.
-pub struct Rng(pub(crate) u32);
+// Losowanie danych do testów (mulberry32). Gdy `same` ma wartość, każde losowanie daje właśnie ją.
+pub struct Rng {
+    seed: u32,
+    same: Option<f64>,
+}
 impl Rng {
+    pub(crate) fn new(seed: u32) -> Rng {
+        Rng { seed, same: None }
+    }
     pub(crate) fn f(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x6d2b79f5);
-        let mut t = self.0;
+        if let Some(x) = self.same {
+            return x;
+        }
+        self.seed = self.seed.wrapping_add(0x6d2b79f5);
+        let mut t = self.seed;
         t = (t ^ (t >> 15)).wrapping_mul(t | 1);
         t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
         (t ^ (t >> 14)) as f64 / 4294967296.0
@@ -7075,7 +7084,14 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
         Ty::Prim(P::Money) if h.min.is_some() || h.max.is_some() => {
             let lo = h.min.unwrap_or_else(|| h.max.unwrap() - 1000.0);
             let hi = h.max.unwrap_or(lo + 1000.0);
-            let cents = g.int((lo * 100.0).ceil() as i64, (hi * 100.0).floor() as i64);
+            // Skrajna kwota w groszach. Samo m * 100 nie wystarcza, bo 0.07 * 100 to trochę więcej niż 7.
+            let edge = |m: f64, ex: bool, step: f64| {
+                let c = (m * 100.0 + 0.5).floor();
+                let off = c / 100.0 - m;
+                (if off * step < 0.0 || ex && off == 0.0 { c + step } else { c }) as i64
+            };
+            let (lo, hi) = (edge(lo, h.min_ex, 1.0), edge(hi, h.max_ex, -1.0));
+            let cents = if g.f() < 0.2 { *g.pick(&[lo, hi]) } else { g.int(lo, hi) };
             return div(V::Int(cents), dec_lit("100"));
         }
         Ty::Prim(P::Float) if h.min.is_some() || h.max.is_some() => {
@@ -7088,7 +7104,7 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
             let t = g.f();
             let x = lo * (1.0 - t) + hi * t;
             // Połowa z trzema cyframi po kropce, żeby kontrprzykład dało się przeczytać.
-            return if g.f() < 0.5 { fround(x, 3) } else { float(x) };
+            return if g.f() < 0.5 { float(x) } else { fround(x, 3) };
         }
         Ty::Prim(P::String) => {
             if let Some(re) = h.re {
@@ -7120,7 +7136,7 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
         }
         Ty::List(e) if h.len.is_some() || h.minlen.is_some() || h.maxlen.is_some() => {
             let lo = h.len.or(h.minlen).unwrap_or(0);
-            let hi = h.len.unwrap_or_else(|| h.maxlen.unwrap_or(lo + 3).min(lo + 3));
+            let hi = if depth > DEEP { lo } else { h.len.unwrap_or_else(|| h.maxlen.unwrap_or(lo + 3).min(lo + 3)) };
             let n = g.int(lo, hi);
             let mut out = vec![];
             for _ in 0..n {
@@ -7133,20 +7149,55 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
     gen_val(d, g, depth)
 }
 
+// Typ, który zawiera sam siebie (drzewo, komentarz z odpowiedziami), mógłby się losować bez końca.
+// Poniżej DEEP poziomów lista jest więc pusta, a z wariantów zostają te, które kończą się najszybciej.
+const DEEP: usize = 6;
+
+fn gen_len(g: &mut Rng, depth: usize) -> i64 {
+    g.int(0, if depth > DEEP { 0 } else if depth > 3 { 1 } else { 4 })
+}
+
+fn gen_alt(a: &[T], g: &mut Rng, depth: usize) -> T {
+    let near = |k: usize| a.iter().filter(|t| ends_in(t, k)).cloned().collect::<Vec<T>>();
+    match (depth > DEEP).then(|| (0..8).map(near).find(|a| !a.is_empty())).flatten() {
+        Some(a) => g.pick(&a).clone(),
+        None => g.pick(a).clone(),
+    }
+}
+
+// Czy typ ma wartość, która zagnieżdża się najwyżej k razy.
+fn ends_in(d: &T, k: usize) -> bool {
+    let all = |fs: &Fields| k > 0 && fs.iter().all(|(_, t)| ends_in(t, k - 1));
+    match resolve(d).as_deref() {
+        Ok(Ty::Rec(_, fs)) => all(fs),
+        Ok(Ty::Var(n)) => vfields(n).is_none_or(|fs| all(&fs)),
+        Ok(Ty::Union(a)) => a.iter().any(|t| ends_in(t, k)),
+        Ok(Ty::Refine(b, _, _, h)) => match resolve(b).as_deref() {
+            Ok(Ty::List(e)) if h.len.or(h.minlen).unwrap_or(0) > 0 => k > 0 && ends_in(e, k - 1),
+            _ => ends_in(b, k),
+        },
+        _ => true,
+    }
+}
+
 pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
+    // Typ bez żadnej skończonej wartości, np. rekord z polem tego samego typu.
+    if depth > 64 {
+        return terr(format!("property: nie da się wylosować wartości typu {}", tname(d)));
+    }
     match &**d {
         Ty::Prim(p) => Ok(match p {
             P::Int => V::Int(if g.f() < 0.3 { *g.pick(&[0, 1, -1, 2, 7, 42, 100, 2026]) } else { g.int(-1000, 10000) }),
             P::Money => {
                 if g.f() < 0.3 {
-                    dec_lit(g.pick(&["0", "0.01", "1", "33.33", "100", "999999.99"]))
+                    dec_lit(g.pick(&["0", "0.01", "-1", "1", "33.33", "-33.33", "100", "999999.99"]))
                 } else {
                     div(V::Int(g.int(-10000, 1000000)), dec_lit("100"))?
                 }
             }
             P::Float => {
                 if g.f() < 0.3 {
-                    float_lit(g.pick(&["0", "0.1", "0.5", "1", "-1", "100", "1e21", "0.0000001"]))
+                    float_lit(g.pick(&["0", "0.1", "-1", "0.5", "1", "100", "1e21", "0.0000001"]))
                 } else {
                     V::Float(g.int(-1000000, 1000000) as f64 / 1000.0)
                 }
@@ -7173,7 +7224,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             }
         }),
         Ty::List(e) => {
-            let n = if depth > 3 { g.int(0, 1) } else { g.int(0, 4) };
+            let n = gen_len(g, depth);
             let mut out = vec![];
             for _ in 0..n {
                 out.push(gen_val(e, g, depth + 1)?);
@@ -7181,7 +7232,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             Ok(list(out))
         }
         Ty::Map(k, e) => {
-            let n = if depth > 3 { g.int(0, 1) } else { g.int(0, 4) };
+            let n = gen_len(g, depth);
             let mut m = MapV::default();
             for _ in 0..n {
                 let k = gen_val(k, g, depth + 1)?;
@@ -7207,18 +7258,26 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             mkv(n, out)
         }
         Ty::Union(a) => {
-            let t = g.pick(a).clone();
+            let t = gen_alt(a, g, depth);
             gen_val(&t, g, depth)
         }
         Ty::Refine(b, c, src, h) => {
-            for _ in 0..2000 {
+            let same = g.same;
+            for i in 0..2000 {
+                // Wartość skrajna nie spełnia warunku, więc dalej losowe.
+                if i > 0 {
+                    g.same = None;
+                }
                 let x = match gen_base(b, g, h, depth).and_then(|x| conform_s(b, x, "")) {
                     Ok(x) => x,
                     Err(e) if e.misfit() => continue,
                     Err(e) => return Err(e),
                 };
                 match c(x.clone()) {
-                    Ok(V::Bool(true)) => return Ok(x),
+                    Ok(V::Bool(true)) => {
+                        g.same = same;
+                        return Ok(x);
+                    }
                     Ok(_) => continue,
                     Err(e) if e.misfit() => continue,
                     Err(e) => return Err(e),
@@ -7272,6 +7331,7 @@ fn gen_case(gens: Gens, g: &mut Rng, vals: &mut Vec<(&'static str, V)>, p: &mut 
             }
             Err(_) if !p.is_empty() && tries < 20 => {
                 tries += 1;
+                g.same = None;
                 vals.clear();
                 p.clear();
             }
@@ -7281,6 +7341,8 @@ fn gen_case(gens: Gens, g: &mut Rng, vals: &mut Vec<(&'static str, V)>, p: &mut 
     Ok(())
 }
 
+// kind: "example", "property", "test", "result" (warunek wyniku funkcji) albo "doc" (blok sowa z docs/).
+// Dla "result" run zwraca to, co hit.
 pub struct Test {
     pub kind: &'static str,
     pub fname: &'static str,
@@ -7289,6 +7351,25 @@ pub struct Test {
     pub src: &'static str,
     pub gens: Option<Gens>,
     pub run: &'static dyn Fn(&Res, &[V]) -> R,
+}
+
+// Czy wynik funkcji podlega warunkowi. W `-> Nip | InvalidNip` warunek ma tylko Nip.
+pub fn hit(t: &T, v: V) -> R {
+    fn on(t: &T, v: &V) -> Result<bool, Ctl> {
+        Ok(match &*resolve(t)? {
+            Ty::Refine(b, ..) => is(b, v),
+            Ty::Union(a) => {
+                for t in a {
+                    if on(t, v)? {
+                        return Ok(true);
+                    }
+                }
+                false
+            }
+            _ => false,
+        })
+    }
+    Ok(V::Bool(on(t, &v)?))
 }
 
 pub(crate) fn explain(e: &Ctl) -> String {
@@ -7402,7 +7483,106 @@ pub fn b_run_main(args: V, input: V) -> R {
     mk("ProgramResult", vec![("output", s(output)), ("errors", s(&run.errors)), ("code", V::Int(code))])
 }
 
-pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option<Main>) {
+// Losowe dane mogą trafić na przypadek, który liczy się bez końca, np. fib(847). Po SLOW sekundach system
+// wysyła wtedy sygnał, a testy kończą się tekstem `late` z danymi tego przypadku, zamiast wisieć bez słowa.
+const SLOW: u32 = 5;
+fn in_time(late: &mut String, go: impl FnOnce() -> R) -> R {
+    use core::sync::atomic::{AtomicPtr, Ordering::SeqCst};
+    unsafe extern "C" {
+        fn alarm(secs: u32) -> u32;
+        fn signal(sig: c_int, on: usize) -> usize;
+        fn write(fd: c_int, from: *const std::ffi::c_void, n: usize) -> isize;
+        fn _exit(code: c_int) -> !;
+    }
+    static LATE: AtomicPtr<String> = AtomicPtr::new(std::ptr::null_mut());
+    // Sygnał może przyjść w innym wątku i w chwili, gdy przypadek się kończy. Tekst dostaje więc ten, kto
+    // pierwszy zabierze wskaźnik: albo obsługa sygnału, która kończy program, albo in_time.
+    extern "C" fn stop(_: c_int) {
+        let t = LATE.swap(std::ptr::null_mut(), SeqCst);
+        if !t.is_null() {
+            // SAFETY: in_time czeka z oddaniem tekstu, a w obsłudze sygnału wolno wołać write i _exit.
+            unsafe {
+                let t = &*t;
+                write(1, t.as_ptr().cast(), t.len());
+                _exit(1)
+            }
+        }
+    }
+    LATE.store(late, SeqCst);
+    // SIGALRM ma ten sam numer na macOS i na Linuksie.
+    unsafe {
+        signal(14, stop as extern "C" fn(c_int) as usize);
+        alarm(SLOW);
+    }
+    let r = go();
+    unsafe { alarm(0) };
+    while LATE.swap(std::ptr::null_mut(), SeqCst).is_null() {
+        core::hint::spin_loop();
+    }
+    r
+}
+
+// Property ktoś napisał, więc ma zawsze co najmniej tyle losowych przypadków, nawet gdy warunki wyniku mają mniej.
+const PROPERTY: usize = 100;
+
+// „po 10 przypadków”
+fn each(n: usize) -> String {
+    let word = match (n, n % 10, n % 100) {
+        (1, ..) => "przypadku",
+        (_, 2..=4, x) if !(12..=14).contains(&x) => "przypadki",
+        _ => "przypadków",
+    };
+    format!("po {} {}", n, word)
+}
+
+// „z 10”, ale „ze 100”, bo czyta się „ze stu”.
+fn of(n: usize) -> String {
+    let mut lead = n;
+    while lead >= 1000 {
+        lead /= 1000;
+    }
+    format!("{} {}", if (100..200).contains(&lead) { "ze" } else { "z" }, n)
+}
+
+// Trzy pierwsze przypadki są skrajne, bo wtedy błąd wychodzi najczęściej, a losowych może być mało. Każde
+// losowanie daje w nich to samo: 0.0 najmniejszą wartość (0, pustą listę i tekst, dolną granicę), 0.25 kwotę
+// i liczbę ujemną (trzecią w gen_val), a prawie 1.0 największą.
+const EDGES: [f64; 3] = [0.0, 0.25, 1.0 - f64::EPSILON];
+
+// n przypadków property albo warunku wyniku. Ok: w ilu z nich było co sprawdzić.
+fn random(t: &Test, gens: Gens, fresh: &dyn Fn() -> Res, wher: &str, n: usize) -> Result<usize, String> {
+    let own = t.kind == "property";
+    let mut g = Rng::new(hash(wher));
+    let mut hits = 0;
+    for i in 1..=n {
+        g.same = EDGES.get(i - 1).copied();
+        let (mut vals, mut p) = (vec![], vec![]);
+        let made = gen_case(gens, &mut g, &mut vals, &mut p);
+        // Warunku wyniku nikt nie kazał sprawdzać na losowych danych, więc ich brak to nie błąd.
+        if made.is_err() && !own {
+            return Ok(0);
+        }
+        let shown: String = vals.iter().map(|(k, x)| format!("\n    {} = {}", k, show(x))).collect();
+        let report = |why: &str| {
+            let (kind, hint) = match own {
+                true => ("property", ""),
+                false => ("warunek wyniku", "\n    te dane pasują do typów parametrów: popraw kod albo zawęź typ parametru"),
+            };
+            format!("BŁĄD {}: {} {}\n    przypadek {} {}:{}\n    {}{}\n", wher, kind, t.src, i, of(n), shown, why.replace('\n', "\n    "), hint)
+        };
+        let mut late = format!("{}\nTesty przerwane.\n", report(&format!("liczy się dłużej niż {} s", SLOW)));
+        match made.and_then(|_| in_time(&mut late, || (t.run)(&fresh(), &p))) {
+            Ok(V::Bool(false)) => {}
+            Ok(_) => hits += 1,
+            Err(e) => return Err(report(&explain(&e))),
+        }
+    }
+    Ok(hits)
+}
+
+// cases: na ilu losowych danych sprawdzić każdy warunek wyniku ([test] cases w sowa.toml albo --cases).
+pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option<Main>, cases: usize) {
+    let wide = cases.max(PROPERTY);
     pools_on();
     TESTS.set(true);
     MAIN.set(main);
@@ -7412,75 +7592,55 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option
         NOW.with(|x| *x.borrow_mut() = Some(r.clone()));
         r
     };
-    let (mut ex, mut pr, mut doc, mut long) = (0, 0, 0, 0);
-    let mut failed: Vec<String> = vec![];
+    let (mut ex, mut pr, mut res, mut doc, mut long, mut bad) = (0, 0, 0, 0, 0, 0);
+    // Funkcje, których warunku wyniku losowe dane nie sprawdziły.
+    let mut missed = vec![];
     let mutant = std::env::var_os("SOWA_MUTANT").is_some();
     for t in &tests {
-        // Mutant jest wykryty po pierwszym błędzie, dalszych testów nie trzeba.
-        if mutant && !failed.is_empty() {
-            println!("BŁĄD {}", failed[0]);
-            std::process::exit(1);
-        }
         let wher = format!("{}:{}", t.file, t.line);
-        if t.kind == "property" {
-            let mut g = Rng(hash(&wher));
-            let gens = t.gens.unwrap();
-            let mut ok = true;
-            let mut i = 0;
-            while i < 100 && ok {
-                let mut vals: Vec<(&'static str, V)> = vec![];
-                let r = (|| {
-                    let mut p = vec![];
-                    gen_case(gens, &mut g, &mut vals, &mut p)?;
-                    (t.run)(&fresh(), &p)
-                })();
-                if let Err(e) = r {
-                    ok = false;
-                    let shown: String = vals.iter().map(|(k, x)| format!("\n    {} = {}", k, show(x))).collect();
-                    failed.push(format!(
-                        "{}: property {}\n    przypadek {} ze 100:{}\n    {}",
-                        wher,
-                        t.src,
-                        i + 1,
-                        shown,
-                        explain(&e).replace('\n', "\n    ")
-                    ));
+        let r = match t.gens {
+            Some(gens) => random(t, gens, &fresh, &wher, if t.kind == "result" { cases } else { wide }),
+            None => (t.run)(&fresh(), &[]).map(|_| 1).map_err(|e| {
+                let what = match t.kind {
+                    "test" => format!("test {}", t.src),
+                    "doc" => "blok sowa".into(),
+                    _ if t.fname.is_empty() => "przykład".into(),
+                    _ => format!("przykład ({})", t.fname),
+                };
+                format!("BŁĄD {}: {}\n    {}\n", wher, what, explain(&e))
+            }),
+        };
+        match (r, t.kind) {
+            (Ok(0), _) => missed.push(t.fname),
+            (Ok(_), "property") => pr += 1,
+            (Ok(_), "result") => res += 1,
+            (Ok(_), "doc") => doc += 1,
+            (Ok(_), "test") => long += 1,
+            (Ok(_), _) => ex += 1,
+            (Err(m), _) => {
+                println!("{}", m);
+                // Mutant jest wykryty po pierwszym błędzie, dalszych testów nie trzeba.
+                if mutant {
+                    std::process::exit(1);
                 }
-                i += 1;
-            }
-            if ok {
-                pr += 1;
-            }
-        } else {
-            match (t.run)(&fresh(), &[]) {
-                Ok(_) => match t.kind {
-                    "doc" => doc += 1,
-                    "test" => long += 1,
-                    _ => ex += 1,
-                },
-                Err(e) if t.kind == "test" => failed.push(format!("{}: test {}\n    {}", wher, t.src, explain(&e))),
-                Err(e) => failed.push(format!(
-                    "{}: {}{}\n    {}",
-                    wher,
-                    if t.kind == "doc" { "blok sowa" } else { "przykład" },
-                    if t.fname.is_empty() { String::new() } else { format!(" ({})", t.fname) },
-                    explain(&e)
-                )),
+                bad += 1;
             }
         }
     }
-    for f in &failed {
-        println!("BŁĄD {}\n", f);
-    }
-    let mut summary = format!("przykłady: {}, property: {} (po 100 przypadków), bloki sowa w docs/: {}", ex, pr, doc);
+    let without = if missed.is_empty() { String::new() } else { format!("; niesprawdzone: {}", missed.join(", ")) };
+    let mut summary = format!(
+        "przykłady: {}, property: {} ({}), warunki wyniku: {} ({}{}), bloki sowa w docs/: {}",
+        ex, pr, each(wide), res, each(cases), without, doc
+    );
     if tests.iter().any(|t| t.kind == "test") {
         summary.push_str(&format!(", testy: {}", long));
     }
-    if !failed.is_empty() {
-        println!("{} z {} testów nie przechodzi. Przechodzą: {}", failed.len(), tests.len(), summary);
+    let all = tests.len() - missed.len();
+    if bad > 0 {
+        println!("{} z {} testów nie przechodzi. Przechodzą: {}", bad, all, summary);
         std::process::exit(1);
     }
-    println!("Wszystkie testy przechodzą ({}): {}", tests.len(), summary);
+    println!("Wszystkie testy przechodzą ({}): {}", all, summary);
 }
 
 // ---------- wartości o typie znanym w kompilacji ----------

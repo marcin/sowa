@@ -17,7 +17,7 @@ fn slice(list: List, start: Int(α >= 0), end: Int(α > start)) -> List
 
 // Warunek przy wyniku: α to wynik, a warunek może odwoływać się do parametrów.
 // apply_discount niczego nie sprawdza: dostaje Percent, więc wartość jest poprawna.
-fn apply_discount(total: Money, pct: Percent) -> Money(α <= total)
+fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
   if pct == 0
     return total
   return total - total * pct / 100

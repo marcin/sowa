@@ -12,9 +12,11 @@ fn route(method: Method, path: String) -> Route
       return SendInvoice(number: number)
     _ => return UnknownPath
 
-// Prywatna: rok i kolejny numer z adresu. Litery albo numer 0 to nieznany adres.
+// Prywatna: rok i kolejny numer z adresu. Litery, rok spoza 2000–9999 albo numer 0 to nieznany adres.
 fn read_number(year: String, seq: String) -> InvoiceNumber | UnknownPath
-  y = parse_int(year) as Int(α >= 2000) or return UnknownPath
+  example read_number("99999", "1") == UnknownPath
+
+  y = parse_int(year) as Int(α >= 2000 && α <= 9999) or return UnknownPath
   s = parse_int(seq) as Int(α > 0) or return UnknownPath
   return format_number(y, s)
 

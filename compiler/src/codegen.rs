@@ -300,7 +300,8 @@ impl<'a> Gen<'a> {
     // Testy: przykłady, property, bloki `test` i bloki sowa z dokumentacji.
     pub fn tests(&mut self, project: &Project, test_res: &[String]) -> String {
         let mut out = String::from("const $TESTS = [];\n");
-        for c in cases(self.env, project) {
+        // Warunków wyniku Bun nie sprawdza na losowych danych.
+        for c in cases(self.env, project).iter().filter(|c| c.kind != "result") {
             let mut cx = Cx::new(&c.file, Ret::Plain);
             cx.test = c.kind != "property";
             let mut gens = vec![];
