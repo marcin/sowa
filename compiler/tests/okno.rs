@@ -72,6 +72,22 @@ fn zly_obraz_to_blad_programu() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+// Tytuł ustawia główny wątek, a okna nie ma, dopóki program niczego nie pokaże.
+#[test]
+fn okno_dziala_w_kazdym_trybie() {
+    let dir = project_with("okno-tryby", TOML, "  window.set_title(\"Próba\")\n  terminal.write(\"po\")\n", "");
+    let mut all: Vec<Out> = RUNS.iter().map(|args| sowa(&dir, args, b"")).collect();
+    all.extend(build(&dir).iter().map(|e| run(std::process::Command::new(e), b"")));
+    for out in all {
+        if cfg!(target_os = "macos") {
+            assert_eq!((out.code, out.text(), out.stderr.as_str()), (Some(0), "po".into(), ""));
+        } else {
+            assert_eq!(bare(&out.stderr), "błąd programu: Window działa na razie tylko na macOS\n");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn window_nie_ma_ustawien() {
     let cases: [(&str, &[&str]); 4] = [
@@ -79,11 +95,11 @@ fn window_nie_ma_ustawien() {
         ("\n[resources.test]\nwindow = { type = \"Window\" }\n", &[]),
         (
             "\n[resources]\nwindow = { type = \"Window\", title = \"Gra\" }\n",
-            &["sowa.toml:5: [resources] window: title nie jest polem Window (nie ma ustawień)"],
+            &["sowa.toml:5: [resources] window: title nie jest polem Window (jest tylko only)"],
         ),
         (
             "\n[resources.test]\nwindow = { type = \"Window\", width = 1 }\n",
-            &["sowa.toml:5: [resources.test] window: width nie jest polem Window (nie ma ustawień)"],
+            &["sowa.toml:5: [resources.test] window: width nie jest polem Window (jest tylko only)"],
         ),
     ];
     for (i, (section, want)) in cases.iter().enumerate() {

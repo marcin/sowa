@@ -365,6 +365,7 @@ Reguły:
 - **Funkcja bez uprawnień w parametrach jest czysta.** Nie łączy się z siecią, nie czyta zegara ani bazy. Widać to w sygnaturze, bez osobnego słowa kluczowego. Wyjątek to parametr, który sam jest funkcją (zob. [Funkcje przyjmujące funkcje](#funkcje-przyjmujące-funkcje)).
 - **Uprawnienia nie da się utworzyć w kodzie.** Nie ma konstruktora `Mailer("smtp.gdzies.com")`. Wszystkie uprawnienia dostaje `main` od runtime, według `[resources]` w `sowa.toml` (zob. niżej), i przekazuje je dalej w parametrach.
 - **Uprawnienie przechodzi tylko przez parametry.** Nie można go zapisać w polu rekordu, zwrócić z funkcji ani trzymać w zmiennej globalnej.
+- **Uprawnienie nie ma drugiej nazwy.** W ciele funkcji można tylko wywołać jego metodę (`ksef.post(...)`) albo przekazać je funkcji w parametrze (`send(invoice, ksef)`). `kopia = ksef`, `[ksef]`, `match ksef` i `ksef as Http` to błąd kompilacji. Dzięki temu widać z kodu, dokąd uprawnienie idzie.
 - **Uprawnienie można zawęzić, ale nie poszerzyć.** `Db` można przekazać tam, gdzie funkcja chce `DbRead`, ale nie odwrotnie.
 - **Uprawnienia stoją na końcu listy parametrów.** Pilnuje tego formatter, żeby było je widać w jednym miejscu.
 
@@ -633,10 +634,21 @@ fn main(db: Db, clock: Clock, mail: Mailer)
 - Runtime przekazuje zasoby do `main` według nazw parametrów. Parametr bez zasobu o tej nazwie albo zasób innego typu to błąd kompilacji.
 - Skoro uprawnienia nie da się utworzyć w kodzie, każdy `Mailer` w programie to `smtp.firma.pl:587`. `mail.send(...)` nie przyjmuje adresu serwera. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
 - `Http` łączy się tylko z serwerem z `url`, a kod podaje samą ścieżkę: `ksef.post("/invoices", body)`. Ścieżka jest pusta albo zaczyna się od `/` lub `?`. Inna, np. `@inny.pl/x`, mogłaby zmienić serwer, więc daje `HttpError`, także w testach z atrapą. Runtime nie idzie też za przekierowaniem: program dostaje je jako zwykłą odpowiedź, np. ze statusem 302.
+- **`only` mówi, w których modułach wolno używać zasobu**, czyli wywołać jego metodę. Pole jest nieobowiązkowe i działa przy każdym typie zasobu:
+
+  ```toml
+  ksef = { type = "Http", url = "https://ksef.example/api", only = ["ksef"] }
+  ```
+
+  - `"ksef"` to `src/ksef.sowa` i `impl/ksef.sw`, a moduł w katalogu to np. `"tax/rate"`. Moduł, którego nie ma, to błąd.
+  - Przekazać zasób dalej może każdy. `main` woła `send(invoice, ksef)`, choć nie ma go na liście, ale `ksef.post(...)` w `main` albo w `impl/orders.sw` to błąd kompilacji.
+  - Reguła dotyczy tego jednego zasobu, a nie typu. Drugi `Http` ma swoją listę albo żadnej.
+  - `only` nie pilnuje, co moduł z listy wysyła. Zmniejsza liczbę plików, które trzeba pod tym kątem przeczytać.
+  - Przykładów i testów `only` nie dotyczy, bo dostają zasoby z `[resources.test]`.
 - `sowa run` przekazuje te same adresy do runtime jako jedyne dozwolone połączenia. Przy kompilacji do TypeScriptu i uruchamianiu w Deno: `--allow-net=smtp.firma.pl:587,localhost:5432`. To druga linia obrony, na wypadek błędu w kompilatorze.
 - Nowy zasób to zmiana w `sowa.toml` albo w sygnaturze `main` w `src/`, a oba są pod CODEOWNERS.
 
-Nie ma osobnej listy „który plik może mieć jakie uprawnienia”. Pokazują to sygnatury w `src/`: jeśli żadna funkcja w `src/invoice.sowa` nie ma uprawnień, cały moduł jest czysty, razem z funkcjami pomocniczymi w `impl/`, bo nie mają skąd ich dostać.
+Listy „który plik może mieć jakie uprawnienia” nie trzeba prowadzić. Pokazują to sygnatury w `src/`: jeśli żadna funkcja w `src/invoice.sowa` nie ma uprawnień, cały moduł jest czysty, razem z funkcjami pomocniczymi w `impl/`, bo nie mają skąd ich dostać.
 
 #### Zasoby w testach: `[resources.test]`
 

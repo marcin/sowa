@@ -1444,11 +1444,11 @@ fn pola_files_i_executable_files() {
         ("Files", "static = \"impl/templates/a.txt\"", &["static musi być katalogiem, a jest plikiem"]),
         ("Files", "static = \"impl/link\"", &["static nie może prowadzić przez dowiązanie symboliczne"]),
         ("Files", "static = 1", &["static musi być katalogiem z plikami, np. \"impl/public\""]),
-        ("Files", "statc = \"impl/templates\"", &["statc nie jest polem Files (są dir i static)", NO_DIR]),
+        ("Files", "statc = \"impl/templates\"", &["statc nie jest polem Files (są dir, static i only)", NO_DIR]),
         ("ExecutableFiles", "dir = \".\"", &[]),
         ("ExecutableFiles", "dir = 1", &["dir musi być tekstem, np. dir = \".\""]),
-        ("ExecutableFiles", "dir = \".\", executable = true", &["executable nie jest polem ExecutableFiles (jest tylko dir)"]),
-        ("ExecutableFiles", "static = \"impl/templates\"", &["static nie jest polem ExecutableFiles (jest tylko dir)", NO_DIR]),
+        ("ExecutableFiles", "dir = \".\", executable = true", &["executable nie jest polem ExecutableFiles (są dir i only)"]),
+        ("ExecutableFiles", "static = \"impl/templates\"", &["static nie jest polem ExecutableFiles (są dir i only)", NO_DIR]),
     ];
     for (i, (ty, fields, want)) in cases.iter().enumerate() {
         let toml = format!("[project]\nname = \"p\"\n\n[resources]\ndata = {{ type = \"{}\", {} }}\n", ty, fields);
@@ -1716,4 +1716,75 @@ fn dlugosc_przykladu_bez_linii_po_nim() {
         let six = warnings(&format!("6-{i}"), 5, after);
         assert!(six.contains("przykład ma 6 linii"), "{after:?}: {six}");
     }
+}
+
+// Uprawnienie ma jedną nazwę: tę z parametru. Można wywołać jego metodę albo przekazać je w parametrze.
+#[test]
+fn uprawnienie_ma_jedna_nazwe() {
+    check(
+        "jedna-nazwa",
+        r#"
+type Alias = Terminal
+
+fn dobrze(t: Terminal, db: Db)
+  t.write("a")
+  pisz("b", t)
+  pisz(t: t, s: "c")
+  for x in [1, 2].map(n => n + 1)
+    pisz(to_string(x), t)
+  db.transaction(tx => zapisz(tx))
+
+fn pisz(s: String, t: Terminal)
+  t.write(s)
+
+fn zapisz(db: Db)
+  db.save("k", key: "a", value: 1)
+
+fn przypisanie(t: Terminal)
+  a = t // błąd: t to uprawnienie (Terminal)
+  a.write("")
+
+// `_` da się potem odczytać jak każdą nazwę.
+fn podkreslenie(t: Terminal)
+  _ = t // błąd: t to uprawnienie (Terminal)
+  _.write("")
+
+fn zmienna(t: Terminal)
+  var a = t // błąd: t to uprawnienie (Terminal)
+  a = t // błąd: t to uprawnienie (Terminal)
+  a.write("")
+
+fn dopasowanie(t: Terminal)
+  match t // błąd: t to uprawnienie (Terminal)
+    a => a.write("")
+
+fn zamiana(t: Terminal, u: Terminal)
+  a = t as Terminal or return // błąd: t to uprawnienie (Terminal)
+  a.write("")
+  (1 as Terminal or u).write("") // błąd: u to uprawnienie (Terminal)
+
+fn lista(t: Terminal)
+  for a in [t] // błąd: t to uprawnienie (Terminal)
+    a.write("")
+  at([t], 0).write("") // błąd: t to uprawnienie (Terminal)
+  _ = [t].map(a => a.write("")) // błąd: t to uprawnienie (Terminal)
+
+fn lambda(t: Terminal, db: Db)
+  _ = [1].map(n => t) // błąd: t to uprawnienie (Terminal)
+  db.transaction(tx => tx) // błąd: tx to uprawnienie (Db)
+
+fn typ(t: Terminal)
+  unia(t) // błąd: t to uprawnienie (Terminal)
+  alias(a: t) // błąd: t to uprawnienie (Terminal)
+  pisz(to_string(t), t) // błąd: t to uprawnienie (Terminal)
+
+fn unia(a: Terminal | String)
+  match a
+    Terminal b => b.write("")
+    String => return
+
+fn alias(a: Alias)
+  a.write("")
+"#,
+    );
 }

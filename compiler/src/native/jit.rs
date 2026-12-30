@@ -4,7 +4,7 @@ use super::arm::Sym;
 use super::program::compile;
 use crate::env::Env;
 use crate::project::Project;
-use crate::runtime::help;
+use crate::runtime::{help, main_thread};
 
 unsafe extern "C" {
     fn mmap(a: *mut u8, n: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
@@ -17,18 +17,23 @@ const STACK: usize = 512 << 20;
 // Err: program używa czegoś, czego ten kompilator jeszcze nie umie. Nic się wtedy nie uruchomiło.
 pub fn run(project: &Project, env: &Env, res: &[String], fakes: &[String]) -> Result<i32, String> {
     let r = std::thread::scope(|s| {
-        std::thread::Builder::new()
-            .stack_size(STACK)
-            .spawn_scoped(s, || {
-                let (data, code, ones) = load(project, env, res, fakes)?;
-                // SAFETY: pamięć zostaje do końca procesu, a dane i kod opisują ten sam program.
-                unsafe {
-                    help::overflow::catch();
-                    help::start(data, code, ones);
-                }
-                Ok(())
-            })
-            .map(|t| t.join())
+        let work = main_thread::work();
+        let serves = work.is_some();
+        let program = std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, move || {
+            let _work = work;
+            let (data, code, ones) = load(project, env, res, fakes)?;
+            // SAFETY: pamięć zostaje do końca procesu, a dane i kod opisują ten sam program.
+            unsafe {
+                help::overflow::catch();
+                help::start(data, code, ones);
+            }
+            Ok(())
+        });
+        // Okno działa tylko w głównym wątku (main_thread w runtime.rs).
+        if serves {
+            main_thread::serve();
+        }
+        program.map(|t| t.join())
     });
     match r {
         Ok(Ok(Ok(()))) => Ok(0),

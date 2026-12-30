@@ -80,15 +80,16 @@ fn zla_probka_to_blad_programu() {
 
 #[test]
 fn speaker_nie_ma_ustawien() {
-    let cases: [(&str, &[&str]); 3] = [
+    let cases: [(&str, &[&str]); 4] = [
         ("\n[resources]\nspeaker = { type = \"Speaker\" }\n", &[]),
+        ("\n[resources]\nspeaker = { type = \"Speaker\", only = [\"main\"] }\n", &[]),
         (
             "\n[resources]\nspeaker = { type = \"Speaker\", volume = 1 }\n",
-            &["sowa.toml:5: [resources] speaker: volume nie jest polem Speaker (nie ma ustawień)"],
+            &["sowa.toml:5: [resources] speaker: volume nie jest polem Speaker (jest tylko only)"],
         ),
         (
             "\n[resources.test]\nspeaker = { type = \"Speaker\", volume = 1 }\n",
-            &["sowa.toml:5: [resources.test] speaker: volume nie jest polem Speaker (nie ma ustawień)"],
+            &["sowa.toml:5: [resources.test] speaker: volume nie jest polem Speaker (jest tylko only)"],
         ),
     ];
     for (i, (section, want)) in cases.iter().enumerate() {

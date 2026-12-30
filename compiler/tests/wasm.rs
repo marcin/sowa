@@ -171,7 +171,7 @@ fn zasob_ktorego_nie_ma_w_wasm() {
         &[
             (
                 "sowa.toml",
-                "[project]\nname = \"zakaz\"\n\n[resources]\ndb = { type = \"Db\", path = \"x.db\" }\n\
+                "[project]\nname = \"zakaz\"\n\n[resources]\ndb = { type = \"Db\", url = \"x.db\" }\n\
                  programs = { type = \"ExecutableFiles\", dir = \"dane\" }\n",
             ),
             ("src/main.sowa", "fn main(terminal: Terminal, db: Db, programs: ExecutableFiles)\n"),

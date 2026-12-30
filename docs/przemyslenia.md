@@ -99,7 +99,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 
   Koszt: dłuższe sygnatury i przekazywanie `db` przez kilka warstw. Formatter stawia uprawnienia na końcu listy parametrów, żeby było je łatwo znaleźć. Uprawnień w rekordach nie ma celowo: struktura „wszystkie zależności” zamieniłaby każdą funkcję, która ją dostaje, w funkcję, która może wszystko.
 
-  Odrzucona została też lista modułów z uprawnieniami w `sowa.toml` (`[resources.files]`). Dublowałaby to, co i tak widać w sygnaturach w `src/`, a te są chronione przez CODEOWNERS.
+  Odrzucona została też lista modułów z uprawnieniami w `sowa.toml` (`[resources.files]`). Dublowałaby to, co i tak widać w sygnaturach w `src/`, a te są chronione przez CODEOWNERS. Późniejsze [`only` przy zasobie](#only-gdzie-wolno-używać-zasobu-2026-12-30) to co innego: ogranicza jeden konkretny zasób i obejmuje też funkcje prywatne z `impl/`.
 - **Zatwierdzanie bez plików z zatwierdzeniami.** Wcześniej funkcje z `Net` albo `Db.write` trafiały do `effects.lock` (`approve = true`), a wybrane moduły do mapy efektów (`[review.files]`, `sowa effects`). Całość w [zatwierdzanie.md](zatwierdzanie.md).
 
   | Sposób | Ocena |
@@ -829,6 +829,35 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 - **Zgoda na obraz, dźwięk i pliki bez pytania strony:** program dostaje tylko to, co strona poda w `run`, tak jak `main` dostaje tylko to, co stoi w `sowa.toml`.
 
 To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
+
+## Uprawnienie bez drugiej nazwy (2026-12-30)
+
+`sowa check` przepuszczał `kopia = ksef` i potem `kopia.post(...)`, choć według [zalozenia.md](zalozenia.md#uprawnienia) uprawnienie przechodzi tylko przez parametry. To samo dało się zrobić przez `match`, `as`, `or`, listę, pętlę i lambdę.
+
+| Wariant | Ocena |
+|---|---|
+| **nazwa uprawnienia tylko przed metodą albo w argumencie, którego parametr jest uprawnieniem** | **wybrane**: jedna reguła zamyka wszystkie drogi, a w przykładach i w `compiler-sowa` nie trzeba było nic zmieniać |
+| zakaz tylko dla `kopia = ksef` | odrzucone: zostają `match`, lista i lambda |
+| kompilator śledzi drugie nazwy | odrzucone: człowiek też musiałby je śledzić przy czytaniu |
+| wyjątek dla `_ = ksef`, żeby uciszyć uwagę o nieużywanym parametrze | odrzucone: `_` da się potem odczytać, więc `_.post(...)` obchodziłoby zakaz |
+
+## `only`: gdzie wolno używać zasobu (2026-12-30)
+
+Sygnatura mówi, że funkcja dostaje `Http`, ale nie mówi, który to serwer. Agent może też w `impl/` dopisać prywatną funkcję, która wysyła coś nowego przez zasób dostępny w tym miejscu. `only = ["ksef"]` przy zasobie mówi człowiekowi, które pliki wystarczy obserwować, a resztę odrzuca kompilator. Reguła działa dlatego, że uprawnienie nie ma drugiej nazwy: kompilator przechodzi od `main` za argumentami wywołań i zna każde miejsce, do którego zasób dochodzi.
+
+| Wariant | Ocena |
+|---|---|
+| **`only = [...]` przy zasobie, zakaz wywołania metody poza listą** | **wybrane**: jedno pole w pliku, który człowiek i tak zatwierdza; dotyczy konkretnego zasobu |
+| zakaz także przekazywania zasobu dalej | odrzucone: na liście musiałby stać `main` i każda warstwa po drodze, więc lista przestałaby mówić, kto naprawdę używa zasobu |
+| lista dla typu, np. wszystkie `Http` | odrzucone: jeden dozwolony serwer otwierałby pozostałe |
+| osobna sekcja „moduł → zasoby” | odrzucone: to samo w drugim miejscu, daleko od adresu zasobu |
+| lista funkcji zamiast modułów | odrzucone: funkcje prywatne zmieniają się często, a wtedy każda zmiana wymaga zgody na `sowa.toml` |
+| wzorce i całe katalogi (`"tax/*"`) | odrzucone na razie: nowy plik w katalogu dostawałby zasób bez decyzji człowieka |
+| obowiązkowe `only` | odrzucone: w małym programie to tylko dodatkowy wpis |
+
+Literówka w nazwie pola (`onyl`) po cichu wyłączałaby ochronę, dlatego nieznane pole jest teraz błędem przy każdym typie zasobu. Wcześniej `Db`, `DbRead`, `Http`, `Mailer`, `Clock` i `Random` je pomijały.
+
+`only` nie sprawdza, co moduł z listy robi z zasobem. Możliwy następny krok to lista ścieżek przy `Http`.
 
 ## Gra z 1995 roku w oknie (2026-12-30)
 
