@@ -223,7 +223,7 @@ fn for_list(c: Ctx, s: Low, key: Int, name: String, list: Expr, body: List<Stmt>
       m = ex(c, g, list)
       all = m.value
       g = m.state
-    t =>
+    Expr t =>
       m = ex(c, g, t)
       v = m.value
       g = m.state
@@ -601,30 +601,36 @@ fn as_list(c: Ctx, s: Low, v: Val, no: Int) -> MadeMaybeVal
     x = load(g, past(here, 8), list_kind(g.kinds, KDyn))
     list = x.value
     return MadeMaybeVal(state: x.state, value: list)
-  match as_list_arm(arms_of(s.kinds, v.kind))
-    NoKind => return MadeMaybeVal(state: jmp(s, no), value: NoVal)
-    arm =>
-      o = opnd(v)
-      p = reg_of(s, o)
-      var g = arm_of(reg(s, o), p)
-      r = last_reg(g)
-      m = arm_rep(c, g, arm)
-      number = m.value
-      ok = next_label(m.state)
-      g = start(br(labels(m.state, 1), CcEq, r, Imm(value: number), ok, no), ok)
-      i = inside(g, p, arm)
-      x = i.value
-      return as_list(c, i.state, x, no)
+  arms = arms_of(s.kinds, v.kind)
+  i = as_list_arm(arms)
+  if i < 0
+    return MadeMaybeVal(state: jmp(s, no), value: NoVal)
+  arm = at(arms, i)
+  o = opnd(v)
+  p = reg_of(s, o)
+  var h = arm_of(reg(s, o), p)
+  r = last_reg(h)
+  m = arm_rep(c, h, arm)
+  number = m.value
+  ok = next_label(m.state)
+  h = start(br(labels(m.state, 1), CcEq, r, Imm(value: number), ok, no), ok)
+  y = inside(h, p, arm)
+  x = y.value
+  return as_list(c, y.state, x, no)
 
-// Człon unii, który jest listą, a gdy takiego nie ma, to wartość Dyn.
-fn as_list_arm(arms: List<Kind>) -> MaybeKind
+// Który człon unii jest listą, a gdy żaden, to który jest wartością Dyn. −1: nie ma takiego.
+fn as_list_arm(arms: List<Kind>) -> Int
+  var i = 0
   for a in arms
     if is_list(a)
-      return a
+      return i
+    i = i + 1
+  i = 0
   for a in arms
     if a is KDyn
-      return a
-  return NoKind
+      return i
+    i = i + 1
+  return -1
 
 // flow.rs:510 (item)
 fn item_of(s: Low, l: Val, i: Int) -> MadeVal
@@ -692,10 +698,11 @@ fn bind_pattern_list(c: Ctx, s: Low, v: Val, never: Int) -> MadeMaybeVal
   if is_union(v.kind)
     o = opnd(v)
     p = reg_of(g, o)
+    arms = arms_of(g.kinds, v.kind)
+    i = as_list_arm(arms)
     var k = KDyn as Kind
-    match as_list_arm(arms_of(g.kinds, v.kind))
-      NoKind => _ = o
-      a => k = a
+    if i >= 0
+      k = at(arms, i)
     m = inside(reg(g, o), p, k)
     lent = m.value
     g = m.state
