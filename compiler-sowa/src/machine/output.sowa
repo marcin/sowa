@@ -12,17 +12,23 @@ type ColdAt
 type Compared = NotCompared | JustCompared(left: Int, right: Operand)
   desc Co porównał poprzedni wybór. Kilka wyborów z tym samym warunkiem porównuje raz.
 
+type Skip
+  desc Skok spod położenia at do bloku albo położenia to.
+
+  at: Int
+  to: Int
+
 type Out
   desc
-    blocks to położenia bloków, a next to blok, który stoi zaraz za bieżącym (-1: żaden). jumps łączy
-    położenie skoku z blokiem, a patches z położeniem celu. released to położenia zwolnień z listy sprzątania.
+    blocks to położenia bloków, a next to blok, który stoi zaraz za bieżącym (-1: żaden). W jumps są skoki do
+    bloków, a w patches do położeń. released to położenia zwolnień z listy sprzątania.
 
   words: List<Int>
   refs: List<Reference>
   blocks: Map<Int, Int>
   next: Int
-  jumps: Map<Int, Int>
-  patches: Map<Int, Int>
+  jumps: List<Skip>
+  patches: List<Skip>
   cold: List<ColdAt>
   released: Map<Int, Int>
   compared: Compared

@@ -1,58 +1,79 @@
 // Odcinki życia rejestrów kodu pośredniego. Instrukcja k ma miejsca 2k (odczyt) i 2k + 1 (zapis), a parametry
 // są gotowe w miejscu 1.
 
-// Miejsca instrukcji bloku: od start, a koniec to miejsce za ostatnią.
-type Span
+// Rejestr w bloku.
+type Place
+  reg: Int
+  block: Int
+
+// Miejsca, w których rejestr żyje na przejściu między blokami.
+type Crossing
+  reg: Int
   start: Int
   finish: Int
 
-// Przejście do bloku z bloku from. next to numer następnego przejścia do tego samego bloku, a -1 oznacza koniec.
+// Przejście do bloku z bloku from, którego instrukcje kończą się przed miejscem finish. next to numer następnego
+// przejścia do tego samego bloku, a -1 oznacza koniec.
 type Edge
   from: Int
+  finish: Int
   next: Int
 
-// last to numer ostatniego przejścia do każdego bloku.
-type Edges
-  list: List<Edge>
-  last: Map<Int, Int>
-
-fn block_spans(f: Func) -> Map<Int, Span>
-  var out = empty_map()
+fn live_ranges(f: Func) -> List<Range>
+  var from = empty_map()
+  var to = empty_map()
+  var weight = empty_map()
+  // Blok, w którym rejestr był ostatnio czytany albo zapisany.
+  var seen_in = empty_map()
+  var writes = []
+  var early_reads = []
+  for p in f.params
+    from = put(from, p, 1)
+    to = put(to, p, 1)
   var pos = 2
   for id in f.order
-    next = pos + 2 * len(at(f.blocks, id).ins)
-    out = put(out, id, Span(start: pos, finish: next))
-    pos = next
-  return out
-
-fn live_ranges(f: Func) -> Map<Int, Range>
-  spans = block_spans(f)
-  var out = empty_map()
-  for p in f.params
-    out = put(out, p, Range(from: 1, to: 1, weight: 0))
-  for id in f.order
-    out = touch_block(out, f, at(f.blocks, id), get(spans, id) as Span)
-  return extend_between_blocks(out, f, spans)
-
-fn touch_block(ranges: Map<Int, Range>, f: Func, block: Block, span: Span) -> Map<Int, Range>
-  weight = loop_weight(block.depth)
-  var out = ranges
-  var pos = span.start
-  for ins in block.ins
-    // Sprzątanie jest po wołaniu, więc jego rejestry muszą je przeżyć.
-    for r in cleaned_regs(f, ins)
-      out = touch(out, r, pos + 1, 0)
-    for r in reads(ins)
-      out = touch(out, r, pos, weight)
-    match written(ins)
-      Reg d => out = touch(out, d.reg, pos + 1, weight)
-      NoReg => _ = ins
-    pos = pos + 2
-  return out
-
-fn touch(ranges: Map<Int, Range>, reg: Int, pos: Int, weight: Int) -> Map<Int, Range>
-  r = get(ranges, reg) as Range or Range(from: pos, to: pos, weight: 0)
-  return put(ranges, reg, Range(from: smaller(r.from, pos), to: larger(r.to, pos), weight: single(r.weight + weight)))
+    block = at(f.blocks, id)
+    step = loop_weight(block.depth)
+    for ins in block.ins
+      used = reads(ins)
+      for r in used
+        weight = put(weight, r, single((get(weight, r) as Int or 0) + step))
+        to = put(to, r, pos)
+        if not has_key(from, r)
+          from = put(from, r, pos)
+      // Sprzątanie jest po wołaniu, więc jego rejestry muszą je przeżyć.
+      cleaned = cleaned_regs(f, ins)
+      for r in cleaned
+        to = put(to, r, pos + 1)
+        if not has_key(from, r)
+          from = put(from, r, pos + 1)
+      for r in used + cleaned
+        if (get(seen_in, r) as Int or -1) != id
+          seen_in = put(seen_in, r, id)
+          early_reads = early_reads + [Place(reg: r, block: id)]
+      match written(ins)
+        Reg d =>
+          weight = put(weight, d.reg, single((get(weight, d.reg) as Int or 0) + step))
+          to = put(to, d.reg, pos + 1)
+          writes = writes + [Place(reg: d.reg, block: id)]
+          if (get(seen_in, d.reg) as Int or -1) != id
+            seen_in = put(seen_in, d.reg, id)
+            if not has_key(from, d.reg)
+              from = put(from, d.reg, pos + 1)
+        NoReg => _ = ins
+      pos = pos + 2
+  for x in crossings(f, early_reads, writes)
+    from = put(from, x.reg, smaller(get(from, x.reg) as Int or x.start, x.start))
+    to = put(to, x.reg, larger(get(to, x.reg) as Int or x.finish, x.finish))
+  var out = []
+  var r = 0
+  while r < len(f.regs)
+    match get(from, r)
+      Int start =>
+        out = out + [Range(reg: r, from: start, to: get(to, r) as Int or start, weight: get(weight, r) as Int or 0)]
+      _ => _ = r
+    r = r + 1
+  return sort_by(out, x => x.from)
 
 fn smaller(a: Int, b: Int) -> Int
   if a < b
@@ -89,52 +110,50 @@ fn single(x: Int) -> Int
 
 // Większość wartości żyje w jednym bloku. Rejestr czytany w bloku przed zapisem żyje też od początku tego bloku
 // i do końca każdego poprzedniego, i tak dalej wstecz aż do zapisu.
-fn extend_between_blocks(ranges: Map<Int, Range>, f: Func, spans: Map<Int, Span>) -> Map<Int, Range>
+fn crossings(f: Func, early_reads: List<Place>, writes: List<Place>) -> List<Crossing>
+  var out = []
+  if len(early_reads) == 0
+    return out
   count = len(f.blocks)
-  // Para rejestr i blok to jedna liczba: reg * count + block.
-  var defined = empty_map()
-  var reached = empty_map()
-  var queue = []
-  for id in f.order
-    for ins in at(f.blocks, id).ins
-      for r in cleaned_regs(f, ins) + reads(ins)
-        pair = r * count + id
-        if not has_key(defined, pair) && not has_key(reached, pair)
-          reached = put(reached, pair, true)
-          queue = queue + [pair]
-      match written(ins)
-        Reg d => defined = put(defined, d.reg * count + id, true)
-        NoReg => _ = ins
-  before = edges(f)
-  var out = ranges
-  var i = 0
-  while i < len(queue)
-    pair = at(queue, i)
-    reg = pair / count
-    id = pair % count
-    out = touch(out, reg, (get(spans, id) as Span).start, 0)
-    var e = get(before.last, id) as Int or -1
-    while e >= 0
-      edge = at(before.list, e)
-      out = touch(out, reg, (get(spans, edge.from) as Span).finish, 0)
-      next = reg * count + edge.from
-      if not has_key(defined, next) && not has_key(reached, next)
-        reached = put(reached, next, true)
-        queue = queue + [next]
-      e = edge.next
-    i = i + 1
-  return out
-
-fn edges(f: Func) -> Edges
-  var list = []
-  var last = empty_map()
+  // Rejestry i bloki, dla których nie trzeba szukać dalej wstecz. Para to jedna liczba: reg * count + block.
+  var done = empty_map()
+  var crossing = empty_map()
+  for x in early_reads
+    crossing = put(crossing, x.reg, true)
+    done = put(done, x.reg * count + x.block, true)
+  for x in writes
+    if has_key(crossing, x.reg)
+      done = put(done, x.reg * count + x.block, true)
+  var starts = empty_map()
+  var edges = []
+  var last_edge = empty_map()
+  var pos = 2
   for id in f.order
     ins = at(f.blocks, id).ins
+    starts = put(starts, id, pos)
+    pos = pos + 2 * len(ins)
     if len(ins) > 0
       for to in targets(at(ins, len(ins) - 1))
-        list = list + [Edge(from: id, next: get(last, to) as Int or -1)]
-        last = put(last, to, len(list) - 1)
-  return Edges(list: list, last: last)
+        edges = edges + [Edge(from: id, finish: pos, next: get(last_edge, to) as Int or -1)]
+        last_edge = put(last_edge, to, len(edges) - 1)
+  var queue = early_reads
+  var i = 0
+  while i < len(queue)
+    x = at(queue, i)
+    start = get(starts, x.block) as Int or 0
+    var finish = start
+    var e = get(last_edge, x.block) as Int or -1
+    while e >= 0
+      edge = at(edges, e)
+      finish = larger(finish, edge.finish)
+      pair = x.reg * count + edge.from
+      if not has_key(done, pair)
+        done = put(done, pair, true)
+        queue = queue + [Place(reg: x.reg, block: edge.from)]
+      e = edge.next
+    out = out + [Crossing(reg: x.reg, start: start, finish: finish)]
+    i = i + 1
+  return out
 
 fn use_cost(range: Range) -> Float
   x = to_float(range.weight) / to_float(single(range.to - range.from + 1))

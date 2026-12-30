@@ -9,7 +9,7 @@ fn emit(frame: Frame) -> Piece
   f = frame.func
   var out = Out(
     words: early_exits(f) + enter(frame) + take_params(frame), refs: [], blocks: empty_map(), next: -1,
-    jumps: empty_map(), patches: empty_map(), cold: [], released: empty_map(), compared: NotCompared,
+    jumps: [], patches: [], cold: [], released: empty_map(), compared: NotCompared,
   )
   var i = 0
   for id in f.order
@@ -27,27 +27,25 @@ fn following(order: List<Int>, i: Int) -> Int
 
 // Wpisuje odległości skoków.
 fn finish(out: Out) -> Piece
+  to_blocks = out.jumps.map(j => j with to: get(out.blocks, j.to) as Int or j.at)
+  jumps = sort_by(to_blocks + out.patches, j => j.at)
   var words = []
   var short = false
-  var place = 0
+  // Następny skok do wpisania.
+  var k = 0
   for w in out.words
-    distance = jump_target(out, place) - place
-    if distance == 0
-      words = words + [w]
-    else if is_jump_word(w)
-      words = words + [w + low_part(distance, 67108864)]
+    if k < len(jumps) && at(jumps, k).at == len(words)
+      distance = at(jumps, k).to - len(words)
+      k = k + 1
+      if is_jump_word(w)
+        words = words + [w + low_part(distance, 67108864)]
+      else
+        words = words + [w + near_distance(distance)]
+        if distance < -262144 || distance >= 262144
+          short = true
     else
-      words = words + [w + near_distance(distance)]
-      if distance < -262144 || distance >= 262144
-        short = true
-    place = place + 1
+      words = words + [w]
   return Piece(words: words, refs: out.refs, short: short)
-
-// Rozkaz, który nie jest skokiem, dostaje własne położenie.
-fn jump_target(out: Out, place: Int) -> Int
-  match get(out.jumps, place)
-    Int block => return get(out.blocks, block) as Int or place
-    _ => return get(out.patches, place) as Int or place
 
 fn add_ins(frame: Frame, before: Out, ins: Ins) -> Out
   // Wynik poprzedniego porównania widzi tylko następna instrukcja.
@@ -195,7 +193,7 @@ fn add_block_jump(out: Out, to: Int) -> Out
   if to == out.next
     return out
   place = len(out.words)
-  return add((out with jumps: put(out.jumps, place, to)), [jump_word()])
+  return add((out with jumps: out.jumps + [Skip(at: place, to: to)]), [jump_word()])
 
 // Skok do yes, gdy test jest spełniony, a inaczej do no. inverse to test przeciwny.
 fn add_fork(frame: Frame, out: Out, test: Int, inverse: Int, yes: Int, no: Int) -> Out
@@ -210,7 +208,7 @@ fn add_compared_fork(frame: Frame, out: Out, cc: Compare, yes: Int, no: Int) -> 
 fn add_near_jump(frame: Frame, out: Out, test: Int, inverse: Int, to: Int) -> Out
   next = add_test(frame, out, test, inverse)
   place = len(next.words) - 1
-  return next with jumps: put(next.jumps, place, to)
+  return next with jumps: next.jumps + [Skip(at: place, to: to)]
 
 fn add_trap(frame: Frame, out: Out, cc: Int, what: Cold) -> Out
   return add_cold_jump(frame, out, jump_if(cc), jump_if(opposite(cc)), what)

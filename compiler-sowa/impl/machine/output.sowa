@@ -13,4 +13,4 @@ fn add_address(out: Out, d: Int, symbol: Symbol) -> Out
 
 fn add_jump(out: Out, to: Int) -> Out
   place = len(out.words)
-  return add((out with patches: put(out.patches, place, to)), [jump_word()])
+  return add((out with patches: out.patches + [Skip(at: place, to: to)]), [jump_word()])
