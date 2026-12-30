@@ -151,3 +151,9 @@ fn down(n: Int(α >= 0 && α <= 50)) -> Int
   if n == 0
     return 0
   return down(n - 1)
+
+fn read_list(text: String) -> Int
+  return len(text as List<Int> or [])
+
+fn read_map(text: String) -> Int
+  return len(text as Map<String, Int> or empty_map())

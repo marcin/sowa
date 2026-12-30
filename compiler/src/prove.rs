@@ -1359,13 +1359,14 @@ impl<'e, 'a> Run<'e, 'a> {
                 let closed = self.close(ty, &self.vars.clone());
                 let alts = self.alts_of(&closed);
                 let key = format!("({} as {})", v.key(), closed);
-                // Rekord `as` czyta też z tekstu z JSON-em.
+                // Rekord, listę i słownik `as` czyta też z tekstu z JSON-em.
                 let text = match &v {
                     Val::Str(_) | Val::Unknown(_) => true,
                     Val::Term { alts, .. } => alts.iter().any(|a| a.head == "String"),
                     _ => false,
                 };
-                let read = text && alts.iter().any(|a| self.env.record_fields(&a.head).is_some());
+                let json = |a: &Alt| a.head == "List" || a.head == "Map" || self.env.record_fields(&a.head).is_some();
+                let read = text && alts.iter().any(json);
                 let f = if read { F::Opaque(key.clone(), true) } else { self.fits(&v, &alts) };
                 let ok = match alt {
                     Some(_) => self.branch(f),

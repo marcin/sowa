@@ -1271,13 +1271,14 @@ type Dane
   m: Oceny
 
 fn zle_napisy(s: String, n: Nazwa) -> Int
-  a = s as List<Int> or [] // błąd: String nigdy nie jest List & rekord
-  b = s as Map<String, Int> or empty_map() // błąd: String nigdy nie jest Map & rekord
-  c = s as Oceny or empty_map() // błąd: String nigdy nie jest Map & rekord
+  a = s as List<Int> or []
+  b = s as Map<String, Int> or empty_map()
+  c = s as Oceny or empty_map()
+  k = s as Map<Int, String> or empty_map() // błąd: String nigdy nie jest słownikiem z kluczem Int & tylko String
   d = s as Bytes or to_bytes("") // błąd: String nigdy nie jest Bytes & to_bytes(s)
   e = s as Int or 0 // błąd: String nigdy nie jest Int & parse_int(s)
   g = n as Int(α > 0) or 1 // błąd: String nigdy nie jest Int & parse_int(s)
-  return len(a) + len(b) + len(c) + len(d) + e + g
+  return len(a) + len(b) + len(c) + len(d) + e + g + len(k)
 
 fn zle_liczby(s: String, b: Bytes, x: Float, k: Money) -> String
   a = s as Float or 0 // błąd: String nigdy nie jest Float & parse_float(s)

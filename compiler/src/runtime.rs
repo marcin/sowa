@@ -3363,7 +3363,11 @@ fn target_list(d: &Ty) -> bool {
     matches!(d, Ty::List(_)) || target(d).is_ok_and(|t| matches!(*t, Ty::List(_)))
 }
 
-// `x as T`: None, gdy wartość nie pasuje. Tekst na rekord to JSON albo formularz.
+fn target_map(d: &Ty) -> bool {
+    matches!(d, Ty::Map(..)) || target(d).is_ok_and(|t| matches!(*t, Ty::Map(..)))
+}
+
+// `x as T`: None, gdy wartość nie pasuje. Tekst na rekord to JSON albo formularz, a na listę i słownik tylko JSON.
 pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
     // Najczęstsze przypadki, w tym NoKey z get, bez składania komunikatu, który i tak by przepadł.
     match (d, &v) {
@@ -3380,6 +3384,9 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
                 };
                 return as_rec(d, &r, t);
             }
+            if target_list(d) || target_map(d) {
+                return as_json(d, t);
+            }
         }
         conform_s(d, v.clone(), "")
     })();
@@ -3388,6 +3395,13 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
         Err(e) if e.misfit() => Ok(None),
         Err(e) => Err(e),
     }
+}
+// Lista to tylko `[...]`. Obiekt, np. `{}` w odpowiedzi z błędem, from_json wziąłby za listę z formularza.
+fn as_json(d: &Ty, t: &str) -> R {
+    if target_list(d) && t.trim_start().starts_with('{') {
+        return terr("obiekt to nie lista");
+    }
+    from_text(d, t, JSON_DEPTH)
 }
 fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
     let st = t.trim_start();

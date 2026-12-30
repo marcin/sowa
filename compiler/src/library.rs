@@ -193,7 +193,7 @@ pub fn errors(l: &Library) -> Vec<Diag> {
     g.program();
     g.tests(&l.proj, &[]);
     out.append(&mut g.diags);
-    out.append(&mut crate::check::check(&l.proj, &env).0);
+    out.append(&mut crate::check::check(&l.proj, &env, false).0);
     out.into_iter().map(|d| prefixed(&l.path, d)).collect()
 }
 
