@@ -1,0 +1,20 @@
+app: zapisany
+app: cffaedfe000aff
+app: zapisany
+app: 0102
+old: zapisany
+old: 
+bin/tools/app: zapisany
+bin/../inny: zapisany
+[app bin/ inny old]
+[app]
+../app: odmowa
+bin/../../app: odmowa
+/sowa-poza: odmowa
+: odmowa
+bin: odmowa
+app/x: odmowa
+7
+"FileRefused"
+[app bin/ inny old]
+app: cffaedfe000aff

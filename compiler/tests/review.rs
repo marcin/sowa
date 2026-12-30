@@ -162,6 +162,45 @@ fn serwer_i_pliki_strony() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Zapis programów to osobne uprawnienie, więc widać je na górze raportu. Pliki wbudowane w program leżą
+// w impl/ i nikt ich nie zatwierdza, ale raport wymienia je z nazwy.
+#[test]
+fn pliki_wykonywalne_i_wbudowane() {
+    let toml = |more: &str| format!("[project]\nname = \"p\"\n\n[resources]\nterminal = {{ type = \"Terminal\" }}\n{}", more);
+    let main = |more: &str| format!("fn main(terminal: Terminal{})\n", more);
+    let code = |more: &str| format!("{}  terminal.write(\"\")\n", main(more));
+    let (old_src, old_code) = (main(""), code(""));
+    let all = [
+        ("sowa.toml", &*toml("")),
+        ("docs/README.md", "# p\n"),
+        ("src/main.sowa", &old_src),
+        ("impl/main.sowa", &old_code),
+        ("impl/templates/full.bin", "1\n"),
+    ];
+    let dir = files("review-wykonywalne", &all);
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "a"]);
+    let more = ", templates: Files, output: ExecutableFiles";
+    let resources = "templates = { type = \"Files\", static = \"impl/templates\" }\noutput = { type = \"ExecutableFiles\", dir = \".\" }\n";
+    for (path, text) in [("sowa.toml", toml(resources)), ("src/main.sowa", main(more)), ("impl/main.sowa", code(more))] {
+        std::fs::write(dir.join(path), text).unwrap();
+    }
+    let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    let text = out.text();
+    for want in [
+        "Files: wbudowane pliki z impl/templates",
+        "ExecutableFiles: .",
+        "nowe uprawnienie ExecutableFiles (output: .)",
+        "Wbudowane w program: 1 plik: impl/templates/full.bin.\n",
+    ] {
+        assert!(text.contains(want), "brak {:?} w:\n{}", want, text);
+    }
+    assert!(!text.contains("Strona:"), "{}", text);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Mniej losowych danych na warunek wyniku to słabsze testy, więc raport pokazuje to wyżej niż zwykłe
 // zmiany. Bez wpisu w sowa.toml jest ich 10.
 #[test]

@@ -11,7 +11,7 @@ pub const MINISTD: &str = include_str!("ministd.rs");
 // - unwind: rozwija stos przy panice, bo panika w obsłudze żądania nie zatrzymuje serwera (Server),
 // - abort: bez rozwijania stosu, bo panika i tak kończy program,
 // - mini: jak abort, a w miejscu `std` jest ministd.rs. Tylko na macOS (na innych systemach nie było to
-//   sprawdzone) i tylko dla programów bez zasobów Server i Files, które potrzebują więcej ze `std`.
+//   sprawdzone) i tylko dla programów bez zasobów Server, Files i ExecutableFiles, które potrzebują więcej ze `std`.
 pub const KINDS: [&str; 3] = ["unwind", "abort", "mini"];
 pub const HAS_MINI: bool = cfg!(target_os = "macos");
 

@@ -16,7 +16,7 @@ fn uses(project: &Project, ty: &str) -> bool {
 pub fn build(project: &Project, env: &Env, res: &[String], fakes: &[String], exe: &Path) -> Result<(), String> {
     let mut p = compile(project, env, res, fakes, true)?;
     // Pełny szablon ma `std` z wątkami i siecią; reszcie programów wystarcza mały.
-    let full = ["Server", "Files"].iter().any(|t| uses(project, t));
+    let full = ["Server", "Files", "ExecutableFiles"].iter().any(|t| uses(project, t));
     let kind = if full { Kind::Full } else { Kind::Mini };
     if p.ones > image::ONES {
         return Err("za dużo wariantów bez pól".into());
