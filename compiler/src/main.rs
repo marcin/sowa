@@ -400,11 +400,12 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         println!("{}", msg);
     }
     if cmd == "check" {
-        let nfiles = proj.files.len() + proj.tests.len();
+        let code = proj.files.iter().filter(|f| f.is_impl).count();
         println!(
-            "{}: w porządku ({} .sowa, {} w docs/)",
+            "{}: w porządku ({} .sowa, {} .sw, {} w docs/)",
             proj.name,
-            plural(nfiles, "plik", "pliki", "plików"),
+            plural(proj.files.len() - code + proj.tests.len(), "plik", "pliki", "plików"),
+            plural(code, "plik", "pliki", "plików"),
             plural(proj.docs.len(), "plik", "pliki", "plików")
         );
         return Ok(ExitCode::SUCCESS);

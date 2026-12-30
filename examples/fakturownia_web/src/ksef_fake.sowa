@@ -2,7 +2,7 @@ desc Atrapa ksef.pl dla sowa test ([resources.test] w sowa.toml).
 why decyzje/002-ponowna-wysylka.md
 
 // Atrapa to założenia o cudzym serwerze, a testy przechodzą tylko wobec nich.
-// Dlatego jej ciało w impl/ksef_fake.sowa człowiek czyta (CODEOWNERS, .gitattributes).
+// Dlatego jej ciało w impl/ksef_fake.sw człowiek czyta (CODEOWNERS, .gitattributes).
 fn ksef_fake(req: HttpRequest) -> HttpResponse
   desc
     POST /invoices z poprawnym KsefInvoice: 200 i numer KSEF-<numer faktury>.

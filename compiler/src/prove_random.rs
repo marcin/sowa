@@ -1014,7 +1014,7 @@ fn one(seed: u32) -> Sum {
     let dir = std::env::temp_dir().join(format!("sowa-dowody-{}-{}", std::process::id(), seed));
     std::fs::create_dir_all(dir.join("impl")).unwrap();
     std::fs::write(dir.join("sowa.toml"), "[project]\nname = \"t\"\n").unwrap();
-    std::fs::write(dir.join("impl/t.sowa"), &code).unwrap();
+    std::fs::write(dir.join("impl/t.sw"), &code).unwrap();
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/t.sowa"), &spec).unwrap();
     let p = project::load(&dir);

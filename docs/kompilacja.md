@@ -5,10 +5,10 @@ Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inn
 ## Cztery drogi dziś
 
 ```
-.sowa ─ lexer → parser → check ─┬─ vm.rs         → domknięcia w pamięci, od razu działa
-                                ├─ codegen_rs.rs → .sowa/app_rs.d/ → rustc (LLVM) → .sowa/app_rs
-                                ├─ native/       → kod maszynowy: w pamięci (run) albo .sowa/app (--native)
-                                └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
+.sowa i .sw ─ lexer → parser → check ─┬─ vm.rs         → domknięcia w pamięci, od razu działa
+                                      ├─ codegen_rs.rs → .sowa/app_rs.d/ → rustc (LLVM) → .sowa/app_rs
+                                      ├─ native/       → kod maszynowy: w pamięci (run) albo .sowa/app (--native)
+                                      └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
 ```
 
 | | bez rustc (w pracy) | Rust (wydanie) | własny kompilator (nowość) | JS dla Buna (Deprecated) |

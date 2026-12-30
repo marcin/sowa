@@ -37,12 +37,12 @@ fn project_for(name: &str, port: u16) -> PathBuf {
         name,
         &[
             ("sowa.toml", &toml),
-            ("CODEOWNERS", "impl/fake_api.sowa @sowa-test\n"),
-            (".gitattributes", "impl/fake_api.sowa -linguist-generated\n"),
+            ("CODEOWNERS", "impl/fake_api.sw @sowa-test\n"),
+            (".gitattributes", "impl/fake_api.sw -linguist-generated\n"),
             ("src/main.sowa", SRC),
-            ("impl/main.sowa", IMPL),
+            ("impl/main.sw", IMPL),
             ("src/fake_api.sowa", fake),
-            ("impl/fake_api.sowa", &format!("{}  return HttpResponse(status: 200, body: req.path)\n", fake)),
+            ("impl/fake_api.sw", &format!("{}  return HttpResponse(status: 200, body: req.path)\n", fake)),
         ],
     )
 }

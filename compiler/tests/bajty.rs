@@ -152,7 +152,7 @@ fn bajty_w_json_to_blad_z_podpowiedzia() {
     ["lista"] => terminal.write(to_json([to_bytes("a")]))
     _ => terminal.write(to_json(to_bytes("a")))
 "#;
-    let p = built(files("bajty-json", &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.sowa", code), ("docs/README.md", "# JSON\n")]));
+    let p = built(files("bajty-json", &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.sw", code), ("docs/README.md", "# JSON\n")]));
     let o = both(&p, &["hex"]);
     assert_eq!((o.text().as_str(), o.code), ("\"c5bc\"\n", Some(0)), "{}", o.stderr);
     for x in ["rekord", "lista", "same"] {

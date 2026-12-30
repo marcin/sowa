@@ -29,7 +29,7 @@ fn changes(name: &str, before: &str, after: &str) -> String {
             ("docs/README.md", "# p\n"),
             ("src/main.sowa", &src(before)),
             (
-                "impl/main.sowa",
+                "impl/main.sw",
                 "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn f(a: Bool, b: Bool, m: Map<String, Int>) -> Bool\n  return not (a && b) || len(m) > 0\n",
             ),
         ],
@@ -78,7 +78,7 @@ fn zasoby_bez_wpisu_w_sowa_toml() {
     let (one, two) = ("fn main(terminal: Terminal)\n", "fn main(clock: Clock, terminal: Terminal)\n");
     let dir = files(
         "review-bez-wpisu",
-        &[("sowa.toml", full), ("docs/README.md", "# p\n"), ("src/main.sowa", &spec(one)), ("impl/main.sowa", &code(one))],
+        &[("sowa.toml", full), ("docs/README.md", "# p\n"), ("src/main.sowa", &spec(one)), ("impl/main.sw", &code(one))],
     );
     git(&dir, &["init", "-q"]);
     git(&dir, &["add", "."]);
@@ -99,7 +99,7 @@ fn zasoby_bez_wpisu_w_sowa_toml() {
 
     // Nowy parametr main to nowe uprawnienie, także bez wpisu.
     std::fs::write(dir.join("src/main.sowa"), spec(two)).unwrap();
-    std::fs::write(dir.join("impl/main.sowa"), code(two)).unwrap();
+    std::fs::write(dir.join("impl/main.sw"), code(two)).unwrap();
     run(&["check"], 0);
     let text = run(&["review", "--base", "HEAD"], 0);
     assert!(text.contains("uprawnienie") && text.contains("clock"), "{}", text);
@@ -107,10 +107,10 @@ fn zasoby_bez_wpisu_w_sowa_toml() {
     // Zasób z ustawieniami dalej musi mieć wpis, a wpis nie może mieć innego typu.
     let files_main = "fn main(files: Files, terminal: Terminal)\n";
     std::fs::write(dir.join("src/main.sowa"), spec(files_main)).unwrap();
-    std::fs::write(dir.join("impl/main.sowa"), code(files_main)).unwrap();
+    std::fs::write(dir.join("impl/main.sw"), code(files_main)).unwrap();
     assert!(run(&["check"], 1).contains("parametry main (files, terminal) muszą odpowiadać zasobom z [resources] w sowa.toml (terminal)"));
     std::fs::write(dir.join("src/main.sowa"), spec(one)).unwrap();
-    std::fs::write(dir.join("impl/main.sowa"), code(one)).unwrap();
+    std::fs::write(dir.join("impl/main.sw"), code(one)).unwrap();
     std::fs::write(dir.join("sowa.toml"), format!("{}\n[resources]\nterminal = {{ type = \"Clock\" }}\n", short)).unwrap();
     assert!(run(&["check"], 1).contains("[resources] terminal: type = \"Clock\", a main ma terminal: Terminal"));
 
@@ -132,7 +132,7 @@ fn serwer_i_pliki_strony() {
         ("sowa.toml", &*toml("")),
         ("docs/README.md", "# p\n"),
         ("src/main.sowa", src),
-        ("impl/main.sowa", code),
+        ("impl/main.sw", code),
         ("impl/public/index.html", "<p>\n"),
         ("impl/public/js/a.js", "1\n"),
     ];
@@ -173,7 +173,7 @@ fn liczba_losowych_danych() {
             ("sowa.toml", &toml("")),
             ("docs/README.md", "# p\n"),
             ("src/main.sowa", "fn main(terminal: Terminal)\n"),
-            ("impl/main.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n"),
+            ("impl/main.sw", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n"),
         ],
     );
     git(&dir, &["init", "-q"]);

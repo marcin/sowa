@@ -65,11 +65,11 @@ fn repo(name: &str, changed: &[(&str, &str)]) -> PathBuf {
         ("sowa.toml", TOML),
         ("docs/README.md", DOCS),
         ("src/main.sowa", MAIN_SRC),
-        ("impl/main.sowa", MAIN_IMPL),
+        ("impl/main.sw", MAIN_IMPL),
         ("src/orders/all.sowa", ORDERS_SRC),
-        ("impl/orders/all.sowa", ORDERS_IMPL),
+        ("impl/orders/all.sw", ORDERS_IMPL),
         ("src/stock/all.sowa", STOCK_SRC),
-        ("impl/stock/all.sowa", STOCK_IMPL),
+        ("impl/stock/all.sw", STOCK_IMPL),
     ];
     all.retain(|(p, _)| !changed.iter().any(|(q, _)| p == q));
     all.extend(changed);
@@ -101,7 +101,7 @@ fn te_same_nazwy_w_dwoch_katalogach() {
 
 #[test]
 fn wlasny_katalog_z_przedrostkiem_i_bez() {
-    passes("wlasny", &[("impl/orders/all.sowa", &ORDERS_IMPL.replace("return Closed(at: n)", "return orders.Closed(at: n)"))]);
+    passes("wlasny", &[("impl/orders/all.sw", &ORDERS_IMPL.replace("return Closed(at: n)", "return orders.Closed(at: n)"))]);
 }
 
 // W tekście i w JSON-ie nie ma nazwy katalogu, tak jak przy bibliotekach.
@@ -109,7 +109,7 @@ fn wlasny_katalog_z_przedrostkiem_i_bez() {
 fn tekst_i_json_bez_katalogu() {
     let src = MAIN_SRC.replace("example both(2) == \"4 3\"", "example both(2) == \"Closed(at: 2) {\\\"type\\\":\\\"Closed\\\",\\\"at\\\":2}\"");
     let body = MAIN_IMPL.replace("to_string(orders.count(n)) + \" \" + to_string(stock.count(n))", "to_string(orders.close(n)) + \" \" + to_json(orders.close(n))");
-    let out = sowa(&repo("json", &[("src/main.sowa", &src), ("impl/main.sowa", &body)]), &["run"], b"");
+    let out = sowa(&repo("json", &[("src/main.sowa", &src), ("impl/main.sw", &body)]), &["run"], b"");
     assert_eq!(out.code, Some(0), "{}", out.stderr);
     assert!(out.text().contains("Closed") && !out.text().contains("orders"), "{}", out.text());
 }
@@ -118,16 +118,16 @@ fn tekst_i_json_bez_katalogu() {
 fn zle_nazwy() {
     let main = |from: &str, to: &str| MAIN_IMPL.replace(from, to);
     for (name, body, want) in [
-        ("bez-katalogu", main("orders.count", "count"), "impl/main.sowa:2: nieznana funkcja count; jest orders.count i stock.count"),
+        ("bez-katalogu", main("orders.count", "count"), "impl/main.sw:2: nieznana funkcja count; jest orders.count i stock.count"),
         ("nieznana", main("orders.count", "orders.sum"), "w src/orders nie ma funkcji sum (są: close, count"),
-        ("prywatna", main("orders.count", "orders.helper"), "orders.helper jest prywatna w impl/orders/all.sowa"),
+        ("prywatna", main("orders.count", "orders.helper"), "orders.helper jest prywatna w impl/orders/all.sw"),
         ("zmienna", main("  return to_string", "  orders = n\n  return to_string"), "orders to nazwa katalogu w src/"),
         ("bez-nawiasow", main("orders.count(n)", "orders.count"), "orders.count to funkcja: wywołaj ją"),
     ] {
-        fails(name, &[("impl/main.sowa", &body)], want);
+        fails(name, &[("impl/main.sw", &body)], want);
     }
     let body = STOCK_IMPL.replace("orders.Closed =>", "Closed =>");
-    fails("wariant", &[("impl/stock/all.sowa", &body)], "nieznany wariant albo typ Closed; jest orders.Closed");
+    fails("wariant", &[("impl/stock/all.sw", &body)], "nieznany wariant albo typ Closed; jest orders.Closed");
     let src = STOCK_SRC.replace("Open | Empty", "Open | Empty | orders.Closed");
     fails("cudzy-wariant", &[("src/stock/all.sowa", &src)], "do własnego typu wpisz cały typ orders.Status");
     fails("opis", &[("docs/README.md", "# app\n\n{orders.sum}\n")], "orders.sum");
@@ -138,9 +138,9 @@ fn zle_nazwy() {
 fn katalog_nie_zaslania_nazw_ze_src() {
     let (src, body) = (format!("{}\nfn both(n: Int) -> Int\n", ORDERS_SRC), format!("{}\nfn both(n: Int) -> Int\n  return n\n", ORDERS_IMPL));
     let want = "both jest już wprost w src/, więc w katalogu orders musi nazywać się inaczej";
-    fails("zaslania", &[("src/orders/all.sowa", &src), ("impl/orders/all.sowa", &body)], want);
+    fails("zaslania", &[("src/orders/all.sowa", &src), ("impl/orders/all.sw", &body)], want);
     // Funkcji pomocniczej z impl/ poza jej plikiem nie widać, więc nazwa może się powtórzyć.
-    passes("pomocnicza", &[("impl/main.sowa", &format!("{}\nfn helper(n: Int) -> Int\n  return n\n", MAIN_IMPL.replace("return to_string(orders", "return to_string(helper(0) + orders")))]);
+    passes("pomocnicza", &[("impl/main.sw", &format!("{}\nfn helper(n: Int) -> Int\n  return n\n", MAIN_IMPL.replace("return to_string(orders", "return to_string(helper(0) + orders")))]);
 }
 
 #[test]
@@ -161,15 +161,15 @@ fn biblioteka_o_nazwie_katalogu() {
         let mut all = vec![
             ("lib/sowa.toml", "[project]\nname = \"orders\"\n"),
             ("lib/src/orders.sowa", "type Status = Open | Lost\n\nfn count(n: Int(α >= 0)) -> Int\n  example count(1) == 101\n\nfn first() -> Status\n  example first() == Open\n"),
-            ("lib/impl/orders.sowa", "fn count(n: Int(α >= 0)) -> Int\n  return helper(n) + 100\n\nfn first() -> Status\n  return Open\n\nfn helper(n: Int) -> Int\n  return n\n"),
+            ("lib/impl/orders.sw", "fn count(n: Int(α >= 0)) -> Int\n  return helper(n) + 100\n\nfn first() -> Status\n  return Open\n\nfn helper(n: Int) -> Int\n  return n\n"),
             ("app/sowa.toml", &toml),
-            ("app/impl/main.sowa", &body),
+            ("app/impl/main.sw", &body),
         ];
-        all.extend([("app/src/main.sowa", MAIN_SRC), ("app/src/orders/all.sowa", ORDERS_SRC), ("app/impl/orders/all.sowa", ORDERS_IMPL)]);
-        all.extend([("app/src/stock/all.sowa", STOCK_SRC), ("app/impl/stock/all.sowa", STOCK_IMPL)]);
+        all.extend([("app/src/main.sowa", MAIN_SRC), ("app/src/orders/all.sowa", ORDERS_SRC), ("app/impl/orders/all.sw", ORDERS_IMPL)]);
+        all.extend([("app/src/stock/all.sowa", STOCK_SRC), ("app/impl/stock/all.sw", STOCK_IMPL)]);
         // Druga biblioteka o tej samej nazwie.
         all.extend([("other/sowa.toml", "[project]\nname = \"orders\"\n"), ("other/src/orders.sowa", "fn count(n: Int) -> Int\n  example count(1) == 1001\n")]);
-        all.push(("other/impl/orders.sowa", "fn count(n: Int) -> Int\n  return n + 1000\n"));
+        all.push(("other/impl/orders.sw", "fn count(n: Int) -> Int\n  return n + 1000\n"));
         files(&format!("katalogi-nazwa-{}", name), &all).join("app")
     };
     let renamed = "orders_lib = { path = \"../lib\", name = \"orders\" }";
@@ -211,12 +211,12 @@ fn katalogi_w_bibliotece() {
             &[
                 ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
                 ("lib/src/lib.sowa", "type Shape = Dot | Line(n: Int)\n\nfn double(n: Int) -> Int\n  example double(2) == 4\n"),
-                ("lib/impl/lib.sowa", "fn double(n: Int) -> Int\n  match parts.of(n)\n    parts.Whole w => return w.n * 2\n"),
+                ("lib/impl/lib.sw", "fn double(n: Int) -> Int\n  match parts.of(n)\n    parts.Whole w => return w.n * 2\n"),
                 ("lib/src/parts/all.sowa", "type Part = Whole(n: Int)\n\nfn of(n: Int) -> Part\n  example of(1) == Whole(n: 1)\n"),
-                ("lib/impl/parts/all.sowa", "fn of(n: Int) -> Part\n  return Whole(n: n)\n"),
+                ("lib/impl/parts/all.sw", "fn of(n: Int) -> Part\n  return Whole(n: n)\n"),
                 ("app/sowa.toml", "[project]\nname = \"app\"\n\n[libraries]\nlib = { path = \"../lib\" }\n"),
                 ("app/src/main.sowa", "fn main(terminal: Terminal)\n"),
-                ("app/impl/main.sowa", body),
+                ("app/impl/main.sw", body),
             ],
         )
     };

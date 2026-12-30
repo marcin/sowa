@@ -597,7 +597,7 @@ name = "hello"
 
 Inny katalog podaje się w `[project]`, np. `src = "spec"`.
 
-Plik w `src/` to specyfikacja modułu, bez ciał funkcji. Plik w `impl/` powtarza linię `fn`, a pod nią ma kod:
+Plik w `src/` to specyfikacja modułu, bez ciał funkcji, i ma rozszerzenie `.sowa`. Plik w `impl/` ma tę samą nazwę i rozszerzenie `.sw`. Powtarza linię `fn`, a pod nią ma kod:
 
 ```
 // src/types.sowa
@@ -607,7 +607,7 @@ fn read_nip(input: String) -> Nip | InvalidNip
   example read_nip("123-456-32-18") == "1234563218"
   example read_nip("123") == InvalidNip
 
-// impl/types.sowa
+// impl/types.sw
 fn read_nip(input: String) -> Nip | InvalidNip
   digits = remove(remove(input, "-"), " ")
   return digits as Nip or return InvalidNip
@@ -616,10 +616,11 @@ fn read_nip(input: String) -> Nip | InvalidNip
 - Sygnatura w `impl/` musi być identyczna jak w `src/`, razem z uprawnieniami. Zmiana sygnatury wymaga więc zmiany w `src/`, a ta zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko `src/`. Funkcja pomocnicza dostaje uprawnienie tylko od funkcji z `src/`, która je ma.
 - `example`, `property` i `proof` w `src/` to specyfikacja, a w `impl/` własne testy agenta. Gdy testów jest dużo, trafiają do [`tests/`](#testy-w-tests).
+- Plik `.sw` w `src/` albo `tests/` i plik `.sowa` w `impl/` to błąd kompilacji.
 - Wywołania bibliotek spoza Sowy mogą stać tylko w `src/`.
 - `impl/` nie ma właściciela w CODEOWNERS i jest zwinięty w PR (`impl/** linguist-generated=true` w `.gitattributes`). `sowa check` sprawdza, czy CODEOWNERS obejmuje `src/`, `docs/`, `sowa.toml` i `docs.lock`.
 
-Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.sowa -linguist-generated`). `sowa.toml` nic o tym nie wie.
+Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.sw -linguist-generated`). `sowa.toml` nic o tym nie wie.
 
 ### Testy w `tests/`
 
@@ -690,7 +691,7 @@ Większy program dzieli się na katalogi, np. `src/catalog/`, `src/stock/` i `sr
 // src/main.sowa
 fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
 
-// impl/main.sowa
+// impl/main.sw
 fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
   product = try catalog.find(code)
   left = try stock.left_after(code, quantity)

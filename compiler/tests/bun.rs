@@ -6,7 +6,7 @@ use wspolne::*;
 const TOML: &str = "[project]\nname = \"bun\"\nsrc = \"src\"\nimpl = \"impl\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
 
 fn check(name: &str, src: &str, imp: &str) -> (Out, Out) {
-    let dir = files(name, &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sowa", imp)]);
+    let dir = files(name, &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sw", imp)]);
     let r = (sowa(&dir, &["check"], b""), sowa(&dir, &["check", "--bun"], b""));
     std::fs::remove_dir_all(dir).unwrap();
     r
@@ -23,12 +23,12 @@ fn nowe_funkcje_z_bun_to_blad_kompilacji() {
     assert_eq!(bun.code, Some(1), "{}", bun.stderr);
     assert!(bun.stderr.starts_with("uwaga: --bun jest przestarzałe (Deprecated)"), "{}", bun.stderr);
     for (at, name) in [
-        ("impl/main.sowa:1", "Float"),
-        ("impl/main.sowa:2", "Float"),
-        ("impl/main.sowa:5", "put"),
-        ("impl/main.sowa:5", "empty_map"),
-        ("impl/main.sowa:5", "bit_and"),
-        ("impl/main.sowa:6", "metody lines"),
+        ("impl/main.sw:1", "Float"),
+        ("impl/main.sw:2", "Float"),
+        ("impl/main.sw:5", "put"),
+        ("impl/main.sw:5", "empty_map"),
+        ("impl/main.sw:5", "bit_and"),
+        ("impl/main.sw:6", "metody lines"),
     ] {
         let want = format!("błąd: {}: backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun\n", at, name);
         assert!(bun.stderr.contains(&want), "brak {:?} w:\n{}", want, bun.stderr);

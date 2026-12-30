@@ -6,4 +6,4 @@ sowa.toml                    @marcin
 docs.lock                    @marcin
 src/                         @marcin
 docs/                        @marcin
-impl/open_meteo_fake.sowa    @marcin
+impl/open_meteo_fake.sw      @marcin
