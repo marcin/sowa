@@ -569,6 +569,7 @@ impl<'a> Low<'a> {
                 let v = self.owned(Kt::Str, At::M(m));
                 return self.after(v, vs);
             }
+            ("replace_at", [Kt::Bytes, Kt::Int, Kt::Int] | [Kt::List(_), Kt::Int, _]) => return self.replace_at(vs),
             ("distinct", [Kt::List(t)]) => {
                 let el = self.el(t);
                 let l = self.opnd(&vs[0]);
@@ -598,6 +599,7 @@ impl<'a> Low<'a> {
             "segments" | "split" | "chars" => str_list,
             "bytes" | "to_bytes" => Kt::Bytes,
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),
+            "replace_at" if ts[0] != Kt::Never => ts[0].clone(),
             _ => Kt::Dyn,
         };
         let f = format!("b_{}_", name);
@@ -713,6 +715,51 @@ impl<'a> Low<'a> {
         let v = self.own_val(v);
         self.done(l);
         v
+    }
+    // replace_at(l, i, v). Lista z jednym właścicielem zmienia się w miejscu.
+    fn replace_at(&mut self, vs: Vec<Val>) -> Val {
+        let [l, i, v] = <[Val; 3]>::try_from(vs).unwrap();
+        let bytes = l.t == Kt::Bytes;
+        let t = if bytes { Kt::Bytes } else { join(&l.t, &Kt::list(v.t.clone())) };
+        // Bajt leży w pamięci tak jak Bool.
+        let el = if bytes { Kt::Bool } else { t.elem() };
+        let (l, v) = if bytes { (l, v) } else { (self.coerce(l, &t), self.coerce(v, &el)) };
+        let (l, v) = (self.own_val(l), self.sure(v));
+        let (from, i) = (self.int_reg(&l), self.int_reg(&i));
+        let r = self.b.int();
+        self.b.ins(Ins::Mov(r, from));
+        let n = self.len(from);
+        let (one, slow, end) = (self.b.label(), self.b.label(), self.b.label());
+        if bytes && (v.lo < 0 || v.hi > 255) {
+            let (x, inside) = (self.int_reg(&v), self.b.label());
+            self.b.br(Cc::Ls, x, Opnd::I(255), inside, slow);
+            self.b.start(inside);
+        }
+        self.b.br(Cc::Lo, i, Opnd::R(n), one, slow);
+        self.b.start(one);
+        self.if_only(from, end, slow);
+        self.b.start(slow);
+        let x = if bytes {
+            let x = self.opnd(&v);
+            self.try_("bytes_set", vec![Opnd::R(from), Opnd::R(i), x])
+        } else {
+            let n = self.el(&el);
+            self.try_("l_set", vec![Opnd::R(from), Opnd::R(i), Opnd::I(n as i64)])
+        };
+        self.b.ins(Ins::Mov(r, x));
+        self.b.jmp(end);
+        self.b.start(end);
+        // Dalej nic nie może się nie udać, więc między własnością a zapisem nie ma błędów.
+        self.own(l);
+        let at = self.own(v);
+        let Base::Reg(p) = self.items(r).base else { unreachable!() };
+        let to = self.elem_at(p, i, &el);
+        if !el.scalar() {
+            let rep = self.rep(&el);
+            self.b.ins(Ins::DropM(to, rep));
+        }
+        self.store(at, &el, to);
+        self.owned(t, At::I(Opnd::R(r)))
     }
     fn bits(&mut self, name: &str, a: Val, b: Val) -> Val {
         let op = ["bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"].iter().position(|x| *x == name).unwrap();

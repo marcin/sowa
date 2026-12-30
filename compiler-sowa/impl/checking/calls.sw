@@ -86,6 +86,8 @@ fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
     out = check_numbers(out, name, at(args, 0).value, e.line)
   if name == "group_by"
     return check_group_key(out, args, e.line)
+  if name == "replace_at"
+    return check_replaced(out, e, args)
   if at(wants, 0) != ["Map"] || len(args) < 2
     return out
   return check_entry(out, e, name, args)
@@ -122,6 +124,7 @@ fn builtin_kinds(name: String) -> List<List<String>>
     "to_hex" => return [["Bytes"]]
     "len" => return [["String", "List", "Map", "Bytes"]]
     "at" => return [["List", "Bytes"], ["Int"]]
+    "replace_at" => return [["List", "Bytes"], ["Int"]]
     _ => return []
 
 fn check_kinds(s: State, name: String, args: List<Arg>, wants: List<List<String>>, line: Int) -> State
@@ -174,13 +177,35 @@ fn check_entry(s: State, e: Expr, name: String, args: List<Arg>) -> State
   // Typ słownika z empty_map() rośnie z wpisami, więc błędem jest tylko to, czego nie łączy żadna unia
   // z sygnatury: klucz innego typu prostego albo kwota obok Float.
   guessed = is_guessed(map as TypeExpr or known.key)
-  var out = s
-  if len(args) == 3
-    out = mix_value(out, e, name, known.value, args, guessed)
-  out = check_part(out, name + ": klucz", known.key, at(args, 1).value, guessed, e.line)
+  out = check_key(s, name, known.key, at(args, 1).value, guessed, e.line)
   if len(args) < 3
     return out
-  return check_part(out, name + ": wartość", known.value, at(args, 2).value, guessed, e.line)
+  return check_value(out, e, "put: wartość słownika", known.value, args, guessed)
+
+// Nowy element musi pasować do typu listy, a w bajtach być liczbą.
+fn check_replaced(s: State, e: Expr, args: List<Arg>) -> State
+  items = type_of(s, at(args, 0).value) as TypeExpr or return s
+  if base(s.env, items) == "Bytes"
+    return check_item(s, e, "replace_at: bajt", names.named("Int"), args)
+  item = elem(s.env, items) as TypeExpr or return s
+  if is_guessed(items)
+    return check_value(s, e, "replace_at: element listy", item, args, true)
+  return check_item(s, e, "replace_at: element listy", item, args)
+
+fn check_item(s: State, e: Expr, what: String, want: TypeExpr, args: List<Arg>) -> State
+  problem = unhandled(s, at(args, 2).value, want, "replace_at")
+  if problem != ""
+    return err(s, e.line, problem)
+  return check_value(s, e, what, want, args, false)
+
+// Wartość, która trafia do słownika albo listy na miejsce typu want. guessed: typ jest zgadnięty z wartości
+// i rośnie razem z nimi.
+fn check_value(s: State, e: Expr, what: String, want: TypeExpr, args: List<Arg>, guessed: Bool) -> State
+  out = mix_value(s, e, what, want, args, guessed)
+  found = misfit(out, want, at(args, 2).value)
+  if found.have == "" || (guessed && found.hint == "")
+    return out
+  return err(out, e.line, what + " ma typ " + names.type_text(want) + ", a dostaje " + found.have + found.hint)
 
 fn check_new_key(s: State, name: String, key: Expr, line: Int) -> State
   shape = type_of(s, key) as TypeExpr or return s
@@ -189,12 +214,12 @@ fn check_new_key(s: State, name: String, key: Expr, line: Int) -> State
     return s
   return err(s, line, name + ": " + bad + " nie może być kluczem słownika")
 
-fn mix_value(s: State, e: Expr, name: String, want: TypeExpr, args: List<Arg>, guessed: Bool) -> State
+fn mix_value(s: State, e: Expr, what: String, want: TypeExpr, args: List<Arg>, guessed: Bool) -> State
   if s.literals.active
     return s
   value = at(args, 2).value
   have = type_of(s, value) as TypeExpr or return s
-  start = name + ": wartość słownika ma typ " + shown(s.env, want) + ", a dostaje " + shown(s.env, have)
+  start = what + " ma typ " + shown(s.env, want) + ", a dostaje " + shown(s.env, have)
   if blend(s.env, want, have)
     return s with mixes: s.mixes + [Mix(id: e.id, diag: diag(s.path, e.line, start + to_real(s, want, value)))]
   if guessed && blend(s.env, have, want)
@@ -202,13 +227,13 @@ fn mix_value(s: State, e: Expr, name: String, want: TypeExpr, args: List<Arg>, g
     return s with mixes: s.mixes + [Mix(id: e.id, diag: diag(s.path, e.line, start + hint))]
   return s
 
-fn check_part(s: State, what: String, want: TypeExpr, value: Expr, guessed: Bool, line: Int) -> State
+fn check_key(s: State, name: String, want: TypeExpr, value: Expr, guessed: Bool, line: Int) -> State
   found = misfit(s, want, value)
   if found.have == ""
     return s
-  if guessed && found.hint == "" && (what == "put: wartość" || is_open(s.env, want) || is_open_value(s, value))
+  if guessed && found.hint == "" && (is_open(s.env, want) || is_open_value(s, value))
     return s
-  return err(s, line, what + " słownika ma typ " + names.type_text(want) + ", a dostaje " + found.have + found.hint)
+  return err(s, line, name + ": klucz słownika ma typ " + names.type_text(want) + ", a dostaje " + found.have + found.hint)
 
 fn is_open_value(s: State, value: Expr) -> Bool
   shape = type_of(s, value) as TypeExpr or return false

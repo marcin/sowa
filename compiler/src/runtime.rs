@@ -4954,6 +4954,17 @@ pub fn b_at(xs: V, i: V) -> R {
         _ => terr(format!("at: indeks {} poza listą o długości {}", i, xs.len())),
     }
 }
+// Lista, której nikt inny nie trzyma, zmienia się w miejscu.
+pub fn b_replace_at(xs: V, i: V, x: V) -> R {
+    match (xs, i) {
+        (V::Bytes(b), V::Int(i)) => match x {
+            V::Int(x) => Ok(V::Bytes(bset(b, i, x)?)),
+            x => terr(format!("replace_at: {} nie jest liczbą od 0 do 255", show(&x))),
+        },
+        (V::List(xs), V::Int(i)) => Ok(V::List(lset(xs, i, x)?)),
+        (xs, i) => terr(format!("replace_at działa na liście i indeksie, a dostał {} i {}", show(&xs), show(&i))),
+    }
+}
 pub fn b_join(xs: V, sep: V) -> R {
     let V::List(xs) = &xs else { return terr(format!("join działa na liście, a dostał {}", show(&xs))) };
     let sep = st(&sep, "join")?;
@@ -9847,6 +9858,37 @@ pub fn at_<T: Clone>(xs: &Rc<Vec<T>>, i: i64) -> Result<T, Ctl> {
         Some(x) if i >= 0 => Ok(x.clone()),
         _ => Err(at_err(i, xs.len())),
     }
+}
+#[cold]
+#[inline(never)]
+fn set_err(what: &str, i: i64, n: usize) -> Ctl {
+    Ctl::Type(format!("replace_at: indeks {} poza {} o długości {}", i, what, n))
+}
+#[inline]
+pub fn lset<T: Clone>(mut a: Rc<Vec<T>>, i: i64, x: T) -> Result<Rc<Vec<T>>, Ctl> {
+    if i as u64 >= a.len() as u64 {
+        return Err(set_err("listą", i, a.len()));
+    }
+    Rc::make_mut(&mut a)[i as usize] = x;
+    Ok(a)
+}
+#[inline]
+pub fn sset(a: Strs, i: i64, x: Str) -> Result<Strs, Ctl> {
+    Ok(Strs::L(lset(a.list(), i, x)?))
+}
+#[inline]
+pub fn bset(mut a: Rc<Vec<u8>>, i: i64, x: i64) -> Result<Rc<Vec<u8>>, Ctl> {
+    if i as u64 >= a.len() as u64 {
+        return Err(set_err("bajtami", i, a.len()));
+    }
+    let Ok(x) = u8::try_from(x) else { return Err(set_byte(x)) };
+    Rc::make_mut(&mut a)[i as usize] = x;
+    Ok(a)
+}
+#[cold]
+#[inline(never)]
+fn set_byte(x: i64) -> Ctl {
+    Ctl::Type(format!("replace_at: {} nie jest liczbą od 0 do 255", x))
 }
 pub fn char_(n: i64) -> Result<Str, Ctl> {
     match u32::try_from(n).ok().and_then(char::from_u32) {

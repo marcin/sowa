@@ -64,6 +64,7 @@ fn builtin_fn(name: String) -> BuiltinFn | NoKey
     "lower" => return BuiltinFn(arity: 1, lambda: false)
     "upper" => return BuiltinFn(arity: 1, lambda: false)
     "at" => return BuiltinFn(arity: 2, lambda: false)
+    "replace_at" => return BuiltinFn(arity: 3, lambda: false)
     "join" => return BuiltinFn(arity: 2, lambda: false)
     "chars" => return BuiltinFn(arity: 1, lambda: false)
     "char" => return BuiltinFn(arity: 1, lambda: false)

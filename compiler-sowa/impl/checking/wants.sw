@@ -101,10 +101,13 @@ fn want_call(s: State, c: Call, shape: TypeExpr, shapes: List<TypeExpr>) -> Stat
     return want(s, at(c.args, 0).value, shape)
   if (count == 1 && c.name == "sum") || (count == 2 && c.name == "at")
     return want(s, at(c.args, 0).value, list_of(shape))
-  if count != 3 || c.name != "put"
+  if count != 3 || not contains(["put", "replace_at"], c.name)
     return s
+  var values = args_at(shapes, "Map", 1)
+  if c.name == "replace_at"
+    values = args_at(shapes, "List", 0)
   var out = want(s, at(c.args, 0).value, shape)
-  for x in args_at(shapes, "Map", 1)
+  for x in values
     out = want(out, at(c.args, 2).value, x)
   return out
 
@@ -175,9 +178,9 @@ fn want_args(s: State, name: String, args: List<Arg>) -> State
   if name == "put" && len(args) == 3
     found = entry_in(out.env, type_of(out, at(args, 0).value)) as Entry or return out
     return want(out, at(args, 2).value, found.value)
-  if name == "contains" && len(args) == 2
+  if (name == "contains" && len(args) == 2) || (name == "replace_at" && len(args) == 3)
     item = elem_in(out.env, type_of(out, at(args, 0).value)) as TypeExpr or return out
-    return want(out, at(args, 1).value, item)
+    return want(out, at(args, len(args) - 1).value, item)
   return out
 
 fn want_params(s: State, params: List<Param>, args: List<Arg>) -> State
