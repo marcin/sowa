@@ -13,12 +13,12 @@ fn note(s: Low, key: Int, k: Kind) -> MadeKind
 
 // lower.rs:1224
 fn find(s: Low, name: String) -> Int
-  var i = s.scopes.count - 1
-  while i >= 0
-    if get(s.scopes.names_at, i) == name
-      return i
-    i = i - 1
-  return -1
+  return last_named(s.scopes.last, name)
+
+fn last_named(last: Map<String, Int>, name: String) -> Int
+  match get(last, name)
+    Int i => return i
+    NoKey => return -1
 
 // lower.rs:1233
 fn declare(c: Ctx, s: Low, name: String, key: Int, v: Val) -> Low
@@ -70,7 +70,8 @@ fn scopes_of(vars: List<Var>) -> Scopes
 
 fn push_var(u: Scopes, v: Var) -> Scopes
   n = u.count
-  return u with names_at: put(u.names_at, n, v.name), vars: put(u.vars, n, v), empty: put(u.empty, n, false), count: n + 1
+  before = last_named(u.last, v.name)
+  return u with names_at: put(u.names_at, n, v.name), last: put(u.last, v.name, n), hidden: put(u.hidden, n, before), vars: put(u.vars, n, v), empty: put(u.empty, n, false), count: n + 1
 
 fn set_var(u: Scopes, i: Int, v: Var, is_empty: Bool) -> Scopes
   return u with vars: put(u.vars, i, v), empty: put(u.empty, i, is_empty)
@@ -194,7 +195,16 @@ fn pop_scope(u: Scopes, from: Int) -> Scopes
   while i < n
     starts = starts + [at(u.starts, i)]
     i = i + 1
-  return u with starts: starts, count: from
+  var out = u with starts: starts
+  while out.count > from
+    out = pop_var(out)
+  return out
+
+fn pop_var(u: Scopes) -> Scopes
+  i = u.count - 1
+  name = get(u.names_at, i) as String or ""
+  before = get(u.hidden, i) as Int or -1
+  return u with last: put(u.last, name, before), count: i
 
 // lower.rs:1334
 fn empties(s: Low) -> List<Bool>

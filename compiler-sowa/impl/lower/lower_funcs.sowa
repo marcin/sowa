@@ -89,9 +89,7 @@ fn ask_holds(a: Ask, lent: List<List<Bool>>) -> Bool
 
 // lower.rs:1777
 fn program(env: names.Env, helpers: List<String>) -> Setup
-  // Na początku danych leży położenie nagłówka.
-  low = new_low(empty_map())
-  var s = low with data: (low.data with b: bytes([0, 0, 0, 0]))
+  var s = new_low(empty_map())
   var c = Ctx(env: env, sig_ids: empty_map(), sigs: [], helps: help_ids(helpers))
   for f in env.fn_list
     match f.body

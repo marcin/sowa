@@ -56,9 +56,12 @@ type Var
 type Scopes
   desc
     Widoczne zmienne pod numerami 0..count−1; wyższe numery to śmieci. starts: numer pierwszej zmiennej
-    każdego zakresu.
+    każdego zakresu. last: numer ostatniej zmiennej o tej nazwie albo −1. hidden: numer tej, którą
+    zmienna o tym numerze zasłania, albo −1.
 
   names_at: Map<Int, String>
+  last: Map<String, Int>
+  hidden: Map<Int, Int>
   vars: Map<Int, Var>
   empty: Map<Int, Bool>
   count: Int
@@ -163,6 +166,7 @@ type GenMark
 type Data
   desc
     Dane programu: opisy typów, stałe i teksty. fns: miejsca, w które trzeba wpisać położenie funkcji.
+    b nie ma pierwszych czterech bajtów: to położenie nagłówka, znane dopiero na końcu.
 
   b: Bytes
   texts: Map<String, Int>

@@ -1,6 +1,10 @@
 fn new_data() -> Data
   return Data(b: bytes([]), texts: empty_map(), blobs: empty_map(), descs: empty_map(), fns: [])
 
+// Położenie następnego bajtu.
+fn data_end(d: Data) -> Int
+  return len(d.b) + 4
+
 fn new_desc() -> Desc
   return Desc(w: [], fns: [])
 
@@ -61,11 +65,11 @@ fn desc_bytes(s: Low, d: Desc, b: Bytes) -> MadeDesc
       match get(s.data.blobs, key)
         Int offset => return MadeDesc(state: s, value: add_words(d, [offset, len(b)]))
         NoKey =>
-          offset = len(s.data.b)
+          offset = data_end(s.data)
           return MadeDesc(state: (s with data: data_blob(s.data, key, b)), value: add_words(d, [offset, len(b)]))
 
 fn data_blob(d: Data, key: String, b: Bytes) -> Data
-  n = len(d.b)
+  n = data_end(d)
   return d with b: d.b + b, blobs: put(d.blobs, key, n)
 
 // data.rs:40
@@ -87,44 +91,52 @@ fn text_offset(s: Low, text: String) -> MadeInt
   match get(s.data.texts, text)
     Int offset => return MadeInt(state: s, value: offset)
     NoKey =>
-      offset = len(s.data.b)
+      offset = data_end(s.data)
       return MadeInt(state: (s with data: data_text(s.data, text)), value: offset)
 
 fn data_text(d: Data, text: String) -> Data
-  n = len(d.b)
+  n = data_end(d)
   return d with b: d.b + to_bytes(text), texts: put(d.texts, text, n)
 
 // data.rs:64
 fn put_desc(s: Low, d: Desc) -> MadeInt
   if d.fns != []
     g = s with data: data_words(s.data, d)
-    return MadeInt(state: g, value: len(g.data.b) - 4 * len(d.w))
+    return MadeInt(state: g, value: data_end(g.data) - 4 * len(d.w))
   key = join(map_words(d.w), " ")
   match get(s.data.descs, key)
     Int offset => return MadeInt(state: s, value: offset)
     NoKey =>
       g = s with data: data_desc(s.data, d, key)
-      return MadeInt(state: g, value: len(g.data.b) - 4 * len(d.w))
+      return MadeInt(state: g, value: data_end(g.data) - 4 * len(d.w))
 
 fn map_words(w: List<Int>) -> List<String>
   return w.map(x => to_string(x))
 
 fn data_desc(d: Data, words: Desc, key: String) -> Data
   whole = data_words(d, words)
-  n = len(whole.b) - 4 * len(words.w)
+  n = data_end(whole) - 4 * len(words.w)
   return whole with descs: put(whole.descs, key, n)
 
 fn data_words(d: Data, words: Desc) -> Data
-  var b = d.b
-  while len(b) % 4 != 0
-    b = b + bytes([0])
-  base = len(b)
-  for x in words.w
-    b = b + le_word(x)
-  var fns = d.fns
-  for f in words.fns
-    fns = fns + [FnPlace(offset: base + f.offset * 4, id: f.id)]
-  return d with b: b, fns: fns
+  gap = 3 - (len(d.b) + 3) % 4
+  base = data_end(d) + gap
+  return d with b: words_after(d.b, words.w), fns: places_after(d.fns, base, words.fns)
+
+// Słowa leżą od miejsca podzielnego przez 4.
+fn words_after(b: Bytes, words: List<Int>) -> Bytes
+  var out = b
+  while len(out) % 4 != 0
+    out = out + bytes([0])
+  for x in words
+    out = out + le_word(x)
+  return out
+
+fn places_after(places: List<FnPlace>, base: Int, more: List<FnPlace>) -> List<FnPlace>
+  var out = places
+  for f in more
+    out = out + [FnPlace(offset: base + f.offset * 4, id: f.id)]
+  return out
 
 fn le_word(x: Int) -> Bytes
   return bytes([x % 256, x / 256 % 256, x / 65536 % 256, x / 16777216])

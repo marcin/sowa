@@ -20,7 +20,8 @@ fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes
   at_ = put_desc(h.state, words)
   start_at = at_.value
   g = at_.state
-  data = with_start(g.data.b, start_at)
+  // Położenie nagłówka zajmuje pierwsze cztery bajty danych.
+  data = le_word(start_at) + g.data.b
   return Lowered(program: Program(funcs: all_funcs(g), data: data, ones: len(g.ones), places: g.data.fns), helps: c.helps)
 
 fn run_jobs(c: Ctx, s: Low) -> Low
@@ -40,15 +41,6 @@ fn all_funcs(s: Low) -> List<MaybeFunc>
       Int i => out = out + [at(s.func_list, i)]
       NoKey => out = out + [NoFunc]
     id = id + 1
-  return out
-
-// Położenie nagłówka zajmuje pierwsze cztery bajty danych.
-fn with_start(b: Bytes, offset: Int) -> Bytes
-  var out = le_word(offset)
-  var i = 4
-  while i < len(b)
-    out = out + bytes([at(b, i)])
-    i = i + 1
   return out
 
 // Nagłówek danych: typy wartości, typy sprawdzane w runtime, typy programu, main i zasoby.
