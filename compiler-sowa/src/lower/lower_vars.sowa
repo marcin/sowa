@@ -1,0 +1,89 @@
+desc Zmienne, zakresy i miejsca, w których schodzi się kilka dróg (domknięcia ways i aside z Rusta).
+
+fn note(s: Low, key: Int, k: Kind) -> MadeKind
+  desc Zapisuje rodzaj pod kluczem i oddaje wspólny z tym, co już tam było. Zmiana oznacza kolejne przejście.
+
+fn find(s: Low, name: String) -> Int
+  desc Numer zmiennej o tej nazwie, najbliższej. −1: nie ma jej.
+
+fn declare(c: Ctx, s: Low, name: String, key: Int, v: Val) -> Low
+  desc Nowa zmienna z wartością v.
+
+fn fresh(s: Low, k: Kind) -> MadeAt
+  desc Miejsce na zmienną albo wspólny wynik.
+
+fn add_var(c: Ctx, s: Low, name: String, key: Int, k: Kind, a: At) -> Low
+  desc Zmienna, której wartość już leży na miejscu.
+
+fn add_range(c: Ctx, s: Low, name: String, key: Int, k: Kind, a: At, ranged: Bool, lo: Int, hi: Int) -> Low
+  desc Jak add_var, dla liczby ze znanym zakresem, gdy ranged.
+
+fn borrow_var(s: Low, name: String, key: Int, k: Kind, a: At) -> Low
+  desc Zmienna, która tylko czyta wartość trzymaną przez kogo innego.
+
+fn scopes_of(vars: List<Var>) -> Scopes
+  desc Jeden zakres z tymi zmiennymi.
+
+fn var_at(s: Low, i: Int) -> Var
+  desc Zmienna o numerze z find.
+
+fn is_empty(s: Low, i: Int) -> Bool
+  desc Czy ze zmiennej zabrano wartość.
+
+fn put_at(s: Low, from: At, k: Kind, to: At) -> Low
+  desc Przepisuje wartość w miejsce z fresh, bez zmiany licznika.
+
+fn assign(c: Ctx, s: Low, i: Int, v: Val) -> Low
+  desc Nowa wartość zmiennej o numerze i.
+
+fn read_var(s: Low, i: Int) -> Val
+  desc Wartość zmiennej; dalej trzyma ją zmienna.
+
+fn take_var(c: Ctx, s: Low, i: Int) -> MadeVal
+  desc Zabiera wartość ze zmiennej, a w niej zostawia zera.
+
+fn open_scope(s: Low) -> Low
+  desc Nowy zakres zmiennych.
+
+fn close_scope(s: Low) -> Low
+  desc Zwalnia zmienne ostatniego zakresu, od ostatniej.
+
+fn forget_scope(s: Low) -> Low
+  desc Kończy zakres zmiennych z borrow_var, bez zwalniania.
+
+fn empties(s: Low) -> List<Bool>
+  desc Które zmienne są w tym miejscu puste.
+
+fn set_empties(s: Low, e: List<Bool>) -> Low
+  desc Przywraca zapamiętane `empties`.
+
+fn ways_of(s: Low, end: Int) -> Ways
+  desc
+    Początek kilku dróg do etykiety end. Każda droga to `way_begin`, jej kod, `way_done` i `way_end`, a po
+    wszystkich `ways_end` i `start(end)`. Zmienna jest na końcu pusta, gdy opróżniła ją każda droga.
+
+fn way_begin(s: Low, w: Ways) -> Low
+  desc Początek jednej drogi.
+
+fn way_done(s: Low, w: Ways) -> Ways
+  desc Zapamiętuje, które zmienne opróżniła droga. Zaraz potem `way_end`.
+
+fn way_end(s: Low, w: Ways) -> Low
+  desc Skok na wspólny koniec.
+
+fn ways_end(s: Low, w: Ways) -> Low
+  desc Po ostatniej drodze. Wspólny koniec zaczyna ten, kto woła.
+
+fn aside_of(s: Low) -> Aside
+  desc
+    Początek drogi, która kończy się wyjściem z funkcji albo błędem: reszta kodu jej nie widzi. Po jej kodzie
+    `aside_end`.
+
+fn aside_end(s: Low, a: Aside) -> Low
+  desc Przywraca stan sprzed drogi.
+
+fn empty_toks(s: Low) -> List<Int>
+  desc Numery wartości ze zmiennych, z których je zabrano: nie ma czego zwalniać.
+
+fn before_loop(s: Low, body: List<Stmt>) -> Low
+  desc Zmienne przypisywane w pętli mogą mieć wartość na początku następnego obrotu.

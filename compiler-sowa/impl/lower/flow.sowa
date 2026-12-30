@@ -1,0 +1,220 @@
+// flow.rs:13
+fn stmts(c: Ctx, s: Low, steps: List<Stmt>) -> Low
+  var g = s
+  for x in steps
+    temps = temp_count(g)
+    g = end_temps(stmt(c, g, x), temps)
+  return g
+
+// flow.rs:20
+fn block(c: Ctx, s: Low, steps: List<Stmt>) -> Low
+  return close_scope(stmts(c, open_scope(s), steps))
+
+// flow.rs:26
+fn stmt(c: Ctx, s: Low, x: Stmt) -> Low
+  match x
+    SetStmt a => return set_stmt(c, s, a.name, a.is_var, a.value)
+    ReturnStmt r =>
+      match r.value
+        NoExpr => return return_value(c, s, unit_val())
+        e =>
+          m = ex(c, s, e)
+          v = m.value
+          return return_value(c, m.state, v)
+    ExprStmt e =>
+      m = ex(c, s, e.value)
+      v = m.value
+      return done(m.state, v)
+    IfStmt i => return if_stmt(c, s, i.cond, i.then, i.otherwise)
+    WhileStmt w =>
+      m = copy_steps(c, s, w.cond, w.body)
+      if m.value
+        return m.state
+      return while_stmt(c, m.state, w.cond, w.body)
+    ForStmt f =>
+      match lines_call(f.list)
+        NoLines => return for_list(c, s, note_key(f.list.id, 2), f.name, f.list, f.body)
+        Lines l => return for_lines(c, s, note_key(f.list.id, 2), f.name, l.call, l.tried, f.body)
+    MatchStmt m => return match_stmt(c, s, m.subjects, m.arms, m.line)
+
+fn set_stmt(c: Ctx, s: Low, name: String, is_var: Bool, value: Expr) -> Low
+  var g = s
+  if not is_var
+    m = append_to(c, g, name, value)
+    if m.value
+      return m.state
+    g = m.state
+  r = ex(c, g, value)
+  v = r.value
+  g = r.state
+  if not is_var
+    i = find(g, name)
+    if i >= 0
+      return assign(c, g, i, v)
+  key = note_key(value.id, 2)
+  if v.tok == 0 && not is_scalar(v.kind) && not v.konst && is_steady(v.at) && has_key(g.views, value.id)
+    n = note(g, key, v.kind)
+    k = n.value
+    g = n.state
+    if k == v.kind
+      return borrow_var(g, name, key, k, v.at)
+  return declare(c, g, name, key, v)
+
+fn is_steady(a: At) -> Bool
+  match a
+    AtOperand => return true
+    AtMemory m => return m.at is RegAt
+    _ => return false
+
+fn if_stmt(c: Ctx, s: Low, test: Expr, then: List<Stmt>, otherwise: MaybeBody) -> Low
+  yes = next_label(s)
+  no = yes + 1
+  end = yes + 2
+  var g = cond(c, labels(s, 3), test, yes, no)
+  var w = ways_of(g, end)
+  g = block(c, start(way_begin(g, w), yes), then)
+  w = way_done(g, w)
+  g = way_end(g, w)
+  g = start(way_begin(g, w), no)
+  match otherwise
+    Body b => g = block(c, g, b.steps)
+    NoBody => _ = no
+  w = way_done(g, w)
+  g = way_end(g, w)
+  return start(ways_end(g, w), end)
+
+fn while_stmt(c: Ctx, s: Low, test: Expr, body: List<Stmt>) -> Low
+  var g = before_loop(s, body)
+  from = empties(g)
+  top = next_label(g)
+  go = top + 1
+  end = top + 2
+  g = start(deeper(jmp(labels(g, 3), top), 1), top)
+  temps = temp_count(g)
+  g = end_temps(cond(c, g, test, go, end), temps)
+  g = block(c, start(g, go), body)
+  return start(set_empties(deeper(jmp(g, top), -1), from), end)
+
+// ast.rs:333
+fn lines_call(e: Expr) -> MaybeLines
+  match e.kind
+    TryOp t => return lines_of(t.value, true)
+    _ => return lines_of(e, false)
+
+fn lines_of(e: Expr, tried: Bool) -> MaybeLines
+  match e.kind
+    MethodCall m =>
+      if m.name == "lines"
+        return Lines(call: e, tried: tried)
+      return NoLines
+    _ => return NoLines
+
+// flow.rs:95
+fn text_var(s: Low, name: String) -> Int
+  i = find(s, name)
+  if i < 0
+    return -1
+  v = var_at(s, i)
+  if v.kind is KText && v.tok != 0 && v.at is AtMemory
+    return i
+  return -1
+
+// `x = x + a + b`, gdy to ostatni odczyt starego x: dopisujemy do tekstu w zmiennej. Fałsz: nic się nie stało.
+// flow.rs:102
+fn append_to(c: Ctx, s: Low, name: String, e: Expr) -> MadeBool
+  return MadeBool(state: bug(s, "nie ma jeszcze funkcji append_to"), value: false)
+
+// Pętla, która dopisuje kolejne teksty z listy: jedno wywołanie. Fałsz: nic się nie stało.
+// flow.rs:128 (copy_loop)
+fn copy_steps(c: Ctx, s: Low, test: Expr, body: List<Stmt>) -> MadeBool
+  return MadeBool(state: bug(s, "nie ma jeszcze funkcji copy_steps"), value: false)
+
+// flow.rs:151
+fn root(e: Expr) -> String
+  match e.kind
+    Ident n => return n.name
+    FieldOf f => return root(f.object)
+    Call x =>
+      if x.name == "at" && len(x.args) == 2
+        return root(at(x.args, 0).value)
+      return ""
+    _ => return ""
+
+// Wartość wyrażenia e, którą pętla czyta przez cały czas. Zostaje w zmiennej, gdy pętla tej zmiennej
+// nie zmienia.
+// flow.rs:161
+fn still(c: Ctx, s: Low, e: Expr, v: Val, set: moves.Names, body: List<Stmt>) -> MadeVal
+  name = root(e)
+  if v.tok != 0 || v.konst || name != "" && not has_key(set, name) && not moves.taken_any(body, name, s.moved)
+    return MadeVal(state: s, value: v)
+  return own_val(c, s, v)
+
+// flow.rs:168
+fn for_list(c: Ctx, s: Low, key: Int, name: String, list: Expr, body: List<Stmt>) -> Low
+  return bug(s, "nie ma jeszcze funkcji for_list")
+
+// flow.rs:213
+fn for_text(c: Ctx, s: Low, key: Int, name: String, v: Val, sep: String, body: List<Stmt>) -> Low
+  return bug(s, "nie ma jeszcze funkcji for_text")
+
+// flow.rs:293
+fn element(c: Ctx, s: Low, name: String, key: Int, k: Kind, m: Memory, only: Int, set: Bool, taken: Bool) -> Low
+  r = load(s, m, k)
+  x = r.value
+  n = note(r.state, key, k)
+  same = n.value == k
+  if (taken || set) && not is_scalar(k) && same
+    o = taken_from(c, n.state, m, x, only)
+    from = o.value
+    f = fresh(o.state, k)
+    to = f.value
+    return add_var(c, put_at(f.state, from, k, to), name, key, k, to)
+  if set || not same
+    return declare(c, n.state, name, key, x)
+  return borrow_var(n.state, name, key, k, x.at)
+
+// flow.rs:308
+fn for_lines(c: Ctx, s: Low, key: Int, name: String, call_: Expr, tried: Bool, body: List<Stmt>) -> Low
+  return bug(s, "nie ma jeszcze funkcji for_lines")
+
+// flow.rs:357 (match_)
+fn match_stmt(c: Ctx, s: Low, subjects: List<Expr>, arms: List<Arm>, line: Int) -> Low
+  return bug(s, "nie ma jeszcze funkcji match_stmt")
+
+// flow.rs:438 (test)
+fn test_pattern(c: Ctx, s: Low, p: Pattern, v: Val, no: Int) -> Low
+  return bug(s, "nie ma jeszcze funkcji test_pattern")
+
+// flow.rs:469
+fn name_type(name: String) -> PlacedType
+  return placed(names.named(name), "n" + name)
+
+// Lista pod wartością. NoVal: ta wartość nigdy nie jest listą.
+// flow.rs:478
+fn as_list(c: Ctx, s: Low, v: Val, no: Int) -> MadeMaybeVal
+  return MadeMaybeVal(state: bug(s, "nie ma jeszcze funkcji as_list"), value: NoVal)
+
+// flow.rs:510 (item)
+fn item_of(s: Low, l: Val, i: Int) -> MadeVal
+  k = item_kind(l.kind)
+  o = opnd(l)
+  r = reg_of(s, o)
+  g = items_at(reg(s, o), r)
+  return load(g, RegAt(reg: last_reg(g), offset: i * step_of(k)), k)
+
+// Zmienne wzorca, który już pasuje. Zabiera wartość. n: numer pierwszej zmiennej do `pattern_key`, wynik: następny.
+// flow.rs:517 (bind)
+fn bind_pattern(c: Ctx, s: Low, p: Pattern, v: Val, id: Int, arm: Int, n: Int) -> MadeInt
+  return MadeInt(state: bug(s, "nie ma jeszcze funkcji bind_pattern"), value: 0)
+
+// flow.rs:566
+fn binds(p: Pattern) -> Bool
+  match p
+    BindPattern => return true
+    NamePattern n => return n.bind is Named
+    ListPattern l =>
+      for x in l.items
+        if binds(x)
+          return true
+      return false
+    _ => return false

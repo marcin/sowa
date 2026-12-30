@@ -5,7 +5,7 @@ use crate::project::Project;
 use std::collections::BTreeMap;
 
 pub const PRIMS: [&str; 9] = ["Int", "Money", "Float", "String", "Bool", "Html", "Date", "DateTime", "Bytes"];
-pub const CAPS: [&str; 9] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files"];
+pub const CAPS: [&str; 10] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files", "ExecutableFiles"];
 // Typy, które mogą być kluczem słownika, poza wariantami bez danych. Float i Money nie: 0.1 + 0.2 i 0.3
 // to jako Float dwa różne klucze.
 pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
@@ -88,7 +88,7 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 51] = [
 ];
 
 // Metody: typ odbiorcy → dozwolone metody.
-pub const CAP_METHODS: [(&str, &[&str]); 9] = [
+pub const CAP_METHODS: [(&str, &[&str]); 10] = [
     ("Db", &["get", "all", "save", "delete", "transaction"]),
     ("DbRead", &["get", "all"]),
     ("Clock", &["now", "today"]),
@@ -98,9 +98,10 @@ pub const CAP_METHODS: [(&str, &[&str]); 9] = [
     ("Random", &["int", "choice"]),
     ("Terminal", &["args", "read", "read_line", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]),
     ("Files", &["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]),
+    ("ExecutableFiles", &["write"]),
 ];
-// Parametry i wynik metod Terminal i Files. Metoda Files z `FileSaved` w wyniku coś zmienia.
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 17] = [
+// Parametry i wynik metod Terminal, Files i ExecutableFiles. Metoda z `FileSaved` w wyniku coś zmienia.
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 18] = [
     ("Terminal", "args", &[], &["List<String>"]),
     ("Terminal", "read", &[], &["String"]),
     ("Terminal", "read_line", &[], &["String"]),
@@ -118,6 +119,7 @@ pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 17] = [
     ("Files", "append", &["path", "text"], &["FileSaved", "FileError"]),
     ("Files", "list", &["path"], &["List<String>", "FileError"]),
     ("Files", "remove", &["path"], &["FileSaved", "FileError"]),
+    ("ExecutableFiles", "write", &["path", "bytes"], &["FileSaved", "FileError"]),
 ];
 // Parametry metod Db i DbRead. Klucz i wartość mogą mieć dowolny typ. Metody save i delete nie mają wyniku.
 pub const DB_METHODS: [(&str, &[&str]); 5] = [
@@ -127,8 +129,9 @@ pub const DB_METHODS: [(&str, &[&str]); 5] = [
     ("delete", &["collection", "key"]),
     ("transaction", &["work"]),
 ];
-// Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów).
-pub const CAP_TRY: [(&str, &str, &[&str]); 9] = [
+// Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów). Metody o tej samej nazwie
+// mają te same błędy, bo try_rest nie zna typu odbiorcy.
+pub const CAP_TRY: [(&str, &str, &[&str]); 10] = [
     ("Mailer", "send", &["MailError"]),
     ("Files", "read", &["NotText", "FileError"]),
     ("Files", "lines", &["FileError"]),
@@ -138,6 +141,7 @@ pub const CAP_TRY: [(&str, &str, &[&str]); 9] = [
     ("Files", "append", &["FileError"]),
     ("Files", "list", &["FileError"]),
     ("Files", "remove", &["FileError"]),
+    ("ExecutableFiles", "write", &["FileError"]),
 ];
 
 // Funkcje wbudowane, przed którymi może stać `try`: (funkcja, typ wyniku, błąd). Typ z get to typ
@@ -363,9 +367,8 @@ impl<'a> Env<'a> {
             },
             ExprKind::Method { name, .. } => CAP_TRY
                 .iter()
-                .filter(|(_, m, _)| m == name)
-                .flat_map(|(_, _, es)| es.iter().map(|e| named(e)))
-                .collect(),
+                .find(|(_, m, _)| m == name)
+                .map_or(vec![], |(_, _, es)| es.iter().map(|e| named(e)).collect()),
             _ => vec![],
         }
     }

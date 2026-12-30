@@ -93,7 +93,7 @@ pub fn probe(p: &Project, calls: &[Call], target: &str, spec: Vec<(&'static str,
         "Http" => s.fake.is_some(),
         "Mailer" => s.server == Some("memory"),
         "Random" => s.seed.is_some(),
-        "Files" => s.dir == Some("memory"),
+        "Files" | "ExecutableFiles" => s.public.is_some() || s.dir == Some("memory"),
         "Terminal" => true,
         _ => false,
     });

@@ -1,0 +1,128 @@
+desc Wyrażenia: stałe, pola, typy, warunki, porównania, działania i sklejanie.
+
+fn words(t: String) -> List<Operand>
+  desc
+    Krótki tekst (do 15 bajtów) jako dwa słowa, tak jak leży w wartości: bajty, a w ostatnim długość.
+    Dłuższy daje pustą listę.
+  example words("ab") == [Imm(value: 25185), WideImm(high: 33554432, low: 0)]
+
+fn text(s: Low, t: String) -> MadeVal
+  desc Stały tekst.
+
+fn flt(s: Low, x: Float) -> MadeVal
+  desc Stała Float.
+
+fn dyn_out(s: Low) -> MadeOut
+  desc Miejsce na wynik Dyn z pomocnika.
+
+fn merge_of(s: Low, key: Int, end: Int) -> Merge
+  desc
+    Kilka dróg, z których każda daje wartość. Droga to `way_begin(s, m.ways)`, jej kod i `merge_way`, a po
+    wszystkich `merge_end`. key: klucz `note` wspólnego rodzaju wyniku.
+
+fn merge_way(c: Ctx, s: Low, m: Merge, v: Val) -> MadeMerge
+  desc Koniec drogi, która dała wartość v.
+
+fn merge_end(c: Ctx, s: Low, m: Merge) -> MadeVal
+  desc Wartość, którą dały drogi.
+
+fn sequence(c: Ctx, s: Low, items: List<Expr>, order: List<Int>) -> MadeVals
+  desc
+    Liczy wyrażenia w podanej kolejności (numery w items), a oddaje w kolejności items. Wartość pożyczona
+    ze zmiennej, którą zabierze któreś z następnych, dostaje własną kopię.
+
+fn in_order(c: Ctx, s: Low, items: List<Expr>) -> MadeVals
+  desc Argumenty w kolejności, w jakiej się je liczy.
+
+fn pair(c: Ctx, s: Low, l: Expr, r: Expr) -> MadePair
+  desc Dwa wyrażenia po kolei.
+
+fn dyn_call(c: Ctx, s: Low, name: String, vs: List<Val>) -> MadeVal
+  desc Pomocnik (wynik, *wartości zużywane…) → błąd.
+
+fn seen(c: Ctx, s: Low, v: Val) -> MadeSeen
+  desc Adres wartości Dyn, którą pomocnik tylko czyta.
+
+fn str_addr(s: Low, v: Val) -> MadeOperand
+  desc Adres tekstu.
+
+fn ex(c: Ctx, s: Low, e: Expr) -> MadeVal
+  desc Kod wyrażenia i jego wartość.
+
+fn mark_lambda(s: Low, param: String, body: LambdaBody) -> Low
+  desc Ustala przeniesienia w lambdzie. Zmiennych z otoczenia lambda nie zabiera.
+
+fn single(c: Ctx, s: Low, name: String) -> MadeVal
+  desc Wariant bez argumentów.
+
+fn described(c: Ctx, s: Low, name: String, d: Int, vs: List<Val>) -> MadeVal
+  desc Pomocnik (wynik, opis, tablica wartości) → błąd.
+
+fn new_list(c: Ctx, s: Low, k: Kind, vs: List<Val>) -> MadeVal
+  desc Nowa lista z elementami rodzaju k.
+
+fn items_at(s: Low, l: Int) -> Low
+  desc Adres pierwszego elementu listy: w `last_reg`. Położenie (24) sprawdza `layout` w template.rs.
+
+fn list_len(s: Low, l: Int) -> Low
+  desc Długość listy: w `last_reg`.
+
+fn rec_field(c: Ctx, s: Low, k: Kind, name: String) -> MadeField
+  desc Pole rekordu: rodzaj i położenie.
+
+fn if_only(s: Low, r: Int, yes: Int, no: Int) -> Low
+  desc Skacze do yes, gdy blok ma tylko jednego właściciela.
+
+fn checked(c: Ctx, s: Low, v: Val, t: PlacedType, wh: Int, to: Kind) -> MadeVal
+  desc Wartość sprawdzona z typem t, rodzaju to.
+
+fn try_expr(c: Ctx, s: Low, x: Expr) -> MadeVal
+  desc `try x`.
+
+fn leaf(c: Ctx, t: TypeExpr) -> Leaf
+  desc Co mówi typ o rodzaju wartości.
+
+fn is_strict(c: Ctx, s: Low, t: PlacedType, v: Val, no: Int) -> Low
+  desc `x is Typ`: gdy nie, skok do no.
+
+fn inside(s: Low, p: Int, k: Kind) -> MadeVal
+  desc Wartość rodzaju k z unii pod wskaźnikiem p.
+
+fn narrow(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
+  desc Wartość, o której wiadomo już, że jest rodzaju k.
+
+fn fits_type(c: Ctx, s: Low, t: PlacedType, v: Val, no: Int, strict: Bool) -> Low
+  desc Sprawdza v z typem t. Gdy nie pasuje, skok do no.
+
+fn cond(c: Ctx, s: Low, e: Expr, yes: Int, no: Int) -> Low
+  desc Warunek jako skok do yes albo no.
+
+fn jump(s: Low, x: Cmp, yes: Int, no: Int) -> Low
+  desc Skok po porównaniu.
+
+fn is_text(c: Ctx, s: Low, v: Val, t: String) -> MadeCmp
+  desc Czy wartość jest tym tekstem.
+
+fn is_word(s: Low, v: Val, t: String, w: List<Operand>) -> MadeCmp
+  desc Porównanie z krótkim tekstem t, którego słowa to w.
+
+fn equal(c: Ctx, s: Low, a: Val, b: Val) -> MadeCmp
+  desc `==` dla dowolnych wartości.
+
+fn arith(c: Ctx, s: Low, op: String, a: Val, b: Val) -> MadeVal
+  desc Działanie na dwóch wartościach.
+
+fn plus(c: Ctx, s: Low, e: Expr) -> MadeVals
+  desc Składniki `a + b + c`: gdy to tekst albo lista, wszystkie naraz.
+
+fn glue(c: Ctx, s: Low, vs: List<Val>, grows_on: Bool) -> MadeVal
+  desc Skleja składniki z `plus`.
+
+fn grow(c: Ctx, s: Low, a: Val, vs: List<Val>) -> Low
+  desc Dopisuje teksty vs do tekstu a w miejscu.
+
+fn push(c: Ctx, s: Low, l: Int, a: At, k: Kind, number: Int) -> MadeInt
+  desc Dopisuje element na koniec listy l. number: opis elementu z `el`. Wynik: rejestr z listą.
+
+fn elem_at(s: Low, p: Int, i: Int, k: Kind) -> MadeMemory
+  desc Miejsce elementu, którego numer jest w rejestrze i.

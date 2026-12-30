@@ -4,7 +4,8 @@
 // projekt. Potem porównuje sowa.toml, typy i sygnatury z src/, przykłady, property i bloki
 // sowa w docs/. Każda zmiana dostaje kategorię, a lista idzie od najbardziej ryzykownej:
 // uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe. Czy warunek jest luźniejszy,
-// rozstrzyga solver (solver.rs). Kod w impl/ jest tylko liczony, a zmienione pliki strony wymienione.
+// rozstrzyga solver (solver.rs). Kod w impl/ jest tylko liczony, a zmienione pliki z katalogów `static`
+// wymienione.
 
 use crate::ast::*;
 use crate::cases;
@@ -935,10 +936,10 @@ impl<'a> Rv<'a> {
         (files, lines, owned)
     }
 
-    // Zmienione pliki strony, czyli katalogu `static` serwera.
-    fn site(&self) -> Vec<String> {
+    // Zmienione pliki z katalogu `static` zasobów tego typu: Server ma w nim stronę, a Files dane programu.
+    fn embedded(&self, ty: &str) -> Vec<String> {
         let read = |s: &Side| -> BTreeMap<String, Vec<u8>> {
-            let dirs = s.p.toml.get("resources").into_iter().flatten().filter_map(|e| e.value.str("static"));
+            let dirs = s.p.toml.get("resources").into_iter().flatten().filter(|e| e.value.str("type") == Some(ty)).filter_map(|e| e.value.str("static"));
             let files = dirs.flat_map(|d| crate::runtime::public_files(&s.p.root.join(d)).unwrap_or_default().into_iter().map(move |(n, at)| (d, n, at)));
             files.map(|(d, n, at)| (format!("{}/{}", d, n), std::fs::read(at).unwrap_or_default())).collect()
         };
@@ -995,6 +996,7 @@ fn res_desc(v: &Value) -> String {
             let s = val_text(x);
             parts.push(match k.as_str() {
                 "listen" => format!("nasłuch {}", s),
+                "static" if ty == "Files" => format!("wbudowane pliki z {}", s),
                 "static" => format!("pliki strony z {}", s),
                 "cors" if s == "*" => "dostęp z każdej strony w przeglądarce".into(),
                 "cors" => format!("dostęp ze strony {}", s),
@@ -1280,12 +1282,17 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
             o.push_str("      reszta nie wymaga przeglądu\n");
         }
     }
-    let site = rv.site();
-    if !site.is_empty() {
-        let more = if site.len() > 5 { format!(" i {}", plural(site.len() - 5, "inny", "inne", "innych")) } else { String::new() };
-        let list = site.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
-        o.push_str(&format!("Strona: {}: {}{}.\n", plural(site.len(), "plik", "pliki", "plików"), list, more));
-        o.push_str("      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n");
+    for (ty, label) in [("Server", "Strona"), ("Files", "Wbudowane w program")] {
+        let all = rv.embedded(ty);
+        if all.is_empty() {
+            continue;
+        }
+        let more = if all.len() > 5 { format!(" i {}", plural(all.len() - 5, "inny", "inne", "innych")) } else { String::new() };
+        let list = all.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+        o.push_str(&format!("{}: {}: {}{}.\n", label, plural(all.len(), "plik", "pliki", "plików"), list, more));
+        if ty == "Server" {
+            o.push_str("      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n");
+        }
     }
     o.push_str(&proofs(env, &rv.changed_fns(true)));
     if mutate {

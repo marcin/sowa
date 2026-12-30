@@ -1,0 +1,55 @@
+desc Typy dla runtime, domknięcia, `return` i sprawdzanie wartości, zanim zapytamy runtime.
+
+fn ty_desc(c: Ctx, s: Low, t: TypeExpr, caps: List<Caught>, d: Desc) -> MadeDesc
+  desc Dopisuje opis typu. caps: zmienne, od których zależą warunki.
+
+fn captured(s: Low, set: moves.Names) -> List<Caught>
+  desc Zmienne z otoczenia o tych nazwach, alfabetycznie. Czyta je kod w innej funkcji.
+
+fn sorted_names(set: moves.Names) -> List<String>
+  desc
+    Nazwy alfabetycznie. Osobna funkcja, bo elementy keys() mają nieznany rodzaj: każde wywołanie z takim
+    argumentem kopiowałoby wszystkie pozostałe.
+
+fn ty(c: Ctx, s: Low, t: PlacedType) -> MadeOperand
+  desc Typ jako argument pomocnika: numer albo typ zbudowany w miejscu, który zwalnia pomocnik.
+
+fn make_env(c: Ctx, s: Low, caps: List<Caught>) -> MadeEnv
+  desc Rekord z kopiami zmiennych.
+
+fn closure_begin(c: Ctx, s: Low, param: String, key: Int, caps: List<Caught>) -> MadeOuter
+  desc
+    Zaczyna funkcję (zmienne, *argument, *wynik) → błąd: tak woła lambdę runtime. Dalej idzie jej ciało,
+    a kończy ją `closure_end`. Numer funkcji to `id` w wyniku.
+
+fn closure_end(c: Ctx, s: Low, outer: Outer) -> Low
+  desc Kończy funkcję z closure_begin i wraca do tej, w której powstała.
+
+fn closure_value(c: Ctx, s: Low, id: Int, caps: List<Caught>) -> MadeVal
+  desc Domknięcie jako wartość: funkcja o numerze id razem z kopiami zmiennych caps.
+
+fn fall_off(c: Ctx, s: Low) -> Low
+  desc Koniec ciała bez return: wynikiem jest Unit.
+
+fn return_value(c: Ctx, s: Low, v: Val) -> Low
+  desc `return`: wartość na miejsce wyniku, zwolnienie zmiennych i skok na koniec.
+
+fn conform(c: Ctx, s: Low, v: Val, t: PlacedType, wh: Int, to: Kind) -> MadeVal
+  desc Pełne sprawdzenie typu w runtime. Zabiera wartość i oddaje sprawdzoną, rodzaju to.
+
+fn wh(s: Low, text: String) -> MadeInt
+  desc Opis miejsca do komunikatu błędu, np. parametr funkcji.
+
+fn wh_field(s: Low, rec: String, field: String) -> MadeInt
+  desc Opis miejsca: pole rekordu.
+
+fn quick(c: Ctx, s: Low, t: PlacedType, k: Kind, a: At, ok: Int) -> Low
+  desc
+    Sprawdza wartość na miejscu a (jest jego własnością) i skacze do ok, gdy na pewno pasuje do typu.
+    Dalej idzie droga, na której sprawdza runtime.
+
+fn list_of(c: Ctx, t: PlacedType) -> ListItem
+  desc Lista, także pod własną nazwą albo z warunkiem: typ elementu, o ile go podano.
+
+fn unwrapped(s: Low, a: At, k: Kind) -> MadeVal
+  desc Wartość z Dyn, którego wariant już sprawdzono.

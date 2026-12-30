@@ -168,12 +168,12 @@ fn add_range_check(frame: Frame, out: Out, reg: Int, low: Bool, high: Bool, clea
 // Wskaźnik w s0 oddaje referencję. Ostatnią oddaje runtime, który widzi wtedy licznik równy 1.
 fn add_release(frame: Frame, out: Out, rep: Int) -> Out
   // subs s1, s1, #1
-  lower = load(SizeX, s1(), s0(), 0) + [4043310080 + s1() * 32 + s1()] // f1000400
+  less = load(SizeX, s1(), s0(), 0) + [4043310080 + s1() * 32 + s1()] // f1000400
   save = store(SizeX, s1(), s0(), 0)
-  var skipped = 2 + len(lower) + len(save)
+  var skipped = 2 + len(less) + len(save)
   if frame.far
     skipped = skipped + 1
-  tested = add(out, [jump_if_zero(s0()) + near_distance(skipped)] + lower)
+  tested = add(out, [jump_if_zero(s0()) + near_distance(skipped)] + less)
   return add(add_trap(frame, tested, 0, FreeCold(rep: rep, pointer: true)), save)
 
 // Rodzaje 0 i 1 mają stałe numery: wartość dynamiczna i tekst. Dalej są listy i rekordy.

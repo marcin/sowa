@@ -1,0 +1,364 @@
+// lower.rs:656 (h)
+fn helper(c: Ctx, name: String) -> Target
+  return HelpTarget(id: get(c.helps, name) as Int or -1)
+
+// Rust kończy się tu przez panic!.
+fn known_help(c: Ctx, s: Low, name: String) -> Low
+  if has_key(c.helps, name)
+    return s
+  return bug(s, "nie ma pomocnika " + name)
+
+// lower.rs:663
+fn call(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+  g = known_help(c, s, name)
+  return ins(g, CallFn(target: helper(c, name), args: args, result: NoReg, clean: NoClean))
+
+// lower.rs:667
+fn call_r(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+  r = next_reg(s)
+  g = known_help(c, new_int(s), name)
+  return ins(g, CallFn(target: helper(c, name), args: args, result: Reg(reg: r), clean: NoClean))
+
+// lower.rs:674 (try_)
+fn try_call(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+  r = next_reg(s)
+  id = clean_id(s)
+  g = known_help(c, risk(new_int(s)), name)
+  return ins(g, CallFn(target: helper(c, name), args: args, result: Reg(reg: r), clean: CleanAt(id: id)))
+
+// lower.rs:682
+fn call_b(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+  r = next_reg(s)
+  g = call_r(c, s, name, args)
+  return int_ins(g, IntOp(op: AluAnd, d: r + 1, left: r, right: Imm(value: 1)))
+
+fn addr_of(s: Low, m: Memory) -> Operand
+  match m
+    RegAt a =>
+      if a.offset == 0
+        return InReg(reg: a.reg)
+      return InReg(reg: next_reg(s))
+    SlotAt => return InReg(reg: next_reg(s))
+
+// lower.rs:688
+fn addr(s: Low, m: Memory) -> Low
+  a = RegAt(reg: next_reg(s), offset: 0)
+  match m
+    RegAt x =>
+      if x.offset == 0
+        return s
+      return int_ins(s, AddressOf(d: a.reg, at: m))
+    SlotAt => return int_ins(s, AddressOf(d: a.reg, at: m))
+
+fn reg_of(s: Low, o: Operand) -> Int
+  match o
+    InReg r => return r.reg
+    _ => return next_reg(s)
+
+// lower.rs:696
+fn reg(s: Low, o: Operand) -> Low
+  match o
+    InReg => return s
+    Imm n => return int_ins(s, LoadInt(d: next_reg(s), value: n.value))
+    WideImm n => return int_ins(s, LoadWide(d: next_reg(s), high: n.high, low: n.low))
+
+fn offset_of(m: Memory) -> Int
+  match m
+    SlotAt a => return a.offset
+    RegAt a => return a.offset
+
+// lower.rs:706
+fn copy(s: Low, to: Memory, from: Memory, n: Int) -> Low
+  if to == from
+    return s
+  if offset_of(to) % 16 == 0 && offset_of(from) % 16 == 0
+    return ins(s, CopyBytes(to: to, from: from, size: n))
+  var g = s
+  var i = 0
+  while i < n
+    r = next_reg(g)
+    g = int_ins(g, Load(size: SizeX, d: r, at: past(from, i)))
+    g = ins(g, Store(size: SizeX, value: InReg(reg: r), at: past(to, i)))
+    i = i + 8
+  return g
+
+// lower.rs:720
+fn zero(s: Low, a: At, k: Kind) -> Low
+  match a
+    AtMemory m =>
+      if k is KText
+        return ins(s, Store(size: SizeX, value: Imm(value: 0), at: past(m.at, 8)))
+      return ins(s, Store(size: SizeX, value: Imm(value: 0), at: m.at))
+    AtOperand o =>
+      match o.value
+        InReg r => return ins(s, LoadInt(d: r.reg, value: 0))
+        _ => return s
+    _ => return s
+
+// lower.rs:730
+fn held_at(a: At) -> Held
+  match a
+    AtMemory m => return HeldMemory(at: m.at)
+    AtOperand o =>
+      match o.value
+        InReg r => return HeldReg(reg: r.reg)
+        _ => return HeldReg(reg: -1)
+    _ => return HeldReg(reg: -1)
+
+// lower.rs:738
+fn owned(c: Ctx, s: Low, k: Kind, a: At) -> MadeVal
+  if is_scalar(k) || a is AtNone
+    return MadeVal(state: s, value: new_val(k, a, 0))
+  var g = s
+  var place = a
+  match a
+    AtOperand o =>
+      r = reg_of(g, o.value)
+      g = reg(g, o.value)
+      place = AtOperand(value: InReg(reg: r))
+    _ => _ = a
+  m = rep(c, g, k)
+  id = m.value
+  g = hold(m.state, held_at(place), id)
+  tok = last_tok(g)
+  return MadeVal(state: g, value: new_val(k, place, tok))
+
+// lower.rs:749
+fn temp(s: Low, k: Kind) -> Low
+  return temp_place(s, size_of(k))
+
+// lower.rs:752
+fn load(s: Low, m: Memory, k: Kind) -> MadeVal
+  if is_wide(k)
+    return MadeVal(state: s, value: new_val(k, AtMemory(at: m), 0))
+  r = next_reg(s)
+  if k is KFloat
+    return MadeVal(state: float_ins(s, Load(size: SizeD, d: r, at: m)), value: new_val(KFloat, AtFloat(reg: r), 0))
+  return MadeVal(state: int_ins(s, Load(size: cell_of(k), d: r, at: m)), value: new_val(k, AtOperand(value: InReg(reg: r)), 0))
+
+// lower.rs:766
+fn store(s: Low, a: At, k: Kind, m: Memory) -> Low
+  match a
+    AtNone => return ins(s, Store(size: SizeX, value: Imm(value: 0), at: m))
+    AtOperand o => return ins(s, Store(size: cell_of(k), value: o.value, at: m))
+    AtFloat f => return ins(s, Store(size: SizeD, value: InReg(reg: f.reg), at: m))
+    AtMemory f => return copy(s, m, f.at, size_of(k))
+
+// lower.rs:775
+fn inc(c: Ctx, s: Low, a: At, k: Kind) -> Low
+  match a
+    AtMemory m =>
+      if k is KText
+        return inc_wide(c, s, m.at, past(m.at, 15), CcEq, 16, "str_inc")
+      if k is KDyn
+        return inc_wide(c, s, m.at, m.at, CcHs, 7, "dyn_inc")
+      return s
+    AtOperand o =>
+      match o.value
+        InReg r => return ins(s, Retain(reg: r.reg))
+        _ => return s
+    _ => return s
+
+fn inc_wide(c: Ctx, s: Low, m: Memory, tag: Memory, cc: Compare, edge: Int, name: String) -> Low
+  r = next_reg(s)
+  var g = int_ins(s, Load(size: SizeB, d: r, at: tag))
+  yes = next_label(g)
+  g = br(labels(g, 2), cc, r, Imm(value: edge), yes, yes + 1)
+  g = start(g, yes)
+  a = addr_of(g, m)
+  g = call(c, addr(g, m), name, [a])
+  return start(jmp(g, yes + 1), yes + 1)
+
+// lower.rs:798
+fn own(c: Ctx, s: Low, v: Val) -> MadeAt
+  x = sure(s, v)
+  w = x.value
+  g = x.state
+  if w.tok != 0
+    return MadeAt(state: let_go(g, w.tok), value: w.at)
+  match w.at
+    AtOperand o =>
+      match o.value
+        InReg r =>
+          if is_scalar(w.kind)
+            return MadeAt(state: g, value: w.at)
+          d = next_reg(g)
+          moved = int_ins(g, Move(d: d, from: r.reg))
+          if w.konst
+            return MadeAt(state: moved, value: AtOperand(value: InReg(reg: d)))
+          return MadeAt(state: ins(moved, Retain(reg: d)), value: AtOperand(value: InReg(reg: d)))
+        _ => return MadeAt(state: g, value: w.at)
+    AtMemory m =>
+      t = temp(g, w.kind)
+      to = last_place(t)
+      copied = copy(t, to, m.at, size_of(w.kind))
+      if w.konst
+        return MadeAt(state: copied, value: AtMemory(at: to))
+      return MadeAt(state: inc(c, copied, AtMemory(at: to), w.kind), value: AtMemory(at: to))
+    _ => return MadeAt(state: g, value: w.at)
+
+// lower.rs:826
+fn own_val(c: Ctx, s: Low, v: Val) -> MadeVal
+  if v.tok != 0 || is_scalar(v.kind)
+    return MadeVal(state: s, value: v)
+  m = own(c, s, v)
+  a = m.value
+  return owned(c, m.state, v.kind, a)
+
+// lower.rs:835
+fn pin(c: Ctx, s: Low, v: Val) -> MadeVal
+  if v.tok != 0 || v.konst
+    return MadeVal(state: s, value: v)
+  match v.at
+    AtFloat f =>
+      d = next_reg(s)
+      return MadeVal(state: float_ins(s, Move(d: d, from: f.reg)), value: v with at: AtFloat(reg: d))
+    AtOperand o =>
+      match o.value
+        InReg r =>
+          if is_scalar(v.kind)
+            d = next_reg(s)
+            return MadeVal(state: int_ins(s, Move(d: d, from: r.reg)), value: v with at: AtOperand(value: InReg(reg: d)))
+        _ => _ = v
+    _ => _ = v
+  return own_val(c, s, v)
+
+// lower.rs:851
+fn done(s: Low, v: Val) -> Low
+  if v.tok == 0
+    return s
+  return drop_tok(s, v.tok)
+
+// lower.rs:857
+fn mem(s: Low, v: Val) -> MadeMemory
+  return mem_at(s, v.at, v.kind)
+
+// lower.rs:867
+fn mem_at(s: Low, a: At, k: Kind) -> MadeMemory
+  match a
+    AtMemory m => return MadeMemory(state: s, value: m.at)
+    _ =>
+      g = temp(s, k)
+      m = last_place(g)
+      return MadeMemory(state: store(g, a, k, m), value: m)
+
+// lower.rs:878
+fn sure(s: Low, v: Val) -> MadeVal
+  match v.at
+    AtFloat f =>
+      var g = s
+      if v.raw
+        id = clean_id(g)
+        g = ins(risk(g), CheckFloat(reg: f.reg, clean: id))
+      if not v.neg0
+        return MadeVal(state: g, value: v with raw: false)
+      z = next_reg(g)
+      g = ins(new_float(new_float(g)), LoadFloat(d: z, value: 0.0))
+      g = ins(g, FloatBin(op: FloatAdd, d: z + 1, left: f.reg, right: z))
+      return MadeVal(state: g, value: v with at: AtFloat(reg: z + 1), raw: false, neg0: false)
+    _ => return MadeVal(state: s, value: v)
+
+// lower.rs:892
+fn opnd(v: Val) -> Operand
+  match v.at
+    AtOperand o => return o.value
+    _ => return Imm(value: 0)
+
+fn float_reg(v: Val) -> Int
+  match v.at
+    AtFloat f => return f.reg
+    _ => return -1
+
+// lower.rs:905
+fn to_dyn(c: Ctx, s: Low, v: Val) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji to_dyn"), value: never_val())
+
+// lower.rs:955
+fn from_dyn(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji from_dyn"), value: never_val())
+
+// lower.rs:1025
+fn coerce(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji coerce"), value: never_val())
+
+// Człon unii, którym stanie się wartość rodzaju k.
+// lower.rs:1089
+fn arm_for(u: Kinds, k: Kind, union: Kind) -> MaybeKind
+  arms = arms_of(u, union)
+  if k is not KDyn && contains(arms, k)
+    return k
+  lists = arms.filter(a => is_list(a))
+  if k is KDyn
+    return NoKind
+  if is_list(k) && len(lists) > 0
+    return at(lists, 0)
+  if k is KInt && contains(arms, KFloat) && not contains(arms, KDyn)
+    return KFloat
+  if contains(arms, KDyn)
+    return KDyn
+  return NoKind
+
+// Wartość w pudełku, jako unia.
+// lower.rs:1102
+fn boxed(c: Ctx, s: Low, v: Val, arm: Kind, to: Kind) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji boxed"), value: never_val())
+
+// lower.rs:1113
+fn arm_of(s: Low, p: Int) -> Low
+  return int_ins(s, Load(size: SizeX, d: next_reg(s), at: RegAt(reg: p, offset: 8)))
+
+// lower.rs:1120
+fn unboxed(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji unboxed"), value: never_val())
+
+// lower.rs:1169
+fn one_val(c: Ctx, s: Low, name: String) -> MadeVal
+  o = one(s, name)
+  n = o.value
+  p = rep(c, o.state, KOne(name: name))
+  g = p.state
+  r = next_reg(g)
+  v = new_val(KOne(name: name), AtOperand(value: InReg(reg: r)), 0)
+  return MadeVal(state: int_ins(g, OneAt(d: r, id: n)), value: v with konst: true)
+
+// lower.rs:1177
+fn copy_zero(s: Low, m: Memory) -> Low
+  g = ins(s, Store(size: SizeX, value: Imm(value: 0), at: m))
+  return ins(g, Store(size: SizeX, value: Imm(value: 0), at: past(m, 8)))
+
+// lower.rs:1181
+fn boolean(c: Ctx, s: Low, v: Val) -> MadeOperand
+  if v.kind is KBool || v.kind is KNever
+    return MadeOperand(state: s, value: opnd(v))
+  d = to_dyn(c, s, v)
+  x = d.value
+  o = own(c, d.state, x)
+  place = o.value
+  m = mem_at(o.state, place, KDyn)
+  from = m.value
+  a = addr_of(m.state, from)
+  g = try_call(c, addr(m.state, from), "v_bool", [a])
+  r = last_reg(g)
+  return MadeOperand(state: g, value: InReg(reg: r))
+
+// lower.rs:1195
+fn array(c: Ctx, s: Low, vs: List<Val>) -> MadeOperand
+  var g = s
+  var all = []
+  for v in vs
+    d = to_dyn(c, g, v)
+    all = all + [d.value]
+    g = d.state
+  var n = len(vs)
+  if n == 0
+    n = 1
+  g = temp_place(g, 32 * n)
+  m = last_place(g)
+  var i = 0
+  for v in all
+    o = own(c, g, v)
+    place = o.value
+    g = store(o.state, place, KDyn, past(m, 32 * i))
+    i = i + 1
+  a = addr_of(g, m)
+  return MadeOperand(state: addr(g, m), value: a)

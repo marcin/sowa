@@ -13,10 +13,10 @@ fn main(terminal: Terminal, files: Files)
       for path in drop_first(words, 2)
         dump_path(terminal, files, at(words, 1), path)
 
-// Etapy generatora kodu czytają na razie kod pośredni z pliku.
+// tidy i code czytają kod pośredni z pliku, a ir bierze go z pliku albo z projektu, gdy ścieżka to katalog.
 fn dump_path(terminal: Terminal, files: Files, stage: String, path: String)
   file_stages = ["tokens", "tree", "exprs", "block", "ir", "tidy", "code"]
-  if contains(file_stages, stage)
+  if contains(file_stages, stage) && not (stage == "ir" && files.read(path + "/sowa.toml") is String)
     match files.read(path)
       String source => terminal.write(dump_file(stage, source, path))
       _ => terminal.write("błąd: " + path + ": nie da się przeczytać\n")
@@ -100,7 +100,33 @@ fn dump(stage: String, root: String, files: Files) -> String
         return moves.dump(names.build(p.files + p.lib_files))
       if stage == "load"
         return loaded(p)
+      if contains(["ir", "data"], stage)
+        return dump_lowered(stage, p, files)
       return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
+
+// Kod pośredni albo dane programu, tak jak przed przyspieszeniem.
+fn dump_lowered(stage: String, p: load.Project, files: Files) -> String
+  env = names.build(p.files + p.lib_files)
+  match lower.lower_program(p, env, checking.resource_names(p, "resources"), [], true, builder.helper_names(), files)
+    lower.CannotLower e => return "błąd: " + e.text + "\n"
+    lower.Lowered l =>
+      if stage == "ir"
+        return irtext.show_funcs(l.program.funcs)
+      places = l.program.places.map(f => "(" + to_string(f.offset) + ", " + to_string(f.id) + ")")
+      return hex_lines(l.program.data) + "ones " + to_string(l.program.ones) + "\nfns [" + join(places, ", ") + "]\n"
+
+fn hex_lines(b: Bytes) -> String
+  text = to_hex(b)
+  var out = ""
+  var line = ""
+  for c in chars(text)
+    line = line + c
+    if len(line) == 64
+      out = out + line + "\n"
+      line = ""
+  if line != ""
+    out = out + line + "\n"
+  return out
 
 fn dump_check(p: load.Project) -> String
   env = names.build(p.files + p.lib_files)
@@ -211,12 +237,8 @@ fn dump_ir(stage: String, text: String) -> String
       if stage == "tidy"
         return irtext.show_funcs(tidy.tidy_funcs(funcs))
       if stage == "code"
-        return machine.code_text(machine.assemble(funcs, helpers()))
+        return machine.code_text(machine.assemble(funcs, builder.helpers()))
       return irtext.show_funcs(funcs)
-
-// Numery z tablicy TABLE w help.rs.
-fn helpers() -> machine.Helpers
-  return machine.Helpers(free: 0, err_int: 1, err_mul: 2, err_fin: 3, err_rem: 4, err_div: 5, err_at: 6)
 
 // Plik z `sowa dump image`: rodzaj szablonu, miejsca na funkcje, dane, pusta linia i rozkazy.
 fn write_image(files: Files, path: String, folder: String, out: String) -> FileSaved | FileError | image.BadImage

@@ -1,0 +1,25 @@
+desc Cały program: funkcje, które wołają się nawzajem, typy, zasoby i nagłówek danych.
+
+fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, embed: Bool, helpers: List<String>, files: Files) -> Lowered | CannotLower
+  desc
+    Kod pośredni i dane całego programu. resources: zasoby dla main, w kolejności parametrów. fakes: te z nich,
+    które biorą opis z [resources.test]. embed: pliki ze `static` trafiają do programu. helpers: nazwy pomocników
+    w kolejności TABLE.
+
+fn run_jobs(c: Ctx, s: Low) -> Low
+  desc Tłumaczy funkcje, dopóki są potrzebne następne. Kończy przy pierwszej, której nie umie.
+
+fn want(c: Ctx, s: Low, name: String, any: Bool) -> Low
+  desc Funkcja będzie potrzebna. Jej numer daje `fn_id`.
+
+fn fn_id(c: Ctx, name: String, any: Bool) -> Int
+  desc Numer funkcji programu; any: wersji z argumentami Dyn.
+
+fn entry(c: Ctx, s: Low, name: String, given: Int) -> MadeInt
+  desc Funkcja, którą woła runtime: (0, *argumenty Dyn, *wynik) → błąd. Wynik: jej numer.
+
+fn entry_body(c: Ctx, s: Low, name: String, given: Int) -> Low
+  desc Ciało z `entry`: przekazuje pierwsze argumenty funkcji name, a resztę zwalnia.
+
+fn def(c: Ctx, s: Low, name: String, body: TypeBody) -> MadeDescs
+  desc Opisy typu z programu: rekord albo warianty i sam typ.
