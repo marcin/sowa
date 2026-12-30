@@ -82,7 +82,7 @@ fn okno_dziala_w_kazdym_trybie() {
         if cfg!(target_os = "macos") {
             assert_eq!((out.code, out.text(), out.stderr.as_str()), (Some(0), "po".into(), ""));
         } else {
-            assert_eq!(bare(&out.stderr), "błąd programu: Window działa na razie tylko na macOS\n");
+            assert_eq!(bare(&out.stderr), "błąd programu: Window działa na razie tylko na macOS i w przeglądarce\n");
         }
     }
     fs::remove_dir_all(dir).unwrap();
