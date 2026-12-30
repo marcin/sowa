@@ -25,7 +25,7 @@ struct Case {
     stdout: Vec<u8>,
     stderr: String,
     code: i32,
-    // Bez pliku nie_release.txt program ma działać także przez rustc.
+    // Bez pliku nie_release.txt (na Linuksie też nie_release_linux.txt) program ma działać także przez rustc.
     release: bool,
 }
 
@@ -51,7 +51,7 @@ fn cases() -> Vec<Case> {
                 stdout: bytes("oczekiwane.txt"),
                 stderr: text("blad.txt"),
                 code: text("kod.txt").trim().parse().unwrap_or(0),
-                release: !at.join("nie_release.txt").is_file(),
+                release: !at.join("nie_release.txt").is_file() && !(cfg!(target_os = "linux") && at.join("nie_release_linux.txt").is_file()),
                 name,
             }
         })
@@ -129,7 +129,9 @@ fn built(case: &Case) -> Vec<(&'static str, Out)> {
 }
 
 fn diff(case: &Case, how: &str, o: &Out) -> Option<String> {
-    let same = o.code == Some(case.code) && o.stdout == case.stdout && o.stderr == case.stderr;
+    // Starsze wersje curl piszą „Couldn't”, nowsze „Could not”.
+    let stderr = o.stderr.replace("Could not connect to server", "Couldn't connect to server");
+    let same = o.code == Some(case.code) && o.stdout == case.stdout && stderr == case.stderr;
     let cut = |s: &str| s.chars().take(600).collect::<String>();
     (!same).then(|| {
         format!(

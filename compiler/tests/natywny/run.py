@@ -13,7 +13,8 @@ Każdy program to katalog z sowa.toml, src/, impl/ i plikami:
   argumenty.txt   argumenty programu, po jednym w wierszu
   fake.txt        zasoby z atrapą (`--fake`); `sowa build` nie ma tej opcji,
                   więc w trybie build taki program idzie przez `run --release`
-  nie_release.txt dlaczego program nie pasuje do trybu release (plik wyłącza go tam)
+  nie_release.txt dlaczego program nie pasuje do trybu release (plik wyłącza go tam);
+                  nie_release_linux.txt robi to samo tylko na Linuksie
   pamiec_mb.txt   limit szczytowego RSS; sprawdzany z --pamiec
 
 Program jest zawsze kopiowany do osobnego katalogu tymczasowego.
@@ -105,6 +106,8 @@ def one(name, compiler, mode, memory):
                 cmd += ["--fake", f]
             cmd += [".", "--"] + args
         code, out, err, mb = execute(cmd, d, stdin, deadline)
+    # Starsze wersje curl piszą „Couldn't”, nowsze „Could not”.
+    err = err.replace(b"Could not connect to server", b"Couldn't connect to server")
 
     report = ""
     if code is None:
@@ -144,7 +147,8 @@ def main():
     if opt.pamiec:
         names = [n for n in names if os.path.isfile(os.path.join(HERE, n, "pamiec_mb.txt"))]
     if opt.tryb == "release":
-        names = [n for n in names if not os.path.isfile(os.path.join(HERE, n, "nie_release.txt"))]
+        files = ["nie_release.txt"] + (["nie_release_linux.txt"] if sys.platform == "linux" else [])
+        names = [n for n in names if not any(os.path.isfile(os.path.join(HERE, n, f)) for f in files)]
     if not names:
         ap.error("żaden program nie pasuje")
 
