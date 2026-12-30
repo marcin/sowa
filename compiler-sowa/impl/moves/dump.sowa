@@ -12,7 +12,7 @@ type Scoped
 fn dump(env: names.Env) -> String
   var parts = []
   for name in keys(env.fns)
-    match get(env.fns, name)
+    match names.find_fn(env, name)
       names.FnEntry f =>
         match f.body
           Body b => parts = parts + [fn_text(name, f.decl, b.steps)]
