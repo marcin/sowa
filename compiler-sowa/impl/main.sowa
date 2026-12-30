@@ -1,4 +1,19 @@
 fn main(terminal: Terminal, files: Files)
-  _ = files
-  terminal.write_error("jeszcze nic\n")
-  terminal.exit(2)
+  words = terminal.args()
+  if len(words) != 3 || at(words, 0) != "dump"
+    terminal.write_error("użycie: dump ETAP ŚCIEŻKA\n")
+    terminal.exit(2)
+  match load.find_root(at(words, 2), files)
+    String root => terminal.write(dump(at(words, 1), root, files))
+    NoKey =>
+      terminal.write_error("nie ma sowa.toml w " + at(words, 2) + " ani wyżej\n")
+      terminal.exit(1)
+
+// Wynik etapu dla projektu, taki jak z `sowa dump`.
+fn dump(stage: String, root: String, files: Files) -> String
+  match load.load(root, files)
+    load.NotLoaded e => return join(e.diags.map(d => "błąd: " + names.diag_text(d) + "\n"), "")
+    load.Project p =>
+      if stage == "names"
+        return join(names.build(p.files + p.lib_files).diags.map(d => "nazwy: " + names.diag_text(d) + "\n"), "")
+      return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
