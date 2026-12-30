@@ -10,8 +10,8 @@ type State
 
 fn sha256(b: Bytes, from: Int, to: Int) -> Bytes
   keys = round_keys()
-  first = numbers("6a09e667 bb67ae85 3c6ef372 a54ff53a 510e527f 9b05688c 1f83d9ab 5be0cd19")
-  var s = State(a: at(first, 0), b: at(first, 1), c: at(first, 2), d: at(first, 3), e: at(first, 4), f: at(first, 5), g: at(first, 6), h: at(first, 7))
+  // Początki ułamków z pierwiastków kwadratowych pierwszych ośmiu liczb pierwszych.
+  var s = State(a: 1779033703, b: 3144134277, c: 1013904242, d: 2773480762, e: 1359893119, f: 2600822924, g: 528734635, h: 1541459225)
   var k = from
   while k + 64 <= to
     s = mixed(s, words(b, k), keys)
@@ -93,31 +93,15 @@ fn mixed(s: State, w: List<Int>, keys: List<Int>) -> State
     i = i + 1
   return State(a: low32(s.a + a), b: low32(s.b + b), c: low32(s.c + c), d: low32(s.d + d), e: low32(s.e + e), f: low32(s.f + f), g: low32(s.g + g), h: low32(s.h + h))
 
+// Stałe z normy SHA-256: początki ułamków z pierwiastków sześciennych kolejnych 64 liczb pierwszych.
 fn round_keys() -> List<Int>
-  rows = [
-    "428a2f98 71374491 b5c0fbcf e9b5dba5 3956c25b 59f111f1 923f82a4 ab1c5ed5",
-    "d807aa98 12835b01 243185be 550c7dc3 72be5d74 80deb1fe 9bdc06a7 c19bf174",
-    "e49b69c1 efbe4786 0fc19dc6 240ca1cc 2de92c6f 4a7484aa 5cb0a9dc 76f988da",
-    "983e5152 a831c66d b00327c8 bf597fc7 c6e00bf3 d5a79147 06ca6351 14292967",
-    "27b70a85 2e1b2138 4d2c6dfc 53380d13 650a7354 766a0abb 81c2c92e 92722c85",
-    "a2bfe8a1 a81a664b c24b8b70 c76c51a3 d192e819 d6990624 f40e3585 106aa070",
-    "19a4c116 1e376c08 2748774c 34b0bcb5 391c0cb3 4ed8aa4a 5b9cca4f 682e6ff3",
-    "748f82ee 78a5636f 84c87814 8cc70208 90befffa a4506ceb bef9a3f7 c67178f2",
+  return [
+    1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+    3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+    666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+    430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298,
   ]
-  return numbers(join(rows, " "))
-
-// Liczby zapisane szesnastkowo, tak jak w normie SHA-256.
-fn numbers(text: String) -> List<Int>
-  example numbers("0a ff") == [10, 255]
-
-  return split(text, " ").map(t => hex_number(t))
-
-fn hex_number(text: String) -> Int
-  var n = 0
-  for c in chars(text)
-    n = n * 16 + digit(c)
-  return n
-
-// Wartość cyfry to liczba cyfr mniejszych od niej.
-fn digit(c: String) -> Int
-  return len(at(split("0123456789abcdef", c), 0))
