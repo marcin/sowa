@@ -8,7 +8,7 @@ fn new_state(env: names.Env, literals: LiteralPass) -> State
 // Pierwszy alfabetycznie typ, w którym zapisano wariant.
 fn variant_homes(env: names.Env) -> Map<String, String>
   var out = empty_map()
-  for t in values(env.types)
+  for t in env.type_list
     for x in terms_of(env, t.decl.name)
       match x
         NamedType n =>
