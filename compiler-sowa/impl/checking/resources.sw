@@ -5,12 +5,15 @@ fn check_resources(s: State, project: load.Project) -> State
       var out = check_main(s, project, f.decl, f.file.path)
       out = check_terminals(out, project, "resources")
       out = check_terminals(out, project, "resources.test")
-      out = check_windows(out, project, "resources")
-      out = check_windows(out, project, "resources.test")
+      out = check_no_settings(out, project, "resources")
+      out = check_no_settings(out, project, "resources.test")
       out = check_files(out, project, "resources", ".")
       out = check_files(out, project, "resources.test", "memory")
       out = check_servers(out, project, "resources")
       out = check_servers(out, project, "resources.test")
+      out = check_plain(out, project, "resources")
+      out = check_plain(out, project, "resources.test")
+      out = check_only(out, project)
       return check_fakes(out, project)
     NoKey =>
       if load.is_library(project)
@@ -54,7 +57,7 @@ fn check_resource(s: State, project: load.Project, part: String, name: String, s
   start = "[" + part + "] " + name + ": type = \"" + declared
   return toml_err(s, e.line, start + "\", a main ma " + name + ": " + shape)
 
-// ---------- Terminal, Window, Files i ExecutableFiles ----------
+// ---------- Terminal, Window, Speaker, Files i ExecutableFiles ----------
 
 fn kind_text(e: load.TomlEntry) -> String
   return load.toml_text(e.value, "type") as String or ""
@@ -77,19 +80,22 @@ fn check_terminals(s: State, project: load.Project, part: String) -> State
         out = toml_err(out, e.line, "[" + part + "] " + e.key + ": " + f.name + " " + problem)
   return out
 
-fn check_windows(s: State, project: load.Project, part: String) -> State
+fn check_no_settings(s: State, project: load.Project, part: String) -> State
   var out = s
-  for e in of_type(project, part, "Window")
-    for f in fields_in(e)
-      if f.name != "type"
-        start = "[" + part + "] " + e.key + ": " + f.name
-        out = toml_err(out, e.line, start + " nie jest polem Window (nie ma ustawień)")
+  for e in load.section(project.toml, part)
+    shape = kind_text(e)
+    if shape == "Window" || shape == "Speaker"
+      for f in fields_in(e)
+        if not contains(["type", "only"], f.name)
+          start = "[" + part + "] " + e.key + ": " + f.name
+          out = toml_err(out, e.line, start + " nie jest polem " + shape + " (jest tylko only)")
   return out
 
 fn terminal_problem(part: String, f: load.TomlField) -> String
   only_tests = "działa tylko w [resources.test]; program "
   match f.name
     "type" => return ""
+    "only" => return ""
     "args" =>
       if part == "resources"
         return only_tests + "dostaje argumenty z wiersza poleceń: sowa run -- ARGUMENTY"
@@ -102,7 +108,7 @@ fn terminal_problem(part: String, f: load.TomlField) -> String
       if f.value is load.TomlText
         return ""
       return "musi być tekstem, np. \"raz\\ndwa\""
-    _ => return "nie jest polem Terminal (są args i input)"
+    _ => return "nie jest polem Terminal (są args, input i only)"
 
 fn is_text_list(value: load.TomlValue) -> Bool
   match value
@@ -121,16 +127,16 @@ fn check_files(s: State, project: load.Project, part: String, sample: String) ->
   return out
 
 fn file_field_problem(project: load.Project, shape: String, f: load.TomlField, sample: String) -> String
-  if f.name == "type"
+  if contains(["type", "only"], f.name)
     return ""
   if f.name == "dir"
     if f.value is load.TomlText
       return ""
     return "dir musi być tekstem, np. dir = \"" + sample + "\""
   if shape == "ExecutableFiles"
-    return f.name + " nie jest polem ExecutableFiles (jest tylko dir)"
+    return f.name + " nie jest polem ExecutableFiles (są dir i only)"
   if f.name != "static"
-    return f.name + " nie jest polem Files (są dir i static)"
+    return f.name + " nie jest polem Files (są dir, static i only)"
   if f.value is not load.TomlText
     return "static musi być katalogiem z plikami, np. \"" + project.impl_dir + "/public\""
   problem = not_public(project, text_in(f.value))
@@ -163,10 +169,11 @@ fn server_problem(project: load.Project, f: load.TomlField) -> String
   value = text_in(f.value)
   match f.name
     "type" => return ""
+    "only" => return ""
     "listen" =>
       if is_listen(value)
         return ""
-      return "musi być adresem z portem, np. \"127.0.0.1:8080\""
+      return "musi być adresem z portem, np. \"127.0.0.1:7777\""
     "cors" =>
       if value == "*" || is_origin(value)
         return ""
@@ -175,7 +182,7 @@ fn server_problem(project: load.Project, f: load.TomlField) -> String
       if f.value is load.TomlText
         return not_public(project, value)
       return "musi być katalogiem z plikami strony, np. \"" + project.impl_dir + "/public\""
-    _ => return "nie jest polem Server (są listen, cors i static)"
+    _ => return "nie jest polem Server (są listen, cors, static i only)"
 
 fn text_in(value: load.TomlValue) -> String
   match value
@@ -218,6 +225,30 @@ fn not_public(project: load.Project, dir: String) -> String
       load.IsFile => return "musi być katalogiem, a jest plikiem"
       load.IsNothing => return "wskazuje katalog, którego nie ma: " + dir
   return ""
+
+// ---------- pozostałe typy ----------
+
+// Literówka nie może po cichu wyłączyć only ani nazwy zmiennej z tokenem.
+fn check_plain(s: State, project: load.Project, part: String) -> State
+  var out = s
+  for e in load.section(project.toml, part)
+    have = plain_fields(kind_text(e))
+    for f in fields_in(e)
+      if len(have) > 0 && not contains(["type", "only"] + have, f.name)
+        start = "[" + part + "] " + e.key + ": " + f.name + " nie jest polem " + kind_text(e)
+        out = toml_err(out, e.line, start + " (są " + join(have, ", ") + " i only)")
+  return out
+
+// Pola zasobów, które nie mają własnych reguł, poza type i only.
+fn plain_fields(kind: String) -> List<String>
+  match kind
+    "Db" => return ["url"]
+    "DbRead" => return ["url"]
+    "Http" => return ["url", "token_env", "fake"]
+    "Mailer" => return ["server", "from", "login_env"]
+    "Clock" => return ["now"]
+    "Random" => return ["seed", "seed_env"]
+    _ => return []
 
 // ---------- atrapy HTTP ----------
 

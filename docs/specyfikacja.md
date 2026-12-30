@@ -107,6 +107,7 @@ Wyjątkiem są pliki strony z pola `static` ([zalozenia.md](zalozenia.md#serwer)
 |---|---|
 | kod robi coś poza liczeniem | uprawnienia: bez `Db`, `Mailer` czy `Clock` w parametrach nie ma czym tego zrobić |
 | kod wysyła dane nie tam, gdzie trzeba | uprawnienia z zasobem: każdy `Mailer` to serwer z `sowa.toml`, adresu nie da się podać w kodzie |
+| prywatna funkcja w `impl/` po cichu używa zasobu | `only` przy zasobie: jego metodę wolno wywołać tylko w podanych modułach ([zatwierdzanie.md](zatwierdzanie.md#gdzie-wolno-używać-zasobu-only)) |
 | wyciek danych wrażliwych | typ `Secret` / `Pii`, którego nie da się wysłać ani zalogować poza funkcjami z `src/` (do ustalenia) |
 | furtka: kod spoza Sowy, `eval`, refleksja | brak w języku; wywołania bibliotek spoza Sowy tylko w `src/` |
 | nowa biblioteka | `[libraries]` w `sowa.toml`, pod CODEOWNERS i na górze `sowa review`; biblioteka jest czysta i nie ma zasobów ([biblioteki.md](biblioteki.md)) |

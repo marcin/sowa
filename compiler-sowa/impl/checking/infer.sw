@@ -342,7 +342,7 @@ fn unhandled(s: State, e: Expr, want: MaybeType, what: String) -> String
     _ => return ""
 
 fn is_io(cap: String) -> Bool
-  return cap == "Terminal" || cap == "Files" || cap == "ExecutableFiles" || cap == "Window"
+  return contains(["Terminal", "Files", "ExecutableFiles", "Window", "Speaker"], cap)
 
 fn unhandled_call(s: State, e: Expr, want: MaybeType, what: String, tries: Bool) -> String
   shape = type_of(s, e) as TypeExpr or return ""

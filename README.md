@@ -160,7 +160,7 @@ Porównanie objęło popularne języki i kilkadziesiąt projektów języków dla
 1. **Specyfikacja to granica, a nie widok.** Człowiek zatwierdza `src/` przez CODEOWNERS, `impl/` jest w PR zwinięty, a kompilator nie pozwala kodowi wyjść poza specyfikację. W OCamlu (`.mli`) i Adzie (`.ads`) podział plików służy kompilacji, a w Sowie odpowiedzialności. Kod wybranego modułu możesz też czytać: wystarczy dopisać go do CODEOWNERS. [Specyfikacja i kod](docs/specyfikacja.md)
 2. **Zatwierdzasz raz, działającą całość.** Nie czytasz pomysłu, który za godzinę się zmieni. Agent buduje, aż testy przejdą, a ty zatwierdzasz wersję końcową. Po zatwierdzeniu `sowa check --ci` pilnuje, że specyfikacja już się nie zmieni, a poprawki w `impl/` nie wymagają ponownej zgody. [Zatwierdzanie](docs/zatwierdzanie.md)
 3. **Lista decyzji zamiast diffu.** Nowe uprawnienie, luźniejszy warunek w typie, usunięty test: `sowa review` wyciąga je z całej zmiany i ustawia na górze. Czy warunek jest luźniejszy, rozstrzyga solver i pokazuje kontrprzykład („dopuszcza 101”). Zwykły diff pokazuje to tak samo jak zmianę nazwy zmiennej.
-4. **Uprawnienia jako zwykłe parametry.** `mail: Mailer` w sygnaturze znaczy „ten jeden serwer z `sowa.toml`”, a funkcja bez takich parametrów jest czysta. Nie trzeba osobnej konfiguracji architektury: z sygnatur w `src/` widać, który moduł może wysyłać, a który tylko liczy. Deno ma listę dozwolonych hostów, ale dla całego programu i dopiero w runtime. Języki z object capabilities (E, Pony, Austral) znają ten pomysł. Sowa łączy go z zatwierdzaniem: nowe uprawnienie zawsze jest na górze listy.
+4. **Uprawnienia jako zwykłe parametry.** `mail: Mailer` w sygnaturze znaczy „ten jeden serwer z `sowa.toml`”, a funkcja bez takich parametrów jest czysta. Nie trzeba osobnej konfiguracji architektury: z sygnatur w `src/` widać, który moduł może wysyłać, a który tylko liczy. Pole `only` przy zasobie mówi, [w których modułach wolno go używać](docs/zatwierdzanie.md#gdzie-wolno-używać-zasobu-only). Deno ma listę dozwolonych hostów, ale dla całego programu i dopiero w runtime. Języki z object capabilities (E, Pony, Austral) znają ten pomysł. Sowa łączy go z zatwierdzaniem: nowe uprawnienie zawsze jest na górze listy.
 5. **Testy, których agent nie osłabi.** `example`, `property`, `proof` i warunki wyniku (`-> Money(α <= total)`) w `src/` są częścią specyfikacji, więc agent nie poprawi testu, żeby przeszedł. `proof` kompilator udowadnia dla wszystkich danych, a `property` i warunki wyniku sprawdza na losowych, generowanych z typów. Testy mutacyjne (`--mutate`) pokazują, ile drobnych zmian w kodzie testy wykrywają, a których nie. `sowa ask` zamienia te niewykryte na [pytania do człowieka](docs/zatwierdzanie.md#sowa-ask-pytania-o-luki) z gotowym `example`.
 6. **Opisy, które nie zestarzeją się po cichu.** Doctesty (Rust, Elixir) sprawdzają kod w dokumentacji, ale nie tekst. Gdy zmieni się sygnatura, `docs.lock` wskaże akapity, które trzeba przejrzeć. Odnośniki z kodu do `.md` i `{Symbol}` w `.md` sprawdza kompilator.
 7. **Proces, którego nie da się obejść po cichu.** `sowa check` sprawdza też sam proces: czy CODEOWNERS obejmuje `src/`, `docs/`, `sowa.toml` i `docs.lock`. Bez tego wszystkie powyższe zabezpieczenia byłyby tylko umową.
@@ -246,7 +246,26 @@ Po `sowa run strona` strona jest pod adresem http://localhost:7777.
 
 `input` to wejście terminala, a `output` to, co program wypisał. Program widzi tylko to, co dostał od `run`: nie ma dostępu do strony, ciasteczek ani sieci. Gotowy przykład z serwerem to [podgląd Markdowna na żywo](examples/bmd_web/), a te same dwa pliki działają też w Node i w Bunie.
 
-- **Działają `Terminal`, `Clock`, `Random` i `Files` z plikami wbudowanymi** (`static = "impl/…"`). `Db`, `Server`, `Http`, `Mailer`, `Window`, `ExecutableFiles` i `Files` z katalogiem na dysku to błąd przy budowaniu.
+### Gra w oknie i na stronie
+
+Ten sam program z `Window` działa jako okno na komputerze (`sowa run`) i na stronie. Gotowa strona `index.html` powstaje obok programu, więc wystarczy podać ją dowolnym serwerem plików:
+
+```sh
+sowa build --target wasm examples/tetris
+python3 -m http.server 7777 --bind 127.0.0.1 --directory examples/tetris/.sowa
+```
+
+Gra jest pod adresem http://localhost:7777. Na własnej stronie `run` dostaje miejsce na obraz, zgodę na dźwięk i miejsce na pliki:
+
+```js
+await run(app, { canvas: document.querySelector("canvas"), sound: true, files: localStorage });
+```
+
+Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. Dźwięk zaczyna się po pierwszym klawiszu albo kliknięciu, bo wcześniej przeglądarka na niego nie pozwala.
+
+### Co działa
+
+- **Działają `Terminal`, `Clock`, `Random`, `Files`, `Window` i `Speaker`.** `Db`, `Server`, `Http`, `Mailer` i `ExecutableFiles` to błąd przy budowaniu. Pliki z katalogu na dysku (`dir`) są na stronie w jej pamięci (`localStorage`), osobno w każdej przeglądarce.
 - **Szybkość:** konwersja 10 MB Markdowna trwa ok. 2 razy dłużej niż w zwykłym programie na jednym wątku. `app.wasm` ma 0,2–0,7 MB, a po spakowaniu gzipem ok. jednej trzeciej tego.
 - Pozostałe opcje i ograniczenia opisuje [compiler/README.md](compiler/README.md#webassembly).
 
@@ -255,7 +274,7 @@ Po `sowa run strona` strona jest pod adresem http://localhost:7777.
 - [examples/hello/](examples/hello/): najprostszy program: pyta o imię i wypisuje powitanie.
 - [examples/shop/](examples/shop/): sklep w terminalu podzielony na katalogi. Funkcję z innego katalogu woła się z jego nazwą: `sales.total(x)`.
 - [examples/kwota/](examples/kwota/): program, który wypisuje kwotę słownie w wybranej walucie przez bibliotekę [examples/slownie/](examples/slownie/).
-- [examples/tetris/](examples/tetris/): Tetris w oknie: kolory, punkty i podgląd następnego klocka. Okna działają na razie tylko na macOS.
+- [examples/tetris/](examples/tetris/): Tetris w oknie: kolory, punkty i podgląd następnego klocka. Działa na macOS i w przeglądarce.
 - [examples/doom/](examples/doom/): chodzenie po mapie z Dooma w oknie, z teksturami, drzwiami i kluczem. Rysuje te same klatki co silnik w Bloodzie i służy do [porównania z nim](#sowa-i-blood).
 - [examples/invoices/](examples/invoices/): cały mały projekt do wystawiania faktur. Najszybciej pokazuje, o co chodzi.
 - [examples/weather/](examples/weather/): pogoda w terminalu. Pobiera prognozę z otwartego serwera Open-Meteo, a testy działają bez sieci.
@@ -265,6 +284,7 @@ Po `sowa run strona` strona jest pod adresem http://localhost:7777.
 - [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do [porównania z Bloodem](#sowa-i-blood), a [examples/bmd_web/](examples/bmd_web/) uruchamia go [w przeglądarce](#w-przeglądarce-webassembly) i podaje stronę serwerem w Sowie.
 - [examples/bcsv/](examples/bcsv/): program do plików CSV: liczenie, wybór kolumn, filtr i statystyki. Kopia pięciu poleceń `bcsv` z Blooda, z tym samym wynikiem i tymi samymi komunikatami błędów. Na dużych plikach raz wygrywa z oryginałem, a raz przegrywa, a [porownanie.md](examples/bcsv/docs/porownanie.md) mówi, ile i dlaczego.
 - [examples/todobackend/](examples/todobackend/): serwer zadań z bazą SQLite: REST API, strona i HTMX, kopia programu `todobackend` z Blooda. Pokazuje JSON w obie strony, pliki strony i [porównanie szybkości serwera](#sowa-i-blood).
+- [examples/tasman/](examples/tasman/): gra logiczna z 1995 roku przepisana z Turbo Pascala. Działa w oknie i gra dźwiękiem głośnika PC, a testy porównują jej ekrany co do punktu z klatkami oryginału. Działa na macOS i w przeglądarce.
 - [docs/specyfikacja.md](docs/specyfikacja.md): specyfikacja i kod osobno, izolacja, uprawnienia, co blokuje które zagrożenie.
 - [docs/zatwierdzanie.md](docs/zatwierdzanie.md): zatwierdzenie na końcu, `sowa review`, `docs.lock`, CODEOWNERS i kiedy to nie wystarcza.
 - [docs/zalozenia.md](docs/zalozenia.md): zasady i ustalona składnia.
@@ -299,4 +319,4 @@ Porównanie z Bloodem jest [wyżej](#sowa-i-blood).
 
 ## Status
 
-[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. Z `--native` (nowość, na razie tylko macOS na Apple Silicon) `sowa build` i `sowa run` używają własnego kompilatora Sowy: gotowy program powstaje w kilka–kilkadziesiąt milisekund, bez rustc ([pomiary](docs/kompilacja.md#własny-kompilator---native)). `sowa build --target wasm` daje program dla [przeglądarki](#w-przeglądarce-webassembly). `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/weather-from-files](examples/weather-from-files/), [examples/ttfx_decrypt](examples/ttfx_decrypt/), [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/), [examples/bmd](examples/bmd/), [examples/bcsv](examples/bcsv/), [examples/todobackend](examples/todobackend/), [examples/tetris](examples/tetris/) i [examples/doom](examples/doom/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.
+[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. Z `--native` (nowość, na razie tylko macOS na Apple Silicon) `sowa build` i `sowa run` używają własnego kompilatora Sowy: gotowy program powstaje w kilka–kilkadziesiąt milisekund, bez rustc ([pomiary](docs/kompilacja.md#własny-kompilator---native)). `sowa build --target wasm` daje program dla [przeglądarki](#w-przeglądarce-webassembly). `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/weather-from-files](examples/weather-from-files/), [examples/ttfx_decrypt](examples/ttfx_decrypt/), [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/), [examples/bmd](examples/bmd/), [examples/bcsv](examples/bcsv/), [examples/todobackend](examples/todobackend/), [examples/tetris](examples/tetris/), [examples/tasman](examples/tasman/) i [examples/doom](examples/doom/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.

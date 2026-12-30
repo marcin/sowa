@@ -99,7 +99,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 
   Koszt: dłuższe sygnatury i przekazywanie `db` przez kilka warstw. Formatter stawia uprawnienia na końcu listy parametrów, żeby było je łatwo znaleźć. Uprawnień w rekordach nie ma celowo: struktura „wszystkie zależności” zamieniłaby każdą funkcję, która ją dostaje, w funkcję, która może wszystko.
 
-  Odrzucona została też lista modułów z uprawnieniami w `sowa.toml` (`[resources.files]`). Dublowałaby to, co i tak widać w sygnaturach w `src/`, a te są chronione przez CODEOWNERS.
+  Odrzucona została też lista modułów z uprawnieniami w `sowa.toml` (`[resources.files]`). Dublowałaby to, co i tak widać w sygnaturach w `src/`, a te są chronione przez CODEOWNERS. Późniejsze [`only` przy zasobie](#only-gdzie-wolno-używać-zasobu-2026-12-30) to co innego: ogranicza jeden konkretny zasób i obejmuje też funkcje prywatne z `impl/`.
 - **Zatwierdzanie bez plików z zatwierdzeniami.** Wcześniej funkcje z `Net` albo `Db.write` trafiały do `effects.lock` (`approve = true`), a wybrane moduły do mapy efektów (`[review.files]`, `sowa effects`). Całość w [zatwierdzanie.md](zatwierdzanie.md).
 
   | Sposób | Ocena |
@@ -388,6 +388,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - typ małych liczb, np. lista z bajtem albo dwoma na element: `Bytes` trzyma już jeden bajt na liczbę i tyle tu wystarcza, a każdy kolejny typ liczb czytelnik musiałby znać,
   - funkcja do kopiowania kawałka listy: zwykła pętla znaczy to samo, a kompilator sam robi z niej jedno kopiowanie,
   - mniejszy zapas zwolnionej pamięci (4 albo 1 MB zamiast 32): gdy rosnące listy biorą miejsce z zapasu, pamięć gry prawie się od tego nie zmienia, a filtr dużego pliku CSV był o 2–3% wolniejszy.
+- **Dźwięk: uprawnienie `Speaker` (2026-12-30).** Program oddaje gotowe próbki jako zwykłą listę liczb, tak jak obraz w `Window`. Dźwięk liczy więc czysta funkcja, którą sprawdza zwykły `example`. Odrzucone:
+  - `tone(hz, ms)`: wystarcza na sygnał, ale nie na szum, nagranie ani na zjazd, w którym nowy ton nie zaczyna fali od nowa. Dźwięk [Tasmana](../examples/tasman/docs/ekrany.md#dźwięk) byłby tylko podobny do oryginału. Ton to krótka funkcja na liście,
+  - dźwięk jako metoda `Window`: program bez okna też może grać, a z typu parametru nie byłoby widać, że gra wydaje dźwięki,
+  - pliki WAV i MP3: dekoder w każdym programie. WAV da się przeczytać przez `read_bytes`,
+  - podawanie liczby próbek na sekundę i stereo: jeszcze dwie rzeczy do zapamiętania przy każdym `play`. 44100 i mono wystarczają na początek,
+  - `play`, które czeka na koniec: gra stałaby w miejscu. Skutek: program bez okna, który tylko gra, skończy się, zanim cokolwiek zabrzmi. Czy potrzebne jest osobne `wait()`, pokaże pierwszy taki program,
+  - Audio Queue Services z macOS: kolejka, w której przez chwilę nic nie było, połyka następny dźwięk.
 - **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([kompilacja.md](kompilacja.md)).
 - **Nawias przy działaniu po `or` (2026-12-27).** `get(m, k) as Int or 0 + 1` to błąd, który podaje oba zapisy: `(… or 0) + 1` i `… or (0 + 1)`. Czytający nie musi znać kolejności działań, a pomyłka w liczniku nie liczy już po cichu źle. Odrzucone:
   - po `or` całe wyrażenie, jak wcześniej: `or 0 + 1` dodawało jeden tylko wtedy, gdy klucza nie było,
@@ -436,6 +443,10 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `Files` i funkcja, która robi `Html` z pliku: program dostałby dostęp do dysku, a `Html` treść, której nie widać w kodzie,
   - dowolny katalog projektu: `static = "."` pokazałoby światu bazę. Katalog musi leżeć w `impl/` i nie może być dowiązaniem,
   - zatwierdzanie plików strony: zmieniają się często i są długie. `sowa review` wymienia je z nazwy, bo skryptów w przeglądarce nie ogranicza żadne uprawnienie.
+- **Domyślny port serwera: 7777 (2026-12-30).** Bez `listen` serwer słucha na `127.0.0.1:7777`, a wcześniej na `127.0.0.1:8080`, czego dokumentacja nie mówiła. Port łatwo zapamiętać i rzadko jest zajęty na komputerze programisty. Używają go niektóre serwery gier. Odrzucone:
+  - 8080, 8000, 5000 i 3000: często zajmują je inne narzędzia (Tomcat, serwer z Pythona, AirPlay na macOS, Node),
+  - 7692, czyli SOWA na klawiaturze telefonu: trudniej zapamiętać,
+  - domyślny adres `0.0.0.0`: program byłby widoczny w sieci, choć nikt tego nie wpisał.
 - **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
@@ -746,6 +757,33 @@ Opis: [zatwierdzanie.md](zatwierdzanie.md#sowa-ask-pytania-o-luki). Lista mutacj
 
 Do rozstrzygnięcia: scenariusze z kilku wywołań (np. druga faktura w roku), wyniki typu `Html` i czy CI ma wklejać pytania do PR razem z `sowa review`.
 
+## Zmienione wyniki w `sowa review` (2026-12-30)
+
+Opis: [zatwierdzanie.md](zatwierdzanie.md#zmienione-wyniki). Punkt wyjścia: większości funkcji w `src/` człowiek nie będzie czytał, bo to technika, a nie decyzje. Ktoś musiałby jednak rozstrzygnąć, co jest decyzją, a agent mógłby ważną regułę ukryć. Porównanie wyników działa bez względu na to, gdzie leży kod. Odrzucone:
+
+- **Agent oznacza ważne funkcje:** ten, kogo sprawdzamy, wybierałby, co sprawdzamy.
+- **Przenoszenie techniki do `impl/` bez porównania wyników:** `src/` byłoby krótsze, ale zmiana reguły przeniesionej do `impl/` nie zostawiłaby śladu w raporcie.
+- **Pokazywanie zmienionego kodu z `impl/`:** wraca czytanie kodu, a refaktoryzacja wygląda tak samo jak zmiana reguły.
+- **Te same dane co w `sowa ask`, czyli z jednej wersji kodu:** próba na `bmd` tego nie wykryła. Po dopisaniu `"data"` do dozwolonych schematów w `is_safe_url` raport pisał „bez różnic”. Teraz dane powstają z liczb i tekstów obu wersji, najczęściej z tych, które są tylko w jednej, a tekst z kodu jest też wstawiany w teksty z przykładów (`data://x.pl`).
+
+Ograniczenia: rzadki przypadek bez śladu w kodzie, nowa funkcja, zapisy do bazy i wysłane dane.
+
+Do rozstrzygnięcia: czy skoro zmiana wyniku i tak jest widoczna, można odchudzić `src/` do funkcji, które człowiek chce czytać; czy porównywać także scenariusze z `tests/`, żeby objąć zapisy do bazy.
+
+## Użycie zasobów w `sowa review` (2026-12-30)
+
+Opis: [zatwierdzanie.md](zatwierdzanie.md#użycie-zasobów). Uprawnienie mówi, z jakim serwerem wolno się łączyć, ale nie, co tam wolno wysłać. Odrzucone:
+
+- **Zapisywanie użycia w czasie testów:** pokazałoby tylko to, co uruchomił test, a ukryte wywołanie pod rzadkim warunkiem by przeszło. Z kodu widać wszystkie wywołania.
+- **Tylko wywołania metod (`ksef.post`):** ścieżkę i dane może liczyć inna funkcja, więc samo wywołanie się nie zmienia. Stąd lista funkcji, od których zależą dane.
+- **Pokazywanie całego kodu funkcji z uprawnieniami:** to znowu czytanie kodu.
+- **Terminal, zegar, losowość i okno:** nie wynoszą danych ani nic trwale nie zmieniają, a `terminal.write` zagłuszyłby resztę.
+
+Do rozstrzygnięcia:
+
+- ~~**Druga nazwa uprawnienia.**~~ Rozstrzygnięte: `kopia = ksef`, `[ksef]` i `match ksef` to błąd w obu kompilatorach ([Uprawnienie bez drugiej nazwy](#uprawnienie-bez-drugiej-nazwy-2026-12-30)).
+- **Dozwolone ścieżki w `sowa.toml`**, np. `paths = ["/invoices"]` przy `Http` i podkatalog tylko do odczytu przy `Files`. Wtedy inną ścieżkę zatrzymałby runtime, a nie uwaga człowieka.
+
 ## Biblioteki (2026-12-27)
 
 Opis: [biblioteki.md](biblioteki.md). Odrzucone:
@@ -816,18 +854,61 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 | własny kompilator (`--native`) z drugim generatorem dla WASM | odłożone: usunąłby rustc, ale runtime i tak kompiluje rustc, a generator to dużo pracy |
 | gotowy moduł `node:wasi` zamiast `sowa.js` | odrzucone: nie działa w przeglądarce, a w Node 22 kończył się awarią przy dużym wyjściu |
 | brakujące zasoby dopiero jako błąd w działaniu | odrzucone: program z `Db` zbudowałby się i zawiódł dopiero u użytkownika strony; błąd przy budowaniu ma linię `sowa.toml` |
-| `Files` z dysku przez WASI | odłożone: w przeglądarce nie ma dysku, a sprawdzanie, że ścieżka nie wychodzi z katalogu, używa funkcji, której WASI nie ma |
+| `Files` z dysku przez WASI | odrzucone: w przeglądarce nie ma dysku, a sprawdzanie, że ścieżka nie wychodzi z katalogu, używa funkcji, której WASI nie ma. Zamiast tego katalog jest w pamięci programu, a strona trzyma jego kopię w `localStorage` |
 
-`Window` też jeszcze nie działa w przeglądarce. `run` zajmuje wątek aż do końca programu, więc strona nie narysowałaby obrazu między jednym `show` a drugim. Pasuje do tego worker, ale to osobna praca.
+`Window` i `Speaker` działają w przeglądarce bez zmian w programie. Pętla gry nie oddaje sterowania, a strona narysuje obraz dopiero wtedy, gdy program stanie. Dlatego `show` wstrzymuje cały program do następnej klatki przez JSPI (`WebAssembly.Suspending`), które od września 2026 mają wszystkie duże przeglądarki. Odrzucone:
+
+- **Worker i wspólna pamięć (`SharedArrayBuffer`):** działa w starszych przeglądarkach, ale serwer musi wysyłać dwa dodatkowe nagłówki (COOP i COEP), więc zwykły serwer plików by nie wystarczył.
+- **Asyncify:** przerabia gotowy program tak, żeby umiał stanąć. Program jest większy i wolniejszy, a do budowania potrzeba dodatkowego narzędzia.
+- **Funkcja „jedna klatka” zamiast pętli:** ten sam program musiałby wyglądać inaczej na komputerze i na stronie.
+- **Zgoda na obraz, dźwięk i pliki bez pytania strony:** program dostaje tylko to, co strona poda w `run`, tak jak `main` dostaje tylko to, co stoi w `sowa.toml`.
 
 To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
+
+## Uprawnienie bez drugiej nazwy (2026-12-30)
+
+`sowa check` przepuszczał `kopia = ksef` i potem `kopia.post(...)`, choć według [zalozenia.md](zalozenia.md#uprawnienia) uprawnienie przechodzi tylko przez parametry. To samo dało się zrobić przez `match`, `as`, `or`, listę, pętlę i lambdę.
+
+| Wariant | Ocena |
+|---|---|
+| **nazwa uprawnienia tylko przed metodą albo w argumencie, którego parametr jest uprawnieniem** | **wybrane**: jedna reguła zamyka wszystkie drogi, a w przykładach i w `compiler-sowa` nie trzeba było nic zmieniać |
+| zakaz tylko dla `kopia = ksef` | odrzucone: zostają `match`, lista i lambda |
+| kompilator śledzi drugie nazwy | odrzucone: człowiek też musiałby je śledzić przy czytaniu |
+| wyjątek dla `_ = ksef`, żeby uciszyć uwagę o nieużywanym parametrze | odrzucone: `_` da się potem odczytać, więc `_.post(...)` obchodziłoby zakaz |
+
+## `only`: gdzie wolno używać zasobu (2026-12-30)
+
+Sygnatura mówi, że funkcja dostaje `Http`, ale nie mówi, który to serwer. Agent może też w `impl/` dopisać prywatną funkcję, która wysyła coś nowego przez zasób dostępny w tym miejscu. `only = ["ksef"]` przy zasobie mówi człowiekowi, które pliki wystarczy obserwować, a resztę odrzuca kompilator. Reguła działa dlatego, że uprawnienie nie ma drugiej nazwy: kompilator przechodzi od `main` za argumentami wywołań i zna każde miejsce, do którego zasób dochodzi.
+
+| Wariant | Ocena |
+|---|---|
+| **`only = [...]` przy zasobie, zakaz wywołania metody poza listą** | **wybrane**: jedno pole w pliku, który człowiek i tak zatwierdza; dotyczy konkretnego zasobu |
+| zakaz także przekazywania zasobu dalej | odrzucone: na liście musiałby stać `main` i każda warstwa po drodze, więc lista przestałaby mówić, kto naprawdę używa zasobu |
+| lista dla typu, np. wszystkie `Http` | odrzucone: jeden dozwolony serwer otwierałby pozostałe |
+| osobna sekcja „moduł → zasoby” | odrzucone: to samo w drugim miejscu, daleko od adresu zasobu |
+| lista funkcji zamiast modułów | odrzucone: funkcje prywatne zmieniają się często, a wtedy każda zmiana wymaga zgody na `sowa.toml` |
+| wzorce i całe katalogi (`"tax/*"`) | odrzucone na razie: nowy plik w katalogu dostawałby zasób bez decyzji człowieka |
+| obowiązkowe `only` | odrzucone: w małym programie to tylko dodatkowy wpis |
+
+Literówka w nazwie pola (`onyl`) po cichu wyłączałaby ochronę, dlatego nieznane pole jest teraz błędem przy każdym typie zasobu. Wcześniej `Db`, `DbRead`, `Http`, `Mailer`, `Clock` i `Random` je pomijały.
+
+`only` nie sprawdza, co moduł z listy robi z zasobem. Możliwy następny krok to lista ścieżek przy `Http`.
+
+## Gra z 1995 roku w oknie (2026-12-30)
+
+[examples/tasman](../examples/tasman/) to gra przepisana z Turbo Pascala. Krok gry daje polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk. Osobna funkcja rozkłada je na klatki okna.
+
+- **Polecenia zamiast całych klatek:** krok gry to kilka poleceń, a nie 224 000 punktów. Pauzy i dźwięki leżą między nimi, więc krok Tasmana w trzech obrazkach to zwykła lista, którą widać w `example`.
+- **Czas liczony klatkami, a nie zegarem:** `show` trzyma 60 klatek na sekundę, więc klatka to 50/3 ms. Pokaz jest dzięki temu zwykłą funkcją, a test przechodzi przez 10 sekund gry od razu.
+- **Serwer i strona z JavaScriptem, odrzucone:** pierwsza wersja działała tak, zanim powstało `Window`. Malowanie, klawisze i dźwięk były w JavaScripcie, więc połowy gry nie sprawdzał żaden test.
+- **Porównanie obrazków PNG w testach, odrzucone:** 13 klatek w repozytorium i dekoder PNG tylko dla testów. Skrót to jedna liczba, a różnicę i tak ogląda się na ekranie.
 
 ## Otwarte pytania
 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?

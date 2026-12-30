@@ -1,0 +1,42 @@
+desc Plansze i ich zapis w plikach ETP.
+why format-plikow.md#plansze-etp
+
+type Item = Grass | Empty | Nitro | Coin | Stone | Fence | Wall | Tasman | Exit
+  desc Co leży na polu. Kolejność jest taka jak numery w pliku: Grass to 0, Empty to 1 i tak dalej.
+
+type Level
+  desc Plansza 10×10. Pola idą wierszami od lewego górnego rogu.
+
+  items: List<Item>
+  slowdown: Int
+  code: String
+
+fn read_levels(file: Bytes) -> List<Level>
+  desc Czyta plansze zapisane jedna za drugą.
+
+  example read_levels(level_bytes(Level(items: level_items(["T$E"]), slowdown: 100, code: "PROBNA."), 1)) == [Level(items: level_items(["T$E"]), slowdown: 100, code: "PROBNA.")]
+
+fn level_bytes(level: Level, number: Int) -> Bytes
+  desc Plansza w tym samym zapisie, w którym trzymała ją gra z 1995 roku.
+
+  example len(level_bytes(Level(items: level_items([]), slowdown: 100, code: "PROBNA."), 1)) == 122
+
+fn all_levels(data: Files, own: Files) -> List<Level>
+  desc Plansze z gry, a za nimi plansze zrobione w edytorze.
+
+  example len(all_levels(data, own)) == 32
+
+fn save_level(level: Level, own: Files) -> FileSaved | FileError
+  desc Dopisuje planszę na koniec pliku z własnymi planszami.
+
+fn level_items(rows: List<String>) -> List<Item>
+  desc
+    Plansza narysowana znakami, do przykładów: `.` trawa, spacja puste pole, `n` nitrogliceryna, `$` moneta,
+    `o` kamień, `|` płot, `#` mur, `T` Tasman, `E` wyjście. Brakujące pola to trawa.
+
+  example level_items(["To"]).filter(item => item != Grass) == [Tasman, Stone]
+
+fn drawing(items: List<Item>, width: Int, height: Int) -> List<String>
+  desc Odwrotność {level_items}: lewy górny róg planszy narysowany znakami.
+
+  example drawing(level_items(["T o", "#$E"]), 3, 2) == ["T o", "#$E"]

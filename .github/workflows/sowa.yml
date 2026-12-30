@@ -41,6 +41,11 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('compiler/Cargo.lock', 'compiler/src/**') }}
           restore-keys: cargo-${{ runner.os }}-
 
+      # Program z oknem czeka na klatkę przez WebAssembly.Suspending, a Node ma je od wersji 25.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
       # wasm32-wasip1 jest potrzebne testom `sowa build --target wasm`, które uruchamiają programy w Node.
       - name: Kompilator
         working-directory: compiler
@@ -69,8 +74,9 @@ jobs:
             sowa check --ci "$(dirname "$t")"
           done
 
-      # Jeden komentarz w PR, poprawiany przy każdym pushu. W PR z forka token nie może pisać,
-      # więc wtedy raport zostaje tylko w logu.
+      # Jeden komentarz w PR, poprawiany przy każdym pushu, tylko z projektami, w których coś się zmieniło.
+      # Bez takich projektów komentarza nie ma, a poprzedni znika. W PR z forka token nie może pisać, więc
+      # wtedy raport zostaje tylko w logu.
       - name: Raport sowa review
         if: github.event_name == 'pull_request'
         continue-on-error: true
@@ -87,11 +93,14 @@ jobs:
             echo "Zmiany w specyfikacji: \`$BASE\` (${base:0:7}) → głowa PR ($(git rev-parse --short HEAD))."
             for t in examples/*/sowa.toml; do
               d=$(dirname "$t")
+              # Bez zmian wyjście jest puste. Gdy review się nie uda, raportem jest jego błąd.
+              report=$(sowa review --base "$base" "$d" 2> errors.txt) || report=$(cat errors.txt)
+              [ -n "$report" ] || continue
               echo
               echo "### $d"
               echo
               echo '```'
-              sowa review --base "$base" "$d" 2>&1 || true
+              echo "$report"
               echo '```'
             done
           } > review.md
@@ -103,6 +112,10 @@ jobs:
           fi
           id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
+          if ! grep -q '^### ' review.md; then
+            [ -z "$id" ] || gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id"
+            exit 0
+          fi
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@review.md > /dev/null
           else

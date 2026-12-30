@@ -874,7 +874,7 @@ const $STATUS = { Ok: 200, Redirect: 303, BadRequest: 400, NotFound: 404, BadGat
 const $METHODS = { GET: "Get", HEAD: "Get", POST: "Post", PUT: "Put", PATCH: "Patch", DELETE: "Delete" };
 
 function $mkserver(spec) {
-  const listen = spec.listen || "127.0.0.1:8080";
+  const listen = spec.listen || "127.0.0.1:7777";
   const i = listen.lastIndexOf(":");
   const hostname = listen.slice(0, i), port = Number(listen.slice(i + 1));
   return {

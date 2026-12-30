@@ -15,7 +15,7 @@ use crate::env::{Env, BUILTIN_RECORDS};
 use crate::project::{self, MdFile, Project};
 use crate::solver::{self, Num, Verdict};
 use crate::toml::{Entry, Value};
-use crate::{docslock, library, plural};
+use crate::{docslock, graph, library, plural, results, uses};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -976,7 +976,7 @@ fn quoted(v: &Value) -> String {
     }
 }
 
-fn first_field(v: &Value) -> Option<String> {
+pub fn first_field(v: &Value) -> Option<String> {
     let Value::Table(kv) = v else { return None };
     kv.iter().find_map(|(k, x)| match x {
         Value::Str(s) if k != "type" && !k.ends_with("_env") => Some(s.clone()),
@@ -988,6 +988,10 @@ fn first_field(v: &Value) -> Option<String> {
 fn res_desc(v: &Value) -> String {
     let ty = v.str("type").unwrap_or("?");
     let mut parts = vec![];
+    // Domyślny adres też zatwierdza człowiek, więc musi go widzieć.
+    if ty == "Server" && v.get("listen").is_none() {
+        parts.push(format!("nasłuch {}", crate::runtime::LISTEN));
+    }
     if let Value::Table(kv) = v {
         for (k, x) in kv {
             if k == "type" {
@@ -1001,6 +1005,7 @@ fn res_desc(v: &Value) -> String {
                 "cors" if s == "*" => "dostęp z każdej strony w przeglądarce".into(),
                 "cors" => format!("dostęp ze strony {}", s),
                 "from" => format!("nadawca {}", s),
+                "only" => format!("tylko w {}", s.trim_matches(['[', ']'])),
                 "now" => format!("zegar zatrzymany na {}", s),
                 "fake" => format!("atrapa {}", s),
                 "args" => format!("argumenty {}", quoted(x)),
@@ -1081,12 +1086,14 @@ fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>
     }
     let _ = std::fs::remove_dir_all(tmp);
     std::fs::create_dir_all(tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
-    let dir = tmp.join("base");
+    // Ten sam układ co w repozytorium, bo results.rs uruchamia tę wersję, a ona szuka bibliotek obok siebie.
+    let repo = tmp.join("repo");
+    let dir = repo.join(&prefix);
     unpack(&top, &tree, &dir)?;
     // Biblioteka z tego samego repozytorium też jest z REF, a spoza niego bierze się z dysku.
     let lib = |path: &str| match library::in_repo(&prefix, path) {
         Some(rel) => {
-            let dir = tmp.join("libs").join(&rel);
+            let dir = repo.join(&rel);
             // Gdy w REF jej nie ma, katalog zostaje pusty i load_with zgłasza brak sowa.toml.
             let _ = unpack(&top, &format!("{}:{}", reference, rel), &dir);
             dir
@@ -1125,6 +1132,7 @@ fn pad(s: &str, w: usize) -> String {
     format!("{}{}", s, " ".repeat(w.saturating_sub(n)))
 }
 
+// Raport mówi tylko o tym, co się zmieniło. Bez zmian jest pusty.
 pub fn review(p: &Project, env: &Env, reference: &str, mutate: bool) -> Result<String, String> {
     let tmp = std::env::temp_dir().join(format!("sowa-review-{}", std::process::id()));
     let res = load_base(&p.root, reference, &tmp).map(|base| report(p, env, base, mutate));
@@ -1221,9 +1229,7 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
     if fresh {
         let rest = if summary.is_some() { ", reszta zwykła" } else { "" };
         o.push_str(&format!("{}: nowy projekt, {}{}\n", head, count, rest));
-    } else if all.is_empty() {
-        o.push_str(&format!("{}: bez zmian\n", head));
-    } else {
+    } else if !all.is_empty() {
         o.push_str(&format!("{}: {}\n", head, count));
     }
     if !all.is_empty() {
@@ -1257,11 +1263,19 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
         o.push_str(&format!("{}zwykłe: {}\n", " ".repeat(6), s));
     }
 
+    if !fresh {
+        let (og, ng) = (graph::nodes(&benv), graph::nodes(env));
+        let changed = graph::changed(&og, &ng);
+        let res = p.toml.get("resources").map_or(&[][..], |r| r);
+        o.push_str(&uses::text((&benv, &og), (env, &ng), &changed, res));
+        o.push_str(&results::text((&base, &benv, &og), (p, env, &ng), &changed));
+    }
+
     let (files, lines, owned) = rv.impl_stats();
     o.push('\n');
     let code = format!("Kod ({}/)", p.impl_dir);
     if files == 0 {
-        o.push_str(&format!("{}: bez zmian.\n", code));
+        // Kod ten sam: niżej mogą być jeszcze pliki strony i warunki funkcji ze zmienioną sygnaturą.
     } else if owned.is_empty() {
         o.push_str(&format!(
             "{}: {}, {}, nie wymaga przeglądu.\n",
@@ -1294,8 +1308,10 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
             o.push_str("      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n");
         }
     }
-    o.push_str(&proofs(env, &rv.changed_fns(true)));
-    if mutate {
+    // Bez części „Kod” ten wiersz nie ma pod czym stać, więc jest osobną częścią.
+    let proven = proofs(env, &rv.changed_fns(true));
+    o.push_str(&if files == 0 { proven.replace("      warunki", "Warunki") } else { proven });
+    if mutate && !o.trim().is_empty() {
         let fns = rv.changed_fns(false);
         if fns.is_empty() {
             o.push_str("      mutacje: zmiany nie dotykają ciał funkcji\n");
@@ -1307,8 +1323,15 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
         }
     }
 
+    let unlocked = !fresh && base.root.join(docslock::FILE).exists() && !p.root.join(docslock::FILE).exists();
+    // Puste linie rozdzielają części, a każdej z nich może nie być.
+    let mut o = o.trim_start_matches('\n').replace("\n\n\n", "\n\n");
+    if o.trim().is_empty() && !unlocked {
+        return String::new();
+    }
     match docslock::pending(p, env) {
-        None => o.push_str(&format!("\nNie ma {}: opisy w {}/ nie są śledzone.\n", docslock::FILE, p.docs_dir)),
+        None if unlocked => o.push_str(&format!("\nUsunięty {}: opisy w {}/ nie są już śledzone.\n", docslock::FILE, p.docs_dir)),
+        None => {}
         Some(pd) if pd.is_empty() => {}
         Some(pd) => {
             // Po jednym wierszu na plik: `plik.md: cały plik, #sekcja, #sekcja`.
@@ -1335,7 +1358,7 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
             o.push_str("      po przejrzeniu: sowa review --confirm-docs\n");
         }
     }
-    o
+    o.trim_start_matches('\n').to_string()
 }
 
 // `Http (ksef) mają tylko: main, handle, post_ksef` dla uprawnień, które pojawiły się w zmianie.

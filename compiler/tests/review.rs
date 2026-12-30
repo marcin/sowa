@@ -63,7 +63,7 @@ fn zbedne_nawiasy_nic_nie_zmieniaja() {
         "  property f(a, b, m) == (not (a && b))\n  example (1 + 2) * 3 == 9\n",
         "  property (f(a, b, m)) == (not ((a) && b))\n  example ((1 + 2) * 3) == 9\n",
     );
-    assert!(text.ends_with("bez zmian"), "{}", text);
+    assert_eq!(text, "");
 }
 
 // Zasób bez ustawień bierze się z parametru main w src/. Usunięcie zbędnego wpisu z sowa.toml niczego
@@ -154,11 +154,93 @@ fn serwer_i_pliki_strony() {
     assert!(text.contains(want) && text.contains("Strona: 2 pliki: impl/public/index.html, impl/public/js/a.js.\n"), "{}", text);
     commit();
     assert!(!review().contains("Strona:"), "{}", review());
+    // Domyślny adres też widać.
+    std::fs::write(dir.join("sowa.toml"), toml(", static = \"impl/public\"").replace("listen = \"127.0.0.1:0\", ", "")).unwrap();
+    let text = review();
+    assert!(text.contains("Server: nasłuch 127.0.0.1:7777, pliki strony z impl/public"), "{}", text);
+    git(&dir, &["checkout", "-q", "sowa.toml"]);
     std::fs::write(dir.join("impl/public/js/a.js"), "2\n").unwrap();
     std::fs::write(dir.join("impl/public/.notatki"), "to nie jest plik strony").unwrap();
     let text = review();
-    let want = "Kod (impl/): bez zmian.\nStrona: 1 plik: impl/public/js/a.js.\n      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n";
-    assert!(text.contains("sowa.toml): bez zmian") && text.contains(want), "{}", text);
+    let want = "Strona: 1 plik: impl/public/js/a.js.\n      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n";
+    assert_eq!(text, want);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Raport mówi tylko o tym, co się zmieniło. Bez zmian wyjście jest puste, a jedno zdanie idzie na stderr.
+#[test]
+fn raport_bez_czesci_bez_zmian() {
+    let code = |n: &str| format!("fn main(terminal: Terminal)\n  terminal.write(\"{}\")\n", n);
+    let dir = files(
+        "review-tylko-zmiany",
+        &[
+            ("sowa.toml", "[project]\nname = \"p\"\n"),
+            ("docs/README.md", "# p\n"),
+            ("src/main.sowa", "fn main(terminal: Terminal)\n"),
+            ("impl/main.sw", &code("a")),
+        ],
+    );
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "a"]);
+    let review = |args: &[&str]| {
+        let out = sowa(&dir, &[&["review", "--base", "HEAD"], args].concat(), b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        (out.text(), out.stderr)
+    };
+    let none = (String::new(), "p: bez zmian względem HEAD\n".to_string());
+    assert_eq!(review(&[]), none);
+    assert_eq!(review(&["--mutate"]), none);
+
+    // Sam kod: ani słowa o specyfikacji i o docs.lock, którego nie było.
+    std::fs::write(dir.join("impl/main.sw"), code("b")).unwrap();
+    assert_eq!(review(&[]), ("Kod (impl/): 1 plik, 2 linie, nie wymaga przeglądu.\n".into(), String::new()));
+    git(&dir, &["checkout", "-q", "."]);
+
+    // Sama dokumentacja: ani słowa o kodzie.
+    std::fs::write(dir.join("docs/README.md"), "# p\n\nNowy akapit.\n").unwrap();
+    let (text, _) = review(&[]);
+    assert!(text.starts_with("Specyfikacja (") && !text.contains("Kod (") && !text.contains("docs.lock"), "{}", text);
+    git(&dir, &["checkout", "-q", "."]);
+
+    // Usunięcie docs.lock wyłącza śledzenie opisów, więc to zmiana.
+    std::fs::write(dir.join("docs.lock"), "").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "b"]);
+    std::fs::remove_file(dir.join("docs.lock")).unwrap();
+    assert_eq!(review(&[]).0, "Usunięty docs.lock: opisy w docs/ nie są już śledzone.\n");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Lista modułów przy zasobie mówi, gdzie wolno go używać, więc dodanie, poszerzenie i usunięcie widać na górze.
+#[test]
+fn lista_modulow_przy_zasobie() {
+    let toml = |only: &str| format!("[project]\nname = \"p\"\n\n[resources]\nksef = {{ type = \"Http\", url = \"https://ksef.example\"{} }}\n", only);
+    let all = [
+        ("sowa.toml", &*toml("")),
+        ("docs/README.md", "# p\n"),
+        ("src/main.sowa", "fn main(ksef: Http)\n"),
+        ("impl/main.sw", "fn main(ksef: Http)\n  send(ksef)\n"),
+        ("src/orders.sowa", "fn send(ksef: Http)\n"),
+        ("impl/orders.sw", "fn send(ksef: Http)\n  ksef.post(\"/\", \"\")\n"),
+    ];
+    let dir = files("review-only", &all);
+    git(&dir, &["init", "-q"]);
+    let steps = [("", "https://ksef.example"), (", only = [\"orders\"]", "tylko w orders"), (", only = [\"orders\", \"main\"]", "tylko w orders, main"), ("", "")];
+    for w in steps.windows(2) {
+        let ((old, before), (new, after)) = (w[0], w[1]);
+        std::fs::write(dir.join("sowa.toml"), toml(old)).unwrap();
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "a"]);
+        std::fs::write(dir.join("sowa.toml"), toml(new)).unwrap();
+        let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        let text = out.text();
+        let line = text.lines().find(|l| l.contains("zmieniony zasób")).unwrap_or_else(|| panic!("{}", text));
+        let (from, to) = line.split_once(" → ").unwrap();
+        assert!(from.contains(before) && to.contains(after), "{}", line);
+        assert!(!new.is_empty() || !to.contains("tylko w"), "{}", line);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -237,4 +319,195 @@ fn liczba_losowych_danych() {
     // Sam wpis z liczbą domyślną nic nie zmienia.
     assert_eq!(after("", &test(10)), "");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Projekt w podkatalogu repozytorium, z biblioteką obok, a potem zmiana plików i raport o wynikach.
+const RESULTS: [(&str, &str); 6] = [
+    ("app/sowa.toml", "[project]\nname = \"app\"\n\n[libraries]\nrates = { path = \"../rates\" }\n"),
+    (
+        "app/src/main.sowa",
+        "type Line\n  net: Money(α >= 0)\n  count: Int(α > 0)\n\nfn main(terminal: Terminal)\n\n\
+         fn line_net(line: Line) -> Money\n\nfn total(lines: List<Line>) -> Money\n\n\
+         fn discount(count: Int(α >= 0)) -> Int\n\nfn is_safe(url: String) -> Bool\n  example is_safe(\"https://x.pl\") == true\n\n\
+         fn with_rate(count: Int(α >= 0 && α < 1000)) -> Int\n\nfn label(count: Int) -> String\n",
+    ),
+    (
+        "app/impl/main.sw",
+        "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\n\
+         fn line_net(line: Line) -> Money\n  return round(line.net * line.count, 2)\n\n\
+         fn total(lines: List<Line>) -> Money\n  return sum(lines.map(l => line_net(l)))\n\n\
+         fn discount(count: Int(α >= 0)) -> Int\n  if count >= limit()\n    return 10\n  return 0\n\n\
+         fn limit() -> Int\n  return 7300\n\n\
+         fn is_safe(url: String) -> Bool\n  return contains([\"http\", \"https\"], at(split(url, \":\"), 0))\n\n\
+         fn with_rate(count: Int(α >= 0 && α < 1000)) -> Int\n  return count * rates.rate()\n\n\
+         fn label(count: Int) -> String\n  return \"n: \" + to_string(count)\n",
+    ),
+    ("rates/sowa.toml", "[project]\nname = \"rates\"\n"),
+    ("rates/src/rates.sowa", "fn rate() -> Int\n"),
+    ("rates/impl/rates.sw", "fn rate() -> Int\n  return 23\n"),
+];
+
+fn results(name: &str, edits: &[(&str, &str, &str)]) -> String {
+    let dir = files(&format!("review-wyniki-{}", name), &RESULTS);
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "a"]);
+    for (file, from, to) in edits {
+        let old = std::fs::read_to_string(dir.join(file)).unwrap();
+        assert!(old.contains(from), "{} nie ma {:?}", file, from);
+        std::fs::write(dir.join(file), old.replace(from, to)).unwrap();
+    }
+    let app = dir.join("app");
+    let out = sowa(&app, &["check"], b"");
+    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    let out = sowa(&app, &["review", "--base", "HEAD"], b"");
+    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    std::fs::remove_dir_all(dir).unwrap();
+    let text = "\n".to_string() + &out.text();
+    let at = text.find("\nWyniki:").map_or(text.len(), |i| i + 1);
+    text[at..].split("Kod (impl/)").next().unwrap().to_string()
+}
+
+const CODE: &str = "app/impl/main.sw";
+
+#[test]
+fn wynik_inny_po_zmianie_w_impl() {
+    let text = results("kwota", &[(CODE, "round(line.net * line.count, 2)", "round(line.net, 0) * line.count")]);
+    assert!(text.contains("2 funkcje dają inny wynik"), "{}", text);
+    assert!(text.contains("  line_net  inny wynik dla ") && text.contains("zmieniony kod: line_net impl/main.sw:"), "{}", text);
+    assert!(text.contains("było: ") && text.contains("jest: "), "{}", text);
+    // total zmienia się tylko przez line_net, więc nie ma własnego opisu.
+    assert!(text.contains("zmienia się przez to także: total") && !text.contains("  total  inny"), "{}", text);
+    // Funkcji, do których zmiana nie sięga, raport nie uruchamia.
+    assert!(text.contains("porównane: 2 funkcje"), "{}", text);
+}
+
+// Próg i tekst z kodu trafiają do danych, także gdy są w funkcji spoza specyfikacji i tylko w jednej wersji.
+#[test]
+fn wynik_inny_tylko_przy_progu() {
+    let text = results("prog", &[(CODE, "return 7300", "return 7301")]);
+    assert!(text.contains("discount(7300)") && text.contains("było: 10") && text.contains("jest: 0"), "{}", text);
+    assert!(text.contains("zmieniony kod: limit impl/main.sw:"), "{}", text);
+}
+
+#[test]
+fn wynik_inny_dla_nowego_tekstu() {
+    let text = results("tekst", &[(CODE, "[\"http\", \"https\"]", "[\"http\", \"https\", \"data\"]")]);
+    assert!(text.contains("is_safe(\"data") && text.contains("było: false") && text.contains("jest: true"), "{}", text);
+}
+
+#[test]
+fn nowy_blad_programu_to_inny_wynik() {
+    let text = results("blad", &[(CODE, "return \"n: \" + to_string(count)", "return \"n: \" + to_string(100 / count)")]);
+    assert!(text.contains("label(0)") && text.contains("jest: błąd programu: ") && !text.contains("błąd programu: błąd"), "{}", text);
+}
+
+#[test]
+fn zmiana_w_bibliotece_zmienia_wynik() {
+    let text = results("biblioteka", &[("rates/impl/rates.sw", "return 23", "return 24")]);
+    assert!(text.contains("  with_rate  inny wynik") || text.contains("także: with_rate"), "{}", text);
+}
+
+#[test]
+fn ten_sam_wynik_po_refaktoryzacji() {
+    let text = results(
+        "refaktoryzacja",
+        &[(CODE, "  return sum(lines.map(l => line_net(l)))", "  var out = 0\n  for l in lines\n    out = out + line_net(l)\n  return out")],
+    );
+    assert!(text.starts_with("Wyniki: bez różnic na losowych danych (to nie dowód)\n") && text.contains("porównane: 1 funkcja"), "{}", text);
+}
+
+#[test]
+fn raport_mowi_czego_nie_porownal() {
+    let sign = "label(count: Int) -> String";
+    let new = "label(count: Int, big: Bool) -> String";
+    let text = results("sygnatura", &[(CODE, sign, new), ("app/src/main.sowa", sign, new)]);
+    assert!(text.contains("nieporównane, zmienione parametry: label"), "{}", text);
+}
+
+#[test]
+fn komentarz_nie_uruchamia_porownania() {
+    let text = results("komentarz", &[(CODE, "  return 7300", "  // Od tylu sztuk jest rabat.\n\n  return 7300")]);
+    assert_eq!(text, "", "{}", text);
+}
+
+// Część raportu o użyciu zasobów po zmianie impl/main.sw.
+fn uses(name: &str, edits: &[(&str, &str)]) -> String {
+    uses_after(name, edits, None)
+}
+
+// error to błąd, który sowa check ma zgłosić po zmianie. Raport powstaje także dla kodu z błędem.
+fn uses_after(name: &str, edits: &[(&str, &str)], error: Option<&str>) -> String {
+    let main = "fn main(api: Http, files: Files, terminal: Terminal)\n";
+    let toml = "[project]\nname = \"p\"\n\n[resources]\napi = { type = \"Http\", url = \"https://api.firma.pl\" }\nfiles = { type = \"Files\", dir = \"dane\" }\n";
+    let code = format!(
+        "{}  terminal.write(send(\"a\", api))\n  _ = files.write(\"log.txt\", \"a\")\n\n\
+         fn send(text: String, api: Http) -> String\n  match api.post(path(), text)\n    HttpResponse r => return r.body\n    HttpError => return \"\"\n\n\
+         fn path() -> String\n  return \"/faktury\"\n",
+        main
+    );
+    let dir = files(&format!("review-zasoby-{}", name), &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.sw", &code)]);
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "a"]);
+    let mut new = code.clone();
+    for (from, to) in edits {
+        assert!(new.contains(from), "nie ma {:?}", from);
+        new = new.replace(from, to);
+    }
+    std::fs::write(dir.join("impl/main.sw"), new).unwrap();
+    let out = sowa(&dir, &["check"], b"");
+    assert_eq!(out.code, Some(error.is_some() as i32), "{}{}", out.text(), out.stderr);
+    assert!(out.stderr.contains(error.unwrap_or("")), "{}", out.stderr);
+    let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    std::fs::remove_dir_all(dir).unwrap();
+    let text = "\n".to_string() + &out.text();
+    let at = text.find("\nUżycie zasobów").map_or(text.len(), |i| i + 1);
+    text[at..].split("\nKod (impl/)").next().unwrap().to_string()
+}
+
+const SEND: &str = "  match api.post(path(), text)";
+
+#[test]
+fn nowe_uzycie_zasobu_w_impl() {
+    let text = uses("nowe", &[(SEND, "  _ = api.post(\"/kopia\", text)\n  match api.post(path(), text)")]);
+    assert!(text.contains("): 1 zmiana\n") && text.contains("nowe       send  impl/main.sw:"), "{}", text);
+    assert!(text.contains("(api: https://api.firma.pl)\n        api.post(\"/kopia\", text)\n"), "{}", text);
+
+    let text = uses("zmienione", &[("files.write(\"log.txt\", \"a\")", "files.write(\"../log.txt\", \"b\")")]);
+    assert!(text.contains("zmienione  main") && text.contains("było: files.write(\"log.txt\", \"a\")\n        jest: files.write(\"../log.txt\", \"b\")"), "{}", text);
+}
+
+// Druga nazwa zasobu to błąd kompilacji, a raport i tak pokazuje użycie, które się za nią kryje.
+#[test]
+fn zasob_pod_druga_nazwa() {
+    let ways = [
+        "  k = api\n  _ = k.post(\"/kopia\", text)\n",
+        "  match api\n    k => _ = k.post(\"/kopia\", text)\n",
+        "  k = api as Http or return \"\"\n  _ = k.post(\"/kopia\", text)\n",
+        "  for k in [api]\n    _ = k.post(\"/kopia\", text)\n",
+        "  _ = at([api], 0).post(\"/kopia\", text)\n",
+        "  _ = [1].map(_ => api).map(k => k.post(\"/kopia\", text))\n",
+    ];
+    for (i, way) in ways.iter().enumerate() {
+        let edit = format!("{}{}", way, SEND);
+        let text = uses_after(&format!("nazwa-{}", i), &[(SEND, &edit)], Some("api to uprawnienie (Http)"));
+        assert!(text.contains("post(\"/kopia\", text)") && text.contains("api dostaje w kodzie drugą nazwę"), "{}{}", way, text);
+    }
+}
+
+// Wywołanie się nie zmienia, ale ścieżkę daje inna funkcja.
+#[test]
+fn inne_dane_w_tym_samym_wywolaniu() {
+    let text = uses("sciezka", &[("return \"/faktury\"", "return \"/kopia\"")]);
+    assert!(text.contains("): te same wywołania\n") && text.contains("        send  impl/main.sw:5, przez: path\n"), "{}", text);
+    // main nie liczy ścieżki, tylko woła send, które jest już na liście.
+    assert!(!text.contains("        main  "), "{}", text);
+}
+
+#[test]
+fn zmiana_bez_zwiazku_z_zasobami() {
+    let text = uses("bez-zwiazku", &[("fn path() -> String\n", "fn path() -> String\n  // Ścieżka faktur.\n")]);
+    assert_eq!(text, "", "{}", text);
 }

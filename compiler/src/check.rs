@@ -7,6 +7,7 @@ use crate::cases::{Case, cases};
 use crate::codegen::is_cap;
 use crate::env::*;
 use crate::library;
+use crate::only;
 use crate::project::{MdFile, Project};
 use crate::runtime::{own_name, RESPONSES};
 use crate::toml::Value;
@@ -15,6 +16,16 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub fn resource_names(p: &Project, section: &str) -> Vec<String> {
     p.toml.get(section).map(|es| es.iter().map(|e| e.key.clone()).collect()).unwrap_or_default()
 }
+
+// Pola zasobów, które nie mają własnych reguł, poza type i only.
+const PLAIN_FIELDS: [(&str, &[&str]); 6] = [
+    ("Db", &["url"]),
+    ("DbRead", &["url"]),
+    ("Http", &["url", "token_env", "fake"]),
+    ("Mailer", &["server", "from", "login_env"]),
+    ("Clock", &["now"]),
+    ("Random", &["seed", "seed_env"]),
+];
 
 struct Ck<'a> {
     p: &'a Project,
@@ -672,14 +683,14 @@ impl<'a> Ck<'a> {
                 }
                 for (k, v) in fields {
                     let msg = match (k.as_str(), v) {
-                        ("type", _) => continue,
+                        ("type" | "only", _) => continue,
                         ("args", _) if sec == "resources" => "działa tylko w [resources.test]; program dostaje argumenty z wiersza poleceń: sowa run -- ARGUMENTY",
                         ("input", _) if sec == "resources" => "działa tylko w [resources.test]; program czyta standardowe wejście",
                         ("args", Value::List(xs)) if xs.iter().all(|x| matches!(x, Value::Str(_))) => continue,
                         ("args", _) => "musi być listą tekstów, np. [\"dane.txt\", \"5\"]",
                         ("input", Value::Str(_)) => continue,
                         ("input", _) => "musi być tekstem, np. \"raz\\ndwa\"",
-                        _ => "nie jest polem Terminal (są args i input)",
+                        _ => "nie jest polem Terminal (są args, input i only)",
                     };
                     self.err("sowa.toml", e.line, format!("[{}] {}: {} {}", sec, e.key, k, msg));
                 }
@@ -688,9 +699,9 @@ impl<'a> Ck<'a> {
         for sec in ["resources", "resources.test"] {
             for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
                 let Value::Table(fields) = &e.value else { continue };
-                if e.value.str("type") == Some("Window") {
-                    for (k, _) in fields.iter().filter(|(k, _)| k != "type") {
-                        self.err("sowa.toml", e.line, format!("[{}] {}: {} nie jest polem Window (nie ma ustawień)", sec, e.key, k));
+                if let Some(ty @ ("Window" | "Speaker")) = e.value.str("type") {
+                    for (k, _) in fields.iter().filter(|(k, _)| k != "type" && k != "only") {
+                        self.err("sowa.toml", e.line, format!("[{}] {}: {} nie jest polem {} (jest tylko only)", sec, e.key, k, ty));
                     }
                 }
             }
@@ -705,14 +716,14 @@ impl<'a> Ck<'a> {
                 let mut msgs = vec![];
                 for (k, v) in fields {
                     msgs.push(match (k.as_str(), v) {
-                        ("type", _) | ("dir", Value::Str(_)) => continue,
+                        ("type" | "only", _) | ("dir", Value::Str(_)) => continue,
                         ("dir", _) => format!("dir musi być tekstem, np. dir = \"{}\"", example),
                         ("static", Value::Str(s)) if files => match self.not_public(s) {
                             Some(m) => format!("static {}", m),
                             None => continue,
                         },
                         ("static", _) if files => format!("static musi być katalogiem z plikami, np. \"{}/public\"", self.p.impl_dir),
-                        _ => format!("{} nie jest polem {} ({})", k, ty, if files { "są dir i static" } else { "jest tylko dir" }),
+                        _ => format!("{} nie jest polem {} ({})", k, ty, if files { "są dir, static i only" } else { "są dir i only" }),
                     });
                 }
                 match (has("dir"), files && has("static")) {
@@ -734,9 +745,9 @@ impl<'a> Ck<'a> {
                 }
                 for (k, v) in fields {
                     let msg = match (k.as_str(), v) {
-                        ("type", _) => continue,
+                        ("type" | "only", _) => continue,
                         ("listen", Value::Str(s)) if is_listen(s) => continue,
-                        ("listen", _) => "musi być adresem z portem, np. \"127.0.0.1:8080\"".into(),
+                        ("listen", _) => "musi być adresem z portem, np. \"127.0.0.1:7777\"".into(),
                         ("cors", Value::Str(s)) if s == "*" || is_origin(s) => continue,
                         ("cors", _) => "musi być adresem strony bez ścieżki, np. \"https://app.example\", albo \"*\", czyli każdą stroną".into(),
                         ("static", Value::Str(s)) => match self.not_public(s) {
@@ -744,12 +755,25 @@ impl<'a> Ck<'a> {
                             None => continue,
                         },
                         ("static", _) => format!("musi być katalogiem z plikami strony, np. \"{}/public\"", self.p.impl_dir),
-                        _ => "nie jest polem Server (są listen, cors i static)".into(),
+                        _ => "nie jest polem Server (są listen, cors, static i only)".into(),
                     };
                     self.err("sowa.toml", e.line, format!("[{}] {}: {} {}", sec, e.key, k, msg));
                 }
             }
         }
+        // Pozostałe typy: literówka nie może po cichu wyłączyć only ani nazwy zmiennej z tokenem.
+        for sec in ["resources", "resources.test"] {
+            for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
+                let Value::Table(fields) = &e.value else { continue };
+                let ty = e.value.str("type").unwrap_or("");
+                let Some((_, have)) = PLAIN_FIELDS.iter().find(|(t, _)| *t == ty) else { continue };
+                for (k, _) in fields.iter().filter(|(k, _)| k != "type" && k != "only" && !have.contains(&k.as_str())) {
+                    let m = format!("[{}] {}: {} nie jest polem {} (są {} i only)", sec, e.key, k, ty, have.join(", "));
+                    self.err("sowa.toml", e.line, m);
+                }
+            }
+        }
+        self.errs.extend(only::check(self.p, self.env));
         // Atrapy HTTP: czysta funkcja (HttpRequest) -> HttpResponse, pod opieką CODEOWNERS.
         let entries = self.p.toml.get("resources.test").cloned().unwrap_or_default();
         for e in entries {
@@ -1185,7 +1209,7 @@ impl<'a> Ck<'a> {
         true
     }
 
-    // Metoda Terminal, Files, ExecutableFiles albo Window z env::IO_METHODS.
+    // Metoda Terminal, Files, ExecutableFiles, Window albo Speaker z env::IO_METHODS.
     #[allow(clippy::type_complexity)]
     fn io_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<&'static (&'static str, &'static str, &'static [&'static str], &'static [&'static str])> {
         let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
@@ -1218,7 +1242,7 @@ impl<'a> Ck<'a> {
                 "key" | "value" | "work" => continue,
                 "bytes" => "Bytes",
                 "code" | "width" => "Int",
-                "pixels" => "List",
+                "pixels" | "samples" => "List",
                 _ => "String",
             };
             if self.unhandled(&a.value, None, &format!("{}.{}", cap, name), line, sc, f) {
@@ -1938,6 +1962,9 @@ impl<'a> Ck<'a> {
                 if let Some(v) = sc.find(n) {
                     v.used = true;
                 }
+                if let Some(cap) = self.ty(e, sc).and_then(|t| self.cap(&t)) {
+                    self.err(&f.path, e.line, format!("{} to uprawnienie ({}): można tylko wywołać jego metodę albo przekazać je funkcji w parametrze", n, cap));
+                }
             }
             ExprKind::Html(segs) => {
                 for s in segs {
@@ -1960,8 +1987,13 @@ impl<'a> Ck<'a> {
                     Some(a) if !self.env.fns.contains_key(name) => self.ty(&a.value, sc).and_then(|t| self.elem(&t)),
                     _ => None,
                 };
-                for a in args {
-                    self.lambda(name, &a.value, el.clone(), sc, f, d);
+                let ps = self.env.fns.get(name).map(|i| &i.decl().params);
+                for (k, a) in args.iter().enumerate() {
+                    if ps.and_then(|ps| param_of(ps, args, k)).is_some_and(|p| is_cap(&p.ty)) {
+                        self.cap_or_expr(&a.value, sc, f, d);
+                    } else {
+                        self.lambda(name, &a.value, el.clone(), sc, f, d);
+                    }
                 }
                 self.want_args(name, args, sc);
                 self.constructor(name, args, e.line, f);
@@ -1993,7 +2025,7 @@ impl<'a> Ck<'a> {
                 }
             }
             ExprKind::Method { obj, name, args, .. } => {
-                self.expr(obj, sc, f, d);
+                self.cap_or_expr(obj, sc, f, d);
                 let ot = self.ty(obj, sc);
                 // Parametr lambdy: Db w transaction, żądanie w serve, element listy w map i filter.
                 let serve = name == "serve" && ot.as_ref().and_then(|t| self.cap(t)).as_deref() == Some("Server");
@@ -2035,7 +2067,7 @@ impl<'a> Ck<'a> {
                 }
             }
             ExprKind::Field { obj, name } => {
-                self.expr(obj, sc, f, d);
+                self.cap_or_expr(obj, sc, f, d);
                 if let Some(c) = self.ty(obj, sc).and_then(|t| self.cap(&t)) {
                     let m = if CAP_METHODS.iter().any(|(t, ms)| *t == c && ms.contains(&name.as_str())) {
                         format!("{} to metoda {}, a wywołanie ma nawiasy: {}.{}()", name, c, obj, name)
@@ -2150,6 +2182,15 @@ impl<'a> Ck<'a> {
                 }
             }
             _ => {}
+        }
+    }
+
+    // Miejsce, w którym może stać nazwa uprawnienia: przed metodą albo w argumencie, którego parametr nim jest.
+    // Wszędzie indziej uprawnienie dostałoby drugą nazwę i nie byłoby widać, dokąd idzie.
+    fn cap_or_expr(&mut self, e: &'a Expr, sc: &mut Scopes, f: &SourceFile, d: &FnDecl) {
+        match &e.kind {
+            ExprKind::Ident(n) => _ = sc.find(n).map(|v| v.used = true),
+            _ => self.expr(e, sc, f, d),
         }
     }
 
@@ -2664,81 +2705,101 @@ fn brace_refs(text: &str) -> Vec<String> {
 }
 
 fn stmt_calls(s: &Stmt, out: &mut Vec<(String, usize)>) {
+    stmt_exprs(s, &mut |e| {
+        if let ExprKind::Call { name, .. } = &e.kind {
+            out.push((name.clone(), e.line));
+        }
+        true
+    });
+}
+
+// Parametr, do którego trafia k-ty argument: po nazwie, a bez niej po miejscu.
+pub fn param_of<'p>(params: &'p [Param], args: &[Arg], k: usize) -> Option<&'p Param> {
+    match &args[k].name {
+        Some(n) => params.iter().find(|p| &p.name == n),
+        None => params.get(args[..k].iter().filter(|a| a.name.is_none()).count()),
+    }
+}
+
+// Wyrażenia po kolei, od zewnątrz. g mówi, czy wejść w głąb wyrażenia.
+pub fn stmt_exprs<'e>(s: &'e Stmt, g: &mut dyn FnMut(&'e Expr) -> bool) {
     match s {
-        Stmt::Set { expr, .. } | Stmt::Expr { expr, .. } => expr_calls(expr, out),
+        Stmt::Set { expr, .. } | Stmt::Expr { expr, .. } => expr_exprs(expr, g),
         Stmt::Return { expr, .. } => {
             if let Some(e) = expr {
-                expr_calls(e, out)
+                expr_exprs(e, g)
             }
         }
         Stmt::If { cond, then, els, .. } => {
-            expr_calls(cond, out);
+            expr_exprs(cond, g);
             for s in then.iter().chain(els.iter().flatten()) {
-                stmt_calls(s, out);
+                stmt_exprs(s, g);
             }
         }
         Stmt::While { cond: iter, body, .. } | Stmt::For { iter, body, .. } => {
-            expr_calls(iter, out);
+            expr_exprs(iter, g);
             for s in body {
-                stmt_calls(s, out);
+                stmt_exprs(s, g);
             }
         }
         Stmt::Match { subjects, arms, .. } => {
             for e in subjects {
-                expr_calls(e, out);
+                expr_exprs(e, g);
             }
             for a in arms {
                 for s in &a.body {
-                    stmt_calls(s, out);
+                    stmt_exprs(s, g);
                 }
             }
         }
     }
 }
 
-fn expr_calls(e: &Expr, out: &mut Vec<(String, usize)>) {
+pub fn expr_exprs<'e>(e: &'e Expr, g: &mut dyn FnMut(&'e Expr) -> bool) {
+    if !g(e) {
+        return;
+    }
     match &e.kind {
-        ExprKind::Call { name, args } => {
-            out.push((name.clone(), e.line));
+        ExprKind::Call { args, .. } => {
             for a in args {
-                expr_calls(&a.value, out);
+                expr_exprs(&a.value, g);
             }
         }
         ExprKind::Method { obj, args, .. } => {
-            expr_calls(obj, out);
+            expr_exprs(obj, g);
             for a in args {
-                expr_calls(&a.value, out);
+                expr_exprs(&a.value, g);
             }
         }
         ExprKind::Html(segs) => {
             for s in segs {
                 if let HtmlSeg::Expr(x) = s {
-                    expr_calls(x, out);
+                    expr_exprs(x, g);
                 }
             }
         }
-        ExprKind::List(xs) => xs.iter().for_each(|x| expr_calls(x, out)),
-        ExprKind::Field { obj, .. } | ExprKind::Not(obj) | ExprKind::Neg(obj) | ExprKind::Try(obj) => expr_calls(obj, out),
+        ExprKind::List(xs) => xs.iter().for_each(|x| expr_exprs(x, g)),
+        ExprKind::Field { obj, .. } | ExprKind::Not(obj) | ExprKind::Neg(obj) | ExprKind::Try(obj) => expr_exprs(obj, g),
         ExprKind::Bin { l, r, .. } => {
-            expr_calls(l, out);
-            expr_calls(r, out);
+            expr_exprs(l, g);
+            expr_exprs(r, g);
         }
-        ExprKind::Is { e, .. } => expr_calls(e, out),
+        ExprKind::Is { e, .. } => expr_exprs(e, g),
         ExprKind::As { e, alt, .. } => {
-            expr_calls(e, out);
+            expr_exprs(e, g);
             match alt.as_deref() {
-                Some(Alt::Value(v)) | Some(Alt::Return(Some(v))) => expr_calls(v, out),
-                Some(Alt::Block(b)) => b.iter().for_each(|s| stmt_calls(s, out)),
+                Some(Alt::Value(v)) | Some(Alt::Return(Some(v))) => expr_exprs(v, g),
+                Some(Alt::Block(b)) => b.iter().for_each(|s| stmt_exprs(s, g)),
                 _ => {}
             }
         }
         ExprKind::With { e, fields } => {
-            expr_calls(e, out);
-            fields.iter().for_each(|(_, v)| expr_calls(v, out));
+            expr_exprs(e, g);
+            fields.iter().for_each(|(_, v)| expr_exprs(v, g));
         }
         ExprKind::Lambda { body, .. } => match body {
-            LambdaBody::Expr(x) => expr_calls(x, out),
-            LambdaBody::Block(b) => b.iter().for_each(|s| stmt_calls(s, out)),
+            LambdaBody::Expr(x) => expr_exprs(x, g),
+            LambdaBody::Block(b) => b.iter().for_each(|s| stmt_exprs(s, g)),
         },
         _ => {}
     }

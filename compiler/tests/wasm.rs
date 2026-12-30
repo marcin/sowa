@@ -82,6 +82,87 @@ fn argumenty_pliki_wbudowane_zegar_i_losowanie() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Program z oknem na udawanej stronie z tests/wspolne/strona.mjs: klawisze, tempo, dźwięk i pliki.
+#[test]
+fn okno_dzwiek_i_pliki_na_stronie() {
+    if !has_wasm() {
+        return;
+    }
+    let Some(js) = has_jspi() else { return };
+    let main = "fn main(window: Window, speaker: Speaker, own: Files, terminal: Terminal)\n";
+    let code = format!(
+        r#"{}  window.set_title("Próba")
+  match own.read_bytes("a/zapis")
+    Bytes old => terminal.write("było " + to_string(len(old)) + "\n")
+    _ => terminal.write("nie było\n")
+  terminal.write(join(own.list("") as List<String> or ["?"], ",") + "\n")
+  terminal.write(saved(own.write_bytes("a/zapis", bytes([0, 255, 197]))))
+  terminal.write(saved(own.write("b", "ż")) + saved(own.append("b", "ó")))
+  terminal.write(saved(own.write("c", "c")) + saved(own.remove("c")) + "\n")
+  var big = "x"
+  while len(big) < 1001
+    big = big + big
+  terminal.write(saved(own.write("b", big)) + saved(own.write("d", big)) + "\n")
+  terminal.write((own.read("b") as String or "?") + (own.read("d") as String or "?") + "\n")
+  speaker.play([0, 16384, -32768])
+  speaker.play([])
+  speaker.play([32767])
+  while window.is_open()
+    window.show([16711680, 65280, 255, 1193046, 0, 16777215], 3)
+    terminal.write(join(window.pressed(), "+") + "|" + join(window.held(), "+") + "\n")
+
+fn saved(result: FileSaved | FileError) -> String
+  match result
+    FileSaved => return "+"
+    _ => return "-"
+"#,
+        main
+    );
+    let dir = files(
+        "wasm-okno",
+        &[
+            ("sowa.toml", "[project]\nname = \"okno\"\n\n[resources]\nown = { type = \"Files\", dir = \"dane\" }\n"),
+            ("src/main.sowa", main),
+            ("impl/main.sw", &code),
+        ],
+    );
+    let o = build_wasm(&dir);
+    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    assert!(dir.join(".sowa/index.html").exists());
+    let page = |given: &[&str]| {
+        let mut c = Command::new(js);
+        c.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wspolne/strona.mjs")).arg(&dir).args(given);
+        let o = run(c, b"");
+        assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+        o.text()
+    };
+    let rest = "+++++\n--\nżó?\n\
+                left|left\n\
+                a+ż|left+a+ż\n\
+                |a+ż\n\
+                space|a+ż\n\
+                |\n|\n|\n|\n\
+                kod 0\n\
+                dźwięk 46305 0,0.5,-1\n\
+                dźwięk 46308 0.999969482421875\n\
+                obraz 3x2 75px 255,0,0,255,0,255,0,255,0,0,255,255,18,52,86,255,0,0,0,255,255,255,255,255\n\
+                fokus\n\
+                dźwięk zamknięty\n\
+                obrazy 8, klatki 12, tytuł Próba, zatrzymane klawisze 5\n";
+    let files = r#"[["inne/plik","x"],["dane/a/zapis","\u0000ÿÅ"],["dane/b","Å¼Ã³"]]"#;
+    assert_eq!(page(&["canvas", "sound", "files"]), format!("nie było\n\n{rest}było 3\na/,b\n{}{files}\n", rest.replace("75px", "99px")));
+    // Program dostaje tylko to, co da mu strona.
+    for (given, want) in [
+        (&["sound", "files"][..], "Window: strona nie dała programowi miejsca na obraz (canvas w run z sowa.js)"),
+        (&["canvas", "files"], "Speaker: strona nie pozwoliła programowi grać (sound w run z sowa.js)"),
+        (&["canvas", "sound"], "Files: strona nie dała programowi miejsca na pliki z katalogu dane (files w run z sowa.js)"),
+    ] {
+        let got = page(given);
+        assert!(got.starts_with(&format!("błąd programu: {}\nkod 1\n", want)), "{:?}: {}", given, got);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Tych zasobów program nie miałby skąd wziąć, więc błąd jest od razu, a nie dopiero w przeglądarce.
 #[test]
 fn zasob_ktorego_nie_ma_w_wasm() {
@@ -90,17 +171,17 @@ fn zasob_ktorego_nie_ma_w_wasm() {
         &[
             (
                 "sowa.toml",
-                "[project]\nname = \"zakaz\"\n\n[resources]\ndb = { type = \"Db\", path = \"x.db\" }\n\
-                 files = { type = \"Files\", dir = \"dane\" }\n",
+                "[project]\nname = \"zakaz\"\n\n[resources]\ndb = { type = \"Db\", url = \"x.db\" }\n\
+                 programs = { type = \"ExecutableFiles\", dir = \"dane\" }\n",
             ),
-            ("src/main.sowa", "fn main(terminal: Terminal, db: Db, files: Files)\n"),
-            ("impl/main.sw", "fn main(terminal: Terminal, db: Db, files: Files)\n  terminal.write(\"x\")\n"),
+            ("src/main.sowa", "fn main(terminal: Terminal, db: Db, programs: ExecutableFiles)\n"),
+            ("impl/main.sw", "fn main(terminal: Terminal, db: Db, programs: ExecutableFiles)\n  terminal.write(\"x\")\n"),
         ],
     );
     let o = build_wasm(&dir);
     assert_eq!(o.code, Some(1));
     assert!(o.stderr.contains("sowa.toml:5: zasób db: Db nie działa w WebAssembly"), "{}", o.stderr);
-    assert!(o.stderr.contains("sowa.toml:6: zasób files: Files z dir czyta dysk"), "{}", o.stderr);
+    assert!(o.stderr.contains("sowa.toml:6: zasób programs: ExecutableFiles nie działa w WebAssembly"), "{}", o.stderr);
     assert!(!dir.join(".sowa/app.wasm").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
