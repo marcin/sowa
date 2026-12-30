@@ -101,7 +101,7 @@
       "patterns": [
         {
           "name": "keyword.control.sowa",
-          "match": "\\b(return|match|if|else|for|in|try)\\b"
+          "match": "\\b(return|match|if|else|for|while|in|try)\\b"
         },
         {
           "name": "keyword.operator.word.sowa",
@@ -125,7 +125,7 @@
     "capability": {
       "comment": "Wbudowane uprawnienia: parametry, bez których funkcja nie ma dostępu do bazy, zegara, sieci ani plików.",
       "name": "support.class.capability.sowa",
-      "match": "\\b(Db|DbRead|Clock|Random|Log|Mailer|Http|Files|ExecutableFiles)\\b"
+      "match": "\\b(Db|DbRead|Clock|Random|Log|Mailer|Http|Server|Terminal|Files|ExecutableFiles)\\b"
     },
     "type-name": {
       "name": "entity.name.type.sowa",
