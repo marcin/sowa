@@ -1,9 +1,9 @@
-fn problems(project: load.Project, env: names.Env, docs: List<Diag>, tests: Bool) -> Checked
+fn problems(project: load.Project, env: names.Env, docs: List<Diag>, tests: Bool) -> Checked | BrokenLibraries
   var broken = []
   for l in project.libs
     broken = broken + library_errors(l)
   if len(broken) > 0
-    return Checked(errors: broken, warnings: [])
+    return BrokenLibraries(errors: broken)
   var found = env.diags + uses(env)
   if tests
     found = found + test_uses(project, env, resource_names(project, "resources.test"))

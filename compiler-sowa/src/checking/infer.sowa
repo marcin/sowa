@@ -12,7 +12,7 @@ type Misfit
 
 type MaybeOperation = NoOperation
   | Operation(cap: String, params: List<String>, silent: Bool, errors: List<String>)
-  desc Metoda Terminal, Files albo bazy. silent: nie ma wyniku. errors to błędy zapisu, który może się nie udać.
+  desc Metoda Terminal, Files, ExecutableFiles albo bazy. silent: nie ma wyniku. errors to błędy zapisu, który może się nie udać.
 
 fn type_of(s: State, e: Expr) -> MaybeType
   desc

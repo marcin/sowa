@@ -3,17 +3,6 @@ desc Z wczytanego projektu do pliku wykonywalnego. Odpowiada compiler/src/native
 type BuildError
   message: String
 
-type Problems
-  desc Uwagi nie przeszkadzają zbudować programu, a błędy tak.
-
-  errors: List<Diag>
-  warnings: List<Diag>
-
-fn problems(p: load.Project, env: names.Env, tests: Bool) -> Problems
-  desc
-    Co `sowa check` i `sowa build` mówią o projekcie. Błędy w kolejności plików i linii, bez powtórzeń.
-    tests: czy sprawdzić też testy i docs/, jak `sowa check`; `sowa build` ich nie czyta.
-
 fn program_file(p: load.Project, env: names.Env, fakes: List<String>, name: String, files: Files, templates: Files) -> Bytes | BuildError
   desc
     Plik wykonywalny. files czyta pliki, które program bierze przez `static`, a templates to katalog z szablonami.
