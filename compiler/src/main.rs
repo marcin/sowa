@@ -264,12 +264,12 @@ fn main() -> ExitCode {
         eprintln!("--native działa z sowa run i sowa build (bez --release, --panic-abort i --bun)");
         return ExitCode::from(2);
     }
-    if o.native && !cfg!(sowa_native) {
-        eprintln!("--native działa na razie tylko na macOS na Apple Silicon; uruchom bez --native");
-        return ExitCode::from(2);
-    }
     if o.wasm && !(cmd == "build" && rust && !o.native && !panic_abort) {
         eprintln!("--target wasm działa z sowa build (bez --native, --panic-abort i --bun)");
+        return ExitCode::from(2);
+    }
+    if o.native && !cfg!(sowa_native) {
+        eprintln!("--native działa na razie tylko na macOS na Apple Silicon; uruchom bez --native");
         return ExitCode::from(2);
     }
     // --panic-abort to flaga rustc.
