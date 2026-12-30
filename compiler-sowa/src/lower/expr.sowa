@@ -103,7 +103,7 @@ fn jump(s: Low, x: Cmp, yes: Int, no: Int) -> Low
 fn is_text(c: Ctx, s: Low, v: Val, t: String) -> MadeCmp
   desc Czy wartość jest tym tekstem.
 
-fn is_word(s: Low, v: Val, t: String, w: List<Operand>) -> MadeCmp
+fn is_word(c: Ctx, s: Low, v: Val, t: String, w: List<Operand>) -> MadeCmp
   desc Porównanie z krótkim tekstem t, którego słowa to w.
 
 fn equal(c: Ctx, s: Low, a: Val, b: Val) -> MadeCmp

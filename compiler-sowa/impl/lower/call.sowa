@@ -43,7 +43,44 @@ fn source(c: Ctx, s: Low, xs: Expr, inner: moves.Names) -> MadeVal
 
 // call.rs:137
 fn map_filter(c: Ctx, s: Low, e: Expr, object: Expr, name: String, f: Expr) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji map_filter"), value: never_val())
+  match f.kind
+    Lambda l =>
+      inner = drop_key(moves.expr_names(f), l.param)
+      m = source(c, mark_lambda(s, l.param, l.body), object, inner)
+      o = m.value
+      if is_list(o.kind)
+        r = map_filter_list(c, m.state, o, name, f)
+        v = r.value
+        return MadeVal(state: done(r.state, o), value: v)
+      return map_filter_dyn(c, m.state, e, o, name, f)
+    _ => return MadeVal(state: bug(s, "to nie lambda"), value: never_val())
+
+fn map_filter_list(c: Ctx, s: Low, l: Val, name: String, f: Expr) -> MadeVal
+  if name == "map"
+    return mapped(c, s, l, f)
+  return filtered(c, s, l, f)
+
+// Lista w środku wartości dynamicznej.
+fn map_filter_dyn(c: Ctx, s: Low, e: Expr, o: Val, name: String, f: Expr) -> MadeVal
+  x = seen(c, s, o)
+  all = x.value
+  p = mem(x.state, all)
+  m = p.value
+  tag = next_reg(p.state)
+  var g = int_ins(p.state, Load(size: SizeB, d: tag, at: m))
+  yes = next_label(g)
+  no = yes + 1
+  g = start(br(labels(g, 2), CcEq, tag, Imm(value: 9), yes, no), no)
+  side = aside_of(g)
+  r = invoke(c, g, e, name, [(all with tok: 0), unit_val()], [NoName], [])
+  v = r.value
+  g = call_r(c, done(r.state, v), "v_orblock", [])
+  g = start(aside_end(fail(g, last_reg(g)), side), yes)
+  w = load(g, past(m, 8), list_kind(g.kinds, KDyn))
+  l = w.value
+  t = map_filter_list(c, w.state, l, name, f)
+  out = t.value
+  return MadeVal(state: done(t.state, all), value: out)
 
 // call.rs:170 (each)
 fn each_begin(s: Low, l: Val) -> MadeLoop
@@ -187,7 +224,49 @@ fn map_item(c: Ctx, s: Low, v: Val, to: Kind, key: Int, q: Int, i: Int, out: Int
 
 // call.rs:293
 fn filtered(c: Ctx, s: Low, l: Val, f: Expr) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji filtered"), value: never_val())
+  k = item_kind(l.kind)
+  e = el(c, s, k)
+  number = e.value
+  var g = call_r(c, e.state, "l_room", [Imm(value: number), Imm(value: 0)])
+  out = last_reg(g)
+  w = owned(c, g, l.kind, AtOperand(value: InReg(reg: out)))
+  v = w.value
+  h = each_begin(w.state, l)
+  loop = h.value
+  yes = next_label(h.state)
+  no = yes + 1
+  g = labels(h.state, 2)
+  keep = next_reg(g)
+  g = filtered_test(c, applied_begin(c, new_int(g), f, k, loop.item, -1), f, keep)
+  g = start(br(close_scope(g), CcNe, keep, Imm(value: 0), yes, no), yes)
+  x = load(g, loop.item, k)
+  item = x.value
+  o = own(c, x.state, item)
+  from = o.value
+  p = push(c, o.state, out, from, k, number)
+  r = p.value
+  g = start(jmp(ins(p.state, Move(d: out, from: r)), no), no)
+  return MadeVal(state: each_end(g, loop), value: v)
+
+// Wynik lambdy, 0 albo 1, w rejestrze keep.
+fn filtered_test(c: Ctx, s: Low, f: Expr, keep: Int) -> Low
+  match f.kind
+    Lambda l =>
+      match l.body
+        ExprBody x =>
+          yes = next_label(s)
+          no = yes + 1
+          end = yes + 2
+          g = start(cond(c, labels(s, 3), x.value, yes, no), yes)
+          h = start(jmp(ins(g, LoadInt(d: keep, value: 1)), end), no)
+          return start(jmp(ins(h, LoadInt(d: keep, value: 0)), end), end)
+        BlockBody =>
+          m = lambda_value(c, s, f)
+          v = m.value
+          b = boolean(c, m.state, v)
+          o = b.value
+          return put_at(b.state, AtOperand(value: o), KBool, AtOperand(value: InReg(reg: keep)))
+    _ => return bug(s, "to nie lambda")
 
 // call.rs:333
 fn method(c: Ctx, s: Low, e: Expr, object: Expr, name: String, types: List<TypeExpr>, args: List<Arg>) -> MadeVal
@@ -289,11 +368,109 @@ fn refuse(c: Ctx, s: Low, name: String, v: Val) -> Low
 
 // call.rs:829
 fn take_value(c: Ctx, s: Low, map: Expr, key: Expr) -> MadeMaybeVal
-  return MadeMaybeVal(state: bug(s, "nie ma jeszcze funkcji take_value"), value: NoVal)
+  var owner = map
+  var name = ""
+  match map.kind
+    FieldOf f =>
+      owner = f.object
+      name = f.name
+    _ => _ = map
+  match owner.kind
+    Ident n =>
+      i = find(s, n.name)
+      if i >= 0 && var_at(s, i).tok != 0
+        return take_value_in(c, s, i, name, key)
+    _ => _ = owner
+  return MadeMaybeVal(state: s, value: NoVal)
+
+// Słownik leży w zmiennej i albo w jej polu name (pusty: w samej zmiennej).
+fn take_value_in(c: Ctx, s: Low, i: Int, name: String, key: Expr) -> MadeMaybeVal
+  x = var_at(s, i)
+  var offset = -1
+  var g = s
+  if name != ""
+    m = rec_field(c, g, x.kind, name)
+    match m.value
+      LayoutField f =>
+        if f.kind is KDyn
+          offset = f.offset
+      NoField => _ = name
+    g = m.state
+  if offset < 0 && x.kind is not KDyn
+    return MadeMaybeVal(state: g, value: NoVal)
+  k = ex(c, g, key)
+  v = k.value
+  a = seen(c, k.state, v)
+  used = a.value
+  at_key = a.address
+  o = dyn_out(a.state)
+  to = o.at
+  out = o.address
+  if offset >= 0
+    g = take_value_field(c, o.state, i, offset, out, at_key)
+  else
+    m = mem_at(o.state, x.at, KDyn)
+    place = m.value
+    p = addr_of(m.state, place)
+    g = addr(m.state, place)
+    if name == ""
+      g = try_call(c, g, "map_take_", [out, p, at_key])
+    else
+      t = text_desc(g, name)
+      d = t.value
+      g = try_call(c, t.state, "map_ftake", [out, p, at_key, Imm(value: d)])
+  w = owned(c, done(g, used), KDyn, AtMemory(at: to))
+  got = w.value
+  return MadeMaybeVal(state: w.state, value: got)
+
+fn take_value_field(c: Ctx, s: Low, i: Int, offset: Int, out: Operand, at_key: Operand) -> Low
+  o = opnd(read_var(s, i))
+  r = reg_of(s, o)
+  m = RegAt(reg: r, offset: offset)
+  var g = reg(s, o)
+  p = addr_of(g, m)
+  g = addr(g, m)
+  one = next_label(g)
+  many = one + 1
+  end = one + 2
+  g = start(if_only(labels(g, 3), r, one, many), one)
+  g = start(jmp(try_call(c, g, "map_take_", [out, p, at_key]), end), many)
+  return start(jmp(try_call(c, g, "map_get_", [out, p, at_key]), end), end)
 
 // call.rs:874 (sort_by)
 fn sort_call(c: Ctx, s: Low, xs: Expr, f: Expr, param: String, body: LambdaBody) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji sort_call"), value: never_val())
+  inner = drop_key(moves.expr_names(f), param)
+  m = source(c, mark_lambda(s, param, body), xs, inner)
+  from = m.value
+  n = listed(c, m.state, from)
+  l = n.value
+  e = el(c, n.state, item_kind(l.kind))
+  number = e.value
+  if sort_call_same(param, body) && (item_kind(l.kind) is KInt || item_kind(l.kind) is KText)
+    o = own(c, e.state, l)
+    all = o.value
+    g = call_r(c, o.state, "l_same", [self_opnd(new_val(l.kind, all, 0)), Imm(value: number)])
+    return owned(c, g, l.kind, AtOperand(value: InReg(reg: last_reg(g))))
+  return sort_call_keys(c, e.state, l, f, number)
+
+// Czy lambda oddaje sam parametr.
+fn sort_call_same(param: String, body: LambdaBody) -> Bool
+  match body
+    ExprBody x => return x.value.kind == Ident(name: param)
+    BlockBody => return false
+
+fn sort_call_keys(c: Ctx, s: Low, l: Val, f: Expr, number: Int) -> MadeVal
+  // Klucze liczą się po kolei, zanim cokolwiek zmieni miejsce.
+  m = mapped(c, s, (l with tok: 0), f)
+  ks = m.value
+  e = el(c, m.state, item_kind(ks.kind))
+  by = e.value
+  o = own_val(c, e.state, l)
+  xs = o.value
+  g = try_call(c, let_go(o.state, xs.tok), "l_sort", [self_opnd(xs), Imm(value: number), self_opnd(ks), Imm(value: by)])
+  w = owned(c, g, l.kind, AtOperand(value: InReg(reg: last_reg(g))))
+  v = w.value
+  return MadeVal(state: done(w.state, ks), value: v)
 
 // call.rs:901
 fn self_opnd(v: Val) -> Operand
