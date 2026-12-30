@@ -4,7 +4,8 @@
 // albo pod inną ścieżkę, także w funkcji z impl/, której człowiek nie czyta. Uprawnienia nie da się zapisać
 // w rekordzie ani zwrócić z funkcji, więc wystarczy spojrzeć na funkcje, które mają je w parametrach: na
 // wywołania metod zasobów, na wywołania funkcji, które zasób dostają, i na miejsca, w których zasób dostaje
-// drugą nazwę (`kopia = ksef`). To pełna lista, a nie próba.
+// drugą nazwę (`kopia = ksef`; check tego zabrania, ale raport powstaje też dla kodu z błędem). To pełna
+// lista, a nie próba.
 
 use crate::ast::*;
 use crate::env::{CAP_METHODS, Env};

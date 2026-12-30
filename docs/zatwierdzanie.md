@@ -99,7 +99,7 @@ Użycie zasobów (sieć, pliki, baza, poczta): 1 zmiana
         ksef.post("/kopia", to_json(invoice))
 ```
 
-Użycie to wywołanie metody (`ksef.post(…)`), przekazanie zasobu innej funkcji (`send(x, ksef)`) i nadanie mu drugiej nazwy (`kopia = ksef`). Gdy wywołanie jest to samo, ale zmienił się kod, od którego mogą zależeć jego dane, np. funkcja licząca ścieżkę, raport podaje obie funkcje:
+Użycie to wywołanie metody (`ksef.post(…)`) i przekazanie zasobu innej funkcji (`send(x, ksef)`). Drugiej nazwy (`kopia = ksef`) zabrania kompilator. Gdy wywołanie jest to samo, ale zmienił się kod, od którego mogą zależeć jego dane, np. funkcja licząca ścieżkę, raport podaje obie funkcje:
 
 ```
       wywołania te same, ale zmienił się kod, od którego mogą zależeć ich dane:

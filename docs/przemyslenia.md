@@ -777,7 +777,7 @@ Opis: [zatwierdzanie.md](zatwierdzanie.md#użycie-zasobów). Uprawnienie mówi, 
 
 Do rozstrzygnięcia:
 
-- **Druga nazwa uprawnienia.** `check` przepuszcza `kopia = ksef`, `[ksef]` i `match ksef`, choć według [zalozenia.md](zalozenia.md) uprawnienie przechodzi tylko przez parametry. Raport to pokazuje, ale prościej byłoby tego zabronić, w obu kompilatorach.
+- ~~**Druga nazwa uprawnienia.**~~ Rozstrzygnięte: `kopia = ksef`, `[ksef]` i `match ksef` to błąd w obu kompilatorach ([Uprawnienie bez drugiej nazwy](#uprawnienie-bez-drugiej-nazwy-2026-12-30)).
 - **Dozwolone ścieżki w `sowa.toml`**, np. `paths = ["/invoices"]` przy `Http` i podkatalog tylko do odczytu przy `Files`. Wtedy inną ścieżkę zatrzymałby runtime, a nie uwaga człowieka.
 
 ## Biblioteki (2026-12-27)
