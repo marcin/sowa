@@ -1,0 +1,19 @@
+test Nagrane przejście mapy kończy się wyjściem
+  r = run_main(args: ["replay"])
+  r.code == 0
+  r.output == "wyjście, czas 0:57, życie 100, zostało rzeczy: 69\n"
+
+// Oczekiwane sumy wypisał program w Bloodzie.
+test Klatki trasy są co do punktu takie jak w Bloodzie
+  r = run_main(args: ["sums", "100"])
+  r.output == "0 226162246\n100 551484010\n200 497808252\n300 264475855\n400 998031368\n500 149908952\n600 779965735\n700 868469982\n800 354751488\n900 738154954\n1000 904879293\n1100 216103965\n1200 540374253\n1300 399110359\n1400 726278625\n"
+
+test Bez argumentów otwiera okno z grą
+  r = run_main()
+  r.code == 0
+  r.output == ""
+  r.errors == ""
+
+test Nieznany argument
+  r = run_main(args: ["cokolwiek"])
+  r.errors == "argumenty: nic, tour LICZBA, sums LICZBA albo replay\n"

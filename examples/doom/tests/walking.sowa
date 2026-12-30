@@ -1,0 +1,13 @@
+fn crossing(line: Line, from: Spot, to: Spot) -> Float | NotCrossed
+  example
+    line = Line(x1: 0.0, y1: 0.0, x2: 0.0, y2: 10.0, flags: 0, special: 0, tag: 0, front: 0, back: -1)
+    crossing(line, Spot(x: 1.0, y: 5.0), Spot(x: -3.0, y: 5.0)) == 0.25
+    crossing(line, Spot(x: 1.0, y: 5.0), Spot(x: 0.5, y: 5.0)) is NotCrossed
+    crossing(line, Spot(x: 1.0, y: 11.0), Spot(x: -1.0, y: 11.0)) is NotCrossed
+    crossing(line, Spot(x: 1.0, y: 2.0), Spot(x: 1.0, y: 8.0)) is NotCrossed
+
+fn is_in_front(line: Line, spot: Spot) -> Bool
+  example
+    line = Line(x1: 0.0, y1: 0.0, x2: 0.0, y2: 10.0, flags: 0, special: 0, tag: 0, front: 0, back: -1)
+    is_in_front(line, Spot(x: 1.0, y: 5.0))
+    not is_in_front(line, Spot(x: -1.0, y: 5.0))

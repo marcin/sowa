@@ -1,0 +1,44 @@
+desc Rysowanie widoku z oczu gracza, tą samą metodą co w grze Doom i w programie blooddoom.
+desc Ściany rysuje się od najbliższej, każdą kolumnami. Punkt obrazu raz zakryty nie jest już liczony. Potem podłogi i sufity, a na końcu rzeczy i kraty, od najdalszych.
+
+fn view_width() -> Int
+  desc Szerokość widoku w punktach.
+  example view_width() == 320
+
+fn view_height() -> Int
+  desc Wysokość widoku w punktach.
+  example view_height() == 168
+
+type Camera
+  desc Oczy gracza: miejsce, wysokość i kierunek w radianach. Kierunek 0 to wschód, a rosnący kąt obraca w lewo.
+
+  x: Float
+  y: Float
+  eye: Float
+  angle: Float
+
+type Sprite
+  desc Rzecz stojąca na mapie, zawsze zwrócona do gracza. picture to numer w art.sprites.
+
+  x: Float
+  y: Float
+  floor: Float
+  picture: Int
+
+type Lens
+  desc Liczby takie same dla każdej klatki: kąty kolumn obrazu, odległości wierszy i przyciemnianie w oddali.
+
+  slopes: List<Float>
+  angles: List<Float>
+  rows: List<Float>
+  wall_shades: List<Int>
+  flat_shades: List<Int>
+  zeros: List<Int>
+  full: List<Int>
+  distant: List<Float>
+
+fn new_lens() -> Lens
+  desc Przygotowuje liczby dla obrazu 320 na 168 i kąta widzenia 90 stopni.
+
+fn draw_view(pixels: List<Int>, lens: Lens, level: Level, art: Art, camera: Camera, sprites: List<Sprite>, tick: Int) -> List<Int>
+  desc Rysuje widok na podanym obrazie o szerokości 320 i co najmniej 168 wierszach, od góry. tick to numer klatki, od którego zależą ruchome tekstury.

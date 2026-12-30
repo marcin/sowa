@@ -137,3 +137,31 @@ fn rustc_bez_biblioteki_dla_wasm() {
     assert!(o.stderr.contains("rustup target add wasm32-wasip1") && o.stderr.contains("SOWA_RUSTC"), "{}", o.stderr);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// Adresy w WebAssembly mają 32 bity. Numer elementu większy niż 2³² nie może się po cichu obciąć do małego.
+#[test]
+fn numer_elementu_wiekszy_niz_adres() {
+    if !has_wasm() {
+        return;
+    }
+    let toml = "[project]\nname = \"numer\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
+    let main = "fn main(terminal: Terminal)\n";
+    let steps = [
+        "sum = sum + at(xs, i + far)",
+        "sum = sum + at(xs, i * far)",
+        "sum = sum + at(b, i + far)",
+        "xs = replace_at(xs, i + far, 1)",
+        "b = replace_at(b, i + far, 1)",
+        "sum = sum + len(at(words, i + far))",
+    ];
+    for (n, step) in steps.iter().enumerate() {
+        let code = format!(
+            "fn main(terminal: Terminal)\n  far = 4294967296\n  words = [\"a\", \"b\"]\n  var xs = [1, 2, 3]\n  var b = bytes(xs)\n  var sum = 0\n  var i = 0\n  \
+             while i < 2\n    {step}\n    i = i + 1\n  terminal.write(to_string(sum + len(xs) + len(b) + len(words)) + \"\\n\")\n"
+        );
+        let dir = files(&format!("wasm-numer-{n}"), &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.sw", &code)]);
+        let o = same(&dir, &[], b"");
+        assert!(o.code == Some(1) && o.stderr.contains("poza"), "{step}: {:?} {}", o.code, o.stderr);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

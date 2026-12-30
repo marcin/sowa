@@ -1,0 +1,42 @@
+desc Plik WAD, czyli dane gry Doom: nazwane kawałki jeden za drugim i ich spis na końcu.
+
+type Wad
+  desc Wczytany plik. Kawałki stoją w kolejności z pliku, bo części mapy poznaje się po miejscu za jej nazwą.
+
+  bytes: Bytes
+  parts: List<Part>
+
+type Part
+  desc Kawałek pliku: nazwa wielkimi literami, pierwszy bajt i liczba bajtów.
+
+  name: String
+  start: Int
+  size: Int
+
+type BadWad
+  desc Plik nie jest WAD-em albo nie ma w nim tego, czego potrzebuje gra.
+
+  message: String
+
+fn read_wad(bytes: Bytes) -> Wad | BadWad
+  desc Czyta spis kawałków.
+  example read_wad(bytes([1, 2, 3])) == BadWad(message: "to nie jest plik WAD")
+
+fn part_index(wad: Wad, name: String, first: Int) -> Int
+  desc Numer pierwszego kawałka o tej nazwie, licząc od first, albo -1.
+
+fn part_name(bytes: Bytes, start: Int) -> String
+  desc Nazwa z ośmiu bajtów, krótsza kończy się zerem. Małe litery stają się wielkimi.
+  example part_name(bytes([115, 107, 121, 49, 0, 0, 0, 0]), 0) == "SKY1"
+
+fn number16(bytes: Bytes, start: Int) -> Int
+  desc Liczba bez znaku z dwóch bajtów, od młodszego.
+  example number16(bytes([2, 1]), 0) == 258
+
+fn signed16(bytes: Bytes, start: Int) -> Int
+  desc Liczba ze znakiem z dwóch bajtów, od młodszego.
+  example signed16(bytes([255, 255]), 0) == -1
+
+fn number32(bytes: Bytes, start: Int) -> Int
+  desc Liczba bez znaku z czterech bajtów, od najmłodszego.
+  example number32(bytes([0, 0, 1, 0]), 0) == 65536

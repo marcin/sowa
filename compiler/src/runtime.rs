@@ -4955,7 +4955,7 @@ pub fn b_at(xs: V, i: V) -> R {
         return Ok(V::Int(byte_at(b, *i)?));
     }
     let (V::List(xs), V::Int(i)) = (&xs, &i) else { return terr(format!("at działa na liście i indeksie, a dostał {} i {}", show(&xs), show(&i))) };
-    match xs.get(*i as usize) {
+    match xs.get(index(*i)) {
         Some(x) if *i >= 0 => Ok(x.clone()),
         _ => terr(format!("at: indeks {} poza listą o długości {}", i, xs.len())),
     }
@@ -5167,9 +5167,15 @@ pub fn b_to_money(x: V, places: V) -> R {
         _ => terr(format!("to_money działa na Int i Float, a dostał {}", show(&x))),
     }
 }
+#[inline]
 pub fn ffloor(x: f64) -> Result<i64, Ctl> {
     let y = x.floor();
-    if y.abs() <= MAX_SAFE as f64 { Ok(y as i64) } else { terr(format!("liczba poza zakresem Int: {}", float_text(y))) }
+    if y.abs() <= MAX_SAFE as f64 { Ok(y as i64) } else { Err(floor_err(y)) }
+}
+#[cold]
+#[inline(never)]
+fn floor_err(y: f64) -> Ctl {
+    Ctl::Type(format!("liczba poza zakresem Int: {}", float_text(y)))
 }
 pub fn b_floor(x: V) -> R {
     match &x {
@@ -5571,8 +5577,8 @@ fn hex(b: &[u8]) -> String {
     o
 }
 #[inline]
-pub fn byte_at(b: &Rc<Vec<u8>>, i: i64) -> Result<i64, Ctl> {
-    match b.get(i as usize) {
+pub fn byte_at(b: &[u8], i: i64) -> Result<i64, Ctl> {
+    match b.get(index(i)) {
         Some(x) => Ok(*x as i64),
         None => Err(byte_err(i, b.len())),
     }
@@ -10456,11 +10462,12 @@ fn int_ok(n: Option<i64>) -> Result<i64, Ctl> {
 }
 #[inline]
 pub fn iadd(a: i64, b: i64) -> Result<i64, Ctl> {
-    int_ok(a.checked_add(b))
+    // Int ma najwyżej 2⁵³, więc suma i różnica zawsze mieszczą się w i64.
+    int_ok(Some(a.wrapping_add(b)))
 }
 #[inline]
 pub fn isub(a: i64, b: i64) -> Result<i64, Ctl> {
-    int_ok(a.checked_sub(b))
+    int_ok(Some(a.wrapping_sub(b)))
 }
 #[inline]
 pub fn imul(a: i64, b: i64) -> Result<i64, Ctl> {
@@ -10502,6 +10509,19 @@ pub fn fsub(a: f64, b: f64) -> Result<f64, Ctl> {
 #[inline(always)]
 pub fn fmul(a: f64, b: f64) -> Result<f64, Ctl> {
     fin(a * b + 0.0)
+}
+// Działania w środku większego działania, którego wynik i tak się sprawdza.
+#[inline(always)]
+pub fn radd(a: f64, b: f64) -> f64 {
+    a + b
+}
+#[inline(always)]
+pub fn rsub(a: f64, b: f64) -> f64 {
+    a - b
+}
+#[inline(always)]
+pub fn rmul(a: f64, b: f64) -> f64 {
+    a * b + 0.0
 }
 #[inline(always)]
 pub fn fdiv(a: f64, b: f64) -> Result<f64, Ctl> {
@@ -10636,18 +10656,38 @@ fn chars_in(t: &str) -> i64 {
 pub fn at_err(i: i64, n: usize) -> Ctl {
     Ctl::Type(format!("at: indeks {} poza listą o długości {}", i, n))
 }
+// Numer elementu. WebAssembly ma adresy 32-bitowe, więc za duża liczba nie może się tam po cichu obciąć.
+#[inline(always)]
+fn index(i: i64) -> usize {
+    if cfg!(target_pointer_width = "64") { i as usize } else { usize::try_from(i).unwrap_or(usize::MAX) }
+}
 #[inline]
-pub fn at_ref<T>(xs: &Rc<Vec<T>>, i: i64) -> Result<&T, Ctl> {
-    match xs.get(i as usize) {
+pub fn at_ref<T>(xs: &[T], i: i64) -> Result<&T, Ctl> {
+    match xs.get(index(i)) {
         Some(x) if i >= 0 => Ok(x),
         _ => Err(at_err(i, xs.len())),
     }
 }
 #[inline]
-pub fn at_<T: Clone>(xs: &Rc<Vec<T>>, i: i64) -> Result<T, Ctl> {
-    match xs.get(i as usize) {
+pub fn at_<T: Clone>(xs: &[T], i: i64) -> Result<T, Ctl> {
+    match xs.get(index(i)) {
         Some(x) if i >= 0 => Ok(x.clone()),
         _ => Err(at_err(i, xs.len())),
+    }
+}
+// Suma dwóch Int zawsze mieści się w i64. Poza listą błędem jest najpierw za duża suma, a potem numer.
+#[inline]
+pub fn at_add<T: Copy>(xs: &[T], a: i64, b: i64) -> Result<T, Ctl> {
+    match xs.get(index(a.wrapping_add(b))) {
+        Some(x) => Ok(*x),
+        None => Err(iadd(a, b).map_or_else(|e| e, |i| at_err(i, xs.len()))),
+    }
+}
+#[inline]
+pub fn byte_add(xs: &[u8], a: i64, b: i64) -> Result<i64, Ctl> {
+    match xs.get(index(a.wrapping_add(b))) {
+        Some(x) => Ok(*x as i64),
+        None => Err(iadd(a, b).map_or_else(|e| e, |i| byte_err(i, xs.len()))),
     }
 }
 #[cold]
@@ -10655,13 +10695,49 @@ pub fn at_<T: Clone>(xs: &Rc<Vec<T>>, i: i64) -> Result<T, Ctl> {
 fn set_err(what: &str, i: i64, n: usize) -> Ctl {
     Ctl::Type(format!("replace_at: indeks {} poza {} o długości {}", i, what, n))
 }
-#[inline]
+#[inline(always)]
 pub fn lset<T: Clone>(mut a: Rc<Vec<T>>, i: i64, x: T) -> Result<Rc<Vec<T>>, Ctl> {
     if i as u64 >= a.len() as u64 {
         return Err(set_err("listą", i, a.len()));
     }
     Rc::make_mut(&mut a)[i as usize] = x;
     Ok(a)
+}
+// Wycinek listy na czas pętli. Lista nie może być dłuższa niż pamięć, a rustc sam tego nie wie. Gdy to wie,
+// numer elementu, który jest na liście, plus mała liczba na pewno mieści się w Int i nie wymaga sprawdzania.
+#[inline(always)]
+pub fn view<T>(a: &[T]) -> &[T] {
+    // Adresy na wszystkich komputerach, na które kompiluje rustc, mają mniej niż 2⁵⁰ bajtów na proces.
+    if a.len() as u64 > 1 << 50 {
+        too_long();
+    }
+    a
+}
+#[inline(always)]
+pub fn view_mut<T: Clone>(a: &mut Rc<Vec<T>>) -> &mut [T] {
+    let a = &mut Rc::make_mut(a)[..];
+    if a.len() as u64 > 1 << 50 {
+        too_long();
+    }
+    a
+}
+// To samo na wycinku listy, którą pętla ma już dla siebie.
+#[inline]
+pub fn lset_in<T>(a: &mut [T], i: i64, x: T) -> Result<(), Ctl> {
+    match a.get_mut(index(i)) {
+        Some(p) => *p = x,
+        None => return Err(set_err("listą", i, a.len())),
+    }
+    Ok(())
+}
+#[inline]
+pub fn bset_in(a: &mut [u8], i: i64, x: i64) -> Result<(), Ctl> {
+    if i as u64 >= a.len() as u64 {
+        return Err(set_err("bajtami", i, a.len()));
+    }
+    let Ok(x) = u8::try_from(x) else { return Err(set_byte(x)) };
+    a[i as usize] = x;
+    Ok(())
 }
 #[inline]
 pub fn sset(a: Strs, i: i64, x: Str) -> Result<Strs, Ctl> {
@@ -11182,7 +11258,7 @@ pub fn sat(xs: &Strs, i: i64) -> Result<Str, Ctl> {
 }
 #[inline(never)]
 fn sat_other(xs: &Strs, i: i64) -> Result<Str, Ctl> {
-    if i >= 0 && (i as usize) < xs.len() { Ok(xs.get(i as usize)) } else { Err(at_err(i, xs.len())) }
+    if (i as u64) < xs.len() as u64 { Ok(xs.get(i as usize)) } else { Err(at_err(i, xs.len())) }
 }
 // `at(xs, i) == "x"` bez tworzenia napisu.
 #[inline(always)]
@@ -11205,7 +11281,7 @@ pub fn sat_eq(xs: &Strs, i: i64, x: &Str) -> Result<bool, Ctl> {
 }
 #[inline(never)]
 fn sat_is_other(xs: &Strs, i: i64, lit: &str) -> Result<bool, Ctl> {
-    if i >= 0 && (i as usize) < xs.len() { Ok(xs.peek(i as usize) == lit) } else { Err(at_err(i, xs.len())) }
+    if (i as u64) < xs.len() as u64 { Ok(xs.peek(i as usize) == lit) } else { Err(at_err(i, xs.len())) }
 }
 #[inline]
 pub fn spush(xs: Strs, x: Str) -> Strs {

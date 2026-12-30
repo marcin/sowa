@@ -112,7 +112,7 @@ Agent może dopisać test w każdej chwili, ale zmiana albo usunięcie testu tra
 
 ## Sowa i Blood
 
-[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Na dużych plikach raz szybsza jest Sowa, raz Blood**, przy czym Sowa dzieli pracę między wiele rdzeni, a Blood używa jednego oraz dużo mniej procesora i pamięci.
+[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium i silnik Dooma napisany w Bloodzie mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Na dużych plikach raz szybsza jest Sowa, raz Blood, a obraz w grze szybciej rysuje Blood**, przy czym Sowa dzieli pracę między wiele rdzeni, a Blood używa jednego oraz dużo mniej procesora i pamięci.
 
 Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (domyślnie), a `sowa build --native` sam tworzy kod maszynowy, na razie tylko na macOS na Apple Silicon.
 
@@ -127,6 +127,10 @@ Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (d
 | lista 1000 zadań w JSON-ie | **6 330** | 2 770 | 3 150 |
 | dodanie zadania | **75 300** | 73 600 | 18 700 |
 | dodanie zadania, gdy oba tak samo zapisują na dysk | **75 300** | 73 600 | 48 100 |
+| **Gra: mapa z Dooma, 320×168 punktów** | | | |
+| narysowanie jednej klatki | 0,144 ms | 0,220 ms | **0,115 ms** |
+| start | 25 ms | 16 ms | **5 ms** |
+| pamięć | 70–86 MB | 48–88 MB | **8–9 MB** |
 | **Pliki** | | | |
 | Markdown na HTML, 10 KB | 1,9 ms | 2,0 ms | 1,8 ms |
 | Markdown na HTML, 1,9 MB | 9,6 ms | 36 ms | **7,4 ms** |
@@ -144,6 +148,7 @@ Pełne porównania mówią też, co kopie robią inaczej niż oryginały, skąd 
 - [bmd](examples/bmd/docs/porownanie.md): Markdown na HTML. Wynik identyczny bajt w bajt. Na plikach ok. 2 MB Blood jest 1,3–1,4 raza szybszy, a na 30 MB trochę szybsza jest Sowa. Wobec `--native` Blood jest szybszy 5–8 razy.
 - [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Na małych plikach czasy są podobne. Na dużych Sowa wygrywa 4 z 12 pomiarów, a Blood pozostałe, najwyraźniej liczenie wierszy i nagłówek, bo czyta plik kawałkami, a Sowa wczytuje całość.
 - [todobackend](examples/todobackend/docs/porownanie.md): serwer z SQLite, REST API i HTMX. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys., a od `--native` już przy 1000.
+- [doom](examples/doom/docs/porownanie.md): chodzenie po mapie z Dooma w oknie. Klatki identyczne co do punktu. Blood rysuje je 1,25 raza szybciej niż `sowa build` i 1,9 raza szybciej niż `--native`. Przy 60 klatkach na sekundę obie wersje mają duży zapas.
 - [kompilacja.md](docs/kompilacja.md#pętla-zmiana--test): sześć małych programów i czas od zmiany do wyniku testu, także na tle Rusta.
 
 Pomiary są z 30 grudnia 2026, z Apple M3 Ultra i Blooda 0.0.26. Tylko czas testów jest z 27 grudnia i Blooda 0.0.23.
@@ -251,6 +256,7 @@ Po `sowa run strona` strona jest pod adresem http://localhost:7777.
 - [examples/shop/](examples/shop/): sklep w terminalu podzielony na katalogi. Funkcję z innego katalogu woła się z jego nazwą: `sales.total(x)`.
 - [examples/kwota/](examples/kwota/): program, który wypisuje kwotę słownie w wybranej walucie przez bibliotekę [examples/slownie/](examples/slownie/).
 - [examples/tetris/](examples/tetris/): Tetris w oknie: kolory, punkty i podgląd następnego klocka. Okna działają na razie tylko na macOS.
+- [examples/doom/](examples/doom/): chodzenie po mapie z Dooma w oknie, z teksturami, drzwiami i kluczem. Rysuje te same klatki co silnik w Bloodzie i służy do [porównania z nim](#sowa-i-blood).
 - [examples/invoices/](examples/invoices/): cały mały projekt do wystawiania faktur. Najszybciej pokazuje, o co chodzi.
 - [examples/weather/](examples/weather/): pogoda w terminalu. Pobiera prognozę z otwartego serwera Open-Meteo, a testy działają bez sieci.
 - [examples/weather-from-files/](examples/weather-from-files/): mały program z wiersza poleceń: argumenty, plik czytany wiersz po wierszu, słownik i `Float`.
@@ -294,4 +300,4 @@ Porównanie z Bloodem jest [wyżej](#sowa-i-blood).
 
 ## Status
 
-[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. Z `--native` (nowość, na razie tylko macOS na Apple Silicon) `sowa build` i `sowa run` używają własnego kompilatora Sowy: gotowy program powstaje w kilka–kilkadziesiąt milisekund, bez rustc ([pomiary](docs/kompilacja.md#własny-kompilator---native)). `sowa build --target wasm` daje program dla [przeglądarki](#w-przeglądarce-webassembly). `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/weather-from-files](examples/weather-from-files/), [examples/ttfx_decrypt](examples/ttfx_decrypt/), [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/), [examples/bmd](examples/bmd/), [examples/bcsv](examples/bcsv/), [examples/todobackend](examples/todobackend/), [examples/tetris](examples/tetris/) i [examples/tasman](examples/tasman/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.
+[compiler/](compiler/) to kompilator. W pracy `sowa test` i `sowa run` działają od razu, bez rustc: wynik testów jest po ok. 0,01 s od zmiany, a z `--watch` pojawia się sam po zapisie pliku. `sowa build` kompiluje program przez Rusta. Z `--native` (nowość, na razie tylko macOS na Apple Silicon) `sowa build` i `sowa run` używają własnego kompilatora Sowy: gotowy program powstaje w kilka–kilkadziesiąt milisekund, bez rustc ([pomiary](docs/kompilacja.md#własny-kompilator---native)). `sowa build --target wasm` daje program dla [przeglądarki](#w-przeglądarce-webassembly). `sowa check`, `sowa test` i `sowa run` działają na [examples/fakturownia_web](examples/fakturownia_web/), [examples/invoices](examples/invoices/), [examples/weather](examples/weather/), [examples/weather-from-files](examples/weather-from-files/), [examples/ttfx_decrypt](examples/ttfx_decrypt/), [examples/ttfx_decrypt_fast](examples/ttfx_decrypt_fast/), [examples/bmd](examples/bmd/), [examples/bcsv](examples/bcsv/), [examples/todobackend](examples/todobackend/), [examples/tetris](examples/tetris/), [examples/tasman](examples/tasman/) i [examples/doom](examples/doom/). Działają też `sowa review --base main` z małym solverem, który podaje kontrprzykłady, `docs.lock` i `sowa check --ci` z zatwierdzeniem z GitHuba albo podpisanym commitem (`sowa review --approve`) ([przykład wyniku](examples/fakturownia_web/PR.md)). CI tego repozytorium uruchamia je na każdym PR. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Uwagi i krytyka mile widziane.

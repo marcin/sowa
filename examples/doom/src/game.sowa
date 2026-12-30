@@ -1,0 +1,52 @@
+desc Zasady gry: chodzenie, drzwi, windy, zbieranie rzeczy i wyjście. Czas liczy się w klatkach, a w sekundzie jest ich 60.
+
+type Progress = Playing | Won | Lost
+  desc Czy gra trwa, gracz doszedł do wyjścia, czy stracił życie.
+
+type Player
+  desc Gracz: miejsce, prędkość, wysokość stóp i oczu oraz kierunek w radianach.
+
+  spot: Spot
+  speed: Spot
+  feet: Float
+  eye: Float
+  angle: Float
+
+type Item
+  desc Rzecz na mapie. picture to numer obrazka, a sector to numer sektora, w którym leży.
+
+  spot: Spot
+  kind: Int
+  picture: Int
+  sector: Int
+
+type Game
+  desc Stan gry. items to rzeczy do zebrania, solids zagradzają drogę, a scenery to pozostałe. twins mówi, w jaki obrazek zmienia się naciśnięty przełącznik.
+
+  progress: Progress
+  level: Level
+  player: Player
+  movers: List<Mover>
+  items: List<Item>
+  scenery: List<Item>
+  solids: List<Spot>
+  twins: Map<Int, Int>
+  health: Int
+  blue_key: Bool
+  secrets: Int
+  tick: Int
+  message: String
+  message_until: Int
+
+fn new_game(level: Level, art: Art) -> Game
+  desc Początek gry: gracz stoi w miejscu startu, a wszystkie rzeczy leżą na mapie.
+
+fn step(game: Game, pressed: List<String>, held: List<String>) -> Game
+  desc Jedna klatka gry. pressed to klawisze naciśnięte teraz, a held to trzymane.
+  doc zasady.md#klawisze
+
+fn camera(game: Game) -> Camera
+  desc Skąd i dokąd patrzy gracz.
+
+fn sprites(game: Game) -> List<Sprite>
+  desc Rzeczy do narysowania, na aktualnej wysokości podłogi.

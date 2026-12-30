@@ -1,0 +1,110 @@
+test Gra zaczyna się w miejscu startu i ze wszystkimi rzeczami
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  start.progress == Playing
+  start.player.spot == Spot(x: -416.0, y: 256.0)
+  start.health == 100
+  len(start.items) == 78
+  not start.blue_key
+
+test Strzałka w górę idzie do przodu
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  one = step(start, ["up"], ["up"])
+  one.player.spot.x > start.player.spot.x
+  one.player.spot.y == start.player.spot.y
+
+test Zamknięte drzwi zatrzymują gracza
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  game = start with player: (start.player with spot: Spot(x: 832.0, y: 570.0), feet: 0.0, eye: 0.0 + 41.0, angle: 0.0 - half_turn() / 2.0)
+  running = game with player: (game.player with speed: Spot(x: 0.0, y: -20.0))
+  step(running, [], []).player.spot == Spot(x: 832.0, y: 570.0)
+
+test Spacja otwiera zwykłe drzwi
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  game = start with player: (start.player with spot: Spot(x: 832.0, y: 570.0), feet: 0.0, eye: 0.0 + 41.0, angle: 0.0 - half_turn() / 2.0)
+  before = at(game.level.sectors, 10).ceiling
+  opening = step(game, ["space"], ["space"])
+  len(opening.movers) == 1
+  at(opening.level.sectors, 10).ceiling > before
+  len(step(game, [], ["space"]).movers) == 0
+
+test Zamknięte drzwi otwiera dopiero niebieski klucz
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  game = start with player: (start.player with spot: Spot(x: 832.0, y: 1450.0), feet: 0.0, eye: 0.0 + 41.0, angle: half_turn() / 2.0)
+  locked = step(game, ["space"], [])
+  len(locked.movers) == 0
+  locked.message == "POTRZEBNY NIEBIESKI KLUCZ"
+  opening = step((game with blue_key: true), ["space"], [])
+  len(opening.movers) == 1
+
+test Klucz zbiera się, gdy gracz do niego podejdzie
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  floor = at(level.sectors, sector_at(level, 2192.0, 576.0)).floor
+  game = start with player: (start.player with spot: Spot(x: 2192.0, y: 600.0), feet: floor, eye: floor + 41.0, angle: 0.0)
+  next = step(game, [], [])
+  next.blue_key
+  next.message == "MASZ NIEBIESKI KLUCZ"
+  len(next.items) == 77
+
+test Apteczka dodaje życie, ale najwyżej do stu
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  floor = at(level.sectors, sector_at(level, 32.0, 480.0)).floor
+  game = start with player: (start.player with spot: Spot(x: 32.0, y: 480.0), feet: floor, eye: floor + 41.0, angle: 0.0)
+  step((game with health: 50), [], []).health == 75
+  step((game with health: 90), [], []).health == 100
+  step((game with health: 150), [], []).health == 150
+
+test Zielona ciecz odbiera życie i może zakończyć grę
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  number = sector_at(level, 1976.0, 978.0)
+  at(level.sectors, number).special == 7
+  game = start with player: (start.player with spot: Spot(x: 1976.0, y: 978.0), feet: at(level.sectors, number).floor, eye: at(level.sectors, number).floor + 41.0, angle: 0.0)
+  step((game with tick: 54), [], []).health == 95
+  step((game with tick: 55), [], []).health == 100
+  lost = step((game with tick: 54, health: 5), [], [])
+  lost.progress == Lost
+  step(lost, ["up"], ["up"]) == lost
+
+test Sekret liczy się raz
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  game = start with player: (start.player with spot: Spot(x: -64.0, y: 2060.0), feet: -128.0, eye: -128.0 + 41.0, angle: 0.0)
+  one = step(game, [], [])
+  one.secrets == 1
+  one.message == "SEKRET!"
+  step(one, [], []).secrets == 1
+
+test Przełącznik przy wyjściu kończy grę wygraną
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  start = new_game(level, art)
+  floor = at(level.sectors, sector_at(level, -370.0, 1296.0)).floor
+  game = start with player: (start.player with spot: Spot(x: -370.0, y: 1296.0), feet: floor, eye: floor + 41.0, angle: half_turn())
+  step(game, ["e"], []).progress == Won
+  step((game with player: (game.player with angle: 0.0)), ["e"], []).progress == Playing

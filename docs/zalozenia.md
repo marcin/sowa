@@ -486,7 +486,7 @@ fn picture(x: Int) -> List<Int>
 - **Zamknięte okno nie kończy programu.** Kończy go pętla z `is_open`, więc program może jeszcze coś zapisać.
 - **Na razie tylko macOS.** Na innym systemie pierwsze użycie okna to błąd programu, a w WebAssembly błąd przy budowaniu.
 
-Cały program z oknem to [examples/tetris](../examples/tetris/).
+Całe programy z oknem to [examples/tetris](../examples/tetris/) i [examples/doom](../examples/doom/).
 
 #### Dźwięk
 

@@ -1,0 +1,15 @@
+desc Funkcje kątów, w radianach, z dokładnością ok. 7 cyfr.
+
+fn half_turn() -> Float
+  desc Pół obrotu, czyli liczba pi.
+
+fn sine(angle: Float) -> Float
+  desc Sinus kąta.
+  example sine(0.0) == 0.0
+
+fn cosine(angle: Float) -> Float
+  desc Cosinus kąta.
+
+fn arc_tangent(x: Float) -> Float
+  desc Kąt, którego tangens to x.
+  example arc_tangent(0.0) == 0.0

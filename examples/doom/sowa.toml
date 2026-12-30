@@ -1,0 +1,8 @@
+[project]
+name = "doom"
+
+[resources]
+data = { type = "Files", static = "impl/data" }
+
+[resources.test]
+data = { type = "Files", static = "impl/data" }

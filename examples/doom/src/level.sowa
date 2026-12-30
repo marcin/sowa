@@ -1,0 +1,105 @@
+desc Mapa: podłogi i sufity, ściany i drzewo, które mówi, co jest bliżej, a co dalej.
+
+type Level
+  desc Mapa w takiej postaci, w jakiej jej potrzebuje rysowanie i chodzenie.
+
+  sectors: List<Sector>
+  sides: List<Side>
+  lines: List<Line>
+  walls: List<Wall>
+  rooms: List<Room>
+  splits: List<Split>
+  things: List<Thing>
+
+type Sector
+  desc Kawałek mapy z jedną wysokością podłogi i sufitu. Obrazki to numery z Art, a tag wiąże go z liniami.
+
+  floor: Float
+  ceiling: Float
+  floor_flat: Int
+  ceiling_flat: Int
+  floor_sky: Bool
+  ceiling_sky: Bool
+  light: Int
+  special: Int
+  tag: Int
+
+type Side
+  desc Strona linii: obrazki nad przejściem, pod przejściem i pośrodku (-1 to brak) oraz przesunięcie.
+
+  x: Float
+  y: Float
+  upper: Int
+  lower: Int
+  middle: Int
+  sector: Int
+
+type Line
+  desc Linia mapy między dwoma punktami. front i back to numery stron, a back -1 znaczy, że za linią nic nie ma.
+
+  x1: Float
+  y1: Float
+  x2: Float
+  y2: Float
+  flags: Int
+  special: Int
+  tag: Int
+  front: Int
+  back: Int
+
+type Wall
+  desc Kawałek jednej strony linii. offset to odległość od początku linii.
+
+  x1: Float
+  y1: Float
+  x2: Float
+  y2: Float
+  length: Float
+  offset: Float
+  line: Int
+  front: Int
+  back: Int
+
+type Room
+  desc Wypukły kawałek podłogi: ściany od first, razem count.
+
+  first: Int
+  count: Int
+
+type Split
+  desc Podział mapy prostą na dwie części. Część to numer kolejnego podziału, a ujemna -1 - n to pokój n.
+
+  x: Float
+  y: Float
+  dx: Float
+  dy: Float
+  right_box: Box
+  left_box: Box
+  right: Int
+  left: Int
+
+type Box
+  desc Prostokąt, w którym mieści się część mapy.
+
+  top: Float
+  bottom: Float
+  left: Float
+  right: Float
+
+type Thing
+  desc Rzecz położona na mapie: miejsce, kierunek w stopniach, rodzaj i dla kogo jest.
+
+  x: Float
+  y: Float
+  angle: Int
+  kind: Int
+  flags: Int
+
+fn read_level(wad: Wad, art: Art, name: String) -> Level | BadWad
+  desc Wczytuje mapę o tej nazwie.
+
+fn sector_at(level: Level, x: Float, y: Float) -> Int
+  desc Numer sektora, w którym leży punkt.
+
+fn on_left(split: Split, x: Float, y: Float) -> Bool
+  desc Czy punkt leży po lewej stronie podziału.
