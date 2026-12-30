@@ -102,7 +102,7 @@ fn dump(stage: String, root: String, files: Files) -> String
 // Kod pośredni albo dane programu, tak jak przed przyspieszeniem.
 fn dump_lowered(stage: String, p: load.Project, files: Files) -> String
   env = names.build(p.files + p.lib_files)
-  match lower.lower_program(p, env, checking.resource_names(p, "resources"), [], true, helper_names(), files)
+  match lower.lower_program(p, env, checking.resource_names(p, "resources"), [], true, builder.helper_names(), files)
     lower.CannotLower e => return "błąd: " + e.text + "\n"
     lower.Lowered l =>
       if stage == "ir"
@@ -122,23 +122,6 @@ fn hex_lines(b: Bytes) -> String
   if line != ""
     out = out + line + "\n"
   return out
-
-// Nazwy z tablicy TABLE w help.rs po kolei.
-fn helper_names() -> List<String>
-  return split(join([
-    "free err_int err_mul err_fin err_rem err_div err_at alloc rec_copy str_inc dyn_inc tv_ fv_ conv same",
-    "s_eq s_cmp s_cat s_add s_all s_one s_int s_len s_trim s_parse s_char s_has s_starts s_split s_first",
-    "s_piece s_chars s_swap s_join l_new l_room l_push l_cat l_rev l_own l_has l_distinct l_same l_sort",
-    "v_add v_sub v_mul v_div v_rem v_neg v_eq v_cmp v_bool v_iter v_widen v_str v_is v_named v_len v_idx",
-    "conform_ v_as v_strict ty_new v_single v_dec v_mk v_with v_field v_take v_call v_nomatch v_orblock",
-    "v_fn v_apply v_html map_get_ map_take_ map_ftake map_has_ i_op byte write_ random choice lines",
-    "lines_bad lines_next b_segments_ b_parse_int_ b_parse_money_ b_parse_float_ b_parse_date_",
-    "b_to_string_ b_to_json_ b_to_float_ b_to_money_ b_round_ b_floor_ b_abs_ b_sqrt_ b_sum_ b_distinct_",
-    "b_sort_by_ b_group_by_ b_len_ b_at_ b_join_ b_split_ b_chars_ b_char_ b_trim_ b_lower_ b_upper_",
-    "b_remove_ b_drop_prefix_ b_pad_left_ b_starts_with_ b_contains_ b_matches_ b_only_digits_",
-    "b_nip_checksum_ok_ b_valid_email_ b_put_ b_drop_key_ b_keys_ b_values_ b_bytes_ b_to_bytes_",
-    "b_to_text_ b_to_hex_ b_bit_and_ b_bit_or_ b_bit_xor_ b_shift_left_ b_shift_right_ b_empty_map_",
-  ], " "), " ")
 
 // Bez błędów, które w bibliotekach zgłasza sam generator kodu.
 fn dump_check(p: load.Project) -> String
@@ -251,12 +234,8 @@ fn dump_ir(stage: String, text: String) -> String
       if stage == "tidy"
         return irtext.show_funcs(tidy.tidy_funcs(funcs))
       if stage == "code"
-        return machine.code_text(machine.assemble(funcs, helpers()))
+        return machine.code_text(machine.assemble(funcs, builder.helpers()))
       return irtext.show_funcs(funcs)
-
-// Numery z tablicy TABLE w help.rs.
-fn helpers() -> machine.Helpers
-  return machine.Helpers(free: 0, err_int: 1, err_mul: 2, err_fin: 3, err_rem: 4, err_div: 5, err_at: 6)
 
 // Plik z `sowa dump image`: rodzaj szablonu, miejsca na funkcje, dane, pusta linia i rozkazy.
 fn write_image(files: Files, path: String, folder: String, out: String) -> FileSaved | FileError | image.BadImage
