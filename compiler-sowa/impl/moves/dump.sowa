@@ -11,20 +11,17 @@ type Scoped
 
 fn dump(env: names.Env) -> String
   var parts = []
-  for name in keys(env.fns)
-    match get(env.fns, name)
-      names.FnEntry f =>
-        match f.body
-          Body b => parts = parts + [fn_text(name, f.decl, b.steps)]
-          NoBody => _ = f
-      NoKey => _ = name
+  for f in env.fn_list
+    match f.body
+      Body b => parts = parts + [fn_text(f.decl, b.steps)]
+      NoBody => _ = f
   return join(parts, "")
 
-fn fn_text(name: String, decl: FnDecl, steps: List<Stmt>) -> String
+fn fn_text(decl: FnDecl, steps: List<Stmt>) -> String
   scope = with_names(bound(steps), decl.params.map(p => p.name))
   w = walk_steps(Walk(exprs: [], lambdas: []), steps, scope)
   var known = body_moves(steps, empty_map())
-  var lines = ["fn " + name, " body" + marks(w.exprs, known, empty_map())]
+  var lines = ["fn " + decl.name, " body" + marks(w.exprs, known, empty_map())]
   lines = lines + variables(steps, w.exprs, scope, known)
   var i = 0
   for l in w.lambdas
