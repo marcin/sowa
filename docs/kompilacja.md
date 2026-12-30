@@ -106,6 +106,14 @@ W bmd i bcsv program po rustc [dzieli pętle między rdzenie](#pętle-na-wielu-r
 
 Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odhaczenie jednego trwa po `--native` 3–5 razy dłużej niż po rustc. Przy kilku zadaniach oba programy są podobnie szybkie. Porównania z Bloodem: [bmd](../examples/bmd/docs/porownanie.md), [bcsv](../examples/bcsv/docs/porownanie.md), [todobackend](../examples/todobackend/docs/porownanie.md).
 
+## Kompilator w Sowie
+
+[compiler-sowa](../compiler-sowa/docs/kompilator.md) to drugi kompilator, napisany w Sowie. Umie `check` i `build`, na razie tylko na macOS na Apple Silicon. Buduje sam siebie, a programy z niego są takie same co do bajtu jak po `sowa build --native`, więc działają tak samo szybko. Wolniejsza jest tylko kompilacja.
+
+Czas całego polecenia (Apple M3 Ultra, 2026-12-30, najkrótszy z 9, a dla `compiler-sowa` z 3 uruchomień):
+
+@@TABELA@@
+
 ## Pętle na wielu rdzeniach
 
 Program z `sowa build` i `run --release` sam dzieli długie pętle między rdzenie. Nie trzeba nic pisać i nic się nie zmienia w wyniku: ani tekst, ani kolejność, ani komunikat błędu.

@@ -17,6 +17,7 @@ Zasady przy zmianach:
 - Nie wprowadzaj nowej składni w przykładach bez dopisania jej do zalozenia.md albo do otwartych pytań.
 - Decyzje odrzucone wraz z powodem zapisuj w przemyslenia.md.
 - Dokumentacja jest po polsku.
+- Są dwa kompilatory: `compiler/` w Ruście (wzorzec) i `compiler-sowa/` w Sowie ([opis](compiler-sowa/docs/kompilator.md)). Mają dawać te same programy co do bajtu i te same komunikaty z `check` i `build`. Zmianę w jednym zrób też w drugim; pilnuje tego `compiler/tests/kompilator_w_sowie.rs` na macOS na Apple Silicon.
 - Pracuj we własnym worktree w `../sowa-worktree/<nazwa>` (obok głównego repo), a nie w katalogu tymczasowym ani w głównym repo: `git worktree add -b <gałąź> ../sowa-worktree/<nazwa> origin/main`. Cudzych worktree nie zmieniaj i nie usuwaj.
 
 W projektach w Sowie (np. examples/invoices):
