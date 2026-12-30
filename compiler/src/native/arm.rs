@@ -592,7 +592,8 @@ fn alloc(f: &Func) -> Alloc {
     }
 
     let mut order: Vec<u32> = (0..n as u32).filter(|r| from[*r as usize] != u32::MAX).collect();
-    order.sort_unstable_by_key(|r| from[*r as usize]);
+    // Sortowanie stabilne, żeby wynik nie zależał od wersji biblioteki Rusta.
+    order.sort_by_key(|r| from[*r as usize]);
     let mut friend: HashMap<Reg, Reg> = HashMap::new();
     for (d, s) in same {
         friend.insert(d, s);
