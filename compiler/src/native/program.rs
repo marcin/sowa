@@ -19,7 +19,7 @@ pub struct Program {
     // Ile jest wspólnych bloków wariantów bez pól.
     pub ones: usize,
     // Miejsca w danych, w które trzeba wpisać położenie funkcji.
-    fns: Vec<(u32, u32)>,
+    pub fns: Vec<(u32, u32)>,
 }
 
 // Kod pośredni wszystkich funkcji i dane, zanim powstaną rozkazy.

@@ -8,6 +8,7 @@
 //   ir, tidy         PROJEKT   kod pośredni z lower.rs i po przyspieszeniu (inline.rs, opt.rs)
 //   data             PROJEKT   dane programu: szesnastkowo, wspólne warianty i miejsca na funkcje
 //   code             PROJEKT   rozkazy przed wpisaniem adresów i symbole, do których się odnoszą
+//   image            PROJEKT   to, z czego powstaje plik programu: rozkazy z adresami, dane i miejsca na funkcje
 //   helpers          KATALOG   nazwy funkcji runtime po kolei
 //   template         KATALOG   zapisuje w nim szablony programów: {mini,full}.{bin,tab}
 
@@ -15,7 +16,7 @@ use crate::{ast::Diag, check, env, lexer, library, parser, project};
 use std::fmt::Write;
 use std::path::Path;
 
-pub const STAGES: [&str; 9] = ["tokens", "tree", "project", "check", "ir", "tidy", "data", "code", "helpers"];
+pub const STAGES: [&str; 10] = ["tokens", "tree", "project", "check", "ir", "tidy", "data", "code", "image", "helpers"];
 
 pub fn run(stage: &str, path: &str) -> Result<String, String> {
     match stage {
@@ -84,15 +85,35 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
             return Ok(program::show(&l.funcs));
         }
         if stage == "data" {
-            let hex: String = l.data.chunks(32).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + "\n").collect();
-            return Ok(format!("{hex}ones {}\nfns {:?}\n", l.ones, l.fns));
+            return Ok(format!("{}ones {}\nfns {:?}\n", hex(&l.data), l.ones, l.fns));
         }
         program::tidy(&mut l.funcs);
         if stage == "tidy" {
             return Ok(program::show(&l.funcs));
         }
+        if stage == "image" {
+            return image(&p, l);
+        }
         Ok(program::assemble(&l).show())
     }
     #[cfg(not(sowa_native))]
     Err(format!("etap {stage} działa tylko na macOS na Apple Silicon"))
+}
+
+fn hex(b: &[u8]) -> String {
+    b.chunks(32).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + "\n").collect()
+}
+
+#[cfg(sowa_native)]
+fn image(p: &project::Project, l: crate::native::program::Lowered) -> Result<String, String> {
+    use crate::native::{build, program};
+    let mut done = program::Program { code: program::assemble(&l), ones: l.ones, data: l.data, fns: l.fns };
+    let kind = build::kind(p);
+    build::link(kind, &mut done)?;
+    let mut s = format!("{kind:?}\n{}\n", done.fns.len());
+    for (at, id) in &done.fns {
+        // Druga liczba to rozkaz, od którego zaczyna się funkcja, albo -1.
+        writeln!(s, "{at} {}", done.code.fn_at(*id).map_or(-1, |o| o as i64 / 4)).unwrap();
+    }
+    Ok(s + &hex(&done.data) + "\n" + &hex(&done.bytes()))
 }
