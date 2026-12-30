@@ -4,14 +4,14 @@ Najprostszy kompilator, który wystarcza, żeby sprawdzić, przetestować i uruc
 
 **Deprecated:** drugi backend, `--bun`, tłumaczy projekt na jeden plik JavaScript, który uruchamia [Bun](https://bun.sh) (baza z `bun:sqlite`). Jest przestarzały i nie dostaje nowych funkcji. Nie zna `Float`, `Map`, `Bytes`, operacji na bitach, `NoValue`, `NoField`, `Files`, `db.delete`, metod `args`, `read_line`, `lines`, `read_bytes`, `write_bytes` i `write_error` z `Terminal` ani bibliotek z `[libraries]`. Jego serwer umie tylko strony z `Html`, bez `query`, `cors`, `static` i odpowiedzi 201, 204, 500 i 503. Program, który używa czegoś z tej listy, z `--bun` kończy się błędem kompilacji z plikiem i linią.
 
-`sowa review` porównuje specyfikację z inną wersją w gicie i sortuje zmiany od najbardziej ryzykownej, a mały solver rozstrzyga, czy zmieniony warunek jest luźniejszy, i podaje kontrprzykład. `sowa check --ci` pilnuje, żeby po zatwierdzeniu PR albo podpisanym zatwierdzeniu (`sowa review --approve`) specyfikacja się nie zmieniła. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Warunki sprawdza runtime przy każdym `return`, także te udowodnione.
+`sowa review` porównuje specyfikację z inną wersją w gicie i sortuje zmiany od najbardziej ryzykownej, a mały solver rozstrzyga, czy zmieniony warunek jest luźniejszy, i podaje kontrprzykład. `sowa check` szuka dowodu dla każdej linii `proof`, a z `--ci` pilnuje, żeby po zatwierdzeniu PR albo podpisanym zatwierdzeniu (`sowa review --approve`) specyfikacja się nie zmieniła. `sowa review` pokazuje też, które warunki wyniku kompilator udowodnił, a z `--mutate` wynik testów mutacyjnych. Warunki sprawdza runtime przy każdym `return`, także te udowodnione.
 
 ## Użycie
 
 ```
 cargo build --release --manifest-path compiler/Cargo.toml
-sowa check [KATALOG]               # sprawdza projekt
-sowa test [KATALOG]                # przykłady, property i warunki wyniku (po 100 przypadków), bloki sowa z docs/
+sowa check [KATALOG]               # sprawdza projekt i szuka dowodów dla linii proof
+sowa test [KATALOG]                # przykłady, property, proof i warunki wyniku (po 100 przypadków), bloki sowa z docs/
 sowa test --watch [KATALOG]        # to samo po każdej zmianie w plikach (działa też z check i run)
 sowa test --release [KATALOG]      # to samo przez rustc, na testy z ciężkimi obliczeniami
 sowa ask [KATALOG]                 # pyta o wyniki, których nie sprawdza żaden test, i podaje gotowe example
@@ -48,19 +48,26 @@ Limity serwera: 16 KB nagłówków (431), 1 MB treści (413), 5 s bez postępu w
 
 ## Przegląd i zatwierdzanie
 
-`sowa review --base main` wypakowuje projekt z `main` (`git archive`) do katalogu tymczasowego, ładuje obie wersje i porównuje je symbol po symbolu: zasoby i `[review]` w `sowa.toml`, typy, sygnatury, `example`, `property`, `desc`/`doc`/`why`, nagłówki plików i bloki `sowa` w `docs/`. Każda zmiana dostaje kategorię (uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe), a lista jest posortowana od najbardziej ryzykownej. Pod listą są: funkcje, które mają każde uprawnienie („Mailer (mail) mają tylko: …”), liczba zmienionych linii w `impl/` z plikami z CODEOWNERS do przeczytania i opisy z `docs.lock` do przejrzenia. Gdy w `REF` nie ma projektu, wszystko jest nowe, a zwykłe zmiany są zliczone w jednej linii.
+`sowa review --base main` wypakowuje projekt z `main` (`git archive`) do katalogu tymczasowego, ładuje obie wersje i porównuje je symbol po symbolu: zasoby i `[review]` w `sowa.toml`, typy, sygnatury, `example`, `property`, `proof`, `desc`/`doc`/`why`, nagłówki plików i bloki `sowa` w `docs/`. Każda zmiana dostaje kategorię (uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe), a lista jest posortowana od najbardziej ryzykownej. Pod listą są: funkcje, które mają każde uprawnienie („Mailer (mail) mają tylko: …”), liczba zmienionych linii w `impl/` z plikami z CODEOWNERS do przeczytania i opisy z `docs.lock` do przejrzenia. Gdy w `REF` nie ma projektu, wszystko jest nowe, a zwykłe zmiany są zliczone w jednej linii.
 
-**Solver** (`src/solver.rs`) sprawdza, czy stary warunek wynika z nowego. Warunek zamienia na alternatywę koniunkcji porównań liniowych na liczbach całkowitych (`α.x + 2 <= α.y`, `len(α) == 10`; `Money` w groszach), testów wariantu (`α.status == Paid`) i atomów, których nie rozumie (wywołania funkcji, `matches`). Koniunkcję `nowy && !stary` rozwiązuje eliminacją Fouriera–Motzkina na liczbach całkowitych. Dla dowodów `Money` jest liczbą wymierną (w runtime nie musi być w groszach): nierówność ostra zostaje ostra, a zamiast kontrprzykładu solver odpowiada „nie wiem”. Rozwiązanie to kontrprzykład („dopuszcza np. 101”, „dopuszcza np. α.status = Cancelled”). Atom, którego nie rozumie, jest porównywany tylko tekstowo; gdy od niego zależy wynik, zmiana dostaje „nie udało się porównać” i trafia do osłabień.
+**Solver** (`src/solver.rs`) sprawdza, czy stary warunek wynika z nowego. Warunek zamienia na alternatywę koniunkcji porównań liniowych na liczbach całkowitych (`α.x + 2 <= α.y`, `len(α) == 10`), testów wariantu (`α.status == Paid`) i atomów, których nie rozumie (wywołania funkcji, `matches`, mnożenie dwóch zmiennych). Koniunkcję `nowy && !stary` rozwiązuje eliminacją Fouriera–Motzkina na liczbach całkowitych. Rozwiązanie to kontrprzykład („dopuszcza np. 101”, „dopuszcza np. α.status = Cancelled”). Dla `Money` szuka go najpierw w pełnych groszach, a potem w coraz mniejszych ułamkach grosza („dopuszcza np. 0.001”). Atom, którego nie rozumie, jest porównywany tylko tekstowo; gdy od niego zależy wynik, zmiana dostaje „nie udało się porównać” i trafia do osłabień.
 
-**Warunki wyniku** (`src/prove.rs`). Pod liczbą zmienionych linii w `impl/` jest wiersz `warunki wyniku: 10 udowodnionych, 3 sprawdzane w runtime (format_number, line_net, save_new_invoice)`. Liczą się funkcje z warunkiem w typie wyniku, których plik w `impl/` albo w `src/` się zmienił, a w nowym projekcie wszystkie. Dowód przechodzi ciało funkcji i przy każdym miejscu, z którego funkcja zwraca wartość (`return`, `or return`, `try`), pyta solver, czy znane fakty dają warunek z α zamienionym na zwracaną wartość. Fakty to:
+**Dowody** (`src/prove.rs`, rachunki w `src/algebra.rs`). Kompilator przechodzi przez kod tak, jakby go wykonywał, ale na nieznanych danych zamiast na przykładowych. Liczba jest wielomianem nad nieznanymi (`price - price * pct / 100`), a rekord, wariant i lista trzymają takie liczby w polach i elementach. Obok zbiera fakty:
 
-- warunki typów parametrów,
-- warunek `if` na jego gałęzi, a zaprzeczony po `if`, którego gałąź kończy się `return`,
-- warunek z `x = e as T(...) or return` (z `or d`: warunek albo `x == d`),
-- warunek wyniku wołanej funkcji z argumentami w miejscu parametrów (`t = totals(lines)`, `x = try f(...)`, gałąź `Invoice invoice =>` w `match` na wywołaniu),
-- wariant w gałęzi `match` na nazwie albo polu.
+- warunki typów parametrów, pól i wyników wołanych funkcji,
+- warunek `if` i wariant w `match` na wybranej gałęzi (druga gałąź to osobne przejście),
+- warunek z `x = e as T(...) or return`,
+- to, co wiadomo o każdym elemencie listy z `map` i `filter` i o długości listy po `map`, `filter`, `reverse`, `sort_by` i `distinct`,
+- granice obcięcia w `/` i zaokrąglenia w `round` i `floor`.
 
-Stałe lokalne bez uprawnień podstawia się do warunku, a pole konstruktora i `with` zamienia na przypisaną wartość, więc `return Totals(net: net, vat: vat, gross: net + vat)` spełnia `α.gross == α.net + α.vat` także przy `var net`. Zmienne `var`, przypisywane kilka razy, zmienne pętli i parametry lambd nie dają faktów, bo w chwili `return` fakt mógłby już nie zachodzić. Tak samo wyrażenia z uprawnieniem (`db.get(...)`) i lambdą. Bez dowodu zostają m.in. warunki z `matches` i z mnożenia dwóch zmiennych (`format_number`, `line_net`) oraz wynik z lambdy w `db.transaction` (`save_new_invoice`).
+Na końcu każdej ścieżki pyta, czy z faktów wynika twierdzenie. Solver podstawia równości, dokłada iloczyny nierówności (z `a >= 0` i `b >= 0` wynika `a * b >= 0`) i szuka sprzeczności z zaprzeczeniem twierdzenia. Wchodzi do ciał wołanych funkcji. Funkcja z pętlą, z rekurencją, z uprawnieniami albo bez ciała jest dla niego nieznaną wartością z typu wyniku. Limit pracy liczy się w krokach (`WORK`, `PATHS`), a nie w czasie, więc na każdym komputerze wynik jest ten sam.
+
+Dowody mają dwa zastosowania:
+
+- **`proof` w `sowa check`.** Brak dowodu to błąd. `sowa build` i `sowa run` dowodów nie szukają, tak samo jak nie uruchamiają przykładów. Dowód musi mieć też wszystko, co po drodze mogłoby przerwać program: dzielnik różny od zera, warunki typów, pozycja w liście. Gdy go nie ma, `vm.rs` przez najwyżej 2 sekundy szuka danych, dla których twierdzenie nie zachodzi. Błąd pokazuje te dane albo mówi, czego kompilator nie umie.
+- **Warunki wyniku w `sowa review`.** Pod liczbą zmienionych linii w `impl/` jest wiersz `warunki wyniku: 11 udowodnionych, 2 sprawdzane w runtime (format_number, save_new_invoice)`. Liczą się funkcje z warunkiem w typie wyniku, których plik w `impl/` albo w `src/` się zmienił, a w nowym projekcie wszystkie. Bez dowodu zostają m.in. warunki z `matches` (`format_number`), wynik pętli i wynik z bazy (`save_new_invoice`).
+
+Fałszywy dowód byłby gorszy niż jego brak, więc pilnują tego dwa testy. `src/prove_random.rs` układa losowe programy i twierdzenia, a każde udowodnione liczy na losowych danych (`SOWA_ZIARNA=OD..DO cargo test --release losowe_twierdzenia` sprawdza inne programy). `tests/proof/zle` to lista fałszywych twierdzeń, z których żadne nie może mieć dowodu. Twierdzenia z `tests/proof/typy` mają złe typy, więc odrzuca je już sprawdzanie typów, to samo co dla ciał funkcji.
 
 **Testy mutacyjne** (`src/mutate.rs`): `sowa test --mutate` i `sowa review --base REF --mutate`. Kompilator robi w ciałach funkcji z `impl/` drobne zmiany: `+`↔`-`, `*`↔`/`, `<`↔`<=`, `>`↔`>=`, `==`↔`!=`, `&&`↔`||`, liczba `n` na `n+1`, `true`↔`false`, `!x` na `x`. Nie zmienia `main`, atrap ani warunków w typach, bo warunki to specyfikacja. Każdy mutant to osobny proces `sowa test` bez rustc z `SOWA_MUTANT=K`, który kończy się na pierwszym niezdanym teście. Mutanty idą równolegle, każdy z limitem czasu 10 × czas testów bez mutacji (co najmniej 2 s). Mutant jest wykryty, gdy któryś test nie przechodzi (także warunek wyniku na losowych danych), program kończy się błędem albo przekracza czas. Wynik to `mutacje wykryte przez testy: 23 z 35` i lista tych, które przeżyły, z miejscem w kodzie (`impl/storage.sowa:27  next_seq: + → -`). W review mutuje się tylko funkcje ze zmienionych plików `impl/`.
 
@@ -105,9 +112,11 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
 | `src/library.rs` | biblioteki z `[libraries]`: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
-| `src/solver.rs` | czy jeden warunek wynika z drugiego, z kontrprzykładem |
-| `src/prove.rs` | dowód warunku wyniku z faktów w ciele funkcji, dla `sowa review` |
-| `src/cases.rs` | lista testów projektu: przykłady, property, bloki `test`, warunki wyniku na losowych danych, bloki sowa z docs/ |
+| `src/solver.rs` | czy jeden warunek wynika z drugiego, z kontrprzykładem, dla `sowa review` |
+| `src/prove.rs` | dowody: linie `proof` dla `sowa check` i warunki wyniku dla `sowa review` |
+| `src/prove_random.rs` | test dowodów na losowych programach |
+| `src/algebra.rs` | rachunki dla `solver.rs` i `prove.rs`: ułamki, wielomiany, układy nierówności, szukanie sprzeczności |
+| `src/cases.rs` | lista testów projektu: przykłady, property, proof, bloki `test`, warunki wyniku na losowych danych, bloki sowa z docs/ |
 | `src/mutate.rs` | testy mutacyjne: lista mutantów, uruchomienie, raport |
 | `src/ask.rs` | `sowa ask`: dane do pytań, wybór i sprawdzenie przykładów, raport |
 | `src/docslock.rs` | powiązania opisów z symbolami, hashe, uwagi i zapis `docs.lock` |
@@ -143,10 +152,11 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 - Konstruktor rekordu i wariantu dostaje dokładnie swoje pola po nazwie. `==` z wariantem z danymi to błąd (trzeba `is`).
 - Błędy funkcji po `try` mieszczą się w wyniku funkcji, w której stoi `try`. W lambdzie `map`, `filter`, `sort_by` i `group_by` `try` to błąd, bo nie kończy funkcji.
 - Działanie po `or` ma nawias: `(get(m, k) as Int or 0) + 1` albo `… or (0 + 1)`.
-- Kolejność pod sygnaturą: `desc`, `doc`, `why`, `example`, `property`. Pliki i nagłówki z `doc`/`why` istnieją, a `{Symbol}` w `desc` i w `docs/` wskazuje typ albo funkcję.
+- Każda linia `proof` ma dowód. Gdy go nie ma, błąd pokazuje dane, dla których twierdzenie nie zachodzi, albo mówi, czego kompilator nie umie.
+- Kolejność pod sygnaturą: `desc`, `doc`, `why`, `example`, `property`, `proof`. Pliki i nagłówki z `doc`/`why` istnieją, a `{Symbol}` w `desc` i w `docs/` wskazuje typ albo funkcję.
 - `tests/`: pod `fn` stoją same testy, sygnatura jest taka sama jak w `src/`, a plik leży pod tą samą ścieżką. Nieznana, prywatna albo cudza funkcja, `desc`, ciało i `fn` bez testu to błędy. Kroki bloków `test` i przykładów w `tests/` przechodzą te same sprawdzenia typów co kod.
 - `run_main` działa tylko w `example`, `test` i w bloku `sowa` w `.md`. Każdy zasób `main` musi mieć wpis w `[resources.test]`, a `main` z `Server` nie da się tak uruchomić.
-- Uwagi: `desc` dłuższy niż 3 linie, więcej niż 3 przykłady i property, przykład dłuższy niż 5 linii, opis z `docs.lock` do przejrzenia.
+- Uwagi: `desc` dłuższy niż 3 linie, więcej niż 3 przykłady, property i proof razem, przykład dłuższy niż 5 linii, opis z `docs.lock` do przejrzenia.
 
 ## Reguły, których nie ma w specyfikacji
 
@@ -183,7 +193,7 @@ Kompilator musiał jakoś rozstrzygnąć rzeczy, których [specyfikacja](../docs
 - **Kategorie w review.** PROPOZYCJA, poza tabelą z [zalozenia.md](../docs/zalozenia.md#sowa-review): zmiana w `[review]` w `sowa.toml` to uprawnienie (zmienia, kto zatwierdza); nowy wariant w typie, który stoi w wyniku funkcji ze specyfikacji, to osłabienie, a w innym typie zwykła zmiana; zmienione ciało atrapy w `impl/` to usunięty test; zawężenie `type X = T(warunek)` bez zmiany znaczenia to zwykła zmiana z dopiskiem „to samo znaczenie”. Nowa funkcja z uprawnieniem to uprawnienie, a nowa czysta funkcja zwykła zmiana. Zmienione pliki strony z `static` raport wymienia z nazwy pod liczbą linii w `impl/`, bo skryptów w przeglądarce nie ogranicza żadne uprawnienie.
 - **Mutacje na żądanie.** PROPOZYCJA: [specyfikacja.md](../docs/specyfikacja.md) pokazuje wynik mutacji w każdym `sowa review`. Tu mutacje ruszają tylko z `--mutate` (`sowa review --base REF --mutate`, `sowa test --mutate`), bo każdy mutant to osobne uruchomienie testów. Lista mutantów, które przeżyły, jest dodatkiem do wiersza z liczbami.
 - **Warianty w solverze.** PROPOZYCJA: `α.status != Issued` przy typie `Issued | Paid | Cancelled` solver rozumie jako „jeden z pozostałych wariantów”, więc `== Paid` jest ostrzejsze od `!= Issued`, a kontrprzykładem jest konkretny wariant.
-- **Losowe dane.** `property` i warunki wyniku sprawdza się na tak samo losowanych parametrach: 100 przypadków, ziarno z pliku i linii, więc wynik jest powtarzalny. Warunek wyniku dostaje losowe dane, gdy funkcja stoi w `src/` aplikacji i nie ma uprawnień, także wtedy, gdy warunek jest udowodniony. Każdy błąd programu, np. dzielenie przez zero, to niezdany test. Funkcja, której danych nie da się wylosować albo która dla losowych danych nigdy nie zwróciła wartości z warunkiem (np. zawsze sam błąd), jest w podsumowaniu jako niesprawdzona. Losowy przypadek, który liczy się dłużej niż 5 s, przerywa testy i pokazuje swoje dane; `example` nie ma limitu. Generator korzysta z warunku (`α > 0`, `len(α) == 10`, `matches(α, "...")`, `only_digits`, `nip_checksum_ok`, `valid_email`, `starts_with`) i odrzuca wartości, które warunku nie spełniają. Granice z warunku losuje częściej niż resztę. Teksty losuje też z listy trudnych przypadków (`<script>`, `&`, cudzysłowy, polskie litery). W typie, który zawiera sam siebie, od siódmego poziomu wybiera najkrótsze zakończenie.
+- **Losowe dane.** `property`, `proof` i warunki wyniku sprawdza się na tak samo losowanych parametrach: 100 przypadków, ziarno z pliku i linii, więc wynik jest powtarzalny. Warunek wyniku dostaje losowe dane, gdy funkcja stoi w `src/` aplikacji i nie ma uprawnień, także wtedy, gdy warunek jest udowodniony. Każdy błąd programu, np. dzielenie przez zero, to niezdany test. Funkcja, której danych nie da się wylosować albo która dla losowych danych nigdy nie zwróciła wartości z warunkiem (np. zawsze sam błąd), jest w podsumowaniu jako niesprawdzona. Losowy przypadek, który liczy się dłużej niż 5 s, przerywa testy i pokazuje swoje dane; `example` nie ma limitu. Generator korzysta z warunku (`α > 0`, `len(α) == 10`, `matches(α, "...")`, `only_digits`, `nip_checksum_ok`, `valid_email`, `starts_with`) i odrzuca wartości, które warunku nie spełniają. Granice z warunku losuje częściej niż resztę. Teksty losuje też z listy trudnych przypadków (`<script>`, `&`, cudzysłowy, polskie litery). W typie, który zawiera sam siebie, od siódmego poziomu wybiera najkrótsze zakończenie.
 
 ## Ograniczenia
 
@@ -193,8 +203,9 @@ Kompilator musiał jakoś rozstrzygnąć rzeczy, których [specyfikacja](../docs
 - Serwer nie daje programowi nagłówków żądania (np. ciasteczek i `Authorization`) ani adresu klienta. Program nie ustawia własnych nagłówków i nie wysyła `Bytes`. Zapytania idą po kolei, więc serwer używa jednego rdzenia.
 - `match` na kilku wartościach nie jest sprawdzany pod kątem kompletności; brak pasującej gałęzi to błąd programu w runtime.
 - Wnioskowanie typów jest lokalne i ostrożne: nie zawęża typu po `is`, nie wyprowadza wyniku lambdy z blokiem, nie sprawdza, czy wartość z unią trzymana w zmiennej jest obsłużona (`y = get(m, k)`, potem `y + 1`), a słownik i lista budowane od pustych przyjmują wartości różnych typów (`Map<String, Int | String>`). Warunków w typach (`Int(α > 0)`) nie sprawdza, tylko ich podstawę. Część błędów typów wychodzi więc dopiero w runtime albo w testach.
-- Solver zna tylko arytmetykę liniową na liczbach całkowitych, `len`, pola i warianty. Mnożenie dwóch zmiennych, `matches` i wywołania funkcji porównuje tekstowo. Warunków na `Float` nie dowodzi ani nie porównuje, więc każdą zmienioną granicę, także zaostrzoną, `sowa review` pokazuje w osłabieniach jako „nie udało się porównać”.
+- Porównywanie warunków w `sowa review` zna tylko arytmetykę liniową na liczbach całkowitych, `len`, pola i warianty. Mnożenie dwóch zmiennych, `matches` i wywołania funkcji porównuje tekstowo. Warunków na `Float` nie porównuje, więc każdą zmienioną granicę, także zaostrzoną, `sowa review` pokazuje w osłabieniach jako „nie udało się porównać”.
 - Losowe kwoty są w pełnych groszach, więc nie pokażą błędu, który widać dopiero przy ułamku grosza. Warunku na elementach listy w wyniku (`-> List<Int(α > 0)>`) `sowa test` nie sprawdza na losowych danych, tak jak nie liczy go `sowa review`; sprawdza go runtime. Funkcje z uprawnieniem losowych danych nie dostają i podsumowanie ich nie wymienia. Pętla bez końca, która dokłada do listy, może przed upływem 5 s zająć dużo pamięci. `sowa test --bun` nie sprawdza warunków wyniku na losowych danych.
-- Udowodniony warunek wyniku nadal jest sprawdzany w runtime; dowód trafia tylko do raportu `sowa review`. Dowód nie wchodzi do lambd ani do `match` na kilku wartościach, a warunek wołanej funkcji bierze tylko z jej typu wyniku (bez jej ciała).
+- Udowodniony warunek wyniku nadal jest sprawdzany w runtime; dowód trafia tylko do raportu `sowa review`.
+- Dowód nie wchodzi do funkcji z pętlą, z rekurencją i z uprawnieniami, nie zna `Float` ani treści tekstów i nie sprawdza, czy liczba nie wyjdzie poza zakres.
 - `sowa review` nie ma wiersza `testy: 14 przykładów, 3 właściwości…` ze [specyfikacji](../docs/specyfikacja.md), `[review] agent` ani grupowania dużych zmian po module. Mutacje nie zmieniają wywołań ani stałych tekstowych i nie usuwają instrukcji.
 - `sowa check --ci` w trybie PR działa tylko z GitHubem i potrzebuje `gh` z tokenem; w trybie podpisu `gh` jest potrzebny tylko do kluczy `@login`. `sowa review --approve` nie podpisuje kluczem GPG ani X.509, tylko SSH. Po force-pushu, który usunął zatwierdzony commit, check nie przechodzi i trzeba zatwierdzić PR ponownie.

@@ -137,18 +137,18 @@ impl<'a> Side<'a> {
     }
 
     fn in_cases(&self, name: &str, kind: &str, text: &str) -> bool {
-        self.case_texts().iter().any(|(_, t)| t.owner == name && t.kind == kind && t.shown == text)
+        self.case_texts().iter().any(|(_, t)| t.owner == name && cases::covers(t.kind, kind) && t.shown == text)
     }
 
     fn in_spec(&self, t: &cases::Text) -> bool {
         let found = self.spec_fns().get(t.owner.as_str()).map(|(d, f)| self.tests(d, f));
-        found.is_some_and(|ts| ts.iter().any(|(k, s, _)| *k == t.kind && *s == t.shown))
+        found.is_some_and(|ts| ts.iter().any(|(k, s, _)| cases::covers(k, t.kind) && *s == t.shown))
     }
 
     fn tests(&self, d: &FnDecl, f: &SourceFile) -> Vec<(&'static str, String, usize)> {
         let mut out: Vec<(&'static str, String, usize)> =
             d.examples.iter().map(|e| ("example", self.example_text(f, e), e.line)).collect();
-        out.extend(d.properties.iter().map(|p| ("property", p.expr.to_string(), p.line)));
+        out.extend(d.properties.iter().map(|p| (p.kind(), p.expr.to_string(), p.line)));
         out
     }
 
@@ -721,9 +721,24 @@ impl<'a> Rv<'a> {
                 _ => {}
             }
             let (ot, nt) = (self.old.tests(o, ofile), self.new.tests(d, f));
+            // To samo twierdzenie, tylko pod innym słowem: property zmienione na proof albo odwrotnie.
+            let other = |ts: &[(&str, String, usize)], k: &str, text: &str| {
+                let of = |k2: &str| cases::covers(k, k2) || cases::covers(k2, k);
+                ts.iter().find(|(k2, t2, _)| *k2 != k && of(k2) && t2 == text).map(|t| t.2)
+            };
             for (k, text, line) in &ot {
                 if !nt.iter().any(|(k2, t2, _)| k2 == k && t2 == text) {
                     let loc = format!("{}:{}", ofile.path, line);
+                    if let Some(now) = other(&nt, k, text) {
+                        let loc = format!("{}:{}", f.path, now);
+                        if *k == "proof" {
+                            let note = "bez dowodu, sprawdzane tylko na losowych danych";
+                            self.push(Cat::Weak, name, loc, format!("proof{}property: {}", ARROW, text), Some(note.into()));
+                        } else {
+                            self.push(Cat::Plain, name, loc, format!("property{}proof: {}", ARROW, text), Some("mocniejszy test".into()));
+                        }
+                        continue;
+                    }
                     if self.new.in_cases(name, k, text) {
                         self.push(Cat::Plain, name, loc, format!("{} przeniesiony do {}/", k, self.new.p.tests_dir), None);
                     } else {
@@ -732,7 +747,7 @@ impl<'a> Rv<'a> {
                 }
             }
             for (k, text, line) in &nt {
-                if !ot.iter().any(|(k2, t2, _)| k2 == k && t2 == text) {
+                if !ot.iter().any(|(k2, t2, _)| k2 == k && t2 == text) && other(&ot, k, text).is_none() {
                     self.push(Cat::Plain, name, format!("{}:{}", f.path, line), format!("nowy {}", k), None);
                 }
             }
@@ -742,9 +757,8 @@ impl<'a> Rv<'a> {
                 continue;
             }
             let loc = format!("{}:{}", f.path, o.line);
-            let (ne, np) = (o.examples.len(), o.properties.len());
-            if ne + np > 0 {
-                self.push(Cat::Test, name, loc, format!("usunięta funkcja ({} example, {} property)", ne, np), None);
+            if o.examples.len() + o.properties.len() > 0 {
+                self.push(Cat::Test, name, loc, format!("usunięta funkcja ({})", counts(&[o])), None);
             } else {
                 self.push(Cat::Plain, name, loc, "usunięta funkcja".into(), None);
             }
@@ -1129,6 +1143,14 @@ fn proofs(env: &Env, fns: &HashSet<String>) -> String {
     format!("      warunki wyniku: {}\n", parts.join(", "))
 }
 
+// Ile testów stoi pod sygnaturami, np. „3 example, 1 property”; proof tylko wtedy, gdy jakiś jest.
+fn counts(fns: &[&FnDecl]) -> String {
+    let ex: usize = fns.iter().map(|d| d.examples.len()).sum();
+    let of = |proof: bool| fns.iter().flat_map(|d| &d.properties).filter(|p| p.proof == proof).count();
+    let proofs = if of(true) > 0 { format!(", {} proof", of(true)) } else { String::new() };
+    format!("{} example, {} property{}", ex, of(false), proofs)
+}
+
 fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String {
     let fresh = base.is_none();
     let base = base.unwrap_or_else(|| empty_project(p));
@@ -1160,18 +1182,16 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
         let ts = rv.new.spec_types().len();
         let fs = rv.new.spec_fns();
         let pure = fs.values().filter(|(d, _)| !d.params.iter().any(|x| is_cap(&x.ty))).count();
-        let ex: usize = fs.values().map(|(d, _)| d.examples.len()).sum();
-        let pr: usize = fs.values().map(|(d, _)| d.properties.len()).sum();
+        let tests = counts(&fs.values().map(|(d, _)| *d).collect::<Vec<_>>());
         let bl: usize = p.docs.iter().map(|m| m.blocks.len()).sum();
         let ts2: usize = p.tests.iter().map(|f| cases::texts(f, &[]).len()).sum();
         let more = if ts2 > 0 { format!(", {} w {}/", plural(ts2, "test", "testy", "testów"), p.tests_dir) } else { String::new() };
         (n > 0).then(|| {
             format!(
-                "{}, {}, {} example, {} property, {} sowa w {}/{}",
+                "{}, {}, {}, {} sowa w {}/{}",
                 plural(ts, "typ", "typy", "typów"),
                 plural(pure, "czysta funkcja", "czyste funkcje", "czystych funkcji"),
-                ex,
-                pr,
+                tests,
                 plural(bl, "blok", "bloki", "bloków"),
                 p.docs_dir,
                 more

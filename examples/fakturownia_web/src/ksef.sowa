@@ -30,7 +30,7 @@ type KsefError = KsefRejected(reason: String) | KsefUnavailable
 fn to_ksef(invoice: Invoice) -> KsefInvoice(α.gross == α.net + α.vat && α.number == invoice.number)
   desc Zamienia fakturę na format ksef.pl. Sumy liczy {totals}.
 
-  property to_ksef(invoice).net == totals(invoice.lines).net
+  proof to_ksef(invoice).net == totals(invoice.lines).net
 
 // Jedyna funkcja z ksef: Http. Wysłać można tylko fakturę w statusie Issued,
 // a wynik to faktura w statusie SentToKsef z numerem z KSeF.

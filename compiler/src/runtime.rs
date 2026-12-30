@@ -6882,6 +6882,15 @@ fn is_int_f(x: f64) -> bool {
     x.fract() == 0.0
 }
 
+// Losowe kwoty mają pełne grosze. Szukanie kontrprzykładu dla proof potrzebuje też ułamków grosza.
+pub(crate) static FINE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+fn fine(x: V, g: &mut Rng) -> R {
+    if !FINE.load(core::sync::atomic::Ordering::Relaxed) || g.f() < 0.3 {
+        return Ok(x);
+    }
+    add(x, div(V::Int(g.int(1, 9)), dec_lit(g.pick(&["1000", "1000", "300", "700"])))?)
+}
+
 fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
     let r = resolve(d)?;
     match &*r {
@@ -6908,7 +6917,7 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
             };
             let (lo, hi) = (edge(lo, h.min_ex, 1.0), edge(hi, h.max_ex, -1.0));
             let cents = if g.f() < 0.2 { *g.pick(&[lo, hi]) } else { g.int(lo, hi) };
-            return div(V::Int(cents), dec_lit("100"));
+            return fine(div(V::Int(cents), dec_lit("100"))?, g);
         }
         Ty::Prim(P::Float) if h.min.is_some() || h.max.is_some() => {
             let lo = h.min.unwrap_or_else(|| h.max.unwrap() - 1000.0);
@@ -7005,11 +7014,12 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
         Ty::Prim(p) => Ok(match p {
             P::Int => V::Int(if g.f() < 0.3 { *g.pick(&[0, 1, -1, 2, 7, 42, 100, 2026]) } else { g.int(-1000, 10000) }),
             P::Money => {
-                if g.f() < 0.3 {
+                let x = if g.f() < 0.3 {
                     dec_lit(g.pick(&["0", "0.01", "1", "-1", "33.33", "-33.33", "100", "999999.99"]))
                 } else {
                     div(V::Int(g.int(-10000, 1000000)), dec_lit("100"))?
-                }
+                };
+                fine(x, g)?
             }
             P::Float => {
                 if g.f() < 0.3 {
@@ -7106,7 +7116,7 @@ pub struct Res {
     made: Rc<RefCell<Vec<(&'static str, V)>>>,
 }
 impl Res {
-    fn new(spec: &Rc<Vec<(&'static str, Spec)>>) -> Res {
+    pub(crate) fn new(spec: &Rc<Vec<(&'static str, Spec)>>) -> Res {
         Res { spec: spec.clone(), made: Rc::default() }
     }
 }
@@ -7124,12 +7134,12 @@ pub fn res(r: &Res, n: &str) -> R {
     Ok(x)
 }
 
-// Nazwa i typ i-tego parametru property, gdy wcześniejsze mają już wartości. None za ostatnim.
+// Nazwa i typ i-tego parametru testu, gdy wcześniejsze mają już wartości. None za ostatnim.
 pub type Gens = &'static dyn Fn(usize, &[V]) -> Option<(&'static str, T)>;
 
 // Wartości parametrów jednego przypadku. Dla `hi: Int(α > lo)` pechowe lo może nie zostawić miejsca
 // na hi, więc wtedy losujemy od pierwszego parametru.
-fn gen_case(gens: Gens, g: &mut Rng, vals: &mut Vec<(&'static str, V)>, p: &mut Vec<V>) -> Result<(), Ctl> {
+pub(crate) fn gen_case(gens: Gens, g: &mut Rng, vals: &mut Vec<(&'static str, V)>, p: &mut Vec<V>) -> Result<(), Ctl> {
     let mut tries = 0;
     while let Some((n, d)) = gens(p.len(), p) {
         match gen_val(&d, g, 0) {
@@ -7148,7 +7158,7 @@ fn gen_case(gens: Gens, g: &mut Rng, vals: &mut Vec<(&'static str, V)>, p: &mut 
     Ok(())
 }
 
-// kind: "example", "property", "test", "result" (warunek wyniku funkcji) albo "doc" (blok sowa z docs/).
+// kind: "example", "property", "proof", "test", "result" (warunek wyniku funkcji) albo "doc" (blok sowa z docs/).
 // Dla "result" run zwraca to, co hit.
 pub struct Test {
     pub kind: &'static str,
@@ -7187,6 +7197,11 @@ pub(crate) fn explain(e: &Ctl) -> String {
         Why::Db(m) => format!("błąd: SQLiteError: {}", m),
         Why::Exit(n) => format!("terminal.exit({}) poza programem", n),
     }
+}
+
+// Liczby poza zakresem przerywają program, ale proof o nich nie mówi.
+pub(crate) fn too_big(e: &Ctl) -> bool {
+    matches!(&*e.0, Why::Type(m) if m.contains("poza zakresem"))
 }
 
 // Stała programu, liczona przy pierwszym użyciu. Kod Sowy działa tylko w wątku z on_stack, więc nie
@@ -7327,22 +7342,22 @@ fn in_time(late: &mut String, go: impl FnOnce() -> R) -> R {
     r
 }
 
-// 100 losowych przypadków property albo warunku wyniku. Ok: w ilu z nich było co sprawdzić.
+// 100 losowych przypadków property, proof albo warunku wyniku. Ok: w ilu z nich było co sprawdzić.
 fn random(t: &Test, gens: Gens, fresh: &dyn Fn() -> Res, wher: &str) -> Result<usize, String> {
-    let own = t.kind == "property";
+    let own = t.kind != "result";
     let mut g = Rng(hash(wher));
     let mut hits = 0;
     for i in 1..=100 {
         let (mut vals, mut p) = (vec![], vec![]);
         let made = gen_case(gens, &mut g, &mut vals, &mut p);
-        // Warunku wyniku nikt nie kazał sprawdzać na losowych danych, więc ich brak to nie błąd.
-        if made.is_err() && !own {
+        // Warunku wyniku ani proof nikt nie kazał sprawdzać na losowych danych, więc ich brak to nie błąd.
+        if made.is_err() && t.kind != "property" {
             return Ok(0);
         }
         let shown: String = vals.iter().map(|(k, x)| format!("\n    {} = {}", k, show(x))).collect();
         let report = |why: &str| {
             let (kind, hint) = match own {
-                true => ("property", ""),
+                true => (t.kind, ""),
                 false => ("warunek wyniku", "\n    te dane pasują do typów parametrów: popraw kod albo zawęź typ parametru"),
             };
             format!("BŁĄD {}: {} {}\n    przypadek {} ze 100:{}\n    {}{}\n", wher, kind, t.src, i, shown, why.replace('\n', "\n    "), hint)
@@ -7367,7 +7382,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option
         NOW.with(|x| *x.borrow_mut() = Some(r.clone()));
         r
     };
-    let (mut ex, mut pr, mut res, mut doc, mut long, mut bad) = (0, 0, 0, 0, 0, 0);
+    let (mut ex, mut pr, mut sure, mut res, mut doc, mut long, mut bad) = (0, 0, 0, 0, 0, 0, 0);
     // Funkcje, których warunku wyniku losowe dane nie sprawdziły.
     let mut missed = vec![];
     let mutant = std::env::var_os("SOWA_MUTANT").is_some();
@@ -7386,6 +7401,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option
             }),
         };
         match (r, t.kind) {
+            (Ok(_), "proof") => sure += 1,
             (Ok(0), _) => missed.push(t.fname),
             (Ok(_), "property") => pr += 1,
             (Ok(_), "result") => res += 1,
@@ -7403,9 +7419,10 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option
         }
     }
     let without = if missed.is_empty() { String::new() } else { format!("; niesprawdzone: {}", missed.join(", ")) };
+    let sure = if sure > 0 { format!(", proof: {} (po 100 przypadków)", sure) } else { String::new() };
     let mut summary = format!(
-        "przykłady: {}, property: {} (po 100 przypadków), warunki wyniku: {} (po 100 przypadków{}), bloki sowa w docs/: {}",
-        ex, pr, res, without, doc
+        "przykłady: {}, property: {} (po 100 przypadków){}, warunki wyniku: {} (po 100 przypadków{}), bloki sowa w docs/: {}",
+        ex, pr, sure, res, without, doc
     );
     if tests.iter().any(|t| t.kind == "test") {
         summary.push_str(&format!(", testy: {}", long));

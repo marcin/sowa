@@ -18,7 +18,7 @@ Wniosek dla Sowy: prawdziwym problemem ery AI nie jest szybkość pisania, tylko
 
 - **Brak danych treningowych.** Modele gorzej piszą w niszowych językach. Stąd znajoma składnia i mała specyfikacja, która w całości mieści się w kontekście agenta. Uwaga: język Vera pokazuje w benchmarkach przewagę nad Pythonem mimo zerowych danych treningowych, więc ten argument może być słabszy, niż zakładamy.
 - **Rozwlekłość a czytelność.** Jawność pomaga w weryfikacji, ale zbyt dużo szumu utrudnia recenzję. Rozwiązanie: rygor na granicach, swoboda w środku.
-- **Siła gwarancji a koszt.** Pełna weryfikacja formalna jest za droga dla typowego SaaS-a. Gwarancje są więc stopniowane: domyślnie typy i uprawnienia, opcjonalnie warunki wyniku i `property`, a dowody tylko w krytycznych modułach.
+- **Siła gwarancji a koszt.** Pełna weryfikacja formalna jest za droga dla typowego SaaS-a. Gwarancje są więc stopniowane: domyślnie typy i uprawnienia, opcjonalnie warunki wyniku i `property`, a dowody ([`proof`](#proof-trzeci-rodzaj-sprawdzenia-2026-12-30)) tylko dla wybranych twierdzeń.
 
 ## Jak doszliśmy do `α`
 
@@ -136,7 +136,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   | `test property for all total, pct` | osobna konstrukcja z kwantyfikatorem |
   | **`property apply_discount(total, 0) == total`** | **wybrane**: wygląda jak `example`, tylko nazwy parametrów znaczą „dowolna wartość tego typu”; dane generują się z warunków na typach |
 
-  Warunek wyniku, którego solver nie udowodni, nie jest błędem kompilacji. Zamienia się w sprawdzenie w runtime i w [testy na losowych danych](#warunki-wyniku-na-losowych-danych-2026-12-30), a `sowa review` pokazuje, które warunki są udowodnione, a które tylko sprawdzane. Niespełniony warunek w runtime to błąd programu, a nie wariant wyniku.
+  Warunek wyniku, którego solver nie udowodni, nie jest błędem kompilacji. Zamienia się w sprawdzenie w runtime i w [testy na losowych danych](#warunki-wyniku-na-losowych-danych-2026-12-30), a `sowa review` pokazuje, które warunki są udowodnione, a które tylko sprawdzane. Dowodu wymaga dopiero osobna linia [`proof`](#proof-trzeci-rodzaj-sprawdzenia-2026-12-30). Niespełniony warunek w runtime to błąd programu, a nie wariant wyniku.
 - **Człowiek nie czyta kodu.** Agent pisze więcej, niż człowiek przeczyta, więc „człowiek czyta i zatwierdza” kończy się zatwierdzaniem bez czytania. Uczciwiej jest powiedzieć wprost, co człowiek zatwierdza: specyfikację (typy, sygnatury z uprawnieniami, opisy, przykłady). Kod leży osobno, w `impl/`, a pilnują go kompilator, testy, których agent nie może osłabić, i uprawnienia. Szczegóły w [specyfikacja.md](specyfikacja.md).
 
   | Wariant | Ocena |
@@ -409,38 +409,43 @@ Uczciwie: realistyczna droga może też polegać na dodaniu efektów, kontraktó
 
 ## Dowody: czy iść drogą Rattle?
 
-PROPOZYCJA (26.12.2026). [Rattle](https://github.com/anthropics/rattle) (Anthropic, 17.12.2026) to język podobny do Rusta, w którym kontrakty `requires` / `ensures` są dowodzone aż do bajtów x86. Pytanie brzmiało, czy dodać takie dowody do Sowy.
+Propozycja z 26.12.2026, zrobiona 30.12.2026 jako [`proof`](#proof-trzeci-rodzaj-sprawdzenia-2026-12-30). [Rattle](https://github.com/anthropics/rattle) (Anthropic, 17.12.2026) to język podobny do Rusta, w którym kontrakty `requires` / `ensures` są dowodzone aż do bajtów x86. Pytanie brzmiało, czy dodać takie dowody do Sowy.
 
 **Wniosek:** nie w tej postaci. Lepiej rozbudować dowody, które Sowa już ma: warunki wyniku dowodzone solverem, a bez dowodu sprawdzane w runtime.
 
 | Wariant | Ocena |
 |---|---|
 | dowody pisane w osobnym języku, jak AnTT w Rattle | odrzucone: człowiek musiałby poznać drugi język; autorzy Rattle sami mają czytelność kontraktów wśród otwartych pytań |
-| obowiązkowy dowód każdego warunku | odrzucone: dziś 19 z 43 warunków w przykładach nie ma dowodu, więc taki kod by się nie skompilował |
+| obowiązkowy dowód każdego warunku | odrzucone: 20 z 72 warunków w przykładach nadal nie ma dowodu, więc taki kod by się nie skompilował |
 | dowód kompilatora aż do kodu maszynowego | odrzucone: Sowa jest dla zwykłych aplikacji, nie dla kerneli, a program i tak przechodzi przez rustc |
-| **mocniejszy solver, a dowód wymagany tylko w wybranych modułach** | **kierunek**: bez nowej składni w kontraktach, zgodnie z zasadą „dowody tylko w krytycznych modułach” |
+| **mocniejszy solver, a dowód wymagany tylko tam, gdzie ktoś o niego poprosi** | **zrobione**: bez nowej składni w kontraktach, a wymóg dotyczy jednej linii `proof`, a nie całego modułu |
 
-Stan w tych przykładach według `sowa review` (29.12.2026):
+Ile warunków wyniku w przykładach ma dowód według `sowa review`:
 
-| Projekt | Udowodnione | W runtime |
+| Projekt | Stary solver | Nowy solver |
 |---|---|---|
-| fakturownia_web | 10 | 3 |
-| invoices | 8 | 3 |
-| bmd | 4 | 10 |
-| ttfx_decrypt | 1 | 1 |
-| ttfx_decrypt_fast | 1 | 2 |
+| fakturownia_web | 10 z 13 | 11 z 13 |
+| invoices | 8 z 11 | 9 z 11 |
+| shop | 2 z 4 | 4 z 4 |
+| bcsv | 5 z 8 | 7 z 8 |
+| weather | 4 z 16 | 11 z 16 |
+| bmd | 4 z 14 | 6 z 14 |
+| ttfx_decrypt | 1 z 2 | 1 z 2 |
+| ttfx_decrypt_fast | 1 z 3 | 2 z 3 |
+| todobackend | 1 z 1 | 1 z 1 |
+| **razem** | **36 z 72** | **52 z 72** |
 
 Co z tego wynika:
 
 - **Dowód znajduje to, co testy pomijają.** `property line_net(line, 0) == line.unit_net * line.quantity` w [invoices](../examples/invoices/src/invoice.sowa) przechodzi 100 losowych przypadków, a jest fałszywa: dla ceny 0,005 i ilości 1 wynik to 0,01, bo `line_net` zaokrągla do grosza.
 - **Dowód nie naprawia słabego kontraktu.** `line_net` z ciałem `return 0` spełnia `Money(α >= 0)`. Wykrywają to dopiero przykłady i testy, więc dowody ich nie zastąpią.
 
-Proponowana kolejność:
+Co z propozycji jest zrobione:
 
-1. Reguły dla mnożenia i `round`: iloczyn liczb nieujemnych jest nieujemny, a `round` tego nie zmienia. Powinno wystarczyć na `line_net`.
-2. Kontrprzykłady dla `property`: generator próbuje też kwot poniżej grosza. Później dowód tam, gdzie się da.
-3. Fakty o zmiennych `var` i pętlach, które `prove.rs` dziś pomija. To prawdopodobnie główny powód słabego wyniku `bmd`.
-4. Wymóg dowodu w wybranych modułach: brak dowodu to błąd `sowa check`. Sposób oznaczania modułów jest otwarty.
+1. **Mnożenie i `round`: tak.** Iloczyn liczb nieujemnych jest nieujemny, a `round` tego nie zmienia. `line_net` ma teraz dowód.
+2. **Kwoty poniżej grosza: tylko dla `proof`.** Gdy nie ma dowodu, `sowa check` szuka kontrprzykładu także wśród ułamków grosza. `property` nadal losuje pełne grosze.
+3. **Zmienne `var` i pętle: częściowo.** Dowód zna wartość `var` poza pętlą, a w pętli wie tylko, jakiego rodzaju jest wartość. To nadal główny powód słabego wyniku `bmd`.
+4. **Wymóg dowodu: tak**, jako `proof`.
 
 Jeśli solver kiedyś nie wystarczy, agent mógłby pisać lematy w `impl/`, a człowiek dalej czytałby tylko `src/`.
 
@@ -467,6 +472,42 @@ Ten sam błąd był w przykładzie z założeń: `apply_discount(total: Money, �
 Generator kwot okazał się za słaby. Liczba ujemna trafiała się w 0,7% losowań, więc błąd widoczny tylko dla kwot ujemnych 100 przypadków znajdowało w 24 próbach na 60. Teraz wśród typowych kwot są dwie ujemne, a kwota z warunkiem częściej trafia na granicę. Ten sam pomiar daje 60 na 60.
 
 `sowa review` nadal pisze o takich warunkach „sprawdzane w runtime”, bo nie uruchamia testów.
+
+## `proof`: trzeci rodzaj sprawdzenia (2026-12-30)
+
+`example` sprawdza jeden przypadek, `property` 100 losowych. Brakowało trzeciego poziomu: wszystkie. Pomysł jest z [Rattle](#dowody-czy-iść-drogą-rattle), ale bez pisania dowodów. W `proof` stoi samo twierdzenie, a dowodu szuka `sowa check` ([założenia](zalozenia.md#dowody-proof)).
+
+| Pytanie | Wybór | Odrzucone |
+|---|---|---|
+| co się oznacza | jedną linię przy funkcji | cały moduł albo plik w `sowa.toml`: w jednym pliku stoją zwykle twierdzenia, które da się udowodnić, obok takich, których się nie da (np. `invoice.sowa` w `invoices`), a przy samej funkcji nie byłoby widać, co ma dowód |
+| kto pisze dowód | nikt, szuka go kompilator | dowody i lematy w osobnym języku: druga rzecz do nauczenia; niezmienniki pętli: nowa składnia, którą trzeba by poznać, żeby czytać kod |
+| brak dowodu | błąd `sowa check` | ostrzeżenie albo ciche przejście na losowe dane: `proof` znaczyłby wtedy to samo co `property`, a człowiek czytałby go jak gwarancję |
+| co widać przy błędzie | dane, dla których twierdzenie jest fałszywe, a gdy ich nie ma, powód | samo „nie umiem udowodnić”: agent nie wie, czy poprawić kod, czy twierdzenie |
+| co obejmuje dowód | także to, że po drodze nic nie przerwie programu | samo twierdzenie: `total / parts >= 0` miałoby dowód, choć dla `parts = 0` program się przerywa |
+| liczby poza zakresem | poza dowodem | górna granica przy każdej liczbie: sygnatury zapełniłyby się warunkami, których nikt nie potrzebuje |
+| limit szukania | w krokach | w sekundach: ten sam kod raz by się kompilował, a raz nie, zależnie od komputera |
+| solver | własny, ok. 3500 linii razem z przechodzeniem przez kod | Z3: osobny program do zainstalowania, a wynik zależałby od jego wersji |
+| `sowa test` | liczy `proof` na losowych danych, tak jak `property` | pominięcie: pomyłki w solverze nic by nie wykryło |
+| udowodniony warunek wyniku | runtime dalej go sprawdza | usunięcie sprawdzenia: pomyłka w solverze trafiłaby na produkcję |
+
+**Do czego się nadaje.** W przykładach było 11 linii `property`. Dowód mają 3 i te są teraz `proof`: rabat 0% i 100% oraz kwota netto wysyłana do KSeF. Z pozostałych jedna jest fałszywa (`line_net` z sekcji o Rattle), a reszta dotyczy HTML, adresów i sum liczonych w pętli. `property` więc zostaje.
+
+**Skąd wiadomo, że dowody są prawdziwe.** Fałszywy dowód byłby gorszy niż jego brak, bo człowiek przestaje wtedy patrzeć. Dlatego test układa losowe programy i twierdzenia, a wszystko, co kompilator udowodnił, liczy na losowych danych. W ostatniej próbie było 4800 programów i 100 837 dowodów, żaden fałszywy. Osobno psuliśmy po jednej z 16 reguł, np. zaokrąglanie w złą stronę. Każdą taką zmianę wykrywa zestaw fałszywych twierdzeń z `compiler/tests/proof/zle`.
+
+Losowe programy sprawdzają tylko to, co generator umie ułożyć, więc fałszywych dowodów szukaliśmy też ręcznie i agentami. Wyszły cztery rodzaje pomyłek:
+
+- **Kod, który przerywa program.** Dowód miały `trim(n) == trim(n)` z liczbą `n` i `len() == len()`, bo obie strony są takie same. Teraz linia `proof` przechodzi to samo sprawdzenie typów co ciało funkcji, a dowód wymaga właściwej liczby argumentów.
+- **Dane, których nie ma.** O wartości typu `Int(α > 0 && α < 0)` dało się udowodnić wszystko. Teraz `proof`, którego nie sprawdza żadna wartość, jest błędem.
+- **Warunek typu ze zmienną.** `xs is List<Int(α < n)>` dla dwóch różnych `n` był dla dowodu tym samym warunkiem.
+- **Różne typy tej samej wartości.** Lista `[-1]` pasuje do `List<Money(α > 0)> | List<Int>` tylko jako druga, a dowód brał warunki pierwszej.
+
+Każdy z tych przypadków jest teraz w stałym zestawie twierdzeń, a dwa ostatnie układa też generator.
+
+**Na później:**
+
+- Pętle. Dowód wie o wyniku pętli tylko to, co mówi typ. Najwięcej dałyby fakty, które zachodzą po każdym obrocie, znalezione bez pomocy człowieka.
+- `Float` i treść tekstów. Dla `Float` trzeba by uwzględnić błędy zaokrągleń, a dla tekstów osobny solver.
+- Elementy listy po zmianie typu. Gdy funkcja z wynikiem `List<Int>` zwraca `xs.filter(x => x > 0)`, dowód wie, że wynik nie jest dłuższy niż `xs`, ale nie pamięta, że jego elementy są dodatnie. Wystarczy wpisać to w typ wyniku: `List<Int(α > 0)>`.
 
 ## Aplikacja webowa
 
@@ -666,7 +707,7 @@ Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktu
 - **Uprawnienia w długich łańcuchach wywołań:** czy przekazywanie `db` przez kilka warstw nie zaśmieci sygnatur na tyle, że agent zacznie dawać `Db` wszędzie „na zapas”? Może ostrzeżenie o nieużywanym uprawnieniu.
 - **Warunki wyniku sprawdzane w runtime:** czy niespełniony warunek na produkcji ma przerywać program, czy tylko logować?
 - **`property` dla złożonych typów:** jak generować dane dla rekordów z warunkami na polach, np. `Invoice(α.status == Issued)`?
-- **Granice dowodzenia:** czy ograniczyć warunki do arytmetyki liniowej? Co robić, gdy solver nie da rady (np. `total * pct / 100`)? Jak oznaczyć moduł, w którym dowód jest wymagany? [Propozycja](#dowody-czy-iść-drogą-rattle).
+- **Granice dowodzenia:** czy ograniczyć warunki do arytmetyki liniowej? Dziś solver rozumie też `total * pct / 100`, a wymóg dowodu to [linia `proof`](#proof-trzeci-rodzaj-sprawdzenia-2026-12-30). Otwarte zostają pętle: czy da się z nich wyciągnąć więcej bez pisania niezmienników?
 - **`or` z wartością domyślną:** czy `input as Percent or 0` nie połyka po cichu błędnych danych? Może dopuszczać tylko `return` i blok.
 - **Wartości limitów:** czy 3 linie `desc`, 3 przykłady i 5 linii na przykład to dobre wartości domyślne? Sprawdzić na większym kodzie.
 - **`docs.lock`:** jaki ostateczny format? Zatwierdzanie opisane w [zatwierdzanie.md](zatwierdzanie.md), tam też kolejne otwarte pytania.

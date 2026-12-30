@@ -1229,11 +1229,11 @@ function $gen_case(gens, g, vals) {
 }
 
 async function $run_tests(tests, spec, quiet) {
-  const passed = { example: 0, property: 0, doc: 0, test: 0 };
+  const passed = { example: 0, property: 0, proof: 0, doc: 0, test: 0 };
   const failed = [];
   for (const t of tests) {
     const where = `${t.file}:${t.line}`;
-    if (t.kind === "property") {
+    if (t.kind === "property" || t.kind === "proof") {
       const g = $rng($hash(where));
       let ok = true;
       for (let i = 0; i < 100 && ok; i++) {
@@ -1245,10 +1245,10 @@ async function $run_tests(tests, spec, quiet) {
         } catch (e) {
           ok = false;
           const shown = vals ? Object.entries(vals).map(([k, x]) => `\n    ${k} = ${$show(x)}`).join("") : "";
-          failed.push(`${where}: property ${t.src}\n    przypadek ${i + 1} ze 100:${shown}\n    ${$explain(e).replace(/\n/g, "\n    ")}`);
+          failed.push(`${where}: ${t.kind} ${t.src}\n    przypadek ${i + 1} ze 100:${shown}\n    ${$explain(e).replace(/\n/g, "\n    ")}`);
         }
       }
-      if (ok) passed.property++;
+      if (ok) passed[t.kind]++;
     } else {
       try {
         await t.run($test_res(spec));
@@ -1261,7 +1261,7 @@ async function $run_tests(tests, spec, quiet) {
   }
   for (const f of failed) console.log(`BŁĄD ${f}\n`);
   const total = tests.length;
-  const summary = `przykłady: ${passed.example}, property: ${passed.property} (po 100 przypadków), bloki sowa w docs/: ${passed.doc}${tests.some((t) => t.kind === "test") ? `, testy: ${passed.test}` : ""}`;
+  const summary = `przykłady: ${passed.example}, property: ${passed.property} (po 100 przypadków)${passed.proof ? `, proof: ${passed.proof} (po 100 przypadków)` : ""}, bloki sowa w docs/: ${passed.doc}${tests.some((t) => t.kind === "test") ? `, testy: ${passed.test}` : ""}`;
   if (failed.length) {
     console.log(`${failed.length} z ${total} testów nie przechodzi. Przechodzą: ${summary}`);
     process.exit(1);

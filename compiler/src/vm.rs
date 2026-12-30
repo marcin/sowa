@@ -30,6 +30,7 @@ use crate::toml;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 type Er = Ctl;
@@ -3121,6 +3122,45 @@ pub fn run_tests(project: &Project, env: &Env, res: &[String], mutant: Option<&M
         });
         rt::run_tests(tests, spec, main);
     })
+}
+
+// Dane, dla których twierdzenie z `proof` nie zachodzi: z wielu losowych przypadków najkrótszy, bo taki
+// najłatwiej przeczytać. Gdy żaden się nie znajdzie, dalej nie wiadomo, czy twierdzenie jest prawdziwe.
+// Twierdzenia idą na zmianę po kilka przypadków, żeby jedno wolne nie zabrało czasu pozostałym.
+pub fn refute(env: &Env, claims: &[Case], found: &Mutex<Vec<Option<String>>>) {
+    on_stack(env, None, |vm| {
+        rt::testing();
+        let none = Res::new(&Rc::new(vec![]));
+        // Uprawnień nie da się wylosować.
+        let open = claims.iter().enumerate().filter(|(_, c)| env.fns[&c.fname].decl().params.len() == c.params.len());
+        let mut open: Vec<_> = open
+            .filter_map(|(i, c)| {
+                let t = vm.tests(std::slice::from_ref(c), &[]).remove(0);
+                Some((i, t.gens?, t.run, rt::Rng(rt::hash(t.src)), usize::MAX, 0))
+            })
+            .collect();
+        for _ in 0..100 {
+            for (i, gens, run, g, best, failed) in &mut open {
+                for n in 0..20 {
+                    // Lista elementów, których nie ma, da się wylosować tylko pusta, więc jedna porażka nie kończy szukania.
+                    if *failed == 20 {
+                        break;
+                    }
+                    rt::FINE.store(n % 2 == 1, Relaxed);
+                    let (mut vals, mut p) = (vec![], vec![]);
+                    if rt::gen_case(*gens, g, &mut vals, &mut p).is_err() {
+                        *failed += 1;
+                        continue;
+                    }
+                    let shown: String = vals.iter().map(|(k, x)| format!("\n    {} = {}", k, rt::show(x))).collect();
+                    if shown.len() < *best && let Err(e) = run(&none, &p) && !rt::too_big(&e) {
+                        *best = shown.len();
+                        found.lock().unwrap()[*i] = Some(format!("{}\n    {}", shown, rt::explain(&e).replace('\n', "\n    ")));
+                    }
+                }
+            }
+        }
+    });
 }
 
 // Proces potomny sowa ask: wywołuje funkcję `target` dla wielu prostych danych i wypisuje wyniki.
