@@ -1,0 +1,40 @@
+hello.txt: [zażółć
+jaźń
+]
+pages/../hello.txt: [zażółć
+jaźń
+]
+empty: []
+raw.bin: nie tekst
+.hidden: brak
+none: brak
+pages: odmowa
+: odmowa
+../main.sowa: odmowa
+/etc/hosts: odmowa
+hello.txt/x: odmowa
+pages/index.html: [<p>
+]
+"cffaedfe000aff"
+"7a61c5bcc3b3c582c4870a6a61c5bac5840a"
+"NoFile"
+"FileRefused"
+"[empty hello.txt pages/ raw.bin]"
+"[index.html]"
+"NoFile"
+"FileRefused"
+"FileRefused"
+10
+0
+"NoFile"
+"FileRefused"
+write: odmowa
+write nowy: odmowa
+write_bytes: odmowa
+append: odmowa
+remove: odmowa
+remove brak: odmowa
+"[empty hello.txt pages/ raw.bin]"
+hello.txt: [zażółć
+jaźń
+]

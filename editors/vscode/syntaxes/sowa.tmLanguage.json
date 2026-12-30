@@ -125,7 +125,7 @@
     "capability": {
       "comment": "Wbudowane uprawnienia: parametry, bez których funkcja nie ma dostępu do bazy, zegara, sieci ani plików.",
       "name": "support.class.capability.sowa",
-      "match": "\\b(Db|DbRead|Clock|Random|Log|Mailer|Http|Files)\\b"
+      "match": "\\b(Db|DbRead|Clock|Random|Log|Mailer|Http|Files|ExecutableFiles)\\b"
     },
     "type-name": {
       "name": "entity.name.type.sowa",

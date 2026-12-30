@@ -8,6 +8,8 @@
 //   load             PROJEKT   sowa.toml, docs/, CODEOWNERS i biblioteki, czyli to, czego nie ma w `project`
 //   types            PROJEKT   nazwy z env.rs i typy z sygnatur po rozwinięciu
 //   check            PROJEKT   błędy i uwagi z env.rs i check.rs
+//   uses             PROJEKT   błędy z codegen.rs, w kolejności znalezienia
+//   errors           PROJEKT   błędy i uwagi, które wypisuje `sowa build`, bez uwag o docs.lock
 //   moves            PROJEKT   które odczyty zabierają wartość, dla każdej funkcji (moves.rs)
 //   ir, tidy         PROJEKT   kod pośredni z lower.rs i po przyspieszeniu (inline.rs, opt.rs)
 //   data             PROJEKT   dane programu: szesnastkowo, wspólne warianty i miejsca na funkcje
@@ -17,14 +19,14 @@
 //   template         KATALOG   zapisuje w nim szablony programów: {mini,full}.{bin,tab}
 
 use crate::ast::*;
-use crate::{check, env, lexer, library, moves, parser, project};
+use crate::{check, codegen, env, lexer, library, moves, parser, project, sign};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 use std::path::Path;
 
-pub const STAGES: [&str; 15] = [
-    "tokens", "tree", "exprs", "block", "project", "load", "types", "check", "moves", "ir", "tidy", "data", "code", "image",
-    "helpers",
+pub const STAGES: [&str; 17] = [
+    "tokens", "tree", "exprs", "block", "project", "load", "types", "check", "uses", "errors", "moves", "ir", "tidy", "data",
+    "code", "image", "helpers",
 ];
 
 pub fn run(stage: &str, path: &str) -> Result<String, String> {
@@ -181,6 +183,21 @@ fn value(v: &crate::toml::Value) -> String {
     }
 }
 
+// Jak w main.rs.
+fn errors(p: &project::Project, env: &env::Env, generated: Vec<Diag>) -> String {
+    let broken: Vec<Diag> = p.libs.iter().flat_map(library::errors).collect();
+    if !broken.is_empty() {
+        return diags("błąd", &broken);
+    }
+    let (checked, mut warns) = check::check(p, env);
+    let (review, more) = sign::diags(p);
+    warns.extend(more);
+    let mut all: Vec<Diag> = env.diags.iter().cloned().chain(generated).chain(checked).chain(review).collect();
+    all.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+    all.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.msg == b.msg);
+    diags("uwaga", &warns) + &diags("błąd", &all)
+}
+
 fn whole(stage: &str, dir: &Path) -> Result<String, String> {
     let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))?;
     let p = match project::load(&root) {
@@ -201,6 +218,15 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
         let broken: Vec<Diag> = p.libs.iter().flat_map(library::errors).collect();
         let (errors, warns) = check::check(&p, &env);
         return Ok(diags("biblioteka", &broken) + &diags("nazwy", &env.diags) + &diags("uwaga", &warns) + &diags("błąd", &errors));
+    }
+    if stage == "uses" || stage == "errors" {
+        let mut g = codegen::Gen::new(&env);
+        g.program();
+        if stage == "uses" {
+            g.tests(&p, &check::resource_names(&p, "resources.test"));
+            return Ok(diags("błąd", &g.diags));
+        }
+        return Ok(errors(&p, &env, g.diags));
     }
     if stage == "moves" {
         return Ok(env.fns.iter().filter_map(|(n, f)| Some(moves_of(n, f.decl(), f.body()?))).collect());

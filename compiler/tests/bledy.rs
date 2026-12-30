@@ -1,4 +1,4 @@
-// Co sowa check zgłasza dla Float, Map, Bytes, bitów, Terminal i Files, i że poprawne programy
+// Co sowa check zgłasza dla Float, Map, Bytes, bitów, Terminal, Files i ExecutableFiles, i że poprawne programy
 // nie dostają błędów. Linia, która ma dać błąd, kończy się komentarzem `// błąd: fragment`;
 // kilka fragmentów (także od kilku błędów w tej linii) rozdziela ` & `.
 mod wspolne;
@@ -887,6 +887,21 @@ fn zle_argumenty_metod_terminala_i_plikow() {
   return true
 "#,
     );
+    check(
+        "metody-executable-files",
+        r#"fn output_zle(files: Files, output: ExecutableFiles) -> Bool
+  a1 = output.write("a") // błąd: ExecutableFiles.write & argument
+  a2 = output.write(1, to_bytes("b")) // błąd: ExecutableFiles.write & String & Int
+  a3 = output.write("a", "b") // błąd: ExecutableFiles.write & Bytes & String
+  a4 = output.read("a") // błąd: nie ma metody read; dostępne: write
+  output.write("a", to_bytes("b")) // błąd: ExecutableFiles.write & try
+  return zapis(files) // błąd: ExecutableFiles & Files
+
+fn zapis(output: ExecutableFiles) -> Bool
+  try output.write("a", to_bytes("b")) // błąd: try ExecutableFiles.write & NoFile, FileRefused
+  return true
+"#,
+    );
 }
 
 #[test]
@@ -1375,6 +1390,41 @@ fn files_w_sowa_toml_potrzebuje_dir() {
         assert_eq!(errors.len(), want.len(), "{}: {}", name, out.stderr);
         assert!(want.iter().all(|w| errors.iter().any(|e| e.starts_with(w))), "{}: {}", name, out.stderr);
         assert_eq!(out.code, Some(1), "{}: {}", name, out.stderr);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+// Pola zasobów Files i ExecutableFiles; `static` ma te same reguły co w Server (serwer.rs).
+#[test]
+fn pola_files_i_executable_files() {
+    const NO_DIR: &str = "brakuje dir, czyli katalogu z plikami, np. dir = \".\"";
+    const BOTH: &str = "dir i static się wykluczają: static to katalog wbudowany w program, tylko do odczytu";
+    let not_public = "static musi być katalogiem w impl/, np. \"impl/public\": wszystko, co w nim leży, widzi każdy";
+    let cases: [(&str, &str, &[&str]); 12] = [
+        ("Files", "static = \"impl/templates\"", &[]),
+        ("Files", "dir = \".\", static = \"impl/templates\"", &[BOTH]),
+        ("Files", "static = \"docs\"", &[not_public]),
+        ("Files", "static = \"impl/brak\"", &["static wskazuje katalog, którego nie ma: impl/brak"]),
+        ("Files", "static = \"impl/templates/a.txt\"", &["static musi być katalogiem, a jest plikiem"]),
+        ("Files", "static = \"impl/link\"", &["static nie może prowadzić przez dowiązanie symboliczne"]),
+        ("Files", "static = 1", &["static musi być katalogiem z plikami, np. \"impl/public\""]),
+        ("Files", "statc = \"impl/templates\"", &["statc nie jest polem Files (są dir i static)", NO_DIR]),
+        ("ExecutableFiles", "dir = \".\"", &[]),
+        ("ExecutableFiles", "dir = 1", &["dir musi być tekstem, np. dir = \".\""]),
+        ("ExecutableFiles", "dir = \".\", executable = true", &["executable nie jest polem ExecutableFiles (jest tylko dir)"]),
+        ("ExecutableFiles", "static = \"impl/templates\"", &["static nie jest polem ExecutableFiles (jest tylko dir)", NO_DIR]),
+    ];
+    for (i, (ty, fields, want)) in cases.iter().enumerate() {
+        let toml = format!("[project]\nname = \"p\"\n\n[resources]\ndata = {{ type = \"{}\", {} }}\n", ty, fields);
+        let (src, code) = (format!("fn main(data: {})\n", ty), format!("fn main(data: {})\n  return\n", ty));
+        let all = [("sowa.toml", &*toml), ("src/main.sowa", &src), ("impl/main.sowa", &code), ("impl/templates/a.txt", "a"), ("docs/README.md", "# P\n")];
+        let dir = files(&format!("pola-{}", i), &all);
+        std::os::unix::fs::symlink("templates", dir.join("impl/link")).unwrap();
+        let out = sowa(&dir, &["check"], b"");
+        let errors: Vec<&str> = out.stderr.lines().filter_map(|l| l.strip_prefix("błąd: ")).collect();
+        let want: Vec<String> = want.iter().map(|w| format!("sowa.toml:5: [resources] data: {}", w)).collect();
+        assert_eq!(errors, want, "{} {}: {}", ty, fields, out.stderr);
+        assert_eq!(out.code, Some(if want.is_empty() { 0 } else { 1 }), "{} {}", ty, fields);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
