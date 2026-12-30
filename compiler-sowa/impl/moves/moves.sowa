@@ -363,9 +363,10 @@ type Around
   desc
     Co ogranicza wszystkie odczyty w wyrażeniu. pinned: nic nie wolno przenieść (lambda, warunek typu, blok).
     held: zmienne `x` i pola `x f`, których wartość czeka na to wyrażenie, więc nie wolno mu ich wyjąć.
+    Gdy pinned, held zostaje puste, bo niczego już nie zmienia.
 
   pinned: Bool
-  held: Names
+  held: List<String>
 
 type Placed
   value: Expr
@@ -374,7 +375,7 @@ type Placed
 type MaybeVarField = NoVarField | VarField(name: String, field: String)
 
 fn reads(e: Expr) -> List<Read>
-  return add_reads(e, anywhere(), Around(pinned: false, held: empty_map()), [])
+  return add_reads(e, anywhere(), Around(pinned: false, held: []), [])
 
 fn block_reads(steps: List<Stmt>) -> List<Read>
   return add_block(steps, pinned(), [])
@@ -383,7 +384,7 @@ fn anywhere() -> Place
   return Place(goal: Owner, brief: false, fixed: false, over: [], by: NoExpr, returned: false)
 
 fn pinned() -> Around
-  return Around(pinned: true, held: empty_map())
+  return Around(pinned: true, held: [])
 
 // Te funkcje czytają argument przez odwołanie.
 fn by_ref(name: String) -> Bool
@@ -432,24 +433,26 @@ fn right_first(left: Expr, right: Expr) -> Bool
     Ident v, Call c => return c.name == "bytes" && has_key(expr_names(right), v.name)
     _, _ => return false
 
-fn with_field(held: Names, e: Expr) -> Names
+fn with_field(around: Around, e: Expr) -> Around
+  if around.pinned
+    return around
   match var_field(e)
-    VarField v => return put(held, field_key(v.name, v.field), true)
-    NoVarField => return held
+    VarField v => return around with held: around.held + [field_key(v.name, v.field)]
+    NoVarField => return around
 
-fn is_held(held: Names, name: String, field: String) -> Bool
-  return len(held) > 0 && (has_key(held, name) || has_key(held, field_key(name, field)))
+fn is_held(held: List<String>, name: String, field: String) -> Bool
+  return len(held) > 0 && (contains(held, name) || contains(held, field_key(name, field)))
 
 fn plain_items(values: List<Expr>) -> List<Placed>
   return values.map(e => Placed(value: e, place: anywhere()))
 
 fn add_items(items: List<Placed>, order: List<Int>, around: Around, found: List<Read>) -> List<Read>
   var all = found
-  var held = around.held
+  var now = around
   for i in order
     item = at(items, i)
-    all = add_reads(item.value, item.place, Around(pinned: around.pinned, held: held), all)
-    held = with_field(held, item.value)
+    all = add_reads(item.value, item.place, now, all)
+    now = with_field(now, item.value)
   return all
 
 fn add_list(items: List<Placed>, around: Around, found: List<Read>) -> List<Read>
@@ -479,13 +482,13 @@ fn field_goal(e: Expr, record: Bool) -> Goal
 fn add_by_ref(call: Call, around: Around, found: List<Read>) -> List<Read>
   values = call.args.map(a => a.value)
   var all = found
-  var held = around.held
+  var now = around
   for i in args_order(values)
     value = at(values, i)
     place = anywhere() with brief: true, fixed: is_var(value), by: get_key(call, i)
-    all = add_reads(value, place, Around(pinned: around.pinned, held: held), all)
+    all = add_reads(value, place, now, all)
     if i == 0
-      held = with_field(held, value)
+      now = with_field(now, value)
   return all
 
 fn get_key(call: Call, index: Int) -> MaybeExpr
@@ -498,7 +501,7 @@ fn add_binary(b: Binary, around: Around, found: List<Read>) -> List<Read>
     return add_reads(b.left, anywhere(), around, add_reads(b.right, anywhere(), around, found))
   compares = contains(["==", "!=", "<", "<=", ">", ">="], b.op)
   left = add_reads(b.left, side(b.left, compares), around, found)
-  return add_reads(b.right, side(b.right, compares), Around(pinned: around.pinned, held: with_var(around.held, b.left)), left)
+  return add_reads(b.right, side(b.right, compares), with_var(around, b.left), left)
 
 fn side(e: Expr, compares: Bool) -> Place
   return anywhere() with goal: reader(e, compares), brief: compares
@@ -508,10 +511,13 @@ fn reader(e: Expr, only_reads: Bool) -> Goal
     return Reader
   return Owner
 
-fn with_var(held: Names, e: Expr) -> Names
+fn with_var(around: Around, e: Expr) -> Around
   match e.kind
-    Ident v => return put(held, v.name, true)
-    _ => return with_field(held, e)
+    Ident v =>
+      if around.pinned
+        return around
+      return around with held: around.held + [v.name]
+    _ => return with_field(around, e)
 
 fn add_reads(e: Expr, place: Place, around: Around, found: List<Read>) -> List<Read>
   match e.kind
