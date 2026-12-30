@@ -25,10 +25,10 @@ fn up(x: Int, to: Int) -> Int
   return (x + to - 1) / to * to
 
 fn placed(data: Bytes, places: List<FnPlace>, starts: Map<Int, Int>) -> Bytes
-  var fields = empty_map()
+  var fields = []
   for p in places
     match get(starts, p.id)
-      Int start => fields = put(fields, p.offset, 4 * start)
+      Int start => fields = fields + [Change(at: p.offset, value: 4 * start)]
       // Opisy z odrzuconych prób mogą wspominać funkcje, których nie ma.
       NoKey => _ = p
   return bytes(patched(data, 0, len(data), fields))
@@ -62,23 +62,26 @@ fn part(b: Bytes, from: Int, to: Int) -> List<Int>
     k = k + 1
   return out
 
-// Bajty od from do to. Pola, których miejsce jest w fields, dostają nowe 32-bitowe wartości.
-fn patched(b: Bytes, from: Int, to: Int, fields: Map<Int, Int>) -> List<Int>
+type Change
+  desc Miejsce w bajtach, które dostaje nową 32-bitową wartość.
+
+  at: Int
+  value: Int
+
+// Bajty od from do to z nowymi wartościami pól.
+fn patched(b: Bytes, from: Int, to: Int, fields: List<Change>) -> List<Int>
   var out = []
   var k = from
-  while k < to
-    match get(fields, k)
-      Int x =>
-        out = out + number(x)
-        k = k + 4
-      NoKey =>
-        out = out + [at(b, k)]
-        k = k + 1
-  return out
+  for f in sort_by(fields, f => f.at)
+    while k < f.at
+      out = out + [at(b, k)]
+      k = k + 1
+    out = out + number(f.value)
+    k = k + 4
+  return out + part(b, k, to)
 
-fn put_wide(fields: Map<Int, Int>, k: Int, x: Int) -> Map<Int, Int>
-  low = put(fields, k, bit_and(x, 4294967295))
-  return put(low, k + 4, shift_right(x, 32))
+fn wide(k: Int, x: Int) -> List<Change>
+  return [Change(at: k, value: bit_and(x, 4294967295)), Change(at: k + 4, value: shift_right(x, 32))]
 
 type Command
   desc Polecenie z nagłówka programu: rodzaj i miejsce w pliku.
@@ -144,18 +147,18 @@ fn linked(template: Template, words: List<Int>, data: Bytes, name: String) -> By
   l = Layout(start: start, old_edit: old_edit, edit_end: edit_end, data_at: data_at, new_edit: new_edit, sign_at: sign_at)
   sign_size = up(20 + directory_size(l, name), 16)
 
-  var fields = moved_fields(bin, all, l)
-  fields = put_wide(fields, sowa + 32, new_edit - start)
-  fields = put_wide(fields, sowa + 48, new_edit - start)
-  // Segment wolno czytać i wykonywać. Jego jedyna sekcja dostaje rozmiar i cechę „same instrukcje”.
-  fields = put(put(fields, sowa + 56, 5), sowa + 60, 5)
-  fields = put_wide(fields, sowa + 112, size)
-  fields = put(fields, sowa + 136, 2147484672)
-  fields = put_wide(fields, edit + 24, wide_at(bin, sowa + 24) + new_edit - start)
-  fields = put_wide(fields, edit + 32, up(sign_at + sign_size - new_edit, 16384))
-  fields = put_wide(fields, edit + 40, new_edit)
-  fields = put_wide(fields, edit + 48, sign_at + sign_size - new_edit)
-  fields = put(put(fields, sign + 8, sign_at), sign + 12, sign_size)
+  shift = new_edit - start
+  linkedit_size = sign_at + sign_size - new_edit
+  // Segment wolno czytać i wykonywać (5). Jego jedyna sekcja dostaje rozmiar i cechę „same instrukcje”.
+  sowa_fields = wide(sowa + 32, shift) + wide(sowa + 48, shift) + wide(sowa + 112, size) + [
+    Change(at: sowa + 56, value: 5),
+    Change(at: sowa + 60, value: 5),
+    Change(at: sowa + 136, value: 2147484672),
+  ]
+  edit_address = wide(edit + 24, wide_at(bin, sowa + 24) + shift) + wide(edit + 32, up(linkedit_size, 16384))
+  edit_place = wide(edit + 40, new_edit) + wide(edit + 48, linkedit_size)
+  sign_fields = [Change(at: sign + 8, value: sign_at), Change(at: sign + 12, value: sign_size)]
+  fields = moved_fields(bin, all, l) + sowa_fields + edit_address + edit_place + sign_fields
 
   head = header_end(bin)
   body = code_bytes(words, l)
@@ -177,13 +180,13 @@ fn code_bytes(words: List<Int>, l: Layout) -> Bytes
   return bytes(out + zeros(l.data_at - 4 * len(words)))
 
 // Pola z miejscem w pliku. Te, które leżą w __LINKEDIT, przesuwają się razem z nim.
-fn moved_fields(bin: Bytes, all: List<Command>, l: Layout) -> Map<Int, Int>
-  var fields = empty_map()
+fn moved_fields(bin: Bytes, all: List<Command>, l: Layout) -> List<Change>
+  var fields = []
   for c in all
     for f in offsets(c.kind)
       x = number_at(bin, c.at + f)
       if x >= l.old_edit
-        fields = put(fields, c.at + f, x - l.old_edit + l.new_edit)
+        fields = fields + [Change(at: c.at + f, value: x - l.old_edit + l.new_edit)]
   return fields
 
 fn offsets(kind: Int) -> List<Int>
