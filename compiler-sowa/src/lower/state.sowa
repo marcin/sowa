@@ -189,8 +189,10 @@ type Layout
   fields: List<LayoutField>
   size: Int
 
-type Job = FunJob(name: String) | AnyJob(name: String)
-  desc Funkcja do przetłumaczenia: zwykła albo ta, która dostaje wartości Dyn.
+type Job = FunJob(name: String) | AnyJob(name: String) | EntryJob(name: String, given: Int) | TypeJob(name: String, body: TypeBody)
+  desc
+    Co przetłumaczyć: funkcję, jej wersję z argumentami Dyn, funkcję, którą woła runtime z given
+    argumentami, albo opis typu z programu.
 
 type Low
   desc
@@ -451,3 +453,51 @@ type Lowered
   program: Program
   helps: Map<String, Int>
 
+type LentPlace
+  desc Parametr funkcji: numer w Ctx.sigs i numer parametru.
+
+  sig: Int
+  param: Int
+
+type Ask = NeverLent | LentTo(places: List<LentPlace>)
+  desc Kiedy parametr można pożyczyć: nigdy albo gdy pożyczają go wszystkie te parametry.
+
+type MaybeSig = NoSig | Sig
+
+type MadeSig
+  state: Low
+  value: Sig
+
+type MadeSigs
+  state: Low
+  value: List<Sig>
+
+type MadeVar
+  state: Low
+  value: Var
+
+type MadeVars
+  state: Low
+  value: List<Var>
+
+type MadeToks
+  state: Low
+  toks: List<Int>
+
+type Setup
+  desc Początek tłumaczenia: stan i to, co się nie zmienia.
+
+  state: Low
+  ctx: Ctx
+
+type MadeMerge
+  state: Low
+  value: Merge
+
+type Lines
+  desc Wywołanie `x.lines()` w `for`, także z `try` (tried).
+
+  call: Expr
+  tried: Bool
+
+type MaybeLines = NoLines | Lines

@@ -18,6 +18,12 @@ fn add_var(c: Ctx, s: Low, name: String, key: Int, k: Kind, a: At) -> Low
 fn add_range(c: Ctx, s: Low, name: String, key: Int, k: Kind, a: At, ranged: Bool, lo: Int, hi: Int) -> Low
   desc Jak add_var, dla liczby ze znanym zakresem, gdy ranged.
 
+fn borrow_var(s: Low, name: String, key: Int, k: Kind, a: At) -> Low
+  desc Zmienna, która tylko czyta wartość trzymaną przez kogo innego.
+
+fn scopes_of(vars: List<Var>) -> Scopes
+  desc Jeden zakres z tymi zmiennymi.
+
 fn var_at(s: Low, i: Int) -> Var
   desc Zmienna o numerze z find.
 
@@ -41,6 +47,9 @@ fn open_scope(s: Low) -> Low
 
 fn close_scope(s: Low) -> Low
   desc Zwalnia zmienne ostatniego zakresu, od ostatniej.
+
+fn forget_scope(s: Low) -> Low
+  desc Kończy zakres zmiennych z borrow_var, bez zwalniania.
 
 fn empties(s: Low) -> List<Bool>
   desc Które zmienne są w tym miejscu puste.
@@ -72,6 +81,9 @@ fn aside_of(s: Low) -> Aside
 
 fn aside_end(s: Low, a: Aside) -> Low
   desc Przywraca stan sprzed drogi.
+
+fn empty_toks(s: Low) -> List<Int>
+  desc Numery wartości ze zmiennych, z których je zabrano: nie ma czego zwalniać.
 
 fn before_loop(s: Low, body: List<Stmt>) -> Low
   desc Zmienne przypisywane w pętli mogą mieć wartość na początku następnego obrotu.

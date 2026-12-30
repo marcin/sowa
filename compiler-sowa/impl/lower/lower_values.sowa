@@ -3,7 +3,6 @@ fn helper(c: Ctx, name: String) -> Target
   return HelpTarget(id: get(c.helps, name) as Int or -1)
 
 // Rust kończy się tu przez panic!.
-
 fn known_help(c: Ctx, s: Low, name: String) -> Low
   if has_key(c.helps, name)
     return s
@@ -280,9 +279,9 @@ fn from_dyn(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
 
 // lower.rs:1025
 fn coerce(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji coerce"), value: never_val())
 
 // Człon unii, którym stanie się wartość rodzaju k.
-
 // lower.rs:1089
 fn arm_for(u: Kinds, k: Kind, union: Kind) -> MaybeKind
   arms = arms_of(u, union)
@@ -300,7 +299,6 @@ fn arm_for(u: Kinds, k: Kind, union: Kind) -> MaybeKind
   return NoKind
 
 // Wartość w pudełku, jako unia.
-
 // lower.rs:1102
 fn boxed(c: Ctx, s: Low, v: Val, arm: Kind, to: Kind) -> MadeVal
   return MadeVal(state: bug(s, "nie ma jeszcze funkcji boxed"), value: never_val())

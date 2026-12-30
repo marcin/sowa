@@ -1,0 +1,138 @@
+// program.rs:66 (lower)
+fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, helpers: List<String>) -> Lowered | CannotLower
+  return CannotLower(text: "tłumaczenie całego programu nie jest jeszcze gotowe")
+
+// program.rs:143
+fn want(c: Ctx, s: Low, name: String, any: Bool) -> Low
+  id = fn_id(c, name, any)
+  if has_key(s.asked, id)
+    return s
+  var j = FunJob(name: name) as Job
+  if any
+    j = AnyJob(name: name)
+  n = len(s.jobs)
+  return s with asked: put(s.asked, id, true), jobs: s.jobs + [j], todo: put(s.todo, s.todo_count, n), todo_count: s.todo_count + 1
+
+fn fn_id(c: Ctx, name: String, any: Bool) -> Int
+  match sig_of(c, name)
+    NoSig => return -1
+    Sig x =>
+      if any
+        return x.any
+      return x.id
+
+// program.rs:152
+fn entry(c: Ctx, s: Low, name: String, given: Int) -> MadeInt
+  id = s.func_count
+  m = fix(c, (s with func_count: id + 1), EntryJob(name: name, given: given))
+  return MadeInt(state: keep_gen(m.state, id), value: id)
+
+fn entry_body(c: Ctx, s: Low, name: String, given: Int) -> Low
+  match sig_of(c, name)
+    NoSig => return bug(s, "nie ma funkcji " + name)
+    Sig x =>
+      var g = add_param(new_int(s), 0)
+      g = add_param(new_int(g), 1)
+      g = add_param(new_int(g), 2)
+      n = len(x.params)
+      var all = []
+      while len(all) < given
+        m = owned(c, g, KDyn, AtMemory(at: RegAt(reg: 1, offset: 32 * len(all))))
+        v = m.value
+        g = m.state
+        all = all + [v]
+      var vs = []
+      for v in all
+        if len(vs) < n
+          vs = vs + [v]
+        else
+          g = done(g, v)
+      while len(vs) < n
+        vs = vs + [unit_val()]
+      m = call_sig(c, want(c, g, name, true), x.any, x.ret, x.params.map(k => KDyn), x.params.map(k => false), vs)
+      back = m.value
+      d = to_dyn(c, m.state, back)
+      y = d.value
+      o = own(c, d.state, y)
+      from = o.value
+      return ret(store(o.state, from, KDyn, RegAt(reg: 2, offset: 0)), NoReg)
+
+// program.rs:182
+fn defs(c: Ctx, s: Low) -> MadeDesc
+  var g = s
+  var n = 0
+  var all = new_desc()
+  for t in c.env.type_list
+    m = fix(c, (g with file: t.file.path), TypeJob(name: t.decl.name, body: t.decl.body))
+    out = m.value
+    g = m.state
+    n = n + len(out)
+    for d in out
+      all = join_desc(all, d)
+  return MadeDesc(state: g, value: join_desc(add_words(new_desc(), [n]), all))
+
+// program.rs:202
+fn def(c: Ctx, s: Low, name: String, body: TypeBody) -> MadeDescs
+  match body
+    RecordBody r =>
+      t = desc_text(s, add_words(new_desc(), [0]), name)
+      d = t.value
+      m = def_fields(c, t.state, r.fields, name, d)
+      out = m.value
+      return MadeDescs(state: m.state, value: [out])
+    Rhs r => return def_alts(c, s, name, r.alts)
+
+fn def_alts(c: Ctx, s: Low, name: String, shapes: List<TypeExpr>) -> MadeDescs
+  var g = s
+  var out = []
+  var parts = []
+  for t in shapes
+    match t
+      UnionType => _ = name
+      NamedType x =>
+        if names.is_type(c.env, x.name)
+          m = ty_desc(c, g, t, [], new_desc())
+          a = m.value
+          g = m.state
+          parts = parts + [a]
+        else
+          m = def_variant(c, g, x.name, x.fields)
+          d = m.value
+          g = m.state
+          out = out + [d]
+          w = desc_text(g, add_words(new_desc(), [6]), x.name)
+          a = w.value
+          g = w.state
+          parts = parts + [a]
+  m = desc_text(g, add_words(new_desc(), [3]), name)
+  var all = m.value
+  if len(parts) != 1
+    all = add_words(all, [7, len(parts)])
+  for a in parts
+    all = join_desc(all, a)
+  return MadeDescs(state: m.state, value: out + [all])
+
+fn def_variant(c: Ctx, s: Low, name: String, fs: MaybeFields) -> MadeDesc
+  match fs
+    NoFields => return desc_text(s, add_words(new_desc(), [1]), name)
+    Fields f =>
+      t = desc_text(s, add_words(new_desc(), [2]), name)
+      d = t.value
+      return def_fields(c, t.state, f.list, name, d)
+
+// program.rs:242
+fn def_fields(c: Ctx, s: Low, fs: List<Field>, name: String, d: Desc) -> MadeDesc
+  var g = s
+  var out = add_words(d, [len(fs)])
+  for f in fs
+    t = desc_text(g, out, f.name)
+    out = t.value
+    m = ty_desc(c, t.state, f.shape, [], out)
+    out = m.value
+    g = m.state
+  return MadeDesc(state: g, value: out)
+
+// Zasób z sowa.toml. Dopisuje jego opis do d.
+// program.rs:251
+fn spec(c: Ctx, s: Low, p: load.Project, e: load.TomlEntry, d: Desc) -> MadeSpec
+  return MadeSpec(state: bug(s, "nie ma jeszcze funkcji spec"), value: d, error: "")

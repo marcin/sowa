@@ -15,6 +15,23 @@ fn add_words(d: Desc, words: List<Int>) -> Desc
 fn desc_long(d: Desc, high: Int, low: Int) -> Desc
   return d with w: d.w + [low, high]
 
+fn desc_float(d: Desc, x: Float) -> Desc
+  if x == 0.0
+    return desc_long(d, 0, 0)
+  var m = abs(x)
+  var sign = 0
+  if x < 0.0
+    sign = 2147483648
+  var e = 1023
+  while m >= 2.0
+    m = m / 2.0
+    e = e + 1
+  while m < 1.0
+    m = m * 2.0
+    e = e - 1
+  bits = floor((m - 1.0) * 4503599627370496.0)
+  return desc_long(d, sign + e * 1048576 + bits / 4294967296, bits % 4294967296)
+
 // data.rs:29
 fn desc_fn(d: Desc, id: Int) -> Desc
   n = len(d.w)

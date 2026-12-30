@@ -1,0 +1,37 @@
+desc Funkcje programu: które parametry pożyczają, wejście, wywołanie i całe ciało.
+
+fn lend(c: Ctx, s: Low) -> MadeSigs
+  desc
+    Ustala, które parametry funkcja tylko pożycza: nie zmienia ich, a przy ostatnim odczycie daje je co
+    najwyżej funkcjom, które też je pożyczają. W wyniku funkcje z polem lent.
+
+fn program(env: names.Env, helpers: List<String>) -> Setup
+  desc Stan na początek i wszystkie funkcje programu.
+
+fn sig_of(c: Ctx, name: String) -> MaybeSig
+  desc Funkcja programu o tej nazwie.
+
+fn fix(c: Ctx, s: Low, j: Job) -> MadeDescs
+  desc
+    Tłumaczy, aż rodzaje zmiennych przestaną się zmieniać, i wycofuje to, co powstało przy próbach.
+    Gotowa funkcja leży w s.gen; opisy daje tylko TypeJob.
+
+fn abi(out: Kind, params: List<Kind>) -> Abi
+  desc Miejsca argumentów: w rejestrach mieści się 8 liczb całkowitych i adresów oraz 8 Float.
+  example abi(KInt, [KInt, KFloat]) == Abi(places: [-1, -1], more: 0)
+  example abi(KInt, [KInt, KInt, KInt, KInt, KInt, KInt, KInt, KInt, KInt]).places == [-1, -1, -1, -1, -1, -1, -1, 0, 8]
+
+fn run_job(c: Ctx, s: Low, j: Job) -> Low
+  desc Tłumaczy funkcję i zapisuje ją pod jej numerem.
+
+fn keep_gen(s: Low, id: Int) -> Low
+  desc Zapisuje funkcję z s.gen pod numerem id.
+
+fn scope_vars(s: Low) -> List<Var>
+  desc Wszystkie widoczne zmienne.
+
+fn call_sig(c: Ctx, s: Low, id: Int, back: Kind, params: List<Kind>, lent: List<Bool>, vs: List<Val>) -> MadeVal
+  desc Wywołanie funkcji programu z argumentami właściwych rodzajów.
+
+fn check_at(c: Ctx, s: Low, t: PlacedType, k: Kind, a: At, wh: Int) -> Low
+  desc Sprawdza wartość, która leży na miejscu a i do nikogo innego nie należy.

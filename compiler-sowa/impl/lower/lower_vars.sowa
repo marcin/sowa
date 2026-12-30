@@ -59,6 +59,15 @@ fn add_range(c: Ctx, s: Low, name: String, key: Int, k: Kind, a: At, ranged: Boo
   tok = last_tok(g)
   return g with scopes: push_var(g.scopes, Var(name: name, key: key, kind: k, at: a, tok: tok, ranged: ranged, lo: lo, hi: hi))
 
+fn borrow_var(s: Low, name: String, key: Int, k: Kind, a: At) -> Low
+  return s with scopes: push_var(s.scopes, Var(name: name, key: key, kind: k, at: a, tok: 0, ranged: false, lo: 0, hi: 0))
+
+fn scopes_of(vars: List<Var>) -> Scopes
+  var u = no_scopes()
+  for v in vars
+    u = push_var(u, v)
+  return u
+
 fn push_var(u: Scopes, v: Var) -> Scopes
   n = u.count
   return u with names_at: put(u.names_at, n, v.name), vars: put(u.vars, n, v), empty: put(u.empty, n, false), count: n + 1
@@ -174,6 +183,10 @@ fn close_scope(s: Low) -> Low
     i = i - 1
   return g
 
+fn forget_scope(s: Low) -> Low
+  from = at(s.scopes.starts, len(s.scopes.starts) - 1)
+  return s with scopes: pop_scope(s.scopes, from)
+
 fn pop_scope(u: Scopes, from: Int) -> Scopes
   n = len(u.starts) - 1
   var starts = []
@@ -238,6 +251,15 @@ fn aside_of(s: Low) -> Aside
 
 fn aside_end(s: Low, a: Aside) -> Low
   return set_empties(restore(s, a.kept), a.empties)
+
+fn empty_toks(s: Low) -> List<Int>
+  var out = []
+  var i = 0
+  while i < s.scopes.count
+    if is_empty(s, i)
+      out = out + [var_at(s, i).tok]
+    i = i + 1
+  return out
 
 // lower.rs:1372
 fn before_loop(s: Low, body: List<Stmt>) -> Low

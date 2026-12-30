@@ -1,0 +1,302 @@
+// call.rs:13
+fn call_expr(c: Ctx, s: Low, e: Expr, name: String, args: List<Arg>) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji call_expr"), value: never_val())
+
+// call.rs:44
+fn call_fn(c: Ctx, s: Low, x: Sig, args: List<Arg>) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji call_fn"), value: never_val())
+
+// call.rs:84
+fn record(c: Ctx, s: Low, name: String, fs: List<Field>, args: List<Arg>) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji record"), value: never_val())
+
+// call.rs:111
+fn el_kind(u: Kinds, k: Kind) -> Kind
+  if list_kind(u, k) is KDyn
+    return KDyn
+  return k
+
+// call.rs:115
+fn listed(c: Ctx, s: Low, v: Val) -> MadeVal
+  if is_list(v.kind)
+    return MadeVal(state: s, value: v)
+  d = to_dyn(c, s, v)
+  x = d.value
+  o = own(c, d.state, x)
+  from = o.value
+  w = mem_at(o.state, from, KDyn)
+  m = w.value
+  a = addr_of(w.state, m)
+  g = try_call(c, addr(w.state, m), "v_iter", [a])
+  return owned(c, g, KList(item: KDyn), AtOperand(value: InReg(reg: last_reg(g))))
+
+// Lista, po której chodzi lambda. Zostaje w zmiennej, gdy lambda też ją czyta.
+// call.rs:127
+fn source(c: Ctx, s: Low, xs: Expr, inner: moves.Names) -> MadeVal
+  match xs.kind
+    Ident n =>
+      i = find(s, n.name)
+      if i >= 0 && has_key(inner, n.name)
+        return MadeVal(state: s, value: read_var(s, i))
+    _ => _ = xs
+  return ex(c, s, xs)
+
+// call.rs:137
+fn map_filter(c: Ctx, s: Low, e: Expr, object: Expr, name: String, f: Expr) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji map_filter"), value: never_val())
+
+// call.rs:170 (each)
+fn each_begin(s: Low, l: Val) -> MadeLoop
+  o = opnd(l)
+  r = reg_of(s, o)
+  var g = list_len(reg(s, o), r)
+  n = last_reg(g)
+  g = items_at(g, r)
+  p = last_reg(g)
+  i = next_reg(g)
+  g = int_ins(g, LoadInt(d: i, value: 0))
+  top = next_label(g)
+  body = top + 1
+  end = top + 2
+  g = start(deeper(jmp(labels(g, 3), top), 1), top)
+  g = start(br(g, CcLt, i, InReg(reg: n), body, end), body)
+  temps = temp_count(g)
+  m = elem_at(g, p, i, item_kind(l.kind))
+  item = m.value
+  return MadeLoop(state: m.state, value: Loop(top: top, end: end, n: n, i: i, p: p, item: item, temps: temps))
+
+fn each_end(s: Low, l: Loop) -> Low
+  g = ins(end_temps(s, l.temps), IntOp(op: AluAdd, d: l.i, left: l.i, right: Imm(value: 1)))
+  return start(deeper(jmp(g, l.top), -1), l.end)
+
+// Zakres zmiennych z elementem listy pod nazwą parametru lambdy. Kończy go `close_scope`. Element, którego
+// lambda nie zabiera, jest tylko czytany.
+// call.rs:193 (applied)
+fn applied_begin(c: Ctx, s: Low, f: Expr, k: Kind, m: Memory, only: Int) -> Low
+  match f.kind
+    Lambda l =>
+      g = open_scope(s)
+      match l.body
+        ExprBody x =>
+          return element(c, g, l.param, note_key(f.id, 0), k, m, only, false, moves.taken_in(x.value, l.param, s.moved))
+        BlockBody b =>
+          set = has_key(moves.assigned(b.steps), l.param)
+          return element(c, g, l.param, note_key(f.id, 0), k, m, only, set, moves.taken_any(b.steps, l.param, s.moved))
+    _ => return bug(s, "to nie lambda")
+
+// call.rs:209
+fn taken_from(c: Ctx, s: Low, m: Memory, x: Val, only: Int) -> MadeAt
+  if only < 0
+    return own(c, s, x)
+  k = x.kind
+  var g = s
+  var a = x.at
+  match x.at
+    AtMemory from =>
+      g = temp(g, k)
+      to = last_place(g)
+      g = copy(g, to, from.at, size_of(k))
+      a = AtMemory(at: to)
+    _ => _ = k
+  one = next_label(g)
+  many = one + 1
+  end = one + 2
+  g = start(br(labels(g, 3), CcNe, only, Imm(value: 0), one, many), one)
+  g = start(jmp(zero(g, AtMemory(at: m), k), end), many)
+  g = start(jmp(inc(c, g, a, k), end), end)
+  return MadeAt(state: g, value: a)
+
+// call.rs:232
+fn sole(s: Low, l: Val) -> MadeInt
+  if l.tok == 0 || is_scalar(item_kind(l.kind))
+    return MadeInt(state: s, value: -1)
+  o = opnd(l)
+  r = reg_of(s, o)
+  var g = reg(s, o)
+  n = next_reg(g)
+  g = int_ins(g, Load(size: SizeX, d: n, at: RegAt(reg: r, offset: 0)))
+  g = int_ins(g, SetIf(cc: CcEq, d: n + 1, left: n, right: Imm(value: 1)))
+  return MadeInt(state: g, value: n + 1)
+
+// call.rs:243
+fn lambda_value(c: Ctx, s: Low, f: Expr) -> MadeVal
+  match f.kind
+    Lambda l =>
+      match l.body
+        ExprBody x => return ex(c, s, x.value)
+        BlockBody b => return lambda_block(c, s, b.steps, note_key(f.id, 4))
+    _ => return MadeVal(state: bug(s, "to nie lambda"), value: never_val())
+
+fn lambda_block(c: Ctx, s: Low, steps: List<Stmt>, key: Int) -> MadeVal
+  var g = s
+  for id in moves.ref_lets(steps, g.moved)
+    g = g with views: put(g.views, id, true)
+  n = note(g, key, KNever)
+  k = n.value
+  f = fresh(n.state, k)
+  to = f.value
+  exit = next_label(f.state)
+  g = labels(f.state, 1)
+  outer = g.ret
+  g = g with ret: (no_ret() with kind: k, at: to, exit: exit, keep: held_count(g), key: key)
+  g = close_scope(fall_off(c, stmts(c, open_scope(g), steps)))
+  return owned(c, start((g with ret: outer), exit), k, to)
+
+// call.rs:264
+fn mapped(c: Ctx, s: Low, l: Val, f: Expr) -> MadeVal
+  key = note_key(f.id, 5)
+  n = note(s, key, KNever)
+  to = el_kind(n.state.kinds, n.value)
+  e = el(c, n.state, to)
+  number = e.value
+  o = opnd(l)
+  r = reg_of(e.state, o)
+  var g = list_len(reg(e.state, o), r)
+  size = last_reg(g)
+  // Długość rośnie z każdym wynikiem, więc przy błędzie zwolnią się tylko zapisane.
+  g = call_r(c, g, "l_room", [Imm(value: number), InReg(reg: size)])
+  out = last_reg(g)
+  w = owned(c, g, list_kind(g.kinds, to), AtOperand(value: InReg(reg: out)))
+  v = w.value
+  g = items_at(w.state, out)
+  q = last_reg(g)
+  m = sole(g, l)
+  only = m.value
+  h = each_begin(m.state, l)
+  loop = h.value
+  g = applied_begin(c, h.state, f, item_kind(l.kind), loop.item, only)
+  x = lambda_value(c, g, f)
+  y = x.value
+  g = close_scope(map_item(c, x.state, y, to, key, q, loop.i, out))
+  return MadeVal(state: each_end(g, loop), value: v)
+
+fn map_item(c: Ctx, s: Low, v: Val, to: Kind, key: Int, q: Int, i: Int, out: Int) -> Low
+  n = note(s, key, v.kind)
+  if el_kind(n.state.kinds, n.value) != to
+    return done(n.state, v)
+  w = coerce(c, n.state, v, to)
+  x = w.value
+  o = own(c, w.state, x)
+  from = o.value
+  m = elem_at(o.state, q, i, to)
+  place = m.value
+  g = store(m.state, from, to, place)
+  size = next_reg(g)
+  h = int_ins(g, IntOp(op: AluAdd, d: size, left: i, right: Imm(value: 1)))
+  return ins(h, Store(size: SizeX, value: InReg(reg: size), at: RegAt(reg: out, offset: 32)))
+
+// call.rs:293
+fn filtered(c: Ctx, s: Low, l: Val, f: Expr) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji filtered"), value: never_val())
+
+// call.rs:333
+fn method(c: Ctx, s: Low, e: Expr, object: Expr, name: String, types: List<TypeExpr>, args: List<Arg>) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji method"), value: never_val())
+
+// call.rs:406
+fn call_desc(c: Ctx, s: Low, line: Int, name: String, vs: List<Val>, arg_names: List<MaybeName>, types: List<PlacedType>) -> MadeCallDesc
+  return MadeCallDesc(state: bug(s, "nie ma jeszcze funkcji call_desc"), at: 0, vals: [])
+
+// call.rs:428
+fn invoke(c: Ctx, s: Low, e: Expr, name: String, vs: List<Val>, arg_names: List<MaybeName>, types: List<PlacedType>) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji invoke"), value: never_val())
+
+// call.rs:435
+fn builtin(c: Ctx, s: Low, e: Expr, name: String, arity: Int, items: List<Expr>) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji builtin"), value: never_val())
+
+// call.rs:615
+fn all_done(s: Low, vs: List<Val>) -> Low
+  var g = s
+  var i = len(vs)
+  while i > 0
+    i = i - 1
+    g = done(g, at(vs, i))
+  return g
+
+// Adresy dwóch wartości i one same (used), do zwolnienia po użyciu.
+// call.rs:624
+fn two_seen(c: Ctx, s: Low, vs: List<Val>) -> MadeTwo
+  a = seen(c, s, at(vs, 0))
+  first = a.value
+  left = a.address
+  b = seen(c, a.state, at(vs, 1))
+  second = b.value
+  right = b.address
+  return MadeTwo(state: b.state, left: left, right: right, used: [first, second])
+
+// Pomocnik (*wynik Str, *Str…).
+// call.rs:631
+fn str_out(c: Ctx, s: Low, name: String, vs: List<Val>) -> MadeVal
+  var g = temp(s, KText)
+  to = last_place(g)
+  var args = [addr_of(g, to)]
+  g = addr(g, to)
+  for v in vs
+    m = str_addr(g, v)
+    a = m.value
+    g = m.state
+    args = args + [a]
+  w = owned(c, call(c, g, name, args), KText, AtMemory(at: to))
+  v = w.value
+  return MadeVal(state: all_done(w.state, vs), value: v)
+
+// call.rs:642
+fn cell_at(s: Low, v: Val) -> MadeMemory
+  if v.kind is not KBool
+    return mem(s, v)
+  g = temp_place(s, 16)
+  m = last_place(g)
+  return MadeMemory(state: store(g, v.at, KBool, m), value: m)
+
+// call.rs:651
+fn len_of(c: Ctx, s: Low, v: Val) -> MadeVal
+  var g = s
+  match v.kind
+    KList => g = vec_len(g, v)
+    KBytes => g = vec_len(g, v)
+    KText =>
+      m = str_addr(g, v)
+      a = m.value
+      g = call_r(c, m.state, "s_len", [a])
+    _ =>
+      d = dyn_call(c, g, "b_len_", [v])
+      x = d.value
+      return coerce(c, d.state, x, KInt)
+  r = last_reg(g)
+  return MadeVal(state: done(g, v), value: within(int_val(r), 0, 281474976710656))
+
+fn vec_len(s: Low, v: Val) -> Low
+  o = opnd(v)
+  return list_len(reg(s, o), reg_of(s, o))
+
+// Element listy. Z listy, którą trzyma ktoś inny, jest tylko czytany.
+// call.rs:670 (at)
+fn at_call(c: Ctx, s: Low, l: Val, i: Val) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji at_call"), value: never_val())
+
+// call.rs:717 (bits)
+fn bits_call(c: Ctx, s: Low, name: String, a: Val, b: Val) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji bits_call"), value: never_val())
+
+// call.rs:761 (number)
+fn number_call(c: Ctx, s: Low, name: String, v: Val) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji number_call"), value: never_val())
+
+// call.rs:822
+fn refuse(c: Ctx, s: Low, name: String, v: Val) -> Low
+  return bug(s, "nie ma jeszcze funkcji refuse")
+
+// call.rs:829
+fn take_value(c: Ctx, s: Low, map: Expr, key: Expr) -> MadeMaybeVal
+  return MadeMaybeVal(state: bug(s, "nie ma jeszcze funkcji take_value"), value: NoVal)
+
+// call.rs:874 (sort_by)
+fn sort_call(c: Ctx, s: Low, xs: Expr, f: Expr, param: String, body: LambdaBody) -> MadeVal
+  return MadeVal(state: bug(s, "nie ma jeszcze funkcji sort_call"), value: never_val())
+
+// call.rs:901
+fn self_opnd(v: Val) -> Operand
+  match v.at
+    AtOperand o => return o.value
+    _ => return Imm(value: 0)

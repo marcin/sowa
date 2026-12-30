@@ -14,6 +14,11 @@ fn desc_long(d: Desc, high: Int, low: Int) -> Desc
   desc Liczba 64-bitowa: najpierw młodsze 32 bity.
   example desc_long(new_desc(), 1, 2).w == [2, 1]
 
+fn desc_float(d: Desc, x: Float) -> Desc
+  desc Bity liczby Float (f64::to_bits). Rozkłada ją działaniami, które są dokładne: razy dwa i przez dwa.
+  example desc_float(new_desc(), 1.0).w == [0, 1072693248]
+  example desc_float(new_desc(), -2.5).w == [0, 3221487616]
+
 fn desc_fn(d: Desc, id: Int) -> Desc
   desc Miejsce na położenie funkcji.
 

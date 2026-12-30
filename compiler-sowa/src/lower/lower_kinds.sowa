@@ -86,6 +86,9 @@ fn layout(c: Ctx, s: Low, id: Int, number: Int, name: String, fs: List<LayoutFie
 fn rec_layout(c: Ctx, s: Low, k: Kind) -> MadeLayout
   desc Układ rekordu.
 
+fn layout_at(s: Low, id: Int) -> Layout
+  desc Układ rekordu o tym numerze opisu.
+
 fn el(c: Ctx, s: Low, k: Kind) -> MadeInt
   desc Rodzaj elementu tak, jak czyta go runtime (help::El).
 
@@ -100,3 +103,6 @@ fn label_of(k: Kind) -> String
 
 fn type_alts(name: String, shapes: List<TypeExpr>) -> List<PlacedType>
   desc Człony typu z deklaracji `type name = …`, każdy ze swoim miejscem.
+
+fn is_record(c: Ctx, name: String) -> Bool
+  desc Czy to nazwa typu, który jest rekordem.

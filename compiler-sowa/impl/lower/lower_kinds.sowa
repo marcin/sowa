@@ -123,7 +123,6 @@ fn fits(u: Kinds, a: Kind, b: Kind) -> Bool
     _, _ => return a == b
 
 // Czy unia tych członów ma być wskaźnikiem.
-
 // lower.rs:171
 fn is_boxed(arms: List<Kind>) -> Bool
   for t in arms
@@ -136,7 +135,6 @@ fn is_boxed(arms: List<Kind>) -> Bool
   return len(arms) > 1 && len(arms.filter(t => t is not KOne)) == 0
 
 // Człony bez powtórzeń i bez unii w środku. Lista jest najwyżej jedna.
-
 // lower.rs:176
 fn flat_arms(s: Low, arms: List<Kind>) -> MadeKinds
   var g = s
@@ -339,11 +337,13 @@ fn rec_layout(c: Ctx, s: Low, k: Kind) -> MadeLayout
   r = rep(c, s, k)
   id = r.value
   g = r.state
-  match get(g.rec_at, id)
-    Int i =>
-      l = at(g.recs, i)
-      return MadeLayout(state: g, value: l)
-    NoKey => return MadeLayout(state: bug(g, "rekord bez układu"), value: Layout(fields: [], size: 0))
+  l = layout_at(g, id)
+  return MadeLayout(state: g, value: l)
+
+fn layout_at(s: Low, id: Int) -> Layout
+  match get(s.rec_at, id)
+    Int i => return at(s.recs, i)
+    NoKey => return Layout(fields: [], size: 0)
 
 // lower.rs:524
 fn el(c: Ctx, s: Low, k: Kind) -> MadeInt
@@ -449,7 +449,6 @@ fn trusted(c: Ctx, s: Low, t: PlacedType, k: Kind) -> MadeBool
   return trusted_in(c, s, t, k, 0, [])
 
 // asked: typy, o które już pytamy wyżej. To samo pytanie w środku nie wnosi nic nowego.
-
 // lower.rs:600
 fn trusted_in(c: Ctx, s: Low, t: PlacedType, k: Kind, depth: Int, asked: List<String>) -> MadeBool
   if k is KNever
@@ -526,7 +525,6 @@ fn type_alts(name: String, shapes: List<TypeExpr>) -> List<PlacedType>
   return alts(placed(UnionType(alts: shapes), "t" + name))
 
 // Unia: jeden z członów przyjmuje wartość bez zmian, a żaden inny nie mógłby jej przejąć (Money bierze Int).
-
 // lower.rs:639
 fn trusted_any(c: Ctx, s: Low, parts: List<PlacedType>, k: Kind, depth: Int, asked: List<String>) -> MadeBool
   var g = s
@@ -562,3 +560,8 @@ fn takes(u: Kinds, a: Kind, k: Kind) -> Bool
     KList => return k is KList
     KRec => return k is KRec
     KOne => return k is KOne
+
+fn is_record(c: Ctx, name: String) -> Bool
+  match names.find_type(c.env, name)
+    names.TypeEntry t => return t.decl.body is RecordBody
+    NoKey => return false

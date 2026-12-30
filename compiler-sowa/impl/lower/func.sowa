@@ -20,7 +20,6 @@ fn block_code(g: Gen, block: Int) -> List<Ins>
   return at(g.done, n)
 
 // Odkłada instrukcje bieżącego bloku.
-
 fn keep_code(g: Gen) -> Gen
   n = len(g.done)
   return g with done: g.done + [g.code], done_at: put(g.done_at, g.cur, n), code: []
@@ -80,7 +79,6 @@ fn gen_place(g: Gen, size: Int) -> Gen
   return g with slots: g.slots + [whole], placed: n
 
 // Bez elementu i; na jego miejsce wchodzi ostatni (swap_remove).
-
 fn swap_out(xs: List<Int>, i: Int) -> List<Int>
   n = len(xs) - 1
   var out = []
@@ -111,7 +109,6 @@ fn end_temps(s: Low, from: Int) -> Low
   return s with gen: gen_end_temps(s.gen, from)
 
 // Miejsce, w którym leży jeszcze żywa wartość, nie jest wolne.
-
 fn gen_end_temps(g: Gen, from: Int) -> Gen
   var temps = first_ints(g.temps, from)
   var free = g.free
@@ -249,7 +246,6 @@ fn last_tok(s: Low) -> Int
   return s.gen.toks
 
 // Dopisuje wartość na koniec trzymanych i nadaje jej listę zwalniania.
-
 // func.rs:152
 fn gen_keep(g: Gen, tok: Int, what: Held, rep: Int) -> Gen
   next = last_clean(g)
@@ -393,7 +389,6 @@ fn undo(s: Low, m: GenMark) -> Low
   return s with gen: gen_undo(s.gen, m)
 
 // Listy zwalniania mogły wspominać wycofane rejestry; nikt już ich nie używa.
-
 fn gen_undo(g: Gen, m: GenMark) -> Gen
   var code = g.code
   if g.cur != m.cur
