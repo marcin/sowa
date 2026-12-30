@@ -107,12 +107,15 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
 #[derive(Default)]
 struct Walk<'e> {
     exprs: Vec<&'e Expr>,
+    // Adres instrukcji i numer jej pierwszego wyrażenia.
+    sets: HashMap<usize, usize>,
     lambdas: Vec<(&'e str, &'e LambdaBody, HashSet<String>)>,
 }
 
 impl<'e> Walk<'e> {
     fn stmts(&mut self, ss: &'e [Stmt], scope: &HashSet<String>) {
         for s in ss {
+            self.sets.insert(s as *const Stmt as usize, self.exprs.len());
             match s {
                 Stmt::Set { expr, .. } | Stmt::Return { expr: Some(expr), .. } | Stmt::Expr { expr, .. } => self.expr(expr, scope),
                 Stmt::Return { .. } => {}
@@ -227,7 +230,7 @@ fn moves_of(name: &str, f: &FnDecl, body: &[Stmt]) -> String {
     moves::Live { outer: &none, moves: &mut known, look: true }.body(body);
     let mut s = format!("fn {name}\n");
     writeln!(s, " body{}", marks(&w.exprs, &known, &moves::Moves::new())).unwrap();
-    variables(&mut s, body, &w.exprs, &scope, &known);
+    variables(&mut s, body, &w, &scope, &known);
     for (i, (param, body, seen)) in w.lambdas.iter().enumerate() {
         let run = |outer: &HashSet<String>, known: &mut moves::Moves| {
             let mut l = moves::Live { outer, moves: known, look: true };
@@ -245,7 +248,7 @@ fn moves_of(name: &str, f: &FnDecl, body: &[Stmt]) -> String {
         writeln!(s, " lambda {i}{}", marks(&w.exprs, &known, &before)).unwrap();
     }
     if !w.lambdas.is_empty() {
-        variables(&mut s, body, &w.exprs, &scope, &known);
+        variables(&mut s, body, &w, &scope, &known);
     }
     writeln!(s, " assigned{}", joined(sorted({
         let mut out = HashSet::new();
@@ -262,7 +265,7 @@ fn moves_of(name: &str, f: &FnDecl, body: &[Stmt]) -> String {
     s
 }
 
-fn variables(s: &mut String, body: &[Stmt], es: &[&Expr], scope: &HashSet<String>, known: &moves::Moves) {
+fn variables(s: &mut String, body: &[Stmt], w: &Walk, scope: &HashSet<String>, known: &moves::Moves) {
     for n in sorted(scope.clone()) {
         let lent = match moves::lent_to(body, &n, known) {
             Some(to) => joined(to.iter().map(|(f, args, i)| format!("{f}/{}/{i}", args.len()))),
@@ -271,10 +274,9 @@ fn variables(s: &mut String, body: &[Stmt], es: &[&Expr], scope: &HashSet<String
         let mut kept = known.clone();
         moves::keep_one(body, &n, &mut kept);
         let (any, split) = (moves::taken_any(body, &n, known), moves::split_kept(body, &n, known));
-        writeln!(s, " {n} taken {any} split {split} lent{lent} keep{}", marks(es, known, &kept)).unwrap();
+        writeln!(s, " {n} taken {any} split {split} lent{lent} keep{}", marks(&w.exprs, known, &kept)).unwrap();
     }
-    let at: HashMap<usize, usize> = es.iter().enumerate().map(|(i, e)| (moves::key(e), i)).collect();
-    writeln!(s, " refs{}", joined(moves::ref_lets(body, known).iter().map(|k| at[k]))).unwrap();
+    writeln!(s, " refs{}", joined(moves::ref_lets(body, known).iter().map(|k| w.sets[k]))).unwrap();
 }
 
 fn part(s: &mut String, i: usize, e: &Expr, known: &moves::Moves) {
