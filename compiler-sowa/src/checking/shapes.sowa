@@ -1,0 +1,97 @@
+desc Rachunek na typach: podstawa, elementy, pola i zgodność. Odpowiada pomocniczym funkcjom z compiler/src/check.rs.
+
+type MaybeEntry = NoEntry | Entry(key: TypeExpr, value: TypeExpr)
+  desc Typ klucza i wartości słownika.
+
+type Clash = Fits | Differs(want: String, have: String)
+  desc Pierwsza niezgodność podstaw typów.
+
+fn terms_of(env: names.Env, name: String) -> List<TypeExpr>
+  desc Człony typu zapisanego po `=`. Pusta lista: to rekord, wariant albo nazwa wbudowana.
+
+fn fields_of(env: names.Env, name: String) -> List<Field> | NoKey
+  desc Pola rekordu z programu.
+
+fn is_record(env: names.Env, name: String) -> Bool
+
+fn flat(env: names.Env, shape: TypeExpr) -> List<TypeExpr>
+  desc Alternatywy typu za aliasami i zawężeniami: typ prosty, List, Map, rekord albo wariant.
+
+fn has_name(shapes: List<TypeExpr>, name: String) -> Bool
+
+fn base(env: names.Env, shape: TypeExpr) -> String
+  desc
+    Podstawa typu: Int, Bool, String, List albo nazwa rekordu. Zawężenie i alias prowadzą do podstawy,
+    a unia, wariant i reszta typów nie mają podstawy (pusty tekst).
+
+fn cap_of(shape: TypeExpr) -> String
+  desc Nazwa typu uprawnienia, np. Db, a dla innego typu pusty tekst.
+
+fn cap_in(shape: MaybeType) -> String
+
+fn elem(env: names.Env, shape: TypeExpr) -> MaybeType
+  desc Typ elementu listy, także za aliasem (`type Lines = List<Line>`).
+
+fn elem_in(env: names.Env, shape: MaybeType) -> MaybeType
+
+fn entry(env: names.Env, shape: TypeExpr) -> MaybeEntry
+  desc Typ klucza i wartości słownika; NoEntry, gdy nieznany, np. dla empty_map().
+
+fn entry_in(env: names.Env, shape: MaybeType) -> MaybeEntry
+
+fn field_type(env: names.Env, shape: TypeExpr, name: String) -> MaybeType
+  desc Typ pola rekordu albo wariantu z danymi.
+
+fn blend(env: names.Env, real: TypeExpr, int: TypeExpr) -> Bool
+  desc
+    Czy w miejscu, w którym typ real ma same Float albo Money, typ int ma same Int. Taka liczba zostaje
+    Int, więc dalej dzieli całkowicie, choć typ obiecuje ułamki.
+
+fn takes_both(env: names.Env, shape: TypeExpr) -> Bool
+  desc Czy w typie, także głębiej w listach i słownikach, mieści się i Int, i Float albo Money.
+
+fn convert(env: names.Env, real: TypeExpr, int: String) -> String
+  desc Zamiana Int na typ real, np. `to_float(n)`.
+
+fn is_open(env: names.Env, shape: TypeExpr) -> Bool
+  desc Warianty i rekordy bywają częścią większej unii, której zgadnięty typ jeszcze nie widzi.
+
+fn is_vague(env: names.Env, shape: TypeExpr) -> Bool
+  desc Lista bez znanego elementu albo słownik bez znanych typów: `[]`, empty_map().
+
+fn is_guessed(shape: TypeExpr) -> Bool
+  desc Typ wywnioskowany z wartości, a nie zapisany w programie.
+
+fn clash(env: names.Env, want: TypeExpr, have: TypeExpr) -> Clash
+  desc Także w elementach list i słowników. Fits, gdy have pasuje do want albo któregoś z typów nie widać.
+
+fn shown(env: names.Env, shape: TypeExpr) -> String
+  desc Typ w komunikacie: podstawa, a przy liście i słowniku także elementy.
+
+fn bad_key(env: names.Env, key: TypeExpr) -> String
+  desc Liść typu klucza, który kluczem być nie może; pusty tekst, gdy klucz jest dobry albo typ nieznany.
+
+fn fits(want: String, have: String) -> Bool
+  desc Wartość o podstawie typu have pasuje tam, gdzie want. Int pasuje też do Money i do Float.
+  example fits("Money", "Int")
+  example not fits("Int", "Money")
+
+fn is_num(kind: String) -> Bool
+
+fn mixed(a: String, b: String) -> String
+  desc Podpowiedź przy zmieszaniu Money i Float.
+
+fn list_of(item: MaybeType) -> TypeExpr
+  desc Lista; bez argumentu, gdy typ elementu jest nieznany.
+
+fn map_of(key: TypeExpr, value: TypeExpr) -> TypeExpr
+
+fn own_name(name: String) -> String
+  desc Nazwa bez biblioteki i katalogu.
+  example own_name("lib.Empty") == "Empty"
+  example own_name("Empty") == "Empty"
+
+fn dir_hint(env: names.Env, name: String) -> String
+  desc Podpowiedź do nieznanego typu albo wariantu, gdy jest on w którymś katalogu.
+
+fn without_last(shapes: List<TypeExpr>) -> List<TypeExpr>
