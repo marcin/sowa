@@ -48,6 +48,8 @@ fn dump(stage: String, root: String, files: Files) -> String
     load.Project p =>
       if stage == "names"
         return join(names.build(p.files + p.lib_files).diags.map(d => "nazwy: " + names.diag_text(d) + "\n"), "")
+      if stage == "types"
+        return types_text(p, names.build(p.files + p.lib_files))
       if stage == "load"
         return loaded(p)
       return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
@@ -89,3 +91,54 @@ fn value_text(value: load.TomlValue) -> String
     load.TomlBool b => return to_string(b.value)
     load.TomlList l => return "[" + join(l.items.map(v => value_text(v)), ", ") + "]"
     load.TomlTable t => return "{" + join(t.fields.map(f => f.name + " = " + value_text(f.value)), ", ") + "}"
+
+// Nazwy z Env i typy z sygnatur po rozwinięciu.
+fn types_text(p: load.Project, env: names.Env) -> String
+  var out = []
+  for n in sorted(keys(env.types))
+    match names.find_type(env, n)
+      names.TypeEntry t => out = out + ["typ " + n + " " + t.file.path + ":" + to_string(t.decl.line) + " " + fields_text(names.record_fields(env, n))]
+      NoKey => out = out + ["typ " + n + " ?"]
+  for n in sorted(keys(env.variants))
+    match names.find_variant(env, n)
+      names.VariantEntry v => out = out + ["wariant " + n + " " + v.file + ":" + to_string(v.line) + " " + fields_text(names.variant_fields(env, n))]
+      NoKey => out = out + ["wariant " + n + " ?"]
+  all = sorted(keys(env.fns))
+  for f in env.fn_list
+    parts = split(f.decl.name, ".")
+    marks = [f.file.is_lib, f.spec is names.NoFn, f.body is Body].map(b => to_string(b))
+    hint = names.hint(at(parts, len(parts) - 1), all)
+    out = out + ["funkcja " + f.decl.name + " " + f.file.module + " " + join(marks, " ") + hint, names.signature(f.decl)]
+  var lines = []
+  for f in p.files + p.tests + p.lib_files
+    for item in f.items
+      match item
+        TypeDecl t =>
+          match t.body
+            Rhs r => lines = lines + r.alts.map(a => type_line(env, a))
+            RecordBody r => lines = lines + r.fields.map(x => type_line(env, x.shape))
+        FnDecl d =>
+          lines = lines + d.params.map(x => type_line(env, x.shape))
+          match d.result
+            TypeExpr t => lines = lines + [type_line(env, t)]
+            _ => _ = d
+    for n in load.file_nodes(f)
+      match n
+        load.ExprNode e =>
+          rest = join(names.try_rest(env, e.expr).map(t => names.type_text(t)), "|")
+          lines = lines + [to_string(e.expr.line) + " " + names.expr_text(e.expr) + " -> " + rest]
+        _ => lines = lines
+  return join((out + sorted(lines)).map(line => line + "\n"), "")
+
+fn sorted(all: List<String>) -> List<String>
+  return sort_by(all, x => x)
+
+fn fields_text(fields: List<String> | NoKey) -> String
+  match fields
+    NoKey => return "-"
+    List fs => return "(" + join(fs, ", ") + ")"
+
+fn type_line(env: names.Env, shape: TypeExpr) -> String
+  flat = names.flatten(env, shape)
+  conds = join(flat.conds.map(c => names.expr_text(c)), "; ")
+  return names.type_text(shape) + ": " + join(names.leaves(env, shape), "|") + " " + to_string(names.is_refine(env, shape)) + " " + flat.base + " " + conds

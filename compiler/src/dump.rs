@@ -5,6 +5,7 @@
 //   tokens, tree     PLIK      tokeny i drzewo jednego pliku .sowa; plik z tests/ czyta jak `sowa test`
 //   project          PROJEKT   drzewa wszystkich plików po złączeniu katalogów i bibliotek
 //   load             PROJEKT   sowa.toml, docs/, CODEOWNERS i biblioteki, czyli to, czego nie ma w `project`
+//   types            PROJEKT   nazwy z env.rs i typy z sygnatur po rozwinięciu
 //   check            PROJEKT   błędy i uwagi z env.rs i check.rs
 //   ir, tidy         PROJEKT   kod pośredni z lower.rs i po przyspieszeniu (inline.rs, opt.rs)
 //   data             PROJEKT   dane programu: szesnastkowo, wspólne warianty i miejsca na funkcje
@@ -16,7 +17,7 @@ use crate::{ast::Diag, check, env, lexer, library, parser, project};
 use std::fmt::Write;
 use std::path::Path;
 
-pub const STAGES: [&str; 10] = ["tokens", "tree", "project", "load", "check", "ir", "tidy", "data", "code", "helpers"];
+pub const STAGES: [&str; 11] = ["tokens", "tree", "project", "load", "types", "check", "ir", "tidy", "data", "code", "helpers"];
 
 pub fn run(stage: &str, path: &str) -> Result<String, String> {
     match stage {
@@ -100,6 +101,45 @@ fn loaded(p: &project::Project) -> String {
     s
 }
 
+fn types(p: &project::Project, env: &env::Env) -> String {
+    let mut s = String::new();
+    let fields = |fs: Option<Vec<String>>| fs.map_or("-".into(), |f| format!("({})", f.join(", ")));
+    for (n, (t, f)) in &env.types {
+        writeln!(s, "typ {n} {}:{} {}", f.path, t.line, fields(env.record_fields(n))).unwrap();
+    }
+    for (n, v) in &env.variants {
+        writeln!(s, "wariant {n} {}:{} {}", v.file, v.line, fields(env.variant_fields(n))).unwrap();
+    }
+    for (n, f) in &env.fns {
+        let hint = crate::dirs::hint(n.rsplit('.').next().unwrap(), env.fns.keys());
+        writeln!(s, "funkcja {n} {} {} {} {}{hint}", f.module(), f.is_foreign(), f.is_private(), f.body().is_some()).unwrap();
+        writeln!(s, "{}", f.decl().signature()).unwrap();
+    }
+    let mut lines = vec![];
+    for f in p.files.iter().chain(&p.tests).chain(&p.lib_files) {
+        let mut one = |t: &crate::ast::TypeExpr| {
+            let (base, conds) = env.flatten(t);
+            let conds: Vec<String> = conds.iter().map(|c| c.to_string()).collect();
+            lines.push(format!("{t}: {} {} {base} {}\n", env.leaves(t).join("|"), env.is_refine(t), conds.join("; ")));
+        };
+        for it in &f.items {
+            match it {
+                crate::ast::Item::Type(t) => match &t.body {
+                    crate::ast::TypeBody::Rhs(ts) => ts.iter().for_each(&mut one),
+                    crate::ast::TypeBody::Record(fs) => fs.iter().for_each(|x| one(&x.ty)),
+                },
+                crate::ast::Item::Fn(d) => d.params.iter().map(|x| &x.ty).chain(&d.ret).for_each(&mut one),
+            }
+        }
+        crate::ast::each_expr_file(&mut f.clone(), &mut |e| {
+            let rest: Vec<String> = env.try_rest(e).iter().map(|t| t.to_string()).collect();
+            lines.push(format!("{} {e} -> {}\n", e.line, rest.join("|")));
+        });
+    }
+    lines.sort();
+    s + &lines.concat()
+}
+
 fn value(v: &crate::toml::Value) -> String {
     use crate::toml::Value::*;
     match v {
@@ -124,6 +164,9 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
         return Ok(loaded(&p));
     }
     let env = env::Env::of(&p);
+    if stage == "types" {
+        return Ok(types(&p, &env));
+    }
     if stage == "check" {
         let broken: Vec<Diag> = p.libs.iter().flat_map(library::errors).collect();
         let (errors, warns) = check::check(&p, &env);
