@@ -21,9 +21,9 @@ fn opened(f: Func) -> Work
 
 fn closed(w: Work) -> Func
 
-fn places(labels: List<Int>) -> Map<Int, Int>
-  desc Pozycje bloków według ich numerów.
-  example get(places([4, 2]), 2) == 1
+fn places(labels: List<Int>, total: Int) -> List<Int>
+  desc Pozycje bloków według ich numerów, a -1, gdy bloku już nie ma. Lista, bo odczyt ze słownika kosztuje dużo więcej.
+  example places([3, 1], 4) == [-1, 1, -1, 0]
 
 fn number_at(m: Map<Int, Int>, key: Int) -> Int
   desc Zero, gdy klucza nie ma. Każde wywołanie kosztuje, więc w pętli po instrukcjach stoi samo `get`.
@@ -38,7 +38,7 @@ fn without_last(ins: List<Ins>) -> List<Ins>
 
 fn counts(w: Work) -> Uses
 
-fn ways_in(w: Work) -> Map<Int, Int>
+fn ways_in(w: Work) -> List<Int>
   desc Ile skoków prowadzi do bloku o danym numerze.
 
 fn without(w: Work, gone: Map<Int, Bool>) -> Work

@@ -25,7 +25,7 @@ fn reuse(w: Work) -> Work
   for ins in w.code
     b = at(w.labels, len(code))
     var known = []
-    if len(code) > 0 && number_at(ways, b) == 1
+    if len(code) > 0 && at(ways, b) == 1
       before = number_at(from, b)
       if before < len(ends)
         known = at(ends, before)

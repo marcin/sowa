@@ -1,6 +1,6 @@
 fn choose(w: Work) -> Work
   ways = ways_in(w)
-  place = places(w.labels)
+  place = places(w.labels, w.total)
   if not any_fork(w, ways, place)
     return w
   uses = counts(w)
@@ -30,7 +30,7 @@ fn choose(w: Work) -> Work
     regs = regs + [IntClass]
   return glue(without((w with code: code, func: (w.func with regs: regs)), gone))
 
-fn any_fork(w: Work, ways: Map<Int, Int>, place: Map<Int, Int>) -> Bool
+fn any_fork(w: Work, ways: List<Int>, place: List<Int>) -> Bool
   var k = 0
   for b in w.labels
     match last_ins(at(w.code, k))
@@ -51,11 +51,11 @@ type Fork
   dead: List<Int>
 
 // Rozwidlenie na końcu bloku b. Bloki z done są już zmienione.
-fn fork_of(w: Work, done: List<List<Ins>>, ways: Map<Int, Int>, place: Map<Int, Int>, b: Int, i: Branch) -> MaybeFork
+fn fork_of(w: Work, done: List<List<Ins>>, ways: List<Int>, place: List<Int>, b: Int, i: Branch) -> MaybeFork
   if i.yes == b || i.no == b
     return NoFork
-  yes = current(w, done, number_at(place, i.yes))
-  no = current(w, done, number_at(place, i.no))
+  yes = current(w, done, at(place, i.yes))
+  no = current(w, done, at(place, i.no))
   yes_end = side_end(ways, i.yes, yes)
   no_end = side_end(ways, i.no, no)
   if yes_end >= 0 && yes_end == no_end
@@ -67,10 +67,10 @@ fn fork_of(w: Work, done: List<List<Ins>>, ways: Map<Int, Int>, place: Map<Int, 
   return NoFork
 
 // Dokąd prowadzi blok t, albo -1, gdy nie jest prostą gałęzią.
-fn side_end(ways: Map<Int, Int>, t: Int, ins: List<Ins>) -> Int
+fn side_end(ways: List<Int>, t: Int, ins: List<Ins>) -> Int
   match last_ins(ins)
     Jump j =>
-      if number_at(ways, t) == 1
+      if at(ways, t) == 1
         return j.to
       return -1
     _ => return -1
