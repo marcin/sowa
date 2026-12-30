@@ -12,6 +12,9 @@ fn read_template(files: Files, folder: String, kind: Kind) -> Template | FileErr
     helpers = helpers + [wide_at(tab, 8 + 8 * len(helpers))]
   return Template(bin: bin, code: wide_at(tab, 0), helpers: helpers, ones: wide_at(tab, len(tab) - 8))
 
+fn max_ones() -> Int
+  return 4096
+
 fn data_base(template: Template, words: Int) -> Int
   return template.code + up(4 * words, 16)
 

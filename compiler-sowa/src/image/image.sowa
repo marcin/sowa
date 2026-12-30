@@ -26,6 +26,10 @@ fn kind_of(types: List<String>) -> Kind
 fn read_template(files: Files, folder: String, kind: Kind) -> Template | FileError
   desc Czyta z katalogu folder pliki mini.bin i mini.tab albo full.bin i full.tab.
 
+fn max_ones() -> Int
+  desc Na tyle wspólnych wariantów bez pól jest miejsce w szablonie. Program, który ma ich więcej, nie powstanie.
+  example max_ones() == 4096
+
 fn data_base(template: Template, words: Int) -> Int
   desc Adres danych programu, który ma tyle rozkazów.
 
