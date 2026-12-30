@@ -335,9 +335,12 @@ fn ex_lambda_body(c: Ctx, s: Low, body: LambdaBody) -> Low
 // expr.rs:282
 fn mark_lambda(s: Low, param: String, body: LambdaBody) -> Low
   var outer = empty_map() as moves.Names
-  for v in scope_vars(s)
-    if v.name != param
-      outer = put(outer, v.name, true)
+  var i = 0
+  while i < s.scopes.count
+    name = get(s.scopes.names_at, i) as String or ""
+    if name != param
+      outer = put(outer, name, true)
+    i = i + 1
   return s with moved: moves.lambda_moves(body, outer, s.moved)
 
 // expr.rs:290
