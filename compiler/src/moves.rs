@@ -665,7 +665,6 @@ pub fn moved_any(ss: &[Stmt], n: &str, moves: &Moves) -> bool {
 
 // Czy blok wyjmuje ze zmiennej n któreś pole. Bez pól, które od razu idą do wyniku: tam kopia referencji
 // kosztuje tyle co przeniesienie, a parametr można wtedy pożyczyć.
-#[cfg(sowa_native)]
 pub fn split_kept(ss: &[Stmt], n: &str, moves: &Moves) -> bool {
     let mut o = vec![];
     pinned_stmts(ss, &mut o);

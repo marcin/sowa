@@ -254,6 +254,7 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
     Err(format!("etap {stage} działa tylko na macOS na Apple Silicon"))
 }
 
+#[cfg(sowa_native)]
 fn hex(b: &[u8]) -> String {
     b.chunks(32).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>() + "\n").collect()
 }
