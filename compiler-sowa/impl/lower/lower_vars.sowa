@@ -71,7 +71,7 @@ fn scopes_of(vars: List<Var>) -> Scopes
 fn push_var(u: Scopes, v: Var) -> Scopes
   n = u.count
   before = last_named(u.last, v.name)
-  return u with names_at: put(u.names_at, n, v.name), last: put(u.last, v.name, n), hidden: put(u.hidden, n, before), vars: put(u.vars, n, v), count: n + 1
+  return u with names: put(u.names, v.name, true), names_at: put(u.names_at, n, v.name), last: put(u.last, v.name, n), hidden: put(u.hidden, n, before), vars: put(u.vars, n, v), count: n + 1
 
 fn set_var(u: Scopes, i: Int, v: Var) -> Scopes
   return u with vars: put(u.vars, i, v), empty: drop_key(u.empty, v.tok)
@@ -208,6 +208,8 @@ fn pop_var(u: Scopes) -> Scopes
   i = u.count - 1
   name = get(u.names_at, i) as String or ""
   before = get(u.hidden, i) as Int or -1
+  if before < 0
+    return u with names: drop_key(u.names, name), last: put(u.last, name, before), count: i
   return u with last: put(u.last, name, before), count: i
 
 // lower.rs:1334
