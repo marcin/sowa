@@ -1,0 +1,36 @@
+desc Przejścia po drzewie: wypisanie węzłów i zmiana węzłów. Odpowiada each_node z compiler/src/ast.rs.
+
+type Node = TypeNode(name: String, line: Int) | PatternNode(name: String, line: Int) | ExprNode(expr: Expr)
+
+type Pass = Qualify(known: Map<String, Names>) | Rename(place: String, own: Names)
+  | Literals(money: Map<Int, Bool>, int_float: Map<Int, Bool>, int_money: Map<Int, Bool>)
+  desc
+    Co zmienia przejście. Qualify: `orders.total` w kodzie to jedna nazwa. Rename: własne nazwy
+    dostają przedrostek place. Literals: rodzaj liczb, z kluczem Expr.id.
+
+type Names
+  desc
+    Co definiuje katalog albo biblioteka; true to nazwa publiczna. dir to katalog projektu, a przy
+    bibliotece NoName. own to nazwa biblioteki z jej sowa.toml.
+
+  fns: Map<String, Bool>
+  types: Map<String, Bool>
+  variants: Map<String, OwnVariant>
+  own: String
+  dir: MaybeName
+
+type OwnVariant
+  public: Bool
+  owner: String
+
+fn file_nodes(file: SourceFile) -> List<Node>
+  desc Wszystkie wyrażenia, typy i wzorce z pliku, od najgłębszych.
+
+fn steps_nodes(steps: List<Stmt>) -> List<Node>
+
+fn change_file(pass: Pass, file: SourceFile) -> SourceFile
+
+fn change_steps(pass: Pass, steps: List<Stmt>) -> List<Stmt>
+
+fn type_public(own: Names, name: String) -> Bool | NoKey
+  desc Czy typ albo wariant jest publiczny; NoKey, gdy nie ma go w `own`.
