@@ -2,7 +2,7 @@ fn check_signatures(s: State, project: load.Project) -> State
   var out = s
   // Funkcje bibliotek sprawdza library.errors, razem z całym ich projektem.
   for name in keys(s.env.fns)
-    f = get(s.env.fns, name) as names.FnEntry or return out
+    f = names.find_fn(s.env, name) as names.FnEntry or return out
     if not f.file.is_lib
       out = check_sources(out, project, name, f)
   // Funkcje prywatne (tylko w impl) wołane z innego modułu.
@@ -51,7 +51,7 @@ fn check_pair(s: State, project: load.Project, name: String, spec: names.FnSourc
 fn check_private_calls(s: State, project: load.Project, file: SourceFile, steps: List<Stmt>) -> State
   var out = s
   for c in calls_in(steps)
-    match get(out.env.fns, c.name)
+    match names.find_fn(out.env, c.name)
       names.FnEntry f =>
         if f.spec == names.NoFn && f.file.module != file.module
           home = f.file.module + ".sowa"
