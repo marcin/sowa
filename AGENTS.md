@@ -17,6 +17,7 @@ Zasady przy zmianach:
 - Nie wprowadzaj nowej składni w przykładach bez dopisania jej do zalozenia.md albo do otwartych pytań.
 - Decyzje odrzucone wraz z powodem zapisuj w przemyslenia.md.
 - Dokumentacja jest po polsku.
+- Pracuj we własnym worktree w `../sowa-worktree/<nazwa>` (obok głównego repo), a nie w katalogu tymczasowym ani w głównym repo: `git worktree add -b <gałąź> ../sowa-worktree/<nazwa> origin/main`. Cudzych worktree nie zmieniaj i nie usuwaj.
 
 W projektach w Sowie (np. examples/invoices):
 - Pracuj w jednym PR: zmieniaj `src/`, `impl/`, `tests/` i `docs/`, aż testy przejdą. Człowiek zatwierdza PR raz, gdy całość działa.
