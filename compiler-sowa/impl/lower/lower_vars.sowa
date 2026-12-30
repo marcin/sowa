@@ -2,7 +2,7 @@
 fn note(s: Low, key: Int, k: Kind) -> MadeKind
   match get(s.tys, key)
     NoKey => return MadeKind(state: (s with tys: put(s.tys, key, k)), value: k)
-    old =>
+    Kind old =>
       j = join_kinds(s, old, k)
       both = j.value
       g = j.state

@@ -292,8 +292,9 @@ fn quick(c: Ctx, s: Low, t: PlacedType, k: Kind, a: At, ok: Int) -> Low
       return s
   no = next_label(s)
   v = new_val(k, a, 0)
-  m = mark(labels(s, 1))
-  g = quick_shape(c, labels(s, 1), t, v, item, flat, no)
+  var g = labels(s, 1)
+  m = mark(g)
+  g = quick_shape(c, g, t, v, item, flat, no)
   return quick_end(quick_conds(c, g, v, flat, no), m, ok, no)
 
 fn quick_shape(c: Ctx, s: Low, t: PlacedType, v: Val, item: ListItem, flat: names.Flat, no: Int) -> Low
