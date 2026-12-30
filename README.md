@@ -177,7 +177,7 @@ Z samej sygnatury widać, że funkcja łączy się z bankiem, zapisuje do bazy i
 
 ## W przeglądarce (WebAssembly)
 
-`sowa build --target wasm` buduje program, który działa na stronie, bez serwera i bez instalowania czegokolwiek u odwiedzającego. Rust musi mieć bibliotekę dla WebAssembly, co ustawia się raz:
+`sowa build --target wasm` buduje program, który w całości działa na stronie, bez obliczeń na serwerze i bez instalowania czegokolwiek u odwiedzającego. Rust musi mieć bibliotekę dla WebAssembly, co ustawia się raz:
 
 ```sh
 rustup target add wasm32-wasip1
@@ -189,7 +189,7 @@ Rust z Homebrew jej nie ma. Wtedy zainstaluj Rusta z [rustup.rs](https://rustup.
 sowa build --target wasm examples/hello
 ```
 
-W `examples/hello/.sowa/` powstają dwa pliki: program `app.wasm` i `sowa.js`, który go uruchamia. Strona obok nich, np. `examples/hello/index.html`:
+W `examples/hello/.sowa/` powstają dwa pliki: program `app.wasm` i `sowa.js`, który go uruchamia. Skopiuj je do katalogu ze stroną, np. `strona/impl/public/`, i dodaj tam `index.html`:
 
 ```html
 <!doctype html>
@@ -199,9 +199,9 @@ W `examples/hello/.sowa/` powstają dwa pliki: program `app.wasm` i `sowa.js`, k
 <pre id="result"></pre>
 
 <script type="module">
-  import { load, run } from "./.sowa/sowa.js";
+  import { load, run } from "./sowa.js";
 
-  const app = await load("./.sowa/app.wasm");
+  const app = await load("./app.wasm");
   document.getElementById("go").onclick = async () => {
     const input = document.getElementById("name").value + "\n";
     const { output, errors } = await run(app, { input });
@@ -210,13 +210,36 @@ W `examples/hello/.sowa/` powstają dwa pliki: program `app.wasm` i `sowa.js`, k
 </script>
 ```
 
-Przeglądarka nie wczyta programu z pliku otwartego z dysku (`file://`), więc potrzebny jest dowolny serwer plików:
+Przeglądarka nie wczyta programu z pliku otwartego z dysku (`file://`), więc potrzebny jest serwer plików. Może to być dowolny, także w Sowie:
 
-```sh
-python3 -m http.server -d examples/hello     # http://localhost:8000
+```toml
+# strona/sowa.toml
+[project]
+name = "strona"
+
+[resources]
+web = { type = "Server", listen = "127.0.0.1:8000", static = "impl/public" }
 ```
 
-`input` to wejście terminala, a `output` to, co program wypisał. Program widzi tylko to, co dostał od `run`: nie ma dostępu do strony, ciasteczek ani sieci. Większy przykład to [podgląd Markdowna na żywo](examples/bmd/web/index.html), a te same dwa pliki działają też w Node i w Bunie.
+```
+// strona/src/main.sowa
+type Request
+  path: String
+
+type Response = NotFound(body: String)
+
+fn main(web: Server)
+```
+
+```
+// strona/impl/main.sw
+fn main(web: Server)
+  web.serve(req => NotFound(body: "Nie ma strony " + req.path))
+```
+
+Po `sowa run strona` strona jest pod adresem http://localhost:8000.
+
+`input` to wejście terminala, a `output` to, co program wypisał. Program widzi tylko to, co dostał od `run`: nie ma dostępu do strony, ciasteczek ani sieci. Gotowy przykład z serwerem to [podgląd Markdowna na żywo](examples/bmd_web/), a te same dwa pliki działają też w Node i w Bunie.
 
 - **Działają `Terminal`, `Clock`, `Random` i `Files` z plikami wbudowanymi** (`static = "impl/…"`). `Db`, `Server`, `Http`, `Mailer`, `ExecutableFiles` i `Files` z katalogiem na dysku to błąd przy budowaniu.
 - **Szybkość:** konwersja 10 MB Markdowna trwa ok. 2 razy dłużej niż w zwykłym programie na jednym wątku. `app.wasm` ma 0,2–0,7 MB, a po spakowaniu gzipem ok. jednej trzeciej tego.
@@ -232,7 +255,7 @@ python3 -m http.server -d examples/hello     # http://localhost:8000
 - [examples/weather-from-files/](examples/weather-from-files/): mały program z wiersza poleceń: argumenty, plik czytany wiersz po wierszu, słownik i `Float`.
 - [examples/fakturownia_web/](examples/fakturownia_web/): aplikacja webowa napisana tak, jakby pisał ją agent: wystawienie, zapis w bazie, wysyłka do KSeF. W [PR.md](examples/fakturownia_web/PR.md) jest wynik `sowa review`, z którego człowiek ją zatwierdza.
 - [examples/ttfx_decrypt/](examples/ttfx_decrypt/): efekt `decrypt` z [ttfx](https://github.com/omacom/ttfx) przepisany na Sowę. Wyjście jest identyczne z ttfx bajt w bajt, a przykład służy do pomiaru szybkości (niżej). [examples/ttfx_decrypt_fast/](examples/ttfx_decrypt_fast/) to ten sam efekt z inną pętlą animacji: w każdej klatce przelicza tylko zmienione wiersze. W Ruście jest ok. 1,3–1,6 raza szybszy od ttfx.
-- [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do [porównania z Bloodem](#sowa-i-blood), a [web/index.html](examples/bmd/web/index.html) uruchamia go [w przeglądarce](#w-przeglądarce-webassembly).
+- [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do [porównania z Bloodem](#sowa-i-blood), a [examples/bmd_web/](examples/bmd_web/) uruchamia go [w przeglądarce](#w-przeglądarce-webassembly) i podaje stronę serwerem w Sowie.
 - [examples/bcsv/](examples/bcsv/): program do plików CSV: liczenie, wybór kolumn, filtr i statystyki. Kopia pięciu poleceń `bcsv` z Blooda, z tym samym wynikiem i tymi samymi komunikatami błędów. Na dużych plikach raz wygrywa z oryginałem, a raz przegrywa, a [porownanie.md](examples/bcsv/docs/porownanie.md) mówi, ile i dlaczego.
 - [examples/todobackend/](examples/todobackend/): serwer zadań z bazą SQLite: REST API, strona i HTMX, kopia programu `todobackend` z Blooda. Pokazuje JSON w obie strony, pliki strony i [porównanie szybkości serwera](#sowa-i-blood).
 - [docs/specyfikacja.md](docs/specyfikacja.md): specyfikacja i kod osobno, izolacja, uprawnienia, co blokuje które zagrożenie.

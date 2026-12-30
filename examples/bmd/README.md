@@ -19,14 +19,7 @@ compiler/target/release/sowa run examples/bmd < README.md
 
 ### W przeglądarce
 
-[web/index.html](web/index.html) to podgląd Markdowna na żywo. Ten sam program działa w karcie przeglądarki, skompilowany do WebAssembly. Potrzebny jest Rust z rustup i raz polecenie `rustup target add wasm32-wasip1`.
-
-```sh
-compiler/target/release/sowa build --target wasm examples/bmd
-python3 -m http.server -d examples/bmd
-```
-
-Strona jest pod adresem http://localhost:8000/web/.
+[examples/bmd_web/](../bmd_web/) to podgląd Markdowna na żywo: ten sam program skompilowany do WebAssembly działa w karcie przeglądarki, a stronę podaje serwer w Sowie.
 
 ## Struktura
 
@@ -46,7 +39,6 @@ bmd/
     html.sowa          to_html: cały dokument → HTML
     main.sowa          main(terminal: Terminal)
   impl/                ciała funkcji z src/
-  web/index.html       podgląd w przeglądarce (WebAssembly)
   docs/
     zalozenia.md       co program robi i dlaczego tak
     porownanie.md      zgodność z oryginałem i pomiary
