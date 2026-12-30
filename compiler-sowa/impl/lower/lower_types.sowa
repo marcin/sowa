@@ -231,7 +231,7 @@ fn return_value(c: Ctx, s: Low, v: Val) -> Low
   o = own(c, m.state, x)
   from = o.value
   g = put_at(o.state, from, r.kind, r.at)
-  return jmp(drop_down_to(g, r.keep, empty_toks(g)), r.exit)
+  return jmp(drop_down_to(g, r.keep, g.scopes.empty), r.exit)
 
 // Inny rodzaj niż w typie wyniku: pełne sprawdzenie w runtime.
 fn returned(c: Ctx, s: Low, v: Val, r: RetTo) -> MadeVal

@@ -53,14 +53,22 @@ type Var
   lo: Int
   hi: Int
 
+type Toks = Map<Int, Bool>
+  desc Zbiór numerów z `hold`.
+
 type Scopes
   desc
     Widoczne zmienne pod numerami 0..count−1; wyższe numery to śmieci. starts: numer pierwszej zmiennej
-    każdego zakresu.
+    każdego zakresu. last: numer ostatniej zmiennej o tej nazwie albo −1. hidden: numer tej, którą
+    zmienna o tym numerze zasłania, albo −1. empty: tok zmiennych, z których zabrano wartość.
+    names: nazwy widocznych zmiennych.
 
+  names: moves.Names
   names_at: Map<Int, String>
+  last: Map<String, Int>
+  hidden: Map<Int, Int>
   vars: Map<Int, Var>
-  empty: Map<Int, Bool>
+  empty: Toks
   count: Int
   starts: List<Int>
 
@@ -163,6 +171,7 @@ type GenMark
 type Data
   desc
     Dane programu: opisy typów, stałe i teksty. fns: miejsca, w które trzeba wpisać położenie funkcji.
+    b nie ma pierwszych czterech bajtów: to położenie nagłówka, znane dopiero na końcu.
 
   b: Bytes
   texts: Map<String, Int>
@@ -270,9 +279,9 @@ type Ways
     funkcja, all: które zmienne opróżniła każda droga, która doszła do końca (none: żadna nie doszła),
     end: etykieta wspólnego końca.
 
-  from: List<Bool>
+  from: Toks
   held: Int
-  all: List<Bool>
+  all: Toks
   none: Bool
   end: Int
 
@@ -288,7 +297,7 @@ type Merge
 type Aside
   desc Co przywrócić po drodze, która kończy się wyjściem z funkcji albo błędem.
 
-  empties: List<Bool>
+  empties: Toks
   kept: List<Kept>
 
 type Loop

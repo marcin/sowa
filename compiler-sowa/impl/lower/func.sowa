@@ -336,13 +336,13 @@ fn drop_tok(s: Low, tok: Int) -> Low
   return bug(s, "wartość bez właściciela")
 
 // func.rs:218
-fn drop_down_to(s: Low, n: Int, skip: List<Int>) -> Low
+fn drop_down_to(s: Low, n: Int, skip: Toks) -> Low
   kept = s.gen.kept
   var g = s
   var i = len(kept) - 1
   while i >= n
     k = at(kept, i)
-    if not contains(skip, k.tok)
+    if not has_key(skip, k.tok)
       g = drop_what(g, k.what, k.rep)
     i = i - 1
   return g

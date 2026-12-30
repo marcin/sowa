@@ -334,13 +334,7 @@ fn ex_lambda_body(c: Ctx, s: Low, body: LambdaBody) -> Low
 
 // expr.rs:282
 fn mark_lambda(s: Low, param: String, body: LambdaBody) -> Low
-  var outer = empty_map() as moves.Names
-  var i = 0
-  while i < s.scopes.count
-    name = get(s.scopes.names_at, i) as String or ""
-    if name != param
-      outer = put(outer, name, true)
-    i = i + 1
+  outer = drop_key(s.scopes.names, param)
   return s with moved: moves.lambda_moves(body, outer, s.moved)
 
 // expr.rs:290
@@ -1202,12 +1196,7 @@ fn cond_both(c: Ctx, s: Low, all: Bool, l: Expr, r: Expr, yes: Int, no: Int) -> 
   g = start(g, mid)
   before = empties(g)
   g = cond(c, g, r, yes, no)
-  after = empties(g)
-  var both = []
-  var i = 0
-  for x in before
-    both = both + [x && at(after, i)]
-    i = i + 1
+  both = both_empty(before, empties(g))
   return set_empties(g, both)
 
 fn cond_is(c: Ctx, s: Low, x: Expr, t: PlacedType, yes: Int, no: Int) -> Low

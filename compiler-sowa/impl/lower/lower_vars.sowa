@@ -13,12 +13,12 @@ fn note(s: Low, key: Int, k: Kind) -> MadeKind
 
 // lower.rs:1224
 fn find(s: Low, name: String) -> Int
-  var i = s.scopes.count - 1
-  while i >= 0
-    if get(s.scopes.names_at, i) == name
-      return i
-    i = i - 1
-  return -1
+  return last_named(s.scopes.last, name)
+
+fn last_named(last: Map<String, Int>, name: String) -> Int
+  match get(last, name)
+    Int i => return i
+    NoKey => return -1
 
 // lower.rs:1233
 fn declare(c: Ctx, s: Low, name: String, key: Int, v: Val) -> Low
@@ -70,10 +70,11 @@ fn scopes_of(vars: List<Var>) -> Scopes
 
 fn push_var(u: Scopes, v: Var) -> Scopes
   n = u.count
-  return u with names_at: put(u.names_at, n, v.name), vars: put(u.vars, n, v), empty: put(u.empty, n, false), count: n + 1
+  before = last_named(u.last, v.name)
+  return u with names: put(u.names, v.name, true), names_at: put(u.names_at, n, v.name), last: put(u.last, v.name, n), hidden: put(u.hidden, n, before), vars: put(u.vars, n, v), count: n + 1
 
-fn set_var(u: Scopes, i: Int, v: Var, is_empty: Bool) -> Scopes
-  return u with vars: put(u.vars, i, v), empty: put(u.empty, i, is_empty)
+fn set_var(u: Scopes, i: Int, v: Var) -> Scopes
+  return u with vars: put(u.vars, i, v), empty: drop_key(u.empty, v.tok)
 
 fn var_at(s: Low, i: Int) -> Var
   match get(s.scopes.vars, i)
@@ -81,7 +82,7 @@ fn var_at(s: Low, i: Int) -> Var
     v => return v
 
 fn is_empty(s: Low, i: Int) -> Bool
-  return get(s.scopes.empty, i) as Bool or false
+  return has_key(s.scopes.empty, var_at(s, i).tok)
 
 // lower.rs:1258 (put)
 fn put_at(s: Low, from: At, k: Kind, to: At) -> Low
@@ -117,7 +118,7 @@ fn assign(c: Ctx, s: Low, i: Int, v: Val) -> Low
     id = r.value
     g = drop_what(r.state, held_at(x.at), id)
   g = put_at(g, from, k, x.at)
-  return g with scopes: set_var(g.scopes, i, (x with ranged: false), false)
+  return g with scopes: set_var(g.scopes, i, (x with ranged: false))
 
 // lower.rs:1289
 fn read_var(s: Low, i: Int) -> Val
@@ -147,15 +148,18 @@ fn take_var(c: Ctx, s: Low, i: Int) -> MadeVal
       to = AtOperand(value: InReg(reg: d))
     _ => _ = v
   g = zero(g, v.at, v.kind)
-  return owned(c, (g with scopes: set_empty(g.scopes, i, true)), v.kind, to)
+  return owned(c, (g with scopes: set_empty(g.scopes, v.tok)), v.kind, to)
 
 fn held_reg(a: At) -> Int
   match held_at(a)
     HeldReg h => return h.reg
     HeldMemory => return -1
 
-fn set_empty(u: Scopes, i: Int, value: Bool) -> Scopes
-  return u with empty: put(u.empty, i, value)
+fn set_empty(u: Scopes, tok: Int) -> Scopes
+  return u with empty: put(u.empty, tok, true)
+
+fn set_full(u: Scopes, tok: Int) -> Scopes
+  return u with empty: drop_key(u.empty, tok)
 
 // lower.rs:1321
 fn open_scope(s: Low) -> Low
@@ -175,6 +179,7 @@ fn close_scope(s: Low) -> Low
     if v.tok != 0
       if is_empty(g, i)
         g = let_go(g, v.tok)
+        g = g with scopes: set_full(g.scopes, v.tok)
       else
         g = drop_tok(g, v.tok)
     match v.at
@@ -194,32 +199,40 @@ fn pop_scope(u: Scopes, from: Int) -> Scopes
   while i < n
     starts = starts + [at(u.starts, i)]
     i = i + 1
-  return u with starts: starts, count: from
-
-// lower.rs:1334
-fn empties(s: Low) -> List<Bool>
-  var out = []
-  var i = 0
-  while i < s.scopes.count
-    out = out + [is_empty(s, i)]
-    i = i + 1
+  var out = u with starts: starts
+  while out.count > from
+    out = pop_var(out)
   return out
 
-// lower.rs:1337
-fn set_empties(s: Low, e: List<Bool>) -> Low
-  return s with scopes: all_empty(s.scopes, e)
+fn pop_var(u: Scopes) -> Scopes
+  i = u.count - 1
+  name = get(u.names_at, i) as String or ""
+  before = get(u.hidden, i) as Int or -1
+  if before < 0
+    return u with names: drop_key(u.names, name), last: put(u.last, name, before), count: i
+  return u with last: put(u.last, name, before), count: i
 
-fn all_empty(u: Scopes, e: List<Bool>) -> Scopes
-  var m = u.empty
-  var i = 0
-  for x in e
-    m = put(m, i, x)
-    i = i + 1
-  return u with empty: m
+// lower.rs:1334
+fn empties(s: Low) -> Toks
+  return s.scopes.empty
+
+// lower.rs:1337
+fn set_empties(s: Low, e: Toks) -> Low
+  return s with scopes: with_empties(s.scopes, e)
+
+fn with_empties(u: Scopes, e: Toks) -> Scopes
+  return u with empty: e
+
+fn both_empty(a: Toks, b: Toks) -> Toks
+  var out = a
+  for t in keys(a)
+    if not has_key(b, t)
+      out = drop_key(out, t)
+  return out
 
 // lower.rs:1345 (ways)
 fn ways_of(s: Low, end: Int) -> Ways
-  return Ways(from: empties(s), held: held_count(s), all: [], none: true, end: end)
+  return Ways(from: empties(s), held: held_count(s), all: empty_map(), none: true, end: end)
 
 fn way_begin(s: Low, w: Ways) -> Low
   return set_empties(s, w.from)
@@ -230,10 +243,7 @@ fn way_done(s: Low, w: Ways) -> Ways
   now = empties(s)
   if w.none
     return w with all: now, none: false
-  var all = []
-  for a in w.all
-    all = all + [a && at(now, len(all))]
-  return w with all: all
+  return w with all: both_empty(w.all, now)
 
 fn way_end(s: Low, w: Ways) -> Low
   if held_count(s) != w.held
@@ -252,15 +262,6 @@ fn aside_of(s: Low) -> Aside
 fn aside_end(s: Low, a: Aside) -> Low
   return set_empties(restore(s, a.kept), a.empties)
 
-fn empty_toks(s: Low) -> List<Int>
-  var out = []
-  var i = 0
-  while i < s.scopes.count
-    if is_empty(s, i)
-      out = out + [var_at(s, i).tok]
-    i = i + 1
-  return out
-
 // lower.rs:1372
 fn before_loop(s: Low, body: List<Stmt>) -> Low
   set = moves.assigned(body)
@@ -269,6 +270,6 @@ fn before_loop(s: Low, body: List<Stmt>) -> Low
   while i < g.scopes.count
     v = var_at(g, i)
     if has_key(set, v.name)
-      g = g with scopes: set_var(g.scopes, i, (v with ranged: false), false)
+      g = g with scopes: set_var(g.scopes, i, (v with ranged: false))
     i = i + 1
   return g

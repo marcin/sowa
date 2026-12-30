@@ -138,7 +138,7 @@ fn append_to(c: Ctx, s: Low, name: String, e: Expr) -> MadeBool
       rest = rest + [at(vs, n)]
       n = n + 1
     g = grow(c, g, a, rest)
-    return MadeBool(state: (g with scopes: append_to_full(g.scopes, i)), value: true)
+    return MadeBool(state: (g with scopes: set_full(g.scopes, var_at(g, i).tok)), value: true)
   w = glue(c, g, vs, true)
   v = w.value
   return MadeBool(state: assign(c, w.state, i, v), value: true)
@@ -151,9 +151,6 @@ fn append_to_old(e: Expr) -> Expr
         return append_to_old(x.left)
       return e
     _ => return e
-
-fn append_to_full(u: Scopes, i: Int) -> Scopes
-  return u with empty: put(u.empty, i, false)
 
 // Pętla, która dopisuje kolejne teksty z listy: jedno wywołanie. Fałsz: nic się nie stało.
 // flow.rs:128 (copy_loop)
@@ -186,11 +183,8 @@ fn copy_steps_call(c: Ctx, s: Low, limit: Expr, out: Int, i: Int, xs: Int) -> Ma
   g = try_call(c, reg(g, o), "s_all", [address, InReg(reg: l), opnd(read_var(g, i)), opnd(end)])
   n = last_reg(g)
   g = done(g, end)
-  g = g with scopes: copy_steps_full(g.scopes, out)
+  g = g with scopes: set_full(g.scopes, var_at(g, out).tok)
   return MadeBool(state: assign(c, g, i, int_val(n)), value: true)
-
-fn copy_steps_full(u: Scopes, i: Int) -> Scopes
-  return u with empty: put(u.empty, i, false)
 
 // flow.rs:151
 fn root(e: Expr) -> String
