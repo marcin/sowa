@@ -90,6 +90,48 @@ mod bootstrap {
             assert_eq!(got.2, want.2, "{e}: komunikaty");
             assert!(got.0 == want.0, "{e}: inny plik programu");
         }
+        for (name, files) in BROKEN {
+            for (path, content) in *files {
+                let file = dir.join(name).join(path);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, content).unwrap();
+            }
+            let want = run(Path::new(RUST), &["check", name], &dir);
+            let got = run(&sowa, &["check", name], &dir);
+            assert!(!want.status.success(), "{name}: ten projekt ma mieć błąd\n{}", text(&want));
+            assert_eq!(got.status.code(), want.status.code(), "{name}: kod wyjścia\n{}", text(&got));
+            assert_eq!(text(&got), text(&want), "{name}: komunikaty");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
+
+    const TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
+    const LIBRARY: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { path = \"lib\" }\n";
+    const SPEC: &str = "fn main(terminal: Terminal)\n";
+    const CODE: &str = "fn main(terminal: Terminal)\n  terminal.write(\"\")\n";
+
+    // Projekty z błędem: nazwa i pliki.
+    const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        ("sowa-w-impl", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.sowa", CODE)]),
+        ("sw-w-src-i-tests", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("src/a/b.sw", ""), ("tests/c.sw", ""), ("impl/main.sw", CODE)]),
+        (
+            "sowa-w-bibliotece",
+            &[
+                ("sowa.toml", LIBRARY),
+                ("src/main.sowa", SPEC),
+                ("impl/main.sw", CODE),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/lib.sowa", "fn one() -> Int\n"),
+                ("lib/impl/lib.sowa", "fn one() -> Int\n  return 1\n"),
+            ],
+        ),
+        (
+            "klucz-w-json",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                ("impl/main.sw", "fn main(terminal: Terminal)\n  m = \"{}\" as Map<Int, String> or return\n  terminal.write(to_string(len(m)))\n"),
+            ],
+        ),
+    ];
 }
