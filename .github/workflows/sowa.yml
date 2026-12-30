@@ -93,16 +93,14 @@ jobs:
             echo "Zmiany w specyfikacji: \`$BASE\` (${base:0:7}) → głowa PR ($(git rev-parse --short HEAD))."
             for t in examples/*/sowa.toml; do
               d=$(dirname "$t")
-              report=$(sowa review --base "$base" "$d" 2>&1 | sed -E '/^(Specyfikacja|Kod) \(.*\): bez zmian\.?$/d; /^Nie ma docs\.lock: /d' | cat -s)
-              # Same opisy do przejrzenia, które czekały już przed tym PR, to nie zmiana.
-              if ! sed '/^Opisy do przejrzenia /,$d' <<< "$report" | grep -q '[^[:space:]]'; then
-                continue
-              fi
+              # Bez zmian wyjście jest puste. Gdy review się nie uda, raportem jest jego błąd.
+              report=$(sowa review --base "$base" "$d" 2> errors.txt) || report=$(cat errors.txt)
+              [ -n "$report" ] || continue
               echo
               echo "### $d"
               echo
               echo '```'
-              sed '/./,$!d' <<< "$report"
+              echo "$report"
               echo '```'
             done
           } > review.md
