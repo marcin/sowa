@@ -1,0 +1,26 @@
+[1,2]
+[]
+nie lista
+nie lista
+nie lista
+nie lista
+nie lista
+nie lista
+nie lista
+nie lista
+nie lista
+[{"id":1,"title":"a"}]
+nie Few
+nie Few
+nie Few
+{"title":["puste"],"x":[]}
+{}
+nie Labels
+nie Labels
+nie Labels
+nie Labels
+2
+3
+-1
+lista 1
+za głęboko

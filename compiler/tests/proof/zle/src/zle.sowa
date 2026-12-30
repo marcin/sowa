@@ -197,3 +197,11 @@ fn only(xs: List<Money(α > 0)> | List<Int>) -> Money
 fn only_one(x: Int(α < 0)) -> Money
   desc Lista [x] ma tylko liczby całkowite.
   proof only_one(x) == x
+
+fn read_list(text: String) -> Int
+  desc Tekst z JSON-em, np. "[1]", też jest listą.
+  proof read_list(text) == 0
+
+fn read_map(text: String) -> Int
+  desc Tak samo słownik, np. "{\"a\":1}".
+  proof read_map(text) == 0
