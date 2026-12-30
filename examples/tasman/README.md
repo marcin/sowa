@@ -26,11 +26,13 @@ compiler/target/release/sowa run examples/tasman
 
 Otworzy się okno z grą. `sowa build examples/tasman` tworzy zwykły program `examples/tasman/.sowa/app_rs`, z grafiką w środku. Uruchamia się go w katalogu, w którym jest podkatalog `plansze`.
 
-Ta sama gra w przeglądarce ([szczegóły](../../README.md#gra-w-oknie-i-na-stronie)):
+Ta sama gra w przeglądarce ([szczegóły](../../README.md#gra-w-oknie-i-na-stronie)). `strona` to [mały serwer w Sowie](../../README.md#serwer-strony-w-sowie), trzy krótkie pliki:
 
 ```sh
 compiler/target/release/sowa build --target wasm examples/tasman
-python3 -m http.server 7777 --bind 127.0.0.1 --directory examples/tasman/.sowa
+mkdir -p strona/impl/public
+cp examples/tasman/.sowa/{index.html,sowa.js,app.wasm} strona/impl/public/
+compiler/target/release/sowa run strona
 ```
 
 Adres: http://localhost:7777. Plansza z edytora zostaje w pamięci przeglądarki.

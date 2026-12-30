@@ -25,11 +25,13 @@ Strzałki przesuwają i obracają klocek, spacja go upuszcza, Enter zaczyna now�
 
 `sowa build examples/tetris` tworzy zwykły program `examples/tetris/.sowa/app_rs`, a z `--native` program `examples/tetris/.sowa/app`, bez rustc i w ok. 7 ms. Ile trwa jedna klatka, opisuje [docs/kompilacja.md](../../docs/kompilacja.md#okno-gra-tetris).
 
-Ta sama gra w przeglądarce ([szczegóły](../../README.md#gra-w-oknie-i-na-stronie)):
+Ta sama gra w przeglądarce ([szczegóły](../../README.md#gra-w-oknie-i-na-stronie)). `strona` to [mały serwer w Sowie](../../README.md#serwer-strony-w-sowie), trzy krótkie pliki:
 
 ```sh
 compiler/target/release/sowa build --target wasm examples/tetris
-python3 -m http.server 7777 --bind 127.0.0.1 --directory examples/tetris/.sowa
+mkdir -p strona/impl/public
+cp examples/tetris/.sowa/{index.html,sowa.js,app.wasm} strona/impl/public/
+compiler/target/release/sowa run strona
 ```
 
 Adres: http://localhost:7777.
