@@ -1,0 +1,21 @@
+desc Obraz gry: widok z oczu gracza, a pod nim pasek stanu.
+
+fn screen_width() -> Int
+  desc Szerokość obrazu w punktach.
+  example screen_width() == 320
+
+fn screen_height() -> Int
+  desc Wysokość obrazu w punktach: widok i 32 wiersze paska.
+  example screen_height() == 200
+
+fn black_rows(count: Int) -> List<Int>
+  desc Czarny obraz o tylu wierszach.
+  example len(black_rows(2)) == 640
+
+fn draw_game(pixels: List<Int>, lens: Lens, art: Art, game: Game) -> List<Int>
+  desc Rysuje grę na poprzednim obrazie. Po końcu gry widok ciemnieje i pokazuje się wynik.
+
+fn time_text(ticks: Int) -> String
+  desc Czas gry w minutach i sekundach.
+  example time_text(0) == "0:00"
+  example time_text(3900) == "1:05"

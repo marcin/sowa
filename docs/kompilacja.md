@@ -141,6 +141,44 @@ Budowanie od zera też trwa dłużej, bo podzielona pętla to więcej kodu: bmd 
 
 Pomiary są z 30 grudnia 2026. Działanie jest opisane w [compiler/README.md](../compiler/README.md#pętle-równoległe).
 
+## Pętle po listach
+
+Program z `sowa build` i `run --release` przyspiesza trzy rzeczy, które powtarzają się w długich pętlach, np. przy rysowaniu obrazu. Kodu nie trzeba do tego zmieniać, a wynik i komunikaty błędów są te same.
+
+- **Lista czytana albo podmieniana w pętli.** Gdy pętla `while` używa listy tylko przez `at`, `len` i `xs = replace_at(xs, i, x)`, program sprawdza raz przed pętlą, że lista jest jego, i potem sięga prosto do elementów.
+- **Pole rekordu w zmiennej.** `colors = scene.art.colors` nie kopiuje listy ani nie liczy jej właścicieli, gdy nikt jej w tym czasie nie zmienia.
+- **Działania na `Float`.** W działaniu złożonym z `+`, `-` i `*` program sprawdza raz, na końcu, czy wynik mieści się w zakresie.
+
+`sowa run`, `sowa test` i `--native` tego nie robią. Ile to daje w całym programie, widać w [grze niżej](#okno-doom).
+
+Jednej rzeczy trzeba pilnować samemu. Lista zmienia się w miejscu tylko wtedy, gdy nikt inny jej nie trzyma. `var xs = r.xs`, a na końcu `r with xs: xs` kopiuje całą listę przy pierwszej zmianie, bo stary rekord nadal ją ma. `r with xs: changed(r.xs)` nie kopiuje. W grze niżej taka zmiana w jednej funkcji skróciła start z 51 do 25 ms.
+
+## Okno: gra Tetris
+
+[examples/tetris](../examples/tetris/) to 376 wierszy kodu w `impl/`, a obraz ma 228×264 punkty. Pomiary z 30 grudnia 2026, Apple M3 Ultra.
+
+| Co | Czas |
+|---|---|
+| `sowa check` | 3,9 ms |
+| `sowa build --native` | 6,7 ms |
+| `sowa build` (przez rustc) | 0,52 s |
+
+Kompilacja zaczyna się bez katalogu `.sowa`; dwa pierwsze wiersze to mediana z 20 uruchomień, a trzeci z 3.
+
+Jedna klatka, czyli ruch gry i złożenie całego obrazu od nowa, zajmuje procesorowi 0,13 ms w programie z `sowa build` i 0,17 ms z `--native` (6000 klatek bez okna, mediana z 5 uruchomień). Przy 60 klatkach na sekundę na klatkę jest 16,7 ms. W prawdziwym oknie klatka kosztuje ok. 2,5 ms pracy procesora, bo większość to macOS: przeliczenie kolorów na kolory monitora i wysłanie obrazu na ekran.
+
+## Okno: Doom
+
+[examples/doom](../examples/doom/) to ok. 1800 wierszy kodu w `impl/`. Klatka to widok 320×168 punktów z teksturami, policzony od nowa. Pomiary z 30 grudnia 2026, Apple M3 Ultra.
+
+| | `sowa build` | `sowa build --native` |
+|---|---|---|
+| gotowy program po zmianie jednej funkcji | 0,49 s | 0,04 s |
+| gotowy program od zera | 1,19 s | 0,03 s |
+| jedna klatka | 0,144 ms | 0,220 ms |
+
+Ten sam obraz program w Bloodzie rysuje w 0,115 ms. Całe porównanie jest w [porownanie.md](../examples/doom/docs/porownanie.md).
+
 ## Starsze pomiary
 
 Tabela podaje czas od wpisania polecenia do wyniku, po zmianie w kodzie. Pomiar objął całe polecenie `sowa` (kompilator zbudowany z `--release`), z medianą z 3 uruchomień.

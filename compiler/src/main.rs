@@ -22,16 +22,19 @@ mod dump;
 mod env;
 mod lexer;
 mod fuse;
+mod graph;
 mod library;
 mod moves;
 mod mutate;
 #[cfg(sowa_native)]
 mod native;
+mod only;
 mod parser;
 mod project;
 mod prove;
 #[cfg(test)]
 mod prove_random;
+mod results;
 mod review;
 mod rtlib;
 mod runtime;
@@ -41,6 +44,7 @@ mod rust;
 mod sign;
 mod solver;
 mod toml;
+mod uses;
 mod vm;
 mod watch;
 

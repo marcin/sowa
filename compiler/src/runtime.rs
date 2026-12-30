@@ -4955,7 +4955,7 @@ pub fn b_at(xs: V, i: V) -> R {
         return Ok(V::Int(byte_at(b, *i)?));
     }
     let (V::List(xs), V::Int(i)) = (&xs, &i) else { return terr(format!("at działa na liście i indeksie, a dostał {} i {}", show(&xs), show(&i))) };
-    match xs.get(*i as usize) {
+    match xs.get(index(*i)) {
         Some(x) if *i >= 0 => Ok(x.clone()),
         _ => terr(format!("at: indeks {} poza listą o długości {}", i, xs.len())),
     }
@@ -5167,9 +5167,15 @@ pub fn b_to_money(x: V, places: V) -> R {
         _ => terr(format!("to_money działa na Int i Float, a dostał {}", show(&x))),
     }
 }
+#[inline]
 pub fn ffloor(x: f64) -> Result<i64, Ctl> {
     let y = x.floor();
-    if y.abs() <= MAX_SAFE as f64 { Ok(y as i64) } else { terr(format!("liczba poza zakresem Int: {}", float_text(y))) }
+    if y.abs() <= MAX_SAFE as f64 { Ok(y as i64) } else { Err(floor_err(y)) }
+}
+#[cold]
+#[inline(never)]
+fn floor_err(y: f64) -> Ctl {
+    Ctl::Type(format!("liczba poza zakresem Int: {}", float_text(y)))
 }
 pub fn b_floor(x: V) -> R {
     match &x {
@@ -5571,8 +5577,8 @@ fn hex(b: &[u8]) -> String {
     o
 }
 #[inline]
-pub fn byte_at(b: &Rc<Vec<u8>>, i: i64) -> Result<i64, Ctl> {
-    match b.get(i as usize) {
+pub fn byte_at(b: &[u8], i: i64) -> Result<i64, Ctl> {
+    match b.get(index(i)) {
         Some(x) => Ok(*x as i64),
         None => Err(byte_err(i, b.len())),
     }
@@ -5712,6 +5718,7 @@ pub enum Cap {
     Terminal(Term),
     Files(Box<dyn FilesApi>),
     ExecutableFiles(Box<dyn FilesApi>),
+    Window(Box<dyn WindowApi>),
 }
 impl Cap {
     fn name(&self) -> &'static str {
@@ -5725,6 +5732,7 @@ impl Cap {
             Cap::Terminal(_) => "Terminal",
             Cap::Files(_) => "Files",
             Cap::ExecutableFiles(_) => "ExecutableFiles",
+            Cap::Window(_) => "Window",
         }
     }
 }
@@ -7186,6 +7194,510 @@ mod files {
     }
 }
 
+// ---------- Window ----------
+
+// Runtime zna okno tylko przez dyn, a `mk_window` wpisuje do Spec dopiero codegen, więc program bez zasobu
+// Window nie ma tego kodu.
+pub trait WindowApi {
+    fn is_open(&self) -> bool;
+    // Kolory 0xRRGGBB, wiersz po wierszu od góry.
+    fn show(&self, pixels: Vec<u32>, width: usize) -> Result<(), Ctl>;
+    fn set_title(&self, title: &str) -> Result<(), Ctl>;
+    fn pressed(&self) -> Vec<String>;
+    fn held(&self) -> Vec<String>;
+}
+fn window_call(w: &dyn WindowApi, name: &str, a: V, b: V) -> R {
+    let keys = |ks: Vec<String>| Ok(list(ks.iter().map(|k| s(k)).collect()));
+    match name {
+        "is_open" => Ok(V::Bool(w.is_open())),
+        "pressed" => keys(w.pressed()),
+        "held" => keys(w.held()),
+        "set_title" => {
+            w.set_title(&st(&a, "window.set_title")?)?;
+            Ok(V::Unit)
+        }
+        _ => {
+            let V::Int(width) = b else { return terr("window.show: szerokość obrazu musi być Int") };
+            w.show(picture(&a, width)?, width as usize)?;
+            Ok(V::Unit)
+        }
+    }
+}
+fn picture(pixels: &V, width: i64) -> Result<Vec<u32>, Ctl> {
+    let V::List(xs) = pixels else { return terr("window.show: obraz musi być listą kolorów Int") };
+    if width < 1 || xs.is_empty() || xs.len() as i64 % width != 0 {
+        return terr(format!("window.show: {} kolorów nie da się ułożyć w pełne wiersze o szerokości {}", xs.len(), width));
+    }
+    let mut out = Vec::with_capacity(xs.len());
+    for (i, x) in xs.iter().enumerate() {
+        match x {
+            V::Int(c @ 0..=0xff_ffff) => out.push(*c as u32),
+            _ => return terr(format!("window.show: kolor {} to {}, a ma być liczbą od 0 do 16777215", i, show(x))),
+        }
+    }
+    Ok(out)
+}
+
+pub fn mk_window(_: &Spec) -> R {
+    let w: Box<dyn WindowApi> = if TESTS.get() { Box::new(NoWindow(Cell::new(true))) } else { real_window()? };
+    Ok(V::Cap(Rc::new(Cap::Window(w))))
+}
+#[cfg(target_os = "macos")]
+fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
+    mac::open()
+}
+#[cfg(not(target_os = "macos"))]
+fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
+    terr("Window działa na razie tylko na macOS")
+}
+
+// W testach okna nie ma i nikt nie naciska klawiszy. Pierwszy obraz je zamyka, więc pętla programu
+// przechodzi raz i się kończy.
+struct NoWindow(Cell<bool>);
+impl WindowApi for NoWindow {
+    fn is_open(&self) -> bool {
+        self.0.get()
+    }
+    fn show(&self, _: Vec<u32>, _: usize) -> Result<(), Ctl> {
+        self.0.set(false);
+        Ok(())
+    }
+    fn set_title(&self, _: &str) -> Result<(), Ctl> {
+        Ok(())
+    }
+    fn pressed(&self) -> Vec<String> {
+        vec![]
+    }
+    fn held(&self) -> Vec<String> {
+        vec![]
+    }
+}
+
+// Okna na macOS wolno dotykać tylko w głównym wątku. Program po rustc z `std` i `sowa run` działa w osobnym
+// wątku z dużym stosem, więc główny czeka w serve i robi to, co mu zleci do_main. Program z ministd.rs i po
+// --native sam jest w głównym wątku.
+#[cfg(target_os = "macos")]
+pub mod main_thread {
+    use super::*;
+    unsafe extern "C" {
+        fn pthread_main_np() -> c_int;
+    }
+    #[cfg(not(sowa_mini))]
+    mod other {
+        use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering::SeqCst};
+        type Job<'a> = (&'a mut dyn FnMut(), std::thread::Thread, AtomicBool);
+        static MAIN: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
+        static JOB: AtomicPtr<Job> = AtomicPtr::new(std::ptr::null_mut());
+        static END: AtomicBool = AtomicBool::new(false);
+
+        // Trzyma go wątek programu; gdy się skończy, także przez panikę, główny przestaje czekać.
+        pub struct Work;
+        impl Drop for Work {
+            fn drop(&mut self) {
+                END.store(true, SeqCst);
+                if let Some(t) = MAIN.get() {
+                    t.unpark();
+                }
+            }
+        }
+        // None: to nie jest główny wątek (tak `sowa check` szuka danych, które obalają proof), więc nie ma
+        // po co czekać na zlecenia.
+        pub fn work() -> Option<Work> {
+            // SAFETY: funkcja systemu bez argumentów.
+            if unsafe { super::pthread_main_np() } == 0 {
+                return None;
+            }
+            END.store(false, SeqCst);
+            let _ = MAIN.set(std::thread::current());
+            Some(Work)
+        }
+        // Tylko po work, które dało Some.
+        pub fn serve() {
+            while !END.load(SeqCst) {
+                let job = JOB.swap(std::ptr::null_mut(), SeqCst);
+                if job.is_null() {
+                    std::thread::park();
+                    continue;
+                }
+                // SAFETY: zlecenie leży na stosie wątku, który czeka na `done`; potem nikt go już nie czyta.
+                unsafe {
+                    let back = (*job).1.clone();
+                    ((*job).0)();
+                    (*job).2.store(true, SeqCst);
+                    back.unpark();
+                }
+            }
+        }
+        pub fn ask(f: &mut dyn FnMut()) -> bool {
+            let Some(main) = MAIN.get() else { return false };
+            let mut job: Job = (f, std::thread::current(), AtomicBool::new(false));
+            let p = &raw mut job;
+            JOB.store(p as *mut Job, SeqCst);
+            main.unpark();
+            // SAFETY: job żyje do końca tej funkcji.
+            while !unsafe { (*p).2.load(SeqCst) } {
+                std::thread::park();
+            }
+            true
+        }
+    }
+    #[cfg(not(sowa_mini))]
+    pub use other::{serve, work};
+
+    // false: nie ma jak dostać się do głównego wątku.
+    pub fn do_main(f: &mut dyn FnMut()) -> bool {
+        // SAFETY: funkcja systemu bez argumentów.
+        if unsafe { pthread_main_np() } != 0 {
+            f();
+            return true;
+        }
+        #[cfg(not(sowa_mini))]
+        return other::ask(f);
+        #[cfg(sowa_mini)]
+        false
+    }
+}
+
+// AppKit bez bibliotek z crates.io: wywołania idą przez objc_msgSend, a funkcje daje dlopen, więc programy
+// bez okna nie są z nim zlinkowane.
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::*;
+    use std::ffi::c_void;
+    use std::mem::transmute;
+
+    type Id = *mut c_void;
+    const NIL: Id = std::ptr::null_mut();
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Size(f64, f64);
+
+    #[repr(C)]
+    struct Api {
+        msg: *mut u8,
+        class: unsafe extern "C" fn(*const c_char) -> Id,
+        sel: unsafe extern "C" fn(*const c_char) -> Id,
+        push: unsafe extern "C" fn() -> Id,
+        pop: unsafe extern "C" fn(Id),
+        new_class: unsafe extern "C" fn(Id, *const c_char, usize) -> Id,
+        add_method: unsafe extern "C" fn(Id, Id, extern "C" fn(Id, Id, Id), *const c_char) -> bool,
+        register: unsafe extern "C" fn(Id),
+        session: unsafe extern "C" fn() -> Id,
+        display: unsafe extern "C" fn() -> u32,
+        bounds: unsafe extern "C" fn(u32) -> Rect,
+        srgb: *const Id,
+        space: unsafe extern "C" fn(Id) -> Id,
+        data: unsafe extern "C" fn(Id, *const u8, isize) -> Id,
+        provider: unsafe extern "C" fn(Id) -> Id,
+        image: unsafe extern "C" fn(usize, usize, usize, usize, usize, Id, u32, Id, *const f64, bool, u32) -> Id,
+        release: unsafe extern "C" fn(Id),
+    }
+    fn api() -> Option<&'static Api> {
+        static API: std::sync::OnceLock<Option<Api>> = std::sync::OnceLock::new();
+        API.get_or_init(|| {
+            let p = dlfuns(
+                &[c"/System/Library/Frameworks/AppKit.framework/AppKit"],
+                [
+                    c"objc_msgSend",
+                    c"objc_getClass",
+                    c"sel_registerName",
+                    c"objc_autoreleasePoolPush",
+                    c"objc_autoreleasePoolPop",
+                    c"objc_allocateClassPair",
+                    c"class_addMethod",
+                    c"objc_registerClassPair",
+                    c"CGSessionCopyCurrentDictionary",
+                    c"CGMainDisplayID",
+                    c"CGDisplayBounds",
+                    c"kCGColorSpaceSRGB",
+                    c"CGColorSpaceCreateWithName",
+                    c"CFDataCreate",
+                    c"CGDataProviderCreateWithCFData",
+                    c"CGImageCreate",
+                    c"CFRelease",
+                ],
+            )?;
+            // SAFETY: pola Api stoją w tej samej kolejności co nazwy.
+            Some(unsafe { transmute::<[*mut u8; 17], Api>(p) })
+        })
+        .as_ref()
+    }
+    // SAFETY: wskaźniki na funkcje i stałą systemu.
+    unsafe impl Sync for Api {}
+    unsafe impl Send for Api {}
+
+    // msg!(odbiorca, "metoda:", typ argumentu = wartość, …) -> typ wyniku
+    macro_rules! msg {
+        ($api:expr, $to:expr, $name:literal $(, $t:ty = $x:expr)* => $r:ty) => {{
+            let sel = ($api.sel)(concat!($name, "\0").as_ptr() as *const c_char);
+            let f: unsafe extern "C" fn(Id, Id $(, $t)*) -> $r = transmute($api.msg);
+            f($to, sel $(, $x)*)
+        }};
+    }
+
+    // Zamknięcie okna. Okno jest jedno: main ma najwyżej jeden zasób Window, bo drugi korzysta z tego samego.
+    static CLOSED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    extern "C" fn will_close(_: Id, _: Id, _: Id) {
+        CLOSED.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[derive(Default)]
+    struct State {
+        app: usize,
+        window: usize,
+        layer: usize,
+        title: String,
+        // Kod klawisza i jego nazwa: puszczony klawisz ma czasem inny znak, bo zmienił się Shift.
+        held: Vec<(u16, String)>,
+        pressed: Vec<String>,
+        // Czas ostatniego obrazu w sekundach.
+        last: f64,
+    }
+    // Stan czyta i zmienia tylko główny wątek.
+    struct Mac(&'static Api, RefCell<State>);
+
+    pub fn open() -> Result<Box<dyn WindowApi>, Ctl> {
+        let Some(a) = api() else { return terr("Window: nie ma biblioteki AppKit") };
+        // SAFETY: funkcje systemu; słownik sesji oddajemy.
+        unsafe {
+            let session = (a.session)();
+            if session.is_null() {
+                return terr("Window: nie ma ekranu, na którym można otworzyć okno");
+            }
+            (a.release)(session);
+        }
+        Ok(Box::new(Mac(a, RefCell::new(State { title: "Sowa".into(), ..State::default() }))))
+    }
+
+    fn now() -> f64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+    }
+    // Nazwy klawiszy bez znaku; reszta nazywa się tak jak jej znak bez Shift.
+    fn special(code: u16) -> Option<&'static str> {
+        Some(match code {
+            123 => "left",
+            124 => "right",
+            125 => "down",
+            126 => "up",
+            49 => "space",
+            36 | 76 => "enter",
+            53 => "escape",
+            48 => "tab",
+            51 => "backspace",
+            56 | 60 => "shift",
+            59 | 62 => "control",
+            58 | 61 => "option",
+            _ => return None,
+        })
+    }
+
+    impl Mac {
+        fn run<X>(&self, f: impl Fn(&Api, &mut State) -> X) -> Result<X, Ctl> {
+            let mut out = None;
+            let ok = main_thread::do_main(&mut || {
+                // SAFETY: pula żyje tylko na czas f.
+                unsafe {
+                    let pool = (self.0.push)();
+                    out = Some(f(self.0, &mut self.1.borrow_mut()));
+                    (self.0.pop)(pool);
+                }
+            });
+            match out {
+                Some(x) if ok => Ok(x),
+                _ => terr("Window: okno działa tylko w głównym wątku programu"),
+            }
+        }
+    }
+    unsafe fn text(a: &Api, t: &str) -> Id {
+        let t = CString::new(t.replace('\0', "")).unwrap();
+        msg!(a, (a.class)(c"NSString".as_ptr()), "stringWithUTF8String:", *const c_char = t.as_ptr() => Id)
+    }
+
+    // Okno ma rozmiar największej całkowitej wielokrotności obrazu, która zajmuje do 4/5 ekranu.
+    unsafe fn create(a: &Api, s: &mut State, width: usize, height: usize) {
+        let class = |n: &CStr| (a.class)(n.as_ptr());
+        let app = msg!(a, class(c"NSApplication"), "sharedApplication" => Id);
+        msg!(a, app, "setActivationPolicy:", isize = 0 => bool);
+        msg!(a, app, "finishLaunching" => ());
+        let (w, h) = (width as f64, height as f64);
+        let screen = (a.bounds)((a.display)());
+        let times = (0.8 * screen.w / w).min(0.8 * screen.h / h).floor().max(1.0);
+        let all = Rect { x: 0.0, y: 0.0, w: w * times, h: h * times };
+        let win = msg!(a, class(c"NSWindow"), "alloc" => Id);
+        // Styl: pasek tytułu, zamykanie, minimalizacja, zmiana rozmiaru.
+        let win = msg!(a, win, "initWithContentRect:styleMask:backing:defer:", Rect = all, usize = 15, usize = 2, bool = false => Id);
+        msg!(a, win, "setReleasedWhenClosed:", bool = false => ());
+        msg!(a, win, "setContentAspectRatio:", Size = Size(w, h) => ());
+        msg!(a, win, "setBackgroundColor:", Id = msg!(a, class(c"NSColor"), "blackColor" => Id) => ());
+        // Powiększony obraz ma ostre piksele, a nie rozmyte.
+        let layer = msg!(a, class(c"CALayer"), "layer" => Id);
+        msg!(a, layer, "setMagnificationFilter:", Id = text(a, "nearest") => ());
+        msg!(a, layer, "setContentsGravity:", Id = text(a, "resizeAspect") => ());
+        let view = msg!(a, win, "contentView" => Id);
+        msg!(a, view, "setLayer:", Id = layer => ());
+        msg!(a, view, "setWantsLayer:", bool = true => ());
+        let mut watch = class(c"SowaWindow");
+        if watch.is_null() {
+            watch = (a.new_class)(class(c"NSObject"), c"SowaWindow".as_ptr(), 0);
+            (a.add_method)(watch, (a.sel)(c"windowWillClose:".as_ptr()), will_close, c"v@:@".as_ptr());
+            (a.register)(watch);
+        }
+        msg!(a, win, "setDelegate:", Id = msg!(a, watch, "new" => Id) => ());
+        msg!(a, win, "setTitle:", Id = text(a, &s.title) => ());
+        msg!(a, win, "center" => ());
+        msg!(a, win, "makeKeyAndOrderFront:", Id = NIL => ());
+        msg!(a, app, "activateIgnoringOtherApps:", bool = true => ());
+        (s.app, s.window, s.layer) = (app as usize, win as usize, layer as usize);
+    }
+
+    unsafe fn draw(a: &Api, s: &State, pixels: &[u32], width: usize) {
+        let data = (a.data)(NIL, pixels.as_ptr() as *const u8, 4 * pixels.len() as isize);
+        let from = (a.provider)(data);
+        let space = (a.space)(*a.srgb);
+        // Słowa 32-bitowe od najmłodszego bajtu, najstarszy bajt pominięty.
+        const LAYOUT: u32 = 2 << 12 | 6;
+        let image = (a.image)(width, pixels.len() / width, 8, 32, 4 * width, space, LAYOUT, from, std::ptr::null(), false, 0);
+        // Bez animacji: zwykła zmiana obrazu w warstwie to przenikanie przez ćwierć sekundy.
+        let moves = (a.class)(c"CATransaction".as_ptr());
+        msg!(a, moves, "begin" => ());
+        msg!(a, moves, "setDisableActions:", bool = true => ());
+        msg!(a, s.layer as Id, "setContents:", Id = image => ());
+        msg!(a, moves, "commit" => ());
+        for x in [image, space, from, data] {
+            (a.release)(x);
+        }
+    }
+
+    // Obsługuje zdarzenia do chwili `until`, a te, które już czekają, zawsze.
+    unsafe fn events(a: &Api, s: &mut State, until: f64) {
+        let app = s.app as Id;
+        let mode = text(a, "kCFRunLoopDefaultMode");
+        loop {
+            let left = (until - now()).max(0.0);
+            let date = msg!(a, (a.class)(c"NSDate".as_ptr()), "dateWithTimeIntervalSinceNow:", f64 = left => Id);
+            let e = msg!(a, app, "nextEventMatchingMask:untilDate:inMode:dequeue:", usize = usize::MAX, Id = date, Id = mode, bool = true => Id);
+            if e.is_null() {
+                if left == 0.0 {
+                    break;
+                }
+                continue;
+            }
+            match msg!(a, e, "type" => usize) {
+                10 => key_down(a, s, e),
+                11 => {
+                    let code = msg!(a, e, "keyCode" => u16);
+                    s.held.retain(|k| k.0 != code);
+                }
+                12 => modifier(a, s, e),
+                _ => msg!(a, app, "sendEvent:", Id = e => ()),
+            }
+        }
+        // Gdy pisze się już w innym oknie, o puszczeniu klawisza nikt tu nie powie.
+        if !msg!(a, app, "isActive" => bool) {
+            s.held.clear();
+        }
+    }
+    const COMMAND: usize = 1 << 20;
+    unsafe fn key_down(a: &Api, s: &mut State, e: Id) {
+        let code = msg!(a, e, "keyCode" => u16);
+        let name = match special(code) {
+            Some(n) => n.to_string(),
+            None => {
+                let t = msg!(a, e, "charactersIgnoringModifiers" => Id);
+                let t = if t.is_null() { std::ptr::null() } else { msg!(a, t, "UTF8String" => *const c_char) };
+                if t.is_null() { String::new() } else { CStr::from_ptr(t).to_string_lossy().to_lowercase() }
+            }
+        };
+        if msg!(a, e, "modifierFlags" => usize) & COMMAND != 0 {
+            if name == "q" || name == "w" {
+                msg!(a, s.window as Id, "close" => ());
+            }
+            return;
+        }
+        down(s, code, name);
+    }
+    // Shift, Control i Option: zdarzenie mówi tylko, które są teraz wciśnięte.
+    unsafe fn modifier(a: &Api, s: &mut State, e: Id) {
+        let code = msg!(a, e, "keyCode" => u16);
+        let bit = match special(code) {
+            Some("shift") => 17,
+            Some("control") => 18,
+            Some("option") => 19,
+            _ => return,
+        };
+        let on = msg!(a, e, "modifierFlags" => usize) >> bit & 1 == 1;
+        if on && !s.held.iter().any(|k| k.0 == code) {
+            down(s, code, special(code).unwrap().to_string());
+        } else {
+            s.held.retain(|k| k.0 != code);
+        }
+    }
+    // Przytrzymany klawisz wysyła to samo zdarzenie wiele razy, a `pressed` podaje go raz.
+    fn down(s: &mut State, code: u16, name: String) {
+        if !name.is_empty() && !s.held.iter().any(|k| k.0 == code) {
+            s.pressed.push(name.clone());
+            s.held.push((code, name));
+        }
+    }
+
+    const FRAME: f64 = 1.0 / 60.0;
+    impl WindowApi for Mac {
+        fn is_open(&self) -> bool {
+            !CLOSED.load(core::sync::atomic::Ordering::Relaxed)
+        }
+        fn show(&self, pixels: Vec<u32>, width: usize) -> Result<(), Ctl> {
+            out_flush();
+            // SAFETY: wszystko niżej działa w głównym wątku, a obiekty okna żyją do końca programu.
+            self.run(|a, s| unsafe {
+                if s.window == 0 {
+                    create(a, s, width, pixels.len() / width);
+                }
+                if self.is_open() {
+                    draw(a, s, &pixels, width);
+                }
+                // Stałe tempo: następny obraz 1/60 s po poprzednim, a nie po końcu obliczeń. Po dłuższej
+                // przerwie program nie nadrabia zaległych obrazów.
+                let t = now();
+                let next = s.last + FRAME;
+                s.last = if next < t || next > t + FRAME { t } else { next };
+                events(a, s, s.last);
+            })
+        }
+        fn set_title(&self, title: &str) -> Result<(), Ctl> {
+            self.run(|a, s| unsafe {
+                if s.title != title {
+                    s.title = title.to_string();
+                    if s.window != 0 {
+                        msg!(a, s.window as Id, "setTitle:", Id = text(a, title) => ());
+                    }
+                }
+            })
+        }
+        // Klawisze zbiera show, więc te dwie metody niczego nie pytają systemu.
+        fn pressed(&self) -> Vec<String> {
+            std::mem::take(&mut self.1.borrow_mut().pressed)
+        }
+        fn held(&self) -> Vec<String> {
+            let mut out: Vec<String> = vec![];
+            for (_, k) in &self.1.borrow().held {
+                if !out.contains(k) {
+                    out.push(k.clone());
+                }
+            }
+            out
+        }
+    }
+}
+
 pub struct Spec {
     // Funkcja, która tworzy zasób (maker).
     pub mk: fn(&Spec) -> R,
@@ -7213,6 +7725,7 @@ pub fn maker(ty: &str) -> (&'static str, fn(&Spec) -> R) {
         "Db" => ("mk_db", mk_db),
         "Http" => ("mk_http", mk_http),
         "Mailer" => ("mk_mailer", mk_mailer),
+        "Window" => ("mk_window", mk_window),
         #[cfg(not(sowa_mini))]
         "Server" => ("mk_server", mk_server),
         #[cfg(not(sowa_mini))]
@@ -8611,6 +9124,9 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 }
                 send(server, from, *login_env, &to, &subject, &body)
             }
+            (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held") => {
+                window_call(&**w, name, arg(0, if name == "show" { "pixels" } else { "text" }), arg(1, "width"))
+            }
             (Cap::Server(site, serve), "serve") => serve(*site, &arg(0, "handler")),
             _ => nomethod(),
         },
@@ -9233,11 +9749,27 @@ pub fn on_stack(abort: bool, go: impl FnOnce() + Send + 'static) {
         }));
     }
     #[cfg(target_family = "wasm")]
-    return go();
+    go();
     #[cfg(not(target_family = "wasm"))]
-    if std::thread::Builder::new().stack_size(512 << 20).spawn(go).unwrap().join().is_err() {
+    if !on_thread(go) {
         std::process::exit(101);
     }
+}
+// false: program skończył się paniką.
+#[cfg(not(any(sowa_mini, target_family = "wasm")))]
+fn on_thread(go: impl FnOnce() + Send + 'static) -> bool {
+    let stack = std::thread::Builder::new().stack_size(512 << 20);
+    // Okno potrzebuje głównego wątku, więc czeka on w main_thread::serve, a nie od razu w join.
+    #[cfg(target_os = "macos")]
+    if let Some(work) = main_thread::work() {
+        let program = stack.spawn(move || {
+            let _work = work;
+            go()
+        });
+        main_thread::serve();
+        return program.unwrap().join().is_ok();
+    }
+    stack.spawn(go).unwrap().join().is_ok()
 }
 // Z ministd.rs program działa w głównym wątku, a rozmiar stosu podaje linker (rust.rs).
 #[cfg(sowa_mini)]
@@ -9695,11 +10227,12 @@ fn int_ok(n: Option<i64>) -> Result<i64, Ctl> {
 }
 #[inline]
 pub fn iadd(a: i64, b: i64) -> Result<i64, Ctl> {
-    int_ok(a.checked_add(b))
+    // Int ma najwyżej 2⁵³, więc suma i różnica zawsze mieszczą się w i64.
+    int_ok(Some(a.wrapping_add(b)))
 }
 #[inline]
 pub fn isub(a: i64, b: i64) -> Result<i64, Ctl> {
-    int_ok(a.checked_sub(b))
+    int_ok(Some(a.wrapping_sub(b)))
 }
 #[inline]
 pub fn imul(a: i64, b: i64) -> Result<i64, Ctl> {
@@ -9741,6 +10274,19 @@ pub fn fsub(a: f64, b: f64) -> Result<f64, Ctl> {
 #[inline(always)]
 pub fn fmul(a: f64, b: f64) -> Result<f64, Ctl> {
     fin(a * b + 0.0)
+}
+// Działania w środku większego działania, którego wynik i tak się sprawdza.
+#[inline(always)]
+pub fn radd(a: f64, b: f64) -> f64 {
+    a + b
+}
+#[inline(always)]
+pub fn rsub(a: f64, b: f64) -> f64 {
+    a - b
+}
+#[inline(always)]
+pub fn rmul(a: f64, b: f64) -> f64 {
+    a * b + 0.0
 }
 #[inline(always)]
 pub fn fdiv(a: f64, b: f64) -> Result<f64, Ctl> {
@@ -9875,18 +10421,38 @@ fn chars_in(t: &str) -> i64 {
 pub fn at_err(i: i64, n: usize) -> Ctl {
     Ctl::Type(format!("at: indeks {} poza listą o długości {}", i, n))
 }
+// Numer elementu. WebAssembly ma adresy 32-bitowe, więc za duża liczba nie może się tam po cichu obciąć.
+#[inline(always)]
+fn index(i: i64) -> usize {
+    if cfg!(target_pointer_width = "64") { i as usize } else { usize::try_from(i).unwrap_or(usize::MAX) }
+}
 #[inline]
-pub fn at_ref<T>(xs: &Rc<Vec<T>>, i: i64) -> Result<&T, Ctl> {
-    match xs.get(i as usize) {
+pub fn at_ref<T>(xs: &[T], i: i64) -> Result<&T, Ctl> {
+    match xs.get(index(i)) {
         Some(x) if i >= 0 => Ok(x),
         _ => Err(at_err(i, xs.len())),
     }
 }
 #[inline]
-pub fn at_<T: Clone>(xs: &Rc<Vec<T>>, i: i64) -> Result<T, Ctl> {
-    match xs.get(i as usize) {
+pub fn at_<T: Clone>(xs: &[T], i: i64) -> Result<T, Ctl> {
+    match xs.get(index(i)) {
         Some(x) if i >= 0 => Ok(x.clone()),
         _ => Err(at_err(i, xs.len())),
+    }
+}
+// Suma dwóch Int zawsze mieści się w i64. Poza listą błędem jest najpierw za duża suma, a potem numer.
+#[inline]
+pub fn at_add<T: Copy>(xs: &[T], a: i64, b: i64) -> Result<T, Ctl> {
+    match xs.get(index(a.wrapping_add(b))) {
+        Some(x) => Ok(*x),
+        None => Err(iadd(a, b).map_or_else(|e| e, |i| at_err(i, xs.len()))),
+    }
+}
+#[inline]
+pub fn byte_add(xs: &[u8], a: i64, b: i64) -> Result<i64, Ctl> {
+    match xs.get(index(a.wrapping_add(b))) {
+        Some(x) => Ok(*x as i64),
+        None => Err(iadd(a, b).map_or_else(|e| e, |i| byte_err(i, xs.len()))),
     }
 }
 #[cold]
@@ -9894,13 +10460,49 @@ pub fn at_<T: Clone>(xs: &Rc<Vec<T>>, i: i64) -> Result<T, Ctl> {
 fn set_err(what: &str, i: i64, n: usize) -> Ctl {
     Ctl::Type(format!("replace_at: indeks {} poza {} o długości {}", i, what, n))
 }
-#[inline]
+#[inline(always)]
 pub fn lset<T: Clone>(mut a: Rc<Vec<T>>, i: i64, x: T) -> Result<Rc<Vec<T>>, Ctl> {
     if i as u64 >= a.len() as u64 {
         return Err(set_err("listą", i, a.len()));
     }
     Rc::make_mut(&mut a)[i as usize] = x;
     Ok(a)
+}
+// Wycinek listy na czas pętli. Lista nie może być dłuższa niż pamięć, a rustc sam tego nie wie. Gdy to wie,
+// numer elementu, który jest na liście, plus mała liczba na pewno mieści się w Int i nie wymaga sprawdzania.
+#[inline(always)]
+pub fn view<T>(a: &[T]) -> &[T] {
+    // Adresy na wszystkich komputerach, na które kompiluje rustc, mają mniej niż 2⁵⁰ bajtów na proces.
+    if a.len() as u64 > 1 << 50 {
+        too_long();
+    }
+    a
+}
+#[inline(always)]
+pub fn view_mut<T: Clone>(a: &mut Rc<Vec<T>>) -> &mut [T] {
+    let a = &mut Rc::make_mut(a)[..];
+    if a.len() as u64 > 1 << 50 {
+        too_long();
+    }
+    a
+}
+// To samo na wycinku listy, którą pętla ma już dla siebie.
+#[inline]
+pub fn lset_in<T>(a: &mut [T], i: i64, x: T) -> Result<(), Ctl> {
+    match a.get_mut(index(i)) {
+        Some(p) => *p = x,
+        None => return Err(set_err("listą", i, a.len())),
+    }
+    Ok(())
+}
+#[inline]
+pub fn bset_in(a: &mut [u8], i: i64, x: i64) -> Result<(), Ctl> {
+    if i as u64 >= a.len() as u64 {
+        return Err(set_err("bajtami", i, a.len()));
+    }
+    let Ok(x) = u8::try_from(x) else { return Err(set_byte(x)) };
+    a[i as usize] = x;
+    Ok(())
 }
 #[inline]
 pub fn sset(a: Strs, i: i64, x: Str) -> Result<Strs, Ctl> {
@@ -10421,7 +11023,7 @@ pub fn sat(xs: &Strs, i: i64) -> Result<Str, Ctl> {
 }
 #[inline(never)]
 fn sat_other(xs: &Strs, i: i64) -> Result<Str, Ctl> {
-    if i >= 0 && (i as usize) < xs.len() { Ok(xs.get(i as usize)) } else { Err(at_err(i, xs.len())) }
+    if (i as u64) < xs.len() as u64 { Ok(xs.get(i as usize)) } else { Err(at_err(i, xs.len())) }
 }
 // `at(xs, i) == "x"` bez tworzenia napisu.
 #[inline(always)]
@@ -10444,7 +11046,7 @@ pub fn sat_eq(xs: &Strs, i: i64, x: &Str) -> Result<bool, Ctl> {
 }
 #[inline(never)]
 fn sat_is_other(xs: &Strs, i: i64, lit: &str) -> Result<bool, Ctl> {
-    if i >= 0 && (i as usize) < xs.len() { Ok(xs.peek(i as usize) == lit) } else { Err(at_err(i, xs.len())) }
+    if (i as u64) < xs.len() as u64 { Ok(xs.peek(i as usize) == lit) } else { Err(at_err(i, xs.len())) }
 }
 #[inline]
 pub fn spush(xs: Strs, x: Str) -> Strs {

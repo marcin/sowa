@@ -28,6 +28,7 @@ use std::hash::{Hash, Hasher};
 
 mod par;
 mod unions;
+mod views;
 use unions::outer_cond;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -197,6 +198,31 @@ fn ref_arg(code: &str) -> String {
     }
 }
 
+// Dodawanie, odejmowanie i mnożenie liczby poza zakresem dalej daje liczbę poza zakresem, więc w działaniu
+// złożonym z samych takich kroków wystarczy sprawdzić wynik. Lewa strona może czekać tylko wtedy, gdy po
+// drodze nie zdarzy się inny błąd.
+fn late_check(a: String, b: String) -> (String, String) {
+    let late = |x: &str| {
+        let (f, args) = x.strip_suffix(")?")?.split_once('(')?;
+        let f = match f {
+            "fadd" => "radd",
+            "fsub" => "rsub",
+            "fmul" => "rmul",
+            _ => return None,
+        };
+        Some(format!("{}({})", f, args))
+    };
+    let b = late(&b).unwrap_or(b);
+    let a = if b.contains('?') { a } else { late(&a).unwrap_or(a) };
+    (a, b)
+}
+
+// at(xs, a + b): jedno sprawdzenie, bo suma, która jest numerem elementu, mieści się też w Int.
+fn at_sum(f: &str, xs: &str, i: &str) -> Option<String> {
+    let sum = i.strip_prefix("iadd(")?.strip_suffix(")?")?;
+    Some(format!("{}({}, {})?", f, by_ref(xs), sum))
+}
+
 // Czy e to `x.f + [y]`.
 fn is_push(e: &Expr, x: &str, f: &str) -> bool {
     let ExprKind::Bin { op, l, r } = &e.kind else { return false };
@@ -302,6 +328,8 @@ struct Cx {
     named: HashMap<String, String>,
     // Zmienne, których treści nikt nie potrzebuje (returned_only).
     drop: HashSet<String>,
+    // Listy, które w tej pętli są wycinkami (views.rs), i czy pętla je zmienia.
+    views: HashMap<String, bool>,
 }
 
 impl Cx {
@@ -324,6 +352,7 @@ impl Cx {
             par: None,
             named: HashMap::new(),
             drop: HashSet::new(),
+            views: HashMap::new(),
         }
     }
     // return w pętli podzielonej między wątki.
@@ -412,6 +441,8 @@ pub struct Gen<'a> {
     borrowed: HashMap<String, Vec<bool>>,
     // Przypisania `x = at(xs, i)` z referencją do elementu (moves::ref_lets).
     ref_lets: HashSet<usize>,
+    // Przypisania `x = y.f` z referencją do pola (moves::field_lets).
+    field_lets: HashSet<usize>,
     // W pętli równoległej: przypisania, których wynik wątki liczą wcześniej (par::Memo), i te, które liczą się
     // tylko w ostatnim obrocie.
     memo: HashMap<usize, String>,
@@ -740,6 +771,7 @@ impl<'a> Gen<'a> {
             sigs: HashMap::new(),
             borrowed: HashMap::new(),
             ref_lets: HashSet::new(),
+            field_lets: HashSet::new(),
             memo: HashMap::new(),
             last: HashSet::new(),
             checks: HashMap::new(),
@@ -976,6 +1008,7 @@ impl<'a> Gen<'a> {
         for info in env.fns.values() {
             if let Some(body) = info.body() {
                 self.ref_lets.extend(ref_lets(body, &self.moves));
+                self.field_lets.extend(field_lets(body, &self.moves));
             }
         }
     }
@@ -1713,6 +1746,10 @@ impl<'a> Gen<'a> {
         let pad = "    ".repeat(ind);
         match s {
             Stmt::Set { name, is_var, expr, .. } => {
+                if let Some(code) = self.set_view(name, expr, cx) {
+                    writeln!(out, "{}{{ {} }}", pad, code).unwrap();
+                    return;
+                }
                 let (e, et) = self.ex(expr, cx);
                 match cx.get(name) {
                     Some((vt, key)) if !*is_var => {
@@ -1726,6 +1763,15 @@ impl<'a> Gen<'a> {
                     }
                     None if self.ref_lets.contains(&stmt_key(s)) && !et.dynamic() && !et.copy() && e.starts_with("at_(") => {
                         writeln!(out, "{}let {}: &{} = {};", pad, v(name), et.rs(), ref_arg(&e)).unwrap();
+                        cx.declare(name, et, REF);
+                    }
+                    None if self.field_lets.contains(&stmt_key(s))
+                        && !et.dynamic()
+                        && !et.copy()
+                        && !self.memo.contains_key(&stmt_key(s))
+                        && clone_path(&e).is_some() =>
+                    {
+                        writeln!(out, "{}let {}: &{} = {};", pad, v(name), et.rs(), by_ref(&e)).unwrap();
                         cx.declare(name, et, REF);
                     }
                     _ => {
@@ -1779,12 +1825,45 @@ impl<'a> Gen<'a> {
                 }
                 let split = self.par_loop(s, cx, out, ind);
                 let (c, ct) = self.ex(cond, cx);
-                writeln!(out, "{}while {} {{", pad, bool_code(c, &ct)).unwrap();
+                let c = bool_code(c, &ct);
+                let views = if split { vec![] } else { self.views(cond, body, cx) };
+                let sets = views.iter().any(|x| x.2);
+                if sets {
+                    writeln!(out, "{}if {} {{", pad, c).unwrap();
+                } else if !views.is_empty() {
+                    writeln!(out, "{}{{", pad).unwrap();
+                }
+                for (n, el, sets) in &views {
+                    let x = v(n);
+                    if *sets {
+                        writeln!(out, "{}let {x}: &mut [{el}] = view_mut(&mut {x});", pad).unwrap();
+                    } else {
+                        writeln!(out, "{}let {x}: &[{el}] = view(&{x});", pad).unwrap();
+                    }
+                    cx.views.insert(n.clone(), *sets);
+                }
+                if sets {
+                    writeln!(out, "{}loop {{", pad).unwrap();
+                } else {
+                    writeln!(out, "{}while {} {{", pad, c).unwrap();
+                }
                 if self.par {
                     writeln!(out, "{}", par::TURN).unwrap();
                 }
+                let from = out.len();
                 self.block(body, cx, out, ind + 1);
+                if sets {
+                    // Warunek liczy się tyle samo razy co w `while`, a zmienne z ciała są już poza zakresem.
+                    out.insert_str(from, "{\n");
+                    writeln!(out, "{}}} if !({}) {{ break; }}", pad, c).unwrap();
+                }
                 writeln!(out, "{}}}", pad).unwrap();
+                if !views.is_empty() {
+                    writeln!(out, "{}}}", pad).unwrap();
+                }
+                for (n, ..) in &views {
+                    cx.views.remove(n);
+                }
                 if split {
                     par::end(out);
                 }
@@ -2827,7 +2906,10 @@ impl<'a> Gen<'a> {
         let dyn2 = |a: String, b: String| (coerce(a, &at, &Rt::Dyn), coerce(b, &bt, &Rt::Dyn));
         // Działanie, w którym jedna strona to Float, daje Float albo błąd.
         let fl = |a: String, b: String, fast: &str, slow: &str| match (flt(&a, &at), flt(&b, &bt)) {
-            (Some(a), Some(b)) => (format!("{}({}, {})?", fast, a, b), Rt::Float),
+            (Some(a), Some(b)) => {
+                let (a, b) = if fast == "fdiv" { (a, b) } else { late_check(a, b) };
+                (format!("{}({}, {})?", fast, a, b), Rt::Float)
+            }
             _ => {
                 let (a, b) = dyn2(a, b);
                 (format!("from_v::<f64>({}({}, {})?)?", slow, a, b), Rt::Float)
@@ -3013,8 +3095,11 @@ impl<'a> Gen<'a> {
         if taken.is_empty() {
             return None;
         }
+        // Pola, które dostają nowe wartości, wychodzą z rekordu na stałe, więc nic nie trzeba w nie wstawiać.
+        let left: Vec<usize> = taken.iter().map(|k| k + 1).filter(|k| self.moves.remove(k)).collect();
         self.moves.extend(taken);
         let (pre, xs) = self.items(&vals, fields.len() > 1, cx);
+        self.moves.extend(left);
         let mut code = format!("{}{} {{ ", pre, Rt::Rec(r.clone()).rs());
         for (((f, val), (c, crt)), (frt, te)) in fields.iter().zip(xs).zip(&fs) {
             let wh = format!("Wh::Field({}, {})", q(&r), q(f));
@@ -3174,6 +3259,8 @@ impl<'a> Gen<'a> {
             (Rt::List(t), "filter") if **t == Rt::Never => Rt::Never,
             (Rt::Cap(c), "read_bytes") if c == "Terminal" => Rt::Bytes,
             (Rt::Cap(c), "args" | "lines") if c == "Terminal" => Rt::List(Box::new(Rt::Str)),
+            (Rt::Cap(c), "pressed" | "held") if c == "Window" => Rt::List(Box::new(Rt::Str)),
+            (Rt::Cap(c), "is_open") if c == "Window" => Rt::Bool,
             _ => Rt::Dyn,
         };
         (wrap(pre, if rt.dynamic() { code } else { format!("from_v::<{}>({})?", rt.rs(), code) }), rt)
@@ -3347,7 +3434,12 @@ impl<'a> Gen<'a> {
                     ("bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right", [Rt::Int, Rt::Int]) => {
                         Some((format!("i_{}({}, {})?", name, c(0), c(1)), Rt::Int))
                     }
-                    ("at", [Rt::Bytes, Rt::Int]) => Some((format!("byte_at({}, {})?", by_ref(&c(0)), c(1)), Rt::Int)),
+                    ("at", [Rt::Bytes, Rt::Int]) => {
+                        Some((at_sum("byte_add", &c(0), &c(1)).unwrap_or_else(|| format!("byte_at({}, {})?", by_ref(&c(0)), c(1))), Rt::Int))
+                    }
+                    ("at", [Rt::List(t), Rt::Int]) if t.copy() => {
+                        Some((at_sum("at_add", &c(0), &c(1)).unwrap_or_else(|| format!("at_({}, {})?", by_ref(&c(0)), c(1))), (**t).clone()))
+                    }
                     ("bytes", [Rt::List(t)]) if **t == Rt::Int => Some((format!("bytes_({})?", by_ref(&c(0))), Rt::Bytes)),
                     ("to_bytes", [Rt::Str]) => Some((format!("to_bytes_({})", s(0)), Rt::Bytes)),
                     ("len", [Rt::List(_) | Rt::Bytes]) => Some((format!("(({}).len() as i64)", by_ref(&c(0))), Rt::Int)),

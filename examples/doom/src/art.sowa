@@ -1,0 +1,35 @@
+desc Obrazki z pliku WAD: tekstury ścian, podłogi i rzeczy, oraz kolory.
+
+type Art
+  desc Wszystkie obrazki w jednym ciągu bajtów. Bajt to numer koloru, a w solid jest 1 tam, gdzie obrazek nie jest przezroczysty.
+
+  texels: Bytes
+  solid: Bytes
+  textures: List<Picture>
+  flats: List<Int>
+  sprites: List<Picture>
+  texture_numbers: Map<String, Int>
+  flat_numbers: Map<String, Int>
+  sprite_numbers: Map<String, Int>
+  texture_loops: List<List<Int>>
+  flat_loops: List<List<Int>>
+  colors: List<Int>
+
+type Picture
+  desc Obrazek zapisany kolumnami od bajtu start. left i top to punkt obrazka, który trafia w miejsce rzeczy.
+
+  width: Int
+  height: Int
+  start: Int
+  left: Int
+  top: Int
+
+fn read_art(wad: Wad) -> Art | BadWad
+  desc Składa tekstury z łat i przygotowuje kolory: 34 stopnie jasności po 256 kolorów 0xRRGGBB.
+
+fn number_of(numbers: Map<String, Int>, name: String) -> Int
+  desc Numer obrazka o tej nazwie albo -1.
+
+fn turned(loops: List<List<Int>>, count: Int, step: Int) -> List<Int>
+  desc Który obrazek pokazać zamiast każdego z count, gdy ruchome obrazki przeszły step kroków.
+  example turned([[0, 2]], 3, 1) == [2, 1, 0]

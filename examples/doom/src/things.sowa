@@ -1,0 +1,19 @@
+desc Rzeczy na mapie: co widać, na co się wpada i co można zebrać. Rodzaj rzeczy to jej numer z pliku WAD.
+
+fn picture_name(kind: Int) -> String
+  desc Nazwa obrazka rzeczy albo pusty tekst, gdy rzeczy nie widać, np. gdy to miejsce startu albo potwór.
+  example picture_name(5) == "BKEYA0"
+  example picture_name(1) == ""
+
+fn is_solid(kind: Int) -> Bool
+  desc Czy rzecz zagradza drogę: beczka, lampa, kolumna albo drzewo.
+  example is_solid(2035)
+  example not is_solid(5)
+
+fn is_item(kind: Int) -> Bool
+  desc Czy rzecz można zebrać.
+  example is_item(5)
+  example not is_item(2035)
+
+fn is_placed(thing: Thing) -> Bool
+  desc Czy rzecz leży na mapie w grze jednoosobowej na średnim poziomie trudności.

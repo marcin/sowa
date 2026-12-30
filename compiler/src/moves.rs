@@ -407,6 +407,14 @@ pub fn expr_names(e: &Expr) -> HashSet<String> {
     o.into_iter().map(|x| x.name.to_string()).collect()
 }
 
+// Ile razy pętla czyta n, razem z warunkiem i lambdami.
+pub fn reads_of(cond: &Expr, body: &[Stmt], n: &str) -> usize {
+    let mut o = vec![];
+    occs(cond, &mut o);
+    pinned_stmts(body, &mut o);
+    o.iter().filter(|x| x.name == n).count()
+}
+
 // Nazwy przypisywane w bloku, bez zagnieżdżonych lambd.
 pub fn assigned(ss: &[Stmt], out: &mut HashSet<String>) {
     for s in ss {
@@ -735,6 +743,29 @@ fn sets<'e>(ss: &'e [Stmt], out: &mut Vec<&'e Stmt>) {
             Stmt::Return { .. } | Stmt::Expr { .. } => {}
         }
     }
+}
+
+// Przypisania `x = y.f.g`, które mogą trzymać referencję do pola zamiast kopii: x i y nie są w bloku
+// zmieniane ani przenoszone i nikt nie wyjmuje pola z y. Zwraca adresy instrukcji.
+pub fn field_lets(ss: &[Stmt], moves: &Moves) -> Vec<usize> {
+    let mut all = vec![];
+    sets(ss, &mut all);
+    let mut ch = HashSet::new();
+    assigned(ss, &mut ch);
+    let mut out = vec![];
+    for s in &all {
+        let Stmt::Set { name, expr, .. } = s else { continue };
+        let mut e = expr;
+        while let ExprKind::Field { obj, .. } = &e.kind {
+            e = obj;
+        }
+        let (ExprKind::Field { .. }, ExprKind::Ident(src)) = (&expr.kind, &e.kind) else { continue };
+        let once = all.iter().filter(|t| matches!(t, Stmt::Set { name: m, .. } if m == name)).count() == 1;
+        if once && !ch.contains(src) && !taken_any(ss, name, moves) && !taken_any(ss, src, moves) {
+            out.push(*s as *const Stmt as usize);
+        }
+    }
+    out
 }
 
 // Przypisania `x = at(xs, i)`, które mogą trzymać referencję do elementu zamiast kopii: x i xs nie

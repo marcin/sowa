@@ -514,8 +514,10 @@ fn method_kind(name: String, vs: List<Val>) -> Kind
       return KText
     if name == "read_bytes"
       return KBytes
-    if name == "args" || name == "lines"
+    if contains(["args", "lines", "pressed", "held"], name)
       return KList(item: KText)
+    if name == "is_open"
+      return KBool
   if len(vs) == 2 && name == "choice"
     return item_kind(at(vs, 1).kind)
   return KDyn

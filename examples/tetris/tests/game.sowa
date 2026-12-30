@@ -1,0 +1,81 @@
+test Strzałki przesuwają o kratkę
+  game = new_game(T, I)
+  step(game, ["left"], [], O).piece.x == 2
+  step(game, ["right"], [], O).piece.x == 4
+  step(game, ["left", "right"], [], O).piece.x == 3
+
+test Klocek nie wychodzi poza planszę
+  game = new_game(O, I)
+  left = game with piece: Piece(shape: O, turn: 0, x: 0, y: 0)
+  right = game with piece: Piece(shape: O, turn: 0, x: 8, y: 0)
+  step(left, ["left"], [], T).piece.x == 0
+  step(right, ["right"], [], T).piece.x == 8
+
+test Cztery obroty dają to samo
+  game = new_game(L, I)
+  one = step(game, ["up"], [], O)
+  two = step(one, ["up"], [], O)
+  three = step(two, ["up"], [], O)
+  four = step(three, ["up"], [], O)
+  one.piece.turn == 1
+  spots(one.piece) == [Spot(x: 4, y: 0), Spot(x: 4, y: 1), Spot(x: 4, y: 2), Spot(x: 5, y: 2)]
+  four.piece == game.piece
+
+test Przy ścianie obracany klocek się odsuwa
+  game = new_game(I, O) with piece: Piece(shape: I, turn: 1, x: -2, y: 5)
+  fits(game.board, game.piece) == true
+  turned = step(game, ["up"], [], T).piece
+  turned.turn == 2
+  turned.x == 0
+
+test Trzymana strzałka przesuwa dopiero po chwili
+  game = new_game(T, I)
+  step(game with holding: 11, [], ["left"], O).piece.x == 3
+  step(game with holding: 12, [], ["left"], O).piece.x == 2
+  step(game with holding: 13, [], ["left"], O).piece.x == 3
+  step(game with holding: 15, [], ["left"], O).piece.x == 2
+  step(game with holding: 15, [], [], O).holding == 0
+
+test Klocek opada sam, a ze strzałką w dół szybciej
+  game = new_game(T, I)
+  step(game with waiting: 46, [], [], O).piece.y == 0
+  step(game with waiting: 47, [], [], O).piece.y == 1
+  step(game with waiting: 1, [], ["down"], O).piece.y == 1
+
+test Spacja zostawia klocek na dole i daje następny
+  after = step(new_game(O, T), ["space"], [], L)
+  at(after.board, 194) == O
+  at(after.board, 195) == O
+  at(after.board, 184) == O
+  at(after.board, 174) == Empty
+  after.piece.shape == T
+  after.next == L
+
+test Pełny wiersz znika, a reszta opada
+  game = new_game(I, O)
+  one = step(game with piece: Piece(shape: I, turn: 0, x: 0, y: 0), ["space"], [], O)
+  two = step(one with piece: Piece(shape: I, turn: 0, x: 4, y: 0), ["space"], [], O)
+  two.lines == 0
+  three = step(two with piece: Piece(shape: O, turn: 0, x: 8, y: 0), ["space"], [], O)
+  three.lines == 1
+  three.score == 100
+  three.board == replace_at(replace_at(game.board, 198, O), 199, O)
+
+test Dwa wiersze naraz, a na drugim poziomie punkty liczą się podwójnie
+  empty = new_game(O, O) with lines: 10
+  one = step(empty with piece: Piece(shape: O, turn: 0, x: 0, y: 0), ["space"], [], O)
+  two = step(one with piece: Piece(shape: O, turn: 0, x: 2, y: 0), ["space"], [], O)
+  three = step(two with piece: Piece(shape: O, turn: 0, x: 4, y: 0), ["space"], [], O)
+  four = step(three with piece: Piece(shape: O, turn: 0, x: 6, y: 0), ["space"], [], O)
+  five = step(four with piece: Piece(shape: O, turn: 0, x: 8, y: 0), ["space"], [], O)
+  five.score == 600
+  five.lines == 12
+  five.board == empty.board
+
+test Gra się kończy, gdy nie ma miejsca, a Enter zaczyna nową
+  game = new_game(O, T)
+  over = step(game with board: replace_at(game.board, 24, Z), ["space"], [], L)
+  over.over == true
+  step(over, ["left", "space"], ["down"], S) == over
+  again = step(over, ["enter"], [], S)
+  again == new_game(L, S)

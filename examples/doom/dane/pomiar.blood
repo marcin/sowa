@@ -1,0 +1,102 @@
+namespace blooddoom.cli
+
+priv fn num(s: str) -> i64 {
+    std.num.parse_i64(s) catch { _ => 0 }
+}
+
+/// blooddoom bench: bench <wad> <trace> <repeats> [sums|dump:<file>:<every>]
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let t0 = std.sys.Clock.now()
+        let bytes = std.sys.Fs.read(args[0])?
+        let loaded = try {
+            let wad = blooddoom.parse_wad(bytes)?
+            let idx = wad.find_map("E1M1") ?? 0
+            (wad.load_map(idx)?, blooddoom.AssetStore.from_wad(wad))
+        } catch {
+            blooddoom.WadError { message } => {
+                std.sys.Stdio.eprintln(message)
+                return 1
+            }
+        }
+        let (map, assets) = loaded
+        let t1 = std.sys.Clock.now()
+        let heights = blooddoom.SectorHeights.from_map(map)
+        let sprites: Vec<blooddoom.RenderSprite> = []
+        let cams: Vec<i64> = []
+        let text = std.sys.Fs.read_text(args[1])?
+        for line in text.split("\n") {
+            let p: Vec<str> = line.split(" ")
+            if p[0] == "sector" {
+                heights.ceils[num(p[1]).to_u64()] = num(p[2]).to_f64()
+            } else if p[0] == "sprite" {
+                sprites.push(blooddoom.RenderSprite {
+                    x: num(p[1]).to_f64()
+                    y: num(p[2]).to_f64()
+                    z: num(p[3]).to_f64()
+                    sprite_name: p[4].clone()
+                    flip: false
+                    light_override: -1
+                })
+            } else if p[0] == "frame" {
+                for k in 1..5 {
+                    cams.push(num(p[k]))
+                }
+            }
+        }
+        let weapon = blooddoom.RenderWeapon { sprite_name: "", bob_x: 0.0, bob_y: 0.0, flash_sprite: "" }
+        let scratch = blooddoom.RenderScratch.new()
+        let fb = blooddoom.Framebuffer.new()
+        let frames = cams.len() / 4
+        let repeats = num(args[2]).to_u64()
+        let sums = args.len() > 3 && args[3] == "sums"
+        let every: u64 = if args.len() > 4 { num(args[4]).to_u64() } else { 0 }
+        let dump: Vec<u8> = []
+        let t2 = std.sys.Clock.now()
+        for r in 0..repeats {
+            for i in 0..frames {
+                let hud = blooddoom.RenderHud {
+                    health: 100
+                    armor: 0
+                    ammo: 50
+                    weapon: 2
+                    keys_mask: 0
+                    pain_timer: 0
+                    pickup_timer: 0
+                    kills: 0
+                    total_monsters: 0
+                    level_name: ""
+                    tick: i
+                }
+                blooddoom.render_frame_full(
+                    map, assets,
+                    cams[i * 4].to_f64(), cams[i * 4 + 1].to_f64(), cams[i * 4 + 2].to_f64(),
+                    cams[i * 4 + 3].to_f64() / 1000.0,
+                    heights, sprites, weapon, hud, mut scratch, mut fb
+                )
+                if sums {
+                    let h: u64 = 0
+                    for p in 0..(320 * 168) {
+                        let c = fb.rgba[p * 4].to_u64() * 65536 + fb.rgba[p * 4 + 1].to_u64() * 256 + fb.rgba[p * 4 + 2].to_u64()
+                        h = (h * 31 + c) % 1000000007
+                    }
+                    std.sys.Stdio.eprintln("$i $h")
+                }
+                if every > 0 && i % every == 0 {
+                    for p in 0..(320 * 168) {
+                        dump.push(fb.rgba[p * 4])
+                        dump.push(fb.rgba[p * 4 + 1])
+                        dump.push(fb.rgba[p * 4 + 2])
+                    }
+                }
+            }
+        }
+        let t3 = std.sys.Clock.now()
+        if every > 0 {
+            std.sys.Fs.write(args[3], dump)?
+        }
+        std.sys.Stdio.eprintln("load ${(t1 - t0) / 1000} us, frames ${frames * repeats}, draw ${(t3 - t2) / 1000} us")
+        0
+    }
+}

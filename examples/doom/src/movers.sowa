@@ -1,0 +1,36 @@
+desc Ruchome części mapy: drzwi, windy i opuszczane podłogi. Prędkości są na klatkę, a w sekundzie jest 60 klatek.
+
+type Moving = Floor | Ceiling
+  desc Co się rusza. Drzwi to sektor, którego sufit podnosi się z podłogi.
+
+type Mover
+  desc Sektor w ruchu. Jedzie po kolei do wysokości z path, next to numer następnej, a po pierwszej czeka wait klatek.
+
+  sector: Int
+  moving: Moving
+  speed: Float
+  path: List<Float>
+  next: Int
+  wait: Int
+  resting: Int
+
+fn door(level: Level, sector: Int, speed: Float, closes: Bool) -> Mover
+  desc Drzwi, które się otwierają, a gdy closes, po 4 sekundach zamykają.
+
+fn lift(level: Level, sector: Int) -> Mover
+  desc Winda: zjeżdża do najniższej podłogi obok, czeka 3 sekundy i wraca.
+
+fn lowered(level: Level, sector: Int) -> Mover
+  desc Podłoga, która zjeżdża do najniższej podłogi obok i tam zostaje.
+
+fn height(level: Level, mover: Mover) -> Float
+  desc Na jakiej wysokości jest teraz ruchoma część.
+
+fn advance(level: Level, mover: Mover) -> Level
+  desc Mapa po jednej klatce ruchu.
+
+fn after(level: Level, mover: Mover) -> Mover | Arrived
+  desc Co dalej, gdy mapa jest już po ruchu: kolejna wysokość, czekanie albo koniec.
+
+type Arrived
+  desc Ruch się skończył.

@@ -1,0 +1,20 @@
+desc Stała trasa kamery po całej mapie, do mierzenia szybkości rysowania i sprawdzania obrazu.
+desc Te same klatki rysuje program w Bloodzie, więc czasy i obrazy obu można porównać.
+
+type Tour
+  desc level to mapa z otwartymi drzwiami, a cameras to kolejne klatki.
+
+  level: Level
+  sprites: List<Sprite>
+  cameras: List<Camera>
+
+fn read_tour(text: String, level: Level, art: Art) -> Tour
+  desc Czyta plik trasy. Wiersz to otwarte drzwi (sector), rzecz na mapie (sprite) albo klatka (frame).
+
+fn draw_frame(tour: Tour, art: Art, lens: Lens, pixels: List<Int>, number: Int) -> List<Int>
+  desc Rysuje klatkę trasy o podanym numerze.
+
+fn checksum(pixels: List<Int>) -> Int
+  desc Liczba policzona ze wszystkich punktów widoku. Dla takich samych obrazów jest taka sama.
+  example checksum([]) == 0
+  example checksum([1, 2]) == 33

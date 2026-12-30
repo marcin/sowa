@@ -2227,7 +2227,8 @@ impl<'a> Vm<'a> {
         let t = match (name, args.len()) {
             ("read" | "read_line", 0) => Kt::Str,
             ("read_bytes", 0) => Kt::Bytes,
-            ("args" | "lines", 0) => Kt::list(Kt::Str),
+            ("args" | "lines" | "pressed" | "held", 0) => Kt::list(Kt::Str),
+            ("is_open", 0) => Kt::Bool,
             ("reverse", 0) if matches!(ts[0], Kt::List(_)) => ts[0].clone(),
             ("choice", 1) => ts[1].elem(),
             _ => Kt::Dyn,
@@ -3218,9 +3219,15 @@ pub fn named(n: &str) -> &'static TypeExpr {
 // przy użyciu, a rekurencja ponad limit kończy się zwykłym błędem programu.
 fn on_stack(env: &Env, mutant: Option<&Mutant>, go: impl FnOnce(&mut Vm) + Send) -> i32 {
     let r = std::thread::scope(|s| {
-        std::thread::Builder::new()
+        #[cfg(target_os = "macos")]
+        let work = rt::main_thread::work();
+        #[cfg(target_os = "macos")]
+        let serves = work.is_some();
+        let program = std::thread::Builder::new()
             .stack_size(NATIVE)
-            .spawn_scoped(s, || {
+            .spawn_scoped(s, move || {
+                #[cfg(target_os = "macos")]
+                let _work = work;
                 let x = 0u8;
                 LIMIT.store(&raw const x as usize - NATIVE + RESERVE, Relaxed);
                 let mut vm = Vm {
@@ -3237,8 +3244,13 @@ fn on_stack(env: &Env, mutant: Option<&Mutant>, go: impl FnOnce(&mut Vm) + Send)
                 };
                 vm.program();
                 go(&mut vm);
-            })
-            .map(|t| t.join())
+            });
+        // Okno działa tylko w głównym wątku (main_thread w runtime.rs).
+        #[cfg(target_os = "macos")]
+        if serves {
+            rt::main_thread::serve();
+        }
+        program.map(|t| t.join())
     });
     if matches!(r, Ok(Ok(()))) { 0 } else { 101 }
 }

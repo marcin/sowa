@@ -5,7 +5,7 @@ use crate::project::Project;
 use std::collections::BTreeMap;
 
 pub const PRIMS: [&str; 9] = ["Int", "Money", "Float", "String", "Bool", "Html", "Date", "DateTime", "Bytes"];
-pub const CAPS: [&str; 10] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files", "ExecutableFiles"];
+pub const CAPS: [&str; 11] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files", "ExecutableFiles", "Window"];
 // Typy, które mogą być kluczem słownika, poza wariantami bez danych. Float i Money nie: 0.1 + 0.2 i 0.3
 // to jako Float dwa różne klucze.
 pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
@@ -89,7 +89,7 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 52] = [
 ];
 
 // Metody: typ odbiorcy → dozwolone metody.
-pub const CAP_METHODS: [(&str, &[&str]); 10] = [
+pub const CAP_METHODS: [(&str, &[&str]); 11] = [
     ("Db", &["get", "all", "save", "delete", "transaction"]),
     ("DbRead", &["get", "all"]),
     ("Clock", &["now", "today"]),
@@ -100,9 +100,10 @@ pub const CAP_METHODS: [(&str, &[&str]); 10] = [
     ("Terminal", &["args", "read", "read_line", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]),
     ("Files", &["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]),
     ("ExecutableFiles", &["write"]),
+    ("Window", &["is_open", "show", "set_title", "pressed", "held"]),
 ];
-// Parametry i wynik metod Terminal, Files i ExecutableFiles. Metoda z `FileSaved` w wyniku coś zmienia.
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 18] = [
+// Parametry i wynik metod Terminal, Files, ExecutableFiles i Window. Metoda z `FileSaved` w wyniku coś zmienia.
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 23] = [
     ("Terminal", "args", &[], &["List<String>"]),
     ("Terminal", "read", &[], &["String"]),
     ("Terminal", "read_line", &[], &["String"]),
@@ -121,6 +122,11 @@ pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 18] = [
     ("Files", "list", &["path"], &["List<String>", "FileError"]),
     ("Files", "remove", &["path"], &["FileSaved", "FileError"]),
     ("ExecutableFiles", "write", &["path", "bytes"], &["FileSaved", "FileError"]),
+    ("Window", "is_open", &[], &["Bool"]),
+    ("Window", "show", &["pixels", "width"], &[]),
+    ("Window", "set_title", &["text"], &[]),
+    ("Window", "pressed", &[], &["List<String>"]),
+    ("Window", "held", &[], &["List<String>"]),
 ];
 // Parametry metod Db i DbRead. Klucz i wartość mogą mieć dowolny typ. Metody save i delete nie mają wyniku.
 pub const DB_METHODS: [(&str, &[&str]); 5] = [

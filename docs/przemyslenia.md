@@ -99,7 +99,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 
   Koszt: dłuższe sygnatury i przekazywanie `db` przez kilka warstw. Formatter stawia uprawnienia na końcu listy parametrów, żeby było je łatwo znaleźć. Uprawnień w rekordach nie ma celowo: struktura „wszystkie zależności” zamieniłaby każdą funkcję, która ją dostaje, w funkcję, która może wszystko.
 
-  Odrzucona została też lista modułów z uprawnieniami w `sowa.toml` (`[resources.files]`). Dublowałaby to, co i tak widać w sygnaturach w `src/`, a te są chronione przez CODEOWNERS.
+  Odrzucona została też lista modułów z uprawnieniami w `sowa.toml` (`[resources.files]`). Dublowałaby to, co i tak widać w sygnaturach w `src/`, a te są chronione przez CODEOWNERS. Późniejsze [`only` przy zasobie](#only-gdzie-wolno-używać-zasobu-2026-12-30) to co innego: ogranicza jeden konkretny zasób i obejmuje też funkcje prywatne z `impl/`.
 - **Zatwierdzanie bez plików z zatwierdzeniami.** Wcześniej funkcje z `Net` albo `Db.write` trafiały do `effects.lock` (`approve = true`), a wybrane moduły do mapy efektów (`[review.files]`, `sowa effects`). Całość w [zatwierdzanie.md](zatwierdzanie.md).
 
   | Sposób | Ocena |
@@ -377,6 +377,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - samo `replace`: kojarzy się z zamianą fragmentu tekstu i nie mówi, że chodzi o indeks,
   - osobny typ zmiennej tablicy: czytelnik musiałby wiedzieć, które wartości zmieniają się pod ręką,
   - `replace_at` dla tekstu: znak ma od 1 do 4 bajtów, więc podmiana i tak przesuwa resztę tekstu.
+- **Okno: uprawnienie `Window` (2026-12-30).** Gra i program z rysunkiem potrzebują obrazu i klawiszy, a terminal nie pokaże punktów ani nie powie, że klawisz jest trzymany. Program oddaje gotowy obraz jako zwykłą listę liczb, więc rysowanie to czysta funkcja, którą sprawdza zwykły `example`. Odrzucone:
+  - metody `line`, `rect`, `text` w `Window`: każda to kolejna rzecz do zapamiętania, a rysowanie przez uprawnienie trudniej sprawdzić w teście. Linie i napisy to zwykłe funkcje na liście,
+  - `window.run(state, step, draw)`, w którym pętlę prowadzi runtime: czytelnik musiałby wiedzieć, kto i kiedy woła te funkcje. Zwykłe `while window.is_open()` widać w całości,
+  - osobne `wait` albo zegar do pilnowania tempa: zapomniane daje grę, która na szybszym komputerze jest szybsza. Tempo jest więc częścią `show`,
+  - wbudowany typ z wariantami `Left`, `Up`, `Space`: warianty nie mają przedrostka, więc te nazwy byłyby zajęte we wszystkich programach. Koszt tekstów: literówki `"rigth"` kompilator nie zauważy,
+  - tytuł i rozmiar w `sowa.toml`: rozmiar wynika z obrazu, a tytuł zmienia się w trakcie, np. na liczbę punktów,
+  - biblioteka do okien, np. SDL albo winit: programy musiałyby ją mieć obok siebie albo w środku. AppKit jest w każdym macOS i ładuje się dopiero, gdy program otwiera okno.
 - **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([kompilacja.md](kompilacja.md)).
 - **Nawias przy działaniu po `or` (2026-12-27).** `get(m, k) as Int or 0 + 1` to błąd, który podaje oba zapisy: `(… or 0) + 1` i `… or (0 + 1)`. Czytający nie musi znać kolejności działań, a pomyłka w liczniku nie liczy już po cichu źle. Odrzucone:
   - po `or` całe wyrażenie, jak wcześniej: `or 0 + 1` dodawało jeden tylko wtedy, gdy klucza nie było,
@@ -739,6 +746,33 @@ Opis: [zatwierdzanie.md](zatwierdzanie.md#sowa-ask-pytania-o-luki). Lista mutacj
 
 Do rozstrzygnięcia: scenariusze z kilku wywołań (np. druga faktura w roku), wyniki typu `Html` i czy CI ma wklejać pytania do PR razem z `sowa review`.
 
+## Zmienione wyniki w `sowa review` (2026-12-30)
+
+Opis: [zatwierdzanie.md](zatwierdzanie.md#zmienione-wyniki). Punkt wyjścia: większości funkcji w `src/` człowiek nie będzie czytał, bo to technika, a nie decyzje. Ktoś musiałby jednak rozstrzygnąć, co jest decyzją, a agent mógłby ważną regułę ukryć. Porównanie wyników działa bez względu na to, gdzie leży kod. Odrzucone:
+
+- **Agent oznacza ważne funkcje:** ten, kogo sprawdzamy, wybierałby, co sprawdzamy.
+- **Przenoszenie techniki do `impl/` bez porównania wyników:** `src/` byłoby krótsze, ale zmiana reguły przeniesionej do `impl/` nie zostawiłaby śladu w raporcie.
+- **Pokazywanie zmienionego kodu z `impl/`:** wraca czytanie kodu, a refaktoryzacja wygląda tak samo jak zmiana reguły.
+- **Te same dane co w `sowa ask`, czyli z jednej wersji kodu:** próba na `bmd` tego nie wykryła. Po dopisaniu `"data"` do dozwolonych schematów w `is_safe_url` raport pisał „bez różnic”. Teraz dane powstają z liczb i tekstów obu wersji, najczęściej z tych, które są tylko w jednej, a tekst z kodu jest też wstawiany w teksty z przykładów (`data://x.pl`).
+
+Ograniczenia: rzadki przypadek bez śladu w kodzie, nowa funkcja, zapisy do bazy i wysłane dane.
+
+Do rozstrzygnięcia: czy skoro zmiana wyniku i tak jest widoczna, można odchudzić `src/` do funkcji, które człowiek chce czytać; czy porównywać także scenariusze z `tests/`, żeby objąć zapisy do bazy.
+
+## Użycie zasobów w `sowa review` (2026-12-30)
+
+Opis: [zatwierdzanie.md](zatwierdzanie.md#użycie-zasobów). Uprawnienie mówi, z jakim serwerem wolno się łączyć, ale nie, co tam wolno wysłać. Odrzucone:
+
+- **Zapisywanie użycia w czasie testów:** pokazałoby tylko to, co uruchomił test, a ukryte wywołanie pod rzadkim warunkiem by przeszło. Z kodu widać wszystkie wywołania.
+- **Tylko wywołania metod (`ksef.post`):** ścieżkę i dane może liczyć inna funkcja, więc samo wywołanie się nie zmienia. Stąd lista funkcji, od których zależą dane.
+- **Pokazywanie całego kodu funkcji z uprawnieniami:** to znowu czytanie kodu.
+- **Terminal, zegar, losowość i okno:** nie wynoszą danych ani nic trwale nie zmieniają, a `terminal.write` zagłuszyłby resztę.
+
+Do rozstrzygnięcia:
+
+- **Druga nazwa uprawnienia.** `check` przepuszcza `kopia = ksef`, `[ksef]` i `match ksef`, choć według [zalozenia.md](zalozenia.md) uprawnienie przechodzi tylko przez parametry. Raport to pokazuje, ale prościej byłoby tego zabronić, w obu kompilatorach.
+- **Dozwolone ścieżki w `sowa.toml`**, np. `paths = ["/invoices"]` przy `Http` i podkatalog tylko do odczytu przy `Files`. Wtedy inną ścieżkę zatrzymałby runtime, a nie uwaga człowieka.
+
 ## Biblioteki (2026-12-27)
 
 Opis: [biblioteki.md](biblioteki.md). Odrzucone:
@@ -811,14 +845,45 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 | brakujące zasoby dopiero jako błąd w działaniu | odrzucone: program z `Db` zbudowałby się i zawiódł dopiero u użytkownika strony; błąd przy budowaniu ma linię `sowa.toml` |
 | `Files` z dysku przez WASI | odłożone: w przeglądarce nie ma dysku, a sprawdzanie, że ścieżka nie wychodzi z katalogu, używa funkcji, której WASI nie ma |
 
+`Window` też jeszcze nie działa w przeglądarce. `run` zajmuje wątek aż do końca programu, więc strona nie narysowałaby obrazu między jednym `show` a drugim. Pasuje do tego worker, ale to osobna praca.
+
 To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
+
+## Uprawnienie bez drugiej nazwy (2026-12-30)
+
+`sowa check` przepuszczał `kopia = ksef` i potem `kopia.post(...)`, choć według [zalozenia.md](zalozenia.md#uprawnienia) uprawnienie przechodzi tylko przez parametry. To samo dało się zrobić przez `match`, `as`, `or`, listę, pętlę i lambdę.
+
+| Wariant | Ocena |
+|---|---|
+| **nazwa uprawnienia tylko przed metodą albo w argumencie, którego parametr jest uprawnieniem** | **wybrane**: jedna reguła zamyka wszystkie drogi, a w przykładach i w `compiler-sowa` nie trzeba było nic zmieniać |
+| zakaz tylko dla `kopia = ksef` | odrzucone: zostają `match`, lista i lambda |
+| kompilator śledzi drugie nazwy | odrzucone: człowiek też musiałby je śledzić przy czytaniu |
+| wyjątek dla `_ = ksef`, żeby uciszyć uwagę o nieużywanym parametrze | odrzucone: `_` da się potem odczytać, więc `_.post(...)` obchodziłoby zakaz |
+
+## `only`: gdzie wolno używać zasobu (2026-12-30)
+
+Sygnatura mówi, że funkcja dostaje `Http`, ale nie mówi, który to serwer. Agent może też w `impl/` dopisać prywatną funkcję, która wysyła coś nowego przez zasób dostępny w tym miejscu. `only = ["ksef"]` przy zasobie mówi człowiekowi, które pliki wystarczy obserwować, a resztę odrzuca kompilator. Reguła działa dlatego, że uprawnienie nie ma drugiej nazwy: kompilator przechodzi od `main` za argumentami wywołań i zna każde miejsce, do którego zasób dochodzi.
+
+| Wariant | Ocena |
+|---|---|
+| **`only = [...]` przy zasobie, zakaz wywołania metody poza listą** | **wybrane**: jedno pole w pliku, który człowiek i tak zatwierdza; dotyczy konkretnego zasobu |
+| zakaz także przekazywania zasobu dalej | odrzucone: na liście musiałby stać `main` i każda warstwa po drodze, więc lista przestałaby mówić, kto naprawdę używa zasobu |
+| lista dla typu, np. wszystkie `Http` | odrzucone: jeden dozwolony serwer otwierałby pozostałe |
+| osobna sekcja „moduł → zasoby” | odrzucone: to samo w drugim miejscu, daleko od adresu zasobu |
+| lista funkcji zamiast modułów | odrzucone: funkcje prywatne zmieniają się często, a wtedy każda zmiana wymaga zgody na `sowa.toml` |
+| wzorce i całe katalogi (`"tax/*"`) | odrzucone na razie: nowy plik w katalogu dostawałby zasób bez decyzji człowieka |
+| obowiązkowe `only` | odrzucone: w małym programie to tylko dodatkowy wpis |
+
+Literówka w nazwie pola (`onyl`) po cichu wyłączałaby ochronę, dlatego nieznane pole jest teraz błędem przy każdym typie zasobu. Wcześniej `Db`, `DbRead`, `Http`, `Mailer`, `Clock` i `Random` je pomijały.
+
+`only` nie sprawdza, co moduł z listy robi z zasobem. Możliwy następny krok to lista ścieżek przy `Http`.
 
 ## Otwarte pytania
 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?
