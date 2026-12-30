@@ -433,10 +433,15 @@ fn method(c: Ctx, s: Low, e: Expr, object: Expr, name: String, types: List<TypeE
   if positional && len(vs) == 1 && name == "reverse" && is_list(at(vs, 0).kind)
     return method_reverse(c, m.state, at(vs, 0))
   k = method_kind(name, vs)
-  shapes = type_args(placed(names.named(name) with args: types, "e" + to_string(e.id)))
-  v = invoke(c, m.state, e, name, vs, args.map(a => a.name), shapes)
+  v = invoke(c, m.state, e, name, vs, args.map(a => a.name), method_types(e.id, types))
   x = v.value
   return coerce(c, v.state, x, k)
+
+fn method_types(id: Int, types: List<TypeExpr>) -> List<PlacedType>
+  var out = []
+  for t in types
+    out = out + [placed(t, "e" + to_string(id) + ".t" + to_string(len(out)))]
+  return out
 
 // Zmienna z otoczenia przypisywana w lambdzie zmienia się tylko w kopii, więc taka lambda jest osobną funkcją.
 fn method_inlines(s: Low, f: Expr) -> Bool
