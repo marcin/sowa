@@ -1,0 +1,111 @@
+desc
+  Kod pośredni: bloki instrukcji na rejestrach bez ograniczenia ich liczby.
+  Odpowiada compiler/src/native/ir.rs i ma te same numery rejestrów, bloków i miejsc w ramce.
+
+type Class = IntClass | FloatClass
+  desc Rodzaj rejestru.
+
+type Operand = InReg(reg: Int) | Imm(value: Int) | WideImm(high: Int, low: Int)
+  desc
+    Drugi argument instrukcji. WideImm to liczba 64-bitowa jako dwie połówki po 32 bity bez znaku.
+    Stoi tylko tam, gdzie liczba nie mieści się w Int.
+
+type Memory = SlotAt(slot: Int, offset: Int) | RegAt(reg: Int, offset: Int)
+  desc Miejsce w pamięci: w ramce funkcji albo pod adresem z rejestru.
+
+type Alu = AluAdd | AluSub | AluMul | AluAnd | AluOr | AluXor | AluShl | AluShr | AluDiv | AluRem
+
+type FloatOp = FloatAdd | FloatSub | FloatMul | FloatDiv
+
+type FloatFn = FloatSqrt | FloatAbs
+
+type Compare = CcEq | CcNe | CcHs | CcLo | CcMi | CcPl | CcHi | CcLs | CcGe | CcLt | CcGt | CcLe
+  desc Warunki ARM64. Hs, Lo, Hi i Ls porównują liczby bez znaku.
+
+type Size = SizeB | SizeW | SizeX | SizeD
+  desc 1, 4 albo 8 bajtów; SizeD to 8 bajtów w rejestrze Float.
+
+type Target = FnTarget(id: Int) | HelpTarget(id: Int)
+  desc Funkcja programu albo funkcja runtime o numerze z tablicy TABLE w help.rs.
+
+type Why = WhyInt(reg: Int) | WhyMul | WhyFin | WhyDiv | WhyRem(reg: Int) | WhyAt(index: Int, length: Int)
+  desc Skąd wziął się błąd w programie.
+
+type Clean
+  desc
+    Wartość do zwolnienia, gdy błąd przerywa funkcję. next to numer następnej, a -1 oznacza koniec listy
+    (DONE w ir.rs).
+
+  rep: Int
+  what: Held
+  next: Int
+
+type Held = HeldReg(reg: Int) | HeldMemory(at: Memory)
+
+type MaybeReg = NoReg | Reg(reg: Int)
+
+type MaybeClean = NoClean | CleanAt(id: Int)
+
+type Ins = LoadInt(d: Int, value: Int) | LoadWide(d: Int, high: Int, low: Int) | LoadFloat(d: Int, value: Float)
+  | Move(d: Int, from: Int)
+  | IntOp(op: Alu, d: Int, left: Int, right: Operand)
+  | FloatBin(op: FloatOp, d: Int, left: Int, right: Int)
+  | FloatUnary(op: FloatFn, d: Int, value: Int)
+  | ToFloat(d: Int, value: Int) | FloorOf(d: Int, value: Int)
+  | Load(size: Size, d: Int, at: Memory) | Store(size: Size, value: Operand, at: Memory)
+  | LoadIndex(size: Size, d: Int, base: Int, index: Int)
+  | AddressOf(d: Int, at: Memory) | DataAt(d: Int, offset: Int) | CodeAt(d: Int, id: Int) | OneAt(d: Int, id: Int)
+  | CopyBytes(to: Memory, from: Memory, size: Int)
+  | SetIf(cc: Compare, d: Int, left: Int, right: Operand)
+  | FloatSetIf(cc: Compare, d: Int, left: Int, right: Int)
+  | Select(cc: Compare, d: Int, left: Int, right: Operand, yes: Int, no: MaybeReg)
+  | CallFn(target: Target, args: List<Operand>, result: MaybeReg, clean: MaybeClean)
+  | CheckInt(reg: Int, low: Bool, high: Bool, clean: Int)
+  | MulCheck(d: Int, left: Int, right: Operand, clean: Int)
+  | CheckFloat(reg: Int, clean: Int)
+  | Trap(cc: Compare, left: Int, right: Operand, why: Why, clean: Int)
+  | Retain(reg: Int) | Release(reg: Int, rep: Int) | ReleaseMemory(at: Memory, rep: Int)
+  | Jump(to: Int) | Branch(cc: Compare, left: Int, right: Operand, yes: Int, no: Int)
+  | FloatBranch(cc: Compare, left: Int, right: Int, yes: Int, no: Int)
+  | Ret(value: MaybeReg) | Fail(error: Int, clean: Int)
+  desc Instrukcje w tej samej kolejności co `enum Ins` w ir.rs.
+
+type Block
+  ins: List<Ins>
+  depth: Int
+
+type Early
+  desc Wyjście przed założeniem ramki: gdy warunek jest spełniony, wynikiem jest value.
+
+  cc: Compare
+  param: Int
+  against: Operand
+  value: Operand
+
+type Func
+  desc Jedna funkcja. Rejestr, miejsce, blok i sprzątanie o numerze n to n-ty element listy.
+
+  name: String
+  params: List<Int>
+  regs: List<Class>
+  slots: List<Int>
+  blocks: List<Block>
+  order: List<Int>
+  cleans: List<Clean>
+  early: List<Early>
+
+type MaybeFunc = NoFunc | Func
+
+type Program
+  desc
+    Wynik generatora kodu przed zamianą na rozkazy. funcs ma dziury (NoFunc) po odrzuconych próbach,
+    places to miejsca w danych, w które trzeba wpisać położenie funkcji.
+
+  funcs: List<MaybeFunc>
+  data: Bytes
+  ones: Int
+  places: List<FnPlace>
+
+type FnPlace
+  offset: Int
+  id: Int

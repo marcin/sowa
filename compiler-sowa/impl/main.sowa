@@ -1,0 +1,4 @@
+fn main(terminal: Terminal, files: Files)
+  _ = files
+  terminal.write_error("jeszcze nic\n")
+  terminal.exit(2)

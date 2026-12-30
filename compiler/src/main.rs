@@ -18,6 +18,7 @@ mod codegen;
 mod codegen_rs;
 mod dirs;
 mod docslock;
+mod dump;
 mod env;
 mod lexer;
 mod fuse;
@@ -112,6 +113,23 @@ fn main() -> ExitCode {
         eprintln!("{}", USAGE);
         return ExitCode::from(2);
     };
+    if cmd == "dump" {
+        let [_, stage, path] = &args[..] else {
+            eprintln!("użycie: sowa dump ETAP ŚCIEŻKA");
+            return ExitCode::from(2);
+        };
+        return match dump::run(stage, path) {
+            Ok(s) => {
+                use std::io::Write;
+                let _ = std::io::stdout().write_all(s.as_bytes());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{}", e);
+                ExitCode::FAILURE
+            }
+        };
+    }
     let mut fakes = vec![];
     let mut rust = true;
     let mut panic_abort = false;

@@ -1,0 +1,6 @@
+desc Kompilator Sowy napisany w Sowie.
+
+fn main(terminal: Terminal, files: Files)
+  desc
+    Kompiluje projekt z katalogu podanego jako argument.
+    Bez `Http` wśród parametrów widać, że niczego nie wysyła do sieci.

@@ -273,6 +273,19 @@ impl Code {
         }
     }
 
+    // Dla sowa dump code.
+    pub fn show(&self) -> String {
+        let mut s: String = self.w.iter().map(|w| format!("{w:08x}\n")).collect();
+        for (at, rel, sym) in &self.rels {
+            let r = if *rel == Rel::Call { "call" } else { "page" };
+            s.push_str(&format!("{at} {r} {sym:?}\n"));
+        }
+        let mut fns: Vec<_> = self.fns.iter().map(|(f, at)| (*at, format!("fn {f}"))).collect();
+        fns.extend(self.thunks.iter().map(|(t, at)| (*at, format!("{t:?}"))));
+        fns.sort();
+        fns.iter().for_each(|(at, n)| s.push_str(&format!("{at} {n}\n")));
+        s
+    }
     pub fn fn_at(&self, f: u32) -> Option<usize> {
         self.fns.get(&f).map(|w| w * 4)
     }

@@ -1,0 +1,8 @@
+[project]
+name = "compiler"
+
+[resources]
+files = { type = "Files", dir = "." }
+
+[resources.test]
+files = { type = "Files", dir = "memory" }
