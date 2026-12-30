@@ -271,7 +271,65 @@ fn float_reg(v: Val) -> Int
 
 // lower.rs:905
 fn to_dyn(c: Ctx, s: Low, v: Val) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji to_dyn"), value: never_val())
+  m = sure(s, v)
+  x = m.value
+  g = m.state
+  match x.kind
+    KDyn => return MadeVal(state: g, value: x)
+    KNever => return MadeVal(state: g, value: unit_val())
+    KInt => return dyn_plain(dyn_tag(g, 1, x))
+    KFloat => return dyn_plain(dyn_tag(g, 3, x))
+    KBool => return dyn_bool(g, x)
+    KText => return dyn_same(c, dyn_tag(g, 7, x), x)
+    KBytes => return dyn_same(c, dyn_tag(g, 11, x), x)
+    KList l =>
+      if l.item is KDyn || l.item is KNever
+        return dyn_same(c, dyn_tag(g, 9, x), x)
+      return dyn_built(c, g, x)
+    _ => return dyn_built(c, g, x)
+
+// Numer wariantu V i bity wartości w nowym miejscu.
+fn dyn_tag(s: Low, number: Int, v: Val) -> Low
+  g = temp(s, KDyn)
+  m = last_place(g)
+  h = ins(g, Store(size: SizeX, value: Imm(value: number), at: m))
+  match v.at
+    AtOperand o => return ins(h, Store(size: SizeX, value: o.value, at: past(m, 8)))
+    AtFloat f => return ins(h, Store(size: SizeD, value: InReg(reg: f.reg), at: past(m, 8)))
+    AtMemory f => return copy(h, past(m, 8), f.at, 16)
+    AtNone => return h
+
+fn dyn_plain(s: Low) -> MadeVal
+  m = last_place(s)
+  return MadeVal(state: s, value: new_val(KDyn, AtMemory(at: m), 0))
+
+fn dyn_bool(s: Low, v: Val) -> MadeVal
+  g = temp(s, KDyn)
+  m = last_place(g)
+  h = ins(g, Store(size: SizeX, value: Imm(value: 4), at: m))
+  return MadeVal(state: ins(h, Store(size: SizeB, value: opnd(v), at: past(m, 1))), value: new_val(KDyn, AtMemory(at: m), 0))
+
+// Bity są te same, więc zmienia się tylko właściciel.
+fn dyn_same(c: Ctx, s: Low, v: Val) -> MadeVal
+  m = AtMemory(at: last_place(s))
+  if v.tok == 0
+    return MadeVal(state: s, value: (new_val(KDyn, m, 0) with konst: v.konst))
+  return owned(c, let_go(s, v.tok), KDyn, m)
+
+fn dyn_built(c: Ctx, s: Low, v: Val) -> MadeVal
+  e = el(c, s, v.kind)
+  number = e.value
+  o = own(c, e.state, v)
+  place = o.value
+  f = mem_at(o.state, place, v.kind)
+  from = f.value
+  var g = temp(f.state, KDyn)
+  m = last_place(g)
+  to = addr_of(g, m)
+  g = addr(g, m)
+  a = addr_of(g, from)
+  g = call(c, addr(g, from), "tv_", [to, a, Imm(value: number)])
+  return owned(c, g, KDyn, AtMemory(at: m))
 
 // lower.rs:955
 fn from_dyn(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
@@ -279,7 +337,64 @@ fn from_dyn(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
 
 // lower.rs:1025
 fn coerce(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji coerce"), value: never_val())
+  if v.kind == k
+    return MadeVal(state: s, value: v)
+  if v.kind is KNever
+    return coerce_never(s, k)
+  if fits(s.kinds, v.kind, k)
+    if v.tok == 0
+      return MadeVal(state: s, value: v with kind: k)
+    return owned(c, let_go(s, v.tok), k, v.at)
+  if is_union(k) && not is_union(v.kind)
+    match arm_for(s.kinds, v.kind, k)
+      NoKind => _ = k
+      Kind arm => return boxed(c, s, v, arm, k)
+  // Na Dyn zamienia `to_dyn`: w unii z członem Dyn może leżeć też rekord.
+  if k is KDyn
+    return to_dyn(c, s, v)
+  if is_union(v.kind) && has_arm(s.kinds, v.kind, k)
+    return unboxed(c, s, v, k)
+  if v.kind is KDyn
+    return from_dyn(c, s, v, k)
+  if v.kind is KInt && k is KFloat
+    o = opnd(v)
+    r = reg_of(s, o)
+    g = reg(s, o)
+    d = next_reg(g)
+    return MadeVal(state: float_ins(g, ToFloat(d: d, value: r)), value: new_val(KFloat, AtFloat(reg: d), 0))
+  return coerce_conv(c, s, v, k)
+
+// Wartość, której nie ma: kod, który jej używa, nigdy się nie wykona.
+fn coerce_never(s: Low, k: Kind) -> MadeVal
+  match k
+    KDyn => return MadeVal(state: s, value: unit_val())
+    KFloat =>
+      r = next_reg(s)
+      return MadeVal(state: float_ins(s, LoadFloat(d: r, value: 0.0)), value: new_val(KFloat, AtFloat(reg: r), 0))
+    KText =>
+      g = temp(s, k)
+      m = last_place(g)
+      return MadeVal(state: copy_zero(g, m), value: (new_val(KText, AtMemory(at: m), 0) with konst: true))
+    _ => return MadeVal(state: s, value: new_val(k, AtOperand(value: Imm(value: 0)), 0))
+
+fn coerce_conv(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
+  e = el(c, s, v.kind)
+  a = e.value
+  f = el(c, e.state, k)
+  b = f.value
+  o = own(c, f.state, v)
+  place = o.value
+  p = mem_at(o.state, place, v.kind)
+  from = p.value
+  var g = temp(p.state, k)
+  to = last_place(g)
+  x = addr_of(g, to)
+  g = addr(g, to)
+  y = addr_of(g, from)
+  g = try_call(c, addr(g, from), "conv", [x, Imm(value: b), y, Imm(value: a)])
+  w = load(g, to, k)
+  z = w.value.at
+  return owned(c, w.state, k, z)
 
 // Człon unii, którym stanie się wartość rodzaju k.
 // lower.rs:1089
