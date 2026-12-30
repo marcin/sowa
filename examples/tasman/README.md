@@ -4,7 +4,7 @@ Gra logiczna z 1995 roku, napisana wtedy w Turbo Pascalu 7 na DOS-a, a tu przepi
 
 ![Dwa ekrany gry: tytuł ułożony z desek i plansza 1 z Tasmanem, monetami, kamieniami i murem](widok.png)
 
-Grafika jest taka sama co do punktu. Obrazki, plansze i czcionki to oryginalne pliki gry, a `sowa test` porównuje skróty 13 ekranów ze skrótami klatek oryginału z emulatora DOSBox-X ([docs/ekrany.md](docs/ekrany.md#porównanie-z-oryginałem)). Dźwięk to ta sama fala, którą Turbo Pascal wysyłał do głośnika w komputerze ([docs/ekrany.md](docs/ekrany.md#dźwięk)).
+Grafika jest taka sama co do punktu. Obrazki i plansze to oryginalne pliki gry, litery są przepisane do własnego formatu ([docs/format-plikow.md](docs/format-plikow.md#czcionki)), a `sowa test` porównuje skróty 13 ekranów ze skrótami klatek oryginału z emulatora DOSBox-X ([docs/ekrany.md](docs/ekrany.md#porównanie-z-oryginałem)). Dźwięk to ta sama fala, którą Turbo Pascal wysyłał do głośnika w komputerze ([docs/ekrany.md](docs/ekrany.md#dźwięk)).
 
 Przykład pokazuje:
 
@@ -69,7 +69,7 @@ tasman/
     canvas.sowa        ekran w pamięci i obraz dla okna
     sound.sowa         głośnik z komputera PC
   impl/                kod tych funkcji
-    dane/              oryginalne pliki gry i czcionki
+    dane/              oryginalne pliki gry i trzy kroje pisma
   tests/               ekrany, przypadki brzegowe reguł, zapis planszy
   docs/                reguły, ekrany i formaty plików
   plansze/             własne plansze gracza

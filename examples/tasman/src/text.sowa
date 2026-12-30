@@ -1,16 +1,15 @@
-desc Zamienia napisy na punkty, takimi samymi czcionkami jak Turbo Pascal.
+desc Zamienia napisy na punkty, takie same jak na ekranie z 1995 roku.
 why format-plikow.md#czcionki
 
 type Fonts
-  desc Pliki czcionek: signs i letters to znaki 8×8, a button i upright to czcionki kreskowe.
+  desc Trzy kroje pisma. Każdy znak to jego wiersze, w których `1` to punkt, a `0` tło.
 
-  signs: Bytes
-  letters: Bytes
-  button: Bytes
-  upright: Bytes
+  small: Map<String, List<String>>
+  slim: Map<String, List<String>>
+  upright: Map<String, List<String>>
 
 fn load_fonts(data: Files) -> Fonts
-  desc Czyta czcionki z plików gry.
+  desc Czyta trzy kroje pisma z plików tekstowych.
 
 fn dots(draw: Draw, fonts: Fonts) -> Draw
   desc Zamienia Label na Dots, a inne polecenia zostawia bez zmian.

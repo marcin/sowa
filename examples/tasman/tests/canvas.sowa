@@ -25,3 +25,7 @@ test Ekrany widoczne tylko przez chwilę
   checksum(painted(title, pressed_button(InfoButton), pictures, fonts)) == 451341810
   editor = screen_after(["Escape", "e"], data, own)
   checksum(painted(editor, missing_screen(), pictures, fonts)) == 46705848
+
+// Napis „Test” z boku, gdy gracz próbuje własną planszę. Skrót jest z tej wersji, a nie z klatki oryginału.
+test Pionowy napis
+  checksum(painted(black_canvas(), test_sign(), load_pictures(data), load_fonts(data))) == 28361289

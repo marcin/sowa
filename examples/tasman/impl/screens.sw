@@ -178,10 +178,10 @@ fn slowdown_field(slowdown: Int) -> List<Draw>
 
 fn test_sign() -> List<Draw>
   return lowered(plate(0, 170, 70, 270) + [
-    Label(x: 1, y: 170, colour: 8, face: Upright, text: "Test"),
-    Label(x: 2, y: 170, colour: 8, face: Upright, text: "Test"),
-    Label(x: 2, y: 171, colour: 8, face: Upright, text: "Test"),
-    Label(x: 1, y: 171, colour: 0, face: Upright, text: "Test"),
+    Label(x: 19, y: 172, colour: 8, face: Upright, text: "Test"),
+    Label(x: 20, y: 172, colour: 8, face: Upright, text: "Test"),
+    Label(x: 20, y: 173, colour: 8, face: Upright, text: "Test"),
+    Label(x: 19, y: 173, colour: 0, face: Upright, text: "Test"),
   ])
 
 fn death_faces() -> List<Draw>
