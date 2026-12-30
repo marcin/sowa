@@ -5713,6 +5713,7 @@ pub enum Cap {
     Files(Box<dyn FilesApi>),
     ExecutableFiles(Box<dyn FilesApi>),
     Window(Box<dyn WindowApi>),
+    Speaker(Box<dyn SpeakerApi>),
 }
 impl Cap {
     fn name(&self) -> &'static str {
@@ -5727,6 +5728,7 @@ impl Cap {
             Cap::Files(_) => "Files",
             Cap::ExecutableFiles(_) => "ExecutableFiles",
             Cap::Window(_) => "Window",
+            Cap::Speaker(_) => "Speaker",
         }
     }
 }
@@ -7267,6 +7269,240 @@ impl WindowApi for NoWindow {
     }
 }
 
+// ---------- Speaker ----------
+
+// Tak jak przy oknie, runtime zna głośnik tylko przez dyn, więc program bez zasobu Speaker nie ma tego kodu.
+pub trait SpeakerApi {
+    // Próbki trafiają na koniec tego, co już gra; funkcja nie czeka, aż zabrzmią.
+    fn play(&self, samples: &[i16]) -> Result<(), Ctl>;
+}
+fn speaker_play(speaker: &dyn SpeakerApi, samples: &V) -> R {
+    let V::List(xs) = samples else { return terr("speaker.play: dźwięk musi być listą próbek Int") };
+    let mut out = Vec::with_capacity(xs.len());
+    for (i, x) in xs.iter().enumerate() {
+        match x {
+            V::Int(n @ -32768..=32767) => out.push(*n as i16),
+            _ => return terr(format!("speaker.play: próbka {} to {}, a ma być liczbą od -32768 do 32767", i, show(x))),
+        }
+    }
+    if !out.is_empty() {
+        speaker.play(&out)?;
+    }
+    Ok(V::Unit)
+}
+
+pub fn mk_speaker(_: &Spec) -> R {
+    let sp: Box<dyn SpeakerApi> = if TESTS.get() { Box::new(NoSpeaker) } else { real_speaker()? };
+    Ok(V::Cap(Rc::new(Cap::Speaker(sp))))
+}
+#[cfg(target_os = "macos")]
+fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
+    mac_sound::open()
+}
+#[cfg(not(target_os = "macos"))]
+fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
+    terr("Speaker działa na razie tylko na macOS")
+}
+
+// W testach nic nie gra, a próbki i tak są sprawdzane.
+struct NoSpeaker;
+impl SpeakerApi for NoSpeaker {
+    fn play(&self, _: &[i16]) -> Result<(), Ctl> {
+        Ok(())
+    }
+}
+
+// Domyślne wyjście dźwięku z systemu (AudioUnit); funkcje daje dlopen, tak jak w oknie. Działa od pierwszego
+// dźwięku do końca programu, a gdy nie ma co grać, dostaje ciszę.
+#[cfg(target_os = "macos")]
+mod mac_sound {
+    use super::*;
+    use core::sync::atomic::{
+        AtomicPtr, AtomicUsize,
+        Ordering::{Acquire, Relaxed, Release},
+    };
+    use std::ffi::c_void;
+    use std::mem::transmute;
+    use std::ptr::null_mut;
+
+    type Ptr = *mut c_void;
+
+    // AudioComponentDescription
+    #[repr(C)]
+    struct Component {
+        kind: u32,
+        subkind: u32,
+        maker: u32,
+        flags: u32,
+        mask: u32,
+    }
+    // AudioStreamBasicDescription
+    #[repr(C)]
+    struct Format {
+        rate: f64,
+        id: u32,
+        flags: u32,
+        packet_bytes: u32,
+        packet_frames: u32,
+        frame_bytes: u32,
+        channels: u32,
+        bits: u32,
+        reserved: u32,
+    }
+    // AudioBufferList z jednym buforem, bo dźwięk jest mono.
+    #[repr(C)]
+    struct Buffers {
+        count: u32,
+        // Opis bufora zaczyna się od adresu podzielnego przez 8.
+        gap: u32,
+        channels: u32,
+        bytes: u32,
+        data: *mut i16,
+    }
+    type Render = unsafe extern "C" fn(Ptr, Ptr, Ptr, u32, u32, *mut Buffers) -> i32;
+    // AURenderCallbackStruct
+    #[repr(C)]
+    struct Callback(Render, Ptr);
+
+    #[repr(C)]
+    struct Api {
+        find: unsafe extern "C" fn(Ptr, *const Component) -> Ptr,
+        new: unsafe extern "C" fn(Ptr, *mut Ptr) -> i32,
+        set: unsafe extern "C" fn(Ptr, u32, u32, u32, *const c_void, u32) -> i32,
+        init: unsafe extern "C" fn(Ptr) -> i32,
+        start: unsafe extern "C" fn(Ptr) -> i32,
+    }
+
+    // Dźwięk z jednego play. Program dopisuje następne na końcu, a wątek systemu idzie po nich i niczego nie
+    // przydziela ani nie zwalnia, bo pamięć w programie z ministd.rs jest dla jednego wątku.
+    struct Part {
+        samples: Vec<i16>,
+        next: AtomicPtr<Part>,
+    }
+    fn part(samples: &[i16]) -> *mut Part {
+        Box::into_raw(Box::new(Part { samples: samples.to_vec(), next: AtomicPtr::new(null_mut()) }))
+    }
+    // Miejsce, w którym jest wątek systemu.
+    struct Place {
+        part: AtomicPtr<Part>,
+        index: AtomicUsize,
+    }
+    unsafe extern "C" fn render(place: Ptr, _: Ptr, _: Ptr, _: u32, _: u32, out: *mut Buffers) -> i32 {
+        // SAFETY: Place żyje do końca programu, a części od `part` w przód zwalnia dopiero play po ich zagraniu.
+        // System daje bufor na `bytes` bajtów.
+        unsafe {
+            let place = &*(place as *const Place);
+            let out = std::slice::from_raw_parts_mut((*out).data, (*out).bytes as usize / 2);
+            let mut now = place.part.load(Relaxed);
+            let mut index = place.index.load(Relaxed);
+            for x in out {
+                while index == (&(*now).samples).len() {
+                    let next = (*now).next.load(Acquire);
+                    if next.is_null() {
+                        break;
+                    }
+                    (now, index) = (next, 0);
+                }
+                let sample = (&(*now).samples).get(index);
+                *x = sample.copied().unwrap_or(0);
+                index += sample.is_some() as usize;
+            }
+            place.index.store(index, Relaxed);
+            place.part.store(now, Release);
+        }
+        0
+    }
+
+    enum Output {
+        New,
+        // Miejsce, pierwsza niezwolniona część i ostatnia. Nikt ich nie zwalnia na końcu programu, bo wątek
+        // systemu może jeszcze z nich czytać.
+        Runs(&'static Place, *mut Part, *mut Part),
+        // Komputer bez głośników: program działa dalej, tylko po cichu.
+        Silent,
+    }
+    struct Mac(Api, RefCell<Output>);
+
+    pub fn open() -> Result<Box<dyn SpeakerApi>, Ctl> {
+        let p = dlfuns(
+            &[c"/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox"],
+            [
+                c"AudioComponentFindNext",
+                c"AudioComponentInstanceNew",
+                c"AudioUnitSetProperty",
+                c"AudioUnitInitialize",
+                c"AudioOutputUnitStart",
+            ],
+        );
+        let Some(p) = p else { return terr("Speaker: nie ma biblioteki AudioToolbox") };
+        // SAFETY: pola Api stoją w tej samej kolejności co nazwy.
+        Ok(Box::new(Mac(unsafe { transmute::<[*mut u8; 5], Api>(p) }, RefCell::new(Output::New))))
+    }
+
+    impl Mac {
+        // false: nie ma na czym grać.
+        fn start(&self, place: &'static Place) -> bool {
+            // 'auou', 'def ', 'appl': wyjście, które człowiek wybrał w ustawieniach.
+            let wanted = Component { kind: 0x6175_6f75, subkind: 0x6465_6620, maker: 0x6170_706c, flags: 0, mask: 0 };
+            // 'lpcm', liczby ze znakiem (4) bez przerw między próbkami (8)
+            let format = Format {
+                rate: 44100.0,
+                id: 0x6c70_636d,
+                flags: 4 | 8,
+                packet_bytes: 2,
+                packet_frames: 1,
+                frame_bytes: 2,
+                channels: 1,
+                bits: 16,
+                reserved: 0,
+            };
+            let callback = Callback(render, place as *const Place as Ptr);
+            let a = &self.0;
+            // SAFETY: opisy żyją przez całe wywołania, a rozmiary to rozmiary tych struktur.
+            unsafe {
+                let found = (a.find)(null_mut(), &wanted);
+                let mut unit = null_mut();
+                !found.is_null()
+                    && (a.new)(found, &mut unit) == 0
+                    // StreamFormat (8) i SetRenderCallback (23) na wejściu (1) tego wyjścia
+                    && (a.set)(unit, 8, 1, 0, &raw const format as *const c_void, size_of::<Format>() as u32) == 0
+                    && (a.set)(unit, 23, 1, 0, &raw const callback as *const c_void, size_of::<Callback>() as u32) == 0
+                    && (a.init)(unit) == 0
+                    && (a.start)(unit) == 0
+            }
+        }
+    }
+    impl SpeakerApi for Mac {
+        fn play(&self, samples: &[i16]) -> Result<(), Ctl> {
+            let mut output = self.1.borrow_mut();
+            match &mut *output {
+                Output::Silent => {}
+                Output::New => {
+                    let first = part(samples);
+                    let place = Place { part: AtomicPtr::new(first), index: AtomicUsize::new(0) };
+                    let place: &'static Place = Box::leak(Box::new(place));
+                    *output = if self.start(place) { Output::Runs(place, first, first) } else { Output::Silent };
+                }
+                Output::Runs(place, first, last) => {
+                    let new = part(samples);
+                    // SAFETY: wątek systemu nie wraca do części przed `part`, a `last` jest zawsze niezwolniona.
+                    unsafe {
+                        (**last).next.store(new, Release);
+                        *last = new;
+                        let now = place.part.load(Acquire);
+                        while *first != now {
+                            let next = (**first).next.load(Relaxed);
+                            drop(Box::from_raw(*first));
+                            *first = next;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
 // Okna na macOS wolno dotykać tylko w głównym wątku. Program po rustc z `std` i `sowa run` działa w osobnym
 // wątku z dużym stosem, więc główny czeka w serve i robi to, co mu zleci do_main. Program z ministd.rs i po
 // --native sam jest w głównym wątku.
@@ -7720,6 +7956,7 @@ pub fn maker(ty: &str) -> (&'static str, fn(&Spec) -> R) {
         "Http" => ("mk_http", mk_http),
         "Mailer" => ("mk_mailer", mk_mailer),
         "Window" => ("mk_window", mk_window),
+        "Speaker" => ("mk_speaker", mk_speaker),
         #[cfg(not(sowa_mini))]
         "Server" => ("mk_server", mk_server),
         #[cfg(not(sowa_mini))]
@@ -9118,6 +9355,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held") => {
                 window_call(&**w, name, arg(0, if name == "show" { "pixels" } else { "text" }), arg(1, "width"))
             }
+            (Cap::Speaker(sp), "play") => speaker_play(&**sp, &arg(0, "samples")),
             (Cap::Server(site, serve), "serve") => serve(*site, &arg(0, "handler")),
             _ => nomethod(),
         },

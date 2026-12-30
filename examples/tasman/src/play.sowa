@@ -36,4 +36,4 @@ fn play(game: Game, direction: Direction, ms: Int) -> Played
   example play(new_game(level_items(["TE$"]), 100, 0, 0), ToRight, 10).outcome == Going
 
 fn next_tick(game: Game) -> Int(α >= 10 && α <= 100)
-  desc Po ilu milisekundach strona ma się znowu odezwać.
+  desc Po ilu milisekundach gra ma zrobić następny krok, jeśli nikt nie naciśnie klawisza.

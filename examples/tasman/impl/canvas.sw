@@ -69,3 +69,31 @@ fn screen_after(keys: List<String>, data: Files, own: Files) -> Canvas
       now = step(now.state, key, 0, levels)
     canvas = painted(canvas, now.show, pictures, fonts)
   return canvas
+
+fn window_picture(canvas: Canvas) -> List<Int>
+  var picture = []
+  var y = 0
+  while y < 960
+    // Ten sam wiersz ekranu zajmuje 2 albo 3 wiersze obrazu, więc wystarczy policzyć go raz.
+    row = y * 350 / 960
+    line = window_line(canvas.pixels, row)
+    while y < 960 && y * 350 / 960 == row
+      picture = picture + line
+      y = y + 1
+  return picture
+
+fn window_line(pixels: Bytes, row: Int) -> List<Int>
+  colours = palette()
+  var line = []
+  var i = row * 640
+  while i < (row + 1) * 640
+    colour = at(colours, at(pixels, i))
+    line = line + [colour, colour]
+    i = i + 1
+  return line
+
+// Kolory karty EGA w kolejności numerów, zapisane jako czerwony * 65536 + zielony * 256 + niebieski.
+fn palette() -> List<Int>
+  dark = [0, 170, 43520, 43690, 11141120, 11141290, 11162880, 11184810]
+  light = [5592405, 5592575, 5635925, 5636095, 16733525, 16733695, 16777045, 16777215]
+  return dark + light

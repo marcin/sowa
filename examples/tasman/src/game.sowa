@@ -16,7 +16,7 @@ type Draft
 
 type State
   desc
-    Wszystko, co gra pamięta. Trzyma to strona i odsyła przy każdym klawiszu.
+    Wszystko, co gra pamięta.
     seed to stan losowania, start_points to punkty z początku planszy, number to numer planszy, a testing mówi,
     że gracz sprawdza planszę z edytora.
 
@@ -43,7 +43,7 @@ fn first_step(levels: List<Level>) -> Step
 
 fn step(state: State, key: String, ms: Int, levels: List<Level>) -> Step
   desc
-    Klawisz ma nazwę z przeglądarki, np. `ArrowLeft`, `F10`, `a`, a z Altem `Alt+z`. Pusty tekst to brak klawisza.
+    Klawisz ma nazwę z {game_key}, np. `ArrowLeft`, `F10`, `a`, a z Altem `Alt+z`. Pusty tekst to brak klawisza.
     ms to czas od końca poprzedniego pokazu.
   doc ekrany.md#kolejność-ekranów
 

@@ -125,7 +125,7 @@ fn play_step(state: State, key: String, ms: Int, levels: List<Level>) -> Step
         return playing(now with game: played.game with board: played.game.board with crushed: true, played.show)
       return playing(now, played.show)
     Dead =>
-      fall_sound = [Sound(from_hz: 1000, to_hz: 0, ms: 1000), Wait(ms: 100)]
+      fall_sound = [Sound(from_hz: 1000, to_hz: 0, ms: 1001), Wait(ms: 100)]
       return after(played.show + fall_sound + death_faces(), try_again(now, levels))
     Won =>
       if state.testing

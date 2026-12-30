@@ -384,6 +384,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - wbudowany typ z wariantami `Left`, `Up`, `Space`: warianty nie mają przedrostka, więc te nazwy byłyby zajęte we wszystkich programach. Koszt tekstów: literówki `"rigth"` kompilator nie zauważy,
   - tytuł i rozmiar w `sowa.toml`: rozmiar wynika z obrazu, a tytuł zmienia się w trakcie, np. na liczbę punktów,
   - biblioteka do okien, np. SDL albo winit: programy musiałyby ją mieć obok siebie albo w środku. AppKit jest w każdym macOS i ładuje się dopiero, gdy program otwiera okno.
+- **Dźwięk: uprawnienie `Speaker` (2026-12-30).** Program oddaje gotowe próbki jako zwykłą listę liczb, tak jak obraz w `Window`. Dźwięk liczy więc czysta funkcja, którą sprawdza zwykły `example`. Odrzucone:
+  - `tone(hz, ms)`: wystarcza na sygnał, ale nie na szum, nagranie ani na zjazd, w którym nowy ton nie zaczyna fali od nowa. Dźwięk [Tasmana](../examples/tasman/docs/ekrany.md#dźwięk) byłby tylko podobny do oryginału. Ton to krótka funkcja na liście,
+  - dźwięk jako metoda `Window`: program bez okna też może grać, a z typu parametru nie byłoby widać, że gra wydaje dźwięki,
+  - pliki WAV i MP3: dekoder w każdym programie. WAV da się przeczytać przez `read_bytes`,
+  - podawanie liczby próbek na sekundę i stereo: jeszcze dwie rzeczy do zapamiętania przy każdym `play`. 44100 i mono wystarczają na początek,
+  - `play`, które czeka na koniec: gra stałaby w miejscu. Skutek: program bez okna, który tylko gra, skończy się, zanim cokolwiek zabrzmi. Czy potrzebne jest osobne `wait()`, pokaże pierwszy taki program,
+  - Audio Queue Services z macOS: kolejka, w której przez chwilę nic nie było, połyka następny dźwięk.
 - **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([kompilacja.md](kompilacja.md)).
 - **Nawias przy działaniu po `or` (2026-12-27).** `get(m, k) as Int or 0 + 1` to błąd, który podaje oba zapisy: `(… or 0) + 1` i `… or (0 + 1)`. Czytający nie musi znać kolejności działań, a pomyłka w liczniku nie liczy już po cichu źle. Odrzucone:
   - po `or` całe wyrażenie, jak wcześniej: `or 0 + 1` dodawało jeden tylko wtedy, gdy klucza nie było,
@@ -814,17 +821,17 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 | brakujące zasoby dopiero jako błąd w działaniu | odrzucone: program z `Db` zbudowałby się i zawiódł dopiero u użytkownika strony; błąd przy budowaniu ma linię `sowa.toml` |
 | `Files` z dysku przez WASI | odłożone: w przeglądarce nie ma dysku, a sprawdzanie, że ścieżka nie wychodzi z katalogu, używa funkcji, której WASI nie ma |
 
-`Window` też jeszcze nie działa w przeglądarce. `run` zajmuje wątek aż do końca programu, więc strona nie narysowałaby obrazu między jednym `show` a drugim. Pasuje do tego worker, ale to osobna praca.
+`Window` i `Speaker` też jeszcze nie działają w przeglądarce. `run` zajmuje wątek aż do końca programu, więc strona nie narysowałaby obrazu między jednym `show` a drugim. Pasuje do tego worker, ale to osobna praca.
 
 To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
 
-## Gra w przeglądarce (2026-12-30)
+## Gra z 1995 roku w oknie (2026-12-30)
 
-[examples/tasman](../examples/tasman/) to gra z 1995 roku. Reguły i wygląd ekranów są w Sowie, a strona dostaje gotowe polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk.
+[examples/tasman](../examples/tasman/) to gra przepisana z Turbo Pascala. Krok gry daje polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk. Osobna funkcja rozkłada je na klatki okna.
 
 - **Polecenia zamiast całych klatek:** krok gry to kilka poleceń, a nie 224 000 punktów. Pauzy i dźwięki leżą między nimi, więc krok Tasmana w trzech obrazkach to zwykła lista, którą widać w `example`.
-- **Stan gry trzyma strona, a nie serwer:** krok gry to funkcja bez pamięci, więc testuje się ją bez serwera, a gra w dwóch kartach działa bez identyfikatorów.
-- **WebAssembly zamiast serwera, odrzucone na razie:** każde uruchomienie programu zaczyna `main` od nowa, a program w przeglądarce nie ma `Files`, więc nie zapisze planszy z edytora.
+- **Czas liczony klatkami, a nie zegarem:** `show` trzyma 60 klatek na sekundę, więc klatka to 50/3 ms. Pokaz jest dzięki temu zwykłą funkcją, a test przechodzi przez 10 sekund gry od razu.
+- **Serwer i strona z JavaScriptem, odrzucone:** pierwsza wersja działała tak, zanim powstało `Window`. Malowanie, klawisze i dźwięk były w JavaScripcie, więc połowy gry nie sprawdzał żaden test.
 - **Porównanie obrazków PNG w testach, odrzucone:** 13 klatek w repozytorium i dekoder PNG tylko dla testów. Skrót to jedna liczba, a różnicę i tak ogląda się na ekranie.
 
 ## Otwarte pytania
@@ -832,7 +839,7 @@ To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?
