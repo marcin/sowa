@@ -1,0 +1,22 @@
+desc Lekser: z tekstu pliku robi tokeny, także `Indent` i `Dedent` z wcięć.
+
+type TokenKind = Word | Whole(value: Int) | Decimal | Quoted | Markup(pieces: List<Piece>) | Mark
+  | Note(word: String, lines: Int) | Newline | Indent | Dedent | End
+  desc Markup to html"...", Mark to nawias albo operator, a Note to linia `desc`, `doc`, `why` albo `test`.
+
+type Piece = Plain(text: String) | Code(text: String, line: Int, id: Int)
+
+type Token
+  desc
+    text to nazwa, liczba, tekst, znak albo treść po słowie Note. end to ostatnia linia tokenu, dalsza niż line przy
+    opisie i html"..." w kilku liniach. id to miejsce znaku w pliku, liczone od first_id.
+
+  kind: TokenKind
+  text: String
+  line: Int
+  end: Int
+  id: Int
+
+fn lex(source: String, file: String, first_line: Int, first_id: Int, tests: Bool) -> List<Token> | Diag
+  desc tests: plik z tests/, w którym linia `test opis` zaczyna blok testu.
+  example lex("$", "a.sowa", 7, 0, false) == Diag(file: "a.sowa", line: 7, message: "nieznany znak `$`")

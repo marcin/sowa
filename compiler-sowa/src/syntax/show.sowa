@@ -1,0 +1,6 @@
+desc Tokeny i drzewo jako tekst, taki sam jak `sowa dump` z kompilatora w Ruście. `id` tam nie ma, więc go nie widać.
+
+fn show_tokens(source: String, path: String, tests: Bool) -> String | Diag
+
+fn show_tree(file: SourceFile) -> String
+  desc Po jednej linii na definicję.
