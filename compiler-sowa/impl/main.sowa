@@ -32,8 +32,15 @@ fn dump_file(stage: String, source: String, path: String) -> String
     match syntax.show_tokens(source, path, tests)
       String text => return text
       Diag d => return "błąd: " + names.diag_text(d) + "\n"
+  if stage == "block"
+    match syntax.parse_block(source, path, 1, 0)
+      syntax.ParsedBlock b => return exprs_text(b.steps)
+      Diag d => return "błąd: " + names.diag_text(d) + "\n"
   match parse(source, path, tests, contains(dirs, "impl"))
-    syntax.ParsedFile p => return syntax.show_tree(p.file)
+    syntax.ParsedFile p =>
+      if stage == "exprs"
+        return file_exprs(p.file)
+      return syntax.show_tree(p.file)
     Diag d => return "błąd: " + names.diag_text(d) + "\n"
 
 fn parse(source: String, path: String, tests: Bool, is_impl: Bool) -> syntax.ParsedFile | Diag
@@ -66,3 +73,22 @@ fn lib_lines(l: load.Library) -> String
 
 fn lines(kind: String, found: List<Diag>) -> String
   return join(found.map(d => kind + ": " + names.diag_text(d) + "\n"), "")
+
+// Wyrażenia z przykładów, treści funkcji i testów, po jednym w linii.
+fn file_exprs(file: SourceFile) -> String
+  var out = ""
+  for item in file.items
+    match item
+      FnDecl d =>
+        for x in d.examples
+          out = out + exprs_text(x.steps)
+        match d.body
+          Body b => out = out + exprs_text(b.steps)
+          NoBody => _ = d
+      TypeDecl => _ = item
+  for t in file.tests
+    out = out + exprs_text(t.steps)
+  return out
+
+fn exprs_text(steps: List<Stmt>) -> String
+  return join(syntax.exprs(steps).map(x => to_string(x.line) + " " + names.quote(names.expr_text(x)) + "\n"), "")
