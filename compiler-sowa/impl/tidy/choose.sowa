@@ -1,30 +1,45 @@
 fn choose(w: Work) -> Work
   ways = ways_in(w)
+  place = places(w.labels)
+  if not any_fork(w, ways, place)
+    return w
   uses = counts(w)
-  var code = w.code
+  var code = []
   var gone = empty_map()
   var made = 0
-  for b in w.func.order
-    match last_ins(code_at(code, b))
+  for b in w.labels
+    var ins = at(w.code, len(code))
+    match last_ins(ins)
       Branch i =>
-        match fork_of(code, ways, b, i)
+        match fork_of(w, code, ways, place, b, i)
           Fork f =>
             match chosen(f, i, w.func, uses, made)
               Chosen c =>
-                code = put(code, b, without_last(code_at(code, b)) + c.ins)
+                ins = without_last(ins) + c.ins
                 made = c.made
                 for t in f.dead
                   gone = put(gone, t, true)
               _ => _ = b
           NoFork => _ = b
       _ => _ = b
+    code = code + [ins]
   if len(gone) == 0
     return w
   var regs = w.func.regs
   while len(regs) < len(w.func.regs) + made
     regs = regs + [IntClass]
-  order = w.func.order.filter(b => not has_key(gone, b))
-  return glue(w with code: code, func: (w.func with regs: regs, order: order))
+  return glue(without((w with code: code, func: (w.func with regs: regs)), gone))
+
+fn any_fork(w: Work, ways: Map<Int, Int>, place: Map<Int, Int>) -> Bool
+  var k = 0
+  for b in w.labels
+    match last_ins(at(w.code, k))
+      Branch i =>
+        if fork_of(w, [], ways, place, b, i) is Fork
+          return true
+      _ => _ = b
+    k = k + 1
+  return false
 
 type MaybeFork = NoFork | Fork
 
@@ -35,25 +50,29 @@ type Fork
   to: Int
   dead: List<Int>
 
-fn fork_of(code: Map<Int, List<Ins>>, ways: Map<Int, Int>, b: Int, i: Branch) -> MaybeFork
-  yes_end = side_end(code, ways, b, i.yes)
-  no_end = side_end(code, ways, b, i.no)
-  yes = without_last(code_at(code, i.yes))
-  no = without_last(code_at(code, i.no))
+// Rozwidlenie na końcu bloku b. Bloki z done są już zmienione.
+fn fork_of(w: Work, done: List<List<Ins>>, ways: Map<Int, Int>, place: Map<Int, Int>, b: Int, i: Branch) -> MaybeFork
+  if i.yes == b || i.no == b
+    return NoFork
+  yes = current(w, done, number_at(place, i.yes))
+  no = current(w, done, number_at(place, i.no))
+  yes_end = side_end(ways, i.yes, yes)
+  no_end = side_end(ways, i.no, no)
   if yes_end >= 0 && yes_end == no_end
-    return Fork(yes: yes, no: no, to: yes_end, dead: [i.yes, i.no])
+    return Fork(yes: without_last(yes), no: without_last(no), to: yes_end, dead: [i.yes, i.no])
   if yes_end == i.no
-    return Fork(yes: yes, no: [], to: yes_end, dead: [i.yes])
+    return Fork(yes: without_last(yes), no: [], to: yes_end, dead: [i.yes])
   if no_end == i.yes
-    return Fork(yes: [], no: no, to: no_end, dead: [i.no])
+    return Fork(yes: [], no: without_last(no), to: no_end, dead: [i.no])
   return NoFork
 
-// Dokąd prowadzi gałąź t bloku b, albo -1, gdy nie jest prostą gałęzią.
-fn side_end(code: Map<Int, List<Ins>>, ways: Map<Int, Int>, b: Int, t: Int) -> Int
-  if t == b || number_at(ways, t) != 1
-    return -1
-  match last_ins(code_at(code, t))
-    Jump j => return j.to
+// Dokąd prowadzi blok t, albo -1, gdy nie jest prostą gałęzią.
+fn side_end(ways: Map<Int, Int>, t: Int, ins: List<Ins>) -> Int
+  match last_ins(ins)
+    Jump j =>
+      if number_at(ways, t) == 1
+        return j.to
+      return -1
     _ => return -1
 
 // Dlaczego gałęzi nie liczymy zawsze: za dużo działań albo działanie, którego nie wolno wykonać na zapas.
@@ -78,7 +97,7 @@ fn chosen(f: Fork, i: Branch, func: Func, uses: Uses, made: Int) -> Chosen | Unf
   for s in yes.now + no.now
     a = now_of(yes.now, s.reg)
     b = now_of(no.now, s.reg)
-    if number_at(uses.reads, s.reg) > a.reads + b.reads && len(picks.filter(p => p.d == s.reg)) == 0
+    if at(uses.reads, s.reg) > a.reads + b.reads && len(picks.filter(p => p.d == s.reg)) == 0
       picks = picks + [Pick(d: s.reg, yes: a.now, no: b.now)]
   // Warunek musi przetrwać do ostatniego wyboru.
   last = picks.filter(p => i.left == p.d || is_reg(i.right, p.d))

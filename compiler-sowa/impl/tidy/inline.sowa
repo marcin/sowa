@@ -47,19 +47,18 @@ fn pasted_call(i: Ins, small: List<MaybeSmall>, room: Int) -> MaybePaste
     _ => return NoPaste
 
 fn inlined(f: Func, small: List<MaybeSmall>) -> Work
-  start = opened(f)
   slot = len(f.slots)
-  var code = start.code
-  var depths = start.depths
+  var labels = []
+  var code = []
+  var depths = []
+  var total = len(f.blocks)
   var regs = f.regs
   var slots = f.slots
   var cleans = f.cleans
-  var order = []
   // Ile kodu może jeszcze przybyć, w instrukcjach.
   var room = 400
   for b in f.order
     depth = at(f.blocks, b).depth
-    order = order + [b]
     var label = b
     var out = []
     for i in at(f.blocks, b).ins
@@ -68,24 +67,29 @@ fn inlined(f: Func, small: List<MaybeSmall>) -> Work
         Paste p =>
           g = p.small.func
           room = room - p.small.size
-          first = len(depths)
+          first = total
           next = first + len(g.blocks)
           passed = passed_args(p, len(regs), out)
           m = passed.moved with slot: slot, clean: len(cleans), err: p.err, label: first
           regs = regs + g.regs
           slots = shared_slots(slots, slot, g.slots)
           cleans = cleans + g.cleans.map(c => moved_held(m, c))
-          code = put(code, label, out + passed.ins + [Jump(to: first + at(g.order, 0))])
-          for block in g.blocks
-            code = put(code, len(depths), moved_block(m, block.ins, p.result, next))
-            depths = depths + [block.depth + depth]
-          order = order + g.order.map(x => first + x) + [next]
+          labels = labels + [label]
+          code = code + [out + passed.ins + [Jump(to: first + at(g.order, 0))]]
           depths = depths + [depth]
+          for x in g.order
+            block = at(g.blocks, x)
+            labels = labels + [first + x]
+            code = code + [moved_block(m, block.ins, p.result, next)]
+            depths = depths + [block.depth + depth]
+          total = next + 1
           label = next
           out = []
-    code = put(code, label, out)
-  func = f with blocks: [], regs: regs, slots: slots, cleans: cleans, order: order
-  w = Work(func: func, code: code, depths: depths)
+    labels = labels + [label]
+    code = code + [out]
+    depths = depths + [depth]
+  func = f with blocks: [], order: [], regs: regs, slots: slots, cleans: cleans
+  w = Work(func: func, labels: labels, code: code, depths: depths, total: total)
   if room < 400
     return glue(w)
   return w
@@ -176,7 +180,9 @@ fn moved_block(m: Moved, ins: List<Ins>, result: MaybeReg, next: Int) -> List<In
     _ => return ins.map(i => moved_ins(m, i))
 
 fn moved_reg(m: Moved, r: Int) -> Int
-  return get(m.same, r) as Int or (m.base + r)
+  match get(m.same, r)
+    Int own => return own
+    NoKey => return m.base + r
 
 fn moved_maybe(m: Moved, r: MaybeReg) -> MaybeReg
   match r

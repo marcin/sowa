@@ -1,22 +1,34 @@
 fn opened(f: Func) -> Work
-  var code = empty_map()
-  var label = 0
-  for b in f.blocks
-    code = put(code, label, b.ins)
-    label = label + 1
-  return Work(func: (f with blocks: []), code: code, depths: f.blocks.map(b => b.depth))
+  code = f.order.map(b => at(f.blocks, b).ins)
+  depths = f.order.map(b => at(f.blocks, b).depth)
+  return Work(func: (f with blocks: [], order: []), labels: f.order, code: code, depths: depths, total: len(f.blocks))
 
 fn closed(w: Work) -> Func
+  place = places(w.labels)
   var blocks = []
-  for depth in w.depths
-    blocks = blocks + [Block(ins: code_at(w.code, len(blocks)), depth: depth)]
-  return w.func with blocks: blocks
+  while len(blocks) < w.total
+    match get(place, len(blocks))
+      Int k => blocks = blocks + [Block(ins: at(w.code, k), depth: at(w.depths, k))]
+      NoKey => blocks = blocks + [Block(ins: [], depth: 0)]
+  return w.func with blocks: blocks, order: w.labels
 
-fn with_order(w: Work, code: Map<Int, List<Ins>>, order: List<Int>) -> Work
-  return w with code: code, func: (w.func with order: order)
+fn places(labels: List<Int>) -> Map<Int, Int>
+  var place = empty_map()
+  var k = 0
+  for b in labels
+    place = put(place, b, k)
+    k = k + 1
+  return place
 
-fn code_at(code: Map<Int, List<Ins>>, label: Int) -> List<Ins>
-  return get(code, label) as List<Ins> or []
+fn number_at(m: Map<Int, Int>, key: Int) -> Int
+  match get(m, key)
+    Int n => return n
+    NoKey => return 0
+
+fn current(w: Work, done: List<List<Ins>>, k: Int) -> List<Ins>
+  if k < len(done)
+    return at(done, k)
+  return at(w.code, k)
 
 fn last_ins(ins: List<Ins>) -> Ins
   if len(ins) == 0
@@ -30,28 +42,92 @@ fn without_last(ins: List<Ins>) -> List<Ins>
       out = out + [i]
   return out
 
-fn number_at(m: Map<Int, Int>, key: Int) -> Int
-  return get(m, key) as Int or 0
-
-fn added(m: Map<Int, Int>, key: Int, n: Int) -> Map<Int, Int>
-  before = number_at(m, key)
-  return put(m, key, before + n)
-
 fn counts(w: Work) -> Uses
   var reads = empty_map()
   var writes = empty_map()
-  for b in w.func.order
-    for i in code_at(w.code, b)
+  for ins in w.code
+    for i in ins
       for r in machine.reads(i)
-        reads = added(reads, r, 1)
+        match get(reads, r)
+          Int n => reads = put(reads, r, n + 1)
+          NoKey => reads = put(reads, r, 1)
       match machine.written(i)
-        Reg d => writes = added(writes, d.reg, 1)
-        NoReg => _ = b
+        Reg d =>
+          match get(writes, d.reg)
+            Int n => writes = put(writes, d.reg, n + 1)
+            NoKey => writes = put(writes, d.reg, 1)
+        NoReg => _ = i
   for c in w.func.cleans
     match held_reg(c)
-      Reg r => reads = added(reads, r.reg, 1000)
+      Reg r =>
+        before = number_at(reads, r.reg)
+        reads = put(reads, r.reg, before + 1000)
       NoReg => _ = c
-  return Uses(reads: reads, writes: writes)
+  return Uses(reads: by_reg(reads, len(w.func.regs)), writes: by_reg(writes, len(w.func.regs)))
+
+fn by_reg(m: Map<Int, Int>, count: Int) -> List<Int>
+  var out = []
+  while len(out) < count
+    match get(m, len(out))
+      Int n => out = out + [n]
+      NoKey => out = out + [0]
+  return out
+
+fn ways_in(w: Work) -> Map<Int, Int>
+  var ways = empty_map()
+  for ins in w.code
+    for t in machine.targets(last_ins(ins))
+      match get(ways, t)
+        Int n => ways = put(ways, t, n + 1)
+        NoKey => ways = put(ways, t, 1)
+  return ways
+
+fn without(w: Work, gone: Map<Int, Bool>) -> Work
+  var labels = []
+  var code = []
+  var depths = []
+  var k = 0
+  for b in w.labels
+    if not has_key(gone, b)
+      labels = labels + [b]
+      code = code + [at(w.code, k)]
+      depths = depths + [at(w.depths, k)]
+    k = k + 1
+  return w with labels: labels, code: code, depths: depths
+
+fn glue(w: Work) -> Work
+  // Do pierwszego bloku prowadzi jeszcze wejście do funkcji.
+  first = at(w.labels, 0)
+  all_ways = ways_in(w)
+  before = number_at(all_ways, first)
+  ways = put(all_ways, first, before + 2)
+  place = places(w.labels)
+  var code = []
+  var gone = empty_map()
+  for b in w.labels
+    k = len(code)
+    var ins = at(w.code, k)
+    if not has_key(gone, b)
+      var out = []
+      var next = only_next(w, ways, place, k, ins)
+      while next >= 0
+        gone = put(gone, at(w.labels, next), true)
+        out = out + without_last(ins)
+        ins = current(w, code, next)
+        next = only_next(w, ways, place, k, ins)
+      ins = out + ins
+    code = code + [ins]
+  return without((w with code: code), gone)
+
+// Pozycja bloku, który można dokleić do k-tego, gdy ten kończy się na ins, albo -1.
+fn only_next(w: Work, ways: Map<Int, Int>, place: Map<Int, Int>, k: Int, ins: List<Ins>) -> Int
+  match last_ins(ins)
+    Jump j =>
+      next = number_at(place, j.to)
+      if next != k && number_at(ways, j.to) == 1 && at(w.depths, next) == at(w.depths, k)
+        return next
+      return -1
+    _ => return -1
 
 fn held_reg(c: Clean) -> MaybeReg
   match c.what
@@ -60,42 +136,6 @@ fn held_reg(c: Clean) -> MaybeReg
       match h.at
         RegAt m => return Reg(reg: m.reg)
         SlotAt => return NoReg
-
-fn ways_in(w: Work) -> Map<Int, Int>
-  var ways = empty_map()
-  for b in w.func.order
-    for t in machine.targets(last_ins(code_at(w.code, b)))
-      ways = added(ways, t, 1)
-  return ways
-
-fn glue(w: Work) -> Work
-  ways = added(ways_in(w), at(w.func.order, 0), 2)
-  var code = w.code
-  var gone = empty_map()
-  for b in w.func.order
-    if not has_key(gone, b)
-      var out = []
-      var ins = code_at(code, b)
-      var next = only_next(w, ways, b, ins)
-      var longer = false
-      while next >= 0
-        gone = put(gone, next, true)
-        out = out + without_last(ins)
-        ins = code_at(code, next)
-        next = only_next(w, ways, b, ins)
-        longer = true
-      if longer
-        code = put(code, b, out + ins)
-  return with_order(w, code, w.func.order.filter(b => not has_key(gone, b)))
-
-// Blok, który można dokleić do bloku b kończącego się na ins, albo -1.
-fn only_next(w: Work, ways: Map<Int, Int>, b: Int, ins: List<Ins>) -> Int
-  match last_ins(ins)
-    Jump j =>
-      if j.to != b && number_at(ways, j.to) == 1 && at(w.depths, j.to) == at(w.depths, b)
-        return j.to
-      return -1
-    _ => return -1
 
 fn is_reg(o: Operand, r: Int) -> Bool
   match o

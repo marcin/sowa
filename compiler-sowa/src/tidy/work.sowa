@@ -2,41 +2,47 @@ desc Funkcja w trakcie poprawek i to, czego potrzebuje każda z nich.
 
 type Work
   desc
-    Elementu listy nie da się zmienić w miejscu, więc treść bloków leży w mapie code, a pole blocks
-    w func jest puste.
+    Bloki w kolejności wykonania: k-ty ma numer at(labels, k), treść at(code, k) i głębokość
+    at(depths, k). Pola order i blocks w func są puste, a total to liczba bloków razem z usuniętymi.
 
   func: Func
-  code: Map<Int, List<Ins>>
+  labels: List<Int>
+  code: List<List<Ins>>
   depths: List<Int>
+  total: Int
 
 type Uses
   desc Ile razy rejestr jest czytany i zapisywany.
 
-  reads: Map<Int, Int>
-  writes: Map<Int, Int>
+  reads: List<Int>
+  writes: List<Int>
 
 fn opened(f: Func) -> Work
 
 fn closed(w: Work) -> Func
 
-fn with_order(w: Work, code: Map<Int, List<Ins>>, order: List<Int>) -> Work
+fn places(labels: List<Int>) -> Map<Int, Int>
+  desc Pozycje bloków według ich numerów.
+  example get(places([4, 2]), 2) == 1
 
-fn code_at(code: Map<Int, List<Ins>>, label: Int) -> List<Ins>
+fn number_at(m: Map<Int, Int>, key: Int) -> Int
+  desc Zero, gdy klucza nie ma. Każde wywołanie kosztuje, więc w pętli po instrukcjach stoi samo `get`.
+
+fn current(w: Work, done: List<List<Ins>>, k: Int) -> List<Ins>
+  desc K-ty blok: z done, gdy ten jest już poprawiony, a inaczej z funkcji.
 
 fn last_ins(ins: List<Ins>) -> Ins
   desc Ostatnia instrukcja. Pusty blok donikąd nie prowadzi, więc liczy się jak koniec funkcji.
 
 fn without_last(ins: List<Ins>) -> List<Ins>
 
-fn number_at(m: Map<Int, Int>, key: Int) -> Int
-
-fn added(m: Map<Int, Int>, key: Int, n: Int) -> Map<Int, Int>
-  example number_at(added(empty_map(), 3, 2), 3) == 2
-
 fn counts(w: Work) -> Uses
 
 fn ways_in(w: Work) -> Map<Int, Int>
-  desc Ile skoków prowadzi do bloku.
+  desc Ile skoków prowadzi do bloku o danym numerze.
+
+fn without(w: Work, gone: Map<Int, Bool>) -> Work
+  desc Funkcja bez bloków o tych numerach.
 
 fn glue(w: Work) -> Work
   desc Blok, do którego prowadzi tylko jeden skok, staje się dalszym ciągiem tego, który skacze.

@@ -11,30 +11,39 @@ type Step
   facts: List<Fact>
 
 fn reuse(w: Work) -> Work
-  ways = added(ways_in(w), at(w.func.order, 0), 2)
+  ways = ways_in(w)
   mixed = frame_escapes(w)
-  var code = w.code
-  // Fakty na wejściu do bloku.
-  var ends = empty_map()
-  for b in w.func.order
-    var facts = get(ends, b) as List<Fact> or []
+  var from = empty_map()
+  var k = 0
+  for ins in w.code
+    for t in machine.targets(last_ins(ins))
+      from = put(from, t, k)
+    k = k + 1
+  var code = []
+  // Fakty na końcu kolejnych bloków.
+  var ends = []
+  for ins in w.code
+    b = at(w.labels, len(code))
+    var facts = []
+    if len(code) > 0 && number_at(ways, b) == 1
+      before = number_at(from, b)
+      if before < len(ends)
+        facts = at(ends, before)
     var out = []
-    for i in code_at(code, b)
+    for i in ins
       s = step(facts, i, mixed)
       out = out + s.ins
       facts = s.facts
-    code = put(code, b, out)
-    for t in machine.targets(last_ins(out))
-      if number_at(ways, t) == 1
-        ends = put(ends, t, facts)
+    code = code + [out]
+    ends = ends + [facts]
   return w with code: code
 
 // Czy adres miejsca w ramce trafia gdzieś poza argumenty pomocników. Wtedy zapis do ramki może zmienić to,
 // co czytamy przez rejestr.
 fn frame_escapes(w: Work) -> Bool
   var frame = empty_map()
-  for b in w.func.order
-    for i in code_at(w.code, b)
+  for ins in w.code
+    for i in ins
       match i
         AddressOf a =>
           if a.at is SlotAt
@@ -42,8 +51,8 @@ fn frame_escapes(w: Work) -> Bool
         _ => _ = i
   if len(frame) == 0
     return false
-  for b in w.func.order
-    for i in code_at(w.code, b)
+  for ins in w.code
+    for i in ins
       if not i is CallFn
         for r in machine.reads(i)
           if has_key(frame, r)
@@ -257,24 +266,22 @@ fn origin_why(facts: List<Fact>, w: Why) -> Why
     WhyAt x => return WhyAt(index: origin(facts, x.index), length: origin(facts, x.length))
     _ => return w
 
-fn unused(w: Work, before: Uses) -> Used
-  var code = w.code
-  var reads = before.reads
-  var writes = before.writes
-  for b in w.func.order.reverse()
-    ins = code_at(code, b)
+fn unused(w: Work, uses: Uses) -> Work
+  // Ile odczytów rejestru już zniknęło.
+  var fewer = empty_map()
+  var code = []
+  for ins in w.code.reverse()
     var left = []
     for i in ins.reverse()
       d = removable(i)
-      if d >= 0 && number_at(reads, d) == 0
-        writes = added(writes, d, -1)
+      if d >= 0 && at(uses.reads, d) == number_at(fewer, d)
         for r in machine.reads(i)
-          reads = added(reads, r, -1)
+          before = number_at(fewer, r)
+          fewer = put(fewer, r, before + 1)
       else
         left = left + [i]
-    if len(left) < len(ins)
-      code = put(code, b, left.reverse())
-  return Used(work: (w with code: code), uses: Uses(reads: reads, writes: writes))
+    code = code + [left.reverse()]
+  return w with code: code.reverse()
 
 // Rejestr wyniku działania, które poza tym niczego nie zmienia, albo -1.
 fn removable(i: Ins) -> Int

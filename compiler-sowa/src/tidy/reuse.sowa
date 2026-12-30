@@ -5,9 +5,5 @@ desc
 
 fn reuse(w: Work) -> Work
 
-type Used
-  work: Work
-  uses: Uses
-
-fn unused(w: Work, before: Uses) -> Used
+fn unused(w: Work, uses: Uses) -> Work
   desc Usuwa działania, których wyniku nikt nie czyta.
