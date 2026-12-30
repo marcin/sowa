@@ -1,4 +1,19 @@
 fn main(terminal: Terminal, files: Files)
-  _ = files
-  terminal.write_error("jeszcze nic\n")
-  terminal.exit(2)
+  match terminal.args()
+    ["dump", stage, path] =>
+      match files.read(path)
+        String text => terminal.write(dump_stage(stage, text))
+        _ => terminal.write_error("nie można czytać " + path + "\n")
+    _ => terminal.write_error("użycie: dump ETAP PLIK\n")
+
+fn dump_stage(stage: String, text: String) -> String
+  match irtext.read_funcs(text)
+    irtext.BadIr bad => return stage + ": zła linia: " + bad.line + "\n"
+    List funcs =>
+      if stage == "code"
+        return machine.code_text(machine.assemble(funcs, helpers()))
+      return irtext.show_funcs(funcs)
+
+// Numery z tablicy TABLE w help.rs.
+fn helpers() -> machine.Helpers
+  return machine.Helpers(free: 0, err_int: 1, err_mul: 2, err_fin: 3, err_rem: 4, err_div: 5, err_at: 6)
