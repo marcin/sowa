@@ -452,15 +452,16 @@ fn rec_field(c: Ctx, s: Low, k: Kind, name: String) -> MadeField
 // expr.rs:359
 fn field(c: Ctx, s: Low, e: Expr, object: Expr, name: String) -> MadeVal
   i = field_var(s, object)
-  var g = s
-  if i >= 0 && var_at(s, i).tok != 0 && moves.takes(e, s.moved)
-    t = field_taken(c, s, i, name)
-    out = t.value
-    g = t.state
-    match out
-      Val v => return MadeVal(state: g, value: v)
-      NoVal => _ = i
-  o = field_object(c, g, e, object, i)
+  if i < 0 || var_at(s, i).tok == 0 || not moves.takes(e, s.moved)
+    return field_read(c, s, e, object, name, i)
+  t = field_taken(c, s, i, name)
+  out = t.value
+  match out
+    Val v => return MadeVal(state: t.state, value: v)
+    NoVal => return field_read(c, t.state, e, object, name, i)
+
+fn field_read(c: Ctx, s: Low, e: Expr, object: Expr, name: String, i: Int) -> MadeVal
+  o = field_object(c, s, e, object, i)
   from = o.value
   if from.kind is KNever
     return MadeVal(state: o.state, value: from)
