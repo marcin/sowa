@@ -1,0 +1,100 @@
+desc Wartości: wywołania pomocników, przepisywanie, liczniki referencji, zamiana na Dyn i z powrotem.
+
+fn helper(c: Ctx, name: String) -> Target
+  desc Funkcja runtime. −1: nie ma takiej; zgłosi to call.
+
+fn call(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+  desc Wywołanie, które nie może się nie udać, bez wyniku.
+
+fn call_r(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+  desc Wywołanie, które nie może się nie udać. Wynik jest w last_reg.
+
+fn try_call(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+  desc Wywołanie z możliwym błędem. Wynik jest w last_reg.
+
+fn call_b(c: Ctx, s: Low, name: String, args: List<Operand>) -> Low
+  desc Wywołanie z wynikiem Bool, z którego ważny jest tylko najniższy bit. Wynik jest w last_reg.
+
+fn addr_of(s: Low, m: Memory) -> Operand
+  desc Adres, który w rejestrze umieści `addr`. Czytaj go tuż przed nim.
+
+fn addr(s: Low, m: Memory) -> Low
+  desc Umieszcza adres pamięci w rejestrze, który podał `addr_of`.
+
+fn reg_of(s: Low, o: Operand) -> Int
+  desc Rejestr, do którego trafi liczba po `reg`. Czytaj go tuż przed nim.
+
+fn reg(s: Low, o: Operand) -> Low
+  desc Umieszcza liczbę w rejestrze, który podał `reg_of`.
+
+fn copy(s: Low, to: Memory, from: Memory, n: Int) -> Low
+  desc Przepisuje n bajtów bez zmiany liczników.
+
+fn zero(s: Low, a: At, k: Kind) -> Low
+  desc Pusta wartość: jej zwolnienie nic nie robi.
+
+fn held_at(a: At) -> Held
+  desc Miejsce wartości do zwolnienia. Wartość musi leżeć w pamięci albo w rejestrze.
+
+fn owned(c: Ctx, s: Low, k: Kind, a: At) -> MadeVal
+  desc Wartość, której właścicielem jest teraz to wyrażenie.
+
+fn temp(s: Low, k: Kind) -> Low
+  desc Miejsce w ramce na wartość tymczasową tego rodzaju. Które, mówi last_place.
+
+fn load(s: Low, m: Memory, k: Kind) -> MadeVal
+  desc Wartość z pamięci; licznik się nie zmienia.
+
+fn store(s: Low, a: At, k: Kind, m: Memory) -> Low
+  desc Zapis do pamięci bez zmiany licznika.
+
+fn inc(c: Ctx, s: Low, a: At, k: Kind) -> Low
+  desc Zwiększa licznik wartości, której bity zostały już skopiowane.
+
+fn own(c: Ctx, s: Low, v: Val) -> MadeAt
+  desc Oddaje wartość na własność: nikt inny jej już nie zwolni.
+
+fn own_val(c: Ctx, s: Low, v: Val) -> MadeVal
+  desc Jak own, ale wartość trzyma dalej to wyrażenie.
+
+fn pin(c: Ctx, s: Low, v: Val) -> MadeVal
+  desc Wartość ma przetrwać zmianę zmiennej, z której pochodzi.
+
+fn done(s: Low, v: Val) -> Low
+  desc Koniec użycia wartości, którą tylko czytano.
+
+fn mem(s: Low, v: Val) -> MadeMemory
+  desc Miejsce w pamięci z tą wartością.
+
+fn mem_at(s: Low, a: At, k: Kind) -> MadeMemory
+  desc Jak mem, dla samego miejsca i rodzaju.
+
+fn sure(s: Low, v: Val) -> MadeVal
+  desc Float gotowy do zapisania: skończony i bez −0.
+
+fn opnd(v: Val) -> Operand
+  desc Liczba albo wskaźnik. Nie dla Float, Dyn ani String.
+
+fn float_reg(v: Val) -> Int
+  desc Rejestr wartości Float.
+
+fn to_dyn(c: Ctx, s: Low, v: Val) -> MadeVal
+  desc Wartość jako Dyn. Zostaje własnością tego, kto ją miał.
+
+fn coerce(c: Ctx, s: Low, v: Val, k: Kind) -> MadeVal
+  desc Ta sama wartość jako inny rodzaj.
+
+fn arm_of(s: Low, p: Int) -> Low
+  desc Numer opisu członu, który leży w bloku unii pod adresem p. Wynik jest w last_reg.
+
+fn one_val(c: Ctx, s: Low, name: String) -> MadeVal
+  desc Wariant bez pól: adres wspólnego bloku.
+
+fn copy_zero(s: Low, m: Memory) -> Low
+  desc Dwa słowa zer.
+
+fn boolean(c: Ctx, s: Low, v: Val) -> MadeOperand
+  desc Wartość jako Bool.
+
+fn array(c: Ctx, s: Low, vs: List<Val>) -> MadeOperand
+  desc Wartości jedna za drugą w pamięci, jako Dyn, i adres pierwszej. Zabiera te wartości.

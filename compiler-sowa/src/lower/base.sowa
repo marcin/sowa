@@ -80,3 +80,7 @@ fn type_args(t: PlacedType) -> List<PlacedType>
 fn wide(high: Int, low: Int) -> Operand
   desc Stała 64-bitowa z dwóch połówek po 32 bity.
   example wide(0, 5) == Imm(value: 5)
+
+fn past(m: Memory, by: Int) -> Memory
+  desc Pamięć o tyle bajtów dalej (Mem::at).
+  example past(SlotAt(slot: 1, offset: 8), 8) == SlotAt(slot: 1, offset: 16)

@@ -41,15 +41,14 @@ type MaybeVal = NoVal | Val
 
 type Var
   desc
-    Zmienna. tok = 0: tylko czyta wartość, którą trzyma ktoś inny. empty: wartość z niej zabrano.
-    ranged: liczba, która się nie zmienia, z zakresem od lo do hi.
+    Zmienna. tok = 0: tylko czyta wartość, którą trzyma ktoś inny. ranged: liczba, która się nie zmienia,
+    z zakresem od lo do hi. Czy zabrano z niej wartość, mówi `empty` w Scopes.
 
   name: String
   key: Int
   kind: Kind
   at: At
   tok: Int
-  empty: Bool
   ranged: Bool
   lo: Int
   hi: Int
@@ -61,6 +60,7 @@ type Scopes
 
   names_at: Map<Int, String>
   vars: Map<Int, Var>
+  empty: Map<Int, Bool>
   count: Int
   starts: List<Int>
 
@@ -264,13 +264,14 @@ type Caught
 
 type Ways
   desc
-    Kilka dróg do jednego miejsca. from: które zmienne były puste na początku, all: które opróżniła każda
-    droga dotąd skończona (first: żadna się jeszcze nie skończyła), end: etykieta wspólnego końca.
+    Kilka dróg do jednego miejsca. from: które zmienne były puste na początku, held: ile wartości trzymała
+    funkcja, all: które zmienne opróżniła każda droga, która doszła do końca (none: żadna nie doszła),
+    end: etykieta wspólnego końca.
 
   from: List<Bool>
   held: Int
   all: List<Bool>
-  first: Bool
+  none: Bool
   end: Int
 
 type Merge

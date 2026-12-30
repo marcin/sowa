@@ -24,13 +24,14 @@ fn no_ret() -> RetTo
   return RetTo(kind: KDyn, at: AtNone, exit: 0, keep: 0, check: NoCheck, seen: [], got: KNever, key: 0)
 
 fn no_scopes() -> Scopes
-  return Scopes(names_at: empty_map(), vars: empty_map(), count: 0, starts: [0])
+  return Scopes(names_at: empty_map(), vars: empty_map(), empty: empty_map(), count: 0, starts: [0])
 
 // lower.rs:397
 fn new_low(moved: moves.Moves) -> Low
   var g = Low(gen: new_gen(""), scopes: no_scopes(), ret: no_ret(), file: "", moved: moved, views: empty_map(), stay_expr: -1, stay_var: -1, tys: empty_map(), again: false, guessed: false, kinds: Kinds(count: 0, arms_at: empty_map(), arm_lists: [], with_name: empty_map(), known: empty_map(), by_name: empty_map()), data: new_data(), func_at: empty_map(), func_list: [], func_count: 0, type_at: empty_map(), type_list: [], type_count: 0, ty_ids: empty_map(), reps: empty_map(), boxes: empty_map(), envs: empty_map(), ones: empty_map(), rep_at: empty_map(), rep_list: [], rep_count: 0, rec_at: empty_map(), recs: [], jobs: [], todo: empty_map(), todo_count: 0, asked: empty_map(), odd: "")
-  for i in [0, 1, 2, 3]
-    g = new_rep(g, add_words(new_desc(), [i]))
+  for k in [KDyn, KText, KBytes, KLines]
+    n = g.rep_count
+    g = new_rep((g with reps: put(g.reps, kind_key(k), n)), add_words(new_desc(), [n]))
   return g
 
 fn cannot(s: Low, text: String) -> Low
@@ -100,3 +101,8 @@ fn wide(high: Int, low: Int) -> Operand
   if high < 2097152
     return Imm(value: high * 4294967296 + low)
   return WideImm(high: high, low: low)
+
+fn past(m: Memory, by: Int) -> Memory
+  match m
+    SlotAt a => return a with offset: a.offset + by
+    RegAt a => return a with offset: a.offset + by
