@@ -809,6 +809,15 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 
 To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
 
+## Gra w przeglądarce (2026-12-30)
+
+[examples/tasman](../examples/tasman/) to gra z 1995 roku. Reguły i wygląd ekranów są w Sowie, a strona dostaje gotowe polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk.
+
+- **Polecenia zamiast całych klatek:** krok gry to kilka poleceń, a nie 224 000 punktów. Pauzy i dźwięki leżą między nimi, więc krok Tasmana w trzech obrazkach to zwykła lista, którą widać w `example`.
+- **Stan gry trzyma strona, a nie serwer:** krok gry to funkcja bez pamięci, więc testuje się ją bez serwera, a gra w dwóch kartach działa bez identyfikatorów.
+- **WebAssembly zamiast serwera, odrzucone na razie:** każde uruchomienie programu zaczyna `main` od nowa, a program w przeglądarce nie ma `Files`, więc nie zapisze planszy z edytora.
+- **Porównanie obrazków PNG w testach, odrzucone:** 13 klatek w repozytorium i dekoder PNG tylko dla testów. Skrót to jedna liczba, a różnicę i tak ogląda się na ekranie.
+
 ## Otwarte pytania
 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?

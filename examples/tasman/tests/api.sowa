@@ -1,0 +1,4 @@
+fn handle(req: Request, data: Files, own: Files) -> Response
+  example handle(Request(method: Post, path: "/step", query: "", body: "{}"), data, own) is BadRequest
+  example handle(Request(method: Get, path: "/pictures", query: "", body: ""), data, own) == Ok(body: load_pictures(data))
+  example handle(Request(method: Post, path: "/start", query: "", body: "{}"), data, own) is Ok

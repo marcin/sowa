@@ -1,0 +1,17 @@
+# Katalog główny projektu Sowa. Ścieżki po doc i why liczą się od katalogu docs.
+[project]
+name = "tasman"
+
+# Zasoby, które runtime przekazuje do main według nazwy parametru: fn main(data: Files, own: Files, web: Server).
+# data to oryginalne pliki gry z 1995 roku, wbudowane w program. Program może je tylko czytać.
+# own to katalog na plansze zrobione w edytorze.
+# Serwer słucha tylko na tym komputerze, a static to strona, która rysuje ekran i czyta klawisze.
+[resources]
+data = { type = "Files", static = "impl/dane" }
+own  = { type = "Files", dir = "plansze" }
+web  = { type = "Server", listen = "127.0.0.1:3000", static = "impl/public" }
+
+# Testy czytają te same pliki gry, a plansze zapisują w pamięci.
+[resources.test]
+data = { type = "Files", static = "impl/dane" }
+own  = { type = "Files", dir = "memory" }
