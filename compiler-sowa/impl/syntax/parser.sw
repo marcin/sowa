@@ -601,7 +601,7 @@ fn postfix(s: Source, start: Int) -> ExprAt | Diag
       value = try member(s, value)
   pos = value.pos
   if is_mark(s, pos, "[") && pos > 0 && line_at(s, pos - 1) == line_at(s, pos)
-    return fail(s, pos, "nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k)")
+    return fail(s, pos, "nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k); zmienia je xs = replace_at(xs, i, x) i m = put(m, k, v)")
   return value
 
 fn call(s: Source, callee: ExprAt) -> ExprAt | Diag

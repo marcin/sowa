@@ -152,10 +152,12 @@ fn check_result(s: State, e: Expr, line: Int) -> State
 fn check_ignored(s: State, x: ExprStmt) -> State
   match x.value.kind
     Call c =>
-      if not contains(["put", "drop_key"], c.name) || has_key(s.env.fns, c.name)
+      if not contains(["put", "drop_key", "replace_at"], c.name) || has_key(s.env.fns, c.name)
         return s
-      // Z przyzwyczajenia: put(m, k, v) jako instrukcja nic nie zmienia.
+      // Z przyzwyczajenia: put(m, k, v) albo replace_at(xs, i, v) jako instrukcja nic nie zmienia.
       fix = put_fix(c)
+      if c.name == "replace_at"
+        return err(s, x.line, "replace_at nie zmienia listy, tylko zwraca nową: " + fix)
       return err(s, x.line, c.name + " nie zmienia słownika, tylko zwraca nowy: " + fix)
     MethodCall m =>
       found = operation(s, m.object, m.name) as Operation or return s

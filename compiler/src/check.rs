@@ -1034,17 +1034,18 @@ impl<'a> Ck<'a> {
             }
             Stmt::Expr { expr, line } => {
                 self.expr(expr, sc, f, d);
-                // Z przyzwyczajenia: put(m, k, v) jako instrukcja nic nie zmienia.
+                // Z przyzwyczajenia: put(m, k, v) albo replace_at(xs, i, v) jako instrukcja nic nie zmienia.
                 let call = match &expr.kind {
                     ExprKind::Call { name, args } => Some((name.as_str(), args.first().map(|a| &a.value))),
                     _ => None,
                 };
-                if let Some((op, to)) = call.filter(|(n, _)| matches!(*n, "put" | "drop_key") && !self.env.fns.contains_key(*n)) {
+                if let Some((op, to)) = call.filter(|(n, _)| matches!(*n, "put" | "drop_key" | "replace_at") && !self.env.fns.contains_key(*n)) {
                     let fix = match to.map(|t| &t.kind) {
                         Some(ExprKind::Ident(n)) => format!("napisz {n} = {op}({n}, …)"),
                         _ => "wynik trzeba przypisać".to_string(),
                     };
-                    self.err(&f.path, *line, format!("{op} nie zmienia słownika, tylko zwraca nowy: {fix}"));
+                    let what = if op == "replace_at" { "listy, tylko zwraca nową" } else { "słownika, tylko zwraca nowy" };
+                    self.err(&f.path, *line, format!("{op} nie zmienia {what}: {fix}"));
                 }
                 if let ExprKind::Method { obj, name, .. } = &expr.kind {
                     if let Some((cap, _, _, ret)) = self.io_method(obj, name, sc).filter(|m| m.3.contains(&"FileSaved")) {
@@ -1601,6 +1602,14 @@ impl<'a> Ck<'a> {
                         };
                         Some(map_of(k, v))
                     }
+                    "replace_at" => {
+                        let l = arg(0, sc)?;
+                        // Typ zgadnięty z literału rośnie z nowym elementem, a typ z sygnatury zostaje.
+                        match (&l, self.elem(&l)) {
+                            (TypeExpr::Name { line: 0, .. }, Some(t)) => Some(list_of(Some(self.grow(t, self.loose(arg(2, sc)?))))),
+                            _ => Some(l),
+                        }
+                    }
                     "keys" => Some(list_of(arg(0, sc).and_then(|t| self.entry(&t)).map(|e| e.0))),
                     "values" => Some(list_of(arg(0, sc).and_then(|t| self.entry(&t)).map(|e| e.1))),
                     "group_by" => {
@@ -1773,6 +1782,12 @@ impl<'a> Ck<'a> {
                 ("put", [m, _, v]) => {
                     self.want(&m.value, t, sc);
                     for x in args("Map", 1) {
+                        self.want(&v.value, &x, sc);
+                    }
+                }
+                ("replace_at", [l, _, v]) => {
+                    self.want(&l.value, t, sc);
+                    for x in args("List", 0) {
                         self.want(&v.value, &x, sc);
                     }
                 }
@@ -2156,7 +2171,7 @@ impl<'a> Ck<'a> {
                     self.want(&v.value, &t, sc);
                 }
             }
-            ("contains", [l, x]) => {
+            ("contains", [l, x]) | ("replace_at", [l, _, x]) => {
                 if let Some(t) = self.ty(&l.value, sc).and_then(|t| self.elem(&t)) {
                     self.want(&x.value, &t, sc);
                 }
@@ -2192,7 +2207,7 @@ impl<'a> Ck<'a> {
             "group_by" | "sort_by" | "bytes" | "sum" | "distinct" => &[&["List"]],
             "to_text" | "to_hex" => &[&["Bytes"]],
             "len" => &[&["String", "List", "Map", "Bytes"]],
-            "at" => &[&["List", "Bytes"], &["Int"]],
+            "at" | "replace_at" => &[&["List", "Bytes"], &["Int"]],
             "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => &[&["Int"], &["Int"]],
             _ => return,
         };
@@ -2220,6 +2235,18 @@ impl<'a> Ck<'a> {
                 self.err(&f.path, line, format!("{} bierze listę {}, a dostaje {} (element {})", name, if name == "sum" { "liczb" } else { "Int od 0 do 255" }, l, k));
             }
         }
+        // Nowy element musi pasować do typu listy, a w bajtach być liczbą.
+        if name == "replace_at" {
+            let Some(l) = self.ty(&args[0].value, sc) else { return };
+            let bytes = self.base(&l, 0).as_deref() == Some("Bytes");
+            let Some(t) = (if bytes { Some(named("Int")) } else { self.elem(&l) }) else { return };
+            let guessed = !bytes && matches!(l, TypeExpr::Name { line: 0, .. });
+            if guessed || !self.unhandled(&args[2].value, Some(&t), name, line, sc, f) {
+                let what = if bytes { "replace_at: bajt" } else { "replace_at: element listy" };
+                self.new_value(e, what, &t, args, guessed, sc, f);
+            }
+            return;
+        }
         // Klucz i wartość muszą pasować do typu słownika.
         if want != [&["Map"]] || args.len() < 2 {
             if name == "group_by" {
@@ -2239,22 +2266,32 @@ impl<'a> Ck<'a> {
         // Typ słownika z empty_map() rośnie z wpisami, więc błędem jest tylko to, czego nie łączy żadna unia
         // z sygnatury: klucz innego typu prostego albo kwota obok Float.
         let guessed = matches!(self.ty(&args[0].value, sc), Some(TypeExpr::Name { line: 0, .. }));
-        if let (None, Some(have)) = (&self.money, args.get(2).and_then(|a| self.ty(&a.value, sc))) {
-            let int = self.blend(&v, &have);
-            if int || guessed && self.blend(&have, &v) {
-                let (real, x) = if int { (&v, &args[2].value) } else { (&have, &args[0].value) };
-                let hint = self.to_real(real, x, sc);
-                let m = format!("{}: wartość słownika ma typ {}, a dostaje {}{}", name, self.shown(&v), self.shown(&have), hint);
-                self.mixes.push((at_expr(e), Diag::new(&f.path, line, m)));
+        if let Some((have, hint)) = self.misfit(&k, &args[1].value, sc) {
+            let open = self.open(&k) || self.ty(&args[1].value, sc).is_some_and(|h| self.open(&h));
+            if !(guessed && hint.is_empty() && open) {
+                self.err(&f.path, line, format!("{}: klucz słownika ma typ {}, a dostaje {}{}", name, k, have, hint));
             }
         }
-        for (a, t, what) in args[1..].iter().zip([k, v]).zip(["klucz", "wartość"]).map(|((a, t), w)| (a, t, w)) {
-            if let Some((have, hint)) = self.misfit(&t, &a.value, sc) {
-                if guessed && hint.is_empty() && (what == "wartość" || self.open(&t) || self.ty(&a.value, sc).is_some_and(|h| self.open(&h))) {
-                    continue;
-                }
-                self.err(&f.path, line, format!("{}: {} słownika ma typ {}, a dostaje {}{}", name, what, t, have, hint));
+        if args.len() > 2 {
+            self.new_value(e, "put: wartość słownika", &v, args, guessed, sc, f);
+        }
+    }
+
+    // Wartość args[2], która trafia do słownika albo listy args[0] na miejsce typu t. guessed: typ jest zgadnięty
+    // z wartości i rośnie razem z nimi.
+    #[allow(clippy::too_many_arguments)]
+    fn new_value(&mut self, e: &Expr, what: &str, t: &TypeExpr, args: &[Arg], guessed: bool, sc: &mut Scopes, f: &SourceFile) {
+        let (all, x) = (&args[0].value, &args[2].value);
+        if let (None, Some(have)) = (&self.money, self.ty(x, sc)) {
+            let int = self.blend(t, &have);
+            if int || guessed && self.blend(&have, t) {
+                let hint = if int { self.to_real(t, x, sc) } else { self.to_real(&have, all, sc) };
+                let m = format!("{} ma typ {}, a dostaje {}{}", what, self.shown(t), self.shown(&have), hint);
+                self.mixes.push((at_expr(e), Diag::new(&f.path, e.line, m)));
             }
+        }
+        if let Some((have, hint)) = self.misfit(t, x, sc).filter(|m| !guessed || !m.1.is_empty()) {
+            self.err(&f.path, e.line, format!("{} ma typ {}, a dostaje {}{}", what, t, have, hint));
         }
     }
 

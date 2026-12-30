@@ -1537,9 +1537,72 @@ fn ile(x: Int | BladWierszy) -> String
 }
 
 #[test]
+fn podmiana_elementu_listy() {
+    check(
+        "podmiana",
+        r#"type Kolor = Red | Green
+
+type Pudlo
+  items: List<Int>
+
+fn bez_przypisania(xs: List<Int>, b: Bytes, p: Pudlo)
+  replace_at(xs, 0, 1) // błąd: replace_at nie zmienia listy, tylko zwraca nową: napisz xs = replace_at(xs, …)
+  replace_at(b, 0, 1) // błąd: napisz b = replace_at(b, …)
+  replace_at(p.items, 0, 1) // błąd: wynik trzeba przypisać
+  replace_at([1], 0, 1) // błąd: wynik trzeba przypisać
+
+fn zly_element(xs: List<Int>, ls: List<List<Int>>, us: List<Int | String>, b: Bytes)
+  a = replace_at(xs, 0, "a") // błąd: replace_at: element listy ma typ Int, a dostaje String
+  c = replace_at(ls, 0, ["a"]) // błąd: replace_at: element listy ma typ List<Int>, a dostaje List<String>
+  d = replace_at(us, 0, 1.5) // błąd: replace_at: element listy ma typ Int | String, a dostaje Float
+  e = replace_at(b, 0, "a") // błąd: replace_at: bajt ma typ Int, a dostaje String
+
+fn zle_argumenty(xs: List<Int>, m: Map<String, Int>, b: Bytes)
+  a = replace_at(m, 0, 1) // błąd: replace_at bierze List albo Bytes, a dostaje Map
+  c = replace_at("abc", 0, "x") // błąd: replace_at bierze List albo Bytes, a dostaje String
+  d = replace_at(xs, "0", 1) // błąd: replace_at bierze Int, a dostaje String
+  e = replace_at(xs, 0) // błąd: replace_at bierze 3 argumenty, a dostaje 2
+  f = xs.replace_at(0, 1) // błąd: replace_at(x, …)
+
+fn nieobsluzony_blad(xs: List<Int>, b: Bytes)
+  a = replace_at(xs, parse_int("1"), 1) // błąd: replace_at dostaje Int | NotANumber; obsłuż NotANumber
+  c = replace_at(b, 0, parse_int("1")) // błąd: replace_at dostaje Int | NotANumber; obsłuż NotANumber
+
+fn wynik(xs: List<Int>) -> List<String>
+  return replace_at(xs, 0, 1) // błąd: return daje List<Int>
+"#,
+    );
+    check(
+        "podmiana-dobra",
+        r#"type Kolor = Red | Green
+
+type Pudlo
+  items: List<Int>
+
+fn listy(xs: List<Int>, ls: List<List<Int>>, us: List<Int | String>, ks: List<Kolor>) -> List<Int>
+  a = replace_at(us, 0, "a")
+  b = replace_at(ls, 0, [])
+  c = replace_at(ks, 0, Green)
+  d = replace_at(xs, len(xs) - 1, parse_int("1") as Int or 0)
+  return replace_at(d, len(a) + len(b) + len(c), 1)
+
+fn kwoty(fs: List<Float>, ms: List<Money>) -> Money
+  a = replace_at(fs, 0, 1)
+  b = replace_at(ms, 0, 1.5)
+  return at(b, 0) + to_money(at(a, 0), 2)
+
+fn bajty(b: Bytes, p: Pudlo) -> Pudlo
+  c = replace_at(b, 0, 255)
+  return p with items: replace_at(p.items, 0, at(c, 0))
+"#,
+    );
+}
+
+#[test]
 fn przyzwyczajenia_z_innych_jezykow() {
     for (i, (body, hint)) in [
         ("  x = m[\"a\"]", "at(xs, i) & get(m, k)"),
+        ("  var xs = [1]\n  xs[0] = 2", "xs = replace_at(xs, i, x) & m = put(m, k, v)"),
         ("  x = {}", "empty_map()"),
         ("  n = len({\"a\": 1})", "empty_map()"),
         ("  x = Map()", "nieznana funkcja Map & empty_map()"),

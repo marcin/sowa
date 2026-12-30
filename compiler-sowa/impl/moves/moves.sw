@@ -419,10 +419,11 @@ fn args_order(items: List<Expr>) -> List<Int>
     i = i + 1
   return first + vars
 
-// W `put(x.f, k, (get(x.f, k) as Int or 0) + 1)` ostatni ma być ten odczyt, który zmienia słownik.
+// W `put(x.f, k, (get(x.f, k) as Int or 0) + 1)` ostatni ma być ten odczyt, który zmienia słownik. Tak samo
+// w drop_key i replace_at.
 fn call_order(name: String, items: List<Expr>) -> List<Int>
   order = args_order(items)
-  if (name != "put" && name != "drop_key") || len(items) == 0 || not (var_field(at(items, 0)) is VarField)
+  if not contains(["put", "drop_key", "replace_at"], name) || len(items) == 0 || not (var_field(at(items, 0)) is VarField)
     return order
   others = order.filter(i => i != 0)
   return others.filter(i => not is_var(at(items, i))) + [0] + others.filter(i => is_var(at(items, i)))

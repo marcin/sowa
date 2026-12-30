@@ -139,6 +139,12 @@ fn raw<X>(r: Rc<Vec<X>>) -> usize {
 unsafe fn vec_of<'a, X>(p: usize) -> &'a Vec<X> {
     &*((p + 16) as *const Vec<X>)
 }
+// Lista z jednym właścicielem. Zabiera `p`, a gdy trzyma ją ktoś jeszcze, oddaje kopię.
+unsafe fn only<X: Clone + 'static>(p: usize) -> usize {
+    let mut r = rc::<X>(p);
+    Rc::make_mut(&mut r);
+    raw(r)
+}
 
 // Numer opisu bloku rekordu, wariantu albo pudełka.
 unsafe fn kind(p: usize) -> u32 {
@@ -797,10 +803,19 @@ macro_rules! helpers_all {
                 })
             }
             l_rev(l: usize, el: u32) -> usize { by_el!(el, X => raw(lrev(rc::<X>(l)))) }
-            l_own(l: usize, el: u32) -> usize {
-                if *(l as *const usize) == 1 { return l }
-                *(l as *mut usize) -= 1;
-                by_el!(el, X => raw(Rc::new(vec_of::<X>(l).clone())))
+            // Lista, w której wolno zmienić element i: ta sama albo kopia, gdy ma innych właścicieli. Przy błędzie
+            // zostaje u tego, kto ją miał.
+            l_set(l: usize, i: i64, el: u32) -> Ri {
+                let n = vec_of::<u8>(l).len();
+                if i as u64 >= n as u64 { return bad(set_err("listą", i, n)) }
+                by_el!(el, X => fine(only::<X>(l)))
+            }
+            // To samo dla bajtów, w których na pozycji i stanie x.
+            bytes_set(b: usize, i: i64, x: i64) -> Ri {
+                let n = vec_of::<u8>(b).len();
+                if i as u64 >= n as u64 { return bad(set_err("bajtami", i, n)) }
+                if x as u64 > 255 { return bad(set_byte(x)) }
+                fine(only::<u8>(b))
             }
             l_has(l: usize, x: usize, el: u32) -> bool {
                 by_el!(el, X => vec_of::<X>(l).iter().any(|y| eq_at(x, y as *const X as usize, El::of(el))))
@@ -992,6 +1007,7 @@ builtins! {
     b_group_by_ b_group_by(a, b);
     b_len_ b_len(a);
     b_at_ b_at(a, b);
+    b_replace_at_ b_replace_at(a, b, c);
     b_join_ b_join(a, b);
     b_split_ b_split(a, b);
     b_chars_ b_chars(a);

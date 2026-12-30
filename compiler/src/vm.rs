@@ -100,7 +100,7 @@ fn join(a: &Kt, b: &Kt) -> Kt {
 
 // ---------- stos ----------
 
-const NATIVE: usize = 512 << 20;
+pub const NATIVE: usize = 512 << 20;
 // Zapas na runtime (sprawdzanie typów, JSON, zwalnianie zagnieżdżonych danych).
 const RESERVE: usize = 16 << 20;
 const SEG: usize = 8192;
@@ -2599,6 +2599,10 @@ impl<'a> Vm<'a> {
             "segments" | "split" | "chars" => Kt::list(Kt::Str),
             "bytes" | "to_bytes" => Kt::Bytes,
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),
+            "replace_at" => match &ts[0] {
+                Kt::List(t) => Kt::list(join(t, &ts[2])),
+                t => t.clone(),
+            },
             _ => Kt::Dyn,
         };
         let one: Option<fn(V) -> R> = match name {
@@ -2649,6 +2653,7 @@ impl<'a> Vm<'a> {
         let three: Option<fn(V, V, V) -> R> = match name {
             "pad_left" => Some(rt::b_pad_left),
             "put" => Some(rt::b_put),
+            "replace_at" => Some(rt::b_replace_at),
             _ => None,
         };
         if name == "empty_map" {

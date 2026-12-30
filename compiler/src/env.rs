@@ -33,7 +33,7 @@ pub const BUILTIN_VARIANTS: [&str; 11] =
     ["HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "NoKey", "NotText", "FileSaved", "NoValue", "NoField"];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
-pub const BUILTIN_FNS: [(&str, usize, bool); 51] = [
+pub const BUILTIN_FNS: [(&str, usize, bool); 52] = [
     ("segments", 1, false),
     ("parse_int", 1, false),
     ("parse_money", 1, false),
@@ -58,6 +58,7 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 51] = [
     ("lower", 1, false),
     ("upper", 1, false),
     ("at", 2, false),
+    ("replace_at", 3, false),
     ("join", 2, false),
     ("chars", 1, false),
     ("char", 1, false),

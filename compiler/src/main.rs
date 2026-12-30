@@ -377,7 +377,8 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     let test_res = check::resource_names(&proj, "resources.test");
     // Generator i sprawdzanie tylko czytają program, więc idą równolegle.
     let (mut g, program, tests, (mut cerr, mut warns)) = std::thread::scope(|s| {
-        let checked = s.spawn(|| check::check(&proj, &env, !rust));
+        // Sprawdzanie schodzi w głąb wyrażeń, a wątek ma domyślnie tylko 2 MB stosu.
+        let checked = std::thread::Builder::new().stack_size(vm::NATIVE).spawn_scoped(s, || check::check(&proj, &env, !rust)).unwrap();
         let mut g = codegen::Gen::new(&env);
         let program = g.program();
         let tests = if matches!(cmd, "test" | "check" | "ask") {

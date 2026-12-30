@@ -285,6 +285,26 @@ Reguły:
 - **Tekst na datę** zamienia `parse_date`. Przyjmuje `RRRR-MM-DD` i zwraca `Date | NotADate`, także dla dnia, którego nie ma w kalendarzu (`2023-02-29`).
 - **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`, także gdy liczba jest poza zakresem, więc `n = try parse_int(text)` przekazuje błąd wyżej (zob. [Błędy](#błędy)).
 
+### Listy: zmiana elementu
+
+`replace_at(xs, i, x)` zwraca listę, w której element o indeksie `i` to `x`. Indeksy liczą się od 0, tak jak w `at(xs, i)`:
+
+```
+type Image
+  width: Int
+  pixels: List<Int>
+
+fn paint(image: Image, x: Int, y: Int, color: Int) -> Image
+  return image with pixels: replace_at(image.pixels, y * image.width + x, color)
+```
+
+Reguły:
+
+- **Lista jest wartością.** `replace_at` jej nie zmienia, tylko zwraca nową, więc pisze się `xs = replace_at(xs, i, x)`. Wywołanie bez przypisania to błąd kompilacji. Runtime zmienia listę w miejscu, gdy nikt inny jej nie używa, i nie kopiuje całości. Dotyczy to też listy w polu rekordu, jak w `paint`.
+- **Indeks poza listą to błąd programu**, tak jak w `at`. `replace_at` nie wydłuża listy; element na końcu dodaje `xs + [x]`.
+- **Element musi pasować do listy.** `replace_at(xs, 0, "a")` przy `xs: List<Int>` to błąd kompilacji.
+- **Siatkę najszybciej trzyma jedna lista** z indeksem `y * width + x`. Przy liście list `rows = replace_at(rows, y, replace_at(at(rows, y), x, v))` kopiuje za każdym razem cały wiersz.
+
 ### Słowniki: `Map<K, V>`
 
 `get` zwraca `V | NoKey`, więc brak klucza trzeba obsłużyć, jak każdy inny błąd:
@@ -318,7 +338,7 @@ Reguły:
 
 ### Bajty i bity: `Bytes`
 
-`Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy.
+`Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `replace_at(b, i, x)` daje bajty z jednym zmienionym, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy.
 
 Działania na bitach to funkcje na nieujemnych `Int`: `bit_and`, `bit_or`, `bit_xor`, `shift_left(a, n)` i `shift_right(a, n)`. Liczba ujemna i wynik ponad 2⁵³ − 1 to błąd programu. Resztę składa się z nich, np. obrót 32-bitowy:
 
