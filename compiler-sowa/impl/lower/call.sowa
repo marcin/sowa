@@ -21,7 +21,7 @@ fn call_expr_exact(fs: List<Field>, args: List<Arg>) -> Bool
   if len(args) != len(fs)
     return false
   for f in fs
-    if len(args.filter(a => arg_name(a.name) == f.name)) != 1
+    if len(args.filter(a => call_expr_name(a.name) == f.name)) != 1
       return false
   return true
 
@@ -31,13 +31,13 @@ fn call_expr_made(c: Ctx, s: Low, variant: Int, name: String, args: List<Arg>) -
   vs = m.value
   d = desc_text(m.state, add_words(new_desc(), [variant]), name)
   words = add_words(d.value, [len(args)])
-  t = desc_texts(d.state, words, args.map(a => arg_name(a.name)))
+  t = desc_texts(d.state, words, args.map(a => call_expr_name(a.name)))
   whole = t.value
   p = put_desc(t.state, whole)
   number = p.value
   return described(c, p.state, "v_mk", number, vs)
 
-fn arg_name(n: MaybeName) -> String
+fn call_expr_name(n: MaybeName) -> String
   match n
     Named x => return x.name
     NoName => return ""
@@ -150,7 +150,7 @@ fn record(c: Ctx, s: Low, name: String, fs: List<Field>, args: List<Arg>) -> Mad
 fn record_arg(got: List<Val>, args: List<Arg>, name: String) -> Val
   var i = 0
   for a in args
-    if arg_name(a.name) == name
+    if call_expr_name(a.name) == name
       return at(got, i)
     i = i + 1
   return never_val()
@@ -495,10 +495,10 @@ fn method_reverse(c: Ctx, s: Low, l: Val) -> MadeVal
   number = e.value
   o = own(c, e.state, l)
   from = o.value
-  g = call_r(c, o.state, "l_rev", [at_opnd(from), Imm(value: number)])
+  g = call_r(c, o.state, "l_rev", [method_reverse_from(from), Imm(value: number)])
   return owned(c, g, l.kind, AtOperand(value: InReg(reg: last_reg(g))))
 
-fn at_opnd(a: At) -> Operand
+fn method_reverse_from(a: At) -> Operand
   match a
     AtOperand o => return o.value
     _ => return Imm(value: 0)
@@ -551,7 +551,7 @@ fn call_desc(c: Ctx, s: Low, line: Int, name: String, vs: List<Val>, arg_names: 
 fn call_desc_name(arg_names: List<MaybeName>, i: Int) -> String
   if i < 0 || i >= len(arg_names)
     return ""
-  return arg_name(at(arg_names, i))
+  return call_expr_name(at(arg_names, i))
 
 // call.rs:428
 fn invoke(c: Ctx, s: Low, e: Expr, name: String, vs: List<Val>, arg_names: List<MaybeName>, types: List<PlacedType>) -> MadeVal
