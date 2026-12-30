@@ -1,0 +1,42 @@
+test Drzwi się otwierają, czekają i zamykają
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  mover = door(level, 10, 1000.0, true)
+  closed = height(level, mover)
+  opened = advance(level, mover)
+  height(opened, mover) > closed + 56.0
+  waiting = try after(opened, mover)
+  waiting.next == 1
+  waiting.resting == 240
+  advance(opened, waiting) == opened
+  (try after(opened, waiting)).resting == 239
+  last = waiting with resting: 0
+  shut = advance(opened, last)
+  height(shut, last) == closed
+  after(shut, last) is Arrived
+
+test Drzwi otwarte na stałe nie wracają
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  mover = door(level, 10, 1000.0, false)
+  after(advance(level, mover), mover) is Arrived
+
+test Drzwi jadą z podaną prędkością
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  mover = door(level, 10, 1.25, true)
+  height(advance(level, mover), mover) == height(level, mover) + 1.25
+  after(advance(level, mover), mover) == mover
+
+test Winda zjeżdża do najniższej podłogi obok i wraca
+  wad = try read_wad(try data.read_bytes("e1m1.wad"))
+  art = try read_art(wad)
+  level = try read_level(wad, art, "E1M1")
+  mover = lift(level, 98)
+  height(level, mover) == 12.0
+  len(mover.path) == 2
+  at(mover.path, 0) < 12.0
+  at(mover.path, 1) == 12.0

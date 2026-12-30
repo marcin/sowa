@@ -1,0 +1,6 @@
+desc Gra w oknie: przejdź mapę E1M1 z Freedoom i znajdź wyjście.
+
+fn main(window: Window, terminal: Terminal, data: Files)
+  desc Bez argumentów otwiera okno z grą. Argumenty służą do pomiarów i sprawdzania, bez okna.
+  doc zasady.md#klawisze
+  doc zasady.md#pomiary

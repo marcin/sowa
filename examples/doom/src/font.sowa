@@ -1,0 +1,5 @@
+desc Czcionka napisów na ekranie.
+
+fn letter_rows(letter: String) -> List<String>
+  desc Litera narysowana znakami `#` i `.`, wiersz po wierszu. Dwa pierwsze wiersze są na kreski i kropki. Znak, którego tu nie ma, się nie pokaże.
+  example at(letter_rows("T"), 2) == "#####"
