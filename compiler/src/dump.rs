@@ -3,6 +3,7 @@
 // argumentów.
 //
 //   tokens, tree     PLIK      tokeny i drzewo jednego pliku .sowa; plik z tests/ czyta jak `sowa test`
+//   exprs, block     PLIK      wyrażenia z drzewa pliku w kolejności each_expr; block czyta plik jak blok z docs/
 //   project          PROJEKT   drzewa wszystkich plików po złączeniu katalogów i bibliotek
 //   check            PROJEKT   błędy i uwagi z env.rs i check.rs
 //   ir, tidy         PROJEKT   kod pośredni z lower.rs i po przyspieszeniu (inline.rs, opt.rs)
@@ -11,15 +12,16 @@
 //   helpers          KATALOG   nazwy funkcji runtime po kolei
 //   template         KATALOG   zapisuje w nim szablony programów: {mini,full}.{bin,tab}
 
-use crate::{ast::Diag, check, env, lexer, library, parser, project};
+use crate::ast::{each_expr, Diag, Item, Stmt};
+use crate::{check, env, lexer, library, parser, project};
 use std::fmt::Write;
 use std::path::Path;
 
-pub const STAGES: [&str; 9] = ["tokens", "tree", "project", "check", "ir", "tidy", "data", "code", "helpers"];
+pub const STAGES: [&str; 11] = ["tokens", "tree", "exprs", "block", "project", "check", "ir", "tidy", "data", "code", "helpers"];
 
 pub fn run(stage: &str, path: &str) -> Result<String, String> {
     match stage {
-        "tokens" | "tree" => Ok(file(stage, path)),
+        "tokens" | "tree" | "exprs" | "block" => Ok(file(stage, path)),
         #[cfg(sowa_native)]
         "helpers" => Ok(crate::runtime::help::TABLE.iter().map(|(n, _)| format!("{n}\n")).collect()),
         #[cfg(sowa_native)]
@@ -46,8 +48,30 @@ fn file(stage: &str, path: &str) -> String {
             Err(d) => diags("błąd", &[d]),
         };
     }
+    if stage == "block" {
+        return parser::parse_block_src(&src, path, 1).map_or_else(|d| diags("błąd", &[d]), |mut b| exprs(&mut b));
+    }
     let r = if tests { parser::parse_tests(&src, path, "m") } else { parser::parse_file(&src, path, "m", is_impl) };
+    if stage == "exprs" {
+        return r.map_or_else(|d| diags("błąd", &[d]), |mut f| {
+            let mut s = String::new();
+            for i in &mut f.items {
+                if let Item::Fn(d) = i {
+                    d.examples.iter_mut().for_each(|x| s += &exprs(&mut x.stmts));
+                    d.body.iter_mut().for_each(|b| s += &exprs(b));
+                }
+            }
+            f.tests.iter_mut().for_each(|t| s += &exprs(&mut t.stmts));
+            s
+        });
+    }
     r.map_or_else(|d| diags("błąd", &[d]), |f| tree(&f))
+}
+
+fn exprs(b: &mut [Stmt]) -> String {
+    let mut s = String::new();
+    each_expr(b, &mut |e| writeln!(s, "{} {}", e.line, crate::ast::quote(&e.to_string())).unwrap());
+    s
 }
 
 // Po jednej linii na definicję, żeby różnicę było widać w diff.
