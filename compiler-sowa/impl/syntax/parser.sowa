@@ -512,7 +512,7 @@ fn is_one_of(s: Source, pos: Int, marks: List<String>) -> Bool
   return token.kind is Mark && contains(marks, token.text)
 
 fn as_expr(s: Source, start: Int) -> ExprAt | Diag
-  var value = try add_expr(s, start)
+  var value = try sum_expr(s, start)
   while is_word(s, value.pos, "as") || is_word(s, value.pos, "with")
     if is_word(s, value.pos, "as")
       value = try as_type(s, value)
@@ -575,13 +575,13 @@ fn with_fields(s: Source, value: ExprAt) -> ExprAt | Diag
     pos = field.pos
   return made(s, value.pos, WithFields(value: value.expr, fields: fields), value.expr.line, pos)
 
-fn add_expr(s: Source, start: Int) -> ExprAt | Diag
-  var left = try mul_expr(s, start)
+fn sum_expr(s: Source, start: Int) -> ExprAt | Diag
+  var left = try product_expr(s, start)
   while is_mark(s, left.pos, "+") || is_mark(s, left.pos, "-")
-    left = binary(s, left, try mul_expr(s, left.pos + 1))
+    left = binary(s, left, try product_expr(s, left.pos + 1))
   return left
 
-fn mul_expr(s: Source, start: Int) -> ExprAt | Diag
+fn product_expr(s: Source, start: Int) -> ExprAt | Diag
   var left = try unary(s, start)
   while is_mark(s, left.pos, "*") || is_mark(s, left.pos, "/") || is_mark(s, left.pos, "%")
     left = binary(s, left, try unary(s, left.pos + 1))
