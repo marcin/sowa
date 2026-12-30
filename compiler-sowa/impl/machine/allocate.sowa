@@ -1,0 +1,195 @@
+// Przydział rejestrów (linear scan): każdy rejestr kodu pośredniego żyje w jednym ciągłym odcinku kodu i przez cały
+// ten czas ma jeden dom: rejestr procesora albo miejsce w ramce. Gdy rejestrów brakuje, do ramki idzie ten
+// najrzadziej używany, przy czym użycia w pętlach liczą się więcej.
+
+// Rejestr kodu pośredniego, który trzyma teraz rejestr procesora albo miejsce w ramce o numerze p.
+type Active
+  reg: Int
+  class: Class
+  p: Int
+  to: Int
+  cost: Float
+
+type Scan
+  homes: Map<Int, Home>
+  active: List<Active>
+  in_frame: List<Active>
+  free_slots: List<Int>
+  slots: Int
+  saved: List<Int>
+  saved_floats: List<Int>
+  floats: Bool
+
+fn allocate(f: Func) -> Homes
+  ranges = live_ranges(f)
+  hints = register_hints(f)
+  friends = move_friends(f)
+  calls = call_places(f)
+  var order = []
+  var r = 0
+  while r < len(f.regs)
+    if has_key(ranges, r)
+      order = order + [r]
+    r = r + 1
+  var scan = Scan(
+    homes: empty_map(), active: [], in_frame: [], free_slots: [], slots: 0, saved: [], saved_floats: [], floats: false,
+  )
+  // Pierwsze wołanie, które nie leży przed bieżącym odcinkiem.
+  var call = 0
+  for reg in sort_by(order, x => (get(ranges, x) as Range).from)
+    range = get(ranges, reg) as Range
+    while call < len(calls) && at(calls, call) < range.from
+      call = call + 1
+    crosses = call < len(calls) && at(calls, call) < range.to
+    scan = expire(scan, range.from)
+    friend = get(friends, reg) as Int or -1
+    // Najlepiej rejestr, z którego albo do którego wartość i tak trzeba przepisać.
+    wanted = home_reg(scan.homes, friend) + hint(hints, reg) + hint(hints, friend)
+    entry = Active(reg: reg, class: at(f.regs, reg), p: 0, to: range.to, cost: use_cost(range))
+    scan = settle(scan, entry, crosses, wanted)
+  var homes = []
+  while len(homes) < len(f.regs)
+    homes = homes + [get(scan.homes, len(homes)) as Home or NoHome]
+  return Homes(
+    homes: homes, slots: scan.slots, saved: scan.saved, saved_floats: scan.saved_floats, calls: len(calls) > 0,
+    floats: scan.floats,
+  )
+
+// Rejestry, które wołana funkcja zachowuje, stoją na końcu.
+fn registers(class: Class, crosses: Bool) -> List<Int>
+  match class
+    IntClass =>
+      if crosses
+        return [19, 20, 21, 22, 23, 24, 25, 26, 27]
+      return [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+    FloatClass =>
+      if crosses
+        return [8, 9, 10, 11, 12, 13, 14]
+      return [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 8, 9, 10, 11, 12, 13, 14]
+
+// Zwalnia rejestry i miejsca wartości, których życie skończyło się przed start.
+fn expire(scan: Scan, start: Int) -> Scan
+  active = scan.active.filter(x => x.to > start)
+  ended = scan.in_frame.filter(x => x.to <= start).map(x => x.p)
+  if len(ended) == 0
+    return scan with active: active
+  in_frame = scan.in_frame.filter(x => x.to > start)
+  return scan with active: active, in_frame: in_frame, free_slots: scan.free_slots + ended
+
+fn settle(scan: Scan, entry: Active, crosses: Bool, wanted: List<Int>) -> Scan
+  pool = registers(entry.class, crosses)
+  taken = scan.active.filter(x => x.class == entry.class).map(x => x.p)
+  for p in wanted
+    if contains(pool, p) && not contains(taken, p)
+      return take_reg(scan, entry with p: p)
+  for p in pool
+    if not contains(taken, p)
+      return take_reg(scan, entry with p: p)
+  rivals = scan.active.filter(x => x.class == entry.class && contains(pool, x.p))
+  if len(rivals) == 0
+    return take_slot(scan, entry)
+  var victim = at(rivals, 0)
+  for x in rivals
+    if x.cost < victim.cost
+      victim = x
+  if victim.cost >= entry.cost
+    return take_slot(scan, entry)
+  // Wartość wyrzucona do ramki leży tam przez całe swoje życie, więc miejsce musi być nowe.
+  homes = put(scan.homes, victim.reg, FrameHome(slot: scan.slots))
+  active = scan.active.filter(x => x.reg != victim.reg)
+  return take_reg((scan with homes: homes, active: active, slots: scan.slots + 1), entry with p: victim.p)
+
+fn take_reg(scan: Scan, entry: Active) -> Scan
+  p = entry.p
+  next = scan with homes: put(scan.homes, entry.reg, RegHome(p: p)), active: scan.active + [entry]
+  if entry.class is IntClass
+    if p >= 19 && not contains(next.saved, p)
+      return next with saved: next.saved + [p]
+    return next
+  if p < 8 || p > 15
+    return next with floats: true
+  if not contains(next.saved_floats, p)
+    return next with saved_floats: next.saved_floats + [p]
+  return next
+
+fn take_slot(scan: Scan, entry: Active) -> Scan
+  count = len(scan.free_slots)
+  if count == 0
+    return keep_slot((scan with slots: scan.slots + 1), entry with p: scan.slots)
+  slot = at(scan.free_slots, count - 1)
+  return keep_slot((scan with free_slots: without_last(scan.free_slots)), entry with p: slot)
+
+fn keep_slot(scan: Scan, entry: Active) -> Scan
+  return scan with homes: put(scan.homes, entry.reg, FrameHome(slot: entry.p)), in_frame: scan.in_frame + [entry]
+
+fn without_last(list: List<Int>) -> List<Int>
+  var out = []
+  for x in list
+    if len(out) + 1 < len(list)
+      out = out + [x]
+  return out
+
+// ---------- podpowiedzi ----------
+
+fn home_reg(homes: Map<Int, Home>, reg: Int) -> List<Int>
+  match get(homes, reg)
+    RegHome h => return [h.p]
+    _ => return []
+
+fn hint(hints: Map<Int, Int>, reg: Int) -> List<Int>
+  match get(hints, reg)
+    Int p => return [p]
+    _ => return []
+
+// Rejestry, w których wartość przychodzi albo ma się znaleźć: parametry, argumenty i wyniki.
+fn register_hints(f: Func) -> Map<Int, Int>
+  var out = empty_map()
+  for p in argument_places(f, f.params.map(r => InReg(reg: r)))
+    out = put(out, at(f.params, len(out)), p)
+  for id in f.order
+    for ins in at(f.blocks, id).ins
+      match ins
+        CallFn i =>
+          places = argument_places(f, i.args)
+          var k = 0
+          for a in i.args
+            match a
+              InReg r => out = first_hint(out, r.reg, at(places, k))
+              _ => _ = a
+            k = k + 1
+          match i.result
+            Reg r => out = first_hint(out, r.reg, 0)
+            NoReg => _ = ins
+        Ret =>
+          for r in reads(ins)
+            out = first_hint(out, r, 0)
+        _ => _ = ins
+  return out
+
+fn first_hint(hints: Map<Int, Int>, reg: Int, p: Int) -> Map<Int, Int>
+  if has_key(hints, reg)
+    return hints
+  return put(hints, reg, p)
+
+// Rejestry połączone przepisaniem: gdy mogą mieć ten sam dom, przepisanie znika.
+fn move_friends(f: Func) -> Map<Int, Int>
+  var out = empty_map()
+  for id in f.order
+    for ins in at(f.blocks, id).ins
+      match ins
+        Move i =>
+          out = put(out, i.d, i.from)
+          if not has_key(out, i.from)
+            out = put(out, i.from, i.d)
+        _ => _ = ins
+  return out
+
+fn call_places(f: Func) -> List<Int>
+  var out = []
+  var pos = 2
+  for id in f.order
+    for ins in at(f.blocks, id).ins
+      if ins is CallFn
+        out = out + [pos]
+      pos = pos + 2
+  return out

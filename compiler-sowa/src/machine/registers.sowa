@@ -11,3 +11,10 @@ fn written(ins: Ins) -> MaybeReg
 fn targets(ins: Ins) -> List<Int>
   desc Bloki, do których instrukcja skacze.
   example targets(Jump(to: 2)) == [2]
+
+fn clean_of(ins: Ins) -> MaybeClean
+  desc Co zwolnić, gdy instrukcja da błąd. CleanAt oznacza, że może go dać, nawet gdy lista jest pusta.
+  example clean_of(Fail(error: 1, clean: 3)) == CleanAt(id: 3)
+
+fn cleaned_regs(f: Func, ins: Ins) -> List<Int>
+  desc Rejestry z wartościami do zwolnienia, gdy instrukcja da błąd.

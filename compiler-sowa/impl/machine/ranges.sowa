@@ -1,0 +1,131 @@
+// Odcinki życia rejestrów kodu pośredniego. Instrukcja k ma miejsca 2k (odczyt) i 2k + 1 (zapis), a parametry
+// są gotowe w miejscu 1.
+
+// Miejsca instrukcji bloku: od start, a koniec to miejsce za ostatnią.
+type Span
+  start: Int
+  finish: Int
+
+type Edge
+  from: Int
+  to: Int
+
+fn block_spans(f: Func) -> Map<Int, Span>
+  var out = empty_map()
+  var pos = 2
+  for id in f.order
+    next = pos + 2 * len(at(f.blocks, id).ins)
+    out = put(out, id, Span(start: pos, finish: next))
+    pos = next
+  return out
+
+fn live_ranges(f: Func) -> Map<Int, Range>
+  spans = block_spans(f)
+  var out = empty_map()
+  for p in f.params
+    out = put(out, p, Range(from: 1, to: 1, weight: 0))
+  for id in f.order
+    out = touch_block(out, f, at(f.blocks, id), get(spans, id) as Span)
+  return extend_between_blocks(out, f, spans)
+
+fn touch_block(ranges: Map<Int, Range>, f: Func, block: Block, span: Span) -> Map<Int, Range>
+  weight = loop_weight(block.depth)
+  var out = ranges
+  var pos = span.start
+  for ins in block.ins
+    // Sprzątanie jest po wołaniu, więc jego rejestry muszą je przeżyć.
+    for r in cleaned_regs(f, ins)
+      out = touch(out, r, pos + 1, 0)
+    for r in reads(ins)
+      out = touch(out, r, pos, weight)
+    match written(ins)
+      Reg d => out = touch(out, d.reg, pos + 1, weight)
+      NoReg => _ = ins
+    pos = pos + 2
+  return out
+
+fn touch(ranges: Map<Int, Range>, reg: Int, pos: Int, weight: Int) -> Map<Int, Range>
+  r = get(ranges, reg) as Range or Range(from: pos, to: pos, weight: 0)
+  return put(ranges, reg, Range(from: smaller(r.from, pos), to: larger(r.to, pos), weight: single(r.weight + weight)))
+
+fn smaller(a: Int, b: Int) -> Int
+  if a < b
+    return a
+  return b
+
+fn larger(a: Int, b: Int) -> Int
+  if a > b
+    return a
+  return b
+
+fn loop_weight(depth: Int) -> Int
+  example loop_weight(0) == 1
+  example loop_weight(20) == loop_weight(8)
+
+  return shift_left(1, 3 * smaller(depth, 8))
+
+// Wzorzec liczy wagi w liczbach z 24 bitami. Większą sumę zaokrągla do najbliższej takiej liczby, a z dwóch
+// równie bliskich do tej z parzystą końcówką.
+fn single(x: Int) -> Int
+  example single(16777217) == 16777216
+  example single(16777219) == 16777220
+
+  if x < 16777216
+    return x
+  var step = 1
+  while x / step >= 16777216
+    step = step * 2
+  low = x % step
+  even = x / step % 2 == 0
+  if low * 2 < step || (low * 2 == step && even)
+    return x - low
+  return x - low + step
+
+// Większość wartości żyje w jednym bloku. Rejestr czytany w bloku przed zapisem żyje też od początku tego bloku
+// i do końca każdego poprzedniego, i tak dalej wstecz aż do zapisu.
+fn extend_between_blocks(ranges: Map<Int, Range>, f: Func, spans: Map<Int, Span>) -> Map<Int, Range>
+  count = len(f.blocks)
+  // Para rejestr i blok to jedna liczba: reg * count + block.
+  var defined = empty_map()
+  var reached = empty_map()
+  var queue = []
+  for id in f.order
+    for ins in at(f.blocks, id).ins
+      for r in cleaned_regs(f, ins) + reads(ins)
+        pair = r * count + id
+        if not has_key(defined, pair) && not has_key(reached, pair)
+          reached = put(reached, pair, true)
+          queue = queue + [pair]
+      match written(ins)
+        Reg d => defined = put(defined, d.reg * count + id, true)
+        NoReg => _ = ins
+  before = group_by(edges(f), e => e.to)
+  var out = ranges
+  var i = 0
+  while i < len(queue)
+    pair = at(queue, i)
+    reg = pair / count
+    id = pair % count
+    out = touch(out, reg, (get(spans, id) as Span).start, 0)
+    for e in get(before, id) as List<Edge> or []
+      out = touch(out, reg, (get(spans, e.from) as Span).finish, 0)
+      next = reg * count + e.from
+      if not has_key(defined, next) && not has_key(reached, next)
+        reached = put(reached, next, true)
+        queue = queue + [next]
+    i = i + 1
+  return out
+
+fn edges(f: Func) -> List<Edge>
+  var out = []
+  for id in f.order
+    ins = at(f.blocks, id).ins
+    if len(ins) > 0
+      for to in targets(at(ins, len(ins) - 1))
+        out = out + [Edge(from: id, to: to)]
+  return out
+
+fn use_cost(range: Range) -> Float
+  x = to_float(range.weight) / to_float(single(range.to - range.from + 1))
+  far = x * 536870913.0
+  return far - (far - x)

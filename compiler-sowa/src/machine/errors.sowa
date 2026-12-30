@@ -1,0 +1,7 @@
+desc Kod za resztą funkcji: błędy, sprzątanie po nich i zwalnianie wartości.
+
+fn add_cold(frame: Frame, out: Out) -> Out
+  desc Dopisuje wszystko z out.cold.
+
+fn add_cleaning(frame: Frame, out: Out, clean: Int) -> Out
+  desc Zwalnia wartości z listy i wychodzi z funkcji z błędem z x1.
