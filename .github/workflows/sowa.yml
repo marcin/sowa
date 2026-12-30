@@ -41,6 +41,11 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('compiler/Cargo.lock', 'compiler/src/**') }}
           restore-keys: cargo-${{ runner.os }}-
 
+      # Program z oknem czeka na klatkę przez WebAssembly.Suspending, a Node ma je od wersji 25.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
       # wasm32-wasip1 jest potrzebne testom `sowa build --target wasm`, które uruchamiają programy w Node.
       - name: Kompilator
         working-directory: compiler
