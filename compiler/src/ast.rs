@@ -106,6 +106,14 @@ pub struct Example {
 pub struct Property {
     pub line: usize,
     pub expr: Expr,
+    // proof: `sowa check` ma to udowodnić dla wszystkich danych, a nie tylko sprawdzić na losowych.
+    pub proof: bool,
+}
+
+impl Property {
+    pub fn kind(&self) -> &'static str {
+        if self.proof { "proof" } else { "property" }
+    }
 }
 
 // Blok `test opis` z pliku w tests/: test złożony, zwykle całego programu.
@@ -127,7 +135,7 @@ pub struct FnDecl {
     pub examples: Vec<Example>,
     pub properties: Vec<Property>,
     pub body: Option<Vec<Stmt>>,
-    // Kolejność linii pod sygnaturą (desc, doc, why, example, property) do sprawdzenia.
+    // Kolejność linii pod sygnaturą (desc, doc, why, example, property, proof) do sprawdzenia.
     pub order: Vec<(String, usize)>,
 }
 
@@ -618,7 +626,7 @@ pub fn each_expr(b: &mut [Stmt], g: &mut dyn FnMut(&mut Expr)) {
 }
 
 // Przejście po wszystkich wyrażeniach, typach i wzorcach w miejscu, od najgłębszych: także w warunkach
-// typów, przykładach i property.
+// typów, przykładach, property i proof.
 pub fn each_node_file(f: &mut SourceFile, g: &mut dyn FnMut(Node)) {
     for it in &mut f.items {
         match it {
@@ -638,7 +646,7 @@ pub fn each_node_file(f: &mut SourceFile, g: &mut dyn FnMut(Node)) {
     f.tests.iter_mut().for_each(|t| each_node(&mut t.stmts, g));
 }
 
-fn node_ty(t: &mut TypeExpr, g: &mut dyn FnMut(Node)) {
+pub fn node_ty(t: &mut TypeExpr, g: &mut dyn FnMut(Node)) {
     match t {
         TypeExpr::Union(v) => v.iter_mut().for_each(|t| node_ty(t, g)),
         TypeExpr::Name { args, cond, fields, .. } => {
@@ -682,7 +690,7 @@ pub fn each_node(b: &mut [Stmt], g: &mut dyn FnMut(Node)) {
     }
 }
 
-fn node_expr(e: &mut Expr, g: &mut dyn FnMut(Node)) {
+pub fn node_expr(e: &mut Expr, g: &mut dyn FnMut(Node)) {
     match &mut e.kind {
         ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Ident(_) => {}
         ExprKind::Html(segs) => {

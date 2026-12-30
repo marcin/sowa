@@ -68,6 +68,7 @@ fakturownia_web/
 | `src/issuing.sowa` | błąd z danymi: `InvalidLine(position: 2, field: LineQuantity)` zamiast jednego „zły formularz” |
 | `src/web.sowa` | `handle` z kompletem uprawnień; `post_invoice` bez `Http` (wystawienie niczego nie wysyła); `get_invoice` i `get_list` tylko z `DbRead` |
 | `src/web.sowa` | `Route` jako wariant z danymi i `property`: `route(Get, invoice_path(number)) == ShowInvoice(number: number)` |
+| `src/ksef.sowa` | `proof`: kompilator udowadnia, że kwota netto w danych dla ksef.pl jest zawsze taka jak na fakturze |
 | `impl/web.sowa` | `match` z blokiem po `=>`; ramię `IssueError e` dla całej unii; `as Invoice(α.status == Issued)` zawęża status |
 | `impl/web.sowa` | `error_message`: jedno miejsce z komunikatami; nowy wariant błędu bez komunikatu to błąd kompilacji |
 | `sowa.toml` | `[resources]` i `[resources.test]`: te same nazwy i typy, inne wartości; `ksef` w testach to `fake = "ksef_fake"` |

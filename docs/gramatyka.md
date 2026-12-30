@@ -19,7 +19,7 @@ Zapis:
 - **Tekst** to `"..."` w jednej linii, ze znakami specjalnymi `\n`, `\t`, `\r`, `\"` i `\\`.
 - **Html:** `html"<b>{name}</b>"` w jednej linii albo `html"` na końcu linii, a pod nim linie aż do linii, która po wcięciu zaczyna się od `"`. W `{...}` stoi wyrażenie. Wspólne wcięcie linii jest usuwane.
 - **Słowa kluczowe:** `fn`, `type`, `return`, `match`, `if`, `else`, `for`, `while`, `in`, `var`, `try`, `as`, `or`, `is`, `not`, `with`, `true`, `false`. Nie mogą być nazwami.
-- **Słowa na początku linii:** `desc`, `doc` i `why` zamieniają resztę linii w tekst dosłowny. Samo `desc` bierze linie z większym wcięciem pod spodem. `example` i `property` mają znaczenie tylko w ciele funkcji, a `test` tylko na początku linii bez wcięcia w `tests/`; reszta tej linii to opis.
+- **Słowa na początku linii:** `desc`, `doc` i `why` zamieniają resztę linii w tekst dosłowny. Samo `desc` bierze linie z większym wcięciem pod spodem. `example`, `property` i `proof` mają znaczenie tylko w ciele funkcji, a `test` tylko na początku linii bez wcięcia w `tests/`; reszta tej linii to opis.
 
 ### Kiedy nowa linia nic nie znaczy
 
@@ -57,13 +57,14 @@ Pierwsza postać to alias, zawężenie albo unia (`type Percent = Int(α >= 0 &&
 
 ```
 funkcja     = "fn" nazwa "(" [ param { "," param } [ "," ] ] ")" [ "->" typ_wyr ] NL
-              [ INDENT { dyrektywa NL | przykład | własność | instr } DEDENT ]
+              [ INDENT { dyrektywa NL | przykład | własność | dowód | instr } DEDENT ]
 param       = nazwa ":" typ_wyr
 przykład    = "example" wyr NL | "example" blok
 własność    = "property" wyr NL
+dowód       = "proof" wyr NL
 ```
 
-`desc`, `doc` i `why` muszą stać przed pierwszą instrukcją, a `example` i `property` mogą stać w dowolnym miejscu. Które elementy wolno pisać w `src/`, które w `impl/`, a które w `tests/`, sprawdza kompilator (zob. [zalozenia.md](zalozenia.md#specyfikacja-i-kod)).
+`desc`, `doc` i `why` muszą stać przed pierwszą instrukcją, a `example`, `property` i `proof` mogą stać w dowolnym miejscu, ale w tej kolejności. Które elementy wolno pisać w `src/`, które w `impl/`, a które w `tests/`, sprawdza kompilator (zob. [zalozenia.md](zalozenia.md#specyfikacja-i-kod)).
 
 ## Instrukcje
 

@@ -94,7 +94,7 @@ fn lost_tests(p: &Project, files: &[String], from: &str, to: Option<&str>) -> Ve
     let mut out = vec![];
     for f in files {
         match texts(f, at(from, f)) {
-            Some(old) => out.extend(old.iter().filter(|t| !new.iter().any(|n| n.same(t))).map(|t| {
+            Some(old) => out.extend(old.iter().filter(|t| !new.iter().any(|n| n.covers(t))).map(|t| {
                 let what = if t.kind == "test" { &t.owner } else { &t.shown };
                 format!("{}: usunięty albo zmieniony {} {}", f, t.kind, what)
             })),

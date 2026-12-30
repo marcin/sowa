@@ -1,4 +1,4 @@
-// Solver dla `sowa review`: czy stary warunek wynika z nowego.
+// Porównywanie warunków dla `sowa review`: czy stary warunek wynika z nowego.
 //
 // Warunek to wyrażenie logiczne nad α, jego polami, len(...) i parametrami funkcji. Porównania
 // liniowe (+, -, mnożenie przez stałą) solver rozumie. Równość z wariantem albo tekstem
@@ -7,14 +7,13 @@
 //
 // Pytanie „czy nowe ⇒ stare” solver zamienia na „czy nowe ∧ ¬stare ma rozwiązanie”. Formułę
 // rozkłada na alternatywę koniunkcji (DNF), a każdą koniunkcję nierówności sprawdza eliminacją
-// Fouriera–Motzkina na liczbach całkowitych. Money liczy się w groszach, więc też jest całkowite.
-// Dec to liczba wymierna bez zaokrąglania (dla dowodów, gdzie Money nie musi być w groszach):
-// wiersz z Dec zostaje ostry, a model z Dec daje Unknown zamiast kontrprzykładu.
-// Rozwiązanie to kontrprzykład: wartość, którą nowy warunek przepuszcza, a stary nie.
+// Fouriera–Motzkina na liczbach całkowitych (algebra.rs). Money liczy się w swojej najmniejszej części,
+// więc też jest całkowite. Rozwiązanie to kontrprzykład: wartość, którą nowy warunek przepuszcza, a stary nie.
 
+use crate::algebra::*;
 use crate::ast::*;
 use crate::runtime::own_name;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -30,114 +29,10 @@ pub enum Verdict {
 pub enum Num {
     Int,
     Money,
-    Dec,
-}
-
-// ---------- ułamki ----------
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Rat(i128, i128);
-
-fn gcd(a: i128, b: i128) -> i128 {
-    let (mut a, mut b) = (a.abs(), b.abs());
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a
-}
-
-impl Rat {
-    fn int(n: i128) -> Rat {
-        Rat(n, 1)
-    }
-    fn norm(n: i128, d: i128) -> Rat {
-        let g = gcd(n, d).max(1);
-        let s = if d < 0 { -1 } else { 1 };
-        Rat(s * n / g, s * d / g)
-    }
-    fn add(self, o: Rat) -> Rat {
-        Rat::norm(self.0 * o.1 + o.0 * self.1, self.1 * o.1)
-    }
-    fn mul(self, o: Rat) -> Rat {
-        Rat::norm(self.0 * o.0, self.1 * o.1)
-    }
-    fn is_zero(self) -> bool {
-        self.0 == 0
-    }
-    fn dec(s: &str) -> Option<Rat> {
-        let (i, f) = s.split_once('.').unwrap_or((s, ""));
-        let d = 10i128.checked_pow(f.len() as u32)?;
-        let n: i128 = format!("{}{}", i, f).parse().ok()?;
-        Some(Rat::norm(n, d))
-    }
-}
-
-// ---------- literały ----------
-
-// Suma współczynnik·zmienna + stała.
-#[derive(Debug, Clone, PartialEq)]
-struct Lin {
-    terms: BTreeMap<String, Rat>,
-    c: Rat,
-}
-
-impl Lin {
-    fn konst(r: Rat) -> Lin {
-        Lin { terms: BTreeMap::new(), c: r }
-    }
-    fn add(mut self, o: Lin, sign: i128) -> Lin {
-        for (k, v) in o.terms {
-            let e = self.terms.entry(k).or_insert(Rat::int(0));
-            *e = e.add(v.mul(Rat::int(sign)));
-        }
-        self.terms.retain(|_, v| !v.is_zero());
-        self.c = self.c.add(o.c.mul(Rat::int(sign)));
-        self
-    }
-    fn scale(mut self, r: Rat) -> Lin {
-        for v in self.terms.values_mut() {
-            *v = v.mul(r);
-        }
-        self.terms.retain(|_, v| !v.is_zero());
-        self.c = self.c.mul(r);
-        self
-    }
-    fn as_const(&self) -> Option<Rat> {
-        self.terms.is_empty().then_some(self.c)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Rel {
-    Le,
-    Lt,
-    Eq,
-    Ne,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum Lit {
-    // lin rel 0
-    Cmp(Lin, Rel),
-    // term == wartość (wariant albo tekst), pos = false znaczy !=
-    Is(String, String, bool),
-    // zdanie bez znaczenia dla solvera; arith: porównanie, którego solver nie umie policzyć
-    Opaque(String, bool),
-}
-
-fn negate(l: Lit) -> Lit {
-    match l {
-        Lit::Cmp(e, Rel::Le) => Lit::Cmp(e.scale(Rat::int(-1)), Rel::Lt),
-        Lit::Cmp(e, Rel::Lt) => Lit::Cmp(e.scale(Rat::int(-1)), Rel::Le),
-        Lit::Cmp(e, Rel::Eq) => Lit::Cmp(e, Rel::Ne),
-        Lit::Cmp(e, Rel::Ne) => Lit::Cmp(e, Rel::Eq),
-        Lit::Is(t, v, p) => Lit::Is(t, v, !p),
-        Lit::Opaque(k, p) => Lit::Opaque(k, !p),
-    }
 }
 
 // Formuła po rozkładzie: alternatywa koniunkcji. None, gdy rozkład jest za duży.
-type Dnf = Vec<Vec<Lit>>;
+type Dnf = Vec<Vec<F>>;
 const MAX_CONJ: usize = 512;
 
 fn and(a: Dnf, b: Dnf) -> Option<Dnf> {
@@ -158,12 +53,11 @@ fn and(a: Dnf, b: Dnf) -> Option<Dnf> {
 struct Conv<'a> {
     num: &'a dyn Fn(&Expr) -> Option<Num>,
     dom: &'a dyn Fn(&Expr) -> Option<Vec<String>>,
-    // Wszystkie możliwe warianty termu, gdy jego typ to unia wariantów bez danych.
-    domains: BTreeMap<String, Vec<String>>,
-    // Zmienne i ich rodzaj liczby, zebrane przy zamianie.
-    vars: BTreeMap<String, Num>,
+    // Ile miejsc po przecinku ma Money.
+    places: u32,
+    world: World,
     // Zmienne len(...), które nie mogą być ujemne.
-    nonneg: BTreeSet<String>,
+    nonneg: BTreeSet<Var>,
 }
 
 impl Conv<'_> {
@@ -176,35 +70,25 @@ impl Conv<'_> {
         }
     }
 
-    fn lin(&mut self, e: &Expr) -> Option<Lin> {
+    fn lin(&mut self, e: &Expr) -> Option<Poly> {
         match &e.kind {
-            ExprKind::Int(n) => Some(Lin::konst(Rat::int(*n as i128))),
-            ExprKind::Dec(s) => Rat::dec(s).map(Lin::konst),
-            ExprKind::Neg(x) => Some(self.lin(x)?.scale(Rat::int(-1))),
-            ExprKind::Bin { op, l, r } if *op == "+" || *op == "-" => {
-                let a = self.lin(l)?;
-                let b = self.lin(r)?;
-                Some(a.add(b, if *op == "+" { 1 } else { -1 }))
-            }
+            ExprKind::Int(n) => Some(Poly::int(*n as i128)),
+            ExprKind::Dec(s) => Rat::dec(s).map(Poly::konst),
+            ExprKind::Neg(x) => Some(self.lin(x)?.neg()),
+            ExprKind::Bin { op: "+", l, r } => self.lin(l)?.add(&self.lin(r)?),
+            ExprKind::Bin { op: "-", l, r } => self.lin(l)?.sub(&self.lin(r)?),
             ExprKind::Bin { op: "*", l, r } => {
-                let a = self.lin(l)?;
-                let b = self.lin(r)?;
-                match (a.as_const(), b.as_const()) {
-                    (Some(k), _) => Some(b.scale(k)),
-                    (_, Some(k)) => Some(a.scale(k)),
-                    _ => None,
-                }
+                let (a, b) = (self.lin(l)?, self.lin(r)?);
+                (a.as_const().is_some() || b.as_const().is_some()).then(|| a.mul(&b))?
+            }
+            ExprKind::Call { .. } if Conv::is_term(e) => {
+                let v = self.world.var(&e.to_string(), 0);
+                self.nonneg.insert(v);
+                Some(Poly::var(v))
             }
             _ if Conv::is_term(e) => {
-                let n = if matches!(&e.kind, ExprKind::Call { .. }) { Some(Num::Int) } else { (self.num)(e) }?;
-                let key = e.to_string();
-                if n == Num::Int && matches!(&e.kind, ExprKind::Call { .. }) {
-                    self.nonneg.insert(key.clone());
-                }
-                self.vars.insert(key.clone(), n);
-                let mut terms = BTreeMap::new();
-                terms.insert(key, Rat::int(1));
-                Some(Lin { terms, c: Rat::int(0) })
+                let places = if (self.num)(e)? == Num::Money { self.places } else { 0 };
+                Some(Poly::var(self.world.var(&e.to_string(), places)))
             }
             _ => None,
         }
@@ -218,32 +102,30 @@ impl Conv<'_> {
         }
     }
 
-    fn cmp(&mut self, op: &str, l: &Expr, r: &Expr) -> Lit {
+    fn cmp(&mut self, op: &str, l: &Expr, r: &Expr) -> F {
         if op == "==" || op == "!=" {
-            let pos = op == "==";
             for (t, v) in [(l, r), (r, l)] {
-                if let Some(val) = Conv::value_atom(v) {
-                    if Conv::is_term(t) {
-                        if let Some(d) = (self.dom)(t) {
-                            self.domains.insert(t.to_string(), d);
-                        }
-                        return Lit::Is(t.to_string(), val, pos);
+                if let (Some(val), true) = (Conv::value_atom(v), Conv::is_term(t)) {
+                    if let Some(d) = (self.dom)(t) {
+                        self.world.domain(&t.to_string(), || d);
                     }
+                    return F::Is(t.to_string(), val, op == "==");
                 }
             }
         }
-        let text = format!("{} {} {}", l, op, r);
-        let (Some(a), Some(b)) = (self.lin(l), self.lin(r)) else {
-            return Lit::Opaque(text, true);
-        };
-        match op {
-            "<" => Lit::Cmp(a.add(b, -1), Rel::Lt),
-            "<=" => Lit::Cmp(a.add(b, -1), Rel::Le),
-            ">" => Lit::Cmp(b.add(a, -1), Rel::Lt),
-            ">=" => Lit::Cmp(b.add(a, -1), Rel::Le),
-            "==" => Lit::Cmp(a.add(b, -1), Rel::Eq),
-            _ => Lit::Cmp(a.add(b, -1), Rel::Ne),
-        }
+        self.arith(op, l, r).unwrap_or_else(|| F::Opaque(format!("{} {} {}", l, op, r), true))
+    }
+
+    fn arith(&mut self, op: &str, l: &Expr, r: &Expr) -> Option<F> {
+        let (a, b) = (self.lin(l)?, self.lin(r)?);
+        Some(match op {
+            "<" => F::cmp(a.sub(&b)?, Rel::Lt),
+            "<=" => F::cmp(a.sub(&b)?, Rel::Le),
+            ">" => F::cmp(b.sub(&a)?, Rel::Lt),
+            ">=" => F::cmp(b.sub(&a)?, Rel::Le),
+            "==" => F::cmp(a.sub(&b)?, Rel::Eq),
+            _ => F::cmp(a.sub(&b)?, Rel::Ne),
+        })
     }
 
     // DNF wyrażenia albo jego zaprzeczenia (pos = false).
@@ -265,9 +147,9 @@ impl Conv<'_> {
             }
             ExprKind::Bin { op, l, r } if matches!(*op, "<" | "<=" | ">" | ">=" | "==" | "!=") => {
                 let lit = self.cmp(op, l, r);
-                Some(vec![vec![if pos { lit } else { negate(lit) }]])
+                Some(vec![vec![if pos { lit } else { lit.not() }]])
             }
-            _ => Some(vec![vec![Lit::Opaque(e.to_string(), pos)]]),
+            _ => Some(vec![vec![F::Opaque(e.to_string(), pos)]]),
         }
     }
 
@@ -305,186 +187,16 @@ fn opaque_keys(e: &Expr, out: &mut BTreeSet<String>) {
     }
 }
 
-// ---------- Fourier–Motzkin na liczbach całkowitych ----------
-
-// Σ a·x + c <= 0, a z trzecim polem Σ a·x + c < 0.
-type Row = (BTreeMap<String, i128>, i128, bool);
-
-fn ceil_div(a: i128, b: i128) -> i128 {
-    let q = a / b;
-    if (a % b != 0) && ((a < 0) == (b < 0)) {
-        q + 1
-    } else {
-        q
+fn show(v: i128, places: u32) -> String {
+    let one = 10i128.pow(places);
+    if v % one == 0 {
+        return (v / one).to_string();
     }
-}
-
-fn floor_div(a: i128, b: i128) -> i128 {
-    let q = a / b;
-    if (a % b != 0) && ((a < 0) != (b < 0)) {
-        q - 1
-    } else {
-        q
+    let mut frac = format!("{:0w$}", (v % one).abs(), w = places as usize);
+    while frac.len() > 2 && frac.ends_with('0') {
+        frac.pop();
     }
-}
-
-// Dzieli przez NWD współczynników i zaokrągla stałą: na liczbach całkowitych to ten sam zbiór.
-// Σ < 0 na liczbach całkowitych to Σ + 1 <= 0. Wiersz ze zmienną Dec dzieli się tylko dokładnie.
-fn tighten(mut r: Row, dec: &BTreeSet<String>) -> Row {
-    if r.0.keys().any(|k| dec.contains(k)) {
-        let g = r.0.values().fold(r.1, |g, a| gcd(g, *a));
-        if g > 1 {
-            for a in r.0.values_mut() {
-                *a /= g;
-            }
-            r.1 /= g;
-        }
-        return r;
-    }
-    if r.2 {
-        r = (r.0, r.1 + 1, false);
-    }
-    let g = r.0.values().fold(0, |g, a| gcd(g, *a));
-    if g > 1 {
-        for a in r.0.values_mut() {
-            *a /= g;
-        }
-        r.1 = ceil_div(r.1, g);
-    }
-    r
-}
-
-// Wiersz całkowity z literału: mnoży przez wspólny mianownik, a Money zamienia na grosze.
-fn row(e: &Lin, vars: &BTreeMap<String, Num>, strict: bool, dec: &BTreeSet<String>) -> Row {
-    let mut coefs: Vec<(String, Rat)> = vec![];
-    for (k, v) in &e.terms {
-        let s = if vars.get(k) == Some(&Num::Money) { Rat(1, 100) } else { Rat::int(1) };
-        coefs.push((k.clone(), v.mul(s)));
-    }
-    let mut l = e.c.1;
-    for (_, r) in &coefs {
-        l = l / gcd(l, r.1) * r.1;
-    }
-    let mut m = BTreeMap::new();
-    for (k, r) in coefs {
-        m.insert(k, r.0 * (l / r.1));
-    }
-    let c = e.c.0 * (l / e.c.1);
-    tighten((m, c, strict), dec)
-}
-
-enum Fm {
-    Unsat,
-    Sat(BTreeMap<String, i128>),
-    GiveUp,
-}
-
-const MAX_ROWS: usize = 4000;
-
-fn fm(rows: Vec<Row>, order: &[String], dec: &BTreeSet<String>) -> Fm {
-    let mut stages: Vec<Vec<Row>> = vec![];
-    let mut cur = rows;
-    for v in order {
-        stages.push(cur.clone());
-        let (mut pos, mut neg, mut rest) = (vec![], vec![], vec![]);
-        for r in cur {
-            match r.0.get(v).copied().unwrap_or(0) {
-                0 => rest.push(r),
-                a if a > 0 => pos.push(r),
-                _ => neg.push(r),
-            }
-        }
-        for p in &pos {
-            for n in &neg {
-                let ap = p.0[v];
-                let an = -n.0[v];
-                let mut m: BTreeMap<String, i128> = BTreeMap::new();
-                for (k, a) in &p.0 {
-                    *m.entry(k.clone()).or_insert(0) += a * an;
-                }
-                for (k, a) in &n.0 {
-                    *m.entry(k.clone()).or_insert(0) += a * ap;
-                }
-                m.retain(|_, a| *a != 0);
-                rest.push(tighten((m, p.1 * an + n.1 * ap, p.2 || n.2), dec));
-            }
-        }
-        rest.sort();
-        rest.dedup();
-        if rest.len() > MAX_ROWS {
-            return Fm::GiveUp;
-        }
-        cur = rest;
-    }
-    if cur.iter().any(|r| r.0.is_empty() && (r.1 > 0 || r.1 == 0 && r.2)) {
-        return Fm::Unsat;
-    }
-    if !dec.is_empty() {
-        return Fm::GiveUp;
-    }
-    // Od ostatniej zmiennej: przedział z wierszy etapu, na którym ją eliminowano,
-    // i wartość najbliższa zera, czyli zwykle granica, którą nowy warunek przesunął.
-    let mut model = BTreeMap::new();
-    for (i, v) in order.iter().enumerate().rev() {
-        let (mut lo, mut hi): (Option<i128>, Option<i128>) = (None, None);
-        for r in &stages[i] {
-            let a = r.0.get(v).copied().unwrap_or(0);
-            if a == 0 {
-                continue;
-            }
-            let mut rest = r.1;
-            for (k, b) in &r.0 {
-                if k != v {
-                    rest += b * model.get(k).copied().unwrap_or(0);
-                }
-            }
-            // a·v + rest <= 0
-            if a > 0 {
-                let h = floor_div(-rest, a);
-                hi = Some(hi.map_or(h, |x| x.min(h)));
-            } else {
-                let l = ceil_div(rest, -a);
-                lo = Some(lo.map_or(l, |x| x.max(l)));
-            }
-        }
-        if let (Some(l), Some(h)) = (lo, hi) {
-            if l > h {
-                return Fm::GiveUp;
-            }
-        }
-        let x = match (lo, hi) {
-            (Some(l), _) if l > 0 => l,
-            (_, Some(h)) if h < 0 => h,
-            _ => 0,
-        };
-        model.insert(v.clone(), x);
-    }
-    Fm::Sat(model)
-}
-
-fn show(v: i128, n: Num) -> String {
-    match n {
-        Num::Int | Num::Dec => v.to_string(),
-        Num::Money if v % 100 == 0 => (v / 100).to_string(),
-        Num::Money => format!("{}{}.{:02}", if v < 0 { "-" } else { "" }, (v / 100).abs(), (v % 100).abs()),
-    }
-}
-
-// Model spełnia literał? Money jest w groszach.
-fn holds(l: &Lit, model: &BTreeMap<String, i128>, vars: &BTreeMap<String, Num>) -> bool {
-    let Lit::Cmp(e, rel) = l else { return true };
-    let mut s = e.c;
-    for (k, a) in &e.terms {
-        let v = model.get(k).copied().unwrap_or(0);
-        let v = if vars.get(k) == Some(&Num::Money) { Rat::norm(v, 100) } else { Rat::int(v) };
-        s = s.add(a.mul(v));
-    }
-    match rel {
-        Rel::Le => s.0 <= 0,
-        Rel::Lt => s.0 < 0,
-        Rel::Eq => s.0 == 0,
-        Rel::Ne => s.0 != 0,
-    }
+    format!("{}{}.{}", if v < 0 { "-" } else { "" }, (v / one).abs(), frac)
 }
 
 enum Conj {
@@ -493,114 +205,61 @@ enum Conj {
     Unknown,
 }
 
-fn solve_conj(lits: &[Lit], vars: &BTreeMap<String, Num>, nonneg: &BTreeSet<String>, domains: &BTreeMap<String, Vec<String>>) -> Conj {
-    // Zdania i przypisania: sprzeczność tylko wtedy, gdy to samo jest naraz prawdą i fałszem.
-    let mut is_vals: BTreeMap<&str, (Option<&str>, Vec<&str>)> = BTreeMap::new();
-    for l in lits {
-        match l {
-            Lit::Opaque(k, p) => {
-                if lits.contains(&Lit::Opaque(k.clone(), !p)) {
-                    return Conj::Unsat;
-                }
-            }
-            Lit::Is(t, v, p) => {
-                let e = is_vals.entry(t).or_insert((None, vec![]));
-                if *p {
-                    if e.0.is_some_and(|x| x != v) {
-                        return Conj::Unsat;
-                    }
-                    e.0 = Some(v);
-                } else {
-                    e.1.push(v);
-                }
-            }
-            Lit::Cmp(..) => {}
-        }
-    }
-    // Przy znanej dziedzinie `!= Issued` wybiera inny wariant, a gdy żadnego nie ma, nie da się.
-    let mut picked: BTreeMap<&str, String> = BTreeMap::new();
-    for (t, (eq, ne)) in &is_vals {
-        if eq.is_some_and(|x| ne.contains(&x)) {
-            return Conj::Unsat;
-        }
-        if let Some(d) = domains.get(*t) {
-            match eq {
-                Some(v) if !d.iter().any(|x| x == v) => return Conj::Unsat,
-                Some(_) => {}
-                None => match d.iter().find(|x| !ne.contains(&x.as_str())) {
-                    Some(v) => {
-                        picked.insert(t, v.clone());
-                    }
-                    None => return Conj::Unsat,
-                },
-            }
-        }
-    }
+fn solve_conj(w: &World, lits: &[F], nonneg: &BTreeSet<Var>) -> Conj {
+    let Some(known) = Known::of(lits, w) else { return Conj::Unsat };
     // != rozbija się na < albo >.
-    let cmps: Vec<&Lit> = lits.iter().filter(|l| matches!(l, Lit::Cmp(..))).collect();
-    let nes: Vec<&Lin> = cmps
-        .iter()
-        .filter_map(|l| match l {
-            Lit::Cmp(e, Rel::Ne) => Some(e),
-            _ => None,
-        })
-        .collect();
-    if nes.len() > 8 {
+    let nes = lits.iter().filter(|l| matches!(l, F::Cmp(_, Rel::Ne))).count();
+    if nes > 8 {
         return Conj::Unknown;
     }
-    let used: BTreeSet<String> = cmps
-        .iter()
-        .flat_map(|l| match l {
-            Lit::Cmp(e, _) => e.terms.keys().cloned().collect::<Vec<_>>(),
-            _ => vec![],
-        })
-        .collect();
-    // Eliminacja od końca alfabetu, więc α zostaje na koniec i dostaje wartość najbliższą granicy.
-    let order: Vec<String> = used.iter().rev().cloned().collect();
-    let dec: BTreeSet<String> = used.iter().filter(|k| vars.get(*k) == Some(&Num::Dec)).cloned().collect();
     let mut gave_up = false;
-    for mask in 0..(1u32 << nes.len()) {
-        let mut rows = vec![];
-        let mut ni = 0;
-        for l in &cmps {
-            let Lit::Cmp(e, rel) = l else { continue };
+    for mask in 0..(1u32 << nes) {
+        let mut les: Vec<Le> = vec![];
+        let mut i = 0;
+        for l in lits {
+            let F::Cmp(p, rel) = l else { continue };
             match rel {
-                Rel::Le => rows.push(row(e, vars, false, &dec)),
-                Rel::Lt => rows.push(row(e, vars, true, &dec)),
-                Rel::Eq => {
-                    rows.push(row(e, vars, false, &dec));
-                    rows.push(row(&e.clone().scale(Rat::int(-1)), vars, false, &dec));
-                }
+                Rel::Le | Rel::Lt => les.push((p.clone(), *rel == Rel::Lt)),
+                Rel::Eq => les.extend([(p.clone(), false), (p.neg(), false)]),
                 Rel::Ne => {
-                    let e = if mask & (1 << ni) == 0 { e.clone() } else { e.clone().scale(Rat::int(-1)) };
-                    rows.push(row(&e, vars, true, &dec));
-                    ni += 1;
+                    les.push((if mask & (1 << i) == 0 { p.clone() } else { p.neg() }, true));
+                    i += 1;
                 }
             }
         }
-        for v in nonneg.iter().filter(|v| used.contains(*v)) {
-            let mut m = BTreeMap::new();
-            m.insert(v.clone(), -1);
-            rows.push((m, 0, false));
-        }
-        match fm(rows, &order, &dec) {
+        let used: BTreeSet<Var> = les.iter().flat_map(|(p, _)| p.vars()).collect();
+        les.extend(used.intersection(nonneg).map(|v| (Poly::var(*v).neg(), false)));
+        let (rows, vars) = w.rows(&les);
+        // Eliminacja od końca alfabetu, więc α zostaje na koniec i dostaje wartość najbliższą granicy.
+        let mut order: Vec<u32> = (0..vars.len() as u32).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(w.name(vars[*i as usize][0])));
+        let real: Vec<bool> = vars.iter().map(|m| w.is_real(m)).collect();
+        match fm(rows, &real, Some(&order), &mut { u64::MAX }) {
             Fm::Unsat => continue,
             Fm::GiveUp => gave_up = true,
+            // Rozwiązanie jest, ale bez wartości.
+            Fm::Sat(_) if real.contains(&true) => gave_up = true,
             Fm::Sat(model) => {
-                if !lits.iter().all(|l| holds(l, &model, vars)) {
+                let value = |v: Var| {
+                    let i = vars.iter().position(|m| m[0] == v)?;
+                    Rat::int(model[i]).mul(Rat::unit(w.places_of(v))?)
+                };
+                if !les.iter().all(|(p, strict)| p.value(&value).is_some_and(|x| x.0 < 0 || x.0 == 0 && !strict)) {
                     gave_up = true;
                     continue;
                 }
-                let mut parts = vec![];
-                for (k, v) in &model {
-                    parts.push((k.clone(), show(*v, vars.get(k).copied().unwrap_or(Num::Int))));
+                let mut parts: Vec<(String, String)> = vec![];
+                for i in order.iter().rev() {
+                    let v = vars[*i as usize][0];
+                    parts.push((w.name(v).to_string(), show(model[*i as usize], w.places_of(v))));
                 }
-                for (t, (eq, ne)) in &is_vals {
-                    match (eq, picked.get(t)) {
-                        (Some(v), _) => parts.push((t.to_string(), v.to_string())),
-                        (None, Some(v)) => parts.push((t.to_string(), v.clone())),
-                        (None, None) => parts.push((format!("{} !=", t), ne.join(", "))),
-                    }
+                for (t, (eq, ne)) in &known.is {
+                    // Przy znanej dziedzinie `!= Issued` wybiera inny wariant.
+                    let other = || w.domain_of(t)?.iter().find(|x| !ne.contains(&x.as_str())).cloned();
+                    parts.push(match eq.map(str::to_string).or_else(other) {
+                        Some(v) => (t.to_string(), v),
+                        None => (format!("{} !=", t), ne.join(", ")),
+                    });
                 }
                 if parts.len() == 1 && parts[0].0 == "α" {
                     return Conj::Sat(parts[0].1.clone());
@@ -625,11 +284,25 @@ pub fn implies(
     num: &dyn Fn(&Expr) -> Option<Num>,
     dom: &dyn Fn(&Expr) -> Option<Vec<String>>,
 ) -> Verdict {
+    // Kontrprzykład w pełnych groszach najłatwiej przeczytać, więc najpierw taki. Kwota może mieć jednak
+    // ułamki grosza: `α > 0` przepuszcza 0.005, a `α >= 0.01` nie. Przy 20 miejscach Money jest dla
+    // algebra.rs liczbą rzeczywistą, więc „wynika” obejmuje wszystkie kwoty.
+    let at = |places| implies_at(places, new, old, num, dom);
+    (2..=9).map(at).find(|v| *v != Verdict::Implied).unwrap_or_else(|| at(20))
+}
+
+fn implies_at(
+    places: u32,
+    new: &[Expr],
+    old: &[Expr],
+    num: &dyn Fn(&Expr) -> Option<Num>,
+    dom: &dyn Fn(&Expr) -> Option<Vec<String>>,
+) -> Verdict {
     let mut cv = Conv {
         num,
         dom,
-        domains: BTreeMap::new(),
-        vars: BTreeMap::new(),
+        places,
+        world: World::new(0),
         nonneg: BTreeSet::new(),
     };
     let (Some(a), Some(b)) = (cv.all(new, true), cv.all(old, false)) else {
@@ -645,19 +318,20 @@ pub fn implies(
     let mut shared: Option<String> = None;
     let mut unknown = false;
     for c in &conjs {
-        match solve_conj(c, &cv.vars, &cv.nonneg, &cv.domains) {
+        match solve_conj(&cv.world, c, &cv.nonneg) {
             Conj::Unsat => {}
             Conj::Unknown => unknown = true,
             Conj::Sat(s) => {
-                let opaque: Vec<&Lit> = c.iter().filter(|l| matches!(l, Lit::Opaque(..))).collect();
+                let opaque: Vec<&F> = c.iter().filter(|l| matches!(l, F::Opaque(..))).collect();
                 if opaque.is_empty() {
                     return Verdict::Counter(s);
                 }
                 // Zdanie, które stoi w obu warunkach i jest tu prawdziwe, nie tworzy kontrprzykładu:
                 // Nip z len(α) == 11 zamiast 10 przepuszcza 11 cyfr niezależnie od sumy kontrolnej.
-                let only_shared = opaque.iter().all(|l| matches!(l, Lit::Opaque(k, true) if old_keys.contains(k)));
-                let has_values = c.iter().any(|l| !matches!(l, Lit::Opaque(..)));
-                if only_shared && has_values {
+                let only_shared = opaque.iter().all(|l| matches!(l, F::Opaque(k, true) if old_keys.contains(k)));
+                let has_values = c.iter().any(|l| !matches!(l, F::Opaque(..)));
+                // Zdanie `round(α, 2) == α` wyklucza ułamki grosza, a solver tego nie wie.
+                if only_shared && has_values && places == 2 {
                     shared.get_or_insert(s);
                 } else {
                     unknown = true;
@@ -756,5 +430,113 @@ mod tests {
         assert_eq!(r, Verdict::Counter("0.51".into()));
         let r = implies(&cond("Totals(α.gross == α.net + α.vat)"), &cond("Totals(α.gross >= α.net)"), &money, &none);
         assert_eq!(r, Verdict::Counter("α.gross = 0, α.net = 0.01, α.vat = -0.01".into()));
+    }
+
+    // Money ma 20 miejsc po przecinku, więc różnica mniejsza niż grosz też jest osłabieniem.
+    #[test]
+    fn money_below_grosz() {
+        let w = |n: &str, o: &str| implies(&cond(n), &cond(o), &money, &none);
+        assert_eq!(w("Money(α > 0)", "Money(α >= 0.01)"), Verdict::Counter("0.001".into()));
+        assert_eq!(w("Money(α < 100.01)", "Money(α <= 100)"), Verdict::Counter("100.001".into()));
+        assert_eq!(w("Money(α > -1)", "Money(α >= -0.99)"), Verdict::Counter("-0.991".into()));
+        assert_eq!(w("Money(α <= 4.2346)", "Money(α <= 4.2345)"), Verdict::Counter("4.2346".into()));
+        assert_eq!(w("Money(α > 0)", "Money(α >= 0.0000000001)"), Verdict::Unknown);
+        assert_eq!(w("Money(α >= 0.01)", "Money(α > 0)"), Verdict::Implied);
+        assert_eq!(w("Money(α >= 1.0)", "Money(α >= 1)"), Verdict::Implied);
+        assert_eq!(w("Totals(α.net + α.vat == α.gross)", "Totals(α.gross == α.net + α.vat)"), Verdict::Implied);
+        // Tu ułamków grosza nie ma, ale solver nie rozumie round, więc niczego nie zmyśla.
+        let cents = |c: &str| format!("Money(round(α, 2) == α && {})", c);
+        assert_eq!(w(&cents("α > 0"), &cents("α >= 0.01")), Verdict::Unknown);
+        assert_eq!(w(&cents("α >= 0.01"), &cents("α > 0")), Verdict::Implied);
+        assert_eq!(w(&cents("α >= 0"), &cents("α > 0")), Verdict::Counter("0".into()));
+    }
+
+    fn value(e: &Expr, at: &[(&str, Rat)]) -> Rat {
+        match &e.kind {
+            ExprKind::Int(n) => Rat::int(*n as i128),
+            ExprKind::Dec(s) => Rat::dec(s).unwrap(),
+            ExprKind::Neg(x) => value(x, at).neg(),
+            ExprKind::Ident(x) => at.iter().find(|(k, _)| k == x).unwrap().1,
+            ExprKind::Bin { op, l, r } => {
+                let (l, r) = (value(l, at), value(r, at));
+                match *op {
+                    "+" => l.add(r).unwrap(),
+                    "-" => l.add(r.neg()).unwrap(),
+                    _ => l.mul(r).unwrap(),
+                }
+            }
+            _ => panic!("{}", e),
+        }
+    }
+
+    fn holds(e: &Expr, at: &[(&str, Rat)]) -> bool {
+        let ExprKind::Bin { op, l, r } = &e.kind else { panic!("{}", e) };
+        if *op == "&&" || *op == "||" {
+            return if *op == "&&" { holds(l, at) && holds(r, at) } else { holds(l, at) || holds(r, at) };
+        }
+        let sign = value(l, at).add(value(r, at).neg()).unwrap().0.signum();
+        match *op {
+            "<" => sign < 0,
+            "<=" => sign <= 0,
+            ">" => sign > 0,
+            ">=" => sign >= 0,
+            "==" => sign == 0,
+            _ => sign != 0,
+        }
+    }
+
+    // Losowe warunki na kwotę α i liczbę całkowitą n. Gdy solver mówi „wynika”, żadna z próbnych wartości nie może
+    // temu przeczyć, a jego kontrprzykład ma spełniać nowy warunek i nie spełniać starego.
+    #[test]
+    fn random_conditions() {
+        let mut seed = 4242u64;
+        let mut rnd = |n: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        const NUMS: [&str; 11] = ["0", "0.01", "0.005", "0.0001", "1", "0.99", "1.01", "2.5", "3", "100", "99.99"];
+        let num = |e: &Expr| Some(if e.to_string() == "α" { Num::Money } else { Num::Int });
+        let dec = |s: &str| match s.strip_prefix('-') {
+            Some(x) => Rat::dec(x).unwrap().neg(),
+            None => Rat::dec(s).unwrap(),
+        };
+        let mut seen = [0; 3];
+        for _ in 0..4000 {
+            let mut side = || match rnd(6) {
+                0..=2 => NUMS[rnd(11)].to_string(),
+                3 => format!("{} * α + n", 1 + rnd(3)),
+                4 => "α - 2 * n".into(),
+                _ => "n + 0.5".into(),
+            };
+            let mut atom = || format!("α {} {}", ["<", "<=", ">", ">=", "==", "!="][side().len() % 6], side());
+            let mut whole = || format!("Money({} && ({} || {}))", atom(), atom(), atom());
+            let (new, old) = (cond(&whole()), cond(&whole()));
+            let odd = |at: &[(&str, Rat)]| holds(&new[0], at) && !holds(&old[0], at);
+            let verdict = implies(&new, &old, &num, &none);
+            match &verdict {
+                Verdict::Unknown => seen[0] += 1,
+                Verdict::Implied => {
+                    seen[1] += 1;
+                    for x in NUMS {
+                        for d in ["0", "0.01", "0.001", "0.00001", "-0.01", "-0.001", "-0.00001", "-200"] {
+                            for n in -3..=3 {
+                                let at = [("α", dec(x).add(dec(d)).unwrap()), ("n", Rat::int(n))];
+                                assert!(!odd(&at), "{} nie wynika z {}, bo {:?}", old[0], new[0], at);
+                            }
+                        }
+                    }
+                }
+                Verdict::Counter(s) => {
+                    seen[2] += 1;
+                    let mut at = [("α", Rat::ZERO), ("n", Rat::ZERO)];
+                    for part in s.split(", ") {
+                        let (k, v) = part.split_once(" = ").unwrap_or(("α", part));
+                        at[(k == "n") as usize].1 = dec(v);
+                    }
+                    assert!(odd(&at), "{} nie obala: {} → {}", s, old[0], new[0]);
+                }
+            }
+        }
+        assert!(seen[0] < 40 && seen[1] > 400, "{:?}", seen);
     }
 }

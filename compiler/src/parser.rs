@@ -454,13 +454,14 @@ impl Parser {
                         });
                     }
                 }
-                Tok::Ident(k) if k == "property" => {
+                Tok::Ident(k) if k == "property" || k == "proof" => {
                     let pl = self.line();
                     self.pos += 1;
-                    d.order.push(("property".into(), pl));
                     let e = self.expr()?;
                     self.end_line()?;
-                    d.properties.push(Property { line: pl, expr: e });
+                    let p = Property { line: pl, expr: e, proof: k == "proof" };
+                    d.order.push((p.kind().into(), pl));
+                    d.properties.push(p);
                 }
                 _ => {
                     body.push(self.stmt()?);

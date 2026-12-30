@@ -62,7 +62,7 @@
       }
     },
     "example": {
-      "match": "^\\s*(example|property)\\b",
+      "match": "^\\s*(example|property|proof)\\b",
       "captures": {
         "1": { "name": "keyword.other.documentation.sowa" }
       }

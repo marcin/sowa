@@ -227,6 +227,7 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
                         ck.body = None;
                         ck.unused(&mut sc, f, true);
                     }
+                    ck.proofs(d, f);
                 }
                 Item::Type(t) => {
                     ck.directives(&t.directives, &[], f);
@@ -527,6 +528,7 @@ impl<'a> Ck<'a> {
                 for x in &d.examples {
                     self.block(&x.stmts, &mut scope(&caps), f, &none);
                 }
+                self.proofs(d, f);
             }
             let mut names: HashMap<&str, usize> = HashMap::new();
             for t in &f.tests {
@@ -871,7 +873,7 @@ impl<'a> Ck<'a> {
                     .push(Diag::new(&f.path, d.line, format!("desc ma {} linie; dłuższy opis należy do docs/", d.lines)));
             }
         }
-        const RANK: [&str; 5] = ["desc", "doc", "why", "example", "property"];
+        const RANK: [&str; 6] = ["desc", "doc", "why", "example", "property", "proof"];
         let mut last = 0;
         for (k, line) in order {
             let Some(r) = RANK.iter().position(|x| x == k) else { continue };
@@ -879,7 +881,7 @@ impl<'a> Ck<'a> {
                 self.err(
                     &f.path,
                     *line,
-                    format!("`{}` stoi po `{}`; kolejność to desc, doc, why, example, property", k, RANK[last]),
+                    format!("`{}` stoi po `{}`; kolejność to {}", k, RANK[last], RANK.join(", ")),
                 );
             }
             last = last.max(r);
@@ -892,7 +894,7 @@ impl<'a> Ck<'a> {
                 &f.path,
                 d.line,
                 format!(
-                    "{} ma {} przykładów i property; więcej niż 3 zwykle znaczy, że reguła należy do docs/, a dalsze przypadki do {}/",
+                    "{} ma {} przykładów, property i proof; więcej niż 3 zwykle znaczy, że reguła należy do docs/, a dalsze przypadki do {}/",
                     d.name,
                     d.examples.len() + d.properties.len(),
                     self.p.tests_dir
@@ -1452,6 +1454,14 @@ impl<'a> Ck<'a> {
         let have = self.ty(e, sc)?;
         let (a, b) = self.clash(want, &have)?;
         Some((self.shown(&have), mixed(&a, &b)))
+    }
+
+    // Dowód ma sens tylko dla kodu, który się wykona, więc linia proof przechodzi to samo co ciało funkcji.
+    fn proofs(&mut self, d: &'a FnDecl, f: &SourceFile) {
+        for c in d.properties.iter().filter(|c| c.proof) {
+            self.expr(&c.expr, &mut scope(&d.params), f, &no_fn());
+            self.want_bool(&c.expr, "twierdzenie", c.line, &mut scope(&d.params), f);
+        }
     }
 
     fn want_bool(&mut self, e: &Expr, what: &str, line: usize, sc: &mut Scopes, f: &SourceFile) {

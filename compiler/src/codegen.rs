@@ -297,13 +297,13 @@ impl<'a> Gen<'a> {
         out
     }
 
-    // Testy: przykłady, property, bloki `test` i bloki sowa z dokumentacji.
+    // Testy: przykłady, property, proof, bloki `test` i bloki sowa z dokumentacji.
     pub fn tests(&mut self, project: &Project, test_res: &[String]) -> String {
         let mut out = String::from("const $TESTS = [];\n");
         // Warunków wyniku Bun nie sprawdza na losowych danych.
         for c in cases(self.env, project).iter().filter(|c| c.kind != "result") {
             let mut cx = Cx::new(&c.file, Ret::Plain);
-            cx.test = c.kind != "property";
+            cx.test = !c.random();
             let mut gens = vec![];
             // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
             let mut seen = String::new();
