@@ -1,4 +1,4 @@
-// Co sowa check zgłasza dla Float, Map, Bytes, bitów, Terminal, Files i ExecutableFiles, i że poprawne programy
+// Co sowa check zgłasza dla Float, Map, Bytes, bitów, Terminal, Files, ExecutableFiles i Window, i że poprawne programy
 // nie dostają błędów. Linia, która ma dać błąd, kończy się komentarzem `// błąd: fragment`;
 // kilka fragmentów (także od kilku błędów w tej linii) rozdziela ` & `.
 mod wspolne;
@@ -900,6 +900,25 @@ fn zle_argumenty_metod_terminala_i_plikow() {
 fn zapis(output: ExecutableFiles) -> Bool
   try output.write("a", to_bytes("b")) // błąd: try ExecutableFiles.write & NoFile, FileRefused
   return true
+"#,
+    );
+    check(
+        "metody-window",
+        r#"fn window_zle(window: Window, terminal: Terminal) -> Bool
+  window.show([1]) // błąd: Window.show & argument
+  window.show(1, 1) // błąd: Window.show & List & Int
+  window.show([1], "a") // błąd: Window.show & Int & String
+  window.set_title() // błąd: Window.set_title & argument
+  window.set_title(1) // błąd: Window.set_title & String & Int
+  a1 = window.is_open(1) // błąd: Window.is_open & argument
+  a2 = window.pressed("left") // błąd: Window.pressed & argument
+  a3 = window.held("left") // błąd: Window.held & argument
+  window.close() // błąd: nie ma metody close & is_open & held
+  return klawisze(terminal) // błąd: Window & Terminal
+
+fn klawisze(window: Window) -> Bool
+  k = window.pressed()
+  return contains(window.held(), "left") && window.is_open() && len(k) > 0
 "#,
     );
 }

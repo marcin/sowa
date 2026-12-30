@@ -3174,6 +3174,8 @@ impl<'a> Gen<'a> {
             (Rt::List(t), "filter") if **t == Rt::Never => Rt::Never,
             (Rt::Cap(c), "read_bytes") if c == "Terminal" => Rt::Bytes,
             (Rt::Cap(c), "args" | "lines") if c == "Terminal" => Rt::List(Box::new(Rt::Str)),
+            (Rt::Cap(c), "pressed" | "held") if c == "Window" => Rt::List(Box::new(Rt::Str)),
+            (Rt::Cap(c), "is_open") if c == "Window" => Rt::Bool,
             _ => Rt::Dyn,
         };
         (wrap(pre, if rt.dynamic() { code } else { format!("from_v::<{}>({})?", rt.rs(), code) }), rt)

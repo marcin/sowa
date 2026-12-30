@@ -394,7 +394,8 @@ impl<'a> Low<'a> {
         let t = match (name, args.len()) {
             ("read" | "read_line", 0) => Kt::Str,
             ("read_bytes", 0) => Kt::Bytes,
-            ("args" | "lines", 0) => Kt::list(Kt::Str),
+            ("args" | "lines" | "pressed" | "held", 0) => Kt::list(Kt::Str),
+            ("is_open", 0) => Kt::Bool,
             ("choice", 1) => vs[1].t.elem(),
             _ => Kt::Dyn,
         };

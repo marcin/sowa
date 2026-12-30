@@ -17,7 +17,7 @@ type BuiltinTry
   error: String
 
 type IoMethod
-  desc Parametry i człony wyniku metody Terminal, Files albo ExecutableFiles.
+  desc Parametry i człony wyniku metody Terminal, Files, ExecutableFiles albo Window.
 
   params: List<String>
   result: List<String>

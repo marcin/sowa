@@ -1,0 +1,26 @@
+# Tetris
+
+## Klawisze
+
+| Klawisz | Co robi |
+|---|---|
+| strzałki w lewo i w prawo | przesuwają klocek |
+| strzałka w górę | obraca klocek w prawo |
+| strzałka w dół | przyspiesza opadanie, dopóki jest wciśnięta |
+| spacja | upuszcza klocek na sam dół |
+| Enter | po końcu gry zaczyna nową |
+| Esc | zamyka okno |
+
+## Punkty
+
+Pełny wiersz znika ({clear_lines}). Im więcej wierszy zniknie naraz, tym więcej punktów, a na wyższym poziomie wszystko liczy się wielokrotnie ({points}).
+
+```sowa
+points(1, 1) == 100
+points(2, 1) == 300
+points(3, 1) == 500
+points(4, 1) == 800
+points(4, 3) == 2400
+```
+
+Co 10 wierszy zaczyna się nowy poziom i klocki spadają szybciej.

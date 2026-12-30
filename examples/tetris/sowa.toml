@@ -1,0 +1,5 @@
+[project]
+name = "tetris"
+
+[resources.test]
+random = { type = "Random", seed = 1 }

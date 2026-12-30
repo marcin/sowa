@@ -294,7 +294,7 @@ fn implied_resources(p: &mut Project) {
         let ty = param.ty.to_string();
         // W testach zegar i losowanie potrzebują ustawień (now, seed), żeby wynik był zawsze ten sam.
         let sections: &[&str] = match ty.as_str() {
-            "Terminal" => &["resources", "resources.test"],
+            "Terminal" | "Window" => &["resources", "resources.test"],
             "Clock" | "Random" => &["resources"],
             _ => continue,
         };

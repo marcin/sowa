@@ -1,0 +1,87 @@
+desc Zasady gry. Czas liczy się w klatkach, a w sekundzie jest ich 60.
+
+type Shape = I | O | T | S | Z | J | L
+  desc Klocek z czterech kratek. Nazwa to litera, którą przypomina.
+
+type Cell = Empty | Shape
+  desc Kratka planszy: pusta albo z kawałkiem klocka.
+
+type Board = List<Cell>(len(α) == 200)
+  desc Plansza 10 na 20 kratek, wiersz po wierszu od góry.
+
+type Piece
+  desc Spadający klocek. turn to liczba obrotów w prawo, a x i y to lewy górny róg.
+
+  shape: Shape
+  turn: Int(α >= 0 && α < 4)
+  x: Int
+  y: Int
+
+type Spot
+  desc Miejsce na planszy: kolumna i wiersz, liczone od 0.
+
+  x: Int
+  y: Int
+
+type Game
+  desc Stan gry. waiting to klatki od ostatniego opadnięcia klocka, a holding klatki, przez które trzymana jest strzałka w bok.
+
+  board: Board
+  piece: Piece
+  next: Shape
+  score: Int
+  lines: Int
+  waiting: Int
+  holding: Int
+  over: Bool
+
+type Cleared
+  desc Plansza bez pełnych wierszy i ich liczba.
+
+  board: Board
+  count: Int
+
+fn shapes() -> List<Shape>
+  desc Wszystkie klocki, do losowania.
+
+fn new_game(first: Shape, next: Shape) -> Game
+  desc Pusta plansza i pierwszy klocek na górze.
+  example new_game(T, I).piece == Piece(shape: T, turn: 0, x: 3, y: 0)
+
+fn step(game: Game, pressed: List<String>, held: List<String>, drawn: Shape) -> Game
+  desc Jedna klatka gry. pressed to klawisze naciśnięte teraz, held to trzymane, a drawn to klocek, który będzie następny, gdy obecny spadnie.
+  doc zasady.md#klawisze
+  example step(new_game(T, I), ["left"], [], O).piece.x == 2
+  example step(new_game(T, I), ["space"], [], O).piece == new_game(I, O).piece
+
+fn spots(piece: Piece) -> List<Spot>
+  desc Cztery kratki, które zajmuje klocek.
+  example spots(Piece(shape: O, turn: 0, x: 4, y: 0)) == [Spot(x: 4, y: 0), Spot(x: 5, y: 0), Spot(x: 4, y: 1), Spot(x: 5, y: 1)]
+
+fn fits(board: Board, piece: Piece) -> Bool
+  desc Klocek mieści się na planszy i niczego nie zakrywa.
+  example fits(new_game(I, I).board, Piece(shape: I, turn: 0, x: 7, y: 0)) == false
+
+fn landed(board: Board, piece: Piece) -> Piece
+  desc Klocek w miejscu, w którym wyląduje, gdy spadnie prosto w dół.
+  example landed(new_game(O, O).board, new_game(O, O).piece).y == 18
+
+fn clear_lines(board: Board) -> Cleared
+  desc Usuwa pełne wiersze, a to, co było nad nimi, opuszcza.
+  doc zasady.md#punkty
+
+fn points(count: Int, level: Int) -> Int
+  desc Punkty za usunięcie naraz count wierszy.
+  doc zasady.md#punkty
+  example points(1, 1) == 100
+  example points(4, 2) == 1600
+
+fn level(lines: Int) -> Int
+  desc Poziom rośnie co 10 usuniętych wierszy.
+  example level(0) == 1
+  example level(25) == 3
+
+fn frames_per_row(level: Int) -> Int
+  desc Co ile klatek klocek opada o wiersz.
+  example frames_per_row(1) == 48
+  example frames_per_row(99) == 4
