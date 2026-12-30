@@ -1,0 +1,25 @@
+desc Zapis typów, wyrażeń i sygnatur w komunikatach. Odpowiada Display z compiler/src/ast.rs.
+
+fn type_text(shape: TypeExpr) -> String
+
+fn expr_text(expr: Expr) -> String
+  desc Wyrażenie tak, jak zapisałby je program: z nawiasami tylko tam, gdzie trzeba.
+
+fn signature(decl: FnDecl) -> String
+
+fn diag_text(diag: Diag) -> String
+  example diag_text(Diag(file: "src/a.sowa", line: 3, message: "błąd")) == "src/a.sowa:3: błąd"
+  example diag_text(Diag(file: "sowa.toml", line: 0, message: "błąd")) == "sowa.toml: błąd"
+
+fn quote(text: String) -> String
+  desc Tekst w cudzysłowie, tak jak w kodzie.
+  example quote("a \"b\"") == "\"a \\\"b\\\"\""
+
+fn named(name: String) -> TypeExpr
+  desc Typ o samej nazwie. Linia 0: nie stoi w programie, tylko jest wywnioskowany.
+
+fn alts(shape: TypeExpr) -> List<TypeExpr>
+  desc Człony unii, a dla innego typu on sam.
+
+fn to_alpha(test: Expr, param: String) -> Expr
+  desc Warunek typu z parametrem `param` jako warunek z α.

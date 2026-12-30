@@ -1,0 +1,16 @@
+fn load(root: String, files: Files) -> Project | LoadError
+  _ = files
+  return NotLoaded(diags: [Diag(file: root, line: 0, message: "jeszcze nie działa")])
+
+fn find_root(start: String, files: Files) -> String | NoKey
+  _ = [start]
+  match files.list(start)
+    FileError => return NoKey
+    List => return start
+
+fn is_library(project: Project) -> Bool
+  return len(project.libs) == 0
+
+fn library_rules(project: Project) -> List<Diag>
+  _ = project
+  return []
