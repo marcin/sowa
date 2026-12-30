@@ -576,7 +576,12 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
 
 fn review(proj: &project::Project, env: &env::Env, o: &Opts) -> Result<ExitCode, String> {
     if let Some(base) = &o.base {
-        print!("{}", review::review(proj, env, base, o.mutate)?);
+        let text = review::review(proj, env, base, o.mutate)?;
+        print!("{}", text);
+        // Na stderr, żeby skrypt i CI poznały brak zmian po pustym wyjściu.
+        if text.is_empty() {
+            eprintln!("{}: bez zmian względem {}", proj.name, base);
+        }
         return Ok(ExitCode::SUCCESS);
     }
     if o.approve {

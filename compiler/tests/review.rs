@@ -63,7 +63,7 @@ fn zbedne_nawiasy_nic_nie_zmieniaja() {
         "  property f(a, b, m) == (not (a && b))\n  example (1 + 2) * 3 == 9\n",
         "  property (f(a, b, m)) == (not ((a) && b))\n  example ((1 + 2) * 3) == 9\n",
     );
-    assert!(text.ends_with("bez zmian"), "{}", text);
+    assert_eq!(text, "");
 }
 
 // Zasób bez ustawień bierze się z parametru main w src/. Usunięcie zbędnego wpisu z sowa.toml niczego
@@ -162,8 +162,53 @@ fn serwer_i_pliki_strony() {
     std::fs::write(dir.join("impl/public/js/a.js"), "2\n").unwrap();
     std::fs::write(dir.join("impl/public/.notatki"), "to nie jest plik strony").unwrap();
     let text = review();
-    let want = "Kod (impl/): bez zmian.\nStrona: 1 plik: impl/public/js/a.js.\n      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n";
-    assert!(text.contains("sowa.toml): bez zmian") && text.contains(want), "{}", text);
+    let want = "Strona: 1 plik: impl/public/js/a.js.\n      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n";
+    assert_eq!(text, want);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Raport mówi tylko o tym, co się zmieniło. Bez zmian wyjście jest puste, a jedno zdanie idzie na stderr.
+#[test]
+fn raport_bez_czesci_bez_zmian() {
+    let code = |n: &str| format!("fn main(terminal: Terminal)\n  terminal.write(\"{}\")\n", n);
+    let dir = files(
+        "review-tylko-zmiany",
+        &[
+            ("sowa.toml", "[project]\nname = \"p\"\n"),
+            ("docs/README.md", "# p\n"),
+            ("src/main.sowa", "fn main(terminal: Terminal)\n"),
+            ("impl/main.sw", &code("a")),
+        ],
+    );
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "a"]);
+    let review = |args: &[&str]| {
+        let out = sowa(&dir, &[&["review", "--base", "HEAD"], args].concat(), b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        (out.text(), out.stderr)
+    };
+    let none = (String::new(), "p: bez zmian względem HEAD\n".to_string());
+    assert_eq!(review(&[]), none);
+    assert_eq!(review(&["--mutate"]), none);
+
+    // Sam kod: ani słowa o specyfikacji i o docs.lock, którego nie było.
+    std::fs::write(dir.join("impl/main.sw"), code("b")).unwrap();
+    assert_eq!(review(&[]), ("Kod (impl/): 1 plik, 2 linie, nie wymaga przeglądu.\n".into(), String::new()));
+    git(&dir, &["checkout", "-q", "."]);
+
+    // Sama dokumentacja: ani słowa o kodzie.
+    std::fs::write(dir.join("docs/README.md"), "# p\n\nNowy akapit.\n").unwrap();
+    let (text, _) = review(&[]);
+    assert!(text.starts_with("Specyfikacja (") && !text.contains("Kod (") && !text.contains("docs.lock"), "{}", text);
+    git(&dir, &["checkout", "-q", "."]);
+
+    // Usunięcie docs.lock wyłącza śledzenie opisów, więc to zmiana.
+    std::fs::write(dir.join("docs.lock"), "").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "b"]);
+    std::fs::remove_file(dir.join("docs.lock")).unwrap();
+    assert_eq!(review(&[]).0, "Usunięty docs.lock: opisy w docs/ nie są już śledzone.\n");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -318,7 +363,7 @@ fn results(name: &str, edits: &[(&str, &str, &str)]) -> String {
     let out = sowa(&app, &["review", "--base", "HEAD"], b"");
     assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
     std::fs::remove_dir_all(dir).unwrap();
-    let text = out.text();
+    let text = "\n".to_string() + &out.text();
     let at = text.find("\nWyniki:").map_or(text.len(), |i| i + 1);
     text[at..].split("Kod (impl/)").next().unwrap().to_string()
 }
@@ -417,7 +462,7 @@ fn uses_after(name: &str, edits: &[(&str, &str)], error: Option<&str>) -> String
     let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
     assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
     std::fs::remove_dir_all(dir).unwrap();
-    let text = out.text();
+    let text = "\n".to_string() + &out.text();
     let at = text.find("\nUżycie zasobów").map_or(text.len(), |i| i + 1);
     text[at..].split("\nKod (impl/)").next().unwrap().to_string()
 }

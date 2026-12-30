@@ -1132,6 +1132,7 @@ fn pad(s: &str, w: usize) -> String {
     format!("{}{}", s, " ".repeat(w.saturating_sub(n)))
 }
 
+// Raport mówi tylko o tym, co się zmieniło. Bez zmian jest pusty.
 pub fn review(p: &Project, env: &Env, reference: &str, mutate: bool) -> Result<String, String> {
     let tmp = std::env::temp_dir().join(format!("sowa-review-{}", std::process::id()));
     let res = load_base(&p.root, reference, &tmp).map(|base| report(p, env, base, mutate));
@@ -1228,9 +1229,7 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
     if fresh {
         let rest = if summary.is_some() { ", reszta zwykła" } else { "" };
         o.push_str(&format!("{}: nowy projekt, {}{}\n", head, count, rest));
-    } else if all.is_empty() {
-        o.push_str(&format!("{}: bez zmian\n", head));
-    } else {
+    } else if !all.is_empty() {
         o.push_str(&format!("{}: {}\n", head, count));
     }
     if !all.is_empty() {
@@ -1276,7 +1275,7 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
     o.push('\n');
     let code = format!("Kod ({}/)", p.impl_dir);
     if files == 0 {
-        o.push_str(&format!("{}: bez zmian.\n", code));
+        // Kod ten sam: niżej mogą być jeszcze pliki strony i warunki funkcji ze zmienioną sygnaturą.
     } else if owned.is_empty() {
         o.push_str(&format!(
             "{}: {}, {}, nie wymaga przeglądu.\n",
@@ -1309,8 +1308,10 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
             o.push_str("      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n");
         }
     }
-    o.push_str(&proofs(env, &rv.changed_fns(true)));
-    if mutate {
+    // Bez części „Kod” ten wiersz nie ma pod czym stać, więc jest osobną częścią.
+    let proven = proofs(env, &rv.changed_fns(true));
+    o.push_str(&if files == 0 { proven.replace("      warunki", "Warunki") } else { proven });
+    if mutate && !o.trim().is_empty() {
         let fns = rv.changed_fns(false);
         if fns.is_empty() {
             o.push_str("      mutacje: zmiany nie dotykają ciał funkcji\n");
@@ -1322,8 +1323,15 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
         }
     }
 
+    let unlocked = !fresh && base.root.join(docslock::FILE).exists() && !p.root.join(docslock::FILE).exists();
+    // Puste linie rozdzielają części, a każdej z nich może nie być.
+    let mut o = o.trim_start_matches('\n').replace("\n\n\n", "\n\n");
+    if o.trim().is_empty() && !unlocked {
+        return String::new();
+    }
     match docslock::pending(p, env) {
-        None => o.push_str(&format!("\nNie ma {}: opisy w {}/ nie są śledzone.\n", docslock::FILE, p.docs_dir)),
+        None if unlocked => o.push_str(&format!("\nUsunięty {}: opisy w {}/ nie są już śledzone.\n", docslock::FILE, p.docs_dir)),
+        None => {}
         Some(pd) if pd.is_empty() => {}
         Some(pd) => {
             // Po jednym wierszu na plik: `plik.md: cały plik, #sekcja, #sekcja`.
@@ -1350,7 +1358,7 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
             o.push_str("      po przejrzeniu: sowa review --confirm-docs\n");
         }
     }
-    o
+    o.trim_start_matches('\n').to_string()
 }
 
 // `Http (ksef) mają tylko: main, handle, post_ksef` dla uprawnień, które pojawiły się w zmianie.
