@@ -4,7 +4,76 @@ fn call_expr(c: Ctx, s: Low, e: Expr, name: String, args: List<Arg>) -> MadeVal
 
 // call.rs:44
 fn call_fn(c: Ctx, s: Low, x: Sig, args: List<Arg>) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji call_fn"), value: never_val())
+  n = len(x.params)
+  to = call_fn_places(x.decl, args)
+  // Argument, którego funkcja nie zna, nie jest liczony.
+  var items = []
+  var places = []
+  var by_arg = empty_map() as Map<Int, Int>
+  var i = 0
+  for a in args
+    if at(to, i) >= 0
+      by_arg = put(by_arg, i, len(items))
+      items = items + [a.value]
+      places = places + [at(to, i)]
+    i = i + 1
+  var order = []
+  for k in moves.args_order(args.map(a => a.value))
+    if has_key(by_arg, k)
+      order = order + [get(by_arg, k) as Int or 0]
+  m = sequence(c, s, items, order)
+  vs = m.value
+  var g = m.state
+  var by_param = empty_map() as Map<Int, Int>
+  i = 0
+  for p in places
+    old = get(by_param, p) as Int or -1
+    if old >= 0
+      g = done(g, at(vs, old))
+    by_param = put(by_param, p, i)
+    i = i + 1
+  var got = []
+  var fine = true
+  i = 0
+  while i < n
+    k = get(by_param, i) as Int or -1
+    if k >= 0
+      v = at(vs, k)
+      got = got + [v]
+      fine = fine && call_fn_fits(g.kinds, v.kind, at(x.params, i))
+    else
+      got = got + [unit_val()]
+      fine = false
+    i = i + 1
+  if fine
+    return call_sig(c, want(c, g, x.decl.name, false), x.id, x.ret, x.params, x.lent, got)
+  // Rodzaj znany dopiero w trakcie: wersja, która sprawdza typy wszystkich argumentów.
+  return call_sig(c, want(c, g, x.decl.name, true), x.any, x.ret, x.params.map(p => KDyn as Kind), x.lent.map(l => false), got)
+
+// Numer parametru dla każdego argumentu albo −1.
+fn call_fn_places(d: FnDecl, args: List<Arg>) -> List<Int>
+  var out = []
+  var next = 0
+  for a in args
+    match a.name
+      Named n =>
+        var place = -1
+        var i = 0
+        for p in d.params
+          if place < 0 && p.name == n.name
+            place = i
+          i = i + 1
+        out = out + [place]
+      NoName =>
+        if next < len(d.params)
+          out = out + [next]
+        else
+          out = out + [-1]
+        next = next + 1
+  return out
+
+fn call_fn_fits(u: Kinds, from: Kind, to: Kind) -> Bool
+  return to is KDyn || from is KNever || fits(u, from, to) || from is KInt && to is KFloat
 
 // call.rs:84
 fn record(c: Ctx, s: Low, name: String, fs: List<Field>, args: List<Arg>) -> MadeVal

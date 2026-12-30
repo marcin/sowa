@@ -218,7 +218,119 @@ fn str_addr(s: Low, v: Val) -> MadeOperand
 
 // expr.rs:194
 fn ex(c: Ctx, s: Low, e: Expr) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji ex"), value: never_val())
+  match e.kind
+    IntLit n => return MadeVal(state: s, value: num_val(n.value))
+    DecLit t => return ex_money(c, s, t.text)
+    FloatLit t =>
+      match parse_float(t.text)
+        Float x => return flt(s, x)
+        _ => return MadeVal(state: s, value: unit_val())
+    StrLit t => return text(s, t.text)
+    BoolLit b => return MadeVal(state: s, value: known_bool(b.value))
+    HtmlLit h => return html(c, s, h.parts)
+    Ident n => return ex_name(c, s, e, n.name)
+    ListLit l => return list_value(c, s, l.items)
+    Call x => return call_expr(c, s, e, x.name, x.args)
+    MethodCall m => return method(c, s, e, m.object, m.name, m.types, m.args)
+    FieldOf f => return field(c, s, e, f.object, f.name)
+    Binary b =>
+      if b.op == "+"
+        m = plus(c, s, e)
+        vs = m.value
+        return glue(c, m.state, vs, grows(e))
+      if is_cmp(b.op)
+        m = compare(c, s, b.op, b.left, b.right)
+        x = m.value
+        return cmp_val(m.state, x)
+      if b.op == "&&" || b.op == "||"
+        return ex_cond(c, s, e)
+      m = pair_num(c, s, b.left, b.right)
+      left = m.left
+      right = m.right
+      return arith(c, m.state, b.op, left, right)
+    NotOp x =>
+      if x.value.kind is Binary || x.value.kind is IsType || x.value.kind is NotOp
+        return ex_cond(c, s, e)
+      return ex_not(c, s, x.value)
+    IsType => return ex_cond(c, s, e)
+    Negate x =>
+      m = ex(c, s, x.value)
+      v = m.value
+      return neg(c, m.state, v)
+    AsType a => return convert(c, s, e, a.value, placed(a.shape, "e" + to_string(e.id)), a.alt)
+    WithFields w => return with_fields(c, s, w.value, w.fields)
+    Lambda l => return ex_lambda(c, s, e, l.param, l.body)
+    TryOp x => return try_expr(c, s, x.value)
+
+fn known_bool(on: Bool) -> Val
+  if on
+    return new_val(KBool, AtOperand(value: Imm(value: 1)), 0)
+  return new_val(KBool, AtOperand(value: Imm(value: 0)), 0)
+
+fn ex_money(c: Ctx, s: Low, t: String) -> MadeVal
+  o = dyn_out(s)
+  to = o.at
+  a = o.address
+  m = desc_text(o.state, new_desc(), t)
+  d = m.value
+  p = put_desc(m.state, d)
+  offset = p.value
+  g = call(c, p.state, "v_dec", [a, Imm(value: offset)])
+  return MadeVal(state: g, value: (new_val(KDyn, AtMemory(at: to), 0) with konst: true))
+
+fn ex_name(c: Ctx, s: Low, e: Expr, name: String) -> MadeVal
+  i = find(s, name)
+  if i >= 0
+    if s.stay_expr != e.id && moves.moved(e, s.moved)
+      return take_var(c, s, i)
+    return MadeVal(state: s, value: read_var(s, i))
+  if names.find_variant(c.env, name) is NoKey
+    return MadeVal(state: s, value: unit_val())
+  return single(c, s, name)
+
+fn ex_not(c: Ctx, s: Low, x: Expr) -> MadeVal
+  m = ex(c, s, x)
+  v = m.value
+  b = boolean(c, m.state, v)
+  o = b.value
+  g = b.state
+  match o
+    Imm n => return MadeVal(state: g, value: known_bool(n.value == 0))
+    InReg r =>
+      d = next_reg(g)
+      return MadeVal(state: int_ins(g, IntOp(op: AluXor, d: d, left: r.reg, right: Imm(value: 1))), value: bool_val(d))
+    WideImm => return MadeVal(state: bug(g, "Bool jako długa liczba"), value: never_val())
+
+// Warunek, którego wynik jest potrzebny jako wartość.
+fn ex_cond(c: Ctx, s: Low, e: Expr) -> MadeVal
+  yes = next_label(s)
+  no = yes + 1
+  end = yes + 2
+  d = next_reg(s)
+  var g = cond(c, new_int(labels(s, 3)), e, yes, no)
+  g = jmp(ins(start(g, yes), LoadInt(d: d, value: 1)), end)
+  g = jmp(ins(start(g, no), LoadInt(d: d, value: 0)), end)
+  return MadeVal(state: start(g, end), value: bool_val(d))
+
+fn ex_lambda(c: Ctx, s: Low, e: Expr, param: String, body: LambdaBody) -> MadeVal
+  g = mark_lambda(s, param, body)
+  caps = captured(g, drop_key(moves.expr_names(e), param))
+  o = closure_begin(c, g, param, note_key(e.id, 0), caps)
+  outer = o.value
+  h = closure_end(c, ex_lambda_body(c, o.state, body), outer)
+  return closure_value(c, h, outer.id, caps)
+
+fn ex_lambda_body(c: Ctx, s: Low, body: LambdaBody) -> Low
+  match body
+    ExprBody x =>
+      m = ex(c, s, x.value)
+      v = m.value
+      return return_value(c, m.state, v)
+    BlockBody b =>
+      var g = s
+      for id in moves.ref_lets(b.steps, g.moved)
+        g = g with views: put(g.views, id, true)
+      return stmts(c, g, b.steps)
 
 // expr.rs:282
 fn mark_lambda(s: Low, param: String, body: LambdaBody) -> Low
@@ -477,7 +589,69 @@ fn fits_type(c: Ctx, s: Low, t: PlacedType, v: Val, no: Int, strict: Bool) -> Lo
 
 // expr.rs:902
 fn cond(c: Ctx, s: Low, e: Expr, yes: Int, no: Int) -> Low
-  return bug(s, "nie ma jeszcze funkcji cond")
+  match e.kind
+    BoolLit b =>
+      if b.value
+        return jmp(s, yes)
+      return jmp(s, no)
+    NotOp x => return cond(c, s, x.value, no, yes)
+    Binary b =>
+      if b.op == "&&" || b.op == "||"
+        return cond_both(c, s, b.op == "&&", b.left, b.right, yes, no)
+      if is_cmp(b.op)
+        m = compare(c, s, b.op, b.left, b.right)
+        x = m.value
+        return jump(m.state, x, yes, no)
+      return cond_value(c, s, e, yes, no)
+    IsType x =>
+      t = placed(x.shape, "e" + to_string(e.id))
+      if x.negated
+        return cond_is(c, s, x.value, t, no, yes)
+      return cond_is(c, s, x.value, t, yes, no)
+    _ => return cond_value(c, s, e, yes, no)
+
+// Po prawej stronie zmienna jest pusta tylko wtedy, gdy była pusta już przed nią.
+fn cond_both(c: Ctx, s: Low, all: Bool, l: Expr, r: Expr, yes: Int, no: Int) -> Low
+  mid = next_label(s)
+  var g = labels(s, 1)
+  if all
+    g = cond(c, g, l, mid, no)
+  else
+    g = cond(c, g, l, yes, mid)
+  g = start(g, mid)
+  before = empties(g)
+  g = cond(c, g, r, yes, no)
+  after = empties(g)
+  var both = []
+  var i = 0
+  for x in before
+    both = both + [x && at(after, i)]
+    i = i + 1
+  return set_empties(g, both)
+
+fn cond_is(c: Ctx, s: Low, x: Expr, t: PlacedType, yes: Int, no: Int) -> Low
+  m = ex(c, s, x)
+  v = m.value
+  if v.tok == 0
+    return jmp(fits_type(c, m.state, t, v, no, false), yes)
+  other = next_label(m.state)
+  var g = fits_type(c, labels(m.state, 1), t, v, other, false)
+  held = g.gen.kept
+  g = start(restore(jmp(done(g, v), yes), held), other)
+  return jmp(done(g, v), no)
+
+fn cond_value(c: Ctx, s: Low, e: Expr, yes: Int, no: Int) -> Low
+  m = ex(c, s, e)
+  v = m.value
+  b = boolean(c, m.state, v)
+  o = b.value
+  match o
+    InReg r => return br(b.state, CcNe, r.reg, Imm(value: 0), yes, no)
+    Imm n =>
+      if n.value != 0
+        return jmp(b.state, yes)
+      return jmp(b.state, no)
+    WideImm => return bug(b.state, "Bool jako długa liczba")
 
 // expr.rs:947
 fn jump(s: Low, x: Cmp, yes: Int, no: Int) -> Low
@@ -504,7 +678,102 @@ fn cmp_val(s: Low, x: Cmp) -> MadeVal
 
 // expr.rs:963
 fn compare(c: Ctx, s: Low, op: String, l: Expr, r: Expr) -> MadeCmp
-  return MadeCmp(state: bug(s, "nie ma jeszcze funkcji compare"), value: KnownCmp(value: false))
+  if op == "==" || op == "!="
+    return compare_equal(c, s, op == "!=", l, r)
+  cc = op_cc(op)
+  // O kolejności wobec tekstu z jednego znaku ASCII rozstrzyga pierwszy bajt.
+  right = one_ascii(r)
+  if right > 0
+    m = ex(c, s, l)
+    v = m.value
+    if v.kind is KText
+      return by_first(m.state, cc, v, right)
+    t = text(m.state, literal(r))
+    k = t.value
+    return by_order(c, t.state, cc, v, k)
+  left = one_ascii(l)
+  if left > 0
+    m = ex(c, s, r)
+    v = m.value
+    if v.kind is KText
+      return by_first(m.state, flip(cc), v, left)
+    t = text(m.state, literal(l))
+    k = t.value
+    return by_order(c, t.state, cc, k, v)
+  m = pair_num(c, s, l, r)
+  a = m.left
+  b = m.right
+  if is_num(a.kind) && is_num(b.kind)
+    return compare_nums(c, m.state, op, a, b)
+  return by_order(c, m.state, cc, a, b)
+
+fn literal(e: Expr) -> String
+  match e.kind
+    StrLit t => return t.text
+    _ => return ""
+
+// Jedyny znak stałego tekstu, od 1 do 127, albo 0.
+fn one_ascii(e: Expr) -> Int
+  match e.kind
+    StrLit t =>
+      b = to_bytes(t.text)
+      if len(b) == 1 && at(b, 0) < 128
+        return at(b, 0)
+      return 0
+    _ => return 0
+
+fn compare_equal(c: Ctx, s: Low, differs: Bool, l: Expr, r: Expr) -> MadeCmp
+  m = compare_same(c, s, l, r)
+  if not differs
+    return m
+  x = not_cmp(m.value)
+  return MadeCmp(state: m.state, value: x)
+
+fn compare_same(c: Ctx, s: Low, l: Expr, r: Expr) -> MadeCmp
+  // Porównanie z krótkim stałym tekstem nie potrzebuje jego kopii w pamięci.
+  if r.kind is StrLit && len(words(literal(r))) == 2
+    m = ex(c, s, l)
+    v = m.value
+    return is_word(c, m.state, v, literal(r), words(literal(r)))
+  if l.kind is StrLit && len(words(literal(l))) == 2
+    m = ex(c, s, r)
+    v = m.value
+    return is_word(c, m.state, v, literal(l), words(literal(l)))
+  m = pair_num(c, s, l, r)
+  a = m.left
+  b = m.right
+  if is_num(a.kind) && is_num(b.kind)
+    return compare_nums(c, m.state, "==", a, b)
+  return equal(c, m.state, a, b)
+
+fn compare_nums(c: Ctx, s: Low, op: String, a: Val, b: Val) -> MadeCmp
+  cc = op_cc(op)
+  if a.kind is KInt && b.kind is KInt
+    match opnd(a), opnd(b)
+      Imm x, Imm y => return MadeCmp(state: s, value: KnownCmp(value: compare_known(op, x.value, y.value)))
+      Imm, InReg y => return MadeCmp(state: s, value: IntCmp(cc: flip(cc), left: y.reg, right: opnd(a)))
+      InReg x, _ => return MadeCmp(state: s, value: IntCmp(cc: cc, left: x.reg, right: opnd(b)))
+      _, _ => return MadeCmp(state: bug(s, "Int jako długa liczba"), value: KnownCmp(value: false))
+  m = finite(c, s, a)
+  x = m.value
+  n = finite(c, m.state, b)
+  y = n.value
+  return MadeCmp(state: n.state, value: FloatCmp(cc: float_cc(cc), left: x, right: y))
+
+fn compare_known(op: String, x: Int, y: Int) -> Bool
+  match op
+    "==" => return x == y
+    "<" => return x < y
+    "<=" => return x <= y
+    ">" => return x > y
+    _ => return x >= y
+
+// Po porównaniu ułamków „mniejsze” to inne znaczniki niż po porównaniu liczb całkowitych.
+fn float_cc(cc: Compare) -> Compare
+  match cc
+    CcLt => return CcMi
+    CcLe => return CcLs
+    _ => return cc
 
 // Tekst wobec jednego znaku: pierwszy bajt, a gdy jest ten sam, to czy jest coś dalej.
 // expr.rs:1020
@@ -707,35 +976,298 @@ fn equal_end(s: Low, a: Val, b: Val) -> MadeCmp
 
 // expr.rs:1195
 fn pair_num(c: Ctx, s: Low, l: Expr, r: Expr) -> MadePair
-  return MadePair(state: bug(s, "nie ma jeszcze funkcji pair_num"), left: never_val(), right: never_val())
+  m = ex(c, s, l)
+  var a = m.value
+  var g = m.state
+  if a.tok == 0 && not is_scalar(a.kind) && not a.konst && upset(g, l, [r], [0], 0)
+    p = pin(c, g, a)
+    a = p.value
+    g = p.state
+  if a.raw
+    k = calm(c, g, r)
+    quiet = k.value
+    g = k.state
+    if not quiet
+      p = sure(g, a)
+      a = p.value
+      g = p.state
+  n = ex(c, g, r)
+  b = n.value
+  return MadePair(state: n.state, left: a, right: b)
 
 // expr.rs:1206
 fn calm(c: Ctx, s: Low, e: Expr) -> MadeBool
-  return MadeBool(state: bug(s, "nie ma jeszcze funkcji calm"), value: false)
+  match e.kind
+    IntLit => return MadeBool(state: s, value: true)
+    FloatLit => return MadeBool(state: s, value: true)
+    Ident n =>
+      i = find(s, n.name)
+      return MadeBool(state: s, value: i >= 0 && is_num(var_at(s, i).kind))
+    Binary b =>
+      if b.op != "+" && b.op != "-" && b.op != "*"
+        return MadeBool(state: s, value: false)
+      return calm_both(c, s, b.left, b.right)
+    FieldOf => return floaty(c, s, e)
+    _ => return MadeBool(state: s, value: false)
+
+fn calm_both(c: Ctx, s: Low, l: Expr, r: Expr) -> MadeBool
+  a = calm(c, s, l)
+  if not a.value
+    return a
+  b = calm(c, a.state, r)
+  if not b.value
+    return b
+  f = floaty(c, b.state, l)
+  if f.value
+    return f
+  return floaty(c, f.state, r)
 
 // expr.rs:1218
 fn floaty(c: Ctx, s: Low, e: Expr) -> MadeBool
-  return MadeBool(state: bug(s, "nie ma jeszcze funkcji floaty"), value: false)
+  m = plain(c, s, e)
+  yes = m.value is KFloat
+  return MadeBool(state: m.state, value: yes)
 
 // expr.rs:1221
 fn plain(c: Ctx, s: Low, e: Expr) -> MadeMaybeKind
-  return MadeMaybeKind(state: bug(s, "nie ma jeszcze funkcji plain"), value: NoKind)
+  match e.kind
+    FloatLit => return MadeMaybeKind(state: s, value: KFloat)
+    Ident n =>
+      i = find(s, n.name)
+      if i < 0
+        return MadeMaybeKind(state: s, value: NoKind)
+      return MadeMaybeKind(state: s, value: var_at(s, i).kind)
+    FieldOf f => return plain_field(c, s, f.object, f.name)
+    Binary b =>
+      if b.op != "+" && b.op != "-" && b.op != "*"
+        return MadeMaybeKind(state: s, value: NoKind)
+      l = plain(c, s, b.left)
+      left = l.value is KFloat
+      r = plain(c, l.state, b.right)
+      if left || r.value is KFloat
+        return MadeMaybeKind(state: r.state, value: KFloat)
+      return MadeMaybeKind(state: r.state, value: NoKind)
+    _ => return MadeMaybeKind(state: s, value: NoKind)
+
+fn plain_field(c: Ctx, s: Low, object: Expr, name: String) -> MadeMaybeKind
+  m = plain(c, s, object)
+  match m.value
+    NoKind => return m
+    Kind k =>
+      f = rec_field(c, m.state, k, name)
+      match f.value
+        NoField => return MadeMaybeKind(state: f.state, value: NoKind)
+        LayoutField x => return MadeMaybeKind(state: f.state, value: x.kind)
 
 // expr.rs:1237
 fn arith(c: Ctx, s: Low, op: String, a: Val, b: Val) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji arith"), value: never_val())
+  if a.kind is KInt && b.kind is KInt
+    return ints(s, op, a, b)
+  float = a.kind is KFloat || b.kind is KFloat
+  if float && op != "%" && is_num(a.kind) && is_num(b.kind)
+    return floats(c, s, op, a, b)
+  m = dyn_call(c, s, arith_help(op), [a, b])
+  if not float
+    return m
+  v = m.value
+  return coerce(c, m.state, v, KFloat)
+
+fn arith_help(op: String) -> String
+  match op
+    "+" => return "v_add"
+    "-" => return "v_sub"
+    "*" => return "v_mul"
+    "/" => return "v_div"
+    _ => return "v_rem"
 
 // expr.rs:1255
 fn floats(c: Ctx, s: Low, op: String, a: Val, b: Val) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji floats"), value: never_val())
+  m = coerce(c, s, a, KFloat)
+  var left = m.value
+  n = coerce(c, m.state, b, KFloat)
+  var right = n.value
+  var g = n.state
+  if op == "/"
+    p = sure(g, left)
+    left = p.value
+    q = sure(p.state, right)
+    right = q.value
+    g = q.state
+  x = float_reg(left)
+  y = float_reg(right)
+  if op == "/" && not nonzero(b)
+    z = next_reg(g)
+    g = new_int(float_ins(g, LoadFloat(d: z, value: 0.0)))
+    g = ins(g, FloatSetIf(cc: CcEq, d: z + 1, left: y, right: z))
+    clean = clean_id(g)
+    g = ins(risk(g), Trap(cc: CcNe, left: z + 1, right: Imm(value: 0), why: WhyDiv, clean: clean))
+  d = next_reg(g)
+  g = float_ins(g, FloatBin(op: float_op(op), d: d, left: x, right: y))
+  neg0 = op == "*" || op == "/" || left.neg0 && (op == "-" || right.neg0)
+  return MadeVal(state: g, value: (new_val(KFloat, AtFloat(reg: d), 0) with raw: true, neg0: neg0))
+
+// Czy to znana liczba całkowita różna od zera.
+fn nonzero(v: Val) -> Bool
+  match v.at
+    AtOperand o =>
+      match o.value
+        Imm n => return n.value != 0
+        _ => return false
+    _ => return false
+
+fn float_op(op: String) -> FloatOp
+  match op
+    "+" => return FloatAdd
+    "-" => return FloatSub
+    "*" => return FloatMul
+    _ => return FloatDiv
 
 // expr.rs:1279
 fn neg(c: Ctx, s: Low, v: Val) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji neg"), value: never_val())
+  match v.kind
+    KInt =>
+      match opnd(v)
+        Imm n => return MadeVal(state: s, value: num_val(-n.value))
+        InReg r =>
+          z = next_reg(s)
+          g = int_ins(reg(s, Imm(value: 0)), IntOp(op: AluSub, d: z + 1, left: z, right: r))
+          return MadeVal(state: g, value: within(int_val(z + 1), -v.hi, -v.lo))
+        WideImm => return MadeVal(state: bug(s, "Int jako długa liczba"), value: never_val())
+    KFloat =>
+      z = next_reg(s)
+      g = float_ins(flt(s, 0.0).state, FloatBin(op: FloatSub, d: z + 1, left: z, right: float_reg(v)))
+      return MadeVal(state: g, value: (new_val(KFloat, AtFloat(reg: z + 1), 0) with raw: v.raw))
+    _ => return dyn_call(c, s, "v_neg", [v])
 
 // expr.rs:1297
 fn ints(s: Low, op: String, a: Val, b: Val) -> MadeVal
-  return MadeVal(state: bug(s, "nie ma jeszcze funkcji ints"), value: never_val())
+  if op == "/" || op == "%"
+    return int_split(s, op == "/", a, b)
+  e = int_edges(op, a, b)
+  x = opnd(a)
+  y = opnd(b)
+  if x is Imm && y is Imm && not e.low && not e.high
+    return MadeVal(state: s, value: num_val(e.lo))
+  if x is Imm && op != "-"
+    return int_bin(s, op, y, x, e)
+  return int_bin(s, op, x, y, e)
+
+fn int_bin(s: Low, op: String, x: Operand, y: Operand, e: Edges) -> MadeVal
+  r = reg_of(s, x)
+  var g = reg(s, x)
+  d = next_reg(g)
+  g = new_int(g)
+  if e.far
+    clean = clean_id(g)
+    g = ins(risk(g), MulCheck(d: d, left: r, right: y, clean: clean))
+    // Iloczyn mieści się w 64 bitach, ale Int jest węższy.
+    return MadeVal(state: in_range(g, d, true, true), value: int_val(d))
+  g = ins(g, IntOp(op: int_op(op), d: d, left: r, right: y))
+  if e.low || e.high
+    g = in_range(g, d, e.low, e.high)
+  return MadeVal(state: g, value: within(int_val(d), e.lo, e.hi))
+
+fn int_op(op: String) -> Alu
+  match op
+    "+" => return AluAdd
+    "-" => return AluSub
+    _ => return AluMul
+
+// Dzielenie i reszta.
+fn int_split(s: Low, divides: Bool, a: Val, b: Val) -> MadeVal
+  x = opnd(a)
+  y = opnd(b)
+  r = reg_of(s, x)
+  var g = reg(s, x)
+  if not nonzero(b) && b.lo <= 0 && b.hi >= 0
+    q = reg_of(g, y)
+    g = reg(g, y)
+    var cause = WhyRem(reg: r) as Why
+    if divides
+      cause = WhyDiv
+    clean = clean_id(g)
+    g = ins(risk(g), Trap(cc: CcEq, left: q, right: Imm(value: 0), why: cause, clean: clean))
+  d = next_reg(g)
+  if divides
+    g = int_ins(g, IntOp(op: AluDiv, d: d, left: r, right: y))
+  else
+    g = int_ins(g, IntOp(op: AluRem, d: d, left: r, right: y))
+  m = split_limit(divides, a, b)
+  var lo = -m
+  if a.lo >= 0 && (not divides || b.lo >= 0)
+    lo = 0
+  return MadeVal(state: g, value: within(int_val(d), lo, m))
+
+// Największa możliwa wartość bezwzględna ilorazu albo reszty.
+fn split_limit(divides: Bool, a: Val, b: Val) -> Int
+  m = biggest(a)
+  if divides
+    if nonzero(b)
+      return m / abs(b.lo)
+    return m
+  return smaller(m, larger(biggest(b), 1) - 1)
+
+fn biggest(v: Val) -> Int
+  return larger(abs(v.lo), abs(v.hi))
+
+fn smaller(a: Int, b: Int) -> Int
+  if a < b
+    return a
+  return b
+
+fn larger(a: Int, b: Int) -> Int
+  if a > b
+    return a
+  return b
+
+// Jeden koniec zakresu. over: leży poza Int, więc n to najbliższa liczba, która się mieści. far: nie mieści się
+// też w 64 bitach.
+type Edge
+  n: Int
+  over: Bool
+  far: Bool
+
+type Edges
+  lo: Int
+  hi: Int
+  low: Bool
+  high: Bool
+  far: Bool
+
+// Zakres sumy, różnicy albo iloczynu. Rust liczy go na 128 bitach.
+fn int_edges(op: String, a: Val, b: Val) -> Edges
+  if op == "+"
+    return edges_of([edge_sum(a.lo, b.lo), edge_sum(a.hi, b.hi)])
+  if op == "-"
+    return edges_of([edge_sum(a.lo, -b.hi), edge_sum(a.hi, -b.lo)])
+  return edges_of([edge_product(a.lo, b.lo), edge_product(a.lo, b.hi), edge_product(a.hi, b.lo), edge_product(a.hi, b.hi)])
+
+fn edges_of(all: List<Edge>) -> Edges
+  first = at(all, 0)
+  var out = Edges(lo: first.n, hi: first.n, low: false, high: false, far: false)
+  for e in all
+    out = Edges(lo: smaller(out.lo, e.n), hi: larger(out.hi, e.n), low: out.low || e.over && e.n < 0, high: out.high || e.over && e.n > 0, far: out.far || e.far)
+  return out
+
+fn edge_sum(a: Int, b: Int) -> Edge
+  top = facts.max_safe()
+  if b > 0 && a > top - b
+    return Edge(n: top, over: true, far: false)
+  if b < 0 && a < -top - b
+    return Edge(n: -top, over: true, far: false)
+  return Edge(n: a + b, over: false, far: false)
+
+fn edge_product(a: Int, b: Int) -> Edge
+  top = facts.max_safe()
+  if a == 0 || abs(b) <= top / abs(a)
+    return Edge(n: a * b, over: false, far: false)
+  // Float zaokrągla iloczyn, a o tym, po której stronie 2^63 leży, rozstrzygają najniższe bity.
+  size = abs(to_float(a) * to_float(b))
+  limit = 9223372036854775808.0
+  under = abs(a) % 67108864 * (abs(b) % 67108864) % 67108864
+  if (a > 0) == (b > 0)
+    return Edge(n: top, over: true, far: size > limit || size == limit && under <= 1024)
+  return Edge(n: -top, over: true, far: size > limit || size == limit && under > 0 && under <= 1024)
 
 // expr.rs:1355
 fn plus(c: Ctx, s: Low, e: Expr) -> MadeVals
