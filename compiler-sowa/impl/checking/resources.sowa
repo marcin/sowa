@@ -52,7 +52,7 @@ fn check_resource(s: State, project: load.Project, part: String, name: String, s
   start = "[" + part + "] " + name + ": type = \"" + declared
   return toml_err(s, e.line, start + "\", a main ma " + name + ": " + shape)
 
-// ---------- Terminal i Files ----------
+// ---------- Terminal, Files i ExecutableFiles ----------
 
 fn kind_text(e: load.TomlEntry) -> String
   return load.toml_text(e.value, "type") as String or ""
@@ -98,20 +98,43 @@ fn is_text_list(value: load.TomlValue) -> Bool
     load.TomlList l => return len(l.items.filter(x => x is not load.TomlText)) == 0
     _ => return false
 
-// Files potrzebuje katalogu z plikami, także w testach.
+// Files i ExecutableFiles potrzebują katalogu z plikami, także w testach.
 fn check_files(s: State, project: load.Project, part: String, sample: String) -> State
   var out = s
-  for e in of_type(project, part, "Files")
-    problem = dir_problem(e.value)
-    if problem != ""
-      out = toml_err(out, e.line, "[" + part + "] " + e.key + ": " + problem + ", np. dir = \"" + sample + "\"")
+  for e in load.section(project.toml, part)
+    if contains(["Files", "ExecutableFiles"], kind_text(e))
+      problems = fields_in(e).map(f => file_field_problem(project, kind_text(e), f, sample)) + [dir_problem(e, sample)]
+      for problem in problems
+        if problem != ""
+          out = toml_err(out, e.line, "[" + part + "] " + e.key + ": " + problem)
   return out
 
-fn dir_problem(value: load.TomlValue) -> String
-  match load.toml_field(value, "dir")
-    load.TomlText => return ""
-    NoKey => return "brakuje dir, czyli katalogu z plikami"
-    _ => return "dir musi być tekstem"
+fn file_field_problem(project: load.Project, shape: String, f: load.TomlField, sample: String) -> String
+  if f.name == "type"
+    return ""
+  if f.name == "dir"
+    if f.value is load.TomlText
+      return ""
+    return "dir musi być tekstem, np. dir = \"" + sample + "\""
+  if shape == "ExecutableFiles"
+    return f.name + " nie jest polem ExecutableFiles (jest tylko dir)"
+  if f.name != "static"
+    return f.name + " nie jest polem Files (są dir i static)"
+  if f.value is not load.TomlText
+    return "static musi być katalogiem z plikami, np. \"" + project.impl_dir + "/public\""
+  problem = not_public(project, text_in(f.value))
+  if problem == ""
+    return ""
+  return "static " + problem
+
+fn dir_problem(e: load.TomlEntry, sample: String) -> String
+  has_dir = load.toml_field(e.value, "dir") is not NoKey
+  has_static = kind_text(e) == "Files" && load.toml_field(e.value, "static") is not NoKey
+  if has_dir && has_static
+    return "dir i static się wykluczają: static to katalog wbudowany w program, tylko do odczytu"
+  if has_dir || has_static
+    return ""
+  return "brakuje dir, czyli katalogu z plikami, np. dir = \"" + sample + "\""
 
 // ---------- Server ----------
 
@@ -166,8 +189,9 @@ fn is_host(text: String) -> Bool
 fn all_in(text: String, allowed: String) -> Bool
   return len(chars(text).filter(c => not contains(allowed, c))) == 0
 
-// Dlaczego katalog nie może być stroną. Serwer pokazuje go całemu światu, więc musi leżeć w impl/, obok
-// kodu, a nie obok bazy i sekretów. Dowiązanie też odpada: zmieniłoby stronę bez zmiany w sowa.toml.
+// Dlaczego katalog nie może być w `static`. Serwer pokazuje go całemu światu, a Files wbudowuje w program, więc
+// musi leżeć w impl/, obok kodu, a nie obok bazy i sekretów. Dowiązanie też odpada: zmieniłoby zawartość
+// bez zmiany w sowa.toml.
 fn not_public(project: load.Project, dir: String) -> String
   home = project.impl_dir + "/"
   segments = split(drop_prefix(dir, home), "/")
