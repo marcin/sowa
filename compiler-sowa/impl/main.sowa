@@ -9,4 +9,7 @@ fn main(terminal: Terminal, files: Files)
 fn dump_stage(stage: String, text: String) -> String
   match irtext.read_funcs(text)
     irtext.BadIr bad => return stage + ": zła linia: " + bad.line + "\n"
-    List funcs => return irtext.show_funcs(funcs)
+    List funcs =>
+      if stage == "tidy"
+        return irtext.show_funcs(tidy.tidy_funcs(funcs))
+      return irtext.show_funcs(funcs)
