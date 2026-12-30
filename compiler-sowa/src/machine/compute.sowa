@@ -1,7 +1,9 @@
 desc Działania na liczbach całkowitych i porównania.
 
 fn compute(frame: Frame, op: Alu, d: Int, n: Int, right: Operand) -> List<Int>
-  desc d = n op right. Stałą wpisuje w rozkaz, jeśli się da, a mnożenie i dzielenie przez potęgę dwójki zamienia na przesunięcia.
+  desc
+    d = n op right. Stałą wpisuje w rozkaz, jeśli się da, a mnożenie i dzielenie przez potęgę dwójki zamienia
+    na przesunięcia.
 
 fn compare(frame: Frame, left: Int, right: Operand) -> List<Int>
   desc Ustawia flagi.

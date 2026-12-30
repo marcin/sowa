@@ -92,6 +92,24 @@ fn link(code: Code, bases: Bases) -> List<Int> | LinkError
     out = out + [w + (get(patches, len(out)) as Int or 0)]
   return out
 
+// Testy link: rozkaz spod adresu 4096 odnosi się do funkcji runtime pod adresem helper.
+fn linked_call(helper: Int) -> List<Int> | LinkError
+  example linked_call(4088) == [2550136830, 2432696320] // bl o dwa rozkazy wstecz
+  example linked_call(1073741824) == LinkError(message: "program większy niż 128 MB")
+
+  return linked_reference(2483027968, false, helper)
+
+fn linked_address(helper: Int) -> List<Int> | LinkError
+  example linked_address(12296) == [3489660928, 2432704512] // dwie strony dalej i 8 bajtów
+  example linked_address(1099511627776) == LinkError(message: "dane programu za daleko od kodu")
+
+  return linked_reference(2415919104, true, helper)
+
+fn linked_reference(word: Int, page: Bool, helper: Int) -> List<Int> | LinkError
+  refs = [Reference(at: 0, page: page, symbol: HelpSymbol(id: 0))]
+  code = Code(words: [word, 2432696320], refs: refs, starts: empty_map(), thunks: [])
+  return link(code, Bases(code: 4096, data: 0, ones: 0, helpers: [helper]))
+
 fn address(code: Code, bases: Bases, symbol: Symbol) -> Int | LinkError
   match symbol
     FnSymbol s =>

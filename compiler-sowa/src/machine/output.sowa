@@ -14,8 +14,8 @@ type Compared = NotCompared | JustCompared(left: Int, right: Operand)
 
 type Out
   desc
-    blocks to położenia bloków, a next to blok, który stoi zaraz za bieżącym (-1: żaden). jumps łączy położenie
-    skoku z blokiem, a patches z położeniem celu. released to położenia zwolnień z listy sprzątania.
+    blocks to położenia bloków, a next to blok, który stoi zaraz za bieżącym (-1: żaden). jumps łączy
+    położenie skoku z blokiem, a patches z położeniem celu. released to położenia zwolnień z listy sprzątania.
 
   words: List<Int>
   refs: List<Reference>

@@ -50,25 +50,24 @@ fn jump_target(out: Out, place: Int) -> Int
     _ => return get(out.patches, place) as Int or place
 
 fn add_ins(frame: Frame, before: Out, ins: Ins) -> Out
+  // Wynik poprzedniego porównania widzi tylko następna instrukcja.
   compared = before.compared
   out = before with compared: NotCompared
   match ins
     Select i =>
-      return add_select(frame, out, i.cc, i.d, i.left, i.right, i.yes, i.no, compared == JustCompared(left: i.left, right: i.right))
+      same = compared == JustCompared(left: i.left, right: i.right)
+      return add_select(frame, out, i.cc, i.d, i.left, i.right, i.yes, i.no, same)
     DataAt i => return add_symbol(frame, out, i.d, DataSymbol(offset: i.offset))
     CodeAt i => return add_symbol(frame, out, i.d, FnSymbol(id: i.id))
     OneAt i => return add_symbol(frame, out, i.d, OneSymbol(id: i.id))
     CallFn i =>
-      return add_result(frame, add_clean(frame, add_call(add(out, pass_args(frame, i.args)), called(i.target)), i.clean), i.result)
+      call = add_call(add(out, pass_args(frame, i.args)), called(i.target))
+      return add_result(frame, add_clean(frame, call, i.clean), i.result)
     CheckInt i => return add_range_check(frame, out, i.reg, i.low, i.high, i.clean)
     MulCheck i =>
-      n = fetch(frame, i.left, s0())
-      m = fetch_operand(frame, i.right, s1())
       p = result_reg(frame, i.d, s2())
-      // Wynik najpierw obok: d może być jednym z czynników, a sprzątanie może ich potrzebować.
-      // mul 9b007c00, smulh 9b407c00 i cmp s1, s2, asr #63
-      products = [three(2600500224, s2(), n.p, m.p), three(2604694528, s1(), n.p, m.p), three(3951034368, zero(), s1(), s2()) + 64512]
-      checked = add_trap(frame, add(out, n.words + m.words + products), 1, ErrorCold(why: WhyMul, clean: i.clean))
+      tested = add(out, wide_product(frame, i.left, i.right))
+      checked = add_trap(frame, tested, compare_code(CcNe), ErrorCold(why: WhyMul, clean: i.clean))
       return add(checked, copy_int(p, s2()) + keep(frame, i.d, p))
     CheckFloat i =>
       r = fetch_float(frame, i.reg, 30)
@@ -76,7 +75,8 @@ fn add_ins(frame: Frame, before: Out, ins: Ins) -> Out
       test = r.words + [509657088 + r.p * 32 + 31, three(509616128, 0, 31, 15)]
       return add_trap(frame, add(out, test), compare_code(CcPl), ErrorCold(why: WhyFin, clean: i.clean))
     Trap i =>
-      return add_trap(frame, add(out, compare(frame, i.left, i.right)), compare_code(i.cc), ErrorCold(why: i.why, clean: i.clean))
+      tested = add(out, compare(frame, i.left, i.right))
+      return add_trap(frame, tested, compare_code(i.cc), ErrorCold(why: i.why, clean: i.clean))
     Release i =>
       r = fetch(frame, i.reg, s0())
       return add_release(frame, add(out, r.words + copy_int(s0(), r.p)), i.rep)
@@ -88,11 +88,9 @@ fn add_ins(frame: Frame, before: Out, ins: Ins) -> Out
         if i.cc is CcEq
           return add_fork(frame, add(out, r.words), jump_if_zero(r.p), jump_if_not_zero(r.p), i.yes, i.no)
         return add_fork(frame, add(out, r.words), jump_if_not_zero(r.p), jump_if_zero(r.p), i.yes, i.no)
-      cc = compare_code(i.cc)
-      return add_fork(frame, add(out, compare(frame, i.left, i.right)), jump_if(cc), jump_if(opposite(cc)), i.yes, i.no)
+      return add_compared_fork(frame, add(out, compare(frame, i.left, i.right)), i.cc, i.yes, i.no)
     FloatBranch i =>
-      cc = compare_code(i.cc)
-      return add_fork(frame, add(out, compare_floats(frame, i.left, i.right)), jump_if(cc), jump_if(opposite(cc)), i.yes, i.no)
+      return add_compared_fork(frame, add(out, compare_floats(frame, i.left, i.right)), i.cc, i.yes, i.no)
     Fail i =>
       p = fetch(frame, i.error, 1)
       return add_cleaning(frame, add(out, p.words + copy_int(1, p.p)), i.clean)
@@ -128,6 +126,16 @@ fn fetch_maybe(frame: Frame, reg: MaybeReg) -> Loaded
     Reg r => return fetch(frame, r.reg, s1())
     NoReg => return Loaded(p: zero(), words: [])
 
+// Iloczyn trafia do s2: wynik może mieć ten sam rejestr co czynnik, a sprzątanie może czynnika potrzebować.
+// Flagi mówią, czy iloczyn mieści się w 64 bitach.
+fn wide_product(frame: Frame, left: Int, right: Operand) -> List<Int>
+  n = fetch(frame, left, s0())
+  m = fetch_operand(frame, right, s1())
+  low = three(2600500224, s2(), n.p, m.p) // 9b007c00
+  high = three(2604694528, s1(), n.p, m.p) // 9b407c00
+  // cmp s1, s2, asr #63
+  return n.words + m.words + [low, high, three(3951034368, zero(), s1(), s2()) + 64512] // eb800000
+
 fn add_clean(frame: Frame, out: Out, clean: MaybeClean) -> Out
   match clean
     NoClean => return out
@@ -141,6 +149,7 @@ fn add_result(frame: Frame, out: Out, result: MaybeReg) -> Out
 fn add_range_check(frame: Frame, out: Out, reg: Int, low: Bool, high: Bool, clean: Int) -> Out
   r = fetch(frame, reg, s0())
   what = ErrorCold(why: WhyInt(reg: reg), clean: clean)
+  // W x28 jest 2⁵³−1.
   above = compare_regs(r.p, 28)
   if low && high
     // ccmn r, x28, #8, le
@@ -148,7 +157,8 @@ fn add_range_check(frame: Frame, out: Out, reg: Int, low: Bool, high: Bool, clea
     return add_trap(frame, add(out, r.words + [above, below]), compare_code(CcLt), what)
   if low
     // cmn r, x28
-    return add_trap(frame, add(out, r.words + [three(2868903936, zero(), r.p, 28)]), compare_code(CcLt), what) // ab000000
+    below = three(2868903936, zero(), r.p, 28) // ab000000
+    return add_trap(frame, add(out, r.words + [below]), compare_code(CcLt), what)
   if high
     return add_trap(frame, add(out, r.words + [above]), compare_code(CcGt), what)
   return add(out, r.words)
@@ -192,6 +202,10 @@ fn add_fork(frame: Frame, out: Out, test: Int, inverse: Int, yes: Int, no: Int) 
   if yes == out.next
     return add_near_jump(frame, out, inverse, test, no)
   return add_block_jump(add_near_jump(frame, out, test, inverse, yes), no)
+
+fn add_compared_fork(frame: Frame, out: Out, cc: Compare, yes: Int, no: Int) -> Out
+  c = compare_code(cc)
+  return add_fork(frame, out, jump_if(c), jump_if(opposite(c)), yes, no)
 
 fn add_near_jump(frame: Frame, out: Out, test: Int, inverse: Int, to: Int) -> Out
   next = add_test(frame, out, test, inverse)

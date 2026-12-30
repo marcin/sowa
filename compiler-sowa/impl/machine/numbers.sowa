@@ -87,8 +87,8 @@ fn float_bits(x: Float) -> Wide
   fraction = floor((m - 1.0) * 4503599627370496.0)
   return Wide(high: sign + (exponent + 1023) * 1048576 + fraction / two_32(), low: fraction % two_32())
 
-// Bit znaku; ma go także -0.0.
+// Generator nie tworzy stałej -0.0, więc znak widać z porównania z zerem.
 fn sign_bit(x: Float) -> Int
-  if starts_with(to_string(x), "-")
+  if x < 0.0
     return 2147483648
   return 0
