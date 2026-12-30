@@ -18,7 +18,7 @@ fn losowe_dane_znajduja_zly_warunek() {
     assert_eq!(bad, want, "{}", text);
     // Typ parametru n ma tylko jedną wartość, więc cały raport jest znany.
     let half = "warunek wyniku half
-    przypadek 1 ze 100:
+    przypadek 1 z 10:
     n = 3
     błąd programu: half: wynik: 1 nie jest Int(α * 2 == n) (warunek)
     te dane pasują do typów parametrów: popraw kod albo zawęź typ parametru
@@ -26,7 +26,7 @@ fn losowe_dane_znajduja_zly_warunek() {
 ";
     assert!(text.contains(half), "{}", text);
     let end = "15 z 27 testów nie przechodzi. Przechodzą: przykłady: 2, property: 0 (po 100 przypadków), \
-               warunki wyniku: 10 (po 100 przypadków; niesprawdzone: chain, code, known, tiny), bloki sowa w docs/: 0\n";
+               warunki wyniku: 10 (po 10 przypadków; niesprawdzone: chain, code, known, tiny), bloki sowa w docs/: 0\n";
     assert!(text.ends_with(end), "{}", text);
     same("sowa test", &fast, &sowa(&dir, &["test", "--release"], b""));
     std::fs::remove_dir_all(all).unwrap();
@@ -50,15 +50,15 @@ fn przypadek_bez_konca_jest_przerywany() {
     let result = "fn down(n: Int(α >= -3 && α <= -3)) -> Int(α == 0)";
     let property = "fn down(n: Int(α >= -3 && α <= -3)) -> Int";
     std::thread::scope(|s| {
-        for (name, sig, spec, args, what) in [
-            ("petla", result, "", &["test"][..], "3: warunek wyniku down"),
-            ("petla-rustc", result, "", &["test", "--release"], "3: warunek wyniku down"),
-            ("petla-property", property, "  property down(n) == 0\n", &["test"], "4: property down(n) == 0"),
+        for (name, sig, spec, args, what, of) in [
+            ("petla", result, "", &["test"][..], "3: warunek wyniku down", "z 10"),
+            ("petla-rustc", result, "", &["test", "--release"], "3: warunek wyniku down", "z 10"),
+            ("petla-property", property, "  property down(n) == 0\n", &["test"], "4: property down(n) == 0", "ze 100"),
         ] {
             s.spawn(move || {
                 let dir = one(name, sig, spec, body);
                 let out = sowa(&dir, args, b"");
-                let start = format!("BŁĄD src/main.sowa:{}\n    przypadek 1 ze 100:\n    n = -3\n    liczy się dłużej niż 5 s\n", what);
+                let start = format!("BŁĄD src/main.sowa:{}\n    przypadek 1 {}:\n    n = -3\n    liczy się dłużej niż 5 s\n", what, of);
                 assert_eq!((out.code, out.stderr.as_str()), (Some(1), ""), "{}: {}", name, out.text());
                 assert!(out.text().starts_with(&start) && out.text().ends_with("\nTesty przerwane.\n"), "{}: {}", name, out.text());
                 std::fs::remove_dir_all(dir).unwrap();
@@ -74,7 +74,7 @@ fn warunek_wyniku_wykrywa_mutanty() {
     let dir = one("mutanty", sig, "", "  return price - price * pct / 100\n");
     let out = sowa(&dir, &["test", "--mutate"], b"");
     let want = "Wszystkie testy przechodzą (1): przykłady: 0, property: 0 (po 100 przypadków), \
-                warunki wyniku: 1 (po 100 przypadków), bloki sowa w docs/: 0
+                warunki wyniku: 1 (po 10 przypadków), bloki sowa w docs/: 0
 mutacje wykryte przez testy: 2 z 4
   przeżyły, bo żaden test ich nie wykrywa:
     impl/main.sowa:5  rebate: 100 → 101
@@ -82,4 +82,70 @@ mutacje wykryte przez testy: 2 z 4
 ";
     assert_eq!((out.code, out.text().as_str()), (Some(0), want), "{}", out.stderr);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Ile danych dostaje warunek wyniku, a ile property: domyślnie, z sowa.toml, z --cases i przy złych ustawieniach.
+#[test]
+fn liczba_losowych_danych() {
+    let sig = "fn twice(n: Int(α >= 0)) -> Int(α >= n)";
+    let dir = one("liczba", sig, "  property twice(n) == n + n\n", "  return n * 2\n");
+    let toml = |text: &str| std::fs::write(dir.join("sowa.toml"), format!("{}{}", TOML, text)).unwrap();
+    let passes = |args: &[&str], property: &str, result: &str| {
+        let out = sowa(&dir, args, b"");
+        let want = format!(
+            "Wszystkie testy przechodzą (2): przykłady: 0, property: 1 (po {}), warunki wyniku: 1 (po {}), bloki sowa w docs/: 0\n",
+            property, result
+        );
+        assert_eq!((out.code, out.text(), out.stderr.as_str()), (Some(0), want, ""), "{:?}", args);
+    };
+    let fails = |args: &[&str], code: i32, want: &str| {
+        let out = sowa(&dir, args, b"");
+        assert_eq!((out.code, out.text().as_str()), (Some(code), ""), "{:?}: {}", args, out.stderr);
+        assert!(out.stderr.contains(want), "{:?}: {}", args, out.stderr);
+    };
+
+    passes(&["test"], "100 przypadków", "10 przypadków");
+    passes(&["test", "--cases", "1"], "100 przypadków", "1 przypadku");
+    passes(&["test", "--cases=250"], "250 przypadków", "250 przypadków");
+
+    // Wpis w sowa.toml działa bez parametru, także po kompilacji, a parametr jest ważniejszy.
+    toml("\n[test]\ncases = 23\n");
+    passes(&["test"], "100 przypadków", "23 przypadki");
+    passes(&["test", "--release"], "100 przypadków", "23 przypadki");
+    passes(&["test", "--cases", "12", "--release"], "100 przypadków", "12 przypadków");
+    passes(&["test", "--cases", "104"], "104 przypadki", "104 przypadki");
+
+    for bad in ["0", "-5", "1.5", "dużo", ""] {
+        fails(&["test", &format!("--cases={}", bad)], 2, "--cases: oczekiwano: liczba całkowita od 1, np. --cases 100");
+    }
+    fails(&["test", "--cases"], 2, "--cases: oczekiwano: liczba całkowita od 1");
+    for args in [&["check", "--cases", "5"][..], &["run", "--cases", "5"], &["test", "--bun", "--cases", "5"]] {
+        fails(args, 2, "--cases działa tylko z sowa test (bez --bun)");
+    }
+    let number = "[test] cases: oczekiwano: liczba całkowita od 1";
+    for (bad, want) in [("0", number), ("-5", number), ("\"dużo\"", number), ("1.5", "nieznana wartość `1.5`")] {
+        toml(&format!("\n[test]\ncases = {}\n", bad));
+        fails(&["test"], 1, &format!("sowa.toml:5: {}", want));
+    }
+    toml("\n[test]\ncase = 5\n");
+    fails(&["check"], 1, "sowa.toml:5: [test] case: nieznany klucz (cases)");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Trzy pierwsze przypadki są skrajne, więc błąd, który wychodzi tylko na skraju, znajdują trzy przypadki.
+#[test]
+fn skrajne_dane_sa_pierwsze() {
+    for (name, sig, body, case, shown) in [
+        ("zero", "fn f(n: Int) -> Int(α != 0)", "  return n\n", 1, "n = 0"),
+        ("pusta", "fn f(xs: List<Int>) -> Int(α > 0)", "  return len(xs)\n", 1, "xs = []"),
+        ("rowne", "fn f(a: Int, b: Int) -> Int(α != 0)", "  return a - b\n", 1, "a = 0\n    b = 0"),
+        ("ujemna", "fn f(m: Money) -> Money(α >= 0)", "  return m\n", 2, "m = -1.00"),
+        ("gorna", "fn f(n: Int(α >= 1 && α <= 5000)) -> Int(α < 5000)", "  return n\n", 3, "n = 5000"),
+    ] {
+        let dir = one(&format!("skrajne-{}", name), sig, "", body);
+        let out = sowa(&dir, &["test", "--cases", "3"], b"");
+        let want = format!("BŁĄD src/main.sowa:3: warunek wyniku f\n    przypadek {} z 3:\n    {}\n", case, shown);
+        assert!(out.code == Some(1) && out.text().starts_with(&want), "{}: {}{}", name, out.text(), out.stderr);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

@@ -66,7 +66,7 @@ fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
 ```
 
 - **`α` to sprawdzana wartość.** `Percent` nigdy nie będzie spoza zakresu 0–100, a cena po rabacie nie będzie wyższa niż przed nim.
-- **`example` to test, a `proof` to dowód.** `example` sprawdza jeden przypadek. `proof` ma zachodzić dla każdej ceny: kompilator sam szuka dowodu, a gdy go nie znajdzie, `sowa check` kończy się błędem. Tam, gdzie dowodu nie będzie, np. gdy wynik liczy pętla, zostaje `property`: ten sam zapis, sprawdzany na 100 losowych danych.
+- **`example` to test, a `proof` to dowód.** `example` sprawdza jeden przypadek. `proof` ma zachodzić dla każdej ceny: kompilator sam szuka dowodu, a gdy go nie znajdzie, `sowa check` kończy się błędem. Tam, gdzie dowodu nie będzie, np. gdy wynik liczy pętla, zostaje `property`: ten sam zapis, sprawdzany na 100 losowych danych. Warunek `α <= price` w wyniku `apply_discount` Sowa sprawdza też na losowych danych, domyślnie na 10.
 - **`Sent | MailError`** mówi, że wysyłka może się nie udać. `try` przekazuje błąd wyżej.
 - **`mail: Mailer` to uprawnienie.** `apply_discount` go nie ma, więc nie wyśle e-maila.
 

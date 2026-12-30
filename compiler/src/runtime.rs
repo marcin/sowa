@@ -6721,12 +6721,21 @@ pub fn check_is(a: V, d: &Ty, negd: bool, src: &str) -> Result<(), Ctl> {
     Ok(())
 }
 
-// Ten sam generator co w runtime.js (mulberry32), więc property dostają te same przypadki.
-pub struct Rng(pub(crate) u32);
+// Losowanie danych do testów (mulberry32). Gdy `same` ma wartość, każde losowanie daje właśnie ją.
+pub struct Rng {
+    seed: u32,
+    same: Option<f64>,
+}
 impl Rng {
+    pub(crate) fn new(seed: u32) -> Rng {
+        Rng { seed, same: None }
+    }
     pub(crate) fn f(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x6d2b79f5);
-        let mut t = self.0;
+        if let Some(x) = self.same {
+            return x;
+        }
+        self.seed = self.seed.wrapping_add(0x6d2b79f5);
+        let mut t = self.seed;
         t = (t ^ (t >> 15)).wrapping_mul(t | 1);
         t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
         (t ^ (t >> 14)) as f64 / 4294967296.0
@@ -6929,7 +6938,7 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
             let t = g.f();
             let x = lo * (1.0 - t) + hi * t;
             // Połowa z trzema cyframi po kropce, żeby kontrprzykład dało się przeczytać.
-            return if g.f() < 0.5 { fround(x, 3) } else { float(x) };
+            return if g.f() < 0.5 { float(x) } else { fround(x, 3) };
         }
         Ty::Prim(P::String) => {
             if let Some(re) = h.re {
@@ -7015,7 +7024,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             P::Int => V::Int(if g.f() < 0.3 { *g.pick(&[0, 1, -1, 2, 7, 42, 100, 2026]) } else { g.int(-1000, 10000) }),
             P::Money => {
                 let x = if g.f() < 0.3 {
-                    dec_lit(g.pick(&["0", "0.01", "1", "-1", "33.33", "-33.33", "100", "999999.99"]))
+                    dec_lit(g.pick(&["0", "0.01", "-1", "1", "33.33", "-33.33", "100", "999999.99"]))
                 } else {
                     div(V::Int(g.int(-10000, 1000000)), dec_lit("100"))?
                 };
@@ -7023,7 +7032,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             }
             P::Float => {
                 if g.f() < 0.3 {
-                    float_lit(g.pick(&["0", "0.1", "0.5", "1", "-1", "100", "1e21", "0.0000001"]))
+                    float_lit(g.pick(&["0", "0.1", "-1", "0.5", "1", "100", "1e21", "0.0000001"]))
                 } else {
                     V::Float(g.int(-1000000, 1000000) as f64 / 1000.0)
                 }
@@ -7088,14 +7097,22 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             gen_val(&t, g, depth)
         }
         Ty::Refine(b, c, src, h) => {
-            for _ in 0..2000 {
+            let same = g.same;
+            for i in 0..2000 {
+                // Wartość skrajna nie spełnia warunku, więc dalej losowe.
+                if i > 0 {
+                    g.same = None;
+                }
                 let x = match gen_base(b, g, h, depth).and_then(|x| conform_s(b, x, "")) {
                     Ok(x) => x,
                     Err(e) if e.misfit() => continue,
                     Err(e) => return Err(e),
                 };
                 match c(x.clone()) {
-                    Ok(V::Bool(true)) => return Ok(x),
+                    Ok(V::Bool(true)) => {
+                        g.same = same;
+                        return Ok(x);
+                    }
                     Ok(_) => continue,
                     Err(e) if e.misfit() => continue,
                     Err(e) => return Err(e),
@@ -7149,6 +7166,7 @@ pub(crate) fn gen_case(gens: Gens, g: &mut Rng, vals: &mut Vec<(&'static str, V)
             }
             Err(_) if !p.is_empty() && tries < 20 => {
                 tries += 1;
+                g.same = None;
                 vals.clear();
                 p.clear();
             }
@@ -7342,12 +7360,40 @@ fn in_time(late: &mut String, go: impl FnOnce() -> R) -> R {
     r
 }
 
-// 100 losowych przypadków property, proof albo warunku wyniku. Ok: w ilu z nich było co sprawdzić.
-fn random(t: &Test, gens: Gens, fresh: &dyn Fn() -> Res, wher: &str) -> Result<usize, String> {
+// Property i proof ktoś napisał, więc mają zawsze co najmniej tyle losowych przypadków, nawet gdy warunki wyniku mają mniej.
+const PROPERTY: usize = 100;
+
+// „po 10 przypadków”
+fn each(n: usize) -> String {
+    let word = match (n, n % 10, n % 100) {
+        (1, ..) => "przypadku",
+        (_, 2..=4, x) if !(12..=14).contains(&x) => "przypadki",
+        _ => "przypadków",
+    };
+    format!("po {} {}", n, word)
+}
+
+// „z 10”, ale „ze 100”, bo czyta się „ze stu”.
+fn of(n: usize) -> String {
+    let mut lead = n;
+    while lead >= 1000 {
+        lead /= 1000;
+    }
+    format!("{} {}", if (100..200).contains(&lead) { "ze" } else { "z" }, n)
+}
+
+// Trzy pierwsze przypadki są skrajne, bo wtedy błąd wychodzi najczęściej, a losowych może być mało. Każde
+// losowanie daje w nich to samo: 0.0 najmniejszą wartość (0, pustą listę i tekst, dolną granicę), 0.25 kwotę
+// i liczbę ujemną (trzecią w gen_val), a prawie 1.0 największą.
+const EDGES: [f64; 3] = [0.0, 0.25, 1.0 - f64::EPSILON];
+
+// n przypadków property, proof albo warunku wyniku. Ok: w ilu z nich było co sprawdzić.
+fn random(t: &Test, gens: Gens, fresh: &dyn Fn() -> Res, wher: &str, n: usize) -> Result<usize, String> {
     let own = t.kind != "result";
-    let mut g = Rng(hash(wher));
+    let mut g = Rng::new(hash(wher));
     let mut hits = 0;
-    for i in 1..=100 {
+    for i in 1..=n {
+        g.same = EDGES.get(i - 1).copied();
         let (mut vals, mut p) = (vec![], vec![]);
         let made = gen_case(gens, &mut g, &mut vals, &mut p);
         // Warunku wyniku ani proof nikt nie kazał sprawdzać na losowych danych, więc ich brak to nie błąd.
@@ -7360,7 +7406,7 @@ fn random(t: &Test, gens: Gens, fresh: &dyn Fn() -> Res, wher: &str) -> Result<u
                 true => (t.kind, ""),
                 false => ("warunek wyniku", "\n    te dane pasują do typów parametrów: popraw kod albo zawęź typ parametru"),
             };
-            format!("BŁĄD {}: {} {}\n    przypadek {} ze 100:{}\n    {}{}\n", wher, kind, t.src, i, shown, why.replace('\n', "\n    "), hint)
+            format!("BŁĄD {}: {} {}\n    przypadek {} {}:{}\n    {}{}\n", wher, kind, t.src, i, of(n), shown, why.replace('\n', "\n    "), hint)
         };
         let mut late = format!("{}\nTesty przerwane.\n", report(&format!("liczy się dłużej niż {} s", SLOW)));
         match made.and_then(|_| in_time(&mut late, || (t.run)(&fresh(), &p))) {
@@ -7372,7 +7418,9 @@ fn random(t: &Test, gens: Gens, fresh: &dyn Fn() -> Res, wher: &str) -> Result<u
     Ok(hits)
 }
 
-pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option<Main>) {
+// cases: na ilu losowych danych sprawdzić każdy warunek wyniku ([test] cases w sowa.toml albo --cases).
+pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option<Main>, cases: usize) {
+    let wide = cases.max(PROPERTY);
     pools_on();
     TESTS.set(true);
     MAIN.set(main);
@@ -7389,7 +7437,7 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option
     for t in &tests {
         let wher = format!("{}:{}", t.file, t.line);
         let r = match t.gens {
-            Some(gens) => random(t, gens, &fresh, &wher),
+            Some(gens) => random(t, gens, &fresh, &wher, if t.kind == "result" { cases } else { wide }),
             None => (t.run)(&fresh(), &[]).map(|_| 1).map_err(|e| {
                 let what = match t.kind {
                     "test" => format!("test {}", t.src),
@@ -7419,10 +7467,10 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option
         }
     }
     let without = if missed.is_empty() { String::new() } else { format!("; niesprawdzone: {}", missed.join(", ")) };
-    let sure = if sure > 0 { format!(", proof: {} (po 100 przypadków)", sure) } else { String::new() };
+    let sure = if sure > 0 { format!(", proof: {} ({})", sure, each(wide)) } else { String::new() };
     let mut summary = format!(
-        "przykłady: {}, property: {} (po 100 przypadków){}, warunki wyniku: {} (po 100 przypadków{}), bloki sowa w docs/: {}",
-        ex, pr, sure, res, without, doc
+        "przykłady: {}, property: {} ({}){}, warunki wyniku: {} ({}{}), bloki sowa w docs/: {}",
+        ex, pr, each(wide), sure, res, each(cases), without, doc
     );
     if tests.iter().any(|t| t.kind == "test") {
         summary.push_str(&format!(", testy: {}", long));

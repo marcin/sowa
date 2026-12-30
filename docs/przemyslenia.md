@@ -451,7 +451,7 @@ Jeśli solver kiedyś nie wystarczy, agent mógłby pisać lematy w `impl/`, a c
 
 ## Warunki wyniku na losowych danych (2026-12-30)
 
-[Założenia](zalozenia.md#warunek-wyniku) od początku mówiły, że warunek wyniku sprawdzają też testy na wylosowanych danych, a kompilator robił to tylko w runtime, gdy funkcję coś wywołało. Teraz robi to `sowa test`. Człowiek nie pisze nic nowego: `-> Money(α <= total)` jest od razu testem na 100 zestawach parametrów.
+[Założenia](zalozenia.md#warunek-wyniku) od początku mówiły, że warunek wyniku sprawdzają też testy na wylosowanych danych, a kompilator robił to tylko w runtime, gdy funkcję coś wywołało. Teraz robi to `sowa test`. Człowiek nie pisze nic nowego: `-> Money(α <= total)` jest od razu testem na 10 zestawach parametrów.
 
 Pierwsze uruchomienie na przykładach znalazło dwa miejsca, w których typ parametru dopuszczał za dużo:
 
@@ -470,6 +470,31 @@ Ten sam błąd był w przykładzie z założeń: `apply_discount(total: Money, �
 | przypadek bez końca, np. `fib(847)` | po 5 s koniec testów i dane tego przypadku | brak limitu: `sowa test` wisiałoby bez słowa, choć nikt nie napisał testu z takimi danymi; pominięcie funkcji: wynik zależałby od szybkości komputera |
 
 Generator kwot okazał się za słaby. Liczba ujemna trafiała się w 0,7% losowań, więc błąd widoczny tylko dla kwot ujemnych 100 przypadków znajdowało w 24 próbach na 60. Teraz wśród typowych kwot są dwie ujemne, a kwota z warunkiem częściej trafia na granicę. Ten sam pomiar daje 60 na 60.
+
+### Ile zestawów parametrów
+
+Najpierw było 100, tak jak w `property`. Teraz jest 10, bo te wywołania są automatyczne i nikt o nie nie prosił, a funkcja może być wolna: przy warunku na funkcji z pętlą na milion obrotów `sowa test` trwa 29 ms zamiast 254 ms. Dla szybkich funkcji różnicy prawie nie ma (13 przykładów razem: 90 i 96 ms). Liczbę zmienia `--cases N` albo `[test] cases = N`.
+
+| Pytanie | Wybór | Odrzucone |
+|---|---|---|
+| co z `property` i `proof` | zawsze co najmniej 100, a większe `cases` podnosi też ich liczbę | ta sama liczba dla wszystkich: `cases = 20`, dopisane po to, żeby wzmocnić warunki wyniku, po cichu osłabiłoby `property` ze 100 do 20; bez wpływu na `property`: `--cases 1000` nie szukałoby w niej dokładniej; dwa klucze: więcej do nauczenia |
+| gdzie na stałe | `[test]` w `sowa.toml` | `[limits]`: to limity długości opisów; zmienna środowiskowa: ustawienie, którego nie widać w projekcie |
+| mniejsza liczba w `sowa.toml` | w `sowa review` jako „usunięty test” | „zwykłe”: agent mógłby ukryć niezdany warunek na dole raportu |
+| jakie dane | trzy pierwsze zestawy skrajne, reszta losowa | same losowe: przy 10 zestawach błąd widoczny tylko dla zera wychodził w 77 funkcjach na 200 |
+
+Próba: po 200 funkcji z każdym rodzajem błędu. W tabeli jest liczba funkcji, w których `sowa test` go znalazło.
+
+| Błąd widoczny tylko, gdy | 10 losowych | 10, w tym 3 skrajne | 100, w tym 3 skrajne |
+|---|---|---|---|
+| `n == 0` | 77 | 200 | 200 |
+| `a == b` | 102 | 200 | 200 |
+| kwota jest ujemna | 115 | 200 | 200 |
+| lista jest pusta | 187 | 200 | 200 |
+| `n` jest od 4000 do 6000 | 151 | 137 | 200 |
+| `n == 100` | 73 | 57 | 195 |
+| `pct == 37` | 16 | 11 | 102 |
+
+Skrajne zestawy wystarczają na błędy na brzegach. Błąd przy jednej wartości ze środka zakresu 10 zestawów zwykle pominie. Testy mutacyjne przykładów wykrywają przy 10 tyle samo co przy 100.
 
 `sowa review` nadal pisze o takich warunkach „sprawdzane w runtime”, bo nie uruchamia testów.
 

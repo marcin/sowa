@@ -17,7 +17,7 @@ Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inn
 | program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | wolny: ttfx_decrypt 2,48 s, 406 MB |
 | do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | przestarzały, bez nowych funkcji języka |
 
-Wszystkie drogi dają to samo: te same wyniki testów, te same komunikaty i te same wylosowane przypadki. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
+Wszystkie drogi dają to samo: te same wyniki testów i te same komunikaty, a obie drogi przez Rusta także te same wylosowane przypadki. Bun losuje `property` inaczej, warunków wyniku na losowych danych nie sprawdza i nie zna `--cases`. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
 
 Znany wyjątek to rekurencja bez końca. Bez rustc kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu: na macOS z tym samym komunikatem, a na Linuksie i w programach z `Server` albo `Files` z komunikatem systemu. Przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Gdy taką rekurencję wywołają losowe dane, `sowa test --release` nie poda, dla której funkcji i jakich danych, a `sowa test` poda. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
 

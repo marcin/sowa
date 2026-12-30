@@ -70,16 +70,25 @@ Przy wyniku z błędami warunek dotyczy tylko wariantu, przy którym stoi. Nie m
 
 Kompilator próbuje udowodnić warunek wyniku przy każdym `return`. Jeśli nie umie, np. gdy wynik liczy pętla, wstawia sprawdzenie w runtime. `sowa review` pokazuje, które warunki są udowodnione, a które tylko sprawdzane. Niespełniony warunek wyniku to błąd programu, a nie wariant w typie wyniku, bo oznacza błąd w kodzie, a nie w danych.
 
-`sowa test` wywołuje też każdą funkcję ze `src/`, która ma warunek w wyniku i nie ma uprawnień, na 100 losowych zestawach parametrów. Nie trzeba do tego pisać żadnego testu. Tak wychodzi na jaw również zbyt szeroki typ parametru. Z `total: Money` warunek `α <= total` byłby fałszywy, bo rabat od kwoty ujemnej ją zwiększa:
+`sowa test` wywołuje też każdą funkcję ze `src/`, która ma warunek w wyniku i nie ma uprawnień, na 10 zestawach parametrów. Trzy pierwsze są skrajne: najmniejsze wartości (0, pusta lista, dolna granica z typu), ujemne i największe. Pozostałe są losowe. Nie trzeba do tego pisać żadnego testu. Tak wychodzi na jaw również zbyt szeroki typ parametru. Z `total: Money` warunek `α <= total` byłby fałszywy, bo rabat od kwoty ujemnej ją zwiększa:
 
 ```
 BŁĄD src/discount.sowa:3: warunek wyniku apply_discount
-    przypadek 5 ze 100:
-    total = -33.33
-    pct = 27
-    błąd programu: apply_discount: wynik: -24.3309 nie jest Money(α <= total) (warunek)
+    przypadek 2 z 10:
+    total = -1.00
+    pct = 25
+    błąd programu: apply_discount: wynik: -0.75 nie jest Money(α <= total) (warunek)
     te dane pasują do typów parametrów: popraw kod albo zawęź typ parametru
 ```
+
+Inną liczbę zestawów podaje się w poleceniu, np. `sowa test --cases 100`, albo na stałe w `sowa.toml`. Parametr polecenia jest ważniejszy:
+
+```toml
+[test]
+cases = 50   # zestawów parametrów na każdy warunek wyniku, domyślnie 10
+```
+
+`property` i `proof` zawsze dostają co najmniej 100 zestawów, bo ktoś je napisał po to, żeby je sprawdzać. Mniejsze `cases` ich nie osłabia, a większe zwiększa też ich liczbę. Dane są przy każdym uruchomieniu te same, więc ponowne `sowa test` nie znajdzie nic nowego. Żeby szukać dalej, trzeba zwiększyć liczbę.
 
 ### Warianty
 
@@ -775,7 +784,7 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 |---|---|---|
 | uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]`; nowa albo zmieniona biblioteka w `[libraries]` | kod może zrobić coś, czego wcześniej nie mógł |
 | osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku; `proof` zamieniony na `property` | gwarancje, na których polega reszta programu, są słabsze |
-| usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]` albo atrapa | agent mógł dopasować test do kodu |
+| usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]` albo atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
 | rozszerzenie | luźniejszy warunek na parametrze | funkcja przyjmuje więcej danych; to widać, ale niczego nie psuje |
 | zwykłe | reszta: nowy przykład, nowe testy w `tests/` (jedna linia na funkcję), nowa czysta funkcja, zmiana `desc` | |
 
@@ -898,7 +907,7 @@ fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
 
 Przykłady w tym dokumencie mają ciało pod dokumentacją, żeby było widać całą funkcję. W projekcie ciało leży w `impl/`.
 
-`property` to warunek, który ma być prawdziwy dla dowolnych danych. Nazwy parametrów funkcji oznaczają w nim dowolną wartość typu tego parametru. Dane generuje kompilator z typów z warunkami, np. dla `Percent` wartości brzegowe 0, 1, 99 i 100 oraz losowe. `example` sprawdza jeden przypadek, a `property` całą klasę przypadków, więc trudniej dopasować do niego kod. W `property` można użyć tylko nazw parametrów funkcji, pod którą stoi, i stałych. Na takich samych danych `sowa test` sprawdza [warunki wyniku](#warunek-wyniku).
+`property` to warunek, który ma być prawdziwy dla dowolnych danych. Nazwy parametrów funkcji oznaczają w nim dowolną wartość typu tego parametru. Dane generuje kompilator z typów z warunkami, np. dla `Percent` najpierw 0, 25 i 100, a potem losowe. `example` sprawdza jeden przypadek, a `property` całą klasę przypadków, więc trudniej dopasować do niego kod. W `property` można użyć tylko nazw parametrów funkcji, pod którą stoi, i stałych. `sowa test` sprawdza ją na 100 zestawach takich danych, a na 10 [warunki wyniku](#warunek-wyniku).
 
 Brakującą grupę się pomija, bez podwójnych pustych linii. W typie z polami opis stoi na górze, a pola pod nią, po pustej linii.
 

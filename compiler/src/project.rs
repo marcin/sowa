@@ -39,7 +39,12 @@ pub struct Project {
     pub lib_files: Vec<SourceFile>,
     // Katalogi w src/ i impl/, czyli przedrostki nazw (dirs.rs).
     pub dirs: Vec<String>,
+    // Na ilu losowych danych sowa test sprawdza każdy warunek wyniku: [test] cases albo --cases.
+    pub cases: usize,
 }
+
+// Gdy ani sowa.toml, ani --cases nie podaje liczby. Funkcja może być wolna, a te wywołania są automatyczne.
+const CASES: usize = 10;
 
 pub fn find_root(start: &Path) -> Option<PathBuf> {
     let mut p = fs::canonicalize(start).ok()?;
@@ -75,6 +80,23 @@ fn setting(doc: &toml::Doc, k: &str, def: &str) -> String {
         .and_then(|es| es.iter().find(|e| e.key == k))
         .and_then(|e| if let toml::Value::Str(s) = &e.value { Some(s.clone()) } else { None })
         .unwrap_or_else(|| def.to_string())
+}
+
+// Sekcja [test]: ustawienia sowa test.
+fn cases(doc: &toml::Doc, diags: &mut Vec<Diag>) -> usize {
+    let mut n = CASES;
+    for e in doc.get("test").into_iter().flatten() {
+        let msg = match (e.key.as_str(), &e.value) {
+            ("cases", toml::Value::Int(k)) if *k > 0 => {
+                n = *k as usize;
+                continue;
+            }
+            ("cases", _) => "[test] cases: oczekiwano: liczba całkowita od 1".into(),
+            (k, _) => format!("[test] {}: nieznany klucz (cases)", k),
+        };
+        diags.push(Diag::new("sowa.toml", e.line, msg));
+    }
+    n
 }
 
 // Katalogi, z których czyta load, z rozszerzeniami plików, razem z katalogami bibliotek. Przy błędzie
@@ -128,6 +150,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let impl_dir = get("impl", "impl");
     let docs_dir = get("docs", "docs");
     let tests_dir = get("tests", "tests");
+    let cases = cases(&doc, &mut diags);
 
     let mut files = vec![];
     let mut tests = vec![];
@@ -216,6 +239,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         libs: vec![],
         lib_files: vec![],
         dirs: vec![],
+        cases,
     };
     let diags = crate::dirs::attach(&mut p);
     if !diags.is_empty() {

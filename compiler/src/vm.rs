@@ -3120,7 +3120,7 @@ pub fn run_tests(project: &Project, env: &Env, res: &[String], mutant: Option<&M
             let names: Vec<&'static str> = env.fns["main"].decl().params.iter().map(|p| vm.intern(&p.name)).collect();
             &*Box::leak(Box::new(move |r: &Res| main.invoke(names.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?))) as rt::Main
         });
-        rt::run_tests(tests, spec, main);
+        rt::run_tests(tests, spec, main, project.cases);
     })
 }
 
@@ -3136,7 +3136,7 @@ pub fn refute(env: &Env, claims: &[Case], found: &Mutex<Vec<Option<String>>>) {
         let mut open: Vec<_> = open
             .filter_map(|(i, c)| {
                 let t = vm.tests(std::slice::from_ref(c), &[]).remove(0);
-                Some((i, t.gens?, t.run, rt::Rng(rt::hash(t.src)), usize::MAX, 0))
+                Some((i, t.gens?, t.run, rt::Rng::new(rt::hash(t.src)), usize::MAX, 0))
             })
             .collect();
         for _ in 0..100 {

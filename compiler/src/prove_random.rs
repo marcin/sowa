@@ -1009,7 +1009,7 @@ struct Sum {
 }
 
 fn one(seed: u32) -> Sum {
-    let (spec, code) = Gen { g: Rng(seed), fns: vec![], next: 0, safe: false }.program();
+    let (spec, code) = Gen { g: Rng::new(seed), fns: vec![], next: 0, safe: false }.program();
     let src = format!("{}---\n{}", spec, code);
     let dir = std::env::temp_dir().join(format!("sowa-dowody-{}-{}", std::process::id(), seed));
     std::fs::create_dir_all(dir.join("impl")).unwrap();
