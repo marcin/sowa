@@ -18,11 +18,12 @@ type Camera
   angle: Float
 
 type Sprite
-  desc Rzecz stojąca na mapie, zawsze zwrócona do gracza. picture to numer w art.sprites.
+  desc Rzecz stojąca na mapie, zawsze zwrócona do gracza. sector to numer sektora, w którym stoi, a picture to numer w art.sprites.
 
   x: Float
   y: Float
   floor: Float
+  sector: Int
   picture: Int
 
 type Lens
@@ -33,8 +34,8 @@ type Lens
   rows: List<Float>
   wall_shades: List<Int>
   flat_shades: List<Int>
-  zeros: List<Int>
-  full: List<Int>
+  zeros: Bytes
+  full: Bytes
   distant: List<Float>
 
 fn new_lens() -> Lens

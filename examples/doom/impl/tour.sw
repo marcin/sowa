@@ -10,7 +10,9 @@ fn read_tour(text: String, level: Level, art: Art) -> Tour
     if at(words, 0) == "sprite"
       picture = number_of(art.sprite_numbers, at(words, 4))
       if picture >= 0
-        sprites = sprites + [Sprite(x: to_float(whole(at(words, 1))), y: to_float(whole(at(words, 2))), floor: to_float(whole(at(words, 3))), picture: picture)]
+        x = to_float(whole(at(words, 1)))
+        y = to_float(whole(at(words, 2)))
+        sprites = sprites + [Sprite(x: x, y: y, sector: sector_at(level, x, y), floor: to_float(whole(at(words, 3))), picture: picture)]
     if at(words, 0) == "frame"
       cameras = cameras + [Camera(x: to_float(whole(at(words, 1))), y: to_float(whole(at(words, 2))), eye: to_float(whole(at(words, 3))), angle: to_float(whole(at(words, 4))) / 1000.0)]
   return Tour(level: (level with sectors: sectors), sprites: sprites, cameras: cameras)

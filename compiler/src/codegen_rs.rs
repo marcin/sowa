@@ -27,6 +27,7 @@ use std::fmt::Write;
 use std::hash::{Hash, Hasher};
 
 mod par;
+mod steps;
 mod unions;
 mod views;
 use unions::outer_cond;
@@ -220,7 +221,20 @@ fn late_check(a: String, b: String) -> (String, String) {
 // at(xs, a + b): jedno sprawdzenie, bo suma, która jest numerem elementu, mieści się też w Int.
 fn at_sum(f: &str, xs: &str, i: &str) -> Option<String> {
     let sum = i.strip_prefix("iadd(")?.strip_suffix(")?")?;
-    Some(format!("{}({}, {})?", f, by_ref(xs), sum))
+    Some(match two_sums(sum) {
+        Some((ab, c)) => format!("{}3({}, {}, || Ok({}))?", f, by_ref(xs), ab, c),
+        None => format!("{}({}, {})?", f, by_ref(xs), sum),
+    })
+}
+// `iadd(a, b)?, c` jako `a, b` i c. Blok albo napis w środku mógłby zmylić liczenie nawiasów.
+fn two_sums(sum: &str) -> Option<(&str, &str)> {
+    let rest = sum.strip_prefix("iadd(").filter(|_| !sum.contains(['{', '"', '\'']))?;
+    let mut open = 0;
+    let end = rest.find(|c| {
+        open += i32::from(c == '(') - i32::from(c == ')');
+        open < 0
+    })?;
+    Some((&rest[..end], rest[end..].strip_prefix(")?, ")?))
 }
 
 // Czy e to `x.f + [y]`.
@@ -1842,22 +1856,22 @@ impl<'a> Gen<'a> {
                     }
                     cx.views.insert(n.clone(), *sets);
                 }
-                if sets {
-                    writeln!(out, "{}loop {{", pad).unwrap();
-                } else {
-                    writeln!(out, "{}while {} {{", pad, c).unwrap();
+                let turn = if self.par { format!("{}\n", par::TURN) } else { String::new() };
+                // Gdy pętla zmienia listę, warunek sprawdza się przed nią i na końcu obrotu: liczy się tyle samo
+                // razy co w `while`, a zmienne z ciała są już poza zakresem.
+                let whole = |body: &str| match sets {
+                    true => format!("{pad}loop {{\n{turn}{{\n{body}{pad}}} if !({c}) {{ break; }}\n{pad}}}\n"),
+                    false => format!("{pad}while {c} {{\n{turn}{body}{pad}}}\n"),
+                };
+                let mut code = String::new();
+                self.block(body, cx, &mut code, ind + 1);
+                let steps = if split { None } else { self.steps(cond, body, &code, cx) };
+                match steps {
+                    None => out.push_str(&whole(&code)),
+                    Some(s) if s.guard.is_empty() => out.push_str(&whole(&s.body)),
+                    Some(_) if views.is_empty() => out.push_str(&whole(&code)),
+                    Some(s) => write!(out, "{pad}if {} {{\n{}{pad}}} else {{\n{}{pad}}}\n", s.guard, whole(&s.body), whole(&code)).unwrap(),
                 }
-                if self.par {
-                    writeln!(out, "{}", par::TURN).unwrap();
-                }
-                let from = out.len();
-                self.block(body, cx, out, ind + 1);
-                if sets {
-                    // Warunek liczy się tyle samo razy co w `while`, a zmienne z ciała są już poza zakresem.
-                    out.insert_str(from, "{\n");
-                    writeln!(out, "{}}} if !({}) {{ break; }}", pad, c).unwrap();
-                }
-                writeln!(out, "{}}}", pad).unwrap();
                 if !views.is_empty() {
                     writeln!(out, "{}}}", pad).unwrap();
                 }

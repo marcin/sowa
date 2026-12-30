@@ -5576,7 +5576,7 @@ fn hex(b: &[u8]) -> String {
     }
     o
 }
-#[inline]
+#[inline(always)]
 pub fn byte_at(b: &[u8], i: i64) -> Result<i64, Ctl> {
     match b.get(index(i)) {
         Some(x) => Ok(*x as i64),
@@ -10222,12 +10222,12 @@ fn int_ok(n: Option<i64>) -> Result<i64, Ctl> {
         n => Err(int_err(n)),
     }
 }
-#[inline]
+#[inline(always)]
 pub fn iadd(a: i64, b: i64) -> Result<i64, Ctl> {
     // Int ma najwyżej 2⁵³, więc suma i różnica zawsze mieszczą się w i64.
     int_ok(Some(a.wrapping_add(b)))
 }
-#[inline]
+#[inline(always)]
 pub fn isub(a: i64, b: i64) -> Result<i64, Ctl> {
     int_ok(Some(a.wrapping_sub(b)))
 }
@@ -10438,19 +10438,70 @@ pub fn at_<T: Clone>(xs: &[T], i: i64) -> Result<T, Ctl> {
     }
 }
 // Suma dwóch Int zawsze mieści się w i64. Poza listą błędem jest najpierw za duża suma, a potem numer.
-#[inline]
+#[inline(always)]
 pub fn at_add<T: Copy>(xs: &[T], a: i64, b: i64) -> Result<T, Ctl> {
     match xs.get(index(a.wrapping_add(b))) {
         Some(x) => Ok(*x),
         None => Err(iadd(a, b).map_or_else(|e| e, |i| at_err(i, xs.len()))),
     }
 }
-#[inline]
+#[inline(always)]
 pub fn byte_add(xs: &[u8], a: i64, b: i64) -> Result<i64, Ctl> {
     match xs.get(index(a.wrapping_add(b))) {
         Some(x) => Ok(*x as i64),
         None => Err(iadd(a, b).map_or_else(|e| e, |i| byte_err(i, xs.len()))),
     }
+}
+// Czy w pętli `while from < end`, która co obrót dodaje do from dodatnie `by`, żadna z sum nie wyjdzie poza Int.
+// Suma to: początek, krok i czy ma nigdy nie być ujemna.
+#[inline(always)]
+pub fn steps_ok(from: i64, end: i64, by: i64, sums: &[(i64, i64, bool)]) -> bool {
+    let turns = (end - from).max(0) / by + 1;
+    sums.iter().all(|(x, step, up)| {
+        let far = turns.checked_mul(step.abs()).is_some_and(|n| n <= MAX_SAFE - x.abs());
+        far && (!up || *x >= 0 && *step >= 0)
+    })
+}
+// Dodawanie, które sprawdził steps_ok albo warunek pętli.
+#[inline(always)]
+pub fn step_on(a: i64, b: i64) -> i64 {
+    a.wrapping_add(b)
+}
+#[inline(always)]
+pub fn not_neg(a: i64) {
+    // Sprawdził to steps_ok; kompilator Rusta może dzięki temu pominąć sprawdzenia w bit_and i shift_right.
+    debug_assert!(a >= 0);
+    if a < 0 {
+        unsafe { std::hint::unreachable_unchecked() }
+    }
+}
+// at(xs, a + b + c). Gdy c nie jest ujemne, a cała suma jest numerem elementu, to a + b mieści się w Int.
+// Błąd a + b jest wcześniejszy niż błąd z liczenia c.
+#[inline(always)]
+pub fn at_add3<T: Copy>(xs: &[T], a: i64, b: i64, c: impl FnOnce() -> Result<i64, Ctl>) -> Result<T, Ctl> {
+    let c = c();
+    if let Ok(c @ 0..) = c {
+        if let Some(x) = xs.get(index(a.wrapping_add(b).wrapping_add(c))) {
+            return Ok(*x);
+        }
+    }
+    late_at(a, b, c, |ab, c| at_add(xs, ab, c))
+}
+#[inline(always)]
+pub fn byte_add3(xs: &[u8], a: i64, b: i64, c: impl FnOnce() -> Result<i64, Ctl>) -> Result<i64, Ctl> {
+    let c = c();
+    if let Ok(c @ 0..) = c {
+        if let Some(x) = xs.get(index(a.wrapping_add(b).wrapping_add(c))) {
+            return Ok(*x as i64);
+        }
+    }
+    late_at(a, b, c, |ab, c| byte_add(xs, ab, c))
+}
+#[cold]
+#[inline(never)]
+fn late_at<T>(a: i64, b: i64, c: Result<i64, Ctl>, at: impl FnOnce(i64, i64) -> Result<T, Ctl>) -> Result<T, Ctl> {
+    let ab = iadd(a, b)?;
+    at(ab, c?)
 }
 #[cold]
 #[inline(never)]
@@ -10484,7 +10535,7 @@ pub fn view_mut<T: Clone>(a: &mut Rc<Vec<T>>) -> &mut [T] {
     a
 }
 // To samo na wycinku listy, którą pętla ma już dla siebie.
-#[inline]
+#[inline(always)]
 pub fn lset_in<T>(a: &mut [T], i: i64, x: T) -> Result<(), Ctl> {
     match a.get_mut(index(i)) {
         Some(p) => *p = x,
@@ -10492,7 +10543,7 @@ pub fn lset_in<T>(a: &mut [T], i: i64, x: T) -> Result<(), Ctl> {
     }
     Ok(())
 }
-#[inline]
+#[inline(always)]
 pub fn bset_in(a: &mut [u8], i: i64, x: i64) -> Result<(), Ctl> {
     if i as u64 >= a.len() as u64 {
         return Err(set_err("bajtami", i, a.len()));
@@ -10505,7 +10556,7 @@ pub fn bset_in(a: &mut [u8], i: i64, x: i64) -> Result<(), Ctl> {
 pub fn sset(a: Strs, i: i64, x: Str) -> Result<Strs, Ctl> {
     Ok(Strs::L(lset(a.list(), i, x)?))
 }
-#[inline]
+#[inline(always)]
 pub fn bset(mut a: Rc<Vec<u8>>, i: i64, x: i64) -> Result<Rc<Vec<u8>>, Ctl> {
     if i as u64 >= a.len() as u64 {
         return Err(set_err("bajtami", i, a.len()));
