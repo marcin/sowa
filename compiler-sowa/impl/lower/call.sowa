@@ -954,8 +954,12 @@ fn bits_call_op(name: String) -> Int
     "shift_left" => return 3
     _ => return 4
 
-// Największy możliwy wynik.
+// Największy możliwy wynik. Przesunięcie (op 3 i 4) jest tu zawsze stałą.
 fn bits_call_top(op: Int, a: Val, b: Val, top: Int) -> Int
+  example bits_call_top(0, within(int_val(1), 0, 255), within(int_val(2), 0, 15), 4294967295) == 15
+  example bits_call_top(1, within(int_val(1), 0, 5), within(int_val(2), 0, 8), 4294967295) == 15
+  example bits_call_top(3, within(int_val(1), 0, 3), within(int_val(2), 4, 4), 4294967295) == 48
+
   if a.lo < 0
     return facts.max_safe()
   if op == 4
