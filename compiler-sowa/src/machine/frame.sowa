@@ -1,0 +1,42 @@
+desc
+  Ramka funkcji. Od dołu leżą w niej miejsca z kodu pośredniego, wartości bez rejestru, zachowane rejestry,
+  a na szczycie x29 i x30.
+
+type Frame
+  desc
+    Stałe dane tłumaczonej funkcji. slots to początki miejsc w ramce, values to początek wartości bez rejestru,
+    a far oznacza funkcję tak długą, że skok z warunkiem nie sięga jej końca.
+
+  func: Func
+  homes: Homes
+  slots: List<Int>
+  values: Int
+  size: Int
+  helpers: Helpers
+  far: Bool
+
+type Loaded
+  desc Wartość jest w rejestrze p po wykonaniu words.
+
+  p: Int
+  words: List<Int>
+
+fn frame_of(f: Func, helpers: Helpers) -> Frame
+fn enter(frame: Frame) -> List<Int>
+  desc Zakłada ramkę i zachowuje rejestry.
+
+fn leave(frame: Frame) -> List<Int>
+fn is_float(frame: Frame, reg: Int) -> Bool
+
+fn fetch(frame: Frame, reg: Int, tmp: Int) -> Loaded
+  desc Wartość z ramki trafia do tmp, a z rejestru zostaje na miejscu.
+
+fn fetch_float(frame: Frame, reg: Int, tmp: Int) -> Loaded
+fn fetch_operand(frame: Frame, value: Operand, tmp: Int) -> Loaded
+fn result_reg(frame: Frame, reg: Int, tmp: Int) -> Int
+  desc Gdzie policzyć wynik; potem trzeba zawołać {keep}.
+
+fn keep(frame: Frame, reg: Int, p: Int) -> List<Int>
+  desc Zapisuje wynik z p do ramki, jeśli tam ma dom.
+
+fn spot(frame: Frame, memory: Memory, tmp: Int) -> Spot

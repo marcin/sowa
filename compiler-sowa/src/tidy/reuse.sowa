@@ -1,0 +1,9 @@
+desc
+  Drugi odczyt tego samego pola, to samo działanie i to samo sprawdzenie: bierzemy wynik pierwszego.
+  Fakty znane na końcu bloku przechodzą do następnego, gdy tamten ma tylko jedno wejście, więc całość to
+  jedno przejście po funkcji.
+
+fn reuse(w: Work) -> Work
+
+fn unused(w: Work, uses: Uses) -> Work
+  desc Usuwa działania, których wyniku nikt nie czyta.

@@ -1,0 +1,18 @@
+desc Przydział rejestrów procesora i miejsc w ramce.
+
+type Home = NoHome | RegHome(p: Int) | FrameHome(slot: Int)
+  desc Dom wartości: rejestr procesora o numerze p albo miejsce w ramce. Miejsca mają po 8 bajtów.
+
+type Homes
+  desc
+    homes to dom każdego rejestru kodu pośredniego. saved i saved_floats to używane rejestry procesora, które
+    funkcja musi zachować. floats: czy wartości Float bywają w rejestrach, które niszczy wołanie.
+
+  homes: List<Home>
+  slots: Int
+  saved: List<Int>
+  saved_floats: List<Int>
+  calls: Bool
+  floats: Bool
+
+fn allocate(f: Func) -> Homes

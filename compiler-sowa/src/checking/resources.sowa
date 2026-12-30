@@ -1,0 +1,21 @@
+desc sowa.toml i main: zasoby, atrapy i ustawienia serwera.
+
+fn check_resources(s: State, project: load.Project) -> State
+
+fn is_listen(address: String) -> Bool
+  desc Adres i port, na których słucha serwer.
+  example is_listen("127.0.0.1:8080")
+  example not is_listen("127.0.0.1:80800")
+
+fn is_origin(address: String) -> Bool
+  desc Adres strony w postaci, w jakiej przeglądarka podaje go w nagłówku Origin.
+  example is_origin("https://app.example")
+  example not is_origin("https://app.example/")
+
+fn glob_match(pattern: String, path: String) -> Bool
+  desc
+    Wzorce z CODEOWNERS i .gitattributes: `*` w obrębie segmentu, `**` przez katalogi, a wzorzec bez `/`
+    pasuje do nazwy pliku w dowolnym katalogu.
+  example glob_match("/impl/**", "impl/a/b.sowa")
+  example glob_match("*.sowa", "impl/a/b.sowa")
+  example not glob_match("impl/*", "impl/a/b.sowa")

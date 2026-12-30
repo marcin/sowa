@@ -18,5 +18,3 @@ fn mix(s: State, e: Expr, what: String, items: List<Expr>) -> State
   desc
     Elementy listy albo strony `+`, w których Int stoi obok Float albo Money. W przebiegu money_literals
     literały nie mają jeszcze typu.
-
-fn value_exprs(args: List<Arg>) -> List<Expr>

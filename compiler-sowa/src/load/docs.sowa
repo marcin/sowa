@@ -15,6 +15,10 @@ fn lines_of(text: String) -> List<String>
   desc Linie bez znaku końca; po ostatnim nie ma pustej linii.
   example lines_of("a\n\nb\n") == ["a", "", "b"]
 
+fn trim_line(line: String) -> String
+  desc Jak trim, ale zostawia znak BOM na początku pliku. Kompilator w Ruście też go nie pomija.
+  example trim_line(" a ") == "a"
+
 fn slug(title: String) -> String
   desc Kotwica nagłówka jak na GitHubie.
   example slug(" Zasady: jak pisać? ") == "zasady-jak-pisać"

@@ -90,3 +90,27 @@ fn why_regs(why: Why) -> List<Int>
     WhyRem w => return [w.reg]
     WhyAt w => return [w.index, w.length]
     _ => return []
+
+fn clean_of(ins: Ins) -> MaybeClean
+  match ins
+    CallFn i => return i.clean
+    CheckInt i => return CleanAt(id: i.clean)
+    MulCheck i => return CleanAt(id: i.clean)
+    CheckFloat i => return CleanAt(id: i.clean)
+    Trap i => return CleanAt(id: i.clean)
+    Fail i => return CleanAt(id: i.clean)
+    _ => return NoClean
+
+fn cleaned_regs(f: Func, ins: Ins) -> List<Int>
+  var out = []
+  match clean_of(ins)
+    NoClean => return out
+    CleanAt c =>
+      var id = c.id
+      while id >= 0
+        x = at(f.cleans, id)
+        match x.what
+          HeldReg h => out = out + [h.reg]
+          HeldMemory h => out = out + memory_reg(h.at)
+        id = x.next
+      return out
