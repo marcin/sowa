@@ -20,12 +20,13 @@ fn read_func(lines: List<String>) -> Numbered | BadIr
     return BadIr(line: at(lines, 0))
   id = try number(head, 1)
   count = try number(head, slots_end + 1)
-  var blocks = empty_map()
+  // Bloki w kolejności tekstu i miejsce każdego numeru na tej liście.
+  var blocks = []
+  var place = empty_map()
   var order = []
   var cleans = []
   var early = []
-  // Bieżący blok.
-  var label = -1
+  // Głębokość i instrukcje bieżącego bloku.
   var depth = 0
   var ins = []
   for line in lines
@@ -40,17 +41,19 @@ fn read_func(lines: List<String>) -> Numbered | BadIr
         if starts_with(line, " ")
           ins = ins + [try instruction(w)]
         else
-          if label >= 0
-            blocks = put(blocks, label, Block(ins: ins, depth: depth))
+          if len(order) > 0
+            blocks = blocks + [Block(ins: ins, depth: depth)]
           ins = []
           label = try number(w, 0)
           depth = try number(w, 1)
+          place = put(place, label, len(order))
           order = order + [label]
-  if label >= 0
-    blocks = put(blocks, label, Block(ins: ins, depth: depth))
+  blocks = blocks + [Block(ins: ins, depth: depth)]
   var all = []
   while len(all) < count
-    all = all + [get(blocks, len(all)) as Block or Block(ins: [], depth: 0)]
+    match get(place, len(all))
+      Int k => all = all + [at(blocks, k)]
+      NoKey => all = all + [Block(ins: [], depth: 0)]
   params = try number_list(head, 3, params_end)
   slots = try number_list(head, params_end + 1, slots_end)
   regs = classes(word(head, slots_end + 3))
