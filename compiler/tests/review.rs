@@ -154,6 +154,11 @@ fn serwer_i_pliki_strony() {
     assert!(text.contains(want) && text.contains("Strona: 2 pliki: impl/public/index.html, impl/public/js/a.js.\n"), "{}", text);
     commit();
     assert!(!review().contains("Strona:"), "{}", review());
+    // Domyślny adres też widać.
+    std::fs::write(dir.join("sowa.toml"), toml(", static = \"impl/public\"").replace("listen = \"127.0.0.1:0\", ", "")).unwrap();
+    let text = review();
+    assert!(text.contains("Server: nasłuch 127.0.0.1:7777, pliki strony z impl/public"), "{}", text);
+    git(&dir, &["checkout", "-q", "sowa.toml"]);
     std::fs::write(dir.join("impl/public/js/a.js"), "2\n").unwrap();
     std::fs::write(dir.join("impl/public/.notatki"), "to nie jest plik strony").unwrap();
     let text = review();

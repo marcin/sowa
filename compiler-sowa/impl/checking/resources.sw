@@ -155,7 +155,7 @@ fn server_problem(project: load.Project, f: load.TomlField) -> String
     "listen" =>
       if is_listen(value)
         return ""
-      return "musi być adresem z portem, np. \"127.0.0.1:8080\""
+      return "musi być adresem z portem, np. \"127.0.0.1:7777\""
     "cors" =>
       if value == "*" || is_origin(value)
         return ""

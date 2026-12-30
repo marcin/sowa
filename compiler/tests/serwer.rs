@@ -407,6 +407,20 @@ fn listens(port: u16) -> bool {
     TcpStream::connect(("127.0.0.1", port)).is_ok()
 }
 
+// Bez listen serwer słucha na 127.0.0.1:7777. Port jest w teście zajęty, więc adres widać w błędzie.
+#[test]
+fn domyslny_adres() {
+    let _busy = std::net::TcpListener::bind("127.0.0.1:7777");
+    let dir = project_for("domyslny");
+    std::fs::write(dir.join("sowa.toml"), TOML.replace("listen = \"127.0.0.1:0\", ", "")).unwrap();
+    for args in RUNS {
+        let r = sowa(&dir, args, b"");
+        assert_eq!(r.code, Some(1), "{:?}: {}{}", args, r.text(), r.stderr);
+        assert!(r.stderr.contains("Server: nie da się słuchać na 127.0.0.1:7777: "), "{:?}: {}", args, r.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Zabite `sowa` nie zostawia programu, który dalej trzyma port.
 #[test]
 fn zabite_polecenie() {
@@ -474,8 +488,8 @@ fn checked(name: &str, args: &[&str], web: &str, req: &str, resp: &str) -> Vec<S
 fn bledy_kompilacji() {
     const OK: &str = "listen = \"127.0.0.1:0\"";
     let toml = [
-        ("listen = \"3000\"", "listen musi być adresem z portem, np. \"127.0.0.1:8080\""),
-        ("listen = \"127.0.0.1:70000\"", "listen musi być adresem z portem, np. \"127.0.0.1:8080\""),
+        ("listen = \"3000\"", "listen musi być adresem z portem, np. \"127.0.0.1:7777\""),
+        ("listen = \"127.0.0.1:70000\"", "listen musi być adresem z portem, np. \"127.0.0.1:7777\""),
         ("cors = \"https://app.example/\"", "cors musi być adresem strony bez ścieżki, np. \"https://app.example\", albo \"*\", czyli każdą stroną"),
         ("cors = \"app.example\"", "cors musi być adresem strony"),
         ("cors = \"https://a.example, https://b.example\"", "cors musi być adresem strony"),
