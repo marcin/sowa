@@ -91,23 +91,26 @@ fn dump(stage: String, root: String, files: Files) -> String
         return types_text(p, names.build(p.files + p.lib_files))
       if stage == "check"
         return dump_check(p)
+      if stage == "uses"
+        return dump_uses(p, names.build(p.files + p.lib_files))
+      if stage == "errors"
+        done = checking.problems(p, names.build(p.files + p.lib_files), false)
+        return lines("uwaga", done.warnings) + lines("błąd", done.errors)
       if stage == "moves"
         return moves.dump(names.build(p.files + p.lib_files))
       if stage == "load"
         return loaded(p)
       return join((p.files + p.tests + p.lib_files).map(f => syntax.show_tree(f)), "")
 
-// Bez błędów, które w bibliotekach zgłasza sam generator kodu.
 fn dump_check(p: load.Project) -> String
   env = names.build(p.files + p.lib_files)
   done = checking.check(p, env)
-  libs = join(p.libs.map(l => lib_lines(l)), "")
+  libs = join(p.libs.map(l => lines("biblioteka", checking.library_errors(l))), "")
   return libs + lines("nazwy", env.diags) + lines("uwaga", done.warnings) + lines("błąd", done.errors)
 
-fn lib_lines(l: load.Library) -> String
-  env = names.build(l.proj.files + l.proj.lib_files)
-  found = env.diags + checking.check(l.proj, env).errors
-  return lines("biblioteka", found.map(d => d with file: l.path + "/" + d.file))
+fn dump_uses(p: load.Project, env: names.Env) -> String
+  given = checking.resource_names(p, "resources.test")
+  return lines("błąd", checking.uses(env) + checking.test_uses(p, env, given))
 
 fn lines(kind: String, found: List<Diag>) -> String
   return join(found.map(d => kind + ": " + names.diag_text(d) + "\n"), "")
