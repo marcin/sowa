@@ -109,7 +109,7 @@ fn drop_what(s: Low, what: Held, rep: Int) -> Low
 fn drop_tok(s: Low, tok: Int) -> Low
   desc Zwalnia trzymaną wartość i o niej zapomina.
 
-fn drop_down_to(s: Low, n: Int, skip: List<Int>) -> Low
+fn drop_down_to(s: Low, n: Int, skip: Toks) -> Low
   desc Zwalnia wszystko powyżej n, bez numerów ze skip. Lista się nie zmienia: kod za tym miejscem to inna droga.
 
 fn forget_to(s: Low, n: Int) -> Low

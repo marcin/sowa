@@ -51,11 +51,18 @@ fn close_scope(s: Low) -> Low
 fn forget_scope(s: Low) -> Low
   desc Kończy zakres zmiennych z borrow_var, bez zwalniania.
 
-fn empties(s: Low) -> List<Bool>
+fn set_full(u: Scopes, tok: Int) -> Scopes
+  desc Zmienna, która trzyma wartość o tym numerze, znów ma wartość.
+
+fn empties(s: Low) -> Toks
   desc Które zmienne są w tym miejscu puste.
 
-fn set_empties(s: Low, e: List<Bool>) -> Low
+fn set_empties(s: Low, e: Toks) -> Low
   desc Przywraca zapamiętane `empties`.
+
+fn both_empty(a: Toks, b: Toks) -> Toks
+  desc Zmienne puste na końcu obu dróg.
+  example both_empty(put(put(empty_map(), 1, true), 2, true), put(empty_map(), 2, true)) == put(empty_map(), 2, true)
 
 fn ways_of(s: Low, end: Int) -> Ways
   desc
@@ -81,9 +88,6 @@ fn aside_of(s: Low) -> Aside
 
 fn aside_end(s: Low, a: Aside) -> Low
   desc Przywraca stan sprzed drogi.
-
-fn empty_toks(s: Low) -> List<Int>
-  desc Numery wartości ze zmiennych, z których je zabrano: nie ma czego zwalniać.
 
 fn before_loop(s: Low, body: List<Stmt>) -> Low
   desc Zmienne przypisywane w pętli mogą mieć wartość na początku następnego obrotu.

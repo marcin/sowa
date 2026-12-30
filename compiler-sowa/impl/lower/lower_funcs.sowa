@@ -566,7 +566,7 @@ fn function_body(c: Ctx, s: Low, x: Sig, out: At, low: List<Int>, seen: List<Var
         if not known
           g = check_at(c, (g with scopes: scopes_of(seen)), t.shape, x.ret, out, t.wh)
   g = start(jmp(g, end), end)
-  return forget_to(ret(drop_down_to((g with scopes: no_scopes()), 0, []), at_reg(out)), 0)
+  return forget_to(ret(drop_down_to((g with scopes: no_scopes()), 0, empty_map()), at_reg(out)), 0)
 
 // lower.rs:2069
 fn check_at(c: Ctx, s: Low, t: PlacedType, k: Kind, a: At, wh: Int) -> Low
