@@ -89,6 +89,9 @@ fn is_single(expr: Expr) -> Bool
     NotOp n => return strength(n.value) < 3 || is_single(n.value)
     _ => return true
 
+fn or_text(expr: Expr) -> String
+  return parens_if(expr, not is_single(expr))
+
 // Czy koniec zapisu to `with`, które wzięłoby następną nazwę za swoje pole.
 fn is_open(expr: Expr) -> Bool
   match expr.kind
@@ -178,7 +181,7 @@ fn alt_text(alt: MaybeAlt) -> String
       match r.value
         Expr x => return " or return " + expr_text(x)
         NoExpr => return " or return"
-    ValueAlt v => return " or " + parens_if(v.value, not is_single(v.value))
+    ValueAlt v => return " or " + or_text(v.value)
     BlockAlt => return " or ..."
 
 fn to_alpha(test: Expr, param: String) -> Expr

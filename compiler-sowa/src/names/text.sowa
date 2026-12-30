@@ -5,6 +5,9 @@ fn type_text(shape: TypeExpr) -> String
 fn expr_text(expr: Expr) -> String
   desc Wyrażenie tak, jak zapisałby je program: z nawiasami tylko tam, gdzie trzeba.
 
+fn or_text(expr: Expr) -> String
+  desc Wartość po `or`, w nawiasie, gdy parser by go wymagał.
+
 fn signature(decl: FnDecl) -> String
 
 fn diag_text(diag: Diag) -> String
