@@ -312,9 +312,9 @@ fn attach_dirs(project: Project) -> Project | LoadError
     return project with docs: docs
   root_files = project.files.filter(f => names.dir_of(f) == "")
   root = names_of(root_files, SpecFile, "")
-  var known = empty_map()
+  var known = nothing_known()
   for d in dirs
-    known = put(known, d, dir_names(project, d, root, root_files))
+    known = add_names(known, d, dir_names(project, d, root, root_files))
   repeated = repeated_names(project, root, known)
   if len(repeated) > 0
     return NotLoaded(diags: repeated)
@@ -371,12 +371,12 @@ fn dir_names(project: Project, dir: String, root: Names, root_files: List<Source
 fn try_variant(all: Names, name: String) -> OwnVariant
   return get(all.variants, name) as OwnVariant or OwnVariant(public: true, owner: "")
 
-fn repeated_names(project: Project, root: Names, known: Map<String, Names>) -> List<Diag>
+fn repeated_names(project: Project, root: Names, known: Known) -> List<Diag>
   var out = []
   for f in project.files
     d = names.dir_of(f)
     if d != ""
-      own = get(known, d) as Names or no_names()
+      own = find_names(known, d) as Names or no_names()
       end = " jest już wprost w " + project.src_dir + "/, więc w katalogu " + d + " musi nazywać się inaczej"
       for p in item_places(f)
         if is_public(root, p.name)
@@ -410,7 +410,7 @@ fn term_places(file: SourceFile) -> List<DocMark>
       FnDecl => out = out
   return out
 
-fn all_misused(known: Map<String, Names>, project: Project) -> List<Diag>
+fn all_misused(known: Known, project: Project) -> List<Diag>
   var out = []
   for f in project.files + project.tests
     out = out + foreign_variants(known, f) + misused(known, f.path, file_nodes(f))
@@ -421,7 +421,7 @@ fn all_misused(known: Map<String, Names>, project: Project) -> List<Diag>
         DocError => out = out
   return sort_by(sort_by(out, d => d.line), d => d.file)
 
-fn qualify_all(known: Map<String, Names>, project: Project) -> Project
+fn qualify_all(known: Known, project: Project) -> Project
   pass = Qualify(known: known)
   var docs = change_docs(pass, project.docs)
   return project with files: project.files.map(f => qualify(pass, known, f)), tests: project.tests.map(f => qualify(pass, known, f)), docs: docs
@@ -434,10 +434,10 @@ fn change_doc(pass: Pass, steps: DocSteps) -> DocSteps
     DocBody b => return DocBody(steps: change_steps(pass, b.steps))
     DocError => return steps
 
-fn qualify(pass: Pass, known: Map<String, Names>, file: SourceFile) -> SourceFile
+fn qualify(pass: Pass, known: Known, file: SourceFile) -> SourceFile
   changed = change_file(pass, file)
   // W tests/ może być katalog, którego nie ma w src/, np. z samymi blokami `test`.
-  match get(known, names.dir_of(file))
+  match find_names(known, names.dir_of(file))
     Names own =>
       if own.dir is NoName
         return changed
@@ -450,7 +450,7 @@ fn qualify(pass: Pass, known: Map<String, Names>, file: SourceFile) -> SourceFil
 type Libraries
   libs: List<Library>
   lib_files: List<SourceFile>
-  known: Map<String, Names>
+  known: Known
   builtin: Map<String, String>
   roots: Map<String, String>
   diags: List<Diag>
@@ -458,12 +458,12 @@ type Libraries
 
 fn attach_libraries(read: Read, files: Files) -> Read | LoadError
   project = read.project
-  var all = Libraries(libs: [], lib_files: [], known: empty_map(), builtin: empty_map(), roots: empty_map(), diags: [], next_id: read.next_id)
+  var all = Libraries(libs: [], lib_files: [], known: nothing_known(), builtin: empty_map(), roots: empty_map(), diags: [], next_id: read.next_id)
   for e in section(project.toml, "libraries")
     all = add_library(all, project, e, files)
   if len(all.diags) > 0
     return NotLoaded(diags: all.diags)
-  if len(keys(all.known)) == 0
+  if len(all.known.list) == 0
     return read
   with_libs = project with libs: all.libs, lib_files: all.lib_files
   // Funkcja aplikacji o nazwie wbudowanej zasłania wbudowaną w całym programie, także w bibliotece.
@@ -486,11 +486,11 @@ fn by_place(diags: List<Diag>) -> List<Diag>
   return sort_by(sort_by(diags, d => d.line), d => d.file)
 
 fn add_library(all: Libraries, project: Project, entry: TomlEntry, files: Files) -> Libraries
-  if has_key(all.known, entry.key)
+  if has_key(all.known.places, entry.key)
     message = "[libraries] " + entry.key + " powtarza się; jeśli to inna biblioteka, napisz " + free_entry(project, entry)
     return all with diags: all.diags + [toml_diag(entry.line, message)]
   match read_library(project, entry, all.next_id, files)
-    NotLoaded e => return all with diags: all.diags + e.diags, known: put(all.known, entry.key, no_names())
+    NotLoaded e => return all with diags: all.diags + e.diags, known: add_names(all.known, entry.key, no_names())
     LibraryRead r =>
       lib = r.library
       own = library_names(lib.proj)
@@ -518,7 +518,7 @@ fn add_copies(all: Libraries, key: String, read: LibraryRead, own: Names, place:
             _ => _ = n
         _ => _ = n
     copies = copies + [change_file(Rename(place: key, own: own), copy)]
-  return all with libs: all.libs + [lib], lib_files: copies, known: put(all.known, key, own), builtin: builtin, roots: put(all.roots, place, key), next_id: read.next_id
+  return all with libs: all.libs + [lib], lib_files: copies, known: add_names(all.known, key, own), builtin: builtin, roots: put(all.roots, place, key), next_id: read.next_id
 
 fn library_names(project: Project) -> Names
   return names_of(project.files, ModuleFile(module: project.name), project.name)
@@ -687,14 +687,14 @@ fn with_literals(read: Read) -> Project
   bodies = doc_bodies(project.docs)
   if not read.reals && not has_decimal(all, bodies)
     return project
-  pass = money_literals(names.build(project.files + project.lib_files), all, bodies)
+  // Bez plików w src/ i impl/ wzorzec nie sprawdza bloków z docs/.
+  var checked = bodies
+  if len(project.files) == 0
+    checked = []
+  found = checking.money_literals(names.build(project.files + project.lib_files), all, checked)
+  pass = Literals(money: found.money, int_float: found.int_float, int_money: found.int_money)
   docs = change_docs(pass, project.docs)
   return project with files: project.files.map(f => change_file(pass, f)), tests: project.tests.map(f => change_file(pass, f)), docs: docs
-
-// Do scalenia katalogu checking.
-fn money_literals(env: names.Env, files: List<SourceFile>, docs: List<List<Stmt>>) -> Pass
-  _ = [len(env.diags), len(files), len(docs)]
-  return Literals(money: empty_map(), int_float: empty_map(), int_money: empty_map())
 
 fn doc_bodies(docs: List<DocFile>) -> List<List<Stmt>>
   var out = []

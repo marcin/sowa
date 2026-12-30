@@ -285,7 +285,7 @@ fn change_alt(pass: Pass, alt: MaybeAlt) -> MaybeAlt
     BlockAlt b => return BlockAlt(steps: change_steps(pass, b.steps))
     NoAlt => return NoAlt
 
-fn qualified(known: Map<String, Names>, kind: ExprKind) -> ExprKind
+fn qualified(known: Known, kind: ExprKind) -> ExprKind
   match kind
     MethodCall m =>
       place = place_name(known, m.object)
@@ -299,10 +299,10 @@ fn qualified(known: Map<String, Names>, kind: ExprKind) -> ExprKind
       return kind
     _ => return kind
 
-fn place_name(known: Map<String, Names>, object: Expr) -> String
+fn place_name(known: Known, object: Expr) -> String
   match object.kind
     Ident i =>
-      if has_key(known, i.name)
+      if has_key(known.places, i.name)
         return i.name
       return ""
     _ => return ""

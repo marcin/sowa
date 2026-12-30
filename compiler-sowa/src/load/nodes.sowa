@@ -2,7 +2,7 @@ desc Przejścia po drzewie: wypisanie węzłów i zmiana węzłów. Odpowiada ea
 
 type Node = TypeNode(name: String, line: Int) | PatternNode(name: String, line: Int) | ExprNode(expr: Expr)
 
-type Pass = Qualify(known: Map<String, Names>) | Rename(place: String, own: Names)
+type Pass = Qualify(known: Known) | Rename(place: String, own: Names)
   | Literals(money: Map<Int, Bool>, int_float: Map<Int, Bool>, int_money: Map<Int, Bool>)
   desc
     Co zmienia przejście. Qualify: `orders.total` w kodzie to jedna nazwa. Rename: własne nazwy
@@ -18,6 +18,12 @@ type Names
   variants: Map<String, OwnVariant>
   own: String
   dir: MaybeName
+
+type Known
+  desc Katalogi albo biblioteki. places to numer na liście, bo słownik kopiowałby całe Names.
+
+  places: Map<String, Int>
+  list: List<Names>
 
 type OwnVariant
   public: Bool
