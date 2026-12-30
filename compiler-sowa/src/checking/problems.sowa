@@ -1,0 +1,9 @@
+desc Wszystkie błędy i uwagi do projektu, tak jak wypisuje je `sowa build`.
+
+fn problems(project: load.Project, env: names.Env, tests: Bool) -> Checked
+  desc
+    Błędy po kolei według plików i linii. Gdy błąd ma biblioteka, są to same błędy bibliotek.
+    tests: czy sprawdzić też testy i docs/, jak `sowa check` i `sowa test`; samo `sowa build` ich nie czyta.
+
+fn library_errors(library: load.Library) -> List<Diag>
+  desc Pełne sprawdzenie biblioteki, razem z jej testami. Ścieżki są takie, jak widzi je aplikacja.
