@@ -153,7 +153,7 @@ type WithField
 type ExprKind = IntLit(value: Int) | DecLit(text: String) | FloatLit(text: String) | StrLit(text: String)
   | BoolLit(value: Bool) | HtmlLit(parts: List<HtmlPart>) | Ident(name: String) | ListLit(items: List<Expr>)
   | Call(name: String, args: List<Arg>)
-  | Method(object: Expr, name: String, types: List<TypeExpr>, args: List<Arg>)
+  | MethodCall(object: Expr, name: String, types: List<TypeExpr>, args: List<Arg>)
   | FieldOf(object: Expr, name: String)
   | Binary(op: String, left: Expr, right: Expr)
   | NotOp(value: Expr) | Negate(value: Expr)
