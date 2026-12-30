@@ -9,8 +9,10 @@ type Problems
   errors: List<Diag>
   warnings: List<Diag>
 
-fn problems(p: load.Project, env: names.Env) -> Problems
-  desc Wszystko, co `sowa check` mówi o projekcie, w kolejności plików i linii, bez powtórzeń.
+fn problems(p: load.Project, env: names.Env, tests: Bool) -> Problems
+  desc
+    Co `sowa check` i `sowa build` mówią o projekcie. Błędy w kolejności plików i linii, bez powtórzeń.
+    tests: czy sprawdzić też testy i docs/, jak `sowa check`; `sowa build` ich nie czyta.
 
 fn program_file(p: load.Project, env: names.Env, fakes: List<String>, name: String, files: Files, templates: Files) -> Bytes | BuildError
   desc

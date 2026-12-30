@@ -12,6 +12,11 @@ fn is_origin(address: String) -> Bool
   example is_origin("https://app.example")
   example not is_origin("https://app.example/")
 
+fn all_in(text: String, allowed: String) -> Bool
+  desc Czy tekst ma tylko znaki z allowed.
+  example all_in("2024", "0123456789")
+  example not all_in("20.24", "0123456789")
+
 fn glob_match(pattern: String, path: String) -> Bool
   desc
     Wzorce z CODEOWNERS i .gitattributes: `*` w obrębie segmentu, `**` przez katalogi, a wzorzec bez `/`

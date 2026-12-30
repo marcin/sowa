@@ -1,14 +1,6 @@
-fn problems(p: load.Project, env: names.Env) -> Problems
-  done = checking.check(p, env)
-  return Problems(errors: in_order(env.diags + done.errors), warnings: done.warnings)
-
-// Najpierw plik, potem linia. Komunikaty z jednej linii zostają w kolejności, w jakiej powstały.
-fn in_order(found: List<Diag>) -> List<Diag>
-  var out = []
-  for d in sort_by(sort_by(found, d => d.line), d => d.file)
-    if len(out) == 0 || at(out, len(out) - 1) != d
-      out = out + [d]
-  return out
+fn problems(p: load.Project, env: names.Env, tests: Bool) -> Problems
+  found = checking.problems(p, env, [], tests)
+  return Problems(errors: found.errors, warnings: found.warnings)
 
 fn program_file(p: load.Project, env: names.Env, fakes: List<String>, name: String, files: Files, templates: Files) -> Bytes | BuildError
   match lower.lower_program(p, env, checking.resource_names(p, "resources"), fakes, true, helper_names(), files)
