@@ -1,10 +1,9 @@
 fn check_signatures(s: State, project: load.Project) -> State
   var out = s
   // Funkcje bibliotek sprawdza library.errors, razem z całym ich projektem.
-  for name in keys(s.env.fns)
-    f = names.find_fn(s.env, name) as names.FnEntry or return out
+  for f in s.env.fn_list
     if not f.file.is_lib
-      out = check_sources(out, project, name, f)
+      out = check_sources(out, project, f.decl.name, f)
   // Funkcje prywatne (tylko w impl) wołane z innego modułu.
   for file in project.files
     for item in file.items

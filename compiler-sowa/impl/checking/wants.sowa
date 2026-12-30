@@ -201,6 +201,3 @@ fn mix(s: State, e: Expr, what: String, items: List<Expr>) -> State
         message = what + " łączy " + pair + to_real(s, real.shape, int.source)
         return s with mixes: s.mixes + [Mix(id: e.id, diag: diag(s.path, e.line, message))]
   return s
-
-fn value_exprs(args: List<Arg>) -> List<Expr>
-  return args.map(a => a.value)

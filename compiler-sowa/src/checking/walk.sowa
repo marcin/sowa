@@ -5,6 +5,3 @@ type CallAt
   line: Int
 
 fn calls_in(steps: List<Stmt>) -> List<CallAt>
-
-fn exprs_in(steps: List<Stmt>) -> List<Expr>
-  desc Wszystkie wyrażenia, także te w warunkach typów po `is` i `as`.

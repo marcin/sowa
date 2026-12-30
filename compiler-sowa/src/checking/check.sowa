@@ -1,0 +1,9 @@
+desc
+  sowa check: reguły projektu, których nie pilnuje sama składnia. Odpowiada compiler/src/check.rs.
+  Nieznane nazwy i wywołania zgłasza też generowanie kodu.
+
+type Checked
+  errors: List<Diag>
+  warnings: List<Diag>
+
+fn check(project: load.Project, env: names.Env) -> Checked
