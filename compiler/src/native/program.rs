@@ -19,11 +19,51 @@ pub struct Program {
     // Ile jest wspólnych bloków wariantów bez pól.
     pub ones: usize,
     // Miejsca w danych, w które trzeba wpisać położenie funkcji.
-    fns: Vec<(u32, u32)>,
+    pub fns: Vec<(u32, u32)>,
+}
+
+// Kod pośredni wszystkich funkcji i dane, zanim powstaną rozkazy.
+pub struct Lowered {
+    pub funcs: Vec<Option<Func>>,
+    pub data: Vec<u8>,
+    pub ones: usize,
+    pub fns: Vec<(u32, u32)>,
+    pub helps: arm::Helps,
 }
 
 // Program main z zasobami `res` (w kolejności parametrów main). Err: czego ten kompilator nie umie.
 pub fn compile(project: &Project, env: &Env, res: &[String], fakes: &[String], embed: bool) -> Result<Program, String> {
+    let mut l = lower(project, env, res, fakes, embed)?;
+    tidy(&mut l.funcs);
+    if std::env::var_os("SOWA_IR").is_some() {
+        eprint!("{}", show(&l.funcs));
+    }
+    Ok(Program { code: assemble(&l), ones: l.ones, data: l.data, fns: l.fns })
+}
+
+pub fn tidy(funcs: &mut [Option<Func>]) {
+    super::inline::inline(funcs);
+    for f in funcs.iter_mut().flatten() {
+        super::opt::tidy(f);
+    }
+}
+
+pub fn show(funcs: &[Option<Func>]) -> String {
+    funcs.iter().enumerate().filter_map(|(i, f)| f.as_ref().map(|f| f.show(i) + "\n")).collect()
+}
+
+pub fn assemble(l: &Lowered) -> arm::Code {
+    let mut code = arm::Code::default();
+    for (i, f) in l.funcs.iter().enumerate() {
+        if let Some(f) = f {
+            arm::function(&mut code, i as u32, f, &l.helps);
+        }
+    }
+    code.thunks(&l.helps);
+    code
+}
+
+pub fn lower(project: &Project, env: &Env, res: &[String], fakes: &[String], embed: bool) -> Result<Lowered, String> {
     let mut l = Low::new(env);
     // Na początku danych leży położenie nagłówka.
     l.data.b.extend([0; 4]);
@@ -70,7 +110,7 @@ pub fn compile(project: &Project, env: &Env, res: &[String], fakes: &[String], e
     l.data.b[..4].copy_from_slice(&at.to_le_bytes());
 
     let n = |s: &str| l.helps[s];
-    let h = arm::Helps {
+    let helps = arm::Helps {
         free: n("free"),
         err_int: n("err_int"),
         err_mul: n("err_mul"),
@@ -79,25 +119,7 @@ pub fn compile(project: &Project, env: &Env, res: &[String], fakes: &[String], e
         err_at: n("err_at"),
         err_rem: n("err_rem"),
     };
-    super::inline::inline(&mut l.funcs);
-    for f in l.funcs.iter_mut().flatten() {
-        super::opt::tidy(f);
-    }
-    if std::env::var_os("SOWA_IR").is_some() {
-        for (i, f) in l.funcs.iter().enumerate() {
-            if let Some(f) = f {
-                eprintln!("{}", f.show(i));
-            }
-        }
-    }
-    let mut code = arm::Code::default();
-    for (i, f) in l.funcs.iter().enumerate() {
-        if let Some(f) = f {
-            arm::function(&mut code, i as u32, f, &h);
-        }
-    }
-    code.thunks(&h);
-    Ok(Program { code, ones: l.ones.len(), data: l.data.b, fns: l.data.fns })
+    Ok(Lowered { funcs: l.funcs, ones: l.ones.len(), data: l.data.b, fns: l.data.fns, helps })
 }
 
 impl Program {

@@ -1,0 +1,20 @@
+desc Typ literałów z kropką i całkowitych. Wynika z miejsca, w którym stoją.
+
+type Literals
+  desc
+    Literały, które zmieniają typ, po id wyrażenia. money: z kropką, w miejscach na Money (pozostałe są
+    typu Float). int_float i int_money: całkowite, w miejscach na Float i na Money.
+
+  money: Map<Int, Bool>
+  int_float: Map<Int, Bool>
+  int_money: Map<Int, Bool>
+
+fn money_literals(env: names.Env, files: List<SourceFile>, docs: List<List<Stmt>>) -> Literals
+  desc
+    files to pliki projektu, a po nich pliki z tests/. docs to bloki kodu z docs/ (pusta lista, gdy projekt
+    nie ma plików w src/ ani w impl/).
+
+fn no_literals() -> Literals
+
+fn scenery(env: names.Env) -> List<Param>
+  desc Zasoby z main: są widoczne w przykładach, w testach i w blokach w docs/.

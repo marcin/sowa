@@ -1,0 +1,23 @@
+desc
+  Gdzie w programie może stać Float albo Money. Resztę przebieg money_literals pomija, bo żaden literał nie
+  zmieni w niej typu.
+
+type Reals
+  desc
+    names to typy, warianty i funkcje, które mają w sobie, w polach wariantu albo w sygnaturze Float albo
+    Money. fields to takie pola rekordów: sam rekord bez nich niczego nie zmienia. scenery: ma je któryś
+    zasób z main, a te widać w testach i w przykładach.
+
+  names: Map<String, Bool>
+  fields: Map<String, Bool>
+  scenery: Bool
+
+fn reals_of(env: names.Env, caps: List<Param>) -> Reals
+
+fn real_type(real: Reals, decl: TypeDecl) -> Bool
+
+fn real_fn(real: Reals, decl: FnDecl) -> Bool
+  desc Funkcja razem z przykładami i własnościami.
+
+fn real_test(real: Reals, steps: List<Stmt>) -> Bool
+  desc Test, przykład albo blok kodu z docs/.

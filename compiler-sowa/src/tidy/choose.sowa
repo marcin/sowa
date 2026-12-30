@@ -1,0 +1,6 @@
+desc
+  Krótkie `if` bez skoku: liczą się obie gałęzie, a procesor wybiera wynik. Źle przewidziany skok kosztuje
+  więcej niż kilka zbędnych działań. Tak zamieniamy tylko działania na liczbach całkowitych, bez pamięci
+  i wołań.
+
+fn choose(w: Work) -> Work

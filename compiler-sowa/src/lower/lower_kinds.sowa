@@ -1,0 +1,108 @@
+desc Rodzaje wartości (Kt w lower.rs): rozmiar, unie, opisy zwalniania i układ rekordów.
+
+fn is_scalar(k: Kind) -> Bool
+  desc Bez licznika referencji: kopia to przepisanie liczby.
+  example is_scalar(KOne(name: "Red"))
+  example not is_scalar(KText)
+
+fn is_wide(k: Kind) -> Bool
+  desc Leży w pamięci, a nie w rejestrze: Dyn i String.
+  example is_wide(KText)
+
+fn is_rec(k: Kind) -> Bool
+  desc Rekord albo wariant z polami.
+
+fn is_one(k: Kind) -> Bool
+  desc Wariant bez pól.
+
+fn is_list(k: Kind) -> Bool
+  desc Lista.
+
+fn is_union(k: Kind) -> Bool
+  desc Unia za wskaźnikiem.
+
+fn size_of(k: Kind) -> Int
+  desc Rozmiar w bajtach.
+  example size_of(KDyn) == 32
+
+fn step_of(k: Kind) -> Int
+  desc Rozmiar elementu listy.
+  example step_of(KBool) == 1
+
+fn cell_of(k: Kind) -> Size
+  desc Jak czytać z pamięci wartość, która mieści się w rejestrze.
+
+fn item_kind(k: Kind) -> Kind
+  desc Rodzaj elementu listy.
+  example item_kind(KList(item: KInt)) == KInt
+
+fn kind_key(k: Kind) -> String
+  desc Klucz do słowników i kolejność członów unii.
+  example kind_key(KList(item: KRec(name: "Line"))) == "ijLine"
+
+fn arms_of(u: Kinds, k: Kind) -> List<Kind>
+  desc Człony unii. Pusta lista: to nie unia albo jej członów jeszcze nie znamy.
+
+fn has_arm(u: Kinds, union: Kind, k: Kind) -> Bool
+  desc Czy unia ma taki człon.
+
+fn list_kind(u: Kinds, item: Kind) -> Kind
+  desc Lista takich elementów. Granica jest po to, żeby `x = [x]` w pętli nie budowało coraz głębszego typu.
+
+fn has_kind(u: Kinds, k: Kind, inner: Kind) -> Bool
+  desc Czy to rodzaj inner albo ma go w środku.
+
+fn fits(u: Kinds, a: Kind, b: Kind) -> Bool
+  desc Ta sama zawartość pamięci: pusta lista pasuje do każdej, a rekord do unii, która go obejmuje.
+
+fn union_kind(s: Low, arms: List<Kind>) -> MadeKind
+  desc
+    Unia tych członów albo prostszy rodzaj, gdy unia nic nie daje. Int | NotANumber zostaje Dyn, bo zamiana
+    na Dyn nic nie kosztuje. Rekord i lista zmieniałyby się przy niej w całości, pole po polu.
+
+fn join_kinds(s: Low, a: Kind, b: Kind) -> MadeKind
+  desc
+    Wspólny rodzaj dwóch wartości. Gdy jeden już obejmuje drugi, zostaje: kolejne złączenia w `note` nie mogą
+    krążyć między równoważnymi uniami.
+
+fn text_desc(s: Low, text: String) -> MadeInt
+  desc Położenie opisu z samym tekstem, np. nazwy pola.
+
+fn rep(c: Ctx, s: Low, k: Kind) -> MadeInt
+  desc Numer opisu, według którego runtime zwalnia i porównuje wartość.
+
+fn fields(c: Ctx, name: String) -> MaybeFields
+  desc Pola rekordu albo wariantu, który je ma.
+
+fn one(s: Low, name: String) -> MadeInt
+  desc Numer wspólnego bloku wariantu bez pól.
+
+fn arm_rep(c: Ctx, s: Low, k: Kind) -> MadeInt
+  desc Numer opisu, który leży w bloku tego członu unii.
+
+fn layout(c: Ctx, s: Low, id: Int, number: Int, name: String, fs: List<LayoutField>) -> MadeDesc
+  desc Układ bloku: licznik, numer opisu, od 16 szerokie wartości, a za nimi liczby i wskaźniki po 8 bajtów.
+
+fn rec_layout(c: Ctx, s: Low, k: Kind) -> MadeLayout
+  desc Układ rekordu.
+
+fn layout_at(s: Low, id: Int) -> Layout
+  desc Układ rekordu o tym numerze opisu.
+
+fn el(c: Ctx, s: Low, k: Kind) -> MadeInt
+  desc Rodzaj elementu tak, jak czyta go runtime (help::El).
+
+fn kind_of(c: Ctx, s: Low, shape: TypeExpr) -> MadeKind
+  desc Rodzaj wartości tego typu.
+
+fn trusted(c: Ctx, s: Low, t: PlacedType, k: Kind) -> MadeBool
+  desc Sprawdzenie wartości rodzaju k nic by nie zmieniło.
+
+fn label_of(k: Kind) -> String
+  desc Nazwa rekordu albo wariantu, a dla innych rodzajów pusty tekst.
+
+fn type_alts(name: String, shapes: List<TypeExpr>) -> List<PlacedType>
+  desc Człony typu z deklaracji `type name = …`, każdy ze swoim miejscem.
+
+fn is_record(c: Ctx, name: String) -> Bool
+  desc Czy to nazwa typu, który jest rekordem.

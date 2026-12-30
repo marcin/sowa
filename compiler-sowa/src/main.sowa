@@ -1,0 +1,7 @@
+desc Kompilator Sowy napisany w Sowie.
+
+fn main(terminal: Terminal, files: Files, templates: Files, output: ExecutableFiles)
+  desc
+    sowa check i sowa build dla projektu z podanego katalogu.
+    templates to gotowy początek każdego programu, wbudowany w kompilator, a output zapisuje zbudowany program.
+    Bez `Http` wśród parametrów widać, że niczego nie wysyła do sieci.

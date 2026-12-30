@@ -1,0 +1,511 @@
+desc Stan i typy wspólne dla tłumaczenia drzewa na kod pośredni. Zasady opisuje docs/lower.md.
+
+type Kind = KNever | KDyn | KInt | KFloat | KBool | KText | KBytes | KLines | KList(item: Kind) | KRec(name: String) | KOne(name: String) | KUnion(id: Int)
+  desc
+    Rodzaj wartości znany przed uruchomieniem (Kt w lower.rs). KNever to element pustej listy, KRec
+    rekord albo wariant z polami, KOne wariant bez pól, KUnion unia o numerze z Kinds.
+
+type MaybeKind = NoKind | Kind
+
+type Kinds
+  desc
+    Unie: człony każdej (numer unii → miejsce w arm_lists; brak, póki ich nie znamy), unie z nazwą,
+    unie bez nazwy według członów i rodzaje nazwanych typów.
+
+  count: Int
+  arms_at: Map<Int, Int>
+  arm_lists: List<List<Kind>>
+  with_name: Map<Int, Bool>
+  known: Map<String, Int>
+  by_name: Map<String, Kind>
+
+type At = AtNone | AtOperand(value: Operand) | AtFloat(reg: Int) | AtMemory(at: Memory)
+  desc Gdzie leży wartość. AtNone: nie ma jej (Unit).
+
+type Val
+  desc
+    Wartość wyrażenia. tok: numer z `hold`, gdy trzeba ją zwolnić albo oddać, a 0, gdy właścicielem jest
+    kto inny. konst: tekst w danych programu, którego kopia nie zmienia licznika. lo i hi: zakres liczby.
+    raw: Float, którego jeszcze nie sprawdzono (nieskończoność). neg0: Float, który może być −0.
+
+  kind: Kind
+  at: At
+  tok: Int
+  konst: Bool
+  lo: Int
+  hi: Int
+  raw: Bool
+  neg0: Bool
+
+type MaybeVal = NoVal | Val
+
+type Var
+  desc
+    Zmienna. tok = 0: tylko czyta wartość, którą trzyma ktoś inny. ranged: liczba, która się nie zmienia,
+    z zakresem od lo do hi. Czy zabrano z niej wartość, mówi `empty` w Scopes.
+
+  name: String
+  key: Int
+  kind: Kind
+  at: At
+  tok: Int
+  ranged: Bool
+  lo: Int
+  hi: Int
+
+type Toks = Map<Int, Bool>
+  desc Zbiór numerów z `hold`.
+
+type Scopes
+  desc
+    Widoczne zmienne pod numerami 0..count−1 i ich nazwy; wyższe numery to śmieci. starts: początki zakresów.
+    last: numer ostatniej zmiennej o tej nazwie albo −1. hidden: numer tej, którą zmienna zasłania, albo −1.
+    empty: tok zmiennych, z których zabrano wartość.
+
+  names: moves.Names
+  names_at: Map<Int, String>
+  last: Map<String, Int>
+  hidden: Map<Int, Int>
+  vars: Map<Int, Var>
+  empty: Toks
+  count: Int
+  starts: List<Int>
+
+type PlacedType
+  desc
+    Typ i jego miejsce w programie. Miejsce zastępuje adres z Rusta: typ zapisany w dwóch miejscach
+    dostaje dwa opisy.
+
+  shape: TypeExpr
+  place: String
+
+type MaybeCheck = NoCheck | CheckType(shape: PlacedType, wh: Int)
+
+type RetTo
+  desc
+    Dokąd wraca `return`: z funkcji albo z lambdy wklejonej w kod. keep: ile trzymanych wartości żyje dalej
+    po wyjściu. check: typ do sprawdzenia, gdy rodzaj wyniku się nie zgadza. seen: zmienne, które widzi ten
+    typ. got: rodzaj wyniku, jaki się okazał. key: klucz `note` tego rodzaju albo 0.
+
+  kind: Kind
+  at: At
+  exit: Int
+  keep: Int
+  check: MaybeCheck
+  seen: List<Var>
+  got: Kind
+  key: Int
+
+type Sig
+  desc
+    Funkcja programu: numer wersji zwykłej (id) i tej, która dostaje wartości Dyn i sama sprawdza typy (any),
+    rodzaje parametrów, które z nich tylko pożycza (lent) i rodzaj wyniku.
+
+  id: Int
+  any: Int
+  decl: FnDecl
+  body: List<Stmt>
+  file: String
+  params: List<Kind>
+  lent: List<Bool>
+  ret: Kind
+
+type Ctx
+  desc Wszystko, co się nie zmienia: nazwy z programu, funkcje i numery pomocników runtime.
+
+  env: names.Env
+  sig_ids: Map<String, Int>
+  sigs: List<Sig>
+  helps: Map<String, Int>
+
+type Kept
+  desc Wartość, którą funkcja musi zwolnić. id: numer listy zwalniania, która się od niej zaczyna.
+
+  tok: Int
+  what: Held
+  rep: Int
+  id: Int
+
+type Gen
+  desc
+    Funkcja w trakcie budowania. Instrukcje bieżącego bloku (cur) leżą w code, a skończonych bloków w done:
+    done_at mówi, pod którym numerem. open: czy kod w tym miejscu może się wykonać. free i temps: miejsca
+    w ramce wolne i zajęte przez wartości tymczasowe. Resztę pól opisuje docs/lower.md.
+
+  name: String
+  params: List<Int>
+  regs: List<Class>
+  slots: List<Int>
+  code: List<Ins>
+  done: List<List<Ins>>
+  done_at: Map<Int, Int>
+  depths: Map<Int, Int>
+  block_count: Int
+  order: List<Int>
+  cleans: List<Clean>
+  cur: Int
+  open: Bool
+  depth: Int
+  kept: List<Kept>
+  toks: Int
+  clean_ids: Map<String, Int>
+  free: List<Int>
+  temps: List<Int>
+  placed: Int
+  used: Map<Int, Bool>
+  risks: Int
+  soft_label: Int
+  soft_held: Int
+
+type GenMark
+  desc Miejsce, do którego można wycofać kod.
+
+  blocks: Int
+  order: Int
+  cur: Int
+  ins: Int
+  risks: Int
+  depth: Int
+
+type Data
+  desc
+    Dane programu: opisy typów, stałe i teksty. fns: miejsca, w które trzeba wpisać położenie funkcji.
+    b nie ma pierwszych czterech bajtów: to położenie nagłówka, znane dopiero na końcu.
+
+  b: Bytes
+  texts: Map<String, Int>
+  blobs: Map<String, Int>
+  descs: Map<String, Int>
+  fns: List<FnPlace>
+
+type Desc
+  desc Opis w trakcie pisania. Trafia do danych w całości, bo teksty wchodzą do danych osobno.
+
+  w: List<Int>
+  fns: List<FnPlace>
+
+type LayoutField
+  name: String
+  kind: Kind
+  offset: Int
+
+type MaybeField = NoField | LayoutField
+
+type Layout
+  desc Układ bloku rekordu: pola z położeniem i rozmiar.
+
+  fields: List<LayoutField>
+  size: Int
+
+type Job = FunJob(name: String) | AnyJob(name: String) | EntryJob(name: String, given: Int) | TypeJob(name: String, body: TypeBody)
+  desc
+    Co przetłumaczyć: funkcję, jej wersję z argumentami Dyn, funkcję, którą woła runtime z given
+    argumentami, albo opis typu z programu.
+
+type Low
+  desc
+    Stan tłumaczenia (Low w lower.rs). Pola opisuje docs/lower.md. rep_at, type_at, func_at i rec_at:
+    numer → miejsce na liście obok. odd: czego ten kompilator nie umie; pusty, gdy wszystko umie.
+
+  gen: Gen
+  scopes: Scopes
+  ret: RetTo
+  file: String
+  moved: moves.Moves
+  views: Map<Int, Bool>
+  stay_expr: Int
+  stay_var: Int
+  tys: Map<Int, Kind>
+  again: Bool
+  guessed: Bool
+  kinds: Kinds
+  data: Data
+  func_at: Map<Int, Int>
+  func_list: List<Func>
+  func_count: Int
+  type_at: Map<Int, Int>
+  type_list: List<Desc>
+  type_count: Int
+  ty_ids: Map<String, Int>
+  reps: Map<String, Int>
+  boxes: Map<String, Int>
+  envs: Map<String, Int>
+  ones: Map<String, Int>
+  rep_at: Map<Int, Int>
+  rep_list: List<Desc>
+  rep_count: Int
+  rec_at: Map<Int, Int>
+  recs: List<Layout>
+  jobs: List<Job>
+  todo: Map<Int, Int>
+  todo_count: Int
+  asked: Map<Int, Bool>
+  odd: String
+
+type Cmp = IntCmp(cc: Compare, left: Int, right: Operand) | FloatCmp(cc: Compare, left: Int, right: Int) | KnownCmp(value: Bool)
+  desc Porównanie, z którego można zrobić skok albo wartość Bool.
+
+type Right = OneRight(value: Val) | ItemsRight(items: List<Val>)
+  desc Prawa strona dopisywania do listy: wartość albo elementy wypisane w miejscu.
+
+type Leaf
+  desc
+    Co mówi typ o rodzaju wartości: nazwy rekordów i wariantów, typy proste i czy jest coś jeszcze.
+
+  labels: List<String>
+  prims: List<facts.Prim>
+  more: Bool
+
+type ListItem = NotList | AnyItem | PlacedType
+  desc Typ elementu listy: to nie lista, lista bez podanego typu elementu albo ten typ.
+
+type Abi
+  desc Miejsca argumentów: −1 to rejestr, inne liczby to położenie w dodatkowym bloku o rozmiarze more.
+
+  places: List<Int>
+  more: Int
+
+type Caught
+  desc Zmienna z otoczenia, którą czyta kod w innej funkcji.
+
+  name: String
+  kind: Kind
+  key: Int
+
+type Ways
+  desc
+    Kilka dróg do jednego miejsca. from: które zmienne były puste na początku, held: ile wartości trzymała
+    funkcja, all: które zmienne opróżniła każda droga, która doszła do końca (none: żadna nie doszła),
+    end: etykieta wspólnego końca.
+
+  from: Toks
+  held: Int
+  all: Toks
+  none: Bool
+  end: Int
+
+type Merge
+  desc Kilka dróg, z których każda daje wartość. at: miejsce wyniku, znane od pierwszej drogi (is_known).
+
+  ways: Ways
+  key: Int
+  is_known: Bool
+  kind: Kind
+  at: At
+
+type Aside
+  desc Co przywrócić po drodze, która kończy się wyjściem z funkcji albo błędem.
+
+  empties: Toks
+  kept: List<Kept>
+
+type Loop
+  desc Pętla po elementach listy: n to długość, i numer elementu, p początek elementów, item element.
+
+  top: Int
+  end: Int
+  n: Int
+  i: Int
+  p: Int
+  item: Memory
+  temps: Int
+
+type Outer
+  desc Stan funkcji, w której środku powstaje inna.
+
+  gen: Gen
+  scopes: Scopes
+  ret: RetTo
+  id: Int
+
+type MadeVal
+  state: Low
+  value: Val
+
+type MadeVals
+  state: Low
+  value: List<Val>
+
+type MadeMaybeVal
+  state: Low
+  value: MaybeVal
+
+type MadePair
+  state: Low
+  left: Val
+  right: Val
+
+type MadeInt
+  state: Low
+  value: Int
+
+type MadeBool
+  state: Low
+  value: Bool
+
+type MadeOperand
+  state: Low
+  value: Operand
+
+type MadeAt
+  state: Low
+  value: At
+
+type MadeMemory
+  state: Low
+  value: Memory
+
+type MadeKind
+  state: Low
+  value: Kind
+
+type MadeMaybeKind
+  state: Low
+  value: MaybeKind
+
+type MadeKinds
+  state: Low
+  value: List<Kind>
+
+type MadeDesc
+  state: Low
+  value: Desc
+
+type MadeDescs
+  state: Low
+  value: List<Desc>
+
+type MadeLayout
+  state: Low
+  value: Layout
+
+type MadeField
+  state: Low
+  value: MaybeField
+
+type MadeCmp
+  state: Low
+  value: Cmp
+
+type MadeRight
+  state: Low
+  value: Right
+
+type MadeSeen
+  desc Wartość Dyn i jej adres.
+
+  state: Low
+  value: Val
+  address: Operand
+
+type MadeOut
+  desc Miejsce na wynik Dyn i jego adres.
+
+  state: Low
+  at: Memory
+  address: Operand
+
+type MadeTwo
+  desc Adresy dwóch wartości Dyn i te wartości, do zwolnienia po użyciu.
+
+  state: Low
+  left: Operand
+  right: Operand
+  used: List<Val>
+
+type MadeCallDesc
+  state: Low
+  at: Int
+  vals: List<Val>
+
+type MadeShared
+  desc ok = false: wartość bez zmian, bo pola nie da się wziąć wprost.
+
+  state: Low
+  value: Val
+  ok: Bool
+
+type MadeEnter
+  state: Low
+  out: At
+  params: List<At>
+
+type MadeEnv
+  state: Low
+  reg: Int
+  rep: Int
+
+type MadeSpec
+  desc Dopisany opis zasobu albo błąd (niepusty error).
+
+  state: Low
+  value: Desc
+  error: String
+
+type MadeLoop
+  state: Low
+  value: Loop
+
+type MadeOuter
+  state: Low
+  value: Outer
+
+type CannotLower
+  desc Czego ten kompilator nie umie.
+
+  text: String
+
+type Lowered
+  desc Program w kodzie pośrednim i numery pomocników runtime.
+
+  program: Program
+  helps: Map<String, Int>
+
+type LentPlace
+  desc Parametr funkcji: numer w Ctx.sigs i numer parametru.
+
+  sig: Int
+  param: Int
+
+type Ask = NeverLent | LentTo(places: List<LentPlace>)
+  desc Kiedy parametr można pożyczyć: nigdy albo gdy pożyczają go wszystkie te parametry.
+
+type MaybeSig = NoSig | Sig
+
+type MadeSig
+  state: Low
+  value: Sig
+
+type MadeSigs
+  state: Low
+  value: List<Sig>
+
+type MadeVar
+  state: Low
+  value: Var
+
+type MadeVars
+  state: Low
+  value: List<Var>
+
+type MadeToks
+  state: Low
+  toks: List<Int>
+
+type Setup
+  desc Początek tłumaczenia: stan i to, co się nie zmienia.
+
+  state: Low
+  ctx: Ctx
+
+type MadeMerge
+  state: Low
+  value: Merge
+
+type Lines
+  desc Wywołanie `x.lines()` w `for`, także z `try` (tried).
+
+  call: Expr
+  tried: Bool
+
+type MaybeLines = NoLines | Lines

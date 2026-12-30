@@ -1,0 +1,28 @@
+desc Nazwy z katalogów i bibliotek: co jest publiczne i czy kod dobrze ich używa. Odpowiada compiler/src/library.rs.
+
+type Public = AnyFile | SpecFile | ModuleFile(module: String)
+  desc Które pliki udostępniają nazwy: wszystkie, te z src/ albo jeden plik z src/.
+
+fn names_of(files: List<SourceFile>, public: Public, own: String) -> Names
+
+fn no_names() -> Names
+
+fn nothing_known() -> Known
+
+fn add_names(known: Known, place: String, own: Names) -> Known
+
+fn find_names(known: Known, place: String) -> Names | NoKey
+
+fn is_public(own: Names, name: String) -> Bool
+
+fn good_name(name: String) -> Bool
+  desc Czy nazwa może stać w kodzie przed kropką.
+  example good_name("orders_2")
+  example not good_name("Orders")
+  example not good_name("match")
+
+fn misused(known: Known, path: String, nodes: List<Node>) -> List<Diag>
+  desc Błędne użycia nazw z `known`. path to plik w komunikatach.
+
+fn foreign_variants(known: Known, file: SourceFile) -> List<Diag>
+  desc Warianty z innego miejsca w unii, która definiuje własny typ.

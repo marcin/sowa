@@ -1,0 +1,28 @@
+desc Pliki .md z docs/ oraz CODEOWNERS i .gitattributes.
+
+type ReadDoc
+  desc Plik z docs/, a next_id to pierwszy wolny Expr.id.
+
+  doc: DocFile
+  next_id: Int
+
+fn read_doc(rel: String, path: String, source: String, first_id: Int) -> ReadDoc
+  desc path to ścieżka w komunikatach.
+
+fn path_rules(source: String) -> List<PathRule>
+
+fn lines_of(text: String) -> List<String>
+  desc Linie bez znaku końca; po ostatnim nie ma pustej linii.
+  example lines_of("a\n\nb\n") == ["a", "", "b"]
+
+fn trim_line(line: String) -> String
+  desc Jak trim, ale zostawia znak BOM na początku pliku. Kompilator w Ruście też go nie pomija.
+  example trim_line(" a ") == "a"
+
+fn words(line: String) -> List<String>
+  desc Słowa rozdzielone odstępami i tabulatorami.
+  example words(" a  b ") == ["a", "b"]
+
+fn slug(title: String) -> String
+  desc Kotwica nagłówka jak na GitHubie.
+  example slug(" Zasady: jak pisać? ") == "zasady-jak-pisać"

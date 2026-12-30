@@ -19,6 +19,17 @@ fn template(kind: Kind) -> (&'static [u8], &'static [u8]) {
         Kind::Full => (include_bytes!(concat!(env!("OUT_DIR"), "/full.bin")), include_bytes!(concat!(env!("OUT_DIR"), "/full.tab"))),
     }
 }
+// Szablony dla kompilatora w Sowie, który czyta je z plików.
+pub fn export(dir: &Path) -> Result<(), String> {
+    for (kind, name) in [(Kind::Mini, "mini"), (Kind::Full, "full")] {
+        let (bin, tab) = template(kind);
+        for (ext, b) in [("bin", bin), ("tab", tab)] {
+            let at = dir.join(format!("{name}.{ext}"));
+            std::fs::write(&at, b).map_err(|e| format!("{}: {}", at.display(), e))?;
+        }
+    }
+    Ok(())
+}
 // Nagłówek segmentu __SOWA przed kodem (patrz template.rs).
 const HEAD: usize = 16;
 

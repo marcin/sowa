@@ -1,0 +1,61 @@
+desc Rozkazy ARM64 z kodu pośredniego.
+
+type Symbol = FnSymbol(id: Int) | HelpSymbol(id: Int) | DataSymbol(offset: Int) | OneSymbol(id: Int)
+  | ThunkSymbol(thunk: Thunk)
+  desc Do czego odnosi się rozkaz. Adresy wpisuje na końcu {link}.
+
+type Thunk = FreeThunk | FreeFloatThunk | KeepThunk
+  desc
+    Procedury wspólne dla programu. FreeThunk zwalnia wartość i zachowuje rejestry, a FreeFloatThunk także
+    rejestry Float. KeepThunk woła funkcję runtime i zachowuje rejestry poza x0 i x1.
+
+type Reference
+  desc Rozkaz o numerze at czeka na adres. page: adres trafia do rejestru (dwa rozkazy), a inaczej to wywołanie.
+
+  at: Int
+  page: Bool
+  symbol: Symbol
+
+type ThunkStart
+  thunk: Thunk
+  at: Int
+
+type Code
+  desc
+    Rozkazy całego programu. refs są w kolejności rozkazów, a starts to numer pierwszego rozkazu każdej funkcji.
+
+  words: List<Int>
+  refs: List<Reference>
+  starts: Map<Int, Int>
+  thunks: List<ThunkStart>
+
+type Helpers
+  desc Numery funkcji runtime, które woła sam kod maszynowy.
+
+  free: Int
+  err_int: Int
+  err_mul: Int
+  err_fin: Int
+  err_div: Int
+  err_at: Int
+  err_rem: Int
+
+type Bases
+  desc Adresy, pod którymi leżą kod, dane, wspólne warianty bez pól i kolejne funkcje runtime.
+
+  code: Int
+  data: Int
+  ones: Int
+  helpers: List<Int>
+
+type LinkError
+  message: String
+
+fn assemble(funcs: List<MaybeFunc>, helpers: Helpers) -> Code
+  desc Zamienia funkcje na rozkazy. Numer funkcji to jej miejsce na liście.
+
+fn link(code: Code, bases: Bases) -> List<Int> | LinkError
+  desc Rozkazy z wpisanymi adresami.
+
+fn code_text(code: Code) -> String
+  desc Tekst taki jak z `sowa dump code`.

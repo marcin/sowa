@@ -1,0 +1,12 @@
+desc Pliki z tests/ i testy, które uruchamiają cały program.
+
+fn check_tests(s: State, project: load.Project) -> State
+
+fn check_proofs(s: State, decl: FnDecl) -> State
+  desc Dowód ma sens tylko dla kodu, który się wykona, więc linia proof przechodzi to samo co ciało funkcji.
+
+fn main_calls(env: names.Env, project: load.Project) -> List<Diag>
+  desc Miejsca wywołań run_main w testach (bez komunikatu). Pusta lista, gdy projekt ma własną funkcję run_main.
+
+fn resource_names(project: load.Project, section: String) -> List<String>
+  desc Nazwy z sekcji sowa.toml, np. `resources.test`.

@@ -1,0 +1,9 @@
+desc
+  Użycia nazw w kodzie i w testach: nieznane nazwy, typy i funkcje, brakujące argumenty, `try` i warunki typów.
+  Odpowiada błędom z compiler/src/codegen.rs, w tej samej kolejności.
+
+fn uses(env: names.Env) -> List<Diag>
+  desc Typy i treści funkcji, także z bibliotek.
+
+fn test_uses(project: load.Project, env: names.Env, given: List<String>) -> List<Diag>
+  desc Testy i bloki kodu z docs/. given to nazwy z [resources.test], które testy znają.

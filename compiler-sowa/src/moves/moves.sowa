@@ -1,0 +1,81 @@
+desc
+  Które odczyty zmiennych i pól są ostatnie, więc wartość można zabrać zamiast kopiować jej odwołanie.
+  Odpowiada compiler/src/moves.rs.
+
+type Names = Map<String, Bool>
+  desc Zbiór nazw zmiennych.
+
+type Moves = Map<Int, Bool>
+  desc
+    Zbiór przeniesień. Wyrażenie o numerze id ma w nim trzy klucze: 3 * id to przeniesiony odczyt (moved),
+    3 * id + 1 to wyjęte pole (takes), a 3 * id + 2 to wartość wyjęta ze słownika (takes_value).
+
+type LentArg
+  desc Argument o numerze index w wywołaniu funkcji call.
+
+  call: String
+  args: List<Arg>
+  index: Int
+
+type MaybeLent = Kept | Lent(args: List<LentArg>)
+  desc Kept: coś potrzebuje własnej wartości zmiennej albo wyjmuje z niej pole.
+
+fn moved(e: Expr, known: Moves) -> Bool
+  desc Czy odczyt zmiennej albo jej pola jest ostatni i zabiera wartość.
+  example moved(Expr(kind: Ident(name: "x"), line: 1, id: 2), put(empty_map(), 6, true))
+
+fn takes(e: Expr, known: Moves) -> Bool
+  desc Czy odczyt `x.f` wyjmuje pole, a zostawia resztę x.
+  example takes(Expr(kind: Ident(name: "x"), line: 1, id: 2), put(empty_map(), 7, true))
+
+fn takes_value(e: Expr, known: Moves) -> Bool
+  desc Czy `get(m, k)` wyjmuje wartość ze słownika m (to on jest w e), bo zaraz zastąpi ją put.
+  example takes_value(Expr(kind: Ident(name: "x"), line: 1, id: 2), put(empty_map(), 8, true))
+
+fn body_moves(steps: List<Stmt>, known: Moves) -> Moves
+  desc Dopisuje do known przeniesienia z ciała funkcji.
+
+fn lambda_moves(body: LambdaBody, outer: Names, known: Moves) -> Moves
+  desc Dopisuje do known przeniesienia z ciała lambdy. Zmiennych z otoczenia (outer) lambda nie przenosi.
+
+fn args_order(items: List<Expr>) -> List<Int>
+  desc W jakiej kolejności liczą się argumenty: numery najpierw wyrażeń, potem samych zmiennych.
+  example args_order([Expr(kind: Ident(name: "x"), line: 1, id: 1), Expr(kind: IntLit(value: 5), line: 1, id: 2)]) == [1, 0]
+
+fn call_order(name: String, items: List<Expr>) -> List<Int>
+  desc To samo dla funkcji name. W put i drop_key pole zmiennej liczy się po kluczu i wartości.
+
+fn right_first(left: Expr, right: Expr) -> Bool
+  desc Czy w `xs + [f(xs)]` i `b + bytes([f(b)])` prawa strona liczy się pierwsza.
+
+fn taken_in(e: Expr, name: String, known: Moves) -> Bool
+  desc Czy wyrażenie przenosi zmienną name albo wyjmuje z niej pole lub wartość.
+
+fn taken_any(steps: List<Stmt>, name: String, known: Moves) -> Bool
+  desc To samo dla bloku.
+
+fn expr_names(e: Expr) -> Names
+  desc Zmienne czytane w wyrażeniu, także w lambdach i w warunkach typów.
+  example expr_names(Expr(kind: Ident(name: "x"), line: 1, id: 1)) == put(empty_map(), "x", true)
+
+fn type_names(t: TypeExpr) -> Names
+  desc Zmienne czytane w warunkach typu.
+
+fn assigned(steps: List<Stmt>) -> Names
+  desc Zmienne przypisywane w bloku, bez zagnieżdżonych lambd.
+
+fn split_kept(steps: List<Stmt>, name: String, known: Moves) -> Bool
+  desc
+    Czy blok wyjmuje ze zmiennej name któreś pole. Bez pól, które od razu idą do wyniku: tam kopia
+    odwołania kosztuje tyle co przeniesienie, a parametr można wtedy pożyczyć.
+
+fn lent_to(steps: List<Stmt>, name: String, known: Moves) -> MaybeLent
+  desc Argumenty, do których idzie zmienna name przy ostatnim odczycie.
+
+fn keep_one(steps: List<Stmt>, name: String, known: Moves) -> Moves
+  desc Usuwa z known przeniesienia zmiennej name w tym bloku.
+
+fn ref_lets(steps: List<Stmt>, known: Moves) -> List<Int>
+  desc
+    Przypisania `x = at(xs, i)`, które mogą trzymać odwołanie do elementu zamiast kopii: x i xs nie są
+    w bloku zmieniane ani przenoszone. Zwraca numery wyrażeń po prawej stronie.

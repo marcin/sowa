@@ -273,6 +273,19 @@ impl Code {
         }
     }
 
+    // Dla sowa dump code.
+    pub fn show(&self) -> String {
+        let mut s: String = self.w.iter().map(|w| format!("{w:08x}\n")).collect();
+        for (at, rel, sym) in &self.rels {
+            let r = if *rel == Rel::Call { "call" } else { "page" };
+            s.push_str(&format!("{at} {r} {sym:?}\n"));
+        }
+        let mut fns: Vec<_> = self.fns.iter().map(|(f, at)| (*at, format!("fn {f}"))).collect();
+        fns.extend(self.thunks.iter().map(|(t, at)| (*at, format!("{t:?}"))));
+        fns.sort();
+        fns.iter().for_each(|(at, n)| s.push_str(&format!("{at} {n}\n")));
+        s
+    }
     pub fn fn_at(&self, f: u32) -> Option<usize> {
         self.fns.get(&f).map(|w| w * 4)
     }
@@ -579,7 +592,8 @@ fn alloc(f: &Func) -> Alloc {
     }
 
     let mut order: Vec<u32> = (0..n as u32).filter(|r| from[*r as usize] != u32::MAX).collect();
-    order.sort_unstable_by_key(|r| from[*r as usize]);
+    // Sortowanie stabilne, żeby wynik nie zależał od wersji biblioteki Rusta.
+    order.sort_by_key(|r| from[*r as usize]);
     let mut friend: HashMap<Reg, Reg> = HashMap::new();
     for (d, s) in same {
         friend.insert(d, s);

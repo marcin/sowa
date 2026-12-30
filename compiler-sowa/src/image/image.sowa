@@ -1,0 +1,41 @@
+desc
+  Plik programu bez linkera (macOS na Apple Silicon). Szablon to gotowy program z samym runtime i miejscem na
+  kod: segmentem __SOWA. Program powstaje z kopii szablonu, w której ten segment dostaje rozkazy i dane,
+  a całość nowy podpis, bo bez podpisu system jej nie uruchomi.
+
+type Kind = Mini | Full
+  desc Mini wystarcza programom bez zasobów Server, Files i ExecutableFiles.
+
+type Template
+  desc
+    bin to plik szablonu. Reszta to adresy: pierwszego rozkazu programu, kolejnych funkcji runtime
+    i wspólnych wariantów bez pól.
+
+  bin: Bytes
+  code: Int
+  helpers: List<Int>
+  ones: Int
+
+type BadImage
+  message: String
+
+fn kind_of(types: List<String>) -> Kind
+  desc Szablon dla programu z zasobami tych typów.
+  example kind_of(["Terminal", "Files"]) == Full
+
+fn read_template(files: Files, folder: String, kind: Kind) -> Template | FileError
+  desc Czyta z katalogu folder pliki mini.bin i mini.tab albo full.bin i full.tab.
+
+fn max_ones() -> Int
+  desc Na tyle wspólnych wariantów bez pól jest miejsce w szablonie. Program, który ma ich więcej, nie powstanie.
+  example max_ones() == 4096
+
+fn data_base(template: Template, words: Int) -> Int
+  desc Adres danych programu, który ma tyle rozkazów.
+
+fn placed(data: Bytes, places: List<FnPlace>, starts: Map<Int, Int>) -> Bytes
+  desc Dane z wpisanym położeniem funkcji. starts to numer pierwszego rozkazu każdej funkcji.
+  example to_hex(placed(bytes([1, 2, 3, 4, 5]), [FnPlace(offset: 1, id: 7)], put(empty_map(), 7, 64))) == "0100010000"
+
+fn linked(template: Template, words: List<Int>, data: Bytes, name: String) -> Bytes | BadImage
+  desc Gotowy plik. Rozkazy mają już wpisane adresy. Nazwa pliku trafia do podpisu.

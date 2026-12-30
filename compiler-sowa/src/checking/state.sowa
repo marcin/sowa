@@ -1,0 +1,121 @@
+desc Stan sprawdzania: błędy, zmienne w zasięgu i to, co wiadomo o literałach.
+
+type State
+  desc
+    owner i result to nazwa i wynik sprawdzanej funkcji; pusta nazwa to krok testu. homes: wariant → typ,
+    w którym go zapisano. overlay to parametry lambd, o których typ właśnie pytamy.
+
+  env: names.Env
+  homes: Map<String, String>
+  path: String
+  owner: String
+  result: MaybeType
+  scopes: Scopes
+  overlay: List<Local>
+  errors: List<Diag>
+  warnings: List<Diag>
+  lambda: InLambda
+  body: List<Stmt>
+  matched: List<String>
+  literals: LiteralPass
+  mixes: List<Mix>
+
+type InLambda
+  desc
+    Gdzie stoi wyrażenie. depth to głębokość lambd: return w lambdzie nie wychodzi z funkcji. each to funkcja
+    listowa, która dostaje lambdę, np. map. owner to nazwa każdej takiej funkcji, a outside mówi, ile zmiennych
+    stoi na zewnątrz (-1: to nie lambda).
+
+  depth: Int
+  each: String
+  owner: String
+  outside: Int
+
+type LiteralPass
+  desc
+    Przebieg money_literals (active). grown: zmienne zaczęte od Int, do których trafia kwota albo Float, po id
+    pierwszej wartości. wanted: działania, które dostały już dany typ.
+
+  active: Bool
+  found: Literals
+  grown: Map<Int, TypeExpr>
+  wanted: Map<String, Bool>
+
+type Mix
+  desc
+    Int obok Float w liście albo w słowniku. Czeka do końca, bo typ miejsca może przyjmować oba,
+    np. List<Int | Float>, a wtedy want go zdejmuje.
+
+  id: Int
+  diag: Diag
+
+type Local
+  name: String
+  shape: MaybeType
+
+type Scopes
+  desc
+    Zmienne na stosie: vars to numer w all po numerze miejsca, floor to początek najbliższego zakresu, visible
+    to miejsce zmiennej o danej nazwie (-1: poza zasięgiem), a done to zmienne z zamkniętych zakresów. Zmieniona
+    zmienna dostaje nowy numer w all.
+
+  all: List<Var>
+  vars: Map<Int, Int>
+  height: Int
+  floor: Int
+  visible: Map<String, Int>
+  done: List<Var>
+
+type Var
+  desc
+    shape to typ z sygnatury albo wywnioskowany z wartości. hides to miejsce zmiennej, którą ta zasłania (-1: żadnej),
+    a -2 znaczy, że sama jest zasłonięta przez wcześniejszą z tego samego zakresu.
+
+  name: String
+  is_var: Bool
+  used: Bool
+  line: Int
+  shape: MaybeType
+  first: MaybeFirst
+  hides: Int
+
+type MaybeFirst = NoFirst | First(id: Int, int: String)
+  desc Pierwsza wartość `var` i Int, który w niej stoi, np. n w `var x = n`.
+
+type MaybeVar = NoVar | Var
+
+fn new_state(env: names.Env, literals: LiteralPass) -> State
+
+fn err(s: State, line: Int, message: String) -> State
+
+fn err_in(s: State, file: String, line: Int, message: String) -> State
+
+fn warn_in(s: State, file: String, line: Int, message: String) -> State
+
+fn diag(file: String, line: Int, message: String) -> Diag
+
+fn in_params(s: State, params: List<Param>) -> State
+  desc Nowy zasięg z samymi parametrami.
+
+fn open_scope(s: State) -> State
+
+fn close_scope(s: State, floor: Int) -> State
+  desc floor to początek zakresu, do którego wracamy.
+
+fn declare(s: State, name: String, is_var: Bool, line: Int, shape: MaybeType) -> State
+
+fn bind(s: State, name: String, line: Int, shape: MaybeType) -> State
+  desc Nowa nazwa, która nie może zasłonić innej.
+
+fn find_var(s: State, name: String) -> MaybeVar
+
+fn is_outside(s: State, name: String) -> Bool
+  desc Czy nazwa stoi na zewnątrz najbliższej lambdy.
+
+fn mark_used(s: State, name: String) -> State
+
+fn set_first(s: State, name: String, first: MaybeFirst) -> State
+
+fn set_shape(s: State, name: String, shape: MaybeType) -> State
+
+fn local_shape(s: State, name: String) -> MaybeType

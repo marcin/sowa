@@ -220,9 +220,13 @@ pub struct Func {
 impl Func {
     // Do szukania błędów w kompilatorze (SOWA_IR=1).
     pub fn show(&self, id: usize) -> String {
-        let mut s = format!("fn {} {} {:?} miejsca {:?}\n", id, self.name, self.params, self.slots);
+        let regs: String = self.regs.iter().map(|c| if *c == Class::Int { 'i' } else { 'f' }).collect();
+        let mut s = format!("fn {} {} {:?} miejsca {:?} bloki {} rejestry {}\n", id, self.name, self.params, self.slots, self.blocks.len(), regs);
+        for (cc, r, a, b) in &self.early {
+            s.push_str(&format!("  wcześnie {:?} {} {:?} {:?}\n", cc, r, a, b));
+        }
         for l in &self.order {
-            s.push_str(&format!("{}:\n", l));
+            s.push_str(&format!("{}: {}\n", l, self.blocks[*l as usize].depth));
             for i in &self.blocks[*l as usize].ins {
                 s.push_str(&format!("    {:?}\n", i));
             }

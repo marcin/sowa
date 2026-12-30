@@ -1,0 +1,7 @@
+desc Wywołania funkcji w treści, po kolei.
+
+type CallAt
+  name: String
+  line: Int
+
+fn calls_in(steps: List<Stmt>) -> List<CallAt>

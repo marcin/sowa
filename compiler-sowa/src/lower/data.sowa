@@ -1,0 +1,49 @@
+desc Dane programu: opis typów, stałe i teksty (data.rs). Czyta je runtime.
+
+fn new_data() -> Data
+  desc Puste dane.
+
+fn new_desc() -> Desc
+  desc Pusty opis.
+
+fn add_words(d: Desc, words: List<Int>) -> Desc
+  desc Dopisuje liczby (Rust: .n(a).n(b)).
+  example add_words(new_desc(), [1, 2]).w == [1, 2]
+
+fn desc_long(d: Desc, high: Int, low: Int) -> Desc
+  desc Liczba 64-bitowa: najpierw młodsze 32 bity.
+  example desc_long(new_desc(), 1, 2).w == [2, 1]
+
+fn desc_float(d: Desc, x: Float) -> Desc
+  desc Bity liczby Float (f64::to_bits). Rozkłada ją działaniami, które są dokładne: razy dwa i przez dwa.
+  example desc_float(new_desc(), 1.0).w == [0, 1072693248]
+  example desc_float(new_desc(), -2.5).w == [0, 3221487616]
+
+fn desc_fn(d: Desc, id: Int) -> Desc
+  desc Miejsce na położenie funkcji.
+
+fn desc_text(s: Low, d: Desc, text: String) -> MadeDesc
+  desc Dopisuje położenie tekstu i jego długość w bajtach.
+
+fn desc_texts(s: Low, d: Desc, texts: List<String>) -> MadeDesc
+  desc Kilka tekstów po kolei.
+
+fn desc_bytes(s: Low, d: Desc, b: Bytes) -> MadeDesc
+  desc Jak desc_text, dla zawartości pliku.
+
+fn desc_opt(s: Low, d: Desc, text: facts.MaybeText) -> MadeDesc
+  desc 0, gdy tekstu nie ma, a jak jest, to 1 i tekst.
+
+fn join_desc(d: Desc, other: Desc) -> Desc
+  desc Dopisuje cały inny opis.
+  example join_desc(add_words(new_desc(), [7]), desc_fn(new_desc(), 3)).fns == [FnPlace(offset: 1, id: 3)]
+
+fn text_offset(s: Low, text: String) -> MadeInt
+  desc Położenie tekstu w danych. Ten sam tekst leży w nich raz.
+
+fn put_desc(s: Low, d: Desc) -> MadeInt
+  desc Zapisuje opis w danych i oddaje jego położenie. Ten sam opis bez funkcji leży w nich raz.
+
+fn le_word(x: Int) -> Bytes
+  desc Liczba 32-bitowa jako cztery bajty, od najmłodszego.
+  example le_word(258) == bytes([2, 1, 0, 0])

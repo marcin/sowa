@@ -1,0 +1,3 @@
+desc Sekcja [review] z sowa.toml. Odpowiada diags z compiler/src/sign.rs.
+
+fn check_review(project: load.Project) -> Checked

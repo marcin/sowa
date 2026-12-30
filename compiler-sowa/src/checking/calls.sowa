@@ -1,0 +1,48 @@
+desc Argumenty wywołań: funkcji, konstruktorów, funkcji wbudowanych, metod uprawnień i operatorów.
+
+type MaybeParam = NoParam | Param
+
+fn param_for(params: List<Param>, arg: Arg, place: Int) -> MaybeParam
+  desc Parametr, do którego trafia argument: po nazwie, a bez niej po miejscu.
+
+fn check_operator(s: State, b: Binary, line: Int) -> State
+  desc
+    Operatory na wartościach o znanej podstawie typu. Int i Money liczą się razem, `+` łączy też teksty
+    i listy, a porównania wymagają tego samego typu po obu stronach.
+
+fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
+  desc Wywołanie funkcji wbudowanej: liczba argumentów i ich typy, gdy są znane.
+
+fn check_run_main(s: State, args: List<Arg>, line: Int) -> State
+
+fn check_function(s: State, callee: FnDecl, args: List<Arg>, line: Int) -> State
+  desc
+    Argument o znanej podstawie typu musi pasować do parametru, a uprawnienie przekazane dalej do
+    uprawnienia: Db można dać tam, gdzie DbRead.
+
+fn check_constructor(s: State, name: String, args: List<Arg>, line: Int) -> State
+
+fn check_fields(s: State, record: String, given: List<WithField>, line: Int) -> State
+  desc
+    Pola rekordu w `r with pole: wartość` i w `R(pole: wartość)`: pole musi istnieć, a wartość o znanej
+    podstawie typu musi do niego pasować.
+
+fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, line: Int) -> State
+  desc Argumenty metody Terminal, Files, ExecutableFiles albo bazy: liczba, nazwy i typy.
+
+fn check_mail(s: State, args: List<Arg>, line: Int) -> State
+  desc mail.send(to, subject, body): adresat, temat i treść HTML.
+
+fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
+  desc web.serve(req => …): pola żądania, które serwer wypełnia, i odpowiedzi, które umie wysłać.
+
+fn check_try(s: State, value: Expr, line: Int) -> State
+  desc `try f(...)`: błędy f muszą mieścić się w wyniku funkcji, w której stoi try.
+
+fn want_bool(s: State, e: Expr, what: String, line: Int) -> State
+
+fn plural(count: Int, one: String, few: String, many: String) -> String
+  desc Liczba z rzeczownikiem w dobrej formie.
+  example plural(1, "plik", "pliki", "plików") == "1 plik"
+  example plural(22, "plik", "pliki", "plików") == "22 pliki"
+  example plural(12, "plik", "pliki", "plików") == "12 plików"

@@ -1,0 +1,96 @@
+desc
+  Kodowanie rozkazów. Funkcja z listą w wyniku daje tyle rozkazów, ile trzeba, czasem żadnego. d to rejestr
+  z wynikiem, a s, n i m to rejestry z danymi.
+
+fn sp() -> Int
+fn zero() -> Int
+  desc Rejestr, z którego zawsze czyta się zero.
+
+fn s0() -> Int
+  desc Rejestry robocze s0, s1 i s2 niczego nie trzymają między instrukcjami.
+
+fn s1() -> Int
+fn s2() -> Int
+
+fn error_reg() -> Int
+  desc Błąd w czasie sprzątania. Czeka w x29, który i tak wraca z ramki na końcu funkcji.
+
+fn hex(words: List<Int>) -> String
+  desc Rozkazy szesnastkowo.
+  example hex([3596551104, 1]) == "d65f03c0 00000001"
+
+fn hex_word(w: Int) -> String
+fn three(op: Int, d: Int, n: Int, m: Int) -> Int
+  desc Rozkaz z trzema rejestrami na zwykłych miejscach.
+
+fn return_word() -> Int
+
+fn copy_int(d: Int, s: Int) -> List<Int>
+  example hex(copy_int(3, 19)) == "aa1303e3"
+  example copy_int(3, 3) == []
+
+fn copy_float(d: Int, s: Int) -> List<Int>
+  example hex(copy_float(8, 0)) == "1e604008"
+
+fn copy_reg(float: Bool, d: Int, s: Int) -> List<Int>
+fn set_int(d: Int, x: Int) -> List<Int>
+  example hex(set_int(0, 42)) == "d2800540"
+  example hex(set_int(1, -2)) == "92800021"
+  example hex(set_int(1, 65538)) == "d2800041 f2a00021"
+
+fn set_wide(d: Int, w: Wide) -> List<Int>
+  example hex(set_wide(2, Wide(high: 1431655765, low: 1431655765))) == "b200f3e2"
+
+fn add_int(d: Int, n: Int, x: Int) -> List<Int>
+  desc d = n + x bez zmiany flag. Przy dużej stałej niszczy s1.
+  example hex(add_int(31, 31, -32)) == "d10083ff"
+  example hex(add_int(0, 1, 4097)) == "91400420 91000400"
+
+fn add_wide(d: Int, n: Int, w: Wide) -> List<Int>
+
+fn compare_int(n: Int, x: Int, tmp: Int) -> List<Int>
+  desc Ustawia flagi. Przy dużej stałej niszczy tmp.
+  example hex(compare_int(2, -1, 17)) == "b100045f"
+
+fn compare_wide(n: Int, w: Wide, tmp: Int) -> List<Int>
+fn compare_regs(n: Int, m: Int) -> Int
+
+fn load(size: Size, t: Int, base: Int, offset: Int) -> List<Int>
+  desc Czyta do t z pamięci pod adresem base + offset.
+  example hex(load(SizeX, 1, 31, 16)) == "f9400be1"
+  example hex(load(SizeB, 1, 2, -1)) == "385ff041"
+
+fn store(size: Size, t: Int, base: Int, offset: Int) -> List<Int>
+  example hex(store(SizeD, 8, 31, 8)) == "fd0007e8"
+
+type Spot
+  desc Miejsce w pamięci: base to rejestr z adresem, a words to rozkazy, które trzeba przed tym wykonać.
+
+  base: Int
+  offset: Int
+  words: List<Int>
+
+fn copy_memory(to: Spot, from: Spot, size: Int) -> List<Int>
+  desc Kopia po 16 bajtów.
+
+fn jump_word() -> Int
+  desc Skok, w który trzeba jeszcze wpisać odległość.
+
+fn is_jump_word(w: Int) -> Bool
+fn jump_if(cc: Int) -> Int
+fn jump_if_zero(r: Int) -> Int
+fn jump_if_not_zero(r: Int) -> Int
+
+fn near_distance(words: Int) -> Int
+  desc Odległość na jej miejscu w skoku z warunkiem.
+
+fn low_part(x: Int, size: Int) -> Int
+  desc Najniższe bity liczby ze znakiem; size to potęga dwójki większa od niej.
+  example low_part(-1, 8) == 7
+
+fn compare_code(cc: Compare) -> Int
+  desc Numer warunku w rozkazie.
+
+fn opposite(cc: Int) -> Int
+  desc Numer przeciwnego warunku.
+  example opposite(compare_code(CcLt)) == compare_code(CcGe)
