@@ -1,0 +1,21 @@
+fn parse_toml(source: String) -> Map<String, List<TomlEntry>> | TomlError
+  _ = source
+  return empty_map()
+
+fn section(toml: Map<String, List<TomlEntry>>, name: String) -> List<TomlEntry>
+  return get(toml, name) as List<TomlEntry> or []
+
+fn toml_field(value: TomlValue, name: String) -> TomlValue | NoKey
+  match value
+    TomlTable t =>
+      var found = NoKey
+      for f in t.fields
+        if f.name == name && found is NoKey
+          found = f.value
+      return found
+    _ => return NoKey
+
+fn toml_text(value: TomlValue, name: String) -> String | NoKey
+  match (try toml_field(value, name))
+    TomlText t => return t.text
+    _ => return NoKey
