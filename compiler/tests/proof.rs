@@ -29,7 +29,7 @@ fn falszywe_twierdzenia_sa_bledem() {
     for name in ["zle", "typy"] {
         let dir = all.join(name);
         let mut want = vec![];
-        for file in [format!("impl/{}.sowa", name), format!("src/{}.sowa", name)] {
+        for file in [format!("impl/{}.sw", name), format!("src/{}.sowa", name)] {
             let text = std::fs::read_to_string(dir.join(&file)).unwrap();
             want.extend(text.lines().enumerate().filter(|(_, l)| l.starts_with("  proof ")).map(|(i, _)| format!("{}:{}", file, i + 1)));
         }
@@ -81,7 +81,7 @@ IFS
     let args = each(&|i| format!("f{}", i), ", ");
     let ifs = each(&|i| format!("  if f{}\n    sum = sum + 1", i), "\n");
     let [src, body] = [src, body].map(|s| s.replace("FLAGS", &flags).replace("ARGS", &args).replace("IFS", &ifs));
-    let dir = files("proof-komunikaty", &[("sowa.toml", TOML), ("src/app.sowa", &src), ("impl/app.sowa", &body)]);
+    let dir = files("proof-komunikaty", &[("sowa.toml", TOML), ("src/app.sowa", &src), ("impl/app.sw", &body)]);
     let out = sowa(&dir, &["check"], b"");
     let hint = "    popraw kod, zawęź typ parametru albo zamień proof na property\n";
     let loops = "o wyniku down wiadomo tylko to, co mówi jego typ, bo funkcja ma pętlę";
@@ -117,7 +117,7 @@ fn uprawnienia_impl_i_tests() {
 {ADD}  return a + b\n\nfn twice(n: Int) -> Int\n  proof twice(n) == n + n\n  proof twice(n) != 7\n  return add(n, n)\n"
     );
     let tests = format!("{ADD}  proof add(a, b) == add(b, a)\n  proof add(a, b) > a\n");
-    let dir = files("proof-miejsca", &[("sowa.toml", toml), ("src/main.sowa", &src), ("impl/main.sowa", &body), ("tests/main.sowa", &tests)]);
+    let dir = files("proof-miejsca", &[("sowa.toml", toml), ("src/main.sowa", &src), ("impl/main.sw", &body), ("tests/main.sowa", &tests)]);
     let out = sowa(&dir, &["check"], b"");
     let errors: Vec<&str> = out.stderr.lines().filter_map(|l| l.strip_prefix("błąd: ")).collect();
     let year = "src/main.sowa:5: nie umiem udowodnić, że zawsze year(clock, n) == year(clock, n); \
@@ -145,7 +145,7 @@ fn zmiany_w_review_i_po_zatwierdzeniu() {
     let test = |lines: &str| format!("{ADD}  example add(1, 2) == 3\n{}", zero(lines));
     let project = |name: &str, line: &str| {
         let body = format!("{ADD}  return a + b\n");
-        let dir = files(name, &[("sowa.toml", TOML), ("src/app.sowa", &spec(line)), ("impl/app.sowa", &body), ("tests/app.sowa", &test(line))]);
+        let dir = files(name, &[("sowa.toml", TOML), ("src/app.sowa", &spec(line)), ("impl/app.sw", &body), ("tests/app.sowa", &test(line))]);
         git(&dir, &["init", "-q"]);
         git(&dir, &["add", "."]);
         git(&dir, &["commit", "-q", "-m", "a"]);

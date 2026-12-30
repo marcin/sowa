@@ -1,4 +1,7 @@
 fn load(root: String, files: Files) -> Project | LoadError
+  wrong = misplaced(root, files)
+  if len(wrong) > 0
+    return NotLoaded(diags: wrong)
   read = try read_project(root, 1, files)
   // Własne [libraries] biblioteki zgłasza library_rules.
   if is_library(read.project)
@@ -10,6 +13,60 @@ type Read
   project: Project
   next_id: Int
   reals: Bool
+
+// Plik z kodem nazywa się jak plik ze specyfikacją, więc różni je rozszerzenie. Testy mają .sowa,
+// bo chroni je zatwierdzenie, tak jak specyfikację.
+fn source_extension(is_impl: Bool) -> String
+  if is_impl
+    return "sw"
+  return "sowa"
+
+// Plik z rozszerzeniem z innego katalogu nie wczytałby się i nic by o tym nie mówiło.
+fn misplaced(root: String, files: Files) -> List<Diag>
+  toml = read_toml(root, files) as Map<String, List<TomlEntry>> or empty_map()
+  var out = misplaced_in(root, "", toml, files)
+  for e in section(toml, "libraries")
+    match toml_text(e.value, "path")
+      String path =>
+        lib = plain(under(root, path))
+        lib_toml = read_toml(lib, files) as Map<String, List<TomlEntry>> or empty_map()
+        out = out + misplaced_in(lib, path, lib_toml, files)
+      NoKey => _ = e
+  return out
+
+// path to ścieżka biblioteki z sowa.toml, a w samym projekcie pusty tekst.
+fn misplaced_in(root: String, path: String, toml: Map<String, List<TomlEntry>>, files: Files) -> List<Diag>
+  var out = []
+  for key in ["src", "impl", "tests"]
+    dir = setting(toml, key, key)
+    place = under(root, clean(dir))
+    shown = clean(under(path, dir))
+    out = out + misplaced_files(place, shown, key == "impl", files)
+  return out
+
+fn misplaced_files(place: String, shown: String, is_impl: Bool, files: Files) -> List<Diag>
+  right = "." + source_extension(is_impl)
+  wrong = "." + source_extension(not is_impl)
+  var dir = shown
+  while without_end(without_end(dir, "/."), "/") != dir
+    dir = without_end(without_end(dir, "/."), "/")
+  if dir == ""
+    dir = "."
+  // Przy src = "." w środku mogą leżeć inne projekty; każdy sprawdza swoje pliki sam.
+  names_there = walk(place, source_extension(not is_impl), files).filter(name => not in_other_project(place, name, files))
+  return names_there.map(name => misplaced_diag(under(shown, name), dir, wrong, right))
+
+fn misplaced_diag(path: String, dir: String, wrong: String, right: String) -> Diag
+  start = "pliki w " + dir + "/ mają rozszerzenie " + right + "; zmień nazwę na "
+  return Diag(file: path, line: 0, message: start + without_end(path, wrong) + right)
+
+fn in_other_project(place: String, name: String, files: Files) -> Bool
+  var dir = place
+  for x in but_last(segments(name))
+    dir = under(dir, x)
+    if is_project(dir, files)
+      return true
+  return false
 
 fn find_root(start: String, files: Files) -> String | NoKey
   match files.list(parent(start))
@@ -165,13 +222,14 @@ type Sources
 
 fn read_sources(before: Sources, place: String, dir: String, is_impl: Bool, is_tests: Bool, files: Files) -> Sources
   var out = before
-  for name in walk(place, "sowa", files)
+  extension = source_extension(is_impl)
+  for name in walk(place, extension, files)
     path = under(dir, name)
     match files.read(under(place, name))
       String source =>
         id = out.next_id
         out = out with reals: out.reals || has_real(source)
-        match (parse(source, path, without_extensions(name), is_impl, is_tests, id))
+        match (parse(source, path, without_end(name, "." + extension), is_impl, is_tests, id))
           syntax.ParsedFile p =>
             if is_tests
               out = out with tests: out.tests + [p.file], next_id: p.next_id
@@ -197,12 +255,6 @@ fn parse(source: String, path: String, module: String, is_impl: Bool, is_tests: 
   if is_tests
     return syntax.parse_tests(source, path, module, id)
   return syntax.parse_file(source, path, module, is_impl, id)
-
-fn without_extensions(name: String) -> String
-  var out = name
-  while without_end(out, ".sowa") != out
-    out = without_end(out, ".sowa")
-  return out
 
 // Float i Money poza literałem z kropką biorą się z typu albo z funkcji.
 fn has_real(source: String) -> Bool

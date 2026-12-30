@@ -1,3 +1,5 @@
-# GitHub nie zna Sowy, więc koloruje .sowa jak Rusta (fn, ->, match, //).
+# GitHub nie zna Sowy, więc koloruje .sowa i .sw jak Rusta (fn, ->, match, //).
 # Pełne kolorowanie w VS Code daje wtyczka z editors/vscode.
 *.sowa linguist-language=Rust
+# Bez tego GitHub bierze .sw za język Sway.
+*.sw linguist-language=Rust

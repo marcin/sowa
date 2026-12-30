@@ -44,7 +44,7 @@ struct Test {
 impl Test {
     fn new() -> Test {
         let code = format!("{}{}", MAIN, CODE);
-        let p = files("wykonywalne", &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.sowa", &code), ("docs/README.md", "# P\n")]);
+        let p = files("wykonywalne", &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.sw", &code), ("docs/README.md", "# P\n")]);
         let mut r = Rng(7);
         fs::create_dir(p.join("impl/templates")).unwrap();
         fs::write(p.join("impl/templates/big.bin"), (0..2 << 20).map(|_| r.next() as u8).collect::<Vec<_>>()).unwrap();
@@ -164,7 +164,7 @@ fn w_sowa_test() {
     let toml = format!("[project]\nname = \"p\"\n\n[resources]\ntemplates = {{ type = \"Files\", static = \"impl/templates\" }}\noutput = {{ type = \"ExecutableFiles\", dir = \"out\" }}\n{}", test);
     let src = "fn main(templates: Files, output: ExecutableFiles)\n\nfn install(name: String, templates: Files, output: ExecutableFiles) -> FileSaved | FileError\n  example\n    install(\"app\", templates, output) == FileSaved\n    install(\"../app\", templates, output) == FileRefused\n    templates.read(\"app\") == \"kod\"\n    templates.write(\"app\", \"x\") == FileRefused\n";
     let code = "fn main(templates: Files, output: ExecutableFiles)\n  match install(\"app\", templates, output)\n    _ => return\n\nfn install(name: String, templates: Files, output: ExecutableFiles) -> FileSaved | FileError\n  return output.write(name, try templates.read_bytes(\"app\"))\n";
-    let all = [("sowa.toml", &*toml), ("src/main.sowa", src), ("impl/main.sowa", code), ("impl/templates/app", "kod"), ("docs/README.md", "# P\n")];
+    let all = [("sowa.toml", &*toml), ("src/main.sowa", src), ("impl/main.sw", code), ("impl/templates/app", "kod"), ("docs/README.md", "# P\n")];
     let p = files("wykonywalne-test", &all);
     for args in [&["test"][..], &["test", "--release"]] {
         let o = sowa(&p, args, b"");

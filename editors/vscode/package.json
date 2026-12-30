@@ -2,7 +2,7 @@
   "name": "sowa",
   "displayName": "Sowa",
   "description": "Kolorowanie składni języka Sowa",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "publisher": "sowa",
   "license": "UNLICENSED",
   "repository": {
@@ -18,7 +18,7 @@
       {
         "id": "sowa",
         "aliases": ["Sowa", "sowa"],
-        "extensions": [".sowa"],
+        "extensions": [".sowa", ".sw"],
         "configuration": "./language-configuration.json"
       }
     ],

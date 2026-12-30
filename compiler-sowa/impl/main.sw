@@ -32,9 +32,11 @@ fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFil
   if command == "build"
     return try build(project, env, files, templates, output)
   terminal.write_error(diag_lines("uwaga", skipped_proofs(project)))
-  sources = plural(len(project.files) + len(project.tests), "plik", "pliki", "plików")
+  code = len(project.files.filter(f => f.is_impl))
+  specs = plural(len(project.files) - code + len(project.tests), "plik", "pliki", "plików")
+  sources = specs + " .sowa, " + plural(code, "plik", "pliki", "plików") + " .sw, "
   docs = plural(len(project.docs), "plik", "pliki", "plików")
-  return project.name + ": w porządku (" + sources + " .sowa, " + docs + " w docs/)"
+  return project.name + ": w porządku (" + sources + docs + " w docs/)"
 
 fn but_first(words: List<String>) -> List<String>
   var rest = []

@@ -78,7 +78,7 @@ fn saved(line: String, db: Db) -> String
   db.save("nests", key: 1, value: Saved(items: [nest]))
   return to_string(len(db.all<Saved>("nests")))
 "#;
-    let dir = files("json-glebokosc", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sowa", imp)]);
+    let dir = files("json-glebokosc", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sw", imp)]);
     // Każdy rekord to dwa poziomy: obiekt i lista.
     let nest = |n: usize| format!("{}{}", "{\"sub\":[".repeat(n), "]}".repeat(n));
     let other = |n: usize| format!("{{\"sub\":[],\"x\":{}{}}}", "[".repeat(n), "]".repeat(n));
@@ -102,7 +102,7 @@ fn read(line: String) -> String
   form = line as Form or return "nie"
   return to_json(form)
 "#;
-    let dir = files("json-formularz", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sowa", imp)]);
+    let dir = files("json-formularz", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sw", imp)]);
     let cases = [
         ("id=5&share=0.5&name=a+b%21", r#"{"id":5,"share":0.5,"name":"a b!"}"#),
         ("id=007&utm_source=x&debug", r#"{"id":7,"share":null}"#),
@@ -166,7 +166,7 @@ fn read(line: String) -> String
   tree = line as Tree or return "nie"
   return to_json(tree)
 "#;
-    let dir = files("json-zagniezdzony", &[("sowa.toml", TOML), ("src/main.sowa", DEEP), ("impl/main.sowa", imp)]);
+    let dir = files("json-zagniezdzony", &[("sowa.toml", TOML), ("src/main.sowa", DEEP), ("impl/main.sw", imp)]);
     let lines = r#"{"n":null,"lines":[{"name":"a","count":2},{"name":"b"}]}"#;
     let cases = [
         ("lines[0].name=a&lines[1].name=b&lines[0].count=2", lines),
@@ -215,7 +215,7 @@ fn pair(line: String) -> String
     NoValue => return "nie"
     _ => return "tak"
 "#;
-    let dir = files("json-zlosliwe", &[("sowa.toml", TOML), ("src/main.sowa", DEEP), ("impl/main.sowa", imp)]);
+    let dir = files("json-zlosliwe", &[("sowa.toml", TOML), ("src/main.sowa", DEEP), ("impl/main.sw", imp)]);
     let form = |n: usize, end: &str| format!("{}{}", "n.".repeat(n), end);
     let json = |n: usize, end: &str, rest: &str| format!("{}{}{}", "{\"n\":".repeat(n), end, format!("{}}}", rest).repeat(n));
     let keys = |start: &str| (0..100_000).map(|i| format!("{}k{}=", start, i)).collect::<Vec<_>>().join("&");

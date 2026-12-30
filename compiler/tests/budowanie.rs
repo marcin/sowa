@@ -28,7 +28,7 @@ fn set(dir: &Path, n: usize) {
     // Najpierw obok: zwykły zapis na chwilę zostawia pusty plik, a budowanie w tle może go wtedy przeczytać.
     let new = dir.join("main.nowy");
     std::fs::write(&new, code).unwrap();
-    std::fs::rename(new, dir.join("impl/main.sowa")).unwrap();
+    std::fs::rename(new, dir.join("impl/main.sw")).unwrap();
 }
 
 fn build(dir: &Path, args: &[&str], rustc: Option<&Path>) -> Command {
@@ -80,8 +80,8 @@ fn po_zmianie_jednej_funkcji_zmienia_sie_tylko_jej_modul() {
     let read = |f: &str| std::fs::read_to_string(dir.join(".sowa/app_rs.d").join(f)).unwrap();
     let before = (read("main.rs"), read("f_label.rs"), read("f_main.rs"));
     // Nowa stała w main nie zmienia ani label, ani wspólnej części programu.
-    let code = std::fs::read_to_string(dir.join("impl/main.sowa")).unwrap();
-    std::fs::write(dir.join("impl/main.sowa"), code.replace("wynik", "nowy")).unwrap();
+    let code = std::fs::read_to_string(dir.join("impl/main.sw")).unwrap();
+    std::fs::write(dir.join("impl/main.sw"), code.replace("wynik", "nowy")).unwrap();
     ok(build(&dir, &[], None));
     assert_eq!(output(&dir), "nowy 1");
     assert_eq!(read("main.rs"), before.0);

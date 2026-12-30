@@ -142,7 +142,7 @@ fn main(db: Db, terminal: Terminal)
 
 #[test]
 fn null_i_brak_pola() {
-    let dir = files("brak-wartosci", &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.sowa", IMPL)]);
+    let dir = files("brak-wartosci", &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.sw", IMPL)]);
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
     let slow = sowa(&dir, &["test", "--release"], b"");
@@ -161,7 +161,7 @@ fn bledy_kompilacji() {
     let main = "fn main(db: Db, terminal: Terminal)\n";
     let check = |name: &str, imp: &str, args: &[&str]| {
         let imp = format!("{}  terminal.write(\"\")\n\n{}", main, imp);
-        let dir = files(name, &[("sowa.toml", TOML), ("src/main.sowa", main), ("impl/main.sowa", &imp)]);
+        let dir = files(name, &[("sowa.toml", TOML), ("src/main.sowa", main), ("impl/main.sw", &imp)]);
         let r = sowa(&dir, args, b"");
         std::fs::remove_dir_all(dir).unwrap();
         r
@@ -184,7 +184,7 @@ fn bledy_kompilacji() {
     ];
     for (name, imp, at, what) in bad {
         let r = check(&format!("brak-{}", name), &format!("{}{}", T, imp), &["check"]);
-        let at = format!("błąd: impl/main.sowa:{}: ", at);
+        let at = format!("błąd: impl/main.sw:{}: ", at);
         let errs: Vec<&str> = r.stderr.lines().filter(|l| l.starts_with("błąd: ")).collect();
         assert!(errs.len() == 1 && errs[0].starts_with(&at) && errs[0].contains(what), "{}: {}", name, r.stderr);
     }

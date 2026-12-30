@@ -116,7 +116,7 @@ fn main(terminal: Terminal)
 
 #[test]
 fn lista_z_tekstu() {
-    let dir = files("json-lista", &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.sowa", IMPL)]);
+    let dir = files("json-lista", &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.sw", IMPL)]);
     for args in [&["check"][..], &["test"], &["test", "--release"]] {
         let r = sowa(&dir, args, b"");
         assert_eq!(r.code, Some(0), "{:?}: {}{}", args, r.text(), r.stderr);

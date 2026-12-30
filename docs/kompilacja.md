@@ -5,10 +5,10 @@ Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inn
 ## Cztery drogi dziś
 
 ```
-.sowa ─ lexer → parser → check ─┬─ vm.rs         → domknięcia w pamięci, od razu działa
-                                ├─ codegen_rs.rs → .sowa/app_rs.d/ → rustc (LLVM) → .sowa/app_rs
-                                ├─ native/       → kod maszynowy: w pamięci (run) albo .sowa/app (--native)
-                                └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
+.sowa i .sw ─ lexer → parser → check ─┬─ vm.rs         → domknięcia w pamięci, od razu działa
+                                      ├─ codegen_rs.rs → .sowa/app_rs.d/ → rustc (LLVM) → .sowa/app_rs
+                                      ├─ native/       → kod maszynowy: w pamięci (run) albo .sowa/app (--native)
+                                      └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
 ```
 
 | | bez rustc (w pracy) | Rust (wydanie) | własny kompilator (nowość) | JS dla Buna (Deprecated) |
@@ -112,7 +112,7 @@ Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odh
 
 Czas całego polecenia (Apple M3 Ultra, 2026-12-30, najkrótszy z 9, a dla `compiler-sowa` z 3 uruchomień):
 
-| Projekt | wiersze `.sowa` | `check`, w Sowie | `check`, w Ruście | `build`, w Sowie | `build --native`, w Ruście |
+| Projekt | wiersze `.sowa` i `.sw` | `check`, w Sowie | `check`, w Ruście | `build`, w Sowie | `build --native`, w Ruście |
 |---|---|---|---|---|---|
 | hello | 30 | 0,002 s | 0,002 s | 0,008 s | **0,003 s** |
 | todobackend | 291 | 0,004 s | 0,003 s | 0,023 s | **0,006 s** |

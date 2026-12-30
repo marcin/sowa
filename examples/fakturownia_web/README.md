@@ -27,8 +27,8 @@ Aplikacja działa pod http://localhost:8080, a faktury zapisuje w `fakturownia.d
    - `sowa.toml`: dokąd program może się połączyć, a dokąd testy,
    - `src/`: typy, sygnatury z uprawnieniami, przykłady,
    - `docs/`: założenia, instrukcję i decyzje,
-   - `impl/storage.sowa`: numerację bez luk, bo typ jej nie wyrazi,
-   - `impl/ksef_fake.sowa`: atrapę ksef.pl, bo testy przechodzą tylko wobec jej założeń.
+   - `impl/storage.sw`: numerację bez luk, bo typ jej nie wyrazi,
+   - `impl/ksef_fake.sw`: atrapę ksef.pl, bo testy przechodzą tylko wobec jej założeń.
    Resztę `impl/` PR pokazuje zwiniętą.
 4. Po zatwierdzeniu agent może poprawiać tylko resztę `impl/`. Zmiana pliku z właścicielem w CODEOWNERS, np. atrapy, wymaga ponownego zatwierdzenia ([przykład](PR.md#po-zatwierdzeniu)).
 
@@ -39,7 +39,7 @@ fakturownia_web/
   sowa.toml                    [resources]: baza, ksef.pl, serwer (zegar nie ma ustawień); [resources.test]: to samo bez sieci
   docs.lock                    pusty: wiersze dopisze sowa review, gdy człowiek potwierdzi opisy
   PR.md                        zadanie, opis PR od agenta i wynik sowa review
-  .github/CODEOWNERS           sowa.toml, docs.lock, src/, docs/, impl/storage.sowa, impl/ksef_fake.sowa
+  .github/CODEOWNERS           sowa.toml, docs.lock, src/, docs/, impl/storage.sw, impl/ksef_fake.sw
   .gitattributes               impl/ zwinięty w PR, poza storage i ksef_fake
   src/
     types.sowa                 Quantity, NetPrice, Name, Nip, VatRate, read_nip
@@ -69,10 +69,10 @@ fakturownia_web/
 | `src/web.sowa` | `handle` z kompletem uprawnień; `post_invoice` bez `Http` (wystawienie niczego nie wysyła); `get_invoice` i `get_list` tylko z `DbRead` |
 | `src/web.sowa` | `Route` jako wariant z danymi i `property`: `route(Get, invoice_path(number)) == ShowInvoice(number: number)` |
 | `src/ksef.sowa` | `proof`: kompilator udowadnia, że kwota netto w danych dla ksef.pl jest zawsze taka jak na fakturze |
-| `impl/web.sowa` | `match` z blokiem po `=>`; ramię `IssueError e` dla całej unii; `as Invoice(α.status == Issued)` zawęża status |
-| `impl/web.sowa` | `error_message`: jedno miejsce z komunikatami; nowy wariant błędu bez komunikatu to błąd kompilacji |
+| `impl/web.sw` | `match` z blokiem po `=>`; ramię `IssueError e` dla całej unii; `as Invoice(α.status == Issued)` zawęża status |
+| `impl/web.sw` | `error_message`: jedno miejsce z komunikatami; nowy wariant błędu bez komunikatu to błąd kompilacji |
 | `sowa.toml` | `[resources]` i `[resources.test]`: te same nazwy i typy, inne wartości; `ksef` w testach to `fake = "ksef_fake"` |
-| `src/ksef_fake.sowa`, `impl/ksef_fake.sowa` | atrapa jako czysta funkcja `HttpRequest -> HttpResponse`; jej kod człowiek czyta |
+| `src/ksef_fake.sowa`, `impl/ksef_fake.sw` | atrapa jako czysta funkcja `HttpRequest -> HttpResponse`; jej kod człowiek czyta |
 | `src/issuing.sowa` | przykład w kilku liniach: `invoice = try issue_invoice(form, db, clock)` na świeżej bazie z `[resources.test]` |
 | `docs/uzytkownik/faktury.md` | blok `sowa` przez `handle`: formularz, przekierowanie, wysyłka, drugi klik |
 | `docs/decyzje/002-ponowna-wysylka.md` | założenie o cudzym serwerze zapisane w atrapie i w decyzji |

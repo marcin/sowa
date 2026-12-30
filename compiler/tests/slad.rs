@@ -93,10 +93,10 @@ fn main(terminal: Terminal)
 const TOML: &str = "[project]\nname = \"slad\"\n";
 
 fn program(name: &str) -> PathBuf {
-    files(name, &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.sowa", IMPL)])
+    files(name, &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.sw", IMPL)])
 }
 
-// Numer wiersza w impl/main.sowa, w którym jest `code`.
+// Numer wiersza w impl/main.sw, w którym jest `code`.
 fn line(code: &str) -> usize {
     let all: Vec<usize> = IMPL.lines().enumerate().filter(|(_, l)| l.contains(code)).map(|(i, _)| i + 1).collect();
     assert_eq!(all.len(), 1, "{}: {:?}", code, all);
@@ -127,17 +127,17 @@ fn miejsce_dane_i_droga() {
         ("halves", zero(2), "return xs.map", "halves(xs = (wartość już zużyta), d = 0)", ""),
     ] {
         let at = line(code);
-        let mut want = format!("BŁĄD impl/main.sowa:{}: {}\n    {}\n    {}\n", at, what, IMPL.lines().nth(at - 1).unwrap().trim(), call);
+        let mut want = format!("BŁĄD impl/main.sw:{}: {}\n    {}\n    {}\n", at, what, IMPL.lines().nth(at - 1).unwrap().trim(), call);
         if !way.is_empty() {
-            want += &format!("    z down, impl/main.sowa:{} (100 razy)\n", line("return down(n - 1, d) + 1"));
+            want += &format!("    z down, impl/main.sw:{} (100 razy)\n", line("return down(n - 1, d) + 1"));
         }
-        want += &format!("    z main, impl/main.sowa:{}\n", line(&format!("[\"{}\"]", arg)));
+        want += &format!("    z main, impl/main.sw:{}\n", line(&format!("[\"{}\"]", arg)));
         assert_eq!(err(&dir, arg), want, "{}", arg);
     }
     // Zły argument to błąd wołającego, więc miejscem jest wywołanie.
     let at = line("[\"param\"]");
     let want = format!(
-        "BŁĄD impl/main.sowa:{}: half: parametr n: -4 nie jest Int(α > 0) (warunek)\n    {}\n    main(terminal)\n",
+        "BŁĄD impl/main.sw:{}: half: parametr n: -4 nie jest Int(α > 0) (warunek)\n    {}\n    main(terminal)\n",
         at,
         IMPL.lines().nth(at - 1).unwrap().trim()
     );
@@ -154,12 +154,12 @@ fn opis_jest_krotki() {
     let lines: Vec<&str> = odd.lines().collect();
     assert_eq!(lines[2], "    div(a = 1, b = 0)", "{}", odd);
     assert!(lines.len() == 19 && odd.contains("    … (pominięte wywołania: "), "{}", odd);
-    assert_eq!(lines[lines.len() - 1], format!("    z main, impl/main.sowa:{}", line("[\"odd\"]")), "{}", odd);
+    assert_eq!(lines[lines.len() - 1], format!("    z main, impl/main.sw:{}", line("[\"odd\"]")), "{}", odd);
     // Głębokość stosu zależy od komputera, ale jest jeden wiersz na wszystkie wywołania.
     let deep = err(&dir, "deep");
     let at = line("return down(n - 1, d) + 1");
-    assert!(deep.starts_with(&format!("BŁĄD impl/main.sowa:{}: zbyt głęboka rekurencja\n", at)), "{}", deep);
-    assert!(deep.lines().count() == 5 && deep.contains(&format!("    z down, impl/main.sowa:{} (", at)), "{}", deep);
+    assert!(deep.starts_with(&format!("BŁĄD impl/main.sw:{}: zbyt głęboka rekurencja\n", at)), "{}", deep);
+    assert!(deep.lines().count() == 5 && deep.contains(&format!("    z down, impl/main.sw:{} (", at)), "{}", deep);
     let long = err(&dir, "long");
     let call = long.lines().nth(2).unwrap();
     assert!(call.starts_with("    long(xs = [1, 1, 1, ") && call.contains("…") && call.contains(", t = \"ąęąę"), "{}", long);
@@ -174,7 +174,7 @@ fn gotowy_program_podaje_sama_tresc() {
     let exes = build(&dir);
     for arg in ["param", "result", "down", "odd", "pick", "first", "total", "or", "read"] {
         let fast = sowa_args(&dir, &["run"], &[arg], b"abc");
-        assert!(fast.stderr.starts_with("BŁĄD impl/main.sowa:"), "{}: {}", arg, fast.stderr);
+        assert!(fast.stderr.starts_with("BŁĄD impl/main.sw:"), "{}: {}", arg, fast.stderr);
         for exe in &exes {
             let mut c = Command::new(exe);
             c.arg(arg);
@@ -224,7 +224,7 @@ fn handle(req: Request) -> Response
 fn main(web: Server)
   web.serve(req => handle(req))
 ";
-    let dir = files("slad-serwer", &[("sowa.toml", toml), ("src/main.sowa", src), ("impl/main.sowa", code)]);
+    let dir = files("slad-serwer", &[("sowa.toml", toml), ("src/main.sowa", src), ("impl/main.sw", code)]);
     let mut c = Command::new(env!("CARGO_BIN_EXE_sowa"));
     c.arg("run").arg(&dir);
     let srv = Server::start(c);
@@ -234,15 +234,15 @@ fn main(web: Server)
     assert_eq!((good.code, good.body.as_str()), (200, "1.50"));
     let (log, err) = srv.stop();
     assert!(!log.contains("tajne") && !err.contains("tajne"), "{}{}", log, err);
-    let first = "BŁĄD impl/main.sowa:5: dzielenie przez zero
+    let first = "BŁĄD impl/main.sw:5: dzielenie przez zero
     return sum / len(order.prices)
     average(order = Order(name: \"B\", prices: []))
-    z handle, impl/main.sowa:14
-    z main, impl/main.sowa:17
+    z handle, impl/main.sw:14
+    z main, impl/main.sw:17
 ";
     assert!(err.starts_with(first), "{}", err);
     let second = &err[first.len()..];
-    assert!(second.starts_with("BŁĄD impl/main.sowa:8: reszta z dzielenia tylko dla Int: 11 % 0\n    return len(req.query) % n\n    check(req = Request("), "{}", err);
-    assert!(second.contains("path: \"/check\", query: …, body: \"x\"") && second.ends_with("\n    z handle, impl/main.sowa:12\n    z main, impl/main.sowa:17\n"), "{}", err);
+    assert!(second.starts_with("BŁĄD impl/main.sw:8: reszta z dzielenia tylko dla Int: 11 % 0\n    return len(req.query) % n\n    check(req = Request("), "{}", err);
+    assert!(second.contains("path: \"/check\", query: …, body: \"x\"") && second.ends_with("\n    z handle, impl/main.sw:12\n    z main, impl/main.sw:17\n"), "{}", err);
     std::fs::remove_dir_all(dir).unwrap();
 }

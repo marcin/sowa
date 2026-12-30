@@ -64,7 +64,7 @@ test Bez argumentów wypisuje, jak go użyć
 "#;
 
 fn repo(name: &str, changed: &[(&str, &str)]) -> PathBuf {
-    let mut all = vec![("sowa.toml", TOML), ("src/main.sowa", MAIN_SRC), ("impl/main.sowa", MAIN_IMPL), ("tests/main.sowa", TESTS)];
+    let mut all = vec![("sowa.toml", TOML), ("src/main.sowa", MAIN_SRC), ("impl/main.sw", MAIN_IMPL), ("tests/main.sowa", TESTS)];
     all.retain(|(p, _)| !changed.iter().any(|(q, _)| p == q));
     all.extend(changed.iter().filter(|(_, t)| !t.is_empty()));
     files(&format!("testy-{}", name), &all)
@@ -81,7 +81,7 @@ fn whole_program() {
     let dir = repo("caly", &[]);
     let out = sowa(&dir, &["check"], b"");
     assert_eq!((out.code, out.stderr.as_str()), (Some(0), ""), "{}", out.text());
-    assert!(out.text().contains("3 pliki .sowa"), "{}", out.text());
+    assert!(out.text().contains("(2 pliki .sowa, 1 plik .sw, "), "{}", out.text());
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
     assert!(fast.text().contains("przykłady: 3, property: 1 (po 100 przypadków), warunki wyniku: 0 (po 10 przypadków), bloki sowa w docs/: 0, testy: 2"), "{}", fast.text());
@@ -92,7 +92,7 @@ fn whole_program() {
 fn failures() {
     let tests = "test Zły wynik\n  r = run_main(args: [\"a\"])\n  r.code == 0\n  r.output == \"x\"\n\ntest Program pada\n  r = run_main(args: [\"a\"], input: \"0\")\n  r.code == 0\n\ntest Po awarii następny test działa\n  run_main().code == 2\n\ntest Błąd po try kończy test\n  n = try parse_int(\"7\")\n  n == 7\n  try parse_int(\"x\")\n";
     let main = MAIN_IMPL.replace("  terminal.write(\"razem", "  if len(all) > 0\n    terminal.write(to_string(1 / total(all)))\n  terminal.write(\"razem");
-    let dir = repo("bledy", &[("tests/main.sowa", tests), ("impl/main.sowa", &main)]);
+    let dir = repo("bledy", &[("tests/main.sowa", tests), ("impl/main.sw", &main)]);
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(1), "{}{}", fast.text(), fast.stderr);
     let text = fast.text();
@@ -107,9 +107,9 @@ fn failures() {
 fn errors() {
     let t = |s: &'static str| [("tests/main.sowa", s)];
     fails("nieznana", &t("fn totl(items: List<Int>) -> Int\n  example totl([]) == 0\n"), "w src/ nie ma funkcji totl");
-    fails("prywatna", &t("fn zero() -> Int\n  example zero() == 0\n"), "zero jest prywatna w impl/main.sowa, więc jej testy należą właśnie tam");
+    fails("prywatna", &t("fn zero() -> Int\n  example zero() == 0\n"), "zero jest prywatna w impl/main.sw, więc jej testy należą właśnie tam");
     fails("sygnatura", &t("fn total(items: List<Int>) -> Money\n  example total([]) == 0\n"), "sygnatura różni się od specyfikacji (src/main.sowa:1)");
-    fails("cialo", &t("fn total(items: List<Int>) -> Int\n  example total([]) == 0\n  return 0\n"), "ciało total należy do impl/main.sowa");
+    fails("cialo", &t("fn total(items: List<Int>) -> Int\n  example total([]) == 0\n  return 0\n"), "ciało total należy do impl/main.sw");
     fails("opis", &t("fn total(items: List<Int>) -> Int\n  desc Suma.\n  example total([]) == 0\n"), "`desc` należy do src/main.sowa");
     fails("pusta", &t("fn total(items: List<Int>) -> Int\n"), "pod total nie ma żadnego testu");
     fails("typ", &t("type A = Int\n"), "typy stoją w specyfikacji");
@@ -121,9 +121,9 @@ fn errors() {
     fails("typ-argumentu", &t("test A\n  run_main(input: 5).code == 0\n"), "run_main ma parametr input: String, a dostaje Int");
     fails("property", &t("fn total(items: List<Int>) -> Int\n  property run_main().code == total(items)\n"), "run_main uruchamia program tylko w testach");
     let body = MAIN_IMPL.replace("  return 0\n", "  return run_main().code\n");
-    fails("w-kodzie", &[("impl/main.sowa", &body)], "run_main uruchamia program tylko w testach");
+    fails("w-kodzie", &[("impl/main.sw", &body)], "run_main uruchamia program tylko w testach");
     let own = format!("{}\nfn run_main() -> Int\n  return 0\n", MAIN_IMPL);
-    fails("wlasna", &[("impl/main.sowa", &own)], "run_main to w testach uruchomienie całego programu");
+    fails("wlasna", &[("impl/main.sw", &own)], "run_main to w testach uruchomienie całego programu");
     let toml = TOML.replace("db       = { type = \"Db\", url = \"memory\" }\n", "");
     fails("bez-zasobu", &[("sowa.toml", &toml)], "main dostaje db: Db, którego nie ma w [resources.test]");
     fails("w-src", &[("src/main.sowa", &format!("{}\ntest A\n  1 == 1\n", MAIN_SRC))], "test");
@@ -137,7 +137,7 @@ fn server_and_library() {
         &[
             ("sowa.toml", toml),
             ("src/main.sowa", "fn main(server: Server)\n"),
-            ("impl/main.sowa", "fn main(server: Server)\n  server.serve(r => Response(status: 200, body: \"ok\"))\n"),
+            ("impl/main.sw", "fn main(server: Server)\n  server.serve(r => Response(status: 200, body: \"ok\"))\n"),
             ("tests/main.sowa", "test A\n  run_main().code == 0\n"),
         ],
     );
@@ -149,7 +149,7 @@ fn server_and_library() {
             &[
                 ("sowa.toml", "[project]\nname = \"lib\"\n"),
                 ("src/lib.sowa", "fn twice(n: Int) -> Int\n  example twice(1) == 2\n"),
-                ("impl/lib.sowa", "fn twice(n: Int) -> Int\n  return n * 2\n"),
+                ("impl/lib.sw", "fn twice(n: Int) -> Int\n  return n * 2\n"),
                 ("tests/lib.sowa", tests),
             ],
         )
@@ -165,9 +165,9 @@ fn directories() {
     let base = [
         ("sowa.toml", "[project]\nname = \"app\"\n"),
         ("src/main.sowa", "fn main(terminal: Terminal)\n"),
-        ("impl/main.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(sales.count(Big)))\n"),
+        ("impl/main.sw", "fn main(terminal: Terminal)\n  terminal.write(to_string(sales.count(Big)))\n"),
         ("src/sales/orders.sowa", "type Size = Small | Big\n\nfn count(s: Size) -> Int\n  example count(Small) == 1\n"),
-        ("impl/sales/orders.sowa", "fn count(s: Size) -> Int\n  match s\n    Small => return 1\n    Big => return 2\n"),
+        ("impl/sales/orders.sw", "fn count(s: Size) -> Int\n  match s\n    Small => return 1\n    Big => return 2\n"),
     ];
     let main = base[2].1.replace("Big", "sales.Big");
     let with = |name: &str, tests: &[(&str, &str)]| {

@@ -25,7 +25,7 @@ O tym, do czego należy linia, decyduje wcięcie w kolumnach, a nie w znakach. T
 
 Reguły Markdowna mówią o kilku rodzajach znaków: interpunkcja ASCII, dowolna interpunkcja, odstęp ASCII, dowolny odstęp. Każdy rodzaj to osobna funkcja w `characters.sowa`, żeby reguły dało się czytać słowami.
 
-Nazwy takie jak `&copy;` to pełna lista z HTML-a. Zajmuje większość `impl/characters.sowa`. Nieznana nazwa zostaje zwykłym tekstem. Znak o numerze 0 zamienia się w `U+FFFD`.
+Nazwy takie jak `&copy;` to pełna lista z HTML-a. Zajmuje większość `impl/characters.sw`. Nieznana nazwa zostaje zwykłym tekstem. Znak o numerze 0 zamienia się w `U+FFFD`.
 
 Koniec linii `\r\n` albo `\r` znaczy to samo co `\n`. Znak `U+FEFF` na początku pliku znika.
 

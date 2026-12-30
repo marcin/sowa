@@ -19,7 +19,7 @@ fn check_sources(s: State, project: load.Project, name: String, f: names.FnEntry
   match f.spec, f.imp
     names.FnSource spec, names.FnSource imp => return check_pair(s, project, name, spec, imp)
     names.FnSource spec, _ =>
-      place = project.impl_dir + "/" + spec.file.module + ".sowa"
+      place = project.impl_dir + "/" + spec.file.module + ".sw"
       return err_in(s, spec.file.path, spec.decl.line, name + " nie ma ciała w " + place)
     _, names.FnSource imp =>
       if imp.decl.body == NoBody
@@ -37,7 +37,7 @@ fn check_pair(s: State, project: load.Project, name: String, spec: names.FnSourc
     text = "sygnatura różni się od specyfikacji (" + place + "):\n  src:  " + want + "\n  impl: " + have
     out = err_in(out, imp.file.path, line, text)
   if spec.file.module != imp.file.module
-    place = project.impl_dir + "/" + spec.file.module + ".sowa"
+    place = project.impl_dir + "/" + spec.file.module + ".sw"
     text = name + " jest w specyfikacji " + spec.file.path + ", więc jego ciało należy do " + place
     out = err_in(out, imp.file.path, line, text)
   if spec.decl.body is Body
@@ -53,9 +53,9 @@ fn check_private_calls(s: State, project: load.Project, file: SourceFile, steps:
     match names.find_fn(out.env, c.name)
       names.FnEntry f =>
         if f.spec == names.NoFn && f.file.module != file.module
-          home = f.file.module + ".sowa"
-          start = c.name + " jest prywatna w " + project.impl_dir + "/" + home + "; żeby wołać ją z " + file.module
-          out = err_in(out, file.path, c.line, start + ", dodaj ją do " + project.src_dir + "/" + home)
+          home = f.file.module
+          start = c.name + " jest prywatna w " + project.impl_dir + "/" + home + ".sw; żeby wołać ją z " + file.module
+          out = err_in(out, file.path, c.line, start + ", dodaj ją do " + project.src_dir + "/" + home + ".sowa")
       NoKey => out = out
   return out
 

@@ -368,6 +368,8 @@ fn check_as(s: State, e: Expr, a: AsType) -> State
   hint = never_as(have, to)
   if hint != ""
     out = err(out, e.line, have + " nigdy nie jest " + to + "; " + hint)
+  if have == "String"
+    out = check_json_key(out, a.shape, e.line)
   out = check_shape(out, a.shape)
   match a.alt
     ValueAlt v => return check_or(want(check_expr(out, v.value), v.value, a.shape), v.value, a.shape, e.line)
@@ -377,6 +379,14 @@ fn check_as(s: State, e: Expr, a: AsType) -> State
         NoExpr => return out
     BlockAlt b => return check_steps(out, b.steps)
     NoAlt => return out
+
+// W JSON-ie klucz jest tekstem, więc słownik z innym kluczem nigdy by nie wyszedł.
+fn check_json_key(s: State, shape: TypeExpr, line: Int) -> State
+  found = entry(s.env, shape) as Entry or return s
+  key = base(s.env, found.key)
+  if key == "" || key == "String"
+    return s
+  return err(s, line, "String nigdy nie jest słownikiem z kluczem " + key + "; w JSON-ie kluczem może być tylko String")
 
 // `as Float or n` daje Float, ale elementów listy ani słownika `or` nie zamienia.
 fn check_or(s: State, value: Expr, shape: TypeExpr, line: Int) -> State
@@ -507,8 +517,6 @@ fn check_list_method(s: State, kind: String, m: MethodCall, line: Int) -> State
 // `as` nie przelicza wartości, więc przy tych parach zawsze wyszłoby to, co stoi po `or`. Podpowiedź, czego użyć.
 fn never_as(have: String, to: String) -> String
   match have + " " + to
-    "String List" => return "JSON czyta się przez `as` na rekord z takim polem"
-    "String Map" => return "JSON czyta się przez `as` na rekord z takim polem"
     "String Int" => return "liczbę z napisu daje parse_int(s)"
     "String Float" => return "liczbę z napisu daje parse_float(s)"
     "String Money" => return "kwotę z napisu daje parse_money(s)"

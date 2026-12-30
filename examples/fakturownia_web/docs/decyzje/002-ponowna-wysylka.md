@@ -14,7 +14,7 @@ Aplikacja zakłada, że ksef.pl dla tego samego numeru faktury zwraca zawsze ten
 ## Jak tego pilnować
 
 - Założenie jest zapisane w atrapie {ksef_fake}: ta sama faktura daje zawsze ten sam numer `KSEF-<numer faktury>`. Atrapa to czysta funkcja, więc inaczej się nie da.
-- Kod atrapy człowiek czyta (`impl/ksef_fake.sowa` jest w CODEOWNERS). Jeśli prawdziwy ksef.pl działa inaczej, najpierw zmienia się atrapę i tę decyzję, a dopiero potem kod.
+- Kod atrapy człowiek czyta (`impl/ksef_fake.sw` jest w CODEOWNERS). Jeśli prawdziwy ksef.pl działa inaczej, najpierw zmienia się atrapę i tę decyzję, a dopiero potem kod.
 
 ## Konsekwencje
 

@@ -3,4 +3,4 @@
 # Wyjątek: numeracja, której kod człowiek czyta (jest też w .github/CODEOWNERS).
 impl/**               linguist-generated=true
 tests/**              linguist-generated=true
-impl/numbering.sowa   -linguist-generated
+impl/numbering.sw     -linguist-generated
