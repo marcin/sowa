@@ -78,9 +78,11 @@ fn statement(s: Stmt, after: Flow, outer: Names) -> Flow
         NoExpr => return after with live: empty_map()
         Expr e => return mark(e, (after with live: empty_map()), outer)
     IfStmt x =>
+      // Najpierw live, żeby after przeszło do gałęzi bez kopiowania moves.
+      live = after.live
       then = block(x.then, after, outer)
       both = then.live
-      other = block(steps_of(x.otherwise), Flow(moves: then.moves, live: after.live), outer)
+      other = block(steps_of(x.otherwise), Flow(moves: then.moves, live: live), outer)
       return mark(x.cond, (other with live: union(both, other.live)), outer)
     WhileStmt x =>
       start = union(after.live, expr_names(x.cond))
@@ -90,21 +92,27 @@ fn statement(s: Stmt, after: Flow, outer: Names) -> Flow
       live = union(after.live, needed(x.body, after.live))
       return mark(x.list, (block(x.body, (after with live: live), outer) with live: live), outer)
     MatchStmt x =>
-      var known = after.moves
+      next = after.live
+      var flow = after
       var live = empty_map()
       for a in x.arms
-        flow = block(a.body, Flow(moves: known, live: after.live), outer)
+        flow = block(a.body, (flow with live: next), outer)
         live = union(live, flow.live)
-        known = flow.moves
       for e in x.subjects
         live = union(live, expr_names(e))
-      return Flow(moves: known, live: live)
+      return flow with live: live
 
+// Dopisuje mniejszy zbiór do większego, bo żywych zmiennych bywa dużo.
 fn union(a: Names, b: Names) -> Names
-  var all = a
-  for name in keys(b)
-    all = put(all, name, true)
-  return all
+  if len(a) < len(b)
+    return add_names(b, a)
+  return add_names(a, b)
+
+fn add_names(all: Names, more: Names) -> Names
+  var found = all
+  for name in keys(more)
+    found = put(found, name, true)
+  return found
 
 // Zmienne czytane w bloku albo po nim (after), zanim blok nada im nową wartość. Na końcu obrotu pętli
 // potrzebne są te z następnego obrotu, więc zmienną ustawianą na początku obrotu można przenieść.
