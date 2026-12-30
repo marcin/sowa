@@ -15,7 +15,7 @@ fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFil
 // tidy i code czytają kod pośredni z pliku, a ir bierze go z pliku albo z projektu, gdy ścieżka to katalog.
 fn dump_path(terminal: Terminal, files: Files, stage: String, path: String)
   file_stages = ["tokens", "tree", "exprs", "block", "ir", "tidy", "code"]
-  if contains(file_stages, stage) && not (stage == "ir" && files.read(path + "/sowa.toml") is String)
+  if contains(file_stages, stage) && not (stage == "ir" && files.list(path) is List<String>)
     match files.read(path)
       String source => terminal.write(dump_file(stage, source, path))
       _ => terminal.write("błąd: " + path + ": nie da się przeczytać\n")
