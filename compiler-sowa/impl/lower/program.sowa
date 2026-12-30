@@ -111,7 +111,7 @@ fn entry_body(c: Ctx, s: Low, name: String, given: Int) -> Low
           g = done(g, v)
       while len(vs) < n
         vs = vs + [unit_val()]
-      m = call_sig(c, want(c, g, name, true), x.any, x.ret, x.params.map(k => KDyn), x.params.map(k => false), vs)
+      m = call_sig(c, want(c, g, name, true), x.any, x.ret, x.params.map(_k => KDyn), x.params.map(_k => false), vs)
       back = m.value
       d = to_dyn(c, m.state, back)
       y = d.value
@@ -139,7 +139,7 @@ fn def(c: Ctx, s: Low, name: String, body: TypeBody) -> MadeDescs
     RecordBody r =>
       t = desc_text(s, add_words(new_desc(), [0]), name)
       d = t.value
-      m = def_fields(c, t.state, r.fields, name, d)
+      m = def_fields(c, t.state, r.fields, d)
       out = m.value
       return MadeDescs(state: m.state, value: [out])
     Rhs r => return def_alts(c, s, name, r.alts)
@@ -180,10 +180,10 @@ fn def_variant(c: Ctx, s: Low, name: String, fs: MaybeFields) -> MadeDesc
     Fields f =>
       t = desc_text(s, add_words(new_desc(), [2]), name)
       d = t.value
-      return def_fields(c, t.state, f.list, name, d)
+      return def_fields(c, t.state, f.list, d)
 
 // program.rs:242
-fn def_fields(c: Ctx, s: Low, fs: List<Field>, name: String, d: Desc) -> MadeDesc
+fn def_fields(c: Ctx, s: Low, fs: List<Field>, d: Desc) -> MadeDesc
   var g = s
   var out = add_words(d, [len(fs)])
   for f in fs

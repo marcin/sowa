@@ -58,10 +58,9 @@ type Toks = Map<Int, Bool>
 
 type Scopes
   desc
-    Widoczne zmienne pod numerami 0..count−1; wyższe numery to śmieci. starts: numer pierwszej zmiennej
-    każdego zakresu. last: numer ostatniej zmiennej o tej nazwie albo −1. hidden: numer tej, którą
-    zmienna o tym numerze zasłania, albo −1. empty: tok zmiennych, z których zabrano wartość.
-    names: nazwy widocznych zmiennych.
+    Widoczne zmienne pod numerami 0..count−1 i ich nazwy; wyższe numery to śmieci. starts: początki zakresów.
+    last: numer ostatniej zmiennej o tej nazwie albo −1. hidden: numer tej, którą zmienna zasłania, albo −1.
+    empty: tok zmiennych, z których zabrano wartość.
 
   names: moves.Names
   names_at: Map<Int, String>

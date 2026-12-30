@@ -1,7 +1,7 @@
 // lower.rs:1735
 fn lend(c: Ctx, s: Low) -> MadeSigs
   asks = c.sigs.map(x => sig_asks(c, x, s.moved))
-  var lent = c.sigs.map(x => x.params.map(k => true))
+  var lent = c.sigs.map(x => x.params.map(_k => true))
   var changed = true
   while changed
     next = lent_again(asks, lent)
@@ -301,7 +301,7 @@ fn function_any(c: Ctx, s: Low, name: String) -> Low
   match sig_of(c, name)
     NoSig => return bug(s, "nie ma funkcji " + name)
     Sig x =>
-      e = enter(s, x.ret, x.params.map(k => KDyn))
+      e = enter(s, x.ret, x.params.map(_k => KDyn))
       out = e.out
       ats = e.params
       var g = e.state

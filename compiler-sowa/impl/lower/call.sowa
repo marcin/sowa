@@ -88,7 +88,7 @@ fn call_fn(c: Ctx, s: Low, x: Sig, args: List<Arg>) -> MadeVal
   if fine
     return call_sig(c, want(c, g, x.decl.name, false), x.id, x.ret, x.params, x.lent, got)
   // Rodzaj znany dopiero w trakcie: wersja, która sprawdza typy wszystkich argumentów.
-  return call_sig(c, want(c, g, x.decl.name, true), x.any, x.ret, x.params.map(p => KDyn as Kind), x.lent.map(l => false), got)
+  return call_sig(c, want(c, g, x.decl.name, true), x.any, x.ret, x.params.map(_p => KDyn as Kind), x.lent.map(_l => false), got)
 
 // Numer parametru dla każdego argumentu albo −1.
 fn call_fn_places(d: FnDecl, args: List<Arg>) -> List<Int>
