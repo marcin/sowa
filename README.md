@@ -215,6 +215,8 @@ W `examples/hello/.sowa/` powstają dwa pliki: program `app.wasm` i `sowa.js`, k
 </script>
 ```
 
+#### Serwer strony w Sowie
+
 Przeglądarka nie wczyta programu z pliku otwartego z dysku (`file://`), więc potrzebny jest serwer plików. Może to być dowolny, także w Sowie:
 
 ```toml
@@ -248,11 +250,13 @@ Po `sowa run strona` strona jest pod adresem http://localhost:7777.
 
 ### Gra w oknie i na stronie
 
-Ten sam program z `Window` działa jako okno na komputerze (`sowa run`) i na stronie. Gotowa strona `index.html` powstaje obok programu, więc wystarczy podać ją dowolnym serwerem plików:
+Ten sam program z `Window` działa jako okno na komputerze (`sowa run`) i na stronie. Gotowa strona `index.html` powstaje obok programu, więc wystarczy skopiować trzy pliki do katalogu serwera. Tu jest to `strona` [z góry](#serwer-strony-w-sowie), ale może być dowolny serwer plików:
 
 ```sh
 sowa build --target wasm examples/tetris
-python3 -m http.server 7777 --bind 127.0.0.1 --directory examples/tetris/.sowa
+mkdir -p strona/impl/public
+cp examples/tetris/.sowa/{index.html,sowa.js,app.wasm} strona/impl/public/
+sowa run strona
 ```
 
 Gra jest pod adresem http://localhost:7777. Na własnej stronie `run` dostaje miejsce na obraz, zgodę na dźwięk i miejsce na pliki:
