@@ -1,0 +1,10 @@
+desc Wywołania funkcji w treści, po kolei.
+
+type CallAt
+  name: String
+  line: Int
+
+fn calls_in(steps: List<Stmt>) -> List<CallAt>
+
+fn exprs_in(steps: List<Stmt>) -> List<Expr>
+  desc Wszystkie wyrażenia, także te w warunkach typów po `is` i `as`.

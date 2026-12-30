@@ -5,6 +5,7 @@
 //   tokens, tree     PLIK      tokeny i drzewo jednego pliku .sowa; plik z tests/ czyta jak `sowa test`
 //   exprs, block     PLIK      wyrażenia z drzewa pliku w kolejności each_expr; block czyta plik jak blok z docs/
 //   project          PROJEKT   drzewa wszystkich plików po złączeniu katalogów i bibliotek
+//   load             PROJEKT   sowa.toml, docs/, CODEOWNERS i biblioteki, czyli to, czego nie ma w `project`
 //   check            PROJEKT   błędy i uwagi z env.rs i check.rs
 //   ir, tidy         PROJEKT   kod pośredni z lower.rs i po przyspieszeniu (inline.rs, opt.rs)
 //   data             PROJEKT   dane programu: szesnastkowo, wspólne warianty i miejsca na funkcje
@@ -18,8 +19,9 @@ use crate::{check, env, lexer, library, parser, project};
 use std::fmt::Write;
 use std::path::Path;
 
-pub const STAGES: [&str; 12] =
-    ["tokens", "tree", "exprs", "block", "project", "check", "ir", "tidy", "data", "code", "image", "helpers"];
+pub const STAGES: [&str; 13] = [
+    "tokens", "tree", "exprs", "block", "project", "load", "check", "ir", "tidy", "data", "code", "image", "helpers",
+];
 
 pub fn run(stage: &str, path: &str) -> Result<String, String> {
     match stage {
@@ -87,6 +89,55 @@ fn tree(f: &crate::ast::SourceFile) -> String {
     s
 }
 
+fn loaded(p: &project::Project) -> String {
+    let mut s = format!("projekt {} przypadki {} biblioteka {}\n", p.name, p.cases, library::is_library(p));
+    for d in [&p.src_dir, &p.impl_dir, &p.docs_dir, &p.tests_dir].into_iter().chain(&p.dirs) {
+        writeln!(s, "katalog {d}").unwrap();
+    }
+    for (name, es) in &p.toml {
+        writeln!(s, "[{name}]").unwrap();
+        es.iter().for_each(|e| writeln!(s, "{} {} {}", e.line, e.key, value(&e.value)).unwrap());
+    }
+    for (kind, rules) in [("właściciele", &p.codeowners), ("atrybuty", &p.gitattributes)] {
+        rules.iter().for_each(|(at, words)| writeln!(s, "{kind} {at} {}", words.join("|")).unwrap());
+    }
+    for d in &p.docs {
+        writeln!(s, "dokument {}\nkotwice {}", d.rel, d.anchors.join("|")).unwrap();
+        for (kind, marks) in [("nagłówek", &d.headings), ("odnośnik", &d.refs)] {
+            marks.iter().for_each(|(name, line)| writeln!(s, "{kind} {line} {name}").unwrap());
+        }
+        for ((line, code), steps) in d.blocks.iter().zip(&d.stmts) {
+            writeln!(s, "blok {line}\n{code}").unwrap();
+            match steps {
+                Ok(b) => {
+                    let mut f = crate::ast::SourceFile::new(&d.rel, "", false);
+                    f.tests.push(crate::ast::TestDecl { name: String::new(), line: *line, stmts: b.clone(), nlines: 0 });
+                    s += &tree(&f);
+                }
+                Err(e) => s += &diags("błąd", std::slice::from_ref(e)),
+            }
+        }
+    }
+    s += &diags("zasada", &library::rules(p));
+    for l in &p.libs {
+        writeln!(s, "biblioteka {} {}", l.name, l.path).unwrap();
+        s += &loaded(&l.proj);
+        l.proj.files.iter().chain(&l.proj.tests).for_each(|f| s += &tree(f));
+    }
+    s
+}
+
+fn value(v: &crate::toml::Value) -> String {
+    use crate::toml::Value::*;
+    match v {
+        Str(t) => format!("\"{t}\""),
+        Int(n) => n.to_string(),
+        Bool(b) => b.to_string(),
+        List(vs) => format!("[{}]", vs.iter().map(value).collect::<Vec<_>>().join(", ")),
+        Table(fs) => format!("{{{}}}", fs.iter().map(|(k, v)| format!("{k} = {}", value(v))).collect::<Vec<_>>().join(", ")),
+    }
+}
+
 fn whole(stage: &str, dir: &Path) -> Result<String, String> {
     let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))?;
     let p = match project::load(&root) {
@@ -95,6 +146,9 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
     };
     if stage == "project" {
         return Ok(p.files.iter().chain(&p.tests).chain(&p.lib_files).map(tree).collect());
+    }
+    if stage == "load" {
+        return Ok(loaded(&p));
     }
     let env = env::Env::of(&p);
     if stage == "check" {
