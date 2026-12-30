@@ -66,7 +66,7 @@ fn new_lens() -> Lens
   var distant = []
   while len(distant) < 320
     distant = distant + [1000000.0]
-  return Lens(slopes: slopes, angles: angles, rows: rows, wall_shades: wall_shades, flat_shades: flat_shades, zeros: filled(0, 320), full: filled(168, 320), distant: distant)
+  return Lens(slopes: slopes, angles: angles, rows: rows, wall_shades: wall_shades, flat_shades: flat_shades, zeros: bytes(filled(0, 320)), full: bytes(filled(168, 320)), distant: distant)
 
 fn light_step(light: Int) -> Int
   return between(shift_right(between(light, 0, 255), 4), 0, 15)
@@ -88,16 +88,16 @@ type Scene
 // To, co się zmienia przy rysowaniu. W kolumnie wolne są jeszcze wiersze od top do bottom, a open to liczba kolumn, w których coś jest wolne.
 type Frame
   pixels: List<Int>
-  top: List<Int>
-  bottom: List<Int>
+  top: Bytes
+  bottom: Bytes
   depth: List<Float>
   open: Int
   planes: List<Plane>
-  plane_top: List<Int>
-  plane_bottom: List<Int>
+  plane_top: Bytes
+  plane_bottom: Bytes
   portals: List<Portal>
-  portal_top: List<Int>
-  portal_bottom: List<Int>
+  portal_top: Bytes
+  portal_bottom: Bytes
 
 // Widoczna część podłóg albo sufitów o tej samej wysokości, obrazku i jasności. Jej wiersze w kolumnie x stoją w plane_top i plane_bottom pod numerem plane * 320 + x.
 type Plane
@@ -136,7 +136,7 @@ fn draw_view(pixels: List<Int>, lens: Lens, level: Level, art: Art, camera: Came
   ahead_y = sine(camera.angle)
   step = tick / 8
   scene = Scene(lens: lens, level: level, art: art, camera: camera, ahead_x: ahead_x, ahead_y: ahead_y, side_x: ahead_y, side_y: 0.0 - ahead_x, textures: turned(art.texture_loops, len(art.textures), step), flats: turned(art.flat_loops, len(art.flats), step), sky: number_of(art.texture_numbers, "SKY1"))
-  var frame = Frame(pixels: pixels, top: lens.zeros, bottom: lens.full, depth: lens.distant, open: 320, planes: [], plane_top: [], plane_bottom: [], portals: [], portal_top: [], portal_bottom: [])
+  var frame = Frame(pixels: pixels, top: lens.zeros, bottom: lens.full, depth: lens.distant, open: 320, planes: [], plane_top: bytes([]), plane_bottom: bytes([]), portals: [], portal_top: bytes([]), portal_bottom: bytes([]))
   frame = draw_part(frame, scene, len(level.splits) - 1)
   frame = fill_gaps(frame)
   frame = frame with pixels: draw_planes(frame.pixels, scene, frame.planes, frame.plane_top, frame.plane_bottom)
@@ -357,6 +357,8 @@ fn draw_columns(before: Frame, scene: Scene, wall: Wall, span: Span, side: Side,
   barred = portal && not closed && middle >= 0
   recorded = portal && not closed && (hides_above || hides_below || barred)
   start = len(frame.portal_top)
+  if recorded
+    frame = frame with portal_top: frame.portal_top + scene.lens.zeros, portal_bottom: frame.portal_bottom + scene.lens.zeros
   var ceiling_plane = -1
   var ceiling_first = 320
   var ceiling_last = 0
@@ -430,7 +432,7 @@ fn draw_columns(before: Frame, scene: Scene, wall: Wall, span: Span, side: Side,
         else
           frame = frame with top: replace_at(frame.top, x, new_top), bottom: replace_at(frame.bottom, x, new_bottom)
     if recorded
-      frame = frame with portal_top: frame.portal_top + [at(frame.top, x)], portal_bottom: frame.portal_bottom + [at(frame.bottom, x)]
+      frame = frame with portal_top: replace_at(frame.portal_top, start + x, at(frame.top, x)), portal_bottom: replace_at(frame.portal_bottom, start + x, at(frame.bottom, x))
     near = near + span.near_step
     along = along + span.along_step
     x = x + 1
@@ -468,6 +470,13 @@ fn draw_column(before: List<Int>, scene: Scene, x: Int, from: Int, to: Int, text
   var pixels = before
   var spot = from * 320 + x
   end = to * 320 + x
+  // Wysokość to zwykle potęga dwójki. Wtedy resztę z dzielenia przez nią daje bit_and.
+  if bit_and(size, size - 1) == 0
+    while spot < end
+      pixels = replace_at(pixels, spot, at(colors, shade + at(texels, column + shift_right(bit_and(v, size - 1), 16))))
+      spot = spot + 320
+      v = v + step
+    return pixels
   while spot < end
     pixels = replace_at(pixels, spot, at(colors, shade + at(texels, column + v / 65536)))
     spot = spot + 320
@@ -532,9 +541,9 @@ fn fill_gaps(before: Frame) -> Frame
     x = x + 1
   return frame
 
-fn draw_planes(before: List<Int>, scene: Scene, planes: List<Plane>, tops: List<Int>, bottoms: List<Int>) -> List<Int>
+fn draw_planes(before: List<Int>, scene: Scene, planes: List<Plane>, tops: Bytes, bottoms: Bytes) -> List<Int>
   var pixels = before
-  var starts = scene.lens.zeros
+  var starts = filled(0, 168)
   var number = 0
   while number < len(planes)
     plane = at(planes, number)
@@ -592,20 +601,18 @@ fn draw_row(before: List<Int>, scene: Scene, plane: Plane, y: Int, from: Int, to
     spot = spot + 1
   return pixels
 
-// Widoczna rzecz: miejsce względem gracza i jasność sektora, w którym stoi.
+// Widoczna rzecz i jej miejsce względem gracza.
 type Seen
   sprite: Sprite
   x: Float
   z: Float
-  light: Int
 
 fn draw_things(before: Frame, scene: Scene, sprites: List<Sprite>) -> Frame
   var seen = []
   for sprite in sprites
     place = spot(scene, sprite.x, sprite.y)
     if place.z >= 4.0 && abs(place.x) <= place.z * 1.6 + 128.0
-      light = at(scene.level.sectors, sector_at(scene.level, sprite.x, sprite.y)).light
-      seen = seen + [Seen(sprite: sprite, x: place.x, z: place.z, light: light)]
+      seen = seen + [Seen(sprite: sprite, x: place.x, z: place.z)]
   things = sort_by(seen, s => 0.0 - s.z)
   var bars = []
   var i = len(before.portals)
@@ -641,21 +648,30 @@ fn draw_thing(before: Frame, scene: Scene, thing: Seen) -> Frame
     return before
   first = between(first_point(left), 0, 320)
   last = between(first_point(right), 0, 320)
-  hiding = before.portals.filter(p => (p.hides_above || p.hides_below) && p.last > first && p.first < last && (p.near1 > near || p.near2 > near))
+  // Numery przejść, które mogą zasłaniać tę rzecz.
+  var hiding = []
+  var i = 0
+  while i < len(before.portals)
+    portal = at(before.portals, i)
+    if portal.last > first && portal.first < last && (portal.near1 > near || portal.near2 > near) && (portal.hides_above || portal.hides_below)
+      hiding = hiding + [i]
+    i = i + 1
+  light = at(scene.level.sectors, thing.sprite.sector).light
   point = thing.z * 0.00625
-  shade = at(scene.lens.wall_shades, light_step(thing.light) * 48 + between(floor(scale * 16.0), 0, 47)) * 256
+  shade = at(scene.lens.wall_shades, light_step(light) * 48 + between(floor(scale * 16.0), 0, 47)) * 256
   var frame = before
   var x = first
   while x < last
     if thing.z < at(frame.depth, x)
       var from = 0
       var to = 168
-      for portal in hiding
+      for number in hiding
+        portal = at(frame.portals, number)
         if x >= portal.first && x < portal.last && near_at(portal, x) > near
           if portal.hides_above
-            from = between(at(frame.portal_top, portal.start + x - portal.first), from, 168)
+            from = between(at(frame.portal_top, portal.start + x), from, 168)
           if portal.hides_below
-            to = between(at(frame.portal_bottom, portal.start + x - portal.first), 0, to)
+            to = between(at(frame.portal_bottom, portal.start + x), 0, to)
       if from < to
         y = between(first_point(top), from, to)
         end = between(first_point(bottom), from, to)
@@ -681,8 +697,8 @@ fn draw_bars(before: Frame, scene: Scene, portal: Portal) -> Frame
   var frame = before
   var x = portal.first
   while x < portal.last
-    from = at(frame.portal_top, portal.start + x - portal.first)
-    to = at(frame.portal_bottom, portal.start + x - portal.first)
+    from = at(frame.portal_top, portal.start + x)
+    to = at(frame.portal_bottom, portal.start + x)
     t = to_float(x - portal.first) * part
     near = portal.near1 + t * (portal.near2 - portal.near1)
     far = 1.0 / near
@@ -707,11 +723,13 @@ fn draw_cutout(before: List<Int>, scene: Scene, picture: Picture, column: Int, x
   size = picture.height * 65536
   var pixels = before
   var v = first
-  var y = from
-  while y < to
+  var spot = from * 320 + x
+  end = to * 320 + x
+  while spot < end
     if v >= 0 && v < size
-      if at(solid, start + v / 65536) == 1
-        pixels = replace_at(pixels, y * 320 + x, at(colors, shade + at(texels, start + v / 65536)))
+      texel = start + shift_right(v, 16)
+      if at(solid, texel) == 1
+        pixels = replace_at(pixels, spot, at(colors, shade + at(texels, texel)))
     v = v + step
-    y = y + 1
+    spot = spot + 320
   return pixels

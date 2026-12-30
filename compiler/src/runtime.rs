@@ -342,7 +342,20 @@ unsafe impl GlobalAlloc for Small {
         let (old, new) = (is_small(l.size(), l.align()), is_small(size, l.align()));
         if !old && !new {
             let (was, now) = (full(l), full(Layout::from_size_align_unchecked(size, l.align())));
-            return if was.size() == now.size() { x } else { System.realloc(x, was, now.size()) };
+            if was.size() == now.size() {
+                return x;
+            }
+            // Rosnąca lista bierze większy blok z zapasu, a mniejszy tam oddaje. Inaczej w każdym obrocie pętli
+            // programu prosiłaby system o nowy, a zapas tylko by rósł.
+            if let (true, Some(from), Some(to)) = (pooled(), big_list(l.size(), l.align()), big_list(size, l.align())) {
+                let y = (*pools()).big_take(to);
+                if !y.is_null() {
+                    std::ptr::copy_nonoverlapping(x, y, l.size().min(size));
+                    (*pools()).big_give(x, from);
+                    return y;
+                }
+            }
+            return System.realloc(x, was, now.size());
         }
         if old && new && l.size().div_ceil(SMALL_STEP) == size.div_ceil(SMALL_STEP) {
             return x;
@@ -5576,7 +5589,7 @@ fn hex(b: &[u8]) -> String {
     }
     o
 }
-#[inline]
+#[inline(always)]
 pub fn byte_at(b: &[u8], i: i64) -> Result<i64, Ctl> {
     match b.get(index(i)) {
         Some(x) => Ok(*x as i64),
@@ -7740,9 +7753,14 @@ mod mac {
         last: f64,
     }
     // Stan czyta i zmienia tylko główny wątek.
-    struct Mac(&'static Api, RefCell<State>);
+    struct Mac(RefCell<State>);
 
     pub fn open() -> Result<Box<dyn WindowApi>, Ctl> {
+        Ok(Box::new(Mac(RefCell::new(State { title: "Sowa".into(), ..State::default() }))))
+    }
+    // AppKit ładuje się kilka milisekund i zajmuje pamięć, więc dopiero przy pierwszym obrazie: program,
+    // który tym razem okna nie otwiera, nie płaci za nie i działa też bez ekranu.
+    fn first() -> Result<&'static Api, Ctl> {
         let Some(a) = api() else { return terr("Window: nie ma biblioteki AppKit") };
         // SAFETY: funkcje systemu; słownik sesji oddajemy.
         unsafe {
@@ -7752,7 +7770,7 @@ mod mac {
             }
             (a.release)(session);
         }
-        Ok(Box::new(Mac(a, RefCell::new(State { title: "Sowa".into(), ..State::default() }))))
+        Ok(a)
     }
 
     fn now() -> f64 {
@@ -7779,13 +7797,17 @@ mod mac {
 
     impl Mac {
         fn run<X>(&self, f: impl Fn(&Api, &mut State) -> X) -> Result<X, Ctl> {
+            let a = match api() {
+                Some(a) if self.0.borrow().window != 0 => a,
+                _ => first()?,
+            };
             let mut out = None;
             let ok = main_thread::do_main(&mut || {
                 // SAFETY: pula żyje tylko na czas f.
                 unsafe {
-                    let pool = (self.0.push)();
-                    out = Some(f(self.0, &mut self.1.borrow_mut()));
-                    (self.0.pop)(pool);
+                    let pool = (a.push)();
+                    out = Some(f(a, &mut self.0.borrow_mut()));
+                    (a.pop)(pool);
                 }
             });
             match out {
@@ -7950,22 +7972,25 @@ mod mac {
             })
         }
         fn set_title(&self, title: &str) -> Result<(), Ctl> {
-            self.run(|a, s| unsafe {
-                if s.title != title {
-                    s.title = title.to_string();
-                    if s.window != 0 {
-                        msg!(a, s.window as Id, "setTitle:", Id = text(a, title) => ());
-                    }
-                }
-            })
+            let mut s = self.0.borrow_mut();
+            if s.title == title {
+                return Ok(());
+            }
+            s.title = title.to_string();
+            let window = s.window;
+            drop(s);
+            if window == 0 {
+                return Ok(());
+            }
+            self.run(|a, _| unsafe { msg!(a, window as Id, "setTitle:", Id = text(a, title) => ()) })
         }
         // Klawisze zbiera show, więc te dwie metody niczego nie pytają systemu.
         fn pressed(&self) -> Vec<String> {
-            std::mem::take(&mut self.1.borrow_mut().pressed)
+            std::mem::take(&mut self.0.borrow_mut().pressed)
         }
         fn held(&self) -> Vec<String> {
             let mut out: Vec<String> = vec![];
-            for (_, k) in &self.1.borrow().held {
+            for (_, k) in &self.0.borrow().held {
                 if !out.contains(k) {
                     out.push(k.clone());
                 }
@@ -10612,12 +10637,12 @@ fn int_ok(n: Option<i64>) -> Result<i64, Ctl> {
         n => Err(int_err(n)),
     }
 }
-#[inline]
+#[inline(always)]
 pub fn iadd(a: i64, b: i64) -> Result<i64, Ctl> {
     // Int ma najwyżej 2⁵³, więc suma i różnica zawsze mieszczą się w i64.
     int_ok(Some(a.wrapping_add(b)))
 }
-#[inline]
+#[inline(always)]
 pub fn isub(a: i64, b: i64) -> Result<i64, Ctl> {
     int_ok(Some(a.wrapping_sub(b)))
 }
@@ -10786,7 +10811,12 @@ pub fn lcat<T: Clone>(mut a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
     if a.is_empty() {
         return b;
     }
-    // Najpierw `a`: przy `xs + xs` dopiero po jego skopiowaniu `b` ma jednego właściciela.
+    // `xs + xs`: gdy nikt inny tej listy nie trzyma, rośnie w miejscu, bez drugiej kopii obok.
+    if Rc::ptr_eq(&a, &b) {
+        drop(b);
+        Rc::make_mut(&mut a).extend_from_within(..);
+        return a;
+    }
     let to = Rc::make_mut(&mut a);
     match Rc::try_unwrap(b) {
         Ok(v) => to.extend(v),
@@ -10828,19 +10858,70 @@ pub fn at_<T: Clone>(xs: &[T], i: i64) -> Result<T, Ctl> {
     }
 }
 // Suma dwóch Int zawsze mieści się w i64. Poza listą błędem jest najpierw za duża suma, a potem numer.
-#[inline]
+#[inline(always)]
 pub fn at_add<T: Copy>(xs: &[T], a: i64, b: i64) -> Result<T, Ctl> {
     match xs.get(index(a.wrapping_add(b))) {
         Some(x) => Ok(*x),
         None => Err(iadd(a, b).map_or_else(|e| e, |i| at_err(i, xs.len()))),
     }
 }
-#[inline]
+#[inline(always)]
 pub fn byte_add(xs: &[u8], a: i64, b: i64) -> Result<i64, Ctl> {
     match xs.get(index(a.wrapping_add(b))) {
         Some(x) => Ok(*x as i64),
         None => Err(iadd(a, b).map_or_else(|e| e, |i| byte_err(i, xs.len()))),
     }
+}
+// Czy w pętli `while from < end`, która co obrót dodaje do from dodatnie `by`, żadna z sum nie wyjdzie poza Int.
+// Suma to: początek, krok i czy ma nigdy nie być ujemna.
+#[inline(always)]
+pub fn steps_ok(from: i64, end: i64, by: i64, sums: &[(i64, i64, bool)]) -> bool {
+    let turns = (end - from).max(0) / by + 1;
+    sums.iter().all(|(x, step, up)| {
+        let far = turns.checked_mul(step.abs()).is_some_and(|n| n <= MAX_SAFE - x.abs());
+        far && (!up || *x >= 0 && *step >= 0)
+    })
+}
+// Dodawanie, które sprawdził steps_ok albo warunek pętli.
+#[inline(always)]
+pub fn step_on(a: i64, b: i64) -> i64 {
+    a.wrapping_add(b)
+}
+#[inline(always)]
+pub fn not_neg(a: i64) {
+    // Sprawdził to steps_ok; kompilator Rusta może dzięki temu pominąć sprawdzenia w bit_and i shift_right.
+    debug_assert!(a >= 0);
+    if a < 0 {
+        unsafe { std::hint::unreachable_unchecked() }
+    }
+}
+// at(xs, a + b + c). Gdy c nie jest ujemne, a cała suma jest numerem elementu, to a + b mieści się w Int.
+// Błąd a + b jest wcześniejszy niż błąd z liczenia c.
+#[inline(always)]
+pub fn at_add3<T: Copy>(xs: &[T], a: i64, b: i64, c: impl FnOnce() -> Result<i64, Ctl>) -> Result<T, Ctl> {
+    let c = c();
+    if let Ok(c @ 0..) = c {
+        if let Some(x) = xs.get(index(a.wrapping_add(b).wrapping_add(c))) {
+            return Ok(*x);
+        }
+    }
+    late_at(a, b, c, |ab, c| at_add(xs, ab, c))
+}
+#[inline(always)]
+pub fn byte_add3(xs: &[u8], a: i64, b: i64, c: impl FnOnce() -> Result<i64, Ctl>) -> Result<i64, Ctl> {
+    let c = c();
+    if let Ok(c @ 0..) = c {
+        if let Some(x) = xs.get(index(a.wrapping_add(b).wrapping_add(c))) {
+            return Ok(*x as i64);
+        }
+    }
+    late_at(a, b, c, |ab, c| byte_add(xs, ab, c))
+}
+#[cold]
+#[inline(never)]
+fn late_at<T>(a: i64, b: i64, c: Result<i64, Ctl>, at: impl FnOnce(i64, i64) -> Result<T, Ctl>) -> Result<T, Ctl> {
+    let ab = iadd(a, b)?;
+    at(ab, c?)
 }
 #[cold]
 #[inline(never)]
@@ -10874,7 +10955,7 @@ pub fn view_mut<T: Clone>(a: &mut Rc<Vec<T>>) -> &mut [T] {
     a
 }
 // To samo na wycinku listy, którą pętla ma już dla siebie.
-#[inline]
+#[inline(always)]
 pub fn lset_in<T>(a: &mut [T], i: i64, x: T) -> Result<(), Ctl> {
     match a.get_mut(index(i)) {
         Some(p) => *p = x,
@@ -10882,7 +10963,7 @@ pub fn lset_in<T>(a: &mut [T], i: i64, x: T) -> Result<(), Ctl> {
     }
     Ok(())
 }
-#[inline]
+#[inline(always)]
 pub fn bset_in(a: &mut [u8], i: i64, x: i64) -> Result<(), Ctl> {
     if i as u64 >= a.len() as u64 {
         return Err(set_err("bajtami", i, a.len()));
@@ -10891,11 +10972,36 @@ pub fn bset_in(a: &mut [u8], i: i64, x: i64) -> Result<(), Ctl> {
     a[i as usize] = x;
     Ok(())
 }
+// Podmiana elementów od i do end jednym kopiowaniem z xs od j (patrz runs.rs). Oddaje, ile ich było:
+// wszystkie albo 0, gdy któryś numer jest poza listą.
+#[inline]
+pub fn run_copy<T: Copy>(a: &mut [T], i: i64, end: i64, xs: &[T], j: i64) -> i64 {
+    let n = end.wrapping_sub(i);
+    let to = a.get_mut(index(i)..index(end));
+    let from = xs.get(index(j)..index(j.wrapping_add(n)));
+    let (Some(to), Some(from), true) = (to, from, n > 0 && i >= 0 && j >= 0) else { return 0 };
+    to.copy_from_slice(from);
+    n
+}
+#[inline]
+pub fn run_fill<T: Copy>(a: &mut [T], i: i64, end: i64, x: T) -> i64 {
+    match a.get_mut(index(i)..index(end)) {
+        Some(to) if i >= 0 => {
+            to.fill(x);
+            end - i
+        }
+        _ => 0,
+    }
+}
+#[inline]
+pub fn run_fill_bytes(a: &mut [u8], i: i64, end: i64, x: i64) -> i64 {
+    u8::try_from(x).map_or(0, |x| run_fill(a, i, end, x))
+}
 #[inline]
 pub fn sset(a: Strs, i: i64, x: Str) -> Result<Strs, Ctl> {
     Ok(Strs::L(lset(a.list(), i, x)?))
 }
-#[inline]
+#[inline(always)]
 pub fn bset(mut a: Rc<Vec<u8>>, i: i64, x: i64) -> Result<Rc<Vec<u8>>, Ctl> {
     if i as u64 >= a.len() as u64 {
         return Err(set_err("bajtami", i, a.len()));

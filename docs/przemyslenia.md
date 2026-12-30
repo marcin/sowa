@@ -384,6 +384,10 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - wbudowany typ z wariantami `Left`, `Up`, `Space`: warianty nie mają przedrostka, więc te nazwy byłyby zajęte we wszystkich programach. Koszt tekstów: literówki `"rigth"` kompilator nie zauważy,
   - tytuł i rozmiar w `sowa.toml`: rozmiar wynika z obrazu, a tytuł zmienia się w trakcie, np. na liczbę punktów,
   - biblioteka do okien, np. SDL albo winit: programy musiałyby ją mieć obok siebie albo w środku. AppKit jest w każdym macOS i ładuje się dopiero, gdy program otwiera okno.
+- **Szybkość i pamięć gry jak w Bloodzie (2026-12-31).** [Doom](../examples/doom/docs/porownanie.md) rysował klatkę wolniej niż program w Bloodzie i zajmował wiele razy więcej pamięci. Wystarczyły zmiany w kompilatorze ([kompilacja.md](kompilacja.md#pętle-po-listach)) i prostsze składanie tekstur w grze; w języku nic nie doszło. Odrzucone:
+  - typ małych liczb, np. lista z bajtem albo dwoma na element: `Bytes` trzyma już jeden bajt na liczbę i tyle tu wystarcza, a każdy kolejny typ liczb czytelnik musiałby znać,
+  - funkcja do kopiowania kawałka listy: zwykła pętla znaczy to samo, a kompilator sam robi z niej jedno kopiowanie,
+  - mniejszy zapas zwolnionej pamięci (4 albo 1 MB zamiast 32): gdy rosnące listy biorą miejsce z zapasu, pamięć gry prawie się od tego nie zmienia, a filtr dużego pliku CSV był o 2–3% wolniejszy.
 - **Dźwięk: uprawnienie `Speaker` (2026-12-30).** Program oddaje gotowe próbki jako zwykłą listę liczb, tak jak obraz w `Window`. Dźwięk liczy więc czysta funkcja, którą sprawdza zwykły `example`. Odrzucone:
   - `tone(hz, ms)`: wystarcza na sygnał, ale nie na szum, nagranie ani na zjazd, w którym nowy ton nie zaczyna fali od nowa. Dźwięk [Tasmana](../examples/tasman/docs/ekrany.md#dźwięk) byłby tylko podobny do oryginału. Ton to krótka funkcja na liście,
   - dźwięk jako metoda `Window`: program bez okna też może grać, a z typu parametru nie byłoby widać, że gra wydaje dźwięki,

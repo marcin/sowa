@@ -143,11 +143,15 @@ Pomiary są z 30 grudnia 2026. Działanie jest opisane w [compiler/README.md](..
 
 ## Pętle po listach
 
-Program z `sowa build` i `run --release` przyspiesza trzy rzeczy, które powtarzają się w długich pętlach, np. przy rysowaniu obrazu. Kodu nie trzeba do tego zmieniać, a wynik i komunikaty błędów są te same.
+Program z `sowa build` i `run --release` przyspiesza kilka rzeczy, które powtarzają się w długich pętlach, np. przy rysowaniu obrazu. Kodu nie trzeba do tego zmieniać, a wynik i komunikaty błędów są te same.
 
 - **Lista czytana albo podmieniana w pętli.** Gdy pętla `while` używa listy tylko przez `at`, `len` i `xs = replace_at(xs, i, x)`, program sprawdza raz przed pętlą, że lista jest jego, i potem sięga prosto do elementów.
+- **Liczniki.** W pętli `while i < koniec`, która w każdym obrocie dodaje do liczników stałą liczbę, program sprawdza raz przed pętlą, że żaden nie wyjdzie poza zakres `Int`. Gdy może wyjść, działa zwykła pętla, która zgłosi błąd we właściwym obrocie.
+- **Przepisany albo wypełniony kawałek listy.** Pętla, która tylko robi `out = replace_at(out, i, at(source, j))` albo `out = replace_at(out, i, 0)` i zwiększa liczniki o 1, staje się jednym kopiowaniem. Przy złym numerze nic się nie kopiuje i działa zwykła pętla.
 - **Pole rekordu w zmiennej.** `colors = scene.art.colors` nie kopiuje listy ani nie liczy jej właścicieli, gdy nikt jej w tym czasie nie zmienia.
 - **Działania na `Float`.** W działaniu złożonym z `+`, `-` i `*` program sprawdza raz, na końcu, czy wynik mieści się w zakresie.
+
+Program oszczędza też pamięć. `xs + xs` rośnie w miejscu, gdy nikt inny tej listy nie trzyma, a rosnąca lista bierze większe miejsce z tego, co program już zwolnił, zamiast prosić system o nowe. Wcześniej gra niżej zajmowała przez to 41–92 MB, choć danych ma ok. 5 MB.
 
 `sowa run`, `sowa test` i `--native` tego nie robią. Ile to daje w całym programie, widać w [grze niżej](#okno-doom).
 
@@ -169,15 +173,17 @@ Jedna klatka, czyli ruch gry i złożenie całego obrazu od nowa, zajmuje proces
 
 ## Okno: Doom
 
-[examples/doom](../examples/doom/) to ok. 1800 wierszy kodu w `impl/`. Klatka to widok 320×168 punktów z teksturami, policzony od nowa. Pomiary z 30 grudnia 2026, Apple M3 Ultra.
+[examples/doom](../examples/doom/) to ok. 1900 wierszy kodu w `impl/`. Klatka to widok 320×168 punktów z teksturami, policzony od nowa. Pomiary z 31 grudnia 2026, Apple M3 Ultra.
 
 | | `sowa build` | `sowa build --native` |
 |---|---|---|
-| gotowy program po zmianie jednej funkcji | 0,49 s | 0,04 s |
-| gotowy program od zera | 1,19 s | 0,03 s |
-| jedna klatka | 0,144 ms | 0,220 ms |
+| gotowy program po zmianie jednej funkcji | 0,48 s | 0,03 s |
+| gotowy program od zera | 1,14 s | 0,03 s |
+| jedna klatka | 0,108 ms | 0,195 ms |
+| start: wczytanie mapy i tekstur | 4,6 ms | 7,2 ms |
+| pamięć | 8 MB | 8–9 MB |
 
-Ten sam obraz program w Bloodzie rysuje w 0,115 ms. Całe porównanie jest w [porownanie.md](../examples/doom/docs/porownanie.md).
+Ten sam obraz program w Bloodzie rysuje w 0,115 ms, startuje w 5,1 ms i zajmuje 8 MB. Całe porównanie jest w [porownanie.md](../examples/doom/docs/porownanie.md).
 
 ## Starsze pomiary
 

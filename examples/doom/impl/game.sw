@@ -266,4 +266,4 @@ fn sprites(game: Game) -> List<Sprite>
   return out
 
 fn sprite(game: Game, item: Item) -> Sprite
-  return Sprite(x: item.spot.x, y: item.spot.y, floor: at(game.level.sectors, item.sector).floor, picture: item.picture)
+  return Sprite(x: item.spot.x, y: item.spot.y, floor: at(game.level.sectors, item.sector).floor, sector: item.sector, picture: item.picture)
