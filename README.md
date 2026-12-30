@@ -218,7 +218,7 @@ Przeglądarka nie wczyta programu z pliku otwartego z dysku (`file://`), więc p
 name = "strona"
 
 [resources]
-web = { type = "Server", listen = "127.0.0.1:8000", static = "impl/public" }
+web = { type = "Server", listen = "127.0.0.1:7777", static = "impl/public" }
 ```
 
 ```
@@ -237,7 +237,7 @@ fn main(web: Server)
   web.serve(req => NotFound(body: "Nie ma strony " + req.path))
 ```
 
-Po `sowa run strona` strona jest pod adresem http://localhost:8000.
+Po `sowa run strona` strona jest pod adresem http://localhost:7777.
 
 `input` to wejście terminala, a `output` to, co program wypisał. Program widzi tylko to, co dostał od `run`: nie ma dostępu do strony, ciasteczek ani sieci. Gotowy przykład z serwerem to [podgląd Markdowna na żywo](examples/bmd_web/), a te same dwa pliki działają też w Node i w Bunie.
 

@@ -10,7 +10,7 @@ cp examples/bmd/.sowa/app.wasm examples/bmd/.sowa/sowa.js examples/bmd_web/impl/
 sowa run examples/bmd_web
 ```
 
-Strona jest pod adresem http://localhost:8000. Serwer zatrzymuje Ctrl+C.
+Strona jest pod adresem http://localhost:7777. Serwer zatrzymuje Ctrl+C.
 
 ```
 bmd_web/

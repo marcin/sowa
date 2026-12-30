@@ -4,4 +4,4 @@ name = "bmd_web"
 
 # Serwer słucha tylko na tym komputerze i podaje pliki z impl/public.
 [resources]
-web = { type = "Server", listen = "127.0.0.1:8000", static = "impl/public" }
+web = { type = "Server", listen = "127.0.0.1:7777", static = "impl/public" }
