@@ -84,7 +84,9 @@ fn swap_out(xs: List<Int>, i: Int) -> List<Int>
   var out = []
   var k = 0
   while k < n
-    if k != i
+    if k == i
+      out = out + [at(xs, n)]
+    else
       out = out + [at(xs, k)]
     k = k + 1
   return out
