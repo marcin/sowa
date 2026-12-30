@@ -361,8 +361,9 @@ impl Gen {
                 inner.push((v.clone(), of));
                 M(Box::new(xs), "sort_by", v, Box::new(self.expr(&inner, T::Int, d - 1)))
             }
-            _ => match self.n(4) {
+            _ => match self.n(if self.safe { 4 } else { 5 }) {
                 0 => f("distinct", vec![self.expr(s, t, d - 1)]),
+                4 => f("replace_at", vec![self.expr(s, t, d - 1), self.expr(s, T::Int, 0), self.expr(s, of, 0)]),
                 1 => o(format!("{}.reverse()", self.expr(s, t, d - 1))),
                 _ => b("+", self.expr(s, t, d - 1), self.expr(s, t, d - 1)),
             },

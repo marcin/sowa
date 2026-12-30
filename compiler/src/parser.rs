@@ -962,7 +962,7 @@ impl Parser {
         let mut e = self.primary()?;
         loop {
             if self.is_sym("[") && self.pos > 0 && self.toks[self.pos - 1].line == self.line() {
-                return Err(self.err("nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k)"));
+                return Err(self.err("nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k); zmienia je xs = replace_at(xs, i, x) i m = put(m, k, v)"));
             }
             if self.is_sym("(") {
                 if let ExprKind::Ident(name) = &e.kind {

@@ -79,6 +79,7 @@ fn builtin_type(s: State, c: Call) -> MaybeType
     "has_key" => return names.named("Bool")
     "get" => return get_type(s, c)
     "put" => return put_type(s, c)
+    "replace_at" => return replaced_type(s, c)
     "keys" =>
       found = entry_in(s.env, arg_type(s, c, 0)) as Entry or return names.named("List")
       return list_of(found.key)
@@ -141,6 +142,15 @@ fn put_type(s: State, c: Call) -> MaybeType
   match known
     Entry old => return map_of(grow(s.env, old.key, key), grow(s.env, old.value, value))
     NoEntry => return map_of(key, value)
+
+// Typ zgadnięty z literału rośnie z nowym elementem, a typ z sygnatury zostaje.
+fn replaced_type(s: State, c: Call) -> MaybeType
+  items = arg_type(s, c, 0) as TypeExpr or return NoType
+  item = elem(s.env, items) as TypeExpr or return items
+  if not is_guessed(items)
+    return items
+  value = loose(s, (arg_type(s, c, 2) as TypeExpr or return NoType))
+  return list_of(grow(s.env, item, value))
 
 fn groups_type(s: State, c: Call) -> MaybeType
   items = arg_type(s, c, 0) as TypeExpr or return NoType

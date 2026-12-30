@@ -3360,6 +3360,16 @@ impl<'a> Gen<'a> {
                         let f = if tys[0].strs() { "sat" } else { "at_" };
                         Some((format!("{}({}, from_v::<i64>({})?)?", f, by_ref(&c(0)), c(1)), (**t).clone()))
                     }
+                    ("replace_at", [Rt::Bytes, i @ (Rt::Int | Rt::Dyn), x @ (Rt::Int | Rt::Dyn)]) => {
+                        Some((format!("bset({}, {}, {})?", c(0), coerce(c(1), i, &Rt::Int), coerce(c(2), x, &Rt::Int)), Rt::Bytes))
+                    }
+                    ("replace_at", [Rt::List(t), i @ (Rt::Int | Rt::Dyn), x]) => {
+                        let el = join(t, x);
+                        let to = Rt::List(Box::new(el.clone()));
+                        let f = if to.strs() { "sset" } else { "lset" };
+                        let (xs, i, x) = (coerce(c(0), tys[0], &to), coerce(c(1), i, &Rt::Int), coerce(c(2), x, &el));
+                        Some((format!("{}({}, {}, {})?", f, xs, i, x), to))
+                    }
                     // Złączenie świeżo podzielonego tekstu to zamiana, bez listy po drodze.
                     ("join", [Rt::List(_), Rt::Str])
                         if matches!(&items[0].kind, ExprKind::Call { name, .. } if name == "split") && c(0).starts_with("split_(") =>
@@ -3467,6 +3477,10 @@ impl<'a> Gen<'a> {
                 "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => Rt::Int,
                 "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Rt::Bool,
                 "bytes" | "to_bytes" => Rt::Bytes,
+                "replace_at" => match first {
+                    Some(t @ (Rt::Bytes | Rt::List(_))) => t,
+                    t => t.unwrap_or(Rt::Dyn).of_unknown(),
+                },
                 "segments" | "split" | "chars" => Rt::List(Box::new(Rt::Str)),
                 "at" if first == Some(Rt::List(Box::new(Rt::Never))) => Rt::Never,
                 "to_float" | "sqrt" => Rt::Float,

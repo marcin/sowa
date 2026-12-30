@@ -631,6 +631,10 @@ fn builtin_rest(c: Ctx, s: Low, name: String, arity: Int, items: List<Expr>) -> 
     return builtin_one(c, m.state, name, arity, vs, at(vs, 0))
   if len(vs) == 2
     return builtin_two(c, m.state, name, arity, vs, at(vs, 0), at(vs, 1))
+  if name == "replace_at" && at(vs, 1).kind is KInt
+    k = at(vs, 0).kind
+    if is_list(k) || (k is KBytes && at(vs, 2).kind is KInt)
+      return replace_call(c, m.state, vs)
   return builtin_dyn(c, m.state, name, arity, vs)
 
 fn builtin_one(c: Ctx, s: Low, name: String, arity: Int, vs: List<Val>, v: Val) -> MadeVal
@@ -788,9 +792,11 @@ fn builtin_kind(name: String, vs: List<Val>) -> Kind
     return KBytes
   if name == "distinct" && len(vs) > 0 && is_list(at(vs, 0).kind)
     return at(vs, 0).kind
+  if name == "replace_at" && len(vs) > 0 && at(vs, 0).kind is not KNever
+    return at(vs, 0).kind
   return KDyn
 
-// call.rs:615
+// call.rs:617
 fn all_done(s: Low, vs: List<Val>) -> Low
   var g = s
   var i = len(vs)
@@ -800,7 +806,7 @@ fn all_done(s: Low, vs: List<Val>) -> Low
   return g
 
 // Adresy dwóch wartości i one same (used), do zwolnienia po użyciu.
-// call.rs:624
+// call.rs:626
 fn two_seen(c: Ctx, s: Low, vs: List<Val>) -> MadeTwo
   a = seen(c, s, at(vs, 0))
   first = a.value
@@ -811,7 +817,7 @@ fn two_seen(c: Ctx, s: Low, vs: List<Val>) -> MadeTwo
   return MadeTwo(state: b.state, left: left, right: right, used: [first, second])
 
 // Pomocnik (*wynik Str, *Str…).
-// call.rs:631
+// call.rs:633
 fn str_out(c: Ctx, s: Low, name: String, vs: List<Val>) -> MadeVal
   var g = temp(s, KText)
   to = last_place(g)
@@ -826,7 +832,7 @@ fn str_out(c: Ctx, s: Low, name: String, vs: List<Val>) -> MadeVal
   v = w.value
   return MadeVal(state: all_done(w.state, vs), value: v)
 
-// call.rs:642
+// call.rs:644
 fn cell_at(s: Low, v: Val) -> MadeMemory
   if v.kind is not KBool
     return mem(s, v)
@@ -834,7 +840,7 @@ fn cell_at(s: Low, v: Val) -> MadeMemory
   m = last_place(g)
   return MadeMemory(state: store(g, v.at, KBool, m), value: m)
 
-// call.rs:651
+// call.rs:653
 fn len_of(c: Ctx, s: Low, v: Val) -> MadeVal
   var g = s
   match v.kind
@@ -856,7 +862,7 @@ fn vec_len(s: Low, v: Val) -> Low
   return list_len(reg(s, o), reg_of(s, o))
 
 // Element listy. Z listy, którą trzyma ktoś inny, jest tylko czytany.
-// call.rs:670 (at)
+// call.rs:672 (at)
 fn at_call(c: Ctx, s: Low, l: Val, i: Val) -> MadeVal
   if l.kind is KBytes && i.kind is KInt
     return at_call_byte(c, s, l, i)
@@ -910,7 +916,67 @@ fn at_call_byte(c: Ctx, s: Low, l: Val, i: Val) -> MadeVal
   g = start(jmp(g, end), end)
   return MadeVal(state: done(g, l), value: within(int_val(d), 0, 255))
 
-// call.rs:717 (bits)
+// Lista albo bajty z nową wartością na pozycji i. Gdy nikt inny ich nie trzyma, zmieniają się w miejscu.
+// call.rs:720 (replace_at)
+fn replace_call(c: Ctx, s: Low, vs: List<Val>) -> MadeVal
+  l = at(vs, 0)
+  v = at(vs, 2)
+  if l.kind is KBytes
+    // Bajt leży w pamięci tak jak Bool.
+    return replace_item(c, s, [l, at(vs, 1), v], KBytes, KBool)
+  j = join_kinds(s, l.kind, list_kind(s.kinds, v.kind))
+  k = j.value
+  item = item_kind(k)
+  m = coerce(c, j.state, l, k)
+  xs = m.value
+  n = coerce(c, m.state, v, item)
+  x = n.value
+  return replace_item(c, n.state, [xs, at(vs, 1), x], k, item)
+
+fn replace_item(c: Ctx, s: Low, vs: List<Val>, k: Kind, item: Kind) -> MadeVal
+  m = own_val(c, s, at(vs, 0))
+  l = m.value
+  n = sure(m.state, at(vs, 2))
+  v = n.value
+  from = reg_of(n.state, opnd(l))
+  var g = reg(n.state, opnd(l))
+  i = reg_of(g, opnd(at(vs, 1)))
+  g = reg(g, opnd(at(vs, 1)))
+  r = next_reg(g)
+  g = list_len(int_ins(g, Move(d: r, from: from)), from)
+  size = last_reg(g)
+  yes = next_label(g)
+  slow = yes + 1
+  end = yes + 2
+  g = labels(g, 3)
+  if k is KBytes && (v.lo < 0 || v.hi > 255)
+    x = reg_of(g, opnd(v))
+    g = labels(reg(g, opnd(v)), 1)
+    g = start(br(g, CcLs, x, Imm(value: 255), end + 1, slow), end + 1)
+  g = start(br(g, CcLo, i, InReg(reg: size), yes, slow), yes)
+  g = start(if_only(g, from, end, slow), slow)
+  if k is KBytes
+    g = try_call(c, g, "bytes_set", [InReg(reg: from), InReg(reg: i), opnd(v)])
+  else
+    e = el(c, g, item)
+    number = e.value
+    g = try_call(c, e.state, "l_set", [InReg(reg: from), InReg(reg: i), Imm(value: number)])
+  g = ins(g, Move(d: r, from: last_reg(g)))
+  g = start(jmp(g, end), end)
+  // Dalej nic nie może się nie udać, więc między własnością a zapisem nie ma błędów.
+  o = own(c, own(c, g, l).state, v)
+  got = o.value
+  g = items_at(o.state, r)
+  p = elem_at(g, last_reg(g), i, item)
+  to = p.value
+  g = p.state
+  if not is_scalar(item)
+    d = rep(c, g, item)
+    id = d.value
+    g = ins(d.state, ReleaseMemory(at: to, rep: id))
+  return owned(c, store(g, got, item, to), k, AtOperand(value: InReg(reg: r)))
+
+// call.rs:764 (bits)
 fn bits_call(c: Ctx, s: Low, name: String, a: Val, b: Val) -> MadeVal
   op = bits_call_op(name)
   x = reg_of(s, opnd(a))
@@ -977,7 +1043,7 @@ fn bits_call_top(op: Int, a: Val, b: Val, top: Int) -> Int
     ones = ones * 2 + 1
   return ones
 
-// call.rs:761 (number)
+// call.rs:808 (number)
 fn number_call(c: Ctx, s: Low, name: String, v: Val) -> MadeVal
   var g = s
   var w = v
@@ -1049,14 +1115,14 @@ fn number_call_abs(s: Low, v: Val) -> MadeVal
   g = ins(g, IntOp(op: AluSub, d: d, left: z, right: InReg(reg: x)))
   return MadeVal(state: start(jmp(g, end), end), value: within(int_val(d), 0, facts.max_safe()))
 
-// call.rs:822
+// call.rs:869
 fn refuse(c: Ctx, s: Low, name: String, v: Val) -> Low
   m = dyn_call(c, s, name, [v])
   x = m.value
   g = call_r(c, done(m.state, x), "v_orblock", [])
   return fail(g, last_reg(g))
 
-// call.rs:829
+// call.rs:876
 fn take_value(c: Ctx, s: Low, map: Expr, key: Expr) -> MadeMaybeVal
   var owner = map
   var name = ""
@@ -1127,7 +1193,7 @@ fn take_value_field(c: Ctx, s: Low, i: Int, offset: Int, out: Operand, at_key: O
   g = start(jmp(try_call(c, g, "map_take_", [out, p, at_key]), end), many)
   return start(jmp(try_call(c, g, "map_get_", [out, p, at_key]), end), end)
 
-// call.rs:874 (sort_by)
+// call.rs:921 (sort_by)
 fn sort_call(c: Ctx, s: Low, xs: Expr, f: Expr, param: String, body: LambdaBody) -> MadeVal
   inner = drop_key(moves.expr_names(f), param)
   m = source(c, mark_lambda(s, param, body), xs, inner)
@@ -1162,7 +1228,7 @@ fn sort_call_keys(c: Ctx, s: Low, l: Val, f: Expr, number: Int) -> MadeVal
   v = w.value
   return MadeVal(state: done(w.state, ks), value: v)
 
-// call.rs:901
+// call.rs:948
 fn self_opnd(v: Val) -> Operand
   match v.at
     AtOperand o => return o.value

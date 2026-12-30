@@ -78,11 +78,11 @@ pub fn args_order<'e>(items: &[&'e Expr]) -> Vec<&'e Expr> {
     rest.into_iter().chain(vars).collect()
 }
 
-// Kolejność w put i drop_key: pole zmiennej po kluczu i wartości, żeby w
+// Kolejność w put, drop_key i replace_at: pole zmiennej po kluczu i wartości, żeby w
 // `put(x.f, k, (get(x.f, k) as Int or 0) + 1)` ostatni był ten odczyt, który zmienia słownik.
 pub fn call_order<'e>(name: &str, items: &[&'e Expr]) -> Vec<&'e Expr> {
     let mut v = args_order(items);
-    if (name == "put" || name == "drop_key") && items.first().is_some_and(|x| var_field(x).is_some()) {
+    if ["put", "drop_key", "replace_at"].contains(&name) && items.first().is_some_and(|x| var_field(x).is_some()) {
         let n = v.iter().take_while(|x| !matches!(x.kind, ExprKind::Ident(_))).count();
         if let Some(i) = v.iter().position(|x| std::ptr::eq(*x, items[0])) {
             v[i..n].rotate_left(1);

@@ -371,6 +371,12 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `bit_not` i gotowy obrót bitów: wynik zależy od szerokości liczby, której `Int` nie ma. Obrót 32-bitowy to dwie linie ([zalozenia.md](zalozenia.md#bajty-i-bity-bytes)),
   - typ `Byte`: wystarczy `Int` od 0 do 255,
   - bajty w tekście: `to_text` zwraca `String | NotText`, więc obraz nie trafi po cichu do `String`.
+- **Zmiana elementu listy: `replace_at(xs, i, x)` (2026-12-30).** Bez tej funkcji program, który ciągle zmienia dużą tablicę (obraz w grze, plansza, sito), musiał składać listę od nowa po kolei albo trzymać punkty w słowniku. Obraz 320×200 rysowany kolumnami, jak w grze 3D, trwał ze słownikiem 2,18 ms, a z `replace_at` trwa 0,07 ms (Apple M3 Ultra, program z `sowa build`, najlepszy z 3 pomiarów; z `--native` 2,23 i 0,09 ms). Działa jak `put` w słowniku: zwraca nową wartość, a runtime zmienia starą w miejscu, gdy nikt inny jej nie trzyma. `at` i `replace_at` mają to samo słowo i tę samą zasadę: indeks poza listą to błąd programu. Odrzucone:
+  - `xs[i] = x`: Sowa nie ma `[ ]` do indeksowania, a taki zapis wygląda na zmianę wspólnej listy, choć zmienia się tylko jedna zmienna,
+  - `put` także dla listy: w słowniku `put` dodaje brakujący klucz, a w liście indeks poza nią musi być błędem, więc jedna nazwa znaczyłaby dwie rzeczy,
+  - samo `replace`: kojarzy się z zamianą fragmentu tekstu i nie mówi, że chodzi o indeks,
+  - osobny typ zmiennej tablicy: czytelnik musiałby wiedzieć, które wartości zmieniają się pod ręką,
+  - `replace_at` dla tekstu: znak ma od 1 do 4 bajtów, więc podmiana i tak przesuwa resztę tekstu.
 - **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([kompilacja.md](kompilacja.md)).
 - **Nawias przy działaniu po `or` (2026-12-27).** `get(m, k) as Int or 0 + 1` to błąd, który podaje oba zapisy: `(… or 0) + 1` i `… or (0 + 1)`. Czytający nie musi znać kolejności działań, a pomyłka w liczniku nie liczy już po cichu źle. Odrzucone:
   - po `or` całe wyrażenie, jak wcześniej: `or 0 + 1` dodawało jeden tylko wtedy, gdy klucza nie było,

@@ -1762,6 +1762,14 @@ impl<'e, 'a> Run<'e, 'a> {
         p
     }
 
+    // at i replace_at przerywają program, gdy na pozycji i nic nie ma.
+    fn position(&mut self, args: &[Arg], xs: &Val, i: &Val) {
+        let int = |p: Poly| Val::Num { p, money: false };
+        let n = int(self.len(xs));
+        let f = F::and(vec![self.less(&int(Poly::int(0)), i, false), self.less(i, &n, true)]);
+        self.oblige(f, || format!("{} to pozycja w {}", args[1].value, args[0].value));
+    }
+
     fn builtin(&mut self, name: &str, args: &[Arg], vs: Vec<Val>) -> Res {
         let key = format!("{}({})", name, keys(&vs));
         let shown = || format!("{}({})", name, args.iter().map(|a| a.value.to_string()).collect::<Vec<_>>().join(", "));
@@ -1831,10 +1839,47 @@ impl<'e, 'a> Run<'e, 'a> {
                 };
                 Val::Num { p, money: money.unwrap_or(false) }
             }
+            ("replace_at", [xs, i, x]) => {
+                self.position(args, xs, i);
+                let known = match xs {
+                    Val::Term { alts, .. } if alts.len() == 1 => Some(alts[0].clone()),
+                    _ => None,
+                };
+                let alt = match (xs, i.int(), known) {
+                    (Val::List(xs), Some(i), _) if (0..xs.len() as i128).contains(&i) => {
+                        let mut xs = xs.clone();
+                        xs[i as usize] = x.clone();
+                        return Ok(Val::List(xs));
+                    }
+                    (_, _, Some(a)) if a.head == "Bytes" => {
+                        self.wants(x, "Int", &args[2].value);
+                        let f = F::and(vec![self.less(&int(Poly::int(0)), x, false), self.less(x, &int(Poly::int(255)), false)]);
+                        self.oblige(f, || format!("{} to liczba od 0 do 255", args[2].value));
+                        a
+                    }
+                    (_, _, a) => {
+                        // Typ elementów zostaje, gdy nowa wartość do niego pasuje, a inaczej się rozszerza.
+                        let old = match a {
+                            Some(a) if a.head == "List" => a.args.first().cloned(),
+                            Some(_) => None,
+                            None => self.inside(xs).and_then(union),
+                        };
+                        let Some(old) = old else { return Ok(Val::Unknown(key)) };
+                        let f = self.fits(x, &self.alts_of(&old));
+                        let t = match self.type_of(x) {
+                            _ if self.proves(&f) => old,
+                            None => return Ok(Val::Unknown(key)),
+                            Some(t) => TypeExpr::Union(old.alts().into_iter().chain(t.alts()).cloned().collect()),
+                        };
+                        Alt { head: "List".into(), args: vec![t], conds: vec![] }
+                    }
+                };
+                let out = Val::Term { key, alts: Rc::new(vec![Alt { conds: vec![], ..alt }]) };
+                self.sized(&out, Rel::Eq, xs);
+                out
+            }
             ("at", [xs, i]) => {
-                let n = int(self.len(xs));
-                let f = F::and(vec![self.less(&int(Poly::int(0)), i, false), self.less(i, &n, true)]);
-                self.oblige(f, || format!("{} to pozycja w {}", args[1].value, args[0].value));
+                self.position(args, xs, i);
                 match (xs, i.int()) {
                     (Val::List(xs), Some(i)) if (0..xs.len() as i128).contains(&i) => xs[i as usize].clone(),
                     (Val::Term { alts, .. }, _) if alts[0].head == "Bytes" => {
@@ -1984,7 +2029,7 @@ fn works(op: &str, heads: &[Heads]) -> bool {
 fn wanted(name: &str) -> &'static [&'static str] {
     match name {
         "len" => &["String|List|Map|Bytes"],
-        "at" => &["List|Bytes", "Int"],
+        "at" | "replace_at" => &["List|Bytes", "Int"],
         "sum" | "distinct" | "sort_by" | "group_by" => &["List"],
         "join" => &["List", "String"],
         "get" | "has_key" | "put" | "drop_key" | "keys" | "values" => &["Map"],

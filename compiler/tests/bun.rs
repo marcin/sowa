@@ -46,3 +46,16 @@ fn dawne_funkcje_z_bun_nadal_sie_kompiluja() {
     assert_eq!(rust.code, Some(0), "{}", rust.stderr);
     assert_eq!(bun.code, Some(0), "{}", bun.stderr);
 }
+
+#[test]
+fn podmiana_elementu_listy_z_bun_to_blad_kompilacji() {
+    let (rust, bun) = check(
+        "bun-podmiana",
+        "fn main(terminal: Terminal)\n",
+        "fn main(terminal: Terminal)\n  terminal.write(to_json(replace_at([1, 2], 0, 3)))\n",
+    );
+    assert_eq!(rust.code, Some(0), "{}", rust.stderr);
+    assert_eq!(bun.code, Some(1), "{}", bun.stderr);
+    let want = "błąd: impl/main.sw:2: backend dla Buna jest przestarzały i nie zna replace_at; uruchom bez --bun\n";
+    assert!(bun.stderr.contains(want), "{}", bun.stderr);
+}

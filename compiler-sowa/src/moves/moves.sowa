@@ -43,7 +43,7 @@ fn args_order(items: List<Expr>) -> List<Int>
   example args_order([Expr(kind: Ident(name: "x"), line: 1, id: 1), Expr(kind: IntLit(value: 5), line: 1, id: 2)]) == [1, 0]
 
 fn call_order(name: String, items: List<Expr>) -> List<Int>
-  desc To samo dla funkcji name. W put i drop_key pole zmiennej liczy się po kluczu i wartości.
+  desc To samo dla funkcji name. W put, drop_key i replace_at pole zmiennej liczy się po kluczu i wartości.
 
 fn right_first(left: Expr, right: Expr) -> Bool
   desc Czy w `xs + [f(xs)]` i `b + bytes([f(b)])` prawa strona liczy się pierwsza.
