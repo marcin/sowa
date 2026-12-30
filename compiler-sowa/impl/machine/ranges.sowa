@@ -6,9 +6,15 @@ type Span
   start: Int
   finish: Int
 
+// Przejście do bloku z bloku from. next to numer następnego przejścia do tego samego bloku, a -1 oznacza koniec.
 type Edge
   from: Int
-  to: Int
+  next: Int
+
+// last to numer ostatniego przejścia do każdego bloku.
+type Edges
+  list: List<Edge>
+  last: Map<Int, Int>
 
 fn block_spans(f: Func) -> Map<Int, Span>
   var out = empty_map()
@@ -99,7 +105,7 @@ fn extend_between_blocks(ranges: Map<Int, Range>, f: Func, spans: Map<Int, Span>
       match written(ins)
         Reg d => defined = put(defined, d.reg * count + id, true)
         NoReg => _ = ins
-  before = group_by(edges(f), e => e.to)
+  before = edges(f)
   var out = ranges
   var i = 0
   while i < len(queue)
@@ -107,23 +113,28 @@ fn extend_between_blocks(ranges: Map<Int, Range>, f: Func, spans: Map<Int, Span>
     reg = pair / count
     id = pair % count
     out = touch(out, reg, (get(spans, id) as Span).start, 0)
-    for e in get(before, id) as List<Edge> or []
-      out = touch(out, reg, (get(spans, e.from) as Span).finish, 0)
-      next = reg * count + e.from
+    var e = get(before.last, id) as Int or -1
+    while e >= 0
+      edge = at(before.list, e)
+      out = touch(out, reg, (get(spans, edge.from) as Span).finish, 0)
+      next = reg * count + edge.from
       if not has_key(defined, next) && not has_key(reached, next)
         reached = put(reached, next, true)
         queue = queue + [next]
+      e = edge.next
     i = i + 1
   return out
 
-fn edges(f: Func) -> List<Edge>
-  var out = []
+fn edges(f: Func) -> Edges
+  var list = []
+  var last = empty_map()
   for id in f.order
     ins = at(f.blocks, id).ins
     if len(ins) > 0
       for to in targets(at(ins, len(ins) - 1))
-        out = out + [Edge(from: id, to: to)]
-  return out
+        list = list + [Edge(from: id, next: get(last, to) as Int or -1)]
+        last = put(last, to, len(list) - 1)
+  return Edges(list: list, last: last)
 
 fn use_cost(range: Range) -> Float
   x = to_float(range.weight) / to_float(single(range.to - range.from + 1))
