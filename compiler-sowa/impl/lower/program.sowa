@@ -261,11 +261,7 @@ fn arg_texts(items: List<load.TomlValue>) -> List<String>
 
 // Pliki strony razem z zawartością. Katalogu, którego nie da się przeczytać, nie zgłasza, tak jak Rust.
 fn static_files(s: Low, dir: String, files: Files, d: Desc) -> MadeSpec
-  match facts.public_files(dir, files)
-    List list => return embed_files(s, list, files, d)
-    _ => return MadeSpec(state: s, value: add_words(d, [2, 0]), error: "")
-
-fn embed_files(s: Low, list: List<facts.PublicFile>, files: Files, d: Desc) -> MadeSpec
+  list = facts.public_files(dir, files) as List<facts.PublicFile> or []
   var out = add_words(d, [2, len(list)])
   var g = s
   for f in list
