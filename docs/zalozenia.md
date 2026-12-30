@@ -383,7 +383,7 @@ Wbudowane typy uprawnień:
 |---|---|---|
 | `Db` | czytać, zapisywać i usuwać w bazie | adres bazy |
 | `DbRead` | tylko czytać z bazy | ten sam co `Db` |
-| `Server` | odpowiadać na zapytania HTTP pod jednym adresem | adres i port, np. `127.0.0.1:8080` |
+| `Server` | odpowiadać na zapytania HTTP pod jednym adresem | adres i port, domyślnie `127.0.0.1:7777` |
 | `Clock` | odczytać bieżącą datę i czas | – |
 | `Random` | losować | – |
 | `Log` | pisać do logów | – |
@@ -602,13 +602,14 @@ fn handle(req: Request, db: Db) -> Response
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
 
-W `sowa.toml` serwer ma adres i dwa pola do wyboru:
+W `sowa.toml` serwer ma trzy pola, wszystkie do wyboru:
 
 ```toml
 [resources]
 web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example", static = "impl/public" }
 ```
 
+- **`listen` to adres i port.** Bez tego pola serwer działa pod `127.0.0.1:7777`, czyli widać go tylko z tego komputera. Dostęp z sieci trzeba wpisać, np. `0.0.0.0:7777`. `sowa review` pokazuje adres także wtedy, gdy jest domyślny.
 - **`cors` wpuszcza strony spod innego adresu.** Bez tego pola przeglądarka nie pozwala obcej stronie odczytać odpowiedzi ani wysłać `PUT`, `PATCH` i `DELETE`, a zwykły `POST` dochodzi zawsze. Wartość to jeden adres albo `"*"`, czyli każda strona. Na pytania przeglądarki o zgodę (`OPTIONS`) serwer odpowiada sam.
 - **`static` to katalog z plikami strony**: HTML, CSS, skrypty, obrazki. `GET /app.js` daje plik `app.js`, a `GET /` plik `index.html`. Plik ma pierwszeństwo przed programem. `sowa build` wkłada te pliki do programu.
 - **Katalog `static` leży w `impl/`**, więc człowiek nie zatwierdza tych plików. Skryptów w przeglądarce nie ograniczają jednak uprawnienia, dlatego `sowa review` wymienia zmienione pliki strony.

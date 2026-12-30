@@ -747,7 +747,7 @@ impl<'a> Ck<'a> {
                     let msg = match (k.as_str(), v) {
                         ("type" | "only", _) => continue,
                         ("listen", Value::Str(s)) if is_listen(s) => continue,
-                        ("listen", _) => "musi być adresem z portem, np. \"127.0.0.1:8080\"".into(),
+                        ("listen", _) => "musi być adresem z portem, np. \"127.0.0.1:7777\"".into(),
                         ("cors", Value::Str(s)) if s == "*" || is_origin(s) => continue,
                         ("cors", _) => "musi być adresem strony bez ścieżki, np. \"https://app.example\", albo \"*\", czyli każdą stroną".into(),
                         ("static", Value::Str(s)) => match self.not_public(s) {

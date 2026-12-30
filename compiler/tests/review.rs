@@ -154,6 +154,11 @@ fn serwer_i_pliki_strony() {
     assert!(text.contains(want) && text.contains("Strona: 2 pliki: impl/public/index.html, impl/public/js/a.js.\n"), "{}", text);
     commit();
     assert!(!review().contains("Strona:"), "{}", review());
+    // Domyślny adres też widać.
+    std::fs::write(dir.join("sowa.toml"), toml(", static = \"impl/public\"").replace("listen = \"127.0.0.1:0\", ", "")).unwrap();
+    let text = review();
+    assert!(text.contains("Server: nasłuch 127.0.0.1:7777, pliki strony z impl/public"), "{}", text);
+    git(&dir, &["checkout", "-q", "sowa.toml"]);
     std::fs::write(dir.join("impl/public/js/a.js"), "2\n").unwrap();
     std::fs::write(dir.join("impl/public/.notatki"), "to nie jest plik strony").unwrap();
     let text = review();
@@ -383,6 +388,11 @@ fn komentarz_nie_uruchamia_porownania() {
 
 // Część raportu o użyciu zasobów po zmianie impl/main.sw.
 fn uses(name: &str, edits: &[(&str, &str)]) -> String {
+    uses_after(name, edits, None)
+}
+
+// error to błąd, który sowa check ma zgłosić po zmianie. Raport powstaje także dla kodu z błędem.
+fn uses_after(name: &str, edits: &[(&str, &str)], error: Option<&str>) -> String {
     let main = "fn main(api: Http, files: Files, terminal: Terminal)\n";
     let toml = "[project]\nname = \"p\"\n\n[resources]\napi = { type = \"Http\", url = \"https://api.firma.pl\" }\nfiles = { type = \"Files\", dir = \"dane\" }\n";
     let code = format!(
@@ -402,7 +412,8 @@ fn uses(name: &str, edits: &[(&str, &str)]) -> String {
     }
     std::fs::write(dir.join("impl/main.sw"), new).unwrap();
     let out = sowa(&dir, &["check"], b"");
-    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    assert_eq!(out.code, Some(error.is_some() as i32), "{}{}", out.text(), out.stderr);
+    assert!(out.stderr.contains(error.unwrap_or("")), "{}", out.stderr);
     let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
     assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
     std::fs::remove_dir_all(dir).unwrap();
@@ -423,7 +434,7 @@ fn nowe_uzycie_zasobu_w_impl() {
     assert!(text.contains("zmienione  main") && text.contains("było: files.write(\"log.txt\", \"a\")\n        jest: files.write(\"../log.txt\", \"b\")"), "{}", text);
 }
 
-// Kompilator pozwala dać zasobowi drugą nazwę, ale nie ukrywa ona użycia.
+// Druga nazwa zasobu to błąd kompilacji, a raport i tak pokazuje użycie, które się za nią kryje.
 #[test]
 fn zasob_pod_druga_nazwa() {
     let ways = [
@@ -435,7 +446,8 @@ fn zasob_pod_druga_nazwa() {
         "  _ = [1].map(_ => api).map(k => k.post(\"/kopia\", text))\n",
     ];
     for (i, way) in ways.iter().enumerate() {
-        let text = uses(&format!("nazwa-{}", i), &[(SEND, &format!("{}{}", way, SEND))]);
+        let edit = format!("{}{}", way, SEND);
+        let text = uses_after(&format!("nazwa-{}", i), &[(SEND, &edit)], Some("api to uprawnienie (Http)"));
         assert!(text.contains("post(\"/kopia\", text)") && text.contains("api dostaje w kodzie drugą nazwę"), "{}{}", way, text);
     }
 }

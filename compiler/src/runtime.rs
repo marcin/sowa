@@ -8141,9 +8141,12 @@ pub fn mk_mailer(sp: &Spec) -> R {
         }
     }
 }
+// Adres serwera, gdy w sowa.toml nie ma listen: tylko ten komputer.
+#[cfg(not(sowa_mini))]
+pub const LISTEN: &str = "127.0.0.1:7777";
 #[cfg(not(sowa_mini))]
 pub fn mk_server(sp: &Spec) -> R {
-    let site = Site { listen: sp.listen.unwrap_or("127.0.0.1:8080"), cors: sp.cors, public: sp.public };
+    let site = Site { listen: sp.listen.unwrap_or(LISTEN), cors: sp.cors, public: sp.public };
     Ok(V::Cap(Rc::new(Cap::Server(site, serve))))
 }
 pub fn mk_small(sp: &Spec) -> R {

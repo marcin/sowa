@@ -988,6 +988,10 @@ pub fn first_field(v: &Value) -> Option<String> {
 fn res_desc(v: &Value) -> String {
     let ty = v.str("type").unwrap_or("?");
     let mut parts = vec![];
+    // Domyślny adres też zatwierdza człowiek, więc musi go widzieć.
+    if ty == "Server" && v.get("listen").is_none() {
+        parts.push(format!("nasłuch {}", crate::runtime::LISTEN));
+    }
     if let Value::Table(kv) = v {
         for (k, x) in kv {
             if k == "type" {

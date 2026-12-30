@@ -439,6 +439,10 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `Files` i funkcja, która robi `Html` z pliku: program dostałby dostęp do dysku, a `Html` treść, której nie widać w kodzie,
   - dowolny katalog projektu: `static = "."` pokazałoby światu bazę. Katalog musi leżeć w `impl/` i nie może być dowiązaniem,
   - zatwierdzanie plików strony: zmieniają się często i są długie. `sowa review` wymienia je z nazwy, bo skryptów w przeglądarce nie ogranicza żadne uprawnienie.
+- **Domyślny port serwera: 7777 (2026-12-30).** Bez `listen` serwer słucha na `127.0.0.1:7777`, a wcześniej na `127.0.0.1:8080`, czego dokumentacja nie mówiła. Port łatwo zapamiętać i rzadko jest zajęty na komputerze programisty. Używają go niektóre serwery gier. Odrzucone:
+  - 8080, 8000, 5000 i 3000: często zajmują je inne narzędzia (Tomcat, serwer z Pythona, AirPlay na macOS, Node),
+  - 7692, czyli SOWA na klawiaturze telefonu: trudniej zapamiętać,
+  - domyślny adres `0.0.0.0`: program byłby widoczny w sieci, choć nikt tego nie wpisał.
 - **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
@@ -773,7 +777,7 @@ Opis: [zatwierdzanie.md](zatwierdzanie.md#użycie-zasobów). Uprawnienie mówi, 
 
 Do rozstrzygnięcia:
 
-- **Druga nazwa uprawnienia.** `check` przepuszcza `kopia = ksef`, `[ksef]` i `match ksef`, choć według [zalozenia.md](zalozenia.md) uprawnienie przechodzi tylko przez parametry. Raport to pokazuje, ale prościej byłoby tego zabronić, w obu kompilatorach.
+- ~~**Druga nazwa uprawnienia.**~~ Rozstrzygnięte: `kopia = ksef`, `[ksef]` i `match ksef` to błąd w obu kompilatorach ([Uprawnienie bez drugiej nazwy](#uprawnienie-bez-drugiej-nazwy-2026-12-30)).
 - **Dozwolone ścieżki w `sowa.toml`**, np. `paths = ["/invoices"]` przy `Http` i podkatalog tylko do odczytu przy `Files`. Wtedy inną ścieżkę zatrzymałby runtime, a nie uwaga człowieka.
 
 ## Biblioteki (2026-12-27)
