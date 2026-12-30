@@ -197,6 +197,7 @@ Z samej sygnatury widać, że funkcja łączy się z bankiem, zapisuje do bazy i
 - [docs/przemyslenia.md](docs/przemyslenia.md): skąd te decyzje, odrzucone warianty, otwarte pytania, podobne projekty.
 - [docs/porownanie.md](docs/porownanie.md): tabele porównawcze z popularnymi językami i z językami ery AI.
 - [docs/kompilacja.md](docs/kompilacja.md): kompilacja przez Rusta, własny kompilator (`--native`) i przestarzały (Deprecated) JS dla Buna, ich czasy, Cranelift i inne możliwe cele.
+- [compiler-sowa/](compiler-sowa/docs/kompilator.md): kompilator Sowy napisany w Sowie. Buduje sam siebie, a programy daje te same co do bajtu co kompilator w Ruście. Na razie tylko `check` i `build`, na macOS na Apple Silicon.
 - [docs/ocena.md](docs/ocena.md): szczera ocena, mocne i słabe strony, następny krok.
 - [examples/](examples/): krótkie przykłady składni.
 - [editors/vscode/](editors/vscode/): kolorowanie składni w VS Code.
