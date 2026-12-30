@@ -1,9 +1,9 @@
 // program.rs:66 (lower)
 fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes: List<String>, embed: Bool, helpers: List<String>, files: Files) -> Lowered | CannotLower
-  if names.find_fn(env, "main") is NoKey
-    return CannotLower(text: "program nie ma funkcji main")
   begin = program(env, helpers)
   c = begin.ctx
+  if not has_key(c.sig_ids, "main")
+    return CannotLower(text: "program nie ma funkcji main")
   m = entry(c, begin.state, "main", len(resources))
   main_id = m.value
   r = resource_specs(c, m.state, p, fakes, embed, files)
