@@ -13,7 +13,7 @@ fn no_literals() -> Literals
   return Literals(money: empty_map(), int_float: empty_map(), int_money: empty_map())
 
 fn scenery(env: names.Env) -> List<Param>
-  found = get(env.fns, "main") as names.FnEntry or return []
+  found = fn_entry(env, "main") as names.FnEntry or return []
   return found.decl.params
 
 fn next_pass(env: names.Env, files: List<SourceFile>, docs: List<List<Stmt>>, grown: Map<Int, TypeExpr>) -> LiteralPass

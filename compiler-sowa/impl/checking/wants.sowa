@@ -161,7 +161,7 @@ fn want_same(s: State, items: List<Expr>) -> State
 fn want_args(s: State, name: String, args: List<Arg>) -> State
   if is_idle(s)
     return s
-  match get(s.env.fns, name)
+  match fn_entry(s.env, name)
     names.FnEntry f => return want_params(s, f.decl.params, args)
     NoKey => _ = args
   var out = s
