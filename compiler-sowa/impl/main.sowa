@@ -1,5 +1,10 @@
 fn main(terminal: Terminal, files: Files)
   match terminal.args()
+    ["dump", "image", path, folder, out] =>
+      match write_image(files, path, folder, out)
+        FileSaved => _ = path
+        image.BadImage bad => terminal.write_error(bad.message + "\n")
+        _ => terminal.write_error("nie można czytać " + path + " albo zapisać " + out + "\n")
     ["dump", stage, path] =>
       match files.read(path)
         String text => terminal.write(dump_stage(stage, text))
@@ -13,3 +18,58 @@ fn dump_stage(stage: String, text: String) -> String
       if stage == "tidy"
         return irtext.show_funcs(tidy.tidy_funcs(funcs))
       return irtext.show_funcs(funcs)
+
+// Plik z `sowa dump image`: rodzaj szablonu, miejsca na funkcje, dane, pusta linia i rozkazy.
+fn write_image(files: Files, path: String, folder: String, out: String) -> FileSaved | FileError | image.BadImage
+  var kind = image.Mini as image.Kind
+  var places = []
+  var starts = empty_map()
+  var data = []
+  var words = []
+  var in_code = false
+  var count = 0
+  var line = 0
+  for t in try files.lines(path)
+    if line == 0
+      if t == "Full"
+        kind = image.Full
+    else if line == 1
+      count = int(t)
+    else if line < 2 + count
+      parts = split(t, " ")
+      places = places + [FnPlace(offset: int(at(parts, 0)), id: line)]
+      if int(at(parts, 1)) >= 0
+        starts = put(starts, line, int(at(parts, 1)))
+    else if t == ""
+      in_code = true
+    else
+      more = hex_bytes(t)
+      if in_code
+        var k = 0
+        while k < len(more)
+          low = at(more, k) + 256 * at(more, k + 1)
+          words = words + [low + 65536 * (at(more, k + 2) + 256 * at(more, k + 3))]
+          k = k + 4
+      else
+        data = data + more
+    line = line + 1
+  template = try image.read_template(files, folder, kind)
+  ready = image.placed(bytes(data), places, starts)
+  return try files.write_bytes(out, try image.linked(template, words, ready, at(split(out, "/").reverse(), 0)))
+
+fn int(t: String) -> Int
+  match parse_int(t)
+    Int n => return n
+    NotANumber => return 0
+
+fn hex_bytes(t: String) -> List<Int>
+  var out = []
+  var high = -1
+  for c in chars(t)
+    digit = len(at(split("0123456789abcdef", c), 0))
+    if high < 0
+      high = digit
+    else
+      out = out + [16 * high + digit]
+      high = -1
+  return out
