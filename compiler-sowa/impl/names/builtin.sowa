@@ -5,6 +5,7 @@ fn is_prim(name: String) -> Bool
 fn is_cap(name: String) -> Bool
   return name == "Db" || name == "DbRead" || name == "Clock" || name == "Http" || name == "Mailer"
     || name == "Server" || name == "Random" || name == "Terminal" || name == "Files"
+    || name == "ExecutableFiles"
 
 fn key_types() -> List<String>
   return ["Int", "String", "Bool", "Date", "DateTime"]
@@ -113,6 +114,7 @@ fn cap_methods(cap: String) -> List<String>
     "Random" => return ["int", "choice"]
     "Terminal" => return ["args", "read", "read_line", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]
     "Files" => return ["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]
+    "ExecutableFiles" => return ["write"]
     _ => return []
 
 fn list_methods() -> List<String>
@@ -137,6 +139,7 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Files", "append" => return IoMethod(params: ["path", "text"], result: ["FileSaved", "FileError"])
     "Files", "list" => return IoMethod(params: ["path"], result: ["List<String>", "FileError"])
     "Files", "remove" => return IoMethod(params: ["path"], result: ["FileSaved", "FileError"])
+    "ExecutableFiles", "write" => return IoMethod(params: ["path", "bytes"], result: ["FileSaved", "FileError"])
     _, _ => return NoKey
 
 fn db_method(method: String) -> List<String> | NoKey
@@ -159,6 +162,7 @@ fn cap_try(cap: String, method: String) -> List<String>
     "Files", "append" => return ["FileError"]
     "Files", "list" => return ["FileError"]
     "Files", "remove" => return ["FileError"]
+    "ExecutableFiles", "write" => return ["FileError"]
     _, _ => return []
 
 fn cap_tries() -> List<String>
@@ -171,7 +175,8 @@ fn cap_tries() -> List<String>
     "Files.write_bytes",
     "Files.append",
     "Files.list",
-    "Files.remove"
+    "Files.remove",
+    "ExecutableFiles.write"
   ]
 
 fn run_main_args() -> List<BuiltinField>
