@@ -27,7 +27,7 @@ type TextAt
   text: String
   pos: Int
 
-fn lex(source: String, file: String, first_line: Int, first_id: Int, tests: Bool) -> List<Token> | Diag
+fn lex(source: String, file: String, first_line: Int, first_id: Int, tests: Bool) -> Source | Diag
   cells = chars(source)
   bottom = OpenBlock(indent: 0, first: true, lambda: false, under: Bottom)
   var s = Lexer(cells: cells, file: file, tests: tests, first_id: first_id, pos: 0, line: first_line, fresh: true, tokens: [], open: bottom)
@@ -38,7 +38,7 @@ fn lex(source: String, file: String, first_line: Int, first_id: Int, tests: Bool
       s = try step(s)
   return finish(s)
 
-fn finish(s: Lexer) -> List<Token> | Diag
+fn finish(s: Lexer) -> Source | Diag
   var open = s.open
   var depth = 0
   while open is not Bottom
@@ -48,7 +48,7 @@ fn finish(s: Lexer) -> List<Token> | Diag
           depth = depth + 1
         open = b.under
       OpenBracket b => return lex_error(s, "niezamknięty nawias `" + b.mark + "`")
-      Bottom => return s.tokens
+      Bottom => return Source(tokens: s.tokens, file: s.file)
   var done = s
   if len(s.tokens) > 0 && not ends_with(s, Newline)
     done = push(done, Newline, "")
@@ -56,7 +56,7 @@ fn finish(s: Lexer) -> List<Token> | Diag
     done = push(done, Dedent, "")
     depth = depth - 1
   done = push(done, End, "")
-  return done.tokens
+  return Source(tokens: done.tokens, file: done.file)
 
 fn step(s: Lexer) -> Lexer | Diag
   c = cell(s.cells, s.pos)
