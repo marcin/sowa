@@ -333,6 +333,10 @@ impl Gen {
         if t == T::Ints && self.p(15) && let Some(b) = self.var(s, T::Box) {
             return o(format!("{}.xs", b));
         }
+        if t == T::Ints && !self.safe && self.p(10) {
+            let limit = self.limit(s, "α");
+            return o(format!("(\"[5, -2]\" as List<Int{}> or [{}])", limit, self.expr(s, T::Int, 0)));
+        }
         if d == 0 || self.p(25) {
             let n = self.n(3) + 1;
             let xs: Vec<String> = (0..n).map(|_| self.expr(s, of, 0).to_string()).collect();
@@ -1014,7 +1018,7 @@ fn one(seed: u32) -> Sum {
     let dir = std::env::temp_dir().join(format!("sowa-dowody-{}-{}", std::process::id(), seed));
     std::fs::create_dir_all(dir.join("impl")).unwrap();
     std::fs::write(dir.join("sowa.toml"), "[project]\nname = \"t\"\n").unwrap();
-    std::fs::write(dir.join("impl/t.sowa"), &code).unwrap();
+    std::fs::write(dir.join("impl/t.sw"), &code).unwrap();
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/t.sowa"), &spec).unwrap();
     let p = project::load(&dir);
@@ -1026,7 +1030,7 @@ fn one(seed: u32) -> Sum {
     g.program();
     g.tests(&p, &[]);
     let mut errors = std::mem::take(&mut g.diags);
-    errors.extend(check::check(&p, &env).0);
+    errors.extend(check::check(&p, &env, false).0);
     let claims: Vec<cases::Case> = cases::cases(&env, &p).into_iter().filter(|c| c.kind == "proof" || c.kind == "result").collect();
     // Złe typy w linii proof odrzuca już check, ale dowodu ma dla nich nie być i bez tego.
     errors.retain(|d| !claims.iter().any(|c| c.kind == "proof" && c.file == d.file && c.line == d.line));

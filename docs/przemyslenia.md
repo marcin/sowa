@@ -148,6 +148,20 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 
   Plik w `impl/` powtarza linię `fn`. To dublowanie, ale bez niego plik z ciałami nie dałby się czytać bez otwierania `src/` obok. Kompilator sprawdza, czy obie linie są identyczne.
 
+  Pliki w `src/` i `impl/` mają te same nazwy, więc przy wspólnym rozszerzeniu w zakładkach edytora i w wynikach wyszukiwania nie widać, który jest który. Specyfikacja, czyli to, co czyta człowiek, zostaje przy pełnej nazwie `.sowa`, a kod dostaje krótszą:
+
+  | Rozszerzenie kodu | Ocena |
+  |---|---|
+  | `.s` | asembler dla edytorów, GitHuba, `gcc` i `make` |
+  | `.swa` | Vim nazywa tak pliki wymiany, a częsty wpis `*.sw?` w `.gitignore` pominąłby kod bez ostrzeżenia |
+  | **`.sw`** | **wybrane**: krótkie i od razu inne niż `.sowa`; używa go też język Sway, więc `.gitattributes` mówi GitHubowi, jak kolorować |
+  | `.sow`, `.sowb` | różnią się od `.sowa` jedną literą |
+  | `.si` | w `.mli`, `.fsi` i `.pyi` `i` oznacza interfejs, czyli odwrotnie |
+  | `.sb` | trzeba wiedzieć, że `b` to „body” |
+  | `.impl` | samo się tłumaczy, ale nie jest krótsze i nie mówi, że to Sowa |
+
+  Testy w `tests/` zostają przy `.sowa`: chroni je zatwierdzenie, tak jak specyfikację.
+
   Uprawnienia do sieci mają zasób (`Mailer` do jednego serwera, `Http` do jednego adresu), bo w nieczytanym kodzie samo „sieć” znaczy „dowolny adres”.
 - **Ścieżka w `Http` nie zmienia serwera.** Runtime sklejał `url` ze ścieżką. Gdy `url` kończył się na nazwie serwera, `api.get("@inny.pl/x")` wysyłało zapytanie na `inny.pl`, razem z tokenem z `token_env`. Tak samo działały `.inny.pl/x` (dłuższa nazwa) i `:8443/x` (inny port). Reguła w [zalozenia.md](zalozenia.md#zasoby-resources-w-sowatoml).
 
@@ -587,7 +601,7 @@ Każdy z tych przypadków jest teraz w stałym zestawie twierdzeń, a dwa ostatn
 
 ## Aplikacja webowa
 
-Próba: czy w Sowie da się napisać prostą aplikację webową. Szkic leży w przykładzie [invoices](../examples/invoices/): `src/web.sowa`, `impl/web.sowa` i `main` z `web: Server`. Aplikacja ma formularz nowej faktury, stronę faktury i przycisk wysyłki e-mailem. Druga, pełniejsza próba to [fakturownia_web](../examples/fakturownia_web/): wystawienie, zapis w bazie i wysyłka do ksef.pl, napisane tak, jakby pisał je agent, z [wynikiem `sowa review`](../examples/fakturownia_web/PR.md) dla człowieka.
+Próba: czy w Sowie da się napisać prostą aplikację webową. Szkic leży w przykładzie [invoices](../examples/invoices/): `src/web.sowa`, `impl/web.sw` i `main` z `web: Server`. Aplikacja ma formularz nowej faktury, stronę faktury i przycisk wysyłki e-mailem. Druga, pełniejsza próba to [fakturownia_web](../examples/fakturownia_web/): wystawienie, zapis w bazie i wysyłka do ksef.pl, napisane tak, jakby pisał je agent, z [wynikiem `sowa review`](../examples/fakturownia_web/PR.md) dla człowieka.
 
 Wniosek: da się, a uprawnienia pasują do weba lepiej niż do reszty przykładu. Brakuje jednak kilku konstrukcji, bez których aplikacji nie da się napisać, i części biblioteki standardowej.
 
@@ -610,6 +624,7 @@ Czego brakuje:
 | `_` w `match` | `_ => return UnknownPath` | kłóci się z regułą, że nowy wariant psuje niepełny `match`; propozycja: `_` tylko dla typów bez skończonej listy wariantów (`String`, `List`, `Int`), nigdy dla unii |
 | ~~blok po `=>`~~ | dwie linie w gałęzi `route` | **w specyfikacji** ([Warianty](zalozenia.md#warianty)) |
 | odczyt formularza i JSON | `req.body as InvoiceForm or ...` | `as` z tekstu na rekord, dekoder generuje kompilator z typu (bez makr, jak `derive` w Ruście); `as` mówi tylko „nie pasuje”, a formularz potrzebuje błędu przy polu, dlatego `InvoiceForm` trzyma tekst, a sprawdza go `read_buyer`; lista pozycji w formularzu HTML to nazwy `lines[0].name` albo JSON |
+| ~~lista i słownik na najwyższym poziomie JSON-a~~ | `body as List<Task>`, `body as Map<String, List<String>>` | **w specyfikacji** ([Dane z zewnątrz](zalozenia.md#dane-z-zewnątrz-json-i-formularz)); wiele API zwraca gołe `[...]`, a błędy pól jako obiekt z dowolnymi kluczami. Odrzucone: `{}` jako pusta lista (tak czyta się pole listy z formularza), bo odpowiedź z błędem wyglądałaby jak brak danych |
 | HTML | `html"..."` z `{...}` | wstawiony tekst escapowany według miejsca (treść, atrybut, adres), jak w `html/template` w Go; zwykłe napisy nie mają interpolacji, a literały wieloliniowe nie mają reguł wcięć |
 | ~~uprawnienie `Server`~~ | `web = { type = "Server", listen = "0.0.0.0:8080" }` | **w specyfikacji** ([Serwer](zalozenia.md#serwer)); przy Deno to kolejny adres w `--allow-net` |
 | ~~testy funkcji z uprawnieniami~~ | `post_invoice` bez `example` | **w specyfikacji** ([`[resources.test]`](zalozenia.md#zasoby-w-testach-resourcestest)); w fakturownia_web cały przepływ przez `handle` jest testem w instrukcji |
@@ -763,6 +778,16 @@ Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie:
 
 Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenariusze.sowa](../examples/invoices/tests/scenariusze.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
 
+## Opis błędu w `sowa run` (2026-12-30)
+
+Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, więc agent dopisuje wydruki i uruchamia program jeszcze raz. `sowa run` podaje od razu miejsce, linię, dane i drogę do `main` ([README](../compiler/README.md#użycie)), w takim samym układzie jak niezdany test, więc człowiek i agent czytają to samo. Droga powstaje dopiero wtedy, gdy błąd wychodzi z kolejnych funkcji. Wywołania kosztują tyle co przedtem, a ciasna pętla jest o ok. 3–6% wolniejsza. Odrzucone:
+
+- **Numer linii zapisywany przy każdej instrukcji:** płaciłby za to każdy program, także ten bez błędów.
+- **Sprawdzanie błędu osobno w każdym wywołaniu:** najprostsze w kompilatorze, ale rekurencja była o ok. 30% wolniejsza i mieściła się na stosie o ponad jedną trzecią płytsza.
+- **Kopia parametrów na początku funkcji,** żeby zawsze było co pokazać: lista zmieniana w miejscu byłaby za każdym razem kopiowana. Zamiast tego parametr, do którego funkcja tylko zagląda, zostaje do jej końca, a oddany dalej jest opisany jako zużyty.
+- **To samo w programie z `sowa build`:** działa u innych, więc dane użytkowników trafiałyby do logu. Zostaje sama treść, a miejsce ma dać odtworzenie nagrania ([pomysł](todo/todo-2026-12-28.md)).
+- **Osobny format dla agenta, np. JSON:** dwa opisy tego samego, a tekst jest krótszy i agent czyta go bez kłopotu.
+
 ## Otwarte pytania
 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
@@ -818,4 +843,3 @@ Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktu
   - wbudowane `at`, `join`, `split`, `chars`, `char`: nazwy i czy `at` poza listą to błąd programu, czy `Option`?
   - pauza (`clock.sleep(ms)`?), żeby tempo animacji ustawiać w Sowie.
 - **Komentarze:** `//` czy `--`? (Nie `#`.)
-- **Rozszerzenie plików:** `.sowa`.

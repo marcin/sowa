@@ -42,7 +42,7 @@ fn check(dir: &Path, exes: &[PathBuf], prog: &[&str], input: &[u8], code: i32, s
     for built in all {
         same(&what, &vm, &built);
     }
-    assert_eq!(vm.stderr, stderr, "{}: stderr", what);
+    assert_eq!(bare(&vm.stderr), stderr, "{}: stderr", what);
     assert!(vm.stdout == stdout, "{}: stdout {:?}", what, vm.text().chars().take(300).collect::<String>());
     assert_eq!(vm.code, Some(code), "{}: kod", what);
 }
@@ -315,7 +315,7 @@ fn serwer_wypisuje_tekst_programu_od_razu() {
             ("sowa.toml", "[project]\nname = \"serwer\"\nsrc = \"src\"\nimpl = \"impl\"\ndocs = \"docs\"\n\n[resources]\nterm = { type = \"Terminal\" }\nweb = { type = \"Server\", listen = \"127.0.0.1:0\" }\n"),
             ("docs/README.md", "# Serwer\n"),
             ("src/main.sowa", "fn main(term: Terminal, web: Server)\n\ntype Response = Ok(body: String) | NotFound(body: String)\n\nfn answer(term: Terminal, req: HttpRequest) -> Response\n"),
-            ("impl/main.sowa", "fn main(term: Terminal, web: Server)\n  term.write(\"start\\n\")\n  web.serve(req => answer(term, req))\n\nfn answer(term: Terminal, req: HttpRequest) -> Response\n  term.write(\"pytanie \" + req.path + \"\\n\")\n  return Ok(body: \"tak\")\n"),
+            ("impl/main.sw", "fn main(term: Terminal, web: Server)\n  term.write(\"start\\n\")\n  web.serve(req => answer(term, req))\n\nfn answer(term: Terminal, req: HttpRequest) -> Response\n  term.write(\"pytanie \" + req.path + \"\\n\")\n  return Ok(body: \"tak\")\n"),
         ],
     );
     let exes = build(&dir);
@@ -341,7 +341,7 @@ fn blad_odczytu_wejscia() {
     for (cmd, method) in [("text", "read"), ("hex", "read_bytes"), ("all", "lines"), ("copy", "lines")] {
         for mut c in both(&dir, &exes, &[cmd]) {
             let o = c.stdin(std::fs::File::open(&dir).unwrap()).output().unwrap();
-            assert_eq!(String::from_utf8_lossy(&o.stderr), format!("błąd programu: terminal.{}: błąd odczytu\n", method));
+            assert_eq!(bare(&String::from_utf8_lossy(&o.stderr)), format!("błąd programu: terminal.{}: błąd odczytu\n", method));
             assert_eq!((o.status.code(), o.stdout.as_slice()), (Some(1), &b""[..]));
         }
     }
@@ -349,7 +349,7 @@ fn blad_odczytu_wejscia() {
     let bad = std::ffi::OsStr::from_bytes(b"x\xff");
     for mut c in both(&dir, &exes, &["args"]) {
         let o = c.arg(bad).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&o.stderr), "błąd programu: terminal.args: argument 2 nie jest tekstem UTF-8\n");
+        assert_eq!(bare(&String::from_utf8_lossy(&o.stderr)), "błąd programu: terminal.args: argument 2 nie jest tekstem UTF-8\n");
         assert_eq!(o.status.code(), Some(1));
     }
     let o = Command::new(EXE).arg("run").arg(bad).output().unwrap();
@@ -375,7 +375,7 @@ fn wypisywanie_i_exit_w_tescie() {
             ("sowa.toml", "[project]\nname = \"wyjscie\"\nsrc = \"src\"\nimpl = \"impl\"\ndocs = \"docs\"\n\n[resources]\nterm = { type = \"Terminal\" }\n\n[resources.test]\nterm = { type = \"Terminal\", args = [\"3\"] }\n"),
             ("docs/README.md", "# Wyjście\n"),
             ("src/main.sowa", "fn main(term: Terminal)\n\nfn say(term: Terminal, s: String) -> Int\n  example say(term, \"cześć\") == 7\n\nfn leave(term: Terminal, code: Int) -> Int\n  example leave(term, 0) == 0\n  example leave(term, 300) == 300\n"),
-            ("impl/main.sowa", "fn main(term: Terminal)\n  term.write(to_string(say(term, \"x\")) + \"\\n\")\n  term.exit(leave(term, len(term.args())))\n\nfn say(term: Terminal, s: String) -> Int\n  term.write(s)\n  term.write_error(s)\n  term.write_bytes(to_bytes(s))\n  return len(to_bytes(s))\n\nfn leave(term: Terminal, code: Int) -> Int\n  term.exit(code)\n  return code\n"),
+            ("impl/main.sw", "fn main(term: Terminal)\n  term.write(to_string(say(term, \"x\")) + \"\\n\")\n  term.exit(leave(term, len(term.args())))\n\nfn say(term: Terminal, s: String) -> Int\n  term.write(s)\n  term.write_error(s)\n  term.write_bytes(to_bytes(s))\n  return len(to_bytes(s))\n\nfn leave(term: Terminal, code: Int) -> Int\n  term.exit(code)\n  return code\n"),
         ],
     );
     let fast = sowa(&dir, &["test"], b"");
@@ -465,10 +465,10 @@ fn bledne_wywolania_metod() {
     ] {
         let text = format!("fn main(term: Terminal)\n  {}\n", line);
         std::fs::create_dir_all(dir.join("impl")).unwrap();
-        std::fs::write(dir.join("impl/main.sowa"), text).unwrap();
+        std::fs::write(dir.join("impl/main.sw"), text).unwrap();
         let o = sowa(&dir, &["check"], b"");
         let all = o.text() + &o.stderr;
-        assert!(o.code == Some(1) && all.contains(&format!("błąd: impl/main.sowa:2: {}\n", msg)) && all.contains("metody: 1 błąd\n"), "{}: {:?} {}", line, o.code, all);
+        assert!(o.code == Some(1) && all.contains(&format!("błąd: impl/main.sw:2: {}\n", msg)) && all.contains("metody: 1 błąd\n"), "{}: {:?} {}", line, o.code, all);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

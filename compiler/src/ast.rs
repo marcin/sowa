@@ -162,6 +162,8 @@ pub struct SourceFile {
     pub is_impl: bool,
     // Plik biblioteki z [libraries], a nie tego projektu.
     pub is_lib: bool,
+    // Treść pliku: opis błędu pokazuje z niej linię.
+    pub text: String,
     pub header: Vec<Directive>,
     pub items: Vec<Item>,
     // Bloki `test`, tylko w plikach z tests/.
@@ -176,6 +178,7 @@ impl SourceFile {
             module: module.into(),
             is_impl,
             is_lib: false,
+            text: String::new(),
             header: vec![],
             items: vec![],
             tests: vec![],
@@ -224,6 +227,14 @@ pub enum Stmt {
         arms: Vec<Arm>,
         line: usize,
     },
+}
+
+impl Stmt {
+    pub fn line(&self) -> usize {
+        use Stmt::*;
+        let (Set { line, .. } | Return { line, .. } | Expr { line, .. } | If { line, .. } | For { line, .. } | While { line, .. } | Match { line, .. }) = self;
+        *line
+    }
 }
 
 #[derive(Debug, Clone)]

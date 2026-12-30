@@ -41,23 +41,23 @@ fn check_test_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -
       match f.spec
         names.FnSource spec => return check_test_spec(s, project, file, d, spec)
         names.NoFn =>
-          place = project.impl_dir + "/" + f.file.module + ".sowa"
+          place = project.impl_dir + "/" + f.file.module + ".sw"
           return err(s, d.line, d.name + " jest prywatna w " + place + ", więc jej testy należą właśnie tam")
     NoKey => return err(s, d.line, "w " + project.src_dir + "/ nie ma funkcji " + d.name)
 
 fn check_test_spec(s: State, project: load.Project, file: SourceFile, d: FnDecl, spec: names.FnSource) -> State
   var out = s
-  home = "/" + spec.file.module + ".sowa"
+  home = "/" + spec.file.module
   want = names.signature(spec.decl)
   have = names.signature(d)
   if spec.file.module != file.module
     start = d.name + " jest w " + spec.file.path + ", więc jej testy należą do "
-    out = err(out, d.line, start + project.tests_dir + home)
+    out = err(out, d.line, start + project.tests_dir + home + ".sowa")
   else if want != have
     start = "sygnatura różni się od specyfikacji (" + spec.file.path + ":" + to_string(spec.decl.line) + "):\n  "
     out = err(out, d.line, start + project.src_dir + ": " + want + "\n  " + project.tests_dir + ": " + have)
   if d.body is Body
-    out = err(out, d.line, "ciało " + d.name + " należy do " + project.impl_dir + home + "; tu są same testy")
+    out = err(out, d.line, "ciało " + d.name + " należy do " + project.impl_dir + home + ".sw; tu są same testy")
   if len(d.directives) > 0
     x = at(d.directives, 0)
     out = err(out, x.line, "`" + x.kind + "` należy do " + spec.file.path + "; tu są same testy")

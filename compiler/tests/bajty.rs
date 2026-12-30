@@ -125,7 +125,7 @@ fn sumy_kontrolne_i_dzialania_na_bitach() {
     ] {
         let o = both(&p, &["do", x]);
         assert_eq!((o.text().as_str(), o.code), ("", Some(1)), "{}", x);
-        assert_eq!(o.stderr, format!("błąd programu: {}\n", want), "{}", x);
+        assert_eq!(bare(&o.stderr), format!("błąd programu: {}\n", want), "{}", x);
     }
     let _ = fs::remove_dir_all(&p);
 }
@@ -152,13 +152,13 @@ fn bajty_w_json_to_blad_z_podpowiedzia() {
     ["lista"] => terminal.write(to_json([to_bytes("a")]))
     _ => terminal.write(to_json(to_bytes("a")))
 "#;
-    let p = built(files("bajty-json", &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.sowa", code), ("docs/README.md", "# JSON\n")]));
+    let p = built(files("bajty-json", &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.sw", code), ("docs/README.md", "# JSON\n")]));
     let o = both(&p, &["hex"]);
     assert_eq!((o.text().as_str(), o.code), ("\"c5bc\"\n", Some(0)), "{}", o.stderr);
     for x in ["rekord", "lista", "same"] {
         let o = both(&p, &[x]);
         assert_eq!((o.text().as_str(), o.code), ("", Some(1)), "{}", x);
-        assert_eq!(o.stderr, "błąd programu: Bytes nie da się zapisać w JSON (zamień przez to_hex albo to_text)\n", "{}", x);
+        assert_eq!(bare(&o.stderr), "błąd programu: Bytes nie da się zapisać w JSON (zamień przez to_hex albo to_text)\n", "{}", x);
     }
     let _ = fs::remove_dir_all(&p);
 }

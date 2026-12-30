@@ -189,7 +189,7 @@ fn errors(p: &project::Project, env: &env::Env, generated: Vec<Diag>) -> String 
     if !broken.is_empty() {
         return diags("błąd", &broken);
     }
-    let (checked, mut warns) = check::check(p, env);
+    let (checked, mut warns) = check::check(p, env, false);
     let (review, more) = sign::diags(p);
     warns.extend(more);
     let mut all: Vec<Diag> = env.diags.iter().cloned().chain(generated).chain(checked).chain(review).collect();
@@ -216,7 +216,7 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
     }
     if stage == "check" {
         let broken: Vec<Diag> = p.libs.iter().flat_map(library::errors).collect();
-        let (errors, warns) = check::check(&p, &env);
+        let (errors, warns) = check::check(&p, &env, false);
         return Ok(diags("biblioteka", &broken) + &diags("nazwy", &env.diags) + &diags("uwaga", &warns) + &diags("błąd", &errors));
     }
     if stage == "uses" || stage == "errors" {

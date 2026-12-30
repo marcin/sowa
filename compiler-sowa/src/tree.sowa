@@ -93,7 +93,7 @@ type MaybeBody = NoBody | Body(steps: List<Stmt>)
 type Item = TypeDecl | FnDecl
 
 type SourceFile
-  desc Jeden plik .sowa. module to ścieżka bez rozszerzenia, liczona od src/, impl/ albo tests/.
+  desc Jeden plik .sowa albo .sw. module to ścieżka bez rozszerzenia, liczona od src/, impl/ albo tests/.
 
   path: String
   module: String

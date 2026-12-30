@@ -115,7 +115,7 @@ fn project_for(name: &str) -> PathBuf {
         &[
             ("sowa.toml", TOML),
             ("src/web.sowa", SRC),
-            ("impl/web.sowa", IMPL),
+            ("impl/web.sw", IMPL),
             ("impl/public/index.html", "<h1>Notatki</h1>\n"),
             ("impl/public/css/a.css", "b { color: red }\n"),
             ("impl/public/żółw.txt", "żółw"),
@@ -437,12 +437,12 @@ fn zabite_polecenie() {
 fn watch_uruchamia_serwer_od_nowa() {
     let dir = project_for("od_nowa");
     for args in [&["run", "--watch"][..], &["run", "--release", "--watch"]] {
-        std::fs::write(dir.join("impl/web.sowa"), IMPL).unwrap();
+        std::fs::write(dir.join("impl/web.sw"), IMPL).unwrap();
         let mut c = Command::new(env!("CARGO_BIN_EXE_sowa"));
         c.args(args).arg(&dir);
         let s = Server::start(c);
         assert_eq!(s.ask("GET /text?a", "").body, "<b>a</b>", "{:?}", args);
-        std::fs::write(dir.join("impl/web.sowa"), IMPL.replace("body: \"<b>\" +", "body: \"nowy \" +")).unwrap();
+        std::fs::write(dir.join("impl/web.sw"), IMPL.replace("body: \"<b>\" +", "body: \"nowy \" +")).unwrap();
         let port = || s.log.lock().unwrap().lines().find_map(|l| l.strip_prefix("Sowa: serwer na http://127.0.0.1:")?.parse().ok());
         wait_for(&format!("{:?}: nowy serwer", args), || port().is_some());
         assert!(!listens(s.port), "{:?}: stary serwer działa", args);
@@ -459,7 +459,7 @@ fn checked(name: &str, args: &[&str], web: &str, req: &str, resp: &str) -> Vec<S
     let toml = format!("[project]\nname = \"s\"\nsrc = \"src\"\nimpl = \"impl\"\n\n[resources]\nweb = {{ type = \"Server\", {} }}\n", web);
     let src = format!("type Request\n  method: Method\n  body: String\n{}\ntype Response = NotFound(body: Html){}\n\nfn main(web: Server)\n", req, resp);
     let imp = "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  return NotFound(body: html\"{req.body}\")\n";
-    let text = [("sowa.toml", &*toml), ("src/web.sowa", &src), ("impl/web.sowa", imp), ("impl/public/a.txt", "a"), ("docs/b.txt", "b")];
+    let text = [("sowa.toml", &*toml), ("src/web.sowa", &src), ("impl/web.sw", imp), ("impl/public/a.txt", "a"), ("docs/b.txt", "b")];
     let dir = files(&format!("serwer-{}", name), &text);
     std::os::unix::fs::symlink("public", dir.join("impl/link")).unwrap();
     let r = sowa(&dir, args, b"");
@@ -484,7 +484,7 @@ fn bledy_kompilacji() {
         ("static = \"impl/../docs\"", "static musi być katalogiem w impl/"),
         ("static = \"/etc\"", "static musi być katalogiem w impl/"),
         ("static = \"impl/publc\"", "static wskazuje katalog, którego nie ma: impl/publc"),
-        ("static = \"impl/web.sowa\"", "static musi być katalogiem, a jest plikiem"),
+        ("static = \"impl/web.sw\"", "static musi być katalogiem, a jest plikiem"),
         ("static = \"impl/link\"", "static nie może prowadzić przez dowiązanie symboliczne"),
         ("statc = \"impl/public\"", "statc nie jest polem Server (są listen, cors i static)"),
     ];
@@ -515,7 +515,7 @@ fn bledy_kompilacji() {
     // Nieznaną odpowiedź zgłasza miejsce, w którym dostaje ją serwer.
     let errs = checked("teapot", &["check"], OK, "", " | Teapot(body: Html)");
     let all = "Ok, Created, NoContent, Redirect, BadRequest, NotFound, InternalServerError, BadGateway, Unavailable";
-    assert_eq!(errs, [format!("impl/web.sowa:2: serwer nie zna odpowiedzi Teapot; są {}", all)]);
+    assert_eq!(errs, [format!("impl/web.sw:2: serwer nie zna odpowiedzi Teapot; są {}", all)]);
 
     // Przestarzały backend dla Buna mówi, czego nie umie, zamiast odpowiadać inaczej.
     let web = format!("{}, cors = \"*\", static = \"impl/public\"", OK);
@@ -546,7 +546,7 @@ fn wolne_zapytanie() {
         var last = clock.now()\n  var ticks = 0\n  while ticks < 7\n    now = clock.now()\n    if now != last\n      \
         last = now\n      ticks = ticks + 1\n  return Ok(body: \"wolno\")\n";
     let toml = "[project]\nname = \"wolny\"\n\n[resources]\nweb = { type = \"Server\", listen = \"127.0.0.1:0\" }\n";
-    let dir = files("serwer-wolny", &[("sowa.toml", toml), ("src/web.sowa", src), ("impl/web.sowa", code)]);
+    let dir = files("serwer-wolny", &[("sowa.toml", toml), ("src/web.sowa", src), ("impl/web.sw", code)]);
     std::thread::scope(|s| {
         for (name, srv) in both(&dir) {
             s.spawn(move || {

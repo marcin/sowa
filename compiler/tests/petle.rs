@@ -4,7 +4,7 @@
 mod wspolne;
 use std::path::Path;
 use std::process::Command;
-use wspolne::{Out, files, project, run, sowa};
+use wspolne::{Out, bare, files, project, run, sowa};
 
 const THREADS: [&str; 5] = ["1", "2", "7", "20", "test"];
 
@@ -22,7 +22,7 @@ fn same(dir: &Path) -> String {
     for n in THREADS {
         let out = built(dir, n);
         assert_eq!(out.text(), plain.text(), "SOWA_THREADS={n}");
-        assert_eq!(out.stderr, plain.stderr, "SOWA_THREADS={n}");
+        assert_eq!(out.stderr, bare(&plain.stderr), "SOWA_THREADS={n}");
         assert_eq!(out.code, plain.code, "SOWA_THREADS={n}");
     }
     let mut code = String::new();
@@ -37,7 +37,7 @@ fn same(dir: &Path) -> String {
 
 fn one(name: &str, code: &str) -> String {
     let toml = format!("[project]\nname = \"{name}\"\n");
-    let dir = files(name, &[("sowa.toml", &toml), ("src/main.sowa", "fn main(terminal: Terminal)\n"), ("impl/main.sowa", code)]);
+    let dir = files(name, &[("sowa.toml", &toml), ("src/main.sowa", "fn main(terminal: Terminal)\n"), ("impl/main.sw", code)]);
     same(&dir)
 }
 
@@ -155,7 +155,7 @@ fn main(terminal: Terminal, files: Files)
 #[test]
 fn duzy_plik_na_granicach_kawalkow() {
     let toml = "[project]\nname = \"petle_plik\"\n\n[resources]\nfiles = { type = \"Files\", dir = \".\" }\n";
-    let dir = files("petle_plik", &[("sowa.toml", toml), ("src/main.sowa", "fn main(terminal: Terminal, files: Files)\n"), ("impl/main.sowa", READING)]);
+    let dir = files("petle_plik", &[("sowa.toml", toml), ("src/main.sowa", "fn main(terminal: Terminal, files: Files)\n"), ("impl/main.sw", READING)]);
     let file = dir.join("dane.txt");
     std::fs::write(&file, "x").unwrap();
     let b = sowa(&dir, &["build"], b"");

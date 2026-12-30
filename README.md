@@ -21,7 +21,7 @@ fn main(terminal: Terminal)
 W `impl/` jest kod, który pisze agent i którego człowiek nie musi czytać:
 
 ```
-// impl/main.sowa
+// impl/main.sw
 fn greet(name: String) -> String
   return "Witaj, " + name + "!"
 
@@ -57,7 +57,7 @@ fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
 ```
 
 ```
-// impl/offer.sowa – to pisze agent
+// impl/offer.sw – to pisze agent
 fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
   return price - price * pct / 100
 

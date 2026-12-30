@@ -38,6 +38,8 @@ struct Ck<'a> {
     // W tym przebiegu: zmienne zaczęte od Int, do których trafia kwota albo Float, po adresie pierwszej
     // wartości. Następny przebieg zna ich typ od początku.
     grown: HashMap<usize, TypeExpr>,
+    // Budowa z --bun: przestarzały backend nie czyta listy z tekstu.
+    bun: bool,
     // Działania, które w tym przebiegu dostały już dany typ (want).
     wanted: HashSet<(usize, String)>,
     // Int obok Float w liście albo w słowniku: adres wyrażenia i błąd. Czeka do końca, bo typ miejsca
@@ -92,6 +94,7 @@ fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, Has
         grown,
         wanted: HashSet::new(),
         mixes: vec![],
+        bun: false,
     };
     // Zasoby z main są widoczne w przykładach i w blokach w docs/.
     let caps: Vec<Param> = env.fns.get("main").map(|m| m.decl().params.clone()).unwrap_or_default();
@@ -181,7 +184,7 @@ pub fn runs_main(env: &Env, cases: &[Case]) -> bool {
     !main_calls(env, cases).is_empty()
 }
 
-pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
+pub fn check(p: &Project, env: &Env, bun: bool) -> (Vec<Diag>, Vec<Diag>) {
     let db_ty: &TypeExpr = Box::leak(Box::new(TypeExpr::Name {
         name: "Db".into(),
         args: vec![],
@@ -204,6 +207,7 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
         grown: HashMap::new(),
         wanted: HashSet::new(),
         mixes: vec![],
+        bun,
     };
     ck.signatures();
     ck.resources();
@@ -323,7 +327,7 @@ impl<'a> Ck<'a> {
                             &imf.path,
                             i.line,
                             format!(
-                                "{} jest w specyfikacji {}, więc jego ciało należy do {}/{}.sowa",
+                                "{} jest w specyfikacji {}, więc jego ciało należy do {}/{}.sw",
                                 name, sf.path, self.p.impl_dir, sf.module
                             ),
                         );
@@ -338,7 +342,7 @@ impl<'a> Ck<'a> {
                     }
                 }
                 (Some((s, sf)), None) => {
-                    self.err(&sf.path, s.line, format!("{} nie ma ciała w {}/{}.sowa", name, self.p.impl_dir, sf.module));
+                    self.err(&sf.path, s.line, format!("{} nie ma ciała w {}/{}.sw", name, self.p.impl_dir, sf.module));
                 }
                 (None, Some((i, imf))) => {
                     if i.body.is_none() {
@@ -361,7 +365,7 @@ impl<'a> Ck<'a> {
                             if let Some(info) = self.env.fns.get(&c) {
                                 if info.is_private() && info.module() != f.module {
                                     let m = format!(
-                                        "{} jest prywatna w {}/{}.sowa; żeby wołać ją z {}, dodaj ją do {}/{}.sowa",
+                                        "{} jest prywatna w {}/{}.sw; żeby wołać ją z {}, dodaj ją do {}/{}.sowa",
                                         c,
                                         self.p.impl_dir,
                                         info.module(),
@@ -549,7 +553,7 @@ impl<'a> Ck<'a> {
                 Some(i) if i.is_foreign() => format!("{} jest z biblioteki; jej testy należą do biblioteki", d.name),
                 Some(i) => {
                     let m = i.module();
-                    format!("{} jest prywatna w {}/{}.sowa, więc jej testy należą właśnie tam", d.name, p.impl_dir, m)
+                    format!("{} jest prywatna w {}/{}.sw, więc jej testy należą właśnie tam", d.name, p.impl_dir, m)
                 }
                 None => format!("w {}/ nie ma funkcji {}", p.src_dir, d.name),
             };
@@ -571,7 +575,7 @@ impl<'a> Ck<'a> {
             self.err(&f.path, d.line, m);
         }
         if d.body.is_some() {
-            self.err(&f.path, d.line, format!("ciało {} należy do {}/{}.sowa; tu są same testy", d.name, p.impl_dir, sf.module));
+            self.err(&f.path, d.line, format!("ciało {} należy do {}/{}.sw; tu są same testy", d.name, p.impl_dir, sf.module));
         }
         if let Some(x) = d.directives.first() {
             self.err(&f.path, x.line, format!("`{}` należy do {}; tu są same testy", x.kind, sf.path));
@@ -2058,6 +2062,14 @@ impl<'a> Ck<'a> {
                     if let Some(hint) = never_as(&have, &to) {
                         self.err(&f.path, e.line, format!("{} nigdy nie jest {}; {}", have, to, hint));
                     }
+                    // W JSON-ie klucz jest tekstem, więc słownik z innym kluczem nigdy by nie wyszedł.
+                    let key = self.entry(ty).and_then(|(k, _)| self.base(&k, 0));
+                    if let Some(k) = key.filter(|k| have == "String" && k != "String") {
+                        self.err(&f.path, e.line, format!("String nigdy nie jest słownikiem z kluczem {}; w JSON-ie kluczem może być tylko String", k));
+                    }
+                    if self.bun && have == "String" && to == "List" {
+                        self.err(&f.path, e.line, "backend dla Buna jest przestarzały i nie zna zamiany tekstu na listę; uruchom bez --bun");
+                    }
                 }
                 if self.money.is_some() {
                     self.conds(ty, sc, f, d);
@@ -2532,7 +2544,6 @@ fn map_of(k: TypeExpr, v: TypeExpr) -> TypeExpr {
 // `as` nie przelicza wartości, więc przy tych parach zawsze wyszłoby to, co stoi po `or`. Podpowiedź, czego użyć.
 fn never_as(have: &str, to: &str) -> Option<&'static str> {
     Some(match (have, to) {
-        ("String", "List" | "Map") => "JSON czyta się przez `as` na rekord z takim polem",
         ("String", "Int") => "liczbę z napisu daje parse_int(s)",
         ("String", "Float") => "liczbę z napisu daje parse_float(s)",
         ("String", "Money") => "kwotę z napisu daje parse_money(s)",

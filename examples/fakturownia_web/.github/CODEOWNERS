@@ -7,5 +7,5 @@ sowa.toml             @marcin
 docs.lock             @marcin
 src/                  @marcin
 docs/                 @marcin
-impl/storage.sowa     @marcin
-impl/ksef_fake.sowa   @marcin
+impl/storage.sw       @marcin
+impl/ksef_fake.sw     @marcin

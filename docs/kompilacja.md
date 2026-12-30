@@ -5,10 +5,10 @@ Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inn
 ## Cztery drogi dziś
 
 ```
-.sowa ─ lexer → parser → check ─┬─ vm.rs         → domknięcia w pamięci, od razu działa
-                                ├─ codegen_rs.rs → .sowa/app_rs.d/ → rustc (LLVM) → .sowa/app_rs
-                                ├─ native/       → kod maszynowy: w pamięci (run) albo .sowa/app (--native)
-                                └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
+.sowa i .sw ─ lexer → parser → check ─┬─ vm.rs         → domknięcia w pamięci, od razu działa
+                                      ├─ codegen_rs.rs → .sowa/app_rs.d/ → rustc (LLVM) → .sowa/app_rs
+                                      ├─ native/       → kod maszynowy: w pamięci (run) albo .sowa/app (--native)
+                                      └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
 ```
 
 | | bez rustc (w pracy) | Rust (wydanie) | własny kompilator (nowość) | JS dla Buna (Deprecated) |
@@ -112,15 +112,15 @@ Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odh
 
 Czas całego polecenia (Apple M3 Ultra, 2026-12-30, najkrótszy z 9, a dla `compiler-sowa` z 3 uruchomień):
 
-| Projekt | wiersze `.sowa` | `check`, w Sowie | `check`, w Ruście | `build`, w Sowie | `build --native`, w Ruście |
+| Projekt | wiersze `.sowa` i `.sw` | `check`, w Sowie | `check`, w Ruście | `build`, w Sowie | `build --native`, w Ruście |
 |---|---|---|---|---|---|
-| hello | 30 | 0,002 s | 0,002 s | 0,008 s | **0,003 s** |
-| todobackend | 291 | 0,004 s | 0,003 s | 0,023 s | **0,006 s** |
-| invoices | 472 | 0,006 s | 0,005 s | 0,029 s | **0,008 s** |
-| bmd | 4474 | 0,013 s | 0,010 s | 0,111 s | **0,024 s** |
-| compiler-sowa | 24 241 | **0,133 s** | 0,167 s | 1,01 s | **0,33 s** |
+| hello | 30 | 0,003 s | 0,002 s | 0,008 s | **0,003 s** |
+| todobackend | 291 | 0,004 s | 0,003 s | 0,025 s | **0,006 s** |
+| invoices | 472 | 0,006 s | 0,005 s | 0,030 s | **0,008 s** |
+| bmd | 4474 | 0,013 s | 0,010 s | 0,114 s | **0,024 s** |
+| compiler-sowa | 24 304 | **0,138 s** | 0,169 s | 1,02 s | **0,33 s** |
 
-Przy budowaniu samego siebie kompilator w Sowie zajmuje 396 MB pamięci, a w Ruście 82 MB.
+Przy budowaniu samego siebie kompilator w Sowie zajmuje 400 MB pamięci, a w Ruście 80 MB.
 
 `check` w Sowie nie sprawdza dowodów (`proof`), a w Ruście sprawdza. Z tych projektów żaden ich nie ma. Przy literałach szuka `Float` i `Money` tylko tam, gdzie mogą wystąpić, dlatego na dużym projekcie jest szybszy.
 

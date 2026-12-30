@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "Sowa",
   "scopeName": "source.sowa",
-  "fileTypes": ["sowa"],
+  "fileTypes": ["sowa", "sw"],
   "patterns": [
     { "include": "#comment" },
     { "include": "#desc-block" },

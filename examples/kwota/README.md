@@ -11,7 +11,7 @@ Do zapłaty: 123.45 zł (słownie: sto dwadzieścia trzy złote 45/100)
 
 - [sowa.toml](sowa.toml): `[libraries]` wskazuje katalog biblioteki [slownie](../slownie/).
 - [src/main.sowa](src/main.sowa): specyfikacja.
-- [impl/main.sowa](impl/main.sowa): kod. `slownie.amount_in(total, currency)` to wywołanie funkcji z biblioteki, a `slownie.Currency` i `slownie.UnknownCurrency` to jej typy.
+- [impl/main.sw](impl/main.sw): kod. `slownie.amount_in(total, currency)` to wywołanie funkcji z biblioteki, a `slownie.Currency` i `slownie.UnknownCurrency` to jej typy.
 - [tests/main.sowa](tests/main.sowa): testy całego programu: co odpowie na dobrą i złą kwotę i na nieznaną walutę.
 
 Sprawdzenie:

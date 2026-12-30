@@ -100,7 +100,7 @@ $ sowa ask
 
    Przy takich danych:
      vat_percent(Vat5)
-   wynik to 5. Żaden test tego nie sprawdza: po zmianie 5 → 6 w impl/types.sowa:5
+   wynik to 5. Żaden test tego nie sprawdza: po zmianie 5 → 6 w impl/types.sw:5
    wynik to 6, a testy dalej przechodzą.
    Czy obecny wynik jest dobry?
 

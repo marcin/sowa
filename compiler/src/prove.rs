@@ -1359,13 +1359,14 @@ impl<'e, 'a> Run<'e, 'a> {
                 let closed = self.close(ty, &self.vars.clone());
                 let alts = self.alts_of(&closed);
                 let key = format!("({} as {})", v.key(), closed);
-                // Rekord `as` czyta też z tekstu z JSON-em.
+                // Rekord, listę i słownik `as` czyta też z tekstu z JSON-em.
                 let text = match &v {
                     Val::Str(_) | Val::Unknown(_) => true,
                     Val::Term { alts, .. } => alts.iter().any(|a| a.head == "String"),
                     _ => false,
                 };
-                let read = text && alts.iter().any(|a| self.env.record_fields(&a.head).is_some());
+                let json = |a: &Alt| a.head == "List" || a.head == "Map" || self.env.record_fields(&a.head).is_some();
+                let read = text && alts.iter().any(json);
                 let f = if read { F::Opaque(key.clone(), true) } else { self.fits(&v, &alts) };
                 let ok = match alt {
                     Some(_) => self.branch(f),
@@ -2196,7 +2197,7 @@ mod tests {
     use super::*;
 
     fn run(src: &str, name: &str) -> Option<bool> {
-        let f = crate::parser::parse_file(src, "impl/t.sowa", "t", true).unwrap_or_else(|d| panic!("{}", d));
+        let f = crate::parser::parse_file(src, "impl/t.sw", "t", true).unwrap_or_else(|d| panic!("{}", d));
         let files = vec![f];
         let env = Env::build(&files);
         prove(&env, name)
@@ -2367,7 +2368,7 @@ fn lambda(xs: List<Int>) -> Int(α >= 0)
     return 1
   return 0 - 1
 ";
-        let mut f = crate::parser::parse_file(src, "impl/t.sowa", "t", true).unwrap_or_else(|d| panic!("{}", d));
+        let mut f = crate::parser::parse_file(src, "impl/t.sw", "t", true).unwrap_or_else(|d| panic!("{}", d));
         crate::ast::each_expr_file(&mut f, &mut |e| {
             if let ExprKind::Dec(s) = &mut e.kind {
                 e.kind = ExprKind::Float(std::mem::take(s));

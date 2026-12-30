@@ -291,11 +291,16 @@ fn pinned_stmts<'e>(ss: &'e [Stmt], out: &mut Vec<Occ<'e>>) {
                 let from = out.len();
                 pinned(iter, out);
                 lend(iter, To::Reader, &mut out[from..]);
+                glance(iter, &mut out[from..]);
                 pinned_stmts(body, out);
             }
             Stmt::Match { subjects, arms, .. } => {
                 for x in subjects {
+                    let from = out.len();
                     pinned(x, out);
+                    if binders(std::slice::from_ref(s)).is_empty() {
+                        glance(x, &mut out[from..]);
+                    }
                 }
                 for a in arms {
                     pinned_stmts(&a.body, out);
@@ -693,6 +698,20 @@ pub fn keep_one(ss: &[Stmt], n: &str, moves: &mut Moves) {
     for x in o.iter().filter(|x| x.name == n && (x.field.is_none() || matches!(x.to, To::Out))) {
         for d in 0..if x.field.is_none() { 1 } else { 3 } {
             moves.remove(&(x.at + d));
+        }
+    }
+}
+
+// Parametr n, do którego funkcja tylko zagląda, zostaje na miejscu do jej końca, żeby opis błędu miał go z
+// czego pokazać. Nic się przez to nie kopiuje, bo jego zawartości nie trzyma żadna inna zmienna. `plain`:
+// pole, które jest samą liczbą, kwotą albo datą.
+pub fn keep_seen(ss: &[Stmt], n: &str, plain: impl Fn(&str) -> bool, moves: &mut Moves) {
+    let mut o = vec![];
+    pinned_stmts(ss, &mut o);
+    o.retain(|x| x.name == n);
+    if o.iter().all(|x| x.seen || x.field.is_some_and(&plain)) {
+        for x in o {
+            moves.remove(&x.at);
         }
     }
 }

@@ -111,9 +111,31 @@ pub fn run(mut c: Command, input: &[u8]) -> Out {
     Out { code: o.status.code(), stdout: o.stdout, stderr: String::from_utf8_lossy(&o.stderr).into_owned() }
 }
 
-// Przy różnicy pokazuje pierwszą inną linię, a nie dwa całe wyjścia.
+// Błąd z `sowa run` ma miejsce, dane i drogę do main (to sprawdza slad.rs), a gotowy program podaje samą
+// treść. Zamienia pierwszy zapis na drugi, a reszty tekstu nie zmienia.
+pub fn bare(err: &str) -> String {
+    let (mut out, mut inside) = (String::new(), false);
+    for line in err.split_inclusive('\n') {
+        if inside && line.starts_with("    ") {
+            continue;
+        }
+        let parts = line.split_once("BŁĄD ").and_then(|(before, rest)| Some((before, rest.split_once(": ")?)));
+        let place = |p: &str| p.split_once(".sw:").or(p.split_once(".sowa:")).is_some_and(|(_, n)| n.parse::<usize>().is_ok());
+        inside = false;
+        match parts {
+            Some((before, (at, what))) if place(at) => {
+                out += &format!("{}błąd programu: {}", before, what);
+                inside = true;
+            }
+            _ => out += line,
+        }
+    }
+    out
+}
+
+// `fast` pochodzi z `sowa run`. Przy różnicy pokazuje pierwszą inną linię, a nie dwa całe wyjścia.
 pub fn same(what: &str, fast: &Out, other: &Out) {
-    for (name, a, b) in [("stdout", fast.text(), other.text()), ("stderr", fast.stderr.clone(), other.stderr.clone())] {
+    for (name, a, b) in [("stdout", fast.text(), other.text()), ("stderr", bare(&fast.stderr), other.stderr.clone())] {
         if a != b {
             let k = a.lines().zip(b.lines()).take_while(|(x, y)| x == y).count();
             panic!("{}: {}, linia {}\n  od razu: {:?}\n  drugie:  {:?}", what, name, k + 1, a.lines().nth(k), b.lines().nth(k));

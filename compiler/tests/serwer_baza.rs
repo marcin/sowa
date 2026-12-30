@@ -150,7 +150,7 @@ const TRIGGER: &str = "CREATE TRIGGER t BEFORE INSERT ON sowa_kv BEGIN
 
 // Zbudowany projekt i pusta baza z wyzwalaczem.
 fn built(name: &str) -> PathBuf {
-    let dir = files(name, &[("sowa.toml", TOML), ("src/web.sowa", SRC), ("impl/web.sowa", IMPL)]);
+    let dir = files(name, &[("sowa.toml", TOML), ("src/web.sowa", SRC), ("impl/web.sw", IMPL)]);
     build(&dir);
     sql(&dir.join("dane.db"), &format!("PRAGMA journal_mode = WAL; {} {}", KV, TRIGGER));
     dir
@@ -158,7 +158,7 @@ fn built(name: &str) -> PathBuf {
 
 // Katalog na jedną próbę: projekt dla `sowa run`, pusta baza z wyzwalaczem z `dir` i wejście programu.
 fn work(dir: &Path, name: &str) -> PathBuf {
-    let at = files(name, &[("sowa.toml", TOML), ("src/web.sowa", SRC), ("impl/web.sowa", IMPL), (INPUT, "pierwszy\ndrugi\n")]);
+    let at = files(name, &[("sowa.toml", TOML), ("src/web.sowa", SRC), ("impl/web.sw", IMPL), (INPUT, "pierwszy\ndrugi\n")]);
     std::fs::copy(dir.join("dane.db"), at.join("dane.db")).unwrap();
     at
 }
@@ -281,7 +281,7 @@ fn serve(c: Command, dir: &Path, asked: &[Vec<String>], chunks: Option<&[Vec<usi
     let log = log.replace(&"x".repeat(70000), "…");
     let log = log.lines().map(|l| l.split(" (").next().unwrap().to_string()).collect();
     let mut seen = Seen { answers, log, err: vec![], file: vec![], db: Default::default() };
-    seen.err = err.lines().map(String::from).collect();
+    seen.err = bare(&err).replace("[sowa] błąd programu: ", "błąd programu: ").lines().map(String::from).collect();
     seen.file = std::fs::read_to_string(dir.join("slad.txt")).unwrap_or_default().lines().map(String::from).collect();
     seen.db = ["dane.db", "inna.db"].map(|db| sql(&dir.join(db), "SELECT collection, key, value FROM sowa_kv ORDER BY 1, 2"));
     if asked.len() > 1 {

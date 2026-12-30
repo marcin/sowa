@@ -28,10 +28,10 @@ fn totals(lines: List<Line>(len(α) > 0), discount: Percent) -> Totals(α.gross 
   property totals(lines, discount).net <= totals(lines, 0).net
 ```
 
-Plik o tej samej nazwie w `impl/` zawiera ciała. Powtarza linię `fn`, żeby dało się go czytać bez skakania między plikami, ale nie powtarza dokumentacji:
+Plik o tej samej nazwie w `impl/`, z rozszerzeniem `.sw`, zawiera ciała. Powtarza linię `fn`, żeby dało się go czytać bez skakania między plikami, ale nie powtarza dokumentacji:
 
 ```
-// impl/invoice.sowa
+// impl/invoice.sw
 fn totals(lines: List<Line>(len(α) > 0), discount: Percent) -> Totals(α.gross == α.net + α.vat)
   var net = 0
   var vat = 0
@@ -45,7 +45,7 @@ Reguły:
 - Sygnatura w `impl/` musi być identyczna jak w `src/`. Zmiana sygnatury w samym `impl/` to błąd kompilacji, więc agent musi zmienić też `src/`, a to wymaga zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko to, co jest w `src/`.
 - Funkcja pomocnicza może mieć uprawnienie w parametrze, ale dostanie je tylko od funkcji z `src/`, która je ma. Moduł, w którego `src/` nie ma uprawnień, jest w całości czysty.
-- Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.sowa`. Z reszty programu pisze się `sales.total(x)` ([zalozenia.md](zalozenia.md#katalogi-w-src)).
+- Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.sw`. Z reszty programu pisze się `sales.total(x)` ([zalozenia.md](zalozenia.md#katalogi-w-src)).
 - `example`, `property` i `proof` w `impl/` to własne testy agenta. Uruchamiają się, ale nie są specyfikacją i nie wymagają zgody.
 - W `src/` stoją przykłady, które tłumaczą funkcję. Dalsze przypadki, scenariusze z kilku kroków i testy całego programu leżą w `tests/` ([zalozenia.md](zalozenia.md#testy-w-tests)). Człowiek ich nie czyta, ale zmiana albo usunięcie testu wymaga jego zgody.
 
@@ -157,15 +157,15 @@ Kod wybranego modułu czyta się tak samo jak specyfikację, przez CODEOWNERS. W
 
 ```
 # .github/CODEOWNERS
-impl/numbering.sowa   @marcin
+impl/numbering.sw     @marcin
 ```
 
 ```
 # .gitattributes
-impl/numbering.sowa   -linguist-generated
+impl/numbering.sw     -linguist-generated
 ```
 
-Plik trafia wtedy pod ochronę i nie jest zwinięty w PR. Check z [Zatwierdzenia na końcu](#zatwierdzenie-na-końcu) obejmuje wszystkie pliki z właścicielem w CODEOWNERS, więc zmiana w `impl/numbering.sowa` po zatwierdzeniu też wymaga ponownej zgody. W projekcie invoices tak czyta się numerację, bo numeracja bez luk to wymóg prawny, a jej poprawności nie da się wyrazić samym typem.
+Plik trafia wtedy pod ochronę i nie jest zwinięty w PR. Check z [Zatwierdzenia na końcu](#zatwierdzenie-na-końcu) obejmuje wszystkie pliki z właścicielem w CODEOWNERS, więc zmiana w `impl/numbering.sw` po zatwierdzeniu też wymaga ponownej zgody. W projekcie invoices tak czyta się numerację, bo numeracja bez luk to wymóg prawny, a jej poprawności nie da się wyrazić samym typem.
 
 `sowa.toml` nic o tym nie wie. Nie ma trybu „cały projekt czytany”: kto chce czytać cały kod, dopisuje `impl/` do CODEOWNERS.
 

@@ -1,4 +1,4 @@
-// Wczytanie projektu: sowa.toml, pliki .sowa z src/ i impl/, dokumentacja z docs/.
+// Wczytanie projektu: sowa.toml, specyfikacja z src/ i testy z tests/ (.sowa), kod z impl/ (.sw), dokumentacja z docs/.
 
 use crate::ast::*;
 use crate::library::{self, Library};
@@ -58,6 +58,11 @@ pub fn find_root(start: &Path) -> Option<PathBuf> {
     }
 }
 
+// Plik z kodem nazywa się jak plik ze specyfikacją, więc różni je rozszerzenie. Testy mają .sowa,
+// bo chroni je zatwierdzenie, tak jak specyfikację.
+const SPEC_EXT: &str = "sowa";
+const CODE_EXT: &str = "sw";
+
 pub fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
@@ -104,7 +109,7 @@ fn cases(doc: &toml::Doc, diags: &mut Vec<Diag>) -> usize {
 pub fn dirs(root: &Path) -> Vec<(PathBuf, &'static str)> {
     let read = |root: &Path| {
         let doc = fs::read_to_string(root.join("sowa.toml")).ok().and_then(|s| toml::parse(&s).ok()).unwrap_or_default();
-        let ds = [("src", "sowa"), ("impl", "sowa"), ("tests", "sowa"), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec();
+        let ds = [("src", SPEC_EXT), ("impl", CODE_EXT), ("tests", SPEC_EXT), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec();
         (doc, ds)
     };
     let (doc, mut out) = read(root);
@@ -116,7 +121,35 @@ pub fn dirs(root: &Path) -> Vec<(PathBuf, &'static str)> {
     out
 }
 
+// Plik z rozszerzeniem z innego katalogu nie wczytałby się i nic by o tym nie mówiło.
+fn misplaced(root: &Path) -> Vec<Diag> {
+    let mut out = vec![];
+    for (dir, ext) in dirs(root) {
+        let other = match ext {
+            SPEC_EXT => CODE_EXT,
+            CODE_EXT => SPEC_EXT,
+            _ => continue,
+        };
+        let mut paths = vec![];
+        walk(&dir, other, &mut paths);
+        // Przy src = "." w środku mogą leżeć inne projekty; każdy sprawdza swoje pliki sam.
+        paths.retain(|p| !p.ancestors().skip(1).take_while(|d| *d != dir).any(|d| d.join("sowa.toml").exists()));
+        let name = Some(rel(root, &dir)).filter(|d| !d.is_empty()).unwrap_or(".".into());
+        for p in paths {
+            let msg = format!("pliki w {}/ mają rozszerzenie .{}; zmień nazwę na {}", name, ext, rel(root, &p.with_extension(ext)));
+            out.push(Diag::new(&rel(root, &p), 0, msg));
+        }
+    }
+    out
+}
+
+// Rozszerzenia sprawdza tylko tutaj: sowa review wczytuje przez load_with także stare commity,
+// w których pliki w impl/ miały jeszcze rozszerzenie .sowa.
 pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
+    let wrong = misplaced(root);
+    if !wrong.is_empty() {
+        return Err(wrong);
+    }
     load_with(root, &|path| root.join(path))
 }
 
@@ -155,19 +188,19 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let mut files = vec![];
     let mut tests = vec![];
     let mut reals = false;
-    for dir in [&src_dir, &impl_dir, &tests_dir] {
+    for (dir, ext) in [(&src_dir, SPEC_EXT), (&impl_dir, CODE_EXT), (&tests_dir, SPEC_EXT)] {
         let mut paths = vec![];
-        walk(&root.join(dir), "sowa", &mut paths);
+        walk(&root.join(dir), ext, &mut paths);
         for p in paths {
             let r = rel(root, &p);
-            let module = rel(&root.join(dir), &p).trim_end_matches(".sowa").to_string();
+            let module = rel(&root.join(dir), &p.with_extension(""));
             match fs::read_to_string(&p) {
                 Ok(src) => {
                     reals |= has_real(&src);
                     let parsed = if dir == &tests_dir { parse_tests(&src, &r, &module) } else { parse_file(&src, &r, &module, dir == &impl_dir) };
                     match parsed {
                         Ok(f) if dir == &tests_dir => tests.push(f),
-                        Ok(f) => files.push(f),
+                        Ok(f) => files.push(SourceFile { text: src, ..f }),
                         Err(d) => diags.push(d),
                     }
                 }

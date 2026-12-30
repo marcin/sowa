@@ -153,7 +153,7 @@ Najczęstszy przypadek, czyli stała, nie ma żadnego słowa kluczowego. `var` p
 
 ### Zamiana wartości: `as ... or`
 
-Zwykła wartość staje się typem z warunkiem przez `as`. Jeśli warunek nie jest spełniony, wykonuje się to, co stoi po `or`. Czyta się jak zdanie: „zamień na Percent albo zwróć InvalidDiscount”. `as` sprawdza wartość, ale jej nie przelicza: tekst na liczbę zamienia `parse_int`, a na datę `parse_date`, więc `text as Int` i `text as Date` to błędy kompilacji. Wyjątkiem jest rekord, bo `body as Config` czyta tekst JSON albo dane formularza.
+Zwykła wartość staje się typem z warunkiem przez `as`. Jeśli warunek nie jest spełniony, wykonuje się to, co stoi po `or`. Czyta się jak zdanie: „zamień na Percent albo zwróć InvalidDiscount”. `as` sprawdza wartość, ale jej nie przelicza: tekst na liczbę zamienia `parse_int`, a na datę `parse_date`, więc `text as Int` i `text as Date` to błędy kompilacji. Wyjątkiem są rekord, lista i słownik, bo `body as Config` i `body as List<Task>` czytają tekst: [Dane z zewnątrz](#dane-z-zewnątrz-json-i-formularz).
 
 ```
 pct = input as Percent or return InvalidDiscount
@@ -189,9 +189,20 @@ O tekście spoza programu, np. z `body as Config`, mówi osobna sekcja: [Dane z 
 
 `body as Task` czyta rekord z tekstu. Tekst, który zaczyna się od `{` albo `[`, to JSON. Każdy inny to dane formularza, np. `title=a&done=true`. Tak samo zapisana jest część adresu po `?`.
 
+Lista i słownik też mogą być całą treścią. NBP podaje kursy jako `[{"effectiveDate":"2026-12-30","rates":[…]}]`:
+
+```
+type RateTable
+  effectiveDate: Date
+  rates: List<Rate>
+
+tables = body as List<RateTable> or return StrangeAnswer
+```
+
 - **Dane, które nie pasują do typu, dają to, co stoi po `or`.** Tak działa niepoprawny JSON, brak pola i niespełniony warunek. Pola, których nie ma w typie, są pomijane.
 - **Liczba w cudzysłowie to w JSON-ie tekst**, więc `{"order": "5"}` nie pasuje do `order: Int`. W formularzu wszystko jest tekstem, więc tam `order=5` pasuje. Kwotę (`Money`) wolno wziąć w cudzysłów także w JSON-ie, bo tak zapisuje ją wiele serwerów.
 - **Niepusty tekst bez `=` nie jest formularzem** i nie pasuje do żadnego rekordu. Pusty tekst to formularz bez żadnego pola.
+- **Listę i słownik czyta się tylko z JSON-a**: listę z `[...]`, a słownik z `{...}`. Pusty tekst, formularz ani `{}` nie dają pustej listy, więc odpowiedź z błędem nie wygląda jak brak danych.
 - **JSON i formularz mogą mieć najwyżej 1000 poziomów zagnieżdżenia.** Głębsze nie pasują do żadnego typu.
 
 ### Brak wartości: `NoValue`
@@ -302,7 +313,7 @@ Reguły:
 - **Kolejność to kolejność dodania.** Nadpisanie jej nie zmienia, a klucz usunięty i dodany ponownie staje na końcu. `==` nie patrzy na kolejność.
 - **Klucz** to `String`, `Int`, `Bool`, `Date`, `DateTime` albo wariant bez danych.
 - **`for` idzie po liście**, więc po słowniku pisze się `for k in keys(m)`.
-- **W JSON-ie** `Map<String, V>` to obiekt. Czyta się go tak samo jak listę: jako pole rekordu (`body as Config`), a nie wprost przez `body as Map<String, V>`.
+- **W JSON-ie** `Map<String, V>` to obiekt. Czyta się go jako pole rekordu (`body as Config`) albo wprost: `body as Map<String, V>`.
 - **W `match`** cały słownik łapie `Map m`, a gdy typ ma nazwę (`type Labels = Map<String, Int>`), także `Labels m`.
 
 ### Bajty i bity: `Bytes`
@@ -606,7 +617,7 @@ name = "hello"
 
 Inny katalog podaje się w `[project]`, np. `src = "spec"`.
 
-Plik w `src/` to specyfikacja modułu, bez ciał funkcji. Plik w `impl/` powtarza linię `fn`, a pod nią ma kod:
+Plik w `src/` to specyfikacja modułu, bez ciał funkcji, i ma rozszerzenie `.sowa`. Plik w `impl/` ma tę samą nazwę i rozszerzenie `.sw`. Powtarza linię `fn`, a pod nią ma kod:
 
 ```
 // src/types.sowa
@@ -616,7 +627,7 @@ fn read_nip(input: String) -> Nip | InvalidNip
   example read_nip("123-456-32-18") == "1234563218"
   example read_nip("123") == InvalidNip
 
-// impl/types.sowa
+// impl/types.sw
 fn read_nip(input: String) -> Nip | InvalidNip
   digits = remove(remove(input, "-"), " ")
   return digits as Nip or return InvalidNip
@@ -625,10 +636,11 @@ fn read_nip(input: String) -> Nip | InvalidNip
 - Sygnatura w `impl/` musi być identyczna jak w `src/`, razem z uprawnieniami. Zmiana sygnatury wymaga więc zmiany w `src/`, a ta zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko `src/`. Funkcja pomocnicza dostaje uprawnienie tylko od funkcji z `src/`, która je ma.
 - `example`, `property` i `proof` w `src/` to specyfikacja, a w `impl/` własne testy agenta. Gdy testów jest dużo, trafiają do [`tests/`](#testy-w-tests).
+- Plik `.sw` w `src/` albo `tests/` i plik `.sowa` w `impl/` to błąd kompilacji.
 - Wywołania bibliotek spoza Sowy mogą stać tylko w `src/`.
 - `impl/` nie ma właściciela w CODEOWNERS i jest zwinięty w PR (`impl/** linguist-generated=true` w `.gitattributes`). `sowa check` sprawdza, czy CODEOWNERS obejmuje `src/`, `docs/`, `sowa.toml` i `docs.lock`.
 
-Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.sowa -linguist-generated`). `sowa.toml` nic o tym nie wie.
+Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.sw -linguist-generated`). `sowa.toml` nic o tym nie wie.
 
 ### Testy w `tests/`
 
@@ -699,7 +711,7 @@ Większy program dzieli się na katalogi, np. `src/catalog/`, `src/stock/` i `sr
 // src/main.sowa
 fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
 
-// impl/main.sowa
+// impl/main.sw
 fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
   product = try catalog.find(code)
   left = try stock.left_after(code, quantity)

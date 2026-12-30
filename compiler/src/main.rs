@@ -377,7 +377,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     let test_res = check::resource_names(&proj, "resources.test");
     // Generator i sprawdzanie tylko czytają program, więc idą równolegle.
     let (mut g, program, tests, (mut cerr, mut warns)) = std::thread::scope(|s| {
-        let checked = s.spawn(|| check::check(&proj, &env));
+        let checked = s.spawn(|| check::check(&proj, &env, !rust));
         let mut g = codegen::Gen::new(&env);
         let program = g.program();
         let tests = if matches!(cmd, "test" | "check" | "ask") {
@@ -418,11 +418,12 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         println!("{}", msg);
     }
     if cmd == "check" {
-        let nfiles = proj.files.len() + proj.tests.len();
+        let code = proj.files.iter().filter(|f| f.is_impl).count();
         println!(
-            "{}: w porządku ({} .sowa, {} w docs/)",
+            "{}: w porządku ({} .sowa, {} .sw, {} w docs/)",
             proj.name,
-            plural(nfiles, "plik", "pliki", "plików"),
+            plural(proj.files.len() - code + proj.tests.len(), "plik", "pliki", "plików"),
+            plural(code, "plik", "pliki", "plików"),
             plural(proj.docs.len(), "plik", "pliki", "plików")
         );
         return Ok(ExitCode::SUCCESS);
