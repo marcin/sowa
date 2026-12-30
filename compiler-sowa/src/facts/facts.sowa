@@ -1,0 +1,77 @@
+desc Małe pytania o drzewo programu i wspólne stałe, z których korzysta generator kodu.
+
+type Prim = IntPrim | MoneyPrim | FloatPrim | StringPrim | BoolPrim | HtmlPrim | DatePrim | DateTimePrim | BytesPrim
+  desc Typ wbudowany bez argumentów (enum P w runtime.rs).
+
+type MaybePrim = NoPrim | Prim
+
+type MaybeFloat = NoFloat | Float
+type MaybeInt = NoInt | Int
+type MaybeText = NoText | String
+
+type Hints
+  desc
+    Co warunek typu mówi wprost o wartości: granice liczby, długość i postać tekstu.
+    min_open i max_open: granica ostra (`>` i `<`).
+
+  min: MaybeFloat
+  min_open: Bool
+  max: MaybeFloat
+  max_open: Bool
+  length: MaybeInt
+  min_length: MaybeInt
+  max_length: MaybeInt
+  pattern: MaybeText
+  prefix: MaybeText
+  digits: Bool
+  email: Bool
+
+type CopyLoop
+  desc
+    Pętla `while i < end`, która dopisuje do out kolejne at(xs, i): tekst albo, gdy list, listę
+    z jednym elementem. old to odczyt out, a from to odczyt xs.
+
+  out: String
+  index: String
+  old: Expr
+  list: Bool
+  from: Expr
+  xs: String
+  end: Expr
+
+type MaybeCopyLoop = NoCopyLoop | CopyLoop
+
+type PublicFile
+  desc Plik strony: nazwa z adresu i ścieżka na dysku.
+
+  name: String
+  path: String
+
+fn prim(name: String) -> MaybePrim
+  desc Typ wbudowany o tej nazwie.
+  example prim("Money") == MoneyPrim
+  example prim("List") == NoPrim
+
+fn prim_number(p: Prim) -> Int
+  desc Numer typu wbudowanego, pod którym zna go runtime.
+  example prim_number(IntPrim) == 0
+  example prim_number(BytesPrim) == 8
+
+fn named(name: String) -> TypeExpr
+  desc Sama nazwa jako typ, bez miejsca w kodzie.
+  example named("Int") == NamedType(name: "Int", args: [], cond: NoCond, fields: NoFields, line: 0)
+
+fn always_returns(steps: List<Stmt>) -> Bool
+  desc Czy blok na każdej drodze kończy się przez return.
+  example always_returns([ReturnStmt(value: NoExpr, line: 1)])
+  example not always_returns([])
+
+fn hints(cond: Cond) -> Hints
+  desc Podpowiedzi z warunku typu. Z kilku o tym samym wygrywa ostatnia.
+
+fn max_safe() -> Int
+  desc Największa liczba typu Int.
+  example max_safe() == 9007199254740991
+
+fn public_files(dir: String, files: Files) -> List<PublicFile> | FileError
+  desc Pliki z katalogu strony i jego podkatalogów, według nazw, bez plików ukrytych.

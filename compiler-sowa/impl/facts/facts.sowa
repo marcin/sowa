@@ -1,0 +1,153 @@
+fn prim(name: String) -> MaybePrim
+  match name
+    "Int" => return IntPrim
+    "Money" => return MoneyPrim
+    "Float" => return FloatPrim
+    "String" => return StringPrim
+    "Bool" => return BoolPrim
+    "Html" => return HtmlPrim
+    "Date" => return DatePrim
+    "DateTime" => return DateTimePrim
+    "Bytes" => return BytesPrim
+    _ => return NoPrim
+
+fn prim_number(p: Prim) -> Int
+  match p
+    IntPrim => return 0
+    MoneyPrim => return 1
+    FloatPrim => return 2
+    StringPrim => return 3
+    BoolPrim => return 4
+    HtmlPrim => return 5
+    DatePrim => return 6
+    DateTimePrim => return 7
+    BytesPrim => return 8
+
+fn named(name: String) -> TypeExpr
+  return NamedType(name: name, args: [], cond: NoCond, fields: NoFields, line: 0)
+
+fn always_returns(steps: List<Stmt>) -> Bool
+  return len(steps.filter(s => returns(s))) > 0
+
+fn returns(s: Stmt) -> Bool
+  match s
+    ReturnStmt _ => return true
+    IfStmt x =>
+      match x.otherwise
+        Body b => return always_returns(x.then) && always_returns(b.steps)
+        NoBody => return false
+    MatchStmt x => return len(x.arms) > 0 && len(x.arms.filter(a => not always_returns(a.body))) == 0
+    _ => return false
+
+fn hints(cond: Cond) -> Hints
+  var h = Hints(min: NoFloat, min_open: false, max: NoFloat, max_open: false, length: NoInt, min_length: NoInt, max_length: NoInt,
+    pattern: NoText, prefix: NoText, digits: false, email: false)
+  for e in conjuncts(cond.test)
+    h = add_hint(h, e, cond.param)
+  return h
+
+fn conjuncts(e: Expr) -> List<Expr>
+  match e.kind
+    Binary b =>
+      if b.op == "&&"
+        return conjuncts(b.left) + conjuncts(b.right)
+      return [e]
+    _ => return [e]
+
+fn add_hint(h: Hints, e: Expr, param: String) -> Hints
+  match e.kind
+    Binary b =>
+      match number(b.right)
+        Float n =>
+          if is_name(b.left, param)
+            return add_limit(h, b.op, n)
+          if is_length(b.left, param)
+            return add_length(h, b.op, whole(n))
+          return h
+        NoFloat => return h
+    Call c =>
+      if len(c.args) == 0 || not is_name(at(c.args, 0).value, param)
+        return h
+      return add_call(h, c.name, second_text(c.args))
+    _ => return h
+
+fn add_limit(h: Hints, op: String, n: Float) -> Hints
+  match op
+    ">" => return h with min: n, min_open: true
+    ">=" => return h with min: n
+    "<" => return h with max: n, max_open: true
+    "<=" => return h with max: n
+    _ => return h
+
+fn add_length(h: Hints, op: String, n: Int) -> Hints
+  match op
+    "==" => return h with length: n
+    ">" => return h with min_length: n + 1
+    ">=" => return h with min_length: n
+    "<" => return h with max_length: n - 1
+    "<=" => return h with max_length: n
+    _ => return h
+
+fn add_call(h: Hints, name: String, text: MaybeText) -> Hints
+  match name, text
+    "matches", String t => return h with pattern: t
+    "starts_with", String t => return h with prefix: t
+    "only_digits", _ => return h with digits: true
+    "nip_checksum_ok", _ => return h with digits: true
+    "valid_email", _ => return h with email: true
+    _, _ => return h
+
+fn is_name(e: Expr, name: String) -> Bool
+  match e.kind
+    Ident i => return i.name == name
+    _ => return false
+
+fn is_length(e: Expr, param: String) -> Bool
+  match e.kind
+    Call c => return c.name == "len" && len(c.args) == 1 && is_name(at(c.args, 0).value, param)
+    _ => return false
+
+fn second_text(args: List<Arg>) -> MaybeText
+  if len(args) < 2
+    return NoText
+  match at(args, 1).value.kind
+    StrLit s => return s.text
+    _ => return NoText
+
+fn number(e: Expr) -> MaybeFloat
+  match e.kind
+    Negate n =>
+      match literal(n.value)
+        Float x => return -x
+        NoFloat => return NoFloat
+    _ => return literal(e)
+
+fn literal(e: Expr) -> MaybeFloat
+  match e.kind
+    IntLit i => return to_float(i.value)
+    DecLit d => return parse_float(d.text) as Float or NoFloat
+    FloatLit f => return parse_float(f.text) as Float or NoFloat
+    _ => return NoFloat
+
+// Bez części ułamkowej, w stronę zera.
+fn whole(x: Float) -> Int
+  if x < 0
+    return -floor(-x)
+  return floor(x)
+
+fn max_safe() -> Int
+  return 9007199254740991
+
+fn public_files(dir: String, files: Files) -> List<PublicFile> | FileError
+  return sort_by(try files_in(dir + "/", "", files), f => f.name)
+
+// dir i url to ten sam katalog na dysku i w adresie, z ukośnikiem na końcu.
+fn files_in(dir: String, url: String, files: Files) -> List<PublicFile> | FileError
+  names = try files.list(dir)
+  var found = []
+  for name in names.filter(n => not starts_with(n, "."))
+    if matches(name, ".*/")
+      found = found + try files_in(dir + name, url + name, files)
+    else
+      found = found + [PublicFile(name: url + name, path: dir + name)]
+  return found
