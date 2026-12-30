@@ -3,12 +3,14 @@ desc Funkcja w trakcie poprawek i to, czego potrzebuje każda z nich.
 type Work
   desc
     Bloki w kolejności wykonania: k-ty ma numer at(labels, k), treść at(code, k) i głębokość
-    at(depths, k). Pola order i blocks w func są puste, a total to liczba bloków razem z usuniętymi.
+    at(depths, k). place to odwrotność labels, liczona raz, przy zmianie bloków. Pola order i blocks w func
+    są puste, a total to liczba bloków razem z usuniętymi.
 
   func: Func
   labels: List<Int>
   code: List<List<Ins>>
   depths: List<Int>
+  place: List<Int>
   total: Int
 
 type Uses = Map<Int, Int>

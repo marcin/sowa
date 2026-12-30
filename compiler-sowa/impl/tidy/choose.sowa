@@ -1,7 +1,6 @@
 fn choose(w: Work) -> Work
   ways = ways_in(w)
-  place = places(w.labels, w.total)
-  if not any_fork(w, ways, place)
+  if not any_fork(w, ways)
     return w
   reads = read_counts(w)
   var code = []
@@ -11,7 +10,7 @@ fn choose(w: Work) -> Work
     var ins = at(w.code, len(code))
     match last_ins(ins)
       Branch i =>
-        match fork_of(w, code, ways, place, b, i)
+        match fork_of(w, code, ways, b, i)
           Fork f =>
             match chosen(f, i, w.func, reads, made)
               Chosen c =>
@@ -30,12 +29,12 @@ fn choose(w: Work) -> Work
     regs = regs + [IntClass]
   return glue(without((w with code: code, func: (w.func with regs: regs)), gone))
 
-fn any_fork(w: Work, ways: List<Int>, place: List<Int>) -> Bool
+fn any_fork(w: Work, ways: List<Int>) -> Bool
   var k = 0
   for b in w.labels
     match last_ins(at(w.code, k))
       Branch i =>
-        if fork_of(w, [], ways, place, b, i) is Fork
+        if fork_of(w, [], ways, b, i) is Fork
           return true
       _ => _ = b
     k = k + 1
@@ -51,11 +50,11 @@ type Fork
   dead: List<Int>
 
 // Rozwidlenie na końcu bloku b. Bloki z done są już zmienione.
-fn fork_of(w: Work, done: List<List<Ins>>, ways: List<Int>, place: List<Int>, b: Int, i: Branch) -> MaybeFork
+fn fork_of(w: Work, done: List<List<Ins>>, ways: List<Int>, b: Int, i: Branch) -> MaybeFork
   if i.yes == b || i.no == b
     return NoFork
-  yes = current(w, done, at(place, i.yes))
-  no = current(w, done, at(place, i.no))
+  yes = current(w, done, at(w.place, i.yes))
+  no = current(w, done, at(w.place, i.no))
   yes_end = side_end(ways, i.yes, yes)
   no_end = side_end(ways, i.no, no)
   if yes_end >= 0 && yes_end == no_end

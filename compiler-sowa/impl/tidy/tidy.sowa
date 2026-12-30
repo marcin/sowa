@@ -131,11 +131,10 @@ fn masked(o: IntOp) -> Ins
 
 // Pętla sprawdza warunek na końcu, a nie skacze po niego na początek: jeden skok mniej na obrót.
 fn rotate(w: Work) -> Work
-  place = places(w.labels, w.total)
   var code = []
   for ins in w.code
     match last_ins(ins)
-      Jump j => code = code + [with_test(code, at(place, j.to), ins)]
+      Jump j => code = code + [with_test(code, at(w.place, j.to), ins)]
       _ => code = code + [ins]
   return w with code: code
 
@@ -150,19 +149,18 @@ fn with_test(done: List<List<Ins>>, k: Int, ins: List<Ins>) -> List<Ins>
 
 // Krótkie drogi od wejścia do wyniku, np. `if n < 2: return n`, nie potrzebują ramki ani zachowanych rejestrów.
 fn early(w: Work) -> Work
-  place = places(w.labels, w.total)
   var code = w.code
   var exits = w.func.early
   var label = at(w.labels, 0)
   var steps = 0
   while steps < 8
     steps = steps + 1
-    match at(code, at(place, label))
+    match at(code, at(w.place, label))
       [one] =>
         match one
           Jump j => label = j.to
           Branch b =>
-            match early_exit(w.func, code, place, b)
+            match early_exit(w.func, code, w.place, b)
               Exit e =>
                 exits = exits + [e.early]
                 code = replaced_block(code, [Jump(to: e.to)])
@@ -230,10 +228,9 @@ fn value_of(values: Map<Int, Operand>, r: Int) -> Operand
 
 // Skok do bloku, który tylko skacze dalej, idzie od razu do celu. Bloki, do których nic nie prowadzi, znikają.
 fn shorten(w: Work) -> Work
-  place = places(w.labels, w.total)
   var ends = empty_map()
   for b in w.labels
-    ends = put(ends, b, end_of(w.code, place, b))
+    ends = put(ends, b, end_of(w.code, w.place, b))
   code = w.code.map(ins => shortened(ins, ends))
   var seen = empty_map()
   var todo = [at(w.labels, 0)]
@@ -243,7 +240,7 @@ fn shorten(w: Work) -> Work
     k = k + 1
     if not has_key(seen, b)
       seen = put(seen, b, true)
-      todo = todo + machine.targets(last_ins(at(code, at(place, b))))
+      todo = todo + machine.targets(last_ins(at(code, at(w.place, b))))
   var gone = empty_map()
   for b in w.labels
     if not has_key(seen, b)

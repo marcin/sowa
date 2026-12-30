@@ -89,7 +89,7 @@ fn inlined(f: Func, small: List<MaybeSmall>) -> Work
     code = code + [out]
     depths = depths + [depth]
   func = f with blocks: [], order: [], regs: regs, slots: slots, cleans: cleans
-  w = Work(func: func, labels: labels, code: code, depths: depths, total: total)
+  w = Work(func: func, labels: labels, code: code, depths: depths, place: places(labels, total), total: total)
   if room < 400
     return glue(w)
   return w

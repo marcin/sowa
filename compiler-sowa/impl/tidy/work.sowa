@@ -1,11 +1,13 @@
 fn opened(f: Func) -> Work
   code = f.order.map(b => at(f.blocks, b).ins)
   depths = f.order.map(b => at(f.blocks, b).depth)
-  return Work(func: (f with blocks: [], order: []), labels: f.order, code: code, depths: depths, total: len(f.blocks))
+  total = len(f.blocks)
+  func = f with blocks: [], order: []
+  return Work(func: func, labels: f.order, code: code, depths: depths, place: places(f.order, total), total: total)
 
 fn closed(w: Work) -> Func
   var blocks = []
-  for k in places(w.labels, w.total)
+  for k in w.place
     if k >= 0
       blocks = blocks + [Block(ins: at(w.code, k), depth: at(w.depths, k))]
     else
@@ -87,6 +89,8 @@ fn ways_in(w: Work) -> List<Int>
   return listed(ways, w.total, 0)
 
 fn without(w: Work, gone: Map<Int, Bool>) -> Work
+  if len(gone) == 0
+    return w
   var labels = []
   var code = []
   var depths = []
@@ -97,11 +101,10 @@ fn without(w: Work, gone: Map<Int, Bool>) -> Work
       code = code + [at(w.code, k)]
       depths = depths + [at(w.depths, k)]
     k = k + 1
-  return w with labels: labels, code: code, depths: depths
+  return w with labels: labels, code: code, depths: depths, place: places(labels, w.total)
 
 fn glue(w: Work) -> Work
   ways = ways_in(w)
-  place = places(w.labels, w.total)
   var code = []
   var gone = empty_map()
   for b in w.labels
@@ -109,21 +112,21 @@ fn glue(w: Work) -> Work
     var ins = at(w.code, k)
     if not has_key(gone, b)
       var out = []
-      var next = only_next(w, ways, place, k, ins)
+      var next = only_next(w, ways, k, ins)
       while next >= 0
         gone = put(gone, at(w.labels, next), true)
         out = out + without_last(ins)
         ins = current(w, code, next)
-        next = only_next(w, ways, place, k, ins)
+        next = only_next(w, ways, k, ins)
       ins = out + ins
     code = code + [ins]
   return without((w with code: code), gone)
 
 // Pozycja bloku, który można dokleić do k-tego, gdy ten kończy się na ins, albo -1.
-fn only_next(w: Work, ways: List<Int>, place: List<Int>, k: Int, ins: List<Ins>) -> Int
+fn only_next(w: Work, ways: List<Int>, k: Int, ins: List<Ins>) -> Int
   match last_ins(ins)
     Jump j =>
-      next = at(place, j.to)
+      next = at(w.place, j.to)
       // Do pierwszego bloku prowadzi jeszcze wejście do funkcji.
       if next != k && next != 0 && at(ways, j.to) == 1 && at(w.depths, next) == at(w.depths, k)
         return next
