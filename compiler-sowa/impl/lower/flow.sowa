@@ -17,7 +17,7 @@ fn stmt(c: Ctx, s: Low, x: Stmt) -> Low
     ReturnStmt r =>
       match r.value
         NoExpr => return return_value(c, s, unit_val())
-        e =>
+        Expr e =>
           m = ex(c, s, e)
           v = m.value
           return return_value(c, m.state, v)
