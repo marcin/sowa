@@ -1,0 +1,5 @@
+[project]
+name = "pliki_wbudowane"
+
+[resources]
+templates = { type = "Files", static = "impl/templates" }

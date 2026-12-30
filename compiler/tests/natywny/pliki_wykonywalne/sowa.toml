@@ -1,0 +1,6 @@
+[project]
+name = "pliki_wykonywalne"
+
+[resources]
+files = { type = "Files", dir = "dane" }
+output = { type = "ExecutableFiles", dir = "dane" }

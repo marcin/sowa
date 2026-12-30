@@ -681,18 +681,34 @@ impl<'a> Ck<'a> {
                 }
             }
         }
-        // Files potrzebuje katalogu z plikami, także w testach.
+        // Files i ExecutableFiles potrzebują katalogu z plikami, także w testach.
         for (sec, example) in [("resources", "."), ("resources.test", "memory")] {
             for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
-                if e.value.str("type") != Some("Files") {
-                    continue;
+                let Value::Table(fields) = &e.value else { continue };
+                let Some(ty @ ("Files" | "ExecutableFiles")) = e.value.str("type") else { continue };
+                let files = ty == "Files";
+                let has = |k: &str| fields.iter().any(|(f, _)| f == k);
+                let mut msgs = vec![];
+                for (k, v) in fields {
+                    msgs.push(match (k.as_str(), v) {
+                        ("type", _) | ("dir", Value::Str(_)) => continue,
+                        ("dir", _) => format!("dir musi być tekstem, np. dir = \"{}\"", example),
+                        ("static", Value::Str(s)) if files => match self.not_public(s) {
+                            Some(m) => format!("static {}", m),
+                            None => continue,
+                        },
+                        ("static", _) if files => format!("static musi być katalogiem z plikami, np. \"{}/public\"", self.p.impl_dir),
+                        _ => format!("{} nie jest polem {} ({})", k, ty, if files { "są dir i static" } else { "jest tylko dir" }),
+                    });
                 }
-                let msg = match e.value.get("dir") {
-                    Some(Value::Str(_)) => continue,
-                    Some(_) => "dir musi być tekstem",
-                    None => "brakuje dir, czyli katalogu z plikami",
-                };
-                self.err("sowa.toml", e.line, format!("[{}] {}: {}, np. dir = \"{}\"", sec, e.key, msg, example));
+                match (has("dir"), files && has("static")) {
+                    (true, true) => msgs.push("dir i static się wykluczają: static to katalog wbudowany w program, tylko do odczytu".into()),
+                    (false, false) => msgs.push(format!("brakuje dir, czyli katalogu z plikami, np. dir = \"{}\"", example)),
+                    _ => {}
+                }
+                for m in msgs {
+                    self.err("sowa.toml", e.line, format!("[{}] {}: {}", sec, e.key, m));
+                }
             }
         }
         // Server: literówka w nazwie pola nie może po cichu wyłączyć plików strony ani CORS.
@@ -761,8 +777,9 @@ impl<'a> Ck<'a> {
         }
     }
 
-    // Dlaczego katalog nie może być stroną. Serwer pokazuje go całemu światu, więc musi leżeć w impl/, obok
-    // kodu, a nie obok bazy i sekretów. Dowiązanie też odpada: zmieniłoby stronę bez zmiany w sowa.toml.
+    // Dlaczego katalog nie może być w `static`. Serwer pokazuje go całemu światu, a Files wbudowuje w program,
+    // więc musi leżeć w impl/, obok kodu, a nie obok bazy i sekretów. Dowiązanie też odpada: zmieniłoby
+    // zawartość bez zmiany w sowa.toml.
     fn not_public(&self, dir: &str) -> Option<String> {
         let within = dir.strip_prefix(&self.p.impl_dir).and_then(|r| r.strip_prefix('/')).unwrap_or("");
         if within.split('/').any(|x| matches!(x, "" | "." | "..")) {
@@ -1153,7 +1170,7 @@ impl<'a> Ck<'a> {
         true
     }
 
-    // Metoda Terminal albo Files z env::IO_METHODS.
+    // Metoda Terminal, Files albo ExecutableFiles z env::IO_METHODS.
     #[allow(clippy::type_complexity)]
     fn io_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<&'static (&'static str, &'static str, &'static [&'static str], &'static [&'static str])> {
         let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;

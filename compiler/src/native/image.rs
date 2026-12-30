@@ -6,7 +6,7 @@
 use super::sha::sha256;
 use std::path::Path;
 
-// Mini: bez `std`, dla programów bez zasobów Server i Files. Full: reszta.
+// Mini: bez `std`, dla programów bez zasobów Server, Files i ExecutableFiles. Full: reszta.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     Mini,
@@ -210,25 +210,8 @@ pub fn link(kind: Kind, code: &[u8], data: &[u8], ident: &str) -> Result<Vec<u8>
     Ok(b)
 }
 
-// Zapisuje program przez plik tymczasowy: nadpisanie podpisanego programu w miejscu psuje w jądrze jego
-// podpis.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(".{}.tmp", std::process::id()));
-    let tmp = Path::new(&tmp);
-    let _ = std::fs::remove_file(tmp);
-    let done = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o755).open(tmp).and_then(|mut f| {
-        // Prawa niezależne od umask.
-        f.set_permissions(std::fs::Permissions::from_mode(0o755))?;
-        f.write_all(bytes)?;
-        std::fs::rename(tmp, path)
-    });
-    done.map_err(|e| {
-        let _ = std::fs::remove_file(tmp);
-        format!("{}: {}", path.display(), e)
-    })
+    crate::runtime::write_executable(path, bytes).map_err(|e| format!("{}: {}", path.display(), e))
 }
 
 // Programy z ręcznie wpisanych instrukcji: sprawdzają szablony, składanie, podpis i start.

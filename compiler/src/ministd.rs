@@ -3,7 +3,7 @@
 // Prawdziwa `std` dodaje do każdego programu ok. 300 KB, głównie wypisywanie stosu przy panice, i zawsze
 // tworzy osobny wątek na duży stos. Tu pod nazwami z `std` jest `core` i `alloc` z rustc oraz tylko te
 // funkcje systemu, których używa runtime. Program działa w jednym wątku. Programy z zasobami Server (wątki
-// i gniazda) i Files (katalogi) oraz wszystkie programy na innych systemach używają prawdziwej `std`.
+// i gniazda), Files i ExecutableFiles (katalogi) oraz wszystkie programy na innych systemach używają prawdziwej `std`.
 #![no_std]
 #![allow(clippy::new_without_default)]
 

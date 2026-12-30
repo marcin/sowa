@@ -5560,6 +5560,7 @@ pub enum Cap {
     Random(RefCell<Xoshiro>),
     Terminal(Term),
     Files(Box<dyn FilesApi>),
+    ExecutableFiles(Box<dyn FilesApi>),
 }
 impl Cap {
     fn name(&self) -> &'static str {
@@ -5572,6 +5573,7 @@ impl Cap {
             Cap::Random(_) => "Random",
             Cap::Terminal(_) => "Terminal",
             Cap::Files(_) => "Files",
+            Cap::ExecutableFiles(_) => "ExecutableFiles",
         }
     }
 }
@@ -6607,13 +6609,14 @@ fn now_dt() -> V {
     }
 }
 
-// ---------- Files ----------
+// ---------- Files i ExecutableFiles ----------
 
 // Runtime sięga do katalogu tylko przez dyn, a `files_new` wpisuje do Spec dopiero codegen, więc program
-// bez zasobu Files nie ma tego kodu.
+// bez zasobów Files i ExecutableFiles nie ma tego kodu.
 pub trait FilesApi {
     fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr>;
     fn call(&self, c: &V, name: &str, path: V, data: V) -> R;
+    fn executable(&self, path: V, data: V) -> R;
 }
 
 pub enum FileErr {
@@ -6658,11 +6661,14 @@ mod files {
         // Po rozwinięciu dowiązań, bo z tym porównuje się rozwinięte ścieżki.
         Disk(std::path::PathBuf),
         // Ścieżka → treść, None to katalog. Każdy plik ma wpisy wszystkich swoich katalogów.
-        Mem(RefCell<BTreeMap<String, Option<Rc<Vec<u8>>>>>),
+        Mem(RefCell<MemFiles>),
+        // Katalog `static`, tylko do odczytu: drzewo nazw bez treści i miejsce, z którego ją wziąć.
+        Static(RefCell<MemFiles>, Public),
     }
 
     pub fn files_new(sp: &Spec) -> R {
-        Ok(V::Cap(Rc::new(Cap::Files(Box::new(FilesDir::new(sp)?)))))
+        let d = Box::new(FilesDir::new(sp)?);
+        Ok(V::Cap(Rc::new(if sp.ty == "ExecutableFiles" { Cap::ExecutableFiles(d) } else { Cap::Files(d) })))
     }
 
     impl From<std::io::Error> for FileErr {
@@ -6673,13 +6679,21 @@ mod files {
 
     impl FilesDir {
         fn new(sp: &Spec) -> Result<FilesDir, Ctl> {
+            if let Some(public) = sp.public {
+                let Ok(names) = public.names() else { return terr("Files: nie można odczytać katalogu static z sowa.toml") };
+                let mut tree = MemFiles::new();
+                for n in names {
+                    let _ = mem_write(&mut tree, &n, &[], false);
+                }
+                return Ok(FilesDir::Static(RefCell::new(tree), public));
+            }
             match sp.dir {
-                None => terr("Files: brak dir w sowa.toml (katalog z plikami, np. dir = \"dane\")"),
+                None => terr(format!("{}: brak dir w sowa.toml (katalog z plikami, np. dir = \"dane\")", sp.ty)),
                 Some("memory") => Ok(FilesDir::Mem(Default::default())),
                 Some(d) => match std::fs::canonicalize(d) {
                     Ok(p) if p.is_dir() => Ok(FilesDir::Disk(p)),
-                    Ok(_) => terr(format!("Files: {} to plik, a dir w sowa.toml ma być katalogiem", d)),
-                    Err(_) => terr(format!("Files: nie ma katalogu {} (dir w sowa.toml)", d)),
+                    Ok(_) => terr(format!("{}: {} to plik, a dir w sowa.toml ma być katalogiem", sp.ty, d)),
+                    Err(_) => terr(format!("{}: nie ma katalogu {} (dir w sowa.toml)", sp.ty, d)),
                 },
             }
         }
@@ -6688,6 +6702,11 @@ mod files {
             match self {
                 FilesDir::Disk(root) => Ok(Rc::new(std::fs::read(disk_path(root, path)?)?)),
                 FilesDir::Mem(m) => mem_get(&m.borrow(), &mem_path(path)?)?.ok_or(Refused),
+                FilesDir::Static(m, public) => {
+                    let p = mem_path(path)?;
+                    mem_get(&m.borrow(), &p)?.ok_or(Refused)?;
+                    Ok(Rc::new(public.read(&p).ok_or(NoFile)?.into_owned()))
+                }
             }
         }
 
@@ -6716,6 +6735,7 @@ mod files {
                     Err(e) => Ok(Err(e)),
                 },
                 FilesDir::Mem(m) => Ok(mem_path(path).and_then(|p| mem_write(&mut m.borrow_mut(), &p, data, append))),
+                FilesDir::Static(..) => Ok(Err(Refused)),
             }
         }
 
@@ -6734,7 +6754,7 @@ mod files {
                         out.push(name);
                     }
                 }
-                FilesDir::Mem(m) => {
+                FilesDir::Mem(m) | FilesDir::Static(m, _) => {
                     let (m, p) = (m.borrow(), mem_path(path)?);
                     if mem_get(&m, &p)?.is_some() {
                         return Err(Refused);
@@ -6771,6 +6791,7 @@ mod files {
                     m.remove(&p);
                     Ok(())
                 }
+                FilesDir::Static(..) => Err(Refused),
             }
         }
     }
@@ -6832,6 +6853,33 @@ mod files {
             f => f?,
         };
         f.write_all(data)
+    }
+
+    // Zapisuje program z prawami 0755, niezależnie od umask. Plik powstaje obok pod nazwą tymczasową
+    // i dopiero gotowy zastępuje stary. Zapis w miejscu mógłby się urwać w połowie, a na macOS, gdy stary
+    // program jeszcze działa, nowy byłby zabijany: jądro pamięta podpis poprzedniej treści.
+    pub fn write_executable(p: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        // Plik tymczasowy dla katalogu samego zasobu leżałby już poza zasobem.
+        let (false, Some(dir)) = (p.is_dir(), p.parent()) else { return Err(std::io::ErrorKind::IsADirectory.into()) };
+        if !dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = dir.join(format!(".sowa-{}-{}.tmp", std::process::id(), n));
+        // Mógł zostać po przerwanym procesie o tym samym numerze.
+        let _ = std::fs::remove_file(&tmp);
+        let done = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o755).open(&tmp).and_then(|mut f| {
+            f.set_permissions(std::fs::Permissions::from_mode(0o755))?;
+            f.write_all(data)?;
+            std::fs::rename(&tmp, p)
+        });
+        if done.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        done
     }
 
     type MemFiles = BTreeMap<String, Option<Rc<Vec<u8>>>>;
@@ -6914,6 +6962,10 @@ mod files {
         Ok(())
     }
 
+    fn saved(r: Result<(), FileErr>) -> V {
+        r.map_or_else(FileErr::v, |_| vsing("FileSaved"))
+    }
+
     impl FilesApi for FilesDir {
         fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr> {
             use std::io::Read;
@@ -6937,7 +6989,6 @@ mod files {
         fn call(&self, c: &V, name: &str, path: V, data: V) -> R {
             let wh = format!("files.{}", name);
             let p = st(&path, &wh)?;
-            let saved = |r: Result<(), FileErr>| r.map_or_else(FileErr::v, |_| vsing("FileSaved"));
             Ok(match name {
                 "read" => match self.text(&p) {
                     Ok(t) => t.map_or_else(|| vsing("NotText"), V::Str),
@@ -6953,6 +7004,15 @@ mod files {
                 "list" => self.list(&p).map_or_else(FileErr::v, |xs| list(xs.iter().map(|x| s(x)).collect())),
                 _ => saved(self.remove(&p)),
             })
+        }
+
+        fn executable(&self, path: V, data: V) -> R {
+            let wh = "ExecutableFiles.write";
+            let (p, data) = (st(&path, wh)?, bytes_of(&data, wh)?);
+            Ok(saved(match self {
+                FilesDir::Disk(root) => disk_path(root, &p).and_then(|p| Ok(write_executable(&p, &data)?)),
+                _ => self.write(&p, &data, false)?,
+            }))
         }
     }
 }
@@ -6987,7 +7047,7 @@ pub fn maker(ty: &str) -> (&'static str, fn(&Spec) -> R) {
         #[cfg(not(sowa_mini))]
         "Server" => ("mk_server", mk_server),
         #[cfg(not(sowa_mini))]
-        "Files" => ("files_new", files_new),
+        "Files" | "ExecutableFiles" => ("files_new", files_new),
         _ => ("mk_small", mk_small),
     }
 }
@@ -7059,7 +7119,8 @@ pub struct Site {
     public: Option<Public>,
 }
 
-// Pliki strony: katalog, czytany przy każdym żądaniu (`sowa run`), albo treść wbudowana w program.
+// Katalog `static` z Server albo Files: czytany z dysku przy każdym żądaniu i odczycie (`sowa run`) albo
+// wbudowany w program.
 #[derive(Clone, Copy)]
 pub enum Public {
     Dir(&'static str),
@@ -7272,18 +7333,28 @@ impl Public {
         if name.is_empty() || name.ends_with('/') {
             name.push_str("index.html");
         }
-        let data = match self {
-            Public::Files(all) => all[all.binary_search_by(|f| f.0.cmp(&name)).ok()?].1.into(),
+        Some((http_type(&name), self.read(&name)?))
+    }
+
+    fn names(self) -> std::io::Result<Vec<String>> {
+        Ok(match self {
+            Public::Files(all) => all.iter().map(|f| f.0.to_string()).collect(),
+            Public::Dir(dir) => public_files(std::path::Path::new(dir))?.into_iter().map(|f| f.0).collect(),
+        })
+    }
+
+    fn read(self, name: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+        Some(match self {
+            Public::Files(all) => all[all.binary_search_by(|f| f.0.cmp(name)).ok()?].1.into(),
             Public::Dir(dir) => {
                 let dir = std::path::Path::new(dir);
-                if !dir.join(&name).exists() {
+                if !dir.join(name).exists() {
                     return None;
                 }
                 let (_, at) = public_files(dir).ok()?.into_iter().find(|f| f.0 == name)?;
                 std::fs::read(at).ok()?.into()
             }
-        };
-        Some((http_type(&name), data))
+        })
     }
 }
 
@@ -8342,6 +8413,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             (Cap::Files(d), "read" | "lines" | "read_bytes" | "list" | "remove") => d.call(&o, name, arg(0, "path"), V::Unit),
             (Cap::Files(d), "write" | "append") => d.call(&o, name, arg(0, "path"), arg(1, "text")),
             (Cap::Files(d), "write_bytes") => d.call(&o, name, arg(0, "path"), arg(1, "bytes")),
+            (Cap::ExecutableFiles(d), "write") => d.executable(arg(0, "path"), arg(1, "bytes")),
             (Cap::Http { fake, url, token_env, send }, "post" | "get") => {
                 let (method, path, body) = if name == "post" { ("Post", arg(0, "path"), arg(1, "body")) } else { ("Get", arg(0, "path"), s("")) };
                 // Serwer w adresie ciągnie się aż do `/` albo `?`, więc ścieżka z innym początkiem, np. `@inny.pl/x`,
@@ -8829,7 +8901,7 @@ impl Res {
 
 pub fn res(r: &Res, n: &str) -> R {
     let Some((k, sp)) = r.spec.iter().find(|(k, _)| *k == n) else { return Ok(V::Unit) };
-    if !matches!(sp.ty, "Db" | "DbRead" | "Files") {
+    if !matches!(sp.ty, "Db" | "DbRead" | "Files" | "ExecutableFiles") {
         return (sp.mk)(sp);
     }
     if let Some((_, x)) = r.made.borrow().iter().find(|(m, _)| m == k) {
