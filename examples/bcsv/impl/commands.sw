@@ -9,7 +9,8 @@ type Progress
   columns: List<Int(α >= 0)>
   rows: Int
   numbers: Numbers
-  output: List<String>
+  // Wynik z tej części pliku. Wcześniejszy jest już wypisany.
+  output: String
 
 // Statystyki liczb, które już były.
 type Numbers
@@ -27,26 +28,29 @@ type Numbers
 fn answer(command: Command, text: String, headers: Bool, dialect: Dialect) -> String | Failure
   work = Work(command: command, source: Stdin, headers: headers, dialect: dialect)
   progress = try add_text(at_start(), text, work)
-  return join(try finish(progress, work), "")
+  return progress.output + try finish(progress, work)
 
-fn read_and_answer(work: Work, terminal: Terminal, files: Files) -> List<String> | Failure | ReadError | FileError
+fn read_and_answer(work: Work, terminal: Terminal, files: Files) -> Answer | Failure | ReadError | FileError
   var progress = at_start()
   match work.source
     Stdin =>
       for chunk in terminal.chunks()
         progress = try add_chunk(progress, chunk, work)
+        terminal.write(progress.output)
         if progress.done
-          return progress.output
+          return Answered
     InFile f =>
       for chunk in try files.chunks(f.path)
         progress = try add_chunk(progress, chunk, work)
+        terminal.write(progress.output)
         if progress.done
-          return progress.output
-  return finish(progress, work)
+          return Answered
+  terminal.write(try finish(progress, work))
+  return Answered
 
 fn at_start() -> Progress
   return Progress(reading: nothing_read(), began: false, done: false, width: 0, columns: [], rows: 0,
-    numbers: no_numbers(), output: [])
+    numbers: no_numbers(), output: "")
 
 fn add_chunk(before: Progress, chunk: Bytes, work: Work) -> Progress | Failure | ReadError
   return add_text(before, to_text(chunk) as String or return NotUtf8, work)
@@ -55,7 +59,7 @@ fn add_text(before: Progress, text: String, work: Work) -> Progress | Failure
   reading = read_next(before.reading, text, work.dialect)
   rows = reading.rows
   // Bez wierszy, bo trzymałyby w pamięci cały ten tekst, gdy program czyta już następny.
-  var now = before with reading: (reading with rows: []), rows: before.rows + len(rows)
+  var now = before with reading: (reading with rows: []), rows: before.rows + len(rows), output: ""
   if rows == [] || before.done
     return now
   has_header = work.headers && not before.began
@@ -68,9 +72,9 @@ fn add_text(before: Progress, text: String, work: Work) -> Progress | Failure
   match work.command
     Count => return now
     Headers => return now
-    Select => return now with output: now.output + [select_columns(table, now.columns, work.dialect)]
+    Select => return now with output: select_columns(table, now.columns, work.dialect)
     Filter f =>
-      return now with output: now.output + [filter_rows(table, at(now.columns, 0), f, has_header, quoted, work.dialect)]
+      return now with output: filter_rows(table, at(now.columns, 0), f, has_header, quoted, work.dialect)
     Stats =>
       numbers = column_numbers(table, at(now.columns, 0), has_header, quoted, work.dialect)
       return now with numbers: add_numbers(now.numbers, numbers)
@@ -80,14 +84,15 @@ fn begin(progress: Progress, names: List<String>, work: Work) -> Progress | Fail
   now = progress with began: true, width: len(names)
   match work.command
     Count => return now
-    Headers => return now with done: true, output: [header_lines(names)]
+    Headers => return now with done: true, output: header_lines(names)
     Select s => return now with columns: try find_columns(s.columns, names, work.headers)
     Filter f => return now with columns: [try find_column(f.column, names, work.headers)]
     Stats s => return now with columns: [try find_column(s.column, names, work.headers)]
 
-fn finish(progress: Progress, work: Work) -> List<String> | Failure
+// To, co wiadomo dopiero po całym pliku.
+fn finish(progress: Progress, work: Work) -> String | Failure
   if progress.done
-    return progress.output
+    return ""
   try check_ending(progress.reading.ending)
   var now = progress
   if not now.began
@@ -97,9 +102,9 @@ fn finish(progress: Progress, work: Work) -> List<String> | Failure
       var count = now.rows
       if work.headers && count > 0
         count = count - 1
-      return [to_string(count) + "\t" + to_string(now.width) + "\n"]
-    Stats => return ["count,sum,min,max,mean,stddev\n" + numbers_line(now.numbers) + "\n"]
-    _ => return now.output
+      return to_string(count) + "\t" + to_string(now.width) + "\n"
+    Stats => return "count,sum,min,max,mean,stddev\n" + numbers_line(now.numbers) + "\n"
+    _ => return ""
 
 fn check_ending(ending: Ending) -> Finished | Failure
   match ending

@@ -310,7 +310,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `threads.map` w bmd i bcsv: korzysta z tych samych wątków co zwykła pętla, więc nic nie przyspiesza (18 i 18 ms), a wymagałby uprawnienia `Threads` w `src/`,
   - inna liczba wątków przy czytaniu pliku (3, 6, 8 zamiast 4) i przy szukaniu w tekście (9, 12 zamiast 6): bez zysku,
   - mniej pracy na wątek, czyli więcej wątków w krótkich pętlach: samo ich budzenie kosztuje więcej,
-  - czytanie w bcsv wiersz po wierszu przez `files.lines()`: gubi różnicę między `\n`, `\r\n` i `\r`, a przy błędzie na końcu pliku część wyniku byłaby już wypisana,
+  - czytanie w bcsv wiersz po wierszu przez `files.lines()`: gubi różnicę między `\n`, `\r\n` i `\r`, a praca na pojedynczym wierszu nie dzieli się między rdzenie,
   - brak wspólnej puli zwolnionej pamięci: równie szybki, ale wątki brałyby w każdej pętli nową pamięć,
   - odstępy na stosie i między nowymi blokami pamięci: nie zmieniały czasu, bo przyczyną były bloki zwolnione wcześniej.
 - **Duży plik kawałkami: `chunks` (2026-12-31).** Pętla po `files.chunks(path)` i `terminal.chunks()` dostaje po kilka MB całych linii. Dzięki temu `headers` w bcsv trwa na każdym pliku ok. 2 ms, a `count` i `stats` na 560 MB zajmują ok. 100 MB pamięci zamiast 680–930 MB i są szybsze niż w Bloodzie. Człowiek nie musi znać rozmiaru kawałka ani myśleć o przeciętych znakach. Ceną jest 2–5 ms na plikach ok. 60 MB, bo program częściej dzieli pracę między wątki. Odrzucone:
@@ -318,8 +318,10 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `List<String>` z `NotText` zamiast `Bytes`: błąd mógłby pojawić się dopiero w środku pętli, a typ listy nie umie tego powiedzieć. `Bytes` nadają się też do plików binarnych,
   - rozmiar kawałka jako argument: jeszcze jedna rzecz do zrozumienia przy czytaniu, a program nie ma z niej pożytku,
   - kawałki cięte w dowolnym miejscu: każdy program musiałby sam sklejać przecięte litery i linie,
-  - stałe kawałki po 1 MB: za mało pracy na wiele rdzeni. Większe niż 8 MB (16–64 MB): więcej pamięci bez zysku na dużych plikach. Z 8 MB zeszliśmy potem do 4 MB (następny punkt),
-  - wypisywanie wyniku `select` i `filter` w bcsv na bieżąco: pamięć byłaby stała, ale przy błędzie na końcu pliku zostałaby połowa wyniku, a specyfikacja obiecuje, że jej nie ma.
+  - stałe kawałki po 1 MB: za mało pracy na wiele rdzeni. Większe niż 8 MB (16–64 MB): więcej pamięci bez zysku na dużych plikach. Z 8 MB zeszliśmy potem do 4 MB (następny punkt).
+- **bcsv wypisuje wynik na bieżąco (2026-12-31).** Wcześniej `select` i `filter` zbierały wynik w pamięci, żeby przy błędzie na końcu pliku nie wypisać połowy. Teraz wypisują go po każdym kawałku, tak jak Blood. Wynik może być większy niż pamięć: na 560 MB program zajmuje 51–83 MB zamiast 144–344, a pierwszy wiersz jest po 2 ms zamiast 141. Ceną jest słabsza obietnica w `src/`: po błędzie część wyniku jest już wypisana, więc trzeba sprawdzić kod wyjścia. Uprawnienia dalej ma tylko pętla po kawałkach, a liczenie jest w czystych funkcjach, więc dzieli się między rdzenie. Odrzucone:
+  - wypisywanie na bieżąco tylko powyżej jakiegoś rozmiaru, tak jak robi oryginał: to samo wywołanie przy błędzie raz dawałoby początek wyniku, a raz nic,
+  - zapis do pliku tymczasowego i wypisanie go na końcu: obietnica by została, ale program potrzebowałby uprawnienia do zapisu i miejsca na dysku.
 - **Tekst z kawałka bez kopiowania (2026-12-31).** `to_text` na bajtach od 64 KB nie kopiuje ich, tylko sprawdza UTF-8 i daje tekst na tej samej pamięci. Przed każdym dużym blokiem pamięci jest 32 bajty miejsca na nagłówek tekstu. Kopia powstaje, gdy ktoś zmienia tekst albo bajty, a drugi z nich jest jeszcze używany. W kodzie w Sowie nic się nie zmieniło. Razem z mniejszym kawałkiem (4 MB) i odczytem jednej komórki zamiast całego wiersza `stats` w bcsv na 56 MB zużywa 82 ms procesora zamiast 123 i 27 MB pamięci zamiast 67. Kawałek 4 MB zamiast 8 MB to 13 MB mniej w `stats`, ale na 560 MB `select` trwa 175 ms zamiast 157. Odrzucone:
   - własny typ bajtów zamiast `Vec<u8>` w Ruście: zmiana w ok. 60 miejscach runtime dla jednego szybszego przejścia,
   - `Vec::from_raw_parts` na środku większego bloku: Rust oddaje pamięć pod adresem i z rozmiarem, które musi znać alokator, więc to błąd pamięci,

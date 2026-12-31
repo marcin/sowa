@@ -11,9 +11,7 @@ fn run(work: Work, terminal: Terminal, files: Files)
     NoFile => fail(source_name(work.source) + ": No such file or directory", terminal)
     FileRefused => fail(source_name(work.source) + ": cannot read this file", terminal)
     Failed f => fail(f.message, terminal)
-    pieces =>
-      for piece in pieces
-        terminal.write(piece)
+    Answered => return
 
 fn source_name(source: Source) -> String
   match source
