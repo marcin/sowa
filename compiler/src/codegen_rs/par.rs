@@ -621,10 +621,10 @@ const SAFE: &str = "
     key_of ord_of max min saturating_sub
     par each each_after each_link map check fail Memo Acc Step Exact Tail Guess Link set used
     .clone .len .is_empty .iter .get .map .zip .all .any .key .ord .as_str .eqv .eq .starts_with .ends_with .max .min .saturating_sub
-    .x .set .used .add .list .text .peek .abs
+    .x .set .used .add .list .text .peek .abs .step .piece
     iadd isub imul idiv irem fsqrt ffloor fadd fsub fmul fdiv radd rsub rmul
     scat sadd scut sapp srange sone spush near kept lmap lmap_same lpush lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
-    chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
+    chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ trimmed lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
     skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
 ";
 

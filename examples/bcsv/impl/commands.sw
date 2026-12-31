@@ -54,21 +54,25 @@ fn add_chunk(before: Progress, chunk: Bytes, work: Work) -> Progress | Failure |
 fn add_text(before: Progress, text: String, work: Work) -> Progress | Failure
   reading = read_next(before.reading, text, work.dialect)
   rows = reading.rows
-  var now = before with reading: reading, rows: before.rows + len(rows)
+  // Bez wierszy, bo trzymałyby w pamięci cały ten tekst, gdy program czyta już następny.
+  var now = before with reading: (reading with rows: []), rows: before.rows + len(rows)
   if rows == [] || before.done
     return now
   has_header = work.headers && not before.began
   if not before.began
     now = try begin(now, first_cells(rows, work.dialect), work)
   table = Table(rows: rows, ending: Finished)
+  // Cudzysłowów zwykle nie ma, a jedno szukanie w całym tekście jest tańsze niż osobne w każdym wierszu.
+  // Komórkę otwartą wcześniej też zamyka dopiero cudzysłów w tym tekście.
+  quoted = contains(text, work.dialect.quote)
   match work.command
     Count => return now
     Headers => return now
     Select => return now with output: now.output + [select_columns(table, now.columns, work.dialect)]
     Filter f =>
-      return now with output: now.output + [filter_rows(table, at(now.columns, 0), f, has_header, work.dialect)]
+      return now with output: now.output + [filter_rows(table, at(now.columns, 0), f, has_header, quoted, work.dialect)]
     Stats =>
-      numbers = column_numbers(table, at(now.columns, 0), has_header, work.dialect)
+      numbers = column_numbers(table, at(now.columns, 0), has_header, quoted, work.dialect)
       return now with numbers: add_numbers(now.numbers, numbers)
 
 // Pierwszy wiersz. Zła kolumna to błąd od razu, zanim program przeczyta resztę pliku.
@@ -133,19 +137,34 @@ fn cell_at(parts: List<String>, column: Int(α >= 0)) -> String
     return at(parts, column)
   return ""
 
-fn filter_rows(table: Table, column: Int(α >= 0), test: Filter, headers: Bool, dialect: Dialect) -> String
+// Jedna komórka wiersza. Bez cudzysłowów wystarczy dojść do niej, a reszty nie trzeba dzielić.
+fn one_cell(row: String, column: Int(α >= 0), quoted: Bool, dialect: Dialect) -> String
+  if quoted && contains(row, dialect.quote)
+    return cell_text(cell_at(cells(row, dialect), column), dialect.quote)
+  return plain_cell(row, column, dialect)
+
+fn plain_cell(row: String, column: Int(α >= 0), dialect: Dialect) -> String
+  var i = 0
+  for piece in split(row, dialect.separator)
+    if i == column
+      return piece
+    i = i + 1
+  return ""
+
+fn filter_rows(table: Table, column: Int(α >= 0), test: Filter, headers: Bool, quoted: Bool, dialect: Dialect) -> String
   var out = ""
   var is_header = headers
   for row in table.rows
-    parts = cells(row, dialect)
-    if is_header || passes(cell_text(cell_at(parts, column), dialect.quote), test.operator, test.wanted)
-      out = out + row_csv(row, parts, dialect) + "\n"
+    if quoted && contains(row, dialect.quote)
+      parts = cells(row, dialect)
+      if is_header || passes(cell_text(cell_at(parts, column), dialect.quote), test.operator, test.wanted)
+        out = out + row_csv(parts, dialect) + "\n"
+    else if is_header || passes(plain_cell(row, column, dialect), test.operator, test.wanted)
+      out = out + row + "\n"
     is_header = false
   return out
 
-fn row_csv(row: String, parts: List<String>, dialect: Dialect) -> String
-  if not contains(row, dialect.quote)
-    return row
+fn row_csv(parts: List<String>, dialect: Dialect) -> String
   text = join(parts.map(c => cell_csv(c, dialect)), dialect.separator)
   if text == ""
     return dialect.quote + dialect.quote
@@ -174,12 +193,12 @@ fn order(text: String, wanted: String) -> Order | NotANumber
     return After
   return Same
 
-fn column_numbers(table: Table, column: Int(α >= 0), headers: Bool, dialect: Dialect) -> List<Float>
+fn column_numbers(table: Table, column: Int(α >= 0), headers: Bool, quoted: Bool, dialect: Dialect) -> List<Float>
   var out = []
   var is_header = headers
   for row in table.rows
     if not is_header
-      match read_number(cell_text(cell_at(cells(row, dialect), column), dialect.quote))
+      match read_number(one_cell(row, column, quoted, dialect))
         Float x => out = out + [x]
         NotANumber => out = out
     is_header = false

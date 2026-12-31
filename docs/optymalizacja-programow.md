@@ -89,7 +89,9 @@ fn count_all(path: String, files: Files) -> Int | NotText | FileError
 
 Pracę nad kawałkiem daj do funkcji bez uprawnień, tu `count_errors`. Tylko jej pętle dzielą się między rdzenie.
 
-W bcsv `count` na pliku 560 MB zajmuje 58 MB pamięci zamiast 683 MB, a `headers` kończy po pierwszym wierszu: 1,9 ms zamiast 67 ms. Na pliku ok. 60 MB cały plik naraz jest o 2–5 ms szybszy, bo program rzadziej dzieli pracę między wątki.
+W bcsv `count` na pliku 560 MB zajmuje 9 MB pamięci zamiast 683 MB, a `headers` kończy po pierwszym wierszu: 2 ms zamiast 67 ms. Zamiana kawałka na tekst przez `to_text(chunk)` nie kopiuje danych.
+
+**Z kawałka zapamiętaj wynik, nie wiersze.** Każdy wiersz ze `split` trzyma w pamięci cały swój kawałek. Lista wierszy w rekordzie ze stanem zatrzymałaby go, choć potrzebna jest już tylko suma.
 
 **Zadbaj o to, co przechodzi do następnego kawałka.** Kawałek kończy się po linii, ale komórka CSV w cudzysłowie może trwać dalej. Trzymaj jej początek w rekordzie ze stanem, tak jak `read_next` w bcsv.
 
@@ -111,6 +113,20 @@ fn unquoted(cell: String) -> String
 ```
 
 W bcsv plik bez cudzysłowów idzie prosto przez `split`: `count` na 56 MB przyspieszył z 17 do 9 ms. Podobnie `parse_float` przed wyrażeniem regularnym skróciło `filter` z 1101 do 352 ms.
+
+**Skończ, gdy masz to, czego szukasz.** Żeby odczytać trzecią komórkę, nie rób listy wszystkich, tylko wyjdź z pętli:
+
+```
+fn plain_cell(row: String, column: Int(α >= 0), dialect: Dialect) -> String
+  var i = 0
+  for piece in split(row, dialect.separator)
+    if i == column
+      return piece
+    i = i + 1
+  return ""
+```
+
+Taka pętla nie tworzy listy, a tekst powstaje tylko dla zwracanego kawałka.
 
 ## Listy i rekordy
 
