@@ -35,7 +35,7 @@ Trawa ma trzy obrazki, wybierane losowo dla każdego pola. Losowanie jest przepi
 
 Oryginalna gra była uruchomiona w emulatorze DOSBox-X, a każda zmiana ekranu zapisana jako klatka: jeden bajt na punkt, wiersz po wierszu. Skrót klatki zaczyna się od zera i dla każdego punktu wynosi `(skrót * 257 + kolor) % 1000000007`. Ten sam skrót liczy {checksum} z ekranu namalowanego przez tę wersję.
 
-`tests/canvas.sowa` zawiera skróty klatek oryginału. Gdy test nie przechodzi, zmienił się co najmniej jeden punkt.
+`tests/canvas.test.sowa` zawiera skróty klatek oryginału. Gdy test nie przechodzi, zmienił się co najmniej jeden punkt.
 
 ```sowa
 checksum(screen_after(["Escape", "i"], data, own)) == 587642558

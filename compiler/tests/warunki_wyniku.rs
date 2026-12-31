@@ -39,7 +39,7 @@ const MAIN: &str = "fn main(terminal: Terminal)\n";
 fn one(name: &str, sig: &str, spec: &str, body: &str) -> PathBuf {
     let src = format!("{}\n{}\n{}", MAIN, sig, spec);
     let code = format!("{}  terminal.write(\"\")\n\n{}\n{}", MAIN, sig, body);
-    files(&format!("warunki-{}", name), &[("sowa.toml", TOML), ("src/main.sowa", &src), ("impl/main.sw", &code)])
+    files(&format!("warunki-{}", name), &[("sowa.toml", TOML), ("src/main.sowa", &src), ("impl/main.impl.sowa", &code)])
 }
 
 // Test, który liczy się bez końca, kończy się z danymi przypadku. Trzy projekty naraz, bo każdy czeka na limit czasu.
@@ -77,8 +77,8 @@ fn warunek_wyniku_wykrywa_mutanty() {
                 warunki wyniku: 1 (po 10 przypadków), bloki sowa w docs/: 0
 mutacje wykryte przez testy: 2 z 4
   przeżyły, bo żaden test ich nie wykrywa:
-    impl/main.sw:5  rebate: 100 → 101
-    impl/main.sw:5  rebate: / → *
+    impl/main.impl.sowa:5  rebate: 100 → 101
+    impl/main.impl.sowa:5  rebate: / → *
 ";
     assert_eq!((out.code, out.text().as_str()), (Some(0), want), "{}", out.stderr);
     std::fs::remove_dir_all(dir).unwrap();

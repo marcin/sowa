@@ -21,7 +21,7 @@ fn main(terminal: Terminal)
 W `impl/` jest kod, który pisze agent i którego człowiek nie musi czytać:
 
 ```
-// impl/main.sw
+// impl/main.impl.sowa
 fn greet(name: String) -> String
   return "Witaj, " + name + "!"
 
@@ -57,7 +57,7 @@ fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
 ```
 
 ```
-// impl/offer.sw – to pisze agent
+// impl/offer.impl.sowa – to pisze agent
 fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
   return price - price * pct / 100
 
@@ -101,7 +101,7 @@ Człowiek zatwierdza raz. Potem agent może jeszcze poprawiać `impl/`, ale każ
 W `src/` zostają 1–3 przykłady, które tłumaczą funkcję. Reszta testów leży w `tests/`, razem z testami całego programu:
 
 ```
-// tests/main.sowa
+// tests/main.test.sowa
 test Program pyta o imię i wita
   r = run_main(input: "Marta\n")
   r.output == "Jak się nazywasz? Witaj, Marta!\n"
@@ -247,7 +247,7 @@ fn main(web: Server)
 ```
 
 ```
-// strona/impl/main.sw
+// strona/impl/main.impl.sowa
 fn main(web: Server)
   web.serve(req => NotFound(body: "Nie ma strony " + req.path))
 ```

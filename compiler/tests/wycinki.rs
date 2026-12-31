@@ -8,7 +8,7 @@ const MAIN: &str = "fn main(terminal: Terminal)\n";
 
 // Każdy program na wszystkich drogach: ten sam kod wyjścia i to samo wyjście, a przy błędzie ta sama treść.
 fn all(name: &str, code: &str, want: (i32, &str, &str)) {
-    let dir = files(name, &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.sw", code)]);
+    let dir = files(name, &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.impl.sowa", code)]);
     let check = |what: &str, o: Out| {
         assert_eq!((o.code, o.text().as_str()), (Some(want.0), want.1), "{name}, {what}: {}", o.stderr);
         assert!(o.stderr.contains(want.2), "{name}, {what}: {}", o.stderr);

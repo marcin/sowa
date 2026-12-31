@@ -127,7 +127,7 @@ NotADate\n\
 fn literal_bierze_typ_z_miejsca() {
     let main = "fn main(terminal: Terminal)\n";
     let toml = "[project]\nname = \"kwoty\"\n";
-    let dir = files("kwoty", &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.sw", PROGRAM), ("docs/README.md", "# K\n")]);
+    let dir = files("kwoty", &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.impl.sowa", PROGRAM), ("docs/README.md", "# K\n")]);
     let fast = sowa(&dir, &["run"], b"");
     assert_eq!(fast.code, Some(0), "{}", fast.stderr);
     assert_eq!(fast.text(), OUT);
@@ -141,7 +141,7 @@ fn literal_kwoty_ma_mutanta() {
     let spec = "fn fee(price: Money) -> Money\n  example fee(1) == 6\n\nfn main(terminal: Terminal)\n";
     let body = "fn fee(price: Money) -> Money\n  if price > 100\n    return 0\n  return price + 5\n\nfn main(terminal: Terminal)\n  terminal.write(\"\")\n";
     let toml = "[project]\nname = \"mutanty\"\n";
-    let dir = files("mutanty", &[("sowa.toml", toml), ("src/a.sowa", spec), ("impl/a.sw", body), ("docs/README.md", "# M\n")]);
+    let dir = files("mutanty", &[("sowa.toml", toml), ("src/a.sowa", spec), ("impl/a.impl.sowa", body), ("docs/README.md", "# M\n")]);
     let out = sowa(&dir, &["test", "--mutate"], b"").text();
     // 5 → 6 i + → - wykrywa przykład, a granicy 100 i kwoty 0 nie sprawdza nic.
     assert!(out.contains("fee: 100 → 101") && out.contains("fee: 0 → 1") && !out.contains("fee: 5 → 6"), "{}", out);

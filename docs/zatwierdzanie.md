@@ -42,7 +42,7 @@ błąd: specyfikacja zmieniła się po zatwierdzeniu (zatwierdzone na 3f2a91c)
 Tak samo działa test z `tests/`, którego po zatwierdzeniu brakuje albo który ma inne kroki:
 
 ```
-        tests/main.sowa: usunięty albo zmieniony example total([]) == 0
+        tests/main.test.sowa: usunięty albo zmieniony example total([]) == 0
 ```
 
 `tests/` nie musi mieć właściciela w CODEOWNERS. Gdy ma, zgody wymaga także każdy nowy test.
@@ -95,7 +95,7 @@ Adres serwera i katalog ustala `sowa.toml`, więc kod nie połączy się z innym
 ```
 Użycie zasobów (sieć, pliki, baza, poczta): 1 zmiana
 
-  nowe       send_to_ksef  impl/ksef.sw:23  (ksef: https://ksef.example/api)
+  nowe       send_to_ksef  impl/ksef.impl.sowa:23  (ksef: https://ksef.example/api)
         ksef.post("/kopia", to_json(invoice))
 ```
 
@@ -103,7 +103,7 @@ Użycie to wywołanie metody (`ksef.post(…)`) i przekazanie zasobu innej funkc
 
 ```
       wywołania te same, ale zmienił się kod, od którego mogą zależeć ich dane:
-        send_to_ksef  impl/ksef.sw:20, przez: to_ksef
+        send_to_ksef  impl/ksef.impl.sowa:20, przez: to_ksef
 ```
 
 To pełna lista z kodu, a nie próba na losowych danych, i niczego się w niej nie skraca do „i 5 innych”. Raport nie ocenia, czy użycie jest dobre. Zegara, losowości, terminala i okna nie obejmuje.
@@ -116,7 +116,7 @@ Kodu z `impl/` człowiek nie czyta, a w `src/` widać tylko sygnatury i kilka pr
 Wyniki: 3 funkcje dają inny wynik dla tych samych danych
 
   totals  inny wynik dla 6 z 1000 danych
-      zmieniony kod: line_vat impl/invoice.sw:16, totals impl/invoice.sw:7
+      zmieniony kod: line_vat impl/invoice.impl.sowa:16, totals impl/invoice.impl.sowa:7
       line = Line(name: "Usługa", quantity: 1, unit_net: 33.33, vat: Vat23)
       line2 = Line(name: "Usługa", quantity: 1, unit_net: 33.33, vat: Vat23)
       totals([line, line2]).gross
@@ -152,7 +152,7 @@ $ sowa ask
 
    Przy takich danych:
      vat_percent(Vat5)
-   wynik to 5. Żaden test tego nie sprawdza: po zmianie 5 → 6 w impl/types.sw:5
+   wynik to 5. Żaden test tego nie sprawdza: po zmianie 5 → 6 w impl/types.impl.sowa:5
    wynik to 6, a testy dalej przechodzą.
    Czy obecny wynik jest dobry?
 
@@ -180,10 +180,10 @@ Większości `impl/` człowiek nie czyta. Zatwierdza więc serwer w `sowa.toml` 
 ksef = { type = "Http", url = "https://ksef.example/api", only = ["ksef"] }
 ```
 
-Metodę zasobu `ksef` wolno teraz wywołać tylko w `src/ksef.sowa` i `impl/ksef.sw`. Gdy agent dopisze w `impl/orders.sw` funkcję `audit`, która woła `ksef.post("/copy", body)`, program się nie skompiluje:
+Metodę zasobu `ksef` wolno teraz wywołać tylko w `src/ksef.sowa` i `impl/ksef.impl.sowa`. Gdy agent dopisze w `impl/orders.impl.sowa` funkcję `audit`, która woła `ksef.post("/copy", body)`, program się nie skompiluje:
 
 ```
-błąd: impl/orders.sw:6: ksef.post: zasobu ksef można używać tylko w ksef (only w sowa.toml), a to moduł orders; wywołaj funkcję stamtąd i przekaż jej ksef
+błąd: impl/orders.impl.sowa:6: ksef.post: zasobu ksef można używać tylko w ksef (only w sowa.toml), a to moduł orders; wywołaj funkcję stamtąd i przekaż jej ksef
 ```
 
 Agent ma dwie drogi. Może użyć funkcji z `ksef`, czyli z pliku, który człowiek obserwuje, albo poprosić o zmianę listy. Listę zmienia człowiek, a `sowa review` pokazuje to na górze:
@@ -196,7 +196,7 @@ Jak z tego korzystać:
 
 1. **Zbierz używanie ważnego zasobu w jednym małym module**, np. `ksef`. Reszta programu woła jego funkcje i tylko przekazuje im zasób.
 2. **Wpisz ten moduł w `only`.** Zacznij od zasobów, przez które dane wychodzą na zewnątrz albo giną: `Http`, `Mailer`, `Db`, `Files`.
-3. **Dopisz `impl/ksef.sw` do CODEOWNERS**, jeśli chcesz zatwierdzać każdą zmianę w tym pliku. Samo `only` tego nie wymaga.
+3. **Dopisz `impl/ksef.impl.sowa` do CODEOWNERS**, jeśli chcesz zatwierdzać każdą zmianę w tym pliku. Samo `only` tego nie wymaga.
 
 `only` nie sprawdza, co dozwolony moduł wysyła. Zmniejsza tylko liczbę plików, które trzeba pod tym kątem przeczytać. Inny moduł nadal może przekazać złe dane funkcji z `ksef`, dlatego jej parametry powinny mieć dokładne typy, np. `Invoice` zamiast `String`.
 

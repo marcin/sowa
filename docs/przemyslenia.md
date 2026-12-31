@@ -148,19 +148,22 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 
   Plik w `impl/` powtarza linię `fn`. To dublowanie, ale bez niego plik z ciałami nie dałby się czytać bez otwierania `src/` obok. Kompilator sprawdza, czy obie linie są identyczne.
 
-  Pliki w `src/` i `impl/` mają te same nazwy, więc przy wspólnym rozszerzeniu w zakładkach edytora i w wynikach wyszukiwania nie widać, który jest który. Specyfikacja, czyli to, co czyta człowiek, zostaje przy pełnej nazwie `.sowa`, a kod dostaje krótszą:
+  Pliki w `src/` i `impl/` mają te same nazwy, więc przy wspólnym rozszerzeniu w zakładkach edytora i w wynikach wyszukiwania nie widać, który jest który. Specyfikacja, czyli to, co czyta człowiek, ma najkrótszą nazwę, `.sowa`, a kod dłuższą:
 
   | Rozszerzenie kodu | Ocena |
   |---|---|
   | `.s` | asembler dla edytorów, GitHuba, `gcc` i `make` |
   | `.swa` | Vim nazywa tak pliki wymiany, a częsty wpis `*.sw?` w `.gitignore` pominąłby kod bez ostrzeżenia |
-  | **`.sw`** | **wybrane**: krótkie i od razu inne niż `.sowa`; używa go też język Sway, więc `.gitattributes` mówi GitHubowi, jak kolorować |
+  | **`.impl.sowa`** | **wybrane**: samo mówi, że to Sowa i że to kod z `impl/`; edytor i GitHub znają wtedy jedno rozszerzenie, `.sowa`. Nazwa powtarza katalog (`impl/main.impl.sowa`), ale w zakładce edytora katalogu nie widać |
+  | `.sw` | używane do 2026-12-31: krótkie, ale trzeba wiedzieć, co znaczy, a GitHub bierze je za język Sway |
   | `.sow`, `.sowb` | różnią się od `.sowa` jedną literą |
   | `.si` | w `.mli`, `.fsi` i `.pyi` `i` oznacza interfejs, czyli odwrotnie |
   | `.sb` | trzeba wiedzieć, że `b` to „body” |
   | `.impl` | samo się tłumaczy, ale nie jest krótsze i nie mówi, że to Sowa |
 
-  Testy w `tests/` zostają przy `.sowa`: chroni je zatwierdzenie, tak jak specyfikację.
+  Testy w `tests/` mają `.test.sowa`. Wcześniej miały samo `.sowa`, więc `src/main.sowa` i `tests/main.sowa` wyglądały w edytorze tak samo. Znaczenie takiej nazwy jest znane z `.test.ts`.
+
+  Plik ze złym rozszerzeniem to błąd z podaną nową nazwą, bo pominięty bez ostrzeżenia test wyglądałby jak test, który przechodzi. `sowa review` czyta też commity ze starymi nazwami i nie pokazuje samej zmiany nazwy.
 
   Uprawnienia do sieci mają zasób (`Mailer` do jednego serwera, `Http` do jednego adresu), bo w nieczytanym kodzie samo „sieć” znaczy „dowolny adres”.
 - **Ścieżka w `Http` nie zmienia serwera.** Runtime sklejał `url` ze ścieżką. Gdy `url` kończył się na nazwie serwera, `api.get("@inny.pl/x")` wysyłało zapytanie na `inny.pl`, razem z tokenem z `token_env`. Tak samo działały `.inny.pl/x` (dłuższa nazwa) i `:8443/x` (inny port). Reguła w [zalozenia.md](zalozenia.md#zasoby-resources-w-sowatoml).
@@ -654,7 +657,7 @@ Każdy z tych przypadków jest teraz w stałym zestawie twierdzeń, a dwa ostatn
 
 ## Aplikacja webowa
 
-Próba: czy w Sowie da się napisać prostą aplikację webową. Szkic leży w przykładzie [invoices](../examples/invoices/): `src/web.sowa`, `impl/web.sw` i `main` z `web: Server`. Aplikacja ma formularz nowej faktury, stronę faktury i przycisk wysyłki e-mailem. Druga, pełniejsza próba to [fakturownia_web](../examples/fakturownia_web/): wystawienie, zapis w bazie i wysyłka do ksef.pl, napisane tak, jakby pisał je agent, z [wynikiem `sowa review`](../examples/fakturownia_web/PR.md) dla człowieka.
+Próba: czy w Sowie da się napisać prostą aplikację webową. Szkic leży w przykładzie [invoices](../examples/invoices/): `src/web.sowa`, `impl/web.impl.sowa` i `main` z `web: Server`. Aplikacja ma formularz nowej faktury, stronę faktury i przycisk wysyłki e-mailem. Druga, pełniejsza próba to [fakturownia_web](../examples/fakturownia_web/): wystawienie, zapis w bazie i wysyłka do ksef.pl, napisane tak, jakby pisał je agent, z [wynikiem `sowa review`](../examples/fakturownia_web/PR.md) dla człowieka.
 
 Wniosek: da się, a uprawnienia pasują do weba lepiej niż do reszty przykładu. Brakuje jednak kilku konstrukcji, bez których aplikacji nie da się napisać, i części biblioteki standardowej.
 
@@ -856,7 +859,7 @@ Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie:
 - **Własna funkcja `run_main` w programie:** zasłaniałaby wbudowaną, więc kod z `impl/` mógłby podmienić wynik testów. To błąd kompilacji.
 - **`test` w `src/`:** scenariusz opisuje kilka funkcji naraz, więc specyfikacja znowu by puchła. To, co człowiek ma przeczytać, może stać w bloku `sowa` w `.md`, obok opisu.
 
-Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenariusze.sowa](../examples/invoices/tests/scenariusze.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
+Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenariusze.test.sowa](../examples/invoices/tests/scenariusze.test.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
 
 ## Opis błędu w `sowa run` (2026-12-30)
 

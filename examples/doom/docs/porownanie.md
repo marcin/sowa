@@ -15,7 +15,7 @@ Kamera przechodzi stałą trasę po mapie E1M1 z Freedoom: 1458 klatek po 320×1
 
 W Bloodzie powstał do tego mały program [dane/pomiar.blood](../dane/pomiar.blood), który woła `render_frame_full` z `blooddoom`. Z tej funkcji usunięto jeden wiersz, rysowanie paska stanu, bo Sowa rysuje własny pasek poza pomiarem.
 
-**Obraz jest identyczny.** Suma kolorów każdej z 1458 klatek jest w obu programach taka sama. Co setną sumę z Blooda sprawdza test w [tests/main.sowa](../tests/main.sowa).
+**Obraz jest identyczny.** Suma kolorów każdej z 1458 klatek jest w obu programach taka sama. Co setną sumę z Blooda sprawdza test w [tests/main.test.sowa](../tests/main.test.sowa).
 
 ## Szybkość programu
 

@@ -6,10 +6,10 @@ Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następneg
 
 Przykład pokazuje:
 
-- uprawnienie `Window`: obraz to zwykła lista kolorów, a klawisze to teksty ([impl/main.sw](impl/main.sw), cała pętla gry ma 8 wierszy),
+- uprawnienie `Window`: obraz to zwykła lista kolorów, a klawisze to teksty ([impl/main.impl.sowa](impl/main.impl.sowa), cała pętla gry ma 8 wierszy),
 - grę jako czystą funkcję `step`: stan, klawisze i wylosowany klocek na wejściu, nowy stan na wyjściu. Dzięki temu całą grę sprawdzają zwykłe przykłady, bez okna ([src/game.sowa](src/game.sowa)),
-- rysowanie przez `replace_at`: obraz ma 60 tys. punktów i powstaje od nowa w każdej klatce ([impl/picture.sw](impl/picture.sw)),
-- litery zapisane w kodzie jako rysunki z kropek ([impl/font.sw](impl/font.sw)),
+- rysowanie przez `replace_at`: obraz ma 60 tys. punktów i powstaje od nowa w każdej klatce ([impl/picture.impl.sowa](impl/picture.impl.sowa)),
+- litery zapisane w kodzie jako rysunki z kropek ([impl/font.impl.sowa](impl/font.impl.sowa)),
 - zasady gry w dokumencie, którego przykłady są testami ([docs/zasady.md](docs/zasady.md)).
 
 ## Uruchomienie

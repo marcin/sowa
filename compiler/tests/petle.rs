@@ -37,7 +37,7 @@ fn same(dir: &Path) -> String {
 
 fn one(name: &str, code: &str) -> String {
     let toml = format!("[project]\nname = \"{name}\"\n");
-    let dir = files(name, &[("sowa.toml", &toml), ("src/main.sowa", "fn main(terminal: Terminal)\n"), ("impl/main.sw", code)]);
+    let dir = files(name, &[("sowa.toml", &toml), ("src/main.sowa", "fn main(terminal: Terminal)\n"), ("impl/main.impl.sowa", code)]);
     same(&dir)
 }
 
@@ -155,7 +155,7 @@ fn main(terminal: Terminal, files: Files)
 #[test]
 fn duzy_plik_na_granicach_kawalkow() {
     let toml = "[project]\nname = \"petle_plik\"\n\n[resources]\nfiles = { type = \"Files\", dir = \".\" }\n";
-    let dir = files("petle_plik", &[("sowa.toml", toml), ("src/main.sowa", "fn main(terminal: Terminal, files: Files)\n"), ("impl/main.sw", READING)]);
+    let dir = files("petle_plik", &[("sowa.toml", toml), ("src/main.sowa", "fn main(terminal: Terminal, files: Files)\n"), ("impl/main.impl.sowa", READING)]);
     let file = dir.join("dane.txt");
     std::fs::write(&file, "x").unwrap();
     let b = sowa(&dir, &["build"], b"");

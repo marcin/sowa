@@ -56,7 +56,7 @@ fn argumenty_pliki_wbudowane_zegar_i_losowanie() {
             ),
             ("src/main.sowa", "fn main(terminal: Terminal, clock: Clock, random: Random, texts: Files)\n"),
             (
-                "impl/main.sw",
+                "impl/main.impl.sowa",
                 r#"fn main(terminal: Terminal, clock: Clock, random: Random, texts: Files)
   for a in terminal.args()
     terminal.write("[" + a + "]\n")
@@ -123,7 +123,7 @@ fn saved(result: FileSaved | FileError) -> String
         &[
             ("sowa.toml", "[project]\nname = \"okno\"\n\n[resources]\nown = { type = \"Files\", dir = \"dane\" }\n"),
             ("src/main.sowa", main),
-            ("impl/main.sw", &code),
+            ("impl/main.impl.sowa", &code),
         ],
     );
     let o = build_wasm(&dir);
@@ -175,7 +175,7 @@ fn zasob_ktorego_nie_ma_w_wasm() {
                  programs = { type = \"ExecutableFiles\", dir = \"dane\" }\n",
             ),
             ("src/main.sowa", "fn main(terminal: Terminal, db: Db, programs: ExecutableFiles)\n"),
-            ("impl/main.sw", "fn main(terminal: Terminal, db: Db, programs: ExecutableFiles)\n  terminal.write(\"x\")\n"),
+            ("impl/main.impl.sowa", "fn main(terminal: Terminal, db: Db, programs: ExecutableFiles)\n  terminal.write(\"x\")\n"),
         ],
     );
     let o = build_wasm(&dir);
@@ -240,7 +240,7 @@ fn numer_elementu_wiekszy_niz_adres() {
             "fn main(terminal: Terminal)\n  far = 4294967296\n  words = [\"a\", \"b\"]\n  var xs = [1, 2, 3]\n  var b = bytes(xs)\n  var sum = 0\n  var i = 0\n  \
              while i < 2\n    {step}\n    i = i + 1\n  terminal.write(to_string(sum + len(xs) + len(b) + len(words)) + \"\\n\")\n"
         );
-        let dir = files(&format!("wasm-numer-{n}"), &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.sw", &code)]);
+        let dir = files(&format!("wasm-numer-{n}"), &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.impl.sowa", &code)]);
         let o = same(&dir, &[], b"");
         assert!(o.code == Some(1) && o.stderr.contains("poza"), "{step}: {:?} {}", o.code, o.stderr);
         std::fs::remove_dir_all(dir).unwrap();

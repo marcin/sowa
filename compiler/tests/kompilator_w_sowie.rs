@@ -128,17 +128,40 @@ mod bootstrap {
             &[
                 ("sowa.toml", ONLY_TOML),
                 ("src/main.sowa", ONLY_SPEC),
-                ("impl/main.sw", "fn main(terminal: Terminal, ksef: Http, gus: Http, db: Db, rnd: Random)\n  terminal.write(\"\")\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal, ksef: Http, gus: Http, db: Db, rnd: Random)\n  terminal.write(\"\")\n"),
             ],
         ),
         ("sowa-w-impl", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.sowa", CODE)]),
-        ("sw-w-src-i-tests", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("src/a/b.sw", ""), ("tests/c.sw", ""), ("impl/main.sw", CODE)]),
+        (
+            "zle-rozszerzenia",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                ("src/a/b.impl.sowa", ""),
+                ("src/a.test.sowa", ""),
+                ("tests/c.impl.sowa", ""),
+                ("tests/a/d.sowa", ""),
+                ("impl/e.test.sowa", ""),
+                ("impl/main.impl.sowa", CODE),
+            ],
+        ),
+        (
+            "test-w-zlym-pliku",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                ("src/a.sowa", "fn one() -> Int\n"),
+                ("impl/main.impl.sowa", CODE),
+                ("impl/a.impl.sowa", "fn one() -> Int\n  return 1\n"),
+                ("tests/b.test.sowa", "fn one() -> Int\n  example one() == 1\n"),
+            ],
+        ),
         (
             "sowa-w-bibliotece",
             &[
                 ("sowa.toml", LIBRARY),
                 ("src/main.sowa", SPEC),
-                ("impl/main.sw", CODE),
+                ("impl/main.impl.sowa", CODE),
                 ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
                 ("lib/src/lib.sowa", "fn one() -> Int\n"),
                 ("lib/impl/lib.sowa", "fn one() -> Int\n  return 1\n"),
@@ -149,7 +172,7 @@ mod bootstrap {
             &[
                 ("sowa.toml", TOML),
                 ("src/main.sowa", SPEC),
-                ("impl/main.sw", "fn main(terminal: Terminal)\n  m = \"{}\" as Map<Int, String> or return\n  terminal.write(to_string(len(m)))\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  m = \"{}\" as Map<Int, String> or return\n  terminal.write(to_string(len(m)))\n"),
             ],
         ),
         (
@@ -158,7 +181,7 @@ mod bootstrap {
                 ("sowa.toml", TOML),
                 ("src/main.sowa", SPEC),
                 (
-                    "impl/main.sw",
+                    "impl/main.impl.sowa",
                     "fn main(terminal: Terminal)\n  a = terminal\n  a.write(\"\")\n  for b in [terminal]\n    b.write(\"\")\n  match terminal\n    c => c.write(\"\")\n  put(t: terminal)\n  _ = terminal\n  any(terminal)\n\nfn put(t: Terminal)\n  t.write(\"\")\n\nfn any(x: Terminal | String)\n  _ = x\n",
                 ),
             ],

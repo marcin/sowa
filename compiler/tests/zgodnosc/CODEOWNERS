@@ -1,2 +1,2 @@
 # Dane testu, nie prawdziwy właściciel: sowa check wymaga wpisu dla atrap.
-impl/fake_api.sw @sowa-test
+impl/fake_api.impl.sowa @sowa-test

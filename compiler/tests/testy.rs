@@ -64,7 +64,7 @@ test Bez argumentów wypisuje, jak go użyć
 "#;
 
 fn repo(name: &str, changed: &[(&str, &str)]) -> PathBuf {
-    let mut all = vec![("sowa.toml", TOML), ("src/main.sowa", MAIN_SRC), ("impl/main.sw", MAIN_IMPL), ("tests/main.sowa", TESTS)];
+    let mut all = vec![("sowa.toml", TOML), ("src/main.sowa", MAIN_SRC), ("impl/main.impl.sowa", MAIN_IMPL), ("tests/main.test.sowa", TESTS)];
     all.retain(|(p, _)| !changed.iter().any(|(q, _)| p == q));
     all.extend(changed.iter().filter(|(_, t)| !t.is_empty()));
     files(&format!("testy-{}", name), &all)
@@ -81,7 +81,7 @@ fn whole_program() {
     let dir = repo("caly", &[]);
     let out = sowa(&dir, &["check"], b"");
     assert_eq!((out.code, out.stderr.as_str()), (Some(0), ""), "{}", out.text());
-    assert!(out.text().contains("(2 pliki .sowa, 1 plik .sw, "), "{}", out.text());
+    assert!(out.text().contains("(1 plik .sowa, 1 plik .impl.sowa, 1 plik .test.sowa, "), "{}", out.text());
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
     assert!(fast.text().contains("przykłady: 3, property: 1 (po 100 przypadków), warunki wyniku: 0 (po 10 przypadków), bloki sowa w docs/: 0, testy: 2"), "{}", fast.text());
@@ -92,12 +92,12 @@ fn whole_program() {
 fn failures() {
     let tests = "test Zły wynik\n  r = run_main(args: [\"a\"])\n  r.code == 0\n  r.output == \"x\"\n\ntest Program pada\n  r = run_main(args: [\"a\"], input: \"0\")\n  r.code == 0\n\ntest Po awarii następny test działa\n  run_main().code == 2\n\ntest Błąd po try kończy test\n  n = try parse_int(\"7\")\n  n == 7\n  try parse_int(\"x\")\n";
     let main = MAIN_IMPL.replace("  terminal.write(\"razem", "  if len(all) > 0\n    terminal.write(to_string(1 / total(all)))\n  terminal.write(\"razem");
-    let dir = repo("bledy", &[("tests/main.sowa", tests), ("impl/main.sw", &main)]);
+    let dir = repo("bledy", &[("tests/main.test.sowa", tests), ("impl/main.impl.sowa", &main)]);
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(1), "{}{}", fast.text(), fast.stderr);
     let text = fast.text();
-    assert!(text.contains("BŁĄD tests/main.sowa:1: test Zły wynik\n    r.output == \"x\"\n    lewa strona:  \"plik: brak\\nrazem: 0\\n\""), "{}", text);
-    assert!(text.contains("BŁĄD tests/main.sowa:6: test Program pada\n"), "{}", text);
+    assert!(text.contains("BŁĄD tests/main.test.sowa:1: test Zły wynik\n    r.output == \"x\"\n    lewa strona:  \"plik: brak\\nrazem: 0\\n\""), "{}", text);
+    assert!(text.contains("BŁĄD tests/main.test.sowa:6: test Program pada\n"), "{}", text);
     assert!(text.contains("test Błąd po try kończy test\n    try: wynik to błąd NotANumber"), "{}", text);
     assert!(text.contains("testy: 1"), "{}", text);
     same("błędy", &fast, &sowa(&dir, &["test", "--release"], b""));
@@ -105,25 +105,25 @@ fn failures() {
 
 #[test]
 fn errors() {
-    let t = |s: &'static str| [("tests/main.sowa", s)];
+    let t = |s: &'static str| [("tests/main.test.sowa", s)];
     fails("nieznana", &t("fn totl(items: List<Int>) -> Int\n  example totl([]) == 0\n"), "w src/ nie ma funkcji totl");
-    fails("prywatna", &t("fn zero() -> Int\n  example zero() == 0\n"), "zero jest prywatna w impl/main.sw, więc jej testy należą właśnie tam");
+    fails("prywatna", &t("fn zero() -> Int\n  example zero() == 0\n"), "zero jest prywatna w impl/main.impl.sowa, więc jej testy należą właśnie tam");
     fails("sygnatura", &t("fn total(items: List<Int>) -> Money\n  example total([]) == 0\n"), "sygnatura różni się od specyfikacji (src/main.sowa:1)");
-    fails("cialo", &t("fn total(items: List<Int>) -> Int\n  example total([]) == 0\n  return 0\n"), "ciało total należy do impl/main.sw");
+    fails("cialo", &t("fn total(items: List<Int>) -> Int\n  example total([]) == 0\n  return 0\n"), "ciało total należy do impl/main.impl.sowa");
     fails("opis", &t("fn total(items: List<Int>) -> Int\n  desc Suma.\n  example total([]) == 0\n"), "`desc` należy do src/main.sowa");
     fails("pusta", &t("fn total(items: List<Int>) -> Int\n"), "pod total nie ma żadnego testu");
     fails("typ", &t("type A = Int\n"), "typy stoją w specyfikacji");
     fails("bez-opisu", &t("test\n  1 == 1\n"), "po `test` stoi krótki opis");
     fails("bez-krokow", &t("test Nic\n"), "pod `test` brakuje wciętych kroków");
     fails("powtorka", &t("test A\n  1 == 1\n\ntest A\n  2 == 2\n"), "test o tym opisie stoi już w linii 1");
-    fails("modul", &[("tests/main.sowa", ""), ("tests/inny.sowa", "fn total(items: List<Int>) -> Int\n  example total([]) == 0\n")], "total jest w src/main.sowa, więc jej testy należą do tests/main.sowa");
+    fails("modul", &[("tests/main.test.sowa", ""), ("tests/inny.test.sowa", "fn total(items: List<Int>) -> Int\n  example total([]) == 0\n")], "total jest w src/main.sowa, więc jej testy należą do tests/main.test.sowa");
     fails("argument", &t("test A\n  run_main([\"a\"]).code == 0\n"), "run_main bierze najwyżej args i input, z nazwami");
     fails("typ-argumentu", &t("test A\n  run_main(input: 5).code == 0\n"), "run_main ma parametr input: String, a dostaje Int");
     fails("property", &t("fn total(items: List<Int>) -> Int\n  property run_main().code == total(items)\n"), "run_main uruchamia program tylko w testach");
     let body = MAIN_IMPL.replace("  return 0\n", "  return run_main().code\n");
-    fails("w-kodzie", &[("impl/main.sw", &body)], "run_main uruchamia program tylko w testach");
+    fails("w-kodzie", &[("impl/main.impl.sowa", &body)], "run_main uruchamia program tylko w testach");
     let own = format!("{}\nfn run_main() -> Int\n  return 0\n", MAIN_IMPL);
-    fails("wlasna", &[("impl/main.sw", &own)], "run_main to w testach uruchomienie całego programu");
+    fails("wlasna", &[("impl/main.impl.sowa", &own)], "run_main to w testach uruchomienie całego programu");
     let toml = TOML.replace("db       = { type = \"Db\", url = \"memory\" }\n", "");
     fails("bez-zasobu", &[("sowa.toml", &toml)], "main dostaje db: Db, którego nie ma w [resources.test]");
     fails("w-src", &[("src/main.sowa", &format!("{}\ntest A\n  1 == 1\n", MAIN_SRC))], "test");
@@ -137,8 +137,8 @@ fn server_and_library() {
         &[
             ("sowa.toml", toml),
             ("src/main.sowa", "fn main(server: Server)\n"),
-            ("impl/main.sw", "fn main(server: Server)\n  server.serve(r => Response(status: 200, body: \"ok\"))\n"),
-            ("tests/main.sowa", "test A\n  run_main().code == 0\n"),
+            ("impl/main.impl.sowa", "fn main(server: Server)\n  server.serve(r => Response(status: 200, body: \"ok\"))\n"),
+            ("tests/main.test.sowa", "test A\n  run_main().code == 0\n"),
         ],
     );
     let out = sowa(&dir, &["check"], b"");
@@ -149,8 +149,8 @@ fn server_and_library() {
             &[
                 ("sowa.toml", "[project]\nname = \"lib\"\n"),
                 ("src/lib.sowa", "fn twice(n: Int) -> Int\n  example twice(1) == 2\n"),
-                ("impl/lib.sw", "fn twice(n: Int) -> Int\n  return n * 2\n"),
-                ("tests/lib.sowa", tests),
+                ("impl/lib.impl.sowa", "fn twice(n: Int) -> Int\n  return n * 2\n"),
+                ("tests/lib.test.sowa", tests),
             ],
         )
     };
@@ -165,9 +165,9 @@ fn directories() {
     let base = [
         ("sowa.toml", "[project]\nname = \"app\"\n"),
         ("src/main.sowa", "fn main(terminal: Terminal)\n"),
-        ("impl/main.sw", "fn main(terminal: Terminal)\n  terminal.write(to_string(sales.count(Big)))\n"),
+        ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(sales.count(Big)))\n"),
         ("src/sales/orders.sowa", "type Size = Small | Big\n\nfn count(s: Size) -> Int\n  example count(Small) == 1\n"),
-        ("impl/sales/orders.sw", "fn count(s: Size) -> Int\n  match s\n    Small => return 1\n    Big => return 2\n"),
+        ("impl/sales/orders.impl.sowa", "fn count(s: Size) -> Int\n  match s\n    Small => return 1\n    Big => return 2\n"),
     ];
     let main = base[2].1.replace("Big", "sales.Big");
     let with = |name: &str, tests: &[(&str, &str)]| {
@@ -180,15 +180,15 @@ fn directories() {
     let dir = with(
         "ok",
         &[
-            ("tests/sales/orders.sowa", "fn count(s: Size) -> Int\n  example count(Big) == 2\n\ntest Suma\n  count(Big) + count(Small) == 3\n"),
-            ("tests/ogolne/program.sowa", "test Wypisuje dwa\n  run_main().output == \"2\"\n  sales.count(sales.Small) == 1\n"),
+            ("tests/sales/orders.test.sowa", "fn count(s: Size) -> Int\n  example count(Big) == 2\n\ntest Suma\n  count(Big) + count(Small) == 3\n"),
+            ("tests/ogolne/program.test.sowa", "test Wypisuje dwa\n  run_main().output == \"2\"\n  sales.count(sales.Small) == 1\n"),
         ],
     );
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
     assert!(fast.text().contains("przykłady: 2") && fast.text().contains("testy: 2"), "{}", fast.text());
     same("katalogi", &fast, &sowa(&dir, &["test", "--release"], b""));
-    let out = sowa(&with("glebiej", &[("tests/a/b/c.sowa", "test A\n  1 == 1\n")]), &["check"], b"");
+    let out = sowa(&with("glebiej", &[("tests/a/b/c.test.sowa", "test A\n  1 == 1\n")]), &["check"], b"");
     assert!(out.stderr.contains("w tests/ jest tylko jeden poziom katalogów"), "{}", out.stderr);
 }
 
@@ -222,20 +222,20 @@ fn review() {
         assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
         out.text()
     };
-    write(&dir, "tests/main.sowa", &format!("{}\nfn total(items: List<Int>) -> Int\n  example total([7]) == 7\n  example total([8]) == 8\n\ntest Nowy\n  1 == 1\n", TESTS));
+    write(&dir, "tests/main.test.sowa", &format!("{}\nfn total(items: List<Int>) -> Int\n  example total([7]) == 7\n  example total([8]) == 8\n\ntest Nowy\n  1 == 1\n", TESTS));
     let text = shown();
     assert!(text.contains("(src/, docs/, tests/, sowa.toml): 2 zmiany"), "{}", text);
     assert!(text.contains("2 nowe testy") && text.contains("1 nowy test") && !text.contains("usunięty test"), "{}", text);
     // Zmieniony wynik, zmieniony krok i usunięty test.
     let less = TESTS.replace("total([]) == 0", "total([]) == 1").replace("a.code == 0", "a.code == 1");
-    write(&dir, "tests/main.sowa", less.split("\ntest Bez").next().unwrap());
+    write(&dir, "tests/main.test.sowa", less.split("\ntest Bez").next().unwrap());
     let text = shown();
     let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("brakuje „{}” w:\n{}", s, text));
     assert!(at("example total([]) == 0") < at("1 nowy test"), "{}", text);
     at("Drugie uruchomienie widzi dane z pierwszego: zmienione kroki");
     at("Bez argumentów wypisuje, jak go użyć");
     // Przykład przeniesiony z src/ do tests/ nie ginie.
-    write(&dir, "tests/main.sowa", &TESTS.replace("  example total([]) == 0\n", "  example total([]) == 0\n  example total([1, 2]) == 3\n"));
+    write(&dir, "tests/main.test.sowa", &TESTS.replace("  example total([]) == 0\n", "  example total([]) == 0\n  example total([1, 2]) == 3\n"));
     write(&dir, "src/main.sowa", &MAIN_SRC.replace("  example total([1, 2]) == 3\n", ""));
     let text = shown();
     assert!(text.contains("example przeniesiony do tests/") && !text.contains("usunięty test") && text.contains(": 1 zmiana\n"), "{}", text);
@@ -251,19 +251,19 @@ fn after_approval() {
     };
     // Dodawać wolno: w starym pliku i w nowym. Test można też przenieść i zmienić komentarze.
     let (first, second) = TESTS.split_once("\ntest Bez").unwrap();
-    write(&dir, "tests/main.sowa", &first.replace("// Zasoby są wspólne", "// Zasoby są jedne"));
-    write(&dir, "tests/inne.sowa", &format!("test Bez{}\ntest Nowy\n  1 == 1\n", second));
+    write(&dir, "tests/main.test.sowa", &first.replace("// Zasoby są wspólne", "// Zasoby są jedne"));
+    write(&dir, "tests/inne.test.sowa", &format!("test Bez{}\ntest Nowy\n  1 == 1\n", second));
     ci(0);
-    write(&dir, "tests/inne.sowa", "test Nowy\n  1 == 1\n");
-    assert!(ci(1).contains("tests/main.sowa: usunięty albo zmieniony test Bez argumentów wypisuje, jak go użyć"));
-    write(&dir, "tests/inne.sowa", &format!("test Bez{}", second.replace("r.code == 2", "r.code == 2 || true")));
+    write(&dir, "tests/inne.test.sowa", "test Nowy\n  1 == 1\n");
+    assert!(ci(1).contains("tests/main.test.sowa: usunięty albo zmieniony test Bez argumentów wypisuje, jak go użyć"));
+    write(&dir, "tests/inne.test.sowa", &format!("test Bez{}", second.replace("r.code == 2", "r.code == 2 || true")));
     ci(1);
-    write(&dir, "tests/main.sowa", &TESTS.replace("total([]) == 0", "total([]) == 1 - 1"));
-    std::fs::remove_file(dir.join("tests/inne.sowa")).unwrap();
+    write(&dir, "tests/main.test.sowa", &TESTS.replace("total([]) == 0", "total([]) == 1 - 1"));
+    std::fs::remove_file(dir.join("tests/inne.test.sowa")).unwrap();
     let text = ci(1);
     assert!(text.contains("usunięty albo zmieniony example total([]) == 0"), "{}", text);
-    std::fs::remove_file(dir.join("tests/main.sowa")).unwrap();
+    std::fs::remove_file(dir.join("tests/main.test.sowa")).unwrap();
     ci(1);
-    write(&dir, "tests/main.sowa", TESTS);
+    write(&dir, "tests/main.test.sowa", TESTS);
     ci(0);
 }

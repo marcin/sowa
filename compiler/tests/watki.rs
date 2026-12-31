@@ -38,7 +38,7 @@ fn program(name: &str, body: &str) -> std::path::PathBuf {
     const MAIN: &str = "fn main(terminal: Terminal, threads: Threads)\n";
     const POINT: &str = "type Point\n  name: String\n  size: Int\n\n";
     let toml = format!("[project]\nname = \"{name}\"\n");
-    files(name, &[("sowa.toml", &toml), ("src/main.sowa", &format!("{POINT}{MAIN}")), ("impl/main.sw", &format!("{MAIN}{body}"))])
+    files(name, &[("sowa.toml", &toml), ("src/main.sowa", &format!("{POINT}{MAIN}")), ("impl/main.impl.sowa", &format!("{MAIN}{body}"))])
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn count(n: Int) -> Int
     assert_eq!(out.code, Some(0), "{}", out.stderr);
     let want = [(3, "sort_by (w funkcji rank)"), (4, "Bytes, to_hex"), (5, "Map (w funkcji count)")];
     let want: Vec<String> =
-        want.iter().map(|(l, w)| format!("uwaga: impl/main.sw:{l}: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: {w}")).collect();
+        want.iter().map(|(l, w)| format!("uwaga: impl/main.impl.sowa:{l}: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: {w}")).collect();
     assert_eq!(out.stderr.lines().collect::<Vec<_>>(), want);
     // `sowa run` zawsze liczy po kolei, więc nie ma o czym ostrzegać.
     assert_eq!(sowa(&dir, &["run"], b"").stderr, "");
@@ -297,7 +297,7 @@ fn upto(n: Int) -> List<Int>
 
 fn http(name: &str, port: u16) -> std::path::PathBuf {
     let toml = format!("[project]\nname = \"{name}\"\n\n[resources]\napi = {{ type = \"Http\", url = \"http://127.0.0.1:{port}\" }}\n");
-    files(name, &[("sowa.toml", &toml), ("src/main.sowa", HTTP.lines().next().unwrap()), ("impl/main.sw", HTTP)])
+    files(name, &[("sowa.toml", &toml), ("src/main.sowa", HTTP.lines().next().unwrap()), ("impl/main.impl.sowa", HTTP)])
 }
 
 #[test]
@@ -356,7 +356,7 @@ fn down(n: Int) -> Int
 "#;
     let (port, _) = server(3);
     let dir = http("watki-http-gleboko", port);
-    fs::write(dir.join("impl/main.sw"), code).unwrap();
+    fs::write(dir.join("impl/main.impl.sowa"), code).unwrap();
     build(&dir);
     let out = run(Command::new(dir.join(".sowa/app_rs")), b"");
     assert_eq!((out.code == Some(0), out.text()), (false, String::new()), "{}", out.stderr);
@@ -393,7 +393,7 @@ fn check(path: String, c: String, n: Int) -> Int
     let toml = format!(
         "[project]\nname = \"s\"\n\n[resources]\nweb = {{ type = \"Server\", listen = \"127.0.0.1:0\" }}\napi = {{ type = \"Http\", url = \"http://127.0.0.1:{port}\" }}\n"
     );
-    let dir = files("watki-serwer", &[("sowa.toml", &toml), ("src/main.sowa", src), ("impl/main.sw", code)]);
+    let dir = files("watki-serwer", &[("sowa.toml", &toml), ("src/main.sowa", src), ("impl/main.impl.sowa", code)]);
     build(&dir);
     let server = serwer::Server::start(Command::new(dir.join(".sowa/app_rs")));
     for (path, status, body) in [("/", 200, "320000000"), ("/zle", 500, ""), ("/", 200, "320000000")] {
@@ -415,7 +415,7 @@ fn zle_uzycia() {
     let want: Vec<(usize, &str)> = code.lines().enumerate().filter_map(|(i, l)| Some((i + 1, l.split_once("// błąd: ")?.1))).collect();
     assert_eq!(got.len(), want.len(), "{got:#?}");
     for ((line, m), e) in want.iter().zip(&got) {
-        assert!(e.starts_with(&format!("impl/main.sw:{line}: ")) && e.contains(m), "ma być {line}: {m}, a jest {e}");
+        assert!(e.starts_with(&format!("impl/main.impl.sowa:{line}: ")) && e.contains(m), "ma być {line}: {m}, a jest {e}");
     }
     fs::remove_dir_all(dir).unwrap();
 }

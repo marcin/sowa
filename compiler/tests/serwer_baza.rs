@@ -150,7 +150,7 @@ const TRIGGER: &str = "CREATE TRIGGER t BEFORE INSERT ON sowa_kv BEGIN
 
 // Zbudowany projekt i pusta baza z wyzwalaczem.
 fn built(name: &str) -> PathBuf {
-    let dir = files(name, &[("sowa.toml", TOML), ("src/web.sowa", SRC), ("impl/web.sw", IMPL)]);
+    let dir = files(name, &[("sowa.toml", TOML), ("src/web.sowa", SRC), ("impl/web.impl.sowa", IMPL)]);
     build(&dir);
     sql(&dir.join("dane.db"), &format!("PRAGMA journal_mode = WAL; {} {}", KV, TRIGGER));
     dir
@@ -158,7 +158,7 @@ fn built(name: &str) -> PathBuf {
 
 // Katalog na jedną próbę: projekt dla `sowa run`, pusta baza z wyzwalaczem z `dir` i wejście programu.
 fn work(dir: &Path, name: &str) -> PathBuf {
-    let at = files(name, &[("sowa.toml", TOML), ("src/web.sowa", SRC), ("impl/web.sw", IMPL), (INPUT, "pierwszy\ndrugi\n")]);
+    let at = files(name, &[("sowa.toml", TOML), ("src/web.sowa", SRC), ("impl/web.impl.sowa", IMPL), (INPUT, "pierwszy\ndrugi\n")]);
     std::fs::copy(dir.join("dane.db"), at.join("dane.db")).unwrap();
     at
 }

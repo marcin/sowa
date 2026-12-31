@@ -14,12 +14,14 @@ type Read
   next_id: Int
   reals: Bool
 
-// Plik z kodem nazywa się jak plik ze specyfikacją, więc różni je rozszerzenie. Testy mają .sowa,
-// bo chroni je zatwierdzenie, tak jak specyfikację.
-fn source_extension(is_impl: Bool) -> String
-  if is_impl
-    return "sw"
-  return "sowa"
+// Specyfikacja, kod i testy modułu mają tę samą nazwę, więc różnią się rozszerzeniem.
+// key to nazwa katalogu w [project].
+fn source_extension(key: String) -> String
+  if key == "impl"
+    return ".impl.sowa"
+  if key == "tests"
+    return ".test.sowa"
+  return ".sowa"
 
 // Plik z rozszerzeniem z innego katalogu nie wczytałby się i nic by o tym nie mówiło.
 fn misplaced(root: String, files: Files) -> List<Diag>
@@ -41,20 +43,21 @@ fn misplaced_in(root: String, path: String, toml: Map<String, List<TomlEntry>>, 
     dir = setting(toml, key, key)
     place = under(root, clean(dir))
     shown = clean(under(path, dir))
-    out = out + misplaced_files(place, shown, key == "impl", files)
+    out = out + misplaced_files(place, shown, source_extension(key), files)
   return out
 
-fn misplaced_files(place: String, shown: String, is_impl: Bool, files: Files) -> List<Diag>
-  right = "." + source_extension(is_impl)
-  wrong = "." + source_extension(not is_impl)
+fn misplaced_files(place: String, shown: String, right: String, files: Files) -> List<Diag>
   var dir = shown
   while without_end(without_end(dir, "/."), "/") != dir
     dir = without_end(without_end(dir, "/."), "/")
   if dir == ""
     dir = "."
   // Przy src = "." w środku mogą leżeć inne projekty; każdy sprawdza swoje pliki sam.
-  names_there = walk(place, source_extension(not is_impl), files).filter(name => not in_other_project(place, name, files))
-  return names_there.map(name => misplaced_diag(under(shown, name), dir, wrong, right))
+  var out = []
+  for wrong in [".sowa", ".impl.sowa", ".test.sowa"].filter(x => x != right)
+    names_there = walk(place, wrong, files).filter(name => not in_other_project(place, name, files))
+    out = out + names_there.map(name => misplaced_diag(under(shown, name), dir, wrong, right))
+  return out
 
 fn misplaced_diag(path: String, dir: String, wrong: String, right: String) -> Diag
   start = "pliki w " + dir + "/ mają rozszerzenie " + right + "; zmień nazwę na "
@@ -105,7 +108,7 @@ fn but_last(parts: List<String>) -> List<String>
       out = out + [p]
   return out
 
-// Pliki z katalogu i podkatalogów, ze ścieżkami od `dir`.
+// Pliki z rozszerzeniem `extension` z katalogu i podkatalogów, ze ścieżkami od `dir`.
 fn walk(dir: String, extension: String, files: Files) -> List<String>
   var out = []
   match files.list(dir)
@@ -120,8 +123,10 @@ fn walk(dir: String, extension: String, files: Files) -> List<String>
   return out
 
 fn has_extension(name: String, extension: String) -> Bool
-  parts = split(name, ".")
-  return len(parts) > 1 && at(parts, len(parts) - 1) == extension && name != "." + extension
+  // Kod i testy też kończą się na .sowa.
+  if extension == ".sowa" && (has_extension(name, ".impl.sowa") || has_extension(name, ".test.sowa"))
+    return false
+  return name != extension && without_end(name, extension) != name
 
 fn without_end(text: String, end: String) -> String
   parts = split(text, end)
@@ -174,8 +179,9 @@ fn read_project(root: String, first_id: Int, files: Files) -> Read | LoadError
   docs_dir = setting(toml, "docs", "docs")
   cases = read_cases(section(toml, "test"))
   var read = Sources(files: [], tests: [], diags: cases.diags, next_id: first_id, reals: false)
-  for dir in [src_dir, impl_dir, tests_dir]
-    read = read_sources(read, under(root, clean(dir)), clean(dir), dir == impl_dir, dir == tests_dir, files)
+  for key in ["src", "impl", "tests"]
+    dir = clean(setting(toml, key, key))
+    read = read_sources(read, under(root, dir), dir, key, files)
   docs = read_docs(root, docs_dir, read.next_id, files)
   if len(read.diags) > 0
     return NotLoaded(diags: read.diags)
@@ -220,16 +226,17 @@ type Sources
   next_id: Int
   reals: Bool
 
-fn read_sources(before: Sources, place: String, dir: String, is_impl: Bool, is_tests: Bool, files: Files) -> Sources
+fn read_sources(before: Sources, place: String, dir: String, key: String, files: Files) -> Sources
   var out = before
-  extension = source_extension(is_impl)
+  extension = source_extension(key)
+  is_tests = key == "tests"
   for name in walk(place, extension, files)
     path = under(dir, name)
     match files.read(under(place, name))
       String source =>
         id = out.next_id
         out = out with reals: out.reals || has_real(source)
-        match (parse(source, path, without_end(name, "." + extension), is_impl, is_tests, id))
+        match (parse(source, path, without_end(name, extension), key == "impl", is_tests, id))
           syntax.ParsedFile p =>
             if is_tests
               out = out with tests: out.tests + [p.file], next_id: p.next_id
@@ -271,7 +278,7 @@ fn read_docs(root: String, dir: String, first_id: Int, files: Files) -> Docs
   var docs = []
   var id = first_id
   var reals = false
-  for name in walk(place, "md", files)
+  for name in walk(place, ".md", files)
     source = files.read(under(place, name)) as String or ""
     read = read_doc(name, dir + "/" + name, source, id)
     id = read.next_id

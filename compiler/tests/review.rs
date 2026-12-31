@@ -29,7 +29,7 @@ fn changes(name: &str, before: &str, after: &str) -> String {
             ("docs/README.md", "# p\n"),
             ("src/main.sowa", &src(before)),
             (
-                "impl/main.sw",
+                "impl/main.impl.sowa",
                 "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn f(a: Bool, b: Bool, m: Map<String, Int>) -> Bool\n  return not (a && b) || len(m) > 0\n",
             ),
         ],
@@ -78,7 +78,7 @@ fn zasoby_bez_wpisu_w_sowa_toml() {
     let (one, two) = ("fn main(terminal: Terminal)\n", "fn main(clock: Clock, terminal: Terminal)\n");
     let dir = files(
         "review-bez-wpisu",
-        &[("sowa.toml", full), ("docs/README.md", "# p\n"), ("src/main.sowa", &spec(one)), ("impl/main.sw", &code(one))],
+        &[("sowa.toml", full), ("docs/README.md", "# p\n"), ("src/main.sowa", &spec(one)), ("impl/main.impl.sowa", &code(one))],
     );
     git(&dir, &["init", "-q"]);
     git(&dir, &["add", "."]);
@@ -99,7 +99,7 @@ fn zasoby_bez_wpisu_w_sowa_toml() {
 
     // Nowy parametr main to nowe uprawnienie, także bez wpisu.
     std::fs::write(dir.join("src/main.sowa"), spec(two)).unwrap();
-    std::fs::write(dir.join("impl/main.sw"), code(two)).unwrap();
+    std::fs::write(dir.join("impl/main.impl.sowa"), code(two)).unwrap();
     run(&["check"], 0);
     let text = run(&["review", "--base", "HEAD"], 0);
     assert!(text.contains("uprawnienie") && text.contains("clock"), "{}", text);
@@ -107,10 +107,10 @@ fn zasoby_bez_wpisu_w_sowa_toml() {
     // Zasób z ustawieniami dalej musi mieć wpis, a wpis nie może mieć innego typu.
     let files_main = "fn main(files: Files, terminal: Terminal)\n";
     std::fs::write(dir.join("src/main.sowa"), spec(files_main)).unwrap();
-    std::fs::write(dir.join("impl/main.sw"), code(files_main)).unwrap();
+    std::fs::write(dir.join("impl/main.impl.sowa"), code(files_main)).unwrap();
     assert!(run(&["check"], 1).contains("parametry main (files, terminal) muszą odpowiadać zasobom z [resources] w sowa.toml (terminal)"));
     std::fs::write(dir.join("src/main.sowa"), spec(one)).unwrap();
-    std::fs::write(dir.join("impl/main.sw"), code(one)).unwrap();
+    std::fs::write(dir.join("impl/main.impl.sowa"), code(one)).unwrap();
     std::fs::write(dir.join("sowa.toml"), format!("{}\n[resources]\nterminal = {{ type = \"Clock\" }}\n", short)).unwrap();
     assert!(run(&["check"], 1).contains("[resources] terminal: type = \"Clock\", a main ma terminal: Terminal"));
 
@@ -132,7 +132,7 @@ fn serwer_i_pliki_strony() {
         ("sowa.toml", &*toml("")),
         ("docs/README.md", "# p\n"),
         ("src/main.sowa", src),
-        ("impl/main.sw", code),
+        ("impl/main.impl.sowa", code),
         ("impl/public/index.html", "<p>\n"),
         ("impl/public/js/a.js", "1\n"),
     ];
@@ -177,7 +177,7 @@ fn raport_bez_czesci_bez_zmian() {
             ("sowa.toml", "[project]\nname = \"p\"\n"),
             ("docs/README.md", "# p\n"),
             ("src/main.sowa", "fn main(terminal: Terminal)\n"),
-            ("impl/main.sw", &code("a")),
+            ("impl/main.impl.sowa", &code("a")),
         ],
     );
     git(&dir, &["init", "-q"]);
@@ -193,7 +193,7 @@ fn raport_bez_czesci_bez_zmian() {
     assert_eq!(review(&["--mutate"]), none);
 
     // Sam kod: ani słowa o specyfikacji i o docs.lock, którego nie było.
-    std::fs::write(dir.join("impl/main.sw"), code("b")).unwrap();
+    std::fs::write(dir.join("impl/main.impl.sowa"), code("b")).unwrap();
     assert_eq!(review(&[]), ("Kod (impl/): 1 plik, 2 linie, nie wymaga przeglądu.\n".into(), String::new()));
     git(&dir, &["checkout", "-q", "."]);
 
@@ -220,9 +220,9 @@ fn lista_modulow_przy_zasobie() {
         ("sowa.toml", &*toml("")),
         ("docs/README.md", "# p\n"),
         ("src/main.sowa", "fn main(ksef: Http)\n"),
-        ("impl/main.sw", "fn main(ksef: Http)\n  send(ksef)\n"),
+        ("impl/main.impl.sowa", "fn main(ksef: Http)\n  send(ksef)\n"),
         ("src/orders.sowa", "fn send(ksef: Http)\n"),
-        ("impl/orders.sw", "fn send(ksef: Http)\n  ksef.post(\"/\", \"\")\n"),
+        ("impl/orders.impl.sowa", "fn send(ksef: Http)\n  ksef.post(\"/\", \"\")\n"),
     ];
     let dir = files("review-only", &all);
     git(&dir, &["init", "-q"]);
@@ -256,7 +256,7 @@ fn pliki_wykonywalne_i_wbudowane() {
         ("sowa.toml", &*toml("")),
         ("docs/README.md", "# p\n"),
         ("src/main.sowa", &old_src),
-        ("impl/main.sw", &old_code),
+        ("impl/main.impl.sowa", &old_code),
         ("impl/templates/full.bin", "1\n"),
     ];
     let dir = files("review-wykonywalne", &all);
@@ -265,7 +265,7 @@ fn pliki_wykonywalne_i_wbudowane() {
     git(&dir, &["commit", "-q", "-m", "a"]);
     let more = ", templates: Files, output: ExecutableFiles";
     let resources = "templates = { type = \"Files\", static = \"impl/templates\" }\noutput = { type = \"ExecutableFiles\", dir = \".\" }\n";
-    for (path, text) in [("sowa.toml", toml(resources)), ("src/main.sowa", main(more)), ("impl/main.sw", code(more))] {
+    for (path, text) in [("sowa.toml", toml(resources)), ("src/main.sowa", main(more)), ("impl/main.impl.sowa", code(more))] {
         std::fs::write(dir.join(path), text).unwrap();
     }
     let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
@@ -294,7 +294,7 @@ fn liczba_losowych_danych() {
             ("sowa.toml", &toml("")),
             ("docs/README.md", "# p\n"),
             ("src/main.sowa", "fn main(terminal: Terminal)\n"),
-            ("impl/main.sw", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n"),
+            ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n"),
         ],
     );
     git(&dir, &["init", "-q"]);
@@ -332,7 +332,7 @@ const RESULTS: [(&str, &str); 6] = [
          fn with_rate(count: Int(α >= 0 && α < 1000)) -> Int\n\nfn label(count: Int) -> String\n",
     ),
     (
-        "app/impl/main.sw",
+        "app/impl/main.impl.sowa",
         "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\n\
          fn line_net(line: Line) -> Money\n  return round(line.net * line.count, 2)\n\n\
          fn total(lines: List<Line>) -> Money\n  return sum(lines.map(l => line_net(l)))\n\n\
@@ -344,7 +344,7 @@ const RESULTS: [(&str, &str); 6] = [
     ),
     ("rates/sowa.toml", "[project]\nname = \"rates\"\n"),
     ("rates/src/rates.sowa", "fn rate() -> Int\n"),
-    ("rates/impl/rates.sw", "fn rate() -> Int\n  return 23\n"),
+    ("rates/impl/rates.impl.sowa", "fn rate() -> Int\n  return 23\n"),
 ];
 
 fn results(name: &str, edits: &[(&str, &str, &str)]) -> String {
@@ -368,13 +368,13 @@ fn results(name: &str, edits: &[(&str, &str, &str)]) -> String {
     text[at..].split("Kod (impl/)").next().unwrap().to_string()
 }
 
-const CODE: &str = "app/impl/main.sw";
+const CODE: &str = "app/impl/main.impl.sowa";
 
 #[test]
 fn wynik_inny_po_zmianie_w_impl() {
     let text = results("kwota", &[(CODE, "round(line.net * line.count, 2)", "round(line.net, 0) * line.count")]);
     assert!(text.contains("2 funkcje dają inny wynik"), "{}", text);
-    assert!(text.contains("  line_net  inny wynik dla ") && text.contains("zmieniony kod: line_net impl/main.sw:"), "{}", text);
+    assert!(text.contains("  line_net  inny wynik dla ") && text.contains("zmieniony kod: line_net impl/main.impl.sowa:"), "{}", text);
     assert!(text.contains("było: ") && text.contains("jest: "), "{}", text);
     // total zmienia się tylko przez line_net, więc nie ma własnego opisu.
     assert!(text.contains("zmienia się przez to także: total") && !text.contains("  total  inny"), "{}", text);
@@ -387,7 +387,7 @@ fn wynik_inny_po_zmianie_w_impl() {
 fn wynik_inny_tylko_przy_progu() {
     let text = results("prog", &[(CODE, "return 7300", "return 7301")]);
     assert!(text.contains("discount(7300)") && text.contains("było: 10") && text.contains("jest: 0"), "{}", text);
-    assert!(text.contains("zmieniony kod: limit impl/main.sw:"), "{}", text);
+    assert!(text.contains("zmieniony kod: limit impl/main.impl.sowa:"), "{}", text);
 }
 
 #[test]
@@ -404,7 +404,7 @@ fn nowy_blad_programu_to_inny_wynik() {
 
 #[test]
 fn zmiana_w_bibliotece_zmienia_wynik() {
-    let text = results("biblioteka", &[("rates/impl/rates.sw", "return 23", "return 24")]);
+    let text = results("biblioteka", &[("rates/impl/rates.impl.sowa", "return 23", "return 24")]);
     assert!(text.contains("  with_rate  inny wynik") || text.contains("także: with_rate"), "{}", text);
 }
 
@@ -431,7 +431,7 @@ fn komentarz_nie_uruchamia_porownania() {
     assert_eq!(text, "", "{}", text);
 }
 
-// Część raportu o użyciu zasobów po zmianie impl/main.sw.
+// Część raportu o użyciu zasobów po zmianie impl/main.impl.sowa.
 fn uses(name: &str, edits: &[(&str, &str)]) -> String {
     uses_after(name, edits, None)
 }
@@ -446,7 +446,7 @@ fn uses_after(name: &str, edits: &[(&str, &str)], error: Option<&str>) -> String
          fn path() -> String\n  return \"/faktury\"\n",
         main
     );
-    let dir = files(&format!("review-zasoby-{}", name), &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.sw", &code)]);
+    let dir = files(&format!("review-zasoby-{}", name), &[("sowa.toml", toml), ("src/main.sowa", main), ("impl/main.impl.sowa", &code)]);
     git(&dir, &["init", "-q"]);
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "-q", "-m", "a"]);
@@ -455,7 +455,7 @@ fn uses_after(name: &str, edits: &[(&str, &str)], error: Option<&str>) -> String
         assert!(new.contains(from), "nie ma {:?}", from);
         new = new.replace(from, to);
     }
-    std::fs::write(dir.join("impl/main.sw"), new).unwrap();
+    std::fs::write(dir.join("impl/main.impl.sowa"), new).unwrap();
     let out = sowa(&dir, &["check"], b"");
     assert_eq!(out.code, Some(error.is_some() as i32), "{}{}", out.text(), out.stderr);
     assert!(out.stderr.contains(error.unwrap_or("")), "{}", out.stderr);
@@ -472,7 +472,7 @@ const SEND: &str = "  match api.post(path(), text)";
 #[test]
 fn nowe_uzycie_zasobu_w_impl() {
     let text = uses("nowe", &[(SEND, "  _ = api.post(\"/kopia\", text)\n  match api.post(path(), text)")]);
-    assert!(text.contains("): 1 zmiana\n") && text.contains("nowe       send  impl/main.sw:"), "{}", text);
+    assert!(text.contains("): 1 zmiana\n") && text.contains("nowe       send  impl/main.impl.sowa:"), "{}", text);
     assert!(text.contains("(api: https://api.firma.pl)\n        api.post(\"/kopia\", text)\n"), "{}", text);
 
     let text = uses("zmienione", &[("files.write(\"log.txt\", \"a\")", "files.write(\"../log.txt\", \"b\")")]);
@@ -501,7 +501,7 @@ fn zasob_pod_druga_nazwa() {
 #[test]
 fn inne_dane_w_tym_samym_wywolaniu() {
     let text = uses("sciezka", &[("return \"/faktury\"", "return \"/kopia\"")]);
-    assert!(text.contains("): te same wywołania\n") && text.contains("        send  impl/main.sw:5, przez: path\n"), "{}", text);
+    assert!(text.contains("): te same wywołania\n") && text.contains("        send  impl/main.impl.sowa:5, przez: path\n"), "{}", text);
     // main nie liczy ścieżki, tylko woła send, które jest już na liście.
     assert!(!text.contains("        main  "), "{}", text);
 }
