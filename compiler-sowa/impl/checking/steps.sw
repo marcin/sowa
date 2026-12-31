@@ -499,10 +499,13 @@ fn check_method(s: State, e: Expr, m: MethodCall) -> State
   owner = type_of(out, m.object)
   cap = cap_in(owner)
   serve = cap == "Server" && m.name == "serve"
-  item = method_item(out, m.name, owner, serve)
+  threads = cap == "Threads" && m.name == "map"
+  item = method_item(out, m, owner, serve, threads)
   for a in m.args
     out = check_lambda(out, m.name, a.value, item)
   out = check_cap_method(out, m, cap, e.line)
+  if threads
+    out = check_threads(out, m, e.line)
   if serve
     out = check_serve(out, (item as TypeExpr or return out), m.args, e.line)
   if cap == "Mailer" && m.name == "send"
@@ -513,17 +516,50 @@ fn check_method(s: State, e: Expr, m: MethodCall) -> State
   return check_list_method(out, kind_of(out, m.object), m, e.line)
 
 // Parametr lambdy: Db w transaction, żądanie w serve, element listy w map i filter.
-fn method_item(s: State, name: String, owner: MaybeType, serve: Bool) -> MaybeType
-  if name == "transaction"
+fn method_item(s: State, m: MethodCall, owner: MaybeType, serve: Bool, threads: Bool) -> MaybeType
+  if threads && len(m.args) == 0
+    return NoType
+  if threads
+    return elem_in(s.env, type_of(s, at(m.args, 0).value))
+  if m.name == "transaction"
     return names.named("Db")
   if serve
     // Własny rekord Request zastępuje wbudowany HttpRequest.
     if is_record(s.env, "Request")
       return names.named("Request")
     return names.named("HttpRequest")
-  if name == "map" || name == "filter"
+  if m.name == "map" || m.name == "filter"
     return elem_in(s.env, owner)
   return NoType
+
+// threads.map(lista, lambda). Lambda może pracować w kilku wątkach naraz, więc z uprawnień działa w niej tylko
+// Http: kolejność zapisów w bazie, wypisanych wierszy albo wylosowanych liczb byłaby za każdym razem inna.
+fn check_threads(s: State, m: MethodCall, line: Int) -> State
+  usage = "Threads.map bierze listę i lambdę: threads.map(lista, x => …)"
+  if len(m.types) > 0 || len(m.args) != 2 || len(m.args.filter(a => a.name is Named)) > 0
+    return err(s, line, usage)
+  list = at(m.args, 0).value
+  lambda = at(m.args, 1).value
+  if lambda.kind is not Lambda
+    return err(s, line, usage)
+  var out = s
+  problem = unhandled(s, list, NoType, "Threads.map")
+  have = kind_of(s, list)
+  if problem != ""
+    out = err(out, line, problem)
+  else if have != "" && have != "List"
+    out = err(out, line, "Threads.map bierze List, a dostaje " + have)
+  for name in sort_by(keys(moves.expr_names(lambda)), n => n)
+    cap = cap_named(s, name)
+    if cap != "" && cap != "Http"
+      start = "lambda w threads.map działa w kilku wątkach naraz, więc z uprawnień może używać tylko Http, a nie "
+      out = err(out, line, start + name + " (" + cap + "); zrób to po threads.map")
+  return out
+
+fn cap_named(s: State, name: String) -> String
+  match find_var(s, name)
+    Var v => return cap_in(v.shape)
+    NoVar => return ""
 
 fn check_cap_method(s: State, m: MethodCall, cap: String, line: Int) -> State
   object = m.object.kind as Ident or return s

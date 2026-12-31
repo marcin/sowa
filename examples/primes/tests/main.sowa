@@ -1,0 +1,6 @@
+fn primes_below(end: Int, threads: Threads) -> Int
+  example primes_below(0, threads) == 0
+  example primes_below(2, threads) == 0
+  example primes_below(3, threads) == 1
+  example primes_below(100000, threads) == 9592
+  example primes_below(100004, threads) == 9593

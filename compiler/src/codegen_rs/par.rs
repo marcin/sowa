@@ -484,6 +484,46 @@ impl Gen<'_> {
         ))
     }
 
+    // threads.map(lista, lambda). Lambda z Http czeka na serwer, więc jej elementy to zadania w jednym wątku
+    // (threads_http). Lambda, która tylko liczy, pracuje w kilku wątkach, jeśli wolno (SAFE). Inne liczą się po
+    // kolei, jak w zwykłym map.
+    pub(super) fn threads_map(&mut self, list: &Expr, f: &Arg, line: usize, cx: &mut Cx) -> (String, Rt) {
+        let one = std::slice::from_ref(f);
+        let ExprKind::Lambda { param, body } = &f.value.kind else { return self.method(list, "map", &[], one, line, cx) };
+        let tmp = cx.tmp;
+        let (o, ot) = self.ex(list, cx);
+        let el = match &ot {
+            Rt::List(t) if !t.dynamic() && **t != Rt::Never => (**t).clone(),
+            _ => {
+                cx.tmp = tmp;
+                return self.method(list, "map", &[], one, line, cx);
+            }
+        };
+        let mut names: Vec<String> = expr_names(&f.value).into_iter().filter(|n| n != param).collect();
+        names.sort();
+        let outer: Vec<Rt> = names.iter().filter_map(|n| cx.get(n)).map(|x| x.0).collect();
+        let (xs, g) = (cx.tmp(), cx.tmp());
+        let item = if ot.strs() { format!("{xs}.get(i)") } else { format!("{xs}[i].clone()") };
+        let (code, r) = if outer.iter().any(|t| matches!(t, Rt::Cap(_))) {
+            let (pre, clo, r) = self.lambda_t(param, body, &el, None, false, false, cx);
+            (format!("let {g} = {{ {pre}{clo} }}; threads_http({xs}.len(), |i| {g}({item}))?"), r)
+        } else {
+            let mut par = None;
+            if self.par && !self.mut_on && !matches!(cx.ret, Ret::Test | Ret::TestThrow) && !outer.iter().any(|t| t.dynamic()) {
+                cx.par = Some(ParCx { guess: vec![], depth: cx.caps.len(), leaves: false });
+                let (pre, clo, r) = self.lambda_t(param, body, &el, None, false, false, cx);
+                cx.par = None;
+                let types: Vec<String> = outer.iter().chain([&el, &r]).map(|t| t.rs()).collect();
+                par = Some(format!("\n{PAR} {};\n let {g} = {{ {pre}{clo} }}; {INIT} par::map({xs}.len(), |i| {g}({item}))?\n{SEQ}\n ", types.join(" ")));
+            }
+            let (pre, clo, r) = self.lambda_t(param, body, &el, None, false, false, cx);
+            let seq = format!("let {g} = {{ {pre}{clo} }}; {}({xs}, {g})?", if ot.strs() { "smap" } else { "lmap" });
+            (par.map_or(seq.clone(), |p| format!("{p}{seq}\n{END}\n ")), r)
+        };
+        let code = format!("{{ let {xs} = {o}; {code} }}");
+        (if r == Rt::Str { format!("Strs::L({code})") } else { code }, Rt::List(Box::new(r)))
+    }
+
     // Obroty od lo do hi.
     #[allow(clippy::too_many_arguments)]
     fn turns_code(&mut self, s: &Stmt, xs: &str, item: Option<&Rt>, body: &[Stmt], guess: Vec<String>, cx: &mut Cx, ind: usize) -> Option<String> {
@@ -547,11 +587,11 @@ const SAFE: &str = "
     i64 f64 bool usize u8 str Str Strs Rc Vec String Result Ok Err Ctl Type Option Some None Default default Fn Table
     std mem take replace new lit from inline always never cold allow matches unreachable x e l r a b c n lo hi it i o t cmp
     key_of ord_of max min saturating_sub
-    par each each_after each_link check fail Memo Acc Step Exact Tail Guess Link set used
+    par each each_after each_link map check fail Memo Acc Step Exact Tail Guess Link set used
     .clone .len .is_empty .iter .get .map .zip .all .any .key .ord .as_str .eqv .eq .starts_with .ends_with .max .min .saturating_sub
     .x .set .used .add .list .text .peek .abs
     iadd isub imul idiv irem fadd fsub fmul fdiv radd rsub rmul
-    scat sadd scut sapp srange sone spush lpush lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
+    scat sadd scut sapp srange sone spush lmap lmap_same lpush lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
     chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
     skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
 ";

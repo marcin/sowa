@@ -1,0 +1,309 @@
+// threads.map: wyniki w kolejności listy, takie same w każdym silniku i przy każdej liczbie wątków. Lambda, która
+// tylko liczy, pracuje w kilku wątkach, a lambda z Http wysyła kilka zapytań naraz.
+mod wspolne;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Barrier};
+use wspolne::*;
+
+#[path = "wspolne/watki.rs"]
+mod projekt;
+use projekt::*;
+
+const THREADS: [&str; 5] = ["1", "2", "7", "20", "test"];
+
+// Wynik z `sowa run`; takie same mają dać `--native` i program z rustc przy każdej liczbie wątków.
+fn same(dir: &Path) -> Out {
+    let plain = sowa(dir, &["run"], b"");
+    for (exe, name) in build(dir).iter().zip(EXES) {
+        for n in if *name == "app_rs" { &THREADS[..] } else { &["0"] } {
+            let mut c = Command::new(exe);
+            c.env("SOWA_THREADS", n);
+            wspolne::same(&format!("{name}, SOWA_THREADS={n}"), &plain, &run(c, b""));
+        }
+    }
+    plain
+}
+
+fn code(dir: &Path) -> String {
+    let all = fs::read_dir(dir.join(".sowa/app_rs.d")).unwrap().map(|e| e.unwrap().path());
+    all.filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("f_")).map(|p| fs::read_to_string(p).unwrap()).collect()
+}
+
+fn program(name: &str, body: &str) -> std::path::PathBuf {
+    const MAIN: &str = "fn main(terminal: Terminal, threads: Threads)\n";
+    const POINT: &str = "type Point\n  name: String\n  size: Int\n\n";
+    let toml = format!("[project]\nname = \"{name}\"\n");
+    files(name, &[("sowa.toml", &toml), ("src/main.sowa", &format!("{POINT}{MAIN}")), ("impl/main.sw", &format!("{MAIN}{body}"))])
+}
+
+#[test]
+fn liczenie_w_kilku_watkach() {
+    let dir = program(
+        "watki-liczenie",
+        r#"  factor = 3
+  terminal.write(join(threads.map(upto(5000), n => to_string(steps(n) * factor)), " ") + "\n")
+  // Lista tekstów, lista rekordów, lista list, pusta lista i jeden element.
+  words = threads.map(upto(300), n => "nr " + to_string(n))
+  terminal.write(join(threads.map(words, w => upper(w) + "!"), ",") + "\n")
+  points = threads.map(words, w => Point(name: w, size: len(w)))
+  terminal.write(join(threads.map(points, p => p.name + ":" + to_string(p.size)), ",") + "\n")
+  rows = threads.map(upto(40), n => upto(n))
+  terminal.write(to_string(sum(threads.map(rows, r => sum(r)))) + "\n")
+  terminal.write(to_string(len(threads.map(upto(0), n => n))) + "\n")
+  terminal.write(to_string(threads.map(upto(1), n => n + 1)) + "\n")
+  terminal.write(to_string(sum(twice(upto(1000), threads))) + "\n")
+
+fn twice(list: List<Int>, threads: Threads) -> List<Int>
+  half = threads.map(list, n => n * 2)
+  return threads.map(half, n => steps(n + 1))
+
+fn steps(n: Int) -> Int
+  if n == 1
+    return 0
+  if n % 2 == 0
+    return steps(floor(n / 2)) + 1
+  return steps(3 * n + 1) + 1
+
+fn upto(n: Int) -> List<Int>
+  var out = []
+  var i = 1
+  while i <= n
+    out = out + [i]
+    i = i + 1
+  return out
+"#,
+    );
+    let out = same(&dir);
+    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    assert!(out.text().starts_with("0 3 21 6 15 "), "{}", out.text());
+    // Bez tego test mógłby przechodzić, choć nic nie liczy się w wątkach.
+    assert!(code(&dir).contains("par::map("));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// Błąd ma być ten z najwcześniejszego elementu, choć inne wątki trafiają na swoje wcześniej. Rekurencja głębsza
+// niż stos wątku liczy się w wątku programu.
+#[test]
+fn blad_i_gleboka_rekurencja() {
+    const REST: &str = r#"
+fn deep(n: Int) -> Int
+  if n == 0
+    return 0
+  return 1 + deep(n - 1)
+
+fn part(n: Int) -> Int
+  if n > 700
+    return at([1, 2], n)
+  return n
+
+fn upto(n: Int) -> List<Int>
+  var out = []
+  var i = 1
+  while i <= n
+    out = out + [i]
+    i = i + 1
+  return out
+"#;
+    let dir = program("watki-gleboko", &format!("  terminal.write(to_string(sum(threads.map(upto(64), n => deep((n * 7919) % 60000)))) + \"\\n\")\n{REST}"));
+    assert_eq!(same(&dir).code, Some(0));
+    fs::remove_dir_all(dir).unwrap();
+    let dir = program("watki-blad", &format!("  terminal.write(\"start\\n\")\n  terminal.write(to_string(sum(threads.map(upto(1000), n => part(n)))) + \"\\n\")\n{REST}"));
+    let out = same(&dir);
+    assert_eq!((out.code, out.text()), (Some(1), "start\n".into()));
+    assert!(out.stderr.contains("701"), "{}", out.stderr);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// Serwer, który na pierwsze zapytania odpowiada dopiero, gdy ma ich naraz `together`. Bez tego test nie
+// odróżniłby zapytań wysłanych naraz od wysłanych po kolei. Drugi wynik to liczba wszystkich zapytań.
+fn server(together: usize) -> (u16, Arc<AtomicUsize>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let (seen, gate) = (Arc::new(AtomicUsize::new(0)), Arc::new(Barrier::new(together)));
+    let all = seen.clone();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let (all, gate) = (all.clone(), gate.clone());
+            std::thread::spawn(move || {
+                let mut c = c.unwrap();
+                let mut from = BufReader::new(c.try_clone().unwrap());
+                let (mut head, mut line) = (String::new(), String::new());
+                from.read_line(&mut head).unwrap();
+                while from.read_line(&mut line).unwrap() > 2 {
+                    line.clear();
+                }
+                if all.fetch_add(1, SeqCst) < together {
+                    gate.wait();
+                }
+                let body = head.split(' ').nth(1).unwrap().repeat(2000);
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    (port, seen)
+}
+
+const HTTP: &str = r#"fn main(terminal: Terminal, api: Http, threads: Threads)
+  bad = len(terminal.args()) * 32
+  pages = threads.map(upto(48), n => load(n, bad, api))
+  terminal.write(join(pages, " ") + "\n")
+  // Drugi raz, i jedno zapytanie po powrocie.
+  terminal.write(join(threads.map(["a", "b"], w => text(api.get("/" + w))), " ") + "\n")
+  terminal.write(text(api.get("/po")) + "\n")
+
+fn load(n: Int, bad: Int, api: Http) -> String
+  if n == bad
+    return to_string(at([1, 2], n))
+  if n % 5 == 0
+    return "bez zapytania"
+  body = text(api.get("/" + to_string(n)))
+  return to_string(deep(n * 500)) + ":" + to_string(len(body))
+
+fn text(answer: HttpResponse | HttpError) -> String
+  match answer
+    HttpResponse r => return r.body
+    HttpError => return "błąd"
+
+fn deep(n: Int) -> Int
+  if n == 0
+    return 0
+  return 1 + deep(n - 1)
+
+fn upto(n: Int) -> List<Int>
+  var out = []
+  var i = 1
+  while i <= n
+    out = out + [i]
+    i = i + 1
+  return out
+"#;
+
+fn http(name: &str, port: u16) -> std::path::PathBuf {
+    let toml = format!("[project]\nname = \"{name}\"\n\n[resources]\napi = {{ type = \"Http\", url = \"http://127.0.0.1:{port}\" }}\n");
+    files(name, &[("sowa.toml", &toml), ("src/main.sowa", HTTP.lines().next().unwrap()), ("impl/main.sw", HTTP)])
+}
+
+#[test]
+fn zapytania_naraz() {
+    // Interpreter i własny kompilator pytają po kolei, a program z rustc wysyła 16 zapytań naraz.
+    let mut results = vec![];
+    let ways: &[(&str, &str, usize)] = &[("run", "", 1), ("app", "", 1), ("app_rs", "1", 1), ("app_rs", "", 16)];
+    for (way, threads, together) in ways.iter().filter(|w| w.0 == "run" || EXES.contains(&w.0)) {
+        for prog in [&[][..], &["x"]] {
+            let (port, seen) = server(*together);
+            let dir = http(&format!("watki-http-{way}{threads}-{}", prog.len()), port);
+            let out = if *way == "run" {
+                sowa_args(&dir, &["run"], prog, b"")
+            } else {
+                build(&dir);
+                let mut c = Command::new(dir.join(".sowa").join(way));
+                c.args(prog);
+                if !threads.is_empty() {
+                    c.env("SOWA_THREADS", threads);
+                }
+                run(c, b"")
+            };
+            if prog.is_empty() {
+                assert_eq!(out.code, Some(0), "{way}: {}{}", out.text(), out.stderr);
+                assert_eq!(seen.load(SeqCst), 39 + 3, "{way}");
+                assert!(out.text().starts_with("500:4000 1000:4000 "), "{}", out.text());
+            }
+            results.push((prog.len(), *way, out));
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+    let plain = results.remove(0).2;
+    let wrong = results.remove(0).2;
+    assert_eq!((wrong.code, wrong.text()), (Some(1), String::new()));
+    for (bad, way, out) in &results {
+        wspolne::same(way, if *bad == 0 { &plain } else { &wrong }, out);
+    }
+}
+
+// Zadania mają własne stosy, a przepełniony ma dać ten sam komunikat co stos programu.
+#[test]
+fn za_gleboka_rekurencja_w_zapytaniu() {
+    let code = r#"fn main(terminal: Terminal, api: Http, threads: Threads)
+  got = threads.map([1, 2, 3], n => load(n, api))
+  terminal.write(to_string(sum(got)) + "\n")
+
+fn load(n: Int, api: Http) -> Int
+  match api.get("/" + to_string(n))
+    HttpResponse r => return down(len(r.body) * 25000)
+    HttpError => return 0
+
+fn down(n: Int) -> Int
+  if n == 0
+    return 0
+  return down(n - 1) % 1000 * 3 + n % 7
+"#;
+    let (port, _) = server(3);
+    let dir = http("watki-http-gleboko", port);
+    fs::write(dir.join("impl/main.sw"), code).unwrap();
+    build(&dir);
+    let out = run(Command::new(dir.join(".sowa/app_rs")), b"");
+    assert_eq!((out.code == Some(0), out.text()), (false, String::new()), "{}", out.stderr);
+    if cfg!(target_os = "macos") {
+        assert_eq!(out.stderr, "błąd programu: zbyt głęboka rekurencja\n");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// Serwer w Sowie, który przy każdym zapytaniu pyta inny serwer. Taki program ma inny runtime: błąd w lambdzie
+// kończy zapytanie, a nie program.
+#[test]
+fn zapytania_naraz_w_serwerze() {
+    let src = "type Request\n  method: Method\n  path: String\n\ntype Response = Ok(body: String)\n\nfn main(web: Server, api: Http, threads: Threads)\n";
+    let code = r#"fn main(web: Server, api: Http, threads: Threads)
+  web.serve(req => handle(req, api, threads))
+
+fn handle(req: Request, api: Http, threads: Threads) -> Response
+  sizes = threads.map(chars("abcdefghijklmnopqrst"), c => size(req.path, c, api))
+  squares = threads.map(sizes, n => n * n)
+  return Ok(body: to_string(sum(squares)))
+
+fn size(path: String, c: String, api: Http) -> Int
+  match api.get("/" + c)
+    HttpResponse r => return check(path, c, len(r.body))
+    HttpError => return 0
+
+fn check(path: String, c: String, n: Int) -> Int
+  if path == "/zle" && c == "f"
+    return at([1, 2], n)
+  return n
+"#;
+    let (port, _) = server(16);
+    let toml = format!(
+        "[project]\nname = \"s\"\n\n[resources]\nweb = {{ type = \"Server\", listen = \"127.0.0.1:0\" }}\napi = {{ type = \"Http\", url = \"http://127.0.0.1:{port}\" }}\n"
+    );
+    let dir = files("watki-serwer", &[("sowa.toml", &toml), ("src/main.sowa", src), ("impl/main.sw", code)]);
+    build(&dir);
+    let server = serwer::Server::start(Command::new(dir.join(".sowa/app_rs")));
+    for (path, status, body) in [("/", 200, "320000000"), ("/zle", 500, ""), ("/", 200, "320000000")] {
+        let got = server.ask(&format!("GET {path}"), "");
+        assert_eq!(got.code, status, "{path}: {}", got.body);
+        assert!(got.body.contains(body), "{path}: {}", got.body);
+    }
+    drop(server);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// Każda linia z `// błąd` ma jeden błąd, a reszta programu żadnego.
+#[test]
+fn zle_uzycia() {
+    let dir = files("watki-zle", BAD);
+    let out = sowa(&dir, &["check"], b"");
+    let got: Vec<&str> = out.stderr.lines().filter_map(|l| l.strip_prefix("błąd: ")).collect();
+    let code = BAD.last().unwrap().1;
+    let want: Vec<(usize, &str)> = code.lines().enumerate().filter_map(|(i, l)| Some((i + 1, l.split_once("// błąd: ")?.1))).collect();
+    assert_eq!(got.len(), want.len(), "{got:#?}");
+    for ((line, m), e) in want.iter().zip(&got) {
+        assert!(e.starts_with(&format!("impl/main.sw:{line}: ")) && e.contains(m), "ma być {line}: {m}, a jest {e}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

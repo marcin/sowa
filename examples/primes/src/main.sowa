@@ -1,0 +1,7 @@
+fn main(terminal: Terminal, threads: Threads)
+  desc Wypisuje, ile jest liczb pierwszych mniejszych od 20 000 000.
+
+fn primes_below(end: Int, threads: Threads) -> Int
+  desc Ile jest liczb pierwszych mniejszych od end. Liczy w kilku wątkach naraz, po 100 000 liczb.
+  example primes_below(10, threads) == 4
+  example primes_below(1000, threads) == 168

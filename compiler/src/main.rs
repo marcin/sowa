@@ -93,7 +93,7 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
   To nowość, na razie tylko na macOS na Apple Silicon.
 --target wasm przy build tworzy program WebAssembly .sowa/app.wasm i obok .sowa/sowa.js, który uruchamia go w
   przeglądarce, w Node i w Bunie. Dla programu z oknem tworzy też gotową stronę .sowa/index.html. Działają zasoby
-  Terminal, Clock, Random, Files, Window i Speaker. Potrzebuje rustc z rustup i raz polecenia:
+  Terminal, Clock, Random, Files, Window, Speaker i Threads. Potrzebuje rustc z rustup i raz polecenia:
   rustup target add wasm32-wasip1.
 --bun (Deprecated) kompiluje do JS dla Buna. Ten backend jest przestarzały i nie dostaje nowych funkcji.
 --panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
@@ -641,8 +641,8 @@ fn not_in_wasm(proj: &project::Project) -> Vec<Diag> {
     let mut bad = vec![];
     for e in entries {
         let why = match kind_of(e) {
-            "Terminal" | "Clock" | "Random" | "Files" | "Window" | "Speaker" => continue,
-            ty => format!("{} nie działa w WebAssembly; działają Terminal, Clock, Random, Files, Window i Speaker", ty),
+            "Terminal" | "Clock" | "Random" | "Files" | "Window" | "Speaker" | "Threads" => continue,
+            ty => format!("{} nie działa w WebAssembly; działają Terminal, Clock, Random, Files, Window, Speaker i Threads", ty),
         };
         bad.push(Diag::new("sowa.toml", e.line, format!("zasób {}: {}", e.key, why)));
     }

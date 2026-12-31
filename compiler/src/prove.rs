@@ -1265,6 +1265,11 @@ impl<'e, 'a> Run<'e, 'a> {
                 let v = self.eval(obj)?;
                 let vs = args.iter().map(|a| self.eval(&a.value)).collect::<Result<Vec<_>, _>>()?;
                 if let "map" | "filter" | "reverse" = &name[..] {
+                    // threads.map(lista, lambda) daje to samo co lista.map(lambda).
+                    if let ("map", [l, f]) = (&name[..], &vs[..]) {
+                        let key = format!("map({})", keys(&[l.clone(), f.clone()]));
+                        return self.list(name, key, l.clone(), args.last().map(|a| &a.value));
+                    }
                     self.arity(name, (name != "reverse") as usize, vs.len());
                     let key = format!("{}({})", name, keys(&[&[v.clone()], &vs[..]].concat()));
                     return self.list(name, key, v, args.first().map(|a| &a.value));

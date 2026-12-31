@@ -131,7 +131,7 @@ Program z `sowa build` i `run --release` sam dzieli długie pętle między rdzen
 Może to robić, bo funkcja bez uprawnień niczego nie zmienia poza swoimi zmiennymi. Obroty pętli wiąże więc tylko to, co przechodzi w zmiennych z jednego do drugiego. Pętlę, która tylko dopisuje do listy, tekstu albo sumy, wystarczy pociąć na kawałki i skleić wyniki. Gdy zmienna zależy od poprzedniego obrotu, kawałek zgaduje jej wartość, a program potem sprawdza, czy zgadł. Zły kawałek i kawałek z błędem liczy jeszcze raz po kolei.
 
 - Pętla zaczyna na jednym rdzeniu. Program mierzy pierwsze obroty i dzieli resztę dopiero wtedy, gdy się to opłaca. Liczba wątków zależy od ilości pracy: najwyżej tyle, ile jest rdzeni, i nie więcej niż 20.
-- Pętla, która używa uprawnienia, zostaje na jednym rdzeniu. Program z `Server` nie dzieli żadnej: rdzenie są tam dla wielu zapytań, a nie dla jednego.
+- Pętla, która używa uprawnienia, zostaje na jednym rdzeniu. Zapytania `Http` można wysyłać po kilka naraz przez [`threads.map`](zalozenia.md#wątki). Program z `Server` nie dzieli żadnej: rdzenie są tam dla wielu zapytań, a nie dla jednego.
 - Drugie przyspieszenie działa także na jednym rdzeniu i w programie z `Server`. Gdy funkcja buduje listę, a program raz po niej przechodzi, kompilator łączy obie pętle i listy nie ma w pamięci.
 - `sowa run`, `sowa test` i `--native` nie dzielą pętli.
 

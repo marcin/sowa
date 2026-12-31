@@ -437,6 +437,13 @@ pub fn on_overflow(f: fn()) {
     unsafe { RESCUE = f }
 }
 
+static mut MORE: (usize, usize) = (0, 0);
+// Pamięć z innymi stosami programu. Nie wolno w niej dotknąć tylko stron między stosami.
+pub fn more_stack(at: usize, size: usize) {
+    // SAFETY: jak w on_overflow.
+    unsafe { MORE = (at, size) }
+}
+
 // Przepełniony stos: system wysyła sygnał, a jego obsługa ma własny stos.
 extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const c_void) {
     unsafe {
@@ -444,7 +451,8 @@ extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const c_void) {
         let end = pthread_get_stackaddr_np(t) - pthread_get_stacksize_np(t);
         // si_addr leży 24 bajty od początku siginfo_t.
         let at = *info.add(3);
-        if at < end + (1 << 16) && at + (1 << 20) > end {
+        let (more, size) = MORE;
+        if at < end + (1 << 16) && at + (1 << 20) > end || at >= more && at < more + size {
             RESCUE();
             let text = "błąd programu: zbyt głęboka rekurencja\n";
             write(2, text.as_ptr() as *const c_void, text.len());

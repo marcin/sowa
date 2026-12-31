@@ -903,12 +903,54 @@ Literówka w nazwie pola (`onyl`) po cichu wyłączałaby ochronę, dlatego niez
 - **Serwer i strona z JavaScriptem, odrzucone:** pierwsza wersja działała tak, zanim powstało `Window`. Malowanie, klawisze i dźwięk były w JavaScripcie, więc połowy gry nie sprawdzał żaden test.
 - **Porównanie obrazków PNG w testach, odrzucone:** 13 klatek w repozytorium i dekoder PNG tylko dla testów. Skrót to jedna liczba, a różnicę i tak ogląda się na ekranie.
 
+## Wątki (2026-12-31)
+
+Sowa ma być językiem ogólnego zastosowania, więc program musi umieć robić kilka rzeczy naraz: pobierać wiele stron, liczyć na wszystkich rdzeniach, a kiedyś liczyć na karcie graficznej. Pierwszy krok to `threads.map` ([zalozenia.md](zalozenia.md#wątki)). `Threads` jest uprawnieniem jak `Http`, więc z sygnatury widać, która funkcja pracuje w kilku wątkach.
+
+Wyścigów nie ma, bo wartości w Sowie się nie zmieniają, a lambda nie zmienia zmiennych z zewnątrz. Zostają skutki uboczne, dlatego w lambdzie wolno tylko `Http`: tam czekanie trwa najdłużej, a kolejność zapytań rzadko coś znaczy.
+
+| Wariant | Ocena |
+|---|---|
+| **`threads.map` z wynikami w kolejności listy** | **wybrane**: kto zna `map`, umie to przeczytać; wynik jest taki sam jak po kolei, więc testy nie zależą od wątków |
+| tylko samodzielne dzielenie pętli przez kompilator | nie wystarcza: pętli z `Http` podzielić nie wolno, bo z kodu nie widać, że autor zgadza się na inną kolejność zapytań |
+| dowolne uprawnienia w lambdzie | odrzucone: zapisy w bazie i teksty na ekranie byłyby za każdym razem w innej kolejności |
+| `Mutex` i wspólne zmienne | odrzucone: o zamku trzeba pamiętać przy każdym użyciu, a z kodu nie widać, że go brakuje |
+| jeden zamek na cały program, jak GIL w Pythonie | odrzucone: pomaga przy czekaniu, ale nie przy liczeniu |
+| atomowe liczniki odwołań | odrzucone: spowolniłyby każdy program, także bez wątków |
+| `async` i `await` | odrzucone: dzielą funkcje na dwa rodzaje, a czytelnik musi wiedzieć, który jest który |
+| powtarzanie nieudanych zapytań | odrzucone: drugie `post` mogłoby wystawić drugą fakturę |
+| liczba wątków w kodzie | odrzucone: zależy od komputera, a nie od programu |
+
+Obliczenia dzieli ten sam mechanizm co [pętle na wielu rdzeniach](kompilacja.md#pętle-na-wielu-rdzeniach). Zapytania obsługuje jeden wątek: gdy jedno czeka na odpowiedź, liczy się następny element.
+
+Pomiary na M3 Ultra (28 rdzeni):
+
+| Program | Po kolei | `threads.map` |
+|---|---|---|
+| liczby pierwsze do 20 mln ([examples/primes](../examples/primes/)) | 3,2 s | ok. 0,5 s |
+| 40 zapytań, każde po 0,2 s | 8,4 s | 0,6 s |
+
+Programy bez `Threads` nie zwolniły: w bmd, bcsv i ttfx_decrypt różnica czasu przed zmianą i po niej to najwyżej 1,5%, czyli tyle, co między kolejnymi uruchomieniami. Programy z `--native` są większe o najwyżej 17 kB.
+
+Ograniczenia:
+
+- **Obliczenia w lambdzie z `Http` idą po kolei.** Gdy trwają kilka sekund, zapytania innych elementów mogą w tym czasie przekroczyć swój limit 10 s. Lepiej najpierw pobrać, a potem liczyć w drugim `threads.map` bez `Http`.
+- **Gdy kompilator nie umie podzielić obliczeń**, bo lambda używa czegoś, co nie jest bezpieczne w wątkach, liczą się po kolei. `SOWA_PAR=1` przy `sowa build` mówi, dlaczego.
+- **Za głęboka rekurencja w lambdzie z `Http`** kończy program zawsze, ale na Linuksie i w programie z `Server`, `Files` albo `ExecutableFiles` bez komunikatu.
+
+Dalszy plan, każdy krok osobno i z pomiarem:
+
+1. Zadanie w tle: `task = threads.start(() => train(data))`, a potem `task.wait()`. Zadanie kończy się najpóźniej razem z funkcją, która je uruchomiła.
+2. Kolejka `Queue<T>`: wspólny stan trzyma jedno zadanie, a inne do niego piszą. Zakleszczenie nadal będzie możliwe.
+3. Serwer, który obsługuje inne zapytania, gdy jedno czeka na `Http`.
+4. Liczenie na karcie graficznej: najpierw tablice `Float32`, potem działania na całych tablicach, a na końcu uprawnienie `Gpu`.
+
 ## Otwarte pytania
 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?
