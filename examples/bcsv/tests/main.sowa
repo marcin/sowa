@@ -15,10 +15,16 @@ test Brak pliku to komunikat na stderr i kod 2
   r.errors == "bcsv: brak.csv: No such file or directory\n"
   r.code == 2
 
-test Przy błędzie w CSV nie ma żadnego wyniku
+test Wynik sprzed błędu w CSV jest już wypisany
   r = run_main(args: ["select", "a"], input: "a\n1\n\"x")
-  r.output == ""
+  r.output == "a\n1\n"
+  r.errors == "bcsv: unclosed quote at line 3, byte 5\n"
   r.code == 2
+  run_main(args: ["filter", "a", "==", "1"], input: "a\n1\n2\n\"x").output == "a\n1\n"
+
+test Policzony wynik jest dopiero po całym pliku
+  run_main(args: ["count"], input: "a\n1\n\"x").output == ""
+  run_main(args: ["stats", "a"], input: "a\n1\n\"x").output == ""
 
 test Nieznane polecenie to kod 2
   r = run_main(args: ["cnt"])

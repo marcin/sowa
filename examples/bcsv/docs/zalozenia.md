@@ -27,7 +27,16 @@ read_next(second, "c\",\"d\n", comma()).ending == Unclosed(line: 3, byte: 9)
 read_next(second, "c\"\n", comma()).rows == ["\"a\nb\nc\""]
 ```
 
-Przy błędzie w środku pliku nie ma połowy wyniku: `select` i `filter` zbierają go w pamięci i wypisują dopiero na końcu.
+`select` i `filter` wypisują wynik po każdym kawałku, więc plik i wynik mogą być większe niż pamięć. Gdy błąd jest dalej w pliku, początek wyniku jest już wypisany. O błędzie mówią wtedy stderr i kod wyjścia 2:
+
+```sowa
+r = run_main(args: ["select", "a"], input: "a\n1\n\"x")
+r.output == "a\n1\n"
+r.errors == "bcsv: unclosed quote at line 3, byte 5\n"
+r.code == 2
+```
+
+`count` i `stats` znają wynik dopiero po całym pliku, więc przy błędzie nie wypisują nic.
 
 ## Argumenty
 

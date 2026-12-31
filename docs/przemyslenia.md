@@ -310,7 +310,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `threads.map` w bmd i bcsv: korzysta z tych samych wątków co zwykła pętla, więc nic nie przyspiesza (18 i 18 ms), a wymagałby uprawnienia `Threads` w `src/`,
   - inna liczba wątków przy czytaniu pliku (3, 6, 8 zamiast 4) i przy szukaniu w tekście (9, 12 zamiast 6): bez zysku,
   - mniej pracy na wątek, czyli więcej wątków w krótkich pętlach: samo ich budzenie kosztuje więcej,
-  - czytanie w bcsv wiersz po wierszu przez `files.lines()`: gubi różnicę między `\n`, `\r\n` i `\r`, a przy błędzie na końcu pliku część wyniku byłaby już wypisana,
+  - czytanie w bcsv wiersz po wierszu przez `files.lines()`: gubi różnicę między `\n`, `\r\n` i `\r`, a praca na pojedynczym wierszu nie dzieli się między rdzenie,
   - brak wspólnej puli zwolnionej pamięci: równie szybki, ale wątki brałyby w każdej pętli nową pamięć,
   - odstępy na stosie i między nowymi blokami pamięci: nie zmieniały czasu, bo przyczyną były bloki zwolnione wcześniej.
 - **Duży plik kawałkami: `chunks` (2026-12-31).** Pętla po `files.chunks(path)` i `terminal.chunks()` dostaje po kilka MB całych linii. Dzięki temu `headers` w bcsv trwa na każdym pliku ok. 2 ms, a `count` i `stats` na 560 MB zajmują ok. 100 MB pamięci zamiast 680–930 MB i są szybsze niż w Bloodzie. Człowiek nie musi znać rozmiaru kawałka ani myśleć o przeciętych znakach. Ceną jest 2–5 ms na plikach ok. 60 MB, bo program częściej dzieli pracę między wątki. Odrzucone:
@@ -318,8 +318,10 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `List<String>` z `NotText` zamiast `Bytes`: błąd mógłby pojawić się dopiero w środku pętli, a typ listy nie umie tego powiedzieć. `Bytes` nadają się też do plików binarnych,
   - rozmiar kawałka jako argument: jeszcze jedna rzecz do zrozumienia przy czytaniu, a program nie ma z niej pożytku,
   - kawałki cięte w dowolnym miejscu: każdy program musiałby sam sklejać przecięte litery i linie,
-  - stałe kawałki po 1 MB: za mało pracy na wiele rdzeni. Większe niż 8 MB (16–64 MB): więcej pamięci bez zysku na dużych plikach. Z 8 MB zeszliśmy potem do 4 MB (następny punkt),
-  - wypisywanie wyniku `select` i `filter` w bcsv na bieżąco: pamięć byłaby stała, ale przy błędzie na końcu pliku zostałaby połowa wyniku, a specyfikacja obiecuje, że jej nie ma.
+  - stałe kawałki po 1 MB: za mało pracy na wiele rdzeni. Większe niż 8 MB (16–64 MB): więcej pamięci bez zysku na dużych plikach. Z 8 MB zeszliśmy potem do 4 MB (następny punkt).
+- **bcsv wypisuje wynik na bieżąco (2026-12-31).** Wcześniej `select` i `filter` zbierały wynik w pamięci, żeby przy błędzie na końcu pliku nie wypisać połowy. Teraz wypisują go po każdym kawałku, tak jak Blood. Wynik może być większy niż pamięć: na 560 MB program zajmuje 51–83 MB zamiast 144–344, a pierwszy wiersz jest po 2 ms zamiast 141. Ceną jest słabsza obietnica w `src/`: po błędzie część wyniku jest już wypisana, więc trzeba sprawdzić kod wyjścia. Uprawnienia dalej ma tylko pętla po kawałkach, a liczenie jest w czystych funkcjach, więc dzieli się między rdzenie. Odrzucone:
+  - wypisywanie na bieżąco tylko powyżej jakiegoś rozmiaru, tak jak robi oryginał: to samo wywołanie przy błędzie raz dawałoby początek wyniku, a raz nic,
+  - zapis do pliku tymczasowego i wypisanie go na końcu: obietnica by została, ale program potrzebowałby uprawnienia do zapisu i miejsca na dysku.
 - **Szybsze pliki z cudzysłowami w bcsv (2026-12-31).** `ends_inside` dzieli linię tylko po cudzysłowach i nie robi listy komórek, a `quoted_cell` kończy na szukanej komórce. `contains` z dwuznakowym tekstem nie woła porównania pamięci. Na 67 MB `count` trwa 20 ms zamiast 29, a `stats` 37 zamiast 57. Zmienił się tylko `impl/` i runtime. Odrzucone:
   - pętla po separatorach z osobną funkcją dla jednej komórki: `count` zwolnił z 30 do 33 ms, bo pętla z wołaniem funkcji programu robi najpierw listę dla wielu rdzeni,
   - osobna funkcja mówiąca tylko, czy komórka jest niedokończona, w miejsce `quoted_text`: 2–5% zysku za drugą wersję tych samych reguł,

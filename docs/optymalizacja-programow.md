@@ -93,6 +93,8 @@ W bcsv `count` na pliku 560 MB zajmuje 9 MB pamięci zamiast 683 MB, a `headers`
 
 **Z kawałka zapamiętaj wynik, nie wiersze.** Każdy wiersz ze `split` trzyma w pamięci cały swój kawałek. Lista wierszy w rekordzie ze stanem zatrzymałaby go, choć potrzebna jest już tylko suma.
 
+**Wypisuj wynik po każdym kawałku.** Funkcja bez uprawnień robi z kawałka tekst, a pętla po kawałkach od razu woła `terminal.write`. W bcsv `select` na 560 MB zajmuje 83 MB pamięci zamiast 270, a pierwszy wiersz jest po 2 ms zamiast 141. Gdy błąd może wyjść dopiero na końcu pliku, napisz w `src/`, że początek wyniku jest już wtedy wypisany.
+
 **Zadbaj o to, co przechodzi do następnego kawałka.** Kawałek kończy się po linii, ale komórka CSV w cudzysłowie może trwać dalej. Trzymaj jej początek w rekordzie ze stanem, tak jak `read_next` w bcsv.
 
 **`lines` wybieraj do małej pracy na wierszu** i do czytania na bieżąco. Pętla jest prostsza, ale działa na jednym rdzeniu.
@@ -114,7 +116,7 @@ fn unquoted(cell: String) -> String
 
 W bcsv plik bez cudzysłowów idzie prosto przez `split`: `count` na 56 MB przyspieszył z 17 do 9 ms. Podobnie `parse_float` przed wyrażeniem regularnym skróciło `filter` z 1101 do 352 ms.
 
-**Nie buduj listy, gdy potrzebujesz jednej rzeczy z niej.** Na pytanie „czy linia kończy się w środku komórki” wystarczy przejść po `split(line, quote)` i pamiętać jeden `Bool`, bez listy komórek. Szukając jednej komórki, wyjdź z pętli przez `return`, gdy ją masz. Całość dziel dopiero dla wierszy, które wypisujesz. W bcsv na pliku z cudzysłowami `count` przyspieszył na jednym rdzeniu z 272 do 93 ms, a `stats` z 521 do 196 ms.
+**Nie buduj listy, gdy potrzebujesz jednej rzeczy z niej.** Na pytanie „czy linia kończy się w środku komórki” wystarczy przejść po `split(line, quote)` i pamiętać jeden `Bool`, bez listy komórek. Szukając jednej komórki, wyjdź z pętli przez `return`, gdy ją masz. Całość dziel dopiero dla wierszy, które wypisujesz. W bcsv na pliku z cudzysłowami `count` przyspieszył na jednym rdzeniu z 272 do 96 ms, a `stats` z 521 do 200 ms.
 
 **Skończ, gdy masz to, czego szukasz.** Żeby odczytać trzecią komórkę, nie rób listy wszystkich, tylko wyjdź z pętli:
 

@@ -36,7 +36,7 @@ bcsv/
     table.sowa         read_table i read_next: tekst → wiersze i komórki
     columns.sowa       kolumna po numerze albo po nazwie
     numbers.sowa       odczyt, porównanie i zapis liczb
-    commands.sowa      answer i read_and_answer: polecenie i CSV → tekst wyniku
+    commands.sowa      answer: polecenie i CSV → tekst wyniku; read_and_answer: czyta i wypisuje
   impl/                ciała funkcji z src/
   tests/               testy całego programu, czytania po kawałku i trudnych tabel
   docs/
@@ -44,10 +44,9 @@ bcsv/
     porownanie.md      zgodność z oryginałem, pomiary i braki
 ```
 
-Człowiek czyta `sowa.toml`, `src/` i `docs/`. Terminal i pliki dostają tylko `main` i `read_and_answer`. Reszta to funkcje z tekstu w tekst.
+Człowiek czyta `sowa.toml`, `src/` i `docs/`. Terminal i pliki dostają tylko `main` i `read_and_answer`. Reszta to funkcje z tekstu w tekst. `select` i `filter` wypisują wynik od razu, więc przy błędzie dalej w pliku jego początek jest już wypisany, a kod wyjścia to 2.
 
 ## Czego nie obsługuje
 
 - Innych poleceń i opcji oryginału, np. indeksu, `to-json`, `--strict` i `--jobs`. Pełna lista jest w [porownanie.md](docs/porownanie.md#co-działa-inaczej).
 - Plików, które nie są w UTF-8.
-- Bardzo dużego wyniku. Plik może być większy niż pamięć, ale wynik `select` i `filter` musi się w niej zmieścić, bo program wypisuje go dopiero na końcu.
