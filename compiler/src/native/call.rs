@@ -332,6 +332,10 @@ impl<'a> Low<'a> {
 
     pub fn method(&mut self, e: &Expr, obj: &Expr, name: &str, targs: &[TypeExpr], args: &[Arg]) -> Val {
         let positional = targs.is_empty() && args.iter().all(|a| a.name.is_none());
+        // threads.map(lista, lambda) liczy tu po kolei: wynik jest ten sam.
+        if let ("map", [l, _]) = (name, args) {
+            return self.method(e, &l.value, name, targs, &args[1..]);
+        }
         if let (true, "map" | "filter", [a]) = (positional, name, args) {
             if let ExprKind::Lambda { param, body } = &a.value.kind {
                 let mut set = HashSet::new();

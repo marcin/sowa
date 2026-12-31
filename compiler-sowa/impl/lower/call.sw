@@ -415,6 +415,9 @@ fn filtered_test(c: Ctx, s: Low, f: Expr, keep: Int) -> Low
 
 // call.rs:333
 fn method(c: Ctx, s: Low, e: Expr, object: Expr, name: String, types: List<TypeExpr>, args: List<Arg>) -> MadeVal
+  // threads.map(lista, lambda) liczy tu po kolei: wynik jest ten sam.
+  if name == "map" && len(args) == 2
+    return method(c, s, e, at(args, 0).value, name, types, [at(args, 1)])
   positional = len(types) == 0 && len(args.filter(a => a.name is Named)) == 0
   if positional && (name == "map" || name == "filter") && len(args) == 1
     f = at(args, 0).value

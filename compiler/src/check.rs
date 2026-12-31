@@ -7,6 +7,7 @@ use crate::cases::{Case, cases};
 use crate::codegen::is_cap;
 use crate::env::*;
 use crate::library;
+use crate::moves::expr_names;
 use crate::only;
 use crate::project::{MdFile, Project};
 use crate::runtime::{own_name, RESPONSES};
@@ -699,7 +700,7 @@ impl<'a> Ck<'a> {
         for sec in ["resources", "resources.test"] {
             for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
                 let Value::Table(fields) = &e.value else { continue };
-                if let Some(ty @ ("Window" | "Speaker")) = e.value.str("type") {
+                if let Some(ty @ ("Window" | "Speaker" | "Threads")) = e.value.str("type") {
                     for (k, _) in fields.iter().filter(|(k, _)| k != "type" && k != "only") {
                         self.err("sowa.toml", e.line, format!("[{}] {}: {} nie jest polem {} (jest tylko only)", sec, e.key, k, ty));
                     }
@@ -1216,6 +1217,34 @@ impl<'a> Ck<'a> {
         IO_METHODS.iter().find(|(c, m, ..)| *c == cap && *m == name)
     }
 
+    // threads.map(lista, lambda). Lambda może pracować w kilku wątkach naraz, więc z uprawnień działa w niej
+    // tylko Http: kolejność zapisów w bazie, wypisanych wierszy albo wylosowanych liczb byłaby za każdym razem inna.
+    fn threads_map(&mut self, targs: &[TypeExpr], args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
+        let (true, [list, each]) = (targs.is_empty() && args.iter().all(|a| a.name.is_none()), args) else {
+            return self.err(&f.path, line, "Threads.map bierze listę i lambdę: threads.map(lista, x => …)");
+        };
+        if !matches!(each.value.kind, ExprKind::Lambda { .. }) {
+            return self.err(&f.path, line, "Threads.map bierze listę i lambdę: threads.map(lista, x => …)");
+        }
+        if !self.unhandled(&list.value, None, "Threads.map", line, sc, f) {
+            if let Some(have) = self.kind(&list.value, sc).filter(|k| k != "List") {
+                self.err(&f.path, line, format!("Threads.map bierze List, a dostaje {}", have));
+            }
+        }
+        let mut names: Vec<String> = expr_names(&each.value).into_iter().collect();
+        names.sort();
+        for n in names {
+            let cap = sc.find(&n).and_then(|v| v.ty.clone()).and_then(|t| self.cap(&t));
+            if let Some(cap) = cap.filter(|c| c != "Http") {
+                self.err(
+                    &f.path,
+                    line,
+                    format!("lambda w threads.map działa w kilku wątkach naraz, więc z uprawnień może używać tylko Http, a nie {} ({}); zrób to po threads.map", n, cap),
+                );
+            }
+        }
+    }
+
     // Metoda bazy z env::DB_METHODS: typ uprawnienia i parametry.
     fn db_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<(&'static str, &'static [&'static str])> {
         let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
@@ -1679,6 +1708,10 @@ impl<'a> Ck<'a> {
                         let r = self.lambda_ty(args.first().map(|a| &a.value), self.elem(&t), sc);
                         Some(list_of(r))
                     }
+                    ("Threads", "map") => {
+                        let el = args.first().and_then(|a| self.ty(&a.value, sc)).and_then(|t| self.elem(&t));
+                        Some(list_of(self.lambda_ty(args.get(1).map(|a| &a.value), el, sc)))
+                    }
                     ("Clock", "now") => n("DateTime"),
                     ("Clock", "today") => n("Date"),
                     ("Random", "int") => n("Int"),
@@ -1832,7 +1865,7 @@ impl<'a> Ck<'a> {
                 "filter" | "reverse" => self.want(obj, t, sc),
                 "map" => {
                     for el in args("List", 0) {
-                        if let Some(ExprKind::Lambda { body, .. }) = a.first().map(|a| &a.value.kind) {
+                        if let Some(ExprKind::Lambda { body, .. }) = a.last().map(|a| &a.value.kind) {
                             match body {
                                 LambdaBody::Expr(x) => self.want(x, &el, sc),
                                 LambdaBody::Block(b) => self.want_returns(b, &el, sc),
@@ -2024,12 +2057,14 @@ impl<'a> Ck<'a> {
                     }
                 }
             }
-            ExprKind::Method { obj, name, args, .. } => {
+            ExprKind::Method { obj, name, targs, args } => {
                 self.cap_or_expr(obj, sc, f, d);
                 let ot = self.ty(obj, sc);
                 // Parametr lambdy: Db w transaction, żądanie w serve, element listy w map i filter.
                 let serve = name == "serve" && ot.as_ref().and_then(|t| self.cap(t)).as_deref() == Some("Server");
+                let threads = name == "map" && ot.as_ref().and_then(|t| self.cap(t)).as_deref() == Some("Threads");
                 let pt = match name.as_str() {
+                    "map" if threads => args.first().and_then(|a| self.ty(&a.value, sc)).and_then(|t| self.elem(&t)),
                     "transaction" => Some(self.db_ty.clone()),
                     // Własny rekord Request zastępuje wbudowany HttpRequest.
                     "serve" if serve => Some(named(if self.record("Request").is_some() { "Request" } else { "HttpRequest" })),
@@ -2045,6 +2080,9 @@ impl<'a> Ck<'a> {
                             self.err(&f.path, e.line, format!("{} ({}) nie ma metody {}; dostępne: {}", o, t, name, ms.join(", ")));
                         }
                     }
+                }
+                if threads {
+                    self.threads_map(targs, args, e.line, sc, f);
                 }
                 if let Some(req) = pt.filter(|_| serve) {
                     self.serve(req, args, e.line, sc, f);

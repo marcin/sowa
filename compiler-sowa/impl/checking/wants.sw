@@ -116,7 +116,8 @@ fn want_method(s: State, m: MethodCall, shape: TypeExpr, shapes: List<TypeExpr>)
     return want(s, m.object, shape)
   if m.name != "map" || len(m.args) == 0
     return s
-  lambda = at(m.args, 0).value.kind as Lambda or return s
+  // Lambda jest ostatnia i w lista.map(lambda), i w threads.map(lista, lambda).
+  lambda = at(m.args, len(m.args) - 1).value.kind as Lambda or return s
   var out = s
   for item in args_at(shapes, "List", 0)
     match lambda.body

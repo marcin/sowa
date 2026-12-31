@@ -1744,7 +1744,8 @@ pub mod par {
     }
     // Czy są wątki do pomocy. Pierwsze pytanie tworzy to, czego potrzebują.
     pub(super) fn ready() -> bool {
-        if !PAR || region() != 0 {
+        // Zapytania z threads.map mają swoje stosy, a `deep` liczy się od stosu programu.
+        if !PAR || region() != 0 || HTTP_WAIT.get().is_some() {
             return false;
         }
         if THREADS.load(Relaxed) == 0 {
@@ -2234,7 +2235,7 @@ pub mod par {
             if k >= n {
                 break;
             }
-            own().until.set(now() + time);
+            own().until.set(now().saturating_add(time));
             f(k);
         });
         REGION.store(0, SeqCst);
@@ -2247,6 +2248,42 @@ pub mod par {
         let out: Vec<UnsafeCell<Option<T>>> = (0..n).map(|_| UnsafeCell::new(None)).collect();
         // SAFETY: wynik k ma tylko ten wątek.
         share(n, time, &|k| unsafe { *out[k].get() = f(k) }).then(|| out.into_iter().map(|x| x.into_inner()).collect())
+    }
+    // threads.map z lambdą, która tylko liczy: f(i) dla i < n, wyniki w kolejności listy. Program sam poprosił
+    // o wątki, więc pracują od dwóch elementów i bez sprawdzania, czy to się opłaca.
+    pub fn map<B>(n: usize, f: impl Fn(usize) -> Result<B, Ctl>) -> Result<Rc<Vec<B>>, Ctl> {
+        let mut out = Vec::with_capacity(n);
+        while out.len() < n {
+            let from = out.len();
+            if n - from < 2 || !ready() {
+                out.push(f(from)?);
+                continue;
+            }
+            let threads = THREADS.load(Relaxed);
+            CREW.store(threads, Relaxed);
+            // Małe kawałki, bo jeden element może liczyć się dużo dłużej niż inne.
+            let size = ((n - from) / (threads * 8)).max(1);
+            let at = |k: usize| n.min(from + k * size);
+            let bad = AtomicUsize::new(usize::MAX);
+            let parts = region_run((n - from).div_ceil(size), u64::MAX, &|k| {
+                if k > bad.load(Relaxed) {
+                    return None;
+                }
+                let part = (at(k)..at(k + 1)).map(|i| f(i).ok()).collect::<Option<Vec<B>>>();
+                if part.is_none() {
+                    bad.fetch_min(k, Relaxed);
+                }
+                part
+            });
+            // Kawałek z błędem albo za głębokim stosem liczy jeszcze raz wątek programu: tylko on umie złożyć
+            // komunikat. Dalej idą znowu wątki.
+            let done = parts.into_iter().flatten().map_while(|p| p).flatten();
+            out.extend(done);
+            for i in out.len()..n.min(out.len() + size) {
+                out.push(f(i)?);
+            }
+        }
+        Ok(Rc::new(out))
     }
     // Dopisuje do `all` stany po kolejnych częściach pętli od i do n i oddaje numer obrotu, na którym skończył.
     // None: pętla kończy się błędem.
@@ -5788,6 +5825,8 @@ pub enum Cap {
     ExecutableFiles(Box<dyn FilesApi>),
     Window(Box<dyn WindowApi>),
     Speaker(Box<dyn SpeakerApi>),
+    // threads.map rozpisuje generator, więc wartość nic nie niesie.
+    Threads,
 }
 impl Cap {
     fn name(&self) -> &'static str {
@@ -5803,6 +5842,7 @@ impl Cap {
             Cap::ExecutableFiles(_) => "ExecutableFiles",
             Cap::Window(_) => "Window",
             Cap::Speaker(_) => "Speaker",
+            Cap::Threads => "Threads",
         }
     }
 }
@@ -8231,6 +8271,7 @@ pub fn mk_server(sp: &Spec) -> R {
 }
 pub fn mk_small(sp: &Spec) -> R {
     match sp.ty {
+        "Threads" => Ok(V::Cap(Rc::new(Cap::Threads))),
         "Clock" => Ok(V::Cap(Rc::new(Cap::Clock(match sp.now {
             Some(t) => Some(parse_dt(t)?),
             None => None,
@@ -9224,6 +9265,7 @@ fn serve(site: Site, handler: &V) -> R {
 
 type CurlSetopt = unsafe extern "C" fn(*mut u8, c_int, ...) -> c_int;
 struct Curl {
+    handle: usize,
     init: unsafe extern "C" fn() -> *mut u8,
     setopt: CurlSetopt,
     perform: unsafe extern "C" fn(*mut u8) -> c_int,
@@ -9270,6 +9312,7 @@ fn curl() -> Result<&'static Curl, &'static str> {
             if p.is_null() { Err("libcurl bez potrzebnych funkcji") } else { Ok(p) }
         };
         Ok(Curl {
+            handle: h as usize,
             init: std::mem::transmute(sym(c"curl_easy_init")?),
             setopt: std::mem::transmute(sym(c"curl_easy_setopt")?),
             perform: std::mem::transmute(sym(c"curl_easy_perform")?),
@@ -9331,7 +9374,10 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
         }
         (lib.setopt)(h, CURLOPT_WRITEFUNCTION, curl_write as extern "C" fn(*const u8, usize, usize, *mut u8) -> usize);
         (lib.setopt)(h, CURLOPT_WRITEDATA, &mut out as *mut Vec<u8> as *mut u8);
-        let rc = (lib.perform)(h);
+        let rc = match HTTP_WAIT.get() {
+            Some(wait) => wait(h),
+            None => (lib.perform)(h),
+        };
         (lib.getinfo)(h, CURLINFO_RESPONSE_CODE, &mut code as *mut c_long);
         (lib.cleanup)(h);
         (lib.slist_free_all)(list);
@@ -9342,6 +9388,345 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
         return fail(&why);
     }
     mk("HttpResponse", vec![("status", V::Int(code as i64)), ("body", s(&String::from_utf8_lossy(&out)))])
+}
+
+// ---------- threads.map z Http ----------
+//
+// Zapytania z jednego threads.map trwają naraz, ale program pracuje dalej w jednym wątku systemu. Każde
+// zadanie ma swój stos. Gdy czeka na odpowiedź serwera, oddaje wątek zadaniu, które odpowiedź już ma, a na
+// wszystkie odpowiedzi czeka libcurl (curl_multi). Zadania nie zmieniają się więc w połowie obliczeń i nie
+// potrzebują blokad, a reszta runtime nie musi o nich wiedzieć.
+
+thread_local! {
+    // Jak zadanie czeka na odpowiedź. None: zapytanie wysyła zwykły kod i wątek czeka na nie sam.
+    static HTTP_WAIT: Cell<Option<unsafe fn(*mut u8) -> c_int>> = const { Cell::new(None) };
+}
+
+// f(i) dla i < n, wyniki w kolejności listy. Zadania zaczynają się po kolei. Po błędzie nowe już się nie
+// zaczynają, a błędem całości jest ten o najniższym numerze, czyli ten sam co przy liczeniu po kolei.
+pub fn threads_http<B>(n: usize, f: impl Fn(usize) -> Result<B, Ctl>) -> Result<Rc<Vec<B>>, Ctl> {
+    let out: Vec<Cell<Option<Result<B, Ctl>>>> = (0..n).map(|_| Cell::new(None)).collect();
+    let one = |i: usize| {
+        let x = f(i);
+        let ok = x.is_ok();
+        out[i].set(Some(x));
+        ok
+    };
+    if !tasks::run(n, &one) {
+        for i in 0..n {
+            if !one(i) {
+                break;
+            }
+        }
+    }
+    Ok(Rc::new(out.into_iter().map_while(|x| x.into_inner()).collect::<Result<Vec<B>, Ctl>>()?))
+}
+
+#[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+mod tasks {
+    pub fn run(_: usize, _: &dyn Fn(usize) -> bool) -> bool {
+        false
+    }
+}
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+mod tasks {
+    use super::*;
+
+    // Więcej zapytań naraz serwery często odrzucają.
+    const MOST: usize = 16;
+    // Pamięć stosu zajmuje dopiero to, czego zadanie dotknie. Pod każdym stosem leży strona, której nie wolno dotknąć.
+    const STACK: usize = 256 << 20;
+    const GAP: usize = 64 << 10;
+
+    // Zapisuje rejestry na stosie, a jego adres pod `save`, i przechodzi na stos `to`, zapisany tak samo.
+    #[cfg(target_arch = "aarch64")]
+    #[unsafe(naked)]
+    unsafe extern "C" fn switch(save: *mut usize, to: usize) {
+        core::arch::naked_asm!(
+            "sub sp, sp, #160",
+            "stp x19, x20, [sp]",
+            "stp x21, x22, [sp, #16]",
+            "stp x23, x24, [sp, #32]",
+            "stp x25, x26, [sp, #48]",
+            "stp x27, x28, [sp, #64]",
+            "stp x29, x30, [sp, #80]",
+            "stp d8, d9, [sp, #96]",
+            "stp d10, d11, [sp, #112]",
+            "stp d12, d13, [sp, #128]",
+            "stp d14, d15, [sp, #144]",
+            "mov x9, sp",
+            "str x9, [x0]",
+            "mov sp, x1",
+            "ldp x19, x20, [sp]",
+            "ldp x21, x22, [sp, #16]",
+            "ldp x23, x24, [sp, #32]",
+            "ldp x25, x26, [sp, #48]",
+            "ldp x27, x28, [sp, #64]",
+            "ldp x29, x30, [sp, #80]",
+            "ldp d8, d9, [sp, #96]",
+            "ldp d10, d11, [sp, #112]",
+            "ldp d12, d13, [sp, #128]",
+            "ldp d14, d15, [sp, #144]",
+            "add sp, sp, #160",
+            "ret",
+        )
+    }
+    // Rejestry, które `switch` zdejmie ze stosu, i miejsce, w którym leży adres powrotu.
+    #[cfg(target_arch = "aarch64")]
+    const FRAME: (usize, usize) = (20, 11);
+    #[cfg(target_arch = "x86_64")]
+    #[unsafe(naked)]
+    unsafe extern "C" fn switch(save: *mut usize, to: usize) {
+        core::arch::naked_asm!(
+            "push rbp",
+            "push rbx",
+            "push r12",
+            "push r13",
+            "push r14",
+            "push r15",
+            "mov [rdi], rsp",
+            "mov rsp, rsi",
+            "pop r15",
+            "pop r14",
+            "pop r13",
+            "pop r12",
+            "pop rbx",
+            "pop rbp",
+            "ret",
+        )
+    }
+    // Za adresem powrotu jest jeszcze jedno słowo: funkcja zaczyna się ze stosem przesuniętym o 8 bajtów.
+    #[cfg(target_arch = "x86_64")]
+    const FRAME: (usize, usize) = (8, 6);
+
+    unsafe extern "C" {
+        fn mmap(x: *mut u8, n: usize, prot: c_int, flags: c_int, file: c_int, at: i64) -> *mut u8;
+        fn munmap(x: *mut u8, n: usize) -> c_int;
+        fn mprotect(x: *mut u8, n: usize, prot: c_int) -> c_int;
+    }
+
+    struct Multi {
+        init: unsafe extern "C" fn() -> *mut u8,
+        add: unsafe extern "C" fn(*mut u8, *mut u8) -> c_int,
+        remove: unsafe extern "C" fn(*mut u8, *mut u8) -> c_int,
+        perform: unsafe extern "C" fn(*mut u8, *mut c_int) -> c_int,
+        poll: unsafe extern "C" fn(*mut u8, *mut u8, u32, c_int, *mut c_int) -> c_int,
+        read: unsafe extern "C" fn(*mut u8, *mut c_int) -> *const Msg,
+        cleanup: unsafe extern "C" fn(*mut u8) -> c_int,
+    }
+    // CURLMsg z curl/multi.h; `result` leży w unii ze wskaźnikiem.
+    #[repr(C)]
+    struct Msg {
+        what: c_int,
+        easy: *mut u8,
+        result: c_int,
+    }
+    // Biblioteka jest już wczytana, bo szuka jej curl(). curl_multi_poll ma libcurl od wersji 7.66 z 2019 roku.
+    fn multi() -> Option<Multi> {
+        let lib = curl().ok()?;
+        let sym = |n: &CStr| unsafe {
+            let p = dlsym(lib.handle as *mut u8, n.as_ptr());
+            (!p.is_null()).then_some(p)
+        };
+        // SAFETY: typy są takie jak w curl/multi.h.
+        unsafe {
+            Some(Multi {
+                init: std::mem::transmute(sym(c"curl_multi_init")?),
+                add: std::mem::transmute(sym(c"curl_multi_add_handle")?),
+                remove: std::mem::transmute(sym(c"curl_multi_remove_handle")?),
+                perform: std::mem::transmute(sym(c"curl_multi_perform")?),
+                poll: std::mem::transmute(sym(c"curl_multi_poll")?),
+                read: std::mem::transmute(sym(c"curl_multi_info_read")?),
+                cleanup: std::mem::transmute(sym(c"curl_multi_cleanup")?),
+            })
+        }
+    }
+
+    struct Hub<'a> {
+        f: &'a dyn Fn(usize) -> bool,
+        // Ile jest elementów i który zacznie następne wolne zadanie. Po błędzie next == n.
+        n: usize,
+        next: Cell<usize>,
+        // Stos planisty, gdy pracuje zadanie, i numer tego zadania.
+        home: Cell<usize>,
+        now: Cell<usize>,
+        tasks: Vec<Task>,
+        #[cfg(not(sowa_mini))]
+        panic: Cell<Option<Box<dyn std::any::Any + Send>>>,
+    }
+    struct Task {
+        stack: Cell<usize>,
+        // Zapytanie, na które czeka. Pusty wskaźnik po powrocie do planisty: zadanie się skończyło.
+        easy: Cell<*mut u8>,
+        code: Cell<c_int>,
+    }
+    thread_local! {
+        static HUB: Cell<*const Hub<'static>> = const { Cell::new(std::ptr::null()) };
+    }
+
+    // Zadanie bierze kolejne elementy, dopóki są.
+    extern "C" fn enter() -> ! {
+        // SAFETY: HUB wskazuje na Hub z `run`, które czeka na wszystkie zadania.
+        let hub = unsafe { &*HUB.get() };
+        while hub.next.get() < hub.n {
+            let i = hub.next.get();
+            hub.next.set(i + 1);
+            if !one(hub, i) {
+                hub.next.set(hub.n);
+            }
+        }
+        let task = &hub.tasks[hub.now.get()];
+        task.easy.set(std::ptr::null_mut());
+        // SAFETY: do skończonego zadania nikt nie wraca.
+        unsafe { switch(task.stack.as_ptr(), hub.home.get()) };
+        std::process::exit(101)
+    }
+    #[cfg(sowa_mini)]
+    fn one(hub: &Hub, i: usize) -> bool {
+        (hub.f)(i)
+    }
+    // Panika nie może wyjść poza stos zadania, więc zgłasza ją dopiero `run`.
+    #[cfg(not(sowa_mini))]
+    fn one(hub: &Hub, i: usize) -> bool {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (hub.f)(i))).unwrap_or_else(|p| {
+            let first = hub.panic.take();
+            hub.panic.set(first.or(Some(p)));
+            false
+        })
+    }
+    // Zamiast curl_easy_perform: oddaje wątek planiście, a wraca z wynikiem zapytania.
+    unsafe fn wait(easy: *mut u8) -> c_int {
+        // SAFETY: jak w enter.
+        unsafe {
+            let hub = &*HUB.get();
+            let task = &hub.tasks[hub.now.get()];
+            task.easy.set(easy);
+            switch(task.stack.as_ptr(), hub.home.get());
+            task.code.get()
+        }
+    }
+
+    // false: zadań nie da się uruchomić i nic się nie wykonało.
+    pub fn run(n: usize, f: &dyn Fn(usize) -> bool) -> bool {
+        if n < 2 || HTTP_WAIT.get().is_some() || std::env::var("SOWA_THREADS").is_ok_and(|x| x == "1") {
+            return false;
+        }
+        let Some(m) = multi() else { return false };
+        let count = n.min(MOST);
+        let size = count * STACK;
+        let flags = if cfg!(target_os = "macos") { 0x1042 } else { 0x4022 };
+        // SAFETY: stosy leżą w tej pamięci obok siebie i znikają dopiero, gdy skończą się wszystkie zadania.
+        unsafe {
+            let area = mmap(std::ptr::null_mut(), size, 3, flags, -1, 0);
+            if area as usize == usize::MAX {
+                return false;
+            }
+            let handle = (m.init)();
+            let guarded = (0..count).all(|t| mprotect(area.add(t * STACK), GAP, 0) == 0);
+            if handle.is_null() || !guarded {
+                if !handle.is_null() {
+                    (m.cleanup)(handle);
+                }
+                munmap(area, size);
+                return false;
+            }
+            #[cfg(sowa_mini)]
+            std::more_stack(area as usize, size);
+            let tasks = (0..count)
+                .map(|t| {
+                    // Tak wygląda stos po `switch` z początku funkcji enter.
+                    let sp = (area.add((t + 1) * STACK) as *mut usize).sub(FRAME.0);
+                    sp.add(FRAME.1).write(enter as extern "C" fn() -> ! as usize);
+                    Task { stack: Cell::new(sp as usize), easy: Cell::new(std::ptr::null_mut()), code: Cell::new(0) }
+                })
+                .collect();
+            let hub = Hub {
+                f,
+                n,
+                next: Cell::new(0),
+                home: Cell::new(0),
+                now: Cell::new(0),
+                tasks,
+                #[cfg(not(sowa_mini))]
+                panic: Cell::new(None),
+            };
+            HUB.set(&hub as *const Hub as *const Hub<'static>);
+            HTTP_WAIT.set(Some(wait));
+            plan(&hub, &m, handle);
+            HTTP_WAIT.set(None);
+            HUB.set(std::ptr::null());
+            #[cfg(sowa_mini)]
+            std::more_stack(0, 0);
+            (m.cleanup)(handle);
+            munmap(area, size);
+            #[cfg(not(sowa_mini))]
+            if let Some(p) = hub.panic.take() {
+                std::panic::resume_unwind(p);
+            }
+        }
+        true
+    }
+    // SAFETY: wszystko, co dostaje, jest gotowe do pracy.
+    unsafe fn plan(hub: &Hub, m: &Multi, handle: *mut u8) {
+        // Zadania, które mają już odpowiedź, i te, które na nią czekają.
+        let (mut ready, mut waiting, mut started) = (std::collections::VecDeque::new(), 0, 0);
+        loop {
+            let t = match ready.pop_front() {
+                Some(t) => t,
+                None if started < hub.tasks.len() && hub.next.get() < hub.n => {
+                    started += 1;
+                    started - 1
+                }
+                None if waiting == 0 => return,
+                None => {
+                    let mut left = 0;
+                    unsafe {
+                        let bad = (m.perform)(handle, &mut left) != 0;
+                        loop {
+                            let msg = (m.read)(handle, &mut left);
+                            if msg.is_null() {
+                                break;
+                            }
+                            // 1: CURLMSG_DONE. remove zwalnia msg, więc najpierw odczyt.
+                            let (what, easy, code) = ((*msg).what, (*msg).easy, (*msg).result);
+                            if let Some(t) = hub.tasks.iter().position(|t| t.easy.get() == easy).filter(|_| what == 1) {
+                                (m.remove)(handle, easy);
+                                hub.tasks[t].easy.set(std::ptr::null_mut());
+                                hub.tasks[t].code.set(code);
+                                waiting -= 1;
+                                ready.push_back(t);
+                            }
+                        }
+                        if ready.is_empty() && (bad || (m.poll)(handle, std::ptr::null_mut(), 0, 1000, &mut left) != 0) {
+                            // libcurl nie może pracować dalej, więc żadne z tych zapytań się nie uda.
+                            for (t, task) in hub.tasks.iter().enumerate().filter(|(_, t)| !t.easy.get().is_null()) {
+                                (m.remove)(handle, task.easy.replace(std::ptr::null_mut()));
+                                task.code.set(FAILED);
+                                ready.push_back(t);
+                            }
+                            waiting = 0;
+                        }
+                    }
+                    continue;
+                }
+            };
+            let task = &hub.tasks[t];
+            hub.now.set(t);
+            unsafe { switch(hub.home.as_ptr(), task.stack.get()) };
+            let easy = task.easy.get();
+            if !easy.is_null() {
+                if unsafe { (m.add)(handle, easy) } == 0 {
+                    waiting += 1;
+                } else {
+                    task.easy.set(std::ptr::null_mut());
+                    task.code.set(FAILED);
+                    ready.push_back(t);
+                }
+            }
+        }
+    }
+    // CURLE_FAILED_INIT
+    const FAILED: c_int = 2;
 }
 
 // ---------- Mailer: SMTP przez libcurl ----------
