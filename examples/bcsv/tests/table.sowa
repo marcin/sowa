@@ -20,3 +20,17 @@ test Cudzysłów w ostatnim wierszu nie zmienia wcześniejszych
   text = "a,b\n\n1,ż\n\n"
   read_table(text + "x", comma()).rows == ["a,b", "", "1,ż", "", "x"]
   read_table(text + "\"x\"", comma()).rows == ["a,b", "", "1,ż", "", "\"x\""]
+
+// Cudzysłów otwiera komórkę tylko na jej początku, a podwojony w środku niczego nie zamyka.
+test Która linia kończy się w środku komórki
+  dialect = comma()
+  read_table("\"a", dialect).ending == Unclosed(line: 1, byte: 1)
+  read_table("x,\"", dialect).ending == Unclosed(line: 1, byte: 3)
+  read_table("\"a\"\"", dialect).ending == Unclosed(line: 1, byte: 1)
+  read_table("a\"b,\"c", dialect).ending == Unclosed(line: 1, byte: 5)
+  read_table("\"a\"b,\"c", dialect).ending == Unclosed(line: 1, byte: 6)
+  read_table("\"a,\"\",\"", dialect).ending == Finished
+  read_table("x,\"\"", dialect).ending == Finished
+  read_table("a\"\"b\"", dialect).ending == Finished
+  read_table("a\"\"", dialect).ending == Finished
+  read_table("\"a\"b\"", dialect).ending == Finished

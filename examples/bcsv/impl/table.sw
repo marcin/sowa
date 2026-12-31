@@ -121,11 +121,23 @@ fn split_returns(text: String, last_break: String) -> List<Line>
       out = out + [Line(text: piece, break: "\r")]
   return out
 
+// Czy linia kończy się w środku komórki. Podział po cudzysłowie daje kawałki na zewnątrz i w środku komórek.
+// Cudzysłów otwiera komórkę na początku linii i zaraz za separatorem. Pusty kawałek między cudzysłowami za komórką
+// to podwojony cudzysłów, więc komórka trwa dalej.
 fn ends_inside(line: String, dialect: Dialect) -> Bool
   if not contains(line, dialect.quote)
     return false
-  parts = cells(line, dialect)
-  return quoted_text(at(parts, len(parts) - 1), dialect.quote) is NotClosed
+  opening = dialect.separator + dialect.quote
+  var inside = false
+  var was_inside = true
+  for piece in split(line, dialect.quote)
+    if inside
+      inside = false
+      was_inside = true
+    else
+      inside = (piece == "" && was_inside) || contains(piece + dialect.quote, opening)
+      was_inside = false
+  return was_inside
 
 fn cells(row: String, dialect: Dialect) -> List<String>
   if row == ""

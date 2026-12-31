@@ -114,6 +114,8 @@ fn unquoted(cell: String) -> String
 
 W bcsv plik bez cudzysłowów idzie prosto przez `split`: `count` na 56 MB przyspieszył z 17 do 9 ms. Podobnie `parse_float` przed wyrażeniem regularnym skróciło `filter` z 1101 do 352 ms.
 
+**Nie buduj listy, gdy potrzebujesz jednej rzeczy z niej.** Na pytanie „czy linia kończy się w środku komórki” wystarczy przejść po `split(line, quote)` i pamiętać jeden `Bool`, bez listy komórek. Szukając jednej komórki, wyjdź z pętli przez `return`, gdy ją masz. Całość dziel dopiero dla wierszy, które wypisujesz. W bcsv na pliku z cudzysłowami `count` przyspieszył na jednym rdzeniu z 272 do 93 ms, a `stats` z 521 do 196 ms.
+
 **Skończ, gdy masz to, czego szukasz.** Żeby odczytać trzecią komórkę, nie rób listy wszystkich, tylko wyjdź z pętli:
 
 ```

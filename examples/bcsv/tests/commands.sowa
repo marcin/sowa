@@ -37,3 +37,10 @@ test Liczby zbierają się ze wszystkich części
   r = run_main(args: ["stats", "n"], input: "n\n1\nx\n\n2\n6\n")
   r.code == 0
   r.output == "count,sum,min,max,mean,stddev\n3,9.0,1.0,6.0,3.0,2.160246899469287\n"
+
+test Komórka z separatorem w środku nie przesuwa kolumn
+  input = "a,b,n\n\"x,y,z\",\"1,5\",2\n\"p\",\"q\",\"4\"\nbez,cudzysłowu,6\n\"za krótki\"\n"
+  run_main(args: ["stats", "n"], input: input).output == "count,sum,min,max,mean,stddev\n3,12.0,2.0,6.0,4.0,1.632993161855452\n"
+  run_main(args: ["filter", "b", "==", "1,5"], input: input).output == "a,b,n\n\"x,y,z\",\"1,5\",2\n"
+  run_main(args: ["filter", "a", "==", "x,y,z"], input: input).output == "a,b,n\n\"x,y,z\",\"1,5\",2\n"
+  run_main(args: ["filter", "n", "==", ""], input: input).output == "a,b,n\nza krótki\n"

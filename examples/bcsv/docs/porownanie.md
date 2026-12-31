@@ -4,14 +4,14 @@
 
 W skrócie:
 
-- **Wynik jest ten sam** w 51 500 losowych wywołań, razem z komunikatami błędów i kodem wyjścia. Różnice zostały przy skrajnych liczbach w `stats` i w opcjach, których kopia nie ma.
-- **Kopia ma 1074 linie**: 221 w `src/` do przeczytania i 853 w `impl/`.
+- **Wynik jest ten sam** w 55 500 losowych wywołań, razem z komunikatami błędów i kodem wyjścia. Różnice zostały przy skrajnych liczbach w `stats` i w opcjach, których kopia nie ma.
+- **Kopia ma 1104 linie**: 221 w `src/` do przeczytania i 883 w `impl/`.
 - **Na pliku 40 KB oba programy działają ok. 2 ms.** Tyle samo trwa `headers` na każdym pliku, bo oba czytają tylko jego początek.
 - **Na pliku 560 MB bez cudzysłowów szybsza jest Sowa** w `select`, `stats` i obu `filter`, 1,1–1,9 raza. `count` i `headers` trwają tyle samo. Dotyczy to `sowa build` (przez Rust, domyślnie). Na pliku 56 MB Sowa wygrywa oba `filter` i minimalnie `select`, a `count` i `stats` są o 2 ms wolniejsze.
-- **Z cudzysłowami zwykle szybszy jest Blood**: 1,2–1,7 raza, a w `count` ok. 3 razy. Sowa wygrywa tylko `filter amount`.
-- **Sowa płaci za to procesorem.** Dzieli pracę między rdzenie i razem zużywa ich 3–6 razy więcej niż oryginał, a przy cudzysłowach 12–35 razy. Na jednym rdzeniu Blood jest szybszy wszędzie: 2–4 razy, a przy cudzysłowach 10–27 razy.
+- **Z cudzysłowami na pliku 532 MB Sowa wygrywa `stats` i oba `filter`**, 1,1–1,6 raza, a `select` trwa tyle samo. `count` jest szybszy w Bloodzie 1,5 raza. Na pliku 67 MB Sowa wygrywa oba `filter`, Blood jest o ok. 10% szybszy w `select` i `stats`, a w `count` 2 razy.
+- **Sowa płaci za to procesorem.** Dzieli pracę między rdzenie i razem zużywa ich 3–6 razy więcej niż oryginał, a przy cudzysłowach 8–14 razy. Na jednym rdzeniu Blood jest szybszy wszędzie: 2–4 razy, a przy cudzysłowach 6–9 razy.
 - **Pamięć nie rośnie z plikiem.** `count` potrzebuje ok. 10 MB, a `stats` 27–56 MB, także na pliku 560 MB. W `select` i `filter` dochodzi wynik, trzymany w pamięci do końca. Oryginałowi wystarczają 3 MB.
-- **`sowa build --native` buduje w 0,01 s zamiast 0,7 s, ale program jest dużo wolniejszy**: 3–9 razy, a przy cudzysłowach 19–22 razy, bo używa jednego rdzenia.
+- **`sowa build --native` buduje w 0,01 s zamiast 0,7 s, ale program jest dużo wolniejszy**: 3–9 razy, a przy cudzysłowach 8–19 razy, bo używa jednego rdzenia.
 
 ## Zgodność bajt w bajt
 
@@ -19,7 +19,7 @@ Porównano stdout, stderr i kod wyjścia programu po `sowa build` z oryginałem.
 
 | Wejście | Różnice |
 |---|---|
-| 51 500 losowych wywołań, co trzecie na pliku z tysiącami wierszy, każde także z plikiem czytanym po jednej linii i po `--native` | 0 |
+| 55 500 losowych wywołań (4000 po ostatniej zmianie), co trzecie na pliku z tysiącami wierszy, każde także z plikiem czytanym po jednej linii i po `--native` | 0 |
 | 40 wywołań na pięciu plikach od 0,6 do 1,5 mln wierszy, w tym dwóch ze złym UTF-8 | 4, wszystkie przy złym UTF-8 |
 | 40 000 losowych wywołań na małych plikach, z trudnymi argumentami, zanim kopia zaczęła czytać kawałkami | 0 |
 | 9000 losowych wywołań `stats` i `filter` na trudnych liczbach | 232, opisane niżej |
@@ -48,8 +48,8 @@ Pliki i opcje:
 | | Sowa | Blood |
 |---|---|---|
 | do przeczytania przez człowieka | 221 (`src/`) | – |
-| kod | 853 (`impl/`) | – |
-| razem, bez pustych linii i komentarzy | 910 | 7934 |
+| kod | 883 (`impl/`) | – |
+| razem, bez pustych linii i komentarzy | 936 | 7934 |
 
 To nie jest porównanie języków. W 7934 liniach Blooda są też funkcje, których kopia nie ma, wątki i ręcznie pisany SIMD. Pominięte są tylko testy oraz pliki `index.blood` i `json.blood`.
 
@@ -73,26 +73,26 @@ Plik z dwiema kolumnami w cudzysłowach, 67 MB:
 
 | Polecenie | `sowa build` (Rust, domyślnie) | `sowa build --native` | Blood |
 |---|---|---|---|
-| `count` | 29 ms | 570 ms | **10 ms** |
-| `headers` | 2,1 ms | 2,7 ms | **1,9 ms** |
-| `select 3,1` | 55 ms | 1077 ms | **41 ms** |
-| `filter amount > 500` | **62 ms** | 1353 ms | 69 ms |
-| `filter city == Kraków` | 55 ms | 1162 ms | **38 ms** |
-| `stats amount` | 57 ms | 1103 ms | **34 ms** |
-| pamięć (w `headers` 3 MB) | 12–80 MB | 20–52 MB | **3 MB** |
+| `count` | 20 ms | 155 ms | **10 ms** |
+| `headers` | 1,9 ms | 2,3 ms | 1,8 ms |
+| `select 3,1` | 46 ms | 663 ms | **41 ms** |
+| `filter amount > 500` | **48 ms** | 927 ms | 69 ms |
+| `filter city == Kraków` | **35 ms** | 555 ms | 37 ms |
+| `stats amount` | 37 ms | 438 ms | **33 ms** |
+| pamięć (w `headers` 3 MB) | 11–81 MB | 20–54 MB | **3 MB** |
 
 Większe pliki, po `sowa build` (mediana z 5): 560 MB i 15 mln wierszy bez cudzysłowów, 532 MB i 12 mln wierszy z cudzysłowami:
 
 | Polecenie | Sowa, bez cudzysłowów | Blood, bez cudzysłowów | Sowa, z cudzysłowami | Blood, z cudzysłowami |
 |---|---|---|---|---|
-| `count` | 62 ms | 62 ms | 198 ms | **73 ms** |
-| `headers` | 2,0 ms | 1,9 ms | 2,3 ms | **1,9 ms** |
-| `select 3,1` | **175 ms** | 236 ms | 393 ms | **317 ms** |
-| `filter amount > 500` | **176 ms** | 329 ms | **459 ms** | 538 ms |
-| `filter city == Kraków` | **127 ms** | 217 ms | 391 ms | **289 ms** |
-| `stats amount` | **197 ms** | 224 ms | 402 ms | **256 ms** |
-| pamięć przy `count` i `stats` | 9–56 MB | **3 MB** | 12–50 MB | **3 MB** |
-| pamięć przy `select` i `filter` | 144–344 MB | **3 MB** | 137–310 MB | **3 MB** |
+| `count` | 62 ms | 62 ms | 108 ms | **72 ms** |
+| `headers` | 2,0 ms | 1,9 ms | 2,0 ms | 1,8 ms |
+| `select 3,1` | **175 ms** | 236 ms | 307 ms | 314 ms |
+| `filter amount > 500` | **176 ms** | 329 ms | **344 ms** | 537 ms |
+| `filter city == Kraków` | **127 ms** | 217 ms | **229 ms** | 289 ms |
+| `stats amount` | **197 ms** | 224 ms | **236 ms** | 260 ms |
+| pamięć przy `count` i `stats` | 9–56 MB | **3 MB** | 11–52 MB | **3 MB** |
+| pamięć przy `select` i `filter` | 144–344 MB | **3 MB** | 137–316 MB | **3 MB** |
 
 Tyle samo pracy na jednym rdzeniu (`SOWA_THREADS=1`) i łączny czas procesora wszystkich rdzeni, pliki 56 i 67 MB:
 
@@ -102,9 +102,9 @@ Tyle samo pracy na jednym rdzeniu (`SOWA_THREADS=1`) i łączny czas procesora w
 | `select 3,1`, bez cudzysłowów | 104 ms | 152 ms | **24 ms** |
 | `filter amount > 500`, bez cudzysłowów | 95 ms | 139 ms | **33 ms** |
 | `stats amount`, bez cudzysłowów | 62 ms | 82 ms | **23 ms** |
-| `count`, z cudzysłowami | 272 ms | 313 ms | **9 ms** |
-| `filter amount > 500`, z cudzysłowami | 675 ms | 820 ms | **67 ms** |
-| `stats amount`, z cudzysłowami | 521 ms | 634 ms | **32 ms** |
+| `count`, z cudzysłowami | 93 ms | 120 ms | **9 ms** |
+| `filter amount > 500`, z cudzysłowami | 466 ms | 590 ms | **67 ms** |
+| `stats amount`, z cudzysłowami | 196 ms | 253 ms | **32 ms** |
 
 Program po `sowa build` ma 1017 KB, po `sowa build --native` 1298 KB, a oryginał 1695 KB, ale oryginał umie więcej. Z tego samego powodu nie ma tu porównania czasów budowania z Bloodem. Sama Sowa sprawdza ten projekt i uruchamia jego testy w ok. 0,01 s. Od zera `sowa build` trwa 0,7 s, a `sowa build --native` 0,01 s.
 
@@ -112,14 +112,14 @@ Program po `sowa build` ma 1017 KB, po `sowa build --native` 1298 KB, a orygina�
 
 - **Oba programy czytają plik kawałkami.** Kopia robi to przez `files.chunks()` i `terminal.chunks()`, po kilka MB naraz. Wcześniej wczytywała cały plik: `headers` na 560 MB trwało 67 ms i zajmowało 683 MB. Kawałek zamieniony na tekst nie jest kopiowany.
 - **Oryginał szuka znaków blokami (SIMD) i nie tworzy listy wierszy.** Kopia dzieli kawałek funkcją `split`, więc każda linia trafia najpierw na listę.
-- **Kopia używa wielu rdzeni.** Kompilator [sam dzieli pętle](../../../docs/kompilacja.md#pętle-na-wielu-rdzeniach), bo funkcje w `impl/`, które liczą, nie mają uprawnień. W kodzie przykładu nic o tym nie ma. Na mniejszym komputerze przewaga maleje. Na pliku 56 MB bez cudzysłowów `select`, oba `filter` i `stats` trwają przy 8 wątkach 26, 26, 15 i 24 ms, a przy 4 wątkach 37, 36, 19 i 29 ms, czyli poza `filter city` dłużej niż w oryginale. `filter amount` na pliku z cudzysłowami już przy 8 wątkach trwa 110 ms. Oryginał ma opcję `--jobs`, ale domyślnie używa jednego rdzenia i tak był mierzony.
-- **Cudzysłowy kosztują najwięcej.** Wiersz z cudzysłowem kopia dzieli na komórki dwa razy: raz, żeby sprawdzić, czy się kończy, a drugi raz w poleceniu, które potrzebuje komórek.
+- **Kopia używa wielu rdzeni.** Kompilator [sam dzieli pętle](../../../docs/kompilacja.md#pętle-na-wielu-rdzeniach), bo funkcje w `impl/`, które liczą, nie mają uprawnień. W kodzie przykładu nic o tym nie ma. Na mniejszym komputerze przewaga maleje. Na pliku 56 MB bez cudzysłowów `select`, oba `filter` i `stats` trwają przy 8 wątkach 26, 26, 15 i 24 ms, a przy 4 wątkach 37, 36, 19 i 29 ms, czyli poza `filter city` dłużej niż w oryginale. `filter amount` na pliku z cudzysłowami już przy 8 wątkach trwa 81 ms, też dłużej niż w oryginale. Oryginał ma opcję `--jobs`, ale domyślnie używa jednego rdzenia i tak był mierzony.
+- **Cudzysłowy kosztują najwięcej.** Wiersz z cudzysłowem kopia przegląda dwa razy: raz, żeby sprawdzić, czy się kończy, a drugi raz w poleceniu, które potrzebuje komórek. Pierwsze przejście dzieli linię tylko po cudzysłowach i nie robi listy komórek. `count` nie robi drugiego, więc zyskał najwięcej: na jednym rdzeniu 93 ms zamiast 272.
 
 W `impl/` dużo dały trzy krótkie drogi dla częstych przypadków:
 
 - {read_number} najpierw próbuje `parse_float`, a wyrażenia regularnego używa tylko przy nietypowym zapisie. `filter amount > 500` przyspieszył z 1101 do 352 ms.
 - {read_next} sprawdza na początku, czy w kawałku jest cudzysłów albo `\r`. Gdy ich nie ma, każda linia jest wierszem i wystarcza `split`. Gdy są tylko cudzysłowy, sprawdza osobną pętlą, czy któraś komórka przechodzi do następnej linii. Zwykle żadna, więc znowu wystarcza `split`.
-- {one_cell} w wierszu bez cudzysłowów kończy na szukanej komórce i nie robi listy pozostałych. Na jednym rdzeniu `stats` przyspieszył z 88 do 62 ms, razem z szybszym czytaniem krótkich liczb w runtime.
+- {one_cell} w wierszu bez cudzysłowów kończy na szukanej komórce i nie robi listy pozostałych. Na jednym rdzeniu `stats` przyspieszył z 88 do 62 ms, razem z szybszym czytaniem krótkich liczb w runtime. W wierszu z cudzysłowami robi to samo {quoted_cell}. `filter` dzieli więc na wszystkie komórki tylko te wiersze, które wypisuje.
 
 Resztę dały kompilator i runtime, bez zmiany kodu przykładu.
 
@@ -132,7 +132,7 @@ Przy pisaniu tej kopii wyszedł też błąd: `parse_money` przy za dużej kwocie
 
 ## Testy
 
-`sowa test` uruchamia 48 przykładów z `src/`, 25 bloków z [zalozenia.md](zalozenia.md) i 16 testów z `tests/`. Kawałek pliku ma w nich zawsze jedną linię, więc granice kawałków są sprawdzane często. Testy mutacyjne (`sowa test --mutate`) wykrywają 336 z 350 zmian w kodzie. Pozostałe 14:
+`sowa test` uruchamia 48 przykładów z `src/`, 25 bloków z [zalozenia.md](zalozenia.md) i 18 testów z `tests/`. Kawałek pliku ma w nich zawsze jedną linię, więc granice kawałków są sprawdzane często. Testy mutacyjne (`sowa test --mutate`) wykrywają 349 z 363 zmian w kodzie. Pozostałe 14:
 
 - 13 nie zmienia wyniku programu, np. `<` na `<=` przy szukaniu najmniejszej liczby. Sześć z nich wyłącza krótką drogę dla prostych danych, więc program jest tylko wolniejszy,
 - `>=` na `>` w sumie w `stats` ma znaczenie tylko dla dwóch liczb o tej samej wartości bezwzględnej, a wtedy nic nie ginie.

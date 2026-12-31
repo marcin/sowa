@@ -13107,6 +13107,18 @@ pub fn str_contains(t: &str, part: &str) -> bool {
         [] => true,
         [x] if t.len() > WIDE => wide_has(t.as_bytes(), *x),
         [x] => find_byte(t.as_bytes(), 0, *x) < t.len(),
+        // Dwa bajty to częsty przypadek, np. separator i cudzysłów, a wtedy nie trzeba wołać memcmp.
+        [x, y] => {
+            let h = t.as_bytes();
+            let mut i = find_byte(h, 0, *x);
+            while i + 1 < h.len() {
+                if h[i + 1] == *y {
+                    return true;
+                }
+                i = find_byte(h, i + 1, *x);
+            }
+            false
+        }
         // Kawałek bez swojego pierwszego bajtu w tekście nie wymaga zwykłego szukania.
         [x, ..] => {
             let i = find_byte(t.as_bytes(), 0, *x);
