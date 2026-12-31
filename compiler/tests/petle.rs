@@ -372,3 +372,116 @@ fn kawalek_listy_jednym_kopiowaniem() {
         }
     });
 }
+
+// Lista z kolejnych kawałków dużego tekstu pamięta tylko ich pozycje (near i spush_part w runtime.rs). Gdy kawałki
+// nie leżą obok siebie albo są zmienione, zostaje zwykłą listą. Tekst ma ponad 64 KB, bo od tylu to działa.
+const PIECES: &str = r#"
+// Pętlę bez wywołania funkcji kompilator zostawia na jednym wątku.
+fn size(line: String) -> Int
+  return len(line)
+
+fn kept(lines: List<String>, least: Int, before: List<String>) -> List<String>
+  var out = before
+  for line in lines
+    if size(line) >= least
+      out = out + [line]
+  return out
+
+fn changed(lines: List<String>, which: String) -> List<String>
+  var out = []
+  for line in lines
+    if size(line) == size(which) && line == which
+      out = out + ["[" + line + "]"]
+    else
+      out = out + [line]
+  return out
+
+fn doubled(lines: List<String>) -> List<String>
+  var out = []
+  for line in lines
+    out = out + [line]
+    if size(line) == 3
+      out = out + [line]
+  return out
+
+fn two(lines: List<String>) -> String
+  var short = []
+  var long = []
+  for line in lines
+    if size(line) < 5
+      short = short + [line]
+    else
+      long = long + [line]
+  return join(short, "\n") + "|" + join(long, "\n")
+
+fn numbered(count: Int, gap: String) -> String
+  var out = ""
+  var i = 0
+  while i < count
+    out = out + to_string(i * i) + gap
+    if i % 5 == 0
+      out = out + gap + "żółw i 🦉" + gap
+    if i % 11 == 0
+      out = out + "dłuższa linia, która nie mieści się w środku " + to_string(i) + gap
+    i = i + 1
+  return out
+
+fn show(terminal: Terminal, name: String, xs: List<String>)
+  more = xs + ["koniec", ""]
+  terminal.write(name + " " + to_string(len(xs)) + " " + to_string(xs == more) + "\n")
+  terminal.write(join(xs, "\n") + "\n" + join(xs, ";") + "\n" + join(more, "") + "\n")
+
+fn main(terminal: Terminal)
+  for gap in ["\n", ";", "\t\t", "ż"]
+    text = numbered(6000, gap)
+    lines = split(text, gap)
+    show(terminal, "wszystkie", kept(lines, 0, []))
+    show(terminal, "bez pustych", kept(lines, 1, []))
+    show(terminal, "długie", kept(lines, 20, []))
+    show(terminal, "żadna", kept(lines, 1000, []))
+    show(terminal, "po innych", kept(lines, 0, ["a", "b"]))
+    show(terminal, "zmienione", changed(lines, "25"))
+    show(terminal, "zmieniona pierwsza", changed(lines, "0"))
+    show(terminal, "podwójne", doubled(lines))
+    show(terminal, "od środka", kept(split(drop_prefix(text, "0" + gap + gap), gap), 0, []))
+    show(terminal, "drugi raz", kept(kept(lines, 0, []), 2, []))
+    terminal.write(two(lines) + "\n")
+"#;
+
+#[test]
+fn lista_kawalkow_duzego_tekstu() {
+    let code = one("kawalki", PIECES);
+    for part in ["= near(", "= kept("] {
+        assert!(code.contains(part), "w kodzie programu brakuje {part}");
+    }
+}
+
+// W tekście ponad 2 MB jednego znaku szukają wątki, każdy w swojej części po 256 KB.
+const SEARCH: &str = r#"
+fn letters(count: Int) -> String
+  if count == 0
+    return ""
+  half = letters(count / 2)
+  if count % 2 == 1
+    return half + half + "a"
+  return half + half
+
+fn found(text: String, mark: String) -> String
+  if contains(text, mark)
+    return "jest"
+  return "brak"
+
+fn main(terminal: Terminal)
+  var a = "abcdefgh"
+  while len(a) < 2200000
+    a = a + a
+  terminal.write(found(a, "x") + found(a, "h") + to_string(contains(a, "x")) + to_string(contains(a, "a")) + "\n")
+  for at in [0, 262143, 262144, 262145, 524287, 524288, 2097151, 2097152, len(a)]
+    text = letters(at) + "x" + letters(len(a) - at)
+    terminal.write(found(text, "x") + found(text, "y") + to_string(contains(text, "x")) + to_string(contains(text, "y")) + "\n")
+"#;
+
+#[test]
+fn jeden_znak_w_duzym_tekscie() {
+    one("szukanie", SEARCH);
+}

@@ -9,6 +9,8 @@ fn comma() -> Dialect
 
 fn read_table(text: String, dialect: Dialect) -> Table
   content = drop_prefix(text, char(65279))
+  if not contains(content, dialect.quote) && not contains(content, "\r")
+    return Table(rows: plain_rows(content), ending: Finished)
   lines = read_lines(content)
   var rows = []
   // Wiersz, w którym otwarta komórka przeszła do następnej linii.
@@ -37,6 +39,20 @@ fn read_table(text: String, dialect: Dialect) -> Table
   return Table(rows: rows, ending: Unclosed(
     line: max_one(line_breaks(content) - line_breaks(open) + 1),
     byte: max_one(len(to_bytes(text)) - len(to_bytes(open)) + 1)))
+
+// Wiersze tekstu bez cudzysłowów i bez \r. Każda linia jest wtedy wierszem, więc nie trzeba do nich zaglądać.
+fn plain_rows(text: String) -> List<String>
+  lines = split(text, "\n")
+  var count = len(lines)
+  // Za końcem ostatniej linii nie ma już wiersza.
+  if at(lines, count - 1) == ""
+    count = count - 1
+  var rows = []
+  var i = 0
+  while i < count
+    rows = rows + [at(lines, i)]
+    i = i + 1
+  return rows
 
 fn line_breaks(text: String) -> Int
   return len(read_lines(text + "x")) - 1
