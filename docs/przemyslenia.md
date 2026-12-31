@@ -318,8 +318,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `List<String>` z `NotText` zamiast `Bytes`: błąd mógłby pojawić się dopiero w środku pętli, a typ listy nie umie tego powiedzieć. `Bytes` nadają się też do plików binarnych,
   - rozmiar kawałka jako argument: jeszcze jedna rzecz do zrozumienia przy czytaniu, a program nie ma z niej pożytku,
   - kawałki cięte w dowolnym miejscu: każdy program musiałby sam sklejać przecięte litery i linie,
-  - stałe kawałki po 1 MB: za mało pracy na wiele rdzeni. Większe niż 8 MB (16–64 MB): więcej pamięci bez zysku na dużych plikach,
+  - stałe kawałki po 1 MB: za mało pracy na wiele rdzeni. Większe niż 8 MB (16–64 MB): więcej pamięci bez zysku na dużych plikach. Z 8 MB zeszliśmy potem do 4 MB (następny punkt),
   - wypisywanie wyniku `select` i `filter` w bcsv na bieżąco: pamięć byłaby stała, ale przy błędzie na końcu pliku zostałaby połowa wyniku, a specyfikacja obiecuje, że jej nie ma.
+- **Tekst z kawałka bez kopiowania (2026-12-31).** `to_text` na bajtach od 64 KB nie kopiuje ich, tylko sprawdza UTF-8 i daje tekst na tej samej pamięci. Przed każdym dużym blokiem pamięci jest 32 bajty miejsca na nagłówek tekstu. Kopia powstaje, gdy ktoś zmienia tekst albo bajty, a drugi z nich jest jeszcze używany. W kodzie w Sowie nic się nie zmieniło. Razem z mniejszym kawałkiem (4 MB) i odczytem jednej komórki zamiast całego wiersza `stats` w bcsv na 56 MB zużywa 82 ms procesora zamiast 123 i 27 MB pamięci zamiast 67. Kawałek 4 MB zamiast 8 MB to 13 MB mniej w `stats`, ale na 560 MB `select` trwa 175 ms zamiast 157. Odrzucone:
+  - własny typ bajtów zamiast `Vec<u8>` w Ruście: zmiana w ok. 60 miejscach runtime dla jednego szybszego przejścia,
+  - `Vec::from_raw_parts` na środku większego bloku: Rust oddaje pamięć pod adresem i z rozmiarem, które musi znać alokator, więc to błąd pamięci,
+  - nagłówek tekstu za danymi albo przesunięcie danych w miejscu: tekst rośnie w tę stronę, a przesunięcie kosztuje tyle co kopia,
+  - kawałki 1–3 MB: mniej pamięci (16–23 MB), ale `stats` na 560 MB trwa 214–407 ms zamiast 196.
 - **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
   - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
   - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,

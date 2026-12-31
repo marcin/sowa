@@ -63,7 +63,8 @@ fn add_text(before: Progress, text: String, work: Work) -> Progress | Failure
     now = try begin(now, first_cells(rows, work.dialect), work)
   table = Table(rows: rows, ending: Finished)
   // Cudzysłowów zwykle nie ma, a jedno szukanie w całym tekście jest tańsze niż osobne w każdym wierszu.
-  quoted = contains(text, work.dialect.quote) || before.reading.started != []
+  // Komórkę otwartą wcześniej też zamyka dopiero cudzysłów w tym tekście.
+  quoted = contains(text, work.dialect.quote)
   match work.command
     Count => return now
     Headers => return now
