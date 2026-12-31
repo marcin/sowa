@@ -109,7 +109,7 @@ Wyjątkiem są pliki strony z pola `static` ([zalozenia.md](zalozenia.md#serwer)
 | kod wysyła dane nie tam, gdzie trzeba | uprawnienia z zasobem: każdy `Mailer` to serwer z `sowa.toml`, adresu nie da się podać w kodzie |
 | prywatna funkcja w `impl/` po cichu używa zasobu | `only` przy zasobie: jego metodę wolno wywołać tylko w podanych modułach ([zatwierdzanie.md](zatwierdzanie.md#gdzie-wolno-używać-zasobu-only)) |
 | wyciek danych wrażliwych | typ `Secret` / `Pii`, którego nie da się wysłać ani zalogować poza funkcjami z `src/` (do ustalenia) |
-| furtka: kod spoza Sowy, `eval`, refleksja | brak w języku; kod w Ruście tylko w bibliotece z wpisem `rust = "…"`, z ostrzeżeniem przy każdym `sowa check`. Co ten kod robi, tego nic nie blokuje |
+| furtka: kod spoza Sowy, `eval`, refleksja | brak w języku; kod w Ruście tylko w bibliotece z wpisem `rust = "…"`, z ostrzeżeniem przy każdym `sowa check` i z `rust.` przed każdym wywołaniem. Co ten kod robi, tego nic nie blokuje |
 | nowa biblioteka | `[libraries]` w `sowa.toml`, pod CODEOWNERS i na górze `sowa review`; biblioteka w Sowie jest czysta i nie ma zasobów ([biblioteki.md](biblioteki.md)) |
 | operacje nieodwracalne | `Db` w sygnaturze i na górze `sowa review`; funkcja, która tylko czyta, ma `DbRead`. Osobne `DbDelete` odrzucone, bo `save` też nadpisuje bezpowrotnie ([przemyslenia.md](przemyslenia.md#inne-decyzje)) |
 | kod liczy źle | typy z warunkami, warunki wyniku, `example`, `property` i `proof` w `src/`, których agent nie może osłabić; dane generowane z typów i mutacje |

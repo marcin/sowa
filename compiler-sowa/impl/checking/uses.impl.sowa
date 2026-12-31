@@ -413,7 +413,11 @@ fn name_hint(env: names.Env, name: String) -> String
     "break" => return "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return"
     "continue" => return "; nie ma continue: resztę pętli włóż pod if"
     "NaN" => return "; nie ma NaN ani nieskończoności"
-    _ => return names.hint(name, keys(env.variants))
+    "rust" => return "; przedrostek rust. mają tylko biblioteki w Ruście z [libraries]"
+    _ =>
+      if len(keys(env.fns).filter(k => names.prefix_of(k) == "rust." + name)) > 0
+        return "; to biblioteka w Ruście, więc napisz rust." + name
+      return names.hint(name, keys(env.variants))
 
 fn fn_hint(env: names.Env, name: String) -> String
   match name

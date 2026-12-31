@@ -982,8 +982,16 @@ Dalszy plan, każdy krok osobno i z pomiarem:
 
 Opis: [biblioteki.md](biblioteki.md#kod-w-ruście). Język ogólnego zastosowania nie może czekać, aż ktoś napisze w Sowie gzip, obrazy i kryptografię, a w Ruście to wszystko już jest. Ceną jest kod, którego kompilator nie sprawdza. Dlatego taki kod jest tylko w bibliotece, widać go w `sowa.toml`, a ostrzeżenia nie da się wyłączyć.
 
-Specyfikacja w `src/` jest taka sama jak bez Rusta. Aplikacja nie wie, w czym biblioteka jest napisana, więc można ją później przepisać na Sowę bez zmiany programów. Odrzucone:
+Specyfikacja w `src/` jest taka sama jak bez Rusta. Przepisanie biblioteki na Sowę zmienia w aplikacji tylko słowo w `sowa.toml` i przedrostek w kodzie.
 
+Przed biblioteką w Ruście stoi w kodzie `rust.`: `rust.gzip.pack(data)`. [Stały znacznik biblioteki](#biblioteki-2026-12-27) został odrzucony, bo wydłużał każde wywołanie z powodu rzadkiego konfliktu. Tu powód jest inny: czytający widzi w miejscu wywołania, że dalej nie sprawdza już kompilator, i nie musi zaglądać do `sowa.toml`. Bibliotek w Ruście ma być mało, więc dłuższy zapis nie przeszkadza.
+
+Odrzucone:
+
+- **Zwykłe `gzip.pack(data)`:** tak było w pierwszej wersji. Aplikacji nie trzeba by zmieniać po przepisaniu biblioteki, ale w kodzie nic nie odróżniałoby jej od sprawdzonej.
+- **`Rust.` albo `RUST.`:** od wielkiej litery zaczynają się typy i warianty, a wszystko, co stoi przed kropką jako miejsce (katalog, biblioteka), jest małymi literami.
+- **`rust` zajęte w każdym programie:** program bez takiej biblioteki straciłby zwykłą nazwę bez powodu.
+- **`rust` jako zmienna obok `rust.gzip`:** `rust.gzip` znaczyłoby raz pole zmiennej, a raz bibliotekę.
 - **`extern fn` w `src/` aplikacji:** nowa składnia, a kod w Ruście mógłby być w każdym programie. Biblioteka daje mu jedno miejsce i specyfikację, którą i tak trzeba napisać.
 - **Lista pakietów w `sowa.toml` (`crates = { flate2 = "1.1" }`):** powtarzałaby `Cargo.toml`, a wersje i sumy i tak są w `Cargo.lock`. Programista Rusta zna te pliki, a jego narzędzia działają w `rust/` bez zmian.
 - **`path` także dla bibliotek w Ruście:** ktoś, kto czyta `sowa.toml`, nie zobaczyłby różnicy między kodem sprawdzonym a niesprawdzonym.

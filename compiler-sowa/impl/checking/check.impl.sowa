@@ -27,10 +27,13 @@ fn check_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> Sta
 
 // Nazwy zmiennych i parametrów po całej funkcji.
 fn check_names(s: State, project: load.Project, file: SourceFile) -> State
-  libs = project.libs.map(l => l.name)
+  libs = project.libs.filter(l => l.proj.rust is load.NoRust).map(l => l.name)
+  uses_rust = load.rust_library(project) is String
   done = s.scopes.done
   var out = s
   for v in done
+    if v.name == "rust" && uses_rust
+      out = err(out, v.line, "rust jest zajęte, bo rust. stoi przed bibliotekami w Ruście; zmień nazwę")
     if contains(libs, v.name)
       out = err(out, v.line, v.name + " to nazwa biblioteki z [libraries]; zmień nazwę")
     if contains(project.dirs, v.name)

@@ -423,10 +423,13 @@ fn dir_problems(project: Project) -> List<Diag>
       if not good_name(d)
         message = "nazwa katalogu " + names.quote(d) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką"
         out = out + [Diag(file: f.path, line: 0, message: message)]
+      if d == "rust" && any_rust(project)
+        message = "katalog " + root + "/rust musi nazywać się inaczej, bo w kodzie rust. stoi przed bibliotekami w Ruście"
+        out = out + [Diag(file: f.path, line: 0, message: message)]
       // Przy powtórzonym wpisie wystarczy pierwszy.
       var reported = false
       for e in section(project.toml, "libraries")
-        if e.key == d && not reported
+        if e.key == d && not is_rust(e) && not reported
           out = out + [toml_diag(e.line, d + " to także katalog " + root + "/" + d + "; nazwij bibliotekę inaczej: " + free_entry(project, e))]
           reported = true
       dirs = dirs + [d]
@@ -534,6 +537,7 @@ fn qualify(pass: Pass, known: Known, file: SourceFile) -> SourceFile
 type Libraries
   libs: List<Library>
   lib_files: List<SourceFile>
+  keys: List<String>
   known: Known
   builtin: Map<String, String>
   roots: Map<String, String>
@@ -542,7 +546,7 @@ type Libraries
 
 fn attach_libraries(read: Read, files: Files) -> Read | LoadError
   project = read.project
-  var all = Libraries(libs: [], lib_files: [], known: nothing_known(), builtin: empty_map(), roots: empty_map(), diags: [], next_id: read.next_id)
+  var all = Libraries(libs: [], lib_files: [], keys: [], known: nothing_known(), builtin: empty_map(), roots: empty_map(), diags: [], next_id: read.next_id)
   for e in section(project.toml, "libraries")
     all = add_library(all, project, e, files)
   if len(all.diags) > 0
@@ -569,12 +573,16 @@ fn attach_libraries(read: Read, files: Files) -> Read | LoadError
 fn by_place(diags: List<Diag>) -> List<Diag>
   return sort_by(sort_by(diags, d => d.line), d => d.file)
 
-fn add_library(all: Libraries, project: Project, entry: TomlEntry, files: Files) -> Libraries
-  if has_key(all.known.places, entry.key)
+fn add_library(before: Libraries, project: Project, entry: TomlEntry, files: Files) -> Libraries
+  all = before with keys: before.keys + [entry.key]
+  if contains(before.keys, entry.key)
     message = "[libraries] " + entry.key + " powtarza się; jeśli to inna biblioteka, napisz " + free_entry(project, entry)
     return all with diags: all.diags + [toml_diag(entry.line, message)]
+  if entry.key == "rust" && not is_rust(entry) && any_rust(project)
+    start = "[libraries] rust: w kodzie rust. stoi przed bibliotekami w Ruście; nazwij tę bibliotekę inaczej: "
+    return all with diags: all.diags + [toml_diag(entry.line, start + free_entry(project, entry))]
   match read_library(project, entry, all.next_id, files)
-    NotLoaded e => return all with diags: all.diags + e.diags, known: add_names(all.known, entry.key, no_names())
+    NotLoaded e => return all with diags: all.diags + e.diags
     LibraryRead r =>
       lib = r.library
       own = library_names(lib.proj)
@@ -588,10 +596,14 @@ fn add_library(all: Libraries, project: Project, entry: TomlEntry, files: Files)
 
 fn add_copies(all: Libraries, key: String, read: LibraryRead, own: Names, place: String) -> Libraries
   lib = read.library
+  // Tak nazywa się biblioteka w kodzie: `slownie` albo `rust.gzip`.
+  var code_name = key
+  if lib.proj.rust is not NoRust
+    code_name = "rust." + key
   var copies = all.lib_files
   var builtin = all.builtin
   for f in lib.proj.files + lib.proj.lib_files
-    copy = untested(f) with path: lib.path + "/" + f.path, is_lib: true, module: key + "." + f.module
+    copy = untested(f) with path: lib.path + "/" + f.path, is_lib: true, module: code_name + "." + f.module
     for n in file_nodes(copy)
       match n
         ExprNode e =>
@@ -602,8 +614,8 @@ fn add_copies(all: Libraries, key: String, read: LibraryRead, own: Names, place:
                 builtin = put(builtin, c.name, key)
             _ => _ = n
         _ => _ = n
-    copies = copies + [change_file(Rename(place: key, own: own), copy)]
-  return all with libs: all.libs + [lib], lib_files: copies, known: add_names(all.known, key, own), builtin: builtin, roots: put(all.roots, place, key), next_id: read.next_id
+    copies = copies + [change_file(Rename(place: code_name, own: own), copy)]
+  return all with libs: all.libs + [lib], lib_files: copies, known: add_names(all.known, code_name, own), builtin: builtin, roots: put(all.roots, place, key), next_id: read.next_id
 
 fn library_names(project: Project) -> Names
   return names_of(project.files, ModuleFile(module: project.name), project.name)
@@ -631,10 +643,20 @@ fn plain(path: String) -> String
 fn own_key(entry: TomlEntry) -> String
   return toml_text(entry.value, "name") as String or entry.key
 
-// Czy nazwę ma w aplikacji coś poza wpisem `entry`: katalog w src/ albo inna biblioteka.
+// Biblioteka w Ruście stoi w kodzie za `rust.`, więc nie zajmuje swojej nazwy.
+fn is_rust(entry: TomlEntry) -> Bool
+  dir = library_dir(entry.value) as LibraryDir or return false
+  return dir.rust
+
+// Czy program używa biblioteki w Ruście: wtedy `rust` jest zajęte.
+fn any_rust(project: Project) -> Bool
+  return len(section(project.toml, "libraries").filter(e => is_rust(e))) > 0
+
+// Czy nazwę ma w aplikacji coś poza wpisem `entry`: katalog w src/, inna biblioteka albo `rust.`.
 fn taken(project: Project, entry: TomlEntry, name: String) -> Bool
   others = section(project.toml, "libraries").filter(x => x.line != entry.line && (x.key == name || own_key(x) == name))
-  return contains(project.dirs, name) || len(others) > 0
+  in_code = not is_rust(entry) && (contains(project.dirs, name) || (name == "rust" && any_rust(project)))
+  return in_code || len(others) > 0
 
 // Wpis z inną nazwą dla biblioteki, której nazwa jest zajęta: `sales_lib = { path = "../sales", name = "sales" }`.
 fn free_entry(project: Project, entry: TomlEntry) -> String

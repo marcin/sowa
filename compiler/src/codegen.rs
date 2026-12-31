@@ -551,6 +551,10 @@ impl<'a> Gen<'a> {
                         "break" => "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return",
                         "continue" => "; nie ma continue: resztę pętli włóż pod if",
                         "NaN" => "; nie ma NaN ani nieskończoności",
+                        "rust" => "; przedrostek rust. mają tylko biblioteki w Ruście z [libraries]",
+                        _ if self.env.fns.keys().any(|k| crate::library::split(k).is_some_and(|(l, _)| l.strip_prefix("rust.") == Some(n))) => {
+                            &format!("; to biblioteka w Ruście, więc napisz rust.{}", n)
+                        }
                         _ => &crate::dirs::hint(n, self.env.variants.keys()),
                     };
                     self.err(cx, e.line, format!("nieznana nazwa {}{}", n, hint));

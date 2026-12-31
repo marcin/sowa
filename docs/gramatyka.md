@@ -133,7 +133,7 @@ Reguły, które łatwo przeoczyć:
 - **`or` to nie lub logiczne.** Stoi tylko po `as Typ` i mówi, co zrobić, gdy zamiana się nie uda. Lub logiczne to `||`, a `a > 0 or b > 0` to błąd składni z podpowiedzią.
 - **`try` wiąże mocniej niż działania:** `try f(x) + 1` znaczy `(try f(x)) + 1`. Stoi tylko przed wywołaniem funkcji, także wbudowanej (`try parse_int(s)`), albo metody uprawnienia.
 - **Wywołać można tylko funkcję po nazwie albo metodę.** Lambdy w zmiennej nie wywołuje się przez `f(x)`. Lambda ma dokładnie jeden parametr.
-- **`biblioteka.funkcja(…)` wygląda jak metoda.** To wywołanie funkcji z biblioteki, gdy nazwa przed kropką stoi w `[libraries]` w `sowa.toml` (zob. [zalozenia.md](zalozenia.md#biblioteki)). Osobnej składni nie ma. Nazwa biblioteki może też stać przed typem i wariantem: `slownie.Currency`, `slownie.Eur`.
+- **`biblioteka.funkcja(…)` wygląda jak metoda.** To wywołanie funkcji z biblioteki, gdy nazwa przed kropką stoi w `[libraries]` w `sowa.toml` (zob. [zalozenia.md](zalozenia.md#biblioteki)). Osobnej składni nie ma. Nazwa biblioteki może też stać przed typem i wariantem: `slownie.Currency`, `slownie.Eur`. Przed biblioteką w Ruście stoi jeszcze `rust.`: `rust.gzip.pack(data)`, `rust.gzip.NotGzip`.
 - **Argumenty mogą mieć nazwy:** `Line(name: "A", quantity: 1)`. Rekord i wariant z polami tworzy się tylko z nazwami pól.
 
 ## Propozycje do decyzji

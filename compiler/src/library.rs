@@ -19,13 +19,39 @@ use std::path::{Path, PathBuf};
 
 pub const SECTION: &str = "libraries";
 
+// Stoi w kodzie przed biblioteką w Ruście: `rust.gzip.pack(data)`. Czytający widzi przy każdym użyciu, że
+// tego kodu Sowa nie sprawdza.
+pub const RUST: &str = "rust";
+
 pub struct Library {
-    // Nazwa w kodzie aplikacji; proj.name to własna nazwa biblioteki.
+    // Klucz z [libraries]; proj.name to własna nazwa biblioteki.
     pub name: String,
     // Ścieżka z sowa.toml aplikacji: stoi przed ścieżkami plików w komunikatach.
     pub path: String,
     // Projekt biblioteki tak, jak sprawdza go sowa check w jej katalogu.
     pub proj: Project,
+}
+
+// Co stoi w kodzie przed nazwą z biblioteki: `slownie` albo `rust.gzip`.
+fn place(key: &str, rust: bool) -> String {
+    if rust { format!("{}.{}", RUST, key) } else { key.to_string() }
+}
+
+// Dzieli `slownie.amount` na `slownie` i `amount`, a `rust.gzip.pack` na `rust.gzip` i `pack`.
+pub fn split(name: &str) -> Option<(&str, &str)> {
+    let skip = name.strip_prefix("rust.").filter(|rest| rest.contains('.')).map_or(0, |_| RUST.len() + 1);
+    let dot = skip + name[skip..].find('.')?;
+    Some((&name[..dot], &name[dot + 1..]))
+}
+
+// Czy wpis jest dla biblioteki w Ruście. Ona stoi w kodzie za `rust.`, więc nie zajmuje swojej nazwy.
+pub fn is_rust(e: &Entry) -> bool {
+    dir(e).is_some_and(|(rust, _)| rust)
+}
+
+// Czy program używa biblioteki w Ruście: wtedy `rust` jest zajęte.
+pub fn any_rust(p: &Project) -> bool {
+    p.toml.get(SECTION).into_iter().flatten().any(is_rust)
 }
 
 // Czy kod biblioteki ma być w Ruście i jej katalog: `path = "…"` albo `rust = "…"`.
@@ -218,10 +244,11 @@ fn own(e: &Entry) -> &str {
     e.value.str("name").unwrap_or(&e.key)
 }
 
-// Czy nazwę `name` ma w aplikacji coś poza wpisem `e`: katalog w src/ albo inna biblioteka.
+// Czy nazwę `name` ma w aplikacji coś poza wpisem `e`: katalog w src/, inna biblioteka albo `rust.`.
 fn taken(p: &Project, e: &Entry, name: &str) -> bool {
     let others = p.toml.get(SECTION).into_iter().flatten().filter(|x| x.line != e.line);
-    p.dirs.iter().any(|d| d == name) || others.into_iter().any(|x| x.key == name || own(x) == name)
+    let in_code = !is_rust(e) && (p.dirs.iter().any(|d| d == name) || name == RUST && any_rust(p));
+    in_code || others.into_iter().any(|x| x.key == name || own(x) == name)
 }
 
 // Słowo we wpisie przed katalogiem biblioteki.
@@ -291,11 +318,17 @@ fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library,
 pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
     let mut diags = vec![];
     let mut libs: BTreeMap<String, Names> = BTreeMap::new();
+    let mut keys: HashSet<String> = HashSet::new();
     let mut builtin: BTreeMap<String, String> = BTreeMap::new();
     let mut roots: BTreeMap<PathBuf, String> = BTreeMap::new();
     for e in p.toml.get(SECTION).cloned().unwrap_or_default() {
-        if libs.contains_key(&e.key) {
+        if !keys.insert(e.key.clone()) {
             let m = format!("[{}] {} powtarza się; jeśli to inna biblioteka, napisz {}", SECTION, e.key, renamed(p, &e));
+            diags.push(Diag::new("sowa.toml", e.line, m));
+            continue;
+        }
+        if e.key == RUST && !is_rust(&e) && any_rust(p) {
+            let m = format!("[{}] {}: w kodzie {}. stoi przed bibliotekami w Ruście; nazwij tę bibliotekę inaczej: {}", SECTION, e.key, RUST, renamed(p, &e));
             diags.push(Diag::new("sowa.toml", e.line, m));
             continue;
         }
@@ -303,7 +336,6 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
             Ok(l) => l,
             Err(mut ds) => {
                 diags.append(&mut ds);
-                libs.insert(e.key.clone(), Names::default());
                 continue;
             }
         };
@@ -313,17 +345,18 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
             diags.push(Diag::new("sowa.toml", e.line, m));
         }
         let names = Names::of(&lib.proj);
+        let place = place(&e.key, lib.proj.rust);
         for f in lib.proj.files.iter().chain(&lib.proj.lib_files) {
             let mut f = f.clone();
             f.path = format!("{}/{}", lib.path, f.path);
             f.is_lib = true;
-            f.module = format!("{}.{}", e.key, f.module);
+            f.module = format!("{}.{}", place, f.module);
             // Testy biblioteki uruchamia sowa test w jej katalogu.
             untested(&mut f);
-            rename_all(&mut f, &e.key, &names, &mut builtin);
+            rename_all(&mut f, &place, &names, &mut builtin);
             p.lib_files.push(f);
         }
-        libs.insert(e.key.clone(), names);
+        libs.insert(place, names);
         p.libs.push(lib);
     }
     if !diags.is_empty() || libs.is_empty() {
@@ -382,7 +415,7 @@ pub fn foreign_variants(f: &SourceFile, libs: &BTreeMap<String, Names>, diags: &
         let Item::Type(TypeDecl { body: TypeBody::Rhs(terms), .. }) = it else { continue };
         for t in terms {
             let TypeExpr::Name { name, line, .. } = t else { continue };
-            let Some((lib, n)) = name.split_once('.') else { continue };
+            let Some((lib, n)) = split(name) else { continue };
             if let Some((true, ty)) = libs.get(lib).and_then(|l| l.variants.get(n)) {
                 let m = format!("{} to wariant z innego miejsca; do własnego typu wpisz cały typ {}.{}", name, lib, ty);
                 diags.push(Diag::new(&f.path, *line, m));
@@ -400,13 +433,14 @@ pub fn resolve(n: Node, file: &str, libs: &BTreeMap<String, Names>, diags: &mut 
         Node::Expr(x) => match &x.kind {
             ExprKind::Method { obj, name, .. } | ExprKind::Field { obj, name } => match &obj.kind {
                 ExprKind::Ident(lib) => (format!("{}.{}", lib, name), x.line),
+                ExprKind::Field { obj, name: lib } if matches!(&obj.kind, ExprKind::Ident(r) if r == RUST) => (format!("{}.{}.{}", RUST, lib, name), x.line),
                 _ => return,
             },
             _ => return,
         },
         _ => return,
     };
-    let Some((lib, own)) = name.split_once('.') else { return };
+    let Some((lib, own)) = split(&name) else { return };
     let Some(names) = libs.get(lib) else { return };
     let is_fn = names.ty(own).is_none();
     let msg = names.denied(lib, own).or_else(|| match &n {

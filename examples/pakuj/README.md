@@ -9,7 +9,7 @@ $ printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' | compiler/target/release/so
 
 - [sowa.toml](sowa.toml): `gzip = { rust = "../gzip" }` wskazuje bibliotekę [gzip](../gzip/). Słowo `rust` zamiast `path` mówi, że jej kodu kompilator nie sprawdza.
 - [src/main.sowa](src/main.sowa): specyfikacja.
-- [impl/main.impl.sowa](impl/main.impl.sowa): kod. `gzip.pack(data)` wygląda jak każde wywołanie funkcji z biblioteki.
+- [impl/main.impl.sowa](impl/main.impl.sowa): kod. Przedrostek `rust.` w `rust.gzip.pack(data)` przypomina w każdym wywołaniu, że to kod w Ruście.
 - [tests/main.test.sowa](tests/main.test.sowa): testy całego programu.
 
 Sprawdzenie:

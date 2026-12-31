@@ -80,13 +80,30 @@ fn problem(known: Known, path: String, name: String, line: Int, use: Use) -> Lis
     return []
   return [Diag(file: path, line: line, message: message)]
 
+fn place_name(known: Known, object: Expr) -> String
+  name = written_name(object)
+  if has_key(known.places, name)
+    return name
+  return ""
+
+fn written_name(object: Expr) -> String
+  match object.kind
+    Ident i => return i.name
+    FieldOf f =>
+      match f.object.kind
+        Ident i =>
+          if i.name == "rust"
+            return "rust." + f.name
+          return ""
+        _ => return ""
+    _ => return ""
+
 // `orders` i `total` z `orders.total` jako jedna nazwa; pusta, gdy przed kropką nie stoi nic z `known`.
 fn qualified_name(known: Known, object: Expr, name: String) -> String
+  place = place_name(known, object)
+  if place != ""
+    return place + "." + name
   match object.kind
-    Ident i =>
-      if has_key(known.places, i.name)
-        return i.name + "." + name
-      return ""
     FieldOf f =>
       // Sam obiekt też może być już nazwą, np. wariantem `orders.Open`.
       inner = qualified_name(known, f.object, f.name)
@@ -97,7 +114,7 @@ fn qualified_name(known: Known, object: Expr, name: String) -> String
 
 // Dlaczego nie wolno tak użyć nazwy; pusty tekst, gdy wolno.
 fn refusal(known: Known, name: String, use: Use) -> String
-  place = at(split(name, "."), 0)
+  place = names.prefix_of(name)
   own = drop_prefix(name, place + ".")
   match find_names(known, place)
     NoKey => return ""
@@ -169,7 +186,7 @@ fn foreign_variant(known: Known, path: String, term: TypeExpr) -> List<Diag>
     NamedType t =>
       if not contains(t.name, ".")
         return []
-      place = at(split(t.name, "."), 0)
+      place = names.prefix_of(t.name)
       there = find_names(known, place) as Names or return []
       variant = get(there.variants, drop_prefix(t.name, place + ".")) as OwnVariant or return []
       if not variant.public

@@ -25,7 +25,7 @@ type Project
   rust: MaybeRust
 
 type Library
-  desc Biblioteka. name to nazwa w aplikacji, path to ścieżka z sowa.toml, a proj to jej projekt z własnymi ścieżkami.
+  desc Biblioteka. name to klucz z [libraries], path to ścieżka z sowa.toml, a proj to jej projekt z własnymi ścieżkami.
 
   name: String
   path: String

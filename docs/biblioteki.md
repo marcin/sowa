@@ -37,7 +37,7 @@ Aplikacja może mieć katalog `src/sales/` i chcieć użyć biblioteki `sales`. 
 sales_lib = { path = "../sales", name = "sales" }
 ```
 
-`sales.total(x)` to funkcja z katalogu, a `sales_lib.total(x)` z biblioteki. Tak samo rozróżnia się dwie biblioteki o tej samej nazwie. Gdy nazwa jest zajęta, komunikat `sowa check` podaje gotową linię do wpisania.
+`sales.total(x)` to funkcja z katalogu, a `sales_lib.total(x)` z biblioteki. Tak samo rozróżnia się dwie biblioteki o tej samej nazwie. Biblioteka [w Ruście](#kod-w-ruście) nie koliduje z katalogiem, bo stoi za `rust.`. Gdy nazwa jest zajęta, komunikat `sowa check` podaje gotową linię do wpisania.
 
 - **Tylko przy konflikcie.** Gdy nazwa jest wolna, inna to błąd. Dzięki temu biblioteka prawie wszędzie nazywa się tak samo.
 - Jedna biblioteka może mieć w aplikacji tylko jedną nazwę.
@@ -86,7 +86,14 @@ Aplikacja pisze `rust` zamiast `path`:
 gzip = { rust = "../gzip" }
 ```
 
-Dalej używa jej tak samo: `gzip.pack(data)`. Przykład: biblioteka [gzip](../examples/gzip/) i program [pakuj](../examples/pakuj/).
+W kodzie przed nazwą takiej biblioteki stoi `rust.`: `rust.gzip.pack(data)`. Widać więc od razu, które wywołanie prowadzi do kodu niesprawdzonego przez kompilator. Przykład: biblioteka [gzip](../examples/gzip/) i program [pakuj](../examples/pakuj/).
+
+### Przedrostek `rust.`
+
+- **Jest obowiązkowy** przed funkcją, typem i wariantem, także w `src/`: `rust.gzip.pack(data)`, `-> String | rust.gzip.UnpackError`, `rust.gzip.NotGzip => …`. `gzip.pack(data)` to błąd z podpowiedzią. Błędem jest też `rust.` przed biblioteką w Sowie.
+- **W samej bibliotece go nie ma:** używa ona swoich nazw bez przedrostka.
+- **`rust` jest wtedy zajęte:** w programie z biblioteką w Ruście tak nie może nazywać się zmienna, parametr, katalog w `src/` ani inna biblioteka. W pozostałych programach `rust` to zwykła nazwa.
+- **`gzip` zostaje wolne:** zmienna, parametr albo katalog mogą się tak nazywać, bo w kodzie stoi `rust.gzip`.
 
 ### To jest niebezpieczne
 
@@ -105,11 +112,11 @@ Kodu w Ruście kompilator nie sprawdza. Taka biblioteka i każdy pakiet, któreg
 
 ### Jak przejść na Sowę
 
-Specyfikacja się nie zmienia, więc aplikacja też nie, poza wpisem w `sowa.toml`:
+Specyfikacja biblioteki się nie zmienia:
 
 1. Usuń `rust/` i napisz `impl/<nazwa>.impl.sowa`.
 2. Uruchom `sowa test`. Te same przykłady sprawdzą nowy kod.
-3. W aplikacji zamień `rust` na `path`.
+3. W aplikacji zamień w `sowa.toml` `rust` na `path` i usuń `rust.` z kodu. `sowa check` wskaże każde miejsce, które zostało.
 
 ### Typy
 
@@ -141,7 +148,7 @@ Na komputerze musi być Rust (`cargo` i `rustc`, albo ścieżka do cargo w `SOWA
 - Funkcja albo typ, który jest wewnętrzny albo nieznany, to błąd kompilacji. Przy nieznanym komunikat podaje, co jest publiczne.
 - Publiczna specyfikacja nie może używać typu wewnętrznego, bo aplikacja nie mogłaby go nazwać.
 - `match` musi obsłużyć wszystkie warianty typu z biblioteki. Gdy biblioteka doda wariant, `sowa check` pokaże w aplikacji każdy `match` bez `_`, w którym go brakuje.
-- Zmienna, parametr ani parametr lambdy nie może nazywać się jak biblioteka, a w samej bibliotece także jak wariant.
+- Zmienna, parametr ani parametr lambdy nie może nazywać się jak biblioteka w Sowie, a w samej bibliotece także jak wariant.
 - Funkcja aplikacji nie może zasłonić funkcji wbudowanej, której używa biblioteka. Inaczej aplikacja po cichu zmieniłaby jej działanie. Poza tym nazwy z aplikacji i z biblioteki nie kolidują.
 - Przykłady biblioteki uruchamia `sowa test` w jej katalogu, a nie w aplikacji. Testy mutacyjne aplikacji też pomijają jej kod.
 

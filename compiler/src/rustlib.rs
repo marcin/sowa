@@ -172,7 +172,7 @@ pub fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
 // ---------- nakładka ----------
 
 struct Fun<'a> {
-    // Nazwa w Env: count w samej bibliotece, a obrazy.count w aplikacji.
+    // Nazwa w Env: count w samej bibliotece, a rust.obrazy.count w aplikacji.
     name: &'a str,
     line: usize,
     file: &'a str,
@@ -290,9 +290,9 @@ fn arg(a: &str, ty: usize) -> String {
     }
 }
 
-// Nazwa biblioteki w programie. W samej bibliotece to nazwa jej głównego pliku.
+// Klucz biblioteki z [libraries]. W samej bibliotece to nazwa jej głównego pliku.
 fn key(f: &Fun, env: &Env) -> String {
-    f.name.rsplit_once('.').map_or_else(|| env.fns[f.name].module().to_string(), |(lib, _)| lib.to_string())
+    f.name.rsplit_once('.').map_or_else(|| env.fns[f.name].module().to_string(), |(lib, _)| lib.strip_prefix("rust.").unwrap_or(lib).to_string())
 }
 
 // ---------- kompilacja ----------

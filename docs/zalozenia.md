@@ -896,11 +896,11 @@ fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
 - Biblioteka nie ma własnych uprawnień i na razie nie może ich brać, więc jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
-- Nazwa biblioteki jest w aplikacji zajęta: nie może tak się nazywać zmienna, parametr ani katalog w `src/`.
+- Nazwa biblioteki w Sowie jest w aplikacji zajęta: nie może tak się nazywać zmienna, parametr ani katalog w `src/`.
 - Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.
 - `sowa check` w aplikacji sprawdza też biblioteki. Ich przykłady uruchamia `sowa test` w katalogu biblioteki.
 - Nowa albo zmieniona pozycja w `[libraries]` stoi w `sowa review` na górze, przy uprawnieniach.
-- Biblioteka może mieć kod w Ruście: `rust/` zamiast `impl/` i wpis `gzip = { rust = "../gzip" }`. Takiego kodu kompilator nie sprawdza, więc jest niebezpieczny: `sowa check`, `test`, `run` i `build` ostrzegają o tym za każdym razem i radzą napisać bibliotekę w Sowie ([biblioteki.md](biblioteki.md#kod-w-ruście)).
+- Biblioteka może mieć kod w Ruście: `rust/` zamiast `impl/` i wpis `gzip = { rust = "../gzip" }`. W aplikacji przed jej nazwą zawsze stoi `rust.`: `rust.gzip.pack(data)`, `rust.gzip.UnpackError`. Tylko w takim programie nazwa `rust` jest zajęta. Takiego kodu kompilator nie sprawdza, więc jest niebezpieczny: `sowa check`, `test`, `run` i `build` ostrzegają o tym za każdym razem i radzą napisać bibliotekę w Sowie ([biblioteki.md](biblioteki.md#kod-w-ruście)).
 
 ### Zatwierdzanie
 
