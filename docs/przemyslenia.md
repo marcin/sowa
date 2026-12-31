@@ -310,7 +310,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `threads.map` w bmd i bcsv: korzysta z tych samych wątków co zwykła pętla, więc nic nie przyspiesza (18 i 18 ms), a wymagałby uprawnienia `Threads` w `src/`,
   - inna liczba wątków przy czytaniu pliku (3, 6, 8 zamiast 4) i przy szukaniu w tekście (9, 12 zamiast 6): bez zysku,
   - mniej pracy na wątek, czyli więcej wątków w krótkich pętlach: samo ich budzenie kosztuje więcej,
-  - czytanie w bcsv wiersz po wierszu przez `files.lines()`: gubi różnicę między `\n`, `\r\n` i `\r`, a przy błędzie na końcu pliku część wyniku byłaby już wypisana,
+  - czytanie w bcsv wiersz po wierszu przez `files.lines()`: gubi różnicę między `\n`, `\r\n` i `\r`, a praca na pojedynczym wierszu nie dzieli się między rdzenie,
   - brak wspólnej puli zwolnionej pamięci: równie szybki, ale wątki brałyby w każdej pętli nową pamięć,
   - odstępy na stosie i między nowymi blokami pamięci: nie zmieniały czasu, bo przyczyną były bloki zwolnione wcześniej.
 - **Duży plik kawałkami: `chunks` (2026-12-31).** Pętla po `files.chunks(path)` i `terminal.chunks()` dostaje po kilka MB całych linii. Dzięki temu `headers` w bcsv trwa na każdym pliku ok. 2 ms, a `count` i `stats` na 560 MB zajmują ok. 100 MB pamięci zamiast 680–930 MB i są szybsze niż w Bloodzie. Człowiek nie musi znać rozmiaru kawałka ani myśleć o przeciętych znakach. Ceną jest 2–5 ms na plikach ok. 60 MB, bo program częściej dzieli pracę między wątki. Odrzucone:
@@ -318,8 +318,19 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `List<String>` z `NotText` zamiast `Bytes`: błąd mógłby pojawić się dopiero w środku pętli, a typ listy nie umie tego powiedzieć. `Bytes` nadają się też do plików binarnych,
   - rozmiar kawałka jako argument: jeszcze jedna rzecz do zrozumienia przy czytaniu, a program nie ma z niej pożytku,
   - kawałki cięte w dowolnym miejscu: każdy program musiałby sam sklejać przecięte litery i linie,
-  - stałe kawałki po 1 MB: za mało pracy na wiele rdzeni. Większe niż 8 MB (16–64 MB): więcej pamięci bez zysku na dużych plikach,
-  - wypisywanie wyniku `select` i `filter` w bcsv na bieżąco: pamięć byłaby stała, ale przy błędzie na końcu pliku zostałaby połowa wyniku, a specyfikacja obiecuje, że jej nie ma.
+  - stałe kawałki po 1 MB: za mało pracy na wiele rdzeni. Większe niż 8 MB (16–64 MB): więcej pamięci bez zysku na dużych plikach. Z 8 MB zeszliśmy potem do 4 MB (następny punkt).
+- **bcsv wypisuje wynik na bieżąco (2026-12-31).** Wcześniej `select` i `filter` zbierały wynik w pamięci, żeby przy błędzie na końcu pliku nie wypisać połowy. Teraz wypisują go po każdym kawałku, tak jak Blood. Wynik może być większy niż pamięć: na 560 MB program zajmuje 51–83 MB zamiast 144–344, a pierwszy wiersz jest po 2 ms zamiast 141. Ceną jest słabsza obietnica w `src/`: po błędzie część wyniku jest już wypisana, więc trzeba sprawdzić kod wyjścia. Uprawnienia dalej ma tylko pętla po kawałkach, a liczenie jest w czystych funkcjach, więc dzieli się między rdzenie. Odrzucone:
+  - wypisywanie na bieżąco tylko powyżej jakiegoś rozmiaru, tak jak robi oryginał: to samo wywołanie przy błędzie raz dawałoby początek wyniku, a raz nic,
+  - zapis do pliku tymczasowego i wypisanie go na końcu: obietnica by została, ale program potrzebowałby uprawnienia do zapisu i miejsca na dysku.
+- **Szybsze pliki z cudzysłowami w bcsv (2026-12-31).** `ends_inside` dzieli linię tylko po cudzysłowach i nie robi listy komórek, a `quoted_cell` kończy na szukanej komórce. `contains` z dwuznakowym tekstem nie woła porównania pamięci. Na 67 MB `count` trwa 20 ms zamiast 29, a `stats` 37 zamiast 57. Zmienił się tylko `impl/` i runtime. Odrzucone:
+  - pętla po separatorach z osobną funkcją dla jednej komórki: `count` zwolnił z 30 do 33 ms, bo pętla z wołaniem funkcji programu robi najpierw listę dla wielu rdzeni,
+  - osobna funkcja mówiąca tylko, czy komórka jest niedokończona, w miejsce `quoted_text`: 2–5% zysku za drugą wersję tych samych reguł,
+  - `ends_with` w języku tylko po to: `contains` z dopisanym cudzysłowem daje tę samą odpowiedź.
+- **Tekst z kawałka bez kopiowania (2026-12-31).** `to_text` na bajtach od 64 KB nie kopiuje ich, tylko sprawdza UTF-8 i daje tekst na tej samej pamięci. Przed każdym dużym blokiem pamięci jest 32 bajty miejsca na nagłówek tekstu. Kopia powstaje, gdy ktoś zmienia tekst albo bajty, a drugi z nich jest jeszcze używany. W kodzie w Sowie nic się nie zmieniło. Razem z mniejszym kawałkiem (4 MB) i odczytem jednej komórki zamiast całego wiersza `stats` w bcsv na 56 MB zużywa 82 ms procesora zamiast 123 i 27 MB pamięci zamiast 67. Kawałek 4 MB zamiast 8 MB to 13 MB mniej w `stats`, ale na 560 MB `select` trwa 175 ms zamiast 157. Odrzucone:
+  - własny typ bajtów zamiast `Vec<u8>` w Ruście: zmiana w ok. 60 miejscach runtime dla jednego szybszego przejścia,
+  - `Vec::from_raw_parts` na środku większego bloku: Rust oddaje pamięć pod adresem i z rozmiarem, które musi znać alokator, więc to błąd pamięci,
+  - nagłówek tekstu za danymi albo przesunięcie danych w miejscu: tekst rośnie w tę stronę, a przesunięcie kosztuje tyle co kopia,
+  - kawałki 1–3 MB: mniej pamięci (16–23 MB), ale `stats` na 560 MB trwa 214–407 ms zamiast 196.
 - **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
   - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
   - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,
@@ -939,17 +950,22 @@ Obliczenia dzieli ten sam mechanizm co [pętle na wielu rdzeniach](kompilacja.md
 
 Pomiary na M3 Ultra (28 rdzeni):
 
-| Program | Po kolei | `threads.map` |
-|---|---|---|
-| liczby pierwsze do 20 mln ([examples/primes](../examples/primes/)) | 3,2 s | ok. 0,5 s |
-| 40 zapytań, każde po 0,2 s | 8,4 s | 0,6 s |
+| Program | Jeden wątek | Zwykłe `map` | `threads.map` |
+|---|---|---|---|
+| 200 razy rekurencyjne `fib(30)`–`fib(34)` | 2,1 s | 2,1 s | 0,23 s |
+| liczby pierwsze do 20 mln ([examples/primes](../examples/primes/)) | 3,3 s | 0,46 s | 0,44 s |
+| 2 elementy, w każdym długa pętla | 2,1 s | 0,28 s | 0,28 s |
+| 40 zapytań, każde po 0,2 s | 8,4 s | 8,4 s | 0,6 s |
+
+„Jeden wątek” to `SOWA_THREADS=1`. Zwykłe `map` też bywa szybkie, bo kompilator sam dzieli [długie pętle](kompilacja.md#pętle-na-wielu-rdzeniach) w lambdzie. `threads.map` pomaga przy zapytaniach i tam, gdzie takich pętli nie ma, np. w rekurencji.
 
 Programy bez `Threads` nie zwolniły: w bmd, bcsv i ttfx_decrypt różnica czasu przed zmianą i po niej to najwyżej 1,5%, czyli tyle, co między kolejnymi uruchomieniami. Programy z `--native` są większe o najwyżej 17 kB.
 
 Ograniczenia:
 
 - **Obliczenia w lambdzie z `Http` idą po kolei.** Gdy trwają kilka sekund, zapytania innych elementów mogą w tym czasie przekroczyć swój limit 10 s. Lepiej najpierw pobrać, a potem liczyć w drugim `threads.map` bez `Http`.
-- **Gdy kompilator nie umie podzielić obliczeń**, bo lambda używa czegoś, co nie jest bezpieczne w wątkach, liczą się po kolei. `SOWA_PAR=1` przy `sowa build` mówi, dlaczego.
+- **Gdy kompilator nie umie podzielić obliczeń**, bo lambda używa czegoś, co nie jest bezpieczne w wątkach, liczą się po kolei. `sowa build` ostrzega o tym i mówi, dlaczego. To uwaga, a nie błąd, bo wynik jest ten sam.
+- **Kilka elementów z pętlami w środku.** W wątku pętla idzie po kolei, więc dwa elementy zajęłyby tylko dwa rdzenie. Gdy elementów jest najwyżej połowa tego, co wątków, a w lambdzie są pętle do podzielenia, pierwszy element liczy wątek programu razem z jego pętlami. Potem program wybiera szybszy sposób dla reszty. Gdy pętle okażą się krótkie, ta próba kosztuje najwyżej czas jednego elementu.
 - **Za głęboka rekurencja w lambdzie z `Http`** kończy program zawsze, ale na Linuksie i w programie z `Server`, `Files` albo `ExecutableFiles` bez komunikatu.
 
 Dalszy plan, każdy krok osobno i z pomiarem:

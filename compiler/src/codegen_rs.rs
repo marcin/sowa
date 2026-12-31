@@ -292,6 +292,20 @@ fn only_empty(ss: &[Stmt], x: &str) -> bool {
     });
     all == good
 }
+// Instrukcja `if`, której tylko pierwsza gałąź czyta zmienną, a poza nią ciało pętli tej zmiennej nie używa.
+fn only_branch<'s>(body: &'s [Stmt], x: &str) -> Option<&'s [Stmt]> {
+    let uses = |ss: &[Stmt]| {
+        let mut n = 0;
+        each_expr(&mut ss.to_vec(), &mut |e| n += expr_names(e).contains(x) as usize);
+        let mut set = HashSet::new();
+        assigned(ss, &mut set);
+        n > 0 || set.contains(x) || binders(ss).contains(x)
+    };
+    let mut with = body.iter().filter(|s| uses(std::slice::from_ref(*s)));
+    let (Some(Stmt::If { cond, then, els, .. }), None) = (with.next(), with.next()) else { return None };
+    let rest = !expr_names(cond).contains(x) && els.as_ref().is_none_or(|e| !uses(e));
+    (rest && !then.is_empty()).then_some(then)
+}
 
 fn str_cmp(op: &str, l: &Expr, a: &str, r: &Expr, b: &str) -> String {
     let eq = op == "==" || op == "!=";
@@ -310,6 +324,13 @@ fn str_cmp(op: &str, l: &Expr, a: &str, r: &Expr, b: &str) -> String {
     for (e, x) in [(b, a), (a, b)] {
         if let (true, Some(p), Some(inner)) = (eq, clone_path(e), sat(x)) {
             return format!("{}sat_eq({}, &{})?", neg, inner, p);
+        }
+    }
+    for (e, x) in [(b, a), (a, b)] {
+        if let (true, Some(p), Some(inner)) = (eq, clone_path(e), x.strip_prefix("trim_(").and_then(|c| c.strip_suffix(')'))) {
+            if inner.strip_prefix('&').unwrap_or(inner) == p {
+                return format!("({}trimmed(&{}))", neg, p);
+            }
         }
     }
     if eq || !(short(l) || short(r)) {
@@ -487,6 +508,8 @@ pub struct Gen<'a> {
     // Czy pisać też pętle podzielone między wątki (par.rs) i instrukcje, które ciało takiej pętli teraz pomija.
     par: bool,
     skip: HashSet<usize>,
+    // Linie, które mają stać przed instrukcją: tekst kawałka ze split powstaje dopiero w gałęzi, która go czyta.
+    before: HashMap<usize, String>,
 }
 
 pub struct Mutant {
@@ -806,6 +829,7 @@ impl<'a> Gen<'a> {
             item: None,
             par: false,
             skip: HashSet::new(),
+            before: HashMap::new(),
             fakes: HashSet::new(),
             kinds: BTreeSet::new(),
         }
@@ -1653,7 +1677,7 @@ impl<'a> Gen<'a> {
         .unwrap();
         self.shapes_rs(&mut out);
         units.push(self.consts_unit());
-        par::settle(&out, &mut units);
+        par::settle(self.env, &out, &mut units);
         Program { root: out, units }
     }
 
@@ -1763,10 +1787,13 @@ impl<'a> Gen<'a> {
     }
 
     fn stmt(&mut self, s: &Stmt, cx: &mut Cx, out: &mut String, ind: usize) {
+        let pad = "    ".repeat(ind);
+        if let Some(line) = self.before.get(&stmt_key(s)) {
+            writeln!(out, "{pad}{line}").unwrap();
+        }
         if self.skip.contains(&stmt_key(s)) {
             return;
         }
-        let pad = "    ".repeat(ind);
         self.par_before(s, cx, out, &pad);
         self.stmt_code(s, cx, out, ind);
         self.par_after(s, cx, out, &pad);
@@ -1920,6 +1947,23 @@ impl<'a> Gen<'a> {
                                 && matches!(&iter.kind, ExprKind::Call { name, .. } if name == "split")
                                 && self.fixed_in(iter, body) =>
                             {
+                                if let Some(then) = only_branch(body, var).filter(|_| !only_empty(body, var)) {
+                                    self.before.insert(stmt_key(&then[0]), format!("let mut {}: Str = {t}.piece();", v(var)));
+                                    writeln!(out, "{pad}match pieces_({} {{ mut {t} => while {t}.step() {{", &it["split_(".len()..]).unwrap();
+                                    let key = stmt_key(s);
+                                    cx.observe(key, &Rt::Str);
+                                    cx.scopes.push(HashMap::new());
+                                    cx.declare(var, Rt::Str, key);
+                                    self.block(body, cx, out, ind + 1);
+                                    cx.scopes.pop();
+                                    // Tę samą pętlę generator może pisać jeszcze raz, inaczej.
+                                    self.before.remove(&stmt_key(&then[0]));
+                                    writeln!(out, "{pad}}}}}").unwrap();
+                                    if split {
+                                        par::end(out);
+                                    }
+                                    return;
+                                }
                                 let f = if only_empty(body, var) { "holes_" } else { "pieces_" };
                                 writeln!(out, "{}for {} in {}({} {{", pad, t, f, &it["split_(".len()..]).unwrap()
                             }
@@ -2852,7 +2896,9 @@ impl<'a> Gen<'a> {
                 self.block(stmts, cx, &mut b, 3);
                 let last = coerce("V::Unit".into(), &Rt::Dyn, &r);
                 let last = if kept { format!("Some({})", last) } else { last };
-                let _ = write!(b, "            Ok({})\n        ", last);
+                // Za ostatnim return nic się nie liczy.
+                let last = if always_returns(stmts) { "unreachable!()".into() } else { format!("Ok({last})") };
+                let _ = write!(b, "            {last}\n        ");
                 (b, r)
             }
         };

@@ -119,6 +119,118 @@ fn upto(n: Int) -> List<Int>
     fs::remove_dir_all(dir).unwrap();
 }
 
+const UPTO: &str = r#"
+fn upto(n: Int) -> List<Int>
+  var out = []
+  var i = 1
+  while i <= n
+    out = out + [i]
+    i = i + 1
+  return out
+"#;
+
+// Gdy elementów jest mniej niż wątków, dzielą się pętle w lambdzie: w funkcji, którą woła, i napisane wprost.
+#[test]
+fn malo_elementow_z_dlugimi_petlami() {
+    let code_of = |name: &str, body: &str, failing: bool| {
+        let dir = program(name, &format!("{body}{UPTO}"));
+        let out = same(&dir);
+        assert_eq!(out.code == Some(0), !failing, "{}{}", out.text(), out.stderr);
+        let code = code(&dir);
+        fs::remove_dir_all(dir).unwrap();
+        code
+    };
+    const FNS: &str = r#"
+fn odd(n: Int, most: Int) -> Int
+  var sum = 0
+  var i = 0
+  while i < most
+    if steps(i + n) > 8
+      sum = sum + 1
+    i = i + 1
+  return sum
+
+fn steps(n: Int) -> Int
+  if n > 20100
+    return at([1, 2], n)
+  var left = n
+  var count = 0
+  while left > 1
+    left = floor(left / 2)
+    count = count + 1
+  return count
+"#;
+    let direct = r#"  sums = threads.map([1, 2, 3], k =>
+    var sum = 0
+    var i = 0
+    while i < 20000
+      if steps(i + k) > 8
+        sum = sum + 1
+      i = i + 1
+    if sum == 7
+      return 0
+    return sum
+  )
+  terminal.write(to_string(sums) + "\n")
+"#;
+    for (name, body, failing) in [
+        ("watki-malo", "  terminal.write(to_string(threads.map([1, 2, 3], n => odd(n, 20000))) + \"\\n\")\n", false),
+        ("watki-malo-blad", "  terminal.write(to_string(threads.map([1, 200, 300], n => odd(n, 20000))) + \"\\n\")\n", true),
+        ("watki-malo-wprost", direct, false),
+    ] {
+        let code = code_of(name, &format!("{body}{FNS}"), failing);
+        assert!(code.contains(".len(), true, "), "{name}");
+        assert!(code.contains("par::each("), "{name}");
+    }
+    // Bez pętli w lambdzie od razu pracują wątki.
+    let code = code_of("watki-malo-bez-petli", "  terminal.write(to_string(threads.map([1, 2, 3], n => n * 2)) + \"\\n\")\n", false);
+    assert!(code.contains(".len(), false, "));
+}
+
+// sqrt i floor działają w wątkach, także gdy kończą się błędem.
+#[test]
+fn pierwiastek_w_watkach() {
+    let body = |least: i64| {
+        format!("  terminal.write(join(threads.map(upto(400), n => to_string(floor(sqrt(to_float(n - {least})) * 1000.0))), \" \") + \"\\n\")\n{UPTO}")
+    };
+    for (name, least, code_want) in [("watki-sqrt", 1, 0), ("watki-sqrt-blad", 50, 1)] {
+        let dir = program(name, &body(least));
+        assert_eq!(same(&dir).code, Some(code_want));
+        assert!(code(&dir).contains("par::map("));
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+// O wątki poprosił program, więc gdy ich nie będzie, `sowa build` mówi to sam, z miejscem i powodem.
+#[test]
+fn ostrzezenie_o_liczeniu_po_kolei() {
+    let body = r#"  xs = upto(20)
+  a = threads.map(xs, n => rank(n))
+  b = threads.map(xs, n => len(to_hex(to_bytes(to_string(n)))))
+  c = threads.map(xs, n => count(n))
+  d = threads.map(xs, n => n + 1)
+  terminal.write(to_string(sum(a) + sum(b) + sum(c) + sum(d)) + "\n")
+
+fn rank(n: Int) -> Int
+  return at(sort_by([n, 3, 5], x => 0 - x), 0)
+
+fn count(n: Int) -> Int
+  m = put(empty_map(), n, n)
+  return len(keys(m))
+"#;
+    let dir = program("watki-uwagi", &format!("{body}{UPTO}"));
+    let out = sowa(&dir, &["build"], b"");
+    assert_eq!(out.code, Some(0), "{}", out.stderr);
+    let want = [(3, "sort_by (w funkcji rank)"), (4, "Bytes, to_hex"), (5, "Map (w funkcji count)")];
+    let want: Vec<String> =
+        want.iter().map(|(l, w)| format!("uwaga: impl/main.sw:{l}: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: {w}")).collect();
+    assert_eq!(out.stderr.lines().collect::<Vec<_>>(), want);
+    // `sowa run` zawsze liczy po kolei, więc nie ma o czym ostrzegać.
+    assert_eq!(sowa(&dir, &["run"], b"").stderr, "");
+    same(&dir);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 // Serwer, który na pierwsze zapytania odpowiada dopiero, gdy ma ich naraz `together`. Bez tego test nie
 // odróżniłby zapytań wysłanych naraz od wysłanych po kolei. Drugi wynik to liczba wszystkich zapytań.
 fn server(together: usize) -> (u16, Arc<AtomicUsize>) {

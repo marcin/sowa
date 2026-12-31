@@ -112,7 +112,7 @@ Agent może dopisać test w każdej chwili, ale zmiana albo usunięcie testu tra
 
 ## Sowa i Blood
 
-[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium i silnik Dooma napisany w Bloodzie mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Obraz w grze rysuje trochę szybciej i w tej samej pamięci. Na dużych plikach raz szybsza jest Sowa, raz Blood**: Sowa w Markdownie po angielsku i w CSV bez cudzysłowów, tym wyraźniej, im większy plik, a Blood zwykle w CSV z cudzysłowami. Sowa dzieli tam pracę między wiele rdzeni, a Blood używa jednego oraz dużo mniej procesora, a przy CSV także pamięci.
+[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium i silnik Dooma napisany w Bloodzie mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Obraz w grze rysuje trochę szybciej i w tej samej pamięci. Na dużych plikach zwykle szybsza jest Sowa, tym wyraźniej, im większy plik**. Blood szybciej liczy wiersze w CSV z cudzysłowami, a na plikach do kilkudziesięciu MB wygrywa jeszcze kilka innych pomiarów. Sowa dzieli tam pracę między wiele rdzeni, a Blood używa jednego oraz dużo mniej procesora, a przy CSV także pamięci.
 
 Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (domyślnie), a `sowa build --native` sam tworzy kod maszynowy, na razie tylko na macOS na Apple Silicon.
 
@@ -135,22 +135,26 @@ Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (d
 | Markdown na HTML, 10 KB | 1,8 ms | 2,0 ms | 1,8 ms |
 | Markdown na HTML, 1,9 MB | **7,1 ms** | 36 ms | 7,6 ms |
 | Markdown na HTML, 30 MB | **36 ms** | 518 ms | 80 ms |
-| nazwy kolumn z CSV, 560 MB | 1,9 ms | 2,0 ms | 1,9 ms |
-| filtr po liczbie w CSV, 56 MB | **27 ms** | 259 ms | 35 ms |
-| filtr po liczbie w CSV, 560 MB | **184 ms** | 2511 ms | 328 ms |
-| statystyki z CSV, 56 MB | 27 ms | 158 ms | **24 ms** |
-| statystyki z CSV, 560 MB | **190 ms** | 1526 ms | 224 ms |
-| liczba wierszy CSV, 56 MB | 11 ms | 30 ms | **7,5 ms** |
-| liczba wierszy CSV, 560 MB | **59 ms** | 259 ms | 62 ms |
-| czas procesora przy statystykach, 56 MB, wszystkie rdzenie razem | 123 ms | 158 ms | **23 ms** |
-| pamięć przy statystykach, 56 MB | 67 MB | 69 MB | **3 MB** |
+| nazwy kolumn z CSV, 560 MB | 2,0 ms | 2,2 ms | 1,9 ms |
+| filtr po liczbie w CSV, 56 MB | **23 ms** | 216 ms | 34 ms |
+| filtr po liczbie w CSV, 560 MB | **145 ms** | 2110 ms | 328 ms |
+| filtr po liczbie w CSV z cudzysłowami, 532 MB | **312 ms** | 7380 ms | 534 ms |
+| statystyki z CSV, 56 MB | 26 ms | 133 ms | **24 ms** |
+| statystyki z CSV, 560 MB | **197 ms** | 1308 ms | 224 ms |
+| statystyki z CSV z cudzysłowami, 532 MB | **236 ms** | 3560 ms | 255 ms |
+| liczba wierszy CSV, 56 MB | 9 ms | 28 ms | **7,4 ms** |
+| liczba wierszy CSV, 560 MB | 62 ms | 232 ms | 62 ms |
+| liczba wierszy CSV z cudzysłowami, 532 MB | 108 ms | 1220 ms | **72 ms** |
+| czas procesora przy statystykach, 56 MB, wszystkie rdzenie razem | 82 ms | 132 ms | **23 ms** |
+| pamięć przy statystykach, 56 MB | 27 MB | 26 MB | **3 MB** |
+| pamięć przy filtrze po liczbie, 560 MB | 70 MB | 42 MB | **3 MB** |
 
-Długie pętle program po `sowa build` sam dzieli między rdzenie ([jak to działa](docs/kompilacja.md#pętle-na-wielu-rdzeniach)). Pomiar był na komputerze z 28 rdzeniami. Na tym samym komputerze z 8 wątkami Markdown 1,9 MB trwa 6,9 ms, 30 MB 51 ms, a filtr i statystyki na 56 MB 33 i 30 ms. Z 4 wątkami jest to 8,6, 79, 48 i 37 ms, więc Blood dorównuje albo wygrywa. `--native` buduje najszybciej, ale pętli nie dzieli, więc na długich tekstach i listach program jest dużo wolniejszy.
+Długie pętle program po `sowa build` sam dzieli między rdzenie ([jak to działa](docs/kompilacja.md#pętle-na-wielu-rdzeniach)). Pomiar był na komputerze z 28 rdzeniami. Na tym samym komputerze z 8 wątkami Markdown 1,9 MB trwa 6,9 ms, 30 MB 51 ms, a filtr i statystyki na 56 MB 24 i 25 ms. Z 4 wątkami jest to 8,6, 79, 36 i 30 ms, więc Blood dorównuje albo wygrywa. W CSV z cudzysłowami Blood wygrywa już przy 8 wątkach: filtr na 532 MB trwa wtedy w Sowie 593 ms, a statystyki 334 ms. `--native` buduje najszybciej, ale pętli nie dzieli, więc na długich tekstach i listach program jest dużo wolniejszy.
 
 Pełne porównania mówią też, co kopie robią inaczej niż oryginały, skąd biorą się różnice i jak powtórzyć pomiar:
 
 - [bmd](examples/bmd/docs/porownanie.md): Markdown na HTML. Wynik identyczny bajt w bajt. Na plikach ok. 2 MB czasy są podobne: po angielsku o 7% szybsza jest Sowa, a po polsku o 13% Blood. Na 30 MB Sowa jest szybsza 2,2 raza. Wobec `--native` Blood jest szybszy 5–7 razy.
-- [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Oba programy czytają plik kawałkami, więc może być większy niż pamięć. Na małych plikach i przy nazwach kolumn czasy są podobne. Bez cudzysłowów na 560 MB Sowa wygrywa całą resztę, a na 56 MB wybór kolumn i filtry. Gdy w pliku są cudzysłowy, Sowa wygrywa tylko filtr po liczbie.
+- [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Oba programy czytają plik kawałkami i od razu wypisują wynik, więc plik i wynik mogą być większe niż pamięć. Na małych plikach, przy nazwach kolumn i przy liczbie wierszy na 560 MB czasy są podobne. Bez cudzysłowów na 560 MB Sowa wygrywa całą resztę, a na 56 MB filtry i wybór kolumn. Gdy w pliku są cudzysłowy, Sowa wygrywa filtry, a na 532 MB także wybór kolumn i statystyki. Liczbę wierszy Blood podaje wtedy 1,5–2 razy szybciej.
 - [todobackend](examples/todobackend/docs/porownanie.md): serwer z SQLite, REST API i HTMX. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys., a od `--native` już przy 1000.
 - [doom](examples/doom/docs/porownanie.md): chodzenie po mapie z Dooma w oknie. Klatki identyczne co do punktu. Po `sowa build` gra rysuje je o 6% szybciej niż Blood, startuje o 10% szybciej i zajmuje tyle samo pamięci. Po `--native` rysuje 1,7 raza wolniej niż Blood. Przy 60 klatkach na sekundę obie wersje mają duży zapas.
 - [kompilacja.md](docs/kompilacja.md#pętla-zmiana--test): sześć małych programów i czas od zmiany do wyniku testu, także na tle Rusta.
@@ -292,7 +296,7 @@ Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. 
 - [examples/fakturownia_web/](examples/fakturownia_web/): aplikacja webowa napisana tak, jakby pisał ją agent: wystawienie, zapis w bazie, wysyłka do KSeF. W [PR.md](examples/fakturownia_web/PR.md) jest wynik `sowa review`, z którego człowiek ją zatwierdza.
 - [examples/ttfx_decrypt/](examples/ttfx_decrypt/): efekt `decrypt` z [ttfx](https://github.com/omacom/ttfx) przepisany na Sowę. Wyjście jest identyczne z ttfx bajt w bajt, a przykład służy do pomiaru szybkości (niżej). [examples/ttfx_decrypt_fast/](examples/ttfx_decrypt_fast/) to ten sam efekt z inną pętlą animacji: w każdej klatce przelicza tylko zmienione wiersze. W Ruście jest ok. 1,3–1,6 raza szybszy od ttfx.
 - [examples/bmd/](examples/bmd/): konwerter Markdowna na HTML, kopia programu `bmd` z języka [Blood](https://github.com/anomalyco/blood). Wyjście jest identyczne bajt w bajt. Służy do [porównania z Bloodem](#sowa-i-blood), a [examples/bmd_web/](examples/bmd_web/) uruchamia go [w przeglądarce](#w-przeglądarce-webassembly) i podaje stronę serwerem w Sowie.
-- [examples/bcsv/](examples/bcsv/): program do plików CSV: liczenie, wybór kolumn, filtr i statystyki. Kopia pięciu poleceń `bcsv` z Blooda, z tym samym wynikiem i tymi samymi komunikatami błędów. Duże pliki bez cudzysłowów zwykle przerabia szybciej niż oryginał, a z cudzysłowami zwykle wolniej; [porownanie.md](examples/bcsv/docs/porownanie.md) mówi, ile i dlaczego.
+- [examples/bcsv/](examples/bcsv/): program do plików CSV: liczenie, wybór kolumn, filtr i statystyki. Kopia pięciu poleceń `bcsv` z Blooda, z tym samym wynikiem i tymi samymi komunikatami błędów. Duże pliki zwykle przerabia szybciej niż oryginał, a najwięcej traci przy liczeniu wierszy w pliku z cudzysłowami; [porownanie.md](examples/bcsv/docs/porownanie.md) mówi, ile i dlaczego.
 - [examples/todobackend/](examples/todobackend/): serwer zadań z bazą SQLite: REST API, strona i HTMX, kopia programu `todobackend` z Blooda. Pokazuje JSON w obie strony, pliki strony i [porównanie szybkości serwera](#sowa-i-blood).
 - [examples/tasman/](examples/tasman/): gra logiczna z 1995 roku przepisana z Turbo Pascala. Działa w oknie i gra dźwiękiem głośnika PC, a testy porównują jej ekrany co do punktu z klatkami oryginału. Działa na macOS i w przeglądarce.
 - [docs/specyfikacja.md](docs/specyfikacja.md): specyfikacja i kod osobno, izolacja, uprawnienia, co blokuje które zagrożenie.

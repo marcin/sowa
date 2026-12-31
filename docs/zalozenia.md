@@ -550,8 +550,10 @@ fn load(ids: List<Int>, ksef: Http, threads: Threads) -> List<Invoice>
 - **Wynik jest taki sam jak po kolei**, także błąd programu: zgłaszany jest ten z najwcześniejszego elementu.
 - **W lambdzie wolno użyć tylko jednego uprawnienia: `Http`.** Inne to błąd kompilacji, bo kolejność zapisów w bazie albo tekstów na ekranie byłaby za każdym razem inna. Zapis robi się po `threads.map`, z gotowej listy.
 - **Drugi argument to zawsze lambda**, a nie nazwa funkcji: `threads.map(ids, id => fetch(id, ksef))`.
-- **Zapytania idą po najwyżej 16 naraz.** Ich kolejność u drugiej strony jest dowolna. Gdy jeden element kończy się błędem programu, następne mogły już wysłać swoje.
+- **Zapytania idą po najwyżej 16 naraz.** Ich kolejność u drugiej strony jest dowolna.
+- **Po błędzie programu część dalszych zapytań mogła już wyjść.** Po kolei zatrzymałby je pierwszy błąd, a tu do 15 następnych elementów mogło już zacząć pracę i wysłać np. `post`. Następne już nie zaczynają. Gdy jeden zły element ma zatrzymać całą wysyłkę, sprawdź wszystkie przed `threads.map`.
 - **Kilka wątków ma program z `sowa build` i `run --release`.** `sowa run`, `sowa test`, `--native` i WebAssembly liczą po kolei, z tym samym wynikiem. `SOWA_THREADS=1` wyłącza wątki przy uruchomieniu.
+- **Gdy lambda używa czegoś, co w wątkach jeszcze nie działa**, np. `Map` albo `sort_by`, elementy liczą się po kolei. `sowa build` o tym ostrzega: `uwaga: impl/main.sw:3: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: sort_by (w funkcji rank)`.
 - **Program z `Server` przyspiesza tylko zapytania `Http`.** Same obliczenia idą w nim po kolei.
 
 Zadania w tle, kolejki i liczenie na karcie graficznej to [plan](przemyslenia.md#wątki-2026-12-31), a nie obecny język. Przykład: [examples/primes](../examples/primes/).
