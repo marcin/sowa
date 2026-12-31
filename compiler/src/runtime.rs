@@ -2287,9 +2287,10 @@ pub mod par {
         }
         LAST.store(no, Relaxed);
         let next = AtomicUsize::new(0);
+        let (from, crew) = (now(), n.min(CREW.load(Relaxed)));
         stash(true);
         REGION.store(no << REFS_BITS, SeqCst);
-        together(n.min(CREW.load(Relaxed)), &|_| loop {
+        together(crew, &|_| loop {
             let k = next.fetch_add(1, Relaxed);
             if k >= n {
                 break;
@@ -2299,6 +2300,7 @@ pub mod par {
         });
         REGION.store(0, SeqCst);
         stash(false);
+        SAVED.fetch_add(now().saturating_sub(from) as usize * (crew - 1), Relaxed);
         true
     }
     // To samo z wynikami. None w środku: kawałek się nie udał.
@@ -2308,14 +2310,25 @@ pub mod par {
         // SAFETY: wynik k ma tylko ten wątek.
         share(n, time, &|k| unsafe { *out[k].get() = f(k) }).then(|| out.into_iter().map(|x| x.into_inner()).collect())
     }
+    // Ile nanosekund, najwyżej, zaoszczędziły dotąd pętle równoległe.
+    static SAVED: AtomicUsize = AtomicUsize::new(0);
     // threads.map z lambdą, która tylko liczy: f(i) dla i < n, wyniki w kolejności listy. Program sam poprosił
     // o wątki, więc pracują od dwóch elementów i bez sprawdzania, czy to się opłaca.
-    pub fn map<B>(n: usize, f: impl Fn(usize) -> Result<B, Ctl>) -> Result<Rc<Vec<B>>, Ctl> {
+    //
+    // `inner`: w lambdzie są pętle, które umieją się podzielić. W wątku idą po kolei, więc przy kilku elementach
+    // większość rdzeni by stała. Wtedy wątek programu liczy element sam (`alone` dzieli też pętle wprost w
+    // lambdzie) i sprawdza, co jest szybsze: tak samo policzyć resztę czy rozdać ją wątkom.
+    pub fn map<B>(n: usize, inner: bool, alone: impl Fn(usize) -> Result<B, Ctl>, f: impl Fn(usize) -> Result<B, Ctl>) -> Result<Rc<Vec<B>>, Ctl> {
         let mut out = Vec::with_capacity(n);
+        let mut few = inner && ready() && n * 2 <= THREADS.load(Relaxed);
         while out.len() < n {
             let from = out.len();
-            if n - from < 2 || !ready() {
-                out.push(f(from)?);
+            if n - from < 2 || few || !ready() {
+                let (start, saved) = (now(), SAVED.load(Relaxed));
+                out.push(alone(from)?);
+                let took = now().saturating_sub(start) as usize;
+                // W jednym wątku ten element trwałby o tyle dłużej, ile zaoszczędziły jego pętle.
+                few = few && took * (n - out.len()) < took + (SAVED.load(Relaxed) - saved);
                 continue;
             }
             let threads = THREADS.load(Relaxed);
@@ -2339,7 +2352,7 @@ pub mod par {
             let done = parts.into_iter().flatten().map_while(|p| p).flatten();
             out.extend(done);
             for i in out.len()..n.min(out.len() + size) {
-                out.push(f(i)?);
+                out.push(alone(i)?);
             }
         }
         Ok(Rc::new(out))

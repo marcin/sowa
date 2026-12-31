@@ -13,6 +13,10 @@ const PAR: &str = "//#P";
 const SEQ: &str = "//#S";
 const END: &str = "//#E";
 const INIT: &str = "/*#C*/";
+// threads.map, którego nie da się podzielić, lambda z pętlą i miejsce na odpowiedź, czy pętle w lambdzie się dzielą.
+const NONE: &str = "//#N";
+const LAMBDA: &str = "/*#L*/";
+const INNER: &str = "/*#I*/";
 pub(super) const TURN: &str = "//#W";
 pub(super) const START: &str = "//#R";
 
@@ -502,9 +506,11 @@ impl Gen<'_> {
         let (o, ot) = self.ex(list, cx);
         let el = match &ot {
             Rt::List(t) if !t.dynamic() && **t != Rt::Never => (**t).clone(),
-            _ => {
+            t => {
+                let empty = matches!(t, Rt::List(t) if **t == Rt::Never);
                 cx.tmp = tmp;
-                return self.method(list, "map", &[], one, line, cx);
+                let (code, r) = self.method(list, "map", &[], one, line, cx);
+                return (if empty { code } else { self.in_turn(code, line, cx) }, r);
             }
         };
         let mut names: Vec<String> = expr_names(&f.value).into_iter().filter(|n| n != param).collect();
@@ -516,20 +522,38 @@ impl Gen<'_> {
             let (pre, clo, r) = self.lambda_t(param, body, &el, None, false, false, cx);
             (format!("let {g} = {{ {pre}{clo} }}; threads_http({xs}.len(), |i| {g}({item}))?"), r)
         } else {
-            let mut par = None;
-            if self.par && !self.mut_on && !matches!(cx.ret, Ret::Test | Ret::TestThrow) && !outer.iter().any(|t| t.dynamic()) {
-                cx.par = Some(ParCx { guess: vec![], depth: cx.caps.len(), leaves: false });
-                let (pre, clo, r) = self.lambda_t(param, body, &el, None, false, false, cx);
-                cx.par = None;
-                let types: Vec<String> = outer.iter().chain([&el, &r]).map(|t| t.rs()).collect();
-                par = Some(format!("\n{PAR} {};\n let {g} = {{ {pre}{clo} }}; {INIT} par::map({xs}.len(), |i| {g}({item}))?\n{SEQ}\n ", types.join(" ")));
-            }
             let (pre, clo, r) = self.lambda_t(param, body, &el, None, false, false, cx);
-            let seq = format!("let {g} = {{ {pre}{clo} }}; {}({xs}, {g})?", if ot.strs() { "smap" } else { "lmap" });
-            (par.map_or(seq.clone(), |p| format!("{p}{seq}\n{END}\n ")), r)
+            let own = format!("let {g} = {{ {pre}{clo} }};");
+            let all = if ot.strs() { "smap" } else { "lmap" };
+            if outer.iter().any(|t| t.dynamic()) {
+                (self.in_turn(format!("{own} {all}({xs}, {g})?"), line, cx), r)
+            } else if !self.par || self.mut_on || matches!(cx.ret, Ret::Test | Ret::TestThrow) {
+                (format!("{own} {all}({xs}, {g})?"), r)
+            } else {
+                let types: Vec<String> = outer.iter().chain([&el, &r]).map(|t| t.rs()).collect();
+                let head = format!("{PAR} {};;{}:{line}", types.join(" "), cx.file);
+                // Pętle wprost w lambdzie są w dwóch wersjach: podzielone dla wątku programu, a zwykłe dla innych.
+                let code = if matches!(body, LambdaBody::Block(b) if loops(b)) {
+                    let w = cx.tmp();
+                    cx.par = Some(ParCx { guess: vec![], depth: cx.caps.len(), leaves: false });
+                    let (pre, clo, _) = self.lambda_t(param, body, &el, Some(&r), false, false, cx);
+                    cx.par = None;
+                    let par = format!("let {w} = {{ {pre}{clo} }}; {INIT} par::map({xs}.len(), {INNER}, |i| {g}({item}), |i| {w}({item}))?");
+                    format!("{LAMBDA}{own}\n{head}\n {par}\n{SEQ}\n {all}({xs}, {g})?\n{END}\n ")
+                } else {
+                    let par = format!("{own} {INIT} par::map({xs}.len(), {INNER}, |i| {g}({item}), |i| {g}({item}))?");
+                    format!("\n{head}\n {par}\n{SEQ}\n {own} {all}({xs}, {g})?\n{END}\n ")
+                };
+                (code, r)
+            }
         };
         let code = format!("{{ let {xs} = {o}; {code} }}");
         (if r == Rt::Str { format!("Strs::L({code})") } else { code }, Rt::List(Box::new(r)))
+    }
+
+    // threads.map na wartościach, których typ jest znany dopiero w czasie działania: zawsze po kolei.
+    fn in_turn(&self, code: String, line: usize, cx: &Cx) -> String {
+        if !self.par || self.mut_on || matches!(cx.ret, Ret::Test | Ret::TestThrow) { code } else { format!("{{\n{NONE} {}:{line}\n {code} }}", cx.file) }
     }
 
     // Obroty od lo do hi.
@@ -598,7 +622,7 @@ const SAFE: &str = "
     par each each_after each_link map check fail Memo Acc Step Exact Tail Guess Link set used
     .clone .len .is_empty .iter .get .map .zip .all .any .key .ord .as_str .eqv .eq .starts_with .ends_with .max .min .saturating_sub
     .x .set .used .add .list .text .peek .abs .step .piece
-    iadd isub imul idiv irem fadd fsub fmul fdiv radd rsub rmul
+    iadd isub imul idiv irem fsqrt ffloor fadd fsub fmul fdiv radd rsub rmul
     scat sadd scut sapp srange sone spush near kept lmap lmap_same lpush lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
     chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ trimmed lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
     skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
@@ -671,11 +695,36 @@ fn plain(code: &str) -> String {
             par = true;
         } else if l.starts_with(SEQ) {
             par = false;
-        } else if !par && !l.starts_with(END) {
+        } else if !par && !l.starts_with(END) && !l.starts_with(NONE) {
             out.push_str(l);
         }
     }
     out
+}
+
+// Znacznik podzielonej pętli rozłożony na części.
+struct Mark<'t> {
+    types: &'t str,
+    same: &'t str,
+    // Plik i linia threads.map.
+    place: Option<&'t str>,
+    // Pętla podzielona i kod za znacznikiem zwykłej.
+    body: &'t str,
+    seq: &'t str,
+}
+fn mark(code: &str) -> Mark<'_> {
+    let s = code.find(SEQ).unwrap();
+    let (head, body) = code[..s].split_once('\n').unwrap();
+    let mut parts = head[PAR.len()..].splitn(3, ';');
+    let mut part = || parts.next();
+    Mark { types: part().unwrap(), same: part().unwrap(), place: part(), body, seq: code[s..].split_once('\n').unwrap().1 }
+}
+impl Mark<'_> {
+    fn choose(&self, g: &Graph) -> Result<HashSet<String>, Vec<String>> {
+        let mut words = code_words(self.body);
+        words.extend(code_words(self.types));
+        choose(g, &words, &code_words(self.same))
+    }
 }
 
 // Definicja zaczyna się na początku wiersza: `pub fn f_x(`, `struct S_X {`.
@@ -698,8 +747,8 @@ struct Graph<'t> {
 }
 impl<'t> Graph<'t> {
     // Definicje, do których dochodzi kod z tymi nazwami, albo nazwa, której wątkom nie wolno używać.
-    fn reach(&self, words: HashSet<&'t str>) -> Result<HashSet<&'t str>, String> {
-        let mut bad: Vec<&str> = vec![];
+    fn reach(&self, words: HashSet<&'t str>) -> Result<HashSet<&'t str>, Vec<String>> {
+        let mut bad: Vec<String> = vec![];
         let (mut seen, mut todo) = (HashSet::new(), words.into_iter().collect::<Vec<_>>());
         while let Some(w) = todo.pop() {
             if self.safe.contains(w) || local_name(w) || seen.contains(w) {
@@ -712,17 +761,65 @@ impl<'t> Graph<'t> {
                 }
                 _ => {
                     seen.insert(w);
-                    bad.push(w);
+                    bad.push(w.to_string());
                 }
             }
         }
-        bad.sort();
-        if bad.is_empty() { Ok(seen) } else { Err(bad.join(", ")) }
+        if bad.is_empty() { Ok(seen) } else { Err(bad) }
+    }
+    // Funkcje, do których dochodzi kod z tymi nazwami, i to, czego każda używa.
+    fn users<'g>(&'g self, words: &HashSet<&'g str>) -> Vec<(&'g str, &'g HashSet<&'t str>)> {
+        let (mut out, mut seen) = (vec![], HashSet::new());
+        let mut todo: Vec<&str> = words.iter().copied().collect();
+        while let Some(w) = todo.pop() {
+            let Some((k, x)) = self.items.get_key_value(w) else { continue };
+            if seen.insert(k) {
+                out.push((*k, &x.words));
+                todo.extend(x.words.iter().copied());
+            }
+        }
+        out
     }
 }
 
-// Wybiera pętle i usuwa znaczniki. `root` to kod z definicjami rekordów i unii.
-pub(super) fn settle(root: &str, units: &mut [(String, String)]) {
+// Nazwa z runtime jako to, co widać w kodzie w Sowie. None: tej nazwy nie ma jak pokazać.
+fn told(w: &str) -> Option<&str> {
+    let name = w.strip_prefix("b_").or(w.strip_prefix("i_")).unwrap_or(w).trim_end_matches('_');
+    Some(match name {
+        "lsort" | "lsort_v" | "lsort_same" | "ssort" => "sort_by",
+        "fround" => "round",
+        "byte_at" | "byte_add" | "bytes" | "to_bytes" => "Bytes",
+        "empty_map" | "put" | "get" | "drop_key" | "has_key" | "keys" | "values" => "Map",
+        _ if name.starts_with("map_") => "Map",
+        // Te działają w wątkach, gdy typ jest znany.
+        "len" | "at" | "replace_at" | "to_string" | "join" | "sum" | "contains" | "abs" | "floor" | "to_float" => return None,
+        _ => crate::env::BUILTIN_FNS.iter().find(|x| x.0 == name)?.0,
+    })
+}
+// Dlaczego threads.map nie może pracować w wątkach.
+fn reason(env: &Env, g: &Graph, words: &HashSet<&str>, bad: &[String]) -> String {
+    let users = g.users(words);
+    let mut all: Vec<String> = vec![];
+    for w in bad {
+        let Some(name) = told(w) else { continue };
+        let mut fns: Vec<&str> = users
+            .iter()
+            .filter(|(_, uses)| uses.contains(w.as_str()))
+            .filter_map(|(f, _)| env.fns.keys().find(|n| f.strip_prefix("f_").is_some_and(|f| f == ident(n))).map(|n| n.as_str()))
+            .collect();
+        fns.sort();
+        let at = if words.contains(w.as_str()) { None } else { fns.first() };
+        all.push(at.map_or(name.to_string(), |f| format!("{name} (w funkcji {f})")));
+    }
+    all.sort();
+    all.dedup();
+    if all.is_empty() { UNKNOWN.into() } else { format!("w wątkach nie działa jeszcze: {}", all.join(", ")) }
+}
+const UNKNOWN: &str = "typ wartości jest znany dopiero w czasie działania";
+
+// Wybiera pętle i usuwa znaczniki. `root` to kod z definicjami rekordów i unii. Ostrzega o każdym threads.map,
+// który będzie liczył po kolei: program o wątki poprosił, a z wyniku nie widać, że ich nie ma.
+pub(super) fn settle(env: &Env, root: &str, units: &mut [(String, String)]) {
     let show = std::env::var_os("SOWA_PAR").is_some();
     let flat: Vec<String> = units.iter().map(|(_, c)| plain(c)).collect();
     let safe: HashSet<&str> = SAFE.split_whitespace().collect();
@@ -752,9 +849,23 @@ pub(super) fn settle(root: &str, units: &mut [(String, String)]) {
         }
     }
     let graph = Graph { items, safe };
+    // Funkcje, w których jest pętla podzielona.
+    let mut split: HashSet<String> = HashSet::new();
+    if units.iter().any(|(_, c)| c.contains(INNER)) {
+        for (name, code) in units.iter() {
+            let mut marks = code.match_indices(PAR).map(|(p, _)| mark(&code[p..]));
+            if marks.any(|m| m.place.is_none() && m.choose(&graph).is_ok()) {
+                split.insert(name.clone());
+            }
+        }
+    }
+    let mut turns: Vec<(String, String)> = vec![];
     // Funkcje, do których dochodzą wątki.
     let mut shared: HashSet<String> = HashSet::new();
     for (name, code) in units.iter_mut() {
+        for l in code.lines().filter_map(|l| l.strip_prefix(NONE)) {
+            turns.push((l.trim().into(), UNKNOWN.into()));
+        }
         if !code.contains(PAR) {
             continue;
         }
@@ -762,34 +873,47 @@ pub(super) fn settle(root: &str, units: &mut [(String, String)]) {
         let mut rest = code.as_str();
         while let Some(p) = rest.find(PAR) {
             out.push_str(&rest[..p]);
-            let s = p + rest[p..].find(SEQ).unwrap();
-            let (head, body) = rest[p..s].split_once('\n').unwrap();
-            let (types, same) = head[PAR.len()..].split_once(';').unwrap();
-            let mut words = code_words(body);
-            words.extend(code_words(types));
-            let seq = rest[s..].split_once('\n').unwrap().1;
-            match choose(&graph, &words, &code_words(same)) {
+            let m = mark(&rest[p..]);
+            match m.choose(&graph) {
                 Ok(seen) => {
                     let mut consts: Vec<String> = seen.iter().filter(|n| n.starts_with("C_")).map(|n| format!("{n}.get();")).collect();
                     consts.sort();
+                    let direct = out.find(LAMBDA).is_some_and(|i| out[i..].contains("par::each"));
+                    let inner = direct || seen.iter().any(|n| split.contains(n));
                     shared.extend(seen);
-                    out.push_str(&body.replace(INIT, &consts.join(" ")).replace(&format!("{TURN}\n"), "par::check()?;\n"));
+                    let body = m.body.replace(INIT, &consts.join(" ")).replace(INNER, if inner { "true" } else { "false" });
+                    out.push_str(&body.replace(&format!("{TURN}\n"), "par::check()?;\n"));
                     if show {
                         eprintln!("{name}: pętla równoległa");
                     }
-                    rest = after(seq);
+                    rest = after(m.seq);
                 }
                 // W zwykłej pętli mogą być następne podzielone.
-                Err(why) => {
+                Err(mut why) => {
+                    why.sort();
                     if show {
-                        eprintln!("{name}: pętla zwykła przez {why}");
+                        eprintln!("{name}: pętla zwykła przez {}", why.join(", "));
                     }
-                    rest = seq;
+                    if let Some(place) = m.place {
+                        let mut words = code_words(m.body);
+                        words.extend(code_words(m.types));
+                        turns.push((place.into(), reason(env, &graph, &words, &why)));
+                    }
+                    rest = m.seq;
                 }
+            }
+            if m.place.is_some() {
+                out = out.replace(LAMBDA, "");
             }
         }
         out.push_str(rest);
         *code = out.replace(&format!("{END}\n"), "");
+    }
+    // Połączone pętle (fuse.rs) powtarzają ten sam kod w kilku funkcjach.
+    turns.sort_by_cached_key(|(place, _)| place.rsplit_once(':').map(|(f, l)| (f.to_string(), l.parse::<usize>().unwrap_or(0))));
+    turns.dedup_by(|a, b| a.0 == b.0);
+    for (place, why) in turns {
+        eprintln!("uwaga: {place}: threads.map liczy tu po kolei, bo {why}");
     }
     // Funkcja rekurencyjna: dochodzi do siebie samej.
     let back = |n: &str| graph.items.get(n).is_some_and(|x| graph.reach(x.body.clone()).is_ok_and(|r| r.contains(n)));
@@ -813,13 +937,13 @@ fn after(mut code: &str) -> &str {
 }
 // Definicje, do których dochodzi pętla podzielona, albo powód, dla którego zostaje zwykła. `same` to typy
 // zmiennych, które trzeba porównać: Float się nie nadaje, bo -0 równa się 0.
-fn choose(g: &Graph, words: &HashSet<&str>, same: &HashSet<&str>) -> Result<HashSet<String>, String> {
+fn choose(g: &Graph, words: &HashSet<&str>, same: &HashSet<&str>) -> Result<HashSet<String>, Vec<String>> {
     if same.contains("f64") || from_words(g, same)?.iter().any(|n| g.items[n].words.contains("f64")) {
-        return Err("Float".into());
+        return Err(vec!["Float".into()]);
     }
     Ok(from_words(g, words)?.into_iter().map(String::from).collect())
 }
-fn from_words<'t>(g: &Graph<'t>, words: &HashSet<&str>) -> Result<HashSet<&'t str>, String> {
+fn from_words<'t>(g: &Graph<'t>, words: &HashSet<&str>) -> Result<HashSet<&'t str>, Vec<String>> {
     let (mut start, mut bad) = (HashSet::new(), vec![]);
     for w in words {
         match g.items.get_key_value::<str>(w) {
@@ -831,9 +955,8 @@ fn from_words<'t>(g: &Graph<'t>, words: &HashSet<&str>) -> Result<HashSet<&'t st
     match g.reach(start) {
         Ok(x) if bad.is_empty() => Ok(x),
         x => {
-            bad.extend(x.err());
-            bad.sort();
-            Err(bad.join(", "))
+            bad.extend(x.err().unwrap_or_default());
+            Err(bad)
         }
     }
 }
