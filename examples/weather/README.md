@@ -44,8 +44,8 @@ weather/
     calendar.sowa           dzień tygodnia i zapis dat
     view.sowa               widok w terminalu
     main.sowa               argumenty i komunikaty o błędach
-  impl/                     kod, w plikach o tych samych nazwach
-  tests/main.sowa           testy całego programu na atrapach
+  impl/                     kod, w plikach o tych samych nazwach, z .impl.sowa
+  tests/main.test.sowa      testy całego programu na atrapach
   docs/
     zalozenia.md            skąd są dane, daty, kody pogody, atrapy
     widok.md                co jest na ekranie, z całym widokiem jako przykładem

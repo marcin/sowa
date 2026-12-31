@@ -131,7 +131,7 @@ pub fn warnings(p: &Project) -> Vec<Diag> {
     let warn = |file: &str, line: usize, name: &str, l: &Project| {
         let m = format!(
             "biblioteka {} jest w Ruście, więc jest niebezpieczna: może czytać pliki i łączyć się z siecią, a kompilator tego nie sprawdza\n    \
-             bezpieczniej napisać ją w Sowie: zamiast rust/ zrób {}/{}.sw, a {}/{}.sowa zostaje bez zmian (docs/biblioteki.md)",
+             bezpieczniej napisać ją w Sowie: zamiast rust/ zrób {}/{}.impl.sowa, a {}/{}.sowa zostaje bez zmian (docs/biblioteki.md)",
             name, l.impl_dir, l.name, l.src_dir, l.name
         );
         Diag::new(file, line, m)

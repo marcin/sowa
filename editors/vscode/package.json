@@ -18,7 +18,7 @@
       {
         "id": "sowa",
         "aliases": ["Sowa", "sowa"],
-        "extensions": [".sowa", ".sw"],
+        "extensions": [".sowa"],
         "configuration": "./language-configuration.json"
       }
     ],

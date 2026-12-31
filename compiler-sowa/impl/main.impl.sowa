@@ -38,8 +38,9 @@ fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFil
     return try build(project, env, files, templates, output)
   terminal.write_error(diag_lines("uwaga", skipped_proofs(project)))
   code = len(project.files.filter(f => f.is_impl))
-  specs = plural(len(project.files) - code + len(project.tests), "plik", "pliki", "plików")
-  sources = specs + " .sowa, " + plural(code, "plik", "pliki", "plików") + " .sw, "
+  specs = plural(len(project.files) - code, "plik", "pliki", "plików")
+  tests = plural(len(project.tests), "plik", "pliki", "plików")
+  sources = specs + " .sowa, " + plural(code, "plik", "pliki", "plików") + " .impl.sowa, " + tests + " .test.sowa, "
   docs = plural(len(project.docs), "plik", "pliki", "plików")
   return project.name + ": w porządku (" + sources + docs + " w docs/)"
 

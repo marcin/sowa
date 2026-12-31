@@ -57,9 +57,9 @@ Biblioteka to zwykły projekt Sowy bez funkcji `main` i bez `[resources]`:
 
 ```
 slownie/
-  sowa.toml            # [project] name = "slownie"
-  src/slownie.sowa     # publiczne typy i funkcje: sygnatury, desc, example
-  impl/slownie.sw      # ciała, funkcje pomocnicze i wewnętrzne typy
+  sowa.toml               # [project] name = "slownie"
+  src/slownie.sowa        # publiczne typy i funkcje: sygnatury, desc, example
+  impl/slownie.impl.sowa  # ciała, funkcje pomocnicze i wewnętrzne typy
 ```
 
 - **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/`, także z [katalogów](zalozenia.md#katalogi-w-src), i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
@@ -96,7 +96,7 @@ Kodu w Ruście kompilator nie sprawdza. Taka biblioteka i każdy pakiet, któreg
 
   ```
   uwaga: sowa.toml:7: biblioteka gzip jest w Ruście, więc jest niebezpieczna: może czytać pliki i łączyć się z siecią, a kompilator tego nie sprawdza
-      bezpieczniej napisać ją w Sowie: zamiast rust/ zrób impl/gzip.sw, a src/gzip.sowa zostaje bez zmian (docs/biblioteki.md)
+      bezpieczniej napisać ją w Sowie: zamiast rust/ zrób impl/gzip.impl.sowa, a src/gzip.sowa zostaje bez zmian (docs/biblioteki.md)
   ```
 
 - `rust = "…"` stoi w `sowa.toml`, czyli pod CODEOWNERS. `path` przy takiej bibliotece to błąd.
@@ -107,7 +107,7 @@ Kodu w Ruście kompilator nie sprawdza. Taka biblioteka i każdy pakiet, któreg
 
 Specyfikacja się nie zmienia, więc aplikacja też nie, poza wpisem w `sowa.toml`:
 
-1. Usuń `rust/` i napisz `impl/<nazwa>.sw`.
+1. Usuń `rust/` i napisz `impl/<nazwa>.impl.sowa`.
 2. Uruchom `sowa test`. Te same przykłady sprawdzą nowy kod.
 3. W aplikacji zamień `rust` na `path`.
 
@@ -135,7 +135,7 @@ Na komputerze musi być Rust (`cargo` i `rustc`, albo ścieżka do cargo w `SOWA
 
 ## Co sprawdza kompilator
 
-- `sowa check`, `test`, `run` i `build` w aplikacji najpierw sprawdzają każdą bibliotekę. Błąd w niej ma ścieżkę od aplikacji: `../slownie/impl/slownie.sw:12`.
+- `sowa check`, `test`, `run` i `build` w aplikacji najpierw sprawdzają każdą bibliotekę. Błąd w niej ma ścieżkę od aplikacji: `../slownie/impl/slownie.impl.sowa:12`.
 - Warunki w sygnaturze biblioteki obowiązują na granicy: `slownie.amount(-1)` przerywa program tak samo jak własna funkcja.
 - Tak samo warunki w typach: pole typu `Int(α >= 0)` w rekordzie biblioteki obowiązuje też, gdy rekord tworzy aplikacja.
 - Funkcja albo typ, który jest wewnętrzny albo nieznany, to błąd kompilacji. Przy nieznanym komunikat podaje, co jest publiczne.

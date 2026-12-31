@@ -25,7 +25,7 @@ const CASES: [(&str, &str); 14] = [
 
 #[test]
 fn za_duza_kwota_to_not_a_number() {
-    let dir = files("parse-money", &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.sw", IMPL)]);
+    let dir = files("parse-money", &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.impl.sowa", IMPL)]);
     let input: String = CASES.iter().map(|(t, _)| format!("{}\n", t)).collect();
     let fast = sowa(&dir, &["run"], input.as_bytes());
     assert_eq!((fast.code, fast.stderr.as_str()), (Some(0), ""));

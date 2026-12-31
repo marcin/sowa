@@ -42,7 +42,7 @@ fn testy_daja_to_samo_co_przez_rustc() {
                  fn odwrotnie(a: Money, b: Float) -> Bool\n  property odwrotnie(a, b) == true\n",
             ),
             (
-                "impl/main.sw",
+                "impl/main.impl.sowa",
                 "fn main(terminal: Terminal)\n  terminal.write(\"ok\\n\")\n\n\
                  fn ulamek(w: Waga, v: Float) -> Float\n  return v * w\n\n\
                  fn ile(k: Koszyk) -> Int\n  return len(keys(k.sztuki))\n\n\

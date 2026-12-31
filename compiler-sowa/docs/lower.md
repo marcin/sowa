@@ -3,7 +3,7 @@
 Katalog `lower` przenosi `compiler/src/native/{func,data,lower,expr,call,flow,program}.rs`. Pliki mają te same
 nazwy, a `lower.rs` jest podzielony na `lower_kinds` (rodzaje i układy w pamięci), `lower_values` (wartości
 i pomocnicy runtime), `lower_vars` (zmienne, drogi), `lower_types` (opisy typów, domknięcia, `return`)
-i `lower_funcs` (sygnatury, `fix`, zadania). Typy są w `src/lower/state.sowa`, a małe wspólne funkcje w `base.sw`.
+i `lower_funcs` (sygnatury, `fix`, zadania). Typy są w `src/lower/state.sowa`, a małe wspólne funkcje w `base.impl.sowa`.
 
 Nad każdą funkcją stoi miejsce w Ruście, np. `// expr.rs:414`. Funkcja bez treści ma zaślepkę, która wywołuje `bug`.
 
@@ -130,9 +130,9 @@ Nazwa musi być jedna w katalogu i różna od wbudowanych:
 
 ## Przykłady
 
-- `shared` w `expr.sw`: pole, które ma każdy człon unii. Pokazuje `ways` z wynikiem, `Made…` i etykiety.
-- `mapped` w `call.sw`: `each`, `applied` i lambda wklejona w pętlę, z rodzajem wyniku z `note`.
-- `if_stmt` i `while_stmt` w `flow.sw`: warunek, drogi i zmienne puste po obrocie pętli.
+- `shared` w `expr.impl.sowa`: pole, które ma każdy człon unii. Pokazuje `ways` z wynikiem, `Made…` i etykiety.
+- `mapped` w `call.impl.sowa`: `each`, `applied` i lambda wklejona w pętlę, z rodzajem wyniku z `note`.
+- `if_stmt` i `while_stmt` w `flow.impl.sowa`: warunek, drogi i zmienne puste po obrocie pętli.
 
 ## Sprawdzanie
 

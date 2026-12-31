@@ -1,1 +1,1 @@
-błąd programu: impl/main.sw:2: match bez pasującej gałęzi dla ["b"]
+błąd programu: impl/main.impl.sowa:2: match bez pasującej gałęzi dla ["b"]

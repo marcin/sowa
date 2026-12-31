@@ -8,10 +8,10 @@ Serwer przechodzi wszystkie publiczne testy [Todo-Backend](https://todobackend.c
 
 Przykład pokazuje:
 
-- tabelę adresów w jednym `match`: po lewej metoda i ścieżka, po prawej funkcja ([impl/api.sw](impl/api.sw)),
+- tabelę adresów w jednym `match`: po lewej metoda i ścieżka, po prawej funkcja ([impl/api.impl.sowa](impl/api.impl.sowa)),
 - JSON czytany prosto do rekordu i wysyłany z rekordu. Wszystko, co serwer może odpowiedzieć, jest w jednym typie, `Response` ([src/api.sowa](src/api.sowa)),
 - `PATCH`, który zmienia tylko podane pola: `title: String | NoField` ([src/todos.sowa](src/todos.sowa)),
-- numer zadania z licznika, nadawany w transakcji ([impl/todos.sw](impl/todos.sw)),
+- numer zadania z licznika, nadawany w transakcji ([impl/todos.impl.sowa](impl/todos.impl.sowa)),
 - stronę z JavaScriptem w zwykłym pliku i dostęp dla strony spod innego adresu, włączone w [sowa.toml](sowa.toml),
 - dokumentację API, której przykłady są testami ([docs/api.md](docs/api.md)).
 

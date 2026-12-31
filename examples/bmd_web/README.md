@@ -16,7 +16,7 @@ Strona jest pod adresem http://localhost:7777. Serwer zatrzymuje Ctrl+C.
 bmd_web/
   sowa.toml            adres serwera i katalog z plikami strony
   src/main.sowa        main(web: Server)
-  impl/main.sw         odpowiedź, gdy pliku nie ma
+  impl/main.impl.sowa  odpowiedź, gdy pliku nie ma
   impl/public/
     index.html         strona
     app.wasm, sowa.js  skopiowane po zbudowaniu bmd, poza repozytorium

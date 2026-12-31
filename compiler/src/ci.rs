@@ -54,7 +54,8 @@ pub fn changed(p: &Project, from: &str, to: Option<&str>) -> Result<Vec<String>,
             ));
         }
     }
-    let mut args = vec!["diff", "--name-only", "--relative", from];
+    // Bez --no-renames plik przeniesiony z tests/ byłby tylko pod nową nazwą i nikt by nie sprawdził jego starych testów.
+    let mut args = vec!["diff", "--name-only", "--no-renames", "--relative", from];
     if let Some(t) = to {
         args.push(t);
     }
@@ -84,7 +85,7 @@ fn lost_tests(p: &Project, files: &[String], from: &str, to: Option<&str>) -> Ve
     let texts = |f: &str, src: Option<String>| -> Option<Vec<cases::Text>> {
         let Some(src) = src else { return Some(vec![]) };
         let lines: Vec<String> = src.lines().map(str::to_string).collect();
-        let module = f[dir.len()..].trim_end_matches(".sowa");
+        let module = crate::project::without_ext(&f[dir.len()..]);
         parse_tests(&src, f, module).ok().map(|x| cases::texts(&x, &lines))
     };
     // Test przeniesiony do innego pliku w tests/ dalej jest.

@@ -13,7 +13,7 @@ pub const ONLY: &[(&str, &str)] = &[
     ),
     ("src/main.sowa", "fn main(ksef: Http, gus: Http, db: Db)\n"),
     (
-        "impl/main.sw",
+        "impl/main.impl.sowa",
         r#"fn main(ksef: Http, gus: Http, db: Db)
   send("a", http: ksef)
   gus.post("/", "")
@@ -31,12 +31,12 @@ fn helper(n: Int, inny: Http)
     ),
     ("src/ksef.sowa", "fn send(body: String, http: Http)\n"),
     (
-        "impl/ksef.sw",
+        "impl/ksef.impl.sowa",
         "fn send(body: String, http: Http)\n  http.post(\"/\", body)\n  deeper(http)\n\nfn deeper(h: Http)\n  h.post(\"/\", \"\")\n",
     ),
     ("src/orders.sowa", "fn order(a: Http, b: Http)\n\nfn save(db: DbRead)\n\nfn unused(ksef: Http)\n"),
     (
-        "impl/orders.sw",
+        "impl/orders.impl.sowa",
         r#"fn order(a: Http, b: Http)
   a.post("/", "")
   send("b", b)
@@ -53,7 +53,7 @@ fn unused(ksef: Http)
     ),
     ("src/tax/rate.sowa", "fn keep(n: Int, db: Db)\n"),
     (
-        "impl/tax/rate.sw",
+        "impl/tax/rate.impl.sowa",
         "fn keep(n: Int, db: Db)\n  db.save(\"k\", key: \"a\", value: n)\n  db.transaction(tx => tx.save(\"k\", key: \"b\", value: n))\n",
     ),
 ];

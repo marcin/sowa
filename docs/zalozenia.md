@@ -553,7 +553,7 @@ fn load(ids: List<Int>, ksef: Http, threads: Threads) -> List<Invoice>
 - **Zapytania idą po najwyżej 16 naraz.** Ich kolejność u drugiej strony jest dowolna.
 - **Po błędzie programu część dalszych zapytań mogła już wyjść.** Po kolei zatrzymałby je pierwszy błąd, a tu do 15 następnych elementów mogło już zacząć pracę i wysłać np. `post`. Następne już nie zaczynają. Gdy jeden zły element ma zatrzymać całą wysyłkę, sprawdź wszystkie przed `threads.map`.
 - **Kilka wątków ma program z `sowa build` i `run --release`.** `sowa run`, `sowa test`, `--native` i WebAssembly liczą po kolei, z tym samym wynikiem. `SOWA_THREADS=1` wyłącza wątki przy uruchomieniu.
-- **Gdy lambda używa czegoś, co w wątkach jeszcze nie działa**, np. `Map` albo `sort_by`, elementy liczą się po kolei. `sowa build` o tym ostrzega: `uwaga: impl/main.sw:3: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: sort_by (w funkcji rank)`.
+- **Gdy lambda używa czegoś, co w wątkach jeszcze nie działa**, np. `Map` albo `sort_by`, elementy liczą się po kolei. `sowa build` o tym ostrzega: `uwaga: impl/main.impl.sowa:3: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: sort_by (w funkcji rank)`.
 - **Program z `Server` przyspiesza tylko zapytania `Http`.** Same obliczenia idą w nim po kolei.
 
 Zadania w tle, kolejki i liczenie na karcie graficznej to [plan](przemyslenia.md#wątki-2026-12-31), a nie obecny język. Przykład: [examples/primes](../examples/primes/).
@@ -677,8 +677,8 @@ fn main(db: Db, clock: Clock, mail: Mailer)
   ksef = { type = "Http", url = "https://ksef.example/api", only = ["ksef"] }
   ```
 
-  - `"ksef"` to `src/ksef.sowa` i `impl/ksef.sw`, a moduł w katalogu to np. `"tax/rate"`. Moduł, którego nie ma, to błąd.
-  - Przekazać zasób dalej może każdy. `main` woła `send(invoice, ksef)`, choć nie ma go na liście, ale `ksef.post(...)` w `main` albo w `impl/orders.sw` to błąd kompilacji.
+  - `"ksef"` to `src/ksef.sowa` i `impl/ksef.impl.sowa`, a moduł w katalogu to np. `"tax/rate"`. Moduł, którego nie ma, to błąd.
+  - Przekazać zasób dalej może każdy. `main` woła `send(invoice, ksef)`, choć nie ma go na liście, ale `ksef.post(...)` w `main` albo w `impl/orders.impl.sowa` to błąd kompilacji.
   - Reguła dotyczy tego jednego zasobu, a nie typu. Drugi `Http` ma swoją listę albo żadnej.
   - `only` nie pilnuje, co moduł z listy wysyła. Zmniejsza liczbę plików, które trzeba pod tym kątem przeczytać.
   - Przykładów i testów `only` nie dotyczy, bo dostają zasoby z `[resources.test]`.
@@ -761,7 +761,7 @@ name = "hello"
 
 Inny katalog podaje się w `[project]`, np. `src = "spec"`.
 
-Plik w `src/` to specyfikacja modułu, bez ciał funkcji, i ma rozszerzenie `.sowa`. Plik w `impl/` ma tę samą nazwę i rozszerzenie `.sw`. Powtarza linię `fn`, a pod nią ma kod:
+Plik w `src/` to specyfikacja modułu, bez ciał funkcji, i ma rozszerzenie `.sowa`. Plik w `impl/` ma tę samą nazwę i rozszerzenie `.impl.sowa`. Powtarza linię `fn`, a pod nią ma kod:
 
 ```
 // src/types.sowa
@@ -771,7 +771,7 @@ fn read_nip(input: String) -> Nip | InvalidNip
   example read_nip("123-456-32-18") == "1234563218"
   example read_nip("123") == InvalidNip
 
-// impl/types.sw
+// impl/types.impl.sowa
 fn read_nip(input: String) -> Nip | InvalidNip
   digits = remove(remove(input, "-"), " ")
   return digits as Nip or return InvalidNip
@@ -780,18 +780,18 @@ fn read_nip(input: String) -> Nip | InvalidNip
 - Sygnatura w `impl/` musi być identyczna jak w `src/`, razem z uprawnieniami. Zmiana sygnatury wymaga więc zmiany w `src/`, a ta zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko `src/`. Funkcja pomocnicza dostaje uprawnienie tylko od funkcji z `src/`, która je ma.
 - `example`, `property` i `proof` w `src/` to specyfikacja, a w `impl/` własne testy agenta. Gdy testów jest dużo, trafiają do [`tests/`](#testy-w-tests).
-- Plik `.sw` w `src/` albo `tests/` i plik `.sowa` w `impl/` to błąd kompilacji.
+- Plik z rozszerzeniem z innego katalogu, np. `impl/types.sowa` albo `tests/types.sowa`, to błąd kompilacji.
 - Kod spoza Sowy może być tylko w bibliotece z wpisem `rust = "…"` w `sowa.toml` ([biblioteki](#biblioteki)), a jego funkcje mają specyfikację w jej `src/`.
 - `impl/` nie ma właściciela w CODEOWNERS i jest zwinięty w PR (`impl/** linguist-generated=true` w `.gitattributes`). `sowa check` sprawdza, czy CODEOWNERS obejmuje `src/`, `docs/`, `sowa.toml` i `docs.lock`.
 
-Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.sw -linguist-generated`). `sowa.toml` nic o tym nie wie.
+Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.impl.sowa -linguist-generated`). `sowa.toml` nic o tym nie wie.
 
 ### Testy w `tests/`
 
-W `src/` stoją 1–3 przykłady na funkcję, te, które pomagają ją zrozumieć. Reszta testów leży w `tests/`, w plikach o tych samych ścieżkach co w `src/`. Zapis jest ten sam: linia `fn`, a pod nią `example`, `property` i `proof`, bez ciała:
+W `src/` stoją 1–3 przykłady na funkcję, te, które pomagają ją zrozumieć. Reszta testów leży w `tests/`, w plikach o tych samych ścieżkach co w `src/`, z rozszerzeniem `.test.sowa`. Zapis jest ten sam: linia `fn`, a pod nią `example`, `property` i `proof`, bez ciała:
 
 ```
-// tests/sales/discounts.sowa
+// tests/sales/discounts.test.sowa
 fn discount(quantity: Quantity) -> Percent
   example discount(1) == 0
   example discount(11) == 5
@@ -855,7 +855,7 @@ Większy program dzieli się na katalogi, np. `src/catalog/`, `src/stock/` i `sr
 // src/main.sowa
 fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
 
-// impl/main.sw
+// impl/main.impl.sowa
 fn sell(code: String, quantity: Quantity) -> String | catalog.Unknown | stock.TooFew
   product = try catalog.find(code)
   left = try stock.left_after(code, quantity)

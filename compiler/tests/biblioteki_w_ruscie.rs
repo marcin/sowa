@@ -57,7 +57,7 @@ const APP_IMPL: &str = "fn main(terminal: Terminal)
   terminal.write(\" \" + to_hex(lib.turn(bytes([1, 2, 255]))) + to_hex(lib.turn(bytes([]))))
 ";
 const DANGER: &str = "jest w Ruście, więc jest niebezpieczna: może czytać pliki i łączyć się z siecią, a kompilator tego nie sprawdza";
-const ADVICE: &str = "bezpieczniej napisać ją w Sowie: zamiast rust/ zrób impl/lib.sw, a src/lib.sowa zostaje bez zmian";
+const ADVICE: &str = "bezpieczniej napisać ją w Sowie: zamiast rust/ zrób impl/lib.impl.sowa, a src/lib.sowa zostaje bez zmian";
 
 fn repo(name: &str, changed: &[(&str, &str)]) -> PathBuf {
     let mut all = vec![
@@ -68,7 +68,7 @@ fn repo(name: &str, changed: &[(&str, &str)]) -> PathBuf {
         ("lib/rust/src/lib.rs", CODE),
         ("app/sowa.toml", APP_TOML),
         ("app/src/main.sowa", APP_SRC),
-        ("app/impl/main.sw", APP_IMPL),
+        ("app/impl/main.impl.sowa", APP_IMPL),
     ];
     all.retain(|(p, _)| !changed.iter().any(|(q, _)| p == q));
     // Pusta treść: tego pliku ma nie być.
@@ -131,7 +131,7 @@ fn ulamek_w_warunku() {
         &[
             ("lib/src/lib.sowa", "fn half(x: Float(α >= 0.5)) -> Float(α >= 0.25)\n  example half(0.5) == 0.25\n"),
             ("lib/rust/src/lib.rs", "pub fn half(x: f64) -> f64 { x / 2.0 }\n"),
-            ("app/impl/main.sw", "fn main(terminal: Terminal)\n  terminal.write(to_string(lib.half(3.0)))\n"),
+            ("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(lib.half(3.0)))\n"),
         ],
     );
     let out = sowa(&dir.join("lib"), &["test"], b"");
@@ -183,7 +183,7 @@ fn zla_biblioteka() {
     }
     fails("bez-lock", "lib", "check", &[("lib/rust/Cargo.lock", "")], &["rust/Cargo.toml: nie ma rust/Cargo.lock; utwórz go: cargo generate-lockfile"]);
     fails("bez-lock-app", "app", "check", &[("lib/rust/Cargo.lock", "")], &["../lib/rust/Cargo.toml: nie ma rust/Cargo.lock"]);
-    fails("impl-i-rust", "lib", "check", &[("lib/impl/lib.sw", "fn half(n: Int) -> Int\n  return n\n")], &["impl/lib.sw: kod tej biblioteki jest w rust/, więc impl/ musi być puste"]);
+    fails("impl-i-rust", "lib", "check", &[("lib/impl/lib.impl.sowa", "fn half(n: Int) -> Int\n  return n\n")], &["impl/lib.impl.sowa: kod tej biblioteki jest w rust/, więc impl/ musi być puste"]);
     let other = "[package]\nname = \"inna\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     fails("pakiet", "lib", "test", &[("lib/rust/Cargo.toml", other), ("lib/rust/Cargo.lock", &LOCK.replace("\"lib\"", "\"inna\""))], &["pakiet w rust/Cargo.toml musi nazywać się lib"]);
 }
@@ -204,7 +204,7 @@ fn inna_sygnatura_w_ruscie() {
 fn wpis_mowi_ze_kod_jest_w_ruscie() {
     let toml = APP_TOML.replace("rust =", "path =");
     fails("path", "app", "check", &[("app/sowa.toml", &toml)], &["sowa.toml:5: [libraries] lib: kod tej biblioteki jest w Ruście, a to trzeba napisać: lib = { rust = \"../lib\" }"]);
-    let own = [("lib/rust/Cargo.toml", ""), ("lib/rust/Cargo.lock", ""), ("lib/rust/src/lib.rs", ""), ("lib/src/lib.sowa", "fn f() -> Int\n"), ("lib/impl/lib.sw", "fn f() -> Int\n  return 1\n")];
+    let own = [("lib/rust/Cargo.toml", ""), ("lib/rust/Cargo.lock", ""), ("lib/rust/src/lib.rs", ""), ("lib/src/lib.sowa", "fn f() -> Int\n"), ("lib/impl/lib.impl.sowa", "fn f() -> Int\n  return 1\n")];
     fails("rust", "app", "check", &own, &["sowa.toml:5: [libraries] lib: biblioteka w ../lib nie ma rust/Cargo.toml, więc jest w Sowie; napisz lib = { path = \"../lib\" }"]);
 }
 
@@ -212,7 +212,7 @@ fn wpis_mowi_ze_kod_jest_w_ruscie() {
 fn inna_nazwa_w_aplikacji() {
     let toml = APP_TOML.replace("lib = { rust = \"../lib\" }", "other = { rust = \"../lib\", name = \"lib\" }");
     // Nazwa lib jest zajęta przez katalog aplikacji.
-    let app = repo("nazwa", &[("app/src/lib/a.sowa", "type Local = Int\n"), ("app/sowa.toml", &toml), ("app/impl/main.sw", &APP_IMPL.replace("lib.", "other."))]).join("app");
+    let app = repo("nazwa", &[("app/src/lib/a.sowa", "type Local = Int\n"), ("app/sowa.toml", &toml), ("app/impl/main.impl.sowa", &APP_IMPL.replace("lib.", "other."))]).join("app");
     let fast = sowa(&app, &["run"], "żółw".as_bytes());
     assert_eq!(fast.text(), "ŻÓŁW! 4 4 1.5 false ff0201", "{}", fast.stderr);
     same("sowa run", &fast, &sowa(&app, &["run", "--release"], "żółw".as_bytes()));

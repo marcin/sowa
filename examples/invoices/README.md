@@ -14,8 +14,8 @@ Reguły biznesowe są uproszczone na potrzeby przykładu. To ilustracja języka,
 invoices/
   sowa.toml                    katalog główny projektu; ścieżki po doc i why liczą się od docs/
   docs.lock                    hashe sygnatur z chwili przejrzenia opisów (szkic formatu)
-  .github/CODEOWNERS           src/, docs/, sowa.toml, docs.lock i impl/numbering.sw wymagają zgody w PR
-  .gitattributes               impl/ i tests/ zwinięte w PR, poza impl/numbering.sw
+  .github/CODEOWNERS           src/, docs/, sowa.toml, docs.lock i impl/numbering.impl.sowa wymagają zgody w PR
+  .gitattributes               impl/ i tests/ zwinięte w PR, poza impl/numbering.impl.sowa
   src/                         specyfikacja: typy, sygnatury z uprawnieniami, opisy, przykłady
     types.sowa                 Percent, Nip, VatRate, ...
     invoice.sowa               Line, Invoice, line_net, totals
@@ -25,10 +25,10 @@ invoices/
     sending.sowa               send_invoice: e-mail przez mail: Mailer
     web.sowa                   aplikacja webowa: route, handle, strony HTML
     main.sowa                  main: jedyne miejsce, w którym program dostaje uprawnienia
-  impl/                        ciała funkcji, te same nazwy plików co w src/
-    numbering.sowa             ten plik człowiek czyta (jest w CODEOWNERS)
+  impl/                        ciała funkcji, pliki nazwane jak w src/, z .impl.sowa
+    numbering.impl.sowa        ten plik człowiek czyta (jest w CODEOWNERS)
     ...
-  tests/scenariusze.sowa       testy z kilku kroków: wystawienie, płatność, strona i wysyłka
+  tests/scenariusze.test.sowa  testy z kilku kroków: wystawienie, płatność, strona i wysyłka
   docs/
     zalozenia.md               ogólne zasady: kwoty, uprawnienia, błędy
     uzytkownik/faktury.md      instrukcja dla użytkownika
@@ -43,19 +43,19 @@ invoices/
 | Gdzie | Co pokazuje |
 |---|---|
 | `src/` i `impl/` | ten sam moduł w dwóch plikach: w `src/` specyfikacja bez ciał, w `impl/` ciała z powtórzoną linią `fn` |
-| `impl/sending.sw` | `subject`: prywatna funkcja pomocnicza, której nie ma w `src/` |
-| `impl/issuing.sw` | cała walidacja formularza przez `as ... or` i `try`; `db: Db, clock: Clock` w parametrach, bez `Mailer`; data z `clock.today()` |
+| `impl/sending.impl.sowa` | `subject`: prywatna funkcja pomocnicza, której nie ma w `src/` |
+| `impl/issuing.impl.sowa` | cała walidacja formularza przez `as ... or` i `try`; `db: Db, clock: Clock` w parametrach, bez `Mailer`; data z `clock.today()` |
 | `src/sending.sowa`, `sowa.toml` | wysyłka z `mail: Mailer` jako osobna funkcja (decyzja 003); adres serwera tylko w `[resources]` |
 | `src/main.sowa`, `sowa.toml` | `fn main(db: Db, clock: Clock, mail: Mailer, web: Server)`: runtime przekazuje zasoby z `[resources]` według nazwy parametru |
 | `src/web.sowa` | `Request` i `Response` jako zwykłe wartości; czysty `route` z przykładami; `handle` z kompletem uprawnień, a każdy adres z węższym zestawem (`get_invoice` tylko z `DbRead`) |
-| `impl/web.sw` | `match` na błędach zamienia je na odpowiedzi HTTP; strony z literałów `html"..."`, w których wstawiony tekst jest escapowany |
+| `impl/web.impl.sowa` | `match` na błędach zamienia je na odpowiedzi HTTP; strony z literałów `html"..."`, w których wstawiony tekst jest escapowany |
 | `src/numbering.sowa` | `last_invoice_seq(year, db: DbRead)`: funkcja, która tylko czyta, dostaje węższe uprawnienie |
-| `impl/numbering.sw` | `db.transaction(tx => ...)`: transakcja jako operacja na `Db` |
+| `impl/numbering.impl.sowa` | `db.transaction(tx => ...)`: transakcja jako operacja na `Db` |
 | `src/payments.sowa` | warunek na polu w typie parametru i w wyniku: `Invoice(α.status == Issued)` → `Invoice(α.status == Paid)` |
 | `src/invoice.sowa` | warunek wyniku `Totals(α.gross == α.net + α.vat)` i `property` sprawdzane na danych generowanych z typów |
 | `docs/decyzje/001-vat-od-sumy-w-stawce.md` | przykład z trzema pozycjami po 0,33 zł jako blok `sowa`: test, który pilnuje decyzji, leży przy jej opisie |
 | `sowa.toml` | sekcja `[limits]`: ile linii `desc` i ile przykładów może stać przy kodzie |
-| `.github/CODEOWNERS`, `.gitattributes` | izolacja kodu: `impl/` bez właściciela i zwinięty w PR, `src/` i `docs/` pod ochroną; `impl/numbering.sw` czytany ręcznie, bo dopisany do obu plików |
+| `.github/CODEOWNERS`, `.gitattributes` | izolacja kodu: `impl/` bez właściciela i zwinięty w PR, `src/` i `docs/` pod ochroną; `impl/numbering.impl.sowa` czytany ręcznie, bo dopisany do obu plików |
 | `docs/uzytkownik/faktury.md` | odnośniki `{Percent}`, `{issue_invoice}` i bloki `sowa` uruchamiane jako testy |
 | nagłówki plików w `src/` | `desc` i `why zalozenia.md#...` na górze pliku, zamiast komentarza |
 | każda funkcja w `src/` | grupy oddzielone pustą linią: opis (`desc`, `doc`, `why`), przykłady (`example`, `property`); kod jest w `impl/` |
