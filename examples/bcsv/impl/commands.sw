@@ -142,11 +142,30 @@ fn cell_at(parts: List<String>, column: Int(α >= 0)) -> String
     return at(parts, column)
   return ""
 
-// Jedna komórka wiersza. Bez cudzysłowów wystarczy dojść do niej, a reszty nie trzeba dzielić.
+// Treść jednej komórki wiersza. Wystarczy dojść do niej, a reszty nie trzeba dzielić.
 fn one_cell(row: String, column: Int(α >= 0), quoted: Bool, dialect: Dialect) -> String
   if quoted && contains(row, dialect.quote)
-    return cell_text(cell_at(cells(row, dialect), column), dialect.quote)
+    return cell_text(quoted_cell(row, column, dialect), dialect.quote)
   return plain_cell(row, column, dialect)
+
+fn quoted_cell(row: String, column: Int(α >= 0), dialect: Dialect) -> String
+  var i = 0
+  var cell = ""
+  var inside = false
+  for piece in split(row, dialect.separator)
+    if inside
+      if i == column
+        cell = cell + dialect.separator + piece
+      inside = quoted_text(dialect.quote + piece, dialect.quote) is NotClosed
+    else
+      if i == column
+        cell = piece
+      inside = quoted_text(piece, dialect.quote) is NotClosed
+    if not inside
+      if i == column
+        return cell
+      i = i + 1
+  return cell
 
 fn plain_cell(row: String, column: Int(α >= 0), dialect: Dialect) -> String
   var i = 0
@@ -160,12 +179,11 @@ fn filter_rows(table: Table, column: Int(α >= 0), test: Filter, headers: Bool, 
   var out = ""
   var is_header = headers
   for row in table.rows
-    if quoted && contains(row, dialect.quote)
-      parts = cells(row, dialect)
-      if is_header || passes(cell_text(cell_at(parts, column), dialect.quote), test.operator, test.wanted)
-        out = out + row_csv(parts, dialect) + "\n"
-    else if is_header || passes(plain_cell(row, column, dialect), test.operator, test.wanted)
-      out = out + row + "\n"
+    if is_header || passes(one_cell(row, column, quoted, dialect), test.operator, test.wanted)
+      if quoted && contains(row, dialect.quote)
+        out = out + row_csv(cells(row, dialect), dialect) + "\n"
+      else
+        out = out + row + "\n"
     is_header = false
   return out
 
