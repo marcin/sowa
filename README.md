@@ -112,7 +112,7 @@ Agent może dopisać test w każdej chwili, ale zmiana albo usunięcie testu tra
 
 ## Sowa i Blood
 
-[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium i silnik Dooma napisany w Bloodzie mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Obraz w grze rysuje trochę szybciej i w tej samej pamięci. Na dużych plikach raz szybsza jest Sowa, raz Blood**: Sowa w Markdownie po angielsku oraz w filtrach i statystykach CSV, a Blood w liczeniu wierszy i zwykle w CSV z cudzysłowami. Sowa dzieli tam pracę między wiele rdzeni, a Blood używa jednego oraz dużo mniej procesora, a przy CSV także pamięci.
+[Blood](https://github.com/anomalyco/blood) to nowy język kompilowany do kodu maszynowego, z naciskiem na szybkie budowanie. Trzy programy z jego repozytorium i silnik Dooma napisany w Bloodzie mają kopie w Sowie, więc da się porównać oba języki na tej samej pracy. **Sowa szybciej sprawdza, testuje i buduje, a jej serwer obsługuje więcej zapytań. Obraz w grze rysuje trochę szybciej i w tej samej pamięci. Na dużych plikach raz szybsza jest Sowa, raz Blood**: Sowa w Markdownie po angielsku i w CSV bez cudzysłowów, tym wyraźniej, im większy plik, a Blood zwykle w CSV z cudzysłowami. Sowa dzieli tam pracę między wiele rdzeni, a Blood używa jednego oraz dużo mniej procesora, a przy CSV także pamięci.
 
 Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (domyślnie), a `sowa build --native` sam tworzy kod maszynowy, na razie tylko na macOS na Apple Silicon.
 
@@ -135,18 +135,22 @@ Gotowy program Sowa buduje na dwa sposoby: `sowa build` tłumaczy go na Rusta (d
 | Markdown na HTML, 10 KB | 1,8 ms | 2,0 ms | 1,8 ms |
 | Markdown na HTML, 1,9 MB | **7,1 ms** | 36 ms | 7,6 ms |
 | Markdown na HTML, 30 MB | **36 ms** | 518 ms | 80 ms |
-| filtr po liczbie w CSV, 56 MB | **21,5 ms** | 275 ms | 36 ms |
-| statystyki z CSV, 56 MB | **23,5 ms** | 170 ms | 25 ms |
-| liczba wierszy CSV, 56 MB | 9,5 ms | 31 ms | **8,4 ms** |
-| czas procesora przy statystykach, wszystkie rdzenie razem | 123 ms | 161 ms | **24 ms** |
-| pamięć przy statystykach | 100 MB | 148 MB | **3 MB** |
+| nazwy kolumn z CSV, 560 MB | 1,9 ms | 2,0 ms | 1,9 ms |
+| filtr po liczbie w CSV, 56 MB | **27 ms** | 259 ms | 35 ms |
+| filtr po liczbie w CSV, 560 MB | **184 ms** | 2511 ms | 328 ms |
+| statystyki z CSV, 56 MB | 27 ms | 158 ms | **24 ms** |
+| statystyki z CSV, 560 MB | **190 ms** | 1526 ms | 224 ms |
+| liczba wierszy CSV, 56 MB | 11 ms | 30 ms | **7,5 ms** |
+| liczba wierszy CSV, 560 MB | **59 ms** | 259 ms | 62 ms |
+| czas procesora przy statystykach, 56 MB, wszystkie rdzenie razem | 123 ms | 158 ms | **23 ms** |
+| pamięć przy statystykach, 56 MB | 67 MB | 69 MB | **3 MB** |
 
-Długie pętle program po `sowa build` sam dzieli między rdzenie ([jak to działa](docs/kompilacja.md#pętle-na-wielu-rdzeniach)). Pomiar był na komputerze z 28 rdzeniami. Na tym samym komputerze z 8 wątkami Markdown 1,9 MB trwa 6,9 ms, 30 MB 51 ms, filtr 30 ms, a statystyki 27 ms. Z 4 wątkami jest to 8,6, 79, 46 i 36 ms, więc Blood dorównuje albo wygrywa. `--native` buduje najszybciej, ale pętli nie dzieli, więc na długich tekstach i listach program jest dużo wolniejszy.
+Długie pętle program po `sowa build` sam dzieli między rdzenie ([jak to działa](docs/kompilacja.md#pętle-na-wielu-rdzeniach)). Pomiar był na komputerze z 28 rdzeniami. Na tym samym komputerze z 8 wątkami Markdown 1,9 MB trwa 6,9 ms, 30 MB 51 ms, a filtr i statystyki na 56 MB 33 i 30 ms. Z 4 wątkami jest to 8,6, 79, 48 i 37 ms, więc Blood dorównuje albo wygrywa. `--native` buduje najszybciej, ale pętli nie dzieli, więc na długich tekstach i listach program jest dużo wolniejszy.
 
 Pełne porównania mówią też, co kopie robią inaczej niż oryginały, skąd biorą się różnice i jak powtórzyć pomiar:
 
 - [bmd](examples/bmd/docs/porownanie.md): Markdown na HTML. Wynik identyczny bajt w bajt. Na plikach ok. 2 MB czasy są podobne: po angielsku o 7% szybsza jest Sowa, a po polsku o 13% Blood. Na 30 MB Sowa jest szybsza 2,2 raza. Wobec `--native` Blood jest szybszy 5–7 razy.
-- [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Na małych plikach czasy są podobne. Na dużym pliku bez cudzysłowów Sowa wygrywa wybór kolumn, filtry i statystyki, a Blood liczenie wierszy i nagłówek. Gdy w pliku są cudzysłowy, Sowa wygrywa tylko filtr po liczbie.
+- [bcsv](examples/bcsv/docs/porownanie.md): pliki CSV. Oba programy czytają plik kawałkami, więc może być większy niż pamięć. Na małych plikach i przy nazwach kolumn czasy są podobne. Bez cudzysłowów na 560 MB Sowa wygrywa całą resztę, a na 56 MB wybór kolumn i filtry. Gdy w pliku są cudzysłowy, Sowa wygrywa tylko filtr po liczbie.
 - [todobackend](examples/todobackend/docs/porownanie.md): serwer z SQLite, REST API i HTMX. Blood lepiej opisuje błędy w JSON-ie, jego baza zajmuje mniej miejsca i jest szybszy, gdy zadań jest ponad 180 tys., a od `--native` już przy 1000.
 - [doom](examples/doom/docs/porownanie.md): chodzenie po mapie z Dooma w oknie. Klatki identyczne co do punktu. Po `sowa build` gra rysuje je o 6% szybciej niż Blood, startuje o 10% szybciej i zajmuje tyle samo pamięci. Po `--native` rysuje 1,7 raza wolniej niż Blood. Przy 60 klatkach na sekundę obie wersje mają duży zapas.
 - [kompilacja.md](docs/kompilacja.md#pętla-zmiana--test): sześć małych programów i czas od zmiany do wyniku testu, także na tle Rusta.

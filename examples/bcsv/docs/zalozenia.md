@@ -8,11 +8,26 @@ Wynik idzie na stdout, a błąd na stderr, z `bcsv: ` na początku. Kod wyjścia
 
 Plik musi leżeć w bieżącym katalogu albo głębiej, bo tyle pozwala `sowa.toml`. Każdy inny można podać przez stdin: `bcsv count < /tmp/a.csv`.
 
-Program wczytuje cały tekst, a dopiero potem liczy. Dzięki temu wszystko poza {main} i {read_source} to funkcje z tekstu w tekst, a przy błędzie w środku pliku nie ma połowy wyniku.
+## Czytanie
+
+Program czyta plik i stdin kawałkami po kilka MB i od razu liczy. Nie trzyma więc w pamięci całego pliku, a `headers` kończy po pierwszym wierszu. Terminal i pliki dostają tylko {main} i {read_and_answer}, a reszta to funkcje z tekstu w tekst.
 
 ```sowa
-read_source(InFile(path: "../a.csv"), terminal, files) == FileRefused
+headers = Work(command: Headers, source: InFile(path: "../a.csv"), headers: true, dialect: comma())
+read_and_answer(headers, terminal, files) == FileRefused
 ```
+
+Kawałek to zawsze całe linie, ale komórka w cudzysłowie może przejść do następnego, nawet kilka razy. Wtedy {read_next} pamięta jej początek.
+
+```sowa
+first = read_next(nothing_read(), "\"a\n", comma())
+second = read_next(first, "b\n", comma())
+second.rows == [] && second.started == ["\"a\n", "b\n"] && second.ending == Unclosed(line: 1, byte: 1)
+read_next(second, "c\",\"d\n", comma()).ending == Unclosed(line: 3, byte: 9)
+read_next(second, "c\"\n", comma()).rows == ["\"a\nb\nc\""]
+```
+
+Przy błędzie w środku pliku nie ma połowy wyniku: `select` i `filter` zbierają go w pamięci i wypisują dopiero na końcu.
 
 ## Argumenty
 

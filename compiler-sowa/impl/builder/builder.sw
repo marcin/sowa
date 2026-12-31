@@ -41,7 +41,7 @@ fn helper_names() -> List<String>
     "v_add v_sub v_mul v_div v_rem v_neg v_eq v_cmp v_bool v_iter v_widen v_str v_is v_named v_len v_idx",
     "conform_ v_as v_strict ty_new v_single v_dec v_mk v_with v_field v_take v_call v_nomatch v_orblock",
     "v_fn v_apply v_html map_get_ map_take_ map_ftake map_has_ i_op byte write_ random choice lines",
-    "lines_bad lines_next b_segments_ b_parse_int_ b_parse_money_ b_parse_float_ b_parse_date_",
+    "lines_bad lines_next chunks_next b_segments_ b_parse_int_ b_parse_money_ b_parse_float_ b_parse_date_",
     "b_to_string_ b_to_json_ b_to_float_ b_to_money_ b_round_ b_floor_ b_abs_ b_sqrt_ b_sum_ b_distinct_",
     "b_sort_by_ b_group_by_ b_len_ b_at_ b_replace_at_ b_join_ b_split_ b_chars_ b_char_ b_trim_ b_lower_ b_upper_",
     "b_remove_ b_drop_prefix_ b_pad_left_ b_starts_with_ b_contains_ b_matches_ b_only_digits_",

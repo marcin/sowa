@@ -257,10 +257,11 @@ pub mod io {
     pub struct Error {
         kind: ErrorKind,
         text: String,
+        code: Option<i32>,
     }
     impl Error {
         pub fn new(kind: ErrorKind, text: &str) -> Error {
-            Error { kind, text: text.into() }
+            Error { kind, text: text.into(), code: None }
         }
         pub fn last_os_error() -> Error {
             let code = unsafe { *super::__error() };
@@ -270,10 +271,13 @@ pub mod io {
                 32 => ErrorKind::BrokenPipe,
                 _ => ErrorKind::Other,
             };
-            Error { kind, text: super::format!("{} (os error {})", text, code) }
+            Error { kind, text: super::format!("{} (os error {})", text, code), code: Some(code) }
         }
         pub fn kind(&self) -> ErrorKind {
             self.kind
+        }
+        pub fn raw_os_error(&self) -> Option<i32> {
+            self.code
         }
     }
     impl core::fmt::Display for Error {

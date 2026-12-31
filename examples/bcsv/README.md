@@ -33,21 +33,21 @@ bcsv/
   src/
     main.sowa          main(terminal: Terminal, files: Files)
     options.sowa       read_request: argumenty → polecenie, plik i opcje
-    table.sowa         read_table: tekst → wiersze i komórki
+    table.sowa         read_table i read_next: tekst → wiersze i komórki
     columns.sowa       kolumna po numerze albo po nazwie
     numbers.sowa       odczyt, porównanie i zapis liczb
-    commands.sowa      answer: polecenie i tekst CSV → tekst wyniku
+    commands.sowa      answer i read_and_answer: polecenie i CSV → tekst wyniku
   impl/                ciała funkcji z src/
-  tests/main.sowa      testy całego programu: argumenty i stdin → stdout, stderr i kod wyjścia
+  tests/               testy całego programu, czytania po kawałku i trudnych tabel
   docs/
     zalozenia.md       co program robi i dlaczego tak, z testami
     porownanie.md      zgodność z oryginałem, pomiary i braki
 ```
 
-Człowiek czyta `sowa.toml`, `src/` i `docs/`. Terminal i pliki dostają tylko `main` i `read_source`. Reszta to funkcje z tekstu w tekst.
+Człowiek czyta `sowa.toml`, `src/` i `docs/`. Terminal i pliki dostają tylko `main` i `read_and_answer`. Reszta to funkcje z tekstu w tekst.
 
 ## Czego nie obsługuje
 
 - Innych poleceń i opcji oryginału, np. indeksu, `to-json`, `--strict` i `--jobs`. Pełna lista jest w [porownanie.md](docs/porownanie.md#co-działa-inaczej).
 - Plików, które nie są w UTF-8.
-- Plików większych niż pamięć. Program wczytuje całość i potrzebuje ok. 6 razy tyle pamięci, ile waży plik.
+- Bardzo dużego wyniku. Plik może być większy niż pamięć, ale wynik `select` i `filter` musi się w niej zmieścić, bo program wypisuje go dopiero na końcu.

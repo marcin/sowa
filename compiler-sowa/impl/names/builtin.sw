@@ -113,8 +113,8 @@ fn cap_methods(cap: String) -> List<String>
     "Mailer" => return ["send"]
     "Server" => return ["serve"]
     "Random" => return ["int", "choice"]
-    "Terminal" => return ["args", "read", "read_line", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]
-    "Files" => return ["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]
+    "Terminal" => return ["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]
+    "Files" => return ["read", "lines", "read_bytes", "chunks", "write", "write_bytes", "append", "list", "remove"]
     "ExecutableFiles" => return ["write"]
     "Window" => return ["is_open", "show", "set_title", "pressed", "held"]
     "Speaker" => return ["play"]
@@ -131,6 +131,7 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Terminal", "read_line" => return IoMethod(params: [], result: ["String"])
     "Terminal", "lines" => return IoMethod(params: [], result: ["List<String>"])
     "Terminal", "read_bytes" => return IoMethod(params: [], result: ["Bytes"])
+    "Terminal", "chunks" => return IoMethod(params: [], result: ["List<Bytes>"])
     "Terminal", "write" => return IoMethod(params: ["text"], result: [])
     "Terminal", "write_bytes" => return IoMethod(params: ["bytes"], result: [])
     "Terminal", "write_error" => return IoMethod(params: ["text"], result: [])
@@ -138,6 +139,7 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Files", "read" => return IoMethod(params: ["path"], result: ["String", "NotText", "FileError"])
     "Files", "lines" => return IoMethod(params: ["path"], result: ["List<String>", "FileError"])
     "Files", "read_bytes" => return IoMethod(params: ["path"], result: ["Bytes", "FileError"])
+    "Files", "chunks" => return IoMethod(params: ["path"], result: ["List<Bytes>", "FileError"])
     "Files", "write" => return IoMethod(params: ["path", "text"], result: ["FileSaved", "FileError"])
     "Files", "write_bytes" => return IoMethod(params: ["path", "bytes"], result: ["FileSaved", "FileError"])
     "Files", "append" => return IoMethod(params: ["path", "text"], result: ["FileSaved", "FileError"])
@@ -167,6 +169,7 @@ fn cap_try(cap: String, method: String) -> List<String>
     "Files", "read" => return ["NotText", "FileError"]
     "Files", "lines" => return ["FileError"]
     "Files", "read_bytes" => return ["FileError"]
+    "Files", "chunks" => return ["FileError"]
     "Files", "write" => return ["FileError"]
     "Files", "write_bytes" => return ["FileError"]
     "Files", "append" => return ["FileError"]
