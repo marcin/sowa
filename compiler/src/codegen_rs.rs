@@ -1638,7 +1638,7 @@ impl<'a> Gen<'a> {
         .unwrap();
         self.shapes_rs(&mut out);
         units.push(self.consts_unit());
-        par::settle(&out, &mut units);
+        par::settle(self.env, &out, &mut units);
         Program { root: out, units }
     }
 
@@ -2836,7 +2836,9 @@ impl<'a> Gen<'a> {
                 self.block(stmts, cx, &mut b, 3);
                 let last = coerce("V::Unit".into(), &Rt::Dyn, &r);
                 let last = if kept { format!("Some({})", last) } else { last };
-                let _ = write!(b, "            Ok({})\n        ", last);
+                // Za ostatnim return nic się nie liczy.
+                let last = if always_returns(stmts) { "unreachable!()".into() } else { format!("Ok({last})") };
+                let _ = write!(b, "            {last}\n        ");
                 (b, r)
             }
         };
