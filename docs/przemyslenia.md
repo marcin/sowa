@@ -939,17 +939,22 @@ Obliczenia dzieli ten sam mechanizm co [pętle na wielu rdzeniach](kompilacja.md
 
 Pomiary na M3 Ultra (28 rdzeni):
 
-| Program | Po kolei | `threads.map` |
-|---|---|---|
-| liczby pierwsze do 20 mln ([examples/primes](../examples/primes/)) | 3,2 s | ok. 0,5 s |
-| 40 zapytań, każde po 0,2 s | 8,4 s | 0,6 s |
+| Program | Jeden wątek | Zwykłe `map` | `threads.map` |
+|---|---|---|---|
+| 200 razy rekurencyjne `fib(30)`–`fib(34)` | 2,1 s | 2,1 s | 0,23 s |
+| liczby pierwsze do 20 mln ([examples/primes](../examples/primes/)) | 3,3 s | 0,46 s | 0,44 s |
+| 2 elementy, w każdym długa pętla | 2,1 s | 0,28 s | 0,28 s |
+| 40 zapytań, każde po 0,2 s | 8,4 s | 8,4 s | 0,6 s |
+
+„Jeden wątek” to `SOWA_THREADS=1`. Zwykłe `map` też bywa szybkie, bo kompilator sam dzieli [długie pętle](kompilacja.md#pętle-na-wielu-rdzeniach) w lambdzie. `threads.map` pomaga przy zapytaniach i tam, gdzie takich pętli nie ma, np. w rekurencji.
 
 Programy bez `Threads` nie zwolniły: w bmd, bcsv i ttfx_decrypt różnica czasu przed zmianą i po niej to najwyżej 1,5%, czyli tyle, co między kolejnymi uruchomieniami. Programy z `--native` są większe o najwyżej 17 kB.
 
 Ograniczenia:
 
 - **Obliczenia w lambdzie z `Http` idą po kolei.** Gdy trwają kilka sekund, zapytania innych elementów mogą w tym czasie przekroczyć swój limit 10 s. Lepiej najpierw pobrać, a potem liczyć w drugim `threads.map` bez `Http`.
-- **Gdy kompilator nie umie podzielić obliczeń**, bo lambda używa czegoś, co nie jest bezpieczne w wątkach, liczą się po kolei. `SOWA_PAR=1` przy `sowa build` mówi, dlaczego.
+- **Gdy kompilator nie umie podzielić obliczeń**, bo lambda używa czegoś, co nie jest bezpieczne w wątkach, liczą się po kolei. `sowa build` ostrzega o tym i mówi, dlaczego. To uwaga, a nie błąd, bo wynik jest ten sam.
+- **Kilka elementów z pętlami w środku.** W wątku pętla idzie po kolei, więc dwa elementy zajęłyby tylko dwa rdzenie. Gdy elementów jest najwyżej połowa tego, co wątków, a w lambdzie są pętle do podzielenia, pierwszy element liczy wątek programu razem z jego pętlami. Potem program wybiera szybszy sposób dla reszty. Gdy pętle okażą się krótkie, ta próba kosztuje najwyżej czas jednego elementu.
 - **Za głęboka rekurencja w lambdzie z `Http`** kończy program zawsze, ale na Linuksie i w programie z `Server`, `Files` albo `ExecutableFiles` bez komunikatu.
 
 Dalszy plan, każdy krok osobno i z pomiarem:

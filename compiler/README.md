@@ -231,7 +231,7 @@ Liczniki odwołań są zwykłymi liczbami, bez instrukcji atomowych. Wątek zmie
 
 Generator (`threads_map` w `src/codegen_rs/par.rs`) wybiera jedną z dwóch dróg:
 
-- **Lambda bez uprawnień** idzie przez `par::map`: te same wątki i ta sama lista bezpiecznych funkcji co przy pętlach, ale podział zaczyna się od razu, bez mierzenia. Pętle w środku lambdy idą wtedy po kolei. Element z błędem liczy jeszcze raz wątek programu.
+- **Lambda bez uprawnień** idzie przez `par::map`: te same wątki i ta sama lista bezpiecznych funkcji co przy pętlach, ale podział zaczyna się od razu, bez mierzenia. Pętle w środku lambdy idą wtedy po kolei. Dlatego gdy elementów jest najwyżej połowa liczby wątków, a w lambdzie są pętle do podzielenia, wątek programu liczy element sam i mierzy, ile dały jego pętle. Resztę rozdaje wątkom tylko wtedy, gdy tak będzie szybciej. Element z błędem też liczy jeszcze raz wątek programu. Gdy lambda używa czegoś spoza listy bezpiecznych, zostaje zwykłe `map`, a `sowa build` wypisuje uwagę z miejscem i powodem.
 - **Lambda z `Http`** idzie przez `threads_http` w `src/runtime.rs`. Każdy element ma własny stos i działa w wątku programu. Gdy czeka na odpowiedź, runtime przełącza się na inny stos, a zapytania prowadzi `curl_multi`, najwyżej 16 naraz. Przełączanie to kilka instrukcji asemblera, osobno dla aarch64 i x86_64. Zapytania idą po jednym, gdy lista ma mniej niż 2 elementy, przy `SOWA_THREADS=1` i ze starszym libcurl (przed 7.66).
 
 `vm.rs`, `--native` i WebAssembly zamieniają `threads.map` na zwykłe `map`. Pilnują tego `tests/watki.rs` i złe użycia w `tests/wspolne/watki.rs`, a te drugie sprawdza też kompilator w Sowie.
