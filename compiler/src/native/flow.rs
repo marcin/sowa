@@ -304,7 +304,7 @@ impl<'a> Low<'a> {
             self.scopes.last_mut().unwrap().push(Var { name: name.into(), key: k, t: t.clone(), at: x.at, tok: None, empty: false, range: None });
         }
     }
-    // Wiersze pliku albo wejścia: czytane po jednym.
+    // Wiersze albo kawałki pliku i wejścia: czytane po jednym.
     fn for_lines(&mut self, k: usize, var: &str, m: &Expr, tried: bool, body: &[Stmt]) {
         let ExprKind::Method { obj, name, targs, args } = &m.kind else { unreachable!() };
         let items: Vec<&Expr> = std::iter::once(&**obj).chain(args.iter().map(|a| &a.value)).collect();
@@ -334,13 +334,19 @@ impl<'a> Low<'a> {
         self.b.deeper(1);
         self.b.start(top);
         let temps = self.b.temps();
-        let line = self.temp(&Kt::Str);
-        let (o, p) = (self.addr(line), self.opnd(&l));
-        let r = self.try_("lines_next", vec![o, p]);
+        let p = self.opnd(&l);
+        let (r, t, at) = if name == "chunks" {
+            let r = self.try_("chunks_next", vec![p]);
+            (r, Kt::Bytes, At::I(Opnd::R(r)))
+        } else {
+            let line = self.temp(&Kt::Str);
+            let o = self.addr(line);
+            (self.try_("lines_next", vec![o, p]), Kt::Str, At::M(line))
+        };
         self.b.br(Cc::Ne, r, Opnd::I(0), go, end);
         self.b.start(go);
         self.open_scope();
-        let v = self.owned(Kt::Str, At::M(line));
+        let v = self.owned(t, at);
         self.declare(var, k, v);
         self.stmts(body);
         self.close_scope();

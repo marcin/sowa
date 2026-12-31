@@ -1,0 +1,39 @@
+// W testach plik przychodzi po jednej linii, więc każdy z tych przypadków dzieli się na części.
+test Komórka może trwać przez kilka części pliku
+  r = run_main(args: ["select", "b,a"], input: "a,b\n\"x\ny\r\n\nz\",1\n2,3")
+  r.output == "b,a\n1,\"x\ny\r\n\nz\"\n3,2\n"
+  r.errors == ""
+  run_main(args: ["count"], input: "a,b\n\"x\ny\r\n\nz\",1\n2,3").output == "2\t2\n"
+
+test Miejsce otwartej komórki liczy się od początku pliku
+  r = run_main(args: ["count"], input: "a,ż\n1,2\n3,\"x\ny\n")
+  r.output == ""
+  r.errors == "bcsv: unclosed quote at line 3, byte 12\n"
+  r.code == 2
+
+test Nagłówki nie czekają na resztę pliku
+  run_main(args: ["headers"], input: "a,b\n\"x").output == "1\ta\n2\tb\n"
+  files.write_bytes("a.csv", bytes([97, 44, 98, 10, 255, 10])) is FileSaved
+  r = run_main(args: ["headers", "a.csv"])
+  r.output == "1\ta\n2\tb\n"
+  r.code == 0
+
+test Zły tekst dalej w pliku to błąd
+  files.write_bytes("a.csv", bytes([97, 44, 98, 10, 49, 10, 255, 10])) is FileSaved
+  r = run_main(args: ["count", "a.csv"])
+  r.output == ""
+  r.errors == "bcsv: a.csv: not UTF-8 text\n"
+  r.code == 2
+
+test Nieznana kolumna to błąd od razu, przed błędem dalej w pliku
+  run_main(args: ["select", "zz"], input: "a,b\n\"x").errors == "bcsv: no column named 'zz'\n"
+
+test Pusty plik i sam BOM
+  run_main(args: ["count"], input: "").output == "0\t0\n"
+  run_main(args: ["count"], input: char(65279)).output == "0\t0\n"
+  run_main(args: ["headers"], input: char(65279) + "a\n1\n").output == "1\ta\n"
+
+test Liczby zbierają się ze wszystkich części
+  r = run_main(args: ["stats", "n"], input: "n\n1\nx\n\n2\n6\n")
+  r.code == 0
+  r.output == "count,sum,min,max,mean,stddev\n3,9.0,1.0,6.0,3.0,2.160246899469287\n"

@@ -519,6 +519,8 @@ fn method_kind(name: String, vs: List<Val>) -> Kind
       return KBytes
     if contains(["args", "lines", "pressed", "held"], name)
       return KList(item: KText)
+    if name == "chunks"
+      return KList(item: KBytes)
     if name == "is_open"
       return KBool
   if len(vs) == 2 && name == "choice"

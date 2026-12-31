@@ -305,7 +305,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - nieudokumentowany rejestr z numerem wątku: Apple może go zmienić,
   - wyższy priorytet wątków i ręczne instrukcje NEON przy szukaniu nazw: bez zysku.
 
-  Do nadrobienia: czytanie dużego pliku kawałkami. Bez tego `headers` i `count` nie dogonią Blooda, a pamięć będzie rosła z plikiem.
+  Czytanie dużego pliku kawałkami opisuje punkt o `chunks` niżej.
 - **Duże pliki po raz drugi (2026-12-31).** bmd na 30 MB przyspieszył z 76 do 36 ms, a `stats` w bcsv z 29 do 23,5 ms, i na plikach bez cudzysłowów Sowa przegrywa już tylko w `count` i `headers`. Najwięcej dały kod w `impl/`, który pozwala podzielić pętlę, lista kawałków tekstu jako same pozycje i zwolniona pamięć, która nie leży obok danych czytanych przez inne wątki ([kompilacja.md](kompilacja.md#pętle-na-wielu-rdzeniach)). Zasady dla następnych programów są w [optymalizacja-programow.md](optymalizacja-programow.md). Odrzucone:
   - `threads.map` w bmd i bcsv: korzysta z tych samych wątków co zwykła pętla, więc nic nie przyspiesza (18 i 18 ms), a wymagałby uprawnienia `Threads` w `src/`,
   - inna liczba wątków przy czytaniu pliku (3, 6, 8 zamiast 4) i przy szukaniu w tekście (9, 12 zamiast 6): bez zysku,
@@ -313,6 +313,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - czytanie w bcsv wiersz po wierszu przez `files.lines()`: gubi różnicę między `\n`, `\r\n` i `\r`, a przy błędzie na końcu pliku część wyniku byłaby już wypisana,
   - brak wspólnej puli zwolnionej pamięci: równie szybki, ale wątki brałyby w każdej pętli nową pamięć,
   - odstępy na stosie i między nowymi blokami pamięci: nie zmieniały czasu, bo przyczyną były bloki zwolnione wcześniej.
+- **Duży plik kawałkami: `chunks` (2026-12-31).** Pętla po `files.chunks(path)` i `terminal.chunks()` dostaje po kilka MB całych linii. Dzięki temu `headers` w bcsv trwa na każdym pliku ok. 2 ms, a `count` i `stats` na 560 MB zajmują ok. 100 MB pamięci zamiast 680–930 MB i są szybsze niż w Bloodzie. Człowiek nie musi znać rozmiaru kawałka ani myśleć o przeciętych znakach. Ceną jest 2–5 ms na plikach ok. 60 MB, bo program częściej dzieli pracę między wątki. Odrzucone:
+  - `lines` do CSV: gubi różnicę między `\n` i `\r\n`, a praca na pojedynczym wierszu nie dzieli się między rdzenie,
+  - `List<String>` z `NotText` zamiast `Bytes`: błąd mógłby pojawić się dopiero w środku pętli, a typ listy nie umie tego powiedzieć. `Bytes` nadają się też do plików binarnych,
+  - rozmiar kawałka jako argument: jeszcze jedna rzecz do zrozumienia przy czytaniu, a program nie ma z niej pożytku,
+  - kawałki cięte w dowolnym miejscu: każdy program musiałby sam sklejać przecięte litery i linie,
+  - stałe kawałki po 1 MB: za mało pracy na wiele rdzeni. Większe niż 8 MB (16–64 MB): więcej pamięci bez zysku na dużych plikach,
+  - wypisywanie wyniku `select` i `filter` w bcsv na bieżąco: pamięć byłaby stała, ale przy błędzie na końcu pliku zostałaby połowa wyniku, a specyfikacja obiecuje, że jej nie ma.
 - **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
   - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
   - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,
@@ -989,7 +996,7 @@ Odłożone:
 - **`α` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(α.items: List(len(α) > 0))`? Który `α` jest który?
 - **Liczby:**
   - ile miejsc ma dzielenie i kiedy zaokrągla się `total * pct / 100`? Dziś `/` na `Money` liczy z 20 miejscami, a zaokrągla dopiero `round`.
-- **Duże pliki binarne:** `files.read_bytes` wczytuje całość. Czy potrzebna jest pętla po kawałkach, jak `lines` dla tekstu?
+- **Duże pliki binarne:** `files.chunks` kończy kawałek po `\n`. Plik binarny bez tego bajtu jest więc jednym dużym kawałkiem. Czy potrzebne są też kawałki o stałej długości?
 - **Uprawnienia w długich łańcuchach wywołań:** czy przekazywanie `db` przez kilka warstw nie zaśmieci sygnatur na tyle, że agent zacznie dawać `Db` wszędzie „na zapas”? Może ostrzeżenie o nieużywanym uprawnieniu.
 - **Warunki wyniku sprawdzane w runtime:** czy niespełniony warunek na produkcji ma przerywać program, czy tylko logować?
 - **`property` dla złożonych typów:** jak generować dane dla rekordów z warunkami na polach, np. `Invoice(α.status == Issued)`?

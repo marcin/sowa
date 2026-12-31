@@ -425,6 +425,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 | `read()`, `read_bytes()` | reszta wejścia: `String` albo `Bytes` |
 | `read_line()` | `String`: jeden wiersz, np. odpowiedź na pytanie; po końcu wejścia pusty tekst |
 | `lines()` | `List<String>`: wiersze wejścia, bez `\n` albo `\r\n` na końcu |
+| `chunks()` | `List<Bytes>`: wejście w kawałkach po wiele całych wierszy, razem z ich końcami |
 | `write(text)`, `write_bytes(bytes)` | na wyjście; koniec wiersza trzeba dopisać (`"\n"`) |
 | `write_error(text)` | na stderr |
 | `exit(code)` | kończy program z kodem 0–255 |
@@ -434,6 +435,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 | `read(path)` | `String \| NotText \| FileError` |
 | `read_bytes(path)` | `Bytes \| FileError` |
 | `lines(path)` | `List<String> \| FileError`: wiersze, jak w `Terminal` |
+| `chunks(path)` | `List<Bytes> \| FileError`: kawałki, jak w `Terminal` |
 | `list(path)` | `List<String> \| FileError`: nazwy po kolei, katalogi z `/` na końcu |
 | `write(path, text)`, `write_bytes(path, bytes)`, `append(path, text)` | `FileSaved \| FileError`; brakujące katalogi powstają same |
 | `remove(path)` | `FileSaved \| FileError` |
@@ -446,12 +448,21 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 - **`Files` widzi tylko katalog `dir`.** Ścieżki liczą się od niego. `..`, ścieżka bezwzględna i dowiązanie nie wyjdą poza ten katalog. `.`, `..` i ukośnik na końcu znikają ze ścieżki przed otwarciem pliku: `a/../b.txt` i `b.txt/` to `b.txt`. Względny `dir` liczy się od katalogu projektu, a gdy zbudowany program uruchamia się ręcznie, od katalogu bieżącego.
 - **`read_line` czeka na jeden wiersz.** Najpierw pokazuje się wszystko, co program wypisał. `read_line` nie odróżnia pustego wiersza od końca wejścia; gdy to ważne albo wierszy jest wiele, służy do tego pętla po `lines()`.
 - **Pętla czyta po jednym wierszu.** `for line in try files.lines(path)` i `for line in terminal.lines()` nie wczytują całości, więc plik może być większy niż pamięć. Gdy program w trakcie pętli zmieni ten plik, pętla i tak przejdzie po wierszach z chwili, w której się zaczęła. Każde inne użycie `lines` daje zwykłą listę.
+- **`chunks` czyta duży plik po kawałku.** Każdy kawałek to wiele całych wierszy, zwykle kilka MB, więc praca nad nim [dzieli się między rdzenie](kompilacja.md#pętle-na-wielu-rdzeniach). Kawałki złożone razem to dokładnie cała treść. Pętla po `chunks` tak jak po `lines` nie wczytuje całości, a `return` kończy czytanie. Tekst z kawałka daje `to_text(chunk)`, a zły UTF-8 to wtedy `NotText`, a nie błąd programu:
+
+  ```
+  for chunk in try files.chunks(path)
+    text = to_text(chunk) as String or return NotText
+    count = count + count_errors(text)
+  ```
+
+  Kawałek kończy się po `\n`, więc nie przecina znaku ani `\r\n`. Tylko ostatni może nie mieć `\n`. Wiersz dłuższy od kawałka zostaje cały. Gdzie dokładnie kończy się kawałek, program nie może zakładać, dlatego w `sowa test` każdy ma jeden wiersz. `terminal.chunks()` czeka, aż uzbiera cały kawałek albo wejście się skończy, więc do rozmowy z użytkownikiem służą `lines` i `read_line`.
 - **`remove` usuwa pliki, a nie katalogi.** Z dowiązania usuwa samo dowiązanie, a jego cel zostaje. `list` pokazuje dowiązanie do katalogu bez `/`, więc przejście po podkatalogach zawsze się kończy.
 - **Pliki do uruchomienia tworzy tylko `ExecutableFiles`.** Po `output.write("hello", code)` plik `hello` można uruchomić. `dir` i ścieżki działają jak w `Files`. To uprawnienie niczego nie czyta, nie usuwa ani nie uruchamia. Nowy plik zastępuje stary dopiero wtedy, gdy jest cały, więc nieudany zapis zostawia starą wersję.
 - **`Files` nie nadaje prawa do uruchomienia, ale też go nie odbiera.** Program nadpisany przez `files.write_bytes` nadal można uruchomić. Kto ma `Files` z tym samym katalogiem, może więc zmienić program, który już tam jest.
 - **`static` zamiast `dir` wbudowuje pliki w program**, np. szablony, żeby program działał bez nich na dysku: `templates = { type = "Files", static = "impl/templates" }`. Można je tylko czytać: `write`, `write_bytes`, `append` i `remove` dają `FileRefused`. Katalog ma te same reguły co [`static` serwera](#serwer): leży w `impl/`, więc człowiek nie zatwierdza tych plików, a `sowa review` wymienia zmienione. Pliki ukryte i dowiązania są pomijane. `sowa run` czyta pliki z dysku, a `sowa build` wkłada je do programu.
 - **Wyniku zapisu nie można pominąć.** `files.write(…)` bez `try` albo `match` to błąd kompilacji, bo program nie zauważyłby pełnego dysku.
-- **Tekst to UTF-8.** Plik w innym kodowaniu daje w `read` wariant `NotText`, a w `lines` i na wejściu programu błąd programu. Inne dane czyta się przez `read_bytes`.
+- **Tekst to UTF-8.** Plik w innym kodowaniu daje w `read` wariant `NotText`, a w `lines` i na wejściu programu błąd programu. Inne dane czyta się przez `read_bytes` albo `chunks`.
 
 #### Okno
 

@@ -100,9 +100,9 @@ Większe programy z `examples/`, które dużo pracują na tekście, są po rustc
 | ttfx_decrypt, 60 wierszy | 65 ms | **38 ms** |
 | ttfx_decrypt_fast, 60 wierszy | 41 ms | **29 ms** |
 | bmd, 1,9 MB Markdownu | 36 ms | **7,1 ms** |
-| bcsv, `stats` na 56 MB | 170 ms | **23,5 ms** |
+| bcsv, `stats` na 56 MB | 158 ms | **27 ms** |
 
-W bmd i bcsv program po rustc [dzieli pętle między rdzenie](#pętle-na-wielu-rdzeniach), a po `--native` nie. Na jednym rdzeniu (`SOWA_THREADS=1`) byłoby to 18 i 94 ms.
+W bmd i bcsv program po rustc [dzieli pętle między rdzenie](#pętle-na-wielu-rdzeniach), a po `--native` nie. Na jednym rdzeniu (`SOWA_THREADS=1`) byłoby to 18 i 88 ms.
 
 Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odhaczenie jednego trwa po `--native` 3–5 razy dłużej niż po rustc. Przy kilku zadaniach oba programy są podobnie szybkie. Porównania z Bloodem: [bmd](../examples/bmd/docs/porownanie.md), [bcsv](../examples/bcsv/docs/porownanie.md), [todobackend](../examples/todobackend/docs/porownanie.md).
 
@@ -136,9 +136,10 @@ Może to robić, bo funkcja bez uprawnień niczego nie zmienia poza swoimi zmien
 - **Kawałki tekstu to pozycje.** `split` nie kopiuje tekstu ani nie liczy właścicieli każdego kawałka, więc wątki czytają jedną listę i nic do niej nie zapisują.
 - **Szukanie znaku w dużym tekście** (`contains` z jednym znakiem, od 2 MB) dzieli się między 6 wątków. Najpierw jeden wątek sprawdza początek, bo znak często jest blisko.
 - **Zwolniona pamięć nie przeszkadza innym wątkom.** Procesor przekazuje pamięć między rdzeniami po 128 bajtów. Gdy jeden wątek zapisuje tuż obok danych, które czytają inne, wszystkie zwalniają. Ostatnio zwolnione bloki leżą zwykle obok świeżych danych, więc na czas pętli zostają u wątku programu, a pozostałe dostają dalsze. Wcześniej ten sam program na tym samym pliku działał 26 albo 52 ms, zależnie od długości swojej ścieżki.
+- **Duży plik czytany kawałkami.** Pętla po [`files.chunks()`](zalozenia.md#terminal-i-pliki) sama się nie dzieli, bo używa uprawnienia, ale dzielą się pętle w funkcjach, które dostają kawałek. Sam odczyt dużego kawałka też robi kilka wątków. Kawałki rosną (64 KB, 2 MB, potem po 8 MB), więc krótki plik i program, który kończy po pierwszym wierszu, nie czekają.
 - `sowa run`, `sowa test` i `--native` nie dzielą pętli.
 
-Ceną jest praca procesora i pamięć. Na M3 Ultra (28 rdzeni) `stats` na pliku 56 MB trwa 23,5 ms, a na jednym rdzeniu 94 ms, ale wszystkie rdzenie razem pracują 123 ms. Kto płaci za czas procesora albo uruchamia wiele programów naraz, może ustawić `SOWA_THREADS=1`.
+Ceną jest praca procesora i pamięć. Na M3 Ultra (28 rdzeni) `stats` na pliku 56 MB trwa 27 ms, a na jednym rdzeniu 88 ms, ale wszystkie rdzenie razem pracują 123 ms. Kto płaci za czas procesora albo uruchamia wiele programów naraz, może ustawić `SOWA_THREADS=1`.
 
 Budowanie od zera też trwa dłużej, bo podzielona pętla to więcej kodu: bmd 0,96 s zamiast 0,80 s, bcsv 0,65 s zamiast 0,47 s. Po zmianie jednej funkcji różnica jest mała (bmd 0,42 zamiast 0,39 s).
 

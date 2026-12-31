@@ -1566,7 +1566,7 @@ pub mod par {
         fn pthread_mutex_unlock(m: *mut c_void) -> c_int;
         fn pthread_cond_init(c: *mut c_void, a: *const c_void) -> c_int;
         fn pthread_cond_wait(c: *mut c_void, m: *mut c_void) -> c_int;
-        fn pthread_cond_broadcast(c: *mut c_void) -> c_int;
+        fn pthread_cond_signal(c: *mut c_void) -> c_int;
         fn mmap(x: *mut u8, n: usize, prot: c_int, flags: c_int, file: c_int, at: i64) -> *mut u8;
         fn mprotect(x: *mut u8, n: usize, prot: c_int) -> c_int;
         fn sysconf(what: c_int) -> c_long;
@@ -1662,15 +1662,14 @@ pub mod par {
     // Ile wątków może pracować razem z wątkiem programu. 0: jeszcze nie wiadomo, 1: tylko on.
     static THREADS: AtomicUsize = AtomicUsize::new(0);
     static STARTED: AtomicUsize = AtomicUsize::new(0);
-    // Numer pętli, zlecenie, ile wątków ma je wykonać i ile jeszcze je wykonuje. Zmienia je tylko ten, kto ma LOCK.
+    // Zlecenie, ile wątków ma je jeszcze zacząć i ile je wykonuje. Zmienia je tylko ten, kto ma LOCK.
     struct Job {
-        no: Cell<usize>,
         f: Cell<Option<*const dyn Fn(usize)>>,
         want: Cell<usize>,
         busy: Cell<usize>,
     }
     unsafe impl Sync for Job {}
-    static JOB: Job = Job { no: Cell::new(0), f: Cell::new(None), want: Cell::new(0), busy: Cell::new(0) };
+    static JOB: Job = Job { f: Cell::new(None), want: Cell::new(0), busy: Cell::new(0) };
     static LAST: AtomicUsize = AtomicUsize::new(0);
 
     fn room(r: &'static Room) -> *mut c_void {
@@ -1736,9 +1735,16 @@ pub mod par {
     // przewidywanej pracy. SOWA_THREADS=n (pomiary) daje zawsze n wątków.
     static SHARE_NS: AtomicUsize = AtomicUsize::new(2_500_000);
     static CREW: AtomicUsize = AtomicUsize::new(1);
+    // Praca wszystkich dotychczasowych pętli. Wątek uruchomiony raz służy też następnym, więc jego koszt dzieli się
+    // na całą pracę, a w samej pętli na wątek ma przypaść tylko tyle, żeby opłaciło się go obudzić.
+    static WORK: AtomicUsize = AtomicUsize::new(0);
+    const WAKE_NS: f64 = 300_000.0;
     // Ile wątków weźmie pętla, w której zostało tyle pracy.
     fn crew(work: f64) -> usize {
-        let n = ((work / SHARE_NS.load(Relaxed) as f64) as usize + 1).clamp(2, THREADS.load(Relaxed).max(2));
+        let all = WORK.load(Relaxed) as f64 + work;
+        WORK.store(all.min(1e15) as usize, Relaxed);
+        let n = (all / SHARE_NS.load(Relaxed) as f64).min(work / WAKE_NS) as usize + 1;
+        let n = n.clamp(2, THREADS.load(Relaxed).max(2));
         CREW.store(n, Relaxed);
         n
     }
@@ -1772,16 +1778,13 @@ pub mod par {
         unsafe {
             let own = &*(own as *const Own);
             let no = own.no;
-            let mut seen = 0;
             pthread_mutex_lock(room(&LOCK));
             loop {
-                while JOB.no.get() == seen || JOB.f.get().is_none() {
+                while JOB.want.get() == 0 {
                     pthread_cond_wait(room(&WAKE), room(&LOCK));
                 }
-                seen = JOB.no.get();
-                if no > JOB.want.get() {
-                    continue;
-                }
+                JOB.want.set(JOB.want.get() - 1);
+                JOB.busy.set(JOB.busy.get() + 1);
                 let f = JOB.f.get().unwrap();
                 pthread_mutex_unlock(room(&LOCK));
                 (*f)(no);
@@ -1789,7 +1792,7 @@ pub mod par {
                 pthread_mutex_lock(room(&LOCK));
                 JOB.busy.set(JOB.busy.get() - 1);
                 if JOB.busy.get() == 0 {
-                    pthread_cond_broadcast(room(&DONE));
+                    pthread_cond_signal(room(&DONE));
                 }
             }
         }
@@ -1810,7 +1813,9 @@ pub mod par {
             f(k);
         });
     }
-    // Wykonuje f naraz w tylu wątkach. Wraca, gdy skończą wszystkie.
+    // Wykonuje f naraz w najwyżej tylu wątkach. Wraca, gdy skończą wszystkie. Każde f bierze kawałki ze wspólnej
+    // kolejki, aż się skończą, więc gdy wątek programu wrócił ze swojego, wątek, który jeszcze nie zaczął, nie ma już
+    // nic do zrobienia i nie trzeba na niego czekać.
     fn together(most: usize, f: &dyn Fn(usize)) {
         let want = most.min(THREADS.load(Relaxed)).saturating_sub(1);
         // SAFETY: jak w worker; f żyje dłużej niż praca wątków, bo ta funkcja na nie czeka.
@@ -1837,15 +1842,16 @@ pub mod par {
                 pthread_mutex_lock(room(&LOCK));
                 JOB.f.set(Some(std::mem::transmute::<*const dyn Fn(usize), *const dyn Fn(usize)>(f)));
                 JOB.want.set(want);
-                JOB.busy.set(want);
-                JOB.no.set(JOB.no.get() + 1);
-                pthread_cond_broadcast(room(&WAKE));
                 pthread_mutex_unlock(room(&LOCK));
+                for _ in 0..want {
+                    pthread_cond_signal(room(&WAKE));
+                }
             }
             f(0);
             finish();
             if want > 0 {
                 pthread_mutex_lock(room(&LOCK));
+                JOB.want.set(0);
                 while JOB.busy.get() > 0 {
                     pthread_cond_wait(room(&DONE), room(&LOCK));
                 }
@@ -5779,8 +5785,7 @@ pub fn b_to_bytes(x: V) -> R {
 }
 pub fn b_to_text(x: V) -> R {
     let b = bytes_of(&x, "to_text")?;
-    // SAFETY: utf8 sprawdza to samo, co std::str::from_utf8.
-    Ok(if utf8(&b) { s(unsafe { std::str::from_utf8_unchecked(&b) }) } else { vsing("NotText") })
+    Ok(text_of(&b).map_or_else(|| vsing("NotText"), V::Str))
 }
 pub fn b_to_hex(x: V) -> R {
     Ok(s(&hex(&bytes_of(&x, "to_hex")?)))
@@ -5957,9 +5962,17 @@ pub struct Lines {
     n: usize,
     // Wejście programu: dopóki nic z niego nie przeczytano, read bierze całość bez bufora.
     stdin: bool,
+    // Ostatni kawałek z chunk. Gdy program go już nie ma, następny trafia do tej samej pamięci.
+    given: Option<Rc<Vec<u8>>>,
+    // Rozmiar następnego kawałka.
+    size: usize,
 }
 
 const LINES_BUF: usize = 1 << 17;
+// Pierwszy kawałek jest mały, bo program często kończy po początku pliku. Następne rosną, żeby opłacało się dzielić
+// pracę nad nimi między rdzenie. Większe niż CHUNK dają już tylko kilka procent, a pamięć rośnie razem z nimi.
+const FIRST_CHUNK: usize = 1 << 16;
+const CHUNK: usize = 8 << 20;
 
 unsafe extern "C" {
     fn memchr(s: *const u8, c: c_int, n: usize) -> *const u8;
@@ -5968,10 +5981,63 @@ unsafe extern "C" {
 impl Lines {
     // wh: początek komunikatu o błędzie, np. `files.lines(dane.txt)`.
     pub fn new(src: Box<dyn std::io::Read>, wh: &str) -> Lines {
-        Lines { src, wh: wh.to_string(), buf: vec![], at: 0, end: 0, done: false, n: 0, stdin: false }
+        Lines { src, wh: wh.to_string(), buf: vec![], at: 0, end: 0, done: false, n: 0, stdin: false, given: None, size: FIRST_CHUNK }
     }
 
     pub fn next(&mut self) -> Result<Option<Str>, Ctl> {
+        match self.line_end()? {
+            Some((to, next)) => self.take(to, next).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    // Całe linie razem z ich końcami, najwyżej ok. CHUNK bajtów naraz. Koniec na `\n` nie przecina znaku ani `\r\n`.
+    // W testach kawałek to jedna linia, więc małe dane też sprawdzają to, co przechodzi do następnego.
+    pub fn chunk(&mut self) -> Result<Option<Rc<Vec<u8>>>, Ctl> {
+        if TESTS.get() || std::env::var("SOWA_THREADS").is_ok_and(|x| x == "test") {
+            let Some((_, next)) = self.line_end()? else { return Ok(None) };
+            let b = self.buf[self.at..next].to_vec();
+            self.at = next;
+            return Ok(Some(Rc::new(b)));
+        }
+        let mut b = self.given.take().and_then(|b| Rc::try_unwrap(b).ok()).unwrap_or_default();
+        // Zaczęta linia, która została z poprzedniego kawałka.
+        let mut n = self.end - self.at;
+        b.resize(b.len().max(self.size).max(n), 0);
+        self.size = (self.size * 32).min(CHUNK);
+        b[..n].copy_from_slice(&self.buf[self.at..self.end]);
+        (self.at, self.end) = (0, 0);
+        let mut seen = 0;
+        let to = loop {
+            while n < b.len() && !self.done {
+                n += self.read(&mut b[n..])?;
+            }
+            if self.done {
+                break n;
+            }
+            if let Some(i) = b[seen..n].iter().rposition(|x| *x == b'\n') {
+                break seen + i + 1;
+            }
+            seen = n;
+            b.resize(b.len() * 2, 0);
+        };
+        if to == 0 {
+            return Ok(None);
+        }
+        let rest = n - to;
+        if self.buf.len() < rest {
+            self.buf.resize(rest, 0);
+        }
+        self.buf[..rest].copy_from_slice(&b[to..n]);
+        self.end = rest;
+        b.truncate(to);
+        let b = Rc::new(b);
+        self.given = Some(b.clone());
+        Ok(Some(b))
+    }
+
+    // Gdzie kończy się następna linia i gdzie zaczyna kolejna. None: nie ma już nic.
+    fn line_end(&mut self) -> Result<Option<(usize, usize)>, Ctl> {
         // Bajty już przejrzane bez `\n`, liczone od `at`.
         let mut seen = 0;
         loop {
@@ -5980,10 +6046,10 @@ impl Lines {
             let nl = unsafe { memchr(tail.as_ptr(), 10, tail.len()) };
             if !nl.is_null() {
                 let to = self.at + seen + (nl as usize - tail.as_ptr() as usize);
-                return self.take(to, to + 1).map(Some);
+                return Ok(Some((to, to + 1)));
             }
             if self.done {
-                return if self.at == self.end { Ok(None) } else { self.take(self.end, self.end).map(Some) };
+                return Ok((self.at < self.end).then_some((self.end, self.end)));
             }
             seen = self.end - self.at;
             self.fill()?;
@@ -6022,14 +6088,23 @@ impl Lines {
         if self.end == self.buf.len() {
             self.buf.resize((self.end * 2).max(LINES_BUF), 0);
         }
+        let mut b = std::mem::take(&mut self.buf);
+        let n = self.read(&mut b[self.end..]);
+        self.buf = b;
+        self.end += n?;
+        Ok(())
+    }
+
+    fn read(&mut self, to: &mut [u8]) -> Result<usize, Ctl> {
         loop {
-            match self.src.read(&mut self.buf[self.end..]) {
-                Ok(0) => self.done = true,
-                Ok(n) => self.end += n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            match self.src.read(to) {
+                Ok(n) => {
+                    self.done = n == 0;
+                    return Ok(n);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(_) => return terr(format!("{}: błąd odczytu", self.wh)),
             }
-            return Ok(());
         }
     }
 
@@ -6072,6 +6147,14 @@ impl Lines {
         }
         Ok(list(out))
     }
+    // To samo dla `chunks`.
+    pub fn all_chunks(mut self) -> R {
+        let mut out = vec![];
+        while let Some(b) = self.chunk()? {
+            out.push(V::Bytes(b));
+        }
+        Ok(list(out))
+    }
 }
 
 // Terminal: argumenty i wejście programu albo podane w sowa.toml lub w run_main.
@@ -6109,29 +6192,30 @@ impl Term {
         Term { args: args.map(|a| list(a.iter().map(|x| s(x)).collect())), input }
     }
     // Lista wierszy zabiera całe wejście, więc pętla czytająca po wierszu też.
-    fn lines(&self) -> Lines {
-        self.input.replace(Lines::new(Box::new(std::io::empty()), "terminal.lines"))
+    fn lines(&self, name: &str) -> Lines {
+        let wh = format!("terminal.{}", name);
+        Lines { wh: wh.clone(), ..self.input.replace(Lines::new(Box::new(std::io::empty()), &wh)) }
     }
 }
 
-// `for line in x.lines(...)`. Wewnętrzne Err to wariant błędu z Files.
-pub fn lines_open(o: V, pos: Vec<V>, named: Vec<(&'static str, V)>, line: usize) -> Result<Result<Lines, V>, Ctl> {
+// `for line in x.lines(...)` i `for chunk in x.chunks(...)`. Wewnętrzne Err to wariant błędu z Files.
+pub fn lines_open(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, line: usize) -> Result<Result<Lines, V>, Ctl> {
     outside()?;
     if let V::Cap(c) = &o {
         let path = pos.first().or(named.iter().find(|(n, _)| *n == "path").map(|(_, v)| v));
         match (&**c, path) {
-            (Cap::Terminal(t), _) => return Ok(Ok(t.lines())),
-            (Cap::Files(_), Some(p)) => return Ok(files_open(&o, p)?.map(|r| Lines::new(r, &files_wh(p)))),
+            (Cap::Terminal(t), _) => return Ok(Ok(t.lines(name))),
+            (Cap::Files(_), Some(p)) => return files_open(&o, name, p),
             _ => {}
         }
     }
-    call(o, "lines", pos, named, vec![], line).map(Err)
+    call(o, name, pos, named, vec![], line).map(Err)
 }
 // Bez try wariant błędu daje w pętli ten sam komunikat co zwykłe `for`.
 pub fn for_lines(r: Result<Lines, V>) -> Result<Lines, Ctl> {
     match r {
         Ok(l) => Ok(l),
-        Err(v) => iter_(v).and_then(|_| terr("lines: oczekiwano Terminal albo Files")),
+        Err(v) => iter_(v).and_then(|_| terr("pętla po lines albo chunks: oczekiwano Terminal albo Files")),
     }
 }
 
@@ -6140,7 +6224,42 @@ impl std::io::Read for Stdin {
     fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
         // Pytanie do użytkownika ma się pokazać, zanim program zacznie czekać na odpowiedź.
         out_flush();
+        // std::io::stdin czytałoby na zapas do swojego bufora, a wątki czytają od miejsca, w którym jest sam plik.
+        #[cfg(unix)]
+        return match read_fd(0, b) {
+            // Wejście, z którego nie wolno czytać (EBADF), jest puste, tak jak w std::io::stdin.
+            Err(e) if e.raw_os_error() == Some(9) => Ok(0),
+            r => r,
+        };
+        #[cfg(not(unix))]
         std::io::stdin().read(b)
+    }
+}
+// Jedno czytanie od bieżącego miejsca. Duży kawałek pliku czyta kilka wątków.
+#[cfg(unix)]
+fn read_fd(fd: c_int, b: &mut [u8]) -> std::io::Result<usize> {
+    unsafe extern "C" {
+        fn read(fd: c_int, to: *mut std::ffi::c_void, n: usize) -> isize;
+        fn lseek(fd: c_int, at: i64, from: c_int) -> i64;
+    }
+    // SAFETY: read pisze tylko w b.
+    unsafe {
+        if b.len() > PARTS && par::ready() {
+            // Potok i terminal nie mają pozycji, a rozmiarowi ponad 1 TB nie ufamy (katalog na Linuksie).
+            let at = lseek(fd, 0, 1);
+            let end = if at < 0 { -1 } else { lseek(fd, 0, 2) };
+            let n = if end < 1 << 40 { b.len().min((end - at).max(0) as usize) } else { 0 };
+            let all = n > PARTS && read_wide(fd, at, &mut b[..n]);
+            if at >= 0 {
+                lseek(fd, if all { at + n as i64 } else { at }, 0);
+            }
+            if all {
+                return Ok(n);
+            }
+        }
+        // Dłuższego odczytu niż i32::MAX macOS nie przyjmuje.
+        let n = read(fd, b.as_mut_ptr() as *mut _, b.len().min(1 << 30));
+        if n < 0 { Err(std::io::Error::last_os_error()) } else { Ok(n as usize) }
     }
 }
 
@@ -6307,41 +6426,89 @@ fn read_all(fd: c_int) -> std::io::Result<Str> {
 }
 // Od tylu bajtów plik czyta kilka wątków. Więcej niż cztery przeszkadzają sobie w systemie.
 const PARTS: usize = 2 << 20;
+const READERS: usize = 4;
 // Czyta plik od miejsca `at` w kawałkach. Wynik: b.len(), gdy udało się przeczytać wszystko i jest to UTF-8,
 // a 0, gdy trzeba zacząć od nowa zwykłym czytaniem.
 fn read_parts(fd: c_int, at: i64, b: &mut [u8]) -> usize {
+    if text_parts(b, 1 << 20, READERS, &|from, part| read_at(fd, at + from as i64, part)) { b.len() } else { 0 }
+}
+// To samo bez sprawdzania, czy to tekst.
+fn read_wide(fd: c_int, at: i64, b: &mut [u8]) -> bool {
+    const PART: usize = 1 << 20;
+    let (n, to) = (b.len(), b.as_mut_ptr() as usize);
+    let bad = core::sync::atomic::AtomicBool::new(false);
+    par::run(n.div_ceil(PART), READERS, &|k| {
+        let from = k * PART;
+        // SAFETY: kawałek k zapisuje tylko to wywołanie.
+        let part = unsafe { std::slice::from_raw_parts_mut((to + from) as *mut u8, PART.min(n - from)) };
+        if !read_at(fd, at + from as i64, part) {
+            bad.store(true, core::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    !bad.into_inner()
+}
+// Wypełnia b plikiem od miejsca `at`. false: błąd albo koniec pliku.
+fn read_at(fd: c_int, at: i64, b: &mut [u8]) -> bool {
     unsafe extern "C" {
         fn pread(fd: c_int, to: *mut std::ffi::c_void, n: usize, at: i64) -> isize;
     }
-    const PART: usize = 1 << 20;
+    let mut i = 0;
+    while i < b.len() {
+        // SAFETY: pread pisze tylko w b.
+        let got = unsafe { pread(fd, b[i..].as_mut_ptr() as *mut _, b.len() - i, at + i as i64) };
+        if got <= 0 {
+            return false;
+        }
+        i += got as usize;
+    }
+    true
+}
+// Wątki wypełniają b po `size` bajtów i od razu sprawdzają, czy to UTF-8. false: nie jest albo `fill` się nie udało.
+fn text_parts(b: &mut [u8], size: usize, most: usize, fill: &dyn Fn(usize, &mut [u8]) -> bool) -> bool {
+    use core::sync::atomic::Ordering::Relaxed;
     let (n, to) = (b.len(), b.as_mut_ptr() as usize);
-    let count = n.div_ceil(PART);
+    let count = n.div_ceil(size);
     let bad = core::sync::atomic::AtomicBool::new(false);
     // Pierwszy początek znaku od i. Znak ma najwyżej trzy dalsze bajty, więc gdy go nie ma, tekst jest zły.
     let next = |b: &[u8], i: usize| (i..b.len().min(i + 4)).find(|i| b[*i] & 0xc0 != 0x80).unwrap_or(b.len().min(i + 4));
     let last = |b: &[u8]| (b.len().saturating_sub(4)..b.len()).rev().find(|i| b[*i] & 0xc0 != 0x80).unwrap_or(b.len());
-    par::run(count, 4, &|k| {
-        let (from, end) = (k * PART, n.min((k + 1) * PART));
-        let mut i = from;
-        while i < end {
-            // SAFETY: kawałek k zapisuje i czyta tylko to wywołanie.
-            let got = unsafe { pread(fd, (to + i) as *mut _, end - i, at + i as i64) };
-            if got <= 0 {
-                bad.store(true, Relaxed);
-                return;
-            }
-            i += got as usize;
+    par::run(count, most, &|k| {
+        let (from, end) = (k * size, n.min((k + 1) * size));
+        // SAFETY: kawałek k zapisuje i czyta tylko to wywołanie.
+        let b = unsafe { std::slice::from_raw_parts_mut((to + from) as *mut u8, end - from) };
+        if !fill(from, b) {
+            bad.store(true, Relaxed);
+            return;
         }
-        // SAFETY: jak wyżej.
-        let b = unsafe { std::slice::from_raw_parts((to + from) as *const u8, end - from) };
         let (first, last) = (if k == 0 { 0 } else { next(b, 0) }, if end == n { b.len() } else { last(b) });
         if first > last || !utf8(&b[first..last]) {
             bad.store(true, Relaxed);
         }
     });
     // Znaki na granicach kawałków.
-    let seam = |i: usize| utf8(&b[i - PART + last(&b[i - PART..i])..next(b, i)]);
-    if bad.load(Relaxed) || !(1..count).all(|k| seam(k * PART)) { 0 } else { n }
+    let seam = |i: usize| utf8(&b[i - size + last(&b[i - size..i])..next(b, i)]);
+    !bad.into_inner() && (1..count).all(|k| seam(k * size))
+}
+// Kopia bajtów jako tekst. None: to nie jest UTF-8.
+fn text_of(b: &[u8]) -> Option<Str> {
+    if b.len() < 1 << 20 || b.len() > 1 << 30 || !par::ready() {
+        // SAFETY: utf8 sprawdza to samo, co std::str::from_utf8.
+        return utf8(b).then(|| Str::new(unsafe { std::str::from_utf8_unchecked(b) }));
+    }
+    // SAFETY: nowy bufor ma jednego właściciela i miejsce na b.len() bajtów.
+    unsafe {
+        let t = Buf::new(b.len());
+        let to = std::slice::from_raw_parts_mut(Buf::data(t), b.len());
+        if !text_parts(to, 1 << 18, 6, &|from, part| {
+            part.copy_from_slice(&b[from..from + part.len()]);
+            true
+        }) {
+            Buf::free(t);
+            return None;
+        }
+        (*t).used.set(b.len() as u32);
+        Some(Str::heap(t, 0, b.len()))
+    }
 }
 #[repr(C)]
 pub struct Sqlite3 {
@@ -6944,7 +7111,7 @@ fn now_dt() -> V {
 // Runtime sięga do katalogu tylko przez dyn, a `files_new` wpisuje do Spec dopiero codegen, więc program
 // bez zasobów Files i ExecutableFiles nie ma tego kodu.
 pub trait FilesApi {
-    fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr>;
+    fn open(&self, path: &str, wh: &str) -> Result<Lines, FileErr>;
     fn call(&self, c: &V, name: &str, path: V, data: V) -> R;
     fn executable(&self, path: V, data: V) -> R;
 }
@@ -6964,18 +7131,15 @@ impl FileErr {
 }
 
 // Otwarcie pliku dla lines, bez bufora; NoFile albo FileRefused jako wartość.
-pub fn files_open(c: &V, path: &V) -> Result<Result<Box<dyn std::io::Read>, V>, Ctl> {
-    let p = st(path, "files.lines")?;
+pub fn files_open(c: &V, name: &str, path: &V) -> Result<Result<Lines, V>, Ctl> {
+    let p = st(path, &format!("files.{}", name))?;
     match c {
         V::Cap(c) => match &**c {
-            Cap::Files(d) => Ok(d.open(&p).map_err(FileErr::v)),
-            _ => terr(format!("files.lines: oczekiwano Files, jest {}", c.name())),
+            Cap::Files(d) => Ok(d.open(&p, &format!("files.{}({})", name, p)).map_err(FileErr::v)),
+            _ => terr(format!("files.{}: oczekiwano Files, jest {}", name, c.name())),
         },
-        _ => terr(format!("files.lines: oczekiwano Files, jest {}", show(c))),
+        _ => terr(format!("files.{}: oczekiwano Files, jest {}", name, show(c))),
     }
-}
-pub fn files_wh(path: &V) -> String {
-    format!("files.lines({})", disp(path))
 }
 
 #[cfg(not(sowa_mini))]
@@ -7288,7 +7452,7 @@ mod files {
         Ok(())
     }
 
-    // Plik otwarty przez lines. Pętla ma widzieć treść z chwili otwarcia, tak jak zwykła lista:
+    // Plik otwarty przez lines albo chunks. Pętla ma widzieć treść z chwili otwarcia, tak jak zwykła lista:
     // dopisane później wiersze odcina długość, a zapis od nowa najpierw doczytuje resztę do pamięci.
     struct Reading {
         id: (u64, u64),
@@ -7297,6 +7461,19 @@ mod files {
     }
     thread_local! {
         static READING: RefCell<Vec<std::rc::Weak<Reading>>> = const { RefCell::new(vec![]) };
+    }
+    // Plik i liczba bajtów, które z niego jeszcze zostały.
+    struct Part(std::fs::File, u64);
+    impl std::io::Read for Part {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let most = b.len().min(self.1.min(1 << 40) as usize);
+            #[cfg(unix)]
+            let n = read_fd(std::os::fd::AsRawFd::as_raw_fd(&self.0), &mut b[..most])?;
+            #[cfg(not(unix))]
+            let n = std::io::Read::read(&mut self.0, &mut b[..most])?;
+            self.1 -= n as u64;
+            Ok(n)
+        }
     }
     struct DiskFile(Dc<Reading>);
     impl std::io::Read for DiskFile {
@@ -7346,22 +7523,21 @@ mod files {
     }
 
     impl FilesApi for FilesDir {
-        fn open(&self, path: &str) -> Result<Box<dyn std::io::Read>, FileErr> {
-            use std::io::Read;
-            let FilesDir::Disk(root) = self else { return Ok(Box::new(MemFile(self.read(path)?, 0))) };
+        fn open(&self, path: &str, wh: &str) -> Result<Lines, FileErr> {
+            let FilesDir::Disk(root) = self else { return Ok(Lines::new(Box::new(MemFile(self.read(path)?, 0)), wh)) };
             let f = std::fs::File::open(disk_path(root, path)?)?;
             let m = f.metadata()?;
             if m.is_dir() {
                 return Err(Refused);
             }
             // Pliki systemowe (np. w /proc) mają długość 0, choć mają treść.
-            let src: Box<dyn Read> = if m.is_file() && m.len() > 0 { Box::new(f.take(m.len())) } else { Box::new(f) };
-            let r = Dc::new(Reading { id: file_id(&m), wh: format!("files.lines({})", path), src: RefCell::new(src) });
+            let src = Box::new(Part(f, if m.is_file() && m.len() > 0 { m.len() } else { u64::MAX }));
+            let r = Dc::new(Reading { id: file_id(&m), wh: wh.to_string(), src: RefCell::new(src) });
             READING.with_borrow_mut(|all| {
                 all.retain(|x| x.strong_count() > 0);
                 all.push(Dc::downgrade(&r));
             });
-            Ok(Box::new(DiskFile(r)))
+            Ok(Lines::new(Box::new(DiskFile(r)), wh))
         }
 
         fn call(&self, c: &V, name: &str, path: V, data: V) -> R {
@@ -7373,8 +7549,9 @@ mod files {
                     Err(e) => e.v(),
                 },
                 "read_bytes" => self.read(&p).map_or_else(FileErr::v, V::Bytes),
-                "lines" => match files_open(c, &path)? {
-                    Ok(r) => Lines::new(r, &files_wh(&path)).all()?,
+                "lines" | "chunks" => match files_open(c, name, &path)? {
+                    Ok(r) if name == "lines" => r.all()?,
+                    Ok(r) => r.all_chunks()?,
                     Err(e) => e,
                 },
                 "write" | "append" => saved(self.write(&p, st(&data, &wh)?.as_bytes(), name == "append")?),
@@ -9969,7 +10146,8 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             (Cap::Terminal(t), "read") => t.input.borrow_mut().text(),
             (Cap::Terminal(t), "read_line") => t.input.borrow_mut().line(),
             (Cap::Terminal(t), "read_bytes") => Ok(V::Bytes(Rc::new(t.input.borrow_mut().rest("terminal.read_bytes")?))),
-            (Cap::Terminal(t), "lines") => t.lines().all(),
+            (Cap::Terminal(t), "lines") => t.lines(name).all(),
+            (Cap::Terminal(t), "chunks") => t.lines(name).all_chunks(),
             (Cap::Terminal(_), "write") => {
                 out_write(&st(&arg(0, "text"), "terminal.write")?);
                 Ok(V::Unit)
@@ -10003,7 +10181,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 out_flush();
                 std::process::exit(code as i32)
             }
-            (Cap::Files(d), "read" | "lines" | "read_bytes" | "list" | "remove") => d.call(&o, name, arg(0, "path"), V::Unit),
+            (Cap::Files(d), "read" | "lines" | "chunks" | "read_bytes" | "list" | "remove") => d.call(&o, name, arg(0, "path"), V::Unit),
             (Cap::Files(d), "write" | "append") => d.call(&o, name, arg(0, "path"), arg(1, "text")),
             (Cap::Files(d), "write_bytes") => d.call(&o, name, arg(0, "path"), arg(1, "bytes")),
             (Cap::ExecutableFiles(d), "write") => d.executable(arg(0, "path"), arg(1, "bytes")),
