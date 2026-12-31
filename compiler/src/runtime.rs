@@ -200,7 +200,7 @@ impl Pools {
             let mut x = list.replace(std::ptr::null_mut());
             while !x.is_null() {
                 let next = *(x as *mut *mut u8);
-                System.dealloc(x, Layout::from_size_align_unchecked(size, SMALL_STEP));
+                sys_dealloc(x, Layout::from_size_align_unchecked(size, SMALL_STEP));
                 x = next;
             }
         }
@@ -252,6 +252,31 @@ unsafe fn full(l: Layout) -> Layout {
     }
     big_list(l.size(), l.align()).map_or(l, |(_, n)| Layout::from_size_align_unchecked(n, SMALL_STEP))
 }
+// Przed każdym blokiem od FRONTED bajtów zostaje FRONT bajtów. Tekst zrobiony z bajtów trzyma tam nagłówek
+// bufora (text_in), więc nie musi ich kopiować. Nowy blok ma tam zera, czyli brak takiego tekstu.
+const FRONTED: usize = 64 << 10;
+const FRONT: usize = 32;
+#[inline]
+fn front(l: Layout) -> usize {
+    if l.size() >= FRONTED && l.align() <= SMALL_STEP { FRONT } else { 0 }
+}
+#[inline]
+unsafe fn with_front(l: Layout) -> Layout {
+    Layout::from_size_align_unchecked(l.size() + front(l), l.align())
+}
+// Blok z System z miejscem z przodu. Rozmiar podaje `full`.
+unsafe fn sys_alloc(l: Layout, zeroed: bool) -> *mut u8 {
+    let all = with_front(l);
+    let x = if zeroed { System.alloc_zeroed(all) } else { System.alloc(all) };
+    if front(l) == 0 || x.is_null() {
+        return x;
+    }
+    std::ptr::write_bytes(x, 0, FRONT);
+    x.add(FRONT)
+}
+unsafe fn sys_dealloc(x: *mut u8, l: Layout) {
+    System.dealloc(x.sub(front(l)), with_front(l))
+}
 // Większy blok: z listy albo z System.
 #[inline(never)]
 unsafe fn big_alloc(l: Layout, zeroed: bool) -> *mut u8 {
@@ -264,13 +289,13 @@ unsafe fn big_alloc(l: Layout, zeroed: bool) -> *mut u8 {
             return x;
         }
     }
-    if zeroed { System.alloc_zeroed(full(l)) } else { System.alloc(full(l)) }
+    sys_alloc(full(l), zeroed)
 }
 #[inline(never)]
 unsafe fn big_dealloc(x: *mut u8, l: Layout) {
     match big_list(l.size(), l.align()) {
         Some(list) if pooled() => (*pools()).big_give(x, list),
-        _ => System.dealloc(x, full(l)),
+        _ => sys_dealloc(x, full(l)),
     }
 }
 unsafe impl GlobalAlloc for Small {
@@ -355,7 +380,10 @@ unsafe impl GlobalAlloc for Small {
                     return y;
                 }
             }
-            return System.realloc(x, was, now.size());
+            if front(was) == front(now) {
+                let y = System.realloc(x.sub(front(was)), with_front(was), with_front(now).size());
+                return if y.is_null() { y } else { y.add(front(now)) };
+            }
         }
         if old && new && l.size().div_ceil(SMALL_STEP) == size.div_ceil(SMALL_STEP) {
             return x;
@@ -604,8 +632,22 @@ impl Buf {
         // SAFETY: rozmiar jest mniejszy niż 5 GB, a wyrównanie to potęga dwójki.
         unsafe { std::alloc::Layout::from_size_align_unchecked(size, 16) }
     }
+    // Czy to bufor z text_in, czyli z pamięci, którą trzymają bajty. Takiego nie wolno powiększyć ani zwolnić,
+    // a poznaje się go po nieparzystym cap.
+    #[inline(always)]
+    unsafe fn lent(b: *mut Buf) -> bool {
+        (*b).cap & 1 == 1
+    }
+    // Czy bufor można powiększyć: ma jednego właściciela i własną pamięć.
+    #[inline(always)]
+    unsafe fn alone(b: *mut Buf) -> bool {
+        (*b).rc.one() && !Buf::lent(b)
+    }
     // Tylko dla bufora większego niż SHARE.
     unsafe fn copied<'a>(b: *mut Buf) -> &'a core::sync::atomic::AtomicUsize {
+        if Buf::lent(b) {
+            return &*(b as *const core::sync::atomic::AtomicUsize).sub(1);
+        }
         &*(Buf::data(b).add((*b).cap as usize) as *const core::sync::atomic::AtomicUsize)
     }
     // Większy bufor z tą samą treścią. Woła go tylko jedyny właściciel.
@@ -627,6 +669,10 @@ impl Buf {
     }
     #[inline(never)]
     unsafe fn free(b: *mut Buf) {
+        if Buf::lent(b) {
+            // Bajty mogą żyć dalej, a licznik 0 mówi text_in, że ten nagłówek jest wolny.
+            return drop(Rc::from_raw(*((b as *mut u8).sub(FRONT - BUF) as *const *const Vec<u8>)));
+        }
         std::alloc::dealloc(b as *mut u8, Buf::layout((*b).cap as usize));
     }
     #[inline(always)]
@@ -728,6 +774,13 @@ impl Str {
         };
         std::mem::transmute([lo, hi | (n as u64) << 56])
     }
+    // To samo, gdy od p można przeczytać 16 bajtów. Długości wycinków są zwykle różne, więc skok zależny od
+    // długości procesor często źle by zgadywał.
+    #[inline(always)]
+    unsafe fn first(p: *const u8, n: usize) -> Str {
+        let x = u128::from_le((p as *const u128).read_unaligned()) & ((1 << (8 * n)) - 1);
+        std::mem::transmute([x as u64, (x >> 64) as u64 | (n as u64) << 56])
+    }
     // Tekst jednego znaku ASCII.
     #[inline(always)]
     fn byte(b: u8) -> Str {
@@ -806,7 +859,7 @@ impl Str {
         unsafe {
             let q = p.add(a);
             if n < 16 {
-                return Str::small(q, n);
+                return if a + 16 <= len { Str::first(q, n) } else { Str::small(q, n) };
             }
             if self.t == Tag::Lit {
                 return Str { p: q, pad: PAD, n: n as u32, o: [0; 3], t: Tag::Lit };
@@ -846,7 +899,7 @@ impl Str {
                 if end + n <= (*b).cap as usize {
                     return Some(Buf::data(b).add(end));
                 }
-                if self.at() == 0 && (*b).rc.one() {
+                if self.at() == 0 && Buf::alone(b) {
                     self.p = Buf::data(Buf::grow(b, all));
                     return Some((self.p as *mut u8).add(k));
                 }
@@ -1042,7 +1095,7 @@ pub fn sadd(mut a: Str, parts: &[&str]) -> Str {
         let last = end == (*b).used.get() as usize && (*b).own();
         if !last || end + more > (*b).cap as usize {
             let cap = n.max(2 * k);
-            if last && at == 0 && (*b).rc.one() {
+            if last && at == 0 && Buf::alone(b) {
                 b = Buf::grow(b, cap);
                 a.p = Buf::data(b);
             } else {
@@ -5222,6 +5275,10 @@ fn float_of(t: &str) -> Option<f64> {
     // Do 15 cyfr i do 22 miejsc po kropce: obie liczby są dokładne, więc iloraz jest zaokrąglony raz, tak jak
     // w zwykłym czytaniu.
     let digits = t.strip_prefix('-').unwrap_or(t).as_bytes();
+    if let Some((n, places)) = short_number(digits) {
+        let x = n as f64 / POW10[places];
+        return Some(if digits.len() < t.len() { 0.0 - x } else { x });
+    }
     if let 1..=16 = digits.len() {
         let (mut n, mut dot) = (0u64, None);
         for (i, d) in digits.iter().enumerate() {
@@ -5237,6 +5294,45 @@ fn float_of(t: &str) -> Option<f64> {
         }
     }
     float_any(t)
+}
+// Liczba do 8 znaków, z cyframi po obu stronach kropki albo bez kropki: same cyfry i ile z nich jest po kropce.
+// Wszystkie znaki naraz, bo długość i miejsce kropki są w każdej liczbie inne.
+#[inline(always)]
+fn short_number(t: &[u8]) -> Option<(u64, usize)> {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let n = t.len();
+    let mut x = match n {
+        4..=8 => {
+            let (a, b) = (t.first_chunk::<4>()?, t.last_chunk::<4>()?);
+            // Ostatni znak trafia do najstarszego bajtu, a przed pierwszym są zera.
+            (u32::from_le_bytes(*b) as u64) << 32 | ((u32::from_le_bytes(*a) as u64) << 32) >> (8 * (n - 4))
+        }
+        _ => return None,
+    };
+    // Najniższy bajt równy kropce. Wyżej mogą być fałszywe trafienia, ale tam druga kropka i tak nie jest cyfrą.
+    let y = x ^ ONES * b'.' as u64;
+    let dot = y.wrapping_sub(ONES) & !y & ONES << 7;
+    let mut places = 0;
+    if dot != 0 {
+        let k = dot.trailing_zeros() as usize / 8;
+        if k == 7 || k == 8 - n {
+            return None;
+        }
+        places = 7 - k;
+        // Cyfry sprzed kropki przesuwają się na jej miejsce.
+        let low = (1u64 << (8 * k)) - 1;
+        x = (x & low) << 8 | x & !low & !(0xff << (8 * k));
+    }
+    let empty = 8 - n + (dot != 0) as usize;
+    x |= (ONES * b'0' as u64) & ((1u64 << (8 * empty)) - 1);
+    x ^= ONES * b'0' as u64;
+    if (x | x.wrapping_add(ONES * 0x76)) & ONES << 7 != 0 {
+        return None;
+    }
+    x = (x * 10 + (x >> 8)) & 0x00ff_00ff_00ff_00ff;
+    x = (x * 100 + (x >> 16)) & 0x0000_ffff_0000_ffff;
+    x = (x * 10_000 + (x >> 32)) & 0xffff_ffff;
+    Some((x, places))
 }
 #[rustfmt::skip]
 static POW10: [f64; 17] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16];
@@ -5260,7 +5356,11 @@ pub fn b_parse_float(x: V) -> R {
     Ok(float_of(st(&x, "parse_float")?.trim()).map_or_else(|| vsing("NotANumber"), V::Float))
 }
 pub fn float_(t: &str) -> Option<f64> {
-    float_of(t.trim())
+    // Zwykle nie ma czego obcinać, a cyfra na obu końcach to wyklucza.
+    match t.as_bytes() {
+        [b'0'..=b'9' | b'-', .., b'0'..=b'9'] => float_of(t),
+        _ => float_of(t.trim()),
+    }
 }
 pub fn b_to_float(x: V) -> R {
     match &x {
@@ -5914,7 +6014,7 @@ const LINES_BUF: usize = 1 << 17;
 // Pierwszy kawałek jest mały, bo program często kończy po początku pliku. Następne rosną, żeby opłacało się dzielić
 // pracę nad nimi między rdzenie. Większe niż CHUNK dają już tylko kilka procent, a pamięć rośnie razem z nimi.
 const FIRST_CHUNK: usize = 1 << 16;
-const CHUNK: usize = 8 << 20;
+const CHUNK: usize = 4 << 20;
 
 unsafe extern "C" {
     fn memchr(s: *const u8, c: c_int, n: usize) -> *const u8;
@@ -6372,7 +6472,13 @@ const READERS: usize = 4;
 // Czyta plik od miejsca `at` w kawałkach. Wynik: b.len(), gdy udało się przeczytać wszystko i jest to UTF-8,
 // a 0, gdy trzeba zacząć od nowa zwykłym czytaniem.
 fn read_parts(fd: c_int, at: i64, b: &mut [u8]) -> usize {
-    if text_parts(b, 1 << 20, READERS, &|from, part| read_at(fd, at + from as i64, part)) { b.len() } else { 0 }
+    let (n, to) = (b.len(), b.as_mut_ptr() as usize);
+    let good = text_parts(to as *const u8, n, 1 << 20, READERS, &|from, end| {
+        // SAFETY: każdy fragment zapisuje tylko jedno wywołanie.
+        let part = unsafe { std::slice::from_raw_parts_mut((to + from) as *mut u8, end - from) };
+        read_at(fd, at + from as i64, part)
+    });
+    if good { n } else { 0 }
 }
 // To samo bez sprawdzania, czy to tekst.
 fn read_wide(fd: c_int, at: i64, b: &mut [u8]) -> bool {
@@ -6406,9 +6512,11 @@ fn read_at(fd: c_int, at: i64, b: &mut [u8]) -> bool {
     true
 }
 // Wątki wypełniają b po `size` bajtów i od razu sprawdzają, czy to UTF-8. false: nie jest albo `fill` się nie udało.
-fn text_parts(b: &mut [u8], size: usize, most: usize, fill: &dyn Fn(usize, &mut [u8]) -> bool) -> bool {
+fn text_parts(b: *const u8, n: usize, size: usize, most: usize, fill: &dyn Fn(usize, usize) -> bool) -> bool {
     use core::sync::atomic::Ordering::Relaxed;
-    let (n, to) = (b.len(), b.as_mut_ptr() as usize);
+    let at = b as usize;
+    // SAFETY: b ma n bajtów, a fragment jest czytany po zapisaniu.
+    let bytes = |from: usize, to: usize| unsafe { std::slice::from_raw_parts((at + from) as *const u8, to - from) };
     let count = n.div_ceil(size);
     let bad = core::sync::atomic::AtomicBool::new(false);
     // Pierwszy początek znaku od i. Znak ma najwyżej trzy dalsze bajty, więc gdy go nie ma, tekst jest zły.
@@ -6416,41 +6524,61 @@ fn text_parts(b: &mut [u8], size: usize, most: usize, fill: &dyn Fn(usize, &mut 
     let last = |b: &[u8]| (b.len().saturating_sub(4)..b.len()).rev().find(|i| b[*i] & 0xc0 != 0x80).unwrap_or(b.len());
     par::run(count, most, &|k| {
         let (from, end) = (k * size, n.min((k + 1) * size));
-        // SAFETY: kawałek k zapisuje i czyta tylko to wywołanie.
-        let b = unsafe { std::slice::from_raw_parts_mut((to + from) as *mut u8, end - from) };
-        if !fill(from, b) {
+        if !fill(from, end) {
             bad.store(true, Relaxed);
             return;
         }
+        let b = bytes(from, end);
         let (first, last) = (if k == 0 { 0 } else { next(b, 0) }, if end == n { b.len() } else { last(b) });
         if first > last || !utf8(&b[first..last]) {
             bad.store(true, Relaxed);
         }
     });
     // Znaki na granicach kawałków.
-    let seam = |i: usize| utf8(&b[i - size + last(&b[i - size..i])..next(b, i)]);
+    let seam = |i: usize| {
+        let b = bytes(0, n);
+        utf8(&b[i - size + last(&b[i - size..i])..next(b, i)])
+    };
     !bad.into_inner() && (1..count).all(|k| seam(k * size))
 }
-// Kopia bajtów jako tekst. None: to nie jest UTF-8.
-fn text_of(b: &[u8]) -> Option<Str> {
-    if b.len() < 1 << 20 || b.len() > 1 << 30 || !par::ready() {
-        // SAFETY: utf8 sprawdza to samo, co std::str::from_utf8.
-        return utf8(b).then(|| Str::new(unsafe { std::str::from_utf8_unchecked(b) }));
+// Czy bajty to UTF-8. Dużo bajtów sprawdzają wątki.
+fn utf8_all(b: &[u8]) -> bool {
+    if b.len() < 1 << 20 || !par::ready() {
+        return utf8(b);
     }
-    // SAFETY: nowy bufor ma jednego właściciela i miejsce na b.len() bajtów.
-    unsafe {
-        let t = Buf::new(b.len());
-        let to = std::slice::from_raw_parts_mut(Buf::data(t), b.len());
-        if !text_parts(to, 1 << 18, 6, &|from, part| {
-            part.copy_from_slice(&b[from..from + part.len()]);
-            true
-        }) {
-            Buf::free(t);
+    text_parts(b.as_ptr(), b.len(), 1 << 18, 6, &|_, _| true)
+}
+// Bajty jako tekst. None: to nie jest UTF-8.
+fn text_of(b: &Rc<Vec<u8>>) -> Option<Str> {
+    // Mały tekst w dużym bloku trzymałby w pamięci cały blok. W pętli równoległej z tych samych bajtów mogą robić
+    // tekst dwa wątki naraz.
+    if b.capacity() >= FRONTED && b.len() >= b.capacity() / 2 && b.len() <= 1 << 30 && region() == 0 {
+        // SAFETY: blok ma co najmniej FRONTED bajtów, a przydzielił go Small z wyrównaniem najwyżej 16.
+        return unsafe { text_in(b) };
+    }
+    // SAFETY: utf8_all sprawdza to samo, co std::str::from_utf8.
+    utf8_all(b).then(|| Str::new(unsafe { std::str::from_utf8_unchecked(b) }))
+}
+// Tekst w tej samej pamięci, co bajty. Nagłówek jego bufora leży w miejscu, które alokator zostawia przed blokiem,
+// a przed nim referencja do bajtów i licznik z Buf::copied. Dopóki tekst żyje, bajty mają więc drugą referencję
+// i nikt nie zmieni ich w miejscu.
+unsafe fn text_in(b: &Rc<Vec<u8>>) -> Option<Str> {
+    // Przez liczbę, bo to pamięć alokatora, a nie samego Vec.
+    let h = (b.as_ptr() as usize - BUF) as *mut Buf;
+    if (*h).rc.0.load(Relaxed) == 0 {
+        if !utf8_all(b) {
             return None;
         }
-        (*t).used.set(b.len() as u32);
-        Some(Str::heap(t, 0, b.len()))
+        let from = (h as *mut u8).sub(FRONT - BUF);
+        (from as *mut *const Vec<u8>).write(Rc::into_raw(b.clone()));
+        // Nieparzyste i najwyżej tyle, ile jest bajtów, więc nikt tu nic nie dopisze.
+        let cap = (b.len() as u32 - 1) | 1;
+        h.write(Buf { rc: Count::new(), used: Cell::new(b.len() as u32), cap });
+        Buf::copied(h).store(0, Relaxed);
+    } else {
+        (*h).rc.up();
     }
+    Some(Str::heap(h, 0, b.len()))
 }
 #[repr(C)]
 pub struct Sqlite3 {
@@ -11651,6 +11779,17 @@ pub fn trim_(t: &Str) -> Str {
     if to - from == b.len() { t.clone() } else { t.cut(from, to) }
 }
 
+// `trim(t) == t` bez tworzenia tekstu.
+#[inline]
+pub fn trimmed(t: &Str) -> bool {
+    let b = t.as_bytes();
+    let plain = |x: u8| x > 32 && x < 127;
+    match (b.first(), b.last()) {
+        (Some(x), Some(y)) if plain(*x) && plain(*y) => true,
+        _ => trim_(t).len() == t.len(),
+    }
+}
+
 // map, filter i reverse na liście bez innych referencji pracują w tej samej tablicy.
 // map z tym samym typem elementu zmienia tablicę w miejscu. Lista z innymi referencjami jest najpierw kopiowana.
 pub fn lmap_same<A: Clone, F: FnMut(A) -> Result<Option<A>, Ctl>>(mut xs: Rc<Vec<A>>, mut f: F) -> Result<Rc<Vec<A>>, Ctl> {
@@ -12172,6 +12311,8 @@ pub struct Pieces<'a> {
     sep: Option<u8>,
     // Początek następnego kawałka. Bez `sep` numer kawałka w `all`.
     from: usize,
+    // Początek i koniec kawałka z ostatniego step().
+    now: (usize, usize),
     // Separatory w 64 bajtach od `at`, których jeszcze nie było.
     at: usize,
     hits: u64,
@@ -12180,8 +12321,8 @@ pub struct Pieces<'a> {
 #[inline]
 pub fn pieces_<'a>(t: &'a Str, p: &str) -> Pieces<'a> {
     match p.as_bytes() {
-        [x] => Pieces { t, sep: Some(*x), from: 0, at: 0, hits: hits_at(t.as_bytes(), 0, *x), all: Strs::E },
-        _ => Pieces { t, sep: None, from: 0, at: 0, hits: 0, all: split_(t, p) },
+        [x] => Pieces { t, sep: Some(*x), from: 0, now: (0, 0), at: 0, hits: hits_in(t, 0, *x), all: Strs::E },
+        _ => Pieces { t, sep: None, from: 0, now: (0, 0), at: 0, hits: 0, all: split_(t, p) },
     }
 }
 impl Iterator for Pieces<'_> {
@@ -12213,6 +12354,25 @@ impl Iterator for Holes<'_> {
     }
 }
 impl Pieces<'_> {
+    // `for piece in split(t, p)`, gdy pętla czyta kawałek tylko w jednej gałęzi: step() przechodzi dalej,
+    // a piece() robi z kawałka tekst.
+    #[inline(always)]
+    pub fn step(&mut self) -> bool {
+        let next = match self.sep {
+            Some(x) => self.range(x),
+            None => (self.from < self.all.len()).then(|| {
+                self.from += 1;
+                (self.from - 1, 0)
+            }),
+        };
+        self.now = next.unwrap_or_default();
+        next.is_some()
+    }
+    #[inline(always)]
+    pub fn piece(&self) -> Str {
+        let (a, b) = self.now;
+        if self.sep.is_some() { self.t.cut(a, b) } else { self.all.get(a) }
+    }
     // Początek i koniec następnego kawałka tekstu rozdzielonego bajtem x.
     #[inline]
     fn range(&mut self, x: u8) -> Option<(usize, usize)> {
@@ -12225,7 +12385,7 @@ impl Pieces<'_> {
                 }
                 return Some((std::mem::replace(&mut self.from, n + 1), n));
             }
-            self.hits = hits_at(self.t.as_bytes(), self.at, x);
+            self.hits = hits_in(self.t, self.at, x);
         }
         let to = self.at + self.hits.trailing_zeros() as usize;
         self.hits &= self.hits - 1;
@@ -12828,6 +12988,22 @@ fn hits_at(h: &[u8], i: usize, x: u8) -> u64 {
     let (mut all, h) = (0, &h[i..h.len().min(i + 64)]);
     each_hits(h, x, |i, m| all |= m << i);
     all
+}
+// To samo dla tekstu. Zwykle leży w dużym buforze i nie na samym końcu, więc wolno czytać pełne 64 bajty.
+#[inline(always)]
+fn hits_in(t: &Str, i: usize, x: u8) -> u64 {
+    #[cfg(target_arch = "aarch64")]
+    if t.t == Tag::Buf {
+        // SAFETY: bufor ma used gotowych bajtów, a odczyt kończy się przed nimi.
+        unsafe {
+            if t.at() + i + 64 <= (*t.buf()).used.get() as usize {
+                let m = hits(t.p.add(i), 64, core::arch::aarch64::vdupq_n_u8(x));
+                let left = t.n as usize - i;
+                return if left < 64 { m & ((1 << left) - 1) } else { m };
+            }
+        }
+    }
+    hits_at(t.as_bytes(), i, x)
 }
 fn count_byte(h: &[u8], x: u8) -> usize {
     let mut n = 0;

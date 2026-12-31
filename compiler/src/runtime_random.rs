@@ -134,6 +134,17 @@ fn losowe_liczby_z_tekstu() {
         let want = t.parse::<f64>().ok().filter(|x| x.is_finite()).map(|x| (x + 0.0).to_bits());
         assert_eq!(float_(&t).map(f64::to_bits), want, "{t}");
     }
+    // Krótkie teksty z niewielu znaków: liczby do 8 znaków mają osobną drogę.
+    for _ in 0..500_000 {
+        let few = d.roll(3) > 0;
+        let t: String = (0..1 + d.roll(9)).map(|_| if few { "0123456789." } else { "0129.-/:e ż" }.chars().nth(d.roll(11)).unwrap()).collect();
+        let ok = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+        let u = t.trim();
+        let (m, e) = u.strip_prefix('-').unwrap_or(u).split_once('e').map_or((u.strip_prefix('-').unwrap_or(u), "1"), |x| x);
+        let good = m.split_once('.').map_or(ok(m), |(a, b)| ok(a) && ok(b)) && ok(e.strip_prefix('-').unwrap_or(e));
+        let want = u.parse::<f64>().ok().filter(|x| good && x.is_finite()).map(|x| (x + 0.0).to_bits());
+        assert_eq!(float_(&t).map(f64::to_bits), want, "{t:?}");
+    }
     for t in ["", "-", ".", "1.", ".5", "1e", "1e+", "+1", "inf", "NaN", "1_0", "0x1", "1 2", "--1", "1.2.3", "ż", "1234567890123456."] {
         assert_eq!(float_(t), None, "{t}");
     }
@@ -152,4 +163,90 @@ fn zwolnienie_listy_wycinkow() {
     drop((t, a, b));
     drop(Rc::new(mixed));
     assert_eq!(kept.as_str(), line.trim_end());
+}
+
+// Tekst z dużych bajtów dzieli z nimi pamięć. Losowe działania na jednych i drugich, a obok zwykłe kopie: każda
+// wartość ma być zawsze taka jak jej kopia.
+#[test]
+fn losowy_tekst_z_bajtow() {
+    let mut d = Dice(0x5851_f42d_4c95_7f2d);
+    let (mut bytes, mut texts): (Vec<(Rc<Vec<u8>>, Vec<u8>)>, Vec<(Str, String)>) = (vec![], vec![]);
+    let near = |t: &str, mut i: usize| {
+        while !t.is_char_boundary(i) {
+            i -= 1;
+        }
+        i
+    };
+    for step in 0..6000 {
+        let (b, t) = (d.roll(bytes.len().max(1)), d.roll(texts.len().max(1)));
+        match d.roll(9) {
+            0 if bytes.len() < 6 => {
+                // Rozmiary przy granicy, od której tekst dzieli pamięć, a czasem ponad 4 MB, gdy wycinki się kopiuje.
+                let n = match d.roll(12) {
+                    0 => 5 << 20,
+                    1 => 0,
+                    _ => (64 << 10) - 40 + d.roll(80) + d.roll(3) * 70_000,
+                };
+                let part = d.text(400) + "x";
+                let all = part.repeat(n / part.len() + 1);
+                let mut v = all[..near(&all, n)].as_bytes().to_vec();
+                match d.roll(4) {
+                    0 => v.shrink_to_fit(),
+                    1 => v.reserve(d.roll(200_000)),
+                    2 if !v.is_empty() => {
+                        let i = d.roll(v.len());
+                        v[i] = 0xff;
+                    }
+                    _ => {}
+                }
+                bytes.push((Rc::new(v.clone()), v));
+            }
+            1 if bytes.len() > 0 => drop(bytes.swap_remove(b)),
+            2 if texts.len() > 0 => drop(texts.swap_remove(t)),
+            3 if bytes.len() > 0 => {
+                let (x, copy) = &mut bytes[b];
+                if !copy.is_empty() {
+                    let i = d.roll(copy.len());
+                    (Rc::make_mut(x)[i], copy[i]) = (b'#', b'#');
+                }
+                if d.roll(3) == 0 {
+                    Rc::make_mut(x).extend_from_slice(b"dalej");
+                    copy.extend_from_slice(b"dalej");
+                }
+            }
+            4 if texts.len() > 0 => {
+                let more = d.text(30);
+                let (x, copy) = texts[t].clone();
+                texts.push((sadd(x, &[&more]), copy + &more));
+            }
+            5 if texts.len() > 0 => {
+                let more = d.text(30);
+                let (x, copy) = texts.swap_remove(t);
+                texts.push((sadd(x, &[&more]), copy + &more));
+            }
+            6 if texts.len() > 0 => {
+                let (x, copy) = &texts[t];
+                let (i, j) = (d.roll(copy.len() + 1), d.roll(copy.len() + 1));
+                let (i, j) = (near(copy, i.min(j)), near(copy, i.max(j)));
+                let new = (x.cut(i, j), copy[i..j].to_string());
+                texts.push(new);
+            }
+            _ if bytes.len() > 0 => {
+                let (x, copy) = &bytes[b];
+                match (ok(b_to_text(V::Bytes(x.clone()))), std::str::from_utf8(copy)) {
+                    (V::Str(new), Ok(want)) => texts.push((new, want.to_string())),
+                    (V::Str(_), Err(_)) => panic!("zły tekst przyjęty"),
+                    (_, want) => assert!(want.is_err(), "dobry tekst odrzucony"),
+                }
+            }
+            _ => {}
+        }
+        if texts.len() > 12 {
+            texts.drain(..6);
+        }
+        if step % 4 == 0 {
+            assert!(bytes.iter().all(|(x, copy)| **x == *copy), "bajty, krok {step}");
+            assert!(texts.iter().all(|(x, copy)| x.as_str() == copy), "teksty, krok {step}");
+        }
+    }
 }

@@ -57,7 +57,7 @@ fn kawalki_zlozone_razem_to_caly_plik() {
     let exes = build(&dir);
     let mut rng = Rng(11);
     let mut all = vec![vec![], b"\n".to_vec(), b"a".to_vec(), b"a\r\n\r\n\n\xff\nz\r".to_vec(), "ż\n".repeat(3).into_bytes()];
-    // Granice: pierwszy kawałek ma ok. 64 KB, drugi 2 MB, następne 8 MB, a duże czyta kilka wątków.
+    // Granice: pierwszy kawałek ma ok. 64 KB, drugi 2 MB, następne 4 MB, a duże czyta kilka wątków.
     for n in [65535, 65536, 65537] {
         all.push([vec![b'a'; n - 1], b"\n".to_vec()].concat());
         all.push([vec![b'a'; n - 1], b"\nb\n".to_vec()].concat());
@@ -110,8 +110,8 @@ fn kawalek_konczy_sie_po_linii() {
         if k >= RUNS.len() && (k - RUNS.len()) % 2 == 1 {
             assert!(sizes.iter().all(|n| *n == line.len()));
         } else {
-            assert_eq!(sizes.len(), 4, "{sizes:?}");
-            assert!(sizes[0] <= 1 << 16 && sizes[1] <= 2 << 20 && sizes[2] <= 8 << 20, "{sizes:?}");
+            assert_eq!(sizes.len(), 5, "{sizes:?}");
+            assert!(sizes[0] <= 1 << 16 && sizes[1] <= 2 << 20 && sizes[2] <= 4 << 20, "{sizes:?}");
         }
     }
     check_error(&dir, &exes);
