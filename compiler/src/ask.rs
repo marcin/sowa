@@ -65,6 +65,11 @@ pub fn target() -> Option<String> {
     std::env::var(TARGET).ok()
 }
 
+// Czy ten proces porównuje dwie wersje projektu dla sowa review.
+pub fn reviewing() -> bool {
+    std::env::var_os(PEERS).is_some()
+}
+
 type Key<'a> = Option<(&'a str, &'a str)>;
 
 struct Probe<'a> {

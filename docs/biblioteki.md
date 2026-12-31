@@ -2,7 +2,7 @@
 
 Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Na razie działa najprostsza wersja: biblioteka leży w katalogu obok aplikacji i ma typy oraz czyste funkcje. Reszta jest w [planie](#plan).
 
-Przykład: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa.
+Przykład: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
 
 ## Jak użyć
 
@@ -66,6 +66,73 @@ slownie/
 - **Nazwa** z `[project]` musi być taka sama jak w `[libraries]` aplikacji, chyba że [jest tam zajęta](#gdy-nazwa-jest-zajęta). Składa się z małych liter a-z, cyfr i `_`, bo stoi w kodzie przed kropką.
 - **`sowa check` i `sowa test`** działają w katalogu biblioteki jak w każdym projekcie. `sowa run` i `sowa build` kończą się błędem, bo nie ma programu do uruchomienia.
 
+## Kod w Ruście
+
+Biblioteka w Sowie może być cienką nakładką na bibliotekę z Rusta. Zamiast `impl/` ma wtedy `rust/`, czyli zwykły pakiet Cargo:
+
+```
+gzip/
+  sowa.toml            # [project] name = "gzip"
+  src/gzip.sowa        # specyfikacja, taka sama jak w każdej bibliotece
+  rust/Cargo.toml      # użyte pakiety
+  rust/Cargo.lock      # ich wersje i sumy kontrolne; bez tego pliku sowa check nie przechodzi
+  rust/src/lib.rs      # pub fn o tych samych nazwach co w specyfikacji
+```
+
+Aplikacja pisze `rust` zamiast `path`:
+
+```toml
+[libraries]
+gzip = { rust = "../gzip" }
+```
+
+Dalej używa jej tak samo: `gzip.pack(data)`. Przykład: biblioteka [gzip](../examples/gzip/) i program [pakuj](../examples/pakuj/).
+
+### To jest niebezpieczne
+
+Kodu w Ruście kompilator nie sprawdza. Taka biblioteka i każdy pakiet, którego używa, może czytać pliki, łączyć się z siecią i zepsuć pamięć programu, choć jej specyfikacja wygląda na czyste funkcje. Dlatego:
+
+- `sowa check`, `test`, `run` i `build` ostrzegają o tym za każdym razem i radzą napisać bibliotekę w Sowie:
+
+  ```
+  uwaga: sowa.toml:7: biblioteka gzip jest w Ruście, więc jest niebezpieczna: może czytać pliki i łączyć się z siecią, a kompilator tego nie sprawdza
+      bezpieczniej napisać ją w Sowie: zamiast rust/ zrób impl/gzip.sw, a src/gzip.sowa zostaje bez zmian (docs/biblioteki.md)
+  ```
+
+- `rust = "…"` stoi w `sowa.toml`, czyli pod CODEOWNERS. `path` przy takiej bibliotece to błąd.
+- `sowa check` i `sowa review` nie kompilują ani nie uruchamiają kodu w Ruście. Robią to `test`, `run` i `build`, więc nową bibliotekę trzeba przejrzeć przed nimi. Dotyczy to też `build.rs`, który działa już w czasie kompilacji.
+- Zmiana w `rust/` stoi w `sowa review` biblioteki na górze, przy uprawnieniach, i unieważnia zatwierdzenie w `sowa check --ci`. `rust/` powinno mieć właściciela w CODEOWNERS.
+
+### Jak przejść na Sowę
+
+Specyfikacja się nie zmienia, więc aplikacja też nie, poza wpisem w `sowa.toml`:
+
+1. Usuń `rust/` i napisz `impl/<nazwa>.sw`.
+2. Uruchom `sowa test`. Te same przykłady sprawdzą nowy kod.
+3. W aplikacji zamień `rust` na `path`.
+
+### Typy
+
+| W Sowie | Parametr w Ruście | Wynik w Ruście |
+|---|---|---|
+| `Int` | `i64` | `i64` |
+| `Float` | `f64` | `f64` |
+| `Bool` | `bool` | `bool` |
+| `String` | `&str` | `String` |
+| `Bytes` | `&[u8]` | `Vec<u8>` |
+| `T \| NotGzip \| TooBig` | – | `Result<T, &'static str>` albo `Result<T, String>` |
+
+Błąd to nazwa wariantu bez pól: `Err("TooBig")`. Zwykły typ z warunkiem, np. `Int(α >= 0)`, to nadal `i64`.
+
+- Warunki z typów obowiązują: parametry i wynik są sprawdzane przy każdym wywołaniu. Przykłady, `property` i warunki wyniku `sowa test` sprawdza tak jak w Sowie.
+- Funkcja o innych typach niż w specyfikacji to błąd kompilacji, a komunikat podaje, jak ma wyglądać.
+- Panika w Ruście kończy program z komunikatem i linią z `rust/`.
+- **Funkcja ma być czysta:** dla tych samych danych ma dawać ten sam wynik. Kompilator tego nie sprawdzi, a korzysta z tego przy testach.
+
+### Czego potrzebuje
+
+Na komputerze musi być Rust (`cargo` i `rustc`, albo ścieżka do cargo w `SOWA_CARGO`). Za pierwszym razem cargo pobiera pakiety z crates.io w wersjach z `Cargo.lock`. Wynik zostaje w `.sowa/rust/`, więc następne uruchomienie nie czeka.
+
 ## Co sprawdza kompilator
 
 - `sowa check`, `test`, `run` i `build` w aplikacji najpierw sprawdzają każdą bibliotekę. Błąd w niej ma ścieżkę od aplikacji: `../slownie/impl/slownie.sw:12`.
@@ -80,7 +147,7 @@ slownie/
 
 ## Uprawnienia
 
-Biblioteka nie ma zasobów, więc sama nie dostanie sieci, bazy ani zegara. Dziś nie może też wziąć uprawnienia w parametrze. Wszystkie jej funkcje są czyste: mogą źle policzyć, ale niczego nie wyślą ani nie zapiszą.
+Biblioteka nie ma zasobów, więc sama nie dostanie sieci, bazy ani zegara. Dziś nie może też wziąć uprawnienia w parametrze. Wszystkie jej funkcje są czyste: mogą źle policzyć, ale niczego nie wyślą ani nie zapiszą. Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
 
 ## Zatwierdzanie
 
@@ -101,7 +168,9 @@ Biblioteka ma własną specyfikację i zatwierdza się ją osobno: `sowa review 
 - bierze uprawnienie w parametrze,
 - używa innej biblioteki.
 
-Biblioteka nie działa też z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Currency}` w dokumentacji nie są rozpoznawane.
+Biblioteka w Ruście nie ma list, rekordów, `Money` ani błędów z polami, a jej funkcje muszą być w Ruście wszystkie. Nie działa też z `--target wasm`, a `sowa build --native` i `sowa run --native` kompilują wtedy przez rustc.
+
+Biblioteka nie działa z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Currency}` w dokumentacji nie są rozpoznawane.
 
 ## Plan
 
@@ -111,5 +180,6 @@ W tej kolejności. Nic z tej listy jeszcze nie działa.
 2. **Biblioteki z gita:** `{ git = "...", version = "1.2.0", hash = "..." }`. Źródła trafiają do `libs/` w repozytorium aplikacji, więc budowanie nie potrzebuje sieci, a zmiana w bibliotece jest w diffie.
 3. **`sowa update`:** przed zmianą wersji uruchamia publiczne przykłady starej wersji na nowym kodzie i pokazuje różnicę w specyfikacji. Osobna kategoria w `sowa review` pokaże zmiany, które psują aplikację, np. ostrzejszy warunek parametru.
 4. **Biblioteki używające bibliotek:** aplikacja wymienia wszystkie, także pośrednie, każdą w jednej wersji.
+5. **Listy i rekordy w bibliotekach w Ruście.**
 
 Nie ma w planie publicznego rejestru pakietów. Powody i inne odrzucone warianty są w [przemyslenia.md](przemyslenia.md#biblioteki-2026-12-27).

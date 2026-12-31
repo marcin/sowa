@@ -3,6 +3,7 @@
 use crate::ast::*;
 use crate::library::{self, Library};
 use crate::parser::{parse_block_src, parse_file, parse_tests};
+use crate::rustlib;
 use crate::toml;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,6 +38,8 @@ pub struct Project {
     // Biblioteki z [libraries] i ich pliki z nazwami funkcji `biblioteka.funkcja` (library.rs).
     pub libs: Vec<Library>,
     pub lib_files: Vec<SourceFile>,
+    // Biblioteka z kodem w Ruście: ma rust/ zamiast impl/ (rustlib.rs).
+    pub rust: bool,
     // Katalogi w src/ i impl/, czyli przedrostki nazw (dirs.rs).
     pub dirs: Vec<String>,
     // Na ilu losowych danych sowa test sprawdza każdy warunek wyniku: [test] cases albo --cases.
@@ -109,7 +112,8 @@ fn cases(doc: &toml::Doc, diags: &mut Vec<Diag>) -> usize {
 pub fn dirs(root: &Path) -> Vec<(PathBuf, &'static str)> {
     let read = |root: &Path| {
         let doc = fs::read_to_string(root.join("sowa.toml")).ok().and_then(|s| toml::parse(&s).ok()).unwrap_or_default();
-        let ds = [("src", SPEC_EXT), ("impl", CODE_EXT), ("tests", SPEC_EXT), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec();
+        let mut ds = [("src", SPEC_EXT), ("impl", CODE_EXT), ("tests", SPEC_EXT), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec();
+        ds.extend([("rust/src", "rs"), (rustlib::MANIFEST, "toml"), ("rust/Cargo.lock", "lock")].map(|(p, ext)| (root.join(p), ext)));
         (doc, ds)
     };
     let (doc, mut out) = read(root);
@@ -163,6 +167,7 @@ pub fn load_with(root: &Path, at: &dyn Fn(&str) -> PathBuf) -> Result<Project, V
     }
     let reals = reals || !p.libs.is_empty();
     literals(&mut p, reals);
+    rust_bodies(&mut p);
     Ok(p)
 }
 
@@ -170,7 +175,15 @@ pub fn load_with(root: &Path, at: &dyn Fn(&str) -> PathBuf) -> Result<Project, V
 pub fn load_library(root: &Path) -> Result<Project, Vec<Diag>> {
     let (mut p, reals) = parse(root)?;
     literals(&mut p, reals);
+    rust_bodies(&mut p);
     Ok(p)
+}
+
+// Po literals: dopisane funkcje powtarzają typy ze specyfikacji, więc `0.5` musi w nich już być Float.
+fn rust_bodies(p: &mut Project) {
+    if p.rust {
+        p.lib_files.extend(rustlib::bodies(p));
+    }
 }
 
 fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
@@ -271,6 +284,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         gitattributes,
         libs: vec![],
         lib_files: vec![],
+        rust: false,
         dirs: vec![],
         cases,
     };
@@ -279,6 +293,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         return Err(diags);
     }
     implied_resources(&mut p);
+    p.rust = library::is_library(&p) && root.join(rustlib::MANIFEST).is_file();
     Ok((p, reals))
 }
 

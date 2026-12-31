@@ -395,11 +395,14 @@ impl<'a> Rv<'a> {
             // Biblioteka to cudzy kod w programie, więc stoi na górze, choć sama nie dostaje uprawnień.
             (library::SECTION, Cat::Cap, Cat::Cap, "biblioteka"),
         ] {
-            let desc = |e: &Entry| match (e.value.str("path"), e.value.str("name")) {
-                _ if s != library::SECTION => res_desc(&e.value),
-                (Some(path), Some(name)) => format!("{} ({} jako {})", path, name, e.key),
-                (Some(path), None) => path.to_string(),
-                _ => val_text(&e.value),
+            let desc = |e: &Entry| {
+                if s != library::SECTION {
+                    return res_desc(&e.value);
+                }
+                let Some((rust, path)) = library::dir(e) else { return val_text(&e.value) };
+                let rust = if rust { ", kod w Ruście: może czytać pliki i łączyć się z siecią" } else { "" };
+                let name = e.value.str("name").map_or(String::new(), |n| format!(" ({} jako {})", n, e.key));
+                format!("{}{}{}", path, name, rust)
             };
             let adj = |m: &str, f: &str| if s == library::SECTION { f.to_string() } else { m.to_string() };
             let (o, n) = (sec(self.old.p, s), sec(self.new.p, s));
@@ -427,6 +430,7 @@ impl<'a> Rv<'a> {
                 }
             }
         }
+        self.rust_code();
         // Pozostałe sekcje. [review] mówi, kto zatwierdza, więc stoi przy uprawnieniach.
         let mut names: BTreeSet<&String> = self.new.p.toml.keys().collect();
         names.extend(self.old.p.toml.keys());
@@ -890,6 +894,23 @@ impl<'a> Rv<'a> {
         }
     }
 
+    // Kod biblioteki w Ruście może zrobić wszystko, więc jego zmiana stoi przy uprawnieniach.
+    fn rust_code(&self) {
+        let read = |s: &Side| if s.p.rust { crate::rustlib::files(&s.p.root) } else { BTreeMap::new() };
+        let (old, new) = (read(&self.old), read(&self.new));
+        let names: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+        let names: Vec<&str> = names.into_iter().filter(|f| old.get(*f) != new.get(*f)).map(String::as_str).collect();
+        if !names.is_empty() {
+            let what = match (old.is_empty(), new.is_empty()) {
+                (true, _) => "nowy",
+                (_, true) => "usunięty",
+                _ => "zmieniony",
+            };
+            let cat = if new.is_empty() { Cat::Plain } else { Cat::Cap };
+            self.push(cat, "rust", "rust/".into(), format!("{} kod w Ruście, którego kompilator nie sprawdza: {}", what, names.join(", ")), None);
+        }
+    }
+
     // ---------- impl/ ----------
 
     // (zmienione pliki, zmienione linie, pliki z właścicielem w CODEOWNERS i ich zmienione linie)
@@ -1122,6 +1143,7 @@ fn empty_project(p: &Project) -> Project {
         gitattributes: vec![],
         libs: vec![],
         lib_files: vec![],
+        rust: false,
         dirs: vec![],
         cases: p.cases,
     }

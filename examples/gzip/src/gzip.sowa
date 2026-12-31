@@ -1,0 +1,13 @@
+desc Pakowanie i rozpakowywanie danych w formacie gzip. Kod jest w Ruście (rust/), a robi to pakiet flate2.
+
+type UnpackError = NotGzip | TooBig
+  desc NotGzip: dane nie są w tym formacie albo są uszkodzone. TooBig: po rozpakowaniu byłoby ich za dużo.
+
+fn pack(data: Bytes) -> Bytes
+  desc Dane spakowane najmocniej, jak się da.
+  example unpack(pack(to_bytes("Sowa")), 100) == to_bytes("Sowa")
+
+fn unpack(data: Bytes, limit: Int(α >= 0)) -> Bytes | UnpackError
+  desc Dane rozpakowane, najwyżej tyle bajtów, ile mówi limit. Bez granicy mały plik mógłby zająć całą pamięć.
+  example unpack(to_bytes("to nie gzip"), 100) == NotGzip
+  example unpack(pack(to_bytes("Sowa")), 3) == TooBig

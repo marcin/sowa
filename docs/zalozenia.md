@@ -768,7 +768,7 @@ fn read_nip(input: String) -> Nip | InvalidNip
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko `src/`. Funkcja pomocnicza dostaje uprawnienie tylko od funkcji z `src/`, która je ma.
 - `example`, `property` i `proof` w `src/` to specyfikacja, a w `impl/` własne testy agenta. Gdy testów jest dużo, trafiają do [`tests/`](#testy-w-tests).
 - Plik `.sw` w `src/` albo `tests/` i plik `.sowa` w `impl/` to błąd kompilacji.
-- Wywołania bibliotek spoza Sowy mogą stać tylko w `src/`.
+- Kod spoza Sowy może być tylko w bibliotece z wpisem `rust = "…"` w `sowa.toml` ([biblioteki](#biblioteki)), a jego funkcje mają specyfikację w jej `src/`.
 - `impl/` nie ma właściciela w CODEOWNERS i jest zwinięty w PR (`impl/** linguist-generated=true` w `.gitattributes`). `sowa check` sprawdza, czy CODEOWNERS obejmuje `src/`, `docs/`, `sowa.toml` i `docs.lock`.
 
 Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do CODEOWNERS i wyłączyć mu zwijanie w `.gitattributes` (`impl/numbering.sw -linguist-generated`). `sowa.toml` nic o tym nie wie.
@@ -887,6 +887,7 @@ fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
 - Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.
 - `sowa check` w aplikacji sprawdza też biblioteki. Ich przykłady uruchamia `sowa test` w katalogu biblioteki.
 - Nowa albo zmieniona pozycja w `[libraries]` stoi w `sowa review` na górze, przy uprawnieniach.
+- Biblioteka może mieć kod w Ruście: `rust/` zamiast `impl/` i wpis `gzip = { rust = "../gzip" }`. Takiego kodu kompilator nie sprawdza, więc jest niebezpieczny: `sowa check`, `test`, `run` i `build` ostrzegają o tym za każdym razem i radzą napisać bibliotekę w Sowie ([biblioteki.md](biblioteki.md#kod-w-ruście)).
 
 ### Zatwierdzanie
 

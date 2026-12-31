@@ -2362,6 +2362,17 @@ impl<'a> Vm<'a> {
                 Ok(rt::b_run_main(get(0, rt::list(vec![])), get(1, rt::s("")))?)
             }));
         }
+        if let Some(name) = name.strip_prefix(crate::rustlib::CALL) {
+            let (items, _) = self.items(&items, cx);
+            let name = self.intern(name);
+            return dynv(Box::new(move |f| {
+                let xs = items.eval(f)?;
+                match crate::rustlib::loaded(name) {
+                    Some((g, errors)) => Ok(rt::rust_call(g, name, errors, &xs)?),
+                    None => Err(rt::Ctl::Type(format!("{} jest w Ruście, a jego kod uruchamiają tylko sowa test, run i build", name)).into()),
+                }
+            }));
+        }
         let Some((arity, _)) = builtin_fn(name) else { return konst(Kt::Dyn, V::Unit) };
         self.builtin(name, arity, &items, cx)
     }

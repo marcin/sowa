@@ -5,7 +5,7 @@ fn load(root: String, files: Files) -> Project | LoadError
   read = try read_project(root, 1, files)
   // Własne [libraries] biblioteki zgłasza library_rules.
   if is_library(read.project)
-    return with_literals(read)
+    return with_rust(with_literals(read), read.next_id).project
   return with_literals(try attach_libraries(read, files))
 
 // next_id to pierwszy wolny Expr.id, a reals mówi, że gdzieś mogą stać Float albo Money.
@@ -26,8 +26,9 @@ fn misplaced(root: String, files: Files) -> List<Diag>
   toml = read_toml(root, files) as Map<String, List<TomlEntry>> or empty_map()
   var out = misplaced_in(root, "", toml, files)
   for e in section(toml, "libraries")
-    match toml_text(e.value, "path")
-      String path =>
+    match library_dir(e.value)
+      LibraryDir d =>
+        path = d.path
         lib = plain(under(root, path))
         lib_toml = read_toml(lib, files) as Map<String, List<TomlEntry>> or empty_map()
         out = out + misplaced_in(lib, path, lib_toml, files)
@@ -184,10 +185,24 @@ fn read_project(root: String, first_id: Int, files: Files) -> Read | LoadError
     tests_dir: tests_dir, files: read.files, tests: read.tests, docs: docs.docs,
     codeowners: read_rules([".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"], root, files),
     gitattributes: read_rules([".gitattributes"], root, files), libs: [], lib_files: [], dirs: [], cases: cases.cases,
-    kinds: static_kinds(toml, impl_dir, root, files)
+    kinds: static_kinds(toml, impl_dir, root, files), rust: NoRust
   )
-  attached = try attach_dirs(project)
-  return Read(project: with_main_resources(attached), next_id: docs.next_id, reals: read.reals || docs.reals)
+  attached = with_main_resources(try attach_dirs(project))
+  done = attached with rust: rust_code(attached, files)
+  return Read(project: done, next_id: docs.next_id, reals: read.reals || docs.reals)
+
+fn rust_code(project: Project, files: Files) -> MaybeRust
+  if not is_library(project) || files.read(under(project.root, "rust/Cargo.toml")) is FileError
+    return NoRust
+  return RustCode(locked: files.read(under(project.root, "rust/Cargo.lock")) is not FileError)
+
+// Po with_literals: dopisane funkcje powtarzają typy ze specyfikacji, więc `0.5` musi w nich już być Float.
+fn with_rust(project: Project, first_id: Int) -> Read
+  if project.rust == NoRust
+    return Read(project: project, next_id: first_id, reals: false)
+  bodies = rust_bodies(project, first_id)
+  done = project with lib_files: bodies.files
+  return Read(project: done, next_id: bodies.next_id, reals: false)
 
 type Cases
   cases: Int
@@ -568,14 +583,15 @@ fn add_copies(all: Libraries, key: String, read: LibraryRead, own: Names, place:
   lib = read.library
   var copies = all.lib_files
   var builtin = all.builtin
-  for f in lib.proj.files
+  for f in lib.proj.files + lib.proj.lib_files
     copy = untested(f) with path: lib.path + "/" + f.path, is_lib: true, module: key + "." + f.module
     for n in file_nodes(copy)
       match n
         ExprNode e =>
           match e.expr.kind
             Call c =>
-              if not has_key(own.fns, c.name) && type_public(own, c.name) is NoKey && not has_key(builtin, c.name)
+              known = has_key(own.fns, c.name) || type_public(own, c.name) is Bool || starts_with(c.name, rust_call())
+              if not known && not has_key(builtin, c.name)
                 builtin = put(builtin, c.name, key)
             _ => _ = n
         _ => _ = n
@@ -622,7 +638,8 @@ fn free_entry(project: Project, entry: TomlEntry) -> String
   while contains(used, key)
     key = name + "_lib" + to_string(i)
     i = i + 1
-  return key + " = { path = " + names.quote(toml_text(entry.value, "path") as String or "...") + ", name = " + names.quote(name) + " }"
+  dir = library_dir(entry.value) as LibraryDir or LibraryDir(rust: false, path: "...")
+  return key + " = { " + dir_text(dir) + ", name = " + names.quote(name) + " }"
 
 type LibraryRead
   library: Library
@@ -631,20 +648,38 @@ type LibraryRead
 fn library_error(entry: TomlEntry, message: String) -> LoadError
   return NotLoaded(diags: [toml_diag(entry.line, "[libraries] " + entry.key + ": " + message)])
 
-fn library_path(value: TomlValue) -> String
+// Katalog biblioteki z wpisu: `path = "…"`, a gdy jej kod jest w Ruście, `rust = "…"`.
+type LibraryDir
+  rust: Bool
+  path: String
+
+fn library_dir(value: TomlValue) -> LibraryDir | NoKey
+  match toml_text(value, "path")
+    String path => return LibraryDir(rust: false, path: path)
+    NoKey => return LibraryDir(rust: true, path: try toml_text(value, "rust"))
+
+fn dir_text(dir: LibraryDir) -> String
+  if dir.rust
+    return "rust = " + names.quote(dir.path)
+  return "path = " + names.quote(dir.path)
+
+// Katalog z wpisu, który nie ma innych pól niż name. Pusta ścieżka to zły wpis.
+fn checked_dir(value: TomlValue) -> LibraryDir
+  bad = LibraryDir(rust: false, path: "")
   match value
     TomlTable t =>
-      extra = t.fields.filter(f => f.name != "path" && f.name != "name")
-      if len(extra) > 0 || len(t.fields) > 2
-        return ""
-      var path = toml_text(value, "path") as String or ""
+      dir = library_dir(value) as LibraryDir or return bad
+      if len(t.fields) > 1 && (len(t.fields) > 2 || toml_text(value, "name") is NoKey)
+        return bad
+      var path = dir.path
       while without_end(path, "/") != path
         path = without_end(path, "/")
-      return path
-    _ => return ""
+      return dir with path: path
+    _ => return bad
 
 fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files) -> LibraryRead | LoadError
-  path = library_path(entry.value)
+  dir = checked_dir(entry.value)
+  path = dir.path
   if path == ""
     return library_error(entry, "podaj katalog biblioteki: " + entry.key + " = { path = \"../" + entry.key + "\" }")
   root = plain(under(project.root, path))
@@ -653,24 +688,41 @@ fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files)
   match read_project(root, first_id, files)
     NotLoaded e => return NotLoaded(diags: e.diags.map(d => d with file: path + "/" + d.file))
     Read r =>
-      lib = with_literals(r)
+      full = with_rust(with_literals(r), r.next_id)
+      lib = full.project
       message = not_library(lib)
       if message != ""
         return library_error(entry, path + " nie jest biblioteką: " + message)
-      wrong = wrong_name(project, entry, lib.name, path)
+      other = wrong_language(entry, dir, lib.rust is not NoRust)
+      if other != ""
+        return library_error(entry, other)
+      wrong = wrong_name(project, entry, lib.name, dir)
       if wrong != ""
         return library_error(entry, wrong)
-      return LibraryRead(library: Library(name: entry.key, path: path, proj: lib), next_id: r.next_id)
+      return LibraryRead(library: Library(name: entry.key, path: path, proj: lib), next_id: full.next_id)
 
-fn wrong_name(project: Project, entry: TomlEntry, name: String, path: String) -> String
-  start = "biblioteka w " + path + " nazywa się " + name
-  plain_entry = name + " = { path = " + names.quote(path) + " }"
+// Kod w Ruście ma być widać we wpisie, bo kompilator go nie sprawdza.
+fn wrong_language(entry: TomlEntry, dir: LibraryDir, rust: Bool) -> String
+  if dir.rust == rust
+    return ""
+  var name = ""
+  match toml_text(entry.value, "name")
+    String n => name = ", name = " + names.quote(n)
+    NoKey => name = ""
+  right = entry.key + " = { " + dir_text(dir with rust: rust) + name + " }"
+  if rust
+    return "kod tej biblioteki jest w Ruście, a to trzeba napisać: " + right
+  return "biblioteka w " + dir.path + " nie ma rust/Cargo.toml, więc jest w Sowie; napisz " + right
+
+fn wrong_name(project: Project, entry: TomlEntry, name: String, dir: LibraryDir) -> String
+  start = "biblioteka w " + dir.path + " nazywa się " + name
+  plain_entry = name + " = { " + dir_text(dir) + " }"
   if toml_text(entry.value, "name") is NoKey
     if name == entry.key
       return ""
     message = start + ", a w [libraries] musi mieć tę samą nazwę"
     if taken(project, entry, name)
-      return message + "; " + name + " jest już zajęte, więc napisz " + entry.key + " = { path = " + names.quote(path) + ", name = " + names.quote(name) + " }"
+      return message + "; " + name + " jest już zajęte, więc napisz " + entry.key + " = { " + dir_text(dir) + ", name = " + names.quote(name) + " }"
     return message
   if name != own_key(entry)
     return start + ", a nie " + own_key(entry)
@@ -725,6 +777,7 @@ fn library_rules(project: Project) -> List<Diag>
               message = "biblioteka nie może jeszcze brać uprawnień, a " + p.name + " ma typ " + names.type_text(p.shape)
               out = out + [Diag(file: f.path, line: p.line, message: message)]
         TypeDecl => _ = item
+  out = out + rust_rules(project)
   // Aplikacja nie zapisze typu, którego nie widzi, więc nie może go dostać z publicznej funkcji.
   own = library_names(project)
   for f in project.files.filter(f => is_main_file(project, f))

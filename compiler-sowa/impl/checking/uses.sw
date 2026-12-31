@@ -341,6 +341,8 @@ fn call_uses(s: Uses, name: String, args: List<Arg>, line: Int) -> Uses
     return args_uses(s, args)
   if name == "run_main"
     return run_main_uses(s, args, line)
+  if starts_with(name, load.rust_call())
+    return args_uses(s, args)
   match names.builtin_fn(name)
     names.BuiltinFn b =>
       out = args_uses(s, args)

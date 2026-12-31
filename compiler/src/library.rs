@@ -12,8 +12,9 @@ use crate::codegen::{is_cap, Gen};
 use crate::env::Env;
 use crate::parser::KEYWORDS;
 use crate::project::{self, Project};
+use crate::rustlib;
 use crate::toml::{Entry, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub const SECTION: &str = "libraries";
@@ -27,9 +28,14 @@ pub struct Library {
     pub proj: Project,
 }
 
+// Czy kod biblioteki ma być w Ruście i jej katalog: `path = "…"` albo `rust = "…"`.
+pub fn dir(e: &Entry) -> Option<(bool, &str)> {
+    e.value.str("path").map(|p| (false, p)).or_else(|| Some((true, e.value.str("rust")?)))
+}
+
 // Ścieżki z [libraries]; złe wpisy zgłasza attach.
 pub fn paths(toml: &crate::toml::Doc) -> Vec<&str> {
-    toml.get(SECTION).into_iter().flatten().filter_map(|e| e.value.str("path")).collect()
+    toml.get(SECTION).into_iter().flatten().filter_map(|e| Some(dir(e)?.1)).collect()
 }
 
 fn fns(p: &Project) -> impl Iterator<Item = (&SourceFile, &FnDecl)> {
@@ -157,6 +163,9 @@ pub fn rules(p: &Project) -> Vec<Diag> {
             out.push(Diag::new(&f.path, x.line, m));
         }
     }
+    if p.rust {
+        out.append(&mut rustlib::rules(p));
+    }
     // Aplikacja nie zapisze typu, którego nie widzi, więc nie może go dostać z publicznej funkcji.
     let names = Names::of(p);
     for f in p.files.iter().filter(|f| !f.is_impl && f.module == p.name) {
@@ -194,6 +203,9 @@ pub fn errors(l: &Library) -> Vec<Diag> {
     g.tests(&l.proj, &[]);
     out.append(&mut g.diags);
     out.append(&mut crate::check::check(&l.proj, &env, false).0);
+    // Biblioteka w Ruście ma deklaracje dwa razy: ze specyfikacji i z dopisanym ciałem.
+    let mut seen = HashSet::new();
+    out.retain(|d| seen.insert(d.to_string()));
     out.into_iter().map(|d| prefixed(&l.path, d)).collect()
 }
 
@@ -212,21 +224,27 @@ fn taken(p: &Project, e: &Entry, name: &str) -> bool {
     p.dirs.iter().any(|d| d == name) || others.into_iter().any(|x| x.key == name || own(x) == name)
 }
 
+// Słowo we wpisie przed katalogiem biblioteki.
+fn word(rust: bool) -> &'static str {
+    if rust { "rust" } else { "path" }
+}
+
 // Wpis z inną nazwą dla biblioteki, której nazwa jest zajęta: `sales_lib = { path = "../sales", name = "sales" }`.
 pub fn renamed(p: &Project, e: &Entry) -> String {
     let free = |k: &String| !p.toml.get(SECTION).into_iter().flatten().any(|x| x.key == *k);
     let name = own(e);
     let key = std::iter::once(format!("{}_lib", name)).chain((2..).map(|i| format!("{}_lib{}", name, i))).find(free).unwrap();
-    format!("{} = {{ path = {}, name = {} }}", key, quote(e.value.str("path").unwrap_or("...")), quote(name))
+    let (rust, path) = dir(e).unwrap_or((false, "..."));
+    format!("{} = {{ {} = {}, name = {} }}", key, word(rust), quote(path), quote(name))
 }
 
 fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library, Vec<Diag>> {
     let err = |m: String| vec![Diag::new("sowa.toml", e.line, format!("[{}] {}: {}", SECTION, e.key, m))];
     let path = match &e.value {
-        Value::Table(kv) if kv.len() == 1 + e.value.str("name").is_some() as usize => e.value.str("path"),
+        Value::Table(kv) if kv.len() == 1 + e.value.str("name").is_some() as usize => dir(e),
         _ => None,
     };
-    let Some(path) = path.map(|p| p.trim_end_matches('/')).filter(|p| !p.is_empty()) else {
+    let Some((rust, path)) = path.map(|(r, p)| (r, p.trim_end_matches('/'))).filter(|(_, p)| !p.is_empty()) else {
         return Err(err(format!("podaj katalog biblioteki: {} = {{ path = \"../{}\" }}", e.key, e.key)));
     };
     let root = at(path);
@@ -237,11 +255,19 @@ fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library,
     if let Some(why) = why_not(&proj) {
         return Err(err(format!("{} nie jest biblioteką: {}", path, why)));
     }
-    let plain = format!("{} = {{ path = {} }}", proj.name, quote(path));
+    let entry = |name: &str| format!("{} = {{ {} = {}{} }}", e.key, word(proj.rust), quote(path), name);
+    if proj.rust && !rust {
+        let name = e.value.str("name").map_or(String::new(), |n| format!(", name = {}", quote(n)));
+        return Err(err(format!("kod tej biblioteki jest w Ruście, a to trzeba napisać: {}", entry(&name))));
+    } else if rust && !proj.rust {
+        let name = e.value.str("name").map_or(String::new(), |n| format!(", name = {}", quote(n)));
+        return Err(err(format!("biblioteka w {} nie ma {}, więc jest w Sowie; napisz {}", path, rustlib::MANIFEST, entry(&name))));
+    }
+    let plain = format!("{} = {{ {} = {} }}", proj.name, word(rust), quote(path));
     if e.value.str("name").is_none() {
         if proj.name != e.key {
             let fix = if taken(p, e, &proj.name) {
-                format!("; {} jest już zajęte, więc napisz {} = {{ path = {}, name = {} }}", proj.name, e.key, quote(path), quote(&proj.name))
+                format!("; {} jest już zajęte, więc napisz {} = {{ {} = {}, name = {} }}", proj.name, e.key, word(rust), quote(path), quote(&proj.name))
             } else {
                 String::new()
             };
@@ -287,7 +313,7 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
             diags.push(Diag::new("sowa.toml", e.line, m));
         }
         let names = Names::of(&lib.proj);
-        for f in &lib.proj.files {
+        for f in lib.proj.files.iter().chain(&lib.proj.lib_files) {
             let mut f = f.clone();
             f.path = format!("{}/{}", lib.path, f.path);
             f.is_lib = true;
@@ -338,7 +364,9 @@ pub fn rename_all(f: &mut SourceFile, lib: &str, names: &Names, builtin: &mut BT
         Node::Type(TypeExpr::Name { name, .. }) | Node::Pat(Pat::Name { name, .. }, _) if names.ty(name).is_some() => full(name),
         Node::Expr(Expr { kind: ExprKind::Ident(name), .. }) if names.variants.contains_key(name) => full(name),
         Node::Expr(Expr { kind: ExprKind::Call { name, .. }, .. }) => {
-            if names.fns.contains_key(name) || names.ty(name).is_some() {
+            if let Some(f) = name.strip_prefix(rustlib::CALL) {
+                *name = format!("{}{}.{}", rustlib::CALL, lib, f);
+            } else if names.fns.contains_key(name) || names.ty(name).is_some() {
                 full(name);
             } else {
                 builtin.entry(name.clone()).or_insert_with(|| lib.to_string());

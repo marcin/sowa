@@ -1,0 +1,8 @@
+desc Sprawdza, ile zajmie tekst po spakowaniu.
+
+fn report(text: String) -> String
+  desc Rozmiar w bajtach przed spakowaniem i po nim.
+  example report("") == "0 → 20\n"
+
+fn main(terminal: Terminal)
+  desc Czyta tekst z wejścia i wypisuje jego rozmiar przed spakowaniem i po nim.

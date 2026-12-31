@@ -316,6 +316,8 @@ fn renamed(place: String, own: Names, kind: ExprKind) -> ExprKind
     Call c =>
       if has_key(own.fns, c.name) || type_public(own, c.name) is Bool
         return Call(name: place + "." + c.name, args: c.args)
+      if starts_with(c.name, rust_call())
+        return Call(name: rust_call() + place + "." + drop_prefix(c.name, rust_call()), args: c.args)
       return kind
     _ => return kind
 

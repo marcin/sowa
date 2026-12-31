@@ -1563,6 +1563,9 @@ impl<'a> Gen<'a> {
         let mut out = String::new();
         unions::reset();
         self.types_rs(&mut out);
+        if crate::rustlib::used(project) {
+            out.push_str(&crate::rustlib::glue(self.env));
+        }
         let mut units = self.fns_rs();
         let cases = cases(self.env, project);
         let mut tests: Vec<String> = vec![];
@@ -1625,7 +1628,10 @@ impl<'a> Gen<'a> {
         self.types_rs(&mut out);
         let names = crate::check::resource_names(project, "resources");
         let spec = spec_rs(project, "resources", fakes);
-        self.par = !matches!(crate::rust::kind(&spec, goal), "unwind" | "wasm");
+        if crate::rustlib::used(project) {
+            out.push_str(&crate::rustlib::glue(self.env));
+        }
+        self.par = !matches!(crate::rust::kind(&(out.clone() + &spec), goal), "unwind" | "wasm");
         let mut units = self.fns_rs();
         self.par = false;
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
@@ -3433,6 +3439,13 @@ impl<'a> Gen<'a> {
                 k.map_or(none.to_string(), |k| coerce(xs[k].0.clone(), &xs[k].1, &Rt::Dyn))
             });
             return (wrap(pre, format!("b_run_main({}, {})?", a, i)), Rt::Dyn);
+        }
+        if let Some(name) = name.strip_prefix(crate::rustlib::CALL) {
+            let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
+            let (pre, xs) = self.items(&items, false, cx);
+            let xs: Vec<String> = xs.into_iter().map(|(c, t)| coerce(c, &t, &Rt::Dyn)).collect();
+            let call = crate::rustlib::call_rs(env, name, &xs.join(", ")).unwrap_or_else(|| "V::Unit".into());
+            return (wrap(pre, call), Rt::Dyn);
         }
         if name == "sort_by" {
             if let Some(r) = self.sort_by(args, cx) {

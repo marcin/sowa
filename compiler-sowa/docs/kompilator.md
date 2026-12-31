@@ -30,7 +30,7 @@ w którym miejscu zaczyna się różnica. Listę kroków ma `dump`.
 
 | Katalog | Co robi | W Ruście |
 | --- | --- | --- |
-| `load` | czyta `sowa.toml`, źródła, biblioteki i `docs/` | `project.rs`, `library.rs`, `dirs.rs`, `toml.rs` |
+| `load` | czyta `sowa.toml`, źródła, biblioteki i `docs/` | `project.rs`, `library.rs`, `rustlib.rs`, `dirs.rs`, `toml.rs` |
 | `syntax` | tekst → drzewo (`tree.sowa`) | `lexer.rs`, `parser.rs` |
 | `names` | co znaczy nazwa: typy, funkcje, uprawnienia | `env.rs` |
 | `checking` | błędy i uwagi: typy, uprawnienia, opisy, testy | `check.rs`, `codegen.rs` |
@@ -61,6 +61,7 @@ Nie ma `Http` ani `Db`, więc kompilator nie wyśle nigdzie kodu, który czyta.
 
 - **Poleceń `test`, `run`, `review` i `ask`.** Ma je tylko kompilator w Ruście.
 - **`build --target wasm`.** Program WebAssembly powstaje przez rustc, a ten kompilator rustc nie używa.
+- **Budowania programów z [biblioteką w Ruście](../../docs/biblioteki.md#kod-w-ruście).** `check` je sprawdza i ostrzega, a `build` odsyła do kompilatora w Ruście.
 - **Dowodów (`proof`).** `check` wypisuje przy nich uwagę, że ich nie sprawdził.
 - **Własnego runtime.** Początek programu (`templates`) to biblioteka napisana w Ruście: pamięć, teksty, słowniki, serwer,
   baza. Buduje ją `bootstrap.sh`, więc do zbudowania kompilatora od zera Rust jest nadal potrzebny. Do używania

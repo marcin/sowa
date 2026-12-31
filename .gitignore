@@ -7,3 +7,4 @@ compiler/target/
 # Program i jego uruchamianie w przeglądarce, kopiowane po sowa build --target wasm.
 examples/bmd_web/impl/public/app.wasm
 examples/bmd_web/impl/public/sowa.js
+examples/*/rust/target/

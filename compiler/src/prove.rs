@@ -42,6 +42,9 @@ pub fn prove(env: &Env, name: &str) -> Option<bool> {
     if ret.alts().iter().all(|t| env.flatten(t).1.is_empty()) {
         return None;
     }
+    if crate::rustlib::called(body).is_some() {
+        return Some(false);
+    }
     let go = |r: &mut Run| {
         r.params(d);
         let ret = r.close(ret, &r.vars.clone());
@@ -1487,6 +1490,7 @@ impl<'e, 'a> Run<'e, 'a> {
         let closed = match info.body() {
             _ if caps => Some("używa uprawnień"),
             None => Some("nie ma ciała w impl/"),
+            Some(b) if crate::rustlib::called(b).is_some() => Some("jest w Ruście"),
             _ if self.stack.iter().any(|n| n == name) => Some("woła samą siebie"),
             Some(b) if loops(b) => Some("ma pętlę"),
             _ => None,

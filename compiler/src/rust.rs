@@ -12,6 +12,7 @@
 
 use crate::codegen_rs::Program;
 use crate::rtlib;
+use crate::rustlib::Built;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -80,6 +81,11 @@ impl Rustc {
             Ok((path, String::from_utf8_lossy(&out.stdout).into_owned()))
         }))
     }
+
+    // Ścieżka i wersja.
+    pub fn get(self) -> Result<(PathBuf, String), String> {
+        self.0.join().map_err(|_| "rustc -vV: przerwane")?
+    }
 }
 
 fn write(file: &Path, data: &[u8]) -> Result<(), String> {
@@ -132,6 +138,10 @@ pub fn kind(root: &str, goal: Goal) -> &'static str {
     if goal == Goal::Wasm {
         return "wasm";
     }
+    // Panika w bibliotece w Ruście to błąd programu z komunikatem, więc musi dać się złapać.
+    if root.contains("\nmod rust_glue {") || root.starts_with("mod rust_glue {") {
+        return "unwind";
+    }
     let has = |mk: &str| root.contains(&format!("mk: {}", mk));
     match has("mk_server") {
         true if goal == Goal::Usual => "unwind",
@@ -142,8 +152,8 @@ pub fn kind(root: &str, goal: Goal) -> &'static str {
 
 // Kompiluje program do .sowa/<name>, tylko gdy kod, runtime, flagi albo rustc się zmieniły. Oddaje też
 // blokadę: dopóki istnieje, drugie `sowa` nie podmieni programu, którego to jeszcze nie uruchomiło.
-pub fn compile(out_dir: &Path, name: &str, p: &Program, goal: Goal, rustc: Rustc) -> Result<(PathBuf, Lock), String> {
-    let (rustc, ver) = rustc.0.join().map_err(|_| "rustc -vV: przerwane")??;
+// `libs` to biblioteki z kodem w Ruście.
+pub fn compile(out_dir: &Path, name: &str, p: &Program, goal: Goal, (rustc, ver): (PathBuf, String), libs: Option<Built>) -> Result<(PathBuf, Lock), String> {
     let mut flags = FLAGS.to_vec();
     let kind = kind(&p.root, goal);
     flags.extend(["-C", if kind == "unwind" { "panic=unwind" } else { "panic=abort" }]);
@@ -164,6 +174,9 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, goal: Goal, rustc: Rustc
 
     let ver_line = ver.trim().replace('\n', ", ");
     let mut main = format!("// rustc {}\n// {}\n// {}\n{}\n{}{}{}\n", flags.join(" "), ver_line, lib, ALLOW, head + HEAD, USES, p.root);
+    if let Some(b) = &libs {
+        main.insert_str(0, &format!("// biblioteki w Ruście: {:016x}\n", b.hash));
+    }
     let mut files: Vec<(String, String)> = vec![];
     let program = p.units.iter().map(|(_, code)| code).chain([&p.root]).flat_map(|code| code.lines());
     let all: HashMap<&str, bool> = runtime_items().chain(program.filter_map(item)).collect();
@@ -208,6 +221,7 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, goal: Goal, rustc: Rustc
     let mut cmd = Command::new(&rustc);
     cmd.current_dir(&dir).args(&flags).args(["--crate-name", &format!("sowa_{}", name.replace('.', "_"))]);
     cmd.args(["-L", &format!("../{}", lib), "-o", "out", "main.rs"]);
+    cmd.args(libs.iter().flat_map(|b| &b.flags));
     let first = cmd.output().map_err(|e| format!("rustc: {}", e))?;
     if !first.status.success() {
         // Druga próba nie zależy od tego, co mogło zawieść: cache rustc jest pusty, a pliki widzą wszystkie nazwy.

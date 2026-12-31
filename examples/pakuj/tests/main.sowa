@@ -1,0 +1,8 @@
+test Powtarzalny tekst po spakowaniu jest mniejszy
+  text = join(["sowa sowa sowa sowa sowa", "sowa sowa sowa sowa sowa", "sowa sowa sowa sowa sowa"], "\n")
+  len(gzip.pack(to_bytes(text))) < len(to_bytes(text))
+  gzip.unpack(gzip.pack(to_bytes(text)), 1000) == to_bytes(text)
+
+test Program podaje rozmiar przed spakowaniem i po nim
+  run_main(input: "").output == "0 → 20\n"
+  run_main(input: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").output == "40 → 24\n"
