@@ -8,6 +8,7 @@ Przed pracą przeczytaj:
 - docs/zatwierdzanie.md – jak człowiek zatwierdza zmiany agenta (zatwierdzenie na końcu, sowa review, docs.lock, CODEOWNERS)
 - docs/specyfikacja.md – specyfikacja w src/ (pliki .sowa), kod w impl/ (pliki .sw), uprawnienia jako parametry
 - docs/biblioteki.md – biblioteki: `[libraries]` w sowa.toml, co jest publiczne, ograniczenia i plan
+- docs/optymalizacja-programow.md – jak od razu pisać szybkie programy w Sowie i jak mierzyć
 - docs/porownanie.md – porównanie z innymi językami
 - docs/ocena.md – ocena projektu i proponowany następny krok (prototyp checkera)
 - examples/*.sowa – przykłady; muszą być zgodne z docs/zalozenia.md
@@ -25,6 +26,7 @@ W projektach w Sowie (np. examples/invoices):
 - Pracuj w jednym PR: zmieniaj `src/`, `impl/`, `tests/` i `docs/`, aż testy przejdą. Człowiek zatwierdza PR raz, gdy całość działa.
 - Po zatwierdzeniu PR zmieniaj już tylko `impl/` i dopisuj testy w `tests/`. Zmieniony albo usunięty test z `tests/`, a także zmiana w `src/`, `docs/`, `sowa.toml` albo `docs.lock` unieważnia zatwierdzenie (`sowa check --ci`).
 - Nie osłabiaj warunków w typach i w wynikach i nie zmieniaj ani nie usuwaj `example`, `property` i `proof` w `src/`, żeby przeszły testy. Zamiana `proof` na `property` to też osłabienie. To samo dotyczy testów, które już są w `tests/`. Popraw kod.
+- Kod w `impl/` pisz od razu według docs/optymalizacja-programow.md. Nie zmieniaj `src/` tylko dla szybkości.
 - W `src/` trzymaj 1–3 przykłady, które tłumaczą funkcję. Przypadki brzegowe, naprawione błędy, scenariusze (`test`) i testy całego programu (`run_main`) dopisuj w `tests/`, a robocze testy, także funkcji prywatnych, w `impl/`.
 - Gdy osłabienie specyfikacji jest naprawdę potrzebne, napisz w opisie PR dlaczego. `sowa review` i tak pokaże je na górze.
 - Nie edytuj `docs.lock` i nie uruchamiaj `sowa review --approve`. Zatwierdza człowiek.

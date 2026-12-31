@@ -104,7 +104,7 @@ fn lines_call(e: Expr) -> MaybeLines
 fn lines_of(e: Expr, tried: Bool) -> MaybeLines
   match e.kind
     MethodCall m =>
-      if m.name == "lines"
+      if m.name == "lines" || m.name == "chunks"
         return Lines(call: e, tried: tried)
       return NoLines
     _ => return NoLines
@@ -381,7 +381,10 @@ fn for_lines(c: Ctx, s: Low, key: Int, name: String, call_: Expr, tried: Bool, b
       all = d.vals
       a = array(c, d.state, all)
       p = a.value
-      return for_lines_read(c, a.state, key, name, number, p, tried, body)
+      var item = KText
+      if m.name == "chunks"
+        item = KBytes
+      return for_lines_read(c, a.state, key, name, number, p, tried, item, body)
     _ => return bug(s, "to nie wywołanie lines")
 
 fn for_lines_types(id: Int, types: List<TypeExpr>) -> List<PlacedType>
@@ -390,7 +393,7 @@ fn for_lines_types(id: Int, types: List<TypeExpr>) -> List<PlacedType>
     out = out + [placed(t, "e" + to_string(id) + ".t" + to_string(len(out)))]
   return out
 
-fn for_lines_read(c: Ctx, s: Low, key: Int, name: String, d: Int, p: Operand, tried: Bool, body: List<Stmt>) -> Low
+fn for_lines_read(c: Ctx, s: Low, key: Int, name: String, d: Int, p: Operand, tried: Bool, item: Kind, body: List<Stmt>) -> Low
   b = dyn_out(s)
   bad = b.at
   o = b.address
@@ -417,17 +420,27 @@ fn for_lines_read(c: Ctx, s: Low, key: Int, name: String, d: Int, p: Operand, tr
   end = top + 2
   g = start(deeper(jmp(labels(g, 3), top), 1), top)
   temps = temp_count(g)
-  g = temp(g, KText)
-  line = last_place(g)
-  t = addr_of(g, line)
-  g = try_call(c, addr(g, line), "lines_next", [t, opnd(lines)])
-  g = open_scope(start(br(g, CcNe, last_reg(g), Imm(value: 0), go, end), go))
-  x = owned(c, g, KText, AtMemory(at: line))
+  n = next_item(c, g, lines, item)
+  g = open_scope(start(br(n.state, CcNe, last_reg(n.state), Imm(value: 0), go, end), go))
+  x = owned(c, g, item, n.at)
   v = x.value
   g = declare(c, x.state, name, key, v)
   g = end_temps(close_scope(stmts(c, g, body)), temps)
   g = set_empties(deeper(jmp(g, top), -1), from)
   return done(start(g, end), lines)
+
+type NextItem
+  state: Low
+  at: At
+
+fn next_item(c: Ctx, s: Low, lines: Val, item: Kind) -> NextItem
+  if item is KBytes
+    g = try_call(c, s, "chunks_next", [opnd(lines)])
+    return NextItem(state: g, at: AtOperand(value: InReg(reg: last_reg(g))))
+  g = temp(s, KText)
+  line = last_place(g)
+  t = addr_of(g, line)
+  return NextItem(state: try_call(c, addr(g, line), "lines_next", [t, opnd(lines)]), at: AtMemory(at: line))
 
 // flow.rs:357 (match_)
 fn match_stmt(c: Ctx, s: Low, subjects: List<Expr>, arms: List<Arm>, line: Int) -> Low

@@ -23,7 +23,7 @@ const NOT_IN_BUN: [&str; 42] = [
     "replace_at",
 ];
 // Metody Terminal i Db; o Files, ExecutableFiles, Window, Speaker i Threads mówi już typ parametru.
-const METHODS_NOT_IN_BUN: [&str; 7] = ["args", "read_line", "lines", "read_bytes", "write_bytes", "write_error", "delete"];
+const METHODS_NOT_IN_BUN: [&str; 8] = ["args", "read_line", "lines", "read_bytes", "chunks", "write_bytes", "write_error", "delete"];
 
 fn no_bun(file: &str, line: usize, what: &str) -> Diag {
     Diag::new(file, line, format!("backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", what))

@@ -965,11 +965,11 @@ macro_rules! helpers_all {
             // Wiersze: wskaźnik do Lines, a gdy funkcja oddała błąd jako wartość, 0 i wartość w `o`.
             lines(o: *mut V, d: u32, p: *mut V) -> Ri {
                 let r = &mut Rd::at(d);
-                let (_, line, pos, nam, _) = (r.s(), r.n(), r.n(), r.n(), r.n());
+                let (name, line, pos, nam, _) = (r.s(), r.n(), r.n(), r.n(), r.n());
                 let obj = read(p);
                 let a = args(p.add(1), pos);
                 let b = named(r, p.add(1 + pos as usize), nam);
-                match lines_open(obj, a, b, line as usize) {
+                match lines_open(obj, name, a, b, line as usize) {
                     Ok(Ok(l)) => fine(Box::into_raw(Box::new(Open { rc: 1, lines: l })) as usize),
                     Ok(Err(v)) => { write(o, v); fine(0) }
                     Err(e) => bad(e),
@@ -979,6 +979,14 @@ macro_rules! helpers_all {
             lines_next(o: *mut Str, l: *mut Open) -> Ri {
                 match (*l).lines.next() {
                     Ok(Some(t)) => { write(o, t); fine(1) }
+                    Ok(None) => fine(0),
+                    Err(e) => bad(e),
+                }
+            }
+            // Kawałek jako wskaźnik, a na końcu 0.
+            chunks_next(l: *mut Open) -> Ri {
+                match (*l).lines.chunk() {
+                    Ok(Some(b)) => fine(raw(b)),
                     Ok(None) => fine(0),
                     Err(e) => bad(e),
                 }

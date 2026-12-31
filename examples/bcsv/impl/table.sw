@@ -8,12 +8,26 @@ fn comma() -> Dialect
   return Dialect(separator: ",", quote: "\"")
 
 fn read_table(text: String, dialect: Dialect) -> Table
-  content = drop_prefix(text, char(65279))
+  reading = read_next(nothing_read(), text, dialect)
+  return Table(rows: reading.rows, ending: reading.ending)
+
+fn nothing_read() -> Reading
+  return Reading(rows: [], ending: Finished, started: [], lines: 0, bytes: 0)
+
+fn read_next(before: Reading, text: String, dialect: Dialect) -> Reading
+  var content = text
+  if before.bytes == 0
+    content = drop_prefix(text, char(65279))
+  bytes = before.bytes + len(to_bytes(text))
+  var inside = before.started != []
+  if not inside && not contains(content, "\r")
+    plain = plain_rows(content)
+    if not contains(content, dialect.quote) || open_lines(plain, dialect) == 0
+      return Reading(rows: plain, ending: Finished, started: [], lines: before.lines + len(plain), bytes: bytes)
   lines = read_lines(content)
   var rows = []
   // Wiersz, w którym otwarta komórka przeszła do następnej linii.
   var started = ""
-  var inside = false
   for line in lines
     if inside
       started = started + line.text
@@ -23,23 +37,56 @@ fn read_table(text: String, dialect: Dialect) -> Table
         started = started + line.break
       else
         rows = rows + [started]
+        started = ""
     else
       if ends_inside(line.text, dialect)
         inside = true
         started = line.text + line.break
       else
         rows = rows + [line.text]
+  var earlier = before.started
+  if earlier != [] && rows != []
+    rows = replace_at(rows, 0, join(earlier, "") + at(rows, 0))
+    earlier = []
+  now = Reading(rows: rows, ending: Finished, started: [], lines: before.lines + len(lines), bytes: bytes)
   if not inside
-    return Table(rows: rows, ending: Finished)
-  parts = cells(started, dialect)
-  open = at(parts, len(parts) - 1)
-  // Otwarta komórka sięga końca pliku, więc jej początek liczy się od końca.
-  return Table(rows: rows, ending: Unclosed(
-    line: max_one(line_breaks(content) - line_breaks(open) + 1),
-    byte: max_one(len(to_bytes(text)) - len(to_bytes(open)) + 1)))
+    return now
+  return now with ending: open_ending(before, now, earlier != [], started, dialect), started: earlier + [started]
 
-fn line_breaks(text: String) -> Int
-  return len(read_lines(text + "x")) - 1
+// Gdzie zaczęła się otwarta komórka. Sięga końca tej części, więc jej początek liczy się od końca.
+fn open_ending(before: Reading, now: Reading, continued: Bool, started: String, dialect: Dialect) -> Ending
+  var row = started
+  if continued
+    row = dialect.quote + started
+  parts = cells(row, dialect)
+  if continued && len(parts) == 1
+    return before.ending
+  open = at(parts, len(parts) - 1)
+  return Unclosed(
+    line: max_one(now.lines - len(read_lines(open)) + 1),
+    byte: max_one(now.bytes - len(to_bytes(open)) + 1))
+
+// Ile linii kończy się w środku komórki. Zwykle żadna, a wtedy każda linia jest wierszem.
+fn open_lines(lines: List<String>, dialect: Dialect) -> Int
+  var count = 0
+  for line in lines
+    if ends_inside(line, dialect)
+      count = count + 1
+  return count
+
+// Linie tekstu bez \r.
+fn plain_rows(text: String) -> List<String>
+  lines = split(text, "\n")
+  var count = len(lines)
+  // Za końcem ostatniej linii nie ma już wiersza.
+  if at(lines, count - 1) == ""
+    count = count - 1
+  var rows = []
+  var i = 0
+  while i < count
+    rows = rows + [at(lines, i)]
+    i = i + 1
+  return rows
 
 fn max_one(n: Int) -> Int(α >= 1)
   return n as Int(α >= 1) or 1

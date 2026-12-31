@@ -4,10 +4,8 @@ fn to_html(markdown: String) -> String
   definitions = document.definitions
   tags = paragraph_tags(events)
   var paragraphs = len(tags)
-  // Dotychczasowe nagłówki: identyfikator bez numeru, numer albo 0 i cały identyfikator.
-  var bases = []
-  var numbers = []
-  var used = []
+  ids = heading_ids(events)
+  var headings = 0
   var previous = Rule
   var out = ""
   var i = 0
@@ -15,17 +13,8 @@ fn to_html(markdown: String) -> String
     event = at(events, i)
     match event
       Heading h =>
-        base = slug(h.text)
-        var id = base
-        var number = 0
-        // Powtórzone base jest też w used, więc zwykle wystarcza jedno szukanie.
-        if base != "" && contains(used, base)
-          number = free_number(base, last_number(base, bases, numbers) + 1, used)
-          id = numbered(base, number)
-        bases = bases + [base]
-        numbers = numbers + [number]
-        used = used + [id]
-        out = out + heading_html(h, id, definitions)
+        out = out + heading_html(h, at(ids, headings), definitions)
+        headings = headings + 1
       Paragraph p =>
         paragraphs = paragraphs - 1
         last = i + 1 >= len(events) || at(events, i + 1) == ItemEnd
@@ -34,6 +23,29 @@ fn to_html(markdown: String) -> String
         out = out + event_html(event, previous, definitions)
     previous = event
     i = i + 1
+  return out
+
+// Identyfikatory kolejnych nagłówków.
+fn heading_ids(events: List<Event>) -> List<String>
+  // Zajęte identyfikatory i ostatni numer, który dostał każdy z nich, albo 0.
+  var taken = empty_map()
+  var out = []
+  for base in heading_slugs(events)
+    var id = base
+    if base != "" && has_key(taken, base)
+      number = next_number(base, taken)
+      id = numbered(base, number)
+      taken = put(taken, base, number)
+    taken = put(taken, id, 0)
+    out = out + [id]
+  return out
+
+fn heading_slugs(events: List<Event>) -> List<String>
+  var out = []
+  for event in events
+    match event
+      Heading h => out = out + [slug(h.text)]
+      _ => out = out
   return out
 
 type Level
@@ -170,14 +182,12 @@ fn free_number(base: String, start: Int, used: List<String>) -> Int
     number = number + 1
   return number
 
-// Numer ostatniego nagłówka z tym base albo 0. Mniejsze numery są już zajęte.
-fn last_number(base: String, bases: List<String>, numbers: List<Int>) -> Int
-  var i = len(bases) - 1
-  while i >= 0
-    if at(bases, i) == base
-      return at(numbers, i)
-    i = i - 1
-  return 0
+// Pierwszy wolny numer dla zajętego base. Mniejsze niż ostatnio dany są już zajęte.
+fn next_number(base: String, taken: Map<String, Int>) -> Int
+  var number = (get(taken, base) as Int or 0) + 1
+  while has_key(taken, numbered(base, number))
+    number = number + 1
+  return number
 
 fn max_int(a: Int, b: Int) -> Int
   if a > b

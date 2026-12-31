@@ -254,6 +254,15 @@ fn taken(e: &Expr, code: &str) -> bool {
     }
 }
 
+// Czy ostatni znak zamyka nawias otwarty tuż przed code, czyli całe code to argumenty jednego wywołania.
+fn closed(code: &str) -> bool {
+    let mut deep = 1;
+    code.bytes().enumerate().all(|(i, x)| {
+        deep += (x == b'(') as i32 - (x == b')') as i32;
+        x != b'"' && (deep > 0 || i + 1 == code.len())
+    })
+}
+
 // Tekst jako &str: literał wprost, reszta przez referencję.
 fn str_ref(e: &Expr, code: &str) -> String {
     if let ExprKind::Str(s) = &e.kind {
@@ -2202,16 +2211,17 @@ impl<'a> Gen<'a> {
         writeln!(out, "{}}}", pad).unwrap();
     }
 
-    // `for line in x.lines(...)`: pamięć nie zależy od długości pliku.
+    // `for line in x.lines(...)` i `for chunk in x.chunks(...)`: pamięć nie zależy od długości pliku.
     #[allow(clippy::too_many_arguments)]
     fn for_lines(&mut self, s: &Stmt, var: &str, m: &Expr, tried: bool, body: &[Stmt], cx: &mut Cx, out: &mut String, ind: usize) {
-        let ExprKind::Method { obj, args, .. } = &m.kind else { unreachable!() };
+        let ExprKind::Method { obj, name, args, .. } = &m.kind else { unreachable!() };
+        let (next, item) = if name == "chunks" { ("chunk", Rt::Bytes) } else { ("next", Rt::Str) };
         let pad = "    ".repeat(ind);
         let items: Vec<&Expr> = std::iter::once(&**obj).chain(args.iter().map(|a| &a.value)).collect();
         let (pre, mut xs) = self.items(&items, args.iter().any(|a| a.name.is_some()), cx);
         let (o, ot) = xs.remove(0);
         let (pos, named) = arg_lists(args, xs);
-        let open = wrap(pre, format!("lines_open({}, vec![{}], vec![{}], {})?", coerce(o, &ot, &Rt::Dyn), pos, named, m.line));
+        let open = wrap(pre, format!("lines_open({}, {}, vec![{}], vec![{}], {})?", coerce(o, &ot, &Rt::Dyn), q(name), pos, named, m.line));
         let (xs, x) = (cx.tmp(), cx.tmp());
         // Blok zamyka plik zaraz po pętli.
         if tried {
@@ -2220,11 +2230,11 @@ impl<'a> Gen<'a> {
         } else {
             writeln!(out, "{}{{ let mut {} = for_lines({})?;", pad, xs, open).unwrap();
         }
-        writeln!(out, "{}while let Some({}) = {}.next()? {{", pad, x, xs).unwrap();
+        writeln!(out, "{}while let Some({}) = {}.{}()? {{", pad, x, xs, next).unwrap();
         let key = stmt_key(s);
-        let dt = cx.hints.get(&key).cloned().unwrap_or(Rt::Str);
-        cx.observe(key, &Rt::Str);
-        writeln!(out, "{}    let mut {}: {} = {};", pad, v(var), dt.rs(), coerce(x, &Rt::Str, &dt)).unwrap();
+        let dt = cx.hints.get(&key).cloned().unwrap_or(item.clone());
+        cx.observe(key, &item);
+        writeln!(out, "{}    let mut {}: {} = {};", pad, v(var), dt.rs(), coerce(x, &item, &dt)).unwrap();
         cx.scopes.push(HashMap::new());
         cx.declare(var, dt, key);
         self.block(body, cx, out, ind + 1);
@@ -3282,6 +3292,7 @@ impl<'a> Gen<'a> {
             (Rt::List(t), "filter") if **t == Rt::Never => Rt::Never,
             (Rt::Cap(c), "read_bytes") if c == "Terminal" => Rt::Bytes,
             (Rt::Cap(c), "args" | "lines") if c == "Terminal" => Rt::List(Box::new(Rt::Str)),
+            (Rt::Cap(c), "chunks") if c == "Terminal" => Rt::List(Box::new(Rt::Bytes)),
             (Rt::Cap(c), "pressed" | "held") if c == "Window" => Rt::List(Box::new(Rt::Str)),
             (Rt::Cap(c), "is_open") if c == "Window" => Rt::Bool,
             _ => Rt::Dyn,
@@ -3454,6 +3465,10 @@ impl<'a> Gen<'a> {
                 let s = |k: usize| str_ref(items[k], &xs[k].0);
                 let fast = match (name, tys.as_slice()) {
                     ("len", [Rt::Str]) => Some((format!("slen({})", s(0)), Rt::Int)),
+                    // len(to_bytes(x)): długość jest znana, więc kopia bajtów jest niepotrzebna.
+                    ("len", [Rt::Bytes]) if c(0).strip_prefix("to_bytes_(").is_some_and(|x| closed(x)) => {
+                        Some((format!("(({}).len() as i64)", &c(0)["to_bytes_(".len()..c(0).len() - 1]), Rt::Int))
+                    }
                     ("bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right", [Rt::Int, Rt::Int]) => {
                         Some((format!("i_{}({}, {})?", name, c(0), c(1)), Rt::Int))
                     }

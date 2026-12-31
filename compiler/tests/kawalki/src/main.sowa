@@ -1,0 +1,13 @@
+fn main(terminal: Terminal, files: Files)
+
+// W testach kawałek to jedna linia, razem z jej końcem.
+fn input_chunks(terminal: Terminal) -> List<Bytes>
+  example input_chunks(terminal) == [to_bytes("a\n"), to_bytes("\r\n"), to_bytes("ż")]
+
+fn file_chunks(text: String, files: Files) -> List<Bytes> | FileError
+  example file_chunks("", files) == []
+  example file_chunks("\n\nb", files) == [to_bytes("\n"), to_bytes("\n"), to_bytes("b")]
+
+// Lista z pętli, która trzyma wszystkie kawałki, ma je takie same jak lista od razu.
+fn kept(path: String, files: Files) -> List<Bytes> | FileError
+  example kept("brak", files) == NoFile

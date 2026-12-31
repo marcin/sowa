@@ -5,12 +5,3 @@ type ReadError = NotUtf8
 
 fn main(terminal: Terminal, files: Files)
   desc Wykonuje polecenie z argumentów. Błąd wypisuje na stderr i kończy się kodem 2.
-
-fn read_source(source: Source, terminal: Terminal, files: Files) -> String | ReadError | FileError
-  desc Cały tekst z pliku albo ze stdin.
-
-  example
-    files.write("a.csv", "a,b\n") == FileSaved
-    read_source(InFile(path: "a.csv"), terminal, files) == "a,b\n"
-  example read_source(InFile(path: "brak.csv"), terminal, files) == NoFile
-  example read_source(Stdin, terminal, files) == ""
