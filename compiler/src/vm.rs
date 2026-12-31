@@ -2191,6 +2191,10 @@ impl<'a> Vm<'a> {
 
     fn method(&mut self, obj: &Expr, name: &str, targs: &[TypeExpr], args: &[Arg], line: usize, cx: &mut Cx) -> E {
         let positional = targs.is_empty() && args.iter().all(|a| a.name.is_none());
+        // threads.map(lista, lambda) liczy tu po kolei: wynik jest ten sam.
+        if let ("map", [l, _]) = (name, args) {
+            return self.method(&l.value, name, targs, &args[1..], line, cx);
+        }
         if let (true, "map" | "filter", [a]) = (positional, name, args) {
             if let ExprKind::Lambda { param, body } = &a.value.kind {
                 return self.map_filter(obj, name, &a.value, param, body, line, cx);

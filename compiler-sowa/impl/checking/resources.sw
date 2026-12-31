@@ -57,7 +57,7 @@ fn check_resource(s: State, project: load.Project, part: String, name: String, s
   start = "[" + part + "] " + name + ": type = \"" + declared
   return toml_err(s, e.line, start + "\", a main ma " + name + ": " + shape)
 
-// ---------- Terminal, Window, Speaker, Files i ExecutableFiles ----------
+// ---------- Terminal, Window, Speaker, Threads, Files i ExecutableFiles ----------
 
 fn kind_text(e: load.TomlEntry) -> String
   return load.toml_text(e.value, "type") as String or ""
@@ -84,7 +84,7 @@ fn check_no_settings(s: State, project: load.Project, part: String) -> State
   var out = s
   for e in load.section(project.toml, part)
     shape = kind_text(e)
-    if shape == "Window" || shape == "Speaker"
+    if contains(["Window", "Speaker", "Threads"], shape)
       for f in fields_in(e)
         if not contains(["type", "only"], f.name)
           start = "[" + part + "] " + e.key + ": " + f.name

@@ -3169,6 +3169,9 @@ impl<'a> Gen<'a> {
 
     fn method(&mut self, obj: &Expr, name: &str, targs: &[TypeExpr], args: &[Arg], line: usize, cx: &mut Cx) -> (String, Rt) {
         let positional = targs.is_empty() && args.iter().all(|a| a.name.is_none());
+        if let ("map", [l, f]) = (name, args) {
+            return self.threads_map(&l.value, f, line, cx);
+        }
         // map i filter z lambdą na liście z typem.
         if positional && args.len() == 1 && (name == "map" || name == "filter") {
             if let ExprKind::Lambda { param, body } = &args[0].value.kind {
@@ -3543,6 +3546,7 @@ impl<'a> Gen<'a> {
                     ("to_string", [Rt::Float]) => Some((format!("Str::from(float_text({}))", c(0)), Rt::Str)),
                     ("to_float", [Rt::Int | Rt::Float]) => Some((flt(&c(0), tys[0]).unwrap(), Rt::Float)),
                     ("sqrt", [Rt::Int | Rt::Float]) => Some((format!("fsqrt({})?", flt(&c(0), tys[0]).unwrap()), Rt::Float)),
+                    ("floor", [Rt::Int]) => Some((c(0), Rt::Int)),
                     ("floor", [Rt::Float]) => Some((format!("ffloor({})?", c(0)), Rt::Int)),
                     ("abs", [Rt::Float | Rt::Int]) => Some((format!("({}).abs()", c(0)), tys[0].clone())),
                     ("round", [Rt::Float, Rt::Int]) => Some((format!("from_v::<f64>(fround({}, {})?)?", c(0), c(1)), Rt::Float)),

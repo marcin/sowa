@@ -5,7 +5,7 @@ use crate::project::Project;
 use std::collections::BTreeMap;
 
 pub const PRIMS: [&str; 9] = ["Int", "Money", "Float", "String", "Bool", "Html", "Date", "DateTime", "Bytes"];
-pub const CAPS: [&str; 12] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files", "ExecutableFiles", "Window", "Speaker"];
+pub const CAPS: [&str; 13] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Threads"];
 // Typy, które mogą być kluczem słownika, poza wariantami bez danych. Float i Money nie: 0.1 + 0.2 i 0.3
 // to jako Float dwa różne klucze.
 pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
@@ -89,7 +89,7 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 52] = [
 ];
 
 // Metody: typ odbiorcy → dozwolone metody.
-pub const CAP_METHODS: [(&str, &[&str]); 12] = [
+pub const CAP_METHODS: [(&str, &[&str]); 13] = [
     ("Db", &["get", "all", "save", "delete", "transaction"]),
     ("DbRead", &["get", "all"]),
     ("Clock", &["now", "today"]),
@@ -102,6 +102,7 @@ pub const CAP_METHODS: [(&str, &[&str]); 12] = [
     ("ExecutableFiles", &["write"]),
     ("Window", &["is_open", "show", "set_title", "pressed", "held"]),
     ("Speaker", &["play"]),
+    ("Threads", &["map"]),
 ];
 // Parametry i wynik metod Terminal, Files, ExecutableFiles, Window i Speaker. Metoda z `FileSaved` w wyniku coś zmienia.
 pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 24] = [

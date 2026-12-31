@@ -176,6 +176,7 @@ fn method_type(s: State, m: MethodCall) -> MaybeType
     "DbRead.get" => return row_type(m)
     "Db.all" => return rows_type(m)
     "DbRead.all" => return rows_type(m)
+    "Threads.map" => return threads_type(s, m)
     "Mailer.send" => return UnionType(alts: [names.named("Sent"), names.named("MailError")])
     _ =>
       found = names.io_method(cap, m.name) as names.IoMethod or return NoType
@@ -184,6 +185,11 @@ fn method_type(s: State, m: MethodCall) -> MaybeType
       if len(found.result) == 1
         return io_type(at(found.result, 0))
       return UnionType(alts: found.result.map(x => io_type(x)))
+
+fn threads_type(s: State, m: MethodCall) -> MaybeType
+  if len(m.args) < 2
+    return names.named("List")
+  return list_of(lambda_type(s, at(m.args, 1).value, elem_in(s.env, type_of(s, at(m.args, 0).value))))
 
 fn list_method_type(s: State, m: MethodCall, owner: TypeExpr) -> MaybeType
   if base(s.env, owner) != "List"

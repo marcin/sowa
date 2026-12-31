@@ -28,6 +28,8 @@ fn sprawdzenie_i_przyklady() {
 
 #[path = "wspolne/only.rs"]
 mod only;
+#[path = "wspolne/watki.rs"]
+mod watki;
 
 // Własny generator kodu działa na razie tylko na macOS na Apple Silicon.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -120,6 +122,7 @@ mod bootstrap {
 
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
         ("only-w-kodzie", super::only::ONLY),
+        ("watki", super::watki::BAD),
         (
             "only-w-toml",
             &[

@@ -5,7 +5,7 @@ fn is_prim(name: String) -> Bool
 fn is_cap(name: String) -> Bool
   return name == "Db" || name == "DbRead" || name == "Clock" || name == "Http" || name == "Mailer"
     || name == "Server" || name == "Random" || name == "Terminal" || name == "Files"
-    || name == "ExecutableFiles" || name == "Window" || name == "Speaker"
+    || name == "ExecutableFiles" || name == "Window" || name == "Speaker" || name == "Threads"
 
 fn key_types() -> List<String>
   return ["Int", "String", "Bool", "Date", "DateTime"]
@@ -118,6 +118,7 @@ fn cap_methods(cap: String) -> List<String>
     "ExecutableFiles" => return ["write"]
     "Window" => return ["is_open", "show", "set_title", "pressed", "held"]
     "Speaker" => return ["play"]
+    "Threads" => return ["map"]
     _ => return []
 
 fn list_methods() -> List<String>
