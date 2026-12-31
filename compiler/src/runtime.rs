@@ -823,6 +823,9 @@ impl Str {
     #[inline]
     unsafe fn apart(f: *mut Buf, n: usize) -> bool {
         let done = Buf::copied(f);
+        if region() != 0 {
+            return par::apart(f as usize, done, (*f).cap as usize / 64, n);
+        }
         if done.load(Relaxed) + n > (*f).cap as usize / 64 {
             return false;
         }
@@ -1483,9 +1486,22 @@ pub mod par {
         }
         fn grow(&mut self, more: Vec<Strs>) {
             let mut more: Vec<Strs> = more.into_iter().filter(|x| !x.is_empty()).collect();
-            if self.is_empty() && more.len() == 1 {
-                *self = more.pop().unwrap();
+            if more.is_empty() {
                 return;
+            }
+            if self.is_empty() {
+                *self = more.remove(0);
+                if more.is_empty() {
+                    return;
+                }
+            }
+            if let Strs::P(p) = self {
+                if let Some(p) = Rc::get_mut(p) {
+                    match p.next_all(more) {
+                        Ok(()) => return,
+                        Err(x) => more = x,
+                    }
+                }
             }
             if let (Strs::A(t), true) = (&mut *self, more.iter().all(|x| matches!(x, Strs::A(_)))) {
                 return t.grow(more.into_iter().map(|x| x.text()).collect());
@@ -1579,12 +1595,30 @@ pub mod par {
         until: Cell<u64>,
         tick: Cell<u32>,
         no: usize,
+        // Bufor i ile z niego wątek może jeszcze skopiować.
+        spare: Cell<(usize, usize)>,
     }
     impl Own {
         fn new(pools: *const Pools, no: usize, deep: usize) -> Own {
             let late = [const { Cell::new((0, 0)) }; LATE];
-            Own { pools, late, deep, until: Cell::new(0), tick: Cell::new(0), no }
+            Own { pools, late, deep, until: Cell::new(0), tick: Cell::new(0), no, spare: Cell::new((0, 0)) }
         }
+    }
+    // Str::apart w pętli równoległej. Wątek bierze z limitu od razu 1/64, bo inaczej wszystkie zmieniałyby jeden
+    // licznik w każdym obrocie.
+    pub(super) fn apart(f: usize, done: &AtomicUsize, most: usize, n: usize) -> bool {
+        let spare = &own().spare;
+        let mut left = if spare.get().0 == f { spare.get().1 } else { 0 };
+        if left < n {
+            let more = n.max(most / 64);
+            if done.load(Relaxed) + more > most {
+                return false;
+            }
+            done.fetch_add(more, Relaxed);
+            left = more;
+        }
+        spare.set((f, left - n));
+        true
     }
     // Początek stosu programu, który ma go 512 MB.
     static BASE: AtomicUsize = AtomicUsize::new(0);
@@ -2306,49 +2340,70 @@ pub mod par {
     // ---------- pamięć ----------
     //
     // Wyniki kawałków zwalnia potem wątek programu, więc wolne bloki zbierałyby się u niego, a wątki brałyby
-    // ciągle nowe. Na czas pętli jego listy małych bloków są więc wspólne.
-    static STASH: [AtomicPtr<u8>; SMALL_MAX / SMALL_STEP + 1] = [const { AtomicPtr::new(std::ptr::null_mut()) }; SMALL_MAX / SMALL_STEP + 1];
+    // ciągle nowe. Na czas pętli jego listy małych bloków są więc wspólne, oprócz kilkunastu ostatnio
+    // zwolnionych. Te leżą często tuż obok danych, które w pętli czytają wszystkie wątki, a procesor przekazuje
+    // pamięć po 128 bajtów: zapis w takim bloku ciągle zabierałby im te dane.
+    type Lists = [AtomicPtr<u8>; SMALL_MAX / SMALL_STEP + 1];
+    static STASH: Lists = [const { AtomicPtr::new(std::ptr::null_mut()) }; SMALL_MAX / SMALL_STEP + 1];
+    static HELD: Lists = [const { AtomicPtr::new(std::ptr::null_mut()) }; SMALL_MAX / SMALL_STEP + 1];
+    const HOLD: usize = 16;
     fn stash(give: bool) {
-        let p = main_pools();
         // SAFETY: listy zmienia teraz tylko wątek programu.
-        for (free, common) in unsafe { &(*p).free }.iter().zip(&STASH) {
+        let free = unsafe { &(*main_pools()).free };
+        for ((free, common), held) in free.iter().zip(&STASH).zip(&HELD) {
             if give {
-                common.store(free.replace(std::ptr::null_mut()), Relaxed);
+                let first = free.replace(std::ptr::null_mut());
+                held.store(first, Relaxed);
+                // SAFETY: pierwsze słowo wolnego bloku to adres następnego.
+                common.store(unsafe { cut_after(first, HOLD) }, Relaxed);
             } else {
-                let mut x = common.swap(std::ptr::null_mut(), Relaxed);
-                if free.get().is_null() {
-                    free.set(x);
-                } else {
-                    // To, co wątek programu sam zwolnił w pętli, trafia przed resztę.
-                    unsafe {
-                        let mut last = free.get();
-                        while !(*(last as *mut *mut u8)).is_null() {
-                            last = *(last as *mut *mut u8);
-                        }
-                        std::mem::swap(&mut *(last as *mut *mut u8), &mut x);
-                    }
-                }
+                // To, co wątek programu sam zwolnił w pętli, trafia przed resztę.
+                let (held, common) = (held.swap(std::ptr::null_mut(), Relaxed), common.swap(std::ptr::null_mut(), Relaxed));
+                // SAFETY: jak wyżej.
+                free.set(unsafe { linked(free.get(), linked(held, common)) });
             }
+        }
+    }
+    // Lista a, a za nią lista b.
+    unsafe fn linked(a: *mut u8, b: *mut u8) -> *mut u8 {
+        if a.is_null() || b.is_null() {
+            return if a.is_null() { b } else { a };
+        }
+        unsafe {
+            let mut last = a;
+            while !(*(last as *mut *mut u8)).is_null() {
+                last = *(last as *mut *mut u8);
+            }
+            *(last as *mut *mut u8) = b;
+        }
+        a
+    }
+    // Ucina listę po n blokach i oddaje resztę.
+    unsafe fn cut_after(mut x: *mut u8, n: usize) -> *mut u8 {
+        unsafe {
+            for _ in 1..n {
+                if x.is_null() {
+                    return x;
+                }
+                x = *(x as *mut *mut u8);
+            }
+            if x.is_null() { x } else { std::mem::replace(&mut *(x as *mut *mut u8), std::ptr::null_mut()) }
         }
     }
     // Do 256 wolnych bloków ze wspólnej listy.
     #[cold]
     #[inline(never)]
     pub(super) unsafe fn from_stash(n: usize) -> *mut u8 {
+        // Pusta lista to częsty przypadek. Sam odczyt nie zabiera jej innym wątkom, a zamiana tak.
+        if STASH[n].load(Relaxed).is_null() {
+            return std::ptr::null_mut();
+        }
         unsafe {
             let x = STASH[n].swap(std::ptr::null_mut(), AcqRel);
-            if x.is_null() {
-                return x;
+            let rest = cut_after(x, 256);
+            if !rest.is_null() {
+                STASH[n].store(rest, Release);
             }
-            let mut last = x;
-            for _ in 0..255 {
-                let next = *(last as *mut *mut u8);
-                if next.is_null() {
-                    return x;
-                }
-                last = next;
-            }
-            STASH[n].store(std::mem::replace(&mut *(last as *mut *mut u8), std::ptr::null_mut()), Release);
             x
         }
     }
@@ -11711,6 +11766,134 @@ impl Parts {
         let pos = self.pos();
         (pos[i] as usize, pos[i + 1] as usize - self.gap())
     }
+    // Dopisuje kawałek, który leży w buforze tekstu zaraz za ostatnim, po jednym znaku odstępu. Między
+    // wszystkimi kawałkami stoi ten sam znak ASCII, tak jak po split. Długość tekstu rośnie razem z listą.
+    #[inline]
+    fn next(&mut self, x: &Str) -> bool {
+        let Some(end) = self.many.last().copied().filter(|_| self.gap == 1 && self.t.t == Tag::Buf) else { return false };
+        let (p, n) = x.raw();
+        // SAFETY: tekst trzyma bufor, a czytane bajty leżą w jego zajętej części.
+        unsafe {
+            let b = self.t.buf();
+            let from = self.t.at() + end as usize;
+            if from + n > (*b).used.get() as usize || from + n >= u32::MAX as usize - 1 {
+                return false;
+            }
+            let q = Buf::data(b).add(from) as *const u8;
+            let same = if n < 16 { Str::small(q, n).key() == x.key() } else { p == q || std::slice::from_raw_parts(q, n) == x.outer() };
+            if !same || !self.fits(*Buf::data(b).add(from.max(1) - 1)) {
+                return false;
+            }
+        }
+        self.many.push(end + n as u32 + 1);
+        self.t.n = end + n as u32;
+        true
+    }
+    // Czy po ostatnim kawałku może stać taki odstęp.
+    #[inline(always)]
+    fn fits(&self, gap: u8) -> bool {
+        match self.many.len() {
+            1 => true,
+            2 => gap < 0x80,
+            _ => gap == self.t.as_bytes()[self.many[1] as usize - 1],
+        }
+    }
+    // Dopisuje listy, z których każda zaczyna się w buforze zaraz za poprzednią. Inne zwraca bez zmian.
+    fn next_all(&mut self, more: Vec<Strs>) -> Result<(), Vec<Strs>> {
+        let near = |t: &Str, pos: &[u32]| {
+            let (mut end, mut gap) = (pos.last().copied().unwrap_or(0) as usize, None);
+            if pos.len() > 2 {
+                gap = Some(t.as_bytes()[pos[1] as usize - 1]);
+            }
+            for x in &more {
+                let Strs::P(x) = x else { return false };
+                if x.gap != 1 || x.many.len() < 2 || x.t.t != Tag::Buf {
+                    return false;
+                }
+                // SAFETY: oba teksty trzymają swój bufor, a odstęp leży tuż przed początkiem x, w tym samym.
+                let between = unsafe {
+                    if x.t.buf() != t.buf() || x.t.at() != t.at() + end {
+                        return false;
+                    }
+                    *x.t.p.sub(1)
+                };
+                let own = if x.many.len() > 2 { x.t.as_bytes()[x.many[1] as usize - 1] } else { between };
+                if between >= 0x80 || own != between || gap.is_some_and(|g| g != between) {
+                    return false;
+                }
+                (end, gap) = (end + x.many[x.many.len() - 1] as usize, Some(between));
+            }
+            end < u32::MAX as usize - 1
+        };
+        if self.gap != 1 || self.many.len() < 2 || self.t.t != Tag::Buf || !near(&self.t, &self.many) {
+            return Err(more);
+        }
+        let count: usize = more.iter().map(|x| x.len()).sum();
+        self.many.reserve(count);
+        let (mut at, mut end) = (self.many.len(), self.many[self.many.len() - 1]);
+        let mut from = vec![];
+        for x in &more {
+            if let Strs::P(x) = x {
+                from.push((&x.many[1..], at, end));
+                (at, end) = (at + x.many.len() - 1, end + x.many[x.many.len() - 1]);
+            }
+        }
+        let to = self.many.as_mut_ptr() as usize;
+        // SAFETY: miejsce jest zarezerwowane, a każda część pisze od swojego.
+        let one = |k: usize| unsafe {
+            let (pos, at, base) = from[k];
+            let to = (to as *mut u32).add(at);
+            for (i, x) in pos.iter().enumerate() {
+                *to.add(i) = x + base;
+            }
+        };
+        if count > 1 << 18 && par::ready() { par::run(from.len(), 6, &one) } else { (0..from.len()).for_each(one) }
+        // SAFETY: wszystkie miejsca do `at` są już zapisane.
+        unsafe { self.many.set_len(at) };
+        self.t.n = end - 1;
+        Ok(())
+    }
+}
+// Przed pętlą, która dopisuje do listy `xs`, a przechodzi po `from` od elementu lo do hi. Kawałki dużego tekstu
+// trafiają tam zwykle po kolei, więc zamiast 16 bajtów na każdy wystarczy pozycja.
+#[inline]
+pub fn near(xs: Strs, from: &Strs, lo: usize, hi: usize) -> Strs {
+    match from {
+        Strs::P(p) if p.t.len() > 1 << 16 && p.gap == 1 && lo < hi && xs.is_empty() => near_big(xs, p, lo, hi),
+        _ => xs,
+    }
+}
+#[cold]
+#[inline(never)]
+fn near_big(xs: Strs, p: &Parts, lo: usize, hi: usize) -> Strs {
+    // SAFETY: jak w Str::cut. Tekst o długości 0 rośnie razem z listą.
+    unsafe {
+        if p.t.t != Tag::Buf || p.t.at() + p.at(lo).0 >= FAR {
+            return xs;
+        }
+        let b = p.t.buf();
+        (*b).rc.up();
+        let mut pos = Vec::with_capacity(hi - lo + 1);
+        pos.push(0);
+        Strs::P(Rc::new(Parts { t: Str::heap(b, p.t.at() + p.at(lo).0, 0), gap: 1, n: 0, few: [0; FEW], many: pos }))
+    }
+}
+// Po takiej pętli: lista, która zajmuje mało z dużego tekstu, nie trzyma go w pamięci.
+pub fn kept(xs: Strs) -> Strs {
+    match &xs {
+        Strs::P(p) if p.t.t == Tag::Buf => {
+            // SAFETY: tekst trzyma swój bufor.
+            let cap = unsafe { (*p.t.buf()).cap as usize };
+            if xs.is_empty() {
+                Strs::E
+            } else if cap > SHARE && p.t.len() < cap / 64 {
+                Strs::L(xs.list())
+            } else {
+                xs
+            }
+        }
+        _ => xs,
+    }
 }
 
 impl Strs {
@@ -11929,6 +12112,7 @@ fn sat_is_other(xs: &Strs, i: i64, lit: &str) -> Result<bool, Ctl> {
 #[inline]
 pub fn spush(xs: Strs, x: Str) -> Strs {
     match xs {
+        Strs::P(p) => spush_part(p, x),
         // Jeden bajt to znak ASCII.
         Strs::A(t) if x.t == Tag::L1 => Strs::A(sone(t, &x)),
         Strs::A(t) if t.is_empty() => {
@@ -11942,6 +12126,14 @@ pub fn spush(xs: Strs, x: Str) -> Strs {
             Strs::L(v)
         }
     }
+}
+#[inline(never)]
+fn spush_part(mut p: Rc<Parts>, x: Str) -> Strs {
+    if Rc::get_mut(&mut p).is_some_and(|p| p.next(&x)) {
+        return Strs::P(p);
+    }
+    let xs = Strs::P(p);
+    spush(if xs.is_empty() { Strs::E } else { Strs::L(xs.list()) }, x)
 }
 pub fn sext(xs: Strs, more: Vec<Str>) -> Strs {
     more.into_iter().fold(xs, spush)
@@ -12196,7 +12388,7 @@ pub fn join_(xs: &Strs, sep: &str) -> Str {
     match xs {
         Strs::A(t) if sep.is_empty() => t.clone(),
         // Kawałki rozdzielone tym samym, czym były w tekście.
-        Strs::P(p) if p.pos().len() < 3 || p.gap() == sep.len() && p.t[p.at(0).1..].starts_with(sep) => p.t.clone(),
+        Strs::P(p) if p.pos().len() < 3 || p.gap() == sep.len() && p.t[p.at(0).1..].starts_with(sep) => p.t.cut(0, p.t.len()),
         Strs::P(p) => {
             let k = p.pos().len() - 2;
             join_n(xs.texts(), sep, p.t.len() - p.gap() * k + sep.len() * k)
@@ -12505,7 +12697,30 @@ fn cuts(h: &[u8], x: u8) -> Vec<u32> {
 // contains(t, x) dla jednego znaku ASCII.
 #[inline]
 pub fn has_byte(t: &Str, x: u8) -> bool {
-    scan(t, 0, &Not(x)) < t.len()
+    if t.len() > WIDE { wide_has(t.as_bytes(), x) } else { scan(t, 0, &Not(x)) < t.len() }
+}
+// Od tylu bajtów jednego znaku szukają wątki.
+const WIDE: usize = 2 << 20;
+// Znak bywa blisko początku, więc tam szuka najpierw sam wątek programu.
+#[cold]
+#[inline(never)]
+fn wide_has(h: &[u8], x: u8) -> bool {
+    const PART: usize = 1 << 18;
+    let (first, rest) = h.split_at(PART);
+    if find_byte(first, 0, x) < PART {
+        return true;
+    }
+    if !par::ready() {
+        return find_byte(rest, 0, x) < rest.len();
+    }
+    let found = core::sync::atomic::AtomicBool::new(false);
+    par::run(rest.len().div_ceil(PART), 6, &|k| {
+        let part = &rest[k * PART..rest.len().min((k + 1) * PART)];
+        if !found.load(core::sync::atomic::Ordering::Relaxed) && find_byte(part, 0, x) < part.len() {
+            found.store(true, core::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    found.into_inner()
 }
 // Pierwszy bajt x w h od pozycji i albo h.len().
 #[inline]
@@ -12523,6 +12738,7 @@ pub fn starts_(t: &str, p: &str) -> bool {
 pub fn str_contains(t: &str, part: &str) -> bool {
     match part.as_bytes() {
         [] => true,
+        [x] if t.len() > WIDE => wide_has(t.as_bytes(), *x),
         [x] => find_byte(t.as_bytes(), 0, *x) < t.len(),
         // Kawałek bez swojego pierwszego bajtu w tekście nie wymaga zwykłego szukania.
         [x, ..] => {

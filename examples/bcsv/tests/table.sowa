@@ -1,0 +1,22 @@
+// Tekst bez cudzysłowów i bez \r dzieli się na wiersze krótszą drogą. Wynik ma być taki sam jak dłuższą.
+test Wiersze bez cudzysłowów
+  read_table("", comma()) == Table(rows: [], ending: Finished)
+  read_table("\n", comma()) == Table(rows: [""], ending: Finished)
+  read_table("a", comma()) == Table(rows: ["a"], ending: Finished)
+  read_table("a\n", comma()) == Table(rows: ["a"], ending: Finished)
+  read_table("a\n\n", comma()) == Table(rows: ["a", ""], ending: Finished)
+  read_table("\na", comma()) == Table(rows: ["", "a"], ending: Finished)
+  read_table(char(65279) + "a\nb", comma()) == Table(rows: ["a", "b"], ending: Finished)
+
+test Koniec linii \r też kończy wiersz
+  read_table("a\rb\r\n\r", comma()) == Table(rows: ["a", "b", ""], ending: Finished)
+
+test Znak cudzysłowu zależy od dialektu
+  text = "a\n'b\nc'\n\"d\n"
+  dialect = Dialect(separator: ",", quote: "'")
+  read_table(text, dialect) == Table(rows: ["a", "'b\nc'", "\"d"], ending: Finished)
+
+test Cudzysłów w ostatnim wierszu nie zmienia wcześniejszych
+  text = "a,b\n\n1,ż\n\n"
+  read_table(text + "x", comma()).rows == ["a,b", "", "1,ż", "", "x"]
+  read_table(text + "\"x\"", comma()).rows == ["a,b", "", "1,ż", "", "\"x\""]

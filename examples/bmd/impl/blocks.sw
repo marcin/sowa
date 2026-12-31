@@ -161,16 +161,16 @@ fn close_boxes(state: State, count: Int) -> State
 
 fn close_leaf(state: State) -> State
   leaf = state.leaf
-  closed = state with leaf: NoLeaf
+  closed = state with leaf: NoLeaf, text: "", blanks: []
   match leaf
     NoLeaf => return closed
-    ParagraphLeaf => return finish_paragraph(closed)
+    ParagraphLeaf => return finish_paragraph(closed, state.text)
     HtmlLeaf => return emit(closed, HtmlEnd)
     TableLeaf => return emit(closed, TableEnd)
     _ => return emit(closed, CodeEnd)
 
-fn finish_paragraph(state: State) -> State
-  taken = take_definitions(state.text)
+fn finish_paragraph(state: State, paragraph: String) -> State
+  taken = take_definitions(paragraph)
   next = state with definitions: state.definitions + taken.found
   text = trim_end(taken.text)
   if text == ""
@@ -244,7 +244,7 @@ fn underline(state: State, line: Line, mark: String) -> State
   if (mark != "=" && mark != "-") || not is_blank_from(line.cells, line.first.at + size)
     return open_line(state, line)
   taken = take_definitions(state.text)
-  next = state with leaf: NoLeaf, definitions: state.definitions + taken.found
+  next = state with leaf: NoLeaf, text: "", definitions: state.definitions + taken.found
   text = trim_end(taken.text)
   if text != "" && mark == "="
     return emit(next, Heading(level: 1, text: text))

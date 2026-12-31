@@ -99,10 +99,10 @@ Większe programy z `examples/`, które dużo pracują na tekście, są po rustc
 |---|---|---|
 | ttfx_decrypt, 60 wierszy | 65 ms | **38 ms** |
 | ttfx_decrypt_fast, 60 wierszy | 41 ms | **29 ms** |
-| bmd, 1,9 MB Markdownu | 36 ms | **9,6 ms** |
-| bcsv, `stats` na 56 MB | 193 ms | **29 ms** |
+| bmd, 1,9 MB Markdownu | 36 ms | **7,1 ms** |
+| bcsv, `stats` na 56 MB | 170 ms | **23,5 ms** |
 
-W bmd i bcsv program po rustc [dzieli pętle między rdzenie](#pętle-na-wielu-rdzeniach), a po `--native` nie. Na jednym rdzeniu (`SOWA_THREADS=1`) byłoby to 22 i 123 ms.
+W bmd i bcsv program po rustc [dzieli pętle między rdzenie](#pętle-na-wielu-rdzeniach), a po `--native` nie. Na jednym rdzeniu (`SOWA_THREADS=1`) byłoby to 18 i 94 ms.
 
 Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odhaczenie jednego trwa po `--native` 3–5 razy dłużej niż po rustc. Przy kilku zadaniach oba programy są podobnie szybkie. Porównania z Bloodem: [bmd](../examples/bmd/docs/porownanie.md), [bcsv](../examples/bcsv/docs/porownanie.md), [todobackend](../examples/todobackend/docs/porownanie.md).
 
@@ -133,13 +133,16 @@ Może to robić, bo funkcja bez uprawnień niczego nie zmienia poza swoimi zmien
 - Pętla zaczyna na jednym rdzeniu. Program mierzy pierwsze obroty i dzieli resztę dopiero wtedy, gdy się to opłaca. Liczba wątków zależy od ilości pracy: najwyżej tyle, ile jest rdzeni, i nie więcej niż 20.
 - Pętla, która używa uprawnienia, zostaje na jednym rdzeniu. Zapytania `Http` można wysyłać po kilka naraz przez [`threads.map`](zalozenia.md#wątki). Program z `Server` nie dzieli żadnej: rdzenie są tam dla wielu zapytań, a nie dla jednego.
 - Drugie przyspieszenie działa także na jednym rdzeniu i w programie z `Server`. Gdy funkcja buduje listę, a program raz po niej przechodzi, kompilator łączy obie pętle i listy nie ma w pamięci.
+- **Kawałki tekstu to pozycje.** `split` nie kopiuje tekstu ani nie liczy właścicieli każdego kawałka, więc wątki czytają jedną listę i nic do niej nie zapisują.
+- **Szukanie znaku w dużym tekście** (`contains` z jednym znakiem, od 2 MB) dzieli się między 6 wątków. Najpierw jeden wątek sprawdza początek, bo znak często jest blisko.
+- **Zwolniona pamięć nie przeszkadza innym wątkom.** Procesor przekazuje pamięć między rdzeniami po 128 bajtów. Gdy jeden wątek zapisuje tuż obok danych, które czytają inne, wszystkie zwalniają. Ostatnio zwolnione bloki leżą zwykle obok świeżych danych, więc na czas pętli zostają u wątku programu, a pozostałe dostają dalsze. Wcześniej ten sam program na tym samym pliku działał 26 albo 52 ms, zależnie od długości swojej ścieżki.
 - `sowa run`, `sowa test` i `--native` nie dzielą pętli.
 
-Ceną jest praca procesora i pamięć. Na M3 Ultra (28 rdzeni) `stats` na pliku 56 MB trwa 29 ms, a na jednym rdzeniu 123 ms, ale wszystkie rdzenie razem pracują 216 ms. Kto płaci za czas procesora albo uruchamia wiele programów naraz, może ustawić `SOWA_THREADS=1`.
+Ceną jest praca procesora i pamięć. Na M3 Ultra (28 rdzeni) `stats` na pliku 56 MB trwa 23,5 ms, a na jednym rdzeniu 94 ms, ale wszystkie rdzenie razem pracują 123 ms. Kto płaci za czas procesora albo uruchamia wiele programów naraz, może ustawić `SOWA_THREADS=1`.
 
 Budowanie od zera też trwa dłużej, bo podzielona pętla to więcej kodu: bmd 0,96 s zamiast 0,80 s, bcsv 0,65 s zamiast 0,47 s. Po zmianie jednej funkcji różnica jest mała (bmd 0,42 zamiast 0,39 s).
 
-Pomiary są z 30 grudnia 2026. Działanie jest opisane w [compiler/README.md](../compiler/README.md#pętle-równoległe).
+Pomiary są z 30 i 31 grudnia 2026. Działanie jest opisane w [compiler/README.md](../compiler/README.md#pętle-równoległe), a to, jak pisać pętle, które się dzielą, w [optymalizacja-programow.md](optymalizacja-programow.md#pętle-które-dzielą-się-między-rdzenie).
 
 ## Pętle po listach
 
@@ -155,7 +158,7 @@ Program oszczędza też pamięć. `xs + xs` rośnie w miejscu, gdy nikt inny tej
 
 `sowa run`, `sowa test` i `--native` tego nie robią. Ile to daje w całym programie, widać w [grze niżej](#okno-doom).
 
-Jednej rzeczy trzeba pilnować samemu. Lista zmienia się w miejscu tylko wtedy, gdy nikt inny jej nie trzyma. `var xs = r.xs`, a na końcu `r with xs: xs` kopiuje całą listę przy pierwszej zmianie, bo stary rekord nadal ją ma. `r with xs: changed(r.xs)` nie kopiuje. W grze niżej taka zmiana w jednej funkcji skróciła start z 51 do 25 ms.
+Jednej rzeczy trzeba pilnować samemu: lista zmienia się w miejscu tylko wtedy, gdy nikt inny jej nie trzyma ([przykład](optymalizacja-programow.md#listy-i-rekordy)). W grze niżej zmiana w jednej funkcji skróciła start z 51 do 25 ms.
 
 ## Okno: gra Tetris
 

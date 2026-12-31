@@ -306,6 +306,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - wyższy priorytet wątków i ręczne instrukcje NEON przy szukaniu nazw: bez zysku.
 
   Do nadrobienia: czytanie dużego pliku kawałkami. Bez tego `headers` i `count` nie dogonią Blooda, a pamięć będzie rosła z plikiem.
+- **Duże pliki po raz drugi (2026-12-31).** bmd na 30 MB przyspieszył z 76 do 36 ms, a `stats` w bcsv z 29 do 23,5 ms, i na plikach bez cudzysłowów Sowa przegrywa już tylko w `count` i `headers`. Najwięcej dały kod w `impl/`, który pozwala podzielić pętlę, lista kawałków tekstu jako same pozycje i zwolniona pamięć, która nie leży obok danych czytanych przez inne wątki ([kompilacja.md](kompilacja.md#pętle-na-wielu-rdzeniach)). Zasady dla następnych programów są w [optymalizacja-programow.md](optymalizacja-programow.md). Odrzucone:
+  - `threads.map` w bmd i bcsv: korzysta z tych samych wątków co zwykła pętla, więc nic nie przyspiesza (18 i 18 ms), a wymagałby uprawnienia `Threads` w `src/`,
+  - inna liczba wątków przy czytaniu pliku (3, 6, 8 zamiast 4) i przy szukaniu w tekście (9, 12 zamiast 6): bez zysku,
+  - mniej pracy na wątek, czyli więcej wątków w krótkich pętlach: samo ich budzenie kosztuje więcej,
+  - czytanie w bcsv wiersz po wierszu przez `files.lines()`: gubi różnicę między `\n`, `\r\n` i `\r`, a przy błędzie na końcu pliku część wyniku byłaby już wypisana,
+  - brak wspólnej puli zwolnionej pamięci: równie szybki, ale wątki brałyby w każdej pętli nową pamięć,
+  - odstępy na stosie i między nowymi blokami pamięci: nie zmieniały czasu, bo przyczyną były bloki zwolnione wcześniej.
 - **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
   - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
   - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,

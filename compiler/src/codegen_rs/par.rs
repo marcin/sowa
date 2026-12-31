@@ -434,6 +434,7 @@ impl Gen<'_> {
                 self.memo.insert(stmt_key(s), t);
             }
         }
+        let which = if lite { "each_after" } else if link { "each_link" } else { "each" };
         let mut memos: Vec<String> = self.memo.values().map(|m| format!("&{m}")).collect();
         memos.sort();
         let full = self.turns_code(s, &xs, item.as_ref(), body, guessed, cx, ind + 2);
@@ -442,6 +443,14 @@ impl Gen<'_> {
             return None;
         };
         let tail = format!("{pad}        Ok({})\n{pad}    }}", tuple(&done));
+        // Listy, do których pętla po liście tekstów tylko dopisuje: jej elementy trafiają tam zwykle po kolei.
+        let near: Vec<String> = if which == "each" && item == Some(Rt::Str) {
+            state.iter().filter(|x| x.1 == Way::Acc && x.2.strs()).map(|x| v(x.0)).collect()
+        } else {
+            vec![]
+        };
+        let first: String = near.iter().map(|n| format!("{pad}        {n} = near({n}, {xs}, lo, hi);\n")).collect();
+        let after: String = near.iter().map(|n| format!("{pad}    {n} = kept({n});\n")).collect();
         let head = format!("|lo: usize, hi: usize, {}| {{\n", tuple(&pats));
         let mut second = String::new();
         if lite {
@@ -471,12 +480,11 @@ impl Gen<'_> {
             self.memo.clear();
             second = format!(", {head}{}{tail}, &[{}]", code?, memos.join(", "));
         }
-        let which = if lite { "each_after" } else if link { "each_link" } else { "each" };
         for (n, _, _) in &state {
             cx.used(n);
         }
         Some(format!(
-            "{PAR} {} ; {}\n{pad}{{\n{code}{pad}    {} = par::{which}({n}, {}, || {{ {INIT} }}, {head}{full}{tail}{second})?;\n{pad}}}\n",
+            "{PAR} {} ; {}\n{pad}{{\n{code}{pad}    {} = par::{which}({n}, {}, || {{ {INIT} }}, {head}{first}{full}{tail}{second})?;\n{after}{pad}}}\n",
             types.join(" "),
             same.join(" "),
             tuple(&back),
@@ -591,7 +599,7 @@ const SAFE: &str = "
     .clone .len .is_empty .iter .get .map .zip .all .any .key .ord .as_str .eqv .eq .starts_with .ends_with .max .min .saturating_sub
     .x .set .used .add .list .text .peek .abs
     iadd isub imul idiv irem fadd fsub fmul fdiv radd rsub rmul
-    scat sadd scut sapp srange sone spush lmap lmap_same lpush lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
+    scat sadd scut sapp srange sone spush near kept lmap lmap_same lpush lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
     chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
     skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
 ";

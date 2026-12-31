@@ -1,0 +1,10 @@
+test Powtórzony nagłówek dostaje pierwszy wolny numer
+  html = to_html("# a\n# a\n# a 1\n# a\n# a-1\n# a-1-1\n")
+  html == "<h1 id=\"a\">a</h1>\n<h1 id=\"a-1\">a</h1>\n<h1 id=\"a-1-1\">a 1</h1>\n<h1 id=\"a-2\">a</h1>\n<h1 id=\"a-1-2\">a-1</h1>\n<h1 id=\"a-1-1-1\">a-1-1</h1>\n"
+
+test Nagłówek bez liter ASCII nie ma identyfikatora
+  to_html("# ż\n# ż\n#\n") == "<h1>ż</h1>\n<h1>ż</h1>\n<h1></h1>\n"
+
+test Po zamkniętym bloku nie zostaje jego tekst ani puste linie
+  to_html("    kod\n\n\na\n\nb\n") == "<pre><code>kod</code></pre>\n<p>a</p>\n<p>b</p>\n"
+  to_html("a\n===\nb\n***\nc\n") == "<h1 id=\"a\">a</h1>\n<p>b</p>\n<hr>\n<p>c</p>\n"
