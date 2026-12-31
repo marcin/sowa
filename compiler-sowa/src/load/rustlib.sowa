@@ -1,0 +1,25 @@
+desc Biblioteki z kodem w Ruście: mają rust/ zamiast impl/. Odpowiada compiler/src/rustlib.rs.
+
+type RustBodies
+  desc Dopisane pliki i pierwszy wolny Expr.id.
+
+  files: List<SourceFile>
+  next_id: Int
+
+fn rust_call() -> String
+  desc Początek nazwy wywołania kodu w Ruście. Dwukropek nie może stać w nazwie z programu.
+  example rust_call() == "rust:"
+
+fn rust_bodies(project: Project, first_id: Int) -> RustBodies
+  desc Funkcje biblioteki z dopisanym ciałem `return <wywołanie "rust:funkcja">`. Dalej to zwykłe funkcje Sowy.
+
+fn rust_rules(project: Project) -> List<Diag>
+  desc Czego biblioteka w Ruście nie może mieć. Pusta lista, gdy projekt nie ma kodu w Ruście.
+
+fn rust_warnings(project: Project) -> List<Diag>
+  desc
+    Ostrzeżenie o niebezpiecznym kodzie: w aplikacji przy wpisie w [libraries], a w bibliotece przy jej
+    kodzie. Proponuje bibliotekę w Sowie.
+
+fn rust_library(project: Project) -> String | NoKey
+  desc Nazwa pierwszej biblioteki w Ruście, której używa program.

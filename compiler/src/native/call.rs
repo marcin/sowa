@@ -33,7 +33,11 @@ impl<'a> Low<'a> {
             return self.described("v_mk", d, vs);
         }
         let Some((arity, _)) = builtin_fn(name) else {
-            self.odd.get_or_insert(format!("wywołanie {}", name));
+            let what = match name.strip_prefix(crate::rustlib::CALL) {
+                Some(f) => format!("{} jest w Ruście", f),
+                None => format!("wywołanie {}", name),
+            };
+            self.odd.get_or_insert(what);
             return Val::unit();
         };
         self.builtin(e, name, arity, &items)

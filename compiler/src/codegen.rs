@@ -35,6 +35,9 @@ pub fn project_not_in_bun(p: &Project, env: &Env) -> Vec<Diag> {
     if !p.libs.is_empty() {
         out.push(no_bun("sowa.toml", 0, "[libraries]"));
     }
+    if p.rust {
+        out.push(no_bun(crate::rustlib::MANIFEST, 0, "bibliotek w Ruście"));
+    }
     if let Some(d) = p.dirs.first() {
         out.push(no_bun(&format!("{}/{}", p.src_dir, d), 0, "katalogów w src/"));
     }
@@ -548,6 +551,10 @@ impl<'a> Gen<'a> {
                         "break" => "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return",
                         "continue" => "; nie ma continue: resztę pętli włóż pod if",
                         "NaN" => "; nie ma NaN ani nieskończoności",
+                        "rust" => "; przedrostek rust. mają tylko biblioteki w Ruście z [libraries]",
+                        _ if self.env.fns.keys().any(|k| crate::library::split(k).is_some_and(|(l, _)| l.strip_prefix("rust.") == Some(n))) => {
+                            &format!("; to biblioteka w Ruście, więc napisz rust.{}", n)
+                        }
                         _ => &crate::dirs::hint(n, self.env.variants.keys()),
                     };
                     self.err(cx, e.line, format!("nieznana nazwa {}{}", n, hint));
@@ -784,6 +791,10 @@ impl<'a> Gen<'a> {
         }
         if name == RUN_MAIN {
             self.run_main(args, line, cx);
+            return "undefined".into();
+        }
+        // Biblioteki i tak nie działają w Bunie (project_not_in_bun), a ten generator chodzi też przy check.
+        if name.starts_with(crate::rustlib::CALL) {
             return "undefined".into();
         }
         if let Some((_, is_async)) = builtin_fn(name) {

@@ -22,9 +22,10 @@ type Project
   dirs: List<String>
   cases: Int
   kinds: Map<String, PathKind>
+  rust: MaybeRust
 
 type Library
-  desc Biblioteka. name to nazwa w aplikacji, path to ścieżka z sowa.toml, a proj to jej projekt z własnymi ścieżkami.
+  desc Biblioteka. name to klucz z [libraries], path to ścieżka z sowa.toml, a proj to jej projekt z własnymi ścieżkami.
 
   name: String
   path: String
@@ -59,6 +60,9 @@ type PathRule
   words: List<String>
 
 type PathKind = IsDir | IsFile | IsLink | IsNothing
+
+type MaybeRust = NoRust | RustCode(locked: Bool)
+  desc Czy biblioteka ma rust/ zamiast impl/. locked: jest też rust/Cargo.lock.
 
 type LoadError = NotLoaded(diags: List<Diag>)
 

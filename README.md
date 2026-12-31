@@ -1,6 +1,6 @@
 # Sowa
 
-Szkic języka programowania na erę AI: **kod pisze agent, człowiek (lub bardziej zaufany agent) zatwierdza specyfikację**.
+Język programowania na erę AI: **kod pisze agent, człowiek (lub bardziej zaufany agent) zatwierdza specyfikację**.
 
 Agent w godzinę napisze 800 linii kodu. Nikt ich uczciwie nie przeczyta, więc review kończy się na „wygląda OK”. Sowa odwraca ten układ: człowiek czyta i zatwierdza krótką specyfikację, a kod, którego nie czyta, nie może wyjść poza to, co zatwierdził. Pilnuje tego kompilator, a nie dobra wola agenta.
 
@@ -286,6 +286,7 @@ Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. 
 - [examples/hello/](examples/hello/): najprostszy program: pyta o imię i wypisuje powitanie.
 - [examples/shop/](examples/shop/): sklep w terminalu podzielony na katalogi. Funkcję z innego katalogu woła się z jego nazwą: `sales.total(x)`.
 - [examples/kwota/](examples/kwota/): program, który wypisuje kwotę słownie w wybranej walucie przez bibliotekę [examples/slownie/](examples/slownie/).
+- [examples/pakuj/](examples/pakuj/): program, który pakuje tekst przez bibliotekę z kodem w Ruście, [examples/gzip/](examples/gzip/). W kodzie widać to po przedrostku: `rust.gzip.pack(data)`, a kompilator [ostrzega](docs/biblioteki.md#kod-w-ruście), że takiego kodu nie sprawdza.
 - [examples/tetris/](examples/tetris/): Tetris w oknie: kolory, punkty i podgląd następnego klocka. Działa na macOS i w przeglądarce.
 - [examples/doom/](examples/doom/): chodzenie po mapie z Dooma w oknie, z teksturami, drzwiami i kluczem. Rysuje te same klatki co silnik w Bloodzie i służy do [porównania z nim](#sowa-i-blood).
 - [examples/primes/](examples/primes/): liczenie liczb pierwszych w kilku wątkach naraz.

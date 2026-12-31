@@ -989,7 +989,11 @@ impl<'a> Ck<'a> {
             }
         }
         for v in sc.done.drain(..) {
-            if self.p.libs.iter().any(|l| l.name == v.name) {
+            if v.name == library::RUST && library::any_rust(self.p) {
+                let m = format!("{0} jest zajęte, bo {0}. stoi przed bibliotekami w Ruście; zmień nazwę", v.name);
+                self.errs.push(Diag::new(&f.path, v.line, m));
+            }
+            if self.p.libs.iter().any(|l| l.name == v.name && !l.proj.rust) {
                 self.errs.push(Diag::new(&f.path, v.line, format!("{} to nazwa biblioteki z [libraries]; zmień nazwę", v.name)));
             }
             if self.p.dirs.contains(&v.name) {

@@ -89,6 +89,15 @@ mod bootstrap {
         examples.sort();
         assert!(!examples.is_empty());
         for e in &examples {
+            // Bibliotek w Ruście kompilator w Sowie nie dołącza, ale sprawdza je i mówi to samo.
+            if e == "examples/pakuj" {
+                let want = run(Path::new(RUST), &["check", e], &dir);
+                let got = run(&sowa, &["check", e], &dir);
+                assert_eq!((got.status.code(), text(&got)), (want.status.code(), text(&want)), "{e}: check");
+                let (_, code, said) = build(&sowa, e, &dir);
+                assert!(code == Some(1) && said.contains("biblioteka gzip jest w Ruście, a ten kompilator jej nie dołączy"), "{e}: {said}");
+                continue;
+            }
             let want = build(Path::new(RUST), e, &dir);
             let got = build(&sowa, e, &dir);
             assert_eq!(got.1, want.1, "{e}: kod wyjścia\n{}", got.2);
@@ -115,6 +124,10 @@ mod bootstrap {
     const SPEC: &str = "fn main(terminal: Terminal)\n";
     const CODE: &str = "fn main(terminal: Terminal)\n  terminal.write(\"\")\n";
 
+    // Biblioteka w Ruście ze wszystkim, czego nie może mieć.
+    const RUST_SPEC: &str = "type Kind = Good | Bad(code: Int)\ntype Err = Big | Small\ntype P\n  x: Int\n\nfn a(xs: List<Int>) -> Int\nfn b(x: Int)\nfn c(x: Int) -> Int | Bad\nfn d(x: Int) -> Int | String\nfn e(x: Int, h: Http) -> P\nfn f(x: Float(α >= 0.5)) -> Float(α >= 0.25) | Err\nfn g(x: Int) -> Err\nfn h(x: Kind) -> Int | Kind\nfn i(x: Nope) -> Int\nfn dup(x: Int, x: Int) -> Int\n";
+    const RUST_ENTRIES: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib/\" }\nlib = { rust = \"lib\" }\nq = { path = \"lib\", name = \"lib\" }\ns = { rust = \"s\" }\nx = { rust = \"lib\" }\ny = { rust = \"lib\", path = \"lib\" }\n";
+
     // Projekty z błędem: nazwa i pliki.
     // Zła lista w only, only w [resources.test] i literówki w polach.
     const ONLY_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\", only = [] }\nksef = { type = \"Http\", url = \"https://ksef.example\", only = [\"main\", \"brak\"] }\ngus = { type = \"Http\", url = \"https://gus.example\", onyl = [\"main\"] }\ndb = { type = \"Db\", url = \"memory\", only = \"main\" }\nrnd = { type = \"Random\", sed = 1, only = [1] }\n\n[resources.test]\ndb = { type = \"Db\", url = \"memory\", only = [\"main\"] }\n";
@@ -129,6 +142,96 @@ mod bootstrap {
                 ("sowa.toml", ONLY_TOML),
                 ("src/main.sowa", ONLY_SPEC),
                 ("impl/main.impl.sowa", "fn main(terminal: Terminal, ksef: Http, gus: Http, db: Db, rnd: Random)\n  terminal.write(\"\")\n"),
+            ],
+        ),
+        (
+            "biblioteka-w-ruscie",
+            &[
+                ("sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("src/lib.sowa", RUST_SPEC),
+                ("src/other.sowa", "fn other(x: Int) -> Int\n"),
+                ("impl/lib.impl.sowa", "fn a(xs: List<Int>) -> Int\n  return 1\n"),
+                ("rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
+            ],
+        ),
+        (
+            "aplikacja-z-biblioteka-w-ruscie",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(rust.lib.half(0.5))\n"),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/lib.sowa", "fn half(x: Float(α >= 0.5)) -> Float(α >= 0.25)\n"),
+                ("lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
+                ("lib/rust/Cargo.lock", ""),
+            ],
+        ),
+        (
+            "przedrostek-rust",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib\" }\n"),
+                ("src/main.sowa", "type Mine = lib.Err | rust.lib.Err | rust.lib.Big | rust.s.Err | rust.lib.Nope\nfn main(terminal: Terminal)\n"),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/lib.sowa", "type Err = Big | Small\nfn half(x: Int) -> Int | Err\n"),
+                ("lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
+                ("lib/rust/Cargo.lock", ""),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(rust.lib.nope(1))\n  terminal.write(rust.lib.half)\n  terminal.write(rust.lib.half<Int>(1))\n  terminal.write(rust.lib.Nope)\n"),
+            ],
+        ),
+        (
+            "przedrostek-rust-w-kodzie",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib\" }\ns = { path = \"s\" }\n"),
+                ("src/main.sowa", "type Mine = lib.Err | rust.s.Good | Other\nfn main(terminal: Terminal)\nfn f(rust: Int, lib: Int) -> Int | rust.lib.Err\n"),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/lib.sowa", "type Err = Big | Small\nfn half(x: Int) -> Int | Err\n"),
+                ("lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
+                ("lib/rust/Cargo.lock", ""),
+                ("s/sowa.toml", "[project]\nname = \"s\"\n"),
+                ("s/src/s.sowa", "type Good = Int(α > 0)\nfn one() -> Int\n"),
+                ("s/impl/s.impl.sowa", "fn one() -> Int\n  return 1\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(lib.half(1)))\n  terminal.write(to_string(rust.s.one()))\n  terminal.write(rust)\n  match rust.lib.half(1)\n    lib.Big => terminal.write(\"\")\n    rust.lib.Big => terminal.write(\"\")\n    Int s => terminal.write(\"\")\n\nfn f(rust: Int, lib: Int) -> Int | rust.lib.Err\n  return rust.lib.half(lib)\n"),
+            ],
+        ),
+        (
+            "katalog-rust",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("src/rust/a.sowa", "type Local = Int\n"),
+                ("src/lib/a.sowa", "type Other = Int\n"),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/lib.sowa", "type Err = Big | Small\nfn half(x: Int) -> Int | Err\n"),
+                ("lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
+                ("lib/rust/Cargo.lock", ""),
+                ("impl/main.impl.sowa", CODE),
+            ],
+        ),
+        (
+            "biblioteka-rust",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib\" }\nrust = { path = \"s\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/lib.sowa", "type Err = Big | Small\nfn half(x: Int) -> Int | Err\n"),
+                ("lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
+                ("lib/rust/Cargo.lock", ""),
+                ("impl/main.impl.sowa", CODE),
+            ],
+        ),
+        (
+            "wpisy-z-rust",
+            &[
+                ("sowa.toml", RUST_ENTRIES),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/lib.sowa", "fn one() -> Int\n"),
+                ("lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
+                ("lib/rust/Cargo.lock", ""),
+                ("s/sowa.toml", "[project]\nname = \"s\"\n"),
+                ("s/src/s.sowa", "fn one() -> Int\n"),
+                ("s/impl/s.impl.sowa", "fn one() -> Int\n  return 1\n"),
             ],
         ),
         ("sowa-w-impl", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.sowa", CODE)]),

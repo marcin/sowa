@@ -9,7 +9,7 @@ fn problems(project: load.Project, env: names.Env, docs: List<Diag>, tests: Bool
     found = found + test_uses(project, env, resource_names(project, "resources.test"))
   done = check(project, env)
   review = check_review(project)
-  return Checked(errors: in_order(found + done.errors + review.errors), warnings: done.warnings + docs + review.warnings)
+  return Checked(errors: in_order(found + done.errors + review.errors), warnings: load.rust_warnings(project) + done.warnings + docs + review.warnings)
 
 // Według pliku i linii, a w jednej linii w kolejności znalezienia. Powtórzenia obok siebie wypadają.
 fn in_order(found: List<Diag>) -> List<Diag>
@@ -24,4 +24,5 @@ fn in_order(found: List<Diag>) -> List<Diag>
 fn library_errors(library: load.Library) -> List<Diag>
   env = names.build(library.proj.files + library.proj.lib_files)
   found = env.diags + uses(env) + test_uses(library.proj, env, []) + check(library.proj, env).errors
-  return found.map(d => d with file: library.path + "/" + d.file)
+  // Biblioteka w Ruście ma deklaracje dwa razy: ze specyfikacji i z dopisanym ciałem.
+  return distinct(found).map(d => d with file: library.path + "/" + d.file)

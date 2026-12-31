@@ -42,7 +42,7 @@ Dane pochodzą z katalogu [agentlanguages.dev](https://agentlanguages.dev) (stan
 | [**Boruna**](https://github.com/escapeboy/boruna) | orkiestracyjny | deterministyczne wykonanie, łańcuchy dowodowe z hashami | polityki | 5 | działa | pochodzenie i recenzja kodu |
 | [**Lumen**](https://github.com/alliecatowo/lumen) | orkiestracyjny | kod w Markdownie, efekty algebraiczne | `@deterministic` | 1 | działa | efekty |
 
-Sowa jest na razie szkicem na papierze.
+Sowa ma działający kompilator (do Rusta, kodu maszynowego i WebAssembly), kilkanaście przykładowych programów i kompilator napisany w niej samej. Jest wczesna: składnia może się jeszcze zmieniać.
 
 ## Sowa a przegląd kodu z agenta
 

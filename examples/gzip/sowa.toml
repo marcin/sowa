@@ -1,0 +1,3 @@
+# Biblioteka z kodem w Ruście: zamiast impl/ ma rust/, zwykły pakiet Cargo. Publiczne jest to, co stoi w src/gzip.sowa.
+[project]
+name = "gzip"

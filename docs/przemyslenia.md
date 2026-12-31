@@ -978,6 +978,35 @@ Dalszy plan, każdy krok osobno i z pomiarem:
 3. Serwer, który obsługuje inne zapytania, gdy jedno czeka na `Http`.
 4. Liczenie na karcie graficznej: najpierw tablice `Float32`, potem działania na całych tablicach, a na końcu uprawnienie `Gpu`.
 
+## Biblioteki w Ruście (2026-12-31)
+
+Opis: [biblioteki.md](biblioteki.md#kod-w-ruście). Język ogólnego zastosowania nie może czekać, aż ktoś napisze w Sowie gzip, obrazy i kryptografię, a w Ruście to wszystko już jest. Ceną jest kod, którego kompilator nie sprawdza. Dlatego taki kod jest tylko w bibliotece, widać go w `sowa.toml`, a ostrzeżenia nie da się wyłączyć.
+
+Specyfikacja w `src/` jest taka sama jak bez Rusta. Przepisanie biblioteki na Sowę zmienia w aplikacji tylko słowo w `sowa.toml` i przedrostek w kodzie.
+
+Przed biblioteką w Ruście stoi w kodzie `rust.`: `rust.gzip.pack(data)`. [Stały znacznik biblioteki](#biblioteki-2026-12-27) został odrzucony, bo wydłużał każde wywołanie z powodu rzadkiego konfliktu. Tu powód jest inny: czytający widzi w miejscu wywołania, że dalej nie sprawdza już kompilator, i nie musi zaglądać do `sowa.toml`. Bibliotek w Ruście ma być mało, więc dłuższy zapis nie przeszkadza.
+
+Odrzucone:
+
+- **Zwykłe `gzip.pack(data)`:** tak było w pierwszej wersji. Aplikacji nie trzeba by zmieniać po przepisaniu biblioteki, ale w kodzie nic nie odróżniałoby jej od sprawdzonej.
+- **`Rust.` albo `RUST.`:** od wielkiej litery zaczynają się typy i warianty, a wszystko, co stoi przed kropką jako miejsce (katalog, biblioteka), jest małymi literami.
+- **`rust` zajęte w każdym programie:** program bez takiej biblioteki straciłby zwykłą nazwę bez powodu.
+- **`rust` jako zmienna obok `rust.gzip`:** `rust.gzip` znaczyłoby raz pole zmiennej, a raz bibliotekę.
+- **`extern fn` w `src/` aplikacji:** nowa składnia, a kod w Ruście mógłby być w każdym programie. Biblioteka daje mu jedno miejsce i specyfikację, którą i tak trzeba napisać.
+- **Lista pakietów w `sowa.toml` (`crates = { flate2 = "1.1" }`):** powtarzałaby `Cargo.toml`, a wersje i sumy i tak są w `Cargo.lock`. Programista Rusta zna te pliki, a jego narzędzia działają w `rust/` bez zmian.
+- **`path` także dla bibliotek w Ruście:** ktoś, kto czyta `sowa.toml`, nie zobaczyłby różnicy między kodem sprawdzonym a niesprawdzonym.
+- **Wywoływanie pakietów z crates.io wprost, bez nakładki:** ich typy (generyki, pożyczki, traity) nie mają odpowiedników w Sowie, a specyfikację i tak musi ktoś napisać.
+- **Ręczny interfejs C (`extern "C"`) pisany przez autora biblioteki:** łatwo w nim zepsuć pamięć. Nakładkę generuje kompilator, a autor pisze zwykłe `pub fn`.
+- **Wyłączanie ostrzeżenia w `sowa.toml`:** agent wyłączyłby je razem z dodaniem biblioteki, a człowiek zobaczyłby je raz.
+- **Ciała w `impl/` obok `rust/`:** przydałoby się przy stopniowym przepisywaniu, ale z samej specyfikacji nie byłoby widać, które funkcje są sprawdzone.
+
+Odłożone:
+
+- **Pakiety skompilowane do WebAssembly i uruchamiane w piaskownicy:** kod nie sięgnąłby do plików ani sieci, więc ostrzeżenie nie byłoby potrzebne. Program musiałby jednak mieć w sobie środowisko WebAssembly, a część pakietów (z kodem w C albo z wątkami) się tak nie skompiluje. To najlepszy następny krok, jeśli takich bibliotek będzie dużo.
+- **Listy, rekordy, `Money` i błędy z polami:** najpierw okaże się, czego brakuje w prawdziwych bibliotekach.
+- **Sieć i baza:** biblioteka powinna dostać uprawnienie w parametrze, ale kod w Ruście i tak może je ominąć.
+- **`--target wasm`.**
+
 ## Otwarte pytania
 
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
@@ -1014,7 +1043,7 @@ Dalszy plan, każdy krok osobno i z pomiarem:
   - łamanie długich sygnatur i `example` na kilka linii.
   - nagłówek pliku: hash obejmuje sygnatury całego pliku, więc ostrzeżenie o nieaktualnym opisie pojawi się przy każdej zmianie w pliku. Czy to nie za często? Może tylko zmiana uprawnień?
 - **Specyfikacja i kod** (zob. [specyfikacja.md](specyfikacja.md#otwarte-pytania)):
-  - zapis wywołań bibliotek spoza Sowy w `src/`, np. `extern fn`, i jakie uprawnienia dostają,
+  - jakie uprawnienia dostają biblioteki w Ruście, które łączą się z siecią albo bazą? Sam zapis rozstrzygnięty: [Biblioteki w Ruście](#biblioteki-w-ruście-2026-12-31),
   - `Secret` / `Pii` dla danych wrażliwych: typ opakowujący czy etykieta na polu?
   - zasoby dla bazy: `Db` zawężony do jednej tabeli?
   - czy `impl/` musi powtarzać sygnatury, czy wystarczy sama nazwa funkcji?

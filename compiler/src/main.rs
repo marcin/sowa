@@ -41,6 +41,7 @@ mod runtime;
 #[cfg(test)]
 mod runtime_random;
 mod rust;
+mod rustlib;
 mod sign;
 mod solver;
 mod toml;
@@ -323,7 +324,10 @@ fn refuse(proj: &project::Project, env: &env::Env, bad: Vec<(cases::Case, String
         let (done, wait) = std::sync::mpsc::channel();
         let (claims, found) = (&claims, &found);
         s.spawn(move || {
-            vm::refute(env, claims, found);
+            // Kodu w Ruście sowa check nie uruchamia, więc nie szuka też danych, które go wołają.
+            if !rustlib::used(proj) {
+                vm::refute(env, claims, found);
+            }
             let _ = done.send(());
         });
         let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
@@ -383,12 +387,17 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     // Proces potomny sowa ask, bez mutacji albo z nią.
     if cmd == "test" && let Some(f) = ask::target() {
         std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
+        // Porównanie wersji w sowa review działa bez tego kodu: nikt go jeszcze nie zatwierdził.
+        if !ask::reviewing() {
+            rustlib::load(&proj, &env)?;
+        }
         let code = vm::probe(&proj, &env, &f, mutate::current(&proj, &env).as_ref());
         return Ok(ExitCode::from(code.clamp(0, 255) as u8));
     }
     // Proces potomny testów mutacyjnych: projekt sprawdził już sowa test --mutate.
     if cmd == "test" && let Some(m) = mutate::current(&proj, &env) {
         std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
+        rustlib::load(&proj, &env)?;
         let code = vm::run_tests(&proj, &env, &check::resource_names(&proj, "resources.test"), Some(&m));
         return Ok(ExitCode::from(code.clamp(0, 255) as u8));
     }
@@ -421,6 +430,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         errors.append(&mut codegen::project_not_in_bun(&proj, &env));
     }
     warns.extend(docslock::warnings(&proj, &env));
+    warns.splice(0..0, rustlib::warnings(&proj));
     let (mut rerr, mut rwarn) = sign::diags(&proj);
     cerr.append(&mut rerr);
     warns.append(&mut rwarn);
@@ -479,6 +489,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     if rust && cmd != "build" && !o.release {
         check_fakes(&proj, fakes)?;
         std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
+        rustlib::load(&proj, &env)?;
         let code = if cmd == "test" {
             vm::run_tests(&proj, &env, &test_res, None)
         } else {
@@ -512,17 +523,18 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             (_, true) => rust::Goal::PanicAbort,
             _ => rust::Goal::Usual,
         };
-        let rustc = rustc.unwrap_or_else(rust::Rustc::find);
+        let rustc = rustc.unwrap_or_else(rust::Rustc::find).get()?;
+        let rust_libs = rustlib::build(&proj, &env, &rustc.0, &rustc.1)?;
         let mut g = codegen_rs::Gen::new(&env);
         let (exe, _lock) = if cmd == "test" {
-            rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), goal, rustc)?
+            rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), goal, rustc, rust_libs)?
         } else {
             check_fakes(&proj, fakes)?;
             let (files, libs) = fuse::fused(&proj);
             let env = env::Env::build(files.iter().chain(&libs));
             let mut g = codegen_rs::Gen::new(&env);
             let name = if o.wasm { "app.wasm" } else { "app_rs" };
-            rust::compile(&out_dir, name, &g.main_program(&proj, fakes, goal), goal, rustc)?
+            rust::compile(&out_dir, name, &g.main_program(&proj, fakes, goal), goal, rustc, rust_libs)?
         };
         if cmd == "build" {
             println!("{}: zapisano {}", proj.name, exe.display());
@@ -639,7 +651,10 @@ fn kind_of(e: &toml::Entry) -> &str {
 // Zasoby, których program WebAssembly nie ma skąd wziąć: sieć, baza i programy na dysku.
 fn not_in_wasm(proj: &project::Project) -> Vec<Diag> {
     let entries = proj.toml.get("resources").map(Vec::as_slice).unwrap_or_default();
-    let mut bad = vec![];
+    let mut bad: Vec<Diag> = rustlib::warnings(proj)
+        .into_iter()
+        .map(|d| Diag::new(&d.file, d.line, "biblioteka w Ruście nie działa jeszcze z --target wasm"))
+        .collect();
     for e in entries {
         let why = match kind_of(e) {
             "Terminal" | "Clock" | "Random" | "Files" | "Window" | "Speaker" | "Threads" => continue,

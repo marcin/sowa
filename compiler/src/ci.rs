@@ -35,6 +35,8 @@ pub fn is_spec(p: &Project, path: &str) -> bool {
         || path == crate::docslock::FILE
         || under(&p.src_dir)
         || under(&p.docs_dir)
+        // Kodu w Ruście kompilator nie sprawdza, więc musi go przeczytać człowiek.
+        || p.rust && under("rust")
         || ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"].contains(&path)
         || p.codeowners.iter().any(|(pat, _)| glob_match(pat, path))
 }

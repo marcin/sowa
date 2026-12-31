@@ -19,9 +19,12 @@ pub fn full(f: &SourceFile, name: &str) -> String {
     of(f).map_or_else(|| name.to_string(), |d| format!("{}.{}", d, name))
 }
 
-// Podpowiedź do nieznanej nazwy, gdy jest ona w którymś katalogu.
+// Podpowiedź do nieznanej nazwy, gdy jest ona w którymś katalogu albo bibliotece, także gdy brakuje `rust.` lub
+// stoi ono niepotrzebnie.
 pub fn hint<'a>(name: &str, known: impl Iterator<Item = &'a String>) -> String {
-    let mut all: Vec<&str> = known.filter(|k| k.split_once('.').is_some_and(|(_, n)| n == name)).map(|k| k.as_str()).collect();
+    let rust = |long: &str, short: &str| long.strip_prefix("rust.") == Some(short);
+    let fits = |k: &&String| library::split(k).is_some_and(|(_, n)| n == name) || rust(k, name) || rust(name, k);
+    let mut all: Vec<&str> = known.filter(fits).map(|k| k.as_str()).collect();
     all.sort_unstable();
     all.dedup();
     if all.is_empty() { String::new() } else { format!("; jest {}", all.join(" i ")) }
@@ -41,7 +44,11 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
                 let m = format!("nazwa katalogu {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(d));
                 diags.push(Diag::new(&f.path, 0, m));
             }
-            if let Some(e) = p.toml.get(library::SECTION).and_then(|es| es.iter().find(|e| e.key == d)) {
+            if d == library::RUST && library::any_rust(p) {
+                let m = format!("katalog {}/{} musi nazywać się inaczej, bo w kodzie {}. stoi przed bibliotekami w Ruście", root, d, d);
+                diags.push(Diag::new(&f.path, 0, m));
+            }
+            if let Some(e) = p.toml.get(library::SECTION).and_then(|es| es.iter().find(|e| e.key == d && !library::is_rust(e))) {
                 let m = format!("{} to także katalog {}/{}; nazwij bibliotekę inaczej: {}", d, root, d, library::renamed(p, e));
                 diags.push(Diag::new("sowa.toml", e.line, m));
             }

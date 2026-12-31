@@ -2,6 +2,7 @@
 
 use crate::ast::*;
 use crate::lexer::{HtmlPart, Tok, Token, lex, lex_file};
+use crate::library;
 
 pub struct Parser {
     toks: Vec<Token>,
@@ -306,12 +307,16 @@ impl Parser {
         }
     }
 
-    // Typ albo wariant z biblioteki: `slownie.Currency` to jedna nazwa z kropką.
+    // Typ albo wariant z biblioteki: `slownie.Currency` i `rust.gzip.UnpackError` to jedna nazwa z kropkami.
     fn lib_name(&mut self, name: String) -> R<String> {
         if name.starts_with(char::is_uppercase) || !self.eat_sym(".") {
             return Ok(name);
         }
-        Ok(format!("{}.{}", name, self.ident()?))
+        let own = self.ident()?;
+        if name == library::RUST && !own.starts_with(char::is_uppercase) && self.eat_sym(".") {
+            return Ok(format!("{}.{}.{}", name, own, self.ident()?));
+        }
+        Ok(format!("{}.{}", name, own))
     }
 
     fn type_term(&mut self) -> R<TypeExpr> {

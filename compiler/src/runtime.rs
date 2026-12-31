@@ -2581,6 +2581,64 @@ pub fn dec_lit(t: &str) -> V {
     dec(t).unwrap_or(V::Unit)
 }
 
+// ---------- kod w Ruście ----------
+
+// Argument dla biblioteki w Ruście (rustlib.rs): liczba albo początek i długość tekstu lub bajtów.
+#[repr(C)]
+pub struct RustArg {
+    pub num: i64,
+    pub ptr: *const u8,
+    pub len: usize,
+}
+// Nakładka oddaje wynik przez to wywołanie: rodzaj, liczba i bajty, które trzeba od razu skopiować.
+pub type RustPut = extern "C" fn(*mut std::ffi::c_void, u32, i64, *const u8, usize);
+pub type RustFn = unsafe extern "C" fn(*const RustArg, *mut std::ffi::c_void, RustPut);
+
+// Woła funkcję z biblioteki w Ruście. `errors` to warianty błędu z typu jej wyniku.
+#[cold]
+#[inline(never)]
+pub fn rust_call(f: RustFn, name: &str, errors: &[&str], args: &[V]) -> R {
+    extern "C" fn put(to: *mut std::ffi::c_void, kind: u32, num: i64, ptr: *const u8, len: usize) {
+        // SAFETY: `to` to `got` poniżej, a nakładka podaje długość własnych danych, które żyją do końca wywołania.
+        unsafe {
+            let bytes = if len == 0 { vec![] } else { std::slice::from_raw_parts(ptr, len).to_vec() };
+            *(to as *mut (u32, i64, Vec<u8>)) = (kind, num, bytes);
+        }
+    }
+    let mut to = vec![];
+    for x in args {
+        let (num, data) = match x {
+            V::Int(n) => (*n, &[][..]),
+            V::Float(x) => (x.to_bits() as i64, &[][..]),
+            V::Bool(b) => (*b as i64, &[][..]),
+            V::Str(t) => (0, t.as_bytes()),
+            V::Bytes(b) => (0, &b[..]),
+            _ => return terr(format!("{}: {} nie da się przekazać do Rusta", name, show(x))),
+        };
+        to.push(RustArg { num, ptr: data.as_ptr(), len: data.len() });
+    }
+    let mut got = (6u32, 0i64, vec![]);
+    // SAFETY: nakładka czyta tyle argumentów, ile funkcja ma parametrów, a ich typy sprawdziła już funkcja w Sowie.
+    unsafe { f(to.as_ptr(), &raw mut got as *mut std::ffi::c_void, put) };
+    let (kind, num, bytes) = got;
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap_or_default();
+    match kind {
+        0 => int(Some(num)),
+        1 => float(f64::from_bits(num as u64)),
+        2 => Ok(V::Bool(num != 0)),
+        3 => Ok(s(&text(bytes))),
+        4 => Ok(V::Bytes(Rc::new(bytes))),
+        5 => {
+            let got = text(bytes);
+            match errors.iter().find(|e| e.rsplit('.').next() == Some(&got)) {
+                Some(e) => Ok(vsing(e)),
+                None => terr(format!("{}: kod w Ruście zwrócił błąd {}, a typ wyniku go nie ma", name, got)),
+            }
+        }
+        _ => terr(format!("{}: panika w Ruście: {}", name, text(bytes))),
+    }
+}
+
 // ---------- Float ----------
 
 // Wynik działania na Float: NaN i nieskończoność nie są wartościami Sowy, a −0 to 0.

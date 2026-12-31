@@ -30,6 +30,11 @@ fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFil
   env = names.build(project.files + project.lib_files)
   terminal.write_error(try warnings(project, env, files, command == "check"))
   if command == "build"
+    match load.rust_library(project)
+      String name =>
+        message = ": biblioteka " + name + " jest w Ruście, a ten kompilator jej nie dołączy; użyj sowa build z kompilatora w Ruście"
+        return Failure(code: 1, message: project.name + message)
+      NoKey => _ = command
     return try build(project, env, files, templates, output)
   terminal.write_error(diag_lines("uwaga", skipped_proofs(project)))
   code = len(project.files.filter(f => f.is_impl))
