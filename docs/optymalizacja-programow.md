@@ -1,0 +1,126 @@
+# Jak pisać szybkie programy
+
+Zasady wyszły z pracy nad [bmd](../examples/bmd/), [bcsv](../examples/bcsv/) i [Doomem](../examples/doom/). Przy każdej jest zmierzony zysk (Apple M3 Ultra, 28 rdzeni). Pisz tak od razu, bo żadna z nich nie utrudnia czytania. Gdy szybsza wersja jest mniej czytelna, najpierw zmierz, czy to miejsce w ogóle ma znaczenie.
+
+Przyspieszaj w `impl/`. `src/` pisz dla czytelnika i nie zmieniaj go dla szybkości.
+
+## W skrócie
+
+1. Czy coś już było, sprawdzaj w `Map`, a nie w rosnącej liście.
+2. Pracę nad pojedynczymi elementami trzymaj w osobnej pętli. Kompilator podzieli ją między rdzenie.
+3. Dla częstego, prostego przypadku zrób krótką drogę na początku funkcji.
+4. Nie trzymaj drugiej kopii listy, którą zmieniasz.
+5. Bajty i kolory trzymaj w `Bytes`, a nie w `List<Int>`.
+6. Mierz program z `sowa build`, na dwóch rozmiarach danych.
+
+## Najpierw liczba kroków
+
+**Szukanie w liście, która rośnie, jest kwadratowe.** `contains(used, id)` przegląda całą listę, więc dwa razy dłuższy plik to cztery razy dłuższa praca. `Map` znajduje od razu:
+
+```
+fn repeated(names: List<String>) -> List<String>
+  var seen = empty_map()
+  var out = []
+  for name in names
+    if has_key(seen, name)
+      out = out + [name]
+    seen = put(seen, name, true)
+  return out
+```
+
+W bmd tak liczone są identyfikatory nagłówków. Plik 114 MB zamieniał się w HTML 2,73 s, a teraz 0,20 s.
+
+**Zapamiętaj wynik szukania.** Jeśli coś się nie zmienia, policz to raz i trzymaj w polu rekordu. W Doomie każda postać pamięta sektor, w którym stoi, zamiast szukać go w każdej klatce.
+
+**Ogranicz długość danych od obcych.** Kilka miejsc w programie zawsze może zostać wolnych dla złośliwego wejścia, więc serwer powinien odrzucić za długi tekst.
+
+## Pętle, które dzielą się między rdzenie
+
+Program z `sowa build` [sam dzieli długie pętle](kompilacja.md#pętle-na-wielu-rdzeniach). Pętla się nadaje, gdy:
+
+- jest w funkcji bez uprawnień,
+- w każdym obrocie robi coś większego: woła funkcję programu albo ma w sobie drugą pętlę,
+- z obrotu na obrót przechodzi tylko dopisywanie do listy lub tekstu, suma, licznik zmieniany o stałą liczbę albo zmienna, która co jakiś czas wraca do wartości początkowej.
+
+**Nie mieszaj drogiej pracy ze stanem zależnym od wszystkich obrotów.** `Map` z tym, co już było, zmusza całą pętlę do liczenia po kolei. Podziel ją na dwie:
+
+```
+// Droga praca, każdy element osobno: dzieli się między rdzenie.
+fn all_keys(titles: List<String>) -> List<String>
+  var out = []
+  for title in titles
+    out = out + [key(title)]
+  return out
+
+// Tania praca po kolei.
+fn first_ones(titles: List<String>) -> List<String>
+  var seen = empty_map()
+  var out = []
+  for name in all_keys(titles)
+    if not has_key(seen, name)
+      out = out + [name]
+      seen = put(seen, name, true)
+  return out
+```
+
+W bmd numeracja nagłówków w tej samej pętli co HTML dawała 14,8 ms na pliku 1,9 MB, a w osobnej funkcji 7,4 ms.
+
+**Czyść zmienne, gdy przestają być potrzebne.** Program tnie pętlę na kawałki i zgaduje, że zmienna ma na początku kawałka wartość początkową. Gdy akapit się skończył, ustaw `text = ""` od razu, a nie dopiero przy następnym akapicie. W bmd dało to 7,9 ms zamiast 9,4 ms.
+
+**Sprawdź, czy pętla się dzieli.** `SOWA_PAR=1 sowa build` wypisuje funkcje, w których pętla jest równoległa. Gdy twojej tam nie ma, sprawdź warunki wyżej.
+
+### Zwykła pętla czy `threads.map`
+
+Przy samych obliczeniach wybierz zwykłą pętlę. Korzysta z tych samych wątków co [`threads.map`](zalozenia.md#wątki) i nie potrzebuje uprawnienia: ta sama praca na tekstach trwa w obu 18 ms, a na jednym rdzeniu 176 ms. `threads.map` jest potrzebne, gdy program ma wysłać wiele zapytań `Http` naraz.
+
+## Teksty
+
+**Dopisuj przez `out = out + …`.** Tekst i lista rosną wtedy w miejscu, bez kopiowania. Nie trzeba zbierać kawałków w liście, żeby na końcu użyć `join`.
+
+**Dziel przez `split`.** Kawałki nie kopiują tekstu, tylko pamiętają miejsce w nim. `split` i `contains` przeglądają po kilkanaście bajtów naraz, a duży tekst na kilku rdzeniach, więc są dużo szybsze niż pętla po `chars`.
+
+**Zacznij od krótkiej drogi.** Większość danych jest prosta, a jedno sprawdzenie na początku pozwala pominąć całą trudną część:
+
+```
+fn unquoted(cell: String) -> String
+  if not contains(cell, "\"")
+    return cell
+  return join(split(cell, "\"\""), "\"")
+```
+
+W bcsv plik bez cudzysłowów idzie prosto przez `split`: `count` na 56 MB trwa 9 ms zamiast 17 ms. Podobnie `parse_float` przed wyrażeniem regularnym skróciło `filter` z 1101 do 352 ms.
+
+## Listy i rekordy
+
+**Nie trzymaj drugiej kopii listy, którą zmieniasz.** Lista zmienia się w miejscu tylko wtedy, gdy nikt inny jej nie ma. Tu przy pierwszej zmianie kopiuje się cała, bo `game` nadal ją trzyma:
+
+```
+fn slow_hit(game: Game, i: Int) -> Game
+  var lives = game.lives
+  lives = replace_at(lives, i, 0)
+  return game with lives: lives
+```
+
+Tu nic się nie kopiuje:
+
+```
+fn hit(game: Game, i: Int) -> Game
+  return game with lives: replace_at(game.lives, i, 0)
+```
+
+Jedna taka zmiana skróciła start Dooma z 51 do 25 ms.
+
+**Małe liczby trzymaj w `Bytes`.** Liczba od 0 do 255 zajmuje w `Bytes` jeden bajt, a w `List<Int>` osiem. Dotyczy to kolorów, obrazów i danych z plików.
+
+**Przygotuj miejsce raz.** Gdy długość wyniku jest znana, a kolejność wypełniania dowolna, zrób listę od razu całą i podmieniaj elementy przez `replace_at`.
+
+**W pętlach po numerach pisz `while i < koniec`** ze stałym krokiem i sięgaj do listy przez `at`, `replace_at` i `len`. Program sprawdza wtedy numery raz przed pętlą, a nie w każdym obrocie. Listę z pola rekordu włóż przed pętlą do zmiennej: `colors = scene.colors`.
+
+## Jak mierzyć
+
+- **Mierz `sowa build`.** `sowa run` i `sowa test` służą do szybkiej pracy, a program działa w nich wiele razy wolniej. `--native` buduje najszybciej, ale nie dzieli pętli.
+- **Zmierz dwa rozmiary danych**, np. 2 i 20 MB. Gdy czas rośnie szybciej niż dane, szukaj kwadratu, zanim zaczniesz cokolwiek innego.
+- **Porównuj na przemian**: stara wersja, nowa, stara, nowa, i bierz medianę z kilkunastu prób.
+- **Zmierz też z `SOWA_THREADS=1`.** Widać wtedy, ile daje sam kod, a ile rdzenie. Na zwykłym laptopie rdzeni jest kilka razy mniej.
+- **Znajdź wolne miejsce, zanim coś zmienisz.** `SOWA_SYMBOLS=1 sowa build` zostawia w programie nazwy funkcji, więc `sample` na macOS i `perf` na Linuksie pokażą, która zajmuje czas.
+- **Po zmianie porównaj wyjście bajt w bajt** ze starą wersją na dużym pliku i na losowych danych. Dziel je też na najmniejsze kawałki przez `SOWA_THREADS=test`.

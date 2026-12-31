@@ -6,14 +6,14 @@ W skrócie:
 
 - **W pracy Sowa jest szybsza.** Od zmiany w kodzie do wyniku testów mija 0,03 s, a w Bloodzie 0,76 s.
 - **Gotowy program Sowa buduje szybciej**: po zmianie `sowa build` (przez Rust, domyślnie) trwa 0,42 s, `sowa build --native` 0,02 s, a Blood 0,51 s.
-- **Na małym pliku różnicy nie widać**: README tego repozytorium (10 KB) wszystkie programy zamieniają w ok. 2 ms. Program po `sowa build` i w Bloodzie ma po 666 KB, a po `--native` 995 KB.
-- **Na pliku ok. 2 MB szybszy jest Blood, a na 30 MB trochę szybsza jest Sowa.** Plik 1,9 MB Blood zamienia w 7,4 ms, a Sowa po `sowa build` w 9,6 ms. Przy 30 MB jest to 81 i 76 ms. Sowa używa przy tym wielu rdzeni, a Blood jednego. Program po `--native` też używa jednego i jest 5–8 razy wolniejszy od Blooda.
+- **Na małym pliku różnicy nie widać**: README tego repozytorium (10 KB) wszystkie programy zamieniają w ok. 2 ms. Program po `sowa build` ma 765 KB, po `--native` 1028 KB, a w Bloodzie 666 KB.
+- **Na pliku ok. 2 MB czasy są podobne, a na 30 MB Sowa jest 2,2 raza szybsza.** Plik 1,9 MB Sowa po `sowa build` zamienia w 7,1 ms, a Blood w 7,6 ms. Przy pliku 2,1 MB po polsku jest to 8,5 i 7,5 ms, a przy 30 MB 36 i 80 ms. Sowa używa przy tym wielu rdzeni, a Blood jednego. Program po `--native` też używa jednego i jest 5–7 razy wolniejszy od Blooda.
 
 ## Co porównano
 
 Oryginalny `bmd` umie więcej niż kopia w Sowie, np. koloruje wyjście w terminalu. Porównanie czasów budowania z całym `bmd` byłoby więc na korzyść Sowy. Dlatego w Bloodzie powstał mały program o tym samym zakresie: czyta standardowe wejście, woła `md.to_html` z oryginalnego pakietu `pkg/md` i wypisuje wynik. Pakiety są bez własnych testów.
 
-Testy są wspólne. To 281 wejść z testów `pkg/md` z wynikiem wypisanym przez `bmd --html`, zapisanych w obu językach. W Sowie dochodzą do nich 83 przykłady z `src/`, więc `sowa test` uruchamia 364 testy, a `blood test` 281.
+Testy są wspólne. To 281 wejść z testów `pkg/md` z wynikiem wypisanym przez `bmd --html`, zapisanych w obu językach. W Sowie dochodzą do nich 83 przykłady z `src/`, więc `sowa test` uruchamiał w tym pomiarze 364 testy, a `blood test` 281. Trzy testy z `tests/` powstały później.
 
 ## Zgodność bajt w bajt
 
@@ -25,6 +25,8 @@ Wyjście `sowa build` porównano z `bmd --html`:
 | jeden plik 1,9 MB sklejony z plików `.md` | 0 |
 | 15 000 losowych dokumentów z kawałków składni Markdowna | 0 |
 | 1500 losowych dokumentów z powtarzającymi się nagłówkami | 0 |
+| 6000 losowych dokumentów, także z pętlą pociętą na najmniejsze kawałki i po `--native` | 0 |
+| plik 30 MB | 0 |
 | 60 wejść z tysiącami powtórzeń jednego znaku albo zapisu | 0 |
 
 `sowa run` daje to samo co program po `sowa build`.
@@ -56,15 +58,15 @@ Gotowy program, 2026-12-30, Blood 0.0.26 (po zmianie mediana z 7 prób, od zera 
 
 ## Szybkość programu
 
-Czas całego procesu i największe zużycie pamięci na Apple M3 Ultra, 2026-12-30, Blood 0.0.26. Wejście to plik podany przez `<`, a wyjście trafia do `/dev/null`. Programy działały na przemian. Mediana z 41 uruchomień dla małego pliku, z 21 dla plików ok. 2 MB i z 9 dla 30 MB. Wynik wszystkich trzech jest identyczny.
+Czas całego procesu i największe zużycie pamięci na Apple M3 Ultra, 2026-12-31, Blood 0.0.26. Wejście to plik podany przez `<`, a wyjście trafia do `/dev/null`. Programy działały na przemian. Mediana z 41 uruchomień dla małego pliku, z 21 dla plików ok. 2 MB i z 9 dla 30 MB. Wynik wszystkich trzech jest identyczny.
 
 | Program | plik 10 KB | plik 1,9 MB, głównie po angielsku | pamięć | plik 2,1 MB, po polsku | pamięć | plik 30 MB | pamięć | rozmiar programu |
 |---|---|---|---|---|---|---|---|---|
-| `sowa build` (Rust, domyślnie) | 1,9 ms | 9,6 ms | 23 MB | 10,3 ms | 21 MB | **76 ms** | 238 MB | 666 KB |
-| `sowa build --native` | 2,0 ms | 36 ms | 15 MB | 54 ms | 14 MB | 516 ms | **165 MB** | 995 KB |
-| Blood `--release` | 1,8 ms | **7,4 ms** | **11 MB** | **7,2 ms** | **11 MB** | 81 ms | 174 MB | 666 KB |
+| `sowa build` (Rust, domyślnie) | 1,8 ms | **7,1 ms** | 16 MB | 8,5 ms | 17 MB | **36 ms** | 182 MB | 765 KB |
+| `sowa build --native` | 2,0 ms | 36 ms | 12 MB | 53 ms | 13 MB | 518 ms | **137 MB** | 1028 KB |
+| Blood `--release` | 1,8 ms | 7,6 ms | **11 MB** | **7,5 ms** | **11 MB** | 80 ms | 174 MB | **666 KB** |
 
-Sowa po `sowa build` [dzieli długie pętle między rdzenie](../../../docs/kompilacja.md#pętle-na-wielu-rdzeniach), tu do 20 z 28. Na jednym rdzeniu (`SOWA_THREADS=1`) plik 1,9 MB zajmuje jej 22 ms, a 2,1 MB 27 ms. Wszystkie rdzenie razem pracują 52 i 69 ms, a w Bloodzie 8 ms. Na komputerze z kilkoma rdzeniami Blood byłby więc szybszy także przy 30 MB.
+Sowa po `sowa build` [dzieli długie pętle między rdzenie](../../../docs/kompilacja.md#pętle-na-wielu-rdzeniach), tu do 20 z 28. Na jednym rdzeniu (`SOWA_THREADS=1`) plik 1,9 MB zajmuje jej 18 ms, 2,1 MB 22 ms, a 30 MB 239 ms. Wszystkie rdzenie razem pracują 22, 29 i 344 ms, a w Bloodzie 6, 6 i 76 ms. Na mniejszym komputerze przewaga maleje. Przy 8 wątkach te trzy pliki trwają 6,9, 7,7 i 51 ms, a przy 4 wątkach 8,6, 9,6 i 79 ms.
 
 Pozostałe sposoby, zmierzone 2026-12-29 na podobnych plikach z Bloodem 0.0.23:
 
@@ -82,11 +84,11 @@ Wcześniej były tu dla pliku 1,9 MB czasy 36 ms (Sowa) i 22 ms (Blood), czyli r
 
 `sowa test` i `sowa run` nie tworzą kodu maszynowego. Kompilator zamienia program na funkcje w pamięci i od razu je uruchamia, więc nie ma na co czekać. Ceną jest wolniejsze działanie przy dużej pracy.
 
-`sowa build --native` też nie czeka na rustc: sam tworzy kod maszynowy, ale upraszcza go mniej niż rustc. Nie dzieli też pętli między rdzenie. Dlatego program działa tu ok. 4–7 razy wolniej niż po `sowa build`.
+`sowa build --native` też nie czeka na rustc: sam tworzy kod maszynowy, ale upraszcza go mniej niż rustc. Nie dzieli też pętli między rdzenie. Dlatego program działa tu 5–14 razy wolniej niż po `sowa build`.
 
 `sowa build` zapisuje każdą funkcję jako osobny plik Rusta, a rustc pamięta wynik dla każdego pliku. Po zmianie jednej funkcji kompiluje tylko ją i te, w które została wklejona. Runtime jest gotową biblioteką wbudowaną w `sowa`.
 
-Gotowy program w Bloodzie robi to samo dużo mniejszą pracą procesora, głównie z trzech powodów:
+Gotowy program w Bloodzie robi to samo 4–5 razy mniejszą pracą procesora, głównie z trzech powodów:
 
 - przechowuje pozycje w tekście i pisze HTML od razu do jednego bufora. Kopia w Sowie buduje najpierw listę zdarzeń, a dla każdego akapitu osobno HTML i sam tekst. Zmiana wymagałaby innej specyfikacji w `src/`,
 - szuka znaków specjalnych w blokach po 16–64 bajty naraz (SIMD). Runtime Sowy też to robi, ale w mniejszej liczbie miejsc,
@@ -94,7 +96,7 @@ Gotowy program w Bloodzie robi to samo dużo mniejszą pracą procesora, główn
 
 ## Co ta kopia poprawiła w Sowie
 
-Pierwsza wersja tej kopii budowała się 6,0 s i zamieniała plik 1,9 MB w 382 ms. Teraz to w `sowa build` 0,42 s i 9,6 ms. Język się nie zmienił, tylko kompilator i ciała funkcji w `impl/`:
+Pierwsza wersja tej kopii budowała się 6,0 s i zamieniała plik 1,9 MB w 382 ms. Teraz to w `sowa build` 0,42 s i 7,1 ms. Język się nie zmienił, tylko kompilator i ciała funkcji w `impl/`:
 
 - **Budowanie po funkcji**, jak wyżej, z gotowym runtime.
 - **Napisy.** Tekst do 15 bajtów leży w samej wartości, a wycinek i `chars(t)` nie kopiują tekstu. `out = out + …` dopisuje w miejscu, także w `sowa run`.
@@ -102,7 +104,9 @@ Pierwsza wersja tej kopii budowała się 6,0 s i zamieniała plik 1,9 MB w 382 m
 - **Pamięć.** Małe bloki wracają na listę i są używane ponownie, zamiast chodzić za każdym razem do systemu.
 - **Program na macOS** nie zawiera biblioteki standardowej Rusta, więc jest mniejszy i szybciej startuje. Na Linuksie zawiera ją nadal.
 - **Pętle na wielu rdzeniach** i łączenie pętli, która buduje listę, z tą, która po niej przechodzi. Kod przykładu się przez to nie zmienił.
-- **Tekst z polskimi literami** nie jest już wyraźnie wolniejszy: plik 2,1 MB przyspieszył z 34 do 10 ms.
+- **Identyfikatory nagłówków** liczy osobna funkcja, która pamięta zajęte nazwy w `Map`, a nie w liście. Reszta pracy dzieli się przez to między rdzenie, a czas nie rośnie już z kwadratem liczby nagłówków: plik 114 MB trwał 2,73 s, a trwa 0,20 s. Ta i podobne zasady są w [optymalizacja-programow.md](../../../docs/optymalizacja-programow.md).
+- **Wątki nie przeszkadzają sobie w pamięci**: nie zapisują już miejsc obok danych, które czytają inne. Plik 30 MB przyspieszył razem z poprzednią zmianą z 76 do 36 ms.
+- **Tekst z polskimi literami** nie jest już wyraźnie wolniejszy: plik 2,1 MB przyspieszył z 34 do 8,5 ms.
 - **Długi `match` z napisu na napis** jest tablicą. Tu to 2125 nazw znaków takich jak `&copy;`.
 
 ## Słaby punkt
