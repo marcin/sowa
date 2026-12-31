@@ -9,22 +9,26 @@ fn answer(command: Command, text: String, headers: Bool, dialect: Dialect) -> St
   example answer(Headers, "a,\"b,c\"\n", true, comma()) == "1\ta\n2\tb,c\n"
   example answer(Count, "a\n\"x", true, comma()) == Failed(message: "unclosed quote at line 2, byte 3")
 
-fn read_and_answer(work: Work, terminal: Terminal, files: Files) -> List<String> | Failure | ReadError | FileError
+type Answer = Answered
+
+fn read_and_answer(work: Work, terminal: Terminal, files: Files) -> Answer | Failure | ReadError | FileError
   desc
-    Wynik polecenia dla pliku albo stdin, podzielony na kawałki. Czyta kawałkami i nie trzyma w pamięci całego pliku.
-    `headers` kończy po pierwszym wierszu.
+    Czyta plik albo stdin kawałkami i od razu wypisuje wynik, więc nie trzyma w pamięci całego pliku ani wyniku.
+    Gdy błąd jest dalej w pliku, początek wyniku jest już wypisany. `headers` kończy po pierwszym wierszu.
   doc zalozenia.md#czytanie
 
   example
     files.write("a.csv", "a,b\n1,2\n") == FileSaved
     count = Work(command: Count, source: InFile(path: "a.csv"), headers: true, dialect: comma())
-    read_and_answer(count, terminal, files) == ["1\t2\n"]
+    read_and_answer(count, terminal, files) == Answered
+    run_main(args: ["count", "a.csv"]).output == "1\t2\n"
   example
     count = Work(command: Count, source: InFile(path: "brak.csv"), headers: true, dialect: comma())
     read_and_answer(count, terminal, files) == NoFile
   example
     count = Work(command: Count, source: Stdin, headers: true, dialect: comma())
-    read_and_answer(count, terminal, files) == ["0\t0\n"]
+    read_and_answer(count, terminal, files) == Answered
+    run_main(args: ["count"]).output == "0\t0\n"
 
 fn select_columns(table: Table, columns: List<Int(α >= 0)>, dialect: Dialect) -> String
   desc Same wybrane kolumny każdego wiersza. Brakująca komórka jest pusta.
