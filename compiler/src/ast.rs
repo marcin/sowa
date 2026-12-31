@@ -339,14 +339,14 @@ pub enum ExprKind {
 }
 
 impl Expr {
-    // `x.lines(...)` albo `try x.lines(...)`: metoda i czy stoi przed nią try. W `for` czytamy wtedy
-    // wiersze po jednym, zamiast całej listy naraz.
+    // `x.lines(...)`, `x.chunks(...)` albo to samo po `try`: metoda i czy stoi przed nią try. W `for` czytamy
+    // wtedy po jednym wierszu albo kawałku, zamiast całej listy naraz.
     pub fn lines_call(&self) -> Option<(&Expr, bool)> {
         let (m, tried) = match &self.kind {
             ExprKind::Try(x) => (&**x, true),
             _ => (self, false),
         };
-        matches!(&m.kind, ExprKind::Method { name, .. } if name == "lines").then_some((m, tried))
+        matches!(&m.kind, ExprKind::Method { name, .. } if name == "lines" || name == "chunks").then_some((m, tried))
     }
 }
 

@@ -8,10 +8,11 @@ Przyspieszaj w `impl/`. `src/` pisz dla czytelnika i nie zmieniaj go dla szybko�
 
 1. Czy coś już było, sprawdzaj w `Map`, a nie w rosnącej liście.
 2. Pracę nad pojedynczymi elementami trzymaj w osobnej pętli. Kompilator podzieli ją między rdzenie.
-3. Dla częstego, prostego przypadku zrób krótką drogę na początku funkcji.
-4. Nie trzymaj drugiej kopii listy, którą zmieniasz.
-5. Bajty i kolory trzymaj w `Bytes`, a nie w `List<Int>`.
-6. Mierz program z `sowa build`, na dwóch rozmiarach danych.
+3. Duży plik czytaj kawałkami.
+4. Dla częstego, prostego przypadku zrób krótką drogę na początku funkcji.
+5. Nie trzymaj drugiej kopii listy, którą zmieniasz.
+6. Bajty i kolory trzymaj w `Bytes`, a nie w `List<Int>`.
+7. Mierz program z `sowa build`, na dwóch rozmiarach danych.
 
 ## Najpierw liczba kroków
 
@@ -73,6 +74,27 @@ W bmd numeracja nagłówków w tej samej pętli co HTML dawała 14,8 ms na pliku
 
 Przy samych obliczeniach wybierz zwykłą pętlę. Korzysta z tych samych wątków co [`threads.map`](zalozenia.md#wątki) i nie potrzebuje uprawnienia: ta sama praca na tekstach trwa w obu 18 ms, a na jednym rdzeniu 176 ms. `threads.map` jest potrzebne, gdy program ma wysłać wiele zapytań `Http` naraz.
 
+## Duże pliki
+
+**Czytaj kawałkami i licz od razu.** `files.read(path)` trzyma w pamięci cały plik. Pętla po [`files.chunks(path)`](zalozenia.md#terminal-i-pliki) daje po kilka MB całych linii. Policz z kawałka to, co potrzebne, dodaj do wyniku i zapomnij kawałek:
+
+```
+fn count_all(path: String, files: Files) -> Int | NotText | FileError
+  var count = 0
+  for chunk in try files.chunks(path)
+    text = to_text(chunk) as String or return NotText
+    count = count + count_errors(text)
+  return count
+```
+
+Pracę nad kawałkiem daj do funkcji bez uprawnień, tu `count_errors`. Tylko jej pętle dzielą się między rdzenie.
+
+W bcsv `count` na pliku 560 MB zajmuje 58 MB pamięci zamiast 683 MB, a `headers` kończy po pierwszym wierszu: 1,9 ms zamiast 67 ms. Na pliku ok. 60 MB cały plik naraz jest o 2–5 ms szybszy, bo program rzadziej dzieli pracę między wątki.
+
+**Zadbaj o to, co przechodzi do następnego kawałka.** Kawałek kończy się po linii, ale komórka CSV w cudzysłowie może trwać dalej. Trzymaj jej początek w rekordzie ze stanem, tak jak `read_next` w bcsv.
+
+**`lines` wybieraj do małej pracy na wierszu** i do czytania na bieżąco. Pętla jest prostsza, ale działa na jednym rdzeniu.
+
 ## Teksty
 
 **Dopisuj przez `out = out + …`.** Tekst i lista rosną wtedy w miejscu, bez kopiowania. Nie trzeba zbierać kawałków w liście, żeby na końcu użyć `join`.
@@ -88,7 +110,7 @@ fn unquoted(cell: String) -> String
   return join(split(cell, "\"\""), "\"")
 ```
 
-W bcsv plik bez cudzysłowów idzie prosto przez `split`: `count` na 56 MB trwa 9 ms zamiast 17 ms. Podobnie `parse_float` przed wyrażeniem regularnym skróciło `filter` z 1101 do 352 ms.
+W bcsv plik bez cudzysłowów idzie prosto przez `split`: `count` na 56 MB przyspieszył z 17 do 9 ms. Podobnie `parse_float` przed wyrażeniem regularnym skróciło `filter` z 1101 do 352 ms.
 
 ## Listy i rekordy
 

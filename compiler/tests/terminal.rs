@@ -452,7 +452,7 @@ fn bledne_wywolania_metod() {
     for (line, msg) in [
         ("a = term.args", "args to metoda Terminal, a wywołanie ma nawiasy: term.args()"),
         ("a = term.argv", "term (Terminal) nie ma pola argv"),
-        ("term.println(\"a\")", "term (Terminal) nie ma metody println; dostępne: args, read, read_line, lines, read_bytes, write, write_bytes, write_error, exit"),
+        ("term.println(\"a\")", "term (Terminal) nie ma metody println; dostępne: args, read, read_line, lines, read_bytes, chunks, write, write_bytes, write_error, exit"),
         ("a = term.lines(1)", "Terminal.lines bierze 0 argumentów, a dostaje 1"),
         ("a = term.read_line(\"imię\")", "Terminal.read_line bierze 0 argumentów, a dostaje 1"),
         ("term.exit()", "Terminal.exit bierze 1 argument, a dostaje 0"),

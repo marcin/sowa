@@ -1,0 +1,14 @@
+# Projekt do testów `chunks` (compiler/tests/kawalki.rs): plik i wejście czytane kawałkami.
+[project]
+name = "kawalki"
+src  = "src"
+impl = "impl"
+docs = "docs"
+
+[resources]
+terminal = { type = "Terminal" }
+files    = { type = "Files", dir = "." }
+
+[resources.test]
+terminal = { type = "Terminal", input = "a\n\r\nż" }
+files    = { type = "Files", dir = "memory" }

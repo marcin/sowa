@@ -1539,9 +1539,11 @@ impl<'a> Vm<'a> {
         }
     }
 
-    // `for line in x.lines(...)`: pamięć nie zależy od długości pliku.
+    // `for line in x.lines(...)` i `for chunk in x.chunks(...)`: pamięć nie zależy od długości pliku.
     fn for_lines(&mut self, s: &Stmt, var: &str, m: &Expr, tried: bool, body: &[Stmt], cx: &mut Cx) -> S {
-        let ExprKind::Method { obj, args, .. } = &m.kind else { unreachable!() };
+        let ExprKind::Method { obj, name, args, .. } = &m.kind else { unreachable!() };
+        let name = self.intern(name);
+        let chunks = name == "chunks";
         let items: Vec<&Expr> = std::iter::once(&**obj).chain(args.iter().map(|a| &a.value)).collect();
         let (items, _) = self.items(&items, cx);
         let names: Vec<Option<&'static str>> = args.iter().map(|a| a.name.as_ref().map(|n| self.intern(n))).collect();
@@ -1560,15 +1562,18 @@ impl<'a> Vm<'a> {
                     None => pos.push(v),
                 }
             }
-            match rt::lines_open(o, pos, named, line)? {
+            match rt::lines_open(o, name, pos, named, line)? {
                 Err(v) if tried => Err(Ctl::Ret(v)),
                 r => Ok(rt::for_lines(r)?),
             }
         };
+        let next = move |xs: &mut rt::Lines| -> Rr<Option<V>> {
+            Ok(if chunks { xs.chunk()?.map(V::Bytes) } else { xs.next()?.map(V::Str) })
+        };
         let d = cx.depth;
         let (b, cl) = self.looped(cx, |g, cx| {
             g.scoped(cx, |g, cx| {
-                g.declare(cx, var, s as *const Stmt as usize, &Kt::Str);
+                g.declare(cx, var, s as *const Stmt as usize, if chunks { &Kt::Bytes } else { &Kt::Str });
                 g.block(body, cx)
             })
         });
@@ -1576,8 +1581,8 @@ impl<'a> Vm<'a> {
         match b {
             S::A(b) => S::A(Box::new(move |f| {
                 let mut xs = open(f)?;
-                while let Some(x) = xs.next()? {
-                    f[d] = V::Str(x);
+                while let Some(x) = next(&mut xs)? {
+                    f[d] = x;
                     on(b(f), at)?;
                     clean(f, &cl);
                 }
@@ -1585,8 +1590,8 @@ impl<'a> Vm<'a> {
             })),
             S::R(b) => S::R(Box::new(move |f| {
                 let mut xs = open(f)?;
-                while let Some(x) = xs.next()? {
-                    f[d] = V::Str(x);
+                while let Some(x) = next(&mut xs)? {
+                    f[d] = x;
                     if let Some(v) = on(b(f), at)? {
                         return Ok(Some(v));
                     }
@@ -2232,6 +2237,7 @@ impl<'a> Vm<'a> {
             ("read" | "read_line", 0) => Kt::Str,
             ("read_bytes", 0) => Kt::Bytes,
             ("args" | "lines" | "pressed" | "held", 0) => Kt::list(Kt::Str),
+            ("chunks", 0) => Kt::list(Kt::Bytes),
             ("is_open", 0) => Kt::Bool,
             ("reverse", 0) if matches!(ts[0], Kt::List(_)) => ts[0].clone(),
             ("choice", 1) => ts[1].elem(),

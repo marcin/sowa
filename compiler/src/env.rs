@@ -97,20 +97,21 @@ pub const CAP_METHODS: [(&str, &[&str]); 13] = [
     ("Mailer", &["send"]),
     ("Server", &["serve"]),
     ("Random", &["int", "choice"]),
-    ("Terminal", &["args", "read", "read_line", "lines", "read_bytes", "write", "write_bytes", "write_error", "exit"]),
-    ("Files", &["read", "lines", "read_bytes", "write", "write_bytes", "append", "list", "remove"]),
+    ("Terminal", &["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]),
+    ("Files", &["read", "lines", "read_bytes", "chunks", "write", "write_bytes", "append", "list", "remove"]),
     ("ExecutableFiles", &["write"]),
     ("Window", &["is_open", "show", "set_title", "pressed", "held"]),
     ("Speaker", &["play"]),
     ("Threads", &["map"]),
 ];
 // Parametry i wynik metod Terminal, Files, ExecutableFiles, Window i Speaker. Metoda z `FileSaved` w wyniku coś zmienia.
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 24] = [
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 26] = [
     ("Terminal", "args", &[], &["List<String>"]),
     ("Terminal", "read", &[], &["String"]),
     ("Terminal", "read_line", &[], &["String"]),
     ("Terminal", "lines", &[], &["List<String>"]),
     ("Terminal", "read_bytes", &[], &["Bytes"]),
+    ("Terminal", "chunks", &[], &["List<Bytes>"]),
     ("Terminal", "write", &["text"], &[]),
     ("Terminal", "write_bytes", &["bytes"], &[]),
     ("Terminal", "write_error", &["text"], &[]),
@@ -118,6 +119,7 @@ pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 24] = [
     ("Files", "read", &["path"], &["String", "NotText", "FileError"]),
     ("Files", "lines", &["path"], &["List<String>", "FileError"]),
     ("Files", "read_bytes", &["path"], &["Bytes", "FileError"]),
+    ("Files", "chunks", &["path"], &["List<Bytes>", "FileError"]),
     ("Files", "write", &["path", "text"], &["FileSaved", "FileError"]),
     ("Files", "write_bytes", &["path", "bytes"], &["FileSaved", "FileError"]),
     ("Files", "append", &["path", "text"], &["FileSaved", "FileError"]),
@@ -141,11 +143,12 @@ pub const DB_METHODS: [(&str, &[&str]); 5] = [
 ];
 // Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów). Metody o tej samej nazwie
 // mają te same błędy, bo try_rest nie zna typu odbiorcy.
-pub const CAP_TRY: [(&str, &str, &[&str]); 10] = [
+pub const CAP_TRY: [(&str, &str, &[&str]); 11] = [
     ("Mailer", "send", &["MailError"]),
     ("Files", "read", &["NotText", "FileError"]),
     ("Files", "lines", &["FileError"]),
     ("Files", "read_bytes", &["FileError"]),
+    ("Files", "chunks", &["FileError"]),
     ("Files", "write", &["FileError"]),
     ("Files", "write_bytes", &["FileError"]),
     ("Files", "append", &["FileError"]),

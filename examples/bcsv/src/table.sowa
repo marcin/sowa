@@ -18,6 +18,30 @@ fn read_table(text: String, dialect: Dialect) -> Table
   example read_table("a\n\nb", comma()) == Table(rows: ["a", "", "b"], ending: Finished)
   example read_table("a,b\n1,\"x\n", comma()) == Table(rows: ["a,b"], ending: Unclosed(line: 2, byte: 7))
 
+type Reading
+  desc
+    Kolejna część pliku: wiersze, które się w niej skończyły, i ending, czyli jak skończyłby się plik, gdyby nic już
+    w nim nie było. started to początek wiersza, którego otwarta komórka trwa dalej, a lines i bytes to długość
+    wszystkich części do tej pory.
+
+  rows: List<String>
+  ending: Ending
+  started: List<String>
+  lines: Int
+  bytes: Int
+
+fn read_next(before: Reading, text: String, dialect: Dialect) -> Reading
+  desc Dzieli na wiersze następną część pliku. Każda oprócz ostatniej kończy się razem z linią.
+  doc zalozenia.md#czytanie
+
+  example read_next(nothing_read(), "a\n\"x\n", comma())
+    == Reading(rows: ["a"], ending: Unclosed(line: 2, byte: 3), started: ["\"x\n"], lines: 2, bytes: 5)
+  example read_next(read_next(nothing_read(), "a\n\"x\n", comma()), "y\",b\nc\n", comma())
+    == Reading(rows: ["\"x\ny\",b", "c"], ending: Finished, started: [], lines: 4, bytes: 12)
+
+fn nothing_read() -> Reading
+  desc Początek pliku, przed pierwszą częścią.
+
 fn cells(row: String, dialect: Dialect) -> List<String>
   desc Surowe komórki wiersza. Pusty wiersz nie ma żadnej.
 
