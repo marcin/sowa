@@ -2247,7 +2247,7 @@ mod tests {
     use super::*;
 
     fn run(src: &str, name: &str) -> Option<bool> {
-        let f = crate::parser::parse_file(src, "impl/t.sw", "t", true).unwrap_or_else(|d| panic!("{}", d));
+        let f = crate::parser::parse_file(src, "impl/t.impl.sowa", "t", true).unwrap_or_else(|d| panic!("{}", d));
         let files = vec![f];
         let env = Env::build(&files);
         prove(&env, name)
@@ -2418,7 +2418,7 @@ fn lambda(xs: List<Int>) -> Int(α >= 0)
     return 1
   return 0 - 1
 ";
-        let mut f = crate::parser::parse_file(src, "impl/t.sw", "t", true).unwrap_or_else(|d| panic!("{}", d));
+        let mut f = crate::parser::parse_file(src, "impl/t.impl.sowa", "t", true).unwrap_or_else(|d| panic!("{}", d));
         crate::ast::each_expr_file(&mut f, &mut |e| {
             if let ExprKind::Dec(s) = &mut e.kind {
                 e.kind = ExprKind::Float(std::mem::take(s));

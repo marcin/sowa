@@ -154,7 +154,7 @@ pub fn bare(err: &str) -> String {
             continue;
         }
         let parts = line.split_once("BŁĄD ").and_then(|(before, rest)| Some((before, rest.split_once(": ")?)));
-        let place = |p: &str| p.split_once(".sw:").or(p.split_once(".sowa:")).is_some_and(|(_, n)| n.parse::<usize>().is_ok());
+        let place = |p: &str| p.split_once(".impl.sowa:").or(p.split_once(".sowa:")).is_some_and(|(_, n)| n.parse::<usize>().is_ok());
         inside = false;
         match parts {
             Some((before, (at, what))) if place(at) => {

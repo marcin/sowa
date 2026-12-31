@@ -52,7 +52,7 @@ const TYPES_OUT: &str = r#"[1,2.5]
 
 #[test]
 fn zmiana_typu_elementow() {
-    let dir = files("podmiana-typy", &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.sw", TYPES)]);
+    let dir = files("podmiana-typy", &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.impl.sowa", TYPES)]);
     for args in RUNS {
         let o = sowa(&dir, args, b"");
         assert_eq!((o.code, o.text().as_str()), (Some(0), TYPES_OUT), "{args:?}: {}", o.stderr);
@@ -88,7 +88,7 @@ fn main(terminal: Terminal)
 
 #[test]
 fn bez_kopiowania_calej_listy() {
-    let dir = files("podmiana-w-miejscu", &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.sw", IN_PLACE)]);
+    let dir = files("podmiana-w-miejscu", &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.impl.sowa", IN_PLACE)]);
     let check = |what: &str, go: &dyn Fn() -> Out| {
         let start = std::time::Instant::now();
         let o = go();
@@ -137,7 +137,7 @@ fn first_byte(b: Bytes(len(α) > 0), x: Int(α >= 0 && α <= 255)) -> Bytes
 fn changed(xs: List<Int>, i: Int, b: Bytes) -> List<Int>
   return replace_at(xs, i, len(b))
 ";
-    let dir = files("podmiana-dowody", &[("sowa.toml", "[project]\nname = \"app\"\n"), ("src/app.sowa", src), ("impl/app.sw", imp)]);
+    let dir = files("podmiana-dowody", &[("sowa.toml", "[project]\nname = \"app\"\n"), ("src/app.sowa", src), ("impl/app.impl.sowa", imp)]);
     let out = sowa(&dir, &["check"], b"");
     let got: Vec<&str> = out.stderr.lines().filter_map(|l| l.strip_prefix("błąd: ")).collect();
     let want: Vec<String> = (15..20).map(|n| format!("src/app.sowa:{n}: proof nie zachodzi")).collect();

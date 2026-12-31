@@ -9,7 +9,7 @@ Grafika jest taka sama co do punktu. Obrazki i plansze to oryginalne pliki gry, 
 Przykład pokazuje:
 
 - całą grę jako jedną funkcję: stan i klawisz na wejściu, nowy stan i polecenia dla ekranu na wyjściu ([src/game.sowa](src/game.sowa)),
-- reguły, których przykłady to małe plansze narysowane znakami ([src/rules.sowa](src/rules.sowa), [tests/rules.sowa](tests/rules.sowa)),
+- reguły, których przykłady to małe plansze narysowane znakami ([src/rules.sowa](src/rules.sowa), [tests/rules.test.sowa](tests/rules.test.sowa)),
 - czytanie starych formatów plików: spakowanych obrazków, czcionek kreskowych i plansz ([docs/format-plikow.md](docs/format-plikow.md)),
 - pliki gry wbudowane w program i osobny katalog, do którego gra może pisać, włączone w [sowa.toml](sowa.toml),
 - pokaz w oknie bez zegara, liczony klatkami ([src/playback.sowa](src/playback.sowa)),

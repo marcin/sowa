@@ -59,7 +59,7 @@ fn main(db: Db, terminal: Terminal)
 
 #[test]
 fn usuwanie_i_transakcje() {
-    let dir = files("baza", &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.sw", IMPL)]);
+    let dir = files("baza", &[("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.impl.sowa", IMPL)]);
     let fast = sowa(&dir, &["test"], b"");
     assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
     same("sowa test", &fast, &sowa(&dir, &["test", "--release"], b""));
@@ -80,7 +80,7 @@ fn wiersz_z_innego_programu() {
   for name in terminal.lines()
     terminal.write(to_json(db.all<Item>(name)) + "\n")
 "#;
-    let dir = files("baza-wiersz", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sw", imp)]);
+    let dir = files("baza-wiersz", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
     let exes = build(&dir);
     assert_eq!(sowa(&dir, &["run"], b"pusta\n").text(), "[]\n");
     let ok = "[{\"id\":7,\"title\":\"A\"}]\n";
@@ -134,7 +134,7 @@ fn main(db: Db, terminal: Terminal)
     for key in ["1", "2", "3"]
       db.delete("a", key: key)
 "#;
-    let dir = files("baza-calosc", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sw", imp)]);
+    let dir = files("baza-calosc", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
     // Pierwsze uruchomienie zakłada bazę.
     let r = sowa(&dir, &["run"], b"2\n");
     assert_eq!((r.code, r.text().as_str()), (Some(0), "2 2 [1,2,2]\n"), "{}", r.stderr);
@@ -222,7 +222,7 @@ fn list(rows: &Rows) -> String {
 #[test]
 fn kolekcje_w_pamieci() {
     let src = "type Item\n  id: Int\n  title: String\n\nfn main(db: Db, terminal: Terminal)\n";
-    let dir = files("baza-pamiec", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sw", MEMO)]);
+    let dir = files("baza-pamiec", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.impl.sowa", MEMO)]);
     let mut g = Rng(0x9e3779b97f4a7c15);
     let (mut input, mut want) = (vec![], vec![]);
     let mut db = [("a", Rows::new()), ("b", Rows::new()), ("items", Rows::new())];
@@ -361,10 +361,10 @@ fn bledy_kompilacji() {
     ];
     for (i, (code, what)) in cases.iter().enumerate() {
         let imp = format!("{}  terminal.write(\"\")\n\n{}", main, code);
-        let dir = files(&format!("baza-{}", i), &[("sowa.toml", TOML), ("src/main.sowa", main), ("impl/main.sw", &imp)]);
+        let dir = files(&format!("baza-{}", i), &[("sowa.toml", TOML), ("src/main.sowa", main), ("impl/main.impl.sowa", &imp)]);
         let r = sowa(&dir, &["check"], b"");
         std::fs::remove_dir_all(dir).unwrap();
         let errs: Vec<&str> = r.stderr.lines().filter(|l| l.starts_with("błąd: ")).collect();
-        assert!(errs.len() == 1 && errs[0].starts_with("błąd: impl/main.sw:5: ") && errs[0].contains(what), "{}: {}", code, r.stderr);
+        assert!(errs.len() == 1 && errs[0].starts_with("błąd: impl/main.impl.sowa:5: ") && errs[0].contains(what), "{}: {}", code, r.stderr);
     }
 }

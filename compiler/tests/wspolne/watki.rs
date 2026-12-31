@@ -6,7 +6,7 @@ pub const BAD: &[(&str, &str)] = &[
     ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\napi = { type = \"Http\", url = \"https://example.com\" }\n"),
     ("src/main.sowa", "fn main(terminal: Terminal, api: Http, clock: Clock, threads: Threads)\n"),
     (
-        "impl/main.sw",
+        "impl/main.impl.sowa",
         r#"fn main(terminal: Terminal, api: Http, clock: Clock, threads: Threads)
   xs = [1, 2, 3]
   good = threads.map(xs, x => ask(x, api))

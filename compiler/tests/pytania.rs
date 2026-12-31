@@ -14,8 +14,8 @@ fn small(name: &str, spec: &str, body: &str) -> std::path::PathBuf {
             ("sowa.toml", TOML),
             ("src/a.sowa", spec),
             ("src/main.sowa", "fn main(terminal: Terminal, db: Db, clock: Clock)\n"),
-            ("impl/a.sw", body),
-            ("impl/main.sw", main),
+            ("impl/a.impl.sowa", body),
+            ("impl/main.impl.sowa", main),
         ],
     )
 }
@@ -55,7 +55,7 @@ fn odpowiedz_usuwa_pytanie() {
         }
         assert!(t.contains("1. paid  src/a.sowa:2\n"), "{}", t);
         assert!(t.contains("desc: „Zamówienie jest opłacone, gdy wpłata pokrywa całą cenę.”"), "{}", t);
-        assert!(t.contains("po zmianie >= → > w impl/a.sw:2\n   wynik to false, a testy dalej przechodzą."), "{}", t);
+        assert!(t.contains("po zmianie >= → > w impl/a.impl.sowa:2\n   wynik to false, a testy dalej przechodzą."), "{}", t);
         spec += &example(&t);
         std::fs::write(dir.join("src/a.sowa"), &spec).unwrap();
         asked += 1;

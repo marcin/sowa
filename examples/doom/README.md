@@ -8,9 +8,9 @@ Rysowanie jest przepisane z [blooddoom](https://github.com/ilyasakin/blooddoom/t
 
 Przykład pokazuje:
 
-- program, w którym liczy się szybkość: każda klatka to 53 760 punktów policzonych od nowa ([impl/view.sw](impl/view.sw)),
-- czytanie pliku binarnego: mapa, tekstury i obrazki są w pliku WAD, wbudowanym w program ([impl/wad.sw](impl/wad.sw), [impl/art.sw](impl/art.sw)),
-- grę jako czystą funkcję `step`: stan i klawisze na wejściu, nowy stan na wyjściu. Dzięki temu test przechodzi całą mapę od startu do wyjścia, bez okna ([tests/main.sowa](tests/main.sowa)),
+- program, w którym liczy się szybkość: każda klatka to 53 760 punktów policzonych od nowa ([impl/view.impl.sowa](impl/view.impl.sowa)),
+- czytanie pliku binarnego: mapa, tekstury i obrazki są w pliku WAD, wbudowanym w program ([impl/wad.impl.sowa](impl/wad.impl.sowa), [impl/art.impl.sowa](impl/art.impl.sowa)),
+- grę jako czystą funkcję `step`: stan i klawisze na wejściu, nowy stan na wyjściu. Dzięki temu test przechodzi całą mapę od startu do wyjścia, bez okna ([tests/main.test.sowa](tests/main.test.sowa)),
 - zasady gry w dokumencie ([docs/zasady.md](docs/zasady.md)).
 
 ## Uruchomienie

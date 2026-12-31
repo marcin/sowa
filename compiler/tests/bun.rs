@@ -6,7 +6,7 @@ use wspolne::*;
 const TOML: &str = "[project]\nname = \"bun\"\nsrc = \"src\"\nimpl = \"impl\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
 
 fn check(name: &str, src: &str, imp: &str) -> (Out, Out) {
-    let dir = files(name, &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.sw", imp)]);
+    let dir = files(name, &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
     let r = (sowa(&dir, &["check"], b""), sowa(&dir, &["check", "--bun"], b""));
     std::fs::remove_dir_all(dir).unwrap();
     r
@@ -23,15 +23,15 @@ fn nowe_funkcje_z_bun_to_blad_kompilacji() {
     assert_eq!(bun.code, Some(1), "{}", bun.stderr);
     assert!(bun.stderr.starts_with("uwaga: --bun jest przestarzałe (Deprecated)"), "{}", bun.stderr);
     for (at, name) in [
-        ("impl/main.sw:1", "Float"),
-        ("impl/main.sw:2", "Float"),
-        ("impl/main.sw:5", "put"),
-        ("impl/main.sw:5", "empty_map"),
-        ("impl/main.sw:5", "bit_and"),
-        ("impl/main.sw:6", "metody lines"),
-        ("impl/main.sw:8", "ExecutableFiles"),
-        ("impl/main.sw:10", "Window"),
-        ("impl/main.sw:12", "Speaker"),
+        ("impl/main.impl.sowa:1", "Float"),
+        ("impl/main.impl.sowa:2", "Float"),
+        ("impl/main.impl.sowa:5", "put"),
+        ("impl/main.impl.sowa:5", "empty_map"),
+        ("impl/main.impl.sowa:5", "bit_and"),
+        ("impl/main.impl.sowa:6", "metody lines"),
+        ("impl/main.impl.sowa:8", "ExecutableFiles"),
+        ("impl/main.impl.sowa:10", "Window"),
+        ("impl/main.impl.sowa:12", "Speaker"),
     ] {
         let want = format!("błąd: {}: backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun\n", at, name);
         assert!(bun.stderr.contains(&want), "brak {:?} w:\n{}", want, bun.stderr);
@@ -58,6 +58,6 @@ fn podmiana_elementu_listy_z_bun_to_blad_kompilacji() {
     );
     assert_eq!(rust.code, Some(0), "{}", rust.stderr);
     assert_eq!(bun.code, Some(1), "{}", bun.stderr);
-    let want = "błąd: impl/main.sw:2: backend dla Buna jest przestarzały i nie zna replace_at; uruchom bez --bun\n";
+    let want = "błąd: impl/main.impl.sowa:2: backend dla Buna jest przestarzały i nie zna replace_at; uruchom bez --bun\n";
     assert!(bun.stderr.contains(want), "{}", bun.stderr);
 }

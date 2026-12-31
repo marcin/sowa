@@ -2,7 +2,7 @@ desc Atrapy obu serwerów Open-Meteo, dla sowa test i sowa run --fake ([resource
 why zalozenia.md#atrapy
 
 // Atrapa to założenia o cudzym serwerze, a testy przechodzą tylko wobec nich.
-// Dlatego ciała tych funkcji w impl/open_meteo_fake.sw człowiek czyta (CODEOWNERS, .gitattributes).
+// Dlatego ciała tych funkcji w impl/open_meteo_fake.impl.sowa człowiek czyta (CODEOWNERS, .gitattributes).
 fn geocoding_fake(req: HttpRequest) -> HttpResponse
   desc
     Zna Kraków i Europę, która jak każdy kontynent nie ma kodu kraju.

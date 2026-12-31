@@ -3,9 +3,9 @@
 # numeracją (wymóg prawny) i atrapą ksef.pl (założenia o cudzym serwerze).
 # W prawdziwym projekcie ten plik leży w katalogu głównym repozytorium
 # (GitHub nie czyta CODEOWNERS z podkatalogów), tu jest tylko przykładem.
-sowa.toml             @marcin
-docs.lock             @marcin
-src/                  @marcin
-docs/                 @marcin
-impl/storage.sw       @marcin
-impl/ksef_fake.sw     @marcin
+sowa.toml                 @marcin
+docs.lock                 @marcin
+src/                      @marcin
+docs/                     @marcin
+impl/storage.impl.sowa    @marcin
+impl/ksef_fake.impl.sowa  @marcin

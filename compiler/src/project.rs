@@ -1,11 +1,11 @@
-// Wczytanie projektu: sowa.toml, specyfikacja z src/ i testy z tests/ (.sowa), kod z impl/ (.sw), dokumentacja z docs/.
+// Wczytanie projektu: sowa.toml, specyfikacja z src/ (.sowa), kod z impl/ (.impl.sowa), testy z tests/ (.test.sowa), dokumentacja z docs/.
 
 use crate::ast::*;
 use crate::library::{self, Library};
 use crate::parser::{parse_block_src, parse_file, parse_tests};
 use crate::toml;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub struct MdFile {
     pub rel: String,
@@ -58,11 +58,23 @@ pub fn find_root(start: &Path) -> Option<PathBuf> {
     }
 }
 
-// Plik z kodem nazywa się jak plik ze specyfikacją, więc różni je rozszerzenie. Testy mają .sowa,
-// bo chroni je zatwierdzenie, tak jak specyfikację.
-const SPEC_EXT: &str = "sowa";
-const CODE_EXT: &str = "sw";
+// Specyfikacja, kod i testy modułu mają tę samą nazwę, więc różnią się rozszerzeniem.
+const SPEC: &str = ".sowa";
+const CODE: &str = ".impl.sowa";
+const TESTS: &str = ".test.sowa";
+const DOCS: &str = ".md";
 
+// Rozszerzenie pliku albo "", gdy to nie plik Sowy. Kod i testy też kończą się na .sowa, więc one są pierwsze.
+fn ext_of(path: &str) -> &'static str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    [CODE, TESTS, SPEC, DOCS].into_iter().find(|e| name.len() > e.len() && name.ends_with(e)).unwrap_or("")
+}
+
+pub fn without_ext(path: &str) -> &str {
+    &path[..path.len() - ext_of(path).len()]
+}
+
+// Pliki z rozszerzeniem `ext` z katalogu i podkatalogów.
 pub fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
@@ -70,7 +82,7 @@ pub fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
     for p in entries {
         if p.is_dir() {
             walk(&p, ext, out);
-        } else if p.extension().map(|e| e == ext).unwrap_or(false) {
+        } else if ext_of(&rel(dir, &p)) == ext {
             out.push(p);
         }
     }
@@ -109,7 +121,7 @@ fn cases(doc: &toml::Doc, diags: &mut Vec<Diag>) -> usize {
 pub fn dirs(root: &Path) -> Vec<(PathBuf, &'static str)> {
     let read = |root: &Path| {
         let doc = fs::read_to_string(root.join("sowa.toml")).ok().and_then(|s| toml::parse(&s).ok()).unwrap_or_default();
-        let ds = [("src", SPEC_EXT), ("impl", CODE_EXT), ("tests", SPEC_EXT), ("docs", "md")].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec();
+        let ds = [("src", SPEC), ("impl", CODE), ("tests", TESTS), ("docs", DOCS)].map(|(k, ext)| (root.join(setting(&doc, k, k)), ext)).to_vec();
         (doc, ds)
     };
     let (doc, mut out) = read(root);
@@ -125,26 +137,52 @@ pub fn dirs(root: &Path) -> Vec<(PathBuf, &'static str)> {
 fn misplaced(root: &Path) -> Vec<Diag> {
     let mut out = vec![];
     for (dir, ext) in dirs(root) {
-        let other = match ext {
-            SPEC_EXT => CODE_EXT,
-            CODE_EXT => SPEC_EXT,
-            _ => continue,
-        };
+        if ext == DOCS || dir.is_file() {
+            continue;
+        }
         let mut paths = vec![];
-        walk(&dir, other, &mut paths);
+        for other in [SPEC, CODE, TESTS].into_iter().filter(|e| *e != ext) {
+            walk(&dir, other, &mut paths);
+        }
         // Przy src = "." w środku mogą leżeć inne projekty; każdy sprawdza swoje pliki sam.
         paths.retain(|p| !p.ancestors().skip(1).take_while(|d| *d != dir).any(|d| d.join("sowa.toml").exists()));
         let name = Some(rel(root, &dir)).filter(|d| !d.is_empty()).unwrap_or(".".into());
         for p in paths {
-            let msg = format!("pliki w {}/ mają rozszerzenie .{}; zmień nazwę na {}", name, ext, rel(root, &p.with_extension(ext)));
-            out.push(Diag::new(&rel(root, &p), 0, msg));
+            let path = rel(root, &p);
+            let msg = format!("pliki w {}/ mają rozszerzenie {}; zmień nazwę na {}{}", name, ext, without_ext(&path), ext);
+            out.push(Diag::new(&path, 0, msg));
         }
     }
     out
 }
 
-// Rozszerzenia sprawdza tylko tutaj: sowa review wczytuje przez load_with także stare commity,
-// w których pliki w impl/ miały jeszcze rozszerzenie .sowa.
+// Stare commity mają kod w plikach .sw albo .sowa, a testy w .sowa. sowa review rozpakowuje taki commit
+// i zmienia tu nazwy na dzisiejsze, żeby porównać te same pliki, a nie pokazać usunięte i nowe.
+pub fn rename_old(root: &Path) {
+    let doc = fs::read_to_string(root.join("sowa.toml")).ok().and_then(|s| toml::parse(&s).ok()).unwrap_or_default();
+    for (key, ext) in [("impl", CODE), ("tests", TESTS)] {
+        let dir = PathBuf::from(setting(&doc, key, key));
+        // Tylko w rozpakowanym katalogu, nigdy poza nim.
+        if dir.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
+            continue;
+        }
+        rename_in(&root.join(dir), ext);
+    }
+}
+
+fn rename_in(dir: &Path, ext: &str) {
+    for p in fs::read_dir(dir).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())) {
+        let path = p.to_string_lossy();
+        let old = if ext_of(&path) == SPEC { Some(without_ext(&path)) } else { path.strip_suffix(".sw").filter(|_| ext == CODE) };
+        if p.is_dir() && !p.is_symlink() {
+            rename_in(&p, ext);
+        } else if let Some(new) = old.map(|n| PathBuf::from(format!("{}{}", n, ext))).filter(|n| !n.exists()) {
+            let _ = fs::rename(&p, new);
+        }
+    }
+}
+
+// Rozszerzenia sprawdza tylko tutaj, a nie w load_with, z którego korzysta też sowa review.
 pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
     let wrong = misplaced(root);
     if !wrong.is_empty() {
@@ -188,12 +226,12 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let mut files = vec![];
     let mut tests = vec![];
     let mut reals = false;
-    for (dir, ext) in [(&src_dir, SPEC_EXT), (&impl_dir, CODE_EXT), (&tests_dir, SPEC_EXT)] {
+    for (dir, ext) in [(&src_dir, SPEC), (&impl_dir, CODE), (&tests_dir, TESTS)] {
         let mut paths = vec![];
         walk(&root.join(dir), ext, &mut paths);
         for p in paths {
             let r = rel(root, &p);
-            let module = rel(&root.join(dir), &p.with_extension(""));
+            let module = without_ext(&rel(&root.join(dir), &p)).to_string();
             match fs::read_to_string(&p) {
                 Ok(src) => {
                     reals |= has_real(&src);
@@ -214,7 +252,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let mut docs = vec![];
     let mut mds = vec![];
     let docs_root = root.join(&docs_dir);
-    walk(&docs_root, "md", &mut mds);
+    walk(&docs_root, DOCS, &mut mds);
     for p in mds {
         let src = fs::read_to_string(&p).unwrap_or_default();
         let mut md = read_md(&rel(&docs_root, &p), &src);

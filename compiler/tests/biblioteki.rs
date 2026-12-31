@@ -16,11 +16,11 @@ fn repo(name: &str, changed: &[(&str, &str)]) -> PathBuf {
     let mut all = vec![
         ("lib/sowa.toml", LIB_TOML),
         ("lib/src/lib.sowa", LIB_SRC),
-        ("lib/impl/lib.sw", LIB_IMPL),
+        ("lib/impl/lib.impl.sowa", LIB_IMPL),
         ("app/sowa.toml", APP_TOML),
         ("app/docs/README.md", "# app\n"),
         ("app/src/main.sowa", APP_SRC),
-        ("app/impl/main.sw", APP_IMPL),
+        ("app/impl/main.impl.sowa", APP_IMPL),
     ];
     all.retain(|(p, _)| !changed.iter().any(|(q, _)| p == q));
     all.extend(changed);
@@ -55,7 +55,7 @@ fn aplikacja_wola_biblioteke() {
 fn warunek_parametru_obowiazuje_na_granicy() {
     let src = "fn main(terminal: Terminal)\n\nfn f(n: Int) -> String\n";
     let body = APP_IMPL.replace("f(4)", "f(0 - 4)");
-    let app = repo("warunek", &[("app/src/main.sowa", src), ("app/impl/main.sw", &body)]).join("app");
+    let app = repo("warunek", &[("app/src/main.sowa", src), ("app/impl/main.impl.sowa", &body)]).join("app");
     let fast = sowa(&app, &["run"], b"");
     assert_ne!(fast.code, Some(0));
     assert!(fast.stderr.contains("lib.double: parametr n"), "{}", fast.stderr);
@@ -66,14 +66,14 @@ fn warunek_parametru_obowiazuje_na_granicy() {
 fn zle_wywolania() {
     let body = |expr: &str| APP_IMPL.replace("lib.double(n)", expr);
     for (name, expr, want) in [
-        ("wewnetrzna", "lib.helper(n)", "impl/main.sw:5: helper jest wewnętrzna w bibliotece lib"),
-        ("nieznana", "lib.triple(n)", "impl/main.sw:5: biblioteka lib nie ma funkcji triple (ma: double)"),
+        ("wewnetrzna", "lib.helper(n)", "impl/main.impl.sowa:5: helper jest wewnętrzna w bibliotece lib"),
+        ("nieznana", "lib.triple(n)", "impl/main.impl.sowa:5: biblioteka lib nie ma funkcji triple (ma: double)"),
         ("bez-nazwy", "double(n)", "double"),
         ("bez-nawiasow", "lib.double", "lib.double to funkcja z biblioteki"),
         ("argumenty", "lib.double(n, n)", "za dużo argumentów dla lib.double"),
         ("typ", "lib.double<Int>(n)", "nie bierze typu"),
     ] {
-        fails(name, "app", &[("app/impl/main.sw", &body(expr))], want);
+        fails(name, "app", &[("app/impl/main.impl.sowa", &body(expr))], want);
     }
 }
 
@@ -81,11 +81,11 @@ fn zle_wywolania() {
 fn nazwa_biblioteki_jest_zajeta() {
     let want = "lib to nazwa biblioteki";
     let var = APP_IMPL.replace("  return to_string", "  lib = n\n  return to_string").replace("lib.double(n)", "n");
-    fails("zmienna", "app", &[("app/impl/main.sw", &var)], want);
+    fails("zmienna", "app", &[("app/impl/main.impl.sowa", &var)], want);
     let (src, imp) = (APP_SRC.replace("f(n: Int)", "f(lib: Int)"), APP_IMPL.replace("f(n: Int)", "f(lib: Int)").replace("lib.double(n)", "3"));
-    fails("parametr", "app", &[("app/src/main.sowa", &src), ("app/impl/main.sw", &imp)], want);
+    fails("parametr", "app", &[("app/src/main.sowa", &src), ("app/impl/main.impl.sowa", &imp)], want);
     let lambda = APP_IMPL.replace("to_string(lib.double(n))", "to_string(sum([n].map(lib => 2)))");
-    fails("lambda", "app", &[("app/impl/main.sw", &lambda)], want);
+    fails("lambda", "app", &[("app/impl/main.impl.sowa", &lambda)], want);
 }
 
 // Funkcja aplikacji nie może zmienić działania biblioteki.
@@ -94,10 +94,10 @@ fn aplikacja_nie_zaslania_wbudowanych() {
     let lib = LIB_IMPL.replace("return n\n", "return abs(n)\n");
     let app = format!("{}\nfn abs(n: Int) -> Int\n  return 0\n", APP_IMPL);
     let want = "abs zasłania funkcję wbudowaną, której używa biblioteka lib";
-    fails("zaslania", "app", &[("lib/impl/lib.sw", &lib), ("app/impl/main.sw", &app)], want);
+    fails("zaslania", "app", &[("lib/impl/lib.impl.sowa", &lib), ("app/impl/main.impl.sowa", &app)], want);
     // Taka sama nazwa jak w bibliotece nie przeszkadza.
     let app = format!("{}\nfn helper(n: Int) -> Int\n  return 0\n", APP_IMPL);
-    let out = sowa(&repo("ta-sama", &[("app/impl/main.sw", &app)]).join("app"), &["test"], b"");
+    let out = sowa(&repo("ta-sama", &[("app/impl/main.impl.sowa", &app)]).join("app"), &["test"], b"");
     assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
 }
 
@@ -119,10 +119,10 @@ fn zly_wpis_albo_biblioteka() {
     let resources = format!("{}\n[resources]\nclock = {{ type = \"Clock\" }}\n", LIB_TOML);
     fails("zasoby", "app", &[("lib/sowa.toml", &resources)], "a biblioteka nie ma zasobów");
     let bad = LIB_IMPL.replace("helper(n) * 2", "nieznana(n)");
-    fails("blad-w-bibliotece", "app", &[("lib/impl/lib.sw", &bad)], "../lib/impl/lib.sw:2:");
+    fails("blad-w-bibliotece", "app", &[("lib/impl/lib.impl.sowa", &bad)], "../lib/impl/lib.impl.sowa:2:");
     let cap = ("fn double(n: Int, clock: Clock) -> Int\n", "fn double(n: Int, clock: Clock) -> Int\n  return n\n");
     for sub in ["lib", "app"] {
-        let changed = [("lib/src/lib.sowa", cap.0), ("lib/impl/lib.sw", cap.1)];
+        let changed = [("lib/src/lib.sowa", cap.0), ("lib/impl/lib.impl.sowa", cap.1)];
         fails(&format!("uprawnienie-{}", sub), sub, &changed, "biblioteka nie może jeszcze brać uprawnień");
         let nested = format!("{}\n[libraries]\ninna = {{ path = \"../inna\" }}\n", LIB_TOML);
         fails(&format!("zagniezdzona-{}", sub), sub, &[("lib/sowa.toml", &nested)], "nie może jeszcze używać innych bibliotek");
@@ -224,9 +224,9 @@ fn main(terminal: Terminal)
 fn typed(path: &str, from: &str, to: &str) -> Vec<(&'static str, String)> {
     let all = [
         ("lib/src/lib.sowa", TYPES_SRC),
-        ("lib/impl/lib.sw", TYPES_IMPL),
+        ("lib/impl/lib.impl.sowa", TYPES_IMPL),
         ("app/src/main.sowa", TYPES_APP_SRC),
-        ("app/impl/main.sw", TYPES_APP_IMPL),
+        ("app/impl/main.impl.sowa", TYPES_APP_IMPL),
     ];
     assert!(all.iter().any(|(p, s)| *p == path && s.contains(from)), "{}: nie ma {:?}", path, from);
     all.iter().map(|(p, s)| (*p, if *p == path { s.replace(from, to) } else { s.to_string() })).collect()
@@ -271,7 +271,7 @@ fn warunek_typu_z_biblioteki_obowiazuje_w_aplikacji() {
 
 #[test]
 fn zle_typy() {
-    let (src, imp) = ("app/src/main.sowa", "app/impl/main.sw");
+    let (src, imp) = ("app/src/main.sowa", "app/impl/main.impl.sowa");
     for (name, path, from, to, want) in [
         ("t-wewnetrzny", src, "item: lib.Item", "item: lib.Hidden", "src/main.sowa:3: Hidden jest wewnętrzny w bibliotece lib"),
         ("t-wariant-wewnetrzny", imp, "BadId =>", "lib.Yes =>", "Yes jest wewnętrzny w bibliotece lib"),
@@ -286,7 +286,7 @@ fn zle_typy() {
         fails(name, "app", &refs(&typed(path, from, to)), want);
     }
     let public = typed("lib/src/lib.sowa", "color: Color", "color: Hidden");
-    let var = typed("lib/impl/lib.sw", "  if len(s) > 5", "  Yes = 3\n  if len(s) > 2 + Yes");
+    let var = typed("lib/impl/lib.impl.sowa", "  if len(s) > 5", "  Yes = 3\n  if len(s) > 2 + Yes");
     for sub in ["lib", "app"] {
         let want = "Hidden jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; przenieś go do src/lib.sowa";
         fails(&format!("t-publiczny-{}", sub), sub, &refs(&public), want);
@@ -304,13 +304,13 @@ fn git(dir: &Path, args: &[&str]) {
 fn review_pokazuje_nowa_biblioteke() {
     let toml = APP_TOML.replace("\n[libraries]\nlib = { path = \"../lib\" }\n", "");
     let imp = APP_IMPL.replace("lib.double(n)", "n * 2");
-    let dir = repo("review", &[("app/sowa.toml", &toml), ("app/impl/main.sw", &imp)]);
+    let dir = repo("review", &[("app/sowa.toml", &toml), ("app/impl/main.impl.sowa", &imp)]);
     git(&dir, &["init", "-q"]);
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "-q", "-m", "a"]);
     let app = dir.join("app");
     std::fs::write(app.join("sowa.toml"), APP_TOML).unwrap();
-    std::fs::write(app.join("impl/main.sw"), APP_IMPL).unwrap();
+    std::fs::write(app.join("impl/main.impl.sowa"), APP_IMPL).unwrap();
     let out = sowa(&app, &["review", "--base", "HEAD"], b"");
     assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
     let line = out.text().lines().find(|l| l.contains("nowa biblioteka ../lib")).unwrap_or_default().to_string();
@@ -319,17 +319,17 @@ fn review_pokazuje_nowa_biblioteke() {
     std::fs::create_dir_all(app.join("src/lib")).unwrap();
     std::fs::write(app.join("src/lib/a.sowa"), "type Local = Int\n").unwrap();
     std::fs::write(app.join("sowa.toml"), APP_TOML.replace("lib = { path = \"../lib\" }", "lib_lib = { path = \"../lib\", name = \"lib\" }")).unwrap();
-    std::fs::write(app.join("impl/main.sw"), APP_IMPL.replace("lib.double", "lib_lib.double")).unwrap();
+    std::fs::write(app.join("impl/main.impl.sowa"), APP_IMPL.replace("lib.double", "lib_lib.double")).unwrap();
     let out = sowa(&app, &["review", "--base", "HEAD"], b"");
     assert!(out.text().contains("nowa biblioteka ../lib (lib jako lib_lib)"), "{}{}", out.text(), out.stderr);
     std::fs::remove_dir_all(app.join("src/lib")).unwrap();
     std::fs::write(app.join("sowa.toml"), APP_TOML).unwrap();
-    std::fs::write(app.join("impl/main.sw"), APP_IMPL).unwrap();
+    std::fs::write(app.join("impl/main.impl.sowa"), APP_IMPL).unwrap();
     // Baza z biblioteką bierze ją z tego samego commita, choć w katalogu roboczym jej już nie ma.
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "-q", "-m", "b"]);
     std::fs::write(app.join("sowa.toml"), &toml).unwrap();
-    std::fs::write(app.join("impl/main.sw"), &imp).unwrap();
+    std::fs::write(app.join("impl/main.impl.sowa"), &imp).unwrap();
     std::fs::remove_dir_all(dir.join("lib")).unwrap();
     let out = sowa(&app, &["review", "--base", "HEAD"], b"");
     assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);

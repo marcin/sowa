@@ -29,7 +29,7 @@ fn check(name: &str, program: &str) {
     let files_of = [
         ("sowa.toml", TOML),
         ("src/main.sowa", MAIN),
-        ("impl/main.sw", text.as_str()),
+        ("impl/main.impl.sowa", text.as_str()),
         ("docs/README.md", "# T\n"),
     ];
     let dir = files(name, &files_of);
@@ -46,12 +46,12 @@ fn check(name: &str, program: &str) {
     let mut wrong = vec![];
     for e in out.stderr.lines().filter_map(|l| l.strip_prefix("błąd: ")) {
         match e
-            .strip_prefix("impl/main.sw:")
+            .strip_prefix("impl/main.impl.sowa:")
             .and_then(|r| r.split_once(": "))
             .and_then(|(n, m)| Some((n.parse().ok()?, m)))
         {
             Some((n, m)) => got.entry(n).or_default().push(m),
-            None => wrong.push(format!("błąd poza impl/main.sw: {}", e)),
+            None => wrong.push(format!("błąd poza impl/main.impl.sowa: {}", e)),
         }
     }
     let code = |n: usize| lines.get(n - 1).copied().unwrap_or("").trim();
@@ -1417,7 +1417,7 @@ fn files_w_sowa_toml_potrzebuje_dir() {
             &[
                 ("sowa.toml", toml.as_str()),
                 ("src/main.sowa", MAIN),
-                ("impl/main.sw", main_impl.as_str()),
+                ("impl/main.impl.sowa", main_impl.as_str()),
                 ("docs/README.md", "# T\n"),
             ],
         );
@@ -1453,7 +1453,7 @@ fn pola_files_i_executable_files() {
     for (i, (ty, fields, want)) in cases.iter().enumerate() {
         let toml = format!("[project]\nname = \"p\"\n\n[resources]\ndata = {{ type = \"{}\", {} }}\n", ty, fields);
         let (src, code) = (format!("fn main(data: {})\n", ty), format!("fn main(data: {})\n  return\n", ty));
-        let all = [("sowa.toml", &*toml), ("src/main.sowa", &src), ("impl/main.sw", &code), ("impl/templates/a.txt", "a"), ("docs/README.md", "# P\n")];
+        let all = [("sowa.toml", &*toml), ("src/main.sowa", &src), ("impl/main.impl.sowa", &code), ("impl/templates/a.txt", "a"), ("docs/README.md", "# P\n")];
         let dir = files(&format!("pola-{}", i), &all);
         std::os::unix::fs::symlink("templates", dir.join("impl/link")).unwrap();
         let out = sowa(&dir, &["check"], b"");
@@ -1479,7 +1479,7 @@ fn match_na_odczycie_pliku_w_obu_trybach() {
         &[
             ("sowa.toml", TOML),
             ("src/main.sowa", MAIN),
-            ("impl/main.sw", main_impl.as_str()),
+            ("impl/main.impl.sowa", main_impl.as_str()),
             ("docs/README.md", "# T\n"),
             ("jest.txt", "abc"),
         ],
@@ -1556,7 +1556,7 @@ fn ile(x: Int | BladWierszy) -> String
         &[
             ("sowa.toml", TOML),
             ("src/main.sowa", MAIN),
-            ("impl/main.sw", main_impl.as_str()),
+            ("impl/main.impl.sowa", main_impl.as_str()),
             ("docs/README.md", "# T\n"),
             ("jest.txt", "abc"),
         ],
@@ -1702,7 +1702,7 @@ fn dlugosc_przykladu_bez_linii_po_nim() {
         }
         let dir = files(
             &format!("dlugosc-{name}"),
-            &[("sowa.toml", "[project]\nname = \"p\"\n"), ("docs/README.md", "# p\n"), ("src/main.sowa", &src), ("impl/main.sw", &code)],
+            &[("sowa.toml", "[project]\nname = \"p\"\n"), ("docs/README.md", "# p\n"), ("src/main.sowa", &src), ("impl/main.impl.sowa", &code)],
         );
         let out = sowa(&dir, &["check"], b"");
         assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);

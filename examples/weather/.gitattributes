@@ -1,6 +1,6 @@
 # Kod w impl/ i testy w tests/ są w PR domyślnie zwinięte: recenzent widzi specyfikację z src/,
 # a zmienione i usunięte testy pokazuje sowa review.
 # Wyjątek: atrapy Open-Meteo, których kod człowiek czyta (są też w .github/CODEOWNERS).
-impl/**                      linguist-generated=true
-tests/**                     linguist-generated=true
-impl/open_meteo_fake.sw      -linguist-generated
+impl/**                         linguist-generated=true
+tests/**                        linguist-generated=true
+impl/open_meteo_fake.impl.sowa  -linguist-generated

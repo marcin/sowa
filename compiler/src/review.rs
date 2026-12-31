@@ -1090,12 +1090,14 @@ fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>
     let repo = tmp.join("repo");
     let dir = repo.join(&prefix);
     unpack(&top, &tree, &dir)?;
+    project::rename_old(&dir);
     // Biblioteka z tego samego repozytorium też jest z REF, a spoza niego bierze się z dysku.
     let lib = |path: &str| match library::in_repo(&prefix, path) {
         Some(rel) => {
             let dir = repo.join(&rel);
             // Gdy w REF jej nie ma, katalog zostaje pusty i load_with zgłasza brak sowa.toml.
             let _ = unpack(&top, &format!("{}:{}", reference, rel), &dir);
+            project::rename_old(&dir);
             dir
         }
         None => root.join(path),

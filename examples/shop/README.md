@@ -30,7 +30,7 @@ tests/                    # te same ścieżki, w środku dalsze testy
 Przed nazwą pisze się katalog: `catalog.find(code)`, `sales.Line`, `stock.TooFew`. Nie ma `import`.
 
 - **Z innego katalogu i z `main.sowa`:** zawsze z katalogiem. Dlatego `catalog.describe` (opis produktu) i `sales.describe` (pozycja na paragonie) mogą nazywać się tak samo.
-- **W tym samym katalogu:** bez przedrostka. [impl/sales/orders.sw](impl/sales/orders.sw) woła po prostu `discount(…)` z pliku obok.
+- **W tym samym katalogu:** bez przedrostka. [impl/sales/orders.impl.sowa](impl/sales/orders.impl.sowa) woła po prostu `discount(…)` z pliku obok.
 - **Z plików wprost w `src/`:** wszędzie bez przedrostka. `Quantity` z [src/types.sowa](src/types.sowa) to `Quantity` w każdym katalogu.
 - **Nazwa pliku się nie liczy:** `total` z `src/sales/orders.sowa` to `sales.total`. Plik w katalogu można podzielić bez zmian w reszcie programu.
 

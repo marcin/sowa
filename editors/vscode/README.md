@@ -1,6 +1,6 @@
 # Sowa w VS Code
 
-Kolorowanie składni plików `.sowa` i `.sw` oraz bloków ```` ```sowa ```` w plikach `.md`. Zwijanie po wcięciach, komentarze `//` przez Cmd+/.
+Kolorowanie składni plików `.sowa` (także `.impl.sowa` i `.test.sowa`) oraz bloków ```` ```sowa ```` w plikach `.md`. Zwijanie po wcięciach, komentarze `//` przez Cmd+/.
 
 ## Instalacja
 
@@ -26,4 +26,4 @@ Potem przeładuj okno: Cmd+Shift+P, „Developer: Reload Window”. Po zmianie g
 
 ## GitHub
 
-GitHub koloruje kod przez Linguist, który dodaje język dopiero, gdy używa go co najmniej 200 repozytoriów. Do tego czasu `.gitattributes` w katalogu głównym każe traktować `.sowa` i `.sw` jak Rusta. Bloki ```` ```sowa ```` w `.md` na GitHubie zostają bez kolorów.
+GitHub koloruje kod przez Linguist, który dodaje język dopiero, gdy używa go co najmniej 200 repozytoriów. Do tego czasu `.gitattributes` w katalogu głównym każe traktować `.sowa` jak Rusta. Bloki ```` ```sowa ```` w `.md` na GitHubie zostają bez kolorów.

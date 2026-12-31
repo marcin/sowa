@@ -10,9 +10,9 @@ const MAIN: &str = "fn main(window: Window, terminal: Terminal)\n";
 
 fn project_with(name: &str, toml: &str, body: &str, tests: &str) -> PathBuf {
     let code = format!("{}{}", MAIN, body);
-    let mut all = vec![("sowa.toml", toml), ("src/main.sowa", MAIN), ("impl/main.sw", &code), ("docs/README.md", "# O\n")];
+    let mut all = vec![("sowa.toml", toml), ("src/main.sowa", MAIN), ("impl/main.impl.sowa", &code), ("docs/README.md", "# O\n")];
     if !tests.is_empty() {
-        all.push(("tests/main.sowa", tests));
+        all.push(("tests/main.test.sowa", tests));
     }
     files(name, &all)
 }

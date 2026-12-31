@@ -339,7 +339,7 @@ impl<'a> Ck<'a> {
                             &imf.path,
                             i.line,
                             format!(
-                                "{} jest w specyfikacji {}, więc jego ciało należy do {}/{}.sw",
+                                "{} jest w specyfikacji {}, więc jego ciało należy do {}/{}.impl.sowa",
                                 name, sf.path, self.p.impl_dir, sf.module
                             ),
                         );
@@ -354,7 +354,7 @@ impl<'a> Ck<'a> {
                     }
                 }
                 (Some((s, sf)), None) => {
-                    self.err(&sf.path, s.line, format!("{} nie ma ciała w {}/{}.sw", name, self.p.impl_dir, sf.module));
+                    self.err(&sf.path, s.line, format!("{} nie ma ciała w {}/{}.impl.sowa", name, self.p.impl_dir, sf.module));
                 }
                 (None, Some((i, imf))) => {
                     if i.body.is_none() {
@@ -377,7 +377,7 @@ impl<'a> Ck<'a> {
                             if let Some(info) = self.env.fns.get(&c) {
                                 if info.is_private() && info.module() != f.module {
                                     let m = format!(
-                                        "{} jest prywatna w {}/{}.sw; żeby wołać ją z {}, dodaj ją do {}/{}.sowa",
+                                        "{} jest prywatna w {}/{}.impl.sowa; żeby wołać ją z {}, dodaj ją do {}/{}.sowa",
                                         c,
                                         self.p.impl_dir,
                                         info.module(),
@@ -565,14 +565,14 @@ impl<'a> Ck<'a> {
                 Some(i) if i.is_foreign() => format!("{} jest z biblioteki; jej testy należą do biblioteki", d.name),
                 Some(i) => {
                     let m = i.module();
-                    format!("{} jest prywatna w {}/{}.sw, więc jej testy należą właśnie tam", d.name, p.impl_dir, m)
+                    format!("{} jest prywatna w {}/{}.impl.sowa, więc jej testy należą właśnie tam", d.name, p.impl_dir, m)
                 }
                 None => format!("w {}/ nie ma funkcji {}", p.src_dir, d.name),
             };
             return self.err(&f.path, d.line, m);
         };
         if sf.module != f.module {
-            let m = format!("{} jest w {}, więc jej testy należą do {}/{}.sowa", d.name, sf.path, p.tests_dir, sf.module);
+            let m = format!("{} jest w {}, więc jej testy należą do {}/{}.test.sowa", d.name, sf.path, p.tests_dir, sf.module);
             self.err(&f.path, d.line, m);
         } else if s.signature() != d.signature() {
             let m = format!(
@@ -587,7 +587,7 @@ impl<'a> Ck<'a> {
             self.err(&f.path, d.line, m);
         }
         if d.body.is_some() {
-            self.err(&f.path, d.line, format!("ciało {} należy do {}/{}.sw; tu są same testy", d.name, p.impl_dir, sf.module));
+            self.err(&f.path, d.line, format!("ciało {} należy do {}/{}.impl.sowa; tu są same testy", d.name, p.impl_dir, sf.module));
         }
         if let Some(x) = d.directives.first() {
             self.err(&f.path, x.line, format!("`{}` należy do {}; tu są same testy", x.kind, sf.path));

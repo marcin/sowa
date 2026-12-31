@@ -37,11 +37,11 @@ sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.s
 **Błąd w `sowa run`** ma od razu wszystko, czego potrzeba do poprawki: miejsce, linię kodu, parametry funkcji, w której powstał, i drogę do `main`. Serwer wypisuje to samo na stderr, odpowiada 500 i działa dalej.
 
 ```
-BŁĄD impl/main.sw:5: dzielenie przez zero
+BŁĄD impl/main.impl.sowa:5: dzielenie przez zero
     return sum / len(order.prices)
     average(order = Order(name: "B", prices: []))
-    z handle, impl/main.sw:9
-    z main, impl/main.sw:12
+    z handle, impl/main.impl.sowa:9
+    z main, impl/main.impl.sowa:12
 ```
 
 - Gdy argument nie spełnia warunku z typu, miejscem jest wywołanie, a gdy wynik, deklaracja funkcji.
@@ -106,7 +106,7 @@ Fałszywy dowód byłby gorszy niż jego brak, więc pilnują tego dwa testy. `s
 
 **Zmienione wyniki** (`src/results.rs`): część „Wyniki” w `sowa review --base REF`. Kompilator porównuje kod funkcji i typów w obu wersjach (bez komentarzy i pustych linii), a z grafu wywołań i typów bierze funkcje ze `src/`, które sięgają zmienionego miejsca. Każdą uruchamia dwa razy, w starej i w nowej wersji, w osobnych procesach (`sowa test` ze zmiennymi `SOWA_ASK` i `SOWA_ASK_PEERS`), na tych samych danych: do 1000 na funkcję, najwyżej 1,5 s na wersję. Oba procesy wczytują obie wersje projektu, żeby z tego samego ziarna wyszły te same dane. Częściej niż inne trafiają do nich liczby i teksty, które są tylko w jednej wersji kodu. Uprawnienia to zasoby z `[resources.test]`, tak jak w `sowa ask`. Raport pokazuje najprostsze dane z innym wynikiem, najwyżej dla 5 funkcji. Funkcję, którą w całości tłumaczy inna z listy, wymienia tylko z nazwy. Po 20 s nie zaczyna kolejnych funkcji i wymienia je jako „zabrakło czasu”.
 
-**Testy mutacyjne** (`src/mutate.rs`): `sowa test --mutate` i `sowa review --base REF --mutate`. Kompilator robi w ciałach funkcji z `impl/` drobne zmiany: `+`↔`-`, `*`↔`/`, `<`↔`<=`, `>`↔`>=`, `==`↔`!=`, `&&`↔`||`, liczba `n` na `n+1`, `true`↔`false`, `!x` na `x`. Nie zmienia `main`, atrap ani warunków w typach, bo warunki to specyfikacja. Każdy mutant to osobny proces `sowa test` bez rustc z `SOWA_MUTANT=K`, który kończy się na pierwszym niezdanym teście. Mutanty idą równolegle, każdy z limitem czasu 10 × czas testów bez mutacji (co najmniej 2 s). Mutant jest wykryty, gdy któryś test nie przechodzi (także warunek wyniku na losowych danych), program kończy się błędem albo przekracza czas. Wynik to `mutacje wykryte przez testy: 23 z 35` i lista tych, które przeżyły, z miejscem w kodzie (`impl/storage.sw:27  next_seq: + → -`). W review mutuje się tylko funkcje ze zmienionych plików `impl/`.
+**Testy mutacyjne** (`src/mutate.rs`): `sowa test --mutate` i `sowa review --base REF --mutate`. Kompilator robi w ciałach funkcji z `impl/` drobne zmiany: `+`↔`-`, `*`↔`/`, `<`↔`<=`, `>`↔`>=`, `==`↔`!=`, `&&`↔`||`, liczba `n` na `n+1`, `true`↔`false`, `!x` na `x`. Nie zmienia `main`, atrap ani warunków w typach, bo warunki to specyfikacja. Każdy mutant to osobny proces `sowa test` bez rustc z `SOWA_MUTANT=K`, który kończy się na pierwszym niezdanym teście. Mutanty idą równolegle, każdy z limitem czasu 10 × czas testów bez mutacji (co najmniej 2 s). Mutant jest wykryty, gdy któryś test nie przechodzi (także warunek wyniku na losowych danych), program kończy się błędem albo przekracza czas. Wynik to `mutacje wykryte przez testy: 23 z 35` i lista tych, które przeżyły, z miejscem w kodzie (`impl/storage.impl.sowa:27  next_seq: + → -`). W review mutuje się tylko funkcje ze zmienionych plików `impl/`.
 
 **Pytania o luki w specyfikacji** (`src/ask.rs`): `sowa ask`. Kompilator uruchamia testy mutacyjne, a dla każdego mutanta, który przeżył, szuka funkcji ze `src/` i prostych danych, dla których wynik jest inny niż bez mutacji. Gdy zmiana jest w funkcji pomocniczej z `impl/`, pyta o najbliższą funkcję ze specyfikacji, która ją wywołuje. Dane (do 300 przypadków, najwyżej 1,5 s na funkcję) powstają z typów, z literałów w istniejących przykładach i z liczb w kodzie, zawsze te same. Rekord z datą, np. fakturę, tworzy inna funkcja z `src/`. Funkcja działa tylko na zasobach z `[resources.test]`, które są w pamięci albo mają stały wynik; z plikową bazą, katalogiem na dysku albo serwerem nie jest wywoływana. Jeden przykład może wykryć kilka mutantów, więc pytań jest mniej niż mutantów. Każdy proponowany `example` jest najpierw uruchomiony przez `sowa test`: przechodzi z obecnym kodem i nie przechodzi z mutantem. Osobna reguła pyta o kwoty z ułamkiem grosza policzone z kwot co do grosza. Polecenie pokazuje najwyżej 5 pytań i niczego nie zapisuje w `src/`, `impl/` ani `docs/`.
 
@@ -135,7 +135,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | Plik | Co robi |
 |---|---|
 | `src/lexer.rs` | tokeny z wcięciami (`Indent`/`Dedent`), literały `html"..."`, linie `desc`/`doc`/`why` |
-| `src/parser.rs` | drzewo składni (`src/ast.rs`) z plików `.sowa` i `.sw` i z bloku `sowa` w Markdownie |
+| `src/parser.rs` | drzewo składni (`src/ast.rs`) z plików `.sowa` i z bloku `sowa` w Markdownie |
 | `src/project.rs`, `src/toml.rs` | `sowa.toml`, pliki z `src/` i `impl/`, nagłówki i bloki z `docs/`, CODEOWNERS, `.gitattributes` |
 | `src/env.rs` | nazwy całego programu: typy, warianty, funkcje; wbudowane typy i funkcje |
 | `src/check.rs` | reguły projektu (niżej) |
@@ -308,7 +308,7 @@ Kompilator musiał jakoś rozstrzygnąć rzeczy, których [specyfikacja](../docs
 - **Warunki w runtime.** Każdy parametr i wynik funkcji jest sprawdzany z typem przy wywołaniu. Niespełniony warunek to błąd programu z nazwą funkcji, a nie zwykły wariant. `sowa run` podaje też miejsce i dane.
 - **Typ zmiennej `var`.** PROPOZYCJA: `var` ma stały typ, a nadpisanie wartością innego typu to błąd w `sowa check`. Wyjątki: zmienna zaczęta od literału całkowitego, do której trafia `Money` albo `Float`, ma ten typ od początku (`var total = 0`, potem kwoty), a `[]` dostaje typ pierwszej listy ze znanym elementem. Runtime na to pozwala: w Bunie zmienna nie ma typu, a w Ruście staje się dynamiczna.
 - **`==` na różnych typach.** PROPOZYCJA: w runtime `"1" == 1` to `false`, a `sowa check` zgłasza to jako błąd, bo taki warunek nigdy nie jest prawdziwy.
-- **Typy w `impl/`.** Plik w `impl/` może definiować własne typy (np. `VatInputError` w `impl/issuing.sw`). Ich nazwy są globalne jak wszystkie inne.
+- **Typy w `impl/`.** Plik w `impl/` może definiować własne typy (np. `VatInputError` w `impl/issuing.impl.sowa`). Ich nazwy są globalne jak wszystkie inne.
 - **Potwierdzanie opisów.** PROPOZYCJA: specyfikacja mówi, że `sowa review` „pyta” o opisy. Tu `sowa review --base` tylko je wypisuje, a potwierdza się osobno: `sowa review --confirm-docs` (wszystkie) albo `--confirm-docs=plik.md#sekcja` (jeden). Dzięki temu review działa bez terminala, np. w CI. Powiązanie to para (opis, symbol); nagłówek pliku z `doc`/`why` wiąże cały plik, a `{Symbol}` najbliższą sekcję nad nim.
 - **Zatwierdzenie bez GitHuba.** PROPOZYCJA: `sowa check --approved-at REF` porównuje `REF` z katalogiem roboczym. Służy do sprawdzenia lokalnego i na platformach bez recenzji PR w API GitHuba.
 - **Zatwierdzenie podpisem.** PROPOZYCJA: `[review] sign = true` zamienia recenzję PR na podpisany commit z `sowa review --approve`. `approvers` to lista `"@login"` (klucze do podpisu z GitHuba) albo adresów e-mail (klucze z `SOWA_ALLOWED_SIGNERS`). Wiersz `Sowa-Approved` ma katalog projektu względem korzenia repozytorium, więc jedno repozytorium może mieć kilka projektów z osobnymi zatwierdzeniami. Zatwierdzenie dotyczy drzewa plików commitu, a nie gałęzi: liczy się najnowszy ważny commit w historii `HEAD`, a zmiany po nim ocenia się jak po zatwierdzeniu PR. `[review] agent` jest przyjmowany, ale daje tylko uwagę, bo drugi agent-recenzent jeszcze nie działa.
