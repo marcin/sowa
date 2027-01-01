@@ -1,1 +1,6 @@
 [sowa] Http: ścieżka "bez-ukosnika" nie zaczyna się od / ani ?, więc mogłaby zmienić serwer
+[sowa] Http: nagłówek Authorization ma znak sterujący, np. koniec linii
+[sowa] Http: nagłówek Authorization ma znak sterujący, np. koniec linii
+[sowa] Http: nagłówek Authorization ma znak sterujący, np. koniec linii
+[sowa] Http: ścieżka "echo" nie zaczyna się od / ani ?, więc mogłaby zmienić serwer
+[sowa] Http: ścieżka "echo" nie zaczyna się od / ani ?, więc mogłaby zmienić serwer

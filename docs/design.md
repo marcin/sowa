@@ -846,7 +846,7 @@ fn main(db: Db, clock: Clock, mail: Mailer)
 - **Zasób bez ustawień nie potrzebuje wpisu.** `Terminal`, `Window`, `Speaker`, `Threads`, `Clock` i `Random` działają od razu, gdy są parametrem `main` w `src/`, a wpis `clock` wyżej można pominąć. Wpis jest potrzebny, gdy jest co ustawić: adres, katalog, `seed_env`.
 - Runtime przekazuje zasoby do `main` według nazw parametrów. Parametr bez zasobu o tej nazwie albo zasób innego typu to błąd kompilacji.
 - Skoro uprawnienia nie da się utworzyć w kodzie, każdy `Mailer` w programie to `smtp.firma.pl:587`. `mail.send(...)` nie przyjmuje adresu serwera. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
-- `Http` łączy się tylko z serwerem z `url`, a kod podaje samą ścieżkę: `ksef.post("/invoices", body)`. Ścieżka jest pusta albo zaczyna się od `/` lub `?`. Inna, np. `@inny.pl/x`, mogłaby zmienić serwer, więc daje `HttpError`, także w testach z atrapą. Runtime nie idzie też za przekierowaniem: program dostaje je jako zwykłą odpowiedź, np. ze statusem 302. Do każdego zapytania dodaje nagłówki `Content-Type: application/json` i `User-Agent: sowa`. Odpowiedź może mieć do 64 MB, a dłuższa to `HttpError`. W logu o błędzie nie ma części adresu po `?`, bo bywają w niej hasła i kody.
+- `Http` łączy się tylko z serwerem z `url`, a kod podaje samą ścieżkę: `ksef.post("/invoices", body)`. Zob. [Zapytania do serwera](#zapytania-do-serwera-http).
 - **`Random` bez `seed` i `seed_env` bierze ziarno z systemu**, więc liczb nie da się odgadnąć z chwili startu. Do kluczy i tak służy tylko [`random.token()`](#losowanie).
 - `Tcp` też łączy się tylko z serwerem z `url`. Zob. [Połączenie z serwerem](#połączenie-z-serwerem-tcp).
 - **`only` mówi, w których modułach wolno używać zasobu**, czyli wywołać jego metodę. Pole jest nieobowiązkowe i działa przy każdym typie zasobu:
@@ -864,6 +864,30 @@ fn main(db: Db, clock: Clock, mail: Mailer)
 - Nowy zasób to zmiana w `sowa.toml` albo w sygnaturze `main` w `src/`, a oba są pod CODEOWNERS.
 
 Listy „który plik może mieć jakie uprawnienia” nie trzeba prowadzić. Pokazują to sygnatury w `src/`: jeśli żadna funkcja w `src/invoice.sowa` nie ma uprawnień, cały moduł jest czysty, razem z funkcjami pomocniczymi w `impl/`, bo nie mają skąd ich dostać.
+
+#### Zapytania do serwera: `Http`
+
+Metody to `get`, `post`, `put`, `patch` i `delete`. Wszystkie biorą ścieżkę, a `post`, `put` i `patch` także treść. Wynik to `HttpResponse | HttpError`:
+
+```
+type KsefHeaders
+  authorization: String
+  x_request_id: String | NoField
+
+fn close_session(id: String, token: String, ksef: Http) -> HttpResponse | HttpError
+  headers = KsefHeaders(authorization: "Bearer " + token, x_request_id: NoField)
+  return ksef.delete("/sessions/" + id, headers: headers)
+```
+
+- **Ścieżka nie zmienia serwera.** Jest pusta albo zaczyna się od `/` lub `?`. Inna, np. `@inny.pl/x`, daje `HttpError`, także w testach z atrapą. Runtime nie idzie też za przekierowaniem: program dostaje je jako zwykłą odpowiedź, np. ze statusem 302.
+- **Nagłówki to rekord w argumencie `headers`**, zawsze podanym z nazwą. Można go pominąć. Pole `x_request_id` to nagłówek `X-Request-Id`: `_` zamienia się w `-`, a każda część zaczyna się wielką literą. Serwery nie rozróżniają w nazwach wielkich i małych liter.
+- **Pole ma typ `String` albo `String | NoField`.** Przy `NoField` nagłówek nie jest wysyłany.
+- **Nazwa typu kończy się na `Headers`**, np. `KsefHeaders`. Po niej [opis błędu programu](#nagłówki-i-ciasteczka) poznaje, że nie może pokazać wartości, bo bywają w nich hasła. Zamiast nich stoi `KsefHeaders(…)`. Token w zwykłym parametrze, jak `token: String` wyżej, opis pokazuje.
+- **Trzy nagłówki runtime dodaje sam**: `Content-Type: application/json`, `User-Agent: sowa`, a przy `token_env` w `sowa.toml` także `Authorization: Bearer …`. Nagłówek z kodu zastępuje taki sam dodany przez runtime.
+- **Nagłówki połączenia to błąd kompilacji**, np. `host`, `content_length` i `connection`. Ustawia je samo połączenie, a własny `host` mógłby zmienić serwer.
+- **Wartość ze znakiem sterującym, np. z końcem linii, daje `HttpError`**, także w testach z atrapą. Inaczej tekst od użytkownika mógłby dopisać do zapytania następny nagłówek.
+- **Odpowiedź może mieć do 64 MB**, a dłuższa to `HttpError`. W logu o błędzie nie ma wartości nagłówków ani części adresu po `?`, bo bywają w nich hasła i kody.
+- **Atrapa nie dostaje nagłówków.** `HttpRequest` ma tylko `method`, `path` i `body`. Nagłówki sprawdzisz przez `example` przy funkcji, która je tworzy.
 
 #### Połączenie z serwerem: `Tcp`
 

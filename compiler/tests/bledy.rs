@@ -1087,6 +1087,9 @@ fn zasoby(db: Db, mail: Mailer, bank: Http, files: Files)
   mail.send("a@example.com", "Temat", html"<b>Treść</b>") // błąd: Mailer.send może się nie udać & napisz `try` & MailError
   bank.get("/") // błąd: Http.get może się nie udać, a wynik ginie: obsłuż HttpError
   bank.post("/", "x") // błąd: Http.post może się nie udać, a wynik ginie: obsłuż HttpError
+  bank.put("/", "x") // błąd: Http.put może się nie udać, a wynik ginie: obsłuż HttpError
+  bank.patch("/", "x") // błąd: Http.patch może się nie udać, a wynik ginie: obsłuż HttpError
+  bank.delete("/") // błąd: Http.delete może się nie udać, a wynik ginie: obsłuż HttpError
   db.get<String>("tasks", key: "a") // błąd: Db.get może się nie udać, a wynik ginie: obsłuż NoRow
   files.read("a") // błąd: Files.read może się nie udać & NotText, FileError
 

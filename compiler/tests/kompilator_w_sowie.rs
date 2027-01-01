@@ -30,6 +30,8 @@ fn sprawdzenie_i_przyklady() {
 mod fields;
 #[path = "wspolne/html.rs"]
 mod html;
+#[path = "wspolne/http.rs"]
+mod http;
 #[path = "wspolne/literaly.rs"]
 mod literaly;
 #[path = "wspolne/nested.rs"]
@@ -201,7 +203,7 @@ mod bootstrap {
         let (stored_right, stored_wrong) = (format!("{CODE}\n{}", super::stored::RIGHT), format!("{CODE}\n{}", super::stored::WRONG));
         let stored_right = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_right)];
         let stored_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_wrong)];
-        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right), ("try-dobre", &stored_right)]) {
+        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right), ("try-dobre", &stored_right), ("http-dobre", super::http::GOOD)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let want = build(Path::new(RUST), name, lang, &dir);
@@ -788,6 +790,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
             ],
         ),
         ("only-w-kodzie", super::only::ONLY),
+        ("http-zle", super::http::BAD),
         ("czekanie-w-transakcji", super::transakcje::WAITS),
         ("zle-limity", &[("sowa.toml", LIMITS_TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE)]),
         ("watki", super::watki::BAD),

@@ -101,7 +101,7 @@ pub const CAP_METHODS: [(&str, &[&str]); 14] = [
     ("Db", &["get", "all", "save", "delete", "transaction"]),
     ("DbRead", &["get", "all"]),
     ("Clock", &["now", "today", "sleep"]),
-    ("Http", &["post", "get"]),
+    ("Http", &["get", "post", "put", "patch", "delete"]),
     ("Mailer", &["send"]),
     ("Server", &["serve"]),
     ("Random", &["int", "choice", "token"]),
@@ -164,6 +164,19 @@ pub const DB_METHODS: [(&str, &[&str]); 5] = [
     ("save", &["collection", "key", "value"]),
     ("delete", &["collection", "key"]),
     ("transaction", &["work"]),
+];
+// Parametry metod Http. `headers` można pominąć i zawsze ma nazwę: `api.get("/x", headers: …)`.
+pub const HTTP_METHODS: [(&str, &[&str]); 5] = [
+    ("get", &["path", "headers"]),
+    ("post", &["path", "body", "headers"]),
+    ("put", &["path", "body", "headers"]),
+    ("patch", &["path", "body", "headers"]),
+    ("delete", &["path", "headers"]),
+];
+// Nagłówki, które ustawia samo połączenie. Własny `host` mógłby zmienić serwer, a `content_length` koniec zapytania.
+// Po `accept_encoding` odpowiedź przyszłaby skompresowana.
+pub const CONNECTION_HEADERS: [&str; 10] = [
+    "host", "content_length", "transfer_encoding", "connection", "keep_alive", "upgrade", "te", "trailer", "expect", "accept_encoding",
 ];
 // Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów). Metody o tej samej nazwie
 // mają te same błędy, bo try_rest nie zna typu odbiorcy.
@@ -427,7 +440,8 @@ impl<'a> Env<'a> {
     }
 
     // Wywołanie, które nic nie zwraca, np. `db.save(…)`. W teście to krok, a nie sprawdzenie. Typu odbiorcy tu nie znamy,
-    // a Files.write ma wynik, choć Terminal.write go nie ma, więc brak wyniku potwierdza jeszcze rt::check_done.
+    // a Files.write i Http.delete mają wynik, choć Terminal.write i Db.delete go nie mają, więc brak wyniku potwierdza
+    // jeszcze rt::check_done.
     pub fn no_result(&self, x: &Expr) -> bool {
         match &x.kind {
             ExprKind::Call { name, .. } => self.fns.get(name).is_some_and(|f| f.decl().ret.is_none()),

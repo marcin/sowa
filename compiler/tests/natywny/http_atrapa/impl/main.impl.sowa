@@ -25,3 +25,14 @@ fn main(terminal: Terminal, http: Http)
   match http.get("/x")
     HttpResponse r => terminal.write(r.body + "\n")
     HttpError => terminal.write("błąd\n")
+  for key in ["klucz", "", "zły\nklucz"]
+    own = ApiHeaders(authorization: key, accept: NoField)
+    terminal.write(shown(http.put("/echo", "nowa", headers: own)))
+    terminal.write(shown(http.patch("/echo", headers: own, body: "")))
+    terminal.write(shown(http.delete("/echo", headers: own)))
+  terminal.write(shown(http.put("echo", "a")) + shown(http.delete("echo")))
+
+fn shown(answer: HttpResponse | HttpError) -> String
+  match answer
+    HttpResponse r => return to_string(r.status) + " " + r.body + "\n"
+    HttpError => return "błąd\n"

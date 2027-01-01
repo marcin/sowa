@@ -65,6 +65,10 @@ fn w_jednej_funkcji() {
     assert_eq!(handle("po", &format!("{post}  db.save(\"a\", key: \"k\", value: 1)\n  db.delete(\"b\", key: \"k\")\n")), "\"a\" \"b\"");
     assert_eq!(handle("przed", &format!("  db.save(\"a\", key: \"k\", value: 1)\n{post}")), "-");
     assert_eq!(handle("get", "  _ = api.get(\"/x\")\n  db.save(\"a\", key: \"k\", value: 1)\n"), "\"a\"");
+    for (name, call) in [("put", "api.put(\"/x\", \"\")"), ("patch", "api.patch(\"/x\", \"\")"), ("delete", "api.delete(\"/x\")")] {
+        assert_eq!(handle(name, &format!("  _ = {call}\n  db.delete(\"b\", key: \"k\")\n")), "\"b\"", "{name}");
+        assert_eq!(handle(name, &format!("  db.delete(\"b\", key: \"k\")\n  _ = {call}\n")), "-", "{name}");
+    }
     assert_eq!(handle("baza", "  _ = db.get<Int>(\"a\", key: \"k\")\n  db.save(\"a\", key: \"k\", value: 1)\n"), "nie dotyczy");
     assert_eq!(handle("mailer", "  _ = mail.send(\"b@example.com\", \"t\", html\"<p>{req.body}</p>\")\n  db.save(\"m\", key: \"k\", value: 1)\n"), "\"m\"");
 }

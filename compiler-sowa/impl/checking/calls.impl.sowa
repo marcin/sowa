@@ -465,13 +465,70 @@ fn check_field(s: State, name: String, want: TypeExpr, value: Expr, line: Int) -
 // ---------- metody uprawnień ----------
 
 fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, line: Int) -> State
+  if not contains(found.params, "headers")
+    return check_plain_args(s, name, found, args, line, len(found.params))
+  headers = args.filter(a => name_text(a.name) == "headers")
+  rest = args.filter(a => name_text(a.name) != "headers")
+  var out = check_plain_args(s, name, found, rest, line, len(found.params) - 1)
+  if len(headers) > 1
+    out = err(out, line, Text(
+      en: "Http." + name + " gets twice headers; parameters: " + join(found.params, ", "),
+      pl: "Http." + name + " dostaje dwa razy headers; parametry: " + join(found.params, ", "),
+    ))
+  for a in headers
+    out = check_headers(out, name, a.value, line)
+  return out
+
+// `headers:` w metodzie Http. Po nazwie rekordu opis błędu poznaje, że ma nie pokazywać wartości, a typ musi być
+// znany, bo połączenie ustawia część nagłówków samo.
+fn check_headers(s: State, name: String, value: Expr, line: Int) -> State
+  problem = unhandled(s, value, NoType, names.both("Http." + name))
+  if problem.en != ""
+    return err(s, line, problem)
+  record = kind_of(s, value)
+  if not matches(record, "Headers$") || not is_record(s.env, record)
+    var have = Text(en: "a value of unknown type", pl: "wartość nieznanego typu")
+    match type_of(s, value)
+      TypeExpr t => have = names.both(names.type_text(t))
+      NoType => _ = value
+    return err(s, line, Text(
+      en: "Http." + name + ": headers takes a record with a name that ends in Headers, e.g. ApiHeaders, but it gets " + have.en,
+      pl: "Http." + name + ": headers bierze rekord o nazwie z końcówką Headers, np. ApiHeaders, a dostaje " + have.pl,
+    ))
+  found = names.find_type(s.env, record) as names.TypeEntry or return s
+  match found.decl.body
+    RecordBody r =>
+      var out = s
+      for x in r.fields
+        out = check_sent_header(out, found.file.path, record + "." + x.name, x)
+      return out
+    Rhs => return s
+
+fn check_sent_header(s: State, file: String, full: String, x: Field) -> State
+  var out = check_header_name(s, file, full, x)
+  if contains(names.connection_headers(), lower(x.name))
+    out = err_in(out, file, x.line, Text(
+      en: full + ": the connection sets this header itself",
+      pl: full + ": ten nagłówek ustawia samo połączenie",
+    ))
+  values = names.alts(x.shape).filter(t => names.type_text(t) != "NoField")
+  if len(values) == 1 && base(s.env, at(values, 0)) == "String"
+    return out
+  return err_in(out, file, x.line, Text(
+    en: full + " must have the type String or String | NoField, because it is a header",
+    pl: full + " musi mieć typ String albo String | NoField, bo to nagłówek",
+  ))
+
+fn check_plain_args(s: State, name: String, found: Operation, args: List<Arg>, line: Int, count: Int) -> State
   method = found.cap + "." + name
-  count = len(found.params)
   var out = s
   if len(args) != count
+    var hint = names.no_text()
+    if len(args) > count && count < len(found.params)
+      hint = Text(en: "; headers go by name: headers: …", pl: "; nagłówki podaje się z nazwą: headers: …")
     out = err(out, line, Text(
-      en: method + " takes " + arguments(count).en + ", but it gets " + to_string(len(args)),
-      pl: method + " bierze " + arguments(count).pl + ", a dostaje " + to_string(len(args)),
+      en: method + " takes " + arguments(count).en + ", but it gets " + to_string(len(args)) + hint.en,
+      pl: method + " bierze " + arguments(count).pl + ", a dostaje " + to_string(len(args)) + hint.pl,
     ))
   var given = []
   var place = 0
@@ -606,12 +663,7 @@ fn check_web_record(s: State, name: String, headers: Bool) -> State
     Rhs => return s
 
 fn check_web_field(s: State, file: String, full: String, x: Field, headers: Bool) -> State
-  var out = s
-  if not matches(x.name, "^[A-Za-z0-9_]+$")
-    out = err_in(out, file, x.line, Text(
-      en: full + ": the name of a header or cookie has only ASCII letters, digits and _",
-      pl: full + ": nazwa nagłówka i ciasteczka ma tylko litery ASCII, cyfry i _",
-    ))
+  var out = check_header_name(s, file, full, x)
   if headers && lower(x.name) == "cookie"
     out = err_in(out, file, x.line, Text(
       en: full + ": cookies are in Request.cookies, not in the headers",
@@ -622,6 +674,14 @@ fn check_web_field(s: State, file: String, full: String, x: Field, headers: Bool
   return err_in(out, file, x.line, Text(
     en: full + " must have the type String | NoField, because a request may come without it",
     pl: full + " musi mieć typ String | NoField, bo żądanie może przyjść bez tego",
+  ))
+
+fn check_header_name(s: State, file: String, full: String, x: Field) -> State
+  if matches(x.name, "^[A-Za-z0-9_]+$")
+    return s
+  return err_in(s, file, x.line, Text(
+    en: full + ": the name of a header or cookie has only ASCII letters, digits and _",
+    pl: full + ": nazwa nagłówka i ciasteczka ma tylko litery ASCII, cyfry i _",
   ))
 
 fn check_is_web_record(s: State, file: String, owner: String, x: Field) -> State

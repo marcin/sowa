@@ -1,8 +1,11 @@
 // Http łączy się tylko z serwerem z sowa.toml, cokolwiek program poda jako ścieżkę.
 mod wspolne;
+#[path = "wspolne/http.rs"]
+mod projekt;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use wspolne::*;
 
@@ -174,6 +177,181 @@ fn za_dluga_odpowiedz() {
         let o = sowa_args(&dir, args, &["/ok", "/x"], b"");
         let err = format!("[sowa] http://127.0.0.1:{}/x: odpowiedź ma więcej niż 64 MB\n", port).repeat(2);
         assert_eq!((o.text(), o.stderr, o.code), ("200 200\nHttpError HttpError\n".into(), err, Some(0)), "sowa {}", args.join(" "));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+const HEADERS_SRC: &str = r#"fn main(terminal: Terminal, api: Http)
+
+type ApiHeaders
+  authorization: String | NoField
+  content_type: String | NoField
+  user_agent: String | NoField
+  x_api_key: String
+"#;
+
+const HEADERS_IMPL: &str = r#"fn main(terminal: Terminal, api: Http)
+  for key in terminal.args()
+    plain = ApiHeaders(authorization: NoField, content_type: NoField, user_agent: NoField, x_api_key: key)
+    all = ApiHeaders(authorization: "Bearer abc", content_type: "text/plain", user_agent: "test", x_api_key: key)
+    terminal.write(code(api.get("/get", headers: plain)) + "\n")
+    terminal.write(code(api.post("/post", "żółć", headers: all)) + "\n")
+    terminal.write(code(api.put("/put", "a\nb", headers: all)) + "\n")
+    terminal.write(code(api.patch("/patch", headers: plain, body: "")) + "\n")
+    terminal.write(code(api.delete("/delete", headers: plain)) + "\n")
+  terminal.write(code(api.put("/put", "x")) + "\n")
+  terminal.write(code(api.patch(path: "/patch", body: "x")) + "\n")
+  terminal.write(code(api.delete("/delete")) + "\n")
+
+fn code(answer: HttpResponse | HttpError) -> String
+  match answer
+    HttpResponse r => return to_string(r.status)
+    HttpError => return "HttpError"
+"#;
+
+// Serwer, który zapisuje całe zapytania: pierwszą linię, nagłówki bez Host i Accept w kolejności alfabetycznej i treść.
+fn recorder() -> (u16, Arc<Mutex<Vec<String>>>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(vec![]));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let mut c = c.unwrap();
+            let mut from = BufReader::new(c.try_clone().unwrap());
+            let (mut head, mut len) = (vec![], 0);
+            loop {
+                let mut line = String::new();
+                from.read_line(&mut line).unwrap();
+                let line = line.trim_end_matches(['\r', '\n']).to_string();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some(n) = line.strip_prefix("Content-Length: ") {
+                    len = n.parse().unwrap();
+                }
+                head.push(line);
+            }
+            head.retain(|x| !x.starts_with("Host: ") && !x.starts_with("Accept: "));
+            head[1..].sort();
+            let mut body = vec![0; len];
+            from.read_exact(&mut body).unwrap();
+            log.lock().unwrap().push(format!("{}\n{}", head.join("\n"), String::from_utf8(body).unwrap()));
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    });
+    (port, seen)
+}
+
+fn headers_project(name: &str, port: u16, more: &str) -> PathBuf {
+    let toml = format!(
+        "[project]\nname = \"http\"\nsrc = \"src\"\nimpl = \"impl\"\n\n[resources]\napi = {{ type = \"Http\", url = \"http://127.0.0.1:{}\"{} }}\n",
+        port, more
+    );
+    files(name, &[("sowa.toml", &toml), ("src/main.sowa", HEADERS_SRC), ("impl/main.impl.sowa", HEADERS_IMPL)])
+}
+
+fn ways() -> Vec<&'static [&'static str]> {
+    let mut ways = vec![&["run"][..], &["run", "--release"]];
+    if NATIVE {
+        ways.push(&["run", "--native"]);
+    }
+    ways
+}
+
+// Nagłówek z programu zastępuje ten, który Sowa dodaje sama, także token z token_env. Pole z NoField nie idzie wcale.
+#[test]
+fn metody_i_naglowki() {
+    let (port, seen) = recorder();
+    let dir = headers_project("http-naglowki", port, ", token_env = \"HTTP_TEST_TOKEN\"");
+    let json = "Content-Type: application/json";
+    let (own, token) = ("Authorization: Bearer abc", "Authorization: Bearer z-env");
+    let with_key = |key: &str| {
+        let key = if key.is_empty() { "X-Api-Key:".into() } else { format!("X-Api-Key: {}", key) };
+        vec![
+            format!("GET /get HTTP/1.1\n{}\n{}\nUser-Agent: sowa\n{}\n", token, json, key),
+            format!("POST /post HTTP/1.1\n{}\nContent-Length: 8\nContent-Type: text/plain\nUser-Agent: test\n{}\nżółć", own, key),
+            format!("PUT /put HTTP/1.1\n{}\nContent-Length: 3\nContent-Type: text/plain\nUser-Agent: test\n{}\na\nb", own, key),
+            format!("PATCH /patch HTTP/1.1\n{}\nContent-Length: 0\n{}\nUser-Agent: sowa\n{}\n", token, json, key),
+            format!("DELETE /delete HTTP/1.1\n{}\n{}\nUser-Agent: sowa\n{}\n", token, json, key),
+        ]
+    };
+    let mut requests = with_key("klucz ąę");
+    requests.extend(with_key(""));
+    requests.extend([
+        format!("PUT /put HTTP/1.1\n{}\nContent-Length: 1\n{}\nUser-Agent: sowa\nx", token, json),
+        format!("PATCH /patch HTTP/1.1\n{}\nContent-Length: 1\n{}\nUser-Agent: sowa\nx", token, json),
+        format!("DELETE /delete HTTP/1.1\n{}\n{}\nUser-Agent: sowa\n", token, json),
+    ]);
+    for args in ways() {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_sowa"));
+        c.args(args).arg(&dir).args(["--", " klucz ąę\t", ""]).env("HTTP_TEST_TOKEN", "z-env");
+        let o = run(c, b"");
+        assert_eq!((o.text(), o.stderr.as_str(), o.code), ("200\n".repeat(13), "", Some(0)), "sowa {}", args.join(" "));
+        assert_eq!(std::mem::take(&mut *seen.lock().unwrap()), requests, "sowa {}", args.join(" "));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Koniec linii w wartości dopisałby do zapytania następny nagłówek.
+#[test]
+fn znak_sterujacy_w_naglowku() {
+    let (port, seen) = recorder();
+    let dir = headers_project("http-znak", port, "");
+    let keys = ["tajne\r\nHost: inny.pl", "tajne\nX: y", "tajne\u{1}", "tajne\u{7f}"];
+    for args in ways() {
+        let o = sowa_args(&dir, args, &keys, b"");
+        assert_eq!((o.text(), o.code), ("HttpError\n".repeat(20) + &"200\n".repeat(3), Some(0)), "{}", o.stderr);
+        assert_eq!(o.stderr, "[sowa] Http: nagłówek X-Api-Key ma znak sterujący, np. koniec linii\n".repeat(20), "sowa {}", args.join(" "));
+        assert_eq!(std::mem::take(&mut *seen.lock().unwrap()).len(), 3);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Każda linia z `// błąd` ma jeden błąd, a reszta programu żadnego.
+#[test]
+fn zle_argumenty_i_naglowki() {
+    let dir = files("http-dobre", projekt::GOOD);
+    let o = sowa(&dir, &["check"], b"");
+    assert_eq!((o.code, o.stderr.contains("błąd: ")), (Some(0), false), "{}", o.stderr);
+    std::fs::remove_dir_all(dir).unwrap();
+
+    let dir = files("http-zle", projekt::BAD);
+    let o = sowa(&dir, &["check"], b"");
+    std::fs::remove_dir_all(dir).unwrap();
+    let got: Vec<&str> = o.stderr.lines().filter_map(|l| l.strip_prefix("błąd: ")).collect();
+    let mut want = vec![];
+    for (path, text) in projekt::BAD.iter().rev() {
+        for (i, line) in text.lines().enumerate() {
+            if let Some((_, m)) = line.split_once("// błąd: ") {
+                want.push((format!("{}:{}: ", path, i + 1), m));
+            }
+        }
+    }
+    assert_eq!(got.len(), want.len(), "{got:#?}");
+    for ((at, m), e) in want.iter().zip(got) {
+        assert!(e.starts_with(at.as_str()) && e.contains(m), "ma być {at}{m}, a jest {e}");
+    }
+}
+
+// Opis błędu pokazuje wartości parametrów, ale nie to, co jest w nagłówkach, także przed pierwszym zapytaniem.
+#[test]
+fn opis_bledu_bez_naglowkow() {
+    let toml = "[project]\nname = \"http\"\n\n[resources]\nterminal = { type = \"Terminal\" }\napi = { type = \"Http\", url = \"http://127.0.0.1:1\" }\n";
+    let src = "type ApiHeaders\n  authorization: String\n\nfn main(terminal: Terminal, api: Http)\n";
+    let imp = r#"fn main(terminal: Terminal, api: Http)
+  ask(ApiHeaders(authorization: "TAJNE"), [], api)
+
+fn ask(headers: ApiHeaders, paths: List<String>, api: Http)
+  _ = api.get(at(paths, 0), headers: headers)
+"#;
+    let dir = files("http-opis", &[("sowa.toml", toml), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
+    for args in ways() {
+        let o = sowa(&dir, args, b"");
+        assert_eq!(o.code, Some(1), "sowa {}: {}", args.join(" "), o.stderr);
+        assert!(!o.stderr.contains("TAJNE"), "sowa {}: {}", args.join(" "), o.stderr);
+        // Parametry pokazuje tylko `sowa run` bez `--release` i `--native`.
+        assert!(args.len() > 1 || o.stderr.contains("headers = ApiHeaders(…), paths = []"), "{}", o.stderr);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
