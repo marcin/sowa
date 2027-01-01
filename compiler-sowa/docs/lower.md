@@ -111,6 +111,8 @@ zadaniu sprawdza to `run_jobs`, a `lower_program` oddaje `CannotLower`. Tam, gdz
   zmienna miała rodzaj, zanim był znany rodzaj elementów jej listy.
 - `ty_ids`: miejsce typu na numer opisu. `reps`, `boxes`, `envs`: `kind_key` na numer opisu zwalniania.
 - `todo` i `todo_count`: stos zadań. Zawiera numery z `jobs`, bo lista w Sowie nie umie oddać ostatniego elementu.
+- `anys`: numery wersji funkcji, które część argumentów dostają jako `KDyn` i same sprawdzają ich typy. Klucz to numer
+  funkcji i wskazane argumenty.
 - `odd`: czego kompilator nie umie.
 
 ## Inne nazwy niż w Ruście

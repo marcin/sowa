@@ -73,22 +73,35 @@ fn call_fn(c: Ctx, s: Low, x: Sig, args: List<Arg>) -> MadeVal
     by_param = put(by_param, p, i)
     i = i + 1
   var got = []
-  var fine = true
+  var right = []
   i = 0
   while i < n
     k = get(by_param, i) as Int or -1
     if k >= 0
       v = at(vs, k)
       got = got + [v]
-      fine = fine && call_fn_fits(g.kinds, v.kind, at(x.params, i))
+      right = right + [call_fn_fits(g.kinds, v.kind, at(x.params, i))]
     else
       got = got + [unit_val()]
-      fine = false
+      right = right + [false]
     i = i + 1
-  if fine
-    return call_sig(c, want(c, g, x.decl.name, false), x.id, x.ret, x.params, x.lent, got)
-  // Rodzaj znany dopiero w trakcie: wersja, która sprawdza typy wszystkich argumentów.
-  return call_sig(c, want(c, g, x.decl.name, true), x.any, x.ret, x.params.map(_p => KDyn as Kind), x.lent.map(_l => false), got)
+  if not contains(right, false)
+    return call_sig(c, want(g, x), x.id, x.ret, x.params, x.lent, got)
+  // Rodzaj znany dopiero w trakcie: wersja, która sprawdza typy. Jako Dyn nie idą do niej argumenty,
+  // których typ już wynika z rodzaju, bo zamiana rekordu albo listy przepisuje ją w całości.
+  var dyns = []
+  i = 0
+  for p in x.decl.params
+    var sure_ = at(right, i)
+    if sure_
+      t = trusted(c, g, placed(p.shape, "p" + to_string(x.id) + "." + to_string(i)), at(x.params, i))
+      sure_ = t.value
+      g = t.state
+    dyns = dyns + [not sure_]
+    i = i + 1
+  w = want_any(g, x, dyns)
+  id = w.value
+  return call_sig(c, w.state, id, x.ret, loose(x.params, dyns), x.lent.map(_l => false), got)
 
 // Numer parametru dla każdego argumentu albo −1.
 fn call_fn_places(d: FnDecl, args: List<Arg>) -> List<Int>

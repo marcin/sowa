@@ -304,13 +304,12 @@ pub struct Sig<'a> {
     pub params: Vec<Kt>,
     pub lent: Vec<bool>,
     pub ret: Kt,
-    // Wersja, która dostaje wartości Dyn i sama sprawdza typy.
-    pub any: u32,
 }
 
 pub enum Job<'a> {
     Fun(&'a str),
-    Any(&'a str),
+    // Wersja o tym numerze, która wskazane argumenty dostaje jako Dyn i sama sprawdza ich typy.
+    Any(&'a str, Vec<bool>, u32),
 }
 
 pub struct Low<'a> {
@@ -354,6 +353,8 @@ pub struct Low<'a> {
     pub flat: HashMap<usize, Rc<(String, Vec<Expr>)>>,
     // Funkcje, które już są na liście do skompilowania.
     pub asked: HashSet<u32>,
+    // Numery wersji z Job::Any według numeru funkcji i argumentów Dyn.
+    pub anys: HashMap<(u32, Vec<bool>), u32>,
     pub named: HashMap<String, &'static TypeExpr>,
     pub unions: HashMap<usize, &'static TypeExpr>,
 }
@@ -401,6 +402,7 @@ impl<'a> Low<'a> {
             odd: None,
             flat: HashMap::new(),
             asked: HashSet::new(),
+            anys: HashMap::new(),
             named: HashMap::new(),
             unions: HashMap::new(),
         };
@@ -1783,14 +1785,14 @@ impl<'a> Low<'a> {
             Live { outer: &HashSet::new(), moves: &mut self.moves, look: true }.body(body);
             let d = f.decl();
             let id = self.funcs.len() as u32;
-            self.funcs.extend([None, None]);
+            self.funcs.push(None);
             let params = d.params.iter().map(|p| self.kt_of(&p.ty)).collect();
             let ret = match &d.ret {
                 Some(r) if always_returns(body) => self.kt_of(r),
                 _ => Kt::Dyn,
             };
             let file = f.imp.or(f.spec).unwrap().1.path.as_str();
-            self.fns.insert(n, Sig { id, name: n, decl: d, body, file, params, lent: vec![], ret, any: id + 1 });
+            self.fns.insert(n, Sig { id, name: n, decl: d, body, file, params, lent: vec![], ret });
         }
         self.lend();
     }
@@ -1813,7 +1815,8 @@ impl<'a> Low<'a> {
                 dyns = n;
                 self.tys.retain(|_, t| !t.any(&Kt::Dyn));
             }
-            self.funcs.truncate(funcs);
+            // Numery zostają zajęte: pod częścią z nich powstaną wersje z `anys`.
+            self.funcs[funcs..].fill_with(|| None);
             self.types.truncate(types);
             self.ty_ids.retain(|_, i| (*i as usize) < types);
         }
@@ -1875,7 +1878,7 @@ impl<'a> Low<'a> {
         (out, ats.collect())
     }
     pub fn job(&mut self, j: &Job<'a>) {
-        let n = match j { Job::Fun(n) | Job::Any(n) => *n };
+        let n = match j { Job::Fun(n) | Job::Any(n, ..) => *n };
         self.file = self.fns[n].file;
         self.fix(&mut |g| {
             g.b = Gen::new(n);
@@ -1883,20 +1886,21 @@ impl<'a> Low<'a> {
             g.rets = vec![];
             match j {
                 Job::Fun(_) => g.function(n),
-                Job::Any(_) => g.function_any(n),
+                Job::Any(_, dyns, _) => g.function_any(n, dyns),
             }
         });
-        let id = match j { Job::Fun(_) => self.fns[n].id, Job::Any(_) => self.fns[n].any };
+        let id = match j { Job::Fun(_) => self.fns[n].id, Job::Any(.., id) => *id };
         let g = std::mem::replace(&mut self.b, Gen::new(""));
         self.funcs[id as usize] = Some(g.f);
     }
-    // Funkcja z argumentami Dyn: sprawdza ich typy i woła właściwą.
-    fn function_any(&mut self, name: &'a str) {
+    // Funkcja z częścią argumentów Dyn: sprawdza ich typy i woła właściwą.
+    fn function_any(&mut self, name: &'a str, dyns: &[bool]) {
         let s = &self.fns[name];
         let (d, ret, params, lent, id) = (s.decl, s.ret.clone(), s.params.clone(), s.lent.clone(), s.id);
-        let (out, ats) = self.enter(&ret, &vec![Kt::Dyn; params.len()]);
-        for (p, at) in d.params.iter().zip(&ats) {
-            self.add_var(&p.name, p as *const Param as usize, Kt::Dyn, *at, None);
+        let given = Low::loose(&params, dyns);
+        let (out, ats) = self.enter(&ret, &given);
+        for ((p, at), t) in d.params.iter().zip(&ats).zip(given) {
+            self.add_var(&p.name, p as *const Param as usize, t, *at, None);
         }
         let all = self.scopes.pop().unwrap();
         self.scopes.push(vec![]);
@@ -1906,19 +1910,23 @@ impl<'a> Low<'a> {
             self.scopes[0].push(all[i].clone());
             let v = self.take_var((0, i));
             let earlier = self.scopes[0].pop().unwrap();
-            let v = self.conform(v, &p.ty, wh, &params[i]);
+            let v = if dyns[i] { self.conform(v, &p.ty, wh, &params[i]) } else { v };
             // Następne typy czytają już sprawdzoną wartość.
             let t = v.t.clone();
             self.scopes[0].push(Var { t, at: v.at, tok: None, empty: false, ..earlier });
             vs.push(v);
         }
-        self.want(name, false);
+        self.want(name);
         let r = self.call_sig(id, &ret, &params, &lent, vs);
         let at = self.own(r);
         self.put(at, &ret, out);
         self.b.forget_to(0);
         let r = match out { At::F(r) | At::I(Opnd::R(r)) => Some(r), _ => None };
         self.b.ret(r);
+    }
+    // Rodzaje parametrów, z których wskazane są Dyn.
+    pub fn loose(params: &[Kt], dyns: &[bool]) -> Vec<Kt> {
+        params.iter().zip(dyns).map(|(t, d)| if *d { Kt::Dyn } else { t.clone() }).collect()
     }
     // Wywołanie funkcji programu z argumentami właściwych rodzajów.
     pub fn call_sig(&mut self, id: u32, ret: &Kt, params: &[Kt], lent: &[bool], vs: Vec<Val>) -> Val {
