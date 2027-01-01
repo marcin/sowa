@@ -41,6 +41,7 @@ Sowa nie ma własnej, wspólnej bazy. Aplikacja ma bazę tylko wtedy, gdy wpisze
 - **Program bez `Http` i `Mailer` nie ma osobnych stosów** i działa tak jak dotąd.
 - **Kompilator sprawdza, czy po wysłaniu zapytanie może jeszcze coś zapisać.** Jeśli tak, runtime pamięta klucze, które zapytanie czytało i zapisywało. Inne zapytanie, które chce taki klucz zmienić albo przeczytać go przed własnym wysłaniem, czeka na koniec pierwszego.
 - **Zapytanie, które nic jeszcze nie wysłało, może zacząć od nowa**, bo nie zostawiło śladu. Tak samo działa [wspólny zapis](przemyslenia.md#inne-decyzje). Dzięki temu drugie kliknięcie „wyślij” widzi fakturę już wysłaną.
+- **Transakcja, która zostawia ślad w środku, zaczyna dopiero wtedy, gdy nikt inny niczego nie trzyma.** Ślad to wysłanie albo zapis do drugiej bazy. Po nim transakcji nie da się już powtórzyć, a czekać z otwartą nie wolno, bo jej cofnięcie zabrałoby też cudze zapisy. Inne zapytania nie zostawiają w tym czasie śladu, więc transakcja na pewno się doczeka.
 
 ### Dwa kłopoty, których to pilnuje
 
@@ -97,7 +98,7 @@ Odrzucone:
 
 ### Otwarte pytania
 
-- **`Http` i `Mailer` w `db.transaction`.** Wolno, ale transakcja trzyma bazę, więc wszyscy czekają. Propozycja: błąd kompilacji.
+- **`Http` i `Mailer` w `db.transaction`.** Wolno, ale transakcja trzyma bazę, więc wszyscy czekają, a ona sama czeka najpierw na koniec zapytań, które trzymają dane. Propozycja: błąd kompilacji.
 - **Pauza `clock.sleep(ms)`.** W serwerze nikogo by nie wstrzymywała. Przydałaby się do ponawiania zapytań. Dziś program, który czeka na gotowy wynik u obcego serwera, musi pytać bez przerwy: w [examples/serwer](../examples/serwer/) to ok. 50 tys. pytań w 3 s i tyle samo wierszy w logu.
 - **Testy.** Jak w `tests/` zapisać „drugi klik w czasie wysyłki”? Dziś sprawdzają to tylko testy kompilatora.
 - **Zadania w tle.** Jak wyglądają w kodzie? Czy kolejka jest zwykłą kolekcją aplikacji, którą widać w `src/`, czy Sowa trzyma ją sama?

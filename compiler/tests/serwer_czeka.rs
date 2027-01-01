@@ -22,15 +22,15 @@ type Named
 type Response = Ok(body: String | Int | Named | List<Int>) | NoContent | BadRequest(body: String)
   | NotFound(body: String) | BadGateway(body: String) | Unavailable(body: String)
 
-fn handle(req: Request, db: Db, api: Http, mail: Mailer, files: Files, threads: Threads) -> Response
+fn handle(req: Request, db: Db, other: Db, api: Http, mail: Mailer, files: Files, threads: Threads) -> Response
 
-fn main(db: Db, api: Http, mail: Mailer, files: Files, threads: Threads, web: Server)
+fn main(db: Db, other: Db, api: Http, mail: Mailer, files: Files, threads: Threads, web: Server)
 "#;
 
-const IMPL: &str = r#"fn main(db: Db, api: Http, mail: Mailer, files: Files, threads: Threads, web: Server)
-  web.serve(req => handle(req, db, api, mail, files, threads))
+const IMPL: &str = r#"fn main(db: Db, other: Db, api: Http, mail: Mailer, files: Files, threads: Threads, web: Server)
+  web.serve(req => handle(req, db, other, api, mail, files, threads))
 
-fn handle(req: Request, db: Db, api: Http, mail: Mailer, files: Files, threads: Threads) -> Response
+fn handle(req: Request, db: Db, other: Db, api: Http, mail: Mailer, files: Files, threads: Threads) -> Response
   match req.method, segments(req.path)
     Get,  ["list", c]         => return Ok(body: db.all<Int>(c))
     Get,  [c, key]            => return Ok(body: db.get<Int>(c, key: key) as Int or return NotFound(body: key))
@@ -41,7 +41,19 @@ fn handle(req: Request, db: Db, api: Http, mail: Mailer, files: Files, threads: 
     Post, ["add", key]        => return add(key, db, api)
     Post, ["cross", a, b]     => return cross(a, b, db, api)
     Post, ["inside", key]     => return inside(key, db, api)
+    Post, ["bump", key]       => return bump(key, db, api)
+    Post, ["both", key]       => return both(key, db, other)
+    Post, ["hold", key]       => return hold(key, other, api)
+    Post, ["nested", key]     => return nested(key, db, other)
+    Get,  ["other", c, key]   => return Ok(body: other.get<Int>(c, key: key) as Int or return NotFound(body: key))
     Post, ["get", key]        => return Ok(body: ask("/" + key, api))
+    Post, ["pair", key]       =>
+      done = db.transaction(tx =>
+        parts = threads.map(["a", "b"], x => ask("/" + key + x, api))
+        tx.save("log", key: key, value: len(parts))
+        return len(parts)
+      ) as Int or return Unavailable(body: "baza")
+      return Ok(body: done)
     Post, ["file", key]       =>
       match files.write(key + ".txt", "ślad")
         FileError => return Unavailable(body: "plik")
@@ -107,6 +119,44 @@ fn inside(key: String, db: Db, api: Http) -> Response
     answer = ask("/" + key, api)
     tx.save("docs", key: key, value: old + 1)
     return old + 1
+  ) as Int or return Unavailable(body: "baza")
+  return Ok(body: done)
+
+// Wysyła w transakcji, zanim dotknie danych.
+fn bump(key: String, db: Db, api: Http) -> Response
+  done = db.transaction(tx =>
+    answer = ask("/b" + key, api)
+    tx.save("docs", key: key, value: 5)
+    return len(answer)
+  ) as Int or return Unavailable(body: "baza")
+  return Ok(body: done)
+
+// Zapis do drugiej bazy w środku transakcji zostaje od razu.
+fn both(key: String, db: Db, other: Db) -> Response
+  done = db.transaction(tx =>
+    old = other.get<Int>("m", key: key) as Int or 0
+    other.save("m", key: key, value: old + 1)
+    tx.save("docs", key: key, value: 2)
+    return old + 1
+  ) as Int or return Unavailable(body: "baza")
+  return Ok(body: done)
+
+fn hold(key: String, other: Db, api: Http) -> Response
+  old = other.get<Int>("c", key: key) as Int or 0
+  answer = ask("/" + key, api)
+  other.save("c", key: key, value: old + 1)
+  return Ok(body: answer)
+
+// Transakcja w transakcji innej bazy, a na końcu błąd programu: dzielenie przez zero.
+fn nested(key: String, db: Db, other: Db) -> Response
+  other.save("pre", key: key, value: 1)
+  done = db.transaction(tx =>
+    tx.save("log", key: key, value: 1)
+    zero = other.transaction(o =>
+      o.save("c", key: key, value: 7)
+      return 0
+    ) as Int or return 0
+    return 10 % zero
   ) as Int or return Unavailable(body: "baza")
   return Ok(body: done)
 
@@ -231,12 +281,14 @@ fn smtp(go: Arc<(Mutex<bool>, Condvar)>) -> (u16, Arc<Mutex<usize>>) {
 }
 
 fn project_for(name: &str, db: &str, api: u16, mail: u16) -> PathBuf {
+    let other = db.replace("dane", "drugie");
     let toml = format!(
         r#"[project]
 name = "czeka"
 
 [resources]
 db = {{ type = "Db", url = "{db}" }}
+other = {{ type = "Db", url = "{other}" }}
 api = {{ type = "Http", url = "http://127.0.0.1:{api}" }}
 mail = {{ type = "Mailer", server = "127.0.0.1:{mail}", from = "sklep@example.com" }}
 files = {{ type = "Files", dir = "." }}
@@ -374,6 +426,50 @@ fn same_key(name: &str, srv: &Server, far: &Far) {
     assert_eq!(body(ask(srv, "POST /inside/i", "")), ok("2"), "{}", name);
     assert_eq!(far.count("/i"), 2, "{}", name);
 
+    // Transakcja, która sama coś wysyła, czeka najpierw, aż nikt inny nie trzyma danych. Inaczej zapisałaby to, co
+    // pierwsze żądanie zapisze po swoim wysłaniu, i wyszłoby ono drugi raz. Następne żądania czekają za nią.
+    far.close();
+    srv.ask("PUT /docs/1", "");
+    srv.ask("PUT /docs/2", "");
+    let first = ask(srv, "POST /send/1", "");
+    far.came("/1", 1);
+    let mut inner = ask(srv, "POST /bump/1", "");
+    assert!(silent(&mut inner), "{}", name);
+    let mut next = ask(srv, "POST /send/2", "");
+    assert!(silent(&mut next), "{}", name);
+    assert_eq!((far.count("/b1"), far.count("/2")), (0, 0), "{}", name);
+    far.open("/1");
+    assert_eq!(body(first), ok("/1"), "{}", name);
+    far.came("/b1", 1);
+    far.open("/b1");
+    assert_eq!(body(inner), ok("3"), "{}", name);
+    far.came("/2", 1);
+    far.open("/2");
+    assert_eq!(body(next), ok("/2"), "{}", name);
+    assert_eq!(srv.ask("GET /docs/1", "").body, "5", "{}", name);
+    assert_eq!((far.count("/1"), far.count("/b1"), far.count("/2")), (1, 1, 1), "{}", name);
+
+    // Dwie bazy: zapis do drugiej w środku transakcji robi się raz, choć transakcja trafia na cudze dane.
+    srv.ask("PUT /docs/u", "");
+    let first = ask(srv, "POST /send/u", "");
+    far.came("/u", 1);
+    let mut two = ask(srv, "POST /both/u", "");
+    assert!(silent(&mut two), "{}", name);
+    far.open("/u");
+    assert_eq!((body(first), body(two)), (ok("/u"), ok("1")), "{}", name);
+    assert_eq!((srv.ask("GET /other/m/u", "").body, srv.ask("GET /docs/u", "").body), ("1".into(), "2".into()), "{}", name);
+
+    // Żądanie nie czeka z otwartą transakcją, więc jej cofnięcie nie zabiera cudzego zapisu.
+    let first = ask(srv, "POST /hold/v", "");
+    far.came("/v", 1);
+    let mut nested = ask(srv, "POST /nested/v", "");
+    assert!(silent(&mut nested), "{}", name);
+    assert_eq!(srv.ask("PUT /docs/v", "abcd").code, 204, "{}", name);
+    far.open("/v");
+    assert_eq!((body(first), body(nested).0), (ok("/v"), 500), "{}", name);
+    assert_eq!((srv.ask("GET /docs/v", "").body, srv.ask("GET /other/c/v", "").body), ("4".into(), "7".into()), "{}", name);
+    assert_eq!(srv.ask("GET /log/v", "").code, 404, "{}", name);
+
     // Plik zapisany przed wysłaniem powstaje raz, a zapis w bazie zrobiony przed wysłaniem widać w trakcie.
     far.close();
     let (f, s) = (ask(srv, "POST /file/p", ""), ask(srv, "POST /save/q", ""));
@@ -418,6 +514,7 @@ fn baza_w_pliku() {
         srv.stop();
         for end in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(dir.join(format!("dane.db{}", end)));
+            let _ = std::fs::remove_file(dir.join(format!("drugie.db{}", end)));
         }
     }
 }
@@ -467,7 +564,8 @@ fn bledy_i_rozlaczenia() {
 #[test]
 fn limit_czasu_zadania() {
     let far = Far::new();
-    let dir = project_for("czeka-limit", "memory", far.port, 1);
+    let (smtp, mails) = smtp(Arc::default());
+    let dir = project_for("czeka-limit", "memory", far.port, smtp);
     let toml = std::fs::read_to_string(dir.join("sowa.toml")).unwrap();
     std::fs::write(dir.join("sowa.toml"), toml + "\n[program]\nmax_request_seconds = 1\n").unwrap();
     for (name, mut srv) in both(&dir) {
@@ -476,6 +574,9 @@ fn limit_czasu_zadania() {
         let t = Instant::now();
         let soft = ask(&srv, "POST /get/a", "");
         let hard = ask(&srv, "POST /again/b", "");
+        // Serwer pocztowy milczy po treści wiadomości, a naraz wychodzą 32. Te z kolejki też kończą się o czasie.
+        *mails.lock().unwrap() = 0;
+        let letters: Vec<Client> = (0..40).map(|i| ask(&srv, &format!("POST /mail/m{}", i), "")).collect();
         let inside = ask(&srv, "POST /send/w", "");
         far.came("/w", 1);
         // To żądanie czeka na koniec poprzedniego, a potem nie ma już czasu.
@@ -486,10 +587,17 @@ fn limit_czasu_zadania() {
         // Po błędzie sieci program może jeszcze zapisać wynik.
         assert_eq!(body(inside), ok("HttpError"), "{}", name);
         assert!(matches!(body(blocked).0, 400 | 503), "{}", name);
+        for c in letters {
+            assert_eq!(body(c), (502, "poczta".into()), "{}", name);
+        }
+        assert!(*mails.lock().unwrap() <= 32, "{}", name);
         let took = t.elapsed();
         assert!(took > Duration::from_millis(900) && took < Duration::from_secs(4), "{}: {:?}", name, took);
         assert_eq!(far.count("/b"), 1, "{}", name);
         assert_eq!(srv.ask("GET /docs/w", "").body, "1", "{}", name);
+        // threads.map w transakcji czeka, trzymając wątek, ale to nie jest liczenie.
+        far.open("/pa");
+        assert_eq!(body(ask(&srv, "POST /pair/p", "")), ok("2"), "{}", name);
         let _long = ask(&srv, "POST /long/x", "");
         let t = Instant::now();
         let code = srv.p.wait().unwrap().code();
@@ -506,11 +614,13 @@ fn limit_czasu_zadania() {
     }
 }
 
-// Osiemset żądań czeka naraz, a serwer dalej odpowiada od razu.
+// Osiemset żądań czeka naraz, a serwer dalej odpowiada od razu. Tysiąc wiadomości w kolejce nie zatrzymuje Http.
 #[test]
 fn osiemset_naraz() {
     let far = Far::new();
-    let dir = project_for("czeka-wiele", "memory", far.port, 1);
+    let go = Arc::new((Mutex::new(false), Condvar::new()));
+    let (smtp, _) = smtp(go.clone());
+    let dir = project_for("czeka-wiele", "memory", far.port, smtp);
     let exe = build(&dir).remove(0);
     let mut c = Command::new("sh");
     c.args(["-c", "ulimit -n 8000; exec \"$0\""]).arg(exe).current_dir(&dir);
@@ -536,5 +646,20 @@ fn osiemset_naraz() {
     far.open("*");
     for (i, c) in all.into_iter().enumerate() {
         assert_eq!(body(c), ok(&format!("/n{}", i)));
+    }
+    let mut all = vec![];
+    for i in 0..1000 {
+        all.push(ask(&srv, &format!("POST /mail/p{}", i), ""));
+        if i % 50 == 49 {
+            assert_eq!(srv.ask("GET /docs/1", "").body, "3");
+        }
+    }
+    let t = Instant::now();
+    assert_eq!(body(ask(&srv, "POST /get/po", "")), ok("/po"));
+    assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+    *go.0.lock().unwrap() = true;
+    go.1.notify_all();
+    for c in all {
+        assert_eq!(body(c), ok("wysłane"));
     }
 }
