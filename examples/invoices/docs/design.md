@@ -17,14 +17,14 @@ Kreski i spacje usuwamy przy wejściu ({read_nip}), a w systemie trzymamy tylko 
 
 ## Obliczenia i uprawnienia
 
-Obliczenia są czyste, a baza, zegar i poczta przychodzą do funkcji jako parametry (`db: Db`, `clock: Clock`, `mail: Mailer`). Dzięki temu logikę faktury (sumy, VAT, rabaty) da się testować bez bazy i sieci, a recenzent widzi w sygnaturze, co funkcja może zrobić.
+Obliczenia są czyste, a baza, zegar i poczta przychodzą do funkcji jako parametry (`db: Db`, `clock: Clock`, `mail: Tcp`). Dzięki temu logikę faktury (sumy, VAT, rabaty) da się testować bez bazy i sieci, a recenzent widzi w sygnaturze, co funkcja może zrobić.
 
 Jakie zasoby ma program, stoi w `sowa.toml` w sekcji `[resources]`. Runtime przekazuje je do `main` ({main}), a dalej płyną tylko przez parametry, więc pilnuje tego kompilator, a nie ten opis. Tu jest tylko uzasadnienie:
 
-- `Mailer` dostaje tylko {send_invoice}, bo wysyłka jest osobnym krokiem ([decyzja 003](decisions/003-separate-sending.md)).
+- Połączenie z serwerem poczty (`mail: Tcp`) dostaje tylko {send_invoice}, bo wysyłka jest osobnym krokiem ([decyzja 003](decisions/003-separate-sending.md)).
 - `Clock` dostaje tylko {issue_invoice}: datę odczytuje się raz, przy wystawieniu, a dalej przekazuje jako zwykłą wartość.
 - Funkcje, które tylko czytają z bazy, dostają `DbRead` zamiast `Db`, np. {last_invoice_seq}.
-- W aplikacji webowej komplet uprawnień ma tylko {handle}. Dalej każdy adres dostaje tylko to, czego potrzebuje: zapis formularza ({post_invoice}) nie dostaje `Mailer`, a strona faktury ({get_invoice}) dostaje tylko `DbRead`.
+- W aplikacji webowej komplet uprawnień ma tylko {handle}. Dalej każdy adres dostaje tylko to, czego potrzebuje: zapis formularza ({post_invoice}) nie dostaje `mail`, a strona faktury ({get_invoice}) dostaje tylko `DbRead`.
 
 Nowy zasób albo nowa funkcja w `src/` z uprawnieniem to zmiana tego założenia. `sowa review` pokazuje ją na samej górze, a PR wymaga zgody właściciela z `.github/CODEOWNERS`.
 

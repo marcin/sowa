@@ -312,8 +312,7 @@ const $V = {};
 $T.HttpRequest = $rec("HttpRequest", [["method", $ref("Method")], ["path", $P.String], ["body", $P.String]]);
 $T.HttpResponse = $rec("HttpResponse", [["status", $P.Int], ["body", $P.String]]);
 $T.Method = $named("Method", $union(["Get", "Post", "Put", "Patch", "Delete"].map($var)));
-$T.MailError = $named("MailError", $union(["MailRejected", "MailTimeout"].map($var)));
-for (const n of ["Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout", "NoField", "NoValue"]) $VD[n] = null;
+for (const n of ["Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "NoField", "NoValue"]) $VD[n] = null;
 
 function $init_variants() {
   for (const n of Object.keys($VD)) if ($VD[n] === null) $V[n] = Object.freeze({ $v: n });

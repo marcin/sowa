@@ -1,5 +1,0 @@
-[project]
-name = "mailer_pamiec"
-
-[resources]
-mailer = { type = "Mailer", server = "memory", from = "sowa@example.com" }

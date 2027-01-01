@@ -10,7 +10,7 @@ Pytanie brzmiało: czy warto wziąć z Elixira lekkie procesy? Odpowiedź: warto
 
 ### Problem
 
-Serwer obsługiwał zapytania po jednym, a `Http` i `Mailer` wstrzymywały cały program. Jeden wolny obcy serwer zatrzymywał stronę wszystkim, `Http` na najwyżej 10 s, a `Mailer` na 20 s.
+Serwer obsługiwał zapytania po jednym, a `Http` i wbudowana wtedy poczta (`Mailer`) wstrzymywały cały program. Jeden wolny obcy serwer zatrzymywał stronę wszystkim, `Http` na najwyżej 10 s, a poczta na 20 s.
 
 Próba: jedno zapytanie czeka 2 s na obcy serwer, a 0,2 s po nim przychodzi zwykłe zapytanie o stronę.
 
@@ -77,7 +77,7 @@ Sowa używa przy tym jednego rdzenia, a Elixir wielu. Gdy odpowiedź wymaga dłu
 
 ### Czekanie w transakcji to błąd kompilacji
 
-`db.transaction` trzyma całą bazę. Gdyby w środku czekała na obcy serwer, staliby wszyscy, nawet 10 s. W kodzie tego nie widać, a w testach wszystko działa, bo atrapa odpowiada od razu. Dlatego `Http`, `Mailer`, `Tcp` i `clock.sleep` w transakcji to błąd kompilacji, także w funkcji, którą transakcja wywołuje ([założenia](design.md#zapytanie-które-czeka-na-sieć)).
+`db.transaction` trzyma całą bazę. Gdyby w środku czekała na obcy serwer, staliby wszyscy, nawet 10 s. W kodzie tego nie widać, a w testach wszystko działa, bo atrapa odpowiada od razu. Dlatego `Http`, `Tcp` i `clock.sleep` w transakcji to błąd kompilacji, także w funkcji, którą transakcja wywołuje ([założenia](design.md#zapytanie-które-czeka-na-sieć)).
 
 Odrzucone:
 
@@ -221,14 +221,14 @@ W 243 projektach (przykłady, testy, narzędzia i biblioteki) nie było ani jedn
 
 ### Błąd, który nie ma znaczenia
 
-Czasem program ma iść dalej także po błędzie, np. gdy zamówienie jest już zapisane, a nie udało się wysłać powiadomienia. Zapisuje się to tak: `_sent = mail.send(…)`. Działało to już wcześniej, bo nazwa od `_` wyłącza uwagę „nie jest używane”. Nazwa zostaje w kodzie i mówi, co pominięto.
+Czasem program ma iść dalej także po błędzie, np. gdy zamówienie jest już zapisane, a nie udało się wysłać powiadomienia. Zapisuje się to tak: `_sent = mailer.send(…)`. Działało to już wcześniej, bo nazwa od `_` wyłącza uwagę „nie jest używane”. Nazwa zostaje w kodzie i mówi, co pominięto.
 
 Komunikat o pominiętym błędzie tego zapisu nie podpowiada. Agent wybierałby go wtedy jako najkrótszą poprawkę, a zwykle błąd trzeba obsłużyć.
 
 Odrzucone:
 
-- **Osobne słowo, np. `ignore mail.send(…)`:** człowiek musiałby poznać kolejne słowo, a nazwa od `_` mówi to samo.
-- **Samo `_ = mail.send(…)`:** nie mówi, co pominięto. Kompilator to przyjmuje, ale tylko raz w funkcji, bo drugie przypisanie do `_` zmieniałoby zmienną.
+- **Osobne słowo, np. `ignore mailer.send(…)`:** człowiek musiałby poznać kolejne słowo, a nazwa od `_` mówi to samo.
+- **Samo `_ = mailer.send(…)`:** nie mówi, co pominięto. Kompilator to przyjmuje, ale tylko raz w funkcji, bo drugie przypisanie do `_` zmieniałoby zmienną.
 
 Koszt: `_sent = …` stoi zwykle w `impl/`, którego `sowa review` nie pokazuje. Gdy błąd ma znaczenie, powinien mówić o tym typ wyniku funkcji albo test z atrapą, która zwraca błąd.
 
@@ -454,7 +454,7 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 
 - **Nagłówki to rekord, tak jak w serwerze.** Człowiek widzi w typie, co program wysyła, a literówka w kodzie to błąd kompilacji. Reguła nazw jest ta sama: `x_api_key` to `X-Api-Key`.
 - **`headers` ma zawsze nazwę.** Przy `ksef.post("/x", a, b)` nie widać, co jest treścią, a co nagłówkami.
-- **Nazwa typu kończy się na `Headers`.** Opis błędu pokazuje wartości parametrów, a w nagłówkach bywają hasła. Przy `Request` typ nagłówków widać w sygnaturze `handle`, a tu rekord może trafić do funkcji, zanim wyjdzie pierwsze zapytanie. Nazwa działa od początku programu i przypomina o tym człowiekowi.
+- **Opis błędu nie pokazuje wartości typów podanych w `headers:`.** Pokazuje wartości parametrów, a w nagłówkach bywają hasła. Kompilator zna te typy przed startem programu, także z bibliotek, więc hasło jest ukryte, zanim wyjdzie pierwsze zapytanie.
 - **Nagłówek z kodu zastępuje domyślny.** Dwa nagłówki `Authorization` albo `Content-Type` serwery czytają różnie.
 - **Nagłówki połączenia to błąd kompilacji.** Własny `host` mógłby zmienić serwer, a `content_length` koniec zapytania.
 - **Koniec linii w wartości daje `HttpError`, zanim cokolwiek wyjdzie.** Sprawdzenie jest przed atrapą, tak jak przy ścieżce, więc błąd widać już w testach.
@@ -466,6 +466,8 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 
 - **`headers: Map<String, String>`:** literówka w nazwie daje po cichu zapytanie bez nagłówka, a z typu nie widać, co program wysyła.
 - **Nazwa typu dowolna, a ukrywanie wartości od pierwszego zapytania:** błąd przed tym zapytaniem pokazałby hasło.
+- **Nazwa typu z końcówką `Headers`** (tak było do 2027-01-02): człowiek musiał znać regułę, a opis ukrywał też zwykły rekord, np. `PageHeaders` z tytułem strony w programie bez sieci.
+- **Typ `Secret` na hasła i tokeny** ([#157](https://github.com/sowalang/sowa/pull/157)): ukryłby też `token: String`, ale to nowe pojęcie, a parametry w opisie błędu pokazuje tylko `sowa run`. Wróć do niego, gdy prawdziwy program będzie przekazywał token między funkcjami.
 - **Ostrzeżenie przy `token_env` razem z polem `authorization`:** to zwykły przypadek. Stały token służy do logowania, a wydany po nim do reszty zapytań.
 - **Nagłówki w `sowa.toml`:** token z logowania powstaje dopiero w działaniu.
 
@@ -544,7 +546,7 @@ Biblioteka `pdf` robi fakturę jako `Bytes`, ale program nie mógł jej oddać w
 
 ## Poczta w bibliotece (2027-01-01)
 
-**Stan: ustalone, w trakcie.** E-maile wysyła biblioteka [`mailer`](https://github.com/sowalang/mailer) nad `Tcp`. Pierwsza wersja czeka na przegląd. Gdy będzie wydana, `Mailer` zniknie z kompilatora.
+**Stan: zrobione.** E-maile wysyła biblioteka [`mailer`](https://github.com/sowalang/mailer) nad `Tcp`, a uprawnienia `Mailer` już nie ma. Przykład: [examples/invoices](../examples/invoices/).
 
 Według [reguły](#reguła) poczta nie musi być w kompilatorze:
 
@@ -553,6 +555,8 @@ Według [reguły](#reguła) poczta nie musi być w kompilatorze:
 - **Szybkość nie ma znaczenia.** Program czeka na serwer poczty dłużej, niż składa wiadomość.
 
 Załączniki, kopie i adres do odpowiedzi nie wymagają wtedy zmian w dwóch kompilatorach ani nowej wersji Sowy.
+
+To zmiana, która psuje programy z `Mailer`. Kompilator mówi w błędzie, skąd wziąć bibliotekę.
 
 ### Odrzucone
 
@@ -601,7 +605,7 @@ Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytor
 - **Formularz, API i MCP z typu.** W aplikacji `ClientForm` i pola strony są napisane ręcznie obok `ClientData`, tak samo jak opis narzędzi dla AI.
 - **Pole o nazwie `type`.** To słowo jest zajęte, a wymaga go JSON Schema i wiele innych formatów. `soweb` składa więc taki JSON ze słownika.
 - **JavaScript z czystych funkcji.** Zrobione jako [`--target js`](#funkcje-dla-strony-jako-javascript-2027-01-01).
-- **Zmiany w tabelach.** Aplikacja tworzy tabelę przy starcie, ale nie umie jej później zmienić.
+- **Zmiany w tabelach.** Aplikacja tworzy tabelę przy starcie, ale nie umie jej później zmienić. Propozycja: [Zmiana typu, gdy w bazie są już dane](#zmiana-typu-gdy-w-bazie-są-już-dane-2027-01-01).
 
 ### Otwarte pytania
 
@@ -868,7 +872,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ### Otwarte pytania
 
-- **Nowe pole innego typu w bazie.** Po dodaniu do typu pola `Int` stary rekord znika z `db.get` w opisany wyżej sposób, a `db.all` kończy się błędem programu. To część tematu „Zmiany w tabelach”.
+- **Nowe pole innego typu w bazie.** Po dodaniu do typu pola `Int` stary rekord znika z `db.get` w opisany wyżej sposób, a `db.all` kończy się błędem programu. Propozycja: [Zmiana typu, gdy w bazie są już dane](#zmiana-typu-gdy-w-bazie-są-już-dane-2027-01-01).
 
 ## Czas w UTC: `clock.utc()` (2027-01-01)
 
@@ -904,7 +908,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ### Problem
 
-`postgres` ma własne SHA-256, HMAC i base64, a `soweb` drugie base64. Następna biblioteka napisałaby je trzeci raz. Nie było też jak podpisać danych ani wydać tokenu.
+`postgres` miał własne SHA-256, HMAC i base64, a `soweb` drugie base64. Następna biblioteka napisałaby je trzeci raz. Nie było też jak podpisać danych ani wydać tokenu.
 
 Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Duży komputer kwantowy złamie je wszystkie, a NIST [nie dopuszcza](https://csrc.nist.gov/projects/crypto-transitions/timelines) nowych podpisów krzywymi krótszymi niż 384 bity już po 2027 roku.
 
@@ -915,6 +919,7 @@ Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Du�
 - **Algorytm wybiera nazwa funkcji:** `shared_jwt` to HMAC, a `public_jwt` to ML-DSA-65. Nagłówek tokenu może to tylko potwierdzić. Znane włamania przez `alg: none` i przez klucz publiczny użyty jako klucz HMAC są więc niemożliwe.
 - **Token musi mieć `aud` i `exp`.** Bez nich `shared_jwt` daje `BadClaims`, a przy odczycie trzeba podać odbiorcę i czas. Nie da się o tym zapomnieć.
 - **Losowość jest parametrem**, jak sól w `password_hash`, bo biblioteka nie dostaje `Random`.
+- **Jedna kopia dla bibliotek.** `soweb` używa `crypto` od wersji 0.3.0, a `postgres` od 0.1.1.
 
 ### Hasła bcrypt z innych aplikacji
 
@@ -943,5 +948,159 @@ Aplikacja w Sowie, która loguje ludzi z bazy aplikacji w Rails albo PHP, musi s
 
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
 - **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
-- **`postgres`** ma nadal własną kopię. `soweb` używa `crypto` od wersji 0.3.0, a zmiana w `postgres` [czeka na przegląd](https://github.com/sowalang/postgres/pull/8).
-- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie doda `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
+- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie dodała `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Trzeba było wydać `soweb` 0.4.0 i `postgres` 0.1.1. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
+
+## Zmiana typu, gdy w bazie są już dane (2027-01-01)
+
+**Stan: przyjęte.** Część 1 jest w [#156](https://github.com/sowalang/sowa/pull/156), część 2 w [#160](https://github.com/sowalang/sowa/pull/160), a część 3 nie wymaga zmian w kompilatorze. „Problem” opisuje zachowanie sprzed tych zmian.
+
+### Problem
+
+Program zapisuje w bazie wartości swoich typów. Gdy typ się zmieni, stare wartości zostają takie, jakie były. Nic o tym nie ostrzega: `sowa check` i `sowa test` przechodzą, bo testy zaczynają od pustej bazy.
+
+Próba na `examples/invoices`: w bazie są dwie faktury, a `Invoice` dostaje pole `currency: Currency`, gdzie `Currency = Pln | Eur`. Nowa wersja na tej samej bazie:
+
+| Zapytanie | Odpowiedź |
+|---|---|
+| strona istniejącej faktury | 404, „nie ma takiej faktury” |
+| wystawienie nowej faktury | 500, `Invoice: brak pola currency` |
+
+Gorzej jest, gdy program sam wstawia wartość na początek. Próba z licznikiem numerów, który z `Int` stał się rekordem:
+
+```
+counter = db.get<Counter>("counters", key: "invoices") as Counter or Counter(last: 0)
+```
+
+Stary licznik nie pasuje do `Counter`, więc numeracja rusza od nowa. **Nowa faktura zastąpiła starą pod tym samym numerem, a program skończył się bez błędu.**
+
+Przyczyna: `db.get` na niepasującą wartość odpowiada `DbError`, a `as … or …` traktuje to tak samo jak `NoRow`. W design.md wynik to `T | NoRow` i o `DbError` nie ma słowa. W naszych przykładach, narzędziach i bibliotekach jest 15 odczytów przez `get` i żaden nie obsługuje `DbError`.
+
+Co się dzieje ze starymi wartościami po każdej zmianie:
+
+| Zmiana w typie | `get … as … or …` | `all` |
+|---|---|---|
+| nowe pole z listą, `\| NoValue` albo `\| NoField` | działa | działa |
+| nowy wariant | działa | działa |
+| inne nowe pole, nowa nazwa pola, inny typ pola | „nie ma” | błąd programu |
+| ostrzejszy warunek, usunięty wariant, nowe pole w wariancie | „nie ma”, gdy wartość nie pasuje | błąd programu, gdy choć jedna nie pasuje |
+| usunięte pole | działa, ale następny zapis kasuje dane z tego pola | działa |
+| nowa nazwa kolekcji | „nie ma” | pusta lista |
+
+### Propozycja
+
+Bez nowej składni. Trzy części, każda przydatna osobno.
+
+**1. Wartość, która nie pasuje do typu, to błąd programu także w `db.get`.** Tak jest już w `db.all`. Wynik `get` to wtedy naprawdę `T | NoRow`, a `as … or …` znaczy tylko „nie ma takiego klucza”. Licznik z przykładu wyżej zatrzyma program, zamiast nadpisać fakturę. Serwer odpowie 500 na to jedno zapytanie. Komunikat podaje kolekcję i pole, np. `kolekcja invoices: Invoice: brak pola currency`.
+
+**2. `sowa review` mówi o danych, które już są w bazie.** Bierze typ każdej kolekcji z `get` i `all` w wersji bazowej i porównuje go z typem w nowej, razem z typami w środku, np. `Buyer` w `Invoice`. Na górze raportu jest:
+
+```
+[1] dane w bazie    invoices  src/invoice.sowa:30   stare wartości nie pasują: nowe pole currency
+                                                    zamienia je upgrade_invoices
+```
+
+Bez funkcji, która czyta stary typ, druga linia to „nic ich nie zamienia”. Usunięte pole i kolekcja, której program już nie używa, też się tu pokazują ([approval.md](approval.md)).
+
+**3. Stare wartości zamienia zwykła funkcja.** W `src/` jest stary typ i to, skąd bierze się nowa wartość. Że stare faktury były w złotych, wie tylko człowiek, więc to właśnie zatwierdza:
+
+```
+type InvoiceBefore
+  desc Faktura bez waluty, tak jak zapisywała ją poprzednia wersja programu.
+  number: InvoiceNumber
+  buyer: Buyer
+  lines: List<Line>(len(value) > 0)
+  discount: Percent
+  issued_on: Date
+  status: InvoiceStatus
+
+fn with_currency(old: InvoiceBefore) -> Invoice(value.currency == Pln)
+  desc Wszystkie faktury sprzed tej zmiany były w złotych.
+
+fn upgrade_invoices(db: Db) -> Int | DbError
+  desc Zamienia stare faktury przy starcie programu i zwraca ich liczbę. Wszystkie albo żadną.
+```
+
+W `impl/`:
+
+```
+fn upgrade_invoices(db: Db) -> Int | DbError
+  return db.transaction(tx =>
+    var count = 0
+    for invoice in tx.all<Invoice | InvoiceBefore>("invoices")
+      count = count + upgrade(invoice, tx)
+    return count
+  )
+
+fn upgrade(invoice: Invoice | InvoiceBefore, db: Db) -> Int
+  old = invoice as InvoiceBefore or return 0
+  save_invoice(with_currency(old), db)
+  return 1
+```
+
+W odczycie nowy typ stoi przed starym, `Invoice | InvoiceBefore`, bo wygrywa pierwszy, który pasuje, a pole spoza typu się pomija. Przy odwrotnej kolejności każda nowa faktura czytałaby się jako stara i dostałaby złotówki. Przed tym też ostrzega `sowa review`.
+
+`main` woła `upgrade_invoices(db)` przed `web.serve`. Na kopii `examples/invoices` stare faktury znów się otwierają, a nowa dostała kolejny numer. Drugi start nie zamienia niczego. Przy 100 tys. małych rekordów cały pierwszy start trwał 0,31 s, a każdy następny 0,1 s.
+
+Koszt: 39 linii dla jednego pola, z czego 16 w `src/`, i do tego test. Gdy brak wartości ma sens, wystarczy jedna linia, `currency: Currency | NoValue`, i niczego nie trzeba zamieniać.
+
+### Inne warianty
+
+**Wartość domyślna w typie.** Tej składni dziś nie ma:
+
+```
+type Invoice
+  currency: Currency = Pln
+```
+
+To najkrótszy zapis. Nie widać jednak, czy `Pln` dotyczy tylko starych faktur, czy też JSON-a z zewnątrz, formularza i `Invoice(…)` bez waluty. Przy pierwszym z nich wróciłby błąd opisany w [Braku pola z listą w JSON-ie](#brak-pola-z-listą-w-json-ie-2027-01-01). Nie pomaga też przy zmianie nazwy, typu pola, warunku ani wariantu.
+
+**Numerowane kroki w katalogu `migrations/`.** Sowa uruchamiałaby każdy krok raz i zapisywała w bazie, które już były. Tak działa większość frameworków i duża baza nie jest czytana przy każdym starcie. Człowiek musi jednak znać nowy katalog, kolejność kroków i stan, którego nie widać w kodzie, a stary typ i tak trzeba gdzieś zapisać.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| `db.get` daje `T \| NoRow \| DbError`, a `check` każe obsłużyć `DbError` | każdy odczyt miałby gałąź na coś, co naprawia się raz przy wydaniu nowej wersji |
+| Sowa sama wstawia `0`, `""` albo pierwszy wariant | to zgadywanie. W `invoices` zero w polu z kwotą wygląda jak prawdziwa kwota |
+| sprawdzanie całej bazy przy każdym starcie | start trwałby tym dłużej, im więcej danych, także bez żadnej zmiany w typach |
+| brak zamiany jako błąd w `sowa check --ci` | wersja bazowa mogła nigdy nie działać na prawdziwych danych, a wtedy nie ma czego zamieniać |
+
+### Otwarte pytania
+
+- **Klucz w komunikacie.** Pomógłby znaleźć rekord, ale bywa tajny, np. klucz sesji. Proponuję podawać tylko kolekcję i pole.
+- **Powrót do poprzedniej wersji programu.** Stara wersja czyta nowe faktury, ale przy zapisie gubi walutę. W próbie faktura w euro po takim zapisie i ponownej zamianie była w złotych, bez żadnego błędu. Pomogłoby odrzucanie pól, których typ nie zna, ale wtedy stara wersja nie otworzyłaby żadnej nowej faktury.
+- **Kiedy usunąć `InvoiceBefore`.** Dopiero gdy każda baza przeszła przez nową wersję, a tego z kodu nie widać.
+- **Próba na kopii prawdziwej bazy.** Polecenie, które czyta wskazany plik obecnymi typami i wypisuje, co nie pasuje, znalazłoby też wartości starsze niż wersja bazowa.
+- **Inne znaczenie przy tym samym typie**, np. kwota w groszach zamiast w złotych. Tego nie wykryje żaden z wariantów.
+- **PostgreSQL.** Tabele są tam w SQL-u, więc Sowa nie zna ich typów. Nową kolumnę da się dziś dodać przez `alter table … add column if not exists …` przy starcie. Listę kroków, z których każdy wykonuje się raz, lepiej dodać do biblioteki `postgres` niż do języka.
+
+## Limit pamięci testów mutacyjnych (2027-01-01)
+
+Opis: [compiler/README.md](../compiler/README.md), „Testy mutacyjne”.
+
+### Problem
+
+Mutacja warunku albo kroku pętli często daje pętlę bez końca. Gdy pętla dokłada do listy, rośnie też pamięć, a mutanta przerywał dopiero limit czasu: 10 razy tyle, ile trwają testy. Testy `crypto` trwają 11 s, więc taki mutant rósł prawie 2 minuty.
+
+1 stycznia 2027 dwa polecenia z `--mutate` zajęły razem prawie 190 GB i komputer z 256 GB pamięci przestał odpowiadać. Jeden mutant miał 138 GB, drugi 51 GB. Każde polecenie uruchamiało przy tym 28 mutantów naraz, a po przerwanym poleceniu mutanty działały dalej.
+
+### Decyzja
+
+- **Mutant, który zajmie więcej niż 2 GB, jest przerywany i liczy się jako wykryty**, tak jak ten, który przekroczy czas. Na komputerze, który ma mniej niż 4 GB na rdzeń, limit jest mniejszy, żeby wszystkie mutanty zmieściły się w połowie pamięci.
+- **Testy, które same potrzebują dużo pamięci, mają większy limit:** dwa razy tyle, ile zajęły bez mutacji. Inaczej każdy mutant byłby wykryty, także ten, którego testy nie zauważają. Naraz działa ich wtedy mniej.
+- **Wszystkie polecenia użytkownika na jednym komputerze dzielą się rdzeniami.** Miejsca to pliki z blokadą w `/tmp/sowa-tests-<numer użytkownika>`. System zwalnia blokadę także po zabitym procesie.
+- **Mutant kończy się, gdy zniknie polecenie, które go uruchomiło.**
+
+To samo dotyczy `sowa ask`, a limit pamięci także części „Wyniki” w `sowa review`. Ta nie czeka na wspólne miejsca, bo ma 20 s na całość i przy zajętym komputerze pokazywałaby mniej.
+
+Dwa przebiegi `--mutate` na `crypto` uruchomione naraz zajmowały przez 50 s pomiaru razem najwyżej 2,2 GB, a zwykle 0,4 GB. Wyniki i czas mutacji w `examples/invoices`, `examples/fakturownia_web` i `examples/ttfx_decrypt` się nie zmieniły.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| krótszy limit czasu | 2 s wystarczą, żeby zająć kilka gigabajtów, a wolny, lecz poprawny mutant byłby liczony jako wykryty |
+| `SOWA_MAX_MEMORY_MB` także w testach | to limit programu u gospodarza, a `sowa test` celowo go do siebie nie stosuje |
+| limit pamięci systemu (`ulimit -v`) | na macOS nie działa, a na Linuksie liczy też zarezerwowane adresy, których program nie używa |
+| mniej mutantów naraz w każdym poleceniu | jedno polecenie działałoby wolniej, także wtedy, gdy nic innego nie działa |
+| limit w zwykłym `sowa test` | pętla bez końca jest tam rzadka, a test, który naprawdę potrzebuje pamięci, przestałby przechodzić |

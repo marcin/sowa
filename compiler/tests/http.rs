@@ -335,23 +335,47 @@ fn zle_argumenty_i_naglowki() {
 }
 
 // Opis błędu pokazuje wartości parametrów, ale nie to, co jest w nagłówkach, także przed pierwszym zapytaniem.
+// Liczy się to, czy typ trafia do `headers:`, a nie jego nazwa.
 #[test]
 fn opis_bledu_bez_naglowkow() {
-    let toml = "[project]\nname = \"http\"\n\n[resources]\nterminal = { type = \"Terminal\" }\napi = { type = \"Http\", url = \"http://127.0.0.1:1\" }\n";
-    let src = "type ApiHeaders\n  authorization: String\n\nfn main(terminal: Terminal, api: Http)\n";
-    let imp = r#"fn main(terminal: Terminal, api: Http)
-  ask(ApiHeaders(authorization: "TAJNE"), [], api)
+    let toml = "[project]\nname = \"http\"\n\n[resources]\nterminal = { type = \"Terminal\" }\napi = { type = \"Http\", url = \"http://127.0.0.1:1\" }\n\n[libraries]\nlib = { path = \"lib\" }\n";
+    let src = r#"type Extra
+  authorization: String
 
-fn ask(headers: ApiHeaders, paths: List<String>, api: Http)
-  _ = api.get(at(paths, 0), headers: headers)
+type Login = Extra
+
+type Work
+  name: String
+  all: List<Extra>
+
+// Nie trafia do żadnego zapytania.
+type PageHeaders
+  title: String
+
+fn main(terminal: Terminal, api: Http)
 "#;
-    let dir = files("http-opis", &[("sowa.toml", toml), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
+    let imp = r#"fn main(terminal: Terminal, api: Http)
+  terminal.write("")
+  ask(Extra(authorization: "TAJNE"), Work(name: "praca", all: [Extra(authorization: "TAJNE")]), lib.Access(x_api_key: "TAJNE"), PageHeaders(title: "Cennik"), [], api)
+
+fn ask(own: Login, work: Work, other: lib.Access, page: PageHeaders, paths: List<String>, api: Http)
+  first = lib.ask(at(paths, 0), other, api)
+  rest = [1].map(x => api.get("/" + to_string(x), headers: own))
+  _ = [to_string(first), to_string(rest), work.name, page.title]
+"#;
+    let lib = [
+        ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+        ("lib/src/lib.sowa", "type Access\n  x_api_key: String\n\nfn ask(path: String, key: Access, api: Http) -> HttpResponse | HttpError\n"),
+        ("lib/impl/lib.impl.sowa", "fn ask(path: String, key: Access, api: Http) -> HttpResponse | HttpError\n  return api.get(path, headers: key)\n"),
+    ];
+    let dir = files("http-opis", &[&[("sowa.toml", toml), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)][..], &lib].concat());
     for args in ways() {
         let o = sowa(&dir, args, b"");
         assert_eq!(o.code, Some(1), "sowa {}: {}", args.join(" "), o.stderr);
         assert!(!o.stderr.contains("TAJNE"), "sowa {}: {}", args.join(" "), o.stderr);
         // Parametry pokazuje tylko `sowa run` bez `--release` i `--native`.
-        assert!(args.len() > 1 || o.stderr.contains("headers = ApiHeaders(…), paths = []"), "{}", o.stderr);
+        let shown = "ask(own = Extra(…), work = Work(name: \"praca\", all: [Extra(…)]), other = lib.Access(…), page = PageHeaders(title: \"Cennik\"), paths = [], api)";
+        assert!(args.len() > 1 || o.stderr.contains(shown), "{}", o.stderr);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

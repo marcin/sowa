@@ -11,7 +11,6 @@ name = "app"
 [resources]
 db = { type = "Db", url = "memory" }
 api = { type = "Http", url = "https://api.example" }
-mail = { type = "Mailer", server = "smtp.example:587", from = "a@example.com" }
 web = { type = "Server" }
 "#;
 
@@ -22,12 +21,12 @@ const SPEC: &str = "type Request
 
 type Response = Ok(body: String)
 
-fn main(db: Db, api: Http, mail: Mailer, web: Server)
+fn main(db: Db, api: Http, web: Server)
   desc Serwer.
 ";
 
-const MAIN: &str = "fn main(db: Db, api: Http, mail: Mailer, web: Server)
-  web.serve(req => handle(req, db, api, mail))
+const MAIN: &str = "fn main(db: Db, api: Http, web: Server)
+  web.serve(req => handle(req, db, api))
 ";
 
 // Projekt z podaną funkcją handle i pomocniczymi. Oddaje ostatni wiersz `sowa dump late`.
@@ -53,7 +52,7 @@ fn project(name: &str, toml: &str, spec: &str, code: &str) -> String {
     sowa(&["dump", "late"]).lines().last().unwrap().strip_prefix("wynik: ").unwrap().to_string()
 }
 
-const HEAD: &str = "fn handle(req: Request, db: Db, api: Http, mail: Mailer) -> Response\n";
+const HEAD: &str = "fn handle(req: Request, db: Db, api: Http) -> Response\n";
 
 fn handle(name: &str, body: &str) -> String {
     result(name, &format!("{HEAD}{body}  return Ok(body: \"\")\n"))
@@ -70,7 +69,6 @@ fn w_jednej_funkcji() {
         assert_eq!(handle(name, &format!("  db.delete(\"b\", key: \"k\")\n  _ = {call}\n")), "-", "{name}");
     }
     assert_eq!(handle("baza", "  _ = db.get<Int>(\"a\", key: \"k\")\n  db.save(\"a\", key: \"k\", value: 1)\n"), "nie dotyczy");
-    assert_eq!(handle("mailer", "  _ = mail.send(\"b@example.com\", \"t\", html\"<p>{req.body}</p>\")\n  db.save(\"m\", key: \"k\", value: 1)\n"), "\"m\"");
 }
 
 #[test]
@@ -103,7 +101,7 @@ fn galezie_i_return() {
 
 #[test]
 fn funkcje_pomocnicze_i_rekurencja() {
-    let helper = "fn handle(req: Request, db: Db, api: Http, mail: Mailer) -> Response
+    let helper = "fn handle(req: Request, db: Db, api: Http) -> Response
   store(db, \"b\")
   ping(api)
   put(db)
@@ -119,7 +117,7 @@ fn store(db: Db, key: String)
   db.save(\"przed\", key: key, value: 1)
 ";
     assert_eq!(result("pomocnicza", helper), "\"a\"");
-    let recursion = "fn handle(req: Request, db: Db, api: Http, mail: Mailer) -> Response
+    let recursion = "fn handle(req: Request, db: Db, api: Http) -> Response
   walk(3, db, api)
   return Ok(body: \"\")
 
@@ -193,11 +191,11 @@ fn nazwy_kolekcji() {
     assert_eq!(result("przed-nieznana", &early), "-");
 }
 
-// Jak `result`, ale zamiast Http i Mailer program ma jeden inny zasób.
+// Jak `result`, ale zamiast Http program ma jeden inny zasób.
 fn with_only(var: &str, cap: &str, toml: &str, name: &str, body: &str) -> String {
-    let swap = |t: &str| t.replace("api: Http, mail: Mailer", &format!("{var}: {cap}")).replace("db, api, mail", &format!("db, {var}"));
+    let swap = |t: &str| t.replace("api: Http", &format!("{var}: {cap}")).replace("db, api", &format!("db, {var}"));
     // Zasoby mają tę samą kolejność co parametry `main`.
-    let toml: String = TOML.lines().filter(|l| !l.starts_with("mail")).map(|l| if l.starts_with("api") { toml } else { l }.to_string() + "\n").collect();
+    let toml: String = TOML.lines().map(|l| if l.starts_with("api") { toml } else { l }.to_string() + "\n").collect();
     project(name, &toml, &swap(SPEC), &swap(&format!("{MAIN}\n{HEAD}{body}  return Ok(body: \"\")\n")))
 }
 
@@ -245,7 +243,7 @@ fn program_bez_wysylania() {
     // SPEC ma w main inne parametry, więc ten projekt nie przechodzi przez `project`.
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("late-bez");
     let _ = std::fs::remove_dir_all(&dir);
-    let src = SPEC.replace("db: Db, api: Http, mail: Mailer, web: Server", "db: Db, web: Server");
+    let src = SPEC.replace("db: Db, api: Http, web: Server", "db: Db, web: Server");
     for (file, text) in [("sowa.toml", toml), ("src/main.sowa", &src), ("impl/main.impl.sowa", spec)] {
         let file = dir.join(file);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();

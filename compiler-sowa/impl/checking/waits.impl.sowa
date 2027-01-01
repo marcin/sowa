@@ -42,7 +42,6 @@ fn check_waits(s: State) -> State
 fn waiting(cap: String) -> List<String>
   match cap
     "Http" => return ["get", "post", "put", "patch", "delete"]
-    "Mailer" => return ["send"]
     "Tcp" => return ["open", "start_tls", "push", "ask", "more"]
     "Clock" => return ["sleep"]
     _ => return []

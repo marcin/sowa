@@ -1,7 +1,7 @@
 // Kilka kroków na tej samej bazie, zegarze i poczcie z [resources.test].
 test Faktury dostają kolejne numery, a zapłacić można tylko raz
   line = Line(name: "Usługa", quantity: 1, unit_net: 100, vat: Vat23)
-  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@firma.pl", discount: 0, lines: [line])
+  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@webid.pl", discount: 0, lines: [line])
   first = try issue_invoice(form, db, clock)
   second = try issue_invoice(form, db, clock)
   first.number == "FV/2026/0001"
@@ -14,7 +14,7 @@ test Faktury dostają kolejne numery, a zapłacić można tylko raz
 
 test Zła kwota z banku nie zmienia faktury
   line = Line(name: "Usługa", quantity: 1, unit_net: 100, vat: Vat23)
-  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@firma.pl", discount: 0, lines: [line])
+  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@webid.pl", discount: 0, lines: [line])
   invoice = try issue_invoice(form, db, clock)
   pay_from_bank(invoice, 100, db) == WrongAmount
   find_invoice(invoice.number, db) == invoice
@@ -22,8 +22,15 @@ test Zła kwota z banku nie zmienia faktury
 test Wystawioną fakturę widać na stronie i można ją wysłać
   handle(Request(method: Get, path: "/invoices/2026/0001", body: ""), db, clock, mail) is NotFound
   line = Line(name: "Usługa", quantity: 1, unit_net: 100, vat: Vat23)
-  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@firma.pl", discount: 0, lines: [line])
+  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@webid.pl", discount: 0, lines: [line])
   invoice = try issue_invoice(form, db, clock)
   handle(Request(method: Get, path: "/invoices/2026/0001", body: ""), db, clock, mail) is Ok
   sent = handle(Request(method: Post, path: "/invoices/2026/0001/send", body: ""), db, clock, mail)
   sent == Redirect(to: invoice_path(invoice.number))
+
+test Odmowę serwera poczty widać na stronie
+  line = Line(name: "Usługa", quantity: 1, unit_net: 100, vat: Vat23)
+  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "nieznany@webid.pl", discount: 0, lines: [line])
+  invoice = try issue_invoice(form, db, clock)
+  send_invoice(invoice, mail) == MailRejected
+  handle(Request(method: Post, path: "/invoices/2026/0001/send", body: ""), db, clock, mail) is Unavailable

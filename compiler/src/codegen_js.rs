@@ -129,12 +129,14 @@ impl Gen<'_> {
             writeln!(ends, "const $x_{name} = {value};").unwrap();
             names.push(format!("$x_{name} as {name}"));
         }
-        // Wariant powstaje razem ze swoim typem.
+        // Wariant powstaje razem ze swoim typem. Te z runtime.js, np. NoValue, już są, więc nie pociągają za
+        // sobą typu, który je wymienia (np. typu z biblioteki, którego strona nie używa).
+        let known = RUNTIME.lines().find(|l| l.contains("$VD[n] = null")).unwrap_or("");
         let mut owner = HashMap::new();
         for (name, (t, _)) in &env.types {
             let TypeBody::Rhs(terms) = &t.body else { continue };
             for t in terms {
-                if let TypeExpr::Name { name: v, .. } = t && !env.is_type(v) {
+                if let TypeExpr::Name { name: v, .. } = t && !env.is_type(v) && !known.contains(&js_str(v)) {
                     owner.insert(v.as_str(), name.as_str());
                 }
             }

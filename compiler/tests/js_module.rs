@@ -64,6 +64,21 @@ fn wyniki_jak_w_programie() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// NoValue jest wbudowane, więc typ, który też je wymienia (np. Json z biblioteki), nie trafia przez to do app.js.
+#[test]
+fn brak_wartosci_nie_ciagnie_innych_typow() {
+    let code = "fn label(day: Int | NoValue) -> String\n  if day is NoValue\n    return \"brak\"\n  return to_string(day)\n\nfn main(terminal: Terminal)\n  terminal.write(label(NoValue))\n";
+    let dir = files("js-no-value", &[
+        ("sowa.toml", "[project]\nname = \"no_value\"\n"),
+        ("src/main.sowa", "type Json = NoValue | Float | Map<String, Json>\n\nfn label(day: Int | NoValue) -> String\n\nfn main(terminal: Terminal)\n"),
+        ("impl/main.impl.sowa", code),
+    ]);
+    let o = build_js(&dir, "label");
+    assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
+    functions::calls(&dir, "app.js", "pl", &[("[app.label(null), app.label(3)]", r#"["brak","3"]"#)]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Formularz i link dają stronie ten sam tekst, który dostaje serwer.
 #[test]
 fn tekst_formularza_jako_rekord() {

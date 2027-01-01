@@ -741,7 +741,7 @@ impl<'a> Rv<'a> {
         }
     }
 
-    // Adres zasobu przy parametrze-uprawnieniu: `(mail: smtp.firma.pl:587)`.
+    // Adres zasobu przy parametrze-uprawnieniu: `(mail: smtp://smtp.webid.pl:587)`.
     fn annot(&self, pname: &str, ty: &str) -> String {
         let want = if ty == "DbRead" { "Db" } else { ty };
         let res = self.new.p.toml.get("resources").cloned().unwrap_or_default();
@@ -845,8 +845,8 @@ impl<'a> Rv<'a> {
                         TypeExpr::Name { name, .. } => name.clone(),
                         t => t.to_string(),
                     };
-                    // Warianty po rozwinięciu nazw unii: `type E = MailError` ma te same, co
-                    // `type E = MailRejected | MailTimeout`.
+                    // Warianty po rozwinięciu nazw unii: `type E = FileError` ma te same, co
+                    // `type E = NoFile | FileRefused`.
                     let (ol, nl) = (
                         self.old.env.leaves(&TypeExpr::Union(a.clone())),
                         self.new.env.leaves(&TypeExpr::Union(b.clone())),
@@ -1301,7 +1301,7 @@ pub fn first_field(v: &Value) -> Option<String> {
     })
 }
 
-// `Mailer: smtp.firma.pl:587, nadawca faktury@firma.pl, login z SMTP_LOGIN`
+// `Tcp: smtp://smtp.webid.pl:587?from=faktury@webid.pl, login z SMTP_LOGIN`
 fn res_desc(v: &Value) -> String {
     let ty = v.str("type").unwrap_or("?");
     let mut parts = vec![];
@@ -1321,7 +1321,6 @@ fn res_desc(v: &Value) -> String {
                 "static" => t!("site files from {}", "pliki strony z {}", s),
                 "cors" if s == "*" => tr("access from any site in a browser", "dostęp z każdej strony w przeglądarce").into(),
                 "cors" => t!("access from site {}", "dostęp ze strony {}", s),
-                "from" => t!("sender {}", "nadawca {}", s),
                 "ca" => t!("trusted certificate from {}", "zaufany certyfikat z {}", s),
                 "only" => t!("only in {}", "tylko w {}", s.trim_matches(['[', ']'])),
                 "now" => t!("clock stopped at {}", "zegar zatrzymany na {}", s),

@@ -4027,7 +4027,7 @@ fn spec_rs(project: &Project, env: &Env, section: &str, fakes: &[String]) -> Str
             _ => "None".into(),
         };
         items.push(format!(
-            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, ca: {}, dir: {}, args: {}, input: {}, cors: {}, public: {}, late: {} }})",
+            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, login_env: {}, ca: {}, dir: {}, args: {}, input: {}, cors: {}, public: {}, late: {} }})",
             q(&e.key),
             crate::runtime::maker(&ty).0,
             q(&ty),
@@ -4038,8 +4038,6 @@ fn spec_rs(project: &Project, env: &Env, section: &str, fakes: &[String]) -> Str
             opt(get("seed_env")),
             opt(get("listen")),
             opt(get("token_env")),
-            opt(get("server")),
-            opt(get("from")),
             opt(get("login_env")),
             opt(get("ca")),
             opt(get("dir")),
