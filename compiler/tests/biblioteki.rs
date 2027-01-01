@@ -485,7 +485,7 @@ fn brakujaca_biblioteka_pobiera_sie_z_commita() {
     let dir = remote("brak", &[]);
     good(&dir, &["add", URL]);
     let app = dir.join("app");
-    let forget = || std::fs::remove_dir_all(app.join(".sowa")).unwrap();
+    let forget = || drop(std::fs::remove_dir_all(app.join(".sowa")));
     // Tag przesunięty na inną treść niczego tu nie zmienia, bo liczy się commit.
     let was = head(&dir);
     release(&dir, "v1.0.1", &LIB_SRC.replace("  example", "  desc Dwa razy.\n  example"));

@@ -29,7 +29,7 @@ sowa build --native [KATALOG]      # własnym kompilatorem do KATALOG/.sowa/app,
 sowa run --native [KATALOG]        # uruchamia od razu kod maszynowy, bez rustc
 sowa build --target wasm [KATALOG] # dla przeglądarki, Node i Buna: KATALOG/.sowa/app.wasm i sowa.js, a przy oknie także index.html
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
-sowa add ADRES [WERSJA] [KATALOG]  # pobiera bibliotekę z gita do libs/ i dopisuje ją do sowa.toml albo zmienia jej wersję
+sowa add ADRES [WERSJA] [KATALOG]  # dopisuje bibliotekę z gita do sowa.toml albo zmienia jej wersję
 sowa review --base REF [KATALOG]   # zmiany w znaczeniu specyfikacji względem REF (gałąź, tag, commit)
 sowa review --confirm-docs[=OPIS]  # zapisuje w docs.lock przejrzane opisy (wszystkie albo jeden)
 sowa review --approve [KATALOG]    # zatwierdza specyfikację z HEAD commitem podpisanym kluczem SSH
@@ -182,7 +182,7 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 | `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
 | `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
 | `src/library.rs` | biblioteki z `[libraries]`: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
-| `src/gitlib.rs`, `src/sha384.rs` | biblioteki z gita: `sowa add`, hash plików w `libs/` przy każdym wczytaniu i ponowne pobranie w `sowa check --ci` |
+| `src/gitlib.rs`, `src/sha384.rs` | biblioteki z gita: `sowa add`, pobieranie źródeł do `.sowa/libs/`, ich hash przy każdym wczytaniu i ponowne pobranie w `sowa check --ci` |
 | `src/rustlib.rs` | biblioteki z kodem w Ruście: reguły, ostrzeżenie, kompilacja przez cargo i nakładka, która zamienia wartości Sowy na typy Rusta |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
 | `src/results.rs` | zmienione wyniki w `sowa review`: które funkcje porównać, porównanie, opis |

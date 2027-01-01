@@ -781,7 +781,7 @@ type LibraryDir
 
 fn library_dir(entry: TomlEntry) -> LibraryDir | NoKey
   if is_git(entry)
-    place = "libs/" + entry.key
+    place = git_place(entry)
     match git_library(entry)
       GitLibrary g => return LibraryDir(rust: false, path: place, git: git_text(g))
       GitError => return LibraryDir(rust: false, path: place, git: "")
@@ -818,13 +818,16 @@ fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files)
   match git_library(entry)
     BadLibrary e => return library_error(entry, e.message)
     GitLibrary g =>
-      path = "libs/" + entry.key
+      path = git_place(entry)
       root = plain(under(project.root, path))
-      if not is_project(root, files)
+      // Program w Sowie nie uruchomi gita, więc pierwszy raz źródła pobiera kompilator w Ruście.
+      if files.list(root) is not List<String>
         return library_error(entry, Text(
-          en: "there is no " + path + "/sowa.toml; sowa add " + g.url + " " + g.version + " will fetch it",
-          pl: "nie ma " + path + "/sowa.toml; pobierze go sowa add " + g.url + " " + g.version,
+          en: "there is no " + path + "; sowa check from compiler/ will fetch it",
+          pl: "nie ma " + path + "; pobierze go sowa check z compiler/",
         ))
+      if not is_project(root, files)
+        return library_error(entry, Text(en: "there is no " + path + "/sowa.toml", pl: "nie ma " + path + "/sowa.toml"))
       match verified(root, path, g, files)
         BadLibrary e => return library_error(entry, e.message)
         List known =>

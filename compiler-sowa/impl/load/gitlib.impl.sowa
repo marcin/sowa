@@ -2,7 +2,7 @@ fn is_git(entry: TomlEntry) -> Bool
   return toml_field(entry.value, "git") is not NoKey
 
 fn git_library(entry: TomlEntry) -> GitLibrary | GitError
-  sample = entry.key + " = { git = \"https://…\", version = \"1.0.0\", hash = \"sha384-…\" }"
+  sample = entry.key + " = { git = \"https://…\", version = \"1.0.0\", commit = \"…\", hash = \"sha384-…\" }"
   form = BadLibrary(message: Text(
     en: "a git library has the entry " + sample + "; sowa add ADDRESS writes it",
     pl: "biblioteka z gita ma wpis " + sample + "; dopisuje go sowa add ADRES",
@@ -10,9 +10,10 @@ fn git_library(entry: TomlEntry) -> GitLibrary | GitError
   url = toml_text(entry.value, "git") as String or return form
   version = toml_text(entry.value, "version") as String or return form
   hash = toml_text(entry.value, "hash") as String or return form
+  optional = ["name", "commit"].filter(k => toml_text(entry.value, k) is String)
   match entry.value
     TomlTable t =>
-      if len(t.fields) > 4 || (len(t.fields) == 4 && toml_text(entry.value, "name") is NoKey)
+      if len(t.fields) != 3 + len(optional)
         return form
     _ => return form
   if not good_name(entry.key)
@@ -32,7 +33,17 @@ fn git_library(entry: TomlEntry) -> GitLibrary | GitError
       en: "unknown kind of hash; this compiler knows only sha384-…",
       pl: "nieznany rodzaj hasha; ten kompilator zna tylko sha384-…",
     ))
-  return GitLibrary(url: url, version: version, hash: hash)
+  commit = toml_text(entry.value, "commit") as String or return BadLibrary(message: Text(
+    en: "the entry has no commit; sowa add " + url + " " + version + " writes it",
+    pl: "wpis nie ma pola commit; dopisze je sowa add " + url + " " + version,
+  ))
+  // Skrócony skrót może kiedyś wskazać dwa commity, a nazwa gałęzi wskazuje co chwila inny.
+  if not matches(commit, "^[0-9a-f]{40}$")
+    return BadLibrary(message: Text(
+      en: "commit is the full commit hash: 40 digits 0-9 and letters a-f",
+      pl: "commit to pełny skrót commita: 40 cyfr 0-9 i liter a-f",
+    ))
+  return GitLibrary(url: url, version: version, commit: commit, hash: hash)
 
 fn is_version(text: String) -> Bool
   example is_version("1.20.0")
@@ -42,7 +53,12 @@ fn is_version(text: String) -> Bool
   return len(parts) == 3 && len(parts.filter(x => matches(x, "^(0|[1-9][0-9]{0,8})$"))) == 3
 
 fn git_text(lib: GitLibrary) -> String
-  return "git = " + names.quote(lib.url) + ", version = " + names.quote(lib.version) + ", hash = " + names.quote(lib.hash)
+  return "git = " + names.quote(lib.url) + ", version = " + names.quote(lib.version) + ", commit = " + names.quote(lib.commit) + ", hash = " + names.quote(lib.hash)
+
+fn git_place(entry: TomlEntry) -> String
+  match git_library(entry)
+    GitLibrary g => return ".sowa/libs/" + entry.key + "-" + g.version
+    GitError => return ".sowa/libs/" + entry.key
 
 type HashedFile
   name: String
@@ -60,8 +76,8 @@ fn verified(root: String, path: String, lib: GitLibrary, files: Files) -> List<S
       text = join(list.map(f => f.hash + "  " + f.name + "\n"), "")
       if "sha384-" + to_hex(image.sha384(to_bytes(text))) != lib.hash
         return BadLibrary(message: Text(
-          en: "the files in " + path + " do not match the hash of version " + lib.version + "; fetch them again: delete " + path + " and run sowa add " + lib.url + " " + lib.version,
-          pl: "pliki w " + path + " nie zgadzają się z hashem wersji " + lib.version + "; pobierz je od nowa: usuń " + path + " i uruchom sowa add " + lib.url + " " + lib.version,
+          en: "the files in " + path + " do not match the hash of version " + lib.version + "; delete this directory and sowa will fetch them again",
+          pl: "pliki w " + path + " nie zgadzają się z hashem wersji " + lib.version + "; usuń ten katalog, a sowa pobierze je od nowa",
         ))
       return list.map(f => f.name)
 

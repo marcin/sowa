@@ -13,14 +13,16 @@ sowa add https://github.com/sowalang/iban          # najnowsza wersja
 sowa add https://github.com/sowalang/iban 0.1.0    # wybrana wersja, także przy zmianie na inną
 ```
 
-Polecenie zapisuje źródła biblioteki w `libs/iban/`, a w `sowa.toml` dopisuje linię:
+Polecenie dopisuje w `sowa.toml` linię:
 
 ```toml
 [libraries]
-iban = { git = "https://github.com/sowalang/iban", version = "0.1.0", hash = "sha384-d9b53504…" }
+iban = { git = "https://github.com/sowalang/iban", version = "0.1.0", commit = "3059ac2d…", hash = "sha384-d9b53504…" }
 ```
 
-Jedno i drugie trafia do commita. Dalej sieć nie jest potrzebna: `sowa check`, `test`, `run` i `build` czytają `libs/` i za każdym razem porównują pliki z hashem.
+`commit` wskazuje dokładnie ten kod na GitHubie: `https://github.com/sowalang/iban/tree/3059ac2d…`. `sowa add` i `sowa review` wypisują gotowy link.
+
+Do commita aplikacji trafia tylko ta linia. Źródła leżą poza gitem, w `.sowa/libs/iban-0.1.0/`. Gdy ich tam nie ma, np. w świeżym klonie, pierwsze `sowa check`, `test`, `run` albo `build` pobiera je z tego commita. Dalej sieć nie jest potrzebna, a pliki za każdym razem są porównywane z hashem.
 
 W kodzie używa się funkcji i typów z nazwą biblioteki:
 
@@ -30,8 +32,9 @@ match iban.read(text)
   iban.IbanError => terminal.write_error("zły numer rachunku\n")
 ```
 
-- Plików w `libs/` nie zmienia się ręcznie: `sowa check` zgłosi wtedy błąd. Poprawka należy do repozytorium biblioteki i jej nowej wersji.
-- `sowa add` nie nadpisze plików w `libs/`, które ktoś zmienił.
+- Plików w `.sowa/libs/` nie zmienia się ręcznie: `sowa check` zgłosi wtedy błąd. Poprawka należy do repozytorium biblioteki i jej nowej wersji. Po usunięciu katalogu źródła pobiorą się od nowa.
+- `sowa add` nie nadpisze plików, które ktoś zmienił.
+- Starszy wpis nie ma pola `commit`, a źródła leżą w `libs/` w repozytorium. Dopisze je `sowa add` z tą samą wersją, a potem wystarczy `git rm -r libs/iban`.
 - Gdy nazwa biblioteki jest w aplikacji [zajęta](#gdy-nazwa-jest-zajęta), `sowa add` sam nadaje inną.
 - Repozytorium prywatne działa, gdy git umie się do niego zalogować. Adres z hasłem albo tokenem to błąd, bo trafiłby do `sowa.toml`.
 
@@ -143,7 +146,7 @@ Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: read
 - **Ta sama obietnica nie znaczy, że wyniki są te same.** Poprawka błędu też zmienia wynik i pokazuje to część „Wyniki”. Jeśli aplikacje mogły na starym wyniku polegać, podnieś numer bardziej.
 - W CI `actions/checkout` domyślnie nie pobiera tagów. Bez `fetch-depth: 0` raport nie ma linii z wersją.
 
-Te same zmiany mają w raporcie kategorię „psuje aplikacje”. Widać ją też po `sowa add`, gdy aplikacja sprawdza nową wersję przez `sowa review --base HEAD libs/iban`.
+Te same zmiany mają w raporcie kategorię „psuje aplikacje”. Widać ją też po `sowa add`, gdy aplikacja sprawdza nową wersję przez `sowa review --base HEAD .sowa/libs/iban-0.2.0`.
 
 ## Skąd pewność, że nikt nie podmienił biblioteki
 
@@ -151,14 +154,15 @@ Hash w `sowa.toml` to SHA-384 z nazw i treści wszystkich plików biblioteki. Ni
 
 | Co się stało | Co to pokaże |
 |---|---|
-| ktoś zmienił plik w `libs/` | `sowa check`, `test`, `run` i `build`: hash się nie zgadza |
-| ktoś zmienił plik i policzył hash od nowa | `sowa check --ci` pobiera wersję z jej adresu jeszcze raz i porównuje, a `sowa review` pisze „ale z inną treścią niż dotąd” |
-| autor albo włamywacz przesunął tag | projekt ma nadal starą treść, a `sowa check --ci` mówi, że pod adresem jest inna |
+| ktoś zmienił plik w `.sowa/libs/` | `sowa check`, `test`, `run` i `build`: hash się nie zgadza |
+| ktoś wpisał w `sowa.toml` inny commit i hash | `sowa check --ci` pobiera wersję jeszcze raz po tagu i porównuje jedno i drugie, a `sowa review` pisze „ale z inną treścią niż dotąd” |
+| ktoś wpisał commit z forka, który GitHub pokazuje pod adresem oryginału | `sowa check --ci`: tag wersji wskazuje inny commit |
+| autor albo włamywacz przesunął tag | projekt ma nadal starą treść, bo pobiera ją z commita, a `sowa check --ci` mówi, że tag wskazuje inny |
 | ktoś podmienił dane po drodze | połączenie jest tylko przez `https://`, a od drugiego pobrania pilnuje też hash |
 | biblioteka chce coś uruchomić przy instalacji | nie może: `sowa add` tylko zapisuje pliki, nie ma skryptów instalacyjnych |
 | biblioteka chce wysłać dane albo czytać pliki | nie ma do tego [uprawnień](#uprawnienia). Łączy się tylko tam, dokąd prowadzi zasób, który dała jej aplikacja |
 
-**Hash mówi, że to te same pliki, a nie, że są dobre.** Nie ochroni przed złym kodem, który był w bibliotece już przy pierwszym `sowa add` albo przyszedł z nową wersją. Dlatego nową wersję się czyta: `sowa review --base HEAD libs/iban` pokazuje, co zmieniło się w znaczeniu, np. luźniejszy warunek, nową funkcję albo inny wynik dla tych samych danych. Zły kod w bibliotece w Sowie może podać zły wynik, liczyć bez końca albo przerwać program. Wysłać coś może tylko przez zasób od aplikacji i tylko pod adres z jej `sowa.toml`.
+**Hash mówi, że to te same pliki, a nie, że są dobre.** Nie ochroni przed złym kodem, który był w bibliotece już przy pierwszym `sowa add` albo przyszedł z nową wersją. Dlatego nową wersję się czyta: `sowa review --base HEAD .sowa/libs/iban-0.2.0` pokazuje, co zmieniło się w znaczeniu, np. luźniejszy warunek, nową funkcję albo inny wynik dla tych samych danych. Zły kod w bibliotece w Sowie może podać zły wynik, liczyć bez końca albo przerwać program. Wysłać coś może tylko przez zasób od aplikacji i tylko pod adres z jej `sowa.toml`.
 
 Hash da się sprawdzić bez Sowy, w katalogu biblioteki bez plików od kropki:
 
@@ -166,7 +170,7 @@ Hash da się sprawdzić bez Sowy, w katalogu biblioteki bez plików od kropki:
 find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs shasum -a 384 | shasum -a 384
 ```
 
-Nazwa algorytmu stoi w hashu (`sha384-…`), więc kiedyś da się go wymienić. Dlaczego SHA-384, a nie commit z gita ani podpis, mówi [rationale.md](rationale.md#biblioteki-z-gita-2027-01-01).
+Nazwa algorytmu stoi w hashu (`sha384-…`), więc kiedyś da się go wymienić. Dlaczego SHA-384, a nie sam commit z gita ani podpis, mówi [rationale.md](rationale.md#biblioteki-z-gita-2027-01-01).
 
 ## Gdzie jest skompilowana biblioteka
 
@@ -283,10 +287,12 @@ Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
   [1] uprawnienie     slownie    sowa.toml:7       nowa biblioteka ../slownie
 ```
 
-Przy bibliotece z gita widać adres i wersję, a pod spodem polecenie, które pokazuje różnicę w niej samej:
+Przy bibliotece z gita widać adres i wersję, a pod spodem polecenie, które pokazuje różnicę w niej samej, i link do tej różnicy na GitHubie:
 
 ```
 zmieniona biblioteka: https://github.com/sowalang/iban 0.1.0  →  https://github.com/sowalang/iban 0.2.0
+    co się w niej zmieniło: sowa review --base REF .sowa/libs/iban-0.2.0
+    https://github.com/sowalang/iban/compare/3059ac2d…...<nowy commit>
 ```
 
 Każda zmiana w jej plikach zmienia hash w `sowa.toml`, więc unieważnia zatwierdzenie aplikacji. `sowa check --ci` potrzebuje sieci, bo pobiera biblioteki z gita jeszcze raz.
