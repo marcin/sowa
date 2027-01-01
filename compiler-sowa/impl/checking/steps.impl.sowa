@@ -171,30 +171,84 @@ fn check_ignored(s: State, x: ExprStmt) -> State
       en: "the result of this condition is lost: write `return` or `if` before it, or move it to a test",
       pl: "wynik tego warunku ginie: napisz przed nim `return` albo `if` lub przenieś go do testu",
     ))
+  return check_lost_error(check_unchanged(s, x), x)
+
+// Z przyzwyczajenia: put(m, k, v) albo replace_at(xs, i, v) jako instrukcja nic nie zmienia.
+fn check_unchanged(s: State, x: ExprStmt) -> State
+  c = x.value.kind as Call or return s
+  if not contains(["put", "drop_key", "replace_at"], c.name) || has_key(s.env.fns, c.name)
+    return s
+  fix = put_fix(c)
+  if c.name == "replace_at"
+    return err(s, x.line, Text(
+      en: "replace_at does not change the list, it only returns a new one: " + fix.en,
+      pl: "replace_at nie zmienia listy, tylko zwraca nową: " + fix.pl,
+    ))
+  return err(s, x.line, Text(
+    en: c.name + " does not change the map, it only returns a new one: " + fix.en,
+    pl: c.name + " nie zmienia słownika, tylko zwraca nowy: " + fix.pl,
+  ))
+
+// Wywołanie w osobnej linii funkcji, którego wynik może być błędem: program nie zauważyłby, że się nie udało.
+fn check_lost_error(s: State, x: ExprStmt) -> State
+  // Gdy brakuje `return`, mówi o tym must_return.
+  if s.owner == "" || contains(s.unreturned, x.line)
+    return s
   match x.value.kind
-    Call c =>
-      if not contains(["put", "drop_key", "replace_at"], c.name) || has_key(s.env.fns, c.name)
-        return s
-      // Z przyzwyczajenia: put(m, k, v) albo replace_at(xs, i, v) jako instrukcja nic nie zmienia.
-      fix = put_fix(c)
-      if c.name == "replace_at"
-        return err(s, x.line, Text(
-          en: "replace_at does not change the list, it only returns a new one: " + fix.en,
-          pl: "replace_at nie zmienia listy, tylko zwraca nową: " + fix.pl,
-        ))
-      return err(s, x.line, Text(
-        en: c.name + " does not change the map, it only returns a new one: " + fix.en,
-        pl: c.name + " nie zmienia słownika, tylko zwraca nowy: " + fix.pl,
-      ))
+    Call c => return lost_error(s, x, c.name, true)
     MethodCall m =>
-      found = operation(s, m.object, m.name) as Operation or return s
-      if len(found.errors) == 0
-        return s
-      return err(s, x.line, Text(
-        en: found.cap + "." + m.name + " can fail, and the result is lost: write `try` before the call or handle " + join(found.errors, ", "),
-        pl: found.cap + "." + m.name + " może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż " + join(found.errors, ", "),
-      ))
+      cap = cap_in(type_of(s, m.object))
+      if cap == ""
+        return lost_error(s, x, m.name, true)
+      name = cap + "." + m.name
+      // Wynik tych metod ma w sobie błąd, ale type_of go nie podaje.
+      if name == "Db.transaction"
+        return err(s, x.line, lost_text(name, "DbError", false))
+      if name == "Http.get" || name == "Http.post"
+        return err(s, x.line, lost_text(name, "HttpError", false))
+      return lost_error(s, x, name, len(names.cap_try(cap, m.name)) > 0)
     _ => return s
+
+fn lost_error(s: State, x: ExprStmt, name: String, tries: Bool) -> State
+  shape = type_of(s, x.value) as TypeExpr or return s
+  is_list = base(s.env, shape) == "List"
+  own = lost_shape(s, shape, is_list)
+  errors = join(names.errors_in(s.env, own).map(t => names.type_text(t)), ", ")
+  if errors != "" && not is_list
+    return err(s, x.line, lost_text(name, errors, tries))
+  if errors != ""
+    return err(s, x.line, lost_list(name, errors))
+  // Unia pod własną nazwą, np. `type Saving = Saved | DiskFull`, nie mówi, co jest błędem.
+  all = names.leaves(s.env, own)
+  if len(all) < 2 || len(all.filter(l => has_key(s.env.variants, l))) == 0
+    return s
+  if is_list
+    return err(s, x.line, lost_list(name, join(all, ", ")))
+  return err(s, x.line, Text(
+    en: "the result of " + name + " is lost, and it can be " + join(all, " | ") + ": handle it with `match`",
+    pl: "wynik " + name + " ginie, a może to być " + join(all, " | ") + ": obsłuż go przez `match`",
+  ))
+
+// Typ, w którym szukamy błędów: element listy albo cały wynik.
+fn lost_shape(s: State, shape: TypeExpr, is_list: Bool) -> TypeExpr
+  if is_list
+    return elem(s.env, shape) as TypeExpr or shape
+  return shape
+
+fn lost_text(name: String, errors: String, tries: Bool) -> Text
+  var how = names.no_text()
+  if tries
+    how = Text(en: "write `try` before the call or ", pl: "napisz `try` przed wywołaniem albo ")
+  return Text(
+    en: name + " can fail, and the result is lost: " + how.en + "handle " + errors,
+    pl: name + " może się nie udać, a wynik ginie: " + how.pl + "obsłuż " + errors,
+  )
+
+fn lost_list(name: String, errors: String) -> Text
+  return Text(
+    en: "the list from " + name + " can contain " + errors + ", and it is lost: write a for loop",
+    pl: "lista z " + name + " może zawierać " + errors + ", a wynik ginie: napisz pętlę for",
+  )
 
 fn is_condition(e: Expr) -> Bool
   match e.kind
@@ -598,9 +652,9 @@ fn lambda_body(s: State, name: String, body: LambdaBody) -> State
   match body
     ExprBody b => return check_expr(s, b.value)
     BlockBody b =>
-      out = check_steps(s, b.steps)
       if not always_gives(name) && not returns_value(b.steps)
-        return out
+        return check_steps(s, b.steps)
+      out = check_steps(s with unreturned: s.unreturned + lost_results(s, b.steps), b.steps)
       return must_return(out, b.steps, Text(
         en: "a lambda in " + name + " must return a value",
         pl: "lambda w " + name + " ma zwrócić wartość",

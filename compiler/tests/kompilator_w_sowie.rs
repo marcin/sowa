@@ -531,6 +531,19 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("tests/main.test.sowa", "fn helper(n: Int) -> Int\n  twice(n) == 5\n  return n\n\ntest Pomocnicza\n  for x in [1, 2]\n    helper(x) == x\n"),
             ],
         ),
+        // Wynik, który może być błędem, ginie w osobnej linii funkcji, także w tests/. W `test` to sprawdzenie.
+        (
+            "pominiety-blad",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\ndb = { type = \"Db\", url = \"memory\" }\nmail = { type = \"Mailer\", server = \"127.0.0.1:25\", from = \"a@example.com\" }\nbank = { type = \"Http\", url = \"https://bank.example\" }\nfiles = { type = \"Files\", dir = \"data\" }\n"),
+                ("src/main.sowa", "type Failure = Empty | TooLong(limit: Int)\ntype Saving = Saved | DiskFull\n\nfn main(terminal: Terminal, db: Db, mail: Mailer, bank: Http, files: Files)\n\nfn save(s: String, db: Db) -> String | Failure\n\nfn store(s: String) -> Saving\n\nfn length(s: String) -> Int\n\nfn last(s: String, db: Db) -> String | Failure\n\nfn branch(s: String) -> Saving\n\nfn block(s: String, db: Db) -> Int\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal, db: Db, mail: Mailer, bank: Http, files: Files)\n  save(\"a\", db)\n  store(\"a\")\n  length(\"a\")\n  [\"a\"].map(s => save(s, db))\n  [\"a\"].map(s => store(s))\n  [\"a\"].map(s => length(s))\n  [\"a\"].map(s =>\n    save(s, db)\n    return 1\n  )\n  db.transaction(tx => save(\"a\", tx))\n  db.transaction(tx => tx.delete(\"tasks\", key: \"a\"))\n  db.get<String>(\"tasks\", key: \"a\")\n  db.all<String>(\"tasks\")\n  bank.get(\"/\")\n  bank.post(\"/\", \"x\")\n  mail.send(\"a@example.com\", \"Temat\", html\"b\")\n  files.read(\"a\")\n  files.write(\"a\", \"b\")\n  parse_int(\"x\")\n  get(put(empty_map(), \"a\", 1), \"a\")\n  if save(\"b\", db) is Empty\n    save(\"c\", db)\n  _a = save(\"d\", db)\n  terminal.write(\"\")\n\nfn save(s: String, db: Db) -> String | Failure\n  if s == \"\"\n    return Empty\n  try save(\"\", db)\n  return s\n\nfn store(s: String) -> Saving\n  return Saved\n\nfn length(s: String) -> Int\n  return len(s)\n\nfn last(s: String, db: Db) -> String | Failure\n  save(s, db)\n\nfn branch(s: String) -> Saving\n  if s == \"\"\n    store(s)\n  else\n    return Saved\n\nfn block(s: String, db: Db) -> Int\n  out = [s].map(x =>\n    save(x, db)\n    save(x, db)\n  )\n  a = save(s, db) as String or\n    save(s, db)\n  return len(out) + len(a)\n",
+                ),
+                ("tests/main.test.sowa", "fn helper(s: String) -> Int\n  parse_int(s)\n  return 1\n\ntest Pomocnicza\n  helper(\"x\") == 1\n  store(\"a\")\n"),
+            ],
+        ),
         (
             "naglowki",
             &[

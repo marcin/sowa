@@ -1031,6 +1031,127 @@ fn przez_return(files: Files, k: Int) -> FileSaved | FileError
     );
 }
 
+// To samo dotyczy każdego wywołania, które może się nie udać. W teście taka linia jest sprawdzeniem (testy.rs).
+#[test]
+fn pominiety_blad() {
+    const TYPES: &str = r#"type Failure = Empty | TooLong(limit: Int)
+type Saving = Saved | DiskFull
+type Found = Int | NoTask
+
+fn save(s: String, db: Db) -> String | Failure
+  if s == ""
+    return Empty
+  db.save("tasks", key: s, value: s)
+  return s
+
+fn store(s: String) -> Saving
+  if s == ""
+    return DiskFull
+  return Saved
+
+fn find(s: String) -> Found
+  if s == ""
+    return NoTask
+  return 1
+
+"#;
+    let ignored = r#"fn wlasne(items: List<String>, db: Db) -> Int
+  save("a", db) // błąd: save może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż Failure
+  store("a") // błąd: wynik store ginie, a może to być Saved | DiskFull: obsłuż go przez `match`
+  find("a") // błąd: wynik find ginie, a może to być Int | NoTask: obsłuż go przez `match`
+  for s in items
+    save(s, db) // błąd: obsłuż Failure
+  if len(items) > 1
+    save("b", db) // błąd: obsłuż Failure
+  match find("a")
+    Int n => save("c", db) // błąd: obsłuż Failure
+    NoTask =>
+      save("d", db) // błąd: obsłuż Failure
+  all = items.map(s =>
+    save(s, db) // błąd: obsłuż Failure
+    return s
+  )
+  return len(all)
+
+fn wbudowane(s: String, m: Map<String, Int>)
+  parse_int(s) // błąd: parse_int może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż NotANumber
+  get(m, s) // błąd: get może się nie udać & obsłuż NoKey
+
+fn listy(items: List<String>, db: Db)
+  items.map(s => save(s, db)) // błąd: lista z map może zawierać Failure, a wynik ginie: napisz pętlę for
+  items.map(s => store(s)) // błąd: lista z map może zawierać Saved, DiskFull
+
+fn zasoby(db: Db, mail: Mailer, bank: Http, files: Files)
+  mail.send("a@example.com", "Temat", html"<b>Treść</b>") // błąd: Mailer.send może się nie udać & napisz `try` & MailError
+  bank.get("/") // błąd: Http.get może się nie udać, a wynik ginie: obsłuż HttpError
+  bank.post("/", "x") // błąd: Http.post może się nie udać, a wynik ginie: obsłuż HttpError
+  db.get<String>("tasks", key: "a") // błąd: Db.get może się nie udać, a wynik ginie: obsłuż NoRow
+  files.read("a") // błąd: Files.read może się nie udać & NotText, FileError
+
+fn transakcje(db: Db)
+  db.transaction(tx => save("a", tx)) // błąd: Db.transaction może się nie udać, a wynik ginie: obsłuż DbError
+  db.transaction(tx => tx.save("tasks", key: "a", value: "b")) // błąd: obsłuż DbError
+  db.transaction(tx => // błąd: obsłuż DbError
+    tx.delete("tasks", key: "a")
+  )
+"#;
+    check("blad-pominiety", &format!("{}{}", TYPES, ignored));
+    // Obsłużony błąd i wynik, który nie może być błędem.
+    let handled = r#"fn obsluzone(items: List<String>, db: Db) -> Int | Failure | DbError
+  try save("a", db)
+  save("b", db) as String or return Empty
+  if save("c", db) is Empty
+    return 0
+  match store("a")
+    Saved => db.delete("tasks", key: "a")
+    DiskFull => return 1
+  for s in items
+    try save(s, db)
+  if db.transaction(tx => tx.delete("tasks", key: "a")) is DbError
+    return 2
+  _skipped = save("d", db)
+  return db.transaction(tx => try save("e", tx)) as String | Failure or 3
+
+fn zwykle(items: List<String>, files: Files, db: Db)
+  length("a")
+  either("a")
+  items.map(s => length(s))
+  db.all<String>("tasks")
+  done()
+
+fn length(s: String) -> Int
+  return len(s)
+
+fn either(s: String) -> Int | String
+  return s
+
+fn done() -> Saved
+  return Saved
+"#;
+    check("blad-obsluzony", &format!("{}{}", TYPES, handled));
+    // Na końcu drogi, która ma coś zwrócić, brakuje `return`, a nie `try`.
+    let unreturned = r#"fn ostatnia(db: Db) -> String | Failure
+  save("a", db) // błąd: ostatnia zwraca String | Failure, ale wynik tej linii ginie: napisz przed nią `return`
+
+fn nazwana(s: String) -> Saving
+  store(s) // błąd: nazwana zwraca Saving, ale wynik tej linii ginie: napisz przed nią `return`
+
+fn w_galezi(s: String, db: Db) -> String | Failure
+  if s == ""
+    save("a", db) // błąd: w_galezi zwraca String | Failure, ale wynik tej linii ginie
+  else
+    return s
+
+fn w_lambdzie(items: List<String>, db: Db) -> Int
+  out = items.map(s =>
+    save("b", db) // błąd: save może się nie udać
+    save(s, db) // błąd: lambda w map ma zwrócić wartość, ale wynik tej linii ginie
+  )
+  return len(out)
+"#;
+    check("blad-bez-return", &format!("{}{}", TYPES, unreturned));
+}
+
 #[test]
 fn for_tylko_po_liscie() {
     check(
@@ -1950,7 +2071,7 @@ fn dobrze(t: Terminal, db: Db)
   pisz(t: t, s: "c")
   for x in [1, 2].map(n => n + 1)
     pisz(to_string(x), t)
-  db.transaction(tx => zapisz(tx))
+  _a = db.transaction(tx => zapisz(tx))
 
 fn pisz(s: String, t: Terminal)
   t.write(s)
@@ -1989,7 +2110,7 @@ fn lista(t: Terminal)
 
 fn lambda(t: Terminal, db: Db)
   _ = [1].map(n => t) // błąd: t to uprawnienie (Terminal)
-  db.transaction(tx => tx) // błąd: tx to uprawnienie (Db)
+  _a = db.transaction(tx => tx) // błąd: tx to uprawnienie (Db)
 
 fn typ(t: Terminal)
   unia(t) // błąd: t to uprawnienie (Terminal)

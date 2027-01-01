@@ -3,7 +3,8 @@ desc Stan sprawdzania: błędy, zmienne w zasięgu i to, co wiadomo o literałac
 type State
   desc
     owner i result to nazwa i wynik sprawdzanej funkcji; pusta nazwa to krok testu. homes: wariant → typ,
-    w którym go zapisano. overlay to parametry lambd, o których typ właśnie pytamy.
+    w którym go zapisano. overlay to parametry lambd, o których typ właśnie pytamy. unreturned to linie,
+    o których must_return powie „wynik tej linii ginie: napisz przed nią `return`”.
 
   env: names.Env
   homes: Map<String, String>
@@ -16,6 +17,7 @@ type State
   warnings: List<Diag>
   lambda: InLambda
   body: List<Stmt>
+  unreturned: List<Int>
   matched: List<String>
   literals: LiteralPass
   mixes: List<Mix>
