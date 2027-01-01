@@ -12,7 +12,7 @@ use crate::cases::cases;
 use crate::env::*;
 use crate::html::Spot;
 use crate::project::Project;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 // Typy, warianty i funkcje wbudowane, których nie ma w runtime.js.
@@ -23,6 +23,12 @@ const NOT_IN_BUN: [&str; 49] = [
     "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
     "bytes", "to_bytes", "to_text", "to_hex", "slice", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
     "replace_at",
+];
+// Czego nie ma jeszcze w runtime_web.js (--target js).
+const NOT_IN_WEB: [&str; 30] = [
+    "Float", "Map", "Bytes", "NoKey", "NotText", "parse_date", "NotADate", "parse_ints", "parse_float", "to_float", "floor", "sqrt",
+    "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
+    "bytes", "to_bytes", "to_text", "to_hex", "slice", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
 ];
 // Metody Terminal, Db, Clock i Random; o Files, ExecutableFiles, Window, Speaker i Threads mówi już typ parametru.
 const METHODS_NOT_IN_BUN: [&str; 10] =
@@ -102,6 +108,10 @@ pub struct Gen<'a> {
     pub diags: Vec<Diag>,
     // Miejsca, w których program używa czegoś, czego ten backend nie zna; błędy tylko z --bun.
     pub not_in_bun: Vec<Diag>,
+    // --target js: funkcje bez uprawnień, więc bez async i await.
+    web: bool,
+    // Funkcje, typy i warianty, do których dochodzą funkcje dla strony. Tylko one trafiają do app.js.
+    used: BTreeSet<String>,
 }
 
 pub fn js_str(s: &str) -> String {
@@ -120,6 +130,11 @@ pub fn js_str(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+// Funkcje z bibliotek i katalogów mają w nazwie kropkę.
+fn f_(name: &str) -> String {
+    format!("f_{}", name.replace('.', "$"))
 }
 
 fn v(name: &str) -> String {
@@ -153,7 +168,7 @@ impl Cx {
 
 impl<'a> Gen<'a> {
     pub fn new(env: &'a Env<'a>) -> Gen<'a> {
-        Gen { env, diags: vec![], not_in_bun: vec![] }
+        Gen { env, diags: vec![], not_in_bun: vec![], web: false, used: BTreeSet::new() }
     }
 
     fn err(&mut self, cx: &Cx, line: usize, msg: impl Into<String>) {
@@ -162,9 +177,23 @@ impl<'a> Gen<'a> {
 
     // Wiersz 0 mają typy ze wzorców; wartość takiego typu powstaje w innym miejscu, z wierszem.
     fn not_in_bun(&mut self, cx: &Cx, line: usize, name: &str) {
-        let msg = t!("the Bun backend is outdated and does not support {}; run without --bun", "backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", name);
+        let msg = if self.web {
+            t!("--target js does not support {} yet", "--target js nie zna jeszcze {}", name)
+        } else {
+            t!("the Bun backend is outdated and does not support {}; run without --bun", "backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", name)
+        };
         if line > 0 && !self.not_in_bun.iter().any(|d| d.file == cx.file && d.line == line && d.msg == msg) {
             self.not_in_bun.push(Diag::new(&cx.file, line, msg));
+        }
+    }
+
+    fn missing(&self, name: &str) -> bool {
+        if self.web { NOT_IN_WEB.contains(&name) } else { NOT_IN_BUN.contains(&name) }
+    }
+
+    fn uses(&mut self, name: &str) {
+        if self.web {
+            self.used.insert(name.to_string());
         }
     }
 
@@ -184,7 +213,8 @@ impl<'a> Gen<'a> {
                 format!("$union([{}])", a.join(", "))
             }
             TypeExpr::Name { name, args, cond, line, .. } => {
-                let base = if NOT_IN_BUN.contains(&name.as_str()) {
+                self.uses(name);
+                let base = if self.missing(name) {
                     self.not_in_bun(cx, *line, name);
                     args.iter().for_each(|a| {
                         self.ty(a, cx);
@@ -233,8 +263,15 @@ impl<'a> Gen<'a> {
     // ---------- program ----------
 
     pub fn types_js(&mut self, out: &mut String) {
+        for name in self.env.types.keys() {
+            self.type_js(name, out);
+        }
+        writeln!(out, "$init_variants();").unwrap();
+    }
+
+    fn type_js(&mut self, name: &str, out: &mut String) {
         let env = self.env;
-        for (name, (t, f)) in &env.types {
+        if let Some((t, f)) = env.types.get(name) {
             let mut cx = Cx::new(&f.path, Ret::Plain);
             match &t.body {
                 TypeBody::Record(fields) => {
@@ -272,19 +309,26 @@ impl<'a> Gen<'a> {
                 }
             }
         }
-        writeln!(out, "$init_variants();").unwrap();
     }
 
     pub fn fns_js(&mut self, out: &mut String) {
         let env = self.env;
         let mut names = vec![];
         for (name, info) in &env.fns {
-            let Some(body) = info.body() else { continue };
-            let (d, f) = info.imp.unwrap();
-            names.push(name.clone());
+            if info.body().is_some() {
+                names.push(name.clone());
+                self.fn_js(name, info, out);
+            }
+        }
+        let fs: Vec<String> = names.iter().map(|n| format!("{}: f_{}", n, n)).collect();
+        writeln!(out, "const $FNS = {{{}}};", fs.join(", ")).unwrap();
+    }
+
+    fn fn_js(&mut self, name: &str, info: &FnInfo, out: &mut String) {
+        if let (Some(body), Some((d, f))) = (info.body(), info.imp) {
             let mut cx = Cx::new(&f.path, Ret::Conform);
             let params: Vec<String> = d.params.iter().map(|p| v(&p.name)).collect();
-            writeln!(out, "async function f_{}({}) {{", name, params.join(", ")).unwrap();
+            writeln!(out, "{}function {}({}) {{", self.async_(), f_(name), params.join(", ")).unwrap();
             for p in &d.params {
                 let t = self.param_ty(p, &mut cx);
                 cx.declare(&p.name);
@@ -313,18 +357,57 @@ impl<'a> Gen<'a> {
             writeln!(out, "  }} catch ($e) {{ if ($e instanceof $Ret) return $conform($rt, $e.v, $rtn); throw $e; }}").unwrap();
             writeln!(out, "}}").unwrap();
         }
-        let fs: Vec<String> = names.iter().map(|n| format!("{}: f_{}", n, n)).collect();
-        writeln!(out, "const $FNS = {{{}}};", fs.join(", ")).unwrap();
     }
 
     // Kod programu bez punktu wejścia.
     pub fn program(&mut self) -> String {
         let mut out = String::new();
         out.push_str(include_str!("runtime.js"));
+        out.push_str(include_str!("runtime_bun.js"));
         out.push_str("\n// ---- program ----\n");
         self.types_js(&mut out);
         self.fns_js(&mut out);
         out
+    }
+
+    // Moduł app.js dla strony: funkcje z src/ bez uprawnień i tylko to, do czego dochodzą.
+    pub fn web(&mut self, fns: &[&FnDecl]) -> String {
+        self.web = true;
+        let env = self.env;
+        let mut exports = vec![];
+        let mut ends = String::new();
+        for d in fns {
+            self.uses(&d.name);
+            let mut cx = Cx::new("", Ret::Plain);
+            let params: Vec<String> = d.params.iter().map(|p| format!("[{}, () => {}]", js_str(&p.name), self.param_ty(p, &mut cx))).collect();
+            writeln!(ends, "const $x_{} = $export({}, {}, [{}]);", d.name, f_(&d.name), js_str(&d.name), params.join(", ")).unwrap();
+            exports.push(format!("$x_{} as {}", d.name, d.name));
+        }
+        let mut owner = HashMap::new();
+        for (name, (t, _)) in &env.types {
+            if let TypeBody::Rhs(terms) = &t.body {
+                for t in terms {
+                    if let TypeExpr::Name { name: v, .. } = t && !env.is_type(v) {
+                        owner.insert(v.as_str(), name.as_str());
+                    }
+                }
+            }
+        }
+        let (mut types, mut code) = (String::new(), String::new());
+        let mut done = BTreeSet::new();
+        while let Some(n) = self.used.difference(&done).next().cloned() {
+            if let Some(info) = env.fns.get(&n) {
+                self.fn_js(&n, info, &mut code);
+            }
+            self.type_js(&n, &mut types);
+            if let Some(t) = owner.get(n.as_str()) {
+                self.uses(t);
+            }
+            done.insert(n);
+        }
+        let runtime = [include_str!("runtime.js"), include_str!("runtime_web.js")].concat();
+        let runtime: String = runtime.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with("//")).flat_map(|l| [l, "\n"]).collect();
+        format!("// sowa build --target js\n{runtime}{types}$init_variants();\n{code}{ends}export {{ {} }};\n", exports.join(", "))
     }
 
     // Testy: przykłady, property, proof, bloki `test` i bloki sowa z dokumentacji.
@@ -519,6 +602,7 @@ impl<'a> Gen<'a> {
             }
             Pat::Name { name, bind } => {
                 if self.env.variants.contains_key(name) && !self.env.is_type(name) {
+                    self.uses(name);
                     conds.push(format!("$isv({}, {})", acc, js_str(name)));
                 } else if self.env.is_type(name) {
                     let t = self.ty(
@@ -545,7 +629,11 @@ impl<'a> Gen<'a> {
     // ---------- wyrażenia ----------
 
     fn aw(&self, cx: &Cx, e: String) -> String {
-        if cx.sync { e } else { format!("(await {})", e) }
+        if cx.sync || self.web { e } else { format!("(await {})", e) }
+    }
+
+    fn async_(&self) -> &'static str {
+        if self.web { "" } else { "async " }
     }
 
     fn expr(&mut self, e: &Expr, cx: &mut Cx) -> String {
@@ -581,7 +669,8 @@ impl<'a> Gen<'a> {
                 if cx.has(n) {
                     v(n)
                 } else if self.env.variants.contains_key(n) {
-                    if NOT_IN_BUN.contains(&n.as_str()) {
+                    self.uses(n);
+                    if self.missing(n) {
                         self.not_in_bun(cx, e.line, n);
                     }
                     format!("$V[{}]", js_str(n))
@@ -624,15 +713,16 @@ impl<'a> Gen<'a> {
                     }
                 }
                 let ts: Vec<String> = targs.iter().map(|t| self.ty(t, cx)).collect();
-                format!(
-                    "(await $call({}, {}, [{}], {{{}}}, [{}], {}))",
+                let call = format!(
+                    "$call({}, {}, [{}], {{{}}}, [{}], {})",
                     o,
                     js_str(name),
                     pos.join(", "),
                     named.join(", "),
                     ts.join(", "),
                     e.line
-                )
+                );
+                self.aw(cx, call)
             }
             ExprKind::Field { obj, name } => {
                 let o = self.expr(obj, cx);
@@ -691,10 +781,7 @@ impl<'a> Gen<'a> {
                                 format!("\n{}      $orblock_end();\n    ", b)
                             }
                         };
-                        format!(
-                            "(await (async ({}) => {{ if ({} !== $FAIL) return {}; {} }})($as({}, {})))",
-                            tv, tv, tv, body, t, a
-                        )
+                        self.aw(cx, format!("({}({}) => {{ if ({} !== $FAIL) return {}; {} }})($as({}, {}))", self.async_(), tv, tv, tv, body, t, a))
                     }
                 }
             }
@@ -715,7 +802,8 @@ impl<'a> Gen<'a> {
                     LambdaBody::Expr(x) => {
                         let b = self.expr(x, cx);
                         format!(
-                            "(async ({}) => {{ try {{ return {}; }} catch ($e) {{ if ($e instanceof $Ret) return $e.v; throw $e; }} }})",
+                            "({}({}) => {{ try {{ return {}; }} catch ($e) {{ if ($e instanceof $Ret) return $e.v; throw $e; }} }})",
+                            self.async_(),
                             v(param),
                             b
                         )
@@ -724,7 +812,8 @@ impl<'a> Gen<'a> {
                         let mut b = String::new();
                         self.block(stmts, cx, &mut b, 3);
                         format!(
-                            "(async ({}) => {{ try {{\n{}  }} catch ($e) {{ if ($e instanceof $Ret) return $e.v; throw $e; }} }})",
+                            "({}({}) => {{ try {{\n{}  }} catch ($e) {{ if ($e instanceof $Ret) return $e.v; throw $e; }} }})",
+                            self.async_(),
                             v(param),
                             b
                         )
@@ -819,7 +908,8 @@ impl<'a> Gen<'a> {
                     })
                 })
                 .collect();
-            return self.aw(cx, format!("f_{}({})", name, a.join(", ")));
+            self.uses(name);
+            return self.aw(cx, format!("{}({})", f_(name), a.join(", ")));
         }
         if env.record_fields(name).is_some() || env.variant_fields(name).is_some() {
             let fs: Vec<String> = args
@@ -829,6 +919,7 @@ impl<'a> Gen<'a> {
                     format!("{}: {}", a.name.clone().unwrap_or_default(), x)
                 })
                 .collect();
+            self.uses(name);
             let f = if env.record_fields(name).is_some() { "$mk" } else { "$mkv" };
             return format!("{}({}, {{{}}})", f, js_str(name), fs.join(", "));
         }
@@ -841,7 +932,7 @@ impl<'a> Gen<'a> {
             return "undefined".into();
         }
         if let Some((_, is_async)) = builtin_fn(name) {
-            if NOT_IN_BUN.contains(&name) {
+            if self.missing(name) {
                 self.not_in_bun(cx, line, name);
             }
             let a: Vec<String> = args.iter().map(|a| self.expr(&a.value, cx)).collect();
