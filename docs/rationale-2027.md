@@ -340,3 +340,33 @@ Odrzucone nazwy:
 ### Otwarte pytania
 
 - **Kiedy usunąć `α`?** Gdy `slownie`, `postgres`, `iban` i gry z CI wydadzą wersje z `value`. Wtedy wystarczy usunąć po jednej linii z obu lekserów.
+
+## Losowe dane do warunku na kilku polach (2027-01-01)
+
+**Stan: zrobione.** Opis: „Losowe dane” w [compiler/README.md](../compiler/README.md).
+
+### Problem
+
+Generator losował każde pole osobno, a potem sprawdzał warunek. Dla tablicy z `len(value.values) == value.rows * value.cols` trafiał tylko w najmniejsze kształty, bo lista miała najwyżej 4 elementy, a dla dwóch pasujących do siebie tablic zwykle w nic. W bibliotece `soai` nawet przy 200 przypadkach 10 z 20 funkcji z warunkiem wyniku było niesprawdzonych. Człowiek widział „niesprawdzone” i nie miał czego poprawić.
+
+### Decyzja
+
+Warunek już mówi, jak policzyć jedno pole z pozostałych. Generator losuje `rows` i `cols`, liczy `rows * cols` i losuje listę tej długości. Tak samo dla parametrów: `b: Matrix(value.rows == a.cols)` dostaje tyle wierszy, ile `a` ma kolumn. Gotową wartość sprawdza cały warunek, więc błąd w wyliczaniu nie przepuści złych danych.
+
+W `soai` niesprawdzone zostały 2 funkcje z 20, obie to czytniki plików. Nikt nie musiał niczego dopisać.
+
+Większość takich tablic jest mała. Gdy lista wychodzi dłuższa niż 100 elementów, generator losuje jeszcze raz z małymi liczbami. Mała tablica mieści się w raporcie, a większość błędów widać już na niej.
+
+Testy funkcji, która naprawdę długo liczy, trwają teraz dłużej, bo dostaje ona prawdziwe dane. W przykładzie `network_pruning` z uczeniem sieci `sowa test` trwa 5 s zamiast 2 s.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| własny generator pisany przez człowieka (`generate` przy typie) | nowa składnia i kod do przeczytania, a warunek mówi to samo |
+| więcej prób | tablicy 3 na 4 generator nie trafiłby nigdy, bo losował listy do 4 elementów, a przy dłuższych trafienie jest jeszcze rzadsze |
+| skracanie listy do pasującej długości | działa tylko dla `len`, a nie dla `value.rows == a.cols` |
+
+### Otwarte pytania
+
+- Z `sum(value.parts) == value.total` generator wylicza `total`, a nie części. Czy ma umieć też rozdzielić podaną sumę na części, np. gdy `total` ma własny warunek? Na razie zgaduje, bo żaden projekt tego nie potrzebował.

@@ -513,6 +513,8 @@ pub struct Gen<'a> {
     pub mutate: Option<HashSet<String>>,
     pub mutants: Vec<Mutant>,
     mut_on: bool,
+    // Czy typy dostają powiązania dla generatora losowych danych (links). Tylko w testach.
+    links: bool,
     // Funkcje, które potrzebują wersji KIND.
     kinds: BTreeSet<String>,
     // at(xs, i) w warunku pętli skip_loop (moves::key) i zmienna, w której jest ten element.
@@ -838,6 +840,7 @@ impl<'a> Gen<'a> {
             mutate: None,
             mutants: vec![],
             mut_on: false,
+            links: false,
             item: None,
             par: false,
             skip: HashSet::new(),
@@ -1378,32 +1381,40 @@ impl<'a> Gen<'a> {
                     None => base,
                     Some(c) => {
                         let src = format!("{}", t);
-                        let h = hints_rs(&hints(c));
-                        cx.caps.push(HashSet::new());
-                        let refs = cx.refs();
-                        cx.scopes.push(HashMap::new());
-                        // Domknięcie warunku ma własne kopie parametrów, także tych przekazanych przez referencję.
-                        for (n, rt) in refs {
-                            cx.declare(&n, rt, 0);
+                        let mut h = hints_rs(&hints(c));
+                        let links = if self.links { links(c) } else { vec![] };
+                        if !links.is_empty() {
+                            let ls: Vec<String> = links
+                                .iter()
+                                .map(|l| {
+                                    let path: Vec<String> = l.path.iter().map(|f| q(f)).collect();
+                                    let to = self.cond_rs(&c.param, l.to, cx);
+                                    format!("Link {{ path: &[{}], len: {}, op: {}, own: {}, to: {} }}", path.join(", "), l.len, q(l.op), l.own, to)
+                                })
+                                .collect();
+                            h = h.replace("..Default", &format!("links: Some(Rc::new(vec![{}])), ..Default", ls.join(", ")));
                         }
-                        cx.declare(&c.param, Rt::Dyn, 0);
-                        let body = self.exd(&c.expr, cx);
-                        cx.scopes.pop();
-                        let caps = cx.pop_caps();
-                        format!(
-                            "trefine({}, {{ {}Dc::new(move |{}: V| -> R {{ {}Ok({}) }}) }}, {}, {})",
-                            base,
-                            clones(&caps),
-                            v(&c.param),
-                            clones(&caps),
-                            body,
-                            q(&src),
-                            h
-                        )
+                        format!("trefine({}, {}, {}, {})", base, self.cond_rs(&c.param, &c.expr, cx), q(&src), h)
                     }
                 }
             }
         }
+    }
+
+    // Domknięcie, które liczy `e` dla sprawdzanej wartości.
+    fn cond_rs(&mut self, param: &str, e: &Expr, cx: &mut Cx) -> String {
+        cx.caps.push(HashSet::new());
+        let refs = cx.refs();
+        cx.scopes.push(HashMap::new());
+        // Domknięcie warunku ma własne kopie parametrów, także tych przekazanych przez referencję.
+        for (n, rt) in refs {
+            cx.declare(&n, rt, 0);
+        }
+        cx.declare(param, Rt::Dyn, 0);
+        let body = self.exd(e, cx);
+        cx.scopes.pop();
+        let caps = cx.pop_caps();
+        format!("{{ {}Dc::new(move |{}: V| -> R {{ {}Ok({}) }}) }}", clones(&caps), v(param), clones(&caps), body)
     }
 
     // ---------- program ----------
@@ -1619,7 +1630,9 @@ impl<'a> Gen<'a> {
         self.prepare(project);
         let mut out = String::new();
         unions::reset();
+        self.links = true;
         self.types_rs(&mut out);
+        self.links = false;
         if crate::rustlib::used(project) {
             out.push_str(&crate::rustlib::glue(self.env));
         }
@@ -1634,7 +1647,9 @@ impl<'a> Gen<'a> {
                 // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
                 let mut seen = String::new();
                 for (i, p) in c.params.iter().enumerate() {
+                    self.links = true;
                     let t = self.ty(&p.ty, &mut cx);
+                    self.links = false;
                     arms.push(format!("{} => {{ {}Some(({}, {}.clone())) }}", i, seen, q(&p.name), t));
                     cx.declare(&p.name, Rt::Dyn, 0);
                     let _ = write!(seen, "let {} = p[{}].clone(); ", v(&p.name), i);
@@ -3822,6 +3837,64 @@ pub fn hints(c: &Cond) -> Hints {
         }
     }
     h
+}
+
+// Człon warunku, z którego da się policzyć część wartości (runtime::Link), np. `len(value.values) == value.rows * value.cols`.
+pub struct LinkOf<'e> {
+    pub path: Vec<&'e str>,
+    pub len: bool,
+    pub op: &'static str,
+    pub own: bool,
+    pub to: &'e Expr,
+}
+
+pub fn links(c: &Cond) -> Vec<LinkOf<'_>> {
+    // Sprawdzana wartość, jej pole albo długość jednego z nich.
+    fn place<'e>(e: &'e Expr, param: &str) -> Option<Vec<&'e str>> {
+        match &e.kind {
+            ExprKind::Ident(n) if n == param => Some(vec![]),
+            ExprKind::Field { obj, name } => {
+                let mut p = place(obj, param)?;
+                p.push(name);
+                Some(p)
+            }
+            _ => None,
+        }
+    }
+    fn goal<'e>(e: &'e Expr, param: &str) -> Option<(Vec<&'e str>, bool)> {
+        match &e.kind {
+            ExprKind::Call { name, args } if name == "len" && args.len() == 1 => Some((place(&args[0].value, param)?, true)),
+            _ => Some((place(e, param)?, false)),
+        }
+    }
+    let mut conj = vec![];
+    flatten_and(&c.expr, &mut conj);
+    let mut out = vec![];
+    for e in conj {
+        let ExprKind::Bin { op, l, r } = &e.kind else { continue };
+        let (op, back) = match *op {
+            "==" => ("==", "=="),
+            ">" => (">", "<"),
+            ">=" => (">=", "<="),
+            "<" => ("<", ">"),
+            "<=" => ("<=", ">="),
+            _ => continue,
+        };
+        let ((path, len), op, to) = match (goal(l, &c.param), goal(r, &c.param)) {
+            (Some(p), _) => (p, op, &**r),
+            (None, Some(p)) => (p, back, &**l),
+            _ => continue,
+        };
+        let own = crate::moves::expr_names(to).contains(&c.param);
+        // Warunku na całej wartości, który sam ją czyta, nie da się policzyć, a stałą ma już Hints.
+        let known = op != "==" || len;
+        let fixed = matches!(&to.kind, ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Neg(_));
+        if path.is_empty() && (own || known && fixed && std::ptr::eq(to, &**r)) {
+            continue;
+        }
+        out.push(LinkOf { path, len, op, own, to });
+    }
+    out
 }
 
 fn hints_rs(h: &Hints) -> String {

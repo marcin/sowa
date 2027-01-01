@@ -70,7 +70,9 @@ W bmd numeracja nagłówków w tej samej pętli co HTML dawała 14,8 ms na pliku
 
 **Nie zmieniaj dużej listy w pętli z drogą pracą.** Kawałek, który robi `replace_at` na liście z poprzednich obrotów, musi mieć jej kopię. Kopie mają limit, więc przy liście od ok. 30 MB taka pętla liczy po kolei. Policz drogą część w osobnej pętli, która tylko dopisuje, a listę zmień w drugiej.
 
-**Sprawdź, czy pętla się dzieli.** `SOWA_PAR=1 sowa build` wypisuje funkcje, w których pętla jest równoległa. Gdy twojej tam nie ma, sprawdź warunki wyżej.
+**Sprawdź, czy pętla się dzieli.** `SOWA_PAR=1 sowa build` wypisuje funkcje, w których pętla jest równoległa, a przy pętli zwykłej także powód, np. `rank: pętla zwykła, bo w wątkach nie działa jeszcze: sort_by (w funkcji lowest)`. Jeśli się da, przenieś takie wywołanie przed pętlę albo za nią. Gdy twojej pętli nie ma na liście, sprawdź warunki wyżej.
+
+Dopisywanie kilku elementów naraz (`out = out + [r, g, b]`) nie przeszkadza.
 
 ### Zwykła pętla czy `threads.map`
 
