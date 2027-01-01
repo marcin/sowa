@@ -181,9 +181,6 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Tcp", "close" => return IoMethod(params: [], result: [])
     _, _ => return NoKey
 
-fn changes() -> List<String>
-  return ["FileSaved", "TlsStarted"]
-
 fn db_method(method: String) -> List<String> | NoKey
   match method
     "get" => return ["collection", "key"]

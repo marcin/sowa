@@ -4524,7 +4524,7 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
 fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
     let st = t.trim_start();
     let json = st.starts_with('{') || st.starts_with('[');
-    let x = if json { from_text(r, t, JSON_DEPTH)? } else { from_json(r, &form_parse(t)?, true)? };
+    let x = if json { from_text(r, t, JSON_DEPTH)? } else { from_json(r, &form_parse(t)?, true, true)? };
     conform_s(d, x, "")
 }
 pub fn as_strict(d: &Ty, v: V, src: &str) -> R {
@@ -4920,6 +4920,8 @@ pub struct Pz<'a> {
 // Tyle poziomów może mieć tekst spoza programu. Każdy zajmuje miejsce na stosie, więc bez granicy megabajt
 // samych nawiasów zająłby setki megabajtów pamięci.
 const JSON_DEPTH: usize = 1000;
+// Dane z własnej bazy zapisał ten sam program, więc nie mają granicy.
+const DB_DEPTH: usize = usize::MAX;
 
 pub fn jparse(s: &str) -> Result<J, Ctl> {
     Pz::new(s, JSON_DEPTH).all()
@@ -5264,7 +5266,7 @@ impl Row<'_, '_> {
             // Gdy wartość nie pasuje, ten sam klucz może się jeszcze powtórzyć, a liczy się ostatni.
             self.p.typed(&d.1, self.deep + 1).map_err(|_| No::Unsure)
         } else {
-            Ok(X::fv(no_field(self.n, d.0, &d.1)?)?)
+            Ok(X::fv(no_field(self.n, d.0, &d.1, self.p.max == DB_DEPTH)?)?)
         }
     }
     // Pole typu Int, Bool albo String. `ok` sprawdza warunki jego typu.
@@ -5302,7 +5304,7 @@ fn from_text<X: Val>(d: &Ty, t: &str, max: usize) -> Result<X, Ctl> {
             return Ok(x);
         }
     }
-    X::fv(from_json(d, &Pz::new(t, max).all()?, false)?)
+    X::fv(from_json(d, &Pz::new(t, max).all()?, false, max == DB_DEPTH)?)
 }
 
 // Same cyfry szesnastkowe: from_str_radix wziąłby też znak +.
@@ -5453,15 +5455,16 @@ fn allows(d: &Ty, var: &str) -> Result<bool, Ctl> {
     })
 }
 
-// Pole, którego nie ma w JSON-ie, to NoField, NoValue albo pusta lista, zależnie od typu, a przy innych
-// typach błąd.
-fn no_field(n: &str, f: &str, d: &Ty) -> R {
+// Pole, którego nie ma w danych, to NoField albo NoValue, jeśli typ je dopuszcza, a inaczej błąd. Lista jest wtedy
+// pusta (`no_list`) tylko w formularzu, który pustej listy nie umie zapisać, i we własnej bazie, gdzie rekord mógł
+// powstać przed dodaniem pola.
+fn no_field(n: &str, f: &str, d: &Ty, no_list: bool) -> R {
     if allows(d, NO_FIELD)? {
         Ok(vsing(NO_FIELD))
     } else if allows(d, NO_VALUE)? {
         Ok(vsing(NO_VALUE))
-    } else if target_list(d) {
-        Ok(list(vec![]))
+    } else if no_list && target_list(d) {
+        conform_s(d, list(vec![]), f)
     } else {
         terr(t!("{}: missing field {}", "{}: brak pola {}", n, f))
     }
@@ -5470,18 +5473,20 @@ fn no_field(n: &str, f: &str, d: &Ty) -> R {
 struct Read {
     // Dane z formularza, gdzie liczby przychodzą jako tekst.
     form: bool,
+    // Brak pola z listą to pusta lista (no_field).
+    no_list: bool,
     // Obiekty i listy czytane już jako unia kilku typów; None: żaden nie pasował. Przy type A z polem
     // n: A | B i takim samym type B do tego samego obiektu prowadzi wiele dróg i bez tej pamięci każdy
     // poziom podwajałby pracę.
     seen: RefCell<BTreeMap<(*const Ty, *const J), Option<V>>>,
 }
 
-fn from_json(d: &Ty, j: &J, form: bool) -> R {
-    read(d, j, &Read { form, seen: RefCell::default() })
+fn from_json(d: &Ty, j: &J, form: bool, no_list: bool) -> R {
+    read(d, j, &Read { form, no_list, seen: RefCell::default() })
 }
 fn read(d: &Ty, j: &J, how: &Read) -> R {
     let fields = |n: &str, fs: &Fields| -> Result<Vec<_>, Ctl> {
-        fs.iter().map(|(f, fd)| Ok((*f, j.get(f).map_or_else(|| no_field(n, f, fd), |x| read(fd, x, how))?))).collect()
+        fs.iter().map(|(f, fd)| Ok((*f, j.get(f).map_or_else(|| no_field(n, f, fd, how.no_list), |x| read(fd, x, how))?))).collect()
     };
     let bad = || -> R { terr(t!("the data does not fit {}: {}", "dane nie pasują do {}: {}", tname(d), j_text(j))) };
     match d {
@@ -8420,7 +8425,7 @@ impl Memo {
 impl<X: Val> Listed<X> {
     fn update(&mut self, t: &Ty, fresh: Vec<(String, Option<String>)>) -> Result<(), Ctl> {
         for (key, json) in fresh {
-            let x: Option<X> = json.map(|j| from_text(t, &j, usize::MAX)).transpose()?;
+            let x: Option<X> = json.map(|j| from_text(t, &j, DB_DEPTH)).transpose()?;
             let rows = Rc::make_mut(&mut self.rows);
             match (self.keys.binary_search(&key), x) {
                 (Ok(i), Some(x)) => rows[i] = x,
@@ -8454,7 +8459,7 @@ fn db_list<X: Val>(db: &dyn DbCalls, coll: &str, t: &T) -> Result<Rc<Vec<X>>, Ct
     }
     let (mut keys, mut rows, mut size) = (vec![], vec![], 0);
     db.each(coll, &mut |json, key| {
-        rows.push(from_text(t, json, usize::MAX)?);
+        rows.push(from_text(t, json, DB_DEPTH)?);
         size += ROW_SIZE + key.len() + json.len();
         if keep {
             // Klucze spoza UTF-8 i ułożone inaczej niż w Ruście (baza w UTF-16) mógł zapisać tylko inny program.
@@ -8520,7 +8525,7 @@ impl DbCalls for DbShared {
                 let mut got = Ok(vsing("NoRow"));
                 self.touch(&coll, Some(&key), false)?;
                 self.rows(self.get, &[&coll, &key], |r| {
-                    got = from_text(&t, &r.text(0), usize::MAX);
+                    got = from_text(&t, &r.text(0), DB_DEPTH);
                     Ok(())
                 })?;
                 match got {
