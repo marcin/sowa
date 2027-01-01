@@ -8,9 +8,9 @@ type Place
   longitude: Float
 
 type Places
-  desc Odpowiedź na pytanie o nazwę. Dla nieznanej nazwy lista jest pusta.
+  desc Odpowiedź na pytanie o nazwę. Dla nieznanej nazwy nie ma w niej pola results.
 
-  results: List<Place>
+  results: List<Place> | NoField
 
 type Day = String(matches(value, "^\\d{4}-\\d{2}-\\d{2}$"))
   desc Dzień, np. 2026-04-18.

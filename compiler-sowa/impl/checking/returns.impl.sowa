@@ -44,6 +44,14 @@ fn gives_value(s: Stmt) -> Bool
     MatchStmt x => return len(x.arms.filter(a => returns_value(a.body))) > 0
     _ => return false
 
+fn lost_results(s: State, steps: List<Stmt>) -> List<Int>
+  return open_ends(steps).filter(x => is_lost_result(s, x)).map(x => step_line(x))
+
+fn is_lost_result(s: State, step: Stmt) -> Bool
+  match step
+    ExprStmt x => return has_result(s, x.value)
+    _ => return false
+
 fn must_return(s: State, steps: List<Stmt>, what: Text) -> State
   var out = s
   for step in open_ends(steps)

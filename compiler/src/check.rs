@@ -58,6 +58,8 @@ struct Ck<'a> {
     inside: Option<(usize, String)>,
     // Treść sprawdzanej funkcji i pola, po których był już w niej `match` (no_value).
     body: Option<&'a [Stmt]>,
+    // Linie, o których must_return powie „wynik tej linii ginie: napisz przed nią `return`”.
+    unreturned: Vec<usize>,
     matched: Vec<String>,
     // Przebieg money_literals: literały, które zmieniają typ. None przy zwykłym sprawdzaniu, bo wtedy
     // kwota to już ExprKind::Dec, a reszta ExprKind::Float.
@@ -118,6 +120,7 @@ fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, Has
         each: None,
         inside: None,
         body: None,
+        unreturned: vec![],
         matched: vec![],
         money: Some(Literals::default()),
         grown,
@@ -238,6 +241,7 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
         each: None,
         inside: None,
         body: None,
+        unreturned: vec![],
         matched: vec![],
         money: None,
         grown: HashMap::new(),
@@ -264,6 +268,7 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
                         }
                         ck.body = Some(body);
                         ck.matched.clear();
+                        ck.unreturned = if d.ret.is_some() { ck.lost_results(body) } else { vec![] };
                         ck.block(body, &mut sc, f, d);
                         if let Some(t) = &d.ret {
                             ck.must_return(body, &t!("{} returns {}", "{} zwraca {}", d.name, t), f, d);
@@ -1214,17 +1219,8 @@ impl<'a> Ck<'a> {
                     let what = if op == "replace_at" { tr("the list, it only returns a new one", "listy, tylko zwraca nową") } else { tr("the map, it only returns a new one", "słownika, tylko zwraca nowy") };
                     self.err(&f.path, *line, t!("{op} does not change {what}: {fix}", "{op} nie zmienia {what}: {fix}"));
                 }
-                if let ExprKind::Method { obj, name, .. } = &expr.kind {
-                    if let Some((cap, _, _, ret)) = self.io_method(obj, name, sc).filter(|m| m.3.iter().any(|t| CHANGES.contains(t))) {
-                        let m = t!(
-                            "{}.{} can fail, and the result is lost: write `try` before the call or handle {}",
-                                "{}.{} może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż {}",
-                            cap,
-                            name,
-                            ret[1..].join(", ")
-                        );
-                        self.err(&f.path, *line, m);
-                    }
+                if !d.name.is_empty() {
+                    self.lost_error(expr, *line, sc, f);
                 }
             }
             Stmt::If { cond, then, els, line } => {
@@ -1297,6 +1293,11 @@ impl<'a> Ck<'a> {
         }
     }
 
+    // Linie na końcu bloku, który ma coś zwrócić: dają wynik, ale bez `return`.
+    fn lost_results(&self, b: &[Stmt]) -> Vec<usize> {
+        open_ends(b).into_iter().filter(|s| matches!(s, Stmt::Expr { expr, .. } if self.has_result(expr))).map(|s| s.line()).collect()
+    }
+
     // Czy linia z samym wyrażeniem daje wartość, którą warto zwrócić. Metody uprawnień często jej nie mają.
     fn has_result(&self, e: &Expr) -> bool {
         match &e.kind {
@@ -1305,6 +1306,54 @@ impl<'a> Ck<'a> {
             ExprKind::Try(e) => self.has_result(e),
             _ => true,
         }
+    }
+
+    // Wywołanie w osobnej linii funkcji, którego wynik może być błędem: program nie zauważyłby, że się nie udało.
+    fn lost_error(&mut self, e: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile) {
+        // Tu brakuje `return` i mówi o tym must_return.
+        if self.unreturned.contains(&line) {
+            return;
+        }
+        let (name, cap) = match &e.kind {
+            ExprKind::Call { name, .. } => (name.clone(), String::new()),
+            ExprKind::Method { obj, name, .. } => match self.ty(obj, sc).and_then(|t| self.cap(&t)) {
+                Some(cap) => (format!("{}.{}", cap, name), cap),
+                None => (name.clone(), String::new()),
+            },
+            _ => return,
+        };
+        // Wynik tych metod ma w sobie błąd, ale ty go nie podaje.
+        let known = match name.as_str() {
+            "Db.transaction" => Some("DbError"),
+            "Http.get" | "Http.post" => Some("HttpError"),
+            _ => None,
+        };
+        let m = match (known, self.ty(e, sc)) {
+            (Some(err), _) => t!("{} can fail, and the result is lost: handle {}", "{} może się nie udać, a wynik ginie: obsłuż {}", name, err),
+            (None, None) => return,
+            (None, Some(t)) => {
+                let item = self.elem(&t).filter(|_| self.base(&t, 0).as_deref() == Some("List"));
+                let own = item.as_ref().unwrap_or(&t);
+                let errs = self.env.errors_in(own).join(", ");
+                let all = self.env.leaves(own);
+                let tries = cap.is_empty() || CAP_TRY.iter().any(|(c, m, _)| name == format!("{}.{}", c, m));
+                // Unia pod własną nazwą, np. `type Saving = Saved | DiskFull`, nie mówi, co jest błędem.
+                let named = errs.is_empty() && all.len() > 1 && all.iter().any(|l| self.env.variants.contains_key(l));
+                if errs.is_empty() && !named {
+                    return;
+                } else if item.is_some() {
+                    let what = if named { all.join(", ") } else { errs };
+                    t!("the list from {} can contain {}, and it is lost: write a for loop", "lista z {} może zawierać {}, a wynik ginie: napisz pętlę for", name, what)
+                } else if named {
+                    t!("the result of {} is lost, and it can be {}: handle it with `match`", "wynik {} ginie, a może to być {}: obsłuż go przez `match`", name, all.join(" | "))
+                } else if tries {
+                    t!("{} can fail, and the result is lost: write `try` before the call or handle {}", "{} może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż {}", name, errs)
+                } else {
+                    t!("{} can fail, and the result is lost: handle {}", "{} może się nie udać, a wynik ginie: obsłuż {}", name, errs)
+                }
+            }
+        };
+        self.err(&f.path, line, m);
     }
 
     // Lambda dostaje kopię zmiennych z zewnątrz, więc przypisanie do nich ginie po jej wykonaniu.
@@ -2720,9 +2769,14 @@ impl<'a> Ck<'a> {
         match body {
             LambdaBody::Expr(x) => self.expr(x, sc, f, d),
             LambdaBody::Block(b) => {
-                self.block(b, sc, f, d);
                 // Transakcja może nie mieć wyniku.
-                if GIVES.contains(&name) || returns_value(b) {
+                let gives = GIVES.contains(&name) || returns_value(b);
+                if gives {
+                    let lines = self.lost_results(b);
+                    self.unreturned.extend(lines);
+                }
+                self.block(b, sc, f, d);
+                if gives {
                     self.must_return(b, &t!("a lambda in {} must return a value", "lambda w {} ma zwrócić wartość", name), f, d);
                 }
             }

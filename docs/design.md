@@ -234,6 +234,7 @@ tables = body as List<RateTable> or return StrangeAnswer
 - **Liczba w cudzysłowie to w JSON-ie tekst**, więc `{"order": "5"}` nie pasuje do `order: Int`. W formularzu wszystko jest tekstem, więc tam `order=5` pasuje. Kwotę (`Money`) wolno wziąć w cudzysłów także w JSON-ie, bo tak zapisuje ją wiele serwerów.
 - **Niepusty tekst bez `=` nie jest formularzem** i nie pasuje do żadnego rekordu. Pusty tekst to formularz bez żadnego pola.
 - **Listę i słownik czyta się tylko z JSON-a**: listę z `[...]`, a słownik z `{...}`. Pusty tekst, formularz ani `{}` nie dają pustej listy, więc odpowiedź z błędem nie wygląda jak brak danych. Pole z listą też czyta się w JSON-ie tylko z `[...]`.
+- **Pole z listą musi być w JSON-ie**, nawet gdy lista jest pusta. Gdy serwer je wtedy pomija, mówi o tym typ: `results: List<Place> | NoField`. W formularzu brak takiego pola to pusta lista, bo inaczej nie da się jej tam zapisać.
 - **JSON i formularz mogą mieć najwyżej 1000 poziomów zagnieżdżenia.** Głębsze nie pasują do żadnego typu.
 
 ### Brak wartości: `NoValue`
@@ -534,7 +535,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 - **Pliki do uruchomienia tworzy tylko `ExecutableFiles`.** Po `output.write("hello", code)` plik `hello` można uruchomić. `dir` i ścieżki działają jak w `Files`. To uprawnienie niczego nie czyta, nie usuwa ani nie uruchamia. Nowy plik zastępuje stary dopiero wtedy, gdy jest cały, więc nieudany zapis zostawia starą wersję.
 - **`Files` nie nadaje prawa do uruchomienia, ale też go nie odbiera.** Program nadpisany przez `files.write_bytes` nadal można uruchomić. Kto ma `Files` z tym samym katalogiem, może więc zmienić program, który już tam jest.
 - **`static` zamiast `dir` wbudowuje pliki w program**, np. szablony, żeby program działał bez nich na dysku: `templates = { type = "Files", static = "impl/templates" }`. Można je tylko czytać: `write`, `write_bytes`, `append` i `remove` dają `FileRefused`. Katalog ma te same reguły co [`static` serwera](#serwer): leży w `impl/`, więc człowiek nie zatwierdza tych plików, a `sowa review` wymienia zmienione. Pliki ukryte i dowiązania są pomijane. `sowa run` czyta pliki z dysku, a `sowa build` wkłada je do programu.
-- **Wyniku zapisu nie można pominąć.** `files.write(…)` bez `try` albo `match` to błąd kompilacji, bo program nie zauważyłby pełnego dysku.
+- **Wyniku zapisu nie można pominąć**, tak jak żadnego wyniku, który [może być błędem](#błędy). Inaczej program nie zauważyłby pełnego dysku.
 - **Tekst to UTF-8.** Plik w innym kodowaniu daje w `read` wariant `NotText`, a w `lines` i na wejściu programu błąd programu. Inne dane czyta się przez `read_bytes` albo `chunks`.
 
 #### Okno
@@ -652,6 +653,7 @@ fn close_task(id: String, db: Db) -> Task | NoTask
 | `transaction(tx => ...)` | to, co zwróci lambda, albo `DbError` |
 
 - **`DbRead` ma tylko `get` i `all`**, więc z sygnatury widać, że funkcja niczego nie zmieni.
+- **Pole z listą można dodać do typu, gdy w bazie są już dane.** W starszych wartościach ta lista jest pusta. Jeśli warunek na to nie pozwala, np. `len(value) > 0`, starsze wartości nie pasują do typu.
 - **Klucz jest tekstem**, także gdy poda się liczbę, więc `10` stoi przed `9`. Inną kolejność daje `sort_by`.
 - **Czy było co usunąć, mówi wcześniejszy `get`.** Zapis i usunięcie nie mają wyniku, a `x = db.delete(...)` to błąd kompilacji.
 - **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`), błąd programu i `try`, który przekazuje błąd: ten błąd jest wtedy wynikiem transakcji. `return` ją zatwierdza, także gdy zwraca błąd, np. `return NoStock`.
@@ -1271,6 +1273,7 @@ fn charge(card: Card, amount: Price, bank: Http) -> Receipt | PaymentError
 
 - `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca. Działa tak samo przed funkcją z programu, metodą uprawnienia i funkcją wbudowaną: `parse_int`, `parse_ints`, `parse_float`, `parse_money`, `parse_date`, `get` i `to_text`.
 - `match` obsługuje błąd na miejscu. Kompilator pilnuje, żeby żaden przypadek nie został pominięty. Po dodaniu nowego wariantu każdy niepełny `match` przestaje się kompilować.
+- **Błędu nie można pominąć.** `charge(card, amount, bank)` w osobnej linii funkcji to błąd kompilacji, bo program poszedłby dalej tak, jakby płatność się udała. Tak samo jest z `mail.send`, `http.post`, `db.transaction` i z `xs.map(x => save(x, db))`, gdy na liście mogą być błędy. Wynik, który nie może być błędem, np. liczbę, wolno zostawić bez użycia. W `test` taka linia jest [sprawdzeniem](#test-z-kilku-kroków-test), więc błąd kończy test porażką.
 
 ```
 match charge(user.card, amount)
