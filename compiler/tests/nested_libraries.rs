@@ -371,6 +371,35 @@ fn versions_have_to_fit() {
     assert!(out.stderr.contains("i te wersje do siebie nie pasują; aplikacja ma jedną wersję biblioteki"), "{}", out.stderr);
 }
 
+// Gałąź to sprawa aplikacji: wystarcza każdej bibliotece, ale żadna nie może jej wydać u siebie.
+#[test]
+fn branch_only_in_the_app() {
+    let dir = remote("branch");
+    for lib in ["money", "shop"] {
+        git(&dir.join(lib), &["branch", "-M", "main"]);
+    }
+    let (money, shop) = (format!("{}money", HOST), format!("{}shop", HOST));
+    add(&dir, "app", "shop", "0.1.0");
+    // 0.2.0 nie pasuje do shop, a ten sam kod z gałęzi tak: czy działa, powie sprawdzanie typów.
+    release(&dir, "money", "0.2.0");
+    bad(&dir, "app", &["add", &money], "shop używa money 0.1.0, a to polecenie zmieniłoby ją na 0.2.0");
+    good(&dir, "app", &["add", &money, "--branch", "main"]);
+    passes(&dir.join("app"), &["test"]);
+    assert_eq!(passes(&dir.join("app"), &["run"]), OUT);
+    // Dodanie shop jeszcze raz nie zamienia gałęzi na wydanie.
+    let text = read(&dir, "app");
+    add(&dir, "app", "shop", "0.1.0");
+    assert!(read(&dir, "app") == text && text.contains("money\", branch = \"main\" }"), "{}", read(&dir, "app"));
+
+    let want = format!("[libraries] money: biblioteka może używać tylko wydanych wersji innych bibliotek, a to gałąź main; uruchom sowa add {}", money);
+    good(&dir, "shop", &["add", &money, "--branch", "main"]);
+    let out = sowa(&dir.join("shop"), &["check"], b"");
+    assert!(out.code == Some(1) && out.stderr.contains(&want) && !out.stderr.contains("uwaga"), "{}{}", out.text(), out.stderr);
+    release(&dir, "shop", "0.1.1");
+    bad(&dir, "app", &["add", &shop, "0.1.1"], &want);
+    bad(&dir, "app", &["add", &shop, "--branch", "main"], &want);
+}
+
 #[test]
 fn add_refuses_what_would_not_work() {
     let dir = remote("refuses");

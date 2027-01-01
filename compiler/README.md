@@ -30,6 +30,7 @@ sowa run --native [KATALOG]        # uruchamia od razu kod maszynowy, bez rustc
 sowa build --target wasm [KATALOG] # dla przeglądarki, Node i Buna: KATALOG/.sowa/app.wasm i sowa.js, a przy oknie także index.html
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
 sowa add ADRES [WERSJA] [KATALOG]  # dopisuje bibliotekę z gita do sowa.toml albo zmienia jej wersję
+sowa add ADRES --branch main       # niewydany kod z gałęzi, tylko na czas pracy: sowa build go nie przyjmie
 sowa review --base REF [KATALOG]   # zmiany w znaczeniu specyfikacji względem REF (gałąź, tag, commit)
 sowa review --confirm-docs[=OPIS]  # zapisuje w docs.lock przejrzane opisy (wszystkie albo jeden)
 sowa review --approve [KATALOG]    # zatwierdza specyfikację z HEAD commitem podpisanym kluczem SSH

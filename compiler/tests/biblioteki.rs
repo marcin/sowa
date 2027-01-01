@@ -633,6 +633,115 @@ fn add_odmawia() {
     assert_eq!(std::fs::read_to_string(dir.join("app").join(LIB).join("a.md")).unwrap(), "moje\n");
 }
 
+// Repozytorium lib, w którym po wersji 1.0.0 na gałęzi main jest jeszcze niewydany commit.
+fn with_main(name: &str) -> PathBuf {
+    let dir = remote(name, &[]);
+    git(&dir.join("lib"), &["branch", "-M", "main"]);
+    push(&dir, "Niewydane");
+    dir
+}
+
+// Nowy commit w bibliotece, bez tagu.
+fn push(dir: &Path, desc: &str) {
+    std::fs::write(dir.join("lib/src/lib.sowa"), LIB_SRC.replace("  example", &format!("  desc {}.\n  example", desc))).unwrap();
+    commit(&dir.join("lib"));
+}
+
+const MAIN: [&str; 4] = ["add", URL, "--branch", "main"];
+
+#[test]
+fn branch_gives_newer_code_without_changing_the_entry() {
+    let dir = with_main("branch");
+    let (app, first) = (dir.join("app"), head(&dir));
+    let said = good(&dir, &MAIN);
+    assert!(said.contains(&format!("lib main z {}\ncommit: {}, źródła: .sowa/libs/lib-main/", URL, &first[..7])), "{}", said);
+    assert!(said.contains(&format!("tylko na czas pracy: nowszy kod pobierze to samo polecenie, a sowa build wymaga wydanej wersji: sowa add {}", URL)), "{}", said);
+    let entry = toml(&dir);
+    assert!(entry.contains(&format!("\nlib = {{ git = \"{}\", branch = \"main\" }}\n", URL)), "{}", entry);
+
+    // Dalej bez sieci, z ostrzeżeniem. Nowy commit w bibliotece niczego tu nie zmienia, dopóki ktoś go nie pobierze.
+    push(&dir, "Nowsze");
+    let second = head(&dir);
+    let from = |commit: &str| format!("uwaga: sowa.toml:11: [libraries] lib: kod z gałęzi main (commit {}), tylko na czas pracy; sowa build wymaga wydanej wersji\n", &commit[..7]);
+    for args in [&["check"][..], &["test"], &["run"]] {
+        let out = sowa(&app, args, b"");
+        assert!(out.code == Some(0) && format!("{}{}", out.text(), out.stderr).contains(&from(&first)), "{:?}: {}{}", args, out.text(), out.stderr);
+    }
+    let said = good(&dir, &MAIN);
+    assert!(said.contains(&format!("commit: {} → {}", &first[..7], &second[..7])), "{}", said);
+    assert!(good(&dir, &MAIN).contains(&format!("commit: {}, ten sam co dotąd", &second[..7])));
+    assert_eq!(toml(&dir), entry);
+    let out = sowa(&app, &["check"], b"");
+    assert!(format!("{}{}", out.text(), out.stderr).contains(&from(&second)), "{}{}", out.text(), out.stderr);
+
+    // Świeży klon dostaje najnowszy commit gałęzi.
+    push(&dir, "Najnowsze");
+    std::fs::remove_dir_all(app.join(".sowa")).unwrap();
+    let out = online(&dir, &["check"]);
+    assert!(out.code == Some(0) && out.stderr.contains(&format!("pobieram lib main z {}", URL)), "{}{}", out.text(), out.stderr);
+    assert!(format!("{}{}", out.text(), out.stderr).contains(&from(&head(&dir))), "{}{}", out.text(), out.stderr);
+}
+
+#[test]
+fn branch_is_only_for_development() {
+    let dir = with_main("branch-dev");
+    good(&dir, &MAIN);
+    let said = good(&dir, &["review", "--base", "HEAD"]);
+    assert!(said.contains(&format!("nowa biblioteka {} z gałęzi main (niewydany kod)", URL)), "{}", said);
+    commit(&dir.join("app"));
+    let want = format!("błąd: sowa.toml:11: [libraries] lib: gałąź main jest tylko na czas pracy, bo jej kod może się w każdej chwili zmienić; wpisz wydaną wersję: sowa add {}\n", URL);
+    let ci = ["check", "--ci", "--approved-at", "HEAD"];
+    bad(&dir, &["build"], &want);
+    bad(&dir, &["build", "--native"], &want);
+    bad(&dir, &ci, &want);
+    assert!(!dir.join("app/.sowa/app").exists());
+    // Bez --branch wraca najnowsze wydanie.
+    let said = good(&dir, &["add", URL]);
+    assert!(said.contains("lib main → 1.0.0 z ") && !toml(&dir).contains("branch"), "{}{}", said, toml(&dir));
+    commit(&dir.join("app"));
+    good(&dir, &ci);
+}
+
+#[test]
+fn branch_with_changed_files_or_a_wrong_name() {
+    let dir = with_main("branch-bad");
+    let before = toml(&dir);
+    let add = |name| ["add", URL, "--branch", name];
+    for name in ["1.0.0", "a b", "żółw", ""] {
+        bad(&dir, &add(name), &format!("zła nazwa gałęzi \"{}\"; może mieć tylko litery a-z, cyfry i _ . / -, a nie może być numerem wersji", name));
+    }
+    bad(&dir, &add("inna"), &format!("nie da się pobrać gałęzi inna z {}:", URL));
+    for args in [&["add", URL, "--brunch", "main"][..], &["add", URL, "1.0.0", "--branch", "main"]] {
+        let out = online(&dir, args);
+        assert!(out.code == Some(2) && out.stderr.contains("użycie: sowa add ADRES [WERSJA | --branch NAZWA] [KATALOG]"), "{:?}: {}{}", args, out.text(), out.stderr);
+    }
+    assert!(toml(&dir) == before && !dir.join("app/.sowa/libs").exists());
+    git(&dir.join("lib"), &["branch", "fix/x-1"]);
+    good(&dir, &add("fix/x-1"));
+    assert!(dir.join("app/.sowa/libs/lib-fix~x-1/src/lib.sowa").is_file());
+    good(&dir, &["check"]);
+
+    // Zmiany zrobione ręcznie nie znikają, także przy pobieraniu nowszego kodu.
+    good(&dir, &MAIN);
+    let file = dir.join("app/.sowa/libs/lib-main/impl/lib.impl.sowa");
+    std::fs::write(&file, LIB_IMPL.replace("* 2", "+ n")).unwrap();
+    push(&dir, "Nowsze");
+    for args in [&["check"][..], &MAIN] {
+        bad(&dir, args, "ktoś zmienił pliki w .sowa/libs/lib-main; usuń ten katalog, a sowa pobierze je od nowa");
+    }
+    assert!(std::fs::read_to_string(&file).unwrap().contains("+ n"));
+    std::fs::write(&file, LIB_IMPL).unwrap();
+    good(&dir, &["check"]);
+
+    // Inny zapis tego samego adresu nie przeszkadza, a pod innym adresem jest inny kod.
+    let entry = toml(&dir);
+    let at = |url: &str| std::fs::write(dir.join("app/sowa.toml"), entry.replace(URL, url)).unwrap();
+    at(&format!("{}.git", URL));
+    good(&dir, &["check"]);
+    at("https://przyklad.invalid/fork");
+    bad(&dir, &["check"], "w .sowa/libs/lib-main jest kod z innego adresu; uruchom sowa add https://przyklad.invalid/fork --branch main");
+}
+
 #[test]
 fn add_przy_zajetej_nazwie() {
     let dir = remote("zajeta", &[("app/src/lib/a.sowa", "type Local = Int\n"), ("app/impl/main.impl.sowa", &APP_IMPL.replace("lib.double", "lib_lib.double"))]);

@@ -73,10 +73,21 @@ fn under(dir: String, path: String) -> String
   example under(".", "sowa.toml") == "sowa.toml"
   example under("examples/hello/", "sowa.toml") == "examples/hello/sowa.toml"
 
+fn without_end(text: String, end: String) -> String
+  desc Tekst bez końcówki, jeśli ją ma.
+  example without_end("https://e.pl/a.git", ".git") == "https://e.pl/a"
+  example without_end("https://e.pl/a", ".git") == "https://e.pl/a"
+
 fn find_root(start: String, files: Files) -> String | NoKey
   desc Najbliższy katalog z sowa.toml: start albo wyższy, ale tylko w ramach zapisu ścieżki.
 
 fn is_library(project: Project) -> Bool
+
+fn unreleased(project: Project) -> List<Diag>
+  desc Biblioteki z gałęzi, z którymi programu nie da się zbudować: jutro z tego samego sowa.toml wyszedłby inny.
+
+fn branch_warnings(project: Project, files: Files) -> List<Diag>
+  desc Uwagi o bibliotekach z gałęzi i commicie, z którego są ich źródła.
 
 fn library_rules(project: Project) -> List<Diag>
   desc Czego biblioteka jeszcze nie może mieć.

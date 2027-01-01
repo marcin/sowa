@@ -1,7 +1,12 @@
 fn is_git(entry: TomlEntry) -> Bool
   return toml_field(entry.value, "git") is not NoKey
 
+fn is_branch(lib: GitLibrary) -> Bool
+  return not is_version(lib.version)
+
 fn git_library(entry: TomlEntry) -> GitLibrary | GitError
+  if toml_field(entry.value, "branch") is not NoKey
+    return branch_library(entry)
   sample = entry.key + " = { git = \"https://…\", version = \"1.0.0\", commit = \"…\", hash = \"sha384-…\" }"
   form = BadLibrary(message: Text(
     en: "a git library has the entry " + sample + "; sowa add ADDRESS writes it",
@@ -10,22 +15,11 @@ fn git_library(entry: TomlEntry) -> GitLibrary | GitError
   url = toml_text(entry.value, "git") as String or return form
   version = toml_text(entry.value, "version") as String or return form
   hash = toml_text(entry.value, "hash") as String or return form
-  optional = ["name", "commit"].filter(k => toml_text(entry.value, k) is String)
-  match entry.value
-    TomlTable t =>
-      if len(t.fields) != 3 + len(optional)
-        return form
-    _ => return form
-  if not good_name(entry.key)
-    return BadLibrary(message: Text(
-      en: "library name " + names.quote(entry.key) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
-      pl: "nazwa biblioteki " + names.quote(entry.key) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
-    ))
-  if not starts_with(url, "https://")
-    return BadLibrary(message: Text(
-      en: "the library address must start with https://",
-      pl: "adres biblioteki musi zaczynać się od https://",
-    ))
+  if not only_fields(entry, 3, ["name", "commit"])
+    return form
+  wrong = wrong_source_text(entry.key, url)
+  if wrong.en != ""
+    return BadLibrary(message: wrong)
   if not is_version(version)
     return BadLibrary(message: Text(en: "version is three numbers, e.g. \"1.0.0\"", pl: "version to trzy liczby, np. \"1.0.0\""))
   if not starts_with(hash, "sha384-")
@@ -44,6 +38,51 @@ fn git_library(entry: TomlEntry) -> GitLibrary | GitError
       pl: "commit to pełny skrót commita: 40 cyfr 0-9 i liter a-f",
     ))
   return GitLibrary(url: url, version: version, commit: commit, hash: hash)
+
+// Wpis z gałęzią zamiast wersji.
+fn branch_library(entry: TomlEntry) -> GitLibrary | GitError
+  sample = entry.key + " = { git = \"https://…\", branch = \"main\" }"
+  form = BadLibrary(message: Text(
+    en: "a library from a branch has the entry " + sample,
+    pl: "biblioteka z gałęzi ma wpis " + sample,
+  ))
+  url = toml_text(entry.value, "git") as String or return form
+  branch = toml_text(entry.value, "branch") as String or return form
+  if not only_fields(entry, 2, ["name"])
+    return form
+  wrong = wrong_source_text(entry.key, url)
+  if wrong.en != ""
+    return BadLibrary(message: wrong)
+  // Nazwa gałęzi staje się nazwą katalogu, a z numerem wersji pomyliłby ją czytający i is_branch.
+  if is_version(branch) || not matches(branch, "^[A-Za-z0-9_./-]+$")
+    return BadLibrary(message: Text(
+      en: "bad branch name " + names.quote(branch) + "; it can have only letters a-z, digits and _ . / -, and it cannot be a version number",
+      pl: "zła nazwa gałęzi " + names.quote(branch) + "; może mieć tylko litery a-z, cyfry i _ . / -, a nie może być numerem wersji",
+    ))
+  return GitLibrary(url: url, version: branch, commit: "", hash: "")
+
+// Czy wpis ma tylko count wymaganych pól i te z optional, które są tekstem.
+fn only_fields(entry: TomlEntry, count: Int, optional: List<String>) -> Bool
+  match entry.value
+    TomlTable t => return len(t.fields) == count + len(optional.filter(k => toml_text(entry.value, k) is String))
+    _ => return false
+
+// Dlaczego klucz albo adres jest zły; pusty tekst, gdy są dobre.
+fn wrong_source_text(key: String, url: String) -> Text
+  if not good_name(key)
+    return Text(
+      en: "library name " + names.quote(key) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+      pl: "nazwa biblioteki " + names.quote(key) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
+    )
+  if not starts_with(url, "https://")
+    return Text(en: "the library address must start with https://", pl: "adres biblioteki musi zaczynać się od https://")
+  return names.no_text()
+
+fn same_url(url: String) -> String
+  var out = url
+  while without_end(out, "/") != out
+    out = without_end(out, "/")
+  return without_end(out, ".git")
 
 fn is_version(text: String) -> Bool
   example is_version("1.20.0")
@@ -67,15 +106,41 @@ fn newer(version: String, than: String) -> Bool
   return false
 
 fn enough(have: String, need: String) -> Bool
-  return series(have) == series(need) && not newer(need, have)
+  return not is_version(have) || (series(have) == series(need) && not newer(need, have))
 
 fn git_text(lib: GitLibrary) -> String
+  if is_branch(lib)
+    return "git = " + names.quote(lib.url) + ", branch = " + names.quote(lib.version)
   return "git = " + names.quote(lib.url) + ", version = " + names.quote(lib.version) + ", commit = " + names.quote(lib.commit) + ", hash = " + names.quote(lib.hash)
 
 fn git_place(entry: TomlEntry) -> String
   match git_library(entry)
-    GitLibrary g => return ".sowa/libs/" + entry.key + "-" + g.version
+    // Gałąź może mieć w nazwie `/`, ale nie `~`, więc dwie różne nie trafią do jednego katalogu.
+    GitLibrary g => return ".sowa/libs/" + entry.key + "-" + join(split(g.version, "/"), "~")
     GitError => return ".sowa/libs/" + entry.key
+
+// Skąd są źródła pobrane z gałęzi. Puste pola, gdy nie ma przy nich pliku .branch.
+type Mark
+  origin: String
+  commit: String
+  hash: String
+
+fn mark(root: String, files: Files) -> Mark
+  none = Mark(origin: "", commit: "", hash: "")
+  text = files.read(under(root, ".branch")) as String or return none
+  lines = split(text, "\n")
+  if len(lines) < 3
+    return none
+  return Mark(origin: at(lines, 0), commit: at(lines, 1), hash: at(lines, 2))
+
+fn branch_commit(root: String, files: Files) -> String
+  var out = ""
+  var left = 7
+  for c in chars(mark(root, files).commit)
+    if left > 0
+      out = out + c
+      left = left - 1
+  return out
 
 type HashedFile
   name: String
@@ -91,12 +156,32 @@ fn verified(root: String, path: String, lib: GitLibrary, files: Files) -> List<S
       list = sort_by(found, f => f.name)
       // Linia jak z shasum -a 384, więc ten sam hash da się policzyć bez Sowy.
       text = join(list.map(f => f.hash + "  " + f.name + "\n"), "")
-      if "sha384-" + to_hex(image.sha384(to_bytes(text))) != lib.hash
+      hash = "sha384-" + to_hex(image.sha384(to_bytes(text)))
+      if is_branch(lib)
+        wrong = wrong_mark(mark(root, files), path, lib, hash)
+        if wrong.en != ""
+          return BadLibrary(message: wrong)
+      else if hash != lib.hash
         return BadLibrary(message: Text(
           en: "the files in " + path + " do not match the hash of version " + lib.version + "; delete this directory and sowa will fetch them again",
           pl: "pliki w " + path + " nie zgadzają się z hashem wersji " + lib.version + "; usuń ten katalog, a sowa pobierze je od nowa",
         ))
       return list.map(f => f.name)
+
+// Dlaczego źródła w path nie są tymi z gałęzi; pusty tekst, gdy są.
+fn wrong_mark(found: Mark, path: String, lib: GitLibrary, hash: String) -> Text
+  if hash != found.hash
+    return Text(
+      en: "someone changed the files in " + path + "; delete this directory and sowa will fetch them again",
+      pl: "ktoś zmienił pliki w " + path + "; usuń ten katalog, a sowa pobierze je od nowa",
+    )
+  if found.origin != same_url(lib.url) + " " + lib.version
+    command = "sowa add " + lib.url + " --branch " + lib.version
+    return Text(
+      en: path + " has code from another address; run " + command,
+      pl: "w " + path + " jest kod z innego adresu; uruchom " + command,
+    )
+  return names.no_text()
 
 // Pliki z katalogu i podkatalogów bez nazw od kropki: .DS_Store i .sowa/ powstają same. Błąd niesie nazwę pliku.
 fn hashed(root: String, prefix: String, files: Files) -> List<HashedFile> | GitError

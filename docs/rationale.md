@@ -1078,7 +1078,7 @@ Odrzucone:
 - **Skompilowane biblioteki w wydaniu albo w repozytorium:** nikt ich nie przeczyta, a [zysk jest mały](libraries.md#gdzie-jest-skompilowana-biblioteka).
 - **Osobny plik lock:** dwa miejsca z tą samą informacją. Wersja w `sowa.toml` jest dokładna, więc nie ma czego wyliczać.
 - **Zakresy wersji (`^1.0`):** program mógłby dostać kod, którego nikt nie zatwierdził.
-- **Gałąź albo commit zamiast wersji:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze. Commit stoi więc obok wersji: mówi, gdzie dokładnie leży ten kod.
+- **Gałąź albo commit zamiast wersji w zbudowanym programie:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze. Commit stoi więc obok wersji: mówi, gdzie dokładnie leży ten kod. Gałąź wolno wpisać [na czas pracy](#gałąź-na-czas-pracy).
 - **Nowe pobranie zamiast błędu, gdy pliki nie zgadzają się z hashem:** zniknęłyby zmiany, które ktoś zrobił tam ręcznie.
 - **Adresy `http://`, `ssh://` i `git@…`:** pierwszy da się podmienić po drodze, a pozostałe nie działają u kogoś bez klucza. Kto woli klucz, ustawia to w gicie (`insteadOf`).
 - **Nazwy `sowa-iban` i `lib-iban`:** w kodzie stałoby `sowa_iban.read(…)` albo repozytorium nazywałoby się inaczej niż biblioteka.
@@ -1088,6 +1088,18 @@ Koszty:
 
 - Świeży klon aplikacji przy pierwszym poleceniu potrzebuje sieci i gita. Gdy repozytorium biblioteki zniknie, nie zbuduje się wcale. Kto ma już źródła w `.sowa/libs/`, pracuje dalej, ale `sowa check --ci` nie przejdzie.
 - Typ z biblioteki nie pilnuje wszystkiego. `iban.Iban` sprawdza tylko zapis, a sumę kontrolną sprawdza dopiero `iban.read`, bo warunek typu nie może wołać funkcji.
+
+### Gałąź na czas pracy
+
+Poprawka w bibliotece przydaje się aplikacji, zanim ktoś ją wyda. Bez tego zostawało wydawanie wersji tylko po to, żeby coś wypróbować, albo klon biblioteki obok aplikacji i wpis `path`. Wpis `branch = "main"` bierze najnowszy kod, a `sowa build` go nie przyjmuje ([opis](libraries.md#niewydany-kod-z-gałęzi)).
+
+Odrzucone:
+
+- **Commit i hash obok gałęzi:** program dałoby się zbudować, ale każdy nowy commit w bibliotece zmieniałby `sowa.toml` aplikacji. Kto chce dokładnie tego kodu, wydaje wersję.
+- **Wersja bez commita i hasha:** program dałoby się zbudować, a przesuniętego tagu nikt by nie zauważył.
+- **Pytanie o nowy commit przy każdym poleceniu:** pytanie GitHuba trwa około 0,5 s, a całe `sowa check` programu [tasks](../examples/tasks/) 0,02 s. Do tego kod zmieniałby się sam w środku pracy.
+- **`sowa add ADRES main`, bez `--branch`:** drugie słowo, które nie jest wersją, to już katalog projektu. Literówka w nazwie katalogu pobierałaby gałąź.
+- **Ostrzeżenie zamiast błędu w `sowa build`:** ostrzeżenie łatwo przeoczyć, a nikt by potem nie wiedział, z czego powstał program na serwerze.
 
 ### Numer wersji
 

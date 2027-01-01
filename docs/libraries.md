@@ -40,6 +40,34 @@ match iban.read(text)
 - Gdy biblioteka [używa innych](#biblioteka-która-używa-innej), `sowa add` dopisuje też te, których aplikacja nie ma.
 - Repozytorium prywatne działa, gdy git umie się do niego zalogować. Adres z hasłem albo tokenem to błąd, bo trafiłby do `sowa.toml`.
 
+### Niewydany kod z gałęzi
+
+Gdy poprawka jest już w repozytorium biblioteki, ale jeszcze nie ma jej w żadnym wydaniu, w czasie pracy można brać kod prosto z gałęzi:
+
+```sh
+sowa add https://github.com/sowalang/iban --branch main
+```
+
+```toml
+[libraries]
+iban = { git = "https://github.com/sowalang/iban", branch = "main" }
+```
+
+Nowy commit w bibliotece nie zmienia tej linii. Żeby go pobrać, uruchom to samo polecenie jeszcze raz. Samo `sowa check` o nowe commity nie pyta, bo pytanie przez sieć trwa dłużej niż całe sprawdzenie.
+
+**Takiego programu nie da się zbudować.** `sowa check`, `test` i `run` działają z ostrzeżeniem:
+
+```
+uwaga: sowa.toml:6: [libraries] iban: kod z gałęzi main (commit 2ebddc7), tylko na czas pracy; sowa build wymaga wydanej wersji
+```
+
+a `sowa build` i `sowa check --ci` kończą się błędem. Z samej nazwy gałęzi nie wiadomo, który kod trafiłby do programu: jutro z tego samego `sowa.toml` wyszedłby inny. Do najnowszego wydania wraca `sowa add https://github.com/sowalang/iban`.
+
+- Każdy może mieć na dysku inny commit: świeży klon pobiera najnowszy. Który to, mówi ostrzeżenie.
+- Źródła leżą w `.sowa/libs/iban-main/`, razem z plikiem `.branch`, w którym są adres, commit i hash. Gdy ktoś zmieni źródła, `sowa check` i `sowa add` zgłoszą błąd i niczego nie nadpiszą.
+- Gałąź może wpisać tylko aplikacja. Biblioteka używa [wydanych wersji](#biblioteka-która-używa-innej), bo inaczej jej niewydany kod trafiłby do cudzych programów.
+- Gałąź wystarcza każdej bibliotece, która potrzebuje dowolnej wersji. Czy jej kod do nich pasuje, powie sprawdzanie typów.
+
 ### Z katalogu obok
 
 Tak używa się bibliotek z tego samego repozytorium. Aplikacja wymienia bibliotekę w `sowa.toml`:
@@ -205,6 +233,7 @@ Hash w `sowa.toml` to SHA-384 z nazw i treści wszystkich plików biblioteki. Ni
 | ktoś wpisał w `sowa.toml` inny commit i hash | `sowa check --ci` pobiera wersję jeszcze raz po tagu i porównuje jedno i drugie, a `sowa review` pisze „ale z inną treścią niż dotąd” |
 | ktoś wpisał commit z forka, który GitHub pokazuje pod adresem oryginału | `sowa check --ci`: tag wersji wskazuje inny commit |
 | autor albo włamywacz przesunął tag | projekt ma nadal starą treść, bo pobiera ją z commita, a `sowa check --ci` mówi, że tag wskazuje inny |
+| ktoś wpisał [gałąź](#niewydany-kod-z-gałęzi) zamiast wersji | `sowa build` i `sowa check --ci` kończą się błędem, a `sowa review` pisze „niewydany kod” |
 | ktoś podmienił dane po drodze | połączenie jest tylko przez `https://`, a od drugiego pobrania pilnuje też hash |
 | biblioteka chce coś uruchomić przy instalacji | nie może: `sowa add` tylko zapisuje pliki, nie ma skryptów instalacyjnych |
 | biblioteka chce wysłać dane albo czytać pliki | nie ma do tego [uprawnień](#uprawnienia). Łączy się tylko tam, dokąd prowadzi zasób, który dała jej aplikacja |
