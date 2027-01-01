@@ -895,7 +895,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ### Problem
 
-`postgres` ma własne SHA-256, HMAC i base64, a `soweb` drugie base64. Następna biblioteka napisałaby je trzeci raz. Nie było też jak podpisać danych ani wydać tokenu.
+`postgres` miał własne SHA-256, HMAC i base64, a `soweb` drugie base64. Następna biblioteka napisałaby je trzeci raz. Nie było też jak podpisać danych ani wydać tokenu.
 
 Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Duży komputer kwantowy złamie je wszystkie, a NIST [nie dopuszcza](https://csrc.nist.gov/projects/crypto-transitions/timelines) nowych podpisów krzywymi krótszymi niż 384 bity już po 2027 roku.
 
@@ -906,6 +906,7 @@ Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Du�
 - **Algorytm wybiera nazwa funkcji:** `shared_jwt` to HMAC, a `public_jwt` to ML-DSA-65. Nagłówek tokenu może to tylko potwierdzić. Znane włamania przez `alg: none` i przez klucz publiczny użyty jako klucz HMAC są więc niemożliwe.
 - **Token musi mieć `aud` i `exp`.** Bez nich `shared_jwt` daje `BadClaims`, a przy odczycie trzeba podać odbiorcę i czas. Nie da się o tym zapomnieć.
 - **Losowość jest parametrem**, jak sól w `password_hash`, bo biblioteka nie dostaje `Random`.
+- **Jedna kopia dla bibliotek.** `soweb` używa `crypto` od wersji 0.3.0, a `postgres` od 0.1.1.
 
 ### Hasła bcrypt z innych aplikacji
 
@@ -934,8 +935,7 @@ Aplikacja w Sowie, która loguje ludzi z bazy aplikacji w Rails albo PHP, musi s
 
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
 - **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
-- **`postgres`** ma nadal własną kopię. `soweb` używa `crypto` od wersji 0.3.0, a zmiana w `postgres` [czeka na przegląd](https://github.com/sowalang/postgres/pull/8).
-- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie doda `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
+- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie dodała `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Trzeba było wydać `soweb` 0.4.0 i `postgres` 0.1.1. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
 
 ## Zmiana typu, gdy w bazie są już dane (2027-01-01)
 
