@@ -8447,6 +8447,21 @@ impl<X: Val> Listed<X> {
         Ok(())
     }
 }
+
+// Wartość zapisana w bazie. Gdy nie pasuje do typu, komunikat mówi, z której jest kolekcji. Klucza nie podaje,
+// bo bywa tajny, np. klucz sesji.
+fn from_row<X: Val>(t: &T, coll: &str, json: &str) -> Result<X, Ctl> {
+    from_text(t, json, DB_DEPTH).map_err(|e| misplaced(e, coll))
+}
+#[cold]
+#[inline(never)]
+fn misplaced(mut e: Ctl, coll: &str) -> Ctl {
+    if let Why::Type(m) = &mut e.0.why {
+        *m = t!("collection {}: {}", "kolekcja {}: {}", coll, m);
+    }
+    e
+}
+
 fn db_list<X: Val>(db: &dyn DbCalls, coll: &str, t: &T) -> Result<Rc<Vec<X>>, Ctl> {
     db.touch_all(coll)?;
     let kept = db.recall(coll, t)?;
@@ -8463,7 +8478,7 @@ fn db_list<X: Val>(db: &dyn DbCalls, coll: &str, t: &T) -> Result<Rc<Vec<X>>, Ct
     }
     let (mut keys, mut rows, mut size) = (vec![], vec![], 0);
     db.each(coll, &mut |json, key| {
-        rows.push(from_text(t, json, DB_DEPTH)?);
+        rows.push(from_row(t, coll, json)?);
         size += ROW_SIZE + key.len() + json.len();
         if keep {
             // Klucze spoza UTF-8 i ułożone inaczej niż w Ruście (baza w UTF-16) mógł zapisać tylko inny program.
@@ -8529,13 +8544,10 @@ impl DbCalls for DbShared {
                 let mut got = Ok(vsing("NoRow"));
                 self.touch(&coll, Some(&key), false)?;
                 self.rows(self.get, &[&coll, &key], |r| {
-                    got = from_text(&t, &r.text(0), DB_DEPTH);
+                    got = from_row(&t, &coll, &r.text(0));
                     Ok(())
                 })?;
-                match got {
-                    Err(e) if e.misfit() => Ok(vsing("DbError")),
-                    r => r,
-                }
+                got
             }
             "all" => {
                 let t = targs.first().cloned().unwrap_or_else(tany);
