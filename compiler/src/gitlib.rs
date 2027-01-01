@@ -7,8 +7,8 @@
 // kto podstawił inny kod, a GitHub pod adresem repozytorium oddaje też commity z jego forków.
 
 use crate::runtime::{pl, tr};
-use crate::ast::quote;
-use crate::library::{self, Library, SECTION};
+use crate::ast::{Diag, quote};
+use crate::library::{self, SECTION};
 use crate::project::{self, Project};
 use crate::rustlib;
 use crate::sha384::{hex, sha384};
@@ -318,6 +318,11 @@ fn entries(root: &Path) -> Vec<Entry> {
     doc.and_then(|mut d| d.remove(SECTION)).unwrap_or_default().into_iter().filter(is_git).collect()
 }
 
+// Czy projekt ma w sowa.toml biblioteki z gita.
+pub fn uses_any(root: &Path) -> bool {
+    !entries(root).is_empty()
+}
+
 // Commit w bazie, w której wpis go nie miał.
 const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
 
@@ -347,6 +352,26 @@ pub fn used_by(root: &Path) -> Option<(PathBuf, String)> {
     let app = root.parent().filter(|d| d.ends_with(DIR))?.parent()?.parent()?.to_path_buf();
     let key = entries(&app).iter().find(|e| app.join(place(e)) == root)?.key.clone();
     Some((app, key))
+}
+
+// Wersje zgodne według numerów: od 1.0.0 z tą samą pierwszą liczbą, a w 0.x z tą samą środkową.
+pub fn series(v: &str) -> String {
+    match numbers(v) {
+        Some([0, minor, _]) => format!("0.{}.x", minor),
+        Some([major, ..]) => format!("{}.x", major),
+        None => v.to_string(),
+    }
+}
+
+// Czy wersja `have` wystarcza bibliotece, która potrzebuje `need`.
+pub fn enough(have: &str, need: &str) -> bool {
+    series(have) == series(need) && numbers(have) >= numbers(need)
+}
+
+// Adres bez różnic w zapisie, które prowadzą do tego samego repozytorium.
+pub fn same_url(url: &str) -> &str {
+    let url = url.trim_end_matches('/');
+    url.strip_suffix(".git").unwrap_or(url)
 }
 
 // Dla sowa check --ci: czy wersje z sowa.toml są pod swoimi adresami tym samym commitem i mają tę samą treść.
@@ -386,7 +411,67 @@ pub fn is_version(s: &str) -> bool {
     numbers(s).is_some()
 }
 
-// Pobiera wersję biblioteki (bez podanej najnowszą) i dopisuje ją do sowa.toml albo zmienia wpis.
+// Biblioteka, którą sowa add pobrało do katalogu tymczasowego i chce wpisać do sowa.toml.
+struct New {
+    url: String,
+    version: String,
+    hash: String,
+    got: Fetched,
+    dir: Temp,
+    name: String,
+    src: String,
+    key: String,
+    // Dzisiejszy wpis, gdy biblioteka w nim jest.
+    old: Option<Entry>,
+    // Biblioteka, która jej potrzebuje. Pusta przy tej, którą podał człowiek.
+    user: String,
+}
+
+impl New {
+    fn pin(&self) -> Pin<'_> {
+        Pin { url: &self.url, version: &self.version, commit: &self.got.commit, hash: &self.hash }
+    }
+
+    fn line(&self, key: &str) -> String {
+        let alias = if key == self.name { String::new() } else { format!(", name = {}", quote(&self.name)) };
+        format!("{} = {{ {}{} }}", key, fields(&self.pin()), alias)
+    }
+
+    fn before(&self) -> Option<&str> {
+        self.old.as_ref().and_then(|e| e.value.str("version")).filter(|v| *v != self.version)
+    }
+
+    fn what(&self) -> String {
+        self.before().map_or(format!("{} {}", self.key, self.version), |v| format!("{} {} → {}", self.key, v, self.version))
+    }
+}
+
+// Pobiera wydaną wersję poza projekt, żeby zła biblioteka nic w nim nie zmieniła.
+fn fetch_new(url: &str, version: &str, user: &str, old: Option<&Entry>) -> Result<New, String> {
+    let got = release(url, version)?;
+    let dir = Temp::new()?;
+    write(&got.files, &dir.0)?;
+    if !dir.0.join("sowa.toml").is_file() {
+        return Err(t!("{} {} has no sowa.toml, so it is not a Sowa library", "{} {} nie ma sowa.toml, więc to nie jest biblioteka w Sowie", url, version));
+    }
+    let (proj, _) = project::parse(&dir.0).map_err(|ds| errors(url, version, &ds))?;
+    if let Some(why) = library::why_not(&proj) {
+        return Err(t!("{} {} is not a library: {}", "{} {} nie jest biblioteką: {}", url, version, why));
+    }
+    if proj.rust {
+        return Err(format!("{}: {}", url, rust_code(&proj.name)));
+    }
+    let (url, version, hash, key) = (url.to_string(), version.to_string(), hash(&got.files), String::new());
+    Ok(New { url, version, hash, got, dir, name: proj.name, src: proj.src_dir, key, old: old.cloned(), user: user.to_string() })
+}
+
+fn errors(url: &str, version: &str, ds: &[Diag]) -> String {
+    let ds: Vec<String> = ds.iter().map(|d| format!("\n  {}", d)).collect();
+    t!("{} {} has errors:{}", "{} {} ma błędy:{}", url, version, ds.concat())
+}
+
+// Pobiera wersję biblioteki (bez podanej najnowszą) i dopisuje ją do sowa.toml albo zmienia wpis. Razem z nią
+// wpisuje biblioteki, których ona używa: aplikacja ma wszystkie u siebie (library.rs).
 pub fn add(root: &Path, url: &str, version: Option<&str>) -> Result<String, String> {
     let url = checked_url(url)?;
     let file = root.join("sowa.toml");
@@ -398,80 +483,209 @@ pub fn add(root: &Path, url: &str, version: Option<&str>) -> Result<String, Stri
         Some(v) => v.to_string(),
         None => latest(url)?,
     };
-    let Fetched { commit, files } = release(url, &version)?;
-    let hash = hash(&files);
-    let old = entries.iter().find(|e| e.value.str("git") == Some(url));
+    let mut new = needed(entries, fetch_new(url, &version, "", find(entries, url))?)?;
+    let users = users(root, entries, &new)?;
+    try_out(root, &new, &users)?;
 
-    // Najpierw poza projektem, żeby zła biblioteka nic w nim nie zmieniła.
+    for i in 0..new.len() {
+        let used = |k: &str| {
+            let entry = entries.iter().any(|e| e.key == k || e.value.str("name") == Some(k));
+            let dir = ["src", "impl"].iter().any(|d| root.join(project::setting(&doc, d, d)).join(k).is_dir());
+            entry || dir || new.iter().any(|n| n.key == k) || k == library::RUST && entries.iter().any(library::is_rust)
+        };
+        new[i].key = new[i].old.as_ref().map_or_else(|| library::free_key(&new[i].name, &used), |e| e.key.clone());
+    }
+    for n in &new {
+        place_sources(root, n)?;
+    }
+    let mut text = text;
+    for n in &new {
+        // Poprzedni wpis mógł przesunąć linie.
+        let doc = toml::parse(&text).map_err(|(l, m)| format!("sowa.toml:{}: {}", l, m))?;
+        let at = |k: &str| doc.get(SECTION)?.iter().find(|e| e.key == k).map(|e| e.line);
+        let last = doc.get(SECTION).and_then(|es| es.last()).map(|e| e.line);
+        text = with_line(&text, at(&n.key).or(last), n.old.is_some(), &n.line(&n.key));
+    }
+    fs::write(&file, text).map_err(|e| format!("sowa.toml: {}", e))?;
+    Ok(said(root, &new))
+}
+
+fn find<'a>(entries: &'a [Entry], url: &str) -> Option<&'a Entry> {
+    entries.iter().find(|e| e.value.str("git").is_some_and(|u| same_url(u) == same_url(url)))
+}
+
+// Biblioteka i wszystkie, których używa, a których nie ma jeszcze w sowa.toml albo są za stare.
+fn needed(entries: &[Entry], first: New) -> Result<Vec<New>, String> {
+    let mut new = vec![first];
+    let mut i = 0;
+    while i < new.len() {
+        let user = (new[i].name.clone(), new[i].version.clone());
+        for e in self::entries(&new[i].dir.0) {
+            let need = pin(&e).map_err(|m| errors(&new[i].url, &new[i].version, &[library::wrong_entry(&e, m)]))?;
+            let name = library::own(&e);
+            let apart = |have: &str, whose: String| {
+                t!("{} {} needs {} {}, and {} {}, and these versions do not fit together; choose another version of {} or {}",
+                    "{} {} potrzebuje {} {}, a {} {}, i te wersje do siebie nie pasują; wybierz inną wersję {} albo {}", user.0, user.1, name, need.version, whose, have, user.0, name)
+            };
+            let mut old = find(entries, need.url);
+            if let Some(k) = new.iter().position(|n| same_url(&n.url) == same_url(need.url)) {
+                if enough(&new[k].version, need.version) {
+                    continue;
+                }
+                if k == 0 || k == i || series(&new[k].version) != series(need.version) {
+                    let whose = if k == 0 { tr("this command adds", "to polecenie dodaje").to_string() } else { t!("{} needs", "{} potrzebuje", new[k].user) };
+                    return Err(apart(&new[k].version, whose));
+                }
+                // Nowsza wersja może używać innych bibliotek niż ta, więc jej wpisy też trzeba przejrzeć.
+                old = new.remove(k).old.as_ref().and_then(|o| find(entries, o.value.str("git")?));
+                i -= (k < i) as usize;
+            } else if let Some(have) = old {
+                let have = pin(have).map_err(|m| format!("sowa.toml:{}: [{}] {}: {}", have.line, SECTION, have.key, m))?.version;
+                if enough(have, need.version) {
+                    continue;
+                }
+                // Starszą podnosi się sama, ale nowszej nikt nie cofnie bez decyzji człowieka.
+                if numbers(have) > numbers(need.version) {
+                    return Err(apart(have, tr("sowa.toml has", "w sowa.toml jest").to_string()));
+                }
+            }
+            let got = fetch_new(need.url, need.version, &user.0, old)?;
+            if got.got.commit != need.commit || got.hash != need.hash {
+                return Err(t!("version {} from {} is not the one that {} {} was made with: tag v{} points to commit {}, and its sowa.toml has {}; someone moved the tag",
+                    "wersja {} z {} to nie ta, z którą powstało {} {}: tag v{} wskazuje commit {}, a w jej sowa.toml jest {}; ktoś przesunął tag",
+                    need.version, need.url, user.0, user.1, need.version, got.got.commit, need.commit));
+            }
+            new.push(got);
+        }
+        i += 1;
+    }
+    // Biblioteka, której używała tylko zastąpiona wersja innej, nie jest już potrzebna.
+    let mut keep = vec![0];
+    let mut i = 0;
+    while i < keep.len() {
+        for e in self::entries(&new[keep[i]].dir.0) {
+            let k = new.iter().position(|n| e.value.str("git").is_some_and(|u| same_url(u) == same_url(&n.url)));
+            keep.extend(k.filter(|k| !keep.contains(k)));
+        }
+        i += 1;
+    }
+    Ok(new.into_iter().enumerate().filter(|(k, _)| keep.contains(k)).map(|(_, n)| n).collect())
+}
+
+// Wpisy, których to polecenie nie zmienia, a które używają zmienianych bibliotek albo są przez nie używane.
+fn users(root: &Path, entries: &[Entry], new: &[New]) -> Result<Vec<Entry>, String> {
+    let is_new = |url: &str| new.iter().find(|n| same_url(&n.url) == same_url(url));
+    let mut out: Vec<Entry> = vec![];
+    for e in entries.iter().filter(|e| e.value.str("git").is_none_or(|u| is_new(u).is_none())) {
+        let Some((false, path)) = library::dir(e) else { continue };
+        let dir = root.join(&path);
+        // Wpis, którego nie da się wczytać, zgłosi sowa check. Tu nie może przeszkodzić w dodaniu innej biblioteki.
+        if let (true, Ok(p), false) = (is_git(e), pin(e), dir.exists()) {
+            let _ = download(&dir, &e.key, &p);
+        }
+        for need in self::entries(&dir) {
+            let (Ok(need), Some(n)) = (pin(&need), need.value.str("git").and_then(is_new)) else { continue };
+            if !enough(&n.version, need.version) {
+                return Err(t!("{} uses {} {}, and this command would change it to {}; delete {} from sowa.toml, repeat the command and add a newer {}",
+                    "{} używa {} {}, a to polecenie zmieniłoby ją na {}; usuń {} z sowa.toml, powtórz polecenie i dodaj nowszą wersję {}", e.key, n.name, need.version, n.version, e.key, e.key));
+            }
+            // Biblioteka z katalogu może używać innych z katalogu. Sprawdzi ją sowa check.
+            if is_git(e) && !out.iter().any(|x| x.key == e.key) {
+                out.push(e.clone());
+            }
+        }
+    }
+    // Ich biblioteki, także te, których używają biblioteki dopiero dodawane.
+    let mut todo: Vec<PathBuf> = new.iter().map(|n| n.dir.0.clone()).chain(out.iter().filter_map(|e| Some(root.join(library::dir(e)?.1)))).collect();
+    while let Some(dir) = todo.pop() {
+        for need in self::entries(&dir) {
+            let Some(url) = need.value.str("git").filter(|u| is_new(u).is_none()) else { continue };
+            if let Some(e) = find(entries, url).filter(|e| !out.iter().any(|x| x.key == e.key)) {
+                out.push(e.clone());
+                todo.push(root.join(place(e)));
+            }
+        }
+    }
+    Ok(out)
+}
+
+// Sprawdza nowe biblioteki razem z tymi, które z nimi działają, zanim cokolwiek trafi do projektu.
+fn try_out(root: &Path, new: &[New], users: &[Entry]) -> Result<(), String> {
+    let mut dirs: Vec<(String, PathBuf)> = vec![];
+    let (mut keys, mut text): (Vec<String>, String) = (vec![], format!("[project]\nname = \"app\"\n\n[{}]\n", SECTION));
+    let mut free = |name: &str| {
+        keys.push(library::free_key(name, &|k| keys.iter().any(|x| x == k)));
+        keys.last().unwrap().clone()
+    };
+    for n in new {
+        let key = free(&n.name);
+        dirs.push((format!("{}/{}-{}", DIR, key, n.version), n.dir.0.clone()));
+        text += &format!("{}\n", n.line(&key));
+    }
+    for e in users {
+        let (name, Ok(p)) = (library::own(e), pin(e)) else { continue };
+        let key = free(name);
+        let alias = if key == name { String::new() } else { format!(", name = {}", quote(name)) };
+        dirs.push((format!("{}/{}-{}", DIR, key, p.version), root.join(place(e))));
+        text += &format!("{} = {{ {}{} }}\n", key, fields(&p), alias);
+    }
     let tmp = Temp::new()?;
-    write(&files, &tmp.0)?;
-    if !tmp.0.join("sowa.toml").is_file() {
-        return Err(t!("{} {} has no sowa.toml, so it is not a Sowa library", "{} {} nie ma sowa.toml, więc to nie jest biblioteka w Sowie", url, version));
-    }
-    let list = |ds: Vec<crate::ast::Diag>| {
-        let ds: Vec<String> = ds.iter().map(|d| format!("\n  {}", d)).collect();
-        t!("{} {} has errors:{}", "{} {} ma błędy:{}", url, version, ds.concat())
+    fs::write(tmp.0.join("sowa.toml"), text).map_err(|e| format!("{}: {}", tmp.0.display(), e))?;
+    let at = |path: &str| dirs.iter().find(|(p, _)| p == path).map_or_else(|| root.join(path), |(_, d)| d.clone());
+    // Błąd podaje plik w bibliotece, bo w projekcie jej jeszcze nie ma.
+    let report = |ds: Vec<Diag>| {
+        let inside = |d: &Diag| new.iter().zip(&dirs).find(|(_, (path, _))| d.file.starts_with(&format!("{}/", path)));
+        let Some((n, (path, _))) = ds.iter().find_map(inside) else {
+            return ds.iter().map(|d| if d.file == "sowa.toml" { d.msg.clone() } else { d.to_string() }).collect::<Vec<_>>().join("\n");
+        };
+        let own = ds.iter().filter_map(|d| Some(Diag { file: d.file.strip_prefix(&format!("{}/", path))?.to_string(), ..d.clone() }));
+        errors(&n.url, &n.version, &own.collect::<Vec<_>>())
     };
-    let proj = project::load(&tmp.0).map_err(list)?;
-    if let Some(why) = library::why_not(&proj) {
-        return Err(t!("{} {} is not a library: {}", "{} {} nie jest biblioteką: {}", url, version, why));
-    }
-    if proj.rust {
-        return Err(format!("{}: {}", url, rust_code(&proj.name)));
-    }
-    let name = proj.name.clone();
-    let lib = Library { name: name.clone(), path: String::new(), proj };
-    let bad = library::rules(&lib.proj).into_iter().chain(library::errors(&lib)).collect::<Vec<_>>();
-    if !bad.is_empty() {
-        return Err(list(bad));
-    }
+    let p = project::load_with(&tmp.0, &at).map_err(report)?;
+    let bad: Vec<Diag> = p.libs.iter().flat_map(|l| library::rules(&l.proj).into_iter().map(|d| library::prefixed(&l.path, d)).chain(library::errors(l))).collect();
+    if bad.is_empty() { Ok(()) } else { Err(report(bad)) }
+}
 
-    let used = |k: &str| {
-        let entry = entries.iter().any(|e| e.key == k || e.value.str("name") == Some(k));
-        let dir = ["src", "impl"].iter().any(|d| root.join(project::setting(&doc, d, d)).join(k).is_dir());
-        entry || dir || k == library::RUST && entries.iter().any(library::is_rust)
-    };
-    let key = match old {
-        Some(e) => e.key.clone(),
-        None => library::free_key(&name, &used),
-    };
-    let pin = Pin { url, version: &version, commit: &commit, hash: &hash };
-    let path = format!("{}/{}-{}", DIR, key, version);
+// Kładzie źródła w .sowa/libs/ projektu.
+fn place_sources(root: &Path, n: &New) -> Result<(), String> {
+    let path = format!("{}/{}-{}", DIR, n.key, n.version);
     let dir = root.join(&path);
-    let was = old.and_then(|e| self::pin(e).ok());
-    if dir.exists() && verified(&dir, &path, &pin).is_err() {
+    if dir.exists() && verified(&dir, &path, &n.pin()).is_err() {
         // Zmiany zrobione ręcznie nie mogą zniknąć bez pytania.
-        let same = was.as_ref().is_some_and(|p| verified(&dir, &path, p).is_ok());
-        if !same {
+        let was = n.old.as_ref().and_then(|e| pin(e).ok());
+        if !was.is_some_and(|p| verified(&dir, &path, &p).is_ok()) {
             return Err(t!("{} already exists and has other files than the version in sowa.toml; delete this directory and try again",
                 "{} już istnieje i ma inne pliki niż wersja z sowa.toml; usuń ten katalog i powtórz", path));
         }
         fs::remove_dir_all(&dir).map_err(|e| format!("{}: {}", path, e))?;
     }
     if !dir.exists() {
-        store(&files, &dir)?;
+        store(&n.got.files, &dir)?;
     }
     // Na dysku, który nie rozróżnia wielkości liter, a.sowa i A.sowa to jeden plik.
-    verified(&dir, &path, &pin)?;
-    let alias = if key == name { String::new() } else { format!(", name = {}", quote(&name)) };
-    let line = format!("{} = {{ {}{} }}", key, fields(&pin), alias);
-    fs::write(&file, with_line(&text, old.or(entries.last()).map(|e| e.line), old.is_some(), &line)).map_err(|e| format!("sowa.toml: {}", e))?;
+    verified(&dir, &path, &n.pin()).map(|_| ())
+}
 
-    let before = old.and_then(|e| e.value.str("version")).filter(|v| *v != version);
-    let what = before.map_or(format!("{} {}", key, version), |v| format!("{} {} → {}", key, v, version));
+fn said(root: &Path, new: &[New]) -> String {
+    let n = &new[0];
+    let path = format!("{}/{}-{}", DIR, n.key, n.version);
     let mut said = t!("{} from {}\ncommit and hash: sowa.toml, sources: {}/ (outside git)\nwhat it provides: {}/{}/{}.sowa",
-        "{} z {}\ncommit i hash: sowa.toml, źródła: {}/ (poza gitem)\nco udostępnia: {}/{}/{}.sowa", what, url, path, path, lib.proj.src_dir, name);
-    if let Some(l) = link(&pin, was.as_ref().filter(|_| before.is_some())) {
+        "{} z {}\ncommit i hash: sowa.toml, źródła: {}/ (poza gitem)\nco udostępnia: {}/{}/{}.sowa", n.what(), n.url, path, path, n.src, n.name);
+    let was = n.old.as_ref().and_then(|e| pin(e).ok()).filter(|_| n.before().is_some());
+    if let Some(l) = link(&n.pin(), was.as_ref()) {
         said += &t!("\non GitHub: {}", "\nna GitHubie: {}", l);
     }
-    if before.is_some() {
+    for n in &new[1..] {
+        said += &t!("\nalso {} from {}, because {} uses it", "\ntakże {} z {}, bo używa jej {}", n.what(), n.url, n.user);
+    }
+    if n.before().is_some() {
         said += &t!("\nwhat changed: sowa review --base HEAD {}", "\nco się zmieniło: sowa review --base HEAD {}", path);
     }
-    let copy = format!("{}/{}", OLD_DIR, key);
-    if old.is_some_and(|e| e.value.get("commit").is_none()) && root.join(&copy).join("sowa.toml").is_file() {
+    let copy = format!("{}/{}", OLD_DIR, n.key);
+    if n.old.as_ref().is_some_and(|e| e.value.get("commit").is_none()) && root.join(&copy).join("sowa.toml").is_file() {
         said += &t!("\nthe sources in {}/ are no longer needed: git rm -r {}", "\nźródła w {}/ nie są już potrzebne: git rm -r {}", copy, copy);
     }
-    Ok(said)
+    said
 }
 
 pub fn rust_code(name: &str) -> String {

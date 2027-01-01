@@ -52,6 +52,23 @@ fn is_version(text: String) -> Bool
   parts = split(text, ".")
   return len(parts) == 3 && len(parts.filter(x => matches(x, "^(0|[1-9][0-9]{0,8})$"))) == 3
 
+fn series(version: String) -> String
+  parts = split(version, ".")
+  if at(parts, 0) == "0"
+    return "0." + at(parts, 1) + ".x"
+  return at(parts, 0) + ".x"
+
+fn newer(version: String, than: String) -> Bool
+  a = split(version, ".").map(x => parse_int(x) as Int or 0)
+  b = split(than, ".").map(x => parse_int(x) as Int or 0)
+  for i in [0, 1, 2]
+    if at(a, i) != at(b, i)
+      return at(a, i) > at(b, i)
+  return false
+
+fn enough(have: String, need: String) -> Bool
+  return series(have) == series(need) && not newer(need, have)
+
 fn git_text(lib: GitLibrary) -> String
   return "git = " + names.quote(lib.url) + ", version = " + names.quote(lib.version) + ", commit = " + names.quote(lib.commit) + ", hash = " + names.quote(lib.hash)
 

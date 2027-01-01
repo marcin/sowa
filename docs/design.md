@@ -1116,6 +1116,7 @@ fn label(total: Money(value >= 0 && value <= 999999999), code: String) -> String
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
 - Nazwa biblioteki w Sowie jest w aplikacji zajęta: nie może tak się nazywać zmienna, parametr ani katalog w `src/`.
 - Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.
+- Biblioteka może używać innych bibliotek i też wymienia je w swoim `[libraries]`. Aplikacja ma w `sowa.toml` wszystkie, także te, których sama nie woła, każdą w jednej wersji. Brakujące dopisuje `sowa add` ([libraries.md](libraries.md#biblioteka-która-używa-innej)).
 - `sowa check` w aplikacji sprawdza też biblioteki. Ich przykłady uruchamia `sowa test` w katalogu biblioteki.
 - Nowa albo zmieniona pozycja w `[libraries]` stoi w `sowa review` na górze, przy uprawnieniach.
 - Biblioteka może mieć kod w Ruście: `rust/` zamiast `impl/` i wpis `gzip = { rust = "../gzip" }`. W aplikacji przed jej nazwą zawsze stoi `rust.`: `rust.gzip.pack(data)`, `rust.gzip.UnpackError`. Tylko w takim programie nazwa `rust` jest zajęta. Takiego kodu kompilator nie sprawdza, więc jest niebezpieczny: `sowa check`, `test`, `run` i `build` ostrzegają o tym za każdym razem i radzą napisać bibliotekę w Sowie ([libraries.md](libraries.md#kod-w-ruście)).

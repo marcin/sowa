@@ -6,6 +6,10 @@
 // "slownie.amount". Kopie funkcji i typów biblioteki dostają takie same nazwy i trafiają do Env aplikacji,
 // więc check i generatory kodu nie wiedzą, że to biblioteka. Kropka nie może stać w nazwie z programu,
 // więc te nazwy nie kolidują. Do tekstu i JSON-a idzie nazwa bez biblioteki (own_name w runtime).
+//
+// Biblioteka może używać innych bibliotek i też wymienia je w [libraries]. Bierze je jednak z wpisów aplikacji,
+// a nie z własnych: aplikacja ma w sowa.toml wszystkie, każdą w jednej wersji (uses). Dlatego typ z postgres
+// jest ten sam w aplikacji i w bibliotece, która go oddaje, a nową bibliotekę zawsze widać w PR.
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
@@ -18,6 +22,7 @@ use crate::rustlib;
 use crate::toml::{Entry, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub const SECTION: &str = "libraries";
 
@@ -25,13 +30,14 @@ pub const SECTION: &str = "libraries";
 // tego kodu Sowa nie sprawdza.
 pub const RUST: &str = "rust";
 
+#[derive(Clone)]
 pub struct Library {
     // Klucz z [libraries]; proj.name to własna nazwa biblioteki.
     pub name: String,
     // Ścieżka z sowa.toml aplikacji: stoi przed ścieżkami plików w komunikatach.
     pub path: String,
-    // Projekt biblioteki tak, jak sprawdza go sowa check w jej katalogu.
-    pub proj: Project,
+    // Projekt biblioteki tak, jak sprawdza go sowa check w jej katalogu. Wspólny, bo używają go też inne biblioteki.
+    pub proj: Arc<Project>,
 }
 
 // Co stoi w kodzie przed nazwą z biblioteki: `slownie` albo `rust.gzip`.
@@ -94,7 +100,10 @@ pub struct Names {
 
 impl Names {
     fn of(p: &Project) -> Names {
-        Names { own: p.name.clone(), ..Names::of_files(&p.files, &|f| !f.is_impl && f.module == p.name) }
+        let mut out = Names { own: p.name.clone(), ..Names::of_files(&p.files, &|f| !f.is_impl && f.module == p.name) };
+        // Typ z innej biblioteki w unii nie jest nowym wariantem.
+        out.variants.retain(|n, _| !split(n).is_some_and(|(from, _)| p.libs.iter().any(|l| place(&l.name, l.proj.rust) == from)));
+        out
     }
 
     pub fn of_files<'a>(files: impl IntoIterator<Item = &'a SourceFile>, public: &dyn Fn(&SourceFile) -> bool) -> Names {
@@ -191,8 +200,8 @@ pub fn rules(p: &Project) -> Vec<Diag> {
             "nazwa biblioteki {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(&p.name));
         out.push(Diag::new("sowa.toml", 0, m));
     }
-    if let Some(e) = p.toml.get(SECTION).and_then(|es| es.first()) {
-        out.push(Diag::new("sowa.toml", e.line, tr("a library cannot use other libraries yet", "biblioteka nie może jeszcze używać innych bibliotek")));
+    if let Some(e) = p.toml.get(SECTION).and_then(|es| es.first()).filter(|_| p.rust) {
+        out.push(Diag::new("sowa.toml", e.line, tr("a Rust library cannot use Sowa libraries", "biblioteka w Ruście nie może używać bibliotek Sowy")));
     }
     for (f, d) in fns(p) {
         // Kodu w Ruście Sowa nie sprawdza, więc nie dostaje on żadnych uprawnień.
@@ -246,13 +255,15 @@ pub fn errors(l: &Library) -> Vec<Diag> {
     g.tests(&l.proj, &crate::check::resource_names(&l.proj, "resources.test"));
     out.append(&mut g.diags);
     out.append(&mut crate::check::check(&l.proj, &env, false).0);
+    // Błędy w bibliotekach, których używa, zgłaszają one same.
+    let other: HashSet<&str> = l.proj.lib_files.iter().filter(|f| f.is_lib).map(|f| f.path.as_str()).collect();
     // Biblioteka w Ruście ma deklaracje dwa razy: ze specyfikacji i z dopisanym ciałem.
     let mut seen = HashSet::new();
-    out.retain(|d| seen.insert(d.to_string()));
+    out.retain(|d| !other.contains(d.file.as_str()) && seen.insert(d.to_string()));
     out.into_iter().map(|d| prefixed(&l.path, d)).collect()
 }
 
-fn prefixed(path: &str, d: Diag) -> Diag {
+pub fn prefixed(path: &str, d: Diag) -> Diag {
     // sowa add sprawdza bibliotekę, której nie ma jeszcze w projekcie.
     if path.is_empty() {
         return d;
@@ -261,7 +272,7 @@ fn prefixed(path: &str, d: Diag) -> Diag {
 }
 
 // Jak biblioteka nazywa się u siebie: `name`, a bez niego klucz.
-fn own(e: &Entry) -> &str {
+pub fn own(e: &Entry) -> &str {
     e.value.str("name").unwrap_or(&e.key)
 }
 
@@ -298,38 +309,85 @@ pub fn renamed(p: &Project, e: &Entry) -> String {
     format!("{} = {{ {}, name = {} }}", other_key(name, &used), origin(e, rust, &path), quote(name))
 }
 
-fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library, Vec<Diag>> {
-    let err = |m: String| vec![Diag::new("sowa.toml", e.line, format!("[{}] {}: {}", SECTION, e.key, m))];
-    let pin = gitlib::is_git(e).then(|| gitlib::pin(e).map_err(err)).transpose()?;
+// Biblioteka wczytana z dysku, zanim dostanie biblioteki, których sama używa.
+struct Part {
+    path: String,
+    from: From,
+    proj: Project,
+    reals: bool,
+}
+
+// Po czym poznać, że dwa wpisy mówią o tej samej bibliotece.
+#[derive(Clone, PartialEq)]
+enum From {
+    Git(String),
+    Dir(PathBuf),
+}
+
+// `path` to ścieżka od aplikacji.
+fn from(e: &Entry, path: &str, at: &dyn Fn(&str) -> PathBuf) -> From {
+    match gitlib::pin(e) {
+        Ok(p) => From::Git(gitlib::same_url(p.url).to_string()),
+        Err(_) => {
+            let root = at(path);
+            From::Dir(std::fs::canonicalize(&root).unwrap_or(root))
+        }
+    }
+}
+
+pub fn wrong_entry(e: &Entry, m: String) -> Diag {
+    Diag::new("sowa.toml", e.line, format!("[{}] {}: {}", SECTION, e.key, m))
+}
+
+fn bad(e: &Entry, m: String) -> Vec<Diag> {
+    vec![wrong_entry(e, m)]
+}
+
+// Czy kod ma być w Ruście i katalog z poprawnego wpisu.
+fn directory(e: &Entry) -> Result<(bool, String), Vec<Diag>> {
+    let pin = gitlib::is_git(e).then(|| gitlib::pin(e).map_err(|m| bad(e, m))).transpose()?;
     let path = match &e.value {
         Value::Table(kv) if pin.is_some() || kv.len() == 1 + e.value.str("name").is_some() as usize => dir(e),
         _ => None,
     };
-    let Some((rust, path)) = path.map(|(r, p)| (r, p.trim_end_matches('/').to_string())).filter(|(_, p)| !p.is_empty()) else {
-        return Err(err(t!("give the library directory: {} = {{ path = \"../{}\" }}", "podaj katalog biblioteki: {} = {{ path = \"../{}\" }}", e.key, e.key)));
-    };
-    let path = &path[..];
-    let root = at(path);
+    path.map(|(r, p)| (r, p.trim_end_matches('/').to_string()))
+        .filter(|(_, p)| !p.is_empty())
+        .ok_or_else(|| bad(e, t!("give the library directory: {} = {{ path = \"../{}\" }}", "podaj katalog biblioteki: {} = {{ path = \"../{}\" }}", e.key, e.key)))
+}
+
+fn read(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Part, Vec<Diag>> {
+    let (rust, path) = directory(e)?;
+    let pin = gitlib::pin(e).ok().filter(|_| gitlib::is_git(e));
+    let root = at(&path);
     if let Some(p) = pin.as_ref().filter(|_| !root.exists()) {
-        gitlib::download(&root, &e.key, p).map_err(err)?;
+        gitlib::download(&root, &e.key, p).map_err(|m| bad(e, m))?;
     }
     if !root.join("sowa.toml").is_file() {
-        return Err(err(t!("there is no {}/sowa.toml", "nie ma {}/sowa.toml", path)));
+        return Err(bad(e, t!("there is no {}/sowa.toml", "nie ma {}/sowa.toml", path)));
     }
-    let hashed = pin.as_ref().map(|p| gitlib::verified(&root, path, p).map_err(err)).transpose()?;
-    let proj = project::load_library(&root).map_err(|ds| ds.into_iter().map(|d| prefixed(path, d)).collect::<Vec<_>>())?;
+    let hashed = pin.as_ref().map(|p| gitlib::verified(&root, &path, p).map_err(|m| bad(e, m))).transpose()?;
+    let (proj, reals) = project::parse(&root).map_err(|ds| ds.into_iter().map(|d| prefixed(&path, d)).collect::<Vec<_>>())?;
     if let Some(why) = why_not(&proj) {
-        return Err(err(t!("{} is not a library: {}", "{} nie jest biblioteką: {}", path, why)));
+        return Err(bad(e, t!("{} is not a library: {}", "{} nie jest biblioteką: {}", path, why)));
     }
+    named(p, e, rust, &path, &proj)?;
+    if let Some(f) = hashed.and_then(|names| gitlib::outside(&proj, &names)) {
+        return Err(bad(e, t!("the library reads a file that the hash does not cover: {}/{}", "biblioteka czyta plik, którego nie obejmuje hash: {}/{}", path, f)));
+    }
+    Ok(Part { from: from(e, &path, at), path, proj, reals })
+}
+
+// Czy wpis `e` w projekcie `p` nazywa bibliotekę `proj` tak, jak trzeba.
+fn named(p: &Project, e: &Entry, rust: bool, path: &str, proj: &Project) -> Result<(), Vec<Diag>> {
     let entry = |name: &str| format!("{} = {{ {}{} }}", e.key, origin(e, proj.rust, path), name);
-    if proj.rust && pin.is_some() {
-        return Err(err(gitlib::rust_code(&proj.name)));
+    if proj.rust && gitlib::is_git(e) {
+        return Err(bad(e, gitlib::rust_code(&proj.name)));
     } else if proj.rust && !rust {
         let name = e.value.str("name").map_or(String::new(), |n| format!(", name = {}", quote(n)));
-        return Err(err(t!("the code of this library is in Rust, and that has to be written out: {}", "kod tej biblioteki jest w Ruście, a to trzeba napisać: {}", entry(&name))));
+        return Err(bad(e, t!("the code of this library is in Rust, and that has to be written out: {}", "kod tej biblioteki jest w Ruście, a to trzeba napisać: {}", entry(&name))));
     } else if rust && !proj.rust {
         let name = e.value.str("name").map_or(String::new(), |n| format!(", name = {}", quote(n)));
-        return Err(err(t!("the library in {} has no {}, so it is in Sowa; write {}", "biblioteka w {} nie ma {}, więc jest w Sowie; napisz {}", path, rustlib::MANIFEST, entry(&name))));
+        return Err(bad(e, t!("the library in {} has no {}, so it is in Sowa; write {}", "biblioteka w {} nie ma {}, więc jest w Sowie; napisz {}", path, rustlib::MANIFEST, entry(&name))));
     }
     let plain = format!("{} = {{ {} }}", proj.name, origin(e, rust, path));
     if e.value.str("name").is_none() {
@@ -339,73 +397,269 @@ fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library,
             } else {
                 String::new()
             };
-            return Err(err(t!("the library in {} is named {}, and in [{}] it must have the same name{}", "biblioteka w {} nazywa się {}, a w [{}] musi mieć tę samą nazwę{}", path, proj.name, SECTION, fix)));
+            return Err(bad(e, t!("the library in {} is named {}, and in [{}] it must have the same name{}", "biblioteka w {} nazywa się {}, a w [{}] musi mieć tę samą nazwę{}", path, proj.name, SECTION, fix)));
         }
     } else if proj.name != own(e) {
-        return Err(err(t!("the library in {} is named {}, not {}", "biblioteka w {} nazywa się {}, a nie {}", path, proj.name, own(e))));
+        return Err(bad(e, t!("the library in {} is named {}, not {}", "biblioteka w {} nazywa się {}, a nie {}", path, proj.name, own(e))));
     } else if proj.name == e.key {
-        return Err(err(t!("name is not needed here; write {}", "name jest tu zbędne; napisz {}", plain)));
+        return Err(bad(e, t!("name is not needed here; write {}", "name jest tu zbędne; napisz {}", plain)));
     } else if !taken(p, e, &proj.name) {
         // Bez tego ta sama biblioteka nazywałaby się w każdej aplikacji inaczej.
-        return Err(err(t!("another name is only for conflicts, and {} is free; write {}", "inną nazwę daje się tylko przy konflikcie, a {} jest wolne; napisz {}", proj.name, plain)));
+        return Err(bad(e, t!("another name is only for conflicts, and {} is free; write {}", "inną nazwę daje się tylko przy konflikcie, a {} jest wolne; napisz {}", proj.name, plain)));
     } else if !good_name(&e.key) {
-        return Err(err(t!("library name {} must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+        return Err(bad(e, t!("library name {} must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
             "nazwa biblioteki {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(&e.key))));
     }
-    if let Some(f) = hashed.and_then(|names| gitlib::outside(&proj, &names)) {
-        return Err(err(t!("the library reads a file that the hash does not cover: {}/{}", "biblioteka czyta plik, którego nie obejmuje hash: {}/{}", path, f)));
+    Ok(())
+}
+
+// Wpis z [libraries] i numer jego biblioteki na liście wczytanych.
+type Use = (Entry, usize);
+
+// Wpisy z [libraries] projektu `p`. `find` oddaje numer biblioteki.
+fn entries(p: &Project, find: &mut dyn FnMut(&Entry) -> Result<usize, Vec<Diag>>) -> (Vec<Use>, Vec<Diag>) {
+    let mut diags = vec![];
+    let mut out: Vec<Use> = vec![];
+    let mut keys: HashSet<&str> = HashSet::new();
+    for e in p.toml.get(SECTION).into_iter().flatten() {
+        if !keys.insert(&e.key) {
+            let m = t!("[{}] {} repeats; if it is another library, write {}", "[{}] {} powtarza się; jeśli to inna biblioteka, napisz {}", SECTION, e.key, renamed(p, e));
+            diags.push(Diag::new("sowa.toml", e.line, m));
+            continue;
+        }
+        if e.key == RUST && !is_rust(e) && any_rust(p) {
+            diags.extend(bad(e, t!("{}. in the code stands before Rust libraries; give this library another name: {}",
+                "w kodzie {}. stoi przed bibliotekami w Ruście; nazwij tę bibliotekę inaczej: {}", RUST, renamed(p, e))));
+            continue;
+        }
+        match find(e) {
+            Ok(i) => {
+                // Dwie nazwy jednej biblioteki to dwa różne typy tam, gdzie czytający widzi jeden.
+                if let Some((first, _)) = out.iter().find(|(_, x)| *x == i) {
+                    diags.extend(bad(e, t!("this is the same library as {}; keep one entry", "to ta sama biblioteka co {}; zostaw jeden wpis", first.key)));
+                }
+                out.push((e.clone(), i));
+            }
+            Err(mut ds) => diags.append(&mut ds),
+        }
     }
-    Ok(Library { name: e.key.clone(), path: path.to_string(), proj })
+    (out, diags)
 }
 
 // Wczytuje biblioteki z sowa.toml i zamienia w aplikacji `slownie.amount(x)` na wywołanie ich funkcji.
 // `at` mówi, gdzie na dysku leży ścieżka z sowa.toml.
 pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
+    let mut parts: Vec<Part> = vec![];
+    let (own, diags) = entries(p, &mut |e| {
+        let part = read(p, e, at)?;
+        Ok(parts.iter().position(|x| x.from == part.from).unwrap_or_else(|| {
+            parts.push(part);
+            parts.len() - 1
+        }))
+    });
+    if !diags.is_empty() || own.is_empty() {
+        return diags;
+    }
+    let (uses, mut diags) = uses(p, &own, &parts, at);
+    if !diags.is_empty() {
+        return diags;
+    }
+    let order = match order(&uses) {
+        Ok(o) => o,
+        Err(round) => {
+            let key = |i: &usize| own[*i].0.key.as_str();
+            let round: Vec<&str> = round.iter().map(key).collect();
+            let m = t!("libraries cannot use each other in a circle: {}", "biblioteki nie mogą używać się w kółko: {}", round.join(" → "));
+            return bad(&own.iter().find(|(e, _)| e.key == round[0]).unwrap().0, m);
+        }
+    };
+    // Najpierw te, których używają inne.
+    let mut parts: Vec<Option<Part>> = parts.into_iter().map(Some).collect();
+    let mut done: Vec<Option<Library>> = parts.iter().map(|_| None).collect();
+    for i in order {
+        let Part { path, mut proj, reals, .. } = parts[i].take().unwrap();
+        let found = link(&mut proj, deps(&uses[i], &uses, &done));
+        diags.extend(found.into_iter().map(|d| prefixed(&path, d)));
+        project::finish(&mut proj, reals);
+        done[i] = Some(Library { name: own[i].0.key.clone(), path, proj: Arc::new(proj) });
+    }
+    if diags.is_empty() {
+        diags = link(p, deps(&own, &uses, &done));
+    }
+    diags
+}
+
+// Których bibliotek aplikacji używa każda z nich. Aplikacja musi mieć wszystkie, w wersjach, które im wystarczają.
+fn uses(p: &Project, own: &[Use], parts: &[Part], at: &dyn Fn(&str) -> PathBuf) -> (Vec<Vec<Use>>, Vec<Diag>) {
+    let (mut out, mut diags) = (vec![], vec![]);
+    // Skąd jest biblioteka → kto jej używa i z jakim wpisem.
+    let mut wanted: Vec<(From, Vec<(usize, Entry)>)> = vec![];
+    for (i, part) in parts.iter().enumerate() {
+        // Wpisy biblioteki w Ruście zgłasza rules.
+        if part.proj.rust {
+            out.push(vec![]);
+            continue;
+        }
+        let (found, ds) = entries(&part.proj, &mut |e| {
+            let (rust, path) = directory(e)?;
+            if matches!(part.from, From::Git(_)) && !gitlib::is_git(e) {
+                return Err(bad(e, t!("a library from git can use only libraries from git, and this one is in the directory {}",
+                    "biblioteka z gita może używać tylko bibliotek z gita, a ta jest w katalogu {}", path)));
+            }
+            let from = from(e, &joined(&part.path, &path), at);
+            match wanted.iter_mut().find(|(f, _)| *f == from) {
+                Some((_, who)) => who.push((i, e.clone())),
+                None => wanted.push((from.clone(), vec![(i, e.clone())])),
+            }
+            // Brak w aplikacji zgłasza pętla niżej, raz dla wszystkich, które jej używają.
+            let k = parts.iter().position(|x| x.from == from).ok_or_else(Vec::new)?;
+            named(&part.proj, e, rust, &path, &parts[k].proj)?;
+            Ok(k)
+        });
+        diags.extend(ds.into_iter().map(|d| prefixed(&part.path, d)));
+        out.push(found);
+    }
+    for (from, who) in &wanted {
+        let here = parts.iter().position(|x| x.from == *from).map(|k| &own[k].0);
+        diags.extend(unmet(p, own, parts, here, who));
+    }
+    diags.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+    (out, diags)
+}
+
+// Dlaczego wpis aplikacji `here` nie wystarcza bibliotekom `who`, które używają tej samej biblioteki.
+fn unmet(p: &Project, own: &[Use], parts: &[Part], here: Option<&Entry>, who: &[(usize, Entry)]) -> Vec<Diag> {
+    let user = |i: usize| &own[i].0;
+    let (first, e) = &who[0];
+    let Ok(pin) = gitlib::pin(e) else {
+        // Biblioteka z katalogu nie ma wersji.
+        if here.is_some() {
+            return vec![];
+        }
+        let (rust, path) = dir(e).unwrap();
+        let used = |k: &str| p.dirs.iter().any(|d| d == k) || own.iter().any(|(x, _)| x.key == k);
+        let (key, path) = (free_key(self::own(e), &used), joined(&parts[*first].path, &path));
+        let name = if key == self::own(e) { String::new() } else { format!(", name = {}", quote(self::own(e))) };
+        return bad(user(*first), t!("it uses the library {}, and sowa.toml does not have it; add {} = {{ {}{} }}", "używa biblioteki {}, a nie ma jej w sowa.toml; dopisz {} = {{ {}{} }}",
+            self::own(e), key, origin(e, rust, &path), name));
+    };
+    let pins: Vec<(usize, gitlib::Pin)> = who.iter().filter_map(|(i, e)| Some((*i, gitlib::pin(e).ok()?))).collect();
+    let name = here.map_or(self::own(e), |h| &h.key);
+    if let Some((i, other)) = pins.iter().find(|(_, x)| gitlib::series(x.version) != gitlib::series(pin.version)) {
+        return bad(here.unwrap_or(user(*i)), t!("{} uses {} {} and {} uses {}, and these versions do not fit together; an app has one version of a library, so change the version of {} or {}",
+            "{} używa {} {}, a {} używa {}, i te wersje do siebie nie pasują; aplikacja ma jedną wersję biblioteki, więc zmień wersję {} albo {}",
+            user(*first).key, name, pin.version, user(*i).key, other.version, user(*first).key, user(*i).key));
+    }
+    let (i, need) = pins.iter().rev().max_by_key(|(_, x)| gitlib::numbers(x.version)).unwrap();
+    let Some(here) = here else {
+        return bad(user(*i), t!("it uses {} {}, and sowa.toml does not have it; run sowa add {} {}", "używa {} {}, a nie ma jej w sowa.toml; uruchom sowa add {} {}", name, need.version, need.url, need.version));
+    };
+    let have = gitlib::pin(here).unwrap();
+    if !gitlib::enough(have.version, need.version) {
+        return bad(here, t!("{} needs version {} or a newer {}, and this is {}; run sowa add {} {}", "{} potrzebuje wersji {} albo nowszej {}, a tu jest {}; uruchom sowa add {} {}",
+            user(*i).key, need.version, gitlib::series(need.version), have.version, need.url, need.version));
+    }
+    // Autor biblioteki miał pod tym samym numerem inne pliki, więc ktoś przesunął tag albo podmienił wpis.
+    pins.iter().find(|(_, x)| x.version == have.version && x.hash != have.hash).map_or(vec![], |(i, _)| {
+        bad(here, t!("version {} has a different hash here than in the sowa.toml of {}; someone moved the tag or changed the entry", "wersja {} ma tu inny hash niż w sowa.toml biblioteki {}; ktoś przesunął tag albo zmienił wpis", have.version, user(*i).key))
+    })
+}
+
+// Ścieżka `path` z biblioteki, która leży w `base`, widziana z aplikacji.
+fn joined(base: &str, path: &str) -> String {
+    let mut out: Vec<&str> = vec![];
+    if path.starts_with('/') {
+        return path.to_string();
+    }
+    for s in base.split('/').chain(path.split('/')).filter(|s| *s != ".") {
+        if s == ".." && out.last().is_some_and(|l| !matches!(*l, ".." | "")) {
+            out.pop();
+        } else {
+            out.push(s);
+        }
+    }
+    out.join("/")
+}
+
+// Numery bibliotek w takiej kolejności, że każda stoi po tych, których używa. Err to kółko.
+fn order(uses: &[Vec<Use>]) -> Result<Vec<usize>, Vec<usize>> {
+    fn visit(i: usize, uses: &[Vec<Use>], open: &mut Vec<usize>, out: &mut Vec<usize>) -> Result<(), Vec<usize>> {
+        if out.contains(&i) {
+            return Ok(());
+        }
+        if let Some(k) = open.iter().position(|x| *x == i) {
+            return Err(open[k..].iter().copied().chain([i]).collect());
+        }
+        open.push(i);
+        uses[i].iter().try_for_each(|(_, j)| visit(*j, uses, open, out))?;
+        open.pop();
+        out.push(i);
+        Ok(())
+    }
+    let mut out = vec![];
+    (0..uses.len()).try_for_each(|i| visit(i, uses, &mut vec![], &mut out))?;
+    Ok(out)
+}
+
+// Biblioteka podpinana do projektu.
+struct Dep {
+    lib: Library,
+    // Co stoi w tym projekcie przed jej nazwami.
+    place: String,
+    // Jak nazywają się tu biblioteki, których ona używa.
+    links: BTreeMap<String, String>,
+    // Czy ten projekt ma ją w [libraries]. Nowsza wersja biblioteki może używać innej, której on jeszcze nie ma.
+    listed: bool,
+}
+
+fn deps(own: &[Use], uses: &[Vec<Use>], done: &[Option<Library>]) -> Vec<Dep> {
+    let lib = |i: usize| done[i].as_ref().unwrap();
+    let named = |(e, i): &Use| place(&e.key, lib(*i).proj.rust);
+    let mut all: Vec<(usize, String)> = own.iter().map(|u| (u.1, named(u))).collect();
+    let mut k = 0;
+    while let Some((i, place)) = all.get(k).cloned() {
+        for u in &uses[i] {
+            if !all.iter().any(|(j, _)| *j == u.1) {
+                // Takiej nazwy nie da się napisać w programie, więc z niczym nie koliduje.
+                all.push((u.1, format!("{}.{}", place, named(u))));
+            }
+        }
+        k += 1;
+    }
+    let here = |i: usize| all.iter().find(|(j, _)| *j == i).unwrap().1.clone();
+    let dep = |(k, (i, place)): (usize, &(usize, String))| Dep {
+        lib: Library { name: own.get(k).map_or(place, |(e, _)| &e.key).clone(), path: lib(*i).path.clone(), proj: lib(*i).proj.clone() },
+        place: place.clone(),
+        links: uses[*i].iter().map(|u| (named(u), here(u.1))).collect(),
+        listed: k < own.len(),
+    };
+    all.iter().enumerate().map(dep).collect()
+}
+
+// Dopisuje do projektu kopie funkcji i typów z bibliotek i zamienia w nim nazwy, które ich używają.
+fn link(p: &mut Project, deps: Vec<Dep>) -> Vec<Diag> {
     let mut diags = vec![];
     let mut libs: BTreeMap<String, Names> = BTreeMap::new();
-    let mut keys: HashSet<String> = HashSet::new();
     let mut builtin: BTreeMap<String, String> = BTreeMap::new();
-    let mut roots: BTreeMap<PathBuf, String> = BTreeMap::new();
-    for e in p.toml.get(SECTION).cloned().unwrap_or_default() {
-        if !keys.insert(e.key.clone()) {
-            let m = t!("[{}] {} repeats; if it is another library, write {}", "[{}] {} powtarza się; jeśli to inna biblioteka, napisz {}", SECTION, e.key, renamed(p, &e));
-            diags.push(Diag::new("sowa.toml", e.line, m));
-            continue;
-        }
-        if e.key == RUST && !is_rust(&e) && any_rust(p) {
-            let m = t!("[{}] {}: {}. in the code stands before Rust libraries; give this library another name: {}",
-                "[{}] {}: w kodzie {}. stoi przed bibliotekami w Ruście; nazwij tę bibliotekę inaczej: {}", SECTION, e.key, RUST, renamed(p, &e));
-            diags.push(Diag::new("sowa.toml", e.line, m));
-            continue;
-        }
-        let lib = match load(p, &e, at) {
-            Ok(l) => l,
-            Err(mut ds) => {
-                diags.append(&mut ds);
-                continue;
-            }
-        };
-        // Dwie nazwy jednej biblioteki to dwa różne typy tam, gdzie czytający widzi jeden.
-        if let Some(first) = std::fs::canonicalize(at(&lib.path)).ok().and_then(|r| roots.insert(r, e.key.clone())) {
-            let m = t!("[{}] {}: this is the same library as {}; keep one entry", "[{}] {}: to ta sama biblioteka co {}; zostaw jeden wpis", SECTION, e.key, first);
-            diags.push(Diag::new("sowa.toml", e.line, m));
-        }
+    for Dep { lib, place, links, listed } in deps {
         let names = Names::of(&lib.proj);
-        let place = place(&e.key, lib.proj.rust);
-        for f in lib.proj.files.iter().chain(&lib.proj.lib_files).filter(|f| !f.is_test) {
+        // Kopie bibliotek, których ona używa, ma już ten projekt.
+        for f in lib.proj.files.iter().chain(lib.proj.lib_files.iter().filter(|f| !f.is_lib)).filter(|f| !f.is_test) {
             let mut f = f.clone();
             f.path = format!("{}/{}", lib.path, f.path);
             f.is_lib = true;
             f.module = format!("{}.{}", place, f.module);
             // Testy biblioteki uruchamia sowa test w jej katalogu.
             untested(&mut f);
-            rename_all(&mut f, &place, &names, &mut builtin);
+            rename_all(&mut f, &place, &names, &links, &mut builtin);
             p.lib_files.push(f);
         }
-        libs.insert(place, names);
-        p.libs.push(lib);
+        if listed {
+            libs.insert(place, names);
+            p.libs.push(lib);
+        }
     }
-    if !diags.is_empty() || libs.is_empty() {
+    if libs.is_empty() {
         return diags;
     }
     // Funkcja aplikacji o nazwie wbudowanej zasłania wbudowaną w całym programie, także w bibliotece.
@@ -431,8 +685,10 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
 }
 
 // Dopisuje nazwę biblioteki albo katalogu do wszystkiego, co tam zdefiniowano, i zbiera funkcje wbudowane, które woła.
-pub fn rename_all(f: &mut SourceFile, lib: &str, names: &Names, builtin: &mut BTreeMap<String, String>) {
+// `links` mówi, jak biblioteki używane przez tę bibliotekę nazywają się tutaj: pg w niej to może być postgres w aplikacji.
+pub fn rename_all(f: &mut SourceFile, lib: &str, names: &Names, links: &BTreeMap<String, String>, builtin: &mut BTreeMap<String, String>) {
     let full = |n: &mut String| *n = format!("{}.{}", lib, n);
+    let linked = |n: &str| split(n).filter(|_| !links.is_empty()).and_then(|(from, x)| Some(format!("{}.{}", links.get(from)?, x)));
     for it in &mut f.items {
         match it {
             Item::Type(t) => full(&mut t.name),
@@ -440,6 +696,8 @@ pub fn rename_all(f: &mut SourceFile, lib: &str, names: &Names, builtin: &mut BT
         }
     }
     each_node_file(f, &mut |n| match n {
+        Node::Type(TypeExpr::Name { name, .. }) | Node::Pat(Pat::Name { name, .. }, _) | Node::Expr(Expr { kind: ExprKind::Ident(name) | ExprKind::Call { name, .. }, .. })
+            if let Some(new) = linked(name) => *name = new,
         Node::Type(TypeExpr::Name { name, .. }) | Node::Pat(Pat::Name { name, .. }, _) if names.ty(name).is_some() => full(name),
         Node::Expr(Expr { kind: ExprKind::Ident(name), .. }) if names.variants.contains_key(name) => full(name),
         Node::Expr(Expr { kind: ExprKind::Call { name, .. }, .. }) => {

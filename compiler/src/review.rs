@@ -23,6 +23,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Cat {
@@ -528,6 +529,14 @@ impl<'a> Rv<'a> {
 
     // ---------- sowa.toml ----------
 
+    // Nowa biblioteka mogła dojść tylko dlatego, że używa jej inna, a w kodzie projektu tego nie widać.
+    fn users(&self, e: &Entry) -> String {
+        let libs = &self.new.p.libs;
+        let Some(this) = libs.iter().find(|l| l.name == e.key) else { return String::new() };
+        let users: Vec<&str> = libs.iter().filter(|l| l.proj.libs.iter().any(|x| x.path == this.path)).map(|l| &*l.name).collect();
+        if users.is_empty() { String::new() } else { t!(", used by {}", ", używa jej {}", users.join(", ")) }
+    }
+
     fn toml(&self) {
         let sec = |p: &'a Project, s: &str| -> &'a Vec<Entry> { p.toml.get(s).unwrap_or(empty_ref()) };
         for (s, cat_new, cat_changed, what) in [
@@ -559,7 +568,8 @@ impl<'a> Rv<'a> {
                     None if e.line == 0 => {}
                     None => {
                         let note = git(e).and_then(|p| gitlib::link(&p, None));
-                        self.push(cat_new, &e.key, loc, format!("{} {} {}", adj(tr("new", "nowy"), "nowa"), what, desc(e)), note)
+                        let users = if s == library::SECTION { self.users(e) } else { String::new() };
+                        self.push(cat_new, &e.key, loc, format!("{} {} {}{}", adj(tr("new", "nowy"), "nowa"), what, desc(e), users), note)
                     }
                     Some(x) if val_text(&x.value) != val_text(&e.value) => {
                         let (was, now) = (git(x), git(e));
@@ -572,11 +582,23 @@ impl<'a> Rv<'a> {
                             None => format!("{}{}{}", desc(x), ARROW, desc(e)),
                         };
                         let text = format!("{} {}: {}", adj(tr("changed", "zmieniony"), tr("changed", "zmieniona")), what, text);
-                        let note = now.filter(|_| same != Some(true)).map(|p| {
+                        let note = now.as_ref().filter(|_| same != Some(true)).map(|p| {
                             let more = t!("what changed in it: sowa review --base REF {}", "co się w niej zmieniło: sowa review --base REF {}", gitlib::place(e));
-                            gitlib::link(&p, was.as_ref()).map_or(more.clone(), |l| format!("{}\n{}", more, l))
+                            gitlib::link(p, was.as_ref()).map_or(more.clone(), |l| format!("{}\n{}", more, l))
                         });
-                        self.push(if same == Some(true) { Cat::Plain } else { cat_changed }, &e.key, loc, text, note)
+                        // Aplikacja ma jedną wersję każdej biblioteki, więc musi zmienić tę razem ze swoim kodem, który jej używa.
+                        let moves = was.as_ref().zip(now.as_ref()).is_some_and(|(a, b)| {
+                            gitlib::same_url(a.url) != gitlib::same_url(b.url) || gitlib::series(a.version) != gitlib::series(b.version)
+                        });
+                        self.out.borrow_mut().push(Change {
+                            cat: if same == Some(true) { Cat::Plain } else { cat_changed },
+                            level: if moves && self.api.is_some() { Level::Major } else { Level::Patch },
+                            sym: e.key.clone(),
+                            loc,
+                            text,
+                            note,
+                            caps: vec![],
+                        });
                     }
                     _ => {}
                 }
@@ -1315,7 +1337,7 @@ fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>
     // Źródeł biblioteki z gita nie ma w repozytorium aplikacji, ale jej wpis z REF mówi, skąd wziąć poprzednie.
     if let Some((app, key)) = gitlib::used_by(root) {
         let base = load_base(&app, reference, tmp)?;
-        return Ok(base.and_then(|p| p.libs.into_iter().find(|l| l.name == key)).map(|l| l.proj));
+        return Ok(base.and_then(|p| p.libs.into_iter().find(|l| l.name == key)).map(|l| Arc::unwrap_or_clone(l.proj)));
     }
     let prefix = git(root, &["rev-parse", "--show-prefix"]).map_err(|e| t!("sowa review needs a git repository: {}", "sowa review potrzebuje repozytorium git: {}", e))?;
     git(root, &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", reference)])

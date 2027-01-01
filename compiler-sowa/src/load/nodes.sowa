@@ -2,11 +2,11 @@ desc Przejścia po drzewie: wypisanie węzłów i zmiana węzłów. Odpowiada ea
 
 type Node = TypeNode(name: String, line: Int) | PatternNode(name: String, line: Int) | ExprNode(expr: Expr)
 
-type Pass = Qualify(known: Known) | Rename(place: String, own: Names)
+type Pass = Qualify(known: Known) | Rename(place: String, own: Names, links: Map<String, String>)
   | Literals(money: Map<Int, Bool>, int_float: Map<Int, Bool>, int_money: Map<Int, Bool>, kept: Map<Int, Bool>)
   desc
     Co zmienia przejście. Qualify: `orders.total` w kodzie to jedna nazwa. Rename: własne nazwy
-    dostają przedrostek place. Literals: rodzaj liczb, z kluczem Expr.id.
+    dostają przedrostek place, a nazwy z biblioteki `pg` przedrostek z links. Literals: rodzaj liczb, z kluczem Expr.id.
 
 type Names
   desc

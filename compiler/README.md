@@ -181,7 +181,7 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 | `src/waits.rs` | czekanie w `db.transaction` |
 | `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
 | `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
-| `src/library.rs` | biblioteki z `[libraries]`: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
+| `src/library.rs` | biblioteki z `[libraries]`, także te, których używają inne: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
 | `src/gitlib.rs`, `src/sha384.rs` | biblioteki z gita: `sowa add`, pobieranie źródeł do `.sowa/libs/`, ich hash przy każdym wczytaniu i ponowne pobranie w `sowa check --ci` |
 | `src/rustlib.rs` | biblioteki z kodem w Ruście: reguły, ostrzeżenie, kompilacja przez cargo i nakładka, która zamienia wartości Sowy na typy Rusta |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |

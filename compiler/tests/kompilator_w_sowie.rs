@@ -30,6 +30,8 @@ fn sprawdzenie_i_przyklady() {
 mod html;
 #[path = "wspolne/literaly.rs"]
 mod literaly;
+#[path = "wspolne/nested.rs"]
+mod nested;
 #[path = "wspolne/only.rs"]
 mod only;
 #[path = "wspolne/transakcje.rs"]
@@ -86,6 +88,11 @@ mod bootstrap {
         }
     }
 
+    fn write_all(dir: &Path, project: &str, files: &super::nested::Files) {
+        let files: Vec<(&str, &str)> = files.iter().map(|(p, text)| (&p[..], &text[..])).collect();
+        write(dir, project, &files);
+    }
+
     // Komunikaty muszą być takie same w obu językach.
     const LANGUAGES: [&str; 2] = ["en", "pl"];
 
@@ -103,6 +110,17 @@ mod bootstrap {
         (o.status.code(), text(&o))
     }
 
+    // Oba kompilatory mają powiedzieć to samo. Oddaje, czy projekt ma błąd.
+    fn same_check(sowa: &Path, project: &str, lang: &str, dir: &Path) -> bool {
+        let want = check(Path::new(RUST), project, lang, dir);
+        let got = check(sowa, project, lang, dir);
+        assert_eq!(got.0, want.0, "{project}: kod wyjścia\n{}", got.1);
+        assert_eq!(got.1, want.1, "{project}: komunikaty");
+        let polish = want.1.lines().find(|l| lang == "en" && l.contains(|c| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ".contains(c)));
+        assert!(polish.is_none(), "{project}: polski tekst w angielskim komunikacie: {}", polish.unwrap());
+        want.0 != Some(0)
+    }
+
     #[test]
     fn buduje_sam_siebie_i_przyklady() {
         let dir = std::env::temp_dir().join(format!("sowa-bootstrap-{}", std::process::id()));
@@ -115,6 +133,9 @@ mod bootstrap {
             copy(&p, &dir.join("examples").join(p.file_name().unwrap()));
         }
         write(&dir, "examples", LOCAL_LIBRARY);
+        for (name, files) in super::nested::right() {
+            write_all(&dir, &format!("examples/{name}"), &files);
+        }
         let templates = dir.join("compiler-sowa/impl/templates");
         fs::create_dir_all(&templates).unwrap();
         let o = run(Path::new(RUST), &["dump", "template", "compiler-sowa/impl/templates"], &dir);
@@ -179,13 +200,17 @@ mod bootstrap {
         for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..])]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
-                let want = check(Path::new(RUST), name, lang, &dir);
-                let got = check(&sowa, name, lang, &dir);
-                assert!(want.0 != Some(0), "{name}: ten projekt ma mieć błąd\n{}", want.1);
-                assert_eq!(got.0, want.0, "{name}: kod wyjścia\n{}", got.1);
-                assert_eq!(got.1, want.1, "{name}: komunikaty");
-                let polish = want.1.lines().find(|l| lang == "en" && l.contains(|c| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ".contains(c)));
-                assert!(polish.is_none(), "{name}: polski tekst w angielskim komunikacie: {}", polish.unwrap());
+                let failed = same_check(&sowa, name, lang, &dir);
+                assert!(failed, "{name}: ten projekt ma mieć błąd");
+            }
+        }
+        for (name, files) in super::nested::wrong() {
+            write_all(&dir, name, &files);
+            // W .sowa/libs/ też: biblioteka w aplikacji dostaje jej wersje innych bibliotek.
+            let inside = files.iter().filter_map(|(p, _)| p.strip_suffix("/sowa.toml"));
+            for (project, lang) in inside.flat_map(|p| LANGUAGES.map(|l| (p, l))) {
+                let failed = same_check(&sowa, &format!("{name}/{project}"), lang, &dir);
+                assert!(failed || project != "app", "{name}: aplikacja ma mieć błąd");
             }
         }
         fs::remove_dir_all(&dir).unwrap();

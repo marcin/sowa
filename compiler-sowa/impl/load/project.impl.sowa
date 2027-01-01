@@ -2,11 +2,13 @@ fn load(root: String, files: Files) -> Project | LoadError
   wrong = misplaced(root, files)
   if len(wrong) > 0
     return NotLoaded(diags: wrong)
-  read = try read_project(root, 1, files)
-  // Własne [libraries] biblioteki zgłasza library_rules.
-  if is_library(read.project)
-    return with_rust(with_literals(read), read.next_id).project
-  return with_literals(try attach_libraries(read, files))
+  match app_of(root, files)
+    LibraryPlace place => return library_in(place, files)
+    NoKey => return finished(try attach_libraries(try read_project(root, 1, files), files)).project
+
+// Ostatni krok wczytania: dopiero z podpiętymi bibliotekami wiadomo, jaki typ ma `0.5` w argumencie ich funkcji.
+fn finished(read: Read) -> Read
+  return with_rust(with_literals(read), read.next_id)
 
 // next_id to pierwszy wolny Expr.id, a reals mówi, że gdzieś mogą stać Float albo Money.
 type Read
@@ -210,7 +212,7 @@ fn with_rust(project: Project, first_id: Int) -> Read
   if project.rust == NoRust
     return Read(project: project, next_id: first_id, reals: false)
   bodies = rust_bodies(project, first_id)
-  done = project with lib_files: bodies.files
+  done = project with lib_files: project.lib_files + bodies.files
   return Read(project: done, next_id: bodies.next_id, reals: false)
 
 type Cases
@@ -611,109 +613,476 @@ fn qualify(pass: Pass, known: Known, file: SourceFile) -> SourceFile
     Names own =>
       if own.dir is NoName
         return changed
-      return change_file(Rename(place: names.dir_of(file), own: own), changed)
+      return change_file(Rename(place: names.dir_of(file), own: own, links: empty_map()), changed)
     NoKey => return changed
 
 // Biblioteki z [libraries]. Kopie ich funkcji i typów dostają nazwy z kropką i trafiają do lib_files,
-// więc następne etapy nie wiedzą, że to biblioteka.
+// więc następne etapy nie wiedzą, że to biblioteka. Odpowiada compiler/src/library.rs.
+//
+// Biblioteka może używać innych bibliotek i też wymienia je w [libraries]. Bierze je jednak z wpisów aplikacji,
+// a nie z własnych: aplikacja ma w sowa.toml wszystkie, każdą w jednej wersji (library_uses).
 
-type Libraries
-  libs: List<Library>
-  lib_files: List<SourceFile>
-  keys: List<String>
-  known: Known
-  builtin: Map<String, String>
-  roots: Map<String, String>
+// Biblioteka wczytana z dysku, zanim dostanie biblioteki, których sama używa. Ten sam origin to ta sama biblioteka.
+type Part
+  path: String
+  origin: String
+  project: Project
+  reals: Bool
+
+// Wpis z [libraries] i numer jego biblioteki na liście wczytanych.
+type LibraryUse
+  entry: TomlEntry
+  lib: Int
+
+type Uses
+  list: List<LibraryUse>
   diags: List<Diag>
-  next_id: Int
+
+// Kto używa jednej biblioteki: jego wpis i numer jego samego.
+type Wanted
+  origin: String
+  users: List<LibraryUse>
+
+// Adres bez różnic w zapisie, które prowadzą do tego samego repozytorium.
+fn same_url(url: String) -> String
+  example same_url("https://e.pl/a.git/") == same_url("https://e.pl/a")
+  var out = url
+  while without_end(out, "/") != out
+    out = without_end(out, "/")
+  return without_end(out, ".git")
+
+// Adres repozytorium albo katalog. path to ścieżka od aplikacji, która leży w root.
+fn origin_of(entry: TomlEntry, root: String, path: String) -> String
+  match git_library(entry)
+    GitLibrary g => return same_url(g.url)
+    GitError => return plain(under(root, path))
 
 fn attach_libraries(read: Read, files: Files) -> Read | LoadError
-  project = read.project
-  var all = Libraries(libs: [], lib_files: [], keys: [], known: nothing_known(), builtin: empty_map(), roots: empty_map(), diags: [], next_id: read.next_id)
-  for e in section(project.toml, "libraries")
-    all = add_library(all, project, e, files)
-  if len(all.diags) > 0
-    return NotLoaded(diags: all.diags)
-  if len(all.known.list) == 0
+  app = read.project
+  found = read_parts(app, read.next_id, files)
+  parts = found.parts
+  if len(found.own.diags) > 0
+    return NotLoaded(diags: found.own.diags)
+  if len(parts) == 0
     return read
-  with_libs = project with libs: all.libs, lib_files: all.lib_files
-  // Funkcja aplikacji o nazwie wbudowanej zasłania wbudowaną w całym programie, także w bibliotece.
+  own = found.own.list
+  uses = library_uses(app, own, parts)
+  wrong = by_place(join_diags(uses.list) + uses.unmet)
+  if len(wrong) > 0
+    return NotLoaded(diags: wrong)
+  order = in_use_order(uses.list)
+  if len(order.circle) > 0
+    first = at(own, at(order.circle, 0)).entry
+    round = join(order.circle.map(i => at(own, i).entry.key), " → ")
+    return NotLoaded(diags: [library_diag(first, Text(
+      en: "libraries cannot use each other in a circle: " + round,
+      pl: "biblioteki nie mogą używać się w kółko: " + round,
+    ))])
+  var libs = parts.map(x => Library(name: "", path: x.path, proj: x.project))
+  var id = found.next_id
   var diags = []
+  for i in order.done
+    part = at(parts, i)
+    linked = link(part.project, deps(at(uses.list, i).list, uses.list, libs))
+    diags = diags + linked.diags.map(d => d with file: part.path + "/" + d.file)
+    var proj = linked.project
+    if len(linked.diags) == 0
+      full = finished(Read(project: proj, next_id: id, reals: part.reals || len(proj.libs) > 0))
+      proj = full.project
+      id = full.next_id
+    libs = replace_at(libs, i, Library(name: at(own, i).entry.key, path: part.path, proj: proj))
+  if len(diags) > 0
+    return NotLoaded(diags: diags)
+  done = link(app, deps(own, uses.list, libs))
+  if len(done.diags) > 0
+    return NotLoaded(diags: done.diags)
+  return Read(project: done.project, next_id: id, reals: true)
+
+fn by_place(diags: List<Diag>) -> List<Diag>
+  return sort_by(sort_by(diags, d => d.line), d => d.file)
+
+fn join_diags(all: List<Uses>) -> List<Diag>
+  var out = []
+  for u in all
+    out = out + u.diags
+  return out
+
+// Biblioteki, których używa aplikacja.
+
+type Parts
+  parts: List<Part>
+  own: Uses
+  next_id: Int
+
+fn read_parts(app: Project, first_id: Int, files: Files) -> Parts
+  var out = Parts(parts: [], own: Uses(list: [], diags: []), next_id: first_id)
+  var before = []
+  for e in section(app.toml, "libraries")
+    wrong = wrong_key(app, e, before)
+    before = before + [e.key]
+    if len(wrong) > 0
+      out = out with own: add_diags(out.own, wrong)
+    else
+      match read_library(app, e, out.next_id, files)
+        NotLoaded n => out = out with own: add_diags(out.own, n.diags)
+        LibraryRead r =>
+          out = out with next_id: r.next_id
+          match find_part(out.parts, r.part.origin)
+            Int i => out = out with own: add_use(out.own, e, i)
+            NoKey => out = out with own: add_use(out.own, e, len(out.parts)), parts: out.parts + [r.part]
+  return out
+
+fn add_diags(uses: Uses, diags: List<Diag>) -> Uses
+  return uses with diags: uses.diags + diags
+
+// Błąd wpisu, który widać bez zaglądania do biblioteki. before to klucze wpisów nad nim.
+fn wrong_key(project: Project, entry: TomlEntry, before: List<String>) -> List<Diag>
+  if contains(before, entry.key)
+    message = Text(
+      en: "[libraries] " + entry.key + " repeats; if it is another library, write " + free_entry(project, entry),
+      pl: "[libraries] " + entry.key + " powtarza się; jeśli to inna biblioteka, napisz " + free_entry(project, entry),
+    )
+    return [toml_diag(entry.line, message)]
+  if entry.key == "rust" && not is_rust(entry) && any_rust(project)
+    return [library_diag(entry, Text(
+      en: "rust. in the code stands before Rust libraries; give this library another name: " + free_entry(project, entry),
+      pl: "w kodzie rust. stoi przed bibliotekami w Ruście; nazwij tę bibliotekę inaczej: " + free_entry(project, entry),
+    ))]
+  return []
+
+fn find_part(parts: List<Part>, origin: String) -> Int | NoKey
+  var i = 0
+  for x in parts
+    if x.origin == origin
+      return i
+    i = i + 1
+  return NoKey
+
+// Dwie nazwy jednej biblioteki to dwa różne typy tam, gdzie czytający widzi jeden.
+fn add_use(uses: Uses, entry: TomlEntry, lib: Int) -> Uses
+  same = uses.list.filter(u => u.lib == lib)
+  done = uses with list: uses.list + [LibraryUse(entry: entry, lib: lib)]
+  if len(same) == 0
+    return done
+  first = at(same, 0).entry.key
+  return add_diags(done, [library_diag(entry, Text(
+    en: "this is the same library as " + first + "; keep one entry",
+    pl: "to ta sama biblioteka co " + first + "; zostaw jeden wpis",
+  ))])
+
+// Których bibliotek aplikacji używa każda z nich. unmet to błędy, gdy aplikacja nie ma którejś albo ma złą wersję.
+type LibraryUses
+  list: List<Uses>
+  unmet: List<Diag>
+
+fn library_uses(app: Project, own: List<LibraryUse>, parts: List<Part>) -> LibraryUses
+  var list = []
+  var wanted = []
+  var i = 0
+  for part in parts
+    // Wpisy biblioteki w Ruście zgłasza library_rules.
+    if part.project.rust is not NoRust
+      list = list + [Uses(list: [], diags: [])]
+    else
+      found = part_uses(app.root, parts, i, wanted)
+      wanted = found.wanted
+      list = list + [found.uses with diags: found.uses.diags.map(d => d with file: part.path + "/" + d.file)]
+    i = i + 1
+  var diags = []
+  for w in wanted
+    diags = diags + unmet(app, own, parts, w)
+  return LibraryUses(list: list, unmet: diags)
+
+type PartUses
+  uses: Uses
+  wanted: List<Wanted>
+
+fn part_uses(root: String, parts: List<Part>, user: Int, before: List<Wanted>) -> PartUses
+  part = at(parts, user)
+  var out = PartUses(uses: Uses(list: [], diags: []), wanted: before)
+  var keys_before = []
+  for e in section(part.project.toml, "libraries")
+    wrong = wrong_key(part.project, e, keys_before)
+    keys_before = keys_before + [e.key]
+    form = wrong_source(part, e)
+    if len(wrong) > 0
+      out = out with uses: add_diags(out.uses, wrong)
+    else if form.en != ""
+      out = out with uses: add_diags(out.uses, [library_diag(e, form)])
+    else
+      origin = origin_of(e, root, joined(part.path, checked_dir(e).path))
+      out = out with wanted: add_wanted(out.wanted, origin, LibraryUse(entry: e, lib: user))
+      match find_part(parts, origin)
+        // Brak w aplikacji zgłasza unmet, raz dla wszystkich, które jej używają.
+        NoKey => _ = e
+        Int i =>
+          name = wrongly_named(part.project, e, at(parts, i).project)
+          if name.en != ""
+            out = out with uses: add_diags(out.uses, [library_diag(e, name)])
+          else
+            out = out with uses: add_use(out.uses, e, i)
+  return out
+
+fn wrong_source(part: Part, entry: TomlEntry) -> Text
+  form = wrong_form(entry)
+  if form.en != "" || is_git(entry) || not starts_with(part.origin, "https://")
+    return form
+  path = checked_dir(entry).path
+  return Text(
+    en: "a library from git can use only libraries from git, and this one is in the directory " + path,
+    pl: "biblioteka z gita może używać tylko bibliotek z gita, a ta jest w katalogu " + path,
+  )
+
+fn add_wanted(wanted: List<Wanted>, origin: String, user: LibraryUse) -> List<Wanted>
+  var i = 0
+  for w in wanted
+    if w.origin == origin
+      return replace_at(wanted, i, w with users: w.users + [user])
+    i = i + 1
+  return wanted + [Wanted(origin: origin, users: [user])]
+
+// Ścieżka z biblioteki, która leży w base, widziana z aplikacji.
+fn joined(base: String, path: String) -> String
+  example joined("../shop", "../money") == "../money"
+  example joined("libs/shop", "./money") == "libs/shop/money"
+  example joined("../shop", "/money") == "/money"
+  if starts_with(path, "/")
+    return path
+  var out = []
+  for x in (split(base, "/") + split(path, "/")).filter(x => x != ".")
+    if x == ".." && len(out) > 0 && not contains(["..", ""], at(out, len(out) - 1))
+      out = but_last(out)
+    else
+      out = out + [x]
+  return join(out, "/")
+
+type Pinned
+  user: Int
+  lib: GitLibrary
+
+// Dlaczego wpis aplikacji nie wystarcza bibliotekom, które używają tej samej biblioteki.
+fn unmet(app: Project, own: List<LibraryUse>, parts: List<Part>, want: Wanted) -> List<Diag>
+  first = at(want.users, 0)
+  here = entry_of(own, parts, want.origin)
+  var pins = []
+  for u in want.users
+    match git_library(u.entry)
+      GitLibrary g => pins = pins + [Pinned(user: u.lib, lib: g)]
+      GitError => _ = u
+  if len(pins) == 0
+    // Biblioteka z katalogu nie ma wersji.
+    if here is TomlEntry
+      return []
+    return [missing_dir(app, own, parts, first)]
+  start = at(pins, 0)
+  var name = own_key(first.entry)
+  match here
+    TomlEntry e => name = e.key
+    NoKey => _ = name
+  var need = start
+  for x in pins
+    if series(x.lib.version) != series(start.lib.version)
+      place = here as TomlEntry or at(own, x.user).entry
+      return [different_series(place, name, own, start, x)]
+    if newer(x.lib.version, need.lib.version)
+      need = x
+  user = at(own, need.user).entry
+  again = "sowa add " + need.lib.url + " " + need.lib.version
+  entry = here as TomlEntry or return [library_diag(user, Text(
+    en: "it uses " + name + " " + need.lib.version + ", and sowa.toml does not have it; run " + again,
+    pl: "używa " + name + " " + need.lib.version + ", a nie ma jej w sowa.toml; uruchom " + again,
+  ))]
+  have = git_library(entry) as GitLibrary or return []
+  if not enough(have.version, need.lib.version)
+    newest = series(need.lib.version)
+    return [library_diag(entry, Text(
+      en: user.key + " needs version " + need.lib.version + " or a newer " + newest + ", and this is " + have.version + "; run " + again,
+      pl: user.key + " potrzebuje wersji " + need.lib.version + " albo nowszej " + newest + ", a tu jest " + have.version + "; uruchom " + again,
+    ))]
+  // Autor biblioteki miał pod tym samym numerem inne pliki, więc ktoś przesunął tag albo podmienił wpis.
+  for x in pins
+    if x.lib.version == have.version && x.lib.hash != have.hash
+      return [library_diag(entry, Text(
+        en: "version " + have.version + " has a different hash here than in the sowa.toml of " + at(own, x.user).entry.key + "; someone moved the tag or changed the entry",
+        pl: "wersja " + have.version + " ma tu inny hash niż w sowa.toml biblioteki " + at(own, x.user).entry.key + "; ktoś przesunął tag albo zmienił wpis",
+      ))]
+  return []
+
+fn entry_of(own: List<LibraryUse>, parts: List<Part>, origin: String) -> TomlEntry | NoKey
+  i = try find_part(parts, origin)
+  return at(own, i).entry
+
+fn missing_dir(app: Project, own: List<LibraryUse>, parts: List<Part>, user: LibraryUse) -> Diag
+  name = own_key(user.entry)
+  used = app.dirs + own.map(u => u.entry.key)
+  dir = library_dir(user.entry) as LibraryDir or LibraryDir(rust: false, path: "...", git: "")
+  from_app = dir_text(dir with path: joined(at(parts, user.lib).path, dir.path))
+  var entry = name + " = { " + from_app + " }"
+  if contains(used, name)
+    entry = other_key(name, used) + " = { " + from_app + ", name = " + names.quote(name) + " }"
+  return library_diag(at(own, user.lib).entry, Text(
+    en: "it uses the library " + name + ", and sowa.toml does not have it; add " + entry,
+    pl: "używa biblioteki " + name + ", a nie ma jej w sowa.toml; dopisz " + entry,
+  ))
+
+fn different_series(place: TomlEntry, name: String, own: List<LibraryUse>, first: Pinned, other: Pinned) -> Diag
+  a = at(own, first.user).entry.key
+  b = at(own, other.user).entry.key
+  one = first.lib.version
+  two = other.lib.version
+  return library_diag(place, Text(
+    en: a + " uses " + name + " " + one + " and " + b + " uses " + two + ", and these versions do not fit together; an app has one version of a library, so change the version of " + a + " or " + b,
+    pl: a + " używa " + name + " " + one + ", a " + b + " używa " + two + ", i te wersje do siebie nie pasują; aplikacja ma jedną wersję biblioteki, więc zmień wersję " + a + " albo " + b,
+  ))
+
+// Numery bibliotek: każda stoi w done po tych, których używa. Gdy się nie da, circle to kółko.
+type Order
+  done: List<Int>
+  circle: List<Int>
+
+fn in_use_order(uses: List<Uses>) -> Order
+  var out = Order(done: [], circle: [])
+  var i = 0
+  while i < len(uses)
+    out = visit(i, uses, [], out)
+    i = i + 1
+  return out
+
+fn visit(lib: Int, uses: List<Uses>, open: List<Int>, before: Order) -> Order
+  if len(before.circle) > 0 || contains(before.done, lib)
+    return before
+  if contains(open, lib)
+    var circle = []
+    for i in open
+      if i == lib || len(circle) > 0
+        circle = circle + [i]
+    return before with circle: circle + [lib]
+  var out = before
+  for u in at(uses, lib).list
+    out = visit(u.lib, uses, open + [lib], out)
+  if len(out.circle) > 0
+    return out
+  return out with done: out.done + [lib]
+
+// Biblioteka podpinana do projektu. place stoi w tym projekcie przed jej nazwami, a links mówi, jak nazywają się tu
+// biblioteki, których ona używa. listed: projekt ma ją w [libraries]. Nowsza wersja biblioteki może używać
+// innej, której on jeszcze nie ma.
+type Dep
+  lib: Library
+  place: String
+  links: Map<String, String>
+  listed: Bool
+
+type Placed
+  lib: Int
+  place: String
+
+fn deps(own: List<LibraryUse>, uses: List<Uses>, libs: List<Library>) -> List<Dep>
+  var all = own.map(u => Placed(lib: u.lib, place: use_name(u, libs)))
+  var i = 0
+  while i < len(all)
+    user = at(all, i)
+    for u in at(uses, user.lib).list
+      if len(all.filter(x => x.lib == u.lib)) == 0
+        // Takiej nazwy nie da się napisać w programie, więc z niczym nie koliduje.
+        all = all + [Placed(lib: u.lib, place: user.place + "." + use_name(u, libs))]
+    i = i + 1
+  var out = []
+  for x in all
+    lib = at(libs, x.lib)
+    var links = empty_map()
+    for u in at(uses, x.lib).list
+      links = put(links, use_name(u, libs), at(all.filter(y => y.lib == u.lib), 0).place)
+    listed = len(out) < len(own)
+    var name = x.place
+    if listed
+      name = at(own, len(out)).entry.key
+    named = lib with name: name
+    out = out + [Dep(lib: named, place: x.place, links: links, listed: listed)]
+  return out
+
+fn use_name(use: LibraryUse, libs: List<Library>) -> String
+  return code_name(use.entry.key, at(libs, use.lib).proj)
+
+// Tak nazywa się biblioteka w kodzie: `slownie` albo `rust.gzip`.
+fn code_name(key: String, lib: Project) -> String
+  if lib.rust is NoRust
+    return key
+  return "rust." + key
+
+// Projekt z kopiami bibliotek. Przy błędach zostaje kodem, w którym nazwy nie są jeszcze zmienione.
+type Linked
+  project: Project
+  diags: List<Diag>
+
+fn link(project: Project, all: List<Dep>) -> Linked
+  var libs = []
+  var copies = project.lib_files
+  var known = nothing_known()
+  var builtin = empty_map()
+  for d in all
+    own = library_names(d.lib.proj)
+    // Kopie bibliotek, których ona używa, ma już ten projekt.
+    for f in (d.lib.proj.files + d.lib.proj.lib_files.filter(x => not x.is_lib)).filter(x => not x.is_test)
+      copy = untested(f) with path: d.lib.path + "/" + f.path, is_lib: true, module: d.place + "." + f.module
+      for name in other_calls(copy, own, d.links)
+        if not has_key(builtin, name)
+          builtin = put(builtin, name, d.place)
+      copies = copies + [change_file(Rename(place: d.place, own: own, links: d.links), copy)]
+    if d.listed
+      libs = libs + [d.lib]
+      known = add_names(known, d.place, own)
+  if len(libs) == 0
+    return Linked(project: project, diags: [])
+  done = project with libs: libs, lib_files: copies
+  diags = by_place(hidden_builtins(project, builtin) + all_misused(known, done))
+  if len(diags) > 0
+    return Linked(project: done, diags: diags)
+  return Linked(project: qualify_all(known, done), diags: [])
+
+// Wywołania funkcji, których biblioteka nie ma ani u siebie, ani w innych bibliotekach: to funkcje wbudowane.
+fn other_calls(file: SourceFile, own: Names, links: Map<String, String>) -> List<String>
+  var out = []
+  for n in file_nodes(file)
+    match n
+      ExprNode e =>
+        match e.expr.kind
+          Call c =>
+            in_library = has_key(own.fns, c.name) || type_public(own, c.name) is Bool || has_key(links, names.prefix_of(c.name))
+            if not in_library && not starts_with(c.name, rust_call())
+              out = out + [c.name]
+          _ => _ = n
+      _ => _ = n
+  return out
+
+// Funkcja aplikacji o nazwie wbudowanej zasłania wbudowaną w całym programie, także w bibliotece.
+fn hidden_builtins(project: Project, builtin: Map<String, String>) -> List<Diag>
+  var out = []
   for f in project.files
     for item in f.items
       match item
         FnDecl d =>
-          match get(all.builtin, d.name)
+          match get(builtin, d.name)
             String lib =>
-              diags = diags + [Diag(file: f.path, line: d.line, message: Text(
+              out = out + [Diag(file: f.path, line: d.line, message: Text(
                 en: d.name + " hides a built-in function that library " + lib + " uses; change the name",
                 pl: d.name + " zasłania funkcję wbudowaną, której używa biblioteka " + lib + "; zmień nazwę",
               ))]
             NoKey => _ = item
         TypeDecl => _ = item
-  diags = by_place(diags + all_misused(all.known, with_libs))
-  if len(diags) > 0
-    return NotLoaded(diags: diags)
-  return Read(project: qualify_all(all.known, with_libs), next_id: all.next_id, reals: true)
-
-fn by_place(diags: List<Diag>) -> List<Diag>
-  return sort_by(sort_by(diags, d => d.line), d => d.file)
-
-fn add_library(before: Libraries, project: Project, entry: TomlEntry, files: Files) -> Libraries
-  all = before with keys: before.keys + [entry.key]
-  if contains(before.keys, entry.key)
-    message = Text(
-      en: "[libraries] " + entry.key + " repeats; if it is another library, write " + free_entry(project, entry),
-      pl: "[libraries] " + entry.key + " powtarza się; jeśli to inna biblioteka, napisz " + free_entry(project, entry),
-    )
-    return all with diags: all.diags + [toml_diag(entry.line, message)]
-  if entry.key == "rust" && not is_rust(entry) && any_rust(project)
-    message = Text(
-      en: "[libraries] rust: rust. in the code stands before Rust libraries; give this library another name: " + free_entry(project, entry),
-      pl: "[libraries] rust: w kodzie rust. stoi przed bibliotekami w Ruście; nazwij tę bibliotekę inaczej: " + free_entry(project, entry),
-    )
-    return all with diags: all.diags + [toml_diag(entry.line, message)]
-  match read_library(project, entry, all.next_id, files)
-    NotLoaded e => return all with diags: all.diags + e.diags
-    LibraryRead r =>
-      lib = r.library
-      own = library_names(lib.proj)
-      place = plain(under(project.root, lib.path))
-      // Dwie nazwy jednej biblioteki to dwa różne typy tam, gdzie czytający widzi jeden.
-      match get(all.roots, place)
-        String first =>
-          message = Text(
-            en: "[libraries] " + entry.key + ": this is the same library as " + first + "; keep one entry",
-            pl: "[libraries] " + entry.key + ": to ta sama biblioteka co " + first + "; zostaw jeden wpis",
-          )
-          return add_copies(all with diags: all.diags + [toml_diag(entry.line, message)], entry.key, r, own, place)
-        NoKey => return add_copies(all, entry.key, r, own, place)
-
-fn add_copies(all: Libraries, key: String, read: LibraryRead, own: Names, place: String) -> Libraries
-  lib = read.library
-  // Tak nazywa się biblioteka w kodzie: `slownie` albo `rust.gzip`.
-  var code_name = key
-  if lib.proj.rust is not NoRust
-    code_name = "rust." + key
-  var copies = all.lib_files
-  var builtin = all.builtin
-  for f in lib.proj.files.filter(x => not x.is_test) + lib.proj.lib_files
-    copy = untested(f) with path: lib.path + "/" + f.path, is_lib: true, module: code_name + "." + f.module
-    for n in file_nodes(copy)
-      match n
-        ExprNode e =>
-          match e.expr.kind
-            Call c =>
-              known = has_key(own.fns, c.name) || type_public(own, c.name) is Bool || starts_with(c.name, rust_call())
-              if not known && not has_key(builtin, c.name)
-                builtin = put(builtin, c.name, key)
-            _ => _ = n
-        _ => _ = n
-    copies = copies + [change_file(Rename(place: code_name, own: own), copy)]
-  return all with libs: all.libs + [lib], lib_files: copies, known: add_names(all.known, code_name, own), builtin: builtin, roots: put(all.roots, place, key), next_id: read.next_id
+  return out
 
 fn library_names(project: Project) -> Names
-  return names_of(project.files, ModuleFile(module: project.name), project.name)
+  own = names_of(project.files, ModuleFile(module: project.name), project.name)
+  if len(project.libs) == 0
+    return own
+  // Typ z innej biblioteki w unii nie jest nowym wariantem.
+  others = project.libs.map(l => code_name(l.name, l.proj))
+  var variants = empty_map()
+  for v in keys(own.variants)
+    if not contains(others, names.prefix_of(v))
+      variants = put(variants, v, try_variant(own, v))
+  return own with variants: variants
 
 // Bez przykładów i property: testy biblioteki uruchamia sowa test w jej katalogu.
 fn untested(file: SourceFile) -> SourceFile
@@ -723,6 +1092,46 @@ fn untested_item(item: Item) -> Item
   match item
     FnDecl d => return d with examples: [], properties: [], order: []
     TypeDecl => return item
+
+// Biblioteka z .sowa/libs/ aplikacji dostaje inne biblioteki w tych wersjach, które ma ta aplikacja.
+
+type LibraryPlace
+  app: String
+  key: String
+
+// Aplikacja i jej wpis, gdy w root leżą źródła biblioteki, która sama używa bibliotek z gita.
+fn app_of(root: String, files: Files) -> LibraryPlace | NoKey
+  parts = segments(plain(root))
+  count = len(parts) - 3
+  if count < 0 || at(parts, count) != ".sowa" || at(parts, count + 1) != "libs" || len(git_entries(root, files)) == 0
+    return NoKey
+  app = first_parts(parts, count)
+  for e in git_entries(app, files)
+    if plain(under(app, git_place(e))) == plain(root)
+      return LibraryPlace(app: app, key: e.key)
+  return NoKey
+
+fn first_parts(parts: List<String>, count: Int) -> String
+  var out = []
+  for x in parts
+    if len(out) < count
+      out = out + [x]
+  if len(out) == 0
+    return "."
+  return join(out, "/")
+
+fn git_entries(root: String, files: Files) -> List<TomlEntry>
+  toml = read_toml(root, files) as Map<String, List<TomlEntry>> or return []
+  return section(toml, "libraries").filter(e => is_git(e))
+
+fn library_in(place: LibraryPlace, files: Files) -> Project | LoadError
+  match load(place.app, files)
+    NotLoaded e => return NotLoaded(diags: e.diags.map(d => d with file: "../../../" + d.file))
+    Project app =>
+      for l in app.libs
+        if l.name == place.key
+          return l.proj
+      return app
 
 // Ścieżka bez `.` i `..`.
 fn plain(path: String) -> String
@@ -755,22 +1164,25 @@ fn taken(project: Project, entry: TomlEntry, name: String) -> Bool
 
 // Wpis z inną nazwą dla biblioteki, której nazwa jest zajęta: `sales_lib = { path = "../sales", name = "sales" }`.
 fn free_entry(project: Project, entry: TomlEntry) -> String
-  used = section(project.toml, "libraries").map(x => x.key)
   name = own_key(entry)
+  dir = library_dir(entry) as LibraryDir or LibraryDir(rust: false, path: "...", git: "")
+  return other_key(name, section(project.toml, "libraries").map(x => x.key)) + " = { " + dir_text(dir) + ", name = " + names.quote(name) + " }"
+
+// Pierwsza wolna nazwa dla biblioteki name: sales_lib, sales_lib2 i tak dalej.
+fn other_key(name: String, used: List<String>) -> String
+  example other_key("sales", ["sales", "sales_lib"]) == "sales_lib2"
   var key = name + "_lib"
   var i = 2
   while contains(used, key)
     key = name + "_lib" + to_string(i)
     i = i + 1
-  dir = library_dir(entry) as LibraryDir or LibraryDir(rust: false, path: "...", git: "")
-  return key + " = { " + dir_text(dir) + ", name = " + names.quote(name) + " }"
+  return key
 
-type LibraryRead
-  library: Library
-  next_id: Int
+fn library_diag(entry: TomlEntry, message: Text) -> Diag
+  return toml_diag(entry.line, names.with_start("[libraries] " + entry.key + ": ", message))
 
 fn library_error(entry: TomlEntry, message: Text) -> LoadError
-  return NotLoaded(diags: [toml_diag(entry.line, names.with_start("[libraries] " + entry.key + ": ", message))])
+  return NotLoaded(diags: [library_diag(entry, message)])
 
 // Katalog biblioteki z wpisu: `path = "…"`, gdy jej kod jest w Ruście, `rust = "…"`, a przy `git = "…"` miejsce w .sowa/libs/.
 // git to pola poprawnego wpisu z gita, a w innym pusty tekst.
@@ -812,11 +1224,29 @@ fn checked_dir(entry: TomlEntry) -> LibraryDir
       return dir with path: path
     _ => return bad
 
+// Dlaczego wpis jest zły; pusty tekst, gdy wskazuje katalog albo wersję z gita.
+fn wrong_form(entry: TomlEntry) -> Text
+  if is_git(entry)
+    match git_library(entry)
+      BadLibrary e => return e.message
+      GitLibrary => return names.no_text()
+  if checked_dir(entry).path != ""
+    return names.no_text()
+  return Text(
+    en: "give the library directory: " + entry.key + " = { path = \"../" + entry.key + "\" }",
+    pl: "podaj katalog biblioteki: " + entry.key + " = { path = \"../" + entry.key + "\" }",
+  )
+
+type LibraryRead
+  part: Part
+  next_id: Int
+
 fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files) -> LibraryRead | LoadError
-  if not is_git(entry)
-    return read_checked(project, entry, first_id, files)
+  wrong = wrong_form(entry)
+  if wrong.en != ""
+    return library_error(entry, wrong)
   match git_library(entry)
-    BadLibrary e => return library_error(entry, e.message)
+    GitError => return read_checked(project, entry, first_id, files)
     GitLibrary g =>
       path = git_place(entry)
       root = plain(under(project.root, path))
@@ -833,7 +1263,7 @@ fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files)
         List known =>
           read = try read_checked(project, entry, first_id, files)
           // Kod spoza policzonych plików, np. przy src = "../..", nie byłby objęty hashem.
-          for f in read.library.proj.files
+          for f in read.part.project.files
             if not contains(known, f.path)
               return library_error(entry, Text(
                 en: "the library reads a file that the hash does not cover: " + path + "/" + f.path,
@@ -842,34 +1272,32 @@ fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files)
           return read
 
 fn read_checked(project: Project, entry: TomlEntry, first_id: Int, files: Files) -> LibraryRead | LoadError
-  dir = checked_dir(entry)
-  path = dir.path
-  if path == ""
-    return library_error(entry, Text(
-      en: "give the library directory: " + entry.key + " = { path = \"../" + entry.key + "\" }",
-      pl: "podaj katalog biblioteki: " + entry.key + " = { path = \"../" + entry.key + "\" }",
-    ))
+  path = checked_dir(entry).path
   root = plain(under(project.root, path))
   if not is_project(root, files)
     return library_error(entry, Text(en: "there is no " + path + "/sowa.toml", pl: "nie ma " + path + "/sowa.toml"))
   match read_project(root, first_id, files)
     NotLoaded e => return NotLoaded(diags: e.diags.map(d => d with file: path + "/" + d.file))
     Read r =>
-      full = with_rust(with_literals(r), r.next_id)
-      lib = full.project
-      message = not_library(lib)
+      message = not_library(r.project)
       if message.en != ""
         return library_error(entry, Text(
           en: path + " is not a library: " + message.en,
           pl: path + " nie jest biblioteką: " + message.pl,
         ))
-      other = wrong_language(entry, dir, lib.rust is not NoRust, lib.name)
-      if other.en != ""
-        return library_error(entry, other)
-      wrong = wrong_name(project, entry, lib.name, dir)
+      wrong = wrongly_named(project, entry, r.project)
       if wrong.en != ""
         return library_error(entry, wrong)
-      return LibraryRead(library: Library(name: entry.key, path: path, proj: lib), next_id: full.next_id)
+      part = Part(path: path, origin: origin_of(entry, project.root, path), project: r.project, reals: r.reals)
+      return LibraryRead(part: part, next_id: r.next_id)
+
+// Dlaczego wpis projektu źle nazywa bibliotekę lib; pusty tekst, gdy dobrze.
+fn wrongly_named(project: Project, entry: TomlEntry, lib: Project) -> Text
+  dir = checked_dir(entry)
+  other = wrong_language(entry, dir, lib.rust is not NoRust, lib.name)
+  if other.en != ""
+    return other
+  return wrong_name(project, entry, lib.name, dir)
 
 // Kod w Ruście ma być widać we wpisie, bo kompilator go nie sprawdza.
 fn wrong_language(entry: TomlEntry, dir: LibraryDir, rust: Bool, lib_name: String) -> Text
@@ -966,10 +1394,10 @@ fn library_rules(project: Project) -> List<Diag>
       pl: "nazwa biblioteki " + names.quote(project.name) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
     ))]
   own_libraries = section(project.toml, "libraries")
-  if len(own_libraries) > 0
+  if len(own_libraries) > 0 && project.rust is not NoRust
     out = out + [toml_diag(at(own_libraries, 0).line, Text(
-      en: "a library cannot use other libraries yet",
-      pl: "biblioteka nie może jeszcze używać innych bibliotek",
+      en: "a Rust library cannot use Sowa libraries",
+      pl: "biblioteka w Ruście nie może używać bibliotek Sowy",
     ))]
   for f in project.files
     for item in f.items

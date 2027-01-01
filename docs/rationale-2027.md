@@ -366,7 +366,6 @@ Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytor
 ### Otwarte pytania
 
 - **Puste `{}` przy typie `List<A> | Map<String, A>`** czyta się jako pusta lista, choć [design.md](design.md#dane-z-zewnątrz-json-i-formularz) mówi, że `{}` listą nie jest. To błąd kompilatora do naprawienia osobno. `soweb` omija go, bo w typie `Json` słownik stoi przed listą.
-- **Biblioteka nie może używać innej biblioteki.** Framework nie sięgnie więc sam do `postgres`, tylko aplikacja musi połączyć jedno z drugim.
 - **Bajt zerowy w tekście.** PostgreSQL go nie przyjmuje, więc formularz z `%00` kończy się odpowiedzią 500. Czy serwer powinien odrzucać takie żądanie sam?
 
 ## `value` zamiast `α` w warunkach typów (2027-01-01)

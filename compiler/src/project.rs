@@ -4,11 +4,13 @@ use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::library::{self, Library};
 use crate::parser::{parse_block_src, parse_file, parse_tests};
-use crate::rustlib;
+use crate::{gitlib, rustlib};
 use crate::toml;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct MdFile {
     pub rel: String,
     pub anchors: Vec<String>,
@@ -21,6 +23,7 @@ pub struct MdFile {
     pub stmts: Vec<Result<Vec<Stmt>, Diag>>,
 }
 
+#[derive(Clone)]
 pub struct Project {
     pub root: PathBuf,
     pub name: String,
@@ -213,29 +216,30 @@ pub fn load(root: &Path) -> Result<Project, Vec<Diag>> {
     if !wrong.is_empty() {
         return Err(wrong);
     }
+    // Biblioteka z .sowa/libs/ aplikacji dostaje inne biblioteki w tych wersjach, które ma ta aplikacja.
+    if let Some((app, key)) = gitlib::used_by(root).filter(|_| gitlib::uses_any(root)) {
+        let app = load(&app).map_err(|ds| ds.into_iter().map(|d| library::prefixed("../../..", d)).collect::<Vec<_>>())?;
+        return Ok(Arc::unwrap_or_clone(app.libs.into_iter().find(|l| l.name == key).unwrap().proj));
+    }
     load_with(root, &|path| root.join(path))
 }
 
 // Jak load, ale `at` mówi, gdzie leżą biblioteki: sowa review rozpakowuje je z gita gdzie indziej.
 pub fn load_with(root: &Path, at: &dyn Fn(&str) -> PathBuf) -> Result<Project, Vec<Diag>> {
     let (mut p, reals) = parse(root)?;
-    // Własne [libraries] biblioteki zgłasza library::rules.
-    let diags = if library::is_library(&p) { vec![] } else { library::attach(&mut p, at) };
+    let diags = library::attach(&mut p, at);
     if !diags.is_empty() {
         return Err(diags);
     }
-    let reals = reals || !p.libs.is_empty();
-    literals(&mut p, reals);
-    rust_bodies(&mut p);
+    finish(&mut p, reals);
     Ok(p)
 }
 
-// Biblioteka nie ma własnych bibliotek (library::rules), więc jej [libraries] zostaje nieczytane.
-pub fn load_library(root: &Path) -> Result<Project, Vec<Diag>> {
-    let (mut p, reals) = parse(root)?;
-    literals(&mut p, reals);
-    rust_bodies(&mut p);
-    Ok(p)
+// Ostatni krok wczytania: dopiero z podpiętymi bibliotekami wiadomo, jaki typ ma `0.5` w argumencie ich funkcji.
+pub fn finish(p: &mut Project, reals: bool) {
+    let reals = reals || !p.libs.is_empty();
+    literals(p, reals);
+    rust_bodies(p);
 }
 
 // Po literals: dopisane funkcje powtarzają typy ze specyfikacji, więc `0.5` musi w nich już być Float.
@@ -273,7 +277,8 @@ pub fn codeowners(read: impl Fn(&str) -> Option<String>) -> Owners {
         .collect()
 }
 
-fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
+// Projekt bez podpiętych bibliotek i czy ma liczby, których typ ustala finish.
+pub fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let mut diags = vec![];
     let toml_src = fs::read_to_string(root.join("sowa.toml")).map_err(|e| vec![Diag::new("sowa.toml", 0, e.to_string())])?;
     let doc = toml::parse(&toml_src).map_err(|(l, m)| vec![Diag::new("sowa.toml", l, m)])?;
