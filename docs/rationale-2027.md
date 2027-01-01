@@ -450,3 +450,31 @@ Testy funkcji, która naprawdę długo liczy, trwają teraz dłużej, bo dostaje
 ### Otwarte pytania
 
 - Z `sum(value.parts) == value.total` generator wylicza `total`, a nie części. Czy ma umieć też rozdzielić podaną sumę na części, np. gdy `total` ma własny warunek? Na razie zgaduje, bo żaden projekt tego nie potrzebował.
+
+## `min`, `max` i `parse_ints` (2027-01-01)
+
+**Stan: zrobione.** Reguły: [design.md](design.md#liczby-int-float-money).
+
+### Problem
+
+Mniejszą albo większą z dwóch liczb każdy projekt pisał sam, za każdym razem pod inną nazwą: `smaller`, `larger`, `max_int`, `max_one`. Sam kompilator w Sowie miał `smaller` i `larger` w dwóch plikach. W trzech zadaniach z olimpiad powtarzała się też ta sama funkcja na 32 linie, która czyta liczby z wejścia.
+
+### Decyzja
+
+`min(a, b)` i `max(a, b)` działają na `Int`, `Money` i `Float` i łączą typy tak jak `+`. Nie ma więc osobnej reguły do zapamiętania, a `max(price, 3)` zostaje kwotą także wtedy, gdy wygrywa 3. Dowody znają obie funkcje: z `max(n, 1)` wynika, że wynik to co najmniej 1.
+
+`parse_ints(text)` zwraca `List<Int> | NotANumber`, z tym samym błędem co `parse_int`.
+
+Funkcja z programu, która ma taką samą nazwę, ma pierwszeństwo, więc istniejące programy działają jak dotąd.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| `max(xs)` dla listy | pusta lista nie ma największego elementu, więc wynik miałby jeszcze jeden wariant do obsłużenia. Pętla pokazuje, od czego zaczyna |
+| `max(a, b, c)` | `max(a, max(b, c))` nie wymaga nowej reguły |
+| teksty i daty w `min` i `max` | żaden przykład tego nie potrzebował, a większy tekst zależy od kolejności znaków |
+| `Money` obok `Float` | wynik miałby typ zależny od danych; `+` też tego nie przyjmuje |
+| biblioteka z czytaniem liczb | od liczb na wejściu zaczyna się wiele małych programów, a biblioteka to wpis w `sowa.toml` i cudzy kod do przejrzenia |
+| `words(text)` i pętla z `parse_int` | pętla wraca do każdego programu, a lista słów zajmuje więcej pamięci niż same liczby |
+| `parse_ints` na `Bytes` | druga postać tej samej funkcji. Kawałek z `chunks` zamienia na tekst `to_text` |

@@ -4,8 +4,8 @@ Trzy zadania z Olimpiady Informatycznej (OI) i Olimpiady Informatycznej Junioró
 
 | Przykład | Zadanie | Metoda | Najdłuższy test | Organizatorzy w C++ | Pamięć i limit |
 |---|---|---|---|---|---|
-| [stable_sequence/](stable_sequence/) | „Stabilny ciąg”, finał XVI OIJ | liczby pierwsze i najdłuższy podciąg | 12 ms | | 15 MB z 512 MB |
-| [blockade/](blockade/) | „Blokada”, II etap XV OI | przejście grafu w głąb bez rekurencji | 35 ms | 98 ms | **43 MB z 32 MB** |
-| [skates/](skates/) | „Łyżwy”, II etap XVI OI | twierdzenie Halla i drzewo przedziałowe | 124 ms | 142 ms | **59 MB z 32 MB** |
+| [stable_sequence/](stable_sequence/) | „Stabilny ciąg”, finał XVI OIJ | liczby pierwsze i najdłuższy podciąg | 11 ms | | 12 MB z 512 MB |
+| [blockade/](blockade/) | „Blokada”, II etap XV OI | przejście grafu w głąb bez rekurencji | 40 ms | 98 ms | **81 MB z 32 MB** |
+| [skates/](skates/) | „Łyżwy”, II etap XVI OI | twierdzenie Halla i drzewo przedziałowe | 123 ms | 144 ms | **72 MB z 32 MB** |
 
 README każdego przykładu mówi, jak to zmierzono, skąd wziąć oficjalne testy i jak uruchomić program na małych danych z `sample/`.
