@@ -38,7 +38,7 @@ fn next_pass(
       match item
         TypeDecl t =>
           if real_type(real, t)
-            s = pass_type(in_params(s, []), t)
+            s = check_decl_conds(in_params(s, []), t)
         FnDecl d =>
           if real_fn(real, d)
             s = pass_fn(s, d, caps)
@@ -46,15 +46,6 @@ fn next_pass(
     if real_test(real, steps)
       s = check_steps(in_params(s, caps), steps)
   return s.literals
-
-fn pass_type(s: State, decl: TypeDecl) -> State
-  match decl.body
-    RecordBody r => return check_field_conds(s, r.fields)
-    Rhs r =>
-      var out = s
-      for x in r.alts
-        out = check_conds(out, x)
-      return out
 
 fn pass_fn(s: State, d: FnDecl, caps: List<Param>) -> State
   var out = in_params(s, []) with owner: d.name, result: d.result
