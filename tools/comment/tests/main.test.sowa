@@ -12,10 +12,15 @@ test Błąd z GraphQL kończy program kodem 1
   r.errors == "comment: Could not resolve to a node\n"
   r.code == 1
 
+test Zła odpowiedź GitHuba jest w błędzie
+  run_main(args: ["sowalang/sowa", "4", "<!-- speed -->"], input: "raport").errors == "comment: GitHub odpowiedział 502: awaria\n"
+  run_main(args: ["sowalang/sowa", "5", "<!-- speed -->"], input: "raport").errors == "comment: nieoczekiwana odpowiedź GitHuba: przerwa\n"
+
 test Złe argumenty kończą program kodem 1
   run_main().code == 1
   run_main(args: ["sowa", "1", "<!-- speed -->"]).code == 1
   run_main(args: ["sowalang/sowa", "zero", "<!-- speed -->"]).code == 1
+  run_main(args: ["sowalang/sowa", "0", "<!-- speed -->"]).errors == "comment: nie ma takiego PR: sowalang/sowa 0\n"
   run_main(args: ["sowalang/sowa", "1", "speed"]).code == 1
 
 test Długi raport jest ucięty na końcu linii
@@ -24,3 +29,13 @@ test Długi raport jest ucięty na końcu linii
   text = comment_text(join(lines, "\n"), "<!-- speed -->")
   len(text) <= 65536
   contains(text, line + "\n```\n\nRaport jest ucięty.")
+
+test Ucięty jest dopiero raport, który się nie mieści
+  marker = "<!-- speed -->"
+  cut = "\n```\n\nRaport jest ucięty. Cały jest w logu zadania.\n"
+  // Znacznik i koniec linii to 15 znaków.
+  len(comment_text(pad_left("", 65521, "x"), marker)) == 65536
+  comment_text(pad_left("", 65522, "x"), marker) == marker + cut
+  // Linia wchodzi, gdy razem z tym, co przed nią, ma do 65000 znaków.
+  comment_text(pad_left("", 64986, "x") + "\n" + pad_left("", 1000, "y"), marker) == marker + "\n" + pad_left("", 64986, "x") + cut
+  comment_text(pad_left("", 64987, "x") + "\n" + pad_left("", 1000, "y"), marker) == marker + cut

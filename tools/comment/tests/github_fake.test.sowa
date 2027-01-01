@@ -3,12 +3,15 @@
 fn github_fake(req: HttpRequest) -> HttpResponse
   desc
     PR 1 ma tylko cudzy wpis ze znacznikiem speed. PR 2 ma też nasze: speed i sowa review. Innych PR nie ma.
+    PR 4 to awaria ze statusem 502, a PR 5 odpowiedź, która nie jest JSON-em. Repozytorium jest tylko sowalang/sowa.
     Dodać wpis można w PR 1, a poprawić i usunąć tylko nasz wpis speed z PR 2. Reszta to błąd w polu errors.
 
   example github_fake(HttpRequest(method: Get, path: "/", body: "")).status == 404
 
   if req.method != Post || req.path != "/graphql"
     return HttpResponse(status: 404, body: "")
+  if contains(req.body, "pullRequest(number: 4)")
+    return HttpResponse(status: 502, body: "awaria")
   return HttpResponse(status: 200, body: github_answer(req.body))
 
 fn github_answer(question: String) -> String
@@ -17,6 +20,10 @@ fn github_answer(question: String) -> String
   other = "{\"id\":\"CUDZY\",\"body\":\"<!-- speed -->\\nnie ruszać\",\"mine\":false}"
   review = "{\"id\":\"REVIEW\",\"body\":\"<!-- sowa review -->\\nraport\",\"mine\":true}"
   speed = "{\"id\":\"SPEED\",\"body\":\"<!-- speed -->\\nraport\",\"mine\":true}"
+  if contains(question, "pullRequest(") && not (contains(question, "\"owner\":\"sowalang\"") && contains(question, "\"repo\":\"sowa\""))
+    return "{\"data\":null,\"errors\":[{\"message\":\"Could not resolve to a Repository\"}]}"
+  if contains(question, "pullRequest(number: 5)")
+    return "przerwa"
   if contains(question, "pullRequest(number: 1)")
     return "{\"data\":{\"repository\":{\"pull\":{\"id\":\"PR1\",\"comments\":{\"nodes\":[" + other + "]}}}}}"
   if contains(question, "pullRequest(number: 2)")

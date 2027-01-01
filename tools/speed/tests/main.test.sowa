@@ -15,6 +15,11 @@ test Za wolny program kończy table kodem 1, a tabela ma wszystkie programy
   contains(r.output, "+4,0%")
   contains(r.output, "Za wolno: bcsv. ")
 
+test Kolumny tabeli są równe
+  lines = split(run_main(args: ["table"], input: sample()).output, "\n")
+  at(lines, 0) == "mln instrukcji, jeden wątek              było       jest   zmiana"
+  at(lines, 1) == "bcsv                                      1,0        1,0    +4,0%"
+
 test Bez za wolnych programów table kończy się kodem 0
   r = run_main(args: ["table"], input: "count;bmd;old;100\ncount;bmd;new;102\n")
   r.code == 0
@@ -35,9 +40,20 @@ test Pętla, która przestała się dzielić, jest w raporcie
 test Policzyć jeszcze raz trzeba tylko programy, które się zmieniły
   run_main(args: ["unclear"], input: sample()).output == "bcsv\nteksty\n"
 
+test Liczba instrukcji rosnąca szybciej niż dane jest w raporcie
+  r = run_main(args: ["report", "main", "1a2b", "3c4d"], input: join([
+    "count;a;old;100", "count;a;new;100", "count;a ×2;old;200", "count;a ×2;new;300",
+    "count;b;old;100", "count;b;new;200", "count;b ×2;old;200", "count;b ×2;new;410",
+  ], "\n"))
+  contains(r.output, "szybciej niż wcześniej: a. Szukaj")
+
+test Zmiana od 0,05% ma w tabeli 0,1%
+  change_text(Pair(name: "a", old: 2000, new: 2001)) == "+0,1%"
+
 test Złe wyniki i złe argumenty dają kod 2
   run_main(args: ["table"], input: "count;bmd;old\n").code == 2
   run_main(args: ["table"], input: "count;bmd;stary;5\n").code == 2
+  run_main(args: ["table"], input: "czas;bmd;old;5\n").code == 2
   run_main(args: ["table"], input: "count;bmd;old;5\n").code == 2
   run_main(args: ["csv", "dużo"]).code == 2
   run_main(args: ["repeat", "1"]).code == 2
@@ -47,3 +63,5 @@ test Złe wyniki i złe argumenty dają kod 2
 test Dane mają podaną wielkość
   len(split(run_main(args: ["csv", "1000"]).output, "\n")) == 1002
   len(run_main(args: ["repeat", "3"], input: "abc\n").output) == 3072
+  len(run_main(args: ["repeat", "1"], input: "abc").output) == 1026
+  contains(text_lines(7), "\nwiersz 6: abcdefghij\n")

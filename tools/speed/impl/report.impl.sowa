@@ -13,18 +13,16 @@ fn row(name: String, old: String, new: String, change: String) -> String
 fn report(results: Results, versions: Versions) -> String
   counts = changed(results)
   times = slow_times(results)
-  ends = conclusions(results)
-  if counts == [] && ends == []
+  if counts == [] && times == []
     return ""
   var out = "## Szybkość\n\nTe same programy z kompilatora z `" + versions.branch + "` (" + versions.old + ") i z tej zmiany (" + versions.new + ")."
   out = out + " Liczby to instrukcje procesora na jednym wątku.\n"
-  if counts != [] || times != []
-    out = out + "\n| Program | Było | Jest | Zmiana |\n|---|---:|---:|---:|\n"
+  out = out + "\n| Program | Było | Jest | Zmiana |\n|---|---:|---:|---:|\n"
   for p in counts
     out = out + cells(p.name, millions(p.old) + " mln", millions(p.new) + " mln", change_text(p))
   for p in times
     out = out + cells(p.name + " na wszystkich rdzeniach", to_string(p.old) + " ms", to_string(p.new) + " ms", change_text(p))
-  return out + join(ends.map(line => "\n" + line + "\n"), "")
+  return out + join(conclusions(results).map(line => "\n" + line + "\n"), "")
 
 fn cells(name: String, old: String, new: String, change: String) -> String
   return "| " + join([name, old, new, change], " | ") + " |\n"
