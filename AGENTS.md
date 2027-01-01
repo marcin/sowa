@@ -20,6 +20,7 @@ Zasady przy zmianach:
 - Decyzje odrzucone wraz z powodem zapisuj w przemyslenia.md.
 - W PR (opis, komentarze i raporty z CI) pisz tylko o tym, co się zmieniło. Nie wymieniaj projektów, plików ani sekcji „bez zmian”. Gdy raport nie ma zmian, nie dodawaj go wcale.
 - Dokumentacja jest po polsku.
+- Pliki i katalogi przykładów w `examples/` nazywaj po angielsku, np. `examples/server/src/parcels.sowa`. Opisy są na razie po polsku. Kiedyś przepiszemy je też na angielski.
 - Są dwa kompilatory: `compiler/` w Ruście (wzorzec) i `compiler-sowa/` w Sowie ([opis](compiler-sowa/docs/kompilator.md)). Mają dawać te same programy co do bajtu i te same komunikaty z `check` i `build`. Zmianę w jednym zrób też w drugim; pilnuje tego `compiler/tests/kompilator_w_sowie.rs` na macOS na Apple Silicon.
 - Pracuj we własnym worktree w `../sowa-worktree/<nazwa>` (obok głównego repo), a nie w katalogu tymczasowym ani w głównym repo: `git worktree add -b <gałąź> ../sowa-worktree/<nazwa> origin/main`. Cudzych worktree nie zmieniaj i nie usuwaj.
 

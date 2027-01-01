@@ -93,8 +93,8 @@
       <p class="cichy">Dlaczego tylko 5? Przeglądarka otwiera do jednego adresu najwyżej 6 połączeń. Jedno zostaje dla szybkich, więc żadne żądanie nie stoi w kolejce w przeglądarce.</p>
     </div>
     <figure>
-      <figcaption>impl/paczki.impl.sowa: czekanie na kuriera to zwykła pętla</figcaption>
-<pre tabindex="0" data-plik="paczki">  while sekundy_od(start, clock.now()) &lt; 10
+      <figcaption>impl/parcels.impl.sowa: czekanie na kuriera to zwykła pętla</figcaption>
+<pre tabindex="0" data-plik="parcels">  while sekundy_od(start, clock.now()) &lt; 10
     match kurier.get("/zlecenia/" + to_string(numer))
       HttpResponse r =>
         if r.status != 200
@@ -128,8 +128,8 @@
       <ol class="odp" id="odpowiedzi" aria-live="polite"></ol>
     </div>
     <figure>
-      <figcaption>impl/paczki.impl.sowa: cała funkcja, bez skrótów</figcaption>
-<pre tabindex="0" data-plik="paczki">fn nadaj(numer: Int, db: Db, clock: Clock, kurier: Http) -> Nadanie | NoPaczka | KurierZawiodl
+      <figcaption>impl/parcels.impl.sowa: cała funkcja, bez skrótów</figcaption>
+<pre tabindex="0" data-plik="parcels">fn nadaj(numer: Int, db: Db, clock: Clock, kurier: Http) -> Nadanie | NoPaczka | KurierZawiodl
   paczka = db.get&lt;Paczka>("paczki", key: to_string(numer)) as Paczka or return NoPaczka
   if paczka.nadana
     return JuzNadana
@@ -162,8 +162,8 @@
   match dodaj_wpis(nowy.tekst, db)
     Wpis w  => return Created(body: w)
     ZlyWpis => return BadRequest(body: Blad(blad: "wpis musi mieć od 1 do 80 znaków"))</pre>
-      <figcaption>impl/wpisy.impl.sowa</figcaption>
-<pre tabindex="0" data-plik="wpisy">fn dodaj_wpis(tekst: String, db: Db) -> Wpis | ZlyWpis
+      <figcaption>impl/posts.impl.sowa</figcaption>
+<pre tabindex="0" data-plik="posts">fn dodaj_wpis(tekst: String, db: Db) -> Wpis | ZlyWpis
   tresc = trim(tekst) as Tresc or return ZlyWpis
   numer = (db.get&lt;Int>("liczniki", key: "wpisy") as Int or 0) + 1
   wpis = Wpis(numer: numer, tresc: tresc)
@@ -175,7 +175,7 @@
   </div>
 </section>
 </main>
-<footer><p>Kod tej strony i serwera: examples/serwer w repozytorium Sowy.</p></footer>
+<footer><p>Kod tej strony i serwera: examples/server w repozytorium Sowy.</p></footer>
 
 <script>
 const $ = id => document.getElementById(id);

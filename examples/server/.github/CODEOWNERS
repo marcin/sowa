@@ -5,4 +5,4 @@ sowa.toml                      @marcin
 docs.lock                      @marcin
 src/                           @marcin
 docs/                          @marcin
-impl/kurier_fake.impl.sowa     @marcin
+impl/courier_fake.impl.sowa    @marcin

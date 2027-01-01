@@ -4,7 +4,7 @@ Dalszy ciąg [przemyslenia.md](przemyslenia.md).
 
 ## Lekkie procesy z Elixira i serwer, który czeka (2027-01-01)
 
-**Stan: zrobione.** Opis dla piszącego program: [Zapytanie, które czeka na sieć](zalozenia.md#zapytanie-które-czeka-na-sieć). Przykład ze stroną: [examples/serwer](../examples/serwer/).
+**Stan: zrobione.** Opis dla piszącego program: [Zapytanie, które czeka na sieć](zalozenia.md#zapytanie-które-czeka-na-sieć). Przykład ze stroną: [examples/server](../examples/server/).
 
 Pytanie brzmiało: czy warto wziąć z Elixira lekkie procesy? Odpowiedź: warto wziąć to, że czekanie jednego zapytania nie zatrzymuje reszty. Samych procesów w języku nie.
 
@@ -99,6 +99,6 @@ Odrzucone:
 ### Otwarte pytania
 
 - **`Http` i `Mailer` w `db.transaction`.** Wolno, ale transakcja trzyma bazę, więc wszyscy czekają, a ona sama czeka najpierw na koniec zapytań, które trzymają dane. Propozycja: błąd kompilacji.
-- **Pauza `clock.sleep(ms)`.** W serwerze nikogo by nie wstrzymywała. Przydałaby się do ponawiania zapytań. Dziś program, który czeka na gotowy wynik u obcego serwera, musi pytać bez przerwy: w [examples/serwer](../examples/serwer/) to ok. 50 tys. pytań w 3 s i tyle samo wierszy w logu.
+- **Pauza `clock.sleep(ms)`.** W serwerze nikogo by nie wstrzymywała. Przydałaby się do ponawiania zapytań. Dziś program, który czeka na gotowy wynik u obcego serwera, musi pytać bez przerwy: w [examples/server](../examples/server/) to ok. 50 tys. pytań w 3 s i tyle samo wierszy w logu.
 - **Testy.** Jak w `tests/` zapisać „drugi klik w czasie wysyłki”? Dziś sprawdzają to tylko testy kompilatora.
 - **Zadania w tle.** Jak wyglądają w kodzie? Czy kolejka jest zwykłą kolekcją aplikacji, którą widać w `src/`, czy Sowa trzyma ją sama?

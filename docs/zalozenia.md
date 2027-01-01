@@ -675,7 +675,7 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 - Naraz może czekać 4000 zapytań, a na macOS 900 połączeń z obcymi serwerami. E-maili wysyła się naraz najwyżej 32. Reszta czeka w kolejce.
 - Działa to tak samo w `sowa run`, w programie z `sowa build` i z `--native`. `SOWA_THREADS=1` przywraca obsługę po jednym.
 
-Jak to działa i co odrzuciliśmy: [przemyslenia2027.md](przemyslenia2027.md). Przykład ze stroną: [examples/serwer](../examples/serwer/).
+Jak to działa i co odrzuciliśmy: [przemyslenia2027.md](przemyslenia2027.md). Przykład ze stroną: [examples/server](../examples/server/).
 
 #### Zasoby: `[resources]` w `sowa.toml`
 
