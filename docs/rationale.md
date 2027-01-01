@@ -1061,6 +1061,7 @@ Odrzucone:
 - **Gałąź albo commit zamiast wersji:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze.
 - **Adresy `http://`, `ssh://` i `git@…`:** pierwszy da się podmienić po drodze, a pozostałe nie działają u kogoś bez klucza. Kto woli klucz, ustawia to w gicie (`insteadOf`).
 - **Nazwy `sowa-iban` i `lib-iban`:** w kodzie stałoby `sowa_iban.read(…)` albo repozytorium nazywałoby się inaczej niż biblioteka.
+- **Pierwsze wydanie od razu jako 1.0.0:** tak agent wydał [soai](https://github.com/sowalang/soai), a po zmianie nazwy 2.0.0, choć używał jej jeden program. Numer obiecywał stabilność, której nikt nie sprawdził. Dlatego [zaczyna się od 0.1.0](libraries.md#od-010-do-100), a o 1.0.0 decyduje człowiek. Ceną są osobne reguły dla 0.x.
 
 Koszty:
 

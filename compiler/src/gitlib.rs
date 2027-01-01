@@ -134,7 +134,7 @@ fn latest(url: &str) -> Result<String, String> {
     let out = git(&["ls-remote", "--tags", "--refs", "--", url], None).map_err(|e| format!("nie da się pobrać listy wersji z {}:\n  {}", url, e))?;
     let out = String::from_utf8_lossy(&out);
     let versions = out.lines().filter_map(|l| numbers(l.split_once("refs/tags/v")?.1));
-    let [a, b, c] = versions.max().ok_or_else(|| format!("{} nie ma żadnej wersji; wersja to tag, np. v1.0.0", url))?;
+    let [a, b, c] = versions.max().ok_or_else(|| format!("{} nie ma żadnej wersji; wersja to tag, np. v0.1.0", url))?;
     Ok(format!("{}.{}.{}", a, b, c))
 }
 

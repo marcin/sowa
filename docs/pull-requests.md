@@ -82,6 +82,10 @@ Wynik tych poleceń wklej do opisu PR. Resztę opisu, czyli co ma przejrzeć cz�
 
 Zasad się do biblioteki nie kopiuje, bo kopia szybko by się zestarzała.
 
+## Numer wersji biblioteki
+
+Nowa biblioteka zaczyna od 0.1.0. Agent sam zwiększa tylko drugą i trzecią liczbę. Wersję 1.0.0 i każdą następną zmianę pierwszej liczby wydaje dopiero na wyraźną prośbę człowieka ([zasady](libraries.md#od-010-do-100)).
+
 ## Przykłady
 
 - [sowalang/search#2](https://github.com/sowalang/search/pull/2): poprawka w bibliotece.

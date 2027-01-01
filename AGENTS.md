@@ -28,6 +28,7 @@ Zasady przy zmianach:
 W projektach w Sowie (np. examples/invoices) i w bibliotekach z github.com/sowalang:
 - Opis PR pisz według docs/pull-requests.md: najpierw to, co ma przejrzeć człowiek, a niżej dosłowny wynik `sowa check`, `sowa test` i `sowa review --base main`. Po zmianie w kodzie odśwież go.
 - README każdej biblioteki linkuje do https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md. Gdy tworzysz bibliotekę albo zmieniasz taką, która tego linku nie ma, dodaj go.
+- Nową bibliotekę wydaj jako 0.1.0. Wersję 1.0.0 i każdą następną zmianę pierwszej liczby wydaj tylko na wyraźną prośbę człowieka (docs/libraries.md, „Od 0.1.0 do 1.0.0”).
 - Pracuj w jednym PR: zmieniaj `src/`, `impl/`, `tests/` i `docs/`, aż testy przejdą. Człowiek zatwierdza PR raz, gdy całość działa.
 - Po zatwierdzeniu PR zmieniaj już tylko `impl/` i dopisuj testy w `tests/`. Zmieniony albo usunięty test z `tests/`, a także zmiana w `src/`, `docs/`, `sowa.toml` albo `docs.lock` unieważnia zatwierdzenie (`sowa check --ci`).
 - Nie osłabiaj warunków w typach i w wynikach i nie zmieniaj ani nie usuwaj `example`, `property` i `proof` w `src/`, żeby przeszły testy. Zamiana `proof` na `property` to też osłabienie. To samo dotyczy testów, które już są w `tests/`. Popraw kod.
