@@ -20,6 +20,12 @@ async function $call(o, name, pos, named, targs, line) {
   throw new $TypeErr($t(`line ${line}: ${$show(o)} has no method ${name}`, `linia ${line}: ${$show(o)} nie ma metody ${name}`));
 }
 
+$b.sort_by = async (xs, fn) => {
+  const keyed = [];
+  for (const x of xs) keyed.push([await fn(x), x]);
+  return keyed.sort((a, b) => $cmp(a[0], b[0])).map((k) => k[1]);
+};
+
 function $is_sqlite_err(e) {
   return !!e && (e.name === "SQLiteError" || e.constructor?.name === "SQLiteError" || String(e.code || "").startsWith("SQLITE"));
 }
@@ -44,13 +50,13 @@ function $db_handle(sh, depth) {
     get(arg, targs) {
       const row = sh.st.get.get(arg(0, "collection"), $disp(arg(1, "key")));
       if (!row) return $V.NoRow;
-      try { return $from_json(targs[0] || $P.Any, $jparse(row.value), "json"); } catch (e) {
+      try { return $from_json(targs[0] || $P.Any, $jparse(row.value), "db"); } catch (e) {
         if (e instanceof $TypeErr) return $V.DbError;
         throw e;
       }
     },
     all(arg, targs) {
-      return sh.st.all.all(arg(0, "collection")).map((r) => $from_json(targs[0] || $P.Any, $jparse(r.value), "json"));
+      return sh.st.all.all(arg(0, "collection")).map((r) => $from_json(targs[0] || $P.Any, $jparse(r.value), "db"));
     },
     save(arg) {
       sh.st.save.run(arg(0, "collection"), $disp(arg(1, "key")), $json(arg(2, "value")));

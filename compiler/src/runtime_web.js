@@ -28,36 +28,59 @@ function $call(xs, name, [fn]) {
   }
 }
 
-// Wartość dla JavaScriptu, w tym samym kształcie co w JSON-ie.
+// Wartość dla JavaScriptu, w tym samym kształcie co w JSON-ie. `+ 0` zamienia -0 na 0.
 function $to_js(x) {
-  if (x === null || typeof x !== "object") return x;
-  if (x instanceof Dec) return Number($dec_text(x, 2));
+  if (typeof x === "number") return x + 0;
+  if (typeof x !== "object") return x;
+  if (x instanceof Dec) {
+    // Liczba w JavaScripcie ma ok. 16 cyfr, więc w większej kwocie zgubiłaby grosze.
+    if ((x.m < 0n ? -x.m : x.m) > BigInt(Number.MAX_SAFE_INTEGER) * ($S / 100n)) {
+      throw new $TypeErr($t(`the amount ${$show(x)} is too large for JavaScript`, `kwota ${$show(x)} jest za duża dla JavaScriptu`));
+    }
+    return Number($dec_text(x, 2));
+  }
   if (x instanceof $Date) return $date_text(x);
   if (x instanceof $DateTime) return $dt_text(x, "T");
   if (x instanceof $Html) return x.s;
   if (Array.isArray(x)) return x.map($to_js);
   if (x.$v === "NoValue") return null;
-  const names = Object.keys(x).filter((k) => k[0] !== "$" && x[k]?.$v !== "NoField");
-  if (x.$v && Object.keys(x).length === 1) return x.$v;
-  const out = x.$v ? { $v: x.$v } : {};
-  for (const k of names) out[k] = $to_js(x[k]);
+  if (x.$v === "NoField") throw $no_field();
+  const fields = Object.entries($fields_of(x));
+  if (x.$v && fields.length === 0) return $own(x.$v);
+  const out = x.$v ? { $v: $own(x.$v) } : {};
+  for (const [k, y] of fields) if (!$isv(y, "NoField")) out[k] = $to_js(y);
   return out;
 }
 
-// Funkcja z src/ dla strony. Zły argument rzuca wyjątek, a jego nazwa jest w e.param.
+// Funkcja z src/ dla strony. Błąd programu to wyjątek, a gdy winny jest argument ze strony, jego nazwa jest w e.param.
 function $export(fn, name, params) {
   return (...args) => {
-    const values = params.map(([param, type], i) => {
-      try {
-        return $from_json(type(), args[i], "json");
-      } catch (e) {
-        if (e instanceof $TypeErr) {
-          e.param = param;
-          e.message = `${name}: ${$t("parameter", "parametr")} ${param}: ${e.message}`;
-        }
-        throw e;
+    let param;
+    try {
+      const values = [];
+      for (const [i, [p, type]] of params.entries()) {
+        param = p;
+        values.push($argument(type(...values), args[i], `${name}: ${$t("parameter", "parametr")} ${p}: `));
       }
-    });
-    return $to_js(fn(...values));
+      param = undefined;
+      return $to_js(fn(...values));
+    } catch (e) {
+      // Przepełniony stos to RangeError, a w Firefoksie InternalError.
+      const deep = e instanceof RangeError || e.name === "InternalError";
+      if (!deep && !(e instanceof $TypeErr)) throw e;
+      const text = deep ? $t("recursion is too deep", "zbyt głęboka rekurencja") : e.message;
+      const out = new Error($t("program error: ", "błąd programu: ") + text);
+      if (param !== undefined) out.param = param;
+      throw out;
+    }
   };
+}
+function $argument(type, x, what) {
+  if (x === undefined) throw new $TypeErr(what + $t("no value", "brak wartości"));
+  try {
+    return $conform(type, $from_json(type, x, "json"), "");
+  } catch (e) {
+    if (e instanceof $TypeErr) e.message = what + e.message;
+    throw e;
+  }
 }

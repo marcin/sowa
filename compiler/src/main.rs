@@ -116,6 +116,8 @@ check --ci also checks that the spec has not changed since the PR was approved a
   in the browser, in Node and in Bun. A program with a window also gets a ready page .sowa/index.html. These resources
   work: Terminal, Clock, Random, Files, Window, Speaker and Threads. It needs rustc from rustup and, once, the command:
   rustup target add wasm32-wasip1.
+--target js with build makes a JavaScript module .sowa/app.js with the functions from src/ that take no
+  permissions, so that a web page can call them. --only total,discount picks the functions. It does not need rustc.
 --bun (Deprecated) compiles to JS for Bun. This backend is deprecated and gets no new features.
 --panic-abort (through rustc) is for a program with the Server resource: it is about 2% faster and about 10% smaller,
   but a panic in one request then stops the whole server. A program without a server ends on a panic anyway.
@@ -174,6 +176,8 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
   przeglądarce, w Node i w Bunie. Dla programu z oknem tworzy też gotową stronę .sowa/index.html. Działają zasoby
   Terminal, Clock, Random, Files, Window, Speaker i Threads. Potrzebuje rustc z rustup i raz polecenia:
   rustup target add wasm32-wasip1.
+--target js przy build tworzy moduł JavaScriptu .sowa/app.js z funkcjami z src/ bez uprawnień, żeby mogła je
+  wołać strona. --only total,discount wybiera funkcje. Nie potrzebuje rustc.
 --bun (Deprecated) kompiluje do JS dla Buna. Ten backend jest przestarzały i nie dostaje nowych funkcji.
 --panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
   panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
@@ -305,10 +309,16 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            "--only" if i + 1 < args.len() => {
-                o.only = args[i + 1].split(',').map(String::from).collect();
-                i += 2;
-                continue;
+            a if a == "--only" || a.starts_with("--only=") => {
+                let names = a.strip_prefix("--only=").or_else(|| {
+                    i += 1;
+                    args.get(i).map(String::as_str)
+                });
+                o.only = names.unwrap_or("").split(',').map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect();
+                if o.only.is_empty() {
+                    eprintln!("{}", tr("--only: expected function names, e.g. --only total,discount", "--only: oczekiwano: nazwy funkcji, np. --only total,discount"));
+                    return ExitCode::from(2);
+                }
             }
             "--fake" if i + 1 < args.len() => {
                 fakes.push(args[i + 1].clone());
@@ -399,6 +409,10 @@ fn main() -> ExitCode {
     if (o.wasm || o.js) && !(cmd == "build" && rust && !o.native && !panic_abort) {
         eprintln!("{}", tr("--target works with sowa build (without --native, --panic-abort and --bun)",
             "--target działa z sowa build (bez --native, --panic-abort i --bun)"));
+        return ExitCode::from(2);
+    }
+    if !o.only.is_empty() && !o.js {
+        eprintln!("{}", tr("--only works with sowa build --target js", "--only działa z sowa build --target js"));
         return ExitCode::from(2);
     }
     if o.native && !cfg!(sowa_native) {
@@ -679,9 +693,11 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         }
         let mut g = codegen::Gen::new(&env);
         let js = g.web(&fns);
-        if !g.not_in_bun.is_empty() {
-            print_diags(tr("error", "błąd"), &g.not_in_bun);
-            return Ok(ExitCode::FAILURE);
+        g.diags.append(&mut g.not_in_bun);
+        if !g.diags.is_empty() {
+            print_diags(tr("error", "błąd"), &g.diags);
+            return Err(tr("--only total,discount picks functions that do without it (docs/browser.md)",
+                "--only total,discount wybiera funkcje, które się bez tego obejdą (docs/browser.md)").into());
         }
         let file = out_dir.join("app.js");
         std::fs::write(&file, js).map_err(|e| format!("{}: {}", file.display(), e))?;

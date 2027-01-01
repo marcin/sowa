@@ -1,5 +1,6 @@
 // Wspólne dla testów z tests/: kopia projektu testowego, uruchomienie sowa i porównanie wyjść.
 #![allow(dead_code)]
+pub mod functions;
 pub mod serwer;
 use std::io::Write;
 use std::path::{Path, PathBuf};

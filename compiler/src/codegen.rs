@@ -12,7 +12,7 @@ use crate::cases::cases;
 use crate::env::*;
 use crate::html::Spot;
 use crate::project::Project;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 // Typy, warianty i funkcje wbudowane, których nie ma w runtime.js.
@@ -25,14 +25,28 @@ const NOT_IN_BUN: [&str; 51] = [
     "replace_at", "password_hash", "password_matches",
 ];
 // Czego nie ma jeszcze w runtime_web.js (--target js).
-const NOT_IN_WEB: [&str; 30] = [
+const NOT_IN_WEB: [&str; 32] = [
     "Float", "Map", "Bytes", "NoKey", "NotText", "parse_date", "NotADate", "parse_ints", "parse_float", "to_float", "floor", "sqrt",
     "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
     "bytes", "to_bytes", "to_text", "to_hex", "slice", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
+    "password_hash", "password_matches",
 ];
 // Metody Terminal, Db, Clock i Random; o Files, ExecutableFiles, Window, Speaker i Threads mówi już typ parametru.
 const METHODS_NOT_IN_BUN: [&str; 10] =
     ["args", "read_line", "lines", "read_bytes", "chunks", "write_bytes", "write_error", "delete", "sleep", "token"];
+
+// Funkcja z katalogu jest w obiekcie o jego nazwie: `sales.total` to `sales = { total: … }`.
+fn by_dir(fns: Vec<(&str, String)>) -> BTreeMap<&str, String> {
+    let (mut out, mut dirs) = (BTreeMap::new(), BTreeMap::<_, Vec<_>>::new());
+    for (name, value) in fns {
+        match name.split_once('.') {
+            Some((dir, own)) => dirs.entry(dir).or_default().push(format!("{own}: {value}")),
+            None => _ = out.insert(name, value),
+        }
+    }
+    out.extend(dirs.into_iter().map(|(dir, fns)| (dir, format!("{{ {} }}", fns.join(", ")))));
+    out
+}
 
 fn no_bun(file: &str, line: usize, what: &str) -> Diag {
     Diag::new(file, line, t!("the Bun backend is outdated and does not support {}; run without --bun", "backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", what))
@@ -379,9 +393,19 @@ impl<'a> Gen<'a> {
         for d in fns {
             self.uses(&d.name);
             let mut cx = Cx::new("", Ret::Plain);
-            let params: Vec<String> = d.params.iter().map(|p| format!("[{}, () => {}]", js_str(&p.name), self.param_ty(p, &mut cx))).collect();
-            writeln!(ends, "const $x_{} = $export({}, {}, [{}]);", d.name, f_(&d.name), js_str(&d.name), params.join(", ")).unwrap();
-            exports.push(format!("$x_{} as {}", d.name, d.name));
+            // Warunek z typu może używać wcześniejszych parametrów, więc typ powstaje z ich wartości.
+            let (mut params, mut before) = (vec![], vec![]);
+            for p in &d.params {
+                params.push(format!("[{}, ({}) => {}]", js_str(&p.name), before.join(", "), self.param_ty(p, &mut cx)));
+                cx.declare(&p.name);
+                before.push(v(&p.name));
+            }
+            exports.push((d.name.as_str(), format!("$export({}, {}, [{}])", f_(&d.name), js_str(&d.name), params.join(", "))));
+        }
+        let mut names = vec![];
+        for (name, value) in by_dir(exports) {
+            writeln!(ends, "const $x_{name} = {value};").unwrap();
+            names.push(format!("$x_{name} as {name}"));
         }
         let mut owner = HashMap::new();
         for (name, (t, _)) in &env.types {
@@ -407,7 +431,7 @@ impl<'a> Gen<'a> {
         }
         let runtime = [include_str!("runtime.js"), include_str!("runtime_web.js")].concat();
         let runtime: String = runtime.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with("//")).flat_map(|l| [l, "\n"]).collect();
-        format!("// sowa build --target js\n{runtime}{types}$init_variants();\n{code}{ends}export {{ {} }};\n", exports.join(", "))
+        format!("// sowa build --target js\n{runtime}{types}$init_variants();\n{code}{ends}export {{ {} }};\n", names.join(", "))
     }
 
     // Testy: przykłady, property, proof, bloki `test` i bloki sowa z dokumentacji.
@@ -931,6 +955,9 @@ impl<'a> Gen<'a> {
         }
         // Biblioteki i tak nie działają w Bunie (project_not_in_bun), a ten generator chodzi też przy check.
         if name.starts_with(crate::rustlib::CALL) {
+            if self.web {
+                self.not_in_bun(cx, line, tr("Rust libraries", "bibliotek w Ruście"));
+            }
             return "undefined".into();
         }
         if let Some((_, is_async)) = builtin_fn(name) {

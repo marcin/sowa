@@ -25,14 +25,21 @@ const $t = (en, pl) => ($lang === "pl" ? pl : en);
 const $SC = 20n;
 const $S = 10n ** $SC;
 
+// Zakres jak w Ruście: i128 z 20 miejscami po przecinku.
+const $MAX = 2n ** 127n - 1n;
+
 class Dec {
-  constructor(m) { this.m = m; }
+  constructor(m) {
+    if (m > $MAX || m < -$MAX - 1n) throw new $TypeErr($t("amount out of range", "kwota poza zakresem"));
+    this.m = m;
+  }
 }
 
 function $dec(s) {
   const t = String(s).trim();
   const m = /^(-)?(\d+)(?:\.(\d+))?$/.exec(t);
-  if (!m) throw new $TypeErr($t(`not an amount: ${JSON.stringify(s)}`, `to nie jest kwota: ${JSON.stringify(s)}`));
+  if (!m) throw new $TypeErr($t(`not an amount: ${JSON.stringify(t)}`, `to nie jest kwota: ${JSON.stringify(t)}`));
+  if (BigInt(m[2]) >= $MAX / $S) throw new $TypeErr($t(`amount out of range: ${t}`, `kwota poza zakresem: ${t}`));
   const frac = (m[3] || "").slice(0, Number($SC)).padEnd(Number($SC), "0");
   const v = BigInt(m[2]) * $S + BigInt(frac || "0");
   return new Dec(m[1] ? -v : v);
@@ -195,6 +202,9 @@ function $html(parts) { return new $Html(parts.reduce((out, [put, x]) => out + p
 
 // ---------- wyświetlanie ----------
 
+// Nazwa bez nazwy biblioteki: `Pln` dla `slownie.Pln`. Taka jest w to_string i w JSON-ie.
+const $own = (n) => n.slice(n.lastIndexOf(".") + 1);
+
 // to_string: tekst dla człowieka.
 function $disp(x) {
   if (typeof x === "string") return x;
@@ -203,12 +213,11 @@ function $disp(x) {
   if (x instanceof $Date) return $date_text(x);
   if (x instanceof $DateTime) return $dt_text(x, " ");
   if (x instanceof $Html) return x.s;
-  if (x && x.$v && Object.keys(x).length === 1) return x.$v;
-  return $show(x);
+  return $show(x, $own);
 }
 
 // Zapis wartości w komunikatach testów: jak w kodzie Sowy.
-function $show(x) {
+function $show(x, own = (n) => n) {
   if (x === undefined) return $t("(no value)", "(brak wartości)");
   if (x === null) return "null";
   if (typeof x === "string") return JSON.stringify(x);
@@ -217,14 +226,14 @@ function $show(x) {
   if (x instanceof $Date) return $date_text(x);
   if (x instanceof $DateTime) return $dt_text(x, "T");
   if (x instanceof $Html) return `html${JSON.stringify(x.s)}`;
-  if (Array.isArray(x)) return `[${x.map($show).join(", ")}]`;
-  if (typeof x === "function") return "(funkcja)";
+  if (Array.isArray(x)) return `[${x.map((y) => $show(y, own)).join(", ")}]`;
+  if (typeof x === "function") return $t("(function)", "(funkcja)");
   if (x.$cap) return `(${x.$cap})`;
   const name = x.$r || x.$v;
   if (name) {
     const fs = Object.keys(x).filter((k) => k[0] !== "$");
-    if (fs.length === 0) return name;
-    return `${name}(${fs.map((k) => `${k}: ${$show(x[k])}`).join(", ")})`;
+    if (fs.length === 0) return own(name);
+    return `${own(name)}(${fs.map((k) => `${k}: ${$show(x[k], own)}`).join(", ")})`;
   }
   return String(x);
 }
@@ -246,13 +255,25 @@ function $eq(a, b) {
   return false;
 }
 
+// Kolejność znaków jak w Ruście. Znak spoza podstawowych 65536 to w JavaScripcie dwie jednostki od D800 do DFFF,
+// a jest większy także od znaków od E000.
+function $cmp_text(a, b) {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const x = a.charCodeAt(i), y = b.charCodeAt(i);
+    if (x === y) continue;
+    const [p, q] = [x, y].map((c) => c >= 0xd800 && c < 0xe000);
+    return p === q ? Math.sign(x - y) : p ? 1 : -1;
+  }
+  return Math.sign(a.length - b.length);
+}
 function $cmp(a, b) {
   if (typeof a === "number" && typeof b === "number") return a < b ? -1 : a > b ? 1 : 0;
   if ($isnum(a) && $isnum(b)) {
     const x = $D(a).m, y = $D(b).m;
     return x < y ? -1 : x > y ? 1 : 0;
   }
-  if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
+  if (typeof a === "string" && typeof b === "string") return $cmp_text(a, b);
   if ((a instanceof $Date && b instanceof $Date) || (a instanceof $DateTime && b instanceof $DateTime)) {
     return Math.sign(a.key() - b.key());
   }
@@ -362,7 +383,9 @@ function $is(d, v) {
 // Sprawdza wartość z typem i zwraca ją po zamianie Int na Money. Rzuca błąd programu.
 function $conform(d, v, what) {
   const fail = (why) => {
-    throw new $TypeErr(`${what ? what + ": " : ""}${$show(v)} ${$t("is not", "nie jest")} ${$tname(d)}${why ? " (" + why + ")" : ""}`);
+    // „f: parameter x” stoi w programie, a program jest ten sam w obu językach.
+    const at = what && $t(what, what.replace(": parameter ", ": parametr "));
+    throw new $TypeErr(`${at ? at + ": " : ""}${$show(v)} ${$t("is not", "nie jest")} ${$tname(d)}${why ? " (" + why + ")" : ""}`);
   };
   switch (d.k) {
     case "any": return v;
@@ -533,6 +556,7 @@ class $JNum {
   constructor(t) { this.t = t; }
 }
 
+const $no_field = () => new $TypeErr($t("NoField can be written as JSON only as a field of a record or variant", "NoField da się zapisać w JSON tylko jako pole rekordu albo wariantu"));
 function $json(x) {
   if (typeof x === "string") return JSON.stringify(x);
   if (typeof x === "number" || typeof x === "boolean") return String(x);
@@ -541,11 +565,14 @@ function $json(x) {
   if (x instanceof $DateTime) return JSON.stringify($dt_text(x, "T"));
   if (x instanceof $Html) return JSON.stringify(x.s);
   if (Array.isArray(x)) return `[${x.map($json).join(",")}]`;
-  if (x && x.$r) return `{${Object.keys($fields_of(x)).map((k) => `${JSON.stringify(k)}:${$json(x[k])}`).join(",")}}`;
-  if (x && x.$v) {
-    const fs = Object.keys($fields_of(x));
-    if (fs.length === 0) return JSON.stringify(x.$v);
-    return `{"$v":${JSON.stringify(x.$v)},${fs.map((k) => `${JSON.stringify(k)}:${$json(x[k])}`).join(",")}}`;
+  if ($isv(x, "NoValue")) return "null";
+  if ($isv(x, "NoField")) throw $no_field();
+  if (x && (x.$r || x.$v)) {
+    const fs = Object.entries($fields_of(x));
+    if (x.$v && fs.length === 0) return JSON.stringify($own(x.$v));
+    const all = fs.filter(([, v]) => !$isv(v, "NoField")).map(([k, v]) => `${JSON.stringify(k)}:${$json(v)}`);
+    if (x.$v) all.unshift(`"$v":${JSON.stringify($own(x.$v))}`);
+    return `{${all.join(",")}}`;
   }
   throw new $TypeErr($t(`cannot be written as JSON: ${$show(x)}`, `nie da się zapisać w JSON: ${$show(x)}`));
 }
@@ -559,7 +586,7 @@ function $jparse(s) {
     ws();
     const c = s[i];
     if (c === "{") {
-      i++; const o = {}; ws();
+      i++; const o = Object.create(null); ws();
       if (s[i] === "}") { i++; return o; }
       for (;;) {
         ws(); if (s[i] !== '"') bad();
@@ -602,9 +629,10 @@ function $jparse(s) {
 }
 
 // buyer_name=Firma&lines[0].name=Usługa → {buyer_name: "Firma", lines: [{name: "Usługa"}]}
+// Obiekty bez prototypu, bo klucz `__proto__` z adresu strony zmieniałby inaczej wszystkie obiekty.
 function $form_parse(s) {
   if (s && !s.includes("=")) throw new $TypeErr($t("the text is neither JSON nor a form", "tekst nie jest JSON-em ani formularzem"));
-  const root = {};
+  const root = Object.create(null);
   const dec = (x) => {
     try { return decodeURIComponent(x.replace(/\+/g, " ")); } catch { throw new $TypeErr($t("invalid form encoding", "niepoprawne kodowanie formularza")); }
   };
@@ -614,12 +642,12 @@ function $form_parse(s) {
     const key = dec(eq < 0 ? pair : pair.slice(0, eq));
     const value = eq < 0 ? "" : dec(pair.slice(eq + 1));
     const path = [];
-    for (const m of key.matchAll(/([^.[\]]+)|\[(\d+)\]/g)) path.push(m[2] !== undefined ? Number(m[2]) : m[1]);
+    for (const m of key.matchAll(/([^.[\]]+)|\[(\d+)\]/g)) path.push(m[1] ?? (m[2].replace(/^0+(?=.)/, "")));
     if (path.length === 0) continue;
     let o = root;
     for (let k = 0; k < path.length - 1; k++) {
       const p = path[k];
-      if (o[p] === undefined || typeof o[p] !== "object") o[p] = typeof path[k + 1] === "number" ? {} : {};
+      if (o[p] === undefined || typeof o[p] !== "object") o[p] = Object.create(null);
       o = o[p];
     }
     o[path[path.length - 1]] = value;
@@ -638,7 +666,7 @@ function $as_array(j, mode) {
 }
 
 function $from_json(d, j, mode) {
-  const bad = () => { throw new $TypeErr($t(`the data does not fit ${$tname(d)}: ${j instanceof $JNum ? j.t : JSON.stringify(j)}`, `dane nie pasują do ${$tname(d)}: ${j instanceof $JNum ? j.t : JSON.stringify(j)}`)); };
+  const bad = () => { throw new $TypeErr($t(`the data does not fit ${$tname(d)}: ${$j_text(j)}`, `dane nie pasują do ${$tname(d)}: ${$j_text(j)}`)); };
   switch (d.k) {
     case "any": return j;
     case "prim": {
@@ -668,25 +696,13 @@ function $from_json(d, j, mode) {
     case "refine": return $conform(d, $from_json(d.b, j, mode), "");
     case "rec": {
       if (!j || typeof j !== "object" || Array.isArray(j) || j instanceof $JNum) bad();
-      const fs = {};
-      for (const [f, fd] of d.f) {
-        if (j[f] === undefined) {
-          const none = ["NoField", "NoValue"].find((n) => $allows(fd, n));
-          if (none) { fs[f] = $V[none]; continue; }
-          if ($target_list(fd)) { fs[f] = []; continue; }
-          throw new $TypeErr($t(`${d.n}: missing field ${f}`, `${d.n}: brak pola ${f}`));
-        }
-        fs[f] = $from_json(fd, j[f], mode);
-      }
-      return $mk(d.n, fs);
+      return $mk(d.n, $read_fields(d.n, d.f, j, mode));
     }
     case "var": {
       const fs = $VD[d.n];
-      if (!fs) { if (d.n === "NoValue" ? j === null : j === d.n && j !== "NoField") return $V[d.n]; bad(); }
-      if (!j || j.$v !== d.n) bad();
-      const o = {};
-      for (const [f, fd] of fs) o[f] = $from_json(fd, j[f], mode);
-      return $mkv(d.n, o);
+      if (!fs) { if (d.n === "NoValue" ? j === null : j === $own(d.n) && j !== "NoField") return $V[d.n]; bad(); }
+      if (!j || j.$v !== $own(d.n)) bad();
+      return $mkv(d.n, $read_fields(d.n, fs, j, mode));
     }
     case "union":
       for (const a of d.a) {
@@ -696,6 +712,31 @@ function $from_json(d, j, mode) {
     case "cap": bad();
   }
   bad();
+}
+// Początek danych w komunikacie.
+function $j_text(j) {
+  const text = (x) => {
+    if (x instanceof $JNum) return x.t;
+    if (Array.isArray(x)) return `[${x.map(text).join(",")}]`;
+    if (x === null || typeof x !== "object") return JSON.stringify(x) ?? "null";
+    return `{${Object.entries(x).filter(([, y]) => y !== undefined).map(([k, y]) => `${JSON.stringify(k)}:${text(y)}`).join(",")}}`;
+  };
+  const t = text(j);
+  return t.length > 200 ? `${t.slice(0, 200)}…` : t;
+}
+// Pole, którego nie ma w danych, to NoField albo NoValue, jeśli typ je dopuszcza, a inaczej błąd. Lista jest wtedy
+// pusta tylko w formularzu i we własnej bazie ("db"), gdzie rekord mógł powstać przed dodaniem pola.
+function $read_fields(n, fs, j, mode) {
+  const out = {};
+  for (const [f, fd] of fs) {
+    const x = Object.hasOwn(j, f) ? j[f] : undefined;
+    const none = x === undefined && ["NoField", "NoValue"].find((n) => $allows(fd, n));
+    if (x !== undefined) out[f] = $from_json(fd, x, mode);
+    else if (none) out[f] = $V[none];
+    else if (mode !== "json" && $target_list(fd)) out[f] = $conform(fd, [], f);
+    else throw new $TypeErr($t(`${n}: missing field ${f}`, `${n}: brak pola ${f}`));
+  }
+  return out;
 }
 // Czy typ dopuszcza wariant n.
 function $allows(d, n) {
@@ -738,12 +779,6 @@ const $b = {
     const out = [];
     for (const x of xs) if (!out.some((y) => $eq(x, y))) out.push(x);
     return out;
-  },
-  sort_by: async (xs, fn) => {
-    const keyed = [];
-    for (const x of xs) keyed.push([await fn(x), x]);
-    keyed.sort((a, b) => $cmp(a[0], b[0]));
-    return keyed.map((k) => k[1]);
   },
   len: (x) => (typeof x === "string" ? [...x].length : Array.isArray(x) ? x.length : $len_err(x)),
   trim: (s) => s.trim(),
