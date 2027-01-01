@@ -3,9 +3,10 @@
 // Bazę kompilator wyjmuje przez `git archive` do katalogu tymczasowego i wczytuje jak zwykły
 // projekt. Potem porównuje sowa.toml, typy i sygnatury z src/, przykłady, property i bloki
 // sowa w docs/. Każda zmiana dostaje kategorię, a lista idzie od najbardziej ryzykownej:
-// uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe. Czy warunek jest luźniejszy,
-// rozstrzyga solver (solver.rs). Kod w impl/ jest tylko liczony, a zmienione pliki z katalogów `static`
-// wymienione.
+// uprawnienie, osłabienie, usunięty test, psuje aplikacje (tylko w bibliotece), rozszerzenie,
+// zwykłe. Czy warunek jest luźniejszy, rozstrzyga solver (solver.rs). Kod w impl/ jest tylko
+// liczony, a zmienione pliki z katalogów `static` wymienione. W bibliotece na końcu stoi numer
+// następnej wersji (`version`).
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
@@ -28,6 +29,8 @@ enum Cat {
     Cap,
     Weak,
     Test,
+    // Tylko w bibliotece: aplikacja, która z niej korzysta, może się przestać kompilować.
+    Break,
     Wide,
     Plain,
 }
@@ -38,14 +41,35 @@ impl Cat {
             Cat::Cap => tr("permission", "uprawnienie"),
             Cat::Weak => tr("weakened", "osłabienie"),
             Cat::Test => tr("deleted test", "usunięty test"),
+            Cat::Break => tr("breaks apps", "psuje aplikacje"),
             Cat::Wide => tr("extended", "rozszerzenie"),
             Cat::Plain => tr("ordinary", "zwykłe"),
         }
     }
 }
 
+// Ile zmiana waży dla aplikacji, które używają biblioteki: którą liczbę wersji trzeba podnieść.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Level {
+    // Nie zmienia tego, co biblioteka obiecuje.
+    Patch,
+    // Obiecuje więcej, a stare użycia działają dalej.
+    Minor,
+    // Stare użycie może się nie skompilować albo dostać coś, czego dotąd nie było.
+    Major,
+}
+
+// To, co widzi aplikacja: nazwy z src/<nazwa>.sowa w starej albo nowej wersji.
+struct Api {
+    names: BTreeSet<String>,
+    // Typy, które aplikacja podaje w parametrach i które dostaje w wynikach, razem z typami w środku.
+    inputs: BTreeSet<String>,
+    outputs: BTreeSet<String>,
+}
+
 struct Change {
     cat: Cat,
+    level: Level,
     sym: String,
     loc: String,
     text: String,
@@ -103,6 +127,41 @@ impl<'a> Side<'a> {
     fn test_fns(&self) -> Vec<(&'a str, &'a FnDecl, &'a SourceFile)> {
         let all = self.env.fns.iter().filter(|(_, i)| i.is_test());
         all.filter_map(|(n, i)| i.imp.map(|(d, f)| (n.as_str(), d, f))).collect()
+    }
+
+    // Funkcje i typy, które widzi aplikacja, gdy ten projekt jest biblioteką.
+    fn public(&self) -> BTreeSet<&'a str> {
+        let files = self.p.files.iter().filter(|f| !f.is_impl && f.module == self.p.name);
+        let items = files.flat_map(|f| &f.items);
+        items
+            .map(|it| match it {
+                Item::Type(t) => t.name.as_str(),
+                Item::Fn(d) => d.name.as_str(),
+            })
+            .collect()
+    }
+
+    // Nazwy typów z `t` i ze środka tych typów: pola, warianty, elementy listy.
+    fn reach(&self, t: &TypeExpr, out: &mut BTreeSet<String>) {
+        for a in t.alts() {
+            let TypeExpr::Name { name, args, fields, .. } = a else { continue };
+            args.iter().for_each(|x| self.reach(x, out));
+            fields.iter().flatten().for_each(|f| self.reach(&f.ty, out));
+            if !out.insert(name.clone()) {
+                continue;
+            }
+            match self.env.types.get(name).map(|(t, _)| &t.body) {
+                Some(TypeBody::Rhs(terms)) => terms.iter().for_each(|x| self.reach(x, out)),
+                Some(TypeBody::Record(fs)) => fs.iter().for_each(|f| self.reach(&f.ty, out)),
+                None => {
+                    // Sam wariant w sygnaturze: liczy się też typ, w którym go zapisano.
+                    let Some(v) = self.env.variants.get(name) else { continue };
+                    v.fields.into_iter().flatten().for_each(|f| self.reach(&f.ty, out));
+                    let has = |t: &TypeDecl| matches!(&t.body, TypeBody::Rhs(xs) if xs.iter().any(|x| matches!(x, TypeExpr::Name { name: n, .. } if n == name)));
+                    out.extend(self.spec_types().into_iter().filter(|(_, (t, _))| has(t)).map(|(n, _)| n.to_string()));
+                }
+            }
+        }
     }
 
     fn is_refine(&self, t: &TypeExpr) -> bool {
@@ -227,15 +286,53 @@ enum TyCmp {
 struct Rv<'a> {
     old: Side<'a>,
     new: Side<'a>,
+    // None, gdy projekt nie jest biblioteką.
+    api: Option<Api>,
     out: RefCell<Vec<Change>>,
 }
 
 const ARROW: &str = "  →  ";
 
 impl<'a> Rv<'a> {
+    fn new(old: (&'a Project, &'a Env<'a>), new: (&'a Project, &'a Env<'a>)) -> Rv<'a> {
+        let side = |(p, env): (&'a Project, &'a Env<'a>)| Side { p, env, lines: RefCell::new(BTreeMap::new()) };
+        let (old, new) = (side(old), side(new));
+        let api = library::is_library(new.p).then(|| {
+            let was = old.public();
+            let (mut inputs, mut outputs) = (BTreeSet::new(), BTreeSet::new());
+            for (d, _) in old.spec_fns().into_iter().filter(|(n, _)| was.contains(n)).map(|(_, x)| x) {
+                d.params.iter().for_each(|p| old.reach(&p.ty, &mut inputs));
+                d.ret.iter().for_each(|r| old.reach(r, &mut outputs));
+            }
+            Api { names: was.into_iter().chain(new.public()).map(str::to_string).collect(), inputs, outputs }
+        });
+        Rv { old, new, api, out: RefCell::new(vec![]) }
+    }
+
+    // Wszystkie zmiany w specyfikacji i testach, od najbardziej ryzykownej.
+    fn changes(&self) -> Vec<Change> {
+        self.toml();
+        self.library();
+        self.types();
+        self.fns();
+        self.cases();
+        self.docs();
+        let mut all = self.out.take();
+        // Kolejność kategorii jest stała, a w kategorii zostaje kolejność z plików.
+        all.sort_by_key(|c| c.cat);
+        all
+    }
+
     fn push(&self, cat: Cat, sym: &str, loc: String, text: String, note: Option<String>) {
+        self.push_api(Level::Patch, cat, sym, loc, text, note);
+    }
+
+    // Zmiana, którą może zauważyć aplikacja, gdy `sym` jest publiczną częścią biblioteki.
+    fn push_api(&self, level: Level, cat: Cat, sym: &str, loc: String, text: String, note: Option<String>) {
+        let level = self.level(sym, level);
         self.out.borrow_mut().push(Change {
-            cat,
+            cat: if level == Level::Major && cat > Cat::Break { Cat::Break } else { cat },
+            level,
             sym: sym.to_string(),
             loc,
             text,
@@ -244,9 +341,23 @@ impl<'a> Rv<'a> {
         });
     }
 
-    fn push_cap(&self, sym: &str, loc: String, text: String, caps: Vec<String>) {
+    fn level(&self, sym: &str, level: Level) -> Level {
+        if self.api.as_ref().is_some_and(|a| a.names.contains(sym)) { level } else { Level::Patch }
+    }
+
+    // Ile waży ostrzejszy i luźniejszy typ. Aplikacja podaje wartość w parametrze, więc psuje ją ostrzejszy,
+    // a wynik czyta, więc psuje ją luźniejszy. Typu, którego nie ma w żadnej funkcji, używa sama na oba sposoby.
+    fn risk(&self, ty: &str) -> (Level, Level) {
+        let Some(a) = &self.api else { return (Level::Patch, Level::Patch) };
+        let (given, got) = (a.inputs.contains(ty), a.outputs.contains(ty));
+        let of = |bad: bool| if bad { Level::Major } else { Level::Minor };
+        (of(given || !got), of(got || !given))
+    }
+
+    fn push_cap(&self, level: Level, sym: &str, loc: String, text: String, caps: Vec<String>) {
         self.out.borrow_mut().push(Change {
             cat: Cat::Cap,
+            level: self.level(sym, level),
             sym: sym.to_string(),
             loc,
             text,
@@ -339,12 +450,13 @@ impl<'a> Rv<'a> {
         }
     }
 
-    fn emit(&self, c: TyCmp, looser: Cat, sym: &str, loc: String, text: String) {
+    // `risk`: ile waży dla aplikacji ostrzejszy i luźniejszy warunek w tym miejscu.
+    fn emit(&self, c: TyCmp, looser: Cat, risk: (Level, Level), sym: &str, loc: String, text: String) {
         match c {
             TyCmp::Same => self.push(Cat::Plain, sym, loc, text, Some(tr("same meaning", "to samo znaczenie").into())),
-            TyCmp::Stricter => self.push(Cat::Plain, sym, loc, text, Some(tr("stricter condition", "ostrzejszy warunek").into())),
-            TyCmp::Looser(n) => self.push(looser, sym, loc, text, Some(n)),
-            TyCmp::Unknown => self.push(looser, sym, loc, text, Some(tr("could not compare", "nie udało się porównać").into())),
+            TyCmp::Stricter => self.push_api(risk.0, Cat::Plain, sym, loc, text, Some(tr("stricter condition", "ostrzejszy warunek").into())),
+            TyCmp::Looser(n) => self.push_api(risk.1, looser, sym, loc, text, Some(n)),
+            TyCmp::Unknown => self.push_api(Level::Major, looser, sym, loc, text, Some(tr("could not compare", "nie udało się porównać").into())),
         }
     }
 
@@ -378,6 +490,40 @@ impl<'a> Rv<'a> {
             }
         }
         format!("{}{}{}", old, ARROW, new)
+    }
+
+    // ---------- biblioteka ----------
+
+    // Nazwa i to, co widać z aplikacji. Ten sam typ albo funkcja w innym pliku src/ to dla projektu żadna zmiana,
+    // a dla aplikacji wszystko: publiczny jest tylko src/<nazwa>.sowa.
+    fn library(&self) {
+        let Some(api) = &self.api else { return };
+        let (old, new) = (&self.old.p.name, &self.new.p.name);
+        if old != new {
+            self.out.borrow_mut().push(Change {
+                cat: Cat::Break,
+                level: Level::Major,
+                sym: new.clone(),
+                loc: "sowa.toml".into(),
+                text: t!("library name: {}{}{}", "nazwa biblioteki: {}{}{}", old, ARROW, new),
+                note: None,
+                caps: vec![],
+            });
+        }
+        let places = |s: &Side| -> BTreeMap<String, String> {
+            let types = s.spec_types().into_iter().map(|(n, (t, f))| (n.to_string(), format!("{}:{}", f.path, t.line)));
+            types.chain(s.spec_fns().into_iter().map(|(n, (d, f))| (n.to_string(), format!("{}:{}", f.path, d.line)))).collect()
+        };
+        let (was, now, before, after) = (self.old.public(), self.new.public(), places(&self.old), places(&self.new));
+        for name in &api.names {
+            let (Some(_), Some(loc)) = (before.get(name), after.get(name)) else { continue };
+            let (level, text) = match (was.contains(name.as_str()), now.contains(name.as_str())) {
+                (true, false) => (Level::Major, t!("no longer in {}/{}.sowa, so apps cannot see it", "już nie w {}/{}.sowa, więc aplikacja tego nie widzi", self.new.p.src_dir, new)),
+                (false, true) => (Level::Minor, t!("now in {}/{}.sowa, so apps can see it", "teraz w {}/{}.sowa, więc widzi to aplikacja", self.new.p.src_dir, new)),
+                _ => continue,
+            };
+            self.push_api(level, Cat::Plain, name, loc.clone(), text, None);
+        }
     }
 
     // ---------- sowa.toml ----------
@@ -564,16 +710,16 @@ impl<'a> Rv<'a> {
         for f in nf {
             let loc = format!("{}:{}", path, f.line);
             match of.iter().find(|x| x.name == f.name) {
-                None => self.push(Cat::Plain, sym, loc, t!("{}new field {}: {}", "{}nowe pole {}: {}", prefix, f.name, f.ty), None),
+                None => self.push_api(Level::Major, Cat::Plain, sym, loc, t!("{}new field {}: {}", "{}nowe pole {}: {}", prefix, f.name, f.ty), None),
                 Some(x) if x.ty.to_string() != f.ty.to_string() => {
                     let c = self.cmp_ty(&x.ty, &f.ty, &[]);
-                    self.emit(c, Cat::Weak, sym, loc, t!("{}field {}: {}", "{}pole {}: {}", prefix, f.name, Rv::change_text(&x.ty, &f.ty)));
+                    self.emit(c, Cat::Weak, self.risk(sym), sym, loc, t!("{}field {}: {}", "{}pole {}: {}", prefix, f.name, Rv::change_text(&x.ty, &f.ty)));
                 }
                 _ => {}
             }
         }
         for x in of.iter().filter(|x| !nf.iter().any(|f| f.name == x.name)) {
-            self.push(Cat::Plain, sym, format!("{}:{}", path, x.line), t!("{}deleted field {}", "{}usunięte pole {}", prefix, x.name), None);
+            self.push_api(Level::Major, Cat::Plain, sym, format!("{}:{}", path, x.line), t!("{}deleted field {}", "{}usunięte pole {}", prefix, x.name), None);
         }
     }
 
@@ -582,7 +728,7 @@ impl<'a> Rv<'a> {
         for (name, (t, f)) in &nt {
             let loc = format!("{}:{}", f.path, t.line);
             let Some((o, _)) = ot.get(name) else {
-                self.push(Cat::Plain, name, loc, tr("new type", "nowy typ").into(), None);
+                self.push_api(Level::Minor, Cat::Plain, name, loc, tr("new type", "nowy typ").into(), None);
                 continue;
             };
             self.dirs(name, &loc, &o.directives, &t.directives);
@@ -593,7 +739,7 @@ impl<'a> Rv<'a> {
                 {
                     if a[0].to_string() != b[0].to_string() {
                         let c = self.cmp_ty(&a[0], &b[0], &[]);
-                        self.emit(c, Cat::Weak, name, loc, Rv::change_text(&a[0], &b[0]));
+                        self.emit(c, Cat::Weak, self.risk(name), name, loc, Rv::change_text(&a[0], &b[0]));
                     }
                 }
                 (TypeBody::Rhs(a), TypeBody::Rhs(b))
@@ -628,17 +774,17 @@ impl<'a> Rv<'a> {
                         };
                         let fns = self.in_results(&leaf);
                         if fns.is_empty() {
-                            self.push(Cat::Plain, name, tloc, t!("new variant {}", "nowy wariant {}", v), None);
+                            self.push_api(self.risk(name).1, Cat::Plain, name, tloc, t!("new variant {}", "nowy wariant {}", v), None);
                         } else {
                             let mut list = fns.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
                             if fns.len() > 3 {
                                 list.push_str(&t!(" and {} more", " i {} innych", fns.len() - 3));
                             }
-                            self.push(Cat::Weak, name, tloc, t!("new variant {}", "nowy wariant {}", v), Some(t!("in the result of {}", "w wyniku {}", list)));
+                            self.push_api(self.risk(name).1, Cat::Weak, name, tloc, t!("new variant {}", "nowy wariant {}", v), Some(t!("in the result of {}", "w wyniku {}", list)));
                         }
                     }
                     for v in ol.iter().filter(|v| !nl.contains(v)) {
-                        self.push(Cat::Plain, name, loc.clone(), t!("deleted variant {}", "usunięty wariant {}", v), None);
+                        self.push_api(Level::Major, Cat::Plain, name, loc.clone(), t!("deleted variant {}", "usunięty wariant {}", v), None);
                     }
                     // Ten sam człon po obu stronach: pola wariantu albo warunek.
                     for term in b {
@@ -652,13 +798,14 @@ impl<'a> Rv<'a> {
                             self.fields(name, &f.path, &format!("{}: ", key(term)), fa, fb);
                         } else if x.to_string() != term.to_string() && self.new.is_refine(term) {
                             let c = self.cmp_ty(x, term, &[]);
-                            self.emit(c, Cat::Weak, name, tloc, Rv::change_text(x, term));
+                            self.emit(c, Cat::Weak, self.risk(name), name, tloc, Rv::change_text(x, term));
                         }
                     }
                 }
                 _ => {
                     let show = |t: &TypeDecl| docslock::type_text(t).replace('\n', ";");
-                    self.push(
+                    self.push_api(
+                        Level::Major,
                         Cat::Weak,
                         name,
                         loc,
@@ -670,7 +817,7 @@ impl<'a> Rv<'a> {
         }
         for (name, (o, f)) in &ot {
             if !nt.contains_key(name) {
-                self.push(Cat::Plain, name, format!("{}:{}", f.path, o.line), tr("deleted type", "usunięty typ").into(), None);
+                self.push_api(Level::Major, Cat::Plain, name, format!("{}:{}", f.path, o.line), tr("deleted type", "usunięty typ").into(), None);
             }
         }
     }
@@ -684,13 +831,13 @@ impl<'a> Rv<'a> {
             let Some((o, ofile)) = of.get(name) else {
                 let caps: Vec<&Param> = d.params.iter().filter(|p| is_cap(&p.ty)).collect();
                 if caps.is_empty() {
-                    self.push(Cat::Plain, name, loc, tr("new function", "nowa funkcja").into(), None);
+                    self.push_api(Level::Minor, Cat::Plain, name, loc, tr("new function", "nowa funkcja").into(), None);
                 } else {
                     let tys: Vec<String> = caps.iter().map(|p| p.ty.to_string()).collect();
                     let res: Vec<String> = caps.iter().map(|p| self.annot(&p.name, &p.ty.to_string())).collect();
                     let mut uniq = tys.clone();
                     uniq.dedup();
-                    self.push_cap(name, loc, t!("new function with {} ({})", "nowa funkcja z {} ({})", uniq.join(", "), res.join(", ")), tys);
+                    self.push_cap(Level::Minor, name, loc, t!("new function with {} ({})", "nowa funkcja z {} ({})", uniq.join(", "), res.join(", ")), tys);
                 }
                 continue;
             };
@@ -701,26 +848,27 @@ impl<'a> Rv<'a> {
                 let pt = p.ty.to_string();
                 match o.params.iter().find(|x| x.name == p.name) {
                     None if is_cap(&p.ty) => self.push_cap(
+                        Level::Major,
                         name,
                         ploc,
                         t!("new permission {} ({})", "nowe uprawnienie {} ({})", pt, self.annot(&p.name, &pt)),
                         vec![pt.clone()],
                     ),
-                    None => self.push(Cat::Plain, name, ploc, t!("new parameter {}: {}", "nowy parametr {}: {}", p.name, pt), None),
+                    None => self.push_api(Level::Major, Cat::Plain, name, ploc, t!("new parameter {}: {}", "nowy parametr {}: {}", p.name, pt), None),
                     Some(x) if x.ty.to_string() != pt => {
                         let xt = x.ty.to_string();
                         if is_cap(&x.ty) || is_cap(&p.ty) {
                             let narrower = xt == "Db" && pt == "DbRead" || !is_cap(&p.ty);
                             let text = t!("permission {}: {}{}{}", "uprawnienie {}: {}{}{}", p.name, xt, ARROW, pt);
                             if narrower {
-                                self.push(Cat::Plain, name, ploc, text, None);
+                                self.push_api(Level::Major, Cat::Plain, name, ploc, text, None);
                             } else {
                                 let t = format!("{} ({})", text, self.annot(&p.name, &pt));
-                                self.push_cap(name, ploc, t, vec![pt.clone()]);
+                                self.push_cap(Level::Major, name, ploc, t, vec![pt.clone()]);
                             }
                         } else {
                             let c = self.cmp_ty(&x.ty, &p.ty, &params);
-                            self.emit(c, Cat::Wide, name, ploc, t!("parameter {}: {}", "parametr {}: {}", p.name, Rv::change_text(&x.ty, &p.ty)));
+                            self.emit(c, Cat::Wide, (Level::Major, Level::Minor), name, ploc, t!("parameter {}: {}", "parametr {}: {}", p.name, Rv::change_text(&x.ty, &p.ty)));
                         }
                     }
                     _ => {}
@@ -732,15 +880,30 @@ impl<'a> Rv<'a> {
                 } else {
                     t!("deleted parameter {}", "usunięty parametr {}", x.name)
                 };
-                self.push(Cat::Plain, name, loc.clone(), t, None);
+                self.push_api(Level::Major, Cat::Plain, name, loc.clone(), t, None);
+            }
+            // Argumenty podaje się po kolei, więc ta sama lista w innej kolejności zmienia stare wywołania.
+            let common = |a: &FnDecl, b: &FnDecl| -> Vec<String> {
+                let both = a.params.iter().filter(|p| b.params.iter().any(|x| x.name == p.name));
+                both.map(|p| p.name.clone()).collect()
+            };
+            let (was, now) = (common(o, d), common(d, o));
+            if was != now {
+                let text = t!("parameter order: {}{}{}", "kolejność parametrów: {}{}{}", was.join(", "), ARROW, now.join(", "));
+                self.push_api(Level::Major, Cat::Plain, name, loc.clone(), text, None);
             }
             match (&o.ret, &d.ret) {
                 (Some(a), Some(b)) if a.to_string() != b.to_string() => {
                     let c = self.cmp_ty(a, b, &params);
-                    self.emit(c, Cat::Weak, name, loc.clone(), t!("result: {}", "wynik: {}", Rv::change_text(a, b)));
+                    // `try` oddaje wyżej wszystko poza pierwszym członem, a bez innych członów to błąd.
+                    let (oa, na) = (a.alts(), b.alts());
+                    let same_try = self.old.flatten(oa[0]).0 == self.new.flatten(na[0]).0 && (oa.len() == 1 || na.len() > 1);
+                    let stricter = if same_try { Level::Minor } else { Level::Major };
+                    self.emit(c, Cat::Weak, (stricter, Level::Major), name, loc.clone(), t!("result: {}", "wynik: {}", Rv::change_text(a, b)));
                 }
-                (None, Some(b)) => self.push(Cat::Plain, name, loc.clone(), t!("result: none{}{}", "wynik: brak{}{}", ARROW, b), None),
-                (Some(a), None) => self.push(
+                (None, Some(b)) => self.push_api(Level::Minor, Cat::Plain, name, loc.clone(), t!("result: none{}{}", "wynik: brak{}{}", ARROW, b), None),
+                (Some(a), None) => self.push_api(
+                    Level::Major,
                     Cat::Weak,
                     name,
                     loc.clone(),
@@ -762,7 +925,7 @@ impl<'a> Rv<'a> {
                         let loc = format!("{}:{}", f.path, now);
                         if *k == "proof" {
                             let note = tr("no proof, checked only on random inputs", "bez dowodu, sprawdzane tylko na losowych danych");
-                            self.push(Cat::Weak, name, loc, format!("proof{}property: {}", ARROW, text), Some(note.into()));
+                            self.push_api(Level::Major, Cat::Weak, name, loc, format!("proof{}property: {}", ARROW, text), Some(note.into()));
                         } else {
                             self.push(Cat::Plain, name, loc, format!("property{}proof: {}", ARROW, text), Some(tr("stronger test", "mocniejszy test").into()));
                         }
@@ -771,7 +934,7 @@ impl<'a> Rv<'a> {
                     if self.new.in_cases(name, k, text) {
                         self.push(Cat::Plain, name, loc, t!("{} moved to {}/", "{} przeniesiony do {}/", k, self.new.p.tests_dir), None);
                     } else {
-                        self.push(Cat::Test, name, loc, format!("{} {}", k, text), None);
+                        self.push_api(Level::Major, Cat::Test, name, loc, format!("{} {}", k, text), None);
                     }
                 }
             }
@@ -789,17 +952,17 @@ impl<'a> Rv<'a> {
             if let Some((_, d, to)) = self.new.test_fns().into_iter().find(|x| x.0 == *name) {
                 let (at, moved) = (format!("{}:{}", to.path, d.line), t!("moved to {}/", "przeniesiona do {}/", self.new.p.tests_dir));
                 if self.new.body_text(name) == self.old.body_text(name) {
-                    self.push(Cat::Plain, name, at, moved, None);
+                    self.push_api(Level::Major, Cat::Plain, name, at, moved, None);
                 } else {
-                    self.push(Cat::Test, name, at, t!("{} and changed", "{} i zmieniona", moved), None);
+                    self.push_api(Level::Major, Cat::Test, name, at, t!("{} and changed", "{} i zmieniona", moved), None);
                 }
                 for (k, text, line) in self.old.tests(o, f).iter().filter(|(k, text, _)| !self.new.in_cases(name, k, text)) {
                     self.push(Cat::Test, name, format!("{}:{}", f.path, line), format!("{} {}", k, text), None);
                 }
             } else if o.examples.len() + o.properties.len() > 0 {
-                self.push(Cat::Test, name, loc, t!("deleted function ({})", "usunięta funkcja ({})", counts(&[o])), None);
+                self.push_api(Level::Major, Cat::Test, name, loc, t!("deleted function ({})", "usunięta funkcja ({})", counts(&[o])), None);
             } else {
-                self.push(Cat::Plain, name, loc, tr("deleted function", "usunięta funkcja").into(), None);
+                self.push_api(Level::Major, Cat::Plain, name, loc, tr("deleted function", "usunięta funkcja").into(), None);
             }
         }
         // Nagłówki plików.
@@ -1196,9 +1359,60 @@ fn pad(s: &str, w: usize) -> String {
 // Raport mówi tylko o tym, co się zmieniło. Bez zmian jest pusty.
 pub fn review(p: &Project, env: &Env, reference: &str, mutate: bool) -> Result<String, String> {
     let tmp = std::env::temp_dir().join(format!("sowa-review-{}", std::process::id()));
-    let res = load_base(&p.root, reference, &tmp).map(|base| report(p, env, base, mutate));
+    let res = load_base(&p.root, reference, &tmp).map(|base| {
+        let mut text = report(p, env, base, mutate);
+        if let Some(v) = (!text.is_empty()).then(|| version(p, env, &tmp)).flatten() {
+            text.push_str(&format!("\n{}\n", v));
+        }
+        text
+    });
     let _ = std::fs::remove_dir_all(&tmp);
     res
+}
+
+// Numer, pod którym biblioteka może wyjść: `Wersja: 2.0.0 (ostatnia to 1.0.1), bo …`. Liczy się od ostatniego
+// wydania, a nie od REF, bo na main mogą być zmiany, których jeszcze nikt nie wydał. None, gdy wydania nie było
+// albo nic się od niego nie zmieniło. Tagi należą do biblioteki tylko wtedy, gdy ma ona własne repozytorium.
+fn version(p: &Project, env: &Env, tmp: &Path) -> Option<String> {
+    if !library::is_library(p) || !git(&p.root, &["rev-parse", "--show-prefix"]).ok()?.is_empty() {
+        return None;
+    }
+    let tags = |args: &[&str]| -> Option<Vec<[u32; 3]>> {
+        let out = git(&p.root, args).ok()?;
+        Some(out.lines().filter_map(|t| gitlib::numbers(t.strip_prefix('v')?)).collect())
+    };
+    let [a, b, c] = tags(&["tag", "--merged", "HEAD"])?.into_iter().max()?;
+    let last = format!("{}.{}.{}", a, b, c);
+    let base = match load_base(&p.root, &format!("refs/tags/v{}", last), tmp) {
+        Ok(base) => base?,
+        Err(e) => return Some(t!("Version: cannot work it out, because the last one ({}) does not load:\n  {}", "Wersja: nie da się jej policzyć, bo ostatnia ({}) się nie wczytuje:\n  {}", last, e)),
+    };
+    let benv = Env::of(&base);
+    let rv = Rv::new((&base, &benv), (p, env));
+    let all = rv.changes();
+    if all.is_empty() && rv.impl_stats().0 == 0 {
+        return None;
+    }
+    let level = all.iter().map(|c| c.level).max().unwrap_or(Level::Patch);
+    let mut syms: Vec<&str> = vec![];
+    for c in all.iter().filter(|c| c.level == level) {
+        if !syms.contains(&c.sym.as_str()) {
+            syms.push(&c.sym);
+        }
+    }
+    let more = if syms.len() > 5 { t!(" and {}", " i {}", plural(syms.len() - 5, ["other", "others"], ["inna", "inne", "innych"])) } else { String::new() };
+    let list = format!("{}{}", syms.iter().take(5).copied().collect::<Vec<_>>().join(", "), more);
+    // W 0.x pierwszej liczby się nie zwiększa: o 1.0.0 decyduje człowiek.
+    let (next, why) = match level {
+        Level::Major => (if a == 0 { [0, b + 1, 0] } else { [a + 1, 0, 0] }, t!("it can break apps: {}", "może zepsuć aplikacje: {}", list)),
+        Level::Minor => ([a, b + 1, 0], t!("it gives apps more: {}", "daje aplikacjom więcej: {}", list)),
+        Level::Patch => ([a, b, c + 1], tr("it does not change what the library promises to apps", "nie zmienia tego, co biblioteka obiecuje aplikacjom").to_string()),
+    };
+    let text = next.map(|n| n.to_string()).join(".");
+    // Np. tag na gałęzi, którą scalono jednym nowym commitem, albo wydanie nowsze niż ta gałąź.
+    let taken = tags(&["tag"])?.contains(&next);
+    let note = if taken { t!("\n  note: tag v{} already exists, but not on this branch", "\n  uwaga: tag v{} już jest, ale poza tą gałęzią", text) } else { String::new() };
+    Some(t!("Version: {} (the last one is {}), because {}{}", "Wersja: {} (ostatnia to {}), bo {}{}", text, last, why, note))
 }
 
 // `warunki wyniku: 3 udowodnione, 1 sprawdzany w runtime (line_net)` dla zmienionych funkcji
@@ -1237,27 +1451,8 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
     let fresh = base.is_none();
     let base = base.unwrap_or_else(|| empty_project(p));
     let benv = Env::of(&base);
-    let rv = Rv {
-        old: Side {
-            p: &base,
-            env: &benv,
-            lines: RefCell::new(BTreeMap::new()),
-        },
-        new: Side {
-            p,
-            env,
-            lines: RefCell::new(BTreeMap::new()),
-        },
-        out: RefCell::new(vec![]),
-    };
-    rv.toml();
-    rv.types();
-    rv.fns();
-    rv.cases();
-    rv.docs();
-    let mut all = rv.out.take();
-    // Kolejność kategorii jest stała, a w kategorii zostaje kolejność z plików.
-    all.sort_by_key(|c| c.cat);
+    let rv = Rv::new((&base, &benv), (p, env));
+    let mut all = rv.changes();
     let summary = if fresh {
         let n = all.iter().filter(|c| c.cat == Cat::Plain).count();
         all.retain(|c| c.cat != Cat::Plain);
@@ -1301,13 +1496,15 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
     let fits: Vec<&Change> = all.iter().filter(|c| c.sym.chars().count() <= 24).collect();
     let sw = fits.iter().map(|c| c.sym.chars().count()).max().unwrap_or(0) + 2;
     let lw = fits.iter().map(|c| c.loc.chars().count()).max().unwrap_or(0) + 3;
-    let indent = 1 + iw + 1 + 16 + sw + lw;
+    // „psuje aplikacje” jest najdłuższe, a stoi tylko w bibliotekach.
+    let cw = if all.iter().any(|c| c.cat == Cat::Break) { 17 } else { 16 };
+    let indent = 1 + iw + 1 + cw + sw + lw;
     let last_cap = all.iter().rposition(|c| c.cat == Cat::Cap);
     for (i, c) in all.iter().enumerate() {
         o.push_str(&format!(
             " {:>iw$} {}{}{}{}\n",
             format!("[{}]", i + 1),
-            pad(c.cat.label(), 16),
+            pad(c.cat.label(), cw),
             pad(&c.sym, sw.max(c.sym.chars().count() + 2)),
             pad(&c.loc, lw.max(c.loc.chars().count() + 2)),
             c.text,
