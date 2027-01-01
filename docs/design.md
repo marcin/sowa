@@ -1087,6 +1087,7 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 | uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]`; nowa albo zmieniona biblioteka w `[libraries]` | kod może zrobić coś, czego wcześniej nie mógł |
 | osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku; `proof` zamieniony na `property` | gwarancje, na których polega reszta programu, są słabsze |
 | usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]`; zmieniona albo usunięta [funkcja z `tests/`](#funkcje-tylko-do-testów), np. atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
+| psuje aplikacje | tylko w [bibliotece](libraries.md#numer-wersji): zmiana w jej publicznym pliku, po której stare użycie może się nie skompilować, np. ostrzejszy warunek na parametrze, nowy albo przestawiony parametr, usunięta funkcja, nowe pole rekordu | autor biblioteki nie widzi aplikacji, które jej używają |
 | rozszerzenie | luźniejszy warunek na parametrze | funkcja przyjmuje więcej danych; to widać, ale niczego nie psuje |
 | zwykłe | reszta: nowy przykład, nowe testy w `tests/` (jedna linia na funkcję), nowa czysta funkcja, zmiana `desc` | |
 
