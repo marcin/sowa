@@ -16,22 +16,27 @@ fn sha256(b: Bytes, from: Int, to: Int) -> Bytes
   while k + 64 <= to
     s = mixed(s, words(b, k), keys)
     k = k + 64
-  end = ending(b, k, to, to - from)
+  end = ending(b, k, to, to - from, 64)
   s = mixed(s, words(end, 0), keys)
   if len(end) > 64
     s = mixed(s, words(end, 64), keys)
   return bytes(big32(s.a) + big32(s.b) + big32(s.c) + big32(s.d) + big32(s.e) + big32(s.f) + big32(s.g) + big32(s.h))
 
-// Reszta danych, bajt 128, zera i długość całości w bitach: 64 albo 128 bajtów.
-fn ending(b: Bytes, from: Int, to: Int, size: Int) -> Bytes
+// Reszta danych, bajt 128, zera i długość całości w bitach, razem jeden albo dwa bloki po block bajtów.
+fn ending(b: Bytes, from: Int, to: Int, size: Int, block: Int) -> Bytes
+  example len(ending(to_bytes(pad_left("", 111, "a")), 0, 111, 111, 128)) == 128
+  example len(ending(to_bytes(pad_left("", 112, "a")), 0, 112, 112, 128)) == 256
   var out = []
   var k = from
   while k < to
     out = out + [at(b, k)]
     k = k + 1
   out = out + [128]
-  while len(out) % 64 != 56
+  // SHA-384 ma bloki po 128 bajtów i długość na 16 bajtach, z których pierwsze 8 to zawsze zera.
+  while len(out) % block != block - block / 8
     out = out + [0]
+  if block == 128
+    out = out + big32(0) + big32(0)
   bits = size * 8
   return bytes(out + big32(shift_right(bits, 32)) + big32(low32(bits)))
 
@@ -105,4 +110,137 @@ fn round_keys() -> List<Int>
     2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
     430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
     1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298,
+  ]
+
+// SHA-384 liczy na 64 bitach, a Int jest dokładny do 2⁵³. Każda liczba to więc dwie połówki po 32 bity:
+// górna (nazwa z 1) i dolna (z 2), a przeniesienie z dolnej dodaje się do górnej.
+fn sha384(b: Bytes) -> Bytes
+  high = round_keys() + more_keys()
+  low = low_keys()
+  // Początki ułamków z pierwiastków kwadratowych liczb pierwszych od dziewiątej do szesnastej.
+  var s = [
+    3418070365, 3238371032, 1654270250, 914150663, 2438529370, 812702999, 355462360, 4144912697,
+    1731405415, 4290775857, 2394180231, 1750603025, 3675008525, 1694076839, 1203062813, 3204075428,
+  ]
+  var k = 0
+  while k + 128 <= len(b)
+    s = mixed64(s, words64(b, k), high, low)
+    k = k + 128
+  end = ending(b, k, len(b), len(b), 128)
+  s = mixed64(s, words64(end, 0), high, low)
+  if len(end) > 128
+    s = mixed64(s, words64(end, 128), high, low)
+  var out = []
+  for x in s
+    // Ostatnie dwie z ośmiu liczb nie wchodzą do skrótu.
+    if len(out) < 48
+      out = out + big32(x)
+  return bytes(out)
+
+// 80 słów bloku, każde jako górna i dolna połówka.
+fn words64(b: Bytes, from: Int) -> List<Int>
+  var w = []
+  var k = from
+  while len(w) < 32
+    w = w + [shift_left(at(b, k), 24) + shift_left(at(b, k + 1), 16) + shift_left(at(b, k + 2), 8) + at(b, k + 3)]
+    k = k + 4
+  var i = 32
+  while i < 160
+    x1 = at(w, i - 30)
+    x2 = at(w, i - 29)
+    y1 = at(w, i - 4)
+    y2 = at(w, i - 3)
+    // Obroty o 1 i 8 i przesunięcie o 7, a niżej obroty o 19 i 61 i przesunięcie o 6.
+    a1 = bit_xor(bit_xor(turned(x1, x2, 1), turned(x1, x2, 8)), shift_right(x1, 7))
+    a2 = bit_xor(bit_xor(turned(x2, x1, 1), turned(x2, x1, 8)), turned(x2, x1, 7))
+    b1 = bit_xor(bit_xor(turned(y1, y2, 19), turned(y2, y1, 29)), shift_right(y1, 6))
+    b2 = bit_xor(bit_xor(turned(y2, y1, 19), turned(y1, y2, 29)), turned(y2, y1, 6))
+    sum = at(w, i - 31) + a2 + at(w, i - 13) + b2
+    w = w + [low32(at(w, i - 32) + a1 + at(w, i - 14) + b1 + shift_right(sum, 32)), low32(sum)]
+    i = i + 2
+  return w
+
+// Połówka liczby obróconej w prawo o n < 32: x to ta połówka, a y druga. Przy obrocie o n + 32 zamieniają się miejscami.
+fn turned(x: Int, y: Int, n: Int) -> Int
+  example turned(1, 3, 1) == 2147483648
+  return shift_right(x, n) + shift_left(bit_and(y, shift_left(1, n) - 1), 32 - n)
+
+fn mixed64(s: List<Int>, w: List<Int>, high: List<Int>, low: List<Int>) -> List<Int>
+  var a1 = at(s, 0)
+  var a2 = at(s, 1)
+  var b1 = at(s, 2)
+  var b2 = at(s, 3)
+  var c1 = at(s, 4)
+  var c2 = at(s, 5)
+  var d1 = at(s, 6)
+  var d2 = at(s, 7)
+  var e1 = at(s, 8)
+  var e2 = at(s, 9)
+  var f1 = at(s, 10)
+  var f2 = at(s, 11)
+  var g1 = at(s, 12)
+  var g2 = at(s, 13)
+  var h1 = at(s, 14)
+  var h2 = at(s, 15)
+  var i = 0
+  while i < 80
+    // Obroty e o 14, 18 i 41 oraz a o 28, 34 i 39.
+    p1 = bit_xor(bit_xor(turned(e1, e2, 14), turned(e1, e2, 18)), turned(e2, e1, 9))
+    p2 = bit_xor(bit_xor(turned(e2, e1, 14), turned(e2, e1, 18)), turned(e1, e2, 9))
+    q1 = bit_xor(bit_xor(turned(a1, a2, 28), turned(a2, a1, 2)), turned(a2, a1, 7))
+    q2 = bit_xor(bit_xor(turned(a2, a1, 28), turned(a1, a2, 2)), turned(a1, a2, 7))
+    choice1 = bit_xor(g1, bit_and(e1, bit_xor(f1, g1)))
+    choice2 = bit_xor(g2, bit_and(e2, bit_xor(f2, g2)))
+    most1 = bit_or(bit_and(a1, b1), bit_and(c1, bit_or(a1, b1)))
+    most2 = bit_or(bit_and(a2, b2), bit_and(c2, bit_or(a2, b2)))
+    t2 = h2 + p2 + choice2 + at(low, i) + at(w, 2 * i + 1)
+    t1 = h1 + p1 + choice1 + at(high, i) + at(w, 2 * i) + shift_right(t2, 32)
+    new_e2 = d2 + low32(t2)
+    new_a2 = low32(t2) + q2 + most2
+    h1 = g1
+    h2 = g2
+    g1 = f1
+    g2 = f2
+    f1 = e1
+    f2 = e2
+    e1 = low32(d1 + t1 + shift_right(new_e2, 32))
+    e2 = low32(new_e2)
+    d1 = c1
+    d2 = c2
+    c1 = b1
+    c2 = b2
+    b1 = a1
+    b2 = a2
+    a1 = low32(t1 + q1 + most1 + shift_right(new_a2, 32))
+    a2 = low32(new_a2)
+    i = i + 1
+  end = [a1, a2, b1, b2, c1, c2, d1, d2, e1, e2, f1, f2, g1, g2, h1, h2]
+  var out = []
+  var k = 0
+  while k < 16
+    sum = at(s, k + 1) + at(end, k + 1)
+    out = out + [low32(at(s, k) + at(end, k) + shift_right(sum, 32)), low32(sum)]
+    k = k + 2
+  return out
+
+// Górne połówki stałych SHA-384: pierwsze 64 to round_keys, a te to 16 kolejnych.
+fn more_keys() -> List<Int>
+  return [
+    3391569614, 3515267271, 3940187606, 4118630271, 116418474, 174292421, 289380356, 460393269,
+    685471733, 852142971, 1017036298, 1126000580, 1288033470, 1501505948, 1607167915, 1816402316,
+  ]
+
+// Dolne połówki 80 stałych SHA-384.
+fn low_keys() -> List<Int>
+  return [
+    3609767458, 602891725, 3964484399, 2173295548, 4081628472, 3053834265, 2937671579, 3664609560,
+    2734883394, 1164996542, 1323610764, 3590304994, 4068182383, 991336113, 633803317, 3479774868,
+    2666613458, 944711139, 2341262773, 2007800933, 1495990901, 1856431235, 3175218132, 2198950837,
+    3999719339, 766784016, 2566594879, 3203337956, 1034457026, 2466948901, 3758326383, 168717936,
+    1188179964, 1546045734, 1522805485, 2643833823, 2343527390, 1014477480, 1206759142, 344077627,
+    1290863460, 3158454273, 3505952657, 106217008, 3606008344, 1432725776, 1467031594, 851169720,
+    3100823752, 1363258195, 3750685593, 3785050280, 3318307427, 3812723403, 2003034995, 3602036899,
+    1575990012, 1125592928, 2716904306, 442776044, 593698344, 3733110249, 2999351573, 3815920427,
+    3928383900, 566280711, 3454069534, 4000239992, 1914138554, 2731055270, 3203993006, 320620315,
+    587496836, 1086792851, 365543100, 2618297676, 3409855158, 4234509866, 987167468, 1246189591,
   ]

@@ -1,12 +1,43 @@
 # Biblioteki
 
-Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Na razie działa najprostsza wersja: biblioteka leży w katalogu obok aplikacji i ma typy oraz czyste funkcje. Reszta jest w [planie](#plan).
+Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Biblioteka ma typy i czyste funkcje. Pobiera się ją z gita albo leży w katalogu obok aplikacji. Reszta jest w [planie](#plan).
 
-Przykład: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
+Przykład z gita: program [transfer](../examples/transfer/) używa biblioteki [iban](https://github.com/sowalang/iban). Przykład z katalogu: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
 
 ## Jak użyć
 
-Aplikacja wymienia bibliotekę w `sowa.toml`:
+### Z gita
+
+```sh
+sowa add https://github.com/sowalang/iban          # najnowsza wersja
+sowa add https://github.com/sowalang/iban 1.0.0    # wybrana wersja, także przy zmianie na inną
+```
+
+Polecenie zapisuje źródła biblioteki w `libs/iban/`, a w `sowa.toml` dopisuje linię:
+
+```toml
+[libraries]
+iban = { git = "https://github.com/sowalang/iban", version = "1.0.0", hash = "sha384-c2e68089…" }
+```
+
+Jedno i drugie trafia do commita. Dalej sieć nie jest potrzebna: `sowa check`, `test`, `run` i `build` czytają `libs/` i za każdym razem porównują pliki z hashem.
+
+W kodzie używa się funkcji i typów z nazwą biblioteki:
+
+```
+match iban.read(text)
+  iban.Iban n => terminal.write(iban.grouped(n) + "\n")
+  iban.IbanError => terminal.write_error("zły numer rachunku\n")
+```
+
+- Plików w `libs/` nie zmienia się ręcznie: `sowa check` zgłosi wtedy błąd. Poprawka należy do repozytorium biblioteki i jej nowej wersji.
+- `sowa add` nie nadpisze plików w `libs/`, które ktoś zmienił.
+- Gdy nazwa biblioteki jest w aplikacji [zajęta](#gdy-nazwa-jest-zajęta), `sowa add` sam nadaje inną.
+- Repozytorium prywatne działa, gdy git umie się do niego zalogować. Adres z hasłem albo tokenem to błąd, bo trafiłby do `sowa.toml`.
+
+### Z katalogu obok
+
+Tak używa się bibliotek z tego samego repozytorium. Aplikacja wymienia bibliotekę w `sowa.toml`:
 
 ```toml
 [libraries]
@@ -65,6 +96,41 @@ slownie/
 - **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/`, także z [katalogów](zalozenia.md#katalogi-w-src), i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
 - **Nazwa** z `[project]` musi być taka sama jak w `[libraries]` aplikacji, chyba że [jest tam zajęta](#gdy-nazwa-jest-zajęta). Składa się z małych liter a-z, cyfr i `_`, bo stoi w kodzie przed kropką.
 - **`sowa check` i `sowa test`** działają w katalogu biblioteki jak w każdym projekcie. `sowa run` i `sowa build` kończą się błędem, bo nie ma programu do uruchomienia.
+
+### Jak wydać
+
+1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`.
+2. Wersja to tag `v1.0.0`, zawsze trzy liczby.
+3. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
+
+## Skąd pewność, że nikt nie podmienił biblioteki
+
+Hash w `sowa.toml` to SHA-384 z nazw i treści wszystkich plików biblioteki. Nie ma w nim tylko plików i katalogów o nazwach od kropki, a `sowa check` nie pozwala bibliotece czytać kodu spoza policzonych plików.
+
+| Co się stało | Co to pokaże |
+|---|---|
+| ktoś zmienił plik w `libs/` | `sowa check`, `test`, `run` i `build`: hash się nie zgadza |
+| ktoś zmienił plik i policzył hash od nowa | `sowa check --ci` pobiera wersję z jej adresu jeszcze raz i porównuje, a `sowa review` pisze „ale z inną treścią niż dotąd” |
+| autor albo włamywacz przesunął tag | projekt ma nadal starą treść, a `sowa check --ci` mówi, że pod adresem jest inna |
+| ktoś podmienił dane po drodze | połączenie jest tylko przez `https://`, a od drugiego pobrania pilnuje też hash |
+| biblioteka chce coś uruchomić przy instalacji | nie może: `sowa add` tylko zapisuje pliki, nie ma skryptów instalacyjnych |
+| biblioteka chce wysłać dane albo czytać pliki | nie może: [nie ma uprawnień](#uprawnienia) |
+
+**Hash mówi, że to te same pliki, a nie, że są dobre.** Nie ochroni przed złym kodem, który był w bibliotece już przy pierwszym `sowa add` albo przyszedł z nową wersją. Dlatego nową wersję się czyta: `sowa review --base HEAD libs/iban` pokazuje, co zmieniło się w znaczeniu, np. luźniejszy warunek, nową funkcję albo inny wynik dla tych samych danych. Zły kod w bibliotece w Sowie może podać zły wynik, liczyć bez końca albo przerwać program, ale sam niczego nie wyśle.
+
+Hash da się sprawdzić bez Sowy, w katalogu biblioteki bez plików od kropki:
+
+```sh
+find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs shasum -a 384 | shasum -a 384
+```
+
+Nazwa algorytmu stoi w hashu (`sha384-…`), więc kiedyś da się go wymienić. Dlaczego SHA-384, a nie commit z gita ani podpis, mówi [przemyslenia.md](przemyslenia.md#biblioteki-z-gita-2027-01-01).
+
+## Gdzie jest skompilowana biblioteka
+
+Nigdzie na stałe. W repozytorium i w wydaniu są tylko źródła, bo tylko je da się przeczytać i porównać z hashem. Kompilator kompiluje bibliotekę razem z aplikacją, a wynik leży w `.sowa/` aplikacji, poza gitem. Ten katalog można zawsze usunąć.
+
+Gotowej wersji trzeba by ufać, że powstała z tych źródeł, i mieć osobną dla każdego systemu i każdej wersji kompilatora. Zysk byłby mały: `sowa check` programu `transfer` razem z biblioteką `iban` trwa mniej niż 0,01 s. Inaczej jest przy [kodzie w Ruście](#kod-w-ruście), który kompiluje się długo. Jego wynik zostaje w `.sowa/rust/`, też tylko na tym komputerze.
 
 ## Kod w Ruście
 
@@ -164,9 +230,17 @@ Biblioteka nie ma zasobów, więc sama nie dostanie sieci, bazy ani zegara. Dzi�
   [1] uprawnienie     slownie    sowa.toml:7       nowa biblioteka ../slownie
 ```
 
-Biblioteka ma własną specyfikację i zatwierdza się ją osobno: `sowa review --base main` w jej katalogu.
+Przy bibliotece z gita widać adres i wersję, a pod spodem polecenie, które pokazuje różnicę w niej samej:
 
-**Ograniczenie:** `sowa review` i `sowa check --ci` w aplikacji nie patrzą na zmiany w plikach biblioteki. Zmiana w `../slownie/src/` nie unieważnia zatwierdzenia aplikacji. Dlatego `src/` i `sowa.toml` biblioteki powinny mieć właściciela w CODEOWNERS, a CI powinno uruchamiać `sowa check --ci` i `sowa test` także w jej katalogu.
+```
+zmieniona biblioteka: https://github.com/sowalang/iban 1.0.0  →  https://github.com/sowalang/iban 1.1.0
+```
+
+Każda zmiana w jej plikach zmienia hash w `sowa.toml`, więc unieważnia zatwierdzenie aplikacji. `sowa check --ci` potrzebuje sieci, bo pobiera biblioteki z gita jeszcze raz.
+
+Biblioteka z katalogu obok ma własną specyfikację i zatwierdza się ją osobno: `sowa review --base main` w jej katalogu.
+
+**Ograniczenie bibliotek z katalogu obok:** `sowa review` i `sowa check --ci` w aplikacji nie patrzą na zmiany w plikach biblioteki. Zmiana w `../slownie/src/` nie unieważnia zatwierdzenia aplikacji. Dlatego `src/` i `sowa.toml` biblioteki powinny mieć właściciela w CODEOWNERS, a CI powinno uruchamiać `sowa check --ci` i `sowa test` także w jej katalogu.
 
 ## Czego jeszcze nie ma
 
@@ -175,7 +249,7 @@ Biblioteka ma własną specyfikację i zatwierdza się ją osobno: `sowa review 
 - bierze uprawnienie w parametrze,
 - używa innej biblioteki.
 
-Biblioteka w Ruście nie ma list, rekordów, `Money` ani błędów z polami, a jej funkcje muszą być w Ruście wszystkie. Nie działa też z `--target wasm`, a `sowa build --native` i `sowa run --native` kompilują wtedy przez rustc.
+Biblioteka w Ruście nie może być z gita: jej `Cargo.toml` pobiera dalsze pakiety, a tych `sowa review` nie pokaże. Nie ma też list, rekordów, `Money` ani błędów z polami, a jej funkcje muszą być w Ruście wszystkie. Nie działa też z `--target wasm`, a `sowa build --native` i `sowa run --native` kompilują wtedy przez rustc.
 
 Biblioteka nie działa z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Currency}` w dokumentacji nie są rozpoznawane.
 
@@ -184,9 +258,11 @@ Biblioteka nie działa z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Cu
 W tej kolejności. Nic z tej listy jeszcze nie działa.
 
 1. **Uprawnienia w parametrach:** najpierw `Http` i `Clock`. Aplikacja przekazuje swój zasób, więc widać, dokąd biblioteka się łączy. `Db` dopiero wtedy, gdy da się je zawęzić do wybranych tabel.
-2. **Biblioteki z gita:** `{ git = "...", version = "1.2.0", hash = "..." }`. Źródła trafiają do `libs/` w repozytorium aplikacji, więc budowanie nie potrzebuje sieci, a zmiana w bibliotece jest w diffie.
-3. **`sowa update`:** przed zmianą wersji uruchamia publiczne przykłady starej wersji na nowym kodzie i pokazuje różnicę w specyfikacji. Osobna kategoria w `sowa review` pokaże zmiany, które psują aplikację, np. ostrzejszy warunek parametru.
+2. **Numer wersji ze specyfikacji:** przed wydaniem Sowa porównuje `src/` z poprzednią wersją i mówi, czy to 1.0.1, 1.1.0 czy 2.0.0. Widzi więcej niż porównanie samych typów: ostrzejszy warunek parametru też psuje aplikację. Takie zmiany dostaną osobną kategorię w `sowa review`.
+3. **Bezpieczniejsza zmiana wersji:** `sowa add` uruchamia publiczne przykłady starej wersji na nowym kodzie i ostrzega przed wersją młodszą niż 7 dni. W [zestawieniu dziesięciu ataków](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html) osiem wykryto przed upływem tygodnia.
 4. **Biblioteki używające bibliotek:** aplikacja wymienia wszystkie, także pośrednie, każdą w jednej wersji.
-5. **Listy i rekordy w bibliotekach w Ruście.**
+5. **Podpis autora biblioteki** algorytmem ML-DSA, gdy będą go powszechnie znały `ssh-keygen` i GitHub.
+6. **Strona z listą bibliotek:** wyszukiwanie i specyfikacje. Nie rozdaje nazw i nie trzyma plików.
+7. **Listy i rekordy w bibliotekach w Ruście,** a potem takie biblioteki z gita, zatwierdzane osobno.
 
-Nie ma w planie publicznego rejestru pakietów. Powody i inne odrzucone warianty są w [przemyslenia.md](przemyslenia.md#biblioteki-2026-12-27).
+Nie ma w planie publicznego rejestru pakietów. Powody i inne odrzucone warianty są w przemyslenia.md: [biblioteki](przemyslenia.md#biblioteki-2026-12-27) i [biblioteki z gita](przemyslenia.md#biblioteki-z-gita-2027-01-01).

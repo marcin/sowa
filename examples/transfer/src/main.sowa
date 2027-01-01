@@ -1,0 +1,12 @@
+desc Podsumowanie przelewu przed wysłaniem.
+
+fn summary(account: iban.Iban, amount: Money(α > 0)) -> String
+  desc Linia, którą użytkownik sprawdza przed wysłaniem.
+  example summary("PL61109010140000071219812874", 123.45) == "Przelew 123.45 zł na rachunek PL61 1090 1014 0000 0712 1981 2874"
+
+fn account_error(e: iban.IbanError) -> String
+  desc Mówi użytkownikowi, co poprawić w numerze rachunku.
+  example account_error(iban.WrongChecksum) == "w numerze rachunku jest literówka"
+
+fn main(terminal: Terminal)
+  desc Pyta o numer rachunku i kwotę i wypisuje podsumowanie.

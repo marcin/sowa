@@ -22,6 +22,7 @@ mod dump;
 mod env;
 mod lexer;
 mod fuse;
+mod gitlib;
 mod graph;
 mod library;
 mod moves;
@@ -42,6 +43,7 @@ mod runtime;
 mod runtime_random;
 mod rust;
 mod rustlib;
+mod sha384;
 mod sign;
 mod solver;
 mod toml;
@@ -71,6 +73,10 @@ polecenia:
                         (+ na -, < na <=, n na n+1 itd.) i pokazuje zmiany, których nie wykrywają
   ask                   pyta o to, czego nie rozstrzyga specyfikacja: podaje proste dane, wynik, którego
                         żaden test nie sprawdza, i gotowy example do dopisania; niczego nie zapisuje
+  add ADRES [WERSJA] [KATALOG]
+                        pobiera bibliotekę z gita, np. https://github.com/sowalang/iban, do libs/ i dopisuje
+                        ją z hashem SHA-384 do sowa.toml; bez wersji bierze najnowszą; wpisanej już
+                        biblioteki zmienia wersję; niczego z niej nie uruchamia
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
                         ryzykownej: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe;
                         z --mutate także testy mutacyjne funkcji ze zmienionych plików impl/
@@ -85,6 +91,7 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
   czyta z API GitHuba przez gh (GITHUB_REPOSITORY, GITHUB_REF, GH_TOKEN). --approved-at COMMIT
   podaje zatwierdzony commit ręcznie i porównuje go z katalogiem roboczym. Przy [review] sign = true
   zatwierdzeniem jest najnowszy commit z review --approve z ważnym podpisem osoby z approvers.
+  Biblioteki z gita pobiera jeszcze raz i porównuje z plikami w libs/.
 
 --watch przy check, test i run powtarza polecenie po każdej zmianie w plikach projektu; działający
   program zatrzymuje i uruchamia od nowa.
@@ -138,6 +145,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if cmd == "add" {
+        return add(&args[1..]);
     }
     let mut fakes = vec![];
     let mut rust = true;
@@ -308,6 +318,31 @@ fn main() -> ExitCode {
     }
 }
 
+fn add(args: &[String]) -> ExitCode {
+    let (version, dir) = match args {
+        [_] => (None, None),
+        [_, v] if gitlib::is_version(v) => (Some(&v[..]), None),
+        [_, d] => (None, Some(d)),
+        [_, v, d] if gitlib::is_version(v) => (Some(&v[..]), Some(d)),
+        _ => {
+            eprintln!("użycie: sowa add ADRES [WERSJA] [KATALOG], np. sowa add https://github.com/sowalang/iban 1.0.0");
+            return ExitCode::from(2);
+        }
+    };
+    let dir = Path::new(dir.map_or(".", |d| d));
+    let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()));
+    match root.and_then(|root| gitlib::add(&root, &args[0], version)) {
+        Ok(msg) => {
+            println!("{}", msg);
+            ExitCode::SUCCESS
+        }
+        Err(msg) => {
+            eprintln!("{}", msg);
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn print_diags(kind: &str, ds: &[Diag]) {
     for d in ds {
         eprintln!("{}: {}", kind, d);
@@ -450,6 +485,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         }
     }
     if cmd == "check" && o.ci {
+        gitlib::confirm(&proj)?;
         let msg = ci::verify(&proj, o.approved_at.as_deref())?;
         println!("{}", msg);
     }

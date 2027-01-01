@@ -28,7 +28,7 @@ fn misplaced(root: String, files: Files) -> List<Diag>
   toml = read_toml(root, files) as Map<String, List<TomlEntry>> or empty_map()
   var out = misplaced_in(root, "", toml, files)
   for e in section(toml, "libraries")
-    match library_dir(e.value)
+    match library_dir(e)
       LibraryDir d =>
         path = d.path
         lib = plain(under(root, path))
@@ -645,7 +645,7 @@ fn own_key(entry: TomlEntry) -> String
 
 // Biblioteka w Ruście stoi w kodzie za `rust.`, więc nie zajmuje swojej nazwy.
 fn is_rust(entry: TomlEntry) -> Bool
-  dir = library_dir(entry.value) as LibraryDir or return false
+  dir = library_dir(entry) as LibraryDir or return false
   return dir.rust
 
 // Czy program używa biblioteki w Ruście: wtedy `rust` jest zajęte.
@@ -667,7 +667,7 @@ fn free_entry(project: Project, entry: TomlEntry) -> String
   while contains(used, key)
     key = name + "_lib" + to_string(i)
     i = i + 1
-  dir = library_dir(entry.value) as LibraryDir or LibraryDir(rust: false, path: "...")
+  dir = library_dir(entry) as LibraryDir or LibraryDir(rust: false, path: "...", git: "")
   return key + " = { " + dir_text(dir) + ", name = " + names.quote(name) + " }"
 
 type LibraryRead
@@ -677,28 +677,39 @@ type LibraryRead
 fn library_error(entry: TomlEntry, message: String) -> LoadError
   return NotLoaded(diags: [toml_diag(entry.line, "[libraries] " + entry.key + ": " + message)])
 
-// Katalog biblioteki z wpisu: `path = "…"`, a gdy jej kod jest w Ruście, `rust = "…"`.
+// Katalog biblioteki z wpisu: `path = "…"`, gdy jej kod jest w Ruście, `rust = "…"`, a przy `git = "…"` miejsce w libs/.
+// git to pola poprawnego wpisu z gita, a w innym pusty tekst.
 type LibraryDir
   rust: Bool
   path: String
+  git: String
 
-fn library_dir(value: TomlValue) -> LibraryDir | NoKey
-  match toml_text(value, "path")
-    String path => return LibraryDir(rust: false, path: path)
-    NoKey => return LibraryDir(rust: true, path: try toml_text(value, "rust"))
+fn library_dir(entry: TomlEntry) -> LibraryDir | NoKey
+  if is_git(entry)
+    place = "libs/" + entry.key
+    match git_library(entry)
+      GitLibrary g => return LibraryDir(rust: false, path: place, git: git_text(g))
+      GitError => return LibraryDir(rust: false, path: place, git: "")
+  match toml_text(entry.value, "path")
+    String path => return LibraryDir(rust: false, path: path, git: "")
+    NoKey => return LibraryDir(rust: true, path: try toml_text(entry.value, "rust"), git: "")
 
 fn dir_text(dir: LibraryDir) -> String
+  if dir.git != ""
+    return dir.git
   if dir.rust
     return "rust = " + names.quote(dir.path)
   return "path = " + names.quote(dir.path)
 
-// Katalog z wpisu, który nie ma innych pól niż name. Pusta ścieżka to zły wpis.
-fn checked_dir(value: TomlValue) -> LibraryDir
-  bad = LibraryDir(rust: false, path: "")
-  match value
+// Katalog z wpisu, który nie ma innych pól niż name. Pusta ścieżka to zły wpis. Pola wpisu z gita sprawdza git_library.
+fn checked_dir(entry: TomlEntry) -> LibraryDir
+  bad = LibraryDir(rust: false, path: "", git: "")
+  match entry.value
     TomlTable t =>
-      dir = library_dir(value) as LibraryDir or return bad
-      if len(t.fields) > 1 && (len(t.fields) > 2 || toml_text(value, "name") is NoKey)
+      dir = library_dir(entry) as LibraryDir or return bad
+      if dir.git != ""
+        return dir
+      if len(t.fields) > 1 && (len(t.fields) > 2 || toml_text(entry.value, "name") is NoKey)
         return bad
       var path = dir.path
       while without_end(path, "/") != path
@@ -707,7 +718,27 @@ fn checked_dir(value: TomlValue) -> LibraryDir
     _ => return bad
 
 fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files) -> LibraryRead | LoadError
-  dir = checked_dir(entry.value)
+  if not is_git(entry)
+    return read_checked(project, entry, first_id, files)
+  match git_library(entry)
+    BadLibrary e => return library_error(entry, e.message)
+    GitLibrary g =>
+      path = "libs/" + entry.key
+      root = plain(under(project.root, path))
+      if not is_project(root, files)
+        return library_error(entry, "nie ma " + path + "/sowa.toml; pobierze go sowa add " + g.url + " " + g.version)
+      match verified(root, path, g, files)
+        BadLibrary e => return library_error(entry, e.message)
+        List known =>
+          read = try read_checked(project, entry, first_id, files)
+          // Kod spoza policzonych plików, np. przy src = "../..", nie byłby objęty hashem.
+          for f in read.library.proj.files
+            if not contains(known, f.path)
+              return library_error(entry, "biblioteka czyta plik, którego nie obejmuje hash: " + path + "/" + f.path)
+          return read
+
+fn read_checked(project: Project, entry: TomlEntry, first_id: Int, files: Files) -> LibraryRead | LoadError
+  dir = checked_dir(entry)
   path = dir.path
   if path == ""
     return library_error(entry, "podaj katalog biblioteki: " + entry.key + " = { path = \"../" + entry.key + "\" }")
@@ -722,7 +753,7 @@ fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files)
       message = not_library(lib)
       if message != ""
         return library_error(entry, path + " nie jest biblioteką: " + message)
-      other = wrong_language(entry, dir, lib.rust is not NoRust)
+      other = wrong_language(entry, dir, lib.rust is not NoRust, lib.name)
       if other != ""
         return library_error(entry, other)
       wrong = wrong_name(project, entry, lib.name, dir)
@@ -731,9 +762,12 @@ fn read_library(project: Project, entry: TomlEntry, first_id: Int, files: Files)
       return LibraryRead(library: Library(name: entry.key, path: path, proj: lib), next_id: full.next_id)
 
 // Kod w Ruście ma być widać we wpisie, bo kompilator go nie sprawdza.
-fn wrong_language(entry: TomlEntry, dir: LibraryDir, rust: Bool) -> String
+fn wrong_language(entry: TomlEntry, dir: LibraryDir, rust: Bool, lib_name: String) -> String
   if dir.rust == rust
     return ""
+  if dir.git != ""
+    start = "biblioteka z kodem w Ruście nie może być jeszcze z gita, bo rust/Cargo.toml nikt nie sprawdza; wskaż jej katalog: "
+    return start + lib_name + " = { rust = \"../" + lib_name + "\" }"
   var name = ""
   match toml_text(entry.value, "name")
     String n => name = ", name = " + names.quote(n)
