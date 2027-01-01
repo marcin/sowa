@@ -143,6 +143,83 @@ fn gleboka_rekurencja_w_petli() {
     assert!(code.contains("par::each("));
 }
 
+// W wątku krótka pętla z licznikiem pyta o przerwanie raz na 64 obroty, a każda inna w każdym. `spin` na
+// początku kawałka dostaje z przypuszczenia pętlę na lata, więc bez pytania program by się nie skończył.
+const ASKS: &str = r#"
+fn spin(turns: Int) -> Int
+  var x = 1
+  var n = 0
+  while n < turns
+    x = (x * 31 + 7) % 1000003
+    n = n + 1
+  return x
+
+fn down(from: Int) -> Int
+  var x = 1
+  var n = from
+  while n > 0
+    x = (x * 31 + n) % 1000003
+    n = n - 3
+  return x
+
+fn wide(turns: Int) -> Int
+  var x = 1
+  var n = 0
+  while n < turns
+    x = (x * 31 + n) % 1000003
+    n = n + 64
+  return x
+
+fn halves(from: Int) -> Int
+  var n = from
+  var x = 0
+  while n > 1
+    n = n / 2
+    x = x + n % 2
+  return x
+
+fn calling(turns: Int) -> Int
+  var x = 1
+  var n = 0
+  while n < turns
+    x = x + halves(n)
+    n = n + 1
+  return x
+
+// Po kolei `start` nigdy nie trafia na place >= 5.
+fn turns(mode: String, place: Int) -> Int
+  if mode == "start" && place >= 5
+    return 4000000000000000
+  return 200
+
+fn all(count: Int) -> List<Int>
+  var out = []
+  var mode = "start"
+  var i = 0
+  while i < count
+    place = i % 50
+    result = spin(turns(mode, place)) + down(i % 150) + wide(i * 64) + halves(i) + calling(i % 70)
+    out = out + [result]
+    if place == 4 && result > 0
+      mode = "middle"
+    if place == 49 && result > 0
+      mode = "start"
+    i = i + 1
+  return out
+
+fn main(terminal: Terminal)
+  terminal.write(to_json(all(300)) + "\n")
+"#;
+
+#[test]
+fn krotka_petla_rzadziej_pyta_o_przerwanie() {
+    let code = one("petle_pytania", ASKS);
+    assert!(code.contains("par::each"), "{code}");
+    for (part, count) in [("if v_n & 63 < 1 { par::check_turns(64)?; }", 1), ("if v_n & 63 < 3 { par::check_turns(21)?; }", 1), ("par::check()?;", 3)] {
+        assert_eq!(code.matches(part).count(), count, "{part}\n{code}");
+    }
+}
+
 // Plik większy niż próg czytania w kawałkach: znak na granicy kawałka i zły bajt w różnych miejscach.
 const READING: &str = r#"
 fn main(terminal: Terminal, files: Files)

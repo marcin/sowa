@@ -25,6 +25,7 @@ Zasady przy zmianach:
 - Nowe pliki i katalogi nazywaj po angielsku, np. `docs/libraries.md`, `examples/server/src/parcels.sowa` i `tools/speed/run.sh`. Treść `.md` jest na razie po polsku. Kiedyś przepiszemy ją też na angielski.
 - Są dwa kompilatory: `compiler/` w Ruście (wzorzec) i `compiler-sowa/` w Sowie ([opis](compiler-sowa/docs/compiler.md)). Mają dawać te same programy co do bajtu i te same komunikaty z `check` i `build`. Zmianę w jednym zrób też w drugim; pilnuje tego `compiler/tests/kompilator_w_sowie.rs` na macOS na Apple Silicon.
 - Zmiana w kompilatorze nie może spowalniać programów. Przed PR uruchom `tools/speed/run.sh` ([co mierzy](docs/performance.md#czy-zmiana-w-kompilatorze-nie-spowalnia-programów)). Nie podnoś limitów, żeby przeszedł.
+- Nowa wersja Sowy zwiększa tylko ostatnią liczbę, także gdy psuje programy: po 0.3.0 jest 0.3.1, a potem 0.3.2. Środkową i pierwszą zmień tylko na wyraźną prośbę człowieka ([jak wydać](compiler/README.md#nowa-wersja)). Bibliotek to nie dotyczy.
 - Narzędzia pisz w Sowie, w `tools/`. W powłoce zostaw tylko to, czego Sowa nie umie, np. uruchamianie innych programów.
 - Pracuj we własnym worktree w `../sowa-worktree/<nazwa>` (obok głównego repo), a nie w katalogu tymczasowym ani w głównym repo: `git worktree add -b <gałąź> ../sowa-worktree/<nazwa> origin/main`. Cudzych worktree nie zmieniaj i nie usuwaj.
 

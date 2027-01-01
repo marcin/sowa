@@ -152,11 +152,15 @@ A function that is allowed to send email can still send the wrong text. Sowa sho
 
 - [Invoices](examples/invoices/): a small project and the best place to start.
 - [Tetris](examples/tetris/) and [a map from Doom](https://github.com/sowalang/doom): in a window, and Tetris also in the browser.
+- [Tasman](https://github.com/sowalang/tasman1), a puzzle game from 1995 rewritten from Turbo Pascal: in a window on macOS and in the browser. You can play its new version, with the rules in Sowa, at [tasman.pl](https://tasman.pl/).
 - [A to-do server](examples/todobackend/): SQLite, a REST API and HTMX.
 - [A PostgreSQL client](https://github.com/sowalang/postgres) written entirely in Sowa.
 - [An invoicing app for KSeF](examples/fakturownia_web/), the Polish e-invoicing system, with the [`sowa review` report](examples/fakturownia_web/PR.md) a human approves it from.
+- [A client list](https://github.com/sowalang/soweb-examples) where AI proposes changes and a human approves them.
+- [Six problems from the Polish AI Olympiad](https://github.com/sowalang/soai-examples), e.g. recognizing heart disorders in ECG recordings.
 - [Three programming olympiad problems](examples/oi/): they pass all the official tests, but two of them exceed the memory limit.
 - [A Sowa compiler written in Sowa](compiler-sowa/docs/compiler.md) that builds itself.
+- [A prototype of a small operating system](https://github.com/sowalang/soos): a new version of a program gets onto the server only with a human’s signature.
 
 [All examples](examples/README.md)
 
@@ -179,6 +183,33 @@ On large files Sowa splits the work between cores, while Blood uses one core and
 ## In the browser
 
 <a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` builds a program that runs entirely on a web page. The same Tetris runs in a window and in the browser. A page can also call single Sowa functions, e.g. `app.sales.discount(12)`, with the conditions from their types. When it needs only the functions, `sowa build --target js` saves them as a small JavaScript module. [How to run it](docs/browser.md)
+
+## Libraries
+
+Anyone can publish a library as a git repository, and `sowa add` [adds it to a project](docs/libraries.md). Its name shows what kind of library it is:
+
+- **With the `so` prefix:** a product of its own, one you could describe separately. For example, a web framework is [`soweb`](https://github.com/sowalang/soweb), and a small operating system is [`soos`](https://github.com/sowalang/soos), a prototype for now.
+- **Without a prefix:** a library for one well-known thing, named after it: [`postgres`](https://github.com/sowalang/postgres), [`crypto`](https://github.com/sowalang/crypto).
+
+The table shows the libraries in this organization so far, and `soos`. You add a library with its address:
+
+```sh
+sowa add https://github.com/sowalang/postgres
+```
+
+| Name | What it does |
+|---|---|
+| [`soai`](https://github.com/sowalang/soai) | machine learning: neural networks, random forests, models from PyTorch and image filters |
+| [`soweb`](https://github.com/sowalang/soweb) | web framework, for now an MCP server where AI proposes changes and a human approves them |
+| [`soos`](https://github.com/sowalang/soos) | small operating system, a prototype: a program to run, not a library to add |
+| [`postgres`](https://github.com/sowalang/postgres) | PostgreSQL client: queries, transactions and bulk inserts |
+| [`crypto`](https://github.com/sowalang/crypto) | hashes, signatures and JWT tokens, only with algorithms believed to resist quantum computers; no independent audit yet |
+| [`pdf`](https://github.com/sowalang/pdf) | PDF files such as invoices and reports |
+| [`search`](https://github.com/sowalang/search) | text search that knows Polish word forms and corrects typos |
+| [`iban`](https://github.com/sowalang/iban) | checks and formats bank account numbers |
+| [`slownie`](https://github.com/sowalang/slownie) | numbers and amounts in Polish words |
+
+The libraries are all at version 0.x, so their functions and types may still change. `pdf` needs Sowa newer than 0.3.0. Code examples for each library are on [sowalang.org/libraries](https://sowalang.org/libraries), and all the repositories are at [github.com/sowalang](https://github.com/sowalang).
 
 ## Documentation
 

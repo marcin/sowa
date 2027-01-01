@@ -7,7 +7,7 @@ Przyspieszaj w `impl/`. `src/` pisz dla czytelnika i nie zmieniaj go dla szybko�
 ## W skrócie
 
 1. Czy coś już było, sprawdzaj w `Map`, a nie w rosnącej liście.
-2. Pracę nad pojedynczymi elementami trzymaj w osobnej pętli. Kompilator podzieli ją między rdzenie.
+2. Pracę nad pojedynczymi elementami trzymaj w osobnej pętli, a jej koniec w zmiennej. Kompilator podzieli ją między rdzenie.
 3. Duży plik czytaj kawałkami.
 4. Dla częstego, prostego przypadku zrób krótką drogę na początku funkcji.
 5. Nie trzymaj drugiej kopii listy, którą zmieniasz.
@@ -41,7 +41,38 @@ Program z `sowa build` [sam dzieli długie pętle](compilation.md#pętle-na-wiel
 
 - jest w funkcji bez uprawnień,
 - w każdym obrocie robi coś większego: woła funkcję programu albo ma w sobie drugą pętlę,
-- z obrotu na obrót przechodzi tylko dopisywanie do listy lub tekstu, suma, licznik zmieniany o stałą liczbę albo zmienna, która co jakiś czas wraca do wartości początkowej.
+- z obrotu na obrót przechodzi tylko dopisywanie do listy lub tekstu, suma liczb `Int`, licznik zmieniany o stałą liczbę albo zmienna, która co jakiś czas wraca do wartości początkowej,
+- jest to `for` po liście albo `while i < koniec`, w którym `i` rośnie w każdym obrocie o 1, a `koniec` to liczba, zmienna, pole, `len(xs)` albo ich suma lub różnica.
+
+**Iloczyn w warunku `while` policz przed pętlą.** Pętla `while i < width * height` działa na jednym rdzeniu. Wystarczy zmienna:
+
+```
+fn brightness(width: Int, height: Int) -> List<Int>
+  count = width * height
+  var out = []
+  var i = 0
+  while i < count
+    out = out + [pixel(i)]
+    i = i + 1
+  return out
+```
+
+Przy 160 tysiącach elementów dało to 92 ms zamiast 1711 ms. To samo dotyczy dzielenia i wywołania funkcji innej niż `len`.
+
+**Liczb `Float` nie sumuj z obrotu na obrót w pętli z drogą pracą.** Wynik dodawania `Float` zależy od kolejności, więc taka pętla zostaje na jednym rdzeniu. Zamień pętle miejscami: zewnętrzna idzie po wynikach i dopisuje gotową sumę, a wewnętrzna ją liczy.
+
+```
+// Każdy neuron osobno: dzieli się między rdzenie.
+fn all_sums(errors: List<Float>, inputs: List<Float>, neurons: Int) -> List<Float>
+  var out = []
+  var neuron = 0
+  while neuron < neurons
+    out = out + [weighted_sum(errors, inputs, neuron)]
+    neuron = neuron + 1
+  return out
+```
+
+W [soai](https://github.com/sowalang/soai) uczenie sieci sumowało poprawki wag wiersz po wierszu. Po zamianie na neuron po neuronie trwało 2,0 s zamiast 2,8 s, a wynik jest ten sam co do bitu przy każdej liczbie rdzeni.
 
 **Nie mieszaj drogiej pracy ze stanem zależnym od wszystkich obrotów.** `Map` z tym, co już było, zmusza całą pętlę do liczenia po kolei. Podziel ją na dwie:
 
