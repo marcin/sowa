@@ -53,16 +53,18 @@ fn server(next: u16) -> (u16, Arc<Mutex<Vec<String>>>) {
         for c in l.incoming() {
             let mut c = c.unwrap();
             let mut from = BufReader::new(c.try_clone().unwrap());
-            let (mut head, mut line, mut len) = (String::new(), String::new(), 0);
+            let (mut head, mut line, mut len, mut named) = (String::new(), String::new(), 0, false);
             from.read_line(&mut head).unwrap();
             while from.read_line(&mut line).unwrap() > 2 {
                 if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
                     len = n.trim().parse().unwrap();
                 }
+                named |= line.trim_end() == "User-Agent: sowa";
                 line.clear();
             }
             from.read_exact(&mut vec![0; len]).unwrap();
-            let request = head.trim_end().trim_end_matches(" HTTP/1.1").to_string();
+            // Bez tego nagłówka api.github.com odrzuca zapytanie.
+            let request = if named { head.trim_end().trim_end_matches(" HTTP/1.1") } else { "brak User-Agent" }.to_string();
             let status = if request.ends_with("/dalej") {
                 format!("302 Found\r\nLocation: http://127.0.0.1:{}/x", next)
             } else {

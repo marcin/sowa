@@ -196,7 +196,7 @@ The docs are in Polish for now. Compiler messages are in English. To get them in
 
 ## Status
 
-Version 0.2, early stage: the syntax may still change. On every PR, CI checks and tests all the projects in [examples/](examples/README.md), as well as Doom and another game, [tasman](https://github.com/sowalang/tasman). `sowa build` uses Rust. Faster builds without it (`--native`) work only on macOS with Apple Silicon for now.
+Version 0.2, early stage: the syntax may still change. On every PR, CI checks and tests all the projects in [examples/](examples/README.md), as well as Doom and another game, [tasman](https://github.com/sowalang/tasman1). `sowa build` uses Rust. Faster builds without it (`--native`) work only on macOS with Apple Silicon for now.
 
 Comments and criticism are welcome in [Issues](https://github.com/sowalang/sowa/issues).
 
