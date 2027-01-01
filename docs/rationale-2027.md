@@ -549,3 +549,52 @@ Funkcja z programu, która ma taką samą nazwę, ma pierwszeństwo, więc istni
 | biblioteka z czytaniem liczb | od liczb na wejściu zaczyna się wiele małych programów, a biblioteka to wpis w `sowa.toml` i cudzy kod do przejrzenia |
 | `words(text)` i pętla z `parse_int` | pętla wraca do każdego programu, a lista słów zajmuje więcej pamięci niż same liczby |
 | `parse_ints` na `Bytes` | druga postać tej samej funkcji. Kawałek z `chunks` zamienia na tekst `to_text` |
+
+## Brak pola z listą w JSON-ie (2027-01-01)
+
+**Stan: zrobione.** Reguły: [Dane z zewnątrz](design.md#dane-z-zewnątrz-json-i-formularz).
+
+### Problem
+
+Gdy w JSON-ie nie ma pola, dane nie pasują do typu. Wyjątkiem było pole z listą: Sowa wstawiała wtedy pustą listę i nic o tym nie mówiła.
+
+```
+type Order
+  lines: List<Line>
+  note: String | NoValue
+```
+
+`{"error":"limit"}` czytało się jako `Order` bez pozycji i bez uwagi. Program nie odróżniał odpowiedzi z błędem od pustego zamówienia, a design.md obiecywał, że odróżni.
+
+Z warunkiem `lines: List<Line>(len(value) > 0)` takie dane też przechodziły i program dostawał pustą listę, której typ zabrania. Tak samo było przy odczycie z bazy.
+
+### Decyzja
+
+| Skąd dane | Brak pola z listą wcześniej | Teraz |
+|---|---|---|
+| JSON z zewnątrz | pusta lista | dane nie pasują, jak przy każdym innym polu |
+| formularz | pusta lista | pusta lista, bo formularz nie umie jej zapisać |
+| własna baza | pusta lista | pusta lista, bo rekord mógł powstać przed dodaniem pola |
+
+Warunek listy jest sprawdzany zawsze, więc `len(value) > 0` nie przepuści pustej listy znikąd.
+
+Gdy serwer naprawdę pomija pole, mówi o tym typ: `results: List<Place> | NoField`. To składnia, która już była.
+
+### Co się zepsuło
+
+Z 26 projektów w tym repozytorium i 11 repozytoriów z github.com/sowalang testy przestały przechodzić tylko w `examples/weather`. Open-Meteo nie podaje `results`, gdy nie zna miejsca. Wystarczyło dopisać `| NoField` w jednym typie, a kod został bez zmian.
+
+Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Program zachowa się wtedy tak, jak przy każdej innej niepasującej odpowiedzi.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| zostawić i tylko opisać w design.md | czytelnik musiałby znać wyjątek, którego w typie nie widać |
+| ta sama reguła dla bazy | stary rekord przestałby pasować, `db.get` dałby `DbError`, a `as Invoice or return NoInvoice` zrobiłby z tego „nie ma takiej faktury” |
+| błąd także w formularzu | formularz bez żadnej pozycji nie dałby się odczytać |
+| uwaga przy każdym polu z listą | większość serwerów podaje pustą listę, więc uwaga byłaby prawie zawsze niepotrzebna |
+
+### Otwarte pytania
+
+- **Nowe pole innego typu w bazie.** Po dodaniu do typu pola `Int` stary rekord znika z `db.get` w opisany wyżej sposób, a `db.all` kończy się błędem programu. To część tematu „Zmiany w tabelach”.

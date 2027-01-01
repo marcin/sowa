@@ -111,6 +111,57 @@ fn wiersz_z_innego_programu() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Rekord zapisany przed dodaniem do typu pola z listą ma pustą listę, a gdy warunek na nią nie pozwala, nie pasuje
+// do typu. Nieznane pole kieruje odczyt na drugą, wolniejszą drogę.
+#[test]
+fn rekord_sprzed_dodania_listy() {
+    let src = r#"type Order
+  id: Int
+  lines: List<Int>
+type Full
+  id: Int
+  lines: List<Int>(len(value) > 0)
+
+fn main(db: Db, terminal: Terminal)
+"#;
+    let imp = r#"fn main(db: Db, terminal: Terminal)
+  for key in terminal.lines()
+    order = db.get<Order>("orders", key: key) as Order or Order(id: 0, lines: [])
+    terminal.write(to_json(order) + " " + full(key, db) + "\n")
+  terminal.write(to_json(db.all<Order>("orders")) + "\n")
+  terminal.write(to_json(db.all<Full>("orders")) + "\n")
+
+fn full(key: String, db: DbRead) -> String
+  match db.get<Full>("orders", key: key)
+    Full f => return to_json(f)
+    NoRow => return "brak"
+    DbError => return "nie pasuje"
+"#;
+    let dir = files("baza-lista", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
+    let exes = build(&dir);
+    assert_eq!(sowa(&dir, &["run"], b"").text(), "[]\n[]\n");
+    let rows = [r#"{"id":1}"#, r#"{"x":1,"id":2}"#, r#"{"id":3,"lines":[4]}"#];
+    for (i, row) in rows.iter().enumerate() {
+        sql(&dir.join("dane.db"), &format!("INSERT INTO sowa_kv VALUES ('orders', '{}', '{}')", i + 1, row));
+    }
+    let input = b"1\n2\n3\n4\n";
+    let fast = sowa(&dir, &["run"], input);
+    for exe in &exes {
+        let mut app = std::process::Command::new(exe);
+        app.current_dir(&dir);
+        same("stare rekordy", &fast, &run(app, input));
+    }
+    let want = r#"{"id":1,"lines":[]} nie pasuje
+{"id":2,"lines":[]} nie pasuje
+{"id":3,"lines":[4]} {"id":3,"lines":[4]}
+{"id":0,"lines":[]} brak
+[{"id":1,"lines":[]},{"id":2,"lines":[]},{"id":3,"lines":[4]}]
+"#;
+    assert_eq!((fast.text().as_str(), fast.code), (want, Some(1)), "{}", fast.stderr);
+    assert!(fast.stderr.contains("lines: [] nie jest List<Int>(len(value) > 0)"), "{}", fast.stderr);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Po niektórych błędach (np. pełny dysk) SQLite cofa od razu całą transakcję, także zewnętrzną. Program nie może
 // wtedy dalej zapisywać tak, jakby trwała. Taki błąd daje tu wyzwalacz założony w pliku bazy.
 #[test]
