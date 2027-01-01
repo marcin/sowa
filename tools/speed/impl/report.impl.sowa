@@ -1,0 +1,54 @@
+fn table(results: Results) -> String
+  var out = row("mln instrukcji, jeden wątek", "było", "jest", "zmiana")
+  for p in results.counts
+    out = out + row(p.name, millions(p.old), millions(p.new), change_text(p))
+  out = out + "\n" + row("ms, wszystkie rdzenie", "było", "jest", "zmiana")
+  for p in results.times
+    out = out + row(p.name, to_string(p.old), to_string(p.new), change_text(p))
+  return out + join(conclusions(results).map(line => "\n" + line + "\n"), "")
+
+fn row(name: String, old: String, new: String, change: String) -> String
+  return name + pad_left("", 34 - len(name), " ") + pad_left(old, 11, " ") + pad_left(new, 11, " ") + pad_left(change, 9, " ") + "\n"
+
+fn report(results: Results, versions: Versions) -> String
+  counts = changed(results)
+  times = slow_times(results)
+  if counts == [] && times == []
+    return ""
+  var out = "## Szybkość\n\nTe same programy z kompilatora z `" + versions.branch + "` (" + versions.old + ") i z tej zmiany (" + versions.new + ")."
+  out = out + " Liczby to instrukcje procesora na jednym wątku.\n"
+  out = out + "\n| Program | Było | Jest | Zmiana |\n|---|---:|---:|---:|\n"
+  for p in counts
+    out = out + cells(p.name, millions(p.old) + " mln", millions(p.new) + " mln", change_text(p))
+  for p in times
+    out = out + cells(p.name + " na wszystkich rdzeniach", to_string(p.old) + " ms", to_string(p.new) + " ms", change_text(p))
+  return out + join(conclusions(results).map(line => "\n" + line + "\n"), "")
+
+fn cells(name: String, old: String, new: String, change: String) -> String
+  return "| " + join([name, old, new, change], " | ") + " |\n"
+
+fn conclusions(results: Results) -> List<String>
+  var out = []
+  growth = worse_growth(results)
+  if growth != []
+    out = out + ["Na dwa razy większych danych przybywa instrukcji szybciej niż wcześniej: " + join(growth, ", ") + ". Szukaj pętli w pętli albo kopiowania listy."]
+  slow = too_slow(results)
+  if slow != []
+    out = out + ["Za wolno: " + join(slow, ", ") + ". Limit to 3% instrukcji, dla sowa check i sowa test 5%, a dla czasu na wszystkich rdzeniach 1,5 raza."]
+  return out
+
+fn change_text(pair: Pair) -> String
+  change = percent(pair)
+  if abs(change) < 0.05
+    return "0,0%"
+  if change < 0
+    return "−" + with_comma(abs(change)) + "%"
+  return "+" + with_comma(change) + "%"
+
+fn millions(count: Int) -> String
+  return with_comma(to_float(count) / 1000000)
+
+// Zawsze jedno miejsce po przecinku.
+fn with_comma(number: Float(α >= 0)) -> String
+  tenths = floor(number * 10 + 0.5)
+  return to_string(tenths / 10) + "," + to_string(tenths % 10)

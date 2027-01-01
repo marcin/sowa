@@ -1,5 +1,7 @@
-# Kompilator i przykładowe projekty: build, testy, zatwierdzenie specyfikacji i raport sowa review w PR.
-# Przykłady to projekty examples/*/sowa.toml; examples/*.sowa to szkice do czytania, nie do kompilacji.
+# Kompilator i przykładowe projekty: build, testy, zatwierdzenie specyfikacji i raport sowa review w PR,
+# a obok porównanie szybkości programów z main.
+# Przykłady to projekty examples/*/sowa.toml, a narzędzia, których używa ten workflow, to tools/*/sowa.toml.
+# examples/*.sowa to szkice do czytania, nie do kompilacji.
 name: sowa
 
 on:
@@ -18,14 +20,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Jedyne sprawdzenie, którego wymaga gałąź main. Przechodzi, gdy przeszły oba zadania niżej.
   sowa:
+    needs: [tests, speed]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "tests: ${{ needs.tests.result }}, speed: ${{ needs.speed.result }}"
+          ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+
+  # Te same programy zbudowane kompilatorem z main i z PR. Gdy któryś wykonuje ponad 3% więcej instrukcji
+  # procesora, zadanie nie przechodzi.
+  speed:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      # Akcje mają commit zamiast tagu, bo tag ktoś może przesunąć na inny kod.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - run: sudo apt-get update -q && sudo apt-get install -yq valgrind libsqlite3-dev
+
+      - name: Szybkość
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: tools/speed/run.sh --base "origin/$BASE" --report speed.md
+
+      # Komentarz jest tylko wtedy, gdy coś się zmieniło. W PR z forka token nie może pisać, więc wtedy raport
+      # zostaje tylko w logu.
+      - name: Raport szybkości
+        if: "!cancelled()"
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          touch speed.md
+          compiler/target/release/sowa run tools/comment -- "$GITHUB_REPOSITORY" "$PR" '<!-- speed -->' < speed.md
+
+  tests:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # Opisy PR w tym repozytorium są po polsku, więc raport sowa review w komentarzu też.
       SOWA_LANG: pl
     steps:
-      # Akcje mają commit zamiast tagu, bo tag ktoś może przesunąć na inny kod.
       # Głowa PR, nie commit scalenia z main: zatwierdzenie i review dotyczą tego, co jest w PR.
       # fetch-depth 0, bo zatwierdzony commit musi być w repozytorium.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -61,7 +103,7 @@ jobs:
       - name: sowa check i sowa test (bez rustc i przez rustc)
         if: github.event_name != 'pull_request_review'
         run: |
-          for t in examples/*/sowa.toml; do
+          for t in examples/*/sowa.toml tools/*/sowa.toml; do
             d=$(dirname "$t")
             echo "::group::$d"
             sowa check "$d"
@@ -85,13 +127,13 @@ jobs:
             echo "::endgroup::"
           done <<'END'
           doom 3a84d9305e583a62f899c5d03c0de0cc003621b6
-          tasman 0aa982450d14b98012177b11fa107872413144f0
+          tasman1 0aa982450d14b98012177b11fa107872413144f0
           END
 
       - name: sowa check --ci
         if: github.event_name != 'push'
         run: |
-          for t in examples/*/sowa.toml; do
+          for t in examples/*/sowa.toml tools/*/sowa.toml; do
             sowa check --ci "$(dirname "$t")"
           done
 
@@ -106,13 +148,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           base=$(git merge-base "origin/$BASE" HEAD)
-          marker='<!-- sowa review -->'
           {
-            echo "$marker"
             echo "## sowa review"
             echo
             echo "Zmiany w specyfikacji: \`$BASE\` (${base:0:7}) → głowa PR ($(git rev-parse --short HEAD))."
-            for t in examples/*/sowa.toml; do
+            for t in examples/*/sowa.toml tools/*/sowa.toml; do
               d=$(dirname "$t")
               # Bez zmian wyjście jest puste. Gdy review się nie uda, raportem jest jego błąd.
               report=$(sowa review --base "$base" "$d" 2> errors.txt) || report=$(cat errors.txt)
@@ -129,21 +169,5 @@ jobs:
             done
           } > review.md
           cat review.md
-          # GitHub przyjmuje komentarz do 65536 znaków.
-          if [ "$(wc -c < review.md)" -gt 60000 ]; then
-            # Ucięty raport zamyka najdłuższa z ramek. iconv usuwa znak ucięty w połowie.
-            head -c 60000 review.md | { iconv -c -f utf-8 -t utf-8 || true; } > r && mv r review.md
-            fence=$(grep -E '^`{3,}$' review.md | sort -r | head -1)
-            printf '\n%s\n\nRaport ucięty, cały jest w logu joba.\n' "$fence" >> review.md
-          fi
-          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
-          if ! grep -q '^### ' review.md; then
-            [ -z "$id" ] || gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id"
-            exit 0
-          fi
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@review.md > /dev/null
-          else
-            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@review.md > /dev/null
-          fi
+          grep -q '^### ' review.md || : > review.md
+          sowa run tools/comment -- "$GITHUB_REPOSITORY" "$PR" '<!-- sowa review -->' < review.md

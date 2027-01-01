@@ -144,6 +144,33 @@ Linia, która nie jest przypisaniem, jest sprawdzeniem wszędzie w teście. Wyj�
 
 - **Porównanie jako osobna linia w zwykłej funkcji**, także w funkcji pomocniczej w `tests/`, nadal nic nie robi. Czy `sowa check` ma to zgłaszać?
 
+## Czy zmiana w kompilatorze nie spowalnia programów (2027-01-01)
+
+**Stan: zrobione.** Jak tego używać: [performance.md](performance.md#czy-zmiana-w-kompilatorze-nie-spowalnia-programów).
+
+### Problem
+
+Testy pilnują, żeby programy dawały te same wyniki, ale nie żeby działały równie szybko. Zmiana w runtime albo w generatorze kodu mogła po cichu zwolnić każdy program.
+
+### Decyzja
+
+CI buduje te same programy kompilatorem z `main` i z PR, a potem porównuje liczbę instrukcji procesora. Ponad 3% więcej blokuje PR. Administrator może go mimo to scalić, gdy zmiana jest warta tej ceny.
+
+Program porównujący wyniki i program, który pisze komentarz w PR, są w Sowie. W powłoce jest tylko to, czego Sowa nie umie: budowanie kompilatorów i uruchamianie programów pod licznikiem instrukcji.
+
+### Odrzucone
+
+- **Pomiar czasu.** Na tym samym kompilatorze wahał się o 3–19%, więc limit 3% dawałby fałszywe alarmy, a większy przepuszczałby prawdziwe spowolnienia.
+- **Zapisane w repozytorium wyniki wzorcowe.** Liczba instrukcji zależy od wersji rustc i od komputera. Plik trzeba by poprawiać po każdej aktualizacji, a wtedy łatwo zatwierdzić razem z nią spowolnienie.
+- **Mediana z kilku uruchomień.** Słowniki układają klucze losowo i czasem dokładają instrukcji, ale nigdy nie ujmują. Najmniejszy wynik jest prawie stały, a mediana różniła się o 2% bez żadnej zmiany w kodzie.
+- **Małe programy.** Mierzą głównie start programu i różnią się o 12% bez powodu.
+- **Programy w wersji z PR.** Kompilator w Sowie rośnie przy prawie każdej zmianie, więc `sowa check` na nim zwalniałby zawsze.
+- **Etykieta w PR, która wyłącza blokadę.** Administrator i tak może scalić PR, więc byłby to drugi sposób na to samo.
+
+### Otwarte pytania
+
+- **Uprawnienie do uruchamiania innych programów.** Bez niego narzędzia dla programistów potrzebują powłoki, tak jak tutaj. Z nim trzeba by rozstrzygnąć, jak ograniczyć, co program może uruchomić, bo uruchomiony program nie podlega uprawnieniom Sowy.
+
 ## Kto może zatwierdzać (2027-01-01)
 
 **Stan: zrobione.** Opis: [Kto jest na liście](approval.md#kto-jest-na-liście).
