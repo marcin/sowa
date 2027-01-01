@@ -18,7 +18,7 @@ use crate::runtime::{pl, tr};
 use crate::algebra::{F, Poly, Rat, Rel, World};
 use crate::ast::{self, *};
 use crate::cases::{Case, cases};
-use crate::codegen::is_cap;
+use crate::env::is_cap;
 use crate::env::{BUILTIN_RECORDS, BUILTIN_TRY, BUILTIN_UNIONS, CAPS, Env, FnInfo, IO_METHODS, builtin_fn, named};
 use crate::project::Project;
 use crate::runtime::{self as rt, V};

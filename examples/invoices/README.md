@@ -4,7 +4,7 @@ Mały system do wystawiania faktur z prostą aplikacją webową, napisany w Sowi
 
 Człowiek zatwierdza [specyfikację](../../docs/specification.md) w `src/` i dokumentację w `docs/`, a kodu w `impl/` nie czyta. Wyjątkiem jest numeracja, której kod człowiek czyta.
 
-`sowa check` i `sowa test` przechodzą w obu backendach. `sowa run --fake mail` uruchamia aplikację na porcie 8080, ale formularz nie ma jeszcze pól pozycji, więc faktury z przeglądarki się nie wystawi.
+`sowa check` i `sowa test` przechodzą. `sowa run --fake mail` uruchamia aplikację na porcie 8080, ale formularz nie ma jeszcze pól pozycji, więc faktury z przeglądarki się nie wystawi.
 
 Reguły biznesowe są uproszczone na potrzeby przykładu. To ilustracja języka, a nie wzór poprawnego rozliczania VAT.
 

@@ -3,11 +3,10 @@
 // - w `sowa build` i `sowa run --release` jest doklejany na początek programu i kompilowany razem z nim,
 // - w `sowa test --release` to osobna biblioteka, kompilowana raz (rust.rs).
 // Dlatego nie używa innych modułów kompilatora, a to, czego używa wygenerowany kod, musi być `pub`.
-// Zachowanie jest takie samo jak w runtime.js: te same wartości, typy w runtime, JSON, formularze,
-// baza (SQLite z systemu przez FFI), Http przez systemowy libcurl i ten sam generator liczb losowych
-// w property. Serwer HTTP (runtime/server.rs) potrafi więcej niż tamten. Bez zależności z crates.io.
+// Ma wartości, typy w runtime, JSON, formularze, bazę (SQLite z systemu przez FFI), Http przez systemowy libcurl
+// i generator liczb losowych w property. Serwer HTTP jest w runtime/server.rs. Bez zależności z crates.io.
 //
-// Wartości: Int to i64 w zakresie ±(2⁵³-1) jak w JS, Money to i128 ze skalą 10²⁰ (jak Dec w JS),
+// Wartości: Int to i64 w zakresie ±(2⁵³-1) jak w JS, Money to i128 ze skalą 10²⁰,
 // rekord i wariant to nazwa i pola w kolejności z definicji typu.
 #![allow(unused, unsafe_op_in_unsafe_fn, unreachable_code, unused_mut, unused_parens, dead_code, non_snake_case, non_camel_case_types, unused_braces, forgetting_copy_types, while_true)]
 
@@ -6643,7 +6642,7 @@ impl Cap {
     }
 }
 
-// Random: xoshiro256++ z ziarnem rozwiniętym przez SplitMix64, ten sam co w runtime.js i w ttfx.
+// Random: xoshiro256++ z ziarnem rozwiniętym przez SplitMix64, ten sam co w ttfx.
 pub struct Xoshiro([u64; 4]);
 impl Xoshiro {
     fn seeded(seed: u64) -> Xoshiro {
@@ -9668,7 +9667,7 @@ pub use server::*;
 //
 // std nie ma TLS, więc zapytania idą przez systemowy libcurl. Runtime ładuje go przez dlopen dopiero
 // przy pierwszym zapytaniu: program bez Http nie potrzebuje libcurl ani przy kompilacji, ani przy
-// uruchomieniu. Błąd połączenia to HttpError, a każdy kod HTTP to HttpResponse, jak fetch w runtime.js.
+// uruchomieniu. Błąd połączenia to HttpError, a każdy kod HTTP to HttpResponse.
 
 type CurlSetopt = unsafe extern "C" fn(*mut u8, c_int, ...) -> c_int;
 struct Curl {

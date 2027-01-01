@@ -2,23 +2,22 @@
 
 Jak dziś Sowa zamienia się w działający program, ile to trwa i jakie są inne drogi. Wszystkie pomiary zrobiono na macOS (Apple Silicon) na przykładach [fakturownia_web](../examples/fakturownia_web/) i [ttfx_decrypt](../examples/ttfx_decrypt/).
 
-## Cztery drogi dziś
+## Trzy drogi dziś
 
 ```
 .sowa ─ lexer → parser → check ─┬─ vm.rs         → domknięcia w pamięci, od razu działa
                                 ├─ codegen_rs.rs → .sowa/app_rs.d/ → rustc (LLVM) → .sowa/app_rs
-                                ├─ native/       → kod maszynowy: w pamięci (run) albo .sowa/app (--native)
-                                └─ codegen.rs    → .sowa/app.js   → Bun (--bun)
+                                └─ native/       → kod maszynowy: w pamięci (run) albo .sowa/app (--native)
 ```
 
-| | bez rustc (w pracy) | Rust (wydanie) | własny kompilator (nowość) | JS dla Buna (Deprecated) |
-|---|---|---|---|---|
-| polecenie | `sowa test`, `run` | `sowa build`, `test --release`, `run --release` | `run --native`, `build --native` | to samo z `--bun` |
-| kompilacja | w pamięci, milisekundy | generowanie Rusta i rustc: po zmianie 0,2–0,4 s, od zera 0,3–1,0 s | milisekundy: hello 3 ms, bmd 24 ms | tylko generowanie JS, ok. 10 ms |
-| program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | szybki: w pomiarach niżej zwykle od 0,7 do 1,9 czasu programu po rustc, na długiej liście w serwerze do 4,7, a na dużych plikach, gdzie program po rustc dzieli pętle między rdzenie, 4–23 | wolny: ttfx_decrypt 2,48 s, 406 MB |
-| do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | szybki program bez czekania na rustc; tylko macOS na Apple Silicon | przestarzały, bez nowych funkcji języka |
+| | bez rustc (w pracy) | Rust (wydanie) | własny kompilator (nowość) |
+|---|---|---|---|
+| polecenie | `sowa test`, `run` | `sowa build`, `test --release`, `run --release` | `run --native`, `build --native` |
+| kompilacja | w pamięci, milisekundy | generowanie Rusta i rustc: po zmianie 0,2–0,4 s, od zera 0,3–1,0 s | milisekundy: hello 3 ms, bmd 24 ms |
+| program | średni: ciężkie obliczenia do ok. 10 razy wolniej niż po rustc | szybki: 50 ms, 14 MB (ręcznie pisany ttfx: 56 ms, 28 MB) | szybki: w pomiarach niżej zwykle od 0,7 do 1,9 czasu programu po rustc, na długiej liście w serwerze do 4,7, a na dużych plikach, gdzie program po rustc dzieli pętle między rdzenie, 4–23 |
+| do czego | pętla „zmiana → wynik”, testy mutacyjne | wydanie, pomiary, długie testy | szybki program bez czekania na rustc; tylko macOS na Apple Silicon |
 
-Wszystkie drogi dają to samo: te same wyniki testów i te same komunikaty, a obie drogi przez Rusta także te same wylosowane przypadki. Bun losuje `property` inaczej, warunków wyniku na losowych danych nie sprawdza i nie zna `--cases`. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
+Wszystkie drogi dają to samo: te same wyniki testów i te same komunikaty, a obie drogi przez Rusta także te same wylosowane przypadki. W ttfx_decrypt wyjście z każdej drogi jest identyczne z ttfx bajt w bajt.
 
 Znany wyjątek to rekurencja bez końca. Bez rustc, także z `--native`, kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu: na macOS z tym samym komunikatem, a na Linuksie i w programach z `Server`, `Files` albo `ExecutableFiles` z komunikatem systemu. Przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Gdy taką rekurencję wywołają losowe dane, `sowa test --release` nie poda, dla której funkcji i jakich danych, a `sowa test` poda. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
 
@@ -196,7 +195,6 @@ Tabela podaje czas od wpisania polecenia do wyniku, po zmianie w kodzie. Pomiar 
 | Polecenie | fakturownia_web | ttfx_decrypt |
 |---|---|---|
 | `sowa check` | 0,01 s | 0,00 s |
-| `sowa test --bun` | 0,08 s | 0,02 s |
 | `sowa test`, rustc 1.98 (dawniej, wszystko razem) | 6,4 s | 3,3 s |
 | `sowa test`, nocny rustc, LLVM z `codegen-units=16` | 4,8 s | 2,4 s |
 | `sowa test`, nocny rustc, Cranelift | 1,35 s | 0,88 s |
@@ -210,7 +208,7 @@ Potem runtime stał się w testach osobną biblioteką, a program testów kompil
 | `sowa test`, wszystko razem przez rustc | 5,10 s | 2,89 s | 3,00 s | 3,21 s |
 | `sowa test`, osobny runtime, bez optymalizacji | 0,67 s | 0,50 s | 0,40 s | 0,44 s |
 
-Wydanie idzie przez Rusta, bo daje najszybszy program na dużych tekstach i działa na każdym systemie. Przy długich testach Rust wygrywał z Bunem także w pętli. Przy 10 000 przypadków na property w fakturownia_web Bun potrzebował 3,48 s, a Rust 1,97 s bez kompilacji. Ten pomiar zrobiono jeszcze przed typami w kompilacji, gdy każda wartość w Ruście była dynamicznym `V`, a nowego nie było.
+Wydanie idzie przez Rusta, bo daje najszybszy program na dużych tekstach i działa na każdym systemie.
 
 ## Dlaczego plik na funkcję
 
@@ -238,11 +236,11 @@ Pomiar sprzed osobnego runtime: program i runtime w jednym pliku. Ten sam wygene
 | Cranelift `-C opt-level=0` | 0,46 s | 0,74 s | 511 ms | 2,70 s | 45 ms | 1883 KB |
 | **Cranelift `-O`** | **0,66 s** | **1,01 s** | **254 ms** | **1,29 s** | **36 ms** | 1636 KB |
 
-Punkty odniesienia: ttfx liczy 60 wierszy w 56 ms, a 180 wierszy w 218 ms. Sowa → Bun liczy 60 wierszy w 2,48 s.
+Punkty odniesienia: ttfx liczy 60 wierszy w 56 ms, a 180 wierszy w 218 ms.
 
 Wnioski:
 
-- **Cranelift z `-O`** kompiluje 3,5–5,5 razy szybciej niż LLVM z `-O`. Program jest ok. 5 razy wolniejszy niż z LLVM, ale nadal ok. 10 razy szybszy niż w Bunie. Pętla w fakturownia_web spada z 6,4 s do 1,3 s.
+- **Cranelift z `-O`** kompiluje 3,5–5,5 razy szybciej niż LLVM z `-O`. Program jest ok. 5 razy wolniejszy niż z LLVM. Pętla w fakturownia_web spada z 6,4 s do 1,3 s.
 - **Bez optymalizacji Cranelift nie pomaga.** LLVM `-O0` kompiluje prawie tak samo szybko jak Cranelift `-O0`. Przy `-O0` czas zajmuje front rustc, czyli sprawdzanie typów i borrow checker, a nie generowanie kodu. Ten front zostaje przy każdym ustawieniu, więc przy jednym pliku pętla nie zejdzie poniżej ok. 0,5–0,8 s. Osobny runtime obniża tę granicę, bo front sprawdza wtedy tylko wygenerowany kod.
 - **`codegen-units=1`** wydłużał kompilację o 15–20%, a przyspieszał program o 1–2%. Dziś go nie ma: osobny plik na funkcję z pamięcią podręczną rustc skraca budowanie po zmianie wielokrotnie, a program nie zwolnił, bo krótkie funkcje rustc i tak wkleja między plikami.
 - **Jedna ogromna funkcja kosztuje więcej niż wszystkie ustawienia.** W [examples/bmd](../examples/bmd/) `match` z 2125 nazwami znaków zajmował 5,5 z 12,7 s budowania. Dlatego długi `match` z napisu na napis (od 16 gałęzi `"a" => return "b"`) generator zamienia na tablicę. Czas spadł do 6,0 s, a później, po podziale na pliki, do 0,42 s po zmianie.
@@ -261,7 +259,6 @@ Tych dróg, poza WebAssembly i własnym asemblerem, nie mierzono. Oceny pochodz�
 | **Zig** (kod Zig albo `zig cc`) | jak C | średnia | jak C | łatwa kompilacja pod inne systemy |
 | **Go** | ok. 1,5–2 razy wolniej | bardzo szybka | średni | ma garbage collector, więc ginie zmiana w miejscu, na której stoi szybkość backendu Rust |
 | **własny asembler** | w pomiarach wyżej zwykle od 0,7 do 1,9 czasu po rustc, najgorzej 4,7 | natychmiastowa | duży, osobno dla każdego procesora | **zrobione** jako `--native` dla macOS na Apple Silicon |
-| `bun build --compile` | jak Bun | szybka | zero | jeden plik do rozprowadzenia, ale to nadal Bun, a nie kod natywny |
 
 ### WebAssembly
 
@@ -288,7 +285,7 @@ Poniższe zmiany dotyczą kompilatora, a nie języka:
 2. **Cranelift w `sowa test`.** Nieaktualne: `sowa test` działa bez rustc. Powód jest w [rationale.md](rationale.md).
 3. **Pomiar WebAssembly.** Zrobione, razem z `sowa build --target wasm`. Wynik jest [wyżej](#webassembly).
 4. **Backend C na później.** Mniej potrzebny, odkąd w pracy nie ma rustc. Zostaje jako droga do szybszego wydania (clang zamiast rustc).
-5. **Usunięcie `--bun`.** Backend jest przestarzały (Deprecated): nie dostaje nowych funkcji, a program, który ich używa, z `--bun` się nie kompiluje. Jego zaletą była szybka pętla testów. Teraz `sowa test` jest szybszy i nie potrzebuje Buna.
+5. **Usunięcie `--bun`.** Zrobione. Powód jest w [rationale-2027.md](rationale-2027.md#bez-backendu-dla-buna-2027-01-01).
 
 ## Jak powtórzyć
 

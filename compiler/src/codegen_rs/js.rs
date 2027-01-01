@@ -19,7 +19,7 @@ fn passes(env: &Env, t: &TypeExpr, input: bool, seen: &mut HashSet<String>) -> b
             // Html powstaje tylko w programie, więc tekst ze strony nim nie zostanie.
             "Html" => return !input,
             "Map" if args.first().is_some_and(|k| env.flatten(k).0 != "String") => return false,
-            _ if crate::codegen::is_cap(a) => return false,
+            _ if crate::env::is_cap(a) => return false,
             _ => {}
         }
         if !args.iter().all(|x| passes(env, x, input, seen)) {

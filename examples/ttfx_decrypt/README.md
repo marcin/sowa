@@ -8,17 +8,16 @@ Przy tym samym ziarnie program wypisuje co do bajta to samo co
 ttfx --seed N --frame-rate 0 --ignore-terminal-dimensions decrypt
 ```
 
-Dzięki temu da się porównać szybkość samego języka, bo oba programy robią dokładnie tę samą pracę. Wynik na wejściu z 60 wierszy: Sowa → Rust liczy 53 ms, a ttfx, czyli Rust pisany ręcznie, 59 ms, przy połowie pamięci. Na wejściu 4 razy większym Sowa → Rust jest ok. 12% wolniejsza. Sowa → Bun jest ok. 42× wolniejsza od ttfx. Szczegóły i sposób powtórzenia pomiaru są w [docs/comparison.md](docs/comparison.md).
+Dzięki temu da się porównać szybkość samego języka, bo oba programy robią dokładnie tę samą pracę. Wynik na wejściu z 60 wierszy: Sowa → Rust liczy 53 ms, a ttfx, czyli Rust pisany ręcznie, 59 ms, przy połowie pamięci. Na wejściu 4 razy większym Sowa → Rust jest ok. 12% wolniejsza. Szczegóły i sposób powtórzenia pomiaru są w [docs/comparison.md](docs/comparison.md).
 
 ## Uruchomienie
 
-Potrzebny jest Rust (cargo), a do animacji i do `--bun` także [Bun](https://bun.sh). Z katalogu głównego repozytorium:
+Potrzebny jest Rust (cargo), a do animacji także [Bun](https://bun.sh). Z katalogu głównego repozytorium:
 
 ```sh
 cargo build --release --manifest-path compiler/Cargo.toml
 compiler/target/release/sowa check examples/ttfx_decrypt
 compiler/target/release/sowa test examples/ttfx_decrypt
-compiler/target/release/sowa test --bun examples/ttfx_decrypt
 ```
 
 Animacja w terminalu:
@@ -29,7 +28,7 @@ printf 'Witaj w Sowie\nttfx decrypt\n' \
   | bun examples/ttfx_decrypt/play.js
 ```
 
-Z `--bun` program działa w Bunie, a wynik jest ten sam. `SEED` wybiera przebieg: bez tej zmiennej ziarno pochodzi z zegara. Tekst można też podać z pliku, np. `< README.md`.
+`SEED` wybiera przebieg: bez tej zmiennej ziarno pochodzi z zegara. Tekst można też podać z pliku, np. `< README.md`.
 
 Program wypisuje wszystkie klatki od razu, bez pauz, tak jak ttfx z `--frame-rate 0`. `play.js` dzieli wyjście na klatki i pokazuje je w 60 klatkach/s. Tempo podaje argument, np. `play.js 30`. Skrypt jest w JS, bo Sowa nie ma jeszcze pauzy (zob. [Propozycje](#propozycje-do-decyzji)).
 
@@ -46,7 +45,7 @@ ttfx_decrypt/
   impl/                ciała funkcji z src/
   docs/
     design.md          model, wejście, sceny, kolejność losowania, format wyjścia
-    comparison.md      zgodność bajt w bajt i pomiary: ttfx, Sowa → Rust, Sowa → Bun
+    comparison.md      zgodność bajt w bajt i pomiary: ttfx i Sowa → Rust
   play.js              odtwarzacz 60 klatek/s (poza Sową)
 ```
 
@@ -66,11 +65,11 @@ Przykład wymagał rzeczy, których Sowa dotąd nie miała. Kompilator je obsłu
 
 | Co | Po co | Gdzie |
 |---|---|---|
-| `while warunek` z blokiem | pętle, w których liczba kroków nie jest znana z góry: pętla animacji, zakresy znaków szyfru | parser, oba backendy |
+| `while warunek` z blokiem | pętle, w których liczba kroków nie jest znana z góry: pętla animacji, zakresy znaków szyfru | parser, generator |
 | uprawnienie `Random` z `int(min, max)` i `choice(lista)`; w `sowa.toml` `seed` albo `seed_env` | losowanie w tej samej kolejności co ttfx; testy na stałym ziarnie | `[resources]`, runtime |
 | uprawnienie `Terminal` z `read()`, `write(text)`, `exit(code)` | całe stdin naraz, stdout z buforem, kod wyjścia | `[resources]`, runtime |
 | funkcje `at(lista, i)`, `join(lista, sep)`, `split(text, sep)`, `chars(text)`, `char(kod)` | budowa klatek z tekstu i komórek | wbudowane |
-| `sowa build --rust`, `sowa run --rust` | program, nie tylko testy, w backendzie Rust | kompilator |
+| `sowa build`, `sowa run --release` | program, nie tylko testy, przez Rusta | kompilator |
 
 Otwarte przy tym pytania:
 

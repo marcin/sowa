@@ -560,23 +560,6 @@ fn bledy_kompilacji() {
     let all = "Ok, Created, Accepted, NoContent, Redirect, BadRequest, Unauthorized, Forbidden, NotFound, MethodNotAllowed, \
         InternalServerError, BadGateway, Unavailable";
     assert_eq!(errs, [format!("impl/web.impl.sowa:2: serwer nie zna odpowiedzi Teapot; są {}", all)]);
-
-    // Przestarzały backend dla Buna mówi, czego nie umie, zamiast odpowiadać inaczej.
-    let web = format!("{}, cors = \"*\", static = \"impl/public\"", OK);
-    let errs = checked("bun", &["check", "--bun"], &web, "  query: String\n", " | Ok(body: String) | Created(body: Html) | NoContent");
-    for what in [
-        "pola cors w Server",
-        "pola static w Server",
-        "pola Request.query",
-        "odpowiedzi Ok z treścią inną niż Html",
-        "odpowiedzi Created",
-        "odpowiedzi NoContent",
-    ] {
-        let want = format!(": backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", what);
-        assert!(errs.iter().any(|e| e.ends_with(&want)), "brak {:?} w {:#?}", what, errs);
-    }
-    assert_eq!(errs.len(), 6, "{:#?}", errs);
-    assert_eq!(checked("bun-dawny", &["check", "--bun"], OK, "  path: String\n", " | Ok(body: Html) | Redirect(to: String)"), [""; 0]);
 }
 
 // Czas pracy programu nie liczy się do czasu, po którym serwer zamyka bezczynne połączenie (5 s).

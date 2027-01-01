@@ -119,8 +119,8 @@ fn liczba_losowych_danych() {
         fails(&["test", &format!("--cases={}", bad)], 2, "--cases: oczekiwano: liczba całkowita od 1, np. --cases 100");
     }
     fails(&["test", "--cases"], 2, "--cases: oczekiwano: liczba całkowita od 1");
-    for args in [&["check", "--cases", "5"][..], &["run", "--cases", "5"], &["test", "--bun", "--cases", "5"]] {
-        fails(args, 2, "--cases działa tylko z sowa test (bez --bun)");
+    for args in [&["check", "--cases", "5"][..], &["run", "--cases", "5"]] {
+        fails(args, 2, "--cases działa tylko z sowa test");
     }
     let number = "[test] cases: oczekiwano: liczba całkowita od 1";
     for (bad, want) in [("0", number), ("-5", number), ("\"dużo\"", number), ("1.5", "nieznana wartość `1.5`")] {

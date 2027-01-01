@@ -429,7 +429,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - podawanie liczby próbek na sekundę i stereo: jeszcze dwie rzeczy do zapamiętania przy każdym `play`. 44100 i mono wystarczają na początek,
   - `play`, które czeka na koniec: gra stałaby w miejscu. Skutek: program bez okna, który tylko gra, skończy się, zanim cokolwiek zabrzmi. Czy potrzebne jest osobne `wait()`, pokaże pierwszy taki program,
   - Audio Queue Services z macOS: kolejka, w której przez chwilę nic nie było, połyka następny dźwięk.
-- **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([compilation.md](compilation.md)).
+- **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([compilation.md](compilation.md)). Zmienione 2027-01-01: [backendu już nie ma](rationale-2027.md#bez-backendu-dla-buna-2027-01-01).
 - **Nawias przy działaniu po `or` (2026-12-27).** `get(m, k) as Int or 0 + 1` to błąd, który podaje oba zapisy: `(… or 0) + 1` i `… or (0 + 1)`. Czytający nie musi znać kolejności działań, a pomyłka w liczniku nie liczy już po cichu źle. Odrzucone:
   - po `or` całe wyrażenie, jak wcześniej: `or 0 + 1` dodawało jeden tylko wtedy, gdy klucza nie było,
   - `or` mocniejsze niż `+`: ten sam zapis zmieniłby znaczenie, a kolejność nadal trzeba by znać.

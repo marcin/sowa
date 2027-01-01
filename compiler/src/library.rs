@@ -13,9 +13,9 @@
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
-use crate::codegen::{is_cap, Gen};
-use crate::env::Env;
+use crate::env::{Env, is_cap};
 use crate::gitlib;
+use crate::names;
 use crate::parser::KEYWORDS;
 use crate::project::{self, Project};
 use crate::rustlib;
@@ -255,11 +255,9 @@ fn untested(f: &mut SourceFile) {
 pub fn errors(l: &Library) -> Vec<Diag> {
     let env = Env::of(&l.proj);
     let mut out: Vec<Diag> = env.diags.iter().map(|d| Diag::new(&d.file, d.line, d.msg.clone())).collect();
-    let mut g = Gen::new(&env);
-    g.program();
-    g.tests(&l.proj, &crate::check::resource_names(&l.proj, "resources.test"));
-    out.append(&mut g.diags);
-    out.append(&mut crate::check::check(&l.proj, &env, false).0);
+    out.extend(names::uses(&env));
+    out.extend(names::test_uses(&l.proj, &env, &crate::check::resource_names(&l.proj, "resources.test")));
+    out.append(&mut crate::check::check(&l.proj, &env).0);
     // Błędy w bibliotekach, których używa, zgłaszają one same.
     let other: HashSet<&str> = l.proj.lib_files.iter().filter(|f| f.is_lib).map(|f| f.path.as_str()).collect();
     // Biblioteka w Ruście ma deklaracje dwa razy: ze specyfikacji i z dopisanym ciałem.

@@ -3,8 +3,7 @@
 
 use crate::runtime::pl;
 use crate::ast::*;
-use crate::codegen::is_cap;
-use crate::env::Env;
+use crate::env::{Env, is_cap};
 use crate::project::Project;
 
 pub struct Case<'a> {
@@ -73,7 +72,7 @@ pub fn cases<'a>(env: &Env<'a>, p: &'a Project) -> Vec<Case<'a>> {
     }
     for md in &p.docs {
         for ((line, _), stmts) in md.blocks.iter().zip(&md.stmts) {
-            // Błędy parsowania zgłasza generator JS.
+            // Błędy parsowania zgłasza names.rs.
             let Ok(stmts) = stmts else { continue };
             out.push(Case {
                 kind: "doc",

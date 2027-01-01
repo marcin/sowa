@@ -1033,7 +1033,7 @@ fn one(seed: u32) -> Sum {
     g.program();
     g.tests(&p, &[]);
     let mut errors = std::mem::take(&mut g.diags);
-    errors.extend(check::check(&p, &env, false).0);
+    errors.extend(check::check(&p, &env).0);
     let claims: Vec<cases::Case> = cases::cases(&env, &p).into_iter().filter(|c| c.kind == "proof" || c.kind == "result").collect();
     // Złe typy w linii proof odrzuca już check, ale dowodu ma dla nich nie być i bez tego.
     errors.retain(|d| !claims.iter().any(|c| c.kind == "proof" && c.file == d.file && c.line == d.line));

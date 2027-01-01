@@ -3093,11 +3093,11 @@ impl<'a> Vm<'a> {
                 continue;
             }
             let Some(code) = self.fns.get(name).copied() else { continue };
-            let ps: Vec<&Param> = d.params.iter().filter(|p| !crate::codegen::is_cap(&p.ty)).collect();
+            let ps: Vec<&Param> = d.params.iter().filter(|p| !crate::env::is_cap(&p.ty)).collect();
             let file = self.intern(&f.path);
             out.push(Call {
                 name: self.intern(name),
-                caps: d.params.iter().map(|p| crate::codegen::is_cap(&p.ty).then(|| (p.name.clone(), env.flatten(&p.ty).0))).collect(),
+                caps: d.params.iter().map(|p| crate::env::is_cap(&p.ty).then(|| (p.name.clone(), env.flatten(&p.ty).0))).collect(),
                 gens: self.gens(&ps, file),
                 returns: d.ret.iter().flat_map(|t| t.alts()).map(|t| env.flatten(t).0).collect(),
                 go: Box::new(move |args| code.invoke(args)),

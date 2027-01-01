@@ -12,7 +12,7 @@
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
-use crate::codegen::is_cap;
+use crate::env::is_cap;
 use crate::env::{Env, named};
 use crate::project::Project;
 use crate::runtime::RustFn;
