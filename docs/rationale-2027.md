@@ -746,3 +746,39 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 ### Otwarte pytania
 
 - **Nowe pole innego typu w bazie.** Po dodaniu do typu pola `Int` stary rekord znika z `db.get` w opisany wyżej sposób, a `db.all` kończy się błędem programu. To część tematu „Zmiany w tabelach”.
+
+## Biblioteka `crypto` (2027-01-01)
+
+**Stan: pierwsza wersja czeka na przegląd** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, base64, podpisy ML-DSA-65 i tokeny JWT.
+
+### Problem
+
+`postgres` ma własne SHA-256, HMAC i base64, a `soweb` drugie base64. Następna biblioteka napisałaby je trzeci raz. Nie było też jak podpisać danych ani wydać tokenu.
+
+Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Duży komputer kwantowy złamie je wszystkie, a NIST [nie dopuszcza](https://csrc.nist.gov/projects/crypto-transitions/timelines) nowych podpisów krzywymi krótszymi niż 384 bity już po 2027 roku.
+
+### Decyzja
+
+- **Biblioteka, a nie kompilator.** Według [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01) nic tu nie wymaga uprawnienia ani wiedzy kompilatora, a w Sowie jest dość szybkie: podpis trwa ok. 3 ms, a sprawdzenie ok. 1 ms.
+- **Tylko to, co oprze się komputerom kwantowym.** SHA-256 i HMAC NIST dopuszcza bez daty końcowej. Do podpisów jest ML-DSA-65, zestaw parametrów, który NIST zaleca jako domyślny. W JWT zapis jest z [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964).
+- **Algorytm wybiera nazwa funkcji:** `shared_jwt` to HMAC, a `public_jwt` to ML-DSA-65. Nagłówek tokenu może to tylko potwierdzić. Znane włamania przez `alg: none` i przez klucz publiczny użyty jako klucz HMAC są więc niemożliwe.
+- **Token musi mieć `aud` i `exp`.** Bez nich `shared_jwt` daje `BadClaims`, a przy odczycie trzeba podać odbiorcę i czas. Nie da się o tym zapomnieć.
+- **Losowość jest parametrem**, jak sól w `password_hash`, bo biblioteka nie dostaje `Random`.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| RS256, ES256 i EdDSA w JWT | nowy program zaczynałby od algorytmów, które zaraz trzeba wymienić. Ceną jest to, że biblioteka nie sprawdzi tokenów od Google i podobnych usług |
+| podpis podwójny, ML-DSA razem z Ed25519 | chroni, gdyby w ML-DSA znalazł się błąd, ale to dwa razy więcej kodu, a RFC 9964 takiego zapisu nie ma |
+| ML-DSA-87 i SHA-384 do wyboru | człowiek musiałby wiedzieć, co wybrać. Można je dodać, gdy ktoś będzie ich potrzebował |
+| jedna funkcja `jwt(claims, key, alg)` | algorytm stałby się danymi, czyli tym, od czego zaczynają się znane włamania |
+| czas brany w bibliotece z `Clock` | `clock.now()` jest w strefie komputera i jej nie podaje, więc przy złej strefie token żyłby o kilka godzin za długo |
+| ML-DSA w kompilatorze | [odrzucone wcześniej](rationale.md#biblioteki-z-gita-2027-01-01): błąd byłby tam groźniejszy. W bibliotece dotyczy tylko programów, które jej używają |
+
+### Otwarte pytania
+
+- **Czas w UTC.** Aplikacja przelicza dziś `clock.now()` na sekundy od 1970 roku sama i musi działać z `TZ=UTC`. Dodać do `Clock` metodę, która daje te sekundy wprost?
+- **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
+- **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
+- **`postgres` i `soweb`** mają nadal własne kopie. Usunąć je po wydaniu `crypto` 0.1.0.
