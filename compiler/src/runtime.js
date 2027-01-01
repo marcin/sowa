@@ -1,4 +1,5 @@
-// Runtime Sowy w JavaScripcie, wspólny dla Buna (runtime_bun.js) i przeglądarki (runtime_web.js).
+// Runtime Sowy w JavaScripcie dla `sowa build --target js` (codegen_js.rs). Ma dawać to samo co runtime.rs,
+// a zna tylko to, co jest tu: bez uprawnień oraz bez Float, Map i Bytes.
 // Wartości: Int to liczba JS, Money to Dec (bigint ze skalą 20), String, Bool, Html, Date, DateTime,
 // lista to tablica, rekord to {$r: "Nazwa", ...pola}, wariant to {$v: "Nazwa", ...pola}.
 
@@ -8,12 +9,8 @@
 class $Ret {
   constructor(v) { this.v = v; }
 }
-// Błąd oddany przez `try`.
-class $Tried extends $Ret {}
 // Wartość niezgodna z typem: błąd programu.
 class $TypeErr extends Error {}
-// Niespełniony przykład w teście.
-class $Fail extends Error {}
 const $FAIL = Symbol("fail");
 
 // Komunikaty są po angielsku, a z SOWA_LANG=pl po polsku.
@@ -58,7 +55,7 @@ function $int(n) {
 
 // Zaokrąglenie połówek od zera do `places` miejsc.
 function $round_dec(d, places) {
-  const unit = 10n ** ($SC - BigInt(places));
+  const unit = 10n ** ($SC - BigInt(Math.min(Math.max(places, 0), 20)));
   const neg = d.m < 0n;
   const a = neg ? -d.m : d.m;
   let q = a / unit;
@@ -216,7 +213,7 @@ function $disp(x) {
   return $show(x, $own);
 }
 
-// Zapis wartości w komunikatach testów: jak w kodzie Sowy.
+// Zapis wartości w komunikatach: jak w kodzie Sowy.
 function $show(x, own = (n) => n) {
   if (x === undefined) return $t("(no value)", "(brak wartości)");
   if (x === null) return "null";
@@ -228,7 +225,6 @@ function $show(x, own = (n) => n) {
   if (x instanceof $Html) return `html${JSON.stringify(x.s)}`;
   if (Array.isArray(x)) return `[${x.map((y) => $show(y, own)).join(", ")}]`;
   if (typeof x === "function") return $t("(function)", "(funkcja)");
-  if (x.$cap) return `(${x.$cap})`;
   const name = x.$r || x.$v;
   if (name) {
     const fs = Object.keys(x).filter((k) => k[0] !== "$");
@@ -302,11 +298,10 @@ const $P = {
   Any: { k: "any" },
 };
 const $list = (e) => ({ k: "list", e });
-const $cap = (n) => ({ k: "cap", n });
 const $ref = (n) => ({ k: "ref", n });
 const $var = (n) => ({ k: "var", n });
 const $union = (a) => ({ k: "union", a });
-const $refine = (b, c, src, h) => ({ k: "refine", b, c, src, h });
+const $refine = (b, c, src) => ({ k: "refine", b, c, src });
 const $rec = (n, f) => ({ k: "rec", n, f });
 const $named = (n, d) => ({ k: "named", n, d });
 
@@ -318,7 +313,7 @@ $T.HttpRequest = $rec("HttpRequest", [["method", $ref("Method")], ["path", $P.St
 $T.HttpResponse = $rec("HttpResponse", [["status", $P.Int], ["body", $P.String]]);
 $T.Method = $named("Method", $union(["Get", "Post", "Put", "Patch", "Delete"].map($var)));
 $T.MailError = $named("MailError", $union(["MailRejected", "MailTimeout"].map($var)));
-for (const n of ["Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout"]) $VD[n] = null;
+for (const n of ["Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "Sent", "MailRejected", "MailTimeout", "NoField", "NoValue"]) $VD[n] = null;
 
 function $init_variants() {
   for (const n of Object.keys($VD)) if ($VD[n] === null) $V[n] = Object.freeze({ $v: n });
@@ -335,7 +330,6 @@ function $tname(d) {
     case "any": return "Any";
     case "prim": return d.n;
     case "list": return `List<${$tname(d.e)}>`;
-    case "cap": return d.n;
     case "ref": case "var": case "rec": case "named": return d.n;
     case "union": return d.a.map($tname).join(" | ");
     case "refine": return d.src;
@@ -356,17 +350,12 @@ function $prim_is(n, v) {
   return false;
 }
 
-function $cap_ok(n, v) {
-  return !!v && (v.$cap === n || (n === "DbRead" && v.$cap === "Db"));
-}
-
 // `is` i dopasowanie w match.
 function $is(d, v) {
   switch (d.k) {
     case "any": return true;
     case "prim": return $prim_is(d.n, v);
     case "list": return Array.isArray(v) && v.every((x) => $is(d.e, x));
-    case "cap": return $cap_ok(d.n, v);
     case "ref": return $is($lookup(d.n), v);
     case "named": return $is(d.d, v);
     case "rec": return !!v && v.$r === d.n;
@@ -396,7 +385,6 @@ function $conform(d, v, what) {
     case "list":
       if (!Array.isArray(v)) fail();
       return v.map((x, i) => $conform(d.e, x, `${what}[${i}]`));
-    case "cap": if (!$cap_ok(d.n, v)) fail(); return v;
     case "ref": return $conform($lookup(d.n), v, what);
     case "named":
     case "union": {
@@ -433,7 +421,6 @@ function $fits(d, v) {
       }
       return out;
     }
-    case "cap": return $cap_ok(d.n, v) ? v : $FAIL;
     case "ref":
       try { d = $lookup(d.n); } catch (e) { if (e instanceof $TypeErr) return $FAIL; throw e; }
       return $fits(d, v);
@@ -534,13 +521,12 @@ function $f(o, name) {
 
 function $isv(v, n) { return !!v && v.$v === n; }
 function $try(v, rest) {
-  if ($is(rest, v)) throw new $Tried(v);
+  if ($is(rest, v)) throw new $Ret(v);
   return v;
 }
-// Wyjście z lambdy z parametrem x przez `return` w wyrażeniu albo `try`. `try` z błędem cofa transakcję ($db_handle).
-function $leave(e, x) {
+// Wyjście z lambdy przez `return` w wyrażeniu albo `try`.
+function $leave(e) {
   if (!(e instanceof $Ret)) throw e;
-  if (e instanceof $Tried && x && x.$cap === "Db") x.$tried = true;
   return e.v;
 }
 function $nomatch(vals, file, line) {
@@ -577,21 +563,29 @@ function $json(x) {
   throw new $TypeErr($t(`cannot be written as JSON: ${$show(x)}`, `nie da się zapisać w JSON: ${$show(x)}`));
 }
 
+// Tyle samo poziomów czyta runtime.rs.
+const $DEPTH = 1000;
+function $deep(n) {
+  if (n > $DEPTH) throw new $TypeErr($t(`the data has more than ${$DEPTH} levels of nesting`, `dane mają więcej niż ${$DEPTH} poziomów zagnieżdżenia`));
+}
+
 // JSON z liczbami jako tekst, żeby kwoty nie traciły groszy.
 function $jparse(s) {
   let i = 0;
   const bad = () => { throw new $TypeErr($t(`invalid JSON at position ${i}`, `niepoprawny JSON na pozycji ${i}`)); };
+  const number = /-?(?:0(?!\d)|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
   const ws = () => { while (i < s.length && " \t\r\n".includes(s[i])) i++; };
-  const val = () => {
+  const val = (deep) => {
     ws();
     const c = s[i];
+    if (c === "{" || c === "[") $deep(deep);
     if (c === "{") {
       i++; const o = Object.create(null); ws();
       if (s[i] === "}") { i++; return o; }
       for (;;) {
         ws(); if (s[i] !== '"') bad();
         const k = str(); ws(); if (s[i] !== ":") bad(); i++;
-        o[k] = val(); ws();
+        o[k] = val(deep + 1); ws();
         if (s[i] === ",") { i++; continue; }
         if (s[i] === "}") { i++; return o; }
         bad();
@@ -601,14 +595,15 @@ function $jparse(s) {
       i++; const a = []; ws();
       if (s[i] === "]") { i++; return a; }
       for (;;) {
-        a.push(val()); ws();
+        a.push(val(deep + 1)); ws();
         if (s[i] === ",") { i++; continue; }
         if (s[i] === "]") { i++; return a; }
         bad();
       }
     }
     if (c === '"') return str();
-    const m = /^-?\d+(\.\d+)?([eE][+-]?\d+)?/.exec(s.slice(i));
+    number.lastIndex = i;
+    const m = number.exec(s);
     if (m) { i += m[0].length; return new $JNum(m[0]); }
     for (const [w, v] of [["true", true], ["false", false], ["null", null]]) {
       if (s.startsWith(w, i)) { i += w.length; return v; }
@@ -619,11 +614,12 @@ function $jparse(s) {
     let j = i + 1;
     while (j < s.length && s[j] !== '"') j += s[j] === "\\" ? 2 : 1;
     if (j >= s.length) bad();
-    const r = JSON.parse(s.slice(i, j + 1));
+    let r;
+    try { r = JSON.parse(s.slice(i, j + 1)); } catch { bad(); }
     i = j + 1;
-    return r;
+    return r.toWellFormed();
   };
-  const v = val(); ws();
+  const v = val(1); ws();
   if (i !== s.length) bad();
   return v;
 }
@@ -644,6 +640,7 @@ function $form_parse(s) {
     const path = [];
     for (const m of key.matchAll(/([^.[\]]+)|\[(\d+)\]/g)) path.push(m[1] ?? (m[2].replace(/^0+(?=.)/, "")));
     if (path.length === 0) continue;
+    $deep(path.length);
     let o = root;
     for (let k = 0; k < path.length - 1; k++) {
       const p = path[k];
@@ -660,7 +657,7 @@ function $as_array(j, mode) {
   if (Array.isArray(j)) return j;
   if (mode === "form" && j && typeof j === "object" && !(j instanceof $JNum)) {
     const ks = Object.keys(j);
-    if (ks.every((k) => /^\d+$/.test(k))) return ks.map(Number).sort((a, b) => a - b).map((k) => j[k]);
+    if (ks.every((k) => /^\d+$/.test(k))) return ks.sort((a, b) => a - b).map((k) => j[k]);
   }
   return null;
 }
@@ -709,7 +706,6 @@ function $from_json(d, j, mode) {
         try { return $from_json(a, j, mode); } catch (e) { if (!(e instanceof $TypeErr)) throw e; }
       }
       bad();
-    case "cap": bad();
   }
   bad();
 }
@@ -725,7 +721,7 @@ function $j_text(j) {
   return t.length > 200 ? `${t.slice(0, 200)}…` : t;
 }
 // Pole, którego nie ma w danych, to NoField albo NoValue, jeśli typ je dopuszcza, a inaczej błąd. Lista jest wtedy
-// pusta tylko w formularzu i we własnej bazie ("db"), gdzie rekord mógł powstać przed dodaniem pola.
+// pusta tylko w formularzu, który pustej listy nie umie zapisać.
 function $read_fields(n, fs, j, mode) {
   const out = {};
   for (const [f, fd] of fs) {
@@ -733,7 +729,7 @@ function $read_fields(n, fs, j, mode) {
     const none = x === undefined && ["NoField", "NoValue"].find((n) => $allows(fd, n));
     if (x !== undefined) out[f] = $from_json(fd, x, mode);
     else if (none) out[f] = $V[none];
-    else if (mode !== "json" && $target_list(fd)) out[f] = $conform(fd, [], f);
+    else if (mode === "form" && $target_list(fd)) out[f] = $conform(fd, [], f);
     else throw new $TypeErr($t(`${n}: missing field ${f}`, `${n}: brak pola ${f}`));
   }
   return out;
@@ -812,11 +808,99 @@ const $b = {
     }
     return String.fromCodePoint(code);
   },
+  sort_by: (xs, fn) => xs.map((x) => [fn(x), x]).sort((a, b) => $cmp(a[0], b[0])).map((k) => k[1]),
+  min: (a, b) => $pick("min", a, b),
+  max: (a, b) => $pick("max", a, b),
+  abs: (x) => (x instanceof Dec ? new Dec(x.m < 0n ? -x.m : x.m) : Math.abs(x)),
+  to_money: (x) => $D(x),
+  replace_at: (xs, i, x) => {
+    $b.at(xs, i);
+    return xs.with(i, x);
+  },
+  // Metody list.
+  map: (xs, fn) => xs.map((x) => fn(x)),
+  filter: (xs, fn) => xs.filter((x) => $bool(fn(x))),
+  reverse: (xs) => [...xs].reverse(),
 };
 function $len_err(x) { throw new $TypeErr($t(`len works on a text and a list, not on ${$show(x)}`, `len działa na tekście i liście, a dostał ${$show(x)}`)); }
+
 const $regexes = new Map();
 function $regex(re) {
   let r = $regexes.get(re);
-  if (!r) { r = new RegExp(re, "u"); $regexes.set(re, r); }
+  if (!r) { r = new RegExp($js_regex(re), "u"); $regexes.set(re, r); }
   return r;
+}
+// Ten sam wzorzec w zapisie JavaScriptu, który zwykłych znaków `\-`, `{` i `]` bez zmiany nie przyjmuje.
+function $js_regex(re) {
+  const char = (c) => {
+    const x = c.length > 1 && c[0] === "\\" ? ({ n: "\n", t: "\t", r: "\r" }[c[1]] ?? c.slice(1)) : c;
+    return `\\u{${x.codePointAt(0).toString(16)}}`;
+  };
+  const set = (items) => items.replace(/\\[dDwWsS]|(\\.|.)(?:-(\\.|.))?/gsu, (all, a, b) => (a ? char(a) + (b ? "-" + char(b) : "") : all));
+  return re.replace(/\[(\^?)(\]?(?:\\.|[^\]\\])*)\]|\{\d+(?:,\d*)?\}|\\[dDwWsS]|(\\.|[{}\]])/gsu,
+    (all, not, items, c) => (items !== undefined ? `[${not}${set(items)}]` : c ? char(c) : all));
+}
+function $pick(name, a, b) {
+  const first = name === "max" ? $cmp(a, b) >= 0 : $cmp(a, b) <= 0;
+  const x = first ? a : b;
+  return a instanceof Dec || b instanceof Dec ? $D(x) : x;
+}
+
+// ---------- funkcje dla strony ----------
+
+// Wartość dla JavaScriptu, w tym samym kształcie co w JSON-ie. `+ 0` zamienia -0 na 0.
+function $to_js(x) {
+  if (typeof x === "number") return x + 0;
+  if (typeof x !== "object") return x;
+  if (x instanceof Dec) {
+    // Liczba w JavaScripcie ma ok. 16 cyfr, więc w większej kwocie zgubiłaby grosze.
+    if ((x.m < 0n ? -x.m : x.m) > BigInt(Number.MAX_SAFE_INTEGER) * ($S / 100n)) {
+      throw new $TypeErr($t(`the amount ${$show(x)} is too large for JavaScript`, `kwota ${$show(x)} jest za duża dla JavaScriptu`));
+    }
+    return Number($dec_text(x, 2));
+  }
+  if (x instanceof $Date) return $date_text(x);
+  if (x instanceof $DateTime) return $dt_text(x, "T");
+  if (x instanceof $Html) return x.s;
+  if (Array.isArray(x)) return x.map($to_js);
+  if (x.$v === "NoValue") return null;
+  if (x.$v === "NoField") throw $no_field();
+  const fields = Object.entries($fields_of(x));
+  if (x.$v && fields.length === 0) return $own(x.$v);
+  const out = x.$v ? { $v: $own(x.$v) } : {};
+  for (const [k, y] of fields) if (!$isv(y, "NoField")) out[k] = $to_js(y);
+  return out;
+}
+
+// Funkcja z src/ dla strony. Błąd programu to wyjątek, a gdy winny jest argument ze strony, jego nazwa jest w e.param.
+function $export(fn, name, params) {
+  return (...args) => {
+    let param;
+    try {
+      const values = [];
+      for (const [i, [p, type]] of params.entries()) {
+        param = p;
+        values.push($argument(type(...values), args[i], `${name}: ${$t("parameter", "parametr")} ${p}: `));
+      }
+      param = undefined;
+      return $to_js(fn(...values));
+    } catch (e) {
+      // Przepełniony stos to RangeError, a w Firefoksie InternalError.
+      const deep = e instanceof RangeError || e.name === "InternalError";
+      if (!deep && !(e instanceof $TypeErr)) throw e;
+      const text = deep ? $t("recursion is too deep", "zbyt głęboka rekurencja") : e.message;
+      const out = new Error($t("program error: ", "błąd programu: ") + text);
+      if (param !== undefined) out.param = param;
+      throw out;
+    }
+  };
+}
+function $argument(type, x, what) {
+  if (x === undefined) throw new $TypeErr(what + $t("no value", "brak wartości"));
+  try {
+    return $conform(type, $from_json(type, x, "json"), "");
+  } catch (e) {
+    if (e instanceof $TypeErr) e.message = what + e.message;
+    throw e;
+  }
 }

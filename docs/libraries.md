@@ -397,7 +397,7 @@ Biblioteka z katalogu obok ma własną specyfikację i zatwierdza się ją osobn
 
 Biblioteka w Ruście nie może być z gita: jej `Cargo.toml` pobiera dalsze pakiety, a tych `sowa review` nie pokaże. Nie ma też list, rekordów, `Money` ani błędów z polami, a jej funkcje muszą być w Ruście wszystkie. Nie działa też z `--target wasm`, a `sowa build --native` i `sowa run --native` kompilują wtedy przez rustc.
 
-Biblioteka nie działa z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Currency}` w dokumentacji nie są rozpoznawane.
+Odnośniki `{slownie.amount}` i `{slownie.Currency}` w dokumentacji nie są rozpoznawane.
 
 ## Plan
 

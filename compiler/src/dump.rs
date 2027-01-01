@@ -8,7 +8,7 @@
 //   load             PROJEKT   sowa.toml, docs/, CODEOWNERS i biblioteki, czyli to, czego nie ma w `project`
 //   types            PROJEKT   nazwy z env.rs i typy z sygnatur po rozwinięciu
 //   check            PROJEKT   błędy i uwagi z env.rs i check.rs
-//   uses             PROJEKT   błędy z codegen.rs, w kolejności znalezienia
+//   uses             PROJEKT   błędy z names.rs, w kolejności znalezienia
 //   errors           PROJEKT   błędy i uwagi, które wypisuje `sowa build`, bez uwag o docs.lock
 //   late             PROJEKT   kolekcje zapisywane po wysłaniu czegoś na zewnątrz (late.rs)
 //   moves            PROJEKT   które odczyty zabierają wartość, dla każdej funkcji (moves.rs)
@@ -21,7 +21,7 @@
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
-use crate::{check, codegen, env, lexer, library, moves, parser, project, sign};
+use crate::{check, env, lexer, library, moves, names, parser, project, sign};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 use std::path::Path;
@@ -189,7 +189,7 @@ fn errors(p: &project::Project, env: &env::Env, generated: Vec<Diag>) -> String 
     if !broken.is_empty() {
         return diags(tr("error", "błąd"), &broken);
     }
-    let (checked, mut warns) = check::check(p, env, false);
+    let (checked, mut warns) = check::check(p, env);
     let (review, more) = sign::diags(p);
     warns.extend(more);
     let mut all: Vec<Diag> = env.diags.iter().cloned().chain(generated).chain(checked).chain(review).collect();
@@ -216,17 +216,16 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
     }
     if stage == "check" {
         let broken: Vec<Diag> = p.libs.iter().flat_map(library::errors).collect();
-        let (errors, warns) = check::check(&p, &env, false);
+        let (errors, warns) = check::check(&p, &env);
         return Ok(diags("biblioteka", &broken) + &diags("nazwy", &env.diags) + &diags(tr("warning", "uwaga"), &warns) + &diags(tr("error", "błąd"), &errors));
     }
     if stage == "uses" || stage == "errors" {
-        let mut g = codegen::Gen::new(&env);
-        g.program();
+        let mut found = names::uses(&env);
         if stage == "uses" {
-            g.tests(&p, &check::resource_names(&p, "resources.test"));
-            return Ok(diags(tr("error", "błąd"), &g.diags));
+            found.extend(names::test_uses(&p, &env, &check::resource_names(&p, "resources.test")));
+            return Ok(diags(tr("error", "błąd"), &found));
         }
-        return Ok(errors(&p, &env, g.diags));
+        return Ok(errors(&p, &env, found));
     }
     if stage == "late" {
         return Ok(crate::late::dump(&p, &env));

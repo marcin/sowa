@@ -264,7 +264,6 @@ fn opcja_target() {
         (&["test", "--target=wasm"], "działa z sowa build"),
         (&["build", "--target=wasm", "--native"], "działa z sowa build"),
         (&["build", "--target=wasm", "--panic-abort"], "działa z sowa build"),
-        (&["build", "--target=wasm", "--bun"], "działa z sowa build"),
     ] {
         let o = sowa(&dir, args, b"");
         assert!(o.code == Some(2) && o.stderr.contains(text), "{:?}: {:?} {}", args, o.code, o.stderr);

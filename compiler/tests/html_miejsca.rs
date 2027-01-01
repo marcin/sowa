@@ -36,12 +36,7 @@ fn places_that_cannot_be_escaped() {
 #[test]
 fn escaped_by_place() {
     let dir = project("html-dobre", &right());
-    let mut outs = everywhere(&dir);
-    // Przestarzały backend, ale html"..." nadal zna.
-    if std::process::Command::new("bun").arg("--version").output().is_ok() {
-        outs.push(sowa(&dir, &["run", "--bun"], b""));
-    }
-    for out in outs {
+    for out in everywhere(&dir) {
         let text = out.text().replace("disabled\n>", "disabled>");
         assert_eq!(text.lines().count(), RIGHT.len(), "{}", out.stderr);
         for ((html, x, want), got) in RIGHT.iter().zip(text.lines()) {

@@ -506,7 +506,7 @@ Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytor
 
 - **Formularz, API i MCP z typu.** W aplikacji `ClientForm` i pola strony są napisane ręcznie obok `ClientData`, tak samo jak opis narzędzi dla AI.
 - **Pole o nazwie `type`.** To słowo jest zajęte, a wymaga go JSON Schema i wiele innych formatów. `soweb` składa więc taki JSON ze słownika.
-- **JavaScript z czystych funkcji.** Backend `--bun` jest wycofywany i nie zna m.in. `Map` i `NoValue`. Do przeglądarki wystarczyłby węższy: tylko funkcje bez uprawnień.
+- **JavaScript z czystych funkcji.** Do przeglądarki wystarczyłby mały generator: tylko funkcje bez uprawnień.
 - **Zmiany w tabelach.** Aplikacja tworzy tabelę przy starcie, ale nie umie jej później zmienić.
 
 ### Otwarte pytania
@@ -578,6 +578,36 @@ Testy funkcji, która naprawdę długo liczy, trwają teraz dłużej, bo dostaje
 ### Otwarte pytania
 
 - Z `sum(value.parts) == value.total` generator wylicza `total`, a nie części. Czy ma umieć też rozdzielić podaną sumę na części, np. gdy `total` ma własny warunek? Na razie zgaduje, bo żaden projekt tego nie potrzebował.
+
+## Bez backendu dla Buna (2027-01-01)
+
+**Stan: zrobione.** Opcji `--bun` nie ma, a `sowa` odpowiada na nią „nieznana opcja --bun”.
+
+### Problem
+
+`--bun` tłumaczył program na JavaScript. Był [przestarzały](rationale.md) od 26 grudnia i nie dostawał nowych funkcji, a i tak kosztował:
+
+- przy każdej zmianie w języku trzeba było dopisać, czego ten backend nie zna, albo poprawić jego runtime,
+- 1300 linii runtime w JavaScripcie powtarzało to, co robi runtime w Ruście,
+- czytelnik dokumentacji trafiał na uwagi „oprócz `--bun`” w wielu miejscach.
+
+Nic już nie dawał: `sowa test` bez rustc jest szybszy i nie wymaga Buna, a do przeglądarki jest [WebAssembly](browser.md).
+
+### Decyzja
+
+Backend znika w całości. Ten sam program wykonują nadal trzy niezależne drogi: w pamięci, przez rustc i przez `--native`. Testy porównują ich wyniki, więc błąd w jednej widać bez czwartej.
+
+Generator JavaScriptu przy okazji zgłaszał błędy, których nie szukał nikt inny, np. nieznaną nazwę w treści funkcji. Ta część została jako [names.rs](../compiler/src/names.rs) i nie generuje już żadnego kodu.
+
+`sowa.js` z `sowa build --target wasm` działa dalej w przeglądarce, Node i Bunie. To inny plik: uruchamia WebAssembly, a nie tłumaczy programu.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| zostawić jako przestarzały | każda zmiana w języku dalej wymagałaby poprawki albo nowego wyjątku |
+| `--bun` jako opcja bez skutku, jak `--rust` | program działałby inaczej, niż prosi użytkownik, i nikt by się nie dowiedział dlaczego |
+| przenieść do osobnego repozytorium | ktoś musiałby go tam dalej poprawiać, a kod i tak zostaje w historii gita |
 
 ## `min`, `max` i `parse_ints` (2027-01-01)
 

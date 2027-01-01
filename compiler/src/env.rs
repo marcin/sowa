@@ -34,7 +34,7 @@ pub const BUILTIN_VARIANTS: [&str; 13] = [
     "HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "NoKey", "NotText", "FileSaved", "NoValue", "NoField", "TcpError", "TlsStarted",
 ];
 
-// Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
+// Wbudowane funkcje: nazwa, liczba argumentów, czy bierze lambdę.
 pub const BUILTIN_FNS: [(&str, usize, bool); 58] = [
     ("segments", 1, false),
     ("parse_int", 1, false),
@@ -211,6 +211,10 @@ pub fn named(n: &str) -> TypeExpr {
         fields: None,
         line: 0,
     }
+}
+
+pub fn is_cap(t: &TypeExpr) -> bool {
+    matches!(t, TypeExpr::Name { name, .. } if CAPS.contains(&name.as_str()))
 }
 
 pub const LIST_METHODS: [&str; 3] = ["map", "filter", "reverse"];

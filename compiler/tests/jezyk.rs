@@ -118,6 +118,43 @@ fn warunki_w_typach() {
 }
 
 #[test]
+fn modul_javascriptu() {
+    let spec = "fn half(x: Int) -> Int\n\nfn mean(x: Int) -> Float\n";
+    let code = "fn half(x: Int) -> Int\n  return x / 2\n\nfn mean(x: Int) -> Float\n  return to_float(x)\n";
+    let dir = files("jezyk-js", &[("sowa.toml", "[project]\nname = \"app\"\n"), ("src/app.sowa", spec), ("impl/app.impl.sowa", code)]);
+    let d = dir.to_str().unwrap();
+    let cases: [(&[&str], i32, &[&str], &[&str]); 7] = [
+        (&["--only", "half"], 0, &["app: saved ", "app: functions for JavaScript: half\n"], &["app: zapisano ", "app: funkcje dla JavaScriptu: half\n"]),
+        (
+            &[],
+            1,
+            &["error: impl/app.impl.sowa:5: --target js does not support to_float yet\n", "--only total,discount picks functions that do without it"],
+            &["błąd: impl/app.impl.sowa:5: --target js nie zna jeszcze to_float\n", "--only total,discount wybiera funkcje, które się bez tego obejdą"],
+        ),
+        (&["--only", "other"], 1, &["--only: other is not a function for JavaScript"], &["--only: other nie jest funkcją dla JavaScriptu"]),
+        (&["--only="], 2, &["--only: expected function names"], &["--only: oczekiwano: nazwy funkcji"]),
+        (&["--native"], 2, &["--target works with sowa build"], &["--target działa z sowa build"]),
+        (&["--target", "arm"], 2, &["--target: expected wasm or js"], &["--target: oczekiwano: wasm albo js"]),
+        (&["--target", "wasm", "--only", "half"], 2, &["--only works with sowa build --target js"], &["--only działa z sowa build --target js"]),
+    ];
+    for (more, code, en, pl) in cases {
+        let target: &[&str] = if more.contains(&"wasm") { &[] } else { &["--target", "js"] };
+        let args: Vec<&str> = ["build"].iter().chain(target).chain(more).copied().chain([d]).collect();
+        for (lang, want) in [(None, en), (Some("pl"), pl)] {
+            let (got, text) = sowa_in(&args, lang);
+            assert_eq!(got, Some(code), "{args:?} {lang:?}: {text}");
+            for w in want {
+                assert!(text.contains(w), "{args:?} {lang:?}: nie ma {w:?} w:\n{text}");
+            }
+            if lang.is_none() {
+                english(&text);
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn pomoc_i_nieznany_jezyk() {
     let (code, en) = sowa_in(&["--help"], None);
     assert!(code == Some(0) && en.starts_with("usage: sowa <command> [DIRECTORY]\n"), "{en}");
@@ -144,6 +181,21 @@ fn pomoc_i_nieznany_jezyk() {
 }
 
 // Język komunikatów wybiera się przy uruchomieniu programu, więc zbudowany program jest ten sam.
+// Backend dla Buna usunięto, więc jego opcja jest taka sama jak każda nieistniejąca.
+#[test]
+fn nieznana_opcja() {
+    for command in ["check", "build", "run", "test"] {
+        for option in ["--bun", "--bogus"] {
+            for (lang, want) in [("en", "unknown option"), ("pl", "nieznana opcja")] {
+                let (code, text) = sowa_in(&[command, option, "brak-takiego-katalogu"], Some(lang));
+                assert_eq!(code, Some(2), "{command} {option}: {text}");
+                assert!(text.starts_with(&format!("{want} {option}\n\n")), "{command} {option}: {text}");
+                assert_eq!(text.matches("--bun").count(), usize::from(option == "--bun"), "{text}");
+            }
+        }
+    }
+}
+
 #[test]
 fn program_jest_ten_sam_w_obu_jezykach() {
     let dir = files("jezyk-program", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE)]);

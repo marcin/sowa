@@ -60,7 +60,7 @@ fn wyniki_jak_w_programie() {
         assert_eq!(a, b, "wiersz {}", n + 1);
     }
     assert_eq!(got, usual);
-    assert!(usual.lines().count() > 50, "{}", usual);
+    assert!(usual.lines().count() > 65, "{}", usual);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

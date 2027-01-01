@@ -12,10 +12,10 @@
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
-use crate::codegen::is_cap;
 use crate::codegen_rs::Mutant;
-use crate::env::Env;
+use crate::env::{Env, is_cap};
 use crate::mutate::{self, parallel};
+use crate::names;
 use crate::plural;
 use crate::project::{MdFile, Project};
 use crate::runtime::{self as rt, Cap, Gens, P, R, Rng, Spec, T, Ty, V};
@@ -693,11 +693,9 @@ impl Kept {
     // Kod wyjścia procesu. Powód, dla którego przykład nie przechodzi, idzie na stdout.
     pub fn run(&self, p: &Project, env: &Env) -> u8 {
         // Stary przykład może nie pasować do nowych typów: to pokazują już inne zmiany w raporcie.
-        // Część błędów, np. brak argumentu, zgłasza dopiero generator kodu.
-        let mut g = crate::codegen::Gen::new(env);
-        g.program();
-        g.tests(p, &crate::check::resource_names(p, "resources.test"));
-        if !env.diags.is_empty() || !g.diags.is_empty() || !crate::check::check(p, env, false).0.is_empty() {
+        let given = crate::check::resource_names(p, "resources.test");
+        let bad = [names::uses(env), names::test_uses(p, env, &given), crate::check::check(p, env).0];
+        if !env.diags.is_empty() || bad.iter().any(|d| !d.is_empty()) {
             return UNKNOWN;
         }
         match crate::vm::example(p, env, &self.name) {

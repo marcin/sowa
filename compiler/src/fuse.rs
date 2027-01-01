@@ -11,7 +11,7 @@
 // parametry), więc komunikat błędu jest zawsze taki jak bez łączenia, choć kolejność działań jest inna.
 
 use crate::ast::*;
-use crate::codegen::is_cap;
+use crate::env::is_cap;
 use crate::project::Project;
 use crate::moves::{assigned, binders, block_names, expr_names};
 use std::collections::{HashMap, HashSet};

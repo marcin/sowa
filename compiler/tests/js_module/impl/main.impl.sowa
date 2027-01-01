@@ -3,7 +3,7 @@ fn main(terminal: Terminal)
     terminal.write(line + "\n")
 
 fn results() -> List<String>
-  return numbers() + amounts() + texts() + lists() + types() + data() + pages() + steps()
+  return numbers() + amounts() + texts() + lists() + types() + data() + odd() + patterns() + pages() + steps()
 
 fn numbers() -> List<String>
   var n = 0
@@ -150,6 +150,38 @@ fn person(text: String) -> String
   match text as Person or Missing
     Person p => return to_string(p)
     _ => return "?"
+
+// Zapis, który parser JSON-a w JavaScripcie przyjmuje inaczej, i dane zagnieżdżone do granicy i dalej.
+fn odd() -> List<String>
+  return [
+    form("{\"name\": \"a\", \"amount\": 007, \"day\": \"2024-02-29\", \"tags\": []}") + form("{\"name\": \"a\", \"amount\": 1., \"day\": \"2024-02-29\", \"tags\": []}"),
+    form("{\"name\": \"\\x\", \"amount\": 1, \"day\": \"2024-02-29\", \"tags\": []}") + form("{\"name\": \"a\tb\", \"amount\": 1, \"day\": \"2024-02-29\", \"tags\": []}"),
+    form("{\"name\": \"\\ud800\", \"amount\": 1, \"day\": \"2024-02-29\", \"tags\": [],}") + form("{\"name\": \"\\ud800\", \"amount\": 1, \"day\": \"2024-02-29\", \"tags\": []}"),
+    form("name=a&name=b&amount=1&day=2024-02-29&tags[10]=c&tags[9]=d&tags.2=e") + form("name.x=1&name=b&amount=1&day=2024-02-29") + form("name=b&name.x=1&amount=1&day=2024-02-29"),
+    form("name=%zz&amount=1&day=2024-02-29") + form("name=%C5&amount=1&day=2024-02-29") + form("name=a&amount=1&day=2024-02-29&tags[a]=1"),
+    nested(1) + nested(500) + nested(501) + nested(600),
+    to_json(round(cash(1.25), 30)) + to_json(round(cash(15.5), -1)),
+  ]
+
+fn nested(levels: Int) -> String
+  var text = "{\"value\": 1, \"children\": []}"
+  var left = levels
+  while left > 1
+    text = "{\"value\": 1, \"children\": [" + text + "]}"
+    left = left - 1
+  match text as Node or Missing
+    Node n => return to_string(depth(n)) + " "
+    _ => return "za głęboko "
+
+fn patterns() -> List<String>
+  return [
+    join(["12-345", "12345", "12\\-345"].map(x => to_string(matches(x, "^\\d{2}\\-\\d{3}$"))), " "),
+    join(["a{b}", "a]", "a"].map(x => to_string(matches(x, "^a({b}|])$"))), " "),
+    join(["a.b-c", "a_b", "a b", "a]b"].map(x => to_string(matches(x, "^[\\w.-]+$"))), " "),
+    join(["]", "^", "a", "\n"].map(x => to_string(matches(x, "^[]^\\n]$"))), " "),
+    join(["ż", "z", "🦉", "ab"].map(x => to_string(matches(x, "^[^a-z]$"))), " "),
+    join(["a/b", "@", "aaa", "aaaa"].map(x => to_string(matches(x, "^(?:a\\/b|\\@|a{3,})$"))), " "),
+  ]
 
 fn pages() -> List<String>
   name = "<b> & \"'"

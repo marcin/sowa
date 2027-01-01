@@ -1,6 +1,6 @@
 desc
   Użycia nazw w kodzie i w testach: nieznane nazwy, typy i funkcje, brakujące argumenty, `try` i warunki typów.
-  Odpowiada błędom z compiler/src/codegen.rs, w tej samej kolejności.
+  Odpowiada błędom z compiler/src/names.rs, w tej samej kolejności.
 
 fn uses(env: names.Env) -> List<Diag>
   desc Typy i treści funkcji, także z bibliotek.

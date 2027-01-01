@@ -6,7 +6,7 @@ Porównanie obejmuje programy, które dostają to samo wejście i to samo ziarno
 - **ttfx_decrypt**: [pierwsza wersja przykładu](../../ttfx_decrypt/), w której każda klatka przechodzi wszystkie komórki i składa cały ekran;
 - **ttfx_decrypt_fast**: ten przykład, w którym klatka przelicza tylko wiersze w trakcie sceny, a tekst składa tylko z wierszy, które się zmieniły.
 
-Obie wersje Sowy zbudowano tym samym kompilatorem przez `sowa build --rust` (rustc `-O -C codegen-units=1`) i `sowa build` (Bun 1.3.4).
+Obie wersje Sowy zbudowano tym samym kompilatorem przez `sowa build` (rustc `-O -C codegen-units=1`).
 
 ## Zgodność bajt w bajt
 
@@ -16,7 +16,7 @@ Wyjście porównywano `cmp` z
 ttfx --seed N --frame-rate 0 --ignore-terminal-dimensions decrypt
 ```
 
-na tych samych 6 wejściach co w [ttfx_decrypt](../../ttfx_decrypt/docs/comparison.md#zgodność-bajt-w-bajt) (od `ab\n c` do 60 wierszy kodu) i ziarnach 1, 7 i 42. W Ruście i w Bunie wyjście i kod wyjścia są identyczne w 18 z 18 przypadków. Wejście z 180 wierszy przy ziarnie 1 też daje identyczne wyjście w Ruście.
+na tych samych 6 wejściach co w [ttfx_decrypt](../../ttfx_decrypt/docs/comparison.md#zgodność-bajt-w-bajt) (od `ab\n c` do 60 wierszy kodu) i ziarnach 1, 7 i 42. Wyjście i kod wyjścia są identyczne w 18 z 18 przypadków. Wejście z 180 wierszy przy ziarnie 1 też daje identyczne wyjście.
 
 ## Wyniki pomiarów
 
@@ -28,8 +28,6 @@ Pomiary zrobiono na macOS (Apple Silicon). Wyjście szło do `/dev/null`. Progra
 | to samo 3 razy, 180 wierszy | 257 MB | 213 ms | 222 ms | **130 ms** |
 
 Względem ttfx wersja fast jest ok. 1,3 raza szybsza na 60 wierszach i ok. 1,6 raza szybsza na 180 wierszach. Im więcej wierszy, tym większy zysk, bo w danej klatce większość wierszy albo już skończyła scenę, albo jeszcze jej nie zaczęła.
-
-W Bunie wersja fast jest wolniejsza: 3,24 s zamiast 2,40 s na 60 wierszach (najkrótszy z 5 czasów). Każdy nowy `Line` przechodzi przez `$mk`, który sprawdza warunki typu na wszystkich polach, także na liście `scenes` z tysiącami klatek. To znany koszt runtime Buna (zob. [comparison.md z ttfx_decrypt](../../ttfx_decrypt/docs/comparison.md#co-dalej), punkty 1 i 3). Z tego samego powodu sceny są polem wiersza, a nie parametrem `advance`: lista w parametrze jest w Bunie sprawdzana i kopiowana przy każdym wywołaniu, więc pierwsza wersja z parametrem `scenes` liczyła duże wejście ponad 5 minut.
 
 ## Skąd wynik
 
@@ -53,9 +51,9 @@ ttfx w każdej klatce aktualizuje tylko aktywne znaki, ale cały ekran składa o
 Z katalogu głównego repozytorium, z ttfx zbudowanym jak w [comparison.md z ttfx_decrypt](../../ttfx_decrypt/docs/comparison.md#jak-powtórzyć):
 
 ```sh
-compiler/target/debug/sowa build --rust examples/ttfx_decrypt
-compiler/target/debug/sowa build --rust examples/ttfx_decrypt_fast
-head -60 compiler/src/runtime.js | cut -c1-80 > /tmp/large.txt
+compiler/target/debug/sowa build examples/ttfx_decrypt
+compiler/target/debug/sowa build examples/ttfx_decrypt_fast
+git show dc6771f:compiler/src/runtime.js | head -60 | cut -c1-80 > /tmp/large.txt
 
 $TTFX --seed 1 --frame-rate 0 --ignore-terminal-dimensions decrypt < /tmp/large.txt > /tmp/ttfx.out
 SEED=1 examples/ttfx_decrypt_fast/.sowa/app_rs < /tmp/large.txt | cmp - /tmp/ttfx.out && echo identyczne
@@ -67,4 +65,4 @@ for i in 1 2 3 4 5; do
 done
 ```
 
-`runtime.js` się zmienia, więc duże wejście z czasem będzie inne niż w tabeli.
+Duże wejście to początek pliku, którego w repozytorium już nie ma, więc bierze go `git show`. Tabela pochodzi ze starszej wersji tego pliku, więc czas będzie trochę inny.
