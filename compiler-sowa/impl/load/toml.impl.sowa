@@ -9,13 +9,13 @@ fn parse_toml(source: String) -> Map<String, List<TomlEntry>> | TomlError
     if starts_with(text, "[")
       cs = chars(text)
       if at(cs, len(cs) - 1) != "]"
-        return BadToml(line: line, message: "niezamknięta nazwa sekcji")
+        return BadToml(line: line, message: Text(en: "unclosed section name", pl: "niezamknięta nazwa sekcji"))
       name = trim(join(slice(cs, 1, len(cs) - 1), ""))
       sections = sections + [name]
     else if text != ""
       key = at(split(text, "="), 0)
       if key == text
-        return BadToml(line: line, message: "oczekiwano `klucz = wartość`")
+        return BadToml(line: line, message: Text(en: "expected `key = value`", pl: "oczekiwano `klucz = wartość`"))
       value = try entry_value(chars(drop_prefix(text, key + "=")), line)
       found = found + [Found(section: name, entry: TomlEntry(key: trim_line(key), value: value, line: line))]
   by_section = group_by(found, f => f.section)
@@ -62,7 +62,7 @@ type Got
 fn entry_value(cs: List<String>, line: Int) -> TomlValue | TomlError
   got = try read_value(cs, 0, line)
   if skip(cs, got.next) < len(cs)
-    return BadToml(line: line, message: "nadmiarowy tekst po wartości")
+    return BadToml(line: line, message: Text(en: "extra text after the value", pl: "nadmiarowy tekst po wartości"))
   return got.value
 
 fn skip(cs: List<String>, start: Int) -> Int
@@ -79,7 +79,7 @@ fn char_at(cs: List<String>, i: Int) -> String
 fn read_value(cs: List<String>, start: Int, line: Int) -> Got | TomlError
   i = skip(cs, start)
   match char_at(cs, i)
-    "" => return BadToml(line: line, message: "brak wartości")
+    "" => return BadToml(line: line, message: Text(en: "missing value", pl: "brak wartości"))
     "\"" => return read_text(cs, i + 1, line)
     "[" => return read_list(cs, i + 1, line)
     "{" => return read_table(cs, i + 1, line)
@@ -98,7 +98,7 @@ fn read_text(cs: List<String>, start: Int, line: Int) -> Got | TomlError
     else
       out = out + [c]
       i = i + 1
-  return BadToml(line: line, message: "niezamknięty tekst")
+  return BadToml(line: line, message: Text(en: "unclosed text", pl: "niezamknięty tekst"))
 
 fn unescape(c: String) -> String
   match c
@@ -117,7 +117,10 @@ fn read_list(cs: List<String>, start: Int, line: Int) -> Got | TomlError
     match char_at(cs, i)
       "," => i = skip(cs, i + 1)
       "]" => i = i
-      _ => return BadToml(line: line, message: "oczekiwano `,` albo `]` w liście")
+      _ => return BadToml(line: line, message: Text(
+        en: "expected `,` or `]` in the list",
+        pl: "oczekiwano `,` albo `]` w liście",
+      ))
   return Got(value: TomlList(items: out), next: i + 1)
 
 fn read_table(cs: List<String>, start: Int, line: Int) -> Got | TomlError
@@ -130,7 +133,7 @@ fn read_table(cs: List<String>, start: Int, line: Int) -> Got | TomlError
       i = i + 1
     i = skip(cs, i)
     if char_at(cs, i) != "="
-      return BadToml(line: line, message: "oczekiwano `=` w tabeli")
+      return BadToml(line: line, message: Text(en: "expected `=` in the table", pl: "oczekiwano `=` w tabeli"))
     got = try read_value(cs, i + 1, line)
     out = out + [TomlField(name: join(name, ""), value: got.value)]
     i = skip(cs, got.next)
@@ -149,7 +152,10 @@ fn read_word(cs: List<String>, start: Int, line: Int) -> Got | TomlError
     _ =>
       match parse_int(drop_prefix(word, "+"))
         Int n => return Got(value: TomlInt(value: n), next: i)
-        NotANumber => return BadToml(line: line, message: "nieznana wartość `" + word + "`")
+        NotANumber => return BadToml(line: line, message: Text(
+          en: "unknown value `" + word + "`",
+          pl: "nieznana wartość `" + word + "`",
+        ))
 
 fn section(toml: Map<String, List<TomlEntry>>, name: String) -> List<TomlEntry>
   return get(toml, name) as List<TomlEntry> or []

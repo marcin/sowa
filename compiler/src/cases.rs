@@ -1,6 +1,7 @@
 // Lista testów projektu, wspólna dla vm.rs i obu generatorów kodu: przykłady, property i proof z src/, impl/
 // i tests/, bloki `test` z tests/, warunki wyniku funkcji z src/ i bloki sowa z docs/.
 
+use crate::runtime::pl;
 use crate::ast::*;
 use crate::codegen::is_cap;
 use crate::env::Env;
@@ -92,7 +93,7 @@ fn of_fn<'a>(name: &str, d: &'a FnDecl, f: &SourceFile, out: &mut Vec<Case<'a>>)
     for ex in &d.examples {
         let src = match ex.stmts.first() {
             Some(Stmt::Expr { expr, .. }) if !ex.multiline => expr.to_string(),
-            _ if ex.multiline => format!("przykład {}", name),
+            _ if ex.multiline => t!("example {}", "przykład {}", name),
             _ => String::new(),
         };
         out.push(Case {

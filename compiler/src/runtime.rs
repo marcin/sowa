@@ -19,6 +19,37 @@ use std::ffi::{c_char, c_int, c_long, c_uchar, CStr, CString};
 use std::fmt::Write as _;
 pub use std::rc::Rc as Dc;
 
+// ---------- język komunikatów ----------
+
+// Komunikaty są po angielsku, a z SOWA_LANG=pl po polsku. Oba brzmienia stoją obok siebie w kodzie, a język
+// wybiera się przy wypisywaniu, więc plik programu nie zależy od języka, w którym działa kompilator.
+#[cold]
+#[inline(never)]
+pub fn pl() -> bool {
+    // 0: jeszcze nie wiadomo, 1: angielski, 2: polski. Potem czyta to też obsługa sygnałów, która nie może
+    // szukać zmiennej.
+    static LANG: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+    let known = LANG.load(core::sync::atomic::Ordering::Relaxed);
+    if known > 0 {
+        return known == 2;
+    }
+    let pl = std::env::var("SOWA_LANG").is_ok_and(|l| l == "pl");
+    LANG.store(1 + pl as u8, core::sync::atomic::Ordering::Relaxed);
+    pl
+}
+// Stały tekst: tr("po angielsku", "po polsku").
+#[cold]
+#[inline(never)]
+pub fn tr<'a>(en: &'a str, pl_: &'a str) -> &'a str {
+    if pl() { pl_ } else { en }
+}
+// Jak format!, ale z dwoma wzorami: t!("po angielsku {x}", "po polsku {x}", argumenty). Argumenty są wspólne.
+macro_rules! t {
+    ($en:literal, $pl:literal $(, $($arg:tt)*)?) => {
+        if pl() { format!($pl $(, $($arg)*)?) } else { format!($en $(, $($arg)*)?) }
+    };
+}
+
 // ---------- błędy ----------
 
 // Jedno słowo: Result<Int, Ctl> i Result<String, Ctl> wracają z funkcji w rejestrach.
@@ -686,7 +717,7 @@ impl Buf {
 }
 #[cold]
 fn too_long() -> ! {
-    panic!("tekst dłuższy niż 4 GB")
+    panic!("{}", tr("text longer than 4 GB", "tekst dłuższy niż 4 GB"))
 }
 
 // Kopia n bajtów. Krótkie idą bez wołania memcpy: dwa zachodzące na siebie kawałki stałej długości.
@@ -2668,8 +2699,8 @@ fn int(n: Option<i64>) -> R {
 #[inline(never)]
 fn int_err(n: Option<i64>) -> Ctl {
     Ctl::Type(match n {
-        Some(n) => format!("liczba poza zakresem Int: {}", n),
-        None => "liczba poza zakresem Int".into(),
+        Some(n) => t!("number out of range for Int: {}", "liczba poza zakresem Int: {}", n),
+        None => tr("number out of range for Int", "liczba poza zakresem Int").into(),
     })
 }
 
@@ -2685,7 +2716,7 @@ pub fn dec(t: &str) -> R {
     };
     let digits = |x: &str| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit());
     if !digits(ip) || fp.is_some_and(|f| !digits(f)) {
-        return terr(format!("to nie jest kwota: {}", js_quote(t)));
+        return terr(t!("not an amount: {}", "to nie jest kwota: {}", js_quote(t)));
     }
     let mut frac: String = fp.unwrap_or("").chars().take(20).collect();
     while frac.len() < 20 {
@@ -2693,7 +2724,7 @@ pub fn dec(t: &str) -> R {
     }
     let i: i128 = match ip.parse::<i128>() {
         Ok(i) if i < i128::MAX / S => i,
-        _ => return terr(format!("kwota poza zakresem: {}", t)),
+        _ => return terr(t!("amount out of range: {}", "kwota poza zakresem: {}", t)),
     };
     let v = i * S + frac.parse::<i128>().unwrap();
     Ok(V::Dec(if neg { -v } else { v }))
@@ -2735,7 +2766,7 @@ pub fn rust_call(f: RustFn, name: &str, errors: &[&str], args: &[V]) -> R {
             V::Bool(b) => (*b as i64, &[][..]),
             V::Str(t) => (0, t.as_bytes()),
             V::Bytes(b) => (0, &b[..]),
-            _ => return terr(format!("{}: {} nie da się przekazać do Rusta", name, show(x))),
+            _ => return terr(t!("{}: {} cannot be passed to Rust", "{}: {} nie da się przekazać do Rusta", name, show(x))),
         };
         to.push(RustArg { num, ptr: data.as_ptr(), len: data.len() });
     }
@@ -2754,10 +2785,10 @@ pub fn rust_call(f: RustFn, name: &str, errors: &[&str], args: &[V]) -> R {
             let got = text(bytes);
             match errors.iter().find(|e| e.rsplit('.').next() == Some(&got)) {
                 Some(e) => Ok(vsing(e)),
-                None => terr(format!("{}: kod w Ruście zwrócił błąd {}, a typ wyniku go nie ma", name, got)),
+                None => terr(t!("{}: the Rust code returned the error {}, and the result type does not have it", "{}: kod w Ruście zwrócił błąd {}, a typ wyniku go nie ma", name, got)),
             }
         }
-        _ => terr(format!("{}: panika w Ruście: {}", name, text(bytes))),
+        _ => terr(t!("{}: panic in Rust: {}", "{}: panika w Ruście: {}", name, text(bytes))),
     }
 }
 
@@ -2765,7 +2796,7 @@ pub fn rust_call(f: RustFn, name: &str, errors: &[&str], args: &[V]) -> R {
 
 // Wynik działania na Float: NaN i nieskończoność nie są wartościami Sowy, a −0 to 0.
 pub fn float(x: f64) -> R {
-    if x.is_finite() { Ok(V::Float(x + 0.0)) } else { terr("liczba poza zakresem") }
+    if x.is_finite() { Ok(V::Float(x + 0.0)) } else { terr(tr("number out of range", "liczba poza zakresem")) }
 }
 pub fn float_lit(t: &str) -> V {
     t.parse::<f64>().ok().and_then(|x| float(x).ok()).unwrap_or(V::Unit)
@@ -2812,7 +2843,8 @@ fn floats(a: &V, b: &V) -> Result<Option<(f64, f64)>, Ctl> {
         (V::Float(x), V::Int(y)) => Ok(Some((*x, *y as f64))),
         (V::Int(x), V::Float(y)) => Ok(Some((*x as f64, *y))),
         (V::Float(_), V::Dec(_)) | (V::Dec(_), V::Float(_)) => {
-            terr(format!("Money i Float się nie mieszają: {} i {} (zamień jedno przez to_float albo to_money)", show(a), show(b)))
+            terr(t!("Money and Float do not mix: {} and {} (convert one with to_float or to_money)",
+                "Money i Float się nie mieszają: {} i {} (zamień jedno przez to_float albo to_money)", show(a), show(b)))
         }
         _ => Ok(None),
     }
@@ -2825,7 +2857,7 @@ fn dm(x: &V) -> Result<i128, Ctl> {
     match x {
         V::Dec(m) => Ok(*m),
         V::Int(n) => Ok(*n as i128 * S),
-        _ => terr(format!("oczekiwano liczby, jest {}", show(x))),
+        _ => terr(t!("expected a number, found {}", "oczekiwano liczby, jest {}", show(x))),
     }
 }
 
@@ -2861,7 +2893,7 @@ fn mul_div(a: i128, b: i128, c: i128) -> Result<i128, Ctl> {
     let (hi, lo) = mul128(a.unsigned_abs(), b.unsigned_abs());
     match div256(hi, lo, c.unsigned_abs()) {
         Some(q) if q <= i128::MAX as u128 => Ok(if neg { -(q as i128) } else { q as i128 }),
-        _ => terr("kwota poza zakresem"),
+        _ => terr(tr("amount out of range", "kwota poza zakresem")),
     }
 }
 
@@ -2941,13 +2973,13 @@ pub fn add(a: V, b: V) -> R {
         (V::Int(x), V::Int(y)) => int(x.checked_add(*y)),
         (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
             Some((x, y)) => float(x + y),
-            None => terr(format!("nie da się dodać {} i {}", show(&a), show(&b))),
+            None => terr(t!("cannot add {} and {}", "nie da się dodać {} i {}", show(&a), show(&b))),
         },
         _ if isnum(&a) && isnum(&b) => match dm(&a)?.checked_add(dm(&b)?) {
             Some(m) => Ok(V::Dec(m)),
-            None => terr("kwota poza zakresem"),
+            None => terr(tr("amount out of range", "kwota poza zakresem")),
         },
-        _ => terr(format!("nie da się dodać {} i {}", show(&a), show(&b))),
+        _ => terr(t!("cannot add {} and {}", "nie da się dodać {} i {}", show(&a), show(&b))),
     }
 }
 // `xs + [x]` na liście dynamicznej, bez listy pośredniej.
@@ -2962,13 +2994,13 @@ pub fn sub(a: V, b: V) -> R {
         (V::Int(x), V::Int(y)) => int(x.checked_sub(*y)),
         (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
             Some((x, y)) => float(x - y),
-            None => terr(format!("nie da się odjąć {} od {}", show(&b), show(&a))),
+            None => terr(t!("cannot subtract {} from {}", "nie da się odjąć {} od {}", show(&b), show(&a))),
         },
         _ if isnum(&a) && isnum(&b) => match dm(&a)?.checked_sub(dm(&b)?) {
             Some(m) => Ok(V::Dec(m)),
-            None => terr("kwota poza zakresem"),
+            None => terr(tr("amount out of range", "kwota poza zakresem")),
         },
-        _ => terr(format!("nie da się odjąć {} od {}", show(&b), show(&a))),
+        _ => terr(t!("cannot subtract {} from {}", "nie da się odjąć {} od {}", show(&b), show(&a))),
     }
 }
 pub fn mul(a: V, b: V) -> R {
@@ -2976,35 +3008,35 @@ pub fn mul(a: V, b: V) -> R {
         (V::Int(x), V::Int(y)) => int(x.checked_mul(*y)),
         (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
             Some((x, y)) => float(x * y),
-            None => terr(format!("nie da się pomnożyć {} i {}", show(&a), show(&b))),
+            None => terr(t!("cannot multiply {} and {}", "nie da się pomnożyć {} i {}", show(&a), show(&b))),
         },
         _ if isnum(&a) && isnum(&b) => Ok(V::Dec(dec_mul(dm(&a)?, dm(&b)?)?)),
-        _ => terr(format!("nie da się pomnożyć {} i {}", show(&a), show(&b))),
+        _ => terr(t!("cannot multiply {} and {}", "nie da się pomnożyć {} i {}", show(&a), show(&b))),
     }
 }
 pub fn div(a: V, b: V) -> R {
     match (&a, &b) {
-        (V::Int(_), V::Int(0)) => terr("dzielenie przez zero"),
+        (V::Int(_), V::Int(0)) => terr(tr("division by zero", "dzielenie przez zero")),
         (V::Int(x), V::Int(y)) => Ok(V::Int(x / y)),
         (V::Float(_), _) | (_, V::Float(_)) => match floats(&a, &b)? {
-            Some((_, y)) if y == 0.0 => terr("dzielenie przez zero"),
+            Some((_, y)) if y == 0.0 => terr(tr("division by zero", "dzielenie przez zero")),
             Some((x, y)) => float(x / y),
-            None => terr(format!("nie da się podzielić {} przez {}", show(&a), show(&b))),
+            None => terr(t!("cannot divide {} by {}", "nie da się podzielić {} przez {}", show(&a), show(&b))),
         },
         _ if isnum(&a) && isnum(&b) => {
             let d = dm(&b)?;
             if d == 0 {
-                return terr("dzielenie przez zero");
+                return terr(tr("division by zero", "dzielenie przez zero"));
             }
             Ok(V::Dec(mul_div(dm(&a)?, S, d)?))
         }
-        _ => terr(format!("nie da się podzielić {} przez {}", show(&a), show(&b))),
+        _ => terr(t!("cannot divide {} by {}", "nie da się podzielić {} przez {}", show(&a), show(&b))),
     }
 }
 pub fn rem(a: V, b: V) -> R {
     match (&a, &b) {
         (V::Int(x), V::Int(y)) if *y != 0 => Ok(V::Int(x % y)),
-        _ => terr(format!("reszta z dzielenia tylko dla Int: {} % {}", show(&a), show(&b))),
+        _ => terr(t!("remainder works only on Int: {} % {}", "reszta z dzielenia tylko dla Int: {} % {}", show(&a), show(&b))),
     }
 }
 pub fn neg(a: V) -> R {
@@ -3012,7 +3044,7 @@ pub fn neg(a: V) -> R {
         V::Int(n) => Ok(V::Int(-n)),
         V::Dec(m) => Ok(V::Dec(-m)),
         V::Float(x) => float(-x),
-        _ => terr(format!("nie da się zanegować {}", show(&a))),
+        _ => terr(t!("cannot negate {}", "nie da się zanegować {}", show(&a))),
     }
 }
 
@@ -3047,11 +3079,11 @@ fn parse_date(t: &str) -> R {
             return Ok(mkdate(y, m, d));
         }
     }
-    terr(format!("to nie jest data: {}", js_quote(t)))
+    terr(t!("not a date: {}", "to nie jest data: {}", js_quote(t)))
 }
 fn parse_dt(t: &str) -> R {
     let b = t.as_bytes();
-    let bad = || terr(format!("to nie jest data z godziną: {}", js_quote(t)));
+    let bad = || terr(t!("not a date with time: {}", "to nie jest data z godziną: {}", js_quote(t)));
     if !(b.len() == 16 || b.len() == 19) || b[4] != b'-' || b[7] != b'-' || !(b[10] == b'T' || b[10] == b' ') || b[13] != b':' {
         return bad();
     }
@@ -3182,7 +3214,7 @@ pub fn show(x: &V) -> String {
 fn text(x: &V, name: fn(&str) -> &str) -> String {
     let show = |x: &V| text(x, name);
     match x {
-        V::Unit => "(brak wartości)".into(),
+        V::Unit => tr("(no value)", "(brak wartości)").into(),
         V::Str(s) => js_quote(s),
         V::Int(n) => n.to_string(),
         V::Bool(b) => b.to_string(),
@@ -3194,7 +3226,7 @@ fn text(x: &V, name: fn(&str) -> &str) -> String {
         V::List(xs) => format!("[{}]", xs.iter().map(show).collect::<Vec<_>>().join(", ")),
         V::Map(m) => format!("Map({})", m.iter().map(|(k, v)| format!("{}: {}", show(k), show(v))).collect::<Vec<_>>().join(", ")),
         V::Bytes(b) => format!("Bytes({})", hex(b)),
-        V::Fn(_) => "(funkcja)".into(),
+        V::Fn(_) => tr("(function)", "(funkcja)").into(),
         V::Cap(c) => format!("({})", c.name()),
         V::Rec(o) | V::Var(o) => {
             if o.f.is_empty() {
@@ -3252,7 +3284,7 @@ fn brief(out: &mut String, end: usize, x: &V) {
     };
     match x {
         // Ostatni odczyt zabiera wartość ze zmiennej.
-        V::Unit => out.push_str("(wartość już zużyta)"),
+        V::Unit => out.push_str(tr("(value already used up)", "(wartość już zużyta)")),
         V::Str(s) => out.push_str(&quote(s)),
         V::Html(h) => {
             out.push_str("html");
@@ -3305,12 +3337,12 @@ pub fn cmp(a: &V, b: &V) -> Result<i32, Ctl> {
         (V::Int(x), V::Int(y)) => Ok(o(x.cmp(y))),
         (V::Float(_), _) | (_, V::Float(_)) => match floats(a, b)? {
             Some((x, y)) => Ok(o(x.total_cmp(&y))),
-            None => terr(format!("nie da się porównać {} i {}", show(a), show(b))),
+            None => terr(t!("cannot compare {} and {}", "nie da się porównać {} i {}", show(a), show(b))),
         },
         _ if isnum(a) && isnum(b) => Ok(o(dm(a)?.cmp(&dm(b)?))),
         (V::Str(x), V::Str(y)) => Ok(o(x.cmp(y))),
         (V::Date(..), V::Date(..)) | (V::DT(..), V::DT(..)) => Ok(o(date_key(a).cmp(&date_key(b)))),
-        _ => terr(format!("nie da się porównać {} i {}", show(a), show(b))),
+        _ => terr(t!("cannot compare {} and {}", "nie da się porównać {} i {}", show(a), show(b))),
     }
 }
 
@@ -3318,14 +3350,14 @@ pub fn cmp(a: &V, b: &V) -> Result<i32, Ctl> {
 pub fn bool_(x: V) -> Result<bool, Ctl> {
     match x {
         V::Bool(b) => Ok(b),
-        x => terr(format!("oczekiwano Bool, jest {}", show(&x))),
+        x => terr(t!("expected Bool, found {}", "oczekiwano Bool, jest {}", show(&x))),
     }
 }
 pub fn iter_(x: V) -> Result<Rc<Vec<V>>, Ctl> {
     match x {
         V::List(l) => Ok(l),
-        x @ V::Map(_) => terr(format!("for działa na liście, a dostał {} (przejdź po keys(...) albo values(...))", show(&x))),
-        x => terr(format!("for działa na liście, a dostał {}", show(&x))),
+        x @ V::Map(_) => terr(t!("for works on a list, not on {} (use keys(...) or values(...))", "for działa na liście, a dostał {} (przejdź po keys(...) albo values(...))", show(&x))),
+        x => terr(t!("for works on a list, not on {}", "for działa na liście, a dostał {}", show(&x))),
     }
 }
 
@@ -3501,7 +3533,7 @@ pub fn vsing(n: &str) -> V {
 fn lookup(n: &str) -> Result<T, Ctl> {
     match TYPES.with(|m| m.borrow().get(n).cloned()) {
         Some(t) => Ok(t),
-        None => terr(format!("nieznany typ {}", n)),
+        None => terr(t!("unknown type {}", "nieznany typ {}", n)),
     }
 }
 // Typ z tref: szukany po nazwie tylko raz.
@@ -3632,11 +3664,16 @@ pub enum Wh<'a> {
 impl std::fmt::Display for Wh<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
+            // „f: parameter x” i „f: result” stoją w programie, a program jest ten sam w obu językach.
+            Wh::S(s) if pl() => match s.strip_suffix(": result") {
+                Some(name) => write!(f, "{}: wynik", name),
+                None => write!(f, "{}", s.replacen(": parameter ", ": parametr ", 1)),
+            },
             Wh::S(s) => write!(f, "{}", s),
             Wh::Idx(w, i) => write!(f, "{}[{}]", w, i),
             Wh::Field(n, k) => write!(f, "{}.{}", n, k),
             Wh::At(w, k) => write!(f, "{}[{}]", w, show(k)),
-            Wh::Key(w) => write!(f, "{}, klucz", w),
+            Wh::Key(w) => write!(f, "{}", t!("{}, key", "{}, klucz", w)),
         }
     }
 }
@@ -3645,8 +3682,8 @@ impl std::fmt::Display for Wh<'_> {
 pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
     let fail = |v: &V, why: &str| -> R {
         let w = what.to_string();
-        terr(format!(
-            "{}{} nie jest {}{}",
+        terr(t!(
+            "{}{} is not {}{}", "{}{} nie jest {}{}",
             if w.is_empty() { String::new() } else { format!("{}: ", w) },
             show(v),
             tname(d),
@@ -3724,7 +3761,7 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             let x = conform(b, v, what)?;
             match c(x.clone())? {
                 V::Bool(true) => Ok(x),
-                _ => fail(&x, "warunek"),
+                _ => fail(&x, tr("condition", "warunek")),
             }
         }
     }
@@ -3885,7 +3922,7 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
 // Lista to tylko `[...]`. Obiekt, np. `{}` w odpowiedzi z błędem, from_json wziąłby za listę z formularza.
 fn as_json(d: &Ty, t: &str) -> R {
     if target_list(d) && t.trim_start().starts_with('{') {
-        return terr("obiekt to nie lista");
+        return terr(tr("an object is not a list", "obiekt to nie lista"));
     }
     from_text(d, t, JSON_DEPTH)
 }
@@ -3904,7 +3941,7 @@ pub fn as_strict(d: &Ty, v: V, src: &str) -> R {
 #[cold]
 #[inline(never)]
 pub fn as_err(v: V, src: &str) -> Ctl {
-    Ctl::Type(format!("{} as {}: wartość nie pasuje do typu", show(&v), src))
+    Ctl::Type(t!("{} as {}: the value does not fit the type", "{} as {}: wartość nie pasuje do typu", show(&v), src))
 }
 // Nazwa rodzaju wartości; według niej unia wybiera swój atom.
 pub fn kind(v: &V) -> &'static str {
@@ -3931,23 +3968,23 @@ fn build(n: &'static str, fs: &Fields, mut given: Vec<(&'static str, V)>) -> Res
     let mut out = Vec::with_capacity(fs.len());
     for (f, fd) in fs.iter() {
         let Some(i) = given.iter().position(|(k, _)| k == f) else {
-            return terr(format!("{}: brak pola {}", n, f));
+            return terr(t!("{}: missing field {}", "{}: brak pola {}", n, f));
         };
         let x = given.swap_remove(i).1;
         out.push((*f, conform(fd, x, &Wh::Field(n, f))?));
     }
     if let Some((k, _)) = given.first() {
-        return terr(format!("{} nie ma pola {}", n, k));
+        return terr(t!("{} has no field {}", "{} nie ma pola {}", n, k));
     }
     Ok(out)
 }
 pub fn mk(n: &'static str, given: Vec<(&'static str, V)>) -> R {
     let t = lookup(n)?;
-    let Ty::Rec(_, fs) = &*t else { return terr(format!("{} nie jest rekordem", n)) };
+    let Ty::Rec(_, fs) = &*t else { return terr(t!("{} is not a record", "{} nie jest rekordem", n)) };
     Ok(V::Rec(Rc::new(Obj { n, f: build(n, fs, given)? })))
 }
 pub fn mkv(n: &'static str, given: Vec<(&'static str, V)>) -> R {
-    let Some(fs) = vfields(n) else { return terr(format!("{} nie ma pól", n)) };
+    let Some(fs) = vfields(n) else { return terr(t!("{} has no fields", "{} nie ma pól", n)) };
     Ok(V::Var(Rc::new(Obj { n, f: build(n, &fs, given)? })))
 }
 // Pozostałe pola były sprawdzone przy budowie rekordu, więc sprawdza tylko zmienione.
@@ -3956,7 +3993,7 @@ pub fn with(v: V, upd: Vec<(&'static str, V)>) -> R {
     let (mut o, rec) = match v {
         V::Rec(o) => (o, true),
         V::Var(o) if !o.f.is_empty() => (o, false),
-        v => return terr(format!("with działa na rekordzie, a dostał {}", show(&v))),
+        v => return terr(t!("with works on a record, not on {}", "with działa na rekordzie, a dostał {}", show(&v))),
     };
     let n = o.n;
     let (t, vf);
@@ -3964,19 +4001,19 @@ pub fn with(v: V, upd: Vec<(&'static str, V)>) -> R {
         t = lookup(n)?;
         match &*t {
             Ty::Rec(_, fs) => fs,
-            _ => return terr(format!("{} nie jest rekordem", n)),
+            _ => return terr(t!("{} is not a record", "{} nie jest rekordem", n)),
         }
     } else {
         vf = vfields(n);
         match &vf {
             Some(fs) => fs,
-            None => return terr(format!("{} nie ma pól", n)),
+            None => return terr(t!("{} has no fields", "{} nie ma pól", n)),
         }
     };
     let obj = Rc::make_mut(&mut o);
     for (k, x) in upd {
-        let Some(i) = obj.f.iter().position(|(f, _)| *f == k) else { return terr(format!("{} nie ma pola {}", n, k)) };
-        let Some((_, fd)) = fs.iter().find(|(f, _)| *f == k) else { return terr(format!("{} nie ma pola {}", n, k)) };
+        let Some(i) = obj.f.iter().position(|(f, _)| *f == k) else { return terr(t!("{} has no field {}", "{} nie ma pola {}", n, k)) };
+        let Some((_, fd)) = fs.iter().find(|(f, _)| *f == k) else { return terr(t!("{} has no field {}", "{} nie ma pola {}", n, k)) };
         obj.f[i].1 = conform(fd, x, &Wh::Field(n, k))?;
     }
     Ok(if rec { V::Rec(o) } else { V::Var(o) })
@@ -4026,7 +4063,7 @@ pub fn field_ref(o: &V, name: &str) -> R {
     };
     match got {
         Some(v) => Ok(v),
-        None => terr(format!("{} nie ma pola {}", show(o), name)),
+        None => terr(t!("{} has no field {}", "{} nie ma pola {}", show(o), name)),
     }
 }
 
@@ -4078,20 +4115,20 @@ pub fn idx(v: &V, i: usize) -> V {
     }
 }
 pub fn nomatch(vals: Vec<V>, file: &str, line: usize) -> Ctl {
-    Ctl::Type(format!(
-        "{}:{}: match bez pasującej gałęzi dla {}",
+    Ctl::Type(t!(
+        "{}:{}: match has no branch for {}", "{}:{}: match bez pasującej gałęzi dla {}",
         file,
         line,
         vals.iter().map(show).collect::<Vec<_>>().join(", ")
     ))
 }
 pub fn orblock_end() -> Ctl {
-    Ctl::Type("blok po `or` musi zakończyć się return".into())
+    Ctl::Type(tr("the block after `or` must end with return", "blok po `or` musi zakończyć się return").into())
 }
 pub fn apply(f: &V, x: V) -> R {
     match f {
         V::Fn(f) => f(x),
-        _ => terr(format!("{} nie jest funkcją", show(f))),
+        _ => terr(t!("{} is not a function", "{} nie jest funkcją", show(f))),
     }
 }
 
@@ -4202,7 +4239,7 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
         V::Map(m) => {
             o.push('{');
             for (i, (k, v)) in m.iter().enumerate() {
-                let V::Str(k) = k else { return terr(format!("{}, a jest {}", JSON_KEY, show(k))) };
+                let V::Str(k) = k else { return terr(t!("{}, found {}", "{}, a jest {}", json_key(), show(k))) };
                 if i > 0 {
                     o.push(',');
                 }
@@ -4212,14 +4249,14 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
             }
             o.push('}');
         }
-        V::Bytes(_) => return terr("Bytes nie da się zapisać w JSON (zamień przez to_hex albo to_text)"),
+        V::Bytes(_) => return terr(tr("Bytes cannot be written as JSON (convert with to_hex or to_text)", "Bytes nie da się zapisać w JSON (zamień przez to_hex albo to_text)")),
         V::Rec(r) => {
             o.push('{');
             json_fields(o, &r.f, true)?;
             o.push('}');
         }
         V::Var(r) if r.n == NO_VALUE => o.push_str("null"),
-        V::Var(r) if r.n == NO_FIELD => return terr("NoField da się zapisać w JSON tylko jako pole rekordu albo wariantu"),
+        V::Var(r) if r.n == NO_FIELD => return terr(tr("NoField can be written as JSON only as a field of a record or variant", "NoField da się zapisać w JSON tylko jako pole rekordu albo wariantu")),
         V::Var(r) if r.f.is_empty() => quote_into(o, own_name(r.n)),
         V::Var(r) => {
             o.push_str("{\"$v\":");
@@ -4227,7 +4264,7 @@ fn json_into(o: &mut String, x: &V) -> Result<(), Ctl> {
             json_fields(o, &r.f, false)?;
             o.push('}');
         }
-        x => return terr(format!("nie da się zapisać w JSON: {}", show(x))),
+        x => return terr(t!("cannot be written as JSON: {}", "nie da się zapisać w JSON: {}", show(x))),
     }
     Ok(())
 }
@@ -4304,7 +4341,7 @@ impl<'a> Pz<'a> {
         if self.peek().is_some() { self.bad() } else { Ok(v) }
     }
     fn bad<X>(&self) -> Result<X, Ctl> {
-        terr(format!("niepoprawny JSON na pozycji {}", self.i))
+        terr(t!("invalid JSON at position {}", "niepoprawny JSON na pozycji {}", self.i))
     }
     // Pierwszy znak po odstępach.
     fn peek(&mut self) -> Option<u8> {
@@ -4322,7 +4359,7 @@ impl<'a> Pz<'a> {
     }
     fn open(&mut self, deep: usize) -> Result<(), Ctl> {
         if deep >= self.max {
-            return terr(format!("JSON ma więcej niż {} poziomów zagnieżdżenia", self.max));
+            return terr(t!("JSON has more than {} levels of nesting", "JSON ma więcej niż {} poziomów zagnieżdżenia", self.max));
         }
         self.i += 1;
         Ok(())
@@ -4692,9 +4729,9 @@ fn pct_decode(x: &str, form: bool) -> Option<String> {
 pub fn form_parse(s: &str) -> Result<J, Ctl> {
     // Bez tego zwykły tekst pasowałby do każdego rekordu, w którym żadne pole nie jest wymagane.
     if !s.is_empty() && !s.contains('=') {
-        return terr("tekst nie jest JSON-em ani formularzem");
+        return terr(tr("the text is neither JSON nor a form", "tekst nie jest JSON-em ani formularzem"));
     }
-    let decode = |x: &str| pct_decode(x, true).map_or_else(|| terr("niepoprawne kodowanie formularza"), Ok);
+    let decode = |x: &str| pct_decode(x, true).map_or_else(|| terr(tr("invalid form encoding", "niepoprawne kodowanie formularza")), Ok);
     let mut rows = vec![];
     for pair in s.split('&') {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
@@ -4702,7 +4739,7 @@ pub fn form_parse(s: &str) -> Result<J, Ctl> {
     }
     let rows: Vec<FormRow> = rows.iter().map(|(k, v)| (form_path(k), v.as_str())).filter(|r| !r.0.is_empty()).collect();
     if rows.iter().any(|r| r.0.len() > JSON_DEPTH) {
-        return terr(format!("formularz ma więcej niż {} poziomów zagnieżdżenia", JSON_DEPTH));
+        return terr(t!("the form has more than {} levels of nesting", "formularz ma więcej niż {} poziomów zagnieżdżenia", JSON_DEPTH));
     }
     Ok(form_tree(rows.iter().collect(), 0))
 }
@@ -4813,7 +4850,7 @@ fn no_field(n: &str, f: &str, d: &Ty) -> R {
     } else if target_list(d) {
         Ok(list(vec![]))
     } else {
-        terr(format!("{}: brak pola {}", n, f))
+        terr(t!("{}: missing field {}", "{}: brak pola {}", n, f))
     }
 }
 
@@ -4833,7 +4870,7 @@ fn read(d: &Ty, j: &J, how: &Read) -> R {
     let fields = |n: &str, fs: &Fields| -> Result<Vec<_>, Ctl> {
         fs.iter().map(|(f, fd)| Ok((*f, j.get(f).map_or_else(|| no_field(n, f, fd), |x| read(fd, x, how))?))).collect()
     };
-    let bad = || -> R { terr(format!("dane nie pasują do {}: {}", tname(d), j_text(j))) };
+    let bad = || -> R { terr(t!("the data does not fit {}: {}", "dane nie pasują do {}: {}", tname(d), j_text(j))) };
     match d {
         Ty::Any => Ok(j_any(j)),
         Ty::Prim(p) => {
@@ -4879,7 +4916,7 @@ fn read(d: &Ty, j: &J, how: &Read) -> R {
         Ty::Map(k, e) => {
             let J::Obj(kv) = j else { return bad() };
             if !kv.is_empty() && !text_key(k)? {
-                return terr(format!("{}, a jest {}", JSON_KEY, tname(k)));
+                return terr(t!("{}, found {}", "{}, a jest {}", json_key(), tname(k)));
             }
             let mut m = MapV::default();
             for (a, x) in kv {
@@ -4998,7 +5035,7 @@ impl Regex {
         let mut i = 0;
         let alts = Self::alts(&cs, &mut i)?;
         if i != cs.len() {
-            return Err(format!("niepoprawne wyrażenie {}", src));
+            return Err(t!("invalid pattern {}", "niepoprawne wyrażenie {}", src));
         }
         Ok(Regex(alts))
     }
@@ -5039,7 +5076,7 @@ impl Regex {
                     }
                     let g = Self::alts(cs, i)?;
                     if cs.get(*i) != Some(&')') {
-                        return Err("brak )".into());
+                        return Err(tr("missing )", "brak )").into());
                     }
                     *i += 1;
                     Node::Group(g)
@@ -5053,7 +5090,7 @@ impl Regex {
                     let mut items = vec![];
                     let mut first = true;
                     loop {
-                        let Some(&c) = cs.get(*i) else { return Err("brak ]".into()) };
+                        let Some(&c) = cs.get(*i) else { return Err(tr("missing ]", "brak ]").into()) };
                         if c == ']' && !first {
                             *i += 1;
                             break;
@@ -5061,7 +5098,7 @@ impl Regex {
                         first = false;
                         let lo = if c == '\\' {
                             *i += 1;
-                            let e = *cs.get(*i).ok_or("zły \\")?;
+                            let e = *cs.get(*i).ok_or(tr("bad \\", "zły \\"))?;
                             *i += 1;
                             if let Some(cl) = Self::esc(e) {
                                 items.push(cl);
@@ -5076,7 +5113,7 @@ impl Regex {
                             let mut hi = cs[*i + 1];
                             *i += 2;
                             if hi == '\\' {
-                                hi = Self::lit_esc(*cs.get(*i).ok_or("zły \\")?);
+                                hi = Self::lit_esc(*cs.get(*i).ok_or(tr("bad \\", "zły \\"))?);
                                 *i += 1;
                             }
                             items.push(Cl::R(lo, hi));
@@ -5087,7 +5124,7 @@ impl Regex {
                     Node::Class(items, negd)
                 }
                 '\\' => {
-                    let e = *cs.get(*i + 1).ok_or("zły \\")?;
+                    let e = *cs.get(*i + 1).ok_or(tr("bad \\", "zły \\"))?;
                     *i += 2;
                     match Self::esc(e) {
                         Some(cl) => Node::Class(vec![cl], false),
@@ -5210,7 +5247,7 @@ fn regex(src: &str) -> Result<Rc<Regex>, Ctl> {
 fn st(x: &V, f: &str) -> Result<Str, Ctl> {
     match x {
         V::Str(s) => Ok(s.clone()),
-        _ => terr(format!("{}: oczekiwano String, jest {}", f, show(x))),
+        _ => terr(t!("{}: expected String, found {}", "{}: oczekiwano String, jest {}", f, show(x))),
     }
 }
 pub fn only_digits(t: &str) -> bool {
@@ -5310,17 +5347,17 @@ pub fn b_len(x: V) -> R {
         V::List(xs) => Ok(V::Int(xs.len() as i64)),
         V::Map(m) => Ok(V::Int(m.len() as i64)),
         V::Bytes(b) => Ok(V::Int(b.len() as i64)),
-        _ => terr(format!("len działa na tekście, liście, słowniku i bajtach, a dostał {}", show(&x))),
+        _ => terr(t!("len works on a text, list, map or bytes, not on {}", "len działa na tekście, liście, słowniku i bajtach, a dostał {}", show(&x))),
     }
 }
 pub fn b_at(xs: V, i: V) -> R {
     if let (V::Bytes(b), V::Int(i)) = (&xs, &i) {
         return Ok(V::Int(byte_at(b, *i)?));
     }
-    let (V::List(xs), V::Int(i)) = (&xs, &i) else { return terr(format!("at działa na liście i indeksie, a dostał {} i {}", show(&xs), show(&i))) };
+    let (V::List(xs), V::Int(i)) = (&xs, &i) else { return terr(t!("at works on a list and an index, not on {} and {}", "at działa na liście i indeksie, a dostał {} i {}", show(&xs), show(&i))) };
     match xs.get(index(*i)) {
         Some(x) if *i >= 0 => Ok(x.clone()),
-        _ => terr(format!("at: indeks {} poza listą o długości {}", i, xs.len())),
+        _ => terr(t!("at: index {} is outside a list of length {}", "at: indeks {} poza listą o długości {}", i, xs.len())),
     }
 }
 // Lista, której nikt inny nie trzyma, zmienia się w miejscu.
@@ -5328,14 +5365,14 @@ pub fn b_replace_at(xs: V, i: V, x: V) -> R {
     match (xs, i) {
         (V::Bytes(b), V::Int(i)) => match x {
             V::Int(x) => Ok(V::Bytes(bset(b, i, x)?)),
-            x => terr(format!("replace_at: {} nie jest liczbą od 0 do 255", show(&x))),
+            x => terr(t!("replace_at: {} is not a number from 0 to 255", "replace_at: {} nie jest liczbą od 0 do 255", show(&x))),
         },
         (V::List(xs), V::Int(i)) => Ok(V::List(lset(xs, i, x)?)),
-        (xs, i) => terr(format!("replace_at działa na liście i indeksie, a dostał {} i {}", show(&xs), show(&i))),
+        (xs, i) => terr(t!("replace_at works on a list and an index, not on {} and {}", "replace_at działa na liście i indeksie, a dostał {} i {}", show(&xs), show(&i))),
     }
 }
 pub fn b_join(xs: V, sep: V) -> R {
-    let V::List(xs) = &xs else { return terr(format!("join działa na liście, a dostał {}", show(&xs))) };
+    let V::List(xs) = &xs else { return terr(t!("join works on a list, not on {}", "join działa na liście, a dostał {}", show(&xs))) };
     let sep = st(&sep, "join")?;
     let mut ss = Vec::with_capacity(xs.len());
     for x in xs.iter() {
@@ -5358,7 +5395,7 @@ pub fn b_chars(x: V) -> R {
     Ok(list(t.chars().map(|c| V::Str(Str::of(c))).collect()))
 }
 pub fn b_char(code: V) -> R {
-    let V::Int(n) = code else { return terr("char: oczekiwano Int") };
+    let V::Int(n) = code else { return terr(tr("char: expected Int", "char: oczekiwano Int")) };
     char_(n).map(V::Str)
 }
 pub fn b_trim(x: V) -> R {
@@ -5401,7 +5438,7 @@ pub fn b_drop_prefix(x: V, p: V) -> R {
 }
 pub fn b_pad_left(x: V, n: V, ch: V) -> R {
     let (t, c) = (st(&x, "pad_left")?, st(&ch, "pad_left")?);
-    let V::Int(n) = n else { return terr("pad_left: oczekiwano Int") };
+    let V::Int(n) = n else { return terr(tr("pad_left: expected Int", "pad_left: oczekiwano Int")) };
     Ok(V::Str(pad_(&t, n, &c)))
 }
 // Długość jest liczona w jednostkach UTF-16.
@@ -5424,7 +5461,7 @@ pub fn b_starts_with(x: V, p: V) -> R {
 pub fn b_contains(x: V, part: V) -> R {
     match &x {
         V::List(xs) => Ok(V::Bool(xs.iter().any(|y| eq(y, &part)))),
-        V::Map(_) => terr("contains działa na tekście i liście; klucz słownika sprawdza has_key(m, k)"),
+        V::Map(_) => terr(tr("contains works on a text and a list; has_key(m, k) checks a map key", "contains działa na tekście i liście; klucz słownika sprawdza has_key(m, k)")),
         _ => Ok(V::Bool(str_contains(&st(&x, "contains")?, &st(&part, "contains")?))),
     }
 }
@@ -5566,15 +5603,15 @@ pub fn b_to_float(x: V) -> R {
         V::Float(_) => Ok(x),
         V::Int(n) => float(*n as f64),
         V::Dec(m) => float(dec_text(*m, 0, None).parse().unwrap_or(f64::NAN)),
-        _ => terr(format!("to_float działa na liczbie, a dostał {}", show(&x))),
+        _ => terr(t!("to_float works on a number, not on {}", "to_float działa na liczbie, a dostał {}", show(&x))),
     }
 }
 pub fn b_to_money(x: V, places: V) -> R {
-    let V::Int(p) = places else { return terr("to_money: oczekiwano Int") };
+    let V::Int(p) = places else { return terr(tr("to_money: expected Int", "to_money: oczekiwano Int")) };
     match &x {
         V::Int(_) => Ok(V::Dec(dm(&x)?)),
         V::Float(f) => dec(&round_text(&float_text(*f), p.clamp(0, 20) as usize)),
-        _ => terr(format!("to_money działa na Int i Float, a dostał {}", show(&x))),
+        _ => terr(t!("to_money works on Int and Float, not on {}", "to_money działa na Int i Float, a dostał {}", show(&x))),
     }
 }
 #[inline]
@@ -5585,14 +5622,14 @@ pub fn ffloor(x: f64) -> Result<i64, Ctl> {
 #[cold]
 #[inline(never)]
 fn floor_err(y: f64) -> Ctl {
-    Ctl::Type(format!("liczba poza zakresem Int: {}", float_text(y)))
+    Ctl::Type(t!("number out of range for Int: {}", "liczba poza zakresem Int: {}", float_text(y)))
 }
 pub fn b_floor(x: V) -> R {
     match &x {
         V::Int(_) => Ok(x),
         V::Dec(m) => int(i64::try_from(m.div_euclid(S)).ok()),
         V::Float(f) => ffloor(*f).map(V::Int),
-        _ => terr(format!("floor działa na liczbie, a dostał {}", show(&x))),
+        _ => terr(t!("floor works on a number, not on {}", "floor działa na liczbie, a dostał {}", show(&x))),
     }
 }
 pub fn b_abs(x: V) -> R {
@@ -5600,17 +5637,17 @@ pub fn b_abs(x: V) -> R {
         V::Int(n) => Ok(V::Int(n.abs())),
         V::Dec(m) => Ok(V::Dec(m.abs())),
         V::Float(f) => float(f.abs()),
-        _ => terr(format!("abs działa na liczbie, a dostał {}", show(&x))),
+        _ => terr(t!("abs works on a number, not on {}", "abs działa na liczbie, a dostał {}", show(&x))),
     }
 }
 pub fn b_sqrt(x: V) -> R {
     let f = match &x {
         V::Int(n) => *n as f64,
         V::Float(f) => *f,
-        _ => return terr(format!("sqrt działa na Int i Float, a dostał {}", show(&x))),
+        _ => return terr(t!("sqrt works on Int and Float, not on {}", "sqrt działa na Int i Float, a dostał {}", show(&x))),
     };
     if f < 0.0 {
-        return terr(format!("sqrt z liczby ujemnej: {}", show(&x)));
+        return terr(t!("sqrt of a negative number: {}", "sqrt z liczby ujemnej: {}", show(&x)));
     }
     float(f.sqrt())
 }
@@ -5729,7 +5766,7 @@ impl MapV {
         if self.e.len() <= SMALL {
             return;
         }
-        assert!(self.e.len() < u32::MAX as usize, "słownik ma za dużo wpisów");
+        assert!(self.e.len() < u32::MAX as usize, "{}", tr("the map has too many entries", "słownik ma za dużo wpisów"));
         let mut t = vec![0u64; (self.e.len() * 2).next_power_of_two()];
         let mask = t.len() - 1;
         let mut place = |x: u64| {
@@ -5822,7 +5859,7 @@ fn seeds() -> [u64; 2] {
         let mut x = [0; 2];
         // SAFETY: getentropy zapisuje podane 16 bajtów.
         if unsafe { getentropy(&mut x, 16) } != 0 {
-            panic!("system nie daje liczb losowych");
+            panic!("{}", tr("the system gives no random numbers", "system nie daje liczb losowych"));
         }
         [x[0], x[1] | 1]
     })
@@ -5870,7 +5907,7 @@ fn bytes_hash(t: &[u8], a: u64, b: u64) -> u64 {
 fn map_ref<'a>(x: &'a V, f: &str) -> Result<&'a Rc<MapV>, Ctl> {
     match x {
         V::Map(m) => Ok(m),
-        _ => terr(format!("{} działa na słowniku, a dostał {}", f, show(x))),
+        _ => terr(t!("{} works on a map, not on {}", "{} działa na słowniku, a dostał {}", f, show(x))),
     }
 }
 fn map_own(x: V, f: &str) -> Result<Rc<MapV>, Ctl> {
@@ -5879,7 +5916,9 @@ fn map_own(x: V, f: &str) -> Result<Rc<MapV>, Ctl> {
         x => map_ref(&x, f).cloned(),
     }
 }
-const JSON_KEY: &str = "w JSON kluczem słownika może być tylko String";
+fn json_key() -> &'static str {
+    tr("a map key in JSON must be a String", "w JSON kluczem słownika może być tylko String")
+}
 fn text_key(t: &Ty) -> Result<bool, Ctl> {
     match t {
         Ty::Prim(P::String) => Ok(true),
@@ -5893,7 +5932,8 @@ fn key_ok(k: &V) -> Result<(), Ctl> {
     match k {
         V::Str(_) | V::Int(_) | V::Bool(_) | V::Date(..) | V::DT(..) => Ok(()),
         V::Var(o) if o.f.is_empty() => Ok(()),
-        _ => terr(format!("{} nie może być kluczem słownika; klucz to Int, String, Bool, Date, DateTime albo wariant bez danych", show(k))),
+        _ => terr(t!("{} cannot be a map key; a key is an Int, String, Bool, Date, DateTime or a variant without data",
+            "{} nie może być kluczem słownika; klucz to Int, String, Bool, Date, DateTime albo wariant bez danych", show(k))),
     }
 }
 pub fn b_empty_map() -> R {
@@ -5961,7 +6001,7 @@ pub fn b_values(m: V) -> R {
 pub fn b_group_by(xs: V, f: V) -> R {
     let xs = match xs {
         V::List(l) => l,
-        x => return terr(format!("group_by działa na liście, a dostał {}", show(&x))),
+        x => return terr(t!("group_by works on a list, not on {}", "group_by działa na liście, a dostał {}", show(&x))),
     };
     let mut m = MapV::default();
     for x in xs.iter() {
@@ -5996,18 +6036,18 @@ pub fn byte_at(b: &[u8], i: i64) -> Result<i64, Ctl> {
 #[cold]
 #[inline(never)]
 fn byte_err(i: i64, n: usize) -> Ctl {
-    Ctl::Type(format!("at: indeks {} poza bajtami o długości {}", i, n))
+    Ctl::Type(t!("at: index {} is outside bytes of length {}", "at: indeks {} poza bajtami o długości {}", i, n))
 }
 fn bytes_of(x: &V, f: &str) -> Result<Rc<Vec<u8>>, Ctl> {
     match x {
         V::Bytes(b) => Ok(b.clone()),
-        _ => terr(format!("{}: oczekiwano Bytes, jest {}", f, show(x))),
+        _ => terr(t!("{}: expected Bytes, found {}", "{}: oczekiwano Bytes, jest {}", f, show(x))),
     }
 }
 fn byte(x: &V) -> Result<u8, Ctl> {
     match x {
         V::Int(n) if (0..256).contains(n) => Ok(*n as u8),
-        _ => terr(format!("bytes: {} nie jest liczbą od 0 do 255", show(x))),
+        _ => terr(t!("bytes: {} is not a number from 0 to 255", "bytes: {} nie jest liczbą od 0 do 255", show(x))),
     }
 }
 pub fn b_bytes(xs: V) -> R {
@@ -6042,7 +6082,7 @@ fn part(b: &[u8], from: i64, to: i64) -> Result<&[u8], Ctl> {
 #[cold]
 #[inline(never)]
 fn part_err(from: i64, to: i64, n: usize) -> Ctl {
-    Ctl::Type(format!("slice: od {} do {} wychodzi poza bajty o długości {}", from, to, n))
+    Ctl::Type(t!("slice: from {} to {} is outside bytes of length {}", "slice: od {} do {} wychodzi poza bajty o długości {}", from, to, n))
 }
 pub fn slice_(b: &[u8], from: i64, to: i64) -> Result<Rc<Vec<u8>>, Ctl> {
     Ok(Rc::new(part(b, from, to)?.to_vec()))
@@ -6068,14 +6108,14 @@ pub fn add_text(mut a: Rc<Vec<u8>>, t: &str) -> Rc<Vec<u8>> {
 pub fn b_slice(b: V, from: V, to: V) -> R {
     match (&b, &from, &to) {
         (V::Bytes(b), V::Int(from), V::Int(to)) => Ok(V::Bytes(slice_(b, *from, *to)?)),
-        _ => terr(format!("slice działa na Bytes i dwóch indeksach, a dostał {}, {} i {}", show(&b), show(&from), show(&to))),
+        _ => terr(t!("slice works on Bytes and two indexes, not on {}, {} and {}", "slice działa na Bytes i dwóch indeksach, a dostał {}, {} i {}", show(&b), show(&from), show(&to))),
     }
 }
 // i_* działa na liczbach o typie znanym w kompilacji, b_* na wartościach V.
 #[cold]
 #[inline(never)]
 fn bits_err(f: &str, a: &V, b: &V) -> Ctl {
-    Ctl::Type(format!("{} działa na Int od 0 w górę, a dostał {} i {}", f, show(a), show(b)))
+    Ctl::Type(t!("{} works on Int from 0 up, not on {} and {}", "{} działa na Int od 0 w górę, a dostał {} i {}", f, show(a), show(b)))
 }
 #[inline(always)]
 fn bits_ok(f: &str, a: i64, b: i64) -> Result<(), Ctl> {
@@ -6360,7 +6400,7 @@ impl Lines {
         }
         match std::str::from_utf8(b) {
             Ok(t) => Ok(Str::from(t)),
-            Err(_) => terr(format!("{}: wiersz {} nie jest tekstem UTF-8 (surowe bajty daje read_bytes)", self.wh, self.n)),
+            Err(_) => terr(t!("{}: line {} is not UTF-8 text (read_bytes gives raw bytes)", "{}: wiersz {} nie jest tekstem UTF-8 (surowe bajty daje read_bytes)", self.wh, self.n)),
         }
     }
 
@@ -6389,7 +6429,7 @@ impl Lines {
                     return Ok(n);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(_) => return terr(format!("{}: błąd odczytu", self.wh)),
+                Err(_) => return terr(t!("{}: read error", "{}: błąd odczytu", self.wh)),
             }
         }
     }
@@ -6402,7 +6442,7 @@ impl Lines {
         (self.at, self.end) = (0, 0);
         if !std::mem::replace(&mut self.done, true) {
             if self.src.read_to_end(&mut b).is_err() {
-                return terr(format!("{}: błąd odczytu", wh));
+                return terr(t!("{}: read error", "{}: błąd odczytu", wh));
             }
         }
         Ok(b)
@@ -6414,14 +6454,15 @@ impl Lines {
             match read_all(0) {
                 Ok(t) => Ok(t),
                 Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Err(()),
-                Err(_) => return terr("terminal.read: błąd odczytu"),
+                Err(_) => return terr(tr("terminal.read: read error", "terminal.read: błąd odczytu")),
             }
         } else {
             String::from_utf8(self.rest("terminal.read")?).map(Str::from).map_err(|_| ())
         };
         match t {
             Ok(t) => Ok(V::Str(t)),
-            Err(()) => terr("terminal.read: wejście nie jest tekstem UTF-8 (surowe bajty daje read_bytes)"),
+            Err(()) => terr(tr("terminal.read: the input is not UTF-8 text (read_bytes gives raw bytes)",
+                "terminal.read: wejście nie jest tekstem UTF-8 (surowe bajty daje read_bytes)")),
         }
     }
 
@@ -6501,7 +6542,7 @@ pub fn lines_open(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, 
 pub fn for_lines(r: Result<Lines, V>) -> Result<Lines, Ctl> {
     match r {
         Ok(l) => Ok(l),
-        Err(v) => iter_(v).and_then(|_| terr("pętla po lines albo chunks: oczekiwano Terminal albo Files")),
+        Err(v) => iter_(v).and_then(|_| terr(tr("loop over lines or chunks: expected Terminal or Files", "pętla po lines albo chunks: oczekiwano Terminal albo Files"))),
     }
 }
 
@@ -6565,7 +6606,7 @@ fn prog_args() -> R {
     };
     let mut out = vec![];
     for (i, a) in args.iter().enumerate() {
-        let Some(t) = a.to_str() else { return terr(format!("terminal.args: argument {} nie jest tekstem UTF-8", i + 1)) };
+        let Some(t) = a.to_str() else { return terr(t!("terminal.args: argument {} is not UTF-8 text", "terminal.args: argument {} nie jest tekstem UTF-8", i + 1)) };
         out.push(s(t));
     }
     Ok(list(out))
@@ -6618,7 +6659,7 @@ fn out_raw(b: &[u8]) {
         if e.kind() == std::io::ErrorKind::BrokenPipe {
             std::process::exit(141);
         }
-        eprintln!("błąd programu: terminal.write: błąd zapisu");
+        eprintln!("{}", tr("program error: terminal.write: write error", "błąd programu: terminal.write: błąd zapisu"));
         std::process::exit(1);
     }
 }
@@ -7410,10 +7451,10 @@ impl DbCalls for DbShared {
 
 fn mkdb(path: &str) -> Result<V, Ctl> {
     let c = CString::new(path).unwrap();
-    let Some(lib) = sqlite() else { return terr("Db: nie znaleziono biblioteki libsqlite3") };
+    let Some(lib) = sqlite() else { return terr(tr("Db: the libsqlite3 library was not found", "Db: nie znaleziono biblioteki libsqlite3")) };
     let mut db = std::ptr::null_mut();
     if unsafe { (lib.open)(c.as_ptr(), &mut db) } != 0 {
-        return terr(format!("Db: nie da się otworzyć {}", path));
+        return terr(t!("Db: cannot open {}", "Db: nie da się otworzyć {}", path));
     }
     let mut sh = DbShared {
         lib,
@@ -7518,9 +7559,9 @@ pub fn files_open(c: &V, name: &str, path: &V) -> Result<Result<Lines, V>, Ctl> 
     match c {
         V::Cap(c) => match &**c {
             Cap::Files(d) => Ok(d.open(&p, &format!("files.{}({})", name, p)).map_err(FileErr::v)),
-            _ => terr(format!("files.{}: oczekiwano Files, jest {}", name, c.name())),
+            _ => terr(t!("files.{}: expected Files, found {}", "files.{}: oczekiwano Files, jest {}", name, c.name())),
         },
-        _ => terr(format!("files.{}: oczekiwano Files, jest {}", name, show(c))),
+        _ => terr(t!("files.{}: expected Files, found {}", "files.{}: oczekiwano Files, jest {}", name, show(c))),
     }
 }
 
@@ -7557,7 +7598,7 @@ mod files {
     impl FilesDir {
         fn new(sp: &Spec) -> Result<FilesDir, Ctl> {
             if let Some(public) = sp.public {
-                let Ok(names) = public.names() else { return terr("Files: nie można odczytać katalogu static z sowa.toml") };
+                let Ok(names) = public.names() else { return terr(tr("Files: cannot read the static directory from sowa.toml", "Files: nie można odczytać katalogu static z sowa.toml")) };
                 let mut tree = MemFiles::new();
                 for n in names {
                     let _ = mem_write(&mut tree, &n, &[], false);
@@ -7565,7 +7606,7 @@ mod files {
                 return Ok(FilesDir::Static(RefCell::new(tree), public));
             }
             match sp.dir {
-                None => terr(format!("{}: brak dir w sowa.toml (katalog z plikami, np. dir = \"dane\")", sp.ty)),
+                None => terr(t!("{}: dir is missing in sowa.toml (a directory with files, e.g. dir = \"data\")", "{}: brak dir w sowa.toml (katalog z plikami, np. dir = \"dane\")", sp.ty)),
                 Some("memory") => Ok(FilesDir::Mem(Default::default(), None)),
                 #[cfg(target_family = "wasm")]
                 Some(d) => {
@@ -7578,8 +7619,8 @@ mod files {
                 #[cfg(not(target_family = "wasm"))]
                 Some(d) => match std::fs::canonicalize(d) {
                     Ok(p) if p.is_dir() => Ok(FilesDir::Disk(p)),
-                    Ok(_) => terr(format!("{}: {} to plik, a dir w sowa.toml ma być katalogiem", sp.ty, d)),
-                    Err(_) => terr(format!("{}: nie ma katalogu {} (dir w sowa.toml)", sp.ty, d)),
+                    Ok(_) => terr(t!("{}: {} is a file, and dir in sowa.toml must be a directory", "{}: {} to plik, a dir w sowa.toml ma być katalogiem", sp.ty, d)),
+                    Err(_) => terr(t!("{}: there is no directory {} (dir in sowa.toml)", "{}: nie ma katalogu {} (dir w sowa.toml)", sp.ty, d)),
                 },
             }
         }
@@ -7893,7 +7934,7 @@ mod files {
         for x in open.iter().filter(|x| x.id == file_id(&m)) {
             let mut rest = vec![];
             if x.src.borrow_mut().read_to_end(&mut rest).is_err() {
-                return terr(format!("{}: błąd odczytu", x.wh));
+                return terr(t!("{}: read error", "{}: błąd odczytu", x.wh));
             }
             *x.src.borrow_mut() = Box::new(std::io::Cursor::new(rest));
         }
@@ -7977,22 +8018,22 @@ fn window_call(w: &dyn WindowApi, name: &str, a: V, b: V) -> R {
             Ok(V::Unit)
         }
         _ => {
-            let V::Int(width) = b else { return terr("window.show: szerokość obrazu musi być Int") };
+            let V::Int(width) = b else { return terr(tr("window.show: the image width must be an Int", "window.show: szerokość obrazu musi być Int")) };
             w.show(picture(&a, width)?, width as usize)?;
             Ok(V::Unit)
         }
     }
 }
 fn picture(pixels: &V, width: i64) -> Result<Vec<u32>, Ctl> {
-    let V::List(xs) = pixels else { return terr("window.show: obraz musi być listą kolorów Int") };
+    let V::List(xs) = pixels else { return terr(tr("window.show: the image must be a list of Int colors", "window.show: obraz musi być listą kolorów Int")) };
     if width < 1 || xs.is_empty() || xs.len() as i64 % width != 0 {
-        return terr(format!("window.show: {} kolorów nie da się ułożyć w pełne wiersze o szerokości {}", xs.len(), width));
+        return terr(t!("window.show: {} colors do not make full rows of width {}", "window.show: {} kolorów nie da się ułożyć w pełne wiersze o szerokości {}", xs.len(), width));
     }
     let mut out = Vec::with_capacity(xs.len());
     for (i, x) in xs.iter().enumerate() {
         match x {
             V::Int(c @ 0..=0xff_ffff) => out.push(*c as u32),
-            _ => return terr(format!("window.show: kolor {} to {}, a ma być liczbą od 0 do 16777215", i, show(x))),
+            _ => return terr(t!("window.show: color {} is {}, and it must be a number from 0 to 16777215", "window.show: kolor {} to {}, a ma być liczbą od 0 do 16777215", i, show(x))),
         }
     }
     Ok(out)
@@ -8012,7 +8053,7 @@ fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
 }
 #[cfg(not(any(target_os = "macos", target_family = "wasm")))]
 fn real_window() -> Result<Box<dyn WindowApi>, Ctl> {
-    terr("Window działa na razie tylko na macOS i w przeglądarce")
+    terr(tr("Window works only on macOS and in the browser for now", "Window działa na razie tylko na macOS i w przeglądarce"))
 }
 
 // W testach okna nie ma i nikt nie naciska klawiszy. Pierwszy obraz je zamyka, więc pętla programu
@@ -8045,12 +8086,12 @@ pub trait SpeakerApi {
     fn play(&self, samples: &[i16]) -> Result<(), Ctl>;
 }
 fn speaker_play(speaker: &dyn SpeakerApi, samples: &V) -> R {
-    let V::List(xs) = samples else { return terr("speaker.play: dźwięk musi być listą próbek Int") };
+    let V::List(xs) = samples else { return terr(tr("speaker.play: the sound must be a list of Int samples", "speaker.play: dźwięk musi być listą próbek Int")) };
     let mut out = Vec::with_capacity(xs.len());
     for (i, x) in xs.iter().enumerate() {
         match x {
             V::Int(n @ -32768..=32767) => out.push(*n as i16),
-            _ => return terr(format!("speaker.play: próbka {} to {}, a ma być liczbą od -32768 do 32767", i, show(x))),
+            _ => return terr(t!("speaker.play: sample {} is {}, and it must be a number from -32768 to 32767", "speaker.play: próbka {} to {}, a ma być liczbą od -32768 do 32767", i, show(x))),
         }
     }
     if !out.is_empty() {
@@ -8073,7 +8114,7 @@ fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
 }
 #[cfg(not(any(target_os = "macos", target_family = "wasm")))]
 fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
-    terr("Speaker działa na razie tylko na macOS i w przeglądarce")
+    terr(tr("Speaker works only on macOS and in the browser for now", "Speaker działa na razie tylko na macOS i w przeglądarce"))
 }
 
 // W testach nic nie gra, a próbki i tak są sprawdzane.
@@ -8206,7 +8247,7 @@ mod mac_sound {
                 c"AudioOutputUnitStart",
             ],
         );
-        let Some(p) = p else { return terr("Speaker: nie ma biblioteki AudioToolbox") };
+        let Some(p) = p else { return terr(tr("Speaker: the AudioToolbox library is missing", "Speaker: nie ma biblioteki AudioToolbox")) };
         // SAFETY: pola Api stoją w tej samej kolejności co nazwy.
         Ok(Box::new(Mac(unsafe { transmute::<[*mut u8; 5], Api>(p) }, RefCell::new(Output::New))))
     }
@@ -8473,12 +8514,12 @@ mod mac {
     // AppKit ładuje się kilka milisekund i zajmuje pamięć, więc dopiero przy pierwszym obrazie: program,
     // który tym razem okna nie otwiera, nie płaci za nie i działa też bez ekranu.
     fn first() -> Result<&'static Api, Ctl> {
-        let Some(a) = api() else { return terr("Window: nie ma biblioteki AppKit") };
+        let Some(a) = api() else { return terr(tr("Window: the AppKit library is missing", "Window: nie ma biblioteki AppKit")) };
         // SAFETY: funkcje systemu; słownik sesji oddajemy.
         unsafe {
             let session = (a.session)();
             if session.is_null() {
-                return terr("Window: nie ma ekranu, na którym można otworzyć okno");
+                return terr(tr("Window: there is no screen to open a window on", "Window: nie ma ekranu, na którym można otworzyć okno"));
             }
             (a.release)(session);
         }
@@ -8524,7 +8565,7 @@ mod mac {
             });
             match out {
                 Some(x) if ok => Ok(x),
-                _ => terr("Window: okno działa tylko w głównym wątku programu"),
+                _ => terr(tr("Window: a window works only in the main thread of the program", "Window: okno działa tylko w głównym wątku programu")),
             }
         }
     }
@@ -8753,7 +8794,8 @@ mod page {
     struct Page;
     pub fn window() -> Result<Box<dyn WindowApi>, Ctl> {
         if unsafe { window_open() } == 0 {
-            return terr("Window: strona nie dała programowi miejsca na obraz (canvas w run z sowa.js)");
+            return terr(tr("Window: the page gave the program no place for the image (canvas in run from sowa.js)",
+                "Window: strona nie dała programowi miejsca na obraz (canvas w run z sowa.js)"));
         }
         Ok(Box::new(Page))
     }
@@ -8780,7 +8822,7 @@ mod page {
 
     pub fn speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
         if unsafe { speaker_open() } == 0 {
-            return terr("Speaker: strona nie pozwoliła programowi grać (sound w run z sowa.js)");
+            return terr(tr("Speaker: the page did not let the program play (sound in run from sowa.js)", "Speaker: strona nie pozwoliła programowi grać (sound w run z sowa.js)"));
         }
         Ok(Box::new(Page))
     }
@@ -8794,7 +8836,8 @@ mod page {
     // Pliki z katalogu dir: ścieżka wewnątrz niego i treść.
     pub fn files(dir: &str) -> Result<Vec<(String, Vec<u8>)>, Ctl> {
         if unsafe { files_open() } == 0 {
-            return terr(format!("Files: strona nie dała programowi miejsca na pliki z katalogu {} (files w run z sowa.js)", dir));
+            return terr(t!("Files: the page gave the program no place for files from directory {} (files in run from sowa.js)",
+                "Files: strona nie dała programowi miejsca na pliki z katalogu {} (files w run z sowa.js)", dir));
         }
         let all = names(unsafe { files_list(dir.as_ptr(), dir.len()) });
         Ok(all
@@ -8865,12 +8908,12 @@ pub fn mk_db(sp: &Spec) -> R {
     match sp.url.unwrap_or("memory") {
         "memory" => mkdb(":memory:"),
         u if u.starts_with("sqlite:") => mkdb(&u["sqlite:".len()..]),
-        u => terr(format!("Db: nieobsługiwany adres {} (tylko sqlite:plik i memory)", u)),
+        u => terr(t!("Db: unsupported address {} (only sqlite:file and memory)", "Db: nieobsługiwany adres {} (tylko sqlite:plik i memory)", u)),
     }
 }
 pub fn mk_http(sp: &Spec) -> R {
     match (sp.fake, sp.url) {
-        (None, None) => terr("Http: brak url ani fake w sowa.toml"),
+        (None, None) => terr(tr("Http: sowa.toml has neither url nor fake", "Http: brak url ani fake w sowa.toml")),
         (fake, url) => {
             SENDS.set(SENDS.get() || fake.is_none());
             Ok(V::Cap(Rc::new(Cap::Http { fake, url: url.unwrap_or(""), token_env: sp.token_env, send: http_send })))
@@ -8879,7 +8922,7 @@ pub fn mk_http(sp: &Spec) -> R {
 }
 pub fn mk_mailer(sp: &Spec) -> R {
     match sp.server {
-        None => terr("Mailer: brak server w sowa.toml"),
+        None => terr(tr("Mailer: server is missing in sowa.toml", "Mailer: brak server w sowa.toml")),
         Some(server) => {
             let from = sp.from.unwrap_or("sowa@localhost");
             SENDS.set(SENDS.get() || server != "memory");
@@ -8907,14 +8950,14 @@ pub fn mk_small(sp: &Spec) -> R {
             let seed = match text {
                 Some(t) => match t.trim().parse::<i128>() {
                     Ok(n) => n as u64,
-                    Err(_) => return terr(format!("Random: ziarno {} nie jest liczbą", t)),
+                    Err(_) => return terr(t!("Random: seed {} is not a number", "Random: ziarno {} nie jest liczbą", t)),
                 },
                 None => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1),
             };
             Ok(V::Cap(Rc::new(Cap::Random(RefCell::new(Xoshiro::seeded(seed))))))
         }
         "Terminal" => Ok(V::Cap(Rc::new(Cap::Terminal(Term::new(sp))))),
-        t => terr(format!("zasób {} nie jest obsługiwany w backendzie Rust", t)),
+        t => terr(t!("resource {} is not supported in the Rust backend", "zasób {} nie jest obsługiwany w backendzie Rust", t)),
     }
 }
 
@@ -9364,7 +9407,7 @@ fn outside() -> Result<(), Ctl> {
 #[cfg(not(sowa_mini))]
 #[cold]
 fn over_again() -> Ctl {
-    Ctl::Fail("żądanie od nowa".into())
+    Ctl::Fail(tr("request again", "żądanie od nowa").into())
 }
 #[cfg(not(sowa_mini))]
 fn group_end(save: bool) -> bool {
@@ -9393,7 +9436,7 @@ fn request_in_time() -> Result<(), Ctl> {
     match (UNTIL.get(), limits::request_limit()) {
         (Some(t), Some(l)) if too_late(t) => {
             TOO_LONG.set(true);
-            terr(format!("żądanie trwało dłużej niż {} s ({})", l.value, l.from))
+            terr(t!("the request took longer than {} s ({})", "żądanie trwało dłużej niż {} s ({})", l.value, l.from))
         }
         _ => Ok(()),
     }
@@ -9812,7 +9855,7 @@ impl Srv<'_> {
                 }
                 Got::Bad(code) => {
                     self.reply(code, "", "", b"", None);
-                    OUT.with(|o| writeln!(o.borrow_mut(), "niepoprawne żądanie → {}", code));
+                    OUT.with(|o| writeln!(o.borrow_mut(), "{}", t!("bad request → {}", "niepoprawne żądanie → {}", code)));
                     c.bye = true;
                 }
                 // Od nowa idzie zawsze całe `b`, a przed tym żądaniem mogło być takie, które coś już wysłało.
@@ -10008,9 +10051,9 @@ impl Srv<'_> {
         }
         self.out.truncate(had);
         if TOO_LONG.take() {
-            return self.reply(503, "", TEXT, "Żądanie trwało za długo.".as_bytes(), Some(r));
+            return self.reply(503, "", TEXT, tr("The request took too long.", "Żądanie trwało za długo.").as_bytes(), Some(r));
         }
-        self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
+        self.reply(500, "", TEXT, tr("Program error.", "Błąd programu.").as_bytes(), Some(r))
     }
 
     // Err: żądanie czeka na sieć w zadaniu o tym numerze.
@@ -10046,7 +10089,7 @@ impl Srv<'_> {
     // Woła program.
     fn program(&mut self, method: &str, r: &HttpReq, json: &mut String) -> Result<Result<u16, usize>, Ctl> {
         let req = self.req.clone();
-        let Ty::Rec(n, fs) = &*req else { return terr("Request nie jest rekordem") };
+        let Ty::Rec(n, fs) = &*req else { return terr(tr("Request is not a record", "Request nie jest rekordem")) };
         let mut given = Vec::with_capacity(fs.len());
         for (k, _) in fs.iter() {
             given.push((*k, match *k {
@@ -10054,7 +10097,7 @@ impl Srv<'_> {
                 "path" => s(r.path),
                 "query" => s(r.query),
                 "body" => s(if method == "Get" { "" } else { r.body }),
-                k => return terr(format!("serwer nie zna pola {}.{} (są method, path, query i body)", n, k)),
+                k => return terr(t!("the server does not know the field {}.{} (it has method, path, query and body)", "serwer nie zna pola {}.{} (są method, path, query i body)", n, k)),
             }));
         }
         let v = V::Rec(Rc::new(Obj { n, f: build(n, fs, given)? }));
@@ -10077,7 +10120,7 @@ impl Srv<'_> {
             V::Var(o) => RESPONSES.iter().find(|(v, _)| *v == own_name(o.n)).map(|(_, code)| (o, *code)),
             _ => None,
         };
-        let Some((o, code)) = code else { return terr(format!("serwer nie zna odpowiedzi {}", show(&res))) };
+        let Some((o, code)) = code else { return terr(t!("the server does not know the response {}", "serwer nie zna odpowiedzi {}", show(&res))) };
         if code == 303 {
             // Znaki, które w nagłówku są niedozwolone, w tym koniec wiersza, idą jako %XX.
             let mut to = String::from("Location: ");
@@ -10177,7 +10220,7 @@ fn more_files() {
 fn serve(site: Site, handler: &V) -> R {
     use std::os::fd::AsRawFd;
     let listen = site.listen;
-    let bad = |e: std::io::Error| terr(format!("Server: nie da się słuchać na {}: {}", listen, e));
+    let bad = |e: std::io::Error| terr(t!("Server: cannot listen on {}: {}", "Server: nie da się słuchać na {}: {}", listen, e));
     let (l, poll) = match (std::net::TcpListener::bind(listen), Poll::new()) {
         (Ok(l), Ok(p)) => (l, p),
         (Err(e), _) | (_, Err(e)) => return bad(e),
@@ -10188,7 +10231,7 @@ fn serve(site: Site, handler: &V) -> R {
     more_files();
     let host = listen.rsplit_once(':').map(|(h, _)| h).unwrap_or("");
     let host = if host == "0.0.0.0" || host.is_empty() { "localhost" } else { host };
-    out_write(&format!("Sowa: serwer na http://{}:{}\n", host, l.local_addr().map(|a| a.port()).unwrap_or(0)));
+    out_write(&t!("Sowa: server at http://{}:{}\n", "Sowa: serwer na http://{}:{}\n", host, l.local_addr().map(|a| a.port()).unwrap_or(0)));
     out_flush();
     // Program z własnym rekordem Request dostaje go zamiast wbudowanego HttpRequest.
     let own = lookup("Request").ok().filter(|t| matches!(**t, Ty::Rec(..)));
@@ -10279,11 +10322,11 @@ fn curl() -> Result<&'static Curl, &'static str> {
             }
         }
         if h.is_null() {
-            return Err("nie znaleziono biblioteki libcurl");
+            return Err(tr("the libcurl library was not found", "nie znaleziono biblioteki libcurl"));
         }
         let sym = |n: &CStr| {
             let p = dlsym(h, n.as_ptr());
-            if p.is_null() { Err("libcurl bez potrzebnych funkcji") } else { Ok(p) }
+            if p.is_null() { Err(tr("libcurl lacks the needed functions", "libcurl bez potrzebnych funkcji")) } else { Ok(p) }
         };
         Ok(Curl {
             handle: h as usize,
@@ -10333,12 +10376,12 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
         Ok(l) => l,
         Err(e) => return fail(e),
     };
-    let (Ok(c_url), Ok(c_body)) = (CString::new(full.as_str()), CString::new(body)) else { return fail("bajt zerowy w adresie albo treści") };
+    let (Ok(c_url), Ok(c_body)) = (CString::new(full.as_str()), CString::new(body)) else { return fail(tr("zero byte in the address or body", "bajt zerowy w adresie albo treści")) };
     let mut headers = vec![CString::new("Content-Type: application/json").unwrap()];
     if let Some(t) = token_env.and_then(|k| std::env::var(k).ok()).filter(|t| !t.is_empty()) {
         match CString::new(format!("Authorization: Bearer {}", t)) {
             Ok(h) => headers.push(h),
-            Err(_) => return fail("bajt zerowy w tokenie"),
+            Err(_) => return fail(tr("zero byte in the token", "bajt zerowy w tokenie")),
         }
     }
     let mut out: Vec<u8> = vec![];
@@ -10346,7 +10389,7 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
     let rc = unsafe {
         let h = (lib.init)();
         if h.is_null() {
-            return fail("curl_easy_init nie zadziałał");
+            return fail(tr("curl_easy_init failed", "curl_easy_init nie zadziałał"));
         }
         let mut list = std::ptr::null_mut();
         for x in &headers {
@@ -10421,7 +10464,7 @@ pub fn mk_tcp(sp: &Spec) -> R {
             SENDS.set(true);
             tcp::new(sp, url)?
         }
-        (None, None) => return terr("Tcp: brak url ani fake w sowa.toml"),
+        (None, None) => return terr(tr("Tcp: sowa.toml has neither url nor fake", "Tcp: brak url ani fake w sowa.toml")),
     };
     Ok(V::Cap(Rc::new(Cap::Tcp(api))))
 }
@@ -10461,8 +10504,8 @@ impl TcpApi for FakeTcp {
             }
             "nonce" => Ok(V::Bytes(Rc::new(vec![7; TCP_NONCE]))),
             "recall" => Ok(V::Bytes(Rc::new(vec![]))),
-            "more" => tcp_fail(self.url, "atrapa nie ma więcej danych"),
-            "start_tls" => tcp_fail(self.url, "atrapa nie ma szyfrowania"),
+            "more" => tcp_fail(self.url, tr("the fake has no more data", "atrapa nie ma więcej danych")),
+            "start_tls" => tcp_fail(self.url, tr("the fake has no encryption", "atrapa nie ma szyfrowania")),
             "close" => {
                 self.open.set(false);
                 self.sent.borrow_mut().clear();
@@ -10478,7 +10521,7 @@ const TCP_NONCE: usize = 24;
 mod tcp {
     use super::*;
     pub fn new(_: &Spec, _: &'static str) -> Result<Box<dyn TcpApi>, Ctl> {
-        Err(Ctl::Type("Tcp działa tylko na macOS i Linuksie".into()))
+        Err(Ctl::Type(tr("Tcp works only on macOS and Linux", "Tcp działa tylko na macOS i Linuksie").into()))
     }
     #[cfg(not(sowa_mini))]
     pub fn over(_: usize) {}
@@ -10605,7 +10648,7 @@ mod tcp {
                 l.free = false;
                 l.conn.take()
             });
-            let Some(mut c) = c else { return Err("nie ma otwartego połączenia; najpierw tcp.open()".into()) };
+            let Some(mut c) = c else { return Err(tr("there is no open connection; first tcp.open()", "nie ma otwartego połączenia; najpierw tcp.open()").into()) };
             let out = f(&mut c);
             if out.is_ok() {
                 self.put(me, c);
@@ -10658,7 +10701,7 @@ mod tcp {
                     self.queue.borrow_mut().retain(|t| *t != me);
                     if late {
                         self.call_next();
-                        return Err(format!("żadne połączenie się nie zwolniło: {}", overdue()));
+                        return Err(t!("no connection became free: {}", "żadne połączenie się nie zwolniło: {}", overdue()));
                     }
                     return Ok(());
                 }
@@ -10694,7 +10737,7 @@ mod tcp {
     }
 
     pub fn new(sp: &Spec, url: &'static str) -> Result<Box<dyn TcpApi>, Ctl> {
-        let Some(u) = tcp_url(url) else { return Err(Ctl::Type(format!("Tcp: {} nie jest adresem z portem", url))) };
+        let Some(u) = tcp_url(url) else { return Err(Ctl::Type(t!("Tcp: {} is not an address with a port", "Tcp: {} nie jest adresem z portem", url))) };
         let pool = Rc::new(Pool::default());
         POOLS.with_borrow_mut(|all| all.push(pool.clone()));
         Ok(Box::new(Tcp { url, host: u.host, port: u.port, login_env: sp.login_env, ca: sp.ca, pool }))
@@ -10713,19 +10756,19 @@ mod tcp {
     // Dlaczego czekanie się skończyło: przez limit czasu żądania albo przez WAIT.
     fn overdue() -> String {
         match (UNTIL.get(), limits::request_limit()) {
-            (Some(t), Some(l)) if too_late(t) => format!("żądanie trwało dłużej niż {} s ({})", l.value, l.from),
-            _ => format!("serwer nie odpowiedział w {} s", WAIT),
+            (Some(t), Some(l)) if too_late(t) => t!("the request took longer than {} s ({})", "żądanie trwało dłużej niż {} s ({})", l.value, l.from),
+            _ => t!("the server did not answer in {} s", "serwer nie odpowiedział w {} s", WAIT),
         }
     }
 
     // Łączy się i trzyma w tym czasie wątek.
     fn connect(host: &str, port: u16) -> Res<TcpStream> {
-        let all = (host, port).to_socket_addrs().map_err(|e| format!("nie ma takiego serwera ({})", e))?;
-        let mut why = "nie ma takiego serwera".to_string();
+        let all = (host, port).to_socket_addrs().map_err(|e| t!("no such server ({})", "nie ma takiego serwera ({})", e))?;
+        let mut why = tr("no such server", "nie ma takiego serwera").to_string();
         for a in all {
             match TcpStream::connect_timeout(&a, Duration::from_millis(net_ms(WAIT as c_long * 1000) as u64)) {
                 Ok(sock) => return Ok(sock),
-                Err(e) => why = format!("brak połączenia ({})", e),
+                Err(e) => why = t!("no connection ({})", "brak połączenia ({})", e),
             }
         }
         Err(why)
@@ -10742,7 +10785,7 @@ mod tcp {
             if std::thread::Builder::new().stack_size(1 << 20).spawn(go).is_ok() {
                 // Czasu każdego połączenia pilnuje `connect`.
                 return match crew::wait_fd(done.as_raw_fd(), 1, false) {
-                    Some(true) => from.try_recv().unwrap_or_else(|_| Err("brak połączenia".into())),
+                    Some(true) => from.try_recv().unwrap_or_else(|_| Err(tr("no connection", "brak połączenia").into())),
                     _ => Err(overdue()),
                 };
             }
@@ -10810,7 +10853,7 @@ mod tcp {
                     return Ok(n);
                 }
                 if n == 0 {
-                    return Err("serwer zamknął połączenie".into());
+                    return Err(tr("the server closed the connection", "serwer zamknął połączenie").into());
                 }
                 if interrupted() {
                     continue;
@@ -10823,7 +10866,7 @@ mod tcp {
                     }
                     continue;
                 }
-                return Err(format!("połączenie przerwane ({})", os_error()));
+                return Err(t!("connection lost ({})", "połączenie przerwane ({})", os_error()));
             }
         }
 
@@ -10833,11 +10876,11 @@ mod tcp {
             // macOS pomija DONTWAIT przy wysyłaniu, więc gniazdo nie czeka wcale. Małe pytanie zawsze mieści się w buforze.
             let long = data.len() > SMALL && !self.serving;
             if long {
-                self.sock.set_nonblocking(true).map_err(|e| format!("połączenie przerwane ({})", e))?;
+                self.sock.set_nonblocking(true).map_err(|e| t!("connection lost ({})", "połączenie przerwane ({})", e))?;
             }
             let sent = self.push_all(data, got);
             if long {
-                self.sock.set_nonblocking(false).map_err(|e| format!("połączenie przerwane ({})", e))?;
+                self.sock.set_nonblocking(false).map_err(|e| t!("connection lost ({})", "połączenie przerwane ({})", e))?;
             }
             sent
         }
@@ -10854,12 +10897,12 @@ mod tcp {
                     } else {
                         let mut p = PollFd { fd, events: POLLIN | POLLOUT, got: 0 };
                         if unsafe { poll(&mut p, 1, -1) } < 0 && !interrupted() {
-                            return Err(format!("połączenie przerwane ({})", os_error()));
+                            return Err(t!("connection lost ({})", "połączenie przerwane ({})", os_error()));
                         }
                     }
                     self.receive(got, false)?;
                 } else if !interrupted() {
-                    return Err(format!("połączenie przerwane ({})", os_error()));
+                    return Err(t!("connection lost ({})", "połączenie przerwane ({})", os_error()));
                 }
             }
             Ok(())
@@ -10917,7 +10960,7 @@ mod tcp {
                             break;
                         }
                         if !open {
-                            return Err("serwer zamknął połączenie".into());
+                            return Err(tr("the server closed the connection", "serwer zamknął połączenie").into());
                         }
                         self.receive(&mut t.wire().got, true)?;
                     }
@@ -10963,13 +11006,13 @@ mod tcp {
 
     // Certyfikaty z pliku PEM, każdy jako DER.
     fn certificates(path: &str) -> Res<Vec<Vec<u8>>> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("nie da się przeczytać ca = {:?} ({})", path, e))?;
+        let text = std::fs::read_to_string(path).map_err(|e| t!("cannot read ca = {:?} ({})", "nie da się przeczytać ca = {:?} ({})", path, e))?;
         let mut out = vec![];
         for part in text.split("-----BEGIN CERTIFICATE-----").skip(1) {
             let body = part.split("-----END CERTIFICATE-----").next().unwrap_or("");
-            out.push(unbase64(body).ok_or_else(|| format!("{} ma zepsuty certyfikat", path))?);
+            out.push(unbase64(body).ok_or_else(|| t!("{} has a broken certificate", "{} ma zepsuty certyfikat", path))?);
         }
-        if out.is_empty() { Err(format!("w {} nie ma certyfikatu", path)) } else { Ok(out) }
+        if out.is_empty() { Err(t!("{} has no certificate", "w {} nie ma certyfikatu", path)) } else { Ok(out) }
     }
     fn unbase64(t: &str) -> Option<Vec<u8>> {
         let (mut out, mut bits, mut n) = (vec![], 0u32, 0);
@@ -11011,15 +11054,15 @@ mod tcp {
 
         fn login(&self) -> Res<String> {
             match self.pool.mine(|c| c.tls.is_some()) {
-                None => return Err("najpierw tcp.open(), potem tcp.login()".into()),
-                Some(false) if self.needs_tls() => return Err("hasło może wyjść tylko szyfrowanym połączeniem".into()),
+                None => return Err(tr("first tcp.open(), then tcp.login()", "najpierw tcp.open(), potem tcp.login()").into()),
+                Some(false) if self.needs_tls() => return Err(tr("the password can go out only over an encrypted connection", "hasło może wyjść tylko szyfrowanym połączeniem").into()),
                 _ => {}
             }
             let Some(name) = self.login_env else { return Ok(String::new()) };
             match std::env::var(name) {
                 Ok(v) if v.contains(':') => Ok(v),
-                Ok(_) => Err(format!("zmienna {} musi mieć postać użytkownik:hasło", name)),
-                Err(_) => Err(format!("brak zmiennej {} z loginem (użytkownik:hasło)", name)),
+                Ok(_) => Err(t!("variable {} must look like user:password", "zmienna {} musi mieć postać użytkownik:hasło", name)),
+                Err(_) => Err(t!("variable {} with the login is missing (user:password)", "brak zmiennej {} z loginem (użytkownik:hasło)", name)),
             }
         }
 
@@ -11043,7 +11086,7 @@ mod tcp {
             self.pool.lines.borrow_mut().push(Line { owner: me, free: false, conn: None });
             self.pool.call_next();
             let sock = if SERVING.get() { connect_aside(self.host, self.port) } else { connect(self.host, self.port) };
-            let conn = sock.map(Conn::new).and_then(|mut c| if c.serve() { Ok(c) } else { Err("połączenie przerwane".into()) });
+            let conn = sock.map(Conn::new).and_then(|mut c| if c.serve() { Ok(c) } else { Err(tr("connection lost", "połączenie przerwane").into()) });
             match conn {
                 Ok(c) => self.pool.put(me, c),
                 Err(why) => {
@@ -11067,7 +11110,7 @@ mod tcp {
                 "nonce" => {
                     let mut b = vec![0; TCP_NONCE];
                     // SAFETY: getentropy zapisuje podaną liczbę bajtów.
-                    return if unsafe { getentropy(b.as_mut_ptr().cast(), TCP_NONCE) } == 0 { Ok(bytes(b)) } else { terr("system nie dał losowych bajtów") };
+                    return if unsafe { getentropy(b.as_mut_ptr().cast(), TCP_NONCE) } == 0 { Ok(bytes(b)) } else { terr(tr("the system gave no random bytes", "system nie dał losowych bajtów")) };
                 }
                 "login" => self.login().map(|t| s(&t)),
                 "open" => {
@@ -11238,11 +11281,11 @@ mod tcp {
         }
 
         pub fn new(host: &str, ca: Option<Vec<Vec<u8>>>) -> Res<Box<dyn Tls>> {
-            let Some((s, c)) = libs() else { return Err("system nie ma Secure Transport".into()) };
+            let Some((s, c)) = libs() else { return Err(tr("the system has no Secure Transport", "system nie ma Secure Transport").into()) };
             let mut wire = Box::new(Wire::default());
             let ctx = Own(unsafe { (s.create)(std::ptr::null_mut(), 1, 0) });
             if ctx.0.is_null() {
-                return Err("szyfrowanie nie wystartowało".into());
+                return Err(tr("encryption did not start", "szyfrowanie nie wystartowało").into());
             }
             let m = Mac { s, c, ctx, wire, host: host.to_string(), ca };
             let p = m.ctx.0;
@@ -11272,7 +11315,7 @@ mod tcp {
             }
             fn why(&self, e: c_int) -> String {
                 let t = self.text(Own(unsafe { (self.s.message)(e, std::ptr::null_mut()) }));
-                format!("szyfrowanie nieudane ({} {})", t, e)
+                t!("encryption failed ({} {})", "szyfrowanie nieudane ({} {})", t, e)
             }
 
             // Certyfikat serwera musi być na tę nazwę i od kogoś, komu ufa system albo plik `ca`.
@@ -11283,12 +11326,12 @@ mod tcp {
                     let mut trust = Own(null);
                     bad((self.s.peer)(self.ctx.0, &mut trust.0))?;
                     if trust.0.is_null() {
-                        return Err("serwer nie pokazał certyfikatu".into());
+                        return Err(tr("the server showed no certificate", "serwer nie pokazał certyfikatu").into());
                     }
                     let name = Own((self.c.string)(null, self.host.as_ptr(), self.host.len() as isize, UTF8, 0));
                     let policy = Own((self.s.policy)(1, name.0));
                     if name.0.is_null() || policy.0.is_null() {
-                        return Err("nie da się sprawdzić certyfikatu".into());
+                        return Err(tr("cannot check the certificate", "nie da się sprawdzić certyfikatu").into());
                     }
                     bad((self.s.set_policy)(trust.0, policy.0))?;
                     if let Some(ca) = &self.ca {
@@ -11297,7 +11340,7 @@ mod tcp {
                             let data = Own((self.c.data)(null, der.as_ptr(), der.len() as isize));
                             let cert = Own((self.s.certificate)(null, data.0));
                             if cert.0.is_null() {
-                                return Err("plik ca ma zepsuty certyfikat".into());
+                                return Err(tr("the ca file has a broken certificate", "plik ca ma zepsuty certyfikat").into());
                             }
                             own.push(cert);
                         }
@@ -11317,7 +11360,7 @@ mod tcp {
                     return Ok(());
                 }
                 let t = if e.0.is_null() { String::new() } else { self.text(Own(unsafe { (self.c.describe)(e.0) })) };
-                Err(format!("certyfikat serwera odrzucony: {}", t))
+                Err(t!("the server certificate was rejected: {}", "certyfikat serwera odrzucony: {}", t))
             }
         }
 
@@ -11435,9 +11478,9 @@ mod tcp {
         }
 
         pub fn new(host: &str, ca: Option<Vec<Vec<u8>>>) -> Res<Box<dyn Tls>> {
-            let Some(l) = lib() else { return Err("nie znaleziono biblioteki OpenSSL (libssl.so.3 albo libssl.so.1.1)".into()) };
+            let Some(l) = lib() else { return Err(tr("the OpenSSL library was not found (libssl.so.3 or libssl.so.1.1)", "nie znaleziono biblioteki OpenSSL (libssl.so.3 albo libssl.so.1.1)").into()) };
             let null = std::ptr::null_mut();
-            let Ok(name) = CString::new(host) else { return Err("bajt zerowy w adresie".into()) };
+            let Ok(name) = CString::new(host) else { return Err(tr("zero byte in the address", "bajt zerowy w adresie").into()) };
             unsafe {
                 let ctx = (l.ctx_new)((l.method)());
                 if ctx.is_null() {
@@ -11488,7 +11531,7 @@ mod tcp {
                     text = CStr::from_bytes_until_nul(&b).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
                 }
             }
-            format!("szyfrowanie nieudane ({})", text)
+            t!("encryption failed ({})", "szyfrowanie nieudane ({})", text)
         }
 
         impl Open {
@@ -11535,7 +11578,7 @@ mod tcp {
                 let v = unsafe { (self.l.verified)(self.ssl) };
                 if v != 0 {
                     let t = unsafe { CStr::from_ptr((self.l.verify_text)(v)) }.to_string_lossy();
-                    return Err(format!("certyfikat serwera odrzucony: {}", t));
+                    return Err(t!("the server certificate was rejected: {}", "certyfikat serwera odrzucony: {}", t));
                 }
                 Err(why(self.l))
             }
@@ -12272,7 +12315,7 @@ mod crew {
                 let (at, low) = (*info.add(HOW.2), LOW.load(Relaxed));
                 if low > 0 && at >= low && at < low + GAP {
                     out_dump(|b| _ = write(1, b.as_ptr().cast(), b.len()));
-                    let text = "błąd programu: zbyt głęboka rekurencja\n";
+                    let text = tr("program error: recursion is too deep\n", "błąd programu: zbyt głęboka rekurencja\n");
                     write(2, text.as_ptr().cast(), text.len());
                     _exit(1);
                 }
@@ -12283,6 +12326,8 @@ mod crew {
             }
         }
         pub fn catch() {
+            // Obsługa sygnału nie może szukać zmiennej SOWA_LANG, więc język musi być znany wcześniej.
+            pl();
             // SAFETY: wywoływane raz, zanim serwer przyjmie pierwsze żądanie. Zera to poprawne Action.
             unsafe {
                 for (i, sig) in HOW.1.into_iter().enumerate() {
@@ -12510,7 +12555,8 @@ mod crew {
             let old = |s: &Seen| s.file == file && s.coll == coll && key.is_some_and(|k| s.stale.contains(k));
             if seen.iter().any(old) {
                 let key = key.unwrap_or_default();
-                return terr(format!("{}/{}: wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci; odczytaj ją jeszcze raz przed zapisem", coll, key));
+                return terr(t!("{}/{}: the value changed while the request waited for the network; read it again before writing",
+                    "{}/{}: wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci; odczytaj ją jeszcze raz przed zapisem", coll, key));
             }
         }
         while write || fixed {
@@ -13194,7 +13240,7 @@ fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subjec
         Ok(vsing(v))
     };
     if [to, from].iter().any(|a| a.contains(['\r', '\n', '<', '>'])) || subject.contains(['\r', '\n']) {
-        return fail("MailRejected", "znak nowej linii albo <> w adresie lub temacie");
+        return fail("MailRejected", tr("a newline or <> in the address or subject", "znak nowej linii albo <> w adresie lub temacie"));
     }
     let lib = match curl() {
         Ok(l) => l,
@@ -13221,9 +13267,9 @@ fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subjec
     );
     let login = login_env.and_then(|k| std::env::var(k).ok()).filter(|t| !t.is_empty());
     let (Ok(c_url), Ok(c_from), Ok(c_to)) = (CString::new(url), CString::new(format!("<{}>", from)), CString::new(format!("<{}>", to))) else {
-        return fail("MailRejected", "bajt zerowy w adresie");
+        return fail("MailRejected", tr("zero byte in the address", "bajt zerowy w adresie"));
     };
-    let Ok(c_login) = CString::new(login.clone().unwrap_or_default()) else { return fail("MailRejected", "bajt zerowy w loginie") };
+    let Ok(c_login) = CString::new(login.clone().unwrap_or_default()) else { return fail("MailRejected", tr("zero byte in the login", "bajt zerowy w loginie")) };
     let mut src = MailBody {
         data: msg.into_bytes(),
         pos: 0,
@@ -13233,7 +13279,7 @@ fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subjec
     let rc = unsafe {
         let h = (lib.init)();
         if h.is_null() {
-            return fail("MailTimeout", "curl_easy_init nie zadziałał");
+            return fail("MailTimeout", tr("curl_easy_init failed", "curl_easy_init nie zadziałał"));
         }
         #[cfg(not(sowa_mini))]
         {
@@ -13293,7 +13339,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
         }
         (o, _) => o,
     };
-    let nomethod = || terr(format!("linia {}: {} nie ma metody {}", line, show(&o), name));
+    let nomethod = || terr(t!("line {}: {} has no method {}", "linia {}: {} nie ma metody {}", line, show(&o), name));
     if let V::Cap(c) = &o {
         match **c {
             Cap::Db(..) | Cap::Clock(_) | Cap::Random(_) => {}
@@ -13333,15 +13379,15 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 _ => unreachable!(),
             },
             (Cap::Random(g), "int") => {
-                let (V::Int(lo), V::Int(hi)) = (arg(0, "min"), arg(1, "max")) else { return terr("random.int: oczekiwano Int") };
+                let (V::Int(lo), V::Int(hi)) = (arg(0, "min"), arg(1, "max")) else { return terr(tr("random.int: expected Int", "random.int: oczekiwano Int")) };
                 if lo > hi {
-                    return terr(format!("random.int: pusty przedział {}..{}", lo, hi));
+                    return terr(t!("random.int: empty range {}..{}", "random.int: pusty przedział {}..{}", lo, hi));
                 }
                 Ok(V::Int(lo + g.borrow_mut().below((hi - lo + 1) as u64) as i64))
             }
             (Cap::Random(g), "choice") => match arg(0, "list") {
                 V::List(xs) if !xs.is_empty() => Ok(xs[g.borrow_mut().below(xs.len() as u64) as usize].clone()),
-                _ => terr("random.choice: pusta lista"),
+                _ => terr(tr("random.choice: empty list", "random.choice: pusta lista")),
             },
             (Cap::Terminal(t), "args") => match &t.args {
                 Some(a) => Ok(a.clone()),
@@ -13372,15 +13418,16 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 Ok(V::Unit)
             }
             (Cap::Terminal(_), "exit") => {
-                let V::Int(code) = arg(0, "code") else { return terr("terminal.exit: oczekiwano Int") };
+                let V::Int(code) = arg(0, "code") else { return terr(tr("terminal.exit: expected Int", "terminal.exit: oczekiwano Int")) };
                 if !(0..=255).contains(&code) {
-                    return terr(format!("terminal.exit: kod {} jest poza zakresem 0..255", code));
+                    return terr(t!("terminal.exit: code {} is out of range 0..255", "terminal.exit: kod {} jest poza zakresem 0..255", code));
                 }
                 if RUN.with(|r| r.borrow().is_some()) {
                     return Err(Ctl::Exit(code));
                 }
                 if TESTS.get() {
-                    return terr(format!("terminal.exit({}) kończy program, a test ma dojść do końca; cały program uruchamia w teście run_main(…)", code));
+                    return terr(t!("terminal.exit({}) ends the program, and a test must run to the end; run_main(…) runs the whole program in a test",
+                        "terminal.exit({}) kończy program, a test ma dojść do końca; cały program uruchamia w teście run_main(…)", code));
                 }
                 out_flush();
                 std::process::exit(code as i32)
@@ -13395,7 +13442,8 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 // mogłaby go zmienić. Sprawdzenie jest przed atrapą, żeby błąd wyszedł już w testach.
                 let p = st(&path, "http.path")?;
                 if !matches!(p.chars().next(), None | Some('/' | '?')) {
-                    eprintln!("[sowa] Http: ścieżka {:?} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer", &*p);
+                    eprintln!("{}", t!("[sowa] Http: path {:?} does not start with / or ?, so it could change the server",
+                        "[sowa] Http: ścieżka {:?} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer", &*p));
                     return Ok(vsing("HttpError"));
                 }
                 match fake {
@@ -13435,7 +13483,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
 pub fn check(v: V, src: &str) -> Result<(), Ctl> {
     match v {
         V::Bool(true) => Ok(()),
-        v => Err(Ctl::Fail(format!("{}\n    wynik: {}", src, show(&v)))),
+        v => Err(Ctl::Fail(t!("{}\n    result: {}", "{}\n    wynik: {}", src, show(&v)))),
     }
 }
 pub fn check_eq(a: V, b: V, src: &str) -> Result<(), Ctl> {
@@ -13443,8 +13491,9 @@ pub fn check_eq(a: V, b: V, src: &str) -> Result<(), Ctl> {
         return Ok(());
     }
     // Obie strony wyglądają wtedy tak samo, więc bez podpowiedzi nie widać, co się różni.
-    let hint = if eq_text(&a, &b) { "\n    Money i Float to różne typy: zamień jedną stronę przez to_float albo to_money" } else { "" };
-    Err(Ctl::Fail(format!("{}\n    lewa strona:  {}\n    prawa strona: {}{}", src, show(&a), show(&b), hint)))
+    let hint = if eq_text(&a, &b) { tr("\n    Money and Float are different types: convert one side with to_float or to_money",
+        "\n    Money i Float to różne typy: zamień jedną stronę przez to_float albo to_money") } else { "" };
+    Err(Ctl::Fail(t!("{}\n    left side:  {}\n    right side: {}{}", "{}\n    lewa strona:  {}\n    prawa strona: {}{}", src, show(&a), show(&b), hint)))
 }
 // Równość, w której Money i Float o tym samym zapisie są równe.
 fn eq_text(a: &V, b: &V) -> bool {
@@ -13460,7 +13509,7 @@ fn eq_text(a: &V, b: &V) -> bool {
 }
 pub fn check_is(a: V, d: &Ty, negd: bool, src: &str) -> Result<(), Ctl> {
     if is(d, &a) == negd {
-        return Err(Ctl::Fail(format!("{}\n    wartość: {}", src, show(&a))));
+        return Err(Ctl::Fail(t!("{}\n    value: {}", "{}\n    wartość: {}", src, show(&a))));
     }
     Ok(())
 }
@@ -13761,7 +13810,7 @@ fn ends_in(d: &T, k: usize) -> bool {
 pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
     // Typ bez żadnej skończonej wartości, np. rekord z polem tego samego typu.
     if depth > 64 {
-        return terr(format!("property: nie da się wylosować wartości typu {}", tname(d)));
+        return terr(t!("property: cannot make a random value of type {}", "property: nie da się wylosować wartości typu {}", tname(d)));
     }
     match &**d {
         Ty::Prim(p) => Ok(match p {
@@ -13862,9 +13911,9 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
                     Err(e) => return Err(e),
                 }
             }
-            terr(format!("property: nie udało się wylosować wartości typu {}", src))
+            terr(t!("property: no random value of type {} was found", "property: nie udało się wylosować wartości typu {}", src))
         }
-        d => terr(format!("property: nie da się wylosować wartości typu {}", tname(d))),
+        d => terr(t!("property: cannot make a random value of type {}", "property: nie da się wylosować wartości typu {}", tname(d))),
     }
 }
 
@@ -13954,10 +14003,10 @@ pub fn hit(t: &T, v: V) -> R {
 pub(crate) fn explain(e: &Ctl) -> String {
     match &e.0.why {
         Why::Fail(m) => m.clone(),
-        Why::Ret(v) => format!("try: wynik to błąd {}", show(v)),
-        Why::Type(m) => format!("błąd programu: {}", m),
-        Why::Db(m) => format!("błąd: SQLiteError: {}", m),
-        Why::Exit(n) => format!("terminal.exit({}) poza programem", n),
+        Why::Ret(v) => t!("try: the result is the error {}", "try: wynik to błąd {}", show(v)),
+        Why::Type(m) => t!("program error: {}", "błąd programu: {}", m),
+        Why::Db(m) => t!("error: SQLiteError: {}", "błąd: SQLiteError: {}", m),
+        Why::Exit(n) => t!("terminal.exit({}) outside a program", "terminal.exit({}) poza programem", n),
     }
 }
 
@@ -13965,15 +14014,15 @@ pub(crate) fn explain(e: &Ctl) -> String {
 // jak niezdany test.
 pub(crate) fn report(e: &Ctl) -> String {
     let m = explain(e);
-    let Some(t) = &e.0.trace else { return if m.starts_with("błąd") { m } else { format!("błąd programu: {}", m) } };
+    let Some(t) = &e.0.trace else { return if m.starts_with(tr("error", "błąd")) || m.starts_with(tr("program error", "błąd")) { m } else { t!("program error: {}", "błąd programu: {}", m) } };
     let at = t.stops[0].0;
     let place = format!("{}:{}: ", at.file, at.line);
     let mut m = m.as_str();
     // Miejsce jest już na początku.
-    for p in ["błąd programu: ", "błąd: ", &place] {
+    for p in [tr("program error: ", "błąd programu: "), tr("error: ", "błąd: "), &place] {
         m = m.strip_prefix(p).unwrap_or(m);
     }
-    let mut out = format!("BŁĄD {}{}", place, m.replace('\n', "\n    "));
+    let mut out = t!("ERROR {}{}", "BŁĄD {}{}", place, m.replace('\n', "\n    "));
     if !at.code.is_empty() {
         let _ = write!(out, "\n    {}", at.code);
     }
@@ -13993,11 +14042,11 @@ pub(crate) fn report(e: &Ctl) -> String {
     }
     for (i, (s, n)) in t.stops.iter().enumerate().skip(1) {
         if i == STOPS && t.cut > 0 {
-            let _ = write!(out, "\n    … (pominięte wywołania: {})", t.cut);
+            let _ = write!(out, "{}", t!("\n    … (calls left out: {})", "\n    … (pominięte wywołania: {})", t.cut));
         }
-        let _ = write!(out, "\n    z {}, {}:{}", s.func, s.file, s.line);
+        let _ = write!(out, "{}", t!("\n    from {}, {}:{}", "\n    z {}, {}:{}", s.func, s.file, s.line));
         if *n > 1 {
-            let _ = write!(out, " ({} razy)", n);
+            let _ = write!(out, "{}", t!(" ({} times)", " ({} razy)", n));
         }
     }
     out
@@ -14005,7 +14054,7 @@ pub(crate) fn report(e: &Ctl) -> String {
 
 // Liczby poza zakresem przerywają program, ale proof o nich nie mówi.
 pub(crate) fn too_big(e: &Ctl) -> bool {
-    matches!(&e.0.why, Why::Type(m) if m.contains("poza zakresem"))
+    matches!(&e.0.why, Why::Type(m) if m.contains(tr("out of range", "poza zakresem")))
 }
 
 // Stała programu, liczona przy pierwszym użyciu. Kod Sowy działa tylko w wątku z on_stack, więc nie
@@ -14208,7 +14257,7 @@ pub mod limits {
         let env = env.to_str().unwrap_or("");
         let value = text.to_str().ok().filter(|t| t.bytes().all(|b| b.is_ascii_digit())).and_then(|t| t.parse::<u32>().ok());
         let Some(value) = value.filter(|n| (1..=1_000_000_000).contains(n)) else {
-            refuse(&format!("{}: oczekiwano liczby całkowitej od 1 do 1000000000, a jest {:?}", env, text.to_string_lossy()))
+            refuse(&t!("{}: expected a whole number from 1 to 1000000000, found {:?}", "{}: oczekiwano liczby całkowitej od 1 do 1000000000, a jest {:?}", env, text.to_string_lossy()))
         };
         match own {
             Some(own) if own.value <= value => Some(own),
@@ -14217,7 +14266,7 @@ pub mod limits {
     }
 
     fn refuse(why: &str) -> ! {
-        eprintln!("[sowa] {}; program się nie uruchomił", why);
+        eprintln!("{}", t!("[sowa] {}; the program did not start", "[sowa] {}; program się nie uruchomił", why));
         std::process::exit(1)
     }
 
@@ -14257,9 +14306,9 @@ pub mod limits {
 
     // Zaczyna pilnować. Woła to run_main w wątku, w którym działa program.
     pub fn start() {
-        let time = limit(&SECONDS, c"SOWA_MAX_SECONDS", "max_seconds w sowa.toml");
-        let memory = limit(&MEMORY, c"SOWA_MAX_MEMORY_MB", "max_memory_mb w sowa.toml");
-        let request = limit(&REQUEST, c"SOWA_MAX_REQUEST_SECONDS", "max_request_seconds w sowa.toml");
+        let time = limit(&SECONDS, c"SOWA_MAX_SECONDS", tr("max_seconds in sowa.toml", "max_seconds w sowa.toml"));
+        let memory = limit(&MEMORY, c"SOWA_MAX_MEMORY_MB", tr("max_memory_mb in sowa.toml", "max_memory_mb w sowa.toml"));
+        let request = limit(&REQUEST, c"SOWA_MAX_REQUEST_SECONDS", tr("max_request_seconds in sowa.toml", "max_request_seconds w sowa.toml"));
         // SAFETY: nic jeszcze tego nie czyta.
         unsafe { *(&raw mut PER_REQUEST) = request };
         if time.is_none() && memory.is_none() && request.is_none() {
@@ -14268,18 +14317,19 @@ pub mod limits {
         let mut w = Watch { until: u64::MAX, late: "", each: 0, stuck: "", most: 0, full: "", meter: None, program: 0 };
         if let Some(l) = time {
             w.until = now() + l.value as u64 * SECOND;
-            w.late = format!("[sowa] program działał dłużej niż {} s ({})\n", l.value, l.from).leak();
+            w.late = t!("[sowa] the program ran longer than {} s ({})\n", "[sowa] program działał dłużej niż {} s ({})\n", l.value, l.from).leak();
         }
         if let Some(l) = request {
             w.each = l.value as u64 * SECOND;
-            w.stuck = format!("[sowa] żądanie liczyło bez przerwy dłużej niż {} s ({}); serwer kończy pracę\n", l.value, l.from).leak();
+            w.stuck = t!("[sowa] a request kept computing longer than {} s ({}); the server stops\n",
+                "[sowa] żądanie liczyło bez przerwy dłużej niż {} s ({}); serwer kończy pracę\n", l.value, l.from).leak();
         }
         if let Some(l) = memory {
             w.most = l.value as u64 * MB;
-            w.full = format!("[sowa] program zajął więcej niż {} MB pamięci ({})\n", l.value, l.from).leak();
+            w.full = t!("[sowa] the program used more than {} MB of memory ({})\n", "[sowa] program zajął więcej niż {} MB pamięci ({})\n", l.value, l.from).leak();
             w.meter = Meter::new();
             if w.meter.as_ref().and_then(|m| m.used()).is_none() {
-                refuse("nie da się zmierzyć pamięci, więc nie da się pilnować jej limitu");
+                refuse(tr("memory cannot be measured, so its limit cannot be enforced", "nie da się zmierzyć pamięci, więc nie da się pilnować jej limitu"));
             }
         }
         // SAFETY: Watch żyje do końca programu. Strażnik dziedziczy maskę sygnałów, więc na czas jego
@@ -14296,7 +14346,7 @@ pub mod limits {
             let failed = pthread_create(&mut t, std::ptr::null(), watch, w) != 0;
             pthread_sigmask(restore, &before, std::ptr::null_mut());
             if failed {
-                refuse("nie da się utworzyć wątku, który pilnuje limitów");
+                refuse(tr("cannot create the thread that enforces the limits", "nie da się utworzyć wątku, który pilnuje limitów"));
             }
         }
     }
@@ -14465,7 +14515,7 @@ pub fn b_run_main(args: V, input: V) -> R {
     let args = conform(&tlist(tp(P::String)), args, &Wh::S("run_main: args"))?;
     let input = st(&input, "run_main: input")?;
     let now = NOW.with(|n| n.borrow().clone());
-    let (Some(main), Some(now)) = (MAIN.get(), now) else { return terr("run_main działa tylko w testach") };
+    let (Some(main), Some(now)) = (MAIN.get(), now) else { return terr(tr("run_main works only in tests", "run_main działa tylko w testach")) };
     // Kroki testu mogły coś wypisać.
     out_flush();
     let input = Box::leak(input.to_string().into_boxed_str()).as_bytes();
@@ -14482,7 +14532,7 @@ pub fn b_run_main(args: V, input: V) -> R {
         },
     };
     let Ok(output) = std::str::from_utf8(&run.output) else {
-        return terr("run_main: program wypisał bajty, które nie są tekstem UTF-8");
+        return terr(tr("run_main: the program wrote bytes that are not UTF-8 text", "run_main: program wypisał bajty, które nie są tekstem UTF-8"));
     };
     mk("ProgramResult", vec![("output", s(output)), ("errors", s(&run.errors)), ("code", V::Int(code))])
 }
@@ -14531,6 +14581,9 @@ const PROPERTY: usize = 100;
 
 // „po 10 przypadków”
 fn each(n: usize) -> String {
+    if !pl() {
+        return format!("{} {} each", n, if n == 1 { "case" } else { "cases" });
+    }
     let word = match (n, n % 10, n % 100) {
         (1, ..) => "przypadku",
         (_, 2..=4, x) if !(12..=14).contains(&x) => "przypadki",
@@ -14541,6 +14594,9 @@ fn each(n: usize) -> String {
 
 // „z 10”, ale „ze 100”, bo czyta się „ze stu”.
 fn of(n: usize) -> String {
+    if !pl() {
+        return format!("of {}", n);
+    }
     let mut lead = n;
     while lead >= 1000 {
         lead /= 1000;
@@ -14570,11 +14626,12 @@ fn random(t: &Test, gens: Gens, fresh: &dyn Fn() -> Res, wher: &str, n: usize) -
         let report = |why: &str| {
             let (kind, hint) = match own {
                 true => (t.kind, ""),
-                false => ("warunek wyniku", "\n    te dane pasują do typów parametrów: popraw kod albo zawęź typ parametru"),
+                false => (tr("result condition", "warunek wyniku"), tr("\n    these inputs fit the parameter types: fix the code or narrow the parameter type",
+                    "\n    te dane pasują do typów parametrów: popraw kod albo zawęź typ parametru")),
             };
-            format!("BŁĄD {}: {} {}\n    przypadek {} {}:{}\n    {}{}\n", wher, kind, t.src, i, of(n), shown, why.replace('\n', "\n    "), hint)
+            t!("FAIL {}: {} {}\n    case {} {}:{}\n    {}{}\n", "BŁĄD {}: {} {}\n    przypadek {} {}:{}\n    {}{}\n", wher, kind, t.src, i, of(n), shown, why.replace('\n', "\n    "), hint)
         };
-        let mut late = format!("{}\nTesty przerwane.\n", report(&format!("liczy się dłużej niż {} s", SLOW)));
+        let mut late = t!("{}\nTests stopped.\n", "{}\nTesty przerwane.\n", report(&t!("takes longer than {} s", "liczy się dłużej niż {} s", SLOW)));
         match made.and_then(|_| in_time(&mut late, || (t.run)(&fresh(), &p))) {
             Ok(V::Bool(false)) => {}
             Ok(_) => hits += 1,
@@ -14607,11 +14664,11 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option
             None => (t.run)(&fresh(), &[]).map(|_| 1).map_err(|e| {
                 let what = match t.kind {
                     "test" => format!("test {}", t.src),
-                    "doc" => "blok sowa".into(),
-                    _ if t.fname.is_empty() => "przykład".into(),
-                    _ => format!("przykład ({})", t.fname),
+                    "doc" => tr("sowa block", "blok sowa").into(),
+                    _ if t.fname.is_empty() => tr("example", "przykład").into(),
+                    _ => t!("example ({})", "przykład ({})", t.fname),
                 };
-                format!("BŁĄD {}: {}\n    {}\n", wher, what, explain(&e))
+                t!("FAIL {}: {}\n    {}\n", "BŁĄD {}: {}\n    {}\n", wher, what, explain(&e))
             }),
         };
         match (r, t.kind) {
@@ -14632,21 +14689,22 @@ pub fn run_tests(tests: Vec<Test>, spec: Vec<(&'static str, Spec)>, main: Option
             }
         }
     }
-    let without = if missed.is_empty() { String::new() } else { format!("; niesprawdzone: {}", missed.join(", ")) };
+    let without = if missed.is_empty() { String::new() } else { t!("; not checked: {}", "; niesprawdzone: {}", missed.join(", ")) };
     let sure = if sure > 0 { format!(", proof: {} ({})", sure, each(wide)) } else { String::new() };
-    let mut summary = format!(
-        "przykłady: {}, property: {} ({}){}, warunki wyniku: {} ({}{}), bloki sowa w docs/: {}",
+    let mut summary = t!(
+        "examples: {}, property: {} ({}){}, result conditions: {} ({}{}), sowa blocks in docs/: {}",
+            "przykłady: {}, property: {} ({}){}, warunki wyniku: {} ({}{}), bloki sowa w docs/: {}",
         ex, pr, each(wide), sure, res, each(cases), without, doc
     );
     if tests.iter().any(|t| t.kind == "test") {
-        summary.push_str(&format!(", testy: {}", long));
+        summary.push_str(&t!(", tests: {}", ", testy: {}", long));
     }
     let all = tests.len() - missed.len();
     if bad > 0 {
-        println!("{} z {} testów nie przechodzi. Przechodzą: {}", bad, all, summary);
+        println!("{}", t!("{} of {} tests fail. Passing: {}", "{} z {} testów nie przechodzi. Przechodzą: {}", bad, all, summary));
         std::process::exit(1);
     }
-    println!("Wszystkie testy przechodzą ({}): {}", all, summary);
+    println!("{}", t!("All tests pass ({}): {}", "Wszystkie testy przechodzą ({}): {}", all, summary));
 }
 
 // ---------- wartości o typie znanym w kompilacji ----------
@@ -14686,7 +14744,7 @@ pub trait Val: Clone + 'static {
 }
 
 pub fn bad<T>(v: &V) -> Result<T, Ctl> {
-    terr(format!("wewnętrzny błąd typu: {}", show(v)))
+    terr(t!("internal type error: {}", "wewnętrzny błąd typu: {}", show(v)))
 }
 #[inline]
 pub fn to_v<T: Val>(x: T) -> V {
@@ -14895,7 +14953,7 @@ pub fn lconv<A: Val, B: Val>(xs: Rc<Vec<A>>) -> Result<Rc<Vec<B>>, Ctl> {
 pub fn fail_conform(v: V, d: &Ty, wh: &Wh) -> Ctl {
     match conform(d, v, wh) {
         Err(e) => e,
-        Ok(_) => Ctl::Type(format!("{}: warunek typu", wh)),
+        Ok(_) => Ctl::Type(t!("{}: type condition", "{}: warunek typu", wh)),
     }
 }
 
@@ -14922,14 +14980,14 @@ pub fn imul(a: i64, b: i64) -> Result<i64, Ctl> {
 #[inline]
 pub fn idiv(a: i64, b: i64) -> Result<i64, Ctl> {
     if b == 0 {
-        return terr("dzielenie przez zero");
+        return terr(tr("division by zero", "dzielenie przez zero"));
     }
     Ok(a / b)
 }
 #[inline]
 pub fn irem(a: i64, b: i64) -> Result<i64, Ctl> {
     if b == 0 {
-        return terr(format!("reszta z dzielenia tylko dla Int: {} % {}", a, b));
+        return terr(t!("remainder works only on Int: {} % {}", "reszta z dzielenia tylko dla Int: {} % {}", a, b));
     }
     Ok(a % b)
 }
@@ -14942,7 +15000,7 @@ pub fn fin(x: f64) -> Result<f64, Ctl> {
 #[cold]
 #[inline(never)]
 fn fin_err() -> Ctl {
-    Ctl::Type("liczba poza zakresem".into())
+    Ctl::Type(tr("number out of range", "liczba poza zakresem").into())
 }
 #[inline(always)]
 pub fn fadd(a: f64, b: f64) -> Result<f64, Ctl> {
@@ -14972,14 +15030,14 @@ pub fn rmul(a: f64, b: f64) -> f64 {
 #[inline(always)]
 pub fn fdiv(a: f64, b: f64) -> Result<f64, Ctl> {
     if b == 0.0 {
-        return terr("dzielenie przez zero");
+        return terr(tr("division by zero", "dzielenie przez zero"));
     }
     fin(a / b + 0.0)
 }
 #[inline(always)]
 pub fn fsqrt(x: f64) -> Result<f64, Ctl> {
     if x < 0.0 {
-        return terr(format!("sqrt z liczby ujemnej: {}", float_text(x)));
+        return terr(t!("sqrt of a negative number: {}", "sqrt z liczby ujemnej: {}", float_text(x)));
     }
     Ok(x.sqrt())
 }
@@ -15105,7 +15163,7 @@ fn chars_in(t: &str) -> i64 {
 #[cold]
 #[inline(never)]
 pub fn at_err(i: i64, n: usize) -> Ctl {
-    Ctl::Type(format!("at: indeks {} poza listą o długości {}", i, n))
+    Ctl::Type(t!("at: index {} is outside a list of length {}", "at: indeks {} poza listą o długości {}", i, n))
 }
 // Numer elementu. WebAssembly ma adresy 32-bitowe, więc za duża liczba nie może się tam po cichu obciąć.
 #[inline(always)]
@@ -15195,12 +15253,12 @@ fn late_at<T>(a: i64, b: i64, c: Result<i64, Ctl>, at: impl FnOnce(i64, i64) -> 
 #[cold]
 #[inline(never)]
 fn set_err(what: &str, i: i64, n: usize) -> Ctl {
-    Ctl::Type(format!("replace_at: indeks {} poza {} o długości {}", i, what, n))
+    Ctl::Type(t!("replace_at: index {} is outside {} of length {}", "replace_at: indeks {} poza {} o długości {}", i, what, n))
 }
 #[inline(always)]
 pub fn lset<T: Clone>(mut a: Rc<Vec<T>>, i: i64, x: T) -> Result<Rc<Vec<T>>, Ctl> {
     if i as u64 >= a.len() as u64 {
-        return Err(set_err("listą", i, a.len()));
+        return Err(set_err(tr("a list", "listą"), i, a.len()));
     }
     Rc::make_mut(&mut a)[i as usize] = x;
     Ok(a)
@@ -15228,14 +15286,14 @@ pub fn view_mut<T: Clone>(a: &mut Rc<Vec<T>>) -> &mut [T] {
 pub fn lset_in<T>(a: &mut [T], i: i64, x: T) -> Result<(), Ctl> {
     match a.get_mut(index(i)) {
         Some(p) => *p = x,
-        None => return Err(set_err("listą", i, a.len())),
+        None => return Err(set_err(tr("a list", "listą"), i, a.len())),
     }
     Ok(())
 }
 #[inline(always)]
 pub fn bset_in(a: &mut [u8], i: i64, x: i64) -> Result<(), Ctl> {
     if i as u64 >= a.len() as u64 {
-        return Err(set_err("bajtami", i, a.len()));
+        return Err(set_err(tr("bytes", "bajtami"), i, a.len()));
     }
     let Ok(x) = u8::try_from(x) else { return Err(set_byte(x)) };
     a[i as usize] = x;
@@ -15273,7 +15331,7 @@ pub fn sset(a: Strs, i: i64, x: Str) -> Result<Strs, Ctl> {
 #[inline(always)]
 pub fn bset(mut a: Rc<Vec<u8>>, i: i64, x: i64) -> Result<Rc<Vec<u8>>, Ctl> {
     if i as u64 >= a.len() as u64 {
-        return Err(set_err("bajtami", i, a.len()));
+        return Err(set_err(tr("bytes", "bajtami"), i, a.len()));
     }
     let Ok(x) = u8::try_from(x) else { return Err(set_byte(x)) };
     Rc::make_mut(&mut a)[i as usize] = x;
@@ -15282,12 +15340,12 @@ pub fn bset(mut a: Rc<Vec<u8>>, i: i64, x: i64) -> Result<Rc<Vec<u8>>, Ctl> {
 #[cold]
 #[inline(never)]
 fn set_byte(x: i64) -> Ctl {
-    Ctl::Type(format!("replace_at: {} nie jest liczbą od 0 do 255", x))
+    Ctl::Type(t!("replace_at: {} is not a number from 0 to 255", "replace_at: {} nie jest liczbą od 0 do 255", x))
 }
 pub fn char_(n: i64) -> Result<Str, Ctl> {
     match u32::try_from(n).ok().and_then(char::from_u32) {
         Some(c) => Ok(Str::of(c)),
-        None => terr(format!("char: {} nie jest kodem znaku", n)),
+        None => terr(t!("char: {} is not a character code", "char: {} nie jest kodem znaku", n)),
     }
 }
 #[inline]
@@ -15459,9 +15517,9 @@ pub fn db_all<X: Val>(db: &V, coll: &str, t: &T, line: usize) -> Result<Rc<Vec<X
     match db {
         V::Cap(c) => match &**c {
             Cap::Db(sh, _) => db_list(&**sh, coll, t),
-            _ => terr(format!("linia {}: {} nie ma metody all", line, show(db))),
+            _ => terr(t!("line {}: {} has no method all", "linia {}: {} nie ma metody all", line, show(db))),
         },
-        _ => terr(format!("linia {}: {} nie ma metody all", line, show(db))),
+        _ => terr(t!("line {}: {} has no method all", "linia {}: {} nie ma metody all", line, show(db))),
     }
 }
 pub fn lrev<A: Clone>(mut xs: Rc<Vec<A>>) -> Rc<Vec<A>> {
@@ -15473,7 +15531,7 @@ pub fn rnd_int(c: &V, lo: i64, hi: i64, line: usize) -> Result<i64, Ctl> {
     if let V::Cap(cap) = c {
         if let Cap::Random(g) = &**cap {
             if lo > hi {
-                return terr(format!("random.int: pusty przedział {}..{}", lo, hi));
+                return terr(t!("random.int: empty range {}..{}", "random.int: pusty przedział {}..{}", lo, hi));
             }
             return Ok(lo + g.borrow_mut().below((hi - lo + 1) as u64) as i64);
         }
@@ -15494,7 +15552,7 @@ pub fn rnd_choice<T: Val>(c: &V, xs: &Rc<Vec<T>>, line: usize) -> Result<T, Ctl>
     if let V::Cap(cap) = c {
         if let Cap::Random(g) = &**cap {
             if xs.is_empty() {
-                return terr("random.choice: pusta lista");
+                return terr(tr("random.choice: empty list", "random.choice: pusta lista"));
             }
             return Ok(xs[g.borrow_mut().below(xs.len() as u64) as usize].clone());
         }

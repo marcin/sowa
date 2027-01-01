@@ -6,6 +6,7 @@
 // Ten backend jest przestarzały (Deprecated) i nie dostaje nowych funkcji języka: ich użycie z --bun
 // to błąd kompilacji.
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::cases::cases;
 use crate::env::*;
@@ -26,7 +27,7 @@ const NOT_IN_BUN: [&str; 46] = [
 const METHODS_NOT_IN_BUN: [&str; 8] = ["args", "read_line", "lines", "read_bytes", "chunks", "write_bytes", "write_error", "delete"];
 
 fn no_bun(file: &str, line: usize, what: &str) -> Diag {
-    Diag::new(file, line, format!("backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", what))
+    Diag::new(file, line, t!("the Bun backend is outdated and does not support {}; run without --bun", "backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", what))
 }
 
 // To, czego runtime.js nie umie poza kodem funkcji: biblioteki i serwer inny niż strony z Html.
@@ -36,10 +37,10 @@ pub fn project_not_in_bun(p: &Project, env: &Env) -> Vec<Diag> {
         out.push(no_bun("sowa.toml", 0, "[libraries]"));
     }
     if p.rust {
-        out.push(no_bun(crate::rustlib::MANIFEST, 0, "bibliotek w Ruście"));
+        out.push(no_bun(crate::rustlib::MANIFEST, 0, tr("Rust libraries", "bibliotek w Ruście")));
     }
     if let Some(d) = p.dirs.first() {
-        out.push(no_bun(&format!("{}/{}", p.src_dir, d), 0, "katalogów w src/"));
+        out.push(no_bun(&format!("{}/{}", p.src_dir, d), 0, tr("directories in src/", "katalogów w src/")));
     }
     if crate::project::program_limits(&p.toml, &mut vec![]) != [0, 0, 0] {
         out.push(no_bun("sowa.toml", 0, "[program]"));
@@ -47,21 +48,21 @@ pub fn project_not_in_bun(p: &Project, env: &Env) -> Vec<Diag> {
     let servers: Vec<_> = p.toml.get("resources").into_iter().flatten().filter(|e| e.value.str("type") == Some("Server")).collect();
     for e in &servers {
         let fields = ["cors", "static"].into_iter().filter(|k| e.value.get(k).is_some());
-        out.extend(fields.map(|k| no_bun("sowa.toml", e.line, &format!("pola {} w Server", k))));
+        out.extend(fields.map(|k| no_bun("sowa.toml", e.line, &t!("the field {} in Server", "pola {} w Server", k))));
     }
     if servers.is_empty() {
         return out;
     }
     if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, f)) = env.types.get("Request") {
-        out.extend(fs.iter().filter(|x| x.name == "query").map(|x| no_bun(&f.path, x.line, "pola Request.query")));
+        out.extend(fs.iter().filter(|x| x.name == "query").map(|x| no_bun(&f.path, x.line, tr("the field Request.query", "pola Request.query"))));
     }
     for (name, code) in crate::runtime::RESPONSES {
         let Some(v) = env.variants.get(name) else { continue };
         if [201, 204, 500, 503].contains(&code) {
-            out.push(no_bun(&v.file, v.line, &format!("odpowiedzi {}", name)));
+            out.push(no_bun(&v.file, v.line, &t!("the response {}", "odpowiedzi {}", name)));
         }
         let body = v.fields.into_iter().flatten().find(|x| x.name == "body" && env.leaves(&x.ty) != ["Html"]);
-        out.extend(body.map(|x| no_bun(&v.file, x.line, &format!("odpowiedzi {} z treścią inną niż Html", name))));
+        out.extend(body.map(|x| no_bun(&v.file, x.line, &t!("the response {} with a body other than Html", "odpowiedzi {} z treścią inną niż Html", name))));
     }
     out
 }
@@ -150,7 +151,7 @@ impl<'a> Gen<'a> {
 
     // Wiersz 0 mają typy ze wzorców; wartość takiego typu powstaje w innym miejscu, z wierszem.
     fn not_in_bun(&mut self, cx: &Cx, line: usize, name: &str) {
-        let msg = format!("backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", name);
+        let msg = t!("the Bun backend is outdated and does not support {}; run without --bun", "backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", name);
         if line > 0 && !self.not_in_bun.iter().any(|d| d.file == cx.file && d.line == line && d.msg == msg) {
             self.not_in_bun.push(Diag::new(&cx.file, line, msg));
         }
@@ -186,7 +187,7 @@ impl<'a> Gen<'a> {
                 } else if self.env.variants.contains_key(name) {
                     format!("$var({})", js_str(name))
                 } else {
-                    self.err(cx, *line, format!("nieznany typ {}", name));
+                    self.err(cx, *line, t!("unknown type {}", "nieznany typ {}", name));
                     "$P.Any".into()
                 };
                 match cond {
@@ -272,7 +273,7 @@ impl<'a> Gen<'a> {
                     v(&p.name),
                     t,
                     v(&p.name),
-                    js_str(&format!("{}: parametr {}", name, p.name))
+                    js_str(&format!("{}: parameter {}", name, p.name))
                 )
                 .unwrap();
             }
@@ -283,7 +284,7 @@ impl<'a> Gen<'a> {
                 }
                 None => writeln!(out, "  const $rt = $P.Any;").unwrap(),
             }
-            writeln!(out, "  const $rtn = {};", js_str(&format!("{}: wynik", name))).unwrap();
+            writeln!(out, "  const $rtn = {};", js_str(&format!("{}: result", name))).unwrap();
             writeln!(out, "  try {{").unwrap();
             let mut b = String::new();
             self.block(body, &mut cx, &mut b, 2);
@@ -455,7 +456,7 @@ impl<'a> Gen<'a> {
                     let all_wild = arm.pats.len() == 1 && matches!(arm.pats[0], Pat::Wild);
                     if !all_wild {
                         if arm.pats.len() != subs.len() {
-                            self.err(cx, arm.line, format!("gałąź ma {} wzorców, a match {} wartości", arm.pats.len(), subs.len()));
+                            self.err(cx, arm.line, t!("the branch has {} patterns, and match has {} values", "gałąź ma {} wzorców, a match {} wartości", arm.pats.len(), subs.len()));
                         }
                         for (p, s) in arm.pats.iter().zip(subs.iter()) {
                             self.pat(p, s, cx, &mut conds, &mut binds);
@@ -506,7 +507,7 @@ impl<'a> Gen<'a> {
                     );
                     conds.push(format!("$is({}, {})", t, acc));
                 } else {
-                    self.err(cx, 0, format!("nieznany wariant albo typ {} we wzorcu", name));
+                    self.err(cx, 0, t!("unknown variant or type {} in the pattern", "nieznany wariant albo typ {} we wzorcu", name));
                 }
                 if let Some(b) = bind {
                     binds.push((b.clone(), acc.to_string()));
@@ -551,16 +552,16 @@ impl<'a> Gen<'a> {
                     format!("$V[{}]", js_str(n))
                 } else {
                     let hint = match n.as_str() {
-                        "break" => "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return",
-                        "continue" => "; nie ma continue: resztę pętli włóż pod if",
-                        "NaN" => "; nie ma NaN ani nieskończoności",
-                        "rust" => "; przedrostek rust. mają tylko biblioteki w Ruście z [libraries]",
+                        "break" => tr("; there is no break: move the loop to a function and leave it with return", "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return"),
+                        "continue" => tr("; there is no continue: put the rest of the loop under if", "; nie ma continue: resztę pętli włóż pod if"),
+                        "NaN" => tr("; there is no NaN or infinity", "; nie ma NaN ani nieskończoności"),
+                        "rust" => tr("; only Rust libraries from [libraries] have the prefix rust.", "; przedrostek rust. mają tylko biblioteki w Ruście z [libraries]"),
                         _ if self.env.fns.keys().any(|k| crate::library::split(k).is_some_and(|(l, _)| l.strip_prefix("rust.") == Some(n))) => {
-                            &format!("; to biblioteka w Ruście, więc napisz rust.{}", n)
+                            &t!("; this is a Rust library, so write rust.{}", "; to biblioteka w Ruście, więc napisz rust.{}", n)
                         }
                         _ => &crate::dirs::hint(n, self.env.variants.keys()),
                     };
-                    self.err(cx, e.line, format!("nieznana nazwa {}{}", n, hint));
+                    self.err(cx, e.line, t!("unknown name {}{}", "nieznana nazwa {}{}", n, hint));
                     "undefined".into()
                 }
             }
@@ -571,10 +572,10 @@ impl<'a> Gen<'a> {
             ExprKind::Call { name, args } => self.call(name, args, e.line, cx),
             ExprKind::Method { obj, name, targs, args } => {
                 if cx.sync {
-                    self.err(cx, e.line, "w warunku typu nie ma wywołań metod");
+                    self.err(cx, e.line, tr("a type condition cannot have method calls", "w warunku typu nie ma wywołań metod"));
                 }
                 if METHODS_NOT_IN_BUN.contains(&name.as_str()) {
-                    self.not_in_bun(cx, e.line, &format!("metody {}", name));
+                    self.not_in_bun(cx, e.line, &t!("the method {}", "metody {}", name));
                 }
                 let o = self.expr(obj, cx);
                 let mut pos = vec![];
@@ -633,7 +634,7 @@ impl<'a> Gen<'a> {
                     None => format!("$as_strict({}, {}, {})", t, a, src),
                     Some(alt) => {
                         if cx.sync {
-                            self.err(cx, e.line, "w warunku typu nie ma `or`");
+                            self.err(cx, e.line, tr("a type condition cannot have `or`", "w warunku typu nie ma `or`"));
                         }
                         let tv = cx.tmp();
                         let body = match alt {
@@ -668,7 +669,7 @@ impl<'a> Gen<'a> {
             }
             ExprKind::Lambda { param, body } => {
                 if cx.sync {
-                    self.err(cx, e.line, "w warunku typu nie ma lambd");
+                    self.err(cx, e.line, tr("a type condition cannot have lambdas", "w warunku typu nie ma lambd"));
                 }
                 cx.scopes.push(HashSet::new());
                 cx.declare(param);
@@ -699,20 +700,21 @@ impl<'a> Gen<'a> {
             }
             ExprKind::Try(x) => {
                 if cx.sync {
-                    self.err(cx, e.line, "w warunku typu nie ma `try`");
+                    self.err(cx, e.line, tr("a type condition cannot have `try`", "w warunku typu nie ma `try`"));
                     return "undefined".into();
                 }
                 let rest = self.env.try_rest(x);
                 if rest.is_empty() {
                     let ExprKind::Call { name, .. } = &x.kind else {
-                        self.err(cx, e.line, "`try` stoi tylko przed wywołaniem funkcji albo metodą uprawnienia z błędami");
+                        self.err(cx, e.line, tr("`try` stands only before a function call or a permission method with errors",
+                            "`try` stoi tylko przed wywołaniem funkcji albo metodą uprawnienia z błędami"));
                         return "undefined".into();
                     };
                     let told = self.diags.len();
                     let c = self.expr(x, cx);
                     // O nieznanej funkcji mówi już samo wywołanie.
                     if self.diags.len() == told {
-                        self.err(cx, e.line, format!("`try`: wynik {} nie ma wariantów błędu", name));
+                        self.err(cx, e.line, t!("`try`: the result {} has no error variants", "`try`: wynik {} nie ma wariantów błędu", name));
                     }
                     return c;
                 }
@@ -730,14 +732,16 @@ impl<'a> Gen<'a> {
             self.expr(&a.value, cx);
             let known = a.name.as_deref().is_some_and(|n| RUN_MAIN_ARGS.iter().any(|(k, _)| *k == n));
             if !known || args[..i].iter().any(|b| b.name == a.name) {
-                self.err(cx, line, "run_main bierze najwyżej args i input, z nazwami: run_main(args: [\"plik.txt\"], input: \"Marta\\n\")");
+                self.err(cx, line, tr("run_main takes at most args and input, with names: run_main(args: [\"file.txt\"], input: \"Marta\\n\")",
+                    "run_main bierze najwyżej args i input, z nazwami: run_main(args: [\"plik.txt\"], input: \"Marta\\n\")"));
                 break;
             }
         }
         if cx.test {
             self.not_in_bun(cx, line, RUN_MAIN);
         } else {
-            self.err(cx, line, "run_main uruchamia program tylko w testach: w example, w bloku `test` i w bloku sowa w docs/");
+            self.err(cx, line, tr("run_main runs the program only in tests: in example, in a `test` block and in a sowa block in docs/",
+                "run_main uruchamia program tylko w testach: w example, w bloku `test` i w bloku sowa w docs/"));
         }
     }
 
@@ -745,7 +749,7 @@ impl<'a> Gen<'a> {
         let env = self.env;
         if let Some(info) = env.fns.get(name) {
             if cx.sync {
-                self.err(cx, line, format!("warunek typu nie może wołać funkcji {}: warunki są czyste i proste", name));
+                self.err(cx, line, t!("a type condition cannot call the function {}: conditions are pure and simple", "warunek typu nie może wołać funkcji {}: warunki są czyste i proste", name));
                 return "undefined".into();
             }
             let d = info.decl();
@@ -756,13 +760,13 @@ impl<'a> Gen<'a> {
                 match &a.name {
                     Some(n) => match d.params.iter().position(|p| &p.name == n) {
                         Some(k) => slots[k] = Some(x),
-                        None => self.err(cx, line, format!("{} nie ma parametru {}", name, n)),
+                        None => self.err(cx, line, t!("{} has no parameter {}", "{} nie ma parametru {}", name, n)),
                     },
                     None => {
                         if i < slots.len() {
                             slots[i] = Some(x);
                         } else {
-                            self.err(cx, line, format!("za dużo argumentów dla {}", name));
+                            self.err(cx, line, t!("too many arguments for {}", "za dużo argumentów dla {}", name));
                         }
                         i += 1;
                     }
@@ -774,7 +778,7 @@ impl<'a> Gen<'a> {
                 .map(|(k, s)| {
                     s.unwrap_or_else(|| {
                         self.diags
-                            .push(Diag::new(&cx.file, line, format!("brak argumentu {} dla {}", d.params[k].name, name)));
+                            .push(Diag::new(&cx.file, line, t!("missing argument {} for {}", "brak argumentu {} dla {}", d.params[k].name, name)));
                         "undefined".into()
                     })
                 })
@@ -808,21 +812,22 @@ impl<'a> Gen<'a> {
             let c = format!("$b.{}({})", name, a.join(", "));
             if is_async {
                 if cx.sync {
-                    self.err(cx, line, format!("w warunku typu nie ma {}", name));
+                    self.err(cx, line, t!("a type condition cannot have {}", "w warunku typu nie ma {}", name));
                 }
                 return self.aw(cx, c);
             }
             return c;
         }
         let hint = match name {
-            "print" | "println" => "; tekst wypisuje terminal.write(…), a terminal: Terminal musi być parametrem funkcji",
-            "float" => "; Int zamienia to_float(n), a napis parse_float(s)",
-            "int" => "; Float na Int zamienia floor(x), a napis parse_int(s)",
-            "str" => "; napis z wartości robi to_string(x)",
-            "Map" | "dict" | "HashMap" => "; pusty słownik to empty_map()",
+            "print" | "println" => tr("; terminal.write(…) writes text, and terminal: Terminal must be a function parameter",
+                "; tekst wypisuje terminal.write(…), a terminal: Terminal musi być parametrem funkcji"),
+            "float" => tr("; to_float(n) converts an Int, and parse_float(s) a text", "; Int zamienia to_float(n), a napis parse_float(s)"),
+            "int" => tr("; floor(x) converts a Float to Int, and parse_int(s) a text", "; Float na Int zamienia floor(x), a napis parse_int(s)"),
+            "str" => tr("; to_string(x) makes a text from a value", "; napis z wartości robi to_string(x)"),
+            "Map" | "dict" | "HashMap" => tr("; an empty map is empty_map()", "; pusty słownik to empty_map()"),
             _ => &crate::dirs::hint(name, self.env.fns.keys().chain(self.env.types.keys()).chain(self.env.variants.keys())),
         };
-        self.err(cx, line, format!("nieznana funkcja {}{}", name, hint));
+        self.err(cx, line, t!("unknown function {}{}", "nieznana funkcja {}{}", name, hint));
         "undefined".into()
     }
 }
