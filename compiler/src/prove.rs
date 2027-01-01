@@ -721,17 +721,18 @@ impl<'e, 'a> Run<'e, 'a> {
         }
     }
 
-    // Czy jest w typie warunek, którego nie pilnuje zwykłe sprawdzanie typów. Idzie po typie tak jak alts_into.
+    // Czy jest w typie warunek, którego nie pilnuje zwykłe sprawdzanie typów.
     fn has_conds(&self, t: &TypeExpr) -> bool {
-        self.conds_in(t, 0)
+        self.conds_in(t, &mut HashSet::new())
     }
 
-    fn conds_in(&self, t: &TypeExpr, depth: usize) -> bool {
+    // Typ może zawierać sam siebie (Tree = Int | List<Tree>), więc do każdej nazwy zagląda raz.
+    fn conds_in<'t>(&'t self, t: &'t TypeExpr, seen: &mut HashSet<&'t str>) -> bool {
         t.alts().into_iter().any(|a| {
             let TypeExpr::Name { name, args, cond, .. } = a else { return false };
             cond.is_some() || !BUILTIN_UNIONS.iter().any(|(u, _)| u == name) && match self.env.types.get(name) {
-                Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) if depth < 20 => ts.iter().any(|t| self.conds_in(t, depth + 1)),
-                _ => args.iter().any(|t| self.conds_in(t, 0)),
+                Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) => seen.insert(name) && ts.iter().any(|t| self.conds_in(t, seen)),
+                _ => args.iter().any(|t| self.conds_in(t, seen)),
             }
         })
     }
@@ -851,15 +852,27 @@ impl<'e, 'a> Run<'e, 'a> {
         self.alts_of(&t)
     }
 
-    // Czy każda wartość typu a pasuje do b bez zamiany i bez sprawdzania.
-    fn within(&self, a: &TypeExpr, b: &TypeExpr) -> bool {
+    // Czy każda wartość typu a pasuje do b bez zamiany i bez sprawdzania. open to pary, które właśnie porównuje:
+    // typ może zawierać sam siebie, a para spotkana drugi raz nie wnosi nic nowego.
+    fn within(&self, a: &TypeExpr, b: &TypeExpr, open: &mut Vec<(String, String)>) -> bool {
+        let pair = (a.to_string(), b.to_string());
+        if pair.0 == pair.1 || open.contains(&pair) {
+            return true;
+        }
+        open.push(pair);
         let (a, b) = (self.alts_of(a), self.alts_of(b));
         let has = |x: &Alt, c: &Expr| x.conds.iter().any(|d| Alt::cond(d) == Alt::cond(c));
-        a.iter().all(|x| b.iter().any(|y| x.head == y.head && self.same_args(x, y) && y.conds.iter().all(|c| has(x, c))))
+        let ok = a.iter().all(|x| b.iter().any(|y| x.head == y.head && self.args_within(x, y, open) && y.conds.iter().all(|c| has(x, c))));
+        open.pop();
+        ok
+    }
+
+    fn args_within(&self, x: &Alt, y: &Alt, open: &mut Vec<(String, String)>) -> bool {
+        x.args.is_empty() || y.args.is_empty() || x.args.len() == y.args.len() && x.args.iter().zip(&y.args).all(|(x, y)| self.within(x, y, open))
     }
 
     fn same_args(&self, x: &Alt, y: &Alt) -> bool {
-        x.args.is_empty() || y.args.is_empty() || x.args.len() == y.args.len() && x.args.iter().zip(&y.args).all(|(x, y)| self.within(x, y))
+        self.args_within(x, y, &mut vec![])
     }
 
     // ---------- wartości ----------
