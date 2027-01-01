@@ -301,3 +301,44 @@ fn program_tez_pilnuje_warunku() {
     assert!(out.code != Some(0) && out.stderr.contains("discount: parametr pct"), "{}", out.stderr);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// Typ, który przez listę albo słownik zawiera sam siebie, np. dowolny JSON.
+#[test]
+fn typ_zawiera_sam_siebie() {
+    check(
+        "warunki-rekurencja",
+        "
+type Json = NoValue | Bool | Int | Money | String | Map<String, Json> | List<Json>
+type Tree = Int(α > 0) | List<Tree>
+type Even = Int | List<Odd>
+type Odd = String | List<Even>
+type Box
+  json: Json
+  tree: Tree
+
+fn json(x: Json) -> Json
+  return [x, 1, [x, \"a\"], put(empty_map(), \"b\", x)]
+
+fn tree(x: Tree) -> Tree
+  return [x, 2, [x]]
+
+fn bad_tree() -> Tree
+  return tree(0)  // błąd: tree ma parametr x: Tree, a 0 nigdy nie pasuje
+
+fn unsure_tree(n: Int) -> Tree
+  return tree([n])  // uwaga: a nie wiadomo, czy [n] pasuje
+
+fn even(x: Even) -> Odd
+  return [x, [\"a\", [x]]]
+
+fn lists(a: List<Json>, b: List<Json>, c: List<Even>) -> Int
+  return len(a + b) + len(c + c)
+
+fn box(x: Json, b: Box) -> Box
+  match x
+    List xs => return Box(json: xs, tree: b.tree)
+    Map m => return b with json: m
+    _ => return Box(json: json(b.json), tree: [b.tree, 1])
+",
+    );
+}

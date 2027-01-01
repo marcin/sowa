@@ -687,7 +687,22 @@ impl<'e, 'a> Run<'e, 'a> {
 
     // Czy jest w typie warunek, którego nie pilnuje zwykłe sprawdzanie typów.
     fn has_conds(&self, t: &TypeExpr) -> bool {
-        self.alts_of(t).iter().any(|a| !a.conds.is_empty() || a.args.iter().any(|t| self.has_conds(t)))
+        self.conds_in(t, &mut vec![])
+    }
+
+    // seen to typy z list i słowników, które już przejrzano: Json = Int | List<Json> zawiera sam siebie.
+    fn conds_in(&self, t: &TypeExpr, seen: &mut Vec<String>) -> bool {
+        let mut new = |t: &TypeExpr| {
+            let name = t.to_string();
+            let first = !seen.contains(&name);
+            if first {
+                seen.push(name);
+            }
+            first
+        };
+        let alts = self.alts_of(t);
+        let inner: Vec<&TypeExpr> = alts.iter().flat_map(|a| &a.args).filter(|t| new(t)).collect();
+        alts.iter().any(|a| !a.conds.is_empty()) || inner.into_iter().any(|t| self.conds_in(t, seen))
     }
 
     // Czy to wywołanie, rekord albo with może mieć takie miejsce. O with decyduje sama nazwa pola.
@@ -789,14 +804,26 @@ impl<'e, 'a> Run<'e, 'a> {
     }
 
     // Czy każda wartość typu a pasuje do b bez zamiany i bez sprawdzania.
-    fn within(&self, a: &TypeExpr, b: &TypeExpr) -> bool {
+    // open to pary typów, których porównanie trwa: typ, który zawiera sam siebie, wraca do takiej pary.
+    fn within(&self, a: &TypeExpr, b: &TypeExpr, open: &mut Vec<(String, String)>) -> bool {
+        let pair = (a.to_string(), b.to_string());
+        if pair.0 == pair.1 || open.contains(&pair) {
+            return true;
+        }
+        open.push(pair);
         let (a, b) = (self.alts_of(a), self.alts_of(b));
         let has = |x: &Alt, c: &Expr| x.conds.iter().any(|d| Alt::cond(d) == Alt::cond(c));
-        a.iter().all(|x| b.iter().any(|y| x.head == y.head && self.same_args(x, y) && y.conds.iter().all(|c| has(x, c))))
+        let ok = a.iter().all(|x| b.iter().any(|y| x.head == y.head && self.args_within(x, y, open) && y.conds.iter().all(|c| has(x, c))));
+        open.pop();
+        ok
+    }
+
+    fn args_within(&self, x: &Alt, y: &Alt, open: &mut Vec<(String, String)>) -> bool {
+        x.args.is_empty() || y.args.is_empty() || x.args.len() == y.args.len() && x.args.iter().zip(&y.args).all(|(x, y)| self.within(x, y, open))
     }
 
     fn same_args(&self, x: &Alt, y: &Alt) -> bool {
-        x.args.is_empty() || y.args.is_empty() || x.args.len() == y.args.len() && x.args.iter().zip(&y.args).all(|(x, y)| self.within(x, y))
+        self.args_within(x, y, &mut vec![])
     }
 
     // ---------- wartości ----------
