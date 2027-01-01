@@ -205,6 +205,21 @@ Program porównujący wyniki i program, który pisze komentarz w PR, są w Sowie
 
 - **Uprawnienie do uruchamiania innych programów.** Bez niego narzędzia dla programistów potrzebują powłoki, tak jak tutaj. Z nim trzeba by rozstrzygnąć, jak ograniczyć, co program może uruchomić, bo uruchomiony program nie podlega uprawnieniom Sowy.
 
+## Kto może zatwierdzać (2027-01-01)
+
+**Stan: zrobione.** Opis: [Kto jest na liście](approval.md#kto-jest-na-liście).
+
+`sowa check --ci` czytał CODEOWNERS i `[review] approvers` z wersji, którą sprawdzał. Agent mógł więc dopisać siebie i sam zatwierdzić resztę zmian, a usunięcie `sign = true` wyłączało sprawdzanie. Teraz decyduje lista sprzed zmiany.
+
+Odrzucone:
+
+- **Lista tylko poza repozytorium:** najmocniejsza, ale każdy projekt musiałby ją ustawić w CI, a z repozytorium nie byłoby widać, kto zatwierdza. Została jako `SOWA_APPROVERS`.
+- **Lista z najnowszego commitu na `main`:** przy pracy bez PR agent sam wypycha na `main`.
+- **Zmiana listy wymaga podpisu wszystkich z poprzedniej:** jedna niedostępna osoba blokuje projekt.
+- **Sprawdzanie, czy gotowy program w `.sowa/` pasuje do kodu:** skrót zapisany obok programu można podmienić razem z nim. Zakaz trzymania `.sowa/` w gicie jest prostszy, a w CI katalog i tak powstaje od nowa.
+- **Porównywanie treści, na którą wskazuje dowiązanie:** kompilator musiałby śledzić pliki poza projektem i poza repozytorium. Zwykły plik niczego nie komplikuje.
+- **Te same błędy w zwykłym `sowa check`:** na komputerze autora dowiązanie nikomu nie szkodzi. Liczy się dopiero tam, gdzie od wyniku zależy zgoda na scalenie.
+
 ## Aplikacje webowe: czego brakuje w języku (2027-01-01)
 
 Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytorium, a jego kierunek i odrzucone warianty opisuje [docs/design.md](https://github.com/sowalang/soweb/blob/main/docs/design.md). Tu są tylko braki Sowy, które wyszły przy pierwszej aplikacji, [clients](https://github.com/sowalang/soweb-examples): liście klientów w PostgreSQL, w której AI proponuje zmiany przez MCP, a człowiek je zatwierdza.

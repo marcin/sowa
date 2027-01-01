@@ -1075,6 +1075,8 @@ Człowiek nie traci czasu na specyfikację, która w trakcie pracy i tak się zm
 
 Warunki: `sowa check --ci` jest wymaganym checkiem w ochronie `main`, a „Dismiss stale approvals” jest wyłączone, żeby poprawki w `impl/` nie kasowały zatwierdzenia. Agent ma osobne konto bez prawa zatwierdzania i scalania. Szczegóły w [approval.md](approval.md#kiedy-codeowners-nie-wystarcza).
 
+O tym, kto może zatwierdzać, decyduje wersja sprzed zmiany: CODEOWNERS z gałęzi docelowej, a przy `[review] sign = true` lista `approvers` z poprzedniego zatwierdzenia ([approval.md](approval.md#kto-jest-na-liście)).
+
 Zatwierdzenie jest jedno na PR i obejmuje całą specyfikację. Nie ma zatwierdzania funkcji po kolei ani plików z zatwierdzeniami poza `docs.lock`.
 
 #### `sowa review`

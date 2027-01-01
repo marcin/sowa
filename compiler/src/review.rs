@@ -1292,6 +1292,8 @@ fn unpack(top: &Path, tree: &str, dir: &Path) -> Result<(), String> {
     if !st.success() {
         return Err(t!("tar did not unpack {}", "tar nie rozpakował {}", tree));
     }
+    // results.rs uruchamia tę wersję, a gotowy program z gita nie musi pochodzić z jej kodu.
+    let _ = std::fs::remove_dir_all(dir.join(".sowa"));
     Ok(())
 }
 
@@ -1306,8 +1308,6 @@ fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>
     if git(&top, &["cat-file", "-e", &format!("{}sowa.toml", tree)]).is_err() {
         return Ok(None);
     }
-    let _ = std::fs::remove_dir_all(tmp);
-    std::fs::create_dir_all(tmp).map_err(|e| format!("{}: {}", tmp.display(), e))?;
     // Ten sam układ co w repozytorium, bo results.rs uruchamia tę wersję, a ona szuka bibliotek obok siebie.
     let repo = tmp.join("repo");
     let dir = repo.join(&prefix);
@@ -1358,16 +1358,28 @@ fn pad(s: &str, w: usize) -> String {
 
 // Raport mówi tylko o tym, co się zmieniło. Bez zmian jest pusty.
 pub fn review(p: &Project, env: &Env, reference: &str, mutate: bool) -> Result<String, String> {
-    let tmp = std::env::temp_dir().join(format!("sowa-review-{}", std::process::id()));
-    let res = load_base(&p.root, reference, &tmp).map(|base| {
+    let tmp = gitlib::Temp::new()?;
+    load_base(&p.root, reference, &tmp.0).map(|base| {
         let mut text = report(p, env, base, mutate);
-        if let Some(v) = (!text.is_empty()).then(|| version(p, env, &tmp)).flatten() {
+        if let Some(v) = (!text.is_empty()).then(|| version(p, env, &tmp.0)).flatten() {
             text.push_str(&format!("\n{}\n", v));
         }
-        text
-    });
-    let _ = std::fs::remove_dir_all(&tmp);
-    res
+        visible(&text)
+    })
+}
+
+// Tekst z repozytorium bez znaków, które w terminalu albo w PR ukryłyby część raportu lub zmieniły kolejność
+// liter: sterujących (ESC), kierunku pisma i niewidocznych. Widać ich kod, np. \u{202e}.
+pub fn visible(s: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control() && !matches!(c, '\n' | '\t')
+            || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}')
+            || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+    };
+    if !s.contains(hidden) {
+        return s.to_string();
+    }
+    s.chars().map(|c| if hidden(c) { c.escape_unicode().to_string() } else { c.to_string() }).collect()
 }
 
 // Numer, pod którym biblioteka może wyjść: `Wersja: 2.0.0 (ostatnia to 1.0.1), bo …`. Liczy się od ostatniego
@@ -1669,6 +1681,12 @@ fn holders(all: &[Change], new: &Side) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_characters() {
+        assert_eq!(visible("żółć\n\tα <= 100 → 👍"), "żółć\n\tα <= 100 → 👍");
+        assert_eq!(visible("a\u{1b}[2Kb\rc\u{202e}d\u{200b}"), "a\\u{1b}[2Kb\\u{d}c\\u{202e}d\\u{200b}");
+    }
 
     #[test]
     fn terminal_in_one_line() {

@@ -13,6 +13,7 @@ use crate::rustlib;
 use crate::sha384::{hex, sha384};
 use crate::toml::{self, Entry, Value};
 use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -143,15 +144,21 @@ fn latest(url: &str) -> Result<String, String> {
 }
 
 // Katalog tymczasowy, który znika razem z wartością.
-struct Temp(PathBuf);
+pub struct Temp(pub PathBuf);
 
 impl Temp {
-    fn new() -> Result<Temp, String> {
+    // create_dir odmawia, gdy katalog już jest, więc nikt inny na tym komputerze nie podstawi swojego.
+    pub fn new() -> Result<Temp, String> {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("sowa-add-{}-{}", std::process::id(), n));
-        fs::create_dir(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
-        Ok(Temp(dir))
+        loop {
+            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("sowa-tmp-{}-{}", std::process::id(), n));
+            match fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => return Ok(Temp(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => {}
+                Err(e) => return Err(format!("{}: {}", dir.display(), e)),
+            }
+        }
     }
 }
 

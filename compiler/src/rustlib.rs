@@ -469,6 +469,7 @@ pub fn load(p: &Project, env: &Env) -> Result<(), String> {
     if !used(p) {
         return Ok(());
     }
+    crate::ci::built_in_git(&p.root)?;
     let (rustc, ver) = crate::rust::Rustc::find().get()?;
     let Some(built) = build(p, env, &rustc, &ver)? else { return Ok(()) };
     let path = CString::new(built.glue.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;

@@ -19,6 +19,7 @@ Trzecia: czas człowieka. Zatwierdzanie specyfikacji przed kodem zmusza do czyta
 | dokumentacja i decyzje | tekstu nie da się sprawdzić | `docs/` |
 | opis funkcji, której sygnatura się zmieniła | tekst mógł się zdezaktualizować | `docs.lock` |
 | zasoby i limity | adres serwera pocztowego albo bazy i [moduły, które go używają](#gdzie-wolno-używać-zasobu-only), to decyzja człowieka | `sowa.toml` |
+| ustawienia CI | workflow uruchamia `sowa check --ci`, więc jego zmiana mogłaby wyłączyć sprawdzanie | `.github/` |
 | opcjonalnie: kod wybranych modułów | gdy poprawności nie da się wyrazić w specyfikacji | pliki z `impl/` dopisane do CODEOWNERS |
 
 Wszystko inne, czyli to, że kod trzyma się typów, uprawnień i przykładów, sprawdza kompilator. Człowiek nie musi.
@@ -47,6 +48,10 @@ Tak samo działa test z `tests/`, którego po zatwierdzeniu brakuje albo który 
 
 Dotyczy to też [funkcji tylko do testów](design.md#funkcje-tylko-do-testów), np. atrapy serwera: nową wolno dopisać, a zmienionej trzeba zgody (`tests/fakes.test.sowa: usunięte albo zmienione ciało ksef_fake`).
 
+Właścicieli wymienia CODEOWNERS z gałęzi docelowej, a nie z PR. Gdy agent w swoim PR dopisze się do CODEOWNERS, jego zatwierdzenie się nie liczy.
+
+Check porównuje pliki w gicie, więc wszystko, z czego powstaje program, musi tam być widoczne. Błędem jest dowiązanie albo submoduł w katalogach projektu, katalog `src`, `impl`, `tests` albo `docs` poza projektem i `.sowa/` dodane do repozytorium. W `.sowa/` leży gotowy program, który działałby zamiast zatwierdzonego kodu.
+
 `tests/` nie musi mieć właściciela w CODEOWNERS. Gdy ma, zgody wymaga także każdy nowy test.
 
 Przy ponownym zatwierdzeniu `sowa review --base 3f2a91c` pokazuje tylko to, co zmieniło się od poprzedniego.
@@ -55,6 +60,7 @@ Ustawienia w ochronie `main`:
 
 - `sowa check --ci` jest wymaganym checkiem,
 - wymagane jest review od właściciela z CODEOWNERS,
+- `.github/` ma właściciela w CODEOWNERS. W PR działa workflow z tego PR, więc agent mógłby usunąć z niego `sowa check --ci`, a wtedy nic by tego nie zgłosiło,
 - „Dismiss stale approvals when new commits are pushed” jest **wyłączone**. Gdyby było włączone, każda poprawka w `impl/` kasowałaby zatwierdzenie, a człowiek musiałby zatwierdzać kod, którego nie czyta. Zmianę specyfikacji po zatwierdzeniu i tak wyłapie check z kroku 4.
 
 Check musi się uruchamiać także po każdym zatwierdzeniu (`pull_request_review`), a checkout potrzebuje pełnej historii, żeby zatwierdzony commit był w repozytorium. Przykładowy workflow jest w [compiler/README.md](../compiler/README.md#przegląd-i-zatwierdzanie).
@@ -245,6 +251,27 @@ sign      = true
 
 `sowa review --approve` robi pusty commit podpisany kluczem SSH, tak jak podpisuje się commity w gicie. `sowa check --ci` sprawdza, czy ostatni taki commit ma podpis osoby z `approvers` i czy od niego nie zmienił się żaden plik specyfikacji. To ten sam check co w kroku 4 [Zatwierdzenia na końcu](#zatwierdzenie-na-końcu), tylko zatwierdzeniem jest commit, a nie review w PR.
 
+### Kto jest na liście
+
+`approvers` leży w `sowa.toml`, a ten plik może zmienić także agent. Dlatego liczy się lista z poprzedniego zatwierdzenia, a nie bieżąca:
+
+1. Pierwsze zatwierdzenie podpisuje ktoś z listy, którą zatwierdza. Tu zaczyna się zaufanie, więc przed pierwszym `sowa review --approve` sprawdź, kto jest w `approvers`.
+2. Każde następne podpisuje ktoś z listy zatwierdzonej przed nim. Nową osobę dopisuje więc ktoś, kto już na niej jest.
+3. Wyłączenie `sign` zatwierdza się tak samo, podpisem.
+
+```
+błąd: specyfikacja zmieniła się po zatwierdzeniu (zatwierdzone na 6b259df, podpis @anna)
+        sowa.toml
+      potrzebne ponowne zatwierdzenie: sowa review --approve
+      podpis @agent z 1c0e4d2 się nie liczy: tej osoby nie ma na liście approvers zatwierdzonej wcześniej
+```
+
+W PR liczy się lista z gałęzi docelowej, także gdy gałąź PR odeszła od niej wcześniej. PR, który dopiero włącza `sign`, potrzebuje oprócz podpisu zwykłej recenzji.
+
+Gdy nikt z ostatniej listy nie może już podpisać, np. jedyna osoba skasowała konto, podaj listę w zmiennej `SOWA_APPROVERS` w ustawieniach CI, np. `@anna, @piotr`. Zastępuje ona wszystkie listy z repozytorium. Można jej używać stale: agent bez dostępu do ustawień CI w ogóle nie ma wtedy wpływu na to, kto zatwierdza.
+
+### Klucz
+
 Hasło do klucza nie wystarcza. Jeśli klucz jest odblokowany w `ssh-agent`, agent działający w tym samym terminalu też może nim podpisać. Klucz musi wymagać **potwierdzenia przy każdym użyciu**:
 
 - klucz sprzętowy z dotknięciem (`ed25519-sk`, np. YubiKey),
@@ -255,7 +282,7 @@ Wtedy agent może uruchomić `sowa review --approve`, ale podpisu bez człowieka
 
 Klucz Ed25519 trzeba będzie wymienić. NIST uznaje krzywe krótsze niż 384 bity za przestarzałe, a [po 2027 roku ich nie dopuszcza](https://csrc.nist.gov/projects/crypto-transitions/timelines). Następcą ma być ML-DSA. Na razie `ed25519-sk` zostaje najlepszym wyborem, bo dotknięcie chroni przed agentem, a klucza sprzętowego z ML-DSA do podpisywania w gicie nie znamy. W Sowie niczego nie trzeba będzie zmieniać: podpis sprawdza `ssh-keygen`, więc wystarczy nowy klucz na koncie albo w `allowed_signers`.
 
-Klucze do sprawdzenia podpisu nie mogą leżeć w repozytorium, bo agent dopisałby tam swój. Wpis `"@login"` w `approvers` bierze klucze do podpisu (Signing keys) z konta na GitHubie, a adres e-mail wiersze z pliku `allowed_signers` spoza repozytorium, wskazanego przez `SOWA_ALLOWED_SIGNERS` albo `git config gpg.ssh.allowedSignersFile`. Odwołanie osoby to usunięcie jej z `approvers` (zmiana w `sowa.toml`, więc też wymaga zatwierdzenia) albo usunięcie klucza z konta. Jak to działa w kompilatorze, opisuje [compiler/README.md](../compiler/README.md#przegląd-i-zatwierdzanie).
+Klucze do sprawdzenia podpisu nie mogą leżeć w repozytorium, bo agent dopisałby tam swój. Wpis `"@login"` w `approvers` bierze klucze do podpisu (Signing keys) z konta na GitHubie, a adres e-mail wiersze z pliku `allowed_signers` spoza repozytorium, wskazanego przez `SOWA_ALLOWED_SIGNERS` albo `git config gpg.ssh.allowedSignersFile`. Odwołanie osoby to usunięcie jej z `approvers` (zmiana w `sowa.toml`, więc też wymaga zatwierdzenia) albo usunięcie klucza z konta. Po usunięciu klucza jej dawne zatwierdzenia przestają się liczyć. Gdy to ona dodała następne osoby, zatwierdza odtąd ktoś z ostatniej listy, której podpis nadal da się sprawdzić, albo `SOWA_APPROVERS`. Jak to działa w kompilatorze, opisuje [compiler/README.md](../compiler/README.md#przegląd-i-zatwierdzanie).
 
 ## Drugi agent jako recenzent
 
