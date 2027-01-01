@@ -185,7 +185,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 
 ## WebAssembly
 
-`sowa build --target wasm` kompiluje ten sam kod Rusta co `sowa build`, tylko z `rustc --target wasm32-wasip1`, i zapisuje `.sowa/app.wasm` oraz `.sowa/sowa.js`, a dla programu z `Window` także stronę `.sowa/index.html`. Jak uruchomić to na stronie, pokazuje [README](../README.md#w-przeglądarce-webassembly).
+`sowa build --target wasm` kompiluje ten sam kod Rusta co `sowa build`, tylko z `rustc --target wasm32-wasip1`, i zapisuje `.sowa/app.wasm` oraz `.sowa/sowa.js`, a dla programu z `Window` także stronę `.sowa/index.html`. Jak uruchomić to na stronie, pokazuje [przegladarka.md](../docs/przegladarka.md).
 
 `sowa.js` to moduł bez zależności, z dwiema funkcjami:
 

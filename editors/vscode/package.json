@@ -7,7 +7,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/marcin/sowa"
+    "url": "https://github.com/sowalang/sowa"
   },
   "engines": {
     "vscode": "^1.70.0"
