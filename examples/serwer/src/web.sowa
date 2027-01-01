@@ -1,0 +1,31 @@
+desc Serwer: co przyjmuje i co może odpowiedzieć. Stronę z impl/public podaje sam.
+
+type Request
+  method: Method
+  path: String
+  body: String
+
+// Kod HTTP wynika z nazwy wariantu: 200, 201, 400, 404 i 502.
+type Response = Ok(body: String | Widok | Wynik | List<Wpis>) | Created(body: Paczka | Przyjete | Wpis)
+  | BadRequest(body: Blad) | NotFound(body: Blad) | BadGateway(body: Blad)
+
+// Paczka razem z tym, ile zleceń na nią dostał kurier.
+type Widok
+  numer: Int
+  nadana: Bool
+  zlecenia: Int
+
+type Wynik
+  wynik: String
+
+type Blad
+  blad: String
+
+fn handle(req: Request, db: Db, clock: Clock, kurier: Http) -> Response
+  desc Obsługuje jedno zapytanie. Adresy pod /kurier należą do udawanego kuriera.
+
+  example handle(Request(method: Get, path: "/szybkie", body: ""), db, clock, kurier) == Ok(body: "od razu")
+  example handle(Request(method: Post, path: "/wolne", body: ""), db, clock, kurier) == Ok(body: Wynik(wynik: "kurier gotowy"))
+  example handle(Request(method: Get, path: "/nie-ma", body: ""), db, clock, kurier) is NotFound
+
+fn main(db: Db, clock: Clock, kurier: Http, web: Server)

@@ -1,0 +1,84 @@
+test Paczki dostają kolejne numery i są nienadane
+  nowa_paczka(db) == Paczka(numer: 1, nadana: false)
+  nowa_paczka(db) == Paczka(numer: 2, nadana: false)
+  znajdz_paczke(2, db) == Paczka(numer: 2, nadana: false)
+
+test Drugie nadanie tej samej paczki nie zleca kuriera
+  paczka = nowa_paczka(db)
+  nadaj(paczka.numer, db, clock, kurier) == Nadana
+  nadaj(paczka.numer, db, clock, kurier) == JuzNadana
+  nadaj(7, db, clock, kurier) == NoPaczka
+
+test Kurier odmawia, więc paczka zostaje nienadana
+  p1 = nowa_paczka(db)
+  p2 = nowa_paczka(db)
+  p3 = nowa_paczka(db)
+  nadaj(3, db, clock, kurier) == KurierZawiodl
+  znajdz_paczke(3, db) == Paczka(numer: 3, nadana: false)
+
+test Kurier nie zna przyjętego zlecenia
+  zamow_kuriera(4, clock, kurier) == KurierZawiodl
+  zamow_kuriera(3, clock, kurier) == KurierZawiodl
+  handle(Request(method: Post, path: "/wolne", body: ""), db, clock, kurier) == Ok(body: Wynik(wynik: "kurier gotowy"))
+
+test Adresy paczek
+  handle(Request(method: Post, path: "/paczki", body: ""), db, clock, kurier) == Created(body: Paczka(numer: 1, nadana: false))
+  handle(Request(method: Post, path: "/paczki/1/nadaj", body: ""), db, clock, kurier) == Ok(body: Wynik(wynik: "nadana"))
+  handle(Request(method: Post, path: "/paczki/1/nadaj", body: ""), db, clock, kurier) == Ok(body: Wynik(wynik: "już nadana"))
+  handle(Request(method: Get, path: "/paczki/1", body: ""), db, clock, kurier) == Ok(body: Widok(numer: 1, nadana: true, zlecenia: 0))
+  handle(Request(method: Get, path: "/paczki/2", body: ""), db, clock, kurier) is NotFound
+  handle(Request(method: Get, path: "/paczki/x", body: ""), db, clock, kurier) is NotFound
+  handle(Request(method: Post, path: "/paczki/2/nadaj", body: ""), db, clock, kurier) is NotFound
+
+test Kurier zawodzi, więc serwer odpowiada 502
+  p1 = nowa_paczka(db)
+  p2 = nowa_paczka(db)
+  p3 = nowa_paczka(db)
+  handle(Request(method: Post, path: "/paczki/3/nadaj", body: ""), db, clock, kurier) is BadGateway
+
+test Udawany kurier przyjmuje zlecenie i liczy je
+  handle(Request(method: Post, path: "/kurier/zlecenia", body: "{\"paczka\":3}"), db, clock, kurier) == Created(body: Przyjete(numer: 1))
+  handle(Request(method: Post, path: "/kurier/zlecenia", body: "{\"paczka\":3}"), db, clock, kurier) == Created(body: Przyjete(numer: 2))
+  ile_zlecen(3, db) == 2
+  handle(Request(method: Get, path: "/kurier/zlecenia/1", body: ""), db, clock, kurier) == Ok(body: "w drodze")
+  handle(Request(method: Get, path: "/kurier/zlecenia/9", body: ""), db, clock, kurier) is NotFound
+  handle(Request(method: Get, path: "/kurier/zlecenia/x", body: ""), db, clock, kurier) is NotFound
+  handle(Request(method: Post, path: "/kurier/zlecenia", body: "x"), db, clock, kurier) is BadRequest
+
+test Księga trzyma 8 najnowszych wpisów
+  x1 = dodaj_wpis("1", db)
+  x2 = dodaj_wpis("2", db)
+  x3 = dodaj_wpis("3", db)
+  x4 = dodaj_wpis("4", db)
+  x5 = dodaj_wpis("5", db)
+  x6 = dodaj_wpis("6", db)
+  x7 = dodaj_wpis("7", db)
+  x8 = dodaj_wpis("8", db)
+  x9 = dodaj_wpis("9", db)
+  x10 = dodaj_wpis("10", db)
+  w = ostatnie_wpisy(db)
+  len(w) == 8
+  at(w, 0) == Wpis(numer: 10, tresc: "10")
+  at(w, 7) == Wpis(numer: 3, tresc: "3")
+
+test Adresy wpisów
+  handle(Request(method: Post, path: "/wpisy", body: "{\"tekst\":\"hej\"}"), db, clock, kurier) == Created(body: Wpis(numer: 1, tresc: "hej"))
+  handle(Request(method: Post, path: "/wpisy", body: "{\"tekst\":\"\"}"), db, clock, kurier) is BadRequest
+  handle(Request(method: Post, path: "/wpisy", body: "{}"), db, clock, kurier) is BadRequest
+  handle(Request(method: Get, path: "/wpisy", body: ""), db, clock, kurier) == Ok(body: [Wpis(numer: 1, tresc: "hej")])
+
+// Zegar w testach stoi (10:00:00), więc inne chwile czyta się z tekstu.
+
+test Sekundy liczą się przez minuty, godziny i północ
+  przed = "{\"przyjete\":\"2026-09-26T23:59:59\"}" as Wpisane or return false
+  po = "{\"przyjete\":\"2026-09-27T00:00:01\"}" as Wpisane or return false
+  rano = "{\"przyjete\":\"2026-09-27T08:58:59\"}" as Wpisane or return false
+  sekundy_od(przed.przyjete, po.przyjete) == 2
+  sekundy_od(rano.przyjete, clock.now()) == 3661
+  sekundy_od(clock.now(), clock.now()) == 0
+
+test Zlecenie jest gotowe dopiero po trzech sekundach zegara
+  trzy = "{\"przyjete\":\"2026-09-27T09:59:57\"}" as Wpisane or return false
+  dwie = "{\"przyjete\":\"2026-09-27T09:59:58\"}" as Wpisane or return false
+  stan_po(trzy.przyjete, clock.now()) == Gotowe
+  stan_po(dwie.przyjete, clock.now()) == WDrodze

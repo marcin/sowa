@@ -1,0 +1,41 @@
+fn nowa_paczka(db: Db) -> Paczka
+  numer = (db.get<Int(α >= 0)>("liczniki", key: "paczki") as Int(α >= 0) or 0) + 1
+  paczka = Paczka(numer: numer, nadana: false)
+  db.save("liczniki", key: "paczki", value: numer)
+  db.save("paczki", key: to_string(numer), value: paczka)
+  return paczka
+
+fn znajdz_paczke(numer: Int, db: DbRead) -> Paczka | NoPaczka
+  return db.get<Paczka>("paczki", key: to_string(numer)) as Paczka or return NoPaczka
+
+fn nadaj(numer: Int, db: Db, clock: Clock, kurier: Http) -> Nadanie | NoPaczka | KurierZawiodl
+  paczka = db.get<Paczka>("paczki", key: to_string(numer)) as Paczka or return NoPaczka
+  if paczka.nadana
+    return JuzNadana
+  match zamow_kuriera(paczka.numer, clock, kurier)
+    Odebrane      =>
+      db.save("paczki", key: to_string(numer), value: paczka with nadana: true)
+      return Nadana
+    KurierZawiodl => return KurierZawiodl
+
+fn zamow_kuriera(paczka: Int(α >= 0), clock: Clock, kurier: Http) -> Odbior | KurierZawiodl
+  numer = try zlec(paczka, kurier)
+  start = clock.now()
+  while sekundy_od(start, clock.now()) < 10
+    match kurier.get("/zlecenia/" + to_string(numer))
+      HttpResponse r =>
+        if r.status != 200
+          return KurierZawiodl
+        if r.body == "gotowe"
+          return Odebrane
+      HttpError => return KurierZawiodl
+  return KurierZawiodl
+
+fn zlec(paczka: Int(α >= 0), kurier: Http) -> Int | KurierZawiodl
+  match kurier.post("/zlecenia", to_json(Zlecenie(paczka: paczka)))
+    HttpResponse r =>
+      if r.status != 201
+        return KurierZawiodl
+      przyjete = r.body as Przyjete or return KurierZawiodl
+      return przyjete.numer
+    HttpError => return KurierZawiodl
