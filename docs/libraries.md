@@ -102,8 +102,17 @@ slownie/
 1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`. Nazwa jest po angielsku, gdy rzecz jest znana wszędzie (`iban`, `gzip`), a lokalna, gdy istnieje tylko w jednym kraju albo języku (`slownie`).
 2. Klient usługi nazywa się tak jak usługa, pełną nazwą: `postgres`, `redis`, `s3`. Nie skraca się jej (`pg`) ani nie dopisuje `client`. Dopisek ma biblioteka, która sama jest serwerem: `postgres_server`. Opis klienta zaczyna się od słowa „Klient”, np. „Klient bazy PostgreSQL”.
 3. Zmiana wchodzi przez PR z wynikiem `sowa check`, `sowa test` i `sowa review --base main` w opisie ([jak go napisać](pull-requests.md)). README biblioteki [linkuje do tych zasad](pull-requests.md#link-w-każdej-bibliotece), bo agent, który w niej pracuje, nie widzi repozytorium Sowy.
-4. Wersja to tag `v1.0.0`, zawsze trzy liczby.
+4. Wersja to tag, np. `v0.1.0`, zawsze trzy liczby. Nowa biblioteka [zaczyna od 0.1.0](#od-010-do-100).
 5. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
+
+### Od 0.1.0 do 1.0.0
+
+- **Nowa biblioteka zaczyna od 0.1.0.** Wersja 0.x jest próbna: funkcje i typy mogą się jeszcze zmienić. README mówi o tym na początku.
+- **W 0.x** poprawka zwiększa ostatnią liczbę (0.1.1), a zmiana w `src/` środkową (0.2.0), także wtedy, gdy psuje aplikacje.
+- **O 1.0.0 decyduje człowiek.** Agent wydaje 1.0.0 tylko na jego wyraźną prośbę. Tak samo 2.0.0 i każdą następną zmianę pierwszej liczby. Gdy uważa, że już czas, pisze to w opisie PR. Same przechodzące testy nie wystarczą, bo 1.0.0 znaczy, że biblioteka sprawdziła się w prawdziwych programach, a jej funkcje się nie zmienią.
+- **Od 1.0.0** zmiana, która psuje aplikacje, wymaga nowej pierwszej liczby. Agent jej nie wydaje, tylko opisuje ją w PR i czeka na decyzję.
+
+Za wysokiego numeru nie da się cofnąć bez śladu. `sowa add` bierze najwyższą wersję, więc wydanie trzeba by usunąć, a GitHub nie pozwala użyć drugi raz numeru usuniętego niezmiennego wydania.
 
 ## Skąd pewność, że nikt nie podmienił biblioteki
 
