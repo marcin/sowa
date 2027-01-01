@@ -1,7 +1,0 @@
-# Najmniejszy program, który używa biblioteki.
-[project]
-name = "kwota"
-
-# Kod wołany jako slownie.funkcja(...), a typy pisane jako slownie.Typ. Biblioteka jest czysta: nie ma dostępu do terminala.
-[libraries]
-slownie = { path = "../slownie" }

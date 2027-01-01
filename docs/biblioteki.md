@@ -2,7 +2,7 @@
 
 Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Biblioteka ma typy i funkcje. Pobiera się ją z gita albo leży w katalogu obok aplikacji. Reszta jest w [planie](#plan).
 
-Przykłady z gita: program [transfer](../examples/transfer/) używa biblioteki [iban](https://github.com/sowalang/iban), a program [tasks](../examples/tasks/) łączy się z bazą PostgreSQL przez bibliotekę [postgres](https://github.com/sowalang/postgres). Przykład z katalogu: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
+Przykłady: program [transfer](../examples/transfer/) sprawdza numer rachunku biblioteką [iban](https://github.com/sowalang/iban), a [amount](../examples/amount/) zapisuje kwotę słownie biblioteką [slownie](https://github.com/sowalang/slownie). Program [tasks](../examples/tasks/) łączy się z bazą PostgreSQL przez bibliotekę [postgres](https://github.com/sowalang/postgres). Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
 
 ## Jak użyć
 
@@ -17,7 +17,7 @@ Polecenie zapisuje źródła biblioteki w `libs/iban/`, a w `sowa.toml` dopisuje
 
 ```toml
 [libraries]
-iban = { git = "https://github.com/sowalang/iban", version = "1.0.0", hash = "sha384-c2e68089…" }
+iban = { git = "https://github.com/sowalang/iban", version = "1.0.1", hash = "sha384-3910e64c…" }
 ```
 
 Jedno i drugie trafia do commita. Dalej sieć nie jest potrzebna: `sowa check`, `test`, `run` i `build` czytają `libs/` i za każdym razem porównują pliki z hashem.
@@ -99,7 +99,7 @@ slownie/
 
 ### Jak wydać
 
-1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`.
+1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`. Nazwa jest po angielsku, gdy rzecz jest znana wszędzie (`iban`, `gzip`), a lokalna, gdy istnieje tylko w jednym kraju albo języku (`slownie`).
 2. Klient usługi nazywa się tak jak usługa, pełną nazwą: `postgres`, `redis`, `s3`. Nie skraca się jej (`pg`) ani nie dopisuje `client`. Dopisek ma biblioteka, która sama jest serwerem: `postgres_server`. Opis klienta zaczyna się od słowa „Klient”, np. „Klient bazy PostgreSQL”.
 3. Wersja to tag `v1.0.0`, zawsze trzy liczby.
 4. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
@@ -153,7 +153,7 @@ Aplikacja pisze `rust` zamiast `path`:
 gzip = { rust = "../gzip" }
 ```
 
-W kodzie przed nazwą takiej biblioteki stoi `rust.`: `rust.gzip.pack(data)`. Widać więc od razu, które wywołanie prowadzi do kodu niesprawdzonego przez kompilator. Przykład: biblioteka [gzip](../examples/gzip/) i program [pakuj](../examples/pakuj/).
+W kodzie przed nazwą takiej biblioteki stoi `rust.`: `rust.gzip.pack(data)`. Widać więc od razu, które wywołanie prowadzi do kodu niesprawdzonego przez kompilator. Przykład: biblioteka [gzip](../examples/gzip/) i program [pack](../examples/pack/).
 
 ### Przedrostek `rust.`
 

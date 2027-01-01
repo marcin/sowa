@@ -27,3 +27,7 @@ sowa test
 ```
 
 Wersja to tag `vX.Y.Z`. Wydanego tagu się nie przesuwa: programy mają w `sowa.toml` hash plików i odrzucą inną treść. Poprawka to zawsze nowa wersja.
+
+## Licencja
+
+[MIT](LICENSE)
