@@ -69,6 +69,7 @@ fn handle(req: Request, db: Db) -> Response
     Get,    ["text"]      => return Ok(body: "<b>" + req.query + "</b>")
     Get,    ["search"]    => return search(req.query)
     Get,    ["go"]        => return Redirect(to: "/zażółć?a=1&b= x")
+    Get,    ["go-to"]     => return Redirect(to: req.query)
     Get,    ["500"]       => return InternalServerError(body: "źle")
     Get,    ["502"]       => return BadGateway(body: "obok")
     Get,    ["503"]       => return Unavailable(body: "zajęte")
@@ -224,9 +225,24 @@ fn odpowiedzi() {
             all.push(a);
         }
         raw.push(all);
+        // Przeglądarka czyta `\` jak `/`, więc oba początki prowadzą na inną stronę, choć adres wygląda jak ścieżka.
+        let go = |to: &str| {
+            let a = srv.ask(&format!("GET /go-to?{}", to), "");
+            (a.code, a.get("Location").map(String::from))
+        };
+        for to in ["//inny.example/x", "/\\inny.example", "\\/inny.example", "\\\\inny.example", "//", "//inny.example?haslo=tajne"] {
+            assert_eq!(go(to), (500, None), "{}: {}", name, to);
+        }
+        for to in ["/", "/a//b", "/a\\b", "/?//x", "https://inny.example/x", "x//y", ""] {
+            assert_eq!(go(to), (303, Some(to.into())), "{}: {}", name, to);
+        }
         std::thread::sleep(Duration::from_millis(200));
         // Log bez części adresu po `?`, a błąd programu z miejscem na stderr.
         let (log, err) = (srv.log.lock().unwrap().clone(), srv.err.lock().unwrap().clone());
+        for to in [r#""//inny.example/x""#, r#""/\\inny.example""#, r#""//inny.example?…""#] {
+            assert!(err.contains(&format!("przekierowanie na {} prowadzi na inną stronę", to)), "{}: {}", name, err);
+        }
+        assert!(!err.contains("tajne"), "{}: {}", name, err);
         assert!(log.contains("GET /nie-ma → 404 (") && !log.contains("tajne"), "{}: {}", name, log);
         assert_eq!(log.lines().filter(|l| l.contains(" → ")).count(), log.lines().count(), "{}: {}", name, log);
         assert!(err.contains("Note.text: \"\" nie jest"), "{}: {:?}", name, err);
@@ -560,6 +576,47 @@ fn bledy_kompilacji() {
     let all = "Ok, Created, Accepted, NoContent, Redirect, BadRequest, Unauthorized, Forbidden, NotFound, MethodNotAllowed, \
         InternalServerError, BadGateway, Unavailable";
     assert_eq!(errs, [format!("impl/web.impl.sowa:2: serwer nie zna odpowiedzi Teapot; są {}", all)]);
+}
+
+// Adres z treści żądania, więc może mieć też tabulator, który przeglądarka usuwa. Serwer w Bunie ma odpowiadać tak samo.
+#[test]
+fn przekierowanie_z_warunkiem() {
+    let src = r#"type Request
+  method: Method
+  path: String
+  body: String
+
+type Response = Redirect(to: String(starts_with(value, "/"))) | NotFound(body: Html)
+
+fn main(web: Server)
+"#;
+    let imp = "fn main(web: Server)\n  web.serve(req => Redirect(to: req.body))\n";
+    let toml = "[project]\nname = \"dokad\"\n\n[resources]\nweb = { type = \"Server\", listen = \"127.0.0.1:0\" }\n";
+    let dir = files("serwer-dokad", &[("sowa.toml", toml), ("src/web.sowa", src), ("impl/web.impl.sowa", imp)]);
+    let mut run = Command::new(env!("CARGO_BIN_EXE_sowa"));
+    run.arg("run").arg(&dir);
+    let mut all = vec![("sowa run", Server::start(run))];
+    if Command::new("bun").arg("--version").output().is_ok() {
+        let r = sowa(&dir, &["build", "--bun"], b"");
+        assert_eq!(r.code, Some(0), "{}", r.stderr);
+        let mut bun = Command::new("bun");
+        bun.arg(dir.join(".sowa/app.js")).current_dir(&dir);
+        all.push(("bun", Server::start(bun)));
+    }
+    for (name, srv) in all {
+        for (to, code, want) in [
+            ("//inny.example/x", 500, None),
+            ("/\\inny.example", 500, None),
+            ("https://inny.example", 500, None),
+            ("/\t/inny.example", 303, Some("/%09/inny.example")),
+            ("/zażółć?a=1&b= x", 303, Some("/za%C5%BC%C3%B3%C5%82%C4%87?a=1&b=%20x")),
+            ("/a//b", 303, Some("/a//b")),
+        ] {
+            let a = srv.ask("POST /", to);
+            assert_eq!((a.code, a.get("Location")), (code, want), "{}: {:?}", name, to);
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // Czas pracy programu nie liczy się do czasu, po którym serwer zamyka bezczynne połączenie (5 s).
