@@ -6210,6 +6210,19 @@ impl Xoshiro {
         };
         Xoshiro([next(), next(), next(), next()])
     }
+    // Bez ziarna cały stan daje system. Z samego czasu startu dałoby się odtworzyć wszystkie liczby.
+    fn fresh() -> Result<Xoshiro, Ctl> {
+        unsafe extern "C" {
+            fn getentropy(to: *mut [u64; 2], n: usize) -> c_int;
+        }
+        let mut x = [[0; 2]; 2];
+        // SAFETY: getentropy zapisuje podane 32 bajty.
+        if unsafe { getentropy(x.as_mut_ptr(), 32) } != 0 {
+            return terr("system nie dał losowych bajtów");
+        }
+        let [[a, b], [c, d]] = x;
+        Ok(Xoshiro([a, b, c, d]))
+    }
     fn next(&mut self) -> u64 {
         let s = &mut self.0;
         let r = s[0].wrapping_add(s[3]).rotate_left(23).wrapping_add(s[0]);
@@ -8904,14 +8917,14 @@ pub fn mk_small(sp: &Spec) -> R {
         })))),
         "Random" => {
             let text = sp.seed.map(String::from).or_else(|| sp.seed_env.and_then(|k| std::env::var(k).ok()));
-            let seed = match text {
+            let x = match text {
                 Some(t) => match t.trim().parse::<i128>() {
-                    Ok(n) => n as u64,
+                    Ok(n) => Xoshiro::seeded(n as u64),
                     Err(_) => return terr(format!("Random: ziarno {} nie jest liczbą", t)),
                 },
-                None => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1),
+                None => Xoshiro::fresh()?,
             };
-            Ok(V::Cap(Rc::new(Cap::Random(RefCell::new(Xoshiro::seeded(seed))))))
+            Ok(V::Cap(Rc::new(Cap::Random(RefCell::new(x)))))
         }
         "Terminal" => Ok(V::Cap(Rc::new(Cap::Terminal(Term::new(sp))))),
         t => terr(format!("zasób {} nie jest obsługiwany w backendzie Rust", t)),
@@ -10266,6 +10279,7 @@ const CURLOPT_FORBID_REUSE: c_int = 75;
 const CURLOPT_NOSIGNAL: c_int = 99;
 const CURLOPT_TIMEOUT_MS: c_int = 155;
 const CURLINFO_RESPONSE_CODE: c_int = 0x200000 + 2;
+const CURLE_WRITE_ERROR: c_int = 23;
 
 fn curl() -> Result<&'static Curl, &'static str> {
     out_flush();
@@ -10303,6 +10317,10 @@ fn curl() -> Result<&'static Curl, &'static str> {
 
 extern "C" fn curl_write(data: *const u8, size: usize, n: usize, out: *mut u8) -> usize {
     let out = unsafe { &mut *(out as *mut Vec<u8>) };
+    // Inna liczba niż `size * n` kończy zapytanie.
+    if out.len() + size * n > HTTP_MAX_ANSWER {
+        return 0;
+    }
     out.extend_from_slice(unsafe { std::slice::from_raw_parts(data, size * n) });
     size * n
 }
@@ -10322,11 +10340,18 @@ unsafe fn curl_go(lib: &Curl, h: *mut u8) -> c_int {
     }
 }
 
+// Najdłuższa odpowiedź. Dłuższa zajęłaby pamięć całemu programowi.
+const HTTP_MAX_ANSWER: usize = 64 << 20;
+// Adres do logu. Po `?` bywają hasła i kody, tak jak w logu serwera.
+fn no_query(path: &str) -> String {
+    path.split_once('?').map_or(path.into(), |(p, _)| format!("{}?…", p))
+}
+
 type HttpSend = fn(&str, Option<&str>, &str, &str, &str) -> R;
 fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body: &str) -> R {
     let full = format!("{}{}", url.trim_end_matches('/'), path);
     let fail = |why: &str| {
-        eprintln!("[sowa] {}: {}", full, why);
+        eprintln!("[sowa] {}: {}", no_query(&full), why);
         Ok(vsing("HttpError"))
     };
     let lib = match curl() {
@@ -10370,6 +10395,9 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
         (lib.slist_free_all)(list);
         rc
     };
+    if rc == CURLE_WRITE_ERROR {
+        return fail(&format!("odpowiedź ma więcej niż {} MB", HTTP_MAX_ANSWER >> 20));
+    }
     if rc != 0 {
         let why = unsafe { CStr::from_ptr((lib.strerror)(rc)) }.to_string_lossy().into_owned();
         return fail(&why);
@@ -13395,7 +13423,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 // mogłaby go zmienić. Sprawdzenie jest przed atrapą, żeby błąd wyszedł już w testach.
                 let p = st(&path, "http.path")?;
                 if !matches!(p.chars().next(), None | Some('/' | '?')) {
-                    eprintln!("[sowa] Http: ścieżka {:?} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer", &*p);
+                    eprintln!("[sowa] Http: ścieżka {:?} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer", no_query(&p));
                     return Ok(vsing("HttpError"));
                 }
                 match fake {

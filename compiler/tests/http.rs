@@ -119,3 +119,49 @@ fn atrapa_odrzuca_te_same_sciezki() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// Po `?` bywają hasła i kody, więc do logu idzie tylko początek adresu.
+#[test]
+fn log_bez_parametrow() {
+    // Port, na którym nikt nie słucha.
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let dir = project_for("http-log", port);
+    for args in [&["run"][..], &["run", "--native"], &["run", "--release"]] {
+        let o = sowa_args(&dir, args, &["/x?kod=tajne", "x?kod=tajne"], b"");
+        assert_eq!((o.text(), o.code), ("HttpError HttpError\n".repeat(2), Some(0)), "{}", o.stderr);
+        assert!(!o.stderr.contains("tajne"), "sowa {}: {}", args.join(" "), o.stderr);
+        assert!(o.stderr.starts_with(&format!("[sowa] http://127.0.0.1:{}/x?…: ", port)), "{}", o.stderr);
+        assert!(o.stderr.ends_with("[sowa] Http: ścieżka \"x?…\" nie zaczyna się od / ani ?, więc mogłaby zmienić serwer\n"), "{}", o.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Obcy serwer wysyła bez końca. Program dostaje HttpError, zanim odpowiedź zajmie mu pamięć.
+#[test]
+fn za_dluga_odpowiedz() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let mut c = c.unwrap();
+            let part = vec![b'a'; 1 << 20];
+            // /ok ma dokładnie 64 MB i się mieści, a reszta nie ma końca.
+            let mut head = String::new();
+            BufReader::new(c.try_clone().unwrap()).read_line(&mut head).unwrap();
+            let parts = if head.contains("/ok") { 64 } else { usize::MAX };
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+            for _ in 0..parts {
+                if c.write_all(&part).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    let dir = project_for("http-dluga", port);
+    for args in [&["run"][..], &["run", "--native"]] {
+        let o = sowa_args(&dir, args, &["/ok", "/x"], b"");
+        let err = format!("[sowa] http://127.0.0.1:{}/x: odpowiedź ma więcej niż 64 MB\n", port).repeat(2);
+        assert_eq!((o.text(), o.stderr, o.code), ("200 200\nHttpError HttpError\n".into(), err, Some(0)), "sowa {}", args.join(" "));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
