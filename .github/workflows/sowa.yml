@@ -82,7 +82,7 @@ jobs:
             echo "::endgroup::"
           done <<'END'
           doom 3a84d9305e583a62f899c5d03c0de0cc003621b6
-          tasman 0aa982450d14b98012177b11fa107872413144f0
+          tasman1 0aa982450d14b98012177b11fa107872413144f0
           END
 
       - name: sowa check --ci
