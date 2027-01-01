@@ -26,6 +26,8 @@ fn sprawdzenie_i_przyklady() {
     }
 }
 
+#[path = "wspolne/dropped.rs"]
+mod dropped;
 #[path = "wspolne/fields.rs"]
 mod fields;
 #[path = "wspolne/html.rs"]
@@ -220,6 +222,12 @@ mod bootstrap {
                 assert!(failed, "{name}: ten projekt ma mieć błąd");
             }
         }
+        for (name, program) in super::dropped::WRONG {
+            write(&dir, name, &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &format!("{CODE}\n{program}"))]);
+            for lang in LANGUAGES {
+                assert!(same_check(&sowa, name, lang, &dir), "{name}: ten projekt ma mieć błąd");
+            }
+        }
         write(&dir, "biblioteka-z-galezi", BRANCH);
         for lang in LANGUAGES {
             let failed = same_check(&sowa, "biblioteka-z-galezi", lang, &dir);
@@ -341,8 +349,14 @@ mod bootstrap {
                 ),
             ],
         ),
+        ("pominiete", DROPPED),
     ];
-    // Ten sam program, który natywny.rs uruchamia.
+    // Programy, które natywny.rs uruchamia.
+    const DROPPED: &[(&str, &str)] = &[
+        ("sowa.toml", include_str!("natywny/dropped_values/sowa.toml")),
+        ("src/main.sowa", include_str!("natywny/dropped_values/src/main.sowa")),
+        ("impl/main.impl.sowa", include_str!("natywny/dropped_values/impl/main.impl.sowa")),
+    ];
     const MIN_MAX: &[(&str, &str)] = &[
         ("sowa.toml", include_str!("natywny/mniejsza_i_wieksza/sowa.toml")),
         ("src/main.sowa", include_str!("natywny/mniejsza_i_wieksza/src/main.sowa")),

@@ -16,6 +16,11 @@ fn diag_text(diag: Diag, polish: Bool) -> String
 
 fn in_language(text: Text, polish: Bool) -> String
 
+fn shown(name: String) -> String
+  desc Nazwa do komunikatu. Parser numeruje `_`, a w programie stoi samo `_`.
+  example shown("_$12") == "_"
+  example shown("_sent") == "_sent"
+
 fn no_text() -> Text
   desc Pusty tekst: nie ma o czym mówić.
 

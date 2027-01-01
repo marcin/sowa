@@ -1151,7 +1151,7 @@ impl<'a> Ck<'a> {
                     let io = self.io_method(obj, m, sc).filter(|x| x.3.is_empty()).map(|x| x.0);
                     let db = self.db_method(obj, m, sc).filter(|_| matches!(m.as_str(), "save" | "delete")).map(|x| x.0);
                     if let Some(cap) = io.or(db) {
-                        self.err(&f.path, *line, t!("{}.{} has no result, so there is nothing to assign to {}", "{}.{} nie ma wyniku, więc nie ma czego przypisać do {}", cap, m, name));
+                        self.err(&f.path, *line, t!("{}.{} has no result, so there is nothing to assign to {}", "{}.{} nie ma wyniku, więc nie ma czego przypisać do {}", cap, m, shown(name)));
                     }
                 }
                 if let Some(t) = sc.find(name).and_then(|v| v.ty.clone()) {

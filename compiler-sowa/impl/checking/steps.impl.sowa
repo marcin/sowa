@@ -57,8 +57,8 @@ fn check_no_result(s: State, x: SetStmt) -> State
       if not found.silent
         return s
       return err(s, x.line, Text(
-        en: found.cap + "." + m.name + " has no result, so there is nothing to assign to " + x.name,
-        pl: found.cap + "." + m.name + " nie ma wyniku, więc nie ma czego przypisać do " + x.name,
+        en: found.cap + "." + m.name + " has no result, so there is nothing to assign to " + names.shown(x.name),
+        pl: found.cap + "." + m.name + " nie ma wyniku, więc nie ma czego przypisać do " + names.shown(x.name),
       ))
     _ => return s
 

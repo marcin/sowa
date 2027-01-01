@@ -51,7 +51,7 @@ fn finish(s: Lexer) -> Source | Diag
         en: "unclosed bracket `" + b.mark + "`",
         pl: "niezamknięty nawias `" + b.mark + "`",
       ))
-      Bottom => return Source(tokens: s.tokens, file: s.file)
+      Bottom => return Source(tokens: s.tokens, file: s.file, lambdas: 0)
   var done = s
   if len(s.tokens) > 0 && not ends_with(s, Newline)
     done = push(done, Newline, "")
@@ -59,7 +59,7 @@ fn finish(s: Lexer) -> Source | Diag
     done = push(done, Dedent, "")
     depth = depth - 1
   done = push(done, End, "")
-  return Source(tokens: done.tokens, file: done.file)
+  return Source(tokens: done.tokens, file: done.file, lambdas: 0)
 
 fn step(s: Lexer) -> Lexer | Diag
   c = cell(s.cells, s.pos)
