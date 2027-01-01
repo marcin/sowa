@@ -6847,11 +6847,11 @@ impl DbShared {
         }
         let file = *self.file.get_or_init(|| {
             use std::hash::{Hash, Hasher};
-            use std::os::unix::ffi::OsStrExt;
             let Some(p) = &self.path else { return self as *const DbShared as usize };
-            let p = std::path::Path::new(std::ffi::OsStr::from_bytes(p.to_bytes()));
+            // Ścieżka pochodzi z sowa.toml, więc jest w UTF-8.
+            let p = p.to_string_lossy().into_owned();
             let mut h = std::hash::DefaultHasher::new();
-            std::fs::canonicalize(p).unwrap_or(p.into()).hash(&mut h);
+            std::fs::canonicalize(&p).unwrap_or(p.into()).hash(&mut h);
             h.finish() as usize
         });
         crew::touch(file, coll, key, write)
@@ -12403,9 +12403,18 @@ pub fn program_limits(seconds: u32, memory_mb: u32, request_seconds: u32) {
 // Wątek-strażnik niczego nie przydziela i nie dotyka danych programu. W WebAssembly limitów nie ma.
 #[cfg(target_family = "wasm")]
 pub mod limits {
+    #[derive(Clone, Copy)]
+    pub struct Limit {
+        pub value: u32,
+        pub from: &'static str,
+    }
     pub fn set(_: u32, _: u32, _: u32) {}
     pub fn start() {}
     pub fn done() {}
+    pub fn busy(_: bool) {}
+    pub fn request_limit() -> Option<Limit> {
+        None
+    }
 }
 #[cfg(not(target_family = "wasm"))]
 pub mod limits {
