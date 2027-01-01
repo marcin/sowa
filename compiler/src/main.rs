@@ -447,10 +447,10 @@ fn print_diags(kind: &str, ds: &[Diag]) {
     }
 }
 
-// Kończy `sowa check` błędami dla linii `proof` bez dowodu, w miarę możliwości z danymi, dla których
-// twierdzenie nie zachodzi. Na losowych danych kod może liczyć się bez końca, więc szukanie trwa najwyżej
-// 2 sekundy.
-fn refuse(proj: &project::Project, env: &env::Env, bad: Vec<(cases::Case, String)>) -> ! {
+// Kończy `sowa check` błędami dla warunków w typach, których kod nie spełnia, i dla linii `proof` bez dowodu,
+// w miarę możliwości z danymi, dla których twierdzenie nie zachodzi. Na losowych danych kod może liczyć się
+// bez końca, więc szukanie trwa najwyżej 2 sekundy.
+fn refuse(proj: &project::Project, env: &env::Env, broken: Vec<Diag>, bad: Vec<(cases::Case, String)>) -> ! {
     let (claims, why): (Vec<_>, Vec<_>) = bad.into_iter().unzip();
     let found = std::sync::Mutex::new(vec![None; claims.len()]);
     std::thread::scope(|s| {
@@ -458,7 +458,7 @@ fn refuse(proj: &project::Project, env: &env::Env, bad: Vec<(cases::Case, String
         let (claims, found) = (&claims, &found);
         s.spawn(move || {
             // Kodu w Ruście sowa check nie uruchamia, więc nie szuka też danych, które go wołają.
-            if !rustlib::used(proj) {
+            if !claims.is_empty() && !rustlib::used(proj) {
                 vm::refute(env, claims, found);
             }
             let _ = done.send(());
@@ -469,7 +469,9 @@ fn refuse(proj: &project::Project, env: &env::Env, bad: Vec<(cases::Case, String
             Some(x) => t!("proof does not hold{}", "proof nie zachodzi{}", x),
             None => why[i].clone(),
         };
-        let errors: Vec<Diag> = claims.iter().enumerate().map(|(i, c)| Diag::new(&c.file, c.line, text(i))).collect();
+        let mut errors: Vec<Diag> = claims.iter().enumerate().map(|(i, c)| Diag::new(&c.file, c.line, text(i))).collect();
+        errors.extend(broken);
+        errors.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
         print_diags(tr("error", "błąd"), &errors);
         eprintln!("{}: {}", proj.name, plural(errors.len(), ["error", "errors"], ["błąd", "błędy", "błędów"]));
         std::process::exit(1)
@@ -579,9 +581,11 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         return Ok(ExitCode::FAILURE);
     }
     if cmd == "check" {
+        let misfits = prove::misfits(&env);
+        print_diags(tr("warning", "uwaga"), &misfits.unsure);
         let bad = prove::unproved(&proj, &env);
-        if !bad.is_empty() {
-            refuse(&proj, &env, bad);
+        if !misfits.broken.is_empty() || !bad.is_empty() {
+            refuse(&proj, &env, misfits.broken, bad);
         }
     }
     if cmd == "check" && o.ci {

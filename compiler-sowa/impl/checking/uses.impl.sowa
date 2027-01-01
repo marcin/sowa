@@ -1,5 +1,6 @@
 // visible to nazwy zmiennych widoczne w tym miejscu, a own to te z najbliższego zakresu: gdy się skończy,
 // przestają być widoczne. in_cond: warunek typu, in_test: krok testu, który może uruchomić run_main.
+// param to parametr, którego typ jest teraz sprawdzany: w swoim warunku to α, a nie nazwa.
 type Uses
   env: names.Env
   path: String
@@ -7,10 +8,11 @@ type Uses
   own: List<String>
   in_cond: Bool
   in_test: Bool
+  param: String
   found: List<Diag>
 
 fn no_uses(env: names.Env) -> Uses
-  return Uses(env: env, path: "", visible: empty_map(), own: [], in_cond: false, in_test: false, found: [])
+  return Uses(env: env, path: "", visible: empty_map(), own: [], in_cond: false, in_test: false, param: "", found: [])
 
 fn uses(env: names.Env) -> List<Diag>
   var s = no_uses(env)
@@ -122,15 +124,13 @@ fn fields_uses(s: Uses, fields: List<Field>) -> Uses
     out = type_uses(out, f.shape)
   return out
 
-// Warunek w typie parametru może odwoływać się do niego i do wcześniejszych. W property uprawnień nie ma.
+// Warunek w typie parametru może odwoływać się do wcześniejszych parametrów. W property uprawnień nie ma.
 fn params_uses(s: Uses, params: List<Param>, random: Bool) -> Uses
   var out = s
   for p in params
-    if not random
-      out = type_uses(show(out, p.name), p.shape)
-    else if not has_cap_name(p.shape)
-      out = show(type_uses(out, p.shape), p.name)
-  return out
+    if not (random && has_cap_name(p.shape))
+      out = show(type_uses((out with param: p.name), p.shape), p.name)
+  return out with param: ""
 
 fn has_cap_name(shape: TypeExpr) -> Bool
   match shape
@@ -274,9 +274,10 @@ fn expr_uses(s: Uses, e: Expr) -> Uses
     Ident i =>
       if is_visible(s, i.name) || has_key(s.env.variants, i.name)
         return s
+      hint = name_hint(s, i.name)
       return told(s, e.line, Text(
-        en: "unknown name " + i.name + name_hint(s.env, i.name).en,
-        pl: "nieznana nazwa " + i.name + name_hint(s.env, i.name).pl,
+        en: "unknown name " + i.name + hint.en,
+        pl: "nieznana nazwa " + i.name + hint.pl,
       ))
     Call c => return call_uses(s, c.name, c.args, e.line)
     MethodCall m =>
@@ -437,7 +438,12 @@ fn arg_name(a: Arg) -> String
 
 // ---------- podpowiedzi ----------
 
-fn name_hint(env: names.Env, name: String) -> Text
+fn name_hint(s: Uses, name: String) -> Text
+  if name == s.param
+    return Text(
+      en: "; in the type of a parameter its value is α",
+      pl: "; w typie parametru jego wartość to α",
+    )
   match name
     "break" => return Text(
       en: "; there is no break: move the loop to a function and leave it with return",
@@ -453,12 +459,12 @@ fn name_hint(env: names.Env, name: String) -> Text
       pl: "; przedrostek rust. mają tylko biblioteki w Ruście z [libraries]",
     )
     _ =>
-      if len(keys(env.fns).filter(k => names.prefix_of(k) == "rust." + name)) > 0
+      if len(keys(s.env.fns).filter(k => names.prefix_of(k) == "rust." + name)) > 0
         return Text(
           en: "; this is a Rust library, so write rust." + name,
           pl: "; to biblioteka w Ruście, więc napisz rust." + name,
         )
-      return names.hint(name, keys(env.variants))
+      return names.hint(name, keys(s.env.variants))
 
 fn fn_hint(env: names.Env, name: String) -> Text
   match name

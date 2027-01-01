@@ -311,6 +311,17 @@ b2 = { type = "Http", fake = "dobra" }
                 ),
             ],
         ),
+        (
+            "nazwa-w-warunku",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", "fn main(terminal: Terminal)\n\nfn own(pct: Int(pct >= 0)) -> Int\n  property own(pct) == pct\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn own(pct: Int(pct >= 0)) -> Int\n  return pct\n\nfn later(low: Int(α <= high), high: Int) -> Int\n  return high - low\n",
+                ),
+            ],
+        ),
         // Funkcje z ciałem w tests/ są tylko do testów: src/ i impl/ ich nie wołają, a atrapa musi tam stać.
         (
             "funkcje-do-testow",

@@ -181,7 +181,22 @@ if input is not Percent
 pct = input as Percent
 ```
 
-Kompilator nie przepuści wartości, dla której nie da się udowodnić warunku. Samo `Percent(input)` bez sprawdzenia się nie skompiluje („nie można udowodnić, że input >= 0 && input <= 100”).
+`sowa check` sprawdza warunek wszędzie tam, gdzie wartość wchodzi w typ z warunkiem: w argumencie funkcji, w polu rekordu (także w `with`) i w wyniku. Sprawdzenie przez `as` albo `if` wystarczy, żeby kompilator wiedział, że warunek zachodzi:
+
+```
+fn discount(price: Money(α >= 0), pct: Percent) -> Money(α <= price)
+
+discount(200, 150)      // błąd: discount ma parametr pct: Percent, a 150 nigdy nie pasuje
+discount(200, n)        // uwaga: discount ma parametr pct: Percent, a nie wiadomo, czy n pasuje
+if n >= 0 && n <= 100
+  discount(200, n)      // w porządku
+```
+
+- **Błąd** jest wtedy, gdy wartość nigdy nie spełnia warunku. Program przerwałby się w tym miejscu za każdym razem.
+- **Uwaga** jest wtedy, gdy kompilator nie wie, czy warunek zachodzi. Program się zbuduje, a warunku pilnuje przy każdym wywołaniu. Uwagę usuwa `as … or` albo `if`, a czasem zawężenie typu parametru, z którego ta wartość pochodzi.
+- Przy wyniku jest tylko błąd. Wyniki, których nie udało się udowodnić, pokazuje `sowa review`.
+
+Warunek w typie parametru może używać wcześniejszych parametrów, np. `fn between(low: Int, high: Int(α >= low))`. Własnej nazwy parametru ani późniejszych w nim nie ma: wartość, której dotyczy, to zawsze `α`.
 
 O tekście spoza programu, np. z `body as Config`, mówi osobna sekcja: [Dane z zewnątrz](#dane-z-zewnątrz-json-i-formularz).
 
