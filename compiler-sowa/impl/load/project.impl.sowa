@@ -772,7 +772,7 @@ type LibraryRead
 fn library_error(entry: TomlEntry, message: Text) -> LoadError
   return NotLoaded(diags: [toml_diag(entry.line, names.with_start("[libraries] " + entry.key + ": ", message))])
 
-// Katalog biblioteki z wpisu: `path = "…"`, gdy jej kod jest w Ruście, `rust = "…"`, a przy `git = "…"` miejsce w libs/.
+// Katalog biblioteki z wpisu: `path = "…"`, gdy jej kod jest w Ruście, `rust = "…"`, a przy `git = "…"` miejsce w .sowa/libs/.
 // git to pola poprawnego wpisu z gita, a w innym pusty tekst.
 type LibraryDir
   rust: Bool
