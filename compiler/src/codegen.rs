@@ -14,12 +14,12 @@ use std::collections::HashSet;
 use std::fmt::Write;
 
 // Typy, warianty i funkcje wbudowane, których nie ma w runtime.js.
-const NOT_IN_BUN: [&str; 42] = [
-    "Float", "Map", "Bytes", "Files", "ExecutableFiles", "Window", "Speaker", "Threads", "FileError", "NoFile", "FileRefused", "FileSaved",
+const NOT_IN_BUN: [&str; 46] = [
+    "Float", "Map", "Bytes", "Files", "ExecutableFiles", "Window", "Speaker", "Threads", "Tcp", "TcpError", "TlsStarted", "FileError", "NoFile", "FileRefused", "FileSaved",
     "NoKey", "NotText", "NoValue", "NoField",
     "parse_date", "NotADate", "parse_float", "to_float", "to_money", "floor", "abs", "sqrt",
     "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
-    "bytes", "to_bytes", "to_text", "to_hex", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
+    "bytes", "to_bytes", "to_text", "to_hex", "slice", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
     "replace_at",
 ];
 // Metody Terminal i Db; o Files, ExecutableFiles, Window, Speaker i Threads mówi już typ parametru.

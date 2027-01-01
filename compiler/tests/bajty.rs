@@ -162,3 +162,27 @@ fn bajty_w_json_to_blad_z_podpowiedzia() {
     }
     let _ = fs::remove_dir_all(&p);
 }
+
+// slice: fragment od `from` do `to` (bez `to`); zły zakres kończy program.
+#[test]
+fn fragment_bajtow() {
+    let imp = r#"fn main(terminal: Terminal)
+  match terminal.args()
+    [a, b] => terminal.write(shown(to_bytes("żółw"), parse_int(a) as Int or 0, parse_int(b) as Int or 0) + "\n")
+    _ => terminal.write("?\n")
+
+fn shown(b: Bytes, from: Int, to: Int) -> String
+  part = slice(b, from, to)
+  text = to_text(slice(b, from, to)) as String or "nie tekst"
+  longer = bytes([1]) + slice(b, from, to)
+  return to_hex(part) + " " + text + " " + to_hex(longer)
+"#;
+    let dir = built(files("slice", &[("sowa.toml", "[project]\nname = \"slice\"\n"), ("src/main.sowa", "fn main(terminal: Terminal)\n"), ("impl/main.impl.sowa", imp)]));
+    for (args, want) in [(["0", "7"], "c5bcc3b3c58277 żółw 01c5bcc3b3c58277\n"), (["0", "2"], "c5bc ż 01c5bc\n"), (["1", "3"], "bcc3 nie tekst 01bcc3\n"), (["7", "7"], "  01\n")] {
+        let o = both(&dir, &args);
+        assert_eq!((o.text().as_str(), o.code), (want, Some(0)), "{}", o.stderr);
+    }
+    for args in [["3", "2"], ["0", "8"], ["8", "8"]] {
+        assert_eq!(both(&dir, &args).code, Some(1), "{args:?}");
+    }
+}

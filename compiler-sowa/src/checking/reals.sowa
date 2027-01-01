@@ -6,7 +6,7 @@ type Reals
   desc
     names to typy, warianty i funkcje, które mają w sobie, w polach wariantu albo w sygnaturze Float albo
     Money. fields to takie pola rekordów: sam rekord bez nich niczego nie zmienia. scenery: ma je któryś
-    zasób z main, a te widać w testach i w przykładach.
+    zasób, który widać w testach i w przykładach.
 
   names: Map<String, Bool>
   fields: Map<String, Bool>

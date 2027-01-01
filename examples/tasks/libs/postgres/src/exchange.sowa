@@ -1,0 +1,12 @@
+desc Wysyłanie zapytań i odbiór odpowiedzi.
+
+fn exchanged(queries: List<Query>, again: Bool, db: Tcp) -> List<Rows> | QueryFailed | TcpError
+  desc Wykonuje zapytania w jednej transakcji na gotowym połączeniu. `again`: wolno powtórzyć, gdy serwer zapomniał zapytanie.
+
+fn copied(table: String, columns: List<String>, rows: List<List<Value>>, db: Tcp) -> Int | QueryFailed | TcpError
+  desc Wstawia wiersze przez COPY na gotowym połączeniu.
+
+fn plain(v: Value) -> String
+  desc Wartość jako tekst, który rozumie PostgreSQL.
+  example plain(12) == "12"
+  example plain(to_bytes("ab")) == "\\x6162"

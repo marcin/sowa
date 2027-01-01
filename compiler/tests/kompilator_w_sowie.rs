@@ -103,6 +103,13 @@ mod bootstrap {
             assert_eq!(got.1, want.1, "{e}: kod wyjścia\n{}", got.2);
             assert_eq!(got.2, want.2, "{e}: komunikaty");
             assert!(got.0 == want.0, "{e}: inny plik programu");
+            // Biblioteka nie ma programu, więc porównać można tylko sprawdzenie.
+            if want.0.is_none() {
+                let want = run(Path::new(RUST), &["check", e], &dir);
+                assert!(want.status.success(), "{e}: przykład ma błąd, więc nie ma czego porównać\n{}", text(&want));
+                let got = run(&sowa, &["check", e], &dir);
+                assert_eq!((got.status.code(), text(&got)), (want.status.code(), text(&want)), "{e}: check");
+            }
         }
         for (name, files) in BROKEN {
             for (path, content) in *files {
@@ -133,7 +140,188 @@ mod bootstrap {
     const ONLY_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\", only = [] }\nksef = { type = \"Http\", url = \"https://ksef.example\", only = [\"main\", \"brak\"] }\ngus = { type = \"Http\", url = \"https://gus.example\", onyl = [\"main\"] }\ndb = { type = \"Db\", url = \"memory\", only = \"main\" }\nrnd = { type = \"Random\", sed = 1, only = [1] }\n\n[resources.test]\ndb = { type = \"Db\", url = \"memory\", only = [\"main\"] }\n";
     const ONLY_SPEC: &str = "fn main(terminal: Terminal, ksef: Http, gus: Http, db: Db, rnd: Random)\n";
 
+    // Adresy Tcp: dobre, złe i z hasłem. Parametry main też się nie zgadzają, ale liczą się komunikaty o adresach.
+    const TCP_TOML: &str = r#"[project]
+name = "app"
+
+[resources]
+a1 = { type = "Tcp", url = "postgres://127.0.0.1:5432/sklep", login_env = "LOGIN", ca = "ca.pem" }
+a2 = { type = "Tcp", url = "redis://[::1]:6379" }
+a3 = { type = "Tcp", url = "x://jan@host:1?a@b:c/d" }
+a4 = { type = "Tcp", url = "x://host:0080#a" }
+b1 = { type = "Tcp" }
+b2 = { type = "Tcp", url = "127.0.0.1:5432" }
+b3 = { type = "Tcp", url = "postgres://127.0.0.1" }
+b4 = { type = "Tcp", url = "postgres://127.0.0.1:" }
+b5 = { type = "Tcp", url = "postgres://127.0.0.1:0" }
+b6 = { type = "Tcp", url = "postgres://127.0.0.1:65536" }
+b7 = { type = "Tcp", url = "postgres://127.0.0.1:+80" }
+b8 = { type = "Tcp", url = "postgres://:80" }
+b9 = { type = "Tcp", url = "postgres://::1:80" }
+c1 = { type = "Tcp", url = "Postgres://host:80" }
+c2 = { type = "Tcp", url = "://host:80" }
+c3 = { type = "Tcp", url = "x://ho st:80" }
+c4 = { type = "Tcp", url = "x://host:80/łąka" }
+c5 = { type = "Tcp", url = "" }
+c6 = { type = "Tcp", url = 5 }
+c7 = { type = "Tcp", url = "x://host:99999999999999999999" }
+c8 = { type = "Tcp", url = "x://[:80" }
+c9 = { type = "Tcp", url = "x://[]:80" }
+d1 = { type = "Tcp", url = "postgres://jan:tajne@host:5432" }
+d2 = { type = "Tcp", url = "postgres://jan:ta@jne@host:5432/x" }
+d3 = { type = "Tcp", url = "postgres://jan:tajne@host" }
+d4 = { type = "Tcp", url = "postgres://host:5432", haslo = "x", login = "LOGIN" }
+
+[resources.test]
+a1 = { type = "Tcp" }
+a2 = { type = "Tcp", url = "zle" }
+a3 = { type = "Tcp", fake = "brak" }
+a4 = { type = "Tcp", fake = "zla" }
+b1 = { type = "Tcp", fake = "dobra", url = "x://a:b@host:1" }
+b2 = { type = "Http", fake = "dobra" }
+"#;
+
+    // Biblioteka z uprawnieniami: tylko Http, Tcp i Clock. Zasoby testowe mają te same reguły co w aplikacji.
+    const CAPS_LIB: &str = "[project]\nname = \"lib\"\n\n[resources.test]\ndb = { type = \"Tcp\" }\nother = { type = \"Tcp\", fake = \"answer\", hsot = \"x\" }\nweb = { type = \"Http\", fake = \"answer\" }\n";
+    const CAPS_SPEC: &str = "fn ask(db: Tcp, web: Http, clock: Clock) -> Bytes | TcpError\n  example ask(db, web, clock) == to_bytes(\"a\")\n  example ask(other, web, nieznana) == to_bytes(\"a\")\n\nfn bad(base: Db, mail: Mailer, files: Files, t: Terminal)\n\nfn answer(sent: Bytes) -> Bytes\n";
+    const CAPS_CODE: &str = "fn ask(db: Tcp, web: Http, clock: Clock) -> Bytes | TcpError\n  return db.ask(to_bytes(\"a\"))\n\nfn bad(base: Db, mail: Mailer, files: Files, t: Terminal)\n  t.write(\"\")\n\nfn answer(sent: Bytes) -> Bytes\n  return sent\n";
+    const TCP_APP: &str = "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Tcp\", url = \"x://host:1\", only = [\"main\"] }\nother = { type = \"Tcp\", url = \"x://host:1\", only = [\"lib\", \"nie_ma\"] }\n\n[libraries]\nlib = { path = \"lib\" }\n";
+
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        (
+            "tcp-adresy",
+            &[
+                ("sowa.toml", TCP_TOML),
+                ("src/main.sowa", "fn main(a1: Tcp, b2: Tcp)\nfn zla(req: HttpRequest) -> HttpResponse\nfn dobra(sent: Bytes) -> Bytes\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(a1: Tcp, b2: Tcp)\n  a1.close()\n  b2.close()\n\nfn zla(req: HttpRequest) -> HttpResponse\n  return HttpResponse(status: 200, body: req.body)\n\nfn dobra(sent: Bytes) -> Bytes\n  return sent\n",
+                ),
+            ],
+        ),
+        (
+            "tcp-metody",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Tcp\", url = \"x://host:1\" }\n"),
+                ("src/main.sowa", "fn main(db: Tcp)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(db: Tcp)\n  db.start_tls()\n  db.ask(\"a\")\n  db.ask()\n  db.remember(1, to_bytes(\"a\"))\n  db.send(to_bytes(\"a\"))\n  x = db.close()\n  n = len(db.ask(to_bytes(\"a\")))\n  a = try db.nonce()\n  b = try db.more()\n  c = db.url() + 1\n  other = db\n  match db.open()\n    Bool => _ = n\n  _ = db.recall(key: \"a\", bytes: a)\n  if db.login()\n    _ = b\n",
+                ),
+            ],
+        ),
+        (
+            "slice",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  b = to_bytes(\"abc\")\n  a = slice(\"abc\", 0, 1)\n  c = slice(b, \"0\", 1)\n  d = slice(b, 0, 1.5)\n  e = slice(b, 0)\n  f = slice(b, 0, 1, 2)\n  g = slice()\n  h = slice([1, 2], 0, 1)\n  i = slice(b, 0, 1) + \"x\"\n  j = slice(from: 0, b, 1)\n  terminal.write(slice(b, 0, 1))\n",
+                ),
+            ],
+        ),
+        // Funkcje z ciałem w tests/ są tylko do testów: src/ i impl/ ich nie wołają, a atrapa musi tam stać.
+        (
+            "funkcje-do-testow",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\na = { type = \"Tcp\", url = \"x://host:1\" }\nb = { type = \"Tcp\", url = \"x://host:1\" }\nc = { type = \"Http\", url = \"https://a.example\", only = [\"fakes\"] }\n\n[resources.test]\na = { type = \"Tcp\", fake = \"echo\" }\nb = { type = \"Tcp\", fake = \"twice\" }\nc = { type = \"Http\", fake = \"echo\" }\n"),
+                ("src/main.sowa", "fn main(a: Tcp, b: Tcp, c: Http)\n\nfn twice(n: Int) -> Int\n  desc Jak {sample}.\n  example twice(1) == sample(2)\n  property twice(n) == sample(n)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(a: Tcp, b: Tcp, c: Http)\n  a.close()\n  b.close()\n\nfn twice(n: Int) -> Int\n  xs = [1, 2].map(x => sample(x))\n  if sample(n) == 1\n    return orders.start()\n  return secret() + len(xs)\n\nfn secret() -> Int\n  return 1\n",
+                ),
+                ("src/orders/total.sowa", "fn total() -> Int\n"),
+                ("impl/orders/total.impl.sowa", "fn total() -> Int\n  return start() + secret()\n"),
+                (
+                    "tests/fakes.test.sowa",
+                    "fn echo(sent: Bytes) -> Bytes\n  desc Odsyła to, co dostaje.\n  why brak.md\n  return sent\n\nfn sample(n: Int) -> Int\n  desc Woła {nieznana} i funkcję prywatną.\n  example sample(1) == 1\n  example sample(2) == 1\n  example sample(3) == 1\n  example sample(4) == \"a\"\n  return secret() + missing(n)\n",
+                ),
+                (
+                    "tests/main.test.sowa",
+                    "fn sample(n: Int) -> Int\n  example sample(1) == 1\n\nfn echo(sent: Bytes) -> Bytes\n  return sent\n\nfn twice(n: Int) -> Int\n  return n\n\nfn secret() -> Int\n  return 2\n\nfn main(a: Tcp)\n  a.close()\n\ntest Woła funkcję do testów\n  sample(1) == 1\n  orders.start() == 1\n",
+                ),
+                ("tests/orders/fakes.test.sowa", "fn start() -> Int\n  return total()\n\ntest Katalog\n  start() == 1\n"),
+            ],
+        ),
+        (
+            "funkcje-do-testow-za-gleboko",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("tests/a/b/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+                ("tests/A/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+            ],
+        ),
+        (
+            "funkcje-do-testow-opis-i-typ",
+            &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE), ("tests/a.test.sowa", "desc Atrapy.\n\nfn start() -> Int\n  return 1\n"), ("tests/b.test.sowa", "type A = Int\n")],
+        ),
+        // Atrapa z biblioteki stoi w jej src/, więc aplikacja musi ją opakować.
+        (
+            "atrapa-z-biblioteki",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\na = { type = \"Tcp\", url = \"x://host:1\" }\nb = { type = \"Tcp\", url = \"x://host:1\" }\n\n[resources.test]\na = { type = \"Tcp\", fake = \"lib.echo\" }\nb = { type = \"Tcp\", fake = \"own\" }\n\n[libraries]\nlib = { path = \"lib\" }\n"),
+                ("src/main.sowa", "fn main(a: Tcp, b: Tcp)\n"),
+                ("impl/main.impl.sowa", "fn main(a: Tcp, b: Tcp)\n  a.send(lib.hidden(to_bytes(\"a\")))\n  b.close()\n"),
+                ("tests/main.test.sowa", "fn own(sent: Bytes) -> Bytes\n  return lib.echo(sent)\n\nfn lib.echo(sent: Bytes) -> Bytes\n  return sent\n"),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n\n[resources.test]\ndb = { type = \"Tcp\", fake = \"hidden\" }\n"),
+                ("lib/src/lib.sowa", "fn echo(sent: Bytes) -> Bytes\n"),
+                ("lib/impl/lib.impl.sowa", "fn echo(sent: Bytes) -> Bytes\n  return sent\n"),
+                ("lib/tests/lib.test.sowa", "fn hidden(sent: Bytes) -> Bytes\n  return echo(sent)\n\ntest Atrapa\n  hidden(to_bytes(\"a\")) == to_bytes(\"a\")\n"),
+            ],
+        ),
+        ("uprawnienia-w-bibliotece", &[("sowa.toml", CAPS_LIB), ("src/lib.sowa", CAPS_SPEC), ("impl/lib.impl.sowa", CAPS_CODE)]),
+        (
+            "aplikacja-z-uprawnieniami-w-bibliotece",
+            &[
+                ("sowa.toml", LIBRARY),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("lib/sowa.toml", CAPS_LIB),
+                ("lib/src/lib.sowa", CAPS_SPEC),
+                ("lib/impl/lib.impl.sowa", CAPS_CODE),
+            ],
+        ),
+        (
+            "biblioteka-z-zasobami",
+            &[
+                ("sowa.toml", LIBRARY),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n\n[resources]\ndb = { type = \"Tcp\", url = \"x://host:1\" }\n"),
+                ("lib/src/lib.sowa", "fn one() -> Int\n"),
+                ("lib/impl/lib.impl.sowa", "fn one() -> Int\n  return 1\n"),
+            ],
+        ),
+        // W bibliotece przykłady i testy znają zasoby z [resources.test] razem z typem.
+        (
+            "zasoby-testowe-biblioteki",
+            &[
+                ("sowa.toml", "[project]\nname = \"lib\"\n\n[resources.test]\ndb = { type = \"Tcp\", url = \"x://host:1\" }\nweb = { type = \"Http\", url = \"https://a.example\" }\n"),
+                ("src/lib.sowa", "fn price(db: Tcp, x: Money) -> Money\n  example price(db, 1.5) == 1.5\n  example price(web, 1.5) == 1.5\n"),
+                ("impl/lib.impl.sowa", "fn price(db: Tcp, x: Money) -> Money\n  db.done()\n  return x\n"),
+                (
+                    "tests/lib.test.sowa",
+                    "fn price(db: Tcp, x: Money) -> Money\n  example price(db, 2.5) == 2.5\n  example price(web, 2.5) == 2.5\n\ntest \"adres\"\n  db.url() == 1\n  price(db, 0.5) == 0.5\n  price(web, 0.5) == 0.5\n",
+                ),
+            ],
+        ),
+        // Biblioteka jest w only jednym modułem, także gdy metodę woła jej plik w głębi.
+        (
+            "only-z-biblioteka",
+            &[
+                ("sowa.toml", TCP_APP),
+                ("src/main.sowa", "fn main(db: Tcp, other: Tcp)\n"),
+                ("impl/main.impl.sowa", "fn main(db: Tcp, other: Tcp)\n  other.close()\n  lib.one(db)\n  lib.one(other)\n"),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/lib.sowa", "fn one(db: Tcp)\n"),
+                ("lib/src/deep/two.sowa", "fn two(db: Tcp)\n"),
+                ("lib/impl/lib.impl.sowa", "fn one(db: Tcp)\n  db.done()\n  deep.two(db)\n"),
+                ("lib/impl/deep/two.impl.sowa", "fn two(db: Tcp)\n  db.close()\n"),
+            ],
+        ),
         ("only-w-kodzie", super::only::ONLY),
         ("watki", super::watki::BAD),
         (

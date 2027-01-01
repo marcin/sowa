@@ -1,0 +1,106 @@
+fn connect(db: Tcp) -> Ready | QueryFailed | TcpError
+  if not try db.open()
+    return Connected
+  if db.needs_tls()
+    // Jeden bajt "S" i nic więcej: reszta przyszłaby bez szyfrowania, więc mógł ją dopisać ktoś po drodze.
+    if (try db.ask(int32(8) + int32(80877103))) != to_bytes("S")
+      return QueryFailed(code: "08001", message: "serwer nie obsługuje szyfrowania (TLS)")
+    try db.start_tls()
+  login = try db.login()
+  name = user(db.url(), login)
+  password = drop_prefix(login, name + ":")
+  base = database(db.url())
+  var body = int32(196608) + pair("user", name) + pair("client_encoding", "UTF8") + pair("DateStyle", "ISO")
+  if base != ""
+    body = body + pair("database", base)
+  body = body + bytes([0])
+  var inbox = try db.ask(int32(len(body) + 4) + body)
+  nonce = base64(db.nonce())
+  var signature = ""
+  var from = 0
+  while true
+    while len(inbox) < from + 5 || len(inbox) < from + 1 + int32_at(inbox, from + 1)
+      inbox = inbox + try db.more()
+    end = from + 1 + int32_at(inbox, from + 1)
+    kind = at(inbox, from)
+    content = slice(inbox, from + 5, end)
+    from = end
+    if kind == 69
+      return server_error(content)
+    if kind == 90
+      db.done()
+      return Connected
+    if kind == 82
+      step = int32_at(content, 0)
+      text = shown(slice(content, 4, len(content)))
+      if step == 0 && signature != ""
+        return refused("serwer nie udowodnił, że zna hasło")
+      if step == 3
+        inbox = inbox + try db.ask(message("p", to_bytes(password) + bytes([0])))
+      if step == 10
+        if password == ""
+          return refused("serwer chce hasła; podaj login_env w sowa.toml")
+        if not contains(split(text, char(0)), "SCRAM-SHA-256")
+          return refused("serwer nie zna logowania SCRAM-SHA-256")
+        // Do czasu odpowiedzi serwera podpis jest nieznany, więc samo "zalogowano" go nie zastąpi.
+        signature = "?"
+        first = to_bytes(first_message(nonce))
+        inbox = inbox + try db.ask(message("p", to_bytes("SCRAM-SHA-256") + bytes([0]) + int32(len(first)) + first))
+      if step == 11
+        made = prove(password, nonce, text) as Proof or return refused("serwer przysłał złe wyzwanie SCRAM")
+        signature = made.signature
+        inbox = inbox + try db.ask(message("p", to_bytes(made.message)))
+      if step == 12
+        if signature == "?" || text != signature
+          return refused("serwer nie udowodnił, że zna hasło")
+        signature = ""
+      if not contains([0, 3, 10, 11, 12], step)
+        return refused("serwer chce logowania, którego biblioteka nie zna; ustaw w bazie scram-sha-256")
+
+fn refused(message: String) -> QueryFailed
+  return QueryFailed(code: "28000", message: message)
+
+fn pair(name: String, value: String) -> Bytes
+  return to_bytes(name) + bytes([0]) + to_bytes(value) + bytes([0])
+
+fn server_error(body: Bytes) -> QueryFailed
+  var code = ""
+  var message = ""
+  for field in split(shown(body), char(0))
+    if starts_with(field, "C")
+      code = drop_prefix(field, "C")
+    if starts_with(field, "M")
+      message = drop_prefix(field, "M")
+  return QueryFailed(code: code, message: message)
+
+fn after_host(url: String) -> List<String>
+  return split(at(split(at(split(url, "//"), 1), "?"), 0), "/")
+
+fn database(url: String) -> String
+  match after_host(url)
+    [_, name] => return decoded(name)
+    _ => return ""
+
+fn user(url: String, login: String) -> String
+  if login != ""
+    return at(split(login, ":"), 0)
+  match split(at(after_host(url), 0), "@")
+    [name, _] => return decoded(name)
+    _ => return ""
+
+// Znak zapisany w adresie jako % i dwie cyfry szesnastkowe, np. %20 to spacja.
+fn decoded(text: String) -> String
+  if not matches(text, "^([^%]|%[0-9A-Fa-f]{2})*$")
+    return text
+  raw = to_bytes(text)
+  small = to_bytes(lower(text))
+  var out = bytes([])
+  var i = 0
+  while i < len(raw)
+    if at(raw, i) == 37
+      out = out + unhex(small, i + 1, i + 3)
+      i = i + 3
+    else
+      out = out + slice(raw, i, i + 1)
+      i = i + 1
+  return shown(out)

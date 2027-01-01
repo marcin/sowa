@@ -145,7 +145,7 @@ pub fn kind(root: &str, goal: Goal) -> &'static str {
     let has = |mk: &str| root.contains(&format!("mk: {}", mk));
     match has("mk_server") {
         true if goal == Goal::Usual => "unwind",
-        false if !has("files_new") && rtlib::HAS_MINI => "mini",
+        false if !has("files_new") && !has("mk_tcp") && rtlib::HAS_MINI => "mini",
         _ => "abort",
     }
 }

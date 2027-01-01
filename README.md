@@ -277,7 +277,7 @@ Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. 
 
 ### Co działa
 
-- **Działają `Terminal`, `Clock`, `Random`, `Files`, `Window`, `Speaker` i `Threads`.** `Db`, `Server`, `Http`, `Mailer` i `ExecutableFiles` to błąd przy budowaniu. Pliki z katalogu na dysku (`dir`) są na stronie w jej pamięci (`localStorage`), osobno w każdej przeglądarce.
+- **Działają `Terminal`, `Clock`, `Random`, `Files`, `Window`, `Speaker` i `Threads`.** `Db`, `Server`, `Http`, `Tcp`, `Mailer` i `ExecutableFiles` to błąd przy budowaniu. Pliki z katalogu na dysku (`dir`) są na stronie w jej pamięci (`localStorage`), osobno w każdej przeglądarce.
 - **Szybkość:** konwersja 10 MB Markdowna trwa ok. 2 razy dłużej niż w zwykłym programie na jednym wątku. `app.wasm` ma 0,2–0,7 MB, a po spakowaniu gzipem ok. jednej trzeciej tego.
 - Pozostałe opcje i ograniczenia opisuje [compiler/README.md](compiler/README.md#webassembly).
 
@@ -287,6 +287,7 @@ Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. 
 - [examples/shop/](examples/shop/): sklep w terminalu podzielony na katalogi. Funkcję z innego katalogu woła się z jego nazwą: `sales.total(x)`.
 - [examples/kwota/](examples/kwota/): program, który wypisuje kwotę słownie w wybranej walucie przez bibliotekę [examples/slownie/](examples/slownie/).
 - [examples/transfer/](examples/transfer/): program, który sprawdza numer rachunku biblioteką z gita, [iban](https://github.com/sowalang/iban). Dodaje ją jedno polecenie: `sowa add https://github.com/sowalang/iban`.
+- [examples/tasks/](examples/tasks/): lista zadań w bazie PostgreSQL przez bibliotekę z gita, [postgres](https://github.com/sowalang/postgres), napisaną w całości w Sowie. [Pomiary](https://github.com/sowalang/postgres/blob/main/docs/porownanie.md) porównują ją z dziesięcioma znanymi sterownikami.
 - [examples/pakuj/](examples/pakuj/): program, który pakuje tekst przez bibliotekę z kodem w Ruście, [examples/gzip/](examples/gzip/). W kodzie widać to po przedrostku: `rust.gzip.pack(data)`, a kompilator [ostrzega](docs/biblioteki.md#kod-w-ruście), że takiego kodu nie sprawdza.
 - [examples/tetris/](examples/tetris/): Tetris w oknie: kolory, punkty i podgląd następnego klocka. Działa na macOS i w przeglądarce.
 - [examples/doom/](examples/doom/): chodzenie po mapie z Dooma w oknie, z teksturami, drzwiami i kluczem. Rysuje te same klatki co silnik w Bloodzie i służy do [porównania z nim](#sowa-i-blood).

@@ -98,8 +98,9 @@ fn lost_tests(p: &Project, files: &[String], from: &str, to: Option<&str>) -> Ve
     for f in files {
         match texts(f, at(from, f)) {
             Some(old) => out.extend(old.iter().filter(|t| !new.iter().any(|n| n.covers(t))).map(|t| {
-                let what = if t.kind == "test" { &t.owner } else { &t.shown };
-                format!("{}: usunięty albo zmieniony {} {}", f, t.kind, what)
+                let what = if t.shown.is_empty() { &t.owner } else { &t.shown };
+                let gone = if t.kind == cases::BODY { "usunięte albo zmienione" } else { "usunięty albo zmieniony" };
+                format!("{}: {} {} {}", f, gone, t.kind, what)
             })),
             // Zatwierdzony plik nie daje się odczytać, więc nie wiadomo, czego w nim ubyło.
             None => out.push(f.clone()),

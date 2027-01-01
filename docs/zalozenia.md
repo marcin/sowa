@@ -338,7 +338,7 @@ Reguły:
 
 ### Bajty i bity: `Bytes`
 
-`Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `replace_at(b, i, x)` daje bajty z jednym zmienionym, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy.
+`Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `replace_at(b, i, x)` daje bajty z jednym zmienionym, `slice(b, from, to)` wycina fragment od bajtu `from` do bajtu przed `to`, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy.
 
 Działania na bitach to funkcje na nieujemnych `Int`: `bit_and`, `bit_or`, `bit_xor`, `shift_left(a, n)` i `shift_right(a, n)`. Liczba ujemna i wynik ponad 2⁵³ − 1 to błąd programu. Resztę składa się z nich, np. obrót 32-bitowy:
 
@@ -389,6 +389,7 @@ Wbudowane typy uprawnień:
 | `Log` | pisać do logów | – |
 | `Mailer` | wysyłać e-maile przez jeden serwer | adres serwera |
 | `Http` | wysyłać zapytania pod jeden adres | adres bazowy, np. `https://api.bank.pl` |
+| `Tcp` | wymieniać bajty z jednym serwerem, np. z bazą PostgreSQL | adres, np. `postgres://db.firma.pl:5432/sklep` |
 | `Files` | czytać i zapisywać pliki w jednym katalogu | katalog albo pliki wbudowane w program |
 | `ExecutableFiles` | zapisywać w jednym katalogu pliki, które można uruchomić | katalog |
 | `Terminal` | czytać argumenty i wejście programu, pisać na wyjście, zakończyć program | – |
@@ -671,13 +672,14 @@ fn main(db: Db, clock: Clock, mail: Mailer)
 - Runtime przekazuje zasoby do `main` według nazw parametrów. Parametr bez zasobu o tej nazwie albo zasób innego typu to błąd kompilacji.
 - Skoro uprawnienia nie da się utworzyć w kodzie, każdy `Mailer` w programie to `smtp.firma.pl:587`. `mail.send(...)` nie przyjmuje adresu serwera. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
 - `Http` łączy się tylko z serwerem z `url`, a kod podaje samą ścieżkę: `ksef.post("/invoices", body)`. Ścieżka jest pusta albo zaczyna się od `/` lub `?`. Inna, np. `@inny.pl/x`, mogłaby zmienić serwer, więc daje `HttpError`, także w testach z atrapą. Runtime nie idzie też za przekierowaniem: program dostaje je jako zwykłą odpowiedź, np. ze statusem 302.
+- `Tcp` też łączy się tylko z serwerem z `url`. Zob. [Połączenie z serwerem](#połączenie-z-serwerem-tcp).
 - **`only` mówi, w których modułach wolno używać zasobu**, czyli wywołać jego metodę. Pole jest nieobowiązkowe i działa przy każdym typie zasobu:
 
   ```toml
   ksef = { type = "Http", url = "https://ksef.example/api", only = ["ksef"] }
   ```
 
-  - `"ksef"` to `src/ksef.sowa` i `impl/ksef.impl.sowa`, a moduł w katalogu to np. `"tax/rate"`. Moduł, którego nie ma, to błąd.
+  - `"ksef"` to `src/ksef.sowa` i `impl/ksef.impl.sowa`, a moduł w katalogu to np. `"tax/rate"`. Biblioteka jest jednym modułem i ma nazwę z `[libraries]`, np. `only = ["postgres"]`. Moduł, którego nie ma, to błąd.
   - Przekazać zasób dalej może każdy. `main` woła `send(invoice, ksef)`, choć nie ma go na liście, ale `ksef.post(...)` w `main` albo w `impl/orders.impl.sowa` to błąd kompilacji.
   - Reguła dotyczy tego jednego zasobu, a nie typu. Drugi `Http` ma swoją listę albo żadnej.
   - `only` nie pilnuje, co moduł z listy wysyła. Zmniejsza liczbę plików, które trzeba pod tym kątem przeczytać.
@@ -686,6 +688,39 @@ fn main(db: Db, clock: Clock, mail: Mailer)
 - Nowy zasób to zmiana w `sowa.toml` albo w sygnaturze `main` w `src/`, a oba są pod CODEOWNERS.
 
 Listy „który plik może mieć jakie uprawnienia” nie trzeba prowadzić. Pokazują to sygnatury w `src/`: jeśli żadna funkcja w `src/invoice.sowa` nie ma uprawnień, cały moduł jest czysty, razem z funkcjami pomocniczymi w `impl/`, bo nie mają skąd ich dostać.
+
+#### Połączenie z serwerem: `Tcp`
+
+`Tcp` służy do pisania bibliotek, które rozmawiają z serwerem jego własnym protokołem. Aplikacja zwykle tylko przekazuje go bibliotece, np. [postgres](https://github.com/sowalang/postgres):
+
+```toml
+[resources]
+db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", login_env = "DB_LOGIN", only = ["postgres"] }
+```
+
+```
+fn count_people(db: Tcp) -> Int | postgres.QueryFailed | TcpError
+  return (try postgres.query("select id from people", [], db)).count
+```
+
+- **`url`** ma nazwę protokołu, serwer i port, a dalej to, co czyta biblioteka. Hasła tu nie ma: **`login_env`** wskazuje zmienną środowiskową z tekstem `użytkownik:hasło`.
+- **TLS jest obowiązkowy**, poza serwerem na tym samym komputerze. Certyfikat i nazwa serwera są zawsze sprawdzane i nie da się tego wyłączyć. Gdy certyfikat podpisał własny urząd firmy, jego plik podaje **`ca = "certs/ca.pem"`**. Z `ca` TLS jest obowiązkowy także na tym samym komputerze.
+- **Połączenie jest jedno** i zostaje otwarte do końca programu. Zerwane biblioteka otwiera od nowa.
+
+| Metoda | Co robi |
+|---|---|
+| `open()` | łączy, jeśli trzeba; `true` to nowe połączenie, na którym trzeba się zalogować |
+| `start_tls()` | przechodzi na TLS |
+| `push(bytes)` | dokłada dane do wysłania, nie czeka na odpowiedź |
+| `ask(bytes)` | wysyła dane i zwraca początek odpowiedzi |
+| `more()` | zwraca następny kawałek odpowiedzi |
+| `done()` | odpowiedź jest cała, połączenie czeka na następne zapytanie |
+| `close()` | zamyka połączenie |
+| `url()`, `login()`, `needs_tls()` | ustawienia zasobu |
+| `remember(key, bytes)`, `recall(key)` | pamięć połączenia, np. numery zapamiętanych zapytań; znika razem z nim |
+| `nonce()` | losowe bajty do logowania |
+
+`login`, `open`, `start_tls`, `ask` i `more` mogą zwrócić `TcpError`, a powód jest na stderr.
 
 #### Zasoby w testach: `[resources.test]`
 
@@ -715,6 +750,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 | `Log` | zawsze w pamięci |
 | `Mailer` | `server = "memory"`: wiadomości nigdzie nie wychodzą |
 | `Http` | `fake = "nazwa_funkcji"`: atrapa serwera (zob. niżej) |
+| `Tcp` | `fake = "nazwa_funkcji"`: atrapa serwera (zob. niżej) |
 | `Files` | `dir = "memory"`: pusty katalog w pamięci, albo `static = "impl/templates"`: te same pliki co w programie |
 | `ExecutableFiles` | `dir = "memory"`: nic nie trafia na dysk, a przykład widzi tylko wynik zapisu |
 | `Terminal` | `args = ["dane.txt"]`, `input = "raz\ndwa\n"`: argumenty i wejście, domyślnie puste; to, co program wypisze, ginie, a `exit` to błąd testu. Wynik całego programu sprawdza [`run_main`](#test-całego-programu-run_main) |
@@ -727,9 +763,11 @@ Reguły:
 - **W przykładzie nazwa uprawnienia to zasób testowy.** `db` w przykładzie to baza z `[resources.test]`. W `property` i `proof` tak samo: dane generuje się tylko dla zwykłych parametrów.
 - **Każdy przykład dostaje świeże zasoby.** Pusta baza i zegar ustawiony na `now`, także dla każdego przypadku w `property` i `proof`. Przykłady nie zależą od siebie ani od kolejności, więc `FV/2026/0001` jest zawsze pierwszym numerem.
 - **Przykład może mieć kilka linii.** Samo słowo `example`, a pod nim blok z wcięciem, jak przy `desc`. Linia, która nie jest przypisaniem, jest sprawdzeniem, a test przechodzi, gdy wszystkie są prawdziwe. `try` przy błędzie kończy test porażką i pokazuje ten błąd. Tak samo działa blok `sowa` w `.md`. Limit długości to `example_lines`.
-- **Atrapa zewnętrznego serwera to czysta funkcja.** `fake = "ksef_fake"` wskazuje funkcję z `src/` bez uprawnień: `fn ksef_fake(req: HttpRequest) -> HttpResponse`. Jest czysta, więc to samo zapytanie daje zawsze tę samą odpowiedź.
-- **Atrapa to specyfikacja, a nie kod.** Zapisuje założenia o cudzym serwerze, a testy przechodzą tylko wobec tych założeń. Atrapa, która wszystko przyjmuje, ułatwiłaby agentowi testy, więc `sowa check` wymaga, żeby plik z jej ciałem w `impl/` był w CODEOWNERS i nie był zwinięty w PR.
+- **Atrapa zewnętrznego serwera to czysta funkcja.** `fake = "ksef_fake"` wskazuje funkcję z `tests/` bez uprawnień: `fn ksef_fake(req: HttpRequest) -> HttpResponse`. Jest czysta, więc to samo zapytanie daje zawsze tę samą odpowiedź. Dla `Tcp` to `fn db_fake(sent: Bytes) -> Bytes`: dostaje bajty wysłane do serwera, a zwraca jego odpowiedź.
+- **Atrapa stoi w całości w `tests/`**, np. w `tests/fakes.test.sowa`, bo to [kod tylko do testów](#funkcje-tylko-do-testów). W `src/` albo `impl/` to błąd kompilacji. Gdy biblioteka ma gotową atrapę, np. `postgres.fake`, funkcja w `tests/` ją woła.
+- **Człowiek czyta atrapę.** Zapisuje ona założenia o cudzym serwerze, a testy przechodzą tylko wobec tych założeń. Atrapa, która wszystko przyjmuje, ułatwiłaby agentowi testy, więc `sowa review` wymienia każdą nową i zmienioną, a po zatwierdzeniu PR jej zmiana wymaga zgody.
 - **Te same nazwy i typy co w `[resources]`.** Zasób testowy innego typu to błąd kompilacji. Brak zasobu testowego to błąd tylko wtedy, gdy potrzebuje go jakiś przykład. `Terminal` bez wpisu ma w testach puste argumenty i wejście, `Window`, `Speaker` i `Threads` wpisu nie mają nigdy, a `Clock` i `Random` potrzebują `now` i `seed`, żeby wynik był zawsze ten sam.
+- **Biblioteka ma tylko `[resources.test]`.** Jej przykłady i testy potrzebują uprawnień, ale w programie dostaje je od aplikacji.
 - **Testy i program nie dzielą zasobów.** `sowa test` nigdy nie używa `[resources]`, a `sowa run` nigdy nie używa `[resources.test]`. W testach runtime nie dostaje żadnego adresu w `--allow-net`, więc test nie połączy się z prawdziwym serwerem nawet przez pomyłkę.
 - **Zmiana zasobu testowego albo atrapy zmienia istniejące testy**, więc `sowa review` pokazuje ją w kategorii „usunięty test”.
 
@@ -788,7 +826,7 @@ Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do 
 
 ### Testy w `tests/`
 
-W `src/` stoją 1–3 przykłady na funkcję, te, które pomagają ją zrozumieć. Reszta testów leży w `tests/`, w plikach o tych samych ścieżkach co w `src/`, z rozszerzeniem `.test.sowa`. Zapis jest ten sam: linia `fn`, a pod nią `example`, `property` i `proof`, bez ciała:
+W `src/` stoją 1–3 przykłady na funkcję, te, które pomagają ją zrozumieć. Reszta testów leży w `tests/`, w plikach o tych samych ścieżkach co w `src/`, z rozszerzeniem `.test.sowa`. Zapis jest ten sam: linia `fn`, a pod nią `example`, `property` i `proof`:
 
 ```
 // tests/sales/discounts.test.sowa
@@ -806,8 +844,28 @@ fn discount(quantity: Quantity) -> Percent
 
 - **Dopisać test do `tests/` wolno zawsze**, także po zatwierdzeniu PR. Nowy test niczego nie osłabia. W `sowa review` nowe testy funkcji to jedna linia, np. `sales.discount  5 nowych testów`.
 - **Zmieniony albo usunięty test** stoi w `sowa review` na górze, jako „usunięty test”, a po zatwierdzeniu PR unieważnia zatwierdzenie. Test można przenieść do innego pliku w `tests/`.
-- Pod `fn` w `tests/` nie ma `desc`, `doc`, `why` ani ciała, a sygnatura jest taka sama jak w `src/`. Funkcje prywatne testuje się w `impl/`.
+- Pod `fn` z testami funkcji ze `src/` nie ma `desc`, `doc`, `why` ani ciała, a sygnatura jest taka sama jak w `src/`. Funkcje prywatne testuje się w `impl/`.
 - `tests/` nie ma limitu liczby ani długości przykładów. Katalog nie jest obowiązkowy.
+
+#### Funkcje tylko do testów
+
+Funkcja z ciałem w `tests/` jest tylko do testów: woła ją `fake` z `[resources.test]`, test albo inna funkcja z `tests/`. `src/` i `impl/` nie mogą jej wołać, to błąd kompilacji. Z samego miejsca w projekcie widać więc, że to nie jest część programu.
+
+```
+// tests/fakes.test.sowa
+fn ksef_fake(req: HttpRequest) -> HttpResponse
+  desc Przyjmuje każdą fakturę.
+  example ksef_fake(HttpRequest(method: Get, path: "/", body: "")).status == 404
+  if req.path == "/invoices"
+    return HttpResponse(status: 200, body: "{\"reference\": \"KSEF-1\"}")
+  return HttpResponse(status: 404, body: "")
+```
+
+- Cała funkcja stoi w jednym miejscu: sygnatura, `desc`, `why`, testy i ciało. W `src/` nie ma po niej śladu.
+- Plik może się nazywać dowolnie. Katalog liczy się tak jak w `src/`: funkcja z `tests/sales/` nazywa się `sales.nazwa`.
+- Może wołać każdą funkcję programu, także prywatną z `impl/`.
+- Nową funkcję wolno dopisać zawsze. Zmiana albo usunięcie ciała działa jak zmiana testu: w `sowa review` jest „usuniętym testem”, a po zatwierdzeniu PR wymaga zgody.
+- Typy nie mogą stać w `tests/`, to błąd.
 
 #### Test z kilku kroków: `test`
 
@@ -895,7 +953,7 @@ fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
 
 - Bibliotekę z gita dodaje `sowa add ADRES [WERSJA]`. W `sowa.toml` powstaje linia `iban = { git = "https://github.com/sowalang/iban", version = "1.0.0", hash = "sha384-…" }`, a źródła trafiają do `libs/iban/` w repozytorium aplikacji. Kompilator za każdym razem porównuje je z hashem. Sieci używa tylko `sowa add` i `sowa check --ci`, które pobiera wersję jeszcze raz i porównuje ([biblioteki.md](biblioteki.md#skąd-pewność-że-nikt-nie-podmienił-biblioteki)).
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
-- Biblioteka nie ma własnych uprawnień i na razie nie może ich brać, więc jest czysta.
+- Biblioteka nie ma własnych uprawnień. Może wziąć w parametrze `Http`, `Tcp` albo `Clock`, a wtedy aplikacja przekazuje jej swój zasób, np. `postgres.query(sql, values, db)`. Funkcja bez uprawnienia w sygnaturze jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
 - Nazwa biblioteki w Sowie jest w aplikacji zajęta: nie może tak się nazywać zmienna, parametr ani katalog w `src/`.
 - Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.
@@ -951,7 +1009,7 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 |---|---|---|
 | uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]`; nowa albo zmieniona biblioteka w `[libraries]` | kod może zrobić coś, czego wcześniej nie mógł |
 | osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku; `proof` zamieniony na `property` | gwarancje, na których polega reszta programu, są słabsze |
-| usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]` albo atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
+| usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]`; zmieniona albo usunięta [funkcja z `tests/`](#funkcje-tylko-do-testów), np. atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
 | rozszerzenie | luźniejszy warunek na parametrze | funkcja przyjmuje więcej danych; to widać, ale niczego nie psuje |
 | zwykłe | reszta: nowy przykład, nowe testy w `tests/` (jedna linia na funkcję), nowa czysta funkcja, zmiana `desc` | |
 

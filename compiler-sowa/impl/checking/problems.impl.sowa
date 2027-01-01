@@ -23,6 +23,7 @@ fn in_order(found: List<Diag>) -> List<Diag>
 
 fn library_errors(library: load.Library) -> List<Diag>
   env = names.build(library.proj.files + library.proj.lib_files)
-  found = env.diags + uses(env) + test_uses(library.proj, env, []) + check(library.proj, env).errors
+  given = resource_names(library.proj, "resources.test")
+  found = env.diags + uses(env) + test_uses(library.proj, env, given) + check(library.proj, env).errors
   // Biblioteka w Ruście ma deklaracje dwa razy: ze specyfikacji i z dopisanym ciałem.
   return distinct(found).map(d => d with file: library.path + "/" + d.file)

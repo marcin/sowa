@@ -1,8 +1,8 @@
 # Biblioteki
 
-Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Biblioteka ma typy i czyste funkcje. Pobiera się ją z gita albo leży w katalogu obok aplikacji. Reszta jest w [planie](#plan).
+Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Biblioteka ma typy i funkcje. Pobiera się ją z gita albo leży w katalogu obok aplikacji. Reszta jest w [planie](#plan).
 
-Przykład z gita: program [transfer](../examples/transfer/) używa biblioteki [iban](https://github.com/sowalang/iban). Przykład z katalogu: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
+Przykłady z gita: program [transfer](../examples/transfer/) używa biblioteki [iban](https://github.com/sowalang/iban), a program [tasks](../examples/tasks/) łączy się z bazą PostgreSQL przez bibliotekę [postgres](https://github.com/sowalang/postgres). Przykład z katalogu: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
 
 ## Jak użyć
 
@@ -84,7 +84,7 @@ sales_lib = { path = "../sales", name = "sales" }
 
 ## Jak zrobić
 
-Biblioteka to zwykły projekt Sowy bez funkcji `main` i bez `[resources]`:
+Biblioteka to zwykły projekt Sowy bez funkcji `main` i bez `[resources]` (może mieć `[resources.test]`):
 
 ```
 slownie/
@@ -100,8 +100,9 @@ slownie/
 ### Jak wydać
 
 1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`.
-2. Wersja to tag `v1.0.0`, zawsze trzy liczby.
-3. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
+2. Klient usługi nazywa się tak jak usługa, pełną nazwą: `postgres`, `redis`, `s3`. Nie skraca się jej (`pg`) ani nie dopisuje `client`. Dopisek ma biblioteka, która sama jest serwerem: `postgres_server`. Opis klienta zaczyna się od słowa „Klient”, np. „Klient bazy PostgreSQL”.
+3. Wersja to tag `v1.0.0`, zawsze trzy liczby.
+4. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
 
 ## Skąd pewność, że nikt nie podmienił biblioteki
 
@@ -114,9 +115,9 @@ Hash w `sowa.toml` to SHA-384 z nazw i treści wszystkich plików biblioteki. Ni
 | autor albo włamywacz przesunął tag | projekt ma nadal starą treść, a `sowa check --ci` mówi, że pod adresem jest inna |
 | ktoś podmienił dane po drodze | połączenie jest tylko przez `https://`, a od drugiego pobrania pilnuje też hash |
 | biblioteka chce coś uruchomić przy instalacji | nie może: `sowa add` tylko zapisuje pliki, nie ma skryptów instalacyjnych |
-| biblioteka chce wysłać dane albo czytać pliki | nie może: [nie ma uprawnień](#uprawnienia) |
+| biblioteka chce wysłać dane albo czytać pliki | nie ma do tego [uprawnień](#uprawnienia). Łączy się tylko tam, dokąd prowadzi zasób, który dała jej aplikacja |
 
-**Hash mówi, że to te same pliki, a nie, że są dobre.** Nie ochroni przed złym kodem, który był w bibliotece już przy pierwszym `sowa add` albo przyszedł z nową wersją. Dlatego nową wersję się czyta: `sowa review --base HEAD libs/iban` pokazuje, co zmieniło się w znaczeniu, np. luźniejszy warunek, nową funkcję albo inny wynik dla tych samych danych. Zły kod w bibliotece w Sowie może podać zły wynik, liczyć bez końca albo przerwać program, ale sam niczego nie wyśle.
+**Hash mówi, że to te same pliki, a nie, że są dobre.** Nie ochroni przed złym kodem, który był w bibliotece już przy pierwszym `sowa add` albo przyszedł z nową wersją. Dlatego nową wersję się czyta: `sowa review --base HEAD libs/iban` pokazuje, co zmieniło się w znaczeniu, np. luźniejszy warunek, nową funkcję albo inny wynik dla tych samych danych. Zły kod w bibliotece w Sowie może podać zły wynik, liczyć bez końca albo przerwać program. Wysłać coś może tylko przez zasób od aplikacji i tylko pod adres z jej `sowa.toml`.
 
 Hash da się sprawdzić bez Sowy, w katalogu biblioteki bez plików od kropki:
 
@@ -220,7 +221,18 @@ Na komputerze musi być Rust (`cargo` i `rustc`, albo ścieżka do cargo w `SOWA
 
 ## Uprawnienia
 
-Biblioteka nie ma zasobów, więc sama nie dostanie sieci, bazy ani zegara. Dziś nie może też wziąć uprawnienia w parametrze. Wszystkie jej funkcje są czyste: mogą źle policzyć, ale niczego nie wyślą ani nie zapiszą. Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
+Biblioteka nie ma zasobów, więc sama nie dostanie sieci ani zegara. Może je wziąć w parametrze, a wtedy aplikacja przekazuje swój zasób:
+
+```
+rows = postgres.query("select id, name from people", [], db)
+```
+
+- **Dokąd biblioteka się łączy, mówi `sowa.toml` aplikacji.** Funkcja biblioteki bez uprawnienia w sygnaturze jest czysta: może źle policzyć, ale niczego nie wyśle ani nie zapisze.
+- **Dozwolone są `Http`, `Tcp` i `Clock`.** `Db` daje dostęp do wszystkich tabel, więc czeka na zawężenie.
+- **`only = ["postgres"]`** przy zasobie pozwala wołać jego metody tylko tej bibliotece.
+- **W testach biblioteki** uprawnienia pochodzą z jej `[resources.test]`, tak jak [w aplikacji](zalozenia.md#zasoby-w-testach-resourcestest). Jej atrapa stoi w jej [`tests/`](zalozenia.md#funkcje-tylko-do-testów) i aplikacja jej nie widzi.
+
+Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
 
 ## Zatwierdzanie
 
@@ -246,7 +258,7 @@ Biblioteka z katalogu obok ma własną specyfikację i zatwierdza się ją osobn
 
 `sowa check` zgłasza błąd, gdy biblioteka:
 
-- bierze uprawnienie w parametrze,
+- bierze w parametrze uprawnienie inne niż `Http`, `Tcp` i `Clock`,
 - używa innej biblioteki.
 
 Biblioteka w Ruście nie może być z gita: jej `Cargo.toml` pobiera dalsze pakiety, a tych `sowa review` nie pokaże. Nie ma też list, rekordów, `Money` ani błędów z polami, a jej funkcje muszą być w Ruście wszystkie. Nie działa też z `--target wasm`, a `sowa build --native` i `sowa run --native` kompilują wtedy przez rustc.
@@ -257,7 +269,7 @@ Biblioteka nie działa z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Cu
 
 W tej kolejności. Nic z tej listy jeszcze nie działa.
 
-1. **Uprawnienia w parametrach:** najpierw `Http` i `Clock`. Aplikacja przekazuje swój zasób, więc widać, dokąd biblioteka się łączy. `Db` dopiero wtedy, gdy da się je zawęzić do wybranych tabel.
+1. **Pozostałe uprawnienia w parametrach:** `Db` dopiero wtedy, gdy da się je zawęzić do wybranych tabel.
 2. **Numer wersji ze specyfikacji:** przed wydaniem Sowa porównuje `src/` z poprzednią wersją i mówi, czy to 1.0.1, 1.1.0 czy 2.0.0. Widzi więcej niż porównanie samych typów: ostrzejszy warunek parametru też psuje aplikację. Takie zmiany dostaną osobną kategorię w `sowa review`.
 3. **Bezpieczniejsza zmiana wersji:** `sowa add` uruchamia publiczne przykłady starej wersji na nowym kodzie i ostrzega przed wersją młodszą niż 7 dni. W [zestawieniu dziesięciu ataków](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html) osiem wykryto przed upływem tygodnia.
 4. **Biblioteki używające bibliotek:** aplikacja wymienia wszystkie, także pośrednie, każdą w jednej wersji.

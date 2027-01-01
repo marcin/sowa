@@ -280,13 +280,13 @@ mod tests {
     // Dane w formacie help::start: bez typów, main na początku kodu, zasoby to terminal albo żadne.
     // Teksty leżą za `gap` bajtami, na samym końcu.
     fn data(terminal: bool, gap: usize) -> Vec<u8> {
-        let words = if terminal { 4 + 3 + 1 + 4 + 12 + 3 } else { 6 };
+        let words = if terminal { 4 + 3 + 1 + 4 + 13 + 3 } else { 6 };
         let text = (words * 4 + gap) as u32;
         let mut w: Vec<u32> = vec![0, 0, 0, 0];
         if terminal {
-            // Parametry main, a potem zasoby: nazwa, typ, 12 pustych opcji, bez fake, args i public.
+            // Parametry main, a potem zasoby: nazwa, typ, 13 pustych opcji, bez fake, args i public.
             w.extend([1, text, 8, 1, text, 8, text + 8, 8]);
-            w.extend([0; 12 + 3]);
+            w.extend([0; 13 + 3]);
         } else {
             w.extend([0, 0]);
         }

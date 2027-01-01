@@ -1,0 +1,12 @@
+desc SHA-256 i to, co z niego buduje logowanie.
+
+fn sha256(b: Bytes) -> Bytes
+  example to_hex(sha256(to_bytes("abc"))) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+fn hmac(key: Bytes, text: Bytes) -> Bytes
+  desc Podpis tekstu kluczem.
+  example to_hex(hmac(to_bytes("Jefe"), to_bytes("what do ya want for nothing?"))) == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+
+fn stretched(password: Bytes, salt: Bytes, rounds: Int(α >= 1)) -> Bytes
+  desc PBKDF2: klucz z hasła. Dużo powtórzeń, żeby zgadywanie hasła było wolne.
+  example to_hex(stretched(to_bytes("password"), to_bytes("salt"), 2)) == "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"

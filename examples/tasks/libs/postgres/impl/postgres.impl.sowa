@@ -1,0 +1,216 @@
+fn query(sql: String, values: List<Value>, db: Tcp) -> Rows | QueryFailed | TcpError
+  return at(try transaction([Query(sql: sql, values: values)], db), 0)
+
+fn transaction(queries: List<Query>, db: Tcp) -> List<Rows> | QueryFailed | TcpError
+  if len(queries) == 0
+    return []
+  for q in queries
+    if len(q.values) > 65535
+      return QueryFailed(code: "54023", message: "zapytanie ma więcej niż 65535 wartości; użyj insert_all albo array")
+    if contains(q.sql, char(0))
+      return QueryFailed(code: "42601", message: "w zapytaniu jest znak o kodzie 0")
+  try connect(db)
+  return exchanged(queries, true, db)
+
+fn insert_all(table: String, columns: List<String>, rows: List<List<Value>>, db: Tcp) -> Int | QueryFailed | TcpError
+  if len(rows) == 0
+    return 0
+  if contains(table + join(columns, ""), char(0))
+    return QueryFailed(code: "42601", message: "w nazwie tabeli albo kolumny jest znak o kodzie 0")
+  try connect(db)
+  return copied(table, columns, rows, db)
+
+fn json(rows: Rows) -> String
+  columns = columns(rows.head)
+  // Nazwa z przecinkiem przed nią i dwukropkiem po niej, gotowa do wklejenia.
+  var names = []
+  var kinds = []
+  for c in columns
+    if len(names) == 0
+      names = names + [to_bytes("{" + to_json(c.name) + ":")]
+    else
+      names = names + [to_bytes("," + to_json(c.name) + ":")]
+    kinds = kinds + [kind_of(c.kind)]
+  data = rows.data
+  comma = to_bytes(",")
+  close = to_bytes("}")
+  empty = to_bytes("{}")
+  var out = to_bytes("[")
+  var first = true
+  for start in rows.starts
+    if not first
+      out = out + comma
+    first = false
+    var i = start
+    var c = 0
+    while c < len(names)
+      out = out + at(names, c)
+      size = int32_at(data, i)
+      i = i + 4
+      if size == 4294967295
+        out = out + to_bytes("null")
+      else
+        out = cell(out, data, i, i + size, at(kinds, c))
+        i = i + size
+      c = c + 1
+    if c == 0
+      out = out + empty
+    else
+      out = out + close
+  // Tekst spoza UTF-8 nie jest żadną listą, więc `as` go odrzuci.
+  return to_text(out + to_bytes("]")) as String or return "null"
+
+fn place(rows: Rows, name: String) -> Int | ColumnError
+  var i = 0
+  for c in columns(rows.head)
+    if c.name == name
+      return i
+    i = i + 1
+  return WrongColumn
+
+// Miejsce długości komórki w kolumnie `place`.
+fn skipped(data: Bytes, start: Int, place: Int) -> Int
+  var i = start
+  var c = 0
+  while c < place
+    size = int32_at(data, i)
+    i = i + 4
+    if size != 4294967295
+      i = i + size
+    c = c + 1
+  return i
+
+fn ints(rows: Rows, column: String) -> List<Int> | ColumnError
+  p = try place(rows, column)
+  data = rows.data
+  var out = []
+  var wrong = false
+  for start in rows.starts
+    match int_in(data, skipped(data, start, p))
+      Int n => out = out + [n]
+      _ => wrong = true
+  if wrong
+    return WrongColumn
+  return out
+
+fn int_in(data: Bytes, i: Int) -> Int | WrongColumn
+  size = int32_at(data, i)
+  if size == 4294967295 || size == 0
+    return WrongColumn
+  if size > 15
+    return parse_int(text_in(data, i)) as Int or return WrongColumn
+  end = i + 4 + size
+  negative = at(data, i + 4) == 45
+  var k = i + 4
+  if negative
+    k = k + 1
+  var n = 0
+  while k < end
+    digit = at(data, k) - 48
+    if digit < 0 || digit > 9
+      return WrongColumn
+    n = n * 10 + digit
+    k = k + 1
+  if negative
+    return -n
+  return n
+
+fn floats(rows: Rows, column: String) -> List<Float> | ColumnError
+  p = try place(rows, column)
+  data = rows.data
+  var out = []
+  var wrong = false
+  for start in rows.starts
+    match parse_float(text_in(data, skipped(data, start, p)))
+      Float x => out = out + [x]
+      _ => wrong = true
+  if wrong
+    return WrongColumn
+  return out
+
+// Tekst komórki. Dla NULL pusty, a pusty tekst nie jest żadną liczbą.
+fn text_in(data: Bytes, i: Int) -> String
+  size = int32_at(data, i)
+  if size == 4294967295
+    return ""
+  return to_text(slice(data, i + 4, i + 4 + size)) as String or ""
+
+fn texts(rows: Rows, column: String) -> List<String> | ColumnError
+  p = try place(rows, column)
+  data = rows.data
+  var out = []
+  var wrong = false
+  for start in rows.starts
+    i = skipped(data, start, p)
+    size = int32_at(data, i)
+    if size == 4294967295
+      wrong = true
+    else
+      match to_text(slice(data, i + 4, i + 4 + size))
+        String s => out = out + [s]
+        _ => wrong = true
+  if wrong
+    return WrongColumn
+  return out
+
+fn blobs(rows: Rows, column: String) -> List<Bytes> | ColumnError
+  p = try place(rows, column)
+  // Serwer zapisuje bytea jako \x i cyfry szesnastkowe.
+  if at(columns(rows.head), p).kind != 17
+    return WrongColumn
+  data = rows.data
+  var out = []
+  for start in rows.starts
+    i = skipped(data, start, p)
+    size = int32_at(data, i)
+    if size == 4294967295 || size % 2 == 1 || at(data, i + 5) != 120
+      return WrongColumn
+    out = out + [unhex(data, i + 6, i + 4 + size)]
+  return out
+
+fn array(values: List<Value>) -> String
+  return "{" + join(values.map(v => element(v)), ",") + "}"
+
+fn element(v: Value) -> String
+  match v
+    NoValue => return "NULL"
+    _ => return "\"" + join(split(join(split(plain(v), "\\"), "\\\\"), "\""), "\\\"") + "\""
+
+fn fake(sent: Bytes, answers: List<Answer>) -> Bytes
+  // Tylko pierwsza wiadomość połączenia nie ma litery, a zaczyna się od długości.
+  if at(sent, 0) == 0
+    return message("R", int32(0)) + ready()
+  var out = bytes([])
+  var known = empty_map()
+  var copy = bytes([])
+  var sql = ""
+  var i = 0
+  while i < len(sent)
+    kind = at(sent, i)
+    end = i + 1 + int32_at(sent, i + 1)
+    if kind == 80
+      parts = split(shown(slice(sent, i + 5, end)), char(0))
+      known = put(known, at(parts, 0), at(parts, 1))
+      match answers.filter(a => a.sql == at(parts, 1))
+        [] => return failure("atrapa nie zna zapytania: " + at(parts, 1))
+        found => out = out + described(at(found, 0))
+    if kind == 66
+      asked = bound_values(sent, i + 6)
+      sql = get(known, asked.name) as String or ""
+      // Wartości dla COPY przyjdą dopiero w następnych wiadomościach.
+      if not starts_with(sql, "copy ")
+        match answers.filter(a => a.sql == sql && a.values.map(v => plain(v)) == asked.values)
+          [a] => out = out + answered(a)
+          [] => return failure("atrapa nie zna wartości " + to_json(asked.values) + " dla zapytania: " + sql)
+          _ => return failure("atrapa ma kilka odpowiedzi na: " + sql)
+    if kind == 100
+      copy = copy + slice(sent, i + 5, end)
+    if kind == 99
+      if len(answers.filter(a => a.sql == sql && one_per_line(a.values) == join(split(shown(copy), "\t"), "\n"))) == 0
+        return failure("atrapa nie zna tych wierszy dla zapytania: " + sql)
+      out = out + message("C", to_bytes("COPY " + to_string(len(split(shown(copy), "\n")) - 1)) + bytes([0]))
+    i = end
+  return out + ready()
+
+fn one_per_line(values: List<Value>) -> String
+  return join(values.map(v => shown(with_line(bytes([]), [v]))), "")

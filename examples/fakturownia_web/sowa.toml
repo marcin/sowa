@@ -17,7 +17,7 @@ ksef  = { type = "Http", url = "https://ksef.example/api", token_env = "KSEF_TOK
 web   = { type = "Server", listen = "0.0.0.0:8080" }
 
 # Zasoby dla sowa test: świeże przy każdym przykładzie, bez żadnego połączenia z siecią.
-# ksef_fake to czysta funkcja z src/ksef_fake.sowa; jej ciało człowiek czyta.
+# ksef_fake to czysta funkcja z tests/ksef_fake.test.sowa; człowiek ją czyta.
 # main nie ma przykładów, więc web nie ma odpowiednika testowego.
 [resources.test]
 db    = { type = "Db", url = "memory" }

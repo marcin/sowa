@@ -192,7 +192,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   |---|---|
   | mocki w kodzie testu (`mock(ksef).returns(...)`) | agent pisze i test, i mocka, więc może dopasować oba do kodu; mock w każdym teście osobno |
   | nagrane odpowiedzi (VCR, cassettes) | prawdziwe, ale nieczytelne dla człowieka i starzeją się; agent może nagrać odpowiedź, która pasuje do kodu |
-  | **czysta funkcja `fn(HttpRequest) -> HttpResponse` w `src/`, ciało w CODEOWNERS** | **wybrane**: jedna atrapa na zasób; założenia o cudzym serwerze są w kilkunastu liniach, które człowiek czyta; zmiana atrapy to „usunięty test” w `sowa review`; nie potrzeba nowej konstrukcji |
+  | **czysta funkcja `fn(HttpRequest) -> HttpResponse`** | **wybrane**: jedna atrapa na zasób; założenia o cudzym serwerze są w kilkunastu liniach, które człowiek czyta; zmiana atrapy to „usunięty test” w `sowa review`; nie potrzeba nowej konstrukcji. Najpierw stała w `src/` i `impl/`, od 2027-01-01 stoi [w `tests/`](#funkcje-tylko-do-testów-w-tests-2027-01-01) |
 
   Koszt: czysta atrapa nie pamięta poprzednich zapytań, więc nie opisze serwera ze stanem (zob. otwarte pytania). Pierwsza próba na [fakturownia_web](../examples/fakturownia_web/): atrapa ksef.pl ma 12 linii, a założenie o ponownej wysyłce trafiło do niej i do decyzji 002.
 - **Kompilacja: liczenie referencji zamiast borrow checkera.** Pytanie brzmiało: czy Sowa może działać tak szybko jak Rust, a kompilować się szybciej. Rust zawdzięcza szybkość temu, że nie ma GC, a własność (`&`, `&mut`, czasy życia) sprawdza w kompilacji. Tyle że czasy życia trafiłyby do sygnatur w `src/`, a te czyta człowiek.
@@ -865,6 +865,18 @@ Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie:
 
 Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenariusze.test.sowa](../examples/invoices/tests/scenariusze.test.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
 
+## Funkcje tylko do testów w `tests/` (2027-01-01)
+
+Atrapa serwera miała sygnaturę w `src/`, a ciało w `impl/`, tak jak każda funkcja programu. Przy czytaniu `impl/fakes.impl.sowa` padło pytanie: „to jest do czegoś w programie, czy tylko do testów?”. Skoro trzeba pytać, miejsce jest złe. Teraz cała atrapa stoi w `tests/`, a `src/` i `impl/` nie mogą jej wołać ([zalozenia.md](zalozenia.md#funkcje-tylko-do-testów)). Ta sama reguła daje funkcje pomocnicze, wspólne dla kilku testów. Odrzucone:
+
+- **Sygnatura w `src/`, ciało w `impl/` z właścicielem w CODEOWNERS (tak było):** kod testowy wygląda jak kod programu, a każda atrapa potrzebuje wyjątku w CODEOWNERS i w `.gitattributes`. W `tests/` wyjątek nie jest potrzebny, bo zmiana testu i tak wymaga zgody.
+- **Dopisek w nazwie, np. `_fake`, albo słowo przed `fn`:** kompilator nie pilnuje nazwy, a nowe słowo to kolejna rzecz do nauczenia. Katalog `tests/` każdy już zna.
+- **Sygnatura w `src/`, ciało w `tests/`:** specyfikacja dalej opisywałaby coś, czego w programie nie ma, a jedną atrapę czytałoby się w dwóch plikach.
+- **Atrapa prosto z biblioteki (`fake = "postgres.fake"`):** biblioteka nie zna zapytań aplikacji. Aplikacja ma w `tests/` swoją funkcję, która woła `postgres.fake` z listą odpowiedzi.
+- **Typy w `tests/`:** na razie żaden test ich nie potrzebował.
+
+Koszt: biblioteka z atrapą w `impl/` nie przechodzi `sowa check`, więc [postgres](https://github.com/sowalang/postgres) działa od wersji 2.0.1.
+
 ## Opis błędu w `sowa run` (2026-12-30)
 
 Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, więc agent dopisuje wydruki i uruchamia program jeszcze raz. `sowa run` podaje od razu miejsce, linię, dane i drogę do `main` ([README](../compiler/README.md#użycie)), w takim samym układzie jak niezdany test, więc człowiek i agent czytają to samo. Droga powstaje dopiero wtedy, gdy błąd wychodzi z kolejnych funkcji. Wywołania kosztują tyle co przedtem, a ciasna pętla jest o ok. 3–6% wolniejsza. Odrzucone:
@@ -1025,7 +1037,7 @@ Opis: [biblioteki.md](biblioteki.md#z-gita), przykład: [transfer](../examples/t
 | [RubyGems](https://socket.dev/blog/rubygems-adds-bundler-cooldown) | odczekanie kilku dni przed nową wersją (w planie) | kodu uruchamianego przy instalacji |
 | npm | nauczkę: skrypty instalacyjne [wyłączyło domyślnie](https://blogs.abhipanseriya.dev/blog/npm-v12-turns-off-install-scripts-every-other-package-manager-got-there-first) dopiero w wersji 12 | setek małych zależności pośrednich |
 
-Własne są dwie rzeczy, które daje sam język. Biblioteka w Sowie jest czysta, więc przejęta sama nie wykradnie danych. A `sowa review` porównuje znaczenie dwóch wersji, więc człowiek czyta kilka linii zamiast całego diffa.
+Własne są dwie rzeczy, które daje sam język. Biblioteka w Sowie nie ma własnych uprawnień, więc przejęta sama nie wykradnie danych: połączy się najwyżej z serwerem, który aplikacja dała jej w parametrze. A `sowa review` porównuje znaczenie dwóch wersji, więc człowiek czyta kilka linii zamiast całego diffa.
 
 Odrzucone:
 
@@ -1046,14 +1058,33 @@ Koszty:
 - `sowa check --ci` potrzebuje sieci i nie przejdzie, gdy repozytorium biblioteki zniknie. Zwykłe `sowa check`, `test` i `build` nadal działają.
 - Typ z biblioteki nie pilnuje wszystkiego. `iban.Iban` sprawdza tylko zapis, a sumę kontrolną sprawdza dopiero `iban.read`, bo warunek typu nie może wołać funkcji.
 
+## PostgreSQL i `Tcp` (2027-01-01)
+
+Biblioteka [postgres](https://github.com/sowalang/postgres) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/postgres/blob/main/docs/porownanie.md).
+
+Odrzucone:
+
+- **PostgreSQL wbudowany w kompilator (`Db` z adresem `postgres://`):** każda następna baza wymagałaby zmiany w kompilatorze. `Db` ma poza tym proste operacje bez SQL, a przy PostgreSQL chodzi właśnie o SQL.
+- **Nakładka na sterownik z Rusta:** kod, którego kompilator nie sprawdza, miałby dostęp do sieci i do hasła.
+- **Własny TLS w Sowie:** kryptografię i listę zaufanych urzędów ma już system i to on ją poprawia.
+- **Połączenie bez TLS z opcją w `sowa.toml`:** hasło albo dane poszłyby otwartym tekstem przez jedno słowo w pliku. Sieć prywatna nie jest wyjątkiem, zob. otwarte pytania.
+- **Hasło w `url`:** trafiłoby do repozytorium.
+- **Nazwa `pg` (wersje 1.0.0 i 1.0.1):** skrót trzeba znać, a `postgres.query(…)` rozumie każdy. Tak samo nazywają się [klienty innych usług](biblioteki.md#jak-wydać).
+- **`postgres_client`:** taka biblioteka prawie zawsze jest klientem, więc dopisek niczego nie mówi. Ma go rzadszy przypadek, serwer.
+- **Wiele wierszy przez `insert … select unnest(…)`:** ponad dwa razy wolniej niż `COPY`, którego używa `insert_all`.
+- **Wyniki w formacie binarnym:** liczby czyta się szybciej, ale każdy typ PostgreSQL trzeba by dekodować osobno, a nieznany byłby błędem. W formacie tekstowym każdy typ jest czytelny, a JSON powstaje przez kopiowanie.
+- **`send` zamiast `push` i `ask`:** nazwa nie mówi, czy program czeka na odpowiedź.
+- **Większy bufor gniazda (512 KB–4 MB):** zmierzony, nic nie daje.
+- **Wynik od razu jako `List<List<Value>>`:** przy milionie wierszy powstawałyby miliony wartości, których program zwykle nie potrzebuje. `json(rows) as List<Task>` daje rekordy, a `ints` i pozostałe całe kolumny.
+
 ## Otwarte pytania
 
 - **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(α))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?
-
+- **`Tcp` i PostgreSQL:** czy dopuścić połączenie bez TLS z serwerem w sieci prywatnej albo w Dockerze (dziś trzeba mu dać certyfikat)? Jak zapisać transakcję, w której następne zapytanie zależy od wyniku poprzedniego? Jak nie wstrzymywać `Server`, gdy baza liczy długo? Czy potrzebne jest kilka połączeń naraz?
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Tcp`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?

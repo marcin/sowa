@@ -27,7 +27,8 @@ fn show_piece(piece: Piece) -> String
     Code c => return "Expr(" + debug(c.text) + ", " + to_string(c.line) + ")"
 
 fn show_tree(file: SourceFile) -> String
-  head = "plik " + file.path + " " + file.module + " impl " + to_string(file.is_impl) + " lib " + to_string(file.is_lib) + "\n"
+  marks = " impl " + to_string(file.is_impl) + " test " + to_string(file.is_test) + " lib " + to_string(file.is_lib)
+  head = "plik " + file.path + " " + file.module + marks + "\n"
   header = file.header.map(d => "nagłówek " + show_note(d) + "\n")
   stray = file.stray.map(d => "luzem " + show_note(d) + "\n")
   items = file.items.map(i => show_item(i) + "\n")
@@ -58,6 +59,7 @@ fn show_fn(f: FnDecl) -> String
     "properties: " + list(f.properties.map(p => show_property(p))),
     "body: " + show_maybe_body(f.body),
     "order: " + list(f.order.map(o => "(" + debug(o.kind) + ", " + to_string(o.line) + ")")),
+    lines_field(f.lines),
   ])
 
 fn show_result(result: MaybeType) -> String

@@ -1,0 +1,18 @@
+desc Komórki wyniku zapisane jako JSON.
+
+type Kind = Words | Number | Truth | Raw | Long | Real | Moment | Numbers | Truths | Lists
+  desc Jak zapisać kolumnę. `Raw` to gotowy JSON, `Long` to `bigint`, a `Lists` to tablica tekstów.
+
+fn kind_of(oid: Int) -> Kind
+  desc Rodzaj z numeru typu w PostgreSQL. Nieznany typ zostaje tekstem.
+  example kind_of(23) == Number
+  example kind_of(600) == Words
+
+fn cell(out: Bytes, data: Bytes, from: Int, to: Int, kind: Kind) -> Bytes
+  desc Dopisuje do `out` komórkę, która w `data` zajmuje miejsca od `from` do `to` (bez `to`).
+  example to_text(cell(to_bytes("["), to_bytes("t"), 0, 1, Truth)) == "[true"
+
+fn array_json(data: Bytes, from: Int, to: Int, kind: Kind) -> Bytes
+  desc Tablica PostgreSQL zapisana jako lista JSON. `kind` to rodzaj elementu.
+  example to_text(array_json(to_bytes("{1,NULL,3}"), 0, 10, Real)) == "[1,null,3]"
+  example to_text(array_json(to_bytes("{a,\"b c\"}"), 0, 9, Words)) == "[\"a\",\"b c\"]"

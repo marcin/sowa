@@ -74,6 +74,7 @@ fn builtin_type(s: State, c: Call) -> MaybeType
     "sum" => return number_type(s, elem_in(s.env, arg_type(s, c, 0)))
     "bytes" => return names.named("Bytes")
     "to_bytes" => return names.named("Bytes")
+    "slice" => return names.named("Bytes")
     "empty_map" => return names.named("Map")
     "drop_key" => return arg_type(s, c, 0)
     "has_key" => return names.named("Bool")
@@ -348,7 +349,7 @@ fn unhandled(s: State, e: Expr, want: MaybeType, what: String) -> String
     _ => return ""
 
 fn is_io(cap: String) -> Bool
-  return contains(["Terminal", "Files", "ExecutableFiles", "Window", "Speaker"], cap)
+  return contains(["Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Tcp"], cap)
 
 fn unhandled_call(s: State, e: Expr, want: MaybeType, what: String, tries: Bool) -> String
   shape = type_of(s, e) as TypeExpr or return ""
@@ -406,9 +407,9 @@ fn operation(s: State, object: Expr, name: String) -> MaybeOperation
   cap = cap_in(type_of(s, object))
   if is_io(cap)
     found = names.io_method(cap, name) as names.IoMethod or return NoOperation
-    if not contains(found.result, "FileSaved")
+    errors = found.result.filter(x => not contains(names.changes(), x))
+    if len(errors) == len(found.result)
       return Operation(cap: cap, params: found.params, silent: len(found.result) == 0, errors: [])
-    errors = found.result.filter(x => x != "FileSaved")
     return Operation(cap: cap, params: found.params, silent: false, errors: errors)
   if not starts_with(cap, "Db") || not contains(names.cap_methods(cap), name)
     return NoOperation

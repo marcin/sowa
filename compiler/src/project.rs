@@ -34,7 +34,6 @@ pub struct Project {
     pub docs: Vec<MdFile>,
     // (wzorzec ścieżki, właściciele) z CODEOWNERS
     pub codeowners: Vec<(String, Vec<String>)>,
-    pub gitattributes: Vec<(String, Vec<String>)>,
     // Biblioteki z [libraries] i ich pliki z nazwami funkcji `biblioteka.funkcja` (library.rs).
     pub libs: Vec<Library>,
     pub lib_files: Vec<SourceFile>,
@@ -224,6 +223,20 @@ fn rust_bodies(p: &mut Project) {
     }
 }
 
+// Funkcje z ciałem z pliku w tests/, np. atrapa serwera. Są zwykłym kodem, tylko program ich nie woła, więc
+// przechodzą do osobnego pliku wśród `files`. W tests/ zostają testy funkcji z src/ i bloki `test`.
+fn helpers(f: &mut SourceFile, files: &[SourceFile]) -> Option<SourceFile> {
+    let known = |name: &str| {
+        let full = crate::dirs::full(f, name);
+        files.iter().any(|x| x.items.iter().any(|it| matches!(it, Item::Fn(d) if crate::dirs::full(x, &d.name) == full)))
+    };
+    // Ciało funkcji, która jest już w src/ albo w impl/, zgłosi check.
+    let (own, rest): (Vec<Item>, Vec<Item>) = f.items.iter().cloned().partition(|it| matches!(it, Item::Fn(d) if d.body.is_some() && !known(&d.name)));
+    f.items = rest;
+    let file = SourceFile { is_test: true, text: std::mem::take(&mut f.text), items: own, ..SourceFile::new(&f.path, &f.module, true) };
+    (!file.items.is_empty()).then_some(file)
+}
+
 fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let mut diags = vec![];
     let toml_src = fs::read_to_string(root.join("sowa.toml")).map_err(|e| vec![Diag::new("sowa.toml", 0, e.to_string())])?;
@@ -250,7 +263,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
                     reals |= has_real(&src);
                     let parsed = if dir == &tests_dir { parse_tests(&src, &r, &module) } else { parse_file(&src, &r, &module, dir == &impl_dir) };
                     match parsed {
-                        Ok(f) if dir == &tests_dir => tests.push(f),
+                        Ok(f) if dir == &tests_dir => tests.push(SourceFile { text: src, ..f }),
                         Ok(f) => files.push(SourceFile { text: src, ..f }),
                         Err(d) => diags.push(d),
                     }
@@ -260,6 +273,8 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         }
     }
 
+    let helpers: Vec<SourceFile> = tests.iter_mut().filter_map(|f| helpers(f, &files)).collect();
+    files.extend(helpers);
     diags.extend(crate::ask::attach(root, &mut files));
 
     let mut docs = vec![];
@@ -290,19 +305,6 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
                 .collect()
         })
         .unwrap_or_default();
-    let gitattributes = fs::read_to_string(root.join(".gitattributes"))
-        .map(|s| {
-            s.lines()
-                .map(|l| l.trim())
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .map(|l| {
-                    let mut it = l.split_whitespace();
-                    let pat = it.next().unwrap_or("").to_string();
-                    (pat, it.map(|x| x.to_string()).collect())
-                })
-                .collect()
-        })
-        .unwrap_or_default();
 
     if !diags.is_empty() {
         return Err(diags);
@@ -319,7 +321,6 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         tests,
         docs,
         codeowners,
-        gitattributes,
         libs: vec![],
         lib_files: vec![],
         rust: false,

@@ -13,7 +13,7 @@ fn rust_bodies(project: Project, first_id: Int) -> RustBodies
         if not has_key(written, d.name)
           items = items + [with_call(d, id)]
           id = id + len(d.params) + 1
-      file = SourceFile(path: f.path, module: f.module, is_impl: true, is_lib: false, header: [], items: items, tests: [], stray: [])
+      file = SourceFile(path: f.path, module: f.module, is_impl: true, is_test: false, is_lib: false, header: [], items: items, tests: [], stray: [])
       return RustBodies(files: [file], next_id: id)
   return RustBodies(files: [], next_id: id)
 
@@ -44,7 +44,7 @@ fn rust_rules(project: Project) -> List<Diag>
         message = "nie ma rust/Cargo.lock; utwórz go: cargo generate-lockfile --manifest-path rust/Cargo.toml"
         out = [Diag(file: "rust/Cargo.toml", line: 0, message: message)]
   env = names.build(project.files + project.lib_files)
-  for f in project.files
+  for f in project.files.filter(x => not x.is_test)
     if f.is_impl
       message = "kod tej biblioteki jest w rust/, więc " + project.impl_dir + "/ musi być puste"
       out = out + [Diag(file: f.path, line: 0, message: message)]

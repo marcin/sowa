@@ -1,0 +1,111 @@
+fn kind_of(oid: Int) -> Kind
+  if oid == 21 || oid == 23 || oid == 26
+    return Number
+  if oid == 20
+    return Long
+  if oid == 700 || oid == 701 || oid == 1700
+    return Real
+  if oid == 16
+    return Truth
+  if oid == 114 || oid == 3802
+    return Raw
+  if oid == 1114 || oid == 1184
+    return Moment
+  // Tablice: smallint, int, bigint, real, double precision, numeric.
+  if contains([1005, 1007, 1016, 1021, 1022, 1231], oid)
+    return Numbers
+  if oid == 1000
+    return Truths
+  // Tablice: text, varchar, char, name, uuid, date, timestamp, timestamptz.
+  if contains([1009, 1015, 1014, 1003, 2951, 1182, 1115, 1185], oid)
+    return Lists
+  return Words
+
+fn cell(out: Bytes, data: Bytes, from: Int, to: Int, kind: Kind) -> Bytes
+  match kind
+    Number => return out + slice(data, from, to)
+    Raw => return out + slice(data, from, to)
+    Words => return words(out, data, from, to)
+    Truth => return out + truth(at(data, from))
+    Long =>
+      // Większej liczby Int by nie pomieścił, więc wychodzi jako tekst.
+      if to - from <= 15
+        return out + slice(data, from, to)
+      return long(out, data, from, to)
+    Real =>
+      // NaN, Infinity i -Infinity nie są liczbami w JSON-ie.
+      if at(data, to - 1) >= 48 && at(data, to - 1) <= 57
+        return out + slice(data, from, to)
+      return words(out, data, from, to)
+    Moment =>
+      // DateTime ma dokładność do sekundy i nie ma strefy. Rok dłuższy niż 4 cyfry i "BC" zostają w całości.
+      if to - from >= 19 && at(data, from + 4) == 45 && at(data, to - 1) != 67
+        return words(out, data, from, from + 19)
+      return words(out, data, from, to)
+    Numbers => return out + array_json(data, from, to, Real)
+    Truths => return out + array_json(data, from, to, Truth)
+    Lists => return out + array_json(data, from, to, Words)
+
+fn truth(b: Int) -> Bytes
+  if b == 116
+    return to_bytes("true")
+  return to_bytes("false")
+
+fn long(out: Bytes, data: Bytes, from: Int, to: Int) -> Bytes
+  match parse_int(shown(slice(data, from, to)))
+    Int => return out + slice(data, from, to)
+    _ => return words(out, data, from, to)
+
+fn words(out: Bytes, data: Bytes, from: Int, to: Int) -> Bytes
+  quote = to_bytes("\"")
+  var i = from
+  while i < to
+    b = at(data, i)
+    if b < 32 || b == 34 || b == 92
+      return out + to_bytes(to_json(shown(slice(data, from, to))))
+    i = i + 1
+  return out + quote + slice(data, from, to) + quote
+
+fn array_json(data: Bytes, from: Int, to: Int, kind: Kind) -> Bytes
+  var out = bytes([])
+  var i = from
+  // Przed klamrą może stać zakres indeksów, np. "[0:2]=".
+  while at(data, i) != 123
+    i = i + 1
+  while i < to
+    b = at(data, i)
+    if b == 123
+      out = out + to_bytes("[")
+      i = i + 1
+    else
+      if b == 125
+        out = out + to_bytes("]")
+        i = i + 1
+      else
+        if b == 44
+          out = out + to_bytes(",")
+          i = i + 1
+        else
+          if b == 34
+            var end = i + 1
+            var inside = bytes([])
+            while at(data, end) != 34
+              if at(data, end) == 92
+                end = end + 1
+              inside = inside + bytes([at(data, end)])
+              end = end + 1
+            out = words(out, inside, 0, len(inside))
+            i = end + 1
+          else
+            var end = i
+            while at(data, end) != 44 && at(data, end) != 125
+              end = end + 1
+            out = bare(out, data, i, end, kind)
+            i = end
+  return out
+
+// Element tablicy bez cudzysłowu.
+fn bare(out: Bytes, data: Bytes, from: Int, to: Int, kind: Kind) -> Bytes
+  if slice(data, from, to) == to_bytes("NULL")
+    return out + to_bytes("null")
+  return cell(out, data, from, to, kind)

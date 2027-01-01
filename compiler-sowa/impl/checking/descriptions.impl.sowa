@@ -86,10 +86,11 @@ fn name_from(cs: List<String>, start: Int) -> List<String>
     i = i + 1
   return name
 
-fn check_sizes(s: State, project: load.Project, d: FnDecl) -> State
+fn check_sizes(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
   var out = s
   count = len(d.examples) + len(d.properties)
-  if count > 3
+  // W tests/ dalsze przypadki są już na miejscu.
+  if count > 3 && not file.is_test
     start = d.name + " ma " + to_string(count) + " przykładów, property i proof; więcej niż 3 zwykle znaczy, że"
     text = start + " reguła należy do docs/, a dalsze przypadki do " + project.tests_dir + "/"
     out = warn_in(out, out.path, d.line, text)

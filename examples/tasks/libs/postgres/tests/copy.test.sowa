@@ -1,0 +1,7 @@
+fn copy_sql(table: String, columns: List<String>) -> String
+  example copy_sql("a\"b", ["c\"d"]) == "copy \"a\"\"b\" (\"c\"\"d\") from stdin"
+
+fn with_line(text: Bytes, row: List<Value>) -> Bytes
+  example to_text(with_line(bytes([]), ["a\tb\nc\\d" + char(13) + "ż"])) == "a\\tb\\nc\\\\d\\rż\n"
+  example to_text(with_line(bytes([]), ["", "\\N", to_bytes("ab"), true])) == "\t\\\\N\t\\\\x6162\ttrue\n"
+  property len(with_line(text, [])) == len(text) + 1
