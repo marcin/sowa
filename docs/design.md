@@ -849,6 +849,8 @@ fn count_people(db: Tcp) -> Int | postgres.QueryFailed | TcpError
 
 `login`, `open`, `start_tls`, `ask` i `more` mogą zwrócić `TcpError`, a powód jest na stderr.
 
+**Gdy serwer zamknie nieużywane połączenie**, np. po restarcie, `open()` to zauważa i łączy się od nowa. Nie pomoże to tylko wtedy, gdy zamknie je dokładnie w chwili, w której wychodzi pytanie. Wtedy `ask` albo `more` zwraca `TcpError`, a program nie wie, czy serwer dostał pytanie. Sowa nie wysyła go drugi raz, bo mogłaby coś zapisać dwa razy.
+
 #### Limity programu: `[program]` w `sowa.toml`
 
 Kto uruchamia cudzy program, może ustawić, jak długo ma działać i ile pamięci zająć:

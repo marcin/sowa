@@ -3,7 +3,8 @@
 mod wspolne;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
@@ -124,6 +125,24 @@ impl State {
         self.came.iter().filter(|(w, _)| w.starts_with(with)).count()
     }
 }
+unsafe extern "C" {
+    fn getsockopt(fd: i32, level: i32, name: i32, to: *mut u8, n: *mut u32) -> i32;
+}
+// Kończy rozmowę i czeka, aż druga strona to zobaczy. Samo zamknięcie gniazda nie wystarcza: gdy inny test uruchamia
+// właśnie program, ten przez chwilę ma kopię gniazda i połączenie żyje dalej.
+fn hang_up(c: &TcpStream) -> std::io::Result<()> {
+    c.shutdown(Shutdown::Write)?;
+    // Pierwszy bajt TCP_INFO to stan połączenia. FIN_WAIT_1 trwa, dopóki druga strona nie potwierdzi końca.
+    let (name, waiting) = if cfg!(target_os = "linux") { (11, 4) } else { (0x106, 6) };
+    let (mut info, mut n) = ([0u8; 512], 512);
+    // SAFETY: system zapisuje najwyżej `n` bajtów.
+    while unsafe { getsockopt(c.as_raw_fd(), 6, name, info.as_mut_ptr(), &mut n) } == 0 && info[0] == waiting {
+        std::thread::sleep(Duration::from_micros(50));
+        n = 512;
+    }
+    Ok(())
+}
+
 struct Far {
     port: u16,
     state: Arc<(Mutex<State>, Condvar)>,
@@ -178,7 +197,7 @@ impl Far {
             }
             c.write_all(&data)?;
             if data == b"BYE\n" {
-                return Ok(());
+                return hang_up(&c);
             }
         }
     }
@@ -310,7 +329,7 @@ fn polaczenia() {
         // Serwer zerwał bezczynne połączenie: następne żądanie bierze inne albo łączy się od nowa.
         for _ in 0..12 {
             assert_eq!(now(&srv, "/ask/bye"), "BYE");
-            // Odpowiedź przychodzi przed zamknięciem połączenia, a do tej chwili wygląda ono na dobre.
+            // Odpowiedź przychodzi przed końcem połączenia, a do tej chwili wygląda ono na dobre.
             far.until("zerwane połączenie", |s| s.came.iter().rfind(|(w, _)| w == "bye").is_some_and(|(_, i)| s.gone.contains(i)));
             assert_eq!(now(&srv, "/ask/e"), "E");
         }

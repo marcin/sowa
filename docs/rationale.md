@@ -1139,6 +1139,7 @@ Odrzucone:
 - **Połączenie na całe żądanie, a nie na rozmowę:** żądanie, które po zapytaniu do bazy czeka 5 s na `Http`, trzymałoby połączenie bez potrzeby.
 - **Bez limitu:** tysiąc żądań naraz otworzyłby tysiąc połączeń, a PostgreSQL przyjmuje domyślnie 100.
 - **Osobny limit czasu na wolne połączenie:** jeszcze jedna liczba do zapamiętania. Kolejkę kończy `max_request_seconds`, tak jak każde inne czekanie.
+- **Ponowne wysłanie pytania, gdy serwer zamknął połączenie w tej samej chwili:** nie da się odróżnić pytania, którego serwer nie dostał, od takiego, które wykonał, a nie zdążył odpowiedzieć. `insert` mógłby zapisać się dwa razy. Poza tym nowe połączenie wymaga logowania, a to umie tylko biblioteka.
 
 ## Przykłady w osobnych repozytoriach (2027-01-01)
 
