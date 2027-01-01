@@ -1,0 +1,3 @@
+# Czy zmiana w kompilatorze spowalnia programy. Uruchamia go run.sh, a w CI .github/workflows/sowa.yml.
+[project]
+name = "speed"

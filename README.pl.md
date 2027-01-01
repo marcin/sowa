@@ -194,7 +194,7 @@ Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i 
 
 ## Status
 
-Wersja 0.2, wczesny etap: składnia może się jeszcze zmienić. CI na każdym PR sprawdza i testuje wszystkie projekty z [examples/](examples/README.md), a także Dooma i drugą grę, [tasman](https://github.com/sowalang/tasman). `sowa build` korzysta z Rusta. Szybsze budowanie bez niego (`--native`) działa na razie tylko na macOS na Apple Silicon.
+Wersja 0.2, wczesny etap: składnia może się jeszcze zmienić. CI na każdym PR sprawdza i testuje wszystkie projekty z [examples/](examples/README.md), a także Dooma i drugą grę, [tasman](https://github.com/sowalang/tasman1). `sowa build` korzysta z Rusta. Szybsze budowanie bez niego (`--native`) działa na razie tylko na macOS na Apple Silicon.
 
 Uwagi i krytyka są mile widziane w [Issues](https://github.com/sowalang/sowa/issues).
 

@@ -1,0 +1,111 @@
+// Wszystko idzie przez GraphQL, bo tam zmiana i usunięcie wpisu to też POST, a Http w Sowie ma tylko get i post.
+
+type Question
+  query: String
+  variables: Map<String, String>
+
+type Answer
+  errors: List<Problem> | NoValue
+
+type Problem
+  message: String
+
+type Found
+  data: FoundData
+
+type FoundData
+  repository: FoundRepository
+
+type FoundRepository
+  pull: FoundPull
+
+type FoundPull
+  id: String
+  comments: Comments
+
+type Comments
+  nodes: List<Comment>
+
+type Comment
+  id: String
+  body: String
+  mine: Bool
+
+fn main(terminal: Terminal, github: Http)
+  args = terminal.args()
+  if len(args) != 3
+    fail("podaj: WŁAŚCICIEL/REPO NUMER ZNACZNIK", terminal)
+    return
+  marker = at(args, 2) as Marker or
+    fail("znacznik to komentarz HTML, np. <!-- speed -->", terminal)
+    return
+  pull = read_pull(at(args, 0), at(args, 1)) as PullRequest or
+    fail("nie ma takiego PR: " + at(args, 0) + " " + at(args, 1), terminal)
+    return
+  match save_report(terminal.read(), marker, pull, github)
+    Created => terminal.write("komentarz dodany\n")
+    Updated => terminal.write("komentarz poprawiony\n")
+    Removed => terminal.write("komentarz usunięty\n")
+    NothingToDo => terminal.write("nie ma czego komentować\n")
+    GithubFailed e => fail(e.reason, terminal)
+
+fn fail(message: String, terminal: Terminal)
+  terminal.write_error("comment: " + message + "\n")
+  terminal.exit(1)
+
+fn read_pull(place: String, number: String) -> PullRequest | NotANumber
+  names = split(place, "/")
+  n = try parse_int(number)
+  if len(names) != 2 || n <= 0
+    return NotANumber
+  return PullRequest(owner: at(names, 0), repo: at(names, 1), number: n)
+
+fn save_report(report: String, marker: Marker, pull: PullRequest, github: Http) -> Saved | GithubError
+  found = try find_pull(pull, github)
+  earlier = found.comments.nodes.filter(c => c.mine && starts_with(c.body, marker))
+  if trim(report) == ""
+    for comment in earlier
+      try change("deleteIssueComment", "$id: ID!", "id: $id", put(empty_map(), "id", comment.id), github)
+    if earlier == []
+      return NothingToDo
+    return Removed
+  text = put(empty_map(), "body", comment_text(report, marker))
+  if earlier == []
+    try change("addComment", "$id: ID!, $body: String!", "subjectId: $id, body: $body", put(text, "id", found.id), github)
+    return Created
+  ours = at(earlier, 0)
+  try change("updateIssueComment", "$id: ID!, $body: String!", "id: $id, body: $body", put(text, "id", ours.id), github)
+  return Updated
+
+fn change(name: String, types: String, input: String, values: Map<String, String>, github: Http) -> String | GithubError
+  return ask("mutation(" + types + ") { " + name + "(input: {" + input + "}) { clientMutationId } }", values, github)
+
+fn find_pull(pull: PullRequest, github: Http) -> FoundPull | GithubError
+  comments = "comments(first: 100) { nodes { id body mine: viewerDidAuthor } }"
+  one = "pull: pullRequest(number: " + to_string(pull.number) + ") { id " + comments + " }"
+  query = "query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { " + one + " } }"
+  body = try ask(query, put(put(empty_map(), "owner", pull.owner), "repo", pull.repo), github)
+  found = body as Found or return GithubFailed(reason: "nieoczekiwana odpowiedź GitHuba: " + body)
+  return found.data.repository.pull
+
+// Treść odpowiedzi. GraphQL mówi o błędzie w polu errors, a status jest wtedy i tak 200.
+fn ask(query: String, variables: Map<String, String>, github: Http) -> String | GithubError
+  response = github.post("/graphql", to_json(Question(query: query, variables: variables))) as HttpResponse or
+    return GithubFailed(reason: "GitHub nie odpowiada")
+  if response.status != 200
+    return GithubFailed(reason: "GitHub odpowiedział " + to_string(response.status) + ": " + response.body)
+  answer = response.body as Answer or return GithubFailed(reason: "nieoczekiwana odpowiedź GitHuba: " + response.body)
+  match answer.errors
+    NoValue => return response.body
+    List errors => return GithubFailed(reason: join(errors.map(e => e.message), ", "))
+
+fn comment_text(report: String, marker: Marker) -> String(len(α) <= 65536)
+  whole = marker + "\n" + report
+  if len(whole) <= 65536
+    return whole
+  var short = marker
+  for line in split(report, "\n")
+    if len(short) + len(line) > 65000
+      return short + "\n```\n\nRaport jest ucięty. Cały jest w logu zadania.\n"
+    short = short + "\n" + line
+  return short
