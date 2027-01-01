@@ -1,7 +1,7 @@
-fn int32(n: Int(α >= 0 && α <= 4294967295)) -> Bytes
+fn int32(n: Int(value >= 0 && value <= 4294967295)) -> Bytes
   return bytes([shift_right(n, 24), bit_and(shift_right(n, 16), 255), bit_and(shift_right(n, 8), 255), bit_and(n, 255)])
 
-fn int16(n: Int(α >= 0 && α <= 65535)) -> Bytes
+fn int16(n: Int(value >= 0 && value <= 65535)) -> Bytes
   return bytes([shift_right(n, 8), bit_and(n, 255)])
 
 fn int32_at(b: Bytes, i: Int) -> Int

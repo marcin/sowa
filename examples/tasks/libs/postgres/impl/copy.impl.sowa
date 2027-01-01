@@ -11,15 +11,14 @@ fn with_line(text: Bytes, row: List<Value>) -> Bytes
     if not first
       out = out + to_bytes("\t")
     first = false
-    out = with_field(out, v)
+    // `match` stoi w pętli, bo z osobną funkcją na komórkę milion wierszy wstawiał się o 15% wolniej.
+    match v
+      Int n => out = out + to_bytes(to_string(n))
+      String s => out = with_text(out, to_bytes(s))
+      NoValue => out = out + to_bytes("\\N")
+      Bytes => out = out + to_bytes("\\" + plain(v))
+      _ => out = out + to_bytes(plain(v))
   return out + to_bytes("\n")
-
-fn with_field(out: Bytes, v: Value) -> Bytes
-  match v
-    NoValue => return out + to_bytes("\\N")
-    String s => return with_text(out, to_bytes(s))
-    Bytes => return out + to_bytes("\\" + plain(v))
-    _ => return out + to_bytes(plain(v))
 
 // Ukośnik, tabulator i koniec linii mają w COPY swoje znaczenie, więc zastępuje je ukośnik z literą.
 fn with_text(out: Bytes, text: Bytes) -> Bytes

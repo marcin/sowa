@@ -1,6 +1,8 @@
 # postgres
 
-Biblioteka w języku [Sowa](https://github.com/marcin/sowa): klient bazy PostgreSQL. Cały protokół jest napisany w Sowie: logowanie, zapytania, transakcje i hurtowe wstawianie. W małych zapytaniach i JSON-ie jest w czołówce sterowników, a milion wierszy czyta wolniej niż najlepsze ([pomiary](docs/porownanie.md)). Przykładowy program: [tasks](https://github.com/marcin/sowa/tree/main/examples/tasks).
+Biblioteka w języku [Sowa](https://github.com/sowalang/sowa): klient bazy PostgreSQL. Cały protokół jest napisany w Sowie: logowanie, zapytania, transakcje i hurtowe wstawianie. W małych zapytaniach i JSON-ie jest w czołówce sterowników, a milion wierszy czyta wolniej niż najlepsze ([pomiary](docs/porownanie.md)). Przykładowy program: [tasks](https://github.com/sowalang/sowa/tree/main/examples/tasks).
+
+**Wersje 0.x są próbne.** Funkcje i typy mogą się zmienić w każdej wersji.
 
 ```sh
 sowa add https://github.com/sowalang/postgres
@@ -67,22 +69,30 @@ Zapytanie albo wartości, których nie ma na liście, kończą się `QueryFailed
 - **Hasło** baza sprawdza przez SCRAM-SHA-256, domyślne od PostgreSQL 14. Starego MD5 biblioteka nie zna.
 - **Zerwane połączenie** wraca samo przy następnym zapytaniu. To, które zostało przerwane, kończy się `TcpError` i nie wiadomo, czy baza je wykonała. Biblioteka go nie powtarza.
 - **Powtarzane zapytania** baza analizuje raz na połączenie.
-- **Jedno połączenie na program.** W programie z `Server` długie zapytanie wstrzymuje pozostałe żądania.
+- **Połączenia.** Program z `Server` otwiera ich do 10, więc długie zapytanie nie wstrzymuje innych żądań. Zwykły program ma jedno.
+- **Zmiana, która zależy od obecnej wartości,** musi być jednym zapytaniem, np. `update accounts set balance = balance - $1 where id = $2 and balance >= $1`. Między osobnym `select` a `update` inne żądanie może zmienić ten sam wiersz.
 - **Transakcja** to lista zapytań znana z góry. Zapytanie nie może zależeć od wyniku poprzedniego.
 - **Daty:** `DateTime` w Sowie nie ma strefy ani ułamków sekund, więc `as` je pomija. Pełny zapis daje `texts`.
 - **Duże liczby:** `Int` mieści się w ±2⁵³. Większy `bigint` czyta `texts`.
 
 ## Czego nie ma
 
-Kilku połączeń naraz, `LISTEN`/`NOTIFY`, `COPY` do pliku, wyników czytanych po kawałku (cały wynik jest w pamięci) i adresów przez gniazdo Uniksa.
+`LISTEN`/`NOTIFY`, `COPY` do pliku, wyników czytanych po kawałku (cały wynik jest w pamięci) i adresów przez gniazdo Uniksa.
 
 ## Zmiany w bibliotece
 
 ```sh
 sowa check
 sowa test
+sowa review --base main
 ```
 
-Testy działają bez bazy. Z prawdziwym serwerem, także przez TLS, sprawdza bibliotekę [test w repozytorium Sowy](https://github.com/marcin/sowa/blob/main/compiler/tests/postgres.rs).
+Testy działają bez bazy. Z prawdziwym serwerem, także przez TLS, sprawdza bibliotekę [test w repozytorium Sowy](https://github.com/sowalang/sowa/blob/main/compiler/tests/postgres.rs).
+
+Wynik tych poleceń wklej do opisu PR. Resztę opisu, czyli co ma przejrzeć człowiek, tłumaczy [Opis PR w Sowie](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
 
 Wersja to tag `vX.Y.Z`. Wydanego tagu się nie przesuwa: programy mają w `sowa.toml` hash plików i odrzucą inną treść. Poprawka to zawsze nowa wersja.
+
+## Licencja
+
+[MIT](LICENSE)

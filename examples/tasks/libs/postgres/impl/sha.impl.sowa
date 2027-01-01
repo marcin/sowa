@@ -15,7 +15,7 @@ fn hmac(key: Bytes, text: Bytes) -> Bytes
   inner = digest(added(padded(key, 54), text, 64))
   return digest(added(padded(key, 92), inner, 64))
 
-fn stretched(password: Bytes, salt: Bytes, rounds: Int(α >= 1)) -> Bytes
+fn stretched(password: Bytes, salt: Bytes, rounds: Int(value >= 1)) -> Bytes
   // Początek obu skrótów zależy tylko od hasła, więc liczy się raz, a nie w każdym powtórzeniu.
   inner = padded(password, 54)
   outer = padded(password, 92)

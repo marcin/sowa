@@ -1,6 +1,6 @@
 desc Numery rachunków bankowych IBAN: sprawdzanie i zapis.
 
-type Iban = String(matches(α, "^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$"))
+type Iban = String(matches(value, "^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$"))
   desc Numer bez spacji i wielkimi literami. Kraj, długość i sumę kontrolną sprawdza {read}.
 
 type IbanError = UnknownCountry | WrongLength | WrongCharacter | WrongChecksum

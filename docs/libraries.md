@@ -17,7 +17,7 @@ Polecenie zapisuje źródła biblioteki w `libs/iban/`, a w `sowa.toml` dopisuje
 
 ```toml
 [libraries]
-iban = { git = "https://github.com/sowalang/iban", version = "1.0.1", hash = "sha384-3910e64c…" }
+iban = { git = "https://github.com/sowalang/iban", version = "0.1.0", hash = "sha384-d9b53504…" }
 ```
 
 Jedno i drugie trafia do commita. Dalej sieć nie jest potrzebna: `sowa check`, `test`, `run` i `build` czytają `libs/` i za każdym razem porównują pliki z hashem.
