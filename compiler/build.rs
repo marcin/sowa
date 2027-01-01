@@ -14,7 +14,7 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(sowa_native)");
     println!("cargo::rustc-check-cfg=cfg(sowa_guard)");
     println!("cargo::rustc-check-cfg=cfg(sowa_par)");
-    for f in ["build.rs", "src/rtlib.rs", "src/runtime.rs", "src/ministd.rs", "src/native/help.rs", "src/native/template.rs"] {
+    for f in ["build.rs", "src/rtlib.rs", "src/runtime.rs", "src/runtime/server.rs", "src/ministd.rs", "src/native/help.rs", "src/native/template.rs"] {
         println!("cargo::rerun-if-changed={f}");
     }
     let rustc = std::env::var("RUSTC").unwrap();
@@ -83,11 +83,11 @@ fn template(rustc: &Path, out: &Path, mini: bool) {
         format!(
             "#![no_std]\n#![no_main]\n{}\n#[macro_use]\nextern crate sowa_std as std;\nuse std::prelude::v1::*;\n\
              {module}\nstd::start!(template::run);\n",
-            rtlib::RUNTIME
+            rtlib::runtime()
         )
     } else {
         args.extend(["-C", "panic=unwind"]);
-        format!("{}\n{module}\nfn main() {{\n    template::run()\n}}\n", rtlib::RUNTIME)
+        format!("{}\n{module}\nfn main() {{\n    template::run()\n}}\n", rtlib::runtime())
     };
     std::fs::write(dir.join("main.rs"), code).unwrap();
     run(&args);
