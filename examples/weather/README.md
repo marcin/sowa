@@ -2,14 +2,14 @@
 
 Pogoda w terminalu dla podanego miejsca: teraz, na najbliższe 24 godziny i na siedem dni. Dane są z [Open-Meteo](https://open-meteo.com/), które nie wymaga klucza ani konta.
 
-![Pogoda w Krakowie: rysunek słońca za chmurą, 18°, wykres temperatury na 24 godziny i paski temperatur na siedem dni](widok.png)
+![Pogoda w Krakowie: rysunek słońca za chmurą, 18°, wykres temperatury na 24 godziny i paski temperatur na siedem dni](screenshot.png)
 
 Przykład pokazuje:
 
 - zapytania HTTP do dwóch serwerów. Program łączy się tylko z adresami z [sowa.toml](sowa.toml),
 - JSON zamieniany na typy z warunkami ([src/types.sowa](src/types.sowa)). Odpowiedź, która ich nie spełnia, kończy się komunikatem, a nie dziwnym widokiem,
 - testy bez sieci. Za serwery odpowiadają atrapy ([tests/open_meteo_fake.test.sowa](tests/open_meteo_fake.test.sowa)),
-- cały widok jako przykład w dokumentacji ([docs/widok.md](docs/widok.md)). Test nie przejdzie, gdy zmieni się w nim choć jeden znak.
+- cały widok jako przykład w dokumentacji ([docs/view.md](docs/view.md)). Test nie przejdzie, gdy zmieni się w nim choć jeden znak.
 
 ## Uruchomienie
 
@@ -48,8 +48,8 @@ weather/
     main.test.sowa             testy całego programu na atrapach
     open_meteo_fake.test.sowa  atrapy obu serwerów
   docs/
-    zalozenia.md            skąd są dane, daty, kody pogody, atrapy
-    widok.md                co jest na ekranie, z całym widokiem jako przykładem
+    design.md               skąd są dane, daty, kody pogody, atrapy
+    view.md                 co jest na ekranie, z całym widokiem jako przykładem
 ```
 
 ## Czego nie obsługuje

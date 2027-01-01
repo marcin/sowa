@@ -1,5 +1,5 @@
 desc Miejsce w linii liczone w kolumnach, bo tabulator sięga do następnej wielokrotności 4.
-why zalozenia.md#kolumny
+why design.md#kolumny
 
 type Place
   desc

@@ -132,7 +132,7 @@ Przy pisaniu tej kopii wyszedł też błąd: `parse_money` przy za dużej kwocie
 
 ## Testy
 
-`sowa test` uruchamia 48 przykładów z `src/`, 26 bloków z [zalozenia.md](zalozenia.md) i 19 testów z `tests/`. Kawałek pliku ma w nich zawsze jedną linię, więc granice kawałków są sprawdzane często. Testy mutacyjne (`sowa test --mutate`) wykrywają 349 z 363 zmian w kodzie. Pozostałe 14:
+`sowa test` uruchamia 48 przykładów z `src/`, 26 bloków z [design.md](design.md) i 19 testów z `tests/`. Kawałek pliku ma w nich zawsze jedną linię, więc granice kawałków są sprawdzane często. Testy mutacyjne (`sowa test --mutate`) wykrywają 349 z 363 zmian w kodzie. Pozostałe 14:
 
 - 13 nie zmienia wyniku programu, np. `<` na `<=` przy szukaniu najmniejszej liczby. Sześć z nich wyłącza krótką drogę dla prostych danych, więc program jest tylko wolniejszy,
 - `>=` na `>` w sumie w `stats` ma znaczenie tylko dla dwóch liczb o tej samej wartości bezwzględnej, a wtedy nic nie ginie.

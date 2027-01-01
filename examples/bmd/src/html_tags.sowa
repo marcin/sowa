@@ -1,5 +1,5 @@
 desc Rozpoznawanie HTML-a wpisanego w Markdown. Taki HTML nigdy nie trafia na stronę jako HTML.
-why zalozenia.md#surowy-html
+why design.md#surowy-html
 
 type HtmlBlock = UntilEndTag | UntilComment | UntilInstruction | UntilBracket | UntilCdata | UntilBlankLine
   desc

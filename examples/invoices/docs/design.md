@@ -8,7 +8,7 @@ Reguły są uproszczone na potrzeby przykładu.
 
 - Wszystkie kwoty są w złotych, typ `Money` to liczba dziesiętna, a nie zmiennoprzecinkowa.
 - Ceny pozycji są netto. Brutto zawsze liczymy, nigdy nie zapisujemy ręcznie.
-- Zaokrąglamy do grosza (`round(..., 2)`) w dwóch miejscach: wartość pozycji po rabacie i VAT w każdej stawce. Nigdzie indziej, żeby sumy się nie rozjeżdżały. Szczegóły w [decyzji 001](decyzje/001-vat-od-sumy-w-stawce.md).
+- Zaokrąglamy do grosza (`round(..., 2)`) w dwóch miejscach: wartość pozycji po rabacie i VAT w każdej stawce. Nigdzie indziej, żeby sumy się nie rozjeżdżały. Szczegóły w [decyzji 001](decisions/001-vat-on-rate-total.md).
 - Jedna waluta. Faktur w walutach obcych nie obsługujemy.
 
 ## NIP
@@ -21,7 +21,7 @@ Obliczenia są czyste, a baza, zegar i poczta przychodzą do funkcji jako parame
 
 Jakie zasoby ma program, stoi w `sowa.toml` w sekcji `[resources]`. Runtime przekazuje je do `main` ({main}), a dalej płyną tylko przez parametry, więc pilnuje tego kompilator, a nie ten opis. Tu jest tylko uzasadnienie:
 
-- `Mailer` dostaje tylko {send_invoice}, bo wysyłka jest osobnym krokiem ([decyzja 003](decyzje/003-wysylka-osobno.md)).
+- `Mailer` dostaje tylko {send_invoice}, bo wysyłka jest osobnym krokiem ([decyzja 003](decisions/003-separate-sending.md)).
 - `Clock` dostaje tylko {issue_invoice}: datę odczytuje się raz, przy wystawieniu, a dalej przekazuje jako zwykłą wartość.
 - Funkcje, które tylko czytają z bazy, dostają `DbRead` zamiast `Db`, np. {last_invoice_seq}.
 - W aplikacji webowej komplet uprawnień ma tylko {handle}. Dalej każdy adres dostaje tylko to, czego potrzebuje: zapis formularza ({post_invoice}) nie dostaje `Mailer`, a strona faktury ({get_invoice}) dostaje tylko `DbRead`.

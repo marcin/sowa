@@ -1,5 +1,5 @@
 desc Cały dokument jako HTML.
-why zalozenia.md#dwa-przebiegi
+why design.md#dwa-przebiegi
 
 fn to_html(markdown: String) -> String
   desc

@@ -6,7 +6,7 @@ Program odtwarza efekt `decrypt` z [ttfx](https://github.com/omacom/ttfx), czyli
 ttfx --seed N --frame-rate 0 --ignore-terminal-dimensions decrypt
 ```
 
-przy tym samym `N` w zmiennej `SEED`. Porównanie i pomiary są w [porownanie.md](porownanie.md).
+przy tym samym `N` w zmiennej `SEED`. Porównanie i pomiary są w [comparison.md](comparison.md).
 
 ## Model
 

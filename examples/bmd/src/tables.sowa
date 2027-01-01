@@ -1,5 +1,5 @@
 desc Wiersze tabel: podział na komórki i wyrównanie kolumn.
-why zalozenia.md#tabele
+why design.md#tabele
 
 type Header
   desc Nagłówek tabeli. Wyrównanie w komórkach to wyrównanie całych kolumn.

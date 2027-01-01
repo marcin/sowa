@@ -1000,7 +1000,7 @@ Specyfikacja (src/, docs/, sowa.toml): 5 zmian
   [4] rozszerzenie    read_nip       src/types.sowa:24     parametr: String(len(α) <= 20)  →  String
   [5] zwykłe          line_net       src/invoice.sowa:38   nowy example
 
-Opisy do przejrzenia (docs.lock): uzytkownik/faktury.md#rabat
+Opisy do przejrzenia (docs.lock): user/invoices.md#rabat
 ```
 
 Kategorie mają stałą kolejność i nie wymagają konfiguracji:
@@ -1114,9 +1114,9 @@ Przykłady są osobno, bo to kod, a nie tekst. Czyta się je inaczej niż opis, 
 
 ```
 fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status == Issued) | IssueError
-  doc uzytkownik/faktury.md#wystawianie-faktury
-  why decyzje/002-numeracja-bez-luk.md
-  why decyzje/003-wysylka-osobno.md
+  doc user/invoices.md#wystawianie-faktury
+  why decisions/002-gapless-numbering.md
+  why decisions/003-separate-sending.md
 
   buyer = try read_buyer(form)
   ...
@@ -1125,8 +1125,8 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 ```
 fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
   desc Odejmuje rabat procentowy od kwoty.
-  doc rabaty.md#naliczanie-rabatu
-  why decyzje/rabat-od-brutto.md
+  doc discounts.md#naliczanie-rabatu
+  why decisions/discount-on-gross.md
 
   example apply_discount(100, 20) == 80
   proof apply_discount(total, 0) == total
@@ -1159,7 +1159,7 @@ fn read_discount(input: Int) -> Percent | DiscountError
     Zamienia rabat wpisany przez użytkownika na Percent.
     Wartości spoza zakresu nie są przycinane do 0 albo 100,
     tylko zwracają InvalidDiscount.
-  why decyzje/bez-przycinania-rabatu.md
+  why decisions/no-discount-clamping.md
 ```
 
 Reguły:
@@ -1223,7 +1223,7 @@ example_lines = 5   # linii w jednym przykładzie
 
 ```
 ostrzeżenie: src/invoice.sowa:44 totals ma 4 przykłady (limit 3 z sowa.toml)
-             przenieś część do bloku ```sowa w pliku .md, np. decyzje/001-vat-od-sumy-w-stawce.md
+             przenieś część do bloku ```sowa w pliku .md, np. decisions/001-vat-on-rate-total.md
 ```
 
 Przykład przeniesiony do bloku ` ```sowa ` w `.md` dalej jest testem. Często pasuje tam lepiej: przykład, który udowadnia decyzję, leży przy jej opisie. Przypadki, które niczego nie tłumaczą, a tylko pilnują kodu, należą do `tests/`.
@@ -1231,7 +1231,7 @@ Przykład przeniesiony do bloku ` ```sowa ` w `.md` dalej jest testem. Często p
 Agent, który dostanie takie ostrzeżenie, mógłby po prostu usunąć przykład zamiast go przenieść. Dlatego `sowa check` pokazuje przy każdej funkcji wszystkie jej testy, z kodu i z `.md` razem:
 
 ```
-totals: 2 testy (1 w kodzie, 1 w decyzje/001-vat-od-sumy-w-stawce.md)
+totals: 2 testy (1 w kodzie, 1 w decisions/001-vat-on-rate-total.md)
 ```
 
 Blok ` ```sowa ` liczy się jako test każdej funkcji, którą wywołuje. Spadek liczby testów widać w wyniku i w diffie.
@@ -1242,8 +1242,8 @@ Blok ` ```sowa ` liczy się jako test każdej funkcji, którą wywołuje. Spadek
 
 ```
 desc Faktura, pozycje i sumy.
-why zalozenia.md#kwoty
-why zalozenia.md#obliczenia-i-uprawnienia
+why design.md#kwoty
+why design.md#obliczenia-i-uprawnienia
 
 type Line
   ...
@@ -1265,7 +1265,7 @@ type Line
 5. **Wykrywanie nieaktualnego opisu.** Tekstu nie da się sprawdzić, ale da się wykryć, że mógł się zdezaktualizować. Kompilator zapamiętuje hash sygnatury z warunkami i uprawnieniami z chwili, gdy ktoś zatwierdził opis. Gdy się zmienią, zgłasza ostrzeżenie:
 
    ```
-   ostrzeżenie: rabaty.md#naliczanie-rabatu nie był przeglądany
+   ostrzeżenie: discounts.md#naliczanie-rabatu nie był przeglądany
                 od zmiany apply_discount (zmieniła się sygnatura)
    ```
 

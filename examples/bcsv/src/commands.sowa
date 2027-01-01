@@ -1,9 +1,9 @@
 desc Polecenia: z tekstu CSV robią tekst wyniku.
-why zalozenia.md#polecenia
+why design.md#polecenia
 
 fn answer(command: Command, text: String, headers: Bool, dialect: Dialect) -> String | Failure
   desc Wynik polecenia. Przy błędzie nie ma żadnego wyniku, nawet z wierszy przed błędem.
-  doc zalozenia.md#polecenia
+  doc design.md#polecenia
 
   example answer(Count, "a,b\n1,2\n3,4\n", true, comma()) == "2\t2\n"
   example answer(Headers, "a,\"b,c\"\n", true, comma()) == "1\ta\n2\tb,c\n"
@@ -15,7 +15,7 @@ fn read_and_answer(work: Work, terminal: Terminal, files: Files) -> Answer | Fai
   desc
     Czyta plik albo stdin kawałkami i od razu wypisuje wynik, więc nie trzyma w pamięci całego pliku ani wyniku.
     Gdy błąd jest dalej w pliku, początek wyniku jest już wypisany. `headers` kończy po pierwszym wierszu.
-  doc zalozenia.md#czytanie
+  doc design.md#czytanie
 
   example
     files.write("a.csv", "a,b\n1,2\n") == FileSaved
@@ -47,7 +47,7 @@ fn passes(text: String, operator: Operator, wanted: String) -> Bool
 
 fn stats_line(numbers: List<Float>) -> String
   desc Liczba wartości, suma, najmniejsza, największa, średnia i odchylenie standardowe całej populacji.
-  doc zalozenia.md#statystyki
+  doc design.md#statystyki
 
   example stats_line([2.0, 4.0]) == "2,6.0,2.0,4.0,3.0,1.0"
   example stats_line([]) == "0,0,,,,"

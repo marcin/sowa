@@ -1,12 +1,12 @@
 desc Tekst z wejścia jako prostokąt komórek, tak jak układa go ttfx.
-why zalozenia.md#wejście
+why design.md#wejście
 
 fn read_canvas(input: String) -> List<List<String>>
   desc
     Wiersze od góry, po jednym znaku w komórce. Tab to spacje do najbliższej wielokrotności 4.
     Spacje na końcu wierszy i puste wiersze na końcu znikają, a krótsze wiersze
     dostają spacje do długości najdłuższego.
-  doc zalozenia.md#wejście
+  doc design.md#wejście
 
   example read_canvas("ab\n c\n") == [["a", "b"], [" ", "c"]]
   example read_canvas("a\tb") == [["a", " ", " ", " ", "b"]]

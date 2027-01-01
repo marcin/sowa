@@ -1,5 +1,5 @@
 desc Numeracja faktur: FV/2026/0001, FV/2026/0002, ...
-why decyzje/002-numeracja-bez-luk.md
+why decisions/002-gapless-numbering.md
 
 type InvoiceNumber = String(matches(α, "^FV/[0-9]{4}/[0-9]{4,}$"))
   desc Numer faktury w formacie FV/rok/kolejny numer, np. FV/2026/0042.
@@ -10,7 +10,7 @@ fn format_number(year: Int(α >= 2000 && α <= 9999), seq: Int(α > 0)) -> Invoi
 fn save_with_next_number(buyer: Buyer, lines: List<Line>(len(α) > 0), discount: Percent,
                          issued_on: Date, db: Db) -> Invoice(α.status == Issued) | NumberingFailed
   desc Nadaje kolejny numer i zapisuje fakturę w jednej transakcji.
-  why decyzje/002-numeracja-bez-luk.md
+  why decisions/002-gapless-numbering.md
 
 fn last_invoice_seq(year: Int, db: DbRead) -> Int(α >= 0)
 

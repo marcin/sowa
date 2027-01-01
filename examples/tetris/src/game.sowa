@@ -50,7 +50,7 @@ fn new_game(first: Shape, next: Shape) -> Game
 
 fn step(game: Game, pressed: List<String>, held: List<String>, drawn: Shape) -> Game
   desc Jedna klatka gry. pressed to klawisze naciśnięte teraz, held to trzymane, a drawn to klocek, który będzie następny, gdy obecny spadnie.
-  doc zasady.md#klawisze
+  doc rules.md#klawisze
   example step(new_game(T, I), ["left"], [], O).piece.x == 2
   example step(new_game(T, I), ["space"], [], O).piece == new_game(I, O).piece
 
@@ -68,11 +68,11 @@ fn landed(board: Board, piece: Piece) -> Piece
 
 fn clear_lines(board: Board) -> Cleared
   desc Usuwa pełne wiersze, a to, co było nad nimi, opuszcza.
-  doc zasady.md#punkty
+  doc rules.md#punkty
 
 fn points(count: Int, level: Int) -> Int
   desc Punkty za usunięcie naraz count wierszy.
-  doc zasady.md#punkty
+  doc rules.md#punkty
   example points(1, 1) == 100
   example points(4, 2) == 1600
 

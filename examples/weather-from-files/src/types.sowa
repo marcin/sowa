@@ -1,5 +1,5 @@
 desc Odczyt z pliku i podsumowanie jednej stacji.
-why zalozenia.md#format-pliku
+why design.md#format-pliku
 
 type Station = String(len(α) > 0)
 

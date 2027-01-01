@@ -1,5 +1,5 @@
 desc Punkt wejścia: Markdown ze stdin, HTML na stdout.
-why zalozenia.md#zakres
+why design.md#zakres
 
 fn main(terminal: Terminal)
   desc Czyta całe stdin jako Markdown i wypisuje HTML.

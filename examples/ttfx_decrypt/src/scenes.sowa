@@ -1,6 +1,6 @@
 desc Sceny jednego znaku: pisanie, szybkie i wolne szyfrowanie, odkrycie.
-why zalozenia.md#sceny
-why zalozenia.md#losowanie
+why design.md#sceny
+why design.md#losowanie
 
 fn cipher_symbols() -> List<String>
   desc Znaki szyfru: ASCII 33–126, bloki 9608–9631, ramki 9472–9598 i łacina 174–451.

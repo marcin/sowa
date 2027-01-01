@@ -2,7 +2,7 @@
 
 ## Zakres
 
-Program robi to samo co pięć poleceń oryginalnego `bcsv`: `count`, `headers`, `select`, `filter` i `stats`. Wypisuje dokładnie to samo, razem z komunikatami błędów i kodem wyjścia. Różnice są w [porownanie.md](porownanie.md).
+Program robi to samo co pięć poleceń oryginalnego `bcsv`: `count`, `headers`, `select`, `filter` i `stats`. Wypisuje dokładnie to samo, razem z komunikatami błędów i kodem wyjścia. Różnice są w [comparison.md](comparison.md).
 
 Wynik idzie na stdout, a błąd na stderr, z `bcsv: ` na początku. Kod wyjścia to 0 albo 2.
 

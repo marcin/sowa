@@ -1,9 +1,9 @@
 desc Odczyty temperatury zebrane w raport po stacjach.
-why zalozenia.md#pamięć
+why design.md#pamięć
 
 fn parse_reading(line: String) -> Reading | ReadingError
   desc Wiersz `stacja;temperatura` jako odczyt.
-  doc zalozenia.md#format-pliku
+  doc design.md#format-pliku
 
   example parse_reading("Kraków;12.5") == Reading(station: "Kraków", temperature: 12.5)
   example parse_reading("Suwałki;-20") == Reading(station: "Suwałki", temperature: -20)
@@ -27,7 +27,7 @@ fn average(stats: Stats) -> Float
 
 fn report(stats: Map<Station, Stats>) -> String
   desc Raport po stacjach, alfabetycznie.
-  doc zalozenia.md#raport
+  doc design.md#raport
 
   example report(empty_map()) == ""
   example
@@ -37,7 +37,7 @@ fn report(stats: Map<Station, Stats>) -> String
 
 fn read_stats(path: String, files: Files, terminal: Terminal) -> Map<Station, Stats> | FileError
   desc Podsumowania stacji z pliku. Błędne wiersze pomija, a ich numery wypisuje na stderr.
-  why zalozenia.md#format-pliku
+  why design.md#format-pliku
 
   example
     files.write("odczyty.txt", "Kraków;10\nGdańsk;8\nburza\nKraków;11\n") == FileSaved

@@ -2,7 +2,7 @@
 
 Konwerter Markdowna na HTML. To przepisany na Sowę tryb `--html` programu [bmd](https://github.com/anomalyco/blood/tree/8e8035d/apps/bmd) z repozytorium języka Blood. Oryginał jest na licencji MIT ([LICENSE](LICENSE)).
 
-Program wypisuje co do bajta to samo co `bmd --html`. Jak to sprawdzono i ile trwa sprawdzanie, testowanie, budowanie i działanie w obu językach, opisuje [docs/porownanie.md](docs/porownanie.md).
+Program wypisuje co do bajta to samo co `bmd --html`. Jak to sprawdzono i ile trwa sprawdzanie, testowanie, budowanie i działanie w obu językach, opisuje [docs/comparison.md](docs/comparison.md).
 
 ## Uruchomienie
 
@@ -40,8 +40,8 @@ bmd/
     main.sowa          main(terminal: Terminal)
   impl/                ciała funkcji z src/
   docs/
-    zalozenia.md       co program robi i dlaczego tak
-    porownanie.md      zgodność z oryginałem i pomiary
+    design.md          co program robi i dlaczego tak
+    comparison.md      zgodność z oryginałem i pomiary
 ```
 
 Człowiek czyta `sowa.toml`, `src/` i `docs/`. Tylko `main` dostaje `Terminal`. Reszta to funkcje z tekstu w tekst, bez dostępu do plików, sieci i zegara.
