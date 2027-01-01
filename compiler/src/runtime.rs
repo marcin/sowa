@@ -5982,6 +5982,9 @@ pub struct DbShared {
     path: Option<CString>,
     #[cfg(not(sowa_mini))]
     wal: OnceCell<Option<Box<Wal>>>,
+    // Ten sam plik ma ten sam numer, także przez dwa uprawnienia Db.
+    #[cfg(not(sowa_mini))]
+    file: OnceCell<usize>,
 }
 
 //
@@ -6783,7 +6786,7 @@ impl DbShared {
         // widać w niej niezatwierdzonych zmian.
         #[cfg(not(sowa_mini))]
         if GROUP.get() == Group::Open && self.idle() {
-            outside()?;
+            return Err(over_again());
         }
         let _reset = Reset(self.lib, st);
         self.bind(st, args);
@@ -6832,6 +6835,36 @@ impl DbShared {
     }
     #[cfg(sowa_mini)]
     fn join(self: &Dc<Self>) {}
+    // Przed każdym odczytem i zapisem klucza albo całej kolekcji (None): `crew` pilnuje, żeby żądania, które czekają
+    // na odpowiedź z sieci, nie zmieniały sobie nawzajem danych.
+    #[cfg(not(sowa_mini))]
+    fn touch(&self, coll: &str, key: Option<&str>, write: bool) -> Result<(), Ctl> {
+        if !crew::on() {
+            return Ok(());
+        }
+        let file = *self.file.get_or_init(|| {
+            use std::hash::{Hash, Hasher};
+            use std::os::unix::ffi::OsStrExt;
+            let Some(p) = &self.path else { return self as *const DbShared as usize };
+            let p = std::path::Path::new(std::ffi::OsStr::from_bytes(p.to_bytes()));
+            let mut h = std::hash::DefaultHasher::new();
+            std::fs::canonicalize(p).unwrap_or(p.into()).hash(&mut h);
+            h.finish() as usize
+        });
+        crew::touch(file, coll, key, write)
+    }
+    #[cfg(sowa_mini)]
+    fn touch(&self, _: &str, _: Option<&str>, _: bool) -> Result<(), Ctl> {
+        Ok(())
+    }
+    // Zapis, który nie jest częścią większej transakcji, zostaje w bazie od razu.
+    fn lasting(&self) -> Result<(), Ctl> {
+        #[cfg(not(sowa_mini))]
+        if crew::on() && GROUP.get() != Group::Open && self.idle() {
+            return crew::fix(false);
+        }
+        Ok(())
+    }
 }
 // Wiersz, na którym stoi zapytanie.
 struct DbRow(&'static Sqlite, *mut Stmt3);
@@ -6980,6 +7013,7 @@ pub trait DbCalls {
     // Wyjmuje kolekcję z pamięci. None: program nie czytał jej jeszcze jako listy tego typu.
     fn recall(&self, coll: &str, t: &T) -> Result<Option<Kept>, Ctl>;
     fn keep(&self, k: Kept);
+    fn touch_all(&self, coll: &str) -> Result<(), Ctl>;
     // Zatwierdza albo cofa wspólną transakcję. Zwraca, czy się udało.
     fn end(&self, save: bool) -> bool;
 }
@@ -7047,6 +7081,7 @@ impl<X: Val> Listed<X> {
     }
 }
 fn db_list<X: Val>(db: &dyn DbCalls, coll: &str, t: &T) -> Result<Rc<Vec<X>>, Ctl> {
+    db.touch_all(coll)?;
     let kept = db.recall(coll, t)?;
     let mut keep = kept.is_some();
     if let Some(Kept { coll, t, list: Some(l), fresh, size }) = kept {
@@ -7106,6 +7141,9 @@ impl DbCalls for DbShared {
         }
         all.push(k);
     }
+    fn touch_all(&self, coll: &str) -> Result<(), Ctl> {
+        self.touch(coll, None, false)
+    }
     fn end(&self, save: bool) -> bool {
         let done = save && self.exec("COMMIT").is_ok();
         if !done {
@@ -7122,6 +7160,7 @@ impl DbCalls for DbShared {
                 let coll = disp(&arg(0, "collection"));
                 let t = targs.first().cloned().unwrap_or_else(tany);
                 let mut got = Ok(vsing("NoRow"));
+                self.touch(&coll, Some(&key), false)?;
                 self.rows(self.get, &[&coll, &key], |r| {
                     got = from_text(&t, &r.text(0), usize::MAX);
                     Ok(())
@@ -7137,24 +7176,41 @@ impl DbCalls for DbShared {
             }
             "save" => {
                 let (coll, key, val) = (disp(&arg(0, "collection")), disp(&arg(1, "key")), json(&arg(2, "value"))?);
+                self.touch(&coll, Some(&key), true)?;
                 self.join();
+                self.lasting()?;
                 self.change(self.save, &coll, key, Some(val))?;
                 Ok(V::Unit)
             }
             "delete" => {
+                let (coll, key) = (disp(&arg(0, "collection")), disp(&arg(1, "key")));
+                self.touch(&coll, Some(&key), true)?;
                 self.join();
-                self.change(self.delete, &disp(&arg(0, "collection")), disp(&arg(1, "key")), None)?;
+                self.lasting()?;
+                self.change(self.delete, &coll, key, None)?;
                 Ok(V::Unit)
             }
             // Punkt zapisu ma zawsze tę samą nazwę: w transakcji w transakcji SQLite bierze ostatni.
-            _ => {
+            _ => loop {
                 let f = arg(0, "");
                 self.join();
                 let outer = self.idle();
                 self.run(self.begin, &[])?;
                 let mut undo = Undo(&self, if outer { "ROLLBACK" } else { "ROLLBACK TO sowa; RELEASE sowa" });
                 let inner = V::Cap(Rc::new(Cap::Db(self.clone(), depth + 1)));
-                match apply(&f, inner).and_then(|r| self.run(self.commit, &[]).map(|_| r)) {
+                #[cfg(not(sowa_mini))]
+                let inside = crew::Inside::new();
+                let r = apply(&f, inner);
+                #[cfg(not(sowa_mini))]
+                drop(inside);
+                // Żądanie, które niczego jeszcze nie wysłało, nie zapisze niczego poza wspólnym zapisem, dopóki
+                // czeka na te same dane inne.
+                #[cfg(not(sowa_mini))]
+                let r = match r {
+                    Ok(r) if outer && crew::on() => crew::fix(false).map(|_| r),
+                    r => r,
+                };
+                return match r.and_then(|r| self.run(self.commit, &[]).map(|_| r)) {
                     Ok(r) => {
                         undo.1 = "";
                         Ok(r)
@@ -7162,9 +7218,17 @@ impl DbCalls for DbShared {
                     // Po niektórych błędach SQLite sam cofa całość. Wtedy o błędzie musi wiedzieć zewnętrzna
                     // transakcja, bo jej wcześniejszych zmian też już nie ma.
                     Err(e) if matches!(e.0.why, Why::Db(_)) && (outer || !self.idle()) => Ok(vsing("DbError")),
+                    // Dane zajęło żądanie, które czeka na odpowiedź z sieci. Lambda nie zmienia zmiennych spoza
+                    // siebie, więc po jego końcu można zacząć ją od nowa.
+                    #[cfg(not(sowa_mini))]
+                    Err(_) if outer && crew::postponed() => {
+                        drop(undo);
+                        crew::wait_turn();
+                        continue;
+                    }
                     Err(e) => Err(e),
-                }
-            }
+                };
+            },
         }
     }
 }
@@ -7190,6 +7254,8 @@ fn mkdb(path: &str) -> Result<V, Ctl> {
         path: (path != ":memory:").then_some(c),
         #[cfg(not(sowa_mini))]
         wal: OnceCell::new(),
+        #[cfg(not(sowa_mini))]
+        file: OnceCell::new(),
     };
     if path != ":memory:" {
         // SQLite z macOS po przepisaniu dziennika do bazy obcina jego plik do 32 KB, więc następne zapisy od nowa go
@@ -8628,7 +8694,10 @@ pub fn mk_db(sp: &Spec) -> R {
 pub fn mk_http(sp: &Spec) -> R {
     match (sp.fake, sp.url) {
         (None, None) => terr("Http: brak url ani fake w sowa.toml"),
-        (fake, url) => Ok(V::Cap(Rc::new(Cap::Http { fake, url: url.unwrap_or(""), token_env: sp.token_env, send: http_send }))),
+        (fake, url) => {
+            SENDS.set(SENDS.get() || fake.is_none());
+            Ok(V::Cap(Rc::new(Cap::Http { fake, url: url.unwrap_or(""), token_env: sp.token_env, send: http_send })))
+        }
     }
 }
 pub fn mk_mailer(sp: &Spec) -> R {
@@ -8636,6 +8705,7 @@ pub fn mk_mailer(sp: &Spec) -> R {
         None => terr("Mailer: brak server w sowa.toml"),
         Some(server) => {
             let from = sp.from.unwrap_or("sowa@localhost");
+            SENDS.set(SENDS.get() || server != "memory");
             Ok(V::Cap(Rc::new(Cap::Mailer { server, from, login_env: sp.login_env, send: mail_send })))
         }
     }
@@ -8688,7 +8758,6 @@ pub struct Site {
     listen: &'static str,
     cors: Option<&'static str>,
     public: Option<Public>,
-    #[allow(dead_code)]
     late: Option<&'static [&'static str]>,
 }
 
@@ -8987,6 +9056,28 @@ impl Poll {
     fn fd(&self, i: usize) -> c_int {
         self.events[i].ident as c_int
     }
+    // Co się stało, w bitach libcurl: 1 dane, 2 miejsce na zapis, 4 błąd.
+    fn what(&self, i: usize) -> c_int {
+        let e = &self.events[i];
+        (if e.filter == -2 { 2 } else { 1 }) | if e.flags & 0x4000 != 0 { 4 } else { 0 }
+    }
+    // Przestaje pilnować połączenia, które czeka na dane.
+    fn leave(&self, fd: c_int) {
+        poll_set(self.fd, fd, 1, 0);
+    }
+}
+// Pilnuje obcego deskryptora: `want` i `had` to bity 1 (dane) i 2 (miejsce na zapis), teraz i dotąd.
+#[cfg(all(not(sowa_mini), not(target_os = "linux")))]
+fn poll_set(poll: c_int, fd: c_int, had: c_int, want: c_int) {
+    for (bit, filter) in [(1, -1), (2, -2)] {
+        let flags = match (want & bit != 0, had & bit != 0) {
+            (true, _) => 1,
+            (false, true) => 2,
+            _ => continue,
+        };
+        let e = Poll::event(fd, filter, flags);
+        unsafe { kevent(poll, &e, 1, std::ptr::null_mut(), 0, std::ptr::null()) };
+    }
 }
 
 #[cfg(all(not(sowa_mini), target_os = "linux"))]
@@ -9026,6 +9117,29 @@ impl Poll {
     fn fd(&self, i: usize) -> c_int {
         self.events[i].data as c_int
     }
+    fn what(&self, i: usize) -> c_int {
+        // EPOLLIN i EPOLLHUP, EPOLLOUT, EPOLLERR
+        let e = self.events[i].events;
+        (if e & 0x11 != 0 { 1 } else { 0 }) | (if e & 4 != 0 { 2 } else { 0 }) | if e & 8 != 0 { 4 } else { 0 }
+    }
+    fn leave(&self, fd: c_int) {
+        poll_set(self.fd, fd, 1, 0);
+    }
+}
+#[cfg(all(not(sowa_mini), target_os = "linux"))]
+fn poll_set(poll: c_int, fd: c_int, _had: c_int, want: c_int) {
+    const ADD: c_int = 1;
+    const DEL: c_int = 2;
+    const MOD: c_int = 3;
+    let events = (if want & 1 != 0 { 1 } else { 0 }) | if want & 2 != 0 { 4 } else { 0 };
+    let mut e = Event { events, data: fd as u64 };
+    unsafe {
+        if want == 0 {
+            epoll_ctl(poll, DEL, fd, &mut e);
+        } else if epoll_ctl(poll, ADD, fd, &mut e) == -1 {
+            epoll_ctl(poll, MOD, fd, &mut e);
+        }
+    }
 }
 
 // Wspólny zapis. Zatwierdzenie trwa dłużej niż sam zapis, więc żądania, które przyszły w tej samej chwili, serwer
@@ -9055,9 +9169,11 @@ thread_local! {
 // Przed wszystkim, co zostawia ślad poza bazą. We wspólnym zapisie przerywa żądanie, a serwer powtarza je osobno.
 #[cfg(not(sowa_mini))]
 fn outside() -> Result<(), Ctl> {
+    if crew::on() {
+        return crew::fix(true);
+    }
     if GROUP.get() == Group::Open {
-        // Tego błędu program nie może złapać, a tekstu nikt nie zobaczy.
-        return Err(Ctl::Fail("wspólny zapis".into()));
+        return Err(over_again());
     }
     // Ślad już zostaje, więc późniejszy zapis z tego żądania nie otworzy wspólnego, bo tego nie wolno powtarzać.
     GROUP.set(Group::No);
@@ -9066,6 +9182,12 @@ fn outside() -> Result<(), Ctl> {
 #[cfg(sowa_mini)]
 fn outside() -> Result<(), Ctl> {
     Ok(())
+}
+// Serwer zacznie to żądanie od nowa. Tego błędu program nie może złapać, a tekstu nikt nie zobaczy.
+#[cfg(not(sowa_mini))]
+#[cold]
+fn over_again() -> Ctl {
+    Ctl::Fail("żądanie od nowa".into())
 }
 #[cfg(not(sowa_mini))]
 fn group_end(save: bool) -> bool {
@@ -9079,6 +9201,27 @@ struct Held {
     fd: c_int,
     b: Vec<u8>,
     asked: bool,
+}
+
+// Połączenie, którego żądanie czeka na odpowiedź z sieci: to żądanie, bajty po nim i chwila, w której się zaczęło.
+// Do końca żądania serwer z takiego połączenia nie czyta.
+#[cfg(not(sowa_mini))]
+struct Parked {
+    c: Box<Conn>,
+    fd: c_int,
+    req: Vec<u8>,
+    rest: Vec<u8>,
+    start: std::time::Instant,
+}
+// Co wyszło z jednego żądania.
+#[cfg(not(sowa_mini))]
+enum Did {
+    Reply,
+    // Kłopot we wspólnym zapisie: wszystkie jego żądania od nowa.
+    Again,
+    Parked(usize),
+    // Od nowa, gdy skończy się żądanie, które trzyma te dane.
+    Blocked(crew::Want),
 }
 
 #[cfg(not(sowa_mini))]
@@ -9156,6 +9299,12 @@ struct Srv<'a> {
     alone: std::time::Instant,
     // Ile zdarzeń czeka jeszcze w tym obrocie pętli.
     left: usize,
+    // `redo`: żądania idą osobno.
+    single: bool,
+    // Żądania czekające na sieć, pod numerem zadania, i te, które zaczną od nowa, w kolejności przyjścia.
+    crew: Option<&'static crew::Crew>,
+    parked: std::collections::HashMap<usize, Parked>,
+    blocked: Vec<(crew::Want, Held)>,
 }
 
 #[cfg(not(sowa_mini))]
@@ -9174,7 +9323,7 @@ impl Srv<'_> {
             } else {
                 -1
             };
-            let n = self.poll.wait(ms);
+            let n = self.poll.wait(self.crew.map_or(ms, |c| c.wait_ms(ms)));
             self.tick();
             for i in 0..n {
                 self.left = n - i - 1;
@@ -9183,14 +9332,22 @@ impl Srv<'_> {
                     self.accept(&l);
                 } else if let Some(c) = self.conns.get_mut(fd as usize).and_then(Option::take) {
                     self.turn(c, fd);
+                } else if let Some(c) = self.crew {
+                    c.event(fd, self.poll.what(i));
                 }
             }
             self.settle();
+            if let Some(c) = self.crew {
+                self.go_on(c);
+            }
             // Połączenia, które nie miały nic do odczytania, liczą czas do chwili przed `wait`: później mogły
             // przyjść dane, gdy program zajmował się innym żądaniem.
             if n < EVENTS && before.duration_since(self.swept).as_secs() >= 1 {
                 self.swept = before;
                 self.sweep(before);
+                if let Some(c) = self.crew {
+                    c.sweep();
+                }
             }
             match out_waiting() {
                 0 => since = None,
@@ -9311,6 +9468,72 @@ impl Srv<'_> {
         self.buf = buf;
     }
 
+    // Żądania, które mają już odpowiedź z sieci, a potem te, które czekały na ich koniec.
+    fn go_on(&mut self, crew: &'static crew::Crew) {
+        crew.turn();
+        // Żądanie, które zaraz znowu będzie gotowe, poczeka na następny obrót, po nowych zdarzeniach.
+        let ready: Vec<usize> = std::iter::from_fn(|| crew.next()).collect();
+        for t in ready {
+            self.resume(crew, t);
+        }
+        if crew.freed() {
+            self.left = 0;
+            for (want, h) in std::mem::take(&mut self.blocked) {
+                if crew.held(&want) {
+                    self.blocked.push((want, h));
+                } else if self.poll.watch(h.fd, false, true) {
+                    let Held { mut c, fd, b, asked } = h;
+                    (c.asked, c.seen) = (asked, self.now);
+                    if c.out.is_empty() {
+                        self.requests(c, fd, &b);
+                    } else {
+                        // Klient nie odebrał jeszcze poprzednich odpowiedzi.
+                        (c.inp, c.full) = (b, true);
+                        self.send(c, fd);
+                    }
+                } else {
+                    self.open -= 1;
+                }
+            }
+            self.settle();
+        }
+    }
+    fn resume(&mut self, crew: &'static crew::Crew, t: usize) {
+        GROUP.set(Group::No);
+        let crew::Ran::Done(got) = crew.resume(t) else { return };
+        let Some(Parked { mut c, fd, req, rest, start }) = self.parked.remove(&t) else { return };
+        let Got::Whole(r, _) = http_parse(&req) else { return };
+        self.out.clear();
+        let got = got.and_then(|res| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let mut json = std::mem::take(&mut self.json);
+                json.clear();
+                let code = self.result(res?, &r, &mut json);
+                self.json = json;
+                code
+            }))
+        });
+        self.tick();
+        let code = self.code(got, &r, 0);
+        log(&r, code, start.elapsed());
+        c.out.append(&mut self.out);
+        (c.seen, c.bye) = (self.now, !r.keep);
+        c.full = !c.bye && !rest.is_empty();
+        c.inp = rest;
+        if self.poll.watch(fd, false, true) {
+            self.send(c, fd);
+        } else {
+            self.open -= 1;
+        }
+    }
+    // Połączenie, którego żądanie jeszcze potrwa: odpowiedzi na wcześniejsze wychodzą od razu.
+    fn leave(&mut self, c: &mut Conn, fd: c_int) {
+        c.asked = false;
+        c.out = std::mem::take(&mut self.out);
+        let _ = c.push(self.now);
+        self.poll.leave(fd);
+    }
+
     // Połączenie wraca na swoje miejsce albo się zamyka.
     fn back(&mut self, c: Box<Conn>, fd: c_int, open: bool) {
         if open {
@@ -9339,11 +9562,42 @@ impl Srv<'_> {
                     OUT.with(|o| writeln!(o.borrow_mut(), "niepoprawne żądanie → {}", code));
                     c.bye = true;
                 }
+                // Od nowa idzie zawsze całe `b`, a przed tym żądaniem mogło być takie, które coś już wysłało.
+                Got::Whole(..) if at > 0 && GROUP.get() != Group::Open && self.crew.is_some_and(|c| c.busy()) => {
+                    enough = true;
+                }
                 Got::Whole(r, n) => {
                     // Wspólny zapis otwiera tylko pierwsze żądanie z `b`, żeby od nowa szło zawsze całe `b`.
-                    if !self.answer(&r, at == 0 && (self.left > 0 || n < b.len())) {
+                    let start = std::time::Instant::now();
+                    let did = self.answer(&r, start, at == 0, self.left > 0 || n < b.len());
+                    if let Did::Again = did {
                         self.held.push(Held { c, fd, b: b.to_vec(), asked });
                         return self.redo();
+                    }
+                    if let Did::Blocked(want) = did {
+                        if GROUP.get() == Group::Open {
+                            if self.crew.is_some_and(|c| c.wrote()) && self.held.is_empty() && at == 0 {
+                                group_end(false);
+                                OUT.with(|o| o.borrow_mut().truncate(self.log));
+                            } else if self.crew.is_some_and(|c| c.wrote()) || !group_end(true) {
+                                self.held.push(Held { c, fd, b: b.to_vec(), asked });
+                                return self.redo();
+                            }
+                        }
+                        self.release();
+                        let asked = c.asked;
+                        self.leave(&mut c, fd);
+                        return self.blocked.push((want, Held { c, fd, b: b[at..].to_vec(), asked }));
+                    }
+                    // Żądanie zatwierdziło wspólny zapis w połowie, bo coś wysyła.
+                    if GROUP.get() != Group::Open {
+                        self.release();
+                    }
+                    if let Did::Parked(t) = did {
+                        self.leave(&mut c, fd);
+                        let (req, rest) = (b[at..at + n].to_vec(), b[at + n..].to_vec());
+                        self.parked.insert(t, Parked { c, fd, req, rest, start });
+                        return;
                     }
                     at += n;
                     c.asked = false;
@@ -9401,8 +9655,16 @@ impl Srv<'_> {
         if !group_end(true) {
             return self.redo();
         }
-        for h in std::mem::take(&mut self.held) {
-            self.send(h.c, h.fd);
+        self.release();
+    }
+    // Wysyła odpowiedzi, które czekały na wspólny zapis. W `out` może być już część następnej.
+    fn release(&mut self) {
+        if !self.held.is_empty() {
+            let out = std::mem::take(&mut self.out);
+            for h in std::mem::take(&mut self.held) {
+                self.send(h.c, h.fd);
+            }
+            self.out = out;
         }
     }
 
@@ -9411,58 +9673,73 @@ impl Srv<'_> {
         group_end(false);
         OUT.with(|o| o.borrow_mut().truncate(self.log));
         self.alone = self.now + std::time::Duration::from_secs(1);
+        self.single = true;
         for Held { mut c, fd, b, asked } in std::mem::take(&mut self.held) {
             (c.asked, c.bye) = (asked, false);
             self.requests(c, fd, &b);
         }
+        self.single = false;
     }
 
     // Odpowiedź na jedno żądanie i wiersz w logu. W logu nie ma części adresu po `?`: bywają tam hasła i kody.
     // Panika (błąd w runtime albo w kompilatorze) kończy tylko to żądanie kodem 500, chyba że program
-    // zbudowano z --panic-abort. Zwraca false, gdy kłopot trafił się we wspólnym zapisie.
-    fn answer(&mut self, r: &HttpReq, share: bool) -> bool {
-        let (start, had) = (std::time::Instant::now(), self.out.len());
+    // zbudowano z --panic-abort. `first` i `more`: pierwsze żądanie z tych, które przyszły razem, i czy są następne.
+    fn answer(&mut self, r: &HttpReq, start: std::time::Instant, first: bool, more: bool) -> Did {
+        let had = self.out.len();
         if GROUP.get() != Group::Open {
-            GROUP.set(if share && self.now >= self.alone { Group::May } else { Group::No });
+            // Dopóki inne żądanie czeka na sieć, także jedno żądanie pisze we wspólnej transakcji: gdy trafi na dane,
+            // które tamto trzyma, można je cofnąć i zacząć od nowa.
+            let busy = self.crew.is_some_and(|c| c.busy());
+            let share = first && !self.single && (busy || more && self.now >= self.alone);
+            GROUP.set(if share { Group::May } else { Group::No });
             (self.since, self.log) = (start, out_waiting());
         }
         let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.respond(r)));
         // Program mógł liczyć długo, a `sweep` porównuje z tym czasem ostatni ruch na połączeniu.
         self.tick();
-        let code = match got {
-            Ok(Ok(code)) => code,
-            _ if GROUP.get() == Group::Open => return false,
-            e => {
-                if let Ok(Err(e)) = e {
-                    out_flush();
-                    eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(&e));
-                }
-                self.out.truncate(had);
-                self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
-            }
+        let got = match got {
+            Ok(Ok(Ok(code))) => Ok(Ok(code)),
+            Ok(Ok(Err(t))) => return Did::Parked(t),
+            Ok(Err(e)) => Ok(Err(e)),
+            Err(p) => Err(p),
         };
+        if let Some(c) = self.crew.filter(|_| !matches!(got, Ok(Ok(_)))) {
+            if let Some(w) = c.want() {
+                return Did::Blocked(w);
+            }
+            if c.broken() {
+                return Did::Again;
+            }
+        }
+        if GROUP.get() == Group::Open && !matches!(got, Ok(Ok(_))) {
+            return Did::Again;
+        }
+        let code = self.code(got, r, had);
         let took = start.elapsed();
         if took > HTTP_HOLD && !self.held.is_empty() {
             // Gotowe odpowiedzi czekały na wolne żądanie. Takich może być więcej.
             self.alone = self.now + std::time::Duration::from_secs(1);
         }
-        let t = (took.as_micros() + 50) / 100;
-        OUT.with(|o| {
-            let mut o = o.borrow_mut();
-            o.push_str(r.method);
-            o.push(' ');
-            if r.path.is_ascii() {
-                o.push_str(r.path);
-            } else {
-                // Znaki sterujące spoza ASCII niektóre terminale wykonują jak polecenia.
-                o.extend(r.path.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }));
-            }
-            let _ = writeln!(o, " → {} ({}.{} ms)", code, t / 10, t % 10);
-        });
-        true
+        log(r, code, took);
+        Did::Reply
+    }
+    // Kod odpowiedzi, która jest już w `out`, a po błędzie programu: 500 zamiast tego, co w `out` jest od `had`.
+    fn code(&mut self, got: std::thread::Result<Result<u16, Ctl>>, r: &HttpReq, had: usize) -> u16 {
+        let e = match got {
+            Ok(Ok(code)) => return code,
+            Ok(Err(e)) => Some(e),
+            Err(_) => None,
+        };
+        if let Some(e) = e {
+            out_flush();
+            eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(&e));
+        }
+        self.out.truncate(had);
+        self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
     }
 
-    fn respond(&mut self, r: &HttpReq) -> Result<u16, Ctl> {
+    // Err: żądanie czeka na sieć w zadaniu o tym numerze.
+    fn respond(&mut self, r: &HttpReq) -> Result<Result<u16, usize>, Ctl> {
         let method = match r.method {
             "GET" | "HEAD" => "Get",
             "POST" => "Post",
@@ -9473,13 +9750,13 @@ impl Srv<'_> {
             "OPTIONS" if self.site.cors.is_some() => {
                 let more = "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE\r\n\
                     Access-Control-Allow-Headers: Content-Type\r\nAccess-Control-Max-Age: 600\r\n";
-                return Ok(self.reply(204, more, "", b"", Some(r)));
+                return Ok(Ok(self.reply(204, more, "", b"", Some(r))));
             }
-            _ => return Ok(self.reply(405, "Allow: GET, HEAD, POST, PUT, PATCH, DELETE\r\n", "", b"", Some(r))),
+            _ => return Ok(Ok(self.reply(405, "Allow: GET, HEAD, POST, PUT, PATCH, DELETE\r\n", "", b"", Some(r)))),
         };
         if method == "Get" {
             if let Some((ctype, data)) = self.site.public.and_then(|p| p.file(r.path)) {
-                return Ok(self.reply(200, "", ctype, &data, Some(r)));
+                return Ok(Ok(self.reply(200, "", ctype, &data, Some(r))));
             }
         }
         let mut json = std::mem::take(&mut self.json);
@@ -9491,9 +9768,8 @@ impl Srv<'_> {
         code
     }
 
-    // Woła program. O rodzaju treści decyduje jej typ: Html to strona, String to zwykły tekst, więc znaczniki
-    // z danych nie zadziałają w przeglądarce, a pozostałe wartości wychodzą jako JSON.
-    fn program(&mut self, method: &str, r: &HttpReq, json: &mut String) -> Result<u16, Ctl> {
+    // Woła program.
+    fn program(&mut self, method: &str, r: &HttpReq, json: &mut String) -> Result<Result<u16, usize>, Ctl> {
         let req = self.req.clone();
         let Ty::Rec(n, fs) = &*req else { return terr("Request nie jest rekordem") };
         let mut given = Vec::with_capacity(fs.len());
@@ -9506,7 +9782,19 @@ impl Srv<'_> {
                 k => return terr(format!("serwer nie zna pola {}.{} (są method, path, query i body)", n, k)),
             }));
         }
-        let res = apply(self.handler, V::Rec(Rc::new(Obj { n, f: build(n, fs, given)? })))?;
+        let v = V::Rec(Rc::new(Obj { n, f: build(n, fs, given)? }));
+        let res = match self.crew {
+            None => apply(self.handler, v),
+            Some(c) => match c.run(self.handler, v) {
+                crew::Ran::Done(r) => r.unwrap_or_else(|p| std::panic::resume_unwind(p)),
+                crew::Ran::Parked(t) => return Ok(Err(t)),
+            },
+        };
+        self.result(res?, r, json).map(Ok)
+    }
+    // Odpowiedź z wyniku programu. O rodzaju treści decyduje jej typ: Html to strona, String to zwykły tekst, więc znaczniki
+    // z danych nie zadziałają w przeglądarce, a pozostałe wartości wychodzą jako JSON.
+    fn result(&mut self, res: V, r: &HttpReq, json: &mut String) -> Result<u16, Ctl> {
         let code = match &res {
             V::Var(o) => RESPONSES.iter().find(|(v, _)| *v == own_name(o.n)).map(|(_, code)| (o, *code)),
             _ => None,
@@ -9556,6 +9844,24 @@ impl Srv<'_> {
         }
         code
     }
+}
+
+// Wiersz w logu serwera.
+#[cfg(not(sowa_mini))]
+fn log(r: &HttpReq, code: u16, took: std::time::Duration) {
+    let t = (took.as_micros() + 50) / 100;
+    OUT.with(|o| {
+        let mut o = o.borrow_mut();
+        o.push_str(r.method);
+        o.push(' ');
+        if r.path.is_ascii() {
+            o.push_str(r.path);
+        } else {
+            // Znaki sterujące spoza ASCII niektóre terminale wykonują jak polecenia.
+            o.extend(r.path.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }));
+        }
+        let _ = writeln!(o, " → {} ({}.{} ms)", code, t / 10, t % 10);
+    });
 }
 
 // Nagłówek Date z sekund od 1970 roku, np. „Date: Mon, 28 Dec 2026 01:16:00 GMT”.
@@ -9613,6 +9919,7 @@ fn serve(site: Site, handler: &V) -> R {
         None => lookup("HttpRequest")?,
     };
     SERVING.set(true);
+    let crew = crew::start(site.late, poll.fd);
     let now = std::time::Instant::now();
     let mut srv = Srv {
         site,
@@ -9634,6 +9941,10 @@ fn serve(site: Site, handler: &V) -> R {
         log: 0,
         alone: now,
         left: 0,
+        single: false,
+        crew,
+        parked: Default::default(),
+        blocked: vec![],
     };
     srv.run(l)
 }
@@ -9670,6 +9981,8 @@ const CURLOPT_HTTPHEADER: c_int = 10023;
 const CURLOPT_WRITEFUNCTION: c_int = 20011;
 const CURLOPT_POST: c_int = 47;
 const CURLOPT_POSTFIELDSIZE: c_int = 60;
+const CURLOPT_FRESH_CONNECT: c_int = 74;
+const CURLOPT_FORBID_REUSE: c_int = 75;
 const CURLOPT_NOSIGNAL: c_int = 99;
 const CURLOPT_TIMEOUT_MS: c_int = 155;
 const CURLINFO_RESPONSE_CODE: c_int = 0x200000 + 2;
@@ -9714,6 +10027,21 @@ extern "C" fn curl_write(data: *const u8, size: usize, n: usize, out: *mut u8) -
     size * n
 }
 
+// Własne połączenie. Na używanym już, które druga strona właśnie zamknęła, libcurl wysyła zapytanie drugi raz.
+unsafe fn one_shot(lib: &Curl, h: *mut u8) {
+    unsafe {
+        (lib.setopt)(h, CURLOPT_FRESH_CONNECT, 1 as c_long);
+        (lib.setopt)(h, CURLOPT_FORBID_REUSE, 1 as c_long);
+    }
+}
+// Wysyła zapytanie i czeka na wynik: sam albo oddając w tym czasie wątek innym.
+unsafe fn curl_go(lib: &Curl, h: *mut u8) -> c_int {
+    match HTTP_WAIT.get() {
+        Some(wait) => unsafe { wait(h) },
+        None => unsafe { (lib.perform)(h) },
+    }
+}
+
 type HttpSend = fn(&str, Option<&str>, &str, &str, &str) -> R;
 fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body: &str) -> R {
     let full = format!("{}{}", url.trim_end_matches('/'), path);
@@ -9752,13 +10080,11 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
             (lib.setopt)(h, CURLOPT_POST, 1 as c_long);
             (lib.setopt)(h, CURLOPT_POSTFIELDSIZE, body.len() as c_long);
             (lib.setopt)(h, CURLOPT_POSTFIELDS, c_body.as_ptr());
+            one_shot(lib, h);
         }
         (lib.setopt)(h, CURLOPT_WRITEFUNCTION, curl_write as extern "C" fn(*const u8, usize, usize, *mut u8) -> usize);
         (lib.setopt)(h, CURLOPT_WRITEDATA, &mut out as *mut Vec<u8> as *mut u8);
-        let rc = match HTTP_WAIT.get() {
-            Some(wait) => wait(h),
-            None => (lib.perform)(h),
-        };
+        let rc = curl_go(lib, h);
         (lib.getinfo)(h, CURLINFO_RESPONSE_CODE, &mut code as *mut c_long);
         (lib.cleanup)(h);
         (lib.slist_free_all)(list);
@@ -9781,6 +10107,10 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
 thread_local! {
     // Jak zadanie czeka na odpowiedź. None: zapytanie wysyła zwykły kod i wątek czeka na nie sam.
     static HTTP_WAIT: Cell<Option<unsafe fn(*mut u8) -> c_int>> = const { Cell::new(None) };
+    // Program ma Http albo Mailer, który naprawdę coś wysyła.
+    static SENDS: Cell<bool> = const { Cell::new(false) };
+    // Kto pilnuje głębokości rekurencji po adresie stosu, zmienia tu jego koniec i oddaje poprzedni.
+    pub static LOW: Cell<Option<fn(usize) -> usize>> = const { Cell::new(None) };
 }
 
 // f(i) dla i < n, wyniki w kolejności listy. Zadania zaczynają się po kolei. Po błędzie nowe już się nie
@@ -9817,12 +10147,12 @@ mod tasks {
     const MOST: usize = 16;
     // Pamięć stosu zajmuje dopiero to, czego zadanie dotknie. Pod każdym stosem leży strona, której nie wolno dotknąć.
     const STACK: usize = 256 << 20;
-    const GAP: usize = 64 << 10;
+    pub const GAP: usize = 64 << 10;
 
     // Zapisuje rejestry na stosie, a jego adres pod `save`, i przechodzi na stos `to`, zapisany tak samo.
     #[cfg(target_arch = "aarch64")]
     #[unsafe(naked)]
-    unsafe extern "C" fn switch(save: *mut usize, to: usize) {
+    pub unsafe extern "C" fn switch(save: *mut usize, to: usize) {
         core::arch::naked_asm!(
             "sub sp, sp, #160",
             "stp x19, x20, [sp]",
@@ -9854,10 +10184,10 @@ mod tasks {
     }
     // Rejestry, które `switch` zdejmie ze stosu, i miejsce, w którym leży adres powrotu.
     #[cfg(target_arch = "aarch64")]
-    const FRAME: (usize, usize) = (20, 11);
+    pub const FRAME: (usize, usize) = (20, 11);
     #[cfg(target_arch = "x86_64")]
     #[unsafe(naked)]
-    unsafe extern "C" fn switch(save: *mut usize, to: usize) {
+    pub unsafe extern "C" fn switch(save: *mut usize, to: usize) {
         core::arch::naked_asm!(
             "push rbp",
             "push rbx",
@@ -9878,32 +10208,36 @@ mod tasks {
     }
     // Za adresem powrotu jest jeszcze jedno słowo: funkcja zaczyna się ze stosem przesuniętym o 8 bajtów.
     #[cfg(target_arch = "x86_64")]
-    const FRAME: (usize, usize) = (8, 6);
+    pub const FRAME: (usize, usize) = (8, 6);
 
     unsafe extern "C" {
-        fn mmap(x: *mut u8, n: usize, prot: c_int, flags: c_int, file: c_int, at: i64) -> *mut u8;
-        fn munmap(x: *mut u8, n: usize) -> c_int;
-        fn mprotect(x: *mut u8, n: usize, prot: c_int) -> c_int;
+        pub fn mmap(x: *mut u8, n: usize, prot: c_int, flags: c_int, file: c_int, at: i64) -> *mut u8;
+        pub fn munmap(x: *mut u8, n: usize) -> c_int;
+        pub fn mprotect(x: *mut u8, n: usize, prot: c_int) -> c_int;
     }
 
-    struct Multi {
-        init: unsafe extern "C" fn() -> *mut u8,
-        add: unsafe extern "C" fn(*mut u8, *mut u8) -> c_int,
-        remove: unsafe extern "C" fn(*mut u8, *mut u8) -> c_int,
-        perform: unsafe extern "C" fn(*mut u8, *mut c_int) -> c_int,
-        poll: unsafe extern "C" fn(*mut u8, *mut u8, u32, c_int, *mut c_int) -> c_int,
-        read: unsafe extern "C" fn(*mut u8, *mut c_int) -> *const Msg,
-        cleanup: unsafe extern "C" fn(*mut u8) -> c_int,
+    pub struct Multi {
+        pub init: unsafe extern "C" fn() -> *mut u8,
+        pub add: unsafe extern "C" fn(*mut u8, *mut u8) -> c_int,
+        pub remove: unsafe extern "C" fn(*mut u8, *mut u8) -> c_int,
+        pub perform: unsafe extern "C" fn(*mut u8, *mut c_int) -> c_int,
+        pub poll: unsafe extern "C" fn(*mut u8, *mut u8, u32, c_int, *mut c_int) -> c_int,
+        pub read: unsafe extern "C" fn(*mut u8, *mut c_int) -> *const Msg,
+        pub cleanup: unsafe extern "C" fn(*mut u8) -> c_int,
+        #[cfg(not(sowa_mini))]
+        pub setopt: CurlSetopt,
+        #[cfg(not(sowa_mini))]
+        pub action: unsafe extern "C" fn(*mut u8, c_int, c_int, *mut c_int) -> c_int,
     }
     // CURLMsg z curl/multi.h; `result` leży w unii ze wskaźnikiem.
     #[repr(C)]
-    struct Msg {
-        what: c_int,
-        easy: *mut u8,
-        result: c_int,
+    pub struct Msg {
+        pub what: c_int,
+        pub easy: *mut u8,
+        pub result: c_int,
     }
     // Biblioteka jest już wczytana, bo szuka jej curl(). curl_multi_poll ma libcurl od wersji 7.66 z 2019 roku.
-    fn multi() -> Option<Multi> {
+    pub fn multi() -> Option<Multi> {
         let lib = curl().ok()?;
         let sym = |n: &CStr| unsafe {
             let p = dlsym(lib.handle as *mut u8, n.as_ptr());
@@ -9919,11 +10253,15 @@ mod tasks {
                 poll: std::mem::transmute(sym(c"curl_multi_poll")?),
                 read: std::mem::transmute(sym(c"curl_multi_info_read")?),
                 cleanup: std::mem::transmute(sym(c"curl_multi_cleanup")?),
+                #[cfg(not(sowa_mini))]
+                setopt: std::mem::transmute(sym(c"curl_multi_setopt")?),
+                #[cfg(not(sowa_mini))]
+                action: std::mem::transmute(sym(c"curl_multi_socket_action")?),
             })
         }
     }
 
-    struct Hub<'a> {
+    pub struct Hub<'a> {
         f: &'a dyn Fn(usize) -> bool,
         // Ile jest elementów i który zacznie następne wolne zadanie. Po błędzie next == n.
         n: usize,
@@ -9942,7 +10280,7 @@ mod tasks {
         code: Cell<c_int>,
     }
     thread_local! {
-        static HUB: Cell<*const Hub<'static>> = const { Cell::new(std::ptr::null()) };
+        pub static HUB: Cell<*const Hub<'static>> = const { Cell::new(std::ptr::null()) };
     }
 
     // Zadanie bierze kolejne elementy, dopóki są.
@@ -9989,10 +10327,16 @@ mod tasks {
 
     // false: zadań nie da się uruchomić i nic się nie wykonało.
     pub fn run(n: usize, f: &dyn Fn(usize) -> bool) -> bool {
-        if n < 2 || HTTP_WAIT.get().is_some() || std::env::var("SOWA_THREADS").is_ok_and(|x| x == "1") {
+        // threads.map w zadaniu innego threads.map idzie po kolei.
+        if n < 2 || !HUB.get().is_null() || std::env::var("SOWA_THREADS").is_ok_and(|x| x == "1") {
             return false;
         }
         let Some(m) = multi() else { return false };
+        // W żądaniu serwera na odpowiedzi czeka pętla serwera, a nie ten threads.map.
+        #[cfg(not(sowa_mini))]
+        let served = crew::sends();
+        #[cfg(sowa_mini)]
+        let served = false;
         let count = n.min(MOST);
         let size = count * STACK;
         let flags = if cfg!(target_os = "macos") { 0x1042 } else { 0x4022 };
@@ -10032,9 +10376,9 @@ mod tasks {
                 panic: Cell::new(None),
             };
             HUB.set(&hub as *const Hub as *const Hub<'static>);
-            HTTP_WAIT.set(Some(wait));
-            plan(&hub, &m, handle);
-            HTTP_WAIT.set(None);
+            let before = HTTP_WAIT.replace(Some(wait));
+            plan(&hub, &m, handle, served);
+            HTTP_WAIT.set(before);
             HUB.set(std::ptr::null());
             #[cfg(sowa_mini)]
             std::more_stack(0, 0);
@@ -10048,7 +10392,7 @@ mod tasks {
         true
     }
     // SAFETY: wszystko, co dostaje, jest gotowe do pracy.
-    unsafe fn plan(hub: &Hub, m: &Multi, handle: *mut u8) {
+    unsafe fn plan(hub: &Hub, m: &Multi, handle: *mut u8, served: bool) {
         // Zadania, które mają już odpowiedź, i te, które na nią czekają.
         let (mut ready, mut waiting, mut started) = (std::collections::VecDeque::new(), 0, 0);
         loop {
@@ -10059,6 +10403,18 @@ mod tasks {
                     started - 1
                 }
                 None if waiting == 0 => return,
+                #[cfg(not(sowa_mini))]
+                None if served => {
+                    for (easy, code) in crew::receive() {
+                        if let Some(t) = hub.tasks.iter().position(|t| t.easy.get() == easy) {
+                            hub.tasks[t].easy.set(std::ptr::null_mut());
+                            hub.tasks[t].code.set(code);
+                            waiting -= 1;
+                            ready.push_back(t);
+                        }
+                    }
+                    continue;
+                }
                 None => {
                     let mut left = 0;
                     unsafe {
@@ -10096,6 +10452,12 @@ mod tasks {
             unsafe { switch(hub.home.as_ptr(), task.stack.get()) };
             let easy = task.easy.get();
             if !easy.is_null() {
+                #[cfg(not(sowa_mini))]
+                if served {
+                    crew::send(easy);
+                    waiting += 1;
+                    continue;
+                }
                 if unsafe { (m.add)(handle, easy) } == 0 {
                     waiting += 1;
                 } else {
@@ -10107,7 +10469,718 @@ mod tasks {
         }
     }
     // CURLE_FAILED_INIT
-    const FAILED: c_int = 2;
+    pub const FAILED: c_int = 2;
+}
+
+// ---------- żądania serwera, które czekają na sieć ----------
+//
+// W programie z Http albo Mailer każde żądanie ma swój stos. Gdy czeka na odpowiedź obcego serwera, oddaje wątek
+// pętli serwera, a ta obsługuje następne. Wątek systemu jest dalej jeden, a żądanie oddaje go tylko w `park`, więc
+// między dwoma wysłaniami nikt mu niczego nie zmienia i program nie potrzebuje blokad.
+//
+// Zostaje jedno: dane, które żądanie przeczytało przed wysłaniem, a zapisze po nim. Dwa kliknięcia „wyślij” nie mogą
+// wysłać dwóch faktur, a zapis nie może skasować cudzej zmiany. Dlatego żądanie, które zostawiło już ślad na zewnątrz
+// (`fixed`), trzyma klucze, których dotknęło, aż do swojego końca:
+// - Żądanie bez śladu, któremu coś takiego wchodzi w drogę, przepada, a serwer zaczyna je od nowa, gdy tamto się skończy.
+//   Sprawdza to zapis i pierwsze wysłanie. Zwykły odczyt na nic nie czeka.
+// - Żądanie ze śladem nie może zacząć od nowa, więc czeka w miejscu. Gdy dwa czekałyby na siebie nawzajem, zapis
+//   przechodzi, a drugie dowie się o nim, jeśli samo zechce zapisać to samo, i skończy się błędem.
+// Pilnowane są tylko kolekcje z `Site::late`, czyli te, które program zapisuje po wysłaniu (late.rs).
+//
+// Program bez Http i Mailer nic z tego nie ma: `on()` to jeden odczyt.
+#[cfg(all(not(sowa_mini), not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))))]
+mod crew {
+    use super::*;
+    pub struct Crew;
+    pub enum Ran {
+        Done(std::thread::Result<R>),
+        Parked(usize),
+    }
+    pub struct Want;
+    pub struct Inside;
+    impl Inside {
+        pub fn new() -> Inside {
+            Inside
+        }
+    }
+    impl Drop for Inside {
+        fn drop(&mut self) {}
+    }
+    pub fn on() -> bool {
+        false
+    }
+    pub fn start(_: Option<&'static [&'static str]>, _: c_int) -> Option<&'static Crew> {
+        None
+    }
+    pub fn fix(_: bool) -> Result<(), Ctl> {
+        Ok(())
+    }
+    pub fn sending() -> Result<(), Ctl> {
+        outside()
+    }
+    pub fn touch(_: usize, _: &str, _: Option<&str>, _: bool) -> Result<(), Ctl> {
+        Ok(())
+    }
+    pub fn postponed() -> bool {
+        false
+    }
+    pub fn wait_turn() {}
+    impl Crew {
+        pub fn run(&self, h: &V, v: V) -> Ran {
+            Ran::Done(Ok(apply(h, v)))
+        }
+        pub fn resume(&self, t: usize) -> Ran {
+            Ran::Parked(t)
+        }
+        pub fn next(&self) -> Option<usize> {
+            None
+        }
+        pub fn busy(&self) -> bool {
+            false
+        }
+        pub fn want(&self) -> Option<Want> {
+            None
+        }
+        pub fn wrote(&self) -> bool {
+            false
+        }
+        pub fn broken(&self) -> bool {
+            false
+        }
+        pub fn freed(&self) -> bool {
+            false
+        }
+        pub fn held(&self, _: &Want) -> bool {
+            false
+        }
+        pub fn event(&self, _: c_int, _: c_int) {}
+        pub fn turn(&self) {}
+        pub fn sweep(&self) {}
+        pub fn wait_ms(&self, ms: i64) -> i64 {
+            ms
+        }
+    }
+}
+#[cfg(all(not(sowa_mini), unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+mod crew {
+    use super::tasks::{mmap, mprotect, multi, munmap, switch, Multi, FAILED, FRAME, GAP};
+    use super::*;
+    use std::collections::{HashMap, HashSet, VecDeque};
+    use std::time::{Duration, Instant};
+
+    // Ile żądań może naraz czekać na sieć. Następne czekają, zanim coś wyślą, na koniec któregoś z nich.
+    const MOST: usize = 4000;
+    // Stos taki jak w programie bez Http. Pamięć zajmuje dopiero to, czego żądanie dotknie.
+    const STACK: usize = 512 << 20;
+    // Ile wolnych stosów zostaje na później i ile pamięci może wtedy trzymać jeden.
+    const SPARE: usize = 64;
+    const DEEP: usize = 1 << 20;
+    const NONE: usize = usize::MAX;
+
+    pub struct Crew {
+        late: Option<&'static [&'static str]>,
+        poll: c_int,
+        net: OnceCell<Option<(Multi, *mut u8)>>,
+        // Stos pętli serwera, gdy pracuje zadanie, i numer tego zadania.
+        home: Cell<usize>,
+        now: Cell<usize>,
+        // Zadanie ma stały adres. None: numer jest wolny.
+        tasks: RefCell<Vec<Option<Box<Task>>>>,
+        // Zadania bez żądania.
+        free: RefCell<Vec<usize>>,
+        // Żądania ze śladem, w kolejności, w jakiej go zostawiły.
+        fixed: RefCell<Vec<usize>>,
+        // Zadania, które mogą iść dalej.
+        ready: RefCell<VecDeque<usize>>,
+        // Zapytanie libcurl → zadanie, które na nie czeka.
+        sent: RefCell<HashMap<usize, usize>>,
+        // Deskryptory, których pilnuje libcurl, i chwila, w której chce znowu pracować.
+        files: RefCell<HashMap<c_int, c_int>>,
+        until: Cell<Option<Instant>>,
+        // Skończyło się żądanie ze śladem, więc te, które na nie czekały, mogą zacząć od nowa.
+        freed: Cell<bool>,
+        // Wynik ostatniego żądania bez śladu: na co czeka, czy pisało i czy nie udało się zatwierdzić wspólnego zapisu.
+        want: RefCell<Option<Want>>,
+        wrote: Cell<bool>,
+        broken: Cell<bool>,
+    }
+    pub struct Task {
+        low: usize,
+        sp: Cell<usize>,
+        job: Cell<Option<(*const V, V)>>,
+        done: Cell<Option<std::thread::Result<R>>>,
+        // Zapytania do wysłania i te, które mają już wynik.
+        send: RefCell<Vec<*mut u8>>,
+        got: RefCell<VecDeque<(*mut u8, c_int)>>,
+        // Stan wątku na czas czekania: kto czeka na Http i planista threads.map.
+        line: Cell<(Option<unsafe fn(*mut u8) -> c_int>, *const tasks::Hub<'static>)>,
+        // Zadanie, na którego koniec czeka to.
+        waits: Cell<usize>,
+        fixed: Cell<bool>,
+        // Ślad zostawił zapis, plik albo ekran, a nie wysłanie: o zapisach po nim nic nie wiadomo.
+        strict: Cell<bool>,
+        // Ile transakcji jest otwartych i czy w którejś powstał ślad.
+        inside: Cell<u32>,
+        gone: Cell<bool>,
+        seen: RefCell<Vec<Seen>>,
+    }
+    // Czego dotknęło żądanie w jednej kolekcji.
+    struct Seen {
+        file: usize,
+        coll: String,
+        all: bool,
+        keys: HashSet<String>,
+        // Klucze, które ktoś zmienił od czasu, gdy to żądanie je czytało.
+        stale: HashSet<String>,
+    }
+    pub enum Ran {
+        Done(std::thread::Result<R>),
+        Parked(usize),
+    }
+    // Na co czeka żądanie, które zacznie od nowa.
+    pub enum Want {
+        Data(usize, String, Option<String>),
+        Room,
+    }
+
+    impl Seen {
+        fn hits(&self, key: Option<&str>) -> bool {
+            self.all || key.map_or(!self.keys.is_empty(), |k| self.keys.contains(k))
+        }
+        // Klucz, który jest w obu. Some(None): cała kolekcja.
+        fn common(&self, o: &Seen) -> Option<Option<&str>> {
+            if self.file != o.file || self.coll != o.coll {
+                return None;
+            }
+            match (self.all, o.all) {
+                (true, _) => Some(None).filter(|_| o.hits(None)),
+                (false, true) => self.keys.iter().next().map(|k| Some(&**k)),
+                _ => self.keys.iter().find(|k| o.keys.contains(*k)).map(|k| Some(&**k)),
+            }
+        }
+    }
+
+    thread_local! {
+        static CREW: Cell<Option<&'static Crew>> = const { Cell::new(None) };
+        // Pracuje żądanie, którego trzeba pilnować.
+        static ON: Cell<bool> = const { Cell::new(false) };
+    }
+    #[inline]
+    pub fn on() -> bool {
+        ON.get()
+    }
+    fn current() -> Option<(&'static Crew, &'static Task)> {
+        let c = CREW.get().filter(|_| on())?;
+        Some((c, c.task(c.now.get())))
+    }
+
+    // None: program niczego nie wysyła albo żądania mają iść po kolei.
+    pub fn start(late: Option<&'static [&'static str]>, poll: c_int) -> Option<&'static Crew> {
+        if !SENDS.get() || std::env::var("SOWA_THREADS").is_ok_and(|x| x == "1") {
+            return None;
+        }
+        let c = Box::new(Crew {
+            late,
+            poll,
+            net: OnceCell::new(),
+            home: Cell::new(0),
+            now: Cell::new(NONE),
+            tasks: RefCell::default(),
+            free: RefCell::default(),
+            fixed: RefCell::default(),
+            ready: RefCell::default(),
+            sent: RefCell::default(),
+            files: RefCell::default(),
+            until: Cell::new(None),
+            freed: Cell::new(false),
+            want: RefCell::default(),
+            wrote: Cell::new(false),
+            broken: Cell::new(false),
+        });
+        let first = c.hire()?;
+        c.free.borrow_mut().push(first);
+        // Serwer działa do końca programu.
+        let c: &'static Crew = Box::leak(c);
+        CREW.set(Some(c));
+        Some(c)
+    }
+
+    // Zadanie obsługuje kolejne żądania. Poza nimi na jego stosie nie ma nic do zwolnienia.
+    extern "C" fn enter() -> ! {
+        loop {
+            let (crew, task) = current().unwrap();
+            let (h, v) = task.job.take().unwrap();
+            // SAFETY: serwer trzyma handler do końca programu.
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| apply(unsafe { &*h }, v)));
+            task.done.set(Some(r));
+            // SAFETY: pętla serwera czeka w `go`.
+            unsafe { switch(task.sp.as_ptr(), crew.home.get()) };
+        }
+    }
+
+    // Oddaje wątek pętli serwera, a wraca, gdy jest coś nowego: wynik zapytania albo koniec innego żądania.
+    fn park(crew: &Crew, task: &Task) {
+        // SAFETY: jak w enter. Zadanie threads.map też może tu wejść, bo zapisany jest stos, na którym akurat jest.
+        unsafe { switch(task.sp.as_ptr(), crew.home.get()) };
+    }
+    // Zamiast curl_easy_perform.
+    unsafe fn wait(easy: *mut u8) -> c_int {
+        let Some((crew, task)) = current().filter(|_| sends()) else {
+            // SAFETY: curl() już się udał, bo jest zapytanie.
+            return curl().map_or(FAILED, |lib| unsafe { (lib.perform)(easy) });
+        };
+        task.send.borrow_mut().push(easy);
+        loop {
+            park(crew, task);
+            if let Some((_, code)) = task.got.borrow_mut().pop_front() {
+                return code;
+            }
+        }
+    }
+    // Czy bieżące żądanie może czekać na sieć, oddając wątek. W transakcji nie: trzyma ona blokadę całej bazy.
+    pub fn sends() -> bool {
+        current().is_some_and(|(crew, task)| task.inside.get() == 0 && crew.net().is_some())
+    }
+    // threads.map w żądaniu: wysyła zapytanie, a potem czeka, aż któreś się skończy.
+    pub fn send(easy: *mut u8) {
+        if let Some((_, task)) = current() {
+            task.send.borrow_mut().push(easy);
+        }
+    }
+    pub fn receive() -> Vec<(*mut u8, c_int)> {
+        let Some((crew, task)) = current() else { return vec![] };
+        loop {
+            let got = std::mem::take(&mut *task.got.borrow_mut());
+            if !got.is_empty() {
+                return got.into();
+            }
+            park(crew, task);
+        }
+    }
+
+    // Transakcja programu w toku.
+    pub struct Inside(Option<&'static Task>);
+    impl Inside {
+        pub fn new() -> Inside {
+            let t = current().map(|(_, t)| t);
+            if let Some(t) = t {
+                t.inside.set(t.inside.get() + 1);
+            }
+            Inside(t)
+        }
+    }
+    impl Drop for Inside {
+        fn drop(&mut self) {
+            if let Some(t) = self.0 {
+                t.inside.set(t.inside.get() - 1);
+                if t.inside.get() == 0 {
+                    t.gone.set(false);
+                }
+            }
+        }
+    }
+
+    // Przed odczytem albo zapisem klucza albo całej kolekcji (None).
+    pub fn touch(file: usize, coll: &str, key: Option<&str>, write: bool) -> Result<(), Ctl> {
+        let Some((crew, me)) = current() else { return Ok(()) };
+        let fixed = me.fixed.get();
+        if write && fixed {
+            let seen = me.seen.borrow();
+            let old = |s: &Seen| s.file == file && s.coll == coll && key.is_some_and(|k| s.stale.contains(k));
+            if seen.iter().any(old) {
+                let key = key.unwrap_or_default();
+                return terr(format!("{}/{}: wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci; odczytaj ją jeszcze raz przed zapisem", coll, key));
+            }
+        }
+        while write || fixed {
+            let Some(o) = crew.holder(file, coll, key) else { break };
+            if !fixed {
+                *crew.want.borrow_mut() = Some(Want::Data(file, coll.into(), key.map(String::from)));
+                return Err(over_again());
+            }
+            if crew.circle(o) || me.gone.get() {
+                let o = crew.task(o);
+                for s in o.seen.borrow_mut().iter_mut().filter(|s| write && s.file == file && s.coll == coll) {
+                    s.stale.extend(key.map(String::from));
+                }
+                break;
+            }
+            me.waits.set(o);
+            if me.inside.get() > 0 {
+                return Err(over_again());
+            }
+            while me.waits.get() != NONE {
+                park(crew, me);
+            }
+        }
+        if write && !fixed {
+            crew.wrote.set(true);
+        }
+        let mut seen = me.seen.borrow_mut();
+        let i = seen.iter().position(|s| s.file == file && s.coll == coll).unwrap_or_else(|| {
+            seen.push(Seen { file, coll: coll.into(), all: false, keys: HashSet::new(), stale: HashSet::new() });
+            seen.len() - 1
+        });
+        let s = &mut seen[i];
+        match key {
+            None => {
+                s.all = true;
+                s.stale.clear();
+            }
+            Some(k) => {
+                s.stale.remove(k);
+                if !s.all && !s.keys.contains(k) {
+                    s.keys.insert(k.into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // Transakcję żądania ze śladem przerwały dane, które trzyma inne.
+    pub fn postponed() -> bool {
+        current().is_some_and(|(_, me)| me.waits.get() != NONE)
+    }
+    pub fn wait_turn() {
+        let Some((crew, me)) = current() else { return };
+        while me.waits.get() != NONE {
+            park(crew, me);
+        }
+    }
+
+    // Przed Http i Mailer. Wszystko, co żądanie zapisze później, jest w `late`.
+    pub fn sending() -> Result<(), Ctl> {
+        outside()?;
+        if let Some((_, me)) = current() {
+            me.strict.set(false);
+        }
+        Ok(())
+    }
+    // Przed śladem, którego nie da się cofnąć. `out`: na zewnątrz, a nie w bazie.
+    pub fn fix(out: bool) -> Result<(), Ctl> {
+        let Some((crew, me)) = current() else { return Ok(()) };
+        if !me.fixed.get() {
+            if crew.busy() {
+                if let Some(w) = crew.clash(me) {
+                    *crew.want.borrow_mut() = Some(w);
+                    return Err(over_again());
+                }
+            }
+            if GROUP.get() == Group::Open {
+                // Otwartej transakcji programu nie da się zatwierdzić w połowie, więc serwer zacznie od nowa, osobno.
+                if me.inside.get() > 0 {
+                    return Err(over_again());
+                }
+                // Wspólny zapis z tym, co już w nim jest, także z zapisami innych żądań.
+                if !group_end(true) {
+                    crew.broken.set(true);
+                    return Err(over_again());
+                }
+            }
+            GROUP.set(Group::No);
+            me.fixed.set(true);
+            me.strict.set(true);
+            crew.fixed.borrow_mut().push(crew.now.get());
+        }
+        if out && me.inside.get() > 0 {
+            me.gone.set(true);
+        }
+        Ok(())
+    }
+
+    impl Crew {
+        fn task(&self, t: usize) -> &'static Task {
+            let all = self.tasks.borrow();
+            let t: *const Task = &**all[t].as_ref().unwrap();
+            // SAFETY: zadanie znika dopiero w sweep, gdy nie ma żądania, a wtedy nikt o nie nie pyta.
+            unsafe { &*t }
+        }
+        // Nowe zadanie. None: system nie daje pamięci na stos.
+        fn hire(&self) -> Option<usize> {
+            let flags = if cfg!(target_os = "macos") { 0x1042 } else { 0x4022 };
+            // SAFETY: nowa pamięć, z której korzysta tylko to zadanie.
+            let (low, sp) = unsafe {
+                let low = mmap(std::ptr::null_mut(), STACK, 3, flags, -1, 0);
+                if low as usize == usize::MAX {
+                    return None;
+                }
+                if mprotect(low, GAP, 0) != 0 {
+                    munmap(low, STACK);
+                    return None;
+                }
+                // Tak wygląda stos po `switch` z początku funkcji enter.
+                let sp = (low.add(STACK) as *mut usize).sub(FRAME.0);
+                sp.add(FRAME.1).write(enter as extern "C" fn() -> ! as usize);
+                (low as usize, sp as usize)
+            };
+            let task = Box::new(Task {
+                low,
+                sp: Cell::new(sp),
+                job: Cell::new(None),
+                done: Cell::new(None),
+                send: RefCell::default(),
+                got: RefCell::default(),
+                line: Cell::new((Some(wait), std::ptr::null())),
+                waits: Cell::new(NONE),
+                fixed: Cell::new(false),
+                strict: Cell::new(false),
+                inside: Cell::new(0),
+                gone: Cell::new(false),
+                seen: RefCell::default(),
+            });
+            let mut all = self.tasks.borrow_mut();
+            let t = all.iter().position(Option::is_none).unwrap_or_else(|| {
+                all.push(None);
+                all.len() - 1
+            });
+            all[t] = Some(task);
+            Some(t)
+        }
+
+        // Uruchamia handler w osobnym zadaniu.
+        pub fn run(&self, h: &V, v: V) -> Ran {
+            self.want.take();
+            self.wrote.set(false);
+            self.broken.set(false);
+            let t = self.free.borrow_mut().pop();
+            let Some(t) = t.or_else(|| self.hire()) else {
+                // Nie ma pamięci na następny stos. Gdy skończy się któreś żądanie, zwolni się jego.
+                *self.want.borrow_mut() = Some(Want::Room);
+                return Ran::Done(Ok(Err(over_again())));
+            };
+            self.task(t).job.set(Some((h, v)));
+            self.go(t)
+        }
+        // Wraca do żądania, które czekało.
+        pub fn resume(&self, t: usize) -> Ran {
+            self.go(t)
+        }
+        fn go(&self, t: usize) -> Ran {
+            let task = self.task(t);
+            self.now.set(t);
+            ON.set(true);
+            let line = (HTTP_WAIT.replace(task.line.get().0), tasks::HUB.replace(task.line.get().1));
+            let low = LOW.get().map(|f| (f, f(task.low)));
+            // SAFETY: `sp` zapisał poprzedni switch z tego zadania albo hire.
+            unsafe { switch(self.home.as_ptr(), task.sp.get()) };
+            if let Some((f, low)) = low {
+                f(low);
+            }
+            task.line.set((HTTP_WAIT.replace(line.0), tasks::HUB.replace(line.1)));
+            ON.set(false);
+            self.now.set(NONE);
+            let Some(r) = task.done.take() else {
+                self.post(t, task);
+                return Ran::Parked(t);
+            };
+            if task.fixed.replace(false) {
+                self.fixed.borrow_mut().retain(|x| *x != t);
+                self.freed.set(true);
+                for (i, o) in self.tasks.borrow().iter().enumerate() {
+                    if let Some(o) = o.as_ref().filter(|o| o.waits.get() == t) {
+                        o.waits.set(NONE);
+                        self.wake(i);
+                    }
+                }
+            }
+            task.waits.set(NONE);
+            task.seen.borrow_mut().clear();
+            self.free.borrow_mut().push(t);
+            Ran::Done(r)
+        }
+        fn wake(&self, t: usize) {
+            let mut ready = self.ready.borrow_mut();
+            if !ready.contains(&t) {
+                ready.push_back(t);
+            }
+        }
+        // Następne żądanie, które może iść dalej.
+        pub fn next(&self) -> Option<usize> {
+            self.ready.borrow_mut().pop_front()
+        }
+
+        // Jakieś żądanie ze śladem jeszcze trwa.
+        pub fn busy(&self) -> bool {
+            !self.fixed.borrow().is_empty()
+        }
+        pub fn want(&self) -> Option<Want> {
+            self.want.take()
+        }
+        pub fn wrote(&self) -> bool {
+            self.wrote.get()
+        }
+        pub fn broken(&self) -> bool {
+            self.broken.take()
+        }
+        pub fn freed(&self) -> bool {
+            self.freed.take()
+        }
+        pub fn held(&self, w: &Want) -> bool {
+            match w {
+                Want::Data(file, coll, key) => self.holder(*file, coll, key.as_deref()).is_some(),
+                Want::Room => self.fixed.borrow().len() >= MOST,
+            }
+        }
+        fn guards(&self, t: &Task, coll: &str) -> bool {
+            t.strict.get() || self.late.is_none_or(|l| l.contains(&coll))
+        }
+        // Inne żądanie, które trzyma ten klucz.
+        fn holder(&self, file: usize, coll: &str, key: Option<&str>) -> Option<usize> {
+            let now = self.now.get();
+            self.fixed.borrow().iter().copied().filter(|o| *o != now).find(|o| {
+                let o = self.task(*o);
+                self.guards(o, coll) && o.seen.borrow().iter().any(|s| s.file == file && s.coll == coll && s.hits(key))
+            })
+        }
+        // Dane, których dotknęło to żądanie, a które trzyma już inne.
+        fn clash(&self, me: &Task) -> Option<Want> {
+            let fixed = self.fixed.borrow();
+            if fixed.len() >= MOST {
+                return Some(Want::Room);
+            }
+            let mine = me.seen.borrow();
+            for o in fixed.iter().map(|o| self.task(*o)) {
+                for s in o.seen.borrow().iter().filter(|s| self.guards(o, &s.coll)) {
+                    if let Some(key) = mine.iter().find_map(|m| m.common(s)) {
+                        return Some(Want::Data(s.file, s.coll.clone(), key.map(String::from)));
+                    }
+                }
+            }
+            None
+        }
+        // Zadanie `o` samo czeka, także przez inne, na bieżące.
+        fn circle(&self, mut o: usize) -> bool {
+            while o != NONE && o != self.now.get() {
+                o = self.task(o).waits.get();
+            }
+            o != NONE
+        }
+
+        // libcurl w pętli serwera: mówi, których deskryptorów pilnować, a pętla mówi mu, co się na nich stało.
+        fn net(&self) -> Option<&(Multi, *mut u8)> {
+            self.net
+                .get_or_init(|| {
+                    let m = multi()?;
+                    let me = self as *const Crew as *mut u8;
+                    // SAFETY: typy są takie jak w curl/multi.h, a Crew żyje do końca programu.
+                    unsafe {
+                        let h = (m.init)();
+                        if h.is_null() {
+                            return None;
+                        }
+                        (m.setopt)(h, 20001, on_file as unsafe extern "C" fn(*mut u8, c_int, c_int, *mut u8, *mut u8) -> c_int);
+                        (m.setopt)(h, 10002, me);
+                        (m.setopt)(h, 20004, on_timer as unsafe extern "C" fn(*mut u8, c_long, *mut u8) -> c_int);
+                        (m.setopt)(h, 10005, me);
+                        Some((m, h))
+                    }
+                })
+                .as_ref()
+        }
+        // Wysyła zapytania, które zostawiło zadanie.
+        fn post(&self, t: usize, task: &Task) {
+            for easy in task.send.take() {
+                self.sent.borrow_mut().insert(easy as usize, t);
+                let added = self.net().is_some_and(|(m, h)| unsafe { (m.add)(*h, easy) } == 0);
+                if !added {
+                    self.done(easy, FAILED);
+                }
+            }
+        }
+        fn done(&self, easy: *mut u8, code: c_int) {
+            let Some(t) = self.sent.borrow_mut().remove(&(easy as usize)) else { return };
+            self.task(t).got.borrow_mut().push_back((easy, code));
+            self.wake(t);
+        }
+        // Zdarzenie na deskryptorze, którego nie ma wśród połączeń serwera.
+        pub fn event(&self, fd: c_int, what: c_int) {
+            if !self.files.borrow().contains_key(&fd) {
+                return;
+            }
+            if let Some((m, h)) = self.net() {
+                let mut left = 0;
+                unsafe { (m.action)(*h, fd, what, &mut left) };
+            }
+        }
+        // Po zdarzeniach: czas libcurl i skończone zapytania.
+        pub fn turn(&self) {
+            if self.sent.borrow().is_empty() && self.until.get().is_none() {
+                return;
+            }
+            let Some((m, h)) = self.net() else { return };
+            let mut left = 0;
+            if self.until.get().is_some_and(|t| t <= Instant::now()) {
+                self.until.set(None);
+                // CURL_SOCKET_TIMEOUT
+                unsafe { (m.action)(*h, -1, 0, &mut left) };
+            }
+            loop {
+                // SAFETY: remove zwalnia msg, więc najpierw odczyt. 1: CURLMSG_DONE.
+                unsafe {
+                    let msg = (m.read)(*h, &mut left);
+                    if msg.is_null() {
+                        return;
+                    }
+                    let (what, easy, code) = ((*msg).what, (*msg).easy, (*msg).result);
+                    if what == 1 {
+                        (m.remove)(*h, easy);
+                        self.done(easy, code);
+                    }
+                }
+            }
+        }
+        // Ile najwyżej pętla może czekać na zdarzenia.
+        pub fn wait_ms(&self, ms: i64) -> i64 {
+            if !self.ready.borrow().is_empty() {
+                return 0;
+            }
+            let Some(t) = self.until.get() else { return ms };
+            let left = t.saturating_duration_since(Instant::now()).as_micros().div_ceil(1000) as i64;
+            if ms < 0 { left } else { ms.min(left) }
+        }
+
+        // Oddaje pamięć stosów, których jest na zapas za dużo albo które bardzo urosły.
+        pub fn sweep(&self) {
+            unsafe extern "C" {
+                fn mincore(x: *mut u8, n: usize, out: *mut u8) -> c_int;
+            }
+            let mut free = self.free.borrow_mut();
+            let mut some = 0;
+            let mut i = 0;
+            while i < free.len() && some < 256 {
+                let t = free[i];
+                let (low, mut page) = (self.task(t).low, [0u8; 4]);
+                // SAFETY: cztery najmniejsze strony wewnątrz stosu, więc wynik mieści się w `page`.
+                let deep = unsafe { mincore((low + STACK - DEEP) as *mut u8, 4096, page.as_mut_ptr()) } == 0 && page[0] & 1 != 0;
+                if !deep && free.len() <= SPARE {
+                    i += 1;
+                    continue;
+                }
+                free.remove(i);
+                self.tasks.borrow_mut()[t] = None;
+                // SAFETY: wolne zadanie niczego nie trzyma i nikt do niego nie wróci.
+                unsafe { munmap(low as *mut u8, STACK) };
+                some += 1;
+            }
+        }
+    }
+
+    unsafe extern "C" fn on_file(_: *mut u8, fd: c_int, what: c_int, crew: *mut u8, _: *mut u8) -> c_int {
+        // SAFETY: wskaźnik z `net`.
+        let crew = unsafe { &*(crew as *const Crew) };
+        let mut files = crew.files.borrow_mut();
+        // 4: CURL_POLL_REMOVE, a 1, 2 i 3 to bity jak w poll_set.
+        let want = if what == 4 { 0 } else { what };
+        let had = if want == 0 { files.remove(&fd) } else { files.insert(fd, want) };
+        poll_set(crew.poll, fd, had.unwrap_or(0), want);
+        0
+    }
+    unsafe extern "C" fn on_timer(_: *mut u8, ms: c_long, crew: *mut u8) -> c_int {
+        // SAFETY: wskaźnik z `net`.
+        let crew = unsafe { &*(crew as *const Crew) };
+        crew.until.set((ms >= 0).then(|| Instant::now() + Duration::from_millis(ms as u64)));
+        0
+    }
 }
 
 // ---------- Mailer: SMTP przez libcurl ----------
@@ -10209,7 +11282,8 @@ fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subjec
         (lib.setopt)(h, CURLOPT_UPLOAD, 1 as c_long);
         (lib.setopt)(h, CURLOPT_READFUNCTION, curl_read as extern "C" fn(*mut u8, usize, usize, *mut u8) -> usize);
         (lib.setopt)(h, CURLOPT_READDATA, &mut src as *mut MailBody as *mut u8);
-        let rc = (lib.perform)(h);
+        one_shot(lib, h);
+        let rc = curl_go(lib, h);
         (lib.cleanup)(h);
         (lib.slist_free_all)(rcpt);
         rc
@@ -10241,8 +11315,13 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
         (o, _) => o,
     };
     let nomethod = || terr(format!("linia {}: {} nie ma metody {}", line, show(&o), name));
-    if matches!(&o, V::Cap(c) if !matches!(**c, Cap::Db(..) | Cap::Clock(_) | Cap::Random(_))) {
-        outside()?;
+    if let V::Cap(c) = &o {
+        match **c {
+            Cap::Db(..) | Cap::Clock(_) | Cap::Random(_) => {}
+            #[cfg(not(sowa_mini))]
+            Cap::Http { .. } | Cap::Mailer { .. } => crew::sending()?,
+            _ => outside()?,
+        }
     }
     match &o {
         V::List(xs) => match name {

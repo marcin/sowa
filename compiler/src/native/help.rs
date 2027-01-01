@@ -1238,6 +1238,8 @@ pub mod overflow {
         unsafe {
             let t = pthread_self();
             END = pthread_get_stackaddr_np(t) - pthread_get_stacksize_np(t);
+            // SAFETY: END czyta tylko on_fault, w tym samym wątku.
+            super::LOW.set(Some(|low| std::mem::replace(unsafe { &mut *(&raw mut END) }, low)));
             let alt = AltStack { at: &raw mut ALT as *mut u8, size: 1 << 16, flags: 0 };
             sigaltstack(&alt, std::ptr::null_mut());
             // SA_ONSTACK | SA_SIGINFO

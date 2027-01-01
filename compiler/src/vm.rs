@@ -3255,6 +3255,7 @@ fn on_stack(env: &Env, mutant: Option<&Mutant>, go: impl FnOnce(&mut Vm) + Send)
                 let _work = work;
                 let x = 0u8;
                 LIMIT.store(&raw const x as usize - NATIVE + RESERVE, Relaxed);
+                rt::LOW.set(Some(|low| LIMIT.swap(low + RESERVE, Relaxed) - RESERVE));
                 let mut vm = Vm {
                     env,
                     moves: Moves::new(),
