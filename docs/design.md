@@ -672,7 +672,7 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 - **Zwykły odczyt nigdy nie czeka.** Gdy zapytanie zapisało coś przed wysłaniem, inne mogą to już zobaczyć.
 - **Czekanie w `db.transaction` to błąd kompilacji.** Dotyczy `Http`, `Mailer`, `Tcp` i `clock.sleep`, także w funkcji, którą transakcja wywołuje. Transakcja trzyma całą bazę, więc czekaliby wszyscy. Wysyłaj przed transakcją albo po niej.
 - **Transakcja, która zapisuje też do drugiej bazy**, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
-- **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Odczyt i zapis, które muszą być razem, wyślij w jednym zapytaniu SQL albo w `postgres.transaction`.
+- **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Zapis, który zależy od odczytu, zmieść w jednym zapytaniu SQL, np. `update accounts set balance = balance - $1 where id = $2 and balance >= $1`. `postgres.transaction` tu nie pomoże: bierze listę zapytań znaną z góry, więc żadne nie może zależeć od wyniku poprzedniego.
 - **Obcy serwer ma 10 s na odpowiedź.** Potem program dostaje `HttpError`. Czas, gdy serwer przez co najmniej sekundę zajmuje się czymś innym, np. długim liczeniem, się nie liczy.
 - **Dwa zapytania, które potrzebują nawzajem swoich danych**, nie czekają na siebie bez końca. Jedno może się skończyć błędem „wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci”.
 - **Zatrzymany program nie dokończy zapytań, które czekały.** Gdy faktura wyszła, a program stanął przed `save`, w bazie nie ma śladu wysyłki. Tak samo było, gdy zapytania szły po jednym.
