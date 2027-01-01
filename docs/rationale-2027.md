@@ -24,8 +24,8 @@ Próba: jedno zapytanie czeka 2 s na obcy serwer, a 0,2 s po nim przychodzi zwyk
 | Cecha | Sowa |
 |---|---|
 | Czekanie jednego procesu nie wstrzymuje innych | jest: zapytanie, które czeka, oddaje wątek |
-| Długie liczenie nie wstrzymuje innych | **nie ma, tu Erlang jest lepszy.** Zastępuje to limit `max_request_seconds` |
-| Program używa wszystkich rdzeni | **nie ma, tu Erlang jest lepszy.** Serwer działa na jednym |
+| Długie liczenie nie wstrzymuje innych | jest, gdy liczy się w [`threads.map`](#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01). W Erlangu działa to samo z siebie, więc nie można zapomnieć. W Sowie przed zapomnianym chroni limit `max_request_seconds` |
+| Program używa wszystkich rdzeni | do liczenia w `threads.map` tak. **Same zapytania obsługuje jeden rdzeń, tu Erlang jest lepszy** |
 | Błąd kończy jeden proces | jest, poza rekurencją bez końca |
 | Procesy nie mają wspólnej pamięci | jest: wartości się nie zmieniają, a zmienne nie przeżywają zapytania |
 | Dwa procesy, które zmieniają ten sam wiersz w bazie | **Sowa jest lepsza:** pilnuje tego sama. W Elixirze trzeba pamiętać o blokadzie wiersza, jednym procesie na wiersz albo numerze wersji |
@@ -73,7 +73,7 @@ Apple M3 Ultra, klient na tym samym komputerze, program z `sowa build`. Po stron
 | zwykłe zapytanie w tym czasie, mediana | czeka | 0,07–0,09 ms | 0,14–0,15 ms |
 | pamięć programu po tych próbach | | 38 MB | 199 MB |
 
-Sowa używa przy tym jednego rdzenia, a Elixir wielu. Gdy odpowiedź wymaga dłuższego liczenia, Elixir obsłuży więcej zapytań.
+Sowa używa przy tym jednego rdzenia, a Elixir wielu. Gdy odpowiedź wymaga dłuższego liczenia, trzeba je w Sowie przenieść do [`threads.map`](#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01).
 
 ### Czekanie w transakcji to błąd kompilacji
 
@@ -117,7 +117,7 @@ Odrzucone:
 
 ### Następne kroki
 
-1. **Kilka procesów serwera**, każdy na swoim rdzeniu i z tą samą bazą. To odpowiedź na oba miejsca, w których Erlang jest lepszy. Trudność: pilnowanie kluczy musi wtedy działać między procesami.
+1. **Kilka procesów serwera**, każdy na swoim rdzeniu i z tą samą bazą. Zwykłe zapytania też korzystałyby wtedy z wielu rdzeni. Trudność: pilnowanie kluczy musi wtedy działać między procesami.
 2. **Zadania w tle zapisane w bazie.** Wysłanie e-maila albo faktury nie musi trzymać przeglądarki. Zadanie zapisuje się razem z danymi, przeżywa restart i jest ponawiane. Ponawianie wymaga, żeby druga strona rozpoznała powtórkę, bo inaczej drugie `post` wystawi drugą fakturę.
 
 ### Otwarte pytania
@@ -330,6 +330,35 @@ Dwie zwykłe funkcje w języku. Liczy je runtime, więc `sowa run` i `sowa test`
 - **Podnoszenie ustawień.** Program nie wie, że skrót jest stary i przy udanym logowaniu warto policzyć go od nowa. Dodać funkcję, gdy ustawienia pierwszy raz się zmienią?
 - **Hasło w opisie błędu programu.** Opis na stderr pokazuje parametry funkcji i treść żądania, więc przy błędzie w logowaniu może pokazać hasło. Ukrywać parametry i pola o nazwie `password`?
 
+## Liczenie w serwerze na innych rdzeniach (2027-01-01)
+
+**Stan: zrobione.** `threads.map` w programie z `Server` liczy na innych rdzeniach, a serwer obsługuje w tym czasie inne zapytania ([design.md](design.md#wątki)). Składnia się nie zmieniła.
+
+Pytanie brzmiało: czy jeden wątek nie jest problemem? Przy zwykłych zapytaniach nie, bo jedno zajmuje kilka mikrosekund, a czekanie na sieć i bazę go nie blokuje. Problemem było tylko długie liczenie: raport liczony 1 s zatrzymywał wszystkich na 1 s.
+
+40 elementów `fib(37)` i `fib(38)` w jednym zapytaniu, M3 Ultra (28 rdzeni):
+
+| | Po kolei | Na innych rdzeniach |
+|---|---|---|
+| całe zapytanie | 7,3 s | 0,87 s |
+| zwykłe zapytanie w tym czasie | czeka do końca, więc do 7,3 s | mediana 0,25 ms, 99% poniżej 2,5 ms |
+
+### Jak to działa
+
+- **Zapytanie czeka jak na sieć.** Oddaje wątek serwera, a wraca, gdy ostatni element jest gotowy. Zasady dla bazy są więc te same: danych, które zapytanie przeczytało i zapisze, nie zmieni w tym czasie nikt inny.
+- **Dane są wspólne, bez kopiowania.** Wartości w Sowie się nie zmieniają, więc wątki mogą je czytać razem z serwerem. Uważać trzeba tylko na liczniki odwołań. Wątek zapisuje zmiany u siebie i oddaje je na końcu, a wątek serwera zmienia liczniki instrukcjami atomowymi, ale tylko wtedy, gdy trwa jakieś zlecenie.
+- **Inne serwery nic nie płacą.** Osobny rodzaj runtime dostaje tylko serwer, który liczy w `threads.map`.
+- **Błąd i limit czasu kończą jedno zapytanie.** Element z błędem liczy jeszcze raz wątek serwera, bo tylko on umie złożyć komunikat.
+
+### Odrzucone
+
+- **Kopia danych dla każdego wątku, jak w Erlangu:** kopiowanie dużej listy trwa czasem dłużej niż samo liczenie i podwaja pamięć.
+- **Osobny proces (`fork`):** wynik trzeba by przesyłać między procesami, a `fork` w programie z wątkami i otwartą bazą jest niebezpieczny.
+- **Automatyczne przenoszenie długich zapytań:** między odczytem a zapisem mogłoby wejść inne zapytanie w miejscu, którego w kodzie nie widać. `threads.map` to miejsce pokazuje.
+- **Nowe słowo, np. `background`:** `threads.map` robi to samo i jest już znane.
+- **Jeden rodzaj runtime dla wszystkich serwerów:** zwolniłby też te, które niczego długo nie liczą.
+- **Sprawdzanie czasu w pętlach `for`:** zwolniłoby każdą pętlę. Gdy jeden element z samymi pętlami `for` trwa ponad dwa razy dłużej niż limit, program kończy się z kodem 124.
+
 ## Kto może zatwierdzać (2027-01-01)
 
 **Stan: zrobione.** Opis: [Kto jest na liście](approval.md#kto-jest-na-liście).
@@ -391,7 +420,7 @@ Do kompilatora trafia tylko to, co spełnia choć jeden warunek:
 - **Wymaga uprawnienia.** `Server` z adresem w `sowa.toml` mówi człowiekowi, że program słucha w sieci. Biblioteka nie ma własnych uprawnień.
 - **Musi chronić każdy program.** Ustawień ciasteczek i odpowiedzi 403 dla obcej strony nie da się wyłączyć w nieczytanym `impl/`.
 - **Musi znać typy aplikacji.** `sowa check` zna pola `Request` i warianty `Response`, więc zła nazwa odpowiedzi to błąd kompilacji.
-- **Liczy się tak długo, że zatrzymałoby serwer**, a do tego potrzebuje tego wiele programów i jest na to jeden ustalony sposób. Program działa w jednym wątku i tylko runtime umie policzyć coś obok. Tak jest ze [skrótem hasła](#hasła-password_hash-i-password_matches-2027-01-01). Obrazki i PDF-y nie spełniają tego warunku, bo każdy program chce ich inaczej. Dla nich właściwą drogą są [biblioteki w Ruście](libraries.md#kod-w-ruście), gdy będą mogły być z gita.
+- **Wolniejsza wersja w Sowie byłaby mniej bezpieczna**, a do tego potrzebuje tego wiele programów i jest na to jeden ustalony sposób. Tak jest ze [skrótem hasła](#hasła-password_hash-i-password_matches-2027-01-01): kto wykradł bazę, zgaduje hasła szybkim programem, więc wolny skrót po naszej stronie oznacza słabszą ochronę przy tym samym czekaniu. Samo długie liczenie już nie wystarcza, bo przenosi je na inne rdzenie [`threads.map`](#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01). Obrazki i PDF-y pisze się więc w Sowie, a gdy to za wolne, jako [biblioteki w Ruście](libraries.md#kod-w-ruście), które na razie nie mogą być z gita i liczą na miejscu.
 
 ### Odrzucone
 

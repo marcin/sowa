@@ -918,6 +918,7 @@ macro_rules! helpers_all {
                 bad(nomatch(args(p, n), f, line as usize)).e
             }
             v_orblock() -> usize { bad(orblock_end()).e }
+            v_tried(v: *const V) -> usize { bad(Ctl::Tried((*v).clone())).e }
             v_fn(o: *mut V, code: usize, env: usize, rep: u32) { write(o, V::Fn(closure(code, Env(env, rep)))) }
             v_apply(o: *mut V, f: *const V, x: *mut V) -> Ri { out(o, apply(&*f, read(x))) }
             // Html z kawałków: stały tekst (0) i wartość (jej miejsce, Spot z html.rs).

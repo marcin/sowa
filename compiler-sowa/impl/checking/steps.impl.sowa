@@ -435,9 +435,10 @@ fn check_negate(s: State, value: Expr, line: Int) -> State
   return err(s, line, Text(en: "minus works on numbers, but it gets " + kind, pl: "minus działa na liczbach, a dostaje " + kind))
 
 fn check_cap_field(s: State, f: FieldOf, line: Int) -> State
-  cap = cap_in(type_of(s, f.object))
+  shape = type_of(s, f.object)
+  cap = cap_in(shape)
   if cap == ""
-    return s
+    return check_has_field(s, shape, f, line)
   object = names.expr_text(f.object)
   if contains(names.cap_methods(cap), f.name)
     return err(s, line, Text(
@@ -448,6 +449,58 @@ fn check_cap_field(s: State, f: FieldOf, line: Int) -> State
     en: object + " (" + cap + ") has no field " + f.name,
     pl: object + " (" + cap + ") nie ma pola " + f.name,
   ))
+
+// Błąd, gdy pola nie ma żadna z możliwości typu. Gdy ma je choć jedna, o resztę dba program: checker nie
+// śledzi, co już sprawdziło `is`.
+fn check_has_field(s: State, maybe: MaybeType, f: FieldOf, line: Int) -> State
+  shape = maybe as TypeExpr or return s
+  if field_type(s.env, shape, f.name) is TypeExpr
+    return s
+  var fields = []
+  for x in flat(s.env, shape)
+    match field_names(s.env, x)
+      List found =>
+        for name in found
+          if not contains(fields, name)
+            fields = fields + [name]
+      NoKey => return s
+  if contains(fields, f.name)
+    return s
+  hint = field_hint(s.env, base(s.env, shape), f, fields)
+  return err(s, line, Text(
+    en: shown(s.env, shape) + " has no field " + f.name + hint.en,
+    pl: shown(s.env, shape) + " nie ma pola " + f.name + hint.pl,
+  ))
+
+fn field_hint(env: names.Env, kind: String, f: FieldOf, fields: List<String>) -> Text
+  object = names.expr_text(f.object)
+  if names.builtin_fn(f.name) is not NoKey || names.find_fn(env, f.name) is not NoKey
+    return Text(
+      en: "; it is a function: " + f.name + "(" + object + ")",
+      pl: "; to funkcja: " + f.name + "(" + object + ")",
+    )
+  if contains(["length", "size", "count"], f.name) && contains(["String", "List", "Map", "Bytes"], kind)
+    return Text(en: "; len(" + object + ") gives the length", pl: "; długość daje len(" + object + ")")
+  if len(fields) > 0
+    return Text(en: "; it has: " + join(fields, ", "), pl: "; dostępne: " + join(fields, ", "))
+  return names.no_text()
+
+// Nazwy pól jednej możliwości z flat: rekordu, wariantu albo daty. NoKey, gdy typ jest nieznany.
+fn field_names(env: names.Env, shape: TypeExpr) -> List<String> | NoKey
+  t = shape as NamedType or return NoKey
+  if t.name == "Date"
+    return ["year", "month", "day"]
+  if t.name == "DateTime"
+    return ["year", "month", "day", "hour", "minute", "second"]
+  if names.is_prim(t.name) || t.name == "List" || t.name == "Map"
+    return []
+  match names.record_fields(env, t.name)
+    List fields => return fields
+    NoKey =>
+      variant = try names.find_variant(env, t.name)
+      match variant.fields
+        Fields found => return found.list.map(x => x.name)
+        NoFields => return []
 
 fn check_binary(s: State, e: Expr, b: Binary) -> State
   sides = [b.left, b.right]
@@ -475,7 +528,7 @@ fn lone_variant(s: State, e: Expr) -> String
 fn check_shape(s: State, shape: TypeExpr) -> State
   if s.literals.active
     return check_conds(s, shape)
-  return type_known(s, shape)
+  return check_conds(type_known(s, shape), shape)
 
 fn check_as(s: State, e: Expr, a: AsType) -> State
   var out = want(check_expr(s, a.value), a.value, a.shape)
@@ -735,6 +788,15 @@ fn never_as(have: String, to: String) -> Text
 
 // ---------- warunki typów ----------
 
+fn check_decl_conds(s: State, decl: TypeDecl) -> State
+  match decl.body
+    RecordBody r => return check_field_conds(s, r.fields)
+    Rhs r =>
+      var out = s
+      for x in r.alts
+        out = check_conds(out, x)
+      return out
+
 fn check_conds(s: State, shape: TypeExpr) -> State
   match shape
     UnionType u =>
@@ -757,7 +819,10 @@ fn check_cond(s: State, c: Cond, t: NamedType) -> State
   floor = s.scopes.floor
   plain_type = NamedType(name: t.name, args: t.args, cond: NoCond, fields: NoFields, line: t.line)
   start = declare(open_scope(s), c.param, false, t.line, plain_type)
-  return close_scope(check_expr(start, c.test), floor)
+  out = want_bool(check_expr(start, c.test), c.test, Text(en: "the type condition", pl: "warunek typu"), t.line)
+  // value nie jest zmienną z programu, więc jego nazwy nikt nie zmieni.
+  scopes = close_scope(out, floor).scopes with done: out.scopes.done
+  return out with scopes: scopes
 
 fn check_field_conds(s: State, fields: List<Field>) -> State
   floor = s.scopes.floor

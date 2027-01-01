@@ -1,6 +1,8 @@
 // Co sowa check zgłasza dla Float, Map, Bytes, bitów, Terminal, Files, ExecutableFiles, Window i Speaker, i że poprawne programy
 // nie dostają błędów. Linia, która ma dać błąd, kończy się komentarzem `// błąd: fragment`;
 // kilka fragmentów (także od kilku błędów w tej linii) rozdziela ` & `.
+#[path = "wspolne/fields.rs"]
+mod fields;
 mod wspolne;
 use std::collections::BTreeMap;
 use wspolne::*;
@@ -679,6 +681,12 @@ fn rekordy() -> Int
   return len(m) + ile(xs) + ile(values(m))
 "#,
     );
+}
+
+#[test]
+fn nieznane_pola_i_warunki_w_typach() {
+    check("pola-zle", fields::WRONG);
+    check("pola-dobre", fields::RIGHT);
 }
 
 #[test]

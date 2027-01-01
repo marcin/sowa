@@ -800,12 +800,14 @@ struct Cx {
     // Wspólny typ wartości z return poza końcem funkcji oraz z `try` i `or return`.
     ret: Kt,
     catch: bool,
+    // Lambda jako wartość: `try` oddaje z niej błąd przez Ctl::Tried, a nie jak `return`.
+    lam: bool,
     // Kroki testu: linia, która nie jest przypisaniem, jest sprawdzeniem, także w pętli, w `if` i w lambdzie.
     steps: bool,
 }
 impl Cx {
     fn new(file: &'static str) -> Cx {
-        Cx { file, func: None, params: None, scopes: vec![vec![]], depth: 0, max: 0, refs: vec![], ret: Kt::Never, catch: false, steps: false }
+        Cx { file, func: None, params: None, scopes: vec![vec![]], depth: 0, max: 0, refs: vec![], ret: Kt::Never, catch: false, lam: false, steps: false }
     }
     fn slots(&mut self, n: usize) -> usize {
         let s = self.depth;
@@ -1303,7 +1305,7 @@ impl<'a> Vm<'a> {
     ) -> (Rc<Lam>, Vec<usize>) {
         let mut names: Vec<String> = names.into_iter().filter(|n| cx.find(n).is_some()).collect();
         names.sort();
-        let mut c = Cx { func: cx.func, steps: cx.steps, ..Cx::new(cx.file) };
+        let mut c = Cx { func: cx.func, steps: cx.steps, lam: true, ..Cx::new(cx.file) };
         self.declare(&mut c, param, pkey, pt);
         let mut from = vec![];
         for n in &names {
@@ -1573,6 +1575,7 @@ impl<'a> Vm<'a> {
             cx.ret = Kt::Dyn;
             cx.catch = true;
         }
+        let leave = if cx.lam { Ctl::Tried } else { Ctl::Ret };
         let open = move |f: &mut [V]| -> Rr<rt::Lines> {
             let mut vals = items.eval(f)?.into_iter();
             let o = vals.next().unwrap();
@@ -1584,7 +1587,7 @@ impl<'a> Vm<'a> {
                 }
             }
             match rt::lines_open(o, name, pos, named, line)? {
-                Err(v) if tried => Err(Ctl::Ret(v)),
+                Err(v) if tried => Err(leave(v)),
                 r => Ok(rt::for_lines(r)?),
             }
         };
@@ -1896,9 +1899,10 @@ impl<'a> Vm<'a> {
                 let t = self.is_test(t, cx);
                 cx.ret = Kt::Dyn;
                 cx.catch = true;
+                let leave = if cx.lam { Ctl::Tried } else { Ctl::Ret };
                 dynv(Box::new(move |f| {
                     let v = c(f)?;
-                    if t.test(f, &v) { Err(Ctl::Ret(v)) } else { Ok(v) }
+                    if t.test(f, &v) { Err(leave(v)) } else { Ok(v) }
                 }))
             }
         }

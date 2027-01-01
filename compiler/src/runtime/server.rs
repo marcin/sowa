@@ -546,8 +546,9 @@ pub(super) fn group_end(save: bool) -> bool {
 // Limit czasu jednego żądania (max_request_seconds). Bez limitu UNTIL to zawsze None.
 //
 // Czekanie na sieć kończy się najpóźniej w chwili UNTIL i program dostaje zwykły błąd, więc może jeszcze zapisać, że się
-// nie udało. Następnego wysłania już nie ma: żądanie kończy się kodem 503. Żądania, które liczy bez przerwy, nie da się
-// przerwać w połowie, więc po tym samym czasie strażnik z `limits` kończy cały program.
+// nie udało. Następnego wysłania już nie ma: żądanie kończy się kodem 503. Tak samo kończy się liczenie w `threads.map`,
+// bo wątki sprawdzają czas same. Żądania, które liczy bez przerwy w wątku serwera, nie da się przerwać w połowie, więc
+// po tym samym czasie strażnik z `limits` kończy cały program.
 #[cfg(not(sowa_mini))]
 thread_local! {
     pub(super) static UNTIL: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
@@ -1178,13 +1179,36 @@ impl Srv<'_> {
         };
         if let Some(e) = e {
             out_flush();
-            eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(&e));
+            eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(&e, &self.hidden(r)));
         }
         self.out.truncate(had);
         if TOO_LONG.take() {
             return self.reply(503, "", TEXT, tr("The request took too long.", "Żądanie trwało za długo.").as_bytes(), Some(r));
         }
         self.reply(500, "", TEXT, tr("Program error.", "Błąd programu.").as_bytes(), Some(r))
+    }
+
+    // Nagłówki i ciasteczka, które program czyta. Tylko one mogą trafić do opisu błędu.
+    fn hidden(&self, r: &HttpReq) -> Hidden {
+        let mut h = Hidden::default();
+        let Ty::Rec(_, fs) = &*self.req else { return h };
+        for (k, t) in fs.iter() {
+            let find: &dyn Fn(&str) -> Option<String> = match *k {
+                "headers" => &|k| r.header(k),
+                "cookies" => &|k| r.cookie(k),
+                _ => continue,
+            };
+            let Some((n, fs)) = record_of(t) else { continue };
+            h.types.push(n);
+            for v in fs.iter().filter_map(|(k, _)| find(k)) {
+                // W `Authorization: Bearer klucz` program używa samego klucza.
+                h.texts.extend(v.split_once(' ').map(|(_, key)| key.trim().into()));
+                h.texts.push(v);
+            }
+        }
+        h.texts.retain(|t| !t.is_empty());
+        h.texts.sort_by_key(|t| std::cmp::Reverse(t.len()));
+        h
     }
 
     // Err: żądanie czeka na sieć w zadaniu o tym numerze.
@@ -1404,16 +1428,17 @@ pub(super) fn serve(site: Site, handler: &V) -> R {
     };
     let mut reads = String::new();
     if let Ty::Rec(_, fs) = &*req {
-        let part = |what| fs.iter().find(|(k, _)| *k == what).and_then(|(_, t)| record_of(t));
-        for (k, _) in part("headers").map(|r| r.1).into_iter().flatten() {
+        let headers = fs.iter().find(|(k, _)| *k == "headers").and_then(|(_, t)| record_of(t));
+        for (k, _) in headers.map(|r| r.1).into_iter().flatten() {
             reads = reads + ", " + &k.replace('_', "-");
         }
-        let _ = PRIVATE.set([part("headers"), part("cookies")].into_iter().flatten().map(|r| r.0).collect());
     }
     SERVING.set(true);
     // Połączenie, którego program używał przed `serve`, dostaną żądania.
     tcp::over(crew::me());
     let crew = crew::start(site.late, poll.fd);
+    #[cfg(sowa_back)]
+    par::back::serving();
     let now = std::time::Instant::now();
     let mut srv = Srv {
         site,

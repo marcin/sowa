@@ -109,7 +109,7 @@ fn review_ze_starymi_rozszerzeniami_w_bazie() {
 // Zmiana nazwy pliku z testami zachowuje zatwierdzenie, a test zgubiony przy okazji je unieważnia.
 #[test]
 fn zatwierdzenie_po_zmianie_nazwy_testow() {
-    let two = format!("{}\ntest Kod zero\n  run_main().code == 0\n\ntest Bez błędów\n  run_main().error == \"\"\n", TEST);
+    let two = format!("{}\ntest Kod zero\n  run_main().code == 0\n\ntest Bez błędów\n  run_main().errors == \"\"\n", TEST);
     let all = [("sowa.toml", TOML), ("src/main.sowa", SRC), ("impl/main.impl.sowa", IMPL), ("tests/main.sowa", &two)];
     let dir = files("rozszerzenia-zatwierdzenie", &[&all[..], &[("CODEOWNERS", "src/ @a\nsowa.toml @a\n")]].concat());
     commit(&dir);
