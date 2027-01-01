@@ -26,6 +26,8 @@ fn sprawdzenie_i_przyklady() {
     }
 }
 
+#[path = "wspolne/literaly.rs"]
+mod literaly;
 #[path = "wspolne/only.rs"]
 mod only;
 #[path = "wspolne/watki.rs"]
@@ -122,7 +124,8 @@ mod bootstrap {
             }
         }
         // [program] trafia do nagłówka danych programu, także max_request_seconds przy serwerze.
-        for (name, files) in LIMITS {
+        // Literały w liście na kilka rodzajów liczb mają ten sam typ w obu kompilatorach.
+        for (name, files) in LIMITS.iter().chain(&[("literaly", super::literaly::PROJECT)]) {
             for (path, content) in *files {
                 let file = dir.join(name).join(path);
                 fs::create_dir_all(file.parent().unwrap()).unwrap();

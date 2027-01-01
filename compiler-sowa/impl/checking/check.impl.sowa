@@ -1,5 +1,5 @@
 fn check(project: load.Project, env: names.Env) -> Checked
-  idle = LiteralPass(active: false, found: no_literals(), grown: empty_map(), wanted: empty_map())
+  idle = LiteralPass(active: false, found: no_literals(), grown: empty_map(), wanted: empty_map(), item: false)
   var s = check_signatures(new_state(env, idle), project)
   s = check_tests(check_docs(check_resources(s, project), project), project)
   for file in project.files

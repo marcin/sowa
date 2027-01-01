@@ -103,3 +103,22 @@ Odrzucone:
 - **Pauza `clock.sleep(ms)`.** W serwerze nikogo by nie wstrzymywała. Przydałaby się do ponawiania zapytań. Dziś program, który czeka na gotowy wynik u obcego serwera, musi pytać bez przerwy: w [examples/server](../examples/server/) to ok. 50 tys. pytań w 3 s i tyle samo wierszy w logu.
 - **Testy.** Jak w `tests/` zapisać „drugi klik w czasie wysyłki”? Dziś sprawdzają to tylko testy kompilatora.
 - **Zadania w tle.** Jak wyglądają w kodzie? Czy kolejka jest zwykłą kolekcją aplikacji, którą widać w `src/`, czy Sowa trzyma ją sama?
+
+## Literał obok kwoty w liście na oba typy (2027-01-01)
+
+**Stan: zrobione.** Reguła: [design.md](design.md), „Do zmiennej, listy i słownika z `Float` albo `Money`…”.
+
+### Problem
+
+Biblioteka `postgres` przyjmuje wartości zapytania jako `List<Value>`, a `Value` to m.in. `Int`, `Float` i `Money`. W `[1, price]` literał `1` brał typ od kwoty obok, więc do bazy szło `1.00`, a kolumna `int` odpowiadała błędem `22P02`. Zmienna `id` z wartością 1 w tym samym miejscu działała. W `[1, 2.5]` było podobnie: `1` stawało się `Float`, więc `match` wybierał gałąź `Float`.
+
+### Decyzja
+
+Gdy miejsce, do którego trafia lista, przyjmuje i `Int`, i `Float` albo `Money`, literał zachowuje się jak zmienna: `1` to `Int`, a `2.5` to `Float`. Zamiana literału jest po to, żeby w liście samych kwot dzielenie nie ucinało groszy. W liście na oba typy autor sam napisał, że chce je rozróżniać.
+
+Bez zmian zostaje lista bez takiego typu: `[3, price]` przypisane do zmiennej to dwie kwoty.
+
+### Odrzucone
+
+- **Literał zawsze bierze typ sąsiada.** Ta sama lista znaczyła co innego z literałem i ze zmienną, a `sowa check` nic o tym nie mówił.
+- **Literał zostaje sobą także w `at([3, price], 0) / n` i `sum([…]) / n`, gdy wynik ma typ `Int | Money`.** Typ w tym miejscu ma liczba, a nie lista. Dzielenie zaczęłoby ucinać grosze: z 1,50 robiłoby się 1.
