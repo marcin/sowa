@@ -5,8 +5,8 @@ Zadanie [„Łyżwy”](https://szkopul.edu.pl/problemset/problem/kadKFW3YScAMW8
 | | Sowa | Rozwiązanie organizatorów w C++ |
 |---|---|---|
 | Oficjalne testy | przechodzą wszystkie 16 | |
-| Najdłuższy test | 132 ms | 153 ms |
-| Pamięć | 61 MB | 14 MB |
+| Najdłuższy test | 124 ms | 142 ms |
+| Pamięć | 59 MB | 14 MB |
 
 **Program nie mieści się w limicie pamięci z zadania, czyli w 32 MB.** Przed liczeniem wczytuje wszystkie zmiany, a jest ich do 500 000.
 
@@ -25,7 +25,7 @@ Program nie rozdaje łyżew po każdej zmianie. Sprawdza jedną liczbę w korzen
 Plik w [sample/](sample/) powstał dla tego przykładu i nie pochodzi z zadania.
 
 ```
-$ sowa run --release examples/skates < examples/skates/sample/winter.in
+$ sowa run --release examples/oi/skates < examples/oi/skates/sample/winter.in
 TAK
 TAK
 TAK
@@ -39,5 +39,5 @@ TAK
 Oficjalne testy to [oi16-etap2-lyz.zip](https://www.oi.edu.pl/media/attachment/20110704/oi16-etap2-lyz.zip) ze [strony olimpiady](https://www.oi.edu.pl/l/16oi_ksiazeczka/). Treści zadania ani testów nie ma w repozytorium. Jeden test sprawdzisz tak:
 
 ```sh
-sowa run --release examples/skates < lyz10b.in | diff -w - lyz10b.out
+sowa run --release examples/oi/skates < lyz10b.in | diff -w - lyz10b.out
 ```

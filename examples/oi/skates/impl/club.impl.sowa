@@ -10,7 +10,7 @@ type Node
   // Największy nadmiar kolejnych rozmiarów w dowolnym miejscu.
   best: Int
 
-fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(α) == len(changes)) | ChangeError
+fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(value) == len(changes)) | ChangeError
   feet = club.sizes - club.spare
   var leaves = 1
   while leaves < feet

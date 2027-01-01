@@ -155,7 +155,7 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 - [Serwer zadań](examples/todobackend/): SQLite, REST API i HTMX.
 - [Klient PostgreSQL](https://github.com/sowalang/postgres) napisany w całości w Sowie.
 - [Aplikacja do faktur z KSeF](examples/fakturownia_web/) razem z [wynikiem `sowa review`](examples/fakturownia_web/PR.md), z którego człowiek ją zatwierdza.
-- [Trzy zadania z olimpiad informatycznych](examples/README.md): przechodzą wszystkie oficjalne testy, ale dwa przekraczają limit pamięci.
+- [Trzy zadania z olimpiad informatycznych](examples/oi/): przechodzą wszystkie oficjalne testy, ale dwa przekraczają limit pamięci.
 - [Kompilator Sowy napisany w Sowie](compiler-sowa/docs/compiler.md), który buduje sam siebie.
 
 [Wszystkie przykłady](examples/README.md)

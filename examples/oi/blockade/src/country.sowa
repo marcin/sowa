@@ -3,7 +3,7 @@ desc Kraj, w którym mieszkańcy każdego miasta chcą odwiedzić wszystkie inne
 type Country
   desc Miasta mają numery od 1 do cities.
 
-  cities: Int(α >= 1)
+  cities: Int(value >= 1)
   roads: List<Road>
 
 type Road
@@ -14,7 +14,7 @@ type Road
 
 type CountryError = NoSuchCity | NotConnected
 
-fn lost_meetings(country: Country) -> List<Int>(len(α) == country.cities) | CountryError
+fn lost_meetings(country: Country) -> List<Int>(len(value) == country.cities) | CountryError
   desc
     Dla każdego miasta: ile spotkań się nie odbędzie, gdy nie da się do niego wjechać, wyjechać z niego ani przez nie przejechać.
     Spotkanie to wyjazd z jednego miasta do drugiego, więc każda para miast to dwa spotkania.

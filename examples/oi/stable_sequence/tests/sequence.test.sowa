@@ -1,4 +1,4 @@
-fn longest_stable(numbers: Sequence) -> List<Int>(len(α) <= len(numbers))
+fn longest_stable(numbers: Sequence) -> List<Int>(len(value) <= len(numbers))
   example longest_stable([]) == []
   example longest_stable([1]) == [1]
   // Jedynka nie ma wspólnego dzielnika nawet z drugą jedynką.

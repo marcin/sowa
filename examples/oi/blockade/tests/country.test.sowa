@@ -1,4 +1,4 @@
-fn lost_meetings(country: Country) -> List<Int>(len(α) == country.cities) | CountryError
+fn lost_meetings(country: Country) -> List<Int>(len(value) == country.cities) | CountryError
   example lost_meetings(Country(cities: 1, roads: [])) == [0]
   // Trójkąt: po zablokowaniu jednego miasta między dwoma pozostałymi nadal da się jeździć.
   example lost_meetings(connected([0, 1], [0, 2])) == [4, 4, 4]
@@ -14,7 +14,7 @@ fn lost_meetings(country: Country) -> List<Int>(len(α) == country.cities) | Cou
   example lost_meetings(Country(cities: 2, roads: [Road(from: 1, to: 0)])) == NoSuchCity
   example lost_meetings(Country(cities: 3, roads: [Road(from: 2, to: 3)])) == NotConnected
 
-fn connected(links: List<Int(α >= 0 && α <= 1000)>, extra: List<Int(α >= 0 && α <= 1000)>) -> Country
+fn connected(links: List<Int(value >= 0 && value <= 1000)>, extra: List<Int(value >= 0 && value <= 1000)>) -> Country
   desc
     Kraj, w którym wszędzie da się dojechać. Każda liczba z links dodaje miasto i łączy je z jednym z wcześniejszych,
     a każde dwie kolejne liczby z extra dodają drogę. Liczba 0 to miasto 1, a za ostatnim miastem znów jest pierwsze.

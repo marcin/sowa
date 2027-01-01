@@ -5,8 +5,8 @@ Zadanie [„Blokada”](https://szkopul.edu.pl/problemset/problem/JkT6CwdepjCQnJ
 | | Sowa | Rozwiązanie organizatorów w C++ |
 |---|---|---|
 | Oficjalne testy | przechodzą wszystkie 16 | |
-| Najdłuższy test | 36 ms | 95 ms |
-| Pamięć | 40 MB | 20 MB |
+| Najdłuższy test | 35 ms | 98 ms |
+| Pamięć | 43 MB | 20 MB |
 
 **Program nie mieści się w limicie pamięci z zadania, czyli w 32 MB.**
 
@@ -25,7 +25,7 @@ Program przechodzi kraj raz, bez rekurencji, i z tego jednego przejścia wie, na
 Plik w [sample/](sample/) powstał dla tego przykładu i nie pochodzi z zadania. Opisuje dwa trójkąty miast połączone mostem i dwa miasta na uboczu.
 
 ```
-$ sowa run --release examples/blockade < examples/blockade/sample/two_bridges.in
+$ sowa run --release examples/oi/blockade < examples/oi/blockade/sample/two_bridges.in
 16
 16
 40
@@ -40,5 +40,5 @@ $ sowa run --release examples/blockade < examples/blockade/sample/two_bridges.in
 Oficjalne testy to [oi15-etap2-blo.zip](https://www.oi.edu.pl/media/attachment/20110704/oi15-etap2-blo.zip) ze [strony olimpiady](https://www.oi.edu.pl/l/15oi_ksiazeczka/). Treści zadania ani testów nie ma w repozytorium. Jeden test sprawdzisz tak:
 
 ```sh
-sowa run --release examples/blockade < blo10.in | diff -w - blo10.out
+sowa run --release examples/oi/blockade < blo10.in | diff -w - blo10.out
 ```

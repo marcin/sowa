@@ -5,7 +5,7 @@ Zadanie [„Stabilny ciąg”](https://oij.edu.pl/oij16/etap3/zadania/sta/stazad
 | | |
 |---|---|
 | Oficjalne testy | przechodzą wszystkie 75 |
-| Najdłuższy test | 13 ms, a na jednym rdzeniu 39 ms |
+| Najdłuższy test | 12 ms, a na jednym rdzeniu 39 ms |
 | Limit czasu w zadaniu | 0,5–1 s dla C++, 2–30 s dla Pythona |
 | Pamięć | 15 MB, a limit to 512 MB |
 
@@ -24,7 +24,7 @@ Program rozkłada każdą liczbę na czynniki pierwsze i pamięta, gdzie ostatni
 Plik w [sample/](sample/) powstał dla tego przykładu i nie pochodzi z zadania.
 
 ```
-$ sowa run --release examples/stable_sequence < examples/stable_sequence/sample/fifteen.in
+$ sowa run --release examples/oi/stable_sequence < examples/oi/stable_sequence/sample/fifteen.in
 9
 1 4 5 6 9 11 12 14 15
 ```

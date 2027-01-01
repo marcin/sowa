@@ -1,10 +1,10 @@
 desc Ciąg stabilny: każde dwie kolejne liczby mają wspólny dzielnik większy od 1.
 
-type Number = Int(α >= 1 && α <= 100000000)
+type Number = Int(value >= 1 && value <= 100000000)
 
 type Sequence = List<Number>
 
-fn longest_stable(numbers: Sequence) -> List<Int>(len(α) <= len(numbers))
+fn longest_stable(numbers: Sequence) -> List<Int>(len(value) <= len(numbers))
   desc
     Numery liczb, które zostają, żeby ciąg był stabilny i jak najdłuższy. Pierwsza liczba ma numer 1.
     Gdy da się to zrobić na kilka sposobów, wybiera jeden z nich.

@@ -1,6 +1,7 @@
 # Kompilator i przykładowe projekty: build, testy, zatwierdzenie specyfikacji i raport sowa review w PR,
 # a obok porównanie szybkości programów z main.
-# Przykłady to projekty examples/*/sowa.toml, a narzędzia, których używa ten workflow, to tools/*/sowa.toml.
+# Przykłady to projekty examples/*/sowa.toml i w grupach, np. examples/oi/*/sowa.toml, a narzędzia, których
+# używa ten workflow, to tools/*/sowa.toml.
 # examples/*.sowa to szkice do czytania, nie do kompilacji.
 name: sowa
 
@@ -103,7 +104,7 @@ jobs:
       - name: sowa check i sowa test (bez rustc i przez rustc)
         if: github.event_name != 'pull_request_review'
         run: |
-          for t in examples/*/sowa.toml tools/*/sowa.toml; do
+          for t in examples/*/sowa.toml examples/*/*/sowa.toml tools/*/sowa.toml; do
             d=$(dirname "$t")
             echo "::group::$d"
             sowa check "$d"
@@ -133,7 +134,7 @@ jobs:
       - name: sowa check --ci
         if: github.event_name != 'push'
         run: |
-          for t in examples/*/sowa.toml tools/*/sowa.toml; do
+          for t in examples/*/sowa.toml examples/*/*/sowa.toml tools/*/sowa.toml; do
             sowa check --ci "$(dirname "$t")"
           done
 
@@ -152,7 +153,7 @@ jobs:
             echo "## sowa review"
             echo
             echo "Zmiany w specyfikacji: \`$BASE\` (${base:0:7}) → głowa PR ($(git rev-parse --short HEAD))."
-            for t in examples/*/sowa.toml tools/*/sowa.toml; do
+            for t in examples/*/sowa.toml examples/*/*/sowa.toml tools/*/sowa.toml; do
               d=$(dirname "$t")
               # Bez zmian wyjście jest puste. Gdy review się nie uda, raportem jest jego błąd.
               report=$(sowa review --base "$base" "$d" 2> errors.txt) || report=$(cat errors.txt)

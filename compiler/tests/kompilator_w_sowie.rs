@@ -58,6 +58,21 @@ mod bootstrap {
         }
     }
 
+    // Projekty w katalogu i w jego grupach, np. examples/hello i examples/oi/skates. Do środka projektu nie zagląda,
+    // bo w libs/ są biblioteki.
+    fn projects(dir: &Path, folder: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(dir.join(folder)).unwrap().map(|e| e.unwrap()) {
+            let path = format!("{folder}/{}", entry.file_name().to_str().unwrap());
+            if entry.path().join("sowa.toml").is_file() {
+                out.push(path);
+            } else if entry.file_type().unwrap().is_dir() {
+                out.extend(projects(dir, &path));
+            }
+        }
+        out
+    }
+
     fn write(dir: &Path, project: &str, files: &[(&str, &str)]) {
         for (path, content) in files {
             let file = dir.join(project).join(path);
@@ -109,12 +124,7 @@ mod bootstrap {
         let second = second.unwrap_or_else(|| panic!("etap 2 się nie zbudował:\n{said}"));
         assert!(first == second, "etapy 1 i 2 się różnią");
 
-        let mut examples: Vec<String> = fs::read_dir(dir.join("examples"))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.join("sowa.toml").is_file())
-            .map(|p| format!("examples/{}", p.file_name().unwrap().to_str().unwrap()))
-            .collect();
+        let mut examples = projects(&dir, "examples");
         examples.sort();
         assert!(!examples.is_empty());
         for (e, lang) in examples.iter().flat_map(|e| LANGUAGES.map(|l| (e, l))) {

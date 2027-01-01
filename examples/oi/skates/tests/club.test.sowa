@@ -1,4 +1,4 @@
-fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(α) == len(changes)) | ChangeError
+fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(value) == len(changes)) | ChangeError
   example enough_skates(Club(sizes: 1, pairs: 0, spare: 0), []) == []
   // Każdy rozmiar z osobna ma dość łyżew, a dwa razem już nie.
   example
@@ -26,7 +26,7 @@ fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(α) == len
   // Zapas większy niż liczba rozmiarów: żadna stopa nie ma wszystkich pasujących łyżew.
   example enough_skates(Club(sizes: 2, pairs: 1, spare: 5), [Change(foot: 1, people: 1)]) == NoSuchFoot
 
-fn joining(people: List<Int(α >= 0 && α <= 1000)>) -> List<Change>
+fn joining(people: List<Int(value >= 0 && value <= 1000)>) -> List<Change>
   desc Po jednej zmianie na rozmiar stopy, od rozmiaru 1.
   example joining([5]) == [Change(foot: 1, people: 5)]
   var out = []
@@ -34,14 +34,14 @@ fn joining(people: List<Int(α >= 0 && α <= 1000)>) -> List<Change>
     out = out + [Change(foot: len(out) + 1, people: count)]
   return out
 
-fn same_answers(feet: Int(α >= 1 && α <= 6), spare: Int(α >= 0 && α <= 3), pairs: Int(α >= 0 && α <= 3), moves: List<Int(α >= 0 && α <= 1000)>) -> Bool
+fn same_answers(feet: Int(value >= 1 && value <= 6), spare: Int(value >= 0 && value <= 3), pairs: Int(value >= 0 && value <= 3), moves: List<Int(value >= 0 && value <= 1000)>) -> Bool
   desc Czy szybkie i wolne rozwiązanie dają to samo dla małego klubu, w którym feet rozmiarów stopy ma wszystkie łyżwy.
   property same_answers(feet, spare, pairs, moves)
   club = Club(sizes: feet + spare, pairs: pairs, spare: spare)
   changes = small_changes(feet, moves)
   return enough_skates(club, changes) == slow_enough_skates(club, changes)
 
-fn small_changes(feet: Int(α >= 1), moves: List<Int(α >= 0 && α <= 1000)>) -> List<Change>
+fn small_changes(feet: Int(value >= 1), moves: List<Int(value >= 0 && value <= 1000)>) -> List<Change>
   desc Z każdej liczby robi zapisanie się albo wypisanie najwyżej 4 osób. Nikt nie wypisuje się z pustego klubu.
   example small_changes(2, [7, 0]) == [Change(foot: 2, people: 3), Change(foot: 1, people: 0)]
   example small_changes(1, [2, 9]) == [Change(foot: 1, people: 2), Change(foot: 1, people: -2)]

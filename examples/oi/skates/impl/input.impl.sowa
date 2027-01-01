@@ -1,13 +1,16 @@
-fn read_country(numbers: List<Int>) -> Country | InputError
-  if len(numbers) < 2 || len(numbers) != 2 + 2 * at(numbers, 1)
+fn read_season(numbers: List<Int>) -> Season | InputError
+  if len(numbers) < 4 || len(numbers) != 4 + 2 * at(numbers, 1)
     return WrongInput
-  cities = at(numbers, 0) as Int(α >= 1) or return WrongInput
-  var roads = []
-  var i = 2
+  sizes = at(numbers, 0) as Int(value >= 1 && value <= 200000) or return WrongInput
+  pairs = at(numbers, 2) as Int(value >= 0 && value <= 1000000000) or return WrongInput
+  spare = at(numbers, 3) as Int(value >= 0) or return WrongInput
+  var changes = []
+  var i = 4
   while i < len(numbers)
-    roads = roads + [Road(from: at(numbers, i), to: at(numbers, i + 1))]
+    people = at(numbers, i + 1) as Int(value >= -1000000000 && value <= 1000000000) or return WrongInput
+    changes = changes + [Change(foot: at(numbers, i), people: people)]
     i = i + 2
-  return Country(cities: cities, roads: roads)
+  return Season(club: Club(sizes: sizes, pairs: pairs, spare: spare), changes: changes)
 
 fn read_numbers(text: Bytes) -> List<Int> | InputError
   var out = []
