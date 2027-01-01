@@ -751,6 +751,8 @@ macro_rules! helpers_all {
             s_len(a: *const Str) -> i64 { slen((*a).as_str()) }
             s_trim(o: *mut Str, a: *const Str) { write(o, trim_(&*a)) }
             s_parse(o: *mut V, a: *const Str) { write(o, parse_((*a).as_str()).map_or_else(|| vsing("NotANumber"), V::Int)) }
+            // Liczby z tekstu; 0, gdy któreś słowo nie jest liczbą.
+            s_ints(a: *const Str) -> usize { ints_((*a).as_str()).map_or(0, |xs| raw(Rc::new(xs))) }
             s_char(o: *mut Str, n: i64) -> Ri { out(o, char_(n)) }
             s_has(a: *const Str, b: *const Str) -> bool { str_contains((*a).as_str(), (*b).as_str()) }
             s_starts(a: *const Str, b: *const Str) -> bool { (*a).as_bytes().starts_with((*b).as_bytes()) }
@@ -1006,6 +1008,7 @@ macro_rules! helpers_all {
 builtins! {
     b_segments_ b_segments(a);
     b_parse_int_ b_parse_int(a);
+    b_parse_ints_ b_parse_ints(a);
     b_parse_money_ b_parse_money(a);
     b_parse_float_ b_parse_float(a);
     b_parse_date_ b_parse_date(a);
@@ -1016,6 +1019,8 @@ builtins! {
     b_round_ b_round(a, b);
     b_floor_ b_floor(a);
     b_abs_ b_abs(a);
+    b_min_ b_min(a, b);
+    b_max_ b_max(a, b);
     b_sqrt_ b_sqrt(a);
     b_sum_ b_sum(a);
     b_distinct_ b_distinct(a);

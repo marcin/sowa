@@ -133,3 +133,15 @@ fn doubled(xs: List<Int>) -> List<Int>
   proof len(distinct(xs)) <= len(xs)
   proof len(sort_by(xs, x => 0 - x)) == len(xs.reverse())
   proof len(doubled(xs.filter(x => x > 0))) <= len(xs)
+
+fn within(x: Int, low: Int, high: Int(value >= low)) -> Int(value >= low && value <= high)
+  desc Liczba przycięta do przedziału.
+  proof within(x, low, high) == x || x < low || x > high
+  proof within(low, low, high) == low
+
+fn cheaper(a: Money, b: Money, n: Int) -> Money(value <= a && value <= b)
+  desc Mniejsza z kwot. Kwota obok liczby całkowitej też ma dowód.
+  proof cheaper(a, b, n) == a || cheaper(a, b, n) == b
+  proof min(a, b) + max(a, b) == a + b
+  proof max(a, n) >= a && max(a, n) >= n
+  proof min(n, 5) == min(5, n)

@@ -12,10 +12,10 @@ fn prawdziwe_twierdzenia_maja_dowod() {
     assert_eq!(out.code, Some(0), "{}", out.stderr);
     // sowa test liczy je też na losowych danych, więc fałszywy dowód ma jeszcze jedną okazję wyjść na jaw.
     let fast = sowa(&dir, &["test"], b"");
-    assert!(fast.code == Some(0) && fast.text().contains("proof: 57 (po 100 przypadków)"), "{}", fast.text());
+    assert!(fast.code == Some(0) && fast.text().contains("proof: 63 (po 100 przypadków)"), "{}", fast.text());
     same("sowa test", &fast, &sowa(&dir, &["test", "--release"], b""));
     // Mała liczba przypadków osłabia tylko warunki wyniku.
-    for (n, want) in [("3", "proof: 57 (po 100 przypadków)"), ("200", "proof: 57 (po 200 przypadków)")] {
+    for (n, want) in [("3", "proof: 63 (po 100 przypadków)"), ("200", "proof: 63 (po 200 przypadków)")] {
         let out = sowa(&dir, &["test", "--cases", n], b"");
         assert!(out.code == Some(0) && out.text().contains(want), "{}{}", out.text(), out.stderr);
     }

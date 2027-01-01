@@ -465,6 +465,10 @@ impl<'a> Low<'a> {
                 let v = self.dyn_call(&format!("b_{}_", name), vec![a, b]);
                 return self.coerce(v, &Kt::Int);
             }
+            ("min" | "max", [a, b]) => {
+                let (a, b) = self.pair(a, b);
+                return self.one_of(name, a, b);
+            }
             ("to_float" | "sqrt" | "floor" | "abs", [x]) => {
                 let v = self.ex(x);
                 return self.number(name, v);
@@ -541,6 +545,19 @@ impl<'a> Low<'a> {
                 let (r, o) = self.dyn_out();
                 self.call("s_parse", vec![o, a]);
                 let v = self.owned(Kt::Dyn, At::M(r));
+                return self.after(v, vs);
+            }
+            ("parse_ints", [Kt::Str]) => {
+                let a = self.str_addr(&vs[0]);
+                let r = self.call_r("s_ints", vec![a]);
+                let (list, none) = (self.b.label(), self.b.label());
+                self.b.br(Cc::Eq, r, Opnd::I(0), none, list);
+                let to = Kt::union([Kt::list(Kt::Int), Kt::One(self.intern("NotANumber"))]);
+                let v = self.merge(key(e), 2, &mut |g, i| {
+                    g.b.start(if i == 0 { list } else { none });
+                    let v = if i == 0 { g.owned(Kt::list(Kt::Int), At::I(Opnd::R(r))) } else { g.one_val("NotANumber") };
+                    g.coerce(v, &to)
+                });
                 return self.after(v, vs);
             }
             ("contains" | "starts_with", [Kt::Str, Kt::Str]) => {
@@ -819,6 +836,43 @@ impl<'a> Low<'a> {
             _ => MAX,
         };
         Val::int(d).within(0, hi.min(MAX))
+    }
+    // min i max: z równych liczb zostaje pierwsza.
+    fn one_of(&mut self, name: &str, a: Val, b: Val) -> Val {
+        let max = name == "max";
+        let num = |t: &Kt| matches!(t, Kt::Int | Kt::Float);
+        if a.t == Kt::Int && b.t == Kt::Int {
+            let (x, y) = (self.int_reg(&a), self.int_reg(&b));
+            let d = self.b.int();
+            self.b.ins(Ins::Mov(d, x));
+            let (second, end) = (self.b.label(), self.b.label());
+            let (l, r) = if max { (x, y) } else { (y, x) };
+            self.b.br(Cc::Lt, l, Opnd::R(r), second, end);
+            self.b.start(second);
+            self.b.ins(Ins::Mov(d, y));
+            self.b.jmp(end);
+            self.b.start(end);
+            let (lo, hi) = if max { (a.lo.max(b.lo), a.hi.max(b.hi)) } else { (a.lo.min(b.lo), a.hi.min(b.hi)) };
+            return Val::int(d).within(lo, hi);
+        }
+        let real = a.t == Kt::Float || b.t == Kt::Float;
+        if real && num(&a.t) && num(&b.t) {
+            let (a, b) = (self.coerce(a, &Kt::Float), self.coerce(b, &Kt::Float));
+            let (a, b) = (self.sure(a), self.sure(b));
+            let (At::F(x), At::F(y)) = (a.at, b.at) else { unreachable!() };
+            let d = self.b.float();
+            self.b.ins(Ins::Mov(d, x));
+            let (second, end) = (self.b.label(), self.b.label());
+            let (l, r) = if max { (x, y) } else { (y, x) };
+            self.b.fbr(Cc::Lt, l, r, second, end);
+            self.b.start(second);
+            self.b.ins(Ins::Mov(d, y));
+            self.b.jmp(end);
+            self.b.start(end);
+            return Val::new(Kt::Float, At::F(d));
+        }
+        let v = self.dyn_call(&format!("b_{}_", name), vec![a, b]);
+        if real { self.coerce(v, &Kt::Float) } else { v }
     }
     fn number(&mut self, name: &str, v: Val) -> Val {
         let v = if v.t == Kt::Int && matches!(name, "to_float" | "sqrt") { self.coerce(v, &Kt::Float) } else { v };

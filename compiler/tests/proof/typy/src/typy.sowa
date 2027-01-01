@@ -14,6 +14,8 @@ fn types(n: Int, s: String, xs: List<Int>, m: Map<String, Int>, line: Line) -> I
   proof get(n, "a") == get(n, "a")
   proof keys(xs) == keys(xs)
   proof abs(s) == abs(s)
+  proof max(n, s) == max(n, s)
+  proof min(xs, xs) == min(xs, xs)
   proof floor(s) == floor(s)
   proof to_money(s, 2) == to_money(s, 2)
   proof (s < n) == (s < n)

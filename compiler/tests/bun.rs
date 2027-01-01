@@ -62,3 +62,16 @@ fn podmiana_elementu_listy_z_bun_to_blad_kompilacji() {
     let want = "błąd: impl/main.impl.sowa:2: backend dla Buna jest przestarzały i nie zna replace_at; uruchom bez --bun\n";
     assert!(bun.stderr.contains(want), "{}", bun.stderr);
 }
+
+#[test]
+fn min_max_i_parse_ints_z_bun_to_blad_kompilacji() {
+    for call in ["min(1, 2)", "max(1, 2)", "parse_ints(\"1 2\") as List<Int> or []"] {
+        let main = format!("fn main(terminal: Terminal)\n  terminal.write(to_json({call}))\n");
+        let (rust, bun) = check("bun-min-max", "fn main(terminal: Terminal)\n", &main);
+        assert_eq!(rust.code, Some(0), "{}", rust.stderr);
+        assert_eq!(bun.code, Some(1), "{}", bun.stderr);
+        let name = call.split('(').next().unwrap();
+        let want = format!("błąd: impl/main.impl.sowa:2: backend dla Buna jest przestarzały i nie zna {name}; uruchom bez --bun\n");
+        assert!(bun.stderr.contains(&want), "{}", bun.stderr);
+    }
+}

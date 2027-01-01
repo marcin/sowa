@@ -3680,6 +3680,12 @@ impl<'a> Gen<'a> {
                         let (a, b) = (coerce("x".into(), &Rt::Int, &u), coerce(none.rs(), &none, &u));
                         Some((format!("match parse_({}) {{ Some(x) => {}, None => {} }}", s(0), a, b), u))
                     }
+                    ("parse_ints", [Rt::Str]) => {
+                        let (ints, none) = (Rt::List(Box::new(Rt::Int)), Rt::Rec("NotANumber".into()));
+                        let u = Rt::Uni(vec![ints.clone(), none.clone()]);
+                        let (a, b) = (coerce("Rc::new(x)".into(), &ints, &u), coerce(none.rs(), &none, &u));
+                        Some((format!("match ints_({}) {{ Some(x) => {}, None => {} }}", s(0), a, b), u))
+                    }
                     ("parse_float", [Rt::Str]) => {
                         let none = Rt::Rec("NotANumber".into());
                         let u = Rt::Uni(vec![Rt::Float, none.clone()]);
@@ -3713,6 +3719,10 @@ impl<'a> Gen<'a> {
                     ("floor", [Rt::Int]) => Some((c(0), Rt::Int)),
                     ("floor", [Rt::Float]) => Some((format!("ffloor({})?", c(0)), Rt::Int)),
                     ("abs", [Rt::Float | Rt::Int]) => Some((format!("({}).abs()", c(0)), tys[0].clone())),
+                    ("min" | "max", [Rt::Int, Rt::Int]) => Some((format!("i{}({}, {})", name, c(0), c(1)), Rt::Int)),
+                    ("min" | "max", [Rt::Int | Rt::Float, Rt::Int | Rt::Float]) => {
+                        Some((format!("f{}({}, {})", name, flt(&c(0), tys[0]).unwrap(), flt(&c(1), tys[1]).unwrap()), Rt::Float))
+                    }
                     ("round", [Rt::Float, Rt::Int]) => Some((format!("from_v::<f64>(fround({}, {})?)?", c(0), c(1)), Rt::Float)),
                     ("contains", [Rt::Str, Rt::Str]) => {
                         let ascii = match &items[1].kind {
@@ -3744,6 +3754,7 @@ impl<'a> Gen<'a> {
                 }
             }
             let first = xs.first().map(|(_, t)| t.clone());
+            let real = xs.iter().any(|(_, t)| *t == Rt::Float);
             let mut a: Vec<String> = xs.into_iter().map(|(c, t)| coerce(c, &t, &Rt::Dyn)).collect();
             a.truncate(arity);
             while a.len() < arity {
@@ -3762,6 +3773,7 @@ impl<'a> Gen<'a> {
                 "segments" | "split" | "chars" => Rt::List(Box::new(Rt::Str)),
                 "at" if first == Some(Rt::List(Box::new(Rt::Never))) => Rt::Never,
                 "to_float" | "sqrt" => Rt::Float,
+                "min" | "max" if real => Rt::Float,
                 _ => Rt::Dyn,
             };
             let code = format!("b_{}({})?", name, a.join(", "));

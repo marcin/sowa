@@ -683,9 +683,9 @@ const SAFE: &str = "
     par each each_after each_link map check fail Memo Acc Step Exact Tail Guess Link set used
     .clone .len .is_empty .iter .get .map .zip .all .any .key .ord .as_str .eqv .eq .starts_with .ends_with .max .min .saturating_sub
     .x .set .used .add .list .text .peek .abs .step .piece
-    iadd isub imul idiv irem fsqrt ffloor fadd fsub fmul fdiv radd rsub rmul
+    iadd isub imul idiv irem imin imax fsqrt ffloor fadd fsub fmul fdiv fmin fmax radd rsub rmul
     scat sadd scut sapp srange sone spush sext near kept lmap lmap_same lpush lext lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
-    chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ trimmed lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
+    chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ trimmed lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ ints_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
     byte_at byte_add byte_add3 bytes_ to_bytes_ i_bit_and i_bit_or i_bit_xor i_shift_left i_shift_right slice_ slice_text add_part add_text text_ text_json float_text
     skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
 ";
@@ -856,7 +856,7 @@ fn told(w: &str) -> Option<&str> {
         "empty_map" | "put" | "get" | "drop_key" | "has_key" | "keys" | "values" => "Map",
         _ if name.starts_with("map_") => "Map",
         // Te działają w wątkach, gdy typ jest znany.
-        "len" | "at" | "replace_at" | "to_string" | "join" | "contains" | "abs" | "floor" | "to_float" => return None,
+        "len" | "at" | "replace_at" | "to_string" | "join" | "contains" | "abs" | "min" | "max" | "floor" | "to_float" => return None,
         _ => crate::env::BUILTIN_FNS.iter().find(|x| x.0 == name)?.0,
     })
 }
