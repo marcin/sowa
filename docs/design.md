@@ -1286,7 +1286,7 @@ match charge(user.card, amount)
 
 Lambda czyta zmienne z zewnątrz, ale nie może ich zmieniać: `sum = sum + x` w `xs.map(x => …)` to błąd kompilacji, bo lambda ma tylko kopię i przypisanie by zginęło. Sumuje się w pętli `for`, a z `db.transaction` wartość oddaje `return`.
 
-W lambdzie `map`, `filter`, `sort_by` i `group_by` `try` to błąd kompilacji, bo lambda nie może zakończyć funkcji. Pisze się wtedy pętlę:
+`try` w lambdzie działa tylko wtedy, gdy stoi ona wprost w `db.transaction(tx => …)`, bo tam kończy transakcję. W każdej innej to błąd kompilacji: w `map`, `filter`, `sort_by`, `group_by` i `web.serve`, a także w lambdzie zapisanej w zmiennej, na liście albo w polu. Lambda nie może zakończyć funkcji, więc pisze się pętlę:
 
 ```
 fn numbers(texts: List<String>) -> List<Int> | NotANumber

@@ -368,7 +368,7 @@ fn unhandled_call(s: State, e: Expr, want: MaybeType, what: Text, tries: Bool) -
     return names.no_text()
   value = names.type_text(at(names.alts(shape), 0))
   var how = names.no_text()
-  if tries && s.lambda.each == ""
+  if tries && can_try(s.lambda)
     how = Text(en: "`try` before the call, ", pl: "`try` przed wywołaniem, ")
   return Text(
     en: what.en + " gets " + names.type_text(shape) + "; handle " + join(left, ", ") + ": " + how.en + "`as " + value + " or …` or `match`",

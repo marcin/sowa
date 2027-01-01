@@ -36,6 +36,8 @@ mod literaly;
 mod nested;
 #[path = "wspolne/only.rs"]
 mod only;
+#[path = "wspolne/stored.rs"]
+mod stored;
 #[path = "wspolne/transakcje.rs"]
 mod transakcje;
 #[path = "wspolne/tried.rs"]
@@ -196,7 +198,10 @@ mod bootstrap {
         let (fields_right, fields_wrong) = (format!("{CODE}\n{}", super::fields::RIGHT), format!("{CODE}\n{}", super::fields::WRONG));
         let fields_right = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*fields_right)];
         let fields_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*fields_wrong)];
-        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right)]) {
+        let (stored_right, stored_wrong) = (format!("{CODE}\n{}", super::stored::RIGHT), format!("{CODE}\n{}", super::stored::WRONG));
+        let stored_right = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_right)];
+        let stored_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*stored_wrong)];
+        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right), ("try-dobre", &stored_right)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let want = build(Path::new(RUST), name, lang, &dir);
@@ -206,7 +211,7 @@ mod bootstrap {
                 assert!(got.0 == want.0, "{name}: inny plik programu");
             }
         }
-        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..]), ("pola-zle", &fields_wrong)]) {
+        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..]), ("pola-zle", &fields_wrong), ("try-zle", &stored_wrong)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let failed = same_check(&sowa, name, lang, &dir);

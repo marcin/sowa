@@ -1336,7 +1336,7 @@ impl<'a> Ck<'a> {
                 let own = item.as_ref().unwrap_or(&t);
                 let errs = self.env.errors_in(own).join(", ");
                 let all = self.env.leaves(own);
-                let tries = cap.is_empty() || CAP_TRY.iter().any(|(c, m, _)| name == format!("{}.{}", c, m));
+                let tries = self.can_try() && (cap.is_empty() || CAP_TRY.iter().any(|(c, m, _)| name == format!("{}.{}", c, m)));
                 // Unia pod własną nazwą, np. `type Saving = Saved | DiskFull`, nie mówi, co jest błędem.
                 let named = errs.is_empty() && all.len() > 1 && all.iter().any(|l| self.env.variants.contains_key(l));
                 if errs.is_empty() && !named {
@@ -1400,7 +1400,7 @@ impl<'a> Ck<'a> {
             return false;
         }
         let val = t.alts().first().map(|v| v.to_string()).unwrap_or_default();
-        let how = if tries && self.each.is_none() { tr("`try` before the call, ", "`try` przed wywołaniem, ") } else { "" };
+        let how = if tries && self.can_try() { tr("`try` before the call, ", "`try` przed wywołaniem, ") } else { "" };
         self.err(&f.path, line, t!("{} gets {}; handle {}: {}`as {} or …` or `match`", "{} dostaje {}; obsłuż {}: {}`as {} or …` albo `match`", what, t, left.join(", "), how, val));
         true
     }
@@ -2555,11 +2555,23 @@ impl<'a> Ck<'a> {
                         t!("`try` does not work in the lambda {}, because it does not end the function; write a for loop",
                             "`try` nie działa w lambdzie {}, bo nie kończy funkcji; napisz pętlę for", name),
                     ),
-                    None => self.try_errors(x, e.line, sc, f, d),
+                    None if self.can_try() => self.try_errors(x, e.line, sc, f, d),
+                    None => self.err(
+                        &f.path,
+                        e.line,
+                        tr("`try` in a lambda works only directly in db.transaction(tx => …); handle the error or write a for loop",
+                            "`try` w lambdzie działa tylko wprost w db.transaction(tx => …); obsłuż błąd albo napisz pętlę for"),
+                    ),
                 }
             }
             _ => {}
         }
+    }
+
+    // Czy `try` wie, co kończy: funkcję albo transakcję. Lambda ze zmiennej może trafić wszędzie, także do map,
+    // a w serve błąd byłby odpowiedzią.
+    fn can_try(&self) -> bool {
+        self.inside.as_ref().is_none_or(|(_, of)| of == "transaction")
     }
 
     // Miejsce, w którym może stać nazwa uprawnienia: przed metodą albo w argumencie, którego parametr nim jest.

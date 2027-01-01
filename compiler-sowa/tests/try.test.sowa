@@ -1,0 +1,85 @@
+test `try` w lambdzie poza transakcją to błąd
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "fn main(terminal: Terminal)",
+    "  terminal.write(\"\")",
+    "",
+    "type NoStock",
+    "  left: Int",
+    "",
+    "fn take(n: Int) -> Int | NoStock",
+    "  if n > 1",
+    "    return NoStock(left: n)",
+    "  return n",
+    "",
+    "fn in_map(xs: List<Int>) -> List<Int> | NoStock",
+    "  f = x => try take(x)",
+    "  return xs.map(f)",
+    "",
+    "fn in_transaction(db: Db) -> Int | NoStock | DbError",
+    "  later = tx => try take(tx.get<Int>(\"a\", key: \"1\") as Int or 0)",
+    "  return db.transaction(later)",
+    "",
+    "type Page = Ok(body: String) | NotFound",
+    "",
+    "fn page(n: Int) -> Page | NoStock",
+    "  return Ok(body: to_string(try take(n)))",
+    "",
+    "fn in_server(web: Server) -> Int | NoStock",
+    "  web.serve(req => try page(len(req.path)))",
+    "  return 1",
+    "",
+    "fn hints(texts: List<String>) -> List<Int>",
+    "  f = t =>",
+    "    parse_int(t)",
+    "    return parse_int(t) + 1",
+    "  return texts.map(f)",
+  ], "\n") + "\n") is FileSaved
+  polish = run_main(args: ["check", "app", "--lang", "pl"])
+  polish.errors == join([
+    "błąd: impl/main.impl.sowa:13: `try` w lambdzie działa tylko wprost w db.transaction(tx => …); obsłuż błąd albo napisz pętlę for",
+    "błąd: impl/main.impl.sowa:17: `try` w lambdzie działa tylko wprost w db.transaction(tx => …); obsłuż błąd albo napisz pętlę for",
+    "błąd: impl/main.impl.sowa:26: `try` w lambdzie działa tylko wprost w db.transaction(tx => …); obsłuż błąd albo napisz pętlę for",
+    "błąd: impl/main.impl.sowa:31: parse_int może się nie udać, a wynik ginie: obsłuż NotANumber",
+    "błąd: impl/main.impl.sowa:32: + dostaje Int | NotANumber; obsłuż NotANumber: `as Int or …` albo `match`",
+    "app: 5 błędów",
+  ], "\n") + "\n"
+  polish.code == 1
+  english = run_main(args: ["check", "app"])
+  english.errors == join([
+    "error: impl/main.impl.sowa:13: `try` in a lambda works only directly in db.transaction(tx => …); handle the error or write a for loop",
+    "error: impl/main.impl.sowa:17: `try` in a lambda works only directly in db.transaction(tx => …); handle the error or write a for loop",
+    "error: impl/main.impl.sowa:26: `try` in a lambda works only directly in db.transaction(tx => …); handle the error or write a for loop",
+    "error: impl/main.impl.sowa:31: parse_int can fail, and the result is lost: handle NotANumber",
+    "error: impl/main.impl.sowa:32: + gets Int | NotANumber; handle NotANumber: `as Int or …` or `match`",
+    "app: 5 errors",
+  ], "\n") + "\n"
+
+test `try` wprost w transakcji jest w porządku
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "fn main(terminal: Terminal)",
+    "  terminal.write(\"\")",
+    "",
+    "type NoStock",
+    "  left: Int",
+    "",
+    "fn take(n: Int) -> Int | NoStock",
+    "  if n > 1",
+    "    return NoStock(left: n)",
+    "  return n",
+    "",
+    "fn direct(db: Db) -> Int | NoStock | DbError",
+    "  return db.transaction(tx => try take(tx.get<Int>(\"a\", key: \"1\") as Int or 0))",
+    "",
+    "fn inside(xs: List<Int>, db: Db) -> Int | NoStock",
+    "  f = x =>",
+    "    r = db.transaction(tx => try take(tx.get<Int>(\"a\", key: x) as Int or 0))",
+    "    return r as Int or 0",
+    "  return len(xs.map(f))",
+  ], "\n") + "\n") is FileSaved
+  r = run_main(args: ["check", "app"])
+  r.errors == ""
+  r.code == 0

@@ -30,6 +30,9 @@ fn err_in(s: State, file: String, line: Int, message: Text) -> State
 fn warn_in(s: State, file: String, line: Int, message: Text) -> State
   return s with warnings: s.warnings + [diag(file, line, message)]
 
+fn can_try(lambda: InLambda) -> Bool
+  return lambda.depth == 0 || lambda.owner == "transaction"
+
 // ---------- zmienne ----------
 
 fn no_vars() -> Scopes
