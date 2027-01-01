@@ -10,16 +10,16 @@ fn labelled(name: String) -> String
 
 type Shade = Mint | Plum | Number(n: Int)
 
-fn placed(seen: List<Shade>, x: Shade(contains(seen, α))) -> Int
+fn placed(seen: List<Shade>, x: Shade(contains(seen, value))) -> Int
   example placed([Mint, Number(n: 3)], Mint) == 0
   example placed([Mint, Number(n: 3)], Number(n: 4)) == 2
 
-fn chosen_shade(seen: List<Shade>, i: Int) -> Shade(contains(seen, α))
+fn chosen_shade(seen: List<Shade>, i: Int) -> Shade(contains(seen, value))
   example chosen_shade([Mint, Plum], 1) is Plum
   example chosen_shade([Mint, Plum], 5) is Number
 
-type Quarter = Int(100 / α > 3)
-type Nil = Int(α == 0)
+type Quarter = Int(100 / value > 3)
+type Nil = Int(value == 0)
 type Share = Quarter | Nil
 
 fn share_of(n: Int) -> Quarter | Nil

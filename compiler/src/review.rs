@@ -275,7 +275,7 @@ impl<'a> Side<'a> {
     }
 }
 
-// Warunek z nazwanym parametrem (`x => x > 0`) zamienia na α.
+// Warunek z nazwanym parametrem (`x => x > 0`) zamienia na value.
 enum TyCmp {
     Same,
     Stricter,
@@ -366,10 +366,10 @@ impl<'a> Rv<'a> {
         });
     }
 
-    // Czy term z warunku to liczba: α, α.pole, parametr funkcji.
+    // Czy term z warunku to liczba: value, value.pole, parametr funkcji.
     fn term_base(&self, e: &Expr, subject: &str, params: &[&Param]) -> Option<String> {
         match &e.kind {
-            ExprKind::Ident(n) if n == "α" => Some(subject.to_string()),
+            ExprKind::Ident(n) if n == VALUE => Some(subject.to_string()),
             ExprKind::Ident(n) => {
                 let p = params.iter().find(|p| &p.name == n)?;
                 Some(self.new.flatten(&p.ty).0)
@@ -460,7 +460,7 @@ impl<'a> Rv<'a> {
         }
     }
 
-    // `α <= 100  →  α <= 1000`, gdy zmienia się tylko warunek, a inaczej całe typy.
+    // `value <= 100  →  value <= 1000`, gdy zmienia się tylko warunek, a inaczej całe typy.
     fn change_text(old: &TypeExpr, new: &TypeExpr) -> String {
         // W unii z jednym zmienionym członem wystarczy ten człon.
         let (oa, na) = (old.alts(), new.alts());

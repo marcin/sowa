@@ -1,11 +1,11 @@
 type Color = Red | Green | Blue
-type Word = String(len(α) > 0)
-type Count = Int(α >= 0)
+type Word = String(len(value) > 0)
+type Count = Int(value >= 0)
 type Labels = Map<String, Int>
 type Value = Int | String | Labels
 
 type Step
-  kind: Int(α >= 0 && α < 4)
+  kind: Int(value >= 0 && value < 4)
   key: Int
   value: Int
 
@@ -72,7 +72,7 @@ fn moment(date: String, time: String) -> Moment
   example to_string(moment("2026-01-02", "03:04:05").date) == "2026-01-02"
 
 // Losowe działania na słowniku i na prostym modelu z listy par.
-fn agrees(seed: Int(α >= 0 && α < 1000000), size: Int(α >= 1 && α <= 60)) -> Bool
+fn agrees(seed: Int(value >= 0 && value < 1000000), size: Int(value >= 1 && value <= 60)) -> Bool
   example agrees(1, 3) == true
   example agrees(7, 40) == true
   property agrees(seed, size)
@@ -98,7 +98,7 @@ fn nested(n: Int) -> Nested
   example to_json(nested(2)) == "{\"groups\":{\"even\":[0],\"odd\":[1]},\"maps\":[{\"0\":true},{\"1\":false}],\"deep\":{\"a\":{\"0\":0,\"1\":1}}}"
 
 // Kopia i zmiana: słownik, z którego powstała kopia, zostaje taki sam.
-fn copies(n: Int(α >= 0 && α < 50)) -> List<Int>
+fn copies(n: Int(value >= 0 && value < 50)) -> List<Int>
   example copies(3) == [3, 4, 2, 3]
   example copies(20) == [20, 21, 19, 20]
   property at(copies(n), 0) == n

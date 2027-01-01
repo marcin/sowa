@@ -4,7 +4,7 @@ desc
   Pytający pyta co 100 ms, aż dostanie "gotowe".
 
 type Zlecenie
-  paczka: Int(α >= 0)
+  paczka: Int(value >= 0)
 
 type Przyjete
   numer: Int
@@ -36,5 +36,5 @@ fn ile_zlecen(paczka: Int, db: DbRead) -> Int
 
   example ile_zlecen(5, db) == 0
 
-fn sekundy_od(start: DateTime, teraz: DateTime) -> Int(α >= 0 && α < 86400)
+fn sekundy_od(start: DateTime, teraz: DateTime) -> Int(value >= 0 && value < 86400)
   desc Pełne sekundy zegara między dwiema chwilami, które dzieli mniej niż doba.

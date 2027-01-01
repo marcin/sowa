@@ -6,7 +6,7 @@ type HtmlBlock = UntilEndTag | UntilComment | UntilInstruction | UntilBracket | 
     Co kończy blok HTML: `</pre>`, `</script>`, `</style>` albo `</textarea>`,
     `-->`, `?>`, `>`, `]]>` albo pusta linia.
 
-fn html_block_start(cells: List<String>, start: Int(α >= 0), in_paragraph: Bool) -> HtmlBlock | Missing
+fn html_block_start(cells: List<String>, start: Int(value >= 0), in_paragraph: Bool) -> HtmlBlock | Missing
   desc
     Czy od znaku start zaczyna się blok HTML i co go skończy.
     Dowolny znacznik sam w linii nie przerywa akapitu.
@@ -21,7 +21,7 @@ fn html_block_ends(kind: HtmlBlock, line: String) -> Bool
   example html_block_ends(UntilEndTag, "a</PRE> b")
   example not html_block_ends(UntilComment, "a -> b")
 
-fn html_tag_end(cells: List<String>, start: Int(α >= 0)) -> Int(α > start) | Missing
+fn html_tag_end(cells: List<String>, start: Int(value >= 0)) -> Int(value > start) | Missing
   desc Numer znaku za znacznikiem, komentarzem albo instrukcją, które zaczynają się w start.
 
   example html_tag_end(chars("<a href='>'>b"), 0) == 12

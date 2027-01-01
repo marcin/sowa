@@ -1,10 +1,10 @@
-fn left_after(code: String, quantity: Quantity) -> Int(α >= 0) | StockError
+fn left_after(code: String, quantity: Quantity) -> Int(value >= 0) | StockError
   have = level(code)
   if have < quantity
     return TooFew(left: have)
   return have - quantity
 
-fn level(code: String) -> Int(α >= 0)
+fn level(code: String) -> Int(value >= 0)
   match code
     "kubek" => return 8
     "koszulka" => return 100

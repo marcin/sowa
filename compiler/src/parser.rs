@@ -363,7 +363,7 @@ impl Parser {
             } else {
                 let e = self.expr()?;
                 cond = Some(Box::new(Cond {
-                    param: "α".into(),
+                    param: VALUE.into(),
                     named: false,
                     expr: e,
                 }));

@@ -326,20 +326,20 @@ const RESULTS: [(&str, &str); 6] = [
     ("app/sowa.toml", "[project]\nname = \"app\"\n\n[libraries]\nrates = { path = \"../rates\" }\n"),
     (
         "app/src/main.sowa",
-        "type Line\n  net: Money(α >= 0)\n  count: Int(α > 0)\n\nfn main(terminal: Terminal)\n\n\
+        "type Line\n  net: Money(value >= 0)\n  count: Int(value > 0)\n\nfn main(terminal: Terminal)\n\n\
          fn line_net(line: Line) -> Money\n\nfn total(lines: List<Line>) -> Money\n\n\
-         fn discount(count: Int(α >= 0)) -> Int\n\nfn is_safe(url: String) -> Bool\n  example is_safe(\"https://x.pl\") == true\n\n\
-         fn with_rate(count: Int(α >= 0 && α < 1000)) -> Int\n\nfn label(count: Int) -> String\n",
+         fn discount(count: Int(value >= 0)) -> Int\n\nfn is_safe(url: String) -> Bool\n  example is_safe(\"https://x.pl\") == true\n\n\
+         fn with_rate(count: Int(value >= 0 && value < 1000)) -> Int\n\nfn label(count: Int) -> String\n",
     ),
     (
         "app/impl/main.impl.sowa",
         "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\n\
          fn line_net(line: Line) -> Money\n  return round(line.net * line.count, 2)\n\n\
          fn total(lines: List<Line>) -> Money\n  return sum(lines.map(l => line_net(l)))\n\n\
-         fn discount(count: Int(α >= 0)) -> Int\n  if count >= limit()\n    return 10\n  return 0\n\n\
+         fn discount(count: Int(value >= 0)) -> Int\n  if count >= limit()\n    return 10\n  return 0\n\n\
          fn limit() -> Int\n  return 7300\n\n\
          fn is_safe(url: String) -> Bool\n  return contains([\"http\", \"https\"], at(split(url, \":\"), 0))\n\n\
-         fn with_rate(count: Int(α >= 0 && α < 1000)) -> Int\n  return count * rates.rate()\n\n\
+         fn with_rate(count: Int(value >= 0 && value < 1000)) -> Int\n  return count * rates.rate()\n\n\
          fn label(count: Int) -> String\n  return \"n: \" + to_string(count)\n",
     ),
     ("rates/sowa.toml", "[project]\nname = \"rates\"\n"),

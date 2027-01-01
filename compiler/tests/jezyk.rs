@@ -6,8 +6,8 @@ use std::process::Command;
 use wspolne::*;
 
 const TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
-const SPEC: &str = "fn main(terminal: Terminal)\n\nfn half(x: Int(α > 0)) -> Int\n  desc Half of x.\n  example half(4) == 3\n  property half(x) > 100\n";
-const CODE: &str = "fn main(terminal: Terminal)\n  xs = [1, 2]\n  terminal.write(to_string(at(xs, half(9))) + \"\\n\")\n\nfn half(x: Int(α > 0)) -> Int\n  return x - 2\n";
+const SPEC: &str = "fn main(terminal: Terminal)\n\nfn half(x: Int(value > 0)) -> Int\n  desc Half of x.\n  example half(4) == 3\n  property half(x) > 100\n";
+const CODE: &str = "fn main(terminal: Terminal)\n  xs = [1, 2]\n  terminal.write(to_string(at(xs, half(9))) + \"\\n\")\n\nfn half(x: Int(value > 0)) -> Int\n  return x - 2\n";
 
 // `lang`: SOWA_LANG, a bez niego zmiennej nie ma wcale.
 fn said(program: &Path, args: &[&str], lang: Option<&str>) -> (Option<i32>, String) {
@@ -69,32 +69,37 @@ fn domyslnie_po_angielsku() {
 
 #[test]
 fn warunki_w_typach() {
-    let spec = "type Percent = Int(α >= 0 && α <= 100)\n\ntype Offer\n  pct: Percent\n\nfn main(terminal: Terminal)\n";
+    let spec = "type Percent = Int(value >= 0 && value <= 100)\n\ntype Offer\n  pct: Percent\n\nfn main(terminal: Terminal)\n";
     let code = |low: &str| {
         format!(
             "fn main(terminal: Terminal)\n  n = len(terminal.args())\n  offer = Offer(pct: n)\n  terminal.write(to_string(cut(offer.pct, n)))\n  \
-             terminal.write(to_string(cut(150, 1)))\n\nfn cut(pct: Percent, low: Int({low} > 0)) -> Int(α >= 0)\n  return 0 - pct - low\n"
+             terminal.write(to_string(cut(150, 1)))\n\nfn cut(pct: Percent, low: Int({low} > 0)) -> Int(value >= 0)\n  return 0 - pct - low\n"
         )
     };
-    let cases: [(&str, &[&str], &[&str]); 2] = [
+    let cases: [(&str, &[&str], &[&str]); 3] = [
         (
-            "α",
+            "value",
             &[
                 "warning: impl/main.impl.sowa:3: Offer has field pct: Percent, and it is not known whether n fits\n",
-                "warning: impl/main.impl.sowa:4: cut has parameter low: Int(α > 0), and it is not known whether n fits\n",
+                "warning: impl/main.impl.sowa:4: cut has parameter low: Int(value > 0), and it is not known whether n fits\n",
                 "error: impl/main.impl.sowa:5: cut has parameter pct: Percent, but 150 never fits\n",
-                "error: impl/main.impl.sowa:8: cut has result Int(α >= 0), but what it returns here never fits\n",
+                "error: impl/main.impl.sowa:8: cut has result Int(value >= 0), but what it returns here never fits\n",
                 "app: 2 errors\n",
             ],
             &[
                 "uwaga: impl/main.impl.sowa:3: Offer ma pole pct: Percent, a nie wiadomo, czy n pasuje\n",
-                "uwaga: impl/main.impl.sowa:4: cut ma parametr low: Int(α > 0), a nie wiadomo, czy n pasuje\n",
+                "uwaga: impl/main.impl.sowa:4: cut ma parametr low: Int(value > 0), a nie wiadomo, czy n pasuje\n",
                 "błąd: impl/main.impl.sowa:5: cut ma parametr pct: Percent, a 150 nigdy nie pasuje\n",
-                "błąd: impl/main.impl.sowa:8: cut ma wynik Int(α >= 0), a to, co tu zwraca, nigdy nie pasuje\n",
+                "błąd: impl/main.impl.sowa:8: cut ma wynik Int(value >= 0), a to, co tu zwraca, nigdy nie pasuje\n",
                 "app: 2 błędy\n",
             ],
         ),
-        ("low", &["unknown name low; in the type of a parameter its value is α\n"], &["nieznana nazwa low; w typie parametru jego wartość to α\n"]),
+        ("low", &["unknown name low; in the type of a parameter its value is called `value`\n"], &["nieznana nazwa low; w typie parametru jego wartość nazywa się `value`\n"]),
+        (
+            "value > 0), value: Int, more: Int(value",
+            &["error: impl/main.impl.sowa:7: in a type condition `value` is the value being checked; give the other `value` a different name\n"],
+            &["błąd: impl/main.impl.sowa:7: w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej\n"],
+        ),
     ];
     for (i, (low, en, pl)) in cases.into_iter().enumerate() {
         let dir = files(&format!("jezyk-warunki-{i}"), &[("sowa.toml", TOML), ("src/main.sowa", spec), ("impl/main.impl.sowa", &code(low))]);
@@ -127,6 +132,10 @@ fn pomoc_i_nieznany_jezyk() {
     };
     let commands = |text: &str| names(text).into_iter().filter(|n| ["ask", "add", "build", "check", "review", "run", "test"].contains(&n.as_str())).count();
     assert!(commands(&en) >= 7 && commands(&en) == commands(&pl), "{:?}\n{:?}", names(&en), names(&pl));
+
+    let version = format!("sowa {}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(sowa_in(&["--version"], None), (Some(0), version.clone()));
+    assert_eq!(sowa_in(&["--version"], Some("pl")), (Some(0), version));
 
     for (args, lang) in [(vec!["check", "--lang", "de"], None), (vec!["check"], Some("de"))] {
         let (code, text) = sowa_in(&args, lang);

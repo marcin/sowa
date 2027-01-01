@@ -1,4 +1,4 @@
-fn find_columns(list: String, names: List<String>, headers: Bool) -> List<Int(α >= 0)> | Failure
+fn find_columns(list: String, names: List<String>, headers: Bool) -> List<Int(value >= 0)> | Failure
   items = try read_list(list)
   if items == []
     return Failed(message: "empty column name in selector ''")
@@ -31,11 +31,11 @@ fn read_list(list: String) -> List<String> | Failure
     return Failed(message: "unquoted line break in" + shown + " (wrap multiline names in '\"')")
   return items
 
-fn find_column(selector: String, names: List<String>, headers: Bool) -> Int(α >= 0 && α < len(names)) | Failure
+fn find_column(selector: String, names: List<String>, headers: Bool) -> Int(value >= 0 && value < len(names)) | Failure
   return find_item(selector, selector, names, headers)
 
 // Nazwa z dokładnie takimi spacjami jest ważniejsza niż ta bez nich.
-fn find_item(item: String, shown: String, names: List<String>, headers: Bool) -> Int(α >= 0 && α < len(names)) | Failure
+fn find_item(item: String, shown: String, names: List<String>, headers: Bool) -> Int(value >= 0 && value < len(names)) | Failure
   token = trim_spaces(item)
   if headers && token != item
     match find_name(item, names, headers)
@@ -43,12 +43,12 @@ fn find_item(item: String, shown: String, names: List<String>, headers: Bool) ->
       Failed => return find_trimmed(token, shown, names, headers)
   return find_trimmed(token, shown, names, headers)
 
-fn find_trimmed(token: String, shown: String, names: List<String>, headers: Bool) -> Int(α >= 0 && α < len(names)) | Failure
+fn find_trimmed(token: String, shown: String, names: List<String>, headers: Bool) -> Int(value >= 0 && value < len(names)) | Failure
   if token == ""
     return Failed(message: "empty column name in selector '" + shown + "'")
   return find_token(token, names, headers)
 
-fn find_token(token: String, names: List<String>, headers: Bool) -> Int(α >= 0 && α < len(names)) | Failure
+fn find_token(token: String, names: List<String>, headers: Bool) -> Int(value >= 0 && value < len(names)) | Failure
   if not only_digits(token)
     return find_name(token, names, headers)
   digits = drop_zeros(token)
@@ -58,7 +58,7 @@ fn find_token(token: String, names: List<String>, headers: Bool) -> Int(α >= 0 
     return Failed(message: "column index '" + token + "' is too large")
   // Numer, który nie mieści się w Int, tym bardziej nie mieści się w tabeli.
   index = (parse_int(digits) as Int or 0) - 1
-  return index as Int(α >= 0 && α < len(names)) or
+  return index as Int(value >= 0 && value < len(names)) or
     return Failed(message: "column index " + digits + " out of range " + range_text(len(names)))
 
 fn range_text(count: Int) -> String
@@ -66,7 +66,7 @@ fn range_text(count: Int) -> String
     return "(0 columns)"
   return "(1..=" + to_string(count) + ")"
 
-fn find_name(name: String, names: List<String>, headers: Bool) -> Int(α >= 0 && α < len(names)) | Failure
+fn find_name(name: String, names: List<String>, headers: Bool) -> Int(value >= 0 && value < len(names)) | Failure
   if not headers
     return Failed(message: "cannot reference column '" + on_one_line(name) + "' by name with --no-headers")
   var i = 0

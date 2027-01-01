@@ -1,7 +1,7 @@
 desc Podział CSV na wiersze i komórki. Wiersz i komórka to surowy tekst z pliku, razem z cudzysłowami.
 why design.md#surowy-tekst
 
-type Ending = Finished | Unclosed(line: Int(α >= 1), byte: Int(α >= 1))
+type Ending = Finished | Unclosed(line: Int(value >= 1), byte: Int(value >= 1))
   desc Czy plik kończy się poprawnie, czy w środku komórki, której nikt nie zamknął. Wtedy: gdzie się zaczęła.
 
 type Table
@@ -48,7 +48,7 @@ fn cells(row: String, dialect: Dialect) -> List<String>
   example cells("1,\"a,b\",", comma()) == ["1", "\"a,b\"", ""]
   example cells("", comma()) == []
 
-fn cell_text(cell: String, quote: String(len(α) == 1)) -> String
+fn cell_text(cell: String, quote: String(len(value) == 1)) -> String
   desc Treść komórki, bez cudzysłowów.
   doc design.md#komórki
 
@@ -63,7 +63,7 @@ fn cell_csv(cell: String, dialect: Dialect) -> String
   example cell_csv("\"a,b\"", comma()) == "\"a,b\""
   example cell_csv("5\" rura", comma()) == "\"5\"\" rura\""
 
-fn quoted_text(cell: String, quote: String(len(α) == 1)) -> String | CellError
+fn quoted_text(cell: String, quote: String(len(value) == 1)) -> String | CellError
   desc Treść komórki, która cała jest w cudzysłowie.
 
   example quoted_text("\"a\"", "\"") == "a"

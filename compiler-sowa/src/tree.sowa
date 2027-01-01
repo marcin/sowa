@@ -14,7 +14,7 @@ type Diag
   desc Błąd w programie, który się kompiluje. Linia 0 to cały plik.
 
   file: String
-  line: Int(α >= 0)
+  line: Int(value >= 0)
   message: Text
 
 type TypeExpr = NamedType(name: String, args: List<TypeExpr>, cond: MaybeCond, fields: MaybeFields, line: Int)
@@ -24,7 +24,7 @@ type TypeExpr = NamedType(name: String, args: List<TypeExpr>, cond: MaybeCond, f
 type MaybeCond = NoCond | Cond
 
 type Cond
-  desc Warunek typu, np. `Int(α >= 0)`. named: autor sam nazwał parametr, inaczej nazywa się `α`.
+  desc Warunek typu, np. `Int(value >= 0)`. named: autor sam nazwał parametr, inaczej nazywa się `value`.
 
   param: String
   named: Bool

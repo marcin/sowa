@@ -389,6 +389,10 @@ impl Lexer {
             if s == "html" && self.peek() == Some('"') {
                 return self.html();
             }
+            // Tak sprawdzana wartość nazywała się do 2027-01-01. Mają ją w typach wydane wcześniej biblioteki.
+            if s == "α" {
+                s = crate::ast::VALUE.into();
+            }
             self.push(Tok::Ident(s));
             return Ok(());
         }

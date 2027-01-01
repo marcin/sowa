@@ -12,34 +12,34 @@ fn paint(symbol: String, color: Rgb) -> String
 
   example paint("a", Rgb(r: 0, g: 128, b: 0)) == char(27) + "[38;2;0;128;0ma" + char(27) + "[0m"
 
-fn floor_div(a: Int, b: Int(α > 0)) -> Int
+fn floor_div(a: Int, b: Int(value > 0)) -> Int
   desc Dzielenie z zaokrągleniem w dół, jak // w Pythonie. Zwykłe / w Sowie obcina do zera.
 
   example floor_div(-95, 10) == -10
   example floor_div(95, 10) == 9
   example floor_div(-20, 10) == -2
 
-fn gradient(start: Rgb, end: Rgb, steps: Int(α > 0)) -> List<Rgb>
+fn gradient(start: Rgb, end: Rgb, steps: Int(value > 0)) -> List<Rgb>
   desc Przejście od start do end: steps kolorów co stały krok, a na końcu end.
 
   example len(gradient(Rgb(r: 255, g: 255, b: 255), Rgb(r: 237, g: 160, b: 0), 10)) == 11
   example at(gradient(Rgb(r: 255, g: 255, b: 255), Rgb(r: 237, g: 160, b: 0), 10), 9)
     == Rgb(r: 237, g: 165, b: 21)
 
-fn typing_scene(pool: List<String>(len(α) > 0), random: Random) -> List<Frame>
+fn typing_scene(pool: List<String>(len(value) > 0), random: Random) -> List<Frame>
   desc Pisanie: cztery bloki ▉▓▒░ po 2 takty i jeden znak szyfru na 1 takt, w losowych zielonych kolorach.
 
   example len(typing_scene(cipher_symbols(), random)) == 5
   example duration(typing_scene(cipher_symbols(), random)) == 9
 
-fn decrypt_scene(symbol: String, pool: List<String>(len(α) > 0), random: Random) -> List<Frame>
+fn decrypt_scene(symbol: String, pool: List<String>(len(value) > 0), random: Random) -> List<Frame>
   desc
     80 znaków szyfru po 2 takty, potem od 1 do 15 wolniejszych, a na koniec właściwy znak
     w 11 kolorach od białego do pomarańczowego po 5 taktów. Sceny są już złączone przez chain.
 
   example len(decrypt_scene("a", cipher_symbols(), random)) > 80 + 11
 
-fn chain(first: List<Frame>(len(α) > 0), next: List<Frame>(len(α) > 0)) -> List<Frame>
+fn chain(first: List<Frame>(len(value) > 0), next: List<Frame>(len(value) > 0)) -> List<Frame>
   desc
     Złącza dwie sceny tak jak silnik ttfx: w takcie, w którym kończy się pierwsza,
     widać już pierwszą klatkę następnej. Łączny czas się nie zmienia.
@@ -49,7 +49,7 @@ fn chain(first: List<Frame>(len(α) > 0), next: List<Frame>(len(α) > 0)) -> Lis
   example chain([Frame(text: "a", duration: 1)], [Frame(text: "b", duration: 3)])
     == [Frame(text: "b", duration: 1), Frame(text: "b", duration: 3)]
 
-fn duration(frames: List<Frame>) -> Int(α >= 0)
+fn duration(frames: List<Frame>) -> Int(value >= 0)
   desc Liczba taktów sceny.
 
   example duration([Frame(text: "a", duration: 2), Frame(text: "b", duration: 3)]) == 5

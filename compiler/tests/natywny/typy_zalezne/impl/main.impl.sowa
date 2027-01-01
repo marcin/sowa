@@ -2,28 +2,28 @@ type Range
   lo: Int
   hi: Int
 
-fn clamp(lo: Int, hi: Int(α >= lo), x: Int) -> Int(α >= lo && α <= hi)
+fn clamp(lo: Int, hi: Int(value >= lo), x: Int) -> Int(value >= lo && value <= hi)
   if x < lo
     return lo
   if x > hi
     return hi
   return x
 
-fn pick(xs: List<String>, i: Int(α >= 0 && α < len(xs))) -> String
+fn pick(xs: List<String>, i: Int(value >= 0 && value < len(xs))) -> String
   return at(xs, i)
 
-fn pad(s: String, w: Int(α >= len(s))) -> String(len(α) == w)
+fn pad(s: String, w: Int(value >= len(s))) -> String(len(value) == w)
   return pad_left(s, w, " ")
 
-fn upto(n: Int, xs: List<Int(α <= n)>) -> Int
+fn upto(n: Int, xs: List<Int(value <= n)>) -> Int
   return sum(xs) + n * 0
 
-fn grow(x: Int) -> Int(α > x)
+fn grow(x: Int) -> Int(value > x)
   var y = x
   y = y + 1
   return y
 
-fn keep(s: String) -> String(len(α) >= len(s))
+fn keep(s: String) -> String(len(value) >= len(s))
   var t = s
   t = t + "!"
   return t

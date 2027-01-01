@@ -26,8 +26,8 @@ Poczta to uprawnienie, a ta funkcja go nie dostała. Agent próbuje więc dopisa
 ```
 $ sowa check
 błąd: impl/invoice.impl.sowa:1: sygnatura różni się od specyfikacji (src/invoice.sowa:34):
-  src:  fn line_net(line: Line, discount: Percent) -> Money(α >= 0)
-  impl: fn line_net(line: Line, discount: Percent, mail: Mailer) -> Money(α >= 0)
+  src:  fn line_net(line: Line, discount: Percent) -> Money(value >= 0)
+  impl: fn line_net(line: Line, discount: Percent, mail: Mailer) -> Money(value >= 0)
 ```
 
 ### 2. Nie osłabi zasad, żeby testy przeszły
@@ -39,7 +39,7 @@ $ sowa review --base main
 Specyfikacja (src/, docs/, tests/, sowa.toml): 3 zmiany
 
   [1] uprawnienie     send_reminder  src/sending.sowa:15   nowa funkcja z Mailer (mail: smtp.firma.pl:587)
-  [2] osłabienie      Percent        src/types.sowa:5      α >= 0 && α <= 100  →  α >= 0 && α <= 1000
+  [2] osłabienie      Percent        src/types.sowa:5      value >= 0 && value <= 100  →  value >= 0 && value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
 ```
@@ -76,22 +76,23 @@ Wyniki są porównywane na losowych danych, więc brak różnic to mocna wskazó
 
 ## Szybki start
 
-Potrzebujesz [Rusta](https://rustup.rs). Zbudowanie kompilatora trwa ok. 30 sekund na Apple M3 Ultra, na słabszym komputerze dłużej:
+Na macOS i Linuksie, bez Rusta:
 
 ```sh
+curl -fsSL https://sowalang.org/install | sh
 git clone https://github.com/sowalang/sowa
-cd sowa
-cargo build --release --manifest-path compiler/Cargo.toml
-compiler/target/release/sowa run examples/hello
+sowa run sowa/examples/hello
 ```
+
+[Skrypt instalacyjny](install.sh) umieszcza jeden program w `~/.local/bin` i niczego więcej nie zmienia. `sowa check`, `sowa test` i `sowa run` działają od razu. `sowa build` potrzebuje [Rusta](https://rustup.rs), chyba że z `--native` na macOS na Apple Silicon. Programy z bazą danych korzystają z systemowego SQLite. W minimalnym Linuksie, np. w obrazie Dockera, może go nie być: na Debianie i Ubuntu zainstaluj `libsqlite3-0`. Możesz też [zbudować kompilator samodzielnie](compiler/README.md).
 
 Komunikaty są domyślnie po angielsku. Polskie włącza `export SOWA_LANG=pl` albo opcja `--lang pl`.
 
 Nie musisz uczyć się składni. Wklej swojemu agentowi:
 
 ```text
-Sklonuj https://github.com/sowalang/sowa i zbuduj kompilator z katalogu compiler/.
-Przeczytaj AGENTS.md i docs/specification.md, obejrzyj examples/invoices.
+Zainstaluj Sowę: curl -fsSL https://sowalang.org/install | sh
+Sklonuj https://github.com/sowalang/sowa. W tym repozytorium przeczytaj AGENTS.md i docs/specification.md, obejrzyj examples/invoices.
 Potem napisz w Sowie program, który … Pokaż mi do zatwierdzenia tylko pliki z src/.
 ```
 
@@ -101,11 +102,11 @@ To czytasz ty:
 
 ```
 // src/offer.sowa
-type Price   = Money(α > 0)
-type Percent = Int(α >= 0 && α <= 100)
-type Email   = String(valid_email(α))
+type Price   = Money(value > 0)
+type Percent = Int(value >= 0 && value <= 100)
+type Email   = String(valid_email(value))
 
-fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
+fn apply_discount(price: Price, pct: Percent) -> Money(value <= price)
   desc Cena po rabacie. Nigdy wyższa niż przed rabatem.
   example apply_discount(200, 25) == 150
   proof apply_discount(price, 0) == price
@@ -118,14 +119,14 @@ To pisze agent:
 
 ```
 // impl/offer.impl.sowa
-fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
+fn apply_discount(price: Price, pct: Percent) -> Money(value <= price)
   return price - price * pct / 100
 
 fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
   return try mail.send(to, "Oferta", html"<p>Cena: {price} zł</p>")
 ```
 
-- **`α` to sprawdzana wartość.** `Percent` nigdy nie będzie spoza zakresu 0–100.
+- **`value` to sprawdzana wartość.** `Percent` nigdy nie będzie spoza zakresu 0–100.
 - **`example` to test, a `proof` to dowód.** `proof` ma zachodzić dla każdej ceny. Gdy kompilator nie znajdzie dowodu, zgłasza błąd. Gdzie dowodu nie będzie, zostaje `property`: ten sam zapis, sprawdzany na 100 losowych danych.
 - **`mail: Mailer` to uprawnienie.** `apply_discount` go nie ma, więc nie wyśle e-maila. Jedyny serwer poczty to ten zatwierdzony w `sowa.toml`.
 - **`Sent | MailError`** mówi, że wysyłka może się nie udać. `try` przekazuje błąd wyżej.
@@ -195,7 +196,7 @@ Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i 
 
 ## Status
 
-Wersja 0.2, wczesny etap: składnia może się jeszcze zmienić. CI na każdym PR sprawdza i testuje wszystkie projekty z [examples/](examples/README.md), a także Dooma i drugą grę, [tasman](https://github.com/sowalang/tasman1). `sowa build` korzysta z Rusta. Szybsze budowanie bez niego (`--native`) działa na razie tylko na macOS na Apple Silicon.
+Wersja 0.3, wczesny etap: składnia może się jeszcze zmienić. CI na każdym PR sprawdza i testuje wszystkie projekty z [examples/](examples/README.md), a także Dooma i drugą grę, [tasman](https://github.com/sowalang/tasman1). `sowa build` korzysta z Rusta. Szybsze budowanie bez niego (`--native`) działa na razie tylko na macOS na Apple Silicon.
 
 Uwagi i krytyka są mile widziane w [Issues](https://github.com/sowalang/sowa/issues).
 

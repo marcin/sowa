@@ -22,6 +22,8 @@ Wniosek dla Sowy: prawdziwym problemem ery AI nie jest szybkość pisania, tylko
 
 ## Jak doszliśmy do `α`
 
+Od 2027-01-01 sprawdzana wartość nazywa się `value`, a nie `α` ([dlaczego](rationale-2027.md#value-zamiast-α-w-warunkach-typów-2027-01-01)). Ten opis i przykłady w starszych wpisach niżej zostały z `α`.
+
 Po kolei rozważaliśmy te zapisy warunku „od 0 do 100”:
 
 | Zapis | Dlaczego nie |
@@ -466,7 +468,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `Bytes` w `body`: z samych bajtów nie wynika rodzaj pliku. Dziś to błąd kompilacji.
 - **Odpowiedzi serwera z gotowej listy (2026-12-28).** `Created`, `NoContent` i `InternalServerError` nazywają się jak kody HTTP, a nieznana nazwa to błąd kompilacji. Wcześniej nieznany wariant dawał po cichu 500, także `Unavailable` w invoices. Odrzucone:
   - `Response(status: 201, body: …)`: z typu w `src/` nie widać, co serwer może odpowiedzieć,
-  - `MethodNotAllowed(allow: List<Method>)`: lista metod powtarzałaby tabelę adresów z `match`. Zła metoda na znanym adresie daje 404.
+  - `MethodNotAllowed(allow: List<Method>)`: lista metod powtarzałaby tabelę adresów z `match`. Zła metoda na znanym adresie daje 404. [Zmienione w 2027](rationale-2027.md#nagłówki-i-ciasteczka-2027-01-01), bo wymaga tego MCP.
 - **`query` jako tekst (2026-12-28).** Czyta się go jak formularz: `req.query as TaskFilter or …`. Odrzucone: `query: Map<String, String>`, bo typ rekordu sprawdza nazwy i wartości, a słownik nie.
 - **`cors` i `static` w `sowa.toml` (2026-12-28).** To, czy obca strona może wołać serwer i jaki katalog widzi świat, zatwierdza człowiek razem z adresem serwera. Odrzucone:
   - nagłówki CORS w programie: agent mógłby otworzyć API w nieczytanym `impl/`, a obsługę `OPTIONS` pisałoby się w każdym programie,
@@ -689,7 +691,7 @@ Czego brakuje:
 | ~~uprawnienie `Server`~~ | `web = { type = "Server", listen = "0.0.0.0:8080" }` | **w specyfikacji** ([Serwer](design.md#serwer)); przy Deno to kolejny adres w `--allow-net` |
 | ~~testy funkcji z uprawnieniami~~ | `post_invoice` bez `example` | **w specyfikacji** ([`[resources.test]`](design.md#zasoby-w-testach-resourcestest)); w fakturownia_web cały przepływ przez `handle` jest testem w instrukcji |
 | zapytania do bazy | `find_invoice` bez ciała | `get` i `all` są **w specyfikacji** ([Baza](design.md#baza)): typowane i zawsze parametryzowane (bez SQL injection), wiersz zamieniany na rekord z warunkami. Zostają filtr, sortowanie i liczenie po stronie bazy |
-| sesje, logowanie, CSRF | nie ma | dziś każdy może wystawić fakturę; potrzeba ciasteczek w `Request` i `Response`, `Random` na tokeny i hashowania haseł (biblioteka spoza Sowy, `extern fn`) |
+| sesje, logowanie, CSRF | nie ma | dziś każdy może wystawić fakturę; [ciasteczka i ochrona przed obcą stroną](design.md#nagłówki-i-ciasteczka) są **w specyfikacji**, a brakuje losowych kluczy i hashowania haseł (biblioteka spoza Sowy, `extern fn`) |
 | `as` na unii | `parse_int(year) as Int(α >= 2000)` | `as` zawęża `Int \| NotANumber` do `Int` z warunkiem |
 
 Przy okazji wyszedł słaby typ. Naturalna `property route(Get, invoice_path(number)) == ShowInvoice(number: number)` nie przejdzie, bo `InvoiceNumber` wymaga tylko prefiksu „FV/”: generator poda np. `"FV/x"`, a `route` zwróci `UnknownPath`. Typ powinien opisywać cały format, np. `matches(α, "FV/[0-9]{4}/[0-9]{4,}")`. W invoices tego nie poprawiono, bo to zmiana w numeracji, której kod czyta człowiek. W fakturownia_web typ opisuje już cały format i `property` przechodzi. To dobry argument za `property`: jedna linia pokazała lukę w specyfikacji, której nie wychwycił żaden przykład.
@@ -1187,13 +1189,13 @@ Odrzucone:
 | wynik bez dowodu | bez uwagi, widać go w `sowa review` | uwaga także w `check`: to samo w dwóch miejscach |
 | `tests/` | pominięte | sprawdzanie: test może celowo wołać funkcję ze złą wartością |
 | sprawdzenie w programie | zostaje także tam, gdzie dowód jest | usunięcie: pomyłka w solverze trafiłaby na produkcję |
-| `pct: Int(pct >= 0)` | błąd z podpowiedzią, że wartość to `α` | druga nazwa tej samej wartości: dwa zapisy jednego warunku; dotąd `check` to przyjmował, a program przerywał się przy każdym wywołaniu |
+| `pct: Int(pct >= 0)` | błąd z podpowiedzią, że wartość to `value` | druga nazwa tej samej wartości: dwa zapisy jednego warunku; dotąd `check` to przyjmował, a program przerywał się przy każdym wywołaniu |
 
 Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
 
 ## Otwarte pytania
 
-- **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(α))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?
+- **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(value))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?
 - **`Tcp` i PostgreSQL:** czy dopuścić połączenie bez TLS z serwerem w sieci prywatnej albo w Dockerze (dziś trzeba mu dać certyfikat)? Jak zapisać transakcję, w której następne zapytanie zależy od wyniku poprzedniego? Czy liczbę połączeń serwera (10) trzeba ustawiać w `sowa.toml`, np. gdy z jednej bazy korzysta kilkanaście programów?
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
@@ -1206,21 +1208,21 @@ Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
   - czy przykład może zmienić zegar w trakcie, np. „po 30 dniach faktura jest przeterminowana”?
 - **Zatwierdzanie:** pytania w [approval.md](approval.md#otwarte-pytania).
 - **Weryfikacja:** co sprawdzać statycznie, a co w runtime? Dla argumentów, pól i wyników [rozstrzygnięte](#warunki-w-typach-w-sowa-check-2027-01-01): `if input >= 0 && input <= 100` wystarczy. Otwarte zostaje, czy projekt może zażądać błędu zamiast uwagi, gdy nie wiadomo.
-- **`α` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(α.items: List(len(α) > 0))`? Który `α` jest który?
+- **`value` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(value.items: List(len(value) > 0))`? Który `value` jest który?
 - **Liczby:**
   - ile miejsc ma dzielenie i kiedy zaokrągla się `total * pct / 100`? Dziś `/` na `Money` liczy z 20 miejscami, a zaokrągla dopiero `round`.
 - **Duże pliki binarne:** `files.chunks` kończy kawałek po `\n`. Plik binarny bez tego bajtu jest więc jednym dużym kawałkiem. Czy potrzebne są też kawałki o stałej długości?
 - **Uprawnienia w długich łańcuchach wywołań:** czy przekazywanie `db` przez kilka warstw nie zaśmieci sygnatur na tyle, że agent zacznie dawać `Db` wszędzie „na zapas”? Może ostrzeżenie o nieużywanym uprawnieniu.
 - **Warunki wyniku sprawdzane w runtime:** czy niespełniony warunek na produkcji ma przerywać program, czy tylko logować?
-- **`property` dla złożonych typów:** jak generować dane dla rekordów z warunkami na polach, np. `Invoice(α.status == Issued)`?
+- **`property` dla złożonych typów:** jak generować dane dla rekordów z warunkami na polach, np. `Invoice(value.status == Issued)`?
 - **Granice dowodzenia:** czy ograniczyć warunki do arytmetyki liniowej? Dziś solver rozumie też `total * pct / 100`, a wymóg dowodu to [linia `proof`](#proof-trzeci-rodzaj-sprawdzenia-2026-12-30). Otwarte zostają pętle: czy da się z nich wyciągnąć więcej bez pisania niezmienników?
 - **`or` z wartością domyślną:** czy `input as Percent or 0` nie połyka po cichu błędnych danych? Może dopuszczać tylko `return` i blok.
 - **Wartości limitów:** czy 3 linie `desc`, 3 przykłady i 5 linii na przykład to dobre wartości domyślne? Sprawdzić na większym kodzie.
 - **`docs.lock`:** jaki ostateczny format? Zatwierdzanie opisane w [approval.md](approval.md), tam też kolejne otwarte pytania.
-- **Renderowanie `{Percent}`:** w jakim języku (polski, angielski)? Skąd brać tłumaczenia? Jak wyrenderować warunek z wywołaniem funkcji, np. `{Nip}` z `nip_checksum_ok(α)`? Może wtedy brać `desc` typu.
+- **Renderowanie `{Percent}`:** w jakim języku (polski, angielski)? Skąd brać tłumaczenia? Jak wyrenderować warunek z wywołaniem funkcji, np. `{Nip}` z `nip_checksum_ok(value)`? Może wtedy brać `desc` typu.
 - **Z przykładowego projektu [invoices](../examples/invoices/):**
   - typy z polami: `type Line` z polami w bloku z wcięciem?
-  - generyki: `List<Line>`? Jak łączą się z warunkami (`List<Line>(len(α) > 0)`)?
+  - generyki: `List<Line>`? Jak łączą się z warunkami (`List<Line>(len(value) > 0)`)?
   - argumenty nazwane: `Line(name: "A", quantity: 1)`, czy obowiązkowe?
   - kopia z jednym zmienionym polem: `invoice with status: Paid`? Rozstrzygnięte: wartość pola to całe wyrażenie do przecinka, więc `p with ok: p.n >= 0` znaczy `p with ok: (p.n >= 0)`.
   - moduły: czy wszystkie pliki w `src/` to jedna przestrzeń nazw (jak pakiet w Go), czy potrzebne są importy? Rozstrzygnięte: pliki wprost w `src/` to jedna przestrzeń nazw, a rzeczy z katalogu i z biblioteki używa się z jego nazwą, bez importów ([katalogi](#katalogi-w-src-2026-12-29), [libraries.md](libraries.md)).
@@ -1239,7 +1241,7 @@ Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
 - **Zapis do bazy w `example`:** linia `db.save(…)` jest sprawdzeniem bez wyniku, więc test nie przechodzi, a `x = db.save(…)` to błąd kompilacji. Dane do przykładu musi przygotować funkcja programu. Propozycja: metoda uprawnienia, która nie ma wyniku, może stać w przykładzie jako zwykła instrukcja.
 - **`match` na liście z błędem:** wynik `List<Task> | DbError` nie ma wzorca dla listy (`List<Task> tasks =>`), więc trzeba użyć `try` albo `as List<Task> or …`. Dodać taki wzorzec?
 - **`%XX` w ścieżce:** `segments` zostawia `%20`, więc nazwy ze spacją albo polskimi znakami trzeba rozwinąć samemu. Propozycja: `segments` rozwija `%XX` w każdej części po podzieleniu ścieżki.
-- **Aplikacja webowa:** co zostało z [próby](#aplikacja-webowa): sesje i logowanie (ciasteczka i inne nagłówki w `Request` i `Response`), filtr i sortowanie po stronie bazy, przesyłanie plików i `Bytes` w odpowiedzi, np. PDF.
+- **Aplikacja webowa:** co zostało z [próby](#aplikacja-webowa): logowanie (losowy klucz sesji i hashowanie haseł), filtr i sortowanie po stronie bazy, przesyłanie plików i `Bytes` w odpowiedzi, np. PDF.
 - **Kod użytkowników:** czy kompilacja cudzego kodu Sowy na serwerze albo do WASM to osobny tryb kompilatora (bez `main`, bez `[resources]`, z limitami)? Czy pierwszy backend (TS) wystarczy do czasu WASM? Jakie domyślne limity fuel i pamięci? Czy użytkownik widzi błędy kompilatora po polsku? Zob. [Kod użytkowników](#kod-użytkowników).
 - **Z przykładu [ttfx_decrypt](../examples/ttfx_decrypt/)** (propozycje, kompilator już je obsługuje; szczegóły w [README](../examples/ttfx_decrypt/README.md#propozycje-do-decyzji)):
   - `while warunek` z blokiem: przyjąć, czy wystarczy `for` po zakresie i rekurencja?

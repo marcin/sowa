@@ -1,8 +1,8 @@
 // Człowiek nie musi tego czytać.
 
-type Amount = Money(α > 0)
+type Amount = Money(value > 0)
 
-fn summary(account: iban.Iban, amount: Money(α > 0)) -> String
+fn summary(account: iban.Iban, amount: Money(value > 0)) -> String
   return "Przelew " + to_string(amount) + " zł na rachunek " + iban.grouped(account)
 
 fn account_error(e: iban.IbanError) -> String

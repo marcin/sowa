@@ -1,4 +1,4 @@
-type Small = Int(α < 10)
+type Small = Int(value < 10)
 type Shape = Dot | Circle(r: Int)
 type P
   x: Int

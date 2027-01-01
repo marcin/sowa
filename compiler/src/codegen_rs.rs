@@ -3400,6 +3400,7 @@ impl<'a> Gen<'a> {
         );
         let rt = match (&ot, name) {
             (Rt::Cap(c), "read" | "read_line") if c == "Terminal" => Rt::Str,
+            (Rt::Cap(c), "token") if c == "Random" => Rt::Str,
             (Rt::List(t), "filter") if **t == Rt::Never => Rt::Never,
             (Rt::Cap(c), "read_bytes") if c == "Terminal" => Rt::Bytes,
             (Rt::Cap(c), "args" | "lines") if c == "Terminal" => Rt::List(Box::new(Rt::Str)),

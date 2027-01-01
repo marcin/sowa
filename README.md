@@ -26,8 +26,8 @@ Email is a permission, and this function wasn’t given it. So the agent tries t
 ```
 $ sowa check
 error: impl/invoice.impl.sowa:1: signature differs from the spec (src/invoice.sowa:34):
-  src:  fn line_net(line: Line, discount: Percent) -> Money(α >= 0)
-  impl: fn line_net(line: Line, discount: Percent, mail: Mailer) -> Money(α >= 0)
+  src:  fn line_net(line: Line, discount: Percent) -> Money(value >= 0)
+  impl: fn line_net(line: Line, discount: Percent, mail: Mailer) -> Money(value >= 0)
 ```
 
 ### 2. Loosen the rules to make the tests pass
@@ -39,7 +39,7 @@ $ sowa review --base main
 Spec (src/, docs/, tests/, sowa.toml): 3 changes
 
   [1] permission      send_reminder  src/sending.sowa:15   new function with Mailer (mail: smtp.firma.pl:587)
-  [2] weakened        Percent        src/types.sowa:5      α >= 0 && α <= 100  →  α >= 0 && α <= 1000
+  [2] weakened        Percent        src/types.sowa:5      value >= 0 && value <= 100  →  value >= 0 && value <= 1000
                                                            allows e.g. 101
   [3] deleted test    totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
 ```
@@ -76,20 +76,21 @@ The results are compared on random inputs, so no difference there is a strong hi
 
 ## Quick start
 
-You need [Rust](https://rustup.rs). Building the compiler takes about 30 seconds on an Apple M3 Ultra, longer on a slower machine:
+On macOS and Linux, without Rust:
 
 ```sh
+curl -fsSL https://sowalang.org/install | sh
 git clone https://github.com/sowalang/sowa
-cd sowa
-cargo build --release --manifest-path compiler/Cargo.toml
-compiler/target/release/sowa run examples/hello
+sowa run sowa/examples/hello
 ```
+
+The [install script](install.sh) puts one program in `~/.local/bin` and changes nothing else. `sowa check`, `sowa test` and `sowa run` work right away. `sowa build` needs [Rust](https://rustup.rs), except with `--native` on macOS with Apple Silicon. Programs with a database use the system’s SQLite. A minimal Linux, such as a Docker image, may lack it: on Debian and Ubuntu, install `libsqlite3-0`. You can also [build the compiler yourself](compiler/README.md).
 
 You don’t have to learn the syntax. Paste this to your agent:
 
 ```text
-Clone https://github.com/sowalang/sowa and build the compiler from the compiler/ directory.
-Read AGENTS.md and docs/specification.md, and look at examples/invoices.
+Install Sowa: curl -fsSL https://sowalang.org/install | sh
+Clone https://github.com/sowalang/sowa. In that repository, read AGENTS.md and docs/specification.md, and look at examples/invoices.
 Then write a program in Sowa that … For approval, show me only the files in src/.
 ```
 
@@ -101,11 +102,11 @@ This is what you read:
 
 ```
 // src/offer.sowa
-type Price   = Money(α > 0)
-type Percent = Int(α >= 0 && α <= 100)
-type Email   = String(valid_email(α))
+type Price   = Money(value > 0)
+type Percent = Int(value >= 0 && value <= 100)
+type Email   = String(valid_email(value))
 
-fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
+fn apply_discount(price: Price, pct: Percent) -> Money(value <= price)
   desc The price after a discount. Never higher than before.
   example apply_discount(200, 25) == 150
   proof apply_discount(price, 0) == price
@@ -118,14 +119,14 @@ This is what the agent writes:
 
 ```
 // impl/offer.impl.sowa
-fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
+fn apply_discount(price: Price, pct: Percent) -> Money(value <= price)
   return price - price * pct / 100
 
 fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
   return try mail.send(to, "Offer", html"<p>Price: {price} zł</p>")
 ```
 
-- **`α` is the value being checked.** A `Percent` is never outside 0–100.
+- **`value` is the value being checked.** A `Percent` is never outside 0–100.
 - **`example` is a test, and `proof` is a proof.** A `proof` has to hold for every price. If the compiler can’t find a proof, it reports an error. Where there won’t be one, use `property`: the same notation, checked on 100 random inputs.
 - **`mail: Mailer` is a permission.** `apply_discount` doesn’t have it, so it can’t send email. The only mail server is the one approved in `sowa.toml`.
 - **`Sent | MailError`** says that sending can fail. `try` passes the error up.
@@ -197,7 +198,7 @@ The docs are in Polish for now. Compiler messages are in English. To get them in
 
 ## Status
 
-Version 0.2, early stage: the syntax may still change. On every PR, CI checks and tests all the projects in [examples/](examples/README.md), as well as Doom and another game, [tasman](https://github.com/sowalang/tasman1). `sowa build` uses Rust. Faster builds without it (`--native`) work only on macOS with Apple Silicon for now.
+Version 0.3, early stage: the syntax may still change. On every PR, CI checks and tests all the projects in [examples/](examples/README.md), as well as Doom and another game, [tasman](https://github.com/sowalang/tasman1). `sowa build` uses Rust. Faster builds without it (`--native`) work only on macOS with Apple Silicon for now.
 
 Comments and criticism are welcome in [Issues](https://github.com/sowalang/sowa/issues).
 

@@ -117,6 +117,7 @@ check --ci also checks that the spec has not changed since the PR was approved a
   but a panic in one request then stops the whole server. A program without a server ends on a panic anyway.
 --lang pl prints messages in Polish. To keep it that way, set SOWA_LANG=pl. Programs written in Sowa read
   SOWA_LANG too.
+--version prints the version of sowa.
 
 DIRECTORY is the project directory or any directory below it (the current one by default).",
     "użycie: sowa <polecenie> [KATALOG]
@@ -170,6 +171,7 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
 --bun (Deprecated) kompiluje do JS dla Buna. Ten backend jest przestarzały i nie dostaje nowych funkcji.
 --panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
   panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
+--version wypisuje wersję sowa.
 
 KATALOG to katalog projektu albo dowolny katalog pod nim (domyślnie bieżący).")
 }
@@ -323,6 +325,10 @@ fn main() -> ExitCode {
         "check" | "build" | "run" | "test" | "ask" | "review" => {}
         "help" | "--help" | "-h" => {
             println!("{}", usage());
+            return ExitCode::SUCCESS;
+        }
+        "version" | "--version" | "-V" => {
+            println!("sowa {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         _ => {

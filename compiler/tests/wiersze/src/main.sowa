@@ -1,5 +1,5 @@
 type Checked = Int | Stop(at: Int)
-type Line = String(len(α) < 4)
+type Line = String(len(value) < 4)
 type Found = String | Nothing
 
 fn main(term: Terminal, files: Files)

@@ -1,5 +1,5 @@
-type Small = Int(α < 10)
-type Long = String(len(α) > 15)
+type Small = Int(value < 10)
+type Long = String(len(value) > 15)
 type Shape = Dot | Circle(r: Int) | Named(name: String)
 type Id = Small | Long
 
@@ -17,11 +17,11 @@ fn long(v: Int | String) -> String
   return s
 
 fn circle(s: Shape) -> Int
-  c = s as Circle(α.r > 0) or return -1
+  c = s as Circle(value.r > 0) or return -1
   return c.r
 
 fn named(t: Terminal, s: Shape) -> String
-  n = s as Named(len(α.name) > 3) or
+  n = s as Named(len(value.name) > 3) or
     t.write("blok\n")
     return "brak"
   return n.name
@@ -47,7 +47,7 @@ fn main(terminal: Terminal)
     terminal.write(small(v) + "; " + long(v) + "\n")
     quiet(terminal, v)
   for s in [Dot, Circle(r: 2), Circle(r: 0), Named(name: "ab"), Named(name: "nazwa dłuższa niż piętnaście bajtów")]
-    terminal.write(to_string(circle(s)) + " " + named(terminal, s) + " " + to_string(s is Circle(α.r > 0)) + "\n")
+    terminal.write(to_string(circle(s)) + " " + named(terminal, s) + " " + to_string(s is Circle(value.r > 0)) + "\n")
   load(terminal, "{\"id\": 5, \"shape\": {\"$v\": \"Circle\", \"r\": 4}, \"note\": \"notatka dłuższa niż piętnaście\"}")
   load(terminal, "{\"id\": \"identyfikator-dłuższy-niż-piętnaście\", \"shape\": \"Dot\", \"note\": 41}")
   load(terminal, "{\"id\": 1, \"shape\": {\"$v\": \"Named\", \"name\": \"n\"}}")

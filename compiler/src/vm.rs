@@ -1251,7 +1251,7 @@ impl<'a> Vm<'a> {
             };
             let func = cx.func.take();
             let cs: Vec<BoolEx> = self.scoped(cx, |g, cx| {
-                cx.scopes.last_mut().unwrap().push(Var { name: "α".into(), slot, key: 0, fixed: Some(at) });
+                cx.scopes.last_mut().unwrap().push(Var { name: VALUE.into(), slot, key: 0, fixed: Some(at) });
                 conds
                     .iter()
                     .map(|c| {
@@ -2248,7 +2248,7 @@ impl<'a> Vm<'a> {
         let names: Vec<Option<&'static str>> = args.iter().map(|a| a.name.as_ref().map(|n| self.intern(n))).collect();
         let mname = self.intern(name);
         let t = match (name, args.len()) {
-            ("read" | "read_line" | "url", 0) => Kt::Str,
+            ("read" | "read_line" | "url" | "token", 0) => Kt::Str,
             ("read_bytes" | "nonce", 0) | ("recall", 1) => Kt::Bytes,
             ("args" | "lines" | "pressed" | "held", 0) => Kt::list(Kt::Str),
             ("chunks", 0) => Kt::list(Kt::Bytes),

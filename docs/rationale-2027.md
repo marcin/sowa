@@ -225,6 +225,23 @@ Program porównujący wyniki i program, który pisze komentarz w PR, są w Sowie
 
 - **Uprawnienie do uruchamiania innych programów.** Bez niego narzędzia dla programistów potrzebują powłoki, tak jak tutaj. Z nim trzeba by rozstrzygnąć, jak ograniczyć, co program może uruchomić, bo uruchomiony program nie podlega uprawnieniom Sowy.
 
+## Klucz, którego nikt nie odgadnie: `random.token()` (2027-01-01)
+
+**Stan: zrobione.** Opis: [Losowanie](design.md#losowanie).
+
+Sesja, link do zmiany hasła i klucz API potrzebują tekstu, którego nie da się odgadnąć. `random.int` się do tego nie nadaje: to szybki generator, a z kilku jego wyników można obliczyć następne. W kodzie klucz złożony z `random.int` wygląda poprawnie, więc człowiek nie zauważyłby błędu.
+
+- **32 znaki, 160 bitów.** To więcej, niż potrzeba, a klucz nadaje się do adresu, ciasteczka i nazwy pliku. Małe litery i cyfry bez `0` i `1` da się też przepisać z kartki.
+- **Ziarno z `[resources]` nie działa na klucz.** Kto ustawi `seed`, żeby powtarzać przebieg gry albo symulacji, nie osłabi przy tym logowania. Także `sowa run --fake` daje prawdziwe klucze.
+- **W testach klucz bierze się z ziarna**, bo zwykły `example` musi za każdym razem dać to samo.
+
+Odrzucone:
+
+- **Osobne uprawnienie, np. `Secrets`:** kolejny typ do poznania, a pozwala na to samo co `Random`.
+- **Długość w parametrze, `random.token(16)`:** zła liczba osłabiłaby klucz, a żadna inna nie jest potrzebna.
+- **`random.bytes(n)`:** program i tak musiałby zamienić bajty na tekst.
+- **Bezpieczne także `int` i `choice`:** byłoby prościej, bo zniknęłaby zasada „do kluczy tylko `token`”. Programy, które dużo losują, byłyby jednak wolniejsze; nie zmierzyliśmy, o ile. Do sprawdzenia, gdy ktoś będzie potrzebował np. krótkiego kodu z SMS-a.
+
 ## Kto może zatwierdzać (2027-01-01)
 
 **Stan: zrobione.** Opis: [Kto jest na liście](approval.md#kto-jest-na-liście).
@@ -240,11 +257,43 @@ Odrzucone:
 - **Porównywanie treści, na którą wskazuje dowiązanie:** kompilator musiałby śledzić pliki poza projektem i poza repozytorium. Zwykły plik niczego nie komplikuje.
 - **Te same błędy w zwykłym `sowa check`:** na komputerze autora dowiązanie nikomu nie szkodzi. Liczy się dopiero tam, gdzie od wyniku zależy zgoda na scalenie.
 
+## Nagłówki i ciasteczka (2027-01-01)
+
+**Stan: zrobione.** Opis dla piszącego program: [Nagłówki i ciasteczka](design.md#nagłówki-i-ciasteczka) i [Żądania z obcej strony](design.md#żądania-z-obcej-strony).
+
+Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła też wysłać formularz w imieniu osoby, która ma otwartą aplikację. Serwer MCP musi z kolei sprawdzać `Origin` i kilka innych nagłówków oraz odpowiadać 405 na `GET`.
+
+### Decyzje
+
+- **Nazwy stoją w typie.** `headers` i `cookies` to rekordy, więc z `src/` widać, co program czyta i co zapisuje w przeglądarce. Literówka w kodzie to błąd kompilacji.
+- **Każde pole to `String | NoField`.** Zapytanie może przyjść bez nagłówka, więc program musi napisać, co wtedy robi.
+- **Odpowiedź podaje stan, a nie polecenia.** `cookies: req.cookies with session: key` mówi, co przeglądarka ma mieć po odpowiedzi. Ustawianie, zmiana i usuwanie to jeden zapis, a w teście ciasteczka z odpowiedzi pasują wprost do następnego zapytania.
+- **Bezpieczne ustawienia ciasteczka są na stałe.** `HttpOnly`, `SameSite=Lax` i `Secure` to w innych językach trzy osobne ustawienia, o których trzeba pamiętać przy każdym ciasteczku.
+- **Ochrona przed obcą stroną jest w serwerze, a nie w programie.** Wszystkie dzisiejsze przeglądarki mówią w `Sec-Fetch-Site`, skąd przyszło zapytanie. Starszym zostaje porównanie `Origin` z `Host`. Tę samą regułę ma `CrossOriginProtection` w Go 1.25. Ukryte pole z kodem w każdym formularzu nie jest więc potrzebne.
+- **`Secure` znika tylko na własnym komputerze**, gdy `Origin` to `http://localhost`, `http://127.0.0.1` albo `http://[::1]`. Safari nie zapisuje tam ciasteczek `Secure`, więc logowanie w trakcie pisania programu by nie działało.
+- **`MethodNotAllowed` ma pole `allow`.** W 2026 odrzuciliśmy tę odpowiedź, bo lista metod powtarza tabelę adresów z `match`. Zmieniliśmy zdanie: MCP każe odpowiedzieć 405 na `GET`, a HTTP wymaga wtedy nagłówka `Allow`. Kto nie potrzebuje 405, dalej odpowiada `NotFound`.
+
+### Odrzucone
+
+- **Dowolne nagłówki w odpowiedzi:** `Content-Type: text/html` przy tekście od użytkownika zrobiłby z niego stronę ze skryptem. Agent mógłby też otworzyć API obcym stronom w nieczytanym `impl/`.
+- **`headers: Map<String, String>`:** z typu nie widać, co program czyta, a literówka w nazwie daje po cichu brak nagłówka.
+- **`List<Cookie>` z nazwą, wartością i ustawieniami:** nazwy w tekście, osobny sposób na usuwanie i ustawienia, które można pomylić.
+- **Ustawienia ciasteczek w `sowa.toml`:** nie znaleźliśmy programu, który potrzebuje słabszych. Przy `SameSite=None` ciasteczko szłoby z każdym zapytaniem obcej strony.
+- **Ciasteczko ważne do zamknięcia przeglądarki:** telefony i przeglądarki, które przywracają karty, i tak go nie usuwają. Koniec sesji musi pilnować program.
+- **Podpisane ciasteczka z danymi użytkownika:** takiej sesji nie da się zakończyć przed czasem. Klucz w ciasteczku i reszta w bazie to jeden sposób, który działa zawsze.
+- **Ukryty błąd zamiast 403:** serwer podaje w treści, co ustawić w `sowa.toml`. Inaczej programista długo szukałby, czemu powrót z płatności nie działa.
+
+### Ograniczenia
+
+- **Nazwy ciasteczek z `-` i `__Host-` są niedostępne**, bo pole rekordu ich nie zapisze. `__Host-` chroni przed ciasteczkiem ustawionym przez inną poddomenę.
+- **Ciasteczek nie wyśle obca strona nawet z `cors`.** Serwer nie podaje `Access-Control-Allow-Credentials`, więc aplikacja pod innym adresem musi używać `Authorization`.
+- **Safari na własnym komputerze** nie zapisze ciasteczka z odpowiedzi na `GET`, bo przy `GET` przeglądarka nie podaje `Origin`.
+- **Strona, która udaje, że jej adres to Twój komputer** (DNS rebinding), ma zgodne `Origin` i `Host`. Serwer nie zna swojego publicznego adresu, więc program dostępny tylko lokalnie musi sam porównać `Origin` z listą.
+
 ## Aplikacje webowe: czego brakuje w języku (2027-01-01)
 
 Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytorium, a jego kierunek i odrzucone warianty opisuje [docs/design.md](https://github.com/sowalang/soweb/blob/main/docs/design.md). Tu są tylko braki Sowy, które wyszły przy pierwszej aplikacji, [clients](https://github.com/sowalang/soweb-examples): liście klientów w PostgreSQL, w której AI proponuje zmiany przez MCP, a człowiek je zatwierdza.
 
-- **Nagłówki i ciasteczka** w `Request` i `Response`. Bez nich nie ma logowania, sesji ani ochrony przed formularzem wysłanym z obcej strony. MCP wymaga też sprawdzania nagłówka `Origin` i kodu 405 na `GET`, a program w Sowie nie zrobi ani jednego, ani drugiego.
 - **Formularz, API i MCP z typu.** W aplikacji `ClientForm` i pola strony są napisane ręcznie obok `ClientData`, tak samo jak opis narzędzi dla AI.
 - **Pole o nazwie `type`.** To słowo jest zajęte, a wymaga go JSON Schema i wiele innych formatów. `soweb` składa więc taki JSON ze słownika.
 - **JavaScript z czystych funkcji.** Backend `--bun` jest wycofywany i nie zna m.in. `Map` i `NoValue`. Do przeglądarki wystarczyłby węższy: tylko funkcje bez uprawnień.
@@ -255,3 +304,39 @@ Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytor
 - **Puste `{}` przy typie `List<A> | Map<String, A>`** czyta się jako pusta lista, choć [design.md](design.md#dane-z-zewnątrz-json-i-formularz) mówi, że `{}` listą nie jest. To błąd kompilatora do naprawienia osobno. `soweb` omija go, bo w typie `Json` słownik stoi przed listą.
 - **Biblioteka nie może używać innej biblioteki.** Framework nie sięgnie więc sam do `postgres`, tylko aplikacja musi połączyć jedno z drugim.
 - **Bajt zerowy w tekście.** PostgreSQL go nie przyjmuje, więc formularz z `%00` kończy się odpowiedzią 500. Czy serwer powinien odrzucać takie żądanie sam?
+
+## `value` zamiast `α` w warunkach typów (2027-01-01)
+
+**Stan: zrobione.** Składnia: [Typy z warunkami](design.md#typy-z-warunkami).
+
+Warunek „od 0 do 100” zapisywało się `Int(α >= 0 && α <= 100)`. Teraz to `Int(value >= 0 && value <= 100)`.
+
+Dlaczego:
+
+- **Czytelnik musiał się nauczyć, co znaczy `α`.** Słowo `value` mówi to samo, a tłumaczyć go nie trzeba. To kryterium nadrzędne projektu: jak najmniej wiedzy potrzebnej do przeczytania kodu.
+- **`α` nie ma na klawiaturze.** Agentowi to nie przeszkadza, ale człowiek, który poprawia warunek albo pisze komentarz w PR, musiał je skądś skopiować. Skrót `\a`, który miał to rozwiązać, nigdy nie powstał.
+- **Warunek z `α` to pierwsza rzecz, jaką ktoś nowy widzi w README.** Wygląda jak notacja matematyczna, a to zwykłe porównanie.
+
+`α` wybraliśmy, bo nikt tak nie nazywa zmiennych ([historia](rationale.md#jak-doszliśmy-do-α)). `value` bywa nazwą parametru i pola, więc potrzebna była reguła:
+
+| Pytanie | Decyzja | Odrzucone i dlaczego |
+|---|---|---|
+| w warunku widać też parametr albo zmienną `value` | błąd, a tę drugą wartość trzeba nazwać inaczej | sprawdzana wartość zasłania parametr po cichu: `fn cut(value: Int) -> Int(value >= 0)` czyta się jak warunek na parametrze |
+| `fn read(value: Int(value >= 0))` | dozwolone | błąd: parametr nie jest jeszcze widoczny w swoim typie, a oba słowa oznaczają tę samą wartość |
+| stary zapis z `α` | kompilator czyta go jako `value` | błąd: wydane biblioteki są przypięte hashem, więc każda przestałaby się kompilować do czasu nowej wersji |
+| `α` w nowym kodzie | bez uwagi w `sowa check`, opisane w `design.md` | uwaga: potrzebna tylko na czas przejścia, a trzeba by ją dodać do obu kompilatorów |
+
+Ten sam typ zapisany z `α` i z `value` jest dla `sowa review` tym samym typem, więc sama zamiana nie trafia do przeglądu. Opisy typów w `docs.lock` mają jednak skrót z tekstu, więc po zamianie trzeba je przejrzeć jeszcze raz.
+
+W całym repozytorium na regułę o nazwie trafił jeden parametr: `position(value: …)` w przykładzie `weather` nazywa się teraz `point`.
+
+Odrzucone nazwy:
+
+- **`x`, `n`:** to najczęstsze nazwy zmiennych, więc błąd o tej samej nazwie pojawiałby się ciągle.
+- **`it`:** krótsze, ale `it >= 0` nie mówi, o co chodzi, a w Rubym i Kotlinie oznacza parametr lambdy.
+- **`self`:** w wielu językach to obiekt, na którym woła się metodę, a Sowa nie ma metod własnych typów.
+- **Tylko własna nazwa (`n => n >= 0`):** dłużej w najczęstszym przypadku i w każdym typie inne słowo.
+
+### Otwarte pytania
+
+- **Kiedy usunąć `α`?** Gdy `slownie`, `postgres`, `iban` i gry z CI wydadzą wersje z `value`. Wtedy wystarczy usunąć po jednej linii z obu lekserów.

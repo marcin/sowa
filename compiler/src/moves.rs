@@ -321,7 +321,10 @@ fn ty_names<'e>(t: &'e TypeExpr, out: &mut Vec<Occ<'e>>) {
                 ty_names(a, out);
             }
             if let Some(c) = cond {
-                pinned(&c.expr, out);
+                let mut inner = vec![];
+                pinned(&c.expr, &mut inner);
+                // Sprawdzana wartość to nie zmienna funkcji, która nazywa się tak samo.
+                out.extend(inner.into_iter().filter(|x| x.name != c.param));
             }
             for f in fields.iter().flatten() {
                 ty_names(&f.ty, out);

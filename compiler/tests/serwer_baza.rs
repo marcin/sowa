@@ -28,7 +28,7 @@ const SRC: &str = r#"type Request
   body: String
 
 type Named
-  name: String(len(α) > 0)
+  name: String(len(value) > 0)
 
 type Response = Ok(body: String | Int | Named | List<Int>) | Created(body: Int) | NoContent | NotFound(body: String)
   | InternalServerError(body: String) | Unavailable(body: String)

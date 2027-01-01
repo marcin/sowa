@@ -32,7 +32,7 @@ fn read_request(args: List<String>) -> Request | Failure
   command = try read_command(given.words)
   return Work(command: command, source: read_place(given, file_at), headers: not given.no_headers, dialect: dialect)
 
-fn file_place(name: String) -> Int(α >= 1) | Failure
+fn file_place(name: String) -> Int(value >= 1) | Failure
   if name == "count" || name == "headers"
     return 1
   if name == "select" || name == "stats"
@@ -78,7 +78,7 @@ fn read_operator(text: String) -> Operator | Failure
   return Failed(message: "unknown operator '" + text + "' (expected ==, !=, contains, >, <, >=, or <=)")
 
 // Samo `-` to stdin, a po `--` plik o takiej nazwie.
-fn read_place(given: Given, file_at: Int(α >= 1)) -> Source
+fn read_place(given: Given, file_at: Int(value >= 1)) -> Source
   if len(given.words) == file_at
     return Stdin
   path = at(given.words, file_at)
@@ -97,11 +97,11 @@ fn read_dialect(given: Given) -> Dialect | Failure
     return Failed(message: "delimiter and quote must differ")
   return Dialect(separator: separator, quote: quote)
 
-fn read_mark(text: String, name: String) -> String(len(α) == 1) | Failure
+fn read_mark(text: String, name: String) -> String(len(value) == 1) | Failure
   if text == "\\t" || text == "tab"
     return "\t"
   if len(to_bytes(text)) == 1 && text != "\n" && text != "\r"
-    return text as String(len(α) == 1) or return Failed(message: name)
+    return text as String(len(value) == 1) or return Failed(message: name)
   return Failed(message: name + " must be one byte other than CR or LF (or \\t / tab), got '" + text + "'")
 
 fn read_options(args: List<String>) -> Given | Failure

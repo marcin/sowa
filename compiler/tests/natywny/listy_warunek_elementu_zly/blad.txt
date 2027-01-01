@@ -1,1 +1,1 @@
-błąd programu: Order.items[1]: 0 nie jest Int(α > 0) (warunek)
+błąd programu: Order.items[1]: 0 nie jest Int(value > 0) (warunek)

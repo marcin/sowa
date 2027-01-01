@@ -134,7 +134,7 @@ fn or_int(text: String, n: Int) -> List<Float>
 
 fn limited(text: String, n: Int) -> List<Float>
   a = parse_float(text) as Limit or 1
-  b = parse_float(text) as Float(α > 0) or n
+  b = parse_float(text) as Float(value > 0) or n
   return [a / 2, b / 2]
 
 fn matched(k: Int) -> String

@@ -34,7 +34,7 @@ fn testy_daja_to_samo_co_przez_rustc() {
             (
                 "src/main.sowa",
                 "fn main(terminal: Terminal)\n\n\
-                 type Waga = Float(α > 0.0 && α < 1.0)\n\n\
+                 type Waga = Float(value > 0.0 && value < 1.0)\n\n\
                  type Koszyk\n  nazwa: String\n  sztuki: Map<String, Int>\n  waga: Waga\n  dane: Bytes\n\n\
                  fn ulamek(w: Waga, v: Float) -> Float\n  property ulamek(w, v) <= v + 1.0\n\n\
                  fn ile(k: Koszyk) -> Int\n  property ile(k) == len(k.sztuki)\n  property ile(k) < 3\n  property len(k.dane) < 4\n\n\

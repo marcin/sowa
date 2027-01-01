@@ -34,6 +34,7 @@ fn handle(req: Request, net: Tcp, other: Tcp, db: Db) -> Response
     ["two", a, b] => return Ok(body: ask(a, net) + " " + ask(b, net))
     ["half", what] => return Ok(body: half(what, net))
     ["later", what, pause] => return Ok(body: later(what, pause, net, other))
+    ["after", pause, what] => return Ok(body: after(pause, what, net, other))
     ["inside", what] => return Ok(body: inside(what, net, db))
     ["count", what] => return Ok(body: counted(what, net, db))
     ["big", what] => return Ok(body: big(what, net))
@@ -76,6 +77,11 @@ fn later(what: String, pause: String, net: Tcp, other: Tcp) -> String
   net.done()
   return kept + " " + trim(to_text(got) as String or "?")
 
+// Prosi o połączenie z `net` dopiero po odpowiedzi z `other`.
+fn after(pause: String, what: String, net: Tcp, other: Tcp) -> String
+  first = ask(pause, other)
+  return ask(what, net)
+
 // Żądania dla tego samego klucza czekają na siebie, a w tym czasie mają połączenie.
 fn counted(what: String, net: Tcp, db: Db) -> String
   n = db.get<Int>("counts", key: what) as Int or 0
@@ -110,6 +116,13 @@ struct State {
     // Otwarte teraz i najwięcej naraz.
     now: usize,
     most: usize,
+    // Numery zamkniętych połączeń.
+    gone: Vec<usize>,
+}
+impl State {
+    fn started(&self, with: &str) -> usize {
+        self.came.iter().filter(|(w, _)| w.starts_with(with)).count()
+    }
 }
 struct Far {
     port: u16,
@@ -129,7 +142,10 @@ impl Far {
                     s.most = s.most.max(s.now);
                     drop(s);
                     let _ = Far::one(i, c, &state);
-                    state.0.lock().unwrap().now -= 1;
+                    let mut s = state.0.lock().unwrap();
+                    s.now -= 1;
+                    s.gone.push(i);
+                    drop(s);
                     state.1.notify_all();
                 });
             }
@@ -185,7 +201,7 @@ impl Far {
         self.until(what, |s| s.came.iter().any(|(w, _)| w == what));
     }
     fn count(&self, start: &str) -> usize {
-        self.state.0.lock().unwrap().came.iter().filter(|(w, _)| w.starts_with(start)).count()
+        self.state.0.lock().unwrap().started(start)
     }
     // Numery połączeń, którymi przyszły te wiersze, licząc od połączenia z `main`.
     fn lines(&self, what: &[&str]) -> Vec<usize> {
@@ -293,7 +309,10 @@ fn polaczenia() {
         assert_eq!(got, (1..=16).collect::<Vec<_>>());
         // Serwer zerwał bezczynne połączenie: następne żądanie bierze inne albo łączy się od nowa.
         for _ in 0..12 {
-            assert_eq!((now(&srv, "/ask/bye"), now(&srv, "/ask/e")), ("BYE".into(), "E".into()));
+            assert_eq!(now(&srv, "/ask/bye"), "BYE");
+            // Odpowiedź przychodzi przed zamknięciem połączenia, a do tej chwili wygląda ono na dobre.
+            far.until("zerwane połączenie", |s| s.came.iter().rfind(|(w, _)| w == "bye").is_some_and(|(_, i)| s.gone.contains(i)));
+            assert_eq!(now(&srv, "/ask/e"), "E");
         }
     }
 }
@@ -304,13 +323,19 @@ fn limit_czasu_zadania() {
     for (name, srv) in both(&project_for("tcp-limit", far.port, "\n[program]\nmax_request_seconds = 1\n")) {
         let before = far.state.0.lock().unwrap().came.len();
         let t = Instant::now();
-        // Dziesięć czeka na odpowiedź, a trzy na wolne połączenie.
-        let all: Vec<Client> = (0..13).map(|i| ask(&srv, &format!("/ask/w{before}x{i}"))).collect();
+        // Dziesięć czeka na odpowiedź, a trzy na wolne połączenie. Te trzy zaczynają wcześniej, więc ich limit mija,
+        // zanim któreś z dziesięciu odda swoje połączenie.
+        let (pause, held) = (format!("w{before}p"), format!("w{before}x"));
+        let late: Vec<Client> = (0..3).map(|i| ask(&srv, &format!("/after/{pause}{i}/po{i}"))).collect();
+        far.until("trzy czekające", |s| s.started(&pause) == 3);
+        std::thread::sleep(Duration::from_millis(300));
+        let all: Vec<Client> = (0..10).map(|i| ask(&srv, &format!("/ask/{held}{i}"))).collect();
+        far.until("dziesięć zajętych", |s| s.started(&held) == 10);
+        (0..3).for_each(|i| far.open(&format!("{pause}{i}")));
         assert_eq!(now(&srv, "/fast"), "fast", "{name}");
         assert!(t.elapsed() < Duration::from_millis(900), "{name}: {:?}", t.elapsed());
-        let mut got: Vec<String> = all.into_iter().map(body).collect();
-        got.sort();
-        assert_eq!(got, [vec!["brak"; 3], vec!["błąd"; 10]].concat(), "{name}");
+        assert_eq!(late.into_iter().map(body).collect::<Vec<_>>(), ["brak"; 3], "{name}");
+        assert_eq!(all.into_iter().map(body).collect::<Vec<_>>(), ["błąd"; 10], "{name}");
         assert!(t.elapsed() > Duration::from_millis(900) && t.elapsed() < Duration::from_secs(4), "{name}: {:?}", t.elapsed());
         assert_eq!(now(&srv, "/ask/po"), "PO", "{name}");
         // Transakcja trzyma wątek, ale czekanie to nie liczenie, więc też kończy się zwykłym błędem.

@@ -167,9 +167,14 @@ pub fn bare(err: &str) -> String {
     out
 }
 
+// Linia o tym, na co czeka sowa, pojawia się tylko wtedy, gdy cargo trwa dłużej niż 1 s, więc zależy od obciążenia komputera.
+fn without_progress(err: &str) -> String {
+    err.split_inclusive('\n').filter(|l| !(l.starts_with("kompiluję bibliotekę ") && l.trim_end().ends_with(" w Ruście (cargo build)"))).collect()
+}
+
 // `fast` pochodzi z `sowa run`. Przy różnicy pokazuje pierwszą inną linię, a nie dwa całe wyjścia.
 pub fn same(what: &str, fast: &Out, other: &Out) {
-    for (name, a, b) in [("stdout", fast.text(), other.text()), ("stderr", bare(&fast.stderr), other.stderr.clone())] {
+    for (name, a, b) in [("stdout", fast.text(), other.text()), ("stderr", without_progress(&bare(&fast.stderr)), without_progress(&other.stderr))] {
         if a != b {
             let k = a.lines().zip(b.lines()).take_while(|(x, y)| x == y).count();
             panic!("{}: {}, linia {}\n  od razu: {:?}\n  drugie:  {:?}", what, name, k + 1, a.lines().nth(k), b.lines().nth(k));

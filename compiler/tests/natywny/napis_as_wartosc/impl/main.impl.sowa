@@ -1,4 +1,4 @@
-type Small = Int(α < 10)
+type Small = Int(value < 10)
 type R
   a: Small
   b: List<Small>

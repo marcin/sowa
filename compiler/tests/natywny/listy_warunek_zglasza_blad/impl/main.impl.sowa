@@ -1,4 +1,4 @@
-type Scaled = List<Int(100 / α > 0)>
+type Scaled = List<Int(100 / value > 0)>
 
 fn f(xs: Scaled) -> Int
   return sum(xs)

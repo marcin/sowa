@@ -1,4 +1,4 @@
-fn keep(n: Int, xs: List<String>(len(α) <= n)) -> Int
+fn keep(n: Int, xs: List<String>(len(value) <= n)) -> Int
   return len(xs) + n * 0
 
 fn main(terminal: Terminal)

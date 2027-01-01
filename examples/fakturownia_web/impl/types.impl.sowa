@@ -1,4 +1,4 @@
-fn vat_percent(rate: VatRate) -> Int(α >= 0 && α <= 23)
+fn vat_percent(rate: VatRate) -> Int(value >= 0 && value <= 23)
   match rate
     Vat23 => return 23
     Vat8  => return 8

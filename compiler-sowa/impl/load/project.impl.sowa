@@ -152,7 +152,7 @@ fn setting(toml: Map<String, List<TomlEntry>>, key: String, default: String) -> 
         _ => return default
   return default
 
-fn toml_diag(line: Int(α >= 0), message: Text) -> Diag
+fn toml_diag(line: Int(value >= 0), message: Text) -> Diag
   return Diag(file: "sowa.toml", line: line, message: message)
 
 fn read_error(path: String, error: NotText | FileError, files: Files) -> String

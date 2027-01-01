@@ -1,5 +1,5 @@
 // Generator JS dla Buna. Każda funkcja użytkownika jest async, każde jej wywołanie ma await.
-// Warunki typów to synchroniczne domknięcia (v_α) => ..., więc nie wołają funkcji użytkownika.
+// Warunki typów to synchroniczne domknięcia (v_value) => ..., więc nie wołają funkcji użytkownika.
 //
 // Nazwy: zmienne v_nazwa, funkcje f_nazwa, wbudowane $b.nazwa, warianty bez danych $V.Nazwa.
 //
@@ -24,9 +24,9 @@ const NOT_IN_BUN: [&str; 46] = [
     "bytes", "to_bytes", "to_text", "to_hex", "slice", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
     "replace_at",
 ];
-// Metody Terminal i Db; o Files, ExecutableFiles, Window, Speaker i Threads mówi już typ parametru.
-const METHODS_NOT_IN_BUN: [&str; 9] =
-    ["args", "read_line", "lines", "read_bytes", "chunks", "write_bytes", "write_error", "delete", "sleep"];
+// Metody Terminal, Db, Clock i Random; o Files, ExecutableFiles, Window, Speaker i Threads mówi już typ parametru.
+const METHODS_NOT_IN_BUN: [&str; 10] =
+    ["args", "read_line", "lines", "read_bytes", "chunks", "write_bytes", "write_error", "delete", "sleep", "token"];
 
 fn no_bun(file: &str, line: usize, what: &str) -> Diag {
     Diag::new(file, line, t!("the Bun backend is outdated and does not support {}; run without --bun", "backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", what))
@@ -56,13 +56,16 @@ pub fn project_not_in_bun(p: &Project, env: &Env) -> Vec<Diag> {
         return out;
     }
     if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, f)) = env.types.get("Request") {
-        out.extend(fs.iter().filter(|x| x.name == "query").map(|x| no_bun(&f.path, x.line, tr("the field Request.query", "pola Request.query"))));
+        let new = fs.iter().filter(|x| ["query", "headers", "cookies"].contains(&x.name.as_str()));
+        out.extend(new.map(|x| no_bun(&f.path, x.line, &t!("the field Request.{}", "pola Request.{}", x.name))));
     }
     for (name, code) in crate::runtime::RESPONSES {
         let Some(v) = env.variants.get(name) else { continue };
-        if [201, 204, 500, 503].contains(&code) {
+        if [201, 202, 204, 401, 403, 405, 500, 503].contains(&code) {
             out.push(no_bun(&v.file, v.line, &t!("the response {}", "odpowiedzi {}", name)));
         }
+        let cookies = v.fields.into_iter().flatten().find(|x| x.name == "cookies");
+        out.extend(cookies.map(|x| no_bun(&v.file, x.line, &t!("the field {}.cookies", "pola {}.cookies", name))));
         let body = v.fields.into_iter().flatten().find(|x| x.name == "body" && env.leaves(&x.ty) != ["Html"]);
         out.extend(body.map(|x| no_bun(&v.file, x.line, &t!("the response {} with a body other than Html", "odpowiedzi {} z treścią inną niż Html", name))));
     }
@@ -88,7 +91,7 @@ struct Cx {
     file: String,
     // Kroki testu: tylko tu działa run_main.
     test: bool,
-    // Parametr, którego typ jest teraz generowany. W swoim warunku to α, a nie nazwa.
+    // Parametr, którego typ jest teraz generowany. W swoim warunku to value, a nie nazwa.
     param: String,
     // Kroki testu i property: linia, która nie jest przypisaniem, jest sprawdzeniem, także w pętli, w `if` i w lambdzie.
     steps: bool,
@@ -212,6 +215,9 @@ impl<'a> Gen<'a> {
                         let hints = hints(c);
                         let sync = cx.sync;
                         cx.sync = true;
+                        if cx.has(VALUE) && crate::moves::expr_names(&c.expr).contains(VALUE) {
+                            self.err(cx, *line, tr("in a type condition `value` is the value being checked; give the other `value` a different name", "w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej"));
+                        }
                         cx.scopes.push(HashSet::new());
                         cx.declare(&c.param);
                         let body = self.expr(&c.expr, cx);
@@ -581,7 +587,7 @@ impl<'a> Gen<'a> {
                     format!("$V[{}]", js_str(n))
                 } else {
                     let hint = match n.as_str() {
-                        own if own == cx.param => tr("; in the type of a parameter its value is α", "; w typie parametru jego wartość to α"),
+                        own if own == cx.param => tr("; in the type of a parameter its value is called `value`", "; w typie parametru jego wartość nazywa się `value`"),
                         "break" => tr("; there is no break: move the loop to a function and leave it with return", "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return"),
                         "continue" => tr("; there is no continue: put the rest of the loop under if", "; nie ma continue: resztę pętli włóż pod if"),
                         "NaN" => tr("; there is no NaN or infinity", "; nie ma NaN ani nieskończoności"),
