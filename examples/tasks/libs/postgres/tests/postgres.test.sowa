@@ -39,6 +39,11 @@ fn texts(rows: Rows, column: String) -> List<String> | ColumnError
 fn blobs(rows: Rows, column: String) -> List<Bytes> | ColumnError
   example blobs(query("select * from kinds", [], db) as Rows or return false, "raw") == [to_bytes("ab"), bytes([])]
   example blobs(query("select * from kinds", [], db) as Rows or return false, "yes") == WrongColumn
+  example
+    // Tak wygląda kolumna bytea, gdy serwer ma bytea_output = escape: bajty 0, 255, ukośnik i x.
+    head = int16(1) + to_bytes("raw") + bytes([0]) + int16(0) + int32(0) + int32(17) + int32(0) + int32(0)
+    one = Rows(count: 1, head: head, data: int32(11) + to_bytes("\\000\\377\\\\x"), starts: [0])
+    blobs(one, "raw") == [bytes([0, 255, 92, 120])]
 
 fn array(values: List<Value>) -> String
   example array([]) == "{}"

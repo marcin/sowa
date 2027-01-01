@@ -429,8 +429,8 @@ fn add(args: &[String]) -> ExitCode {
         [_, d] => (None, Some(d)),
         [_, v, d] if gitlib::is_version(v) => (Some(&v[..]), Some(d)),
         _ => {
-            eprintln!("{}", tr("usage: sowa add URL [VERSION] [DIRECTORY], e.g. sowa add https://github.com/sowalang/iban 1.0.0",
-                "użycie: sowa add ADRES [WERSJA] [KATALOG], np. sowa add https://github.com/sowalang/iban 1.0.0"));
+            eprintln!("{}", tr("usage: sowa add URL [VERSION] [DIRECTORY], e.g. sowa add https://github.com/sowalang/iban 0.1.0",
+                "użycie: sowa add ADRES [WERSJA] [KATALOG], np. sowa add https://github.com/sowalang/iban 0.1.0"));
             return ExitCode::from(2);
         }
     };

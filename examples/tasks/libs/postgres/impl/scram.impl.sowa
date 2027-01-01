@@ -11,7 +11,7 @@ fn proved(password: String, nonce: String, r: String, s: String, i: String) -> P
   if not starts_with(r, "r=" + nonce) || r == "r=" + nonce || not starts_with(s, "s=") || not starts_with(i, "i=")
     return BadChallenge
   salt = try from_base64(drop_prefix(s, "s="))
-  rounds = parse_int(drop_prefix(i, "i=")) as Int(α >= 1 && α <= 1000000) or return BadChallenge
+  rounds = parse_int(drop_prefix(i, "i=")) as Int(value >= 1 && value <= 1000000) or return BadChallenge
   salted = stretched(to_bytes(password), salt, rounds)
   client = hmac(salted, to_bytes("Client Key"))
   // "biws" to "n,," w base64: bez powiązania z certyfikatem TLS.

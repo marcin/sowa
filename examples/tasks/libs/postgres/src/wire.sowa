@@ -4,11 +4,11 @@ type Column
   name: String
   kind: Int
 
-fn int32(n: Int(α >= 0 && α <= 4294967295)) -> Bytes
+fn int32(n: Int(value >= 0 && value <= 4294967295)) -> Bytes
   desc Cztery bajty, od najważniejszego.
   example to_hex(int32(80877103)) == "04d2162f"
 
-fn int16(n: Int(α >= 0 && α <= 65535)) -> Bytes
+fn int16(n: Int(value >= 0 && value <= 65535)) -> Bytes
   example to_hex(int16(258)) == "0102"
 
 fn int32_at(b: Bytes, i: Int) -> Int

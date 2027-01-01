@@ -886,7 +886,7 @@ Atrapa serwera miała sygnaturę w `src/`, a ciało w `impl/`, tak jak każda fu
 - **Atrapa prosto z biblioteki (`fake = "postgres.fake"`):** biblioteka nie zna zapytań aplikacji. Aplikacja ma w `tests/` swoją funkcję, która woła `postgres.fake` z listą odpowiedzi.
 - **Typy w `tests/`:** na razie żaden test ich nie potrzebował.
 
-Koszt: biblioteka z atrapą w `impl/` nie przechodzi `sowa check`, więc [postgres](https://github.com/sowalang/postgres) działa od wersji 2.0.1.
+Koszt: biblioteka z atrapą w `impl/` nie przechodzi `sowa check`, więc [postgres](https://github.com/sowalang/postgres) trzeba było wydać jeszcze raz, z atrapą w `tests/`.
 
 ## Opis błędu w `sowa run` (2026-12-30)
 
@@ -1078,7 +1078,7 @@ Odrzucone:
 - **Gałąź albo commit zamiast wersji:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze.
 - **Adresy `http://`, `ssh://` i `git@…`:** pierwszy da się podmienić po drodze, a pozostałe nie działają u kogoś bez klucza. Kto woli klucz, ustawia to w gicie (`insteadOf`).
 - **Nazwy `sowa-iban` i `lib-iban`:** w kodzie stałoby `sowa_iban.read(…)` albo repozytorium nazywałoby się inaczej niż biblioteka.
-- **Pierwsze wydanie od razu jako 1.0.0:** tak agent wydał [soai](https://github.com/sowalang/soai), a po zmianie nazwy 2.0.0, choć używał jej jeden program. Numer obiecywał stabilność, której nikt nie sprawdził. Dlatego [zaczyna się od 0.1.0](libraries.md#od-010-do-100), a o 1.0.0 decyduje człowiek. Ceną są osobne reguły dla 0.x.
+- **Pierwsze wydanie od razu jako 1.0.0:** tak agent wydał [soai](https://github.com/sowalang/soai), a po zmianie nazwy 2.0.0, choć używał jej jeden program. Tak samo `postgres` miał 2.0.3 po jednym dniu, a `iban`, `search` i `slownie` zaczęły od 1.0.0. Numer obiecywał stabilność, której nikt nie sprawdził. Dlatego [zaczyna się od 0.1.0](libraries.md#od-010-do-100), a o 1.0.0 decyduje człowiek. Ceną są osobne reguły dla 0.x.
 
 Koszty:
 

@@ -1108,7 +1108,7 @@ fn label(total: Money(value >= 0 && value <= 999999999), code: String) -> String
     slownie.Currency c => return "Słownie: " + slownie.amount_in(total, c)
 ```
 
-- Bibliotekę z gita dodaje `sowa add ADRES [WERSJA]`. W `sowa.toml` powstaje linia `iban = { git = "https://github.com/sowalang/iban", version = "1.0.0", hash = "sha384-…" }`, a źródła trafiają do `libs/iban/` w repozytorium aplikacji. Kompilator za każdym razem porównuje je z hashem. Sieci używa tylko `sowa add` i `sowa check --ci`, które pobiera wersję jeszcze raz i porównuje ([libraries.md](libraries.md#skąd-pewność-że-nikt-nie-podmienił-biblioteki)).
+- Bibliotekę z gita dodaje `sowa add ADRES [WERSJA]`. W `sowa.toml` powstaje linia `iban = { git = "https://github.com/sowalang/iban", version = "0.1.0", hash = "sha384-…" }`, a źródła trafiają do `libs/iban/` w repozytorium aplikacji. Kompilator za każdym razem porównuje je z hashem. Sieci używa tylko `sowa add` i `sowa check --ci`, które pobiera wersję jeszcze raz i porównuje ([libraries.md](libraries.md#skąd-pewność-że-nikt-nie-podmienił-biblioteki)).
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
 - Biblioteka nie ma własnych uprawnień. Może wziąć w parametrze `Http`, `Tcp` albo `Clock`, a wtedy aplikacja przekazuje jej swój zasób, np. `postgres.query(sql, values, db)`. Funkcja bez uprawnienia w sygnaturze jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.

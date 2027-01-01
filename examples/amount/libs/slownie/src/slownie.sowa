@@ -5,19 +5,19 @@ type Currency = Pln | Eur | Usd
 
 type CurrencyError = UnknownCurrency
 
-fn number(n: Int(α >= 0 && α <= 999999999)) -> String
+fn number(n: Int(value >= 0 && value <= 999999999)) -> String
   desc Liczba słownie w mianowniku. Tysiąc i milion bez „jeden” na początku.
   example number(0) == "zero"
   example number(1234) == "tysiąc dwieście trzydzieści cztery"
   example number(5000000) == "pięć milionów"
 
-fn amount(value: Money(α >= 0 && α <= 999999999)) -> String
+fn amount(value: Money(value >= 0 && value <= 999999999)) -> String
   desc Złote słownie, grosze jako ułamek setnych. Ułamki grosza zaokrągla.
   example amount(123.45) == "sto dwadzieścia trzy złote 45/100"
   example amount(1) == "jeden złoty 00/100"
   example amount(22012.999) == "dwadzieścia dwa tysiące trzynaście złotych 00/100"
 
-fn amount_in(value: Money(α >= 0 && α <= 999999999), currency: Currency) -> String
+fn amount_in(value: Money(value >= 0 && value <= 999999999), currency: Currency) -> String
   desc To samo co {amount}, ale w podanej walucie.
   example amount_in(123.45, Pln) == "sto dwadzieścia trzy złote 45/100"
   example amount_in(5, Usd) == "pięć dolarów 00/100"
