@@ -1,0 +1,6 @@
+# Program z biblioteką z gita. Linię w [libraries] dopisało: sowa add https://github.com/sowalang/iban
+[project]
+name = "przelew"
+
+[libraries]
+iban = { git = "https://github.com/sowalang/iban", version = "1.0.0", hash = "sha384-c2e68089e5644fe81c724446acfe2052030c0c626217538c16f7e2835817512ed781f921802d3dae8ae4473861487145" }

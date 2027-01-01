@@ -22,6 +22,7 @@ sowa build --native [KATALOG]      # własnym kompilatorem do KATALOG/.sowa/app,
 sowa run --native [KATALOG]        # uruchamia od razu kod maszynowy, bez rustc
 sowa build --target wasm [KATALOG] # dla przeglądarki, Node i Buna: KATALOG/.sowa/app.wasm i sowa.js, a przy oknie także index.html
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
+sowa add ADRES [WERSJA] [KATALOG]  # pobiera bibliotekę z gita do libs/ i dopisuje ją do sowa.toml albo zmienia jej wersję
 sowa review --base REF [KATALOG]   # zmiany w znaczeniu specyfikacji względem REF (gałąź, tag, commit)
 sowa review --confirm-docs[=OPIS]  # zapisuje w docs.lock przejrzane opisy (wszystkie albo jeden)
 sowa review --approve [KATALOG]    # zatwierdza specyfikację z HEAD commitem podpisanym kluczem SSH
@@ -114,7 +115,7 @@ Czego `sowa ask` nie znajdzie: luk, które widać dopiero po kilku wywołaniach 
 
 **`docs.lock`** (`src/docslock.rs`) ma wiersz na każde powiązanie opisu z symbolem: sekcję `.md` albo cały plik, symbol, sposób powiązania (`doc`, `why` albo `{}`), 6 znaków hasha, kto i kiedy przejrzał. `sowa check` zgłasza uwagę przy każdym opisie, którego hash się zmienił albo którego jeszcze nie ma w pliku. `sowa review --confirm-docs` zapisuje bieżące hashe z adresem z `git config user.email`. Plik jest pod CODEOWNERS, więc potwierdzenie agenta i tak czeka na zgodę właściciela.
 
-**`sowa check --ci`** (`src/ci.rs`) czyta przez `gh api` recenzje PR, bierze ostatnie zatwierdzenie osoby z CODEOWNERS (zespół `@org/nazwa` rozwija przez API, co wymaga `read:org`) i porównuje zatwierdzony commit z głową PR. Zmiana w `src/`, `docs/`, `sowa.toml`, `docs.lock`, CODEOWNERS albo w pliku z właścicielem to błąd. Zmiana w innych plikach `impl/` przechodzi. Bez zatwierdzenia check przechodzi z uwagą, bo wymóg zatwierdzenia egzekwuje ochrona gałęzi.
+**`sowa check --ci`** (`src/ci.rs`) czyta przez `gh api` recenzje PR, bierze ostatnie zatwierdzenie osoby z CODEOWNERS (zespół `@org/nazwa` rozwija przez API, co wymaga `read:org`) i porównuje zatwierdzony commit z głową PR. Zmiana w `src/`, `docs/`, `sowa.toml`, `docs.lock`, CODEOWNERS albo w pliku z właścicielem to błąd. Zmiana w innych plikach `impl/` przechodzi. Bez zatwierdzenia check przechodzi z uwagą, bo wymóg zatwierdzenia egzekwuje ochrona gałęzi. Polecenie pobiera też jeszcze raz każdą bibliotekę z gita i porównuje jej hash z `sowa.toml` ([dlaczego](../docs/biblioteki.md#skąd-pewność-że-nikt-nie-podmienił-biblioteki)), więc potrzebuje sieci.
 
 **Zatwierdzenie podpisem** (`src/sign.rs`) jest dla pracy bez PR albo na jednym koncie, gdzie recenzji PR nie ma albo agent mógłby ją złożyć sam. Włącza je `[review]` w `sowa.toml`:
 
@@ -157,6 +158,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
 | `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
 | `src/library.rs` | biblioteki z `[libraries]`: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
+| `src/gitlib.rs`, `src/sha384.rs` | biblioteki z gita: `sowa add`, hash plików w `libs/` przy każdym wczytaniu i ponowne pobranie w `sowa check --ci` |
 | `src/rustlib.rs` | biblioteki z kodem w Ruście: reguły, ostrzeżenie, kompilacja przez cargo i nakładka, która zamienia wartości Sowy na typy Rusta |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
 | `src/results.rs` | zmienione wyniki w `sowa review`: które funkcje porównać, porównanie, opis |

@@ -95,7 +95,7 @@ fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
 }
 
-fn setting(doc: &toml::Doc, k: &str, def: &str) -> String {
+pub fn setting(doc: &toml::Doc, k: &str, def: &str) -> String {
     doc.get("project")
         .and_then(|es| es.iter().find(|e| e.key == k))
         .and_then(|e| if let toml::Value::Str(s) = &e.value { Some(s.clone()) } else { None })
