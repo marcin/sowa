@@ -655,6 +655,7 @@ fn close_task(id: String, db: Db) -> Task | NoTask
 - **Pole z listą można dodać do typu, gdy w bazie są już dane.** W starszych wartościach ta lista jest pusta. Jeśli warunek na to nie pozwala, np. `len(value) > 0`, starsze wartości nie pasują do typu.
 - **Wartość, która nie pasuje do typu, to błąd programu**, w `get` i w `all`. Tak jest po zmianie typu, gdy w bazie została stara wartość. `NoRow` znaczy więc zawsze, że takiego klucza nie ma, i `as Counter or Counter(last: 0)` nie zastąpi starego licznika zerem. Starą wartość czyta się razem z jej dawnym typem, np. `all<Invoice | InvoiceBefore>`.
 - **Klucz jest tekstem**, także gdy poda się liczbę, więc `10` stoi przed `9`. Inną kolejność daje `sort_by`.
+- **Czy stare wartości pasują do zmienionego typu, mówi [`sowa review`](#sowa-review)**, w wierszu „dane w bazie”.
 - **Czy było co usunąć, mówi wcześniejszy `get`.** Zapis i usunięcie nie mają wyniku, a `x = db.delete(...)` to błąd kompilacji.
 - **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`), błąd programu i `try`, który przekazuje błąd: ten błąd jest wtedy wynikiem transakcji. `return` ją zatwierdza, także gdy zwraca błąd, np. `return NoStock`.
 
@@ -1266,6 +1267,7 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 | Kategoria | Co | Dlaczego tak wysoko |
 |---|---|---|
 | uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]`; nowa albo zmieniona biblioteka w `[libraries]` | kod może zrobić coś, czego wcześniej nie mógł |
+| dane w bazie | wartości zapisane przed zmianą nie pasują do nowego typu, stracą pole przy zapisie albo nikt ich już nie czyta; pod spodem nazwa funkcji, która je zamienia, albo „nic ich nie zamienia” ([approval.md](approval.md#dane-w-bazie)) | testy działają na pustej bazie, więc błąd wyszedłby dopiero po wdrożeniu |
 | osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku; `proof` zamieniony na `property` | gwarancje, na których polega reszta programu, są słabsze |
 | usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]`; zmieniona albo usunięta [funkcja z `tests/`](#funkcje-tylko-do-testów), np. atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
 | psuje aplikacje | tylko w [bibliotece](libraries.md#numer-wersji): zmiana w jej publicznym pliku, po której stare użycie może się nie skompilować, np. ostrzejszy warunek na parametrze, nowy albo przestawiony parametr, usunięta funkcja, nowe pole rekordu | autor biblioteki nie widzi aplikacji, które jej używają |

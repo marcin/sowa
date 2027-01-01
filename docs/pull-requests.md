@@ -19,6 +19,7 @@ Sekcji bez treści się nie pisze, także „bez zmian” i „nie dotyczy”.
 | Co | Co napisać |
 |---|---|
 | nowe uprawnienie, zasób albo limit | po co jest potrzebne i co kod z nim robi |
+| [dane w bazie](approval.md#dane-w-bazie), które nie pasują do nowego typu | co zamienia stare wartości i kiedy się uruchamia, a gdy nic, to dlaczego nie trzeba |
 | osłabienie, usunięty albo zmieniony test | dlaczego nie dało się inaczej |
 | inny wynik dla tych samych danych | czy tak miało być |
 | zmiana w `src/` | co funkcja obiecuje teraz, a czego nie obiecywała |
@@ -27,7 +28,7 @@ Sekcji bez treści się nie pisze, także „bez zmian” i „nie dotyczy”.
 | opisy, które `sowa check` zgłasza jako nieprzejrzane | ich lista |
 | pytania z [`sowa ask`](approval.md#sowa-ask-pytania-o-luki) | dane i obecny wynik, bez własnej odpowiedzi |
 
-Pozycje z raportu `sowa review` podawaj z ich numerem, np. „[2] `Percent` do 1000, bo…”. Każde uprawnienie, osłabienie i usunięty test z raportu musi mieć tu swoje zdanie.
+Pozycje z raportu `sowa review` podawaj z ich numerem, np. „[2] `Percent` do 1000, bo…”. Każde uprawnienie, osłabienie, usunięty test i wiersz „dane w bazie” z raportu musi mieć tu swoje zdanie.
 
 ## Wynik Sowy
 

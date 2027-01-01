@@ -44,6 +44,27 @@ fn caps(d: &FnDecl) -> HashMap<String, usize> {
     d.params.iter().filter_map(|p| Some((p.name.clone(), cap_of(&p.ty)?))).collect()
 }
 
+// `db.transaction(tx => …)`: tx to ta sama baza.
+fn transactions(body: &mut [Stmt]) -> Vec<String> {
+    let mut out = vec![];
+    each_expr(body, &mut |e| {
+        if let ExprKind::Method { name, args, .. } = &e.kind
+            && name == "transaction"
+            && let Some(ExprKind::Lambda { param, .. }) = args.first().map(|a| &a.value.kind)
+        {
+            out.push(param.clone());
+        }
+    });
+    out
+}
+
+// Wszystkie nazwy, pod którymi funkcja ma bazę.
+pub fn databases(d: &FnDecl, body: &mut [Stmt]) -> HashSet<String> {
+    let own = caps(d).into_iter().filter(|(_, c)| matches!(WATCHED[*c], "Db" | "DbRead")).map(|(n, _)| n);
+    let own: HashSet<String> = own.collect();
+    if own.is_empty() { own } else { own.into_iter().chain(transactions(body)).collect() }
+}
+
 fn methods(cap: usize) -> &'static [&'static str] {
     CAP_METHODS.iter().find(|(c, _)| *c == WATCHED[cap]).unwrap().1
 }
@@ -57,16 +78,8 @@ fn uses(env: &Env) -> Vec<Use> {
         if caps.is_empty() {
             continue;
         }
-        // `db.transaction(tx => …)`: tx to ta sama baza.
         let db = WATCHED.iter().position(|c| *c == "Db").unwrap();
-        each_expr(&mut body, &mut |e| {
-            if let ExprKind::Method { name, args, .. } = &e.kind
-                && name == "transaction"
-                && let Some(ExprKind::Lambda { param, .. }) = args.first().map(|a| &a.value.kind)
-            {
-                caps.insert(param.clone(), db);
-            }
-        });
+        caps.extend(transactions(&mut body).into_iter().map(|tx| (tx, db)));
         let known = |e: &Expr| if let ExprKind::Ident(n) = &e.kind { Some(n.clone()) } else { None };
         let cap = |e: &Expr| known(e).and_then(|n| Some((*caps.get(&n)?, n)));
         // Metody mają tylko listy i uprawnienia, więc `x.post(…)` to zasób, także gdy x to jego druga nazwa.

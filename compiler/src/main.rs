@@ -52,6 +52,7 @@ mod rustlib;
 mod sha384;
 mod sign;
 mod solver;
+mod stored;
 mod toml;
 mod uses;
 mod vm;

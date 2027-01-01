@@ -84,7 +84,7 @@ Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 Opisy do przejrzenia (docs.lock): user/invoices.md#rabat
 ```
 
-Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe (tabela w [design.md](design.md#sowa-review)). W bibliotece przed rozszerzeniem stoi jeszcze „psuje aplikacje”, a na końcu raportu [numer następnej wersji](libraries.md#numer-wersji). Nie trzeba niczego ustawiać: nowe uprawnienie jest zawsze na górze, bo zawsze znaczy „kod może zrobić coś, czego wcześniej nie mógł”.
+Kolejność jest stała: uprawnienie, [dane w bazie](#dane-w-bazie), osłabienie, usunięty test, rozszerzenie, zwykłe (tabela w [design.md](design.md#sowa-review)). W bibliotece przed rozszerzeniem stoi jeszcze „psuje aplikacje”, a na końcu raportu [numer następnej wersji](libraries.md#numer-wersji). Nie trzeba niczego ustawiać: nowe uprawnienie jest zawsze na górze, bo zawsze znaczy „kod może zrobić coś, czego wcześniej nie mógł”.
 
 **Osłabienie sprawdza solver.** Dla każdego zmienionego warunku `sowa review` pyta, czy stary warunek wynika z nowego:
 
@@ -95,6 +95,38 @@ Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie,
 Kierunek zależy od miejsca. Luźniejszy warunek w definicji typu albo w wyniku to osłabienie, bo reszta programu na nim polega. Luźniejszy warunek na parametrze to rozszerzenie: funkcja przyjmuje więcej danych, co widać, ale nic nie psuje. Ostrzejszy warunek na parametrze wyłapie kompilator u każdego wywołującego. Aplikacji, które używają biblioteki, jej autor nie widzi, więc w bibliotece taka zmiana ma kategorię „psuje aplikacje”.
 
 Osłabieniem jest też zamiana `proof` na `property`: twierdzenie zostaje to samo, ale zamiast dowodu jest tylko 100 losowych przypadków. Zamiana w drugą stronę to zwykła zmiana.
+
+### Dane w bazie
+
+Testy działają na pustej bazie, a w prawdziwej są wartości zapisane przed zmianą. Gdy faktura dostaje pole `currency`, testy przechodzą, a program po wdrożeniu kończy się błędem na pierwszej starej fakturze. Dlatego `sowa review` bierze typy, którymi program z gałęzi bazowej czytał każdą kolekcję (`db.get<Invoice>`, `db.all<Invoice>`), i sprawdza, czy nowy program przeczyta każdą ich wartość:
+
+```
+  [3] dane w bazie    invoices          src/invoice.sowa:30         stare wartości nie pasują: nowe pole currency
+                                                                    zamienia je upgrade_invoices
+```
+
+Pierwsza linia mówi, co się stanie ze starymi wartościami:
+
+| Raport | Kiedy |
+|---|---|
+| „stare wartości nie pasują” | nowe pole bez wartości zastępczej, pole innego typu, inna nazwa pola |
+| „część starych wartości może nie pasować” | ostrzejszy warunek, usunięty wariant; solver podaje przykład, np. „nie pasuje np. 0” |
+| „zapis starej wartości skasuje jej pole `phone`” | pole usunięte z typu: odczyt je pomija, a następny zapis go już nie ma |
+| „starych wartości typu `InvoiceBefore` nic już nie czyta” | usunięta funkcja, która je zamieniała; baza, która ominęła tamtą wersję, zostaje ze starymi wartościami |
+| „program nie używa już tej kolekcji” | usunięta kolekcja albo zmieniona jej nazwa; raport podaje nową kolekcję z takimi wartościami |
+
+Druga linia mówi, czy coś te wartości zamienia, czyli czy jest funkcja, która czyta je starym typem i zapisuje tę samą kolekcję. Najważniejsze są dwie odpowiedzi: „nic ich nie zamienia” i „zamienia je `upgrade_invoices`, ale program nigdzie tego nie wywołuje”.
+
+Trzecia linia ostrzega przed złą kolejnością typów w odczycie. Z unii wygrywa pierwszy typ, który pasuje, a pole spoza typu się pomija. Przy `tx.all<InvoiceBefore | Invoice>` nowa faktura czyta się więc jako stara i traci walutę. Nowy typ musi stać pierwszy: `tx.all<Invoice | InvoiceBefore>`.
+
+Zmiana, po której każda stara wartość dalej pasuje, nie ma tu wiersza: nowa lista, pole z `NoValue` albo `NoField`, nowy wariant, luźniejszy warunek.
+
+Raport widzi typy, a nie dane:
+
+- „Nie pasują” znaczy, że nie pasowałaby żadna wartość starego typu. Nie wie, czy w bazie w ogóle coś jest.
+- „Zamienia je `upgrade_invoices`” nie znaczy, że robi to dobrze. Od tego jest test, który zapisuje stare wartości i uruchamia tę funkcję.
+- Kolekcji, którą program z gałęzi bazowej tylko zapisywał, raport nie sprawdza, bo jej typu nie ma w kodzie.
+- Typ może być prywatny, w `impl/`. Raport też go sprawdza, ale zmiana w `impl/` po zatwierdzeniu PR zatwierdzenia nie unieważnia.
 
 ### Użycie zasobów
 
@@ -296,7 +328,7 @@ Dlatego agent-recenzent w Sowie nie decyduje o tym, co może zatwierdzić. Decyd
 
 | Kategoria w `sowa review` | Kto zatwierdza |
 |---|---|
-| uprawnienie, osłabienie, usunięty test, „psuje aplikacje”, zmiana w `docs.lock` | tylko człowiek; agent-recenzent pisze uwagi w PR |
+| uprawnienie, dane w bazie, osłabienie, usunięty test, „psuje aplikacje”, zmiana w `docs.lock` | tylko człowiek; agent-recenzent pisze uwagi w PR |
 | rozszerzenie, zwykłe | agent-recenzent albo człowiek |
 
 Warunki, żeby to działało:

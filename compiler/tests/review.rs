@@ -511,3 +511,175 @@ fn zmiana_bez_zwiazku_z_zasobami() {
     let text = uses("bez-zwiazku", &[("fn path() -> String\n", "fn path() -> String\n  // Ścieżka faktur.\n")]);
     assert_eq!(text, "", "{}", text);
 }
+
+// Program z fakturami w bazie. `show` czyta jedną, `list` wszystkie, a `names` tylko część pól.
+const STORED: [(&str, &str); 3] = [
+    ("sowa.toml", "[project]\nname = \"p\"\n\n[resources]\ndb = { type = \"Db\", url = \"sqlite:dane.db\" }\n"),
+    (
+        "src/main.sowa",
+        "type Status = Issued | Paid\n\ntype Rabat = Int(value >= 0 && value <= 100)\n\ntype Buyer\n  name: String\n  phone: String\n\n\
+         type Line\n  net: Money\n  count: Int\n\n\
+         type Invoice\n  id: Int\n  total: Money\n  buyer: Buyer\n  lines: List<Line>\n  status: Status\n  rabat: Rabat\n\n\
+         type InvoiceName\n  id: Int\n\n\
+         fn main(db: Db, terminal: Terminal)\n",
+    ),
+    (
+        "impl/main.impl.sowa",
+        "fn main(db: Db, terminal: Terminal)\n  terminal.write(show(\"1\", db) + list(db) + names(db))\n\n\
+         fn show(id: String, db: DbRead) -> String\n  match db.get<Invoice>(\"invoices\", key: id)\n    Invoice i => return to_json(i)\n    NoRow => return \"\"\n\n\
+         fn list(db: DbRead) -> String\n  return to_json(db.all<Invoice>(\"invoices\"))\n\n\
+         fn names(db: DbRead) -> String\n  return to_json(db.all<InvoiceName>(\"invoices\"))\n\n\
+         fn save(i: Invoice, db: Db)\n  db.save(\"invoices\", key: to_string(i.id), value: i)\n",
+    ),
+];
+
+type Edits<'a> = &'a [(&'a str, &'a str)];
+
+// Wiersze „dane w bazie” po zmianie `after`; `before` to zmiany, które były już w wersji bazowej.
+fn stored(name: &str, cases: &[(Edits, Edits, &str)]) {
+    let dir = files(&format!("review-baza-{}", name), &STORED);
+    git(&dir, &["init", "-q"]);
+    let mut wrong = vec![];
+    for (before, after, want) in cases {
+        let write = |edits: &[&(&str, &str)]| {
+            let mut all: Vec<String> = STORED.iter().map(|(_, t)| t.to_string()).collect();
+            for (from, to) in edits {
+                assert!(all.iter().any(|t| t.contains(from)), "nie ma {:?}", from);
+                all.iter_mut().for_each(|t| *t = t.replace(from, to));
+            }
+            STORED.iter().zip(all).for_each(|((path, _), t)| std::fs::write(dir.join(path), t).unwrap());
+            let out = sowa(&dir, &["check"], b"");
+            assert_eq!(out.code, Some(0), "{:?}\n{}{}", edits, out.text(), out.stderr);
+        };
+        write(&before.iter().collect::<Vec<_>>());
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        write(&before.iter().chain(*after).collect::<Vec<_>>());
+        let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        let text = out.text();
+        // Wiersz i jego dopiski, które stoją pod spodem z większym wcięciem.
+        let (mut got, mut on) = (String::new(), false);
+        for l in text.lines() {
+            on = l.contains("] dane w bazie") || on && l.starts_with("                    ");
+            if on {
+                got += &(l.split_whitespace().collect::<Vec<_>>().join(" ").split_once("] dane w bazie ").map_or_else(|| format!("  {}", l.trim()), |x| x.1.into()) + "\n");
+            }
+        }
+        if got.trim_end() != want.trim_end() {
+            wrong.push(format!("{:?}\njest:\n{}ma być:\n{}", after, got, want));
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+const DISCOUNT: &str = "  rabat: Rabat\n";
+
+#[test]
+fn stare_dane_nie_pasuja_do_typu() {
+    stored(
+        "typ",
+        &[
+            (&[], &[(DISCOUNT, "  rabat: Rabat\n  currency: String\n")], "invoices src/main.sowa:20 stare wartości nie pasują: nowe pole currency\n  nic ich nie zamienia\n"),
+            (&[], &[("  phone: String", "  mail: String")], "invoices src/main.sowa:7 stare wartości nie pasują: nowe pole buyer.mail; usunięte pole buyer.phone\n  nic ich nie zamienia\n"),
+            (&[], &[("  total: Money", "  total: String")], "invoices src/main.sowa:15 stare wartości nie pasują: pole total: Money → String\n  nic ich nie zamienia\n"),
+            (&[], &[("  count: Int", "  count: Int(value > 0)")], "invoices src/main.sowa:11 część starych wartości może nie pasować: pole lines.count: Int → Int(value > 0), nie pasuje np. 0\n  nic ich nie zamienia\n"),
+            (&[], &[("value <= 100", "value <= 50")], "invoices src/main.sowa:3 część starych wartości może nie pasować: pole rabat: value >= 0 && value <= 100 → value >= 0 && value <= 50, nie pasuje np. 51\n  nic ich nie zamienia\n"),
+            (&[], &[("Issued | Paid", "Issued | Done")], "invoices src/main.sowa:18 część starych wartości może nie pasować: pole status nie dopuszcza już Paid\n  nic ich nie zamienia\n"),
+            (&[], &[("Issued | Paid", "Issued | Paid(on: Date)")], "invoices src/main.sowa:18 część starych wartości może nie pasować: Paid ma teraz pola\n  nic ich nie zamienia\n"),
+            (&[], &[("  lines: List<Line>", "  lines: List<Line>(len(value) > 0)")], "invoices src/main.sowa:17 część starych wartości może nie pasować: pole lines: List<Line> → List<Line>(len(value) > 0), nie pasuje np. len(value) = 0\n  nic ich nie zamienia\n"),
+            (&[(DISCOUNT, "  rabat: Rabat\n  note: String | NoValue\n")], &[("String | NoValue", "String")], "invoices src/main.sowa:20 część starych wartości może nie pasować: pole note nie dopuszcza już NoValue\n  nic ich nie zamienia\n"),
+        ],
+    );
+}
+
+#[test]
+fn stare_dane_ktore_dalej_pasuja() {
+    stored(
+        "pasuje",
+        &[
+            (&[], &[(DISCOUNT, "  rabat: Rabat\n  tags: List<String>\n  note: String | NoValue\n  mail: String | NoField\n")], ""),
+            (&[], &[("Issued | Paid", "Issued | Paid | Cancelled")], ""),
+            (&[], &[("value <= 100", "value <= 200")], ""),
+            (&[], &[("  count: Int", "  count: Money")], ""),
+            // Zapis starej wartości nowym typem gubi pole, którego w nim nie ma.
+            (&[], &[("  phone: String\n", "")], "invoices src/main.sowa:5 zapis starej wartości skasuje jej pole buyer.phone\n"),
+            // Bez zapisu do kolekcji nie ma czego skasować.
+            (&[("db.save(\"invoices\"", "db.save(\"copies\"")], &[("  phone: String\n", "")], ""),
+            // Skrót do części pól nigdy nie opisywał całej wartości.
+            (&[], &[("names(db))", "\"\")"), ("fn names(db: DbRead) -> String\n  return to_json(db.all<InvoiceName>(\"invoices\"))\n\n", "")], ""),
+        ],
+    );
+}
+
+const SAVE: &str = "fn save(i: Invoice, db: Db)\n";
+const CURRENCY: (&str, &str) = (DISCOUNT, "  rabat: Rabat\n  currency: String\n");
+const BEFORE: (&str, &str) = ("type InvoiceName\n", "type InvoiceBefore\n  id: Int\n  total: Money\n  buyer: Buyer\n  lines: List<Line>\n  status: Status\n  rabat: Rabat\n\ntype InvoiceName\n");
+
+// Funkcja, która zamienia stare faktury. `types` to typ odczytu.
+fn upgrade(types: &str) -> String {
+    format!(
+        "fn upgrade(db: Db)\n  for i in db.all<{}>(\"invoices\")\n    match i\n      InvoiceBefore b => save(now(b), db)\n      Invoice n => save(n, db)\n\n\
+         fn now(b: InvoiceBefore) -> Invoice\n  return Invoice(id: b.id, total: b.total, buyer: b.buyer, lines: b.lines, status: b.status, rabat: b.rabat, currency: \"PLN\")\n\n{}",
+        types, SAVE
+    )
+}
+
+#[test]
+fn stare_dane_i_funkcja_ktora_je_zamienia() {
+    let (good, bad) = (upgrade("Invoice | InvoiceBefore"), upgrade("InvoiceBefore | Invoice"));
+    let only = "fn old(db: DbRead) -> Int\n  return len(db.all<InvoiceBefore>(\"invoices\"))\n\n".to_string() + SAVE;
+    let run = ("  terminal.write(show", "  upgrade(db)\n  terminal.write(show");
+    let head = "invoices src/main.sowa:20 stare wartości nie pasują: nowe pole currency\n";
+    let line = |note: &str| format!("{}  {}\n", head, note);
+    stored(
+        "zamiana",
+        &[
+            (&[], &[CURRENCY, BEFORE, (SAVE, &good), run], &line("zamienia je upgrade")),
+            (&[], &[CURRENCY, BEFORE, (SAVE, &good)], &line("zamienia je upgrade, ale program nigdzie tego nie wywołuje")),
+            (&[], &[CURRENCY, BEFORE, (SAVE, &bad), run], &line("zamienia je upgrade\n  ale nowe wartości też czyta jako InvoiceBefore, bez pola currency")),
+            (&[], &[CURRENCY, BEFORE, (SAVE, &only)], &line("nic ich nie zamienia, a czyta je tylko old")),
+            // Następne wydanie: typ InvoiceBefore i funkcja znikają.
+            (&[CURRENCY, BEFORE, (SAVE, &good), run], &[(&good, SAVE), ("  upgrade(db)\n", "")], "invoices impl/main.impl.sowa:5 starych wartości typu InvoiceBefore nic już nie czyta\n"),
+            // Następna zmiana typu, a InvoiceBefore zostało sprzed poprzedniej.
+            (
+                &[CURRENCY, BEFORE, (SAVE, &good), run],
+                &[("  currency: String\n", "  currency: String\n  seller: String\n"), ("currency: \"PLN\"", "currency: \"PLN\", seller: \"\"")],
+                "invoices src/main.sowa:21 stare wartości nie pasują: nowe pole seller\n  zamienia je upgrade\n  ale czyta je jako InvoiceBefore, bez pola currency\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn kolekcja_ktorej_program_juz_nie_uzywa() {
+    let gone = "program nie używa już tej kolekcji, jej dane zostają w bazie\n";
+    stored(
+        "nazwa",
+        &[
+            (&[], &[("\"invoices\"", "\"faktury\"")], &format!("invoices impl/main.impl.sowa:5 {}  nowa kolekcja z takimi wartościami: faktury\n", gone)),
+            (
+                &[("names(db))", "names(db) + old(db))"), (SAVE, &format!("fn old(db: DbRead) -> String\n  return to_json(db.all<Line>(\"lines\"))\n\n{}", SAVE))],
+                &[(" + old(db))", ")"), ("fn old(db: DbRead) -> String\n  return to_json(db.all<Line>(\"lines\"))\n\n", "")],
+                &format!("lines impl/main.impl.sowa:16 {}", gone),
+            ),
+        ],
+    );
+}
+
+// Zanim powstanie kod w impl/, raport nie wie, których kolekcji program używa.
+#[test]
+fn kolekcja_gdy_funkcja_nie_ma_jeszcze_kodu() {
+    let dir = files("review-baza-bez-kodu", &STORED);
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "a"]);
+    for (code, gone) in [("", false), ("fn main(db: Db, terminal: Terminal)\n  terminal.write(\"\")\n", true)] {
+        std::fs::write(dir.join("impl/main.impl.sowa"), code).unwrap();
+        let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        assert_eq!(out.text().contains("program nie używa już tej kolekcji"), gone, "{}", out.text());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
