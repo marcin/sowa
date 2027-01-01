@@ -635,16 +635,20 @@ fn handle(req: Request, db: Db) -> Response
     _ => return NotFound(body: "nie ma takiego adresu")
 ```
 
-`Request` ma te z czterech pól, których program potrzebuje. `path` jest zapisana tak jak w adresie, więc spacja to `%20`. `query` to część adresu po `?`. Czyta się ją jak formularz: `req.query as TaskFilter or return BadRequest(body: "zły filtr")`.
+`Request` ma te pola, których program potrzebuje: `method`, `path`, `query`, `body`, [`headers` i `cookies`](#nagłówki-i-ciasteczka). `path` jest zapisana tak jak w adresie, więc spacja to `%20`. `query` to część adresu po `?`. Czyta się ją jak formularz: `req.query as TaskFilter or return BadRequest(body: "zły filtr")`.
 
 | Odpowiedź | Kod HTTP |
 |---|---|
 | `Ok` | 200 |
 | `Created` | 201 |
+| `Accepted` | 202: przyjęte, ale jeszcze niezrobione |
 | `NoContent` | 204, bez treści |
 | `Redirect` | 303, z adresem w polu `to` |
 | `BadRequest` | 400 |
+| `Unauthorized` | 401: nie wiadomo, kto pyta |
+| `Forbidden` | 403: wiadomo, kto pyta, ale mu nie wolno |
 | `NotFound` | 404 |
+| `MethodNotAllowed` | 405, z listą dozwolonych metod w polu `allow: List<Method>` |
 | `InternalServerError` | 500 |
 | `BadGateway` | 502 |
 | `Unavailable` | 503 |
@@ -664,11 +668,61 @@ web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example"
 ```
 
 - **`listen` to adres i port.** Bez tego pola serwer działa pod `127.0.0.1:7777`, czyli widać go tylko z tego komputera. Dostęp z sieci trzeba wpisać, np. `0.0.0.0:7777`. `sowa review` pokazuje adres także wtedy, gdy jest domyślny.
-- **`cors` wpuszcza strony spod innego adresu.** Bez tego pola przeglądarka nie pozwala obcej stronie odczytać odpowiedzi ani wysłać `PUT`, `PATCH` i `DELETE`, a zwykły `POST` dochodzi zawsze. Wartość to jeden adres albo `"*"`, czyli każda strona. Na pytania przeglądarki o zgodę (`OPTIONS`) serwer odpowiada sam.
+- **`cors` wpuszcza strony spod innego adresu.** Bez tego pola obca strona nie odczyta odpowiedzi, a jej `POST`, `PUT`, `PATCH` i `DELETE` dostaną 403 i [nie dojdą do programu](#żądania-z-obcej-strony). Wartość to jeden adres albo `"*"`, czyli każda strona. Na pytania przeglądarki o zgodę (`OPTIONS`) serwer odpowiada sam.
 - **`static` to katalog z plikami strony**: HTML, CSS, skrypty, obrazki. `GET /app.js` daje plik `app.js`, a `GET /` plik `index.html`. Plik ma pierwszeństwo przed programem. `sowa build` wkłada te pliki do programu.
 - **Katalog `static` leży w `impl/`**, więc człowiek nie zatwierdza tych plików. Skryptów w przeglądarce nie ograniczają jednak uprawnienia, dlatego `sowa review` wymienia zmienione pliki strony.
 
 W `[resources.test]` serwera nie ma. Przykład woła `handle` wprost: `handle(Request(method: Get, path: "/tasks", query: "", body: ""), db) == Ok(body: [])`.
+
+##### Nagłówki i ciasteczka
+
+Program czyta tylko te nagłówki i ciasteczka, które wymieni w typie. Każda nazwa to pole typu `String | NoField`, bo zapytanie może przyjść bez niej:
+
+```
+type Headers
+  authorization: String | NoField
+
+type Cookies
+  session: String | NoField
+
+type Request
+  method: Method
+  path: String
+  body: String
+  headers: Headers
+  cookies: Cookies
+
+type Response = Ok(body: Html) | Redirect(to: String, cookies: Cookies) | Unauthorized(body: String)
+```
+
+Pole `cookies` w odpowiedzi mówi, jakie ciasteczka ma mieć przeglądarka. Tekst ustawia ciasteczko, a `NoField` je usuwa:
+
+```
+return Redirect(to: "/", cookies: req.cookies with session: key)
+return Redirect(to: "/login", cookies: req.cookies with session: NoField)
+```
+
+- **Odpowiedź bez pola `cookies` niczego nie zmienia.** Serwer wysyła tylko te ciasteczka, które różnią się od przysłanych, więc `cookies: req.cookies` też nic nie zmienia.
+- **Ciasteczko jest zawsze bezpieczne.** Skrypt na stronie go nie odczyta (`HttpOnly`), a obca strona nie wyśle go z formularzem (`SameSite=Lax`). Poza własnym komputerem działa tylko przez HTTPS (`Secure`). Tych ustawień nie da się osłabić.
+- **Ciasteczko żyje 400 dni**, bo dłużej nie pozwalają przeglądarki. Kiedy wygasa sesja, decyduje program, np. według daty zapisanej w bazie.
+- **Wartość to dowolny tekst.** Serwer sam zapisuje znaki specjalne jako `%XX` i tak samo je odczytuje. Nazwa z wartością może mieć najwyżej 4096 bajtów, a dłuższe ciasteczko to błąd programu.
+- **Wartość od użytkownika można zmienić w przeglądarce.** W ciasteczku trzymaj klucz sesji, a nie nazwisko albo uprawnienia. Resztę zapisz w bazie pod tym kluczem.
+- **Nazwa nagłówka to małe litery i `_` zamiast `-`**: `mcp_protocol_version` to `MCP-Protocol-Version`. Powtórzony nagłówek wychodzi jako jeden tekst z przecinkami. Ciasteczko ma w kodzie tę samą nazwę co w przeglądarce.
+- **Innych nagłówków program nie ustawia.** `Unauthorized` dostaje od serwera `WWW-Authenticate: Bearer`, a `MethodNotAllowed` nagłówek `Allow`.
+- **Opis błędu programu nie pokazuje nagłówków ani ciasteczek**, bo są w nich hasła. Zamiast wartości stoi `Cookies(…)`.
+- **Logowanie sprawdzi zwykły `example`**: `handle(...) == Redirect(to: "/", cookies: Cookies(session: "k1"))`. W `test` ciasteczka z odpowiedzi można podać w następnym zapytaniu.
+
+Na własnym komputerze przez zwykłe HTTP Safari zapisze tylko ciasteczko z odpowiedzi na formularz albo inny `POST`, `PUT`, `PATCH` lub `DELETE`. Chrome i Firefox zapiszą każde.
+
+##### Żądania z obcej strony
+
+Obca strona może wysłać formularz na adres Twojego serwera, a przeglądarka zalogowanej osoby wyśle go w jej imieniu. Dlatego serwer odpowiada 403 na `POST`, `PUT`, `PATCH` i `DELETE`, które przeglądarka wysłała ze strony pod innym adresem. Program takiego zapytania nie widzi i nie musi dodawać do formularzy ukrytych pól z kodem.
+
+- **`GET` przechodzi zawsze**, bo każdy może zrobić link do Twojej strony. Niczego więc nie zapisuj ani nie usuwaj po `GET`.
+- **Inny program przechodzi**, np. webhook, `curl` albo aplikacja w telefonie. Tylko przeglądarka mówi, z jakiej strony wysyła.
+- **Adres z `cors` przechodzi.** Trzeba go podać także wtedy, gdy obca strona odsyła do Ciebie klienta przez `POST`, np. po płatności.
+- **Poddomena to też inny adres.** `app.example.com` nie wyśle formularza do `api.example.com` bez `cors`.
+- Za reverse proxy bez HTTPS serwer musi dostać `Host`, który wpisał użytkownik.
 
 ##### Zapytanie, które czeka na sieć
 

@@ -240,11 +240,43 @@ Odrzucone:
 - **Porównywanie treści, na którą wskazuje dowiązanie:** kompilator musiałby śledzić pliki poza projektem i poza repozytorium. Zwykły plik niczego nie komplikuje.
 - **Te same błędy w zwykłym `sowa check`:** na komputerze autora dowiązanie nikomu nie szkodzi. Liczy się dopiero tam, gdzie od wyniku zależy zgoda na scalenie.
 
+## Nagłówki i ciasteczka (2027-01-01)
+
+**Stan: zrobione.** Opis dla piszącego program: [Nagłówki i ciasteczka](design.md#nagłówki-i-ciasteczka) i [Żądania z obcej strony](design.md#żądania-z-obcej-strony).
+
+Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła też wysłać formularz w imieniu osoby, która ma otwartą aplikację. Serwer MCP musi z kolei sprawdzać `Origin` i kilka innych nagłówków oraz odpowiadać 405 na `GET`.
+
+### Decyzje
+
+- **Nazwy stoją w typie.** `headers` i `cookies` to rekordy, więc z `src/` widać, co program czyta i co zapisuje w przeglądarce. Literówka w kodzie to błąd kompilacji.
+- **Każde pole to `String | NoField`.** Zapytanie może przyjść bez nagłówka, więc program musi napisać, co wtedy robi.
+- **Odpowiedź podaje stan, a nie polecenia.** `cookies: req.cookies with session: key` mówi, co przeglądarka ma mieć po odpowiedzi. Ustawianie, zmiana i usuwanie to jeden zapis, a w teście ciasteczka z odpowiedzi pasują wprost do następnego zapytania.
+- **Bezpieczne ustawienia ciasteczka są na stałe.** `HttpOnly`, `SameSite=Lax` i `Secure` to w innych językach trzy osobne ustawienia, o których trzeba pamiętać przy każdym ciasteczku.
+- **Ochrona przed obcą stroną jest w serwerze, a nie w programie.** Wszystkie dzisiejsze przeglądarki mówią w `Sec-Fetch-Site`, skąd przyszło zapytanie. Starszym zostaje porównanie `Origin` z `Host`. Tę samą regułę ma `CrossOriginProtection` w Go 1.25. Ukryte pole z kodem w każdym formularzu nie jest więc potrzebne.
+- **`Secure` znika tylko na własnym komputerze**, gdy `Origin` to `http://localhost`, `http://127.0.0.1` albo `http://[::1]`. Safari nie zapisuje tam ciasteczek `Secure`, więc logowanie w trakcie pisania programu by nie działało.
+- **`MethodNotAllowed` ma pole `allow`.** W 2026 odrzuciliśmy tę odpowiedź, bo lista metod powtarza tabelę adresów z `match`. Zmieniliśmy zdanie: MCP każe odpowiedzieć 405 na `GET`, a HTTP wymaga wtedy nagłówka `Allow`. Kto nie potrzebuje 405, dalej odpowiada `NotFound`.
+
+### Odrzucone
+
+- **Dowolne nagłówki w odpowiedzi:** `Content-Type: text/html` przy tekście od użytkownika zrobiłby z niego stronę ze skryptem. Agent mógłby też otworzyć API obcym stronom w nieczytanym `impl/`.
+- **`headers: Map<String, String>`:** z typu nie widać, co program czyta, a literówka w nazwie daje po cichu brak nagłówka.
+- **`List<Cookie>` z nazwą, wartością i ustawieniami:** nazwy w tekście, osobny sposób na usuwanie i ustawienia, które można pomylić.
+- **Ustawienia ciasteczek w `sowa.toml`:** nie znaleźliśmy programu, który potrzebuje słabszych. Przy `SameSite=None` ciasteczko szłoby z każdym zapytaniem obcej strony.
+- **Ciasteczko ważne do zamknięcia przeglądarki:** telefony i przeglądarki, które przywracają karty, i tak go nie usuwają. Koniec sesji musi pilnować program.
+- **Podpisane ciasteczka z danymi użytkownika:** takiej sesji nie da się zakończyć przed czasem. Klucz w ciasteczku i reszta w bazie to jeden sposób, który działa zawsze.
+- **Ukryty błąd zamiast 403:** serwer podaje w treści, co ustawić w `sowa.toml`. Inaczej programista długo szukałby, czemu powrót z płatności nie działa.
+
+### Ograniczenia
+
+- **Nazwy ciasteczek z `-` i `__Host-` są niedostępne**, bo pole rekordu ich nie zapisze. `__Host-` chroni przed ciasteczkiem ustawionym przez inną poddomenę.
+- **Ciasteczek nie wyśle obca strona nawet z `cors`.** Serwer nie podaje `Access-Control-Allow-Credentials`, więc aplikacja pod innym adresem musi używać `Authorization`.
+- **Safari na własnym komputerze** nie zapisze ciasteczka z odpowiedzi na `GET`, bo przy `GET` przeglądarka nie podaje `Origin`.
+- **Strona, która udaje, że jej adres to Twój komputer** (DNS rebinding), ma zgodne `Origin` i `Host`. Serwer nie zna swojego publicznego adresu, więc program dostępny tylko lokalnie musi sam porównać `Origin` z listą.
+
 ## Aplikacje webowe: czego brakuje w języku (2027-01-01)
 
 Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytorium, a jego kierunek i odrzucone warianty opisuje [docs/design.md](https://github.com/sowalang/soweb/blob/main/docs/design.md). Tu są tylko braki Sowy, które wyszły przy pierwszej aplikacji, [clients](https://github.com/sowalang/soweb-examples): liście klientów w PostgreSQL, w której AI proponuje zmiany przez MCP, a człowiek je zatwierdza.
 
-- **Nagłówki i ciasteczka** w `Request` i `Response`. Bez nich nie ma logowania, sesji ani ochrony przed formularzem wysłanym z obcej strony. MCP wymaga też sprawdzania nagłówka `Origin` i kodu 405 na `GET`, a program w Sowie nie zrobi ani jednego, ani drugiego.
 - **Formularz, API i MCP z typu.** W aplikacji `ClientForm` i pola strony są napisane ręcznie obok `ClientData`, tak samo jak opis narzędzi dla AI.
 - **Pole o nazwie `type`.** To słowo jest zajęte, a wymaga go JSON Schema i wiele innych formatów. `soweb` składa więc taki JSON ze słownika.
 - **JavaScript z czystych funkcji.** Backend `--bun` jest wycofywany i nie zna m.in. `Map` i `NoValue`. Do przeglądarki wystarczyłby węższy: tylko funkcje bez uprawnień.

@@ -903,13 +903,24 @@ impl<'a> Ck<'a> {
 
     // web.serve(req => …): pola żądania, które serwer wypełnia, i odpowiedzi, które umie wysłać.
     fn serve(&mut self, req: TypeExpr, args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
+        // Rekordy z ciasteczkami z Request i z odpowiedzi, każdy raz.
+        let mut jars: Vec<String> = vec![];
         if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, file)) = self.env.types.get("Request") {
             for x in fs {
+                if x.name == "headers" || x.name == "cookies" {
+                    match self.base(&x.ty, 0).filter(|r| self.record(r).is_some()) {
+                        Some(r) if x.name == "headers" => self.web_record(&r, true),
+                        Some(r) => jars.push(r),
+                        None => self.err(&file.path, x.line, not_web_record("Request", &x.name)),
+                    }
+                    continue;
+                }
                 let (want, ok) = match x.name.as_str() {
                     "method" => ("Method", self.env.leaves(&x.ty) == self.env.leaves(&named("Method"))),
                     "path" | "query" | "body" => ("String", self.base(&x.ty, 0).as_deref() == Some("String")),
                     _ => {
-                        let m = t!("the server does not know the field Request.{}; it knows method, path, query and body", "serwer nie zna pola Request.{}; są method, path, query i body", x.name);
+                        let m = t!("the server does not know the field Request.{}; it knows method, path, query, body, headers and cookies",
+                            "serwer nie zna pola Request.{}; są method, path, query, body, headers i cookies", x.name);
                         self.err(&file.path, x.line, m);
                         continue;
                     }
@@ -919,8 +930,8 @@ impl<'a> Ck<'a> {
                 }
             }
         }
-        let Some(t) = self.lambda_ty(args.first().map(|a| &a.value), Some(req), sc) else { return };
-        for l in self.env.leaves(&t) {
+        let answer = self.lambda_ty(args.first().map(|a| &a.value), Some(req), sc);
+        for l in answer.iter().flat_map(|t| self.env.leaves(t)) {
             let name = own_name(&l);
             if !RESPONSES.iter().any(|(v, _)| *v == name) {
                 let all: Vec<&str> = RESPONSES.iter().map(|(v, _)| *v).collect();
@@ -933,17 +944,47 @@ impl<'a> Ck<'a> {
             let (own, hint) = match name {
                 "Redirect" => ("to", tr("the address goes in the field to", "adres stoi w polu to")),
                 "NoContent" => ("", tr("this response has no body", "ta odpowiedź nie ma treści")),
+                "MethodNotAllowed" => ("allow", tr("the allowed methods go in the field allow", "dozwolone metody stoją w polu allow")),
                 _ => ("body", tr("the body goes in the field body", "treść stoi w polu body")),
             };
-            for x in fields.iter().filter(|x| x.name != own) {
+            for x in fields.iter().filter(|x| x.name != own && x.name != "cookies") {
                 self.err(&file, x.line, t!("the server does not send the field {}.{}; {}", "serwer nie wysyła pola {}.{}; {}", l, x.name, hint));
             }
             if name == "Redirect" && !fields.iter().any(|x| x.name == "to") {
                 self.err(&file, at, t!("{} must have the field to, which is the address", "{} musi mieć pole to, czyli adres", l));
             }
+            if name == "MethodNotAllowed" && !fields.iter().any(|x| x.name == "allow" && x.ty.to_string() == "List<Method>") {
+                self.err(&file, at, t!("{} must have the field allow: List<Method>, which lists the allowed methods", "{} musi mieć pole allow: List<Method>, czyli listę dozwolonych metod", l));
+            }
+            for x in fields.iter().filter(|x| x.name == "cookies") {
+                match self.base(&x.ty, 0).filter(|r| self.record(r).is_some()) {
+                    Some(r) if jars.contains(&r) => {}
+                    Some(r) => jars.push(r),
+                    None => self.err(&file, x.line, not_web_record(&l, "cookies")),
+                }
+            }
             for x in fields.iter().filter(|x| x.name == "body" && self.env.leaves(&x.ty).iter().any(|t| t == "Bytes")) {
                 self.err(&file, x.line, t!("the server does not send Bytes; {}.body is Html, String or a value that goes out as JSON",
                     "serwer nie wysyła Bytes; {}.body to Html, String albo wartość, która wychodzi jako JSON", l));
+            }
+        }
+        for r in jars {
+            self.web_record(&r, false);
+        }
+    }
+
+    // Rekord, którego pola to nagłówki albo ciasteczka.
+    fn web_record(&mut self, r: &str, headers: bool) {
+        let Some((TypeDecl { body: TypeBody::Record(fs), .. }, file)) = self.env.types.get(r) else { return };
+        for x in fs {
+            if !x.name.is_ascii() {
+                self.err(&file.path, x.line, t!("{}.{}: the name of a header or cookie has only ASCII letters, digits and _", "{}.{}: nazwa nagłówka i ciasteczka ma tylko litery ASCII, cyfry i _", r, x.name));
+            }
+            if headers && x.name.eq_ignore_ascii_case("cookie") {
+                self.err(&file.path, x.line, t!("{}.{}: cookies are in Request.cookies, not in the headers", "{}.{}: ciasteczka są w Request.cookies, a nie w nagłówkach", r, x.name));
+            }
+            if !["String | NoField", "NoField | String"].contains(&x.ty.to_string().as_str()) {
+                self.err(&file.path, x.line, t!("{}.{} must have the type String | NoField, because a request may come without it", "{}.{} musi mieć typ String | NoField, bo żądanie może przyjść bez tego", r, x.name));
             }
         }
     }
@@ -3004,4 +3045,9 @@ fn glob(p: &str, s: &str) -> bool {
         }
     }
     go(&p, &s)
+}
+
+fn not_web_record(owner: &str, field: &str) -> String {
+    let e = if field == "headers" { "authorization: String | NoField" } else { "session: String | NoField" };
+    t!("{}.{} must be a record with a field for each name, e.g. {}", "{}.{} musi być rekordem z polem na każdą nazwę, np. {}", owner, field, e)
 }
