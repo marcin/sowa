@@ -3,7 +3,7 @@
 fn kurier_fake(req: HttpRequest) -> HttpResponse
   desc
     Zlecenie dostaje numer 1 i od razu jest gotowe. Paczka 3: kurier odmawia (503).
-    Paczka 4: przyjmuje, ale nie zna potem tego zlecenia (404).
+    Paczka 4: przyjmuje, ale nie zna potem tego zlecenia (404). Paczka 5: nigdy nie kończy.
 
   example kurier_fake(HttpRequest(method: Get, path: "/zlecenia/1", body: "")).body == "gotowe"
   example kurier_fake(HttpRequest(method: Post, path: "/zlecenia", body: "{\"paczka\":3}")).status == 503
@@ -15,6 +15,9 @@ fn kurier_fake(req: HttpRequest) -> HttpResponse
         return HttpResponse(status: 503, body: "")
       if zlecenie.paczka == 4
         return HttpResponse(status: 201, body: "{\"numer\":4}")
+      if zlecenie.paczka == 5
+        return HttpResponse(status: 201, body: "{\"numer\":5}")
       return HttpResponse(status: 201, body: "{\"numer\":1}")
     Get, ["zlecenia", "1"] => return HttpResponse(status: 200, body: "gotowe")
+    Get, ["zlecenia", "5"] => return HttpResponse(status: 200, body: "w drodze")
     _ => return HttpResponse(status: 404, body: "")

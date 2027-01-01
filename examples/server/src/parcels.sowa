@@ -26,7 +26,7 @@ fn nadaj(numer: Int, db: Db, clock: Clock, kurier: Http) -> Nadanie | NoPaczka |
 
 fn zamow_kuriera(paczka: Int(α >= 0), clock: Clock, kurier: Http) -> Odbior | KurierZawiodl
   desc
-    Zleca kurierowi odbiór i pyta o stan, aż będzie gotowe, najdłużej 10 sekund.
+    Zleca kurierowi odbiór i co 100 ms pyta o stan, aż będzie gotowe, najdłużej 10 sekund.
     Paczka 0 to zlecenie próbne.
 
   example zamow_kuriera(0, clock, kurier) == Odebrane
