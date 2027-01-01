@@ -129,11 +129,11 @@ Bez zmian zostaje lista bez takiego typu: `[3, price]` przypisane do zmiennej to
 
 ### Problem
 
-W `test` i w `example` na kilka linii sprawdzane były tylko linie na samej górze. Porównanie w `for`, `while`, `if`, `match` albo w lambdzie było liczone, a jego wynik ginął. Test z pętlą po przypadkach przechodził więc zawsze, także na złym kodzie, i nic o tym nie mówiło. Wyszło to w bibliotece `search`: test odmiany słów przechodził na kodzie, który miał błąd.
+W `test` i w `example` na kilka linii sprawdzane były tylko linie na samej górze. Porównanie w `for`, `while`, `if`, `match` albo w lambdzie było liczone, a jego wynik ginął. Pętla po przypadkach nie mogła więc zawieść, nawet na złym kodzie, i nic o tym nie mówiło. Wyszło to w bibliotece `search`: test odmiany słów przechodził na kodzie, który miał błąd.
 
 ### Decyzja
 
-Linia, która nie jest przypisaniem, jest sprawdzeniem wszędzie w teście. Wyjątkiem jest wywołanie, które z definicji nic nie zwraca, np. `db.save(…)` albo funkcja bez typu wyniku: to zwykły krok. Wcześniej na górze testu kończyło się porażką „wynik: (brak wartości)”, a przypisać go nie można, więc zapisać coś do bazy dało się tylko w pętli albo przez `run_main`.
+Linia, która nie jest przypisaniem, jest sprawdzeniem wszędzie w teście. Wyjątkiem jest wywołanie, które z definicji nic nie zwraca, np. `db.save(…)` albo funkcja bez typu wyniku: to zwykły krok. Wcześniej na górze testu kończyło się porażką „wynik: (brak wartości)”, a przypisać go nie można, więc zapis do bazy trzeba było schować w pętli, w `run_main` albo w funkcji, która coś zwraca.
 
 ### Odrzucone
 
