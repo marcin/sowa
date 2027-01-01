@@ -471,7 +471,7 @@ impl<'a> Low<'a> {
     }
     // Pola rekordu albo wariantu, który je ma.
     pub fn fields(&self, n: &str) -> Option<&'a Vec<Field>> {
-        match self.env.types.get(n) {
+        match self.env.find_type(n) {
             Some((TypeDecl { body: TypeBody::Record(fs), .. }, _)) => Some(fs),
             Some(_) => None,
             None => self.env.variants.get(n).and_then(|v| v.fields),
@@ -554,7 +554,7 @@ impl<'a> Low<'a> {
             "String" => Kt::Str,
             "Bytes" => Kt::Bytes,
             "List" => Kt::list(args.first().map_or(Kt::Dyn, |a| self.kt_d(a, depth + 1))),
-            n => match self.env.types.get(n) {
+            n => match self.env.find_type(n) {
                 Some((d, _)) => match &d.body {
                     TypeBody::Record(_) => Kt::Rec(self.intern(n)),
                     TypeBody::Rhs(ts) if ts.len() == 1 && self.env.is_refine(&ts[0]) => self.kt_d(&ts[0], depth + 1),
@@ -619,7 +619,7 @@ impl<'a> Low<'a> {
         match (name.as_str(), kt) {
             ("Int", Kt::Int) | ("Float", Kt::Float) | ("Bool", Kt::Bool) | ("String", Kt::Str) | ("Bytes", Kt::Bytes) => true,
             ("List", Kt::List(e)) => args.first().is_none_or(|a| self.trusted_d(a, e, depth + 1)),
-            (n, kt) => match self.env.types.get(n) {
+            (n, kt) => match self.env.find_type(n) {
                 Some((d, _)) => match &d.body {
                     TypeBody::Record(_) => *kt == self.kt_of(t),
                     TypeBody::Rhs(ts) if ts.len() == 1 && self.env.is_refine(&ts[0]) => self.trusted_d(&ts[0], kt, depth + 1),
@@ -1650,7 +1650,7 @@ impl<'a> Low<'a> {
         if alts.len() == 1 {
             cs = self.flatten(alts[0]);
             let (base, conds) = &*cs;
-            let plain = crate::vm::prim(base).is_some() || matches!(self.env.types.get(base), Some((TypeDecl { body: TypeBody::Record(_), .. }, _)));
+            let plain = crate::vm::prim(base).is_some() || matches!(self.env.find_type(base), Some((TypeDecl { body: TypeBody::Record(_), .. }, _)));
             if !plain && list.is_none() && !conds.is_empty() {
                 return;
             }
@@ -1716,7 +1716,7 @@ impl<'a> Low<'a> {
         if name == "List" {
             return Some(args.first());
         }
-        match &self.env.types.get(name.as_str())?.0.body {
+        match &self.env.find_type(name.as_str())?.0.body {
             TypeBody::Rhs(ts) if ts.len() == 1 && self.env.is_refine(&ts[0]) => self.list_of(&ts[0]),
             _ => None,
         }

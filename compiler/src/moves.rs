@@ -727,6 +727,20 @@ pub fn keep_seen(ss: &[Stmt], n: &str, plain: impl Fn(&str) -> bool, moves: &mut
     }
 }
 
+// Secret zostaje w parametrze n do końca funkcji (`whole`) albo w jego polu, żeby opis błędu wiedział, jakiego tekstu
+// nie pokazać, gdy dalej idzie już jako String. `rest`: w rekordzie jest takie pole, więc ostatni odczyt innego pola
+// wyjmuje samo to pole (adres + 1), a nie zabiera całego rekordu.
+pub fn keep_secret(ss: &[Stmt], n: &str, whole: bool, rest: bool, field: impl Fn(&str) -> bool, moves: &mut Moves) {
+    let mut o = vec![];
+    pinned_stmts(ss, &mut o);
+    for x in o.iter().filter(|x| x.name == n) {
+        let keep = x.field.map_or(whole, &field);
+        if (keep || rest && x.field.is_some()) && moves.remove(&x.at) && !keep {
+            moves.insert(x.at + 1);
+        }
+    }
+}
+
 fn sets<'e>(ss: &'e [Stmt], out: &mut Vec<&'e Stmt>) {
     for s in ss {
         match s {

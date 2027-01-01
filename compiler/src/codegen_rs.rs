@@ -923,7 +923,7 @@ impl<'a> Gen<'a> {
                 if cond.is_some() { Rt::Dyn } else { Rt::Cap(n.to_string()) }
             }
             n if self.recs.contains_key(n) => Rt::Rec(n.to_string()),
-            n => match self.env.types.get(n) {
+            n => match self.env.find_type(n) {
                 Some((
                     TypeDecl {
                         body: TypeBody::Rhs(terms), ..
@@ -1210,7 +1210,7 @@ impl<'a> Gen<'a> {
                 body: TypeBody::Rhs(terms), ..
             },
             _,
-        )) = self.env.types.get(name)
+        )) = self.env.find_type(name)
         {
             if terms.len() == 1 {
                 if let Some(k) = self.check_fn_d(&terms[0], rt, depth + 1) {
@@ -2748,7 +2748,8 @@ impl<'a> Gen<'a> {
                     }
                 };
                 if let Some(pick) = pick {
-                    return (self.as_code(&a, &at, &pick, &rt, other, &src), rt);
+                    let other = other.ok_or_else(|| (self.ty(ty, cx), src));
+                    return (self.as_code(&a, &at, &pick, &rt, other), rt);
                 }
                 let a = coerce(a, &at, &Rt::Dyn);
                 let t = self.ty(ty, cx);

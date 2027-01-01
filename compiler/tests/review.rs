@@ -66,6 +66,18 @@ fn zbedne_nawiasy_nic_nie_zmieniaja() {
     assert_eq!(text, "");
 }
 
+// Wartość, która przestaje być Secret, pojawi się w opisie błędu, więc to osłabienie. Odwrotna zmiana nim nie jest.
+#[test]
+fn zmiana_secret_na_string_to_oslabienie() {
+    let types = |secret: &str, token: &str| format!("\ntype Login\n  name: String\n  password: {secret}\n  key: {secret} | NoField\n\ntype Pin = {secret}(len(value) > 3)\n\ntype Token = {token}\n");
+    let (with, without) = (types("Secret", "Secret"), types("String", "String"));
+    let text = changes("secret", &with, &without);
+    let shown = |t: &str| t.lines().filter(|l| l.contains("opis błędu pokaże tę wartość")).count();
+    assert!(shown(&text) == 4 && text.matches("osłabienie").count() == 4 && text.contains("4 zmiany"), "{}", text);
+    let back = changes("secret-z-powrotem", &without, &with);
+    assert!(shown(&back) == 0 && !back.contains("osłabienie"), "{}", back);
+}
+
 // Zasób bez ustawień bierze się z parametru main w src/. Usunięcie zbędnego wpisu z sowa.toml niczego
 // nie zmienia, a nowe uprawnienie main dalej jest na górze raportu.
 #[test]

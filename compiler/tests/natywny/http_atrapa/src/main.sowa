@@ -1,5 +1,5 @@
 fn main(terminal: Terminal, http: Http)
 
 type ApiHeaders
-  authorization: String
+  authorization: Secret
   accept: String | NoField

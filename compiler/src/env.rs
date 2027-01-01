@@ -3,13 +3,22 @@
 use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::project::Project;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 pub const PRIMS: [&str; 9] = ["Int", "Money", "Float", "String", "Bool", "Html", "Date", "DateTime", "Bytes"];
 pub const CAPS: [&str; 14] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Threads", "Tcp"];
 // Typy, które mogą być kluczem słownika, poza wariantami bez danych. Float i Money nie: 0.1 + 0.2 i 0.3
 // to jako Float dwa różne klucze.
 pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
+
+// `type Secret = String`. Działa jak każda inna nazwa typu String, a opis błędu nie pokazuje wartości tego typu
+// (`secret` w runtime.rs).
+pub const SECRET: &str = "Secret";
+static SECRET_TYPE: LazyLock<(TypeDecl, SourceFile)> = LazyLock::new(|| {
+    let decl = TypeDecl { name: SECRET.into(), line: 0, body: TypeBody::Rhs(vec![named("String")]), directives: vec![] };
+    (decl, SourceFile::new("(built-in)", "", false))
+});
 
 // Wbudowane rekordy: nazwa → pola (nazwa, typ).
 pub const BUILTIN_RECORDS: [(&str, &[(&str, &str)]); 3] = [
@@ -178,6 +187,8 @@ pub const HTTP_METHODS: [(&str, &[&str]); 5] = [
 pub const CONNECTION_HEADERS: [&str; 10] = [
     "host", "content_length", "transfer_encoding", "connection", "keep_alive", "upgrade", "te", "trailer", "expect", "accept_encoding",
 ];
+// Nagłówki, w których zawsze jest klucz albo hasło.
+pub const SECRET_HEADERS: [&str; 3] = ["authorization", "proxy_authorization", "cookie"];
 // Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów). Metody o tej samej nazwie
 // mają te same błędy, bo try_rest nie zna typu odbiorcy.
 pub const CAP_TRY: [(&str, &str, &[&str]); 16] = [
@@ -275,6 +286,16 @@ pub struct Env<'a> {
     pub variants: BTreeMap<String, VariantInfo<'a>>,
     pub fns: BTreeMap<String, FnInfo<'a>>,
     pub diags: Vec<Diag>,
+}
+
+// Czy typ wymienia którąś z nazw: sam, w unii, jako element listy albo w polu wariantu.
+pub fn names_any(t: &TypeExpr, names: &BTreeSet<&str>) -> bool {
+    t.alts().into_iter().any(|a| match a {
+        TypeExpr::Name { name, args, fields, .. } => {
+            names.contains(name.as_str()) || args.iter().any(|x| names_any(x, names)) || fields.iter().flatten().any(|f| names_any(&f.ty, names))
+        }
+        _ => false,
+    })
 }
 
 // Czy w bloku jest return z wartością.
@@ -410,11 +431,67 @@ impl<'a> Env<'a> {
     }
 
     pub fn is_builtin_type(&self, n: &str) -> bool {
-        PRIMS.contains(&n) || CAPS.contains(&n) || n == "List" || n == "Map" || BUILTIN_RECORDS.iter().any(|(r, _)| *r == n) || BUILTIN_UNIONS.iter().any(|(r, _)| *r == n)
+        PRIMS.contains(&n) || CAPS.contains(&n) || n == "List" || n == "Map" || n == SECRET || BUILTIN_RECORDS.iter().any(|(r, _)| *r == n) || BUILTIN_UNIONS.iter().any(|(r, _)| *r == n)
     }
 
     pub fn is_type(&self, n: &str) -> bool {
         self.is_builtin_type(n) || self.types.contains_key(n)
+    }
+
+    // Definicja typu o tej nazwie. W `types` są tylko typy programu, więc wbudowany Secret jest osobno.
+    pub fn find_type(&self, n: &str) -> Option<(&'a TypeDecl, &'a SourceFile)> {
+        if n == SECRET {
+            return Some((&SECRET_TYPE.0, &SECRET_TYPE.1));
+        }
+        self.types.get(n).copied()
+    }
+
+    // Czy to wartość, której opis błędu nie pokazuje: Secret, typ oparty na nim, unia albo lista z nim. Pola rekordów
+    // mają własne typy, więc tu się nie liczą.
+    pub fn is_secret(&self, t: &TypeExpr) -> bool {
+        self.secret_in(t, &mut vec![])
+    }
+
+    // Typ może zawierać sam siebie, więc do każdej nazwy zagląda raz.
+    fn secret_in(&self, t: &TypeExpr, seen: &mut Vec<String>) -> bool {
+        t.alts().into_iter().any(|a| {
+            let TypeExpr::Name { name, args, .. } = a else { return false };
+            if name == SECRET || args.iter().any(|x| self.secret_in(x, seen)) {
+                return true;
+            }
+            let Some(TypeBody::Rhs(ts)) = self.find_type(name).map(|(d, _)| &d.body) else { return false };
+            if seen.contains(name) {
+                return false;
+            }
+            seen.push(name.clone());
+            ts.iter().any(|x| self.secret_in(x, seen))
+        })
+    }
+
+    // Nazwy typów i wariantów, które mają w środku Secret, także w polach. Liczone raz na program, bo przechodzenie
+    // typów od nowa dla każdego parametru dokładało `sowa test` dużego programu 27% instrukcji.
+    pub fn secret_names(&self) -> BTreeSet<&str> {
+        let mut out = BTreeSet::from([SECRET]);
+        loop {
+            let before = out.len();
+            for (n, (d, _)) in &self.types {
+                let has = match &d.body {
+                    TypeBody::Rhs(ts) => ts.iter().any(|t| names_any(t, &out)),
+                    TypeBody::Record(fs) => fs.iter().any(|f| names_any(&f.ty, &out)),
+                };
+                if has {
+                    out.insert(n);
+                }
+            }
+            for (n, v) in &self.variants {
+                if v.fields.is_some_and(|fs| fs.iter().any(|f| names_any(&f.ty, &out))) {
+                    out.insert(n);
+                }
+            }
+            if out.len() == before {
+                return out;
+            }
+        }
     }
 
     // Pola rekordu (użytkownika albo wbudowanego) jako (nazwa, tekst typu) do komunikatów i sprawdzeń.
@@ -422,7 +499,7 @@ impl<'a> Env<'a> {
         if let Some((_, fs)) = BUILTIN_RECORDS.iter().find(|(r, _)| *r == n) {
             return Some(fs.iter().map(|(f, _)| f.to_string()).collect());
         }
-        match self.types.get(n) {
+        match self.find_type(n) {
             Some((
                 TypeDecl {
                     body: TypeBody::Record(fs), ..
@@ -493,7 +570,7 @@ impl<'a> Env<'a> {
                     out.extend(vs.iter().map(|v| v.to_string()));
                     continue;
                 }
-                match self.types.get(name) {
+                match self.find_type(name) {
                     Some((
                         TypeDecl {
                             body: TypeBody::Rhs(terms), ..
@@ -528,7 +605,7 @@ impl<'a> Env<'a> {
             return (t.to_string(), vec![]);
         };
         let own: Vec<Expr> = cond.as_deref().cloned().into_iter().collect();
-        if let Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) = self.types.get(name) {
+        if let Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) = self.find_type(name) {
             if ts.len() == 1 && self.is_refine(&ts[0]) && depth < 20 {
                 let (b, mut cs) = self.flatten_in(&ts[0], depth + 1);
                 cs.extend(own);
@@ -555,7 +632,7 @@ impl<'a> Env<'a> {
         if BUILTIN_UNIONS.iter().any(|(u, _)| *u == n) {
             return true;
         }
-        match self.types.get(n) {
+        match self.find_type(n) {
             Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) => {
                 ts.len() > 1
                     || (depth < 20 && matches!(&ts[0], TypeExpr::Name { name, cond: None, .. } if self.is_union(name, depth + 1)))

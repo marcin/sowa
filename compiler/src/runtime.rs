@@ -107,10 +107,26 @@ pub struct Trace {
     // Ostatnie miejsce jest w funkcji, z której błąd jeszcze nie wyszedł.
     open: bool,
     // Parametry funkcji, w której błąd powstał.
-    args: Option<Vec<(&'static str, Option<V>)>>,
+    args: Option<Vec<(&'static str, Arg)>>,
+    // Wartości Secret z parametrów funkcji na tej drodze. Dalej bywają zwykłym tekstem, więc opis błędu szuka ich
+    // wszędzie. `looked`: ile wartości już obejrzał.
+    secrets: Vec<String>,
+    looked: usize,
+}
+// Parametr w opisie błędu.
+pub enum Arg {
+    // Uprawnienie nie jest daną, więc ma tylko nazwę.
+    Cap,
+    Data(V),
+    // Typ parametru jest oparty na Secret.
+    Secret(V),
+    // Secret jest w środku, np. w polu rekordu.
+    Holds(V),
 }
 // Tyle miejsc zostaje z początku drogi i tyle z końca.
 const STOPS: usize = 8;
+// Tyle wartości może obejrzeć błąd, gdy szuka Secret: lista może mieć miliony elementów.
+const LOOKS: usize = 10_000;
 
 impl Ctl {
     // Miejsce w bieżącej funkcji. Błąd idzie od środka na zewnątrz, więc pierwsze jest najdokładniejsze.
@@ -134,11 +150,41 @@ impl Ctl {
             }
         }
     }
-    // Błąd wychodzi z funkcji.
-    pub fn leave(&mut self, args: impl FnOnce() -> Vec<(&'static str, Option<V>)>) {
+    // Błąd wychodzi z funkcji. `secret`: któryś parametr jest typu Secret albo ma go w środku.
+    pub fn leave(&mut self, secret: bool, args: impl FnOnce() -> Vec<(&'static str, Arg)>) {
         if let Some(t) = &mut self.0.trace {
             t.open = false;
-            t.args.get_or_insert_with(args);
+            if t.args.is_some() && !secret {
+                return;
+            }
+            let args = args();
+            for (_, a) in &args {
+                match a {
+                    Arg::Secret(v) => t.note(v, true),
+                    Arg::Holds(v) => t.note(v, false),
+                    Arg::Cap | Arg::Data(_) => {}
+                }
+            }
+            t.args.get_or_insert(args);
+        }
+    }
+}
+impl Trace {
+    // Zapamiętuje teksty typu Secret z wartości. `secret`: ta wartość ma taki typ.
+    fn note(&mut self, v: &V, secret: bool) {
+        self.looked += 1;
+        if self.looked > LOOKS {
+            return;
+        }
+        match v {
+            V::Str(s) if secret && !s.is_empty() && !self.secrets.iter().any(|t| **t == **s) => self.secrets.push(s.to_string()),
+            V::List(xs) => xs.iter().take(LOOKS).for_each(|x| self.note(x, secret)),
+            V::Map(m) => m.iter().take(LOOKS).for_each(|(k, x)| {
+                self.note(k, secret);
+                self.note(x, secret);
+            }),
+            V::Rec(o) | V::Var(o) => o.f.iter().for_each(|(k, x)| self.note(x, secret_field(v, k))),
+            _ => {}
         }
     }
 }
@@ -3736,17 +3782,59 @@ pub fn disp(x: &V) -> String {
         V::Date(y, m, d) => date_text(*y as i64, *m as i64, *d as i64),
         V::DT(y, mo, d, h, mi, s) => dt_text(*y as i64, *mo as i64, *d as i64, *h as i64, *mi as i64, *s as i64, ' '),
         V::Html(h) => h.to_string(),
-        x => text(x, own_name),
+        x => text(x, own_name, false),
     }
 }
 
 // Zapis wartości w komunikatach testów: jak w kodzie Sowy.
 pub fn show(x: &V) -> String {
-    text(x, |n| n)
+    text(x, |n| n, false)
+}
+// To samo w błędzie programu: bez wartości pól typu Secret.
+fn show_safe(x: &V) -> String {
+    text(x, |n| n, true)
+}
+// Wartość sprawdzana z typem d.
+fn show_as(d: &Ty, x: &V) -> String {
+    if is_text(x) && secret(d, &mut vec![]) { "…".into() } else { show_safe(x) }
 }
 
-fn text(x: &V, name: fn(&str) -> &str) -> String {
-    let show = |x: &V| text(x, name);
+// Czy to typ oparty na Secret. Pola rekordów i wariantów mają własne typy, więc tu się nie liczą. Typ może
+// zawierać sam siebie, więc do każdej nazwy zagląda raz.
+fn secret(d: &Ty, seen: &mut Vec<&'static str>) -> bool {
+    match d {
+        Ty::Ref("Secret", _) | Ty::Named("Secret", _) => true,
+        Ty::Ref(n, t) => !seen.contains(n) && {
+            seen.push(n);
+            known(n, t).is_ok_and(|t| secret(t, seen))
+        },
+        Ty::Named(_, t) | Ty::Refine(t, ..) | Ty::List(t) => secret(t, seen),
+        Ty::Map(k, t) => secret(k, seen) || secret(t, seen),
+        Ty::Union(a) => a.iter().any(|t| secret(t, seen)),
+        _ => false,
+    }
+}
+// Czy pole rekordu albo wariantu x ma typ oparty na Secret.
+fn secret_field(x: &V, field: &str) -> bool {
+    let of = |fs: &Fields| fs.iter().any(|(f, d)| *f == field && secret(d, &mut vec![]));
+    match x {
+        V::Rec(o) => matches!(lookup(o.n).as_deref(), Ok(Ty::Rec(_, fs)) if of(fs)),
+        V::Var(o) => vfields(o.n).is_some_and(|fs| of(&fs)),
+        _ => false,
+    }
+}
+// W typie `Secret | NoField` wariant niczego nie zdradza, więc ukrywa się tylko tekst, także na liście i w słowniku.
+fn is_text(x: &V) -> bool {
+    match x {
+        V::Str(_) => true,
+        V::List(xs) => xs.iter().any(is_text),
+        V::Map(m) => m.iter().any(|(k, v)| is_text(k) || is_text(v)),
+        _ => false,
+    }
+}
+
+fn text(x: &V, name: fn(&str) -> &str, safe: bool) -> String {
+    let show = |x: &V| text(x, name, safe);
     match x {
         V::Unit => tr("(no value)", "(brak wartości)").into(),
         V::Str(s) => js_quote(s),
@@ -3766,7 +3854,8 @@ fn text(x: &V, name: fn(&str) -> &str) -> String {
             if o.f.is_empty() {
                 name(o.n).to_string()
             } else {
-                let fs: Vec<String> = o.f.iter().map(|(k, v)| format!("{}: {}", k, show(v))).collect();
+                let show = |(k, v): &(&str, V)| if safe && is_text(v) && secret_field(x, k) { "…".into() } else { show(v) };
+                let fs: Vec<String> = o.f.iter().map(|f| format!("{}: {}", f.0, show(f))).collect();
                 format!("{}({})", name(o.n), fs.join(", "))
             }
         }
@@ -3798,23 +3887,24 @@ pub fn eq(a: &V, b: &V) -> bool {
     }
 }
 
-// Czego opis błędu nie pokazuje: nagłówki i ciasteczka żądania, bo bywają w nich klucze i hasła.
+// Czego opis błędu nie pokazuje: nagłówków i ciasteczek żądania, bo bywają w nich klucze i hasła, i wartości Secret.
 #[derive(Default)]
 pub(crate) struct Hidden {
     // Typy pól `headers` i `cookies` z Request.
     types: Vec<&'static str>,
-    // Wartości z tych pól, od najdłuższej. Program podaje je dalej, np. klucz sesji do funkcji, która szuka użytkownika.
+    // Wartości z tych pól i wartości Secret, od najdłuższej. Program podaje je dalej, np. klucz sesji do funkcji,
+    // która szuka użytkownika.
     texts: Vec<String>,
 }
 impl Hidden {
     // Krótszy tekst, np. „pl”, bywa przypadkiem w środku innego, więc liczy się tylko jako cała wartość.
     const LONG: usize = 8;
 
-    // Wartość z żądania albo jej część, np. klucz po „Bearer ”.
+    // Ukryta wartość albo jej część, np. klucz po „Bearer ”.
     fn is(&self, s: &str) -> bool {
         self.texts.iter().any(|t| t == s || s.len() >= Self::LONG && t.contains(s))
     }
-    // Tekst, w którym wartość z żądania może być tylko kawałkiem.
+    // Tekst, w którym ukryta wartość może być tylko kawałkiem.
     fn cut(&self, s: &str) -> String {
         self.texts.iter().fold(s.into(), |s, t| {
             let quoted = js_quote(t);
@@ -3872,8 +3962,7 @@ fn brief(out: &mut String, end: usize, x: &V, hide: &Hidden) {
             });
             out.push(')');
         }
-        // Nagłówki zapytania z Http mają zawsze rekord o nazwie z końcówką Headers.
-        V::Rec(o) if o.n.ends_with("Headers") || hide.types.contains(&o.n) => {
+        V::Rec(o) if hide.types.contains(&o.n) => {
             out.push_str(o.n);
             out.push_str("(…)");
         }
@@ -3884,7 +3973,8 @@ fn brief(out: &mut String, end: usize, x: &V, hide: &Hidden) {
                 out.push_str(k);
                 out.push_str(": ");
                 // Log serwera też tego nie pokazuje: w adresie po `?` bywają hasła i kody.
-                if o.n == "Request" && *k == "query" { out.push('…') } else { brief(out, end, v, hide) }
+                let secret = o.n == "Request" && *k == "query" || is_text(v) && secret_field(x, k);
+                if secret { out.push('…') } else { brief(out, end, v, hide) }
             });
             out.push(')');
         }
@@ -4112,6 +4202,7 @@ pub fn defvar(n: &'static str, f: Option<Fields>) {
 }
 
 pub fn init_builtins() {
+    defnamed("Secret", tp(P::String));
     defrec("HttpRequest", vec![("method", tref("Method")), ("path", tp(P::String)), ("body", tp(P::String))]);
     defrec("HttpResponse", vec![("status", tp(P::Int)), ("body", tp(P::String))]);
     defrec("ProgramResult", vec![("output", tp(P::String)), ("errors", tp(P::String)), ("code", tp(P::Int))]);
@@ -4269,7 +4360,7 @@ pub enum Wh<'a> {
     Idx(&'a Wh<'a>, usize),
     Field(&'a str, &'a str),
     // Wartość pod kluczem i sam klucz słownika.
-    At(&'a Wh<'a>, &'a V),
+    At(&'a Wh<'a>, &'a Ty, &'a V),
     Key(&'a Wh<'a>),
 }
 impl std::fmt::Display for Wh<'_> {
@@ -4283,7 +4374,7 @@ impl std::fmt::Display for Wh<'_> {
             Wh::S(s) => write!(f, "{}", s),
             Wh::Idx(w, i) => write!(f, "{}[{}]", w, i),
             Wh::Field(n, k) => write!(f, "{}.{}", n, k),
-            Wh::At(w, k) => write!(f, "{}[{}]", w, show(k)),
+            Wh::At(w, d, k) => write!(f, "{}[{}]", w, show_as(d, k)),
             Wh::Key(w) => write!(f, "{}", t!("{}, key", "{}, klucz", w)),
         }
     }
@@ -4296,7 +4387,7 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
         terr(t!(
             "{}{} is not {}{}", "{}{} nie jest {}{}",
             if w.is_empty() { String::new() } else { format!("{}: ", w) },
-            show(v),
+            show_as(d, v),
             tname(d),
             if why.is_empty() { String::new() } else { format!(" ({})", why) }
         ))
@@ -4342,7 +4433,7 @@ pub fn conform(d: &Ty, v: V, what: &Wh) -> R {
             let V::Map(m) = v else { return fail(&v, "") };
             let one = |a: &V, x: &V| {
                 conform(k, a.clone(), &Wh::Key(what))?;
-                conform(e, x.clone(), &Wh::At(what, a)).map(Some)
+                conform(e, x.clone(), &Wh::At(what, k, a)).map(Some)
             };
             Ok(MapV::check(m, k, e, one)?.map_or(V::Unit, V::Map))
         }
@@ -4539,13 +4630,13 @@ fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
 pub fn as_strict(d: &Ty, v: V, src: &str) -> R {
     match as_(d, v.clone())? {
         Some(x) => Ok(x),
-        None => Err(as_err(v, src)),
+        None => Err(as_err(d, v, src)),
     }
 }
 #[cold]
 #[inline(never)]
-pub fn as_err(v: V, src: &str) -> Ctl {
-    Ctl::Type(t!("{} as {}: the value does not fit the type", "{} as {}: wartość nie pasuje do typu", show(&v), src))
+pub fn as_err(d: &Ty, v: V, src: &str) -> Ctl {
+    Ctl::Type(t!("{} as {}: the value does not fit the type", "{} as {}: wartość nie pasuje do typu", show_as(d, &v), src))
 }
 // Nazwa rodzaju wartości; według niej unia wybiera swój atom.
 pub fn kind(v: &V) -> &'static str {
@@ -4723,7 +4814,7 @@ pub fn nomatch(vals: Vec<V>, file: &str, line: usize) -> Ctl {
         "{}:{}: match has no branch for {}", "{}:{}: match bez pasującej gałęzi dla {}",
         file,
         line,
-        vals.iter().map(show).collect::<Vec<_>>().join(", ")
+        vals.iter().map(show_safe).collect::<Vec<_>>().join(", ")
     ))
 }
 pub fn orblock_end() -> Ctl {
@@ -14243,7 +14334,7 @@ pub fn hit(t: &T, v: V) -> R {
 pub(crate) fn explain(e: &Ctl) -> String {
     match &e.0.why {
         Why::Fail(m) => m.clone(),
-        Why::Ret(v) | Why::Tried(v) => t!("try: the result is the error {}", "try: wynik to błąd {}", show(v)),
+        Why::Ret(v) | Why::Tried(v) => t!("try: the result is the error {}", "try: wynik to błąd {}", show_safe(v)),
         Why::Type(m) => t!("program error: {}", "błąd programu: {}", m),
         Why::Db(m) => t!("error: SQLiteError: {}", "błąd: SQLiteError: {}", m),
         Why::Exit(n) => t!("terminal.exit({}) outside a program", "terminal.exit({}) poza programem", n),
@@ -14252,7 +14343,9 @@ pub(crate) fn explain(e: &Ctl) -> String {
 
 // Błąd, który kończy program albo żądanie. Z `sowa run` ma miejsce, dane i drogę do main, w układzie takim
 // jak niezdany test.
-pub(crate) fn report(e: &Ctl, hide: &Hidden) -> String {
+pub(crate) fn report(e: &Ctl, mut hide: Hidden) -> String {
+    hide.texts.extend(e.0.trace.iter().flat_map(|t| t.secrets.iter().cloned()));
+    hide.texts.sort_by_key(|t| std::cmp::Reverse(t.len()));
     let m = hide.cut(&explain(e));
     let Some(t) = &e.0.trace else { return if m.starts_with(tr("error", "błąd")) || m.starts_with(tr("program error", "błąd")) { m } else { t!("program error: {}", "błąd programu: {}", m) } };
     let at = t.stops[0].0;
@@ -14271,11 +14364,14 @@ pub(crate) fn report(e: &Ctl, hide: &Hidden) -> String {
         out.push('(');
         for (i, (name, x)) in args.iter().enumerate() {
             let _ = write!(out, "{}{}", if i > 0 { ", " } else { "" }, name);
-            // Uprawnienie nie jest daną, więc ma tylko nazwę.
-            if let Some(x) = x {
-                out.push_str(" = ");
-                let end = out.len() + 300;
-                brief(&mut out, end, x, hide);
+            let end = out.len() + 300;
+            match x {
+                Arg::Cap => {}
+                Arg::Secret(x) if is_text(x) => out.push_str(" = …"),
+                Arg::Data(x) | Arg::Secret(x) | Arg::Holds(x) => {
+                    out.push_str(" = ");
+                    brief(&mut out, end, x, &hide);
+                }
             }
         }
         out.push(')');
@@ -14383,7 +14479,7 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     out_flush();
     limits::done();
     if let Err(e) = r {
-        eprintln!("{}", report(&e, &Hidden::default()));
+        eprintln!("{}", report(&e, Hidden::default()));
         std::process::exit(1);
     }
 }
@@ -14459,8 +14555,8 @@ pub mod js {
         let (text, code) = match r {
             Ok(text) => (text, 0),
             Err(e) => match args.1 {
-                Some(name) => (format!("{}\n{}", name, report(&e, &Hidden::default())), 2),
-                None => (report(&e, &Hidden::default()), 1),
+                Some(name) => (format!("{}\n{}", name, report(&e, Hidden::default())), 2),
+                None => (report(&e, Hidden::default()), 1),
             },
         };
         // SAFETY: sowa.js czyta ten kawałek pamięci tylko w czasie wywołania.

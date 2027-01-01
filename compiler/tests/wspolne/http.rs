@@ -6,7 +6,7 @@ const TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type 
 const LIB: (&str, &str) = ("lib/sowa.toml", "[project]\nname = \"lib\"\n");
 const LIB_SPEC: (&str, &str) = (
     "lib/src/lib.sowa",
-    "type Token = String(len(value) > 0)\n\ntype ApiHeaders\n  authorization: Token | NoField\n  cookie: NoField | String\n\nfn headers(token: Token) -> ApiHeaders\n  example headers(\"abc\").authorization == \"abc\"\n",
+    "type Token = Secret(len(value) > 0)\n\ntype ApiHeaders\n  authorization: Token | NoField\n  cookie: NoField | Secret\n\nfn headers(token: Token) -> ApiHeaders\n  example headers(\"abc\").authorization == \"abc\"\n",
 );
 const LIB_CODE: (&str, &str) = ("lib/impl/lib.impl.sowa", "fn headers(token: Token) -> ApiHeaders\n  return ApiHeaders(authorization: token, cookie: NoField)\n");
 
@@ -15,11 +15,11 @@ pub const GOOD: &[(&str, &str)] = &[
     LIB,
     LIB_SPEC,
     LIB_CODE,
-    ("src/main.sowa", "type Headers\n  x_api_key: String\n  accept: String(starts_with(value, \"text/\")) | NoField\n\nfn main(terminal: Terminal, api: Http)\n"),
+    ("src/main.sowa", "type Csv\n  x_api_key: Secret\n  accept: String(starts_with(value, \"text/\")) | NoField\n\nfn main(terminal: Terminal, api: Http)\n"),
     (
         "impl/main.impl.sowa",
         r#"fn main(terminal: Terminal, api: Http)
-  own = Headers(x_api_key: "klucz", accept: NoField)
+  own = Csv(x_api_key: "klucz", accept: NoField)
   terminal.write(code(api.get("/a")) + code(api.get("/a", headers: own)) + code(api.get(headers: lib.headers("abc"), path: "/a")) + "\n")
   terminal.write(code(api.post("/a", "b")) + code(api.post("/a", headers: lib.ApiHeaders(authorization: "a", cookie: "b"), body: "b")) + "\n")
   terminal.write(code(api.put("/a", "b")) + code(api.put("/a", "b", headers: own with accept: "text/csv")) + "\n")
@@ -52,9 +52,14 @@ pub const BAD: &[(&str, &str)] = &[
   ok: NoField | lib.Token
 
 type Settings
-  authorization: String
+  Authorization: String // błąd: Settings.Authorization musi mieć typ Secret albo Secret | NoField, żeby nie pokazał go opis błędu
+  proxy_authorization: NoField | Plain // błąd: Settings.proxy_authorization musi mieć typ Secret albo Secret | NoField
+  cookie: Secret | NoField
+  x_api_key: String
 
-type KindHeaders = Plain | Full
+type Plain = String(len(value) > 0)
+
+type KindHeaders = Short | Full
 
 fn main(terminal: Terminal, api: Http)
 "#,
@@ -72,12 +77,13 @@ fn main(terminal: Terminal, api: Http)
   terminal.write(code(api.put(5, "b"))) // błąd: Http.put
   terminal.write(code(api.put(adres: "/a", body: "b"))) // błąd: Http.put nie ma parametru adres; parametry: path, body, headers
   terminal.write(code(api.get("/a", headers: own, headers: own))) // błąd: Http.get dostaje dwa razy headers; parametry: path, headers
-  terminal.write(code(api.get("/a", headers: Settings(authorization: "a")))) // błąd: Http.get: headers bierze rekord o nazwie z końcówką Headers, np. ApiHeaders, a dostaje Settings
-  terminal.write(code(api.get("/a", headers: "a"))) // błąd: Http.get: headers bierze rekord o nazwie z końcówką Headers, np. ApiHeaders, a dostaje String
-  terminal.write(code(api.get("/a", headers: empty_map()))) // błąd: Http.get: headers bierze rekord o nazwie z końcówką Headers
+  terminal.write(code(api.get("/a", headers: Settings(Authorization: "a", proxy_authorization: "b", cookie: "c", x_api_key: "d"))))
+  terminal.write(code(api.get("/a", headers: HttpResponse(status: 200, body: "")))) // błąd: Http.get: headers bierze rekord z jednym polem na nagłówek, a dostaje HttpResponse
+  terminal.write(code(api.get("/a", headers: "a"))) // błąd: Http.get: headers bierze rekord z jednym polem na nagłówek, a dostaje String
+  terminal.write(code(api.get("/a", headers: empty_map()))) // błąd: Http.get: headers bierze rekord z jednym polem na nagłówek
   terminal.write(code(api.get("/a", headers: maybe("a")))) // błąd: Http.get
-  terminal.write(code(api.post("/a", "b", headers: kind()))) // błąd: Http.post: headers bierze rekord o nazwie z końcówką Headers, np. ApiHeaders, a dostaje KindHeaders
-  terminal.write(code(api.post("/a", "b", headers: [own]))) // błąd: Http.post: headers bierze rekord o nazwie z końcówką Headers
+  terminal.write(code(api.post("/a", "b", headers: kind()))) // błąd: Http.post: headers bierze rekord z jednym polem na nagłówek, a dostaje KindHeaders
+  terminal.write(code(api.post("/a", "b", headers: [own]))) // błąd: Http.post: headers bierze rekord z jednym polem na nagłówek
   terminal.write(code(api.head("/a"))) // błąd: dostępne: get, post, put, patch, delete
   terminal.write(code(api.put("/a", "b", headers: bad())))
   terminal.write(code(api.patch("/a", "b", headers: bad())))
@@ -91,7 +97,7 @@ fn maybe(token: String) -> lib.ApiHeaders | NoValue
   return lib.ApiHeaders(authorization: NoField, cookie: NoField)
 
 fn kind() -> KindHeaders
-  return Plain
+  return Short
 
 fn bad() -> BadHeaders
   return BadHeaders(host: "a", Content_Length: "1", größe: "1", age: 1, any: "a", two: "b", none: NoField, ok: NoField)

@@ -58,7 +58,8 @@ BŁĄD impl/main.impl.sowa:5: dzielenie przez zero
 - Gdy argument nie spełnia warunku z typu, miejscem jest wywołanie, a gdy wynik, deklaracja funkcji.
 - Wartość dłuższa niż ok. 300 znaków jest skrócona (`…`), a z długiej drogi zostaje 8 miejsc z początku i 8 z końca. Rekurencja to jeden wiersz z liczbą powtórzeń.
 - `(wartość już zużyta)` znaczy, że funkcja oddała wartość dalej, np. do `map` albo do nowej listy, i już jej nie ma. Kopia na wszelki wypadek spowalniałaby każdy program.
-- Pole `query` żądania ma zamiast treści `…`, bo w adresie po `?` bywają hasła i kody. Inne dane są widoczne, także treść żądania i tekst z `query` podany funkcji jako osobny parametr, więc przed wklejeniem opisu w publiczne miejsce trzeba go przejrzeć.
+- Wartość typu [`Secret`](../docs/design.md#tekst-którego-nie-pokazuje-opis-błędu-secret) ma zamiast treści `…`.
+- Pole `query` żądania też, bo w adresie po `?` bywają hasła i kody. Inne dane są widoczne, także treść żądania i tekst z `query` podany funkcji jako osobny parametr, więc przed wklejeniem opisu w publiczne miejsce trzeba go przejrzeć.
 - W lambdzie opis podaje parametry funkcji, w której ona stoi, bez parametru samej lambdy.
 - Program z `sowa build`, `--release` i `--native` podaje samą treść: `błąd programu: dzielenie przez zero`.
 

@@ -151,7 +151,7 @@ impl<'a> Side<'a> {
             if !out.insert(name.clone()) {
                 continue;
             }
-            match self.env.types.get(name).map(|(t, _)| &t.body) {
+            match self.env.find_type(name).map(|(t, _)| &t.body) {
                 Some(TypeBody::Rhs(terms)) => terms.iter().for_each(|x| self.reach(x, out)),
                 Some(TypeBody::Record(fs)) => fs.iter().for_each(|f| self.reach(&f.ty, out)),
                 None => {
@@ -184,7 +184,7 @@ impl<'a> Side<'a> {
                 line: 0,
             });
         }
-        match self.env.types.get(rec) {
+        match self.env.find_type(rec) {
             Some((
                 TypeDecl {
                     body: TypeBody::Record(fs), ..
@@ -431,7 +431,12 @@ impl<'a> Rv<'a> {
         (ls.len() > 1 && ls.iter().all(plain)).then_some(ls)
     }
 
-    fn cmp_ty(&self, old: &TypeExpr, new: &TypeExpr, params: &[&Param]) -> TyCmp {
+    // Porównanie warunków i to, czy wartość przestała być Secret, więc pokaże ją opis błędu.
+    fn cmp_ty(&self, old: &TypeExpr, new: &TypeExpr, params: &[&Param]) -> (TyCmp, bool) {
+        (self.cmp_cond(old, new, params), self.old.env.is_secret(old) && !self.new.env.is_secret(new))
+    }
+
+    fn cmp_cond(&self, old: &TypeExpr, new: &TypeExpr, params: &[&Param]) -> TyCmp {
         let oa: Vec<(String, Vec<Expr>)> = old.alts().iter().map(|t| self.old.flatten(t)).collect();
         let na: Vec<(String, Vec<Expr>)> = new.alts().iter().map(|t| self.new.flatten(t)).collect();
         if oa.len() == 1 && na.len() == 1 && oa[0].0 != na[0].0 {
@@ -483,7 +488,14 @@ impl<'a> Rv<'a> {
     }
 
     // `risk`: ile waży dla aplikacji ostrzejszy i luźniejszy warunek w tym miejscu.
-    fn emit(&self, c: TyCmp, looser: Cat, risk: (Level, Level), sym: &str, loc: String, text: String) {
+    fn emit(&self, (c, shown): (TyCmp, bool), looser: Cat, risk: (Level, Level), sym: &str, loc: String, text: String) {
+        if shown {
+            let note = tr("error messages now show it", "opis błędu pokaże tę wartość");
+            self.push(Cat::Weak, sym, loc.clone(), text.clone(), Some(note.into()));
+            if matches!(c, TyCmp::Same) {
+                return;
+            }
+        }
         match c {
             TyCmp::Same => self.push(Cat::Plain, sym, loc, text, Some(tr("same meaning", "to samo znaczenie").into())),
             TyCmp::Stricter => self.push_api(risk.0, Cat::Plain, sym, loc, text, Some(tr("stricter condition", "ostrzejszy warunek").into())),

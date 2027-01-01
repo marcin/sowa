@@ -911,7 +911,7 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 
 Nagłówków i ciasteczek opis nie pokazuje, bo są w nich hasła. Od 2027-01-01 dotyczy to też wartości, którą program podał dalej: wcześniej `Cookies(…)` było ukryte, ale zaraz pod nim stało `user_of(key = "…")` z całym kluczem sesji. Runtime zna wartości z bieżącego żądania i zamienia je w opisie na `…`. Odrzucone:
 
-- **Osobny typ na hasła, np. `Secret`:** pewniejszy, bo śledziłby też to, co z hasła policzono, ale to nowe pojęcie dla każdego, kto czyta kod. Pomysł [zostaje na liście](todo/todo-2026-12-28.md).
+- **Osobny typ na hasła, np. `Secret`:** pewniejszy, bo śledziłby też to, co z hasła policzono, ale to nowe pojęcie dla każdego, kto czyta kod. Od 2027-01-01 jest [w prostszej postaci](rationale-2027.md#secret-tekst-którego-nie-pokazuje-opis-błędu-2027-01-01), a mocniejsza [zostaje na liście](todo/todo-2026-12-28.md).
 - **Ukrywanie parametrów o nazwach `key`, `token` albo `password`:** zależałoby od nazwy, którą wybrał agent.
 - **Ukrywanie wszystkich tekstów:** opis straciłby to, po co powstał, czyli dane, na których program się przerwał.
 
@@ -1297,7 +1297,7 @@ Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
   - nagłówek pliku: hash obejmuje sygnatury całego pliku, więc ostrzeżenie o nieaktualnym opisie pojawi się przy każdej zmianie w pliku. Czy to nie za często? Może tylko zmiana uprawnień?
 - **Specyfikacja i kod** (zob. [specification.md](specification.md#otwarte-pytania)):
   - jakie uprawnienia dostają biblioteki w Ruście, które łączą się z siecią albo bazą? Sam zapis rozstrzygnięty: [Biblioteki w Ruście](#biblioteki-w-ruście-2026-12-31),
-  - `Secret` / `Pii` dla danych wrażliwych: typ opakowujący czy etykieta na polu?
+  - dane wrażliwe, których nie da się wysłać ani zalogować: typ opakowujący czy etykieta na polu? [`Secret`](design.md#tekst-którego-nie-pokazuje-opis-błędu-secret) ukrywa tekst tylko w opisie błędu.
   - zasoby dla bazy: `Db` zawężony do jednej tabeli?
   - czy `impl/` musi powtarzać sygnatury, czy wystarczy sama nazwa funkcji?
 - **Kompilacja:** własny generator kodu (`--native`) działa na macOS z procesorem ARM. Po czym poznać, że może być domyślny? Co następne: Linux na ARM (ten sam zapis rozkazów, inny format pliku), czy x86-64 (nowy zapis rozkazów)? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? [Kompilator w Sowie](../compiler-sowa/docs/compiler.md) już buduje sam siebie. Kiedy ma się stać głównym? Dopóki są dwa, każda zmiana w języku wymaga poprawki w obu. Runtime zostaje w Ruście, więc rustc jest potrzebny do zbudowania `sowa`, ale nie do kompilacji programów. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?

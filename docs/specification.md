@@ -108,7 +108,7 @@ Wyjątkiem są pliki strony z pola `static` ([design.md](design.md#serwer)). Le�
 | kod robi coś poza liczeniem | uprawnienia: bez `Db`, `Mailer` czy `Clock` w parametrach nie ma czym tego zrobić |
 | kod wysyła dane nie tam, gdzie trzeba | uprawnienia z zasobem: każdy `Mailer` to serwer z `sowa.toml`, adresu nie da się podać w kodzie |
 | prywatna funkcja w `impl/` po cichu używa zasobu | `only` przy zasobie: jego metodę wolno wywołać tylko w podanych modułach ([approval.md](approval.md#gdzie-wolno-używać-zasobu-only)) |
-| wyciek danych wrażliwych | typ `Secret` / `Pii`, którego nie da się wysłać ani zalogować poza funkcjami z `src/` (do ustalenia) |
+| wyciek danych wrażliwych | [`Secret`](design.md#tekst-którego-nie-pokazuje-opis-błędu-secret) ukrywa tekst w opisie błędu. Typ, którego nie da się wysłać ani zalogować poza funkcjami z `src/`, jest do ustalenia |
 | furtka: kod spoza Sowy, `eval`, refleksja | brak w języku; kod w Ruście tylko w bibliotece z wpisem `rust = "…"`, z ostrzeżeniem przy każdym `sowa check` i z `rust.` przed każdym wywołaniem. Co ten kod robi, tego nic nie blokuje |
 | nowa biblioteka | `[libraries]` w `sowa.toml`, pod CODEOWNERS i na górze `sowa review`; biblioteka w Sowie nie ma zasobów, a uprawnienie dostaje tylko w parametrze, od aplikacji ([libraries.md](libraries.md)) |
 | operacje nieodwracalne | `Db` w sygnaturze i na górze `sowa review`; funkcja, która tylko czyta, ma `DbRead`. Osobne `DbDelete` odrzucone, bo `save` też nadpisuje bezpowrotnie ([rationale.md](rationale.md#inne-decyzje)) |
@@ -182,7 +182,7 @@ Plik trafia wtedy pod ochronę i nie jest zwinięty w PR. Check z [Zatwierdzenia
 ## Otwarte pytania
 
 - Jakie uprawnienia mają dostawać [biblioteki w Ruście](libraries.md#kod-w-ruście), które z założenia łączą się z siecią albo bazą?
-- `Secret` / `Pii`: typ opakowujący czy etykieta na polu? Które funkcje mogą je „odpakować”?
+- Mocniejszy `Secret` / `Pii`, którego nie da się wysłać ani zalogować: typ opakowujący czy etykieta na polu? Które funkcje mogą je „odpakować”? Dziś `Secret` ukrywa tekst tylko w opisie błędu.
 - Uprawnienia węższe niż baza: `Db(invoices)`, czyli tabela jako zasób?
 - Czy `sowa check` ma wymagać minimalnego wyniku mutacji dla modułów, których nikt nie czyta?
 - Czy ciała w `impl/` powinny w ogóle trafiać do repozytorium, czy mogą być generowane od nowa ze specyfikacji?

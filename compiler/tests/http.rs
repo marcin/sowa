@@ -184,7 +184,7 @@ fn za_dluga_odpowiedz() {
 const HEADERS_SRC: &str = r#"fn main(terminal: Terminal, api: Http)
 
 type ApiHeaders
-  authorization: String | NoField
+  authorization: Secret | NoField
   content_type: String | NoField
   user_agent: String | NoField
   x_api_key: String
@@ -334,15 +334,15 @@ fn zle_argumenty_i_naglowki() {
     }
 }
 
-// Opis błędu pokazuje wartości parametrów, ale nie to, co jest w nagłówkach, także przed pierwszym zapytaniem.
+// Opis błędu pokazuje wartości parametrów, ale nie nagłówek z tokenem, także przed pierwszym zapytaniem.
 #[test]
-fn opis_bledu_bez_naglowkow() {
+fn opis_bledu_bez_tokenu() {
     let toml = "[project]\nname = \"http\"\n\n[resources]\nterminal = { type = \"Terminal\" }\napi = { type = \"Http\", url = \"http://127.0.0.1:1\" }\n";
-    let src = "type ApiHeaders\n  authorization: String\n\nfn main(terminal: Terminal, api: Http)\n";
+    let src = "type Api\n  authorization: Secret\n  accept: String\n\nfn main(terminal: Terminal, api: Http)\n";
     let imp = r#"fn main(terminal: Terminal, api: Http)
-  ask(ApiHeaders(authorization: "TAJNE"), [], api)
+  ask(Api(authorization: "TAJNE", accept: "text/csv"), [], api)
 
-fn ask(headers: ApiHeaders, paths: List<String>, api: Http)
+fn ask(headers: Api, paths: List<String>, api: Http)
   _ = api.get(at(paths, 0), headers: headers)
 "#;
     let dir = files("http-opis", &[("sowa.toml", toml), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
@@ -351,7 +351,7 @@ fn ask(headers: ApiHeaders, paths: List<String>, api: Http)
         assert_eq!(o.code, Some(1), "sowa {}: {}", args.join(" "), o.stderr);
         assert!(!o.stderr.contains("TAJNE"), "sowa {}: {}", args.join(" "), o.stderr);
         // Parametry pokazuje tylko `sowa run` bez `--release` i `--native`.
-        assert!(args.len() > 1 || o.stderr.contains("headers = ApiHeaders(…), paths = []"), "{}", o.stderr);
+        assert!(args.len() > 1 || o.stderr.contains("headers = Api(authorization: …, accept: \"text/csv\"), paths = []"), "{}", o.stderr);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

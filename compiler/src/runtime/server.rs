@@ -1179,7 +1179,7 @@ impl Srv<'_> {
         };
         if let Some(e) = e {
             out_flush();
-            eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(&e, &self.hidden(r)));
+            eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(&e, self.hidden(r)));
         }
         self.out.truncate(had);
         if TOO_LONG.take() {
@@ -1207,7 +1207,6 @@ impl Srv<'_> {
             }
         }
         h.texts.retain(|t| !t.is_empty());
-        h.texts.sort_by_key(|t| std::cmp::Reverse(t.len()));
         h
     }
 

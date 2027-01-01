@@ -22,7 +22,7 @@ use crate::env::*;
 use crate::cases::{Case, cases};
 use crate::codegen_rs::Mutant;
 use crate::moves::{
-    Live, Moves, args_order, assigned, block_names, call_order, expr_names, keep_seen, key, right_first, taken_any, taken_in, takes,
+    Live, Moves, args_order, assigned, block_names, call_order, expr_names, keep_secret, keep_seen, key, right_first, taken_any, taken_in, takes,
     takes_value, type_names,
 };
 use crate::project::Project;
@@ -30,7 +30,7 @@ use crate::ask::Call;
 use crate::runtime::{self as rt, Ctl, Fields, Obj, P, R, Res, Spec, T, Test, V, Wh};
 use crate::toml;
 use std::cell::{OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::runtime::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -140,7 +140,13 @@ fn on<X>(mut r: Rr<X>, at: At) -> Rr<X> {
 #[derive(Clone, Copy)]
 struct End {
     at: At,
-    params: Option<&'static [(&'static str, bool)]>,
+    params: Option<Params>,
+}
+// Parametry funkcji do opisu błędu i czy któryś ma w sobie Secret.
+#[derive(Clone, Copy)]
+struct Params {
+    all: &'static [(&'static str, fn(V) -> rt::Arg)],
+    secret: bool,
 }
 impl End {
     #[inline(always)]
@@ -155,7 +161,7 @@ impl End {
     fn out(self, mut e: Er, f: &[V]) -> Er {
         e.at(self.at);
         if let Some(ps) = self.params {
-            e.leave(|| ps.iter().zip(f.iter()).map(|((name, cap), x)| (*name, (!cap).then(|| x.clone()))).collect());
+            e.leave(ps.secret, || ps.all.iter().zip(f.iter()).map(|((name, arg), x)| (*name, arg(x.clone()))).collect());
         }
         e
     }
@@ -791,7 +797,7 @@ struct Cx {
     file: &'static str,
     // Funkcja, do której należą miejsca w opisie błędu. Warunek typu i test nie mają swoich miejsc.
     func: Option<&'static str>,
-    params: Option<&'static [(&'static str, bool)]>,
+    params: Option<Params>,
     scopes: Vec<Vec<Var>>,
     depth: usize,
     max: usize,
@@ -829,6 +835,8 @@ impl Cx {
 
 struct Vm<'a> {
     env: &'a Env<'a>,
+    // Env::secret_names
+    secrets: BTreeSet<&'a str>,
     moves: Moves,
     fns: HashMap<String, &'static Code>,
     names: HashSet<&'static str>,
@@ -1067,8 +1075,8 @@ impl<'a> Vm<'a> {
             "String" => Kt::Str,
             "Bytes" => Kt::Bytes,
             "List" => Kt::list(args.first().map_or(Kt::Dyn, |a| self.kt_d(a, depth + 1))),
-            n => match self.env.types.get_key_value(n) {
-                Some((_, (d, _))) => match &d.body {
+            n => match self.env.find_type(n) {
+                Some((d, _)) => match &d.body {
                     TypeBody::Record(_) => self.names.get(n).map_or(Kt::Dyn, |n| Kt::Rec(n)),
                     TypeBody::Rhs(ts) if ts.len() == 1 && self.env.is_refine(&ts[0]) => self.kt_d(&ts[0], depth + 1),
                     _ => Kt::Dyn,
@@ -1093,7 +1101,7 @@ impl<'a> Vm<'a> {
         match (name.as_str(), kt) {
             ("Int", Kt::Int) | ("Float", Kt::Float) | ("Bool", Kt::Bool) | ("String", Kt::Str) | ("Bytes", Kt::Bytes) => true,
             ("List", Kt::List(e)) => args.first().is_none_or(|a| self.trusted_d(a, e, depth + 1)),
-            (n, kt) => match self.env.types.get(n) {
+            (n, kt) => match self.env.find_type(n) {
                 Some((d, _)) => match &d.body {
                     TypeBody::Record(_) => *kt == self.kt_of(t),
                     TypeBody::Rhs(ts) if ts.len() == 1 && self.env.is_refine(&ts[0]) => self.trusted_d(&ts[0], kt, depth + 1),
@@ -1123,7 +1131,7 @@ impl<'a> Vm<'a> {
             } else if BUILTIN_RECORDS.iter().any(|(r, _)| r == name) {
                 let n = self.intern(name);
                 l.names.push(n);
-            } else if let Some((d, _)) = self.env.types.get(name) {
+            } else if let Some((d, _)) = self.env.find_type(name) {
                 match &d.body {
                     TypeBody::Record(_) => {
                         let n = self.intern(name);
@@ -1246,7 +1254,7 @@ impl<'a> Vm<'a> {
             let mut l = Leaf::default();
             match prim(&base) {
                 Some(p) => l.prims.push(p),
-                None if matches!(self.env.types.get(&base), Some((TypeDecl { body: TypeBody::Record(_), .. }, _))) => {
+                None if matches!(self.env.find_type(&base), Some((TypeDecl { body: TypeBody::Record(_), .. }, _))) => {
                     let n = self.intern(&base);
                     l.names.push(n);
                 }
@@ -1990,7 +1998,7 @@ impl<'a> Vm<'a> {
 
     // Indeks i typ pola rekordu użytkownika.
     fn rec_field(&mut self, rec: &str, f: &str) -> Option<(usize, &'static str, &'a TypeExpr)> {
-        let (d, _) = self.env.types.get(rec)?;
+        let (d, _) = self.env.find_type(rec)?;
         let TypeBody::Record(fs) = &d.body else { return None };
         let i = fs.iter().position(|x| x.name == f)?;
         Some((i, self.intern(f), &fs[i].ty))
@@ -2378,7 +2386,7 @@ impl<'a> Vm<'a> {
             return self.call_fn(code, name, args, cx);
         }
         let items: Vec<&Expr> = args.iter().map(|a| &a.value).collect();
-        if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, _)) = self.env.types.get(name) {
+        if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, _)) = self.env.find_type(name) {
             let exact = args.len() == fs.len()
                 && fs.iter().all(|f| args.iter().filter(|a| a.name.as_deref() == Some(f.name.as_str())).count() == 1);
             if exact {
@@ -2796,12 +2804,18 @@ impl<'a> Vm<'a> {
                     // Pola żądania to teksty z zewnątrz, po jednym komplecie na żądanie, więc mogą zostać wszystkie.
                     let ty = env.flatten(&p.ty).0;
                     let web = ty == "HttpRequest" || ty == "Request";
-                    let fs = match env.types.get(&ty).map(|(d, _)| &d.body) {
+                    let fs = match env.find_type(&ty).map(|(d, _)| &d.body) {
                         Some(TypeBody::Record(fs)) => &fs[..],
                         _ => &[],
                     };
                     let plain = |f: &str| web || fs.iter().any(|x| x.name == f && is_plain(env, &x.ty));
                     keep_seen(b, &p.name, plain, &mut self.moves);
+                    if !names_any(&p.ty, &self.secrets) {
+                        continue;
+                    }
+                    let secret = |f: &str| fs.iter().any(|x| x.name == f && is_secret_text(env, &x.ty));
+                    let rest = fs.iter().any(|x| secret(&x.name));
+                    keep_secret(b, &p.name, is_secret_text(env, &p.ty), rest, secret, &mut self.moves);
                 }
             }
         }
@@ -2855,8 +2869,19 @@ impl<'a> Vm<'a> {
                 seen.push(Var { name: p.name.clone(), slot, key: 0, fixed: Some(kt) });
             }
         }
-        let params: Vec<_> = d.params.iter().map(|p| (self.intern(&p.name), CAPS.contains(&self.env.flatten(&p.ty).0.as_str()))).collect();
-        cx.params = Some(Box::leak(params.into_boxed_slice()));
+        let mut secret = false;
+        let params: Vec<_> = d.params.iter().map(|p| {
+            let arg: fn(V) -> rt::Arg = if CAPS.contains(&self.env.flatten(&p.ty).0.as_str()) {
+                |_| rt::Arg::Cap
+            } else if !names_any(&p.ty, &self.secrets) {
+                rt::Arg::Data
+            } else {
+                secret = true;
+                if self.env.is_secret(&p.ty) { rt::Arg::Secret } else { rt::Arg::Holds }
+            };
+            (self.intern(&p.name), arg)
+        }).collect();
+        cx.params = Some(Params { all: Box::leak(params.into_boxed_slice()), secret });
         let decl = End { at: self.spot(d.line, cx), params: cx.params };
         // Bez return na końcu wynikiem jest Unit, a typu wyniku nikt nie sprawdza.
         let (mut e, mut st) = (None, None);
@@ -3272,6 +3297,11 @@ fn then<X: 'static>(a: Act, first: End, x: Fun<X>, end: Option<End>) -> Fun<X> {
     }
 }
 
+// Sam tekst Secret, także `Secret | NoField`. Listę lepiej przenieść, bo jej kopia kosztuje.
+fn is_secret_text(env: &Env, t: &TypeExpr) -> bool {
+    env.is_secret(t) && env.leaves(t).iter().all(|l| !matches!(env.flatten(&named(l)).0.as_str(), "List" | "Map"))
+}
+
 // Wartość bez licznika referencji: przeniesienie nic nie oszczędza.
 fn is_plain(env: &Env, t: &TypeExpr) -> bool {
     t.alts().len() == 1 && matches!(prim(&env.flatten(t).0), Some(P::Int | P::Money | P::Float | P::Bool | P::Date | P::DateTime))
@@ -3314,6 +3344,7 @@ fn on_stack(env: &Env, mutant: Option<&Mutant>, tests: bool, go: impl FnOnce(&mu
                 rt::LOW.set(Some(|low| LIMIT.swap(low + RESERVE, Relaxed) - RESERVE));
                 let mut vm = Vm {
                     env,
+                    secrets: env.secret_names(),
                     moves: Moves::new(),
                     fns: HashMap::new(),
                     names: HashSet::new(),

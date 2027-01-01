@@ -927,7 +927,7 @@ impl<'a> Ck<'a> {
     fn serve(&mut self, req: TypeExpr, args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
         // Rekordy z ciasteczkami z Request i z odpowiedzi, każdy raz.
         let mut jars: Vec<String> = vec![];
-        if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, file)) = self.env.types.get("Request") {
+        if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, file)) = self.env.find_type("Request") {
             for x in fs {
                 if x.name == "headers" || x.name == "cookies" {
                     match self.base(&x.ty, 0).filter(|r| self.record(r).is_some()) {
@@ -997,7 +997,7 @@ impl<'a> Ck<'a> {
 
     // Rekord, którego pola to nagłówki albo ciasteczka.
     fn web_record(&mut self, r: &str, headers: bool) {
-        let Some((TypeDecl { body: TypeBody::Record(fs), .. }, file)) = self.env.types.get(r) else { return };
+        let Some((TypeDecl { body: TypeBody::Record(fs), .. }, file)) = self.env.find_type(r) else { return };
         for x in fs {
             if !x.name.is_ascii() {
                 self.err(&file.path, x.line, header_name(r, &x.name));
@@ -1465,20 +1465,20 @@ impl<'a> Ck<'a> {
         }
     }
 
-    // `headers:` w metodzie Http. Po nazwie rekordu opis błędu poznaje, że ma nie pokazywać wartości, a typ musi być
-    // znany, bo połączenie ustawia część nagłówków samo.
+    // `headers:` w metodzie Http. Typ musi być znany, bo połączenie ustawia część nagłówków samo, a nagłówki
+    // z SECRET_HEADERS muszą być Secret, żeby nie pokazał ich opis błędu.
     fn sent_headers(&mut self, name: &str, x: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile) {
         if self.unhandled(x, None, &format!("Http.{}", name), line, sc, f) {
             return;
         }
         let ty = self.ty(x, sc);
-        let r = ty.as_ref().and_then(|t| self.base(t, 0)).filter(|r| r.ends_with("Headers"));
+        let r = ty.as_ref().and_then(|t| self.base(t, 0));
         let Some((r, fs)) = r.and_then(|r| self.record(&r).map(|fs| (r, fs))) else {
             let have = ty.map_or_else(|| tr("a value of unknown type", "wartość nieznanego typu").into(), |t| t.to_string());
-            return self.err(&f.path, line, t!("Http.{}: headers takes a record with a name that ends in Headers, e.g. ApiHeaders, but it gets {}",
-                "Http.{}: headers bierze rekord o nazwie z końcówką Headers, np. ApiHeaders, a dostaje {}", name, have));
+            return self.err(&f.path, line, t!("Http.{}: headers takes a record with one field for each header, but it gets {}",
+                "Http.{}: headers bierze rekord z jednym polem na nagłówek, a dostaje {}", name, have));
         };
-        let file = self.env.types[&r].1.path.clone();
+        let file = self.env.find_type(&r).unwrap().1.path.clone();
         for x in fs {
             if !x.name.is_ascii() {
                 self.err(&file, x.line, header_name(&r, &x.name));
@@ -1489,6 +1489,9 @@ impl<'a> Ck<'a> {
             let kinds: Vec<Option<String>> = x.ty.alts().into_iter().filter(|t| t.to_string() != "NoField").map(|t| self.base(t, 0)).collect();
             if kinds.len() != 1 || kinds[0].as_deref() != Some("String") {
                 self.err(&file, x.line, t!("{}.{} must have the type String or String | NoField, because it is a header", "{}.{} musi mieć typ String albo String | NoField, bo to nagłówek", r, x.name));
+            } else if SECRET_HEADERS.iter().any(|h| x.name.eq_ignore_ascii_case(h)) && !self.env.is_secret(&x.ty) {
+                self.err(&file, x.line, t!("{}.{} must have the type Secret or Secret | NoField, so that an error message does not show it",
+                    "{}.{} musi mieć typ Secret albo Secret | NoField, żeby nie pokazał go opis błędu", r, x.name));
             }
         }
     }
@@ -2045,7 +2048,7 @@ impl<'a> Ck<'a> {
         fn go(env: &Env, t: &TypeExpr, depth: usize, out: &mut Vec<TypeExpr>) {
             match t {
                 TypeExpr::Union(v) => v.iter().for_each(|t| go(env, t, depth, out)),
-                TypeExpr::Name { name, .. } => match env.types.get(name) {
+                TypeExpr::Name { name, .. } => match env.find_type(name) {
                     Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) if depth < 20 => ts.iter().for_each(|t| go(env, t, depth + 1, out)),
                     _ => match BUILTIN_UNIONS.iter().find(|(n, _)| n == name) {
                         Some((_, vs)) => out.extend(vs.iter().map(|v| named(v))),
@@ -2341,7 +2344,7 @@ impl<'a> Ck<'a> {
             if name == want {
                 return Some(args.clone());
             }
-            match self.env.types.get(name) {
+            match self.env.find_type(name) {
                 Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) if ts.len() == 1 => t = &ts[0],
                 _ => return None,
             }
@@ -2960,7 +2963,7 @@ impl<'a> Ck<'a> {
     }
 
     fn record(&self, n: &str) -> Option<&'a Vec<Field>> {
-        match self.env.types.get(n) {
+        match self.env.find_type(n) {
             Some((TypeDecl { body: TypeBody::Record(fs), .. }, _)) => Some(fs),
             _ => None,
         }
@@ -2973,7 +2976,7 @@ impl<'a> Ck<'a> {
         if PRIMS.contains(&name.as_str()) || name == "List" || name == "Map" || self.record(name).is_some() {
             return Some(name.clone());
         }
-        match self.env.types.get(name) {
+        match self.env.find_type(name) {
             Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) if ts.len() == 1 && depth < 20 => self.base(&ts[0], depth + 1),
             _ => None,
         }

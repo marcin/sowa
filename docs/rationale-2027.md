@@ -356,7 +356,7 @@ Dwie zwykłe funkcje w języku. Liczy je runtime, więc `sowa run` i `sowa test`
 ### Otwarte pytania
 
 - **Podnoszenie ustawień.** Program nie wie, że skrót jest stary i przy udanym logowaniu warto policzyć go od nowa. Dodać funkcję, gdy ustawienia pierwszy raz się zmienią?
-- **Hasło w opisie błędu programu.** Opis na stderr pokazuje parametry funkcji i treść żądania, więc przy błędzie w logowaniu może pokazać hasło. Ukrywać parametry i pola o nazwie `password`?
+- **Hasło w opisie błędu programu:** rozwiązane, ukrywa je [`Secret`](#secret-tekst-którego-nie-pokazuje-opis-błędu-2027-01-01), a całą treść żądania `body: Secret`.
 
 ## Liczenie w serwerze na innych rdzeniach (2027-01-01)
 
@@ -445,7 +445,7 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 
 - **Nagłówki to rekord, tak jak w serwerze.** Człowiek widzi w typie, co program wysyła, a literówka w kodzie to błąd kompilacji. Reguła nazw jest ta sama: `x_api_key` to `X-Api-Key`.
 - **`headers` ma zawsze nazwę.** Przy `ksef.post("/x", a, b)` nie widać, co jest treścią, a co nagłówkami.
-- **Nazwa typu kończy się na `Headers`.** Opis błędu pokazuje wartości parametrów, a w nagłówkach bywają hasła. Przy `Request` typ nagłówków widać w sygnaturze `handle`, a tu rekord może trafić do funkcji, zanim wyjdzie pierwsze zapytanie. Nazwa działa od początku programu i przypomina o tym człowiekowi.
+- **Nazwa typu kończyła się na `Headers`**, żeby opis błędu wiedział, czego nie pokazywać. Zastąpił to [`Secret`](#secret-tekst-którego-nie-pokazuje-opis-błędu-2027-01-01).
 - **Nagłówek z kodu zastępuje domyślny.** Dwa nagłówki `Authorization` albo `Content-Type` serwery czytają różnie.
 - **Nagłówki połączenia to błąd kompilacji.** Własny `host` mógłby zmienić serwer, a `content_length` koniec zapytania.
 - **Koniec linii w wartości daje `HttpError`, zanim cokolwiek wyjdzie.** Sprawdzenie jest przed atrapą, tak jak przy ścieżce, więc błąd widać już w testach.
@@ -463,7 +463,6 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 ### Ograniczenia
 
 - **Nagłówek z `_` w nazwie jest niedostępny**, bo `_` w polu znaczy `-`.
-- **Hasło w zwykłym parametrze widać w opisie błędu**, np. `token: String`, z którego funkcja dopiero tworzy nagłówek.
 
 ### Otwarte pytania
 
@@ -812,3 +811,37 @@ Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Du�
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
 - **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
 - **`postgres` i `soweb`** mają nadal własne kopie. Usunąć je po wydaniu `crypto` 0.1.0.
+
+## `Secret`: tekst, którego nie pokazuje opis błędu (2027-01-01)
+
+**Stan: zrobione.** Opis dla piszącego program: [Tekst, którego nie pokazuje opis błędu](design.md#tekst-którego-nie-pokazuje-opis-błędu-secret).
+
+### Problem
+
+Opis błędu ukrywał każdy rekord, którego nazwa kończy się na `Headers`, a `headers:` w `Http` przyjmowało tylko taki. Miało to dwie wady:
+
+- **Reguła działała poza siecią.** Rekord `CsvHeaders` w programie bez `Http` też tracił wartości w opisie, a z typu nie było widać dlaczego.
+- **Nie chroniła tokenu, tylko rekord.** `close_session(id = "5", token = "…")` pokazywało cały token, zanim trafił on do rekordu.
+
+### Decyzja
+
+- **`Secret` to `String`, którego opis błędu nie pokazuje.** To nowe pojęcie, ale jedno słowo w sygnaturze mówi człowiekowi, co jest tajne. Nazwa typu już niczego nie ukrywa.
+- **Nie trzeba go zamieniać na `String` ani odwrotnie.** Kto czyta kod, nie poznaje żadnej nowej funkcji.
+- **Trzy standardowe nagłówki z hasłem muszą mieć typ `Secret`**: `authorization`, `proxy_authorization` i `cookie`. Inaczej po usunięciu reguły o nazwie łatwo by o tym zapomnieć. Kompilator nie wie, które inne nagłówki są tajne.
+- **W `sowa run` znika też ta sama wartość podana dalej jako `String`**, np. `"Bearer " + token`. Runtime zbiera wartości `Secret` z parametrów dopiero wtedy, gdy błąd wychodzi z funkcji, więc program bez błędu za to nie płaci.
+
+### Ograniczenia
+
+- **Wartość, której żadna funkcja na drodze błędu nie miała w parametrze jako `Secret`**, widać w parametrze typu `String`. Tak jest np. z kluczem w zmiennej lokalnej.
+- **Skompilowany program nie szuka tej wartości w treści błędu.** Parametrów nie pokazuje wcale, a w treści ukrywa tylko wartość sprawdzaną z typem opartym na `Secret`. `token as Int` ją pokaże.
+- **Opis niezdanego testu pokazuje wartości z testu**, bo stoją one w repozytorium.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| zostawić regułę o nazwie, ale tylko dla typów podanych w `headers:` | z typu nie widać, że jest ukryty, a token w parametrze dalej widać |
+| ukrywanie parametrów o nazwach `password` i `token` | zależy od nazwy, którą wybrał agent |
+| typ opakowujący, który trzeba odpakować, np. `reveal(token)` | chroni też log i bazę, ale to druga rzecz do nauczenia i dopisek przy każdym nagłówku. Zostaje [otwartym pytaniem](specification.md#otwarte-pytania) |
+| błąd kompilacji, gdy `Secret` idzie do parametru `String` | `"Bearer " + token`, `len(token)` i każda biblioteka potrzebowałyby wyjątku |
+| zapamiętywanie każdej wartości `Secret` przy wejściu do funkcji | ukryłoby więcej, ale płaciłby za to każdy program, także bez błędu |

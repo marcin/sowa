@@ -12,8 +12,8 @@ fn key_types() -> List<String>
   return ["Int", "String", "Bool", "Date", "DateTime"]
 
 fn is_builtin_type(name: String) -> Bool
-  return is_prim(name) || is_cap(name) || name == "List" || name == "Map" || builtin_record(name) is not NoKey
-    || builtin_union(name) is not NoKey
+  return is_prim(name) || is_cap(name) || name == "List" || name == "Map" || name == "Secret"
+    || builtin_record(name) is not NoKey || builtin_union(name) is not NoKey
 
 fn builtin_record(name: String) -> List<BuiltinField> | NoKey
   match name
@@ -203,6 +203,9 @@ fn connection_headers() -> List<String>
   return [
     "host", "content_length", "transfer_encoding", "connection", "keep_alive", "upgrade", "te", "trailer", "expect", "accept_encoding",
   ]
+
+fn secret_headers() -> List<String>
+  return ["authorization", "proxy_authorization", "cookie"]
 
 fn cap_try(cap: String, method: String) -> List<String>
   match cap, method

@@ -721,7 +721,7 @@ impl<'a> Low<'a> {
                 l.names.extend(vs.iter().map(|v| v.to_string()));
             } else if BUILTIN_RECORDS.iter().any(|(r, _)| r == name) {
                 l.names.push(name.clone());
-            } else if let Some((d, _)) = env.types.get(name.as_str()) {
+            } else if let Some((d, _)) = env.find_type(name.as_str()) {
                 match &d.body {
                     TypeBody::Record(_) => l.names.push(name.clone()),
                     TypeBody::Rhs(ts) => {

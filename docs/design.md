@@ -391,6 +391,26 @@ fn rotate_left(x: Int, n: Int) -> Int
   return bit_or(shift_left(low, n), shift_right(x, 32 - n))
 ```
 
+### Tekst, którego nie pokazuje opis błędu: `Secret`
+
+`Secret` to hasło, klucz albo token. Działa tak samo jak `String`, ale [opis błędu programu](../compiler/README.md#użycie) pokazuje zamiast niego `…`:
+
+```
+type Login
+  name: String
+  password: Secret
+
+fn log_in(login: Login, db: DbRead) -> Bool
+```
+
+Gdy `log_in` się przerwie, w opisie stoi `log_in(login = Login(name: "ola", password: …))`.
+
+- **Warunek dopisz do `Secret`, a nie do `String`**: `type Pin = Secret(len(value) >= 4)`. Inaczej błąd „nie jest Pin” pokaże wartość.
+- **`sowa run` ukrywa tę wartość także tam, gdzie poszła dalej jako `String`**, np. `header(text = "Bearer …")`. Warunek: któraś z funkcji na drodze błędu do `main` dostała ją w parametrze typu `Secret`, samą albo w rekordzie. Tekst krótszy niż 8 znaków znika tylko jako cała wartość, bo np. „pl” bywa przypadkiem w środku innego.
+- **Chroni tylko opis błędu.** `terminal.write`, `to_json`, `Db` i `Http` dostają zwykły tekst.
+- **Gdy w treści żądania bywa hasło**, np. w formularzu logowania, daj w `Request` pole `body: Secret`.
+- **Zamiana `Secret` na `String`** jest w `sowa review` osłabieniem.
+
 ### Uprawnienia
 
 Funkcja może zrobić coś poza liczeniem tylko przez **uprawnienie**, które dostała w parametrze. Uprawnienie to wartość jednego z wbudowanych typów, np. `Db`, `Clock` albo `Mailer`:
@@ -455,10 +475,10 @@ Własnych typów uprawnień na razie nie ma.
 Hasła nie zapisuje się w bazie, tylko jego skrót:
 
 ```
-fn sign_up(login: String, password: String, db: Db, random: Random)
+fn sign_up(login: String, password: Secret, db: Db, random: Random)
   db.save("users", key: login, value: password_hash(password, random.token()))
 
-fn can_log_in(login: String, password: String, db: DbRead) -> Bool
+fn can_log_in(login: String, password: Secret, db: DbRead) -> Bool
   hash = db.get<String>("users", key: login) as String or ""
   return password_matches(password, hash)
 ```
@@ -766,7 +786,7 @@ return Redirect(to: "/login", cookies: req.cookies with session: NoField)
 - **Wartość od użytkownika można zmienić w przeglądarce.** W ciasteczku trzymaj klucz sesji, a nie nazwisko albo uprawnienia. Resztę zapisz w bazie pod tym kluczem.
 - **Nazwa nagłówka to małe litery i `_` zamiast `-`**: `mcp_protocol_version` to `MCP-Protocol-Version`. Powtórzony nagłówek wychodzi jako jeden tekst z przecinkami. Ciasteczko ma w kodzie tę samą nazwę co w przeglądarce.
 - **Innych nagłówków program nie ustawia.** `Unauthorized` dostaje od serwera `WWW-Authenticate: Bearer`, a `MethodNotAllowed` nagłówek `Allow`.
-- **Opis błędu programu nie pokazuje nagłówków ani ciasteczek**, bo są w nich hasła. Zamiast wartości stoi `Cookies(…)`, a gdy program podał ją dalej, np. `user_of(key = …)`. Widać za to, co program sam z niej policzył, np. skrót, i klucz, który dopiero utworzył.
+- **Opis błędu programu nie pokazuje nagłówków ani ciasteczek**, bo są w nich hasła. Zamiast wartości stoi `Cookies(…)`, a gdy program podał ją dalej, np. `user_of(key = …)`. Widać za to, co program sam z niej policzył, np. skrót, i klucz, który dopiero utworzył, chyba że mają typ [`Secret`](#tekst-którego-nie-pokazuje-opis-błędu-secret).
 - **Logowanie sprawdzi zwykły `example`**: `handle(...) == Redirect(to: "/", cookies: Cookies(session: "k1"))`. W `test` ciasteczka z odpowiedzi można podać w następnym zapytaniu.
 
 Na własnym komputerze przez zwykłe HTTP Safari zapisze tylko ciasteczko z odpowiedzi na formularz albo inny `POST`, `PUT`, `PATCH` lub `DELETE`. Chrome i Firefox zapiszą każde.
@@ -870,10 +890,10 @@ Metody to `get`, `post`, `put`, `patch` i `delete`. Wszystkie biorą ścieżkę,
 
 ```
 type KsefHeaders
-  authorization: String
+  authorization: Secret
   x_request_id: String | NoField
 
-fn close_session(id: String, token: String, ksef: Http) -> HttpResponse | HttpError
+fn close_session(id: String, token: Secret, ksef: Http) -> HttpResponse | HttpError
   headers = KsefHeaders(authorization: "Bearer " + token, x_request_id: NoField)
   return ksef.delete("/sessions/" + id, headers: headers)
 ```
@@ -881,7 +901,7 @@ fn close_session(id: String, token: String, ksef: Http) -> HttpResponse | HttpEr
 - **Ścieżka nie zmienia serwera.** Jest pusta albo zaczyna się od `/` lub `?`. Inna, np. `@inny.pl/x`, daje `HttpError`, także w testach z atrapą. Runtime nie idzie też za przekierowaniem: program dostaje je jako zwykłą odpowiedź, np. ze statusem 302.
 - **Nagłówki to rekord w argumencie `headers`**, zawsze podanym z nazwą. Można go pominąć. Pole `x_request_id` to nagłówek `X-Request-Id`: `_` zamienia się w `-`, a każda część zaczyna się wielką literą. Serwery nie rozróżniają w nazwach wielkich i małych liter.
 - **Pole ma typ `String` albo `String | NoField`.** Przy `NoField` nagłówek nie jest wysyłany.
-- **Nazwa typu kończy się na `Headers`**, np. `KsefHeaders`. Po niej [opis błędu programu](#nagłówki-i-ciasteczka) poznaje, że nie może pokazać wartości, bo bywają w nich hasła. Zamiast nich stoi `KsefHeaders(…)`. Token w zwykłym parametrze, jak `token: String` wyżej, opis pokazuje.
+- **`authorization`, `proxy_authorization` i `cookie` mają typ [`Secret`](#tekst-którego-nie-pokazuje-opis-błędu-secret)** albo `Secret | NoField`, bo zawsze są w nich hasła. Inny typ to błąd kompilacji. Nagłówkowi z kluczem o innej nazwie, np. `x_api_key`, daj `Secret` samodzielnie.
 - **Trzy nagłówki runtime dodaje sam**: `Content-Type: application/json`, `User-Agent: sowa`, a przy `token_env` w `sowa.toml` także `Authorization: Bearer …`. Nagłówek z kodu zastępuje taki sam dodany przez runtime.
 - **Nagłówki połączenia to błąd kompilacji**, np. `host`, `content_length` i `connection`. Ustawia je samo połączenie, a własny `host` mógłby zmienić serwer.
 - **Wartość ze znakiem sterującym, np. z końcem linii, daje `HttpError`**, także w testach z atrapą. Inaczej tekst od użytkownika mógłby dopisać do zapytania następny nagłówek.

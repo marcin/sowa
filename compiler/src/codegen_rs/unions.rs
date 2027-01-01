@@ -187,7 +187,7 @@ fn has_cond(env: &Env, t: &TypeExpr, depth: usize) -> bool {
             cond.is_some()
                 || depth > 20
                 || args.iter().any(|a| has_cond(env, a, depth + 1))
-                || match env.types.get(name) {
+                || match env.find_type(name) {
                     Some((TypeDecl { body: TypeBody::Rhs(terms), .. }, _)) => terms.iter().any(|x| has_cond(env, x, depth + 1)),
                     _ => false,
                 }
@@ -518,8 +518,8 @@ impl<'a> Gen<'a> {
         Some((hit, to, guard))
     }
 
-    // `e as Typ` z wartości unii jako `match`; other to kod dla wartości innego typu, None to błąd.
-    pub(super) fn as_code(&self, e: &str, et: &Rt, pick: &(Vec<Rt>, Rt, Option<String>), rt: &Rt, other: Option<String>, src: &str) -> String {
+    // `e as Typ` z wartości unii jako `match`; other to kod dla wartości innego typu. Err: opis typu i jego tekst do błędu.
+    pub(super) fn as_code(&self, e: &str, et: &Rt, pick: &(Vec<Rt>, Rt, Option<String>), rt: &Rt, other: Result<String, (String, String)>) -> String {
         let (hit, to, guard) = pick;
         let place = clone_path(e).map(|p| format!("&{}", p));
         let own = if place.is_some() { ".clone()" } else { "" };
@@ -535,11 +535,11 @@ impl<'a> Gen<'a> {
         }
         if guard.is_some() || et.atoms().is_some_and(|a| a.len() > hit.len()) {
             match other {
-                Some(o) => {
+                Ok(o) => {
                     let _ = write!(arms, "_ => {} ", o);
                 }
-                None => {
-                    let _ = write!(arms, "x => return Err(as_err(to_v(x{}), {})) ", own, src);
+                Err((t, src)) => {
+                    let _ = write!(arms, "x => return Err(as_err(&{}, to_v(x{}), {})) ", t, own, src);
                 }
             }
         }

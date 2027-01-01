@@ -61,6 +61,9 @@ fn connection_headers() -> List<String>
     Nagłówki, które ustawia samo połączenie. Własny `host` mógłby zmienić serwer, a `content_length` koniec
     zapytania. Po `accept_encoding` odpowiedź przyszłaby skompresowana.
 
+fn secret_headers() -> List<String>
+  desc Nagłówki, w których zawsze jest klucz albo hasło, więc ich pola muszą mieć typ Secret.
+
 fn cap_try(cap: String, method: String) -> List<String>
   desc Typy błędów metody, przed którą może stać `try`. Pusta lista: nie może.
   example cap_try("Files", "read") == ["NotText", "FileError"]

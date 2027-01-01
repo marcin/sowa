@@ -213,8 +213,8 @@ function $disp(x) {
   return $show(x, $own);
 }
 
-// Zapis wartości w komunikatach: jak w kodzie Sowy.
-function $show(x, own = (n) => n) {
+// Zapis wartości w komunikatach: jak w kodzie Sowy. `safe`: bez wartości pól typu Secret.
+function $show(x, own = (n) => n, safe = false) {
   if (x === undefined) return $t("(no value)", "(brak wartości)");
   if (x === null) return "null";
   if (typeof x === "string") return JSON.stringify(x);
@@ -223,13 +223,13 @@ function $show(x, own = (n) => n) {
   if (x instanceof $Date) return $date_text(x);
   if (x instanceof $DateTime) return $dt_text(x, "T");
   if (x instanceof $Html) return `html${JSON.stringify(x.s)}`;
-  if (Array.isArray(x)) return `[${x.map((y) => $show(y, own)).join(", ")}]`;
+  if (Array.isArray(x)) return `[${x.map((y) => $show(y, own, safe)).join(", ")}]`;
   if (typeof x === "function") return $t("(function)", "(funkcja)");
   const name = x.$r || x.$v;
   if (name) {
     const fs = Object.keys(x).filter((k) => k[0] !== "$");
     if (fs.length === 0) return own(name);
-    return `${own(name)}(${fs.map((k) => `${k}: ${$show(x[k], own)}`).join(", ")})`;
+    return `${own(name)}(${fs.map((k) => `${k}: ${safe && $is_text(x[k]) && $secret_field(x, k) ? "…" : $show(x[k], own, safe)}`).join(", ")})`;
   }
   return String(x);
 }
@@ -309,6 +309,7 @@ const $T = {};
 const $VD = {};
 const $V = {};
 
+$T.Secret = $named("Secret", $P.String);
 $T.HttpRequest = $rec("HttpRequest", [["method", $ref("Method")], ["path", $P.String], ["body", $P.String]]);
 $T.HttpResponse = $rec("HttpResponse", [["status", $P.Int], ["body", $P.String]]);
 $T.Method = $named("Method", $union(["Get", "Post", "Put", "Patch", "Delete"].map($var)));
@@ -369,12 +370,37 @@ function $is(d, v) {
   return false;
 }
 
+// Czy to typ oparty na Secret: błąd nie pokazuje jego wartości. Typ może zawierać sam siebie, więc do każdej nazwy
+// zagląda raz.
+function $secret(d, seen = new Set()) {
+  switch (d.k) {
+    case "ref":
+      if (d.n === "Secret") return true;
+      if (seen.has(d.n) || !$T[d.n]) return false;
+      seen.add(d.n);
+      return $secret($T[d.n], seen);
+    case "named": return d.n === "Secret" || $secret(d.d, seen);
+    case "list": return $secret(d.e, seen);
+    case "refine": return $secret(d.b, seen);
+    case "union": return d.a.some((a) => $secret(a, seen));
+  }
+  return false;
+}
+const $is_text = (x) => typeof x === "string" || (Array.isArray(x) && x.some($is_text));
+function $secret_field(x, field) {
+  const fs = x.$r ? $T[x.$r]?.f : $VD[x.$v];
+  return !!fs && fs.some(([f, d]) => f === field && $secret(d));
+}
+const $show_safe = (x) => $show(x, undefined, true);
+// Wartość w błędzie, sprawdzana z typem d.
+const $show_as = (d, v) => ($is_text(v) && $secret(d) ? "…" : $show_safe(v));
+
 // Sprawdza wartość z typem i zwraca ją po zamianie Int na Money. Rzuca błąd programu.
 function $conform(d, v, what) {
   const fail = (why) => {
     // „f: parameter x” stoi w programie, a program jest ten sam w obu językach.
     const at = what && $t(what, what.replace(": parameter ", ": parametr "));
-    throw new $TypeErr(`${at ? at + ": " : ""}${$show(v)} ${$t("is not", "nie jest")} ${$tname(d)}${why ? " (" + why + ")" : ""}`);
+    throw new $TypeErr(`${at ? at + ": " : ""}${$show_as(d, v)} ${$t("is not", "nie jest")} ${$tname(d)}${why ? " (" + why + ")" : ""}`);
   };
   switch (d.k) {
     case "any": return v;
@@ -459,7 +485,7 @@ function $as(d, v) {
 }
 function $as_strict(d, v, src) {
   const r = $as(d, v);
-  if (r === $FAIL) throw new $TypeErr($t(`${$show(v)} as ${src}: the value does not fit the type`, `${$show(v)} as ${src}: wartość nie pasuje do typu`));
+  if (r === $FAIL) throw new $TypeErr($t(`${$show_as(d, v)} as ${src}: the value does not fit the type`, `${$show_as(d, v)} as ${src}: wartość nie pasuje do typu`));
   return r;
 }
 // Rekord, na który `as` zamienia tekst (przez zawężenia i nazwy typów).
@@ -529,7 +555,7 @@ function $leave(e) {
   return e.v;
 }
 function $nomatch(vals, file, line) {
-  throw new $TypeErr($t(`${file}:${line}: match has no branch for ${vals.map($show).join(", ")}`, `${file}:${line}: match bez pasującej gałęzi dla ${vals.map($show).join(", ")}`));
+  throw new $TypeErr($t(`${file}:${line}: match has no branch for ${vals.map($show_safe).join(", ")}`, `${file}:${line}: match bez pasującej gałęzi dla ${vals.map($show_safe).join(", ")}`));
 }
 function $orblock_end() {
   throw new $TypeErr($t("the block after `or` must end with return", "blok po `or` musi zakończyć się return"));

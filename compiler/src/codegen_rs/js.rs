@@ -30,7 +30,7 @@ fn passes(env: &Env, t: &TypeExpr, input: bool, seen: &mut HashSet<String>) -> b
             return true;
         }
         let mut fields = |fs: &[Field]| fs.iter().all(|f| passes(env, &f.ty, input, seen));
-        match env.types.get(name).map(|(d, _)| &d.body) {
+        match env.find_type(name).map(|(d, _)| &d.body) {
             Some(TypeBody::Record(fs)) => fields(fs),
             Some(TypeBody::Rhs(ts)) => ts.iter().all(|x| passes(env, x, input, seen)),
             None => env.variants.get(name).and_then(|v| v.fields).is_none_or(|fs| fields(fs)),

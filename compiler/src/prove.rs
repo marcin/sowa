@@ -730,7 +730,7 @@ impl<'e, 'a> Run<'e, 'a> {
     fn conds_in<'t>(&'t self, t: &'t TypeExpr, seen: &mut HashSet<&'t str>) -> bool {
         t.alts().into_iter().any(|a| {
             let TypeExpr::Name { name, args, cond, .. } = a else { return false };
-            cond.is_some() || !BUILTIN_UNIONS.iter().any(|(u, _)| u == name) && match self.env.types.get(name) {
+            cond.is_some() || !BUILTIN_UNIONS.iter().any(|(u, _)| u == name) && match self.env.find_type(name) {
                 Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) => seen.insert(name) && ts.iter().any(|t| self.conds_in(t, seen)),
                 _ => args.iter().any(|t| self.conds_in(t, seen)),
             }
@@ -832,7 +832,7 @@ impl<'e, 'a> Run<'e, 'a> {
                 out.extend(vs.iter().map(|v| Alt { head: v.to_string(), args: vec![], conds: conds.clone() }));
                 continue;
             }
-            match self.env.types.get(name) {
+            match self.env.find_type(name) {
                 Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) if depth < 20 => {
                     for t in ts {
                         self.alts_into(t, &conds, depth + 1, out);
@@ -1162,7 +1162,7 @@ impl<'e, 'a> Run<'e, 'a> {
         if let Some((_, fs)) = BUILTIN_RECORDS.iter().find(|(r, _)| *r == name) {
             return Some(fs.iter().map(|(f, t)| (f.to_string(), named(t))).collect());
         }
-        let fs = match self.env.types.get(name) {
+        let fs = match self.env.find_type(name) {
             Some((TypeDecl { body: TypeBody::Record(fs), .. }, _)) => fs,
             _ => self.env.variants.get(name)?.fields?,
         };
