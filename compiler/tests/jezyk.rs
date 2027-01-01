@@ -144,6 +144,21 @@ fn pomoc_i_nieznany_jezyk() {
 }
 
 // Język komunikatów wybiera się przy uruchomieniu programu, więc zbudowany program jest ten sam.
+// Backend dla Buna usunięto, więc jego opcja jest taka sama jak każda nieistniejąca.
+#[test]
+fn nieznana_opcja() {
+    for command in ["check", "build", "run", "test"] {
+        for option in ["--bun", "--bogus"] {
+            for (lang, want) in [("en", "unknown option"), ("pl", "nieznana opcja")] {
+                let (code, text) = sowa_in(&[command, option, "brak-takiego-katalogu"], Some(lang));
+                assert_eq!(code, Some(2), "{command} {option}: {text}");
+                assert!(text.starts_with(&format!("{want} {option}\n\n")), "{command} {option}: {text}");
+                assert_eq!(text.matches("--bun").count(), usize::from(option == "--bun"), "{text}");
+            }
+        }
+    }
+}
+
 #[test]
 fn program_jest_ten_sam_w_obu_jezykach() {
     let dir = files("jezyk-program", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE)]);

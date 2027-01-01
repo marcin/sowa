@@ -153,13 +153,9 @@ fn type_uses(s: Uses, shape: TypeExpr) -> Uses
     UnionType u => return types_uses(s, u.alts)
     NamedType t =>
       var out = s
-      if t.name == "List"
-        if len(t.args) > 0
-          out = type_uses(out, at(t.args, 0))
-      else if not is_type_name(s.env, t.name)
+      if not names.is_type(s.env, t.name) && not has_key(s.env.variants, t.name)
         out = told(out, t.line, Text(en: "unknown type " + t.name, pl: "nieznany typ " + t.name))
-      else if len(t.args) > 0 && is_newer(t.name)
-        out = types_uses(out, t.args)
+      out = types_uses(out, t.args)
       match t.cond
         NoExpr => return out
         Expr c => return cond_uses(out, c, t.line)
@@ -174,21 +170,6 @@ fn cond_uses(s: Uses, cond: Expr, line: Int) -> Uses
       pl: "w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej",
     ))
   return back_to(expr_uses(show(inner, "value"), cond), outer) with in_cond: was
-
-fn is_type_name(env: names.Env, name: String) -> Bool
-  return has_key(env.types, name) || has_key(env.variants, name) || names.is_builtin_type(name) || is_newer(name)
-
-// Nazwy, których nie zna backend dla Buna. codegen.rs przyjmuje je wszystkie, nawet funkcje, w miejscu
-// typu i tylko w nich zagląda do każdego argumentu.
-fn is_newer(name: String) -> Bool
-  return contains([
-    "Float", "Map", "Bytes", "Files", "ExecutableFiles", "Window", "Speaker", "Threads", "Tcp",
-    "TcpError", "TlsStarted", "FileError", "NoFile", "FileRefused", "FileSaved", "NoKey", "NotText", "NoValue", "NoField",
-    "parse_date", "NotADate", "parse_ints", "parse_float", "to_float", "to_money", "floor", "abs", "sqrt", "min", "max",
-    "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
-    "bytes", "to_bytes", "to_text", "to_hex", "slice", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
-    "replace_at", "password_hash", "password_matches"
-  ], name)
 
 // ---------- instrukcje ----------
 

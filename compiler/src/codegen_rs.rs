@@ -1,11 +1,10 @@
-// Generator Rusta dla `sowa build`, `sowa test --release` i `sowa run --release`: te same testy i ten sam program co
-// codegen.rs, ale jako program w Ruście, który rustc kompiluje razem z runtime.rs do jednego pliku
-// wykonywalnego.
+// Generator Rusta dla `sowa build`, `sowa test --release` i `sowa run --release`: testy i program jako kod w Ruście,
+// który rustc kompiluje razem z runtime.rs do jednego pliku wykonywalnego.
 //
 // Nazwy: zmienne v_nazwa, funkcje f_nazwa, rekordy i warianty S_Nazwa, unie U_…, sprawdzenia warunków typu k_N, typy
 // i stałe bez zmiennych z otoczenia to funkcje c_N z wartością w thread_local. Błąd idzie przez `?`.
 // `or` i `try` są rozwinięte w miejscu: return w bloku `or` wychodzi z najbliższej funkcji albo
-// lambdy, tak jak $Ret w JS.
+// lambdy.
 //
 // Typy w kompilacji (Rt): Int to i64, Bool to bool, String to Str, List<String> to Strs, inne List<T> to
 // Rc<Vec<T>>, rekord i wariant to struct, a unia to enum (codegen_rs/unions.rs). Reszta (Money, daty,
@@ -3805,7 +3804,6 @@ fn f64_lit(x: f64) -> String {
     format!("{:?}", x)
 }
 
-// Te same podpowiedzi dla generatora co w codegen.rs.
 // Podpowiedzi dla generatora danych w property. Późniejsza podpowiedź tego samego pola wygrywa.
 pub fn hints(c: &Expr) -> Hints {
     let mut h = Hints::default();

@@ -5,7 +5,7 @@
 use crate::runtime::pl;
 use crate::ast::*;
 use crate::check::{expr_exprs, param_of, stmt_exprs};
-use crate::codegen::is_cap;
+use crate::env::is_cap;
 use crate::env::Env;
 use crate::library::split;
 use crate::project::Project;

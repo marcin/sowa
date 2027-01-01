@@ -1,11 +1,10 @@
 // sowa check: reguły projektu, których nie pilnuje sama składnia.
-// Zwraca (błędy, uwagi). Nieznane nazwy i wywołania zgłasza też codegen.
+// Zwraca (błędy, uwagi). Nieznane nazwy i wywołania zgłasza names.rs.
 
 use crate::runtime::{pl, tr};
 use crate::dirs;
 use crate::ast::*;
 use crate::cases::{Case, cases};
-use crate::codegen::is_cap;
 use crate::env::*;
 use crate::library;
 use crate::moves::expr_names;
@@ -68,8 +67,6 @@ struct Ck<'a> {
     // W tym przebiegu: zmienne zaczęte od Int, do których trafia kwota albo Float, po adresie pierwszej
     // wartości. Następny przebieg zna ich typ od początku.
     grown: HashMap<usize, TypeExpr>,
-    // Budowa z --bun: przestarzały backend nie czyta listy z tekstu.
-    bun: bool,
     // Działania, które w tym przebiegu dostały już dany typ (want).
     wanted: HashSet<(usize, String)>,
     // want jest w liście, z której at albo sum bierze liczbę: typ miejsca ma wtedy ta liczba, a nie lista.
@@ -130,7 +127,6 @@ fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, Has
         wanted: HashSet::new(),
         item: false,
         mixes: vec![],
-        bun: false,
     };
     // Zasoby z main są widoczne w przykładach i w blokach w docs/.
     let caps: Vec<Param> = test_caps(p, &env);
@@ -227,7 +223,7 @@ pub fn runs_main(env: &Env, cases: &[Case]) -> bool {
     !main_calls(env, cases).is_empty()
 }
 
-pub fn check(p: &Project, env: &Env, bun: bool) -> (Vec<Diag>, Vec<Diag>) {
+pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
     let db_ty: &TypeExpr = Box::leak(Box::new(TypeExpr::Name {
         name: "Db".into(),
         args: vec![],
@@ -252,7 +248,6 @@ pub fn check(p: &Project, env: &Env, bun: bool) -> (Vec<Diag>, Vec<Diag>) {
         wanted: HashSet::new(),
         item: false,
         mixes: vec![],
-        bun,
     };
     ck.signatures();
     ck.resources();
@@ -2378,7 +2373,7 @@ impl<'a> Ck<'a> {
                     self.cap_args(info.decl(), args, sc, e.line, f);
                     self.arg_types(info.decl(), args, sc, e.line, f);
                 } else if name == RUN_MAIN {
-                    // Nazwy argumentów sprawdza generator JS.
+                    // Nazwy argumentów sprawdza names.rs.
                     for a in args {
                         let Some((n, t)) = RUN_MAIN_ARGS.iter().find(|(n, _)| a.name.as_deref() == Some(*n)) else { continue };
                         let t = if *n == "args" { list_of(Some(named("String"))) } else { named(t) };
@@ -2503,10 +2498,6 @@ impl<'a> Ck<'a> {
                     if let Some(k) = key.filter(|k| have == "String" && k != "String") {
                         self.err(&f.path, e.line, t!("String is never a map with the key {}; in JSON a key can only be String",
                             "String nigdy nie jest słownikiem z kluczem {}; w JSON-ie kluczem może być tylko String", k));
-                    }
-                    if self.bun && have == "String" && to == "List" {
-                        self.err(&f.path, e.line, tr("the backend for Bun is deprecated and cannot turn text into a list; run without --bun",
-                            "backend dla Buna jest przestarzały i nie zna zamiany tekstu na listę; uruchom bez --bun"));
                     }
                 }
                 if self.money.is_none() {

@@ -576,26 +576,9 @@ fn bledy_kompilacji() {
     let all = "Ok, Created, Accepted, NoContent, Redirect, BadRequest, Unauthorized, Forbidden, NotFound, MethodNotAllowed, \
         InternalServerError, BadGateway, Unavailable";
     assert_eq!(errs, [format!("impl/web.impl.sowa:2: serwer nie zna odpowiedzi Teapot; są {}", all)]);
-
-    // Przestarzały backend dla Buna mówi, czego nie umie, zamiast odpowiadać inaczej.
-    let web = format!("{}, cors = \"*\", static = \"impl/public\"", OK);
-    let errs = checked("bun", &["check", "--bun"], &web, "  query: String\n", " | Ok(body: String) | Created(body: Html) | NoContent");
-    for what in [
-        "pola cors w Server",
-        "pola static w Server",
-        "pola Request.query",
-        "odpowiedzi Ok z treścią inną niż Html",
-        "odpowiedzi Created",
-        "odpowiedzi NoContent",
-    ] {
-        let want = format!(": backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun", what);
-        assert!(errs.iter().any(|e| e.ends_with(&want)), "brak {:?} w {:#?}", what, errs);
-    }
-    assert_eq!(errs.len(), 6, "{:#?}", errs);
-    assert_eq!(checked("bun-dawny", &["check", "--bun"], OK, "  path: String\n", " | Ok(body: Html) | Redirect(to: String)"), [""; 0]);
 }
 
-// Adres z treści żądania, więc może mieć też tabulator, który przeglądarka usuwa. Serwer w Bunie ma odpowiadać tak samo.
+// Adres z treści żądania, więc może mieć też tabulator, który przeglądarka usuwa.
 #[test]
 fn przekierowanie_z_warunkiem() {
     let src = r#"type Request
@@ -612,26 +595,17 @@ fn main(web: Server)
     let dir = files("serwer-dokad", &[("sowa.toml", toml), ("src/web.sowa", src), ("impl/web.impl.sowa", imp)]);
     let mut run = Command::new(env!("CARGO_BIN_EXE_sowa"));
     run.arg("run").arg(&dir);
-    let mut all = vec![("sowa run", Server::start(run))];
-    if Command::new("bun").arg("--version").output().is_ok() {
-        let r = sowa(&dir, &["build", "--bun"], b"");
-        assert_eq!(r.code, Some(0), "{}", r.stderr);
-        let mut bun = Command::new("bun");
-        bun.arg(dir.join(".sowa/app.js")).current_dir(&dir);
-        all.push(("bun", Server::start(bun)));
-    }
-    for (name, srv) in all {
-        for (to, code, want) in [
-            ("//inny.example/x", 500, None),
-            ("/\\inny.example", 500, None),
-            ("https://inny.example", 500, None),
-            ("/\t/inny.example", 303, Some("/%09/inny.example")),
-            ("/zażółć?a=1&b= x", 303, Some("/za%C5%BC%C3%B3%C5%82%C4%87?a=1&b=%20x")),
-            ("/a//b", 303, Some("/a//b")),
-        ] {
-            let a = srv.ask("POST /", to);
-            assert_eq!((a.code, a.get("Location")), (code, want), "{}: {:?}", name, to);
-        }
+    let srv = Server::start(run);
+    for (to, code, want) in [
+        ("//inny.example/x", 500, None),
+        ("/\\inny.example", 500, None),
+        ("https://inny.example", 500, None),
+        ("/\t/inny.example", 303, Some("/%09/inny.example")),
+        ("/zażółć?a=1&b= x", 303, Some("/za%C5%BC%C3%B3%C5%82%C4%87?a=1&b=%20x")),
+        ("/a//b", 303, Some("/a//b")),
+    ] {
+        let a = srv.ask("POST /", to);
+        assert_eq!((a.code, a.get("Location")), (code, want), "{:?}", to);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

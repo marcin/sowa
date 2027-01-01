@@ -12,7 +12,7 @@ use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::cases;
 use crate::check::glob_match;
-use crate::codegen::is_cap;
+use crate::env::is_cap;
 use crate::env::{Env, BUILTIN_RECORDS};
 use crate::gitlib;
 use crate::project::{self, MdFile, Project};

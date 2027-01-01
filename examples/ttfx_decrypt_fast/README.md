@@ -10,17 +10,16 @@ ttfx --seed N --frame-rate 0 --ignore-terminal-dimensions decrypt
 
 To wariant przykładu [ttfx_decrypt](../ttfx_decrypt/), który zostaje bez zmian. Sceny, losowanie i wyjście są te same. Inaczej działa tylko pętla animacji. Ekran to lista wierszy `Line`, a każdy wiersz pamięta swój gotowy tekst. W każdej klatce `advance` pomija wiersze, które skończyły scenę albo jeszcze się nie zaczęły. Tekst wiersza powstaje od nowa tylko wtedy, gdy któraś komórka zaczyna nową klatkę sceny. W ttfx_decrypt każda klatka przechodzi wszystkie komórki i składa cały ekran od nowa.
 
-Wynik w Ruście na wejściu z 60 wierszy: 41 ms, gdy ttfx liczy 55 ms, a ttfx_decrypt 50 ms. Na wejściu z 180 wierszy: 130 ms, gdy ttfx liczy 213 ms, a ttfx_decrypt 222 ms. W Bunie wersja fast jest wolniejsza od ttfx_decrypt (3,2 s zamiast 2,4 s), bo runtime Buna sprawdza przy każdym nowym wierszu całą listę jego scen. Szczegóły są w [docs/comparison.md](docs/comparison.md).
+Wynik w Ruście na wejściu z 60 wierszy: 41 ms, gdy ttfx liczy 55 ms, a ttfx_decrypt 50 ms. Na wejściu z 180 wierszy: 130 ms, gdy ttfx liczy 213 ms, a ttfx_decrypt 222 ms. Szczegóły są w [docs/comparison.md](docs/comparison.md).
 
 ## Uruchomienie
 
-Potrzebny jest Rust (cargo), a do animacji i do `--bun` także [Bun](https://bun.sh). Z katalogu głównego repozytorium:
+Potrzebny jest Rust (cargo), a do animacji także [Bun](https://bun.sh). Z katalogu głównego repozytorium:
 
 ```sh
 cargo build --release --manifest-path compiler/Cargo.toml
 compiler/target/release/sowa check examples/ttfx_decrypt_fast
 compiler/target/release/sowa test examples/ttfx_decrypt_fast
-compiler/target/release/sowa test --bun examples/ttfx_decrypt_fast
 ```
 
 Animacja w terminalu:
@@ -31,7 +30,7 @@ printf 'Witaj w Sowie\nttfx decrypt\n' \
   | bun examples/ttfx_decrypt_fast/play.js
 ```
 
-Z `--bun` program działa w Bunie, a wynik jest ten sam. `SEED` wybiera przebieg: bez tej zmiennej ziarno pochodzi z zegara. Tekst można też podać z pliku, np. `< README.md`.
+`SEED` wybiera przebieg: bez tej zmiennej ziarno pochodzi z zegara. Tekst można też podać z pliku, np. `< README.md`.
 
 Program wypisuje wszystkie klatki od razu, bez pauz, tak jak ttfx z `--frame-rate 0`. `play.js` dzieli wyjście na klatki i pokazuje je w 60 klatkach/s. Tempo podaje argument, np. `play.js 30`. Skrypt jest w JS, bo Sowa nie ma jeszcze pauzy (zob. [Propozycje](#propozycje-do-decyzji)).
 

@@ -1,4 +1,4 @@
-// Drzewo składni Sowy. Parser buduje je z tokenów, a check i codegen tylko czytają.
+// Drzewo składni Sowy. Parser buduje je z tokenów, a check i generatory tylko czytają.
 
 use std::fmt;
 

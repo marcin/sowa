@@ -203,9 +203,4 @@ fn bledy_kompilacji() {
         let r = check(&format!("brak-{}", name), &format!("{}{}", T, imp), &["check"]);
         assert_eq!(r.code, Some(0), "{}: {}", name, r.stderr);
     }
-    for none in ["NoValue", "NoField"] {
-        let imp = format!("type T\n  a: String | {none}\n\nfn f() -> T\n  return T(a: {none})\n");
-        let r = check("brak-bun", &imp, &["check", "--bun"]);
-        assert!(r.code == Some(1) && r.stderr.contains(&format!("nie zna {none}")), "{}", r.stderr);
-    }
 }
