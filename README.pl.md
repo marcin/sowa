@@ -211,7 +211,7 @@ sowa add https://github.com/sowalang/postgres
 | [`iban`](https://github.com/sowalang/iban) | sprawdza i zapisuje numery rachunków bankowych |
 | [`slownie`](https://github.com/sowalang/slownie) | liczby i kwoty słownie po polsku |
 
-Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `time`, `pdf` i `mailer` wymagają Sowy nowszej niż 0.3.0. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
+Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `time` i `pdf` wymagają Sowy 0.3.1 albo nowszej, a `mailer` 0.3.2. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
 
 ## Dokumentacja
 
