@@ -446,6 +446,18 @@ b2 = { type = "Http", fake = "dobra" }
                 ),
             ],
         ),
+        // Kawałek z `chunks` ma typ `Bytes`, więc zły typ zgłasza już `check`.
+        (
+            "kawalek-to-bytes",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  for chunk in terminal.chunks()\n    a = chunk + 1\n    b = chunk + \"x\"\n    terminal.write(chunk)\n  terminal.write(\"koniec\")\n",
+                ),
+            ],
+        ),
         (
             "nazwa-w-warunku",
             &[
