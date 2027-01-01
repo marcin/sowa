@@ -916,7 +916,22 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 - **Funkcja „jedna klatka” zamiast pętli:** ten sam program musiałby wyglądać inaczej na komputerze i na stronie.
 - **Zgoda na obraz, dźwięk i pliki bez pytania strony:** program dostaje tylko to, co strona poda w `run`, tak jak `main` dostaje tylko to, co stoi w `sowa.toml`.
 
-To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
+To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci. Pojedynczą funkcję [można już zawołać](#wołanie-funkcji-z-javascriptu-2027-01-01).
+
+## Wołanie funkcji z JavaScriptu (2027-01-01)
+
+`run` uruchamia cały program i zwraca to, co wypisał. Formularzowi na stronie wystarczy jedna funkcja, np. rabat albo sprawdzenie numeru, i to ta sama, którą liczy serwer. Dlatego `load` daje też funkcje: `app.sales.discount(12)`.
+
+| Wariant | Ocena |
+|---|---|
+| **wszystkie funkcje z `src/` bez uprawnień** | **wybrane**: nic nowego w języku, a `src/` i tak jest tym, co człowiek zatwierdza |
+| słowo w Sowie przy funkcji dla strony (`export`) | odrzucone: nowa rzecz do nauczenia, a sygnatura mówi już wszystko |
+| lista funkcji w `sowa.toml` | odrzucone: trzeba by ją pilnować osobno. Wróci, jeśli rozmiar programu okaże się problemem |
+| także funkcje z `impl/` | odrzucone: strona zależałaby od czegoś, czego nikt nie zatwierdza i co agent może zmienić |
+| funkcje z uprawnieniami, z zasobem podanym przez JavaScript | odłożone: najpierw `Http` na stronie |
+| argumenty wprost jako liczby WASM, a JSON tylko dla rekordów | odrzucone: dwie drogi zamiast jednej, a ok. 2 µs na wywołanie wystarcza |
+| błąd jako wynik `{ error }` zamiast wyjątku | odrzucone: łatwo go pominąć. Błędy z typu wyniku (`\| Unknown`) są zwykłym wynikiem, a wyjątek to zły argument albo błąd programu |
+| `Money` jako tekst | odrzucone: inaczej niż w JSON-ie z serwera. Kwota, której liczba w JavaScripcie nie zapisze co do grosza, to błąd |
 
 ## Uprawnienie bez drugiej nazwy (2026-12-30)
 

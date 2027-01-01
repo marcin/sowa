@@ -509,7 +509,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         }
     };
     proj.cases = o.cases.unwrap_or(proj.cases);
-    if matches!(cmd, "build" | "run") && library::is_library(&proj) {
+    if matches!(cmd, "build" | "run") && !o.wasm && library::is_library(&proj) {
         return Err(t!(
             "{}: this is a library, so there is no program to run; check it with sowa check and sowa test",
                 "{}: to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test",
@@ -612,6 +612,13 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             print_diags(tr("error", "błąd"), &bad);
             return Ok(ExitCode::FAILURE);
         }
+        if library::is_library(&proj) && codegen_rs::js::functions(&proj, &env).is_empty() {
+            return Err(t!(
+                "{}: a web page has nothing to call: no function from src/{}.sowa is for JavaScript (docs/browser.md)",
+                "{}: strona nie ma czego wołać: żadna funkcja z src/{}.sowa nie jest dla JavaScriptu (docs/browser.md)",
+                proj.name, proj.name
+            ));
+        }
     }
     let out_dir = root.join(".sowa");
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {}", out_dir.display(), e))?;
@@ -679,6 +686,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         if cmd == "build" {
             println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, exe.display()));
             if o.wasm {
+                let names: Vec<&str> = codegen_rs::js::functions(&proj, &env).iter().map(|d| d.name.as_str()).collect();
+                if !names.is_empty() {
+                    println!("{}", t!("{}: functions for JavaScript: {}", "{}: funkcje dla JavaScriptu: {}", proj.name, names.join(", ")));
+                }
                 let mut all = vec![("sowa.js", rust::WASM_HOST)];
                 // Program z oknem ma od razu gotową stronę.
                 if proj.toml.get("resources").is_some_and(|all| all.iter().any(|e| kind_of(e) == "Window")) {
