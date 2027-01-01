@@ -66,6 +66,16 @@ mod bootstrap {
         let _ = fs::remove_dir_all(&dir);
         copy(&repo().join("compiler-sowa"), &dir.join("compiler-sowa"));
         copy(&repo().join("examples"), &dir.join("examples"));
+        // Duże programy z osobnych repozytoriów, np. SOWA_PROJEKTY=$HOME/doom:$HOME/tasman
+        for p in std::env::split_paths(&std::env::var_os("SOWA_PROJEKTY").unwrap_or_default()).filter(|p| !p.as_os_str().is_empty()) {
+            assert!(p.join("sowa.toml").is_file(), "SOWA_PROJEKTY: w {} nie ma sowa.toml", p.display());
+            copy(&p, &dir.join("examples").join(p.file_name().unwrap()));
+        }
+        for (path, content) in LOCAL_LIBRARY {
+            let file = dir.join("examples").join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
         let templates = dir.join("compiler-sowa/impl/templates");
         fs::create_dir_all(&templates).unwrap();
         let o = run(Path::new(RUST), &["dump", "template", "compiler-sowa/impl/templates"], &dir);
@@ -90,7 +100,7 @@ mod bootstrap {
         assert!(!examples.is_empty());
         for e in &examples {
             // Bibliotek w Ruście kompilator w Sowie nie dołącza, ale sprawdza je i mówi to samo.
-            if e == "examples/pakuj" {
+            if e == "examples/pack" {
                 let want = run(Path::new(RUST), &["check", e], &dir);
                 let got = run(&sowa, &["check", e], &dir);
                 assert_eq!((got.status.code(), text(&got)), (want.status.code(), text(&want)), "{e}: check");
@@ -103,6 +113,13 @@ mod bootstrap {
             assert_eq!(got.1, want.1, "{e}: kod wyjścia\n{}", got.2);
             assert_eq!(got.2, want.2, "{e}: komunikaty");
             assert!(got.0 == want.0, "{e}: inny plik programu");
+            // Biblioteka nie ma programu, więc porównać można tylko sprawdzenie.
+            if want.0.is_none() {
+                let want = run(Path::new(RUST), &["check", e], &dir);
+                assert!(want.status.success(), "{e}: przykład ma błąd, więc nie ma czego porównać\n{}", text(&want));
+                let got = run(&sowa, &["check", e], &dir);
+                assert_eq!((got.status.code(), text(&got)), (want.status.code(), text(&want)), "{e}: check");
+            }
         }
         // [program] trafia do nagłówka danych programu, także max_request_seconds przy serwerze.
         for (name, files) in LIMITS {
@@ -131,6 +148,16 @@ mod bootstrap {
         }
         fs::remove_dir_all(&dir).unwrap();
     }
+
+    // Biblioteka w Sowie z katalogu obok: typ, błąd i funkcja użyte w aplikacji.
+    const LOCAL_LIBRARY: &[(&str, &str)] = &[
+        ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+        ("lib/src/lib.sowa", "type Size = Small | Big\ntype SizeError = Negative\n\nfn size(n: Int) -> Size | SizeError\n"),
+        ("lib/impl/lib.impl.sowa", "fn size(n: Int) -> Size | SizeError\n  if n < 0\n    return Negative\n  return limit(n)\n\nfn limit(n: Int) -> Size\n  if n < 10\n    return Small\n  return Big\n"),
+        ("lib_app/sowa.toml", "[project]\nname = \"lib_app\"\n\n[libraries]\nlib = { path = \"../lib\" }\n"),
+        ("lib_app/src/main.sowa", "fn main(terminal: Terminal)\n"),
+        ("lib_app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(name(12) + name(-1) + \"\\n\")\n\nfn name(n: Int) -> String\n  match lib.size(n)\n    lib.Negative => return \"ujemna\"\n    lib.Size s => return to_string(s)\n"),
+    ];
 
     const TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
     const LIBRARY: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { path = \"lib\" }\n";
@@ -166,10 +193,254 @@ mod bootstrap {
     const ONLY_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\", only = [] }\nksef = { type = \"Http\", url = \"https://ksef.example\", only = [\"main\", \"brak\"] }\ngus = { type = \"Http\", url = \"https://gus.example\", onyl = [\"main\"] }\ndb = { type = \"Db\", url = \"memory\", only = \"main\" }\nrnd = { type = \"Random\", sed = 1, only = [1] }\n\n[resources.test]\ndb = { type = \"Db\", url = \"memory\", only = [\"main\"] }\n";
     const ONLY_SPEC: &str = "fn main(terminal: Terminal, ksef: Http, gus: Http, db: Db, rnd: Random)\n";
 
+    // Adresy Tcp: dobre, złe i z hasłem. Parametry main też się nie zgadzają, ale liczą się komunikaty o adresach.
+    const TCP_TOML: &str = r#"[project]
+name = "app"
+
+[resources]
+a1 = { type = "Tcp", url = "postgres://127.0.0.1:5432/sklep", login_env = "LOGIN", ca = "ca.pem" }
+a2 = { type = "Tcp", url = "redis://[::1]:6379" }
+a3 = { type = "Tcp", url = "x://jan@host:1?a@b:c/d" }
+a4 = { type = "Tcp", url = "x://host:0080#a" }
+b1 = { type = "Tcp" }
+b2 = { type = "Tcp", url = "127.0.0.1:5432" }
+b3 = { type = "Tcp", url = "postgres://127.0.0.1" }
+b4 = { type = "Tcp", url = "postgres://127.0.0.1:" }
+b5 = { type = "Tcp", url = "postgres://127.0.0.1:0" }
+b6 = { type = "Tcp", url = "postgres://127.0.0.1:65536" }
+b7 = { type = "Tcp", url = "postgres://127.0.0.1:+80" }
+b8 = { type = "Tcp", url = "postgres://:80" }
+b9 = { type = "Tcp", url = "postgres://::1:80" }
+c1 = { type = "Tcp", url = "Postgres://host:80" }
+c2 = { type = "Tcp", url = "://host:80" }
+c3 = { type = "Tcp", url = "x://ho st:80" }
+c4 = { type = "Tcp", url = "x://host:80/łąka" }
+c5 = { type = "Tcp", url = "" }
+c6 = { type = "Tcp", url = 5 }
+c7 = { type = "Tcp", url = "x://host:99999999999999999999" }
+c8 = { type = "Tcp", url = "x://[:80" }
+c9 = { type = "Tcp", url = "x://[]:80" }
+d1 = { type = "Tcp", url = "postgres://jan:tajne@host:5432" }
+d2 = { type = "Tcp", url = "postgres://jan:ta@jne@host:5432/x" }
+d3 = { type = "Tcp", url = "postgres://jan:tajne@host" }
+d4 = { type = "Tcp", url = "postgres://host:5432", haslo = "x", login = "LOGIN" }
+
+[resources.test]
+a1 = { type = "Tcp" }
+a2 = { type = "Tcp", url = "zle" }
+a3 = { type = "Tcp", fake = "brak" }
+a4 = { type = "Tcp", fake = "zla" }
+b1 = { type = "Tcp", fake = "dobra", url = "x://a:b@host:1" }
+b2 = { type = "Http", fake = "dobra" }
+"#;
+
+    // Biblioteka z uprawnieniami: tylko Http, Tcp i Clock. Zasoby testowe mają te same reguły co w aplikacji.
+    const CAPS_LIB: &str = "[project]\nname = \"lib\"\n\n[resources.test]\ndb = { type = \"Tcp\" }\nother = { type = \"Tcp\", fake = \"answer\", hsot = \"x\" }\nweb = { type = \"Http\", fake = \"answer\" }\n";
+    const CAPS_SPEC: &str = "fn ask(db: Tcp, web: Http, clock: Clock) -> Bytes | TcpError\n  example ask(db, web, clock) == to_bytes(\"a\")\n  example ask(other, web, nieznana) == to_bytes(\"a\")\n\nfn bad(base: Db, mail: Mailer, files: Files, t: Terminal)\n\nfn answer(sent: Bytes) -> Bytes\n";
+    const CAPS_CODE: &str = "fn ask(db: Tcp, web: Http, clock: Clock) -> Bytes | TcpError\n  return db.ask(to_bytes(\"a\"))\n\nfn bad(base: Db, mail: Mailer, files: Files, t: Terminal)\n  t.write(\"\")\n\nfn answer(sent: Bytes) -> Bytes\n  return sent\n";
+    const TCP_APP: &str = "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Tcp\", url = \"x://host:1\", only = [\"main\"] }\nother = { type = \"Tcp\", url = \"x://host:1\", only = [\"lib\", \"nie_ma\"] }\n\n[libraries]\nlib = { path = \"lib\" }\n";
+
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        (
+            "tcp-adresy",
+            &[
+                ("sowa.toml", TCP_TOML),
+                ("src/main.sowa", "fn main(a1: Tcp, b2: Tcp)\nfn zla(req: HttpRequest) -> HttpResponse\nfn dobra(sent: Bytes) -> Bytes\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(a1: Tcp, b2: Tcp)\n  a1.close()\n  b2.close()\n\nfn zla(req: HttpRequest) -> HttpResponse\n  return HttpResponse(status: 200, body: req.body)\n\nfn dobra(sent: Bytes) -> Bytes\n  return sent\n",
+                ),
+            ],
+        ),
+        (
+            "tcp-metody",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Tcp\", url = \"x://host:1\" }\n"),
+                ("src/main.sowa", "fn main(db: Tcp)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(db: Tcp)\n  db.start_tls()\n  db.ask(\"a\")\n  db.ask()\n  db.remember(1, to_bytes(\"a\"))\n  db.send(to_bytes(\"a\"))\n  x = db.close()\n  n = len(db.ask(to_bytes(\"a\")))\n  a = try db.nonce()\n  b = try db.more()\n  c = db.url() + 1\n  other = db\n  match db.open()\n    Bool => _ = n\n  _ = db.recall(key: \"a\", bytes: a)\n  if db.login()\n    _ = b\n",
+                ),
+            ],
+        ),
+        (
+            "slice",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  b = to_bytes(\"abc\")\n  a = slice(\"abc\", 0, 1)\n  c = slice(b, \"0\", 1)\n  d = slice(b, 0, 1.5)\n  e = slice(b, 0)\n  f = slice(b, 0, 1, 2)\n  g = slice()\n  h = slice([1, 2], 0, 1)\n  i = slice(b, 0, 1) + \"x\"\n  j = slice(from: 0, b, 1)\n  terminal.write(slice(b, 0, 1))\n",
+                ),
+            ],
+        ),
+        // Funkcje z ciałem w tests/ są tylko do testów: src/ i impl/ ich nie wołają, a atrapa musi tam stać.
+        (
+            "funkcje-do-testow",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\na = { type = \"Tcp\", url = \"x://host:1\" }\nb = { type = \"Tcp\", url = \"x://host:1\" }\nc = { type = \"Http\", url = \"https://a.example\", only = [\"fakes\"] }\n\n[resources.test]\na = { type = \"Tcp\", fake = \"echo\" }\nb = { type = \"Tcp\", fake = \"twice\" }\nc = { type = \"Http\", fake = \"echo\" }\n"),
+                ("src/main.sowa", "fn main(a: Tcp, b: Tcp, c: Http)\n\nfn twice(n: Int) -> Int\n  desc Jak {sample}.\n  example twice(1) == sample(2)\n  property twice(n) == sample(n)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(a: Tcp, b: Tcp, c: Http)\n  a.close()\n  b.close()\n\nfn twice(n: Int) -> Int\n  xs = [1, 2].map(x => sample(x))\n  if sample(n) == 1\n    return orders.start()\n  return secret() + len(xs)\n\nfn secret() -> Int\n  return 1\n",
+                ),
+                ("src/orders/total.sowa", "fn total() -> Int\n"),
+                ("impl/orders/total.impl.sowa", "fn total() -> Int\n  return start() + secret()\n"),
+                (
+                    "tests/fakes.test.sowa",
+                    "fn echo(sent: Bytes) -> Bytes\n  desc Odsyła to, co dostaje.\n  why brak.md\n  return sent\n\nfn sample(n: Int) -> Int\n  desc Woła {nieznana} i funkcję prywatną.\n  example sample(1) == 1\n  example sample(2) == 1\n  example sample(3) == 1\n  example sample(4) == \"a\"\n  return secret() + missing(n)\n",
+                ),
+                (
+                    "tests/main.test.sowa",
+                    "fn sample(n: Int) -> Int\n  example sample(1) == 1\n\nfn echo(sent: Bytes) -> Bytes\n  return sent\n\nfn twice(n: Int) -> Int\n  return n\n\nfn secret() -> Int\n  return 2\n\nfn main(a: Tcp)\n  a.close()\n\ntest Woła funkcję do testów\n  sample(1) == 1\n  orders.start() == 1\n",
+                ),
+                ("tests/orders/fakes.test.sowa", "fn start() -> Int\n  return total()\n\ntest Katalog\n  start() == 1\n"),
+            ],
+        ),
+        (
+            "funkcje-do-testow-za-gleboko",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("tests/a/b/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+                ("tests/A/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+            ],
+        ),
+        (
+            "funkcje-do-testow-opis-i-typ",
+            &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE), ("tests/a.test.sowa", "desc Atrapy.\n\nfn start() -> Int\n  return 1\n"), ("tests/b.test.sowa", "type A = Int\n")],
+        ),
+        // Atrapa z biblioteki stoi w jej src/, więc aplikacja musi ją opakować.
+        (
+            "atrapa-z-biblioteki",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\na = { type = \"Tcp\", url = \"x://host:1\" }\nb = { type = \"Tcp\", url = \"x://host:1\" }\n\n[resources.test]\na = { type = \"Tcp\", fake = \"lib.echo\" }\nb = { type = \"Tcp\", fake = \"own\" }\n\n[libraries]\nlib = { path = \"lib\" }\n"),
+                ("src/main.sowa", "fn main(a: Tcp, b: Tcp)\n"),
+                ("impl/main.impl.sowa", "fn main(a: Tcp, b: Tcp)\n  a.send(lib.hidden(to_bytes(\"a\")))\n  b.close()\n"),
+                ("tests/main.test.sowa", "fn own(sent: Bytes) -> Bytes\n  return lib.echo(sent)\n\nfn lib.echo(sent: Bytes) -> Bytes\n  return sent\n"),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n\n[resources.test]\ndb = { type = \"Tcp\", fake = \"hidden\" }\n"),
+                ("lib/src/lib.sowa", "fn echo(sent: Bytes) -> Bytes\n"),
+                ("lib/impl/lib.impl.sowa", "fn echo(sent: Bytes) -> Bytes\n  return sent\n"),
+                ("lib/tests/lib.test.sowa", "fn hidden(sent: Bytes) -> Bytes\n  return echo(sent)\n\ntest Atrapa\n  hidden(to_bytes(\"a\")) == to_bytes(\"a\")\n"),
+            ],
+        ),
+        ("uprawnienia-w-bibliotece", &[("sowa.toml", CAPS_LIB), ("src/lib.sowa", CAPS_SPEC), ("impl/lib.impl.sowa", CAPS_CODE)]),
+        (
+            "aplikacja-z-uprawnieniami-w-bibliotece",
+            &[
+                ("sowa.toml", LIBRARY),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("lib/sowa.toml", CAPS_LIB),
+                ("lib/src/lib.sowa", CAPS_SPEC),
+                ("lib/impl/lib.impl.sowa", CAPS_CODE),
+            ],
+        ),
+        (
+            "biblioteka-z-zasobami",
+            &[
+                ("sowa.toml", LIBRARY),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n\n[resources]\ndb = { type = \"Tcp\", url = \"x://host:1\" }\n"),
+                ("lib/src/lib.sowa", "fn one() -> Int\n"),
+                ("lib/impl/lib.impl.sowa", "fn one() -> Int\n  return 1\n"),
+            ],
+        ),
+        // W bibliotece przykłady i testy znają zasoby z [resources.test] razem z typem.
+        (
+            "zasoby-testowe-biblioteki",
+            &[
+                ("sowa.toml", "[project]\nname = \"lib\"\n\n[resources.test]\ndb = { type = \"Tcp\", url = \"x://host:1\" }\nweb = { type = \"Http\", url = \"https://a.example\" }\n"),
+                ("src/lib.sowa", "fn price(db: Tcp, x: Money) -> Money\n  example price(db, 1.5) == 1.5\n  example price(web, 1.5) == 1.5\n"),
+                ("impl/lib.impl.sowa", "fn price(db: Tcp, x: Money) -> Money\n  db.done()\n  return x\n"),
+                (
+                    "tests/lib.test.sowa",
+                    "fn price(db: Tcp, x: Money) -> Money\n  example price(db, 2.5) == 2.5\n  example price(web, 2.5) == 2.5\n\ntest \"adres\"\n  db.url() == 1\n  price(db, 0.5) == 0.5\n  price(web, 0.5) == 0.5\n",
+                ),
+            ],
+        ),
+        // Biblioteka jest w only jednym modułem, także gdy metodę woła jej plik w głębi.
+        (
+            "only-z-biblioteka",
+            &[
+                ("sowa.toml", TCP_APP),
+                ("src/main.sowa", "fn main(db: Tcp, other: Tcp)\n"),
+                ("impl/main.impl.sowa", "fn main(db: Tcp, other: Tcp)\n  other.close()\n  lib.one(db)\n  lib.one(other)\n"),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/lib.sowa", "fn one(db: Tcp)\n"),
+                ("lib/src/deep/two.sowa", "fn two(db: Tcp)\n"),
+                ("lib/impl/lib.impl.sowa", "fn one(db: Tcp)\n  db.done()\n  deep.two(db)\n"),
+                ("lib/impl/deep/two.impl.sowa", "fn two(db: Tcp)\n  db.close()\n"),
+            ],
+        ),
         ("only-w-kodzie", super::only::ONLY),
         ("zle-limity", &[("sowa.toml", LIMITS_TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE)]),
         ("watki", super::watki::BAD),
+        (
+            "biblioteki-z-gita-zle-wpisy",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\na = { git = \"https://e.pl/a\" }\nb = { git = 5 }\nc = { git = \"https://e.pl/a\", path = \"c\" }\nd = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\", path = \"d\" }\nD = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\ne = { git = \"http://e.pl/e\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nf = { git = \"https://e.pl/lib\", version = \"1.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\ng = { git = \"https://e.pl/lib\", version = \"01.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nh = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha256-00\" }\ni = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\ni = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14ex\" }\nother = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nlib_lib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\", name = \"lib\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("libs/lib/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                ("libs/lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                ("libs/other/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("libs/other/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                ("libs/other/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                ("libs/lib_lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("libs/lib_lib/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                ("libs/lib_lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+            ],
+        ),
+        (
+            "biblioteka-z-gita-w-ruscie",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-8928bdbdfe19c8bf03574a41e1c9637f3be2d2fa58f509107fe312aa9ba46ac78a23057ad7e91100fd376f072f13386b\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("libs/lib/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                ("libs/lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
+                ("libs/lib/rust/Cargo.lock", ""),
+            ],
+        ),
+        (
+            "biblioteka-z-gita-poza-hashem",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-1d3f3f270bb530da1d647ab38bf85ddef255cd89af459598d3a5a0617fc9b8d6304bf67a9a98ecaf618a6fea1e71447c\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\nsrc = \"../../other\"\n"),
+                ("libs/lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                ("other/lib.sowa", "fn double(n: Int) -> Int\n"),
+            ],
+        ),
+        (
+            "biblioteka-z-gita-ukryte-zrodla",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-3514c9ce0caa84651c5dd17a96c073028433c330f976c09ca71d939bc5fb5b2629ded0fa45566c55ad4e855c24d03059\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\nsrc = \".src\"\n"),
+                ("libs/lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                ("libs/lib/.src/lib.sowa", "fn double(n: Int) -> Int\n"),
+            ],
+        ),
+        (
+            "biblioteka-z-gita-nowa-linia",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+                ("libs/lib/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                ("libs/lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                ("libs/lib/docs/a\nb.md", ""),
+            ],
+        ),
         (
             "only-w-toml",
             &[

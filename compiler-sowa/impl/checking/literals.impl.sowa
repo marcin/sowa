@@ -1,27 +1,34 @@
 // Typ literału wynika z miejsca (parametr, wynik, pole, zmienna, element listy, `as Money`) albo z drugiej
 // strony działania. `var sum = 0`, do której trafia kwota, trzyma kwotę od początku. Widać to dopiero
 // dalej w kodzie, więc przebieg powtarza się, aż przestanie przybywać takich zmiennych.
-fn money_literals(env: names.Env, files: List<SourceFile>, docs: List<List<Stmt>>) -> Literals
-  real = reals_of(env, scenery(env))
+fn money_literals(env: names.Env, caps: List<Param>, files: List<SourceFile>, docs: List<List<Stmt>>) -> Literals
+  real = reals_of(env, caps)
   var before = -1
   var pass = LiteralPass(active: true, found: no_literals(), grown: empty_map(), wanted: empty_map())
   while len(pass.grown) != before
     before = len(pass.grown)
-    pass = next_pass(env, real, files, docs, pass.grown)
+    pass = next_pass(env, caps, real, files, docs, pass.grown)
   return pass.found
 
 fn no_literals() -> Literals
   return Literals(money: empty_map(), int_float: empty_map(), int_money: empty_map())
 
-fn scenery(env: names.Env) -> List<Param>
-  found = names.find_fn(env, "main") as names.FnEntry or return []
-  return found.decl.params
+fn scenery(env: names.Env, project: load.Project) -> List<Param>
+  match names.find_fn(env, "main")
+    names.FnEntry found => return found.decl.params
+    NoKey => _ = env
+  var out = []
+  for e in load.section(project.toml, "resources.test")
+    match load.toml_text(e.value, "type")
+      String kind => out = out + [Param(name: e.key, shape: names.named(kind), line: e.line)]
+      NoKey => out = out
+  return out
 
 // Sprawdza tylko kod, w którym może stać Float albo Money.
 fn next_pass(
-  env: names.Env, real: Reals, files: List<SourceFile>, docs: List<List<Stmt>>, grown: Map<Int, TypeExpr>
+  env: names.Env, caps: List<Param>, real: Reals, files: List<SourceFile>, docs: List<List<Stmt>>,
+  grown: Map<Int, TypeExpr>
 ) -> LiteralPass
-  caps = scenery(env)
   var s = new_state(env, LiteralPass(active: true, found: no_literals(), grown: grown, wanted: empty_map()))
   for file in files
     for t in file.tests

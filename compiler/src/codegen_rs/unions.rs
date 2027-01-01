@@ -141,7 +141,7 @@ pub(super) fn enums_rs(out: &mut String) {
             return;
         }
         for (n, atoms) in next {
-            let (mut decl, mut tv, mut fv, mut eqv) = (String::new(), String::new(), String::new(), String::new());
+            let (mut decl, mut tv, mut fv, mut eqv, mut weight) = (String::new(), String::new(), String::new(), String::new(), String::new());
             for a in &atoms {
                 let (k, t) = (arm(a), a.rs());
                 let kind = match a {
@@ -152,10 +152,11 @@ pub(super) fn enums_rs(out: &mut String) {
                 let _ = write!(tv, "{}::{}(x) => x.tv(), ", n, k);
                 let _ = write!(fv, "{} => Ok({}::{}(from_v(v)?)), ", q(&kind), n, k);
                 let _ = write!(eqv, "({0}::{1}(a), {0}::{1}(b)) => a.eqv(b), ", n, k);
+                let _ = write!(weight, "{}::{}(x) => x.weight(deep), ", n, k);
             }
             writeln!(
                 out,
-                "#[derive(Clone)]\nenum {n} {{ {decl}}}\nimpl Val for {n} {{\n    fn tv(self) -> V {{ match self {{ {tv}}} }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match kind(&v) {{ {fv}_ => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ match (self, o) {{ {eqv}_ => false }} }}\n}}\n",
+                "#[derive(Clone)]\nenum {n} {{ {decl}}}\nimpl Val for {n} {{\n    fn tv(self) -> V {{ match self {{ {tv}}} }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match kind(&v) {{ {fv}_ => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ match (self, o) {{ {eqv}_ => false }} }}\n    fn weight(&self, deep: usize) -> usize {{ match self {{ {weight}}} }}\n}}\n",
             )
             .unwrap();
             done.insert(n);

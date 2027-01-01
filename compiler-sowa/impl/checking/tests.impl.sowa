@@ -1,5 +1,5 @@
 fn check_tests(s: State, project: load.Project) -> State
-  caps = scenery(s.env)
+  caps = scenery(s.env, project)
   var out = s
   for file in project.tests
     out = out with path: file.path
@@ -41,6 +41,8 @@ fn check_test_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -
       match f.spec
         names.FnSource spec => return check_test_spec(s, project, file, d, spec)
         names.NoFn =>
+          if f.file.is_test
+            return err(s, d.line, d.name + " stoi w " + f.file.path + ", więc jej testy należą właśnie tam")
           place = project.impl_dir + "/" + f.file.module + ".impl.sowa"
           return err(s, d.line, d.name + " jest prywatna w " + place + ", więc jej testy należą właśnie tam")
     NoKey => return err(s, d.line, "w " + project.src_dir + "/ nie ma funkcji " + d.name)

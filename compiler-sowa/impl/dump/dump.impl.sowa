@@ -155,7 +155,6 @@ fn loaded(p: load.Project) -> String
   for name in keys(p.toml)
     out = out + ["[" + name + "]"] + load.section(p.toml, name).map(e => to_string(e.line) + " " + e.key + " " + value_text(e.value))
   out = out + p.codeowners.map(r => "właściciele " + r.pattern + " " + join(r.words, "|"))
-  out = out + p.gitattributes.map(r => "atrybuty " + r.pattern + " " + join(r.words, "|"))
   for d in p.docs
     out = out + ["dokument " + d.rel, "kotwice " + join(d.anchors, "|")]
     out = out + d.headings.map(h => "nagłówek " + to_string(h.line) + " " + h.name) + d.refs.map(r => "odnośnik " + to_string(r.line) + " " + r.name)
@@ -174,7 +173,7 @@ fn steps_text(path: String, block: load.DocBlock) -> String
     load.DocError e => return "błąd: " + names.diag_text(e.diag)
     load.DocBody b =>
       test = TestDecl(name: "", line: block.line, steps: b.steps, lines: 0)
-      file = SourceFile(path: path, module: "", is_impl: false, is_lib: false, header: [], items: [], tests: [test], stray: [])
+      file = SourceFile(path: path, module: "", is_impl: false, is_test: false, is_lib: false, header: [], items: [], tests: [test], stray: [])
       parts = split(syntax.show_tree(file), "\n")
       return at(parts, 0) + "\n" + at(parts, 1)
 

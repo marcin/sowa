@@ -1,0 +1,9 @@
+fn database(url: String) -> String
+  example database("postgres://localhost:5432/sklep?x=1") == "sklep"
+  example database("postgres://localhost:5432/") == ""
+  example database("postgres://localhost:5432/a%") == "a%"
+
+fn user(url: String, login: String) -> String
+  example user("postgres://localhost:5432/sklep", "") == ""
+  example user("postgres://localhost:5432/sklep", "ola:ma:dwukropek") == "ola"
+  example user("postgres://%C5%BCuk@localhost:5432/sklep", "") == "żuk"

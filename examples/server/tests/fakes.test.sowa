@@ -1,0 +1,20 @@
+// Atrapa kuriera dla sowa test i sowa run --fake ([resources.test] w sowa.toml).
+
+fn kurier_fake(req: HttpRequest) -> HttpResponse
+  desc
+    Zlecenie dostaje numer 1 i od razu jest gotowe. Paczka 3: kurier odmawia (503).
+    Paczka 4: przyjmuje, ale nie zna potem tego zlecenia (404).
+
+  example kurier_fake(HttpRequest(method: Get, path: "/zlecenia/1", body: "")).body == "gotowe"
+  example kurier_fake(HttpRequest(method: Post, path: "/zlecenia", body: "{\"paczka\":3}")).status == 503
+
+  match req.method, segments(req.path)
+    Post, ["zlecenia"] =>
+      zlecenie = req.body as Zlecenie or return HttpResponse(status: 400, body: "")
+      if zlecenie.paczka == 3
+        return HttpResponse(status: 503, body: "")
+      if zlecenie.paczka == 4
+        return HttpResponse(status: 201, body: "{\"numer\":4}")
+      return HttpResponse(status: 201, body: "{\"numer\":1}")
+    Get, ["zlecenia", "1"] => return HttpResponse(status: 200, body: "gotowe")
+    _ => return HttpResponse(status: 404, body: "")

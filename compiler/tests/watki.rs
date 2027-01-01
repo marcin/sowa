@@ -221,7 +221,7 @@ fn count(n: Int) -> Int
     let dir = program("watki-uwagi", &format!("{body}{UPTO}"));
     let out = sowa(&dir, &["build"], b"");
     assert_eq!(out.code, Some(0), "{}", out.stderr);
-    let want = [(3, "sort_by (w funkcji rank)"), (4, "Bytes, to_hex"), (5, "Map (w funkcji count)")];
+    let want = [(3, "sort_by (w funkcji rank)"), (4, "to_hex"), (5, "Map (w funkcji count)")];
     let want: Vec<String> =
         want.iter().map(|(l, w)| format!("uwaga: impl/main.impl.sowa:{l}: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: {w}")).collect();
     assert_eq!(out.stderr.lines().collect::<Vec<_>>(), want);

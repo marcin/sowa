@@ -67,6 +67,24 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Dwie duże gry mają własne repozytoria, a tu pilnują, żeby zmiana w kompilatorze ich nie zepsuła.
+      # Gdy zmiana w języku wymaga poprawki w grze, najpierw poprawia się grę, a potem commit tutaj.
+      - name: Gry z osobnych repozytoriów
+        if: github.event_name != 'pull_request_review'
+        run: |
+          while read -r name commit; do
+            echo "::group::$name"
+            git clone -q "https://github.com/sowalang/$name" "$RUNNER_TEMP/$name"
+            git -C "$RUNNER_TEMP/$name" checkout -q "$commit"
+            sowa check "$RUNNER_TEMP/$name"
+            sowa test "$RUNNER_TEMP/$name"
+            sowa test --release "$RUNNER_TEMP/$name"
+            echo "::endgroup::"
+          done <<'END'
+          doom 3a84d9305e583a62f899c5d03c0de0cc003621b6
+          tasman 0aa982450d14b98012177b11fa107872413144f0
+          END
+
       - name: sowa check --ci
         if: github.event_name != 'push'
         run: |

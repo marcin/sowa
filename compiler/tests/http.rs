@@ -32,17 +32,13 @@ fn project_for(name: &str, port: u16) -> PathBuf {
         "[project]\nname = \"http\"\nsrc = \"src\"\nimpl = \"impl\"\n\n[resources]\napi = {{ type = \"Http\", url = \"http://127.0.0.1:{}\" }}\n\n[resources.test]\napi = {{ type = \"Http\", fake = \"fake_api\" }}\n",
         port
     );
-    let fake = "fn fake_api(req: HttpRequest) -> HttpResponse\n";
     files(
         name,
         &[
             ("sowa.toml", &toml),
-            ("CODEOWNERS", "impl/fake_api.impl.sowa @sowa-test\n"),
-            (".gitattributes", "impl/fake_api.impl.sowa -linguist-generated\n"),
             ("src/main.sowa", SRC),
             ("impl/main.impl.sowa", IMPL),
-            ("src/fake_api.sowa", fake),
-            ("impl/fake_api.impl.sowa", &format!("{}  return HttpResponse(status: 200, body: req.path)\n", fake)),
+            ("tests/fakes.test.sowa", "fn fake_api(req: HttpRequest) -> HttpResponse\n  return HttpResponse(status: 200, body: req.path)\n"),
         ],
     )
 }

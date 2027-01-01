@@ -30,6 +30,7 @@ W projektach w Sowie (np. examples/invoices):
 - Nie osłabiaj warunków w typach i w wynikach i nie zmieniaj ani nie usuwaj `example`, `property` i `proof` w `src/`, żeby przeszły testy. Zamiana `proof` na `property` to też osłabienie. To samo dotyczy testów, które już są w `tests/`. Popraw kod.
 - Kod w `impl/` pisz od razu według docs/optymalizacja-programow.md. Nie zmieniaj `src/` tylko dla szybkości.
 - W `src/` trzymaj 1–3 przykłady, które tłumaczą funkcję. Przypadki brzegowe, naprawione błędy, scenariusze (`test`) i testy całego programu (`run_main`) dopisuj w `tests/`, a robocze testy, także funkcji prywatnych, w `impl/`.
+- Atrapy serwerów (`fake` w `[resources.test]`) i funkcje pomocnicze tylko do testów pisz w całości w `tests/`, np. w `tests/fakes.test.sowa`, a nie w `src/` ani `impl/`. Nową wypisz w opisie PR, bo człowiek ją czyta.
 - Gdy osłabienie specyfikacji jest naprawdę potrzebne, napisz w opisie PR dlaczego. `sowa review` i tak pokaże je na górze.
 - Nie edytuj `docs.lock` i nie uruchamiaj `sowa review --approve`. Zatwierdza człowiek.
 - Nie zmieniaj `[resources]`, `[limits]` ani `[program]` w `sowa.toml`. Jeśli uważasz, że trzeba, zaproponuj zmianę człowiekowi.

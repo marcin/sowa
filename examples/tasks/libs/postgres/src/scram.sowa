@@ -1,0 +1,22 @@
+desc Logowanie SCRAM-SHA-256. Hasło nie wychodzi do serwera, a serwer musi udowodnić, że je zna.
+
+type Proof
+  desc `message` idzie do serwera, a `signature` musi przyjść w odpowiedzi.
+  message: String
+  signature: String
+
+type LoginError = BadChallenge
+
+fn first_message(nonce: String) -> String
+  example first_message("abc") == "n,,n=,r=abc"
+
+fn prove(password: String, nonce: String, challenge: String) -> Proof | LoginError
+  desc Odpowiedź na wyzwanie serwera. `BadChallenge`: wyzwanie jest źle zapisane, nie dotyczy tego połączenia albo żąda ponad miliona powtórzeń.
+  example prove("pencil", "abc", "r=inne,s=AAAA,i=4096") == BadChallenge
+
+fn base64(b: Bytes) -> String
+  example base64(to_bytes("Sowa")) == "U293YQ=="
+
+fn from_base64(text: String) -> Bytes | LoginError
+  example from_base64("U293YQ==") == to_bytes("Sowa")
+  example from_base64("U29") == BadChallenge

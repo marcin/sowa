@@ -45,6 +45,8 @@ Tak samo działa test z `tests/`, którego po zatwierdzeniu brakuje albo który 
         tests/main.test.sowa: usunięty albo zmieniony example total([]) == 0
 ```
 
+Dotyczy to też [funkcji tylko do testów](zalozenia.md#funkcje-tylko-do-testów), np. atrapy serwera: nową wolno dopisać, a zmienionej trzeba zgody (`tests/fakes.test.sowa: usunięte albo zmienione ciało ksef_fake`).
+
 `tests/` nie musi mieć właściciela w CODEOWNERS. Gdy ma, zgody wymaga także każdy nowy test.
 
 Przy ponownym zatwierdzeniu `sowa review --base 3f2a91c` pokazuje tylko to, co zmieniło się od poprzedniego.
@@ -250,6 +252,8 @@ Hasło do klucza nie wystarcza. Jeśli klucz jest odblokowany w `ssh-agent`, age
 - menedżer haseł, który pyta o zgodę przy każdym użyciu klucza (np. agent SSH w 1Password).
 
 Wtedy agent może uruchomić `sowa review --approve`, ale podpisu bez człowieka nie złoży.
+
+Klucz Ed25519 trzeba będzie wymienić. NIST uznaje krzywe krótsze niż 384 bity za przestarzałe, a [po 2027 roku ich nie dopuszcza](https://csrc.nist.gov/projects/crypto-transitions/timelines). Następcą ma być ML-DSA. Na razie `ed25519-sk` zostaje najlepszym wyborem, bo dotknięcie chroni przed agentem, a klucza sprzętowego z ML-DSA do podpisywania w gicie nie znamy. W Sowie niczego nie trzeba będzie zmieniać: podpis sprawdza `ssh-keygen`, więc wystarczy nowy klucz na koncie albo w `allowed_signers`.
 
 Klucze do sprawdzenia podpisu nie mogą leżeć w repozytorium, bo agent dopisałby tam swój. Wpis `"@login"` w `approvers` bierze klucze do podpisu (Signing keys) z konta na GitHubie, a adres e-mail wiersze z pliku `allowed_signers` spoza repozytorium, wskazanego przez `SOWA_ALLOWED_SIGNERS` albo `git config gpg.ssh.allowedSignersFile`. Odwołanie osoby to usunięcie jej z `approvers` (zmiana w `sowa.toml`, więc też wymaga zatwierdzenia) albo usunięcie klucza z konta. Jak to działa w kompilatorze, opisuje [compiler/README.md](../compiler/README.md#przegląd-i-zatwierdzanie).
 

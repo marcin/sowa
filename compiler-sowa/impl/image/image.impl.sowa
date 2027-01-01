@@ -1,5 +1,5 @@
 fn kind_of(types: List<String>) -> Kind
-  if len(types.filter(t => t == "Server" || t == "Files" || t == "ExecutableFiles")) > 0
+  if len(types.filter(t => t == "Server" || t == "Files" || t == "ExecutableFiles" || t == "Tcp")) > 0
     return Full
   return Mini
 

@@ -1,0 +1,66 @@
+desc Klient bazy PostgreSQL. Łączy się tylko tam, dokąd prowadzi zasób `Tcp` aplikacji.
+
+type Value = Int | Float | Money | Bool | String | Date | DateTime | Bytes | NoValue
+  desc Wartość dla `$1`, `$2` i następnych miejsc w zapytaniu. `NoValue` to NULL.
+
+type Query
+  desc Jedno zapytanie transakcji.
+  sql: String
+  values: List<Value>
+
+type QueryFailed
+  desc Baza odrzuciła zapytanie. `code` to kod błędu z dokumentacji PostgreSQL, np. 23505 to powtórzony klucz.
+  code: String
+  message: String
+
+type ColumnError = WrongColumn
+
+type Rows
+  desc Wynik zapytania. `count` to liczba zwróconych albo zmienionych wierszy. Resztę czytają {json}, {ints}, {floats}, {texts} i {blobs}.
+  count: Int
+  head: Bytes
+  data: Bytes
+  starts: List<Int>
+
+type Answer
+  desc Odpowiedź atrapy na jedno zapytanie z tymi wartościami. Bez kolumn liczy się tylko liczba wierszy, np. `[[]]` to jeden zmieniony wiersz. Dla {insert_all} `sql` to `copy "people" ("id", "name") from stdin`, a `values` to wartości wszystkich wierszy po kolei.
+  sql: String
+  values: List<Value>
+  columns: List<String>
+  rows: List<List<Value>>
+
+fn query(sql: String, values: List<Value>, db: Tcp) -> Rows | QueryFailed | TcpError
+  desc
+    Wykonuje jedno zapytanie. Wartości idą osobno, więc nie zmienią treści SQL.
+    Po `TcpError` nie wiadomo, czy baza zdążyła je wykonać.
+
+fn transaction(queries: List<Query>, db: Tcp) -> List<Rows> | QueryFailed | TcpError
+  desc Wykonuje wszystkie zapytania albo żadnego. Wysyła je razem, bez czekania na odpowiedź po każdym.
+
+fn insert_all(table: String, columns: List<String>, rows: List<List<Value>>, db: Tcp) -> Int | QueryFailed | TcpError
+  desc Wstawia wszystkie wiersze albo żadnego i zwraca ich liczbę. To najszybszy sposób na dużo danych.
+  example insert_all("people", ["id", "name"], [[3, "Ola"], [4, NoValue]], db) == 2
+
+fn json(rows: Rows) -> String
+  desc Wiersze jako lista obiektów JSON. `json(rows) as List<Task>` robi z nich rekordy.
+  example json(query("select id, name from people", [], db) as Rows or return false) == "[{\"id\":1,\"name\":\"Jan\"},{\"id\":2,\"name\":null}]"
+
+fn ints(rows: Rows, column: String) -> List<Int> | ColumnError
+  desc Jedna kolumna liczb całkowitych. `WrongColumn`: nie ma takiej kolumny albo stoi w niej NULL lub coś innego.
+
+fn floats(rows: Rows, column: String) -> List<Float> | ColumnError
+  desc Jedna kolumna liczb.
+
+fn texts(rows: Rows, column: String) -> List<String> | ColumnError
+  desc Jedna kolumna dowolnego typu, zapisana tak jak w psql.
+
+fn blobs(rows: Rows, column: String) -> List<Bytes> | ColumnError
+  desc Jedna kolumna `bytea`.
+
+fn array(values: List<Value>) -> String
+  desc Tablica PostgreSQL jako jedna wartość, np. dla `where id = any($1)`.
+  example array([1, 2, 3]) == "{\"1\",\"2\",\"3\"}"
+  example array(["a\"b", NoValue]) == "{\"a\\\"b\",NULL}"
+
+fn fake(sent: Bytes, answers: List<Answer>) -> Bytes
+  desc Odpowiada zamiast bazy w `sowa test`. Zapytanie albo wartości, których nie ma na liście, kończą się `QueryFailed`.

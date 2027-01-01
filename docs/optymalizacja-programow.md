@@ -1,6 +1,6 @@
 # Jak pisać szybkie programy
 
-Zasady wyszły z pracy nad [bmd](../examples/bmd/), [bcsv](../examples/bcsv/) i [Doomem](../examples/doom/). Przy każdej jest zmierzony zysk (Apple M3 Ultra, 28 rdzeni). Pisz tak od razu, bo żadna z nich nie utrudnia czytania. Gdy szybsza wersja jest mniej czytelna, najpierw zmierz, czy to miejsce w ogóle ma znaczenie.
+Zasady wyszły z pracy nad [bmd](../examples/bmd/), [bcsv](../examples/bcsv/) i [Doomem](https://github.com/sowalang/doom). Przy każdej jest zmierzony zysk (Apple M3 Ultra, 28 rdzeni). Pisz tak od razu, bo żadna z nich nie utrudnia czytania. Gdy szybsza wersja jest mniej czytelna, najpierw zmierz, czy to miejsce w ogóle ma znaczenie.
 
 Przyspieszaj w `impl/`. `src/` pisz dla czytelnika i nie zmieniaj go dla szybkości.
 
@@ -67,6 +67,8 @@ fn first_ones(titles: List<String>) -> List<String>
 W bmd numeracja nagłówków w tej samej pętli co HTML dawała 14,8 ms na pliku 1,9 MB, a w osobnej funkcji 7,4 ms.
 
 **Czyść zmienne, gdy przestają być potrzebne.** Program tnie pętlę na kawałki i zgaduje, że zmienna ma na początku kawałka wartość początkową. Gdy akapit się skończył, ustaw `text = ""` od razu, a nie dopiero przy następnym akapicie. W bmd dało to 7,9 ms zamiast 9,4 ms.
+
+**Nie zmieniaj dużej listy w pętli z drogą pracą.** Kawałek, który robi `replace_at` na liście z poprzednich obrotów, musi mieć jej kopię. Kopie mają limit, więc przy liście od ok. 30 MB taka pętla liczy po kolei. Policz drogą część w osobnej pętli, która tylko dopisuje, a listę zmień w drugiej.
 
 **Sprawdź, czy pętla się dzieli.** `SOWA_PAR=1 sowa build` wypisuje funkcje, w których pętla jest równoległa. Gdy twojej tam nie ma, sprawdź warunki wyżej.
 

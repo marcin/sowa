@@ -1,0 +1,3 @@
+# Biblioteka: projekt bez main i bez zasobów. Publiczne jest to, co stoi w src/iban.sowa.
+[project]
+name = "iban"

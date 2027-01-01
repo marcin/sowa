@@ -2234,11 +2234,11 @@ impl<'a> Vm<'a> {
         let names: Vec<Option<&'static str>> = args.iter().map(|a| a.name.as_ref().map(|n| self.intern(n))).collect();
         let mname = self.intern(name);
         let t = match (name, args.len()) {
-            ("read" | "read_line", 0) => Kt::Str,
-            ("read_bytes", 0) => Kt::Bytes,
+            ("read" | "read_line" | "url", 0) => Kt::Str,
+            ("read_bytes" | "nonce", 0) | ("recall", 1) => Kt::Bytes,
             ("args" | "lines" | "pressed" | "held", 0) => Kt::list(Kt::Str),
             ("chunks", 0) => Kt::list(Kt::Bytes),
-            ("is_open", 0) => Kt::Bool,
+            ("is_open" | "needs_tls", 0) => Kt::Bool,
             ("reverse", 0) if matches!(ts[0], Kt::List(_)) => ts[0].clone(),
             ("choice", 1) => ts[1].elem(),
             _ => Kt::Dyn,
@@ -2619,7 +2619,7 @@ impl<'a> Vm<'a> {
             "len" => Kt::Int,
             "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Kt::Bool,
             "segments" | "split" | "chars" => Kt::list(Kt::Str),
-            "bytes" | "to_bytes" => Kt::Bytes,
+            "bytes" | "to_bytes" | "slice" => Kt::Bytes,
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),
             "replace_at" => match &ts[0] {
                 Kt::List(t) => Kt::list(join(t, &ts[2])),
@@ -2676,6 +2676,7 @@ impl<'a> Vm<'a> {
             "pad_left" => Some(rt::b_pad_left),
             "put" => Some(rt::b_put),
             "replace_at" => Some(rt::b_replace_at),
+            "slice" => Some(rt::b_slice),
             _ => None,
         };
         if name == "empty_map" {
@@ -2916,7 +2917,7 @@ impl<'a> Vm<'a> {
                 (get("type").unwrap_or(""), get("url"), get("now"), get("seed_env"), get("listen"));
             let (token_env, server, from, login_env, seed) =
                 (get("token_env"), get("server"), get("from"), get("login_env"), get("seed"));
-            let (dir, input, cors, public) = (get("dir"), get("input"), get("cors"), get("static").map(rt::Public::Dir));
+            let (ca, dir, input, cors, public) = (get("ca"), get("dir"), get("input"), get("cors"), get("static").map(rt::Public::Dir));
             let seed = match e.value.get("seed") {
                 Some(toml::Value::Int(n)) => Some(self.intern(&n.to_string())),
                 _ => seed,
@@ -2933,7 +2934,7 @@ impl<'a> Vm<'a> {
                 _ => None,
             };
             let key = self.intern(&e.key);
-            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, dir, args, input, cors, public, late: late.filter(|_| ty == "Server") }));
+            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, ca, dir, args, input, cors, public, late: late.filter(|_| ty == "Server") }));
         }
         out
     }

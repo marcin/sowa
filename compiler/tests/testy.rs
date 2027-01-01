@@ -204,10 +204,14 @@ fn git(dir: &Path, args: &[&str]) {
 
 fn committed(name: &str) -> PathBuf {
     let dir = repo(name, &[]);
-    git(&dir, &["init", "-q"]);
-    git(&dir, &["add", "."]);
-    git(&dir, &["commit", "-qm", "a"]);
+    in_git(&dir);
     dir
+}
+
+fn in_git(dir: &Path) {
+    git(dir, &["init", "-q"]);
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-qm", "a"]);
 }
 
 fn write(dir: &Path, path: &str, text: &str) {
@@ -266,4 +270,135 @@ fn after_approval() {
     ci(1);
     write(&dir, "tests/main.test.sowa", TESTS);
     ci(0);
+}
+
+const SHOP_TOML: &str = r#"[project]
+name = "sklep"
+
+[resources]
+terminal = { type = "Terminal" }
+api      = { type = "Http", url = "https://api.example" }
+
+[resources.test]
+api = { type = "Http", fake = "fake_api" }
+"#;
+const SHOP_SRC: &str = "fn price(name: String, api: Http) -> String\n  example price(\"chleb\", api) == \"cena: 5\"\n\nfn main(terminal: Terminal, api: Http)\n";
+const SHOP_IMPL: &str = r#"fn price(name: String, api: Http) -> String
+  match api.get("/" + name)
+    HttpResponse r => return label(r.body)
+    HttpError => return "brak"
+
+fn label(text: String) -> String
+  return "cena: " + text
+
+fn main(terminal: Terminal, api: Http)
+  terminal.write(price("chleb", api))
+"#;
+const SHOP_FAKES: &str = r#"// Atrapa serwera.
+fn fake_api(req: HttpRequest) -> HttpResponse
+  desc Zna jeden towar.
+  example fake_api(HttpRequest(method: Get, path: "/x", body: "")).status == 404
+  if req.path == "/chleb"
+    return found("5")
+  return HttpResponse(status: 404, body: "")
+
+fn found(body: String) -> HttpResponse
+  return HttpResponse(status: 200, body: body)
+"#;
+const SHOP_TESTS: &str = "test Cały program\n  run_main().output == shown(\"5\")\n\nfn shown(price: String) -> String\n  return label(price)\n";
+
+fn shop(name: &str, changed: &[(&str, &str)]) -> PathBuf {
+    let mut all = vec![("sowa.toml", SHOP_TOML), ("src/main.sowa", SHOP_SRC), ("impl/main.impl.sowa", SHOP_IMPL), ("tests/fakes.test.sowa", SHOP_FAKES), ("tests/main.test.sowa", SHOP_TESTS)];
+    all.retain(|(p, _)| !changed.iter().any(|(q, _)| p == q));
+    all.extend(changed.iter().filter(|(_, t)| !t.is_empty()));
+    files(&format!("testy-sklep-{}", name), &all)
+}
+
+// Funkcja z ciałem w tests/ jest tylko do testów: atrapa serwera i funkcje pomocnicze.
+#[test]
+fn test_functions() {
+    let dir = shop("dobry", &[]);
+    for args in [&["check"][..], &["test"], &["test", "--release"]] {
+        let out = sowa(&dir, args, b"");
+        assert_eq!((out.code, out.stderr.as_str()), (Some(0), ""), "{:?}: {}", args, out.text());
+    }
+    let out = sowa(&dir, &["run", "--fake", "api"], b"");
+    assert_eq!((out.code, out.text().as_str()), (Some(0), "cena: 5"), "{}", out.stderr);
+
+    let wrong = |name: &str, changed: &[(&str, &str)], want: &str| {
+        let out = sowa(&shop(name, changed), &["check"], b"");
+        assert_eq!(out.code, Some(1), "{}: {}{}", name, out.text(), out.stderr);
+        assert!(out.stderr.contains(want), "{}: brakuje „{}” w:\n{}", name, want, out.stderr);
+    };
+    let only = "stoi w tests/fakes.test.sowa, więc jest tylko do testów; src/ i impl/ nie mogą jej wołać";
+    wrong("kod", &[("impl/main.impl.sowa", &SHOP_IMPL.replace("\"cena: \" + text", "\"cena: \" + found(text).body"))], &format!("impl/main.impl.sowa:7: found {}", only));
+    wrong("specyfikacja", &[("src/main.sowa", &SHOP_SRC.replace("== \"cena: 5\"", "== \"cena: \" + found(\"5\").body"))], &format!("src/main.sowa:2: found {}", only));
+    // Atrapa w impl/ wyglądałaby jak kod programu.
+    let (code, spec) = (format!("{}\n{}", SHOP_IMPL, SHOP_FAKES), format!("{}\nfn fake_api(req: HttpRequest) -> HttpResponse\n", SHOP_SRC));
+    wrong("atrapa-w-kodzie", &[("impl/main.impl.sowa", &code), ("src/main.sowa", &spec), ("tests/fakes.test.sowa", "")], "atrapa fake_api musi stać w tests/, bo to kod tylko do testów; przenieś całą funkcję np. do tests/fakes.test.sowa");
+    wrong("testy-osobno", &[("tests/inne.test.sowa", "fn found(body: String) -> HttpResponse\n  example found(\"a\").body == \"a\"\n")], "found stoi w tests/fakes.test.sowa, więc jej testy należą właśnie tam");
+    wrong("dwa-razy", &[("tests/inne.test.sowa", "fn found(body: String) -> HttpResponse\n  return HttpResponse(status: 500, body: body)\n")], "funkcja found jest już zdefiniowana w tests/fakes.test.sowa");
+    wrong("podmiana", &[("tests/inne.test.sowa", "fn label(text: String) -> String\n  return text\n")], "label jest prywatna w impl/main.impl.sowa");
+}
+
+// Zmiana atrapy zmienia to, wobec czego przechodzą testy, więc wymaga zgody tak jak zmiana testu.
+#[test]
+fn test_functions_after_approval() {
+    let dir = shop("zatwierdzenie", &[]);
+    in_git(&dir);
+    let ci = |code: i32| {
+        let out = sowa(&dir, &["check", "--ci", "--approved-at", "HEAD"], b"");
+        assert_eq!(out.code, Some(code), "{}{}", out.text(), out.stderr);
+        out.text() + &out.stderr
+    };
+    let shown = || {
+        let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        out.text()
+    };
+    // Nowa funkcja, komentarz i przeniesienie do innego pliku niczego nie osłabiają.
+    let (api, found) = SHOP_FAKES.split_once("\nfn found").unwrap();
+    write(&dir, "tests/fakes.test.sowa", &api.replace("// Atrapa serwera.", "// Atrapa sklepu."));
+    write(&dir, "tests/inne.test.sowa", &format!("fn found{}\nfn one() -> Int\n  return 1\n\ntest Nowy\n  one() == 1\n", found));
+    ci(0);
+    let text = shown();
+    assert!(text.contains("Funkcje do testów (tests/), do przeczytania: one (tests/inne.test.sowa:4)") && !text.contains("usunięt"), "{}", text);
+    std::fs::remove_file(dir.join("tests/inne.test.sowa")).unwrap();
+
+    write(&dir, "tests/fakes.test.sowa", &SHOP_FAKES.replace("status: 404, body", "status: 404 + 0, body"));
+    assert!(ci(1).contains("tests/fakes.test.sowa: usunięte albo zmienione ciało fake_api"));
+    let text = shown();
+    assert!(text.contains("usunięty test") && text.contains("zmieniona funkcja do testów") && text.contains("do przeczytania: fake_api (tests/fakes.test.sowa:2)"), "{}", text);
+
+    write(&dir, "tests/fakes.test.sowa", SHOP_FAKES);
+    write(&dir, "tests/main.test.sowa", "test Cały program\n  run_main().output == \"cena: 5\"\n");
+    assert!(ci(1).contains("tests/main.test.sowa: usunięte albo zmienione ciało shown"));
+    assert!(shown().contains("usunięta funkcja do testów"));
+    write(&dir, "tests/main.test.sowa", SHOP_TESTS);
+    ci(0);
+}
+
+// Atrapa przeniesiona z src/ i impl/ do tests/ nie ginie, a jej przykłady idą razem z nią.
+#[test]
+fn review_of_a_moved_fake() {
+    let old_fake = "\nfn fake_api(req: HttpRequest) -> HttpResponse\n  example fake_api(HttpRequest(method: Get, path: \"/x\", body: \"\")).status == 404\n";
+    let dir = shop("przeniesienie", &[("src/main.sowa", &format!("{}{}", SHOP_SRC, old_fake)), ("tests/fakes.test.sowa", "")]);
+    write(&dir, "impl/main.impl.sowa", &format!("{}\n{}", SHOP_IMPL, SHOP_FAKES));
+    in_git(&dir);
+    write(&dir, "src/main.sowa", SHOP_SRC);
+    write(&dir, "impl/main.impl.sowa", SHOP_IMPL);
+    write(&dir, "tests/fakes.test.sowa", SHOP_FAKES);
+    let shown = || {
+        let out = sowa(&dir, &["review", "--base", "HEAD"], b"");
+        assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+        out.text()
+    };
+    let text = shown();
+    assert!(text.contains("tests/fakes.test.sowa:2") && text.contains("przeniesiona do tests/\n") && !text.contains("usunięt"), "{}", text);
+    write(&dir, "tests/fakes.test.sowa", &SHOP_FAKES.replace("  example fake_api(HttpRequest(method: Get, path: \"/x\", body: \"\")).status == 404\n", ""));
+    let text = shown();
+    assert!(text.contains("przeniesiona do tests/") && text.contains("usunięty test"), "{}", text);
+    write(&dir, "tests/fakes.test.sowa", &SHOP_FAKES.replace("\"/chleb\"", "\"/chleb\" || true"));
+    let text = shown();
+    assert!(text.contains("usunięty test") && text.contains("przeniesiona do tests/ i zmieniona"), "{}", text);
 }

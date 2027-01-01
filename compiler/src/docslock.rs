@@ -97,7 +97,7 @@ pub fn section_of(md: &MdFile, line: usize) -> String {
 
 pub fn links(p: &Project, env: &Env) -> Vec<Link> {
     let mut raw: Vec<(String, String, &'static str)> = vec![];
-    for f in p.files.iter().filter(|f| !f.is_impl) {
+    for f in p.files.iter().filter(|f| !f.is_impl || f.is_test) {
         for d in &f.header {
             if d.kind == "doc" || d.kind == "why" {
                 raw.push((d.text.trim().to_string(), f.path.clone(), if d.kind == "doc" { "doc" } else { "why" }));

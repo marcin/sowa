@@ -44,7 +44,7 @@ compiler/target/release/sowa check examples/server
 compiler/target/release/sowa test examples/server
 ```
 
-Testy nie używają sieci: kuriera udaje funkcja `kurier_fake`.
+Testy nie używają sieci: kuriera udaje funkcja `kurier_fake` z `tests/fakes.test.sowa`.
 
 ## Struktura
 

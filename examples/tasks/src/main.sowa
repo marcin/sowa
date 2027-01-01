@@ -1,0 +1,2 @@
+fn main(terminal: Terminal, db: Tcp)
+  desc Dodaje, wypisuje i odhacza zadania: `add TEKST`, `list`, `done NUMER`.

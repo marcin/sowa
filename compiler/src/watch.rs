@@ -20,7 +20,7 @@ type Stamp = BTreeMap<PathBuf, (Option<SystemTime>, u64)>;
 
 fn stamp(root: &Path) -> Stamp {
     let mut paths: Vec<PathBuf> =
-        ["sowa.toml", "docs.lock", "CODEOWNERS", ".gitattributes"].iter().map(|f| root.join(f)).collect();
+        ["sowa.toml", "docs.lock", "CODEOWNERS"].iter().map(|f| root.join(f)).collect();
     for (dir, ext) in project::dirs(root) {
         if dir.is_file() {
             paths.push(dir);

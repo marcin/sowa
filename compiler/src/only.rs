@@ -6,6 +6,7 @@ use crate::ast::*;
 use crate::check::{expr_exprs, param_of, stmt_exprs};
 use crate::codegen::is_cap;
 use crate::env::Env;
+use crate::library::split;
 use crate::project::Project;
 use crate::toml::Value;
 use std::collections::BTreeSet;
@@ -15,7 +16,7 @@ pub fn check(p: &Project, env: &Env) -> Vec<Diag> {
     for e in p.toml.get("resources.test").into_iter().flatten().filter(|e| e.value.get("only").is_some()) {
         out.push(Diag::new("sowa.toml", e.line, format!("[resources.test] {}: only działa tylko w [resources]", e.key)));
     }
-    let known: BTreeSet<&str> = p.files.iter().map(|f| f.module.as_str()).collect();
+    let known: BTreeSet<&str> = p.files.iter().filter(|f| !f.is_test).map(|f| f.module.as_str()).chain(p.libs.iter().map(|l| l.name.as_str())).collect();
     for e in p.toml.get("resources").into_iter().flatten() {
         let Some(v) = e.value.get("only") else { continue };
         let Some(only) = modules(v) else {
@@ -71,14 +72,16 @@ impl<'a> Flow<'a, '_> {
         match &e.kind {
             ExprKind::Method { obj, name, args, .. } => {
                 let Some(n) = named(obj) else { return true };
-                if !self.only.contains(&f.module.as_str()) {
+                // Biblioteka liczy się cała, pod nazwą, która stoi w kodzie przed kropką.
+                let module = if f.is_lib { split(&f.module).map_or("", |(lib, _)| lib) } else { &f.module };
+                if !self.only.contains(&module) {
                     let m = format!(
                         "{}.{}: zasobu {} można używać tylko w {} (only w sowa.toml), a to moduł {}; wywołaj funkcję stamtąd i przekaż jej {}",
                         n,
                         name,
                         self.resource,
                         self.only.join(", "),
-                        f.module,
+                        module,
                         n
                     );
                     self.out.push(Diag::new(&f.path, e.line, m));

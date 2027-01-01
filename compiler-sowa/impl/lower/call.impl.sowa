@@ -513,16 +513,18 @@ fn method_reverse_from(a: At) -> Operand
 
 fn method_kind(name: String, vs: List<Val>) -> Kind
   if len(vs) == 1
-    if name == "read" || name == "read_line"
+    if contains(["read", "read_line", "url"], name)
       return KText
-    if name == "read_bytes"
+    if name == "read_bytes" || name == "nonce"
       return KBytes
     if contains(["args", "lines", "pressed", "held"], name)
       return KList(item: KText)
     if name == "chunks"
       return KList(item: KBytes)
-    if name == "is_open"
+    if name == "is_open" || name == "needs_tls"
       return KBool
+  if len(vs) == 2 && name == "recall"
+    return KBytes
   if len(vs) == 2 && name == "choice"
     return item_kind(at(vs, 1).kind)
   return KDyn
@@ -795,7 +797,7 @@ fn builtin_kind(name: String, vs: List<Val>) -> Kind
     return KBool
   if contains(["segments", "split", "chars"], name)
     return KList(item: KText)
-  if name == "bytes" || name == "to_bytes"
+  if contains(["bytes", "to_bytes", "slice"], name)
     return KBytes
   if name == "distinct" && len(vs) > 0 && is_list(at(vs, 0).kind)
     return at(vs, 0).kind

@@ -1,0 +1,18 @@
+test Program podsumowuje przelew
+  r = run_main(input: "61 1090 1014 0000 0712 1981 2874\n123.45\n")
+  r.output == "Rachunek: Kwota: Przelew 123.45 zł na rachunek PL61 1090 1014 0000 0712 1981 2874\n"
+  r.errors == ""
+
+test Zły rachunek kończy program przed pytaniem o kwotę
+  r = run_main(input: "61 1090 1014 0000 0712 1981 2875\n123.45\n")
+  r.output == "Rachunek: "
+  r.errors == "w numerze rachunku jest literówka\n"
+
+test Kwota musi być liczbą większą od zera
+  run_main(input: "DE89370400440532013000\nsto\n").errors == "to nie jest liczba\n"
+  run_main(input: "DE89370400440532013000\n0\n").errors == "kwota musi być większa od zera\n"
+
+test Każdy błąd numeru ma własny komunikat
+  account_error(iban.UnknownCountry) == "numer rachunku musi zaczynać się od kodu kraju, np. PL"
+  account_error(iban.WrongLength) == "numer rachunku ma złą długość"
+  account_error(iban.WrongCharacter) == "w numerze rachunku jest niedozwolony znak"

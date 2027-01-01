@@ -1,0 +1,24 @@
+test Numery z innych krajów
+  read("DE89 3704 0044 0532 0130 00") == "DE89370400440532013000"
+  read("gb82-west-1234-5698-7654-32") == "GB82WEST12345698765432"
+  read("NO93 8601 1117 947") == "NO9386011117947"
+  read("MT84 MALT 0110 0001 2345 MTLC AST0 01S") == "MT84MALT011000012345MTLCAST001S"
+
+test Każdy błąd ma własną nazwę
+  read("") == UnknownCountry
+  read("XX61 1090 1014 0000 0712 1981 2874") == UnknownCountry
+  read("PL61 1090 1014 0000 0712 1981 287") == WrongLength
+  read("PL61 1090 1014 0000 0712 1981 28741") == WrongLength
+  read("DE89 3704 0044 0532 0130 0_") == WrongCharacter
+  read("DEX9 3704 0044 0532 0130 00") == WrongCharacter
+
+test Bez PL przechodzi tylko 26 cyfr
+  read("61 1090 1014 0000 0712 1981 287") == UnknownCountry
+  read("61 1090 1014 0000 0712 1981 287X") == UnknownCountry
+
+test Suma kontrolna wykrywa zamianę sąsiednich cyfr
+  read("PL61 1090 1014 0000 0712 1981 2847") == WrongChecksum
+  read("PL16 1090 1014 0000 0712 1981 2874") == WrongChecksum
+
+test Ostatnia grupa może być krótsza
+  grouped("NO9386011117947") == "NO93 8601 1117 947"
