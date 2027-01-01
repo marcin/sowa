@@ -17,7 +17,7 @@ fn nowe_funkcje_z_bun_to_blad_kompilacji() {
     let (rust, bun) = check(
         "bun-nowe",
         "fn main(terminal: Terminal)\n\nfn half(x: Float) -> Float\n",
-        "fn half(x: Float) -> Float\n  return x * 0.5\n\nfn main(terminal: Terminal)\n  m = put(empty_map(), \"a\", bit_and(6, 3))\n  for line in terminal.lines()\n    terminal.write(to_string(len(m)) + line + to_string(half(1)))\nfn install(output: ExecutableFiles) -> Int\n  return 1\nfn draw(window: Window) -> Int\n  return 1\nfn beep(speaker: Speaker) -> Int\n  return 1\n",
+        "fn half(x: Float) -> Float\n  return x * 0.5\n\nfn main(terminal: Terminal)\n  m = put(empty_map(), \"a\", bit_and(6, 3))\n  for line in terminal.lines()\n    terminal.write(to_string(len(m)) + line + to_string(half(1)))\nfn install(output: ExecutableFiles) -> Int\n  return 1\nfn draw(window: Window) -> Int\n  return 1\nfn beep(speaker: Speaker) -> Int\n  return 1\nfn rest(clock: Clock)\n  clock.sleep(1)\n",
     );
     assert_eq!(rust.code, Some(0), "{}", rust.stderr);
     assert_eq!(bun.code, Some(1), "{}", bun.stderr);
@@ -32,6 +32,7 @@ fn nowe_funkcje_z_bun_to_blad_kompilacji() {
         ("impl/main.impl.sowa:8", "ExecutableFiles"),
         ("impl/main.impl.sowa:10", "Window"),
         ("impl/main.impl.sowa:12", "Speaker"),
+        ("impl/main.impl.sowa:15", "metody sleep"),
     ] {
         let want = format!("błąd: {}: backend dla Buna jest przestarzały i nie zna {}; uruchom bez --bun\n", at, name);
         assert!(bun.stderr.contains(&want), "brak {:?} w:\n{}", want, bun.stderr);

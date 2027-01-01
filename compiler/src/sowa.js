@@ -72,17 +72,19 @@ function functions(app, env) {
 // sound: true pozwala grać (Speaker). files: gdzie trzymać pliki z Files z dir, np. localStorage.
 export async function run(app, options = {}) {
   const host = connect(app, options);
-  // Program z oknem czeka w show na następną klatkę, a strona musi wtedy działać. Umożliwia to JSPI: obietnica
-  // zwrócona przez show wstrzymuje program, a start programu też zwraca obietnicę.
-  const { sowa } = host.imports;
-  const waits = WebAssembly.Module.imports(app).some((i) => i.name === "window_show");
+  // Program z oknem czeka w show na następną klatkę, a z clock.sleep na koniec snu, i strona musi wtedy działać.
+  // Umożliwia to JSPI: obietnica zwrócona programowi wstrzymuje go, a start programu też zwraca obietnicę.
+  const { sowa, wasi_snapshot_preview1: wasi } = host.imports;
+  const uses = (name) => WebAssembly.Module.imports(app).some((i) => i.name === name);
+  if (uses("window_show") && !WebAssembly.Suspending) {
+    throw new Error(inPolish(options.env ?? {})
+      ? "ta przeglądarka jest za stara na programy z oknem; działają Chrome i Edge od 137, Firefox od 153 i Safari od 27"
+      : "this browser is too old for programs with a window; Chrome and Edge 137, Firefox 153 and Safari 27 or newer work");
+  }
+  const waits = WebAssembly.Suspending && (uses("window_show") || uses("poll_oneoff"));
   if (waits) {
-    if (!WebAssembly.Suspending) {
-      throw new Error(inPolish(options.env ?? {})
-        ? "ta przeglądarka jest za stara na programy z oknem; działają Chrome i Edge od 137, Firefox od 153 i Safari od 27"
-        : "this browser is too old for programs with a window; Chrome and Edge 137, Firefox 153 and Safari 27 or newer work");
-    }
     sowa.window_show = new WebAssembly.Suspending(sowa.window_show);
+    wasi.poll_oneoff = new WebAssembly.Suspending(wasi.poll_oneoff);
   }
   const { exports } = await WebAssembly.instantiate(app, host.imports);
   host.start(exports.memory);
@@ -185,6 +187,24 @@ function connect(app, { input = "", args = [], env = {}, write, canvas, signal, 
     proc_exit: (code) => {
       throw new Exit(code);
     },
+    // clock.sleep: program czeka tylko na jeden zegar.
+    poll_oneoff: (wait, to, _count, done) => {
+      const end = performance.now() + Number(view().getBigUint64((wait >>> 0) + 24, true)) / 1e6;
+      const woken = () => {
+        bytes(to, 32).fill(0);
+        bytes(to, 8).set(bytes(wait, 8));
+        put(done, 1);
+        return 0;
+      };
+      if (WebAssembly.Suspending) return sleepUntil(end).then(woken);
+      // Starszy silnik nie umie wstrzymać programu, więc strona czeka razem z nim. Atomics.wait nie zajmuje
+      // procesora, ale na stronie, poza workerem, jest zabronione.
+      try {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, end - performance.now());
+      } catch {}
+      while (performance.now() < end);
+      return woken();
+    },
   };
   // Reszta WASI (pliki, katalogi) odpowiada, że nie działa.
   const missing = WebAssembly.Module.imports(app).filter((i) => !(i.name in host)).map((i) => [i.name, () => NOSYS]);
@@ -255,6 +275,11 @@ function connect(app, { input = "", args = [], env = {}, write, canvas, signal, 
       return { code, output, errors };
     },
   };
+}
+
+// setTimeout nie przyjmuje więcej niż 2^31 - 1 ms.
+async function sleepUntil(end) {
+  for (let ms; (ms = end - performance.now()) > 0;) await new Promise((r) => setTimeout(r, Math.min(ms, 2 ** 31 - 1)));
 }
 
 class Exit {

@@ -32,13 +32,13 @@ const MAIN: &str = "fn main(db: Db, api: Http, mail: Mailer, web: Server)
 
 // Projekt z podaną funkcją handle i pomocniczymi. Oddaje ostatni wiersz `sowa dump late`.
 fn result(name: &str, code: &str) -> String {
-    project(name, TOML, &format!("{MAIN}\n{code}"))
+    project(name, TOML, SPEC, &format!("{MAIN}\n{code}"))
 }
 
-fn project(name: &str, toml: &str, code: &str) -> String {
+fn project(name: &str, toml: &str, spec: &str, code: &str) -> String {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("late-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
-    for (file, text) in [("sowa.toml", toml), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", code)] {
+    for (file, text) in [("sowa.toml", toml), ("src/main.sowa", spec), ("impl/main.impl.sowa", code)] {
         let file = dir.join(file);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
@@ -65,7 +65,7 @@ fn w_jednej_funkcji() {
     assert_eq!(handle("po", &format!("{post}  db.save(\"a\", key: \"k\", value: 1)\n  db.delete(\"b\", key: \"k\")\n")), "\"a\" \"b\"");
     assert_eq!(handle("przed", &format!("  db.save(\"a\", key: \"k\", value: 1)\n{post}")), "-");
     assert_eq!(handle("get", "  _ = api.get(\"/x\")\n  db.save(\"a\", key: \"k\", value: 1)\n"), "\"a\"");
-    assert_eq!(handle("baza", "  _ = db.get<Int>(\"a\", key: \"k\")\n  db.save(\"a\", key: \"k\", value: 1)\n"), "-");
+    assert_eq!(handle("baza", "  _ = db.get<Int>(\"a\", key: \"k\")\n  db.save(\"a\", key: \"k\", value: 1)\n"), "nie dotyczy");
     assert_eq!(handle("mailer", "  _ = mail.send(\"b@example.com\", \"t\", html\"<p>{req.body}</p>\")\n  db.save(\"m\", key: \"k\", value: 1)\n"), "\"m\"");
 }
 
@@ -187,6 +187,40 @@ fn nazwy_kolekcji() {
     // Nieznana nazwa przed wysłaniem nie szkodzi.
     let early = format!("{HEAD}  db.save(req.path, key: \"k\", value: 1)\n{post}  return Ok(body: \"\")\n");
     assert_eq!(result("przed-nieznana", &early), "-");
+}
+
+// Jak `result`, ale zamiast Http i Mailer program ma jeden inny zasób.
+fn with_only(var: &str, cap: &str, toml: &str, name: &str, body: &str) -> String {
+    let swap = |t: &str| t.replace("api: Http, mail: Mailer", &format!("{var}: {cap}")).replace("db, api, mail", &format!("db, {var}"));
+    // Zasoby mają tę samą kolejność co parametry `main`.
+    let toml: String = TOML.lines().filter(|l| !l.starts_with("mail")).map(|l| if l.starts_with("api") { toml } else { l }.to_string() + "\n").collect();
+    project(name, &toml, &swap(SPEC), &swap(&format!("{MAIN}\n{HEAD}{body}  return Ok(body: \"\")\n")))
+}
+
+// Czekanie na serwer za Tcp oddaje wątek tak samo jak Http. Metody, które nie czekają, się nie liczą.
+#[test]
+fn tcp() {
+    let talk = |name: &str, body: &str| {
+        let toml = "net = { type = \"Tcp\", url = \"x://db.example:1\" }";
+        with_only("net", "Tcp", toml, name, &format!("{body}  db.save(\"a\", key: \"k\", value: 1)\n"))
+    };
+    let or = "as Bytes or return Ok(body: \"\")\n";
+    assert_eq!(talk("tcp-open", "  _ = net.open() as Bool or return Ok(body: \"\")\n"), "\"a\"");
+    assert_eq!(talk("tcp-tls", "  _ = net.start_tls() as TlsStarted or return Ok(body: \"\")\n"), "\"a\"");
+    assert_eq!(talk("tcp-push", "  net.push(to_bytes(\"x\"))\n"), "\"a\"");
+    assert_eq!(talk("tcp-ask", &format!("  _ = net.ask(to_bytes(\"x\")) {or}")), "\"a\"");
+    assert_eq!(talk("tcp-more", &format!("  _ = net.more() {or}")), "\"a\"");
+    assert_eq!(talk("tcp-bez", "  _ = net.recall(net.url())\n  net.done()\n  net.close()\n"), "nie dotyczy");
+}
+
+// Pauza oddaje wątek innym żądaniom tak samo jak wysłanie, także w programie, który niczego nie wysyła.
+#[test]
+fn pauza() {
+    let paused = |name: &str, body: &str| with_only("clock", "Clock", "clock = { type = \"Clock\" }", name, body);
+    let save = "  db.save(\"a\", key: \"k\", value: 1)\n";
+    assert_eq!(paused("pauza-przed", &format!("  clock.sleep(5)\n{save}")), "\"a\"");
+    assert_eq!(paused("pauza-po", &format!("{save}  clock.sleep(5)\n")), "-");
+    assert_eq!(paused("pauza-godzina", &format!("  _ = clock.now()\n{save}")), "nie dotyczy");
 }
 
 #[test]
