@@ -234,6 +234,7 @@ tables = body as List<RateTable> or return StrangeAnswer
 - **Liczba w cudzysłowie to w JSON-ie tekst**, więc `{"order": "5"}` nie pasuje do `order: Int`. W formularzu wszystko jest tekstem, więc tam `order=5` pasuje. Kwotę (`Money`) wolno wziąć w cudzysłów także w JSON-ie, bo tak zapisuje ją wiele serwerów.
 - **Niepusty tekst bez `=` nie jest formularzem** i nie pasuje do żadnego rekordu. Pusty tekst to formularz bez żadnego pola.
 - **Listę i słownik czyta się tylko z JSON-a**: listę z `[...]`, a słownik z `{...}`. Pusty tekst, formularz ani `{}` nie dają pustej listy, więc odpowiedź z błędem nie wygląda jak brak danych. Pole z listą też czyta się w JSON-ie tylko z `[...]`.
+- **Pole z listą musi być w JSON-ie**, nawet gdy lista jest pusta. Gdy serwer je wtedy pomija, mówi o tym typ: `results: List<Place> | NoField`. W formularzu brak takiego pola to pusta lista, bo inaczej nie da się jej tam zapisać.
 - **JSON i formularz mogą mieć najwyżej 1000 poziomów zagnieżdżenia.** Głębsze nie pasują do żadnego typu.
 
 ### Brak wartości: `NoValue`
@@ -652,6 +653,7 @@ fn close_task(id: String, db: Db) -> Task | NoTask
 | `transaction(tx => ...)` | to, co zwróci lambda, albo `DbError` |
 
 - **`DbRead` ma tylko `get` i `all`**, więc z sygnatury widać, że funkcja niczego nie zmieni.
+- **Pole z listą można dodać do typu, gdy w bazie są już dane.** W starszych wartościach ta lista jest pusta. Jeśli warunek na to nie pozwala, np. `len(value) > 0`, starsze wartości nie pasują do typu.
 - **Klucz jest tekstem**, także gdy poda się liczbę, więc `10` stoi przed `9`. Inną kolejność daje `sort_by`.
 - **Czy było co usunąć, mówi wcześniejszy `get`.** Zapis i usunięcie nie mają wyniku, a `x = db.delete(...)` to błąd kompilacji.
 - **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`), błąd programu i `try`, który przekazuje błąd: ten błąd jest wtedy wynikiem transakcji. `return` ją zatwierdza, także gdy zwraca błąd, np. `return NoStock`.
