@@ -1,9 +1,10 @@
-# Lista zadań w bazie PostgreSQL. Linię w [libraries] dopisało: sowa add https://github.com/sowalang/postgres
+# Lista zadań w bazie PostgreSQL. Linie w [libraries] dopisało: sowa add https://github.com/sowalang/postgres
 [project]
 name = "tasks"
 
 [libraries]
-postgres = { git = "https://github.com/sowalang/postgres", version = "0.1.0", commit = "2c20d5a7c3015c80a4b11933315b3bf1e4f3a154", hash = "sha384-76d687c8447c508188c18aeaa34341d7d916d9440d41e4706d1161324fdd592a9bfc9cf449a8b1584a735500d083dcfb" }
+postgres = { git = "https://github.com/sowalang/postgres", version = "0.1.1", commit = "8e84787c757b558e6a53b76cbcb6782dbad27aaa", hash = "sha384-882cf8b08a1be6b00501c981fad035c5178bf132ad672c6c16d5e38624234cb3749a1d100cd09b54f05a5338609d83c2" }
+crypto = { git = "https://github.com/sowalang/crypto", version = "0.2.0", commit = "40001b869a8f5b49ca54a37e5ea16266a8a206cc", hash = "sha384-ba4ad78893f2baf29f26950e235e4d880023432649436f5e5dc3dc8115254a9b6c8354bbdfb01e3ab8b3145830ca0047" }
 
 # login_env wskazuje zmienną środowiskową z tekstem "użytkownik:hasło".
 [resources]
