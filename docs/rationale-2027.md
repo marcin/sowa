@@ -1060,3 +1060,34 @@ To najkrótszy zapis. Nie widać jednak, czy `Pln` dotyczy tylko starych faktur,
 - **Próba na kopii prawdziwej bazy.** Polecenie, które czyta wskazany plik obecnymi typami i wypisuje, co nie pasuje, znalazłoby też wartości starsze niż wersja bazowa.
 - **Inne znaczenie przy tym samym typie**, np. kwota w groszach zamiast w złotych. Tego nie wykryje żaden z wariantów.
 - **PostgreSQL.** Tabele są tam w SQL-u, więc Sowa nie zna ich typów. Nową kolumnę da się dziś dodać przez `alter table … add column if not exists …` przy starcie. Listę kroków, z których każdy wykonuje się raz, lepiej dodać do biblioteki `postgres` niż do języka.
+
+## Limit pamięci testów mutacyjnych (2027-01-01)
+
+Opis: [compiler/README.md](../compiler/README.md), „Testy mutacyjne”.
+
+### Problem
+
+Mutacja warunku albo kroku pętli często daje pętlę bez końca. Gdy pętla dokłada do listy, rośnie też pamięć, a mutanta przerywał dopiero limit czasu: 10 razy tyle, ile trwają testy. Testy `crypto` trwają 11 s, więc taki mutant rósł prawie 2 minuty.
+
+1 stycznia 2027 dwa polecenia z `--mutate` zajęły razem prawie 190 GB i komputer z 256 GB pamięci przestał odpowiadać. Jeden mutant miał 138 GB, drugi 51 GB. Każde polecenie uruchamiało przy tym 28 mutantów naraz, a po przerwanym poleceniu mutanty działały dalej.
+
+### Decyzja
+
+- **Mutant, który zajmie więcej niż 2 GB, jest przerywany i liczy się jako wykryty**, tak jak ten, który przekroczy czas. Na komputerze, który ma mniej niż 4 GB na rdzeń, limit jest mniejszy, żeby wszystkie mutanty zmieściły się w połowie pamięci.
+- **Testy, które same potrzebują dużo pamięci, mają większy limit:** dwa razy tyle, ile zajęły bez mutacji. Inaczej każdy mutant byłby wykryty, także ten, którego testy nie zauważają. Naraz działa ich wtedy mniej.
+- **Wszystkie polecenia użytkownika na jednym komputerze dzielą się rdzeniami.** Miejsca to pliki z blokadą w `/tmp/sowa-tests-<numer użytkownika>`. System zwalnia blokadę także po zabitym procesie.
+- **Mutant kończy się, gdy zniknie polecenie, które go uruchomiło.**
+
+To samo dotyczy `sowa ask`, a limit pamięci także części „Wyniki” w `sowa review`. Ta nie czeka na wspólne miejsca, bo ma 20 s na całość i przy zajętym komputerze pokazywałaby mniej.
+
+Dwa przebiegi `--mutate` na `crypto` uruchomione naraz zajmowały przez 50 s pomiaru razem najwyżej 2,2 GB, a zwykle 0,4 GB. Wyniki i czas mutacji w `examples/invoices`, `examples/fakturownia_web` i `examples/ttfx_decrypt` się nie zmieniły.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| krótszy limit czasu | 2 s wystarczą, żeby zająć kilka gigabajtów, a wolny, lecz poprawny mutant byłby liczony jako wykryty |
+| `SOWA_MAX_MEMORY_MB` także w testach | to limit programu u gospodarza, a `sowa test` celowo go do siebie nie stosuje |
+| limit pamięci systemu (`ulimit -v`) | na macOS nie działa, a na Linuksie liczy też zarezerwowane adresy, których program nie używa |
+| mniej mutantów naraz w każdym poleceniu | jedno polecenie działałoby wolniej, także wtedy, gdy nic innego nie działa |
+| limit w zwykłym `sowa test` | pętla bez końca jest tam rzadka, a test, który naprawdę potrzebuje pamięci, przestałby przechodzić |
