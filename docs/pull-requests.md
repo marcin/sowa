@@ -64,6 +64,24 @@ Przed oddaniem PR uruchom `sowa review --base main --mutate`. Lista obejmuje ca�
 
 Wynik w opisie wkleja agent, więc człowiek musi mu wierzyć. Gwarancję daje dopiero `sowa check --ci` jako wymagany check ([zatwierdzanie](approval.md#zatwierdzenie-na-końcu)). Gdy repozytorium nie ma CI, człowiek może sprawdzić to samo jednym poleceniem na gałęzi PR: `sowa review --base main`.
 
+## Link w każdej bibliotece
+
+Biblioteka ma własne repozytorium, więc agent, który w niej pracuje, nie widzi tego pliku ani `AGENTS.md` Sowy. Dlatego README każdej biblioteki ma część „Zmiany w bibliotece” z pełnym adresem tych zasad:
+
+````markdown
+## Zmiany w bibliotece
+
+```sh
+sowa check
+sowa test
+sowa review --base main
+```
+
+Wynik tych poleceń wklej do opisu PR. Resztę opisu, czyli co ma przejrzeć człowiek, tłumaczy [Opis PR w Sowie](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
+````
+
+Zasad się do biblioteki nie kopiuje, bo kopia szybko by się zestarzała.
+
 ## Przykłady
 
 - [sowalang/search#2](https://github.com/sowalang/search/pull/2): poprawka w bibliotece.
