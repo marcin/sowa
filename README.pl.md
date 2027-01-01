@@ -152,11 +152,15 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 
 - [Faktury](examples/invoices/): mały projekt, od którego najlepiej zacząć.
 - [Tetris](examples/tetris/) i [mapa z Dooma](https://github.com/sowalang/doom): w oknie, a Tetris także w przeglądarce.
+- [Tasman](https://github.com/sowalang/tasman1), gra logiczna z 1995 roku przepisana z Turbo Pascala: w oknie na macOS i w przeglądarce. W nową wersję, z regułami w Sowie, można zagrać na [tasman.pl](https://tasman.pl/).
 - [Serwer zadań](examples/todobackend/): SQLite, REST API i HTMX.
 - [Klient PostgreSQL](https://github.com/sowalang/postgres) napisany w całości w Sowie.
 - [Aplikacja do faktur z KSeF](examples/fakturownia_web/) razem z [wynikiem `sowa review`](examples/fakturownia_web/PR.md), z którego człowiek ją zatwierdza.
+- [Lista klientów](https://github.com/sowalang/soweb-examples), w której AI proponuje zmiany, a człowiek je zatwierdza.
+- [Sześć zadań z Olimpiady Sztucznej Inteligencji](https://github.com/sowalang/soai-examples), np. rozpoznawanie zaburzeń serca w zapisie EKG.
 - [Trzy zadania z olimpiad informatycznych](examples/oi/): przechodzą wszystkie oficjalne testy, ale dwa przekraczają limit pamięci.
 - [Kompilator Sowy napisany w Sowie](compiler-sowa/docs/compiler.md), który buduje sam siebie.
+- [Prototyp małego systemu operacyjnego](https://github.com/sowalang/soos): nowa wersja programu wchodzi na serwer tylko z podpisem człowieka.
 
 [Wszystkie przykłady](examples/README.md)
 
@@ -179,6 +183,33 @@ Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i 
 ## W przeglądarce
 
 <a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. Strona może też wołać pojedyncze funkcje Sowy, np. `app.sales.discount(12)`, z warunkami z typów. Gdy potrzebuje tylko funkcji, `sowa build --target js` zapisuje je jako mały moduł JavaScriptu. [Jak to uruchomić](docs/browser.md)
+
+## Biblioteki
+
+Bibliotekę może wydać każdy jako repozytorium gita, a `sowa add` [dodaje ją do projektu](docs/libraries.md). Po nazwie widać, co to za biblioteka:
+
+- **Z przedrostkiem `so`:** osobny produkt, który można opisać niezależnie. Na przykład framework do stron WWW to [`soweb`](https://github.com/sowalang/soweb), a mały system operacyjny to [`soos`](https://github.com/sowalang/soos), na razie prototyp.
+- **Bez przedrostka:** biblioteka do jednej znanej rzeczy, nazwana tak jak ona: [`postgres`](https://github.com/sowalang/postgres), [`crypto`](https://github.com/sowalang/crypto).
+
+W tabeli są dotychczasowe biblioteki z tej organizacji i `soos`. Bibliotekę dodaje się, podając jej adres:
+
+```sh
+sowa add https://github.com/sowalang/postgres
+```
+
+| Nazwa | Do czego jest |
+|---|---|
+| [`soai`](https://github.com/sowalang/soai) | uczenie maszynowe: sieci neuronowe, lasy losowe, modele z PyTorcha i filtry obrazu |
+| [`soweb`](https://github.com/sowalang/soweb) | framework webowy, na razie serwer MCP, przez który AI proponuje zmiany, a człowiek je zatwierdza |
+| [`soos`](https://github.com/sowalang/soos) | mały system operacyjny, prototyp: program do uruchomienia, a nie biblioteka do dodania |
+| [`postgres`](https://github.com/sowalang/postgres) | klient bazy PostgreSQL: zapytania, transakcje i hurtowe wstawianie |
+| [`crypto`](https://github.com/sowalang/crypto) | skróty, podpisy i tokeny JWT, tylko z algorytmami, które według dzisiejszej wiedzy oprą się komputerom kwantowym; jeszcze bez niezależnego audytu |
+| [`pdf`](https://github.com/sowalang/pdf) | pliki PDF, np. faktury i raporty |
+| [`search`](https://github.com/sowalang/search) | wyszukiwanie w tekstach, które zna polską odmianę i poprawia literówki |
+| [`iban`](https://github.com/sowalang/iban) | sprawdza i zapisuje numery rachunków bankowych |
+| [`slownie`](https://github.com/sowalang/slownie) | liczby i kwoty słownie po polsku |
+
+Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `pdf` wymaga Sowy nowszej niż 0.3.0. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
 
 ## Dokumentacja
 
