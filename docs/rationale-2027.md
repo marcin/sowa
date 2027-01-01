@@ -815,7 +815,7 @@ Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Du�
 
 ## Zmiana typu, gdy w bazie są już dane (2027-01-01)
 
-**Stan: propozycja.** W kompilatorze nic się jeszcze nie zmieniło.
+**Stan: przyjęte.** Część 1 jest w [#156](https://github.com/sowalang/sowa/pull/156), część 2 w [#160](https://github.com/sowalang/sowa/pull/160), a część 3 nie wymaga zmian w kompilatorze. „Problem” opisuje zachowanie sprzed tych zmian.
 
 ### Problem
 
@@ -853,16 +853,16 @@ Co się dzieje ze starymi wartościami po każdej zmianie:
 
 Bez nowej składni. Trzy części, każda przydatna osobno.
 
-**1. Wartość, która nie pasuje do typu, to błąd programu także w `db.get`.** Tak jest już w `db.all`. Wynik `get` to wtedy naprawdę `T | NoRow`, a `as … or …` znaczy tylko „nie ma takiego klucza”. Licznik z przykładu wyżej zatrzyma program, zamiast nadpisać fakturę. Serwer odpowie 500 na to jedno zapytanie. Komunikat poda kolekcję i pole, np. `invoices: Invoice: brak pola currency`.
+**1. Wartość, która nie pasuje do typu, to błąd programu także w `db.get`.** Tak jest już w `db.all`. Wynik `get` to wtedy naprawdę `T | NoRow`, a `as … or …` znaczy tylko „nie ma takiego klucza”. Licznik z przykładu wyżej zatrzyma program, zamiast nadpisać fakturę. Serwer odpowie 500 na to jedno zapytanie. Komunikat podaje kolekcję i pole, np. `kolekcja invoices: Invoice: brak pola currency`.
 
-**2. `sowa review` mówi o danych, które już są w bazie.** Zna typ każdej kolekcji z `get`, `all` i `save`, więc porówna go z wersją bazową, razem z typami w środku, np. `Buyer` w `Invoice`. Na górze raportu byłoby:
+**2. `sowa review` mówi o danych, które już są w bazie.** Bierze typ każdej kolekcji z `get` i `all` w wersji bazowej i porównuje go z typem w nowej, razem z typami w środku, np. `Buyer` w `Invoice`. Na górze raportu jest:
 
 ```
 [1] dane w bazie    invoices  src/invoice.sowa:30   stare wartości nie pasują: nowe pole currency
                                                     zamienia je upgrade_invoices
 ```
 
-Bez funkcji, która czyta stary typ, druga linia to „nic ich nie zamienia”. Usunięte pole i kolekcja, której program już nie używa, też się tu pokażą.
+Bez funkcji, która czyta stary typ, druga linia to „nic ich nie zamienia”. Usunięte pole i kolekcja, której program już nie używa, też się tu pokazują ([approval.md](approval.md)).
 
 **3. Stare wartości zamienia zwykła funkcja.** W `src/` jest stary typ i to, skąd bierze się nowa wartość. Że stare faktury były w złotych, wie tylko człowiek, więc to właśnie zatwierdza:
 
@@ -900,7 +900,9 @@ fn upgrade(invoice: Invoice | InvoiceBefore, db: Db) -> Int
   return 1
 ```
 
-`main` woła `upgrade_invoices(db)` przed `web.serve`. To działa już dziś: na kopii `examples/invoices` stare faktury znów się otwierają, a nowa dostała kolejny numer. Drugi start nie zamienia niczego. Przy 100 tys. małych rekordów cały pierwszy start trwał 0,31 s, a każdy następny 0,1 s.
+W odczycie nowy typ stoi przed starym, `Invoice | InvoiceBefore`, bo wygrywa pierwszy, który pasuje, a pole spoza typu się pomija. Przy odwrotnej kolejności każda nowa faktura czytałaby się jako stara i dostałaby złotówki. Przed tym też ostrzega `sowa review`.
+
+`main` woła `upgrade_invoices(db)` przed `web.serve`. Na kopii `examples/invoices` stare faktury znów się otwierają, a nowa dostała kolejny numer. Drugi start nie zamienia niczego. Przy 100 tys. małych rekordów cały pierwszy start trwał 0,31 s, a każdy następny 0,1 s.
 
 Koszt: 39 linii dla jednego pola, z czego 16 w `src/`, i do tego test. Gdy brak wartości ma sens, wystarczy jedna linia, `currency: Currency | NoValue`, i niczego nie trzeba zamieniać.
 
