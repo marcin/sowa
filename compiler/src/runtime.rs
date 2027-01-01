@@ -491,7 +491,8 @@ impl Count {
             self.0.store(n - 1, Relaxed);
             n & REFS == 1
         } else {
-            par::later(self, -1)
+            // Bez `BACK` kompilator Rusta nie wie, że poza takim serwerem to zawsze false, i każdy program jest wolniejszy.
+            par::later(self, -1) && BACK
         }
     }
     #[inline(always)]
