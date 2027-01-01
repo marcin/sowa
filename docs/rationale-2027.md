@@ -542,7 +542,7 @@ Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytor
 - **Formularz, API i MCP z typu.** W aplikacji `ClientForm` i pola strony są napisane ręcznie obok `ClientData`, tak samo jak opis narzędzi dla AI.
 - **Pole o nazwie `type`.** To słowo jest zajęte, a wymaga go JSON Schema i wiele innych formatów. `soweb` składa więc taki JSON ze słownika.
 - **JavaScript z czystych funkcji.** Zrobione jako [`--target js`](#funkcje-dla-strony-jako-javascript-2027-01-01).
-- **Zmiany w tabelach.** Aplikacja tworzy tabelę przy starcie, ale nie umie jej później zmienić.
+- **Zmiany w tabelach.** Aplikacja tworzy tabelę przy starcie, ale nie umie jej później zmienić. Propozycja: [Zmiana typu, gdy w bazie są już dane](#zmiana-typu-gdy-w-bazie-są-już-dane-2027-01-01).
 
 ### Otwarte pytania
 
@@ -775,7 +775,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ### Otwarte pytania
 
-- **Nowe pole innego typu w bazie.** Po dodaniu do typu pola `Int` stary rekord znika z `db.get` w opisany wyżej sposób, a `db.all` kończy się błędem programu. To część tematu „Zmiany w tabelach”.
+- **Nowe pole innego typu w bazie.** Po dodaniu do typu pola `Int` stary rekord znika z `db.get` w opisany wyżej sposób, a `db.all` kończy się błędem programu. Propozycja: [Zmiana typu, gdy w bazie są już dane](#zmiana-typu-gdy-w-bazie-są-już-dane-2027-01-01).
 
 ## Biblioteka `crypto` (2027-01-01)
 
@@ -812,3 +812,125 @@ Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Du�
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
 - **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
 - **`postgres` i `soweb`** mają nadal własne kopie. Usunąć je po wydaniu `crypto` 0.1.0.
+
+## Zmiana typu, gdy w bazie są już dane (2027-01-01)
+
+**Stan: propozycja.** W kompilatorze nic się jeszcze nie zmieniło.
+
+### Problem
+
+Program zapisuje w bazie wartości swoich typów. Gdy typ się zmieni, stare wartości zostają takie, jakie były. Nic o tym nie ostrzega: `sowa check` i `sowa test` przechodzą, bo testy zaczynają od pustej bazy.
+
+Próba na `examples/invoices`: w bazie są dwie faktury, a `Invoice` dostaje pole `currency: Currency`, gdzie `Currency = Pln | Eur`. Nowa wersja na tej samej bazie:
+
+| Zapytanie | Odpowiedź |
+|---|---|
+| strona istniejącej faktury | 404, „nie ma takiej faktury” |
+| wystawienie nowej faktury | 500, `Invoice: brak pola currency` |
+
+Gorzej jest, gdy program sam wstawia wartość na początek. Próba z licznikiem numerów, który z `Int` stał się rekordem:
+
+```
+counter = db.get<Counter>("counters", key: "invoices") as Counter or Counter(last: 0)
+```
+
+Stary licznik nie pasuje do `Counter`, więc numeracja rusza od nowa. **Nowa faktura zastąpiła starą pod tym samym numerem, a program skończył się bez błędu.**
+
+Przyczyna: `db.get` na niepasującą wartość odpowiada `DbError`, a `as … or …` traktuje to tak samo jak `NoRow`. W design.md wynik to `T | NoRow` i o `DbError` nie ma słowa. W naszych przykładach, narzędziach i bibliotekach jest 15 odczytów przez `get` i żaden nie obsługuje `DbError`.
+
+Co się dzieje ze starymi wartościami po każdej zmianie:
+
+| Zmiana w typie | `get … as … or …` | `all` |
+|---|---|---|
+| nowe pole z listą, `\| NoValue` albo `\| NoField` | działa | działa |
+| nowy wariant | działa | działa |
+| inne nowe pole, nowa nazwa pola, inny typ pola | „nie ma” | błąd programu |
+| ostrzejszy warunek, usunięty wariant, nowe pole w wariancie | „nie ma”, gdy wartość nie pasuje | błąd programu, gdy choć jedna nie pasuje |
+| usunięte pole | działa, ale następny zapis kasuje dane z tego pola | działa |
+| nowa nazwa kolekcji | „nie ma” | pusta lista |
+
+### Propozycja
+
+Bez nowej składni. Trzy części, każda przydatna osobno.
+
+**1. Wartość, która nie pasuje do typu, to błąd programu także w `db.get`.** Tak jest już w `db.all`. Wynik `get` to wtedy naprawdę `T | NoRow`, a `as … or …` znaczy tylko „nie ma takiego klucza”. Licznik z przykładu wyżej zatrzyma program, zamiast nadpisać fakturę. Serwer odpowie 500 na to jedno zapytanie. Komunikat poda kolekcję i pole, np. `invoices: Invoice: brak pola currency`.
+
+**2. `sowa review` mówi o danych, które już są w bazie.** Zna typ każdej kolekcji z `get`, `all` i `save`, więc porówna go z wersją bazową, razem z typami w środku, np. `Buyer` w `Invoice`. Na górze raportu byłoby:
+
+```
+[1] dane w bazie    invoices  src/invoice.sowa:30   stare wartości nie pasują: nowe pole currency
+                                                    zamienia je upgrade_invoices
+```
+
+Bez funkcji, która czyta stary typ, druga linia to „nic ich nie zamienia”. Usunięte pole i kolekcja, której program już nie używa, też się tu pokażą.
+
+**3. Stare wartości zamienia zwykła funkcja.** W `src/` jest stary typ i to, skąd bierze się nowa wartość. Że stare faktury były w złotych, wie tylko człowiek, więc to właśnie zatwierdza:
+
+```
+type InvoiceBefore
+  desc Faktura bez waluty, tak jak zapisywała ją poprzednia wersja programu.
+  number: InvoiceNumber
+  buyer: Buyer
+  lines: List<Line>(len(value) > 0)
+  discount: Percent
+  issued_on: Date
+  status: InvoiceStatus
+
+fn with_currency(old: InvoiceBefore) -> Invoice(value.currency == Pln)
+  desc Wszystkie faktury sprzed tej zmiany były w złotych.
+
+fn upgrade_invoices(db: Db) -> Int | DbError
+  desc Zamienia stare faktury przy starcie programu i zwraca ich liczbę. Wszystkie albo żadną.
+```
+
+W `impl/`:
+
+```
+fn upgrade_invoices(db: Db) -> Int | DbError
+  return db.transaction(tx =>
+    var count = 0
+    for invoice in tx.all<Invoice | InvoiceBefore>("invoices")
+      count = count + upgrade(invoice, tx)
+    return count
+  )
+
+fn upgrade(invoice: Invoice | InvoiceBefore, db: Db) -> Int
+  old = invoice as InvoiceBefore or return 0
+  save_invoice(with_currency(old), db)
+  return 1
+```
+
+`main` woła `upgrade_invoices(db)` przed `web.serve`. To działa już dziś: na kopii `examples/invoices` stare faktury znów się otwierają, a nowa dostała kolejny numer. Drugi start nie zamienia niczego. Przy 100 tys. małych rekordów cały pierwszy start trwał 0,31 s, a każdy następny 0,1 s.
+
+Koszt: 39 linii dla jednego pola, z czego 16 w `src/`, i do tego test. Gdy brak wartości ma sens, wystarczy jedna linia, `currency: Currency | NoValue`, i niczego nie trzeba zamieniać.
+
+### Inne warianty
+
+**Wartość domyślna w typie.** Tej składni dziś nie ma:
+
+```
+type Invoice
+  currency: Currency = Pln
+```
+
+To najkrótszy zapis. Nie widać jednak, czy `Pln` dotyczy tylko starych faktur, czy też JSON-a z zewnątrz, formularza i `Invoice(…)` bez waluty. Przy pierwszym z nich wróciłby błąd opisany w [Braku pola z listą w JSON-ie](#brak-pola-z-listą-w-json-ie-2027-01-01). Nie pomaga też przy zmianie nazwy, typu pola, warunku ani wariantu.
+
+**Numerowane kroki w katalogu `migrations/`.** Sowa uruchamiałaby każdy krok raz i zapisywała w bazie, które już były. Tak działa większość frameworków i duża baza nie jest czytana przy każdym starcie. Człowiek musi jednak znać nowy katalog, kolejność kroków i stan, którego nie widać w kodzie, a stary typ i tak trzeba gdzieś zapisać.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| `db.get` daje `T \| NoRow \| DbError`, a `check` każe obsłużyć `DbError` | każdy odczyt miałby gałąź na coś, co naprawia się raz przy wydaniu nowej wersji |
+| Sowa sama wstawia `0`, `""` albo pierwszy wariant | to zgadywanie. W `invoices` zero w polu z kwotą wygląda jak prawdziwa kwota |
+| sprawdzanie całej bazy przy każdym starcie | start trwałby tym dłużej, im więcej danych, także bez żadnej zmiany w typach |
+| brak zamiany jako błąd w `sowa check --ci` | wersja bazowa mogła nigdy nie działać na prawdziwych danych, a wtedy nie ma czego zamieniać |
+
+### Otwarte pytania
+
+- **Klucz w komunikacie.** Pomógłby znaleźć rekord, ale bywa tajny, np. klucz sesji. Proponuję podawać tylko kolekcję i pole.
+- **Powrót do poprzedniej wersji programu.** Stara wersja czyta nowe faktury, ale przy zapisie gubi walutę. W próbie faktura w euro po takim zapisie i ponownej zamianie była w złotych, bez żadnego błędu. Pomogłoby odrzucanie pól, których typ nie zna, ale wtedy stara wersja nie otworzyłaby żadnej nowej faktury.
+- **Kiedy usunąć `InvoiceBefore`.** Dopiero gdy każda baza przeszła przez nową wersję, a tego z kodu nie widać.
+- **Próba na kopii prawdziwej bazy.** Polecenie, które czyta wskazany plik obecnymi typami i wypisuje, co nie pasuje, znalazłoby też wartości starsze niż wersja bazowa.
+- **Inne znaczenie przy tym samym typie**, np. kwota w groszach zamiast w złotych. Tego nie wykryje żaden z wariantów.
+- **PostgreSQL.** Tabele są tam w SQL-u, więc Sowa nie zna ich typów. Nową kolumnę da się dziś dodać przez `alter table … add column if not exists …` przy starcie. Listę kroków, z których każdy wykonuje się raz, lepiej dodać do biblioteki `postgres` niż do języka.
