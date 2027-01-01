@@ -121,6 +121,19 @@ mod bootstrap {
                 assert_eq!((got.status.code(), text(&got)), (want.status.code(), text(&want)), "{e}: check");
             }
         }
+        // [program] trafia do nagłówka danych programu, także max_request_seconds przy serwerze.
+        for (name, files) in LIMITS {
+            for (path, content) in *files {
+                let file = dir.join(name).join(path);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, content).unwrap();
+            }
+            let want = build(Path::new(RUST), name, &dir);
+            let got = build(&sowa, name, &dir);
+            assert!(want.0.is_some(), "{name}: {}", want.2);
+            assert_eq!((got.1, got.2), (want.1, want.2), "{name}");
+            assert!(got.0 == want.0, "{name}: inny plik programu");
+        }
         for (name, files) in BROKEN {
             for (path, content) in *files {
                 let file = dir.join(name).join(path);
@@ -154,6 +167,26 @@ mod bootstrap {
     // Biblioteka w Ruście ze wszystkim, czego nie może mieć.
     const RUST_SPEC: &str = "type Kind = Good | Bad(code: Int)\ntype Err = Big | Small\ntype P\n  x: Int\n\nfn a(xs: List<Int>) -> Int\nfn b(x: Int)\nfn c(x: Int) -> Int | Bad\nfn d(x: Int) -> Int | String\nfn e(x: Int, h: Http) -> P\nfn f(x: Float(α >= 0.5)) -> Float(α >= 0.25) | Err\nfn g(x: Int) -> Err\nfn h(x: Kind) -> Int | Kind\nfn i(x: Nope) -> Int\nfn dup(x: Int, x: Int) -> Int\n";
     const RUST_ENTRIES: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib/\" }\nlib = { rust = \"lib\" }\nq = { path = \"lib\", name = \"lib\" }\ns = { rust = \"s\" }\nx = { rust = \"lib\" }\ny = { rust = \"lib\", path = \"lib\" }\n";
+
+    const LIMITS: &[(&str, &[(&str, &str)])] = &[
+        (
+            "limity",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[program]\nmax_seconds = 10\nmax_memory_mb = 1000000000\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+            ],
+        ),
+        (
+            "limit-zapytania",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\" }\n\n[program]\nmax_request_seconds = 3\n"),
+                ("src/main.sowa", "fn main(terminal: Terminal, web: Server)\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal, web: Server)\n  terminal.write(\"\")\n"),
+            ],
+        ),
+    ];
+    const LIMITS_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[test]\ncases = 0\n\n[program]\nmax_second = 1\nmax_seconds = 0\nmax_memory_mb = \"1\"\nmax_memory_mb = 1000000001\nmax_request_seconds = 2\n";
 
     // Projekty z błędem: nazwa i pliki.
     // Zła lista w only, only w [resources.test] i literówki w polach.
@@ -343,6 +376,7 @@ b2 = { type = "Http", fake = "dobra" }
             ],
         ),
         ("only-w-kodzie", super::only::ONLY),
+        ("zle-limity", &[("sowa.toml", LIMITS_TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE)]),
         ("watki", super::watki::BAD),
         (
             "biblioteki-z-gita-zle-wpisy",

@@ -1,0 +1,7 @@
+# Specyfikacja i zasoby wymagają zgody właściciela w PR. Kod w impl/ nie ma właściciela.
+# W prawdziwym projekcie ten plik leży w katalogu głównym repozytorium
+# (GitHub nie czyta CODEOWNERS z podkatalogów), tu jest tylko przykładem.
+sowa.toml  @marcin
+docs.lock  @marcin
+src/       @marcin
+docs/      @marcin

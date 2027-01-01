@@ -118,6 +118,27 @@ fn cases(doc: &toml::Doc, diags: &mut Vec<Diag>) -> usize {
     n
 }
 
+// Sekcja [program]: ile czasu i pamięci może zająć gotowy program. Wynik: max_seconds, max_memory_mb
+// i max_request_seconds, 0 gdy klucza nie ma. Sekcja [limits] to co innego: długość opisów.
+pub fn program_limits(doc: &toml::Doc, diags: &mut Vec<Diag>) -> [u32; 3] {
+    const KEYS: [&str; 3] = ["max_seconds", "max_memory_mb", "max_request_seconds"];
+    let mut out = [0; 3];
+    let server = doc.get("resources").into_iter().flatten().any(|e| e.value.str("type") == Some("Server"));
+    for e in doc.get("program").into_iter().flatten() {
+        let msg = match (KEYS.iter().position(|k| *k == e.key), &e.value) {
+            (None, _) => format!("[program] {}: nieznany klucz ({})", e.key, KEYS.join(", ")),
+            (Some(2), _) if !server => "[program] max_request_seconds: wymaga zasobu Server w [resources]".into(),
+            (Some(i), toml::Value::Int(n)) if (1..=1_000_000_000).contains(n) => {
+                out[i] = *n as u32;
+                continue;
+            }
+            _ => format!("[program] {}: oczekiwano: liczba całkowita od 1 do 1000000000", e.key),
+        };
+        diags.push(Diag::new("sowa.toml", e.line, msg));
+    }
+    out
+}
+
 // Katalogi, z których czyta load, z rozszerzeniami plików, razem z katalogami bibliotek. Przy błędzie
 // w sowa.toml domyślne.
 pub fn dirs(root: &Path) -> Vec<(PathBuf, &'static str)> {
@@ -248,6 +269,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let docs_dir = get("docs", "docs");
     let tests_dir = get("tests", "tests");
     let cases = cases(&doc, &mut diags);
+    program_limits(&doc, &mut diags);
 
     let mut files = vec![];
     let mut tests = vec![];

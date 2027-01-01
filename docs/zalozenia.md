@@ -635,8 +635,9 @@ fn handle(req: Request, db: Db) -> Response
 | `Unavailable` | 503 |
 
 - **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
-- **Program dostaje zapytania po jednym.** Między `get` a `save` nie wejdzie inne zapytanie, ale długie liczenie wstrzymuje pozostałe.
-- **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej.
+- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http` lub `Mailer` ([niżej](#zapytanie-które-czeka-na-sieć)).
+- **Długie liczenie wstrzymuje pozostałe zapytania**, bo program działa w jednym wątku. Chroni przed tym [`max_request_seconds`](#limity-programu-program-w-sowatoml).
+- **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
 
 W `sowa.toml` serwer ma trzy pola, wszystkie do wyboru:
@@ -652,6 +653,32 @@ web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example"
 - **Katalog `static` leży w `impl/`**, więc człowiek nie zatwierdza tych plików. Skryptów w przeglądarce nie ograniczają jednak uprawnienia, dlatego `sowa review` wymienia zmienione pliki strony.
 
 W `[resources.test]` serwera nie ma. Przykład woła `handle` wprost: `handle(Request(method: Get, path: "/tasks", query: "", body: ""), db) == Ok(body: [])`.
+
+##### Zapytanie, które czeka na sieć
+
+Gdy zapytanie czeka na odpowiedź z `Http` albo na wysłanie e-maila, serwer obsługuje następne. Kod wygląda zwyczajnie, bez `async` i bez blokad:
+
+```
+fn send(number: String, db: Db, ksef: Http) -> Response
+  invoice = db.get<Invoice>("invoices", key: number) as Invoice or return NotFound(body: number)
+  if invoice.sent
+    return BadRequest(body: "już wysłana")
+  answer = ksef.post("/invoices", number) as HttpResponse or return BadGateway(body: "KSeF nie odpowiada")
+  db.save("invoices", key: number, value: invoice with sent: true)
+  return Ok(body: answer.body)
+```
+
+- **Dane, które zapytanie przeczytało przed wysłaniem i zapisze po nim, są do jego końca jego.** Drugie kliknięcie „wyślij” dla tej samej faktury czeka, a potem widzi `sent: true`. Faktura nie wyjdzie dwa razy i żaden zapis nie zginie. Inna faktura nie czeka.
+- **Zwykły odczyt nigdy nie czeka.** Gdy zapytanie zapisało coś przed wysłaniem, inne mogą to już zobaczyć.
+- **`Http` i `Mailer` w `db.transaction` wstrzymują wszystkich**, bo transakcja trzyma całą bazę. Wysyłaj przed transakcją albo po niej. Transakcja, która wysyła coś w środku albo zapisuje do drugiej bazy, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
+- **Czekanie przez `Tcp` wstrzymuje wszystkich**, np. zapytanie do PostgreSQL. Zasób to jedno połączenie, więc i tak rozmawia przez nie jedno zapytanie naraz: od `open` do `done` albo `close`, także gdy w środku czeka na `Http`.
+- **Obcy serwer ma 10 s na odpowiedź.** Potem program dostaje `HttpError`. Czas, gdy serwer przez co najmniej sekundę zajmuje się czymś innym, np. długim liczeniem, się nie liczy.
+- **Dwa zapytania, które potrzebują nawzajem swoich danych**, nie czekają na siebie bez końca. Jedno może się skończyć błędem „wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci”.
+- **Zatrzymany program nie dokończy zapytań, które czekały.** Gdy faktura wyszła, a program stanął przed `save`, w bazie nie ma śladu wysyłki. Tak samo było, gdy zapytania szły po jednym.
+- Naraz może czekać 4000 zapytań, a na macOS 900 połączeń z obcymi serwerami. E-maili wysyła się naraz najwyżej 32. Reszta czeka w kolejce.
+- Działa to tak samo w `sowa run`, w programie z `sowa build` i z `--native`. `SOWA_THREADS=1` przywraca obsługę po jednym.
+
+Jak to działa i co odrzuciliśmy: [przemyslenia2027.md](przemyslenia2027.md). Przykład ze stroną: [examples/server](../examples/server/).
 
 #### Zasoby: `[resources]` w `sowa.toml`
 
@@ -721,6 +748,35 @@ fn count_people(db: Tcp) -> Int | postgres.QueryFailed | TcpError
 | `nonce()` | losowe bajty do logowania |
 
 `login`, `open`, `start_tls`, `ask` i `more` mogą zwrócić `TcpError`, a powód jest na stderr.
+
+#### Limity programu: `[program]` w `sowa.toml`
+
+Kto uruchamia cudzy program, może ustawić, jak długo ma działać i ile pamięci zająć:
+
+```toml
+[program]
+max_seconds = 10        # po tylu sekundach program się kończy
+max_memory_mb = 256     # tyle pamięci może zająć (1 MB to 1024 × 1024 bajtów)
+max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie
+```
+
+- Wartości to liczby całkowite od 1 do 1000000000. Bez sekcji `[program]` limitów nie ma.
+- **Gospodarz może limit tylko obniżyć.** Przy uruchamianiu podaje `SOWA_MAX_SECONDS`, `SOWA_MAX_MEMORY_MB` albo `SOWA_MAX_REQUEST_SECONDS`. Obowiązuje mniejsza z dwóch wartości. Zła wartość zmiennej sprawia, że program się nie uruchamia.
+- Po przekroczeniu program wypisuje na stderr powód i skąd jest limit, np. `[sowa] program działał dłużej niż 10 s (max_seconds w sowa.toml)`, i kończy się z kodem 124 (czas) albo 137 (pamięć).
+- Czas to zwykły zegar od startu programu, razem z czekaniem na klawiaturę i sieć. Serwer też zatrzyma się po `max_seconds`.
+- **`max_request_seconds` liczy czas jednego zapytania w serwerze**, więc wymaga zasobu `Server`:
+  - czekanie na `Http`, `Mailer` i `Tcp`, także w kolejce, kończy się po tym czasie zwykłym błędem (`HttpError`, `MailTimeout`, `TcpError`), więc program może jeszcze zapisać, że się nie udało. Ze starszym libcurl e-mail do serwera, który zamilkł, może potrwać sekundę dłużej,
+  - po takim błędzie nie wiadomo, czy druga strona nie dostała wiadomości: mogła ją przyjąć, a tylko nie zdążyć odpowiedzieć,
+  - próba wysłania czegoś po tym czasie kończy zapytanie kodem 503,
+  - czas liczy się od chwili, gdy serwer zaczyna zapytanie, więc nie obejmuje czekania, aż skończy liczyć poprzednie,
+  - `threads.map` wysyła naraz tylko w programie z `sowa build` i `run --release`. W `sowa run` i z `--native` wysyła po kolei, więc to samo zapytanie może się tam nie zmieścić w limicie,
+  - zapytanie, które tyle samo czasu liczy bez przerwy, kończy cały program z kodem 124. Nie da się go bezpiecznie przerwać w połowie, a serwer i tak nikomu wtedy nie odpowiada. Program na serwerze powinno więc wznawiać coś z zewnątrz, np. systemd.
+- Limitów pilnuje osobny wątek, którego bez limitów nie ma. Program bez nich działa tak samo szybko jak przedtem.
+- Pamięć jest mierzona co 0,2–50 ms, tym częściej, im bliżej limitu, więc program może go przekroczyć o kilka MB. Na macOS liczy się to, co pokazuje Monitor aktywności, a na Linuksie RSS, bez pamięci przeniesionej do swapu.
+- Limity działają w `sowa run` i w programie z `sowa build`, także z `--native`. Nie dotyczą `sowa check` i `sowa test`. W WebAssembly ich nie ma, bo czasu i pamięci pilnuje przeglądarka albo inny program, który go uruchamia. `--bun` nie kompiluje projektu z `[program]`.
+- `sowa review` pokazuje podniesienie i usunięcie limitu jako osłabienie.
+
+**To nie jest pełna piaskownica.** Typy i uprawnienia ograniczają, do czego program sięga, a limity, ile czasu i pamięci zużywa. Nie ograniczają miejsca na dysku, liczby zapytań ani obciążenia procesora. Biblioteka w Ruście i błąd w kompilatorze są poza tą ochroną. Autor programu wybiera też `[resources]`, więc gospodarz musi je przeczytać. Przy naprawdę obcym kodzie potrzebna jest jeszcze izolacja w systemie, np. osobne konto albo kontener.
 
 #### Zasoby w testach: `[resources.test]`
 

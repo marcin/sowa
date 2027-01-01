@@ -5,6 +5,7 @@ Projekt języka programowania na erę AI: specyfikacja, przykłady i najprostszy
 Przed pracą przeczytaj:
 - docs/zalozenia.md – zasady i ustalona składnia (źródło prawdy)
 - docs/przemyslenia.md – uzasadnienia, odrzucone warianty, otwarte pytania
+- docs/przemyslenia2027.md – dalszy ciąg z 2027 roku, na razie propozycje
 - docs/zatwierdzanie.md – jak człowiek zatwierdza zmiany agenta (zatwierdzenie na końcu, sowa review, docs.lock, CODEOWNERS)
 - docs/specyfikacja.md – specyfikacja w src/ (pliki .sowa), kod w impl/ (.impl.sowa), testy w tests/ (.test.sowa), uprawnienia jako parametry
 - docs/biblioteki.md – biblioteki: `[libraries]` w sowa.toml, co jest publiczne, ograniczenia i plan
@@ -19,6 +20,7 @@ Zasady przy zmianach:
 - Decyzje odrzucone wraz z powodem zapisuj w przemyslenia.md.
 - W PR (opis, komentarze i raporty z CI) pisz tylko o tym, co się zmieniło. Nie wymieniaj projektów, plików ani sekcji „bez zmian”. Gdy raport nie ma zmian, nie dodawaj go wcale.
 - Dokumentacja jest po polsku.
+- Pliki i katalogi przykładów w `examples/` nazywaj po angielsku, np. `examples/server/src/parcels.sowa`. Opisy są na razie po polsku. Kiedyś przepiszemy je też na angielski.
 - Są dwa kompilatory: `compiler/` w Ruście (wzorzec) i `compiler-sowa/` w Sowie ([opis](compiler-sowa/docs/kompilator.md)). Mają dawać te same programy co do bajtu i te same komunikaty z `check` i `build`. Zmianę w jednym zrób też w drugim; pilnuje tego `compiler/tests/kompilator_w_sowie.rs` na macOS na Apple Silicon.
 - Pracuj we własnym worktree w `../sowa-worktree/<nazwa>` (obok głównego repo), a nie w katalogu tymczasowym ani w głównym repo: `git worktree add -b <gałąź> ../sowa-worktree/<nazwa> origin/main`. Cudzych worktree nie zmieniaj i nie usuwaj.
 
@@ -31,5 +33,5 @@ W projektach w Sowie (np. examples/invoices):
 - Atrapy serwerów (`fake` w `[resources.test]`) i funkcje pomocnicze tylko do testów pisz w całości w `tests/`, np. w `tests/fakes.test.sowa`, a nie w `src/` ani `impl/`. Nową wypisz w opisie PR, bo człowiek ją czyta.
 - Gdy osłabienie specyfikacji jest naprawdę potrzebne, napisz w opisie PR dlaczego. `sowa review` i tak pokaże je na górze.
 - Nie edytuj `docs.lock` i nie uruchamiaj `sowa review --approve`. Zatwierdza człowiek.
-- Nie zmieniaj `[resources]` ani `[limits]` w `sowa.toml`. Jeśli uważasz, że trzeba, zaproponuj zmianę człowiekowi.
+- Nie zmieniaj `[resources]`, `[limits]` ani `[program]` w `sowa.toml`. Jeśli uważasz, że trzeba, zaproponuj zmianę człowiekowi.
 - Gdy `sowa check` zgłasza nieprzejrzane opisy, wypisz je w opisie PR.

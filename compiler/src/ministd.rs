@@ -159,6 +159,10 @@ macro_rules! shortcuts {
             pub fn set(&'static self, to: T) {
                 self.with(|x| x.set(to))
             }
+            #[inline]
+            pub fn replace(&'static self, to: T) -> T {
+                self.with(|x| x.replace(to))
+            }
         }
         impl<T: Default> $s<RefCell<T>> {
             pub fn take(&'static self) -> T {
@@ -170,17 +174,17 @@ macro_rules! shortcuts {
 shortcuts!(Lazy Plain);
 #[macro_export]
 macro_rules! thread_local {
-    ($(static $n:ident: $t:ty = $(const $c:block)? $($e:expr)?;)*) => {
-        $($crate::local!($n: $t = $(const $c)? $($e)?);)*
+    ($($v:vis static $n:ident: $t:ty = $(const $c:block)? $($e:expr)?;)*) => {
+        $($crate::local!($v $n: $t = $(const $c)? $($e)?);)*
     };
 }
 #[macro_export]
 macro_rules! local {
-    ($n:ident: $t:ty = const $c:block) => {
-        static $n: $crate::Plain<$t> = $crate::Plain($c);
+    ($v:vis $n:ident: $t:ty = const $c:block) => {
+        $v static $n: $crate::Plain<$t> = $crate::Plain($c);
     };
-    ($n:ident: $t:ty = $e:expr) => {
-        static $n: $crate::Lazy<$t> = $crate::Lazy::new(|| $e);
+    ($v:vis $n:ident: $t:ty = $e:expr) => {
+        $v static $n: $crate::Lazy<$t> = $crate::Lazy::new(|| $e);
     };
 }
 pub mod sync {

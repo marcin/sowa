@@ -1,0 +1,6 @@
+# Kod w impl/ i testy w tests/ są w PR domyślnie zwinięte: recenzent widzi specyfikację z src/,
+# a zmienione i usunięte testy pokazuje sowa review.
+# Wyjątek: atrapa kuriera, której kod człowiek czyta.
+impl/**                 linguist-generated=true
+tests/**                linguist-generated=true
+tests/fakes.test.sowa   -linguist-generated

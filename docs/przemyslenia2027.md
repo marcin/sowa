@@ -1,0 +1,105 @@
+# Przemyślenia 2027
+
+Dalszy ciąg [przemyslenia.md](przemyslenia.md).
+
+## Lekkie procesy z Elixira i serwer, który czeka (2027-01-01)
+
+**Stan: zrobione.** Opis dla piszącego program: [Zapytanie, które czeka na sieć](zalozenia.md#zapytanie-które-czeka-na-sieć). Przykład ze stroną: [examples/server](../examples/server/).
+
+Pytanie brzmiało: czy warto wziąć z Elixira lekkie procesy? Odpowiedź: warto wziąć to, że czekanie jednego zapytania nie zatrzymuje reszty. Samych procesów w języku nie.
+
+### Problem
+
+Serwer obsługiwał zapytania po jednym, a `Http` i `Mailer` wstrzymywały cały program. Jeden wolny obcy serwer zatrzymywał stronę wszystkim, `Http` na najwyżej 10 s, a `Mailer` na 20 s.
+
+Próba: jedno zapytanie czeka 2 s na obcy serwer, a 0,2 s po nim przychodzi zwykłe zapytanie o stronę.
+
+| Zwykłe zapytanie | Czas |
+|---|---|
+| przed zmianą | 1,8 s |
+| po zmianie | 0,0003–0,0004 s |
+
+### Co dają procesy w Elixirze
+
+| Cecha | Sowa |
+|---|---|
+| Czekanie jednego procesu nie wstrzymuje innych | jest: zapytanie, które czeka, oddaje wątek |
+| Długie liczenie nie wstrzymuje innych | **nie ma, tu Erlang jest lepszy.** Zastępuje to limit `max_request_seconds` |
+| Program używa wszystkich rdzeni | **nie ma, tu Erlang jest lepszy.** Serwer działa na jednym |
+| Błąd kończy jeden proces | jest, poza rekurencją bez końca |
+| Procesy nie mają wspólnej pamięci | jest: wartości się nie zmieniają, a zmienne nie przeżywają zapytania |
+| Dwa procesy, które zmieniają ten sam wiersz w bazie | **Sowa jest lepsza:** pilnuje tego sama. W Elixirze trzeba pamiętać o blokadzie wiersza, jednym procesie na wiersz albo numerze wersji |
+| Stan w pamięci procesu i nadzorca, który wznawia proces | nie ma: stan aplikacji jest w jej bazie i przeżywa restart |
+
+### Stan jest w bazie aplikacji
+
+Sowa nie ma własnej, wspólnej bazy. Aplikacja ma bazę tylko wtedy, gdy wpisze ją w `[resources]`, np. `db = { type = "Db", url = "sqlite:todos.db" }`, i każda ma swój plik. Nazwy kolekcji i typy wartości wybiera aplikacja. W pliku SQLite wszystkie kolekcje leżą w jednej tabeli `sowa_kv` (kolekcja, klucz, wartość), ale w kodzie tej tabeli nie widać.
+
+### Jak to działa
+
+- **Każde zapytanie, które może czekać, ma własny stos.** Gdy woła `Http`, runtime przełącza się na następne zapytanie, a wraca, gdy przyjdzie odpowiedź. Wszystko działa dalej w jednym wątku systemu, więc wartości nie potrzebują blokad. Pamięć zajmuje tylko ta część stosu, której zapytanie użyje.
+- **Program bez `Http` i `Mailer` nie ma osobnych stosów** i działa tak jak dotąd.
+- **Kompilator sprawdza, czy po wysłaniu zapytanie może jeszcze coś zapisać.** Jeśli tak, runtime pamięta klucze, które zapytanie czytało i zapisywało. Inne zapytanie, które chce taki klucz zmienić albo przeczytać go przed własnym wysłaniem, czeka na koniec pierwszego.
+- **Zapytanie, które nic jeszcze nie wysłało, może zacząć od nowa**, bo nie zostawiło śladu. Tak samo działa [wspólny zapis](przemyslenia.md#inne-decyzje). Dzięki temu drugie kliknięcie „wyślij” widzi fakturę już wysłaną.
+- **Transakcja, która zostawia ślad w środku, zaczyna dopiero wtedy, gdy nikt inny niczego nie trzyma.** Ślad to wysłanie albo zapis do drugiej bazy. Po nim transakcji nie da się już powtórzyć, a czekać z otwartą nie wolno, bo jej cofnięcie zabrałoby też cudze zapisy. Inne zapytania nie zostawiają w tym czasie śladu, więc transakcja na pewno się doczeka.
+- **Limitu 10 s na odpowiedź pilnuje serwer, a nie libcurl.** Libcurl liczy też czas, gdy wątek był zajęty i nikt nie odbierał odpowiedzi. Program dostawał wtedy `HttpError`, choć wysłanie się udało, i mógł wysłać drugi raz.
+
+### Dwa kłopoty, których to pilnuje
+
+```
+invoice = find_invoice(number, db)
+ksef.post("/invoices", body)      // tu wchodzą inne zapytania
+db.save("invoices", …)
+```
+
+- **Nadpisana zmiana:** `save` zapisuje fakturę odczytaną przed czekaniem.
+- **Podwójna wysyłka:** drugi klik w czasie czekania widzi fakturę jeszcze niewysłaną. W [fakturownia_web](../examples/fakturownia_web/) komentarz obiecuje „drugi klik niczego nie wysyła”, więc runtime musi tego dotrzymać.
+
+| Wariant | Ocena |
+|---|---|
+| **Wchodzi każde zapytanie, a runtime pilnuje kluczy, których używa to czekające** | **wybrane.** Dwie różne faktury wychodzą naraz, a ta sama po kolei. Człowiek nie uczy się żadnej reguły |
+| W czasie czekania przechodzą tylko zapytania, które czytają | odrzucone: zapisy i wysyłki dalej szłyby po jednym, więc jeden wolny serwer blokowałby wszystkie formularze |
+| Kompilator zabrania zapisać dane odczytane przed `Http` | odrzucone: to nowa reguła do nauczenia, a przed podwójną wysyłką nie chroni |
+| Wchodzi każde zapytanie, bez sprawdzania | odrzucone: wyścig, którego z kodu nie widać |
+
+### Porównanie z Elixirem
+
+Apple M3 Ultra, klient na tym samym komputerze, program z `sowa build`. Po stronie Elixira 1.19 Bandit i Finch, czyli serwer i klient HTTP, na których zwykle stoi Phoenix. Odpowiedź to jedno słowo, a obcy serwer odpowiada po 2 s. W wierszach z przepustowością jest mediana z trzech prób.
+
+| Próba | Sowa przed zmianą | Sowa | Elixir |
+|---|---|---|---|
+| zapytań na sekundę, 64 połączenia | 142 tys. | 143 tys. | 110 tys. |
+| 800 zapytań naraz czeka na obcy serwer, razem | po kolei, więc ok. 27 min | 2,1 s | 2,2 s |
+| zwykłe zapytanie w tym czasie, mediana | czeka | 0,07–0,09 ms | 0,14–0,15 ms |
+| pamięć programu po tych próbach | | 38 MB | 199 MB |
+
+Sowa używa przy tym jednego rdzenia, a Elixir wielu. Gdy odpowiedź wymaga dłuższego liczenia, Elixir obsłuży więcej zapytań.
+
+### Limity czasu i pamięci
+
+Żeby na swoim serwerze dać innym uruchamiać programy w Sowie, trzeba ograniczyć ich czas i pamięć. Opis: [Limity programu](zalozenia.md#limity-programu-program-w-sowatoml). Program bez limitów nie zwolnił: różnica czasu przed zmianą i po niej mieści się w tym, co między kolejnymi uruchomieniami.
+
+Odrzucone:
+
+- **Sprawdzanie czasu w pętlach i wywołaniach:** spowolniłoby także programy bez limitów albo wymagało drugiej wersji każdego programu.
+- **Przerwanie zapytania sygnałem w dowolnym miejscu:** zostawiłoby w połowie zmianę w pamięci albo w bazie. Dlatego zapytanie, które liczy bez przerwy dłużej niż `max_request_seconds`, kończy cały program.
+- **Limity tylko w systemie (`ulimit`, kontener):** na macOS nie ograniczają pamięci, a program kończy się wtedy bez słowa o powodzie. Przy obcym kodzie i tak są potrzebne jako druga warstwa.
+
+### Odrzucone
+
+- **Procesy w języku (`spawn`, `send`, `receive`):** żeby przeczytać taki kod, trzeba wiedzieć, kto do kogo wysyła, w jakiej kolejności i co czeka w skrzynce. Tego nie widać w sygnaturach.
+- **Nadzorcy i stan w pamięci procesu:** po restarcie stan znika albo trzeba go odtworzyć, więc i tak potrzebna jest baza. Wraca to do rozważenia przy połączeniach otwartych na stałe, np. czacie. Wcześniejszy szkic `process … supervised` jest w [przemyslenia.md](przemyslenia.md#szkice-na-później).
+- **`async` i `await`:** dzielą funkcje na dwa rodzaje, a czytelnik musi wiedzieć, który jest który ([Wątki](przemyslenia.md#wątki-2026-12-31)).
+- **Cały program w wielu wątkach:** liczniki odwołań musiałyby być bezpieczne w wątkach, co zwolniłoby każdy program.
+
+### Następne kroki
+
+1. **Kilka procesów serwera**, każdy na swoim rdzeniu i z tą samą bazą. To odpowiedź na oba miejsca, w których Erlang jest lepszy. Trudność: pilnowanie kluczy musi wtedy działać między procesami.
+2. **Zadania w tle zapisane w bazie.** Wysłanie e-maila albo faktury nie musi trzymać przeglądarki. Zadanie zapisuje się razem z danymi, przeżywa restart i jest ponawiane. Ponawianie wymaga, żeby druga strona rozpoznała powtórkę, bo inaczej drugie `post` wystawi drugą fakturę.
+
+### Otwarte pytania
+
+- **`Http` i `Mailer` w `db.transaction`.** Wolno, ale transakcja trzyma bazę, więc wszyscy czekają, a ona sama czeka najpierw na koniec zapytań, które trzymają dane. Propozycja: błąd kompilacji.
+- **Pauza `clock.sleep(ms)`.** W serwerze nikogo by nie wstrzymywała. Przydałaby się do ponawiania zapytań. Dziś program, który czeka na gotowy wynik u obcego serwera, musi pytać bez przerwy: w [examples/server](../examples/server/) to ok. 50 tys. pytań w 3 s i tyle samo wierszy w logu.
+- **Testy.** Jak w `tests/` zapisać „drugi klik w czasie wysyłki”? Dziś sprawdzają to tylko testy kompilatora.
+- **Zadania w tle.** Jak wyglądają w kodzie? Czy kolejka jest zwykłą kolekcją aplikacji, którą widać w `src/`, czy Sowa trzyma ją sama?

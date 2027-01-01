@@ -41,6 +41,9 @@ pub fn project_not_in_bun(p: &Project, env: &Env) -> Vec<Diag> {
     if let Some(d) = p.dirs.first() {
         out.push(no_bun(&format!("{}/{}", p.src_dir, d), 0, "katalogów w src/"));
     }
+    if crate::project::program_limits(&p.toml, &mut vec![]) != [0, 0, 0] {
+        out.push(no_bun("sowa.toml", 0, "[program]"));
+    }
     let servers: Vec<_> = p.toml.get("resources").into_iter().flatten().filter(|e| e.value.str("type") == Some("Server")).collect();
     for e in &servers {
         let fields = ["cors", "static"].into_iter().filter(|k| e.value.get(k).is_some());

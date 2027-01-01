@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serwer HTTP w Sowie</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --tlo: #f4f3ee; --karta: #fffefb; --tekst: #1d2321; --cichy: #5b6561; --linia: #dcdad1;
+    --kod: #eeede6; --akcent: #1f6f5c; --na-akcencie: #fff; --wolne: #b4631c; --szybkie: #1f6f5c; --zle: #a83a32;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --tlo: #131716; --karta: #1b211f; --tekst: #e7e9e5; --cichy: #9da8a3; --linia: #303936;
+      --kod: #121615; --akcent: #6cc7ad; --na-akcencie: #0d1a16; --wolne: #e09a52; --szybkie: #6cc7ad; --zle: #ef8a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--tlo); color: var(--tekst); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main, header, footer { max-width: 82rem; margin: 0 auto; padding: 0 1.25rem; }
+  header { padding-top: 3rem; padding-bottom: 1.5rem; }
+  h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 .6rem; }
+  h2 { font-size: 1.3rem; line-height: 1.25; margin: 0 0 .35rem; }
+  p { margin: 0 0 .9rem; max-width: 38rem; }
+  .cichy { color: var(--cichy); }
+  section { background: var(--karta); border: 1px solid var(--linia); border-radius: 14px; padding: 1.4rem; margin-bottom: 1.25rem; }
+  .uklad { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 60rem) { .uklad { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); } }
+  .przyciski { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+  button { font: inherit; font-weight: 600; cursor: pointer; border-radius: 8px; padding: .55rem .95rem; border: 1px solid var(--akcent); background: transparent; color: var(--akcent); }
+  button.glowny { background: var(--akcent); color: var(--na-akcencie); }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, input:focus-visible, pre:focus-visible { outline: 3px solid var(--akcent); outline-offset: 2px; }
+  ol, ul { list-style: none; margin: 0; padding: 0; }
+  .os:empty::before { content: "Tu pojawią się żądania jako paski."; display: block; font-size: .85rem; color: var(--cichy); }
+  .os li { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr) 4.6rem; gap: .6rem; align-items: center; font-size: .85rem; padding: .16rem 0; }
+  .tor { position: relative; height: .8rem; background: var(--kod); border-radius: 4px; overflow: hidden; }
+  .pasek { position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 4px; background: var(--szybkie); }
+  .wolne .pasek { background: var(--wolne); }
+  .czas { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: .8rem; }
+  .skala { display: flex; justify-content: space-between; margin: .2rem 5.2rem 0 5.8rem; font-size: .75rem; color: var(--cichy); }
+  .wniosek { min-height: 1.6em; margin: .8rem 0 0; font-weight: 600; }
+  .paczka { display: flex; flex-wrap: wrap; gap: .6rem 2rem; margin-bottom: 1rem; }
+  .paczka div { display: flex; flex-direction: column; }
+  .paczka span { font-size: .8rem; color: var(--cichy); }
+  .paczka strong { font-size: 1.35rem; }
+  .odp li { display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--linia); padding: .35rem 0; font-size: .9rem; }
+  form { display: flex; gap: .5rem; margin-bottom: .8rem; }
+  input { flex: 1; min-width: 0; font: inherit; padding: .5rem .7rem; border-radius: 8px; border: 1px solid var(--linia); background: var(--tlo); color: var(--tekst); }
+  #wpisy li { border-top: 1px solid var(--linia); padding: .35rem 0; overflow-wrap: anywhere; }
+  pre { margin: 0; background: var(--kod); border-radius: 10px; padding: .9rem 1rem; overflow-x: auto; font: .72rem/1.6 var(--mono); }
+  figure { margin: 0; min-width: 0; }
+  figcaption { font-size: .8rem; color: var(--cichy); margin-bottom: .35rem; }
+  figure pre + figcaption { margin-top: .9rem; }
+  #odpowiedz { margin-bottom: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .blad { color: var(--zle); }
+  footer { padding-bottom: 3rem; font-size: .9rem; color: var(--cichy); }
+  @media (max-width: 30rem) {
+    main, header { padding-left: .8rem; padding-right: .8rem; }
+    section { padding: 1rem; }
+    .os li { grid-template-columns: 4.6rem minmax(0, 1fr) 4.2rem; gap: .4rem; }
+    .skala { margin: .2rem 4.6rem 0 5rem; }
+    pre { font-size: .7rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Jak działa serwer HTTP w Sowie</h1>
+  <p>Tę stronę podaje program w języku Sowa i on odpowiada na każde kliknięcie. Działa w jednym wątku, a kod pisze się po kolei, linijka po linijce.</p>
+  <p class="cichy">Czasy mierzy Twoja przeglądarka. Kurier jest udawany: gra go ten sam program pod adresem /kurier i kończy zlecenie po 2–3 sekundach.</p>
+</header>
+<main>
+<noscript><p>Ta strona potrzebuje JavaScriptu.</p></noscript>
+
+<section aria-labelledby="h1">
+  <div class="uklad">
+    <div>
+      <h2 id="h1">Wolne żądanie nie blokuje szybkich</h2>
+      <p>Wolne zamawia kuriera i czeka, aż skończy. Czekając, oddaje wątek innym. Kliknij wolne, a potem kilka razy szybkie.</p>
+      <div class="przyciski">
+        <button class="glowny" id="wolne">Wolne żądanie</button>
+        <button id="szybkie">Szybkie żądanie</button>
+        <button id="piec">5 wolnych naraz</button>
+      </div>
+      <ol class="os" id="os" aria-label="Oś czasu żądań"></ol>
+      <div class="skala" aria-hidden="true"><span>0 s</span><span id="koniec-skali">4 s</span></div>
+      <p class="wniosek" id="wniosek" role="status"></p>
+      <p class="cichy">Dlaczego tylko 5? Przeglądarka otwiera do jednego adresu najwyżej 6 połączeń. Jedno zostaje dla szybkich, więc żadne żądanie nie stoi w kolejce w przeglądarce.</p>
+    </div>
+    <figure>
+      <figcaption>impl/parcels.impl.sowa: czekanie na kuriera to zwykła pętla</figcaption>
+<pre tabindex="0" data-plik="parcels">  while sekundy_od(start, clock.now()) &lt; 10
+    match kurier.get("/zlecenia/" + to_string(numer))
+      HttpResponse r =>
+        if r.status != 200
+          return KurierZawiodl
+        if r.body == "gotowe"
+          return Odebrane
+      HttpError => return KurierZawiodl
+  return KurierZawiodl</pre>
+      <figcaption>impl/web.impl.sowa: dwa adresy z tej osi</figcaption>
+<pre tabindex="0" data-plik="web">    Get,  ["szybkie"]                => return Ok(body: "od razu")
+    Post, ["wolne"]                  => return post_wolne(clock, kurier)</pre>
+    </figure>
+  </div>
+</section>
+
+<section aria-labelledby="h2">
+  <div class="uklad">
+    <div>
+      <h2 id="h2">Pięć kliknięć, jedna wysyłka</h2>
+      <p>Paczkę można nadać raz. Gdy klikniesz pięć razy naraz, cztery żądania poczekają na pierwsze i zobaczą, że już po sprawie. W kodzie nie ma żadnej blokady.</p>
+      <div class="paczka" aria-live="polite">
+        <div><span>Paczka nr</span><strong id="numer">…</strong></div>
+        <div><span>Stan w bazie</span><strong id="stan">…</strong></div>
+        <div><span>Zlecenia u kuriera</span><strong id="zlecenia">…</strong></div>
+      </div>
+      <div class="przyciski">
+        <button class="glowny" id="nadaj">Nadaj</button>
+        <button id="piecrazy">Kliknij 5 razy naraz</button>
+        <button id="nowa">Nowa paczka</button>
+      </div>
+      <ol class="odp" id="odpowiedzi" aria-live="polite"></ol>
+    </div>
+    <figure>
+      <figcaption>impl/parcels.impl.sowa: cała funkcja, bez skrótów</figcaption>
+<pre tabindex="0" data-plik="parcels">fn nadaj(numer: Int, db: Db, clock: Clock, kurier: Http) -> Nadanie | NoPaczka | KurierZawiodl
+  paczka = db.get&lt;Paczka>("paczki", key: to_string(numer)) as Paczka or return NoPaczka
+  if paczka.nadana
+    return JuzNadana
+  match zamow_kuriera(paczka.numer, clock, kurier)
+    Odebrane      =>
+      db.save("paczki", key: to_string(numer), value: paczka with nadana: true)
+      return Nadana
+    KurierZawiodl => return KurierZawiodl</pre>
+      <figcaption>Serwer wie, że żądanie przeczytało paczkę, wysłało coś w świat i może ją potem zapisać. Do jego końca inne żądania o tę samą paczkę czekają. Inne paczki idą równolegle.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section aria-labelledby="h3">
+  <div class="uklad">
+    <div>
+      <h2 id="h3">Zapis i odczyt z bazy</h2>
+      <p>Wyślij wpis i zobacz, co odpowiada serwer. Spróbuj też wysłać pusty. Zostaje 8 najnowszych.</p>
+      <form id="formularz">
+        <input id="tekst" aria-label="Treść wpisu" maxlength="100" placeholder="Napisz coś" autocomplete="off">
+        <button class="glowny">Dodaj</button>
+      </form>
+      <pre id="odpowiedz" role="status" tabindex="0">Tu pojawi się odpowiedź serwera.</pre>
+      <ul id="wpisy" aria-label="Wpisy"></ul>
+    </div>
+    <figure>
+      <figcaption>impl/web.impl.sowa: kod odpowiedzi wynika z nazwy (Created to 201, BadRequest to 400)</figcaption>
+<pre tabindex="0" data-plik="web">fn post_wpis(body: String, db: Db) -> Response
+  nowy = body as NowyWpis or return BadRequest(body: Blad(blad: "brakuje pola tekst"))
+  match dodaj_wpis(nowy.tekst, db)
+    Wpis w  => return Created(body: w)
+    ZlyWpis => return BadRequest(body: Blad(blad: "wpis musi mieć od 1 do 80 znaków"))</pre>
+      <figcaption>impl/posts.impl.sowa</figcaption>
+<pre tabindex="0" data-plik="posts">fn dodaj_wpis(tekst: String, db: Db) -> Wpis | ZlyWpis
+  tresc = trim(tekst) as Tresc or return ZlyWpis
+  numer = (db.get&lt;Int>("liczniki", key: "wpisy") as Int or 0) + 1
+  wpis = Wpis(numer: numer, tresc: tresc)
+  db.save("liczniki", key: "wpisy", value: numer)
+  db.save("wpisy", key: to_string(numer), value: wpis)
+  db.delete("wpisy", key: to_string(numer - 8))
+  return wpis</pre>
+    </figure>
+  </div>
+</section>
+</main>
+<footer><p>Kod tej strony i serwera: examples/server w repozytorium Sowy.</p></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// Wszystko, co dane z serwera wnoszą na stronę, idzie przez textContent.
+function element(znacznik, tekst, klasa) {
+  const e = document.createElement(znacznik);
+  e.textContent = tekst;
+  if (klasa) e.className = klasa;
+  return e;
+}
+
+async function zapytaj(metoda, adres, dane) {
+  try {
+    const r = await fetch(adres, { method: metoda, cache: "no-store", body: dane && JSON.stringify(dane) });
+    const tekst = await r.text();
+    let json = null;
+    try { json = JSON.parse(tekst); } catch {}
+    return { kod: r.status, tekst, json };
+  } catch {
+    return { kod: 0, tekst: "brak połączenia z serwerem", json: null };
+  }
+}
+
+// Najwyżej 5 wolnych naraz na całej stronie, żeby szóste połączenie było wolne dla szybkich.
+let wolnych = 0;
+function przyciski() {
+  $("wolne").disabled = wolnych >= 5;
+  $("piec").disabled = $("piecrazy").disabled = wolnych > 0;
+  $("nadaj").disabled = wolnych >= 5;
+  $("nowa").disabled = wolnych > 0;
+}
+function zajmij(ile) { wolnych += ile; przyciski(); }
+
+// Oś czasu
+let paski = [], poczatek = 0, rysowanie = null, szybkichWTrakcie = 0;
+const nic = () => !paski.some(p => p.koniec === null);
+
+function pasek(nazwa, wolne) {
+  const teraz = performance.now();
+  if (nic() && (!paski.length || teraz - paski[paski.length - 1].koniec > 1500)) {
+    paski = []; poczatek = teraz; szybkichWTrakcie = 0;
+    $("os").replaceChildren(); $("wniosek").textContent = "";
+  }
+  const li = element("li", "", wolne ? "wolne" : "");
+  const tor = element("span", "", "tor"), slup = element("span", "", "pasek"), czas = element("span", "…", "czas");
+  tor.append(slup);
+  li.append(element("span", nazwa), tor, czas);
+  $("os").append(li);
+  const p = { od: teraz, koniec: null, wolne, slup, czas, li };
+  paski.push(p);
+  // Na osi zostaje 14 ostatnich, trwające nie znikają.
+  while (paski.length > 14) {
+    const i = paski.findIndex(x => x.koniec !== null);
+    if (i < 0) break;
+    paski[i].li.remove();
+    paski.splice(i, 1);
+  }
+  if (rysowanie === null) rysuj();
+  return p;
+}
+
+function rysuj() {
+  const teraz = performance.now();
+  const dlugosc = Math.max(4000, ...paski.map(p => (p.koniec ?? teraz) - poczatek));
+  for (const p of paski) {
+    const koniec = p.koniec ?? teraz;
+    p.slup.style.left = `${Math.min(99, (p.od - poczatek) / dlugosc * 100)}%`;
+    p.slup.style.width = `${(koniec - p.od) / dlugosc * 100}%`;
+    if (p.koniec === null) p.czas.textContent = `${Math.round(teraz - p.od)} ms`;
+  }
+  $("koniec-skali").textContent = `${(dlugosc / 1000).toFixed(1).replace(".0", "").replace(".", ",")} s`;
+  if (nic()) { rysowanie = null; return; }
+  const dalej = () => { rysuj(); };
+  rysowanie = matchMedia("(prefers-reduced-motion: reduce)").matches ? setTimeout(dalej, 500) : requestAnimationFrame(dalej);
+}
+
+async function zadanie(nazwa, wolne) {
+  const p = pasek(nazwa, wolne);
+  const o = await zapytaj(wolne ? "POST" : "GET", wolne ? "/wolne" : "/szybkie");
+  p.koniec = performance.now();
+  const ms = p.koniec - p.od;
+  p.czas.textContent = o.kod === 200 ? `${ms < 10 ? ms.toFixed(1).replace(".", ",") : Math.round(ms)} ms` : `błąd ${o.kod}`;
+  if (o.kod !== 200) p.czas.classList.add("blad");
+  if (!wolne && o.kod === 200 && paski.some(x => x.wolne && x.koniec === null)) {
+    szybkichWTrakcie++;
+    $("wniosek").textContent = `Szybkie skończone w trakcie wolnych: ${szybkichWTrakcie}`;
+  }
+  rysuj();
+}
+
+async function wolne(ile) {
+  zajmij(ile);
+  await Promise.all(Array.from({ length: ile }, () => zadanie("wolne", true).finally(() => zajmij(-1))));
+}
+$("wolne").onclick = () => wolne(1);
+$("piec").onclick = () => wolne(5);
+$("szybkie").onclick = () => zadanie("szybkie", false);
+
+// Paczka
+let numer = null;
+
+async function odswiezPaczke() {
+  const { json } = await zapytaj("GET", `/paczki/${numer}`);
+  if (!json || json.numer !== numer) return;
+  $("numer").textContent = json.numer;
+  $("stan").textContent = json.nadana ? "nadana" : "czeka na nadanie";
+  $("zlecenia").textContent = json.zlecenia;
+}
+
+async function nowaPaczka() {
+  const { json } = await zapytaj("POST", "/paczki");
+  if (!json) { $("stan").textContent = "brak połączenia"; return; }
+  numer = json.numer;
+  $("odpowiedzi").replaceChildren();
+  await odswiezPaczke();
+}
+
+async function nadaj(ile) {
+  if (numer === null) return;
+  zajmij(ile);
+  $("odpowiedzi").replaceChildren();
+  await Promise.all(Array.from({ length: ile }, async (_, i) => {
+    const czas = element("span", "czeka…", "czas");
+    const opis = element("span", `żądanie ${i + 1}`);
+    const li = element("li", "");
+    li.append(opis, czas);
+    $("odpowiedzi").append(li);
+    const od = performance.now();
+    const o = await zapytaj("POST", `/paczki/${numer}/nadaj`);
+    opis.textContent = `żądanie ${i + 1}: ${o.json?.wynik ?? o.json?.blad ?? o.tekst} (${o.kod})`;
+    czas.textContent = `${Math.round(performance.now() - od)} ms`;
+    zajmij(-1);
+  }));
+  await odswiezPaczke();
+}
+$("nadaj").onclick = () => nadaj(1);
+$("piecrazy").onclick = () => nadaj(5);
+$("nowa").onclick = nowaPaczka;
+
+// Wpisy
+async function odswiezWpisy() {
+  const { json } = await zapytaj("GET", "/wpisy");
+  if (Array.isArray(json)) $("wpisy").replaceChildren(...json.map(w => element("li", w.tresc)));
+}
+
+$("formularz").onsubmit = async e => {
+  e.preventDefault();
+  const o = await zapytaj("POST", "/wpisy", { tekst: $("tekst").value });
+  $("odpowiedz").textContent = `POST /wpisy → ${o.kod}\n${o.tekst}`;
+  $("odpowiedz").classList.toggle("blad", o.kod !== 201);
+  if (o.kod === 201) $("tekst").value = "";
+  await odswiezWpisy();
+};
+
+nowaPaczka();
+odswiezWpisy();
+</script>
+</body>
+</html>

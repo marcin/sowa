@@ -1121,6 +1121,7 @@ fn spec(r: &mut Rd) -> (&'static str, Spec) {
         input: o(),
         cors: o(),
         public: None,
+        late: None,
     };
     let fake = r.n();
     if fake != 0 {
@@ -1139,6 +1140,11 @@ fn spec(r: &mut Rd) -> (&'static str, Spec) {
             sp.public = Some(Public::Files(Box::leak(v.into_boxed_slice())));
         }
     }
+    // Tylko Server ma to w danych: 0 to None, a 1 to lista.
+    if sp.ty == "Server" && r.n() != 0 {
+        let v: Vec<&'static str> = (0..r.n()).map(|_| r.s()).collect();
+        sp.late = Some(Box::leak(v.into_boxed_slice()));
+    }
     (name, sp)
 }
 
@@ -1156,7 +1162,12 @@ impl Drop for Guard {
 pub unsafe fn start(data: *const u8, code: usize, ones: usize) {
     let mut r = load(data, code, ones);
     let main = code + r.n() as usize;
-    let params: Vec<&'static str> = (0..r.n()).map(|_| r.s()).collect();
+    let mut count = r.n();
+    if count >> 31 != 0 {
+        count &= !(1 << 31);
+        program_limits(r.n(), r.n(), r.n());
+    }
+    let params: Vec<&'static str> = (0..count).map(|_| r.s()).collect();
     let specs = (0..r.n()).map(|_| spec(&mut r)).collect();
     let go = |res_: &Res| -> R {
         let vs: Result<Vec<V>, Ctl> = params.iter().map(|n| res(res_, n)).collect();
@@ -1234,6 +1245,8 @@ pub mod overflow {
         unsafe {
             let t = pthread_self();
             END = pthread_get_stackaddr_np(t) - pthread_get_stacksize_np(t);
+            // SAFETY: END czyta tylko on_fault, w tym samym wątku.
+            super::LOW.set(Some(|low| std::mem::replace(unsafe { &mut *(&raw mut END) }, low)));
             let alt = AltStack { at: &raw mut ALT as *mut u8, size: 1 << 16, flags: 0 };
             sigaltstack(&alt, std::ptr::null_mut());
             // SA_ONSTACK | SA_SIGINFO

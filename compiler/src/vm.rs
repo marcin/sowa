@@ -2901,6 +2901,10 @@ impl<'a> Vm<'a> {
         let entries = project.toml.get(section).cloned().unwrap_or_default();
         let test = project.toml.get("resources.test").cloned().unwrap_or_default();
         let mut out = vec![];
+        let late = crate::late::of(project, self.env).map(|names| {
+            let names: Vec<&'static str> = names.iter().map(|n| self.intern(n)).collect();
+            &*Box::leak(names.into_boxed_slice())
+        });
         for e in &entries {
             // Zasoby z `fakes` biorą opis z [resources.test].
             let e = test.iter().find(|t| fakes.contains(&e.key) && t.key == e.key).unwrap_or(e);
@@ -2930,7 +2934,7 @@ impl<'a> Vm<'a> {
                 _ => None,
             };
             let key = self.intern(&e.key);
-            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, ca, dir, args, input, cors, public }));
+            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, ca, dir, args, input, cors, public, late: late.filter(|_| ty == "Server") }));
         }
         out
     }
@@ -3252,6 +3256,7 @@ fn on_stack(env: &Env, mutant: Option<&Mutant>, go: impl FnOnce(&mut Vm) + Send)
                 let _work = work;
                 let x = 0u8;
                 LIMIT.store(&raw const x as usize - NATIVE + RESERVE, Relaxed);
+                rt::LOW.set(Some(|low| LIMIT.swap(low + RESERVE, Relaxed) - RESERVE));
                 let mut vm = Vm {
                     env,
                     moves: Moves::new(),
@@ -3346,6 +3351,8 @@ pub fn run_main(project: &Project, env: &Env, res: &[String], fakes: &[String]) 
             eprintln!("program nie ma funkcji main");
             std::process::exit(1);
         };
+        let [seconds, memory, request] = crate::project::program_limits(&project.toml, &mut vec![]);
+        rt::program_limits(seconds, memory, request);
         rt::run_main(&|r| main.invoke(res.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?), spec);
     })
 }

@@ -76,10 +76,11 @@ pub fn lower(project: &Project, env: &Env, res: &[String], fakes: &[String], emb
     let entries = project.toml.get("resources").cloned().unwrap_or_default();
     let test = project.toml.get("resources.test").cloned().unwrap_or_default();
     specs.n(entries.len() as u32);
+    let late = crate::late::of(project, env);
     for e in &entries {
         // Zasoby z `fakes` biorą opis z [resources.test].
         let e = test.iter().find(|t| fakes.contains(&e.key) && t.key == e.key).unwrap_or(e);
-        l.spec(project, e, embed, &mut specs)?;
+        l.spec(project, e, embed, late.as_deref(), &mut specs)?;
     }
     let defs = l.defs();
     while let Some(j) = l.jobs.pop() {
@@ -101,7 +102,12 @@ pub fn lower(project: &Project, env: &Env, res: &[String], fakes: &[String], emb
         head.n(l.data.put(t));
     }
     head.add(&defs);
-    head.f(main).n(res.len() as u32);
+    head.f(main);
+    // Najwyższy bit liczby zasobów: za nią są limity z [program]. Bez nich dane programu są takie jak bez limitów.
+    match crate::project::program_limits(&project.toml, &mut vec![]) {
+        [0, 0, 0] => _ = head.n(res.len() as u32),
+        [s, m, r] => _ = head.n(res.len() as u32 | 1 << 31).n(s).n(m).n(r),
+    }
     for n in res {
         head.s(&mut l.data, n);
     }
@@ -248,7 +254,7 @@ impl<'a> Low<'a> {
     }
 
     // Zasób z sowa.toml.
-    fn spec(&mut self, project: &Project, e: &toml::Entry, embed: bool, d: &mut Desc) -> Result<(), String> {
+    fn spec(&mut self, project: &Project, e: &toml::Entry, embed: bool, late: Option<&[String]>, d: &mut Desc) -> Result<(), String> {
         let get = |k: &str| match e.value.get(k) {
             Some(toml::Value::Str(s)) => Some(s.to_string()),
             _ => None,
@@ -287,6 +293,17 @@ impl<'a> Low<'a> {
                 for (n, at) in &files {
                     let b = std::fs::read(at).map_err(|e| format!("{}: {}", at.display(), e))?;
                     d.s(&mut self.data, n).bytes(&mut self.data, &b);
+                }
+            }
+        }
+        if get("type").as_deref() == Some("Server") {
+            match late {
+                None => _ = d.n(0),
+                Some(names) => {
+                    d.n(1).n(names.len() as u32);
+                    for n in names {
+                        d.s(&mut self.data, n);
+                    }
                 }
             }
         }
