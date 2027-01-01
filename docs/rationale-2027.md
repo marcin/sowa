@@ -10,7 +10,7 @@ Pytanie brzmiało: czy warto wziąć z Elixira lekkie procesy? Odpowiedź: warto
 
 ### Problem
 
-Serwer obsługiwał zapytania po jednym, a `Http` i `Mailer` wstrzymywały cały program. Jeden wolny obcy serwer zatrzymywał stronę wszystkim, `Http` na najwyżej 10 s, a `Mailer` na 20 s.
+Serwer obsługiwał zapytania po jednym, a `Http` i wbudowana wtedy poczta (`Mailer`) wstrzymywały cały program. Jeden wolny obcy serwer zatrzymywał stronę wszystkim, `Http` na najwyżej 10 s, a poczta na 20 s.
 
 Próba: jedno zapytanie czeka 2 s na obcy serwer, a 0,2 s po nim przychodzi zwykłe zapytanie o stronę.
 
@@ -77,7 +77,7 @@ Sowa używa przy tym jednego rdzenia, a Elixir wielu. Gdy odpowiedź wymaga dłu
 
 ### Czekanie w transakcji to błąd kompilacji
 
-`db.transaction` trzyma całą bazę. Gdyby w środku czekała na obcy serwer, staliby wszyscy, nawet 10 s. W kodzie tego nie widać, a w testach wszystko działa, bo atrapa odpowiada od razu. Dlatego `Http`, `Mailer`, `Tcp` i `clock.sleep` w transakcji to błąd kompilacji, także w funkcji, którą transakcja wywołuje ([założenia](design.md#zapytanie-które-czeka-na-sieć)).
+`db.transaction` trzyma całą bazę. Gdyby w środku czekała na obcy serwer, staliby wszyscy, nawet 10 s. W kodzie tego nie widać, a w testach wszystko działa, bo atrapa odpowiada od razu. Dlatego `Http`, `Tcp` i `clock.sleep` w transakcji to błąd kompilacji, także w funkcji, którą transakcja wywołuje ([założenia](design.md#zapytanie-które-czeka-na-sieć)).
 
 Odrzucone:
 
@@ -221,7 +221,7 @@ W 243 projektach (przykłady, testy, narzędzia i biblioteki) nie było ani jedn
 
 ### Otwarte pytanie
 
-- **Nazwa od `_`:** `_sent = mail.send(…)` nadal przechodzi bez uwagi, więc błąd da się pominąć, ale widać to w kodzie. Czy to ma być zapis na „ten błąd nie ma znaczenia”? Jeśli tak, trzeba go dopisać do [design.md](design.md#błędy).
+- **Nazwa od `_`:** `_sent = mailer.send(…)` nadal przechodzi bez uwagi, więc błąd da się pominąć, ale widać to w kodzie. Czy to ma być zapis na „ten błąd nie ma znaczenia”? Jeśli tak, trzeba go dopisać do [design.md](design.md#błędy).
 
 ## Droga bez `return` to błąd (2027-01-01)
 
@@ -445,7 +445,7 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 
 - **Nagłówki to rekord, tak jak w serwerze.** Człowiek widzi w typie, co program wysyła, a literówka w kodzie to błąd kompilacji. Reguła nazw jest ta sama: `x_api_key` to `X-Api-Key`.
 - **`headers` ma zawsze nazwę.** Przy `ksef.post("/x", a, b)` nie widać, co jest treścią, a co nagłówkami.
-- **Nazwa typu kończy się na `Headers`.** Opis błędu pokazuje wartości parametrów, a w nagłówkach bywają hasła. Przy `Request` typ nagłówków widać w sygnaturze `handle`, a tu rekord może trafić do funkcji, zanim wyjdzie pierwsze zapytanie. Nazwa działa od początku programu i przypomina o tym człowiekowi.
+- **Opis błędu nie pokazuje wartości typów podanych w `headers:`.** Pokazuje wartości parametrów, a w nagłówkach bywają hasła. Kompilator zna te typy przed startem programu, także z bibliotek, więc hasło jest ukryte, zanim wyjdzie pierwsze zapytanie.
 - **Nagłówek z kodu zastępuje domyślny.** Dwa nagłówki `Authorization` albo `Content-Type` serwery czytają różnie.
 - **Nagłówki połączenia to błąd kompilacji.** Własny `host` mógłby zmienić serwer, a `content_length` koniec zapytania.
 - **Koniec linii w wartości daje `HttpError`, zanim cokolwiek wyjdzie.** Sprawdzenie jest przed atrapą, tak jak przy ścieżce, więc błąd widać już w testach.
@@ -457,6 +457,8 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 
 - **`headers: Map<String, String>`:** literówka w nazwie daje po cichu zapytanie bez nagłówka, a z typu nie widać, co program wysyła.
 - **Nazwa typu dowolna, a ukrywanie wartości od pierwszego zapytania:** błąd przed tym zapytaniem pokazałby hasło.
+- **Nazwa typu z końcówką `Headers`** (tak było do 2027-01-02): człowiek musiał znać regułę, a opis ukrywał też zwykły rekord, np. `PageHeaders` z tytułem strony w programie bez sieci.
+- **Typ `Secret` na hasła i tokeny** ([#157](https://github.com/sowalang/sowa/pull/157)): ukryłby też `token: String`, ale to nowe pojęcie, a parametry w opisie błędu pokazuje tylko `sowa run`. Wróć do niego, gdy prawdziwy program będzie przekazywał token między funkcjami.
 - **Ostrzeżenie przy `token_env` razem z polem `authorization`:** to zwykły przypadek. Stały token służy do logowania, a wydany po nim do reszty zapytań.
 - **Nagłówki w `sowa.toml`:** token z logowania powstaje dopiero w działaniu.
 
@@ -535,7 +537,7 @@ Biblioteka `pdf` robi fakturę jako `Bytes`, ale program nie mógł jej oddać w
 
 ## Poczta w bibliotece (2027-01-01)
 
-**Stan: ustalone, w trakcie.** E-maile wysyła biblioteka [`mailer`](https://github.com/sowalang/mailer) nad `Tcp`. Pierwsza wersja czeka na przegląd. Gdy będzie wydana, `Mailer` zniknie z kompilatora.
+**Stan: zrobione.** E-maile wysyła biblioteka [`mailer`](https://github.com/sowalang/mailer) nad `Tcp`, a uprawnienia `Mailer` już nie ma. Przykład: [examples/invoices](../examples/invoices/).
 
 Według [reguły](#reguła) poczta nie musi być w kompilatorze:
 
@@ -544,6 +546,8 @@ Według [reguły](#reguła) poczta nie musi być w kompilatorze:
 - **Szybkość nie ma znaczenia.** Program czeka na serwer poczty dłużej, niż składa wiadomość.
 
 Załączniki, kopie i adres do odpowiedzi nie wymagają wtedy zmian w dwóch kompilatorach ani nowej wersji Sowy.
+
+To zmiana, która psuje programy z `Mailer`. Kompilator mówi w błędzie, skąd wziąć bibliotekę.
 
 ### Odrzucone
 
@@ -895,7 +899,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ### Problem
 
-`postgres` ma własne SHA-256, HMAC i base64, a `soweb` drugie base64. Następna biblioteka napisałaby je trzeci raz. Nie było też jak podpisać danych ani wydać tokenu.
+`postgres` miał własne SHA-256, HMAC i base64, a `soweb` drugie base64. Następna biblioteka napisałaby je trzeci raz. Nie było też jak podpisać danych ani wydać tokenu.
 
 Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Duży komputer kwantowy złamie je wszystkie, a NIST [nie dopuszcza](https://csrc.nist.gov/projects/crypto-transitions/timelines) nowych podpisów krzywymi krótszymi niż 384 bity już po 2027 roku.
 
@@ -906,6 +910,7 @@ Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Du�
 - **Algorytm wybiera nazwa funkcji:** `shared_jwt` to HMAC, a `public_jwt` to ML-DSA-65. Nagłówek tokenu może to tylko potwierdzić. Znane włamania przez `alg: none` i przez klucz publiczny użyty jako klucz HMAC są więc niemożliwe.
 - **Token musi mieć `aud` i `exp`.** Bez nich `shared_jwt` daje `BadClaims`, a przy odczycie trzeba podać odbiorcę i czas. Nie da się o tym zapomnieć.
 - **Losowość jest parametrem**, jak sól w `password_hash`, bo biblioteka nie dostaje `Random`.
+- **Jedna kopia dla bibliotek.** `soweb` używa `crypto` od wersji 0.3.0, a `postgres` od 0.1.1.
 
 ### Hasła bcrypt z innych aplikacji
 
@@ -934,8 +939,7 @@ Aplikacja w Sowie, która loguje ludzi z bazy aplikacji w Rails albo PHP, musi s
 
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
 - **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
-- **`postgres`** ma nadal własną kopię. `soweb` używa `crypto` od wersji 0.3.0, a zmiana w `postgres` [czeka na przegląd](https://github.com/sowalang/postgres/pull/8).
-- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie doda `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
+- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie dodała `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Trzeba było wydać `soweb` 0.4.0 i `postgres` 0.1.1. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
 
 ## Zmiana typu, gdy w bazie są już dane (2027-01-01)
 
@@ -1060,6 +1064,37 @@ To najkrótszy zapis. Nie widać jednak, czy `Pln` dotyczy tylko starych faktur,
 - **Próba na kopii prawdziwej bazy.** Polecenie, które czyta wskazany plik obecnymi typami i wypisuje, co nie pasuje, znalazłoby też wartości starsze niż wersja bazowa.
 - **Inne znaczenie przy tym samym typie**, np. kwota w groszach zamiast w złotych. Tego nie wykryje żaden z wariantów.
 - **PostgreSQL.** Tabele są tam w SQL-u, więc Sowa nie zna ich typów. Nową kolumnę da się dziś dodać przez `alter table … add column if not exists …` przy starcie. Listę kroków, z których każdy wykonuje się raz, lepiej dodać do biblioteki `postgres` niż do języka.
+
+## Limit pamięci testów mutacyjnych (2027-01-01)
+
+Opis: [compiler/README.md](../compiler/README.md), „Testy mutacyjne”.
+
+### Problem
+
+Mutacja warunku albo kroku pętli często daje pętlę bez końca. Gdy pętla dokłada do listy, rośnie też pamięć, a mutanta przerywał dopiero limit czasu: 10 razy tyle, ile trwają testy. Testy `crypto` trwają 11 s, więc taki mutant rósł prawie 2 minuty.
+
+1 stycznia 2027 dwa polecenia z `--mutate` zajęły razem prawie 190 GB i komputer z 256 GB pamięci przestał odpowiadać. Jeden mutant miał 138 GB, drugi 51 GB. Każde polecenie uruchamiało przy tym 28 mutantów naraz, a po przerwanym poleceniu mutanty działały dalej.
+
+### Decyzja
+
+- **Mutant, który zajmie więcej niż 2 GB, jest przerywany i liczy się jako wykryty**, tak jak ten, który przekroczy czas. Na komputerze, który ma mniej niż 4 GB na rdzeń, limit jest mniejszy, żeby wszystkie mutanty zmieściły się w połowie pamięci.
+- **Testy, które same potrzebują dużo pamięci, mają większy limit:** dwa razy tyle, ile zajęły bez mutacji. Inaczej każdy mutant byłby wykryty, także ten, którego testy nie zauważają. Naraz działa ich wtedy mniej.
+- **Wszystkie polecenia użytkownika na jednym komputerze dzielą się rdzeniami.** Miejsca to pliki z blokadą w `/tmp/sowa-tests-<numer użytkownika>`. System zwalnia blokadę także po zabitym procesie.
+- **Mutant kończy się, gdy zniknie polecenie, które go uruchomiło.**
+
+To samo dotyczy `sowa ask`, a limit pamięci także części „Wyniki” w `sowa review`. Ta nie czeka na wspólne miejsca, bo ma 20 s na całość i przy zajętym komputerze pokazywałaby mniej.
+
+Dwa przebiegi `--mutate` na `crypto` uruchomione naraz zajmowały przez 50 s pomiaru razem najwyżej 2,2 GB, a zwykle 0,4 GB. Wyniki i czas mutacji w `examples/invoices`, `examples/fakturownia_web` i `examples/ttfx_decrypt` się nie zmieniły.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| krótszy limit czasu | 2 s wystarczą, żeby zająć kilka gigabajtów, a wolny, lecz poprawny mutant byłby liczony jako wykryty |
+| `SOWA_MAX_MEMORY_MB` także w testach | to limit programu u gospodarza, a `sowa test` celowo go do siebie nie stosuje |
+| limit pamięci systemu (`ulimit -v`) | na macOS nie działa, a na Linuksie liczy też zarezerwowane adresy, których program nie używa |
+| mniej mutantów naraz w każdym poleceniu | jedno polecenie działałoby wolniej, także wtedy, gdy nic innego nie działa |
+| limit w zwykłym `sowa test` | pętla bez końca jest tam rzadka, a test, który naprawdę potrzebuje pamięci, przestałby przechodzić |
 
 ## Podnoszenie wersji bibliotek: `sowa update` (2027-01-01)
 

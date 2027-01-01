@@ -479,21 +479,21 @@ fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, 
     out = check_headers(out, name, a.value, line)
   return out
 
-// `headers:` w metodzie Http. Po nazwie rekordu opis błędu poznaje, że ma nie pokazywać wartości, a typ musi być
-// znany, bo połączenie ustawia część nagłówków samo.
+// `headers:` w metodzie Http. Typ musi być znany, bo połączenie ustawia część nagłówków samo, a opis błędu ma
+// nie pokazywać wartości.
 fn check_headers(s: State, name: String, value: Expr, line: Int) -> State
   problem = unhandled(s, value, NoType, names.both("Http." + name))
   if problem.en != ""
     return err(s, line, problem)
   record = kind_of(s, value)
-  if not matches(record, "Headers$") || not is_record(s.env, record)
+  if not is_record(s.env, record)
     var have = Text(en: "a value of unknown type", pl: "wartość nieznanego typu")
     match type_of(s, value)
       TypeExpr t => have = names.both(names.type_text(t))
       NoType => _ = value
     return err(s, line, Text(
-      en: "Http." + name + ": headers takes a record with a name that ends in Headers, e.g. ApiHeaders, but it gets " + have.en,
-      pl: "Http." + name + ": headers bierze rekord o nazwie z końcówką Headers, np. ApiHeaders, a dostaje " + have.pl,
+      en: "Http." + name + ": headers takes a record with one field for each header, but it gets " + have.en,
+      pl: "Http." + name + ": headers bierze rekord z jednym polem na nagłówek, a dostaje " + have.pl,
     ))
   found = names.find_type(s.env, record) as names.TypeEntry or return s
   match found.decl.body
@@ -574,38 +574,6 @@ fn check_method_arg(s: State, method: String, param: String, value: Expr, line: 
   return err(s, line, Text(
     en: method + " takes " + want + ", but it gets " + have,
     pl: method + " bierze " + want + ", a dostaje " + have,
-  ))
-
-fn check_mail(s: State, args: List<Arg>, line: Int) -> State
-  if len(args) != 3
-    return err(s, line, Text(
-      en: "mail.send takes 3 arguments (to, subject, body), but it gets " + to_string(len(args)),
-      pl: "mail.send bierze 3 argumenty (to, subject, body), a dostał " + to_string(len(args)),
-    ))
-  params = ["to", "subject", "body"]
-  var out = s
-  var place = 0
-  for a in args
-    var param = name_text(a.name)
-    if a.name == NoName
-      param = at(params, place)
-    place = place + 1
-    if contains(params, param)
-      out = check_mail_arg(out, param, a.value, line)
-    else
-      out = err(out, line, Text(en: "mail.send has no parameter " + param, pl: "mail.send nie ma parametru " + param))
-  return out
-
-fn check_mail_arg(s: State, param: String, value: Expr, line: Int) -> State
-  var want = "String"
-  if param == "body"
-    want = "Html"
-  have = kind_of(s, value)
-  if have == "" || fits(want, have)
-    return s
-  return err(s, line, Text(
-    en: "mail.send: " + param + " has type " + want + ", but it gets " + have,
-    pl: "mail.send: " + param + " ma typ " + want + ", a dostaje " + have,
   ))
 
 // ---------- serwer ----------

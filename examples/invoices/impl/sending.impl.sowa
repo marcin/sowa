@@ -1,4 +1,4 @@
-// Załączniki (np. PDF) to otwarte pytanie, więc faktura idzie w treści, jak na stronie faktury.
+// Faktura idzie w treści, jak na stronie faktury.
 fn mail_body(invoice: Invoice) -> Html
   return invoice_page(invoice)
 
@@ -6,6 +6,9 @@ fn mail_body(invoice: Invoice) -> Html
 fn subject(invoice: Invoice) -> String
   return "Faktura " + invoice.number
 
-fn send_invoice(invoice: Invoice, mail: Mailer) -> Sent | SendError
-  body = mail_body(invoice)
-  return try mail.send(invoice.buyer.email, subject(invoice), body)
+fn send_invoice(invoice: Invoice, mail: Tcp) -> Sending | SendError
+  to = invoice.buyer.email as mailer.Address or return MailRejected
+  match mailer.send(mailer.message(to, subject(invoice), mail_body(invoice)), mail)
+    mailer.Accepted => return Sent
+    mailer.Refused  => return MailRejected
+    TcpError        => return MailTimeout

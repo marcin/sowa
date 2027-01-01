@@ -1083,8 +1083,7 @@ fn listy(items: List<String>, db: Db)
   items.map(s => save(s, db)) // błąd: lista z map może zawierać Failure, a wynik ginie: napisz pętlę for
   items.map(s => store(s)) // błąd: lista z map może zawierać Saved, DiskFull
 
-fn zasoby(db: Db, mail: Mailer, bank: Http, files: Files)
-  mail.send("a@example.com", "Temat", html"<b>Treść</b>") // błąd: Mailer.send może się nie udać & napisz `try` & MailError
+fn zasoby(db: Db, bank: Http, files: Files)
   bank.get("/") // błąd: Http.get może się nie udać, a wynik ginie: obsłuż HttpError
   bank.post("/", "x") // błąd: Http.post może się nie udać, a wynik ginie: obsłuż HttpError
   bank.put("/", "x") // błąd: Http.put może się nie udać, a wynik ginie: obsłuż HttpError
@@ -1411,6 +1410,9 @@ fn nieznane(x: Int) -> Int
   if x is Nic // błąd: nieznany typ Nic
     return 1
   return x as Nic or 0 // błąd: nieznany typ Nic
+
+fn poczta(mail: Mailer) // błąd: nieznany typ Mailer; pocztę wysyła biblioteka: sowa add https://github.com/sowalang/mailer
+  return
 
 fn ulamek(s: String) -> Float
   return parse_float(s) + 1.0 // błąd: NotANumber

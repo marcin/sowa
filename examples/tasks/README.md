@@ -13,7 +13,7 @@ $ compiler/target/release/sowa run examples/tasks -- done 1
 Zrobione
 ```
 
-- [sowa.toml](sowa.toml): adres bazy, zmienna z hasłem i `only`, czyli które moduły mogą z nią rozmawiać. Linię biblioteki dopisało `sowa add https://github.com/sowalang/postgres`, a jej źródła pobierają się same przy pierwszym uruchomieniu.
+- [sowa.toml](sowa.toml): adres bazy, zmienna z hasłem i `only`, czyli które moduły mogą z nią rozmawiać. Linie bibliotek dopisało `sowa add https://github.com/sowalang/postgres`: `crypto` jest tam dlatego, że używa jej `postgres`. Źródła pobierają się same przy pierwszym uruchomieniu.
 - [src/store.sowa](src/store.sowa): zadania w bazie. Tabelę tworzy pierwsze `add`.
 - [impl/store.impl.sowa](impl/store.impl.sowa): zapytania. Wiersze stają się rekordami przez `postgres.json(rows) as List<Task>`.
 - [tests/fakes.test.sowa](tests/fakes.test.sowa): atrapa bazy. Testy działają bez PostgreSQL.

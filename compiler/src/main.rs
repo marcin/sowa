@@ -27,6 +27,7 @@ mod lexer;
 mod fuse;
 mod gitlib;
 mod graph;
+mod guard;
 mod html;
 mod late;
 mod library;
@@ -594,6 +595,9 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], panic_abort: bool, o: &Opts) -> 
     let env = env::Env::of(&proj);
     if cmd == "review" {
         return review(&proj, &env, o);
+    }
+    if cmd == "test" {
+        guard::start();
     }
     // Proces potomny sowa review: przykład ze starej wersji biblioteki.
     if cmd == "test" && let Some(k) = ask::Kept::get() {

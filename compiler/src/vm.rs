@@ -2972,8 +2972,8 @@ impl<'a> Vm<'a> {
             let fake = get("fake");
             let (ty, url, now, seed_env, listen) =
                 (get("type").unwrap_or(""), get("url"), get("now"), get("seed_env"), get("listen"));
-            let (token_env, server, from, login_env, seed) =
-                (get("token_env"), get("server"), get("from"), get("login_env"), get("seed"));
+            let (token_env, login_env, seed) =
+                (get("token_env"), get("login_env"), get("seed"));
             let (ca, dir, input, cors, public) = (get("ca"), get("dir"), get("input"), get("cors"), get("static").map(rt::Public::Dir));
             let seed = match e.value.get("seed") {
                 Some(toml::Value::Int(n)) => Some(self.intern(&n.to_string())),
@@ -2991,7 +2991,7 @@ impl<'a> Vm<'a> {
                 _ => None,
             };
             let key = self.intern(&e.key);
-            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, server, from, login_env, ca, dir, args, input, cors, public, late: late.filter(|_| ty == "Server") }));
+            out.push((key, Spec { mk: rt::maker(ty).1, ty, url, now, fake, seed, seed_env, listen, token_env, login_env, ca, dir, args, input, cors, public, late: late.filter(|_| ty == "Server") }));
         }
         out
     }
@@ -3433,6 +3433,7 @@ pub fn run_main(project: &Project, env: &Env, res: &[String], fakes: &[String]) 
         };
         let [seconds, memory, request] = crate::project::program_limits(&project.toml, &mut vec![]);
         rt::program_limits(seconds, memory, request);
+        rt::sent_headers(crate::check::header_types(project, env).iter().map(|n| vm.intern(n)).collect());
         rt::run_main(&|r| main.invoke(res.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?), spec);
     })
 }

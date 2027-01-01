@@ -1128,8 +1128,6 @@ fn spec(r: &mut Rd) -> (&'static str, Spec) {
         seed_env: o(),
         listen: o(),
         token_env: o(),
-        server: o(),
-        from: o(),
         login_env: o(),
         ca: o(),
         dir: o(),

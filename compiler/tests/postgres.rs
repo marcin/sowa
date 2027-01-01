@@ -121,12 +121,15 @@ fn project_for(name: &str, port: u16, more: &str) -> PathBuf {
     let out = sowa(&tasks, &["check"], b"");
     assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
     let toml = std::fs::read_to_string(tasks.join("sowa.toml")).unwrap();
-    let version = toml.split("version = \"").nth(1).unwrap().split('"').next().unwrap();
-    let lib = tasks.join(format!(".sowa/libs/postgres-{version}"));
+    // Te same wpisy co w tasks. Źródła pobrał już check, więc niżej wystarczy je skopiować.
+    let libs: String = toml.lines().filter(|l| l.contains(" = { git = ")).map(|l| format!("{l}\n")).collect();
     let toml = format!(
-        "[project]\nname = \"baza\"\n\n[libraries]\npostgres = {{ path = {lib:?} }}\n\n[resources]\ndb = {{ type = \"Tcp\", url = \"postgres://sowa@localhost:{port}/postgres\", login_env = \"SOWA_TEST_PG\"{more} }}\n"
+        "[project]\nname = \"baza\"\n\n[libraries]\n{libs}\n[resources]\ndb = {{ type = \"Tcp\", url = \"postgres://sowa@localhost:{port}/postgres\", login_env = \"SOWA_TEST_PG\"{more} }}\n"
     );
-    files(name, &[("sowa.toml", &toml), ("src/main.sowa", SRC), ("impl/main.impl.sowa", IMPL)])
+    let dir = files(name, &[("sowa.toml", &toml), ("src/main.sowa", SRC), ("impl/main.impl.sowa", IMPL)]);
+    std::fs::create_dir_all(dir.join(".sowa")).unwrap();
+    must(Command::new("cp").arg("-R").arg(tasks.join(".sowa/libs")).arg(dir.join(".sowa")));
+    dir
 }
 
 fn with_login(mut c: Command, dir: &Path, login: &str) -> Out {

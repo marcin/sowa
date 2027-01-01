@@ -74,7 +74,7 @@ $ sowa review --base main
 
 Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 
-  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Mailer (mail: smtp.firma.pl:587)
+  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
   [2] osłabienie      Percent        src/types.sowa:5      value <= 100  →  value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
@@ -130,10 +130,10 @@ Raport widzi typy, a nie dane:
 
 ### Użycie zasobów
 
-Adres serwera i katalog ustala `sowa.toml`, więc kod nie połączy się z innym serwerem, a zmianę adresu widać na górze raportu jako „uprawnienie”. Funkcja, która ma już `ksef: Http`, może jednak zacząć wysyłać co innego albo pod inną ścieżkę, a jej kodu w `impl/` nikt nie czyta. Dlatego `sowa review` wypisuje każde nowe, zmienione i usunięte użycie sieci, plików, bazy i poczty, także w funkcjach z `impl/` i w bibliotekach:
+Adres serwera i katalog ustala `sowa.toml`, więc kod nie połączy się z innym serwerem, a zmianę adresu widać na górze raportu jako „uprawnienie”. Funkcja, która ma już `ksef: Http`, może jednak zacząć wysyłać co innego albo pod inną ścieżkę, a jej kodu w `impl/` nikt nie czyta. Dlatego `sowa review` wypisuje każde nowe, zmienione i usunięte użycie sieci, plików i bazy, także w funkcjach z `impl/` i w bibliotekach:
 
 ```
-Użycie zasobów (sieć, pliki, baza, poczta): 1 zmiana
+Użycie zasobów (sieć, pliki, baza): 1 zmiana
 
   nowe       send_to_ksef  impl/ksef.impl.sowa:23  (ksef: https://ksef.example/api)
         ksef.post("/kopia", to_json(invoice))
@@ -235,7 +235,7 @@ Agent ma dwie drogi. Może użyć funkcji z `ksef`, czyli z pliku, który człow
 Jak z tego korzystać:
 
 1. **Zbierz używanie ważnego zasobu w jednym małym module**, np. `ksef`. Reszta programu woła jego funkcje i tylko przekazuje im zasób.
-2. **Wpisz ten moduł w `only`.** Zacznij od zasobów, przez które dane wychodzą na zewnątrz albo giną: `Http`, `Mailer`, `Db`, `Files`.
+2. **Wpisz ten moduł w `only`.** Zacznij od zasobów, przez które dane wychodzą na zewnątrz albo giną: `Http`, `Tcp`, `Db`, `Files`.
 3. **Dopisz `impl/ksef.impl.sowa` do CODEOWNERS**, jeśli chcesz zatwierdzać każdą zmianę w tym pliku. Samo `only` tego nie wymaga.
 
 `only` nie sprawdza, co dozwolony moduł wysyła. Zmniejsza tylko liczbę plików, które trzeba pod tym kątem przeczytać. Inny moduł nadal może przekazać złe dane funkcji z `ksef`, dlatego jej parametry powinny mieć dokładne typy, np. `Invoice` zamiast `String`.
@@ -251,7 +251,7 @@ To jedyny plik z zatwierdzeniami w projekcie. Leży pod CODEOWNERS, więc agent 
 ## Dlaczego tak
 
 - **Gwarancję daje review, a nie plik.** Review PR już istnieje w każdym zespole i agent nie zatwierdzi sam swojego PR, o ile działa na własnym koncie (zob. [Kiedy CODEOWNERS nie wystarcza](#kiedy-codeowners-nie-wystarcza)). Sowa nie wymyśla nowego mechanizmu uprawnień, tylko mówi recenzentowi, na co patrzeć, i pilnuje, żeby po zatwierdzeniu specyfikacja się nie zmieniła.
-- **Zatwierdza się znaczenie, nie kod.** Człowiek zatwierdza „ta funkcja może wysyłać e-maile przez smtp.firma.pl”, a nie każdą poprawkę w jej środku.
+- **Zatwierdza się znaczenie, nie kod.** Człowiek zatwierdza „ta funkcja może wysyłać e-maile przez smtp.webid.pl”, a nie każdą poprawkę w jej środku.
 - **Jedno zatwierdzenie na PR.** Nie ma zatwierdzania funkcji po kolei, więc nie ma zmęczenia zatwierdzaniem, w którym po tygodniu klika się bez czytania.
 - **Polityka też jest chroniona.** Agent nie doda zasobu w `sowa.toml`, bo ten plik też wymaga zgody właściciela.
 - **Proces jest sprawdzany.** `sowa check` sprawdza, czy CODEOWNERS obejmuje `src/`, `docs/`, `sowa.toml` i `docs.lock`. Bez tego wszystkie powyższe zabezpieczenia byłyby tylko umową.

@@ -4,11 +4,13 @@
 // na n+1, true na false, !x na x. Listę mutantów daje generator Rusta, a każdy mutant działa bez
 // rustc (vm.rs) w osobnym procesie sowa test z SOWA_MUTANT=K. Osobnym, bo może się zapętlić albo
 // przepełnić stos. Mutant jest wykryty, gdy któryś test nie przechodzi albo program przekracza
-// czas. Mutant, który przeżył, wskazuje kod, którego zmiany żaden przykład ani property nie zauważa.
+// czas albo pamięć (guard.rs). Mutant, który przeżył, wskazuje kod, którego zmiany żaden przykład ani
+// property nie zauważa.
 
 use crate::runtime::{pl, tr};
 use crate::codegen_rs::{Gen, Mutant};
 use crate::env::Env;
+use crate::guard::{self, Places};
 use crate::project::Project;
 use std::collections::HashSet;
 use std::path::Path;
@@ -22,6 +24,8 @@ pub struct Outcome {
     pub survived: Vec<Mutant>,
     // Wyjście testów bez mutacji.
     pub baseline: String,
+    // Limit pamięci mutanta w MB.
+    pub memory: u64,
 }
 
 pub const MUTANT: &str = "SOWA_MUTANT";
@@ -58,15 +62,16 @@ pub fn run(p: &Project, env: &Env, only: HashSet<String>) -> Result<Outcome, Str
         return Err(t!("{}mutation tests: the tests fail even without a mutation", "{}testy mutacyjne: testy nie przechodzą bez mutacji", baseline));
     }
     let limit = (t0.elapsed() * 10).max(Duration::from_secs(2));
+    let memory = guard::memory_after_tests();
     let n = mutants.len();
-    let killed = parallel(n, |k| run_one(&exe, p, k, &names, limit));
+    let killed = mutants_at_once(guard::at_once(memory), n, |k| run_one(&exe, p, k, &names, limit, memory));
     if killed.iter().any(|k| k.is_none()) {
         return Err(t!("mutation tests: cannot run {}", "testy mutacyjne: nie da się uruchomić {}", exe.display()));
     }
     let survived = mutants.into_iter().zip(killed).enumerate().filter(|(_, (_, x))| *x == Some(false));
     let mut survived: Vec<Mutant> = survived.map(|(k, (m, _))| Mutant { k, ..m }).collect();
     survived.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
-    Ok(Outcome { total: n, survived, baseline })
+    Ok(Outcome { total: n, survived, baseline, memory })
 }
 
 // sowa test z tyloma losowymi danymi, ile ma ten proces.
@@ -76,9 +81,9 @@ fn tests(exe: &Path, p: &Project) -> Command {
     c
 }
 
-// Czy mutant k jest wykryty: błąd testu, panika albo przekroczony czas.
-fn run_one(exe: &Path, p: &Project, k: usize, names: &str, limit: Duration) -> Option<bool> {
-    let mut ch = tests(exe, p)
+// Czy mutant k jest wykryty: błąd testu, panika albo przekroczony czas lub pamięć.
+fn run_one(exe: &Path, p: &Project, k: usize, names: &str, limit: Duration, memory: u64) -> Option<bool> {
+    let mut ch = guard::limit(&mut tests(exe, p), memory)
         .env(MUTANT, k.to_string())
         .env(ONLY, names)
         .stdin(Stdio::null())
@@ -107,11 +112,23 @@ pub fn wait(ch: &mut Child, limit: Duration) -> Option<ExitStatus> {
 
 // go(0), …, go(n - 1) równolegle, tyle naraz, ile jest rdzeni.
 pub fn parallel<X: Send>(n: usize, go: impl Fn(usize) -> X + Sync) -> Vec<X> {
+    at_once(guard::cores(), n, go)
+}
+
+// To samo dla mutantów: wszystkie polecenia sowa na tym komputerze dzielą się rdzeniami.
+pub fn mutants_at_once<X: Send>(threads: usize, n: usize, go: impl Fn(usize) -> X + Sync) -> Vec<X> {
+    let places = Places::open();
+    at_once(threads, n, |k| {
+        let _place = places.take();
+        go(k)
+    })
+}
+
+fn at_once<X: Send>(threads: usize, n: usize, go: impl Fn(usize) -> X + Sync) -> Vec<X> {
     let next = AtomicUsize::new(0);
     let done: Mutex<Vec<(usize, X)>> = Mutex::new(Vec::with_capacity(n));
-    let threads = std::thread::available_parallelism().map(|x| x.get()).unwrap_or(4).min(n);
     std::thread::scope(|s| {
-        for _ in 0..threads {
+        for _ in 0..threads.min(n) {
             s.spawn(|| {
                 loop {
                     let k = next.fetch_add(1, Ordering::Relaxed);

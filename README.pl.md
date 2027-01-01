@@ -27,7 +27,7 @@ Poczta to uprawnienie, a ta funkcja go nie dostała. Agent próbuje więc dopisa
 $ sowa check
 błąd: impl/invoice.impl.sowa:1: sygnatura różni się od specyfikacji (src/invoice.sowa:34):
   src:  fn line_net(line: Line, discount: Percent) -> Money(value >= 0)
-  impl: fn line_net(line: Line, discount: Percent, mail: Mailer) -> Money(value >= 0)
+  impl: fn line_net(line: Line, discount: Percent, mail: Tcp) -> Money(value >= 0)
 ```
 
 ### 2. Nie osłabi zasad, żeby testy przeszły
@@ -38,7 +38,7 @@ Agent może zmienić specyfikację, ale wtedy zobaczysz to na samej górze, od n
 $ sowa review --base main
 Specyfikacja (src/, docs/, tests/, sowa.toml): 3 zmiany
 
-  [1] uprawnienie     send_reminder  src/sending.sowa:15   nowa funkcja z Mailer (mail: smtp.firma.pl:587)
+  [1] uprawnienie     send_reminder  src/sending.sowa:15   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
   [2] osłabienie      Percent        src/types.sowa:5      value >= 0 && value <= 100  →  value >= 0 && value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
@@ -57,7 +57,7 @@ BŁĄD src/invoice.sowa:38: przykład (line_net)
     lewa strona:  110.00
     prawa strona: 90.00
 …
-3 z 31 testów nie przechodzi.
+3 z 32 testów nie przechodzi.
 ```
 
 ## PR, który mówi, co się zmieniło
@@ -66,7 +66,7 @@ Zwykły PR pokazuje zmienione linie, a co z nich wynika, musisz ustalić sam. W 
 
 | | Zwykły PR | PR w Sowie |
 |---|---|---|
-| nowy dostęp do sieci, plików, bazy albo poczty | gdzieś w diffie | na samej górze, z adresem serwera |
+| nowy dostęp do sieci, plików albo bazy | gdzieś w diffie | na samej górze, z adresem serwera |
 | luźniejszy warunek | `100` zmienione na `1000` | „osłabienie” i wartość, która teraz przechodzi |
 | usunięty albo zmieniony test | jeden z wielu plików | osobna pozycja na liście |
 | inny wynik dla tych samych danych | dowiesz się na produkcji | funkcja, dane, poprzedni wynik i nowy |
@@ -104,14 +104,14 @@ To czytasz ty:
 // src/offer.sowa
 type Price   = Money(value > 0)
 type Percent = Int(value >= 0 && value <= 100)
-type Email   = String(valid_email(value))
+type SendError = mailer.Refused | TcpError
 
 fn apply_discount(price: Price, pct: Percent) -> Money(value <= price)
   desc Cena po rabacie. Nigdy wyższa niż przed rabatem.
   example apply_discount(200, 25) == 150
   proof apply_discount(price, 0) == price
 
-fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
+fn send_offer(to: mailer.Address, price: Price, mail: Tcp) -> mailer.Delivery | SendError
   desc Wysyła ofertę e-mailem.
 ```
 
@@ -122,14 +122,14 @@ To pisze agent:
 fn apply_discount(price: Price, pct: Percent) -> Money(value <= price)
   return price - price * pct / 100
 
-fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
-  return try mail.send(to, "Oferta", html"<p>Cena: {price} zł</p>")
+fn send_offer(to: mailer.Address, price: Price, mail: Tcp) -> mailer.Delivery | SendError
+  return try mailer.send(mailer.message(to, "Oferta", html"<p>Cena: {price} zł</p>"), mail)
 ```
 
 - **`value` to sprawdzana wartość.** `Percent` nigdy nie będzie spoza zakresu 0–100.
 - **`example` to test, a `proof` to dowód.** `proof` ma zachodzić dla każdej ceny. Gdy kompilator nie znajdzie dowodu, zgłasza błąd. Gdzie dowodu nie będzie, zostaje `property`: ten sam zapis, sprawdzany na 100 losowych danych.
-- **`mail: Mailer` to uprawnienie.** `apply_discount` go nie ma, więc nie wyśle e-maila. Jedyny serwer poczty to ten zatwierdzony w `sowa.toml`.
-- **`Sent | MailError`** mówi, że wysyłka może się nie udać. `try` przekazuje błąd wyżej.
+- **`mail: Tcp` to uprawnienie.** `apply_discount` go nie ma, więc nie wyśle e-maila. Jedyny serwer poczty to ten zatwierdzony w `sowa.toml`. Rozmawia z nim biblioteka [`mailer`](https://github.com/sowalang/mailer).
+- **`mailer.Delivery | SendError`** mówi, że wysyłka może się nie udać. `try` przekazuje błąd wyżej.
 
 Kod z `impl/` też da się czytać: wystarczy znać `if`, `return` i wywołania funkcji. Nie ma makr, a każdą rzecz pisze się na jeden sposób.
 
@@ -206,11 +206,12 @@ sowa add https://github.com/sowalang/postgres
 | [`crypto`](https://github.com/sowalang/crypto) | skróty, podpisy i tokeny JWT, tylko z algorytmami, które według dzisiejszej wiedzy oprą się komputerom kwantowym; jeszcze bez niezależnego audytu |
 | [`time`](https://github.com/sowalang/time) | terminy, różnice dat i strefy czasowe |
 | [`pdf`](https://github.com/sowalang/pdf) | pliki PDF, np. faktury i raporty |
+| [`mailer`](https://github.com/sowalang/mailer) | e-maile z załącznikami przez serwer SMTP |
 | [`search`](https://github.com/sowalang/search) | wyszukiwanie w tekstach, które zna polską odmianę i poprawia literówki |
 | [`iban`](https://github.com/sowalang/iban) | sprawdza i zapisuje numery rachunków bankowych |
 | [`slownie`](https://github.com/sowalang/slownie) | liczby i kwoty słownie po polsku |
 
-Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `time` i `pdf` wymagają Sowy nowszej niż 0.3.0. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
+Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `time`, `pdf` i `mailer` wymagają Sowy nowszej niż 0.3.0. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
 
 ## Dokumentacja
 

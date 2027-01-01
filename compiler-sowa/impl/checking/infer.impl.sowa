@@ -186,7 +186,6 @@ fn method_type(s: State, m: MethodCall) -> MaybeType
     "Db.all" => return rows_type(m)
     "DbRead.all" => return rows_type(m)
     "Threads.map" => return threads_type(s, m)
-    "Mailer.send" => return UnionType(alts: [names.named("Sent"), names.named("MailError")])
     _ =>
       found = names.io_method(cap, m.name) as names.IoMethod or return NoType
       if len(found.result) == 0

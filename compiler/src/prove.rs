@@ -1708,7 +1708,6 @@ impl<'e, 'a> Run<'e, 'a> {
                         return Ok(v);
                     }
                     ("Random", "choice", _) if vs.len() == 1 => return Ok(self.element(&vs[0], key)),
-                    ("Mailer", "send", _) => [self.named("Sent"), self.named("MailError")].concat(),
                     _ => IO_METHODS.iter().filter(|m| m.0 == cap && m.1 == name).flat_map(|m| m.3).flat_map(|t| self.named(t)).collect(),
                 };
                 if alts.is_empty() { Val::Unknown(key) } else { self.make(&key, alts) }

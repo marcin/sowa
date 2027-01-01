@@ -6,7 +6,7 @@ use crate::project::Project;
 use std::collections::BTreeMap;
 
 pub const PRIMS: [&str; 9] = ["Int", "Money", "Float", "String", "Bool", "Html", "Date", "DateTime", "Bytes"];
-pub const CAPS: [&str; 14] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Threads", "Tcp"];
+pub const CAPS: [&str; 13] = ["Db", "DbRead", "Clock", "Http", "Server", "Random", "Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Threads", "Tcp"];
 // Typy, które mogą być kluczem słownika, poza wariantami bez danych. Float i Money nie: 0.1 + 0.2 i 0.3
 // to jako Float dwa różne klucze.
 pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
@@ -24,15 +24,14 @@ pub const RUN_MAIN: &str = "run_main";
 pub const RUN_MAIN_ARGS: [(&str, &str); 2] = [("args", "List<String>"), ("input", "String")];
 
 // Wbudowane unie wariantów bez danych: nazwa typu → warianty.
-pub const BUILTIN_UNIONS: [(&str, &[&str]); 3] = [
+pub const BUILTIN_UNIONS: [(&str, &[&str]); 2] = [
     ("Method", &["Get", "Post", "Put", "Patch", "Delete"]),
-    ("MailError", &["MailRejected", "MailTimeout"]),
     ("FileError", &["NoFile", "FileRefused"]),
 ];
 
 // Wbudowane warianty bez typu-unii (zwracają je operacje wbudowane).
-pub const BUILTIN_VARIANTS: [&str; 13] = [
-    "HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "NoKey", "NotText", "FileSaved", "NoValue", "NoField", "TcpError", "TlsStarted",
+pub const BUILTIN_VARIANTS: [&str; 12] = [
+    "HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "NoKey", "NotText", "FileSaved", "NoValue", "NoField", "TcpError", "TlsStarted",
 ];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy bierze lambdę.
@@ -98,12 +97,11 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 58] = [
 ];
 
 // Metody: typ odbiorcy → dozwolone metody.
-pub const CAP_METHODS: [(&str, &[&str]); 14] = [
+pub const CAP_METHODS: [(&str, &[&str]); 13] = [
     ("Db", &["get", "all", "save", "delete", "transaction"]),
     ("DbRead", &["get", "all"]),
     ("Clock", &["now", "utc", "today", "sleep"]),
     ("Http", &["get", "post", "put", "patch", "delete"]),
-    ("Mailer", &["send"]),
     ("Server", &["serve"]),
     ("Random", &["int", "choice", "token"]),
     ("Terminal", &["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]),
@@ -182,8 +180,7 @@ pub const CONNECTION_HEADERS: [&str; 10] = [
 ];
 // Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów). Metody o tej samej nazwie
 // mają te same błędy, bo try_rest nie zna typu odbiorcy.
-pub const CAP_TRY: [(&str, &str, &[&str]); 16] = [
-    ("Mailer", "send", &["MailError"]),
+pub const CAP_TRY: [(&str, &str, &[&str]); 15] = [
     ("Files", "read", &["NotText", "FileError"]),
     ("Files", "lines", &["FileError"]),
     ("Files", "read_bytes", &["FileError"]),
@@ -547,7 +544,7 @@ impl<'a> Env<'a> {
     }
 
     // `type Quantity = Int(value > 0)` to zawężenie, a nie unia: jego liść to sama nazwa.
-    // `type SendError = MailError` bez warunku to inna nazwa tej samej unii, więc się rozwija.
+    // `type LoadError = FileError` bez warunku to inna nazwa tej samej unii, więc się rozwija.
     fn is_single_refine(&self, terms: &[TypeExpr]) -> bool {
         terms.len() == 1
             && matches!(&terms[0], TypeExpr::Name { name, cond, .. } if self.is_type(name) && (cond.is_some() || !self.is_union(name, 0)))

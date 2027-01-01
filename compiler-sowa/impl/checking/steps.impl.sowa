@@ -731,8 +731,6 @@ fn check_method(s: State, e: Expr, m: MethodCall) -> State
     out = check_threads(out, m, e.line)
   if serve
     out = check_serve(out, (item as TypeExpr or return out), m.args, e.line)
-  if cap == "Mailer" && m.name == "send"
-    out = check_mail(out, m.args, e.line)
   match operation(out, m.object, m.name)
     Operation found => out = check_method_args(out, m.name, found, m.args, e.line)
     NoOperation => out = out
