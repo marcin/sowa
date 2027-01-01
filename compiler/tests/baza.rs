@@ -153,6 +153,121 @@ fn main(db: Db, terminal: Terminal)
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// `try` z błędem cofa transakcję, a `return` ją zatwierdza, także gdy zwraca błąd. Po nazwie jest wynik i wszystko,
+// co zostało w bazie.
+#[test]
+fn try_cofa_transakcje() {
+    let src = r#"type NoStock
+  left: Int
+
+type Failed
+  why: String
+
+fn main(db: Db, terminal: Terminal, files: Files)
+"#;
+    let imp = r#"fn take(n: Int) -> Int | NoStock
+  if n > 1
+    return NoStock(left: n)
+  return n
+
+fn plain(n: Int) -> Int | Failed
+  if n > 1
+    return Failed(why: "nie")
+  return n
+
+fn show(name: String, r: Int | NoStock | Failed | NotANumber | DbError | FileError, db: Db, terminal: Terminal)
+  terminal.write(name + " " + to_json(r) + " " + to_json(db.all<Int>("a")) + "\n")
+
+fn inner(db: Db) -> Int | NoStock | DbError
+  return db.transaction(tx =>
+    tx.save("a", key: "inner", value: 0)
+    return try take(8)
+  )
+
+fn main(db: Db, terminal: Terminal, files: Files)
+  _ = all(db, terminal, files)
+
+// `try` może stać tylko w funkcji, która ma w wyniku miejsce na jego błędy, także wtedy, gdy stoi w lambdzie.
+fn all(db: Db, terminal: Terminal, files: Files) -> Bool | NoStock | Failed | NotANumber | DbError | FileError
+  show("przypisanie", db.transaction(tx =>
+    tx.save("a", key: "1", value: 1)
+    n = try take(2)
+    return n
+  ), db, terminal)
+  show("jedna linia", db.transaction(tx => try inner(tx)), db, terminal)
+  show("return", db.transaction(tx =>
+    tx.save("a", key: "2", value: 2)
+    return take(2)
+  ), db, terminal)
+  show("or return", db.transaction(tx =>
+    tx.save("a", key: "3", value: 3)
+    return parse_int("x") as Int or return Failed(why: "or")
+  ), db, terminal)
+  show("bez błędu", db.transaction(tx =>
+    tx.save("a", key: "4", value: 4)
+    return try take(1)
+  ), db, terminal)
+  show("funkcja wbudowana", db.transaction(tx =>
+    tx.save("a", key: "5", value: 5)
+    return try parse_int("x")
+  ), db, terminal)
+  later = tx =>
+    tx.delete("a", key: "2")
+    return try plain(5)
+  show("lambda w zmiennej", db.transaction(later), db, terminal)
+  // Ta lambda należy do map, więc jej `try` nie kończy transakcji.
+  f = x => try take(x)
+  show("lambda z map", db.transaction(tx =>
+    tx.save("a", key: "6", value: 6)
+    return len([1, 2].map(f))
+  ), db, terminal)
+  // Cofa się tylko transakcja wewnętrzna, chyba że jej błąd też przekaże `try`.
+  show("wewnętrzna", db.transaction(tx =>
+    tx.save("a", key: "7", value: 7)
+    _ = inner(tx)
+    return len(tx.all<Int>("a"))
+  ), db, terminal)
+  show("obie", db.transaction(tx =>
+    tx.save("a", key: "8", value: 8)
+    return try inner(tx)
+  ), db, terminal)
+  show("pętla", db.transaction(tx =>
+    for n in [1, 2, 3]
+      tx.save("a", key: "p" + to_string(n), value: n)
+      _ = try take(n)
+    return 1
+  ), db, terminal)
+  show("plik", db.transaction(tx =>
+    tx.save("a", key: "9", value: 9)
+    for line in try files.lines("nie ma.txt")
+      tx.save("a", key: line, value: 10)
+    return 1
+  ), db, terminal)
+  return true
+"#;
+    let want = r#"przypisanie {"left":2} []
+jedna linia {"left":8} []
+return {"left":2} [2]
+or return {"why":"or"} [2,3]
+bez błędu 1 [2,3,4]
+funkcja wbudowana "NotANumber" [2,3,4]
+lambda w zmiennej {"why":"nie"} [2,3,4]
+lambda z map 2 [2,3,4,6]
+wewnętrzna 5 [2,3,4,6,7]
+obie {"left":8} [2,3,4,6,7]
+pętla {"left":2} [2,3,4,6,7]
+plik "NoFile" [2,3,4,6,7]
+"#;
+    let toml = TOML.replacen("\n[resources.test]", "files = { type = \"Files\", dir = \".\" }\n\n[resources.test]", 1);
+    let dir = files("baza-try", &[("sowa.toml", &toml), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
+    for args in RUNS.iter().copied().chain([&["run", "--release"][..]]) {
+        let _ = std::fs::remove_file(dir.join("dane.db"));
+        let r = sowa(&dir, args, b"");
+        assert_eq!((r.code, r.text().as_str()), (Some(0), want), "{:?}: {}", args, r.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Kolekcja, którą program czyta kilka razy, zostaje w pamięci. Ma być taka, jak prosto z bazy, więc losowe polecenia
 // muszą dać to samo co prosty model: zapisy, usuwanie, transakcje cofnięte w środku i w całości, wyzwalacze, które
 // zmieniają inny wiersz albo po cichu odrzucają zapis, odczyt innym typem i lista, którą program trzyma po zapisie.
@@ -178,6 +293,16 @@ fn inner(c: String, key: String, second: String, n: Int, db: Db) -> List<Int> | 
     return seen + tx.all<Int>(c)
   )
 
+// Gdy second nie jest liczbą, `try` cofa oba zapisy.
+fn tried(c: String, key: String, second: String, n: Int, db: Db) -> List<Int> | NotANumber | DbError
+  return db.transaction(tx =>
+    tx.save(c, key: key, value: n)
+    seen = tx.all<Int>(c)
+    tx.delete(c, key: second)
+    _ = try parse_int(second)
+    return seen + tx.all<Int>(c)
+  )
+
 fn main(db: Db, terminal: Terminal)
   for line in terminal.lines()
     match split(line, " ")
@@ -187,6 +312,7 @@ fn main(db: Db, terminal: Terminal)
       ["delete", c, key]           => db.delete(c, key: key)
       ["both", c, key, second, n]  => terminal.write(to_json(both(c, key, second, number(n), db)) + "\n")
       ["inner", c, key, second, n] => terminal.write(to_json(inner(c, key, second, number(n), db)) + "\n")
+      ["tried", c, key, second, n] => terminal.write(to_json(tried(c, key, second, number(n), db)) + "\n")
       ["all", c]                   => terminal.write(to_json(db.all<Int>(c)) + "\n")
       ["floats", c]                => terminal.write(to_json(db.all<Float>(c).map(x => floor(x))) + "\n")
       ["items"]                    => terminal.write(to_json(db.all<Item>("items")) + "\n")
@@ -250,6 +376,19 @@ fn kolekcje_w_pamieci() {
             let second = g.pick(&["zakaz", "całość", "2", "echo", "nowy"]);
             let before = rows.clone();
             put(rows, key, n).unwrap();
+            if g.below(3) == 0 {
+                input.push(format!("tried {} {} {} {}", c, key, second, n));
+                let seen: Vec<i64> = rows.values().copied().collect();
+                rows.remove(second);
+                if second.parse::<i64>().is_err() {
+                    *rows = before;
+                    want.push("\"NotANumber\"".to_string());
+                } else {
+                    let all: Vec<i64> = seen.into_iter().chain(rows.values().copied()).collect();
+                    want.push(format!("{:?}", all).replace(' ', ""));
+                }
+                continue;
+            }
             if g.below(2) == 0 {
                 input.push(format!("both {} {} {} {}", c, key, second, n));
                 if put(rows, second, n + 1).is_err() {

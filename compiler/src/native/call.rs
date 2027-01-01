@@ -261,7 +261,7 @@ impl<'a> Low<'a> {
         let at = self.fresh(&t);
         let exit = self.b.label();
         let keep = self.b.held();
-        self.rets.push(RetTo { t: t.clone(), at, exit, keep, ty: None, seen: vec![], got: Kt::Never, key: k });
+        self.rets.push(RetTo { t: t.clone(), at, exit, keep, ty: None, seen: vec![], got: Kt::Never, key: k, lam: false });
         self.open_scope();
         self.stmts(ss);
         self.fall_off();

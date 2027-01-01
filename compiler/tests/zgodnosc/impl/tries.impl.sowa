@@ -1,7 +1,7 @@
 fn tried(text: String, m: Map<String, Int>) -> Int | NotANumber | NoKey
   return try parse_int(text) + try get(m, text)
 
-// `try` w transakcji kończy transakcję, a ta zwraca błąd.
+// `try` w transakcji cofa ją, a wynikiem jest błąd.
 fn in_transaction(text: String, db: Db) -> Int | NotANumber | DbError
   return db.transaction(tx =>
     n = try parse_int(text)

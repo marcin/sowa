@@ -557,7 +557,7 @@ fn function_body(c: Ctx, s: Low, x: Sig, out: At, low: List<Int>, seen: List<Var
       keep = keep + [v.tok]
   for tok in keep
     g = to_bottom(g, tok)
-  g = g with ret: RetTo(kind: x.ret, at: out, exit: exit, keep: len(keep), check: check, seen: seen, got: KNever, key: 0)
+  g = g with ret: RetTo(kind: x.ret, at: out, exit: exit, keep: len(keep), check: check, seen: seen, got: KNever, key: 0, lambda: false)
   for id in moves.ref_lets(x.body, g.moved)
     g = g with views: put(g.views, id, true)
   end = next_label(g)
