@@ -1,0 +1,67 @@
+type Line
+  kind: String
+  name: String
+  side: String
+  value: Int
+
+fn read_results(text: String) -> Results | BadResults
+  var lines = []
+  for raw in split(text, "\n").filter(x => x != "")
+    lines = lines + [try read_line(raw)]
+  counts = try pairs(lines.filter(l => l.kind == "count"))
+  times = try pairs(lines.filter(l => l.kind == "time"))
+  return Results(counts: counts, times: times)
+
+fn read_line(raw: String) -> Line | BadResults
+  words = split(raw, ";")
+  if len(words) != 4
+    return BadLine(line: raw)
+  value = parse_int(at(words, 3)) as Int(α > 0) or return BadLine(line: raw)
+  line = Line(kind: at(words, 0), name: at(words, 1), side: at(words, 2), value: value)
+  if not contains(";count;time;", ";" + line.kind + ";") || not contains(";old;new;", ";" + line.side + ";")
+    return BadLine(line: raw)
+  return line
+
+fn pairs(lines: List<Line>) -> List<Pair> | BadResults
+  var out = []
+  for name in sort_by(distinct(lines.map(l => l.name)), n => n)
+    ours = lines.filter(l => l.name == name)
+    old = ours.filter(l => l.side == "old").map(l => l.value)
+    new = ours.filter(l => l.side == "new").map(l => l.value)
+    if old == [] || new == []
+      return NoPair(name: name)
+    out = out + [Pair(name: name, old: smallest(old), new: smallest(new))]
+  return out
+
+fn smallest(values: List<Int>(len(α) > 0)) -> Int
+  return at(sort_by(values, v => v), 0)
+
+fn limits(name: String) -> Limits
+  if starts_with(name, "sowa ")
+    return Limits(show: 2.0, fail: 5.0)
+  return Limits(show: 1.0, fail: 3.0)
+
+fn percent(pair: Pair) -> Float
+  return to_float(pair.new - pair.old) * 100 / pair.old
+
+fn unclear(results: Results) -> List<String>
+  return results.counts.filter(p => abs(percent(p)) >= limits(p.name).show / 2).map(p => p.name)
+
+fn changed(results: Results) -> List<Pair>
+  return results.counts.filter(p => abs(percent(p)) >= limits(p.name).show)
+
+fn slow_times(results: Results) -> List<Pair>
+  return results.times.filter(p => p.new * 2 > p.old * 3)
+
+fn too_slow(results: Results) -> List<String>
+  counts = results.counts.filter(p => percent(p) > limits(p.name).fail).map(p => p.name)
+  return counts + slow_times(results).map(p => p.name + " na wszystkich rdzeniach")
+
+fn worse_growth(results: Results) -> List<String>
+  var out = []
+  for small in results.counts
+    for big in results.counts
+      if big.name == small.name + " ×2"
+        if to_float(big.new) / small.new > to_float(big.old) / small.old + 0.2
+          out = out + [small.name]
+  return out

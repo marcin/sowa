@@ -10334,7 +10334,8 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
         Err(e) => return fail(e),
     };
     let (Ok(c_url), Ok(c_body)) = (CString::new(full.as_str()), CString::new(body)) else { return fail("bajt zerowy w adresie albo treści") };
-    let mut headers = vec![CString::new("Content-Type: application/json").unwrap()];
+    // Bez User-Agent niektóre serwery, np. api.github.com, odrzucają każde zapytanie.
+    let mut headers = vec![c"Content-Type: application/json".to_owned(), c"User-Agent: sowa".to_owned()];
     if let Some(t) = token_env.and_then(|k| std::env::var(k).ok()).filter(|t| !t.is_empty()) {
         match CString::new(format!("Authorization: Bearer {}", t)) {
             Ok(h) => headers.push(h),

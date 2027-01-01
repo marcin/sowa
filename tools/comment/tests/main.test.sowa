@@ -1,0 +1,26 @@
+// Zapytania idą do atrapy z github_fake.test.sowa, a nie do sieci.
+test Program mówi, co zrobił
+  run_main(args: ["sowalang/sowa", "1", "<!-- speed -->"], input: "raport").output == "komentarz dodany\n"
+  run_main(args: ["sowalang/sowa", "2", "<!-- speed -->"], input: "raport").output == "komentarz poprawiony\n"
+  run_main(args: ["sowalang/sowa", "2", "<!-- speed -->"]).output == "komentarz usunięty\n"
+
+test Bez raportu i bez własnego wpisu nic się nie dzieje
+  run_main(args: ["sowalang/sowa", "1", "<!-- speed -->"], input: "\n").output == "nie ma czego komentować\n"
+
+test Błąd z GraphQL kończy program kodem 1
+  r = run_main(args: ["sowalang/sowa", "3", "<!-- speed -->"], input: "raport")
+  r.errors == "comment: Could not resolve to a node\n"
+  r.code == 1
+
+test Złe argumenty kończą program kodem 1
+  run_main().code == 1
+  run_main(args: ["sowa", "1", "<!-- speed -->"]).code == 1
+  run_main(args: ["sowalang/sowa", "zero", "<!-- speed -->"]).code == 1
+  run_main(args: ["sowalang/sowa", "1", "speed"]).code == 1
+
+test Długi raport jest ucięty na końcu linii
+  line = "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+  lines = split(pad_left("", 999, ";"), ";").map(x => x + line)
+  text = comment_text(join(lines, "\n"), "<!-- speed -->")
+  len(text) <= 65536
+  contains(text, line + "\n```\n\nRaport jest ucięty.")

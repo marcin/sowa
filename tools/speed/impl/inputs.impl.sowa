@@ -1,0 +1,28 @@
+fn csv_rows(count: Int(α >= 0)) -> String
+  var out = "id,name,price\n"
+  var i = 0
+  while i < count
+    price = to_float(i * 104729 % 100000) / 100
+    out = out + to_string(i) + ",\"produkt " + to_string(i * 7919 % 1000) + "\"," + to_string(price) + "\n"
+    i = i + 1
+  return out
+
+fn text_lines(count: Int(α >= 0)) -> String
+  var out = ""
+  var i = 0
+  while i < count
+    out = out + "wiersz " + to_string(i) + ": " + times("abcdefghij", i % 6 + 1) + "\n"
+    i = i + 1
+  return out
+
+fn repeated(text: String(α != ""), kilobytes: Int(α > 0)) -> String
+  size = len(to_bytes(text))
+  return times(text, (kilobytes * 1024 + size - 1) / size)
+
+fn times(text: String, count: Int) -> String
+  var out = ""
+  var i = 0
+  while i < count
+    out = out + text
+    i = i + 1
+  return out

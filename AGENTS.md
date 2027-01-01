@@ -21,8 +21,10 @@ Zasady przy zmianach:
 - Decyzje odrzucone wraz z powodem zapisuj w rationale.md.
 - W PR (opis, komentarze i raporty z CI) pisz tylko o tym, co się zmieniło. Nie wymieniaj projektów, plików ani sekcji „bez zmian”. Gdy raport nie ma zmian, nie dodawaj go wcale.
 - Dokumentacja jest po polsku.
-- Pliki `.md` oraz pliki i katalogi przykładów w `examples/` nazywaj po angielsku, np. `docs/libraries.md` i `examples/server/src/parcels.sowa`. Treść jest na razie po polsku. Kiedyś przepiszemy ją też na angielski.
+- Nowe pliki i katalogi nazywaj po angielsku, np. `docs/libraries.md`, `examples/server/src/parcels.sowa` i `tools/speed/run.sh`. Treść `.md` jest na razie po polsku. Kiedyś przepiszemy ją też na angielski.
 - Są dwa kompilatory: `compiler/` w Ruście (wzorzec) i `compiler-sowa/` w Sowie ([opis](compiler-sowa/docs/compiler.md)). Mają dawać te same programy co do bajtu i te same komunikaty z `check` i `build`. Zmianę w jednym zrób też w drugim; pilnuje tego `compiler/tests/kompilator_w_sowie.rs` na macOS na Apple Silicon.
+- Zmiana w kompilatorze nie może spowalniać programów. Przed PR uruchom `tools/speed/run.sh` ([co mierzy](docs/performance.md#czy-zmiana-w-kompilatorze-nie-spowalnia-programów)). Nie podnoś limitów, żeby przeszedł.
+- Narzędzia pisz w Sowie, w `tools/`. W powłoce zostaw tylko to, czego Sowa nie umie, np. uruchamianie innych programów.
 - Pracuj we własnym worktree w `../sowa-worktree/<nazwa>` (obok głównego repo), a nie w katalogu tymczasowym ani w głównym repo: `git worktree add -b <gałąź> ../sowa-worktree/<nazwa> origin/main`. Cudzych worktree nie zmieniaj i nie usuwaj.
 
 W projektach w Sowie (np. examples/invoices) i w bibliotekach z github.com/sowalang:

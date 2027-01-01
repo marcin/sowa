@@ -1,0 +1,23 @@
+desc Wyniki do czytania: pełna tabela w terminalu i raport do PR, w którym są tylko zmiany.
+
+type Versions
+  desc Skąd są oba kompilatory: gałąź, z którą porównujemy, i dwa commity.
+
+  branch: String
+  old: String
+  new: String
+
+fn table(results: Results) -> String
+  desc Wszystkie programy, także bez zmian.
+
+fn report(results: Results, versions: Versions) -> String
+  desc Markdown z programami, które zmieniły się co najmniej o show. Gdy takich nie ma, jest pusty.
+
+  example report(Results(counts: [Pair(name: "a", old: 1000, new: 1009)], times: []), Versions(branch: "main", old: "1a", new: "2b")) == ""
+
+fn change_text(pair: Pair) -> String
+  desc Zmiana w procentach.
+
+  example change_text(Pair(name: "a", old: 1000, new: 1025)) == "+2,5%"
+  example change_text(Pair(name: "a", old: 1000, new: 900)) == "−10,0%"
+  example change_text(Pair(name: "a", old: 10000, new: 9999)) == "0,0%"

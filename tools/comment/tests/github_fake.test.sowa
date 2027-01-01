@@ -1,0 +1,30 @@
+// Atrapa API GitHuba dla sowa test. Każda linia to założenie o GitHubie, a testy przechodzą tylko wobec nich.
+
+fn github_fake(req: HttpRequest) -> HttpResponse
+  desc
+    PR 1 ma tylko cudzy wpis ze znacznikiem speed. PR 2 ma też nasze: speed i sowa review. Innych PR nie ma.
+    Dodać wpis można w PR 1, a poprawić i usunąć tylko nasz wpis speed z PR 2. Reszta to błąd w polu errors.
+
+  example github_fake(HttpRequest(method: Get, path: "/", body: "")).status == 404
+
+  if req.method != Post || req.path != "/graphql"
+    return HttpResponse(status: 404, body: "")
+  return HttpResponse(status: 200, body: github_answer(req.body))
+
+fn github_answer(question: String) -> String
+  desc Odpowiedź GraphQL na treść zapytania.
+
+  other = "{\"id\":\"CUDZY\",\"body\":\"<!-- speed -->\\nnie ruszać\",\"mine\":false}"
+  review = "{\"id\":\"REVIEW\",\"body\":\"<!-- sowa review -->\\nraport\",\"mine\":true}"
+  speed = "{\"id\":\"SPEED\",\"body\":\"<!-- speed -->\\nraport\",\"mine\":true}"
+  if contains(question, "pullRequest(number: 1)")
+    return "{\"data\":{\"repository\":{\"pull\":{\"id\":\"PR1\",\"comments\":{\"nodes\":[" + other + "]}}}}}"
+  if contains(question, "pullRequest(number: 2)")
+    return "{\"data\":{\"repository\":{\"pull\":{\"id\":\"PR2\",\"comments\":{\"nodes\":[" + join([other, review, speed], ",") + "]}}}}}"
+  if contains(question, "addComment(") && contains(question, "\"PR1\"") && contains(question, "<!-- speed -->\\n")
+    return "{\"data\":{\"addComment\":{\"clientMutationId\":null}}}"
+  if contains(question, "updateIssueComment(") && contains(question, "\"SPEED\"") && contains(question, "<!-- speed -->\\n")
+    return "{\"data\":{\"updateIssueComment\":{\"clientMutationId\":null}}}"
+  if contains(question, "deleteIssueComment(") && contains(question, "\"SPEED\"")
+    return "{\"data\":{\"deleteIssueComment\":{\"clientMutationId\":null}}}"
+  return "{\"data\":null,\"errors\":[{\"message\":\"Could not resolve to a node\"}]}"
