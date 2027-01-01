@@ -271,11 +271,11 @@ fn mixed(a: String, b: String) -> Text
 
 fn list_of(item: MaybeType) -> TypeExpr
   match item
-    TypeExpr x => return NamedType(name: "List", args: [x], cond: NoCond, fields: NoFields, line: 0)
+    TypeExpr x => return NamedType(name: "List", args: [x], cond: NoExpr, fields: NoFields, line: 0)
     NoType => return names.named("List")
 
 fn map_of(key: TypeExpr, value: TypeExpr) -> TypeExpr
-  return NamedType(name: "Map", args: [key, value], cond: NoCond, fields: NoFields, line: 0)
+  return NamedType(name: "Map", args: [key, value], cond: NoExpr, fields: NoFields, line: 0)
 
 fn own_name(name: String) -> String
   parts = split(name, ".")

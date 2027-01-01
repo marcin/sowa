@@ -102,10 +102,10 @@ fn real_shape(real: Reals, shape: TypeExpr) -> Bool
       if has_key(real.names, t.name) || real_shapes(real, t.args)
         return true
       match t.cond
-        Cond c =>
-          if real_expr(real, c.test)
+        Expr c =>
+          if real_expr(real, c)
             return true
-        NoCond => _ = t
+        NoExpr => _ = t
       match t.fields
         Fields f => return real_fields(real, f.list)
         NoFields => return false

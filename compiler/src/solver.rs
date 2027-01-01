@@ -278,7 +278,7 @@ fn solve_conj(w: &World, lits: &[F], nonneg: &BTreeSet<Var>) -> Conj {
     if gave_up { Conj::Unknown } else { Conj::Unsat }
 }
 
-// Czy koniunkcja `new` pociąga koniunkcję `old`? Warunki muszą mieć parametr nazwany value.
+// Czy koniunkcja `new` pociąga koniunkcję `old`?
 // `num` mówi, czy term (value, value.pole, parametr) jest liczbą, a jeśli tak, to jaką.
 // `dom` podaje warianty termu, którego typ to unia wariantów bez danych.
 pub fn implies(
@@ -360,7 +360,7 @@ mod tests {
         let Item::Type(t) = &f.items[0] else { panic!() };
         let TypeBody::Rhs(ts) = &t.body else { panic!() };
         let TypeExpr::Name { cond, .. } = &ts[0] else { panic!() };
-        cond.iter().map(|c| c.expr.clone()).collect()
+        cond.as_deref().cloned().into_iter().collect()
     }
 
     fn int(e: &Expr) -> Option<Num> {

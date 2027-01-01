@@ -42,5 +42,3 @@ fn named(name: String) -> TypeExpr
 fn alts(shape: TypeExpr) -> List<TypeExpr>
   desc Człony unii, a dla innego typu on sam.
 
-fn to_value(test: Expr, param: String) -> Expr
-  desc Warunek typu z parametrem `param` jako warunek z value.

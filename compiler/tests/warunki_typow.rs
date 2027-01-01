@@ -284,7 +284,7 @@ fn own(pct: Int(pct >= 0)) -> Int  // błąd: nieznana nazwa pct; w typie parame
 fn later(low: Int(value <= high), high: Int) -> Int  // błąd: nieznana nazwa high
   return high - low
 
-fn other(pct: Int(n => n >= 0), more: Int(value >= pct)) -> Int
+fn other(pct: Int(value >= 0), more: Int(value >= pct)) -> Int
   return more - pct
 ",
     );
@@ -302,13 +302,13 @@ type Span
   value: Int(value >= 0)
   top: Int(value > 3)
 
-fn own(value: Int(value >= 0), n: Int(r => r > 1)) -> Small
+fn own(value: Int(value >= 0), n: Small) -> Small
   return 1
 
 fn result(value: Int) -> Int(value >= 0)  // błąd: w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej
   return 1
 
-fn named(value: Int, x: Int(r => r <= value)) -> Int  // błąd: w warunku typu `value` to sprawdzana wartość
+fn second(value: Int, x: Int(value <= 9)) -> Int  // błąd: w warunku typu `value` to sprawdzana wartość
   return x
 
 fn local(n: Int) -> Int
@@ -324,6 +324,22 @@ fn type_name(value: Int) -> Small | NoValue
   return value as Small or return NoValue
 ",
     );
+}
+
+// Sprawdzana wartość nazywa się tylko value, więc warunek z własną nazwą to błąd z gotową poprawką.
+#[test]
+fn wlasna_nazwa_w_warunku() {
+    let spec = format!("{}\ntype Even = Int(\n  n => n % 2 == 0)\n", MAIN);
+    let dir = files("warunki-wlasna-nazwa", &[("sowa.toml", TOML), ("src/main.sowa", &spec), ("impl/main.impl.sowa", &format!("{}  terminal.write(\"\")\n", MAIN))]);
+    for (lang, want) in [
+        ("en", "error: src/main.sowa:4: a type condition has no name of its own: remove `n =>` and call the checked value `value`\n"),
+        ("pl", "błąd: src/main.sowa:4: warunek typu nie ma własnej nazwy: usuń `n =>`, a sprawdzaną wartość nazwij `value`\n"),
+    ] {
+        let out = sowa(&dir, &["check", "--lang", lang], b"");
+        assert_eq!(out.code, Some(1), "{}", out.stderr);
+        assert!(out.stderr.contains(want), "{}", out.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // Wydane wcześniej biblioteki mają α zamiast value. To ten sam typ, także dla sowa review.

@@ -549,6 +549,22 @@ Odrzucone nazwy:
 
 - **Kiedy usunąć `α`?** Gdy `slownie`, `postgres`, `iban` i gry z CI wydadzą wersje z `value`. Wtedy wystarczy usunąć po jednej linii z obu lekserów.
 
+## W warunku typu tylko `value` (2027-01-01)
+
+**Stan: zrobione.** Składnia: [Typy z warunkami](design.md#typy-z-warunkami).
+
+Ten sam warunek dało się zapisać na dwa sposoby: `Int(value % 2 == 0)` i z własną nazwą, `Int(n => n % 2 == 0)`. Został pierwszy.
+
+- **Czytelnik musiał znać oba zapisy**, a drugi wygląda jak funkcja, choć to zwykły warunek.
+- **Własna nazwa miała sens przy `α`**: dało się ją wpisać z klawiatury. Słowo `value` też się da.
+- **Nikt jej nie używał.** Poza dokumentacją i testami kompilatora były w repozytorium dwa takie typy, oba w przykładzie, który ten zapis pokazywał. W bibliotekach i aplikacjach z `sowalang` nie było żadnego. Dlatego nie ma okresu przejściowego.
+
+| Pytanie | Decyzja | Odrzucone i dlaczego |
+|---|---|---|
+| stary zapis `n => …` | błąd, który mówi, co usunąć i co wpisać | kompilator nadal go czyta: zostają dwa sposoby, a nie ma kodu, któremu by to pomogło |
+| w warunku widać też parametr `value` | trzeba go nazwać inaczej albo dać warunkowi osobny typ, np. `type Small = Int(value <= 9)` | własna nazwa tylko w tym przypadku: wyjątek, który trzeba znać, a wystarczy inna nazwa parametru |
+| jedna forma w projekcie | pilnuje jej składnia | ustawienie formattera: ten sam typ wyglądałby inaczej w każdym projekcie |
+
 ## Losowe dane do warunku na kilku polach (2027-01-01)
 
 **Stan: zrobione.** Opis: „Losowe dane” w [compiler/README.md](../compiler/README.md).

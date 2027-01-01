@@ -843,7 +843,7 @@ fn convert_with(c: Ctx, s: Low, e: Expr, first: Val, t: PlacedType, to: Kind, al
 
 fn convert_only(t: TypeExpr, to: Kind) -> Bool
   match t
-    NamedType n => return n.cond is NoCond && facts.prim(n.name) is not facts.NoPrim && (to is KInt || to is KBool || to is KText)
+    NamedType n => return n.cond is NoExpr && facts.prim(n.name) is not facts.NoPrim && (to is KInt || to is KBool || to is KText)
     UnionType => return false
 
 fn convert_ask(c: Ctx, s: Low, v: Val, t: PlacedType, has_alt: Bool, out: Operand, yes: Int, no: Int) -> Low
@@ -979,7 +979,7 @@ fn leaf_in(c: Ctx, t: TypeExpr, l: Leaf, depth: Int) -> Leaf
   for a in names.alts(t)
     match a
       NamedType n =>
-        if n.cond is not NoCond || depth > 20
+        if n.cond is not NoExpr || depth > 20
           out = out with more: true
         else
           out = leaf_name(c, n.name, out, depth)

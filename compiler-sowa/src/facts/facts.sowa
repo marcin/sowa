@@ -62,7 +62,7 @@ fn always_returns(steps: List<Stmt>) -> Bool
   example always_returns([ReturnStmt(value: NoExpr, line: 1)])
   example not always_returns([])
 
-fn hints(cond: Cond) -> Hints
+fn hints(cond: Expr) -> Hints
   desc Podpowiedzi z warunku typu. Z kilku o tym samym wygrywa ostatnia.
 
 fn copy_loop(cond: Expr, body: List<Stmt>, env: names.Env) -> MaybeCopyLoop

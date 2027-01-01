@@ -17,18 +17,9 @@ type Diag
   line: Int(value >= 0)
   message: Text
 
-type TypeExpr = NamedType(name: String, args: List<TypeExpr>, cond: MaybeCond, fields: MaybeFields, line: Int)
+type TypeExpr = NamedType(name: String, args: List<TypeExpr>, cond: MaybeExpr, fields: MaybeFields, line: Int)
   | UnionType(alts: List<TypeExpr>)
-  desc Typ. Pola ma tylko wariant w definicji unii, np. `Paid(date: Date)`.
-
-type MaybeCond = NoCond | Cond
-
-type Cond
-  desc Warunek typu, np. `Int(value >= 0)`. named: autor sam nazwał parametr, inaczej nazywa się `value`.
-
-  param: String
-  named: Bool
-  test: Expr
+  desc Typ. cond to warunek, np. `Int(value >= 0)`. Pola ma tylko wariant w definicji unii, np. `Paid(date: Date)`.
 
 type MaybeFields = NoFields | Fields(list: List<Field>)
 

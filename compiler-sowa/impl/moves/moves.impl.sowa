@@ -625,11 +625,11 @@ fn add_type(t: TypeExpr, found: List<Read>) -> List<Read>
         all = add_type(x.shape, all)
   return all
 
-fn add_cond(cond: MaybeCond, found: List<Read>) -> List<Read>
+fn add_cond(cond: MaybeExpr, found: List<Read>) -> List<Read>
   match cond
-    NoCond => return found
+    NoExpr => return found
     // Sprawdzana wartość to nie zmienna funkcji, która nazywa się tak samo.
-    Cond c => return found + add_reads(c.test, anywhere(), pinned(), []).filter(r => r.name != c.param)
+    Expr c => return found + add_reads(c, anywhere(), pinned(), []).filter(r => r.name != "value")
 
 fn fields_of(fields: MaybeFields) -> List<Field>
   match fields

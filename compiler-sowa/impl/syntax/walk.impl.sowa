@@ -93,8 +93,8 @@ fn add_type(found: List<Expr>, shape: TypeExpr) -> List<Expr>
     NamedType t =>
       var out = add_types(found, t.args)
       match t.cond
-        Cond c => out = add_expr(out, c.test)
-        NoCond => _ = shape
+        Expr c => out = add_expr(out, c)
+        NoExpr => _ = shape
       match t.fields
         Fields f =>
           for field in f.list

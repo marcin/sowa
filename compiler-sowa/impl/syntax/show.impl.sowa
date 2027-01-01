@@ -93,10 +93,10 @@ fn show_type(shape: TypeExpr) -> String
 fn show_types(shapes: List<TypeExpr>) -> String
   return list(shapes.map(t => show_type(t)))
 
-fn show_cond(cond: MaybeCond) -> String
+fn show_cond(cond: MaybeExpr) -> String
   match cond
-    NoCond => return "None"
-    Cond c => return some(record("Cond", ["param: " + debug(c.param), "named: " + to_string(c.named), "expr: " + show_expr(c.test)]))
+    NoExpr => return "None"
+    Expr c => return some(show_expr(c))
 
 fn show_maybe_fields(fields: MaybeFields) -> String
   match fields

@@ -157,19 +157,19 @@ fn type_uses(s: Uses, shape: TypeExpr) -> Uses
         out = told(out, t.line, Text(en: "unknown type " + t.name, pl: "nieznany typ " + t.name))
       out = types_uses(out, t.args)
       match t.cond
-        NoCond => return out
-        Cond c => return cond_uses(out, c, t.line)
+        NoExpr => return out
+        Expr c => return cond_uses(out, c, t.line)
 
-fn cond_uses(s: Uses, cond: Cond, line: Int) -> Uses
+fn cond_uses(s: Uses, cond: Expr, line: Int) -> Uses
   outer = s.own
   was = s.in_cond
   var inner = s with own: [], in_cond: true
-  if is_visible(s, "value") && has_key(moves.expr_names(cond.test), "value")
+  if is_visible(s, "value") && has_key(moves.expr_names(cond), "value")
     inner = told(inner, line, Text(
       en: "in a type condition `value` is the value being checked; give the other `value` a different name",
       pl: "w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej",
     ))
-  return back_to(expr_uses(show(inner, cond.param), cond.test), outer) with in_cond: was
+  return back_to(expr_uses(show(inner, "value"), cond), outer) with in_cond: was
 
 // ---------- instrukcje ----------
 

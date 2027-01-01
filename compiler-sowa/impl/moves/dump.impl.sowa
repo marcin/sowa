@@ -196,8 +196,8 @@ fn walk_type(start: Walk, t: TypeExpr, scope: Names) -> Walk
     NamedType n =>
       var w = walk_types(start, n.args, scope)
       match n.cond
-        Cond c => w = walk(w, c.test, scope)
-        NoCond => _ = n
+        Expr c => w = walk(w, c, scope)
+        NoExpr => _ = n
       match n.fields
         Fields f => return walk_types(w, f.list.map(x => x.shape), scope)
         NoFields => return w

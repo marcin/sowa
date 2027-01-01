@@ -113,13 +113,13 @@ impl<'a> Uses<'a> {
         }
         args.iter().for_each(|a| self.ty(a));
         let Some(c) = cond else { return };
-        if self.has(VALUE) && crate::moves::expr_names(&c.expr).contains(VALUE) {
+        if self.has(VALUE) && crate::moves::expr_names(c).contains(VALUE) {
             self.err(line, tr("in a type condition `value` is the value being checked; give the other `value` a different name", "w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej"));
         }
         let was = std::mem::replace(&mut self.in_cond, true);
         self.scopes.push(HashSet::new());
-        self.declare(&c.param);
-        self.expr(&c.expr);
+        self.declare(VALUE);
+        self.expr(c);
         self.scopes.pop();
         self.in_cond = was;
     }
