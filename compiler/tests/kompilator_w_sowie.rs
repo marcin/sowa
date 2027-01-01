@@ -202,6 +202,18 @@ mod bootstrap {
                 ("impl/main.impl.sowa", "fn main(terminal: Terminal, web: Server)\n  terminal.write(\"\")\n"),
             ],
         ),
+        // Typ z `is` w warunku innego typu: każde miejsce użycia ma w danych programu własny opis.
+        (
+            "typ-w-warunku",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", "type Size = Int(α >= 1 && α <= 9 && α % 2 == 1)\ntype Table\n  rows: Int\n  cols: Int\ntype Square = Table(α.rows == α.cols && α.rows is Size)\n\nfn main(terminal: Terminal)\nfn square(size: Size) -> Square(α.rows == size) | Int\nfn area(square: Square) -> Int\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  match square(3)\n    Square s => terminal.write(to_string(area(s)) + \"\\n\")\n    Int n => terminal.write(to_string(n))\n\nfn square(size: Size) -> Square(α.rows == size) | Int\n  t = Table(rows: size, cols: size)\n  if t is Square\n    return t\n  return 0\n\nfn area(square: Square) -> Int\n  return square.rows * square.cols\n",
+                ),
+            ],
+        ),
     ];
     const LIMITS_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[test]\ncases = 0\n\n[program]\nmax_second = 1\nmax_seconds = 0\nmax_memory_mb = \"1\"\nmax_memory_mb = 1000000001\nmax_request_seconds = 2\n";
 
