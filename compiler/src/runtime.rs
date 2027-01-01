@@ -9210,12 +9210,16 @@ thread_local! {
     // Bieżące żądanie skończyło się przez ten limit.
     static TOO_LONG: Cell<bool> = const { Cell::new(false) };
 }
+// Czas się skończył albo zaraz się skończy: libcurl liczy w całych milisekundach, więc czekanie może się skończyć
+// odrobinę przed czasem, a z wysłania w ostatniej chwili i tak nie będzie już odpowiedzi.
+#[cfg(not(sowa_mini))]
+fn too_late(end: std::time::Instant) -> bool {
+    end <= std::time::Instant::now() + std::time::Duration::from_millis(5)
+}
 #[cfg(not(sowa_mini))]
 fn request_in_time() -> Result<(), Ctl> {
-    // libcurl liczy w całych milisekundach, więc czekanie może się skończyć odrobinę przed czasem.
-    let soon = || std::time::Instant::now() + std::time::Duration::from_millis(5);
     match (UNTIL.get(), limits::request_limit()) {
-        (Some(t), Some(l)) if t <= soon() => {
+        (Some(t), Some(l)) if too_late(t) => {
             TOO_LONG.set(true);
             terr(format!("żądanie trwało dłużej niż {} s ({})", l.value, l.from))
         }
@@ -9382,8 +9386,14 @@ impl Srv<'_> {
             } else {
                 -1
             };
+            if let Some(c) = self.crew {
+                c.away(before);
+            }
             let n = self.poll.wait(self.crew.map_or(ms, |c| c.wait_ms(ms)));
             self.tick();
+            if let Some(c) = self.crew {
+                c.back(self.now);
+            }
             for i in 0..n {
                 self.left = n - i - 1;
                 let fd = self.poll.fd(i);
@@ -10658,6 +10668,8 @@ mod crew {
         }
         pub fn event(&self, _: c_int, _: c_int) {}
         pub fn turn(&self) {}
+        pub fn away(&self, _: std::time::Instant) {}
+        pub fn back(&self, _: std::time::Instant) {}
         pub fn sweep(&self) {}
         pub fn wait_ms(&self, ms: i64) -> i64 {
             ms
@@ -10681,6 +10693,10 @@ mod crew {
     const NONE: usize = usize::MAX;
     // CURLE_OPERATION_TIMEDOUT
     const TIMED_OUT: c_int = 28;
+    // Ile obcy serwer ma na odpowiedź. Przerwa, w której pętla nie patrzyła na sieć, bo pracował program, nie liczy się,
+    // jeśli trwała co najmniej STALL.
+    const ANSWER: Duration = Duration::from_secs(10);
+    const STALL: Duration = Duration::from_secs(1);
     // Ile zapytań wysyła naraz libcurl, a reszta czeka w `queue`. W macOS systemowy libcurl czeka przez select, więc
     // nie umie użyć deskryptora od LOW_FILES w górę. Dlatego połączenia klientów dostają tam wyższe numery.
     const LINES: usize = if cfg!(target_os = "macos") { 900 } else { MOST };
@@ -10718,16 +10734,18 @@ mod crew {
         fixed: RefCell<Vec<usize>>,
         // Zadania, które mogą iść dalej.
         ready: RefCell<VecDeque<usize>>,
-        // Zapytanie libcurl → zadanie, które na nie czeka.
-        sent: RefCell<HashMap<usize, usize>>,
+        // Zapytanie libcurl → zadanie, które na nie czeka, i od kiedy.
+        sent: RefCell<HashMap<usize, (usize, Instant)>>,
         // Zapytania ponad LINES, razem z ich zadaniami.
         queue: RefCell<VecDeque<(*mut u8, usize)>>,
         mail: OnceCell<Mail>,
         // Deskryptory, których pilnuje libcurl, i chwila, w której chce znowu pracować.
         files: RefCell<HashMap<c_int, c_int>>,
         until: Cell<Option<Instant>>,
-        // Najbliższy koniec limitu czasu wśród żądań, które czekają.
+        // Najbliższy koniec czasu wśród zapytań i żądań, które czekają.
         soon: Cell<Option<Instant>>,
+        // Kiedy pętla ostatnio dostała zdarzenia z sieci.
+        seen: Cell<Instant>,
         // Skończyło się żądanie ze śladem, więc te, które na nie czekały, mogą zacząć od nowa.
         freed: Cell<bool>,
         // Wynik ostatniego żądania bez śladu: na co czeka, czy pisało i czy nie udało się zatwierdzić wspólnego zapisu.
@@ -10898,6 +10916,7 @@ mod crew {
             files: RefCell::default(),
             until: Cell::new(None),
             soon: Cell::new(None),
+            seen: Cell::new(Instant::now()),
             freed: Cell::new(false),
             want: RefCell::default(),
             wrote: Cell::new(false),
@@ -11027,6 +11046,10 @@ mod crew {
                 t.inside.set(t.inside.get() - 1);
                 if t.inside.get() == 0 {
                     t.gone.set(false);
+                    // Skończyła się bez wysłania. Gdy `waits` jest ustawione, zaraz zacznie się od nowa i dalej czeka.
+                    if let Some((crew, _)) = current().filter(|_| t.waits.get() == NONE) {
+                        crew.calmed(t);
+                    }
                 }
             }
         }
@@ -11380,8 +11403,16 @@ mod crew {
         fn flow(&self) {
             while self.sent.borrow().len() < LINES {
                 let Some((easy, t)) = self.queue.borrow_mut().pop_front() else { return };
-                self.sent.borrow_mut().insert(easy as usize, t);
-                self.limit(easy, t, 10000);
+                if self.until(t).is_some_and(too_late) {
+                    self.give(t, easy, TIMED_OUT);
+                    continue;
+                }
+                // Czasu pilnuje `expire`. Libcurl liczyłby też przerwy, w których nikt nie odbierał odpowiedzi.
+                // SAFETY: easy żyje, dopóki zadanie nie dostanie wyniku.
+                _ = curl().map(|lib| unsafe { (lib.setopt)(easy, CURLOPT_TIMEOUT_MS, 0 as c_long) });
+                let now = Instant::now();
+                self.sent.borrow_mut().insert(easy as usize, (t, now));
+                self.remind(Some(now + ANSWER));
                 // SAFETY: easy żyje, dopóki zadanie nie dostanie wyniku.
                 let added = self.net().is_some_and(|(m, h)| unsafe { (m.add)(*h, easy) } == 0);
                 if !added {
@@ -11389,36 +11420,54 @@ mod crew {
                 }
             }
         }
-        // Skraca czas zapytania, które czekało w kolejce, do tego, co zostało żądaniu z limitem.
-        fn limit(&self, easy: *mut u8, t: usize, most: c_long) {
-            let Some(until) = self.until(t) else { return };
-            let left = until.saturating_duration_since(Instant::now()).as_millis() as c_long;
-            // SAFETY: easy żyje, dopóki zadanie nie dostanie wyniku.
-            _ = curl().map(|lib| unsafe { (lib.setopt)(easy, CURLOPT_TIMEOUT_MS, left.clamp(1, most)) });
+        // Przed czekaniem na zdarzenia i zaraz po nim.
+        pub fn away(&self, now: Instant) {
+            if now.duration_since(self.seen.get()) >= STALL {
+                for (_, from) in self.sent.borrow_mut().values_mut() {
+                    *from += now.saturating_duration_since(self.seen.get().max(*from));
+                }
+            }
+        }
+        pub fn back(&self, now: Instant) {
+            self.seen.set(now);
         }
         fn done(&self, easy: *mut u8, code: c_int) {
-            let Some(t) = self.sent.borrow_mut().remove(&(easy as usize)) else { return };
+            let Some((t, _)) = self.sent.borrow_mut().remove(&(easy as usize)) else { return };
             self.give(t, easy, code);
         }
         fn give(&self, t: usize, easy: *mut u8, code: c_int) {
             self.task(t).got.borrow_mut().push_back((easy, code));
             self.wake(t);
         }
-        // Żądanie z limitem czasu, które czeka, ma się obudzić najpóźniej w tej chwili.
+        // Pętla ma się obudzić najpóźniej w tej chwili.
         pub fn remind(&self, at: Option<Instant>) {
             if let Some(at) = at {
                 self.soon.set(Some(self.soon.get().map_or(at, |s| s.min(at))));
             }
         }
-        // Budzi żądania, którym skończył się czas w kolejce do wysłania albo w czekaniu na koniec innego żądania.
-        // Zapytań, które już wyszły, pilnuje libcurl.
+        // Kończy zapytania i budzi żądania, którym skończył się czas. Poczty, która już wyszła, pilnuje libcurl. Czas
+        // liczy się do chwili, z której są ostatnie zdarzenia, a nie do teraz: odpowiedź, która przyszła później, trzeba
+        // jeszcze odebrać.
         fn expire(&self) {
-            let now = Instant::now();
+            let now = self.seen.get();
             if self.soon.get().is_none_or(|s| s > now) {
                 return;
             }
             self.soon.set(None);
             let over = |t: usize| self.until(t).is_some_and(|u| u <= now);
+            let mut late = vec![];
+            for (easy, (t, from)) in self.sent.borrow().iter() {
+                if over(*t) || *from + ANSWER <= now {
+                    late.push(*easy as *mut u8);
+                } else {
+                    self.remind(Some(*from + ANSWER));
+                }
+            }
+            for easy in late {
+                // SAFETY: zapytanie jest w `sent`, więc libcurl jeszcze je ma, a teraz nie woła żadnej naszej funkcji.
+                _ = self.net().map(|(m, h)| unsafe { (m.remove)(*h, easy) });
+                self.done(easy, TIMED_OUT);
+            }
             let mut out = vec![];
             for q in [Some(&self.queue), self.mail.get().map(|m| &m.later)].into_iter().flatten() {
                 q.borrow_mut().retain(|x| !over(x.1) || { out.push(*x); false });
@@ -11443,7 +11492,15 @@ mod crew {
             while mail.busy.get() < MAILS {
                 let Some((easy, t)) = mail.later.borrow_mut().pop_front() else { return };
                 // Limit żądania liczy się też, gdy wiadomość czekała w kolejce.
-                self.limit(easy, t, 20000);
+                if let Some(until) = self.until(t) {
+                    if too_late(until) {
+                        self.give(t, easy, TIMED_OUT);
+                        continue;
+                    }
+                    let left = until.saturating_duration_since(Instant::now()).as_millis() as c_long;
+                    // SAFETY: easy żyje, dopóki zadanie nie dostanie wyniku.
+                    _ = curl().map(|lib| unsafe { (lib.setopt)(easy, CURLOPT_TIMEOUT_MS, left.clamp(1, 20000)) });
+                }
                 let (job, perform, out) = (easy as usize, mail.perform, mail.write.clone());
                 let go = move || {
                     // SAFETY: zadanie czeka z `easy` i z treścią wiadomości, aż przyjdzie ten wynik.
@@ -11485,7 +11542,11 @@ mod crew {
         }
         // Po zdarzeniach: czas libcurl i skończone zapytania.
         pub fn turn(&self) {
+            self.take();
             self.expire();
+            self.flow();
+        }
+        fn take(&self) {
             if self.sent.borrow().is_empty() && self.until.get().is_none() {
                 return;
             }
@@ -11501,7 +11562,7 @@ mod crew {
                 unsafe {
                     let msg = (m.read)(*h, &mut left);
                     if msg.is_null() {
-                        return self.flow();
+                        return;
                     }
                     let (what, easy, code) = ((*msg).what, (*msg).easy, (*msg).result);
                     if what == 1 {
@@ -11582,7 +11643,7 @@ const CURLOPT_CONNECTTIMEOUT_MS: c_int = 156;
 #[cfg(not(sowa_mini))]
 const CURLOPT_SERVER_RESPONSE_TIMEOUT: c_int = 112;
 #[cfg(not(sowa_mini))]
-const CURLOPT_SERVER_RESPONSE_TIMEOUT_MS: c_int = 299;
+const CURLOPT_SERVER_RESPONSE_TIMEOUT_MS: c_int = 324;
 #[cfg(not(sowa_mini))]
 const CURLOPT_NOPROGRESS: c_int = 43;
 #[cfg(not(sowa_mini))]

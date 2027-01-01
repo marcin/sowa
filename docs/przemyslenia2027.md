@@ -42,6 +42,7 @@ Sowa nie ma własnej, wspólnej bazy. Aplikacja ma bazę tylko wtedy, gdy wpisze
 - **Kompilator sprawdza, czy po wysłaniu zapytanie może jeszcze coś zapisać.** Jeśli tak, runtime pamięta klucze, które zapytanie czytało i zapisywało. Inne zapytanie, które chce taki klucz zmienić albo przeczytać go przed własnym wysłaniem, czeka na koniec pierwszego.
 - **Zapytanie, które nic jeszcze nie wysłało, może zacząć od nowa**, bo nie zostawiło śladu. Tak samo działa [wspólny zapis](przemyslenia.md#inne-decyzje). Dzięki temu drugie kliknięcie „wyślij” widzi fakturę już wysłaną.
 - **Transakcja, która zostawia ślad w środku, zaczyna dopiero wtedy, gdy nikt inny niczego nie trzyma.** Ślad to wysłanie albo zapis do drugiej bazy. Po nim transakcji nie da się już powtórzyć, a czekać z otwartą nie wolno, bo jej cofnięcie zabrałoby też cudze zapisy. Inne zapytania nie zostawiają w tym czasie śladu, więc transakcja na pewno się doczeka.
+- **Limitu 10 s na odpowiedź pilnuje serwer, a nie libcurl.** Libcurl liczy też czas, gdy wątek był zajęty i nikt nie odbierał odpowiedzi. Program dostawał wtedy `HttpError`, choć wysłanie się udało, i mógł wysłać drugi raz.
 
 ### Dwa kłopoty, których to pilnuje
 

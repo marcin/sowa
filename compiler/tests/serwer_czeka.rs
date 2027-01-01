@@ -45,6 +45,7 @@ fn handle(req: Request, db: Db, other: Db, api: Http, mail: Mailer, files: Files
     Post, ["both", key]       => return both(key, db, other)
     Post, ["hold", key]       => return hold(key, other, api)
     Post, ["nested", key]     => return nested(key, db, other)
+    Post, ["once", key]       => return once(key, db, api)
     Get,  ["other", c, key]   => return Ok(body: other.get<Int>(c, key: key) as Int or return NotFound(body: key))
     Post, ["get", key]        => return Ok(body: ask("/" + key, api))
     Post, ["pair", key]       =>
@@ -140,6 +141,16 @@ fn both(key: String, db: Db, other: Db) -> Response
     return old + 1
   ) as Int or return Unavailable(body: "baza")
   return Ok(body: done)
+
+// Wysyła w transakcji, jeśli klucza jeszcze nie ma, a potem drugi raz poza nią.
+fn once(key: String, db: Db, api: Http) -> Response
+  done = db.transaction(tx =>
+    old = tx.get<Int>("docs", key: key) as Int or 0
+    if old > 0
+      return "było"
+    return ask("/" + key, api)
+  ) as String or return Unavailable(body: "baza")
+  return Ok(body: done + " " + ask("/late" + key, api))
 
 fn hold(key: String, other: Db, api: Http) -> Response
   old = other.get<Int>("c", key: key) as Int or 0
@@ -449,6 +460,21 @@ fn same_key(name: &str, srv: &Server, far: &Far) {
     assert_eq!(srv.ask("GET /docs/1", "").body, "5", "{}", name);
     assert_eq!((far.count("/1"), far.count("/b1"), far.count("/2")), (1, 1, 1), "{}", name);
 
+    // Transakcja, która po czekaniu nie ma już czego wysyłać, przestaje wstrzymywać innych, gdy się skończy.
+    far.close();
+    srv.ask("PUT /docs/c1", "");
+    let first = ask(srv, "POST /cross/c1/c2", "");
+    far.came("/c1", 1);
+    let mut once = ask(srv, "POST /once/c2", "");
+    assert!(silent(&mut once), "{}", name);
+    far.open("/c1");
+    assert_eq!(body(first), ok("/c1"), "{}", name);
+    far.came("/latec2", 1);
+    far.open("/free");
+    assert_eq!(body(ask(srv, "POST /get/free", "")), ok("/free"), "{}", name);
+    far.open("/latec2");
+    assert_eq!((body(once), far.count("/c2")), (ok("było /latec2"), 0), "{}", name);
+
     // Dwie bazy: zapis do drugiej w środku transakcji robi się raz, choć transakcja trafia na cudze dane.
     srv.ask("PUT /docs/u", "");
     let first = ask(srv, "POST /send/u", "");
@@ -582,6 +608,8 @@ fn limit_czasu_zadania() {
         // To żądanie czeka na koniec poprzedniego, a potem nie ma już czasu.
         let blocked = ask(&srv, "POST /send/w", "");
         assert_eq!(srv.ask("GET /docs/w", "").body, "0", "{}", name);
+        let out = *mails.lock().unwrap();
+        assert!(out <= 32 || t.elapsed() > Duration::from_millis(900), "{}: {}", name, out);
         assert_eq!(body(soft), ok("HttpError"), "{}", name);
         assert_eq!(body(hard), (503, "Żądanie trwało za długo.".into()), "{}", name);
         // Po błędzie sieci program może jeszcze zapisać wynik.
@@ -590,11 +618,19 @@ fn limit_czasu_zadania() {
         for c in letters {
             assert_eq!(body(c), (502, "poczta".into()), "{}", name);
         }
-        assert!(*mails.lock().unwrap() <= 32, "{}", name);
         let took = t.elapsed();
         assert!(took > Duration::from_millis(900) && took < Duration::from_secs(4), "{}: {:?}", name, took);
         assert_eq!(far.count("/b"), 1, "{}", name);
         assert_eq!(srv.ask("GET /docs/w", "").body, "1", "{}", name);
+        // Milczący serwer pocztowy nie przedłuża limitu. Libcurl w Linuksie bywa starszy i liczy tu pełne sekundy.
+        if cfg!(target_os = "macos") {
+            let quick = (0..3).any(|_| {
+                let t = Instant::now();
+                assert_eq!(body(ask(&srv, "POST /mail/ola", "")), (502, "poczta".into()), "{}", name);
+                t.elapsed() < Duration::from_millis(1700)
+            });
+            assert!(quick, "{}", name);
+        }
         // threads.map w transakcji czeka, trzymając wątek, ale to nie jest liczenie.
         far.open("/pa");
         assert_eq!(body(ask(&srv, "POST /pair/p", "")), ok("2"), "{}", name);
@@ -612,6 +648,39 @@ fn limit_czasu_zadania() {
             assert!(err.contains(want), "{}: {}", name, err);
         }
     }
+}
+
+// Obcy serwer ma na odpowiedź dziesięć sekund, ale nie liczy się czas, gdy transakcja z wysłaniem trzymała wątek i nikt
+// tej odpowiedzi nie odbierał. Inaczej program uznałby, że wysłanie się nie udało, i wysłał drugi raz.
+#[test]
+fn dziesiec_sekund_na_odpowiedz() {
+    let far = Far::new();
+    let dir = project_for("czeka-dlugo", "memory", far.port, 1);
+    let exe = build(&dir).remove(0);
+    let start = || {
+        let mut c = Command::new(&exe);
+        c.current_dir(&dir);
+        Server::start(c)
+    };
+    let (srv, calm) = (start(), start());
+    let t = Instant::now();
+    let never = ask(&calm, "POST /get/never", "");
+    let (during, after) = (ask(&srv, "POST /get/during", ""), ask(&srv, "POST /get/after", ""));
+    ["/never", "/during", "/after"].iter().for_each(|p| far.came(p, 1));
+    std::thread::sleep(Duration::from_millis(1500));
+    let inside = ask(&srv, "POST /inside/i", "");
+    far.came("/i", 1);
+    far.open("/during");
+    std::thread::sleep(Duration::from_millis(9200));
+    far.open("/i");
+    assert_eq!(body(inside), ok("1"));
+    assert_eq!(body(during), ok("/during"));
+    std::thread::sleep(Duration::from_millis(500));
+    far.open("/after");
+    assert_eq!(body(after), ok("/after"));
+    // Bez takiej przerwy czekanie kończy się po dziesięciu sekundach.
+    assert_eq!(body(never), ok("HttpError"));
+    assert!(t.elapsed() > Duration::from_secs(10) && t.elapsed() < Duration::from_secs(16), "{:?}", t.elapsed());
 }
 
 // Osiemset żądań czeka naraz, a serwer dalej odpowiada od razu. Tysiąc wiadomości w kolejce nie zatrzymuje Http.

@@ -670,6 +670,7 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 - **Dane, które zapytanie przeczytało przed wysłaniem i zapisze po nim, są do jego końca jego.** Drugie kliknięcie „wyślij” dla tej samej faktury czeka, a potem widzi `sent: true`. Faktura nie wyjdzie dwa razy i żaden zapis nie zginie. Inna faktura nie czeka.
 - **Zwykły odczyt nigdy nie czeka.** Gdy zapytanie zapisało coś przed wysłaniem, inne mogą to już zobaczyć.
 - **`Http` i `Mailer` w `db.transaction` wstrzymują wszystkich**, bo transakcja trzyma całą bazę. Wysyłaj przed transakcją albo po niej. Transakcja, która wysyła coś w środku albo zapisuje do drugiej bazy, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
+- **Obcy serwer ma 10 s na odpowiedź.** Potem program dostaje `HttpError`. Czas, gdy serwer przez co najmniej sekundę zajmuje się czymś innym, np. długim liczeniem, się nie liczy.
 - **Dwa zapytania, które potrzebują nawzajem swoich danych**, nie czekają na siebie bez końca. Jedno może się skończyć błędem „wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci”.
 - **Zatrzymany program nie dokończy zapytań, które czekały.** Gdy faktura wyszła, a program stanął przed `save`, w bazie nie ma śladu wysyłki. Tak samo było, gdy zapytania szły po jednym.
 - Naraz może czekać 4000 zapytań, a na macOS 900 połączeń z obcymi serwerami. E-maili wysyła się naraz najwyżej 32. Reszta czeka w kolejce.
@@ -728,9 +729,11 @@ max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie
 - Po przekroczeniu program wypisuje na stderr powód i skąd jest limit, np. `[sowa] program działał dłużej niż 10 s (max_seconds w sowa.toml)`, i kończy się z kodem 124 (czas) albo 137 (pamięć).
 - Czas to zwykły zegar od startu programu, razem z czekaniem na klawiaturę i sieć. Serwer też zatrzyma się po `max_seconds`.
 - **`max_request_seconds` liczy czas jednego zapytania w serwerze**, więc wymaga zasobu `Server`:
-  - czekanie na `Http` i `Mailer`, także w kolejce, kończy się po tym czasie zwykłym błędem (`HttpError`, `MailTimeout`), więc program może jeszcze zapisać, że się nie udało. E-mail do serwera, który zamilkł, może potrwać sekundę dłużej,
+  - czekanie na `Http` i `Mailer`, także w kolejce, kończy się po tym czasie zwykłym błędem (`HttpError`, `MailTimeout`), więc program może jeszcze zapisać, że się nie udało. Ze starszym libcurl e-mail do serwera, który zamilkł, może potrwać sekundę dłużej,
   - po takim błędzie nie wiadomo, czy druga strona nie dostała wiadomości: mogła ją przyjąć, a tylko nie zdążyć odpowiedzieć,
   - próba wysłania czegoś po tym czasie kończy zapytanie kodem 503,
+  - czas liczy się od chwili, gdy serwer zaczyna zapytanie, więc nie obejmuje czekania, aż skończy liczyć poprzednie,
+  - `threads.map` wysyła naraz tylko w programie z `sowa build` i `run --release`. W `sowa run` i z `--native` wysyła po kolei, więc to samo zapytanie może się tam nie zmieścić w limicie,
   - zapytanie, które tyle samo czasu liczy bez przerwy, kończy cały program z kodem 124. Nie da się go bezpiecznie przerwać w połowie, a serwer i tak nikomu wtedy nie odpowiada. Program na serwerze powinno więc wznawiać coś z zewnątrz, np. systemd.
 - Limitów pilnuje osobny wątek, którego bez limitów nie ma. Program bez nich działa tak samo szybko jak przedtem.
 - Pamięć jest mierzona co 0,2–50 ms, tym częściej, im bliżej limitu, więc program może go przekroczyć o kilka MB. Na macOS liczy się to, co pokazuje Monitor aktywności, a na Linuksie RSS, bez pamięci przeniesionej do swapu.
