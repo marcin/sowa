@@ -619,10 +619,10 @@ function $form_parse(s) {
   return root;
 }
 
-// Obiekt z kluczami 0, 1, ... z formularza albo tablica z JSON.
-function $as_array(j) {
+// Lista z JSON-a to tylko `[...]`. Lista z formularza to obiekt z kluczami 0, 1, ...
+function $as_array(j, mode) {
   if (Array.isArray(j)) return j;
-  if (j && typeof j === "object" && !(j instanceof $JNum)) {
+  if (mode === "form" && j && typeof j === "object" && !(j instanceof $JNum)) {
     const ks = Object.keys(j);
     if (ks.every((k) => /^\d+$/.test(k))) return ks.map(Number).sort((a, b) => a - b).map((k) => j[k]);
   }
@@ -651,7 +651,7 @@ function $from_json(d, j, mode) {
       bad();
     }
     case "list": {
-      const a = $as_array(j);
+      const a = $as_array(j, mode);
       if (!a) bad();
       return a.map((x) => $from_json(d.e, x, mode));
     }

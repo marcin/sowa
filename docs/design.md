@@ -220,7 +220,7 @@ tables = body as List<RateTable> or return StrangeAnswer
 - **Dane, które nie pasują do typu, dają to, co stoi po `or`.** Tak działa niepoprawny JSON, brak pola i niespełniony warunek. Pola, których nie ma w typie, są pomijane.
 - **Liczba w cudzysłowie to w JSON-ie tekst**, więc `{"order": "5"}` nie pasuje do `order: Int`. W formularzu wszystko jest tekstem, więc tam `order=5` pasuje. Kwotę (`Money`) wolno wziąć w cudzysłów także w JSON-ie, bo tak zapisuje ją wiele serwerów.
 - **Niepusty tekst bez `=` nie jest formularzem** i nie pasuje do żadnego rekordu. Pusty tekst to formularz bez żadnego pola.
-- **Listę i słownik czyta się tylko z JSON-a**: listę z `[...]`, a słownik z `{...}`. Pusty tekst, formularz ani `{}` nie dają pustej listy, więc odpowiedź z błędem nie wygląda jak brak danych.
+- **Listę i słownik czyta się tylko z JSON-a**: listę z `[...]`, a słownik z `{...}`. Pusty tekst, formularz ani `{}` nie dają pustej listy, więc odpowiedź z błędem nie wygląda jak brak danych. Pole z listą też czyta się w JSON-ie tylko z `[...]`.
 - **JSON i formularz mogą mieć najwyżej 1000 poziomów zagnieżdżenia.** Głębsze nie pasują do żadnego typu.
 
 ### Brak wartości: `NoValue`
