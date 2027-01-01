@@ -4,6 +4,7 @@
 // dostają nazwę z kropką, a check i generatory kodu widzą zwykłe funkcje i typy. Bez przedrostka pisze się
 // nazwy z własnego katalogu i z plików, które leżą wprost w src/.
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::library::{self, Names};
 use crate::project::Project;
@@ -27,7 +28,7 @@ pub fn hint<'a>(name: &str, known: impl Iterator<Item = &'a String>) -> String {
     let mut all: Vec<&str> = known.filter(fits).map(|k| k.as_str()).collect();
     all.sort_unstable();
     all.dedup();
-    if all.is_empty() { String::new() } else { format!("; jest {}", all.join(" i ")) }
+    if all.is_empty() { String::new() } else { t!("; found {}", "; jest {}", all.join(tr(" and ", " i "))) }
 }
 
 pub fn attach(p: &mut Project) -> Vec<Diag> {
@@ -45,19 +46,21 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
             if f.is_test {
                 continue;
             }
-            let m = format!("w {}/ jest tylko jeden poziom katalogów; przenieś plik do {}/{}/", root, root, d);
+            let m = t!("{}/ has only one level of directories; move the file to {}/{}/", "w {}/ jest tylko jeden poziom katalogów; przenieś plik do {}/{}/", root, root, d);
             diags.push(Diag::new(&f.path, 0, m));
         } else if !dirs.iter().any(|x| x == d) {
             if !library::good_name(d) {
-                let m = format!("nazwa katalogu {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(d));
+                let m = t!("directory name {} must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+                    "nazwa katalogu {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(d));
                 diags.push(Diag::new(&f.path, 0, m));
             }
             if d == library::RUST && library::any_rust(p) {
-                let m = format!("katalog {}/{} musi nazywać się inaczej, bo w kodzie {}. stoi przed bibliotekami w Ruście", root, d, d);
+                let m = t!("directory {}/{} needs another name, because {}. in the code stands before Rust libraries",
+                    "katalog {}/{} musi nazywać się inaczej, bo w kodzie {}. stoi przed bibliotekami w Ruście", root, d, d);
                 diags.push(Diag::new(&f.path, 0, m));
             }
             if let Some(e) = p.toml.get(library::SECTION).and_then(|es| es.iter().find(|e| e.key == d && !library::is_rust(e))) {
-                let m = format!("{} to także katalog {}/{}; nazwij bibliotekę inaczej: {}", d, root, d, library::renamed(p, e));
+                let m = t!("{} is also the directory {}/{}; give the library another name: {}", "{} to także katalog {}/{}; nazwij bibliotekę inaczej: {}", d, root, d, library::renamed(p, e));
                 diags.push(Diag::new("sowa.toml", e.line, m));
             }
             dirs.push(d.to_string());
@@ -65,7 +68,7 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
     }
     for f in &p.tests {
         if f.module.matches('/').count() > 1 {
-            let m = format!("w {}/ jest tylko jeden poziom katalogów, tak jak w {}/", p.tests_dir, p.src_dir);
+            let m = t!("{}/ has only one level of directories, like {}/", "w {}/ jest tylko jeden poziom katalogów, tak jak w {}/", p.tests_dir, p.src_dir);
             diags.push(Diag::new(&f.path, 0, m));
         }
     }
@@ -96,13 +99,14 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
                 Item::Fn(x) => (&x.name, x.line),
             };
             if root.is_public(name) {
-                let m = format!("{} jest już wprost w {}/, więc w katalogu {} musi nazywać się inaczej", name, p.src_dir, d);
+                let m = t!("{} is already directly in {}/, so in directory {} it needs another name", "{} jest już wprost w {}/, więc w katalogu {} musi nazywać się inaczej", name, p.src_dir, d);
                 diags.push(Diag::new(&f.path, line, m));
             }
         }
         for (v, line) in variants(f) {
             if root.is_public(v) && all[d].variants.contains_key(v) {
-                let m = format!("wariant {} jest już wprost w {}/, więc w katalogu {} musi nazywać się inaczej", v, p.src_dir, d);
+                let m = t!("variant {} is already directly in {}/, so in directory {} it needs another name",
+                    "wariant {} jest już wprost w {}/, więc w katalogu {} musi nazywać się inaczej", v, p.src_dir, d);
                 diags.push(Diag::new(&f.path, line, m));
             }
         }

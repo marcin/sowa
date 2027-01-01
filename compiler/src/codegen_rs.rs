@@ -1278,7 +1278,7 @@ impl<'a> Gen<'a> {
         let ok = self.outer_ok(&conds, ret, "&x", &mut cx);
         let t = self.ty(r, &mut cx);
         let f = format!("r_{}", ident(name));
-        let wh = q(&format!("{}: wynik", name));
+        let wh = q(&format!("{}: result", name));
         let code = format!(
             "\nfn {}(x: {}{}) -> Result<{}, Ctl> {{\n    if {} {{ return Ok(x); }}\n    Err(par::fail(|| fail_conform(to_v(x), &{}, &Wh::S({}))))\n}}\n",
             f,
@@ -1547,7 +1547,7 @@ impl<'a> Gen<'a> {
                     if let (Rt::Dyn, TypeExpr::Name { name: t, cond: None, .. }) = (rt, &p.ty) {
                         cx.named.insert(p.name.clone(), t.clone());
                     }
-                    let wh = format!("Wh::S({})", q(&format!("{}: parametr {}", name, p.name)));
+                    let wh = format!("Wh::S({})", q(&format!("{}: parameter {}", name, p.name)));
                     if rt.dynamic() {
                         let t = g.ty(&p.ty, cx);
                         writeln!(o, "    {} = conform(&{}, {}, &{})?;", v(&p.name), t, v(&p.name), wh).unwrap();
@@ -1574,7 +1574,7 @@ impl<'a> Gen<'a> {
                         None => "tany()".into(),
                     };
                     writeln!(o, "    let rt: &T = &{};", t).unwrap();
-                    writeln!(o, "    let rtn: &str = {};", q(&format!("{}: wynik", name))).unwrap();
+                    writeln!(o, "    let rtn: &str = {};", q(&format!("{}: result", name))).unwrap();
                 }
                 // Najpierw wersja z połączonymi pętlami (fuse.rs). Błąd liczy się od nowa, po kolei.
                 let fused = format!("{name}{}", crate::fuse::TAIL);
@@ -1792,7 +1792,7 @@ impl<'a> Gen<'a> {
                 format!("return conform(&rt, {}, &Wh::S(rtn));", coerce(code, rt, &Rt::Dyn))
             }
             Ret::Conform => {
-                let wh = format!("Wh::S({})", q(&format!("{}: wynik", cx.fname)));
+                let wh = format!("Wh::S({})", q(&format!("{}: result", cx.fname)));
                 let te = cx.ret_te.clone().unwrap();
                 let to = cx.ret_rt.clone();
                 let c = self.conform_to(code, rt, &te, &to, &wh);
@@ -3476,7 +3476,7 @@ impl<'a> Gen<'a> {
                 } else {
                     // Warunek zależny od innych parametrów sprawdza sama funkcja.
                     let ty = self.ty_static(outer_cond(&p.ty).as_ref().map_or(&p.ty, |x| &x.0));
-                    let wh = q(&format!("{}: parametr {}", name, p.name));
+                    let wh = q(&format!("{}: parameter {}", name, p.name));
                     format!("arg_v::<{}>(&{}, {}, &Wh::S({}))?", pr.rs(), ty, coerce(c, &t, &Rt::Dyn), wh)
                 };
                 a.push(if brw.get(k) == Some(&true) { ref_arg(&arg) } else { arg });

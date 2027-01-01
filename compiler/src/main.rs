@@ -8,6 +8,10 @@
 // a build zapisuje w .sowa/app. Z --bun powstaje jeden plik JavaScript, który uruchamia Bun.
 // Ten backend jest przestarzały (Deprecated) i nie dostaje nowych funkcji.
 
+// Pierwszy, bo makra t! z tego pliku używają wszystkie inne.
+#[macro_use]
+mod runtime;
+
 mod algebra;
 mod ask;
 mod ast;
@@ -39,7 +43,6 @@ mod prove_random;
 mod results;
 mod review;
 mod rtlib;
-mod runtime;
 #[cfg(test)]
 mod runtime_random;
 mod rust;
@@ -52,12 +55,68 @@ mod uses;
 mod vm;
 mod watch;
 
+use crate::runtime::{pl, tr};
 use ast::Diag;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "użycie: sowa <polecenie> [KATALOG]
+fn usage() -> &'static str {
+    tr("usage: sowa <command> [DIRECTORY]
+
+commands:
+  check                 checks the project: types, signatures, permissions, docs and proofs (proof)
+  build                 checks and compiles the program to .sowa/app_rs (with --native: .sowa/app,
+                        with --bun: .sowa/app.js)
+  run [--fake RESOURCE] [DIRECTORY] [-- ARGUMENTS]
+                        checks and runs the program; --fake swaps a resource for the one in [resources.test],
+                        and everything after -- goes to the program (terminal.args())
+  test                  runs examples, property and proof, tests from tests/ and sowa blocks from docs/, and
+                        checks result conditions on random data
+  test --cases N        checks every result condition on N random cases instead of 10, and property on N when N
+                        is above 100; to make it permanent, set [test] cases = N in sowa.toml
+  test --mutate         after the tests, checks whether they catch small changes in the code from impl/
+                        (+ to -, < to <=, n to n+1 and so on) and shows the changes they miss
+  ask                   asks about what the spec leaves open: shows simple data, a result that no test
+                        checks, and an example ready to paste; it writes nothing
+  add URL [VERSION] [DIRECTORY]
+                        downloads a library from git, e.g. https://github.com/sowalang/iban, into libs/ and adds
+                        it with its SHA-384 hash to sowa.toml; without a version it takes the newest one; for
+                        a library already listed it changes the version; it runs nothing from the library
+  review --base REF     changes in the spec since REF (a branch or a commit), the riskiest first:
+                        permission, weakened, deleted test, extended, ordinary;
+                        with --mutate also mutation tests of functions from the changed impl/ files
+  review --confirm-docs[=SECTION]
+                        records in docs.lock that the docs (all that are waiting, or SECTION, e.g.
+                        user/invoices.md#discount) were reviewed against the current signatures
+  review --approve      approves the spec from HEAD with an empty commit signed with an SSH key
+                        (with [review] sign = true, for work without PRs or on a single account)
+
+check --ci also checks that the spec has not changed since the PR was approved and that no tests
+  were removed from tests/ (adding them is fine): it reads the approval
+  from the GitHub API through gh (GITHUB_REPOSITORY, GITHUB_REF, GH_TOKEN). --approved-at COMMIT
+  gives the approved commit by hand and compares it with the working directory. With [review] sign = true
+  the approval is the newest commit from review --approve with a valid signature of someone in approvers.
+  Libraries from git are downloaded again and compared with the files in libs/.
+
+--watch with check, test and run repeats the command after every change in the project files; a running
+  program is stopped and started again.
+--release with test and run compiles through rustc first, like build. It takes longer, but heavy
+  computations then run several times faster. Without --release, test and run start at once, without rustc.
+--native with run and build uses Sowa's own compiler instead of rustc: the program is ready in milliseconds.
+  This is new and for now works only on macOS on Apple Silicon.
+--target wasm with build makes a WebAssembly program .sowa/app.wasm and, next to it, .sowa/sowa.js, which runs it
+  in the browser, in Node and in Bun. A program with a window also gets a ready page .sowa/index.html. These resources
+  work: Terminal, Clock, Random, Files, Window, Speaker and Threads. It needs rustc from rustup and, once, the command:
+  rustup target add wasm32-wasip1.
+--bun (Deprecated) compiles to JS for Bun. This backend is deprecated and gets no new features.
+--panic-abort (through rustc) is for a program with the Server resource: it is about 2% faster and about 10% smaller,
+  but a panic in one request then stops the whole server. A program without a server ends on a panic anyway.
+--lang pl prints messages in Polish. To keep it that way, set SOWA_LANG=pl. Programs written in Sowa read
+  SOWA_LANG too.
+
+DIRECTORY is the project directory or any directory below it (the current one by default).",
+    "użycie: sowa <polecenie> [KATALOG]
 
 polecenia:
   check                 sprawdza projekt: typy, sygnatury, uprawnienia, dokumentację i dowody (proof)
@@ -108,7 +167,32 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
 --panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
   panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
 
-KATALOG to katalog projektu albo dowolny katalog pod nim (domyślnie bieżący).";
+KATALOG to katalog projektu albo dowolny katalog pod nim (domyślnie bieżący).")
+}
+
+// Język komunikatów: --lang, a bez niego SOWA_LANG. Zostaje w SOWA_LANG, bo czyta ją też runtime i programy,
+// które sowa uruchamia.
+fn language(args: &mut Vec<String>) -> Result<(), String> {
+    let mut lang = std::env::var("SOWA_LANG").unwrap_or_default();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--lang" && i + 1 < args.len() {
+            args.remove(i);
+            lang = args.remove(i);
+        } else if let Some(l) = args[i].strip_prefix("--lang=") {
+            lang = l.to_string();
+            args.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    if !["", "en", "pl"].contains(&lang.as_str()) {
+        return Err(format!("unknown language {lang}: --lang and SOWA_LANG take en or pl"));
+    }
+    // SAFETY: to początek programu, więc działa jeden wątek.
+    unsafe { std::env::set_var("SOWA_LANG", lang) };
+    Ok(())
+}
 
 fn main() -> ExitCode {
     let mut args = vec![];
@@ -121,18 +205,22 @@ fn main() -> ExitCode {
             (None, Ok(a)) if a == "--" => prog = Some(vec![]),
             (None, Ok(a)) => args.push(a),
             (None, Err(a)) => {
-                eprintln!("argument {} nie jest tekstem UTF-8", a.display());
+                eprintln!("{}", t!("argument {} is not UTF-8 text", "argument {} nie jest tekstem UTF-8", a.display()));
                 return ExitCode::from(2);
             }
         }
     }
+    if let Err(e) = language(&mut args) {
+        eprintln!("{}", e);
+        return ExitCode::from(2);
+    }
     let Some(cmd) = args.first().cloned() else {
-        eprintln!("{}", USAGE);
+        eprintln!("{}", usage());
         return ExitCode::from(2);
     };
     if cmd == "dump" {
         let [_, stage, path] = &args[..] else {
-            eprintln!("użycie: sowa dump ETAP ŚCIEŻKA");
+            eprintln!("{}", tr("usage: sowa dump STAGE PATH", "użycie: sowa dump ETAP ŚCIEŻKA"));
             return ExitCode::from(2);
         };
         return match dump::run(stage, path) {
@@ -185,7 +273,7 @@ fn main() -> ExitCode {
                 });
                 o.cases = n.and_then(|n| n.parse().ok()).filter(|n| *n > 0);
                 if o.cases.is_none() {
-                    eprintln!("--cases: oczekiwano: liczba całkowita od 1, np. --cases 100");
+                    eprintln!("{}", tr("--cases: expected a whole number of 1 or more, e.g. --cases 100", "--cases: oczekiwano: liczba całkowita od 1, np. --cases 100"));
                     return ExitCode::from(2);
                 }
             }
@@ -197,7 +285,7 @@ fn main() -> ExitCode {
                     args.get(i).map(String::as_str)
                 });
                 if t != Some("wasm") {
-                    eprintln!("--target: oczekiwano: wasm, np. sowa build --target wasm");
+                    eprintln!("{}", tr("--target: expected wasm, e.g. sowa build --target wasm", "--target: oczekiwano: wasm, np. sowa build --target wasm"));
                     return ExitCode::from(2);
                 }
                 o.wasm = true;
@@ -214,11 +302,12 @@ fn main() -> ExitCode {
             "--panic-abort" => panic_abort = true,
             "--watch" => watch = true,
             a if a.starts_with('-') => {
-                eprintln!("nieznana opcja {}\n\n{}", a, USAGE);
+                eprintln!("{}", t!("unknown option {}\n\n{}", "nieznana opcja {}\n\n{}", a, usage()));
                 return ExitCode::from(2);
             }
             a if dir.is_some() => {
-                eprintln!("nieoczekiwany argument {} (katalog projektu jest już podany; argumenty programu stoją po --: sowa run KATALOG -- {})", a, a);
+                eprintln!("{}", t!("unexpected argument {} (the project directory is already given; program arguments go after --: sowa run DIRECTORY -- {})",
+                    "nieoczekiwany argument {} (katalog projektu jest już podany; argumenty programu stoją po --: sowa run KATALOG -- {})", a, a));
                 return ExitCode::from(2);
             }
             a => dir = Some(PathBuf::from(a)),
@@ -229,71 +318,75 @@ fn main() -> ExitCode {
     match cmd.as_str() {
         "check" | "build" | "run" | "test" | "ask" | "review" => {}
         "help" | "--help" | "-h" => {
-            println!("{}", USAGE);
+            println!("{}", usage());
             return ExitCode::SUCCESS;
         }
         _ => {
-            eprintln!("nieznane polecenie {}\n\n{}", cmd, USAGE);
+            eprintln!("{}", t!("unknown command {}\n\n{}", "nieznane polecenie {}\n\n{}", cmd, usage()));
             return ExitCode::from(2);
         }
     }
     if !fakes.is_empty() && cmd != "run" {
-        eprintln!("--fake działa tylko z sowa run");
+        eprintln!("{}", tr("--fake works only with sowa run", "--fake działa tylko z sowa run"));
         return ExitCode::from(2);
     }
     if prog.is_some() && !(cmd == "run" && rust) {
-        eprintln!("argumenty programu po -- działają tylko z sowa run (bez --bun)");
+        eprintln!("{}", tr("program arguments after -- work only with sowa run (without --bun)", "argumenty programu po -- działają tylko z sowa run (bez --bun)"));
         return ExitCode::from(2);
     }
     if (o.ci || o.approved_at.is_some()) && cmd != "check" {
-        eprintln!("--ci i --approved-at działają tylko z sowa check");
+        eprintln!("{}", tr("--ci and --approved-at work only with sowa check", "--ci i --approved-at działają tylko z sowa check"));
         return ExitCode::from(2);
     }
     if o.approved_at.is_some() {
         o.ci = true;
     }
     if (o.base.is_some() || o.confirm.is_some() || o.approve) && cmd != "review" {
-        eprintln!("--base, --confirm-docs i --approve działają tylko z sowa review");
+        eprintln!("{}", tr("--base, --confirm-docs and --approve work only with sowa review", "--base, --confirm-docs i --approve działają tylko z sowa review"));
         return ExitCode::from(2);
     }
     let modes = [o.base.is_some(), o.confirm.is_some(), o.approve].iter().filter(|x| **x).count();
     if cmd == "review" && modes != 1 {
-        eprintln!("sowa review potrzebuje jednej z opcji: --base REF, --confirm-docs albo --approve\n\n{}", USAGE);
+        eprintln!("{}", t!("sowa review needs one of these options: --base REF, --confirm-docs or --approve\n\n{}",
+            "sowa review potrzebuje jednej z opcji: --base REF, --confirm-docs albo --approve\n\n{}", usage()));
         return ExitCode::from(2);
     }
     if o.mutate && !(cmd == "test" && rust || o.base.is_some()) {
-        eprintln!("--mutate działa z sowa test (bez --bun) i z sowa review --base REF");
+        eprintln!("{}", tr("--mutate works with sowa test (without --bun) and with sowa review --base REF", "--mutate działa z sowa test (bez --bun) i z sowa review --base REF"));
         return ExitCode::from(2);
     }
     if o.cases.is_some() && !(cmd == "test" && rust) {
-        eprintln!("--cases działa tylko z sowa test (bez --bun)");
+        eprintln!("{}", tr("--cases works only with sowa test (without --bun)", "--cases działa tylko z sowa test (bez --bun)"));
         return ExitCode::from(2);
     }
     if o.release && !((cmd == "test" || cmd == "run") && rust && !o.mutate) {
-        eprintln!("--release działa z sowa test i sowa run (bez --bun i --mutate)");
+        eprintln!("{}", tr("--release works with sowa test and sowa run (without --bun and --mutate)", "--release działa z sowa test i sowa run (bez --bun i --mutate)"));
         return ExitCode::from(2);
     }
     if panic_abort && !rust {
-        eprintln!("--panic-abort nie działa z --bun");
+        eprintln!("{}", tr("--panic-abort does not work with --bun", "--panic-abort nie działa z --bun"));
         return ExitCode::from(2);
     }
     if o.native && !((cmd == "run" || cmd == "build") && rust && !o.release && !panic_abort) {
-        eprintln!("--native działa z sowa run i sowa build (bez --release, --panic-abort i --bun)");
+        eprintln!("{}", tr("--native works with sowa run and sowa build (without --release, --panic-abort and --bun)",
+            "--native działa z sowa run i sowa build (bez --release, --panic-abort i --bun)"));
         return ExitCode::from(2);
     }
     if o.wasm && !(cmd == "build" && rust && !o.native && !panic_abort) {
-        eprintln!("--target wasm działa z sowa build (bez --native, --panic-abort i --bun)");
+        eprintln!("{}", tr("--target wasm works with sowa build (without --native, --panic-abort and --bun)",
+            "--target wasm działa z sowa build (bez --native, --panic-abort i --bun)"));
         return ExitCode::from(2);
     }
     if o.native && !cfg!(sowa_native) {
-        eprintln!("--native działa na razie tylko na macOS na Apple Silicon; uruchom bez --native");
+        eprintln!("{}", tr("--native works for now only on macOS on Apple Silicon; run without --native",
+            "--native działa na razie tylko na macOS na Apple Silicon; uruchom bez --native"));
         return ExitCode::from(2);
     }
     // --panic-abort to flaga rustc.
     o.release |= panic_abort;
     if watch {
         if !matches!(cmd.as_str(), "check" | "test" | "run") || o.ci {
-            eprintln!("--watch działa z sowa check (bez --ci), sowa test i sowa run");
+            eprintln!("{}", tr("--watch works with sowa check (without --ci), sowa test and sowa run", "--watch działa z sowa check (bez --ci), sowa test i sowa run"));
             return ExitCode::from(2);
         }
         let mut rest: Vec<OsString> = args.into_iter().filter(|a| a != "--watch").map(OsString::from).collect();
@@ -302,7 +395,7 @@ fn main() -> ExitCode {
             rest.extend(p);
         }
         let r = project::find_root(&dir)
-            .ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))
+            .ok_or_else(|| t!("no sowa.toml in {} or above", "nie ma sowa.toml w {} ani wyżej", dir.display()))
             .and_then(|root| watch::run(&root, &rest));
         if let Err(msg) = r {
             eprintln!("{}", msg);
@@ -326,12 +419,13 @@ fn add(args: &[String]) -> ExitCode {
         [_, d] => (None, Some(d)),
         [_, v, d] if gitlib::is_version(v) => (Some(&v[..]), Some(d)),
         _ => {
-            eprintln!("użycie: sowa add ADRES [WERSJA] [KATALOG], np. sowa add https://github.com/sowalang/iban 1.0.0");
+            eprintln!("{}", tr("usage: sowa add URL [VERSION] [DIRECTORY], e.g. sowa add https://github.com/sowalang/iban 1.0.0",
+                "użycie: sowa add ADRES [WERSJA] [KATALOG], np. sowa add https://github.com/sowalang/iban 1.0.0"));
             return ExitCode::from(2);
         }
     };
     let dir = Path::new(dir.map_or(".", |d| d));
-    let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()));
+    let root = project::find_root(dir).ok_or_else(|| t!("no sowa.toml in {} or above", "nie ma sowa.toml w {} ani wyżej", dir.display()));
     match root.and_then(|root| gitlib::add(&root, &args[0], version)) {
         Ok(msg) => {
             println!("{}", msg);
@@ -369,12 +463,12 @@ fn refuse(proj: &project::Project, env: &env::Env, bad: Vec<(cases::Case, String
         let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
         let found = found.lock().unwrap();
         let text = |i: usize| match &found[i] {
-            Some(x) => format!("proof nie zachodzi{}", x),
+            Some(x) => t!("proof does not hold{}", "proof nie zachodzi{}", x),
             None => why[i].clone(),
         };
         let errors: Vec<Diag> = claims.iter().enumerate().map(|(i, c)| Diag::new(&c.file, c.line, text(i))).collect();
-        print_diags("błąd", &errors);
-        eprintln!("{}: {}", proj.name, plural(errors.len(), "błąd", "błędy", "błędów"));
+        print_diags(tr("error", "błąd"), &errors);
+        eprintln!("{}: {}", proj.name, plural(errors.len(), ["error", "errors"], ["błąd", "błędy", "błędów"]));
         std::process::exit(1)
     })
 }
@@ -400,19 +494,20 @@ struct Opts {
 }
 
 fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
-    let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))?;
+    let root = project::find_root(dir).ok_or_else(|| t!("no sowa.toml in {} or above", "nie ma sowa.toml w {} ani wyżej", dir.display()))?;
     let rustc = (rust && (cmd == "build" && !o.native || o.release)).then(rust::Rustc::find);
     let mut proj = match project::load(&root) {
         Ok(p) => p,
         Err(ds) => {
-            print_diags("błąd", &ds);
+            print_diags(tr("error", "błąd"), &ds);
             return Ok(ExitCode::FAILURE);
         }
     };
     proj.cases = o.cases.unwrap_or(proj.cases);
     if matches!(cmd, "build" | "run") && library::is_library(&proj) {
-        return Err(format!(
-            "{}: to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test",
+        return Err(t!(
+            "{}: this is a library, so there is no program to run; check it with sowa check and sowa test",
+                "{}: to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test",
             proj.name
         ));
     }
@@ -439,8 +534,8 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     }
     let broken: Vec<Diag> = proj.libs.iter().flat_map(library::errors).collect();
     if !broken.is_empty() {
-        print_diags("błąd", &broken);
-        eprintln!("{}: {} w bibliotekach", proj.name, plural(broken.len(), "błąd", "błędy", "błędów"));
+        print_diags(tr("error", "błąd"), &broken);
+        eprintln!("{}", t!("{}: {} in libraries", "{}: {} w bibliotekach", proj.name, plural(broken.len(), ["error", "errors"], ["błąd", "błędy", "błędów"])));
         return Ok(ExitCode::FAILURE);
     }
     let mut errors: Vec<Diag> = env.diags.iter().map(|d| Diag::new(&d.file, d.line, d.msg.clone())).collect();
@@ -461,7 +556,8 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     });
     errors.append(&mut g.diags);
     if !rust {
-        eprintln!("uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun");
+        eprintln!("{}", tr("warning: --bun is deprecated and gets no new features; run without --bun",
+            "uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun"));
         errors.append(&mut g.not_in_bun);
         errors.append(&mut codegen::project_not_in_bun(&proj, &env));
     }
@@ -473,10 +569,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     errors.append(&mut cerr);
     errors.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     errors.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.msg == b.msg);
-    print_diags("uwaga", &warns);
-    print_diags("błąd", &errors);
+    print_diags(tr("warning", "uwaga"), &warns);
+    print_diags(tr("error", "błąd"), &errors);
     if !errors.is_empty() {
-        eprintln!("{}: {}", proj.name, plural(errors.len(), "błąd", "błędy", "błędów"));
+        eprintln!("{}: {}", proj.name, plural(errors.len(), ["error", "errors"], ["błąd", "błędy", "błędów"]));
         return Ok(ExitCode::FAILURE);
     }
     if cmd == "check" {
@@ -494,20 +590,19 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         let code = proj.files.iter().filter(|f| f.is_impl && !f.is_test).count();
         let spec = proj.files.iter().filter(|f| !f.is_impl).count();
         println!(
-            "{}: w porządku ({} .sowa, {} .impl.sowa, {} .test.sowa, {} w docs/)",
+            "{}", t!("{}: OK ({}, {}, {}, {} in docs/)", "{}: w porządku ({}, {}, {}, {} w docs/)",
             proj.name,
-            plural(spec, "plik", "pliki", "plików"),
-            plural(code, "plik", "pliki", "plików"),
-            plural(proj.tests.len(), "plik", "pliki", "plików"),
-            plural(proj.docs.len(), "plik", "pliki", "plików")
-        );
+            plural(spec, [".sowa file", ".sowa files"], ["plik .sowa", "pliki .sowa", "plików .sowa"]),
+            plural(code, [".impl.sowa file", ".impl.sowa files"], ["plik .impl.sowa", "pliki .impl.sowa", "plików .impl.sowa"]),
+            plural(proj.tests.len(), [".test.sowa file", ".test.sowa files"], ["plik .test.sowa", "pliki .test.sowa", "plików .test.sowa"]),
+            plural(proj.docs.len(), ["file", "files"], ["plik", "pliki", "plików"])));
         return Ok(ExitCode::SUCCESS);
     }
 
     if o.wasm {
         let bad = not_in_wasm(&proj);
         if !bad.is_empty() {
-            print_diags("błąd", &bad);
+            print_diags(tr("error", "błąd"), &bad);
             return Ok(ExitCode::FAILURE);
         }
     }
@@ -536,7 +631,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             if o.native {
                 match native::jit::run(&proj, &env, &check::resource_names(&proj, "resources"), fakes) {
                     Ok(code) => return Ok(ExitCode::from(code.clamp(0, 255) as u8)),
-                    Err(e) => eprintln!("uwaga: {}; uruchamiam bez --native", e),
+                    Err(e) => eprintln!("{}", t!("warning: {}; running without --native", "uwaga: {}; uruchamiam bez --native", e)),
                 }
             }
             vm::run_main(&proj, &env, &check::resource_names(&proj, "resources"), fakes)
@@ -549,10 +644,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         let exe = out_dir.join("app");
         match native::build::build(&proj, &env, &check::resource_names(&proj, "resources"), fakes, &exe) {
             Ok(()) => {
-                println!("{}: zapisano {}", proj.name, exe.display());
+                println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, exe.display()));
                 return Ok(ExitCode::SUCCESS);
             }
-            Err(e) => eprintln!("uwaga: {}; kompiluję przez rustc", e),
+            Err(e) => eprintln!("{}", t!("warning: {}; compiling through rustc", "uwaga: {}; kompiluję przez rustc", e)),
         }
     }
     if rust {
@@ -576,7 +671,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             rust::compile(&out_dir, name, &g.main_program(&proj, fakes, goal), goal, rustc, rust_libs)?
         };
         if cmd == "build" {
-            println!("{}: zapisano {}", proj.name, exe.display());
+            println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, exe.display()));
             if o.wasm {
                 let mut all = vec![("sowa.js", rust::WASM_HOST)];
                 // Program z oknem ma od razu gotową stronę.
@@ -586,7 +681,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
                 for (name, text) in all {
                     let file = out_dir.join(name);
                     std::fs::write(&file, text).map_err(|e| format!("{}: {}", file.display(), e))?;
-                    println!("{}: zapisano {}", proj.name, file.display());
+                    println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, file.display()));
                 }
             }
             return Ok(ExitCode::SUCCESS);
@@ -614,10 +709,11 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     };
     std::fs::write(&file, js).map_err(|e| format!("{}: {}", file.display(), e))?;
     if cmd == "build" {
-        println!("{}: zapisano {}", proj.name, file.display());
+        println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, file.display()));
         return Ok(ExitCode::SUCCESS);
     }
-    let bun = find_bun().ok_or("nie znaleziono Buna: zainstaluj go (https://bun.sh) albo podaj ścieżkę w SOWA_BUN")?;
+    let bun = find_bun().ok_or(tr("Bun not found: install it (https://bun.sh) or give its path in SOWA_BUN",
+        "nie znaleziono Buna: zainstaluj go (https://bun.sh) albo podaj ścieżkę w SOWA_BUN"))?;
     let status = Command::new(&bun)
         .arg(&file)
         .current_dir(&root)
@@ -632,7 +728,7 @@ fn review(proj: &project::Project, env: &env::Env, o: &Opts) -> Result<ExitCode,
         print!("{}", text);
         // Na stderr, żeby skrypt i CI poznały brak zmian po pustym wyjściu.
         if text.is_empty() {
-            eprintln!("{}: bez zmian względem {}", proj.name, base);
+            eprintln!("{}", t!("{}: no changes since {}", "{}: bez zmian względem {}", proj.name, base));
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -648,12 +744,13 @@ fn review(proj: &project::Project, env: &env::Env, o: &Opts) -> Result<ExitCode,
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .filter(|s| !s.is_empty())
-        .ok_or("--confirm-docs: ustaw git config user.email, docs.lock zapisuje, kto przejrzał opis")?;
+        .ok_or(tr("--confirm-docs: set git config user.email; docs.lock records who reviewed the docs",
+            "--confirm-docs: ustaw git config user.email, docs.lock zapisuje, kto przejrzał opis"))?;
     let done = docslock::confirm(proj, env, &only, &who, &today())?;
     if done.is_empty() {
-        println!("{}: nic do potwierdzenia", docslock::FILE);
+        println!("{}", t!("{}: nothing to confirm", "{}: nic do potwierdzenia", docslock::FILE));
     } else {
-        println!("{}: przejrzane przez {}:", docslock::FILE, who);
+        println!("{}", t!("{}: reviewed by {}:", "{}: przejrzane przez {}:", docslock::FILE, who));
         for t in done {
             println!("  {}/{}", proj.docs_dir, t);
         }
@@ -692,14 +789,15 @@ fn not_in_wasm(proj: &project::Project) -> Vec<Diag> {
     let entries = proj.toml.get("resources").map(Vec::as_slice).unwrap_or_default();
     let mut bad: Vec<Diag> = rustlib::warnings(proj)
         .into_iter()
-        .map(|d| Diag::new(&d.file, d.line, "biblioteka w Ruście nie działa jeszcze z --target wasm"))
+        .map(|d| Diag::new(&d.file, d.line, tr("a library in Rust does not work with --target wasm yet", "biblioteka w Ruście nie działa jeszcze z --target wasm")))
         .collect();
     for e in entries {
         let why = match kind_of(e) {
             "Terminal" | "Clock" | "Random" | "Files" | "Window" | "Speaker" | "Threads" => continue,
-            ty => format!("{} nie działa w WebAssembly; działają Terminal, Clock, Random, Files, Window, Speaker i Threads", ty),
+            ty => t!("{} does not work in WebAssembly; these do: Terminal, Clock, Random, Files, Window, Speaker and Threads",
+                "{} nie działa w WebAssembly; działają Terminal, Clock, Random, Files, Window, Speaker i Threads", ty),
         };
-        bad.push(Diag::new("sowa.toml", e.line, format!("zasób {}: {}", e.key, why)));
+        bad.push(Diag::new("sowa.toml", e.line, t!("resource {}: {}", "zasób {}: {}", e.key, why)));
     }
     bad
 }
@@ -707,18 +805,18 @@ fn not_in_wasm(proj: &project::Project) -> Vec<Diag> {
 fn check_fakes(proj: &project::Project, fakes: &[String]) -> Result<(), String> {
     let names = check::resource_names(proj, "resources");
     match fakes.iter().find(|f| !names.contains(f)) {
-        Some(f) => Err(format!("--fake {}: nie ma takiego zasobu w [resources]", f)),
+        Some(f) => Err(t!("--fake {}: no such resource in [resources]", "--fake {}: nie ma takiego zasobu w [resources]", f)),
         None => Ok(()),
     }
 }
 
-pub fn plural(n: usize, one: &str, few: &str, many: &str) -> String {
-    let w = if n == 1 {
-        one
-    } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
-        few
-    } else {
-        many
+// „1 error”, „2 errors” albo „1 błąd”, „2 błędy”, „5 błędów”.
+pub fn plural(n: usize, en: [&str; 2], pl_: [&str; 3]) -> String {
+    let w = match n {
+        _ if !pl() => en[(n != 1) as usize],
+        1 => pl_[0],
+        _ if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) => pl_[1],
+        _ => pl_[2],
     };
     format!("{} {}", n, w)
 }
@@ -768,7 +866,7 @@ fn resources_json(proj: &project::Project, section: &str, fakes: &[String]) -> R
             &test
                 .iter()
                 .find(|t| t.key == e.key)
-                .ok_or_else(|| format!("--fake {}: nie ma go w [resources.test]", e.key))?
+                .ok_or_else(|| t!("--fake {}: it is not in [resources.test]", "--fake {}: nie ma go w [resources.test]", e.key))?
                 .value
         } else {
             &e.value

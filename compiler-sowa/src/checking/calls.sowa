@@ -39,10 +39,4 @@ fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
 fn check_try(s: State, value: Expr, line: Int) -> State
   desc `try f(...)`: błędy f muszą mieścić się w wyniku funkcji, w której stoi try.
 
-fn want_bool(s: State, e: Expr, what: String, line: Int) -> State
-
-fn plural(count: Int, one: String, few: String, many: String) -> String
-  desc Liczba z rzeczownikiem w dobrej formie.
-  example plural(1, "plik", "pliki", "plików") == "1 plik"
-  example plural(22, "plik", "pliki", "plików") == "22 pliki"
-  example plural(12, "plik", "pliki", "plików") == "12 plików"
+fn want_bool(s: State, e: Expr, what: Text, line: Int) -> State

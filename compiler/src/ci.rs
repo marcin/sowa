@@ -10,6 +10,7 @@
 // Kto może zatwierdzać, mówi wersja sprzed zmiany, a nie ta, którą sprawdzamy: CODEOWNERS z gałęzi
 // docelowej albo approvers z ostatniej zatwierdzonej wersji. Inaczej agent dopisałby tam siebie.
 
+use crate::runtime::{pl, tr};
 use crate::cases;
 use crate::check::glob_match;
 use crate::parser::parse_tests;
@@ -86,21 +87,24 @@ pub fn visible_to_git(p: &Project) -> Result<(), String> {
     let dirs = [("src", &p.src_dir), ("impl", &p.impl_dir), ("tests", &p.tests_dir), ("docs", &p.docs_dir)];
     for (key, dir) in dirs {
         if in_git(dir).is_none() {
-            return Err(format!("błąd: sowa.toml: {} = \"{}\" leży poza katalogiem projektu, więc nie widać tam zmian po zatwierdzeniu", key, dir));
+            return Err(t!("error: sowa.toml: {} = \"{}\" is outside the project directory, so changes there after the approval are not visible",
+                "błąd: sowa.toml: {} = \"{}\" leży poza katalogiem projektu, więc nie widać tam zmian po zatwierdzeniu", key, dir));
         }
     }
     // Wiersz: „tryb hash etap<TAB>ścieżka”. 120000 to dowiązanie, a 160000 submoduł.
     for line in names(&p.root, &["ls-files", "--stage", "-z"])? {
         let Some((mode, path)) = line.split_once('\t') else { continue };
         let what = match mode.split(' ').next() {
-            Some("120000") => "dowiązanie",
-            Some("160000") => "submoduł",
+            Some("120000") => tr("a symlink", "dowiązanie"),
+            Some("160000") => tr("a submodule", "submoduł"),
             _ => continue,
         };
         let inside = |d: &str| under(path, d) || in_git(d).is_some_and(|d| under(&d, path));
         if is_spec(p, path) || dirs.iter().any(|(_, d)| inside(d)) {
-            return Err(format!(
-                "błąd: {} to {}: git widzi jego adres, a nie treść, więc nie widać tam zmian po zatwierdzeniu\n      \
+            return Err(t!(
+                "error: {} is {}: git sees its address and not its content, so changes there after the approval are not visible\n      \
+                 needed: ordinary files",
+                    "błąd: {} to {}: git widzi jego adres, a nie treść, więc nie widać tam zmian po zatwierdzeniu\n      \
                  potrzebne zwykłe pliki",
                 name(path),
                 what
@@ -114,8 +118,10 @@ pub fn visible_to_git(p: &Project) -> Result<(), String> {
 // działałby więc zamiast kodu, który ktoś zatwierdził. Poza gitem nie ma czego sprawdzać.
 pub fn built_in_git(root: &Path) -> Result<(), String> {
     match names(root, &["ls-files", "-z", "--", ":(icase).sowa"]) {
-        Ok(files) if !files.is_empty() => Err(format!(
-            "błąd: {} jest w gicie, a .sowa/ to wynik kompilacji: program stamtąd działałby zamiast kodu z repozytorium\n      \
+        Ok(files) if !files.is_empty() => Err(t!(
+            "error: {} is in git, and .sowa/ is compiler output: the program from there would run instead of the code in the repository\n      \
+             needed: git rm -r --cached .sowa and the line .sowa/ in .gitignore",
+                "błąd: {} jest w gicie, a .sowa/ to wynik kompilacji: program stamtąd działałby zamiast kodu z repozytorium\n      \
              potrzebne: git rm -r --cached .sowa i wiersz .sowa/ w .gitignore",
             name(&files[0])
         )),
@@ -134,8 +140,10 @@ pub fn changed(p: &Project, from: &str, to: Option<&str>) -> Result<Vec<String>,
     let root = &p.root;
     for c in [Some(from), to].into_iter().flatten() {
         if run(root, "git", &["cat-file", "-e", &format!("{}^{{commit}}", c)]).is_err() {
-            return Err(format!(
-                "błąd: nie ma commitu {} w repozytorium (za płytki checkout albo force-push)\n      \
+            return Err(t!(
+                "error: commit {} is not in the repository (the checkout is too shallow or there was a force-push)\n      \
+                 needed: fetch-depth: 0 or a new approval of the PR",
+                    "błąd: nie ma commitu {} w repozytorium (za płytki checkout albo force-push)\n      \
                  potrzebne fetch-depth: 0 albo ponowne zatwierdzenie PR",
                 short(c)
             ));
@@ -186,7 +194,7 @@ fn lost_tests(p: &Project, files: &[String], from: &str, to: Option<&str>) -> Ve
         match texts(f, at(from, f)) {
             Some(old) => out.extend(old.iter().filter(|t| !new.iter().any(|n| n.covers(t))).map(|t| {
                 let what = if t.shown.is_empty() { &t.owner } else { &t.shown };
-                let gone = if t.kind == cases::BODY { "usunięte albo zmienione" } else { "usunięty albo zmieniony" };
+                let gone = if t.kind == cases::BODY { tr("deleted or changed", "usunięte albo zmienione") } else { tr("deleted or changed", "usunięty albo zmieniony") };
                 format!("{}: {} {} {}", name(f), gone, t.kind, what)
             })),
             // Zatwierdzony plik nie daje się odczytać, więc nie wiadomo, czego w nim ubyło.
@@ -203,11 +211,12 @@ pub fn verdict(p: &Project, approved: &str, from: &str, to: Option<&str>) -> Res
     let lost = lost_tests(p, &files, from, to);
     let spec: Vec<String> = files.iter().filter(|f| is_spec(p, f)).map(|f| name(f)).chain(lost).collect();
     if spec.is_empty() {
-        return Ok(format!("{}: specyfikacja bez zmian od zatwierdzenia ({})", p.name, approved));
+        return Ok(t!("{}: the spec has not changed since the approval ({})", "{}: specyfikacja bez zmian od zatwierdzenia ({})", p.name, approved));
     }
     let list: Vec<String> = spec.iter().map(|f| format!("        {}", f)).collect();
-    Err(format!(
-        "błąd: specyfikacja zmieniła się po zatwierdzeniu (zatwierdzone na {})\n{}\n      potrzebne ponowne zatwierdzenie PR",
+    Err(t!(
+        "error: the spec changed after the approval (approved at {})\n{}\n      needed: a new approval of the PR",
+            "błąd: specyfikacja zmieniła się po zatwierdzeniu (zatwierdzone na {})\n{}\n      potrzebne ponowne zatwierdzenie PR",
         approved,
         list.join("\n")
     ))
@@ -224,8 +233,9 @@ pub fn verify(p: &Project, approved_at: Option<&str>) -> Result<String, String> 
         if let Some(done) = crate::sign::verify(p, None)? {
             return Ok(done);
         }
-        repo.ok_or("--ci działa w GitHub Actions (GITHUB_REPOSITORY); poza nim podaj --approved-at COMMIT")?;
-        return Ok(format!("{}: to nie jest PR, --ci nie ma czego sprawdzać", p.name));
+        repo.ok_or(tr("--ci works in GitHub Actions (GITHUB_REPOSITORY); elsewhere pass --approved-at COMMIT",
+            "--ci działa w GitHub Actions (GITHUB_REPOSITORY); poza nim podaj --approved-at COMMIT"))?;
+        return Ok(t!("{}: this is not a PR, --ci has nothing to check", "{}: to nie jest PR, --ci nie ma czego sprawdzać", p.name));
     };
     let base = base(p, repo, &pr)?;
     let review = in_base(p, &base, "sowa.toml").and_then(|t| crate::toml::parse(&t).ok()).map(|t| crate::sign::config(&t)).unwrap_or_default();
@@ -252,8 +262,9 @@ fn by_review(p: &Project, repo: &str, pr: &str, base: &str) -> Result<String, St
         ],
     )?;
     let none = || {
-        Ok(format!(
-            "{}: PR #{} nie ma jeszcze zatwierdzenia właściciela z CODEOWNERS, sprawdzenie ruszy po nim",
+        Ok(t!(
+            "{}: PR #{} has no approval from an owner in CODEOWNERS yet, the check starts after it",
+                "{}: PR #{} nie ma jeszcze zatwierdzenia właściciela z CODEOWNERS, sprawdzenie ruszy po nim",
             p.name, pr
         ))
     };
@@ -276,7 +287,8 @@ fn base(p: &Project, repo: &str, pr: &str) -> Result<String, String> {
     };
     let at = format!("refs/remotes/origin/{}", name);
     run(&p.root, "git", &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", at)])
-        .map_err(|_| format!("błąd: nie ma gałęzi origin/{} w repozytorium (za płytki checkout)\n      potrzebne fetch-depth: 0", name))?;
+        .map_err(|_| t!("error: branch origin/{} is not in the repository (the checkout is too shallow)\n      needed: fetch-depth: 0",
+            "błąd: nie ma gałęzi origin/{} w repozytorium (za płytki checkout)\n      potrzebne fetch-depth: 0", name))?;
     Ok(at)
 }
 
@@ -338,8 +350,9 @@ fn owners(p: &Project, list: &project::Owners, repo: &str) -> Result<Vec<String>
                     &["api", "--paginate", &format!("orgs/{}/teams/{}/members", org, team), "--jq", ".[].login"],
                 )
                 .map_err(|e| {
-                    format!(
-                        "--ci: nie da się odczytać członków zespołu @{} ({}): token potrzebuje read:org\n  {}",
+                    t!(
+                        "--ci: cannot read the members of team @{} ({}): the token needs read:org\n  {}",
+                            "--ci: nie da się odczytać członków zespołu @{} ({}): token potrzebuje read:org\n  {}",
                         o, repo, e
                     )
                 })?;

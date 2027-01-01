@@ -1,5 +1,6 @@
 // Wczytanie projektu: sowa.toml, specyfikacja z src/ (.sowa), kod z impl/ (.impl.sowa), testy z tests/ (.test.sowa), dokumentacja z docs/.
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::library::{self, Library};
 use crate::parser::{parse_block_src, parse_file, parse_tests};
@@ -110,8 +111,8 @@ fn cases(doc: &toml::Doc, diags: &mut Vec<Diag>) -> usize {
                 n = *k as usize;
                 continue;
             }
-            ("cases", _) => "[test] cases: oczekiwano: liczba całkowita od 1".into(),
-            (k, _) => format!("[test] {}: nieznany klucz (cases)", k),
+            ("cases", _) => tr("[test] cases: expected a whole number from 1", "[test] cases: oczekiwano: liczba całkowita od 1").into(),
+            (k, _) => t!("[test] {}: unknown key (cases)", "[test] {}: nieznany klucz (cases)", k),
         };
         diags.push(Diag::new("sowa.toml", e.line, msg));
     }
@@ -126,13 +127,13 @@ pub fn program_limits(doc: &toml::Doc, diags: &mut Vec<Diag>) -> [u32; 3] {
     let server = doc.get("resources").into_iter().flatten().any(|e| e.value.str("type") == Some("Server"));
     for e in doc.get("program").into_iter().flatten() {
         let msg = match (KEYS.iter().position(|k| *k == e.key), &e.value) {
-            (None, _) => format!("[program] {}: nieznany klucz ({})", e.key, KEYS.join(", ")),
-            (Some(2), _) if !server => "[program] max_request_seconds: wymaga zasobu Server w [resources]".into(),
+            (None, _) => t!("[program] {}: unknown key ({})", "[program] {}: nieznany klucz ({})", e.key, KEYS.join(", ")),
+            (Some(2), _) if !server => tr("[program] max_request_seconds: needs a Server resource in [resources]", "[program] max_request_seconds: wymaga zasobu Server w [resources]").into(),
             (Some(i), toml::Value::Int(n)) if (1..=1_000_000_000).contains(n) => {
                 out[i] = *n as u32;
                 continue;
             }
-            _ => format!("[program] {}: oczekiwano: liczba całkowita od 1 do 1000000000", e.key),
+            _ => t!("[program] {}: expected a whole number from 1 to 1000000000", "[program] {}: oczekiwano: liczba całkowita od 1 do 1000000000", e.key),
         };
         diags.push(Diag::new("sowa.toml", e.line, msg));
     }
@@ -173,7 +174,7 @@ fn misplaced(root: &Path) -> Vec<Diag> {
         let name = Some(rel(root, &dir)).filter(|d| !d.is_empty()).unwrap_or(".".into());
         for p in paths {
             let path = rel(root, &p);
-            let msg = format!("pliki w {}/ mają rozszerzenie {}; zmień nazwę na {}{}", name, ext, without_ext(&path), ext);
+            let msg = t!("files in {}/ have the extension {}; change the name to {}{}", "pliki w {}/ mają rozszerzenie {}; zmień nazwę na {}{}", name, ext, without_ext(&path), ext);
             out.push(Diag::new(&path, 0, msg));
         }
     }

@@ -5,6 +5,7 @@
 // do pobierania. Z siecią łączy się sowa add i sowa check --ci, które pobiera wersję jeszcze raz i porównuje ją
 // z hashem: hash z sowa.toml mógł policzyć ktoś, kto zmienił też pliki.
 
+use crate::runtime::{pl, tr};
 use crate::ast::quote;
 use crate::library::{self, Library, SECTION};
 use crate::project::{self, Project};
@@ -39,7 +40,8 @@ pub fn fields(p: &Pin) -> String {
 
 // Wpis albo powód, dla którego jest zły.
 pub fn pin(e: &Entry) -> Result<Pin<'_>, String> {
-    let form = || format!("biblioteka z gita ma wpis {} = {{ git = \"https://…\", version = \"1.0.0\", hash = \"{}…\" }}; dopisuje go sowa add ADRES", e.key, ALGORITHM);
+    let form = || t!("a git library has the entry {} = {{ git = \"https://…\", version = \"1.0.0\", hash = \"{}…\" }}; sowa add ADDRESS writes it",
+        "biblioteka z gita ma wpis {} = {{ git = \"https://…\", version = \"1.0.0\", hash = \"{}…\" }}; dopisuje go sowa add ADRES", e.key, ALGORITHM);
     let named = e.value.str("name").is_some() as usize;
     let Value::Table(kv) = &e.value else { return Err(form()) };
     let (Some(url), Some(version), Some(hash)) = (e.value.str("git"), e.value.str("version"), e.value.str("hash")) else { return Err(form()) };
@@ -47,16 +49,17 @@ pub fn pin(e: &Entry) -> Result<Pin<'_>, String> {
         return Err(form());
     }
     if !library::good_name(&e.key) {
-        return Err(format!("nazwa biblioteki {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(&e.key)));
+        return Err(t!("library name {} must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+            "nazwa biblioteki {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(&e.key)));
     }
     if !url.starts_with("https://") {
-        return Err("adres biblioteki musi zaczynać się od https://".into());
+        return Err(tr("the library address must start with https://", "adres biblioteki musi zaczynać się od https://").into());
     }
     if numbers(version).is_none() {
-        return Err("version to trzy liczby, np. \"1.0.0\"".into());
+        return Err(tr("version is three numbers, e.g. \"1.0.0\"", "version to trzy liczby, np. \"1.0.0\"").into());
     }
     if !hash.starts_with(ALGORITHM) {
-        return Err(format!("nieznany rodzaj hasha; ten kompilator zna tylko {}…", ALGORITHM));
+        return Err(t!("unknown kind of hash; this compiler knows only {}…", "nieznany rodzaj hasha; ten kompilator zna tylko {}…", ALGORITHM));
     }
     Ok(Pin { url, version, hash })
 }
@@ -99,9 +102,10 @@ fn read(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) -> Result<()
 // Nazwy plików biblioteki, gdy jej katalog `path` ma treść z hasha.
 pub fn verified(dir: &Path, path: &str, p: &Pin) -> Result<Vec<String>, String> {
     let mut files = vec![];
-    read(dir, "", &mut files).map_err(|name| format!("nie da się przeczytać {}/{}", path, name))?;
+    read(dir, "", &mut files).map_err(|name| t!("cannot read {}/{}", "nie da się przeczytać {}/{}", path, name))?;
     if hash(&files) != p.hash {
-        return Err(format!("pliki w {} nie zgadzają się z hashem wersji {}; pobierz je od nowa: usuń {} i uruchom sowa add {} {}", path, p.version, path, p.url, p.version));
+        return Err(t!("the files in {} do not match the hash of version {}; fetch them again: delete {} and run sowa add {} {}",
+            "pliki w {} nie zgadzają się z hashem wersji {}; pobierz je od nowa: usuń {} i uruchom sowa add {} {}", path, p.version, path, p.url, p.version));
     }
     Ok(files.into_iter().map(|(name, _)| name).collect())
 }
@@ -132,10 +136,10 @@ fn git(args: &[&str], stdin: Option<&Path>) -> Result<Vec<u8>, String> {
 }
 
 fn latest(url: &str) -> Result<String, String> {
-    let out = git(&["ls-remote", "--tags", "--refs", "--", url], None).map_err(|e| format!("nie da się pobrać listy wersji z {}:\n  {}", url, e))?;
+    let out = git(&["ls-remote", "--tags", "--refs", "--", url], None).map_err(|e| t!("cannot fetch the list of versions from {}:\n  {}", "nie da się pobrać listy wersji z {}:\n  {}", url, e))?;
     let out = String::from_utf8_lossy(&out);
     let versions = out.lines().filter_map(|l| numbers(l.split_once("refs/tags/v")?.1));
-    let [a, b, c] = versions.max().ok_or_else(|| format!("{} nie ma żadnej wersji; wersja to tag, np. v1.0.0", url))?;
+    let [a, b, c] = versions.max().ok_or_else(|| t!("{} has no version; a version is a tag, e.g. v1.0.0", "{} nie ma żadnej wersji; wersja to tag, np. v1.0.0", url))?;
     Ok(format!("{}.{}.{}", a, b, c))
 }
 
@@ -172,21 +176,22 @@ fn fetch(url: &str, version: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
     git(&["init", "--quiet", "--bare", "--template=", &repo], None)?;
     let tag = format!("refs/tags/v{}", version);
     git(&["-C", &repo, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", url, &tag], None)
-        .map_err(|e| format!("nie da się pobrać wersji {} (tag v{}) z {}:\n  {}", version, version, url, e))?;
+        .map_err(|e| t!("cannot fetch version {} (tag v{}) from {}:\n  {}", "nie da się pobrać wersji {} (tag v{}) z {}:\n  {}", version, version, url, e))?;
     let tree = git(&["-C", &repo, "ls-tree", "-r", "-z", "FETCH_HEAD^{tree}"], None)?;
     let (mut names, mut ids) = (vec![], String::new());
     for l in tree.split(|b| *b == 0).filter(|l| !l.is_empty()) {
-        let l = std::str::from_utf8(l).map_err(|_| format!("{}: nazwa pliku nie jest tekstem UTF-8", url))?;
-        let (info, name) = l.split_once('\t').ok_or("git ls-tree: nieznany wynik")?;
+        let l = std::str::from_utf8(l).map_err(|_| t!("{}: a file name is not UTF-8 text", "{}: nazwa pliku nie jest tekstem UTF-8", url))?;
+        let (info, name) = l.split_once('\t').ok_or(tr("git ls-tree: unknown output", "git ls-tree: nieznany wynik"))?;
         if name.split('/').any(|x| x.starts_with('.')) {
             continue;
         }
         if name.split('/').any(|x| x.is_empty()) || name.contains(|c: char| c.is_control() || c == '\\') {
-            return Err(format!("{}: zła nazwa pliku {}", url, quote(name)));
+            return Err(t!("{}: bad file name {}", "{}: zła nazwa pliku {}", url, quote(name)));
         }
         let info: Vec<&str> = info.split(' ').collect();
         if !matches!(info[0], "100644" | "100755") {
-            return Err(format!("{}: {} to dowiązanie albo inne repozytorium, a biblioteka może mieć tylko zwykłe pliki", url, name));
+            return Err(t!("{}: {} is a link or another repository, and a library can have only regular files",
+                "{}: {} to dowiązanie albo inne repozytorium, a biblioteka może mieć tylko zwykłe pliki", url, name));
         }
         names.push(name.to_string());
         ids += &format!("{}\n", info[2]);
@@ -202,7 +207,7 @@ fn fetch(url: &str, version: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
             let size: usize = std::str::from_utf8(&rest[..end]).ok()?.rsplit(' ').next()?.parse().ok()?;
             Some((rest.get(end + 1..end + 1 + size)?, rest.get(end + 2 + size..)?))
         };
-        let (data, after) = part().ok_or("git cat-file: nieznany wynik")?;
+        let (data, after) = part().ok_or(tr("git cat-file: unknown output", "git cat-file: nieznany wynik"))?;
         files.push((name, data.to_vec()));
         rest = after;
     }
@@ -224,8 +229,9 @@ pub fn confirm(p: &Project) -> Result<(), String> {
     for e in p.toml.get(SECTION).into_iter().flatten().filter(|e| is_git(e)) {
         let pin = pin(e)?;
         if hash(&fetch(pin.url, pin.version)?) != pin.hash {
-            return Err(format!(
-                "błąd: sowa.toml:{}: {}/{} to nie jest wersja {} z {}\n      ktoś zmienił pliki i hash w projekcie albo przesunął tag v{}",
+            return Err(t!(
+                "error: sowa.toml:{}: {}/{} is not version {} from {}\n      someone changed the files and the hash in the project or moved the tag v{}",
+                    "błąd: sowa.toml:{}: {}/{} to nie jest wersja {} z {}\n      ktoś zmienił pliki i hash w projekcie albo przesunął tag v{}",
                 e.line, DIR, e.key, pin.version, pin.url, pin.version
             ));
         }
@@ -237,12 +243,14 @@ pub fn confirm(p: &Project) -> Result<(), String> {
 
 fn checked_url(url: &str) -> Result<&str, String> {
     let url = url.trim_end_matches('/');
-    let host = url.strip_prefix("https://").ok_or("adres biblioteki musi zaczynać się od https://, np. https://github.com/sowalang/iban")?;
+    let host = url.strip_prefix("https://").ok_or(tr("the library address must start with https://, e.g. https://github.com/sowalang/iban",
+        "adres biblioteki musi zaczynać się od https://, np. https://github.com/sowalang/iban"))?;
     if host.is_empty() || url.contains(|c: char| c.is_whitespace() || c.is_control() || "\"\\{}#".contains(c)) {
-        return Err(format!("zły adres {}", quote(url)));
+        return Err(t!("bad address {}", "zły adres {}", quote(url)));
     }
     if host.split('/').next().unwrap().contains('@') {
-        return Err("adres z hasłem albo tokenem trafiłby do sowa.toml; zapisz je w gicie (git credential) i podaj sam adres".into());
+        return Err(tr("an address with a password or token would end up in sowa.toml; save it in git (git credential) and give only the address",
+            "adres z hasłem albo tokenem trafiłby do sowa.toml; zapisz je w gicie (git credential) i podaj sam adres").into());
     }
     Ok(url)
 }
@@ -271,15 +279,15 @@ pub fn add(root: &Path, url: &str, version: Option<&str>) -> Result<String, Stri
     let tmp = Temp::new()?;
     write(&files, &tmp.0)?;
     if !tmp.0.join("sowa.toml").is_file() {
-        return Err(format!("{} {} nie ma sowa.toml, więc to nie jest biblioteka w Sowie", url, version));
+        return Err(t!("{} {} has no sowa.toml, so it is not a Sowa library", "{} {} nie ma sowa.toml, więc to nie jest biblioteka w Sowie", url, version));
     }
     let list = |ds: Vec<crate::ast::Diag>| {
         let ds: Vec<String> = ds.iter().map(|d| format!("\n  {}", d)).collect();
-        format!("{} {} ma błędy:{}", url, version, ds.concat())
+        t!("{} {} has errors:{}", "{} {} ma błędy:{}", url, version, ds.concat())
     };
     let proj = project::load(&tmp.0).map_err(list)?;
     if let Some(why) = library::why_not(&proj) {
-        return Err(format!("{} {} nie jest biblioteką: {}", url, version, why));
+        return Err(t!("{} {} is not a library: {}", "{} {} nie jest biblioteką: {}", url, version, why));
     }
     if proj.rust {
         return Err(format!("{}: {}", url, rust_code(&proj.name)));
@@ -307,7 +315,8 @@ pub fn add(root: &Path, url: &str, version: Option<&str>) -> Result<String, Stri
         // Cudze pliki albo zmiany zrobione ręcznie nie mogą zniknąć bez pytania.
         let same = old.and_then(|e| verified(&dir, &path, &self::pin(e).ok()?).ok()).is_some();
         if !same {
-            return Err(format!("{} już istnieje i ma inne pliki niż wersja z sowa.toml; usuń ten katalog i powtórz", path));
+            return Err(t!("{} already exists and has other files than the version in sowa.toml; delete this directory and try again",
+                "{} już istnieje i ma inne pliki niż wersja z sowa.toml; usuń ten katalog i powtórz", path));
         }
         fs::remove_dir_all(&dir).map_err(|e| format!("{}: {}", path, e))?;
     }
@@ -321,12 +330,13 @@ pub fn add(root: &Path, url: &str, version: Option<&str>) -> Result<String, Stri
     let before = old.and_then(|e| e.value.str("version")).filter(|v| *v != version);
     let what = before.map_or(format!("{} {}", key, version), |v| format!("{} {} → {}", key, v, version));
     let spec = format!("{}/{}/{}.sowa", path, lib.proj.src_dir, name);
-    let more = if before.is_some() { format!("\nco się zmieniło: sowa review --base HEAD {}", path) } else { String::new() };
-    Ok(format!("{} z {}\nźródła: {}/, hash: sowa.toml\nco udostępnia: {}{}", what, url, path, spec, more))
+    let more = if before.is_some() { t!("\nwhat changed: sowa review --base HEAD {}", "\nco się zmieniło: sowa review --base HEAD {}", path) } else { String::new() };
+    Ok(t!("{} from {}\nsources: {}/, hash: sowa.toml\nwhat it provides: {}{}", "{} z {}\nźródła: {}/, hash: sowa.toml\nco udostępnia: {}{}", what, url, path, spec, more))
 }
 
 pub fn rust_code(name: &str) -> String {
-    format!("biblioteka z kodem w Ruście nie może być jeszcze z gita, bo {} nikt nie sprawdza; wskaż jej katalog: {} = {{ rust = \"../{}\" }}", rustlib::MANIFEST, name, name)
+    t!("a library with Rust code cannot come from git yet, because nobody checks {}; point to its directory: {} = {{ rust = \"../{}\" }}",
+        "biblioteka z kodem w Ruście nie może być jeszcze z gita, bo {} nikt nie sprawdza; wskaż jej katalog: {} = {{ rust = \"../{}\" }}", rustlib::MANIFEST, name, name)
 }
 
 // sowa.toml z wpisem zamiast linii `at` (replace) albo pod nią; bez `at` w [libraries], a gdy jej nie ma, na końcu.

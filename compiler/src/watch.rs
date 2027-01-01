@@ -5,6 +5,7 @@
 // wykrywa odpytywanie dat i rozmiarów co 50 ms. Nie wymaga to bibliotek i na każdym systemie działa
 // tak samo, a przy setkach plików trwa ułamek milisekundy.
 
+use crate::runtime::{pl, tr};
 use crate::project;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -101,9 +102,9 @@ pub fn run(root: &Path, args: &[OsString]) -> Result<(), String> {
             if running && let Some(st) = child.try_wait().map_err(|e| format!("--watch: {}", e))? {
                 running = false;
                 CHILD.store(0, Ordering::SeqCst);
-                let secs = format!("{:.2}", start.elapsed().as_secs_f64()).replace('.', ",");
-                let how = if st.success() { "gotowe" } else { "są błędy" };
-                eprintln!("\n--- {} po {} s, czekam na zmiany (Ctrl+C kończy) ---", how, secs);
+                let secs = format!("{:.2}", start.elapsed().as_secs_f64()).replace('.', tr(".", ","));
+                let how = if st.success() { tr("done", "gotowe") } else { tr("there are errors", "są błędy") };
+                eprintln!("{}", t!("\n--- {} after {} s, waiting for changes (Ctrl+C to stop) ---", "\n--- {} po {} s, czekam na zmiany (Ctrl+C kończy) ---", how, secs));
             }
             let now = stamp(root);
             if now != seen {
