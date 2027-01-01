@@ -22,6 +22,7 @@ Sekcji bez treści się nie pisze, także „bez zmian” i „nie dotyczy”.
 | osłabienie, usunięty albo zmieniony test | dlaczego nie dało się inaczej |
 | inny wynik dla tych samych danych | czy tak miało być |
 | zmiana w `src/` | co funkcja obiecuje teraz, a czego nie obiecywała |
+| „psuje aplikacje” (w [bibliotece](libraries.md#numer-wersji)) | co musi zmienić aplikacja i dlaczego nie dało się inaczej |
 | nowa [funkcja tylko do testów](design.md#funkcje-tylko-do-testów), np. atrapa serwera | jak się nazywa i w którym jest pliku |
 | opisy, które `sowa check` zgłasza jako nieprzejrzane | ich lista |
 | pytania z [`sowa ask`](approval.md#sowa-ask-pytania-o-luki) | dane i obecny wynik, bez własnej odpowiedzi |
@@ -85,7 +86,7 @@ Zasad się do biblioteki nie kopiuje, bo kopia szybko by się zestarzała.
 
 ## Numer wersji biblioteki
 
-Nowa biblioteka zaczyna od 0.1.0. Agent sam zwiększa tylko drugą i trzecią liczbę. Wersję 1.0.0 i każdą następną zmianę pierwszej liczby wydaje dopiero na wyraźną prośbę człowieka ([zasady](libraries.md#od-010-do-100)).
+Nowa biblioteka zaczyna od 0.1.0, a następny numer podaje [`sowa review`](libraries.md#numer-wersji). Agent sam zwiększa tylko drugą i trzecią liczbę. Wersję 1.0.0 i każdą następną zmianę pierwszej liczby wydaje dopiero na wyraźną prośbę człowieka ([zasady](libraries.md#od-010-do-100)).
 
 ## Przykłady
 

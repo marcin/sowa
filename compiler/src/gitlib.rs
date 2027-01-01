@@ -64,7 +64,7 @@ pub fn pin(e: &Entry) -> Result<Pin<'_>, String> {
 }
 
 // 1.20.3 jako liczby, żeby 1.10.0 było nowsze niż 1.9.0.
-fn numbers(version: &str) -> Option<[u32; 3]> {
+pub fn numbers(version: &str) -> Option<[u32; 3]> {
     let part = |s: &str| s.parse::<u32>().ok().filter(|n| s.len() <= 9 && n.to_string() == s);
     let all: Vec<u32> = version.split('.').map(part).collect::<Option<_>>()?;
     all.try_into().ok()
