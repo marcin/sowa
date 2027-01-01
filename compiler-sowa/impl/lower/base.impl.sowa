@@ -21,7 +21,7 @@ fn within(v: Val, lo: Int, hi: Int) -> Val
   return v with lo: lo, hi: hi
 
 fn no_ret() -> RetTo
-  return RetTo(kind: KDyn, at: AtNone, exit: 0, keep: 0, check: NoCheck, seen: [], got: KNever, key: 0)
+  return RetTo(kind: KDyn, at: AtNone, exit: 0, keep: 0, check: NoCheck, seen: [], got: KNever, key: 0, lambda: false)
 
 fn no_scopes() -> Scopes
   return Scopes(names: empty_map(), names_at: empty_map(), last: empty_map(), hidden: empty_map(), vars: empty_map(), empty: empty_map(), count: 0, starts: [0])

@@ -68,6 +68,12 @@ fn handle(req: Request, db: Db, other: Db, same: Db, files: Files, terminal: Ter
     Post,   [c, "next"]       => return next(c, db)
     Post,   [c, "undo", key]  => return undo(c, key, req.body, db)
     Post,   [c, "both", key]  => return both(c, key, req.body, db)
+    // Cofnięta transakcja nie zabiera zapisów sprzed niej i nie przeszkadza następnym.
+    Post,   [c, "tried", key] =>
+      db.save(c, key: "a", value: 114)
+      answer = tried(c, key, req.body, db)
+      db.save(c, key: "10", value: 115)
+      return answer
     // Bez transakcji: po błędzie w drugim wierszu pierwszy zapis zostaje.
     Post,   [c, "error", key] =>
       db.save(c, key: key, value: 101)
@@ -132,6 +138,20 @@ fn undo(c: String, key: String, name: String, db: Db) -> Response
   ) as Named or return Unavailable(body: "baza")
   return Ok(body: named)
 
+// Gdy text nie jest liczbą, `try` cofa transakcję.
+fn tried(c: String, key: String, text: String, db: Db) -> Response
+  match stored(c, key, text, db)
+    Int n      => return Created(body: n)
+    NotANumber => return NotFound(body: text)
+    DbError    => return Unavailable(body: "baza")
+
+fn stored(c: String, key: String, text: String, db: Db) -> Int | NotANumber | DbError
+  return db.transaction(tx =>
+    tx.save(c, key: key, value: 116)
+    tx.delete(c, key: "a")
+    return try parse_int(text)
+  )
+
 // Drugi zapis może odrzucić wyzwalacz.
 fn both(c: String, key: String, second: String, db: Db) -> Response
   saved = db.transaction(tx =>
@@ -183,7 +203,7 @@ fn requests(g: &mut Rng, c: usize, trouble: i64) -> Vec<String> {
         let key = g.pick(&["1", "2", "3", "10", "a"]);
         let size = "x".repeat(g.below(40) as usize);
         if g.below(100) < trouble {
-            return match g.below(14) {
+            return match g.below(16) {
                 0 => request(&format!("POST /c{}/undo/{}", c, key), g.pick(&["", "", "nazwa"])),
                 1 => request(&format!("POST /c{}/error/{}", c, key), g.pick(&["", "", "nazwa"])),
                 2 | 3 => request(&format!("POST /c{}/both/{}", c, key), g.pick(&["zakaz", "całość", "7"])),
@@ -197,6 +217,7 @@ fn requests(g: &mut Rng, c: usize, trouble: i64) -> Vec<String> {
                 10 if c == 0 => request("POST /c0/input/1", ""),
                 11 => request(&format!("POST /c{}/same/{}", c, key), &size),
                 12 => request(&format!("GET /c{}/same/{}", c, key), ""),
+                13 | 14 => request(&format!("POST /c{}/tried/{}", c, key), g.pick(&["", "x", "7"])),
                 _ => request(&format!("POST /c{}/file/{}", c, key), ""),
             };
         }

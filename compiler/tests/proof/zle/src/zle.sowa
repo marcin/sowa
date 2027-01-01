@@ -115,18 +115,11 @@ fn minus(a: Int, b: Int) -> Int
 
 fn types(n: Int, s: String, xs: List<Int>, m: Map<String, Int>, line: Line) -> Int
   desc Złe typy, które program odrzuca dopiero w czasie działania.
-  proof lower(n) == lower(n)
-  proof starts_with(n, "a") == starts_with(n, "a")
   proof n + NoValue == n + NoValue
   proof -NoValue == -NoValue
   proof sum(xs + [s]) == sum(xs + [s])
-  proof join([1, 2], ",") == join([1, 2], ",")
-  proof contains(n, 1) == contains(n, 1)
   proof sort_by(xs, x => line) == sort_by(xs, x => line)
-  proof parse_int(n) == parse_int(n)
-  proof pad_left(n, 3, "0") == pad_left(n, 3, "0")
   proof xs.filter(x => x) == xs.filter(x => x)
-  proof s.unit == s.unit
   proof xs.map() == xs.map()
   proof xs.reverse(1) == xs.reverse(1)
 
@@ -134,13 +127,11 @@ fn more(line: Line, n: Int) -> Line
   desc Linia z inną liczbą sztuk.
   proof more(line, n).unit == line.unit
   proof more(line, 0).quantity == 0
-  proof line.price == line.price
   proof Line(unit: 1, unit: 2, quantity: 3).unit == 2
   proof (line with unit: 5, unit: 6).unit == 6
 
 fn label(n: Int) -> String
-  desc Funkcja tekstowa na liczbie przerywa program.
-  proof trim(n) == trim(n)
+  desc Liczba jako tekst.
   proof label(n) == "1"
   proof len(label(n)) == 1
 

@@ -76,7 +76,24 @@ Dopisywanie kilku elementów naraz (`out = out + [r, g, b]`) nie przeszkadza.
 
 ### Zwykła pętla czy `threads.map`
 
-Przy samych obliczeniach wybierz zwykłą pętlę. Korzysta z tych samych wątków co [`threads.map`](design.md#wątki) i nie potrzebuje uprawnienia: ta sama praca na tekstach trwa w obu 18 ms, a na jednym rdzeniu 176 ms. `threads.map` jest potrzebne, gdy program ma wysłać wiele zapytań `Http` naraz.
+Przy samych obliczeniach wybierz zwykłą pętlę. Korzysta z tych samych wątków co [`threads.map`](design.md#wątki) i nie potrzebuje uprawnienia: ta sama praca na tekstach trwa w obu 18 ms, a na jednym rdzeniu 176 ms. `threads.map` jest potrzebne, gdy program ma wysłać wiele zapytań `Http` naraz albo długo liczyć w serwerze.
+
+### Długie liczenie w serwerze
+
+Zapytania do serwera działają w jednym wątku, więc raport liczony 2 s zatrzymałby wszystkie na 2 s. `threads.map` przenosi liczenie na inne rdzenie:
+
+```
+fn yearly(req: Request, rows: List<Row>, threads: Threads) -> Response
+  year = req.path
+  return Ok(body: at(threads.map([year], y => report(y, rows)), 0))
+```
+
+- **Jeden element też warto zlecić.** Nie policzy się szybciej, ale inne zapytania nie czekają. Zwykła pętla w serwerze nigdy się nie dzieli, więc pracę, którą da się podzielić, podaj jako kilka elementów.
+- **Zlecaj liczenie dłuższe niż ok. 0,1 ms.** Samo zlecenie kosztuje ok. 10 µs. Listy nie są przy tym kopiowane, więc ich wielkość nie ma znaczenia.
+- **Przeczytaj uwagi z `sowa build`.** Przy „threads.map liczy tu po kolei” serwer nadal stoi przez cały czas liczenia. Częsty powód to całe `req` w lambdzie: wyjmij przed nią pole, jak `year` wyżej. Pozostałe to `Map`, `sort_by` i funkcje z biblioteki w Ruście.
+- **Między odczytem a zapisem do bazy może wejść inne zapytanie**, tak samo jak przy czekaniu na `Http`. Danych, które zapytanie przeczytało i zapisze, [pilnuje serwer](design.md#zapytanie-które-czeka-na-sieć).
+- **Po limicie `max_request_seconds` zapytanie dostaje 503**, a serwer działa dalej. Bez limitu źle dobrane dane mogą zająć rdzenie na długo, więc w serwerze ustaw go zawsze.
+- `sowa run`, `--native`, `SOWA_THREADS=1` i `--panic-abort` nie przenoszą liczenia: serwer wtedy czeka.
 
 ## Duże pliki
 

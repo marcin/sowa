@@ -715,18 +715,20 @@ impl<'a> Gen<'a> {
                     LambdaBody::Expr(x) => {
                         let b = self.expr(x, cx);
                         format!(
-                            "(async ({}) => {{ try {{ return {}; }} catch ($e) {{ if ($e instanceof $Ret) return $e.v; throw $e; }} }})",
+                            "(async ({}) => {{ try {{ return {}; }} catch ($e) {{ return $leave($e, {}); }} }})",
                             v(param),
-                            b
+                            b,
+                            v(param)
                         )
                     }
                     LambdaBody::Block(stmts) => {
                         let mut b = String::new();
                         self.block(stmts, cx, &mut b, 3);
                         format!(
-                            "(async ({}) => {{ try {{\n{}  }} catch ($e) {{ if ($e instanceof $Ret) return $e.v; throw $e; }} }})",
+                            "(async ({}) => {{ try {{\n{}  }} catch ($e) {{ return $leave($e, {}); }} }})",
                             v(param),
-                            b
+                            b,
+                            v(param)
                         )
                     }
                 };

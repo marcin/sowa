@@ -11,14 +11,15 @@ type Sum
   writes: Cols
   late: Cols
 
-// sum to to, co zebrano z chodzenia po jednym ciele. db: nazwy, pod którymi stoi baza. consts: stałe ze
-// znanym tekstem, vars: zmienne (`var`), które stałymi nie są. served: zapisy po wysłaniu w lambdach
-// podanych do serve. open: nie wiadomo, co i kiedy się wykona. sends: coś w programie wysyła.
+// sum to to, co zebrano z chodzenia po jednym ciele. db i threads: nazwy, pod którymi stoją baza i Threads.
+// consts: stałe ze znanym tekstem, vars: zmienne (`var`), które stałymi nie są. served: zapisy po wysłaniu
+// w lambdach podanych do serve. open: nie wiadomo, co i kiedy się wykona. sends: coś w programie wysyła.
 type Walk
   env: names.Env
   sums: Map<String, Sum>
   sum: Sum
   db: Map<String, Bool>
+  threads: Map<String, Bool>
   consts: Map<String, String>
   vars: Map<String, Bool>
   served: Cols
@@ -243,12 +244,15 @@ fn write(w: Walk, args: List<Arg>, s: Bool) -> Walk
 
 fn effect(w: Walk, object: Expr, name: String, args: List<Arg>, s: Bool) -> Step
   var db = false
+  var threads = false
   match object.kind
-    Ident v => db = has_key(w.db, v.name)
+    Ident v =>
+      db = has_key(w.db, v.name)
+      threads = has_key(w.threads, v.name)
     _ => _ = object
   if name == "save" || name == "delete"
     return Step(w: write(w, args, s), sent: s)
-  if contains(["post", "send", "sleep", "open", "start_tls", "push", "ask", "more"], name) || (name == "get" && not db)
+  if contains(["post", "send", "sleep", "open", "start_tls", "push", "ask", "more"], name) || (name == "get" && not db) || (name == "map" && threads)
     return Step(w: (w with sum: (w.sum with sends: true), sends: true), sent: true)
   return Step(w: w, sent: s)
 
@@ -352,13 +356,16 @@ fn expr(w: Walk, e: Expr, s: Bool) -> Step
 // Podsumowanie funkcji przy obecnych podsumowaniach tych, które woła.
 fn func(w: Walk, d: FnDecl, steps: List<Stmt>) -> Walk
   var db = empty_map()
+  var threads = empty_map()
   for p in d.params
     match p.shape
       NamedType t =>
         if t.name == "Db" || t.name == "DbRead"
           db = put(db, p.name, true)
+        if t.name == "Threads"
+          threads = put(threads, p.name, true)
       UnionType => _ = p
-  return stmts((w with sum: no_sum(), db: db, consts: empty_map(), vars: empty_map()), steps, false).w
+  return stmts((w with sum: no_sum(), db: db, threads: threads, consts: empty_map(), vars: empty_map()), steps, false).w
 
 fn same_cols(a: Cols, b: Cols) -> Bool
   return a.every == b.every && len(a.names) == len(b.names)
@@ -372,7 +379,7 @@ fn analyze(env: names.Env) -> Walk
   var sums = empty_map()
   for name in all
     sums = put(sums, name, no_sum())
-  var w = Walk(env: env, sums: sums, sum: no_sum(), db: empty_map(), consts: empty_map(), vars: empty_map(), served: no_cols(), open: false, sends: false)
+  var w = Walk(env: env, sums: sums, sum: no_sum(), db: empty_map(), threads: empty_map(), consts: empty_map(), vars: empty_map(), served: no_cols(), open: false, sends: false)
   var changed = true
   while changed
     changed = false

@@ -85,7 +85,7 @@ type RetTo
   desc
     Dokąd wraca `return`: z funkcji albo z lambdy wklejonej w kod. keep: ile trzymanych wartości żyje dalej
     po wyjściu. check: typ do sprawdzenia, gdy rodzaj wyniku się nie zgadza. seen: zmienne, które widzi ten
-    typ. got: rodzaj wyniku, jaki się okazał. key: klucz `note` tego rodzaju albo 0.
+    typ. got: rodzaj wyniku, jaki się okazał. key: klucz `note` tego rodzaju albo 0. lambda: lambda jako wartość.
 
   kind: Kind
   at: At
@@ -95,6 +95,7 @@ type RetTo
   seen: List<Var>
   got: Kind
   key: Int
+  lambda: Bool
 
 type Sig
   desc

@@ -9,6 +9,8 @@ import { Database } from "bun:sqlite";
 class $Ret {
   constructor(v) { this.v = v; }
 }
+// Błąd oddany przez `try`.
+class $Tried extends $Ret {}
 // Wartość niezgodna z typem: błąd programu.
 class $TypeErr extends Error {}
 // Niespełniony przykład w teście.
@@ -509,8 +511,14 @@ function $f(o, name) {
 
 function $isv(v, n) { return !!v && v.$v === n; }
 function $try(v, rest) {
-  if ($is(rest, v)) throw new $Ret(v);
+  if ($is(rest, v)) throw new $Tried(v);
   return v;
+}
+// Wyjście z lambdy z parametrem x przez `return` w wyrażeniu albo `try`. `try` z błędem cofa transakcję ($db_handle).
+function $leave(e, x) {
+  if (!(e instanceof $Ret)) throw e;
+  if (e instanceof $Tried && x && x.$cap === "Db") x.$tried = true;
+  return e.v;
 }
 function $nomatch(vals, file, line) {
   throw new $TypeErr($t(`${file}:${line}: match has no branch for ${vals.map($show).join(", ")}`, `${file}:${line}: match bez pasującej gałęzi dla ${vals.map($show).join(", ")}`));
@@ -829,7 +837,9 @@ function $db_handle(sh, depth) {
         const name = `sp${++sh.sp}`;
         sh.sql.exec(`SAVEPOINT ${name}`);
         try {
-          const r = await fn($db_handle(sh, depth + 1));
+          const tx = $db_handle(sh, depth + 1);
+          const r = await fn(tx);
+          if (tx.$tried) sh.sql.exec(`ROLLBACK TO ${name}`);
           sh.sql.exec(`RELEASE ${name}`);
           return r;
         } catch (e) {
