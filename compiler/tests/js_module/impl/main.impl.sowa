@@ -161,7 +161,25 @@ fn odd() -> List<String>
     form("name=%zz&amount=1&day=2024-02-29") + form("name=%C5&amount=1&day=2024-02-29") + form("name=a&amount=1&day=2024-02-29&tags[a]=1"),
     nested(1) + nested(500) + nested(501) + nested(600),
     to_json(round(cash(1.25), 30)) + to_json(round(cash(15.5), -1)),
+    spaces(133) + spaces(65279) + spaces(160) + spaces(8203) + spaces(32),
+    join(split("a🦉", ""), "|"),
   ]
+
+// Znak o tym numerze na brzegu tekstu: które funkcje uznają go za odstęp.
+fn spaces(code: Int) -> String
+  x = char(code)
+  found = [valid_email("a" + x + "@b.pl"), matches(x, "^\\s$"), matches(x, "^\\S$"), matches(x, "^[\\s-]$")]
+  return to_string(len(trim(x + "a" + x))) + as_number(x + "5") + as_node(x + "{\"value\": 1, \"children\": []}") + to_json(found) + " "
+
+fn as_number(text: String) -> String
+  match parse_int(text)
+    NotANumber => return " nie "
+    _ => return " liczba "
+
+fn as_node(text: String) -> String
+  match text as Node or Missing
+    Node => return "JSON "
+    _ => return "nie "
 
 fn nested(levels: Int) -> String
   var text = "{\"value\": 1, \"children\": []}"

@@ -26,6 +26,7 @@ sowa run [--fake ZASÓB] [KATALOG]  # sprawdza i uruchamia, bez rustc (z --relea
 sowa build --native [KATALOG]      # własnym kompilatorem do KATALOG/.sowa/app, bez rustc (macOS, Apple Silicon)
 sowa run --native [KATALOG]        # uruchamia od razu kod maszynowy, bez rustc
 sowa build --target wasm [KATALOG] # dla przeglądarki, Node i Buna: KATALOG/.sowa/app.wasm i sowa.js, a przy oknie także index.html
+sowa build --target js [KATALOG]   # moduł JavaScriptu KATALOG/.sowa/app.js z funkcjami z src/ bez uprawnień, bez rustc; --only a,b wybiera funkcje
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
 sowa add ADRES [WERSJA] [KATALOG]  # dopisuje bibliotekę z gita do sowa.toml albo zmienia jej wersję
 sowa add ADRES --branch main       # niewydany kod z gałęzi, tylko na czas pracy: sowa build go nie przyjmie
@@ -201,6 +202,8 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 | `src/rtlib.rs`, `build.rs` | kompilacja runtime do bibliotek: `unwind` (Server), `back` (Server, który liczy w `threads.map`), `abort` i `mini` (z `ministd.rs`); `build.rs` wbudowuje je w `sowa`, razem z dwoma gotowymi programami bez kodu, z których powstaje plik z `sowa build --native` |
 | `src/dump.rs` | `sowa dump ETAP ŚCIEŻKA`: wynik jednego kroku kompilacji jako tekst. Służy do porównań z [kompilatorem w Sowie](../compiler-sowa/docs/compiler.md) i tworzy dla niego szablony programów (`sowa dump template KATALOG`) |
 | `src/sowa.js` | uruchamia program z `--target wasm`: daje mu wejście, wyjście, argumenty, zegar, losowanie, a gdy strona pozwoli, także obraz, klawisze, dźwięk i pliki. `sowa build` zapisuje go obok programu |
+| `src/codegen_js.rs` | generator dla `--target js`: funkcje z `src/` bez uprawnień i to, czego używają, jako moduł JavaScriptu |
+| `src/runtime.js` | runtime dla `--target js`: kwoty, typy, JSON, teksty i listy w JavaScripcie. Generator dokleja go na początku modułu i z jego treści wie, których typów i funkcji wbudowanych nie ma |
 | `src/okno.html` | gotowa strona dla programu z `Window`, zapisywana jako `.sowa/index.html` |
 | `src/ministd.rs` | zastępuje `std` w małych programach na macOS: wejście i wyjście, zmienne środowiska, czas, pamięć, początek programu |
 | `src/runtime.rs` | runtime: moduł kompilatora dla `vm.rs` i `sowa run --native`, część programu z `sowa build --native`, a przy rustc osobna biblioteka; te same wartości, typy, JSON, baza przez FFI do SQLite, Http przez libcurl, generator losowych danych, raport z testów, okno i dźwięk na macOS (moduły `mac` i `mac_sound`) i na stronie (moduł `page`) i wątki dla pętli równoległych (moduł `par`) |
@@ -238,6 +241,19 @@ Funkcje dla JavaScriptu dodaje `src/codegen_rs/js.rs`. Każda to eksport `app.wa
 - `--target` nie łączy się z `--native` i `--panic-abort`, a `sowa run` i `sowa test` go nie mają. Testy uruchamia zwykłe `sowa test`.
 
 `tests/wasm.rs` i `tests/natywny.rs` porównują w Node wyjście, komunikaty i kod wyjścia ze zwykłym programem. Okno, dźwięk i pliki sprawdza udawana strona `tests/wspolne/strona.mjs`, w Node od wersji 25 albo w Bunie. Bez rustc z `wasm32-wasip1` albo bez Node pomijają to z uwagą, a w CI zgłaszają błąd.
+
+## Moduł JavaScriptu
+
+`sowa build --target js` zapisuje `.sowa/app.js`: moduł z [tymi samymi funkcjami](../docs/browser.md#wołanie-funkcji-z-javascriptu), które ma `app.wasm`. Kiedy wybrać którą drogę, mówi [browser.md](../docs/browser.md). `src/codegen_js.rs` pisze kod funkcji, a `src/runtime.js` to gotowy początek modułu.
+
+- **Zna tylko funkcje bez uprawnień,** więc nie ma w nim zasobów, `await` ani startu programu. Dlatego jest mały: nowa składnia dla zasobów go nie dotyczy.
+- **Nieznana rzecz to błąd przy budowaniu.** Nową funkcję wbudowaną generator odrzuca sam, dopóki nie ma jej w `runtime.js`. Nie trzeba więc pamiętać o żadnej liście wyjątków.
+- **`Int` i `Money` liczą się dokładnie.** `Int` ma w Sowie ten sam zakres co bezpieczna liczba w JavaScripcie, a `Money` to `BigInt` z 20 miejscami po przecinku.
+- **Jedno wywołanie trwa ok. 0,2 µs** (`sales.discount` w Node 22 na Apple Silicon), bo dane nie przechodzą przez JSON.
+- **Przeglądarka:** moduł używa `toWellFormed` i `with` z list, czyli Chrome i Edge od 111, Firefox od 119, Safari od 16.4.
+- `--only` działa tylko z `--target js`, a `--target js`, tak jak `wasm`, tylko z `sowa build`.
+
+`tests/js_module.rs` liczy w Node te same wyrażenia co `tests/wasm.rs` i porównuje moduł ze zwykłym programem, wiersz po wierszu, na projekcie `tests/js_module`. Nową konstrukcję dopisz właśnie tam.
 
 ## Pętle równoległe
 

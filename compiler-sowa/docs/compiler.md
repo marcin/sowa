@@ -75,6 +75,7 @@ Nie ma `Http` ani `Db`, więc kompilator nie wyśle nigdzie kodu, który czyta.
 
 - **Poleceń `test`, `run`, `review` i `ask`.** Ma je tylko kompilator w Ruście.
 - **`build --target wasm`.** Program WebAssembly powstaje przez rustc, a ten kompilator rustc nie używa.
+- **`build --target js`.** [Moduł JavaScriptu](../../docs/browser.md#same-funkcje-jako-javascript) dla strony tworzy na razie tylko kompilator w Ruście.
 - **Budowania programów z [biblioteką w Ruście](../../docs/libraries.md#kod-w-ruście).** `check` je sprawdza i ostrzega, a `build` odsyła do kompilatora w Ruście.
 - **Dowodów (`proof`).** `check` wypisuje przy nich uwagę, że ich nie sprawdził.
 - **Sprawdzania warunków w typach.** Błędy i uwagi o wartościach, które nie pasują do warunku (`Int(value <= 100)`), daje

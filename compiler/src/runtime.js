@@ -447,8 +447,7 @@ function $as(d, v) {
     if (typeof v === "string") {
       const r = $target_rec(d);
       if (r) {
-        const t = v.trimStart();
-        const json = t.startsWith("{") || t.startsWith("[");
+        const json = /^(?:(?!\ufeff)[\s\x85])*[{[]/.test(v);
         return $conform(d, json ? $from_json(r, $jparse(v), "json") : $from_json(r, $form_parse(v), "form"), "");
       }
     }
@@ -753,15 +752,19 @@ function $target_list(d) {
 
 // ---------- funkcje wbudowane ----------
 
+// Odstępy jak w Ruście: także U+0085, a przy liczbach bez U+FEFF.
+const $trim = (s) => (s.includes("\x85") ? s.replace(/^[\s\x85]+|[\s\x85]+$/g, "") : s.trim());
+const $number = (s) => (s.includes("\ufeff") ? "" : $trim(s));
+
 const $b = {
   segments: (p) => p.split("/").filter((s) => s !== ""),
   parse_int: (s) => {
-    const t = s.trim();
+    const t = $number(s);
     if (!/^-?\d+$/.test(t) || !Number.isSafeInteger(Number(t))) return $V.NotANumber;
     return Number(t);
   },
   parse_money: (s) => {
-    const t = s.trim().replace(",", ".");
+    const t = $number(s).replace(",", ".");
     if (!/^-?\d+(\.\d+)?$/.test(t)) return $V.NotANumber;
     // Ten sam zakres co w Ruście: i128 z 20 miejscami po przecinku.
     if (BigInt(t.replace(/^-|\..*/g, "")) >= 1701411834604692317n) return $V.NotANumber;
@@ -777,7 +780,7 @@ const $b = {
     return out;
   },
   len: (x) => (typeof x === "string" ? [...x].length : Array.isArray(x) ? x.length : $len_err(x)),
-  trim: (s) => s.trim(),
+  trim: (s) => $trim(s),
   lower: (s) => s.toLowerCase(),
   upper: (s) => s.toUpperCase(),
   remove: (s, part) => s.split(part).join(""),
@@ -793,14 +796,14 @@ const $b = {
     const sum = w.reduce((a, x, i) => a + x * Number(s[i]), 0);
     return sum % 11 === Number(s[9]);
   },
-  valid_email: (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s),
+  valid_email: (s) => /^[^\s\x85@]+@[^\s\x85@]+\.[^\s\x85@]+$/.test(s),
   at: (xs, i) => {
     if (!Array.isArray(xs)) throw new $TypeErr($t(`at works on a list, not on ${$show(xs)}`, `at działa na liście, a dostał ${$show(xs)}`));
     if (!Number.isInteger(i) || i < 0 || i >= xs.length) throw new $TypeErr($t(`at: index ${i} is outside a list of length ${xs.length}`, `at: indeks ${i} poza listą o długości ${xs.length}`));
     return xs[i];
   },
   join: (xs, sep) => xs.join(sep),
-  split: (s, sep) => s.split(sep),
+  split: (s, sep) => (sep === "" ? s.split("").map((x) => x.toWellFormed()) : s.split(sep)),
   chars: (s) => [...s],
   char: (code) => {
     if (!Number.isInteger(code) || code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
@@ -836,9 +839,9 @@ function $js_regex(re) {
     const x = c.length > 1 && c[0] === "\\" ? ({ n: "\n", t: "\t", r: "\r" }[c[1]] ?? c.slice(1)) : c;
     return `\\u{${x.codePointAt(0).toString(16)}}`;
   };
-  const set = (items) => items.replace(/\\[dDwWsS]|(\\.|.)(?:-(\\.|.))?/gsu, (all, a, b) => (a ? char(a) + (b ? "-" + char(b) : "") : all));
+  const set = (items) => items.replace(/\\[dDwWsS]|(\\.|.)(?:-(\\.|.))?/gsu, (all, a, b) => (a ? char(a) + (b ? "-" + char(b) : "") : all === "\\s" ? "\\s\\x85" : all));
   return re.replace(/\[(\^?)(\]?(?:\\.|[^\]\\])*)\]|\{\d+(?:,\d*)?\}|\\[dDwWsS]|(\\.|[{}\]])/gsu,
-    (all, not, items, c) => (items !== undefined ? `[${not}${set(items)}]` : c ? char(c) : all));
+    (all, not, items, c) => (items !== undefined ? `[${not}${set(items)}]` : c ? char(c) : all.toLowerCase() === "\\s" ? `[${all === "\\S" ? "^" : ""}\\s\\x85]` : all));
 }
 function $pick(name, a, b) {
   const first = name === "max" ? $cmp(a, b) >= 0 : $cmp(a, b) <= 0;

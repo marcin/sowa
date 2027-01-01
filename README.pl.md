@@ -176,9 +176,9 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 
 Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i zużywa mniej procesora oraz pamięci. Przy 4 wątkach Blood dorównuje albo wygrywa. Wszystkie pomiary, także te przegrane, i sposób ich powtórzenia są w [docs/performance.md](docs/performance.md).
 
-## W przeglądarce (WebAssembly)
+## W przeglądarce
 
-<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. Strona może też wołać pojedyncze funkcje Sowy, np. `app.sales.discount(12)`, z warunkami z typów. [Jak to uruchomić](docs/browser.md)
+<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. Strona może też wołać pojedyncze funkcje Sowy, np. `app.sales.discount(12)`, z warunkami z typów. Gdy potrzebuje tylko funkcji, `sowa build --target js` zapisuje je jako mały moduł JavaScriptu. [Jak to uruchomić](docs/browser.md)
 
 ## Dokumentacja
 

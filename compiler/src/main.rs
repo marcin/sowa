@@ -296,8 +296,8 @@ fn main() -> ExitCode {
                     args.get(i).map(String::as_str)
                 });
                 match t {
-                    Some("wasm") => o.wasm = true,
-                    Some("js") => o.js = true,
+                    Some("wasm") => (o.wasm, o.js) = (true, false),
+                    Some("js") => (o.wasm, o.js) = (false, true),
                     _ => {
                         eprintln!("{}", tr("--target: expected wasm or js, e.g. sowa build --target wasm", "--target: oczekiwano: wasm albo js, np. sowa build --target wasm"));
                         return ExitCode::from(2);
