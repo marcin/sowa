@@ -116,6 +116,10 @@ type Tree
 
 fn discount(price: Money(value >= 0), percent: Percent) -> Money(value >= 0)
 
+fn inner(percent: Int) -> Money
+
+fn countdown(n: Int(value >= 0)) -> Int
+
 fn longest(lines: List<Line>) -> Line | NoLine
 
 fn grow(shape: Shape) -> Shape
@@ -146,6 +150,12 @@ fn main(terminal: Terminal)
 "#;
     let code = r#"fn discount(price: Money(value >= 0), percent: Percent) -> Money(value >= 0)
   return round(price * (100 - percent) / 100, 2)
+
+fn inner(percent: Int) -> Money
+  return discount(300, percent)
+
+fn countdown(n: Int(value >= 0)) -> Int
+  return countdown(n - 1)
 
 fn longest(lines: List<Line>) -> Line | NoLine
   var most = 0
@@ -226,7 +236,7 @@ fn private(n: Int) -> Int
     let o = build_wasm(&dir);
     assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
     // Bez main, funkcji prywatnych i z uprawnieniami i bez danych, których nie da się zapisać w JSON-ie.
-    let names = "funkcje dla JavaScriptu: counts, deep, discount, div, grow, later, longest, page, rich, sales.total, sum\n";
+    let names = "funkcje dla JavaScriptu: countdown, counts, deep, discount, div, grow, inner, later, longest, page, rich, sales.total, sum\n";
     assert!(o.text().contains(names), "{}", o.text());
     calls(
         &dir,
@@ -234,9 +244,15 @@ fn private(n: Int) -> Int
         &[
             ("app.discount(200, 25)", "150"),
             ("app.discount(19.99, 10)", "17.99"),
-            ("app.discount(200, 120)", "Error: błąd programu: discount: parametr percent: 120 nie jest Int(value >= 0 && value <= 100) (warunek)"),
-            ("app.discount(200)", "Error: błąd programu: discount: parametr percent: brak wartości"),
-            ("app.discount('dużo', 1)", "Error: błąd programu: discount: parametr price: to nie jest kwota: \"dużo\""),
+            ("app.discount(200, 120)", "Error: błąd programu: discount: parametr percent: 120 nie jest Int(value >= 0 && value <= 100) (warunek) [percent]"),
+            ("app.discount(200)", "Error: błąd programu: discount: parametr percent: brak wartości [percent]"),
+            ("app.discount('dużo', 1)", "Error: błąd programu: discount: parametr price: to nie jest kwota: \"dużo\" [price]"),
+            // Zły argument, który funkcja podała innej funkcji, także sobie, to błąd programu, więc bez nazwy parametru.
+            ("app.inner(50)", "150"),
+            ("app.inner(200)", "Error: błąd programu: discount: parametr percent: 200 nie jest Percent"),
+            ("app.countdown(3)", "Error: błąd programu: countdown: parametr n: -1 nie jest Int(value >= 0) (warunek)"),
+            ("app.countdown(-1)", "Error: błąd programu: countdown: parametr n: -1 nie jest Int(value >= 0) (warunek) [n]"),
+            ("app.longest([{ name: 'a', net: -1 }])", "Error: błąd programu: longest: parametr lines: -1.00 nie jest Money(value >= 0) (warunek) [lines]"),
             ("app.longest([{ name: 'a', net: 1, note: null }, { name: 'żółw\\r\\n', net: 2.5, note: 'x' }])", r#"{"name":"żółw\r\n","net":2.5,"note":"x"}"#),
             ("app.longest([{ name: 'a', net: 1 }])", r#"{"name":"a","net":1,"note":null}"#),
             ("app.longest([])", "\"NoLine\""),
@@ -260,8 +276,8 @@ fn private(n: Int) -> Int
         &dir,
         "en",
         &[
-            ("app.discount(200, 120)", "Error: program error: discount: parameter percent: 120 is not Int(value >= 0 && value <= 100) (condition)"),
-            ("app.discount(200)", "Error: program error: discount: parameter percent: no value"),
+            ("app.discount(200, 120)", "Error: program error: discount: parameter percent: 120 is not Int(value >= 0 && value <= 100) (condition) [percent]"),
+            ("app.discount(200)", "Error: program error: discount: parameter percent: no value [percent]"),
             ("app.rich()", "Error: program error: the amount 90071992547409.92 is too large for JavaScript"),
             ("app.deep(0)", "Error: program error: recursion is too deep"),
             ("app.div(7, 0)", "Error: program error: division by zero"),

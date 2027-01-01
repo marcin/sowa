@@ -1,5 +1,5 @@
 // node funkcje.mjs KATALOG WYRAŻENIE...: liczy wyrażenia, w których `app` to program z load z .sowa/sowa.js.
-// Każdy wynik to jedna linia: JSON albo komunikat wyjątku.
+// Każdy wynik to jedna linia: JSON albo komunikat wyjątku i, po złym argumencie, nazwa parametru.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,6 +12,6 @@ for (const text of all) {
   try {
     console.log(JSON.stringify(await new Function("app", "run", `return ${text}`)(app, run)));
   } catch (e) {
-    console.log(`${e.name}: ${e.message}`);
+    console.log(`${e.name}: ${e.message}${e.param ? ` [${e.param}]` : ""}`);
   }
 }

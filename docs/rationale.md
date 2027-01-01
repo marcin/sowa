@@ -933,6 +933,7 @@ To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): 
 | funkcje z uprawnieniami, z zasobem podanym przez JavaScript | odłożone: najpierw `Http` na stronie |
 | argumenty wprost jako liczby WASM, a JSON tylko dla rekordów | odrzucone: dwie drogi zamiast jednej, a ok. 2 µs na wywołanie wystarcza |
 | błąd jako wynik `{ error }` zamiast wyjątku | odrzucone: łatwo go pominąć. Błędy z typu wyniku (`\| Unknown`) są zwykłym wynikiem, a wyjątek to zły argument albo błąd programu |
+| nazwa parametru tylko w treści wyjątku | odrzucone: formularz musiałby jej szukać w tekście, który zależy od języka komunikatów. Jest w `e.param`, tylko gdy zły argument podała strona |
 | `Money` jako tekst | odrzucone: inaczej niż w JSON-ie z serwera. Kwota, której liczba w JavaScripcie nie zapisze co do grosza, to błąd |
 
 ## Uprawnienie bez drugiej nazwy (2026-12-30)

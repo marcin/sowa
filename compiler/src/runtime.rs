@@ -14686,10 +14686,21 @@ pub mod js {
         fn answer(text: *const u8, len: usize);
     }
 
-    pub struct Args<'a>(core::str::Lines<'a>);
+    // Kolejne argumenty i nazwa parametru, do którego argument nie pasuje.
+    pub struct Args<'a>(core::str::Lines<'a>, Option<&'static str>);
     impl Args<'_> {
+        // Sprawdza też warunki z typu, więc błąd stąd to zawsze argument ze strony, a nie argument, który funkcja
+        // podała innej funkcji.
+        pub fn next(&mut self, t: &Ty, function: &str, name: &'static str) -> R {
+            let x = self.read(t, function, name);
+            if x.is_err() {
+                self.1 = Some(name);
+            }
+            x
+        }
+
         // Pusta linia to brak argumentu albo undefined.
-        pub fn next(&mut self, t: &Ty, function: &str, name: &str) -> R {
+        fn read(&mut self, t: &Ty, function: &str, name: &str) -> R {
             let what = t!("{}: parameter {}", "{}: parametr {}", function, name);
             let text = self.0.next().unwrap_or("");
             if text.is_empty() {
@@ -14715,7 +14726,7 @@ pub mod js {
         }
     }
 
-    // Oddaje stronie JSON wyniku (0) albo treść błędu (1).
+    // Oddaje stronie JSON wyniku (0), treść błędu (1) albo nazwę parametru i w następnej linii treść błędu (2).
     pub fn call(len: usize, types: fn(), f: impl FnOnce(&mut Args) -> R) -> i32 {
         static STARTED: std::sync::Once = std::sync::Once::new();
         STARTED.call_once(|| {
@@ -14728,13 +14739,17 @@ pub mod js {
             types();
         });
         let text = String::from_utf8(page::taken(len)).unwrap();
-        let r = f(&mut Args(text.lines())).and_then(|x| {
+        let mut args = Args(text.lines(), None);
+        let r = f(&mut args).and_then(|x| {
             exact(&x)?;
             json(&x)
         });
         let (text, code) = match r {
             Ok(text) => (text, 0),
-            Err(e) => (report(&e), 1),
+            Err(e) => match args.1 {
+                Some(name) => (format!("{}\n{}", name, report(&e)), 2),
+                None => (report(&e), 1),
+            },
         };
         // SAFETY: sowa.js czyta ten kawałek pamięci tylko w czasie wywołania.
         unsafe { answer(text.as_ptr(), text.len()) };
