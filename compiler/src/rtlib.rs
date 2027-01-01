@@ -4,7 +4,15 @@
 use std::path::Path;
 use std::process::Command;
 
-pub const RUNTIME: &str = include_str!("runtime.rs");
+// runtime.rs, a w nim, w miejscu `mod server;`, treść tego modułu. Biblioteka i szablon programu to jeden plik,
+// więc kod nie zależy od tego, na ile plików jest podzielony tutaj.
+pub fn runtime() -> &'static str {
+    static TEXT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let server = format!("\nmod server {{\n{}}}\n", include_str!("runtime/server.rs"));
+        include_str!("runtime.rs").replacen("\nmod server;\n", &server, 1)
+    });
+    &TEXT
+}
 pub const MINISTD: &str = include_str!("ministd.rs");
 
 // Rodzaje biblioteki:
@@ -31,9 +39,9 @@ pub fn crates(kind: &str) -> Vec<(&'static str, String, String)> {
             // W serwerze pętle równoległe zabierałyby czas innym żądaniom.
             _ => String::new(),
         };
-        return vec![("sowa_rt", RUNTIME.into(), flags("sowa_rt") + &more)];
+        return vec![("sowa_rt", runtime().into(), flags("sowa_rt") + &more)];
     }
-    let code = format!("#![no_std]\n{RUNTIME}\n#[macro_use]\nextern crate sowa_std as std;\nuse std::prelude::v1::*;\n");
+    let code = format!("#![no_std]\n{}\n#[macro_use]\nextern crate sowa_std as std;\nuse std::prelude::v1::*;\n", runtime());
     vec![("sowa_std", MINISTD.into(), flags("sowa_std")), ("sowa_rt", code, flags("sowa_rt") + " --cfg sowa_mini --cfg sowa_par -L .")]
 }
 

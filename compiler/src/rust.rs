@@ -111,8 +111,8 @@ fn item(line: &str) -> Option<(&str, bool)> {
 
 // Definicje z runtime, które program widzi zawsze. Te za `#[cfg(…)]` zna tylko main.rs.
 fn runtime_items<'a>() -> impl Iterator<Item = (&'a str, bool)> {
-    let lines = rtlib::RUNTIME.lines();
-    let before = std::iter::once("").chain(rtlib::RUNTIME.lines());
+    let lines = rtlib::runtime().lines();
+    let before = std::iter::once("").chain(rtlib::runtime().lines());
     lines.zip(before).filter(|(l, b)| l.starts_with("pub ") && !b.starts_with("#[cfg(")).filter_map(|(l, _)| item(l))
 }
 
