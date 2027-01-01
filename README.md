@@ -204,12 +204,13 @@ sowa add https://github.com/sowalang/postgres
 | [`soos`](https://github.com/sowalang/soos) | small operating system, a prototype: a program to run, not a library to add |
 | [`postgres`](https://github.com/sowalang/postgres) | PostgreSQL client: queries, transactions and bulk inserts |
 | [`crypto`](https://github.com/sowalang/crypto) | hashes, signatures and JWT tokens, only with algorithms believed to resist quantum computers; no independent audit yet |
+| [`time`](https://github.com/sowalang/time) | due dates, days between dates and time zones |
 | [`pdf`](https://github.com/sowalang/pdf) | PDF files such as invoices and reports |
 | [`search`](https://github.com/sowalang/search) | text search that knows Polish word forms and corrects typos |
 | [`iban`](https://github.com/sowalang/iban) | checks and formats bank account numbers |
 | [`slownie`](https://github.com/sowalang/slownie) | numbers and amounts in Polish words |
 
-The libraries are all at version 0.x, so their functions and types may still change. `pdf` needs Sowa newer than 0.3.0. Code examples for each library are on [sowalang.org/libraries](https://sowalang.org/libraries), and all the repositories are at [github.com/sowalang](https://github.com/sowalang).
+The libraries are all at version 0.x, so their functions and types may still change. `time` and `pdf` need Sowa newer than 0.3.0. Code examples for each library are on [sowalang.org/libraries](https://sowalang.org/libraries), and all the repositories are at [github.com/sowalang](https://github.com/sowalang).
 
 ## Documentation
 
