@@ -14866,6 +14866,11 @@ pub mod limits {
         unsafe { _exit(CODE.load(SeqCst) as c_int) }
     }
 
+    // Ile pamięci zajmuje ten proces. Pyta o to kompilator, gdy uruchamia testy z mutacjami (guard.rs).
+    pub fn memory() -> Option<u64> {
+        Meter::new()?.used()
+    }
+
     // Ile pamięci zajmuje program: na macOS phys_footprint (to, co pokazuje Monitor aktywności), na Linuksie RSS.
     #[cfg(target_os = "macos")]
     struct Meter(c_int);

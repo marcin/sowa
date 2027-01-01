@@ -14,7 +14,8 @@ use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::codegen_rs::Mutant;
 use crate::env::{Env, is_cap};
-use crate::mutate::{self, parallel};
+use crate::guard;
+use crate::mutate::{self, mutants_at_once, parallel};
 use crate::names;
 use crate::plural;
 use crate::project::{MdFile, Project};
@@ -720,8 +721,11 @@ pub fn kept(old: &Project, new: &Project, examples: &[(&str, usize)]) -> Vec<Opt
         }
         let (name, n) = examples[i];
         let what = format!("{}\n{}\n{}\n{}", new.root.display(), old.root.display(), name, n);
-        match output(Child { exe: exe.clone(), p: new }.cmd(None).env(OLD, what), KEPT_ONE)? {
+        match output(Child { exe: exe.clone(), p: new, memory: guard::memory() }.cmd(None).env(OLD, what), KEPT_ONE)? {
             (None, _) => Some(t!("does not finish in {} s", "nie kończy się w {} s", KEPT_ONE.as_secs())),
+            (Some(st), _) if st.code() == Some(guard::FULL) => {
+                Some(t!("takes more than {} MB of memory", "zajmuje więcej niż {} MB pamięci", guard::memory()))
+            }
             (Some(st), out) => (st.code() == Some(FAILS.into())).then(|| out.trim_end().to_string()),
         }
     })
@@ -862,6 +866,8 @@ pub struct Asked {
 struct Child<'a> {
     exe: PathBuf,
     p: &'a Project,
+    // Limit pamięci w MB.
+    memory: u64,
 }
 
 impl Child<'_> {
@@ -874,6 +880,7 @@ impl Child<'_> {
         if let Some(k) = mutant {
             c.env(mutate::MUTANT, k.to_string());
         }
+        guard::limit(&mut c, self.memory);
         c
     }
 
@@ -918,7 +925,7 @@ fn output(c: &mut Command, limit: Duration) -> Option<(Option<ExitStatus>, Strin
 // Wyniki funkcji w dwóch wersjach projektu, dla tych samych danych.
 pub fn both(exe: &Path, old: &Project, new: &Project, target: &str) -> (Cases, Cases) {
     let peers = format!("{}\n{}", old.root.display(), new.root.display());
-    let of = |p| run_child(Child { exe: exe.to_path_buf(), p }.cmd(None).env(PEERS, &peers).env(TARGET, target));
+    let of = |p| run_child(Child { exe: exe.to_path_buf(), p, memory: guard::memory() }.cmd(None).env(PEERS, &peers).env(TARGET, target));
     (of(old), of(new))
 }
 
@@ -956,7 +963,8 @@ pub fn run(p: &Project, env: &Env) -> Result<Asked, String> {
     let o = mutate::run(p, env, Default::default())?;
     let limit = t0.elapsed().max(Duration::from_secs(2)) * 2;
     std::fs::create_dir_all(p.root.join(".sowa")).map_err(|e| format!("{}: {}", p.root.display(), e))?;
-    let ch = Child { exe: std::env::current_exe().map_err(|e| format!("sowa: {}", e))?, p };
+    let ch = Child { exe: std::env::current_exe().map_err(|e| format!("sowa: {}", e))?, p, memory: o.memory };
+    let threads = guard::at_once(o.memory);
     let callers = callers(env);
     let from: Vec<Vec<String>> = o.survived.iter().map(|m| seen_from(env, &callers, &m.fname)).collect();
     // Wszystkie funkcje ze specyfikacji, bo reguła o ułamkach grosza nie zależy od mutantów.
@@ -971,7 +979,7 @@ pub fn run(p: &Project, env: &Env) -> Result<Asked, String> {
     let mut seen: Vec<Option<(String, Cases)>> = o.survived.iter().map(|_| None).collect();
     for step in 0..3 {
         let left: Vec<(usize, &String)> = (0..seen.len()).filter(|i| seen[*i].is_none()).filter_map(|i| Some((i, from[i].get(step)?))).collect();
-        let got = parallel(left.len(), |j| ch.cases(left[j].1, Some(o.survived[left[j].0].k)));
+        let got = mutants_at_once(threads, left.len(), |j| ch.cases(left[j].1, Some(o.survived[left[j].0].k)));
         for ((i, f), m) in left.iter().zip(got) {
             let b = &base[*f];
             if m.iter().any(|(k, m)| compare(b, *k, m).is_some()) {
@@ -997,7 +1005,7 @@ pub fn run(p: &Project, env: &Env) -> Result<Asked, String> {
         })
         .collect();
     order.sort_by_key(|(k, _)| *k);
-    let ok = parallel(order.len(), |i| ch.holds(&order[i].1, i, &o.survived, limit));
+    let ok = mutants_at_once(threads, order.len(), |i| ch.holds(&order[i].1, i, &o.survived, limit));
     let questions = order.into_iter().zip(ok).filter(|(_, ok)| *ok).map(|((_, q), _)| q).collect();
     Ok(Asked { questions, survived: o.survived, total: o.total })
 }
