@@ -1897,13 +1897,18 @@ pub mod par {
     // albo praca trwa za długo.
     #[inline(always)]
     pub fn check() -> Result<(), Ctl> {
-        if region() != 0 { slow_check() } else { Ok(()) }
+        check_turns(1)
+    }
+    // To samo w pętli, która pyta raz na `turns` obrotów, od 1 do 64. Zegar i tak sprawdza co 1024 obroty.
+    #[inline(always)]
+    pub fn check_turns(turns: u32) -> Result<(), Ctl> {
+        if region() != 0 { slow_check(turns) } else { Ok(()) }
     }
     #[inline(never)]
-    fn slow_check() -> Result<(), Ctl> {
+    fn slow_check(turns: u32) -> Result<(), Ctl> {
         let own = own();
-        own.tick.set(own.tick.get().wrapping_add(1));
-        let late = || own.tick.get() % 1024 == 0 && clock() > own.until.load(Relaxed);
+        own.tick.set(own.tick.get().wrapping_add(turns));
+        let late = || own.tick.get() % 1024 < turns && clock() > own.until.load(Relaxed);
         if sp() < own.deep || late() { Err(Ctl::Type(String::new())) } else { Ok(()) }
     }
 

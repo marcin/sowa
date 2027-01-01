@@ -18,7 +18,7 @@ const INIT: &str = "/*#C*/";
 const NONE: &str = "//#N";
 const LAMBDA: &str = "/*#L*/";
 const INNER: &str = "/*#I*/";
-pub(super) const TURN: &str = "//#W";
+const TURN: &str = "//#W";
 pub(super) const START: &str = "//#R";
 
 // Pętla podzielona, której ciało właśnie powstaje.
@@ -164,6 +164,30 @@ fn calls(e: &Expr, env: &Env) -> bool {
         }
     });
     found
+}
+
+// Początek obrotu `while`: w wątku pyta, czy przerwać kawałek. Samo pytanie trwa dłużej niż dodanie dwóch liczb,
+// więc pętla z licznikiem, bez drugiej pętli i bez wywołań funkcji programu, pyta raz na 64 obroty.
+pub(super) fn turn(body: &[Stmt], cx: &Cx, env: &Env) -> String {
+    let mut all = vec![];
+    sets(body, true, &mut all);
+    let step = |(x, e, top): &(&str, &Expr, bool)| {
+        let once = *top && all.iter().filter(|s| s.0 == *x).count() == 1 && matches!(cx.get(x), Some((Rt::Int, _)));
+        stride(e, x).filter(|k| once && (1..64).contains(&k.abs())).map(|k| (v(x), k.abs()))
+    };
+    match all.iter().find_map(step).filter(|_| !heavy(body, env)) {
+        // Licznik rośnie o k, więc na każde 64 kolejne liczby trafia dokładnie raz w k pierwszych.
+        Some((x, k)) => format!("{TURN}if {x} & 63 < {k} {{ par::check_turns({})?; }}\n", 64 / k),
+        None => format!("{TURN}par::check()?;\n"),
+    }
+}
+// Kod z tymi pytaniami albo bez nich.
+fn asks(code: &str, on: bool) -> String {
+    let line = |l| match str::strip_prefix(l, TURN) {
+        Some(ask) => Some(ask).filter(|_| on),
+        None => Some(l),
+    };
+    code.split_inclusive('\n').filter_map(line).collect()
 }
 
 // Instrukcje, bez których zostaje to, co wyznacza stan następnego obrotu: `keep` to zmienne stanu bez Acc.
@@ -959,7 +983,7 @@ pub(super) fn settle(env: &Env, root: &str, units: &mut [(String, String)]) {
                     let inner = direct || seen.iter().any(|n| split.contains(n));
                     shared.extend(seen);
                     let body = m.body.replace(INIT, &consts.join(" ")).replace(INNER, if inner { "true" } else { "false" });
-                    out.push_str(&body.replace(&format!("{TURN}\n"), "par::check()?;\n"));
+                    out.push_str(&asks(&body, true));
                     if show {
                         eprintln!("{}", t!("{func}: parallel loop", "{func}: pętla równoległa"));
                     }
@@ -996,9 +1020,8 @@ pub(super) fn settle(env: &Env, root: &str, units: &mut [(String, String)]) {
     let back = |n: &str| graph.items.get(n).is_some_and(|x| graph.reach(x.body.clone()).is_ok_and(|r| r.contains(n)));
     for (name, code) in units.iter_mut() {
         let here = shared.contains(name.as_str());
-        let turn = if here { "par::check()?;\n" } else { "" };
         let start = if here && back(name) { "par::check()?;\n" } else { "" };
-        *code = code.replace(&format!("{TURN}\n"), turn).replace(&format!("{START}\n"), start);
+        *code = asks(code, here).replace(&format!("{START}\n"), start);
     }
 }
 // Kod za końcem pętli, w której mogą być inne.

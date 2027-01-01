@@ -271,6 +271,8 @@ Ostatni wiersz nie dotyczy liczb, rekordów z samych liczb i zmiennych, które t
 
 Generator pisze pętlę w dwóch wersjach, podzielonej i zwykłej. Podzielona zostaje tylko wtedy, gdy cały kod, do którego dochodzi, używa funkcji runtime z listy bezpiecznych dla wątków. Pętla zaczyna zwyczajnie, a resztę wątki dzielą między siebie dopiero wtedy, gdy z czasu pierwszych obrotów widać, że się opłaci. Kawałek z błędem albo ze złym przypuszczeniem jest liczony jeszcze raz po kolei, więc komunikat błędu jest zawsze ten sam. Program z `Server` pętli nie dzieli.
 
+Kawałek ze złym przypuszczeniem może trafić na pętlę, która prawie nigdy się nie kończy. Dlatego pętle `while`, do których dochodzi kod w wątku, pytają na początku obrotu, czy przerwać (`par::check`). Takie pytanie trwa dłużej niż dodanie dwóch liczb, więc pętla z licznikiem zmienianym o stałą mniejszą niż 64, bez drugiej pętli i bez wywołań funkcji programu, pyta raz na 64 obroty (`turn` w `src/codegen_rs/par.rs`). Uczenie sieci w `soai` na 20 wątkach skróciło się przez to z 1,55 do 1,28 s.
+
 Pętla nie jest dzielona, gdy przechodzi w niej z obrotu do obrotu numer, który zmienia się zawsze i nigdzie nie wraca do zera, np. `i = i + 1` w pętli wewnętrznej. Nie da się go zgadnąć, więc praca kawałków zawsze by przepadała.
 
 - `SOWA_PAR=1` przy `sowa build` wypisuje wiersz dla każdej pętli, którą generator próbował podzielić: `convolve: pętla równoległa` albo `rank: pętla zwykła, bo w wątkach nie działa jeszcze: sort_by (w funkcji lowest)`. Pętli, której podzielić się nie da, bo każdy obrót zależy od poprzednich, tu nie ma.
