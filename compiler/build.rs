@@ -14,6 +14,7 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(sowa_native)");
     println!("cargo::rustc-check-cfg=cfg(sowa_guard)");
     println!("cargo::rustc-check-cfg=cfg(sowa_par)");
+    println!("cargo::rustc-check-cfg=cfg(sowa_back)");
     for f in ["build.rs", "src/rtlib.rs", "src/runtime.rs", "src/runtime/server.rs", "src/ministd.rs", "src/native/help.rs", "src/native/template.rs"] {
         println!("cargo::rerun-if-changed={f}");
     }

@@ -1,0 +1,6 @@
+$scrypt$ln=14,r=8,p=5$abcdefghijklmnopqrstuvwxyz234567$cjxz+VSW2X1rTILsfbRUU4jhyMAPT38GUy3gihpHIvA
+$scrypt$ln=14,r=8,p=5$abcdefghijklmnopqrstuvwxyz234567$k9ML3a4m53MEYDwpSlIQls+XmFXqVLgmY27B5CJGj5M
+$scrypt$ln=14,r=8,p=5$abcdefghijklmnopqrstuvwxyz234567$P1/MKEgvqeDtJBf5IMD6nMChXuedvfYypxahUqkzuII
+truefalse
+falsetrue
+false

@@ -145,6 +145,21 @@ pub fn run(mut c: Command, input: &[u8]) -> Out {
     Out { code: o.status.code(), stdout: o.stdout, stderr: String::from_utf8_lossy(&o.stderr).into_owned() }
 }
 
+// Porty są wspólne dla całego komputera, a zamknięte połączenie trzyma swój jeszcze pół minuty. Gdy inne programy
+// zużyją wszystkie, libcurl nie połączy się nawet z działającym serwerem i program słusznie dostaje HttpError.
+// `once` oddaje wynik i stderr programu. Próba idzie od nowa najwyżej przez minutę, więc prawdziwy błąd i tak wyjdzie.
+pub fn with_ports<T>(mut once: impl FnMut() -> (T, String)) -> T {
+    let start = std::time::Instant::now();
+    loop {
+        let (got, err) = once();
+        // „Couldn't connect to server”, a w nowszym libcurl „Could not connect to server”.
+        if !err.contains("connect to server") || start.elapsed().as_secs() >= 60 {
+            return got;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
 // Błąd z `sowa run` ma miejsce, dane i drogę do main (to sprawdza slad.rs), a gotowy program podaje samą
 // treść. Zamienia pierwszy zapis na drugi, a reszty tekstu nie zmienia.
 pub fn bare(err: &str) -> String {

@@ -17,24 +17,32 @@ pub const MINISTD: &str = include_str!("ministd.rs");
 
 // Rodzaje biblioteki:
 // - unwind: rozwija stos przy panice, bo panika w obsłudze żądania nie zatrzymuje serwera (Server),
+// - back: jak unwind, a `threads.map` liczy na osobnych wątkach, gdy serwer obsługuje inne żądania. Tylko dla
+//   serwerów, które go używają, bo liczniki odwołań są tu trochę droższe,
 // - abort: bez rozwijania stosu, bo panika i tak kończy program,
 // - mini: jak abort, a w miejscu `std` jest ministd.rs. Tylko na macOS (na innych systemach nie było to
 //   sprawdzone) i tylko dla programów bez zasobów Server, Files i ExecutableFiles, które potrzebują więcej ze `std`,
 // - wasm: jak abort, dla `sowa build --target wasm`. Nie ma go na tej liście, bo nie jest wbudowany w `sowa`:
 //   rustc, który buduje `sowa`, nie musi mieć biblioteki standardowej dla WebAssembly. Kompiluje się w .sowa/.
-pub const KINDS: [&str; 3] = ["unwind", "abort", "mini"];
+pub const KINDS: [&str; 4] = ["unwind", "back", "abort", "mini"];
 pub const HAS_MINI: bool = cfg!(target_os = "macos");
 pub const WASM: &str = "wasm32-wasip1";
 
+// Czy program z tą biblioteką rozwija stos przy panice.
+pub fn unwinds(kind: &str) -> bool {
+    matches!(kind, "unwind" | "back")
+}
+
 // Biblioteki w kolejności kompilacji: nazwa, kod i flagi rustc.
 pub fn crates(kind: &str) -> Vec<(&'static str, String, String)> {
-    let panic = if kind == "unwind" { "unwind" } else { "abort" };
+    let panic = if unwinds(kind) { "unwind" } else { "abort" };
     let flags = |name: &str| {
         format!("--edition=2021 -O -C codegen-units=1 -C embed-bitcode=no -C panic={panic} --crate-type=rlib --crate-name {name}")
     };
     if kind != "mini" {
         let more = match kind {
             "abort" => " --cfg sowa_par".to_string(),
+            "back" => " --cfg sowa_par --cfg sowa_back".to_string(),
             "wasm" => format!(" --target {WASM}"),
             // W serwerze pętle równoległe zabierałyby czas innym żądaniom.
             _ => String::new(),

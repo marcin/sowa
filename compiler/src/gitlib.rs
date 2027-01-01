@@ -5,6 +5,9 @@
 // potrzebna. Przy każdym wczytaniu liczy się hash plików i porównuje z sowa.toml: commit z gita to SHA-1, więc sam
 // nie wystarczy. sowa check --ci pobiera wersję jeszcze raz, po tagu: commit i hash w sowa.toml mógł zmienić ktoś,
 // kto podstawił inny kod, a GitHub pod adresem repozytorium oddaje też commity z jego forków.
+//
+// W czasie pracy nad programem wpis może wskazywać gałąź: iban = { git = "https://…", branch = "main" }. Bierze się
+// z niej najnowszy kod, a wpis się nie zmienia. Nie ma w nim commita, więc taki program się nie zbuduje (unreleased).
 
 use crate::runtime::{pl, tr};
 use crate::ast::{Diag, quote};
@@ -31,11 +34,21 @@ const ALGORITHM: &str = "sha384-";
 // Przed wersją młodszą niż tyle dni sowa add ostrzega.
 const WEEK: u64 = 7;
 
+// Plik przy źródłach z gałęzi: adres z gałęzią, commit i hash, każde w swojej linii. W sowa.toml jest tylko gałąź.
+const MARK: &str = ".branch";
+
 pub struct Pin<'a> {
     pub url: &'a str,
+    // Numer wersji albo nazwa gałęzi. Gałąź z sowa.toml ma commit i hash puste.
     pub version: &'a str,
     pub commit: &'a str,
     pub hash: &'a str,
+}
+
+impl Pin<'_> {
+    pub fn is_branch(&self) -> bool {
+        !is_version(self.version)
+    }
 }
 
 pub fn is_git(e: &Entry) -> bool {
@@ -44,26 +57,40 @@ pub fn is_git(e: &Entry) -> bool {
 
 // Pola wpisu bez name, tak jak stoją w sowa.toml.
 pub fn fields(p: &Pin) -> String {
+    if p.is_branch() {
+        return format!("git = {}, branch = {}", quote(p.url), quote(p.version));
+    }
     format!("git = {}, version = {}, commit = {}, hash = {}", quote(p.url), quote(p.version), quote(p.commit), quote(p.hash))
 }
 
 // Miejsce na źródła. Wersja w nazwie: po zmianie gałęzi stare i nowe źródła leżą obok siebie.
 pub fn place(e: &Entry) -> String {
     match pin(e) {
-        Ok(p) => format!("{}/{}-{}", DIR, e.key, p.version),
+        Ok(p) => sources(&e.key, p.version),
         Err(_) => format!("{}/{}", DIR, e.key),
     }
 }
 
+// Gałąź może mieć w nazwie `/`, ale nie `~`, więc dwie różne nie trafią do jednego katalogu.
+fn sources(key: &str, version: &str) -> String {
+    format!("{}/{}-{}", DIR, key, version.replace('/', "~"))
+}
+
 // Wpis albo powód, dla którego jest zły.
 pub fn pin(e: &Entry) -> Result<Pin<'_>, String> {
-    let form = || t!("a git library has the entry {} = {{ git = \"https://…\", version = \"1.0.0\", commit = \"…\", hash = \"{}…\" }}; sowa add ADDRESS writes it",
-        "biblioteka z gita ma wpis {} = {{ git = \"https://…\", version = \"1.0.0\", commit = \"…\", hash = \"{}…\" }}; dopisuje go sowa add ADRES", e.key, ALGORITHM);
+    let branch = e.value.get("branch").is_some();
+    let form = || if branch {
+        t!("a library from a branch has the entry {} = {{ git = \"https://…\", branch = \"main\" }}", "biblioteka z gałęzi ma wpis {} = {{ git = \"https://…\", branch = \"main\" }}", e.key)
+    } else {
+        t!("a git library has the entry {} = {{ git = \"https://…\", version = \"1.0.0\", commit = \"…\", hash = \"{}…\" }}; sowa add ADDRESS writes it",
+        "biblioteka z gita ma wpis {} = {{ git = \"https://…\", version = \"1.0.0\", commit = \"…\", hash = \"{}…\" }}; dopisuje go sowa add ADRES", e.key, ALGORITHM)
+    };
     let named = e.value.str("name").is_some() as usize;
     let Value::Table(kv) = &e.value else { return Err(form()) };
-    let (Some(url), Some(version), Some(hash)) = (e.value.str("git"), e.value.str("version"), e.value.str("hash")) else { return Err(form()) };
+    let (version, hash) = if branch { ("branch", None) } else { ("version", Some("hash")) };
+    let (Some(url), Some(version), Some(hash)) = (e.value.str("git"), e.value.str(version), hash.map_or(Some(""), |k| e.value.str(k))) else { return Err(form()) };
     let commit = e.value.str("commit");
-    if kv.len() != 3 + named + commit.is_some() as usize {
+    if kv.len() != if branch { 2 } else { 3 + commit.is_some() as usize } + named {
         return Err(form());
     }
     if !library::good_name(&e.key) {
@@ -72,6 +99,9 @@ pub fn pin(e: &Entry) -> Result<Pin<'_>, String> {
     }
     if !url.starts_with("https://") {
         return Err(tr("the library address must start with https://", "adres biblioteki musi zaczynać się od https://").into());
+    }
+    if branch {
+        return branch_name(version).map(|_| Pin { url, version, commit: "", hash: "" });
     }
     if numbers(version).is_none() {
         return Err(tr("version is three numbers, e.g. \"1.0.0\"", "version to trzy liczby, np. \"1.0.0\"").into());
@@ -88,6 +118,15 @@ pub fn pin(e: &Entry) -> Result<Pin<'_>, String> {
     Ok(Pin { url, version, commit, hash })
 }
 
+// Nazwa gałęzi staje się nazwą katalogu, a z numerem wersji pomyliłby ją czytający i `is_branch`.
+pub fn branch_name(s: &str) -> Result<(), String> {
+    let good = !s.is_empty() && !is_version(s) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b));
+    if good { Ok(()) } else {
+        Err(t!("bad branch name {}; it can have only letters a-z, digits and _ . / -, and it cannot be a version number",
+            "zła nazwa gałęzi {}; może mieć tylko litery a-z, cyfry i _ . / -, a nie może być numerem wersji", quote(s)))
+    }
+}
+
 // Skrócony skrót może kiedyś wskazać dwa commity, a nazwa gałęzi wskazuje co chwila inny.
 fn is_commit(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -97,9 +136,10 @@ fn is_commit(s: &str) -> bool {
 // adresy wyglądają inaczej.
 pub fn link(p: &Pin, old: Option<&Pin>) -> Option<String> {
     let url = p.url.strip_suffix(".git").unwrap_or(p.url);
+    let now = if p.commit.is_empty() { p.version } else { p.commit };
     url.starts_with("https://github.com/").then(|| match old {
-        Some(o) if o.url == p.url => format!("{}/compare/{}...{}", url, o.commit, p.commit),
-        _ => format!("{}/tree/{}", url, p.commit),
+        Some(o) if o.url == p.url && !o.commit.is_empty() && o.commit != now => format!("{}/compare/{}...{}", url, o.commit, now),
+        _ => format!("{}/tree/{}", url, now),
     })
 }
 
@@ -138,11 +178,45 @@ fn read(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) -> Result<()
     Ok(())
 }
 
+// Skąd są źródła pobrane z gałęzi.
+struct Mark {
+    from: String,
+    commit: String,
+    hash: String,
+}
+
+// Puste pola, gdy w `dir` nie ma pliku MARK.
+fn mark(dir: &Path) -> Mark {
+    let text = fs::read_to_string(dir.join(MARK)).unwrap_or_default();
+    let mut lines = text.lines().map(str::to_string);
+    let mut next = || lines.next().unwrap_or_default();
+    Mark { from: next(), commit: next(), hash: next() }
+}
+
+fn marked(p: &Pin) -> String {
+    format!("{} {}", same_url(p.url), p.version)
+}
+
+// Plik MARK, a przy wydanej wersji nic.
+fn note(p: &Pin, got: &Fetched) -> Vec<(String, Vec<u8>)> {
+    let text = || format!("{}\n{}\n{}\n", marked(p), got.commit, hash(&got.files)).into_bytes();
+    if p.is_branch() { vec![(MARK.to_string(), text())] } else { vec![] }
+}
+
 // Nazwy plików biblioteki, gdy jej katalog `path` ma treść z hasha.
 pub fn verified(dir: &Path, path: &str, p: &Pin) -> Result<Vec<String>, String> {
     let mut files = vec![];
     read(dir, "", &mut files).map_err(|name| t!("cannot read {}/{}", "nie da się przeczytać {}/{}", path, name))?;
-    if hash(&files) != p.hash {
+    if p.is_branch() {
+        let m = mark(dir);
+        if hash(&files) != m.hash {
+            return Err(t!("someone changed the files in {}; delete this directory and sowa will fetch them again",
+                "ktoś zmienił pliki w {}; usuń ten katalog, a sowa pobierze je od nowa", path));
+        }
+        if marked(p) != m.from {
+            return Err(t!("{} has code from another address; run sowa add {} --branch {}", "w {} jest kod z innego adresu; uruchom sowa add {} --branch {}", path, p.url, p.version));
+        }
+    } else if hash(&files) != p.hash {
         return Err(t!("the files in {} do not match the hash of version {}; delete this directory and sowa will fetch them again",
             "pliki w {} nie zgadzają się z hashem wersji {}; usuń ten katalog, a sowa pobierze je od nowa", path, p.version));
     }
@@ -221,6 +295,12 @@ fn release(url: &str, version: &str) -> Result<Fetched, String> {
         .map_err(|e| t!("cannot fetch version {} (tag v{}) from {}:\n  {}", "nie da się pobrać wersji {} (tag v{}) z {}:\n  {}", version, version, url, e))
 }
 
+// Najnowszy commit gałęzi.
+fn newest(url: &str, branch: &str) -> Result<Fetched, String> {
+    fetch(url, &format!("refs/heads/{}", branch))
+        .map_err(|e| t!("cannot fetch branch {} from {}:\n  {}", "nie da się pobrać gałęzi {} z {}:\n  {}", branch, url, e))
+}
+
 // Pliki commita albo tagu prosto z bazy gita. Bez checkoutu .gitattributes i ustawienia użytkownika nie zmienią
 // treści, a z cudzego repozytorium nic się nie uruchamia.
 fn fetch(url: &str, what: &str) -> Result<Fetched, String> {
@@ -287,13 +367,13 @@ fn write(files: &[(String, Vec<u8>)], dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// Zapisuje źródła w `dir` jednym krokiem: inne polecenie w tym samym projekcie nie zobaczy połowy plików.
-fn store(files: &[(String, Vec<u8>)], dir: &Path) -> Result<(), String> {
+// Zapisuje źródła i plik od `note` w `dir` jednym krokiem: inne polecenie w tym samym projekcie nie zobaczy połowy plików.
+fn store(files: &[(String, Vec<u8>)], note: &[(String, Vec<u8>)], dir: &Path) -> Result<(), String> {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let new = dir.with_file_name(format!(".new-{}-{}", std::process::id(), n));
     let err = |e: std::io::Error| format!("{}: {}", dir.display(), e);
-    let done = write(files, &new).and_then(|_| fs::rename(&new, dir).map_err(err));
+    let done = write(files, &new).and_then(|_| write(note, &new)).and_then(|_| fs::rename(&new, dir).map_err(err));
     // Także w projekcie bez .sowa/ w .gitignore źródła nie trafią do gita.
     let _ = fs::write(dir.with_file_name(".gitignore"), "*\n");
     if done.is_err() {
@@ -303,12 +383,16 @@ fn store(files: &[(String, Vec<u8>)], dir: &Path) -> Result<(), String> {
     if dir.is_dir() { Ok(()) } else { done }
 }
 
-// Pobiera do `dir` brakujące źródła z commita z sowa.toml.
+// Pobiera do `dir` brakujące źródła z commita z sowa.toml albo najnowsze z gałęzi.
 pub fn download(dir: &Path, key: &str, p: &Pin) -> Result<(), String> {
     eprintln!("{}", t!("fetching {} {} from {}", "pobieram {} {} z {}", key, p.version, p.url));
+    if p.is_branch() {
+        let got = newest(p.url, p.version)?;
+        return store(&got.files, &note(p, &got), dir);
+    }
     let got = fetch(p.url, p.commit).map_err(|e| t!("cannot fetch version {} (commit {}) from {}:\n  {}", "nie da się pobrać wersji {} (commit {}) z {}:\n  {}", p.version, p.commit, p.url, e))?;
     same_files(&got, p)?;
-    store(&got.files, dir)
+    store(&got.files, &[], dir)
 }
 
 fn same_files(got: &Fetched, p: &Pin) -> Result<(), String> {
@@ -322,9 +406,10 @@ fn same_files(got: &Fetched, p: &Pin) -> Result<(), String> {
 pub fn reuse(from: &Path, to: &Path) {
     for e in entries(to) {
         let (path, Ok(p)) = (place(&e), pin(&e)) else { continue };
-        let mut files = vec![];
-        if !to.join(&path).exists() && read(&from.join(&path), "", &mut files).is_ok() && hash(&files) == p.hash {
-            let _ = store(&files, &to.join(&path));
+        let (mut files, dir) = (vec![], from.join(&path));
+        if !to.join(&path).exists() && verified(&dir, &path, &p).is_ok() && read(&dir, "", &mut files).is_ok() {
+            let note = fs::read(dir.join(MARK)).ok().filter(|_| p.is_branch()).map(|t| (MARK.to_string(), t));
+            let _ = store(&files, note.as_slice(), &to.join(&path));
         }
     }
 }
@@ -379,9 +464,10 @@ pub fn series(v: &str) -> String {
     }
 }
 
-// Czy wersja `have` wystarcza bibliotece, która potrzebuje `need`.
+// Czy wersja `have` wystarcza bibliotece, która potrzebuje `need`. Gałąź wystarcza zawsze: kto ją wpisał, próbuje
+// nowego kodu, a czy on pasuje, powie sprawdzanie typów.
 pub fn enough(have: &str, need: &str) -> bool {
-    series(have) == series(need) && numbers(have) >= numbers(need)
+    !is_version(have) || series(have) == series(need) && numbers(have) >= numbers(need)
 }
 
 // Adres bez różnic w zapisie, które prowadzą do tego samego repozytorium.
@@ -394,6 +480,9 @@ pub fn same_url(url: &str) -> &str {
 pub fn confirm(p: &Project) -> Result<(), String> {
     for e in p.toml.get(SECTION).into_iter().flatten().filter(|e| is_git(e)) {
         let pin = pin(e)?;
+        if let Some(d) = unreleased(p).into_iter().next() {
+            return Err(t!("error: {}", "błąd: {}", d));
+        }
         let now = release(pin.url, pin.version)?;
         if now.commit != pin.commit {
             return Err(t!(
@@ -405,6 +494,35 @@ pub fn confirm(p: &Project) -> Result<(), String> {
         same_files(&now, &pin).map_err(|m| t!("error: sowa.toml:{}: {}: {}", "błąd: sowa.toml:{}: {}: {}", e.line, e.key, m))?;
     }
     Ok(())
+}
+
+fn branches(p: &Project) -> impl Iterator<Item = (&Entry, Pin<'_>)> {
+    p.toml.get(SECTION).into_iter().flatten().filter(|e| is_git(e)).filter_map(|e| Some((e, pin(e).ok().filter(Pin::is_branch)?)))
+}
+
+// Biblioteki z gałęzi, z którymi programu nie da się zbudować: jutro z tego samego sowa.toml wyszedłby inny.
+pub fn unreleased(p: &Project) -> Vec<Diag> {
+    branches(p).map(|(e, b)| library::wrong_entry(e, t!("branch {} is only for development, because its code can change any time; write a released version: sowa add {}",
+        "gałąź {} jest tylko na czas pracy, bo jej kod może się w każdej chwili zmienić; wpisz wydaną wersję: sowa add {}", b.version, b.url))).collect()
+}
+
+fn short(commit: &str) -> &str {
+    commit.get(..7).unwrap_or(commit)
+}
+
+pub fn warnings(p: &Project) -> Vec<Diag> {
+    // Bibliotece zgłasza to jako błąd library::rules.
+    branches(p).filter(|_| !library::is_library(p)).map(|(e, b)| {
+        let commit = mark(&p.root.join(place(e))).commit;
+        library::wrong_entry(e, t!("code from branch {} (commit {}), only for development; sowa build needs a released version",
+            "kod z gałęzi {} (commit {}), tylko na czas pracy; sowa build wymaga wydanej wersji", b.version, short(&commit)))
+    }).collect()
+}
+
+// Aplikacja dostaje bibliotekę razem z tymi, których ona używa, więc niewydany kod trafiłby do cudzych programów.
+pub fn only_released(p: &Pin) -> String {
+    t!("a library can use only released versions of other libraries, and this is branch {}; run sowa add {}",
+        "biblioteka może używać tylko wydanych wersji innych bibliotek, a to gałąź {}; uruchom sowa add {}", p.version, p.url)
 }
 
 // ---------- sowa add ----------
@@ -430,6 +548,7 @@ pub fn is_version(s: &str) -> bool {
 // Biblioteka, którą sowa add pobrało do katalogu tymczasowego i chce wpisać do sowa.toml.
 struct New {
     url: String,
+    // Numer albo nazwa gałęzi.
     version: String,
     hash: String,
     got: Fetched,
@@ -441,6 +560,8 @@ struct New {
     old: Option<Entry>,
     // Biblioteka, która jej potrzebuje. Pusta przy tej, którą podał człowiek.
     user: String,
+    // Commit źródeł z tej samej gałęzi, które leżały tu do tej pory.
+    had: String,
 }
 
 impl New {
@@ -454,7 +575,7 @@ impl New {
     }
 
     fn before(&self) -> Option<&str> {
-        self.old.as_ref().and_then(|e| e.value.str("version")).filter(|v| *v != self.version)
+        self.old.as_ref().and_then(|e| e.value.str("version").or(e.value.str("branch"))).filter(|v| *v != self.version)
     }
 
     fn what(&self) -> String {
@@ -462,10 +583,11 @@ impl New {
     }
 }
 
-// Pobiera wydaną wersję poza projekt, żeby zła biblioteka nic w nim nie zmieniła.
+// Pobiera wydaną wersję albo gałąź poza projekt, żeby zła biblioteka nic w nim nie zmieniła.
 fn fetch_new(url: &str, version: &str, user: &str, old: Option<&Entry>) -> Result<New, String> {
-    let got = release(url, version)?;
+    let got = if is_version(version) { release(url, version)? } else { newest(url, version)? };
     let dir = Temp::new()?;
+    write(&note(&Pin { url, version, commit: "", hash: "" }, &got), &dir.0)?;
     write(&got.files, &dir.0)?;
     if !dir.0.join("sowa.toml").is_file() {
         return Err(t!("{} {} has no sowa.toml, so it is not a Sowa library", "{} {} nie ma sowa.toml, więc to nie jest biblioteka w Sowie", url, version));
@@ -478,7 +600,7 @@ fn fetch_new(url: &str, version: &str, user: &str, old: Option<&Entry>) -> Resul
         return Err(format!("{}: {}", url, rust_code(&proj.name)));
     }
     let (url, version, hash, key) = (url.to_string(), version.to_string(), hash(&got.files), String::new());
-    Ok(New { url, version, hash, got, dir, name: proj.name, src: proj.src_dir, key, old: old.cloned(), user: user.to_string() })
+    Ok(New { url, version, hash, got, dir, name: proj.name, src: proj.src_dir, key, old: old.cloned(), user: user.to_string(), had: String::new() })
 }
 
 fn errors(url: &str, version: &str, ds: &[Diag]) -> String {
@@ -486,7 +608,7 @@ fn errors(url: &str, version: &str, ds: &[Diag]) -> String {
     t!("{} {} has errors:{}", "{} {} ma błędy:{}", url, version, ds.concat())
 }
 
-// Pobiera wersję biblioteki (bez podanej najnowszą) i dopisuje ją do sowa.toml albo zmienia wpis. Razem z nią
+// Pobiera wersję biblioteki (bez podanej najnowszą) albo gałąź i dopisuje ją do sowa.toml albo zmienia wpis. Razem z nią
 // wpisuje biblioteki, których ona używa: aplikacja ma wszystkie u siebie (library.rs).
 pub fn add(root: &Path, url: &str, version: Option<&str>) -> Result<String, String> {
     let url = checked_url(url)?;
@@ -510,6 +632,7 @@ pub fn add(root: &Path, url: &str, version: Option<&str>) -> Result<String, Stri
             entry || dir || new.iter().any(|n| n.key == k) || k == library::RUST && entries.iter().any(library::is_rust)
         };
         new[i].key = new[i].old.as_ref().map_or_else(|| library::free_key(&new[i].name, &used), |e| e.key.clone());
+        new[i].had = mark(&root.join(sources(&new[i].key, &new[i].version))).commit;
     }
     for n in &new {
         place_sources(root, n)?;
@@ -538,6 +661,9 @@ fn needed(entries: &[Entry], first: New) -> Result<Vec<New>, String> {
         let user = (new[i].name.clone(), new[i].version.clone());
         for e in self::entries(&new[i].dir.0) {
             let need = pin(&e).map_err(|m| errors(&new[i].url, &new[i].version, &[library::wrong_entry(&e, m)]))?;
+            if need.is_branch() {
+                return Err(errors(&new[i].url, &new[i].version, &[library::wrong_entry(&e, only_released(&need))]));
+            }
             let name = library::own(&e);
             let apart = |have: &str, whose: String| {
                 t!("{} {} needs {} {}, and {} {}, and these versions do not fit together; choose another version of {} or {}",
@@ -601,7 +727,7 @@ fn users(root: &Path, entries: &[Entry], new: &[New]) -> Result<Vec<Entry>, Stri
         }
         for need in self::entries(&dir) {
             let (Ok(need), Some(n)) = (pin(&need), need.value.str("git").and_then(is_new)) else { continue };
-            if !enough(&n.version, need.version) {
+            if !need.is_branch() && !enough(&n.version, need.version) {
                 return Err(t!("{} uses {} {}, and this command would change it to {}; delete {} from sowa.toml, repeat the command and add a newer {}",
                     "{} używa {} {}, a to polecenie zmieniłoby ją na {}; usuń {} z sowa.toml, powtórz polecenie i dodaj nowszą wersję {}", e.key, n.name, need.version, n.version, e.key, e.key));
             }
@@ -635,14 +761,14 @@ fn try_out(root: &Path, new: &[New], users: &[Entry]) -> Result<(), String> {
     };
     for n in new {
         let key = free(&n.name);
-        dirs.push((format!("{}/{}-{}", DIR, key, n.version), n.dir.0.clone()));
+        dirs.push((sources(&key, &n.version), n.dir.0.clone()));
         text += &format!("{}\n", n.line(&key));
     }
     for e in users {
         let (name, Ok(p)) = (library::own(e), pin(e)) else { continue };
         let key = free(name);
         let alias = if key == name { String::new() } else { format!(", name = {}", quote(name)) };
-        dirs.push((format!("{}/{}-{}", DIR, key, p.version), root.join(place(e))));
+        dirs.push((sources(&key, p.version), root.join(place(e))));
         text += &format!("{} = {{ {}{} }}\n", key, fields(&p), alias);
     }
     let tmp = Temp::new()?;
@@ -664,9 +790,15 @@ fn try_out(root: &Path, new: &[New], users: &[Entry]) -> Result<(), String> {
 
 // Kładzie źródła w .sowa/libs/ projektu.
 fn place_sources(root: &Path, n: &New) -> Result<(), String> {
-    let path = format!("{}/{}-{}", DIR, n.key, n.version);
+    let path = sources(&n.key, &n.version);
     let dir = root.join(&path);
-    if dir.exists() && verified(&dir, &path, &n.pin()).is_err() {
+    if dir.exists() && n.pin().is_branch() {
+        // Zmiany zrobione ręcznie nie mogą zniknąć bez pytania, ale kod z innego adresu można wymienić.
+        let m = mark(&dir);
+        let (url, version) = m.from.rsplit_once(' ').unwrap_or((&n.url, &n.version));
+        verified(&dir, &path, &Pin { url, version, ..n.pin() })?;
+        fs::remove_dir_all(&dir).map_err(|e| format!("{}: {}", path, e))?;
+    } else if dir.exists() && verified(&dir, &path, &n.pin()).is_err() {
         // Zmiany zrobione ręcznie nie mogą zniknąć bez pytania.
         let was = n.old.as_ref().and_then(|e| pin(e).ok());
         if !was.is_some_and(|p| verified(&dir, &path, &p).is_ok()) {
@@ -676,7 +808,7 @@ fn place_sources(root: &Path, n: &New) -> Result<(), String> {
         fs::remove_dir_all(&dir).map_err(|e| format!("{}: {}", path, e))?;
     }
     if !dir.exists() {
-        store(&n.got.files, &dir)?;
+        store(&n.got.files, &note(&n.pin(), &n.got), &dir)?;
     }
     // Na dysku, który nie rozróżnia wielkości liter, a.sowa i A.sowa to jeden plik.
     verified(&dir, &path, &n.pin()).map(|_| ())
@@ -684,10 +816,17 @@ fn place_sources(root: &Path, n: &New) -> Result<(), String> {
 
 fn said(root: &Path, new: &[New]) -> String {
     let n = &new[0];
-    let path = format!("{}/{}-{}", DIR, n.key, n.version);
-    let mut said = t!("{} from {}\ncommit and hash: sowa.toml, sources: {}/ (outside git)\nwhat it provides: {}/{}/{}.sowa",
-        "{} z {}\ncommit i hash: sowa.toml, źródła: {}/ (poza gitem)\nco udostępnia: {}/{}/{}.sowa", n.what(), n.url, path, path, n.src, n.name);
-    let was = n.old.as_ref().and_then(|e| pin(e).ok()).filter(|_| n.before().is_some());
+    let (path, branch) = (sources(&n.key, &n.version), n.pin().is_branch());
+    let at = match &n.had {
+        _ if !branch => tr("commit and hash: sowa.toml", "commit i hash: sowa.toml").to_string(),
+        had if had.is_empty() => format!("commit: {}", short(&n.got.commit)),
+        had if *had == n.got.commit => t!("commit: {}, the same as before", "commit: {}, ten sam co dotąd", short(had)),
+        had => format!("commit: {} → {}", short(had), short(&n.got.commit)),
+    };
+    let mut said = t!("{} from {}\n{}, sources: {}/ (outside git)\nwhat it provides: {}/{}/{}.sowa",
+        "{} z {}\n{}, źródła: {}/ (poza gitem)\nco udostępnia: {}/{}/{}.sowa", n.what(), n.url, at, path, path, n.src, n.name);
+    let had = Pin { commit: &n.had, ..n.pin() };
+    let was = if branch && !n.had.is_empty() { Some(had) } else { n.old.as_ref().and_then(|e| pin(e).ok()).filter(|_| n.before().is_some()) };
     if let Some(l) = link(&n.pin(), was.as_ref()) {
         said += &t!("\non GitHub: {}", "\nna GitHubie: {}", l);
     }
@@ -698,8 +837,12 @@ fn said(root: &Path, new: &[New]) -> String {
         said += &t!("\nwhat changed: sowa review --base HEAD {}", "\nco się zmieniło: sowa review --base HEAD {}", path);
     }
     let copy = format!("{}/{}", OLD_DIR, n.key);
-    if n.old.as_ref().is_some_and(|e| e.value.get("commit").is_none()) && root.join(&copy).join("sowa.toml").is_file() {
+    if n.old.as_ref().is_some_and(|e| e.value.get("commit").is_none() && e.value.get("branch").is_none()) && root.join(&copy).join("sowa.toml").is_file() {
         said += &t!("\nthe sources in {}/ are no longer needed: git rm -r {}", "\nźródła w {}/ nie są już potrzebne: git rm -r {}", copy, copy);
+    }
+    if branch {
+        said += &t!("\nonly for development: this command run again fetches newer code, and sowa build needs a released version: sowa add {}",
+            "\ntylko na czas pracy: nowszy kod pobierze to samo polecenie, a sowa build wymaga wydanej wersji: sowa add {}", n.url);
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     said + &recent(new, now)
@@ -709,7 +852,8 @@ fn said(root: &Path, new: &[New]) -> String {
 // przejął jego konto, może ją cofnąć. To pomoc, a nie zabezpieczenie.
 fn recent(new: &[New], now: u64) -> String {
     let had = |n: &New| n.old.as_ref().and_then(|e| pin(e).ok()).is_some_and(|p| p.hash == n.hash);
-    let all: Vec<String> = new.iter().filter(|n| !had(n)).filter_map(|n| Some(format!("{} {} ({})", n.key, n.version, age(n.got.at, now)?))).collect();
+    // Gałąź nie jest wydaniem i ma własne ostrzeżenie.
+    let all: Vec<String> = new.iter().filter(|n| !n.pin().is_branch() && !had(n)).filter_map(|n| Some(format!("{} {} ({})", n.key, n.version, age(n.got.at, now)?))).collect();
     if all.is_empty() {
         return String::new();
     }
@@ -764,6 +908,23 @@ mod tests {
         for bad in ["1.0", "1.0.0.0", "01.0.0", "1.0.0-beta", "+1.0.0", "", "1..0"] {
             assert_eq!(numbers(bad), None, "{}", bad);
         }
+    }
+
+    #[test]
+    fn branch_entry() {
+        for good in ["main", "fix/x-1", "v2", "1.0"] {
+            assert!(branch_name(good).is_ok(), "{}", good);
+        }
+        for bad in ["", "1.0.0", "a b", "a~b", "a\"b", "ż"] {
+            assert!(branch_name(bad).is_err(), "{}", bad);
+        }
+        assert_ne!(sources("a", "fix/x"), sources("a", "fix-x"));
+        // Wpis z gałęzią nie ma commita, więc link prowadzi do gałęzi, a po odświeżeniu do różnicy dwóch commitów.
+        let pin = |commit| Pin { url: "https://github.com/a/b", version: "main", commit, hash: "" };
+        let to = |p: &Pin, old: Option<&Pin>| link(p, old).unwrap();
+        assert_eq!(to(&pin(""), None), "https://github.com/a/b/tree/main");
+        assert_eq!(to(&pin("2"), Some(&pin("1"))), "https://github.com/a/b/compare/1...2");
+        assert_eq!(to(&pin("2"), Some(&pin("2"))), "https://github.com/a/b/tree/2");
     }
 
     #[test]

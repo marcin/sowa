@@ -1,7 +1,8 @@
 fn new_state(env: names.Env, literals: LiteralPass) -> State
   return State(
     env: env, homes: variant_homes(env), path: "", owner: "", result: NoType, scopes: no_vars(), overlay: [],
-    errors: [], warnings: [], lambda: InLambda(depth: 0, each: "", owner: "", outside: -1), body: [], matched: [],
+    errors: [], warnings: [], lambda: InLambda(depth: 0, each: "", owner: "", outside: -1), body: [],
+    unreturned: [], matched: [],
     literals: literals, mixes: []
   )
 

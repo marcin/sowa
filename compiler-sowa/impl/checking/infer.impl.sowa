@@ -110,11 +110,11 @@ fn builtin_type(s: State, c: Call) -> MaybeType
       return UnionType(alts: [named_or_list(found.result), names.named(found.error)])
 
 fn gives_text(name: String) -> Bool
-  texts = ["to_hex", "to_string", "to_json", "trim", "lower", "upper", "remove", "drop_prefix", "pad_left", "join", "char"]
+  texts = ["password_hash", "to_hex", "to_string", "to_json", "trim", "lower", "upper", "remove", "drop_prefix", "pad_left", "join", "char"]
   return contains(texts, name)
 
 fn gives_bool(name: String) -> Bool
-  return contains(["starts_with", "contains", "matches", "only_digits", "nip_checksum_ok", "valid_email"], name)
+  return contains(["starts_with", "contains", "matches", "only_digits", "nip_checksum_ok", "valid_email", "password_matches"], name)
 
 fn arg_type(s: State, c: Call, place: Int) -> MaybeType
   if place >= len(c.args)
@@ -419,11 +419,8 @@ fn operation(s: State, object: Expr, name: String) -> MaybeOperation
   cap = cap_in(type_of(s, object))
   if is_io(cap)
     found = names.io_method(cap, name) as names.IoMethod or return NoOperation
-    errors = found.result.filter(x => not contains(names.changes(), x))
-    if len(errors) == len(found.result)
-      return Operation(cap: cap, params: found.params, silent: len(found.result) == 0, errors: [])
-    return Operation(cap: cap, params: found.params, silent: false, errors: errors)
+    return Operation(cap: cap, params: found.params, silent: len(found.result) == 0)
   if not starts_with(cap, "Db") || not contains(names.cap_methods(cap), name)
     return NoOperation
   params = names.db_method(name) as List<String> or return NoOperation
-  return Operation(cap: cap, params: params, silent: name == "save" || name == "delete", errors: [])
+  return Operation(cap: cap, params: params, silent: name == "save" || name == "delete")

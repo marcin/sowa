@@ -942,7 +942,7 @@ fn try_expr_dyn(c: Ctx, s: Low, t: PlacedType, v: Val) -> MadeVal
   g = start(jmp(g, bad), bad)
   if is_open(g)
     a = aside_of(g)
-    g = aside_end(return_value(c, g, w), a)
+    g = aside_end(leave(c, g, w), a)
   return MadeVal(state: start(g, go), value: w)
 
 // expr.rs:688
@@ -956,7 +956,7 @@ fn try_uni(c: Ctx, s: Low, t: PlacedType, l: Leaf, v: Val) -> MadeVal
     a = aside_of(g)
     n = narrow_to(c, g, v, bad)
     w = n.value
-    g = aside_end(return_value(c, n.state, w), a)
+    g = aside_end(leave(c, n.state, w), a)
   return narrow_to(c, start(g, go), v, good)
 
 fn is_error(l: Leaf, k: Kind) -> Bool

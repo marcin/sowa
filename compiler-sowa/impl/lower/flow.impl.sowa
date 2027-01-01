@@ -406,7 +406,7 @@ fn for_lines_read(c: Ctx, s: Low, key: Int, name: String, d: Int, p: Operand, tr
   if tried
     w = owned(c, g, KDyn, AtMemory(at: bad))
     v = w.value
-    g = return_value(c, w.state, v)
+    g = leave(c, w.state, v)
   else
     g = call_r(c, g, "lines_bad", [o])
     g = fail(g, last_reg(g))

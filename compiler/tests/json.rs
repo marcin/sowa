@@ -270,6 +270,83 @@ fn kind(found: List<Int> | Map<String, Int>) -> String
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// W JSON-ie pole z listą musi być, jak każde inne. W formularzu jego brak to pusta lista, jeśli pozwala na to warunek.
+#[test]
+fn brak_pola_z_lista() {
+    let src = r#"type Order
+  id: Int
+  lines: List<Line>
+type Line
+  name: String
+  tags: List<String>(len(value) > 0)
+type Places
+  page: Int
+  results: List<Int> | NoField
+  note: List<Int> | NoValue
+
+fn main(db: Db, terminal: Terminal)
+"#;
+    let imp = r#"fn main(db: Db, terminal: Terminal)
+  for line in terminal.lines()
+    terminal.write(read(line) + "\n")
+
+fn read(line: String) -> String
+  order = line as Order or return orders(line)
+  return to_json(order)
+
+fn orders(line: String) -> String
+  orders = line as List<Order> or return tagged(line)
+  return to_json(orders)
+
+fn tagged(line: String) -> String
+  tagged = line as Line or return named(line)
+  return to_json(tagged)
+
+fn named(line: String) -> String
+  named = line as Map<String, Line> or return places(line)
+  return to_json(named)
+
+fn places(line: String) -> String
+  return to_json(line as Places or return "nie")
+"#;
+    let dir = files("json-brak-listy", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
+    let cases = [
+        (r#"{"id":1,"lines":[]}"#, r#"{"id":1,"lines":[]}"#),
+        (r#"{"id":1}"#, "nie"),
+        // Nieznane pole kieruje odczyt na drugą, wolniejszą drogę.
+        (r#"{"x":1,"id":1}"#, "nie"),
+        (r#"{"id":1,"lines":null}"#, "nie"),
+        (r#"[{"id":1,"lines":[]},{"id":2}]"#, "nie"),
+        ("id=1", r#"{"id":1,"lines":[]}"#),
+        (r#"{"name":"a","tags":["x"]}"#, r#"{"name":"a","tags":["x"]}"#),
+        (r#"{"name":"a"}"#, "nie"),
+        (r#"{"x":1,"name":"a"}"#, "nie"),
+        ("name=a", "nie"),
+        ("name=a&tags[0]=x", r#"{"name":"a","tags":["x"]}"#),
+        ("id=1&lines[0].name=a", "nie"),
+        (r#"{"id":1,"lines":[{"name":"a"}]}"#, "nie"),
+        (r#"{"k":{"name":"a"}}"#, "nie"),
+        (r#"{"k":{"name":"a","tags":["x"]}}"#, r#"{"k":{"name":"a","tags":["x"]}}"#),
+        (r#"{"page":1}"#, r#"{"page":1,"note":null}"#),
+        (r#"{"x":1,"page":1}"#, r#"{"page":1,"note":null}"#),
+        (r#"{"page":1,"results":[],"note":[1]}"#, r#"{"page":1,"results":[],"note":[1]}"#),
+    ];
+    let input: String = cases.iter().map(|(line, _)| format!("{}\n", line)).collect();
+    let mut ways = vec![&["run"][..], &["run", "--release"]];
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        ways.push(&["run", "--native"]);
+    }
+    for args in ways {
+        let r = sowa(&dir, args, input.as_bytes());
+        assert_eq!(r.code, Some(0), "{:?}: {}", args, r.stderr);
+        for ((line, want), got) in cases.iter().zip(r.text().lines()) {
+            assert_eq!(got, *want, "{:?}: {:?}", args, line);
+        }
+        assert_eq!(r.text().lines().count(), cases.len(), "{:?}", args);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Czas odczytu rośnie razem z długością danych, a nie z jej kwadratem ani z liczbą dróg przez typy. Inaczej jedno
 // krótkie zapytanie zatrzymałoby serwer: te dane dawniej czytały się minutami albo bez końca.
 #[test]
@@ -300,12 +377,13 @@ fn pair(line: String) -> String
         (form(500_000, "n=1"), "nie nie"),
         (keys(""), "tak nie"),
         (keys("n."), "tak nie"),
-        (json(999, "{}", ""), "tak nie"),
+        (json(998, r#"{"lines":[]}"#, r#","lines":[]"#), "tak nie"),
+        (json(999, r#"{"lines":[]}"#, r#","lines":[]"#), "nie nie"),
         (json(999, "1", ""), "nie nie"),
         // Komunikat o błędzie powstaje na każdym poziomie, więc nie może zawierać całego tekstu.
         (json(999, &format!("\"{}\"", "x".repeat(20_000_000)), ""), "nie nie"),
-        (json(900, r#"{"y":1}"#, r#","x":1"#), "tak tak"),
-        (json(900, r#"{"x":1}"#, r#","x":1,"y":1"#), "tak tak"),
+        (json(900, r#"{"y":1,"lines":[]}"#, r#","x":1,"lines":[]"#), "tak tak"),
+        (json(900, r#"{"x":1,"lines":[]}"#, r#","x":1,"y":1,"lines":[]"#), "tak tak"),
         (json(900, r#"{"n":7,"x":1,"y":1}"#, r#","x":1,"y":1"#), "nie nie"),
     ];
     let input: String = cases.iter().map(|(line, _)| format!("{}\n", line)).collect();

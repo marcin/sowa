@@ -92,6 +92,8 @@ fn builtin_fn(name: String) -> BuiltinFn | NoKey
     "to_text" => return BuiltinFn(arity: 1, lambda: false)
     "to_hex" => return BuiltinFn(arity: 1, lambda: false)
     "slice" => return BuiltinFn(arity: 3, lambda: false)
+    "password_hash" => return BuiltinFn(arity: 2, lambda: false)
+    "password_matches" => return BuiltinFn(arity: 2, lambda: false)
     "bit_and" => return BuiltinFn(arity: 2, lambda: false)
     "bit_or" => return BuiltinFn(arity: 2, lambda: false)
     "bit_xor" => return BuiltinFn(arity: 2, lambda: false)
@@ -178,9 +180,6 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Tcp", "done" => return IoMethod(params: [], result: [])
     "Tcp", "close" => return IoMethod(params: [], result: [])
     _, _ => return NoKey
-
-fn changes() -> List<String>
-  return ["FileSaved", "TlsStarted"]
 
 fn db_method(method: String) -> List<String> | NoKey
   match method

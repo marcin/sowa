@@ -35,7 +35,7 @@ pub const BUILTIN_VARIANTS: [&str; 13] = [
 ];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
-pub const BUILTIN_FNS: [(&str, usize, bool); 56] = [
+pub const BUILTIN_FNS: [(&str, usize, bool); 58] = [
     ("segments", 1, false),
     ("parse_int", 1, false),
     ("parse_ints", 1, false),
@@ -87,6 +87,8 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 56] = [
     ("to_text", 1, false),
     ("to_hex", 1, false),
     ("slice", 3, false),
+    ("password_hash", 2, false),
+    ("password_matches", 2, false),
     ("bit_and", 2, false),
     ("bit_or", 2, false),
     ("bit_xor", 2, false),
@@ -111,9 +113,7 @@ pub const CAP_METHODS: [(&str, &[&str]); 14] = [
     ("Threads", &["map"]),
     ("Tcp", &["url", "needs_tls", "login", "open", "push", "ask", "more", "start_tls", "nonce", "recall", "remember", "done", "close"]),
 ];
-// Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp oraz clock.sleep i random.token. Metoda z wariantem z CHANGES w wyniku
-// coś zmienia, więc jej wyniku nie wolno zgubić.
-pub const CHANGES: [&str; 2] = ["FileSaved", "TlsStarted"];
+// Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp oraz clock.sleep i random.token.
 pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 41] = [
     ("Clock", "sleep", &["ms"], &[]),
     ("Random", "token", &[], &["String"]),
@@ -450,6 +450,12 @@ impl<'a> Env<'a> {
                 .map_or(vec![], |(_, _, es)| es.iter().map(|e| named(e)).collect()),
             _ => vec![],
         }
+    }
+
+    // Błędy w typie: warianty, które stoją w nim po pierwszej możliwości, tak jak w sygnaturze.
+    pub fn errors_in(&self, t: &TypeExpr) -> Vec<String> {
+        let fails = |t: &&&TypeExpr| self.leaves(t).iter().any(|l| self.variants.contains_key(l));
+        t.alts().iter().skip(1).filter(fails).map(|t| t.to_string()).collect()
     }
 
     // Liście typu: nazwy wariantów i typów, po rozwinięciu unii nazwanych.

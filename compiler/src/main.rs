@@ -82,11 +82,13 @@ commands:
                         (+ to -, < to <=, n to n+1 and so on) and shows the changes they miss
   ask                   asks about what the spec leaves open: shows simple data, a result that no test
                         checks, and an example ready to paste; it writes nothing
-  add URL [VERSION] [DIRECTORY]
+  add URL [VERSION | --branch NAME] [DIRECTORY]
                         adds a library from git, e.g. https://github.com/sowalang/iban, to sowa.toml: its
                         version, commit and SHA-384 hash; without a version it takes the newest one; for
                         a library already listed it changes the version; it also adds the libraries that
-                        this one uses; it runs nothing from any of them
+                        this one uses; it runs nothing from any of them; with --branch it takes the
+                        newest code from a branch, e.g. main, only for development: run it again to get
+                        newer code, and sowa build needs a released version
   review --base REF     changes in the spec since REF (a branch or a commit), the riskiest first:
                         permission, weakened, deleted test, extended, ordinary;
                         in a library also \"breaks apps\" and the next version number;
@@ -139,11 +141,12 @@ polecenia:
                         (+ na -, < na <=, n na n+1 itd.) i pokazuje zmiany, których nie wykrywają
   ask                   pyta o to, czego nie rozstrzyga specyfikacja: podaje proste dane, wynik, którego
                         żaden test nie sprawdza, i gotowy example do dopisania; niczego nie zapisuje
-  add ADRES [WERSJA] [KATALOG]
+  add ADRES [WERSJA | --branch NAZWA] [KATALOG]
                         dopisuje do sowa.toml bibliotekę z gita, np. https://github.com/sowalang/iban:
                         jej wersję, commit i hash SHA-384; bez wersji bierze najnowszą; wpisanej już
                         biblioteki zmienia wersję; dopisuje też biblioteki, których ta używa; niczego
-                        z nich nie uruchamia
+                        z nich nie uruchamia; z --branch bierze najnowszy kod z gałęzi, np. main, tylko
+                        na czas pracy: nowszy pobiera to samo polecenie, a sowa build wymaga wydanej wersji
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
                         ryzykownej: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe;
                         w bibliotece także „psuje aplikacje” i numer następnej wersji;
@@ -434,20 +437,28 @@ fn main() -> ExitCode {
 }
 
 fn add(args: &[String]) -> ExitCode {
-    let (version, dir) = match args {
-        [_] => (None, None),
-        [_, v] if gitlib::is_version(v) => (Some(&v[..]), None),
-        [_, d] => (None, Some(d)),
-        [_, v, d] if gitlib::is_version(v) => (Some(&v[..]), Some(d)),
-        _ => {
-            eprintln!("{}", tr("usage: sowa add URL [VERSION] [DIRECTORY], e.g. sowa add https://github.com/sowalang/iban 0.1.0",
-                "użycie: sowa add ADRES [WERSJA] [KATALOG], np. sowa add https://github.com/sowalang/iban 0.1.0"));
-            return ExitCode::from(2);
-        }
+    let mut args = args.to_vec();
+    let at = args.iter().position(|a| a == "--branch").filter(|i| i + 1 < args.len());
+    let branch = at.and_then(|i| args.drain(i..i + 2).next_back());
+    let (version, dir) = match &args[..] {
+        _ if args.iter().any(|a| a.starts_with("--")) || branch.is_some() && args.get(1).is_some_and(|v| gitlib::is_version(v)) => (None, Err(())),
+        [_] => (None, Ok(".")),
+        [_, v] if gitlib::is_version(v) => (Some(&v[..]), Ok(".")),
+        [_, d] => (None, Ok(&d[..])),
+        [_, v, d] if gitlib::is_version(v) => (Some(&v[..]), Ok(&d[..])),
+        _ => (None, Err(())),
     };
-    let dir = Path::new(dir.map_or(".", |d| d));
+    let Ok(dir) = dir.map(Path::new) else {
+        eprintln!("{}", tr("usage: sowa add URL [VERSION | --branch NAME] [DIRECTORY], e.g. sowa add https://github.com/sowalang/iban 0.1.0",
+            "użycie: sowa add ADRES [WERSJA | --branch NAZWA] [KATALOG], np. sowa add https://github.com/sowalang/iban 0.1.0"));
+        return ExitCode::from(2);
+    };
+    if let Some(Err(msg)) = branch.as_deref().map(gitlib::branch_name) {
+        eprintln!("{}", msg);
+        return ExitCode::FAILURE;
+    }
     let root = project::find_root(dir).ok_or_else(|| t!("no sowa.toml in {} or above", "nie ma sowa.toml w {} ani wyżej", dir.display()));
-    match root.and_then(|root| gitlib::add(&root, &args[0], version)) {
+    match root.and_then(|root| gitlib::add(&root, &args[0], branch.as_deref().or(version))) {
         Ok(msg) => {
             println!("{}", msg);
             ExitCode::SUCCESS
@@ -538,6 +549,13 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             proj.name
         ));
     }
+    if cmd == "build" {
+        let bad = gitlib::unreleased(&proj);
+        if !bad.is_empty() {
+            print_diags(tr("error", "błąd"), &bad);
+            return Ok(ExitCode::FAILURE);
+        }
+    }
     let env = env::Env::of(&proj);
     if cmd == "review" {
         return review(&proj, &env, o);
@@ -595,6 +613,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     }
     warns.extend(docslock::warnings(&proj, &env));
     warns.splice(0..0, rustlib::warnings(&proj));
+    warns.splice(0..0, gitlib::warnings(&proj));
     let (mut rerr, mut rwarn) = sign::diags(&proj);
     cerr.append(&mut rerr);
     warns.append(&mut rwarn);

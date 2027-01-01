@@ -75,9 +75,6 @@ fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
       en: name + " takes " + arguments(known.arity).en + ", but it gets " + to_string(len(args)),
       pl: name + " bierze " + arguments(known.arity).pl + ", a dostaje " + to_string(len(args)),
     ))
-  // contains szuka w liście albo napisie, a join łączy listę: słownik i bajty padłyby dopiero w działaniu.
-  if name == "contains" || name == "join"
-    return check_search(s, name, kind_of(s, at(args, 0).value), e.line)
   wants = builtin_kinds(name)
   if len(wants) == 0
     return s
@@ -90,8 +87,10 @@ fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
         en: name + " takes a list and a lambda: " + name + "(list, x => key)",
         pl: name + " bierze listę i lambdę: " + name + "(lista, x => klucz)",
       ))
-  if name == "bytes" || name == "sum"
-    out = check_numbers(out, name, at(args, 0).value, e.line)
+  if name == "contains"
+    return check_contains(out, at(args, 0).value, at(args, 1).value, e.line)
+  if contains(["bytes", "sum", "join"], name)
+    return check_items(out, name, at(args, 0).value, e.line)
   if name == "group_by"
     return check_group_key(out, args, e.line)
   if name == "replace_at"
@@ -109,34 +108,14 @@ fn check_one_of(s: State, name: String, a: String, b: String, line: Int) -> Stat
     pl: name + " nie działa na " + a + " i " + b + mixed(a, b).pl,
   ))
 
-fn check_search(s: State, name: String, have: String, line: Int) -> State
-  match name + " " + have
-    "contains Map" =>
-      return err(s, line, Text(
-        en: "contains takes List or String, but it gets Map; has_key(m, k) checks whether a key is in a map",
-        pl: "contains bierze List albo String, a dostaje Map; czy klucz jest w słowniku, sprawdza has_key(m, k)",
-      ))
-    "contains Bytes" =>
-      return err(s, line, Text(
-        en: "contains takes List or String, but it gets Bytes; at(b, i) gives byte number i",
-        pl: "contains bierze List albo String, a dostaje Bytes; bajt o numerze i daje at(b, i)",
-      ))
-    "join Map" =>
-      return err(s, line, Text(
-        en: "join takes List, but it gets Map; join works only on a list; keys(m) or values(m) gives a list",
-        pl: "join bierze List, a dostaje Map; join działa tylko na liście; listę daje keys(m) albo values(m)",
-      ))
-    "join Bytes" =>
-      return err(s, line, Text(
-        en: "join takes List, but it gets Bytes; join works only on a list; to_text(b) gives text from bytes",
-        pl: "join bierze List, a dostaje Bytes; join działa tylko na liście; tekst z bajtów daje to_text(b)",
-      ))
-    _ => return s
-
 // Dozwolone podstawy typów kolejnych argumentów.
 fn builtin_kinds(name: String) -> List<List<String>>
-  if contains(["parse_ints", "parse_float", "parse_date", "to_bytes"], name)
+  if contains(["parse_int", "parse_ints", "parse_money", "parse_float", "parse_date", "to_bytes"], name)
     return [["String"]]
+  if contains(["trim", "lower", "upper", "chars", "segments", "only_digits", "nip_checksum_ok", "valid_email"], name)
+    return [["String"]]
+  if contains(["starts_with", "drop_prefix", "remove", "split", "matches", "password_hash", "password_matches"], name)
+    return [["String"], ["String"]]
   if contains(["to_float", "floor", "abs"], name)
     return [["Int", "Money", "Float"]]
   if contains(["get", "put", "drop_key", "has_key", "keys", "values"], name)
@@ -146,6 +125,10 @@ fn builtin_kinds(name: String) -> List<List<String>>
   if contains(["bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"], name)
     return [["Int"], ["Int"]]
   match name
+    "pad_left" => return [["String"], ["Int"], ["String"]]
+    "char" => return [["Int"]]
+    "contains" => return [["List", "String"]]
+    "join" => return [["List"], ["String"]]
     "round" => return [["Int", "Money", "Float"], ["Int"]]
     "min" => return [["Int", "Money", "Float"], ["Int", "Money", "Float"]]
     "max" => return [["Int", "Money", "Float"], ["Int", "Money", "Float"]]
@@ -171,14 +154,15 @@ fn check_kinds(s: State, name: String, args: List<Arg>, wants: List<List<String>
     else
       have = kind_of(out, value)
       if have != "" && not contains(allowed, have)
+        hint = kind_hint(name, have, allowed)
         out = err(out, line, Text(
-          en: name + " takes " + join(allowed, " or ") + ", but it gets " + have + kind_hint(name, have).en,
-          pl: name + " bierze " + join(allowed, " albo ") + ", a dostaje " + have + kind_hint(name, have).pl,
+          en: name + " takes " + join(allowed, " or ") + ", but it gets " + have + hint.en,
+          pl: name + " bierze " + join(allowed, " albo ") + ", a dostaje " + have + hint.pl,
         ))
     i = i + 1
   return out
 
-fn kind_hint(name: String, have: String) -> Text
+fn kind_hint(name: String, have: String, allowed: List<String>) -> Text
   match name + " " + have
     "to_money Money" => return Text(
       en: "; this is already an amount, and round(amount, places) rounds it",
@@ -189,17 +173,55 @@ fn kind_hint(name: String, have: String) -> Text
       en: "; sqrt(to_float(amount)) gives the square root of an amount",
       pl: "; pierwiastek z kwoty liczy sqrt(to_float(kwota))",
     )
-    _ => return names.no_text()
+    "contains Map" => return Text(
+      en: "; has_key(m, k) checks whether a key is in a map",
+      pl: "; czy klucz jest w słowniku, sprawdza has_key(m, k)",
+    )
+    "contains Bytes" => return Text(en: "; at(b, i) gives byte number i", pl: "; bajt o numerze i daje at(b, i)")
+    "join Map" => return Text(
+      en: "; join works only on a list; keys(m) or values(m) gives a list",
+      pl: "; join działa tylko na liście; listę daje keys(m) albo values(m)",
+    )
+    "join Bytes" => return Text(
+      en: "; join works only on a list; to_text(b) gives text from bytes",
+      pl: "; join działa tylko na liście; tekst z bajtów daje to_text(b)",
+    )
+    _ =>
+      plain = contains(["Int", "Money", "Float", "Bool", "Date", "DateTime"], have)
+      if plain && allowed == ["String"] && not starts_with(name, "parse_")
+        return Text(en: "; to_string(x) makes text", pl: "; tekst robi to_string(x)")
+      return names.no_text()
 
-fn check_numbers(s: State, name: String, items: Expr, line: Int) -> State
+// contains porównuje wartości tak jak ==, a w tekście szuka tekstu.
+fn check_contains(s: State, items: Expr, value: Expr, line: Int) -> State
+  shape = type_of(s, items) as TypeExpr or return s
+  have = kind_of(s, value)
+  var want = base(s.env, shape)
+  if want != "String"
+    item = elem(s.env, shape) as TypeExpr or return s
+    want = base(s.env, item)
+  if want == "" || have == "" || fits(want, have) || fits(have, want)
+    return s
+  return err(s, line, Text(
+    en: "contains looks for " + want + " in " + names.type_text(shape) + ", but it gets " + have,
+    pl: "contains szuka " + want + " w " + names.type_text(shape) + ", a dostaje " + have,
+  ))
+
+// Elementy listy, którą bierze bytes, sum albo join.
+fn check_items(s: State, name: String, items: Expr, line: Int) -> State
   shape = type_of(s, items) as TypeExpr or return s
   item = elem(s.env, shape) as TypeExpr or return s
   kind = base(s.env, item)
-  if kind == "" || kind == "Int" || (name == "sum" && is_num(kind))
-    return s
   var what = Text(en: "Int from 0 to 255", pl: "Int od 0 do 255")
+  var ok = kind == "Int"
   if name == "sum"
     what = Text(en: "numbers", pl: "liczb")
+    ok = is_num(kind)
+  if name == "join"
+    what = names.both("String")
+    ok = kind == "String"
+  if kind == "" || ok
+    return s
   return err(s, line, Text(
     en: name + " takes a list of " + what.en + ", but it gets " + names.type_text(shape) + " (an element is " + kind + ")",
     pl: name + " bierze listę " + what.pl + ", a dostaje " + names.type_text(shape) + " (element " + kind + ")",

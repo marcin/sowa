@@ -261,7 +261,7 @@ impl<'a> Low<'a> {
         let at = self.fresh(&t);
         let exit = self.b.label();
         let keep = self.b.held();
-        self.rets.push(RetTo { t: t.clone(), at, exit, keep, ty: None, seen: vec![], got: Kt::Never, key: k });
+        self.rets.push(RetTo { t: t.clone(), at, exit, keep, ty: None, seen: vec![], got: Kt::Never, key: k, lam: false });
         self.open_scope();
         self.stmts(ss);
         self.fall_off();
@@ -626,8 +626,8 @@ impl<'a> Low<'a> {
         }
         let _ = e;
         let t = match name {
-            "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" | "to_hex" => Kt::Str,
-            "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Kt::Bool,
+            "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" | "to_hex" | "password_hash" => Kt::Str,
+            "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" | "password_matches" => Kt::Bool,
             "segments" | "split" | "chars" => str_list,
             "bytes" | "to_bytes" | "slice" => Kt::Bytes,
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),

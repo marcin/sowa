@@ -137,7 +137,7 @@ Reguły:
 - **Nazwę pomija się, gdy gałąź jej nie używa:** `SentToKsef => return "w KSeF"`. Nieużywana nazwa to błąd, tak jak przy zmiennych.
 - **Gałąź może mieć blok.** Pod `=>` stoi wtedy blok z wcięciem, zakończony `return`, tak jak po `or`.
 - **Nie ma rozkładania na pola w `match`.** Zamiast `ShowInvoice(number: n) =>` jest `ShowInvoice r =>` i `r.number`. To ten sam zapis co przy rekordach i błędach (`Receipt r => return r`).
-- **Pola mogą mieć warunki**, tak jak parametry: `Redirect(to: String(starts_with(value, "/")))` nie przepuści przekierowania na inną domenę.
+- **Pola mogą mieć warunki**, tak jak parametry: `Redirect(to: String(starts_with(value, "/")))` nie przepuści przekierowania na inną domenę. Adres `//inny.example`, który wygląda jak ścieżka, a prowadzi na inną stronę, [odrzuca serwer](#serwer).
 - **Warunek może dotyczyć wariantu.** Dla wariantu bez danych wystarczy `==`: `Invoice(value.status == Issued)`. Dla wariantu z danymi jest `is`: `Invoice(value.status is SentToKsef)`, tak jak w `if input is not Percent`.
 - **Nazwa wariantu jest unikalna w projekcie, a gdy `src/` ma [katalogi](#katalogi-w-src), to w katalogu.** Tworzenie wartości i `match` używają samej nazwy, bez `Route.`, więc dwa typy z wariantem `NotFound` to błąd kompilacji.
 - **Błędy to też warianty**, więc mogą nieść dane: `KsefRejected(reason: String)`.
@@ -234,6 +234,7 @@ tables = body as List<RateTable> or return StrangeAnswer
 - **Liczba w cudzysłowie to w JSON-ie tekst**, więc `{"order": "5"}` nie pasuje do `order: Int`. W formularzu wszystko jest tekstem, więc tam `order=5` pasuje. Kwotę (`Money`) wolno wziąć w cudzysłów także w JSON-ie, bo tak zapisuje ją wiele serwerów.
 - **Niepusty tekst bez `=` nie jest formularzem** i nie pasuje do żadnego rekordu. Pusty tekst to formularz bez żadnego pola.
 - **Listę i słownik czyta się tylko z JSON-a**: listę z `[...]`, a słownik z `{...}`. Pusty tekst, formularz ani `{}` nie dają pustej listy, więc odpowiedź z błędem nie wygląda jak brak danych. Pole z listą też czyta się w JSON-ie tylko z `[...]`.
+- **Pole z listą musi być w JSON-ie**, nawet gdy lista jest pusta. Gdy serwer je wtedy pomija, mówi o tym typ: `results: List<Place> | NoField`. W formularzu brak takiego pola to pusta lista, bo inaczej nie da się jej tam zapisać.
 - **JSON i formularz mogą mieć najwyżej 1000 poziomów zagnieżdżenia.** Głębsze nie pasują do żadnego typu.
 
 ### Brak wartości: `NoValue`
@@ -452,6 +453,25 @@ Własnych typów uprawnień na razie nie ma.
 
 **Do kluczy służy tylko `token`.** Kto zna dość dużo liczb z `int` i `choice`, może obliczyć następne. Klucz daje za każdym razem system, także wtedy, gdy `Random` ma w `[resources]` ustawione `seed`. Tylko w testach bierze się z ziarna, żeby każde uruchomienie było takie samo.
 
+#### Hasła
+
+Hasła nie zapisuje się w bazie, tylko jego skrót:
+
+```
+fn sign_up(login: String, password: String, db: Db, random: Random)
+  db.save("users", key: login, value: password_hash(password, random.token()))
+
+fn can_log_in(login: String, password: String, db: DbRead) -> Bool
+  hash = db.get<String>("users", key: login) as String or ""
+  return password_matches(password, hash)
+```
+
+- **`password_hash(password, random.token())` daje skrót**, z którego nie da się odczytać hasła. Dwie osoby z tym samym hasłem mają przez `random.token()` różne skróty. Inny tekst w drugim argumencie to błąd programu.
+- **`password_matches(password, hash)` mówi, czy hasło pasuje.** Zły albo pusty `hash` to `false`. Liczy się tak samo długo jak dobry, więc po czasie odpowiedzi nie widać, czy konto istnieje.
+- **Jeden skrót liczy się ok. 0,1 s i zajmuje 16 MB pamięci.** To celowe: kto wykradnie bazę, sprawdzi niewiele haseł na sekundę. W testach trwa to tyle samo, więc `property` ze 100 hasłami to ok. 10 s.
+- **W serwerze czeka tylko to zapytanie**, a serwer obsługuje następne, tak jak przy [czekaniu na sieć](#zapytanie-które-czeka-na-sieć). W `db.transaction` czekają wszyscy, więc policz skrót przed transakcją.
+- Ustawień nie ma. Algorytm to `scrypt`, jeden z zalecanych przez [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), a skrót ma zapis znany z innych języków: `$scrypt$ln=14,r=8,p=5$…$…`. `password_matches` czyta więc też skróty np. z biblioteki `passlib` w Pythonie.
+
 #### Terminal i pliki
 
 ```
@@ -515,7 +535,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 - **Pliki do uruchomienia tworzy tylko `ExecutableFiles`.** Po `output.write("hello", code)` plik `hello` można uruchomić. `dir` i ścieżki działają jak w `Files`. To uprawnienie niczego nie czyta, nie usuwa ani nie uruchamia. Nowy plik zastępuje stary dopiero wtedy, gdy jest cały, więc nieudany zapis zostawia starą wersję.
 - **`Files` nie nadaje prawa do uruchomienia, ale też go nie odbiera.** Program nadpisany przez `files.write_bytes` nadal można uruchomić. Kto ma `Files` z tym samym katalogiem, może więc zmienić program, który już tam jest.
 - **`static` zamiast `dir` wbudowuje pliki w program**, np. szablony, żeby program działał bez nich na dysku: `templates = { type = "Files", static = "impl/templates" }`. Można je tylko czytać: `write`, `write_bytes`, `append` i `remove` dają `FileRefused`. Katalog ma te same reguły co [`static` serwera](#serwer): leży w `impl/`, więc człowiek nie zatwierdza tych plików, a `sowa review` wymienia zmienione. Pliki ukryte i dowiązania są pomijane. `sowa run` czyta pliki z dysku, a `sowa build` wkłada je do programu.
-- **Wyniku zapisu nie można pominąć.** `files.write(…)` bez `try` albo `match` to błąd kompilacji, bo program nie zauważyłby pełnego dysku.
+- **Wyniku zapisu nie można pominąć**, tak jak żadnego wyniku, który [może być błędem](#błędy). Inaczej program nie zauważyłby pełnego dysku.
 - **Tekst to UTF-8.** Plik w innym kodowaniu daje w `read` wariant `NotText`, a w `lines` i na wejściu programu błąd programu. Inne dane czyta się przez `read_bytes` albo `chunks`.
 
 #### Okno
@@ -608,7 +628,7 @@ fn load(ids: List<Int>, ksef: Http, threads: Threads) -> List<Invoice>
 - **Po błędzie programu część dalszych zapytań mogła już wyjść.** Po kolei zatrzymałby je pierwszy błąd, a tu do 15 następnych elementów mogło już zacząć pracę i wysłać np. `post`. Następne już nie zaczynają. Gdy jeden zły element ma zatrzymać całą wysyłkę, sprawdź wszystkie przed `threads.map`.
 - **Kilka wątków ma program z `sowa build` i `run --release`.** `sowa run`, `sowa test`, `--native` i WebAssembly liczą po kolei, z tym samym wynikiem. `SOWA_THREADS=1` wyłącza wątki przy uruchomieniu.
 - **Gdy lambda używa czegoś, co w wątkach jeszcze nie działa**, np. `Map` albo `sort_by`, elementy liczą się po kolei. `sowa build` o tym ostrzega: `uwaga: impl/main.impl.sowa:3: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: sort_by (w funkcji rank)`.
-- **Program z `Server` przyspiesza tylko zapytania `Http`.** Same obliczenia idą w nim po kolei.
+- **W programie z `Server` obliczenia idą na innych rdzeniach, a serwer obsługuje w tym czasie inne zapytania.** Dzieje się tak także przy liście z jednym elementem: `threads.map([year], y => report(y, rows))`. Czeka tylko to zapytanie, które zawołało `threads.map` ([co jeszcze warto wiedzieć](optimizing-programs.md#długie-liczenie-w-serwerze)).
 
 Zadania w tle, kolejki i liczenie na karcie graficznej to [plan](rationale.md#wątki-2026-12-31), a nie obecny język. Przykład: [examples/primes](../examples/primes/).
 
@@ -633,9 +653,10 @@ fn close_task(id: String, db: Db) -> Task | NoTask
 | `transaction(tx => ...)` | to, co zwróci lambda, albo `DbError` |
 
 - **`DbRead` ma tylko `get` i `all`**, więc z sygnatury widać, że funkcja niczego nie zmieni.
+- **Pole z listą można dodać do typu, gdy w bazie są już dane.** W starszych wartościach ta lista jest pusta. Jeśli warunek na to nie pozwala, np. `len(value) > 0`, starsze wartości nie pasują do typu.
 - **Klucz jest tekstem**, także gdy poda się liczbę, więc `10` stoi przed `9`. Inną kolejność daje `sort_by`.
 - **Czy było co usunąć, mówi wcześniejszy `get`.** Zapis i usunięcie nie mają wyniku, a `x = db.delete(...)` to błąd kompilacji.
-- **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`) i błąd programu. Wartość zwrócona z lambdy ją zatwierdza, na razie także wtedy, gdy jest to błąd, np. z `try` ([otwarte pytanie](rationale.md#otwarte-pytania)).
+- **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`), błąd programu i `try`, który przekazuje błąd: ten błąd jest wtedy wynikiem transakcji. `return` ją zatwierdza, także gdy zwraca błąd, np. `return NoStock`.
 
 Usunięcie całej kolekcji to pętla w transakcji:
 
@@ -693,8 +714,9 @@ fn handle(req: Request, db: Db) -> Response
 
 - **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
 - **Tekst wstawiony do `html"…"` nie stanie się skryptem.** Kompilator zna miejsce każdej wartości na stronie: w treści i w atrybucie zamienia znaki specjalne, w `href` nie przepuszcza `javascript:`, a w `<script>` i `onclick` wartość to błąd `sowa check` ([dokładne reguły](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji)).
-- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp` lub `clock.sleep` ([niżej](#zapytanie-które-czeka-na-sieć)).
-- **Długie liczenie wstrzymuje pozostałe zapytania**, bo program działa w jednym wątku. Chroni przed tym [`max_request_seconds`](#limity-programu-program-w-sowatoml).
+- **Adres przekierowania to ścieżka (`/invoices`) albo pełny adres (`https://inny.example/x`).** Adres, który zaczyna się od `//` albo `/\`, wygląda jak ścieżka, ale przeglądarka przejdzie z nim na inną stronę. Dlatego to błąd programu i kod 500. Spacje, znaki sterujące i polskie litery w adresie serwer zapisuje jako `%XX`.
+- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp`, `clock.sleep`, [`threads.map`](#wątki) lub [skrót hasła](#hasła) ([niżej](#zapytanie-które-czeka-na-sieć)).
+- **Długie liczenie wstrzymuje pozostałe zapytania**, bo działają w jednym wątku. Przenieś je do [`threads.map`](#wątki), a policzą je inne rdzenie. Skróty haseł robią to same. Przed zapomnianym liczeniem chroni [`max_request_seconds`](#limity-programu-program-w-sowatoml).
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
 
@@ -747,7 +769,7 @@ return Redirect(to: "/login", cookies: req.cookies with session: NoField)
 - **Wartość od użytkownika można zmienić w przeglądarce.** W ciasteczku trzymaj klucz sesji, a nie nazwisko albo uprawnienia. Resztę zapisz w bazie pod tym kluczem.
 - **Nazwa nagłówka to małe litery i `_` zamiast `-`**: `mcp_protocol_version` to `MCP-Protocol-Version`. Powtórzony nagłówek wychodzi jako jeden tekst z przecinkami. Ciasteczko ma w kodzie tę samą nazwę co w przeglądarce.
 - **Innych nagłówków program nie ustawia.** `Unauthorized` dostaje od serwera `WWW-Authenticate: Bearer`, a `MethodNotAllowed` nagłówek `Allow`.
-- **Opis błędu programu nie pokazuje nagłówków ani ciasteczek**, bo są w nich hasła. Zamiast wartości stoi `Cookies(…)`.
+- **Opis błędu programu nie pokazuje nagłówków ani ciasteczek**, bo są w nich hasła. Zamiast wartości stoi `Cookies(…)`, a gdy program podał ją dalej, np. `user_of(key = …)`. Widać za to, co program sam z niej policzył, np. skrót, i klucz, który dopiero utworzył.
 - **Logowanie sprawdzi zwykły `example`**: `handle(...) == Redirect(to: "/", cookies: Cookies(session: "k1"))`. W `test` ciasteczka z odpowiedzi można podać w następnym zapytaniu.
 
 Na własnym komputerze przez zwykłe HTTP Safari zapisze tylko ciasteczko z odpowiedzi na formularz albo inny `POST`, `PUT`, `PATCH` lub `DELETE`. Chrome i Firefox zapiszą każde.
@@ -780,6 +802,7 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 - **Zwykły odczyt nigdy nie czeka.** Gdy zapytanie zapisało coś przed wysłaniem, inne mogą to już zobaczyć.
 - **Czekanie w `db.transaction` to błąd kompilacji.** Dotyczy `Http`, `Mailer`, `Tcp` i `clock.sleep`, także w funkcji, którą transakcja wywołuje. Transakcja trzyma całą bazę, więc czekaliby wszyscy. Wysyłaj przed transakcją albo po niej.
 - **Transakcja, która zapisuje też do drugiej bazy**, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
+- **`threads.map` i skrót hasła w `db.transaction` liczą na miejscu.** Transakcja trzyma całą bazę, więc inne zapytania wtedy czekają. Policz przed transakcją.
 - **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Zapis, który zależy od odczytu, zmieść w jednym zapytaniu SQL, np. `update accounts set balance = balance - $1 where id = $2 and balance >= $1`. `postgres.transaction` tu nie pomoże: bierze listę zapytań znaną z góry, więc żadne nie może zależeć od wyniku poprzedniego.
 - **Obcy serwer ma 10 s na odpowiedź.** Potem program dostaje `HttpError`. Czas, gdy serwer przez co najmniej sekundę zajmuje się czymś innym, np. długim liczeniem, się nie liczy.
 - **Dwa zapytania, które potrzebują nawzajem swoich danych**, nie czekają na siebie bez końca. Jedno może się skończyć błędem „wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci”.
@@ -902,7 +925,8 @@ max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie
   - próba wysłania czegoś po tym czasie kończy zapytanie kodem 503,
   - czas liczy się od chwili, gdy serwer zaczyna zapytanie, więc nie obejmuje czekania, aż skończy liczyć poprzednie,
   - `threads.map` wysyła naraz tylko w programie z `sowa build` i `run --release`. W `sowa run` i z `--native` wysyła po kolei, więc to samo zapytanie może się tam nie zmieścić w limicie,
-  - zapytanie, które tyle samo czasu liczy bez przerwy, kończy cały program z kodem 124. Nie da się go bezpiecznie przerwać w połowie, a serwer i tak nikomu wtedy nie odpowiada. Program na serwerze powinno więc wznawiać coś z zewnątrz, np. systemd.
+  - liczenie w `threads.map` kończy się po tym czasie razem z zapytaniem, z kodem 503, a serwer działa dalej. Wątek sprawdza czas przed każdym elementem, w pętli `while` i w rekurencji. Jeden element, który ma tylko długie pętle `for` i trwa ponad dwa razy dłużej niż limit, kończy cały program z kodem 124,
+  - zapytanie, które tyle samo czasu liczy bez przerwy poza `threads.map`, kończy cały program z kodem 124. Nie da się go bezpiecznie przerwać w połowie, a serwer i tak nikomu wtedy nie odpowiada. Program na serwerze powinno więc wznawiać coś z zewnątrz, np. systemd.
 - Limitów pilnuje osobny wątek, którego bez limitów nie ma. Program bez nich działa tak samo szybko jak przedtem.
 - Pamięć jest mierzona co 0,2–50 ms, tym częściej, im bliżej limitu, więc program może go przekroczyć o kilka MB. Na macOS liczy się to, co pokazuje Monitor aktywności, a na Linuksie RSS, bez pamięci przeniesionej do swapu.
 - Limity działają w `sowa run` i w programie z `sowa build`, także z `--native`. Nie dotyczą `sowa check` i `sowa test`. W WebAssembly ich nie ma, bo czasu i pamięci pilnuje przeglądarka albo inny program, który go uruchamia. `--bun` nie kompiluje projektu z `[program]`.
@@ -1141,6 +1165,7 @@ fn label(total: Money(value >= 0 && value <= 999999999), code: String) -> String
 ```
 
 - Bibliotekę z gita dodaje `sowa add ADRES [WERSJA]`. W `sowa.toml` powstaje linia `iban = { git = "https://github.com/sowalang/iban", version = "0.1.0", commit = "3059ac2d…", hash = "sha384-…" }`. Źródeł nie ma w repozytorium aplikacji: kompilator pobiera je z tego commita do `.sowa/libs/`, gdy ich tam nie ma, i za każdym razem porównuje z hashem. `sowa check --ci` pobiera wersję jeszcze raz po tagu i porównuje ([libraries.md](libraries.md#skąd-pewność-że-nikt-nie-podmienił-biblioteki)).
+- W czasie pracy wpis może wskazywać gałąź: `iban = { git = "https://github.com/sowalang/iban", branch = "main" }`. Dopisuje go `sowa add ADRES --branch main`, a to samo polecenie jeszcze raz pobiera nowszy kod i nie zmienia wpisu. `sowa check`, `test` i `run` ostrzegają, a `sowa build` i `sowa check --ci` to błąd. W bibliotece taki wpis jest błędem zawsze ([libraries.md](libraries.md#niewydany-kod-z-gałęzi)).
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
 - Biblioteka nie ma własnych uprawnień. Może wziąć w parametrze `Http`, `Tcp` albo `Clock`, a wtedy aplikacja przekazuje jej swój zasób, np. `postgres.query(sql, values, db)`. Funkcja bez uprawnienia w sygnaturze jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
@@ -1249,6 +1274,7 @@ fn charge(card: Card, amount: Price, bank: Http) -> Receipt | PaymentError
 
 - `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca. Działa tak samo przed funkcją z programu, metodą uprawnienia i funkcją wbudowaną: `parse_int`, `parse_ints`, `parse_float`, `parse_money`, `parse_date`, `get` i `to_text`.
 - `match` obsługuje błąd na miejscu. Kompilator pilnuje, żeby żaden przypadek nie został pominięty. Po dodaniu nowego wariantu każdy niepełny `match` przestaje się kompilować.
+- **Błędu nie można pominąć.** `charge(card, amount, bank)` w osobnej linii funkcji to błąd kompilacji, bo program poszedłby dalej tak, jakby płatność się udała. Tak samo jest z `mail.send`, `http.post`, `db.transaction` i z `xs.map(x => save(x, db))`, gdy na liście mogą być błędy. Wynik, który nie może być błędem, np. liczbę, wolno zostawić bez użycia. W `test` taka linia jest [sprawdzeniem](#test-z-kilku-kroków-test), więc błąd kończy test porażką.
 
 ```
 match charge(user.card, amount)

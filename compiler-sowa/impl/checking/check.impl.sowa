@@ -22,7 +22,9 @@ fn check_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> Sta
   out = check_sizes(out, project, file, d)
   match d.body
     Body b =>
-      out = in_params(out, d.params) with owner: d.name, result: d.result, body: b.steps, matched: []
+      out = in_params(out, d.params) with owner: d.name, result: d.result, body: b.steps, unreturned: [], matched: []
+      if d.result is TypeExpr
+        out = out with unreturned: lost_results(out, b.steps)
       out = close_scope(check_steps(out, b.steps), 0)
       match d.result
         TypeExpr t =>

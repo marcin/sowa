@@ -62,6 +62,8 @@ pub struct Fault {
 pub enum Why {
     // Wynik `try` w teście: błąd wołanej funkcji.
     Ret(V),
+    // Błąd, który `try` oddaje z lambdy. Cofa transakcję, a poza nią jest zwykłym wynikiem lambdy (`settled`).
+    Tried(V),
     // Wartość niezgodna z typem: błąd programu.
     Type(String),
     // Niespełniony przykład.
@@ -77,6 +79,7 @@ pub type R = Result<V, Ctl>;
 #[allow(non_snake_case)]
 impl Ctl {
     #[cold] #[inline(never)] pub fn Ret(v: V) -> Ctl { Ctl::new(Why::Ret(v)) }
+    #[cold] #[inline(never)] pub fn Tried(v: V) -> Ctl { Ctl::new(Why::Tried(v)) }
     #[cold] #[inline(never)] pub fn Type(m: String) -> Ctl { Ctl::new(Why::Type(m)) }
     #[cold] #[inline(never)] pub fn Fail(m: String) -> Ctl { Ctl::new(Why::Fail(m)) }
     #[cold] #[inline(never)] pub fn Db(m: String) -> Ctl { Ctl::new(Why::Db(m)) }
@@ -116,7 +119,7 @@ impl Ctl {
     #[inline(never)]
     pub fn at(&mut self, spot: Option<&'static Spot>) {
         let Some(spot) = spot else { return };
-        if matches!(self.0.why, Why::Ret(_) | Why::Exit(_)) {
+        if matches!(self.0.why, Why::Ret(_) | Why::Tried(_) | Why::Exit(_)) {
             return;
         }
         let t = self.0.trace.get_or_insert_default();
@@ -347,7 +350,8 @@ unsafe impl GlobalAlloc for Small {
             p.free[n].set(*(free as *mut *mut u8));
             return free;
         }
-        if region() != 0 {
+        // W serwerze z threads.map także wątek serwera, bo oddał tam wcześniej swoje wolne bloki.
+        if BACK || region() != 0 {
             let x = par::from_stash(n);
             if !x.is_null() {
                 p.free[n].set(*(x as *mut *mut u8));
@@ -436,16 +440,23 @@ unsafe impl GlobalAlloc for Small {
 // utworzył, więc zmienia jej licznik zwyczajnie. Każda inna jest wspólna: wątek zapisuje u siebie, ile
 // referencji przybyło, a dodaje je na końcu. Program trzyma ją przez całą pętlę, więc nic jej nie zwolni.
 // Wartości z domknięciami i innymi `dyn` trzyma Dc, czyli zwykły Rc. Pętle równoległe ich nie widzą.
+//
+// W serwerze z threads.map (rodzaj back w rtlib.rs) wątki liczą zlecenie, gdy wątek serwera obsługuje inne
+// żądania. Każde zlecenie ma wtedy swój numer, a wątek serwera zmienia liczniki działaniami atomowymi, dopóki trwa
+// jakiekolwiek zlecenie. Żądanie, które czeka na swoje, trzyma wszystko, co jego wątki widzą, więc inne żądanie nie
+// zwolni takiej wartości ani nie zmieni jej w miejscu: widzi, że ma ją ktoś jeszcze.
 const PAR: bool = cfg!(sowa_par);
+const BACK: bool = cfg!(sowa_back);
 const REFS_BITS: u32 = if usize::BITS == 64 { 40 } else { 31 };
 const REFS: usize = (1 << REFS_BITS) - 1;
-// Numer trwającej pętli równoległej razy 2^40.
+// Numer trwającej pętli równoległej razy 2^40. W rodzaju back: ile zleceń trwa, a numer ma każdy wątek swój.
 static REGION: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 use core::sync::atomic::Ordering::Relaxed;
 
 #[inline(always)]
 fn region() -> usize {
-    if PAR { REGION.load(Relaxed) } else { 0 }
+    let r = if PAR { REGION.load(Relaxed) } else { 0 };
+    if BACK && r != 0 { par::job() } else { r }
 }
 #[repr(transparent)]
 pub struct Count(core::sync::atomic::AtomicUsize);
@@ -454,27 +465,38 @@ impl Count {
     fn new() -> Count {
         Count(core::sync::atomic::AtomicUsize::new(region() | 1))
     }
-    // Czy wartość widzi tylko ten wątek.
+    // Czy wartość widzi tylko ten wątek. Wątek serwera może zmienić każdą, której nie ma nikt inny.
     #[inline(always)]
     fn mine(n: usize) -> bool {
         let r = region();
         r == 0 || n & !REFS == r
     }
+    // Czy licznik wolno zmienić zwyczajnie, bo żaden inny wątek go teraz nie zmienia.
+    #[inline(always)]
+    fn plain(n: usize) -> bool {
+        if !BACK {
+            return Count::mine(n);
+        }
+        REGION.load(Relaxed) == 0 || {
+            let job = par::job();
+            job != 0 && n & !REFS == job
+        }
+    }
     #[inline(always)]
     fn up(&self) {
         let n = self.0.load(Relaxed);
-        if Count::mine(n) { self.0.store(n + 1, Relaxed) } else { par::later(self, 1) }
+        if Count::plain(n) { self.0.store(n + 1, Relaxed) } else { par::later(self, 1); }
     }
     // Zwraca, czy to była ostatnia referencja.
     #[inline(always)]
     fn down(&self) -> bool {
         let n = self.0.load(Relaxed);
-        if Count::mine(n) {
+        if Count::plain(n) {
             self.0.store(n - 1, Relaxed);
             n & REFS == 1
         } else {
-            par::later(self, -1);
-            false
+            // Bez `BACK` kompilator Rusta nie wie, że poza takim serwerem to zawsze false, i każdy program jest wolniejszy.
+            par::later(self, -1) && BACK
         }
     }
     #[inline(always)]
@@ -985,8 +1007,14 @@ fn drop_all(v: &mut Vec<Str>) {
         let give = |b: *mut Buf, k: usize| {
             if k > 0 {
                 let c = &(*b).rc.0;
-                c.store(c.load(Relaxed) - k, Relaxed);
-                if (c.load(Relaxed) & REFS) == 0 {
+                let was = if BACK && REGION.load(Relaxed) != 0 {
+                    c.fetch_sub(k, Relaxed)
+                } else {
+                    let n = c.load(Relaxed);
+                    c.store(n - k, Relaxed);
+                    n
+                };
+                if was & REFS == k {
                     Buf::free(b);
                 }
             }
@@ -1293,7 +1321,7 @@ pub mod par {
     use super::*;
     use std::cell::UnsafeCell;
     use std::ffi::c_void;
-    use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering::*};
+    use core::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering::*};
 
     // Program widzi obrót pętli od a do b jako zwykłą funkcję, która zmienia stan.
     pub trait State: Sized {
@@ -1733,8 +1761,11 @@ pub mod par {
         late: [Cell<(usize, isize)>; LATE],
         // Adres, poniżej którego stos jest za głęboki.
         deep: usize,
-        // Kawałek liczony od złego stanu może nie mieć końca, więc ma czas do tej chwili.
-        until: Cell<u64>,
+        // Kawałek liczony od złego stanu może nie mieć końca, więc ma czas do tej chwili. W rodzaju back to koniec
+        // czasu żądania, a czyta go też strażnik limitów.
+        until: AtomicU64,
+        // Numer zlecenia, które wątek teraz liczy, razy 2^40. Tylko w rodzaju back.
+        job: Cell<usize>,
         tick: Cell<u32>,
         no: usize,
         // Bufor i ile z niego wątek może jeszcze skopiować.
@@ -1743,7 +1774,7 @@ pub mod par {
     impl Own {
         fn new(pools: *const Pools, no: usize, deep: usize) -> Own {
             let late = [const { Cell::new((0, 0)) }; LATE];
-            Own { pools, late, deep, until: Cell::new(0), tick: Cell::new(0), no, spare: Cell::new((0, 0)) }
+            Own { pools, late, deep, until: AtomicU64::new(u64::MAX), job: Cell::new(0), tick: Cell::new(0), no, spare: Cell::new((0, 0)) }
         }
     }
     // Str::apart w pętli równoległej. Wątek bierze z limitu od razu 1/64, bo inaczej wszystkie zmieniałyby jeden
@@ -1825,23 +1856,37 @@ pub mod par {
         // SAFETY: w pętli równoległej każdy wątek ma tu swój Own, który nigdy nie znika.
         unsafe { &*x }
     }
+    // Numer zlecenia, które liczy ten wątek, razy 2^40. 0: to nie wątek z AREA, czyli np. wątek serwera.
+    #[inline(always)]
+    pub(super) fn job() -> usize {
+        let area = AREA.load(Relaxed);
+        let at = sp().wrapping_sub(area);
+        // SAFETY: jak w own.
+        if (at as u64) < STACK as u64 * MOST as u64 { unsafe { (*((area + (at & !(STACK - 1))) as *const Own)).job.get() } } else { 0 }
+    }
     #[inline(always)]
     pub(super) fn pools() -> &'static Pools {
         // SAFETY: jak w own.
         unsafe { &*own().pools }
     }
-    // Zmiana licznika wspólnej wartości, zapisana u siebie.
+    // Zmiana licznika wspólnej wartości, zapisana u siebie. Zwraca, czy to była ostatnia referencja: wie to tylko
+    // wątek serwera, który zmienia licznik od razu.
     #[cold]
     #[inline(never)]
-    pub(super) fn later(c: &Count, d: isize) {
+    pub(super) fn later(c: &Count, d: isize) -> bool {
+        if BACK && job() == 0 {
+            return c.0.fetch_add(d as usize, Relaxed) & REFS == 1 && d < 0;
+        }
         let p = c as *const Count as usize;
         let at = &own().late[(p >> 4 ^ p >> 12) % LATE];
         let (q, n) = at.get();
         if q == p {
-            return at.set((p, n + d));
+            at.set((p, n + d));
+        } else {
+            settle((q, n));
+            at.set((p, d));
         }
-        settle((q, n));
-        at.set((p, d));
+        false
     }
     fn settle((p, n): (usize, isize)) {
         if p != 0 && n != 0 {
@@ -1859,7 +1904,7 @@ pub mod par {
     fn slow_check() -> Result<(), Ctl> {
         let own = own();
         own.tick.set(own.tick.get().wrapping_add(1));
-        let late = || own.tick.get() % 1024 == 0 && now() > own.until.get();
+        let late = || own.tick.get() % 1024 == 0 && clock() > own.until.load(Relaxed);
         if sp() < own.deep || late() { Err(Ctl::Type(String::new())) } else { Ok(()) }
     }
 
@@ -1890,12 +1935,16 @@ pub mod par {
         CREW.store(n, Relaxed);
         n
     }
-    // Czy są wątki do pomocy. Pierwsze pytanie tworzy to, czego potrzebują.
+    // Czy są wątki do pomocy.
     pub(super) fn ready() -> bool {
         // Zapytania z threads.map mają swoje stosy, a `deep` liczy się od stosu programu.
-        if !PAR || region() != 0 || HTTP_WAIT.get().is_some() {
+        if !PAR || BACK || region() != 0 || HTTP_WAIT.get().is_some() {
             return false;
         }
+        open() > 1
+    }
+    // Ile wątków może pracować razem z wątkiem programu. Pierwsze pytanie tworzy to, czego potrzebują.
+    fn open() -> usize {
         if THREADS.load(Relaxed) == 0 {
             // SAFETY: tylko wątek programu, raz. Miejsce na stosy jest o jeden za duże, żeby je wyrównać, a pamięć
             // zajmie dopiero to, czego wątki dotkną.
@@ -1913,7 +1962,7 @@ pub mod par {
                 THREADS.store(if x != usize::MAX { cores() } else { 1 }, Relaxed);
             }
         }
-        THREADS.load(Relaxed) > 1
+        THREADS.load(Relaxed)
     }
     extern "C" fn worker(own: *mut c_void) -> *mut c_void {
         // SAFETY: pola JOB czyta i zmienia tylko ten, kto ma LOCK, a zlecenie żyje, dopóki busy > 0.
@@ -1959,27 +2008,9 @@ pub mod par {
     // kolejki, aż się skończą, więc gdy wątek programu wrócił ze swojego, wątek, który jeszcze nie zaczął, nie ma już
     // nic do zrobienia i nie trzeba na niego czekać.
     fn together(most: usize, f: &dyn Fn(usize)) {
-        let want = most.min(THREADS.load(Relaxed)).saturating_sub(1);
+        let want = hire(most.min(THREADS.load(Relaxed)).saturating_sub(1), worker);
         // SAFETY: jak w worker; f żyje dłużej niż praca wątków, bo ta funkcja na nie czeka.
         unsafe {
-            while STARTED.load(Relaxed) < want {
-                let (no, mut t, mut a) = (STARTED.load(Relaxed) + 1, 0, [0u64; 16]);
-                let attr = a.as_mut_ptr() as *mut c_void;
-                pthread_attr_init(attr);
-                let x = AREA.load(Relaxed) + (no - 1) * STACK;
-                let own = x as *mut Own;
-                let pools = Box::leak(Box::new(Pools::new(BIG_KEEP / MOST)));
-                own.write(Own::new(pools, no, x + STACK - LIMIT));
-                let bad = mprotect((x + GAP) as *mut u8, GAP, 0) != 0
-                    || pthread_attr_setstack(attr, (x + 2 * GAP) as *mut c_void, STACK - 2 * GAP) != 0
-                    || pthread_create(&mut t, attr, worker, own as *mut c_void) != 0;
-                pthread_attr_destroy(attr);
-                if bad {
-                    break;
-                }
-                STARTED.store(no, Relaxed);
-            }
-            let want = want.min(STARTED.load(Relaxed));
             if want > 0 {
                 pthread_mutex_lock(room(&LOCK));
                 JOB.f.set(Some(std::mem::transmute::<*const dyn Fn(usize), *const dyn Fn(usize)>(f)));
@@ -2002,9 +2033,41 @@ pub mod par {
             }
         }
     }
+    // Uruchamia wątki, aż będzie ich tyle, i oddaje, ile z nich naprawdę jest.
+    fn hire(want: usize, work: extern "C" fn(*mut c_void) -> *mut c_void) -> usize {
+        // SAFETY: AREA jest gotowa, bo wcześniej było `open`, a wątki uruchamia tylko wątek programu.
+        unsafe {
+            while STARTED.load(Relaxed) < want {
+                let (no, mut t, mut a) = (STARTED.load(Relaxed) + 1, 0, [0u64; 16]);
+                let attr = a.as_mut_ptr() as *mut c_void;
+                pthread_attr_init(attr);
+                let x = AREA.load(Relaxed) + (no - 1) * STACK;
+                let own = x as *mut Own;
+                let pools = Box::leak(Box::new(Pools::new(BIG_KEEP / MOST)));
+                own.write(Own::new(pools, no, x + STACK - LIMIT));
+                let bad = mprotect((x + GAP) as *mut u8, GAP, 0) != 0
+                    || pthread_attr_setstack(attr, (x + 2 * GAP) as *mut c_void, STACK - 2 * GAP) != 0
+                    || pthread_create(&mut t, attr, work, own as *mut c_void) != 0;
+                pthread_attr_destroy(attr);
+                if bad {
+                    break;
+                }
+                STARTED.store(no, Release);
+            }
+        }
+        want.min(STARTED.load(Relaxed))
+    }
 
     // ---------- pętla ----------
 
+    // Zegar dla Own::until.
+    #[inline]
+    fn clock() -> u64 {
+        #[cfg(sowa_back)]
+        return limits::now();
+        #[cfg(not(sowa_back))]
+        now()
+    }
     fn now() -> u64 {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
     }
@@ -2447,7 +2510,7 @@ pub mod par {
             if k >= n {
                 break;
             }
-            own().until.set(now().saturating_add(time));
+            own().until.store(now().saturating_add(time), Relaxed);
             f(k);
         });
         REGION.store(0, SeqCst);
@@ -2470,6 +2533,7 @@ pub mod par {
     // `inner`: w lambdzie są pętle, które umieją się podzielić. W wątku idą po kolei, więc przy kilku elementach
     // większość rdzeni by stała. Wtedy wątek programu liczy element sam (`alone` dzieli też pętle wprost w
     // lambdzie) i sprawdza, co jest szybsze: tak samo policzyć resztę czy rozdać ją wątkom.
+    #[cfg(not(sowa_back))]
     pub fn map<B>(n: usize, inner: bool, alone: impl Fn(usize) -> Result<B, Ctl>, f: impl Fn(usize) -> Result<B, Ctl>) -> Result<Rc<Vec<B>>, Ctl> {
         let mut out = Vec::with_capacity(n);
         let mut few = inner && ready() && n * 2 <= THREADS.load(Relaxed);
@@ -2509,6 +2573,327 @@ pub mod par {
         }
         Ok(Rc::new(out))
     }
+    // ---------- threads.map w serwerze ----------
+
+    // W serwerze elementy liczą osobne wątki, a wątek serwera obsługuje inne żądania, nawet gdy element jest jeden.
+    // Dane są wspólne, bo kopia dużej listy trwałaby czasem dłużej niż samo liczenie.
+    #[cfg(sowa_back)]
+    pub fn map<B>(n: usize, _inner: bool, alone: impl Fn(usize) -> Result<B, Ctl>, f: impl Fn(usize) -> Result<B, Ctl>) -> Result<Rc<Vec<B>>, Ctl> {
+        let mut out: Vec<B> = Vec::with_capacity(n);
+        // Ile elementów wątki oddały, a wątek serwera policzył: zwykle ma większy stos.
+        let mut helped = 0;
+        while out.len() < n {
+            let from = out.len();
+            if helped < 8 && back::map(&mut out, n, &f)? {
+                if out.len() == n {
+                    break;
+                }
+                request_in_time()?;
+                helped += 1;
+            }
+            // Element z błędem liczy jeszcze raz wątek serwera: tylko on umie złożyć komunikat.
+            debug_assert!(out.len() >= from);
+            out.push(alone(out.len())?);
+        }
+        Ok(Rc::new(out))
+    }
+    #[cfg(sowa_back)]
+    pub mod back {
+        use super::*;
+
+        unsafe extern "C" {
+            fn write(fd: c_int, from: *const c_void, n: usize) -> isize;
+        }
+
+        // Zlecenie leży na stosie żądania, które na nie czeka. Pola w Cell czyta i zmienia tylko ten, kto ma LOCK.
+        struct Job {
+            // Liczy elementy od a do b i zapisuje w Cell, ile już ma.
+            f: *const dyn Fn(usize, usize, &Cell<usize>),
+            // Numer razy 2^40.
+            no: usize,
+            until: u64,
+            from: usize,
+            n: usize,
+            size: usize,
+            // Ile elementów ma każdy z `parts` kawałków. Kawałek zapisuje swoje raz, po policzeniu.
+            done: *const Cell<usize>,
+            parts: usize,
+            // Pierwszy kawałek, którego nikt jeszcze nie wziął, i ile ich teraz trwa.
+            part: Cell<usize>,
+            busy: Cell<usize>,
+            // Pierwszy element, który się nie udał.
+            bad: AtomicUsize,
+            // Zadanie serwera, które czeka. NONE: wątek serwera czeka sam, na DONE.
+            task: usize,
+            over: Cell<bool>,
+            next: Cell<*const Job>,
+        }
+        const NONE: usize = usize::MAX;
+        // Zlecenia, które mają jeszcze kawałki do wzięcia, i te, które się skończyły, a serwer o tym nie wie.
+        struct Queue {
+            first: Cell<*const Job>,
+            last: Cell<*const Job>,
+        }
+        unsafe impl Sync for Queue {}
+        static TODO: Queue = Queue::new();
+        static OVER: Queue = Queue::new();
+        impl Queue {
+            const fn new() -> Queue {
+                Queue { first: Cell::new(std::ptr::null()), last: Cell::new(std::ptr::null()) }
+            }
+            // SAFETY dla wszystkich trzech: wątek ma LOCK, a zlecenia na liście żyją.
+            unsafe fn push(&self, job: *const Job) {
+                unsafe { (*job).next.set(std::ptr::null()) };
+                match self.last.replace(job) {
+                    x if x.is_null() => self.first.set(job),
+                    x => unsafe { (*x).next.set(job) },
+                }
+            }
+            unsafe fn pop(&self) -> *const Job {
+                let job = self.first.get();
+                if !job.is_null() {
+                    self.first.set(unsafe { (*job).next.get() });
+                    if self.first.get().is_null() {
+                        self.last.set(std::ptr::null());
+                    }
+                }
+                job
+            }
+            unsafe fn remove(&self, job: *const Job) {
+                let mut left = self.first.replace(std::ptr::null());
+                self.last.set(std::ptr::null());
+                while !left.is_null() {
+                    let next = unsafe { (*left).next.get() };
+                    if left != job {
+                        unsafe { self.push(left) };
+                    }
+                    left = next;
+                }
+            }
+        }
+
+        // Gniazdo, na którym serwer czeka na skończone zlecenia.
+        static BELL: AtomicUsize = AtomicUsize::new(NONE);
+        pub(in super::super) fn bell(fd: c_int) {
+            BELL.store(fd as usize, Relaxed);
+        }
+        // Zadania, których zlecenia się skończyły.
+        pub(in super::super) fn over(mut wake: impl FnMut(usize)) {
+            // SAFETY: zadanie nie ruszy, dopóki nie dowie się o tym tutaj, więc jego zlecenie jeszcze żyje.
+            unsafe {
+                pthread_mutex_lock(room(&LOCK));
+                loop {
+                    let job = OVER.pop();
+                    if job.is_null() {
+                        break;
+                    }
+                    wake((*job).task);
+                }
+                pthread_mutex_unlock(room(&LOCK));
+            }
+        }
+
+        extern "C" fn worker(me: *mut c_void) -> *mut c_void {
+            // SAFETY: zlecenie żyje, dopóki ma kawałki do wzięcia albo takie, które trwają.
+            unsafe {
+                let me = &*(me as *const Own);
+                pthread_mutex_lock(room(&LOCK));
+                loop {
+                    let job = TODO.pop();
+                    if job.is_null() {
+                        pthread_cond_wait(room(&WAKE), room(&LOCK));
+                        continue;
+                    }
+                    let at = &*job;
+                    let k = at.part.get();
+                    at.part.set(k + 1);
+                    at.busy.set(at.busy.get() + 1);
+                    // Następny wątek weźmie kawałek innego zlecenia, więc małe nie czeka, aż skończy się duże.
+                    if at.part.get() < at.parts {
+                        TODO.push(job);
+                    }
+                    pthread_mutex_unlock(room(&LOCK));
+                    let (a, done) = (at.from + k * at.size, Cell::new(0));
+                    let b = at.n.min(a + at.size);
+                    me.job.set(at.no);
+                    me.until.store(at.until, Relaxed);
+                    // Panikę powtórzy i opisze wątek serwera.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (*at.f)(a, b, &done)));
+                    finish();
+                    me.until.store(u64::MAX, Relaxed);
+                    me.job.set(0);
+                    (*at.done.add(k)).set(done.get());
+                    let bad = a + done.get() < b;
+                    if bad {
+                        at.bad.fetch_min(a + done.get(), Relaxed);
+                    }
+                    pthread_mutex_lock(room(&LOCK));
+                    at.busy.set(at.busy.get() - 1);
+                    // Kawałki są brane po kolei, więc te przed złym już ktoś ma, a dalsze nie są potrzebne.
+                    if bad && at.part.get() < at.parts {
+                        at.part.set(at.parts);
+                        TODO.remove(job);
+                    }
+                    if at.part.get() == at.parts && at.busy.get() == 0 {
+                        at.over.set(true);
+                        if at.task == NONE {
+                            pthread_cond_signal(room(&DONE));
+                        } else {
+                            let first = OVER.first.get().is_null();
+                            OVER.push(job);
+                            // Jeden bajt na całą listę, więc gniazdo się nie zapełni.
+                            if first {
+                                write(BELL.load(Relaxed) as c_int, [1u8].as_ptr() as *const c_void, 1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Numery zleceń. Zlecenie nie może dostać numeru, który ma jakaś wartość, którą widzi, a wartości z
+        // numerem trzyma tylko to samo żądanie albo program od czasu sprzed `serve`. Numery sprzed `serve` nie
+        // wracają więc nigdy, a pozostałe wracają dopiero po obejściu wszystkich.
+        static SERVED: AtomicUsize = AtomicUsize::new(0);
+        const ALL: u64 = (1 << 24) - 1;
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        pub(in super::super) fn serving() {
+            SERVED.store(COUNT.load(Relaxed).min(ALL) as usize, Relaxed);
+        }
+        // `first`: pierwsze zlecenie tego żądania, 0: jeszcze go nie było. None: numerów zabrakło.
+        fn number(first: Option<&Cell<u64>>) -> Option<usize> {
+            let (no, old) = (COUNT.load(Relaxed) + 1, SERVED.load(Relaxed) as u64);
+            let round = ALL - old;
+            let from = first.map_or(old + 1, |x| if x.get() == 0 { no } else { x.get() });
+            if no - from >= round {
+                return None;
+            }
+            first.inspect(|x| x.set(from));
+            COUNT.store(no, Relaxed);
+            Some((old + 1 + (no - old - 1) % round) as usize)
+        }
+
+        struct Out<B>(*mut B);
+        // SAFETY: każdy element pisze jeden wątek, a czyta go potem tylko wątek serwera.
+        unsafe impl<B> Sync for Out<B> {}
+        impl<B> Out<B> {
+            unsafe fn at(&self, i: usize) -> *mut B {
+                unsafe { self.0.add(i) }
+            }
+        }
+        // Dopisuje do `out` elementy aż do pierwszego, który się nie udał. false: nie ma wątków i nic nie policzył.
+        pub(super) fn map<B>(out: &mut Vec<B>, n: usize, f: &impl Fn(usize) -> Result<B, Ctl>) -> Result<bool, Ctl> {
+            let (from, to) = (out.len(), Out(out.as_mut_ptr()));
+            let bad = |b: &AtomicUsize, i: usize| i > b.load(Relaxed);
+            // SAFETY: `out` ma miejsce na n elementów.
+            let go = |a: usize, b: usize, done: &Cell<usize>, stop: &AtomicUsize| unsafe {
+                for i in a..b {
+                    let until = own().until.load(Relaxed);
+                    if bad(stop, i) || until != u64::MAX && limits::now() > until {
+                        return;
+                    }
+                    let Ok(x) = f(i) else { return };
+                    to.at(i).write(x);
+                    done.set(i + 1 - a);
+                }
+            };
+            let Some((end, size, parts)) = run(from, n, &go)? else { return Ok(false) };
+            // SAFETY: elementy do `end` są policzone, a te za nim nie są potrzebne.
+            unsafe {
+                for (k, done) in parts.iter().enumerate() {
+                    let a = from + k * size;
+                    for i in a.max(end)..a + done.get() {
+                        to.at(i).drop_in_place();
+                    }
+                }
+                out.set_len(end);
+            }
+            Ok(true)
+        }
+        // Wspólna część dla wszystkich typów: pierwszy element, którego nie ma, rozmiar kawałka i ile każdy policzył.
+        #[allow(clippy::type_complexity)]
+        fn run(from: usize, n: usize, go: &dyn Fn(usize, usize, &Cell<usize>, &AtomicUsize)) -> Result<Option<(usize, usize, Vec<Cell<usize>>)>, Ctl> {
+            // Wątek serwera nie liczy, więc zostaje dla niego jeden rdzeń.
+            let threads = match open() {
+                1 => 0,
+                n => hire(n - 1, worker),
+            };
+            if threads == 0 {
+                return Ok(None);
+            }
+            // Skończony czas i to, że żądanie trzeba zacząć od nowa, są błędami jak przy każdym czekaniu.
+            request_in_time()?;
+            let task = crew::bell();
+            if task.is_some() {
+                crew::sending()?;
+            }
+            let Some(no) = number(crew::first_job()) else { return Ok(None) };
+            // Małe kawałki, bo jeden element może liczyć się dużo dłużej niż inne.
+            let size = ((n - from) / (threads * 8)).max(1);
+            let done = vec![Cell::new(0); (n - from).div_ceil(size)];
+            let end = UNTIL.get().map_or(u64::MAX, |t| {
+                limits::now().saturating_add(t.saturating_duration_since(std::time::Instant::now()).as_nanos() as u64)
+            });
+            let mut job = Job {
+                f: &|_, _, _| {},
+                no: no << REFS_BITS,
+                until: end,
+                from,
+                n,
+                size,
+                done: done.as_ptr(),
+                parts: done.len(),
+                part: Cell::new(0),
+                busy: Cell::new(0),
+                bad: AtomicUsize::new(n),
+                task: task.unwrap_or(NONE),
+                over: Cell::new(false),
+                next: Cell::new(std::ptr::null()),
+            };
+            let stop = &raw const job.bad;
+            // SAFETY: `bad` żyje tak długo jak zlecenie.
+            let f = move |a: usize, b: usize, done: &Cell<usize>| go(a, b, done, unsafe { &*stop });
+            let f: &dyn Fn(usize, usize, &Cell<usize>) = &f;
+            lend();
+            // SAFETY: ta funkcja nie skończy się, dopóki wątki używają zlecenia, więc czas życia można pominąć.
+            unsafe {
+                job.f = std::mem::transmute::<*const dyn Fn(usize, usize, &Cell<usize>), *const dyn Fn(usize, usize, &Cell<usize>)>(f);
+                REGION.store(REGION.load(Relaxed) + 1, SeqCst);
+                pthread_mutex_lock(room(&LOCK));
+                TODO.push(&job);
+                for _ in 0..threads.min(done.len()) {
+                    pthread_cond_signal(room(&WAKE));
+                }
+                match task {
+                    Some(_) => {
+                        pthread_mutex_unlock(room(&LOCK));
+                        crew::wait_job();
+                    }
+                    None => {
+                        // Limitu czasu pilnuje teraz samo zlecenie.
+                        idle(|| {
+                            while !job.over.get() {
+                                pthread_cond_wait(room(&DONE), room(&LOCK));
+                            }
+                        });
+                        pthread_mutex_unlock(room(&LOCK));
+                    }
+                }
+                REGION.store(REGION.load(Relaxed) - 1, SeqCst);
+            }
+            Ok(Some((job.bad.load(Relaxed), size, done)))
+        }
+        // Dla strażnika limitów: za ile ns jakiś wątek przekroczy koniec czasu żądania o `more`. Element, który nie
+        // ma w sobie pętli `while` ani rekurencji, nie sprawdza czasu sam.
+        pub(in super::super) fn overdue(more: u64, now: u64) -> u64 {
+            (0..STARTED.load(Acquire)).fold(u64::MAX, |left, k| {
+                // SAFETY: wątek k ma tam swój Own, który nigdy nie znika.
+                let until = unsafe { (*((AREA.load(Relaxed) + k * STACK) as *const Own)).until.load(Relaxed) };
+                left.min(until.saturating_add(more).saturating_sub(now))
+            })
+        }
+    }
+
     // Dopisuje do `all` stany po kolejnych częściach pętli od i do n i oddaje numer obrotu, na którym skończył.
     // None: pętla kończy się błędem.
     #[inline]
@@ -2589,20 +2974,61 @@ pub mod par {
             }
         }
     }
+    // Serwer: oddaje wątkom bloki, które zwolnił wątek serwera, bo inaczej brałyby wciąż nową pamięć z systemu.
+    #[cfg(sowa_back)]
+    pub(super) fn lend() {
+        // SAFETY: woła to tylko wątek serwera, a to jego listy. Pierwsze słowo wolnego bloku to adres następnego.
+        let free = unsafe { &(*main_pools()).free };
+        for (free, common) in free.iter().zip(&STASH) {
+            let rest = unsafe { cut_after(free.get(), HOLD) };
+            if rest.is_null() {
+                continue;
+            }
+            unsafe {
+                // Pusta lista już taka zostanie, bo pustą zmienia tylko wątek serwera. Końca swojej szuka on, zanim
+                // zabierze wspólną. Jest to tanie, bo blok przechodzi tędy najwyżej raz po tym, jak serwer go zwolnił
+                // albo wziął ze wspólnej, a bierze najwyżej 256 naraz.
+                if !common.load(Relaxed).is_null() {
+                    let last = last_of(rest);
+                    *(last as *mut *mut u8) = take(common);
+                }
+                common.store(rest, Release);
+            }
+        }
+    }
     // Lista a, a za nią lista b.
     unsafe fn linked(a: *mut u8, b: *mut u8) -> *mut u8 {
         if a.is_null() || b.is_null() {
             return if a.is_null() { b } else { a };
         }
-        unsafe {
-            let mut last = a;
-            while !(*(last as *mut *mut u8)).is_null() {
-                last = *(last as *mut *mut u8);
-            }
-            *(last as *mut *mut u8) = b;
-        }
+        unsafe { *(last_of(a) as *mut *mut u8) = b };
         a
     }
+    unsafe fn last_of(mut list: *mut u8) -> *mut u8 {
+        unsafe {
+            while !(*(list as *mut *mut u8)).is_null() {
+                list = *(list as *mut *mut u8);
+            }
+        }
+        list
+    }
+    // Zabiera wspólną listę. Dopóki wątek nie odda reszty, inne czekają: gdyby widziały pustą, brałyby nową pamięć
+    // z systemu, a serwer działa długo i byłoby jej coraz więcej. Pustej listy nie zmienia, bo serwer może właśnie
+    // wpisywać do niej swoje bloki.
+    #[cfg(sowa_back)]
+    unsafe fn take(common: &AtomicPtr<u8>) -> *mut u8 {
+        let mut tries = 0;
+        loop {
+            let x = common.load(Relaxed);
+            if x.is_null() || x != TAKEN && common.compare_exchange_weak(x, TAKEN, Acquire, Relaxed).is_ok() {
+                return x;
+            }
+            tries += 1;
+            if tries % 64 == 0 { std::thread::yield_now() } else { std::hint::spin_loop() }
+        }
+    }
+    #[cfg(sowa_back)]
+    const TAKEN: *mut u8 = std::ptr::without_provenance_mut(1);
     // Ucina listę po n blokach i oddaje resztę.
     unsafe fn cut_after(mut x: *mut u8, n: usize) -> *mut u8 {
         unsafe {
@@ -2624,12 +3050,23 @@ pub mod par {
             return std::ptr::null_mut();
         }
         unsafe {
-            let x = STASH[n].swap(std::ptr::null_mut(), AcqRel);
-            let rest = cut_after(x, 256);
-            if !rest.is_null() {
-                STASH[n].store(rest, Release);
+            #[cfg(sowa_back)]
+            {
+                let x = take(&STASH[n]);
+                if !x.is_null() {
+                    STASH[n].store(cut_after(x, 256), Release);
+                }
+                x
             }
-            x
+            #[cfg(not(sowa_back))]
+            {
+                let x = STASH[n].swap(std::ptr::null_mut(), AcqRel);
+                let rest = cut_after(x, 256);
+                if !rest.is_null() {
+                    STASH[n].store(rest, Release);
+                }
+                x
+            }
         }
     }
 }
@@ -3353,12 +3790,34 @@ pub fn eq(a: &V, b: &V) -> bool {
     }
 }
 
-// Typy pól `headers` i `cookies` z Request. W opisie błędu nie widać, co w nich jest, bo bywają tam klucze i hasła.
-static PRIVATE: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+// Czego opis błędu nie pokazuje: nagłówki i ciasteczka żądania, bo bywają w nich klucze i hasła.
+#[derive(Default)]
+pub(crate) struct Hidden {
+    // Typy pól `headers` i `cookies` z Request.
+    types: Vec<&'static str>,
+    // Wartości z tych pól, od najdłuższej. Program podaje je dalej, np. klucz sesji do funkcji, która szuka użytkownika.
+    texts: Vec<String>,
+}
+impl Hidden {
+    // Krótszy tekst, np. „pl”, bywa przypadkiem w środku innego, więc liczy się tylko jako cała wartość.
+    const LONG: usize = 8;
+
+    // Wartość z żądania albo jej część, np. klucz po „Bearer ”.
+    fn is(&self, s: &str) -> bool {
+        self.texts.iter().any(|t| t == s || s.len() >= Self::LONG && t.contains(s))
+    }
+    // Tekst, w którym wartość z żądania może być tylko kawałkiem.
+    fn cut(&self, s: &str) -> String {
+        self.texts.iter().fold(s.into(), |s, t| {
+            let quoted = js_quote(t);
+            if t.len() < Self::LONG { s.replace(&quoted, "…") } else { s.replace(t, "…").replace(&quoted[1..quoted.len() - 1], "…") }
+        })
+    }
+}
 
 // Wartość parametru przy błędzie: jak show, ale krótko, bo lista może mieć miliony elementów. `end` to długość
 // `out`, po której zamiast reszty jest `…`.
-fn brief(out: &mut String, end: usize, x: &V) {
+fn brief(out: &mut String, end: usize, x: &V, hide: &Hidden) {
     fn each<X>(out: &mut String, end: usize, xs: impl Iterator<Item = X>, one: impl Fn(&mut String, X)) {
         for (i, x) in xs.enumerate() {
             out.push_str(if i > 0 { ", " } else { "" });
@@ -3371,6 +3830,10 @@ fn brief(out: &mut String, end: usize, x: &V) {
     }
     let left = end.saturating_sub(out.len()).max(20);
     let quote = |s: &str| {
+        if hide.is(s) {
+            return "…".into();
+        }
+        let s = &*hide.cut(s);
         let n = (0..=left.min(s.len())).rev().find(|i| s.is_char_boundary(*i)).unwrap_or(0);
         format!("{}{}", js_quote(&s[..n]), if n < s.len() { "…" } else { "" })
     };
@@ -3382,25 +3845,26 @@ fn brief(out: &mut String, end: usize, x: &V) {
             out.push_str("html");
             out.push_str(&quote(h));
         }
+        V::Bytes(b) if std::str::from_utf8(b).is_ok_and(|t| hide.is(t) || hide.cut(t) != t) => out.push_str("Bytes(…)"),
         V::Bytes(b) => {
             let n = b.len().min(left / 2);
             let _ = write!(out, "Bytes({}{})", hex(&b[..n]), if n < b.len() { "…" } else { "" });
         }
         V::List(xs) => {
             out.push('[');
-            each(out, end, xs.iter(), |out, x| brief(out, end, x));
+            each(out, end, xs.iter(), |out, x| brief(out, end, x, hide));
             out.push(']');
         }
         V::Map(m) => {
             out.push_str("Map(");
             each(out, end, m.iter(), |out, (k, v)| {
-                brief(out, end, k);
+                brief(out, end, k, hide);
                 out.push_str(": ");
-                brief(out, end, v);
+                brief(out, end, v, hide);
             });
             out.push(')');
         }
-        V::Rec(o) if PRIVATE.get().is_some_and(|p| p.contains(&o.n)) => {
+        V::Rec(o) if hide.types.contains(&o.n) => {
             out.push_str(o.n);
             out.push_str("(…)");
         }
@@ -3411,11 +3875,14 @@ fn brief(out: &mut String, end: usize, x: &V) {
                 out.push_str(k);
                 out.push_str(": ");
                 // Log serwera też tego nie pokazuje: w adresie po `?` bywają hasła i kody.
-                if o.n == "Request" && *k == "query" { out.push('…') } else { brief(out, end, v) }
+                if o.n == "Request" && *k == "query" { out.push('…') } else { brief(out, end, v, hide) }
             });
             out.push(')');
         }
-        x => out.push_str(&show(x)),
+        x => {
+            let t = show(x);
+            out.push_str(if hide.is(&t) { "…" } else { &t });
+        }
     }
 }
 
@@ -4057,7 +4524,7 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
 fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
     let st = t.trim_start();
     let json = st.starts_with('{') || st.starts_with('[');
-    let x = if json { from_text(r, t, JSON_DEPTH)? } else { from_json(r, &form_parse(t)?, true)? };
+    let x = if json { from_text(r, t, JSON_DEPTH)? } else { from_json(r, &form_parse(t)?, true, true)? };
     conform_s(d, x, "")
 }
 pub fn as_strict(d: &Ty, v: V, src: &str) -> R {
@@ -4254,9 +4721,20 @@ pub fn orblock_end() -> Ctl {
     Ctl::Type(tr("the block after `or` must end with return", "blok po `or` musi zakończyć się return").into())
 }
 pub fn apply(f: &V, x: V) -> R {
+    enter_fn(f, x).or_else(settled)
+}
+// Wynik lambdy razem z tym, czy oddał go `try` z błędem (Ctl::Tried).
+fn enter_fn(f: &V, x: V) -> R {
     match f {
         V::Fn(f) => f(x),
         _ => terr(t!("{} is not a function", "{} nie jest funkcją", show(f))),
+    }
+}
+#[cold]
+fn settled(e: Ctl) -> R {
+    match e.0.why {
+        Why::Tried(v) => Ok(v),
+        _ => Err(e),
     }
 }
 
@@ -4442,6 +4920,8 @@ pub struct Pz<'a> {
 // Tyle poziomów może mieć tekst spoza programu. Każdy zajmuje miejsce na stosie, więc bez granicy megabajt
 // samych nawiasów zająłby setki megabajtów pamięci.
 const JSON_DEPTH: usize = 1000;
+// Dane z własnej bazy zapisał ten sam program, więc nie mają granicy.
+const DB_DEPTH: usize = usize::MAX;
 
 pub fn jparse(s: &str) -> Result<J, Ctl> {
     Pz::new(s, JSON_DEPTH).all()
@@ -4786,7 +5266,7 @@ impl Row<'_, '_> {
             // Gdy wartość nie pasuje, ten sam klucz może się jeszcze powtórzyć, a liczy się ostatni.
             self.p.typed(&d.1, self.deep + 1).map_err(|_| No::Unsure)
         } else {
-            Ok(X::fv(no_field(self.n, d.0, &d.1)?)?)
+            Ok(X::fv(no_field(self.n, d.0, &d.1, self.p.max == DB_DEPTH)?)?)
         }
     }
     // Pole typu Int, Bool albo String. `ok` sprawdza warunki jego typu.
@@ -4824,7 +5304,7 @@ fn from_text<X: Val>(d: &Ty, t: &str, max: usize) -> Result<X, Ctl> {
             return Ok(x);
         }
     }
-    X::fv(from_json(d, &Pz::new(t, max).all()?, false)?)
+    X::fv(from_json(d, &Pz::new(t, max).all()?, false, max == DB_DEPTH)?)
 }
 
 // Same cyfry szesnastkowe: from_str_radix wziąłby też znak +.
@@ -4975,15 +5455,16 @@ fn allows(d: &Ty, var: &str) -> Result<bool, Ctl> {
     })
 }
 
-// Pole, którego nie ma w JSON-ie, to NoField, NoValue albo pusta lista, zależnie od typu, a przy innych
-// typach błąd.
-fn no_field(n: &str, f: &str, d: &Ty) -> R {
+// Pole, którego nie ma w danych, to NoField albo NoValue, jeśli typ je dopuszcza, a inaczej błąd. Lista jest wtedy
+// pusta (`no_list`) tylko w formularzu, który pustej listy nie umie zapisać, i we własnej bazie, gdzie rekord mógł
+// powstać przed dodaniem pola.
+fn no_field(n: &str, f: &str, d: &Ty, no_list: bool) -> R {
     if allows(d, NO_FIELD)? {
         Ok(vsing(NO_FIELD))
     } else if allows(d, NO_VALUE)? {
         Ok(vsing(NO_VALUE))
-    } else if target_list(d) {
-        Ok(list(vec![]))
+    } else if no_list && target_list(d) {
+        conform_s(d, list(vec![]), f)
     } else {
         terr(t!("{}: missing field {}", "{}: brak pola {}", n, f))
     }
@@ -4992,18 +5473,20 @@ fn no_field(n: &str, f: &str, d: &Ty) -> R {
 struct Read {
     // Dane z formularza, gdzie liczby przychodzą jako tekst.
     form: bool,
+    // Brak pola z listą to pusta lista (no_field).
+    no_list: bool,
     // Obiekty i listy czytane już jako unia kilku typów; None: żaden nie pasował. Przy type A z polem
     // n: A | B i takim samym type B do tego samego obiektu prowadzi wiele dróg i bez tej pamięci każdy
     // poziom podwajałby pracę.
     seen: RefCell<BTreeMap<(*const Ty, *const J), Option<V>>>,
 }
 
-fn from_json(d: &Ty, j: &J, form: bool) -> R {
-    read(d, j, &Read { form, seen: RefCell::default() })
+fn from_json(d: &Ty, j: &J, form: bool, no_list: bool) -> R {
+    read(d, j, &Read { form, no_list, seen: RefCell::default() })
 }
 fn read(d: &Ty, j: &J, how: &Read) -> R {
     let fields = |n: &str, fs: &Fields| -> Result<Vec<_>, Ctl> {
-        fs.iter().map(|(f, fd)| Ok((*f, j.get(f).map_or_else(|| no_field(n, f, fd), |x| read(fd, x, how))?))).collect()
+        fs.iter().map(|(f, fd)| Ok((*f, j.get(f).map_or_else(|| no_field(n, f, fd, how.no_list), |x| read(fd, x, how))?))).collect()
     };
     let bad = || -> R { terr(t!("the data does not fit {}: {}", "dane nie pasują do {}: {}", tname(d), j_text(j))) };
     match d {
@@ -6701,6 +7184,244 @@ fn token(g: &mut Xoshiro) -> R {
     Ok(s(&(0..32).map(sign).collect::<String>()))
 }
 
+// ---------- hasła ----------
+//
+// password_hash i password_matches: scrypt (RFC 7914), zapisany tak jak w innych językach:
+// $scrypt$ln=14,r=8,p=5$sól$skrót. Ustawienia stoją w zapisie, więc gdy kiedyś urosną, stare skróty dalej działają.
+
+// Jedno z ustawień zalecanych przez OWASP: 16 MB pamięci.
+const HASH_COST: (u32, usize, usize) = (14, 8, 5);
+// Najwięcej pracy (r * p * 2^ln), jaką może zlecić zapisany skrót: 128 MB.
+const HASH_WORK: usize = 1 << 20;
+
+pub fn b_password_hash(password: V, salt: V) -> R {
+    let (password, salt) = (st(&password, "password_hash")?, st(&salt, "password_hash")?);
+    if salt.len() != 32 || !salt.bytes().all(|c| matches!(c, b'a'..=b'z' | b'2'..=b'7')) {
+        return terr(tr("password_hash: the second argument must be random.token()", "password_hash: drugi argument musi być z random.token()"));
+    }
+    let (log, r, p) = HASH_COST;
+    let (text, bytes) = (password.as_bytes().to_vec(), unbase64(&salt).unwrap_or_default());
+    let hash = aside(move || scrypt(&text, &bytes, log, r, p))?;
+    Ok(s(&format!("$scrypt$ln={log},r={r},p={p}${}${}", &*salt, base64(&hash).trim_end_matches('='))))
+}
+// Zły zapis, np. pusty tekst, liczy się tak samo długo: po czasie odpowiedzi nie widać, że takiego konta nie ma.
+pub fn b_password_matches(password: V, hash: V) -> R {
+    let (password, hash) = (st(&password, "password_matches")?, st(&hash, "password_matches")?);
+    let ((log, r, p), salt, want) = saved_hash(&hash).unwrap_or((HASH_COST, vec![], vec![]));
+    let text = password.as_bytes().to_vec();
+    let got = aside(move || scrypt(&text, &salt, log, r, p))?;
+    Ok(V::Bool(want.len() == 32 && got.iter().zip(want).fold(0, |all, (a, b)| all | a ^ b) == 0))
+}
+type Cost = (u32, usize, usize);
+fn saved_hash(hash: &str) -> Option<(Cost, Vec<u8>, Vec<u8>)> {
+    let (log, rest) = hash.strip_prefix("$scrypt$ln=")?.split_once(",r=")?;
+    let (r, rest) = rest.split_once(",p=")?;
+    let (p, rest) = rest.split_once('$')?;
+    let (salt, hash) = rest.split_once('$')?;
+    let (log, r, p): (u32, usize, usize) = (log.parse().ok()?, r.parse().ok()?, p.parse().ok()?);
+    let fits = (1..=20).contains(&log) && r > 0 && p > 0 && r.checked_mul(p)? <= HASH_WORK >> log;
+    Some(((log, r, p), unbase64(salt)?, unbase64(hash)?)).filter(|_| fits)
+}
+fn unbase64(t: &str) -> Option<Vec<u8>> {
+    let (mut out, mut bits, mut n) = (vec![], 0u32, 0);
+    for b in t.bytes().filter(|b| !b.is_ascii_whitespace() && *b != b'=') {
+        let x = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = bits << 6 | x as u32;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n) as u8);
+        }
+    }
+    Some(out)
+}
+
+// Długie liczenie. W serwerze robi je osobny wątek systemu, a inne żądania idą dalej. Koniec pracy widać po
+// zamkniętym gnieździe. Poza serwerem i w transakcji, która trzyma całą bazę, liczy się na miejscu.
+fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Ctl> {
+    #[cfg(all(unix, not(sowa_mini)))]
+    if let Some((done, end)) = crew::yields().then(std::os::unix::net::UnixStream::pair).and_then(|x| x.ok()) {
+        use std::os::fd::AsRawFd;
+        crew::sending()?;
+        let (to, from) = std::sync::mpsc::channel();
+        // Gdy żądaniu skończył się czas, zanim przyszła kolej na jego pracę, nikt już na nią nie czeka.
+        let asked = std::sync::Arc::new(());
+        let needed = std::sync::Arc::downgrade(&asked);
+        workers(Box::new(move || {
+            if needed.strong_count() > 0 {
+                let _ = to.send(work());
+            }
+            drop(end);
+        }));
+        let heard = crew::wait_fd(done.as_raw_fd(), 1, false);
+        drop(asked);
+        request_in_time()?;
+        return match from.try_recv() {
+            Ok(x) if heard == Some(true) => Ok(x),
+            _ => terr(tr("the calculation was stopped", "obliczenie zostało przerwane")),
+        };
+    }
+    Ok(work())
+}
+// Wątków jest kilka, a reszta pracy czeka w kolejce: fala logowań nie zajmie całej pamięci ani rdzenia serwera.
+#[cfg(all(unix, not(sowa_mini)))]
+fn workers(job: Box<dyn FnOnce() + Send>) {
+    use std::sync::{mpsc, Arc, Mutex, OnceLock};
+    type Job = Box<dyn FnOnce() + Send>;
+    static QUEUE: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
+    let queue = QUEUE.get_or_init(|| {
+        let (to, from) = mpsc::channel::<Job>();
+        let from = Arc::new(Mutex::new(from));
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get() - 1).clamp(1, 4) {
+            let from = from.clone();
+            let next = move || from.lock().ok().and_then(|q| q.recv().ok());
+            let _ = std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
+                while let Some(job) = next() {
+                    job();
+                }
+            });
+        }
+        Mutex::new(to)
+    });
+    // Gdy system nie dał ani jednego wątku, praca wraca i liczy się na miejscu.
+    let left = queue.lock().map(|q| q.send(job));
+    if let Ok(Err(mpsc::SendError(job))) = left {
+        job();
+    }
+}
+
+const PRIMES: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+fn sha256(parts: &[&[u8]]) -> [u8; 32] {
+    let mut b = parts.concat();
+    let bits = b.len() as u64 * 8;
+    b.push(128);
+    while b.len() % 64 != 56 {
+        b.push(0);
+    }
+    b.extend(bits.to_be_bytes());
+    let mut s = [0x6a09e667u32, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    for c in b.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for (x, c) in w.iter_mut().zip(c.chunks_exact(4)) {
+            *x = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
+        }
+        for i in 16..64 {
+            let (x, y) = (w[i - 15], w[i - 2]);
+            let (x, y) = (x.rotate_right(7) ^ x.rotate_right(18) ^ x >> 3, y.rotate_right(17) ^ y.rotate_right(19) ^ y >> 10);
+            w[i] = w[i - 16].wrapping_add(x).wrapping_add(w[i - 7]).wrapping_add(y);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = s;
+        for (k, w) in PRIMES.iter().zip(w) {
+            let t = h.wrapping_add(e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25));
+            let t = t.wrapping_add(e & f ^ !e & g).wrapping_add(*k).wrapping_add(w);
+            let u = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add(a & b ^ a & c ^ b & c);
+            (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(t), c, b, a, t.wrapping_add(u));
+        }
+        for (x, y) in s.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *x = x.wrapping_add(y);
+        }
+    }
+    let mut out = [0; 32];
+    for (o, x) in out.chunks_exact_mut(4).zip(s) {
+        o.copy_from_slice(&x.to_be_bytes());
+    }
+    out
+}
+// PBKDF2-HMAC-SHA256 z jednym powtórzeniem: tyle potrzebuje scrypt.
+fn spread(password: &[u8], salt: &[u8], n: usize) -> Vec<u8> {
+    let mut key = [0; 64];
+    if password.len() > 64 {
+        key[..32].copy_from_slice(&sha256(&[password]));
+    } else {
+        key[..password.len()].copy_from_slice(password);
+    }
+    let (inner, outer) = (key.map(|x| x ^ 54), key.map(|x| x ^ 92));
+    let mut out = vec![];
+    let mut i = 1u32;
+    while out.len() < n {
+        out.extend(sha256(&[&outer, &sha256(&[&inner, salt, &i.to_be_bytes()])]));
+        i += 1;
+    }
+    out.truncate(n);
+    out
+}
+type Block = [u32; 16];
+// Salsa20/8 na x ^ y.
+#[inline(always)]
+fn salsa(x: &mut Block, y: &Block) {
+    for (a, b) in x.iter_mut().zip(y) {
+        *a ^= b;
+    }
+    let mut z = *x;
+    for _ in 0..4 {
+        for [a, b, c, d] in [[0, 4, 8, 12], [5, 9, 13, 1], [10, 14, 2, 6], [15, 3, 7, 11], [0, 1, 2, 3], [5, 6, 7, 4], [10, 11, 8, 9], [15, 12, 13, 14]] {
+            z[b] ^= z[a].wrapping_add(z[d]).rotate_left(7);
+            z[c] ^= z[b].wrapping_add(z[a]).rotate_left(9);
+            z[d] ^= z[c].wrapping_add(z[b]).rotate_left(13);
+            z[a] ^= z[d].wrapping_add(z[c]).rotate_left(18);
+        }
+    }
+    for (a, b) in x.iter_mut().zip(z) {
+        *a = a.wrapping_add(b);
+    }
+}
+// BlockMix z `x`, a z `old` najpierw x ^= old. W wyniku stoją bloki parzyste, a po nich nieparzyste.
+fn mix(x: &mut [Block], old: Option<&[Block]>, out: &mut [Block]) {
+    if let Some(old) = old {
+        for (a, b) in x.iter_mut().zip(old) {
+            for (a, b) in a.iter_mut().zip(b) {
+                *a ^= b;
+            }
+        }
+    }
+    let half = x.len() / 2;
+    let mut t = x[x.len() - 1];
+    for (i, b) in x.iter().enumerate() {
+        salsa(&mut t, b);
+        out[i / 2 + i % 2 * half] = t;
+    }
+}
+fn scrypt(password: &[u8], salt: &[u8], log: u32, r: usize, p: usize) -> [u8; 32] {
+    let n = 1usize << log;
+    let mut b = spread(password, salt, p * r * 128);
+    let mut memory = vec![[0u32; 16]; n * r * 2];
+    let (mut x, mut y) = (vec![[0u32; 16]; r * 2], vec![[0u32; 16]; r * 2]);
+    for part in b.chunks_exact_mut(r * 128) {
+        for (x, c) in x.iter_mut().flatten().zip(part.chunks_exact(4)) {
+            *x = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+        }
+        for old in memory.chunks_exact_mut(r * 2) {
+            old.copy_from_slice(&x);
+            mix(&mut x, None, &mut y);
+            std::mem::swap(&mut x, &mut y);
+        }
+        for _ in 0..n {
+            let j = x[r * 2 - 1][0] as usize % n * r * 2;
+            mix(&mut x, Some(&memory[j..j + r * 2]), &mut y);
+            std::mem::swap(&mut x, &mut y);
+        }
+        for (x, c) in x.iter().flatten().zip(part.chunks_exact_mut(4)) {
+            c.copy_from_slice(&x.to_le_bytes());
+        }
+    }
+    let mut out = [0; 32];
+    out.copy_from_slice(&spread(password, &b, 32));
+    out
+}
 // ---------- wiersze (terminal) ----------
 
 // Wiersze z pliku albo z wejścia programu, czytane po kawałku: pamięci starcza na najdłuższy wiersz.
@@ -7704,7 +8425,7 @@ impl Memo {
 impl<X: Val> Listed<X> {
     fn update(&mut self, t: &Ty, fresh: Vec<(String, Option<String>)>) -> Result<(), Ctl> {
         for (key, json) in fresh {
-            let x: Option<X> = json.map(|j| from_text(t, &j, usize::MAX)).transpose()?;
+            let x: Option<X> = json.map(|j| from_text(t, &j, DB_DEPTH)).transpose()?;
             let rows = Rc::make_mut(&mut self.rows);
             match (self.keys.binary_search(&key), x) {
                 (Ok(i), Some(x)) => rows[i] = x,
@@ -7738,7 +8459,7 @@ fn db_list<X: Val>(db: &dyn DbCalls, coll: &str, t: &T) -> Result<Rc<Vec<X>>, Ct
     }
     let (mut keys, mut rows, mut size) = (vec![], vec![], 0);
     db.each(coll, &mut |json, key| {
-        rows.push(from_text(t, json, usize::MAX)?);
+        rows.push(from_text(t, json, DB_DEPTH)?);
         size += ROW_SIZE + key.len() + json.len();
         if keep {
             // Klucze spoza UTF-8 i ułożone inaczej niż w Ruście (baza w UTF-16) mógł zapisać tylko inny program.
@@ -7804,7 +8525,7 @@ impl DbCalls for DbShared {
                 let mut got = Ok(vsing("NoRow"));
                 self.touch(&coll, Some(&key), false)?;
                 self.rows(self.get, &[&coll, &key], |r| {
-                    got = from_text(&t, &r.text(0), usize::MAX);
+                    got = from_text(&t, &r.text(0), DB_DEPTH);
                     Ok(())
                 })?;
                 match got {
@@ -7842,9 +8563,13 @@ impl DbCalls for DbShared {
                 let inner = V::Cap(Rc::new(Cap::Db(self.clone(), depth + 1)));
                 #[cfg(not(sowa_mini))]
                 let inside = crew::Inside::new();
-                let r = apply(&f, inner);
+                let r = enter_fn(&f, inner);
                 #[cfg(not(sowa_mini))]
                 drop(inside);
+                // `try` z błędem kończy transakcję bez zatwierdzenia, a ten błąd jest jej wynikiem.
+                if matches!(&r, Err(e) if matches!(e.0.why, Why::Tried(_))) {
+                    return r.or_else(settled);
+                }
                 // Żądanie, które niczego jeszcze nie wysłało, nie zapisze niczego poza wspólnym zapisem, dopóki
                 // czeka na te same dane inne.
                 #[cfg(not(sowa_mini))]
@@ -10181,27 +10906,6 @@ mod tcp {
         }
         if out.is_empty() { Err(t!("{} has no certificate", "w {} nie ma certyfikatu", path)) } else { Ok(out) }
     }
-    fn unbase64(t: &str) -> Option<Vec<u8>> {
-        let (mut out, mut bits, mut n) = (vec![], 0u32, 0);
-        for b in t.bytes().filter(|b| !b.is_ascii_whitespace() && *b != b'=') {
-            let x = match b {
-                b'A'..=b'Z' => b - b'A',
-                b'a'..=b'z' => b - b'a' + 26,
-                b'0'..=b'9' => b - b'0' + 52,
-                b'+' => 62,
-                b'/' => 63,
-                _ => return None,
-            };
-            bits = bits << 6 | x as u32;
-            n += 6;
-            if n >= 8 {
-                n -= 8;
-                out.push((bits >> n) as u8);
-            }
-        }
-        Some(out)
-    }
-
     fn tls(host: &str, ca: Option<Vec<Vec<u8>>>) -> Res<Box<dyn Tls>> {
         #[cfg(all(target_os = "macos", not(sowa_openssl)))]
         return mac_tls::new(host, ca);
@@ -11222,6 +11926,16 @@ mod crew {
     pub fn wait_fd(_: c_int, _: c_int, _: bool) -> Option<bool> {
         None
     }
+    #[cfg(sowa_back)]
+    pub fn bell() -> Option<usize> {
+        None
+    }
+    #[cfg(sowa_back)]
+    pub fn first_job() -> Option<&'static Cell<u64>> {
+        None
+    }
+    #[cfg(sowa_back)]
+    pub fn wait_job() {}
     pub fn wait_room() {}
     pub fn stir(_: usize) {}
     pub fn stuck(_: usize) -> bool {
@@ -11335,6 +12049,9 @@ mod crew {
         // Zapytania ponad LINES, razem z ich zadaniami.
         queue: RefCell<VecDeque<(*mut u8, usize)>>,
         mail: OnceCell<Mail>,
+        // Koniec, który czyta serwer, i koniec, do którego piszą wątki z threads.map.
+        #[cfg(sowa_back)]
+        bell: OnceCell<(std::os::unix::net::UnixStream, std::os::unix::net::UnixStream)>,
         // Deskryptory, których pilnuje libcurl, i chwila, w której chce znowu pracować.
         files: RefCell<HashMap<c_int, c_int>>,
         // Połączenia Tcp, na których czekają zadania.
@@ -11377,8 +12094,12 @@ mod crew {
         calm: Cell<bool>,
         // Czeka na wolne połączenie Tcp.
         room: Cell<bool>,
-        // Koniec czekania na połączeniu Tcp: true to dane albo miejsce na zapis, false to koniec czasu.
+        // Koniec czekania na połączeniu Tcp: true to dane albo miejsce na zapis, false to koniec czasu. Tak samo
+        // kończy się zlecenie dla wątków z threads.map.
         stir: Cell<Option<bool>>,
+        // Pierwsze zlecenie tego żądania, 0: jeszcze żadnego nie było.
+        #[cfg(sowa_back)]
+        first: Cell<u64>,
         seen: RefCell<Vec<Seen>>,
     }
     struct Sock {
@@ -11525,6 +12246,8 @@ mod crew {
             sent: RefCell::default(),
             queue: RefCell::default(),
             mail: OnceCell::new(),
+            #[cfg(sowa_back)]
+            bell: OnceCell::new(),
             files: RefCell::default(),
             socks: RefCell::default(),
             until: Cell::new(None),
@@ -11647,6 +12370,33 @@ mod crew {
             if let Some(ok) = task.stir.take() {
                 return Some(ok);
             }
+        }
+    }
+    // Zadanie, które może oddać wątek na czas threads.map. None: trzeba czekać razem z całym serwerem.
+    #[cfg(sowa_back)]
+    pub fn bell() -> Option<usize> {
+        use std::os::fd::AsRawFd;
+        let (crew, _) = current().filter(|_| yields())?;
+        if crew.bell.get().is_none() {
+            let (read, write) = std::os::unix::net::UnixStream::pair().ok()?;
+            read.set_nonblocking(true).and(write.set_nonblocking(true)).ok()?;
+            poll_set(crew.poll, read.as_raw_fd(), 0, 1);
+            par::back::bell(write.as_raw_fd());
+            let _ = crew.bell.set((read, write));
+        }
+        Some(crew.now.get())
+    }
+    #[cfg(sowa_back)]
+    pub fn first_job() -> Option<&'static Cell<u64>> {
+        current().map(|(_, task)| &task.first)
+    }
+    // Po `bell`: czeka, aż wątki skończą. Ma na to czas do końca, bo używają one stosu tego żądania, a limitu czasu
+    // pilnują same.
+    #[cfg(sowa_back)]
+    pub fn wait_job() {
+        let Some((crew, task)) = current() else { return };
+        while task.stir.take().is_none() {
+            park(crew, task);
         }
     }
     // Tcp: czeka, aż będzie można sprawdzić, czy zwolniło się połączenie.
@@ -11890,6 +12640,8 @@ mod crew {
                 calm: Cell::new(false),
                 room: Cell::new(false),
                 stir: Cell::new(None),
+                #[cfg(sowa_back)]
+                first: Cell::new(0),
                 seen: RefCell::default(),
             });
             let mut all = self.tasks.borrow_mut();
@@ -11961,6 +12713,8 @@ mod crew {
             self.calmed(task);
             tcp::over(t);
             task.until.set(None);
+            #[cfg(sowa_back)]
+            task.first.set(0);
             task.seen.borrow_mut().clear();
             self.free.borrow_mut().push(t);
             Ran::Done(r)
@@ -12226,6 +12980,15 @@ mod crew {
             use std::os::fd::AsRawFd;
             if let Some(mail) = self.mail.get().filter(|m| m.read.as_raw_fd() == fd) {
                 return self.mail_done(mail);
+            }
+            #[cfg(sowa_back)]
+            if let Some((read, _)) = self.bell.get().filter(|b| b.0.as_raw_fd() == fd) {
+                // Najpierw dzwonek, potem lista: zlecenie skończone w tej chwili zadzwoni jeszcze raz.
+                while matches!(std::io::Read::read(&mut &*read, &mut [0; 64]), Ok(1..)) {}
+                return par::back::over(|t| {
+                    self.task(t).stir.set(Some(true));
+                    self.wake(t);
+                });
             }
             if self.heard(fd, true) || !self.files.borrow().contains_key(&fd) {
                 return;
@@ -13419,7 +14182,7 @@ pub fn hit(t: &T, v: V) -> R {
 pub(crate) fn explain(e: &Ctl) -> String {
     match &e.0.why {
         Why::Fail(m) => m.clone(),
-        Why::Ret(v) => t!("try: the result is the error {}", "try: wynik to błąd {}", show(v)),
+        Why::Ret(v) | Why::Tried(v) => t!("try: the result is the error {}", "try: wynik to błąd {}", show(v)),
         Why::Type(m) => t!("program error: {}", "błąd programu: {}", m),
         Why::Db(m) => t!("error: SQLiteError: {}", "błąd: SQLiteError: {}", m),
         Why::Exit(n) => t!("terminal.exit({}) outside a program", "terminal.exit({}) poza programem", n),
@@ -13428,8 +14191,8 @@ pub(crate) fn explain(e: &Ctl) -> String {
 
 // Błąd, który kończy program albo żądanie. Z `sowa run` ma miejsce, dane i drogę do main, w układzie takim
 // jak niezdany test.
-pub(crate) fn report(e: &Ctl) -> String {
-    let m = explain(e);
+pub(crate) fn report(e: &Ctl, hide: &Hidden) -> String {
+    let m = hide.cut(&explain(e));
     let Some(t) = &e.0.trace else { return if m.starts_with(tr("error", "błąd")) || m.starts_with(tr("program error", "błąd")) { m } else { t!("program error: {}", "błąd programu: {}", m) } };
     let at = t.stops[0].0;
     let place = format!("{}:{}: ", at.file, at.line);
@@ -13451,7 +14214,7 @@ pub(crate) fn report(e: &Ctl) -> String {
             if let Some(x) = x {
                 out.push_str(" = ");
                 let end = out.len() + 300;
-                brief(&mut out, end, x);
+                brief(&mut out, end, x, hide);
             }
         }
         out.push(')');
@@ -13509,6 +14272,16 @@ pub fn on_stack(abort: bool, go: impl FnOnce() + Send + 'static) {
             std::process::exit(101)
         }));
     }
+    // Element, na którym wątek z par::back spanikował, liczy potem wątek serwera i to on wypisuje komunikat.
+    #[cfg(sowa_back)]
+    {
+        let usual = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |p| {
+            if region() == 0 {
+                usual(p);
+            }
+        }));
+    }
     #[cfg(target_family = "wasm")]
     go();
     #[cfg(not(target_family = "wasm"))]
@@ -13549,7 +14322,7 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     out_flush();
     limits::done();
     if let Err(e) = r {
-        eprintln!("{}", report(&e));
+        eprintln!("{}", report(&e, &Hidden::default()));
         std::process::exit(1);
     }
 }
@@ -13625,8 +14398,8 @@ pub mod js {
         let (text, code) = match r {
             Ok(text) => (text, 0),
             Err(e) => match args.1 {
-                Some(name) => (format!("{}\n{}", name, report(&e)), 2),
-                None => (report(&e), 1),
+                Some(name) => (format!("{}\n{}", name, report(&e, &Hidden::default())), 2),
+                None => (report(&e, &Hidden::default()), 1),
             },
         };
         // SAFETY: sowa.js czyta ten kawałek pamięci tylko w czasie wywołania.
@@ -13875,6 +14648,14 @@ pub mod limits {
                 }
                 wait = wait.min(left);
             }
+            #[cfg(sowa_back)]
+            if w.each > 0 {
+                let left = par::back::overdue(w.each, now());
+                if left == 0 {
+                    guard_stop(w.program, w.stuck, 124);
+                }
+                wait = wait.min(left);
+            }
             if let Some(m) = &w.meter {
                 let Some(used) = m.used().filter(|used| *used <= w.most) else { guard_stop(w.program, w.full, 137) };
                 // Im mniej zostało, tym częściej. Przy 20 GB/s (20 bajtów na ns) program nie zdąży zająć więcej.
@@ -13891,7 +14672,7 @@ pub mod limits {
     }
 
     // Nanosekundy zegara, którego nie da się przestawić.
-    fn now() -> u64 {
+    pub(super) fn now() -> u64 {
         let mut t = [0i64; 2];
         // SAFETY: CLOCK_MONOTONIC.
         unsafe { clock_gettime(if MAC { 6 } else { 1 }, &mut t) };

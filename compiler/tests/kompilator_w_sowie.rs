@@ -26,6 +26,8 @@ fn sprawdzenie_i_przyklady() {
     }
 }
 
+#[path = "wspolne/fields.rs"]
+mod fields;
 #[path = "wspolne/html.rs"]
 mod html;
 #[path = "wspolne/literaly.rs"]
@@ -36,6 +38,8 @@ mod nested;
 mod only;
 #[path = "wspolne/transakcje.rs"]
 mod transakcje;
+#[path = "wspolne/tried.rs"]
+mod tried;
 #[path = "wspolne/watki.rs"]
 mod watki;
 
@@ -133,6 +137,8 @@ mod bootstrap {
             copy(&p, &dir.join("examples").join(p.file_name().unwrap()));
         }
         write(&dir, "examples", LOCAL_LIBRARY);
+        // `try` w lambdzie z db.transaction kończy ją inaczej niż w funkcji.
+        write(&dir, "examples/tried", super::tried::PROJECT);
         for (name, files) in super::nested::right() {
             write_all(&dir, &format!("examples/{name}"), &files);
         }
@@ -187,7 +193,10 @@ mod bootstrap {
         let (right, (wrong, _)) = (super::html::right(), super::html::wrong());
         let right = [("sowa.toml", TOML), ("src/main.sowa", super::html::SPEC), ("impl/main.impl.sowa", &*right)];
         let wrong = [("sowa.toml", TOML), ("src/main.sowa", super::html::SPEC), ("impl/main.impl.sowa", &*wrong)];
-        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX)]) {
+        let (fields_right, fields_wrong) = (format!("{CODE}\n{}", super::fields::RIGHT), format!("{CODE}\n{}", super::fields::WRONG));
+        let fields_right = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*fields_right)];
+        let fields_wrong = [("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", &*fields_wrong)];
+        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX), ("pola-dobre", &fields_right)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let want = build(Path::new(RUST), name, lang, &dir);
@@ -197,12 +206,19 @@ mod bootstrap {
                 assert!(got.0 == want.0, "{name}: inny plik programu");
             }
         }
-        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..])]) {
+        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..]), ("pola-zle", &fields_wrong)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let failed = same_check(&sowa, name, lang, &dir);
                 assert!(failed, "{name}: ten projekt ma mieć błąd");
             }
+        }
+        write(&dir, "biblioteka-z-galezi", BRANCH);
+        for lang in LANGUAGES {
+            let failed = same_check(&sowa, "biblioteka-z-galezi", lang, &dir);
+            let want = build(Path::new(RUST), "biblioteka-z-galezi", lang, &dir);
+            assert!(!failed && want.0.is_none() && want.1 == Some(1), "{}", want.2);
+            assert_eq!(build(&sowa, "biblioteka-z-galezi", lang, &dir), want);
         }
         for (name, files) in super::nested::wrong() {
             write_all(&dir, name, &files);
@@ -261,6 +277,31 @@ mod bootstrap {
                 ("impl/main.impl.sowa", "fn main(terminal: Terminal, rnd: Random)\n  terminal.write(rnd.token() + to_string(len(rnd.token())))\n"),
             ],
         ),
+        (
+            "password",
+            &[
+                ("sowa.toml", TOKEN_TOML),
+                ("src/main.sowa", "fn save(hash: String) -> String\nfn main(terminal: Terminal, rnd: Random)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn save(hash: String) -> String\n  return hash\n\nfn main(terminal: Terminal, rnd: Random)\n  hash = password_hash(\"a\", rnd.token())\n  \
+                     terminal.write(save(hash) + to_string(password_matches(\"a\", hash)) + join([\"b\"].map(x => password_hash(x, rnd.token())), \"\"))\n",
+                ),
+            ],
+        ),
+        // Liczenie skrótu to w serwerze czekanie, więc zapis po nim jest inny niż zwykły.
+        (
+            "password-server",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\nrnd = { type = \"Random\" }\nweb = { type = \"Server\" }\n"),
+                ("src/main.sowa", "type Request\n  body: String\n\ntype Response = Ok(body: Int)\n\nfn handle(req: Request, db: Db, rnd: Random) -> Response\nfn main(db: Db, rnd: Random, web: Server)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn handle(req: Request, db: Db, rnd: Random) -> Response\n  old = db.get<Int>(\"docs\", key: \"k\") as Int or 0\n  hash = password_hash(req.body, rnd.token())\n  \
+                     db.save(\"docs\", key: \"k\", value: old + len(hash))\n  return Ok(body: old)\n\nfn main(db: Db, rnd: Random, web: Server)\n  web.serve(req => handle(req, db, rnd))\n",
+                ),
+            ],
+        ),
         // Typ z `is` w warunku innego typu: każde miejsce użycia ma w danych programu własny opis.
         (
             "typ-w-warunku",
@@ -297,6 +338,21 @@ mod bootstrap {
     // Projekty z błędem: nazwa i pliki.
     // Zła lista w only, only w [resources.test] i literówki w polach.
     const ONLY_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\", only = [] }\nksef = { type = \"Http\", url = \"https://ksef.example\", only = [\"main\", \"brak\"] }\ngus = { type = \"Http\", url = \"https://gus.example\", onyl = [\"main\"] }\ndb = { type = \"Db\", url = \"memory\", only = \"main\" }\nrnd = { type = \"Random\", sed = 1, only = [1] }\n\n[resources.test]\ndb = { type = \"Db\", url = \"memory\", only = [\"main\"] }\n";
+    // Biblioteka z gałęzi: check przechodzi z ostrzeżeniem, a build nie.
+    const BRANCH: &[(&str, &str)] = &[
+        ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib.git\", branch = \"main\" }\nx = { git = \"https://e.pl/x\", branch = \"fix/x-1\", name = \"lib\" }\n"),
+        ("src/main.sowa", SPEC),
+        ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(lib.double(x.double(2))))\n"),
+        (".sowa/libs/lib-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+        (".sowa/libs/lib-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+        (".sowa/libs/lib-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+        (".sowa/libs/lib-main/.branch", "https://e.pl/lib main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+        (".sowa/libs/x-fix~x-1/sowa.toml", "[project]\nname = \"lib\"\n"),
+        (".sowa/libs/x-fix~x-1/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+        (".sowa/libs/x-fix~x-1/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+        (".sowa/libs/x-fix~x-1/.branch", "https://e.pl/x fix/x-1\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+    ];
+
     const ONLY_SPEC: &str = "fn main(terminal: Terminal, ksef: Http, gus: Http, db: Db, rnd: Random)\n";
 
     // Adresy Tcp: dobre, złe i z hasłem. Parametry main też się nie zgadzają, ale liczą się komunikaty o adresach.
@@ -475,6 +531,19 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("tests/main.test.sowa", "fn helper(n: Int) -> Int\n  twice(n) == 5\n  return n\n\ntest Pomocnicza\n  for x in [1, 2]\n    helper(x) == x\n"),
             ],
         ),
+        // Wynik, który może być błędem, ginie w osobnej linii funkcji, także w tests/. W `test` to sprawdzenie.
+        (
+            "pominiety-blad",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\ndb = { type = \"Db\", url = \"memory\" }\nmail = { type = \"Mailer\", server = \"127.0.0.1:25\", from = \"a@example.com\" }\nbank = { type = \"Http\", url = \"https://bank.example\" }\nfiles = { type = \"Files\", dir = \"data\" }\n"),
+                ("src/main.sowa", "type Failure = Empty | TooLong(limit: Int)\ntype Saving = Saved | DiskFull\n\nfn main(terminal: Terminal, db: Db, mail: Mailer, bank: Http, files: Files)\n\nfn save(s: String, db: Db) -> String | Failure\n\nfn store(s: String) -> Saving\n\nfn length(s: String) -> Int\n\nfn last(s: String, db: Db) -> String | Failure\n\nfn branch(s: String) -> Saving\n\nfn block(s: String, db: Db) -> Int\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal, db: Db, mail: Mailer, bank: Http, files: Files)\n  save(\"a\", db)\n  store(\"a\")\n  length(\"a\")\n  [\"a\"].map(s => save(s, db))\n  [\"a\"].map(s => store(s))\n  [\"a\"].map(s => length(s))\n  [\"a\"].map(s =>\n    save(s, db)\n    return 1\n  )\n  db.transaction(tx => save(\"a\", tx))\n  db.transaction(tx => tx.delete(\"tasks\", key: \"a\"))\n  db.get<String>(\"tasks\", key: \"a\")\n  db.all<String>(\"tasks\")\n  bank.get(\"/\")\n  bank.post(\"/\", \"x\")\n  mail.send(\"a@example.com\", \"Temat\", html\"b\")\n  files.read(\"a\")\n  files.write(\"a\", \"b\")\n  parse_int(\"x\")\n  get(put(empty_map(), \"a\", 1), \"a\")\n  if save(\"b\", db) is Empty\n    save(\"c\", db)\n  _a = save(\"d\", db)\n  terminal.write(\"\")\n\nfn save(s: String, db: Db) -> String | Failure\n  if s == \"\"\n    return Empty\n  try save(\"\", db)\n  return s\n\nfn store(s: String) -> Saving\n  return Saved\n\nfn length(s: String) -> Int\n  return len(s)\n\nfn last(s: String, db: Db) -> String | Failure\n  save(s, db)\n\nfn branch(s: String) -> Saving\n  if s == \"\"\n    store(s)\n  else\n    return Saved\n\nfn block(s: String, db: Db) -> Int\n  out = [s].map(x =>\n    save(x, db)\n    save(x, db)\n  )\n  a = save(s, db) as String or\n    save(s, db)\n  return len(out) + len(a)\n",
+                ),
+                ("tests/main.test.sowa", "fn helper(s: String) -> Int\n  parse_int(s)\n  return 1\n\ntest Pomocnicza\n  helper(\"x\") == 1\n  store(\"a\")\n"),
+            ],
+        ),
         (
             "naglowki",
             &[
@@ -500,6 +569,18 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("sowa.toml", "[project]\nname = \"wariant\"\n"),
                 ("src/main.sowa", "type Blad = NotText(line: Int) | Inny\n\nfn zla(b: Blad) -> Blad\n"),
                 ("impl/main.impl.sowa", "fn zla(b: Blad) -> Blad\n  return b\n"),
+            ],
+        ),
+        (
+            "password-errors",
+            &[
+                ("sowa.toml", TOKEN_TOML),
+                ("src/main.sowa", "fn main(terminal: Terminal, rnd: Random)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal, rnd: Random)\n  a = password_hash(\"a\")\n  b = password_hash(1, rnd.token())\n  c = password_matches(\"a\", [b]) + 1\n  \
+                     d = password_matches(\"a\", \"b\", \"c\")\n  terminal.write(a + password_hash(\"a\", \"b\") * 2 + password_hashes(\"a\") + to_string(c) + to_string(d))\n",
+                ),
             ],
         ),
         (
@@ -714,6 +795,56 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 (".sowa/libs/lib_lib-1.0.0/sowa.toml", "[project]\nname = \"lib\"\n"),
                 (".sowa/libs/lib_lib-1.0.0/src/lib.sowa", "fn double(n: Int) -> Int\n"),
                 (".sowa/libs/lib_lib-1.0.0/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+            ],
+        ),
+        (
+            "biblioteki-z-galezi-zle-wpisy",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\na = { branch = \"main\" }\nb = { git = \"https://e.pl/lib\", branch = 5 }\nc = { git = 5, branch = \"main\" }\nd = { git = \"https://e.pl/lib\", branch = \"main\", version = \"1.0.0\" }\ne = { git = \"https://e.pl/lib\", branch = \"main\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\" }\nf = { git = \"https://e.pl/lib\", branch = \"main\", name = 5 }\nG = { git = \"https://e.pl/lib\", branch = \"main\" }\nh = { git = \"http://e.pl/lib\", branch = \"main\" }\ni = { git = \"https://e.pl/lib\", branch = \"1.0.0\" }\nj = { git = \"https://e.pl/lib\", branch = \"\" }\nk = { git = \"https://e.pl/lib\", branch = \"a~b\" }\nl = { git = \"https://e.pl/lib\", branch = \"main\", name = \"lib\" }\nm = { git = \"https://e.pl/lib\", branch = \"main\", name = \"lib\" }\nn = { git = \"https://e.pl/lib\", branch = \"main\", name = \"lib\" }\nlib = { git = \"https://e.pl/lib/\", branch = \"fix/x-1\" }\no = { path = \"o\", branch = \"main\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                (".sowa/libs/l-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/l-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/l-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/m-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/m-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/m-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 3\n"),
+                (".sowa/libs/m-main/.branch", "https://e.pl/lib main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+                (".sowa/libs/n-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/n-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/n-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/n-main/.branch", "https://e.pl/other main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+                (".sowa/libs/lib-fix~x-1/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-fix~x-1/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-fix~x-1/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib-fix~x-1/.branch", "https://e.pl/lib fix/x-1\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+            ],
+        ),
+        (
+            "biblioteka-z-wpisem-galezi",
+            &[
+                ("sowa.toml", "[project]\nname = \"Shop\"\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", branch = \"main\" }\n"),
+                ("src/shop.sowa", "fn four() -> Int\n"),
+                ("impl/shop.impl.sowa", "fn four() -> Int\n  return lib.double(2)\n"),
+                (".sowa/libs/lib-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib-main/.branch", "https://e.pl/lib main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+            ],
+        ),
+        (
+            "biblioteka-w-aplikacji-z-wpisem-galezi",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nshop = { path = \"shop\" }\nlib = { git = \"https://e.pl/lib\", branch = \"main\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("shop/sowa.toml", "[project]\nname = \"shop\"\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", branch = \"main\" }\n"),
+                ("shop/src/shop.sowa", "fn four() -> Int\n"),
+                ("shop/impl/shop.impl.sowa", "fn four() -> Int\n  return lib.double(2)\n"),
+                (".sowa/libs/lib-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib-main/.branch", "https://e.pl/lib main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
             ],
         ),
         (

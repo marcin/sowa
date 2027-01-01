@@ -643,14 +643,6 @@ type Wanted
   origin: String
   users: List<LibraryUse>
 
-// Adres bez różnic w zapisie, które prowadzą do tego samego repozytorium.
-fn same_url(url: String) -> String
-  example same_url("https://e.pl/a.git/") == same_url("https://e.pl/a")
-  var out = url
-  while without_end(out, "/") != out
-    out = without_end(out, "/")
-  return without_end(out, ".git")
-
 // Adres repozytorium albo katalog. path to ścieżka od aplikacji, która leży w root.
 fn origin_of(entry: TomlEntry, root: String, path: String) -> String
   match git_library(entry)
@@ -825,6 +817,9 @@ fn part_uses(root: String, parts: List<Part>, user: Int, before: List<Wanted>) -
 
 fn wrong_source(part: Part, entry: TomlEntry) -> Text
   form = wrong_form(entry)
+  match branch_of(entry)
+    GitLibrary g => return only_released(g)
+    NoKey => _ = form
   if form.en != "" || is_git(entry) || not starts_with(part.origin, "https://")
     return form
   path = checked_dir(entry).path
@@ -1386,8 +1381,54 @@ fn has_main(file: SourceFile) -> Bool
 fn is_main_file(project: Project, file: SourceFile) -> Bool
   return not file.is_impl && file.module == project.name
 
+// Gałąź z wpisu; NoKey, gdy wpis wskazuje co innego albo jest zły.
+fn branch_of(entry: TomlEntry) -> GitLibrary | NoKey
+  lib = git_library(entry) as GitLibrary or return NoKey
+  if is_branch(lib)
+    return lib
+  return NoKey
+
+fn unreleased(project: Project) -> List<Diag>
+  var out = []
+  for e in section(project.toml, "libraries")
+    match branch_of(e)
+      GitLibrary g =>
+        out = out + [library_diag(e, Text(
+          en: "branch " + g.version + " is only for development, because its code can change any time; write a released version: sowa add " + g.url,
+          pl: "gałąź " + g.version + " jest tylko na czas pracy, bo jej kod może się w każdej chwili zmienić; wpisz wydaną wersję: sowa add " + g.url,
+        ))]
+      NoKey => _ = e
+  return out
+
+fn branch_warnings(project: Project, files: Files) -> List<Diag>
+  var out = []
+  // Bibliotece zgłasza to jako błąd library_rules.
+  if is_library(project)
+    return out
+  for e in section(project.toml, "libraries")
+    match branch_of(e)
+      GitLibrary g =>
+        code = g.version + " (commit " + branch_commit(plain(under(project.root, git_place(e))), files) + ")"
+        out = out + [library_diag(e, Text(
+          en: "code from branch " + code + ", only for development; sowa build needs a released version",
+          pl: "kod z gałęzi " + code + ", tylko na czas pracy; sowa build wymaga wydanej wersji",
+        ))]
+      NoKey => _ = e
+  return out
+
+// Aplikacja dostaje bibliotekę razem z tymi, których ona używa, więc niewydany kod trafiłby do cudzych programów.
+fn only_released(lib: GitLibrary) -> Text
+  return Text(
+    en: "a library can use only released versions of other libraries, and this is branch " + lib.version + "; run sowa add " + lib.url,
+    pl: "biblioteka może używać tylko wydanych wersji innych bibliotek, a to gałąź " + lib.version + "; uruchom sowa add " + lib.url,
+  )
+
 fn library_rules(project: Project) -> List<Diag>
   var out = []
+  for e in section(project.toml, "libraries")
+    match branch_of(e)
+      GitLibrary g => out = out + [library_diag(e, only_released(g))]
+      NoKey => _ = e
   if not good_name(project.name)
     out = out + [toml_diag(0, Text(
       en: "library name " + names.quote(project.name) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",

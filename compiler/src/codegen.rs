@@ -16,13 +16,13 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 // Typy, warianty i funkcje wbudowane, których nie ma w runtime.js.
-const NOT_IN_BUN: [&str; 49] = [
+const NOT_IN_BUN: [&str; 51] = [
     "Float", "Map", "Bytes", "Files", "ExecutableFiles", "Window", "Speaker", "Threads", "Tcp", "TcpError", "TlsStarted", "FileError", "NoFile", "FileRefused", "FileSaved",
     "NoKey", "NotText", "NoValue", "NoField",
     "parse_date", "NotADate", "parse_ints", "parse_float", "to_float", "to_money", "floor", "abs", "sqrt", "min", "max",
     "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
     "bytes", "to_bytes", "to_text", "to_hex", "slice", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
-    "replace_at",
+    "replace_at", "password_hash", "password_matches",
 ];
 // Czego nie ma jeszcze w runtime_web.js (--target js).
 const NOT_IN_WEB: [&str; 30] = [
@@ -802,20 +802,22 @@ impl<'a> Gen<'a> {
                     LambdaBody::Expr(x) => {
                         let b = self.expr(x, cx);
                         format!(
-                            "({}({}) => {{ try {{ return {}; }} catch ($e) {{ if ($e instanceof $Ret) return $e.v; throw $e; }} }})",
+                            "({}({}) => {{ try {{ return {}; }} catch ($e) {{ return $leave($e, {}); }} }})",
                             self.async_(),
                             v(param),
-                            b
+                            b,
+                            v(param)
                         )
                     }
                     LambdaBody::Block(stmts) => {
                         let mut b = String::new();
                         self.block(stmts, cx, &mut b, 3);
                         format!(
-                            "({}({}) => {{ try {{\n{}  }} catch ($e) {{ if ($e instanceof $Ret) return $e.v; throw $e; }} }})",
+                            "({}({}) => {{ try {{\n{}  }} catch ($e) {{ return $leave($e, {}); }} }})",
                             self.async_(),
                             v(param),
-                            b
+                            b,
+                            v(param)
                         )
                     }
                 };

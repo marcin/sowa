@@ -302,7 +302,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - słowo w języku, np. `parallel for`: człowiek musiałby wiedzieć, kiedy wolno go użyć, a kompilator i tak to sprawdza,
   - stała liczba wątków: dla krótkich pętli za dużo, dla długich za mało. Liczba zależy od zmierzonej pracy,
   - atomowe liczniki odwołań: spowolniłyby każdy program, także na jednym rdzeniu,
-  - równoległe pętle w serwerze: rdzenie są potrzebne innym zapytaniom,
+  - samodzielne dzielenie pętli w serwerze: rdzenie są potrzebne innym zapytaniom. Autor może zlecić liczenie sam, przez [`threads.map`](rationale-2027.md#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01),
   - podział sumy `Float` w `stats`: inna kolejność dodawania daje inną ostatnią cyfrę,
   - `mmap` zamiast wczytania pliku: gdy inny program zmieni plik w trakcie, tekst przestałby być poprawnym UTF-8,
   - pełne LTO i cały program w jednym module: mały zysk, a budowanie trwa ponad 3 s,
@@ -463,12 +463,19 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - wynik `Deleted | NoRow`: `save` wyniku nie ma, a o tym, czy było co usunąć, mówi wcześniejszy `get`,
   - `delete_all(kolekcja)`: potrzebne rzadko, a pętla po `all` w transakcji to cztery linie,
   - tabela `WITHOUT ROWID` w SQLite: przy rekordach po 100 B odczyt wszystkich jest szybszy o 13%, ale przy 1 KB trzy razy wolniejszy, a plik trzy razy większy.
+- **`try` z błędem cofa transakcję (2027-01-01).** Wcześniej `try` w `db.transaction(tx => …)` kończył ją błędem, ale to, co zapisano przed nim, zostawało w bazie. Kto zna transakcje z innych języków, spodziewa się cofnięcia, a z kodu nie było widać, że jest inaczej. `return` i `or return` nadal zatwierdzają, także gdy zwracają błąd, więc `return save_all(tx)` zatwierdza, a `return try save_all(tx)` cofa. Odrzucone:
+  - cofanie po każdym zwróconym błędzie: lambda nie ma zapisanego typu wyniku, więc nie wiadomo, co w niej jest błędem. `return NotFound` bywa zwykłą odpowiedzią po zapisie, np. do dziennika, a `try` zawsze znaczy „nie udało się”,
+  - globalny znacznik „był `try` z błędem”, który sprawdza transakcja: lambda w zmiennej może mieć własny `try` (`f = x => try check(x)`), więc `xs.map(f)` w środku cofałoby transakcję, która się udała.
 - **Rodzaj treści z typu `body` (2026-12-28).** `Html` wychodzi jako `text/html`, `String` jako `text/plain`, a reszta jako JSON. Wcześniej każda treść była HTML-em, więc skrypt wpisany przez użytkownika i odesłany w `String` działał w przeglądarce. Odrzucone:
   - pole `content_type` w odpowiedzi: jeszcze jedna rzecz do pomylenia przez agenta i do sprawdzenia przez człowieka,
   - `Bytes` w `body`: z samych bajtów nie wynika rodzaj pliku. Dziś to błąd kompilacji.
 - **Odpowiedzi serwera z gotowej listy (2026-12-28).** `Created`, `NoContent` i `InternalServerError` nazywają się jak kody HTTP, a nieznana nazwa to błąd kompilacji. Wcześniej nieznany wariant dawał po cichu 500, także `Unavailable` w invoices. Odrzucone:
   - `Response(status: 201, body: …)`: z typu w `src/` nie widać, co serwer może odpowiedzieć,
   - `MethodNotAllowed(allow: List<Method>)`: lista metod powtarzałaby tabelę adresów z `match`. Zła metoda na znanym adresie daje 404. [Zmienione w 2027](rationale-2027.md#nagłówki-i-ciasteczka-2027-01-01), bo wymaga tego MCP.
+- **Przekierowanie na `//inny.example` to błąd programu (2027-01-01).** `design.md` obiecywał, że warunek `starts_with(value, "/")` zatrzyma przekierowanie na inną domenę, a taki adres przez niego przechodził. Teraz odrzuca go serwer, więc w każdym programie ten warunek znaczy to, co widać. Odrzucone:
+  - dłuższy warunek w typie: o `//` i `/\` musiałby pamiętać autor każdego programu i każdy, kto czyta jego `src/`,
+  - zamiana na `/inny.example` albo `/%2Finny.example`: użytkownik trafiałby na nieistniejącą stronę, a w logu nie byłoby dlaczego,
+  - tylko własna domena w każdym `Redirect`: logowanie przez inny serwis i płatności potrzebują pełnego adresu.
 - **`query` jako tekst (2026-12-28).** Czyta się go jak formularz: `req.query as TaskFilter or …`. Odrzucone: `query: Map<String, String>`, bo typ rekordu sprawdza nazwy i wartości, a słownik nie.
 - **`cors` i `static` w `sowa.toml` (2026-12-28).** To, czy obca strona może wołać serwer i jaki katalog widzi świat, zatwierdza człowiek razem z adresem serwera. Odrzucone:
   - nagłówki CORS w programie: agent mógłby otworzyć API w nieczytanym `impl/`, a obsługę `OPTIONS` pisałoby się w każdym programie,
@@ -481,7 +488,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - 8080, 8000, 5000 i 3000: często zajmują je inne narzędzia (Tomcat, serwer z Pythona, AirPlay na macOS, Node),
   - 7692, czyli SOWA na klawiaturze telefonu: trudniej zapamiętać,
   - domyślny adres `0.0.0.0`: program byłby widoczny w sieci, choć nikt tego nie wpisał.
-- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http`, `Mailer`, `Tcp` albo `clock.sleep` ([rationale-2027.md](rationale-2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
+- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http`, `Mailer`, `Tcp` albo `clock.sleep` ([rationale-2027.md](rationale-2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie poza [`threads.map`](rationale-2027.md#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01) wstrzymuje pozostałe zapytania, a same zapytania obsługuje jeden rdzeń. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
 - **Wspólny zapis w serwerze (2026-12-29).** Zatwierdzenie w SQLite trwa dłużej niż sam zapis, więc zapytania, które przyszły w tej samej chwili, serwer zatwierdza razem. Odpowiedzi wysyła dopiero potem, więc klient nie dowie się o zapisie, którego nie ma w bazie. Gdy coś się nie uda, serwer cofa całość i obsługuje te same zapytania od nowa, każde osobno. Może tak zrobić, bo żadna zmienna programu nie przeżywa zapytania, a przed każdym działaniem poza bazą (plik, `Http`, wiersz na ekranie) wspólny zapis jest przerywany. W programie i w języku nic się nie zmienia. Razem z dwiema następnymi decyzjami dodawanie w `todobackend` przyspieszyło przy 8 połączeniach z 38 do 75 tys. na sekundę. Ograniczenie: gdy razem z zapisem przyjdzie wolne zapytanie, odpowiedź na zapis czeka, aż ono się skończy, a baza jest przez ten czas zablokowana dla zapisów z innych programów. Odrzucone:
@@ -691,7 +698,7 @@ Czego brakuje:
 | ~~uprawnienie `Server`~~ | `web = { type = "Server", listen = "0.0.0.0:8080" }` | **w specyfikacji** ([Serwer](design.md#serwer)); przy Deno to kolejny adres w `--allow-net` |
 | ~~testy funkcji z uprawnieniami~~ | `post_invoice` bez `example` | **w specyfikacji** ([`[resources.test]`](design.md#zasoby-w-testach-resourcestest)); w fakturownia_web cały przepływ przez `handle` jest testem w instrukcji |
 | zapytania do bazy | `find_invoice` bez ciała | `get` i `all` są **w specyfikacji** ([Baza](design.md#baza)): typowane i zawsze parametryzowane (bez SQL injection), wiersz zamieniany na rekord z warunkami. Zostają filtr, sortowanie i liczenie po stronie bazy |
-| sesje, logowanie, CSRF | nie ma | dziś każdy może wystawić fakturę; [ciasteczka, ochrona przed obcą stroną](design.md#nagłówki-i-ciasteczka) i [losowe klucze](design.md#losowanie) są **w specyfikacji**, a brakuje hashowania haseł ([biblioteka w Ruście](libraries.md#kod-w-ruście)) |
+| sesje, logowanie, CSRF | nie ma | dziś każdy może wystawić fakturę; [ciasteczka, ochrona przed obcą stroną](design.md#nagłówki-i-ciasteczka), [losowe klucze](design.md#losowanie) i [skróty haseł](design.md#hasła) są **w specyfikacji** |
 | `as` na unii | `parse_int(year) as Int(α >= 2000)` | `as` zawęża `Int \| NotANumber` do `Int` z warunkiem |
 
 Przy okazji wyszedł słaby typ. Naturalna `property route(Get, invoice_path(number)) == ShowInvoice(number: number)` nie przejdzie, bo `InvoiceNumber` wymaga tylko prefiksu „FV/”: generator poda np. `"FV/x"`, a `route` zwróci `UnknownPath`. Typ powinien opisywać cały format, np. `matches(α, "FV/[0-9]{4}/[0-9]{4,}")`. W invoices tego nie poprawiono, bo to zmiana w numeracji, której kod czyta człowiek. W fakturownia_web typ opisuje już cały format i `property` przechodzi. To dobry argument za `property`: jedna linia pokazała lukę w specyfikacji, której nie wychwycił żaden przykład.
@@ -898,6 +905,12 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 - **To samo w programie z `sowa build`:** działa u innych, więc dane użytkowników trafiałyby do logu. Zostaje sama treść, a miejsce ma dać odtworzenie nagrania ([pomysł](todo/todo-2026-12-28.md)).
 - **Osobny format dla agenta, np. JSON:** dwa opisy tego samego, a tekst jest krótszy i agent czyta go bez kłopotu.
 
+Nagłówków i ciasteczek opis nie pokazuje, bo są w nich hasła. Od 2027-01-01 dotyczy to też wartości, którą program podał dalej: wcześniej `Cookies(…)` było ukryte, ale zaraz pod nim stało `user_of(key = "…")` z całym kluczem sesji. Runtime zna wartości z bieżącego żądania i zamienia je w opisie na `…`. Odrzucone:
+
+- **Osobny typ na hasła, np. `Secret`:** pewniejszy, bo śledziłby też to, co z hasła policzono, ale to nowe pojęcie dla każdego, kto czyta kod. Pomysł [zostaje na liście](todo/todo-2026-12-28.md).
+- **Ukrywanie parametrów o nazwach `key`, `token` albo `password`:** zależałoby od nazwy, którą wybrał agent.
+- **Ukrywanie wszystkich tekstów:** opis straciłby to, po co powstał, czyli dane, na których program się przerwał.
+
 ## WebAssembly (2026-12-30)
 
 `sowa build --target wasm` ma uruchamiać programy w Sowie na stronie. Najwięcej dał wybór najkrótszej drogi: ten sam wygenerowany Rust i ten sam runtime co przy `sowa build`, więc program zachowuje się tak samo.
@@ -1078,7 +1091,7 @@ Odrzucone:
 - **Skompilowane biblioteki w wydaniu albo w repozytorium:** nikt ich nie przeczyta, a [zysk jest mały](libraries.md#gdzie-jest-skompilowana-biblioteka).
 - **Osobny plik lock:** dwa miejsca z tą samą informacją. Wersja w `sowa.toml` jest dokładna, więc nie ma czego wyliczać.
 - **Zakresy wersji (`^1.0`):** program mógłby dostać kod, którego nikt nie zatwierdził.
-- **Gałąź albo commit zamiast wersji:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze. Commit stoi więc obok wersji: mówi, gdzie dokładnie leży ten kod.
+- **Gałąź albo commit zamiast wersji w zbudowanym programie:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze. Commit stoi więc obok wersji: mówi, gdzie dokładnie leży ten kod. Gałąź wolno wpisać [na czas pracy](#gałąź-na-czas-pracy).
 - **Nowe pobranie zamiast błędu, gdy pliki nie zgadzają się z hashem:** zniknęłyby zmiany, które ktoś zrobił tam ręcznie.
 - **Adresy `http://`, `ssh://` i `git@…`:** pierwszy da się podmienić po drodze, a pozostałe nie działają u kogoś bez klucza. Kto woli klucz, ustawia to w gicie (`insteadOf`).
 - **Nazwy `sowa-iban` i `lib-iban`:** w kodzie stałoby `sowa_iban.read(…)` albo repozytorium nazywałoby się inaczej niż biblioteka.
@@ -1088,6 +1101,18 @@ Koszty:
 
 - Świeży klon aplikacji przy pierwszym poleceniu potrzebuje sieci i gita. Gdy repozytorium biblioteki zniknie, nie zbuduje się wcale. Kto ma już źródła w `.sowa/libs/`, pracuje dalej, ale `sowa check --ci` nie przejdzie.
 - Typ z biblioteki nie pilnuje wszystkiego. `iban.Iban` sprawdza tylko zapis, a sumę kontrolną sprawdza dopiero `iban.read`, bo warunek typu nie może wołać funkcji.
+
+### Gałąź na czas pracy
+
+Poprawka w bibliotece przydaje się aplikacji, zanim ktoś ją wyda. Bez tego zostawało wydawanie wersji tylko po to, żeby coś wypróbować, albo klon biblioteki obok aplikacji i wpis `path`. Wpis `branch = "main"` bierze najnowszy kod, a `sowa build` go nie przyjmuje ([opis](libraries.md#niewydany-kod-z-gałęzi)).
+
+Odrzucone:
+
+- **Commit i hash obok gałęzi:** program dałoby się zbudować, ale każdy nowy commit w bibliotece zmieniałby `sowa.toml` aplikacji. Kto chce dokładnie tego kodu, wydaje wersję.
+- **Wersja bez commita i hasha:** program dałoby się zbudować, a przesuniętego tagu nikt by nie zauważył.
+- **Pytanie o nowy commit przy każdym poleceniu:** pytanie GitHuba trwa około 0,5 s, a całe `sowa check` programu [tasks](../examples/tasks/) 0,02 s. Do tego kod zmieniałby się sam w środku pracy.
+- **`sowa add ADRES main`, bez `--branch`:** drugie słowo, które nie jest wersją, to już katalog projektu. Literówka w nazwie katalogu pobierałaby gałąź.
+- **Ostrzeżenie zamiast błędu w `sowa build`:** ostrzeżenie łatwo przeoczyć, a nikt by potem nie wiedział, z czego powstał program na serwerze.
 
 ### Numer wersji
 
@@ -1273,10 +1298,9 @@ Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
   - czy `impl/` musi powtarzać sygnatury, czy wystarczy sama nazwa funkcji?
 - **Kompilacja:** własny generator kodu (`--native`) działa na macOS z procesorem ARM. Po czym poznać, że może być domyślny? Co następne: Linux na ARM (ten sam zapis rozkazów, inny format pliku), czy x86-64 (nowy zapis rozkazów)? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? [Kompilator w Sowie](../compiler-sowa/docs/compiler.md) już buduje sam siebie. Kiedy ma się stać głównym? Dopóki są dwa, każda zmiana w języku wymaga poprawki w obu. Runtime zostaje w Ruście, więc rustc jest potrzebny do zbudowania `sowa`, ale nie do kompilacji programów. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
 - **Ciche kopiowanie:** czy `sowa check` ma uwagę, gdy zmiana listy, słownika albo rekordu w pętli kopiuje całość, bo ktoś jeszcze trzyma starą wartość? W kompilatorze w Sowie to główny powód wolnych miejsc, a z kodu tego nie widać. Kompilator już wie, który odczyt jest ostatni, więc może to wypisać. Trudność: uwaga ma się pojawiać tylko tam, gdzie kopia naprawdę kosztuje.
-- **Błąd zwrócony z transakcji:** czy ma ją cofać? Dziś `try` z błędem i `return NoStock` w `db.transaction(tx => …)` zatwierdzają to, co zapisano wcześniej, a cofa ją tylko błąd bazy i błąd programu. Kto zna transakcje z innych języków, spodziewa się cofnięcia. Propozycja: `try`, który przekazuje błąd, cofa transakcję, a `return` ją zatwierdza. Zmienia to wyniki istniejących programów, więc decyduje człowiek.
 - **`match` na liście z błędem:** wynik `List<Task> | DbError` nie ma wzorca dla listy (`List<Task> tasks =>`), więc trzeba użyć `try` albo `as List<Task> or …`. Dodać taki wzorzec?
 - **`%XX` w ścieżce:** `segments` zostawia `%20`, więc nazwy ze spacją albo polskimi znakami trzeba rozwinąć samemu. Propozycja: `segments` rozwija `%XX` w każdej części po podzieleniu ścieżki.
-- **Aplikacja webowa:** co zostało z [próby](#aplikacja-webowa): logowanie (brakuje hashowania haseł), filtr i sortowanie po stronie bazy, przesyłanie plików i `Bytes` w odpowiedzi, np. PDF.
+- **Aplikacja webowa:** co zostało z [próby](#aplikacja-webowa): logowanie (w języku jest już wszystko, czego potrzebuje), filtr i sortowanie po stronie bazy, przesyłanie plików i `Bytes` w odpowiedzi, np. PDF.
 - **Kod użytkowników:** czy kompilacja cudzego kodu Sowy na serwerze albo do WASM to osobny tryb kompilatora (bez `main`, bez `[resources]`, z limitami)? Czy pierwszy backend (TS) wystarczy do czasu WASM? Jakie domyślne limity fuel i pamięci? Czy użytkownik widzi błędy kompilatora po polsku? Zob. [Kod użytkowników](#kod-użytkowników).
 - **Z przykładu [ttfx_decrypt](../examples/ttfx_decrypt/)** (propozycje, kompilator już je obsługuje; szczegóły w [README](../examples/ttfx_decrypt/README.md#propozycje-do-decyzji)):
   - `while warunek` z blokiem: przyjąć, czy wystarczy `for` po zakresie i rekurencja?

@@ -679,7 +679,7 @@ impl<'a> Low<'a> {
         self.b.start(bad);
         if self.b.open {
             let w = v.clone();
-            self.aside(|g| g.return_(w));
+            self.aside(|g| g.leave(w));
         }
         self.b.start(go);
         v
@@ -697,7 +697,7 @@ impl<'a> Low<'a> {
                 if !bad.is_empty() {
                     w = g.narrow(w.clone(), &Kt::union(bad.clone()));
                 }
-                g.return_(w.clone());
+                g.leave(w.clone());
             });
         }
         self.b.start(go);

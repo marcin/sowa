@@ -584,7 +584,11 @@ impl<'a> Rv<'a> {
                 }
                 let Some((rust, mut path)) = library::dir(e) else { return val_text(&e.value) };
                 if let Some(pin) = git(e) {
-                    path = format!("{} {}", pin.url, pin.version);
+                    path = if pin.is_branch() {
+                        t!("{} from branch {} (unreleased code)", "{} z gałęzi {} (niewydany kod)", pin.url, pin.version)
+                    } else {
+                        format!("{} {}", pin.url, pin.version)
+                    };
                 }
                 let rust = if rust { tr(", Rust code: can read files and use the network", ", kod w Ruście: może czytać pliki i łączyć się z siecią") } else { "" };
                 let name = e.value.str("name").map_or(String::new(), |n| t!(" ({} as {})", " ({} jako {})", n, e.key));

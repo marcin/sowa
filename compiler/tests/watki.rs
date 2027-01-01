@@ -307,26 +307,30 @@ fn zapytania_naraz() {
     let ways: &[(&str, &str, usize)] = &[("run", "", 1), ("app", "", 1), ("app_rs", "1", 1), ("app_rs", "", 16)];
     for (way, threads, together) in ways.iter().filter(|w| w.0 == "run" || EXES.contains(&w.0)) {
         for prog in [&[][..], &["x"]] {
-            let (port, seen) = server(*together);
-            let dir = http(&format!("watki-http-{way}{threads}-{}", prog.len()), port);
-            let out = if *way == "run" {
-                sowa_args(&dir, &["run"], prog, b"")
-            } else {
-                build(&dir);
-                let mut c = Command::new(dir.join(".sowa").join(way));
-                c.args(prog);
-                if !threads.is_empty() {
-                    c.env("SOWA_THREADS", threads);
-                }
-                run(c, b"")
-            };
+            let (out, seen) = with_ports(|| {
+                let (port, seen) = server(*together);
+                let dir = http(&format!("watki-http-{way}{threads}-{}", prog.len()), port);
+                let out = if *way == "run" {
+                    sowa_args(&dir, &["run"], prog, b"")
+                } else {
+                    build(&dir);
+                    let mut c = Command::new(dir.join(".sowa").join(way));
+                    c.args(prog);
+                    if !threads.is_empty() {
+                        c.env("SOWA_THREADS", threads);
+                    }
+                    run(c, b"")
+                };
+                fs::remove_dir_all(dir).unwrap();
+                let err = out.stderr.clone();
+                ((out, seen), err)
+            });
             if prog.is_empty() {
                 assert_eq!(out.code, Some(0), "{way}: {}{}", out.text(), out.stderr);
-                assert_eq!(seen.load(SeqCst), 39 + 3, "{way}");
+                assert_eq!(seen.load(SeqCst), 39 + 3, "{way}: {}", out.stderr);
                 assert!(out.text().starts_with("500:4000 1000:4000 "), "{}", out.text());
             }
             results.push((prog.len(), *way, out));
-            fs::remove_dir_all(dir).unwrap();
         }
     }
     let plain = results.remove(0).2;
@@ -358,7 +362,11 @@ fn down(n: Int) -> Int
     let dir = http("watki-http-gleboko", port);
     fs::write(dir.join("impl/main.impl.sowa"), code).unwrap();
     build(&dir);
-    let out = run(Command::new(dir.join(".sowa/app_rs")), b"");
+    let out = with_ports(|| {
+        let out = run(Command::new(dir.join(".sowa/app_rs")), b"");
+        let err = out.stderr.clone();
+        (out, err)
+    });
     assert_eq!((out.code == Some(0), out.text()), (false, String::new()), "{}", out.stderr);
     if cfg!(target_os = "macos") {
         assert_eq!(out.stderr, "błąd programu: zbyt głęboka rekurencja\n");
@@ -395,13 +403,16 @@ fn check(path: String, c: String, n: Int) -> Int
     );
     let dir = files("watki-serwer", &[("sowa.toml", &toml), ("src/main.sowa", src), ("impl/main.impl.sowa", code)]);
     build(&dir);
-    let server = serwer::Server::start(Command::new(dir.join(".sowa/app_rs")));
-    for (path, status, body) in [("/", 200, "320000000"), ("/zle", 500, ""), ("/", 200, "320000000")] {
-        let got = server.ask(&format!("GET {path}"), "");
-        assert_eq!(got.code, status, "{path}: {}", got.body);
+    let want = [("/", 200, "320000000"), ("/zle", 500, ""), ("/", 200, "320000000")];
+    let got = with_ports(|| {
+        let server = serwer::Server::start(Command::new(dir.join(".sowa/app_rs")));
+        let got = want.map(|(path, ..)| server.ask(&format!("GET {path}"), ""));
+        (got, server.stop().1)
+    });
+    for ((path, status, body), got) in want.iter().zip(got) {
+        assert_eq!(got.code, *status, "{path}: {}", got.body);
         assert!(got.body.contains(body), "{path}: {}", got.body);
     }
-    drop(server);
     fs::remove_dir_all(dir).unwrap();
 }
 

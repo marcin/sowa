@@ -1,7 +1,10 @@
 desc
   Biblioteki z gita: `iban = { git = "https://…", version = "1.0.0", commit = "91e0…", hash = "sha384-…" }`. Źródła
   leżą w .sowa/libs/, a ich hash liczy się przy każdym wczytaniu. Odpowiada compiler/src/gitlib.rs, ale niczego nie pobiera.
+  Na czas pracy nad programem wpis może mieć gałąź: `iban = { git = "https://…", branch = "main" }`. Skąd są wtedy
+  źródła, mówi plik .branch obok nich.
 
+// Przy gałęzi version to jej nazwa, a commit i hash są puste.
 type GitLibrary
   url: String
   version: String
@@ -15,15 +18,26 @@ fn is_git(entry: TomlEntry) -> Bool
 fn git_library(entry: TomlEntry) -> GitLibrary | GitError
   desc Sprawdzony wpis z [libraries].
 
+fn is_branch(lib: GitLibrary) -> Bool
+  desc Czy wpis wskazuje gałąź zamiast wydanej wersji.
+
+fn branch_commit(root: String, files: Files) -> String
+  desc Początek skrótu commita, z którego są źródła gałęzi w katalogu root.
+
 fn git_text(lib: GitLibrary) -> String
   desc Pola wpisu bez name, tak jak stoją w sowa.toml.
   example git_text(GitLibrary(url: "https://a.pl/x", version: "1.0.0", commit: "91e0", hash: "sha384-1")) == "git = \"https://a.pl/x\", version = \"1.0.0\", commit = \"91e0\", hash = \"sha384-1\""
+  example git_text(GitLibrary(url: "https://a.pl/x", version: "main", commit: "", hash: "")) == "git = \"https://a.pl/x\", branch = \"main\""
 
 fn git_place(entry: TomlEntry) -> String
   desc Katalog na źródła biblioteki. Wersja w nazwie: po zmianie gałęzi stare i nowe źródła leżą obok siebie.
 
 fn verified(root: String, path: String, lib: GitLibrary, files: Files) -> List<String> | GitError
-  desc Nazwy plików biblioteki, gdy mają treść z hasha. root to jej katalog na dysku, a path ten sam katalog w komunikatach.
+  desc Nazwy plików biblioteki, gdy mają treść z hasha, a przy gałęzi z pliku .branch. root to jej katalog na dysku, a path ten sam katalog w komunikatach.
+
+fn same_url(url: String) -> String
+  desc Adres bez różnic w zapisie, które prowadzą do tego samego repozytorium.
+  example same_url("https://e.pl/a.git/") == "https://e.pl/a"
 
 fn series(version: String) -> String
   desc Wersje zgodne według numerów: od 1.0.0 z tą samą pierwszą liczbą, a w 0.x z tą samą środkową.
@@ -36,6 +50,7 @@ fn newer(version: String, than: String) -> Bool
   example not newer("1.9.0", "1.9.0")
 
 fn enough(have: String, need: String) -> Bool
-  desc Czy wersja have wystarcza bibliotece, która potrzebuje need.
+  desc Czy wersja have wystarcza bibliotece, która potrzebuje need. Gałąź wystarcza zawsze: czy jej kod pasuje, powie sprawdzanie typów.
   example enough("0.3.2", "0.3.1")
   example not enough("0.4.0", "0.3.1")
+  example enough("main", "0.3.1")

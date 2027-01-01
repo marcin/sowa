@@ -112,7 +112,24 @@ fn check_fn_types(s: State, decl: FnDecl) -> State
     seen = seen + [p.name]
     out = check_caps_in(type_known(out, p.shape), p.shape, false)
   match decl.result
-    TypeExpr r => return check_caps_in(type_known(out, r), r, true)
+    TypeExpr r => out = check_caps_in(type_known(out, r), r, true)
+    NoType => out = out
+  // Sygnatura z src/ powtarza się w impl/, więc jej warunki wystarczy sprawdzić raz.
+  if decl.body is Body && has_spec(s.env, decl.name)
+    return out
+  return check_fn_conds(in_params(out, []), decl)
+
+fn has_spec(env: names.Env, name: String) -> Bool
+  match names.find_fn(env, name)
+    names.FnEntry f => return f.spec is names.FnSource
+    NoKey => return true
+
+fn check_fn_conds(s: State, decl: FnDecl) -> State
+  var out = s
+  for p in decl.params
+    out = declare(check_conds(out, p.shape), p.name, false, p.line, p.shape)
+  match decl.result
+    TypeExpr r => return check_conds(out, r)
     NoType => return out
 
 fn type_known(s: State, shape: TypeExpr) -> State
@@ -189,7 +206,7 @@ fn check_type_decl(s: State, decl: TypeDecl) -> State
         match x
           NamedType t => out = check_variant(out, t)
           UnionType => out = out
-  return out
+  return check_decl_conds(in_params(out, []), decl)
 
 fn check_variant(s: State, t: NamedType) -> State
   var out = s
