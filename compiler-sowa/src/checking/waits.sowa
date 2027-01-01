@@ -1,0 +1,11 @@
+desc
+  W `db.transaction` nie wolno czekać na Http, Mailer, Tcp ani `clock.sleep`: transakcja trzyma całą bazę, więc
+  czekałyby z nią wszystkie inne żądania serwera. Liczy się też czekanie w funkcji, którą transakcja woła,
+  i w lambdzie ze zmiennej. Odpowiada compiler/src/waits.rs.
+
+fn check_waits(s: State) -> State
+
+fn waiting(cap: String) -> List<String>
+  desc Metody uprawnienia, które czekają.
+  example waiting("Mailer") == ["send"]
+  example waiting("Db") == []

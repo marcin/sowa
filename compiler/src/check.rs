@@ -13,6 +13,7 @@ use crate::only;
 use crate::project::{MdFile, Project};
 use crate::runtime::{own_name, RESPONSES};
 use crate::toml::Value;
+use crate::waits;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub fn resource_names(p: &Project, section: &str) -> Vec<String> {
@@ -244,6 +245,7 @@ pub fn check(p: &Project, env: &Env, bun: bool) -> (Vec<Diag>, Vec<Diag>) {
     };
     ck.signatures();
     ck.resources();
+    ck.errs.extend(waits::check(env));
     ck.docs();
     ck.tests();
     for f in &p.files {
@@ -1280,7 +1282,7 @@ impl<'a> Ck<'a> {
         true
     }
 
-    // Metoda Terminal, Files, ExecutableFiles, Window, Speaker albo Tcp z env::IO_METHODS.
+    // Metoda z env::IO_METHODS.
     #[allow(clippy::type_complexity)]
     fn io_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<&'static (&'static str, &'static str, &'static [&'static str], &'static [&'static str])> {
         let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
@@ -1341,7 +1343,7 @@ impl<'a> Ck<'a> {
             let want = match p {
                 "key" | "value" | "work" => continue,
                 "bytes" => "Bytes",
-                "code" | "width" => "Int",
+                "code" | "width" | "ms" => "Int",
                 "pixels" | "samples" => "List",
                 _ => "String",
             };

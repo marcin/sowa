@@ -471,7 +471,7 @@ fn check_method_arg(s: State, method: String, param: String, value: Expr, line: 
     want = "Bytes"
   if param == "pixels" || param == "samples"
     want = "List"
-  if param == "code" || param == "width"
+  if contains(["code", "width", "ms"], param)
     want = "Int"
   problem = unhandled(s, value, NoType, names.both(method))
   if problem.en != ""

@@ -98,11 +98,9 @@ type RetTo
 
 type Sig
   desc
-    Funkcja programu: numer wersji zwykłej (id) i tej, która dostaje wartości Dyn i sama sprawdza typy (any),
-    rodzaje parametrów, które z nich tylko pożycza (lent) i rodzaj wyniku.
+    Funkcja programu: jej numer, rodzaje parametrów, które z nich tylko pożycza (lent) i rodzaj wyniku.
 
   id: Int
-  any: Int
   decl: FnDecl
   body: List<Stmt>
   file: String
@@ -197,10 +195,10 @@ type Layout
   fields: List<LayoutField>
   size: Int
 
-type Job = FunJob(name: String) | AnyJob(name: String) | EntryJob(name: String, given: Int) | TypeJob(name: String, body: TypeBody)
+type Job = FunJob(name: String) | AnyJob(name: String, dyns: List<Bool>, id: Int) | EntryJob(name: String, given: Int) | TypeJob(name: String, body: TypeBody)
   desc
-    Co przetłumaczyć: funkcję, jej wersję z argumentami Dyn, funkcję, którą woła runtime z given
-    argumentami, albo opis typu z programu.
+    Co przetłumaczyć: funkcję, jej wersję o numerze id, która wskazane argumenty dostaje jako Dyn i sama
+    sprawdza ich typy, funkcję, którą woła runtime z given argumentami, albo opis typu z programu.
 
 type Low
   desc
@@ -241,6 +239,7 @@ type Low
   todo: Map<Int, Int>
   todo_count: Int
   asked: Map<Int, Bool>
+  anys: Map<String, Int>
   odd: Text
 
 type Cmp = IntCmp(cc: Compare, left: Int, right: Operand) | FloatCmp(cc: Compare, left: Int, right: Int) | KnownCmp(value: Bool)

@@ -124,7 +124,7 @@ pub fn probe(p: &Project, calls: &[Call], target: &str, spec: Vec<(&'static str,
     });
     pr.clock = pr.spec.iter().find(|(_, s)| s.ty == "Clock").and_then(|(n, s)| match (s.mk)(s) {
         Ok(V::Cap(c)) => match &*c {
-            Cap::Clock(Some(t)) => Some((*n, t.clone())),
+            Cap::Clock { now: Some(t), .. } => Some((*n, t.clone())),
             _ => None,
         },
         _ => None,

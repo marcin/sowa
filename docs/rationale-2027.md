@@ -38,7 +38,7 @@ Sowa nie ma własnej, wspólnej bazy. Aplikacja ma bazę tylko wtedy, gdy wpisze
 ### Jak to działa
 
 - **Każde zapytanie, które może czekać, ma własny stos.** Gdy woła `Http`, runtime przełącza się na następne zapytanie, a wraca, gdy przyjdzie odpowiedź. Wszystko działa dalej w jednym wątku systemu, więc wartości nie potrzebują blokad. Pamięć zajmuje tylko ta część stosu, której zapytanie użyje.
-- **Program bez `Http`, `Mailer` i `Tcp` nie ma osobnych stosów** i działa tak jak dotąd.
+- **Program, który na nic nie czeka, nie ma osobnych stosów** i działa tak jak dotąd.
 - **Kompilator sprawdza, czy po wysłaniu zapytanie może jeszcze coś zapisać.** Jeśli tak, runtime pamięta klucze, które zapytanie czytało i zapisywało. Inne zapytanie, które chce taki klucz zmienić albo przeczytać go przed własnym wysłaniem, czeka na koniec pierwszego.
 - **Zapytanie, które nic jeszcze nie wysłało, może zacząć od nowa**, bo nie zostawiło śladu. Tak samo działa [wspólny zapis](rationale.md#inne-decyzje). Dzięki temu drugie kliknięcie „wyślij” widzi fakturę już wysłaną.
 - **Transakcja, która zostawia ślad w środku, zaczyna dopiero wtedy, gdy nikt inny niczego nie trzyma.** Ślad to wysłanie albo zapis do drugiej bazy. Po nim transakcji nie da się już powtórzyć, a czekać z otwartą nie wolno, bo jej cofnięcie zabrałoby też cudze zapisy. Inne zapytania nie zostawiają w tym czasie śladu, więc transakcja na pewno się doczeka.
@@ -75,6 +75,29 @@ Apple M3 Ultra, klient na tym samym komputerze, program z `sowa build`. Po stron
 
 Sowa używa przy tym jednego rdzenia, a Elixir wielu. Gdy odpowiedź wymaga dłuższego liczenia, Elixir obsłuży więcej zapytań.
 
+### Czekanie w transakcji to błąd kompilacji
+
+`db.transaction` trzyma całą bazę. Gdyby w środku czekała na obcy serwer, staliby wszyscy, nawet 10 s. W kodzie tego nie widać, a w testach wszystko działa, bo atrapa odpowiada od razu. Dlatego `Http`, `Mailer`, `Tcp` i `clock.sleep` w transakcji to błąd kompilacji, także w funkcji, którą transakcja wywołuje ([założenia](design.md#zapytanie-które-czeka-na-sieć)).
+
+Odrzucone:
+
+- **Zostawić, a opisać w dokumentacji:** kto jej nie przeczyta, dowie się dopiero od wolnego serwera.
+- **Uwaga zamiast błędu:** nie ma programu, któremu to czekanie jest potrzebne. Wysyła się przed transakcją albo po niej.
+- **Wpuszczać innych w trakcie transakcji:** widzieliby dane zapisane do połowy.
+
+Analiza nie śledzi lambdy schowanej w liście. Taki program się kompiluje i działa, tylko transakcja wstrzymuje wtedy innych.
+
+### Pauza: `clock.sleep`
+
+Bez pauzy program, który czekał na gotowy wynik u obcego serwera, pytał bez przerwy. W [examples/server](../examples/server/) było to ok. 50 tys. pytań w 3 s, a z `clock.sleep(100)` jest 20–30. Opis: [Pauza](design.md#pauza-clocksleep).
+
+Odrzucone:
+
+- **Globalne `sleep(ms)`:** funkcja, która czeka, wyglądałaby w sygnaturze na czystą.
+- **Osobne uprawnienie `Timer`:** jedno słowo więcej do nauczenia, a pauza i tak należy do zegara.
+- **Sekundy albo typ czasu (`2s`):** sekundy wymagałyby ułamków, a typ czasu to nowa składnia dla jednej metody. Milisekundy to liczba całkowita, jak w JavaScripcie.
+- **Prawdziwe czekanie w testach:** test ponawiania trwałby tyle, ile ponawianie.
+
 ### Limity czasu i pamięci
 
 Żeby na swoim serwerze dać innym uruchamiać programy w Sowie, trzeba ograniczyć ich czas i pamięć. Opis: [Limity programu](design.md#limity-programu-program-w-sowatoml). Program bez limitów nie zwolnił: różnica czasu przed zmianą i po niej mieści się w tym, co między kolejnymi uruchomieniami.
@@ -99,8 +122,6 @@ Odrzucone:
 
 ### Otwarte pytania
 
-- **`Http`, `Mailer` i `Tcp` w `db.transaction`.** Wolno, ale transakcja trzyma bazę, więc wszyscy czekają, a ona sama czeka najpierw na koniec zapytań, które trzymają dane. Propozycja: błąd kompilacji.
-- **Pauza `clock.sleep(ms)`.** W serwerze nikogo by nie wstrzymywała. Przydałaby się do ponawiania zapytań. Dziś program, który czeka na gotowy wynik u obcego serwera, musi pytać bez przerwy: w [examples/server](../examples/server/) to ok. 50 tys. pytań w 3 s i tyle samo wierszy w logu.
 - **Testy.** Jak w `tests/` zapisać „drugi klik w czasie wysyłki”? Dziś sprawdzają to tylko testy kompilatora.
 - **Zadania w tle.** Jak wyglądają w kodzie? Czy kolejka jest zwykłą kolekcją aplikacji, którą widać w `src/`, czy Sowa trzyma ją sama?
 
