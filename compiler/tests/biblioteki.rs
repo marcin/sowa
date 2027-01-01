@@ -689,6 +689,10 @@ fn wersja_liczy_sie_od_ostatniego_wydania() {
     git(&lib, &["stash", "pop", "-q"]);
     let text = review_lib(&lib);
     assert!(text.contains("Wersja: 2.0.0 (ostatnia to 1.10.0)") && text.contains("uwaga: tag v2.0.0 już jest, ale poza tą gałęzią"), "{}", text);
+    let text = sowa(&lib, &["review", "--base", "v1.10.0", "--lang", "en"], b"").text();
+    for want in ["[1] breaks apps      double", "Version: 2.0.0 (the last one is 1.10.0), because it can break apps: double\n  note: tag v2.0.0 already exists, but not on this branch\n"] {
+        assert!(text.contains(want), "{:?} w:\n{}", want, text);
+    }
     // Po wydaniu, bez zmian względem niego, raport jest pusty.
     git(&lib, &["checkout", "-q", "."]);
     assert_eq!(review_lib(&lib), "");

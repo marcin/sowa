@@ -17,7 +17,10 @@ fn check_only(s: State, project: load.Project) -> State
   var out = s
   for e in load.section(project.toml, "resources.test")
     if load.toml_field(e.value, "only") is not NoKey
-      out = err_in(out, "sowa.toml", e.line, "[resources.test] " + e.key + ": only działa tylko w [resources]")
+      out = err_in(out, "sowa.toml", e.line, Text(
+        en: "[resources.test] " + e.key + ": only works only in [resources]",
+        pl: "[resources.test] " + e.key + ": only działa tylko w [resources]",
+      ))
   for e in load.section(project.toml, "resources")
     match load.toml_field(e.value, "only")
       load.TomlValue v => out = check_list(out, project, e, v)
@@ -28,13 +31,18 @@ fn check_list(s: State, project: load.Project, e: load.TomlEntry, value: load.To
   start = "[resources] " + e.key + ": only"
   only = module_names(value)
   if len(only) == 0
-    return err_in(s, "sowa.toml", e.line, start + " musi być listą modułów, np. [\"main\"]")
+    return err_in(s, "sowa.toml", e.line, Text(
+      en: start + " must be a list of modules, e.g. [\"main\"]",
+      pl: start + " musi być listą modułów, np. [\"main\"]",
+    ))
   known = project.files.filter(f => not f.is_test).map(f => f.module) + project.libs.map(l => l.name)
   var out = s
   for m in only
     if not contains(known, m)
-      end = "; moduł to ścieżka w " + project.src_dir + "/ bez rozszerzenia"
-      out = err_in(out, "sowa.toml", e.line, start + ": nie ma modułu " + m + end)
+      out = err_in(out, "sowa.toml", e.line, Text(
+        en: start + ": there is no module " + m + "; a module is a path in " + project.src_dir + "/ without the extension",
+        pl: start + ": nie ma modułu " + m + "; moduł to ścieżka w " + project.src_dir + "/ bez rozszerzenia",
+      ))
   return follow(out, e.key, only)
 
 // Pusta lista: to nie jest lista tekstów.
@@ -165,10 +173,12 @@ fn method_flow(flow: Flow, m: MethodCall, line: Int) -> Flow
   var out = flow
   module = module_of(flow.file)
   if not contains(flow.only, module)
-    start = name + "." + m.name + ": zasobu " + flow.resource + " można używać tylko w " + join(flow.only, ", ")
-    end = module + "; wywołaj funkcję stamtąd i przekaż jej " + name
-    message = start + " (only w sowa.toml), a to moduł " + end
-    out = out with s: err_in(out.s, flow.file.path, line, message)
+    start = name + "." + m.name + ": "
+    only = join(flow.only, ", ")
+    out = out with s: err_in(out.s, flow.file.path, line, Text(
+      en: start + "resource " + flow.resource + " can be used only in " + only + " (only in sowa.toml), and this is module " + module + "; call a function from there and pass it " + name,
+      pl: start + "zasobu " + flow.resource + " można używać tylko w " + only + " (only w sowa.toml), a to moduł " + module + "; wywołaj funkcję stamtąd i przekaż jej " + name,
+    ))
   if m.name != "transaction"
     return args_flow(out, m.args)
   for a in m.args

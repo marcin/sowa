@@ -17,7 +17,7 @@ type Template
   ones: Int
 
 type BadImage
-  message: String
+  message: Text
 
 fn kind_of(types: List<String>) -> Kind
   desc Szablon dla programu z zasobami tych typów.

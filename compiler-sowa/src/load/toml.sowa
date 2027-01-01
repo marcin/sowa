@@ -12,7 +12,7 @@ type TomlField
   name: String
   value: TomlValue
 
-type TomlError = BadToml(line: Int, message: String)
+type TomlError = BadToml(line: Int, message: Text)
 
 fn parse_toml(source: String) -> Map<String, List<TomlEntry>> | TomlError
   desc Sekcje po kolei alfabetycznie, a w nich wpisy w kolejności z pliku. Wpisy przed pierwszą sekcją mają pustą nazwę.

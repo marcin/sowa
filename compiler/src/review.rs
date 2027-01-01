@@ -8,6 +8,7 @@
 // liczony, a zmienione pliki z katalogów `static` wymienione. W bibliotece na końcu stoi numer
 // następnej wersji (`version`).
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::cases;
 use crate::check::glob_match;
@@ -37,12 +38,12 @@ enum Cat {
 impl Cat {
     fn label(self) -> &'static str {
         match self {
-            Cat::Cap => "uprawnienie",
-            Cat::Weak => "osłabienie",
-            Cat::Test => "usunięty test",
-            Cat::Break => "psuje aplikacje",
-            Cat::Wide => "rozszerzenie",
-            Cat::Plain => "zwykłe",
+            Cat::Cap => tr("permission", "uprawnienie"),
+            Cat::Weak => tr("weakened", "osłabienie"),
+            Cat::Test => tr("deleted test", "usunięty test"),
+            Cat::Break => tr("breaks apps", "psuje aplikacje"),
+            Cat::Wide => tr("extended", "rozszerzenie"),
+            Cat::Plain => tr("ordinary", "zwykłe"),
         }
     }
 }
@@ -428,13 +429,13 @@ impl<'a> Rv<'a> {
                     }
                 }
                 Verdict::Counter(s) => {
-                    looser.get_or_insert(format!("dopuszcza np. {}", s));
+                    looser.get_or_insert(t!("allows e.g. {}", "dopuszcza np. {}", s));
                 }
                 Verdict::Unknown => unknown = true,
             }
         }
         if !added.is_empty() {
-            let w = if added.len() == 1 { "nowy wariant" } else { "nowe warianty" };
+            let w = if added.len() == 1 { tr("new variant", "nowy wariant") } else { tr("new variants", "nowe warianty") };
             return TyCmp::Looser(format!("{} {}", w, added.join(", ")));
         }
         if let Some(n) = looser {
@@ -452,10 +453,10 @@ impl<'a> Rv<'a> {
     // `risk`: ile waży dla aplikacji ostrzejszy i luźniejszy warunek w tym miejscu.
     fn emit(&self, c: TyCmp, looser: Cat, risk: (Level, Level), sym: &str, loc: String, text: String) {
         match c {
-            TyCmp::Same => self.push(Cat::Plain, sym, loc, text, Some("to samo znaczenie".into())),
-            TyCmp::Stricter => self.push_api(risk.0, Cat::Plain, sym, loc, text, Some("ostrzejszy warunek".into())),
+            TyCmp::Same => self.push(Cat::Plain, sym, loc, text, Some(tr("same meaning", "to samo znaczenie").into())),
+            TyCmp::Stricter => self.push_api(risk.0, Cat::Plain, sym, loc, text, Some(tr("stricter condition", "ostrzejszy warunek").into())),
             TyCmp::Looser(n) => self.push_api(risk.1, looser, sym, loc, text, Some(n)),
-            TyCmp::Unknown => self.push_api(Level::Major, looser, sym, loc, text, Some("nie udało się porównać".into())),
+            TyCmp::Unknown => self.push_api(Level::Major, looser, sym, loc, text, Some(tr("could not compare", "nie udało się porównać").into())),
         }
     }
 
@@ -504,7 +505,7 @@ impl<'a> Rv<'a> {
                 level: Level::Major,
                 sym: new.clone(),
                 loc: "sowa.toml".into(),
-                text: format!("nazwa biblioteki: {}{}{}", old, ARROW, new),
+                text: t!("library name: {}{}{}", "nazwa biblioteki: {}{}{}", old, ARROW, new),
                 note: None,
                 caps: vec![],
             });
@@ -517,8 +518,8 @@ impl<'a> Rv<'a> {
         for name in &api.names {
             let (Some(_), Some(loc)) = (before.get(name), after.get(name)) else { continue };
             let (level, text) = match (was.contains(name.as_str()), now.contains(name.as_str())) {
-                (true, false) => (Level::Major, format!("już nie w {}/{}.sowa, więc aplikacja tego nie widzi", self.new.p.src_dir, new)),
-                (false, true) => (Level::Minor, format!("teraz w {}/{}.sowa, więc widzi to aplikacja", self.new.p.src_dir, new)),
+                (true, false) => (Level::Major, t!("no longer in {}/{}.sowa, so apps cannot see it", "już nie w {}/{}.sowa, więc aplikacja tego nie widzi", self.new.p.src_dir, new)),
+                (false, true) => (Level::Minor, t!("now in {}/{}.sowa, so apps can see it", "teraz w {}/{}.sowa, więc widzi to aplikacja", self.new.p.src_dir, new)),
                 _ => continue,
             };
             self.push_api(level, Cat::Plain, name, loc.clone(), text, None);
@@ -530,10 +531,10 @@ impl<'a> Rv<'a> {
     fn toml(&self) {
         let sec = |p: &'a Project, s: &str| -> &'a Vec<Entry> { p.toml.get(s).unwrap_or(empty_ref()) };
         for (s, cat_new, cat_changed, what) in [
-            ("resources", Cat::Cap, Cat::Cap, "zasób"),
-            ("resources.test", Cat::Test, Cat::Test, "zasób testowy"),
+            ("resources", Cat::Cap, Cat::Cap, tr("resource", "zasób")),
+            ("resources.test", Cat::Test, Cat::Test, tr("test resource", "zasób testowy")),
             // Biblioteka to cudzy kod w programie, więc stoi na górze, choć sama nie dostaje uprawnień.
-            (library::SECTION, Cat::Cap, Cat::Cap, "biblioteka"),
+            (library::SECTION, Cat::Cap, Cat::Cap, tr("library", "biblioteka")),
         ] {
             let desc = |e: &Entry| {
                 if s != library::SECTION {
@@ -543,8 +544,8 @@ impl<'a> Rv<'a> {
                 if let Some(pin) = gitlib::pin(e).ok().filter(|_| gitlib::is_git(e)) {
                     path = format!("{} {}", pin.url, pin.version);
                 }
-                let rust = if rust { ", kod w Ruście: może czytać pliki i łączyć się z siecią" } else { "" };
-                let name = e.value.str("name").map_or(String::new(), |n| format!(" ({} jako {})", n, e.key));
+                let rust = if rust { tr(", Rust code: can read files and use the network", ", kod w Ruście: może czytać pliki i łączyć się z siecią") } else { "" };
+                let name = e.value.str("name").map_or(String::new(), |n| t!(" ({} as {})", " ({} jako {})", n, e.key));
                 format!("{}{}{}", path, name, rust)
             };
             let adj = |m: &str, f: &str| if s == library::SECTION { f.to_string() } else { m.to_string() };
@@ -555,13 +556,13 @@ impl<'a> Rv<'a> {
                 let loc = at(e.line);
                 match o.iter().find(|x| x.key == e.key) {
                     None if e.line == 0 => {}
-                    None => self.push(cat_new, &e.key, loc, format!("{} {} {}", adj("nowy", "nowa"), what, desc(e)), None),
+                    None => self.push(cat_new, &e.key, loc, format!("{} {} {}", adj(tr("new", "nowy"), "nowa"), what, desc(e)), None),
                     Some(x) if val_text(&x.value) != val_text(&e.value) => {
                         // Wydana wersja nie powinna się zmieniać, więc inny hash przy tym samym numerze to sygnał ataku.
                         let swapped = gitlib::is_git(e) && desc(x) == desc(e);
-                        let text = if swapped { format!("{}, ale z inną treścią niż dotąd", desc(e)) } else { format!("{}{}{}", desc(x), ARROW, desc(e)) };
-                        let text = format!("{} {}: {}", adj("zmieniony", "zmieniona"), what, text);
-                        let note = gitlib::is_git(e).then(|| format!("co się w niej zmieniło: sowa review --base REF {}/{}", gitlib::DIR, e.key));
+                        let text = if swapped { t!("{}, but with different contents than before", "{}, ale z inną treścią niż dotąd", desc(e)) } else { format!("{}{}{}", desc(x), ARROW, desc(e)) };
+                        let text = format!("{} {}: {}", adj(tr("changed", "zmieniony"), tr("changed", "zmieniona")), what, text);
+                        let note = gitlib::is_git(e).then(|| t!("what changed in it: sowa review --base REF {}/{}", "co się w niej zmieniło: sowa review --base REF {}/{}", gitlib::DIR, e.key));
                         self.push(cat_changed, &e.key, loc, text, note)
                     }
                     _ => {}
@@ -570,7 +571,7 @@ impl<'a> Rv<'a> {
             for x in o {
                 if x.line > 0 && !n.iter().any(|e| e.key == x.key) {
                     let cat = if s == "resources.test" { Cat::Test } else { Cat::Plain };
-                    self.push(cat, &x.key, at(x.line), format!("{} {}", adj("usunięty", "usunięta"), what), None);
+                    self.push(cat, &x.key, at(x.line), format!("{} {}", adj(tr("deleted", "usunięty"), tr("deleted", "usunięta")), what), None);
                 }
             }
         }
@@ -601,7 +602,7 @@ impl<'a> Rv<'a> {
                 }
                 for x in o {
                     if !n.iter().any(|e| e.key == x.key) {
-                        let text = format!("usunięty limit [program] {} (było {})", x.key, val_text(&x.value));
+                        let text = t!("deleted limit [program] {} (was {})", "usunięty limit [program] {} (było {})", x.key, val_text(&x.value));
                         self.push(Cat::Weak, &x.key, "sowa.toml".into(), text, None);
                     }
                 }
@@ -614,7 +615,7 @@ impl<'a> Rv<'a> {
                 let (a, b) = (self.old.p.cases, self.new.p.cases);
                 if a != b {
                     let line = n.first().or(o.first()).map_or(0, |e| e.line);
-                    let text = format!("[test] cases: {}{}{} losowych danych na warunek wyniku", a, ARROW, b);
+                    let text = t!("[test] cases: {}{}{} random inputs per result condition", "[test] cases: {}{}{} losowych danych na warunek wyniku", a, ARROW, b);
                     self.push(if b < a { Cat::Test } else { Cat::Plain }, "cases", format!("sowa.toml:{}", line), text, None);
                 }
                 continue;
@@ -638,7 +639,7 @@ impl<'a> Rv<'a> {
             }
             for x in o {
                 if !n.iter().any(|e| e.key == x.key) {
-                    self.push(cat, &x.key, format!("sowa.toml:{}", x.line), format!("usunięte {}", label(&x.key)), None);
+                    self.push(cat, &x.key, format!("sowa.toml:{}", x.line), t!("deleted {}", "usunięte {}", label(&x.key)), None);
                 }
             }
         }
@@ -671,21 +672,21 @@ impl<'a> Rv<'a> {
         let (a, b) = (text(od, "desc"), text(nd, "desc"));
         if a != b {
             let w = if a.is_empty() {
-                "nowy desc"
+                tr("new desc", "nowy desc")
             } else if b.is_empty() {
-                "usunięty desc"
+                tr("deleted desc", "usunięty desc")
             } else {
-                "zmieniony desc"
+                tr("changed desc", "zmieniony desc")
             };
             self.push(Cat::Plain, sym, loc.to_string(), w.into(), None);
         }
         for k in ["doc", "why"] {
             let (a, b) = (text(od, k), text(nd, k));
             for x in b.iter().filter(|x| !a.contains(x)) {
-                self.push(Cat::Plain, sym, loc.to_string(), format!("nowy {} {}", k, x), None);
+                self.push(Cat::Plain, sym, loc.to_string(), t!("new {} {}", "nowy {} {}", k, x), None);
             }
             for x in a.iter().filter(|x| !b.contains(x)) {
-                self.push(Cat::Plain, sym, loc.to_string(), format!("usunięty {} {}", k, x), None);
+                self.push(Cat::Plain, sym, loc.to_string(), t!("deleted {} {}", "usunięty {} {}", k, x), None);
             }
         }
     }
@@ -709,16 +710,16 @@ impl<'a> Rv<'a> {
         for f in nf {
             let loc = format!("{}:{}", path, f.line);
             match of.iter().find(|x| x.name == f.name) {
-                None => self.push_api(Level::Major, Cat::Plain, sym, loc, format!("{}nowe pole {}: {}", prefix, f.name, f.ty), None),
+                None => self.push_api(Level::Major, Cat::Plain, sym, loc, t!("{}new field {}: {}", "{}nowe pole {}: {}", prefix, f.name, f.ty), None),
                 Some(x) if x.ty.to_string() != f.ty.to_string() => {
                     let c = self.cmp_ty(&x.ty, &f.ty, &[]);
-                    self.emit(c, Cat::Weak, self.risk(sym), sym, loc, format!("{}pole {}: {}", prefix, f.name, Rv::change_text(&x.ty, &f.ty)));
+                    self.emit(c, Cat::Weak, self.risk(sym), sym, loc, t!("{}field {}: {}", "{}pole {}: {}", prefix, f.name, Rv::change_text(&x.ty, &f.ty)));
                 }
                 _ => {}
             }
         }
         for x in of.iter().filter(|x| !nf.iter().any(|f| f.name == x.name)) {
-            self.push_api(Level::Major, Cat::Plain, sym, format!("{}:{}", path, x.line), format!("{}usunięte pole {}", prefix, x.name), None);
+            self.push_api(Level::Major, Cat::Plain, sym, format!("{}:{}", path, x.line), t!("{}deleted field {}", "{}usunięte pole {}", prefix, x.name), None);
         }
     }
 
@@ -727,7 +728,7 @@ impl<'a> Rv<'a> {
         for (name, (t, f)) in &nt {
             let loc = format!("{}:{}", f.path, t.line);
             let Some((o, _)) = ot.get(name) else {
-                self.push_api(Level::Minor, Cat::Plain, name, loc, "nowy typ".into(), None);
+                self.push_api(Level::Minor, Cat::Plain, name, loc, tr("new type", "nowy typ").into(), None);
                 continue;
             };
             self.dirs(name, &loc, &o.directives, &t.directives);
@@ -773,17 +774,17 @@ impl<'a> Rv<'a> {
                         };
                         let fns = self.in_results(&leaf);
                         if fns.is_empty() {
-                            self.push_api(self.risk(name).1, Cat::Plain, name, tloc, format!("nowy wariant {}", v), None);
+                            self.push_api(self.risk(name).1, Cat::Plain, name, tloc, t!("new variant {}", "nowy wariant {}", v), None);
                         } else {
                             let mut list = fns.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
                             if fns.len() > 3 {
-                                list.push_str(&format!(" i {} innych", fns.len() - 3));
+                                list.push_str(&t!(" and {} more", " i {} innych", fns.len() - 3));
                             }
-                            self.push_api(self.risk(name).1, Cat::Weak, name, tloc, format!("nowy wariant {}", v), Some(format!("w wyniku {}", list)));
+                            self.push_api(self.risk(name).1, Cat::Weak, name, tloc, t!("new variant {}", "nowy wariant {}", v), Some(t!("in the result of {}", "w wyniku {}", list)));
                         }
                     }
                     for v in ol.iter().filter(|v| !nl.contains(v)) {
-                        self.push_api(Level::Major, Cat::Plain, name, loc.clone(), format!("usunięty wariant {}", v), None);
+                        self.push_api(Level::Major, Cat::Plain, name, loc.clone(), t!("deleted variant {}", "usunięty wariant {}", v), None);
                     }
                     // Ten sam człon po obu stronach: pola wariantu albo warunek.
                     for term in b {
@@ -809,14 +810,14 @@ impl<'a> Rv<'a> {
                         name,
                         loc,
                         format!("{}{}{}", show(o), ARROW, show(t)),
-                        Some("nie udało się porównać".into()),
+                        Some(tr("could not compare", "nie udało się porównać").into()),
                     );
                 }
             }
         }
         for (name, (o, f)) in &ot {
             if !nt.contains_key(name) {
-                self.push_api(Level::Major, Cat::Plain, name, format!("{}:{}", f.path, o.line), "usunięty typ".into(), None);
+                self.push_api(Level::Major, Cat::Plain, name, format!("{}:{}", f.path, o.line), tr("deleted type", "usunięty typ").into(), None);
             }
         }
     }
@@ -830,13 +831,13 @@ impl<'a> Rv<'a> {
             let Some((o, ofile)) = of.get(name) else {
                 let caps: Vec<&Param> = d.params.iter().filter(|p| is_cap(&p.ty)).collect();
                 if caps.is_empty() {
-                    self.push_api(Level::Minor, Cat::Plain, name, loc, "nowa funkcja".into(), None);
+                    self.push_api(Level::Minor, Cat::Plain, name, loc, tr("new function", "nowa funkcja").into(), None);
                 } else {
                     let tys: Vec<String> = caps.iter().map(|p| p.ty.to_string()).collect();
                     let res: Vec<String> = caps.iter().map(|p| self.annot(&p.name, &p.ty.to_string())).collect();
                     let mut uniq = tys.clone();
                     uniq.dedup();
-                    self.push_cap(Level::Minor, name, loc, format!("nowa funkcja z {} ({})", uniq.join(", "), res.join(", ")), tys);
+                    self.push_cap(Level::Minor, name, loc, t!("new function with {} ({})", "nowa funkcja z {} ({})", uniq.join(", "), res.join(", ")), tys);
                 }
                 continue;
             };
@@ -850,15 +851,15 @@ impl<'a> Rv<'a> {
                         Level::Major,
                         name,
                         ploc,
-                        format!("nowe uprawnienie {} ({})", pt, self.annot(&p.name, &pt)),
+                        t!("new permission {} ({})", "nowe uprawnienie {} ({})", pt, self.annot(&p.name, &pt)),
                         vec![pt.clone()],
                     ),
-                    None => self.push_api(Level::Major, Cat::Plain, name, ploc, format!("nowy parametr {}: {}", p.name, pt), None),
+                    None => self.push_api(Level::Major, Cat::Plain, name, ploc, t!("new parameter {}: {}", "nowy parametr {}: {}", p.name, pt), None),
                     Some(x) if x.ty.to_string() != pt => {
                         let xt = x.ty.to_string();
                         if is_cap(&x.ty) || is_cap(&p.ty) {
                             let narrower = xt == "Db" && pt == "DbRead" || !is_cap(&p.ty);
-                            let text = format!("uprawnienie {}: {}{}{}", p.name, xt, ARROW, pt);
+                            let text = t!("permission {}: {}{}{}", "uprawnienie {}: {}{}{}", p.name, xt, ARROW, pt);
                             if narrower {
                                 self.push_api(Level::Major, Cat::Plain, name, ploc, text, None);
                             } else {
@@ -867,7 +868,7 @@ impl<'a> Rv<'a> {
                             }
                         } else {
                             let c = self.cmp_ty(&x.ty, &p.ty, &params);
-                            self.emit(c, Cat::Wide, (Level::Major, Level::Minor), name, ploc, format!("parametr {}: {}", p.name, Rv::change_text(&x.ty, &p.ty)));
+                            self.emit(c, Cat::Wide, (Level::Major, Level::Minor), name, ploc, t!("parameter {}: {}", "parametr {}: {}", p.name, Rv::change_text(&x.ty, &p.ty)));
                         }
                     }
                     _ => {}
@@ -875,9 +876,9 @@ impl<'a> Rv<'a> {
             }
             for x in o.params.iter().filter(|x| !d.params.iter().any(|p| p.name == x.name)) {
                 let t = if is_cap(&x.ty) {
-                    format!("bez uprawnienia {}: {}", x.name, x.ty)
+                    t!("no longer takes permission {}: {}", "bez uprawnienia {}: {}", x.name, x.ty)
                 } else {
-                    format!("usunięty parametr {}", x.name)
+                    t!("deleted parameter {}", "usunięty parametr {}", x.name)
                 };
                 self.push_api(Level::Major, Cat::Plain, name, loc.clone(), t, None);
             }
@@ -888,7 +889,7 @@ impl<'a> Rv<'a> {
             };
             let (was, now) = (common(o, d), common(d, o));
             if was != now {
-                let text = format!("kolejność parametrów: {}{}{}", was.join(", "), ARROW, now.join(", "));
+                let text = t!("parameter order: {}{}{}", "kolejność parametrów: {}{}{}", was.join(", "), ARROW, now.join(", "));
                 self.push_api(Level::Major, Cat::Plain, name, loc.clone(), text, None);
             }
             match (&o.ret, &d.ret) {
@@ -898,16 +899,16 @@ impl<'a> Rv<'a> {
                     let (oa, na) = (a.alts(), b.alts());
                     let same_try = self.old.flatten(oa[0]).0 == self.new.flatten(na[0]).0 && (oa.len() == 1 || na.len() > 1);
                     let stricter = if same_try { Level::Minor } else { Level::Major };
-                    self.emit(c, Cat::Weak, (stricter, Level::Major), name, loc.clone(), format!("wynik: {}", Rv::change_text(a, b)));
+                    self.emit(c, Cat::Weak, (stricter, Level::Major), name, loc.clone(), t!("result: {}", "wynik: {}", Rv::change_text(a, b)));
                 }
-                (None, Some(b)) => self.push_api(Level::Minor, Cat::Plain, name, loc.clone(), format!("wynik: brak{}{}", ARROW, b), None),
+                (None, Some(b)) => self.push_api(Level::Minor, Cat::Plain, name, loc.clone(), t!("result: none{}{}", "wynik: brak{}{}", ARROW, b), None),
                 (Some(a), None) => self.push_api(
                     Level::Major,
                     Cat::Weak,
                     name,
                     loc.clone(),
-                    format!("wynik: {}{}brak", a, ARROW),
-                    Some("nie udało się porównać".into()),
+                    t!("result: {}{}none", "wynik: {}{}brak", a, ARROW),
+                    Some(tr("could not compare", "nie udało się porównać").into()),
                 ),
                 _ => {}
             }
@@ -923,15 +924,15 @@ impl<'a> Rv<'a> {
                     if let Some(now) = other(&nt, k, text) {
                         let loc = format!("{}:{}", f.path, now);
                         if *k == "proof" {
-                            let note = "bez dowodu, sprawdzane tylko na losowych danych";
+                            let note = tr("no proof, checked only on random inputs", "bez dowodu, sprawdzane tylko na losowych danych");
                             self.push_api(Level::Major, Cat::Weak, name, loc, format!("proof{}property: {}", ARROW, text), Some(note.into()));
                         } else {
-                            self.push(Cat::Plain, name, loc, format!("property{}proof: {}", ARROW, text), Some("mocniejszy test".into()));
+                            self.push(Cat::Plain, name, loc, format!("property{}proof: {}", ARROW, text), Some(tr("stronger test", "mocniejszy test").into()));
                         }
                         continue;
                     }
                     if self.new.in_cases(name, k, text) {
-                        self.push(Cat::Plain, name, loc, format!("{} przeniesiony do {}/", k, self.new.p.tests_dir), None);
+                        self.push(Cat::Plain, name, loc, t!("{} moved to {}/", "{} przeniesiony do {}/", k, self.new.p.tests_dir), None);
                     } else {
                         self.push_api(Level::Major, Cat::Test, name, loc, format!("{} {}", k, text), None);
                     }
@@ -939,7 +940,7 @@ impl<'a> Rv<'a> {
             }
             for (k, text, line) in &nt {
                 if !ot.iter().any(|(k2, t2, _)| k2 == k && t2 == text) && other(&ot, k, text).is_none() {
-                    self.push(Cat::Plain, name, format!("{}:{}", f.path, line), format!("nowy {}", k), None);
+                    self.push(Cat::Plain, name, format!("{}:{}", f.path, line), t!("new {}", "nowy {}", k), None);
                 }
             }
         }
@@ -949,19 +950,19 @@ impl<'a> Rv<'a> {
             }
             let loc = format!("{}:{}", f.path, o.line);
             if let Some((_, d, to)) = self.new.test_fns().into_iter().find(|x| x.0 == *name) {
-                let (at, moved) = (format!("{}:{}", to.path, d.line), format!("przeniesiona do {}/", self.new.p.tests_dir));
+                let (at, moved) = (format!("{}:{}", to.path, d.line), t!("moved to {}/", "przeniesiona do {}/", self.new.p.tests_dir));
                 if self.new.body_text(name) == self.old.body_text(name) {
                     self.push_api(Level::Major, Cat::Plain, name, at, moved, None);
                 } else {
-                    self.push_api(Level::Major, Cat::Test, name, at, format!("{} i zmieniona", moved), None);
+                    self.push_api(Level::Major, Cat::Test, name, at, t!("{} and changed", "{} i zmieniona", moved), None);
                 }
                 for (k, text, line) in self.old.tests(o, f).iter().filter(|(k, text, _)| !self.new.in_cases(name, k, text)) {
                     self.push(Cat::Test, name, format!("{}:{}", f.path, line), format!("{} {}", k, text), None);
                 }
             } else if o.examples.len() + o.properties.len() > 0 {
-                self.push_api(Level::Major, Cat::Test, name, loc, format!("usunięta funkcja ({})", counts(&[o])), None);
+                self.push_api(Level::Major, Cat::Test, name, loc, t!("deleted function ({})", "usunięta funkcja ({})", counts(&[o])), None);
             } else {
-                self.push_api(Level::Major, Cat::Plain, name, loc, "usunięta funkcja".into(), None);
+                self.push_api(Level::Major, Cat::Plain, name, loc, tr("deleted function", "usunięta funkcja").into(), None);
             }
         }
         // Nagłówki plików.
@@ -1001,8 +1002,8 @@ impl<'a> Rv<'a> {
             }
             if t.kind == cases::BODY {
                 let (at, what) = match new.iter().find(|(_, n)| n.kind == cases::BODY && n.owner == t.owner) {
-                    Some((p, n)) => (format!("{}:{}", p, n.line), "zmieniona funkcja do testów"),
-                    None => (format!("{}:{}", path, t.line), "usunięta funkcja do testów"),
+                    Some((p, n)) => (format!("{}:{}", p, n.line), tr("changed test function", "zmieniona funkcja do testów")),
+                    None => (format!("{}:{}", path, t.line), tr("deleted test function", "usunięta funkcja do testów")),
                 };
                 self.push(Cat::Test, &t.owner, at, what.into(), None);
                 continue;
@@ -1018,17 +1019,17 @@ impl<'a> Rv<'a> {
             if t.kind != "test" {
                 self.push(Cat::Test, &t.owner, loc(t.line), format!("{} {}", t.kind, t.shown), None);
             } else if let Some((_, n)) = new.iter().find(|(p, n)| p == path && n.kind == "test" && n.owner == t.owner) {
-                self.push(Cat::Test, "test", loc(n.line), format!("{}: zmienione kroki", t.owner), None);
+                self.push(Cat::Test, "test", loc(n.line), t!("{}: changed steps", "{}: zmienione kroki", t.owner), None);
             } else {
                 self.push(Cat::Test, "test", loc(t.line), t.owner.clone(), None);
             }
         }
         for (sym, path, line, n) in gone {
-            let text = format!("usunięte razem z funkcją: {}", plural(n, "test", "testy", "testów"));
+            let text = t!("deleted with the function: {}", "usunięte razem z funkcją: {}", plural(n, ["test", "tests"], ["test", "testy", "testów"]));
             self.push(Cat::Test, sym, format!("{}:{}", path, line), text, None);
         }
         for (sym, path, line, n) in added {
-            self.push(Cat::Plain, sym, format!("{}:{}", path, line), plural(n, "nowy test", "nowe testy", "nowych testów"), None);
+            self.push(Cat::Plain, sym, format!("{}:{}", path, line), plural(n, ["new test", "new tests"], ["nowy test", "nowe testy", "nowych testów"]), None);
         }
     }
 
@@ -1050,20 +1051,20 @@ impl<'a> Rv<'a> {
         for md in &self.new.p.docs {
             let path = format!("{}/{}", dd(self.new.p), md.rel);
             let Some(o) = self.old.p.docs.iter().find(|x| x.rel == md.rel) else {
-                self.push(Cat::Plain, &md.rel, format!("{}:1", path), "nowy plik".into(), None);
+                self.push(Cat::Plain, &md.rel, format!("{}:1", path), tr("new file", "nowy plik").into(), None);
                 continue;
             };
             let opath = format!("{}/{}", dd(self.old.p), o.rel);
             for (line, code) in &o.blocks {
                 if !md.blocks.iter().any(|(_, c)| norm(c) == norm(code)) {
                     let sym = docslock::section_of(o, *line);
-                    self.push(Cat::Test, &sym, format!("{}:{}", opath, line), format!("blok sowa: {}", first(code)), None);
+                    self.push(Cat::Test, &sym, format!("{}:{}", opath, line), t!("sowa block: {}", "blok sowa: {}", first(code)), None);
                 }
             }
             for (line, code) in &md.blocks {
                 if !o.blocks.iter().any(|(_, c)| norm(c) == norm(code)) {
                     let sym = docslock::section_of(md, *line);
-                    self.push(Cat::Plain, &sym, format!("{}:{}", path, line), "nowy blok sowa".into(), None);
+                    self.push(Cat::Plain, &sym, format!("{}:{}", path, line), tr("new sowa block", "nowy blok sowa").into(), None);
                 }
             }
             let (os, ns) = (self.old.sections(o), self.new.sections(md));
@@ -1071,13 +1072,13 @@ impl<'a> Rv<'a> {
             for (a, line, text) in &ns {
                 let loc = format!("{}:{}", path, line);
                 match os.iter().find(|x| &x.0 == a) {
-                    None => self.push(Cat::Plain, &sym(a), loc, "nowa sekcja".into(), None),
-                    Some(x) if &x.2 != text => self.push(Cat::Plain, &sym(a), loc, "zmieniony tekst".into(), None),
+                    None => self.push(Cat::Plain, &sym(a), loc, tr("new section", "nowa sekcja").into(), None),
+                    Some(x) if &x.2 != text => self.push(Cat::Plain, &sym(a), loc, tr("changed text", "zmieniony tekst").into(), None),
                     _ => {}
                 }
             }
             for (a, line, _) in os.iter().filter(|x| !ns.iter().any(|y| y.0 == x.0)) {
-                self.push(Cat::Plain, &sym(a), format!("{}:{}", opath, line), "usunięta sekcja".into(), None);
+                self.push(Cat::Plain, &sym(a), format!("{}:{}", opath, line), tr("deleted section", "usunięta sekcja").into(), None);
             }
         }
         for o in &self.old.p.docs {
@@ -1085,10 +1086,10 @@ impl<'a> Rv<'a> {
                 continue;
             }
             let opath = format!("{}/{}", dd(self.old.p), o.rel);
-            self.push(Cat::Plain, &o.rel, format!("{}:1", opath), "usunięty plik".into(), None);
+            self.push(Cat::Plain, &o.rel, format!("{}:1", opath), tr("deleted file", "usunięty plik").into(), None);
             for (line, code) in &o.blocks {
                 let sym = docslock::section_of(o, *line);
-                self.push(Cat::Test, &sym, format!("{}:{}", opath, line), format!("blok sowa: {}", first(code)), None);
+                self.push(Cat::Test, &sym, format!("{}:{}", opath, line), t!("sowa block: {}", "blok sowa: {}", first(code)), None);
             }
         }
     }
@@ -1101,12 +1102,12 @@ impl<'a> Rv<'a> {
         let names: Vec<&str> = names.into_iter().filter(|f| old.get(*f) != new.get(*f)).map(String::as_str).collect();
         if !names.is_empty() {
             let what = match (old.is_empty(), new.is_empty()) {
-                (true, _) => "nowy",
-                (_, true) => "usunięty",
-                _ => "zmieniony",
+                (true, _) => tr("new", "nowy"),
+                (_, true) => tr("deleted", "usunięty"),
+                _ => tr("changed", "zmieniony"),
             };
             let cat = if new.is_empty() { Cat::Plain } else { Cat::Cap };
-            self.push(cat, "rust", "rust/".into(), format!("{} kod w Ruście, którego kompilator nie sprawdza: {}", what, names.join(", ")), None);
+            self.push(cat, "rust", "rust/".into(), t!("{} Rust code that the compiler does not check: {}", "{} kod w Ruście, którego kompilator nie sprawdza: {}", what, names.join(", ")), None);
         }
     }
 
@@ -1210,7 +1211,7 @@ fn res_desc(v: &Value) -> String {
     let mut parts = vec![];
     // Domyślny adres też zatwierdza człowiek, więc musi go widzieć.
     if ty == "Server" && v.get("listen").is_none() {
-        parts.push(format!("nasłuch {}", crate::runtime::LISTEN));
+        parts.push(t!("listens on {}", "nasłuch {}", crate::runtime::LISTEN));
     }
     if let Value::Table(kv) = v {
         for (k, x) in kv {
@@ -1219,20 +1220,20 @@ fn res_desc(v: &Value) -> String {
             }
             let s = val_text(x);
             parts.push(match k.as_str() {
-                "listen" => format!("nasłuch {}", s),
-                "static" if ty == "Files" => format!("wbudowane pliki z {}", s),
-                "static" => format!("pliki strony z {}", s),
-                "cors" if s == "*" => "dostęp z każdej strony w przeglądarce".into(),
-                "cors" => format!("dostęp ze strony {}", s),
-                "from" => format!("nadawca {}", s),
-                "ca" => format!("zaufany certyfikat z {}", s),
-                "only" => format!("tylko w {}", s.trim_matches(['[', ']'])),
-                "now" => format!("zegar zatrzymany na {}", s),
-                "fake" => format!("atrapa {}", s),
-                "args" => format!("argumenty {}", quoted(x)),
-                "input" => format!("wejście {}", quoted(x)),
-                k if k.ends_with("_env") => format!("{} z {}", &k[..k.len() - 4], s),
-                _ if s == "memory" => "w pamięci".into(),
+                "listen" => t!("listens on {}", "nasłuch {}", s),
+                "static" if ty == "Files" => t!("embedded files from {}", "wbudowane pliki z {}", s),
+                "static" => t!("site files from {}", "pliki strony z {}", s),
+                "cors" if s == "*" => tr("access from any site in a browser", "dostęp z każdej strony w przeglądarce").into(),
+                "cors" => t!("access from site {}", "dostęp ze strony {}", s),
+                "from" => t!("sender {}", "nadawca {}", s),
+                "ca" => t!("trusted certificate from {}", "zaufany certyfikat z {}", s),
+                "only" => t!("only in {}", "tylko w {}", s.trim_matches(['[', ']'])),
+                "now" => t!("clock stopped at {}", "zegar zatrzymany na {}", s),
+                "fake" => t!("fake {}", "atrapa {}", s),
+                "args" => t!("arguments {}", "argumenty {}", quoted(x)),
+                "input" => t!("input {}", "wejście {}", quoted(x)),
+                k if k.ends_with("_env") => t!("{} from {}", "{} z {}", &k[..k.len() - 4], s),
+                _ if s == "memory" => tr("in memory", "w pamięci").into(),
                 _ => s,
             });
         }
@@ -1289,16 +1290,16 @@ fn unpack(top: &Path, tree: &str, dir: &Path) -> Result<(), String> {
     git(top, &["archive", "--format=tar", "-o", &tar.to_string_lossy(), tree])?;
     let st = Command::new("tar").arg("-xf").arg(&tar).arg("-C").arg(dir).status().map_err(|e| format!("tar: {}", e))?;
     if !st.success() {
-        return Err(format!("tar nie rozpakował {}", tree));
+        return Err(t!("tar did not unpack {}", "tar nie rozpakował {}", tree));
     }
     Ok(())
 }
 
 // Projekt z REF w katalogu tymczasowym; None, gdy w REF go jeszcze nie było.
 fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>, String> {
-    let prefix = git(root, &["rev-parse", "--show-prefix"]).map_err(|e| format!("sowa review potrzebuje repozytorium git: {}", e))?;
+    let prefix = git(root, &["rev-parse", "--show-prefix"]).map_err(|e| t!("sowa review needs a git repository: {}", "sowa review potrzebuje repozytorium git: {}", e))?;
     git(root, &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", reference)])
-        .map_err(|_| format!("--base {}: nie ma takiego commitu ani gałęzi", reference))?;
+        .map_err(|_| t!("--base {}: no such commit or branch", "--base {}: nie ma takiego commitu ani gałęzi", reference))?;
     // archive i ls-tree z podkatalogu biorą ścieżki od niego, więc idą z katalogu głównego.
     let top = PathBuf::from(git(root, &["rev-parse", "--show-toplevel"])?);
     let tree = format!("{}:{}", reference, prefix);
@@ -1325,7 +1326,7 @@ fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>
     };
     project::load_with(&dir, &lib).map(Some).map_err(|ds| {
         let msgs: Vec<String> = ds.iter().take(5).map(|d| d.to_string()).collect();
-        format!("--base {}: projekt w bazie się nie wczytuje:\n  {}", reference, msgs.join("\n  "))
+        t!("--base {}: the base project does not load:\n  {}", "--base {}: projekt w bazie się nie wczytuje:\n  {}", reference, msgs.join("\n  "))
     })
 }
 
@@ -1384,7 +1385,7 @@ fn version(p: &Project, env: &Env, tmp: &Path) -> Option<String> {
     let last = format!("{}.{}.{}", a, b, c);
     let base = match load_base(&p.root, &format!("refs/tags/v{}", last), tmp) {
         Ok(base) => base?,
-        Err(e) => return Some(format!("Wersja: nie da się jej policzyć, bo ostatnia ({}) się nie wczytuje:\n  {}", last, e)),
+        Err(e) => return Some(t!("Version: cannot work it out, because the last one ({}) does not load:\n  {}", "Wersja: nie da się jej policzyć, bo ostatnia ({}) się nie wczytuje:\n  {}", last, e)),
     };
     let benv = Env::of(&base);
     let rv = Rv::new((&base, &benv), (p, env));
@@ -1399,18 +1400,18 @@ fn version(p: &Project, env: &Env, tmp: &Path) -> Option<String> {
             syms.push(&c.sym);
         }
     }
-    let more = if syms.len() > 5 { format!(" i {}", plural(syms.len() - 5, "inna", "inne", "innych")) } else { String::new() };
+    let more = if syms.len() > 5 { t!(" and {}", " i {}", plural(syms.len() - 5, ["other", "others"], ["inna", "inne", "innych"])) } else { String::new() };
     let list = format!("{}{}", syms.iter().take(5).copied().collect::<Vec<_>>().join(", "), more);
     let (next, why) = match level {
-        Level::Major => ([a + 1, 0, 0], format!("może zepsuć aplikacje: {}", list)),
-        Level::Minor => ([a, b + 1, 0], format!("daje aplikacjom więcej: {}", list)),
-        Level::Patch => ([a, b, c + 1], "nie zmienia tego, co biblioteka obiecuje aplikacjom".to_string()),
+        Level::Major => ([a + 1, 0, 0], t!("it can break apps: {}", "może zepsuć aplikacje: {}", list)),
+        Level::Minor => ([a, b + 1, 0], t!("it gives apps more: {}", "daje aplikacjom więcej: {}", list)),
+        Level::Patch => ([a, b, c + 1], tr("it does not change what the library promises to apps", "nie zmienia tego, co biblioteka obiecuje aplikacjom").to_string()),
     };
     let text = next.map(|n| n.to_string()).join(".");
     // Np. tag na gałęzi, którą scalono jednym nowym commitem, albo wydanie nowsze niż ta gałąź.
     let taken = tags(&["tag"])?.contains(&next);
-    let note = if taken { format!("\n  uwaga: tag v{} już jest, ale poza tą gałęzią", text) } else { String::new() };
-    Some(format!("Wersja: {} (ostatnia to {}), bo {}{}", text, last, why, note))
+    let note = if taken { t!("\n  note: tag v{} already exists, but not on this branch", "\n  uwaga: tag v{} już jest, ale poza tą gałęzią", text) } else { String::new() };
+    Some(t!("Version: {} (the last one is {}), because {}{}", "Wersja: {} (ostatnia to {}), bo {}{}", text, last, why, note))
 }
 
 // `warunki wyniku: 3 udowodnione, 1 sprawdzany w runtime (line_net)` dla zmienionych funkcji
@@ -1425,16 +1426,16 @@ fn proofs(env: &Env, fns: &HashSet<String>) -> String {
     let open: Vec<&str> = res.iter().filter(|(_, ok)| !ok).map(|(f, _)| f.as_str()).collect();
     let mut parts = vec![];
     if open.len() < res.len() {
-        parts.push(plural(res.len() - open.len(), "udowodniony", "udowodnione", "udowodnionych"));
+        parts.push(plural(res.len() - open.len(), ["proven", "proven"], ["udowodniony", "udowodnione", "udowodnionych"]));
     }
     if !open.is_empty() {
-        parts.push(format!(
-            "{} w runtime ({})",
-            plural(open.len(), "sprawdzany", "sprawdzane", "sprawdzanych"),
+        parts.push(t!(
+            "{} at runtime ({})", "{} w runtime ({})",
+            plural(open.len(), ["checked", "checked"], ["sprawdzany", "sprawdzane", "sprawdzanych"]),
             open.join(", ")
         ));
     }
-    format!("      warunki wyniku: {}\n", parts.join(", "))
+    t!("      result conditions: {}\n", "      warunki wyniku: {}\n", parts.join(", "))
 }
 
 // Ile testów stoi pod sygnaturami, np. „3 example, 1 property”; proof tylko wtedy, gdy jakiś jest.
@@ -1460,14 +1461,14 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
         let tests = counts(&fs.values().map(|(d, _)| *d).collect::<Vec<_>>());
         let bl: usize = p.docs.iter().map(|m| m.blocks.len()).sum();
         let ts2 = rv.new.case_texts().iter().filter(|(_, t)| t.kind != cases::BODY).count();
-        let more = if ts2 > 0 { format!(", {} w {}/", plural(ts2, "test", "testy", "testów"), p.tests_dir) } else { String::new() };
+        let more = if ts2 > 0 { t!(", {} in {}/", ", {} w {}/", plural(ts2, ["test", "tests"], ["test", "testy", "testów"]), p.tests_dir) } else { String::new() };
         (n > 0).then(|| {
-            format!(
-                "{}, {}, {}, {} sowa w {}/{}",
-                plural(ts, "typ", "typy", "typów"),
-                plural(pure, "czysta funkcja", "czyste funkcje", "czystych funkcji"),
+            t!(
+                "{}, {}, {}, {} in {}/{}", "{}, {}, {}, {} sowa w {}/{}",
+                plural(ts, ["type", "types"], ["typ", "typy", "typów"]),
+                plural(pure, ["pure function", "pure functions"], ["czysta funkcja", "czyste funkcje", "czystych funkcji"]),
                 tests,
-                plural(bl, "blok", "bloki", "bloków"),
+                plural(bl, ["sowa block", "sowa blocks"], ["blok", "bloki", "bloków"]),
                 p.docs_dir,
                 more
             )
@@ -1478,11 +1479,11 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
 
     let mut o = String::new();
     let cases = if p.tests.is_empty() && base.tests.is_empty() { String::new() } else { format!("{}/, ", p.tests_dir) };
-    let head = format!("Specyfikacja ({}/, {}/, {}sowa.toml)", p.src_dir, p.docs_dir, cases);
-    let count = plural(all.len(), "zmiana", "zmiany", "zmian");
+    let head = t!("Spec ({}/, {}/, {}sowa.toml)", "Specyfikacja ({}/, {}/, {}sowa.toml)", p.src_dir, p.docs_dir, cases);
+    let count = plural(all.len(), ["change", "changes"], ["zmiana", "zmiany", "zmian"]);
     if fresh {
-        let rest = if summary.is_some() { ", reszta zwykła" } else { "" };
-        o.push_str(&format!("{}: nowy projekt, {}{}\n", head, count, rest));
+        let rest = if summary.is_some() { tr(", the rest is ordinary", ", reszta zwykła") } else { "" };
+        o.push_str(&t!("{}: new project, {}{}\n", "{}: nowy projekt, {}{}\n", head, count, rest));
     } else if !all.is_empty() {
         o.push_str(&format!("{}: {}\n", head, count));
     }
@@ -1516,14 +1517,14 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
         }
     }
     if let Some(s) = summary {
-        o.push_str(&format!("{}zwykłe: {}\n", " ".repeat(6), s));
+        o.push_str(&t!("{}ordinary: {}\n", "{}zwykłe: {}\n", " ".repeat(6), s));
     }
 
     // Testy przechodzą tylko wobec atrap, więc człowiek czyta je jak specyfikację.
     let read = rv.new.test_fns().into_iter().filter(|(n, ..)| rv.new.body_text(n) != rv.old.body_text(n));
     let read: Vec<String> = read.map(|(n, d, f)| format!("{} ({}:{})", n, f.path, d.line)).collect();
     if !read.is_empty() {
-        o.push_str(&format!("\nFunkcje do testów ({}/), do przeczytania: {}\n", p.tests_dir, read.join(", ")));
+        o.push_str(&t!("\nTest functions ({}/), to read: {}\n", "\nFunkcje do testów ({}/), do przeczytania: {}\n", p.tests_dir, read.join(", ")));
     }
 
     if !fresh {
@@ -1536,52 +1537,52 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
 
     let (files, lines, owned) = rv.impl_stats();
     o.push('\n');
-    let code = format!("Kod ({}/)", p.impl_dir);
+    let code = t!("Code ({}/)", "Kod ({}/)", p.impl_dir);
     if files == 0 {
         // Kod ten sam: niżej mogą być jeszcze pliki strony i warunki funkcji ze zmienioną sygnaturą.
     } else if owned.is_empty() {
-        o.push_str(&format!(
-            "{}: {}, {}, nie wymaga przeglądu.\n",
+        o.push_str(&t!(
+            "{}: {}, {}, no review needed.\n", "{}: {}, {}, nie wymaga przeglądu.\n",
             code,
-            plural(files, "plik", "pliki", "plików"),
-            plural(lines, "linia", "linie", "linii")
+            plural(files, ["file", "files"], ["plik", "pliki", "plików"]),
+            plural(lines, ["line", "lines"], ["linia", "linie", "linii"])
         ));
     } else {
         o.push_str(&format!(
             "{}: {}, {}.\n",
             code,
-            plural(files, "plik", "pliki", "plików"),
-            plural(lines, "linia", "linie", "linii")
+            plural(files, ["file", "files"], ["plik", "pliki", "plików"]),
+            plural(lines, ["line", "lines"], ["linia", "linie", "linii"])
         ));
-        let list: Vec<String> = owned.iter().map(|(f, n)| format!("{} ({})", f, plural(*n, "linia", "linie", "linii"))).collect();
-        o.push_str(&format!("      do przeczytania (CODEOWNERS): {}\n", list.join(", ")));
+        let list: Vec<String> = owned.iter().map(|(f, n)| format!("{} ({})", f, plural(*n, ["line", "lines"], ["linia", "linie", "linii"]))).collect();
+        o.push_str(&t!("      to read (CODEOWNERS): {}\n", "      do przeczytania (CODEOWNERS): {}\n", list.join(", ")));
         if owned.len() < files {
-            o.push_str("      reszta nie wymaga przeglądu\n");
+            o.push_str(tr("      the rest needs no review\n", "      reszta nie wymaga przeglądu\n"));
         }
     }
-    for (ty, label) in [("Server", "Strona"), ("Files", "Wbudowane w program")] {
+    for (ty, label) in [("Server", tr("Site", "Strona")), ("Files", tr("Embedded in the program", "Wbudowane w program"))] {
         let all = rv.embedded(ty);
         if all.is_empty() {
             continue;
         }
-        let more = if all.len() > 5 { format!(" i {}", plural(all.len() - 5, "inny", "inne", "innych")) } else { String::new() };
+        let more = if all.len() > 5 { t!(" and {}", " i {}", plural(all.len() - 5, ["other", "others"], ["inny", "inne", "innych"])) } else { String::new() };
         let list = all.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
-        o.push_str(&format!("{}: {}: {}{}.\n", label, plural(all.len(), "plik", "pliki", "plików"), list, more));
+        o.push_str(&format!("{}: {}: {}{}.\n", label, plural(all.len(), ["file", "files"], ["plik", "pliki", "plików"]), list, more));
         if ty == "Server" {
-            o.push_str("      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n");
+            o.push_str(tr("      browser scripts are not limited by the permissions in sowa.toml\n", "      skryptów w przeglądarce nie ograniczają uprawnienia z sowa.toml\n"));
         }
     }
     // Bez części „Kod” ten wiersz nie ma pod czym stać, więc jest osobną częścią.
     let proven = proofs(env, &rv.changed_fns(true));
-    o.push_str(&if files == 0 { proven.replace("      warunki", "Warunki") } else { proven });
+    o.push_str(&if files == 0 { proven.replace(tr("      result", "      warunki"), tr("Result", "Warunki")) } else { proven });
     if mutate && !o.trim().is_empty() {
         let fns = rv.changed_fns(false);
         if fns.is_empty() {
-            o.push_str("      mutacje: zmiany nie dotykają ciał funkcji\n");
+            o.push_str(tr("      mutations: the changes do not touch function bodies\n", "      mutacje: zmiany nie dotykają ciał funkcji\n"));
         } else {
             match crate::mutate::run(p, env, fns) {
                 Ok(r) => o.push_str(&format!("      {}", crate::mutate::text(&r, "      "))),
-                Err(e) => o.push_str(&format!("      mutacje: {}\n", e.lines().last().unwrap_or(""))),
+                Err(e) => o.push_str(&t!("      mutations: {}\n", "      mutacje: {}\n", e.lines().last().unwrap_or(""))),
             }
         }
     }
@@ -1593,7 +1594,7 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
         return String::new();
     }
     match docslock::pending(p, env) {
-        None if unlocked => o.push_str(&format!("\nUsunięty {}: opisy w {}/ nie są już śledzone.\n", docslock::FILE, p.docs_dir)),
+        None if unlocked => o.push_str(&t!("\nDeleted {}: the docs in {}/ are no longer tracked.\n", "\nUsunięty {}: opisy w {}/ nie są już śledzone.\n", docslock::FILE, p.docs_dir)),
         None => {}
         Some(pd) if pd.is_empty() => {}
         Some(pd) => {
@@ -1602,23 +1603,23 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
             for x in &pd {
                 let (file, part) = match x.target.split_once('#') {
                     Some((f, a)) => (f.to_string(), format!("#{}", a)),
-                    None => (x.target.clone(), "cały plik".to_string()),
+                    None => (x.target.clone(), tr("whole file", "cały plik").to_string()),
                 };
                 match by.iter_mut().find(|(f, _)| *f == file) {
                     Some((_, ps)) => ps.push(part),
                     None => by.push((file, vec![part])),
                 }
             }
-            let line = |(f, ps): &(String, Vec<String>)| format!("{}{}", f, if ps == &["cały plik"] { String::new() } else { format!(": {}", ps.join(", ")) });
+            let line = |(f, ps): &(String, Vec<String>)| format!("{}{}", f, if ps == &[tr("whole file", "cały plik")] { String::new() } else { format!(": {}", ps.join(", ")) });
             if by.len() == 1 && by[0].1.len() == 1 {
-                o.push_str(&format!("\nOpisy do przejrzenia ({}): {}\n", docslock::FILE, pd[0].target));
+                o.push_str(&t!("\nDocs to review ({}): {}\n", "\nOpisy do przejrzenia ({}): {}\n", docslock::FILE, pd[0].target));
             } else {
-                o.push_str(&format!("\nOpisy do przejrzenia ({}):\n", docslock::FILE));
+                o.push_str(&t!("\nDocs to review ({}):\n", "\nOpisy do przejrzenia ({}):\n", docslock::FILE));
                 for b in &by {
                     o.push_str(&format!("      {}\n", line(b)));
                 }
             }
-            o.push_str("      po przejrzeniu: sowa review --confirm-docs\n");
+            o.push_str(tr("      after reviewing: sowa review --confirm-docs\n", "      po przejrzeniu: sowa review --confirm-docs\n"));
         }
     }
     o.trim_start_matches('\n').to_string()
@@ -1655,8 +1656,8 @@ fn holders(all: &[Change], new: &Side) -> String {
             o.push('\n');
             first = false;
         }
-        let verb = if who.len() == 1 { "ma" } else { "mają" };
-        o.push_str(&format!("      {} {} tylko: {}\n", label, verb, who.join(", ")));
+        let verb = tr("is taken only by", if who.len() == 1 { "ma tylko" } else { "mają tylko" });
+        o.push_str(&format!("      {} {}: {}\n", label, verb, who.join(", ")));
     }
     if !first {
         o.push('\n');

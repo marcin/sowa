@@ -10,6 +10,7 @@
 // danymi. Każdy proponowany przykład jest przed pokazaniem sprawdzony przez zwykłe sowa test (`attach`):
 // przechodzi z obecnym kodem i nie przechodzi z mutantem. Polecenie niczego nie zapisuje w projekcie.
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::codegen::is_cap;
 use crate::codegen_rs::Mutant;
@@ -388,7 +389,7 @@ impl Probe<'_> {
 
     fn value(&self, d: &T, g: &mut Rng, key: Key, depth: usize) -> R {
         if depth > 12 {
-            return Err(rt::Ctl::Type("za głęboki typ".into()));
+            return Err(rt::Ctl::Type(tr("the type is too deep", "za głęboki typ").into()));
         }
         if self.peers
             && g.f() < 0.3
@@ -931,7 +932,7 @@ fn questions(f: &str, b: &Cases, mut muts: Vec<(usize, &Cases)>) -> Vec<Question
         // Wynik innego mutanta niż ten, który kończy się błędem programu, mówi człowiekowi więcej.
         let first = hit.iter().map(|i| &muts[*i].1[&k]).min_by_key(|m| m.out.is_err()).unwrap();
         let (other, rank) = match &first.out {
-            Err(m) => (format!("błąd programu: {}", cut(m, SHORT)), 2),
+            Err(m) => (t!("program error: {}", "błąd programu: {}", cut(m, SHORT)), 2),
             Ok(o) => {
                 let x = o.get(&path).unwrap_or(&o[""]);
                 (x.shown.clone(), if o[""].kind != r[""].kind || r[&path].kind == "Bool" || x.kind != r[&path].kind { 0 } else { 1 })
@@ -1059,7 +1060,7 @@ pub fn text(p: &Project, env: &Env, a: &Asked) -> String {
     let shown = a.questions.len().min(SHOWN);
     let covered: usize = a.questions.iter().map(|q| q.kills.len()).sum();
     if shown == 0 {
-        s.push_str(&format!("{}: nie mam pytań do specyfikacji\n", p.name));
+        s.push_str(&t!("{}: no questions about the spec\n", "{}: nie mam pytań do specyfikacji\n", p.name));
     }
     for (i, q) in a.questions.iter().take(SHOWN).enumerate() {
         let (d, f) = env.fns[&q.fname].spec.unwrap();
@@ -1067,29 +1068,31 @@ pub fn text(p: &Project, env: &Env, a: &Asked) -> String {
         for (from, t) in described(p, d) {
             s.push_str(&format!("   {}: „{}”\n", from, t));
         }
-        s.push_str("\n   Przy takich danych:\n");
+        s.push_str(tr("\n   For this input:\n", "\n   Przy takich danych:\n"));
         for l in q.lines.iter().chain([&q.of]) {
             s.push_str(&format!("     {}\n", l));
         }
-        s.push_str(&format!("   wynik to {}. ", q.result));
+        s.push_str(&t!("   the result is {}. ", "   wynik to {}. ", q.result));
         match &q.other {
             Some(o) => {
                 let m = &a.survived[q.kills[0]];
-                s.push_str(&format!("Żaden test tego nie sprawdza: po zmianie {} w {}:{}\n   wynik to {}, a testy dalej przechodzą.\n", m.desc, m.file, m.line, o));
-                s.push_str("   Czy obecny wynik jest dobry?\n");
+                s.push_str(&t!("No test checks this: after changing {} in {}:{}\n   the result is {}, and the tests still pass.\n",
+                    "Żaden test tego nie sprawdza: po zmianie {} w {}:{}\n   wynik to {}, a testy dalej przechodzą.\n", m.desc, m.file, m.line, o));
+                s.push_str(tr("   Is the current result right?\n", "   Czy obecny wynik jest dobry?\n"));
             }
-            None => s.push_str("To kwota z ułamkiem grosza.\n   Czy tak ma zostać, czy trzeba ją zaokrąglić?\n"),
+            None => s.push_str(tr("This amount has a fraction of a grosz.\n   Should it stay, or should it be rounded?\n",
+                "To kwota z ułamkiem grosza.\n   Czy tak ma zostać, czy trzeba ją zaokrąglić?\n")),
         }
         let ex = q.example();
         // Czwarty przykład i długi scenariusz należą do docs/ albo do tests/ (te same granice co w sowa check).
         let more = d.examples.len() + d.properties.len() >= 3 || ex.len() > 5;
         let doc = d.directives.iter().find(|x| x.kind == "doc").filter(|_| more);
         let to = match doc {
-            Some(x) => format!("w {}/{}", p.docs_dir, x.text.trim()),
-            None if more => format!("w {}/{}.sowa pod {}", p.tests_dir, f.module, d.signature()),
-            None => format!("pod fn {} w {}", d.name, f.path),
+            Some(x) => t!("to {}/{}", "w {}/{}", p.docs_dir, x.text.trim()),
+            None if more => t!("to {}/{}.sowa under {}", "w {}/{}.sowa pod {}", p.tests_dir, f.module, d.signature()),
+            None => t!("under fn {} in {}", "pod fn {} w {}", d.name, f.path),
         };
-        s.push_str(&format!("\n   Jeśli wynik jest dobry, dopisz {}:\n", to));
+        s.push_str(&t!("\n   If the result is right, add this {}:\n", "\n   Jeśli wynik jest dobry, dopisz {}:\n", to));
         let (head, pad, tail) = match (doc, &ex[..]) {
             (Some(_), _) => ("```sowa\n", "     ", "     ```\n"),
             (_, [one]) if one.chars().count() <= WIDE => ("example ", "", ""),
@@ -1098,20 +1101,22 @@ pub fn text(p: &Project, env: &Env, a: &Asked) -> String {
         s.push_str(&format!("     {}", head));
         ex.iter().for_each(|l| s.push_str(&format!("{}{}\n", pad, l)));
         s.push_str(tail);
-        s.push_str("   Jeśli nie, dopisz ten przykład z dobrym wynikiem i popraw kod w impl/.\n\n");
+        s.push_str(tr("   If not, add this example with the right result and fix the code in impl/.\n\n",
+            "   Jeśli nie, dopisz ten przykład z dobrym wynikiem i popraw kod w impl/.\n\n"));
     }
     let left = a.questions.len() - shown;
     if left > 0 {
-        s.push_str(&format!("Jeszcze {}. Zobaczysz je po odpowiedzi na te powyżej.\n", plural(left, "pytanie", "pytania", "pytań")));
+        s.push_str(&t!("{} more. You will see them after you answer the ones above.\n", "Jeszcze {}. Zobaczysz je po odpowiedzi na te powyżej.\n", plural(left, ["question", "questions"], ["pytanie", "pytania", "pytań"])));
     }
     let blind = a.survived.len() - covered;
-    s.push_str(&format!("mutacje wykryte przez testy: {} z {}", a.total - a.survived.len(), a.total));
+    s.push_str(&t!("mutations caught by tests: {} of {}", "mutacje wykryte przez testy: {} z {}", a.total - a.survived.len(), a.total));
     if !a.survived.is_empty() {
-        s.push_str(&format!("; pytania obejmują {} z {} pozostałych", covered, a.survived.len()));
+        s.push_str(&t!("; the questions cover {} of the remaining {}", "; pytania obejmują {} z {} pozostałych", covered, a.survived.len()));
     }
     s.push('\n');
     if blind > 0 {
-        s.push_str("Dla reszty nie mam prostego przykładu, który pokazuje różnicę. Listę daje sowa test --mutate.\n");
+        s.push_str(tr("For the rest there is no simple example that shows the difference. sowa test --mutate lists them.\n",
+            "Dla reszty nie mam prostego przykładu, który pokazuje różnicę. Listę daje sowa test --mutate.\n"));
     }
     s
 }

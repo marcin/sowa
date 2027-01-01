@@ -49,7 +49,7 @@ type Bases
   helpers: List<Int>
 
 type LinkError
-  message: String
+  message: Text
 
 fn assemble(funcs: List<MaybeFunc>, helpers: Helpers) -> Code
   desc Zamienia funkcje na rozkazy. Numer funkcji to jej miejsce na liście.

@@ -21,10 +21,35 @@ fn signature(decl: FnDecl) -> String
     TypeExpr t => return start + " -> " + type_text(t)
     NoType => return start
 
-fn diag_text(diag: Diag) -> String
+fn diag_text(diag: Diag, polish: Bool) -> String
+  message = in_language(diag.message, polish)
   if diag.line > 0
-    return diag.file + ":" + to_string(diag.line) + ": " + diag.message
-  return diag.file + ": " + diag.message
+    return diag.file + ":" + to_string(diag.line) + ": " + message
+  return diag.file + ": " + message
+
+fn in_language(text: Text, polish: Bool) -> String
+  if polish
+    return text.pl
+  return text.en
+
+fn no_text() -> Text
+  return both("")
+
+fn both(text: String) -> Text
+  return Text(en: text, pl: text)
+
+fn with_start(start: String, rest: Text) -> Text
+  return Text(en: start + rest.en, pl: start + rest.pl)
+
+fn plural(count: Int, en: List<String>, pl: List<String>) -> Text
+  number = to_string(count) + " "
+  if count == 1
+    return Text(en: number + at(en, 0), pl: number + at(pl, 0))
+  tens = count % 100
+  units = count % 10
+  if units >= 2 && units <= 4 && not (tens >= 12 && tens <= 14)
+    return Text(en: number + at(en, 1), pl: number + at(pl, 1))
+  return Text(en: number + at(en, 1), pl: number + at(pl, 2))
 
 fn quote(text: String) -> String
   var out = ["\""]
