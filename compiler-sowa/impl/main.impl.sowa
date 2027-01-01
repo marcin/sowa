@@ -1,48 +1,98 @@
 // Zakończenie z komunikatem na stderr. Kod 2 to złe wywołanie, a 1 to każdy inny błąd.
 type Failure
   code: Int
-  message: String
+  message: Text
+
+// Słowa z wiersza poleceń bez --lang i to, czy komunikaty mają być po polsku.
+type CommandLine
+  words: List<String>
+  polish: Bool
 
 fn main(terminal: Terminal, files: Files, templates: Files, output: ExecutableFiles)
   words = terminal.args()
   if len(words) > 0 && at(words, 0) == "dump"
     dump.run(terminal, files, templates, output, but_first(words))
     return
-  match run(terminal, files, templates, output, words)
-    String done => terminal.write(done + "\n")
-    Failure f =>
-      terminal.write_error(f.message + "\n")
-      terminal.exit(f.code)
+  match language(words)
+    Failure f => stop(terminal, f, false)
+    CommandLine c =>
+      match run(terminal, files, templates, output, c)
+        Text done => terminal.write(names.in_language(done, c.polish) + "\n")
+        Failure f => stop(terminal, f, c.polish)
 
-fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFiles, words: List<String>) -> String | Failure
-  if len(words) == 0
+fn stop(terminal: Terminal, failure: Failure, polish: Bool)
+  terminal.write_error(names.in_language(failure.message, polish) + "\n")
+  terminal.exit(failure.code)
+
+// SOWA_LANG czyta tylko kompilator w Ruście: program w Sowie nie widzi zmiennych środowiskowych.
+fn language(words: List<String>) -> CommandLine | Failure
+  example language(["check", "--lang", "pl", "app"]) == CommandLine(words: ["check", "app"], polish: true)
+  example language(["--lang=pl", "check"]) == CommandLine(words: ["check"], polish: true)
+  example language(["check", "app"]) == CommandLine(words: ["check", "app"], polish: false)
+
+  var rest = []
+  var name = "en"
+  var i = 0
+  while i < len(words)
+    word = at(words, i)
+    if word == "--lang" && i + 1 < len(words)
+      i = i + 1
+      name = at(words, i)
+    else if starts_with(word, "--lang=")
+      name = at(split(word, "="), 1)
+    else
+      rest = rest + [word]
+    i = i + 1
+  if not contains(["en", "pl"], name)
+    return Failure(code: 2, message: names.both("unknown language " + name + ": --lang takes en or pl"))
+  return CommandLine(words: rest, polish: name == "pl")
+
+fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFiles, call: CommandLine) -> Text | Failure
+  if len(call.words) == 0
     return Failure(code: 2, message: usage())
-  command = at(words, 0)
-  dir = try project_dir(but_first(words))
+  command = at(call.words, 0)
+  dir = try project_dir(but_first(call.words))
   if contains(["help", "--help", "-h"], command)
     return usage()
   if not contains(["check", "build"], command)
-    return Failure(code: 2, message: "nieznane polecenie " + command + "\n\n" + usage())
+    return Failure(code: 2, message: with_usage(Text(
+      en: "unknown command " + command,
+      pl: "nieznane polecenie " + command,
+    )))
   project = try read_project(dir, files)
   if command == "build" && load.is_library(project)
-    message = ": to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test"
-    return Failure(code: 1, message: project.name + message)
+    return Failure(code: 1, message: Text(
+      en: project.name + ": this is a library, so there is no program to run; check it with sowa check and sowa test",
+      pl: project.name + ": to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test",
+    ))
   env = names.build(project.files + project.lib_files)
-  terminal.write_error(try warnings(project, env, files, command == "check"))
+  found = try warnings(project, env, files, command == "check")
+  terminal.write_error(names.in_language(found, call.polish))
   if command == "build"
     match load.rust_library(project)
       String name =>
-        message = ": biblioteka " + name + " jest w Ruście, a ten kompilator jej nie dołączy; użyj sowa build z kompilatora w Ruście"
-        return Failure(code: 1, message: project.name + message)
+        return Failure(code: 1, message: Text(
+          en: project.name + ": library " + name + " is in Rust, and this compiler cannot add it; use sowa build from the compiler in Rust",
+          pl: project.name + ": biblioteka " + name + " jest w Ruście, a ten kompilator jej nie dołączy; użyj sowa build z kompilatora w Ruście",
+        ))
       NoKey => _ = command
     return try build(project, env, files, templates, output)
-  terminal.write_error(diag_lines("uwaga", skipped_proofs(project)))
-  code = len(project.files.filter(f => f.is_impl && not f.is_test))
-  specs = plural(len(project.files.filter(f => not f.is_impl)), "plik", "pliki", "plików")
-  tests = plural(len(project.tests), "plik", "pliki", "plików")
-  sources = specs + " .sowa, " + plural(code, "plik", "pliki", "plików") + " .impl.sowa, " + tests + " .test.sowa, "
-  docs = plural(len(project.docs), "plik", "pliki", "plików")
-  return project.name + ": w porządku (" + sources + docs + " w docs/)"
+  terminal.write_error(names.in_language(diag_lines(warning(), skipped_proofs(project)), call.polish))
+  return checked(project)
+
+fn checked(project: load.Project) -> Text
+  specs = files_text(len(project.files.filter(f => not f.is_impl)), ".sowa")
+  code = files_text(len(project.files.filter(f => f.is_impl && not f.is_test)), ".impl.sowa")
+  tests = files_text(len(project.tests), ".test.sowa")
+  docs = names.plural(len(project.docs), ["file", "files"], ["plik", "pliki", "plików"])
+  return Text(
+    en: project.name + ": OK (" + join([specs.en, code.en, tests.en, docs.en], ", ") + " in docs/)",
+    pl: project.name + ": w porządku (" + join([specs.pl, code.pl, tests.pl, docs.pl], ", ") + " w docs/)",
+  )
+
+fn files_text(count: Int, extension: String) -> Text
+  english = [extension + " file", extension + " files"]
+  return names.plural(count, english, ["plik " + extension, "pliki " + extension, "plików " + extension])
 
 fn but_first(words: List<String>) -> List<String>
   var rest = []
@@ -56,10 +106,12 @@ fn project_dir(words: List<String>) -> String | Failure
   var dir = ""
   for w in words.filter(w => w != "--native")
     if starts_with(w, "-")
-      return Failure(code: 2, message: "nieznana opcja " + w + "\n\n" + usage())
+      return Failure(code: 2, message: with_usage(Text(en: "unknown option " + w, pl: "nieznana opcja " + w)))
     if dir != ""
-      hint = " (katalog projektu jest już podany; argumenty programu stoją po --: sowa run KATALOG -- " + w + ")"
-      return Failure(code: 2, message: "nieoczekiwany argument " + w + hint)
+      return Failure(code: 2, message: Text(
+        en: "unexpected argument " + w + " (the project directory is already given; program arguments go after --: sowa run DIRECTORY -- " + w + ")",
+        pl: "nieoczekiwany argument " + w + " (katalog projektu jest już podany; argumenty programu stoją po --: sowa run KATALOG -- " + w + ")",
+      ))
     dir = w
   if dir == ""
     return "."
@@ -71,68 +123,107 @@ fn read_project(dir: String, files: Files) -> load.Project | Failure
     String root =>
       match load.load(root, files)
         load.Project p => return p
-        load.NotLoaded e => return Failure(code: 1, message: trim(diag_lines("błąd", e.diags)))
+        load.NotLoaded e =>
+          lines = diag_lines(error(), e.diags)
+          return Failure(code: 1, message: Text(en: trim(lines.en), pl: trim(lines.pl)))
 
 // Files widzi tylko bieżący katalog, więc przy innej ścieżce sowa.toml może być, tylko nie dla tego kompilatora.
-fn no_project(dir: String) -> String
-  example no_project("examples/nic") == "nie ma sowa.toml w examples/nic ani wyżej"
-  example contains(no_project("../inny"), "ścieżkę względną")
+fn no_project(dir: String) -> Text
+  example no_project("examples/nic").en == "no sowa.toml in examples/nic or above"
+  example contains(no_project("../inny").pl, "ścieżkę względną")
 
   if starts_with(dir, "/") || contains(split(dir, "/"), "..")
-    return "nie mogę wczytać " + dir + ": widzę tylko bieżący katalog i to, co jest pod nim, więc podaj stąd ścieżkę względną"
-  return "nie ma sowa.toml w " + dir + " ani wyżej"
+    return Text(
+      en: "cannot load " + dir + ": I see only the current directory and what is below it, so give a relative path from here",
+      pl: "nie mogę wczytać " + dir + ": widzę tylko bieżący katalog i to, co jest pod nim, więc podaj stąd ścieżkę względną",
+    )
+  return Text(en: "no sowa.toml in " + dir + " or above", pl: "nie ma sowa.toml w " + dir + " ani wyżej")
 
 // Tekst z uwagami albo, gdy są błędy, uwagi i błędy razem.
-fn warnings(project: load.Project, env: names.Env, files: Files, tests: Bool) -> String | Failure
+fn warnings(project: load.Project, env: names.Env, files: Files, tests: Bool) -> Text | Failure
   match checking.problems(project, env, docslock.warnings(project, env, files), tests)
     checking.BrokenLibraries broken =>
-      count = plural(len(broken.errors), "błąd", "błędy", "błędów")
-      return Failure(code: 1, message: diag_lines("błąd", broken.errors) + project.name + ": " + count + " w bibliotekach")
+      lines = diag_lines(error(), broken.errors)
+      count = errors_text(len(broken.errors))
+      return Failure(code: 1, message: Text(
+        en: lines.en + project.name + ": " + count.en + " in libraries",
+        pl: lines.pl + project.name + ": " + count.pl + " w bibliotekach",
+      ))
     checking.Checked done =>
-      text = diag_lines("uwaga", done.warnings)
+      text = diag_lines(warning(), done.warnings)
       if len(done.errors) == 0
         return text
-      count = plural(len(done.errors), "błąd", "błędy", "błędów")
-      return Failure(code: 1, message: text + diag_lines("błąd", done.errors) + project.name + ": " + count)
+      lines = diag_lines(error(), done.errors)
+      count = errors_text(len(done.errors))
+      return Failure(code: 1, message: Text(
+        en: text.en + lines.en + project.name + ": " + count.en,
+        pl: text.pl + lines.pl + project.name + ": " + count.pl,
+      ))
 
 // Dowodów (prove.rs) ten kompilator jeszcze nie umie, więc mówi, których linii nie sprawdził.
 fn skipped_proofs(project: load.Project) -> List<Diag>
+  message = Text(
+    en: "proof not checked: for now only sowa check from the compiler in Rust can check proofs",
+    pl: "proof niesprawdzony: dowody umie na razie tylko sowa check z kompilatora w Ruście",
+  )
   var out = []
   for f in project.files
     for item in f.items
       match item
         FnDecl d =>
           found = d.properties.filter(p => p.proof)
-          message = "proof niesprawdzony: dowody umie na razie tylko sowa check z kompilatora w Ruście"
           out = out + found.map(p => Diag(file: f.path, line: p.line, message: message))
         TypeDecl => _ = item
   return out
 
-fn build(project: load.Project, env: names.Env, files: Files, templates: Files, output: ExecutableFiles) -> String | Failure
+fn build(project: load.Project, env: names.Env, files: Files, templates: Files, output: ExecutableFiles) -> Text | Failure
   path = load.under(project.root, ".sowa/app")
   match builder.program_file(project, env, [], "app", files, templates)
-    builder.BuildError e => return Failure(code: 1, message: project.name + ": " + e.message)
+    builder.BuildError e => return Failure(code: 1, message: names.with_start(project.name + ": ", e.message))
     Bytes program =>
       match output.write(path, program)
-        FileSaved => return project.name + ": zapisano " + path
-        FileError => return Failure(code: 1, message: project.name + ": nie można zapisać " + path)
+        FileSaved => return Text(en: project.name + ": saved " + path, pl: project.name + ": zapisano " + path)
+        FileError => return Failure(code: 1, message: Text(
+          en: project.name + ": cannot save " + path,
+          pl: project.name + ": nie można zapisać " + path,
+        ))
 
-fn diag_lines(kind: String, found: List<Diag>) -> String
-  return join(found.map(d => kind + ": " + names.diag_text(d) + "\n"), "")
+fn error() -> Text
+  return Text(en: "error", pl: "błąd")
 
-fn plural(n: Int, one: String, few: String, many: String) -> String
-  example plural(1, "plik", "pliki", "plików") == "1 plik"
-  example plural(22, "plik", "pliki", "plików") == "22 pliki"
-  example plural(12, "plik", "pliki", "plików") == "12 plików"
+fn warning() -> Text
+  return Text(en: "warning", pl: "uwaga")
 
-  if n == 1
-    return "1 " + one
-  if n % 10 >= 2 && n % 10 <= 4 && not (n % 100 >= 12 && n % 100 <= 14)
-    return to_string(n) + " " + few
-  return to_string(n) + " " + many
+fn errors_text(count: Int) -> Text
+  return names.plural(count, ["error", "errors"], ["błąd", "błędy", "błędów"])
 
-fn usage() -> String
-  return join([
+fn diag_lines(kind: Text, found: List<Diag>) -> Text
+  return Text(
+    en: join(found.map(d => kind.en + ": " + names.diag_text(d, false) + "\n"), ""),
+    pl: join(found.map(d => kind.pl + ": " + names.diag_text(d, true) + "\n"), ""),
+  )
+
+fn with_usage(message: Text) -> Text
+  help = usage()
+  return Text(en: message.en + "\n\n" + help.en, pl: message.pl + "\n\n" + help.pl)
+
+fn usage() -> Text
+  english = [
+    "usage: sowa <command> [DIRECTORY]",
+    "",
+    "commands:",
+    "  check    checks the project: types, signatures, permissions and docs; it does not check proofs (proof) and conditions in types yet",
+    "  build    checks and compiles the program to .sowa/app, for now only on macOS on Apple Silicon",
+    "  help     shows this help",
+    "",
+    "This is the Sowa compiler written in Sowa. For now only the compiler in Rust has the other commands (run, test,",
+    "ask, review) and options. --native is accepted and changes nothing.",
+    "--lang pl prints messages in Polish.",
+    "",
+    "DIRECTORY is the project directory or any directory below it (the current one by default). The compiler sees only",
+    "the current directory and what is below it.",
+  ]
+  polish = [
     "użycie: sowa <polecenie> [KATALOG]",
     "",
     "polecenia:",
@@ -142,7 +233,9 @@ fn usage() -> String
     "",
     "To kompilator Sowy napisany w Sowie. Pozostałe polecenia (run, test, ask, review) i opcje ma na razie",
     "tylko kompilator w Ruście. --native jest przyjmowane i niczego nie zmienia.",
+    "--lang pl wypisuje komunikaty po polsku, a bez tego są po angielsku.",
     "",
     "KATALOG to katalog projektu albo dowolny katalog pod nim (domyślnie bieżący). Kompilator widzi tylko",
     "bieżący katalog i to, co jest pod nim.",
-  ], "\n")
+  ]
+  return Text(en: join(english, "\n"), pl: join(polish, "\n"))

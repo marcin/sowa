@@ -89,12 +89,12 @@ fn back_to(s: Uses, outer: List<String>) -> Uses
     out = out with visible: put(out.visible, name, false)
   return out with own: outer
 
-fn told(s: Uses, line: Int, message: String) -> Uses
+fn told(s: Uses, line: Int, message: Text) -> Uses
   return s with found: s.found + [diag(s.path, line, message)]
 
-fn told_in_cond(s: Uses, line: Int, message: String) -> Uses
+fn told_in_cond(s: Uses, line: Int, message: Text) -> Uses
   if s.in_cond
-    return told(s, line, "w warunku typu nie ma " + message)
+    return told(s, line, Text(en: "a type condition cannot have " + message.en, pl: "w warunku typu nie ma " + message.pl))
   return s
 
 // ---------- typy ----------
@@ -157,7 +157,7 @@ fn type_uses(s: Uses, shape: TypeExpr) -> Uses
         if len(t.args) > 0
           out = type_uses(out, at(t.args, 0))
       else if not is_type_name(s.env, t.name)
-        out = told(out, t.line, "nieznany typ " + t.name)
+        out = told(out, t.line, Text(en: "unknown type " + t.name, pl: "nieznany typ " + t.name))
       else if len(t.args) > 0 && is_newer(t.name)
         out = types_uses(out, t.args)
       match t.cond
@@ -226,7 +226,10 @@ fn patterns_uses(s: Uses, arm: Arm, subjects: Int) -> Uses
     return s
   var out = s
   if count != subjects
-    out = told(out, arm.line, "gałąź ma " + to_string(count) + " wzorców, a match " + to_string(subjects) + " wartości")
+    out = told(out, arm.line, Text(
+      en: "the branch has " + to_string(count) + " patterns, and match has " + to_string(subjects) + " values",
+      pl: "gałąź ma " + to_string(count) + " wzorców, a match " + to_string(subjects) + " wartości",
+    ))
   var i = 0
   while i < count && i < subjects
     out = pattern_uses(out, at(arm.patterns, i))
@@ -244,7 +247,10 @@ fn pattern_uses(s: Uses, pattern: Pattern) -> Uses
     NamePattern p =>
       var out = s
       if not has_key(s.env.variants, p.name) && not names.is_type(s.env, p.name)
-        out = told(out, 0, "nieznany wariant albo typ " + p.name + " we wzorcu")
+        out = told(out, 0, Text(
+          en: "unknown variant or type " + p.name + " in the pattern",
+          pl: "nieznany wariant albo typ " + p.name + " we wzorcu",
+        ))
       match p.bind
         Named n => return show(out, n.name)
         NoName => return out
@@ -268,10 +274,14 @@ fn expr_uses(s: Uses, e: Expr) -> Uses
     Ident i =>
       if is_visible(s, i.name) || has_key(s.env.variants, i.name)
         return s
-      return told(s, e.line, "nieznana nazwa " + i.name + name_hint(s, i.name))
+      hint = name_hint(s, i.name)
+      return told(s, e.line, Text(
+        en: "unknown name " + i.name + hint.en,
+        pl: "nieznana nazwa " + i.name + hint.pl,
+      ))
     Call c => return call_uses(s, c.name, c.args, e.line)
     MethodCall m =>
-      out = expr_uses(told_in_cond(s, e.line, "wywołań metod"), m.object)
+      out = expr_uses(told_in_cond(s, e.line, Text(en: "method calls", pl: "wywołań metod")), m.object)
       return types_uses(args_uses(out, m.args), m.types)
     FieldOf f => return expr_uses(s, f.object)
     Binary b => return expr_uses(expr_uses(s, b.left), b.right)
@@ -299,7 +309,7 @@ fn expr_uses(s: Uses, e: Expr) -> Uses
       return out
     Lambda l =>
       outer = s.own
-      inner = told_in_cond(s, e.line, "lambd") with own: []
+      inner = told_in_cond(s, e.line, Text(en: "lambdas", pl: "lambd")) with own: []
       out = show(inner, l.param)
       match l.body
         ExprBody b => return back_to(expr_uses(out, b.value), outer)
@@ -309,14 +319,14 @@ fn expr_uses(s: Uses, e: Expr) -> Uses
 fn alt_uses(s: Uses, alt: MaybeAlt, line: Int) -> Uses
   match alt
     NoAlt => return s
-    ValueAlt v => return expr_uses(told_in_cond(s, line, "`or`"), v.value)
-    ReturnAlt r => return maybe_uses(told_in_cond(s, line, "`or`"), r.value)
-    BlockAlt b => return block_uses(told_in_cond(s, line, "`or`"), b.steps)
+    ValueAlt v => return expr_uses(told_in_cond(s, line, names.both("`or`")), v.value)
+    ReturnAlt r => return maybe_uses(told_in_cond(s, line, names.both("`or`")), r.value)
+    BlockAlt b => return block_uses(told_in_cond(s, line, names.both("`or`")), b.steps)
 
 // Warunki w typie błędu nie mogą odwoływać się do parametrów wołanej funkcji, więc sprawdza się je tutaj.
 fn try_uses(s: Uses, value: Expr, line: Int) -> Uses
   if s.in_cond
-    return told_in_cond(s, line, "`try`")
+    return told_in_cond(s, line, names.both("`try`"))
   rest = names.try_rest(s.env, value)
   if len(rest) > 0
     return expr_uses(types_uses(s, rest), value)
@@ -326,15 +336,24 @@ fn try_uses(s: Uses, value: Expr, line: Int) -> Uses
       out = expr_uses(s, value)
       // O nieznanej funkcji mówi już samo wywołanie.
       if len(out.found) == before
-        return told(out, line, "`try`: wynik " + c.name + " nie ma wariantów błędu")
+        return told(out, line, Text(
+          en: "`try`: the result " + c.name + " has no error variants",
+          pl: "`try`: wynik " + c.name + " nie ma wariantów błędu",
+        ))
       return out
-    _ => return told(s, line, "`try` stoi tylko przed wywołaniem funkcji albo metodą uprawnienia z błędami")
+    _ => return told(s, line, Text(
+      en: "`try` stands only before a function call or a permission method with errors",
+      pl: "`try` stoi tylko przed wywołaniem funkcji albo metodą uprawnienia z błędami",
+    ))
 
 fn call_uses(s: Uses, name: String, args: List<Arg>, line: Int) -> Uses
   match names.find_fn(s.env, name)
     names.FnEntry f =>
       if s.in_cond
-        return told(s, line, "warunek typu nie może wołać funkcji " + name + ": warunki są czyste i proste")
+        return told(s, line, Text(
+          en: "a type condition cannot call the function " + name + ": conditions are pure and simple",
+          pl: "warunek typu nie może wołać funkcji " + name + ": warunki są czyste i proste",
+        ))
       return fn_call_uses(s, name, f.decl.params, args, line)
     NoKey => _ = name
   if names.record_fields(s.env, name) is not NoKey || names.variant_fields(s.env, name) is not NoKey
@@ -347,9 +366,12 @@ fn call_uses(s: Uses, name: String, args: List<Arg>, line: Int) -> Uses
     names.BuiltinFn b =>
       out = args_uses(s, args)
       if b.lambda
-        return told_in_cond(out, line, name)
+        return told_in_cond(out, line, names.both(name))
       return out
-    NoKey => return told(s, line, "nieznana funkcja " + name + fn_hint(s.env, name))
+    NoKey => return told(s, line, Text(
+      en: "unknown function " + name + fn_hint(s.env, name).en,
+      pl: "nieznana funkcja " + name + fn_hint(s.env, name).pl,
+    ))
 
 fn fn_call_uses(s: Uses, name: String, params: List<Param>, args: List<Arg>, line: Int) -> Uses
   var out = s
@@ -361,17 +383,20 @@ fn fn_call_uses(s: Uses, name: String, params: List<Param>, args: List<Arg>, lin
       Named n =>
         place = param_place(params, n.name)
         if place < 0
-          out = told(out, line, name + " nie ma parametru " + n.name)
+          out = told(out, line, Text(en: name + " has no parameter " + n.name, pl: name + " nie ma parametru " + n.name))
         filled = filled + [place]
       NoName =>
         if next >= len(params)
-          out = told(out, line, "za dużo argumentów dla " + name)
+          out = told(out, line, Text(en: "too many arguments for " + name, pl: "za dużo argumentów dla " + name))
         filled = filled + [next]
         next = next + 1
   var i = 0
   for p in params
     if not contains(filled, i)
-      out = told(out, line, "brak argumentu " + p.name + " dla " + name)
+      out = told(out, line, Text(
+        en: "missing argument " + p.name + " for " + name,
+        pl: "brak argumentu " + p.name + " dla " + name,
+      ))
     i = i + 1
   return out
 
@@ -395,11 +420,16 @@ fn run_main_uses(s: Uses, args: List<Arg>, line: Int) -> Uses
       good = contains(known, key) && not contains(given, key)
       given = given + [key]
   if not good
-    message = "run_main bierze najwyżej args i input, z nazwami: run_main(args: [\"plik.txt\"], input: \"Marta\\n\")"
-    out = told(out, line, message)
+    out = told(out, line, Text(
+      en: "run_main takes at most args and input, with names: run_main(args: [\"file.txt\"], input: \"Marta\\n\")",
+      pl: "run_main bierze najwyżej args i input, z nazwami: run_main(args: [\"plik.txt\"], input: \"Marta\\n\")",
+    ))
   if s.in_test
     return out
-  return told(out, line, "run_main uruchamia program tylko w testach: w example, w bloku `test` i w bloku sowa w docs/")
+  return told(out, line, Text(
+    en: "run_main runs the program only in tests: in example, in a `test` block and in a sowa block in docs/",
+    pl: "run_main uruchamia program tylko w testach: w example, w bloku `test` i w bloku sowa w docs/",
+  ))
 
 fn arg_name(a: Arg) -> String
   match a.name
@@ -408,33 +438,57 @@ fn arg_name(a: Arg) -> String
 
 // ---------- podpowiedzi ----------
 
-fn name_hint(s: Uses, name: String) -> String
+fn name_hint(s: Uses, name: String) -> Text
   if name == s.param
-    return "; w typie parametru jego wartość to α"
+    return Text(
+      en: "; in the type of a parameter its value is α",
+      pl: "; w typie parametru jego wartość to α",
+    )
   match name
-    "break" => return "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return"
-    "continue" => return "; nie ma continue: resztę pętli włóż pod if"
-    "NaN" => return "; nie ma NaN ani nieskończoności"
-    "rust" => return "; przedrostek rust. mają tylko biblioteki w Ruście z [libraries]"
+    "break" => return Text(
+      en: "; there is no break: move the loop to a function and leave it with return",
+      pl: "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return",
+    )
+    "continue" => return Text(
+      en: "; there is no continue: put the rest of the loop under if",
+      pl: "; nie ma continue: resztę pętli włóż pod if",
+    )
+    "NaN" => return Text(en: "; there is no NaN or infinity", pl: "; nie ma NaN ani nieskończoności")
+    "rust" => return Text(
+      en: "; only Rust libraries from [libraries] have the prefix rust.",
+      pl: "; przedrostek rust. mają tylko biblioteki w Ruście z [libraries]",
+    )
     _ =>
       if len(keys(s.env.fns).filter(k => names.prefix_of(k) == "rust." + name)) > 0
-        return "; to biblioteka w Ruście, więc napisz rust." + name
+        return Text(
+          en: "; this is a Rust library, so write rust." + name,
+          pl: "; to biblioteka w Ruście, więc napisz rust." + name,
+        )
       return names.hint(name, keys(s.env.variants))
 
-fn fn_hint(env: names.Env, name: String) -> String
+fn fn_hint(env: names.Env, name: String) -> Text
   match name
     "print" => return write_hint()
     "println" => return write_hint()
-    "float" => return "; Int zamienia to_float(n), a napis parse_float(s)"
-    "int" => return "; Float na Int zamienia floor(x), a napis parse_int(s)"
-    "str" => return "; napis z wartości robi to_string(x)"
+    "float" => return Text(
+      en: "; to_float(n) converts an Int, and parse_float(s) a text",
+      pl: "; Int zamienia to_float(n), a napis parse_float(s)",
+    )
+    "int" => return Text(
+      en: "; floor(x) converts a Float to Int, and parse_int(s) a text",
+      pl: "; Float na Int zamienia floor(x), a napis parse_int(s)",
+    )
+    "str" => return Text(en: "; to_string(x) makes a text from a value", pl: "; napis z wartości robi to_string(x)")
     "Map" => return map_hint()
     "dict" => return map_hint()
     "HashMap" => return map_hint()
     _ => return names.hint(name, keys(env.fns) + keys(env.types) + keys(env.variants))
 
-fn write_hint() -> String
-  return "; tekst wypisuje terminal.write(…), a terminal: Terminal musi być parametrem funkcji"
+fn write_hint() -> Text
+  return Text(
+    en: "; terminal.write(…) writes text, and terminal: Terminal must be a function parameter",
+    pl: "; tekst wypisuje terminal.write(…), a terminal: Terminal musi być parametrem funkcji",
+  )
 
-fn map_hint() -> String
-  return "; pusty słownik to empty_map()"
+fn map_hint() -> Text
+  return Text(en: "; an empty map is empty_map()", pl: "; pusty słownik to empty_map()")

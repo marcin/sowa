@@ -14,6 +14,7 @@
 // Do ciała funkcji z pętlą, uprawnieniem albo rekurencją Run nie wchodzi: jej wynik to nieznana wartość
 // z typu wyniku, ta sama dla tych samych argumentów. Warunku tego typu pilnuje runtime.
 
+use crate::runtime::{pl, tr};
 use crate::algebra::{F, Poly, Rat, Rel, World};
 use crate::ast::{self, *};
 use crate::cases::{Case, cases};
@@ -35,7 +36,9 @@ const PATHS: usize = 2048;
 const DEPTH: usize = 10;
 // Lista stałych do tej długości jest tabelką: z at(lista, i) wiadomo, co stoi na której pozycji.
 const TABLE: usize = 40;
-const MANY: &str = "za dużo przypadków do sprawdzenia";
+fn many() -> &'static str {
+    tr("too many cases to check", "za dużo przypadków do sprawdzenia")
+}
 
 // None: funkcja nie ma ciała w impl/ albo warunku w typie wyniku.
 pub fn prove(env: &Env, name: &str) -> Option<bool> {
@@ -137,7 +140,7 @@ fn misfits_in(env: &Env, name: &str, info: &FnInfo) -> Misfits {
         if let (Err(Stop::Return(Some(v))), Some((alts, t))) = (r.block(body), ret) {
             let f = r.fits(&v, &alts);
             r.site = r.line;
-            r.look(&Place { who: name, kind: "wynik", name: "", ty: t }, &f);
+            r.look(&Place { who: name, kind: Kind::Result, name: "", ty: t }, &f);
         }
     };
     let watched = |inline: bool| {
@@ -151,7 +154,7 @@ fn misfits_in(env: &Env, name: &str, info: &FnInfo) -> Misfits {
     // Najpierw sam kod funkcji i typy wyników wołanych funkcji. Ich ciała tylko wtedy, gdy to nie starczyło.
     let Some(mut seen) = watched(false) else {
         if !calls.is_empty() {
-            out.unsure.push(Diag::new(file, d.line, format!("{}: {}, więc warunków w typach pilnuje tu dopiero program", name, MANY)));
+            out.unsure.push(Diag::new(file, d.line, t!("{}: {}, so only the program checks the conditions in types here", "{}: {}, więc warunków w typach pilnuje tu dopiero program", name, many())));
         }
         return out;
     };
@@ -182,16 +185,22 @@ fn misfits_in(env: &Env, name: &str, info: &FnInfo) -> Misfits {
     }
     for ((line, at), l) in &seen {
         if at.is_empty() && l.bad {
-            out.broken.push(Diag::new(file, *line, format!("{}, a to, co tu zwraca, nigdy nie pasuje", l.what)));
+            out.broken.push(Diag::new(file, *line, t!("{}, but what it returns here never fits", "{}, a to, co tu zwraca, nigdy nie pasuje", l.what)));
         }
     }
     out
 }
 
-// Miejsce, w które wchodzi wartość: parametr, pole albo wynik.
+enum Kind {
+    Param,
+    Field,
+    Result,
+}
+
+// Miejsce, w które wchodzi wartość. Wynik nie ma nazwy.
 struct Place<'t> {
     who: &'t str,
-    kind: &'static str,
+    kind: Kind,
     name: &'t str,
     ty: &'t TypeExpr,
 }
@@ -209,9 +218,9 @@ type Watch = HashMap<(usize, String), Look>;
 impl Look {
     fn tell(&self, out: &mut Misfits, file: &str, line: usize, v: &Expr) {
         if self.bad {
-            out.broken.push(Diag::new(file, line, format!("{}, a {} nigdy nie pasuje", self.what, v)));
+            out.broken.push(Diag::new(file, line, t!("{}, but {} never fits", "{}, a {} nigdy nie pasuje", self.what, v)));
         } else if !self.ok {
-            out.unsure.push(Diag::new(file, line, format!("{}, a nie wiadomo, czy {} pasuje", self.what, v)));
+            out.unsure.push(Diag::new(file, line, t!("{}, and it is not known whether {} fits", "{}, a nie wiadomo, czy {} pasuje", self.what, v)));
         }
     }
 }
@@ -219,7 +228,7 @@ impl Look {
 // Err mówi, czego nie udało się udowodnić.
 fn proof(env: &Env, d: &FnDecl, claim: &Expr) -> Result<(), String> {
     let mut run = Run::new(env, true, true);
-    let what = format!("nie umiem udowodnić, że zawsze {}", claim);
+    let what = t!("cannot prove that this always holds: {}", "nie umiem udowodnić, że zawsze {}", claim);
     // Przy warunkach, które sobie przeczą, dowód ma każde twierdzenie.
     let real = Cell::new(false);
     let out = run.explore(&|r| {
@@ -234,12 +243,13 @@ fn proof(env: &Env, d: &FnDecl, claim: &Expr) -> Result<(), String> {
         real.set(real.get() || !r.holds(&F::False));
     });
     if out.is_ok() && !real.get() {
-        return Err("proof niczego nie sprawdza, bo żadne dane nie spełniają warunków w typach".into());
+        return Err(tr("the proof checks nothing, because no input meets the conditions in the types",
+            "proof niczego nie sprawdza, bo żadne dane nie spełniają warunków w typach").into());
     }
     out.map_err(|why| {
-        let why = if why == MANY { format!("{}; {}", what, MANY) } else { why };
-        let loose = run.loose.iter().map(|(f, why)| format!("; o wyniku {} wiadomo tylko to, co mówi jego typ, bo funkcja {}", f, why));
-        why + &loose.collect::<String>() + "\n    popraw kod, zawęź typ parametru albo zamień proof na property"
+        let why = if why == many() { format!("{}; {}", what, many()) } else { why };
+        let loose = run.loose.iter().map(|(f, why)| t!("; about the result of {} only its type is known, because the function {}", "; o wyniku {} wiadomo tylko to, co mówi jego typ, bo funkcja {}", f, why));
+        why + &loose.collect::<String>() + tr("\n    fix the code, narrow the parameter type or change proof to property", "\n    popraw kod, zawęź typ parametru albo zamień proof na property")
     })
 }
 
@@ -589,7 +599,7 @@ impl<'e, 'a> Run<'e, 'a> {
             self.count += 1;
             go(self);
             if self.count > self.most || self.w.work == 0 {
-                self.fail(MANY.into());
+                self.fail(many().into());
             }
             (self.facts, self.seen, self.vars, self.names) = (facts.clone(), seen.clone(), vars.clone(), names.clone());
             self.rounded.clone_from(&rounded);
@@ -650,7 +660,7 @@ impl<'e, 'a> Run<'e, 'a> {
         if self.strict && !self.proves(&f) {
             let file = self.stack.last().and_then(|f| self.env.fns[f].imp).map(|(_, f)| &f.path);
             let place = file.map_or(String::new(), |f| format!(" ({}:{})", f, self.line));
-            self.fail(format!("nie umiem udowodnić, że {}{}", what(), place));
+            self.fail(t!("cannot prove that {}{}", "nie umiem udowodnić, że {}{}", what(), place));
         }
         self.assume(f);
     }
@@ -665,8 +675,11 @@ impl<'e, 'a> Run<'e, 'a> {
         let bad = *f != F::True && self.proves(&f.clone().not());
         // Zachodzi i nie zachodzi naraz: tej ścieżki nie ma.
         if !(ok && bad) && let Some(w) = &mut self.watch {
-            let what = || [at.who, "ma", at.kind, at.name].join(" ").trim_end().to_string();
-            let what = || if at.name.is_empty() { format!("{} {}", what(), at.ty) } else { format!("{}: {}", what(), at.ty) };
+            let what = || match at.kind {
+                Kind::Param => t!("{} has parameter {}: {}", "{} ma parametr {}: {}", at.who, at.name, at.ty),
+                Kind::Field => t!("{} has field {}: {}", "{} ma pole {}: {}", at.who, at.name, at.ty),
+                Kind::Result => t!("{} has result {}", "{} ma wynik {}", at.who, at.ty),
+            };
             let l = w.entry((self.site, at.name.into())).or_insert_with(|| Look { ok: true, bad: true, what: what() });
             (l.ok, l.bad) = (l.ok && ok, l.bad && bad);
         }
@@ -694,7 +707,7 @@ impl<'e, 'a> Run<'e, 'a> {
     }
 
     fn fail(&mut self, what: String) {
-        self.why.get_or_insert(if self.w.work == 0 { MANY.into() } else { what });
+        self.why.get_or_insert(if self.w.work == 0 { many().into() } else { what });
     }
 
     // Liczy coś, co dzieje się tylko wtedy, gdy c. Fakty, które przy tym dojdą, zostają pod tym warunkiem.
@@ -1065,7 +1078,7 @@ impl<'e, 'a> Run<'e, 'a> {
     fn wants(&mut self, v: &Val, types: &str, who: &dyn fmt::Display) {
         let ok = self.heads(v).is_some_and(|h| h.iter().all(|h| types.split('|').any(|t| t == h)));
         if !ok {
-            self.oblige(F::Opaque(format!("{}: {}", types, v.key()), true), || format!("{} to {}", who, types.replace('|', " albo ")));
+            self.oblige(F::Opaque(format!("{}: {}", types, v.key()), true), || t!("{} is {}", "{} to {}", who, types.replace('|', tr(" or ", " albo "))));
         }
     }
 
@@ -1098,7 +1111,7 @@ impl<'e, 'a> Run<'e, 'a> {
 
     // Nowy rekord albo wariant. Pola, których nie podano, zostają takie jak w old (with).
     fn arity(&mut self, name: &str, takes: usize, given: usize) {
-        self.oblige((takes == given).into(), || format!("{} dostaje tyle argumentów, ile bierze", name));
+        self.oblige((takes == given).into(), || t!("{} gets as many arguments as it takes", "{} dostaje tyle argumentów, ile bierze", name));
     }
 
     fn build(&mut self, name: &str, mut given: Scope, old: Option<&Val>) -> Val {
@@ -1109,8 +1122,8 @@ impl<'e, 'a> Run<'e, 'a> {
                 (v, _) => {
                     let v = v.unwrap_or_else(|| Val::Unknown(self.fresh()));
                     let alts = self.alts_of(&t);
-                    let at = Place { who: name, kind: "pole", name: &f, ty: &t };
-                    self.conform(v, &alts, Some(at), || format!("pole {} w {} pasuje do {}", f, name, t))
+                    let at = Place { who: name, kind: Kind::Field, name: &f, ty: &t };
+                    self.conform(v, &alts, Some(at), || t!("field {} in {} fits {}", "pole {} w {} pasuje do {}", f, name, t))
                 }
             };
             fields.push((f, v));
@@ -1203,7 +1216,7 @@ impl<'e, 'a> Run<'e, 'a> {
         let known = self.items(&xs);
         let list = known.is_some();
         if !list {
-            self.oblige(F::Opaque(format!("List: {}", xs.key()), true), || format!("{} działa na liście", op));
+            self.oblige(F::Opaque(format!("List: {}", xs.key()), true), || t!("{} works on a list", "{} działa na liście", op));
         }
         let (of, mut items) = known.unwrap_or_else(|| (String::new(), vec![(vec![], Val::Unknown(self.fresh()))]));
         let keys = RefCell::new(vec![]);
@@ -1216,7 +1229,7 @@ impl<'e, 'a> Run<'e, 'a> {
                         v
                     }
                     (out, "filter") => {
-                        r.wants(&out, "Bool", &"warunek filter");
+                        r.wants(&out, "Bool", &tr("the filter condition", "warunek filter"));
                         v
                     }
                     (out, _) => {
@@ -1227,7 +1240,7 @@ impl<'e, 'a> Run<'e, 'a> {
             });
         }
         if op == "sort_by" && !works("<", &keys.into_inner()) {
-            self.oblige(F::Opaque(format!("{} działa", key), true), || "sort_by porówna te klucze".into());
+            self.oblige(F::Opaque(format!("{} działa", key), true), || tr("sort_by can compare these keys", "sort_by porówna te klucze").into());
         }
         let out = match &xs {
             _ if !list => return Ok(Val::Unknown(key)),
@@ -1340,7 +1353,7 @@ impl<'e, 'a> Run<'e, 'a> {
                         return self.block(&arm.body);
                     }
                 }
-                self.oblige(F::False, || "match obejmuje wszystkie przypadki".into());
+                self.oblige(F::False, || tr("match covers all cases", "match obejmuje wszystkie przypadki").into());
                 return Err(Stop::Cut);
             }
         }
@@ -1451,7 +1464,7 @@ impl<'e, 'a> Run<'e, 'a> {
                 Val::List(xs) => F::and(ps.iter().zip(xs).map(|(p, x)| self.pattern(p, x)).collect()),
                 _ => {
                     let n = self.len(v);
-                    let size = rel(n.sub(&Poly::int(ps.len() as i128)), Rel::Eq, || format!("długość {} to {}", v.key(), ps.len()));
+                    let size = rel(n.sub(&Poly::int(ps.len() as i128)), Rel::Eq, || t!("the length of {} is {}", "długość {} to {}", v.key(), ps.len()));
                     // Element, o którym mówi typ, jest tylko w liście tej długości.
                     let rest = self.under(&size, |r| {
                         let fs = ps.iter().enumerate().map(|(i, p)| {
@@ -1565,7 +1578,7 @@ impl<'e, 'a> Run<'e, 'a> {
                         let i = a.name.as_ref().map_or_else(|| n.next(), |x| ps.iter().position(|p| p.name == *x));
                         to.insert(i.unwrap_or(ps.len()), v);
                     }
-                    self.oblige(to.keys().copied().eq(0..ps.len()).into(), || format!("{} dostaje wszystkie argumenty", name));
+                    self.oblige(to.keys().copied().eq(0..ps.len()).into(), || t!("{} gets all arguments", "{} dostaje wszystkie argumenty", name));
                     self.site = site(e);
                     return self.call(name, to.into_values().collect());
                 }
@@ -1573,7 +1586,7 @@ impl<'e, 'a> Run<'e, 'a> {
                     Some(fs) => {
                         let given: Vec<String> = args.iter().map(|a| a.name.clone().unwrap_or_default()).collect();
                         let each = fs.iter().all(|(f, _)| given.contains(f));
-                        self.oblige((each && given.len() == fs.len()).into(), || format!("{} dostaje każde pole raz", name));
+                        self.oblige((each && given.len() == fs.len()).into(), || t!("{} gets every field once", "{} dostaje każde pole raz", name));
                         self.site = site(e);
                         self.build(name, given.into_iter().zip(vs).collect(), None)
                     }
@@ -1632,7 +1645,7 @@ impl<'e, 'a> Run<'e, 'a> {
                     _ => false,
                 };
                 if !has {
-                    self.oblige(F::Opaque(format!("{}.{} jest", v.key(), name), true), || format!("{} ma pole {}", obj, name));
+                    self.oblige(F::Opaque(format!("{}.{} jest", v.key(), name), true), || t!("{} has the field {}", "{} ma pole {}", obj, name));
                 }
                 self.field(&v, name)
             }
@@ -1656,7 +1669,7 @@ impl<'e, 'a> Run<'e, 'a> {
             ExprKind::Bin { op, l, r } => {
                 let (a, b) = (self.eval(l)?, self.eval(r)?);
                 if *op != "==" && *op != "!=" && !works(op, &[self.heads(&a), self.heads(&b)]) {
-                    self.oblige(F::Opaque(format!("{} {} {} działa", a.key(), op, b.key()), true), || format!("{} działa na tych typach", e));
+                    self.oblige(F::Opaque(format!("{} {} {} działa", a.key(), op, b.key()), true), || t!("{} works on these types", "{} działa na tych typach", e));
                 }
                 match *op {
                     "==" => Val::Bool(self.same(&a, &b, 0)),
@@ -1671,7 +1684,7 @@ impl<'e, 'a> Run<'e, 'a> {
                                 Val::Float(s) if s.starts_with(|c: char| c.is_ascii_digit()) => (s.parse() == Ok(0.0)).into(),
                                 b => self.same(b, &Val::Num { p: Poly::int(0), money: false }, 0),
                             };
-                            self.oblige(zero.not(), || format!("dzielnik {} jest różny od zera", r));
+                            self.oblige(zero.not(), || t!("the divisor {} is not zero", "dzielnik {} jest różny od zera", r));
                         }
                         self.arith(op, a, b)
                     }
@@ -1710,7 +1723,7 @@ impl<'e, 'a> Run<'e, 'a> {
                 let ok = match alt {
                     Some(_) => self.branch(f),
                     None => {
-                        self.oblige(f, || format!("{} pasuje do {}", e, ty));
+                        self.oblige(f, || t!("{} fits {}", "{} pasuje do {}", e, ty));
                         true
                     }
                 };
@@ -1728,7 +1741,7 @@ impl<'e, 'a> Run<'e, 'a> {
                     }
                     Some(ast::Alt::Block(ss)) => {
                         self.block(ss)?;
-                        self.oblige(F::False, || format!("blok po `{} as {} or` kończy się return", e, ty));
+                        self.oblige(F::False, || t!("the block after `{} as {} or` ends with return", "blok po `{} as {} or` kończy się return", e, ty));
                         return Err(Stop::Cut);
                     }
                     None => unreachable!(),
@@ -1750,7 +1763,7 @@ impl<'e, 'a> Run<'e, 'a> {
                 };
                 let known = self.fields(&name).unwrap_or_default();
                 let once = new.len() == fields.len() && new.keys().all(|f| known.iter().any(|(k, _)| k == f));
-                self.oblige(once.into(), || format!("with zmienia pola, które {} ma, każde raz", name));
+                self.oblige(once.into(), || t!("with changes fields that {} has, each once", "with zmienia pola, które {} ma, każde raz", name));
                 self.site = site(e);
                 self.build(&name, new, Some(&v))
             }
@@ -1789,13 +1802,13 @@ impl<'e, 'a> Run<'e, 'a> {
     // Uprawnienia i funkcje, które mogą przerwać program, a warunku na to nie znamy.
     fn oblige_run(&mut self, e: &Expr) {
         let key = canon(e, |n| self.vars.get(n).map(Val::key));
-        self.oblige(F::Opaque(format!("{} działa", key), true), || format!("{} nie przerwie programu", e));
+        self.oblige(F::Opaque(format!("{} działa", key), true), || t!("{} does not stop the program", "{} nie przerwie programu", e));
     }
 
     fn call(&mut self, name: &str, args: Vec<Val>) -> Res {
         // Warunek typu parametru może wołać tę samą funkcję.
         if self.depth >= DEPTH {
-            self.oblige(F::Opaque(format!("głębokość {}", name), true), || format!("wywołanie {} się kończy", name));
+            self.oblige(F::Opaque(format!("głębokość {}", name), true), || t!("the call of {} ends", "wywołanie {} się kończy", name));
             return Ok(Val::Unknown(self.fresh()));
         }
         self.depth += 1;
@@ -1812,8 +1825,8 @@ impl<'e, 'a> Run<'e, 'a> {
         for (p, v) in d.params.iter().zip(args) {
             let ty = self.close(&p.ty, &scope);
             let alts = self.alts_of(&ty);
-            let at = Place { who: name, kind: "parametr", name: &p.name, ty: &p.ty };
-            let v = self.conform(v, &alts, Some(at), || format!("{} pasuje do {}: {}", name, p.name, p.ty));
+            let at = Place { who: name, kind: Kind::Param, name: &p.name, ty: &p.ty };
+            let v = self.conform(v, &alts, Some(at), || t!("{} fits {}: {}", "{} pasuje do {}: {}", name, p.name, p.ty));
             key.push(v.key());
             scope.insert(p.name.clone(), v);
         }
@@ -1821,11 +1834,11 @@ impl<'e, 'a> Run<'e, 'a> {
         // Własna funkcja może się nazywać jak wbudowana, na przykład len.
         let key = if caps { self.fresh() } else { format!("fn {}({})", name, key.join(", ")) };
         let closed = match info.body() {
-            _ if caps => Some("używa uprawnień"),
-            None => Some("nie ma ciała w impl/"),
-            Some(b) if crate::rustlib::called(b).is_some() => Some("jest w Ruście"),
-            _ if self.stack.iter().any(|n| n == name) => Some("woła samą siebie"),
-            Some(b) if loops(b) => Some("ma pętlę"),
+            _ if caps => Some(tr("uses permissions", "używa uprawnień")),
+            None => Some(tr("has no body in impl/", "nie ma ciała w impl/")),
+            Some(b) if crate::rustlib::called(b).is_some() => Some(tr("is in Rust", "jest w Ruście")),
+            _ if self.stack.iter().any(|n| n == name) => Some(tr("calls itself", "woła samą siebie")),
+            Some(b) if loops(b) => Some(tr("has a loop", "ma pętlę")),
             _ => None,
         };
         let alts = d.ret.as_ref().map(|t| {
@@ -1843,9 +1856,9 @@ impl<'e, 'a> Run<'e, 'a> {
         let out = match (self.block(body), alts) {
             (Err(Stop::Cut), _) => Err(Stop::Cut),
             (_, None) => Ok(Val::Unknown("()".into())),
-            (Err(Stop::Return(Some(v))), Some(alts)) => Ok(self.conform(v, &alts, None, || format!("wynik {} pasuje do {}", name, d.ret.as_ref().unwrap()))),
+            (Err(Stop::Return(Some(v))), Some(alts)) => Ok(self.conform(v, &alts, None, || t!("the result of {} fits {}", "wynik {} pasuje do {}", name, d.ret.as_ref().unwrap()))),
             _ => {
-                self.oblige(F::False, || format!("{} zawsze coś zwraca", name));
+                self.oblige(F::False, || t!("{} always returns something", "{} zawsze coś zwraca", name));
                 Err(Stop::Cut)
             }
         };
@@ -2121,7 +2134,7 @@ impl<'e, 'a> Run<'e, 'a> {
         let int = |p: Poly| Val::Num { p, money: false };
         let n = int(self.len(xs));
         let f = F::and(vec![self.less(&int(Poly::int(0)), i, false), self.less(i, &n, true)]);
-        self.oblige(f, || format!("{} to pozycja w {}", args[1].value, args[0].value));
+        self.oblige(f, || t!("{} is a position in {}", "{} to pozycja w {}", args[1].value, args[0].value));
     }
 
     fn builtin(&mut self, name: &str, args: &[Arg], vs: Vec<Val>) -> Res {
@@ -2162,11 +2175,11 @@ impl<'e, 'a> Run<'e, 'a> {
             ("to_money", [_, n]) => self.number(&key, n.int().map_or(20, |n| n.clamp(0, 20) as u32), true),
             ("sqrt", [x]) => {
                 let f = self.less(&int(Poly::int(0)), x, false);
-                self.oblige(f, || format!("{} nie jest ujemne", args[0].value));
+                self.oblige(f, || t!("{} is not negative", "{} nie jest ujemne", args[0].value));
                 Val::Float(key)
             }
             ("sum", [xs]) if !self.summable(xs) => {
-                self.oblige(F::Opaque(format!("{} działa", key), true), || format!("{} to lista liczb jednego rodzaju", args[0].value));
+                self.oblige(F::Opaque(format!("{} działa", key), true), || t!("{} is a list of numbers of one kind", "{} to lista liczb jednego rodzaju", args[0].value));
                 Val::Unknown(key)
             }
             ("sum", [Val::List(xs)]) => xs.iter().fold(int(Poly::int(0)), |sum, x| self.arith("+", sum, x.clone())),
@@ -2208,7 +2221,7 @@ impl<'e, 'a> Run<'e, 'a> {
                     (_, _, Some(a)) if a.head == "Bytes" => {
                         self.wants(x, "Int", &args[2].value);
                         let f = F::and(vec![self.less(&int(Poly::int(0)), x, false), self.less(x, &int(Poly::int(255)), false)]);
-                        self.oblige(f, || format!("{} to liczba od 0 do 255", args[2].value));
+                        self.oblige(f, || t!("{} is a number from 0 to 255", "{} to liczba od 0 do 255", args[2].value));
                         a
                     }
                     (_, _, a) => {
@@ -2267,7 +2280,7 @@ impl<'e, 'a> Run<'e, 'a> {
             }
             ("join", [xs, _]) => {
                 if !self.all(xs, &|r, x| (r.heads(x) == Some(["String".into()].into())).into()) {
-                    self.oblige(F::Opaque(format!("{} działa", key), true), || format!("{} to lista tekstów", args[0].value));
+                    self.oblige(F::Opaque(format!("{} działa", key), true), || t!("{} is a list of texts", "{} to lista tekstów", args[0].value));
                 }
                 let alts = self.named("String");
                 self.make(&key, alts)
@@ -2319,7 +2332,7 @@ impl<'e, 'a> Run<'e, 'a> {
             ("matches", [x, re]) => {
                 let text = |v: &Val| v.literal().map(rt::s);
                 let ok = text(re).is_some_and(|re| rt::b_matches(rt::s(""), re).is_ok());
-                self.oblige(ok.into(), || format!("{} nie przerwie programu", shown()));
+                self.oblige(ok.into(), || t!("{} does not stop the program", "{} nie przerwie programu", shown()));
                 match (text(x), text(re)) {
                     (Some(x), Some(re)) => constant(rt::b_matches(x, re), key),
                     _ => Val::Bool(F::Opaque(key, true)),
@@ -2330,7 +2343,7 @@ impl<'e, 'a> Run<'e, 'a> {
             ("nip_checksum_ok", [x]) if x.literal().is_some() => constant(rt::b_nip_checksum_ok(rt::s(x.literal().unwrap())), key),
             _ => {
                 if ["bytes", "slice", "char", "to_json", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"].contains(&name) {
-                    self.oblige(F::Opaque(format!("{} działa", key), true), || format!("{} nie przerwie programu", shown()));
+                    self.oblige(F::Opaque(format!("{} działa", key), true), || t!("{} does not stop the program", "{} nie przerwie programu", shown()));
                 }
                 let t = match name {
                     "segments" | "split" | "chars" => "List<String>",

@@ -14,7 +14,7 @@ fn want_same(s: State, items: List<Expr>) -> State
 fn want_args(s: State, name: String, args: List<Arg>) -> State
   desc Argumenty funkcji i pola konstruktora: literał dostaje typ parametru albo pola.
 
-fn mix(s: State, e: Expr, what: String, items: List<Expr>) -> State
+fn mix(s: State, e: Expr, what: Text, items: List<Expr>) -> State
   desc
     Elementy listy albo strony `+`, w których Int stoi obok Float albo Money. W przebiegu money_literals
     literały nie mają jeszcze typu.
