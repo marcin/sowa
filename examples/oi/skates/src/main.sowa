@@ -1,0 +1,6 @@
+desc Zadanie z II etapu XVI Olimpiady Informatycznej: Łyżwy.
+
+fn main(terminal: Terminal)
+  desc
+    Czyta z wejścia opis klubu i kolejne zmiany wśród członków.
+    Po każdej zmianie wypisuje TAK, gdy łyżew starczy dla wszystkich, a NIE, gdy nie starczy.

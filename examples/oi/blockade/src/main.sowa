@@ -1,0 +1,6 @@
+desc Zadanie z II etapu XV Olimpiady Informatycznej: Blokada.
+
+fn main(terminal: Terminal)
+  desc
+    Czyta z wejścia opis kraju. Dla każdego miasta wypisuje w osobnym wierszu,
+    ile spotkań się nie odbędzie, gdy to miasto zostanie zablokowane.

@@ -1,0 +1,27 @@
+fn main(terminal: Terminal)
+  season = read(terminal) as Season or
+    return fail("na wejściu mają być cztery liczby o klubie, a po nich dwie liczby o każdej zmianie", terminal)
+  match answer(season)
+    NoSuchFoot => fail("dla takiego rozmiaru stopy klub nie ma wszystkich pasujących łyżew", terminal)
+    TooManyLeft => fail("wypisało się więcej osób, niż było w klubie", terminal)
+    String text => terminal.write(text)
+
+// Pętla po kawałkach nie trzyma w pamięci całego wejścia.
+fn read(terminal: Terminal) -> Season | InputError
+  var numbers = []
+  for chunk in terminal.chunks()
+    numbers = numbers + (try read_numbers(chunk))
+  return read_season(numbers)
+
+fn answer(season: Season) -> String | ChangeError
+  var out = ""
+  for enough in try enough_skates(season.club, season.changes)
+    if enough
+      out = out + "TAK\n"
+    else
+      out = out + "NIE\n"
+  return out
+
+fn fail(message: String, terminal: Terminal)
+  terminal.write_error(message + "\n")
+  terminal.exit(1)

@@ -1,0 +1,9 @@
+fn main(terminal: Terminal)
+  example run_main(input: "5\n10 7 4 6 9\n").output == "4\n1 3 4 5\n"
+  example run_main(input: "3\n1 1 1\n").output == "1\n1\n"
+  example
+    r = run_main(input: "3\n10 7\n")
+    r.code == 1
+    r.output == ""
+    r.errors == "na wejściu ma być długość ciągu, a po niej liczby od 1 do 100000000\n"
+  example run_main(input: "dwa\n").code == 1

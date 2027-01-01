@@ -1,0 +1,103 @@
+fn longest_stable(numbers: Sequence) -> List<Int>(len(value) <= len(numbers))
+  divisors = all_divisors(numbers, primes_to(10000))
+  // Numer ostatniej do tej pory liczby, która dzieli się przez daną liczbę pierwszą.
+  var last = empty_map()
+  // Dla każdej liczby: długość najdłuższego ciągu, który się na niej kończy, i numer poprzedniej w tym ciągu (0: nie ma).
+  var lengths = []
+  var previous = []
+  var best = 0
+  var end = 0
+  var number = 1
+  for primes in divisors
+    var length = 1
+    var before = 0
+    for p in primes
+      candidate = get(last, p) as Int or 0
+      if candidate > 0 && at(lengths, candidate - 1) >= length
+        length = at(lengths, candidate - 1) + 1
+        before = candidate
+      last = put(last, p, number)
+    lengths = lengths + [length]
+    previous = previous + [before]
+    if length > best
+      best = length
+      end = number
+    number = number + 1
+  return path_to(end, previous)
+
+fn path_to(end: Int, previous: List<Int>) -> List<Int>
+  var path = []
+  var number = end
+  while number > 0
+    path = path + [number]
+    number = at(previous, number - 1)
+  return sort_by(path, n => n)
+
+fn all_divisors(numbers: Sequence, primes: List<Int>) -> List<List<Int>>
+  var out = []
+  for n in numbers
+    out = out + [prime_divisors(n, primes)]
+  return out
+
+fn prime_divisors(n: Number, primes: List<Int>) -> List<Int>
+  desc Różne dzielniki pierwsze n. primes to wszystkie liczby pierwsze do pierwiastka z n.
+  example prime_divisors(360, [2, 3, 5, 7]) == [2, 3, 5]
+  example prime_divisors(2, []) == [2]
+  example prime_divisors(4, [2]) == [2]
+  var out = []
+  var rest = n
+  for p in primes
+    if p * p > rest
+      if rest > 1
+        out = out + [rest]
+      return out
+    if rest % p == 0
+      out = out + [p]
+      while rest % p == 0
+        rest = rest / p
+  if rest > 1
+    out = out + [rest]
+  return out
+
+fn primes_to(end: Int) -> List<Int>
+  desc Liczby pierwsze nie większe od end, po kolei.
+  example primes_to(20) == [2, 3, 5, 7, 11, 13, 17, 19]
+  example primes_to(7) == [2, 3, 5, 7]
+  var out = []
+  var n = 2
+  while n <= end
+    if is_prime(n, out)
+      out = out + [n]
+    n = n + 1
+  return out
+
+fn is_prime(n: Int, smaller: List<Int>) -> Bool
+  desc Czy n > 1 jest liczbą pierwszą. smaller to wszystkie mniejsze liczby pierwsze.
+  example is_prime(7, [2, 3, 5])
+  example not is_prime(9, [2, 3, 5, 7])
+  for p in smaller
+    if p * p > n
+      return true
+    if n % p == 0
+      return false
+  return true
+
+fn is_stable(numbers: Sequence, kept: List<Int>) -> Bool
+  var before = 0
+  for number in kept
+    if number <= before || number > len(numbers)
+      return false
+    if before > 0 && gcd(at(numbers, before - 1), at(numbers, number - 1)) == 1
+      return false
+    before = number
+  return true
+
+fn gcd(a: Int, b: Int) -> Int
+  example gcd(15, 9) == 3
+  var x = a
+  var y = b
+  while y > 0
+    rest = x % y
+    x = y
+    y = rest
+  return x

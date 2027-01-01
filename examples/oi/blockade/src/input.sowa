@@ -1,0 +1,15 @@
+desc Czyta dane w postaci, w jakiej podaje je zadanie.
+
+type InputError = WrongInput
+
+fn read_country(numbers: List<Int>) -> Country | InputError
+  desc Kraj z wejścia: liczba miast, liczba dróg, a po nich numery obu miast każdej drogi.
+
+  example read_country([2, 1, 1, 2]) == Country(cities: 2, roads: [Road(from: 1, to: 2)])
+  example read_country([2, 2, 1, 2]) == WrongInput
+
+fn read_numbers(text: Bytes) -> List<Int> | InputError
+  desc Liczby rozdzielone odstępami i końcami wierszy.
+
+  example read_numbers(to_bytes("2 1\n-7 15\n")) == [2, 1, -7, 15]
+  example read_numbers(to_bytes("2 x\n")) == WrongInput

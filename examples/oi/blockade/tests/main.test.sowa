@@ -1,0 +1,16 @@
+fn main(terminal: Terminal)
+  // Trójkąt 1, 2, 3, a od miasta 3 droga do 4.
+  example run_main(input: "4 4\n1 2\n2 3\n1 3\n3 4\n").output == "6\n6\n10\n6\n"
+  example
+    r = run_main(input: "4 4\n1 2\n")
+    r.code == 1
+    r.output == ""
+    r.errors == "na wejściu mają być liczby miast i dróg, a po nich numery miast każdej drogi\n"
+  example
+    r = run_main(input: "2 1\n1 3\n")
+    r.code == 1
+    r.errors == "droga prowadzi do miasta, którego nie ma\n"
+  example
+    r = run_main(input: "3 1\n1 2\n")
+    r.code == 1
+    r.errors == "nie z każdego miasta da się dojechać do każdego innego\n"

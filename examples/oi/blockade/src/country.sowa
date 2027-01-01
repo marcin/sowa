@@ -1,0 +1,26 @@
+desc Kraj, w którym mieszkańcy każdego miasta chcą odwiedzić wszystkie inne miasta.
+
+type Country
+  desc Miasta mają numery od 1 do cities.
+
+  cities: Int(value >= 1)
+  roads: List<Road>
+
+type Road
+  desc Droga między dwoma miastami. Można nią jechać w obie strony.
+
+  from: Int
+  to: Int
+
+type CountryError = NoSuchCity | NotConnected
+
+fn lost_meetings(country: Country) -> List<Int>(len(value) == country.cities) | CountryError
+  desc
+    Dla każdego miasta: ile spotkań się nie odbędzie, gdy nie da się do niego wjechać, wyjechać z niego ani przez nie przejechać.
+    Spotkanie to wyjazd z jednego miasta do drugiego, więc każda para miast to dwa spotkania.
+  why method.md
+
+  example
+    one_road = Country(cities: 3, roads: [Road(from: 1, to: 2), Road(from: 2, to: 3)])
+    lost_meetings(one_road) == [4, 6, 4]
+  example lost_meetings(Country(cities: 2, roads: [])) == NotConnected

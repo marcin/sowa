@@ -1,0 +1,53 @@
+fn longest_stable(numbers: Sequence) -> List<Int>(len(value) <= len(numbers))
+  example longest_stable([]) == []
+  example longest_stable([1]) == [1]
+  // Jedynka nie ma wspólnego dzielnika nawet z drugą jedynką.
+  example len(longest_stable([1, 1, 1])) == 1
+  example longest_stable([6, 6, 6]) == [1, 2, 3]
+  // Największa liczba pierwsza do 100000000: żadna liczba pierwsza do 10000 jej nie dzieli.
+  example longest_stable([99999989, 2, 99999989]) == [1, 3]
+  // 99799811 to 9973 razy 10007, a 10007 jest już za ostatnią sprawdzaną liczbą pierwszą.
+  example longest_stable([10007, 99799811, 9973]) == [1, 2, 3]
+  // Najbliższa liczba ze wspólnym dzielnikiem nie zawsze kończy dłuższy ciąg.
+  example longest_stable([2, 2, 3, 6]) == [1, 2, 4]
+  property len(longest_stable(numbers)) == slow_length(numbers)
+  property len(longest_stable(made_small(numbers))) == slow_length(made_small(numbers))
+
+fn is_stable(numbers: Sequence, kept: List<Int>) -> Bool
+  example is_stable([], [])
+  example is_stable([1], [1])
+  example not is_stable([6, 6], [1, 1])
+  example not is_stable([6, 6], [0, 1])
+  example not is_stable([6, 6], [1, 3])
+
+fn slow_length(numbers: Sequence) -> Int
+  desc Długość najdłuższego ciągu stabilnego. Dla każdej liczby sprawdza wszystkie poprzednie.
+  example slow_length([10, 7, 4, 6, 9]) == 4
+  var lengths = []
+  var best = 0
+  for n in numbers
+    var length = 1
+    var i = 0
+    while i < len(lengths)
+      if at(lengths, i) >= length && have_common_divisor(at(numbers, i), n)
+        length = at(lengths, i) + 1
+      i = i + 1
+    lengths = lengths + [length]
+    if length > best
+      best = length
+  return best
+
+fn have_common_divisor(a: Int, b: Int) -> Bool
+  example have_common_divisor(4, 6)
+  example not have_common_divisor(4, 9)
+  if b == 0
+    return a > 1
+  return have_common_divisor(b, a % b)
+
+fn made_small(numbers: Sequence) -> Sequence
+  desc Liczby od 1 do 30: częściej mają wspólny dzielnik niż losowe do 100000000.
+  example made_small([30, 31]) == [1, 2]
+  var out = []
+  for n in numbers
+    out = out + [n % 30 + 1]
+  return out

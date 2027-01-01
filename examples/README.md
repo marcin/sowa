@@ -12,6 +12,7 @@ Najszybciej pokazuje, o co chodzi, [invoices/](invoices/). Każdy projekt urucho
 - [sowalang/doom](https://github.com/sowalang/doom): chodzenie po mapie z Dooma w oknie, z teksturami, drzwiami i kluczem. Rysuje te same klatki co silnik w Bloodzie i służy do [porównania z nim](../docs/performance.md#sowa-i-blood).
 - [primes/](primes/): liczenie liczb pierwszych w kilku wątkach naraz.
 - [sowalang/soai-examples](https://github.com/sowalang/soai-examples): programy z biblioteką do AI z gita, [soai](https://github.com/sowalang/soai), napisaną w całości w Sowie. Pierwszy to zadanie z Olimpiady AI: dwa filtry, które naprawiają uszkodzone obrazy.
+- [oi/](oi/): trzy zadania z olimpiad informatycznych, rozwiązane w całości w Sowie. Przechodzą wszystkie oficjalne testy, a w katalogu jest tabela z czasem i pamięcią. Uruchomisz je przez `sowa run examples/oi/<nazwa>`.
 - [invoices/](invoices/): cały mały projekt do wystawiania faktur. Najszybciej pokazuje, o co chodzi.
 - [weather/](weather/): pogoda w terminalu. Pobiera prognozę z otwartego serwera Open-Meteo, a testy działają bez sieci.
 - [weather-from-files/](weather-from-files/): mały program z wiersza poleceń: argumenty, plik czytany wiersz po wierszu, słownik i `Float`.

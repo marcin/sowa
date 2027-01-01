@@ -1,0 +1,64 @@
+// Nadmiar w rozmiarze stopy to liczba osób minus liczba par łyżew jednego rozmiaru.
+// Węzeł drzewa opisuje kilka kolejnych rozmiarów stopy. Największy nadmiar liczy się też z pustego zakresu, więc nie jest ujemny.
+type Node
+  // Nadmiar wszystkich rozmiarów razem.
+  sum: Int
+  // Największy nadmiar kolejnych rozmiarów, licząc od pierwszego.
+  from_first: Int
+  // Największy nadmiar kolejnych rozmiarów, licząc do ostatniego.
+  to_last: Int
+  // Największy nadmiar kolejnych rozmiarów w dowolnym miejscu.
+  best: Int
+
+fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(value) == len(changes)) | ChangeError
+  feet = club.sizes - club.spare
+  var leaves = 1
+  while leaves < feet
+    leaves = leaves * 2
+  // Korzeń to węzeł 1, a pod węzłem v są węzły 2v i 2v + 1. Rozmiary stopy to ostatnie leaves węzłów.
+  var tree = empty_tree(leaves, club.pairs)
+  limit = club.spare * club.pairs
+  var out = []
+  for change in changes
+    if change.foot < 1 || change.foot > feet
+      return NoSuchFoot
+    var v = leaves + change.foot - 1
+    surplus = at(tree, v).sum + change.people
+    if surplus + club.pairs < 0
+      return TooManyLeft
+    tree = replace_at(tree, v, leaf(surplus))
+    while v > 1
+      v = v / 2
+      tree = replace_at(tree, v, both(at(tree, 2 * v), at(tree, 2 * v + 1)))
+    out = out + [at(tree, 1).best <= limit]
+  return out
+
+fn empty_tree(leaves: Int, pairs: Int) -> List<Node>
+  var tree = []
+  while len(tree) < 2 * leaves
+    tree = tree + [leaf(-pairs)]
+  var v = leaves - 1
+  while v > 0
+    tree = replace_at(tree, v, both(at(tree, 2 * v), at(tree, 2 * v + 1)))
+    v = v - 1
+  return tree
+
+fn leaf(surplus: Int) -> Node
+  best = larger(surplus, 0)
+  return Node(sum: surplus, from_first: best, to_last: best, best: best)
+
+fn both(left: Node, right: Node) -> Node
+  desc Węzeł nad dwoma sąsiednimi.
+  example both(leaf(3), leaf(-1)) == Node(sum: 2, from_first: 3, to_last: 2, best: 3)
+  example both(both(leaf(-5), leaf(3)), both(leaf(-1), leaf(4))).best == 6
+  return Node(
+    sum: left.sum + right.sum,
+    from_first: larger(left.from_first, left.sum + right.from_first),
+    to_last: larger(right.to_last, right.sum + left.to_last),
+    best: larger(left.to_last + right.from_first, larger(left.best, right.best))
+  )
+
+fn larger(a: Int, b: Int) -> Int
+  if a > b
+    return a
+  return b

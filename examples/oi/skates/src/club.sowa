@@ -1,0 +1,31 @@
+desc Klub łyżwiarski, który pożycza łyżwy swoim członkom.
+
+type Club
+  desc
+    Łyżwy mają rozmiary od 1 do sizes, a każdego rozmiaru jest pairs par.
+    Na stopę w rozmiarze r pasują łyżwy od r do r + spare.
+
+  sizes: Int(value >= 1 && value <= 200000)
+  pairs: Int(value >= 0 && value <= 1000000000)
+  spare: Int(value >= 0)
+
+type Change
+  desc Do klubu zapisuje się people osób ze stopą w rozmiarze foot. Liczba ujemna: tyle osób się wypisuje.
+
+  foot: Int
+  people: Int(value >= -1000000000 && value <= 1000000000)
+
+type ChangeError = NoSuchFoot | TooManyLeft
+
+fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(value) == len(changes)) | ChangeError
+  desc
+    Dla każdej zmiany: czy zaraz po niej wszyscy członkowie klubu mogą naraz dostać łyżwy, które na nich pasują.
+    Na początku klub nie ma członków.
+  why method.md
+
+  example
+    club = Club(sizes: 2, pairs: 1, spare: 1)
+    enough_skates(club, [Change(foot: 1, people: 2), Change(foot: 1, people: 1)]) == [true, false]
+  example
+    club = Club(sizes: 2, pairs: 1, spare: 1)
+    enough_skates(club, [Change(foot: 2, people: 1)]) == NoSuchFoot

@@ -1,0 +1,122 @@
+// Dla każdego miasta jego sąsiedzi leżą obok siebie w jednej liście:
+// sąsiedzi miasta c to cities od miejsca at(starts, c) do miejsca przed at(starts, c + 1).
+type Neighbours
+  starts: List<Int>
+  cities: List<Int>
+
+// Przejście w głąb od miasta 1. Listy entered i parents mają na początku miejsce 0, którego nie używa żadne miasto.
+type Walk
+  // Miasta w kolejności odwiedzenia.
+  order: List<Int>
+  // Które z kolei było to miasto, licząc od 1. Zero: przejście do niego nie dotarło.
+  entered: List<Int>
+  // Z którego miasta przejście tu weszło. Zero przy mieście 1.
+  parents: List<Int>
+
+fn lost_meetings(country: Country) -> List<Int>(len(value) == country.cities) | CountryError
+  for road in country.roads
+    if road.from < 1 || road.from > country.cities || road.to < 1 || road.to > country.cities
+      return NoSuchCity
+  neighbours = neighbours_of(country)
+  walk = walk_from_first(country.cities, neighbours)
+  if len(walk.order) < country.cities
+    return NotConnected
+  return count_lost(country.cities, neighbours, walk)
+
+fn neighbours_of(country: Country) -> Neighbours
+  var starts = zeros(country.cities + 2)
+  for road in country.roads
+    starts = replace_at(starts, road.from, at(starts, road.from) + 1)
+    starts = replace_at(starts, road.to, at(starts, road.to) + 1)
+  // Z liczby sąsiadów robi się miejsce za ostatnim sąsiadem miasta…
+  var c = 1
+  while c < len(starts)
+    starts = replace_at(starts, c, at(starts, c) + at(starts, c - 1))
+    c = c + 1
+  // …a każdy wpisany sąsiad cofa je o jedno, aż zostanie miejsce pierwszego.
+  var cities = zeros(2 * len(country.roads))
+  for road in country.roads
+    from_place = at(starts, road.from) - 1
+    cities = replace_at(cities, from_place, road.to)
+    starts = replace_at(starts, road.from, from_place)
+    to_place = at(starts, road.to) - 1
+    cities = replace_at(cities, to_place, road.from)
+    starts = replace_at(starts, road.to, to_place)
+  return Neighbours(starts: starts, cities: cities)
+
+fn walk_from_first(cities: Int, neighbours: Neighbours) -> Walk
+  starts = neighbours.starts
+  near = neighbours.cities
+  // Miejsce pierwszego sąsiada, którego przejście jeszcze nie sprawdziło.
+  var unchecked = starts
+  var order = [1]
+  var entered = replace_at(zeros(cities + 1), 1, 1)
+  var parents = zeros(cities + 1)
+  var city = 1
+  while city > 0
+    place = at(unchecked, city)
+    if place == at(starts, city + 1)
+      city = at(parents, city)
+    else
+      unchecked = replace_at(unchecked, city, place + 1)
+      next = at(near, place)
+      if at(entered, next) == 0
+        order = order + [next]
+        entered = replace_at(entered, next, len(order))
+        parents = replace_at(parents, next, city)
+        city = next
+  return Walk(order: order, entered: entered, parents: parents)
+
+fn count_lost(cities: Int, neighbours: Neighbours, walk: Walk) -> List<Int>(len(value) == cities)
+  starts = neighbours.starts
+  near = neighbours.cities
+  order = walk.order
+  entered = walk.entered
+  parents = walk.parents
+  others = cities - 1
+  // Ile miast jest w gałęzi, która zaczyna się w tym mieście, razem z nim.
+  var sizes = zeros(cities + 1)
+  // Najwcześniej odwiedzone miasto, do którego prowadzi droga z tej gałęzi.
+  var earliest = entered
+  // Ile miast zablokowanie tego miasta odcina od miasta 1.
+  var cut = zeros(cities + 1)
+  var lost = zeros(cities + 1)
+  // Od końca, więc gałęzie, które wychodzą z miasta, są policzone przed nim.
+  var i = cities - 1
+  while i >= 0
+    city = at(order, i)
+    size = at(sizes, city) + 1
+    sizes = replace_at(sizes, city, size)
+    var first = at(earliest, city)
+    var place = at(starts, city)
+    end = at(starts, city + 1)
+    while place < end
+      neighbour = at(entered, at(near, place))
+      if neighbour < first
+        first = neighbour
+      place = place + 1
+    parent = at(parents, city)
+    sizes = replace_at(sizes, parent, at(sizes, parent) + size)
+    if first < at(earliest, parent)
+      earliest = replace_at(earliest, parent, first)
+    if first >= at(entered, parent)
+      cut = replace_at(cut, parent, at(cut, parent) + size)
+      lost = replace_at(lost, parent, at(lost, parent) + size * (others - size))
+    rest = others - at(cut, city)
+    lost = replace_at(lost, city, at(lost, city) + rest * (others - rest) + 2 * others)
+    i = i - 1
+  return without_first(lost)
+
+fn without_first(list: List<Int>) -> List<Int>(len(value) == len(list) - 1)
+  var out = []
+  var i = 1
+  while i < len(list)
+    out = out + [at(list, i)]
+    i = i + 1
+  return out
+
+fn zeros(count: Int) -> List<Int>(len(value) == count)
+  var out = []
+  while len(out) < count
+    out = out + [0]
+  return out

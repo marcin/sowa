@@ -1,0 +1,15 @@
+fn main(terminal: Terminal)
+  example run_main(input: "3 3 2 1\n1 4\n2 3\n1 -1\n").output == "TAK\nNIE\nTAK\n"
+  example
+    r = run_main(input: "3 3 2 1\n1 4\n")
+    r.code == 1
+    r.output == ""
+    r.errors == "na wejściu mają być cztery liczby o klubie, a po nich dwie liczby o każdej zmianie\n"
+  example
+    r = run_main(input: "3 1 2 1\n3 1\n")
+    r.code == 1
+    r.errors == "dla takiego rozmiaru stopy klub nie ma wszystkich pasujących łyżew\n"
+  example
+    r = run_main(input: "3 1 2 1\n1 -1\n")
+    r.code == 1
+    r.errors == "wypisało się więcej osób, niż było w klubie\n"

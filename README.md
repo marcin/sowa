@@ -155,6 +155,7 @@ A function that is allowed to send email can still send the wrong text. Sowa sho
 - [A to-do server](examples/todobackend/): SQLite, a REST API and HTMX.
 - [A PostgreSQL client](https://github.com/sowalang/postgres) written entirely in Sowa.
 - [An invoicing app for KSeF](examples/fakturownia_web/), the Polish e-invoicing system, with the [`sowa review` report](examples/fakturownia_web/PR.md) a human approves it from.
+- [Three programming olympiad problems](examples/oi/): they pass all the official tests, but two of them exceed the memory limit.
 - [A Sowa compiler written in Sowa](compiler-sowa/docs/compiler.md) that builds itself.
 
 [All examples](examples/README.md)
