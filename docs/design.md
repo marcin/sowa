@@ -635,7 +635,7 @@ fn handle(req: Request, db: Db) -> Response
 | `Unavailable` | 503 |
 
 - **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
-- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http` lub `Mailer` ([niżej](#zapytanie-które-czeka-na-sieć)).
+- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer` lub `Tcp` ([niżej](#zapytanie-które-czeka-na-sieć)).
 - **Długie liczenie wstrzymuje pozostałe zapytania**, bo program działa w jednym wątku. Chroni przed tym [`max_request_seconds`](#limity-programu-program-w-sowatoml).
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
@@ -656,7 +656,7 @@ W `[resources.test]` serwera nie ma. Przykład woła `handle` wprost: `handle(Re
 
 ##### Zapytanie, które czeka na sieć
 
-Gdy zapytanie czeka na odpowiedź z `Http` albo na wysłanie e-maila, serwer obsługuje następne. Kod wygląda zwyczajnie, bez `async` i bez blokad:
+Gdy zapytanie czeka na odpowiedź z `Http`, na wysłanie e-maila albo na serwer z `Tcp`, np. na PostgreSQL, serwer obsługuje następne. Kod wygląda zwyczajnie, bez `async` i bez blokad:
 
 ```
 fn send(number: String, db: Db, ksef: Http) -> Response
@@ -670,8 +670,8 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 
 - **Dane, które zapytanie przeczytało przed wysłaniem i zapisze po nim, są do jego końca jego.** Drugie kliknięcie „wyślij” dla tej samej faktury czeka, a potem widzi `sent: true`. Faktura nie wyjdzie dwa razy i żaden zapis nie zginie. Inna faktura nie czeka.
 - **Zwykły odczyt nigdy nie czeka.** Gdy zapytanie zapisało coś przed wysłaniem, inne mogą to już zobaczyć.
-- **`Http` i `Mailer` w `db.transaction` wstrzymują wszystkich**, bo transakcja trzyma całą bazę. Wysyłaj przed transakcją albo po niej. Transakcja, która wysyła coś w środku albo zapisuje do drugiej bazy, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
-- **Czekanie przez `Tcp` wstrzymuje wszystkich**, np. zapytanie do PostgreSQL. Zasób to jedno połączenie, więc i tak rozmawia przez nie jedno zapytanie naraz: od `open` do `done` albo `close`, także gdy w środku czeka na `Http`.
+- **`Http`, `Mailer` i `Tcp` w `db.transaction` wstrzymują wszystkich**, bo transakcja trzyma całą bazę. Wysyłaj przed transakcją albo po niej. Transakcja, która wysyła coś w środku albo zapisuje do drugiej bazy, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
+- **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Odczyt i zapis, które muszą być razem, wyślij w jednym zapytaniu SQL albo w `postgres.transaction`.
 - **Obcy serwer ma 10 s na odpowiedź.** Potem program dostaje `HttpError`. Czas, gdy serwer przez co najmniej sekundę zajmuje się czymś innym, np. długim liczeniem, się nie liczy.
 - **Dwa zapytania, które potrzebują nawzajem swoich danych**, nie czekają na siebie bez końca. Jedno może się skończyć błędem „wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci”.
 - **Zatrzymany program nie dokończy zapytań, które czekały.** Gdy faktura wyszła, a program stanął przed `save`, w bazie nie ma śladu wysyłki. Tak samo było, gdy zapytania szły po jednym.
@@ -733,15 +733,16 @@ fn count_people(db: Tcp) -> Int | postgres.QueryFailed | TcpError
 - **`url`** ma nazwę protokołu, serwer i port, a dalej to, co czyta biblioteka. Hasła tu nie ma: **`login_env`** wskazuje zmienną środowiskową z tekstem `użytkownik:hasło`.
 - **TLS jest obowiązkowy**, poza serwerem na tym samym komputerze. Certyfikat i nazwa serwera są zawsze sprawdzane i nie da się tego wyłączyć. Gdy certyfikat podpisał własny urząd firmy, jego plik podaje **`ca = "certs/ca.pem"`**. Z `ca` TLS jest obowiązkowy także na tym samym komputerze.
 - **Połączenie jest jedno** i zostaje otwarte do końca programu. Zerwane biblioteka otwiera od nowa.
+- **Serwer otwiera do 10 połączeń**, dopiero gdy są potrzebne. Jedna rozmowa, od `open()` do `done()` albo `close()`, ma połączenie dla siebie. Gdy wszystkie są zajęte, następna czeka w kolejce.
 
 | Metoda | Co robi |
 |---|---|
-| `open()` | łączy, jeśli trzeba; `true` to nowe połączenie, na którym trzeba się zalogować |
+| `open()` | zaczyna rozmowę i łączy, jeśli trzeba; `true` to nowe połączenie, na którym trzeba się zalogować |
 | `start_tls()` | przechodzi na TLS |
 | `push(bytes)` | dokłada dane do wysłania, nie czeka na odpowiedź |
 | `ask(bytes)` | wysyła dane i zwraca początek odpowiedzi |
 | `more()` | zwraca następny kawałek odpowiedzi |
-| `done()` | odpowiedź jest cała, połączenie czeka na następne zapytanie |
+| `done()` | odpowiedź jest cała, koniec rozmowy; połączenie czeka na następną |
 | `close()` | zamyka połączenie |
 | `url()`, `login()`, `needs_tls()` | ustawienia zasobu |
 | `remember(key, bytes)`, `recall(key)` | pamięć połączenia, np. numery zapamiętanych zapytań; znika razem z nim |
