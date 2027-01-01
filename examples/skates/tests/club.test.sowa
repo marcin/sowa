@@ -1,0 +1,98 @@
+fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(α) == len(changes)) | ChangeError
+  example enough_skates(Club(sizes: 1, pairs: 0, spare: 0), []) == []
+  // Każdy rozmiar z osobna ma dość łyżew, a dwa razem już nie.
+  example
+    club = Club(sizes: 3, pairs: 2, spare: 1)
+    enough_skates(club, joining([4, 3])) == [true, false]
+    enough_skates(club, joining([3, 3])) == [true, true]
+  // Nadmiar z rozmiarów 1 i 3 się sumuje. Jedna osoba z rozmiarem 2 wystarczy, żeby zabrakło łyżew.
+  example
+    club = Club(sizes: 4, pairs: 1, spare: 1)
+    enough_skates(club, joining([2, 0, 2])) == [true, true, true]
+    enough_skates(club, joining([2, 1, 2])) == [true, true, false]
+  // Między rozmiarami 4 i 9 nikogo nie ma, więc cztery wolne pary z tych rozmiarów zmniejszają nadmiar.
+  example
+    club = Club(sizes: 16, pairs: 1, spare: 4)
+    enough_skates(club, [Change(foot: 4, people: 5), Change(foot: 9, people: 5)]) == [true, true]
+  // Bez zapasu każdy rozmiar stopy liczy się osobno.
+  example enough_skates(Club(sizes: 2, pairs: 1, spare: 0), joining([1, 2])) == [true, false]
+  example
+    change = Change(foot: 1, people: 2)
+    enough_skates(Club(sizes: 1, pairs: 1, spare: 0), [change, change with people: -1]) == [false, true]
+    enough_skates(Club(sizes: 1, pairs: 1, spare: 0), [change, change with people: -2]) == [false, true]
+    enough_skates(Club(sizes: 1, pairs: 1, spare: 0), [change, change with people: -3]) == TooManyLeft
+  example enough_skates(Club(sizes: 2, pairs: 1, spare: 0), [Change(foot: 0, people: 1)]) == NoSuchFoot
+  example enough_skates(Club(sizes: 2, pairs: 1, spare: 0), [Change(foot: 3, people: 1)]) == NoSuchFoot
+  // Zapas większy niż liczba rozmiarów: żadna stopa nie ma wszystkich pasujących łyżew.
+  example enough_skates(Club(sizes: 2, pairs: 1, spare: 5), [Change(foot: 1, people: 1)]) == NoSuchFoot
+
+fn joining(people: List<Int(α >= 0 && α <= 1000)>) -> List<Change>
+  desc Po jednej zmianie na rozmiar stopy, od rozmiaru 1.
+  example joining([5]) == [Change(foot: 1, people: 5)]
+  var out = []
+  for count in people
+    out = out + [Change(foot: len(out) + 1, people: count)]
+  return out
+
+fn same_answers(feet: Int(α >= 1 && α <= 6), spare: Int(α >= 0 && α <= 3), pairs: Int(α >= 0 && α <= 3), moves: List<Int(α >= 0 && α <= 1000)>) -> Bool
+  desc Czy szybkie i wolne rozwiązanie dają to samo dla małego klubu, w którym feet rozmiarów stopy ma wszystkie łyżwy.
+  property same_answers(feet, spare, pairs, moves)
+  club = Club(sizes: feet + spare, pairs: pairs, spare: spare)
+  changes = small_changes(feet, moves)
+  return enough_skates(club, changes) == slow_enough_skates(club, changes)
+
+fn small_changes(feet: Int(α >= 1), moves: List<Int(α >= 0 && α <= 1000)>) -> List<Change>
+  desc Z każdej liczby robi zapisanie się albo wypisanie najwyżej 4 osób. Nikt nie wypisuje się z pustego klubu.
+  example small_changes(2, [7, 0]) == [Change(foot: 2, people: 3), Change(foot: 1, people: 0)]
+  example small_changes(1, [2, 9]) == [Change(foot: 1, people: 2), Change(foot: 1, people: -2)]
+  var people = repeated(0, feet)
+  var out = []
+  for move in moves
+    foot = move % feet
+    var count = move / feet % 5
+    if move / feet % 10 >= 5
+      count = -count
+    if at(people, foot) + count < 0
+      count = -at(people, foot)
+    people = replace_at(people, foot, at(people, foot) + count)
+    out = out + [Change(foot: foot + 1, people: count)]
+  return out
+
+fn repeated(value: Int, count: Int) -> List<Int>
+  example repeated(5, 2) == [5, 5]
+  var out = []
+  while len(out) < count
+    out = out + [value]
+  return out
+
+fn slow_enough_skates(club: Club, changes: List<Change>) -> List<Bool>
+  desc Po każdej zmianie rozdaje łyżwy od nowa.
+  example slow_enough_skates(Club(sizes: 2, pairs: 1, spare: 1), joining([3])) == [false]
+  var people = repeated(0, club.sizes)
+  var out = []
+  for change in changes
+    people = replace_at(people, change.foot - 1, at(people, change.foot - 1) + change.people)
+    out = out + [can_hand_out(club, people)]
+  return out
+
+fn can_hand_out(club: Club, people: List<Int>) -> Bool
+  desc
+    Rozdaje łyżwy od najmniejszych stóp, a każdemu najmniejszą pasującą parę.
+    people to liczba osób z każdym rozmiarem stopy, od rozmiaru 1.
+  example can_hand_out(Club(sizes: 2, pairs: 1, spare: 1), [2, 0])
+  example not can_hand_out(Club(sizes: 2, pairs: 1, spare: 1), [1, 2])
+  var left = repeated(club.pairs, club.sizes)
+  var foot = 0
+  while foot < len(people)
+    var waiting = at(people, foot)
+    var size = foot
+    while waiting > 0
+      if size > foot + club.spare || size == len(left)
+        return false
+      if at(left, size) > 0
+        left = replace_at(left, size, at(left, size) - 1)
+        waiting = waiting - 1
+      else
+        size = size + 1
+    foot = foot + 1
+  return true

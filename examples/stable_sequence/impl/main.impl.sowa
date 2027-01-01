@@ -1,0 +1,16 @@
+fn main(terminal: Terminal)
+  numbers = read(terminal) as Sequence or
+    terminal.write_error("na wejściu ma być długość ciągu, a po niej liczby od 1 do 100000000\n")
+    terminal.exit(1)
+    return
+  terminal.write(answer(longest_stable(numbers)))
+
+// Pętla po kawałkach nie trzyma w pamięci całego wejścia.
+fn read(terminal: Terminal) -> Sequence | InputError
+  var numbers = []
+  for chunk in terminal.chunks()
+    numbers = numbers + (try read_numbers(chunk))
+  return read_sequence(numbers)
+
+fn answer(kept: List<Int>) -> String
+  return to_string(len(kept)) + "\n" + join(kept.map(number => to_string(number)), " ") + "\n"

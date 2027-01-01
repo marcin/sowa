@@ -1,0 +1,6 @@
+desc Zadanie z finału XVI Olimpiady Informatycznej Juniorów: Stabilny ciąg.
+
+fn main(terminal: Terminal)
+  desc
+    Czyta ciąg z wejścia i usuwa z niego jak najmniej liczb, żeby stał się stabilny.
+    Wypisuje, ile liczb zostało, a w drugim wierszu ich numery.

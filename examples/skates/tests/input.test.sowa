@@ -1,0 +1,33 @@
+fn read_season(numbers: List<Int>) -> Season | InputError
+  example read_season([]) == WrongInput
+  example read_season([4, 0, 2]) == WrongInput
+  example read_season([4, 0, 2, 1]).changes == []
+  example read_season([4, -1, 2, 1]) == WrongInput
+  example read_season([4, 1, 2, 1, 3]) == WrongInput
+  example read_season([4, 1, 2, 1, 3, 5, 6]) == WrongInput
+  // Liczba rozmiarów, par, zapas i liczba osób poza zakresem z zadania.
+  example read_season([0, 0, 2, 0]) == WrongInput
+  example read_season([200001, 0, 2, 0]) == WrongInput
+  example read_season([4, 0, -1, 0]) == WrongInput
+  example read_season([4, 0, 1000000001, 0]) == WrongInput
+  example read_season([4, 0, 2, -1]) == WrongInput
+  example read_season([4, 1, 2, 1, 3, 1000000001]) == WrongInput
+  example read_season([4, 1, 2, 1, 3, -1000000001]) == WrongInput
+
+fn read_numbers(text: Bytes) -> List<Int> | InputError
+  example read_numbers(to_bytes("")) == []
+  example read_numbers(to_bytes(" \n\n")) == []
+  // Koniec wiersza z Windows, tabulator i brak końca ostatniego wiersza.
+  example read_numbers(to_bytes("1\r\n2\t3")) == [1, 2, 3]
+  example read_numbers(to_bytes("0 1090")) == [0, 1090]
+  example read_numbers(to_bytes("-4")) == [-4]
+  example read_numbers(to_bytes("-")) == WrongInput
+  example read_numbers(to_bytes("- 4")) == WrongInput
+  example read_numbers(to_bytes("--4")) == WrongInput
+  example read_numbers(to_bytes("4-4")) == WrongInput
+  example read_numbers(to_bytes("1.5")) == WrongInput
+  // Znaki tuż przed cyfrą 0 i tuż za cyfrą 9.
+  example read_numbers(to_bytes("1/5")) == WrongInput
+  example read_numbers(to_bytes("1:5")) == WrongInput
+  example read_numbers(to_bytes("999999999999999")) == [999999999999999]
+  example read_numbers(to_bytes("1000000000000000")) == WrongInput
