@@ -412,7 +412,7 @@ fn literals(p: &mut Project, reals: bool) {
             _ => {}
         }
     });
-    // `[3, 0.5]` to lista Float: bez tego `at(xs, 0) / n` dzieliłoby całkowicie.
+    // `[3, 0.5]` to lista Float: bez tego `at(xs, 0) / n` dzieliłoby całkowicie. W List<Int | Float> 3 zostaje.
     fn number(e: &mut Expr) -> &mut Expr {
         match e.kind {
             ExprKind::Neg(ref mut x) => number(x),
@@ -423,8 +423,9 @@ fn literals(p: &mut Project, reals: bool) {
         let ExprKind::List(xs) = &mut e.kind else { return };
         if xs.iter_mut().any(|x| matches!(number(x).kind, ExprKind::Float(_))) {
             for x in xs.iter_mut().map(number) {
-                if let ExprKind::Int(n) = x.kind {
-                    x.kind = ExprKind::Float(n.to_string());
+                match x.kind {
+                    ExprKind::Int(n) if !found.kept.contains(&(&raw const *x as usize)) => x.kind = ExprKind::Float(n.to_string()),
+                    _ => {}
                 }
             }
         }

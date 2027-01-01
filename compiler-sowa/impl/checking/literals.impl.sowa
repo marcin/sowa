@@ -4,14 +4,14 @@
 fn money_literals(env: names.Env, caps: List<Param>, files: List<SourceFile>, docs: List<List<Stmt>>) -> Literals
   real = reals_of(env, caps)
   var before = -1
-  var pass = LiteralPass(active: true, found: no_literals(), grown: empty_map(), wanted: empty_map())
+  var pass = LiteralPass(active: true, found: no_literals(), grown: empty_map(), wanted: empty_map(), item: false)
   while len(pass.grown) != before
     before = len(pass.grown)
     pass = next_pass(env, caps, real, files, docs, pass.grown)
   return pass.found
 
 fn no_literals() -> Literals
-  return Literals(money: empty_map(), int_float: empty_map(), int_money: empty_map())
+  return Literals(money: empty_map(), int_float: empty_map(), int_money: empty_map(), kept: empty_map())
 
 fn scenery(env: names.Env, project: load.Project) -> List<Param>
   match names.find_fn(env, "main")
@@ -29,7 +29,7 @@ fn next_pass(
   env: names.Env, caps: List<Param>, real: Reals, files: List<SourceFile>, docs: List<List<Stmt>>,
   grown: Map<Int, TypeExpr>
 ) -> LiteralPass
-  var s = new_state(env, LiteralPass(active: true, found: no_literals(), grown: grown, wanted: empty_map()))
+  var s = new_state(env, LiteralPass(active: true, found: no_literals(), grown: grown, wanted: empty_map(), item: false))
   for file in files
     for t in file.tests
       if real_test(real, t.steps)

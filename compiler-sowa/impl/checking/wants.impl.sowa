@@ -16,12 +16,12 @@ fn want(s: State, e: Expr, shape: TypeExpr) -> State
     return out
   match e.kind
     DecLit =>
-      if money && not float
+      if money && not float && not has_key(out.literals.found.kept, e.id)
         return out with literals: found_money(out.literals, e.id)
       return out
     IntLit =>
       // `as Float or 1`, `x = 1` dla zmiennej Float albo Money: bez tego dalsze `/ 2` dzieliłoby całkowicie.
-      if has_name(shapes, "Int") || money == float
+      if has_name(shapes, "Int") || money == float || has_key(out.literals.found.kept, e.id)
         return out
       return out with literals: found_int(out.literals, e.id, float)
     Negate n => return want(out, n.value, shape)
@@ -37,7 +37,7 @@ fn want(s: State, e: Expr, shape: TypeExpr) -> State
     ListLit l =>
       for item in args_at(shapes, "List", 0)
         for x in l.items
-          out = want(out, x, item)
+          out = keep(want(out, x, item), x, item)
       return out
     Call c =>
       if has_key(out.env.fns, c.name)
@@ -49,6 +49,39 @@ fn want(s: State, e: Expr, shape: TypeExpr) -> State
         ValueAlt v => return want(out, v.value, shape)
         _ => return out
     _ => return out
+
+// e to element listy albo wartość słownika, a shape to typ elementu z miejsca tej listy. Gdy shape przyjmuje
+// i taki literał, i kwotę albo Float, literał zostaje sobą: `[1, price]` w List<Int | Money> zaczyna się
+// od Int. Wcześniej mógł dostać typ sąsiada (want_same), bo miejsca listy jeszcze nie było widać.
+// W `at([3, price], 0) / n` lista nie ma swojego typu, więc 3 to kwota i dzielenie nie ucina groszy.
+fn keep(s: State, e: Expr, shape: TypeExpr) -> State
+  if not s.literals.active || s.literals.item || not is_literal(e)
+    return s
+  shapes = flat(s.env, shape)
+  money = has_name(shapes, "Money")
+  float = has_name(shapes, "Float")
+  match e.kind
+    Negate n => return keep(s, n.value, shape)
+    Binary b => return keep(keep(s, b.left, shape), b.right, shape)
+    IntLit =>
+      if has_name(shapes, "Int") && (float || money)
+        return s with literals: kept_as_is(s.literals, e.id)
+      return s
+    DecLit =>
+      if float && money
+        return s with literals: kept_as_is(s.literals, e.id)
+      return s
+    _ => return s
+
+fn in_item(l: LiteralPass, item: Bool) -> LiteralPass
+  return l with item: item
+
+fn kept_as_is(l: LiteralPass, id: Int) -> LiteralPass
+  f = l.found
+  return l with found: Literals(
+    money: drop_key(f.money, id), int_float: drop_key(f.int_float, id), int_money: drop_key(f.int_money, id),
+    kept: put(f.kept, id, true)
+  )
 
 fn args_of(shape: TypeExpr) -> List<TypeExpr>
   match shape
@@ -100,7 +133,8 @@ fn want_call(s: State, c: Call, shape: TypeExpr, shapes: List<TypeExpr>) -> Stat
   if (count == 2 && contains(["round", "sort_by", "drop_key"], c.name)) || (count == 1 && contains(["abs", "distinct"], c.name))
     return want(s, at(c.args, 0).value, shape)
   if (count == 1 && c.name == "sum") || (count == 2 && c.name == "at")
-    return want(s, at(c.args, 0).value, list_of(shape))
+    out = want(s with literals: in_item(s.literals, true), at(c.args, 0).value, list_of(shape))
+    return out with literals: in_item(out.literals, s.literals.item)
   if count != 3 || not contains(["put", "replace_at"], c.name)
     return s
   var values = args_at(shapes, "Map", 1)
@@ -108,7 +142,7 @@ fn want_call(s: State, c: Call, shape: TypeExpr, shapes: List<TypeExpr>) -> Stat
     values = args_at(shapes, "List", 0)
   var out = want(s, at(c.args, 0).value, shape)
   for x in values
-    out = want(out, at(c.args, 2).value, x)
+    out = keep(want(out, at(c.args, 2).value, x), at(c.args, 2).value, x)
   return out
 
 fn want_method(s: State, m: MethodCall, shape: TypeExpr, shapes: List<TypeExpr>) -> State

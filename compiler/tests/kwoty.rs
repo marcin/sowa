@@ -2,6 +2,8 @@
 // w programie wykonanym od razu i przez rustc.
 mod wspolne;
 use wspolne::*;
+#[path = "wspolne/literaly.rs"]
+mod literaly;
 
 const PROGRAM: &str = r#"fn literal_po(net: Money) -> Money
   var x = net
@@ -132,6 +134,19 @@ fn literal_bierze_typ_z_miejsca() {
     assert_eq!(fast.code, Some(0), "{}", fast.stderr);
     assert_eq!(fast.text(), OUT);
     same("sowa run", &fast, &sowa(&dir, &["run", "--release"], b""));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// W List<Int | Money> literał zostaje Int także obok kwoty, tak samo jak zmienna Int.
+#[test]
+fn literal_zostaje_gdy_lista_przyjmuje_oba() {
+    let dir = files("literaly", literaly::PROJECT);
+    let vm = sowa(&dir, &["run"], b"");
+    assert_eq!(vm.code, Some(0), "{}", vm.stderr);
+    assert_eq!(vm.text(), literaly::OUT);
+    for exe in build(&dir) {
+        same(&exe.display().to_string(), &vm, &run(std::process::Command::new(&exe), b""));
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
