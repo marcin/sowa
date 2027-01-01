@@ -128,6 +128,10 @@ fn pomoc_i_nieznany_jezyk() {
     let commands = |text: &str| names(text).into_iter().filter(|n| ["ask", "add", "build", "check", "review", "run", "test"].contains(&n.as_str())).count();
     assert!(commands(&en) >= 7 && commands(&en) == commands(&pl), "{:?}\n{:?}", names(&en), names(&pl));
 
+    let version = format!("sowa {}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(sowa_in(&["--version"], None), (Some(0), version.clone()));
+    assert_eq!(sowa_in(&["--version"], Some("pl")), (Some(0), version));
+
     for (args, lang) in [(vec!["check", "--lang", "de"], None), (vec!["check"], Some("de"))] {
         let (code, text) = sowa_in(&args, lang);
         assert_eq!((code, text.contains("unknown language de: --lang and SOWA_LANG take en or pl")), (Some(2), true), "{args:?}: {text}");

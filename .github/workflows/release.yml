@@ -1,0 +1,132 @@
+# Gotowe pliki sowa dla macOS i Linuksa, które pobiera install.sh.
+#
+# Tag, np. v0.3.0, buduje je, sprawdza i zakłada szkic wydania. Publikuje go człowiek.
+# PR, który zmienia budowanie, instalację albo numer wersji, buduje i sprawdza to samo, ale nic nie wydaje.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [install.sh, .github/workflows/release.yml, compiler/build.rs, compiler/Cargo.toml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        # Program działa na systemie z tą samą albo nowszą glibc, więc pliki dla Linuksa powstają
+        # w obrazie ze starą, 2.28. Wystarcza to od Debiana 10, Ubuntu 20.04 i RHEL 8.
+        # Akcje mają commit, a obrazy skrót (2026.12.31-1), bo tag ktoś może przesunąć na inny kod.
+        include:
+          - { name: macos-arm64, os: macos-26 }
+          - { name: macos-x86_64, os: macos-15-intel }
+          - { name: linux-x86_64, os: ubuntu-24.04, image: "quay.io/pypa/manylinux_2_28_x86_64@sha256:25f75f7332e4b98ba5076ee23a4214d7e4234a558dd926fc547dac0b6f7400be" }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, image: "quay.io/pypa/manylinux_2_28_aarch64@sha256:457de0f08c04a2e0ad0949feb63463c9793f112da2c169fdb8d224c9b5ea7627" }
+    name: build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Tag zgodny z wersją w Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' compiler/Cargo.toml)
+          echo "tag $GITHUB_REF_NAME, Cargo.toml $version"
+          [ "$GITHUB_REF_NAME" = "v$version" ]
+
+      - name: Rust
+        if: matrix.image
+        run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Plik do pobrania
+        env:
+          FILE: sowa-${{ matrix.name }}.tar.gz
+        run: |
+          cargo build --release --locked --manifest-path compiler/Cargo.toml
+          mkdir dist
+          cp compiler/target/release/sowa LICENSE dist
+          cd dist
+          tar -czf "$FILE" sowa LICENSE
+          if command -v sha256sum > /dev/null; then sha256sum "$FILE"; else shasum -a 256 "$FILE"; fi | tee "$FILE.sha256"
+          ls -l
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sowa-${{ matrix.name }}
+          path: dist/sowa-*
+          if-no-files-found: error
+
+  # Instalacja tak jak u użytkownika: pusty katalog domowy i komputer, na którym nie widać Rusta.
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+    name: install ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: install.sh i przykłady bez Rusta
+        run: |
+          mkdir home
+          cat > clean.sh <<'END'
+          exec env -i HOME="$PWD/home" PATH="$PWD/home/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin" "$@"
+          END
+          if sh clean.sh sh -c 'command -v rustc'; then exit 1; fi
+          sh clean.sh SOWA_DOWNLOAD="file://$PWD/dist" sh install.sh
+          [ "$(ls -A home/.local/bin)" = sowa ]
+          for d in hello invoices transfer weather; do
+            sh clean.sh sowa check "examples/$d"
+            sh clean.sh sowa test "examples/$d"
+          done
+          echo Martha | sh clean.sh sowa run examples/hello | grep 'Witaj, Martha!'
+
+      - name: Kod maszynowy bez Rusta
+        if: matrix.os == 'macos-26'
+        run: |
+          sh clean.sh sowa build --native examples/hello
+          echo Martha | examples/hello/.sowa/app | grep 'Witaj, Martha!'
+
+      - name: Stary Linux i Linux, którego nie obsługujemy
+        if: runner.os == 'Linux'
+        run: |
+          shellcheck install.sh
+          docker run --rm -v "$PWD:/repo" -w /repo debian:10-slim home/.local/bin/sowa test examples/transfer
+          if docker run --rm -v "$PWD:/repo:ro" -w /repo alpine sh install.sh 2> alpine.txt; then exit 1; fi
+          grep musl alpine.txt
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Szkic wydania
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Sowa $GITHUB_REF_NAME" --generate-notes dist/* install.sh

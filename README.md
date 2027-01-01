@@ -76,20 +76,21 @@ The results are compared on random inputs, so no difference there is a strong hi
 
 ## Quick start
 
-You need [Rust](https://rustup.rs). Building the compiler takes about 30 seconds on an Apple M3 Ultra, longer on a slower machine:
+On macOS and Linux, without Rust:
 
 ```sh
+curl -fsSL https://sowalang.org/install | sh
 git clone https://github.com/sowalang/sowa
-cd sowa
-cargo build --release --manifest-path compiler/Cargo.toml
-compiler/target/release/sowa run examples/hello
+sowa run sowa/examples/hello
 ```
+
+The [install script](install.sh) puts one program in `~/.local/bin` and changes nothing else. `sowa check`, `sowa test` and `sowa run` work right away. `sowa build` needs [Rust](https://rustup.rs), except with `--native` on macOS with Apple Silicon. Programs with a database use the system’s SQLite. A minimal Linux, such as a Docker image, may lack it: on Debian and Ubuntu, install `libsqlite3-0`. You can also [build the compiler yourself](compiler/README.md).
 
 You don’t have to learn the syntax. Paste this to your agent:
 
 ```text
-Clone https://github.com/sowalang/sowa and build the compiler from the compiler/ directory.
-Read AGENTS.md and docs/specification.md, and look at examples/invoices.
+Install Sowa: curl -fsSL https://sowalang.org/install | sh
+Clone https://github.com/sowalang/sowa. In that repository, read AGENTS.md and docs/specification.md, and look at examples/invoices.
 Then write a program in Sowa that … For approval, show me only the files in src/.
 ```
 
@@ -196,7 +197,7 @@ The docs are in Polish for now. Compiler messages are in English. To get them in
 
 ## Status
 
-Version 0.2, early stage: the syntax may still change. On every PR, CI checks and tests all the projects in [examples/](examples/README.md), as well as Doom and another game, [tasman](https://github.com/sowalang/tasman1). `sowa build` uses Rust. Faster builds without it (`--native`) work only on macOS with Apple Silicon for now.
+Version 0.3, early stage: the syntax may still change. On every PR, CI checks and tests all the projects in [examples/](examples/README.md), as well as Doom and another game, [tasman](https://github.com/sowalang/tasman1). `sowa build` uses Rust. Faster builds without it (`--native`) work only on macOS with Apple Silicon for now.
 
 Comments and criticism are welcome in [Issues](https://github.com/sowalang/sowa/issues).
 

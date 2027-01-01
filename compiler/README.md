@@ -8,8 +8,15 @@ Najprostszy kompilator, który wystarcza, żeby sprawdzić, przetestować i uruc
 
 ## Użycie
 
+Gotowy program instaluje [install.sh](../install.sh): `curl -fsSL https://sowalang.org/install | sh`. Kto zmienia kompilator, buduje go sam i potrzebuje do tego [Rusta](https://rustup.rs). Trwa to ok. 30 sekund na Apple M3 Ultra, na słabszym komputerze dłużej:
+
 ```
-cargo build --release --manifest-path compiler/Cargo.toml
+cargo build --release --manifest-path compiler/Cargo.toml   # powstaje compiler/target/release/sowa
+```
+
+Polecenia:
+
+```
 sowa check [KATALOG]               # sprawdza projekt i szuka dowodów dla linii proof
 sowa test [KATALOG]                # przykłady, property i proof (po 100 przypadków), warunki wyniku (po 10), bloki sowa z docs/
 sowa test --cases 100 [KATALOG]    # warunki wyniku na 100 przypadkach; na stałe: [test] cases w sowa.toml
@@ -30,6 +37,7 @@ sowa check --ci [KATALOG]          # czy specyfikacja nie zmieniła się po zatw
 sowa check --approved-at REF       # to samo bez GitHuba: REF to zatwierdzony commit
 sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.sowa/app.js
 sowa --lang pl check [KATALOG]     # komunikaty po polsku, działa z każdym poleceniem; na stałe: SOWA_LANG=pl
+sowa --version                     # wersja kompilatora
 ```
 
 **Język komunikatów.** Domyślnie `sowa` pisze po angielsku. Opcja `--lang` (`en` albo `pl`) jest ważniejsza niż `SOWA_LANG`. Program zbudowany w Sowie też czyta `SOWA_LANG` i w tym języku podaje własne błędy, np. dzielenie przez zero. Plik programu jest w obu językach ten sam. Wyniki w tej dokumentacji są po polsku.
@@ -135,6 +143,14 @@ Workflow tego repozytorium to [.github/workflows/sowa.yml](../.github/workflows/
 Obok, w zadaniu `speed`, [tools/speed/run.sh](../tools/speed/run.sh) porównuje szybkość programów z kompilatora z `main` i z PR ([jak to działa](../docs/performance.md#czy-zmiana-w-kompilatorze-nie-spowalnia-programów)). Gałąź `main` wymaga jednego sprawdzenia, `sowa`, a ono przechodzi, gdy przeszły `tests` i `speed`. Oba komentarze w PR wstawia program w Sowie, [tools/comment](../tools/comment/).
 
 Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w [docs/compilation.md](../docs/compilation.md).
+
+## Nowa wersja
+
+1. W PR zmień `version` w `Cargo.toml` i `Cargo.lock` oraz wersję w `README.md` i `README.pl.md`. CI zbuduje pliki dla macOS i Linuksa, na ARM i x86-64, i sprawdzi instalację na komputerze bez Rusta.
+2. Po scaleniu oznacz commit z `main` tagiem z tą samą wersją: `git tag v0.3.0 && git push origin v0.3.0`.
+3. CI zakłada szkic wydania z tymi plikami, ich SHA-256 i `install.sh`. Uzupełnij opis i opublikuj szkic. Od tej chwili instaluje się nowa wersja.
+
+Pliki buduje [release.yml](../.github/workflows/release.yml).
 
 ## Pliki
 
