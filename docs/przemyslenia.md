@@ -475,7 +475,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - 8080, 8000, 5000 i 3000: często zajmują je inne narzędzia (Tomcat, serwer z Pythona, AirPlay na macOS, Node),
   - 7692, czyli SOWA na klawiaturze telefonu: trudniej zapamiętać,
   - domyślny adres `0.0.0.0`: program byłby widoczny w sieci, choć nikt tego nie wpisał.
-- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
+- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http` albo `Mailer` ([przemyslenia2027.md](przemyslenia2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
 - **Wspólny zapis w serwerze (2026-12-29).** Zatwierdzenie w SQLite trwa dłużej niż sam zapis, więc zapytania, które przyszły w tej samej chwili, serwer zatwierdza razem. Odpowiedzi wysyła dopiero potem, więc klient nie dowie się o zapisie, którego nie ma w bazie. Gdy coś się nie uda, serwer cofa całość i obsługuje te same zapytania od nowa, każde osobno. Może tak zrobić, bo żadna zmienna programu nie przeżywa zapytania, a przed każdym działaniem poza bazą (plik, `Http`, wiersz na ekranie) wspólny zapis jest przerywany. W programie i w języku nic się nie zmienia. Razem z dwiema następnymi decyzjami dodawanie w `todobackend` przyspieszyło przy 8 połączeniach z 38 do 75 tys. na sekundę. Ograniczenie: gdy razem z zapisem przyjdzie wolne zapytanie, odpowiedź na zapis czeka, aż ono się skończy, a baza jest przez ten czas zablokowana dla zapisów z innych programów. Odrzucone:
@@ -698,7 +698,7 @@ Warianty z danymi, blok po `=>` i `[resources.test]` są już w specyfikacji. Na
 
 Pomysł na później: klient aplikacji pisze w Sowie własną regułę, np. rabat, a serwer ją kompiluje i uruchamia albo kompiluje do WASM. Pytanie: czy łatwo dodać to jako opcję kompilatora?
 
-Wniosek: dostęp do bazy, sieci i plików Sowa blokuje prawie za darmo, bo uprawnień nie da się utworzyć w kodzie. Pętli bez końca, zużycia pamięci i błędu w samym kompilatorze typy nie powstrzymają. To wymaga backendu WASM z limitami.
+Wniosek: dostęp do bazy, sieci i plików Sowa blokuje prawie za darmo, bo uprawnień nie da się utworzyć w kodzie. Pętli bez końca i zużycia pamięci typy nie powstrzymają, ale robią to [limity programu](zalozenia.md#limity-programu-program-w-sowatoml) (od 2027-01-01). Błędu w samym kompilatorze nie powstrzyma ani jedno, ani drugie. To wymaga backendu WASM.
 
 **Co już jest:** limity czasu i pamięci całego programu, `[program]` w `sowa.toml` i zmienne `SOWA_MAX_*` ([opis](zalozenia.md#limity-programu-program-w-sowatoml)). Działają w zwykłym programie, bez WASM, i zatrzymują pętlę bez końca oraz program połykający pamięć. Nie chronią przed błędem w kompilatorze ani przed biblioteką w Ruście, więc reszta tej sekcji jest nadal aktualna.
 
@@ -984,7 +984,7 @@ Dalszy plan, każdy krok osobno i z pomiarem:
 
 1. Zadanie w tle: `task = threads.start(() => train(data))`, a potem `task.wait()`. Zadanie kończy się najpóźniej razem z funkcją, która je uruchomiła.
 2. Kolejka `Queue<T>`: wspólny stan trzyma jedno zadanie, a inne do niego piszą. Zakleszczenie nadal będzie możliwe.
-3. Serwer, który obsługuje inne zapytania, gdy jedno czeka na `Http`. Propozycja jest w [przemyslenia2027.md](przemyslenia2027.md).
+3. Serwer, który obsługuje inne zapytania, gdy jedno czeka na `Http`: **zrobione** ([przemyslenia2027.md](przemyslenia2027.md)).
 4. Liczenie na karcie graficznej: najpierw tablice `Float32`, potem działania na całych tablicach, a na końcu uprawnienie `Gpu`.
 
 ## Biblioteki w Ruście (2026-12-31)
@@ -1069,5 +1069,5 @@ Odłożone:
   - `Random` z `int(min, max)` i `choice(lista)`, ziarno z `seed` albo `seed_env`: czy bez ziarna losować z zegara?
   - `terminal.exit(code)`: czy kod wyjścia ma raczej wynikać z wyniku `main`?
   - wbudowane `at`, `join`, `split`, `chars`, `char`: nazwy i czy `at` poza listą to błąd programu, czy `Option`?
-  - pauza (`clock.sleep(ms)`?), żeby tempo animacji ustawiać w Sowie.
+  - pauza (`clock.sleep(ms)`?), żeby tempo animacji ustawiać w Sowie. Potrzebuje jej też serwer ([przemyslenia2027.md](przemyslenia2027.md#otwarte-pytania)).
 - **Komentarze:** `//` czy `--`? (Nie `#`.)

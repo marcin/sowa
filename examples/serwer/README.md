@@ -10,16 +10,12 @@ W katalogu głównym repozytorium:
 
 ```
 cargo build --release --manifest-path compiler/Cargo.toml
-compiler/target/release/sowa run examples/serwer
+compiler/target/release/sowa run examples/serwer > /dev/null
 ```
 
 Potem otwórz http://127.0.0.1:7777/. Zamiast `run` można `build`, a potem `examples/serwer/.sowa/app_rs`. Baza to plik `examples/serwer/serwer.db`.
 
-Serwer wypisuje każde żądanie, także pytania o stan kuriera, a tych są **dziesiątki tysięcy na jedno wolne żądanie**. Żeby ich nie widzieć:
-
-```
-compiler/target/release/sowa run examples/serwer | grep --line-buffered -v ' /kurier/'
-```
+Bez `> /dev/null` serwer wypisuje każde żądanie, także pytania o stan kuriera, a tych są **dziesiątki tysięcy na jedno wolne żądanie**. Błędy programu widać zawsze.
 
 ## Na co patrzeć
 
@@ -37,7 +33,7 @@ Każde kończy się po około 3 s, a nie jedno po drugim.
 
 ## Skąd wolny kurier
 
-Sowa nie ma `sleep`. Wolny obcy serwer gra więc ten sam program: zasób `kurier` w `sowa.toml` to `Http` z adresem samego serwera. `POST /kurier/zlecenia` zapisuje czas przyjęcia, a `GET /kurier/zlecenia/{numer}` odpowiada „w drodze”, dopóki nie miną 3 sekundy zegara. Żądanie, które zamówiło kuriera, pyta w pętli, najdłużej 10 sekund. Zmieniając port, zmień go w `kurier` i w `web`.
+Sowa nie ma `sleep` ([otwarte pytanie](../../docs/przemyslenia2027.md#otwarte-pytania)). Wolny obcy serwer gra więc ten sam program: zasób `kurier` w `sowa.toml` to `Http` z adresem samego serwera. `POST /kurier/zlecenia` zapisuje czas przyjęcia, a `GET /kurier/zlecenia/{numer}` odpowiada „w drodze”, dopóki nie miną 3 sekundy zegara. Żądanie, które zamówiło kuriera, pyta w pętli, najdłużej 10 sekund. Zmieniając port, zmień go w `kurier` i w `web`.
 
 Serwer musi mieć włączone czekanie na sieć: z `SOWA_THREADS=1` wołanie samego siebie nie dostanie odpowiedzi.
 
