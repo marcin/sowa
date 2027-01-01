@@ -320,6 +320,19 @@ b2 = { type = "Http", fake = "dobra" }
     const WEB_CODE: &str = "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  return Accepted\n";
 
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        // W funkcji, także w tests/, wynik warunku ginie. W `example` i w `test` to sprawdzenie, więc nie ma błędu.
+        (
+            "warunek-w-osobnej-linii",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", "fn main(terminal: Terminal)\nfn twice(n: Int) -> Int\n  example\n    for x in [1, 2]\n      twice(x) == x + x\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn twice(n: Int) -> Int\n  n != 7\n  n >= 0 && n < 9 || n == 20\n  not (n == 3)\n  n is Int(value > 0)\n  for x in [1, 2]\n    if x == 1\n      x == n\n  all = [1, 2].map(x =>\n    x < n\n    return x\n  )\n  n + len(all) == 4\n  return n * 2\n",
+                ),
+                ("tests/main.test.sowa", "fn helper(n: Int) -> Int\n  twice(n) == 5\n  return n\n\ntest Pomocnicza\n  for x in [1, 2]\n    helper(x) == x\n"),
+            ],
+        ),
         (
             "naglowki",
             &[

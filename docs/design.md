@@ -24,6 +24,8 @@ fn apply_discount(total: Money, pct: Percent) -> Money
   return total - total * pct / 100
 ```
 
+Warunek w osobnej linii funkcji, np. `total > 0`, to błąd kompilacji, bo jego wynik ginie. Trzeba go zwrócić przez `return` albo użyć w `if`. W `test` i w `example` na kilka linii taka linia jest [sprawdzeniem](#test-z-kilku-kroków-test).
+
 ### Typy z warunkami
 
 W nawiasie za typem piszesz zwykły warunek. Sprawdzaną wartość oznaczasz **`value`** albo **własną nazwą** (zapis lambdy).
@@ -1021,6 +1023,7 @@ fn ksef_fake(req: HttpRequest) -> HttpResponse
 ```
 
 - Cała funkcja stoi w jednym miejscu: sygnatura, `desc`, `why`, testy i ciało. W `src/` nie ma po niej śladu.
+- Funkcja pomocnicza zwraca wynik, a porównuje go test. Porównanie w osobnej linii funkcji to [błąd kompilacji](#funkcje).
 - Plik może się nazywać dowolnie. Katalog liczy się tak jak w `src/`: funkcja z `tests/sales/` nazywa się `sales.nazwa`.
 - Może wołać każdą funkcję programu, także prywatną z `impl/`.
 - Nową funkcję wolno dopisać zawsze. Zmiana albo usunięcie ciała działa jak zmiana testu: w `sowa review` jest „usuniętym testem”, a po zatwierdzeniu PR wymaga zgody.

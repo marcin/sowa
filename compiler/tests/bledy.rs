@@ -1571,6 +1571,59 @@ fn ile(x: Int | BladWierszy) -> String
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// W funkcji wynik warunku w osobnej linii ginie. W teście taka linia jest sprawdzeniem (testy.rs).
+#[test]
+fn warunek_w_osobnej_linii() {
+    check(
+        "warunek",
+        r#"type Kolor = Red | Green
+
+fn porownania(n: Int, name: String, k: Kolor | NoValue)
+  n == 1 // błąd: wynik tego warunku ginie: napisz przed nim `return` albo `if` lub przenieś go do testu
+  name != "a" // błąd: ginie
+  n >= 0 // błąd: ginie
+  k is Kolor // błąd: ginie
+  k is not NoValue // błąd: ginie
+  not contains(name, "a") // błąd: ginie
+  n > 0 && n < 9 // błąd: ginie
+  len(name) == 0 || n == 0 // błąd: ginie
+
+fn bloki(items: List<Int>, text: String) -> Int
+  for n in items
+    n == 1 // błąd: ginie
+  var i = 0
+  while i < 3
+    i = i + 1
+    i < 2 // błąd: ginie
+  if i == 3
+    i == 4 // błąd: ginie
+  else
+    i == 5 // błąd: ginie
+  match parse_int(text)
+    Int n => n == 1 // błąd: ginie
+    NotANumber =>
+      i == 6 // błąd: ginie
+  n = parse_int(text) as Int or
+    i == 7 // błąd: ginie
+    return 0
+  all = items.map(x =>
+    x == 8 // błąd: ginie
+    return x
+  )
+  return n + len(all)
+
+fn uzyte(n: Int, items: List<Int>, terminal: Terminal) -> Bool
+  small = n < 9
+  if n == 1
+    terminal.write("a")
+  while n > 100
+    return false
+  some = items.filter(x => x == n)
+  return small && len(some) > 0
+"#,
+    );
+}
+
 #[test]
 fn podmiana_elementu_listy() {
     check(

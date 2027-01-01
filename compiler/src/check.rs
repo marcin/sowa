@@ -183,6 +183,15 @@ fn scope(ps: &[Param]) -> Scopes {
     sc
 }
 
+// Porównanie, `is` albo warunek z `&&`, `||` i `not`.
+fn is_condition(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Bin { op, .. } => matches!(*op, "==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||"),
+        ExprKind::Is { .. } | ExprKind::Not(_) => true,
+        _ => false,
+    }
+}
+
 // Kroki testów nie stoją w żadnej funkcji.
 fn no_fn() -> FnDecl {
     FnDecl {
@@ -1181,6 +1190,14 @@ impl<'a> Ck<'a> {
             }
             Stmt::Expr { expr, line } => {
                 self.expr(expr, sc, f, d);
+                // W teście taka linia jest sprawdzeniem (d bez nazwy), a w funkcji nic nie robi.
+                if !d.name.is_empty() && is_condition(expr) {
+                    let m = tr(
+                        "the result of this condition is lost: write `return` or `if` before it, or move it to a test",
+                        "wynik tego warunku ginie: napisz przed nim `return` albo `if` lub przenieś go do testu",
+                    );
+                    self.err(&f.path, *line, m);
+                }
                 // Z przyzwyczajenia: put(m, k, v) albo replace_at(xs, i, v) jako instrukcja nic nie zmienia.
                 let call = match &expr.kind {
                     ExprKind::Call { name, args } => Some((name.as_str(), args.first().map(|a| &a.value))),
