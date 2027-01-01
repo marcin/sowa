@@ -197,6 +197,79 @@ fn read(line: String) -> String
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// W JSON-ie lista to tylko [...], także w polu rekordu i w unii ze słownikiem. Obiekt z kluczami 0, 1, ... jest listą
+// tylko w formularzu, gdzie tak zapisuje się items[0]=5.
+#[test]
+fn obiekt_to_nie_lista() {
+    let src = r#"type Box
+  id: Int
+  items: List<Int>
+type Errors
+  found: List<Int> | Map<String, Int>
+type Nested
+  size: Int
+  rows: List<List<Int> | Map<String, Int>>
+
+fn main(db: Db, terminal: Terminal)
+"#;
+    let imp = r#"fn main(db: Db, terminal: Terminal)
+  for line in terminal.lines()
+    terminal.write(read(line) + "\n")
+
+fn read(line: String) -> String
+  errors = line as Errors or return nested(line)
+  return kind(errors.found) + to_json(errors)
+
+fn nested(line: String) -> String
+  nested = line as Nested or return box(line)
+  var out = ""
+  for row in nested.rows
+    out = out + kind(row)
+  return out + to_json(nested)
+
+fn box(line: String) -> String
+  return to_json(line as Box or return "nie")
+
+fn kind(found: List<Int> | Map<String, Int>) -> String
+  match found
+    List xs => return "lista " + to_string(len(xs)) + " "
+    Map m => return "słownik " + to_string(len(m)) + " "
+"#;
+    let dir = files("json-obiekt", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
+    let cases = [
+        (r#"{"id":1,"items":[]}"#, r#"{"id":1,"items":[]}"#),
+        (r#"{"id":1,"items":[5]}"#, r#"{"id":1,"items":[5]}"#),
+        (r#"{"id":1,"items":{}}"#, "nie"),
+        (r#"{"id":1,"items":{"0":5}}"#, "nie"),
+        // Nieznane pole kieruje odczyt na drugą, wolniejszą drogę.
+        (r#"{"id":1,"x":1,"items":{}}"#, "nie"),
+        (r#"{"found":[]}"#, r#"lista 0 {"found":[]}"#),
+        (r#"{"found":{}}"#, r#"słownik 0 {"found":{}}"#),
+        (r#"{"x":1,"found":{}}"#, r#"słownik 0 {"found":{}}"#),
+        (r#"{"found":{"0":5}}"#, r#"słownik 1 {"found":{"0":5}}"#),
+        (r#"{"found":{"a":5}}"#, r#"słownik 1 {"found":{"a":5}}"#),
+        (r#"{"found":{"0":"x"}}"#, "nie"),
+        (r#"{"size":4,"rows":[{},[],{"1":2},[3]]}"#, r#"słownik 0 lista 0 słownik 1 lista 1 {"size":4,"rows":[{},[],{"1":2},[3]]}"#),
+        ("id=1&items[0]=5&items[1]=6", r#"{"id":1,"items":[5,6]}"#),
+        ("id=1&items.0=5", r#"{"id":1,"items":[5]}"#),
+        ("id=1&items[a]=5", "nie"),
+    ];
+    let input: String = cases.iter().map(|(line, _)| format!("{}\n", line)).collect();
+    let mut ways = vec![&["run"][..], &["run", "--release"]];
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        ways.push(&["run", "--native"]);
+    }
+    for args in ways {
+        let r = sowa(&dir, args, input.as_bytes());
+        assert_eq!(r.code, Some(0), "{:?}: {}", args, r.stderr);
+        for ((line, want), got) in cases.iter().zip(r.text().lines()) {
+            assert_eq!(got, *want, "{:?}: {:?}", args, line);
+        }
+        assert_eq!(r.text().lines().count(), cases.len(), "{:?}", args);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Czas odczytu rośnie razem z długością danych, a nie z jej kwadratem ani z liczbą dróg przez typy. Inaczej jedno
 // krótkie zapytanie zatrzymałoby serwer: te dane dawniej czytały się minutami albo bez końca.
 #[test]

@@ -4043,7 +4043,7 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
                 return as_rec(d, &r, t);
             }
             if target_list(d) || target_map(d) {
-                return as_json(d, t);
+                return from_text(d, t, JSON_DEPTH);
             }
         }
         conform_s(d, v.clone(), "")
@@ -4053,13 +4053,6 @@ pub fn as_(d: &Ty, v: V) -> Result<Option<V>, Ctl> {
         Err(e) if e.misfit() => Ok(None),
         Err(e) => Err(e),
     }
-}
-// Lista to tylko `[...]`. Obiekt, np. `{}` w odpowiedzi z błędem, from_json wziąłby za listę z formularza.
-fn as_json(d: &Ty, t: &str) -> R {
-    if target_list(d) && t.trim_start().starts_with('{') {
-        return terr(tr("an object is not a list", "obiekt to nie lista"));
-    }
-    from_text(d, t, JSON_DEPTH)
 }
 fn as_rec(d: &Ty, r: &Ty, t: &str) -> R {
     let st = t.trim_start();
@@ -4700,8 +4693,6 @@ impl<'a> Pz<'a> {
                     }
                     Ok(list(out))
                 }
-                // Obiekt z samymi numerami jako kluczami też jest listą.
-                (Ty::List(_), Some(b'{')) => Err(Unsure),
                 (Ty::Map(k, e), Some(b'{')) => {
                     self.open(deep)?;
                     let mut m = MapV::default();
@@ -4938,11 +4929,12 @@ fn form_tree<'a>(rows: Vec<&'a FormRow<'a>>, deep: usize) -> J {
     J::Obj(fields.into_iter().map(|(k, same)| (k.to_string(), value(same))).collect())
 }
 
-// Obiekt z kluczami 0, 1, ... z formularza albo tablica z JSON.
-fn as_array(j: &J) -> Option<Vec<&J>> {
+// Lista z JSON-a to tylko `[...]`, więc `{}` w odpowiedzi z błędem nie wygląda jak brak danych. Lista z formularza
+// to obiekt z kluczami 0, 1, ...
+fn as_array(j: &J, form: bool) -> Option<Vec<&J>> {
     match j {
         J::Arr(a) => Some(a.iter().collect()),
-        J::Obj(kv) => {
+        J::Obj(kv) if form => {
             if !kv.iter().all(|(k, _)| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit())) {
                 return None;
             }
@@ -5068,7 +5060,7 @@ fn read(d: &Ty, j: &J, how: &Read) -> R {
             Ok(V::Map(Rc::new(m)))
         }
         Ty::List(e) => {
-            let Some(a) = as_array(j) else { return bad() };
+            let Some(a) = as_array(j, how.form) else { return bad() };
             let mut out = Vec::with_capacity(a.len());
             for x in a {
                 out.push(read(e, x, how)?);

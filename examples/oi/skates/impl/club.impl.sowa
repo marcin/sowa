@@ -17,7 +17,8 @@ fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(value) == 
     leaves = leaves * 2
   // Korzeń to węzeł 1, a pod węzłem v są węzły 2v i 2v + 1. Rozmiary stopy to ostatnie leaves węzłów.
   var tree = empty_tree(leaves, club.pairs)
-  limit = club.spare * club.pairs
+  // Zapas większy niż liczba rozmiarów nic nie zmienia, a iloczyn nie zmieściłby się w Int.
+  limit = min(club.spare, club.sizes) * club.pairs
   var out = []
   for change in changes
     if change.foot < 1 || change.foot > feet
