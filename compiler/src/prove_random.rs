@@ -2,7 +2,7 @@
 // Więcej programów: SOWA_ZIARNA=1000..2000 cargo test --release losowe_twierdzenia
 use crate::ast::Diag;
 use crate::runtime::Rng;
-use crate::{cases, check, codegen, env, project, prove, vm};
+use crate::{cases, check, env, names, project, prove, vm};
 use std::fmt;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1029,10 +1029,8 @@ fn one(seed: u32) -> Sum {
     let show = |ds: &[Diag]| panic!("ziarno {}: {}\n{}", seed, ds.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("\n"), src);
     let p = p.unwrap_or_else(|ds| show(&ds));
     let env = env::Env::of(&p);
-    let mut g = codegen::Gen::new(&env);
-    g.program();
-    g.tests(&p, &[]);
-    let mut errors = std::mem::take(&mut g.diags);
+    let mut errors = names::uses(&env);
+    errors.extend(names::test_uses(&p, &env, &[]));
     errors.extend(check::check(&p, &env).0);
     let claims: Vec<cases::Case> = cases::cases(&env, &p).into_iter().filter(|c| c.kind == "proof" || c.kind == "result").collect();
     // Złe typy w linii proof odrzuca już check, ale dowodu ma dla nich nie być i bez tego.
