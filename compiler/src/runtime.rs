@@ -4115,6 +4115,7 @@ pub fn init_builtins() {
     defrec("HttpRequest", vec![("method", tref("Method")), ("path", tp(P::String)), ("body", tp(P::String))]);
     defrec("HttpResponse", vec![("status", tp(P::Int)), ("body", tp(P::String))]);
     defrec("ProgramResult", vec![("output", tp(P::String)), ("errors", tp(P::String)), ("code", tp(P::Int))]);
+    defrec("File", vec![("name", tp(P::String)), ("content", tp(P::Bytes))]);
     defnamed("Method", tunion(["Get", "Post", "Put", "Patch", "Delete"].iter().map(|n| tvar(n)).collect()));
     defnamed("MailError", tunion(vec![tvar("MailRejected"), tvar("MailTimeout")]));
     defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
@@ -13227,6 +13228,73 @@ fn base64(b: &[u8]) -> String {
         for i in 0..4 {
             out.push(if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
         }
+    }
+    out
+}
+
+// ---------- File ----------
+
+// Plik z programu, gotowy do wysłania: nazwa bez znaków, które coś psują albo udają, rodzaj treści i to, czy przeglądarka
+// może go otworzyć na stronie. Plik bywa od obcej osoby, a strona HTML albo obrazek SVG otwarte pod adresem serwera
+// działałyby w imieniu zalogowanego użytkownika, więc przeglądarka tylko je zapisuje.
+pub struct OutFile {
+    name: String,
+    ctype: &'static str,
+    shown: bool,
+    content: Rc<Vec<u8>>,
+}
+
+fn out_file(f: &Obj) -> Result<OutFile, Ctl> {
+    let name = file_name(&st(f.get("name").unwrap_or(&V::Unit), "File.name")?);
+    let content = bytes_of(f.get("content").unwrap_or(&V::Unit), "File.content")?;
+    let (ctype, shown) = match name.rsplit_once('.').map_or("", |(_, x)| x).to_ascii_lowercase().as_str() {
+        "pdf" => ("application/pdf", true),
+        "png" => ("image/png", true),
+        "jpg" | "jpeg" => ("image/jpeg", true),
+        "gif" => ("image/gif", true),
+        "webp" => ("image/webp", true),
+        "avif" => ("image/avif", true),
+        "txt" => ("text/plain; charset=utf-8", true),
+        "csv" => ("text/csv; charset=utf-8", false),
+        "json" => ("application/json", false),
+        "zip" => ("application/zip", false),
+        "docx" => ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", false),
+        "xlsx" => ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", false),
+        _ => ("application/octet-stream", false),
+    };
+    Ok(OutFile { name, ctype, shown, content })
+}
+
+// Nazwa pliku, którą zobaczy odbiorca. Ukośnik zrobiłby z niej ścieżkę, koniec wiersza nowy nagłówek, a znak kierunku
+// pisma ukrywa prawdziwe rozszerzenie (`faktura\u{202E}fdp.exe` wygląda jak `fakturaexe.pdf`).
+fn file_name(name: &str) -> String {
+    const MOST: usize = 200;
+    let bad = |c: char| c.is_control() || matches!(c, '/' | '\\' | '"' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    let name: String = name.trim().chars().map(|c| if bad(c) { '_' } else { c }).collect();
+    if name.is_empty() {
+        return "file".into();
+    }
+    if name.len() <= MOST {
+        return name;
+    }
+    // Za długa nazwa traci koniec, ale nie rozszerzenie.
+    let end = name.rfind('.').filter(|&i| name.len() - i <= 20).unwrap_or(name.len());
+    let mut cut = MOST - (name.len() - end);
+    while !name.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}{}", &name[..cut], &name[end..])
+}
+
+// Nazwa w nagłówku (RFC 6266 i 2231): zwykła w cudzysłowie, a z innymi znakami niż ASCII jako UTF-8 z %XX. `%` w zwykłej
+// nazwie część przeglądarek czyta jak początek %XX.
+fn plain_name(name: &str) -> bool {
+    name.bytes().all(|b| matches!(b, b' '..=b'~') && b != b'%')
+}
+fn coded_name(name: &str) -> String {
+    let mut out = String::from("filename*=UTF-8''");
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') { out.push(b as char) } else { let _ = write!(out, "%{:02X}", b); }
     }
     out
 }

@@ -986,8 +986,8 @@ impl<'a> Ck<'a> {
                 }
             }
             for x in fields.iter().filter(|x| x.name == "body" && self.env.leaves(&x.ty).iter().any(|t| t == "Bytes")) {
-                self.err(&file, x.line, t!("the server does not send Bytes; {}.body is Html, String or a value that goes out as JSON",
-                    "serwer nie wysyła Bytes; {}.body to Html, String albo wartość, która wychodzi jako JSON", l));
+                self.err(&file, x.line, t!("the server does not send bare Bytes; give {}.body the type File and send File(name: \"invoice.pdf\", content: …)",
+                    "serwer nie wysyła samych Bytes; daj {}.body typ File i odpowiedz File(name: \"faktura.pdf\", content: …)", l));
             }
         }
         for r in jars {
@@ -2271,11 +2271,8 @@ impl<'a> Ck<'a> {
     // Typ pola rekordu, wbudowanego rekordu albo wariantu z danymi.
     fn field_ty(&self, t: &TypeExpr, name: &str) -> Option<TypeExpr> {
         if let Some(r) = self.base(t, 0) {
-            if let Some(fs) = self.record(&r) {
-                return fs.iter().find(|x| x.name == name).map(|x| x.ty.clone());
-            }
-            if let Some((_, fs)) = BUILTIN_RECORDS.iter().find(|(b, _)| *b == r) {
-                return fs.iter().find(|(x, _)| *x == name).map(|(_, t)| named(t));
+            if self.is_record(&r) {
+                return self.record_field(&r, name);
             }
         }
         let TypeExpr::Name { name: v, .. } = t else { return None };
@@ -2407,7 +2404,7 @@ impl<'a> Ck<'a> {
                 }
                 self.want_args(name, args, sc);
                 self.constructor(name, args, e.line, f);
-                if self.record(name).is_some() && !self.env.fns.contains_key(name) {
+                if self.is_record(name) && !self.env.fns.contains_key(name) {
                     let given: Vec<(&str, &Expr)> =
                         args.iter().filter_map(|a| a.name.as_deref().map(|n| (n, &a.value))).collect();
                     self.field_types(name, &given, e.line, sc, f);
@@ -2582,7 +2579,7 @@ impl<'a> Ck<'a> {
                         self.want(v, &ft, sc);
                     }
                 }
-                if let Some(r) = self.kind(x, sc).filter(|r| self.record(r).is_some()) {
+                if let Some(r) = self.kind(x, sc).filter(|r| self.is_record(r)) {
                     let given: Vec<(&str, &Expr)> = fields.iter().map(|(n, v)| (n.as_str(), v)).collect();
                     self.field_types(&r, &given, e.line, sc, f);
                 }
@@ -2966,11 +2963,25 @@ impl<'a> Ck<'a> {
         }
     }
 
+    // Rekord z programu albo wbudowany. `base` pyta o to przy prawie każdym wyrażeniu, więc nic tu nie kopiuje.
+    fn is_record(&self, n: &str) -> bool {
+        self.record(n).is_some() || BUILTIN_RECORDS.iter().any(|(r, _)| *r == n)
+    }
+
+    // Typ pola rekordu, także wbudowanego.
+    fn record_field(&self, r: &str, field: &str) -> Option<TypeExpr> {
+        if let Some(fs) = self.record(r) {
+            return fs.iter().find(|x| x.name == field).map(|x| x.ty.clone());
+        }
+        let (_, fs) = BUILTIN_RECORDS.iter().find(|(b, _)| *b == r)?;
+        fs.iter().find(|(x, _)| *x == field).map(|(_, t)| named(t))
+    }
+
     // Podstawa typu: Int, Bool, String, List albo nazwa rekordu. Zawężenie i alias (`type Channel =
     // Int(...)`) prowadzą do podstawy, a unia, wariant i reszta typów nie mają podstawy (None).
     fn base(&self, t: &TypeExpr, depth: usize) -> Option<String> {
         let TypeExpr::Name { name, .. } = t else { return None };
-        if PRIMS.contains(&name.as_str()) || name == "List" || name == "Map" || self.record(name).is_some() {
+        if PRIMS.contains(&name.as_str()) || name == "List" || name == "Map" || self.is_record(name) {
             return Some(name.clone());
         }
         match self.env.types.get(name) {
@@ -2995,17 +3006,19 @@ impl<'a> Ck<'a> {
     // Pola rekordu r w `r with pole: wartość` i w `R(pole: wartość)`: pole musi istnieć, a wartość
     // o znanej podstawie typu musi pasować do pola. Int pasuje też do Money.
     fn field_types(&mut self, r: &str, given: &[(&str, &Expr)], line: usize, sc: &mut Scopes, f: &SourceFile) {
-        let Some(fs) = self.record(r) else { return };
+        if !self.is_record(r) {
+            return;
+        }
         for (n, v) in given {
-            let Some(fd) = fs.iter().find(|x| x.name == *n) else {
+            let Some(ty) = self.record_field(r, n) else {
                 self.err(&f.path, line, t!("{} has no field {}", "{} nie ma pola {}", r, n));
                 continue;
             };
-            if self.unhandled(v, Some(&fd.ty), &t!("field {}.{}", "pole {}.{}", r, n), line, sc, f) {
+            if self.unhandled(v, Some(&ty), &t!("field {}.{}", "pole {}.{}", r, n), line, sc, f) {
                 continue;
             }
-            if let Some((have, hint)) = self.misfit(&fd.ty, v, sc) {
-                self.err(&f.path, line, t!("field {}.{} has type {}, but it gets {}{}", "pole {}.{} ma typ {}, a dostaje {}{}", r, n, fd.ty, have, hint));
+            if let Some((have, hint)) = self.misfit(&ty, v, sc) {
+                self.err(&f.path, line, t!("field {}.{} has type {}, but it gets {}{}", "pole {}.{} ma typ {}, a dostaje {}{}", r, n, ty, have, hint));
             }
         }
     }

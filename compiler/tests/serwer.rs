@@ -529,7 +529,7 @@ fn bledy_kompilacji() {
         ("", " | Ok(body: Html, code: Int)", &[(5, "serwer nie wysyła pola Ok.code; treść stoi w polu body")]),
         ("", " | NoContent(body: String)", &[(5, "serwer nie wysyła pola NoContent.body; ta odpowiedź nie ma treści")]),
         ("", " | Redirect", &[(5, "Redirect musi mieć pole to, czyli adres")]),
-        ("", " | Ok(body: String | Bytes)", &[(5, "serwer nie wysyła Bytes; Ok.body to Html, String albo wartość, która wychodzi jako JSON")]),
+        ("", " | Ok(body: String | Bytes)", &[(5, "serwer nie wysyła samych Bytes; daj Ok.body typ File i odpowiedz File(name: \"faktura.pdf\", content: …)")]),
         (
             "",
             " | Redirect(url: String)",
