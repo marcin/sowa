@@ -82,8 +82,8 @@ commands:
   ask                   asks about what the spec leaves open: shows simple data, a result that no test
                         checks, and an example ready to paste; it writes nothing
   add URL [VERSION] [DIRECTORY]
-                        downloads a library from git, e.g. https://github.com/sowalang/iban, into libs/ and adds
-                        it with its SHA-384 hash to sowa.toml; without a version it takes the newest one; for
+                        adds a library from git, e.g. https://github.com/sowalang/iban, to sowa.toml: its
+                        version, commit and SHA-384 hash; without a version it takes the newest one; for
                         a library already listed it changes the version; it runs nothing from the library
   review --base REF     changes in the spec since REF (a branch or a commit), the riskiest first:
                         permission, weakened, deleted test, extended, ordinary;
@@ -100,7 +100,7 @@ check --ci also checks that the spec has not changed since the PR was approved a
   from the GitHub API through gh (GITHUB_REPOSITORY, GITHUB_REF, GH_TOKEN). --approved-at COMMIT
   gives the approved commit by hand and compares it with the working directory. With [review] sign = true
   the approval is the newest commit from review --approve with a valid signature of someone in approvers.
-  Libraries from git are downloaded again and compared with the files in libs/.
+  Libraries from git are downloaded again by their version tags and compared with sowa.toml.
 
 --watch with check, test and run repeats the command after every change in the project files; a running
   program is stopped and started again.
@@ -138,8 +138,8 @@ polecenia:
   ask                   pyta o to, czego nie rozstrzyga specyfikacja: podaje proste dane, wynik, którego
                         żaden test nie sprawdza, i gotowy example do dopisania; niczego nie zapisuje
   add ADRES [WERSJA] [KATALOG]
-                        pobiera bibliotekę z gita, np. https://github.com/sowalang/iban, do libs/ i dopisuje
-                        ją z hashem SHA-384 do sowa.toml; bez wersji bierze najnowszą; wpisanej już
+                        dopisuje do sowa.toml bibliotekę z gita, np. https://github.com/sowalang/iban:
+                        jej wersję, commit i hash SHA-384; bez wersji bierze najnowszą; wpisanej już
                         biblioteki zmienia wersję; niczego z niej nie uruchamia
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
                         ryzykownej: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe;
@@ -156,7 +156,7 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
   czyta z API GitHuba przez gh (GITHUB_REPOSITORY, GITHUB_REF, GH_TOKEN). --approved-at COMMIT
   podaje zatwierdzony commit ręcznie i porównuje go z katalogiem roboczym. Przy [review] sign = true
   zatwierdzeniem jest najnowszy commit z review --approve z ważnym podpisem osoby z approvers.
-  Biblioteki z gita pobiera jeszcze raz i porównuje z plikami w libs/.
+  Biblioteki z gita pobiera jeszcze raz po tagach wersji i porównuje z sowa.toml.
 
 --watch przy check, test i run powtarza polecenie po każdej zmianie w plikach projektu; działający
   program zatrzymuje i uruchamia od nowa.

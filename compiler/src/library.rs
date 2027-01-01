@@ -56,10 +56,10 @@ pub fn any_rust(p: &Project) -> bool {
     p.toml.get(SECTION).into_iter().flatten().any(is_rust)
 }
 
-// Czy kod biblioteki ma być w Ruście i jej katalog: `path = "…"`, `rust = "…"`, a przy `git = "…"` miejsce w libs/.
+// Czy kod biblioteki ma być w Ruście i jej katalog: `path = "…"`, `rust = "…"`, a przy `git = "…"` miejsce w .sowa/libs/.
 pub fn dir(e: &Entry) -> Option<(bool, String)> {
     if gitlib::is_git(e) {
-        return Some((false, format!("{}/{}", gitlib::DIR, e.key)));
+        return Some((false, gitlib::place(e)));
     }
     let path = |k: &str| e.value.str(k).map(str::to_string);
     path("path").map(|p| (false, p)).or_else(|| Some((true, path("rust")?)))
@@ -310,9 +310,11 @@ fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library,
     };
     let path = &path[..];
     let root = at(path);
+    if let Some(p) = pin.as_ref().filter(|_| !root.exists()) {
+        gitlib::download(&root, &e.key, p).map_err(err)?;
+    }
     if !root.join("sowa.toml").is_file() {
-        let fix = pin.as_ref().map_or(String::new(), |p| t!("; sowa add {} {} will fetch it", "; pobierze go sowa add {} {}", p.url, p.version));
-        return Err(err(t!("there is no {}/sowa.toml{}", "nie ma {}/sowa.toml{}", path, fix)));
+        return Err(err(t!("there is no {}/sowa.toml", "nie ma {}/sowa.toml", path)));
     }
     let hashed = pin.as_ref().map(|p| gitlib::verified(&root, path, p).map_err(err)).transpose()?;
     let proj = project::load_library(&root).map_err(|ds| ds.into_iter().map(|d| prefixed(path, d)).collect::<Vec<_>>())?;

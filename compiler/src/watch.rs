@@ -6,7 +6,7 @@
 // tak samo, a przy setkach plików trwa ułamek milisekundy.
 
 use crate::runtime::{pl, tr};
-use crate::project;
+use crate::{gitlib, project};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::IsTerminal;
@@ -22,7 +22,9 @@ type Stamp = BTreeMap<PathBuf, (Option<SystemTime>, u64)>;
 fn stamp(root: &Path) -> Stamp {
     let mut paths: Vec<PathBuf> =
         ["sowa.toml", "docs.lock", "CODEOWNERS"].iter().map(|f| root.join(f)).collect();
-    for (dir, ext) in project::dirs(root) {
+    // Biblioteki z gita pilnuje hash. Pobranie ich przy pierwszym uruchomieniu nie jest zmianą w projekcie.
+    let fetched = root.join(gitlib::DIR);
+    for (dir, ext) in project::dirs(root).into_iter().filter(|(d, _)| !d.starts_with(&fetched)) {
         if dir.is_file() {
             paths.push(dir);
         } else {

@@ -401,8 +401,12 @@ fn commit(dir: &Path) {
 
 // sowa ARGS w aplikacji; git zamiast z URL pobiera z katalogu lib obok niej.
 fn online(dir: &Path, args: &[&str]) -> Out {
+    online_in(dir, "app", args)
+}
+
+fn online_in(dir: &Path, project: &str, args: &[&str]) -> Out {
     let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_sowa"));
-    c.args(args).arg(dir.join("app")).env("GIT_ALLOW_PROTOCOL", "file").env("GIT_CONFIG_COUNT", "1");
+    c.args(args).arg(dir.join(project)).env("GIT_ALLOW_PROTOCOL", "file").env("GIT_CONFIG_COUNT", "1");
     c.env("GIT_CONFIG_KEY_0", format!("url.file://{}.insteadOf", dir.join("lib").display())).env("GIT_CONFIG_VALUE_0", URL);
     run(c, b"")
 }
@@ -422,6 +426,19 @@ fn toml(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("app/sowa.toml")).unwrap()
 }
 
+// Miejsce na źródła biblioteki lib 1.0.0 w aplikacji.
+const LIB: &str = ".sowa/libs/lib-1.0.0";
+
+fn lines(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git").current_dir(dir).args(args).output().unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+// Najnowszy commit biblioteki.
+fn head(dir: &Path) -> String {
+    lines(&dir.join("lib"), &["rev-parse", "HEAD"])
+}
+
 // Nowa wersja biblioteki: inna treść i tag.
 fn release(dir: &Path, version: &str, src: &str) {
     let lib = dir.join("lib");
@@ -431,14 +448,15 @@ fn release(dir: &Path, version: &str, src: &str) {
 }
 
 #[test]
-fn add_pobiera_biblioteke_i_zapisuje_hash() {
+fn add_pobiera_biblioteke_i_zapisuje_commit_i_hash() {
     // Pliki od kropki nie są częścią biblioteki.
     let dir = remote("add", &[("lib/.github/x.yml", "x\n"), ("lib/docs/opis.md", "# opis\n")]);
     let said = good(&dir, &["add", URL]);
-    assert!(said.contains("lib 1.0.0 z https://przyklad.invalid/lib") && said.contains("libs/lib/src/lib.sowa"), "{}", said);
+    assert!(said.contains("lib 1.0.0 z https://przyklad.invalid/lib") && said.contains(".sowa/libs/lib-1.0.0/src/lib.sowa"), "{}", said);
     let line = toml(&dir).lines().find(|l| l.starts_with("lib = ")).unwrap().to_string();
-    assert!(line.starts_with("lib = { git = \"https://przyklad.invalid/lib\", version = \"1.0.0\", hash = \"sha384-"), "{}", line);
-    let libs = dir.join("app/libs/lib");
+    let want = format!("lib = {{ git = \"{}\", version = \"1.0.0\", commit = \"{}\", hash = \"sha384-", URL, head(&dir));
+    assert!(line.starts_with(&want), "{}", line);
+    let libs = dir.join("app").join(LIB);
     assert!(libs.join("docs/opis.md").is_file() && !libs.join(".github").exists());
     // Dalej sieć nie jest potrzebna.
     let app = dir.join("app");
@@ -457,6 +475,56 @@ fn add_pobiera_biblioteke_i_zapisuje_hash() {
     let before = toml(&dir);
     good(&dir, &["add", URL, "1.0.0"]);
     assert_eq!(toml(&dir), before);
+    // W repozytorium aplikacji jest tylko wpis, także bez .gitignore.
+    commit(&app);
+    assert_eq!(lines(&app, &["ls-files", "*lib*", ".sowa"]), "");
+}
+
+#[test]
+fn brakujaca_biblioteka_pobiera_sie_z_commita() {
+    let dir = remote("brak", &[]);
+    good(&dir, &["add", URL]);
+    let app = dir.join("app");
+    let forget = || std::fs::remove_dir_all(app.join(".sowa")).unwrap();
+    // Tag przesunięty na inną treść niczego tu nie zmienia, bo liczy się commit.
+    let was = head(&dir);
+    release(&dir, "v1.0.1", &LIB_SRC.replace("  example", "  desc Dwa razy.\n  example"));
+    git(&dir.join("lib"), &["tag", "-f", "v1.0.0"]);
+    forget();
+    let out = online(&dir, &["run"]);
+    assert_eq!((out.text().as_str(), out.stderr.trim()), ("8", "pobieram lib 1.0.0 z https://przyklad.invalid/lib"));
+    // Drugi raz wystarczą pliki z dysku, bez sieci.
+    let out = sowa(&app, &["check"], b"");
+    assert!(out.code == Some(0) && !out.stderr.contains("pobieram"), "{}{}", out.text(), out.stderr);
+
+    // Commit z inną treścią niż hash i commit, którego nie ma, niczego nie zapisują.
+    let text = toml(&dir);
+    for (commit, want) in [(head(&dir), "ma inne pliki, niż mówi hash w sowa.toml"), ("1".repeat(40), "nie da się pobrać wersji 1.0.0 (commit 1111")] {
+        forget();
+        std::fs::write(app.join("sowa.toml"), text.replace(&was, &commit)).unwrap();
+        bad(&dir, &["check"], want);
+        assert!(!app.join(LIB).exists());
+    }
+}
+
+// Aplikacje sprzed pola commit miały źródła w swoim repozytorium, w libs/.
+#[test]
+fn stary_wpis_bez_commita() {
+    let dir = remote("stary", &[]);
+    good(&dir, &["add", URL]);
+    let (app, new) = (dir.join("app"), toml(&dir));
+    let old = new.replace(&format!("commit = \"{}\", ", head(&dir)), "");
+    std::fs::create_dir_all(app.join("libs")).unwrap();
+    std::fs::rename(app.join(LIB), app.join("libs/lib")).unwrap();
+    std::fs::write(app.join("sowa.toml"), &old).unwrap();
+    commit(&app);
+    bad(&dir, &["check"], "wpis nie ma pola commit; dopisze je sowa add https://przyklad.invalid/lib 1.0.0");
+    let said = good(&dir, &["add", URL, "1.0.0"]);
+    assert!(said.contains("źródła w libs/lib/ nie są już potrzebne: git rm -r libs/lib"), "{}", said);
+    assert_eq!(toml(&dir), new);
+    // review czyta starą bazę, a te same pliki pod nowym wpisem to zwykła zmiana.
+    let said = good(&dir, &["review", "--base", "HEAD"]);
+    assert!(said.contains("1.0.0, ta sama treść z commita ") && !said.contains("inną treścią"), "{}", said);
 }
 
 #[test]
@@ -474,10 +542,14 @@ fn add_zmienia_wersje() {
     std::fs::write(dir.join("lib/impl/lib.impl.sowa"), LIB_IMPL.replace("value >= 0", "value >= 1")).unwrap();
     release(&dir, "v1.11.0", &LIB_SRC.replace("value >= 0", "value >= 1"));
     let said = good(&dir, &["add", URL]);
-    assert!(said.contains("lib 1.9.0 → 1.11.0") && said.contains("sowa review --base HEAD libs/lib"), "{}", said);
+    assert!(said.contains("lib 1.9.0 → 1.11.0") && said.contains("sowa review --base HEAD .sowa/libs/lib-1.11.0"), "{}", said);
     assert_eq!(toml(&dir).matches("lib = ").count(), 1);
     let said = good(&dir, &["review", "--base", "HEAD"]);
     assert!(said.contains("zmieniona biblioteka: https://przyklad.invalid/lib 1.9.0  →  https://przyklad.invalid/lib 1.11.0"), "{}", said);
+    // Zmiany w samej bibliotece: poprzednią wersję mówi wpis z REF. Nie ma jej na dysku, więc się pobiera.
+    std::fs::remove_dir_all(dir.join("app/.sowa/libs/lib-1.9.0")).unwrap();
+    let out = online_in(&dir, "app/.sowa/libs/lib-1.11.0", &["review", "--base", "HEAD"]);
+    assert!(out.text().contains("double") && out.stderr.contains("pobieram lib 1.9.0"), "{}{}", out.text(), out.stderr);
 }
 
 #[test]
@@ -496,12 +568,12 @@ fn add_odmawia() {
         git(&dir.join("lib"), &["tag", "v1.0.1"]);
         bad(&dir, &["add", URL], "hosts to dowiązanie albo inne repozytorium");
     }
-    assert!(toml(&dir) == before && !dir.join("app/libs").exists());
-    // Zmiany zrobione ręcznie w libs/ nie znikają.
+    assert!(toml(&dir) == before && !dir.join("app/.sowa/libs").exists());
+    // Zmiany zrobione ręcznie w źródłach nie znikają.
     good(&dir, &["add", URL, "1.0.0"]);
-    std::fs::write(dir.join("app/libs/lib/a.md"), "moje\n").unwrap();
-    bad(&dir, &["add", URL, "1.0.0"], "libs/lib już istnieje i ma inne pliki niż wersja z sowa.toml");
-    assert_eq!(std::fs::read_to_string(dir.join("app/libs/lib/a.md")).unwrap(), "moje\n");
+    std::fs::write(dir.join("app").join(LIB).join("a.md"), "moje\n").unwrap();
+    bad(&dir, &["add", URL, "1.0.0"], ".sowa/libs/lib-1.0.0 już istnieje i ma inne pliki niż wersja z sowa.toml");
+    assert_eq!(std::fs::read_to_string(dir.join("app").join(LIB).join("a.md")).unwrap(), "moje\n");
 }
 
 #[test]
@@ -519,16 +591,16 @@ fn podmiana_biblioteki_jest_widoczna() {
     commit(&dir.join("app"));
     let ci = ["check", "--ci", "--approved-at", "HEAD"];
     good(&dir, &ci);
-    let (file, was) = (dir.join("app/libs/lib/impl/lib.impl.sowa"), toml(&dir));
+    let (file, was) = (dir.join("app").join(LIB).join("impl/lib.impl.sowa"), toml(&dir));
 
     // Zmieniony, dodany i usunięty plik.
     std::fs::write(&file, LIB_IMPL.replace("* 2", "* 3")).unwrap();
-    bad(&dir, &["check"], "pliki w libs/lib nie zgadzają się z hashem wersji 1.0.0");
+    bad(&dir, &["check"], "pliki w .sowa/libs/lib-1.0.0 nie zgadzają się z hashem wersji 1.0.0; usuń ten katalog");
     std::fs::write(&file, LIB_IMPL).unwrap();
     good(&dir, &["check"]);
-    let extra = dir.join("app/libs/lib/impl/extra.impl.sowa");
+    let extra = dir.join("app").join(LIB).join("impl/extra.impl.sowa");
     std::fs::write(&extra, "").unwrap();
-    bad(&dir, &["check"], "pliki w libs/lib nie zgadzają się z hashem wersji 1.0.0");
+    bad(&dir, &["check"], "pliki w .sowa/libs/lib-1.0.0 nie zgadzają się z hashem wersji 1.0.0; usuń ten katalog");
     std::fs::remove_file(&extra).unwrap();
 
     // Ktoś zmienił pliki i policzył hash od nowa: zwykły check tego nie wie, a review i check --ci tak.
@@ -542,14 +614,15 @@ fn podmiana_biblioteki_jest_widoczna() {
     good(&dir, &["check"]);
     let said = good(&dir, &["review", "--base", "HEAD"]);
     assert!(said.contains("ale z inną treścią niż dotąd"), "{}", said);
-    bad(&dir, &ci, "libs/lib to nie jest wersja 1.0.0 z https://przyklad.invalid/lib");
+    bad(&dir, &ci, "lib to nie jest wersja 1.0.0 z https://przyklad.invalid/lib");
 
     // Autor przesunął tag: projekt ma nadal starą treść, a check --ci mówi, że pod adresem jest inna.
     git(&dir.join("app"), &["checkout", "-q", "."]);
+    std::fs::remove_dir_all(dir.join("app").join(LIB)).unwrap();
     good(&dir, &ci);
     git(&dir.join("lib"), &["tag", "-f", "v1.0.0", "HEAD"]);
     good(&dir, &["check"]);
-    bad(&dir, &ci, "przesunął tag v1.0.0");
+    bad(&dir, &ci, "albo przesunął tag");
 }
 
 // ---------- numer wersji ----------
