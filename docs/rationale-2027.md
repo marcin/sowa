@@ -219,9 +219,18 @@ W 243 projektach (przykłady, testy, narzędzia i biblioteki) nie było ani jedn
 - **Zgłaszanie każdego pominiętego wyniku.** Funkcja, która zapisuje do bazy i zwraca liczbę wierszy, bywa wołana tylko dla zapisu. Liczba nie mówi, że coś się nie udało.
 - **Tylko unie zapisane wprost w sygnaturze.** Wystarczyłoby nadać unii nazwę, żeby reguła przestała działać.
 
-### Otwarte pytanie
+### Błąd, który nie ma znaczenia
 
-- **Nazwa od `_`:** `_sent = mailer.send(…)` nadal przechodzi bez uwagi, więc błąd da się pominąć, ale widać to w kodzie. Czy to ma być zapis na „ten błąd nie ma znaczenia”? Jeśli tak, trzeba go dopisać do [design.md](design.md#błędy).
+Czasem program ma iść dalej także po błędzie, np. gdy zamówienie jest już zapisane, a nie udało się wysłać powiadomienia. Zapisuje się to tak: `_sent = mailer.send(…)`. Działało to już wcześniej, bo nazwa od `_` wyłącza uwagę „nie jest używane”. Nazwa zostaje w kodzie i mówi, co pominięto.
+
+Komunikat o pominiętym błędzie tego zapisu nie podpowiada. Agent wybierałby go wtedy jako najkrótszą poprawkę, a zwykle błąd trzeba obsłużyć.
+
+Odrzucone:
+
+- **Osobne słowo, np. `ignore mailer.send(…)`:** człowiek musiałby poznać kolejne słowo, a nazwa od `_` mówi to samo.
+- **Samo `_ = mailer.send(…)`:** nie mówi, co pominięto. Kompilator to przyjmuje, ale tylko raz w funkcji, bo drugie przypisanie do `_` zmieniałoby zmienną.
+
+Koszt: `_sent = …` stoi zwykle w `impl/`, którego `sowa review` nie pokazuje. Gdy błąd ma znaczenie, powinien mówić o tym typ wyniku funkcji albo test z atrapą, która zwraca błąd.
 
 ## Droga bez `return` to błąd (2027-01-01)
 
