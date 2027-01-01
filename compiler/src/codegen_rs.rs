@@ -384,6 +384,8 @@ struct Cx {
     drop: HashSet<String>,
     // Listy, które w tej pętli są wycinkami (views.rs), i czy pętla je zmienia.
     views: HashMap<String, bool>,
+    // Kroki testu: linia, która nie jest przypisaniem, jest sprawdzeniem, także w pętli, w `if` i w lambdzie.
+    steps: bool,
 }
 
 impl Cx {
@@ -407,6 +409,7 @@ impl Cx {
             named: HashMap::new(),
             drop: HashSet::new(),
             views: HashMap::new(),
+            steps: false,
         }
     }
     // return w pętli podzielonej między wątki.
@@ -1748,31 +1751,32 @@ impl<'a> Gen<'a> {
                 writeln!(out, "    let mut {} = res(r, {})?;", v(r), q(r)).unwrap();
             }
         }
+        cx.steps = true;
         for s in stmts {
-            match s {
-                Stmt::Expr { expr, .. } => {
-                    let src = q(&expr.to_string());
-                    match &expr.kind {
-                        ExprKind::Bin { op: "==", l, r } => {
-                            let a = self.exd(l, cx);
-                            let b = self.exd(r, cx);
-                            writeln!(out, "    check_eq({}, {}, {})?;", a, b, src).unwrap();
-                        }
-                        ExprKind::Is { e, ty, neg } => {
-                            let a = self.exd(e, cx);
-                            let t = self.ty(ty, cx);
-                            writeln!(out, "    check_is({}, &{}, {}, {})?;", a, t, neg, src).unwrap();
-                        }
-                        _ => {
-                            let a = self.exd(expr, cx);
-                            writeln!(out, "    check({}, {})?;", a, src).unwrap();
-                        }
-                    }
-                }
-                _ => self.stmt(s, cx, &mut out, 1),
-            }
+            self.stmt(s, cx, &mut out, 1);
         }
         out
+    }
+
+    fn assertion(&mut self, expr: &Expr, cx: &mut Cx) -> String {
+        let src = q(&expr.to_string());
+        match &expr.kind {
+            ExprKind::Bin { op: "==", l, r } => {
+                let a = self.exd(l, cx);
+                let b = self.exd(r, cx);
+                format!("check_eq({}, {}, {})?;", a, b, src)
+            }
+            ExprKind::Is { e, ty, neg } => {
+                let a = self.exd(e, cx);
+                let t = self.ty(ty, cx);
+                format!("check_is({}, &{}, {}, {})?;", a, t, neg, src)
+            }
+            _ => {
+                let check = if self.env.no_result(expr) { "check_done" } else { "check" };
+                let a = self.exd(expr, cx);
+                format!("{}({}, {})?;", check, a, src)
+            }
+        }
     }
 
     // ---------- instrukcje ----------
@@ -1883,6 +1887,10 @@ impl<'a> Gen<'a> {
                 };
                 let r = self.ret_code(cx, e, &et, cx.ret == Ret::TestThrow);
                 writeln!(out, "{}{}", pad, r).unwrap();
+            }
+            Stmt::Expr { expr, .. } if cx.steps => {
+                let c = self.assertion(expr, cx);
+                writeln!(out, "{}{}", pad, c).unwrap();
             }
             Stmt::Expr { expr, .. } => {
                 let (e, _) = self.ex(expr, cx);

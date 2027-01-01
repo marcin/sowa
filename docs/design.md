@@ -820,7 +820,7 @@ Reguły:
 
 - **W przykładzie nazwa uprawnienia to zasób testowy.** `db` w przykładzie to baza z `[resources.test]`. W `property` i `proof` tak samo: dane generuje się tylko dla zwykłych parametrów.
 - **Każdy przykład dostaje świeże zasoby.** Pusta baza i zegar ustawiony na `now`, także dla każdego przypadku w `property` i `proof`. Przykłady nie zależą od siebie ani od kolejności, więc `FV/2026/0001` jest zawsze pierwszym numerem.
-- **Przykład może mieć kilka linii.** Samo słowo `example`, a pod nim blok z wcięciem, jak przy `desc`. Linia, która nie jest przypisaniem, jest sprawdzeniem, a test przechodzi, gdy wszystkie są prawdziwe. `try` przy błędzie kończy test porażką i pokazuje ten błąd. Tak samo działa blok `sowa` w `.md`. Limit długości to `example_lines`.
+- **Przykład może mieć kilka linii.** Samo słowo `example`, a pod nim blok z wcięciem, jak przy `desc`. Linia, która nie jest przypisaniem, jest sprawdzeniem, także w pętli, w `if`, w `match` i w lambdzie. Test przechodzi, gdy wszystkie wykonane sprawdzenia są prawdziwe. Wywołanie, które nic nie zwraca, np. `db.save(…)`, to zwykły krok. `try` przy błędzie kończy test porażką i pokazuje ten błąd. Tak samo działa blok `sowa` w `.md`. Limit długości to `example_lines`.
 - **Atrapa zewnętrznego serwera to czysta funkcja.** `fake = "ksef_fake"` wskazuje funkcję z `tests/` bez uprawnień: `fn ksef_fake(req: HttpRequest) -> HttpResponse`. Jest czysta, więc to samo zapytanie daje zawsze tę samą odpowiedź. Dla `Tcp` to `fn db_fake(sent: Bytes) -> Bytes`: dostaje bajty wysłane do serwera, a zwraca jego odpowiedź.
 - **Atrapa stoi w całości w `tests/`**, np. w `tests/fakes.test.sowa`, bo to [kod tylko do testów](#funkcje-tylko-do-testów). W `src/` albo `impl/` to błąd kompilacji. Gdy biblioteka ma gotową atrapę, np. `postgres.fake`, funkcja w `tests/` ją woła.
 - **Człowiek czyta atrapę.** Zapisuje ona założenia o cudzym serwerze, a testy przechodzą tylko wobec tych założeń. Atrapa, która wszystko przyjmuje, ułatwiłaby agentowi testy, więc `sowa review` wymienia każdą nową i zmienioną, a po zatwierdzeniu PR jej zmiana wymaga zgody.
@@ -939,7 +939,7 @@ test Zapłacić fakturę można tylko raz
   pay_from_bank(paid, 123, db) == AlreadyPaid
 ```
 
-Kroki działają jak w `example` na kilka linii: linia, która nie jest przypisaniem, jest sprawdzeniem, a błąd po `try` kończy test porażką. Zasoby z `[resources.test]` są świeże dla każdego testu i wspólne dla jego kroków. Opis trafia do komunikatu o błędzie, więc nie może się powtórzyć w pliku. Plik, w którym są same bloki `test`, może mieć dowolną nazwę. `test` działa tylko w `tests/`.
+Kroki działają jak w `example` na kilka linii: linia, która nie jest przypisaniem, jest sprawdzeniem, także w pętli, a błąd po `try` kończy test porażką. Zasoby z `[resources.test]` są świeże dla każdego testu i wspólne dla jego kroków. Opis trafia do komunikatu o błędzie, więc nie może się powtórzyć w pliku. Plik, w którym są same bloki `test`, może mieć dowolną nazwę. `test` działa tylko w `tests/`.
 
 #### Test całego programu: `run_main`
 

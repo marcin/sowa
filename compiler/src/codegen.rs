@@ -87,6 +87,8 @@ struct Cx {
     file: String,
     // Kroki testu: tylko tu działa run_main.
     test: bool,
+    // Kroki testu i property: linia, która nie jest przypisaniem, jest sprawdzeniem, także w pętli, w `if` i w lambdzie.
+    steps: bool,
 }
 
 pub struct Gen<'a> {
@@ -127,6 +129,7 @@ impl Cx {
             tmp: 0,
             file: file.to_string(),
             test: false,
+            steps: false,
         }
     }
     fn has(&self, n: &str) -> bool {
@@ -351,31 +354,32 @@ impl<'a> Gen<'a> {
                 writeln!(out, "  const {} = $R[{}];", v(r), js_str(r)).unwrap();
             }
         }
+        cx.steps = true;
         for s in stmts {
-            match s {
-                Stmt::Expr { expr, line } => {
-                    let src = js_str(&expr.to_string());
-                    match &expr.kind {
-                        ExprKind::Bin { op: "==", l, r } => {
-                            let a = self.expr(l, cx);
-                            let b = self.expr(r, cx);
-                            writeln!(out, "  $check_eq({}, {}, {}, {});", a, b, src, line).unwrap();
-                        }
-                        ExprKind::Is { e, ty, neg } => {
-                            let a = self.expr(e, cx);
-                            let t = self.ty(ty, cx);
-                            writeln!(out, "  $check_is({}, {}, {}, {}, {});", a, t, neg, src, line).unwrap();
-                        }
-                        _ => {
-                            let a = self.expr(expr, cx);
-                            writeln!(out, "  $check({}, {}, {});", a, src, line).unwrap();
-                        }
-                    }
-                }
-                _ => self.stmt(s, cx, &mut out, 1),
-            }
+            self.stmt(s, cx, &mut out, 1);
         }
         out
+    }
+
+    fn assertion(&mut self, expr: &Expr, line: usize, cx: &mut Cx) -> String {
+        let src = js_str(&expr.to_string());
+        match &expr.kind {
+            ExprKind::Bin { op: "==", l, r } => {
+                let a = self.expr(l, cx);
+                let b = self.expr(r, cx);
+                format!("$check_eq({}, {}, {}, {});", a, b, src, line)
+            }
+            ExprKind::Is { e, ty, neg } => {
+                let a = self.expr(e, cx);
+                let t = self.ty(ty, cx);
+                format!("$check_is({}, {}, {}, {}, {});", a, t, neg, src, line)
+            }
+            _ => {
+                let check = if self.env.no_result(expr) { "$check_done" } else { "$check" };
+                let a = self.expr(expr, cx);
+                format!("{}({}, {}, {});", check, a, src, line)
+            }
+        }
     }
 
     // ---------- instrukcje ----------
@@ -411,6 +415,10 @@ impl<'a> Gen<'a> {
                     Ret::Plain => writeln!(out, "{}return {};", pad, e).unwrap(),
                     Ret::Throw => writeln!(out, "{}throw new $Ret({});", pad, e).unwrap(),
                 }
+            }
+            Stmt::Expr { expr, line } if cx.steps => {
+                let c = self.assertion(expr, *line, cx);
+                writeln!(out, "{}{}", pad, c).unwrap();
             }
             Stmt::Expr { expr, .. } => {
                 let e = self.expr(expr, cx);
