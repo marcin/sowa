@@ -154,7 +154,42 @@ function $html_part(x) {
   if (Array.isArray(x)) return x.map($html_part).join("");
   return $esc($disp(x));
 }
-function $html(parts) { return new $Html(parts.map($html_part).join("")); }
+// Atrybut w cudzysłowie, adres i całe atrybuty: jak html_attr, html_url i html_tag w runtime.rs.
+function $html_attr(x) {
+  if (Array.isArray(x)) return x.map($html_attr).join("");
+  return x instanceof $Html ? x.s.split("&").map($esc).join("&") : $esc($disp(x));
+}
+function $html_url(x) {
+  if (Array.isArray(x)) return x.map($html_url).join("");
+  const scheme = /^([^/?#:]*):/.exec($disp(x));
+  const ok = !scheme || /^(https?|mailto|tel)$/i.test(scheme[1].replace(/[\0- ]/g, ""));
+  return ok ? $html_attr(x) : "about:invalid";
+}
+function $html_tag(x, before) {
+  if (Array.isArray(x)) return x.reduce((out, y) => out + $html_tag(y, before + out), "");
+  if (!(x instanceof $Html)) throw new $TypeErr($t(`only Html with attributes can go in an html"..." tag, e.g. html" checked", not ${$show(x)}`, `w tagu html"..." można wstawić tylko Html z atrybutami, np. html" checked", a jest ${$show(x)}`));
+  const why = $wrong_attrs(x.s);
+  if (why) throw new $TypeErr($t(`cannot put ${$show(x)} in an html"..." tag: ${why}`, `w tagu html"..." nie można wstawić ${$show(x)}: ${why}`));
+  return (/^[^ \t\n\f\r]/.test(x.s) && /[^ \t\n\f\r]$/.test(before) ? " " : "") + x.s;
+}
+function $wrong_attrs(h) {
+  const trim = (s) => s.replace(/^[ \t\n\f\r]+/, "");
+  let s = trim(h);
+  while (s) {
+    const name = /^[A-Za-z0-9_-]*/.exec(s)[0];
+    let rest = s.slice(name.length);
+    if (/^(on|hx-on)|^(href|src|action|formaction|data|srcdoc)$/i.test(name)) return $t(`attribute ${name} must be written directly in the tag`, `atrybut ${name} musi stać wprost w tagu`);
+    if (rest[0] === "=") {
+      const value = /^=("[^"<>]*"|'[^'<>]*')/.exec(rest);
+      if (!value) return $t(`the value of attribute ${name} must be in quotes`, `wartość atrybutu ${name} musi stać w cudzysłowie`);
+      rest = rest.slice(value[0].length);
+    }
+    s = trim(rest);
+    if (!name || (s && s.length === rest.length)) return $t("these are not attributes", "to nie są atrybuty");
+  }
+  return "";
+}
+function $html(parts) { return new $Html(parts.reduce((out, [put, x]) => out + put(x, out), "")); }
 
 // ---------- wyświetlanie ----------
 

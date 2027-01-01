@@ -650,6 +650,7 @@ fn handle(req: Request, db: Db) -> Response
 | `Unavailable` | 503 |
 
 - **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
+- **Tekst wstawiony do `html"…"` nie stanie się skryptem.** Kompilator zna miejsce każdej wartości na stronie: w treści i w atrybucie zamienia znaki specjalne, w `href` nie przepuszcza `javascript:`, a w `<script>` i `onclick` wartość to błąd `sowa check` ([dokładne reguły](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji)).
 - **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp` lub `clock.sleep` ([niżej](#zapytanie-które-czeka-na-sieć)).
 - **Długie liczenie wstrzymuje pozostałe zapytania**, bo program działa w jednym wątku. Chroni przed tym [`max_request_seconds`](#limity-programu-program-w-sowatoml).
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.

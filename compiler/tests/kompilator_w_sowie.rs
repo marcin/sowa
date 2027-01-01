@@ -26,6 +26,8 @@ fn sprawdzenie_i_przyklady() {
     }
 }
 
+#[path = "wspolne/html.rs"]
+mod html;
 #[path = "wspolne/literaly.rs"]
 mod literaly;
 #[path = "wspolne/only.rs"]
@@ -141,7 +143,11 @@ mod bootstrap {
         }
         // [program] trafia do nagłówka danych programu, także max_request_seconds przy serwerze.
         // Literały w liście na kilka rodzajów liczb mają ten sam typ w obu kompilatorach.
-        for (name, files) in LIMITS.iter().chain(&[("literaly", super::literaly::PROJECT)]) {
+        // Każda wartość w html"..." ma w obu to samo miejsce, a w złym miejscu ten sam błąd.
+        let (right, (wrong, _)) = (super::html::right(), super::html::wrong());
+        let right = [("sowa.toml", TOML), ("src/main.sowa", super::html::SPEC), ("impl/main.impl.sowa", &*right)];
+        let wrong = [("sowa.toml", TOML), ("src/main.sowa", super::html::SPEC), ("impl/main.impl.sowa", &*wrong)];
+        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let want = build(Path::new(RUST), name, lang, &dir);
@@ -151,7 +157,7 @@ mod bootstrap {
                 assert!(got.0 == want.0, "{name}: inny plik programu");
             }
         }
-        for (name, files) in BROKEN {
+        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..])]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let want = check(Path::new(RUST), name, lang, &dir);

@@ -143,6 +143,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/lexer.rs` | tokeny z wcięciami (`Indent`/`Dedent`), literały `html"..."`, linie `desc`/`doc`/`why` |
 | `src/parser.rs` | drzewo składni (`src/ast.rs`) z plików `.sowa` i z bloku `sowa` w Markdownie |
 | `src/project.rs`, `src/toml.rs` | `sowa.toml`, pliki z `src/` i `impl/`, nagłówki i bloki z `docs/`, CODEOWNERS |
+| `src/html.rs` | w jakim miejscu strony stoi każda wartość z `html"..."` i gdzie wstawić jej nie wolno |
 | `src/env.rs` | nazwy całego programu: typy, warianty, funkcje; wbudowane typy i funkcje |
 | `src/check.rs` | reguły projektu (niżej) |
 | `src/codegen.rs` | JavaScript dla `--bun` (Deprecated): typy jako opisy w runtime, funkcje jako `async function`, testy |
@@ -305,7 +306,13 @@ python3 tests/natywny/run.py target/release/sowa --pamiec           # szczyt pam
 
 Kompilator musiał jakoś rozstrzygnąć rzeczy, których [specyfikacja](../docs/design.md) jeszcze nie opisuje. To propozycje do przejrzenia, a nie decyzje:
 
-- **Literał `html"..."`.** W jednej linii kończy się na `"` poza `{}`. `html"` na końcu linii zaczyna literał wieloliniowy, który kończy linia zaczynająca się od `"`; wspólne wcięcie jest usuwane. Każda wartość w `{}` jest escapowana (`& < > " '`, wszystkie pięć wszędzie, bez rozróżniania miejsca), a `Html` i listy `Html` wstawiają się bez zmian.
+- **Literał `html"..."`.** W jednej linii kończy się na `"` poza `{}`. `html"` na końcu linii zaczyna literał wieloliniowy, który kończy linia zaczynająca się od `"`; wspólne wcięcie jest usuwane. Kompilator czyta tekst literału jak przeglądarka i wstawia wartość według miejsca:
+  - w treści strony zamienia `& < > " '`, a `Html` i listy `Html` wstawia bez zmian,
+  - w atrybucie w cudzysłowie albo w apostrofach robi to samo, a w `Html` zamienia `< > " '`,
+  - na początku adresu w `href`, `src`, `action`, `formaction`, `data` i `xlink:href` przepuszcza adresy `http`, `https`, `mailto`, `tel` i adresy bez schematu, np. `/faktury/1`. Każdy inny, np. `javascript:…`, zamienia na `about:invalid`,
+  - między atrybutami przyjmuje tylko `Html` z całymi atrybutami: `<input{checked}>`, gdzie `checked = html" checked"`. Atrybuty z kodem i z adresami muszą stać wprost w tagu.
+
+  W pozostałych miejscach escapowanie nie chroni, więc wartość to błąd `sowa check`: w `<script>` i `<style>`, w `onclick` i innych `on…`, w `srcdoc`, w adresie `javascript:`, w nazwie tagu i atrybutu, w atrybucie bez cudzysłowu i w komentarzu. Tag, komentarz i skrypt muszą się kończyć w tym samym literale, w którym się zaczęły. Danych do skryptu używa się przez atrybut: `<button data-name='{name}'>`.
 - **`try f(...)`.** Stoi tylko przed wywołaniem funkcji z programu, metodą uprawnienia z błędami (`mail.send(...)`, `files.read(...)`) albo funkcją wbudowaną z błędami (`parse_int`, `parse_float`, `parse_money`, `parse_date`, `get`, `to_text`). Pierwszy wariant wyniku to sukces, a jeśli wartość pasuje do reszty wariantów, funkcja z `try` od razu ją zwraca. W przykładzie taki wynik to niezaliczony test.
 - **`tekst as Rekord`.** Tekst zaczynający się od `{` albo `[` to JSON, a inny to dane formularza (`application/x-www-form-urlencoded`) z kluczami `lines[0].name`. Brakująca lista w formularzu to pusta lista. `tekst as List<T>` i `tekst as Map<String, V>` czytają tylko JSON, a `{}` nie jest wtedy pustą listą, choć w polu rekordu jest. Kwoty w JSON-ie nie przechodzą przez liczby zmiennoprzecinkowe.
 - **`NoValue`.** `null` w JSON-ie i brakujące pole, gdy typ pola go dopuszcza. Pole typu `List<T> | NoValue`, którego nie ma, to `NoValue`, a nie pusta lista. `--bun` go nie zna.

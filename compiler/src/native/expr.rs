@@ -302,10 +302,11 @@ impl<'a> Low<'a> {
         let vs = self.sequence(&xs, &xs);
         let mut d = Desc::default();
         d.n(segs.len() as u32).n(vs.len() as u32);
+        let mut places = crate::html::known_places(segs).into_iter();
         for s in segs {
             match s {
                 HtmlSeg::Lit(t) => d.n(0).s(&mut self.data, t),
-                HtmlSeg::Expr(_) => d.n(1),
+                HtmlSeg::Expr(_) => d.n(places.next().unwrap() as u32),
             };
         }
         let d = self.data.put(&d);

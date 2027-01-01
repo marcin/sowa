@@ -44,7 +44,7 @@ kompilator w Ruście uruchom wtedy z `SOWA_LANG=pl`.
 | Katalog | Co robi | W Ruście |
 | --- | --- | --- |
 | `load` | czyta `sowa.toml`, źródła, biblioteki i `docs/` | `project.rs`, `library.rs`, `gitlib.rs`, `rustlib.rs`, `dirs.rs`, `toml.rs` |
-| `syntax` | tekst → drzewo (`tree.sowa`) | `lexer.rs`, `parser.rs` |
+| `syntax` | tekst → drzewo (`tree.sowa`), miejsca wartości w `html"..."` | `lexer.rs`, `parser.rs`, `html.rs` |
 | `names` | co znaczy nazwa: typy, funkcje, uprawnienia | `env.rs` |
 | `checking` | błędy i uwagi: typy, uprawnienia, czekanie w transakcji, opisy, testy | `check.rs`, `waits.rs`, `codegen.rs` |
 | `docslock` | które opisy człowiek już przejrzał | `docslock.rs` |

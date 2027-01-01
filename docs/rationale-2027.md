@@ -178,6 +178,26 @@ Linia, która nie jest przypisaniem, jest sprawdzeniem wszędzie w teście. Wyj�
 
 - **Porównanie jako osobna linia w zwykłej funkcji**, także w funkcji pomocniczej w `tests/`, nadal nic nie robi. Czy `sowa check` ma to zgłaszać?
 
+## Wartość w `html"…"` według miejsca (2027-01-01)
+
+**Stan: zrobione.** Reguły: [compiler/README.md](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji), „Literał `html"..."`”.
+
+[rationale.md](rationale.md) od początku zakładało escapowanie według miejsca, ale kompilator zamieniał wszędzie te same pięć znaków. To chroni treść i atrybut w cudzysłowie. Nie chroni `<a href="{url}">` przed `javascript:…`, `<h1 title={name}>` przed dopisaniem `onclick=…` ani wartości w `<script>`. Teraz zły adres nie trafia na stronę, a pozostałych dwóch miejsc nie przepuszcza `sowa check`.
+
+Odrzucone:
+
+- **Zamiana wartości na tekst w JavaScripcie, jak w `html/template` w Go:** czytelnik musiałby znać drugi zestaw reguł, a kompilator rozumieć JavaScript. Atrybut `data-…` daje to samo bez nowych reguł.
+- **Błąd programu przy złym adresie:** jeden wpis obcego klienta wyłączałby całą stronę z listą.
+- **Ostrzeżenie zamiast błędu:** program ze znaną dziurą dałoby się zbudować.
+- **Osobny typ `Url`:** zwykły adres z bazy wymagałby zamiany w każdym miejscu, a i tak trzeba by wiedzieć, w których atrybutach go użyć.
+- **Zakaz wartości w `style="…"`:** kolory i szerokości z danych są częste. Wartość nie wyjdzie z atrybutu, ale może zmienić wygląd elementu.
+
+Czego to nie obejmuje:
+
+- **`<script src="{url}">`** przyjmuje każdy adres `http` i `https`. Nie wolno tam dać adresu od obcego klienta.
+- **Atrybuty bibliotek JavaScriptu**, które same są kodem, np. `@click`, `x-on:click` i `v-on:click`. Kompilator zna tylko `on…` i `hx-on…`.
+- **Szablony, które przeglądarka czyta inaczej niż zwykłą stronę:** `<!--` i drugi `<script>` w środku `<script>` albo niedomknięty tag w `<textarea>` i `<title>`.
+
 ## Czy zmiana w kompilatorze nie spowalnia programów (2027-01-01)
 
 **Stan: zrobione.** Jak tego używać: [performance.md](performance.md#czy-zmiana-w-kompilatorze-nie-spowalnia-programów).

@@ -190,7 +190,7 @@ fn parse(text: String) -> Answer | Fault
 
 fn page(name: String, xs: List<Int>) -> Html
   rows = xs.map(x => html"<li>{x}</li>")
-  return html"<h1 title={name}>{name}</h1><ul>{rows}</ul>"
+  return html"<h1 title='{name}'>{name}</h1><ul>{rows}</ul>"
 
 fn only_positive(n: Int(α > 0)) -> Int(α > 1)
   return n + 1
