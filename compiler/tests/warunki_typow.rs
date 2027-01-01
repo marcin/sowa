@@ -313,6 +313,9 @@ type Bush = Int | List<Bush>
 type Sized = Int(α >= 0) | List<Sized>
 type Data = String | Map<String, Data> | List<Rows>
 type Rows = List<Data> | Int(α > 0)
+type Json = NoValue | Bool | Int | Money | String | Map<String, Json> | List<Json>
+type Even = Int | List<Odd>
+type Odd = String | List<Even>
 type Node
   size: Int(α >= 0)
   children: List<Node>
@@ -354,8 +357,23 @@ fn unknown(n: Int) -> Sized
 fn broken() -> Sized
   return kept(-2)  // błąd: kept ma parametr t: Sized, a -2 nigdy nie pasuje
 
+fn inside(n: Int) -> Sized
+  return kept([n])  // uwaga: kept ma parametr t: Sized, a nie wiadomo, czy [n] pasuje
+
 fn rows(d: Data) -> List<Rows>
   return [[d]]
+
+fn json(x: Json) -> Json
+  match x
+    List xs => return xs + [x]
+    Map m => return put(m, \"b\", x)
+    _ => return [x, 1, [x, \"a\"], put(empty_map(), \"b\", x)]
+
+fn even(x: Even) -> Odd
+  return [x, [\"a\", [x]]]
+
+fn added(a: List<Json>, b: List<Json>, c: List<Even>) -> Int
+  return len(a + b) + len(c + c)
 
 fn size(n: Node) -> Int
   var sum = n.size
