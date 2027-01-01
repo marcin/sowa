@@ -9413,13 +9413,13 @@ fn net_ms(most: c_long) -> c_long {
     most
 }
 // Program stoi, ale nie liczy: czeka na sieć, trzymając wątek.
-fn idle(wait: impl FnOnce() -> c_int) -> c_int {
+fn idle<T>(wait: impl FnOnce() -> T) -> T {
     #[cfg(not(sowa_mini))]
     if UNTIL.get().is_some() {
         limits::busy(false);
-        let code = wait();
+        let out = wait();
         limits::busy(true);
-        return code;
+        return out;
     }
     wait()
 }
@@ -10570,7 +10570,8 @@ mod tcp {
             let all = (host, port).to_socket_addrs().map_err(|e| format!("nie ma takiego serwera ({})", e))?;
             let mut why = "nie ma takiego serwera".to_string();
             for a in all {
-                match TcpStream::connect_timeout(&a, Duration::from_secs(WAIT)) {
+                let most = Duration::from_millis(net_ms(WAIT as c_long * 1000) as u64);
+                match TcpStream::connect_timeout(&a, most) {
                     Ok(sock) => {
                         let _ = sock.set_nodelay(true);
                         let _ = sock.set_read_timeout(Some(Duration::from_secs(WAIT)));
@@ -10601,9 +10602,27 @@ mod tcp {
             }
         }
 
+        // Czeka na gniazdo najwyżej `most` ms, a przy max_request_seconds najdłużej do końca żądania. Zwraca, co się stało.
+        fn wait(&self, events: i16, most: c_long) -> Res<i16> {
+            let mut p = PollFd { fd: self.sock.as_raw_fd(), events, got: 0 };
+            loop {
+                let ms = net_ms(most).try_into().unwrap_or(-1);
+                match idle(|| unsafe { poll(&mut p, 1, ms) }) {
+                    0 => return Err("serwer nie odpowiedział na czas".into()),
+                    1.. => return Ok(p.got),
+                    _ if interrupted() => {}
+                    _ => return Err(format!("połączenie przerwane ({})", os_error())),
+                }
+            }
+        }
+
         // Jeden odczyt. Zwraca liczbę bajtów; 0 tylko z DONTWAIT, gdy nic nie przyszło.
         fn receive(&mut self, to: &mut Vec<u8>, flags: c_int) -> Res<usize> {
             to.reserve(self.size);
+            // Bez limitu żądania wystarczy samo recv, które pilnuje też czasu pierwszej rozmowy.
+            if flags & DONTWAIT == 0 && UNTIL.get().is_some() {
+                self.wait(POLLIN, if self.settled { c_long::MAX } else { WAIT as c_long * 1000 })?;
+            }
             loop {
                 // SAFETY: reserve dało co najmniej `size` bajtów za końcem wektora.
                 let n = unsafe { recv(self.sock.as_raw_fd(), to.as_mut_ptr().add(to.len()), self.size, flags) };
@@ -10648,11 +10667,7 @@ mod tcp {
                 if n >= 0 {
                     data = &data[n as usize..];
                 } else if would_block() {
-                    let mut p = PollFd { fd, events: POLLIN | POLLOUT, got: 0 };
-                    if unsafe { poll(&mut p, 1, -1) } < 0 && !interrupted() {
-                        return Err(format!("połączenie przerwane ({})", os_error()));
-                    }
-                    if p.got & POLLIN != 0 {
+                    if self.wait(POLLIN | POLLOUT, c_long::MAX)? & POLLIN != 0 {
                         self.receive(got, DONTWAIT)?;
                     }
                 } else if !interrupted() {
@@ -10827,7 +10842,7 @@ mod tcp {
             }
             // Stare połączenie zamyka się przed otwarciem nowego: serwer może mieć limit połączeń.
             *conn = None;
-            *conn = Some(Conn::open(self.host, self.port)?);
+            *conn = Some(idle(|| Conn::open(self.host, self.port))?);
             Ok(true)
         }
 
@@ -10846,7 +10861,14 @@ mod tcp {
     impl TcpApi for Tcp {
         fn call(&self, name: &str, a: V, b: V) -> R {
             let bytes = |v: Vec<u8>| V::Bytes(Rc::new(v));
+            if matches!(name, "open" | "start_tls" | "push" | "ask" | "more") {
+                request_in_time()?;
+            }
+            let free = matches!(name, "url" | "needs_tls" | "nonce") || crew::talk(self as *const Tcp as usize, matches!(name, "done" | "close"))?;
             let out = match name {
+                "push" | "remember" | "done" | "close" if !free => return Ok(V::Unit),
+                "recall" if !free => return Ok(V::Bytes(Rc::default())),
+                _ if !free => Err("z tym serwerem rozmawia teraz inne żądanie".into()),
                 "url" => return Ok(s(self.url)),
                 "needs_tls" => return Ok(V::Bool(self.needs_tls())),
                 "nonce" => {
@@ -11780,6 +11802,9 @@ mod crew {
         request_in_time()?;
         outside()
     }
+    pub fn talk(_: usize, _: bool) -> Result<bool, Ctl> {
+        Ok(true)
+    }
     pub fn touch(_: usize, _: &str, _: Option<&str>, _: bool) -> Result<(), Ctl> {
         Ok(())
     }
@@ -11885,6 +11910,8 @@ mod crew {
         free: RefCell<Vec<usize>>,
         // Żądania ze śladem, w kolejności, w jakiej go zostawiły.
         fixed: RefCell<Vec<usize>>,
+        // Połączenia Tcp w trakcie rozmowy i zadania, które ją prowadzą.
+        talks: RefCell<Vec<(usize, usize)>>,
         // Zadania, które mogą iść dalej.
         ready: RefCell<VecDeque<usize>>,
         // Zapytanie libcurl → zadanie, które na nie czeka, i od kiedy.
@@ -12062,6 +12089,7 @@ mod crew {
             tasks: RefCell::default(),
             free: RefCell::default(),
             fixed: RefCell::default(),
+            talks: RefCell::default(),
             ready: RefCell::default(),
             sent: RefCell::default(),
             queue: RefCell::default(),
@@ -12287,6 +12315,37 @@ mod crew {
         }
         Ok(())
     }
+    // Przed działaniem na połączeniu Tcp, zawsze po `fix`. Zasób to jedno połączenie, więc od pierwszego działania do
+    // `done` albo `close` należy ono do jednego żądania. Inne czeka na jego koniec. false: nie może, bo tamto czeka na
+    // to albo to ma otwartą transakcję.
+    pub fn talk(line: usize, ends: bool) -> Result<bool, Ctl> {
+        let Some((crew, me)) = current() else { return Ok(true) };
+        let now = crew.now.get();
+        loop {
+            let holder = crew.talks.borrow().iter().find(|x| x.0 == line).map(|x| x.1);
+            match holder {
+                Some(o) if o != now => {
+                    if me.inside.get() > 0 || crew.circle(o) {
+                        return Ok(false);
+                    }
+                    me.waits.set(o);
+                    while me.waits.get() != NONE {
+                        park(crew, me);
+                    }
+                    request_in_time()?;
+                }
+                Some(_) if ends => {
+                    crew.talks.borrow_mut().retain(|x| x.0 != line);
+                    return Ok(true);
+                }
+                None if !ends => {
+                    crew.talks.borrow_mut().push((line, now));
+                    return Ok(true);
+                }
+                _ => return Ok(true),
+            }
+        }
+    }
     // Przed śladem, którego nie da się cofnąć: wysłaniem, plikiem, ekranem albo zapisem, który zostaje w bazie.
     pub fn fix() -> Result<(), Ctl> {
         let Some((crew, me)) = current() else { return Ok(()) };
@@ -12428,6 +12487,7 @@ mod crew {
             };
             if task.fixed.replace(false) {
                 self.fixed.borrow_mut().retain(|x| *x != t);
+                self.talks.borrow_mut().retain(|x| x.1 != t);
                 self.freed.set(true);
                 for (i, o) in self.tasks.borrow().iter().enumerate() {
                     if let Some(o) = o.as_ref().filter(|o| o.waits.get() == t) {

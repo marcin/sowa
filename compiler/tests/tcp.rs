@@ -5,6 +5,8 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::{Duration, Instant};
+use wspolne::serwer::*;
 use wspolne::*;
 
 const SRC: &str = r#"fn main(terminal: Terminal, net: Tcp)
@@ -154,5 +156,116 @@ fn zly_adres() {
         let o = sowa(&project_for("tcp_adres", url), &["check"], b"");
         assert_eq!(o.code, Some(1), "{url}: {}{}", o.text(), o.stderr);
         assert!(!o.stderr.contains("haslo"), "hasło w komunikacie: {}", o.stderr);
+    }
+}
+
+// Serwer w Sowie, który w środku rozmowy przez Tcp czeka na odpowiedź z Http.
+const WEB_SRC: &str = r#"type Request
+  method: Method
+  path: String
+  body: String
+
+type Response = Ok(body: String) | NotFound(body: String)
+
+fn main(net: Tcp, api: Http, web: Server)
+
+fn talk(key: String, net: Tcp, api: Http) -> String
+"#;
+const WEB_IMPL: &str = r#"fn main(net: Tcp, api: Http, web: Server)
+  web.serve(req => handle(req, net, api))
+
+fn handle(req: Request, net: Tcp, api: Http) -> Response
+  match segments(req.path)
+    ["talk", key]  => return Ok(body: talk(key, net, api))
+    ["quiet"]      => return Ok(body: quiet(net))
+    ["stubborn"]   => return Ok(body: quiet(net) + quiet(net))
+    _              => return NotFound(body: req.path)
+
+fn quiet(net: Tcp) -> String
+  opened = net.open() as Bool or return "zamknięte"
+  return say("quiet", net)
+
+fn say(text: String, net: Tcp) -> String
+  return to_text(net.ask(to_bytes(text)) as Bytes or return "cisza") as String or "?"
+
+fn talk(key: String, net: Tcp, api: Http) -> String
+  opened = net.open() as Bool or return "zamknięte"
+  first = say(key + "1", net)
+  slow = api.get("/") as HttpResponse or return "HttpError"
+  second = say(key + "2", net)
+  net.close()
+  return first + " " + second
+"#;
+
+// Każda odpowiedź to wszystko, co przyszło dotąd tym połączeniem. Na „quiet” nie ma odpowiedzi.
+fn remembering() -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let mut c = c.unwrap();
+            std::thread::spawn(move || {
+                let (mut all, mut buf) = (vec![], [0; 1024]);
+                while let Ok(n @ 1..) = c.read(&mut buf) {
+                    all.extend_from_slice(&buf[..n]);
+                    if !all.ends_with(b"quiet") && c.write_all(&all).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+fn slow_http() -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let mut c = c.unwrap();
+            std::thread::spawn(move || {
+                let _ = c.read(&mut [0; 4096]);
+                std::thread::sleep(Duration::from_millis(200));
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+            });
+        }
+    });
+    port
+}
+fn web_project(name: &str, more: &str) -> PathBuf {
+    let toml = format!(
+        "[project]\nname = \"tcp\"\n\n[resources]\nnet = {{ type = \"Tcp\", url = \"echo://127.0.0.1:{}\" }}\napi = {{ type = \"Http\", url = \"http://127.0.0.1:{}\" }}\nweb = {{ type = \"Server\", listen = \"127.0.0.1:0\" }}\n{more}",
+        remembering(),
+        slow_http()
+    );
+    files(name, &[("sowa.toml", &toml), ("src/web.sowa", WEB_SRC), ("impl/web.impl.sowa", WEB_IMPL)])
+}
+
+// Zasób to jedno połączenie, więc rozmowa jednego żądania nie miesza się z rozmową innego.
+#[test]
+fn rozmowy_sie_nie_mieszaja() {
+    for (name, srv) in both(&web_project("tcp_rozmowy", "")) {
+        let mut all: Vec<Client> = vec![];
+        for key in ["a", "b", "c"] {
+            let mut c = srv.open();
+            c.send(request(&format!("POST /talk/{key}"), ""));
+            all.push(c);
+        }
+        for (mut c, key) in all.into_iter().zip(["a", "b", "c"]) {
+            assert_eq!(c.answer("POST").body, format!("{key}1 {key}1{key}2"), "{name}");
+        }
+    }
+}
+
+// max_request_seconds kończy też czekanie na odpowiedź przez Tcp, a strażnik nie bierze go za liczenie.
+#[test]
+fn limit_czasu_zadania() {
+    for (name, srv) in both(&web_project("tcp_limit", "\n[program]\nmax_request_seconds = 1\n")) {
+        for (path, code, body) in [("quiet", 200, "cisza"), ("stubborn", 503, "Żądanie trwało za długo."), ("talk/a", 200, "a1 a1a2")] {
+            let t = Instant::now();
+            let a = srv.ask(&format!("POST /{path}"), "");
+            assert_eq!((a.code, a.body.as_str()), (code, body), "{name}: {path}");
+            assert!(t.elapsed() < Duration::from_secs(3), "{name}: {path} {:?}", t.elapsed());
+        }
     }
 }
