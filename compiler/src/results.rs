@@ -8,6 +8,7 @@
 //
 // To losowe dane, a nie dowód: brak różnicy nie znaczy, że wyniki są takie same.
 
+use crate::runtime::{pl, tr};
 use crate::ask::{self, Case, Cases, Part};
 use crate::ast::FnDecl;
 use crate::env::Env;
@@ -104,7 +105,7 @@ fn compare(name: &str, old: &Cases, new: &Cases) -> Outcome {
     };
     let shown = |c: &Case| match &c.out {
         Ok(o) => o[""].shown.clone(),
-        Err(m) => format!("błąd programu: {}", m.trim_start_matches("błąd programu: ")),
+        Err(m) => t!("program error: {}", "błąd programu: {}", m.trim_start_matches(tr("program error: ", "błąd programu: "))),
     };
     let (path, (was, is)) = match (&a.out, &b.out) {
         (Ok(x), Ok(y)) => field(x, y).map_or_else(|| ("", window(&shown(a), &shown(b))), |(p, x, y)| (p, window(&x.shown, &y.shown))),
@@ -124,7 +125,7 @@ fn compare(name: &str, old: &Cases, new: &Cases) -> Outcome {
 
 fn names(ns: &[&str]) -> String {
     let more = if ns.len() > SHOWN {
-        format!(" i {}", plural(ns.len() - SHOWN, "inna", "inne", "innych"))
+        t!(" and {}", " i {}", plural(ns.len() - SHOWN, ["other", "others"], ["inna", "inne", "innych"]))
     } else {
         String::new()
     };
@@ -151,11 +152,11 @@ pub fn text((old, oenv, og): Version, (new, nenv, ng): Version, changed: &BTreeS
         return String::new();
     }
     let mut unknown: Vec<(&str, Vec<&str>)> = [
-        "zmienione parametry",
-        "nic nie zwraca",
-        "nie dało się wywołać na tych samych danych",
-        "zabrakło czasu",
-        "brak ciała w impl/",
+        tr("changed parameters", "zmienione parametry"),
+        tr("returns nothing", "nic nie zwraca"),
+        tr("could not be called on the same inputs", "nie dało się wywołać na tych samych danych"),
+        tr("ran out of time", "zabrakło czasu"),
+        tr("no body in impl/", "brak ciała w impl/"),
     ]
     .map(|r| (r, vec![]))
     .into();
@@ -192,12 +193,12 @@ pub fn text((old, oenv, og): Version, (new, nenv, ng): Version, changed: &BTreeS
 
     let mut o = String::from("\n");
     match diffs.len() {
-        0 if counts.is_empty() => o.push_str("Wyniki: nie udało się porównać z poprzednią wersją\n"),
-        0 => o.push_str("Wyniki: bez różnic na losowych danych (to nie dowód)\n"),
-        1 => o.push_str("Wyniki: 1 funkcja daje inny wynik dla tych samych danych\n"),
-        n => o.push_str(&format!("Wyniki: {} inny wynik dla tych samych danych\n", {
+        0 if counts.is_empty() => o.push_str(tr("Results: could not compare with the previous version\n", "Wyniki: nie udało się porównać z poprzednią wersją\n")),
+        0 => o.push_str(tr("Results: no differences on random inputs (this is not a proof)\n", "Wyniki: bez różnic na losowych danych (to nie dowód)\n")),
+        1 => o.push_str(tr("Results: 1 function gives a different result for the same inputs\n", "Wyniki: 1 funkcja daje inny wynik dla tych samych danych\n")),
+        n => o.push_str(&t!("Results: {} a different result for the same inputs\n", "Wyniki: {} inny wynik dla tych samych danych\n", {
             let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100));
-            format!("{} {}", n, if few { "funkcje dają" } else { "funkcji daje" })
+            format!("{} {}", n, if few { tr("functions give", "funkcje dają") } else { tr("functions give", "funkcji daje") })
         })),
     }
     // Funkcja, której zmianę tłumaczy w całości inna z tej listy, nie potrzebuje własnego opisu.
@@ -213,44 +214,44 @@ pub fn text((old, oenv, og): Version, (new, nenv, ng): Version, changed: &BTreeS
         let why = cause(d);
         let at = |n: &&str| match ng.get(*n) {
             Some(x) => format!("{} {}", n, x.at),
-            None => format!("{} (usunięte)", n),
+            None => t!("{} (deleted)", "{} (usunięte)", n),
         };
         let more = if why.len() > 3 {
-            format!(" i {}", plural(why.len() - 3, "inne miejsce", "inne miejsca", "innych miejsc"))
+            t!(" and {}", " i {}", plural(why.len() - 3, ["other place", "other places"], ["inne miejsce", "inne miejsca", "innych miejsc"]))
         } else {
             String::new()
         };
-        o.push_str(&format!("\n  {}  inny wynik dla {} z {} danych\n", d.name, d.count, d.of));
-        o.push_str(&format!(
-            "      zmieniony kod: {}{}\n",
+        o.push_str(&t!("\n  {}  different result for {} of {} inputs\n", "\n  {}  inny wynik dla {} z {} danych\n", d.name, d.count, d.of));
+        o.push_str(&t!(
+            "      changed code: {}{}\n", "      zmieniony kod: {}{}\n",
             why.iter().take(3).map(at).collect::<Vec<_>>().join(", "),
             more
         ));
         for l in d.lines.iter().chain([&d.call]) {
             o.push_str(&format!("      {}\n", cut(l, LINE)));
         }
-        o.push_str(&format!("        było: {}\n        jest: {}\n", d.was, d.is));
+        o.push_str(&t!("        was: {}\n        now: {}\n", "        było: {}\n        jest: {}\n", d.was, d.is));
     }
     let list = |ds: &[&Diff]| names(&ds.iter().map(|d| d.name.as_str()).collect::<Vec<_>>());
     if !own.is_empty() {
         o.push('\n');
     }
     if own.len() > SHOWN {
-        o.push_str(&format!("      inny wynik mają też: {}\n", list(&own[SHOWN..])));
+        o.push_str(&t!("      also give a different result: {}\n", "      inny wynik mają też: {}\n", list(&own[SHOWN..])));
     }
     if !rest.is_empty() {
-        o.push_str(&format!("      zmienia się przez to także: {}\n", list(&rest)));
+        o.push_str(&t!("      also change because of this: {}\n", "      zmienia się przez to także: {}\n", list(&rest)));
     }
     if let (Some(a), Some(b)) = (counts.iter().min(), counts.iter().max()) {
         let n = if a == b { b.to_string() } else { format!("{}–{}", a, b) };
-        o.push_str(&format!(
-            "      porównane: {}, na każdą {} losowych danych\n",
-            plural(counts.len(), "funkcja", "funkcje", "funkcji"),
+        o.push_str(&t!(
+            "      compared: {}, each on {} random inputs\n", "      porównane: {}, na każdą {} losowych danych\n",
+            plural(counts.len(), ["function", "functions"], ["funkcja", "funkcje", "funkcji"]),
             n
         ));
     }
     for (why, ns) in unknown.iter().filter(|(_, ns)| !ns.is_empty()) {
-        o.push_str(&format!("      nieporównane, {}: {}\n", why, names(ns)));
+        o.push_str(&t!("      not compared, {}: {}\n", "      nieporównane, {}: {}\n", why, names(ns)));
     }
     o
 }

@@ -1,5 +1,6 @@
 // Wywołania: funkcje programu, rekordy, warianty, funkcje wbudowane i metody.
 
+use crate::runtime::pl;
 use super::data::Desc;
 use super::expr::LEN;
 use super::ir::*;
@@ -34,8 +35,8 @@ impl<'a> Low<'a> {
         }
         let Some((arity, _)) = builtin_fn(name) else {
             let what = match name.strip_prefix(crate::rustlib::CALL) {
-                Some(f) => format!("{} jest w Ruście", f),
-                None => format!("wywołanie {}", name),
+                Some(f) => t!("{} is in Rust", "{} jest w Ruście", f),
+                None => t!("a call to {}", "wywołanie {}", name),
             };
             self.odd.get_or_insert(what);
             return Val::unit();
@@ -424,7 +425,7 @@ impl<'a> Low<'a> {
             match self.ty(t) {
                 Opnd::I(n) => d.n(n as u32),
                 _ => {
-                    self.odd.get_or_insert(format!("linia {}: typ zależny od zmiennych w wywołaniu {}", line, name));
+                    self.odd.get_or_insert(t!("line {}: a type that depends on variables in a call to {}", "linia {}: typ zależny od zmiennych w wywołaniu {}", line, name));
                     d.n(0)
                 }
             };
@@ -614,7 +615,7 @@ impl<'a> Low<'a> {
         };
         let f = format!("b_{}_", name);
         if !self.helps.contains_key(f.as_str()) {
-            self.odd.get_or_insert(format!("funkcja {}", name));
+            self.odd.get_or_insert(t!("function {}", "funkcja {}", name));
             return Val::unit();
         }
         let mut vs = vs;

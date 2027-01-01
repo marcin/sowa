@@ -88,8 +88,11 @@ fn item(s: Source, pos: Int) -> ItemAt | Diag
     decl = try fn_decl(s, pos)
     return ItemAt(item: decl.decl, pos: decl.pos)
   if is_word(s, pos, "test")
-    return fail(s, pos, "blok `test` stoi w plikach w tests/")
-  return fail(s, pos, "oczekiwano `fn` albo `type`, jest " + show(s, pos))
+    return fail(s, pos, Text(en: "a `test` block belongs in files in tests/", pl: "blok `test` stoi w plikach w tests/"))
+  return fail(s, pos, Text(
+    en: "expected `fn` or `type`, found " + show(s, pos).en,
+    pl: "oczekiwano `fn` albo `type`, jest " + show(s, pos).pl,
+  ))
 
 fn parse_tests(source: String, path: String, module: String, first_id: Int) -> ParsedFile | Diag
   s = try lex(source, path, 1, first_id, true)
@@ -113,16 +116,28 @@ fn test_steps(s: Source, pos: Int) -> StepsAt | Diag
   match kind(s, pos)
     Note n =>
       if n.word != "test"
-        return fail(s, pos, "`" + n.word + "` stoi w specyfikacji, a tu są same testy")
+        return fail(s, pos, Text(
+          en: "`" + n.word + "` belongs in the spec, and there are only tests here",
+          pl: "`" + n.word + "` stoi w specyfikacji, a tu są same testy",
+        ))
       if peek(s, pos).text == ""
-        return fail(s, pos, "po `test` stoi krótki opis tego, co się sprawdza, np. test Program wita po imieniu")
+        return fail(s, pos, Text(
+          en: "after `test` put a short description of what is checked, e.g. test The program greets by name",
+          pl: "po `test` stoi krótki opis tego, co się sprawdza, np. test Program wita po imieniu",
+        ))
       if not opens_block(s, pos + 1)
-        return fail(s, pos + 1, "pod `test` brakuje wciętych kroków")
+        return fail(s, pos + 1, Text(en: "there are no indented steps under `test`", pl: "pod `test` brakuje wciętych kroków"))
       return block(s, pos + 1)
     _ =>
       if is_word(s, pos, "type")
-        return fail(s, pos, "typy stoją w specyfikacji, a tu są same testy")
-      return fail(s, pos, "oczekiwano `fn` albo `test`, jest " + show(s, pos))
+        return fail(s, pos, Text(
+          en: "types belong in the spec, and there are only tests here",
+          pl: "typy stoją w specyfikacji, a tu są same testy",
+        ))
+      return fail(s, pos, Text(
+        en: "expected `fn` or `test`, found " + show(s, pos).en,
+        pl: "oczekiwano `fn` albo `test`, jest " + show(s, pos).pl,
+      ))
 
 fn parse_block(code: String, path: String, line: Int, first_id: Int) -> ParsedBlock | Diag
   s = try lex(code, path, line, first_id, false)
@@ -176,7 +191,10 @@ fn type_rhs(s: Source, name: NameAt, line: Int) -> ItemAt | Diag
     return ItemAt(item: TypeDecl(name: name.name, line: line, body: body, directives: []), pos: pos)
   notes = try notes(s, skip_lines(s, pos + 1))
   if kind(s, notes.pos) is not Dedent
-    return fail(s, notes.pos, "pod typem mogą stać tylko desc, doc i why")
+    return fail(s, notes.pos, Text(
+      en: "only desc, doc and why can stand under a type",
+      pl: "pod typem mogą stać tylko desc, doc i why",
+    ))
   return ItemAt(item: TypeDecl(name: name.name, line: line, body: body, directives: notes.notes), pos: notes.pos + 1)
 
 fn field(s: Source, pos: Int) -> FieldAt | Diag
@@ -272,7 +290,10 @@ fn fn_block(s: Source, begun: FnDecl, start: Int) -> FnAt | Diag
   while not ends_block(s, pos)
     if is_fn_note(s, pos)
       if kind(s, pos) is Note && len(steps) > 0
-        return fail(s, pos, show(s, pos) + " musi stać przed kodem funkcji")
+        return fail(s, pos, Text(
+          en: show(s, pos).en + " must stand before the function code",
+          pl: show(s, pos).pl + " musi stać przed kodem funkcji",
+        ))
       noted = try fn_note(s, decl, pos)
       pos = noted.pos
       decl = noted.decl
@@ -324,7 +345,7 @@ fn block(s: Source, start: Int) -> StepsAt | Diag
   if kind(s, pos) is Newline
     pos = pos + 1
   if kind(s, pos) is not Indent
-    return fail(s, pos, "oczekiwano bloku z wcięciem")
+    return fail(s, pos, Text(en: "expected an indented block", pl: "oczekiwano bloku z wcięciem"))
   pos = skip_lines(s, pos + 1)
   var steps = []
   while not ends_block(s, pos)
@@ -378,14 +399,19 @@ fn if_stmt(s: Source, start: Int, line: Int) -> StmtAt | Diag
   return StmtAt(step: (done with otherwise: Body(steps: otherwise.steps)), pos: otherwise.pos)
 
 fn for_stmt(s: Source, start: Int, line: Int) -> StmtAt | Diag
-  one_name = "for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)"
   if is_mark(s, start, "(")
-    return fail(s, start, one_name)
+    return fail(s, start, Text(
+      en: "for has one variable and goes over a list; for a map: `for k in keys(m)`, and get(m, k) gives the value",
+      pl: "for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)",
+    ))
   name = try name_at(s, start)
   if is_mark(s, name.pos, ",")
-    return fail(s, name.pos, one_name)
+    return fail(s, name.pos, Text(
+      en: "for has one variable and goes over a list; for a map: `for k in keys(m)`, and get(m, k) gives the value",
+      pl: "for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)",
+    ))
   if not is_word(s, name.pos, "in")
-    return fail(s, name.pos, "oczekiwano `in`")
+    return fail(s, name.pos, Text(en: "expected `in`", pl: "oczekiwano `in`"))
   list = try expr(s, name.pos + 1)
   body = try block(s, list.pos)
   return StmtAt(step: ForStmt(name: name.name, list: list.expr, body: body.steps, line: line), pos: body.pos)
@@ -400,7 +426,7 @@ fn match_stmt(s: Source, start: Int, line: Int) -> StmtAt | Diag
     pos = subject.pos
   pos = try line_end_at(s, pos)
   if kind(s, pos) is not Indent
-    return fail(s, pos, "oczekiwano gałęzi `match` z wcięciem")
+    return fail(s, pos, Text(en: "expected indented `match` branches", pl: "oczekiwano gałęzi `match` z wcięciem"))
   pos = skip_lines(s, pos + 1)
   var arms = []
   while not ends_block(s, pos)
@@ -438,7 +464,10 @@ fn pattern(s: Source, start: Int) -> PatternAt | Diag
       pos = try comma_or(s, item.pos, "]")
     return PatternAt(pattern: ListPattern(items: items), pos: pos + 1)
   if token.kind is not Word
-    return fail(s, start, "oczekiwano wzorca, jest " + show(s, start))
+    return fail(s, start, Text(
+      en: "expected a pattern, found " + show(s, start).en,
+      pl: "oczekiwano wzorca, jest " + show(s, start).pl,
+    ))
   if token.text == "_"
     return PatternAt(pattern: AnyPattern, pos: start + 1)
   name = try lib_name(s, NameAt(name: token.text, pos: start + 1))
@@ -480,7 +509,10 @@ fn or_expr(s: Source, start: Int) -> ExprAt | Diag
   while is_mark(s, left.pos, "||")
     left = binary(s, left, try and_expr(s, left.pos + 1))
   if is_word(s, left.pos, "or")
-    return fail(s, left.pos, "`or` stoi tylko po `as Typ`; lub logiczne to `||`")
+    return fail(s, left.pos, Text(
+      en: "`or` stands only after `as Type`; logical or is `||`",
+      pl: "`or` stoi tylko po `as Typ`; lub logiczne to `||`",
+    ))
   return left
 
 fn and_expr(s: Source, start: Int) -> ExprAt | Diag
@@ -606,7 +638,10 @@ fn postfix(s: Source, start: Int) -> ExprAt | Diag
       value = try member(s, value)
   pos = value.pos
   if is_mark(s, pos, "[") && pos > 0 && line_at(s, pos - 1) == line_at(s, pos)
-    return fail(s, pos, "nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k); zmienia je xs = replace_at(xs, i, x) i m = put(m, k, v)")
+    return fail(s, pos, Text(
+      en: "there is no indexing with [ ]: at(xs, i) gives a list element or byte, and get(m, k) a map entry; xs = replace_at(xs, i, x) and m = put(m, k, v) change them",
+      pl: "nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k); zmienia je xs = replace_at(xs, i, x) i m = put(m, k, v)",
+    ))
   return value
 
 fn call(s: Source, callee: ExprAt) -> ExprAt | Diag
@@ -614,7 +649,10 @@ fn call(s: Source, callee: ExprAt) -> ExprAt | Diag
     Ident name =>
       args = try args(s, callee.pos + 1)
       return made(s, callee.pos, Call(name: name.name, args: args.args), callee.expr.line, args.pos)
-    _ => return fail(s, callee.pos, "wywołać można tylko funkcję po nazwie")
+    _ => return fail(s, callee.pos, Text(
+      en: "only a function can be called, by its name",
+      pl: "wywołać można tylko funkcję po nazwie",
+    ))
 
 // Pole albo metoda po kropce.
 fn member(s: Source, object: ExprAt) -> ExprAt | Diag
@@ -690,18 +728,24 @@ fn list_expr(s: Source, start: Int) -> ExprAt | Diag
   return made(s, start, ListLit(items: items), line_at(s, start), pos + 1)
 
 fn no_expr(s: Source, pos: Int) -> Diag
-  return fail(s, pos, "oczekiwano wyrażenia, jest " + show(s, pos) + expr_hint(s, pos))
+  return fail(s, pos, Text(
+    en: "expected an expression, found " + show(s, pos).en + expr_hint(s, pos).en,
+    pl: "oczekiwano wyrażenia, jest " + show(s, pos).pl + expr_hint(s, pos).pl,
+  ))
 
-fn expr_hint(s: Source, pos: Int) -> String
+fn expr_hint(s: Source, pos: Int) -> Text
   if is_mark(s, pos, "{")
-    return "; słownik tworzy empty_map(), a wpisy dodaje put(m, k, v)"
+    return Text(
+      en: "; empty_map() makes a map, and put(m, k, v) adds entries",
+      pl: "; słownik tworzy empty_map(), a wpisy dodaje put(m, k, v)",
+    )
   if is_mark(s, pos, ".") && kind(s, pos + 1) is Whole | Decimal
-    return "; przed kropką musi być cyfra, np. 0.5"
+    return Text(en: "; there must be a digit before the dot, e.g. 0.5", pl: "; przed kropką musi być cyfra, np. 0.5")
   if pos > 0 && is_mark(s, pos, "<") && is_mark(s, pos - 1, "<")
-    return "; bity przesuwa shift_left(a, n)"
+    return Text(en: "; shift_left(a, n) shifts bits", pl: "; bity przesuwa shift_left(a, n)")
   if pos > 0 && is_mark(s, pos, ">") && is_mark(s, pos - 1, ">")
-    return "; bity przesuwa shift_right(a, n)"
-  return ""
+    return Text(en: "; shift_right(a, n) shifts bits", pl: "; bity przesuwa shift_right(a, n)")
+  return names.no_text()
 
 fn markup_parts(s: Source, pieces: List<Piece>) -> List<HtmlPart> | Diag
   var parts = []
@@ -718,17 +762,20 @@ fn parse_code(code: Code, file: String) -> Expr | Diag
   value = try expr(s, 0)
   end = skip_lines(s, value.pos)
   if kind(s, end) is not End
-    return fail(s, end, "nadmiarowy tekst w wyrażeniu")
+    return fail(s, end, Text(en: "extra text in the expression", pl: "nadmiarowy tekst w wyrażeniu"))
   return value.expr
 
 // ---- Działanie po `or` ----
 
 // Działanie whole zaczyna się od wartości one. Pokazuje dwa zapisy z nawiasami: jeden, w którym do `or` należy
 // tylko one, np. `(… or 0) + 1`, i drugi z całym działaniem.
-fn or_message(whole: Expr, one: Expr) -> String
+fn or_message(whole: Expr, one: Expr) -> Text
   group = "(… or " + names.or_text(one) + ")"
   split = names.expr_text(split_or(whole, one, group))
-  return "po `or` stoi jedna wartość, a działanie wymaga nawiasu: `" + split + "` albo `… or (" + names.expr_text(whole) + ")`"
+  return Text(
+    en: "after `or` there is one value, and an operation needs parentheses: `" + split + "` or `… or (" + names.expr_text(whole) + ")`",
+    pl: "po `or` stoi jedna wartość, a działanie wymaga nawiasu: `" + split + "` albo `… or (" + names.expr_text(whole) + ")`",
+  )
 
 // `not` obejmuje całe porównanie, a tu ma zostać przy samej wartości: `(… or not a) == b`.
 fn split_or(whole: Expr, one: Expr, group: String) -> Expr
@@ -778,12 +825,15 @@ fn name_at(s: Source, pos: Int) -> NameAt | Diag
   token = peek(s, pos)
   if token.kind is Word && not is_keyword(token.text)
     return NameAt(name: token.text, pos: pos + 1)
-  return fail(s, pos, "oczekiwano nazwy, jest " + show(s, pos))
+  return fail(s, pos, Text(en: "expected a name, found " + show(s, pos).en, pl: "oczekiwano nazwy, jest " + show(s, pos).pl))
 
 fn expect(s: Source, pos: Int, text: String) -> Int | Diag
   if is_mark(s, pos, text)
     return pos + 1
-  return fail(s, pos, "oczekiwano `" + text + "`, jest " + show(s, pos))
+  return fail(s, pos, Text(
+    en: "expected `" + text + "`, found " + show(s, pos).en,
+    pl: "oczekiwano `" + text + "`, jest " + show(s, pos).pl,
+  ))
 
 // Po elemencie listy: miejsce po przecinku albo na nawiasie, który ją zamyka.
 fn comma_or(s: Source, pos: Int, close: String) -> Int | Diag
@@ -817,7 +867,10 @@ fn line_end_at(s: Source, pos: Int) -> Int | Diag
     return pos + 1
   if ends_line(s, pos)
     return pos
-  return fail(s, pos, "oczekiwano końca linii, jest " + show(s, pos) + line_hint(s, pos))
+  return fail(s, pos, Text(
+    en: "expected the end of the line, found " + show(s, pos).en + line_hint(s, pos).en,
+    pl: "oczekiwano końca linii, jest " + show(s, pos).pl + line_hint(s, pos).pl,
+  ))
 
 // Po wyrażeniu, które kończy się blokiem (`or` z blokiem, lambda z blokiem), nie ma już końca linii.
 fn stmt_end(s: Source, pos: Int) -> Int | Diag
@@ -834,26 +887,29 @@ fn last_line(s: Source, end: Int) -> Int
     pos = pos - 1
   return 1
 
-fn fail(s: Source, pos: Int, message: String) -> Diag
+fn fail(s: Source, pos: Int, message: Text) -> Diag
   return Diag(file: s.file, line: line_at(s, pos), message: message)
 
-fn line_hint(s: Source, pos: Int) -> String
+fn line_hint(s: Source, pos: Int) -> Text
   if is_mark(s, pos, "|")
-    return "; bity łączy bit_or(a, b), a warunki `||`"
+    return Text(en: "; bit_or(a, b) joins bits, and `||` joins conditions", pl: "; bity łączy bit_or(a, b), a warunki `||`")
   if pos > 0 && kind(s, pos) is Word | Whole | Decimal | Quoted && kind(s, pos - 1) is Word
     before = peek(s, pos - 1).text
     if names.builtin_fn(before) is not NoKey
-      return "; wywołanie funkcji ma nawiasy: " + before + "(…)"
-  return ""
+      return Text(
+        en: "; a function call has parentheses: " + before + "(…)",
+        pl: "; wywołanie funkcji ma nawiasy: " + before + "(…)",
+      )
+  return names.no_text()
 
-fn show(s: Source, pos: Int) -> String
+fn show(s: Source, pos: Int) -> Text
   token = peek(s, pos)
   match token.kind
-    Quoted => return "tekst " + names.quote(token.text)
-    Markup => return "html\"...\""
-    Note n => return "`" + n.word + "`"
-    Newline => return "koniec linii"
-    Indent => return "wcięcie"
-    Dedent => return "koniec bloku"
-    End => return "koniec pliku"
-    _ => return "`" + token.text + "`"
+    Quoted => return Text(en: "text " + names.quote(token.text), pl: "tekst " + names.quote(token.text))
+    Markup => return names.both("html\"...\"")
+    Note n => return names.both("`" + n.word + "`")
+    Newline => return Text(en: "the end of the line", pl: "koniec linii")
+    Indent => return Text(en: "an indent", pl: "wcięcie")
+    Dedent => return Text(en: "the end of the block", pl: "koniec bloku")
+    End => return Text(en: "the end of the file", pl: "koniec pliku")
+    _ => return names.both("`" + token.text + "`")

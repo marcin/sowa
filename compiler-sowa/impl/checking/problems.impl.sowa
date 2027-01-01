@@ -14,7 +14,7 @@ fn problems(project: load.Project, env: names.Env, docs: List<Diag>, tests: Bool
 // Według pliku i linii, a w jednej linii w kolejności znalezienia. Powtórzenia obok siebie wypadają.
 fn in_order(found: List<Diag>) -> List<Diag>
   var out = []
-  var last = Diag(file: "", line: 0, message: "")
+  var last = Diag(file: "", line: 0, message: names.no_text())
   for d in sort_by(sort_by(found, x => x.line), x => x.file)
     if d != last
       out = out + [d]

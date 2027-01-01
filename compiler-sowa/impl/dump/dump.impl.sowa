@@ -6,7 +6,7 @@ fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFil
     ["image", path, out] =>
       match write_image(files, templates, output, path, out)
         FileSaved => return
-        image.BadImage bad => fail(terminal, bad.message, 1)
+        image.BadImage bad => fail(terminal, bad.message.pl, 1)
         FileError => fail(terminal, "nie można czytać " + path + " albo zapisać " + out, 1)
     _ =>
       if len(words) < 2
@@ -53,7 +53,7 @@ fn dump_file(stage: String, source: String, path: String) -> String
   if stage == "tokens"
     match syntax.show_tokens(source, path, tests)
       String text => return text
-      Diag d => return "błąd: " + names.diag_text(d) + "\n"
+      Diag d => return "błąd: " + names.diag_text(d, true) + "\n"
   if contains(["ir", "tidy", "code"], stage)
     match irtext.read_funcs(source)
       irtext.BadIr bad => return stage + ": zła linia: " + bad.line + "\n"
@@ -61,13 +61,13 @@ fn dump_file(stage: String, source: String, path: String) -> String
   if stage == "block"
     match syntax.parse_block(source, path, 1, 0)
       syntax.ParsedBlock b => return exprs_text(b.steps)
-      Diag d => return "błąd: " + names.diag_text(d) + "\n"
+      Diag d => return "błąd: " + names.diag_text(d, true) + "\n"
   match parse(source, path, tests, contains(dirs, "impl"))
     syntax.ParsedFile p =>
       if stage == "exprs"
         return file_exprs(p.file)
       return syntax.show_tree(p.file)
-    Diag d => return "błąd: " + names.diag_text(d) + "\n"
+    Diag d => return "błąd: " + names.diag_text(d, true) + "\n"
 
 fn parse(source: String, path: String, tests: Bool, is_impl: Bool) -> syntax.ParsedFile | Diag
   if tests
@@ -110,7 +110,7 @@ fn dump_project(stage: String, p: load.Project, env: names.Env, files: Files) ->
     "moves" => return moves.dump(env)
     _ =>
       match lower.lower_program(p, env, checking.resource_names(p, "resources"), [], true, builder.helper_names(), files)
-        lower.CannotLower e => return DumpError(message: e.text)
+        lower.CannotLower e => return DumpError(message: e.text.pl)
         lower.Lowered l =>
           match stage
             "data" => return data_text(l.program)
@@ -146,7 +146,7 @@ fn dump_check(p: load.Project, env: names.Env) -> String
   return libs + lines("nazwy", env.diags) + lines("uwaga", done.warnings) + lines("błąd", done.errors)
 
 fn lines(kind: String, found: List<Diag>) -> String
-  return join(found.map(d => kind + ": " + names.diag_text(d) + "\n"), "")
+  return join(found.map(d => kind + ": " + names.diag_text(d, true) + "\n"), "")
 
 // To, czego nie ma w `project`: sowa.toml, docs/, CODEOWNERS i biblioteki.
 fn loaded(p: load.Project) -> String
@@ -160,7 +160,7 @@ fn loaded(p: load.Project) -> String
     out = out + d.headings.map(h => "nagłówek " + to_string(h.line) + " " + h.name) + d.refs.map(r => "odnośnik " + to_string(r.line) + " " + r.name)
     for b in d.blocks
       out = out + ["blok " + to_string(b.line), b.code, steps_text(d.rel, b)]
-  text = join(out.map(line => line + "\n"), "") + join(load.library_rules(p).map(d => "zasada: " + names.diag_text(d) + "\n"), "")
+  text = join(out.map(line => line + "\n"), "") + join(load.library_rules(p).map(d => "zasada: " + names.diag_text(d, true) + "\n"), "")
   return text + join(p.libs.map(l => library_text(l)), "")
 
 fn library_text(l: load.Library) -> String
@@ -170,7 +170,7 @@ fn library_text(l: load.Library) -> String
 // Bez ostatniego końca linii.
 fn steps_text(path: String, block: load.DocBlock) -> String
   match block.steps
-    load.DocError e => return "błąd: " + names.diag_text(e.diag)
+    load.DocError e => return "błąd: " + names.diag_text(e.diag, true)
     load.DocBody b =>
       test = TestDecl(name: "", line: block.line, steps: b.steps, lines: 0)
       file = SourceFile(path: path, module: "", is_impl: false, is_test: false, is_lib: false, header: [], items: [], tests: [test], stray: [])
@@ -200,7 +200,7 @@ fn types_text(p: load.Project, env: names.Env) -> String
   for f in env.fn_list
     parts = split(f.decl.name, ".")
     marks = [f.file.is_lib, f.spec is names.NoFn, f.body is Body].map(b => to_string(b))
-    hint = names.hint(at(parts, len(parts) - 1), all)
+    hint = names.hint(at(parts, len(parts) - 1), all).pl
     out = out + ["funkcja " + f.decl.name + " " + f.file.module + " " + join(marks, " ") + hint, names.signature(f.decl)]
   var lines = []
   for f in p.files + p.tests + p.lib_files

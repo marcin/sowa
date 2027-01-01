@@ -50,9 +50,10 @@ Specyfikacja (src/, docs/, tests/, sowa.toml): 2 zmiany
 ````
 
 - **Wklejaj dosłownie**, z poleceniem w pierwszej linii. Nie streszczaj i nie wycinaj linii, które wyglądają źle. Wielokropki wyżej skracają tylko ten przykład.
+- **Cały wynik w jednym języku.** Domyślnie Sowa pisze po angielsku. Gdy opis PR jest po polsku, ustaw `SOWA_LANG=pl`, tak jak w przykładzie wyżej.
 - **Wynik jest z ostatniego commitu w PR.** Po zmianie w kodzie, testach albo specyfikacji uruchom polecenia jeszcze raz i popraw opis.
 - **Gdy coś nie przechodzi**, PR zostaje szkicem, a w opisie jest treść błędu.
-- **Gdy CI samo dodaje komentarz z `sowa review`**, tak jak w tym repozytorium dla `examples/`, nie wklejaj raportu drugi raz. Wystarczą `check` i `test`.
+- **Gdy CI samo dodaje komentarz z `sowa review`**, tak jak w tym repozytorium dla `examples/` i `tools/`, nie wklejaj raportu drugi raz. Wystarczą `check` i `test`.
 - **Raport dłuższy niż ok. 60 linii** włóż w `<details>`. Uprawnienia i osłabienia są i tak wyżej, w „Do przejrzenia”.
 - **„Bez różnic na losowych danych” to nie dowód.** Jeśli wiesz, dla jakich danych wynik się zmienił, napisz to pod raportem.
 

@@ -2,6 +2,7 @@
 // dalej może każdy. Uprawnienie idzie tylko przez parametry i nie ma drugiej nazwy, więc wystarczy przejść
 // od main za argumentami wywołań.
 
+use crate::runtime::pl;
 use crate::ast::*;
 use crate::check::{expr_exprs, param_of, stmt_exprs};
 use crate::codegen::is_cap;
@@ -14,18 +15,19 @@ use std::collections::BTreeSet;
 pub fn check(p: &Project, env: &Env) -> Vec<Diag> {
     let mut out = vec![];
     for e in p.toml.get("resources.test").into_iter().flatten().filter(|e| e.value.get("only").is_some()) {
-        out.push(Diag::new("sowa.toml", e.line, format!("[resources.test] {}: only działa tylko w [resources]", e.key)));
+        out.push(Diag::new("sowa.toml", e.line, t!("[resources.test] {}: only works only in [resources]", "[resources.test] {}: only działa tylko w [resources]", e.key)));
     }
     let known: BTreeSet<&str> = p.files.iter().filter(|f| !f.is_test).map(|f| f.module.as_str()).chain(p.libs.iter().map(|l| l.name.as_str())).collect();
     for e in p.toml.get("resources").into_iter().flatten() {
         let Some(v) = e.value.get("only") else { continue };
         let Some(only) = modules(v) else {
-            let m = format!("[resources] {}: only musi być listą modułów, np. [\"main\"]", e.key);
+            let m = t!("[resources] {}: only must be a list of modules, e.g. [\"main\"]", "[resources] {}: only musi być listą modułów, np. [\"main\"]", e.key);
             out.push(Diag::new("sowa.toml", e.line, m));
             continue;
         };
         for m in only.iter().filter(|m| !known.contains(*m)) {
-            let m = format!("[resources] {}: only: nie ma modułu {}; moduł to ścieżka w {}/ bez rozszerzenia", e.key, m, p.src_dir);
+            let m = t!("[resources] {}: only: there is no module {}; a module is a path in {}/ without the extension",
+                "[resources] {}: only: nie ma modułu {}; moduł to ścieżka w {}/ bez rozszerzenia", e.key, m, p.src_dir);
             out.push(Diag::new("sowa.toml", e.line, m));
         }
         let mut flow = Flow { env, resource: &e.key, only: &only, next: vec![("main", &e.key)], out: &mut out };
@@ -75,8 +77,9 @@ impl<'a> Flow<'a, '_> {
                 // Biblioteka liczy się cała, pod nazwą, która stoi w kodzie przed kropką.
                 let module = if f.is_lib { split(&f.module).map_or("", |(lib, _)| lib) } else { &f.module };
                 if !self.only.contains(&module) {
-                    let m = format!(
-                        "{}.{}: zasobu {} można używać tylko w {} (only w sowa.toml), a to moduł {}; wywołaj funkcję stamtąd i przekaż jej {}",
+                    let m = t!(
+                        "{}.{}: resource {} can be used only in {} (only in sowa.toml), and this is module {}; call a function from there and pass it {}",
+                            "{}.{}: zasobu {} można używać tylko w {} (only w sowa.toml), a to moduł {}; wywołaj funkcję stamtąd i przekaż jej {}",
                         n,
                         name,
                         self.resource,

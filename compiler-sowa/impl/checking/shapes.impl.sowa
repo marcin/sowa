@@ -252,10 +252,13 @@ fn fits(want: String, have: String) -> Bool
 fn is_num(kind: String) -> Bool
   return kind == "Int" || kind == "Money" || kind == "Float"
 
-fn mixed(a: String, b: String) -> String
+fn mixed(a: String, b: String) -> Text
   if (a == "Money" && b == "Float") || (a == "Float" && b == "Money")
-    return "; kwotę z Float robi to_money(x, miejsca), Float z kwoty to_float(x), a stałą kwotę zapisuje się `0.5 as Money`"
-  return ""
+    return Text(
+      en: "; to_money(x, places) makes an amount from a Float, to_float(x) makes a Float from an amount, and a constant amount is written `0.5 as Money`",
+      pl: "; kwotę z Float robi to_money(x, miejsca), Float z kwoty to_float(x), a stałą kwotę zapisuje się `0.5 as Money`",
+    )
+  return names.no_text()
 
 fn list_of(item: MaybeType) -> TypeExpr
   match item
@@ -269,7 +272,7 @@ fn own_name(name: String) -> String
   parts = split(name, ".")
   return at(parts, len(parts) - 1)
 
-fn dir_hint(env: names.Env, name: String) -> String
+fn dir_hint(env: names.Env, name: String) -> Text
   return names.hint(name, keys(env.types) + keys(env.variants))
 
 fn without_last(shapes: List<TypeExpr>) -> List<TypeExpr>

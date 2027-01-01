@@ -9,6 +9,9 @@ compiler-sowa/.sowa/app check examples/hello           sprawdza projekt
 compiler-sowa/.sowa/app build examples/hello           buduje program do examples/hello/.sowa/app
 ```
 
+Komunikaty są po angielsku, a z `--lang pl` po polsku. Zmiennej `SOWA_LANG` ten kompilator nie czyta, bo program
+w Sowie nie widzi zmiennych środowiskowych.
+
 Katalog projektu podaje się względem bieżącego katalogu. Kompilator nie widzi niczego poza nim, więc ścieżki
 bezwzględne i z `..` nie działają.
 
@@ -33,7 +36,8 @@ SOWA_PROJEKTY=../../doom:../../tasman cargo test --release --manifest-path compi
 ```
 
 Każdy krok kompilacji da się wypisać i porównać osobno, np. `dump ir PROJEKT` w obu kompilatorach. Dzięki temu widać,
-w którym miejscu zaczyna się różnica. Listę kroków ma `dump`.
+w którym miejscu zaczyna się różnica. Listę kroków ma `dump`. W Sowie `dump` zawsze podaje komunikaty po polsku, więc
+kompilator w Ruście uruchom wtedy z `SOWA_LANG=pl`.
 
 ## Droga od plików do programu
 
