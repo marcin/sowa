@@ -1,0 +1,303 @@
+// Warunki w typach przy wywołaniach, polach rekordów i wynikach. Gdy wartość na pewno nie spełnia warunku,
+// sowa check zgłasza błąd, a gdy tego nie wiadomo, uwagę. Oznacza je koniec linii: `// błąd: fragment`
+// i `// uwaga: fragment`, a linia bez oznaczenia nie może mieć ani jednego, ani drugiego. Uwag o nieużywanych
+// nazwach test nie liczy. Za złamanym warunkiem program się kończy, więc każdy błąd ma tu osobną funkcję.
+mod wspolne;
+use wspolne::*;
+
+const TOML: &str = "[project]\nname = \"warunki\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nrandom = { type = \"Random\" }\n";
+const MAIN: &str = "fn main(terminal: Terminal, random: Random)\n";
+const TYPES: &str = "
+type Percent = Int(α >= 0 && α <= 100)
+type Status = Issued | Paid
+type Line
+  quantity: Int(α > 0)
+  name: String
+type Invoice
+  status: Status
+  number: Int
+
+fn discount(price: Money(α >= 0), pct: Percent) -> Money(α >= 0 && α <= price)
+  return price * (100 - pct) / 100
+
+fn pay(invoice: Invoice(α.status == Issued)) -> Invoice(α.status == Paid)
+  return invoice with status: Paid
+
+fn first(xs: List<Int>(len(α) > 0)) -> Int
+  return at(xs, 0)
+
+type Half = Float(α >= 0.5)
+type Code = String(matches(α, \"[0-9]+\"))
+
+fn above(x: Half) -> Float
+  return x
+
+fn code(c: Code) -> String
+  return c
+
+fn between(low: Int, high: Int(α >= low)) -> Int
+  return high - low
+";
+
+fn check(name: &str, program: &str) {
+    let text = format!("{}  terminal.write(\"\")\n{}{}", MAIN, TYPES, program);
+    let dir = files(name, &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.impl.sowa", &text)]);
+    let out = sowa(&dir, &["check"], b"");
+    let mut wrong = vec![];
+    for (i, line) in text.lines().enumerate() {
+        for kind in ["błąd", "uwaga"] {
+            let want = line.split_once(&format!("// {}: ", kind)).map(|(_, mark)| mark);
+            let head = format!("{}: impl/main.impl.sowa:{}: ", kind, i + 1);
+            let got: Vec<&str> = out.stderr.lines().filter_map(|l| l.strip_prefix(&head)).filter(|m| !m.ends_with(" nie jest używane")).collect();
+            if got.len() != want.iter().count() || want.is_some_and(|w| !got[0].contains(w)) {
+                wrong.push(format!("{}: {}\n    jest {}: {:?}", i + 1, line.trim(), kind, got));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}\n{}", name, wrong.join("\n"), out.stderr);
+    let code = program.contains("// błąd: ") as i32;
+    assert_eq!(out.code, Some(code), "{}: {}", name, out.stderr);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn zlamany_warunek_to_blad() {
+    check(
+        "warunki-bledy",
+        "
+fn number() -> Money
+  return discount(200, 150)  // błąd: discount ma parametr pct: Percent, a 150 nigdy nie pasuje
+
+fn named() -> Money
+  return discount(pct: 5, price: -1)  // błąd: discount ma parametr price: Money(α >= 0), a -1 nigdy nie pasuje
+
+fn earlier() -> Int
+  return between(5, 4)  // błąd: between ma parametr high: Int(α >= low), a 4 nigdy nie pasuje
+
+fn in_lambda(xs: List<Money(α >= 0)>) -> List<Money>
+  return xs.map(x => discount(x, 101))  // błąd: discount ma parametr pct: Percent, a 101 nigdy nie pasuje
+
+fn constant() -> Float
+  return above(-0.5)  // błąd: above ma parametr x: Half, a -0.5 nigdy nie pasuje
+
+fn letters() -> String
+  return code(\"abc\")  // błąd: code ma parametr c: Code, a \"abc\" nigdy nie pasuje
+
+fn in_variable(xs: List<Money(α >= 0)>) -> List<Money>
+  cut = x => discount(1, 200)  // błąd: discount ma parametr pct: Percent, a 200 nigdy nie pasuje
+  return xs.map(cut)
+
+fn in_loop(xs: List<Money(α >= 0)>) -> Money
+  var sum = discount(0, 0)
+  for x in xs
+    sum = sum + discount(x, 0 - 1)  // błąd: discount ma parametr pct: Percent, a 0 - 1 nigdy nie pasuje
+  return sum
+
+fn narrowed(n: Int) -> Money
+  if n > 100
+    return discount(1, n)  // błąd: a n nigdy nie pasuje
+  return 0
+
+fn counted(xs: List<Int>) -> Int
+  var i = 101
+  for x in xs
+    a = discount(1, i)  // błąd: a i nigdy nie pasuje
+    i = i + 1
+  return i
+
+fn field() -> Line
+  return Line(quantity: 0, name: \"a\")  // błąd: Line ma pole quantity: Int(α > 0), a 0 nigdy nie pasuje
+
+fn changed(line: Line) -> Line
+  return line with quantity: -2  // błąd: Line ma pole quantity: Int(α > 0), a -2 nigdy nie pasuje
+
+fn paid(invoice: Invoice(α.status == Paid)) -> Invoice
+  return pay(invoice)  // błąd: pay ma parametr invoice: Invoice(α.status == Issued), a invoice nigdy nie pasuje
+
+fn empty() -> Int
+  return first([])  // błąd: first ma parametr xs: List<Int>(len(α) > 0), a [] nigdy nie pasuje
+
+fn result(price: Money(α >= 0)) -> Money(α <= price)
+  return price + 1  // błąd: result ma wynik Money(α <= price), a to, co tu zwraca, nigdy nie pasuje
+",
+    );
+}
+
+#[test]
+fn brak_pewnosci_to_uwaga() {
+    check(
+        "warunki-uwagi",
+        "
+fn calls(n: Int, xs: List<Int>, invoice: Invoice) -> Money
+  a = discount(200, n)  // uwaga: discount ma parametr pct: Percent, a nie wiadomo, czy n pasuje
+  b = first(xs)  // uwaga: a nie wiadomo, czy xs pasuje
+  c = pay(invoice)  // uwaga: a nie wiadomo, czy invoice pasuje
+  d = Line(quantity: n, name: \"a\")  // uwaga: Line ma pole quantity: Int(α > 0), a nie wiadomo, czy n pasuje
+  return a
+
+// 0.1 + 0.2 to trochę więcej niż 0.3, ale tego solver nie liczy.
+fn floats(x: Float, s: String) -> String
+  a = above(x)  // uwaga: above ma parametr x: Half, a nie wiadomo, czy x pasuje
+  b = above(0.1 + 0.2)  // uwaga: a nie wiadomo, czy 0.1 + 0.2 pasuje
+  return code(s)  // uwaga: code ma parametr c: Code, a nie wiadomo, czy s pasuje
+
+fn in_variable(xs: List<Int>) -> List<Money>
+  cut = x => discount(1, x)  // uwaga: a nie wiadomo, czy x pasuje
+  return xs.map(cut)
+
+fn half(n: Int) -> Money
+  if n <= 100
+    return discount(200, n)  // uwaga: a nie wiadomo, czy n pasuje
+  return 0
+
+// Zależy od n, więc nie jest to błąd na pewno.
+fn depends(n: Int) -> Money
+  var pct = 150
+  if n > 0
+    pct = 5
+  return discount(1, pct)  // uwaga: a nie wiadomo, czy pct pasuje
+
+fn grows(xs: List<Int>) -> Int
+  var i = 0
+  for x in xs
+    a = discount(1, i)  // uwaga: a nie wiadomo, czy i pasuje
+    i = i + 1
+  return i
+",
+    );
+}
+
+#[test]
+fn spelniony_warunek_nic_nie_zglasza() {
+    check(
+        "warunki-dobre",
+        "
+fn checked(n: Int, invoice: Invoice) -> Money | Paid
+  pct = n as Percent or return Paid
+  a = discount(200, pct)
+  if n >= 0 && n <= 100
+    b = discount(200, n)
+  unpaid = invoice as Invoice(α.status == Issued) or return Paid
+  c = pay(unpaid)
+  d = pay(invoice with status: Issued)
+  return a
+
+fn constants(x: Float, s: String) -> String
+  a = above(0.7) + above(1) + above(0.5) + above(1500.25)
+  if x >= 0.5
+    b = above(x)
+  if matches(s, \"[0-9]+\")
+    return code(s)
+  return code(\"123\")
+
+fn counted(low: Int, xs: List<Int>) -> Money
+  var sum = discount(1, 0)
+  var i = 0
+  while i < 100
+    sum = sum + discount(1, i)
+    i = i + 1
+  var left = 100
+  while left > 0
+    sum = sum + discount(1, left)
+    left = left - 1
+  a = between(low, low + 1)
+  b = first([1] + xs)
+  return sum
+
+// Typ pustego słownika i pustej listy jest znany od pierwszej wartości, a replace_at nie zmienia długości.
+fn collected(xs: List<Int>) -> Int
+  var counts = empty_map()
+  var big = []
+  for x in xs
+    counts = counted_in(counts, x)
+    if x > 5
+      big = big + [x]
+  var three = [1, 2, 3]
+  for x in xs
+    if x >= 0 && x < 3
+      three = replace_at(three, x, 0)
+  return first(three) + all_big(big) + len(counts)
+
+fn counted_in(counts: Map<Int, Int(α > 0)>, x: Int) -> Map<Int, Int(α > 0)>
+  return put(counts, x, 1)
+
+fn all_big(xs: List<Int>) -> Int
+  return len(xs)
+
+fn drawn(random: Random) -> Money
+  return discount(1, random.int(1, 100)) + discount(1, random.int(max: 7, min: 3))
+
+// Do tego miejsca program nie dochodzi.
+fn never(n: Int(α > 0)) -> Money
+  if n < 0
+    return discount(1, 150)
+  return 0
+",
+    );
+}
+
+// Gdy ścieżek jest za dużo, uwaga jest jedna na funkcję, a warunku pilnuje program.
+#[test]
+fn za_duzo_sciezek() {
+    let ifs: String = (2..16).map(|i| format!("  if n % {} == 0\n    s = s * 2 + {}\n", i, i)).collect();
+    let head = "fn many(n: Int) -> Money  // uwaga: many: za dużo przypadków do sprawdzenia, więc warunków w typach pilnuje tu dopiero program";
+    check("warunki-sciezki", &format!("\n{}\n  var s = 0\n{}  return discount(1, s)\n", head, ifs));
+}
+
+// Funkcję z biblioteki sprawdza wywołanie w aplikacji, a kod biblioteki dopiero sowa check w jej katalogu.
+// Testów w tests/ check nie ocenia: mogą wołać funkcję ze złą wartością celowo.
+#[test]
+fn biblioteka_i_testy() {
+    const SPEC: &str = "type Percent = Int(α >= 0 && α <= 100)\n\nfn cut(pct: Percent) -> Int\nfn bad() -> Int\n";
+    const IMPL: &str = "fn cut(pct: Percent) -> Int\n  return 100 - pct\n\nfn bad() -> Int\n  return cut(150)\n";
+    let app = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { path = \"../lib\" }\n";
+    let dir = files(
+        "warunki-biblioteka",
+        &[
+            ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+            ("lib/src/lib.sowa", SPEC),
+            ("lib/impl/lib.impl.sowa", IMPL),
+            ("app/sowa.toml", app),
+            ("app/src/main.sowa", "fn main(terminal: Terminal)\n"),
+            ("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  n = len(terminal.args())\n  terminal.write(to_string(lib.cut(n)))\n"),
+            ("app/tests/main.test.sowa", "fn wrong() -> Int\n  return lib.cut(150)\n"),
+        ],
+    );
+    let out = sowa(&dir.join("lib"), &["check"], b"");
+    let want = "błąd: impl/lib.impl.sowa:5: cut ma parametr pct: Percent, a 150 nigdy nie pasuje\nlib: 1 błąd\n";
+    assert_eq!((out.code, &out.stderr[..]), (Some(1), want));
+    let out = sowa(&dir.join("app"), &["check"], b"");
+    let want = "uwaga: impl/main.impl.sowa:3: lib.cut ma parametr pct: lib.Percent, a nie wiadomo, czy n pasuje\n";
+    assert_eq!((out.code, &out.stderr[..]), (Some(0), want));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Warunek w typie parametru widzi tylko wcześniejsze parametry, a wartość swojego to α.
+#[test]
+fn nazwa_parametru_w_jego_warunku() {
+    check(
+        "warunki-nazwa",
+        "
+fn own(pct: Int(pct >= 0)) -> Int  // błąd: nieznana nazwa pct; w typie parametru jego wartość to α
+  return pct
+
+fn later(low: Int(α <= high), high: Int) -> Int  // błąd: nieznana nazwa high
+  return high - low
+
+fn other(pct: Int(n => n >= 0), more: Int(α >= pct)) -> Int
+  return more - pct
+",
+    );
+}
+
+// Błędu w miejscu, do którego program może dojść, pilnuje też sam program.
+#[test]
+fn program_tez_pilnuje_warunku() {
+    let text = format!("{}  terminal.write(to_string(discount(200, len(terminal.args()) + 150)))\n{}", MAIN, TYPES);
+    let dir = files("warunki-run", &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.impl.sowa", &text)]);
+    let out = sowa(&dir, &["check"], b"");
+    assert!(out.code == Some(1) && out.stderr.contains("warunki: 1 błąd"), "{}", out.stderr);
+    let out = sowa(&dir, &["run"], b"");
+    assert!(out.code != Some(0) && out.stderr.contains("discount: parametr pct"), "{}", out.stderr);
+    std::fs::remove_dir_all(dir).unwrap();
+}

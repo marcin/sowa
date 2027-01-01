@@ -32,4 +32,4 @@ fn read_discount_if(input: Int) -> Percent | FormError
 //
 //   pct = Percent(form.discount)
 //
-// błąd: nie można udowodnić, że form.discount >= 0 && form.discount <= 100
+// błąd: nieznana funkcja Percent

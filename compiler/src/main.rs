@@ -447,10 +447,10 @@ fn print_diags(kind: &str, ds: &[Diag]) {
     }
 }
 
-// Kończy `sowa check` błędami dla linii `proof` bez dowodu, w miarę możliwości z danymi, dla których
-// twierdzenie nie zachodzi. Na losowych danych kod może liczyć się bez końca, więc szukanie trwa najwyżej
-// 2 sekundy.
-fn refuse(proj: &project::Project, env: &env::Env, bad: Vec<(cases::Case, String)>) -> ! {
+// Kończy `sowa check` błędami dla warunków w typach, których kod nie spełnia, i dla linii `proof` bez dowodu,
+// w miarę możliwości z danymi, dla których twierdzenie nie zachodzi. Na losowych danych kod może liczyć się
+// bez końca, więc szukanie trwa najwyżej 2 sekundy.
+fn refuse(proj: &project::Project, env: &env::Env, broken: Vec<Diag>, bad: Vec<(cases::Case, String)>) -> ! {
     let (claims, why): (Vec<_>, Vec<_>) = bad.into_iter().unzip();
     let found = std::sync::Mutex::new(vec![None; claims.len()]);
     std::thread::scope(|s| {
@@ -458,7 +458,7 @@ fn refuse(proj: &project::Project, env: &env::Env, bad: Vec<(cases::Case, String
         let (claims, found) = (&claims, &found);
         s.spawn(move || {
             // Kodu w Ruście sowa check nie uruchamia, więc nie szuka też danych, które go wołają.
-            if !rustlib::used(proj) {
+            if !claims.is_empty() && !rustlib::used(proj) {
                 vm::refute(env, claims, found);
             }
             let _ = done.send(());
@@ -469,7 +469,9 @@ fn refuse(proj: &project::Project, env: &env::Env, bad: Vec<(cases::Case, String
             Some(x) => t!("proof does not hold{}", "proof nie zachodzi{}", x),
             None => why[i].clone(),
         };
-        let errors: Vec<Diag> = claims.iter().enumerate().map(|(i, c)| Diag::new(&c.file, c.line, text(i))).collect();
+        let mut errors: Vec<Diag> = claims.iter().enumerate().map(|(i, c)| Diag::new(&c.file, c.line, text(i))).collect();
+        errors.extend(broken);
+        errors.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
         print_diags(tr("error", "błąd"), &errors);
         eprintln!("{}: {}", proj.name, plural(errors.len(), ["error", "errors"], ["błąd", "błędy", "błędów"]));
         std::process::exit(1)
@@ -507,7 +509,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         }
     };
     proj.cases = o.cases.unwrap_or(proj.cases);
-    if matches!(cmd, "build" | "run") && library::is_library(&proj) {
+    if matches!(cmd, "build" | "run") && !o.wasm && library::is_library(&proj) {
         return Err(t!(
             "{}: this is a library, so there is no program to run; check it with sowa check and sowa test",
                 "{}: to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test",
@@ -579,9 +581,11 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         return Ok(ExitCode::FAILURE);
     }
     if cmd == "check" {
+        let misfits = prove::misfits(&env);
+        print_diags(tr("warning", "uwaga"), &misfits.unsure);
         let bad = prove::unproved(&proj, &env);
-        if !bad.is_empty() {
-            refuse(&proj, &env, bad);
+        if !misfits.broken.is_empty() || !bad.is_empty() {
+            refuse(&proj, &env, misfits.broken, bad);
         }
     }
     if cmd == "check" && o.ci {
@@ -607,6 +611,13 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         if !bad.is_empty() {
             print_diags(tr("error", "błąd"), &bad);
             return Ok(ExitCode::FAILURE);
+        }
+        if library::is_library(&proj) && codegen_rs::js::functions(&proj, &env).is_empty() {
+            return Err(t!(
+                "{}: a web page has nothing to call: no function from src/{}.sowa is for JavaScript (docs/browser.md)",
+                "{}: strona nie ma czego wołać: żadna funkcja z src/{}.sowa nie jest dla JavaScriptu (docs/browser.md)",
+                proj.name, proj.name
+            ));
         }
     }
     let out_dir = root.join(".sowa");
@@ -676,6 +687,10 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         if cmd == "build" {
             println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, exe.display()));
             if o.wasm {
+                let names: Vec<&str> = codegen_rs::js::functions(&proj, &env).iter().map(|d| d.name.as_str()).collect();
+                if !names.is_empty() {
+                    println!("{}", t!("{}: functions for JavaScript: {}", "{}: funkcje dla JavaScriptu: {}", proj.name, names.join(", ")));
+                }
                 let mut all = vec![("sowa.js", rust::WASM_HOST)];
                 // Program z oknem ma od razu gotową stronę.
                 if proj.toml.get("resources").is_some_and(|all| all.iter().any(|e| kind_of(e) == "Window")) {
