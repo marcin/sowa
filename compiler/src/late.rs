@@ -244,8 +244,8 @@ impl<'a> Walk<'a> {
         let one_of = |set: &HashSet<String>| matches!(&obj.kind, ExprKind::Ident(n) if set.contains(n));
         let (db, threads) = (one_of(&self.db), one_of(&self.threads));
         match name {
-            "post" | "send" | "sleep" | "open" | "start_tls" | "push" | "ask" | "more" => {}
-            "get" if !db => {}
+            "post" | "put" | "patch" | "send" | "sleep" | "open" | "start_tls" | "push" | "ask" | "more" => {}
+            "get" | "delete" if !db => {}
             "map" if threads => {}
             "save" | "delete" => {
                 let col = args.iter().find(|a| a.name.as_deref() == Some("collection"));

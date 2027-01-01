@@ -41,7 +41,7 @@ fn cap(t: &TypeExpr) -> Option<&str> {
 // Metody, które czekają.
 fn waiting(cap: &str) -> &'static [&'static str] {
     match cap {
-        "Http" => &["post", "get"],
+        "Http" => &["get", "post", "put", "patch", "delete"],
         "Mailer" => &["send"],
         "Tcp" => &["open", "start_tls", "push", "ask", "more"],
         "Clock" => &["sleep"],

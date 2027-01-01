@@ -204,7 +204,7 @@ fn check_lost_error(s: State, x: ExprStmt) -> State
       // Wynik tych metod ma w sobie błąd, ale type_of go nie podaje.
       if name == "Db.transaction"
         return err(s, x.line, lost_text(name, "DbError", false))
-      if name == "Http.get" || name == "Http.post"
+      if cap == "Http" && contains(names.cap_methods(cap), m.name)
         return err(s, x.line, lost_text(name, "HttpError", false))
       return lost_error(s, x, name, len(names.cap_try(cap, m.name)) > 0)
     _ => return s

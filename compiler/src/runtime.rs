@@ -3867,7 +3867,8 @@ fn brief(out: &mut String, end: usize, x: &V, hide: &Hidden) {
             });
             out.push(')');
         }
-        V::Rec(o) if hide.types.contains(&o.n) => {
+        // Nagłówki zapytania z Http mają zawsze rekord o nazwie z końcówką Headers.
+        V::Rec(o) if o.n.ends_with("Headers") || hide.types.contains(&o.n) => {
             out.push_str(o.n);
             out.push_str("(…)");
         }
@@ -10183,6 +10184,7 @@ const CURLOPT_WRITEDATA: c_int = 10001;
 const CURLOPT_URL: c_int = 10002;
 const CURLOPT_POSTFIELDS: c_int = 10015;
 const CURLOPT_HTTPHEADER: c_int = 10023;
+const CURLOPT_CUSTOMREQUEST: c_int = 10036;
 const CURLOPT_WRITEFUNCTION: c_int = 20011;
 const CURLOPT_POST: c_int = 47;
 const CURLOPT_POSTFIELDSIZE: c_int = 60;
@@ -10259,8 +10261,39 @@ fn no_query(path: &str) -> String {
     path.split_once('?').map_or(path.into(), |(p, _)| format!("{}?…", p))
 }
 
-type HttpSend = fn(&str, Option<&str>, &str, &str, &str) -> R;
-fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body: &str) -> R {
+// Nagłówki z rekordu w `headers:` jako (nazwa, cała linia), np. pole `content_type` to `Content-Type`. Pole z NoField nie
+// idzie wcale. None, gdy wartość mogłaby zacząć następną linię zapytania; log mówi, która, ale jej nie pokazuje.
+type Headers = Vec<(String, CString)>;
+fn http_headers(v: &V) -> Result<Option<Headers>, Ctl> {
+    let fields = match v {
+        V::Unit => return Ok(Some(vec![])),
+        V::Rec(o) => &o.f,
+        _ => return terr(tr("headers in Http is not a record", "headers w Http to nie rekord")),
+    };
+    let mut out = vec![];
+    for (k, x) in fields.iter() {
+        if matches!(x, V::Var(o) if o.n == NO_FIELD) {
+            continue;
+        }
+        let x = st(x, k)?;
+        let x = x.trim_matches([' ', '\t']);
+        let big = |p: &str| p.get(..1).map_or(String::new(), |c| c.to_ascii_uppercase() + &p[1..]);
+        let name = k.split('_').map(big).collect::<Vec<_>>().join("-");
+        // `Nazwa:` bez wartości usuwa w libcurl nagłówek, a `Nazwa;` wysyła pusty.
+        let line = if x.is_empty() { format!("{};", name) } else { format!("{}: {}", name, x) };
+        match CString::new(line) {
+            Ok(line) if !x.bytes().any(|b| (b < 32 && b != b'\t') || b == 127) => out.push((name, line)),
+            _ => {
+                eprintln!("{}", t!("[sowa] Http: the header {} has a control character, e.g. a line break", "[sowa] Http: nagłówek {} ma znak sterujący, np. koniec linii", name));
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(out))
+}
+
+type HttpSend = fn(&str, Option<&str>, &str, &str, &str, Headers) -> R;
+fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body: &str, own: Headers) -> R {
     let full = format!("{}{}", url.trim_end_matches('/'), path);
     let fail = |why: &str| {
         eprintln!("[sowa] {}: {}", no_query(&full), why);
@@ -10272,8 +10305,15 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
     };
     let (Ok(c_url), Ok(c_body)) = (CString::new(full.as_str()), CString::new(body)) else { return fail(tr("zero byte in the address or body", "bajt zerowy w adresie albo treści")) };
     // Bez User-Agent niektóre serwery, np. api.github.com, odrzucają każde zapytanie.
-    let mut headers = vec![c"Content-Type: application/json".to_owned(), c"User-Agent: sowa".to_owned()];
-    if let Some(t) = token_env.and_then(|k| std::env::var(k).ok()).filter(|t| !t.is_empty()) {
+    let given = |name: &str| own.iter().any(|(k, _)| k.eq_ignore_ascii_case(name));
+    let mut headers: Vec<CString> = own.iter().map(|(_, line)| line.clone()).collect();
+    if !given("Content-Type") {
+        headers.push(c"Content-Type: application/json".into());
+    }
+    if !given("User-Agent") {
+        headers.push(c"User-Agent: sowa".into());
+    }
+    if let Some(t) = token_env.filter(|_| !given("Authorization")).and_then(|k| std::env::var(k).ok()).filter(|t| !t.is_empty()) {
         match CString::new(format!("Authorization: Bearer {}", t)) {
             Ok(h) => headers.push(h),
             Err(_) => return fail(tr("zero byte in the token", "bajt zerowy w tokenie")),
@@ -10294,10 +10334,15 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
         (lib.setopt)(h, CURLOPT_NOSIGNAL, 1 as c_long);
         (lib.setopt)(h, CURLOPT_TIMEOUT_MS, net_ms(10000));
         (lib.setopt)(h, CURLOPT_HTTPHEADER, list);
-        if method == "Post" {
+        if matches!(method, "Post" | "Put" | "Patch") {
             (lib.setopt)(h, CURLOPT_POST, 1 as c_long);
             (lib.setopt)(h, CURLOPT_POSTFIELDSIZE, body.len() as c_long);
             (lib.setopt)(h, CURLOPT_POSTFIELDS, c_body.as_ptr());
+        }
+        if let Some(m) = [("Put", c"PUT"), ("Patch", c"PATCH"), ("Delete", c"DELETE")].iter().find(|(m, _)| *m == method) {
+            (lib.setopt)(h, CURLOPT_CUSTOMREQUEST, m.1.as_ptr());
+        }
+        if method != "Get" {
             one_shot(lib, h);
         }
         (lib.setopt)(h, CURLOPT_WRITEFUNCTION, curl_write as extern "C" fn(*const u8, usize, usize, *mut u8) -> usize);
@@ -13399,8 +13444,15 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             (Cap::Files(d), "write" | "append") => d.call(&o, name, arg(0, "path"), arg(1, "text")),
             (Cap::Files(d), "write_bytes") => d.call(&o, name, arg(0, "path"), arg(1, "bytes")),
             (Cap::ExecutableFiles(d), "write") => d.executable(arg(0, "path"), arg(1, "bytes")),
-            (Cap::Http { fake, url, token_env, send }, "post" | "get") => {
-                let (method, path, body) = if name == "post" { ("Post", arg(0, "path"), arg(1, "body")) } else { ("Get", arg(0, "path"), s("")) };
+            (Cap::Http { fake, url, token_env, send }, "get" | "post" | "put" | "patch" | "delete") => {
+                let (method, sends) = match name {
+                    "post" => ("Post", true),
+                    "put" => ("Put", true),
+                    "patch" => ("Patch", true),
+                    "delete" => ("Delete", false),
+                    _ => ("Get", false),
+                };
+                let (path, body) = (arg(0, "path"), if sends { arg(1, "body") } else { s("") });
                 // Serwer w adresie ciągnie się aż do `/` albo `?`, więc ścieżka z innym początkiem, np. `@inny.pl/x`,
                 // mogłaby go zmienić. Sprawdzenie jest przed atrapą, żeby błąd wyszedł już w testach.
                 let p = st(&path, "http.path")?;
@@ -13409,9 +13461,10 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                         "[sowa] Http: ścieżka {:?} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer", no_query(&p)));
                     return Ok(vsing("HttpError"));
                 }
+                let Some(headers) = http_headers(&arg(usize::MAX, "headers"))? else { return Ok(vsing("HttpError")) };
                 match fake {
                     Some(fake) => fake(mk("HttpRequest", vec![("method", vsing(method)), ("path", path), ("body", body)])?),
-                    None => send(url, *token_env, method, &p, &st(&body, "http.body")?),
+                    None => send(url, *token_env, method, &p, &st(&body, "http.body")?, headers),
                 }
             }
             (Cap::Mailer { server, from, login_env, send }, "send") => {

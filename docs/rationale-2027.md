@@ -435,6 +435,41 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 - **Safari na własnym komputerze** nie zapisze ciasteczka z odpowiedzi na `GET`, bo przy `GET` przeglądarka nie podaje `Origin`.
 - **Strona, która udaje, że jej adres to Twój komputer** (DNS rebinding), ma zgodne `Origin` i `Host`. Serwer nie zna swojego publicznego adresu, więc program dostępny tylko lokalnie musi sam porównać `Origin` z listą.
 
+## `put`, `patch`, `delete` i nagłówki w `Http` (2027-01-01)
+
+**Stan: zrobione.** Opis dla piszącego program: [Zapytania do serwera](design.md#zapytania-do-serwera-http).
+
+`Http` umiał tylko `get` i `post`, a jedynym własnym nagłówkiem był stały token z `token_env`. To za mało na większość cudzych API. KSeF po zalogowaniu wydaje token ważny kilkanaście minut, więc nie może on stać w zmiennej środowiska. Inne API chcą klucza w `X-Api-Key`, numeru w `Idempotency-Key` albo zmiany przez `PATCH`.
+
+### Decyzje
+
+- **Nagłówki to rekord, tak jak w serwerze.** Człowiek widzi w typie, co program wysyła, a literówka w kodzie to błąd kompilacji. Reguła nazw jest ta sama: `x_api_key` to `X-Api-Key`.
+- **`headers` ma zawsze nazwę.** Przy `ksef.post("/x", a, b)` nie widać, co jest treścią, a co nagłówkami.
+- **Nazwa typu kończy się na `Headers`.** Opis błędu pokazuje wartości parametrów, a w nagłówkach bywają hasła. Przy `Request` typ nagłówków widać w sygnaturze `handle`, a tu rekord może trafić do funkcji, zanim wyjdzie pierwsze zapytanie. Nazwa działa od początku programu i przypomina o tym człowiekowi.
+- **Nagłówek z kodu zastępuje domyślny.** Dwa nagłówki `Authorization` albo `Content-Type` serwery czytają różnie.
+- **Nagłówki połączenia to błąd kompilacji.** Własny `host` mógłby zmienić serwer, a `content_length` koniec zapytania.
+- **Koniec linii w wartości daje `HttpError`, zanim cokolwiek wyjdzie.** Sprawdzenie jest przed atrapą, tak jak przy ścieżce, więc błąd widać już w testach.
+- **`delete` nie ma treści.** Standard nie mówi, co ona znaczy, a część serwerów odrzuca takie zapytanie.
+- **Argumenty `Http` sprawdza teraz `sowa check`.** Brak argumentu, zły typ i nieznana nazwa kończyły się dotąd błędem w działaniu, a argument ponad liczbę był po cichu pomijany.
+- **`put`, `patch` i `delete` wychodzą po nowym połączeniu, tak jak `post`.** Na połączeniu, które serwer właśnie zamknął, libcurl wysyła zapytanie drugi raz.
+
+### Odrzucone
+
+- **`headers: Map<String, String>`:** literówka w nazwie daje po cichu zapytanie bez nagłówka, a z typu nie widać, co program wysyła.
+- **Nazwa typu dowolna, a ukrywanie wartości od pierwszego zapytania:** błąd przed tym zapytaniem pokazałby hasło.
+- **Ostrzeżenie przy `token_env` razem z polem `authorization`:** to zwykły przypadek. Stały token służy do logowania, a wydany po nim do reszty zapytań.
+- **Nagłówki w `sowa.toml`:** token z logowania powstaje dopiero w działaniu.
+
+### Ograniczenia
+
+- **Nagłówek z `_` w nazwie jest niedostępny**, bo `_` w polu znaczy `-`.
+- **Hasło w zwykłym parametrze widać w opisie błędu**, np. `token: String`, z którego funkcja dopiero tworzy nagłówek.
+
+### Otwarte pytania
+
+- **Atrapa nie widzi nagłówków**, więc test całego programu nie wykryje zapytania bez tokenu. Możliwe rozwiązanie: program podaje własny typ zapytania z polem `headers`, tak jak `Request` w serwerze.
+- **Nagłówki odpowiedzi** nie są dostępne, np. `Location`, `ETag` i `Retry-After`.
+
 ## HTTP w kompilatorze czy w bibliotece (2027-01-01)
 
 **Stan: ustalone.** Serwer i klient HTTP zostają w kompilatorze. Logowanie, sesje, role, MCP i webhooki to biblioteki, np. [soweb](https://github.com/sowalang/soweb).

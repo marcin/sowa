@@ -9,3 +9,14 @@ brak ?q=1
 201 {"method":"Post","path":"/echo","body":"treść numer 3 dłuższa niż piętnaście"}
 201 {"method":"Post","path":"/echo","body":"treść numer 4 dłuższa niż piętnaście"}
 brak /x "Get"
+201 {"method":"Put","path":"/echo","body":"nowa"}
+201 {"method":"Patch","path":"/echo","body":""}
+201 {"method":"Delete","path":"/echo","body":""}
+201 {"method":"Put","path":"/echo","body":"nowa"}
+201 {"method":"Patch","path":"/echo","body":""}
+201 {"method":"Delete","path":"/echo","body":""}
+błąd
+błąd
+błąd
+błąd
+błąd

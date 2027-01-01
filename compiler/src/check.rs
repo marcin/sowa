@@ -1000,7 +1000,7 @@ impl<'a> Ck<'a> {
         let Some((TypeDecl { body: TypeBody::Record(fs), .. }, file)) = self.env.types.get(r) else { return };
         for x in fs {
             if !x.name.is_ascii() {
-                self.err(&file.path, x.line, t!("{}.{}: the name of a header or cookie has only ASCII letters, digits and _", "{}.{}: nazwa nagłówka i ciasteczka ma tylko litery ASCII, cyfry i _", r, x.name));
+                self.err(&file.path, x.line, header_name(r, &x.name));
             }
             if headers && x.name.eq_ignore_ascii_case("cookie") {
                 self.err(&file.path, x.line, t!("{}.{}: cookies are in Request.cookies, not in the headers", "{}.{}: ciasteczka są w Request.cookies, a nie w nagłówkach", r, x.name));
@@ -1325,7 +1325,7 @@ impl<'a> Ck<'a> {
         // Wynik tych metod ma w sobie błąd, ale ty go nie podaje.
         let known = match name.as_str() {
             "Db.transaction" => Some("DbError"),
-            "Http.get" | "Http.post" => Some("HttpError"),
+            "Http.get" | "Http.post" | "Http.put" | "Http.patch" | "Http.delete" => Some("HttpError"),
             _ => None,
         };
         let m = match (known, self.ty(e, sc)) {
@@ -1465,6 +1465,40 @@ impl<'a> Ck<'a> {
         }
     }
 
+    // `headers:` w metodzie Http. Po nazwie rekordu opis błędu poznaje, że ma nie pokazywać wartości, a typ musi być
+    // znany, bo połączenie ustawia część nagłówków samo.
+    fn sent_headers(&mut self, name: &str, x: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile) {
+        if self.unhandled(x, None, &format!("Http.{}", name), line, sc, f) {
+            return;
+        }
+        let ty = self.ty(x, sc);
+        let r = ty.as_ref().and_then(|t| self.base(t, 0)).filter(|r| r.ends_with("Headers"));
+        let Some((r, fs)) = r.and_then(|r| self.record(&r).map(|fs| (r, fs))) else {
+            let have = ty.map_or_else(|| tr("a value of unknown type", "wartość nieznanego typu").into(), |t| t.to_string());
+            return self.err(&f.path, line, t!("Http.{}: headers takes a record with a name that ends in Headers, e.g. ApiHeaders, but it gets {}",
+                "Http.{}: headers bierze rekord o nazwie z końcówką Headers, np. ApiHeaders, a dostaje {}", name, have));
+        };
+        let file = self.env.types[&r].1.path.clone();
+        for x in fs {
+            if !x.name.is_ascii() {
+                self.err(&file, x.line, header_name(&r, &x.name));
+            }
+            if CONNECTION_HEADERS.iter().any(|h| x.name.eq_ignore_ascii_case(h)) {
+                self.err(&file, x.line, t!("{}.{}: the connection sets this header itself", "{}.{}: ten nagłówek ustawia samo połączenie", r, x.name));
+            }
+            let kinds: Vec<Option<String>> = x.ty.alts().into_iter().filter(|t| t.to_string() != "NoField").map(|t| self.base(t, 0)).collect();
+            if kinds.len() != 1 || kinds[0].as_deref() != Some("String") {
+                self.err(&file, x.line, t!("{}.{} must have the type String or String | NoField, because it is a header", "{}.{} musi mieć typ String albo String | NoField, bo to nagłówek", r, x.name));
+            }
+        }
+    }
+
+    // Metoda Http z env::HTTP_METHODS: parametry.
+    fn http_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<(&'static str, &'static [&'static str])> {
+        self.ty(obj, sc).and_then(|t| self.cap(&t)).filter(|c| c == "Http")?;
+        HTTP_METHODS.iter().find(|(m, _)| *m == name).map(|(_, ps)| ("Http", *ps))
+    }
+
     // Metoda bazy z env::DB_METHODS: typ uprawnienia i parametry.
     fn db_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<(&'static str, &'static [&'static str])> {
         let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
@@ -1472,14 +1506,17 @@ impl<'a> Ck<'a> {
         DB_METHODS.iter().find(|(m, _)| *m == name).map(|(_, ps)| (*cap, *ps))
     }
 
-    // Argumenty metody uprawnienia: liczba, nazwy i typy.
+    // Argumenty metody uprawnienia: liczba, nazwy i typy. Tylko `headers` można pominąć.
     fn method_args(&mut self, cap: &str, name: &str, params: &'static [&'static str], args: &'a [Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
-        let n = params.len();
+        let can = params.contains(&"headers");
+        let n = params.len() - can as usize;
+        let (headers, args): (Vec<&Arg>, Vec<&Arg>) = args.iter().partition(|a| can && a.name.as_deref() == Some("headers"));
         if args.len() != n {
-            self.err(&f.path, line, t!("{}.{} takes {}, but it gets {}", "{}.{} bierze {}, a dostaje {}", cap, name, arguments(n), args.len()));
+            let hint = if can && args.len() > n { tr("; headers go by name: headers: …", "; nagłówki podaje się z nazwą: headers: …") } else { "" };
+            self.err(&f.path, line, t!("{}.{} takes {}, but it gets {}{}", "{}.{} bierze {}, a dostaje {}{}", cap, name, arguments(n), args.len(), hint));
         }
         let (mut pos, mut given) = (params.iter(), vec![]);
-        for a in args.iter().take(n) {
+        for a in args.into_iter().take(n) {
             let p = a.name.as_deref().or_else(|| pos.next().copied()).unwrap_or("");
             if !params.contains(&p) || given.contains(&p) {
                 let what = if given.contains(&p) { tr("gets twice", "dostaje dwa razy") } else { tr("has no parameter", "nie ma parametru") };
@@ -1500,6 +1537,12 @@ impl<'a> Ck<'a> {
             if let Some(have) = self.kind(&a.value, sc).filter(|h| h != want) {
                 self.err(&f.path, line, t!("{}.{} takes {}, but it gets {}", "{}.{} bierze {}, a dostaje {}", cap, name, want, have));
             }
+        }
+        if headers.len() > 1 {
+            self.err(&f.path, line, t!("{}.{} {} {}; parameters: {}", "{}.{} {} {}; parametry: {}", cap, name, tr("gets twice", "dostaje dwa razy"), "headers", params.join(", ")));
+        }
+        for a in headers {
+            self.sent_headers(name, &a.value, line, sc, f);
         }
     }
 
@@ -2425,7 +2468,7 @@ impl<'a> Ck<'a> {
                     self.mail_args(args, e.line, sc, f);
                 }
                 let io = self.io_method(obj, name, sc).map(|(cap, _, params, _)| (*cap, *params));
-                if let Some((cap, params)) = io.or_else(|| self.db_method(obj, name, sc)) {
+                if let Some((cap, params)) = io.or_else(|| self.db_method(obj, name, sc)).or_else(|| self.http_method(obj, name, sc)) {
                     self.method_args(cap, name, params, args, e.line, sc, f);
                 }
                 match self.kind(obj, sc).as_deref() {
@@ -3278,6 +3321,10 @@ fn glob(p: &str, s: &str) -> bool {
         }
     }
     go(&p, &s)
+}
+
+fn header_name(r: &str, field: &str) -> String {
+    t!("{}.{}: the name of a header or cookie has only ASCII letters, digits and _", "{}.{}: nazwa nagłówka i ciasteczka ma tylko litery ASCII, cyfry i _", r, field)
 }
 
 fn not_web_record(owner: &str, field: &str) -> String {

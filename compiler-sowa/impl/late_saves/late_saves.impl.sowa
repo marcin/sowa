@@ -250,9 +250,10 @@ fn effect(w: Walk, object: Expr, name: String, args: List<Arg>, s: Bool) -> Step
       db = has_key(w.db, v.name)
       threads = has_key(w.threads, v.name)
     _ => _ = object
-  if name == "save" || name == "delete"
+  if name == "save" || (name == "delete" && db)
     return Step(w: write(w, args, s), sent: s)
-  if contains(["post", "send", "sleep", "open", "start_tls", "push", "ask", "more"], name) || (name == "get" && not db) || (name == "map" && threads)
+  sends = ["post", "put", "patch", "send", "sleep", "open", "start_tls", "push", "ask", "more"]
+  if contains(sends, name) || ((name == "get" || name == "delete") && not db) || (name == "map" && threads)
     return Step(w: (w with sum: (w.sum with sends: true), sends: true), sent: true)
   return Step(w: w, sent: s)
 

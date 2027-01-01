@@ -117,7 +117,7 @@ fn cap_methods(cap: String) -> List<String>
     "Db" => return ["get", "all", "save", "delete", "transaction"]
     "DbRead" => return ["get", "all"]
     "Clock" => return ["now", "today", "sleep"]
-    "Http" => return ["post", "get"]
+    "Http" => return ["get", "post", "put", "patch", "delete"]
     "Mailer" => return ["send"]
     "Server" => return ["serve"]
     "Random" => return ["int", "choice", "token"]
@@ -189,6 +189,20 @@ fn db_method(method: String) -> List<String> | NoKey
     "delete" => return ["collection", "key"]
     "transaction" => return ["work"]
     _ => return NoKey
+
+fn http_method(method: String) -> List<String> | NoKey
+  match method
+    "get" => return ["path", "headers"]
+    "post" => return ["path", "body", "headers"]
+    "put" => return ["path", "body", "headers"]
+    "patch" => return ["path", "body", "headers"]
+    "delete" => return ["path", "headers"]
+    _ => return NoKey
+
+fn connection_headers() -> List<String>
+  return [
+    "host", "content_length", "transfer_encoding", "connection", "keep_alive", "upgrade", "te", "trailer", "expect", "accept_encoding",
+  ]
 
 fn cap_try(cap: String, method: String) -> List<String>
   match cap, method
