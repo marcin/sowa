@@ -30,6 +30,7 @@ sowa build --target js [KATALOG]   # moduł JavaScriptu KATALOG/.sowa/app.js z f
 sowa run [KATALOG] -- raport.txt   # wszystko po -- to argumenty programu (terminal.args())
 sowa add ADRES [WERSJA] [KATALOG]  # dopisuje bibliotekę z gita do sowa.toml albo zmienia jej wersję
 sowa add ADRES --branch main       # niewydany kod z gałęzi, tylko na czas pracy: sowa build go nie przyjmie
+sowa update [KATALOG]              # podnosi biblioteki z gita do najnowszych zgodnych wersji
 sowa review --base REF [KATALOG]   # zmiany w znaczeniu specyfikacji względem REF (gałąź, tag, commit)
 sowa review --confirm-docs[=OPIS]  # zapisuje w docs.lock przejrzane opisy (wszystkie albo jeden)
 sowa review --approve [KATALOG]    # zatwierdza specyfikację z HEAD commitem podpisanym kluczem SSH
@@ -186,7 +187,7 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 | `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
 | `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
 | `src/library.rs` | biblioteki z `[libraries]`, także te, których używają inne: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
-| `src/gitlib.rs`, `src/sha384.rs` | biblioteki z gita: `sowa add` z ostrzeżeniem przed świeżą wersją, pobieranie źródeł do `.sowa/libs/`, ich hash przy każdym wczytaniu i ponowne pobranie w `sowa check --ci` |
+| `src/gitlib.rs`, `src/sha384.rs` | biblioteki z gita: `sowa add` i `sowa update` z ostrzeżeniem przed świeżą wersją, pobieranie źródeł do `.sowa/libs/`, ich hash przy każdym wczytaniu i ponowne pobranie w `sowa check --ci` |
 | `src/rustlib.rs` | biblioteki z kodem w Ruście: reguły, ostrzeżenie, kompilacja przez cargo i nakładka, która zamienia wartości Sowy na typy Rusta |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
 | `src/results.rs` | zmienione wyniki w `sowa review`: które funkcje porównać, porównanie, opis |

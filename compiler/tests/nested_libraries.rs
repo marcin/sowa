@@ -431,3 +431,136 @@ fn add_refuses_what_would_not_work() {
     bad(&dir, "app", &["add", &shop, "0.1.0"], "wersja 0.1.0 ma tu inny hash niż w sowa.toml biblioteki shop");
     assert!(!dir.join("app/.sowa/libs/shop-0.1.0").exists());
 }
+
+// ---------- sowa update ----------
+
+// Podmienia fragment pliku w projekcie obok.
+#[track_caller]
+fn change(dir: &Path, file: &str, old: &str, new: &str) {
+    let text = std::fs::read_to_string(dir.join(file)).unwrap();
+    assert!(text.contains(old), "{}: brak {:?}", file, old);
+    std::fs::write(dir.join(file), text.replace(old, new)).unwrap();
+}
+
+const LINE: &str = "\n  co się zmieniło: sowa review --base HEAD .sowa/libs/";
+const TEST: &str = "czy program działa z nowymi wersjami: sowa test\n";
+
+#[test]
+fn update_takes_the_newest_compatible_versions() {
+    let dir = remote("update");
+    let app = dir.join("app");
+    add(&dir, "app", "shop", "0.1.0");
+    change(&dir, "app/sowa.toml", "\nmoney = ", "\n# ceny\nmoney = ");
+    git(&app, &["add", "-A"]);
+    git(&app, &["commit", "-q", "-m", "a"]);
+    add(&dir, "shop", "money", "0.1.1");
+    release(&dir, "shop", "0.1.2");
+    // Numer porównuje się jako liczby, a 0.2.0 i 1.0.0 to już zmiany niezgodne.
+    for version in ["0.1.9", "0.1.10", "0.2.0", "1.0.0"] {
+        release(&dir, "money", version);
+    }
+    let said = good(&dir, "app", &["update"]);
+    let want = format!("shop 0.1.0 → 0.1.2 z {HOST}shop{LINE}shop-0.1.2\nmoney 0.1.0 → 0.1.10 z {HOST}money{LINE}money-0.1.10\n\
+        nowsza, ale niezgodna: money 1.0.0 (jest 0.1.10); program może wymagać zmian: sowa add {HOST}money 1.0.0\n{TEST}");
+    assert_eq!(said, want);
+    assert!(read(&dir, "app").contains("\n# ceny\nmoney = "), "{}", read(&dir, "app"));
+    passes(&app, &["test"]);
+    let said = good(&dir, "app", &["review", "--base", "HEAD"]);
+    assert!(said.contains(&format!("zmieniona biblioteka: {HOST}money 0.1.0  →  {HOST}money 0.1.10")), "{}", said);
+    good(&dir, "app/.sowa/libs/money-0.1.10", &["review", "--base", "HEAD"]);
+
+    // Drugi raz nie ma czego podnosić.
+    let before = read(&dir, "app");
+    let said = good(&dir, "app", &["update", "--lang", "en"]);
+    let want = format!("no library has a newer compatible version\n\
+        newer but not compatible: money 1.0.0 (now 0.1.10); the program may need changes: sowa add {HOST}money 1.0.0\n");
+    assert_eq!(said, want);
+    assert_eq!(read(&dir, "app"), before);
+}
+
+// Nowa wersja, która nie pasuje, zostaje na boku i nie zatrzymuje pozostałych.
+#[test]
+fn update_keeps_what_does_not_fit() {
+    let dir = remote("update-keeps");
+    add(&dir, "app", "shop", "0.1.0");
+    release(&dir, "money", "0.2.0");
+    add(&dir, "shop", "money", "0.2.0");
+    release(&dir, "shop", "0.1.1");
+    let said = good(&dir, "app", &["update"]);
+    let stays = format!("shop zostaje w wersji 0.1.0: shop 0.1.1 potrzebuje money 0.2.0, a ta wersja jest niezgodna z 0.1.1; program może wymagać zmian: sowa add {HOST}shop 0.1.1\n");
+    assert!(said.starts_with("money 0.1.0 → 0.1.1 ") && said.contains(&stays), "{}", said);
+    passes(&dir.join("app"), &["test"]);
+
+    // Wersja z błędem.
+    change(&dir, "money/impl/money.impl.sowa", "return len(s)", "return nieznana(s)");
+    release(&dir, "money", "0.1.2");
+    let before = read(&dir, "app");
+    let said = good(&dir, "app", &["update"]);
+    let broken = format!("money zostaje w wersji 0.1.1: {HOST}money 0.1.2 ma błędy:\n  impl/money.impl.sowa:9: ");
+    assert!(said.contains(&broken) && said.contains(&stays) && !said.contains("sowa test"), "{}", said);
+    assert_eq!(read(&dir, "app"), before);
+}
+
+// Nowe money nie działa ze starym shop, choć numer mówi, że powinno. Działa z nowym, a on potrzebuje już innej biblioteki.
+#[test]
+fn update_changes_libraries_together() {
+    let dir = remote("update-together");
+    add(&dir, "app", "shop", "0.1.0");
+    for (path, text) in [("src/tools.sowa", "fn one() -> Int\n"), ("impl/tools.impl.sowa", "fn one() -> Int\n  return 1\n"), ("sowa.toml", &toml("tools", "", "")), (".gitignore", ".sowa/\n")] {
+        let at = dir.join("tools").join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    git(&dir.join("tools"), &["init", "-q"]);
+    release(&dir, "tools", "0.1.0");
+    for file in ["money/src/money.sowa", "money/impl/money.impl.sowa"] {
+        change(&dir, file, "fn scale(", "fn resize(");
+    }
+    change(&dir, "money/src/money.sowa", "example scale(", "example resize(");
+    release(&dir, "money", "0.1.2");
+    release(&dir, "money", "0.1.3");
+    add(&dir, "shop", "money", "0.1.2");
+    add(&dir, "shop", "tools", "0.1.0");
+    change(&dir, "shop/impl/shop.impl.sowa", "money.scale(", "money.resize(");
+    release(&dir, "shop", "0.1.1");
+    let said = good(&dir, "app", &["update"]);
+    let want = [format!("shop 0.1.0 → 0.1.1 z {HOST}shop\n"), format!("money 0.1.0 → 0.1.3 z {HOST}money\n"), format!("tools 0.1.0 z {HOST}tools, bo używa jej shop\n")];
+    assert!(want.iter().all(|w| said.contains(w)) && !said.contains("zostaje"), "{}", said);
+    passes(&dir.join("app"), &["test"]);
+}
+
+#[test]
+fn update_leaves_the_rest_alone() {
+    let dir = remote("update-rest");
+    let app = dir.join("app");
+    assert_eq!(good(&dir, "app", &["update"]), "w sowa.toml nie ma bibliotek z gita\n");
+    // Gałąź zmienia tylko polecenie, które ją wpisało.
+    git(&dir.join("money"), &["branch", "-M", "main"]);
+    good(&dir, "app", &["add", &format!("{}money", HOST), "--branch", "main"]);
+    add(&dir, "app", "shop", "0.1.0");
+    let before = read(&dir, "app");
+    let said = good(&dir, "app", &["update"]);
+    assert_eq!(said, format!("żadna biblioteka nie ma nowszej zgodnej wersji\nmoney jest z gałęzi main; nowszy kod: sowa add {HOST}money --branch main\n"));
+    assert_eq!(read(&dir, "app"), before);
+
+    // Dzisiejsze wydanie ma to samo ostrzeżenie co przy sowa add.
+    change(&dir, "shop/src/shop.sowa", "type Failure", "// nowe\ntype Failure");
+    release(&dir, "shop", "0.1.1");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    git_at(&dir.join("shop"), &["tag", "-f", "-a", "-m", "a", "v0.1.1", "v0.1.1"], now - 86_400 - 60);
+    let said = good(&dir, "app", &["update"]);
+    assert!(said.contains(&format!("{TEST}uwaga: wydane niedawno: shop 0.1.1 (1 dzień temu); ")), "{}", said);
+
+    // Bez listy wersji choć jednej biblioteki nic się nie zmienia, także w pozostałych.
+    change(&dir, "app/sowa.toml", "przyklad.invalid/money\", branch = \"main\"", "przyklad.invalid/money\", branch = \"main\", x = 1");
+    bad(&dir, "app", &["update"], "[libraries] money: biblioteka z gałęzi ma wpis");
+    change(&dir, "app/sowa.toml", ", x = 1", "");
+    release(&dir, "shop", "0.1.2");
+    std::fs::rename(dir.join("shop"), dir.join("sklep")).unwrap();
+    bad(&dir, "app", &["update"], &format!("nie da się pobrać listy wersji z {HOST}shop"));
+
+    for args in [&["update", "money"][..], &["update", "--all"], &["update", ".", "."]] {
+        let out = sowa(&app, args, b"");
+        assert!(out.code == Some(2) && out.stderr == "użycie: sowa update [KATALOG]; jedną bibliotekę zmienia sowa add ADRES [WERSJA]\n", "{:?}: {}{}", args, out.text(), out.stderr);
+    }
+}

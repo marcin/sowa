@@ -89,6 +89,10 @@ commands:
                         this one uses; it runs nothing from any of them; with --branch it takes the
                         newest code from a branch, e.g. main, only for development: run it again to get
                         newer code, and sowa build needs a released version
+  update                moves every library from git to its newest compatible version: from 0.1.3 to any
+                        newer 0.1.x, and from 1.0.0 on to any newer one with the same first number; lists
+                        newer versions that are not compatible and says why a library stays as it is; it
+                        runs nothing from any of them
   review --base REF     changes in the spec since REF (a branch or a commit), the riskiest first:
                         permission, weakened, deleted test, extended, ordinary;
                         in a library also \"breaks apps\" and the next version number;
@@ -147,6 +151,10 @@ polecenia:
                         biblioteki zmienia wersję; dopisuje też biblioteki, których ta używa; niczego
                         z nich nie uruchamia; z --branch bierze najnowszy kod z gałęzi, np. main, tylko
                         na czas pracy: nowszy pobiera to samo polecenie, a sowa build wymaga wydanej wersji
+  update                podnosi każdą bibliotekę z gita do najnowszej zgodnej wersji: z 0.1.3 do nowszej
+                        0.1.x, a od 1.0.0 do nowszej z tą samą pierwszą liczbą; wypisuje też nowsze
+                        wersje niezgodne i powód, gdy któraś biblioteka zostaje bez zmian; niczego
+                        z nich nie uruchamia
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
                         ryzykownej: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe;
                         w bibliotece także „psuje aplikacje” i numer następnej wersji;
@@ -250,6 +258,9 @@ fn main() -> ExitCode {
     }
     if cmd == "add" {
         return add(&args[1..]);
+    }
+    if cmd == "update" {
+        return update(&args[1..]);
     }
     let mut fakes = vec![];
     let mut panic_abort = false;
@@ -462,8 +473,27 @@ fn add(args: &[String]) -> ExitCode {
         eprintln!("{}", msg);
         return ExitCode::FAILURE;
     }
+    libraries(dir, |root| gitlib::add(root, &args[0], branch.as_deref().or(version)))
+}
+
+fn update(args: &[String]) -> ExitCode {
+    let dir = match args {
+        [] => ".",
+        // Nazwa biblioteki zamiast katalogu to częsta pomyłka, więc podpowiedź mówi, jak zmienić jedną.
+        [d] if Path::new(d).exists() => d,
+        _ => {
+            eprintln!("{}", tr("usage: sowa update [DIRECTORY]; to change one library: sowa add URL [VERSION]",
+                "użycie: sowa update [KATALOG]; jedną bibliotekę zmienia sowa add ADRES [WERSJA]"));
+            return ExitCode::from(2);
+        }
+    };
+    libraries(Path::new(dir), gitlib::update)
+}
+
+// Polecenie, które zmienia [libraries] w projekcie.
+fn libraries(dir: &Path, change: impl Fn(&Path) -> Result<String, String>) -> ExitCode {
     let root = project::find_root(dir).ok_or_else(|| t!("no sowa.toml in {} or above", "nie ma sowa.toml w {} ani wyżej", dir.display()));
-    match root.and_then(|root| gitlib::add(&root, &args[0], branch.as_deref().or(version))) {
+    match root.and_then(|root| change(&root)) {
         Ok(msg) => {
             println!("{}", msg);
             ExitCode::SUCCESS
