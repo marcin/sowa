@@ -8,6 +8,13 @@ fn types(n: Int, s: String, xs: List<Int>, m: Map<String, Int>, line: Line) -> I
   proof at("abc", 0) == at("abc", 0)
   proof sum([s]) == sum([s])
   proof contains(m, "a") == contains(m, "a")
+  proof lower(n) == lower(n)
+  proof starts_with(n, "a") == starts_with(n, "a")
+  proof join([1, 2], ",") == join([1, 2], ",")
+  proof contains(n, 1) == contains(n, 1)
+  proof parse_int(n) == parse_int(n)
+  proof pad_left(n, 3, "0") == pad_left(n, 3, "0")
+  proof trim(n) == trim(n)
   proof len(n) == len(n)
   proof len(line) == len(line)
   proof distinct(s) == distinct(s)
@@ -26,6 +33,7 @@ fn types(n: Int, s: String, xs: List<Int>, m: Map<String, Int>, line: Line) -> I
   proof s.map(x => x) == s.map(x => x)
   proof (n && true) == (n && true)
   proof (not n) == (not n)
+  proof s.unit == s.unit
 
 fn counts(n: Int, x: Money, m: Map<String, Int>, line: Line) -> Int
   desc Zła liczba argumentów i złe pola.
@@ -37,6 +45,8 @@ fn counts(n: Int, x: Money, m: Map<String, Int>, line: Line) -> Int
   proof Line(1, 2) == line
   proof Line(unit: 1) == line
   proof (line with price: 1) == line
+  proof x.unit == x
+  proof line.price == line.price
 
 fn claims(n: Int) -> Int
   desc Twierdzenie musi być Bool i widzi tylko parametry funkcji.

@@ -138,13 +138,7 @@ fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, Has
         }
         for it in &f.items {
             match it {
-                Item::Type(t) => {
-                    let mut sc = Scopes::new();
-                    match &t.body {
-                        TypeBody::Rhs(ts) => ts.iter().for_each(|t| ck.conds(t, &mut sc, f, &none)),
-                        TypeBody::Record(fs) => ck.field_conds(fs, &mut sc, f, &none),
-                    }
-                }
+                Item::Type(t) => ck.decl_conds(t, &mut Scopes::new(), f),
                 Item::Fn(d) => {
                     let mut sc = scope(&[]);
                     for p in &d.params {
@@ -453,7 +447,7 @@ impl<'a> Ck<'a> {
 
     // ---------- typy w sygnaturach ----------
 
-    fn fn_types(&mut self, d: &FnDecl, f: &SourceFile) {
+    fn fn_types(&mut self, d: &'a FnDecl, f: &SourceFile) {
         let mut names: HashSet<&str> = HashSet::new();
         if d.name == RUN_MAIN {
             self.err(&f.path, d.line, tr("run_main runs the whole program in tests; give this function another name",
@@ -469,6 +463,17 @@ impl<'a> Ck<'a> {
         if let Some(r) = &d.ret {
             self.type_known(r, f);
             self.no_nested_cap(r, f, true);
+        }
+        // Sygnatura z src/ powtarza się w impl/, więc jej warunki wystarczy sprawdzić raz.
+        if d.body.is_none() || self.env.fns.get(&d.name).is_some_and(|i| i.spec.is_none()) {
+            let mut sc = Scopes::new();
+            for p in &d.params {
+                self.conds(&p.ty, &mut sc, f, &no_fn());
+                sc.declare(&p.name, false, p.line, Some(p.ty.clone()));
+            }
+            if let Some(r) = &d.ret {
+                self.conds(r, &mut sc, f, &no_fn());
+            }
         }
     }
 
@@ -529,7 +534,7 @@ impl<'a> Ck<'a> {
         }
     }
 
-    fn type_decl(&mut self, t: &TypeDecl, f: &SourceFile) {
+    fn type_decl(&mut self, t: &'a TypeDecl, f: &SourceFile) {
         match &t.body {
             TypeBody::Record(fs) => {
                 let mut seen = HashSet::new();
@@ -561,6 +566,7 @@ impl<'a> Ck<'a> {
                 }
             }
         }
+        self.decl_conds(t, &mut Scopes::new(), f);
     }
 
     // W JSON-ie wariant z biblioteki stoi bez jej nazwy, więc w jednym polu nie mogą się spotkać `Empty`
@@ -2137,6 +2143,13 @@ impl<'a> Ck<'a> {
         }
     }
 
+    fn decl_conds(&mut self, t: &'a TypeDecl, sc: &mut Scopes, f: &SourceFile) {
+        match &t.body {
+            TypeBody::Rhs(ts) => ts.iter().for_each(|t| self.conds(t, sc, f, &no_fn())),
+            TypeBody::Record(fs) => self.field_conds(fs, sc, f, &no_fn()),
+        }
+    }
+
     // Warunki w typie: `Money(value > 0.5)`. value ma typ bez warunku.
     fn conds(&mut self, t: &'a TypeExpr, sc: &mut Scopes, f: &SourceFile, d: &FnDecl) {
         match t {
@@ -2148,7 +2161,9 @@ impl<'a> Ck<'a> {
                     sc.push();
                     sc.declare(&c.param, false, *line, Some(base));
                     self.expr(&c.expr, sc, f, d);
-                    sc.pop();
+                    self.want_bool(&c.expr, tr("the type condition", "warunek typu"), *line, sc, f);
+                    // Bez sc.pop(): value nie jest zmienną z programu, więc jego nazwy nikt nie zmieni.
+                    sc.s.pop();
                 }
                 if let Some(fs) = fields {
                     self.field_conds(fs, sc, f, d);
@@ -2179,6 +2194,45 @@ impl<'a> Ck<'a> {
         let TypeExpr::Name { name: v, .. } = t else { return None };
         let fs = self.env.variants.get(v)?.fields?;
         fs.iter().find(|x| x.name == name).map(|x| x.ty.clone())
+    }
+
+    // Komunikat o polu, którego nie ma żadna z możliwości typu obj. Gdy ma je choć jedna, o resztę dba
+    // program: checker nie śledzi, co już sprawdziło `is`.
+    fn no_field(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<String> {
+        let t = self.ty(obj, sc)?;
+        let mut all: Vec<String> = vec![];
+        for x in self.flat(&t) {
+            all.extend(self.fields_in(&x)?.into_iter().filter(|n| !all.contains(n)).collect::<Vec<_>>());
+        }
+        if all.iter().any(|n| n == name) {
+            return None;
+        }
+        let kind = self.base(&t, 0).unwrap_or_default();
+        let hint = if builtin_fn(name).is_some() || self.env.fns.contains_key(name) {
+            t!("; it is a function: {}({})", "; to funkcja: {}({})", name, obj)
+        } else if ["length", "size", "count"].contains(&name) && ["String", "List", "Map", "Bytes"].contains(&kind.as_str()) {
+            t!("; len({}) gives the length", "; długość daje len({})", obj)
+        } else if !all.is_empty() {
+            t!("; it has: {}", "; dostępne: {}", all.join(", "))
+        } else {
+            String::new()
+        };
+        Some(t!("{} has no field {}{}", "{} nie ma pola {}{}", self.shown(&t), name, hint))
+    }
+
+    // Nazwy pól jednej możliwości z flat: rekordu, wariantu albo daty. None, gdy typ jest nieznany.
+    fn fields_in(&self, t: &TypeExpr) -> Option<Vec<String>> {
+        let TypeExpr::Name { name, .. } = t else { return None };
+        let parts: &[&str] = match name.as_str() {
+            "Date" => &["year", "month", "day"],
+            "DateTime" => &["year", "month", "day", "hour", "minute", "second"],
+            _ if PRIMS.contains(&name.as_str()) || name == "List" || name == "Map" => &[],
+            _ => {
+                let of_variant = || self.env.variants.get(name).map(|v| v.fields.iter().flat_map(|fs| fs.iter().map(|x| x.name.clone())).collect());
+                return self.env.record_fields(name).or_else(of_variant);
+            }
+        };
+        Some(parts.iter().map(|x| x.to_string()).collect())
     }
 
     // Typ elementu listy, także za aliasem (`type Lines = List<Line>`); None, gdy nieznany.
@@ -2349,6 +2403,8 @@ impl<'a> Ck<'a> {
                         t!("{} ({}) has no field {}", "{} ({}) nie ma pola {}", obj, c, name)
                     };
                     self.err(&f.path, e.line, m);
+                } else if let Some(m) = self.no_field(obj, name, sc) {
+                    self.err(&f.path, e.line, m);
                 }
             }
             ExprKind::Not(x) => {
@@ -2381,11 +2437,10 @@ impl<'a> Ck<'a> {
             }
             ExprKind::Is { e: x, ty, .. } => {
                 self.expr(x, sc, f, d);
-                if self.money.is_some() {
-                    self.conds(ty, sc, f, d);
-                } else {
+                if self.money.is_none() {
                     self.type_known(ty, f);
                 }
+                self.conds(ty, sc, f, d);
             }
             ExprKind::As { e: x, ty, alt } => {
                 self.expr(x, sc, f, d);
@@ -2405,11 +2460,10 @@ impl<'a> Ck<'a> {
                             "backend dla Buna jest przestarzały i nie zna zamiany tekstu na listę; uruchom bez --bun"));
                     }
                 }
-                if self.money.is_some() {
-                    self.conds(ty, sc, f, d);
-                } else {
+                if self.money.is_none() {
                     self.type_known(ty, f);
                 }
+                self.conds(ty, sc, f, d);
                 match alt.as_deref() {
                     Some(Alt::Value(v)) => {
                         self.expr(v, sc, f, d);
@@ -2516,26 +2570,19 @@ impl<'a> Ck<'a> {
         }
     }
 
-    // Argumenty wbudowanych funkcji od liczb, słowników i bajtów, gdy ich typ jest znany.
+    // Argumenty wbudowanych funkcji, gdy ich typ jest znany.
     fn builtin_args(&mut self, e: &Expr, name: &str, args: &[Arg], sc: &mut Scopes, f: &SourceFile) {
         let line = e.line;
-        // contains szuka w liście albo napisie, a join łączy listę: słownik i bajty padłyby dopiero w działaniu.
-        if name == "contains" || name == "join" {
-            let have = self.kind(&args[0].value, sc).unwrap_or_default();
-            let (want, hint) = match (name, have.as_str()) {
-                ("contains", "Map") => (tr("List or String", "List albo String"), tr("has_key(m, k) checks whether a key is in a map", "czy klucz jest w słowniku, sprawdza has_key(m, k)")),
-                ("contains", "Bytes") => (tr("List or String", "List albo String"), tr("at(b, i) gives byte number i", "bajt o numerze i daje at(b, i)")),
-                ("join", "Map") => ("List", tr("join works only on a list; keys(m) or values(m) gives a list", "join działa tylko na liście; listę daje keys(m) albo values(m)")),
-                ("join", "Bytes") => ("List", tr("join works only on a list; to_text(b) gives text from bytes", "join działa tylko na liście; tekst z bajtów daje to_text(b)")),
-                _ => return,
-            };
-            self.err(&f.path, line, t!("{} takes {}, but it gets {}; {}", "{} bierze {}, a dostaje {}; {}", name, want, have, hint));
-            return;
-        }
         const NUM: &[&str] = &["Int", "Money", "Float"];
+        const TEXT: &[&str] = &["String"];
         let want: &[&[&str]] = match name {
-            "parse_ints" | "parse_float" | "parse_date" | "to_bytes" => &[&["String"]],
-            "password_hash" | "password_matches" => &[&["String"], &["String"]],
+            "parse_int" | "parse_ints" | "parse_money" | "parse_float" | "parse_date" | "to_bytes" => &[TEXT],
+            "trim" | "lower" | "upper" | "chars" | "segments" | "only_digits" | "nip_checksum_ok" | "valid_email" => &[TEXT],
+            "starts_with" | "drop_prefix" | "remove" | "split" | "matches" | "password_hash" | "password_matches" => &[TEXT, TEXT],
+            "pad_left" => &[TEXT, &["Int"], TEXT],
+            "char" => &[&["Int"]],
+            "contains" => &[&["List", "String"]],
+            "join" => &[&["List"], TEXT],
             "to_float" | "floor" | "abs" => &[NUM],
             "min" | "max" => &[NUM, NUM],
             "round" => &[NUM, &["Int"]],
@@ -2558,7 +2605,12 @@ impl<'a> Ck<'a> {
                 let hint = match (name, have.as_str()) {
                     ("to_money", "Money") => tr("; this is already an amount, and round(amount, places) rounds it", "; to już jest kwota, a zaokrągla ją round(kwota, miejsca)"),
                     ("bytes", "String") => tr("; to_bytes(s) makes bytes from text", "; bajty z tekstu robi to_bytes(s)"),
+                    (_, "Int" | "Money" | "Float" | "Bool" | "Date" | "DateTime") if *w == TEXT && !name.starts_with("parse_") => tr("; to_string(x) makes text", "; tekst robi to_string(x)"),
                     ("sqrt", "Money") => tr("; sqrt(to_float(amount)) gives the square root of an amount", "; pierwiastek z kwoty liczy sqrt(to_float(kwota))"),
+                    ("contains", "Map") => tr("; has_key(m, k) checks whether a key is in a map", "; czy klucz jest w słowniku, sprawdza has_key(m, k)"),
+                    ("contains", "Bytes") => tr("; at(b, i) gives byte number i", "; bajt o numerze i daje at(b, i)"),
+                    ("join", "Map") => tr("; join works only on a list; keys(m) or values(m) gives a list", "; join działa tylko na liście; listę daje keys(m) albo values(m)"),
+                    ("join", "Bytes") => tr("; join works only on a list; to_text(b) gives text from bytes", "; join działa tylko na liście; tekst z bajtów daje to_text(b)"),
                     _ => "",
                 };
                 self.err(&f.path, line, t!("{} takes {}, but it gets {}{}", "{} bierze {}, a dostaje {}{}", name, w.join(tr(" or ", " albo ")), have, hint));
@@ -2575,12 +2627,33 @@ impl<'a> Ck<'a> {
         if (name == "group_by" || name == "sort_by") && !matches!(args[1].value.kind, ExprKind::Lambda { .. }) {
             self.err(&f.path, line, t!("{0} takes a list and a lambda: {0}(list, x => key)", "{0} bierze listę i lambdę: {0}(lista, x => klucz)", name));
         }
-        if name == "bytes" || name == "sum" {
-            let l = self.ty(&args[0].value, sc);
-            let el = l.as_ref().and_then(|t| self.elem(t)).and_then(|t| self.base(&t, 0));
-            if let (Some(l), Some(k)) = (l, el.filter(|k| k != "Int" && (name == "bytes" || !is_num(k)))) {
-                self.err(&f.path, line, t!("{} takes a list of {}, but it gets {} (an element is {})", "{} bierze listę {}, a dostaje {} (element {})", name, if name == "sum" { tr("numbers", "liczb") } else { tr("Int from 0 to 255", "Int od 0 do 255") }, l, k));
+        if ["bytes", "sum", "join", "contains"].contains(&name) {
+            let Some(l) = self.ty(&args[0].value, sc) else { return };
+            let el = self.elem(&l).and_then(|t| self.base(&t, 0));
+            // contains porównuje wartości tak jak ==, a w tekście szuka tekstu.
+            if name == "contains" {
+                let want = if self.base(&l, 0).as_deref() == Some("String") { Some("String".to_string()) } else { el };
+                if let (Some(w), Some(have)) = (want, self.kind(&args[1].value, sc)) {
+                    if !fits(&w, &have) && !fits(&have, &w) {
+                        self.err(&f.path, line, t!("contains looks for {} in {}, but it gets {}", "contains szuka {} w {}, a dostaje {}", w, l, have));
+                    }
+                }
+                return;
             }
+            let what = match name {
+                "sum" => tr("numbers", "liczb"),
+                "join" => "String",
+                _ => tr("Int from 0 to 255", "Int od 0 do 255"),
+            };
+            let ok = |k: &str| match name {
+                "sum" => is_num(k),
+                "join" => k == "String",
+                _ => k == "Int",
+            };
+            if let Some(k) = el.filter(|k| !ok(k)) {
+                self.err(&f.path, line, t!("{} takes a list of {}, but it gets {} (an element is {})", "{} bierze listę {}, a dostaje {} (element {})", name, what, l, k));
+            }
+            return;
         }
         // Nowy element musi pasować do typu listy, a w bajtach być liczbą.
         if name == "replace_at" {
