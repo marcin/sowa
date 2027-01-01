@@ -368,3 +368,91 @@ fn program_tez_pilnuje_warunku() {
     assert!(out.code != Some(0) && out.stderr.contains("discount: parametr pct"), "{}", out.stderr);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// Typ może zawierać sam siebie: przez listę, przez mapę, przez inny typ i jako pole rekordu.
+#[test]
+fn typ_zawiera_sam_siebie() {
+    check(
+        "warunki-rekurencja",
+        "
+type Tree = Int | List<Tree>
+type Bush = Int | List<Bush>
+type Sized = Int(value >= 0) | List<Sized>
+type Data = String | Map<String, Data> | List<Rows>
+type Rows = List<Data> | Int(value > 0)
+type Json = NoValue | Bool | Int | Money | String | Map<String, Json> | List<Json>
+type Even = Int | List<Odd>
+type Odd = String | List<Even>
+type Node
+  size: Int(value >= 0)
+  children: List<Node>
+  next: Node | NoValue
+
+fn same(t: Tree) -> Tree
+  return t
+
+fn other(t: Tree) -> Bush
+  return t
+
+fn deep(t: List<Tree>) -> List<Bush>
+  return t
+
+fn total(t: Tree) -> Int
+  match t
+    Int n => return n
+    List xs =>
+      var sum = 0
+      for x in xs
+        sum = sum + total(x)
+      return sum
+
+fn kept(t: Sized) -> Sized
+  return t
+
+fn leaf(n: Int(value >= 0)) -> Sized
+  return n
+
+fn list(n: Int(value >= 0)) -> Sized
+  return [n, [n, 1]]
+
+fn negative() -> Sized
+  return -1  // błąd: negative ma wynik Sized, a to, co tu zwraca, nigdy nie pasuje
+
+fn unknown(n: Int) -> Sized
+  return kept(n)  // uwaga: kept ma parametr t: Sized, a nie wiadomo, czy n pasuje
+
+fn broken() -> Sized
+  return kept(-2)  // błąd: kept ma parametr t: Sized, a -2 nigdy nie pasuje
+
+fn inside(n: Int) -> Sized
+  return kept([n])  // uwaga: kept ma parametr t: Sized, a nie wiadomo, czy [n] pasuje
+
+fn rows(d: Data) -> List<Rows>
+  return [[d]]
+
+fn json(x: Json) -> Json
+  match x
+    List xs => return xs + [x]
+    Map m => return put(m, \"b\", x)
+    _ => return [x, 1, [x, \"a\"], put(empty_map(), \"b\", x)]
+
+fn even(x: Even) -> Odd
+  return [x, [\"a\", [x]]]
+
+fn added(a: List<Json>, b: List<Json>, c: List<Even>) -> Int
+  return len(a + b) + len(c + c)
+
+fn size(n: Node) -> Int
+  var sum = n.size
+  for c in n.children
+    sum = sum + size(c)
+  return sum
+
+fn node(size: Int(value >= 0)) -> Node
+  return Node(size: size, children: [Node(size: 1, children: [], next: NoValue)], next: NoValue)
+
+fn wrong(n: Node) -> Node
+  return n with size: -1  // błąd: Node ma pole size: Int(value >= 0), a -1 nigdy nie pasuje
+",
+    );
+}

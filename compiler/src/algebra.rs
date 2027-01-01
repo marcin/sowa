@@ -222,6 +222,13 @@ pub enum F {
     Or(Vec<F>),
 }
 
+// To, o czym mówi formuła: zmienna albo klucz.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Symbol<'f> {
+    Var(Var),
+    Key(&'f str),
+}
+
 impl F {
     pub fn cmp(p: Poly, rel: Rel) -> F {
         match p.as_const() {
@@ -268,12 +275,12 @@ impl F {
         }
     }
     // Zmienne i klucze, o których mówi formuła.
-    fn symbols(&self, out: &mut HashSet<String>) {
+    fn symbols<'f>(&'f self, out: &mut HashSet<Symbol<'f>>) {
         match self {
             F::True | F::False => {}
-            F::Cmp(p, _) => out.extend(p.vars().iter().map(|v| format!("v{}", v))),
+            F::Cmp(p, _) => out.extend(p.vars().into_iter().map(Symbol::Var)),
             F::Is(k, ..) | F::Opaque(k, _) => {
-                out.insert(k.clone());
+                out.insert(Symbol::Key(k));
             }
             F::And(v) | F::Or(v) => v.iter().for_each(|f| f.symbols(out)),
         }
@@ -560,7 +567,7 @@ impl World {
                 let not = goal.clone().not();
                 let mut known = HashSet::new();
                 not.symbols(&mut known);
-                let mut rest: Vec<(&F, HashSet<String>)> = facts
+                let mut rest: Vec<(&F, HashSet<Symbol>)> = facts
                     .iter()
                     .map(|f| {
                         let mut s = HashSet::new();
@@ -568,14 +575,14 @@ impl World {
                         (f, s)
                     })
                     .collect();
-                let mut used = vec![not];
+                let mut used = vec![&not];
                 loop {
                     let n = rest.len();
                     rest.retain(|(f, s)| {
                         let near = s.is_empty() || !s.is_disjoint(&known);
                         if near {
-                            known.extend(s.iter().cloned());
-                            used.push((*f).clone());
+                            known.extend(s.iter().copied());
+                            used.push(f);
                         }
                         !near
                     });
@@ -583,12 +590,12 @@ impl World {
                         break;
                     }
                 }
-                self.unsat(&used)
+                self.unsat(used)
             }
         }
     }
 
-    pub fn unsat(&mut self, fs: &[F]) -> bool {
+    pub fn unsat<'f>(&mut self, fs: impl IntoIterator<Item = &'f F>) -> bool {
         let (mut lits, mut ors) = (vec![], vec![]);
         for f in fs {
             if !split(f.clone(), &mut lits, &mut ors) {
