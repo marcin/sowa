@@ -109,7 +109,8 @@ zadaniu sprawdza to `run_jobs`, a `lower_program` oddaje `CannotLower`. Tam, gdz
 - `stay_expr`, `stay_var`: w `x = x + …` odczyt x, który zostawia tekst w zmiennej, i numer tej zmiennej. −1 to brak.
 - `tys`: rodzaje z `note`. `again`: rodzaj się zmienił, więc `fix` tłumaczy funkcję jeszcze raz. `guessed`: jakaś
   zmienna miała rodzaj, zanim był znany rodzaj elementów jej listy.
-- `ty_ids`: miejsce typu na numer opisu. `reps`, `boxes`, `envs`: `kind_key` na numer opisu zwalniania.
+- `ty_ids`: miejsce typu na numer opisu. `within`: początek tego miejsca w warunku typu, bo Rust ma osobną
+  kopię warunku dla każdego miejsca, w którym sprawdza typ. `reps`, `boxes`, `envs`: `kind_key` na numer opisu zwalniania.
 - `todo` i `todo_count`: stos zadań. Zawiera numery z `jobs`, bo lista w Sowie nie umie oddać ostatniego elementu.
 - `odd`: czego kompilator nie umie.
 
