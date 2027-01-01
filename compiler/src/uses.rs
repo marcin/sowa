@@ -7,6 +7,7 @@
 // drugą nazwę (`kopia = ksef`; check tego zabrania, ale raport powstaje też dla kodu z błędem). To pełna
 // lista, a nie próba.
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::env::{CAP_METHODS, Env};
 use crate::graph::{self, reach};
@@ -116,7 +117,7 @@ fn uses(env: &Env) -> Vec<Use> {
         places.sort();
         places.dedup();
         for (line, c) in places {
-            let text = format!("{} dostaje w kodzie drugą nazwę", c.1);
+            let text = t!("{} gets a second name in the code", "{} dostaje w kodzie drugą nazwę", c.1);
             add(line, vec![c], "", text);
         }
     }
@@ -169,15 +170,15 @@ pub fn text((oenv, og): (&Env, &Graph), (nenv, ng): (&Env, &Graph), changed: &BT
             .iter()
             .position(|o| (&o.func, &o.callee, o.cap) == (&u.func, &u.callee, u.cap))
             .map(|i| gone.remove(i));
-        let what = if old.is_some() { "zmienione" } else { "nowe     " };
+        let what = if old.is_some() { tr("changed", "zmienione") } else { tr("new    ", "nowe     ") };
         lines.push(format!("  {}  {}  {}  ({})\n", what, u.func, u.at, resource(u, res)));
         match old {
-            Some(o) => lines.push(format!("        było: {}\n        jest: {}\n", cut(&o.text), cut(&u.text))),
+            Some(o) => lines.push(t!("        was: {}\n        now: {}\n", "        było: {}\n        jest: {}\n", cut(&o.text), cut(&u.text))),
             None => lines.push(format!("        {}\n", cut(&u.text))),
         }
     }
     for u in &gone {
-        lines.push(format!("  usunięte   {}  {}\n        {}\n", u.func, u.at, cut(&u.text)));
+        lines.push(t!("  deleted  {}  {}\n        {}\n", "  usunięte   {}  {}\n        {}\n", u.func, u.at, cut(&u.text)));
     }
 
     // Wywołanie jest to samo, ale ścieżkę albo dane liczy już inny kod. Droga przez funkcję, która sama ma
@@ -198,7 +199,7 @@ pub fn text((oenv, og): (&Env, &Graph), (nenv, ng): (&Env, &Graph), changed: &BT
             let via = if via.is_empty() {
                 String::new()
             } else {
-                format!(", przez: {}", via.join(", "))
+                t!(", through: {}", ", przez: {}", via.join(", "))
             };
             indirect.push(format!("        {}  {}{}\n", n, x.at, via));
         }
@@ -206,15 +207,16 @@ pub fn text((oenv, og): (&Env, &Graph), (nenv, ng): (&Env, &Graph), changed: &BT
 
     let count = fresh.len() + gone.len();
     let mut o = match count {
-        0 => "\nUżycie zasobów (sieć, pliki, baza, poczta): te same wywołania\n".into(),
-        n => format!(
-            "\nUżycie zasobów (sieć, pliki, baza, poczta): {}\n\n",
-            crate::plural(n, "zmiana", "zmiany", "zmian")
+        0 => tr("\nResource use (network, files, database, mail): the same calls\n", "\nUżycie zasobów (sieć, pliki, baza, poczta): te same wywołania\n").into(),
+        n => t!(
+            "\nResource use (network, files, database, mail): {}\n\n", "\nUżycie zasobów (sieć, pliki, baza, poczta): {}\n\n",
+            crate::plural(n, ["change", "changes"], ["zmiana", "zmiany", "zmian"])
         ),
     };
     o.extend(lines);
     if !indirect.is_empty() {
-        o.push_str("\n      wywołania te same, ale zmienił się kod, od którego mogą zależeć ich dane:\n");
+        o.push_str(tr("\n      the calls are the same, but code that their data may depend on has changed:\n",
+            "\n      wywołania te same, ale zmienił się kod, od którego mogą zależeć ich dane:\n"));
         o.extend(indirect);
     }
     o

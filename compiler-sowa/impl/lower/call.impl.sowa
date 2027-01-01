@@ -14,7 +14,7 @@ fn call_expr(c: Ctx, s: Low, e: Expr, name: String, args: List<Arg>) -> MadeVal
     return call_expr_made(c, s, 1, name, args)
   match names.builtin_fn(name)
     names.BuiltinFn b => return builtin(c, s, e, name, b.arity, args.map(a => a.value))
-    NoKey => return MadeVal(state: cannot(s, "wywołanie " + name), value: unit_val())
+    NoKey => return MadeVal(state: cannot(s, Text(en: "a call to " + name, pl: "wywołanie " + name)), value: unit_val())
 
 // Czy każde pole jest podane dokładnie raz.
 fn call_expr_exact(fs: List<Field>, args: List<Arg>) -> Bool
@@ -569,7 +569,10 @@ fn call_desc(c: Ctx, s: Low, line: Int, name: String, vs: List<Val>, arg_names: 
     match a
       Imm n => d = add_words(d, [n.value])
       _ =>
-        g = cannot(g, "linia " + to_string(line) + ": typ zależny od zmiennych w wywołaniu " + name)
+        g = cannot(g, Text(
+          en: "line " + to_string(line) + ": a type that depends on variables in a call to " + name,
+          pl: "linia " + to_string(line) + ": typ zależny od zmiennych w wywołaniu " + name,
+        ))
         d = add_words(d, [0])
   p = put_desc(g, d)
   number = p.value
@@ -795,7 +798,7 @@ fn builtin_dyn(c: Ctx, s: Low, name: String, arity: Int, vs: List<Val>) -> MadeV
   k = builtin_kind(name, vs)
   help = "b_" + name + "_"
   if not has_key(c.helps, help)
-    return MadeVal(state: cannot(s, "funkcja " + name), value: unit_val())
+    return MadeVal(state: cannot(s, Text(en: "function " + name, pl: "funkcja " + name)), value: unit_val())
   var all = vs
   while len(all) < arity
     all = all + [unit_val()]

@@ -29,7 +29,10 @@ sowa review --approve [KATALOG]    # zatwierdza specyfikację z HEAD commitem po
 sowa check --ci [KATALOG]          # czy specyfikacja nie zmieniła się po zatwierdzeniu (PR albo podpis)
 sowa check --approved-at REF       # to samo bez GitHuba: REF to zatwierdzony commit
 sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.sowa/app.js
+sowa --lang pl check [KATALOG]     # komunikaty po polsku, działa z każdym poleceniem; na stałe: SOWA_LANG=pl
 ```
+
+**Język komunikatów.** Domyślnie `sowa` pisze po angielsku. Opcja `--lang` (`en` albo `pl`) jest ważniejsza niż `SOWA_LANG`. Program zbudowany w Sowie też czyta `SOWA_LANG` i w tym języku podaje własne błędy, np. dzielenie przez zero. Plik programu jest w obu językach ten sam. Wyniki w tej dokumentacji są po polsku.
 
 `KATALOG` to katalog z `sowa.toml` albo dowolny katalog pod nim. `--fake ksef` bierze opis zasobu `ksef` z `[resources.test]`, czyli atrapę. `rustc` jest szukany w `SOWA_RUSTC`, potem w `PATH`, potem w `~/.cargo/bin/rustc`, a Bun w `SOWA_BUN`, potem w `PATH`, potem w `~/.bun/bin/bun`. `--rust` to dawna nazwa domyślnego backendu i nadal działa.
 

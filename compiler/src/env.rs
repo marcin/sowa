@@ -1,5 +1,6 @@
 // Tablica nazw całego programu: typy, warianty i funkcje (src i impl razem).
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::project::Project;
 use std::collections::BTreeMap;
@@ -254,6 +255,17 @@ pub struct Env<'a> {
     pub diags: Vec<Diag>,
 }
 
+// Czy w bloku jest return z wartością.
+fn gives(ss: &[Stmt]) -> bool {
+    ss.iter().any(|s| match s {
+        Stmt::Return { expr, .. } => expr.is_some(),
+        Stmt::If { then, els, .. } => gives(then) || els.as_deref().is_some_and(gives),
+        Stmt::While { body, .. } | Stmt::For { body, .. } => gives(body),
+        Stmt::Match { arms, .. } => arms.iter().any(|a| gives(&a.body)),
+        Stmt::Set { .. } | Stmt::Expr { .. } => false,
+    })
+}
+
 impl<'a> Env<'a> {
     // Projekt razem z funkcjami jego bibliotek.
     pub fn of(p: &'a Project) -> Env<'a> {
@@ -274,7 +286,7 @@ impl<'a> Env<'a> {
                     v.to_string(),
                     VariantInfo {
                         fields: None,
-                        file: "(wbudowane)".into(),
+                        file: "(built-in)".into(),
                         line: 0,
                     },
                 );
@@ -285,7 +297,7 @@ impl<'a> Env<'a> {
                 v.to_string(),
                 VariantInfo {
                     fields: None,
-                    file: "(wbudowane)".into(),
+                    file: "(built-in)".into(),
                     line: 0,
                 },
             );
@@ -295,10 +307,10 @@ impl<'a> Env<'a> {
             for it in &f.items {
                 if let Item::Type(t) = it {
                     if env.is_builtin_type(&t.name) {
-                        env.diags.push(Diag::new(&f.path, t.line, format!("typ {} jest wbudowany", t.name)));
+                        env.diags.push(Diag::new(&f.path, t.line, t!("type {} is built in", "typ {} jest wbudowany", t.name)));
                     } else if let Some((_, pf)) = env.types.get(&t.name) {
                         env.diags
-                            .push(Diag::new(&f.path, t.line, format!("typ {} jest już zdefiniowany w {}", t.name, pf.path)));
+                            .push(Diag::new(&f.path, t.line, t!("type {} is already defined in {}", "typ {} jest już zdefiniowany w {}", t.name, pf.path)));
                     } else {
                         env.types.insert(t.name.clone(), (t, f));
                     }
@@ -323,7 +335,7 @@ impl<'a> Env<'a> {
                                         continue;
                                     }
                                     if !args.is_empty() || cond.is_some() {
-                                        env.diags.push(Diag::new(&f.path, *line, format!("nieznany typ {}", name)));
+                                        env.diags.push(Diag::new(&f.path, *line, t!("unknown type {}", "nieznany typ {}", name)));
                                         continue;
                                     }
                                     if let Some(prev) = env.variants.get(name) {
@@ -331,12 +343,17 @@ impl<'a> Env<'a> {
                                         if prev.line == 0 && fields.is_none() && terms.len() > 1 {
                                             continue;
                                         }
+                                        let at = match prev.line {
+                                            0 => tr("built-in", "wbudowany").to_string(),
+                                            n => format!("{}:{}", prev.file, n),
+                                        };
                                         env.diags.push(Diag::new(
                                             &f.path,
                                             *line,
-                                            format!(
-                                                "wariant {} jest już zdefiniowany ({}:{}); nazwy wariantów są unikalne w katalogu",
-                                                name, prev.file, prev.line
+                                            t!(
+                                                "variant {} is already defined ({}); variant names are unique in a directory",
+                                                "wariant {} jest już zdefiniowany ({}); nazwy wariantów są unikalne w katalogu",
+                                                name, at
                                             ),
                                         ));
                                         continue;
@@ -357,7 +374,8 @@ impl<'a> Env<'a> {
                         let e = env.fns.entry(d.name.clone()).or_insert(FnInfo { spec: None, imp: None });
                         let slot = if f.is_impl { &mut e.imp } else { &mut e.spec };
                         if let Some((_, pf)) = slot {
-                            let msg = format!("funkcja {} jest już zdefiniowana w {}; nazwy funkcji są unikalne w katalogu", d.name, pf.path);
+                            let msg = t!("function {} is already defined in {}; function names are unique in a directory",
+                                "funkcja {} jest już zdefiniowana w {}; nazwy funkcji są unikalne w katalogu", d.name, pf.path);
                             env.diags.push(Diag::new(&f.path, d.line, msg));
                         } else {
                             *slot = Some((d, f));
@@ -397,6 +415,21 @@ impl<'a> Env<'a> {
         self.variants
             .get(n)
             .and_then(|v| v.fields.map(|fs| fs.iter().map(|f| f.name.clone()).collect()))
+    }
+
+    // Wywołanie, które nic nie zwraca, np. `db.save(…)`. W teście to krok, a nie sprawdzenie. Typu odbiorcy tu nie znamy,
+    // a Files.write ma wynik, choć Terminal.write go nie ma, więc brak wyniku potwierdza jeszcze rt::check_done.
+    pub fn no_result(&self, x: &Expr) -> bool {
+        match &x.kind {
+            ExprKind::Call { name, .. } => self.fns.get(name).is_some_and(|f| f.decl().ret.is_none()),
+            ExprKind::Method { name, args, .. } if name == "transaction" => match args.last().map(|a| &a.value.kind) {
+                Some(ExprKind::Lambda { body: LambdaBody::Expr(x), .. }) => self.no_result(x),
+                Some(ExprKind::Lambda { body: LambdaBody::Block(b), .. }) => !gives(b),
+                _ => false,
+            },
+            ExprKind::Method { name, .. } => matches!(name.as_str(), "save" | "delete") || IO_METHODS.iter().any(|m| m.1 == name && m.3.is_empty()),
+            _ => false,
+        }
     }
 
     // Błędy, które `try` przed wywołaniem x oddaje wyżej. Typ odbiorcy metody sprawdza check.

@@ -460,6 +460,9 @@ pub fn more_stack(at: usize, size: usize) {
     unsafe { MORE = (at, size) }
 }
 
+// Czy komunikaty są po polsku (SOWA_LANG=pl). Ustawia to prepare, bo obsługa sygnału nie może szukać zmiennej.
+static mut POLISH: bool = false;
+
 // Przepełniony stos: system wysyła sygnał, a jego obsługa ma własny stos.
 extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const c_void) {
     unsafe {
@@ -470,7 +473,7 @@ extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const c_void) {
         let (more, size) = MORE;
         if at < end + (1 << 16) && at + (1 << 20) > end || at >= more && at < more + size {
             RESCUE();
-            let text = "błąd programu: zbyt głęboka rekurencja\n";
+            let text = if POLISH { "błąd programu: zbyt głęboka rekurencja\n" } else { "program error: recursion is too deep\n" };
             write(2, text.as_ptr() as *const c_void, text.len());
             _exit(1);
         }
@@ -500,6 +503,8 @@ pub fn prepare() {
             }
         }
         signal(13, 1);
+        let lang = getenv(c"SOWA_LANG".as_ptr());
+        POLISH = !lang.is_null() && CStr::from_ptr(lang) == c"pl";
         let alt = AltStack { at: &raw mut ALT as *mut u8, size: 1 << 16, flags: 0 };
         sigaltstack(&alt, ptr::null_mut());
         // SA_ONSTACK | SA_SIGINFO

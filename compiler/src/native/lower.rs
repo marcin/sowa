@@ -1906,7 +1906,7 @@ impl<'a> Low<'a> {
         self.scopes.push(vec![]);
         let mut vs = vec![];
         for (i, p) in d.params.iter().enumerate() {
-            let wh = self.wh(&format!("{}: parametr {}", name, p.name));
+            let wh = self.wh(&format!("{}: parameter {}", name, p.name));
             self.scopes[0].push(all[i].clone());
             let v = self.take_var((0, i));
             let earlier = self.scopes[0].pop().unwrap();
@@ -2015,7 +2015,7 @@ impl<'a> Low<'a> {
             if self.trusted(&p.ty, &params[i]) {
                 continue;
             }
-            let wh = self.wh(&format!("{}: parametr {}", name, p.name));
+            let wh = self.wh(&format!("{}: parameter {}", name, p.name));
             let later = self.scopes[0].split_off(i);
             let var = later[0].clone();
             low.extend(self.check_var(&p.ty, &var, wh));
@@ -2041,7 +2041,7 @@ impl<'a> Low<'a> {
         }
         let exit = self.b.label();
         let wh = match &d.ret {
-            Some(r) => Some((r, self.wh(&format!("{}: wynik", name)))),
+            Some(r) => Some((r, self.wh(&format!("{}: result", name)))),
             None => None,
         };
         low.extend(seen.iter().filter_map(|v| v.tok));

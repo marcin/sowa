@@ -1,5 +1,6 @@
 // Parser: tokeny → drzewo z ast.rs.
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::lexer::{HtmlPart, Tok, Token, lex, lex_file};
 use crate::library;
@@ -64,7 +65,7 @@ pub fn parse_expr_src(src: &str, path: &str, line: usize) -> R<Expr> {
     let e = p.expr()?;
     p.skip_nl();
     if !p.at_eof() {
-        return Err(p.err("nadmiarowy tekst w wyrażeniu"));
+        return Err(p.err(tr("extra text in the expression", "nadmiarowy tekst w wyrażeniu")));
     }
     Ok(e)
 }
@@ -118,7 +119,7 @@ impl Parser {
         if self.eat_sym(s) {
             Ok(())
         } else {
-            Err(self.err(format!("oczekiwano `{}`, jest {}", s, show(self.peek()))))
+            Err(self.err(t!("expected `{}`, found {}", "oczekiwano `{}`, jest {}", s, show(self.peek()))))
         }
     }
     fn ident(&mut self) -> R<String> {
@@ -127,7 +128,7 @@ impl Parser {
                 self.pos += 1;
                 Ok(s)
             }
-            t => Err(self.err(format!("oczekiwano nazwy, jest {}", show(&t)))),
+            t => Err(self.err(t!("expected a name, found {}", "oczekiwano nazwy, jest {}", show(&t)))),
         }
     }
     fn skip_nl(&mut self) {
@@ -149,13 +150,13 @@ impl Parser {
             Tok::Dedent | Tok::Eof => Ok(()),
             t => {
                 let hint = match (self.pos.checked_sub(1).map(|i| &self.toks[i].tok), t) {
-                    (_, Tok::Sym("|")) => "; bity łączy bit_or(a, b), a warunki `||`".into(),
+                    (_, Tok::Sym("|")) => tr("; bit_or(a, b) joins bits, and `||` joins conditions", "; bity łączy bit_or(a, b), a warunki `||`").into(),
                     (Some(Tok::Ident(f)), Tok::Ident(_) | Tok::Int(_) | Tok::Dec(_) | Tok::Str(_)) if crate::env::BUILTIN_FNS.iter().any(|b| b.0 == f) => {
-                        format!("; wywołanie funkcji ma nawiasy: {f}(…)")
+                        t!("; a function call has parentheses: {f}(…)", "; wywołanie funkcji ma nawiasy: {f}(…)")
                     }
                     _ => String::new(),
                 };
-                Err(self.err(format!("oczekiwano końca linii, jest {}{}", show(t), hint)))
+                Err(self.err(t!("expected the end of the line, found {}{}", "oczekiwano końca linii, jest {}{}", show(t), hint)))
             }
         }
     }
@@ -168,11 +169,12 @@ impl Parser {
                 Tok::Directive(kind, name, _) if kind == "test" => {
                     let line = self.line();
                     if name.is_empty() {
-                        return Err(self.err("po `test` stoi krótki opis tego, co się sprawdza, np. test Program wita po imieniu"));
+                        return Err(self.err(tr("after `test` put a short description of what is checked, e.g. test The program greets by name",
+                            "po `test` stoi krótki opis tego, co się sprawdza, np. test Program wita po imieniu")));
                     }
                     self.pos += 1;
                     if !(matches!(self.peek(), Tok::Newline) && matches!(self.peek_at(1), Tok::Indent)) {
-                        return Err(self.err("pod `test` brakuje wciętych kroków"));
+                        return Err(self.err(tr("there are no indented steps under `test`", "pod `test` brakuje wciętych kroków")));
                     }
                     let stmts = self.block()?;
                     f.tests.push(TestDecl { name, line, stmts, nlines: self.last_line() - line + 1 });
@@ -181,9 +183,9 @@ impl Parser {
                     let d = self.fn_decl()?;
                     f.items.push(Item::Fn(d));
                 }
-                Tok::Ident(k) if k == "type" => return Err(self.err("typy stoją w specyfikacji, a tu są same testy")),
-                Tok::Directive(kind, ..) => return Err(self.err(format!("`{}` stoi w specyfikacji, a tu są same testy", kind))),
-                t => return Err(self.err(format!("oczekiwano `fn` albo `test`, jest {}", show(&t)))),
+                Tok::Ident(k) if k == "type" => return Err(self.err(tr("types belong in the spec, and there are only tests here", "typy stoją w specyfikacji, a tu są same testy"))),
+                Tok::Directive(kind, ..) => return Err(self.err(t!("`{}` belongs in the spec, and there are only tests here", "`{}` stoi w specyfikacji, a tu są same testy", kind))),
+                t => return Err(self.err(t!("expected `fn` or `test`, found {}", "oczekiwano `fn` albo `test`, jest {}", show(&t)))),
             }
             self.skip_nl();
         }
@@ -218,8 +220,8 @@ impl Parser {
                     let d = self.fn_decl()?;
                     f.items.push(Item::Fn(d));
                 }
-                Tok::Ident(k) if k == "test" => return Err(self.err("blok `test` stoi w plikach w tests/")),
-                t => return Err(self.err(format!("oczekiwano `fn` albo `type`, jest {}", show(&t)))),
+                Tok::Ident(k) if k == "test" => return Err(self.err(tr("a `test` block belongs in files in tests/", "blok `test` stoi w plikach w tests/"))),
+                t => return Err(self.err(t!("expected `fn` or `type`, found {}", "oczekiwano `fn` albo `type`, jest {}", show(&t)))),
             }
             self.skip_nl();
         }
@@ -258,7 +260,7 @@ impl Parser {
                 self.skip_nl();
                 self.directives_block(&mut directives)?;
                 if !matches!(self.peek(), Tok::Dedent) {
-                    return Err(self.err("pod typem mogą stać tylko desc, doc i why"));
+                    return Err(self.err(tr("only desc, doc and why can stand under a type", "pod typem mogą stać tylko desc, doc i why")));
                 }
                 self.pos += 1;
             }
@@ -424,7 +426,7 @@ impl Parser {
                 Tok::Eof => break,
                 Tok::Directive(kind, text, n) => {
                     if !body.is_empty() {
-                        return Err(self.err(format!("`{}` musi stać przed kodem funkcji", kind)));
+                        return Err(self.err(t!("`{}` must stand before the function code", "`{}` musi stać przed kodem funkcji", kind)));
                     }
                     d.order.push((kind.clone(), self.line()));
                     d.directives.push(Directive {
@@ -486,7 +488,7 @@ impl Parser {
             self.pos += 1;
         }
         if !matches!(self.peek(), Tok::Indent) {
-            return Err(self.err("oczekiwano bloku z wcięciem"));
+            return Err(self.err(tr("expected an indented block", "oczekiwano bloku z wcięciem")));
         }
         self.pos += 1;
         let mut out = vec![];
@@ -543,14 +545,16 @@ impl Parser {
         }
         if self.eat_kw("for") {
             if self.is_sym("(") {
-                return Err(self.err("for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)"));
+                return Err(self.err(tr("for has one variable and goes over a list; for a map: `for k in keys(m)`, and get(m, k) gives the value",
+                    "for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)")));
             }
             let var = self.ident()?;
             if !self.eat_kw("in") {
                 if self.is_sym(",") {
-                    return Err(self.err("for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)"));
+                    return Err(self.err(tr("for has one variable and goes over a list; for a map: `for k in keys(m)`, and get(m, k) gives the value",
+                        "for ma jedną zmienną i idzie po liście; po słowniku: `for k in keys(m)`, a wartość daje get(m, k)")));
                 }
-                return Err(self.err("oczekiwano `in`"));
+                return Err(self.err(tr("expected `in`", "oczekiwano `in`")));
             }
             let iter = self.expr()?;
             let body = self.block()?;
@@ -568,7 +572,7 @@ impl Parser {
             }
             self.end_line()?;
             if !matches!(self.peek(), Tok::Indent) {
-                return Err(self.err("oczekiwano gałęzi `match` z wcięciem"));
+                return Err(self.err(tr("expected indented `match` branches", "oczekiwano gałęzi `match` z wcięciem")));
             }
             self.pos += 1;
             let mut arms = vec![];
@@ -664,7 +668,7 @@ impl Parser {
                     Ok(Pat::Bind(n))
                 }
             }
-            t => Err(self.err(format!("oczekiwano wzorca, jest {}", show(&t)))),
+            t => Err(self.err(t!("expected a pattern, found {}", "oczekiwano wzorca, jest {}", show(&t)))),
         }
     }
 
@@ -709,7 +713,7 @@ impl Parser {
         }
         // `or` bez `as` przed nim: to nie jest lub logiczne.
         if self.is_kw("or") {
-            return Err(self.err("`or` stoi tylko po `as Typ`; lub logiczne to `||`"));
+            return Err(self.err(tr("`or` stands only after `as Type`; logical or is `||`", "`or` stoi tylko po `as Typ`; lub logiczne to `||`")));
         }
         Ok(l)
     }
@@ -822,8 +826,9 @@ impl Parser {
         }
         self.pos = start;
         let all = self.expr()?;
-        let msg = format!(
-            "po `or` stoi jedna wartość, a działanie wymaga nawiasu: `{}` albo `… or ({})`",
+        let msg = t!(
+            "after `or` there is one value, and an operation needs parentheses: `{}` or `… or ({})`",
+                "po `or` stoi jedna wartość, a działanie wymaga nawiasu: `{}` albo `… or ({})`",
             split_or(&all, &one),
             all
         );
@@ -969,7 +974,8 @@ impl Parser {
         let mut e = self.primary()?;
         loop {
             if self.is_sym("[") && self.pos > 0 && self.toks[self.pos - 1].line == self.line() {
-                return Err(self.err("nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k); zmienia je xs = replace_at(xs, i, x) i m = put(m, k, v)"));
+                return Err(self.err(tr("there is no indexing with [ ]: at(xs, i) gives a list element or byte, and get(m, k) a map entry; xs = replace_at(xs, i, x) and m = put(m, k, v) change them",
+                    "nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k); zmienia je xs = replace_at(xs, i, x) i m = put(m, k, v)")));
             }
             if self.is_sym("(") {
                 if let ExprKind::Ident(name) = &e.kind {
@@ -982,7 +988,7 @@ impl Parser {
                     };
                     continue;
                 }
-                return Err(self.err("wywołać można tylko funkcję po nazwie"));
+                return Err(self.err(tr("only a function can be called, by its name", "wywołać można tylko funkcję po nazwie")));
             }
             if self.is_sym(".") {
                 let line = self.line();
@@ -1053,13 +1059,13 @@ impl Parser {
             t => {
                 self.pos -= 1;
                 let hint = match (&t, self.pos.checked_sub(1).map(|i| &self.toks[i].tok)) {
-                    (Tok::Sym("{"), _) => "; słownik tworzy empty_map(), a wpisy dodaje put(m, k, v)",
-                    (Tok::Sym("."), _) if matches!(self.toks.get(self.pos + 1).map(|x| &x.tok), Some(Tok::Int(_) | Tok::Dec(_))) => "; przed kropką musi być cyfra, np. 0.5",
-                    (Tok::Sym("<"), Some(Tok::Sym("<"))) => "; bity przesuwa shift_left(a, n)",
-                    (Tok::Sym(">"), Some(Tok::Sym(">"))) => "; bity przesuwa shift_right(a, n)",
+                    (Tok::Sym("{"), _) => tr("; empty_map() makes a map, and put(m, k, v) adds entries", "; słownik tworzy empty_map(), a wpisy dodaje put(m, k, v)"),
+                    (Tok::Sym("."), _) if matches!(self.toks.get(self.pos + 1).map(|x| &x.tok), Some(Tok::Int(_) | Tok::Dec(_))) => tr("; there must be a digit before the dot, e.g. 0.5", "; przed kropką musi być cyfra, np. 0.5"),
+                    (Tok::Sym("<"), Some(Tok::Sym("<"))) => tr("; shift_left(a, n) shifts bits", "; bity przesuwa shift_left(a, n)"),
+                    (Tok::Sym(">"), Some(Tok::Sym(">"))) => tr("; shift_right(a, n) shifts bits", "; bity przesuwa shift_right(a, n)"),
                     _ => "",
                 };
-                return Err(self.err(format!("oczekiwano wyrażenia, jest {}{}", show(&t), hint)));
+                return Err(self.err(t!("expected an expression, found {}{}", "oczekiwano wyrażenia, jest {}{}", show(&t), hint)));
             }
         };
         Ok(Expr { kind, line })
@@ -1106,14 +1112,14 @@ fn show(t: &Tok) -> String {
         Tok::Ident(s) => format!("`{}`", s),
         Tok::Int(n) => format!("`{}`", n),
         Tok::Dec(s) => format!("`{}`", s),
-        Tok::Str(s) => format!("tekst {}", quote(s)),
+        Tok::Str(s) => t!("text {}", "tekst {}", quote(s)),
         Tok::Html(_) => "html\"...\"".into(),
         Tok::Directive(k, _, _) => format!("`{}`", k),
         Tok::Sym(s) => format!("`{}`", s),
-        Tok::Newline => "koniec linii".into(),
-        Tok::Indent => "wcięcie".into(),
-        Tok::Dedent => "koniec bloku".into(),
-        Tok::Eof => "koniec pliku".into(),
+        Tok::Newline => tr("the end of the line", "koniec linii").into(),
+        Tok::Indent => tr("an indent", "wcięcie").into(),
+        Tok::Dedent => tr("the end of the block", "koniec bloku").into(),
+        Tok::Eof => tr("the end of the file", "koniec pliku").into(),
     }
 }
 

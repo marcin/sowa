@@ -56,12 +56,29 @@ mod bootstrap {
         }
     }
 
+    fn write(dir: &Path, project: &str, files: &[(&str, &str)]) {
+        for (path, content) in files {
+            let file = dir.join(project).join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
+    }
+
+    // Komunikaty muszą być takie same w obu językach.
+    const LANGUAGES: [&str; 2] = ["en", "pl"];
+
     // Buduje projekt i oddaje program (albo nic, gdy się nie zbudował), kod i komunikaty.
-    fn build(compiler: &Path, project: &str, dir: &Path) -> (Option<Vec<u8>>, Option<i32>, String) {
+    fn build(compiler: &Path, project: &str, lang: &str, dir: &Path) -> (Option<Vec<u8>>, Option<i32>, String) {
         let app = dir.join(project).join(".sowa/app");
         let _ = fs::remove_file(&app);
-        let o = run(compiler, &["build", "--native", project], dir);
+        let o = run(compiler, &["build", "--native", "--lang", lang, project], dir);
         (fs::read(&app).ok(), o.status.code(), String::from_utf8_lossy(&o.stderr).into_owned())
+    }
+
+    // Kod wyjścia i komunikaty z check.
+    fn check(compiler: &Path, project: &str, lang: &str, dir: &Path) -> (Option<i32>, String) {
+        let o = run(compiler, &["check", "--lang", lang, project], dir);
+        (o.status.code(), text(&o))
     }
 
     #[test]
@@ -75,22 +92,18 @@ mod bootstrap {
             assert!(p.join("sowa.toml").is_file(), "SOWA_PROJEKTY: w {} nie ma sowa.toml", p.display());
             copy(&p, &dir.join("examples").join(p.file_name().unwrap()));
         }
-        for (path, content) in LOCAL_LIBRARY {
-            let file = dir.join("examples").join(path);
-            fs::create_dir_all(file.parent().unwrap()).unwrap();
-            fs::write(file, content).unwrap();
-        }
+        write(&dir, "examples", LOCAL_LIBRARY);
         let templates = dir.join("compiler-sowa/impl/templates");
         fs::create_dir_all(&templates).unwrap();
         let o = run(Path::new(RUST), &["dump", "template", "compiler-sowa/impl/templates"], &dir);
         assert!(o.status.success(), "sowa dump template:\n{}", text(&o));
 
         // Etap 1 buduje kompilator w Ruście, a etap 2 etap 1. Gdy są równe, każdy następny też będzie taki sam.
-        let (first, _, said) = build(Path::new(RUST), "compiler-sowa", &dir);
+        let (first, _, said) = build(Path::new(RUST), "compiler-sowa", "pl", &dir);
         let first = first.unwrap_or_else(|| panic!("etap 1 się nie zbudował:\n{said}"));
         let sowa = dir.join("etap1");
         fs::copy(dir.join("compiler-sowa/.sowa/app"), &sowa).unwrap();
-        let (second, _, said) = build(&sowa, "compiler-sowa", &dir);
+        let (second, _, said) = build(&sowa, "compiler-sowa", "pl", &dir);
         let second = second.unwrap_or_else(|| panic!("etap 2 się nie zbudował:\n{said}"));
         assert!(first == second, "etapy 1 i 2 się różnią");
 
@@ -102,54 +115,53 @@ mod bootstrap {
             .collect();
         examples.sort();
         assert!(!examples.is_empty());
-        for e in &examples {
+        for (e, lang) in examples.iter().flat_map(|e| LANGUAGES.map(|l| (e, l))) {
             // Bibliotek w Ruście kompilator w Sowie nie dołącza, ale sprawdza je i mówi to samo.
             if e == "examples/pack" {
-                let want = run(Path::new(RUST), &["check", e], &dir);
-                let got = run(&sowa, &["check", e], &dir);
-                assert_eq!((got.status.code(), text(&got)), (want.status.code(), text(&want)), "{e}: check");
-                let (_, code, said) = build(&sowa, e, &dir);
-                assert!(code == Some(1) && said.contains("biblioteka gzip jest w Ruście, a ten kompilator jej nie dołączy"), "{e}: {said}");
+                assert_eq!(check(&sowa, e, lang, &dir), check(Path::new(RUST), e, lang, &dir), "{e}: check");
+                let (_, code, said) = build(&sowa, e, lang, &dir);
+                let why = match lang {
+                    "pl" => "biblioteka gzip jest w Ruście, a ten kompilator jej nie dołączy",
+                    _ => "library gzip is in Rust, and this compiler cannot add it",
+                };
+                assert!(code == Some(1) && said.contains(why), "{e}: {said}");
                 continue;
             }
-            let want = build(Path::new(RUST), e, &dir);
-            let got = build(&sowa, e, &dir);
+            let want = build(Path::new(RUST), e, lang, &dir);
+            let got = build(&sowa, e, lang, &dir);
             assert_eq!(got.1, want.1, "{e}: kod wyjścia\n{}", got.2);
             assert_eq!(got.2, want.2, "{e}: komunikaty");
             assert!(got.0 == want.0, "{e}: inny plik programu");
             // Biblioteka nie ma programu, więc porównać można tylko sprawdzenie.
             if want.0.is_none() {
-                let want = run(Path::new(RUST), &["check", e], &dir);
-                assert!(want.status.success(), "{e}: przykład ma błąd, więc nie ma czego porównać\n{}", text(&want));
-                let got = run(&sowa, &["check", e], &dir);
-                assert_eq!((got.status.code(), text(&got)), (want.status.code(), text(&want)), "{e}: check");
+                let want = check(Path::new(RUST), e, lang, &dir);
+                assert!(want.0 == Some(0), "{e}: przykład ma błąd, więc nie ma czego porównać\n{}", want.1);
+                assert_eq!(check(&sowa, e, lang, &dir), want, "{e}: check");
             }
         }
         // [program] trafia do nagłówka danych programu, także max_request_seconds przy serwerze.
         // Literały w liście na kilka rodzajów liczb mają ten sam typ w obu kompilatorach.
         for (name, files) in LIMITS.iter().chain(&[("literaly", super::literaly::PROJECT)]) {
-            for (path, content) in *files {
-                let file = dir.join(name).join(path);
-                fs::create_dir_all(file.parent().unwrap()).unwrap();
-                fs::write(file, content).unwrap();
+            write(&dir, name, files);
+            for lang in LANGUAGES {
+                let want = build(Path::new(RUST), name, lang, &dir);
+                let got = build(&sowa, name, lang, &dir);
+                assert!(want.0.is_some(), "{name}: {}", want.2);
+                assert_eq!((got.1, got.2), (want.1, want.2), "{name}");
+                assert!(got.0 == want.0, "{name}: inny plik programu");
             }
-            let want = build(Path::new(RUST), name, &dir);
-            let got = build(&sowa, name, &dir);
-            assert!(want.0.is_some(), "{name}: {}", want.2);
-            assert_eq!((got.1, got.2), (want.1, want.2), "{name}");
-            assert!(got.0 == want.0, "{name}: inny plik programu");
         }
         for (name, files) in BROKEN {
-            for (path, content) in *files {
-                let file = dir.join(name).join(path);
-                fs::create_dir_all(file.parent().unwrap()).unwrap();
-                fs::write(file, content).unwrap();
+            write(&dir, name, files);
+            for lang in LANGUAGES {
+                let want = check(Path::new(RUST), name, lang, &dir);
+                let got = check(&sowa, name, lang, &dir);
+                assert!(want.0 != Some(0), "{name}: ten projekt ma mieć błąd\n{}", want.1);
+                assert_eq!(got.0, want.0, "{name}: kod wyjścia\n{}", got.1);
+                assert_eq!(got.1, want.1, "{name}: komunikaty");
+                let polish = want.1.lines().find(|l| lang == "en" && l.contains(|c| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ".contains(c)));
+                assert!(polish.is_none(), "{name}: polski tekst w angielskim komunikacie: {}", polish.unwrap());
             }
-            let want = run(Path::new(RUST), &["check", name], &dir);
-            let got = run(&sowa, &["check", name], &dir);
-            assert!(!want.status.success(), "{name}: ten projekt ma mieć błąd\n{}", text(&want));
-            assert_eq!(got.status.code(), want.status.code(), "{name}: kod wyjścia\n{}", text(&got));
-            assert_eq!(text(&got), text(&want), "{name}: komunikaty");
         }
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -246,6 +258,14 @@ b2 = { type = "Http", fake = "dobra" }
     const TCP_APP: &str = "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Tcp\", url = \"x://host:1\", only = [\"main\"] }\nother = { type = \"Tcp\", url = \"x://host:1\", only = [\"lib\", \"nie_ma\"] }\n\n[libraries]\nlib = { path = \"lib\" }\n";
 
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        (
+            "wariant-wbudowany",
+            &[
+                ("sowa.toml", "[project]\nname = \"wariant\"\n"),
+                ("src/main.sowa", "type Blad = NotText(line: Int) | Inny\n\nfn zla(b: Blad) -> Blad\n"),
+                ("impl/main.impl.sowa", "fn zla(b: Blad) -> Blad\n  return b\n"),
+            ],
+        ),
         (
             "tcp-adresy",
             &[

@@ -14,16 +14,18 @@
 // Pobiera program i kompiluje go. Wystarczy raz, a uruchamiać można go potem wiele razy.
 export async function load(url) {
   const r = await fetch(url);
-  if (!r.ok) throw new Error(`nie można pobrać ${url}: ${r.status}`);
+  if (!r.ok) throw new Error(`cannot load ${url}: ${r.status}`);
   return WebAssembly.compile(await r.arrayBuffer());
 }
 
 // input: wejście terminala, tekst albo bajty; args: argumenty programu; env: zmienne środowiska (seed_env).
+// Z env { SOWA_LANG: "pl" } komunikaty są po polsku, a bez tego po angielsku.
 // write: funkcja, która dostaje kolejne kawałki wyjścia jako Uint8Array, np. gdy program wypisuje obraz.
 // Bez niej całe wyjście jest w polu output wyniku.
 // canvas: element, na którym rysuje Window i z którego bierze klawisze; signal: AbortSignal, który zamyka okno.
 // sound: true pozwala grać (Speaker). files: gdzie trzymać pliki z Files z dir, np. localStorage.
 export async function run(app, { input = "", args = [], env = {}, write, canvas, signal, sound = false, files } = {}) {
+  const polish = env.SOWA_LANG === "pl";
   const text = new TextEncoder();
   const stdin = typeof input === "string" ? text.encode(input) : input;
   const out = write ? null : new TextDecoder();
@@ -174,7 +176,9 @@ export async function run(app, { input = "", args = [], env = {}, write, canvas,
   // Umożliwia to JSPI: obietnica zwrócona programowi wstrzymuje go, a start programu też zwraca obietnicę.
   const uses = (name) => imports.some((i) => i.name === name);
   if (uses("window_show") && !WebAssembly.Suspending) {
-    throw new Error("ta przeglądarka jest za stara na programy z oknem; działają Chrome i Edge od 137, Firefox od 153 i Safari od 27");
+    throw new Error(polish
+      ? "ta przeglądarka jest za stara na programy z oknem; działają Chrome i Edge od 137, Firefox od 153 i Safari od 27"
+      : "this browser is too old for programs with a window; Chrome and Edge 137, Firefox 153 and Safari 27 or newer work");
   }
   const waits = WebAssembly.Suspending && (uses("window_show") || uses("poll_oneoff"));
   if (waits) {
@@ -197,11 +201,11 @@ export async function run(app, { input = "", args = [], env = {}, write, canvas,
     } else if (e instanceof RangeError) {
       // Skończył się stos silnika JavaScriptu.
       code = 1;
-      errors += "błąd programu: zbyt głęboka rekurencja\n";
+      errors += polish ? "błąd programu: zbyt głęboka rekurencja\n" : "program error: recursion is too deep\n";
     } else if (e instanceof WebAssembly.RuntimeError) {
       // Program nie zakończył się sam, więc kod jak po sygnale SIGABRT. Tak kończy się np. brak pamięci.
       code = 134;
-      errors += `program przerwany: ${e.message}\n`;
+      errors += `${polish ? "program przerwany" : "program aborted"}: ${e.message}\n`;
     } else {
       throw e;
     }

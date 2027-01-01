@@ -311,16 +311,19 @@ fn grow(env: names.Env, a: TypeExpr, b: TypeExpr) -> TypeExpr
   return UnionType(alts: names.alts(a) + names.alts(b))
 
 fn misfit(s: State, want: TypeExpr, e: Expr) -> Misfit
-  have = type_of(s, e) as TypeExpr or return Misfit(have: "", hint: "")
+  have = type_of(s, e) as TypeExpr or return Misfit(have: "", hint: names.no_text())
   match clash(s.env, want, have)
-    Fits => return Misfit(have: "", hint: "")
+    Fits => return Misfit(have: "", hint: names.no_text())
     Differs d => return Misfit(have: shown(s.env, have), hint: mixed(d.want, d.have))
 
-fn to_real(s: State, real: TypeExpr, e: Expr) -> String
+fn to_real(s: State, real: TypeExpr, e: Expr) -> Text
   int = int_in(s, e)
   if int == ""
-    return "; Int zamienia " + convert(s.env, real, "n") + ", a stałą zapisuje się z kropką, np. 3.0"
-  return "; napisz " + convert(s.env, real, int)
+    return Text(
+      en: "; " + convert(s.env, real, "n") + " converts an Int, and a constant is written with a point, e.g. 3.0",
+      pl: "; Int zamienia " + convert(s.env, real, "n") + ", a stałą zapisuje się z kropką, np. 3.0",
+    )
+  return Text(en: "; write " + convert(s.env, real, int), pl: "; napisz " + convert(s.env, real, int))
 
 fn int_in(s: State, e: Expr) -> String
   match e.kind
@@ -337,7 +340,7 @@ fn int_in(s: State, e: Expr) -> String
 
 // ---------- błędy bez obsługi ----------
 
-fn unhandled(s: State, e: Expr, want: MaybeType, what: String) -> String
+fn unhandled(s: State, e: Expr, want: MaybeType, what: Text) -> Text
   match e.kind
     Call c =>
       tries = has_key(s.env.fns, c.name) || names.builtin_try(c.name) is not NoKey
@@ -346,24 +349,26 @@ fn unhandled(s: State, e: Expr, want: MaybeType, what: String) -> String
       found = operation(s, m.object, m.name) as Operation or return unhandled_call(s, e, want, what, false)
       return unhandled_call(s, e, want, what, is_io(found.cap))
     FieldOf => return no_value(s, e, want, what)
-    _ => return ""
+    _ => return names.no_text()
 
 fn is_io(cap: String) -> Bool
   return contains(["Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Tcp", "Clock"], cap)
 
-fn unhandled_call(s: State, e: Expr, want: MaybeType, what: String, tries: Bool) -> String
-  shape = type_of(s, e) as TypeExpr or return ""
+fn unhandled_call(s: State, e: Expr, want: MaybeType, what: Text, tries: Bool) -> Text
+  shape = type_of(s, e) as TypeExpr or return names.no_text()
   leaves = names.leaves(s.env, shape)
   room = room_in(s.env, want)
   left = leaves.filter(x => has_key(s.env.variants, x) && not contains(room, x))
   if len(left) == 0 || len(leaves.filter(x => not has_key(s.env.variants, x))) == 0
-    return ""
+    return names.no_text()
   value = names.type_text(at(names.alts(shape), 0))
-  var how = ""
+  var how = names.no_text()
   if tries && s.lambda.each == ""
-    how = "`try` przed wywołaniem, "
-  start = what + " dostaje " + names.type_text(shape) + "; obsłuż " + join(left, ", ") + ": "
-  return start + how + "`as " + value + " or …` albo `match`"
+    how = Text(en: "`try` before the call, ", pl: "`try` przed wywołaniem, ")
+  return Text(
+    en: what.en + " gets " + names.type_text(shape) + "; handle " + join(left, ", ") + ": " + how.en + "`as " + value + " or …` or `match`",
+    pl: what.pl + " dostaje " + names.type_text(shape) + "; obsłuż " + join(left, ", ") + ": " + how.pl + "`as " + value + " or …` albo `match`",
+  )
 
 fn room_in(env: names.Env, want: MaybeType) -> List<String>
   match want
@@ -372,21 +377,23 @@ fn room_in(env: names.Env, want: MaybeType) -> List<String>
 
 // Pole, które może mieć NoValue albo NoField, w miejscu, w którym one się nie mieszczą. Pola, które ta sama
 // funkcja sprawdza przez `is`, `==` albo `match`, to nie dotyczy: checker nie śledzi przebiegu programu.
-fn no_value(s: State, e: Expr, want: MaybeType, what: String) -> String
+fn no_value(s: State, e: Expr, want: MaybeType, what: Text) -> Text
   if len(s.body) == 0
-    return ""
-  shape = type_of(s, e) as TypeExpr or return ""
+    return names.no_text()
+  shape = type_of(s, e) as TypeExpr or return names.no_text()
   leaves = names.leaves(s.env, shape)
   room = room_in(s.env, want)
   left = leaves.filter(x => is_none(x) && not contains(room, x))
   values = leaves.filter(x => not is_none(x))
   if len(left) == 0 || len(values) == 0
-    return ""
+    return names.no_text()
   text = names.expr_text(e)
   if contains(s.matched, text) || is_tested(s.body, text)
-    return ""
-  start = what + " dostaje " + join(leaves, " | ") + " z " + text + "; obsłuż " + join(left, " i ")
-  return start + ": `as " + at(values, 0) + " or …` albo `match`"
+    return names.no_text()
+  return Text(
+    en: what.en + " gets " + join(leaves, " | ") + " from " + text + "; handle " + join(left, " and ") + ": `as " + at(values, 0) + " or …` or `match`",
+    pl: what.pl + " dostaje " + join(leaves, " | ") + " z " + text + "; obsłuż " + join(left, " i ") + ": `as " + at(values, 0) + " or …` albo `match`",
+  )
 
 fn is_none(leaf: String) -> Bool
   return leaf == "NoValue" || leaf == "NoField"

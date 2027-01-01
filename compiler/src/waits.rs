@@ -8,6 +8,7 @@
 use crate::ast::*;
 use crate::check::expr_exprs;
 use crate::env::Env;
+use crate::runtime::{pl, tr};
 use std::collections::HashMap;
 
 pub fn check(env: &Env) -> Vec<Diag> {
@@ -71,13 +72,13 @@ impl Walk<'_> {
     fn found(&mut self, line: usize, by: Option<&str>, what: String) {
         if let Some(tx) = &self.inside {
             let start = match by {
-                Some(n) => format!("{n} w {tx} wywołuje {what}"),
-                None => format!("{what} w {tx}"),
+                Some(n) => t!("{n} in {tx} calls {what}", "{n} w {tx} wywołuje {what}"),
+                None => t!("{what} in {tx}", "{what} w {tx}"),
             };
             let why = if what.ends_with(".sleep") {
-                "cała baza czekałaby razem z programem; poczekaj przed transakcją albo po niej"
+                tr("the whole database would wait with the program; wait before or after the transaction", "cała baza czekałaby razem z programem; poczekaj przed transakcją albo po niej")
             } else {
-                "cała baza czekałaby na odpowiedź obcego serwera; zrób to przed transakcją albo po niej"
+                tr("the whole database would wait for another server; do it before or after the transaction", "cała baza czekałaby na odpowiedź obcego serwera; zrób to przed transakcją albo po niej")
             };
             self.errs.push(Diag::new(&self.file.path, line, format!("{start}: {why}")));
         }

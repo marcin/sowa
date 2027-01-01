@@ -3,17 +3,17 @@ fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes
   begin = program(env, helpers)
   c = begin.ctx
   if not has_key(c.sig_ids, "main")
-    return CannotLower(text: "program nie ma funkcji main")
+    return CannotLower(text: Text(en: "the program has no main function", pl: "program nie ma funkcji main"))
   m = entry(c, begin.state, "main", len(resources))
   main_id = m.value
   r = resource_specs(c, m.state, p, late_saves.collections(p, env), fakes, embed, files)
-  if r.error != ""
+  if r.error.en != ""
     return CannotLower(text: r.error)
   specs = r.value
   d = defs(c, r.state)
   types = d.value
   s = run_jobs(c, d.state)
-  if s.odd != ""
+  if s.odd.en != ""
     return CannotLower(text: s.odd)
   h = head(s, types, main_id, resources, specs, program_limits(p))
   words = h.value
@@ -26,7 +26,7 @@ fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes
 
 fn run_jobs(c: Ctx, s: Low) -> Low
   var g = s
-  while g.todo_count > 0 && g.odd == ""
+  while g.todo_count > 0 && g.odd.en == ""
     n = get(g.todo, g.todo_count - 1) as Int or 0
     j = at(g.jobs, n)
     g = run_job(c, (g with todo_count: g.todo_count - 1), j)
@@ -225,7 +225,7 @@ fn def_fields(c: Ctx, s: Low, fs: List<Field>, d: Desc) -> MadeDesc
 fn resource_specs(c: Ctx, s: Low, p: load.Project, found: late_saves.Collections, fakes: List<String>, embed: Bool, files: Files) -> MadeSpec
   test = load.section(p.toml, "resources.test")
   entries = load.section(p.toml, "resources")
-  var out = MadeSpec(state: s, value: add_words(new_desc(), [len(entries)]), error: "")
+  var out = MadeSpec(state: s, value: add_words(new_desc(), [len(entries)]), error: names.no_text())
   for e in entries
     var used = e
     if contains(fakes, e.key)
@@ -233,19 +233,19 @@ fn resource_specs(c: Ctx, s: Low, p: load.Project, found: late_saves.Collections
         if t.key == e.key
           used = t
     d = out.value
-    if out.error == ""
+    if out.error.en == ""
       out = spec(c, out.state, p, used, embed, files, d)
-    if out.error == "" && (load.toml_text(used.value, "type") as String or "") == "Server"
+    if out.error.en == "" && (load.toml_text(used.value, "type") as String or "") == "Server"
       out = late_spec(out, found)
   return out
 
 // Tylko Server: 0, gdy nie ma czego pilnować, a 1 i lista kolekcji, gdy jest.
 fn late_spec(made: MadeSpec, found: late_saves.Collections) -> MadeSpec
   match found
-    late_saves.NotNeeded => return MadeSpec(state: made.state, value: add_words(made.value, [0]), error: "")
+    late_saves.NotNeeded => return MadeSpec(state: made.state, value: add_words(made.value, [0]), error: names.no_text())
     late_saves.Known k =>
       t = desc_texts(made.state, add_words(made.value, [1, len(k.list)]), k.list)
-      return MadeSpec(state: t.state, value: t.value, error: "")
+      return MadeSpec(state: t.state, value: t.value, error: names.no_text())
 
 // Zasób z sowa.toml. Dopisuje jego opis do d.
 // program.rs:251
@@ -272,13 +272,13 @@ fn spec(c: Ctx, s: Low, p: load.Project, e: load.TomlEntry, embed: Bool, files: 
       g = a.state
     _ => out = add_words(out, [0])
   match load.toml_text(e.value, "static")
-    NoKey => return MadeSpec(state: g, value: add_words(out, [0]), error: "")
+    NoKey => return MadeSpec(state: g, value: add_words(out, [0]), error: names.no_text())
     String dir =>
       if embed
         return static_files(g, p.root + "/" + dir, files, out)
       t = desc_text(g, add_words(out, [1]), dir)
       d2 = t.value
-      return MadeSpec(state: t.state, value: d2, error: "")
+      return MadeSpec(state: t.state, value: d2, error: names.no_text())
 
 fn option(value: load.TomlValue, name: String) -> facts.MaybeText
   match load.toml_field(value, name)
@@ -310,5 +310,8 @@ fn static_files(s: Low, dir: String, files: Files, d: Desc) -> MadeSpec
         w = desc_bytes(n.state, out, b)
         out = w.value
         g = w.state
-      _ => return MadeSpec(state: g, value: out, error: f.path + ": nie da się przeczytać")
-  return MadeSpec(state: g, value: out, error: "")
+      _ => return MadeSpec(state: g, value: out, error: Text(
+        en: f.path + ": cannot be read",
+        pl: f.path + ": nie da się przeczytać",
+      ))
+  return MadeSpec(state: g, value: out, error: names.no_text())
