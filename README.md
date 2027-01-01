@@ -201,14 +201,13 @@ sowa add https://github.com/sowalang/postgres
 |---|---|
 | [`postgres`](https://github.com/sowalang/postgres) | PostgreSQL client: queries, transactions and bulk inserts |
 | [`soweb`](https://github.com/sowalang/soweb) | web framework, for now an MCP server where AI proposes changes and a human approves them |
-| [`soweb-accounts`](https://github.com/sowalang/soweb-accounts) | accounts, password login and sessions in PostgreSQL, no release yet |
 | [`pdf`](https://github.com/sowalang/pdf) | PDF files such as invoices and reports |
 | [`soai`](https://github.com/sowalang/soai) | machine learning: neural networks, random forests, models from PyTorch and image filters |
 | [`search`](https://github.com/sowalang/search) | text search that knows Polish word forms and corrects typos |
 | [`iban`](https://github.com/sowalang/iban) | checks and formats bank account numbers |
 | [`slownie`](https://github.com/sowalang/slownie) | numbers and amounts in Polish words |
 
-They are all at version 0.x, so their functions and types may still change. `pdf` and `soweb-accounts` need Sowa newer than 0.3.0. Code examples for each library are on [sowalang.org/libraries](https://sowalang.org/libraries), and all the repositories are at [github.com/sowalang](https://github.com/sowalang).
+They are all at version 0.x, so their functions and types may still change. `pdf` needs Sowa newer than 0.3.0. Code examples for each library are on [sowalang.org/libraries](https://sowalang.org/libraries), and all the repositories are at [github.com/sowalang](https://github.com/sowalang).
 
 ## Documentation
 

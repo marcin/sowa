@@ -201,14 +201,13 @@ sowa add https://github.com/sowalang/postgres
 |---|---|
 | [`postgres`](https://github.com/sowalang/postgres) | klient bazy PostgreSQL: zapytania, transakcje i hurtowe wstawianie |
 | [`soweb`](https://github.com/sowalang/soweb) | framework webowy, na razie serwer MCP, przez który AI proponuje zmiany, a człowiek je zatwierdza |
-| [`soweb-accounts`](https://github.com/sowalang/soweb-accounts) | konta, logowanie hasłem i sesje w PostgreSQL, jeszcze bez wydania |
 | [`pdf`](https://github.com/sowalang/pdf) | pliki PDF, np. faktury i raporty |
 | [`soai`](https://github.com/sowalang/soai) | uczenie maszynowe: sieci neuronowe, lasy losowe, modele z PyTorcha i filtry obrazu |
 | [`search`](https://github.com/sowalang/search) | wyszukiwanie w tekstach, które zna polską odmianę i poprawia literówki |
 | [`iban`](https://github.com/sowalang/iban) | sprawdza i zapisuje numery rachunków bankowych |
 | [`slownie`](https://github.com/sowalang/slownie) | liczby i kwoty słownie po polsku |
 
-Wszystkie mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `pdf` i `soweb-accounts` wymagają Sowy nowszej niż 0.3.0. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
+Wszystkie mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `pdf` wymaga Sowy nowszej niż 0.3.0. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
 
 ## Dokumentacja
 
