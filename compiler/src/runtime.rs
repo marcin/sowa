@@ -8740,7 +8740,7 @@ mod page {
 
     // SAFETY (cały moduł): sowa.js czyta podane kawałki pamięci tylko w czasie wywołania, a take zapisuje
     // dokładnie tyle bajtów, ile zwróciła funkcja przed nim.
-    fn taken(len: usize) -> Vec<u8> {
+    pub fn taken(len: usize) -> Vec<u8> {
         let mut out = vec![0; len];
         unsafe { take(out.as_mut_ptr()) };
         out
@@ -14086,6 +14086,71 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     if let Err(e) = r {
         eprintln!("{}", report(&e));
         std::process::exit(1);
+    }
+}
+
+// Funkcje programu wołane z JavaScriptu (codegen_rs/js.rs i load w sowa.js). Argumenty to linie, każda z JSON-em.
+#[cfg(target_family = "wasm")]
+pub mod js {
+    use super::*;
+
+    #[link(wasm_import_module = "sowa")]
+    unsafe extern "C" {
+        fn answer(text: *const u8, len: usize);
+    }
+
+    pub struct Args<'a>(core::str::Lines<'a>);
+    impl Args<'_> {
+        // Pusta linia to brak argumentu albo undefined.
+        pub fn next(&mut self, t: &Ty, what: &str) -> R {
+            let text = self.0.next().unwrap_or("");
+            if text.is_empty() {
+                return terr(format!("{}: brak wartości", what));
+            }
+            from_text(t, text, JSON_DEPTH).or_else(|e| {
+                let m = explain(&e);
+                terr(format!("{}: {}", what, m.strip_prefix("błąd programu: ").unwrap_or(&m)))
+            })
+        }
+    }
+
+    // Liczba w JavaScripcie ma ok. 16 cyfr, więc w większej kwocie zgubiłaby grosze.
+    fn exact(x: &V) -> Result<(), Ctl> {
+        match x {
+            V::Dec(m) if m.unsigned_abs() > MAX_SAFE as u128 * (S as u128 / 100) => {
+                terr(format!("kwota {} jest za duża dla JavaScriptu", show(x)))
+            }
+            V::List(xs) => xs.iter().try_for_each(exact),
+            V::Map(m) => m.iter().try_for_each(|(_, v)| exact(v)),
+            V::Rec(r) | V::Var(r) => r.f.iter().try_for_each(|(_, v)| exact(v)),
+            _ => Ok(()),
+        }
+    }
+
+    // Oddaje stronie JSON wyniku (0) albo treść błędu (1).
+    pub fn call(len: usize, types: fn(), f: impl FnOnce(&mut Args) -> R) -> i32 {
+        static STARTED: std::sync::Once = std::sync::Once::new();
+        STARTED.call_once(|| {
+            std::panic::set_hook(Box::new(|p| {
+                eprintln!("{}", p);
+                std::process::exit(101)
+            }));
+            pools_on();
+            par::base();
+            types();
+        });
+        let text = String::from_utf8(page::taken(len)).unwrap();
+        let r = f(&mut Args(text.lines())).and_then(|x| {
+            exact(&x)?;
+            json(&x)
+        });
+        let (text, code) = match r {
+            Ok(text) => (text, 0),
+            Err(e) => (report(&e), 1),
+        };
+        // SAFETY: sowa.js czyta ten kawałek pamięci tylko w czasie wywołania.
+        unsafe { answer(text.as_ptr(), text.len()) };
+        code
     }
 }
 

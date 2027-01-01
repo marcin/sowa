@@ -9,13 +9,56 @@
 //
 //   await run(app, { canvas: document.querySelector("canvas"), sound: true, files: localStorage });
 //
+// Funkcje z src/, które nie mają uprawnień, można też wołać wprost, bez uruchamiania programu:
+//
+//   app.apply_discount(200, 25)
+//
 // Program dostaje tylko to, co tu podasz. Nie widzi strony, sieci, ciasteczek ani plików.
 
 // Pobiera program i kompiluje go. Wystarczy raz, a uruchamiać można go potem wiele razy.
-export async function load(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`nie można pobrać ${url}: ${r.status}`);
-  return WebAssembly.compile(await r.arrayBuffer());
+// source: adres albo, np. w Node, bajty pliku app.wasm.
+export async function load(source) {
+  let bytes = source;
+  if (typeof source === "string" || source instanceof URL) {
+    const r = await fetch(source);
+    if (!r.ok) throw new Error(`nie można pobrać ${source}: ${r.status}`);
+    bytes = await r.arrayBuffer();
+  }
+  const app = await WebAssembly.compile(bytes);
+  return Object.assign(app, functions(app));
+}
+
+// Funkcje programu: app.total(…), a z katalogu src/sales/ app.sales.total(…). Argumenty i wynik mają taki kształt
+// jak w JSON-ie. Zły argument i błąd programu to wyjątek z tym samym komunikatem co w `sowa run`.
+function functions(app) {
+  const all = Object.create(null);
+  let host, exports;
+  const call = (name, args) => {
+    // JSON.stringify nie daje nowych linii. Z undefined wychodzi pusta linia, czyli brak argumentu.
+    const lines = args.map((x) => JSON.stringify(x)).join("\n");
+    if (!exports) {
+      host = connect(app, {});
+      exports = new WebAssembly.Instance(app, host.imports).exports;
+      host.start(exports.memory);
+    }
+    let failed;
+    try {
+      failed = exports[name](host.give(new TextEncoder().encode(lines)));
+    } catch (e) {
+      // Przerwany program zostawia pamięć w nieznanym stanie, więc następne wywołanie dostanie nową.
+      exports = null;
+      throw new Error(host.end(e).errors.trimEnd());
+    }
+    if (failed) throw new Error(host.answer());
+    return JSON.parse(host.answer());
+  };
+  for (const { name } of WebAssembly.Module.exports(app)) {
+    if (!name.startsWith("sowa:")) continue;
+    const [own, dir] = name.slice(5).split(".").reverse();
+    const place = dir ? all[dir] ??= Object.create(null) : all;
+    place[own] = (...args) => call(name, args);
+  }
+  return all;
 }
 
 // input: wejście terminala, tekst albo bajty; args: argumenty programu; env: zmienne środowiska (seed_env).
@@ -23,7 +66,31 @@ export async function load(url) {
 // Bez niej całe wyjście jest w polu output wyniku.
 // canvas: element, na którym rysuje Window i z którego bierze klawisze; signal: AbortSignal, który zamyka okno.
 // sound: true pozwala grać (Speaker). files: gdzie trzymać pliki z Files z dir, np. localStorage.
-export async function run(app, { input = "", args = [], env = {}, write, canvas, signal, sound = false, files } = {}) {
+export async function run(app, options = {}) {
+  const host = connect(app, options);
+  // Program z oknem czeka w show na następną klatkę, a strona musi wtedy działać. Umożliwia to JSPI: obietnica
+  // zwrócona przez show wstrzymuje program, a start programu też zwraca obietnicę.
+  const { sowa } = host.imports;
+  const waits = WebAssembly.Module.imports(app).some((i) => i.name === "window_show");
+  if (waits) {
+    if (!WebAssembly.Suspending) {
+      throw new Error("ta przeglądarka jest za stara na programy z oknem; działają Chrome i Edge od 137, Firefox od 153 i Safari od 27");
+    }
+    sowa.window_show = new WebAssembly.Suspending(sowa.window_show);
+  }
+  const { exports } = await WebAssembly.instantiate(app, host.imports);
+  host.start(exports.memory);
+  try {
+    if (waits) await WebAssembly.promising(exports._start)();
+    else exports._start();
+  } catch (e) {
+    return host.end(e);
+  }
+  return host.end();
+}
+
+// To, co program dostaje od strony: importy i to, co z nich zostało na koniec.
+function connect(app, { input = "", args = [], env = {}, write, canvas, signal, sound = false, files }) {
   const text = new TextEncoder();
   const stdin = typeof input === "string" ? text.encode(input) : input;
   const out = write ? null : new TextDecoder();
@@ -113,8 +180,7 @@ export async function run(app, { input = "", args = [], env = {}, write, canvas,
     },
   };
   // Reszta WASI (pliki, katalogi) odpowiada, że nie działa.
-  const imports = WebAssembly.Module.imports(app);
-  const missing = imports.filter((i) => !(i.name in host)).map((i) => [i.name, () => NOSYS]);
+  const missing = WebAssembly.Module.imports(app).filter((i) => !(i.name in host)).map((i) => [i.name, () => NOSYS]);
 
   // Okno, dźwięk i pliki. Program odbiera wynik dłuższy niż liczba przez take.
   let result;
@@ -123,7 +189,9 @@ export async function run(app, { input = "", args = [], env = {}, write, canvas,
   const window = canvas ? openWindow(canvas, signal) : null;
   const speaker = sound ? openSpeaker() : null;
   // Treść pliku to tekst, w którym każdy znak jest jednym bajtem, bo localStorage trzyma tylko teksty.
+  let answer;
   const page = {
+    answer: (p, n) => { answer = string(p, n); },
     take: (to) => bytes(to, result.length).set(result),
     window_open: () => window ? 1 : 0,
     window_is_open: () => window.isOpen() ? 1 : 0,
@@ -152,46 +220,34 @@ export async function run(app, { input = "", args = [], env = {}, write, canvas,
     },
     files_remove: (p, n) => files.removeItem(string(p, n)),
   };
-  // Program z oknem czeka w show na następną klatkę, a strona musi wtedy działać. Umożliwia to JSPI: obietnica
-  // zwrócona przez show wstrzymuje program, a start programu też zwraca obietnicę.
-  const waits = imports.some((i) => i.name === "window_show");
-  if (waits) {
-    if (!WebAssembly.Suspending) {
-      throw new Error("ta przeglądarka jest za stara na programy z oknem; działają Chrome i Edge od 137, Firefox od 153 i Safari od 27");
-    }
-    page.window_show = new WebAssembly.Suspending(page.window_show);
-  }
-  const instance = await WebAssembly.instantiate(app, {
-    wasi_snapshot_preview1: { ...Object.fromEntries(missing), ...host },
-    sowa: page,
-  });
-  memory = instance.exports.memory;
-
-  let code = 0;
-  try {
-    if (waits) await WebAssembly.promising(instance.exports._start)();
-    else instance.exports._start();
-  } catch (e) {
-    if (e instanceof Exit) {
-      code = e.code;
-    } else if (e instanceof RangeError) {
-      // Skończył się stos silnika JavaScriptu.
-      code = 1;
-      errors += "błąd programu: zbyt głęboka rekurencja\n";
-    } else if (e instanceof WebAssembly.RuntimeError) {
-      // Program nie zakończył się sam, więc kod jak po sygnale SIGABRT. Tak kończy się np. brak pamięci.
-      code = 134;
-      errors += `program przerwany: ${e.message}\n`;
-    } else {
-      throw e;
-    }
-  } finally {
-    window?.end();
-    speaker?.end();
-  }
-  if (out) output += out.decode();
-  errors += err.decode();
-  return { code, output, errors };
+  return {
+    imports: { wasi_snapshot_preview1: { ...Object.fromEntries(missing), ...host }, sowa: page },
+    start: (m) => { memory = m; },
+    give,
+    answer: () => answer,
+    // e: wyjątek, którym program się skończył.
+    end: (e) => {
+      window?.end();
+      speaker?.end();
+      let code = 0;
+      if (e instanceof Exit) {
+        code = e.code;
+      } else if (e instanceof RangeError) {
+        // Skończył się stos silnika JavaScriptu.
+        code = 1;
+        errors += "błąd programu: zbyt głęboka rekurencja\n";
+      } else if (e instanceof WebAssembly.RuntimeError) {
+        // Program nie zakończył się sam, więc kod jak po sygnale SIGABRT. Tak kończy się np. brak pamięci.
+        code = 134;
+        errors += `program przerwany: ${e.message}\n`;
+      } else if (e) {
+        throw e;
+      }
+      if (out) output += out.decode();
+      errors += err.decode();
+      return { code, output, errors };
+    },
+  };
 }
 
 class Exit {

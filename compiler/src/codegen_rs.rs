@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 use std::hash::{Hash, Hasher};
 
+pub mod js;
 mod par;
 mod runs;
 mod steps;
@@ -1693,13 +1694,21 @@ impl<'a> Gen<'a> {
             [0, 0, 0] => String::new(),
             [s, m, r] => format!("        program_limits({}, {}, {});\n", s, m, r),
         };
+        // Biblioteka nie ma main: strona woła tylko jej funkcje.
+        let main = match self.env.fns.contains_key("main") {
+            true => format!("f_main({}).map(to_v)", args.join(", ")),
+            false => "Ok(V::Unit)".into(),
+        };
         writeln!(
             out,
-            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n{}        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}",
+            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n{}        run_main(&|r| {}, spec());\n    }});\n}}",
             limits,
-            args.join(", ")
+            main
         )
         .unwrap();
+        if goal == crate::rust::Goal::Wasm {
+            self.js_rs(project, &mut out);
+        }
         self.shapes_rs(&mut out);
         units.push(self.consts_unit());
         par::settle(self.env, &out, &mut units);

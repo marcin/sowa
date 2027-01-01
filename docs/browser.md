@@ -33,6 +33,42 @@ W `examples/hello/.sowa/` powstają dwa pliki: program `app.wasm` i `sowa.js`, k
 </script>
 ```
 
+## Wołanie funkcji z JavaScriptu
+
+Strona może też zawołać pojedynczą funkcję z `src/`, bez uruchamiania całego programu. Dzięki temu formularz na stronie i serwer liczą według tych samych, zatwierdzonych reguł. Tu rabat z [examples/shop](../examples/shop/), po `sowa build --target wasm examples/shop`:
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<input id="quantity" type="number" value="12"> sztuk
+<p id="result"></p>
+
+<script type="module">
+  import { load } from "./sowa.js";
+
+  const app = await load("./app.wasm");
+  const quantity = document.getElementById("quantity");
+  const show = () => {
+    let text;
+    try {
+      text = `Rabat: ${app.sales.discount(quantity.valueAsNumber)}%`;
+    } catch (e) {
+      text = e.message;
+    }
+    document.getElementById("result").textContent = text;
+  };
+  quantity.oninput = show;
+  show();
+</script>
+```
+
+Dla 12 sztuk strona pokazuje `Rabat: 5%`. Dla 0 sztuk `discount` rzuca wyjątek, bo `Quantity` to liczba od 1 do 1000: warunki z typów działają też tutaj.
+
+- **Które funkcje:** wszystkie z `src/`, które nie mają uprawnień. Ich listę wypisuje `sowa build`. Funkcja z `src/sales/` to `app.sales.discount`, a wprost z `src/` to `app.sell`. W bibliotece są to funkcje z `src/<nazwa>.sowa`, a `main` nie jest potrzebny.
+- **Dane mają taki kształt jak w JSON-ie:** rekord to obiekt, lista to tablica, `Money` to liczba, data to tekst, `NoValue` to `null`, wariant bez danych to tekst `"Issued"`, a z danymi obiekt `{ $v: "Circle", r: 2 }`.
+- **Błąd z typu wyniku to zwykły wynik,** np. `"Unknown"`. Wyjątek oznacza zły argument albo błąd programu.
+- **Nie da się zawołać** funkcji z `Bytes`, ze słownikiem o kluczu innym niż `String` ani z parametrem `Html`.
+
 ## Serwer strony w Sowie
 
 Przeglądarka nie wczyta programu z pliku otwartego z dysku (`file://`), więc potrzebny jest serwer plików. Może to być dowolny, także w Sowie:
@@ -88,5 +124,5 @@ Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. 
 ## Co działa
 
 - **Działają `Terminal`, `Clock`, `Random`, `Files`, `Window`, `Speaker` i `Threads`.** `Db`, `Server`, `Http`, `Tcp`, `Mailer` i `ExecutableFiles` to błąd przy budowaniu. Pliki z katalogu na dysku (`dir`) są na stronie w jej pamięci (`localStorage`), osobno w każdej przeglądarce.
-- **Szybkość:** konwersja 10 MB Markdowna trwa ok. 2 razy dłużej niż w zwykłym programie na jednym wątku. `app.wasm` ma 0,2–0,7 MB, a po spakowaniu gzipem ok. jednej trzeciej tego.
+- **Szybkość:** konwersja 10 MB Markdowna trwa ok. 2 razy dłużej niż w zwykłym programie na jednym wątku. `app.wasm` ma 0,2–1 MB, a po spakowaniu gzipem ok. jednej trzeciej tego.
 - Pozostałe opcje i ograniczenia opisuje [compiler/README.md](../compiler/README.md#webassembly).

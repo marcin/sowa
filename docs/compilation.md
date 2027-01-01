@@ -276,7 +276,7 @@ Tych dróg, poza WebAssembly i własnym asemblerem, nie mierzono. Oceny pochodz�
 | WebAssembly, Bun 1.4.3 | 282 ms | 19 ms |
 | WebAssembly, Node 22 | 344 ms | 31 ms |
 
-Po odjęciu startu WebAssembly jest 1,7–2 razy wolniejsze niż jeden wątek zwykłego programu. `app.wasm` ma 0,22 MB (hello) i 0,66 MB (bmd), a bmd po spakowaniu gzipem 0,21 MB.
+Po odjęciu startu WebAssembly jest 1,7–2 razy wolniejsze niż jeden wątek zwykłego programu. `app.wasm` ma 0,33 MB (hello) i 0,94 MB (bmd), a bmd po spakowaniu gzipem 0,30 MB. Z tego 0,09 MB w hello i 0,17 MB w bmd zajmują funkcje, które [woła JavaScript](browser.md#wołanie-funkcji-z-javascriptu).
 
 Gry w Chrome 159 na tym samym komputerze: [tasman](https://github.com/sowalang/tasman) z obrazem 1280×960 trzyma 60 klatek na sekundę (średnio 16,7 ms na klatkę, 99% poniżej 21 ms, najdłuższa 32 ms w 1529 klatkach).
 

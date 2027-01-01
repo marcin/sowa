@@ -189,14 +189,19 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 
 `sowa.js` to moduł bez zależności, z dwiema funkcjami:
 
-- `load(url)` pobiera i kompiluje program. Wystarczy raz.
+- `load(source)` pobiera i kompiluje program. Wystarczy raz. `source` to adres albo bajty pliku, np. w Node `await load(readFileSync(".sowa/app.wasm"))`. Wynik ma też [funkcje z `src/`](../docs/browser.md#wołanie-funkcji-z-javascriptu), np. `app.sales.discount(12)`.
 - `run(app, { input, args, env, write, canvas, signal, sound, files })` uruchamia go od początku, z nową pamięcią, i zwraca `{ code, output, errors }`: kod wyjścia, to, co wypisał, i to, co trafiło na stderr. Wszystkie opcje można pominąć. `input` to tekst albo `Uint8Array`, `args` to argumenty programu, a `env` zmienne środowiska. `write` dostaje kolejne kawałki wyjścia jako `Uint8Array`; wtedy pole `output` jest puste. Przydaje się, gdy program wypisuje dane, które nie są tekstem, albo bardzo dużo tekstu.
   - `canvas` to element strony na obraz z `Window`. Mały obraz jest powiększany całkowitą liczbę razy, a większy od karty zmniejszany, chyba że strona sama wpisze elementowi `style.width`. Klawisze działają, gdy element jest aktywny.
   - `signal` (z `AbortController`) zamyka okno, tak jak Cmd+W na komputerze: `window.is_open()` daje fałsz i program sam się kończy.
   - `sound: true` pozwala grać przez `Speaker`.
   - `files` to miejsce na pliki z `dir`, np. `localStorage`. Klucz to katalog i ścieżka (`plansze/tasman.etp`), a każdy znak wartości to jeden bajt. Gdy miejsca zabraknie, zapis daje `FileRefused`.
 
-Bez przeglądarki, np. w Node: `const app = await WebAssembly.compile(readFileSync(".sowa/app.wasm"))`, a potem `run(app, …)`.
+Funkcje dla JavaScriptu dodaje `src/codegen_rs/js.rs`. Każda to eksport `app.wasm` o nazwie `sowa:` i nazwie funkcji:
+
+- **Argumenty i wynik przechodzą jako JSON,** czytany i sprawdzany tak samo jak w serwerze. Krótkie wywołanie trwa ok. 2 µs, więc pętlę po wielu danych lepiej napisać w Sowie i przekazać całą listę.
+- **Pamięć jest wspólna dla kolejnych wywołań,** a osobna od `run`. Powstaje przy pierwszym wywołaniu, a po przerwanym programie (np. zbyt głęboka rekurencja) następne dostaje nową.
+- **Kwota powyżej ok. 90 bilionów to błąd,** bo liczba w JavaScripcie zgubiłaby grosze.
+- **Program jest większy** o ok. 0,1 MB i kilka kB na każdą funkcję: `hello` ma 0,33 MB zamiast 0,23, a `bmd` 0,94 zamiast 0,77.
 
 - **Zasoby:** `Terminal`, `Clock`, `Random`, `Files`, `Window`, `Speaker` i `Threads`. Inny zasób to błąd z linią `sowa.toml`, zanim ruszy rustc. Gdy strona nie dała `canvas`, `sound` albo `files`, a program tego używa, kończy się błędem, który mówi, czego brakuje.
 - **Wejście trzeba podać z góry.** Program nie może poczekać, aż ktoś coś wpisze.
