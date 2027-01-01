@@ -145,6 +145,12 @@ impl Client {
     }
     // Następna odpowiedź. `line` to żądanie: na HEAD przychodzą same nagłówki.
     pub fn answer(&mut self, line: &str) -> Answer {
+        let (mut a, body) = self.answer_bytes(line);
+        a.body = String::from_utf8(body).unwrap();
+        a
+    }
+    // To samo, gdy treść nie jest tekstem: stoi obok, a `body` zostaje puste.
+    pub fn answer_bytes(&mut self, line: &str) -> (Answer, Vec<u8>) {
         let (mut head, mut date) = (String::new(), 0);
         loop {
             let mut l = String::new();
@@ -160,13 +166,12 @@ impl Client {
         }
         assert_eq!(date, 1, "{}: nagłówek Date w {:?}", line, head);
         let code = head.strip_prefix("HTTP/1.1 ").and_then(|h| h.get(..3)?.parse().ok()).unwrap_or_else(|| panic!("{:?}", head));
-        let mut a = Answer { code, head, body: String::new() };
+        let a = Answer { code, head, body: String::new() };
         let len = a.get("Content-Length").map(|n| n.parse::<usize>().unwrap());
         assert_eq!(len.is_none(), code == 204, "{}: {:?}", line, a);
         let mut body = vec![0; if line.starts_with("HEAD ") { 0 } else { len.unwrap_or(0) }];
         self.0.read_exact(&mut body).unwrap();
-        a.body = String::from_utf8(body).unwrap();
-        a
+        (a, body)
     }
     // Serwer zamknął połączenie i nic więcej nie wysłał.
     pub fn closed(&mut self) -> bool {

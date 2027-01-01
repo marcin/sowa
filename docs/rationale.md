@@ -472,7 +472,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `try`, które z lambdy kończy całą funkcję: przy `xs.map(f)` nie byłoby widać, że funkcja może się w tym miejscu skończyć.
 - **Rodzaj treści z typu `body` (2026-12-28).** `Html` wychodzi jako `text/html`, `String` jako `text/plain`, a reszta jako JSON. Wcześniej każda treść była HTML-em, więc skrypt wpisany przez użytkownika i odesłany w `String` działał w przeglądarce. Odrzucone:
   - pole `content_type` w odpowiedzi: jeszcze jedna rzecz do pomylenia przez agenta i do sprawdzenia przez człowieka,
-  - `Bytes` w `body`: z samych bajtów nie wynika rodzaj pliku. Dziś to błąd kompilacji.
+  - `Bytes` w `body`: z samych bajtów nie wynika rodzaj pliku, więc to błąd kompilacji. Od 2027 plik wysyła się jako [`File` z nazwą](rationale-2027.md#pliki-w-odpowiedzi-serwera-2027-01-01).
 - **Odpowiedzi serwera z gotowej listy (2026-12-28).** `Created`, `NoContent` i `InternalServerError` nazywają się jak kody HTTP, a nieznana nazwa to błąd kompilacji. Wcześniej nieznany wariant dawał po cichu 500, także `Unavailable` w invoices. Odrzucone:
   - `Response(status: 201, body: …)`: z typu w `src/` nie widać, co serwer może odpowiedzieć,
   - `MethodNotAllowed(allow: List<Method>)`: lista metod powtarzałaby tabelę adresów z `match`. Zła metoda na znanym adresie daje 404. [Zmienione w 2027](rationale-2027.md#nagłówki-i-ciasteczka-2027-01-01), bo wymaga tego MCP.

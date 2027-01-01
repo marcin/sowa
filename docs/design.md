@@ -383,6 +383,8 @@ Reguły:
 
 `Bytes` to dane, które nie są tekstem: obrazy, archiwa, skróty. Tekst i bajty zamieniają `to_bytes(s)` i `to_text(b)`; ta druga zwraca `String | NotText`. `bytes([72, 105])` robi bajty z liczb od 0 do 255, `at(b, i)` zwraca jeden bajt jako `Int`, `replace_at(b, i, x)` daje bajty z jednym zmienionym, `slice(b, from, to)` wycina fragment od bajtu `from` do bajtu przed `to`, `a + b` łączy, `len(b)` liczy, a `to_hex(b)` daje zapis szesnastkowy.
 
+`File(name: "faktura.pdf", content: b)` to bajty z nazwą pliku. Ten wbudowany typ przyjmuje [odpowiedź serwera](#plik-w-odpowiedzi).
+
 Działania na bitach to funkcje na nieujemnych `Int`: `bit_and`, `bit_or`, `bit_xor`, `shift_left(a, n)` i `shift_right(a, n)`. Liczba ujemna i wynik ponad 2⁵³ − 1 to błąd programu. Resztę składa się z nich, np. obrót 32-bitowy:
 
 ```
@@ -721,7 +723,7 @@ fn handle(req: Request, db: Db) -> Response
 | `BadGateway` | 502 |
 | `Unavailable` | 503 |
 
-- **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
+- **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, [`File`](#plik-w-odpowiedzi) plik, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
 - **Tekst wstawiony do `html"…"` nie stanie się skryptem.** Kompilator zna miejsce każdej wartości na stronie: w treści i w atrybucie zamienia znaki specjalne, w `href` nie przepuszcza `javascript:`, a w `<script>` i `onclick` wartość to błąd `sowa check` ([dokładne reguły](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji)).
 - **Adres przekierowania to ścieżka (`/invoices`) albo pełny adres (`https://inny.example/x`).** Adres, który zaczyna się od `//` albo `/\`, wygląda jak ścieżka, ale przeglądarka przejdzie z nim na inną stronę. Dlatego to błąd programu i kod 500. Spacje, znaki sterujące i polskie litery w adresie serwer zapisuje jako `%XX`.
 - **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp`, `clock.sleep`, [`threads.map`](#wątki) lub [skrót hasła](#hasła) ([niżej](#zapytanie-które-czeka-na-sieć)).
@@ -742,6 +744,23 @@ web = { type = "Server", listen = "127.0.0.1:3000", cors = "https://app.example"
 - **Katalog `static` leży w `impl/`**, więc człowiek nie zatwierdza tych plików. Skryptów w przeglądarce nie ograniczają jednak uprawnienia, dlatego `sowa review` wymienia zmienione pliki strony.
 
 W `[resources.test]` serwera nie ma. Przykład woła `handle` wprost: `handle(Request(method: Get, path: "/tasks", query: "", body: ""), db) == Ok(body: [])`.
+
+##### Plik w odpowiedzi
+
+Fakturę PDF, obrazek albo eksport CSV program wysyła jako `File`:
+
+```
+type Response = Ok(body: File) | NotFound(body: String)
+
+fn show_invoice(number: String, db: Db) -> Response
+  invoice = find_invoice(number, db) as Invoice or return NotFound(body: "nie ma takiej faktury")
+  return Ok(body: File(name: number + ".pdf", content: invoice_pdf(invoice)))
+```
+
+- **Rodzaj pliku wynika z końcówki nazwy.** Przeglądarka otwiera `pdf`, `png`, `jpg`, `gif`, `webp`, `avif` i `txt`, a resztę zapisuje na dysku, np. `csv`, `zip` i `xlsx`.
+- **`html` i `svg` też tylko się zapisują.** Może w nich być skrypt, a otwarty pod adresem programu działałby w imieniu zalogowanej osoby. Stronę wysyłaj jako `Html`.
+- **Nazwa może pochodzić od użytkownika.** Serwer zamienia w niej `/`, `\`, `"`, znaki sterujące i zmieniające kierunek pisma na `_`. Polskie litery i spacje zostają, a pusta nazwa to `file`.
+- **Same `Bytes` w `body` to błąd kompilacji**, bo nie wiadomo, co to za plik.
 
 ##### Nagłówki i ciasteczka
 

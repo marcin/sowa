@@ -12,10 +12,11 @@ pub const CAPS: [&str; 14] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server
 pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
 
 // Wbudowane rekordy: nazwa → pola (nazwa, typ).
-pub const BUILTIN_RECORDS: [(&str, &[(&str, &str)]); 3] = [
+pub const BUILTIN_RECORDS: [(&str, &[(&str, &str)]); 4] = [
     ("HttpRequest", &[("method", "Method"), ("path", "String"), ("body", "String")]),
     ("HttpResponse", &[("status", "Int"), ("body", "String")]),
     ("ProgramResult", &[("output", "String"), ("errors", "String"), ("code", "Int")]),
+    ("File", &[("name", "String"), ("content", "Bytes")]),
 ];
 
 // Uruchamia w teście cały program. Oba argumenty mają nazwy i oba można pominąć.

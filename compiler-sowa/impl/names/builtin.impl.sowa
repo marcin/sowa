@@ -30,6 +30,7 @@ fn builtin_record(name: String) -> List<BuiltinField> | NoKey
         BuiltinField(name: "errors", shape: "String"),
         BuiltinField(name: "code", shape: "Int")
       ]
+    "File" => return [BuiltinField(name: "name", shape: "String"), BuiltinField(name: "content", shape: "Bytes")]
     _ => return NoKey
 
 fn builtin_union(name: String) -> List<String> | NoKey

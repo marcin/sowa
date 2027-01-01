@@ -688,7 +688,7 @@ fn check_call(s: State, e: Expr, c: Call) -> State
     names.FnEntry f => return check_function(out, f.decl, c.args, e.line)
     NoKey => out = out
   // Typ może się nazywać jak funkcja wbudowana: wtedy obowiązują obie grupy reguł.
-  if is_record(out.env, c.name)
+  if fields_of(out.env, c.name) is not NoFields
     out = check_fields(out, c.name, named_args(c.args), e.line)
   if c.name == "run_main"
     return check_run_main(out, c.args, e.line)
