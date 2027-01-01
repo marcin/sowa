@@ -32,6 +32,8 @@ mod fields;
 mod html;
 #[path = "wspolne/http.rs"]
 mod http;
+#[path = "wspolne/lambdas.rs"]
+mod lambdas;
 #[path = "wspolne/literaly.rs"]
 mod literaly;
 #[path = "wspolne/nested.rs"]
@@ -260,6 +262,7 @@ mod bootstrap {
 
     const TOKEN_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nrnd = { type = \"Random\" }\n";
     const LIMITS: &[(&str, &[(&str, &str)])] = &[
+        ("lambda-dobre", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", super::lambdas::RIGHT)]),
         (
             "limity",
             &[
@@ -524,6 +527,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
     const RETURN_TEST: &str = "fn helper(n: Int) -> Int\n  if n > 0\n    return wartosc(n)\n\ntest Pomocnicza\n  helper(1) == 2\n";
 
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        ("lambda-zle", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", super::lambdas::WRONG)]),
         (
             "droga-bez-return",
             &[

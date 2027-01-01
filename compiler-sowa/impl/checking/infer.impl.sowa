@@ -23,7 +23,7 @@ fn type_of(s: State, e: Expr) -> MaybeType
     AsType a => return a.shape
     WithFields w => return type_of(s, w.value)
     TryOp t => return try_type(s, t.value)
-    Lambda => return NoType
+    Lambda l => return own_type(l)
 
 fn int_kind(literals: LiteralPass, id: Int) -> String
   if literals.active && has_key(literals.found.int_float, id)
@@ -41,6 +41,15 @@ fn local_type(s: State, e: Expr) -> MaybeType
 fn kind_of(s: State, e: Expr) -> String
   shape = type_of(s, e) as TypeExpr or return ""
   return base(s.env, shape)
+
+// `try` zamiast wyniku lambdy jest już błędem, więc drugiego o tej samej lambdzie nie ma.
+fn own_type(l: Lambda) -> MaybeType
+  match l.body
+    ExprBody b =>
+      if b.value.kind is TryOp
+        return NoType
+    BlockBody => return names.named("lambda")
+  return names.named("lambda")
 
 fn lambda_type(s: State, lambda: Expr, item: MaybeType) -> MaybeType
   l = lambda.kind as Lambda or return NoType

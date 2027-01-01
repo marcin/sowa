@@ -3,6 +3,8 @@
 // kilka fragmentów (także od kilku błędów w tej linii) rozdziela ` & `.
 #[path = "wspolne/fields.rs"]
 mod fields;
+#[path = "wspolne/lambdas.rs"]
+mod lambdas;
 #[path = "wspolne/stored.rs"]
 mod stored;
 mod wspolne;
@@ -2069,6 +2071,13 @@ fn dlugosc_przykladu_bez_linii_po_nim() {
         let six = warnings(&format!("6-{i}"), 5, after);
         assert!(six.contains("przykład ma 6 linii"), "{after:?}: {six}");
     }
+}
+
+// Lambda nie jest zwykłą wartością, a zwykłej wartości nie da się wywołać jak lambdy.
+#[test]
+fn lambda_w_miejscu_wartosci() {
+    check("lambda-zle", lambdas::without_main(lambdas::WRONG));
+    check("lambda-dobre", lambdas::without_main(lambdas::RIGHT));
 }
 
 // Uprawnienie ma jedną nazwę: tę z parametru. Można wywołać jego metodę albo przekazać je w parametrze.

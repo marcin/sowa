@@ -442,16 +442,20 @@ fn check_html(s: State, parts: List<HtmlPart>, line: Int) -> State
     match part
       HtmlValue v =>
         out = check_expr(out, v.value)
-        match found
-          syntax.Placed p =>
-            if at(p.list, k) == syntax.InTag
-              out = want_attributes(out, v.value)
-          syntax.Misplaced => _ = found
+        if in_tag(found, k)
+          out = want_attributes(out, v.value)
+        else
+          out = no_lambda(out, "html", v.value, v.value.line)
         k = k + 1
       HtmlText => _ = part
   match found
     syntax.Placed => return out
     syntax.Misplaced m => return err(out, line_of(parts, m.part, line), m.message)
+
+fn in_tag(found: syntax.Places, k: Int) -> Bool
+  match found
+    syntax.Placed p => return at(p.list, k) == syntax.InTag
+    syntax.Misplaced => return false
 
 fn want_attributes(s: State, e: Expr) -> State
   kind = kind_of(s, e)
@@ -551,7 +555,7 @@ fn field_names(env: names.Env, shape: TypeExpr) -> List<String> | NoKey
     return ["year", "month", "day"]
   if t.name == "DateTime"
     return ["year", "month", "day", "hour", "minute", "second"]
-  if names.is_prim(t.name) || t.name == "List" || t.name == "Map"
+  if names.is_prim(t.name) || contains(["List", "Map", "lambda"], t.name)
     return []
   match names.record_fields(env, t.name)
     List fields => return fields
@@ -804,6 +808,8 @@ fn check_cap_method(s: State, m: MethodCall, cap: String, line: Int) -> State
 
 fn check_list_method(s: State, kind: String, m: MethodCall, line: Int) -> State
   methods = names.list_methods()
+  if kind == "List" && contains(["map", "filter"], m.name) && len(m.args) == 1
+    return only_lambda(s, m.name, at(m.args, 0).value, line)
   if kind == "" || (kind == "List" && contains(methods, m.name))
     return s
   known = join(methods, ", ")

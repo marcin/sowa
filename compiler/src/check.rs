@@ -160,6 +160,10 @@ fn scope(ps: &[Param]) -> Scopes {
     sc
 }
 
+// Typ lambdy w komunikatach. W programie nie da się go zapisać, bo typy zaczynają się wielką literą, więc lambda
+// nie pasuje do żadnego parametru, pola ani wyniku.
+const LAMBDA: &str = "lambda";
+
 // Lambda w tych funkcjach i metodach zawsze ma coś zwrócić.
 const GIVES: [&str; 5] = ["map", "filter", "sort_by", "group_by", "serve"];
 
@@ -1521,7 +1525,14 @@ impl<'a> Ck<'a> {
             }
             given.push(p);
             let want = match p {
-                "key" | "value" | "work" => continue,
+                "key" | "value" => {
+                    self.no_lambda(&format!("{}.{}", cap, name), &a.value, line, sc, f);
+                    continue;
+                }
+                "work" => {
+                    self.only_lambda(&format!("{}.{}", cap, name), &a.value, line, sc, f);
+                    continue;
+                }
                 "bytes" => "Bytes",
                 "code" | "width" | "ms" => "Int",
                 "pixels" | "samples" => "List",
@@ -2019,7 +2030,9 @@ impl<'a> Ck<'a> {
                 }
                 t => Some(t),
             },
-            ExprKind::Lambda { .. } => None,
+            // `try` zamiast wyniku lambdy jest już błędem, więc drugiego o tej samej lambdzie nie ma.
+            ExprKind::Lambda { body: LambdaBody::Expr(x), .. } if matches!(x.kind, ExprKind::Try(_)) => None,
+            ExprKind::Lambda { .. } => Some(named(LAMBDA)),
         }
     }
 
@@ -2305,7 +2318,7 @@ impl<'a> Ck<'a> {
         let parts: &[&str] = match name.as_str() {
             "Date" => &["year", "month", "day"],
             "DateTime" => &["year", "month", "day", "hour", "minute", "second"],
-            _ if PRIMS.contains(&name.as_str()) || name == "List" || name == "Map" => &[],
+            _ if PRIMS.contains(&name.as_str()) || name == "List" || name == "Map" || name == LAMBDA => &[],
             _ => {
                 let of_variant = || self.env.variants.get(name).map(|v| v.fields.iter().flat_map(|fs| fs.iter().map(|x| x.name.clone())).collect());
                 return self.env.record_fields(name).or_else(of_variant);
@@ -2363,6 +2376,8 @@ impl<'a> Ck<'a> {
                                 self.err(&f.path, x.line, t!("only Html with attributes can go in a tag, e.g. html\" checked\", not {}",
                                     "w tagu można wstawić tylko Html z atrybutami, np. html\" checked\", a jest {}", t));
                             }
+                        } else {
+                            self.no_lambda("html", x, x.line, sc, f);
                         }
                         k += 1;
                     }
@@ -2454,6 +2469,9 @@ impl<'a> Ck<'a> {
                     self.threads_map(targs, args, e.line, sc, f);
                 }
                 if let Some(req) = pt.filter(|_| serve) {
+                    if let [a] = &args[..] {
+                        self.only_lambda("Server.serve", &a.value, e.line, sc, f);
+                    }
                     self.serve(req, args, e.line, sc, f);
                 }
                 let io = self.io_method(obj, name, sc).map(|(cap, _, params, _)| (*cap, *params));
@@ -2461,7 +2479,11 @@ impl<'a> Ck<'a> {
                     self.method_args(cap, name, params, args, e.line, sc, f);
                 }
                 match self.kind(obj, sc).as_deref() {
-                    Some("List") if LIST_METHODS.contains(&name.as_str()) => {}
+                    Some("List") if LIST_METHODS.contains(&name.as_str()) => {
+                        if let ("map" | "filter", [a]) = (name.as_str(), &args[..]) {
+                            self.only_lambda(name, &a.value, e.line, sc, f);
+                        }
+                    }
                     Some(k) if builtin_fn(name).is_some() || self.env.fns.contains_key(name) => {
                         self.err(&f.path, e.line, t!("{} has no method {}; it is a function: {}({})", "{} nie ma metody {}; to funkcja: {}({})", k, name, name, if args.is_empty() { "x" } else { "x, …" }));
                     }
@@ -2659,6 +2681,9 @@ impl<'a> Ck<'a> {
         let line = e.line;
         const NUM: &[&str] = &["Int", "Money", "Float"];
         const TEXT: &[&str] = &["String"];
+        if name == "to_string" || name == "to_json" {
+            return self.no_lambda(name, &args[0].value, line, sc, f);
+        }
         let want: &[&[&str]] = match name {
             "parse_int" | "parse_ints" | "parse_money" | "parse_float" | "parse_date" | "to_bytes" => &[TEXT],
             "trim" | "lower" | "upper" | "chars" | "segments" | "only_digits" | "nip_checksum_ok" | "valid_email" => &[TEXT],
@@ -2796,6 +2821,20 @@ impl<'a> Ck<'a> {
         }
         if let Some((have, hint)) = self.misfit(t, x, sc).filter(|m| !guessed || !m.1.is_empty()) {
             self.err(&f.path, e.line, t!("{} has type {}, but it gets {}{}", "{} ma typ {}, a dostaje {}{}", what, t, have, hint));
+        }
+    }
+
+    // Miejsce na dowolną wartość: tekst, zapis w bazie i stronę da się zrobić ze wszystkiego oprócz lambdy.
+    fn no_lambda(&mut self, what: &str, x: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile) {
+        if self.kind(x, sc).as_deref() == Some(LAMBDA) {
+            self.err(&f.path, line, t!("{} takes a value, but it gets a lambda", "{} bierze wartość, a dostaje lambdę", what));
+        }
+    }
+
+    // Miejsce na lambdę: `xs.map(3)` i `db.transaction(3)` nie mają czego wywołać.
+    fn only_lambda(&mut self, what: &str, x: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile) {
+        if let Some(have) = self.kind(x, sc).filter(|k| k != LAMBDA) {
+            self.err(&f.path, line, t!("{} takes a lambda, but it gets {}", "{} bierze lambdę, a dostaje {}", what, have));
         }
     }
 
@@ -2973,7 +3012,7 @@ impl<'a> Ck<'a> {
     // Int(...)`) prowadzą do podstawy, a unia, wariant i reszta typów nie mają podstawy (None).
     fn base(&self, t: &TypeExpr, depth: usize) -> Option<String> {
         let TypeExpr::Name { name, .. } = t else { return None };
-        if PRIMS.contains(&name.as_str()) || name == "List" || name == "Map" || self.is_record(name) {
+        if PRIMS.contains(&name.as_str()) || name == "List" || name == "Map" || name == LAMBDA || self.is_record(name) {
             return Some(name.clone());
         }
         match self.env.types.get(name) {

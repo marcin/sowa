@@ -328,6 +328,8 @@ Lista ma trzy metody. Każda zwraca nową listę:
 
 Reszta to zwykłe funkcje, np. `len(xs)`, `sum(xs)` i `sort_by(xs, x => x.name)`.
 
+Lambdę przyjmuje tylko to, co ją wywołuje: `map`, `filter`, `sort_by`, `group_by`, `threads.map`, `db.transaction` i `web.serve`. Można ją też trzymać w zmiennej i na liście. Lambda w miejscu zwykłej wartości, np. `twice(x => x + 1)` przy `fn twice(n: Int)`, to błąd kompilacji. Tak samo zwykła wartość w miejscu lambdy, np. `xs.map(3)`.
+
 ### Listy: zmiana elementu
 
 `replace_at(xs, i, x)` zwraca listę, w której element o indeksie `i` to `x`. Indeksy liczą się od 0, tak jak w `at(xs, i)`:
