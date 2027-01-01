@@ -10,6 +10,7 @@
 //   check            PROJEKT   błędy i uwagi z env.rs i check.rs
 //   uses             PROJEKT   błędy z codegen.rs, w kolejności znalezienia
 //   errors           PROJEKT   błędy i uwagi, które wypisuje `sowa build`, bez uwag o docs.lock
+//   late             PROJEKT   kolekcje zapisywane po wysłaniu czegoś na zewnątrz (late.rs)
 //   moves            PROJEKT   które odczyty zabierają wartość, dla każdej funkcji (moves.rs)
 //   ir, tidy         PROJEKT   kod pośredni z lower.rs i po przyspieszeniu (inline.rs, opt.rs)
 //   data             PROJEKT   dane programu: szesnastkowo, wspólne warianty i miejsca na funkcje
@@ -24,8 +25,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 use std::path::Path;
 
-pub const STAGES: [&str; 17] = [
-    "tokens", "tree", "exprs", "block", "project", "load", "types", "check", "uses", "errors", "moves", "ir", "tidy", "data",
+pub const STAGES: [&str; 18] = [
+    "tokens", "tree", "exprs", "block", "project", "load", "types", "check", "uses", "errors", "late", "moves", "ir", "tidy", "data",
     "code", "image", "helpers",
 ];
 
@@ -227,6 +228,9 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
             return Ok(diags("błąd", &g.diags));
         }
         return Ok(errors(&p, &env, g.diags));
+    }
+    if stage == "late" {
+        return Ok(crate::late::dump(&p, &env));
     }
     if stage == "moves" {
         return Ok(env.fns.iter().filter_map(|(n, f)| Some(moves_of(n, f.decl(), f.body()?))).collect());

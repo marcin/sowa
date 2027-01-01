@@ -23,6 +23,7 @@ mod env;
 mod lexer;
 mod fuse;
 mod graph;
+mod late;
 mod library;
 mod moves;
 mod mutate;

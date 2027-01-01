@@ -1641,7 +1641,7 @@ impl<'a> Gen<'a> {
             "None".into()
         };
         writeln!(out, "fn tests() -> Vec<Test> {{\n    vec![\n        {}\n    ]\n}}\n", tests.join(",\n        ")).unwrap();
-        out.push_str(&spec_rs(project, "resources.test", &[]));
+        out.push_str(&spec_rs(project, self.env, "resources.test", &[]));
         writeln!(
             out,
             "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_tests(tests(), spec(), {}, {});\n    }});\n}}",
@@ -1660,7 +1660,7 @@ impl<'a> Gen<'a> {
         unions::reset();
         self.types_rs(&mut out);
         let names = crate::check::resource_names(project, "resources");
-        let spec = spec_rs(project, "resources", fakes);
+        let spec = spec_rs(project, self.env, "resources", fakes);
         if crate::rustlib::used(project) {
             out.push_str(&crate::rustlib::glue(self.env));
         }
@@ -3799,7 +3799,8 @@ fn arg_lists(args: &[Arg], xs: Vec<(String, Rt)>) -> (String, String) {
 }
 
 // Zasoby z sekcji jako Spec dla runtime; zasoby z `fakes` biorą opis z [resources.test].
-fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
+fn spec_rs(project: &Project, env: &Env, section: &str, fakes: &[String]) -> String {
+    let late = crate::late::of(project, env);
     let entries = project.toml.get(section).cloned().unwrap_or_default();
     let test = project.toml.get("resources.test").cloned().unwrap_or_default();
     let mut items = vec![];
@@ -3846,8 +3847,12 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             }
             None => "None".into(),
         };
+        let late = match &late {
+            Some(names) if ty == "Server" => format!("Some(&[{}])", names.iter().map(|n| q(n)).collect::<Vec<_>>().join(", ")),
+            _ => "None".into(),
+        };
         items.push(format!(
-            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, args: {}, input: {}, cors: {}, public: {} }})",
+            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, args: {}, input: {}, cors: {}, public: {}, late: {} }})",
             q(&e.key),
             crate::runtime::maker(&ty).0,
             q(&ty),
@@ -3865,7 +3870,8 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             args,
             opt(get("input")),
             opt(get("cors")),
-            public
+            public,
+            late
         ));
     }
     format!("fn spec() -> Vec<(&'static str, Spec)> {{\n    vec![{}]\n}}\n", items.join(", "))

@@ -6,7 +6,7 @@ fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes
     return CannotLower(text: "program nie ma funkcji main")
   m = entry(c, begin.state, "main", len(resources))
   main_id = m.value
-  r = resource_specs(c, m.state, p, fakes, embed, files)
+  r = resource_specs(c, m.state, p, late_saves.collections(p, env), fakes, embed, files)
   if r.error != ""
     return CannotLower(text: r.error)
   specs = r.value
@@ -194,7 +194,7 @@ fn def_fields(c: Ctx, s: Low, fs: List<Field>, d: Desc) -> MadeDesc
     g = m.state
   return MadeDesc(state: g, value: out)
 
-fn resource_specs(c: Ctx, s: Low, p: load.Project, fakes: List<String>, embed: Bool, files: Files) -> MadeSpec
+fn resource_specs(c: Ctx, s: Low, p: load.Project, found: late_saves.Collections, fakes: List<String>, embed: Bool, files: Files) -> MadeSpec
   test = load.section(p.toml, "resources.test")
   entries = load.section(p.toml, "resources")
   var out = MadeSpec(state: s, value: add_words(new_desc(), [len(entries)]), error: "")
@@ -207,7 +207,17 @@ fn resource_specs(c: Ctx, s: Low, p: load.Project, fakes: List<String>, embed: B
     d = out.value
     if out.error == ""
       out = spec(c, out.state, p, used, embed, files, d)
+    if out.error == "" && (load.toml_text(used.value, "type") as String or "") == "Server"
+      out = late_spec(out, found)
   return out
+
+// Tylko Server: 0, gdy nie wiadomo, które kolekcje, a 1 i ich lista, gdy wiadomo.
+fn late_spec(made: MadeSpec, found: late_saves.Collections) -> MadeSpec
+  match found
+    late_saves.Unknown => return MadeSpec(state: made.state, value: add_words(made.value, [0]), error: "")
+    late_saves.Known k =>
+      t = desc_texts(made.state, add_words(made.value, [1, len(k.list)]), k.list)
+      return MadeSpec(state: t.state, value: t.value, error: "")
 
 // Zasób z sowa.toml. Dopisuje jego opis do d.
 // program.rs:251

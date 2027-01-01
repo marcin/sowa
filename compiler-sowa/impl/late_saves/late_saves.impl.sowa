@@ -1,0 +1,422 @@
+// Każda funkcja ma podsumowanie: czy może coś wysłać, co może zapisać i co może zapisać po wysłaniu.
+// Rekurencję rozwiązuje punkt stały. Instrukcje idą w kolejności wykonania ze stanem „już mogło wyjść”.
+// Gałąź zakończona przez `return` oddaje stan false, więc nie przenosi go na kod za sobą.
+//
+// Zapytanie to lambda podana wprost do `web.serve`. Gdy serve dostaje coś innego albo lambda, która
+// wysyła lub zapisuje, idzie do zmiennej albo do funkcji, nie wiadomo, kiedy się wykona: wtedy pilnowana
+// jest każda kolekcja.
+
+type Sum
+  sends: Bool
+  writes: Cols
+  late: Cols
+
+// sum to to, co zebrano z chodzenia po jednym ciele. db: nazwy, pod którymi stoi baza. consts: stałe ze
+// znanym tekstem, vars: zmienne (`var`), które stałymi nie są. served: zapisy po wysłaniu w lambdach
+// podanych do serve. open: nie wiadomo, co i kiedy się wykona.
+type Walk
+  env: names.Env
+  sums: Map<String, Sum>
+  sum: Sum
+  db: Map<String, Bool>
+  consts: Map<String, String>
+  vars: Map<String, Bool>
+  served: Cols
+  open: Bool
+
+// Chodzenie i stan „już mogło wyjść” po nim.
+type Step
+  w: Walk
+  sent: Bool
+
+// Blok albo wyrażenie, po którym chodzi się więcej niż raz.
+type Part = PartSteps(steps: List<Stmt>) | PartExpr(value: Expr) | PartLoop(cond: Expr, body: List<Stmt>)
+  | PartArgs(args: List<Arg>)
+
+type MaybeText = Unsure | Sure(text: String)
+
+fn no_cols() -> Cols
+  return Cols(every: false, names: empty_map())
+
+fn no_sum() -> Sum
+  return Sum(sends: false, writes: no_cols(), late: no_cols())
+
+fn add(a: Cols, b: Cols) -> Cols
+  var found = a.names
+  for n in keys(b.names)
+    found = put(found, n, true)
+  return Cols(every: a.every || b.every, names: found)
+
+fn is_empty(cols: Cols) -> Bool
+  return not cols.every && len(cols.names) == 0
+
+fn sorted(all: List<String>) -> List<String>
+  return sort_by(all, x => x)
+
+fn cols_text(cols: Cols) -> String
+  if cols.every
+    return "*"
+  if len(cols.names) == 0
+    return "-"
+  return join(sorted(keys(cols.names)).map(n => "\"" + n + "\""), " ")
+
+// Tekst, który oddaje funkcja bez parametrów z samym `return "…"`.
+fn fixed(env: names.Env, name: String) -> MaybeText
+  match names.find_fn(env, name)
+    names.FnEntry f =>
+      match f.imp
+        names.FnSource i =>
+          if len(i.decl.params) != 0
+            return Unsure
+          match i.decl.body
+            Body b =>
+              if len(b.steps) != 1
+                return Unsure
+              match at(b.steps, 0)
+                ReturnStmt r =>
+                  match r.value
+                    Expr e =>
+                      match e.kind
+                        StrLit t => return Sure(text: t.text)
+                        _ => return Unsure
+                    NoExpr => return Unsure
+                _ => return Unsure
+            NoBody => return Unsure
+        names.NoFn => return Unsure
+    NoKey => return Unsure
+
+fn text_of(w: Walk, e: Expr) -> MaybeText
+  match e.kind
+    StrLit t => return Sure(text: t.text)
+    Ident v =>
+      match get(w.consts, v.name)
+        String t => return Sure(text: t)
+        NoKey => return Unsure
+    Call c =>
+      if len(c.args) != 0
+        return Unsure
+      return fixed(w.env, c.name)
+    _ => return Unsure
+
+fn forget(w: Walk, name: String) -> Walk
+  return w with consts: drop_key(w.consts, name)
+
+fn part(w: Walk, p: Part, s: Bool) -> Step
+  match p
+    PartSteps x => return stmts(w, x.steps, s)
+    PartExpr x => return expr(w, x.value, s)
+    PartLoop x =>
+      c = expr(w, x.cond, s)
+      return stmts(c.w, x.body, c.sent)
+    PartArgs x =>
+      var r = Step(w: w, sent: s)
+      for a in x.args
+        r = expr(r.w, a.value, r.sent)
+      return r
+
+// Może się wykonać po sobie samym: pętla, lambda albo argumenty, które kod może policzyć w innej
+// kolejności. Gdy coś w środku wysyła, całość zaczyna się ze stanem „już wyszło”.
+fn again(w: Walk, p: Part, s: Bool) -> Step
+  before = w.sum.sends
+  r = part((w with sum: (w.sum with sends: false)), p, s)
+  sends = r.w.sum.sends
+  var after = r.w with sum: (r.w.sum with sends: sends || before)
+  sent = s || sends
+  if sends
+    after = part(after, p, sent).w
+  return Step(w: after, sent: sent)
+
+fn stmts(w: Walk, steps: List<Stmt>, s: Bool) -> Step
+  var r = Step(w: w, sent: s)
+  for x in steps
+    r = stmt(r.w, x, r.sent)
+  return r
+
+fn stmt(w: Walk, x: Stmt, s: Bool) -> Step
+  match x
+    SetStmt a =>
+      r = expr(w, a.value, s)
+      var g = r.w
+      if a.is_var
+        g = g with vars: put(g.vars, a.name, true)
+      var found = text_of(g, a.value)
+      if has_key(g.vars, a.name)
+        found = Unsure
+      match found
+        Sure t => g = g with consts: put(g.consts, a.name, t.text)
+        Unsure => g = forget(g, a.name)
+      return Step(w: g, sent: r.sent)
+    ReturnStmt a =>
+      match a.value
+        Expr e => return Step(w: expr(w, e, s).w, sent: false)
+        NoExpr => return Step(w: w, sent: false)
+    ExprStmt a => return expr(w, a.value, s)
+    IfStmt a =>
+      c = expr(w, a.cond, s)
+      yes = stmts(c.w, a.then, c.sent)
+      var other = Step(w: yes.w, sent: c.sent)
+      match a.otherwise
+        Body b => other = stmts(yes.w, b.steps, c.sent)
+        NoBody => _ = a
+      return Step(w: other.w, sent: c.sent || yes.sent || other.sent)
+    ForStmt a =>
+      c = expr(w, a.list, s)
+      return again(forget(c.w, a.name), PartSteps(steps: a.body), c.sent)
+    WhileStmt a => return again(w, PartLoop(cond: a.cond, body: a.body), s)
+    MatchStmt a =>
+      var c = Step(w: w, sent: s)
+      for e in a.subjects
+        c = expr(c.w, e, c.sent)
+      var g = c.w
+      var out = c.sent
+      for arm in a.arms
+        for p in arm.patterns
+          g = pattern(g, p)
+        r = stmts(g, arm.body, c.sent)
+        g = r.w
+        out = out || r.sent
+      return Step(w: g, sent: out)
+
+fn pattern(w: Walk, p: Pattern) -> Walk
+  var g = w
+  match p
+    BindPattern b => g = forget(g, b.name)
+    NamePattern n =>
+      match n.bind
+        Named b => g = forget(g, b.name)
+        NoName => _ = n
+    ListPattern l =>
+      for x in l.items
+        g = pattern(g, x)
+    _ => _ = p
+  return g
+
+// Lambda, którą woła od razu to, co ją dostaje: map, filter, sort_by, group_by, transaction.
+fn inline(w: Walk, param: String, body: LambdaBody, db: Bool, s: Bool) -> Step
+  had = has_key(w.db, param)
+  var g = forget(w, param)
+  if db
+    g = g with db: put(g.db, param, true)
+  else
+    g = g with db: drop_key(g.db, param)
+  var inner = PartSteps(steps: [])
+  match body
+    ExprBody x => inner = PartExpr(value: x.value)
+    BlockBody b => inner = PartSteps(steps: b.steps)
+  r = again(g, inner, s)
+  var after = r.w
+  if had
+    after = after with db: put(after.db, param, true)
+  else
+    after = after with db: drop_key(after.db, param)
+  return Step(w: after, sent: r.sent)
+
+// Lambda podana do serve to jedno zapytanie: zaczyna się przed wysłaniem i wykonuje raz.
+fn serve(w: Walk, param: String, body: LambdaBody) -> Walk
+  outer = w.sum
+  had = has_key(w.db, param)
+  var g = forget(w, param) with sum: no_sum(), db: drop_key(w.db, param)
+  match body
+    ExprBody x => g = expr(g, x.value, false).w
+    BlockBody b => g = stmts(g, b.steps, false).w
+  if had
+    g = g with db: put(g.db, param, true)
+  return g with sum: outer, served: add(g.served, g.sum.late)
+
+fn is_named(a: Arg) -> Bool
+  return a.name is Named
+
+fn write(w: Walk, args: List<Arg>, s: Bool) -> Walk
+  var col = args.filter(a => a.name is Named && a.name.name == "collection")
+  if len(col) == 0
+    col = args.filter(a => not is_named(a))
+  var one = Cols(every: true, names: empty_map())
+  if len(col) > 0
+    match text_of(w, at(col, 0).value)
+      Sure t => one = Cols(every: false, names: put(empty_map(), t.text, true))
+      Unsure => _ = col
+  var g = w with sum: (w.sum with writes: add(w.sum.writes, one))
+  if s
+    g = g with sum: (g.sum with late: add(g.sum.late, one))
+  return g
+
+fn effect(w: Walk, object: Expr, name: String, args: List<Arg>, s: Bool) -> Step
+  var db = false
+  match object.kind
+    Ident v => db = has_key(w.db, v.name)
+    _ => _ = object
+  if name == "save" || name == "delete"
+    return Step(w: write(w, args, s), sent: s)
+  if name == "post" || name == "send" || (name == "get" && not db)
+    return Step(w: (w with sum: (w.sum with sends: true)), sent: true)
+  return Step(w: w, sent: s)
+
+fn exprs(w: Walk, all: List<Expr>, s: Bool) -> Step
+  var r = Step(w: w, sent: s)
+  for x in all
+    r = expr(r.w, x, r.sent)
+  return r
+
+fn call(w: Walk, name: String, args: List<Arg>, s: Bool) -> Step
+  user = has_key(w.env.fns, name)
+  var r = Step(w: w, sent: s)
+  // Argumenty z nazwami funkcja może dostać w kolejności parametrów.
+  if len(args.filter(a => is_named(a))) > 0
+    r = again(w, PartArgs(args: args), s)
+  else
+    for a in args
+      match a.value.kind
+        Lambda f =>
+          if not user && (name == "sort_by" || name == "group_by")
+            r = inline(r.w, f.param, f.body, false, r.sent)
+          else
+            r = expr(r.w, a.value, r.sent)
+        _ => r = expr(r.w, a.value, r.sent)
+  match get(r.w.sums, name)
+    Sum g =>
+      var late = g.late
+      if r.sent
+        late = g.writes
+      one = r.w.sum
+      after = r.w with sum: Sum(sends: one.sends || g.sends, writes: add(one.writes, g.writes), late: add(one.late, late))
+      return Step(w: after, sent: r.sent || g.sends)
+    NoKey => return r
+
+fn method(w: Walk, object: Expr, name: String, args: List<Arg>, s: Bool) -> Step
+  var r = expr(w, object, s)
+  if name == "serve"
+    if len(args) == 1
+      match at(args, 0).value.kind
+        Lambda f => return Step(w: serve(r.w, f.param, f.body), sent: r.sent)
+        _ => r = Step(w: (r.w with open: true), sent: r.sent)
+    else
+      r = Step(w: (r.w with open: true), sent: r.sent)
+  if len(args) > 1 && len(args.filter(a => is_named(a))) > 0
+    r = again(r.w, PartArgs(args: args), r.sent)
+  else
+    for a in args
+      match a.value.kind
+        Lambda f => r = inline(r.w, f.param, f.body, name == "transaction", r.sent)
+        _ => r = expr(r.w, a.value, r.sent)
+  return effect(r.w, object, name, args, r.sent)
+
+// Lambda, której nikt tu nie woła: trafia do zmiennej, listy albo funkcji.
+fn loose(w: Walk, param: String, body: LambdaBody, s: Bool) -> Step
+  outer = w.sum
+  r = inline((w with sum: no_sum()), param, body, false, s)
+  one = r.w.sum
+  var g = r.w with open: r.w.open || one.sends || not is_empty(one.writes)
+  sum = Sum(sends: outer.sends || one.sends, writes: add(outer.writes, one.writes), late: add(outer.late, one.late))
+  return Step(w: (g with sum: sum), sent: r.sent)
+
+fn expr(w: Walk, e: Expr, s: Bool) -> Step
+  match e.kind
+    HtmlLit h =>
+      var r = Step(w: w, sent: s)
+      for x in h.parts
+        match x
+          HtmlValue v => r = expr(r.w, v.value, r.sent)
+          HtmlText => _ = x
+      return r
+    ListLit l => return exprs(w, l.items, s)
+    Call c => return call(w, c.name, c.args, s)
+    MethodCall m => return method(w, m.object, m.name, m.args, s)
+    FieldOf f => return expr(w, f.object, s)
+    NotOp n => return expr(w, n.value, s)
+    Negate n => return expr(w, n.value, s)
+    TryOp t => return expr(w, t.value, s)
+    IsType t => return expr(w, t.value, s)
+    Binary b => return exprs(w, [b.left, b.right], s)
+    AsType a =>
+      c = expr(w, a.value, s)
+      match a.alt
+        ValueAlt v =>
+          r = expr(c.w, v.value, c.sent)
+          return Step(w: r.w, sent: c.sent || r.sent)
+        BlockAlt b =>
+          r = stmts(c.w, b.steps, c.sent)
+          return Step(w: r.w, sent: c.sent || r.sent)
+        ReturnAlt x =>
+          match x.value
+            Expr v => return Step(w: expr(c.w, v, c.sent).w, sent: c.sent)
+            NoExpr => return c
+        NoAlt => return c
+    WithFields x => return exprs(w, [x.value] + x.fields.map(f => f.value), s)
+    Lambda f => return loose(w, f.param, f.body, s)
+    _ => return Step(w: w, sent: s)
+
+// Podsumowanie funkcji przy obecnych podsumowaniach tych, które woła.
+fn func(w: Walk, d: FnDecl, steps: List<Stmt>) -> Walk
+  var db = empty_map()
+  for p in d.params
+    match p.shape
+      NamedType t =>
+        if t.name == "Db" || t.name == "DbRead"
+          db = put(db, p.name, true)
+      UnionType => _ = p
+  return stmts((w with sum: no_sum(), db: db, consts: empty_map(), vars: empty_map()), steps, false).w
+
+fn same_cols(a: Cols, b: Cols) -> Bool
+  return a.every == b.every && len(a.names) == len(b.names)
+
+// Podsumowania tylko rosną, więc wystarczy porównać rozmiary.
+fn same(a: Sum, b: Sum) -> Bool
+  return a.sends == b.sends && same_cols(a.writes, b.writes) && same_cols(a.late, b.late)
+
+fn analyze(env: names.Env) -> Walk
+  all = sorted(keys(env.fns))
+  var sums = empty_map()
+  for name in all
+    sums = put(sums, name, no_sum())
+  var w = Walk(env: env, sums: sums, sum: no_sum(), db: empty_map(), consts: empty_map(), vars: empty_map(), served: no_cols(), open: false)
+  var changed = true
+  while changed
+    changed = false
+    for name in all
+      match names.find_fn(env, name)
+        names.FnEntry f =>
+          match f.imp
+            names.FnSource i =>
+              match i.decl.body
+                Body b =>
+                  w = func(w, i.decl, b.steps)
+                  if not same(get(w.sums, name) as Sum or no_sum(), w.sum)
+                    w = w with sums: put(w.sums, name, w.sum)
+                    changed = true
+                NoBody => _ = i
+            names.NoFn => _ = f
+        NoKey => _ = name
+  return w
+
+// Czy program ma serwer i coś, przez co może wysłać.
+fn applies(p: load.Project) -> Bool
+  kinds = load.section(p.toml, "resources").map(e => load.toml_text(e.value, "type") as String or "")
+  return contains(kinds, "Server") && (contains(kinds, "Http") || contains(kinds, "Mailer"))
+
+fn result(w: Walk) -> Cols
+  return Cols(every: w.open || w.served.every, names: w.served.names)
+
+fn collections(p: load.Project, env: names.Env) -> Collections
+  if not applies(p)
+    return Unknown
+  found = result(analyze(env))
+  if found.every
+    return Unknown
+  return Known(list: sorted(keys(found.names)))
+
+fn dump(p: load.Project, env: names.Env) -> String
+  w = analyze(env)
+  var out = ""
+  for name in sorted(keys(w.sums))
+    s = get(w.sums, name) as Sum or no_sum()
+    if s.sends || not is_empty(s.writes) || not is_empty(s.late)
+      var sends = "nie"
+      if s.sends
+        sends = "tak"
+      out = out + name + ": wysyła " + sends + ", zapisuje " + cols_text(s.writes) + ", po wysłaniu " + cols_text(s.late) + "\n"
+  out = out + "serve: " + cols_text(w.served) + "\n"
+  if w.open
+    out = out + "nie wiadomo, co się wykona\n"
+  if not applies(p)
+    return out + "wynik: nie dotyczy\n"
+  return out + "wynik: " + cols_text(result(w)) + "\n"

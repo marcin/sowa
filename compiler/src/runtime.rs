@@ -8598,6 +8598,9 @@ pub struct Spec {
     pub input: Option<&'static str>,
     pub cors: Option<&'static str>,
     pub public: Option<Public>,
+    // Tylko Server: kolekcje, które zapytanie może zapisać po wysłaniu czegoś na zewnątrz (late.rs).
+    // Posortowane. None: nie wiadomo, więc każda.
+    pub late: Option<&'static [&'static str]>,
 }
 
 // Nazwa i funkcja tworząca zasób danego typu. Generator wpisuje samą nazwę.
@@ -8642,7 +8645,7 @@ pub fn mk_mailer(sp: &Spec) -> R {
 pub const LISTEN: &str = "127.0.0.1:7777";
 #[cfg(not(sowa_mini))]
 pub fn mk_server(sp: &Spec) -> R {
-    let site = Site { listen: sp.listen.unwrap_or(LISTEN), cors: sp.cors, public: sp.public };
+    let site = Site { listen: sp.listen.unwrap_or(LISTEN), cors: sp.cors, public: sp.public, late: sp.late };
     Ok(V::Cap(Rc::new(Cap::Server(site, serve))))
 }
 pub fn mk_small(sp: &Spec) -> R {
@@ -8685,6 +8688,8 @@ pub struct Site {
     listen: &'static str,
     cors: Option<&'static str>,
     public: Option<Public>,
+    #[allow(dead_code)]
+    late: Option<&'static [&'static str]>,
 }
 
 // Katalog `static` z Server albo Files: czytany z dysku przy każdym żądaniu i odczycie (`sowa run`) albo

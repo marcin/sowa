@@ -24,7 +24,7 @@ fn fail(terminal: Terminal, message: String, code: Int)
 fn dump(stage: String, path: String, files: Files) -> String | DumpError
   file_stages = ["tokens", "tree", "exprs", "block"]
   ir_stages = ["ir", "tidy", "code"]
-  project_stages = ["project", "load", "names", "types", "check", "uses", "errors", "moves", "data"]
+  project_stages = ["project", "load", "names", "types", "check", "uses", "errors", "late", "moves", "data"]
   if contains(file_stages, stage) || (contains(ir_stages, stage) && files.list(path) is FileError)
     match files.read(path)
       String source => return dump_file(stage, source, path)
@@ -106,6 +106,7 @@ fn dump_project(stage: String, p: load.Project, env: names.Env, files: Files) ->
       match checking.problems(p, env, [], false)
         checking.BrokenLibraries broken => return lines("błąd", broken.errors)
         checking.Checked done => return lines("uwaga", done.warnings) + lines("błąd", done.errors)
+    "late" => return late_saves.dump(p, env)
     "moves" => return moves.dump(env)
     _ =>
       match lower.lower_program(p, env, checking.resource_names(p, "resources"), [], true, builder.helper_names(), files)

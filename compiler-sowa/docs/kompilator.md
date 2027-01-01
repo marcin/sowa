@@ -37,6 +37,7 @@ w którym miejscu zaczyna się różnica. Listę kroków ma `dump`.
 | `docslock` | które opisy człowiek już przejrzał | `docslock.rs` |
 | `facts` | małe pytania o drzewo i stałe, z których korzysta generator | `codegen_rs.rs`, `runtime.rs` |
 | `moves` | który odczyt zmiennej jest ostatni, więc zabiera wartość zamiast ją kopiować | `moves.rs` |
+| `late_saves` | które kolekcje zapytanie może zapisać po wysłaniu czegoś na zewnątrz | `late.rs` |
 | `lower` | drzewo → kod pośredni (`ir.sowa`) | `native/{lower,expr,call,flow,func,data,program}.rs` |
 | `tidy` | krótszy kod pośredni | `native/{opt,inline,choose,reuse}.rs` |
 | `machine` | kod pośredni → rozkazy procesora ARM64 | `native/arm.rs` |

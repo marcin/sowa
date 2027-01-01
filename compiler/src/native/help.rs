@@ -1119,6 +1119,7 @@ fn spec(r: &mut Rd) -> (&'static str, Spec) {
         input: o(),
         cors: o(),
         public: None,
+        late: None,
     };
     let fake = r.n();
     if fake != 0 {
@@ -1136,6 +1137,11 @@ fn spec(r: &mut Rd) -> (&'static str, Spec) {
             let v: Vec<(&'static str, &'static [u8])> = (0..r.n()).map(|_| (r.s(), r.bytes())).collect();
             sp.public = Some(Public::Files(Box::leak(v.into_boxed_slice())));
         }
+    }
+    // Tylko Server ma to w danych: 0 to None, a 1 to lista.
+    if sp.ty == "Server" && r.n() != 0 {
+        let v: Vec<&'static str> = (0..r.n()).map(|_| r.s()).collect();
+        sp.late = Some(Box::leak(v.into_boxed_slice()));
     }
     (name, sp)
 }
