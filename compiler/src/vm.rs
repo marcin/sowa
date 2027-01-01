@@ -799,10 +799,12 @@ struct Cx {
     // Wspólny typ wartości z return poza końcem funkcji oraz z `try` i `or return`.
     ret: Kt,
     catch: bool,
+    // Kroki testu: linia, która nie jest przypisaniem, jest sprawdzeniem, także w pętli, w `if` i w lambdzie.
+    steps: bool,
 }
 impl Cx {
     fn new(file: &'static str) -> Cx {
-        Cx { file, func: None, params: None, scopes: vec![vec![]], depth: 0, max: 0, refs: vec![], ret: Kt::Never, catch: false }
+        Cx { file, func: None, params: None, scopes: vec![vec![]], depth: 0, max: 0, refs: vec![], ret: Kt::Never, catch: false, steps: false }
     }
     fn slots(&mut self, n: usize) -> usize {
         let s = self.depth;
@@ -1284,7 +1286,7 @@ impl<'a> Vm<'a> {
     ) -> (Rc<Lam>, Vec<usize>) {
         let mut names: Vec<String> = names.into_iter().filter(|n| cx.find(n).is_some()).collect();
         names.sort();
-        let mut c = Cx { func: cx.func, ..Cx::new(cx.file) };
+        let mut c = Cx { func: cx.func, steps: cx.steps, ..Cx::new(cx.file) };
         self.declare(&mut c, param, pkey, pt);
         let mut from = vec![];
         for n in &names {
@@ -1433,6 +1435,7 @@ impl<'a> Vm<'a> {
                 let x = into_v(e);
                 S::R(Box::new(move |f| Ok(Some(x(f)?))))
             }
+            Stmt::Expr { expr, .. } if cx.steps => S::A(self.assertion(expr, cx)),
             Stmt::Expr { expr, .. } => {
                 let x = into_v(self.ex(expr, cx));
                 S::A(Box::new(move |f| {
@@ -2956,15 +2959,10 @@ impl<'a> Vm<'a> {
                     g.declare(&mut cx, r, r as *const String as usize, &Kt::Dyn);
                 }
             }
+            cx.steps = true;
             let mut v = vec![];
             for s in stmts {
-                v.push((
-                    match s {
-                        Stmt::Expr { expr, .. } => S::A(g.assertion(expr, &mut cx)),
-                        s => g.stmt(s, &mut cx),
-                    },
-                    None,
-                ));
+                v.push((g.stmt(s, &mut cx), None));
             }
             (ret_st(steps(v)), cx.max, cx.dirty(0, cx.max), from)
         });
@@ -2999,8 +2997,9 @@ impl<'a> Vm<'a> {
                 })
             }
             _ => {
+                let check = if self.env.no_result(expr) { rt::check_done } else { rt::check };
                 let a = into_v(self.ex(expr, cx));
-                Box::new(move |f| Ok(rt::check(a(f)?, src)?))
+                Box::new(move |f| Ok(check(a(f)?, src)?))
             }
         }
     }
