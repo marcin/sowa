@@ -3751,9 +3751,9 @@ impl<'a> Gen<'a> {
             }
             let rt = match name {
                 "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join"
-                | "char" | "to_hex" => Rt::Str,
+                | "char" | "to_hex" | "password_hash" => Rt::Str,
                 "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => Rt::Int,
-                "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Rt::Bool,
+                "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" | "password_matches" => Rt::Bool,
                 "bytes" | "to_bytes" | "slice" => Rt::Bytes,
                 "replace_at" => match first {
                     Some(t @ (Rt::Bytes | Rt::List(_))) => t,

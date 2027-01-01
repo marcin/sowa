@@ -807,9 +807,9 @@ fn builtin_dyn(c: Ctx, s: Low, name: String, arity: Int, vs: List<Val>) -> MadeV
   return coerce(c, m.state, v, k)
 
 fn builtin_kind(name: String, vs: List<Val>) -> Kind
-  if contains(["to_string", "to_json", "trim", "lower", "upper", "remove", "drop_prefix", "pad_left", "join", "char", "to_hex"], name)
+  if contains(["to_string", "to_json", "trim", "lower", "upper", "remove", "drop_prefix", "pad_left", "join", "char", "to_hex", "password_hash"], name)
     return KText
-  if contains(["has_key", "starts_with", "contains", "matches", "only_digits", "nip_checksum_ok", "valid_email"], name)
+  if contains(["has_key", "starts_with", "contains", "matches", "only_digits", "nip_checksum_ok", "valid_email", "password_matches"], name)
     return KBool
   if contains(["segments", "split", "chars"], name)
     return KList(item: KText)

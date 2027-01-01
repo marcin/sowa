@@ -1055,6 +1055,8 @@ builtins! {
     b_shift_left_ b_shift_left(a, b);
     b_shift_right_ b_shift_right(a, b);
     b_empty_map_ b_empty_map();
+    b_password_hash_ b_password_hash(a, b);
+    b_password_matches_ b_password_matches(a, b);
 }
 
 // ---------- start programu ----------

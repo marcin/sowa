@@ -2645,9 +2645,9 @@ impl<'a> Vm<'a> {
         }
         let (args, ts) = self.items_by(call_order(name, items), items, cx);
         let t = match name {
-            "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" | "to_hex" => Kt::Str,
+            "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" | "to_hex" | "password_hash" => Kt::Str,
             "len" => Kt::Int,
-            "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Kt::Bool,
+            "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" | "password_matches" => Kt::Bool,
             "segments" | "split" | "chars" => Kt::list(Kt::Str),
             "bytes" | "to_bytes" | "slice" => Kt::Bytes,
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),
@@ -2692,6 +2692,8 @@ impl<'a> Vm<'a> {
             "starts_with" => Some(rt::b_starts_with),
             "contains" => Some(rt::b_contains),
             "matches" => Some(rt::b_matches),
+            "password_hash" => Some(rt::b_password_hash),
+            "password_matches" => Some(rt::b_password_matches),
             "at" => Some(rt::b_at),
             "join" => Some(rt::b_join),
             "split" => Some(rt::b_split),

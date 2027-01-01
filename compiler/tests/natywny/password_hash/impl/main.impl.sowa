@@ -1,0 +1,13 @@
+// Skróty policzone przez OpenSSL i skrót z dokumentacji passlib.
+fn main(terminal: Terminal, random: Random)
+  salt = "abcdefghijklmnopqrstuvwxyz234567"
+  terminal.write(password_hash("zażółć", salt) + "\n" + password_hash("", salt) + "\n")
+  long = join([1, 2, 3, 4, 5, 6, 7, 8].map(n => "0123456789" + to_string(n)), "")
+  terminal.write(password_hash(long, salt) + "\n")
+  passlib = "$scrypt$ln=16,r=8,p=1$aM15713r3Xsvxbi31lqr1Q$nFNh2CVHVjNldFVKDHDlm4CbdRSCdEBsjjJxD+iCs5E"
+  terminal.write(to_string(password_matches("password", passlib)) + to_string(password_matches("Password", passlib)) + "\n")
+  first = password_hash("tajne", random.token())
+  second = password_hash("tajne", random.token())
+  terminal.write(to_string(first == second) + to_string(password_matches("tajne", first) && password_matches("tajne", second)) + "\n")
+  terminal.write(to_string(password_matches("", "")) + "\n")
+  terminal.write(password_hash("tajne", "sól"))

@@ -717,6 +717,8 @@ fn zle_argumenty_funkcji_wbudowanych() {
   d2 = distinct(xs, xs) // błąd: distinct & argument
   d3 = contains("a") // błąd: contains & argument
   d4 = join(xs) // błąd: join & argument
+  d5 = password_hash("a") // błąd: password_hash & argument
+  d6 = password_matches("a", "b", "c") // błąd: password_matches & argument
   return true
 "#,
     );
@@ -779,6 +781,9 @@ fn zle_argumenty_funkcji_wbudowanych() {
   g2 = contains(b, 1) // błąd: contains & Bytes & at(
   g3 = join(m, ",") // błąd: join & Map & keys(m)
   g4 = join(b, ",") // błąd: join & Bytes & to_text
+  g5 = password_hash(b, "a") // błąd: password_hash & String & Bytes
+  g6 = password_hash("a", 1) // błąd: password_hash & String & Int
+  g7 = password_matches("a", xs) // błąd: password_matches & String & List
   return true
 "#,
     );

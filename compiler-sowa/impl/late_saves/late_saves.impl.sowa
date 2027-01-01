@@ -273,6 +273,9 @@ fn call(w: Walk, name: String, args: List<Arg>, s: Bool) -> Step
           else
             r = expr(r.w, a.value, r.sent)
         _ => r = expr(r.w, a.value, r.sent)
+  // W serwerze hasło liczy osobny wątek, a inne zapytania idą dalej, więc to też czekanie.
+  if not user && (name == "password_hash" || name == "password_matches")
+    return Step(w: (r.w with sum: (r.w.sum with sends: true), sends: true), sent: true)
   match get(r.w.sums, name)
     Sum g =>
       var late = g.late

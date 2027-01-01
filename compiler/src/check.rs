@@ -1812,8 +1812,8 @@ impl<'a> Ck<'a> {
                         let k = self.lambda_ty(args.get(1).map(|a| &a.value), self.elem(&l), sc);
                         Some(k.map_or(named("Map"), |k| map_of(k, l)))
                     }
-                    "to_hex" | "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" => n("String"),
-                    "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => n("Bool"),
+                    "password_hash" | "to_hex" | "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" => n("String"),
+                    "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" | "password_matches" => n("Bool"),
                     "segments" | "split" | "chars" => Some(list_of(n("String"))),
                     "at" => match arg(0, sc)? {
                         t if self.base(&t, 0).as_deref() == Some("Bytes") => n("Int"),
@@ -2483,6 +2483,7 @@ impl<'a> Ck<'a> {
         const NUM: &[&str] = &["Int", "Money", "Float"];
         let want: &[&[&str]] = match name {
             "parse_float" | "parse_date" | "to_bytes" => &[&["String"]],
+            "password_hash" | "password_matches" => &[&["String"], &["String"]],
             "to_float" | "floor" | "abs" => &[NUM],
             "round" => &[NUM, &["Int"]],
             "to_money" => &[&["Int", "Float"], &["Int"]],

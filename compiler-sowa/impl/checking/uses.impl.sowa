@@ -187,7 +187,7 @@ fn is_newer(name: String) -> Bool
     "parse_date", "NotADate", "parse_float", "to_float", "to_money", "floor", "abs", "sqrt",
     "empty_map", "get", "put", "drop_key", "has_key", "keys", "values", "group_by",
     "bytes", "to_bytes", "to_text", "to_hex", "slice", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right",
-    "replace_at"
+    "replace_at", "password_hash", "password_matches"
   ], name)
 
 // ---------- instrukcje ----------
