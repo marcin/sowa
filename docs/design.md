@@ -1318,7 +1318,7 @@ agent = "sowa-reviewer"   # konto agenta-recenzenta
 
 ### Błędy
 
-Możliwe błędy są częścią typu wyniku i zapisuje się je przez `|`.
+Możliwe błędy są częścią typu wyniku i zapisuje się je przez `|`. Pierwsza możliwość to zwykły wynik, a błędem jest każdy wariant i rekord po niej, np. `NoStock` z polem `left` w `-> Int | NoStock`.
 
 ```
 type PaymentError = CardDeclined | NoFunds | Timeout

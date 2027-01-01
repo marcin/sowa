@@ -1333,7 +1333,7 @@ impl<'a> Ck<'a> {
                 let all = self.env.leaves(own);
                 let tries = self.can_try() && (cap.is_empty() || CAP_TRY.iter().any(|(c, m, _)| name == format!("{}.{}", c, m)));
                 // Unia pod własną nazwą, np. `type Saving = Saved | DiskFull`, nie mówi, co jest błędem.
-                let named = errs.is_empty() && all.len() > 1 && all.iter().any(|l| self.env.variants.contains_key(l));
+                let named = errs.is_empty() && all.len() > 1 && all.iter().any(|l| self.env.may_be_error(l));
                 if errs.is_empty() && !named {
                     return;
                 } else if item.is_some() {
@@ -1388,10 +1388,14 @@ impl<'a> Ck<'a> {
             _ => return false,
         };
         let Some(t) = self.ty(e, sc) else { return false };
-        let (errs, vals): (Vec<String>, Vec<String>) = self.env.leaves(&t).into_iter().partition(|l| self.env.variants.contains_key(l));
+        let mut left = self.env.leaves(&t);
+        // Wartością jest pierwsza możliwość, która nie jest wariantem. Rekord po niej to błąd.
+        let Some(value) = left.iter().position(|l| !self.env.variants.contains_key(l)) else { return false };
+        left.remove(value);
         let room = want.map(|w| self.env.leaves(w)).unwrap_or_default();
-        let left: Vec<String> = errs.into_iter().filter(|l| !room.contains(l)).collect();
-        if vals.is_empty() || left.is_empty() {
+        let base = |l: &str| self.base(&named(l), 0);
+        left.retain(|l| self.env.may_be_error(l) && !room.iter().any(|w| w == l || base(l).is_some_and(|b| base(w) == Some(b))));
+        if left.is_empty() {
             return false;
         }
         let val = t.alts().first().map(|v| v.to_string()).unwrap_or_default();

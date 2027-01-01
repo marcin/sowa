@@ -209,6 +209,8 @@ W teście `twice(x) == 5` w osobnej linii jest sprawdzeniem. W zwykłej funkcji,
 
 Unia pod własną nazwą, np. `type Saving = Saved | DiskFull`, nie mówi, który wariant jest błędem, więc jej też nie wolno pominąć. Komunikat wymienia wtedy wszystkie warianty.
 
+Błędem bywa też rekord, np. `type NoStock` z polem `left` w `-> Int | NoStock`. Na początku reguła szukała tylko wariantów, więc taki błąd ginął. Przechodził też użyty jako wartość: `1 + take(2)` przerywało program dopiero w działaniu. Teraz oba miejsca traktują rekord tak jak wariant, a pierwsza możliwość w typie to zwykły wynik, tak jak w `try`.
+
 Gdy taka linia kończy funkcję albo lambdę, która ma coś zwrócić, brakuje w niej `return`. Zgłasza ją wtedy tylko reguła [drogi bez `return`](#droga-bez-return-to-błąd-2027-01-01), żeby jedna linia nie dostała dwóch różnych rad.
 
 W 243 projektach (przykłady, testy, narzędzia i biblioteki) nie było ani jednego takiego miejsca, więc reguła niczego w nich nie zmienia.
@@ -217,6 +219,8 @@ W 243 projektach (przykłady, testy, narzędzia i biblioteki) nie było ani jedn
 
 - **Ostrzeżenie zamiast błędu.** Program, który zgubił błąd, wygląda jak program, który działa, a ostrzeżenie łatwo przeoczyć.
 - **Zgłaszanie każdego pominiętego wyniku.** Funkcja, która zapisuje do bazy i zwraca liczbę wierszy, bywa wołana tylko dla zapisu. Liczba nie mówi, że coś się nie udało.
+- **Każda druga możliwość w typie.** `-> Int | String` to dwie zwykłe wartości i żadna nie mówi, że coś się nie udało. Taki wynik wolno pominąć.
+- **Zakaz błędów z polami, które nie są wariantami.** Rekord z opisem błędu czyta się tak samo jak wariant z polami, a programy już go używają.
 - **Tylko unie zapisane wprost w sygnaturze.** Wystarczyłoby nadać unii nazwę, żeby reguła przestała działać.
 
 ### Błąd, który nie ma znaczenia

@@ -5,6 +5,8 @@
 mod fields;
 #[path = "wspolne/stored.rs"]
 mod stored;
+#[path = "wspolne/lost.rs"]
+mod lost;
 mod wspolne;
 use std::collections::BTreeMap;
 use wspolne::*;
@@ -1154,6 +1156,13 @@ fn w_lambdzie(items: List<String>, db: Db) -> Int
   return len(out)
 "#;
     check("blad-bez-return", &format!("{}{}", TYPES, unreturned));
+}
+
+// Błędem bywa też rekord. Nie ginie ani w osobnej linii, ani użyty jako wartość.
+#[test]
+fn pominiety_blad_ktory_jest_rekordem() {
+    check("rekord-zle", lost::WRONG);
+    check("rekord-dobre", lost::RIGHT);
 }
 
 #[test]
