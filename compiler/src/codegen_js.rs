@@ -190,10 +190,10 @@ impl Gen<'_> {
         };
         let Some(c) = cond else { return base };
         cx.scopes.push(HashSet::new());
-        cx.declare(&c.param);
-        let body = self.expr(&c.expr, cx);
+        cx.declare(VALUE);
+        let body = self.expr(c, cx);
         cx.scopes.pop();
-        format!("$refine({}, ({}) => {}, {})", base, v(&c.param), body, js_str(&t.to_string()))
+        format!("$refine({}, ({}) => {}, {})", base, v(VALUE), body, js_str(&t.to_string()))
     }
 
     // Wariant z programu albo z runtime.js.
