@@ -15,14 +15,15 @@ test Poprawny projekt liczy swoje pliki w wybranym języku
   files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
   files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n") is FileSaved
   files.write("app/src/other.sowa", "fn one() -> Int\n  example one() == 1\n") is FileSaved
+  files.write("app/src/types.sowa", "type Age = Int\n") is FileSaved
   files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(one()))\n") is FileSaved
   files.write("app/impl/other.impl.sowa", "fn one() -> Int\n  return 1\n") is FileSaved
   files.write("app/tests/other.test.sowa", "test Jeden\n  one() == 1\n") is FileSaved
   english = run_main(args: ["check", "app"])
-  english.output == "app: OK (2 .sowa files, 2 .impl.sowa files, 1 .test.sowa file, 0 files in docs/)\n"
+  english.output == "app: OK (3 .sowa files, 2 .impl.sowa files, 1 .test.sowa file, 0 files in docs/)\n"
   english.code == 0
   polish = run_main(args: ["check", "app", "--lang", "pl"])
-  polish.output == "app: w porządku (2 pliki .sowa, 2 pliki .impl.sowa, 1 plik .test.sowa, 0 plików w docs/)\n"
+  polish.output == "app: w porządku (3 pliki .sowa, 2 pliki .impl.sowa, 1 plik .test.sowa, 0 plików w docs/)\n"
 
 test Nieznany język to złe wywołanie
   r = run_main(args: ["check", "--lang", "de"])
@@ -64,3 +65,23 @@ test Wariant wbudowany nie ma pliku, w którym go zdefiniowano
   starts_with(run_main(args: ["check", "app"]).errors, english) == true
   polish = "błąd: src/main.sowa:3: wariant NotText jest już zdefiniowany (wbudowany); "
   starts_with(run_main(args: ["check", "app", "--lang", "pl"]).errors, polish) == true
+
+test Drugi katalog to złe wywołanie
+  r = run_main(args: ["check", "app", "inny"])
+  starts_with(r.errors, "unexpected argument inny ") == true
+  r.code == 2
+
+test Zepsuty sowa.toml kończy się kodem 1
+  files.write("app/sowa.toml", "[project\n") is FileSaved
+  r = run_main(args: ["check", "app"])
+  starts_with(r.errors, "error: sowa.toml:1: ") == true
+  r.code == 1
+
+test Biblioteki nie da się zbudować
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n") is FileSaved
+  files.write("app/src/app.sowa", "fn one() -> Int\n  example one() == 1\n") is FileSaved
+  files.write("app/impl/app.impl.sowa", "fn one() -> Int\n  return 1\n") is FileSaved
+  run_main(args: ["check", "app"]).code == 0
+  r = run_main(args: ["build", "app"])
+  starts_with(r.errors, "app: this is a library, so there is no program to run") == true
+  r.code == 1
