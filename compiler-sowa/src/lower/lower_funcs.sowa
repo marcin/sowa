@@ -30,6 +30,9 @@ fn keep_gen(s: Low, id: Int) -> Low
 fn scope_vars(s: Low) -> List<Var>
   desc Wszystkie widoczne zmienne.
 
+fn loose(params: List<Kind>, dyns: List<Bool>) -> List<Kind>
+  desc Rodzaje parametrów, z których wskazane są KDyn.
+
 fn call_sig(c: Ctx, s: Low, id: Int, back: Kind, params: List<Kind>, lent: List<Bool>, vs: List<Val>) -> MadeVal
   desc Wywołanie funkcji programu z argumentami właściwych rodzajów.
 

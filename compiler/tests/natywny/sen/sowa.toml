@@ -1,0 +1,6 @@
+[project]
+name = "sen"
+
+[resources]
+clock = { type = "Clock", now = "2024-02-28T23:59:58" }
+real = { type = "Clock" }

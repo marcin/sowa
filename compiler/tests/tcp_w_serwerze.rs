@@ -34,7 +34,7 @@ fn handle(req: Request, net: Tcp, other: Tcp, db: Db) -> Response
     ["two", a, b] => return Ok(body: ask(a, net) + " " + ask(b, net))
     ["half", what] => return Ok(body: half(what, net))
     ["later", what, pause] => return Ok(body: later(what, pause, net, other))
-    ["inside", what] => return Ok(body: db.transaction(tx => ask(what, net)))
+    ["inside", what] => return Ok(body: inside(what, net, db))
     ["count", what] => return Ok(body: counted(what, net, db))
     ["big", what] => return Ok(body: big(what, net))
     _ => return NotFound
@@ -53,6 +53,11 @@ fn ask(what: String, net: Tcp) -> String
   got = net.ask(to_bytes(what + "\n")) as Bytes or return "błąd"
   net.done()
   return trim(to_text(got) as String or "?")
+
+// `check` zabrania czekać w transakcji, ale nie śledzi lambdy schowanej w liście. Taki program też ma działać.
+fn inside(what: String, net: Tcp, db: Db) -> String
+  hidden = [w => ask(w, net)]
+  return db.transaction(tx => at([what].map(at(hidden, 0)), 0))
 
 // Nie kończy rozmowy, więc następne żądanie nie może dostać tego połączenia.
 fn half(what: String, net: Tcp) -> String

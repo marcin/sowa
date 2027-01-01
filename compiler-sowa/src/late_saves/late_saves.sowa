@@ -1,6 +1,7 @@
 desc
-  Które kolekcje jedno zapytanie może zapisać po tym, jak coś wysłało przez Http albo Mailer. Runtime
-  pilnuje tylko tych kolekcji. Wynik może zawierać za dużo, ale nigdy za mało.
+  Które kolekcje jedno zapytanie może zapisać po tym, jak coś wysłało przez Http, Mailer albo Tcp.
+  Runtime pilnuje tylko tych kolekcji. Wynik może zawierać za dużo, ale nigdy za mało. `clock.sleep` liczy
+  się jak wysłanie, bo w czasie snu serwer też obsługuje inne zapytania.
   Odpowiada compiler/src/late.rs.
 
 type Cols
@@ -9,13 +10,13 @@ type Cols
   every: Bool
   names: Map<String, Bool>
 
-type Collections = Unknown | Known(list: List<String>)
-  desc Pole `late` zasobu Server. Unknown: pilnowana jest każda kolekcja.
+type Collections = NotNeeded | Known(list: List<String>)
+  desc
+    Pole `late` zasobu Server. NotNeeded: program nie ma serwera albo niczego nie wysyła. Samo "*" na
+    liście to każda kolekcja.
 
 fn collections(p: load.Project, env: names.Env) -> Collections
-  desc
-    Posortowane nazwy kolekcji. Unknown: program nie ma serwera i czegoś, przez co może wysłać, albo nie
-    wiadomo, które to kolekcje.
+  desc Nazwy kolekcji na liście są posortowane.
 
 fn dump(p: load.Project, env: names.Env) -> String
   desc `sowa dump late`: podsumowania funkcji, które coś wysyłają albo zapisują, i wynik.

@@ -21,6 +21,13 @@ test Kurier nie zna przyjętego zlecenia
   zamow_kuriera(3, clock, kurier) == KurierZawiodl
   handle(Request(method: Post, path: "/wolne", body: ""), db, clock, kurier) == Ok(body: Wynik(wynik: "kurier gotowy"))
 
+// Zegar w testach przesuwa się o czas clock.sleep, a test nie czeka.
+
+test Po 10 sekundach żądanie przestaje czekać na kuriera
+  start = clock.now()
+  zamow_kuriera(5, clock, kurier) == KurierZawiodl
+  sekundy_od(start, clock.now()) == 10
+
 test Adresy paczek
   handle(Request(method: Post, path: "/paczki", body: ""), db, clock, kurier) == Created(body: Paczka(numer: 1, nadana: false))
   handle(Request(method: Post, path: "/paczki/1/nadaj", body: ""), db, clock, kurier) == Ok(body: Wynik(wynik: "nadana"))
@@ -67,7 +74,7 @@ test Adresy wpisów
   handle(Request(method: Post, path: "/wpisy", body: "{}"), db, clock, kurier) is BadRequest
   handle(Request(method: Get, path: "/wpisy", body: ""), db, clock, kurier) == Ok(body: [Wpis(numer: 1, tresc: "hej")])
 
-// Zegar w testach stoi (10:00:00), więc inne chwile czyta się z tekstu.
+// Zegar w testach stoi na 10:00:00, więc inne chwile czyta się z tekstu.
 
 test Sekundy liczą się przez minuty, godziny i północ
   przed = "{\"przyjete\":\"2026-09-26T23:59:59\"}" as Wpisane or return false
