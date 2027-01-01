@@ -84,7 +84,7 @@ Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 Opisy do przejrzenia (docs.lock): user/invoices.md#rabat
 ```
 
-Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe (tabela w [design.md](design.md#sowa-review)). Nie trzeba niczego ustawiać: nowe uprawnienie jest zawsze na górze, bo zawsze znaczy „kod może zrobić coś, czego wcześniej nie mógł”.
+Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe (tabela w [design.md](design.md#sowa-review)). W bibliotece przed rozszerzeniem stoi jeszcze „psuje aplikacje”, a na końcu raportu [numer następnej wersji](libraries.md#numer-wersji). Nie trzeba niczego ustawiać: nowe uprawnienie jest zawsze na górze, bo zawsze znaczy „kod może zrobić coś, czego wcześniej nie mógł”.
 
 **Osłabienie sprawdza solver.** Dla każdego zmienionego warunku `sowa review` pyta, czy stary warunek wynika z nowego:
 
@@ -92,7 +92,7 @@ Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie,
 - nie wynika: warunek jest luźniejszy, a solver podaje kontrprzykład, np. „dopuszcza 101”,
 - solver nie wie, np. przy arytmetyce nieliniowej: zmiana trafia do osłabień z dopiskiem „nie udało się porównać”.
 
-Kierunek zależy od miejsca. Luźniejszy warunek w definicji typu albo w wyniku to osłabienie, bo reszta programu na nim polega. Luźniejszy warunek na parametrze to rozszerzenie: funkcja przyjmuje więcej danych, co widać, ale nic nie psuje. Ostrzejszy warunek na parametrze wyłapie kompilator u każdego wywołującego.
+Kierunek zależy od miejsca. Luźniejszy warunek w definicji typu albo w wyniku to osłabienie, bo reszta programu na nim polega. Luźniejszy warunek na parametrze to rozszerzenie: funkcja przyjmuje więcej danych, co widać, ale nic nie psuje. Ostrzejszy warunek na parametrze wyłapie kompilator u każdego wywołującego. Aplikacji, które używają biblioteki, jej autor nie widzi, więc w bibliotece taka zmiana ma kategorię „psuje aplikacje”.
 
 Osłabieniem jest też zamiana `proof` na `property`: twierdzenie zostaje to samo, ale zamiast dowodu jest tylko 100 losowych przypadków. Zamiana w drugą stronę to zwykła zmiana.
 
@@ -296,7 +296,7 @@ Dlatego agent-recenzent w Sowie nie decyduje o tym, co może zatwierdzić. Decyd
 
 | Kategoria w `sowa review` | Kto zatwierdza |
 |---|---|
-| uprawnienie, osłabienie, usunięty test, zmiana w `docs.lock` | tylko człowiek; agent-recenzent pisze uwagi w PR |
+| uprawnienie, osłabienie, usunięty test, „psuje aplikacje”, zmiana w `docs.lock` | tylko człowiek; agent-recenzent pisze uwagi w PR |
 | rozszerzenie, zwykłe | agent-recenzent albo człowiek |
 
 Warunki, żeby to działało:

@@ -86,6 +86,7 @@ commands:
                         a library already listed it changes the version; it runs nothing from the library
   review --base REF     changes in the spec since REF (a branch or a commit), the riskiest first:
                         permission, weakened, deleted test, extended, ordinary;
+                        in a library also \"breaks apps\" and the next version number;
                         with --mutate also mutation tests of functions from the changed impl/ files
   review --confirm-docs[=SECTION]
                         records in docs.lock that the docs (all that are waiting, or SECTION, e.g.
@@ -140,6 +141,7 @@ polecenia:
                         biblioteki zmienia wersję; niczego z niej nie uruchamia
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
                         ryzykownej: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe;
+                        w bibliotece także „psuje aplikacje” i numer następnej wersji;
                         z --mutate także testy mutacyjne funkcji ze zmienionych plików impl/
   review --confirm-docs[=OPIS]
                         zapisuje w docs.lock, że opisy (wszystkie oczekujące albo OPIS, np.
