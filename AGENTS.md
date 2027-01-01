@@ -5,6 +5,7 @@ Projekt języka programowania na erę AI: specyfikacja, przykłady i najprostszy
 Przed pracą przeczytaj:
 - docs/zalozenia.md – zasady i ustalona składnia (źródło prawdy)
 - docs/przemyslenia.md – uzasadnienia, odrzucone warianty, otwarte pytania
+- docs/przemyslenia2027.md – dalszy ciąg z 2027 roku, na razie propozycje
 - docs/zatwierdzanie.md – jak człowiek zatwierdza zmiany agenta (zatwierdzenie na końcu, sowa review, docs.lock, CODEOWNERS)
 - docs/specyfikacja.md – specyfikacja w src/ (pliki .sowa), kod w impl/ (.impl.sowa), testy w tests/ (.test.sowa), uprawnienia jako parametry
 - docs/biblioteki.md – biblioteki: `[libraries]` w sowa.toml, co jest publiczne, ograniczenia i plan

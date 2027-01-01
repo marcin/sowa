@@ -975,7 +975,7 @@ Dalszy plan, każdy krok osobno i z pomiarem:
 
 1. Zadanie w tle: `task = threads.start(() => train(data))`, a potem `task.wait()`. Zadanie kończy się najpóźniej razem z funkcją, która je uruchomiła.
 2. Kolejka `Queue<T>`: wspólny stan trzyma jedno zadanie, a inne do niego piszą. Zakleszczenie nadal będzie możliwe.
-3. Serwer, który obsługuje inne zapytania, gdy jedno czeka na `Http`.
+3. Serwer, który obsługuje inne zapytania, gdy jedno czeka na `Http`. Propozycja jest w [przemyslenia2027.md](przemyslenia2027.md).
 4. Liczenie na karcie graficznej: najpierw tablice `Float32`, potem działania na całych tablicach, a na końcu uprawnienie `Gpu`.
 
 ## Biblioteki w Ruście (2026-12-31)
