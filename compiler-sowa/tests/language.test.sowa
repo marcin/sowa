@@ -1,0 +1,66 @@
+test Komunikaty są po angielsku, a z --lang pl po polsku
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(nic)\n") is FileSaved
+  english = run_main(args: ["check", "app"])
+  english.errors == "error: impl/main.impl.sowa:2: unknown name nic\napp: 1 error\n"
+  english.code == 1
+  polish = run_main(args: ["check", "app", "--lang", "pl"])
+  polish.errors == "błąd: impl/main.impl.sowa:2: nieznana nazwa nic\napp: 1 błąd\n"
+  polish.code == 1
+  run_main(args: ["--lang=pl", "check", "app"]).errors == polish.errors
+  run_main(args: ["check", "--lang", "en", "app"]).errors == english.errors
+
+test Poprawny projekt liczy swoje pliki w wybranym języku
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n") is FileSaved
+  files.write("app/src/other.sowa", "fn one() -> Int\n  example one() == 1\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(one()))\n") is FileSaved
+  files.write("app/impl/other.impl.sowa", "fn one() -> Int\n  return 1\n") is FileSaved
+  files.write("app/tests/other.test.sowa", "test Jeden\n  one() == 1\n") is FileSaved
+  english = run_main(args: ["check", "app"])
+  english.output == "app: OK (2 .sowa files, 2 .impl.sowa files, 1 .test.sowa file, 0 files in docs/)\n"
+  english.code == 0
+  polish = run_main(args: ["check", "app", "--lang", "pl"])
+  polish.output == "app: w porządku (2 pliki .sowa, 2 pliki .impl.sowa, 1 plik .test.sowa, 0 plików w docs/)\n"
+
+test Nieznany język to złe wywołanie
+  r = run_main(args: ["check", "--lang", "de"])
+  r.errors == "unknown language de: --lang takes en or pl\n"
+  r.code == 2
+
+test --lang bez języka to nieznana opcja
+  r = run_main(args: ["check", "--lang"])
+  starts_with(r.errors, "unknown option --lang\n") == true
+  r.code == 2
+
+test Nieznane polecenie i nieznana opcja też są w wybranym języku
+  command = run_main(args: ["bogus", "--lang", "pl"])
+  starts_with(command.errors, "nieznane polecenie bogus\n") == true
+  command.code == 2
+  option = run_main(args: ["check", "--lang", "pl", "--nic"])
+  starts_with(option.errors, "nieznana opcja --nic\n") == true
+  option.code == 2
+
+test Pomoc jest w wybranym języku
+  starts_with(run_main(args: ["help"]).output, "usage: sowa <command> [DIRECTORY]\n") == true
+  starts_with(run_main(args: ["help", "--lang", "pl"]).output, "użycie: sowa <polecenie> [KATALOG]\n") == true
+
+test Bez polecenia sowa pokazuje pomoc i kończy się kodem 2
+  r = run_main(args: [])
+  starts_with(r.errors, "usage: sowa") == true
+  r.code == 2
+
+test Brak projektu kończy się kodem 1
+  r = run_main(args: ["check", "nic", "--lang", "pl"])
+  r.errors == "nie ma sowa.toml w nic ani wyżej\n"
+  r.code == 1
+
+test Wariant wbudowany nie ma pliku, w którym go zdefiniowano
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n\ntype Problem = NotText(line: Int) | Other\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n") is FileSaved
+  english = "error: src/main.sowa:3: variant NotText is already defined (built-in); "
+  starts_with(run_main(args: ["check", "app"]).errors, english) == true
+  polish = "błąd: src/main.sowa:3: wariant NotText jest już zdefiniowany (wbudowany); "
+  starts_with(run_main(args: ["check", "app", "--lang", "pl"]).errors, polish) == true
