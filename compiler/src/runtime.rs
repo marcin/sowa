@@ -347,7 +347,8 @@ unsafe impl GlobalAlloc for Small {
             p.free[n].set(*(free as *mut *mut u8));
             return free;
         }
-        if region() != 0 {
+        // W serwerze z threads.map także wątek serwera, bo oddał tam wcześniej swoje wolne bloki.
+        if BACK || region() != 0 {
             let x = par::from_stash(n);
             if !x.is_null() {
                 p.free[n].set(*(x as *mut *mut u8));
@@ -2981,8 +2982,9 @@ pub mod par {
                 continue;
             }
             unsafe {
-                // Pusta lista już taka zostanie, bo tylko wątek serwera coś do niej dodaje. Końca swojej szuka on, zanim
-                // zabierze wspólną. Jest to tanie, bo każdy blok przechodzi tędy najwyżej raz po każdym zwolnieniu.
+                // Pusta lista już taka zostanie, bo pustą zmienia tylko wątek serwera. Końca swojej szuka on, zanim
+                // zabierze wspólną. Jest to tanie, bo blok przechodzi tędy najwyżej raz po tym, jak serwer go zwolnił
+                // albo wziął ze wspólnej, a bierze najwyżej 256 naraz.
                 if !common.load(Relaxed).is_null() {
                     let last = last_of(rest);
                     *(last as *mut *mut u8) = take(common);
@@ -3008,19 +3010,18 @@ pub mod par {
         list
     }
     // Zabiera wspólną listę. Dopóki wątek nie odda reszty, inne czekają: gdyby widziały pustą, brałyby nową pamięć
-    // z systemu, a serwer działa długo i byłoby jej coraz więcej.
+    // z systemu, a serwer działa długo i byłoby jej coraz więcej. Pustej listy nie zmienia, bo serwer może właśnie
+    // wpisywać do niej swoje bloki.
     #[cfg(sowa_back)]
     unsafe fn take(common: &AtomicPtr<u8>) -> *mut u8 {
         let mut tries = 0;
         loop {
-            let x = common.swap(TAKEN, AcqRel);
-            if x != TAKEN {
+            let x = common.load(Relaxed);
+            if x.is_null() || x != TAKEN && common.compare_exchange_weak(x, TAKEN, Acquire, Relaxed).is_ok() {
                 return x;
             }
-            while common.load(Relaxed) == TAKEN {
-                tries += 1;
-                if tries % 64 == 0 { std::thread::yield_now() } else { std::hint::spin_loop() }
-            }
+            tries += 1;
+            if tries % 64 == 0 { std::thread::yield_now() } else { std::hint::spin_loop() }
         }
     }
     #[cfg(sowa_back)]
@@ -3049,7 +3050,9 @@ pub mod par {
             #[cfg(sowa_back)]
             {
                 let x = take(&STASH[n]);
-                STASH[n].store(if x.is_null() { x } else { cut_after(x, 256) }, Release);
+                if !x.is_null() {
+                    STASH[n].store(cut_after(x, 256), Release);
+                }
                 x
             }
             #[cfg(not(sowa_back))]

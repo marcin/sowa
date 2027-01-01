@@ -38,6 +38,8 @@ fn handle(req: Request, rows: List<Row>, db: Db, threads: Threads) -> Response
     ["deep", n] => return Ok(body: to_string(sum(threads.map([1, parse_int(n) as Int or 0, 2], k => deep(k)))))
     ["bump"]    => return bump(db, threads)
     ["inside"]  => return inside(db, threads)
+    // Dużo małych wartości, które zaraz zwalnia wątek serwera.
+    ["alloc"]   => return Ok(body: to_string(len(upto(20000).map(i => Row(name: "a" + to_string(i), tags: ["t" + to_string(i)])))))
     ["count"]   => return Ok(body: to_string(db.get<Int>("docs", key: "n") as Int or 0))
     // Ponad minuta liczenia: w pętli while, a potem w pętli, która sama nie sprawdza czasu.
     ["endless"] => return Ok(body: to_string(sum(threads.map(upto(40), n => work(200000 + n)))))
@@ -218,5 +220,30 @@ fn limit_czasu_zadania() {
     let _stuck = ask(&srv, "/stuck");
     assert_eq!(srv.p.wait().unwrap().code(), Some(124));
     wait_for("komunikat", || srv.err.lock().unwrap().contains("serwer kończy pracę"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// Przed każdym zleceniem serwer oddaje wątkom swoje wolne bloki. Gdy mu ich potem zabraknie, bierze je z powrotem,
+// a nie nowe z systemu.
+#[test]
+fn pamiec_nie_rosnie() {
+    let dir = project("pamiec", "");
+    build(&dir);
+    let srv = start(&dir, "4");
+    let mut c = srv.open();
+    let mut round = |n: usize| {
+        for _ in 0..n {
+            for (path, want) in [("/alloc", "20000"), ("/twice", "1786 200 201")] {
+                let line = format!("GET {path}");
+                c.send(request(&line, ""));
+                assert_eq!(c.answer(&line).body, want);
+            }
+        }
+        let out = Command::new("ps").args(["-o", "rss=", "-p", &srv.p.id().to_string()]).output().unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().parse::<usize>().unwrap() / 1024
+    };
+    let (first, last) = (round(20), round(200));
+    assert!(last < first + 30, "{first} MB, a potem {last} MB");
+    drop(c);
     fs::remove_dir_all(dir).unwrap();
 }
