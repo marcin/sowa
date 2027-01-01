@@ -1,0 +1,12 @@
+fn main(terminal: Terminal, clock: Clock, real: Clock)
+  show(terminal, clock)
+  // Zero i liczby ujemne nic nie robią, a milisekundy się sumują.
+  for ms in [0, -5, 999, 1, 1000, 86400000, 31622400000, 12622780800000]
+    clock.sleep(ms)
+    show(terminal, clock)
+  before = real.now()
+  real.sleep(ms: 1100)
+  terminal.write(to_string(real.now() > before) + "\n")
+
+fn show(terminal: Terminal, clock: Clock)
+  terminal.write(to_string(clock.now()) + " " + to_string(clock.today()) + "\n")

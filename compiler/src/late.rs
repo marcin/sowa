@@ -1,6 +1,8 @@
-// Które kolekcje jedno zapytanie może zapisać po tym, jak coś wysłało przez Http albo Mailer. Runtime
+// Które kolekcje jedno zapytanie może zapisać po tym, jak coś wysłało przez Http, Mailer albo Tcp. Runtime
 // pilnuje tylko tych kolekcji, żeby dwa zapytania po przeczytaniu tej samej wartości nie wysłały tego
 // samego dwa razy. Wynik może zawierać za dużo, ale nigdy za mało.
+//
+// `clock.sleep` liczy się jak wysłanie, bo w czasie snu serwer też obsługuje inne zapytania.
 //
 // Każda funkcja ma podsumowanie: czy może coś wysłać, co może zapisać i co może zapisać po wysłaniu.
 // Rekurencję rozwiązuje punkt stały. Instrukcje idą w kolejności wykonania ze stanem „już mogło wyjść”.
@@ -64,6 +66,8 @@ struct Walk<'a> {
     served: Cols,
     // Nie wiadomo, co i kiedy się wykona.
     open: bool,
+    // Coś w programie wysyła.
+    sends: bool,
 }
 
 // Blok albo wyrażenie, po którym chodzi się więcej niż raz.
@@ -236,7 +240,7 @@ impl<'a> Walk<'a> {
     fn effect(&mut self, obj: &Expr, name: &str, args: &[Arg], s: bool) -> bool {
         let db = matches!(&obj.kind, ExprKind::Ident(n) if self.db.contains(n));
         match name {
-            "post" | "send" => {}
+            "post" | "send" | "sleep" | "open" | "start_tls" | "push" | "ask" | "more" => {}
             "get" if !db => {}
             "save" | "delete" => {
                 let col = args.iter().find(|a| a.name.as_deref() == Some("collection"));
@@ -255,6 +259,7 @@ impl<'a> Walk<'a> {
             _ => return s,
         }
         self.sum.sends = true;
+        self.sends = true;
         true
     }
 
@@ -385,6 +390,7 @@ fn analyze<'a>(env: &'a Env<'a>) -> Walk<'a> {
         vars: HashSet::new(),
         served: Cols::default(),
         open: false,
+        sends: false,
     };
     // Podsumowania tylko rosną, więc pętla się kończy. To samo served i open.
     loop {
@@ -404,24 +410,22 @@ fn analyze<'a>(env: &'a Env<'a>) -> Walk<'a> {
     }
 }
 
-// Czy program ma serwer i coś, przez co może wysłać.
-fn applies(project: &Project) -> bool {
-    let has = |ty: &str| project.toml.get("resources").into_iter().flatten().any(|e| e.value.str("type") == Some(ty));
-    has("Server") && (has("Http") || has("Mailer"))
+fn has_server(project: &Project) -> bool {
+    project.toml.get("resources").into_iter().flatten().any(|e| e.value.str("type") == Some("Server"))
 }
 
+// None: program nie ma serwera albo niczego nie wysyła.
 fn result(project: &Project, w: &Walk) -> Option<Cols> {
-    applies(project).then(|| Cols { all: w.open || w.served.all, names: w.served.names.clone() })
+    (has_server(project) && w.sends).then(|| Cols { all: w.open || w.served.all, names: w.served.names.clone() })
 }
 
-// Pole `late` zasobu Server: posortowane nazwy. None: program nie ma czego pilnować albo nie wiadomo,
-// które to kolekcje, więc pilnowana jest każda.
+// Pole `late` zasobu Server: posortowane nazwy albo samo "*", gdy to może być każda kolekcja.
 pub fn of(project: &Project, env: &Env) -> Option<Vec<String>> {
-    if !applies(project) {
+    if !has_server(project) {
         return None;
     }
     let cols = result(project, &analyze(env))?;
-    (!cols.all).then(|| cols.names.into_iter().collect())
+    Some(if cols.all { vec!["*".into()] } else { cols.names.into_iter().collect() })
 }
 
 // sowa dump late: podsumowania funkcji, które coś wysyłają albo zapisują, i wynik.

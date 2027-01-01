@@ -58,6 +58,7 @@ unsafe extern "C" {
     fn isatty(fd: c_int) -> c_int;
     fn read(fd: c_int, to: *mut c_void, n: usize) -> isize;
     fn clock_gettime(id: c_int, to: *mut [i64; 2]) -> c_int;
+    fn nanosleep(long: *const [i64; 2], rest: *mut [i64; 2]) -> c_int;
     fn strerror(code: c_int) -> *const c_char;
     fn __error() -> *mut c_int;
     fn floor(x: f64) -> f64;
@@ -231,6 +232,13 @@ pub mod env {
             let (n, all) = (*super::_NSGetArgc() as usize, *super::_NSGetArgv());
             (0..n).map(move |i| super::ffi::OsString(super::CStr::from_ptr(*all.add(i))))
         }
+    }
+}
+pub mod thread {
+    pub fn sleep(long: super::time::Duration) {
+        let mut t = [long.as_secs() as i64, long.subsec_nanos() as i64];
+        // Sygnał przerywa sen, a w `t` zostaje reszta.
+        while unsafe { super::nanosleep(&t, &mut t) } != 0 && super::io::Error::last_os_error().kind() == super::io::ErrorKind::Interrupted {}
     }
 }
 pub mod time {
