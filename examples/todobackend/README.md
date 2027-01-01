@@ -2,9 +2,9 @@
 
 Serwer zadań z bazą SQLite: REST API, strona w przeglądarce i fragmenty HTML dla HTMX. To przepisany na Sowę program [todobackend](https://github.com/anomalyco/blood/tree/427981f/bench/everyday/todobackend) z repozytorium języka Blood. Oryginał jest na licencji MIT ([LICENSE](LICENSE)).
 
-![Strona z listą zadań: pole na nowe zadanie, trzy zadania, z których pierwsze jest odhaczone, i filtry pod listą](widok.png)
+![Strona z listą zadań: pole na nowe zadanie, trzy zadania, z których pierwsze jest odhaczone, i filtry pod listą](screenshot.png)
 
-Serwer przechodzi wszystkie publiczne testy [Todo-Backend](https://todobackend.com), tak samo jak oryginał. Co wyszło w Sowie szybciej, a co wolniej, opisuje [docs/porownanie.md](docs/porownanie.md).
+Serwer przechodzi wszystkie publiczne testy [Todo-Backend](https://todobackend.com), tak samo jak oryginał. Co wyszło w Sowie szybciej, a co wolniej, opisuje [docs/comparison.md](docs/comparison.md).
 
 Przykład pokazuje:
 
@@ -57,7 +57,7 @@ todobackend/
     public/index.html  strona: HTML, CSS i JavaScript z oryginału
   docs/
     api.md             adresy, błędy, HTMX, z testowanymi przykładami
-    porownanie.md      zgodność z oryginałem i pomiary
+    comparison.md      zgodność z oryginałem i pomiary
 ```
 
 ## Czego nie obsługuje

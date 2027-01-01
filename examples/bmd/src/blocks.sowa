@@ -1,6 +1,6 @@
 desc Bloki dokumentu: listy, cytaty, nagłówki, kod, tabele i akapity.
-why zalozenia.md#dwa-przebiegi
-why zalozenia.md#bloki
+why design.md#dwa-przebiegi
+why design.md#bloki
 
 fn read_document(markdown: String) -> Document
   desc Dzieli Markdown na bloki. Tekst akapitów, nagłówków i komórek zostaje Markdownem.

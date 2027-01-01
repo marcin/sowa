@@ -31,7 +31,7 @@ Kreski i spacje usuwa się przy wejściu ({read_nip}), a w systemie jest tylko 1
 Obliczenia są czyste, a baza, zegar, KSeF i serwer przychodzą jako parametry. Zasoby są w `sowa.toml` w `[resources]`, a runtime przekazuje je do {main}. Tu jest uzasadnienie, kto co dostaje:
 
 - Komplet uprawnień ma tylko {handle}. Każdy adres dostaje dalej tylko to, czego potrzebuje.
-- `Http` do ksef.pl ma tylko {send_to_ksef} (i funkcje, które je wywołują: {post_ksef}, {handle}). Wystawienie faktury ({issue_invoice}, {post_invoice}) nie ma `Http`, więc niczego nie wysyła ([decyzja 001](decyzje/001-ksef-osobnym-krokiem.md)).
+- `Http` do ksef.pl ma tylko {send_to_ksef} (i funkcje, które je wywołują: {post_ksef}, {handle}). Wystawienie faktury ({issue_invoice}, {post_invoice}) nie ma `Http`, więc niczego nie wysyła ([decyzja 001](decisions/001-ksef-separate-step.md)).
 - Strony, które tylko pokazują dane ({get_invoice}, {get_list}), dostają `DbRead`, więc niczego nie zapiszą.
 
 Nowy zasób albo nowa funkcja w `src/` z uprawnieniem to zmiana tego założenia. `sowa review` pokazuje ją na samej górze.
@@ -46,7 +46,7 @@ Nowy zasób albo nowa funkcja w `src/` z uprawnieniem to zmiana tego założenia
 
 - Testy działają na zasobach z `[resources.test]`: pusta baza w pamięci, zegar zatrzymany na 27.09.2026 10:00 i atrapa ksef.pl ({ksef_fake}). Żaden test nie łączy się z siecią.
 - Atrapa opisuje założenia o ksef.pl i jest częścią specyfikacji. Jej kod człowiek czyta, tak jak numerację.
-- Cały przepływ (formularz, zapis, wysyłka) sprawdza przykład w [instrukcji](uzytkownik/faktury.md#wysyłka-do-ksef).
+- Cały przepływ (formularz, zapis, wysyłka) sprawdza przykład w [instrukcji](user/invoices.md#wysyłka-do-ksef).
 
 ## Poza zakresem
 

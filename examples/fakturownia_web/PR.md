@@ -10,9 +10,9 @@ Przykład, jak wygląda PR, w którym agent AI napisał całą aplikację, a cz�
 
 > Nowa aplikacja `fakturownia_web`.
 >
-> - Wystawienie i wysyłka to dwa kroki ([decyzja 001](docs/decyzje/001-ksef-osobnym-krokiem.md)). Wystawienie nie ma `Http`.
+> - Wystawienie i wysyłka to dwa kroki ([decyzja 001](docs/decisions/001-ksef-separate-step.md)). Wystawienie nie ma `Http`.
 > - Numer nadaje się w transakcji razem z zapisem, bez luk (`impl/storage.impl.sowa`).
-> - Ponowna wysyłka zakłada, że ksef.pl dla tego samego numeru zwraca ten sam numer KSeF ([decyzja 002](docs/decyzje/002-ponowna-wysylka.md)). To założenie jest w atrapie `ksef_fake`. Do potwierdzenia: dokumentacja ksef.pl tego nie opisuje.
+> - Ponowna wysyłka zakłada, że ksef.pl dla tego samego numeru zwraca ten sam numer KSeF ([decyzja 002](docs/decisions/002-resending.md)). To założenie jest w atrapie `ksef_fake`. Do potwierdzenia: dokumentacja ksef.pl tego nie opisuje.
 > - Testy: 24 przykłady, 4 `property`, 1 `proof`, 2 bloki `sowa` w instrukcji i 2 testy atrapy. Wszystkie na `[resources.test]`, bez sieci.
 > - Poza zakresem: logowanie, CSRF, korekty, prawdziwy format FA.
 
@@ -74,10 +74,10 @@ Kod (impl/): 7 plików, 301 linii.
         impl/web.impl.sowa:89      form_page: + → -
 
 Opisy do przejrzenia (docs.lock):
-      decyzje/001-ksef-osobnym-krokiem.md: cały plik, #001-wysyłka-do-ksef-jest-osobnym-krokiem, #decyzja, #dlaczego, #konsekwencje
-      decyzje/002-ponowna-wysylka.md: cały plik, #002-ponowna-wysyłka-do-ksef-jest-bezpieczna, #jak-tego-pilnować
-      uzytkownik/faktury.md: #faktury, #stawki-vat, #sumy, #wystawianie-faktury, #wysyłka-do-ksef
-      zalozenia.md: #błędy, #dane-z-formularza, #kwoty, #nip, #numeracja, #testy, #uprawnienia
+      decisions/001-ksef-separate-step.md: cały plik, #001-wysyłka-do-ksef-jest-osobnym-krokiem, #decyzja, #dlaczego, #konsekwencje
+      decisions/002-resending.md: cały plik, #002-ponowna-wysyłka-do-ksef-jest-bezpieczna, #jak-tego-pilnować
+      user/invoices.md: #faktury, #stawki-vat, #sumy, #wystawianie-faktury, #wysyłka-do-ksef
+      design.md: #błędy, #dane-z-formularza, #kwoty, #nip, #numeracja, #testy, #uprawnienia
       po przejrzeniu: sowa review --confirm-docs
 ```
 
@@ -85,7 +85,7 @@ Opisy do przejrzenia (docs.lock):
 
 Najpierw uruchamia aplikację (`sowa run --fake ksef examples/fakturownia_web`, potem http://localhost:8080) i przechodzi cały przepływ: formularz z błędną ilością, poprawna faktura, wysyłka, drugi klik. Potem czyta wynik od góry:
 
-1. **Zasoby [1]–[3].** Czy program ma łączyć się tylko z tą bazą i z ksef.pl. `web` nasłuchuje na `0.0.0.0:8080`, a aplikacja nie ma logowania ([poza zakresem](docs/zalozenia.md#poza-zakresem)). Tu człowiek decyduje, czy to ma być `127.0.0.1`.
+1. **Zasoby [1]–[3].** Czy program ma łączyć się tylko z tą bazą i z ksef.pl. `web` nasłuchuje na `0.0.0.0:8080`, a aplikacja nie ma logowania ([poza zakresem](docs/design.md#poza-zakresem)). Tu człowiek decyduje, czy to ma być `127.0.0.1`.
 2. **Kto ma `Http`.** Linia „Http (ksef) mają tylko” pokazuje jeden łańcuch: `main`, `handle`, `post_ksef`, `send_to_ksef`. `post_invoice` i `issue_invoice` go nie mają, więc wystawienie niczego nie wysyła, i to bez czytania `impl/`.
 3. **Kto ma `Db`, a kto `DbRead` [4]–[15].** Strony, które tylko pokazują (`get_list`, `get_invoice`), nie zapiszą niczego.
 4. **Atrapa [18].** Jest wymieniona pod listą jako „do przeczytania”. Człowiek czyta `tests/ksef_fake.test.sowa` i potwierdza założenie z decyzji 002 albo je odrzuca. Tego żaden solver nie rozstrzygnie, bo dotyczy cudzego serwera.

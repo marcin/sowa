@@ -15,7 +15,7 @@ example_lines = 5   # linii w jednym przykładzie
 # nie ma, bo uprawnienia nie da się utworzyć w kodzie. Adresy z `db`, `mail` i `web`
 # to jedyne połączenia sieciowe, na które pozwala runtime.
 # Zegar nie ma ustawień, więc nie ma tu wpisu.
-# Uzasadnienie w docs/zalozenia.md#obliczenia-i-uprawnienia.
+# Uzasadnienie w docs/design.md#obliczenia-i-uprawnienia.
 # Baza to plik SQLite obok sowa.toml. smtp.firma.pl to serwer wymyślony na potrzeby przykładu,
 # więc bez --fake mail wysyłka kończy się komunikatem „Serwer poczty nie odpowiada”.
 # Nadawcę podaje from, a login do serwera (użytkownik:hasło) runtime czyta ze zmiennej SMTP_LOGIN.

@@ -1,5 +1,5 @@
 desc Punkt wejścia: CSV z pliku albo ze stdin, wynik polecenia na stdout.
-why zalozenia.md#zakres
+why design.md#zakres
 
 type ReadError = NotUtf8
 

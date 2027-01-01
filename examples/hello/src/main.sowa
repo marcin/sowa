@@ -2,7 +2,7 @@ desc Pierwszy program.
 
 fn greet(name: String) -> String
   desc Powitanie osoby o podanym imieniu.
-  doc powitanie.md#treść
+  doc greeting.md#treść
   example greet("Marta") == "Witaj, Marta!"
 
 fn main(terminal: Terminal)

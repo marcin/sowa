@@ -1,5 +1,5 @@
 desc Dokument jako ciąg zdarzeń: co się zaczyna, co jest w środku i co się kończy.
-why zalozenia.md#dwa-przebiegi
+why design.md#dwa-przebiegi
 
 type Missing = NoMatch
   desc Szukanego zapisu nie ma w tym miejscu, więc znaki zostają zwykłym tekstem.

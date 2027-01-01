@@ -1,5 +1,5 @@
 desc Odnośniki: cel w nawiasie, etykiety, definicje i adresy w `<...>`.
-why zalozenia.md#odnośniki
+why design.md#odnośniki
 
 type Destination
   desc Odczytany cel i numer znaku za nim.
@@ -50,7 +50,7 @@ fn angle_url(inner: String) -> String | Missing
 
 fn is_safe_url(url: String) -> Bool
   desc Czy adres wolno wstawić do strony: względny albo ze schematem http, https lub mailto.
-  why zalozenia.md#bezpieczne-adresy
+  why design.md#bezpieczne-adresy
 
   example is_safe_url("/a:b")
   example not is_safe_url(" JavaScript:alert(1)")

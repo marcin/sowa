@@ -1,5 +1,5 @@
 desc Typy wspólne dla całego projektu.
-why zalozenia.md#kwoty
+why design.md#kwoty
 
 type Price    = Money(α > 0)
 type Percent  = Int(α >= 0 && α <= 100)
@@ -10,10 +10,10 @@ type Name     = String(len(trim(α)) > 0)
 type Email    = String(valid_email(α))
 type Nip      = String(len(α) == 10 && only_digits(α) && nip_checksum_ok(α))
   desc Numer NIP: 10 cyfr, bez kresek i spacji, z poprawną sumą kontrolną. Tekst od użytkownika zamienia {read_nip}.
-  why zalozenia.md#nip
+  why design.md#nip
 
 type VatRate = Vat23 | Vat8 | Vat5 | Vat0 | Exempt
-  doc uzytkownik/faktury.md#stawki-vat
+  doc user/invoices.md#stawki-vat
 
 fn vat_percent(rate: VatRate) -> Percent
   desc Stawka VAT w procentach. Zwolnienie (Exempt) liczy się jak 0%.

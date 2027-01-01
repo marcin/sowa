@@ -1,5 +1,5 @@
 desc Kolory, klatki animacji i stan jednej komórki ekranu.
-why zalozenia.md#model
+why design.md#model
 
 type Channel = Int(α >= 0 && α <= 255)
 

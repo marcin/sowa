@@ -121,4 +121,4 @@ SEED=1 /usr/bin/time -l bun .sowa/app.js < /tmp/large.txt > /dev/null
 
 `/usr/bin/time` podaje czas z dokładnością do 0,01 s, więc do tabeli czas mierzono w milisekundach i brano medianę z 5 uruchomień. Wersję z `c00432d` buduje się tak samo w osobnym katalogu (`git worktree add /tmp/sowa-c00432d c00432d`).
 
-`runtime.js` się zmienia, więc duże wejście z czasem będzie inne niż w tabeli. Zgodność bajt w bajt powinna się utrzymać dla każdego tekstu bez `\r` poza `\r\n` i bez sekwencji ANSI (zob. [zalozenia.md](zalozenia.md#wejście)).
+`runtime.js` się zmienia, więc duże wejście z czasem będzie inne niż w tabeli. Zgodność bajt w bajt powinna się utrzymać dla każdego tekstu bez `\r` poza `\r\n` i bez sekwencji ANSI (zob. [design.md](design.md#wejście)).

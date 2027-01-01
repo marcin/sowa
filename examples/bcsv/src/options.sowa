@@ -1,5 +1,5 @@
 desc Argumenty programu: polecenie, plik i opcje.
-why zalozenia.md#argumenty
+why design.md#argumenty
 
 type Failure = Failed(message: String)
   desc Komunikat dla użytkownika, taki sam jak w oryginale.
@@ -23,7 +23,7 @@ type Request = ShowHelp | ShowVersion
 
 fn read_request(args: List<String>) -> Request | Failure
   desc Co zrobić. Opcje mogą stać w dowolnym miejscu, a po `--` nie ma już opcji.
-  doc zalozenia.md#argumenty
+  doc design.md#argumenty
 
   example read_request(["select", "1,3", "a.csv", "--tsv"])
     == Work(command: Select(columns: "1,3"), source: InFile(path: "a.csv"), headers: true,

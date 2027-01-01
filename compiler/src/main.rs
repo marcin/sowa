@@ -83,7 +83,7 @@ polecenia:
                         z --mutate także testy mutacyjne funkcji ze zmienionych plików impl/
   review --confirm-docs[=OPIS]
                         zapisuje w docs.lock, że opisy (wszystkie oczekujące albo OPIS, np.
-                        uzytkownik/faktury.md#rabat) są przejrzane przy bieżących sygnaturach
+                        user/invoices.md#rabat) są przejrzane przy bieżących sygnaturach
   review --approve      zatwierdza specyfikację z HEAD pustym commitem podpisanym kluczem SSH
                         (przy [review] sign = true, praca bez PR albo na jednym koncie)
 

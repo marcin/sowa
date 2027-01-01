@@ -1,6 +1,6 @@
 desc Wysyłka faktur do KSeF (ksef.pl). Format: JSON z polami KsefInvoice.
-why decyzje/001-ksef-osobnym-krokiem.md
-why zalozenia.md#uprawnienia
+why decisions/001-ksef-separate-step.md
+why design.md#uprawnienia
 
 type KsefInvoice
   desc Faktura w formacie ksef.pl. Nazwy pól to nazwy w JSON-ie.
@@ -36,6 +36,6 @@ fn to_ksef(invoice: Invoice) -> KsefInvoice(α.gross == α.net + α.vat && α.nu
 // a wynik to faktura w statusie SentToKsef z numerem z KSeF.
 fn send_to_ksef(invoice: Invoice(α.status == Issued), ksef: Http, db: Db, clock: Clock)
     -> Invoice(α.status is SentToKsef) | KsefError
-  doc uzytkownik/faktury.md#wysyłka-do-ksef
-  why decyzje/001-ksef-osobnym-krokiem.md
-  why decyzje/002-ponowna-wysylka.md
+  doc user/invoices.md#wysyłka-do-ksef
+  why decisions/001-ksef-separate-step.md
+  why decisions/002-resending.md

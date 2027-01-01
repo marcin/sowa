@@ -8,7 +8,7 @@ Przy tym samym ziarnie program wypisuje co do bajta to samo co
 ttfx --seed N --frame-rate 0 --ignore-terminal-dimensions decrypt
 ```
 
-Dzięki temu da się porównać szybkość samego języka, bo oba programy robią dokładnie tę samą pracę. Wynik na wejściu z 60 wierszy: Sowa → Rust liczy 53 ms, a ttfx, czyli Rust pisany ręcznie, 59 ms, przy połowie pamięci. Na wejściu 4 razy większym Sowa → Rust jest ok. 12% wolniejsza. Sowa → Bun jest ok. 42× wolniejsza od ttfx. Szczegóły i sposób powtórzenia pomiaru są w [docs/porownanie.md](docs/porownanie.md).
+Dzięki temu da się porównać szybkość samego języka, bo oba programy robią dokładnie tę samą pracę. Wynik na wejściu z 60 wierszy: Sowa → Rust liczy 53 ms, a ttfx, czyli Rust pisany ręcznie, 59 ms, przy połowie pamięci. Na wejściu 4 razy większym Sowa → Rust jest ok. 12% wolniejsza. Sowa → Bun jest ok. 42× wolniejsza od ttfx. Szczegóły i sposób powtórzenia pomiaru są w [docs/comparison.md](docs/comparison.md).
 
 ## Uruchomienie
 
@@ -45,14 +45,14 @@ ttfx_decrypt/
     main.sowa          main(random: Random, terminal: Terminal)
   impl/                ciała funkcji z src/
   docs/
-    zalozenia.md       model, wejście, sceny, kolejność losowania, format wyjścia
-    porownanie.md      zgodność bajt w bajt i pomiary: ttfx, Sowa → Rust, Sowa → Bun
+    design.md          model, wejście, sceny, kolejność losowania, format wyjścia
+    comparison.md      zgodność bajt w bajt i pomiary: ttfx, Sowa → Rust, Sowa → Bun
   play.js              odtwarzacz 60 klatek/s (poza Sową)
 ```
 
 Człowiek czyta `sowa.toml`, `src/` i `docs/`. Uprawnienia widać w jednym miejscu: tylko `main` dostaje `Terminal`, a funkcje losujące sceny dostają `Random`. Żadna funkcja nie ma dostępu do plików, sieci ani zegara.
 
-Jak ten model odwzorowuje ttfx (sceny złączone z góry zamiast zdarzeń) i w jakiej kolejności program losuje, opisuje [docs/zalozenia.md](docs/zalozenia.md). Od tej kolejności zależy zgodność bajt w bajt.
+Jak ten model odwzorowuje ttfx (sceny złączone z góry zamiast zdarzeń) i w jakiej kolejności program losuje, opisuje [docs/design.md](docs/design.md). Od tej kolejności zależy zgodność bajt w bajt.
 
 ## Czego nie obsługuje
 

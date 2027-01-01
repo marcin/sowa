@@ -1,5 +1,5 @@
 desc Liczby w komórkach: odczyt, porównanie i zapis.
-why zalozenia.md#liczby
+why design.md#liczby
 
 fn read_number(text: String) -> Float | NotANumber
   desc Liczba, także `+5`, `.5`, `5.` i `1e3`. Spacje, `inf` i `nan` to już nie liczba.

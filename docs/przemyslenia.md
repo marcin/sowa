@@ -68,8 +68,8 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   |---|---|
   | `doc "tekst"`, `doc` + blok, `doc see plik.md` | trzy formy jednego słowa, a `why see docs/...` jest długie; długie `why` w bloku przy kodzie rozprasza założenia po plikach |
   | `doc plik.md` obok `doc "tekst"` (bez `see`) | krócej, ale trzeba znać regułę „cudzysłów to tekst, bez cudzysłowu ścieżka” |
-  | `why @decyzje/002.md` | krótkie, ale trzeba wiedzieć, co znaczy `@` |
-  | `why [decyzja 002](decyzje/002.md)` | znajome z Markdowna, ale dłuższe |
+  | `why @decisions/002.md` | krótkie, ale trzeba wiedzieć, co znaczy `@` |
+  | `why [decyzja 002](decisions/002.md)` | znajome z Markdowna, ale dłuższe |
   | `desc "tekst"` | cudzysłów nic nie dodaje, skoro po `desc` zawsze stoi tekst; do tego jedna linia to za mało |
   | **`desc tekst`, `doc plik.md`, `why plik.md`** | **wybrane**: po słowie widać, czy to tekst, czy odnośnik; `desc` na kilka linii to blok z wcięciem jak po `or`; ścieżki od katalogu `docs` z `sowa.toml` |
 
@@ -277,7 +277,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - kod bajtowy z pętlą `match`: podobna szybkość jak przy domknięciach, a potrzebny jest dodatkowy format i jego dekoder,
   - Bun jako domyślny w testach: wymaga osobnego programu, a ttfx_decrypt liczył w nim 2,48 s,
   - osobny proces w tle (demon) i cache między uruchomieniami: cały projekt z 91 tys. linii sprawdza się i testuje w ok. 0,8 s, więc cache dałby mało, a mógłby pokazać stary wynik.
-- **Szybkie `sowa build` i szybki gotowy program (2026-12-27).** Celem było wyprzedzenie [Blooda](../examples/bmd/docs/porownanie.md). Każda funkcja Sowy to osobny plik Rusta, a rustc pamięta wynik dla każdego pliku, więc po zmianie kompiluje tylko to, co się zmieniło. Runtime jest gotową biblioteką w `sowa`. Zastępuje to `build` z całym programem w jednym pliku z punktu „Szybkość kompilatora i programu”. W programie tekst do 15 bajtów leży w samej wartości, wycinki i `chars(t)` nie kopiują tekstu, a warianty i unie są enumami Rusta. Język się nie zmienił. Odrzucone:
+- **Szybkie `sowa build` i szybki gotowy program (2026-12-27).** Celem było wyprzedzenie [Blooda](../examples/bmd/docs/comparison.md). Każda funkcja Sowy to osobny plik Rusta, a rustc pamięta wynik dla każdego pliku, więc po zmianie kompiluje tylko to, co się zmieniło. Runtime jest gotową biblioteką w `sowa`. Zastępuje to `build` z całym programem w jednym pliku z punktu „Szybkość kompilatora i programu”. W programie tekst do 15 bajtów leży w samej wartości, wycinki i `chars(t)` nie kopiują tekstu, a warianty i unie są enumami Rusta. Język się nie zmienił. Odrzucone:
   - funkcje, które nie mogą się nie udać, bez `Result`: rekurencja byłaby szybsza niż w Bloodzie, ale błąd warunku w składniku unii znaczy „nie pasuje” i nie może kończyć programu. Do powrotu, gdy kompilator będzie umiał wskazać takie funkcje,
   - krótsze sprawdzanie zakresu `Int` (przesunięcie bitów zamiast dwóch porównań): rekurencja o 4% mniej instrukcji, ale pętle na liczbach o 15% więcej,
   - `Map` dla identyfikatorów nagłówków w bmd: tylko 4,5% mniej instrukcji, a program przestaje działać z `--bun`,
@@ -296,7 +296,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `--native` od razu jako domyślny: generator ma kilka dni, działa na jednym systemie, a błąd w nim może zepsuć pamięć. Najpierw niech go sprawdzą prawdziwe programy,
   - własny kompilator włączany w `sowa.toml` albo zmienną środowiskową: z polecenia nie byłoby widać, który kompilator działa,
   - ciche przejście na rustc albo interpreter, gdy generator czegoś nie umie: `--native` mówi o tym w uwadze, bo czas i plik są inne.
-- **Szybszy program: pętle na wielu rdzeniach (2026-12-30).** Celem był program szybszy od tego z [Blooda](../examples/bcsv/docs/porownanie.md) także na dużych plikach. Program z `sowa build` sam dzieli długie pętle między rdzenie ([kompilacja.md](kompilacja.md#pętle-na-wielu-rdzeniach)). W kodzie nic się nie zmienia, bo jawne uprawnienia już mówią, która funkcja jest czysta. Kompilator łączy też pętlę, która buduje listę, z pętlą, która po niej przechodzi, a runtime szybciej dzieli i skleja teksty. Cel jest osiągnięty tylko częściowo. Sowa wygrywa w serwerze, w bmd na 30 MB i w 4 z 12 pomiarów bcsv. Przegrywa w liczeniu wierszy, w nagłówku, w `stats` i na większości pliku z cudzysłowami. Wygrane na dużych plikach CSV kosztują 7–12 razy więcej pracy procesora, a na jednym rdzeniu Blood jest szybszy. Odrzucone:
+- **Szybszy program: pętle na wielu rdzeniach (2026-12-30).** Celem był program szybszy od tego z [Blooda](../examples/bcsv/docs/comparison.md) także na dużych plikach. Program z `sowa build` sam dzieli długie pętle między rdzenie ([kompilacja.md](kompilacja.md#pętle-na-wielu-rdzeniach)). W kodzie nic się nie zmienia, bo jawne uprawnienia już mówią, która funkcja jest czysta. Kompilator łączy też pętlę, która buduje listę, z pętlą, która po niej przechodzi, a runtime szybciej dzieli i skleja teksty. Cel jest osiągnięty tylko częściowo. Sowa wygrywa w serwerze, w bmd na 30 MB i w 4 z 12 pomiarów bcsv. Przegrywa w liczeniu wierszy, w nagłówku, w `stats` i na większości pliku z cudzysłowami. Wygrane na dużych plikach CSV kosztują 7–12 razy więcej pracy procesora, a na jednym rdzeniu Blood jest szybszy. Odrzucone:
   - słowo w języku, np. `parallel for`: człowiek musiałby wiedzieć, kiedy wolno go użyć, a kompilator i tak to sprawdza,
   - stała liczba wątków: dla krótkich pętli za dużo, dla długich za mało. Liczba zależy od zmierzonej pracy,
   - atomowe liczniki odwołań: spowolniłyby każdy program, także na jednym rdzeniu,
@@ -338,7 +338,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `Vec::from_raw_parts` na środku większego bloku: Rust oddaje pamięć pod adresem i z rozmiarem, które musi znać alokator, więc to błąd pamięci,
   - nagłówek tekstu za danymi albo przesunięcie danych w miejscu: tekst rośnie w tę stronę, a przesunięcie kosztuje tyle co kopia,
   - kawałki 1–3 MB: mniej pamięci (16–23 MB), ale `stats` na 560 MB trwa 214–407 ms zamiast 196.
-- **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/porownanie.md)). Odrzucone:
+- **Przykład `todobackend` (2026-12-28).** Kopia serwera z Blooda, żeby sprawdzić w Sowie JSON, bazę i stronę naraz oraz porównać szybkość ([porównanie](../examples/todobackend/docs/comparison.md)). Odrzucone:
   - numer zadania jako największy numer plus jeden: po usunięciu ostatniego zadania jego numer by wrócił, a stary link pokazałby inne zadanie. Numer daje licznik w bazie, podbijany w tej samej transakcji,
   - `url` zadania z adresu, pod który przyszło zapytanie: podaje go klient, więc do odpowiedzi mógłby trafić obcy adres. Adres jest wpisany w `view`, a `src/` pokazuje go w przykładzie,
   - zapisanie strony od nowa w Sowie: zgodność z oryginałem sprawdza się najłatwiej na tym samym pliku HTML,
@@ -872,7 +872,7 @@ Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie:
 - **Własna funkcja `run_main` w programie:** zasłaniałaby wbudowaną, więc kod z `impl/` mógłby podmienić wynik testów. To błąd kompilacji.
 - **`test` w `src/`:** scenariusz opisuje kilka funkcji naraz, więc specyfikacja znowu by puchła. To, co człowiek ma przeczytać, może stać w bloku `sowa` w `.md`, obok opisu.
 
-Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenariusze.test.sowa](../examples/invoices/tests/scenariusze.test.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
+Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenarios.test.sowa](../examples/invoices/tests/scenarios.test.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
 
 ## Funkcje tylko do testów w `tests/` (2027-01-01)
 

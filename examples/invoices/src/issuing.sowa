@@ -1,6 +1,6 @@
 desc Wystawianie faktury: od danych z formularza do zapisanej faktury z numerem.
-why zalozenia.md#błędy
-why zalozenia.md#obliczenia-i-uprawnienia
+why design.md#błędy
+why design.md#obliczenia-i-uprawnienia
 
 type InvoiceForm
   buyer_name: String
@@ -17,6 +17,6 @@ fn read_buyer(form: InvoiceForm) -> Buyer | IssueError
 
 // Db i Clock w parametrach, bez Mailer: wystawienie faktury niczego nie wysyła.
 fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status == Issued) | IssueError
-  doc uzytkownik/faktury.md#wystawianie-faktury
-  why decyzje/002-numeracja-bez-luk.md
-  why decyzje/003-wysylka-osobno.md
+  doc user/invoices.md#wystawianie-faktury
+  why decisions/002-gapless-numbering.md
+  why decisions/003-separate-sending.md

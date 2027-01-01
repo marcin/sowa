@@ -1,5 +1,5 @@
 desc Miejsce i prognoza w postaci, w jakiej podaje je Open-Meteo. Nazwy pól to nazwy w JSON-ie.
-doc zalozenia.md#dane
+doc design.md#dane
 
 type Place
   name: String
@@ -14,11 +14,11 @@ type Places
 
 type Day = String(matches(α, "^\\d{4}-\\d{2}-\\d{2}$"))
   desc Dzień, np. 2026-04-18.
-  why zalozenia.md#daty
+  why design.md#daty
 
 type Moment = String(matches(α, "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"))
   desc Dzień i godzina w czasie miejscowym, np. 2026-04-18T14:00.
-  why zalozenia.md#daty
+  why design.md#daty
 
 type Percent = Float(α >= 0 && α <= 100)
 

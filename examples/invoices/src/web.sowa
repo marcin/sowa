@@ -1,6 +1,6 @@
 desc Aplikacja webowa: formularz nowej faktury, podgląd faktury i wysyłka e-mailem.
-why zalozenia.md#obliczenia-i-uprawnienia
-why zalozenia.md#błędy
+why design.md#obliczenia-i-uprawnienia
+why design.md#błędy
 
 // Zapytanie i odpowiedź to zwykłe wartości. Method (Get, Post, ...) jest wbudowany. Serwer (web: Server w main) tylko
 // zamienia HTTP na Request i Response na HTTP, więc routing i strony testuje się bez niego.
@@ -37,12 +37,12 @@ fn handle(req: Request, db: Db, clock: Clock, mail: Mailer) -> Response
 // Bez Mailer: zapis formularza niczego nie wysyła (decyzja 003).
 fn post_invoice(req: Request, db: Db, clock: Clock) -> Response
   desc Wystawia fakturę z formularza i przekierowuje na jej stronę.
-  doc uzytkownik/faktury.md#wystawianie-faktury
+  doc user/invoices.md#wystawianie-faktury
 
 fn get_invoice(number: InvoiceNumber, db: DbRead) -> Response
 
 fn post_send(number: InvoiceNumber, db: DbRead, mail: Mailer) -> Response
-  doc uzytkownik/faktury.md#wysyłka-e-mailem
+  doc user/invoices.md#wysyłka-e-mailem
 
 fn find_invoice(number: InvoiceNumber, db: DbRead) -> Invoice | LookupError
 

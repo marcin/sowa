@@ -2,7 +2,7 @@
 
 Tetris w prawdziwym oknie: kolorowe klocki, punkty, poziomy, podgląd następnego klocka i cień w miejscu, w którym klocek wyląduje. Działa na macOS i w przeglądarce.
 
-![Okno gry: plansza z ułożonymi klockami, spadający klocek z cieniem na dole, a obok punkty, linie, poziom i następny klocek](widok.png)
+![Okno gry: plansza z ułożonymi klockami, spadający klocek z cieniem na dole, a obok punkty, linie, poziom i następny klocek](screenshot.png)
 
 Przykład pokazuje:
 
@@ -10,7 +10,7 @@ Przykład pokazuje:
 - grę jako czystą funkcję `step`: stan, klawisze i wylosowany klocek na wejściu, nowy stan na wyjściu. Dzięki temu całą grę sprawdzają zwykłe przykłady, bez okna ([src/game.sowa](src/game.sowa)),
 - rysowanie przez `replace_at`: obraz ma 60 tys. punktów i powstaje od nowa w każdej klatce ([impl/picture.impl.sowa](impl/picture.impl.sowa)),
 - litery zapisane w kodzie jako rysunki z kropek ([impl/font.impl.sowa](impl/font.impl.sowa)),
-- zasady gry w dokumencie, którego przykłady są testami ([docs/zasady.md](docs/zasady.md)).
+- zasady gry w dokumencie, którego przykłady są testami ([docs/rules.md](docs/rules.md)).
 
 ## Uruchomienie
 
