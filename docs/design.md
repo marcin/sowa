@@ -533,7 +533,7 @@ fn beep() -> List<Int>
 - **Komputer bez głośników to nie błąd:** program działa dalej, tylko po cichu.
 - **Działa na macOS i w przeglądarce**, a tam dopiero po pierwszym klawiszu albo kliknięciu. Na innym systemie pierwsze użycie głośnika to błąd programu.
 
-Dźwięk liczony próbka po próbce jest w [tasman](https://github.com/sowalang/tasman).
+Dźwięk liczony próbka po próbce jest w [tasman](https://github.com/sowalang/tasman1).
 
 #### Wątki
 
