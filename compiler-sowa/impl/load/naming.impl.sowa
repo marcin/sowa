@@ -76,7 +76,7 @@ fn problem(known: Known, path: String, name: String, line: Int, use: Use) -> Lis
   if not contains(name, ".")
     return []
   message = refusal(known, name, use)
-  if message == ""
+  if message.en == ""
     return []
   return [Diag(file: path, line: line, message: message)]
 
@@ -107,54 +107,89 @@ fn qualified_name(known: Known, object: Expr, name: String) -> String
     FieldOf f =>
       // Sam obiekt też może być już nazwą, np. wariantem `orders.Open`.
       inner = qualified_name(known, f.object, f.name)
-      if inner == "" || refusal(known, inner, AsValue) != ""
+      if inner == "" || refusal(known, inner, AsValue).en != ""
         return ""
       return inner + "." + name
     _ => return ""
 
 // Dlaczego nie wolno tak użyć nazwy; pusty tekst, gdy wolno.
-fn refusal(known: Known, name: String, use: Use) -> String
+fn refusal(known: Known, name: String, use: Use) -> Text
   place = names.prefix_of(name)
   own = drop_prefix(name, place + ".")
   match find_names(known, place)
-    NoKey => return ""
+    NoKey => return names.no_text()
     Names there =>
       message = denied(there, place, own)
-      if message != ""
+      if message.en != ""
         return message
       is_fn = type_public(there, own) is NoKey
       match use
         AsCall c =>
           if c.typed
-            return name + " nie bierze typu w < >"
+            return Text(en: name + " does not take a type in < >", pl: name + " nie bierze typu w < >")
         AsValue =>
           if is_fn && there.dir is NoName
-            return name + " to funkcja z biblioteki: wywołaj ją z argumentami w nawiasach"
+            return Text(
+              en: name + " is a function from the library: call it with arguments in parentheses",
+              pl: name + " to funkcja z biblioteki: wywołaj ją z argumentami w nawiasach",
+            )
           if is_fn
-            return name + " to funkcja: wywołaj ją z argumentami w nawiasach"
+            return Text(
+              en: name + " is a function: call it with arguments in parentheses",
+              pl: name + " to funkcja: wywołaj ją z argumentami w nawiasach",
+            )
         AsTypeName =>
           if is_fn
-            return name + " to funkcja, a nie typ"
-      return ""
+            return Text(en: name + " is a function, not a type", pl: name + " to funkcja, a nie typ")
+      return names.no_text()
 
-fn denied(there: Names, place: String, name: String) -> String
+fn denied(there: Names, place: String, name: String) -> Text
   shown = type_public(there, name)
   if shown is Bool || (not has_key(there.fns, name) && is_upper_start(name))
-    return denied_as(there, place, name, shown, there.types, "typu", " jest wewnętrzny w bibliotece ", "typy")
-  return denied_as(there, place, name, get(there.fns, name), there.fns, "funkcji", " jest wewnętrzna w bibliotece ", "funkcje")
+    return denied_as(there, place, name, shown, there.types, type_words())
+  return denied_as(there, place, name, get(there.fns, name), there.fns, function_words())
 
-fn denied_as(there: Names, place: String, name: String, shown: Bool | NoKey, all: Map<String, Bool>, what: String, internal: String, only: String) -> String
+// Słowa o typie albo o funkcji. Po polsku zależą od rodzaju i przypadka.
+type Words
+  what: Text
+  internal: Text
+  many: Text
+
+fn type_words() -> Words
+  return Words(
+    what: Text(en: "type", pl: "typu"),
+    internal: Text(en: "internal", pl: "wewnętrzny"),
+    many: Text(en: "types", pl: "typy"),
+  )
+
+fn function_words() -> Words
+  return Words(
+    what: Text(en: "function", pl: "funkcji"),
+    internal: Text(en: "internal", pl: "wewnętrzna"),
+    many: Text(en: "functions", pl: "funkcje"),
+  )
+
+fn denied_as(there: Names, place: String, name: String, shown: Bool | NoKey, all: Map<String, Bool>, words: Words) -> Text
   match shown
     Bool b =>
       if b
-        return ""
-      return name + internal + place + "; publiczne są tylko " + only + " z jej src/" + there.own + ".sowa"
+        return names.no_text()
+      return Text(
+        en: name + " is " + words.internal.en + " in library " + place + "; only " + words.many.en + " from its src/" + there.own + ".sowa are public",
+        pl: name + " jest " + words.internal.pl + " w bibliotece " + place + "; publiczne są tylko " + words.many.pl + " z jej src/" + there.own + ".sowa",
+      )
     NoKey =>
       has = join(keys(all).filter(k => get(all, k) == true), ", ")
       match there.dir
         Named d =>
-          return "w " + d.name + " nie ma " + what + " " + name + " (" + some(has, "są: ", "nie ma tam żadnych") + "); zmienna nie może nazywać się jak katalog"
-        NoName => return "biblioteka " + place + " nie ma " + what + " " + name + " (" + some(has, "ma: ", "nie ma żadnych publicznych") + ")"
+          return Text(
+            en: d.name + " has no " + words.what.en + " " + name + " (" + some(has, "it has: ", "it has none") + "); a variable cannot have the same name as a directory",
+            pl: "w " + d.name + " nie ma " + words.what.pl + " " + name + " (" + some(has, "są: ", "nie ma tam żadnych") + "); zmienna nie może nazywać się jak katalog",
+          )
+        NoName => return Text(
+          en: "library " + place + " has no " + words.what.en + " " + name + " (" + some(has, "it has: ", "it has no public ones") + ")",
+          pl: "biblioteka " + place + " nie ma " + words.what.pl + " " + name + " (" + some(has, "ma: ", "nie ma żadnych publicznych") + ")",
+        )
 
 fn some(found: String, start: String, otherwise: String) -> String
   if found == ""
@@ -191,5 +226,7 @@ fn foreign_variant(known: Known, path: String, term: TypeExpr) -> List<Diag>
       variant = get(there.variants, drop_prefix(t.name, place + ".")) as OwnVariant or return []
       if not variant.public
         return []
-      message = t.name + " to wariant z innego miejsca; do własnego typu wpisz cały typ " + place + "." + variant.owner
-      return [Diag(file: path, line: t.line, message: message)]
+      return [Diag(file: path, line: t.line, message: Text(
+        en: t.name + " is a variant from elsewhere; for your own type write the whole type " + place + "." + variant.owner,
+        pl: t.name + " to wariant z innego miejsca; do własnego typu wpisz cały typ " + place + "." + variant.owner,
+      ))]

@@ -1,5 +1,6 @@
 // `sowa run`: kod maszynowy trafia prosto do pamięci i od razu działa.
 
+use crate::runtime::tr;
 use super::arm::Sym;
 use super::program::compile;
 use crate::env::Env;
@@ -67,7 +68,7 @@ fn load(project: &Project, env: &Env, res: &[String], fakes: &[String]) -> Resul
     unsafe {
         let m = mmap(std::ptr::null_mut(), size, 3, 0x1002, -1, 0);
         if m as isize == -1 {
-            return Err("brak pamięci na kod programu".into());
+            return Err(tr("no memory for the program code", "brak pamięci na kod programu").into());
         }
         let stub = |h: u32| m as u64 + 4 * (first + 4 * stubs.binary_search(&h).unwrap()) as u64;
         p.code.link(m as u64, (m as usize + code) as u64, (m as usize + ones) as u64, &stub)?;
@@ -75,7 +76,7 @@ fn load(project: &Project, env: &Env, res: &[String], fakes: &[String]) -> Resul
         std::ptr::copy_nonoverlapping(p.code.w.as_ptr() as *const u8, m, p.code.w.len() * 4);
         std::ptr::copy_nonoverlapping(p.data.as_ptr(), m.add(code), p.data.len());
         if mprotect(m, code, 5) != 0 {
-            return Err("system nie pozwala uruchomić kodu z pamięci".into());
+            return Err(tr("the system does not allow running code from memory", "system nie pozwala uruchomić kodu z pamięci").into());
         }
         sys_icache_invalidate(m, code);
         Ok((m.add(code), m as usize, m as usize + ones))

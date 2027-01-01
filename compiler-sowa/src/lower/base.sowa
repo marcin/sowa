@@ -32,7 +32,7 @@ fn no_scopes() -> Scopes
 fn new_low(moved: moves.Moves) -> Low
   desc Stan przed pierwszą funkcją. Opisy 0–3 to wartości Dyn, String, Bytes i linie z wejścia.
 
-fn cannot(s: Low, text: String) -> Low
+fn cannot(s: Low, text: Text) -> Low
   desc Tego kompilator nie umie. Kod powstaje dalej, a program na końcu się nie zbuduje. Liczy się pierwszy powód.
 
 fn bug(s: Low, text: String) -> Low

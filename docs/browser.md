@@ -83,6 +83,8 @@ Gra jest pod adresem http://localhost:7777. Na własnej stronie `run` dostaje mi
 await run(app, { canvas: document.querySelector("canvas"), sound: true, files: localStorage });
 ```
 
+Błędy programu, np. dzielenie przez zero, są po angielsku, a z `env: { SOWA_LANG: "pl" }` w `run` po polsku. Gotowa strona `index.html` wybiera polski, gdy jest to język przeglądarki.
+
 Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. Dźwięk zaczyna się po pierwszym klawiszu albo kliknięciu, bo wcześniej przeglądarka na niego nie pozwala.
 
 ## Co działa

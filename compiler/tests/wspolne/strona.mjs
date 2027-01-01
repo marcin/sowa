@@ -64,6 +64,7 @@ for (let i = 0; i < 2; i++) {
   clock = 1000;
   ticks = 0;
   const { code, output, errors } = await run(app, {
+    env: { SOWA_LANG: process.env.SOWA_LANG ?? "" },
     canvas: given.includes("canvas") ? canvas : undefined,
     signal: window.signal,
     sound: given.includes("sound"),

@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Opisy PR w tym repozytorium są po polsku, więc raport sowa review w komentarzu też.
+      SOWA_LANG: pl
     steps:
       # Głowa PR, nie commit scalenia z main: zatwierdzenie i review dotyczą tego, co jest w PR.
       # fetch-depth 0, bo zatwierdzony commit musi być w repozytorium.

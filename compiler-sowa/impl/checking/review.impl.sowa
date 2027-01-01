@@ -4,34 +4,46 @@ fn check_review(project: load.Project) -> Checked
   var warnings = []
   for e in entries
     message = entry_error(e)
-    if message != ""
-      errors = errors + [diag("sowa.toml", e.line, "[review] " + e.key + ": " + message)]
+    if message.en != ""
+      errors = errors + [diag("sowa.toml", e.line, names.with_start("[review] " + e.key + ": ", message))]
     if e.key == "agent" && e.value is load.TomlText
-      warnings = warnings + [diag("sowa.toml", e.line, "[review] agent: drugi agent-recenzent jeszcze nie działa")]
+      warnings = warnings + [diag("sowa.toml", e.line, Text(
+        en: "[review] agent: a second reviewing agent does not work yet",
+        pl: "[review] agent: drugi agent-recenzent jeszcze nie działa",
+      ))]
   signs = entries.filter(e => e.key == "sign")
   if len(signs) == 0 || at(signs, 0).value != load.TomlBool(value: true) || has_approvers(entries)
     return Checked(errors: errors, warnings: warnings)
-  message = "[review] sign = true potrzebuje approvers: kto może zatwierdzać"
+  message = Text(
+    en: "[review] sign = true needs approvers: who can approve",
+    pl: "[review] sign = true potrzebuje approvers: kto może zatwierdzać",
+  )
   return Checked(errors: errors + [diag("sowa.toml", at(signs, 0).line, message)], warnings: warnings)
 
-fn entry_error(e: load.TomlEntry) -> String
+fn entry_error(e: load.TomlEntry) -> Text
   match e.key
     "approvers" =>
       match e.value
         load.TomlList l =>
           if len(l.items.filter(x => not is_approver(x))) > 0
-            return "każdy wpis to \"@login\" z GitHuba albo adres e-mail"
-          return ""
-        _ => return "oczekiwano: lista tekstów"
+            return Text(
+              en: "each entry is a GitHub \"@login\" or an e-mail address",
+              pl: "każdy wpis to \"@login\" z GitHuba albo adres e-mail",
+            )
+          return names.no_text()
+        _ => return Text(en: "expected a list of texts", pl: "oczekiwano: lista tekstów")
     "sign" =>
       if e.value is load.TomlBool
-        return ""
-      return "oczekiwano: true albo false"
+        return names.no_text()
+      return Text(en: "expected true or false", pl: "oczekiwano: true albo false")
     "agent" =>
       if e.value is load.TomlText
-        return ""
-      return "oczekiwano: tekst"
-    _ => return "nieznany klucz (approvers, sign, agent)"
+        return names.no_text()
+      return Text(en: "expected text", pl: "oczekiwano: tekst")
+    _ => return Text(
+      en: "unknown key (approvers, sign, agent)",
+      pl: "nieznany klucz (approvers, sign, agent)",
+    )
 
 fn is_approver(value: load.TomlValue) -> Bool
   match value

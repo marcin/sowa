@@ -1,0 +1,203 @@
+# Sowa
+
+**AI pisze kod. Ty zatwierdzasz specyfikację. Resztę sprawdza kompilator.**
+
+[sowalang.org](https://sowalang.org) · [Szybki start](#szybki-start) · [Przykłady](examples/README.md) · [Dokumentacja](#dokumentacja) · [In English](README.md)
+
+Agent w godzinę napisze 800 linii kodu. Nikt ich uczciwie nie przeczyta, więc review kończy się na „wygląda OK”.
+
+Sowa to język programowania, który odwraca ten układ. Czytasz i zatwierdzasz krótką specyfikację, a kod, którego nie czytasz, nie może wyjść poza to, na co jest twoja zgoda. Pilnuje tego kompilator, a nie dobra wola agenta.
+
+## Trzy rzeczy, których agent nie zrobi po cichu
+
+Każdą z tych prób wykonaliśmy na projekcie [examples/invoices](examples/invoices/), który wystawia faktury. Wyniki są prawdziwe, z `SOWA_LANG=pl`, bo domyślnie Sowa pisze po angielsku.
+
+### 1. Nie wyśle danych tam, gdzie nie powinien
+
+Agent dopisuje w funkcji liczącej pozycję faktury wysyłkę kopii na obcy adres:
+
+```
+$ sowa check
+błąd: impl/invoice.impl.sowa:2: nieznana nazwa mail
+```
+
+Poczta to uprawnienie, a ta funkcja go nie dostała. Agent próbuje więc dopisać je sobie sam:
+
+```
+$ sowa check
+błąd: impl/invoice.impl.sowa:1: sygnatura różni się od specyfikacji (src/invoice.sowa:34):
+  src:  fn line_net(line: Line, discount: Percent) -> Money(α >= 0)
+  impl: fn line_net(line: Line, discount: Percent, mail: Mailer) -> Money(α >= 0)
+```
+
+### 2. Nie osłabi zasad, żeby testy przeszły
+
+Agent może zmienić specyfikację, ale wtedy zobaczysz to na samej górze, od najbardziej ryzykownej zmiany:
+
+```
+$ sowa review --base main
+Specyfikacja (src/, docs/, tests/, sowa.toml): 3 zmiany
+
+  [1] uprawnienie     send_reminder  src/sending.sowa:15   nowa funkcja z Mailer (mail: smtp.firma.pl:587)
+  [2] osłabienie      Percent        src/types.sowa:5      α >= 0 && α <= 100  →  α >= 0 && α <= 1000
+                                                           dopuszcza np. 101
+  [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
+```
+
+To skrót: pełny wynik pokazuje też, kto jeszcze może wysyłać pocztę i które opisy trzeba przejrzeć. Zamiast diffu całego kodu dostajesz trzy decyzje. W repozytorium z CODEOWNERS i `sowa check --ci` taka zmiana nie przejdzie bez twojej zgody.
+
+### 3. Nie ukryje błędu w kodzie, którego nie czytasz
+
+Agent myli znak i rabat podnosi cenę. Łapie to przykład ze specyfikacji, reguła sprawdzana na losowych danych i przykład z dokumentacji dla użytkownika:
+
+```
+$ sowa test
+BŁĄD src/invoice.sowa:38: przykład (line_net)
+    line_net(Line(name: "Usługa", quantity: 2, unit_net: 50, vat: Vat23), 10) == 90
+    lewa strona:  110.00
+    prawa strona: 90.00
+…
+3 z 31 testów nie przechodzi.
+```
+
+## PR, który mówi, co się zmieniło
+
+Zwykły PR pokazuje zmienione linie, a co z nich wynika, musisz ustalić sam. W Sowie mówi to kompilator:
+
+| | Zwykły PR | PR w Sowie |
+|---|---|---|
+| nowy dostęp do sieci, plików, bazy albo poczty | gdzieś w diffie | na samej górze, z adresem serwera |
+| luźniejszy warunek | `100` zmienione na `1000` | „osłabienie” i wartość, która teraz przechodzi |
+| usunięty albo zmieniony test | jeden z wielu plików | osobna pozycja na liście |
+| inny wynik dla tych samych danych | dowiesz się na produkcji | funkcja, dane, poprzedni wynik i nowy |
+| zmiana w samym kodzie | czytasz całość | „nie wymaga przeglądu” |
+
+Wyniki są porównywane na losowych danych, więc brak różnic to mocna wskazówka, a nie dowód. Raport wkleja do opisu PR agent albo dodaje go CI jako komentarz, a `sowa check --ci` pilnuje, żeby po twojej zgodzie nic w specyfikacji się nie zmieniło. Zobacz [poprawkę w bibliotece](https://github.com/sowalang/search/pull/2), [całą aplikację w jednym PR](examples/fakturownia_web/PR.md) i [zasady takiego opisu](docs/pull-requests.md).
+
+## Szybki start
+
+Potrzebujesz [Rusta](https://rustup.rs). Zbudowanie kompilatora trwa ok. 30 sekund na Apple M3 Ultra, na słabszym komputerze dłużej:
+
+```sh
+git clone https://github.com/sowalang/sowa
+cd sowa
+cargo build --release --manifest-path compiler/Cargo.toml
+compiler/target/release/sowa run examples/hello
+```
+
+Komunikaty są domyślnie po angielsku. Polskie włącza `export SOWA_LANG=pl` albo opcja `--lang pl`.
+
+Nie musisz uczyć się składni. Wklej swojemu agentowi:
+
+```text
+Sklonuj https://github.com/sowalang/sowa i zbuduj kompilator z katalogu compiler/.
+Przeczytaj AGENTS.md i docs/specification.md, obejrzyj examples/invoices.
+Potem napisz w Sowie program, który … Pokaż mi do zatwierdzenia tylko pliki z src/.
+```
+
+## Jak wygląda kod
+
+To czytasz ty:
+
+```
+// src/offer.sowa
+type Price   = Money(α > 0)
+type Percent = Int(α >= 0 && α <= 100)
+type Email   = String(valid_email(α))
+
+fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
+  desc Cena po rabacie. Nigdy wyższa niż przed rabatem.
+  example apply_discount(200, 25) == 150
+  proof apply_discount(price, 0) == price
+
+fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
+  desc Wysyła ofertę e-mailem.
+```
+
+To pisze agent:
+
+```
+// impl/offer.impl.sowa
+fn apply_discount(price: Price, pct: Percent) -> Money(α <= price)
+  return price - price * pct / 100
+
+fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
+  return try mail.send(to, "Oferta", html"<p>Cena: {price} zł</p>")
+```
+
+- **`α` to sprawdzana wartość.** `Percent` nigdy nie będzie spoza zakresu 0–100.
+- **`example` to test, a `proof` to dowód.** `proof` ma zachodzić dla każdej ceny. Gdy kompilator nie znajdzie dowodu, zgłasza błąd. Gdzie dowodu nie będzie, zostaje `property`: ten sam zapis, sprawdzany na 100 losowych danych.
+- **`mail: Mailer` to uprawnienie.** `apply_discount` go nie ma, więc nie wyśle e-maila. Jedyny serwer poczty to ten zatwierdzony w `sowa.toml`.
+- **`Sent | MailError`** mówi, że wysyłka może się nie udać. `try` przekazuje błąd wyżej.
+
+Kod z `impl/` też da się czytać: wystarczy znać `if`, `return` i wywołania funkcji. Nie ma makr, a każdą rzecz pisze się na jeden sposób.
+
+## Jak to działa na co dzień
+
+1. Opisujesz agentowi, co ma powstać.
+2. Agent pisze specyfikację, kod i testy, aż całość działa.
+3. Czytasz `sowa review` i zatwierdzasz raz, gotową wersję.
+4. Agent poprawia dalej `impl/` bez pytania. Zmiana specyfikacji albo istniejącego testu wymaga nowej zgody i pilnuje tego CI (`sowa check --ci`).
+
+Czym różni się to od innych języków i narzędzi, mówi [porównanie](docs/comparison.md#czego-nie-ma-w-innych-językach).
+
+### Czego Sowa nie załatwi
+
+Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. Sowa pokaże ci, które funkcje je mają, ale zła specyfikacja da zły program. Słabe strony projektu opisuje [ocena](docs/assessment.md), a granice zatwierdzania [approval.md](docs/approval.md#kiedy-codeowners-nie-wystarcza).
+
+## Co już działa
+
+<img src="examples/tetris/screenshot.png" alt="Tetris napisany w Sowie" width="260" align="right">
+
+- [Faktury](examples/invoices/): mały projekt, od którego najlepiej zacząć.
+- [Tetris](examples/tetris/) i [mapa z Dooma](https://github.com/sowalang/doom): w oknie, a Tetris także w przeglądarce.
+- [Serwer zadań](examples/todobackend/): SQLite, REST API i HTMX.
+- [Klient PostgreSQL](https://github.com/sowalang/postgres) napisany w całości w Sowie.
+- [Aplikacja do faktur z KSeF](examples/fakturownia_web/) razem z [wynikiem `sowa review`](examples/fakturownia_web/PR.md), z którego człowiek ją zatwierdza.
+- [Kompilator Sowy napisany w Sowie](compiler-sowa/docs/compiler.md), który buduje sam siebie.
+
+[Wszystkie przykłady](examples/README.md)
+
+<br clear="right">
+
+## Sowa i Blood
+
+[Blood](https://github.com/anomalyco/blood) stawia na szybkość, a Sowa na to, żeby człowiek wiedział, co zatwierdza. Przy okazji nie jest wolna. Te same programy w obu językach, Apple M3 Ultra (28 rdzeni), Blood 0.0.26:
+
+| | Sowa | Blood |
+|---|---|---|
+| testy po małej zmianie | **0,03 s** | 0,76 s |
+| serwer z SQLite, lista 3 zadań, zapytania na sekundę | **160 400** | 86 100 |
+| filtr po liczbie w CSV, 560 MB | **145 ms** | 328 ms |
+| liczba wierszy CSV z cudzysłowami, 532 MB | 108 ms | **72 ms** |
+| pamięć przy statystykach z CSV, 56 MB | 27 MB | **3 MB** |
+
+Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i zużywa mniej procesora oraz pamięci. Przy 4 wątkach Blood dorównuje albo wygrywa. Wszystkie pomiary, także te przegrane, i sposób ich powtórzenia są w [docs/performance.md](docs/performance.md).
+
+## W przeglądarce (WebAssembly)
+
+<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. [Jak to uruchomić](docs/browser.md)
+
+## Dokumentacja
+
+- [Specyfikacja i kod](docs/specification.md): podział na `src/` i `impl/`, uprawnienia, co blokuje które zagrożenie.
+- [Zatwierdzanie](docs/approval.md): `sowa review`, `docs.lock`, CODEOWNERS i praca bez PR.
+- [Opis PR](docs/pull-requests.md): co agent pokazuje człowiekowi i gdzie wkleja wynik Sowy.
+- [Dowodzenie i testowanie](docs/proving-and-testing.md): `example`, `property` i `proof`, i czego nie zauważą.
+- [Biblioteki](docs/libraries.md): `sowa add` z gita i skąd pewność, że nikt biblioteki nie podmienił.
+- [Zasady i składnia](docs/design.md) oraz [gramatyka](docs/grammar.md) na jedną stronę.
+- [Kompilacja](docs/compilation.md): przez Rusta, `--native` i inne cele.
+- [Szybkość](docs/performance.md) i [jak pisać szybkie programy](docs/optimizing-programs.md).
+- [Porównanie z innymi językami](docs/comparison.md) i [przemyślenia](docs/rationale.md): skąd te decyzje i co odrzuciliśmy.
+- [Kompilator](compiler/README.md): wszystkie polecenia i opcje.
+- [Kolorowanie składni w VS Code](editors/vscode/).
+
+## Status
+
+Wersja 0.2, wczesny etap: składnia może się jeszcze zmienić. CI na każdym PR sprawdza i testuje wszystkie projekty z [examples/](examples/README.md), a także Dooma i drugą grę, [tasman](https://github.com/sowalang/tasman1). `sowa build` korzysta z Rusta. Szybsze budowanie bez niego (`--native`) działa na razie tylko na macOS na Apple Silicon.
+
+Uwagi i krytyka są mile widziane w [Issues](https://github.com/sowalang/sowa/issues).
+
+## Licencja
+
+[MIT](LICENSE). Przykłady przepisane z cudzych programów mają obok własny plik `LICENSE` z licencją oryginału.

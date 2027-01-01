@@ -2,8 +2,11 @@ fn is_git(entry: TomlEntry) -> Bool
   return toml_field(entry.value, "git") is not NoKey
 
 fn git_library(entry: TomlEntry) -> GitLibrary | GitError
-  start = "biblioteka z gita ma wpis " + entry.key + " = { git = \"https://…\", version = \"1.0.0\", hash = \"sha384-…\" }"
-  form = BadLibrary(message: start + "; dopisuje go sowa add ADRES")
+  sample = entry.key + " = { git = \"https://…\", version = \"1.0.0\", hash = \"sha384-…\" }"
+  form = BadLibrary(message: Text(
+    en: "a git library has the entry " + sample + "; sowa add ADDRESS writes it",
+    pl: "biblioteka z gita ma wpis " + sample + "; dopisuje go sowa add ADRES",
+  ))
   url = toml_text(entry.value, "git") as String or return form
   version = toml_text(entry.value, "version") as String or return form
   hash = toml_text(entry.value, "hash") as String or return form
@@ -13,13 +16,22 @@ fn git_library(entry: TomlEntry) -> GitLibrary | GitError
         return form
     _ => return form
   if not good_name(entry.key)
-    return BadLibrary(message: "nazwa biblioteki " + names.quote(entry.key) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką")
+    return BadLibrary(message: Text(
+      en: "library name " + names.quote(entry.key) + " must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+      pl: "nazwa biblioteki " + names.quote(entry.key) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką",
+    ))
   if not starts_with(url, "https://")
-    return BadLibrary(message: "adres biblioteki musi zaczynać się od https://")
+    return BadLibrary(message: Text(
+      en: "the library address must start with https://",
+      pl: "adres biblioteki musi zaczynać się od https://",
+    ))
   if not is_version(version)
-    return BadLibrary(message: "version to trzy liczby, np. \"1.0.0\"")
+    return BadLibrary(message: Text(en: "version is three numbers, e.g. \"1.0.0\"", pl: "version to trzy liczby, np. \"1.0.0\""))
   if not starts_with(hash, "sha384-")
-    return BadLibrary(message: "nieznany rodzaj hasha; ten kompilator zna tylko sha384-…")
+    return BadLibrary(message: Text(
+      en: "unknown kind of hash; this compiler knows only sha384-…",
+      pl: "nieznany rodzaj hasha; ten kompilator zna tylko sha384-…",
+    ))
   return GitLibrary(url: url, version: version, hash: hash)
 
 fn is_version(text: String) -> Bool
@@ -38,19 +50,24 @@ type HashedFile
 
 fn verified(root: String, path: String, lib: GitLibrary, files: Files) -> List<String> | GitError
   match hashed(root, "", files)
-    BadLibrary e => return BadLibrary(message: "nie da się przeczytać " + path + "/" + e.message)
+    BadLibrary e => return BadLibrary(message: Text(
+      en: "cannot read " + path + "/" + e.message.en,
+      pl: "nie da się przeczytać " + path + "/" + e.message.pl,
+    ))
     List found =>
       list = sort_by(found, f => f.name)
       // Linia jak z shasum -a 384, więc ten sam hash da się policzyć bez Sowy.
       text = join(list.map(f => f.hash + "  " + f.name + "\n"), "")
       if "sha384-" + to_hex(image.sha384(to_bytes(text))) != lib.hash
-        fix = "usuń " + path + " i uruchom sowa add " + lib.url + " " + lib.version
-        return BadLibrary(message: "pliki w " + path + " nie zgadzają się z hashem wersji " + lib.version + "; pobierz je od nowa: " + fix)
+        return BadLibrary(message: Text(
+          en: "the files in " + path + " do not match the hash of version " + lib.version + "; fetch them again: delete " + path + " and run sowa add " + lib.url + " " + lib.version,
+          pl: "pliki w " + path + " nie zgadzają się z hashem wersji " + lib.version + "; pobierz je od nowa: usuń " + path + " i uruchom sowa add " + lib.url + " " + lib.version,
+        ))
       return list.map(f => f.name)
 
 // Pliki z katalogu i podkatalogów bez nazw od kropki: .DS_Store i .sowa/ powstają same. Błąd niesie nazwę pliku.
 fn hashed(root: String, prefix: String, files: Files) -> List<HashedFile> | GitError
-  found = files.list(under(root, prefix)) as List<String> or return BadLibrary(message: prefix)
+  found = files.list(under(root, prefix)) as List<String> or return BadLibrary(message: names.both(prefix))
   var out = []
   for entry in sort_by(found.filter(x => not starts_with(x, ".")), x => without_slash(x))
     name = prefix + entry
@@ -58,9 +75,9 @@ fn hashed(root: String, prefix: String, files: Files) -> List<HashedFile> | GitE
       out = out + (try hashed(root, name, files))
     else if contains(name, "\n")
       // Nowa linia w nazwie pozwoliłaby jednemu plikowi udawać w liście do hasha dwa.
-      return BadLibrary(message: names.quote(name))
+      return BadLibrary(message: names.both(names.quote(name)))
     else
-      data = files.read_bytes(under(root, name)) as Bytes or return BadLibrary(message: name)
+      data = files.read_bytes(under(root, name)) as Bytes or return BadLibrary(message: names.both(name))
       out = out + [HashedFile(name: name, hash: to_hex(image.sha384(data)))]
   return out
 

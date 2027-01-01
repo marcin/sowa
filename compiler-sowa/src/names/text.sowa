@@ -10,9 +10,27 @@ fn or_text(expr: Expr) -> String
 
 fn signature(decl: FnDecl) -> String
 
-fn diag_text(diag: Diag) -> String
-  example diag_text(Diag(file: "src/a.sowa", line: 3, message: "błąd")) == "src/a.sowa:3: błąd"
-  example diag_text(Diag(file: "sowa.toml", line: 0, message: "błąd")) == "sowa.toml: błąd"
+fn diag_text(diag: Diag, polish: Bool) -> String
+  example diag_text(Diag(file: "src/a.sowa", line: 3, message: Text(en: "error", pl: "błąd")), false) == "src/a.sowa:3: error"
+  example diag_text(Diag(file: "sowa.toml", line: 0, message: Text(en: "error", pl: "błąd")), true) == "sowa.toml: błąd"
+
+fn in_language(text: Text, polish: Bool) -> String
+
+fn no_text() -> Text
+  desc Pusty tekst: nie ma o czym mówić.
+
+fn both(text: String) -> Text
+  desc Tekst, który w obu językach jest taki sam, np. nazwa.
+
+fn with_start(start: String, rest: Text) -> Text
+  desc Tekst z tym samym początkiem w obu językach.
+  example with_start("age: ", Text(en: "error", pl: "błąd")) == Text(en: "age: error", pl: "age: błąd")
+
+fn plural(count: Int, en: List<String>, pl: List<String>) -> Text
+  desc Liczba z rzeczownikiem w dobrej formie. en ma dwie formy, a pl trzy.
+  example plural(1, ["file", "files"], ["plik", "pliki", "plików"]) == Text(en: "1 file", pl: "1 plik")
+  example plural(22, ["file", "files"], ["plik", "pliki", "plików"]) == Text(en: "22 files", pl: "22 pliki")
+  example plural(12, ["file", "files"], ["plik", "pliki", "plików"]) == Text(en: "12 files", pl: "12 plików")
 
 fn quote(text: String) -> String
   desc Tekst w cudzysłowie, tak jak w kodzie.
