@@ -9197,6 +9197,50 @@ fn group_end(save: bool) -> bool {
     GROUP.set(Group::No);
     GROUP_DB.take().is_some_and(|db| db.end(save))
 }
+// Limit czasu jednego żądania (max_request_seconds). Bez limitu UNTIL to zawsze None.
+//
+// Czekanie na sieć kończy się najpóźniej w chwili UNTIL i program dostaje zwykły błąd, więc może jeszcze zapisać, że się
+// nie udało. Następnego wysłania już nie ma: żądanie kończy się kodem 503. Żądania, które liczy bez przerwy, nie da się
+// przerwać w połowie, więc po tym samym czasie strażnik z `limits` kończy cały program.
+#[cfg(not(sowa_mini))]
+thread_local! {
+    static UNTIL: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    // Bieżące żądanie skończyło się przez ten limit.
+    static TOO_LONG: Cell<bool> = const { Cell::new(false) };
+}
+#[cfg(not(sowa_mini))]
+fn request_in_time() -> Result<(), Ctl> {
+    // libcurl liczy w całych milisekundach, więc czekanie może się skończyć odrobinę przed czasem.
+    let soon = || std::time::Instant::now() + std::time::Duration::from_millis(5);
+    match (UNTIL.get(), limits::request_limit()) {
+        (Some(t), Some(l)) if t <= soon() => {
+            TOO_LONG.set(true);
+            terr(format!("żądanie trwało dłużej niż {} s ({})", l.value, l.from))
+        }
+        _ => Ok(()),
+    }
+}
+// Ile ms może trwać zapytanie do obcego serwera, które samo czekałoby najwyżej `most`.
+fn net_ms(most: c_long) -> c_long {
+    #[cfg(not(sowa_mini))]
+    if let Some(t) = UNTIL.get() {
+        // Zero znaczy w libcurl „bez limitu”.
+        return most.min(t.saturating_duration_since(std::time::Instant::now()).as_millis() as c_long).max(1);
+    }
+    most
+}
+// Program stoi, ale nie liczy: czeka na sieć, trzymając wątek.
+unsafe fn curl_wait(perform: unsafe extern "C" fn(*mut u8) -> c_int, h: *mut u8) -> c_int {
+    #[cfg(not(sowa_mini))]
+    if UNTIL.get().is_some() {
+        limits::busy(false);
+        let code = unsafe { perform(h) };
+        limits::busy(true);
+        return code;
+    }
+    unsafe { perform(h) }
+}
+
 // Połączenie, którego odpowiedź czeka na wspólny zapis. `b` i `asked` są po to, żeby w razie kłopotu zacząć od nowa.
 #[cfg(not(sowa_mini))]
 struct Held {
@@ -9245,6 +9289,8 @@ struct Conn {
     asked: bool,
     // Po tej odpowiedzi koniec.
     bye: bool,
+    // Kiedy zaczęło się pierwsze żądanie z `inp`, jeśli musi zacząć od nowa.
+    began: Option<std::time::Instant>,
 }
 
 #[cfg(not(sowa_mini))]
@@ -9392,7 +9438,7 @@ impl Srv<'_> {
                         self.conns.resize_with(fd as usize + 1, || None);
                     }
                     let (seen, no) = (self.now, false);
-                    let c = Conn { c, inp: vec![], need: 0, out: vec![], sent: 0, full: no, seen, asked: no, bye: no };
+                    let c = Conn { c, inp: vec![], need: 0, out: vec![], sent: 0, full: no, seen, asked: no, bye: no, began: None };
                     self.conns[fd as usize] = Some(Box::new(c));
                     self.open += 1;
                 }
@@ -9504,7 +9550,15 @@ impl Srv<'_> {
     }
     fn resume(&mut self, crew: &'static crew::Crew, t: usize) {
         GROUP.set(Group::No);
-        let crew::Ran::Done(got) = crew.resume(t) else { return };
+        let limited = crew.until(t).is_some();
+        if limited {
+            limits::busy(true);
+        }
+        let ran = crew.resume(t);
+        if limited {
+            limits::busy(false);
+        }
+        let crew::Ran::Done(got) = ran else { return };
         let Some(Parked { mut c, fd, req, rest, start }) = self.parked.remove(&t) else { return };
         let Got::Whole(r, _) = http_parse(&req) else { return };
         self.out.clear();
@@ -9572,13 +9626,15 @@ impl Srv<'_> {
                 }
                 Got::Whole(r, n) => {
                     // Wspólny zapis otwiera tylko pierwsze żądanie z `b`, żeby od nowa szło zawsze całe `b`.
-                    let start = std::time::Instant::now();
+                    let start = c.began.take().unwrap_or_else(std::time::Instant::now);
                     let did = self.answer(&r, start, at == 0, self.left > 0 || n < b.len());
                     if let Did::Again = did {
+                        c.began = (at == 0).then_some(start);
                         self.held.push(Held { c, fd, b: b.to_vec(), asked });
                         return self.redo();
                     }
                     if let Did::Blocked(want) = did {
+                        c.began = (at == 0).then_some(start);
                         if GROUP.get() == Group::Open {
                             if self.crew.is_some_and(|c| c.wrote()) && self.held.is_empty() && at == 0 {
                                 group_end(false);
@@ -9588,6 +9644,7 @@ impl Srv<'_> {
                                 return self.redo();
                             }
                         }
+                        c.began = Some(start);
                         self.release();
                         let asked = c.asked;
                         self.leave(&mut c, fd);
@@ -9688,7 +9745,9 @@ impl Srv<'_> {
     // Odpowiedź na jedno żądanie i wiersz w logu. W logu nie ma części adresu po `?`: bywają tam hasła i kody.
     // Panika (błąd w runtime albo w kompilatorze) kończy tylko to żądanie kodem 500, chyba że program
     // zbudowano z --panic-abort. `first` i `more`: pierwsze żądanie z tych, które przyszły razem, i czy są następne.
-    fn answer(&mut self, r: &HttpReq, start: std::time::Instant, first: bool, more: bool) -> Did {
+    // `began`: kiedy żądanie zaczęło się po raz pierwszy.
+    fn answer(&mut self, r: &HttpReq, began: std::time::Instant, first: bool, more: bool) -> Did {
+        let start = std::time::Instant::now();
         let had = self.out.len();
         if GROUP.get() != Group::Open {
             // Dopóki inne żądanie czeka na sieć, także jedno żądanie pisze we wspólnej transakcji: gdy trafi na dane,
@@ -9698,7 +9757,18 @@ impl Srv<'_> {
             GROUP.set(if share { Group::May } else { Group::No });
             (self.since, self.log) = (start, out_waiting());
         }
-        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.respond(r)));
+        let limit = limits::request_limit();
+        if let Some(l) = limit {
+            UNTIL.set(Some(began + std::time::Duration::from_secs(l.value as u64)));
+            limits::busy(true);
+        }
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            request_in_time()?;
+            self.respond(r)
+        }));
+        if limit.is_some() {
+            limits::busy(false);
+        }
         // Program mógł liczyć długo, a `sweep` porównuje z tym czasem ostatni ruch na połączeniu.
         self.tick();
         let got = match got {
@@ -9724,10 +9794,10 @@ impl Srv<'_> {
             // Gotowe odpowiedzi czekały na wolne żądanie. Takich może być więcej.
             self.alone = self.now + std::time::Duration::from_secs(1);
         }
-        log(r, code, took);
+        log(r, code, began.elapsed());
         Did::Reply
     }
-    // Kod odpowiedzi, która jest już w `out`, a po błędzie programu: 500 zamiast tego, co w `out` jest od `had`.
+    // Kod odpowiedzi, która jest już w `out`, a po błędzie programu: 500 (po limicie czasu 503) zamiast tego, co w `out` jest od `had`.
     fn code(&mut self, got: std::thread::Result<Result<u16, Ctl>>, r: &HttpReq, had: usize) -> u16 {
         let e = match got {
             Ok(Ok(code)) => return code,
@@ -9739,6 +9809,9 @@ impl Srv<'_> {
             eprintln!("{}{}", if e.0.trace.is_some() { "" } else { "[sowa] " }, report(&e));
         }
         self.out.truncate(had);
+        if TOO_LONG.take() {
+            return self.reply(503, "", TEXT, "Żądanie trwało za długo.".as_bytes(), Some(r));
+        }
         self.reply(500, "", TEXT, "Błąd programu.".as_bytes(), Some(r))
     }
 
@@ -10042,7 +10115,7 @@ unsafe fn one_shot(lib: &Curl, h: *mut u8) {
 unsafe fn curl_go(lib: &Curl, h: *mut u8) -> c_int {
     match HTTP_WAIT.get() {
         Some(wait) => unsafe { wait(h) },
-        None => unsafe { (lib.perform)(h) },
+        None => unsafe { curl_wait(lib.perform, h) },
     }
 }
 
@@ -10078,7 +10151,7 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
         }
         (lib.setopt)(h, CURLOPT_URL, c_url.as_ptr());
         (lib.setopt)(h, CURLOPT_NOSIGNAL, 1 as c_long);
-        (lib.setopt)(h, CURLOPT_TIMEOUT_MS, 10000 as c_long);
+        (lib.setopt)(h, CURLOPT_TIMEOUT_MS, net_ms(10000));
         (lib.setopt)(h, CURLOPT_HTTPHEADER, list);
         if method == "Post" {
             (lib.setopt)(h, CURLOPT_POST, 1 as c_long);
@@ -10520,12 +10593,13 @@ mod crew {
         c
     }
     pub unsafe fn post_mail(perform: unsafe extern "C" fn(*mut u8) -> c_int, easy: *mut u8) -> c_int {
-        unsafe { perform(easy) }
+        unsafe { curl_wait(perform, easy) }
     }
     pub fn fix(_: bool) -> Result<(), Ctl> {
         Ok(())
     }
     pub fn sending() -> Result<(), Ctl> {
+        request_in_time()?;
         outside()
     }
     pub fn touch(_: usize, _: &str, _: Option<&str>, _: bool) -> Result<(), Ctl> {
@@ -10536,6 +10610,9 @@ mod crew {
     }
     pub fn wait_turn() {}
     impl Crew {
+        pub fn until(&self, _: usize) -> Option<std::time::Instant> {
+            None
+        }
         pub fn run(&self, h: &V, v: V) -> Ran {
             Ran::Done(Ok(apply(h, v)))
         }
@@ -10648,6 +10725,8 @@ mod crew {
         got: RefCell<VecDeque<(*mut u8, c_int)>>,
         // Stan wątku na czas czekania: kto czeka na Http i planista threads.map.
         line: Cell<(Option<unsafe fn(*mut u8) -> c_int>, *const tasks::Hub<'static>)>,
+        // Limit czasu żądania: UNTIL na czas czekania.
+        until: Cell<Option<Instant>>,
         // Zadanie, na którego koniec czeka to.
         waits: Cell<usize>,
         fixed: Cell<bool>,
@@ -10708,6 +10787,72 @@ mod crew {
         Some((c, c.task(c.now.get())))
     }
 
+    // Przepełniony stos żądania. Zwykły stos programu obsługuje `std`, a o tych nie wie i program kończyłby się bez słowa.
+    mod overflow {
+        use super::*;
+        use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        #[cfg(target_os = "macos")]
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Action {
+            run: usize,
+            mask: u32,
+            flags: c_int,
+        }
+        #[cfg(not(target_os = "macos"))]
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Action {
+            run: usize,
+            mask: [u64; 16],
+            flags: c_int,
+            restorer: usize,
+        }
+        // SA_ONSTACK | SA_SIGINFO, sygnały SIGBUS i SIGSEGV i miejsce si_addr w siginfo_t, w słowach.
+        #[cfg(target_os = "macos")]
+        const HOW: (c_int, [c_int; 2], usize) = (0x41, [10, 11], 3);
+        #[cfg(not(target_os = "macos"))]
+        const HOW: (c_int, [c_int; 2], usize) = (0x0800_0004, [7, 11], 2);
+        unsafe extern "C" {
+            fn write(fd: c_int, from: *const std::ffi::c_void, n: usize) -> isize;
+            fn _exit(code: c_int) -> !;
+            fn sigaction(sig: c_int, new: *const Action, old: *mut Action) -> c_int;
+        }
+        // Początek stosu żądania, które teraz pracuje.
+        pub static LOW: AtomicUsize = AtomicUsize::new(0);
+        static mut BEFORE: [Option<Action>; 2] = [None; 2];
+
+        extern "C" fn on_fault(sig: c_int, info: *const usize, _: *const u8) {
+            // SAFETY: w obsłudze sygnału wolno wołać write, _exit i sigaction, a bufor wyjścia jest cały w pamięci.
+            unsafe {
+                let (at, low) = (*info.add(HOW.2), LOW.load(Relaxed));
+                if low > 0 && at >= low && at < low + GAP {
+                    out_dump(|b| _ = write(1, b.as_ptr().cast(), b.len()));
+                    let text = "błąd programu: zbyt głęboka rekurencja\n";
+                    write(2, text.as_ptr().cast(), text.len());
+                    _exit(1);
+                }
+                // Inny błąd: ta sama instrukcja trafi jeszcze raz na poprzednią obsługę.
+                if let Some(a) = &(*(&raw const BEFORE))[(sig == HOW.1[1]) as usize] {
+                    sigaction(sig, a, std::ptr::null_mut());
+                }
+            }
+        }
+        pub fn catch() {
+            // SAFETY: wywoływane raz, zanim serwer przyjmie pierwsze żądanie. Zera to poprawne Action.
+            unsafe {
+                for (i, sig) in HOW.1.into_iter().enumerate() {
+                    let mut a: Action = core::mem::zeroed();
+                    (a.run, a.flags) = (on_fault as *const () as usize, HOW.0);
+                    let mut old: Action = core::mem::zeroed();
+                    if sigaction(sig, &a, &mut old) == 0 {
+                        (*(&raw mut BEFORE))[i] = Some(old);
+                    }
+                }
+            }
+        }
+    }
+
     // None: program niczego nie wysyła albo żądania mają iść po kolei.
     pub fn start(late: Option<&'static [&'static str]>, poll: c_int) -> Option<&'static Crew> {
         if !SENDS.get() || std::env::var("SOWA_THREADS").is_ok_and(|x| x == "1") {
@@ -10738,6 +10883,10 @@ mod crew {
         // Serwer działa do końca programu.
         let c: &'static Crew = Box::leak(c);
         CREW.set(Some(c));
+        // Gdy granicę stosu pilnuje sam silnik (`sowa run`, --native), komunikat też jest jego.
+        if LOW.get().is_none() {
+            overflow::catch();
+        }
         Some(c)
     }
 
@@ -10763,7 +10912,7 @@ mod crew {
     unsafe fn wait(easy: *mut u8) -> c_int {
         let Some((crew, task)) = current().filter(|_| sends()) else {
             // SAFETY: curl() już się udał, bo jest zapytanie.
-            return curl().map_or(FAILED, |lib| unsafe { (lib.perform)(easy) });
+            return curl().map_or(FAILED, |lib| unsafe { curl_wait(lib.perform, easy) });
         };
         task.send.borrow_mut().push(easy);
         loop {
@@ -10777,7 +10926,7 @@ mod crew {
     // wysyła ją osobny wątek systemu, a jego wynik przychodzi do pętli serwera przez gniazdo.
     pub unsafe fn post_mail(perform: unsafe extern "C" fn(*mut u8) -> c_int, easy: *mut u8) -> c_int {
         let Some((crew, task)) = current().filter(|_| sends() && crew_mail(perform)) else {
-            return unsafe { perform(easy) };
+            return unsafe { curl_wait(perform, easy) };
         };
         crew.sent.borrow_mut().insert(easy as usize, crew.now.get());
         crew.mail.get().unwrap().later.borrow_mut().push_back(easy);
@@ -10888,6 +11037,7 @@ mod crew {
             while me.waits.get() != NONE {
                 park(crew, me);
             }
+            request_in_time()?;
         }
         if write && !fixed {
             crew.wrote.set(true);
@@ -10926,6 +11076,7 @@ mod crew {
 
     // Przed Http i Mailer. Wszystko, co żądanie zapisze później, jest w `late`.
     pub fn sending() -> Result<(), Ctl> {
+        request_in_time()?;
         outside()?;
         if let Some((_, me)) = current() {
             me.strict.set(false);
@@ -10997,6 +11148,7 @@ mod crew {
                 send: RefCell::default(),
                 got: RefCell::default(),
                 line: Cell::new((Some(wait), std::ptr::null())),
+                until: Cell::new(None),
                 waits: Cell::new(NONE),
                 fixed: Cell::new(false),
                 strict: Cell::new(false),
@@ -11025,7 +11177,11 @@ mod crew {
                 return Ran::Done(Ok(Err(over_again())));
             };
             self.task(t).job.set(Some((h, v)));
+            self.task(t).until.set(UNTIL.get());
             self.go(t)
+        }
+        pub fn until(&self, t: usize) -> Option<Instant> {
+            self.task(t).until.get()
         }
         // Wraca do żądania, które czekało.
         pub fn resume(&self, t: usize) -> Ran {
@@ -11035,6 +11191,8 @@ mod crew {
             let task = self.task(t);
             self.now.set(t);
             ON.set(true);
+            UNTIL.set(task.until.get());
+            overflow::LOW.store(task.low, std::sync::atomic::Ordering::Relaxed);
             let line = (HTTP_WAIT.replace(task.line.get().0), tasks::HUB.replace(task.line.get().1));
             let low = LOW.get().map(|f| (f, f(task.low)));
             // SAFETY: `sp` zapisał poprzedni switch z tego zadania albo hire.
@@ -11164,12 +11322,21 @@ mod crew {
             while self.sent.borrow().len() < LINES {
                 let Some((easy, t)) = self.queue.borrow_mut().pop_front() else { return };
                 self.sent.borrow_mut().insert(easy as usize, t);
+                if let Some(left) = self.left_ms(t) {
+                    // SAFETY: jak niżej.
+                    _ = curl().map(|lib| unsafe { (lib.setopt)(easy, CURLOPT_TIMEOUT_MS, left) });
+                }
                 // SAFETY: easy żyje, dopóki zadanie nie dostanie wyniku.
                 let added = self.net().is_some_and(|(m, h)| unsafe { (m.add)(*h, easy) } == 0);
                 if !added {
                     self.done(easy, FAILED);
                 }
             }
+        }
+        // Ile ms zostało żądaniu, którego zapytanie czekało w kolejce. None: bez limitu.
+        fn left_ms(&self, t: usize) -> Option<c_long> {
+            let left = self.until(t)?.saturating_duration_since(Instant::now()).as_millis() as c_long;
+            Some(left.clamp(1, 10000))
         }
         fn done(&self, easy: *mut u8, code: c_int) {
             let Some(t) = self.sent.borrow_mut().remove(&(easy as usize)) else { return };
@@ -11389,7 +11556,7 @@ fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subjec
         (lib.setopt)(h, CURLOPT_URL, c_url.as_ptr());
         (lib.setopt)(h, CURLOPT_NOSIGNAL, 1 as c_long);
         (lib.setopt)(h, CURLOPT_CONNECTTIMEOUT_MS, 5000 as c_long);
-        (lib.setopt)(h, CURLOPT_TIMEOUT_MS, 20000 as c_long);
+        (lib.setopt)(h, CURLOPT_TIMEOUT_MS, net_ms(20000));
         (lib.setopt)(h, CURLOPT_USE_SSL, if local { CURLUSESSL_TRY } else { CURLUSESSL_ALL });
         (lib.setopt)(h, CURLOPT_MAIL_FROM, c_from.as_ptr());
         (lib.setopt)(h, CURLOPT_MAIL_RCPT, rcpt);
@@ -11403,7 +11570,7 @@ fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subjec
         #[cfg(not(sowa_mini))]
         let rc = crew::post_mail(lib.perform, h);
         #[cfg(sowa_mini)]
-        let rc = (lib.perform)(h);
+        let rc = curl_wait(lib.perform, h);
         (lib.cleanup)(h);
         (lib.slist_free_all)(rcpt);
         rc
@@ -12244,7 +12411,7 @@ pub mod limits {
 pub mod limits {
     use super::*;
     use core::ffi::{c_char, c_long, c_void, CStr};
-    use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::SeqCst};
+    use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::SeqCst};
 
     unsafe extern "C" {
         fn getenv(name: *const c_char) -> *const c_char;
@@ -12346,17 +12513,28 @@ pub mod limits {
         std::process::exit(1)
     }
 
-    // Limit jednego zapytania w serwerze. Czyta go pętla serwera.
+    // Limit jednego żądania w serwerze.
     static mut PER_REQUEST: Option<Limit> = None;
+    #[cfg(not(sowa_mini))]
     pub fn request_limit() -> Option<Limit> {
         // SAFETY: pisze tylko start, zanim ruszy kod programu.
         unsafe { *(&raw const PER_REQUEST) }
+    }
+    // Od kiedy program liczy bez przerwy odpowiedź na żądanie. 0: serwer czeka na żądania albo na sieć.
+    static BUSY: AtomicU64 = AtomicU64::new(0);
+    // Tylko gdy jest limit żądania.
+    #[cfg(not(sowa_mini))]
+    pub fn busy(yes: bool) {
+        BUSY.store(if yes { now() } else { 0 }, SeqCst);
     }
 
     struct Watch {
         // Chwila końca w ns (u64::MAX: bez limitu czasu) i komunikat.
         until: u64,
         late: &'static str,
+        // Ile ns bez przerwy może liczyć jedno żądanie (0: bez limitu) i komunikat.
+        each: u64,
+        stuck: &'static str,
         // Bajty (0: bez limitu pamięci) i komunikat.
         most: u64,
         full: &'static str,
@@ -12376,13 +12554,17 @@ pub mod limits {
         let request = limit(&REQUEST, c"SOWA_MAX_REQUEST_SECONDS", "max_request_seconds w sowa.toml");
         // SAFETY: nic jeszcze tego nie czyta.
         unsafe { *(&raw mut PER_REQUEST) = request };
-        if time.is_none() && memory.is_none() {
+        if time.is_none() && memory.is_none() && request.is_none() {
             return;
         }
-        let mut w = Watch { until: u64::MAX, late: "", most: 0, full: "", meter: None, program: 0 };
+        let mut w = Watch { until: u64::MAX, late: "", each: 0, stuck: "", most: 0, full: "", meter: None, program: 0 };
         if let Some(l) = time {
             w.until = now() + l.value as u64 * SECOND;
             w.late = format!("[sowa] program działał dłużej niż {} s ({})\n", l.value, l.from).leak();
+        }
+        if let Some(l) = request {
+            w.each = l.value as u64 * SECOND;
+            w.stuck = format!("[sowa] żądanie liczyło bez przerwy dłużej niż {} s ({}); serwer kończy pracę\n", l.value, l.from).leak();
         }
         if let Some(l) = memory {
             w.most = l.value as u64 * MB;
@@ -12430,6 +12612,14 @@ pub mod limits {
             }
             // Przy samym limicie czasu strażnik budzi się raz na sekundę.
             let mut wait = time.min(SECOND);
+            let busy = if w.each > 0 { BUSY.load(SeqCst) } else { 0 };
+            if busy > 0 {
+                let left = (busy + w.each).saturating_sub(now());
+                if left == 0 {
+                    guard_stop(w.program, w.stuck, 124);
+                }
+                wait = wait.min(left);
+            }
             if let Some(m) = &w.meter {
                 let Some(used) = m.used().filter(|used| *used <= w.most) else { guard_stop(w.program, w.full, 137) };
                 // Im mniej zostało, tym częściej. Przy 20 GB/s (20 bajtów na ns) program nie zdąży zająć więcej.

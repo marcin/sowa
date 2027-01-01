@@ -58,6 +58,13 @@ fn handle(req: Request, db: Db, api: Http, mail: Mailer, files: Files, threads: 
     Post, ["deep", key]       =>
       answer = ask("/" + key, api)
       return Ok(body: deep(len(req.body) * 100000))
+    // Nie poddaje się: po błędzie pyta jeszcze raz.
+    Post, ["again", key]      =>
+      var answer = "HttpError"
+      while answer == "HttpError"
+        answer = ask("/" + key, api)
+      return Ok(body: answer)
+    Post, ["long", key]       => return Ok(body: long(key, 0))
     Post, ["mail", key]       =>
       match mail.send(key + "@example.com", "Temat", html"<b>Treść</b>")
         Sent => return Ok(body: "wysłane")
@@ -107,6 +114,13 @@ fn ask(path: String, api: Http) -> String
   match api.post(path, "x")
     HttpResponse r => return r.body
     HttpError => return "HttpError"
+
+// Nigdy się nie kończy.
+fn long(key: String, from: Int) -> Int
+  var n = from
+  while key != to_string(n % 7)
+    n = (n + 1) % 1000000
+  return n
 
 fn deep(n: Int) -> Int
   if n == 0
@@ -433,6 +447,62 @@ fn bledy_i_rozlaczenia() {
         assert_eq!(srv.ask("GET /docs/g", "").body, "1", "{}", name);
         let (_, err) = srv.stop();
         assert!(!err.contains("panicked"), "{}: {}", name, err);
+    }
+    // Rekurencja bez końca: w `sowa run` to błąd jednego żądania, a skompilowany program kończy pracę z tym samym
+    // komunikatem.
+    for (name, mut srv) in both(&dir) {
+        let mut c = ask(&srv, "POST /deep/d", &"x".repeat(1000));
+        if name == "sowa run" {
+            assert_eq!(c.answer("POST").code, 500);
+            assert_eq!(srv.ask("GET /list/docs", "").code, 200);
+        } else {
+            assert_eq!(srv.p.wait().unwrap().code(), Some(1), "{}", name);
+        }
+        wait_for("komunikat", || srv.err.lock().unwrap().contains("zbyt głęboka rekurencja\n"));
+    }
+}
+
+// max_request_seconds: czekanie na sieć kończy się o czasie zwykłym błędem, a program, który liczy bez przerwy, kończy
+// pracę. Bez limitu czekałby tu dziesięć sekund.
+#[test]
+fn limit_czasu_zadania() {
+    let far = Far::new();
+    let dir = project_for("czeka-limit", "memory", far.port, 1);
+    let toml = std::fs::read_to_string(dir.join("sowa.toml")).unwrap();
+    std::fs::write(dir.join("sowa.toml"), toml + "\n[program]\nmax_request_seconds = 1\n").unwrap();
+    for (name, mut srv) in both(&dir) {
+        far.close();
+        srv.ask("PUT /docs/w", "");
+        let t = Instant::now();
+        let soft = ask(&srv, "POST /get/a", "");
+        let hard = ask(&srv, "POST /again/b", "");
+        let inside = ask(&srv, "POST /send/w", "");
+        far.came("/w", 1);
+        // To żądanie czeka na koniec poprzedniego, a potem nie ma już czasu.
+        let blocked = ask(&srv, "POST /send/w", "");
+        assert_eq!(srv.ask("GET /docs/w", "").body, "0", "{}", name);
+        assert_eq!(body(soft), ok("HttpError"), "{}", name);
+        assert_eq!(body(hard), (503, "Żądanie trwało za długo.".into()), "{}", name);
+        // Po błędzie sieci program może jeszcze zapisać wynik.
+        assert_eq!(body(inside), ok("HttpError"), "{}", name);
+        assert!(matches!(body(blocked).0, 400 | 503), "{}", name);
+        let took = t.elapsed();
+        assert!(took > Duration::from_millis(900) && took < Duration::from_secs(4), "{}: {:?}", name, took);
+        assert_eq!(far.count("/b"), 1, "{}", name);
+        assert_eq!(srv.ask("GET /docs/w", "").body, "1", "{}", name);
+        let _long = ask(&srv, "POST /long/x", "");
+        let t = Instant::now();
+        let code = srv.p.wait().unwrap().code();
+        assert!(t.elapsed() < Duration::from_secs(4), "{}: {:?}", name, t.elapsed());
+        wait_for("komunikat", || srv.err.lock().unwrap().contains("serwer kończy pracę"));
+        let err = srv.err.lock().unwrap().clone();
+        assert_eq!(code, Some(124), "{}: {}", name, err);
+        for want in [
+            "żądanie trwało dłużej niż 1 s (max_request_seconds w sowa.toml)",
+            "[sowa] żądanie liczyło bez przerwy dłużej niż 1 s (max_request_seconds w sowa.toml); serwer kończy pracę\n",
+        ] {
+            assert!(err.contains(want), "{}: {}", name, err);
+        }
     }
 }
 
