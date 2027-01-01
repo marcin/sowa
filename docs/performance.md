@@ -70,3 +70,28 @@ Na wejściu 4 razy większym Sowa → Rust jest ok. 12% wolniejsza od ttfx. Szcz
 [examples/ttfx_decrypt_fast](../examples/ttfx_decrypt_fast/) daje to samo wyjście, ale w każdej klatce przelicza tylko wiersze w trakcie sceny, a tekst składa tylko ze zmienionych wierszy. W Ruście liczy 60 wierszy w 41 ms zamiast 55 ms (ttfx), a 180 wierszy w 130 ms zamiast 213 ms, czyli ok. 1,3–1,6 raza szybciej. W Bunie jest wolniejszy od pierwszej wersji. Szczegóły są w [comparison.md](../examples/ttfx_decrypt_fast/docs/comparison.md).
 
 Porównanie z Bloodem jest [wyżej](#sowa-i-blood).
+
+## Czy zmiana w kompilatorze nie spowalnia programów
+
+CI sprawdza to w każdym PR, który zmienia kompilator. U siebie uruchamia się to samo:
+
+```
+tools/speed/run.sh
+```
+
+Skrypt buduje dwa kompilatory: z miejsca, w którym gałąź odeszła od `main`, i z bieżącego katalogu. Oba kompilują te same programy, w wersji sprzed zmiany. Porównywana jest liczba instrukcji procesora na jednym wątku. Czas tego samego programu waha się o 3–19%, a liczba instrukcji zwykle o mniej niż 0,5%.
+
+| Co jest mierzone | W raporcie | PR nie przechodzi |
+|---|---|---|
+| programy `ciezki_*` z [compiler/tests/natywny](../compiler/tests/natywny/), `bmd`, `bcsv stats`, `bcsv filter` i `ttfx_decrypt` | od 1% | powyżej 3% |
+| `sowa check` i `sowa test` na kompilatorze w Sowie | od 2% | powyżej 5% |
+| czas `bmd` i `bcsv stats` na wszystkich rdzeniach | powyżej 1,5 raza | powyżej 1,5 raza |
+
+- **Program z przykładów działa na danych w dwóch wielkościach.** Gdy na dwa razy większych liczba instrukcji rośnie wyraźnie szybciej niż wcześniej, raport o tym mówi. Tak widać nową pętlę w pętli albo kopiowanie listy.
+- **Czas ma wykryć tylko pętlę, która przestała się dzielić między rdzenie**, bo liczba instrukcji tego nie pokazuje.
+- **Komentarz w PR jest tylko wtedy, gdy coś się zmieniło**, także na lepsze.
+- **`--native` jest mierzone tylko na macOS na Apple Silicon**, więc CI go nie sprawdza. Po zmianie w `compiler/src/native/` uruchom skrypt u siebie.
+- **Nowy program do pomiaru** to katalog `ciezki_…` w `compiler/tests/natywny`. Liczy się od następnego PR, bo kod programów jest sprzed zmiany.
+- **Kilka małych spowolnień może się złożyć w duże.** Z dłuższym okresem porównuje `tools/speed/run.sh --base COMMIT`.
+
+Dlaczego tak: [rationale-2027.md](rationale-2027.md#czy-zmiana-w-kompilatorze-nie-spowalnia-programów-2027-01-01).

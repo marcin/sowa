@@ -1,0 +1,16 @@
+desc Dane dla mierzonych programów. Przy każdym uruchomieniu są te same.
+
+fn csv_rows(count: Int(α >= 0)) -> String
+  desc Nagłówek i tyle wierszy: numer, nazwa i cena.
+
+  example csv_rows(2) == "id,name,price\n0,\"produkt 0\",0\n1,\"produkt 919\",47.29\n"
+
+fn text_lines(count: Int(α >= 0)) -> String
+  desc Linie różnej długości.
+
+  example text_lines(2) == "wiersz 0: abcdefghij\nwiersz 1: abcdefghijabcdefghij\n"
+
+fn repeated(text: String(α != ""), kilobytes: Int(α > 0)) -> String
+  desc Tekst powtórzony tyle razy, żeby miał co najmniej tyle kilobajtów.
+
+  example repeated("abcd", 1) == join(split(pad_left("", 255, ";"), ";").map(x => x + "abcd"), "")

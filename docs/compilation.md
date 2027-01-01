@@ -278,7 +278,7 @@ Tych dróg, poza WebAssembly i własnym asemblerem, nie mierzono. Oceny pochodz�
 
 Po odjęciu startu WebAssembly jest 1,7–2 razy wolniejsze niż jeden wątek zwykłego programu. `app.wasm` ma 0,22 MB (hello) i 0,66 MB (bmd), a bmd po spakowaniu gzipem 0,21 MB.
 
-Gry w Chrome 159 na tym samym komputerze: [tasman](https://github.com/sowalang/tasman) z obrazem 1280×960 trzyma 60 klatek na sekundę (średnio 16,7 ms na klatkę, 99% poniżej 21 ms, najdłuższa 32 ms w 1529 klatkach).
+Gry w Chrome 159 na tym samym komputerze: [tasman](https://github.com/sowalang/tasman1) z obrazem 1280×960 trzyma 60 klatek na sekundę (średnio 16,7 ms na klatkę, 99% poniżej 21 ms, najdłuższa 32 ms w 1529 klatkach).
 
 ## Propozycje do decyzji
 
