@@ -13,8 +13,10 @@ fn talk(net: Tcp) -> String
   example talk(net) == "true false AB|CD|"
 
 fn flood(net: Tcp) -> String
+"#;
 
-fn fake_net(sent: Bytes) -> Bytes
+const FAKE: &str = r#"fn fake_net(sent: Bytes) -> Bytes
+  return to_bytes(upper(to_text(sent) as String or "?"))
 "#;
 
 const IMPL: &str = r#"fn main(terminal: Terminal, net: Tcp)
@@ -52,9 +54,6 @@ fn flood(net: Tcp) -> String
   while got < 20000001
     got = got + len(net.more() as Bytes or return "zerwane")
   return to_string(opened) + " " + to_string(got)
-
-fn fake_net(sent: Bytes) -> Bytes
-  return to_bytes(upper(to_text(sent) as String or "?"))
 "#;
 
 fn project_for(name: &str, url: &str) -> PathBuf {
@@ -65,10 +64,9 @@ fn project_for(name: &str, url: &str) -> PathBuf {
         name,
         &[
             ("sowa.toml", &toml),
-            ("CODEOWNERS", "impl/main.impl.sowa @sowa-test\n"),
-            (".gitattributes", "impl/main.impl.sowa -linguist-generated\n"),
             ("src/main.sowa", SRC),
             ("impl/main.impl.sowa", IMPL),
+            ("tests/fakes.test.sowa", FAKE),
         ],
     )
 }

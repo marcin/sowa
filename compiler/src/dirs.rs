@@ -35,8 +35,16 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
     let mut dirs: Vec<String> = vec![];
     for f in &p.files {
         let Some(d) = of(f) else { continue };
-        let root = if f.is_impl { &p.impl_dir } else { &p.src_dir };
+        let root = match (f.is_test, f.is_impl) {
+            (true, _) => &p.tests_dir,
+            (_, true) => &p.impl_dir,
+            _ => &p.src_dir,
+        };
         if f.module.matches('/').count() > 1 {
+            // Ten sam plik jest też wśród testów, niżej.
+            if f.is_test {
+                continue;
+            }
             let m = format!("w {}/ jest tylko jeden poziom katalogów; przenieś plik do {}/{}/", root, root, d);
             diags.push(Diag::new(&f.path, 0, m));
         } else if !dirs.iter().any(|x| x == d) {

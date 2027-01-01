@@ -1,8 +1,16 @@
-// Ten plik człowiek czyta: jest w .github/CODEOWNERS i nie jest zwinięty w PR (.gitattributes).
-// Każda linia to założenie o Open-Meteo. Jeśli prawdziwy serwer działa inaczej, poprawia się
-// najpierw atrapę (za zgodą człowieka), a dopiero potem kod.
+// Atrapy obu serwerów Open-Meteo, dla sowa test i sowa run --fake ([resources.test] w sowa.toml).
+// Każda linia to założenie o Open-Meteo, a testy przechodzą tylko wobec nich. Jeśli prawdziwy serwer
+// działa inaczej, poprawia się najpierw atrapę (za zgodą człowieka), a dopiero potem kod.
 
 fn geocoding_fake(req: HttpRequest) -> HttpResponse
+  desc
+    Zna Kraków i Europę, która jak każdy kontynent nie ma kodu kraju.
+    Dla innej nazwy odpowiada statusem 200 bez pola results. Inna ścieżka: 404.
+  why zalozenia.md#atrapy
+
+  example geocoding_fake(HttpRequest(method: Get, path: "/v1/search?name=x", body: "")).status == 200
+  example geocoding_fake(HttpRequest(method: Get, path: "/", body: "")).status == 404
+
   if not starts_with(req.path, "/v1/search?")
     return HttpResponse(status: 404, body: "")
   // Europa, bez country_code.
@@ -15,6 +23,14 @@ fn geocoding_fake(req: HttpRequest) -> HttpResponse
   return HttpResponse(status: 200, body: to_json(Places(results: [krakow])))
 
 fn forecasts_fake(req: HttpRequest) -> HttpResponse
+  desc
+    Dla Krakowa zawsze ta sama prognoza: 18 kwietnia 2026, po południu słońce, wieczorem deszcz.
+    Dla innego miejsca 400, tak jak prawdziwy serwer przy błędnej szerokości. Inna ścieżka: 404.
+  why zalozenia.md#atrapy
+
+  example forecasts_fake(HttpRequest(method: Get, path: "/v1/forecast?latitude=95", body: "")).status == 400
+  example forecasts_fake(HttpRequest(method: Get, path: "/", body: "")).status == 404
+
   if not starts_with(req.path, "/v1/forecast?")
     return HttpResponse(status: 404, body: "")
   if not starts_with(req.path, "/v1/forecast?latitude=50.06143&longitude=19.93658&")

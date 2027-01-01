@@ -11,7 +11,7 @@ geocoding = { type = "Http", url = "https://geocoding-api.open-meteo.com" }
 forecasts = { type = "Http", url = "https://api.open-meteo.com" }
 
 # Zasoby dla sowa test, bez połączenia z siecią. Atrapy to czyste funkcje
-# z src/open_meteo_fake.sowa; ich ciała człowiek czyta.
+# z tests/open_meteo_fake.test.sowa; człowiek je czyta.
 # `sowa run --fake geocoding --fake forecasts` uruchamia na nich cały program.
 [resources.test]
 geocoding = { type = "Http", fake = "geocoding_fake" }

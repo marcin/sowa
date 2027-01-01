@@ -240,6 +240,10 @@ impl<'a> FnInfo<'a> {
     pub fn is_private(&self) -> bool {
         self.spec.is_none()
     }
+    // Funkcja z ciałem w tests/.
+    pub fn is_test(&self) -> bool {
+        self.imp.is_some_and(|(_, f)| f.is_test)
+    }
 }
 
 pub struct Env<'a> {

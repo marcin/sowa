@@ -118,6 +118,9 @@ fn of_fn<'a>(name: &str, d: &'a FnDecl, f: &SourceFile, out: &mut Vec<Case<'a>>)
     }
 }
 
+// Rodzaj tekstu: funkcja z ciałem w tests/.
+pub const BODY: &str = "ciało";
+
 // Test z pliku w tests/ do porównania dwóch wersji.
 pub struct Text {
     // Funkcja (z katalogiem) albo opis bloku `test`.
@@ -159,6 +162,12 @@ pub fn example_text(lines: &[String], ex: &Example) -> String {
     parts.filter(|p| !p.is_empty()).collect::<Vec<_>>().join("; ")
 }
 
+// Ciało funkcji bez komentarzy i pustych linii.
+pub fn body_text(d: &FnDecl, lines: &[String]) -> Option<String> {
+    let first = d.body.as_ref()?.first()?.line();
+    Some(body(lines, first, d.line + d.nlines - first).collect::<Vec<_>>().join("\n"))
+}
+
 pub fn texts(f: &SourceFile, lines: &[String]) -> Vec<Text> {
     let join = |line, n| body(lines, line, n).collect::<Vec<_>>().join("\n");
     let mut out = vec![];
@@ -176,6 +185,10 @@ pub fn texts(f: &SourceFile, lines: &[String]) -> Vec<Text> {
         for x in &d.properties {
             let shown = x.expr.to_string();
             out.push(Text { owner: owner.clone(), kind: x.kind(), text: shown.clone(), shown, line: x.line });
+        }
+        // Od ciała atrapy zależy, czy testy coś znaczą, więc też jest testem.
+        if let Some(body) = body_text(d, lines) {
+            out.push(Text { owner, kind: BODY, text: format!("{}\n{}", d.signature(), body), shown: String::new(), line: d.line });
         }
     }
     for t in &f.tests {

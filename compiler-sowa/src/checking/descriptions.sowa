@@ -7,7 +7,7 @@ fn check_directives(s: State, project: load.Project, file: SourceFile, given: Li
 fn check_directive(s: State, project: load.Project, file: SourceFile, d: Directive) -> State
   desc Czy to, do czego odsyła, istnieje.
 
-fn check_sizes(s: State, project: load.Project, d: FnDecl) -> State
+fn check_sizes(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
 
 fn brace_refs(text: String) -> List<String>
   desc Nazwy w klamrach poza kodem w odwróconych apostrofach.

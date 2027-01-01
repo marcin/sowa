@@ -137,6 +137,8 @@ pub struct FnDecl {
     pub body: Option<Vec<Stmt>>,
     // Kolejność linii pod sygnaturą (desc, doc, why, example, property, proof) do sprawdzenia.
     pub order: Vec<(String, usize)>,
+    // Od sygnatury do ostatniej linii ciała.
+    pub nlines: usize,
 }
 
 impl FnDecl {
@@ -160,6 +162,8 @@ pub struct SourceFile {
     pub path: String,
     pub module: String,
     pub is_impl: bool,
+    // Funkcje z tests/: program ich nie woła, są tylko do testów, np. atrapa serwera.
+    pub is_test: bool,
     // Plik biblioteki z [libraries], a nie tego projektu.
     pub is_lib: bool,
     // Treść pliku: opis błędu pokazuje z niej linię.
@@ -177,6 +181,7 @@ impl SourceFile {
             path: path.into(),
             module: module.into(),
             is_impl,
+            is_test: false,
             is_lib: false,
             text: String::new(),
             header: vec![],

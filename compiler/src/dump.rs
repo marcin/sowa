@@ -86,7 +86,7 @@ fn exprs(b: &mut [Stmt]) -> String {
 
 // Po jednej linii na definicję, żeby różnicę było widać w diff.
 fn tree(f: &crate::ast::SourceFile) -> String {
-    let mut s = format!("plik {} {} impl {} lib {}\n", f.path, f.module, f.is_impl, f.is_lib);
+    let mut s = format!("plik {} {} impl {} test {} lib {}\n", f.path, f.module, f.is_impl, f.is_test, f.is_lib);
     for (kind, ds) in [("nagłówek", &f.header), ("luzem", &f.stray)] {
         ds.iter().for_each(|d| writeln!(s, "{kind} {d:?}").unwrap());
     }
@@ -104,9 +104,7 @@ fn loaded(p: &project::Project) -> String {
         writeln!(s, "[{name}]").unwrap();
         es.iter().for_each(|e| writeln!(s, "{} {} {}", e.line, e.key, value(&e.value)).unwrap());
     }
-    for (kind, rules) in [("właściciele", &p.codeowners), ("atrybuty", &p.gitattributes)] {
-        rules.iter().for_each(|(at, words)| writeln!(s, "{kind} {at} {}", words.join("|")).unwrap());
-    }
+    p.codeowners.iter().for_each(|(at, words)| writeln!(s, "właściciele {at} {}", words.join("|")).unwrap());
     for d in &p.docs {
         writeln!(s, "dokument {}\nkotwice {}", d.rel, d.anchors.join("|")).unwrap();
         for (kind, marks) in [("nagłówek", &d.headings), ("odnośnik", &d.refs)] {

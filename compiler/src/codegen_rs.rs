@@ -508,7 +508,6 @@ pub struct Gen<'a> {
     pub mutate: Option<HashSet<String>>,
     pub mutants: Vec<Mutant>,
     mut_on: bool,
-    fakes: HashSet<String>,
     // Funkcje, które potrzebują wersji KIND.
     kinds: BTreeSet<String>,
     // at(xs, i) w warunku pętli skip_loop (moves::key) i zmienna, w której jest ten element.
@@ -838,7 +837,6 @@ impl<'a> Gen<'a> {
             par: false,
             skip: HashSet::new(),
             before: HashMap::new(),
-            fakes: HashSet::new(),
             kinds: BTreeSet::new(),
         }
     }
@@ -955,7 +953,6 @@ impl<'a> Gen<'a> {
                 }
             }
         }
-        self.fakes = fakes.clone();
         // Rekordy i warianty; pola wariantu bez danych to pusta lista.
         static NONE: Vec<Field> = Vec::new();
         let mut cand: BTreeMap<String, &'a Vec<Field>> = BTreeMap::new();
@@ -1531,7 +1528,7 @@ impl<'a> Gen<'a> {
                 writeln!(out, "{}", par::START).unwrap();
             }
             let path = f.path.clone();
-            let mutate = self.mutate.as_ref().is_some_and(|m| m.is_empty() || m.contains(name)) && name != "main" && !self.fakes.contains(name) && !info.is_foreign();
+            let mutate = self.mutate.as_ref().is_some_and(|m| m.is_empty() || m.contains(name)) && name != "main" && !info.is_test() && !info.is_foreign();
             let start = self.mutants.len();
             let (chk, chk_code) = self.ret_check(name, &path, d, &prm, &brw, &ret).unzip();
             let mk = || {

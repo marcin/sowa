@@ -17,7 +17,7 @@ Zrobione
 - [libs/postgres/](libs/postgres/): źródła biblioteki. Nie zmienia się ich ręcznie, bo `sowa check` porównuje je z hashem.
 - [src/store.sowa](src/store.sowa): zadania w bazie. Tabelę tworzy pierwsze `add`.
 - [impl/store.impl.sowa](impl/store.impl.sowa): zapytania. Wiersze stają się rekordami przez `postgres.json(rows) as List<Task>`.
-- [impl/fakes.impl.sowa](impl/fakes.impl.sowa): atrapa bazy. Testy działają bez PostgreSQL.
+- [tests/fakes.test.sowa](tests/fakes.test.sowa): atrapa bazy. Testy działają bez PostgreSQL.
 
 Sprawdzenie:
 

@@ -2,14 +2,6 @@ type Todo
   id: Int
   title: String
 
-fn fake_api(request: HttpRequest) -> HttpResponse
-  match request.path
-    "/todos/1" => return HttpResponse(status: 200, body: "{\"id\":1,\"title\":\"kupić mleko i coś jeszcze\"}")
-    "/bad" => return HttpResponse(status: 200, body: "to nie json")
-    "/echo" =>
-      return HttpResponse(status: 201, body: to_json(request))
-    _ => return HttpResponse(status: 404, body: "brak " + request.path + " " + to_json(request.method) + request.body)
-
 fn get_todo(path: String, http: Http) -> Todo | HttpError | NoValue
   match http.get(path)
     HttpResponse r =>

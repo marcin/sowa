@@ -188,6 +188,7 @@ fn no_fn() -> FnDecl {
         properties: vec![],
         body: None,
         order: vec![],
+        nlines: 0,
     }
 }
 
@@ -377,10 +378,11 @@ impl<'a> Ck<'a> {
                 (None, None) => {}
             }
         }
-        // Funkcje prywatne (tylko w impl) wołane z innego modułu.
-        for f in &self.p.files {
+        // Funkcje prywatne (tylko w impl) wołane z innego modułu. Testy mogą wołać każdą.
+        for f in self.p.files.iter().filter(|f| !f.is_test) {
             for it in &f.items {
                 if let Item::Fn(d) = it {
+                    self.no_test_fns(d, f);
                     if let Some(b) = &d.body {
                         let mut calls = vec![];
                         for s in b {
@@ -388,7 +390,7 @@ impl<'a> Ck<'a> {
                         }
                         for (c, line) in calls {
                             if let Some(info) = self.env.fns.get(&c) {
-                                if info.is_private() && info.module() != f.module {
+                                if info.is_private() && !info.is_test() && info.module() != f.module {
                                     let m = format!(
                                         "{} jest prywatna w {}/{}.impl.sowa; żeby wołać ją z {}, dodaj ją do {}/{}.sowa",
                                         c,
@@ -405,6 +407,21 @@ impl<'a> Ck<'a> {
                     }
                 }
             }
+        }
+    }
+
+    // Funkcja z tests/ jest tylko do testów, więc program, także jego przykłady w src/, jej nie woła.
+    fn no_test_fns(&mut self, d: &FnDecl, f: &SourceFile) {
+        let mut calls = vec![];
+        d.body.iter().flatten().for_each(|s| stmt_calls(s, &mut calls));
+        d.examples.iter().flat_map(|x| &x.stmts).for_each(|s| stmt_calls(s, &mut calls));
+        for x in &d.properties {
+            stmt_calls(&Stmt::Expr { expr: x.expr.clone(), line: x.line }, &mut calls);
+        }
+        for (c, line) in calls {
+            let Some((_, home)) = self.env.fns.get(&c).and_then(|i| i.imp).filter(|(_, h)| h.is_test) else { continue };
+            let m = format!("{} stoi w {}, więc jest tylko do testów; {}/ i {}/ nie mogą jej wołać", c, home.path, self.p.src_dir, self.p.impl_dir);
+            self.err(&f.path, line, m);
         }
     }
 
@@ -576,6 +593,7 @@ impl<'a> Ck<'a> {
         let Some((s, sf)) = self.env.fns.get(&d.name).filter(|i| !i.is_foreign()).and_then(|i| i.spec) else {
             let m = match self.env.fns.get(&d.name) {
                 Some(i) if i.is_foreign() => format!("{} jest z biblioteki; jej testy należą do biblioteki", d.name),
+                Some(FnInfo { imp: Some((_, home)), .. }) if home.is_test => format!("{} stoi w {}, więc jej testy należą właśnie tam", d.name, home.path),
                 Some(i) => {
                     let m = i.module();
                     format!("{} jest prywatna w {}/{}.impl.sowa, więc jej testy należą właśnie tam", d.name, p.impl_dir, m)
@@ -813,7 +831,7 @@ impl<'a> Ck<'a> {
             }
         }
         self.errs.extend(only::check(self.p, self.env));
-        // Atrapy: czysta funkcja, pod opieką CODEOWNERS.
+        // Atrapa to kod tylko do testów, więc stoi w tests/, także gdy odpowiada za nią biblioteka.
         let entries = self.p.toml.get("resources.test").cloned().unwrap_or_default();
         for e in entries {
             let Some(fake) = e.value.str("fake") else { continue };
@@ -821,6 +839,11 @@ impl<'a> Ck<'a> {
                 self.err("sowa.toml", e.line, format!("atrapa {} nie istnieje", fake));
                 continue;
             };
+            if !info.is_test() {
+                let tests = &self.p.tests_dir;
+                let m = format!("atrapa {} musi stać w {}/, bo to kod tylko do testów; przenieś całą funkcję np. do {}/fakes.test.sowa", fake, tests, tests);
+                self.err("sowa.toml", e.line, m);
+            }
             let d = info.decl();
             let (_, arg, from, to) = FAKES.iter().find(|x| Some(x.0) == e.value.str("type")).unwrap_or(&FAKES[0]);
             let ok = d.params.len() == 1 && d.params[0].ty.to_string() == *from && d.ret.as_ref().is_some_and(|r| r.to_string() == *to);
@@ -832,7 +855,6 @@ impl<'a> Ck<'a> {
                 );
             }
         }
-        self.errs.extend(unowned_fakes(self.p, self.env));
     }
 
     // Dlaczego katalog nie może być w `static`. Serwer pokazuje go całemu światu, a Files wbudowuje w program,
@@ -964,7 +986,8 @@ impl<'a> Ck<'a> {
     }
 
     fn sizes(&mut self, d: &FnDecl, f: &SourceFile) {
-        if d.examples.len() + d.properties.len() > 3 {
+        // W tests/ dalsze przypadki są już na miejscu.
+        if !f.is_test && d.examples.len() + d.properties.len() > 3 {
             self.warns.push(Diag::new(
                 &f.path,
                 d.line,
@@ -2867,22 +2890,7 @@ pub fn expr_exprs<'e>(e: &'e Expr, g: &mut dyn FnMut(&'e Expr) -> bool) {
     }
 }
 
-// Ciała atrap, których człowiek nie zobaczy w PR: bez właściciela w CODEOWNERS albo zwinięte w diffie.
-pub fn unowned_fakes(p: &Project, env: &Env) -> Vec<Diag> {
-    let mut out = vec![];
-    for e in p.toml.get("resources.test").into_iter().flatten() {
-        let Some((fake, (_, f))) = e.value.str("fake").and_then(|n| Some((n, env.fns.get(n)?.imp?))) else { continue };
-        if !p.codeowners.iter().any(|(pat, _)| glob_match(pat, &f.path)) {
-            out.push(Diag::new(&f.path, 0, format!("ciało atrapy {} musi mieć właściciela w CODEOWNERS: człowiek czyta atrapy", fake)));
-        }
-        if !p.gitattributes.iter().any(|(pat, attrs)| glob_match(pat, &f.path) && attrs.iter().any(|a| a == "-linguist-generated")) {
-            out.push(Diag::new(&f.path, 0, format!("{} musi mieć -linguist-generated w .gitattributes, żeby był widoczny w diffie", f.path)));
-        }
-    }
-    out
-}
-
-// Wzorce z CODEOWNERS i .gitattributes: `*` w obrębie segmentu, `**` przez katalogi,
+// Wzorce z CODEOWNERS: `*` w obrębie segmentu, `**` przez katalogi,
 // wzorzec bez `/` pasuje do nazwy pliku w dowolnym katalogu.
 pub fn glob_match(pat: &str, path: &str) -> bool {
     let p = pat.trim_start_matches('/');

@@ -490,11 +490,12 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         println!("{}", msg);
     }
     if cmd == "check" {
-        let code = proj.files.iter().filter(|f| f.is_impl).count();
+        let code = proj.files.iter().filter(|f| f.is_impl && !f.is_test).count();
+        let spec = proj.files.iter().filter(|f| !f.is_impl).count();
         println!(
             "{}: w porządku ({} .sowa, {} .impl.sowa, {} .test.sowa, {} w docs/)",
             proj.name,
-            plural(proj.files.len() - code, "plik", "pliki", "plików"),
+            plural(spec, "plik", "pliki", "plików"),
             plural(code, "plik", "pliki", "plików"),
             plural(proj.tests.len(), "plik", "pliki", "plików"),
             plural(proj.docs.len(), "plik", "pliki", "plików")

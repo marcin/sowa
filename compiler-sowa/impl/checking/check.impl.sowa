@@ -16,7 +16,7 @@ fn check(project: load.Project, env: names.Env) -> Checked
 
 fn check_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
   var out = check_directives(check_fn_types(s, d), project, file, d.directives, d.order)
-  out = check_sizes(out, project, d)
+  out = check_sizes(out, project, file, d)
   match d.body
     Body b =>
       out = in_params(out, d.params) with owner: d.name, result: d.result, body: b.steps, matched: []
