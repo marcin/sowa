@@ -170,3 +170,19 @@ Program porównujący wyniki i program, który pisze komentarz w PR, są w Sowie
 ### Otwarte pytania
 
 - **Uprawnienie do uruchamiania innych programów.** Bez niego narzędzia dla programistów potrzebują powłoki, tak jak tutaj. Z nim trzeba by rozstrzygnąć, jak ograniczyć, co program może uruchomić, bo uruchomiony program nie podlega uprawnieniom Sowy.
+
+## Aplikacje webowe: czego brakuje w języku (2027-01-01)
+
+Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytorium, a jego kierunek i odrzucone warianty opisuje [docs/design.md](https://github.com/sowalang/soweb/blob/main/docs/design.md). Tu są tylko braki Sowy, które wyszły przy pierwszej aplikacji, [clients](https://github.com/sowalang/soweb-examples): liście klientów w PostgreSQL, w której AI proponuje zmiany przez MCP, a człowiek je zatwierdza.
+
+- **Nagłówki i ciasteczka** w `Request` i `Response`. Bez nich nie ma logowania, sesji ani ochrony przed formularzem wysłanym z obcej strony. MCP wymaga też sprawdzania nagłówka `Origin` i kodu 405 na `GET`, a program w Sowie nie zrobi ani jednego, ani drugiego.
+- **Formularz, API i MCP z typu.** W aplikacji `ClientForm` i pola strony są napisane ręcznie obok `ClientData`, tak samo jak opis narzędzi dla AI.
+- **Pole o nazwie `type`.** To słowo jest zajęte, a wymaga go JSON Schema i wiele innych formatów. `soweb` składa więc taki JSON ze słownika.
+- **JavaScript z czystych funkcji.** Backend `--bun` jest wycofywany i nie zna m.in. `Map` i `NoValue`. Do przeglądarki wystarczyłby węższy: tylko funkcje bez uprawnień.
+- **Zmiany w tabelach.** Aplikacja tworzy tabelę przy starcie, ale nie umie jej później zmienić.
+
+### Otwarte pytania
+
+- **Puste `{}` przy typie `List<A> | Map<String, A>`** czyta się jako pusta lista, choć [design.md](design.md#dane-z-zewnątrz-json-i-formularz) mówi, że `{}` listą nie jest. To błąd kompilatora do naprawienia osobno. `soweb` omija go, bo w typie `Json` słownik stoi przed listą.
+- **Biblioteka nie może używać innej biblioteki.** Framework nie sięgnie więc sam do `postgres`, tylko aplikacja musi połączyć jedno z drugim.
+- **Bajt zerowy w tekście.** PostgreSQL go nie przyjmuje, więc formularz z `%00` kończy się odpowiedzią 500. Czy serwer powinien odrzucać takie żądanie sam?
