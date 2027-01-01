@@ -521,6 +521,8 @@ pub struct Gen<'a> {
     item: Option<(usize, String)>,
     // Czy pisać też pętle podzielone między wątki (par.rs) i instrukcje, które ciało takiej pętli teraz pomija.
     par: bool,
+    // Czy threads.map może liczyć na kilku wątkach. W serwerze tak, choć pętli tam nie dzieli.
+    maps: bool,
     skip: HashSet<usize>,
     // Linie, które mają stać przed instrukcją: tekst kawałka ze split powstaje dopiero w gałęzi, która go czyta.
     before: HashMap<usize, String>,
@@ -843,6 +845,7 @@ impl<'a> Gen<'a> {
             links: false,
             item: None,
             par: false,
+            maps: false,
             skip: HashSet::new(),
             before: HashMap::new(),
             kinds: BTreeSet::new(),
@@ -1540,7 +1543,7 @@ impl<'a> Gen<'a> {
                 .map(|((p, rt), b)| if *b { format!("{}: &{}", v(&p.name), rt.rs()) } else { format!("mut {}: {}", v(&p.name), rt.rs()) })
                 .collect();
             writeln!(out, "pub fn f_{}{tail}({}) -> Result<{}, Ctl> {{", ident(name), params.join(", "), ret.rs()).unwrap();
-            if self.par {
+            if self.maps {
                 writeln!(out, "{}", par::START).unwrap();
             }
             let path = f.path.clone();
@@ -1703,9 +1706,11 @@ impl<'a> Gen<'a> {
         if crate::rustlib::used(project) {
             out.push_str(&crate::rustlib::glue(self.env));
         }
+        let server = spec.contains("mk: mk_server") && goal == crate::rust::Goal::Usual;
         self.par = !matches!(crate::rust::kind(&(out.clone() + &spec), goal), "unwind" | "wasm");
+        self.maps = self.par || server;
         let mut units = self.fns_rs();
-        self.par = false;
+        (self.par, self.maps) = (false, false);
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
         out.push_str(&spec);
         // Bez [program] kod programu jest taki jak bez limitów.
@@ -1731,6 +1736,9 @@ impl<'a> Gen<'a> {
         self.shapes_rs(&mut out);
         units.push(self.consts_unit());
         par::settle(self.env, &out, &mut units);
+        if server && units.iter().any(|(_, c)| c.contains("par::map(")) {
+            out.insert_str(0, crate::rust::MAPS);
+        }
         Program { root: out, units }
     }
 
@@ -1960,7 +1968,7 @@ impl<'a> Gen<'a> {
                     }
                     cx.views.insert(n.clone(), *sets);
                 }
-                let turn = if self.par { format!("{}\n", par::TURN) } else { String::new() };
+                let turn = if self.maps { format!("{}\n", par::TURN) } else { String::new() };
                 // Gdy pętla zmienia listę, warunek sprawdza się przed nią i na końcu obrotu: liczy się tyle samo
                 // razy co w `while`, a zmienne z ciała są już poza zakresem.
                 let whole = |body: &str| match sets {

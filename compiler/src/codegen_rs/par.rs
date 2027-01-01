@@ -588,13 +588,13 @@ impl Gen<'_> {
             let all = if ot.strs() { "smap" } else { "lmap" };
             if outer.iter().any(|t| t.dynamic()) {
                 (self.in_turn(format!("{own} {all}({xs}, {g})?"), line, cx), r)
-            } else if !self.par || self.mut_on || matches!(cx.ret, Ret::Test | Ret::TestThrow) {
+            } else if !self.maps || self.mut_on || matches!(cx.ret, Ret::Test | Ret::TestThrow) {
                 (format!("{own} {all}({xs}, {g})?"), r)
             } else {
                 let types: Vec<String> = outer.iter().chain([&el, &r]).map(|t| t.rs()).collect();
                 let head = format!("{PAR} {};;{}:{line}", types.join(" "), cx.file);
                 // Pętle wprost w lambdzie są w dwóch wersjach: podzielone dla wątku programu, a zwykłe dla innych.
-                let code = if matches!(body, LambdaBody::Block(b) if loops(b)) {
+                let code = if self.par && matches!(body, LambdaBody::Block(b) if loops(b)) {
                     let w = cx.tmp();
                     cx.par = Some(ParCx { guess: vec![], depth: cx.caps.len(), leaves: false });
                     let (pre, clo, _) = self.lambda_t(param, body, &el, Some(&r), false, false, cx);
@@ -614,7 +614,7 @@ impl Gen<'_> {
 
     // threads.map na wartościach, których typ jest znany dopiero w czasie działania: zawsze po kolei.
     fn in_turn(&self, code: String, line: usize, cx: &Cx) -> String {
-        if !self.par || self.mut_on || matches!(cx.ret, Ret::Test | Ret::TestThrow) { code } else { format!("{{\n{NONE} {}:{line}\n {code} }}", cx.file) }
+        if !self.maps || self.mut_on || matches!(cx.ret, Ret::Test | Ret::TestThrow) { code } else { format!("{{\n{NONE} {}:{line}\n {code} }}", cx.file) }
     }
 
     // Obroty od lo do hi.

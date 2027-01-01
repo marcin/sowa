@@ -627,7 +627,7 @@ fn load(ids: List<Int>, ksef: Http, threads: Threads) -> List<Invoice>
 - **Po błędzie programu część dalszych zapytań mogła już wyjść.** Po kolei zatrzymałby je pierwszy błąd, a tu do 15 następnych elementów mogło już zacząć pracę i wysłać np. `post`. Następne już nie zaczynają. Gdy jeden zły element ma zatrzymać całą wysyłkę, sprawdź wszystkie przed `threads.map`.
 - **Kilka wątków ma program z `sowa build` i `run --release`.** `sowa run`, `sowa test`, `--native` i WebAssembly liczą po kolei, z tym samym wynikiem. `SOWA_THREADS=1` wyłącza wątki przy uruchomieniu.
 - **Gdy lambda używa czegoś, co w wątkach jeszcze nie działa**, np. `Map` albo `sort_by`, elementy liczą się po kolei. `sowa build` o tym ostrzega: `uwaga: impl/main.impl.sowa:3: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: sort_by (w funkcji rank)`.
-- **Program z `Server` przyspiesza tylko zapytania `Http`.** Same obliczenia idą w nim po kolei.
+- **W programie z `Server` obliczenia idą na innych rdzeniach, a serwer obsługuje w tym czasie inne zapytania.** Dzieje się tak także przy liście z jednym elementem: `threads.map([year], y => report(y, rows))`. Czeka tylko to zapytanie, które zawołało `threads.map` ([co jeszcze warto wiedzieć](optimizing-programs.md#długie-liczenie-w-serwerze)).
 
 Zadania w tle, kolejki i liczenie na karcie graficznej to [plan](rationale.md#wątki-2026-12-31), a nie obecny język. Przykład: [examples/primes](../examples/primes/).
 
@@ -712,8 +712,8 @@ fn handle(req: Request, db: Db) -> Response
 
 - **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
 - **Tekst wstawiony do `html"…"` nie stanie się skryptem.** Kompilator zna miejsce każdej wartości na stronie: w treści i w atrybucie zamienia znaki specjalne, w `href` nie przepuszcza `javascript:`, a w `<script>` i `onclick` wartość to błąd `sowa check` ([dokładne reguły](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji)).
-- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp`, `clock.sleep` lub [skrót hasła](#hasła) ([niżej](#zapytanie-które-czeka-na-sieć)).
-- **Długie liczenie wstrzymuje pozostałe zapytania**, bo program działa w jednym wątku. Wyjątkiem są skróty haseł. Chroni przed tym [`max_request_seconds`](#limity-programu-program-w-sowatoml).
+- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp`, `clock.sleep`, [`threads.map`](#wątki) lub [skrót hasła](#hasła) ([niżej](#zapytanie-które-czeka-na-sieć)).
+- **Długie liczenie wstrzymuje pozostałe zapytania**, bo działają w jednym wątku. Przenieś je do [`threads.map`](#wątki), a policzą je inne rdzenie. Skróty haseł robią to same. Przed zapomnianym liczeniem chroni [`max_request_seconds`](#limity-programu-program-w-sowatoml).
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
 
@@ -799,6 +799,7 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 - **Zwykły odczyt nigdy nie czeka.** Gdy zapytanie zapisało coś przed wysłaniem, inne mogą to już zobaczyć.
 - **Czekanie w `db.transaction` to błąd kompilacji.** Dotyczy `Http`, `Mailer`, `Tcp` i `clock.sleep`, także w funkcji, którą transakcja wywołuje. Transakcja trzyma całą bazę, więc czekaliby wszyscy. Wysyłaj przed transakcją albo po niej.
 - **Transakcja, która zapisuje też do drugiej bazy**, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
+- **`threads.map` i skrót hasła w `db.transaction` liczą na miejscu.** Transakcja trzyma całą bazę, więc inne zapytania wtedy czekają. Policz przed transakcją.
 - **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Zapis, który zależy od odczytu, zmieść w jednym zapytaniu SQL, np. `update accounts set balance = balance - $1 where id = $2 and balance >= $1`. `postgres.transaction` tu nie pomoże: bierze listę zapytań znaną z góry, więc żadne nie może zależeć od wyniku poprzedniego.
 - **Obcy serwer ma 10 s na odpowiedź.** Potem program dostaje `HttpError`. Czas, gdy serwer przez co najmniej sekundę zajmuje się czymś innym, np. długim liczeniem, się nie liczy.
 - **Dwa zapytania, które potrzebują nawzajem swoich danych**, nie czekają na siebie bez końca. Jedno może się skończyć błędem „wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci”.
@@ -921,7 +922,8 @@ max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie
   - próba wysłania czegoś po tym czasie kończy zapytanie kodem 503,
   - czas liczy się od chwili, gdy serwer zaczyna zapytanie, więc nie obejmuje czekania, aż skończy liczyć poprzednie,
   - `threads.map` wysyła naraz tylko w programie z `sowa build` i `run --release`. W `sowa run` i z `--native` wysyła po kolei, więc to samo zapytanie może się tam nie zmieścić w limicie,
-  - zapytanie, które tyle samo czasu liczy bez przerwy, kończy cały program z kodem 124. Nie da się go bezpiecznie przerwać w połowie, a serwer i tak nikomu wtedy nie odpowiada. Program na serwerze powinno więc wznawiać coś z zewnątrz, np. systemd.
+  - liczenie w `threads.map` kończy się po tym czasie razem z zapytaniem, z kodem 503, a serwer działa dalej. Wątek sprawdza czas przed każdym elementem, w pętli `while` i w rekurencji. Jeden element, który ma tylko długie pętle `for` i trwa ponad dwa razy dłużej niż limit, kończy cały program z kodem 124,
+  - zapytanie, które tyle samo czasu liczy bez przerwy poza `threads.map`, kończy cały program z kodem 124. Nie da się go bezpiecznie przerwać w połowie, a serwer i tak nikomu wtedy nie odpowiada. Program na serwerze powinno więc wznawiać coś z zewnątrz, np. systemd.
 - Limitów pilnuje osobny wątek, którego bez limitów nie ma. Program bez nich działa tak samo szybko jak przedtem.
 - Pamięć jest mierzona co 0,2–50 ms, tym częściej, im bliżej limitu, więc program może go przekroczyć o kilka MB. Na macOS liczy się to, co pokazuje Monitor aktywności, a na Linuksie RSS, bez pamięci przeniesionej do swapu.
 - Limity działają w `sowa run` i w programie z `sowa build`, także z `--native`. Nie dotyczą `sowa check` i `sowa test`. W WebAssembly ich nie ma, bo czasu i pamięci pilnuje przeglądarka albo inny program, który go uruchamia. `--bun` nie kompiluje projektu z `[program]`.
