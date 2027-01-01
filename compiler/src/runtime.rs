@@ -9379,6 +9379,7 @@ impl Srv<'_> {
         for _ in 0..64 {
             match l.accept() {
                 Ok((c, _)) => {
+                    let c = if self.crew.is_some() { crew::make_room(c) } else { c };
                     let fd = c.as_raw_fd();
                     let _ = c.set_nodelay(true);
                     if c.set_nonblocking(true).is_err() || !self.poll.watch(fd, false, true) {
@@ -10512,6 +10513,12 @@ mod crew {
     pub fn start(_: Option<&'static [&'static str]>, _: c_int) -> Option<&'static Crew> {
         None
     }
+    pub fn make_room(c: std::net::TcpStream) -> std::net::TcpStream {
+        c
+    }
+    pub unsafe fn post_mail(perform: unsafe extern "C" fn(*mut u8) -> c_int, easy: *mut u8) -> c_int {
+        unsafe { perform(easy) }
+    }
     pub fn fix(_: bool) -> Result<(), Ctl> {
         Ok(())
     }
@@ -10576,6 +10583,27 @@ mod crew {
     const SPARE: usize = 64;
     const DEEP: usize = 1 << 20;
     const NONE: usize = usize::MAX;
+    // Ile zapytań wysyła naraz libcurl, a reszta czeka w `queue`. W macOS systemowy libcurl czeka przez select, więc
+    // nie umie użyć deskryptora od LOW_FILES w górę. Dlatego połączenia klientów dostają tam wyższe numery.
+    const LINES: usize = if cfg!(target_os = "macos") { 900 } else { MOST };
+    #[cfg(target_os = "macos")]
+    const LOW_FILES: c_int = 1024;
+    #[cfg(target_os = "macos")]
+    pub fn make_room(c: std::net::TcpStream) -> std::net::TcpStream {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        unsafe extern "C" {
+            fn fcntl(fd: c_int, what: c_int, ...) -> c_int;
+        }
+        // SAFETY: 67 to F_DUPFD_CLOEXEC, a nowy deskryptor należy tylko do wyniku.
+        match unsafe { fcntl(c.as_raw_fd(), 67, LOW_FILES) } {
+            fd if fd >= 0 => unsafe { std::net::TcpStream::from_raw_fd(fd) },
+            _ => c,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    pub fn make_room(c: std::net::TcpStream) -> std::net::TcpStream {
+        c
+    }
 
     pub struct Crew {
         late: Option<&'static [&'static str]>,
@@ -10594,6 +10622,9 @@ mod crew {
         ready: RefCell<VecDeque<usize>>,
         // Zapytanie libcurl → zadanie, które na nie czeka.
         sent: RefCell<HashMap<usize, usize>>,
+        // Zapytania ponad LINES, razem z ich zadaniami.
+        queue: RefCell<VecDeque<(*mut u8, usize)>>,
+        mail: OnceCell<Mail>,
         // Deskryptory, których pilnuje libcurl, i chwila, w której chce znowu pracować.
         files: RefCell<HashMap<c_int, c_int>>,
         until: Cell<Option<Instant>>,
@@ -10690,6 +10721,8 @@ mod crew {
             fixed: RefCell::default(),
             ready: RefCell::default(),
             sent: RefCell::default(),
+            queue: RefCell::default(),
+            mail: OnceCell::new(),
             files: RefCell::default(),
             until: Cell::new(None),
             freed: Cell::new(false),
@@ -10737,6 +10770,46 @@ mod crew {
             }
         }
     }
+    // Poczta. Po treści wiadomości libcurl czeka na potwierdzenie serwera, nie oddając wątku, także w multi. Dlatego
+    // wysyła ją osobny wątek systemu, a jego wynik przychodzi do pętli serwera przez gniazdo.
+    pub unsafe fn post_mail(perform: unsafe extern "C" fn(*mut u8) -> c_int, easy: *mut u8) -> c_int {
+        let Some((crew, task)) = current().filter(|_| sends() && crew_mail(perform)) else {
+            return unsafe { perform(easy) };
+        };
+        crew.sent.borrow_mut().insert(easy as usize, crew.now.get());
+        crew.mail.get().unwrap().later.borrow_mut().push_back(easy);
+        crew.mail_on();
+        loop {
+            park(crew, task);
+            if let Some((_, code)) = task.got.borrow_mut().pop_front() {
+                return code;
+            }
+        }
+    }
+    fn crew_mail(perform: unsafe extern "C" fn(*mut u8) -> c_int) -> bool {
+        use std::os::fd::AsRawFd;
+        let Some((crew, _)) = current() else { return false };
+        if crew.mail.get().is_none() {
+            let Ok((read, write)) = std::os::unix::net::UnixDatagram::pair() else { return false };
+            if read.set_nonblocking(true).is_err() {
+                return false;
+            }
+            poll_set(crew.poll, read.as_raw_fd(), 0, 1);
+            let write = std::sync::Arc::new(write);
+            let _ = crew.mail.set(Mail { read, write, perform, later: RefCell::default(), busy: Cell::new(0) });
+        }
+        true
+    }
+    // Ile wiadomości wysyła się naraz. Serwery pocztowe i tak ograniczają liczbę połączeń.
+    const MAILS: usize = 32;
+    struct Mail {
+        read: std::os::unix::net::UnixDatagram,
+        write: std::sync::Arc<std::os::unix::net::UnixDatagram>,
+        perform: unsafe extern "C" fn(*mut u8) -> c_int,
+        later: RefCell<VecDeque<*mut u8>>,
+        busy: Cell<usize>,
+    }
+
     // Czy bieżące żądanie może czekać na sieć, oddając wątek. W transakcji nie: trzyma ona blokadę całej bazy.
     pub fn sends() -> bool {
         current().is_some_and(|(crew, task)| task.inside.get() == 0 && crew.net().is_some())
@@ -11072,15 +11145,23 @@ mod crew {
                         (m.setopt)(h, 10002, me);
                         (m.setopt)(h, 20004, on_timer as unsafe extern "C" fn(*mut u8, c_long, *mut u8) -> c_int);
                         (m.setopt)(h, 10005, me);
+                        // Otwarte połączenia razem z tymi, które czekają na następne zapytanie.
+                        (m.setopt)(h, 13, LINES as c_long);
                         Some((m, h))
                     }
                 })
                 .as_ref()
         }
-        // Wysyła zapytania, które zostawiło zadanie.
+        // Bierze zapytania, które zostawiło zadanie, i wysyła te, na które jest miejsce.
         fn post(&self, t: usize, task: &Task) {
-            for easy in task.send.take() {
+            self.queue.borrow_mut().extend(task.send.take().into_iter().map(|easy| (easy, t)));
+            self.flow();
+        }
+        fn flow(&self) {
+            while self.sent.borrow().len() < LINES {
+                let Some((easy, t)) = self.queue.borrow_mut().pop_front() else { return };
                 self.sent.borrow_mut().insert(easy as usize, t);
+                // SAFETY: easy żyje, dopóki zadanie nie dostanie wyniku.
                 let added = self.net().is_some_and(|(m, h)| unsafe { (m.add)(*h, easy) } == 0);
                 if !added {
                     self.done(easy, FAILED);
@@ -11092,8 +11173,41 @@ mod crew {
             self.task(t).got.borrow_mut().push_back((easy, code));
             self.wake(t);
         }
+        // Zaczyna wysyłać wiadomości, na które jest miejsce.
+        fn mail_on(&self) {
+            let Some(mail) = self.mail.get() else { return };
+            while mail.busy.get() < MAILS {
+                let Some(easy) = mail.later.borrow_mut().pop_front() else { return };
+                let (job, perform, out) = (easy as usize, mail.perform, mail.write.clone());
+                let go = move || {
+                    // SAFETY: zadanie czeka z `easy` i z treścią wiadomości, aż przyjdzie ten wynik.
+                    let code = unsafe { perform(job as *mut u8) };
+                    let mut line = [0; 16];
+                    line[..8].copy_from_slice(&job.to_ne_bytes());
+                    line[8..12].copy_from_slice(&code.to_ne_bytes());
+                    let _ = out.send(&line);
+                };
+                match std::thread::Builder::new().stack_size(1 << 20).spawn(go) {
+                    Ok(_) => mail.busy.set(mail.busy.get() + 1),
+                    Err(_) => self.done(easy, FAILED),
+                }
+            }
+        }
+        fn mail_done(&self, mail: &Mail) {
+            let mut line = [0; 16];
+            while matches!(mail.read.recv(&mut line), Ok(16)) {
+                let easy = usize::from_ne_bytes(line[..8].try_into().unwrap());
+                mail.busy.set(mail.busy.get() - 1);
+                self.done(easy as *mut u8, c_int::from_ne_bytes(line[8..12].try_into().unwrap()));
+            }
+            self.mail_on();
+        }
         // Zdarzenie na deskryptorze, którego nie ma wśród połączeń serwera.
         pub fn event(&self, fd: c_int, what: c_int) {
+            use std::os::fd::AsRawFd;
+            if let Some(mail) = self.mail.get().filter(|m| m.read.as_raw_fd() == fd) {
+                return self.mail_done(mail);
+            }
             if !self.files.borrow().contains_key(&fd) {
                 return;
             }
@@ -11119,7 +11233,7 @@ mod crew {
                 unsafe {
                     let msg = (m.read)(*h, &mut left);
                     if msg.is_null() {
-                        return;
+                        return self.flow();
                     }
                     let (what, easy, code) = ((*msg).what, (*msg).easy, (*msg).result);
                     if what == 1 {
@@ -11283,7 +11397,10 @@ fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subjec
         (lib.setopt)(h, CURLOPT_READFUNCTION, curl_read as extern "C" fn(*mut u8, usize, usize, *mut u8) -> usize);
         (lib.setopt)(h, CURLOPT_READDATA, &mut src as *mut MailBody as *mut u8);
         one_shot(lib, h);
-        let rc = curl_go(lib, h);
+        #[cfg(not(sowa_mini))]
+        let rc = crew::post_mail(lib.perform, h);
+        #[cfg(sowa_mini)]
+        let rc = (lib.perform)(h);
         (lib.cleanup)(h);
         (lib.slist_free_all)(rcpt);
         rc
