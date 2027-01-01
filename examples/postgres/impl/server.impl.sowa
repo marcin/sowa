@@ -1,0 +1,94 @@
+fn test_server(sent: Bytes) -> Bytes
+  people = "select id, name from people"
+  kinds = "select * from kinds"
+  rename = "update people set name = $1 where id = $2"
+  return fake(sent, [
+    Answer(sql: people, values: [], columns: ["id", "name"], rows: [[1, "Jan"], [2, NoValue]]),
+    Answer(sql: kinds, values: [], columns: ["yes", "price", "ratio", "raw"], rows: [[true, 12.50, to_float(1), to_bytes("ab")], [false, 3, to_float(2), to_bytes("")]]),
+    Answer(sql: rename, values: ["Ola", 2], columns: [], rows: [[]]),
+    Answer(sql: rename, values: ["Ola", 9], columns: [], rows: []),
+    Answer(sql: rename, values: [NoValue, 1], columns: [], rows: [[]]),
+    Answer(sql: "copy \"people\" (\"id\", \"name\") from stdin", values: [3, "Ola", 4, NoValue], columns: [], rows: []),
+  ])
+
+fn ready() -> Bytes
+  return message("Z", to_bytes("I"))
+
+fn failure(text: String) -> Bytes
+  return message("E", to_bytes("C42601") + bytes([0]) + to_bytes("M" + text) + bytes([0, 0])) + ready()
+
+fn described(a: Answer) -> Bytes
+  if len(a.columns) == 0
+    return message("n", bytes([]))
+  var head = int16(len(a.columns))
+  for name in a.columns
+    head = head + to_bytes(name) + bytes([0, 0, 0, 0, 0, 0, 0]) + int32(type_number(a, name)) + bytes([255, 255, 255, 255, 255, 255, 0, 0])
+  return message("T", head)
+
+fn answered(a: Answer) -> Bytes
+  var out = message("2", bytes([]))
+  if len(a.columns) > 0
+    for row in a.rows
+      var body = int16(len(row))
+      for v in row
+        match v
+          NoValue => body = body + bytes([255, 255, 255, 255])
+          _ =>
+            text = to_bytes(server_text(v))
+            body = body + int32(len(text)) + text
+      out = out + message("D", body)
+  return out + message("C", to_bytes("UPDATE " + to_string(len(a.rows))) + bytes([0]))
+
+fn bound_values(sent: Bytes, from: Int) -> Asked
+  var i = from
+  while at(sent, i) != 0
+    i = i + 1
+  name = shown(slice(sent, from, i))
+  count = at(sent, i + 1) * 256 + at(sent, i + 2)
+  kinds = i + 4
+  i = kinds + count * 2 + 1
+  var out = []
+  while len(out) < count
+    size = int32_at(sent, i)
+    i = i + 4
+    if size == 4294967295
+      out = out + [plain(NoValue)]
+    else
+      // Rodzaj 1 to bajty bez zmian, a 0 tekst.
+      if at(sent, kinds + len(out) * 2) == 1
+        out = out + [plain(slice(sent, i, i + size))]
+      else
+        out = out + [shown(slice(sent, i, i + size))]
+      i = i + size
+  return Asked(name: name, values: out)
+
+// PostgreSQL pisze prawdę jako t, a fałsz jako f.
+fn server_text(v: Value) -> String
+  match v
+    Bool yes =>
+      if yes
+        return "t"
+      return "f"
+    _ => return plain(v)
+
+fn type_number(a: Answer, name: String) -> Int
+  var i = 0
+  while at(a.columns, i) != name
+    i = i + 1
+  for row in a.rows
+    number = value_type(at(row, i))
+    if number > 0
+      return number
+  return 25
+
+fn value_type(v: Value) -> Int
+  match v
+    NoValue => return 0
+    Int => return 20
+    Float => return 701
+    Money => return 1700
+    Bool => return 16
+    Date => return 1082
+    DateTime => return 1114
+    Bytes => return 17
+    String => return 25

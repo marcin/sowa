@@ -1,0 +1,38 @@
+fn copy_sql(table: String, columns: List<String>) -> String
+  return "copy " + join(split(table, ".").map(t => quoted(t)), ".") + " (" + join(columns.map(c => quoted(c)), ", ") + ") from stdin"
+
+fn quoted(name: String) -> String
+  return "\"" + join(split(name, "\""), "\"\"") + "\""
+
+fn with_line(text: Bytes, row: List<Value>) -> Bytes
+  var out = text
+  var first = true
+  for v in row
+    if not first
+      out = out + to_bytes("\t")
+    first = false
+    out = with_field(out, v)
+  return out + to_bytes("\n")
+
+fn with_field(out: Bytes, v: Value) -> Bytes
+  match v
+    NoValue => return out + to_bytes("\\N")
+    String s => return with_text(out, to_bytes(s))
+    Bytes => return out + to_bytes("\\" + plain(v))
+    _ => return out + to_bytes(plain(v))
+
+// Ukośnik, tabulator i koniec linii mają w COPY swoje znaczenie, więc zastępuje je ukośnik z literą.
+fn with_text(out: Bytes, text: Bytes) -> Bytes
+  var i = 0
+  while i < len(text)
+    b = at(text, i)
+    if b == 92 || b == 9 || b == 10 || b == 13
+      return out + escaped(text)
+    i = i + 1
+  return out + text
+
+fn escaped(text: Bytes) -> Bytes
+  var out = shown(text)
+  for pair in [["\\", "\\\\"], ["\t", "\\t"], ["\n", "\\n"], [char(13), "\\r"]]
+    out = join(split(out, at(pair, 0)), at(pair, 1))
+  return to_bytes(out)

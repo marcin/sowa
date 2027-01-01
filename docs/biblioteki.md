@@ -1,8 +1,8 @@
 # Biblioteki
 
-Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Na razie działa najprostsza wersja: biblioteka leży w katalogu obok aplikacji i ma typy oraz czyste funkcje. Reszta jest w [planie](#plan).
+Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Na razie działa najprostsza wersja: biblioteka leży w katalogu obok aplikacji i ma typy oraz funkcje. Reszta jest w [planie](#plan).
 
-Przykład: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
+Przykład: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Biblioteka [postgres](../examples/postgres/) łączy się z bazą PostgreSQL, a używa jej program [tasks](../examples/tasks/). Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
 
 ## Jak użyć
 
@@ -53,7 +53,7 @@ sales_lib = { path = "../sales", name = "sales" }
 
 ## Jak zrobić
 
-Biblioteka to zwykły projekt Sowy bez funkcji `main` i bez `[resources]`:
+Biblioteka to zwykły projekt Sowy bez funkcji `main` i bez `[resources]` (może mieć `[resources.test]`):
 
 ```
 slownie/
@@ -154,7 +154,18 @@ Na komputerze musi być Rust (`cargo` i `rustc`, albo ścieżka do cargo w `SOWA
 
 ## Uprawnienia
 
-Biblioteka nie ma zasobów, więc sama nie dostanie sieci, bazy ani zegara. Dziś nie może też wziąć uprawnienia w parametrze. Wszystkie jej funkcje są czyste: mogą źle policzyć, ale niczego nie wyślą ani nie zapiszą. Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
+Biblioteka nie ma zasobów, więc sama nie dostanie sieci ani zegara. Może je wziąć w parametrze, a wtedy aplikacja przekazuje swój zasób:
+
+```
+rows = postgres.query("select id, name from people", [], db)
+```
+
+- **Dokąd biblioteka się łączy, mówi `sowa.toml` aplikacji.** Funkcja biblioteki bez uprawnienia w sygnaturze jest czysta: może źle policzyć, ale niczego nie wyśle ani nie zapisze.
+- **Dozwolone są `Http`, `Tcp` i `Clock`.** `Db` daje dostęp do wszystkich tabel, więc czeka na zawężenie.
+- **`only = ["postgres"]`** przy zasobie pozwala wołać jego metody tylko tej bibliotece.
+- **W testach biblioteki** uprawnienia pochodzą z jej `[resources.test]`, tak jak [w aplikacji](zalozenia.md#zasoby-w-testach-resourcestest).
+
+Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
 
 ## Zatwierdzanie
 
@@ -172,7 +183,7 @@ Biblioteka ma własną specyfikację i zatwierdza się ją osobno: `sowa review 
 
 `sowa check` zgłasza błąd, gdy biblioteka:
 
-- bierze uprawnienie w parametrze,
+- bierze w parametrze uprawnienie inne niż `Http`, `Tcp` i `Clock`,
 - używa innej biblioteki.
 
 Biblioteka w Ruście nie ma list, rekordów, `Money` ani błędów z polami, a jej funkcje muszą być w Ruście wszystkie. Nie działa też z `--target wasm`, a `sowa build --native` i `sowa run --native` kompilują wtedy przez rustc.
@@ -183,7 +194,7 @@ Biblioteka nie działa z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Cu
 
 W tej kolejności. Nic z tej listy jeszcze nie działa.
 
-1. **Uprawnienia w parametrach:** najpierw `Http` i `Clock`. Aplikacja przekazuje swój zasób, więc widać, dokąd biblioteka się łączy. `Db` dopiero wtedy, gdy da się je zawęzić do wybranych tabel.
+1. **Pozostałe uprawnienia w parametrach:** `Db` dopiero wtedy, gdy da się je zawęzić do wybranych tabel.
 2. **Biblioteki z gita:** `{ git = "...", version = "1.2.0", hash = "..." }`. Źródła trafiają do `libs/` w repozytorium aplikacji, więc budowanie nie potrzebuje sieci, a zmiana w bibliotece jest w diffie.
 3. **`sowa update`:** przed zmianą wersji uruchamia publiczne przykłady starej wersji na nowym kodzie i pokazuje różnicę w specyfikacji. Osobna kategoria w `sowa review` pokaże zmiany, które psują aplikację, np. ostrzejszy warunek parametru.
 4. **Biblioteki używające bibliotek:** aplikacja wymienia wszystkie, także pośrednie, każdą w jednej wersji.

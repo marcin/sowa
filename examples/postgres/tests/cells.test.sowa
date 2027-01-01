@@ -1,0 +1,18 @@
+fn cell(out: Bytes, data: Bytes, from: Int, to: Int, kind: Kind) -> Bytes
+  example to_text(cell(bytes([]), to_bytes("123456789012345"), 0, 15, Long)) == "123456789012345"
+  example to_text(cell(bytes([]), to_bytes("9007199254740991"), 0, 16, Long)) == "9007199254740991"
+  example to_text(cell(bytes([]), to_bytes("9007199254740993"), 0, 16, Long)) == "\"9007199254740993\""
+  example to_text(cell(bytes([]), to_bytes("-Infinity"), 0, 9, Real)) == "\"-Infinity\""
+  example to_text(cell(bytes([]), to_bytes("1e-07"), 0, 5, Real)) == "1e-07"
+  example to_text(cell(bytes([]), to_bytes("2024-01-02 03:04:05.678+01"), 0, 26, Moment)) == "\"2024-01-02 03:04:05\""
+  example to_text(cell(bytes([]), to_bytes("infinity"), 0, 8, Moment)) == "\"infinity\""
+  example to_text(cell(bytes([]), to_bytes("0044-03-15 12:00:00 BC"), 0, 22, Moment)) == "\"0044-03-15 12:00:00 BC\""
+  example to_text(cell(bytes([]), to_bytes("a\nb"), 0, 3, Words)) == "\"a\\nb\""
+  example to_text(cell(bytes([]), to_bytes(""), 0, 0, Words)) == "\"\""
+
+fn array_json(data: Bytes, from: Int, to: Int, kind: Kind) -> Bytes
+  example to_text(array_json(to_bytes("{}"), 0, 2, Real)) == "[]"
+  example to_text(array_json(to_bytes("[0:1]={1,2}"), 0, 11, Real)) == "[1,2]"
+  example to_text(array_json(to_bytes("{{1,2},{3,4}}"), 0, 13, Real)) == "[[1,2],[3,4]]"
+  example to_text(array_json(to_bytes("{t,f}"), 0, 5, Truth)) == "[true,false]"
+  example to_text(array_json(to_bytes("{\"NULL\",NULL,\"\"}"), 0, 16, Words)) == "[\"NULL\",null,\"\"]"

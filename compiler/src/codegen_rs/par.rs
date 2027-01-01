@@ -68,11 +68,48 @@ pub(super) fn loops(ss: &[Stmt]) -> bool {
     })
 }
 
-// `x + a + b`: czy pierwszym składnikiem jest x.
-fn grows(e: &Expr, x: &str) -> bool {
+// Czy wynik to x z czymś dopisanym na końcu: `x + a + b` albo funkcja, która do niego tylko dopisuje.
+fn grows(e: &Expr, x: &str, env: &Env) -> bool {
+    extends(e, x, env, &mut HashSet::new())
+}
+fn extends(e: &Expr, x: &str, env: &Env, seen: &mut HashSet<String>) -> bool {
     match &e.kind {
-        ExprKind::Bin { op: "+", l, .. } => matches!(&l.kind, ExprKind::Ident(n) if n == x) || grows(l, x),
+        ExprKind::Ident(n) => n == x,
+        ExprKind::Bin { op: "+", l, .. } => extends(l, x, env, seen),
+        ExprKind::Call { name, args } => args.first().is_some_and(|a| a.name.is_none() && extends(&a.value, x, env, seen)) && appends(name, env, seen),
         _ => false,
+    }
+}
+// Czy funkcja używa pierwszego parametru tylko po to, żeby zwrócić go z czymś dopisanym. `seen`: funkcje już
+// sprawdzone albo właśnie sprawdzane, bo mogą wołać siebie nawzajem.
+fn appends(f: &str, env: &Env, seen: &mut HashSet<String>) -> bool {
+    if !seen.insert(f.to_string()) {
+        return true;
+    }
+    let Some((d, body)) = env.fns.get(f).and_then(|i| Some((i.imp?.0, i.body()?))) else { return false };
+    let Some(x) = d.params.first().map(|p| p.name.as_str()) else { return false };
+    let (mut ends, mut set, mut early) = (vec![], vec![], false);
+    returns(body, &mut ends);
+    sets(body, false, &mut set);
+    each_expr(&mut body.clone(), &mut |e| match &e.kind {
+        ExprKind::As { alt: Some(a), .. } => early |= !matches!(**a, Alt::Value(_)),
+        ExprKind::Try(_) | ExprKind::Lambda { .. } => early = true,
+        _ => {}
+    });
+    !early && !ends.is_empty() && all_reads(body).iter().filter(|n| *n == x).count() == ends.len() && set.iter().all(|s| s.0 != x) && ends.iter().all(|e| e.is_some_and(|e| extends(e, x, env, seen)))
+}
+fn returns<'s>(ss: &'s [Stmt], out: &mut Vec<Option<&'s Expr>>) {
+    for s in ss {
+        match s {
+            Stmt::Return { expr, .. } => out.push(expr.as_ref()),
+            Stmt::If { then, els, .. } => {
+                returns(then, out);
+                returns(els.as_deref().unwrap_or(&[]), out);
+            }
+            Stmt::While { body, .. } | Stmt::For { body, .. } => returns(body, out),
+            Stmt::Match { arms, .. } => arms.iter().for_each(|a| returns(&a.body, out)),
+            Stmt::Set { .. } | Stmt::Expr { .. } => {}
+        }
     }
 }
 // `x + 1` albo `x - 1`.
@@ -84,14 +121,14 @@ fn stride(e: &Expr, x: &str) -> Option<i64> {
     }
 }
 
-fn way(x: &str, rt: &Rt, sets: &[(&str, &Expr, bool)], reads: &[String]) -> Way {
+fn way(x: &str, rt: &Rt, sets: &[(&str, &Expr, bool)], reads: &[String], env: &Env) -> Way {
     let own: Vec<&(&str, &Expr, bool)> = sets.iter().filter(|s| s.0 == x).collect();
     let once = own.len() == reads.iter().filter(|n| *n == x).count();
     let steps: Vec<Option<i64>> = own.iter().map(|s| stride(s.1, x)).collect();
     match (rt, &steps[..]) {
         (Rt::Int, [Some(k)]) if own[0].2 => return Way::Step(*k),
         (Rt::Int, _) if once && (steps.iter().all(|k| k.is_some_and(|k| k >= 0)) || steps.iter().all(|k| k.is_some_and(|k| k <= 0))) => return Way::Acc,
-        (Rt::Str | Rt::List(_), _) if once && own.iter().all(|s| grows(s.1, x) || matches!(&s.1.kind, ExprKind::Ident(n) if n == x)) => return Way::Acc,
+        (Rt::Str | Rt::Bytes | Rt::List(_), _) if once && own.iter().all(|s| grows(s.1, x, env)) => return Way::Acc,
         _ => {}
     }
     let chain = *rt != Rt::Bool && own.iter().any(|s| expr_names(s.1).contains(x));
@@ -295,6 +332,14 @@ impl Gen<'_> {
             None => false,
         }
     }
+    // Liczba albo rekord z samych liczb.
+    fn numbers(&self, t: &Rt) -> bool {
+        match t {
+            Rt::Int | Rt::Float => true,
+            Rt::Rec(n) => self.recs.get(n).is_some_and(|fs| fs.iter().all(|f| matches!(f.2, Rt::Int | Rt::Float))),
+            _ => false,
+        }
+    }
     fn split_loop(&mut self, s: &Stmt, cx: &mut Cx, ind: usize) -> Option<String> {
         let (body, turns) = match s {
             Stmt::For { iter, body, .. } => (body, expr_names(iter)),
@@ -324,7 +369,7 @@ impl Gen<'_> {
             if key == REF || rt.dynamic() || rt.unknown() {
                 return None;
             }
-            state.push((n, way(n, &rt, &list, &reads), rt));
+            state.push((n, way(n, &rt, &list, &reads, self.env), rt));
         }
         // Liczba obrotów.
         let mut code = String::new();
@@ -371,8 +416,9 @@ impl Gen<'_> {
         if chain && !lite {
             let always = |x: &str| list.iter().any(|s| s.0 == x && s.2 && expr_names(s.1).contains(x));
             for x in state.iter().filter(|x| x.1 == Way::Chain && always(x.0)) {
-                // Liczba prawie nigdy nie wraca do wartości początkowej.
-                if matches!(x.2, Rt::Int | Rt::Float) {
+                // Liczby prawie nigdy nie wracają do wartości początkowych, a to, co tylko rośnie, nigdy.
+                let longer = || list.iter().filter(|s| s.0 == x.0).all(|s| grows(s.1, x.0, self.env));
+                if self.numbers(&x.2) || longer() {
                     return None;
                 }
                 link = true;
@@ -389,7 +435,7 @@ impl Gen<'_> {
                     format!("par::Step({n}, {k})"),
                     format!("par::Step({n}, _)"),
                 ),
-                _ if lite && matches!(rt, Rt::Str | Rt::List(_)) && list.iter().filter(|s| s.0 == *name).all(|s| grows(s.1, name)) => {
+                _ if lite && matches!(rt, Rt::Str | Rt::List(_)) && list.iter().filter(|s| s.0 == *name).all(|s| grows(s.1, name, self.env)) => {
                     (format!("par::Tail({n})"), format!("par::Tail(mut {n})"), format!("par::Tail({n})"), format!("par::Tail({n})"))
                 }
                 _ if lite => {
@@ -625,6 +671,7 @@ const SAFE: &str = "
     iadd isub imul idiv irem fsqrt ffloor fadd fsub fmul fdiv radd rsub rmul
     scat sadd scut sapp srange sone spush near kept lmap lmap_same lpush lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
     chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ trimmed lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
+    byte_at byte_add byte_add3 bytes_ to_bytes_ i_bit_and i_bit_or i_bit_xor i_shift_left i_shift_right slice_ slice_text add_part add_text text_ text_json
     skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
 ";
 
@@ -788,7 +835,9 @@ fn told(w: &str) -> Option<&str> {
     Some(match name {
         "lsort" | "lsort_v" | "lsort_same" | "ssort" => "sort_by",
         "fround" => "round",
-        "byte_at" | "byte_add" | "bytes" | "to_bytes" => "Bytes",
+        "byte_at" | "byte_add" | "bytes" | "to_bytes" | "slice" | "add_part" | "add_text" => "Bytes",
+        "slice_text" | "text" => "to_text",
+        "text_json" => "to_json",
         "empty_map" | "put" | "get" | "drop_key" | "has_key" | "keys" | "values" => "Map",
         _ if name.starts_with("map_") => "Map",
         // Te działają w wątkach, gdy typ jest znany.

@@ -1,0 +1,46 @@
+fn query(sql: String, values: List<Value>, db: Tcp) -> Rows | QueryFailed | TcpError
+  example (query("update people set name = $1 where id = $2", ["Ola", 2], db) as Rows or return false).count == 1
+  example (query("update people set name = $1 where id = $2", ["Ola", 9], db) as Rows or return false).count == 0
+  example (query("update people set name = $1 where id = $2", [NoValue, 1], db) as Rows or return false).count == 1
+  example query("select 7", [], db) == QueryFailed(code: "42601", message: "atrapa nie zna zapytania: select 7")
+  example query("update people set name = $1 where id = $2", ["Ewa", 2], db) == QueryFailed(code: "42601", message: "atrapa nie zna wartości [\"Ewa\",\"2\"] dla zapytania: update people set name = $1 where id = $2")
+  example query("select " + char(0), [], db) == QueryFailed(code: "42601", message: "w zapytaniu jest znak o kodzie 0")
+
+fn transaction(queries: List<Query>, db: Tcp) -> List<Rows> | QueryFailed | TcpError
+  example transaction([], db) == []
+  example
+    rename = "update people set name = $1 where id = $2"
+    all = try transaction([Query(sql: rename, values: ["Ola", 2]), Query(sql: "select id, name from people", values: []), Query(sql: rename, values: ["Ola", 9])], db)
+    all.map(r => r.count) == [1, 2, 0]
+
+fn insert_all(table: String, columns: List<String>, rows: List<List<Value>>, db: Tcp) -> Int | QueryFailed | TcpError
+  example insert_all("people", ["id", "name"], [], db) == 0
+  example insert_all("people", ["id", "name"], [[3, "Ewa"]], db) == QueryFailed(code: "42601", message: "atrapa nie zna tych wierszy dla zapytania: copy \"people\" (\"id\", \"name\") from stdin")
+  example insert_all("brak", ["id"], [[1]], db) == QueryFailed(code: "42601", message: "atrapa nie zna zapytania: copy \"brak\" (\"id\") from stdin")
+  example insert_all("people" + char(0), ["id"], [[1]], db) == QueryFailed(code: "42601", message: "w nazwie tabeli albo kolumny jest znak o kodzie 0")
+
+fn json(rows: Rows) -> String
+  example json(query("select * from kinds", [], db) as Rows or return false) == "[{\"yes\":true,\"price\":12.5,\"ratio\":1,\"raw\":\"\\\\x6162\"},{\"yes\":false,\"price\":3,\"ratio\":2,\"raw\":\"\\\\x\"}]"
+  example json(Rows(count: 0, head: bytes([0, 0]), data: bytes([]), starts: [])) == "[]"
+
+fn ints(rows: Rows, column: String) -> List<Int> | ColumnError
+  example ints(query("select id, name from people", [], db) as Rows or return false, "id") == [1, 2]
+  example ints(query("select id, name from people", [], db) as Rows or return false, "name") == WrongColumn
+  example ints(query("select id, name from people", [], db) as Rows or return false, "brak") == WrongColumn
+
+fn floats(rows: Rows, column: String) -> List<Float> | ColumnError
+  example floats(query("select * from kinds", [], db) as Rows or return false, "ratio") == [to_float(1), to_float(2)]
+  example floats(query("select id, name from people", [], db) as Rows or return false, "name") == WrongColumn
+
+fn texts(rows: Rows, column: String) -> List<String> | ColumnError
+  example texts(query("select * from kinds", [], db) as Rows or return false, "yes") == ["t", "f"]
+  example texts(query("select id, name from people", [], db) as Rows or return false, "name") == WrongColumn
+
+fn blobs(rows: Rows, column: String) -> List<Bytes> | ColumnError
+  example blobs(query("select * from kinds", [], db) as Rows or return false, "raw") == [to_bytes("ab"), bytes([])]
+  example blobs(query("select * from kinds", [], db) as Rows or return false, "yes") == WrongColumn
+
+fn array(values: List<Value>) -> String
+  example array([]) == "{}"
+  example array(["NULL", "", "a,b", "\\"]) == "{\"NULL\",\"\",\"a,b\",\"\\\\\"}"
+  example array([true, to_bytes("a")]) == "{\"true\",\"\\\\x61\"}"

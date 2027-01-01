@@ -6,6 +6,7 @@ fn is_cap(name: String) -> Bool
   return name == "Db" || name == "DbRead" || name == "Clock" || name == "Http" || name == "Mailer"
     || name == "Server" || name == "Random" || name == "Terminal" || name == "Files"
     || name == "ExecutableFiles" || name == "Window" || name == "Speaker" || name == "Threads"
+    || name == "Tcp"
 
 fn key_types() -> List<String>
   return ["Int", "String", "Bool", "Date", "DateTime"]
@@ -87,6 +88,7 @@ fn builtin_fn(name: String) -> BuiltinFn | NoKey
     "to_bytes" => return BuiltinFn(arity: 1, lambda: false)
     "to_text" => return BuiltinFn(arity: 1, lambda: false)
     "to_hex" => return BuiltinFn(arity: 1, lambda: false)
+    "slice" => return BuiltinFn(arity: 3, lambda: false)
     "bit_and" => return BuiltinFn(arity: 2, lambda: false)
     "bit_or" => return BuiltinFn(arity: 2, lambda: false)
     "bit_xor" => return BuiltinFn(arity: 2, lambda: false)
@@ -119,6 +121,10 @@ fn cap_methods(cap: String) -> List<String>
     "Window" => return ["is_open", "show", "set_title", "pressed", "held"]
     "Speaker" => return ["play"]
     "Threads" => return ["map"]
+    "Tcp" =>
+      return [
+        "url", "needs_tls", "login", "open", "push", "ask", "more", "start_tls", "nonce", "recall", "remember", "done", "close"
+      ]
     _ => return []
 
 fn list_methods() -> List<String>
@@ -152,7 +158,23 @@ fn io_method(cap: String, method: String) -> IoMethod | NoKey
     "Window", "pressed" => return IoMethod(params: [], result: ["List<String>"])
     "Window", "held" => return IoMethod(params: [], result: ["List<String>"])
     "Speaker", "play" => return IoMethod(params: ["samples"], result: [])
+    "Tcp", "url" => return IoMethod(params: [], result: ["String"])
+    "Tcp", "needs_tls" => return IoMethod(params: [], result: ["Bool"])
+    "Tcp", "login" => return IoMethod(params: [], result: ["String", "TcpError"])
+    "Tcp", "open" => return IoMethod(params: [], result: ["Bool", "TcpError"])
+    "Tcp", "push" => return IoMethod(params: ["bytes"], result: [])
+    "Tcp", "ask" => return IoMethod(params: ["bytes"], result: ["Bytes", "TcpError"])
+    "Tcp", "more" => return IoMethod(params: [], result: ["Bytes", "TcpError"])
+    "Tcp", "start_tls" => return IoMethod(params: [], result: ["TlsStarted", "TcpError"])
+    "Tcp", "nonce" => return IoMethod(params: [], result: ["Bytes"])
+    "Tcp", "recall" => return IoMethod(params: ["key"], result: ["Bytes"])
+    "Tcp", "remember" => return IoMethod(params: ["key", "bytes"], result: [])
+    "Tcp", "done" => return IoMethod(params: [], result: [])
+    "Tcp", "close" => return IoMethod(params: [], result: [])
     _, _ => return NoKey
+
+fn changes() -> List<String>
+  return ["FileSaved", "TlsStarted"]
 
 fn db_method(method: String) -> List<String> | NoKey
   match method
@@ -176,6 +198,11 @@ fn cap_try(cap: String, method: String) -> List<String>
     "Files", "list" => return ["FileError"]
     "Files", "remove" => return ["FileError"]
     "ExecutableFiles", "write" => return ["FileError"]
+    "Tcp", "login" => return ["TcpError"]
+    "Tcp", "open" => return ["TcpError"]
+    "Tcp", "ask" => return ["TcpError"]
+    "Tcp", "more" => return ["TcpError"]
+    "Tcp", "start_tls" => return ["TcpError"]
     _, _ => return []
 
 fn cap_tries() -> List<String>
@@ -184,12 +211,18 @@ fn cap_tries() -> List<String>
     "Files.read",
     "Files.lines",
     "Files.read_bytes",
+    "Files.chunks",
     "Files.write",
     "Files.write_bytes",
     "Files.append",
     "Files.list",
     "Files.remove",
-    "ExecutableFiles.write"
+    "ExecutableFiles.write",
+    "Tcp.login",
+    "Tcp.open",
+    "Tcp.ask",
+    "Tcp.more",
+    "Tcp.start_tls"
   ]
 
 fn run_main_args() -> List<BuiltinField>

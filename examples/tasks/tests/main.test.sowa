@@ -1,0 +1,17 @@
+test Program wypisuje zadania do zrobienia
+  r = run_main(args: ["list"])
+  r.output == "1. Kup mleko\n2. Zapłać za prąd\n"
+  r.errors == ""
+
+test Program dodaje zadanie
+  run_main(args: ["add", "Kup mleko"]).output == "Dodane: 1. Kup mleko\n"
+
+test Program odhacza zadanie i zgłasza, gdy takiego nie ma
+  run_main(args: ["done", "1"]).output == "Zrobione\n"
+  run_main(args: ["done", "9"]).errors == "nie ma takiego zadania\n"
+
+test Program podaje powód, gdy baza odmówi
+  starts_with(run_main(args: ["add", "Nieznane"]).errors, "baza odmówiła: ") == true
+
+test Program bez polecenia tłumaczy, jak go użyć
+  run_main().errors == "użycie: add TEKST | list | done NUMER\n"

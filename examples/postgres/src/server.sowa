@@ -1,0 +1,23 @@
+desc Atrapa serwera dla przykładów i testów samej biblioteki.
+
+fn test_server(sent: Bytes) -> Bytes
+
+fn ready() -> Bytes
+  desc Koniec odpowiedzi serwera.
+  example to_hex(ready()) == "5a0000000549"
+
+fn failure(text: String) -> Bytes
+  desc Odmowa i koniec odpowiedzi.
+
+fn described(a: Answer) -> Bytes
+  desc Opis kolumn. Typ kolumny bierze się z pierwszej wartości, która nie jest `NoValue`.
+
+fn answered(a: Answer) -> Bytes
+  desc Wiersze i ich liczba.
+
+type Asked
+  desc Nazwa zapytania i wartości, które przyszły do serwera.
+  name: String
+  values: List<String>
+
+fn bound_values(sent: Bytes, from: Int) -> Asked

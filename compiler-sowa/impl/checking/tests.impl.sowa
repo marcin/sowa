@@ -1,5 +1,5 @@
 fn check_tests(s: State, project: load.Project) -> State
-  caps = scenery(s.env)
+  caps = scenery(s.env, project)
   var out = s
   for file in project.tests
     out = out with path: file.path

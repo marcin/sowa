@@ -2,23 +2,27 @@ fn check_resources(s: State, project: load.Project) -> State
   no_main = "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, a to, co udostępnia,"
   match names.find_fn(s.env, "main")
     names.FnEntry f =>
-      var out = check_main(s, project, f.decl, f.file.path)
-      out = check_terminals(out, project, "resources")
-      out = check_terminals(out, project, "resources.test")
-      out = check_no_settings(out, project, "resources")
-      out = check_no_settings(out, project, "resources.test")
-      out = check_files(out, project, "resources", ".")
-      out = check_files(out, project, "resources.test", "memory")
-      out = check_servers(out, project, "resources")
-      out = check_servers(out, project, "resources.test")
-      out = check_plain(out, project, "resources")
-      out = check_plain(out, project, "resources.test")
-      out = check_only(out, project)
-      return check_fakes(out, project)
+      return check_entries(check_main(s, project, f.decl, f.file.path), project)
     NoKey =>
       if load.is_library(project)
-        return s with errors: s.errors + load.library_rules(project)
+        return check_entries(s with errors: s.errors + load.library_rules(project), project)
       return toml_err(s, 0, no_main + " stoi w " + project.src_dir + "/" + project.name + ".sowa)")
+
+// Pola zasobów i atrapy. Biblioteka ma tylko [resources.test].
+fn check_entries(s: State, project: load.Project) -> State
+  var out = check_terminals(s, project, "resources")
+  out = check_terminals(out, project, "resources.test")
+  out = check_no_settings(out, project, "resources")
+  out = check_no_settings(out, project, "resources.test")
+  out = check_files(out, project, "resources", ".")
+  out = check_files(out, project, "resources.test", "memory")
+  out = check_servers(out, project, "resources")
+  out = check_servers(out, project, "resources.test")
+  out = check_plain(out, project, "resources")
+  out = check_plain(out, project, "resources.test")
+  out = check_addresses(out, project, "resources")
+  out = check_addresses(out, project, "resources.test")
+  return check_fakes(check_only(out, project), project)
 
 fn toml_err(s: State, line: Int, message: String) -> State
   return err_in(s, "sowa.toml", line, message)
@@ -248,25 +252,107 @@ fn plain_fields(kind: String) -> List<String>
     "Mailer" => return ["server", "from", "login_env"]
     "Clock" => return ["now"]
     "Random" => return ["seed", "seed_env"]
+    "Tcp" => return ["url", "login_env", "ca", "fake"]
     _ => return []
 
-// ---------- atrapy HTTP ----------
+// ---------- Tcp ----------
 
-// Atrapa to czysta funkcja (HttpRequest) -> HttpResponse, pod opieką CODEOWNERS.
+// Program łączy się tylko pod ten adres, więc musi w nim stać serwer i port, ale nie hasło.
+fn check_addresses(s: State, project: load.Project, part: String) -> State
+  var out = s
+  for e in of_type(project, part, "Tcp")
+    problem = address_problem(part, e)
+    if problem != ""
+      out = toml_err(out, e.line, "[" + part + "] " + e.key + ": " + problem)
+  return out
+
+fn address_problem(part: String, e: load.TomlEntry) -> String
+  sample = "np. \"postgres://127.0.0.1:5432/sklep\""
+  match load.toml_text(e.value, "url")
+    String url =>
+      if not is_address(url)
+        return "url musi być adresem z portem, " + sample
+      if contains(user_in(url), ":")
+        return "w url nie może stać hasło; wpisz login_env, czyli nazwę zmiennej środowiskowej z użytkownik:hasło"
+      return ""
+    NoKey =>
+      if part == "resources"
+        return "brakuje url, " + sample
+      if load.toml_text(e.value, "fake") is NoKey
+        return "podaj fake, czyli funkcję, która odpowiada zamiast serwera, albo url, " + sample
+      return ""
+
+fn is_address(url: String) -> Bool
+  parts = split(url, "://")
+  scheme = at(parts, 0)
+  if len(parts) < 2 || scheme == "" || not all_in(scheme, "abcdefghijklmnopqrstuvwxyz")
+    return false
+  // Serwer i port stoją za ostatnią @, a port za ostatnim dwukropkiem.
+  users = split(place_in(url), "@")
+  pieces = split(at(users, len(users) - 1), ":")
+  port = at(pieces, len(pieces) - 1)
+  host = join(but_last(pieces), ":")
+  number = parse_int(port) as Int or return false
+  return is_visible_ascii(url) && is_server(host) && all_in(port, "0123456789") && number > 0 && number <= 65535
+
+// Część adresu między :// a ścieżką, np. jan@127.0.0.1:5432.
+fn place_in(url: String) -> String
+  rest = drop_prefix(url, at(split(url, "://"), 0) + "://")
+  return at(split(at(split(at(split(rest, "/"), 0), "?"), 0), "#"), 0)
+
+fn user_in(url: String) -> String
+  return join(but_last(split(place_in(url), "@")), "@")
+
+// Adres IPv6 ma dwukropki, więc stoi w nawiasach: [::1].
+fn is_server(host: String) -> Bool
+  letters = chars(host)
+  if len(letters) > 1 && at(letters, 0) == "[" && at(letters, len(letters) - 1) == "]"
+    return true
+  return host != "" && len(letters.filter(c => contains(":[]", c))) == 0
+
+fn is_visible_ascii(text: String) -> Bool
+  data = to_bytes(text)
+  var i = 0
+  while i < len(data)
+    if at(data, i) < 33 || at(data, i) > 126
+      return false
+    i = i + 1
+  return true
+
+fn but_last(parts: List<String>) -> List<String>
+  var out = []
+  for p in parts
+    if len(out) + 1 < len(parts)
+      out = out + [p]
+  return out
+
+// ---------- atrapy ----------
+
+// Atrapa to czysta funkcja pod opieką CODEOWNERS: dostaje to, co program wysłał, i zwraca odpowiedź.
 fn check_fakes(s: State, project: load.Project) -> State
   var out = s
   for e in load.section(project.toml, "resources.test")
     match load.toml_text(e.value, "fake")
-      String fake => out = check_fake(out, project, fake, e.line)
+      String fake => out = check_fake(out, project, fake, fake_shape(kind_text(e)), e.line)
       NoKey => out = out
   return out
 
-fn check_fake(s: State, project: load.Project, fake: String, line: Int) -> State
+type FakeShape
+  param: String
+  takes: String
+  gives: String
+
+fn fake_shape(kind: String) -> FakeShape
+  if kind == "Tcp"
+    return FakeShape(param: "sent", takes: "Bytes", gives: "Bytes")
+  return FakeShape(param: "req", takes: "HttpRequest", gives: "HttpResponse")
+
+fn check_fake(s: State, project: load.Project, fake: String, shape: FakeShape, line: Int) -> State
   f = names.find_fn(s.env, fake) as names.FnEntry or return toml_err(s, line, "atrapa " + fake + " nie istnieje")
   var out = s
-  if not answers_http(f.decl)
+  if not has_shape(f.decl, shape)
     start = "atrapa " + fake + " musi mieć sygnaturę fn "
-    out = toml_err(out, line, start + fake + "(req: HttpRequest) -> HttpResponse")
+    out = toml_err(out, line, start + fake + "(" + shape.param + ": " + shape.takes + ") -> " + shape.gives)
   imp = f.imp as names.FnSource or return out
   path = imp.file.path
   if len(project.codeowners.filter(r => glob_match(r.pattern, path))) == 0
@@ -278,11 +364,11 @@ fn check_fake(s: State, project: load.Project, fake: String, line: Int) -> State
     out = err_in(out, path, 0, start + ", żeby był widoczny w diffie")
   return out
 
-fn answers_http(d: FnDecl) -> Bool
+fn has_shape(d: FnDecl, shape: FakeShape) -> Bool
   result = d.result as TypeExpr or return false
-  if len(d.params) != 1 || names.type_text(result) != "HttpResponse"
+  if len(d.params) != 1 || names.type_text(result) != shape.gives
     return false
-  return names.type_text(at(d.params, 0).shape) == "HttpRequest"
+  return names.type_text(at(d.params, 0).shape) == shape.takes
 
 fn glob_match(pattern: String, path: String) -> Bool
   p = without_slashes(pattern)

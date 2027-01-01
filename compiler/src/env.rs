@@ -5,7 +5,7 @@ use crate::project::Project;
 use std::collections::BTreeMap;
 
 pub const PRIMS: [&str; 9] = ["Int", "Money", "Float", "String", "Bool", "Html", "Date", "DateTime", "Bytes"];
-pub const CAPS: [&str; 13] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Threads"];
+pub const CAPS: [&str; 14] = ["Db", "DbRead", "Clock", "Http", "Mailer", "Server", "Random", "Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Threads", "Tcp"];
 // Typy, które mogą być kluczem słownika, poza wariantami bez danych. Float i Money nie: 0.1 + 0.2 i 0.3
 // to jako Float dwa różne klucze.
 pub const KEYS: [&str; 5] = ["Int", "String", "Bool", "Date", "DateTime"];
@@ -29,11 +29,12 @@ pub const BUILTIN_UNIONS: [(&str, &[&str]); 3] = [
 ];
 
 // Wbudowane warianty bez typu-unii (zwracają je operacje wbudowane).
-pub const BUILTIN_VARIANTS: [&str; 11] =
-    ["HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "NoKey", "NotText", "FileSaved", "NoValue", "NoField"];
+pub const BUILTIN_VARIANTS: [&str; 13] = [
+    "HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "NoKey", "NotText", "FileSaved", "NoValue", "NoField", "TcpError", "TlsStarted",
+];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
-pub const BUILTIN_FNS: [(&str, usize, bool); 52] = [
+pub const BUILTIN_FNS: [(&str, usize, bool); 53] = [
     ("segments", 1, false),
     ("parse_int", 1, false),
     ("parse_money", 1, false),
@@ -81,6 +82,7 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 52] = [
     ("to_bytes", 1, false),
     ("to_text", 1, false),
     ("to_hex", 1, false),
+    ("slice", 3, false),
     ("bit_and", 2, false),
     ("bit_or", 2, false),
     ("bit_xor", 2, false),
@@ -89,7 +91,7 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 52] = [
 ];
 
 // Metody: typ odbiorcy → dozwolone metody.
-pub const CAP_METHODS: [(&str, &[&str]); 13] = [
+pub const CAP_METHODS: [(&str, &[&str]); 14] = [
     ("Db", &["get", "all", "save", "delete", "transaction"]),
     ("DbRead", &["get", "all"]),
     ("Clock", &["now", "today"]),
@@ -103,9 +105,12 @@ pub const CAP_METHODS: [(&str, &[&str]); 13] = [
     ("Window", &["is_open", "show", "set_title", "pressed", "held"]),
     ("Speaker", &["play"]),
     ("Threads", &["map"]),
+    ("Tcp", &["url", "needs_tls", "login", "open", "push", "ask", "more", "start_tls", "nonce", "recall", "remember", "done", "close"]),
 ];
-// Parametry i wynik metod Terminal, Files, ExecutableFiles, Window i Speaker. Metoda z `FileSaved` w wyniku coś zmienia.
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 26] = [
+// Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp. Metoda z wariantem z CHANGES w wyniku
+// coś zmienia, więc jej wyniku nie wolno zgubić.
+pub const CHANGES: [&str; 2] = ["FileSaved", "TlsStarted"];
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 39] = [
     ("Terminal", "args", &[], &["List<String>"]),
     ("Terminal", "read", &[], &["String"]),
     ("Terminal", "read_line", &[], &["String"]),
@@ -132,6 +137,19 @@ pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 26] = [
     ("Window", "pressed", &[], &["List<String>"]),
     ("Window", "held", &[], &["List<String>"]),
     ("Speaker", "play", &["samples"], &[]),
+    ("Tcp", "url", &[], &["String"]),
+    ("Tcp", "needs_tls", &[], &["Bool"]),
+    ("Tcp", "login", &[], &["String", "TcpError"]),
+    ("Tcp", "open", &[], &["Bool", "TcpError"]),
+    ("Tcp", "push", &["bytes"], &[]),
+    ("Tcp", "ask", &["bytes"], &["Bytes", "TcpError"]),
+    ("Tcp", "more", &[], &["Bytes", "TcpError"]),
+    ("Tcp", "start_tls", &[], &["TlsStarted", "TcpError"]),
+    ("Tcp", "nonce", &[], &["Bytes"]),
+    ("Tcp", "recall", &["key"], &["Bytes"]),
+    ("Tcp", "remember", &["key", "bytes"], &[]),
+    ("Tcp", "done", &[], &[]),
+    ("Tcp", "close", &[], &[]),
 ];
 // Parametry metod Db i DbRead. Klucz i wartość mogą mieć dowolny typ. Metody save i delete nie mają wyniku.
 pub const DB_METHODS: [(&str, &[&str]); 5] = [
@@ -143,7 +161,7 @@ pub const DB_METHODS: [(&str, &[&str]); 5] = [
 ];
 // Metody uprawnień, przed którymi może stać `try`: (typ, metoda, typ błędów). Metody o tej samej nazwie
 // mają te same błędy, bo try_rest nie zna typu odbiorcy.
-pub const CAP_TRY: [(&str, &str, &[&str]); 11] = [
+pub const CAP_TRY: [(&str, &str, &[&str]); 16] = [
     ("Mailer", "send", &["MailError"]),
     ("Files", "read", &["NotText", "FileError"]),
     ("Files", "lines", &["FileError"]),
@@ -155,6 +173,11 @@ pub const CAP_TRY: [(&str, &str, &[&str]); 11] = [
     ("Files", "list", &["FileError"]),
     ("Files", "remove", &["FileError"]),
     ("ExecutableFiles", "write", &["FileError"]),
+    ("Tcp", "login", &["TcpError"]),
+    ("Tcp", "open", &["TcpError"]),
+    ("Tcp", "ask", &["TcpError"]),
+    ("Tcp", "more", &["TcpError"]),
+    ("Tcp", "start_tls", &["TcpError"]),
 ];
 
 // Funkcje wbudowane, przed którymi może stać `try`: (funkcja, typ wyniku, błąd). Typ z get to typ

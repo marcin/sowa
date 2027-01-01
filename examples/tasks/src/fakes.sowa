@@ -1,0 +1,3 @@
+desc Atrapa bazy dla testów.
+
+fn test_db(sent: Bytes) -> Bytes

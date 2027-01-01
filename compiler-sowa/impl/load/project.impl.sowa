@@ -771,9 +771,8 @@ fn is_library(project: Project) -> Bool
 fn not_library(project: Project) -> String
   if len(project.files.filter(f => has_main(f))) > 0
     return "ma funkcję main, więc to program"
-  for s in ["resources", "resources.test"]
-    if has_key(project.toml, s)
-      return "ma [" + s + "], a biblioteka nie ma zasobów"
+  if has_key(project.toml, "resources")
+    return "ma [resources], a biblioteka nie ma zasobów"
   if len(project.files.filter(f => is_main_file(project, f))) == 0
     return "nie ma " + project.src_dir + "/" + project.name + ".sowa z tym, co biblioteka udostępnia"
   return ""
@@ -802,8 +801,9 @@ fn library_rules(project: Project) -> List<Diag>
       match item
         FnDecl d =>
           for p in d.params
-            if is_cap_type(p.shape)
-              message = "biblioteka nie może jeszcze brać uprawnień, a " + p.name + " ma typ " + names.type_text(p.shape)
+            problem = library_cap(project, p.shape)
+            if problem != ""
+              message = problem + ", a " + p.name + " ma typ " + names.type_text(p.shape)
               out = out + [Diag(file: f.path, line: p.line, message: message)]
         TypeDecl => _ = item
   out = out + rust_rules(project)
@@ -818,6 +818,19 @@ fn library_rules(project: Project) -> List<Diag>
             out = out + [Diag(file: f.path, line: t.line, message: message)]
         _ => _ = n
   return out
+
+// Dlaczego biblioteka nie może wziąć takiego parametru; pusty tekst, gdy może. Każde z dozwolonych uprawnień
+// prowadzi pod jeden adres z sowa.toml aplikacji albo tylko czyta zegar. Db dawałoby bibliotece wszystkie
+// tabele naraz, a kodu w Ruście Sowa nie sprawdza, więc nie dostaje on żadnych.
+fn library_cap(project: Project, shape: TypeExpr) -> String
+  allowed = ["Http", "Tcp", "Clock"]
+  if not is_cap_type(shape)
+    return ""
+  if project.rust is not NoRust
+    return "biblioteka w Ruście nie może brać uprawnień"
+  if contains(allowed, names.type_text(shape))
+    return ""
+  return "biblioteka może brać tylko " + join(allowed, ", ")
 
 fn is_cap_type(shape: TypeExpr) -> Bool
   match shape
@@ -835,7 +848,8 @@ fn with_literals(read: Read) -> Project
   var checked = bodies
   if len(project.files) == 0
     checked = []
-  found = checking.money_literals(names.build(project.files + project.lib_files), all, checked)
+  env = names.build(project.files + project.lib_files)
+  found = checking.money_literals(env, checking.scenery(env, project), all, checked)
   pass = Literals(money: found.money, int_float: found.int_float, int_money: found.int_money)
   docs = change_docs(pass, project.docs)
   return project with files: project.files.map(f => change_file(pass, f)), tests: project.tests.map(f => change_file(pass, f)), docs: docs

@@ -1,0 +1,24 @@
+desc Zadania w bazie.
+
+type Task
+  id: Int
+  title: String
+  created: DateTime
+  done: Bool
+
+type StoreError = TcpError | postgres.QueryFailed | BadRow
+
+fn add(title: String, db: Tcp) -> Task | StoreError
+  desc Zapisuje nowe zadanie. Przy pierwszym tworzy tabelę.
+
+fn open_tasks(db: Tcp) -> List<Task> | StoreError
+  desc Zadania do zrobienia, od najstarszego.
+  example (open_tasks(db) as List<Task> or []).map(t => t.title) == ["Kup mleko", "Zapłać za prąd"]
+
+fn finish(id: Int, db: Tcp) -> Bool | StoreError
+  desc Odhacza zadanie. `false`: nie ma takiego.
+  example finish(1, db) == true
+  example finish(9, db) == false
+
+fn create_table() -> String
+  desc Zapytanie, które tworzy tabelę, jeśli jej nie ma.

@@ -1026,6 +1026,7 @@ fn res_desc(v: &Value) -> String {
                 "cors" if s == "*" => "dostęp z każdej strony w przeglądarce".into(),
                 "cors" => format!("dostęp ze strony {}", s),
                 "from" => format!("nadawca {}", s),
+                "ca" => format!("zaufany certyfikat z {}", s),
                 "only" => format!("tylko w {}", s.trim_matches(['[', ']'])),
                 "now" => format!("zegar zatrzymany na {}", s),
                 "fake" => format!("atrapa {}", s),

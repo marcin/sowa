@@ -1007,12 +1007,30 @@ Odłożone:
 - **Sieć i baza:** biblioteka powinna dostać uprawnienie w parametrze, ale kod w Ruście i tak może je ominąć.
 - **`--target wasm`.**
 
+## PostgreSQL i `Tcp` (2027-01-01)
+
+Biblioteka [postgres](../examples/postgres/) ma w Sowie cały protokół bazy, razem z logowaniem. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](../examples/postgres/docs/porownanie.md).
+
+Odrzucone:
+
+- **PostgreSQL wbudowany w kompilator (`Db` z adresem `postgres://`):** każda następna baza wymagałaby zmiany w kompilatorze. `Db` ma poza tym proste operacje bez SQL, a przy PostgreSQL chodzi właśnie o SQL.
+- **Nakładka na sterownik z Rusta:** kod, którego kompilator nie sprawdza, miałby dostęp do sieci i do hasła.
+- **Własny TLS w Sowie:** kryptografię i listę zaufanych urzędów ma już system i to on ją poprawia.
+- **Połączenie bez TLS z opcją w `sowa.toml`:** hasło albo dane poszłyby otwartym tekstem przez jedno słowo w pliku. Sieć prywatna nie jest wyjątkiem, zob. otwarte pytania.
+- **Hasło w `url`:** trafiłoby do repozytorium.
+- **Wiele wierszy przez `insert … select unnest(…)`:** ponad dwa razy wolniej niż `COPY`, którego używa `insert_all`.
+- **Wyniki w formacie binarnym:** liczby czyta się szybciej, ale każdy typ PostgreSQL trzeba by dekodować osobno, a nieznany byłby błędem. W formacie tekstowym każdy typ jest czytelny, a JSON powstaje przez kopiowanie.
+- **`send` zamiast `push` i `ask`:** nazwa nie mówi, czy program czeka na odpowiedź.
+- **Większy bufor gniazda (512 KB–4 MB):** zmierzony, nic nie daje.
+- **Wynik od razu jako `List<List<Value>>`:** przy milionie wierszy powstawałyby miliony wartości, których program zwykle nie potrzebuje. `json(rows) as List<Task>` daje rekordy, a `ints` i pozostałe całe kolumny.
+
 ## Otwarte pytania
 
+- **`Tcp` i PostgreSQL:** czy dopuścić połączenie bez TLS z serwerem w sieci prywatnej albo w Dockerze (dziś trzeba mu dać certyfikat)? Jak zapisać transakcję, w której następne zapytanie zależy od wyniku poprzedniego? Jak nie wstrzymywać `Server`, gdy baza liczy długo? Czy potrzebne jest kilka połączeń naraz?
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Tcp`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?

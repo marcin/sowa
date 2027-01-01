@@ -18,15 +18,28 @@ pub fn resource_names(p: &Project, section: &str) -> Vec<String> {
     p.toml.get(section).map(|es| es.iter().map(|e| e.key.clone()).collect()).unwrap_or_default()
 }
 
+// Uprawnienia, które widać w przykładach i w testach: z parametrów main, a w bibliotece z jej [resources.test].
+fn test_caps(p: &Project, env: &Env) -> Vec<Param> {
+    if let Some(main) = env.fns.get("main") {
+        return main.decl().params.clone();
+    }
+    let all = p.toml.get("resources.test").into_iter().flatten();
+    all.filter_map(|e| Some(Param { name: e.key.clone(), ty: named(e.value.str("type")?), line: e.line })).collect()
+}
+
 // Pola zasobów, które nie mają własnych reguł, poza type i only.
-const PLAIN_FIELDS: [(&str, &[&str]); 6] = [
+const PLAIN_FIELDS: [(&str, &[&str]); 7] = [
     ("Db", &["url"]),
     ("DbRead", &["url"]),
     ("Http", &["url", "token_env", "fake"]),
     ("Mailer", &["server", "from", "login_env"]),
     ("Clock", &["now"]),
     ("Random", &["seed", "seed_env"]),
+    ("Tcp", &["url", "login_env", "ca", "fake"]),
 ];
+
+// Sygnatura atrapy: dostaje to, co program wysłał, i zwraca odpowiedź.
+const FAKES: [(&str, &str, &str, &str); 2] = [("Http", "req", "HttpRequest", "HttpResponse"), ("Tcp", "sent", "Bytes", "Bytes")];
 
 struct Ck<'a> {
     p: &'a Project,
@@ -109,7 +122,7 @@ fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, Has
         bun: false,
     };
     // Zasoby z main są widoczne w przykładach i w blokach w docs/.
-    let caps: Vec<Param> = env.fns.get("main").map(|m| m.decl().params.clone()).unwrap_or_default();
+    let caps: Vec<Param> = test_caps(p, &env);
     let none = no_fn();
     for f in p.files.iter().chain(&p.tests) {
         for t in &f.tests {
@@ -534,7 +547,7 @@ impl<'a> Ck<'a> {
     // ---------- tests/ ----------
 
     fn tests(&mut self) {
-        let caps: Vec<Param> = self.env.fns.get("main").map(|m| m.decl().params.clone()).unwrap_or_default();
+        let caps: Vec<Param> = test_caps(self.p, self.env);
         let none = no_fn();
         let p = self.p;
         for f in &p.tests {
@@ -626,6 +639,7 @@ impl<'a> Ck<'a> {
         let Some(main) = self.env.fns.get("main") else {
             if library::is_library(self.p) {
                 self.errs.extend(library::rules(self.p));
+                self.resource_fields();
             } else {
                 let m = format!(
                     "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, a to, co udostępnia, stoi w {}/{}.sowa)",
@@ -675,6 +689,11 @@ impl<'a> Ck<'a> {
                 self.err("sowa.toml", line, format!("[resources.test] {}: nie ma go w [resources]", t));
             }
         }
+        self.resource_fields();
+    }
+
+    // Pola zasobów i atrapy. Biblioteka ma tylko [resources.test].
+    fn resource_fields(&mut self) {
         // args i input zastępują wiersz poleceń i wejście programu, więc mają sens tylko w testach.
         for sec in ["resources", "resources.test"] {
             for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
@@ -774,8 +793,27 @@ impl<'a> Ck<'a> {
                 }
             }
         }
+        // Tcp: program łączy się tylko pod ten adres, więc musi w nim stać serwer i port, ale nie hasło.
+        for sec in ["resources", "resources.test"] {
+            for e in self.p.toml.get(sec).cloned().unwrap_or_default() {
+                if e.value.str("type") != Some("Tcp") {
+                    continue;
+                }
+                let example = "np. \"postgres://127.0.0.1:5432/sklep\"";
+                let m = match e.value.str("url").map(|u| crate::runtime::tcp_url(u)) {
+                    Some(None) => format!("url musi być adresem z portem, {}", example),
+                    Some(Some(u)) if u.user.is_some_and(|u| u.contains(':')) => {
+                        "w url nie może stać hasło; wpisz login_env, czyli nazwę zmiennej środowiskowej z użytkownik:hasło".into()
+                    }
+                    None if sec == "resources" => format!("brakuje url, {}", example),
+                    None if e.value.str("fake").is_none() => format!("podaj fake, czyli funkcję, która odpowiada zamiast serwera, albo url, {}", example),
+                    _ => continue,
+                };
+                self.err("sowa.toml", e.line, format!("[{}] {}: {}", sec, e.key, m));
+            }
+        }
         self.errs.extend(only::check(self.p, self.env));
-        // Atrapy HTTP: czysta funkcja (HttpRequest) -> HttpResponse, pod opieką CODEOWNERS.
+        // Atrapy: czysta funkcja, pod opieką CODEOWNERS.
         let entries = self.p.toml.get("resources.test").cloned().unwrap_or_default();
         for e in entries {
             let Some(fake) = e.value.str("fake") else { continue };
@@ -784,12 +822,13 @@ impl<'a> Ck<'a> {
                 continue;
             };
             let d = info.decl();
-            let ok = d.params.len() == 1 && d.params[0].ty.to_string() == "HttpRequest" && d.ret.as_ref().map(|r| r.to_string()) == Some("HttpResponse".into());
+            let (_, arg, from, to) = FAKES.iter().find(|x| Some(x.0) == e.value.str("type")).unwrap_or(&FAKES[0]);
+            let ok = d.params.len() == 1 && d.params[0].ty.to_string() == *from && d.ret.as_ref().is_some_and(|r| r.to_string() == *to);
             if !ok {
                 self.err(
                     "sowa.toml",
                     e.line,
-                    format!("atrapa {} musi mieć sygnaturę fn {}(req: HttpRequest) -> HttpResponse", fake, fake),
+                    format!("atrapa {} musi mieć sygnaturę fn {}({}: {}) -> {}", fake, fake, arg, from, to),
                 );
             }
             if let Some((_, f)) = info.imp {
@@ -1087,7 +1126,7 @@ impl<'a> Ck<'a> {
                     self.err(&f.path, *line, format!("{op} nie zmienia {what}: {fix}"));
                 }
                 if let ExprKind::Method { obj, name, .. } = &expr.kind {
-                    if let Some((cap, _, _, ret)) = self.io_method(obj, name, sc).filter(|m| m.3.contains(&"FileSaved")) {
+                    if let Some((cap, _, _, ret)) = self.io_method(obj, name, sc).filter(|m| m.3.iter().any(|t| CHANGES.contains(t))) {
                         let m = format!(
                             "{}.{} może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż {}",
                             cap,
@@ -1214,7 +1253,7 @@ impl<'a> Ck<'a> {
         true
     }
 
-    // Metoda Terminal, Files, ExecutableFiles, Window albo Speaker z env::IO_METHODS.
+    // Metoda Terminal, Files, ExecutableFiles, Window, Speaker albo Tcp z env::IO_METHODS.
     #[allow(clippy::type_complexity)]
     fn io_method(&self, obj: &Expr, name: &str, sc: &mut Scopes) -> Option<&'static (&'static str, &'static str, &'static [&'static str], &'static [&'static str])> {
         let cap = self.ty(obj, sc).and_then(|t| self.cap(&t))?;
@@ -1646,7 +1685,7 @@ impl<'a> Ck<'a> {
                         let el = arg(0, sc).and_then(|t| self.elem(&t))?;
                         self.base(&el, 0).filter(|k| is_num(k)).map(|k| named(&k))
                     }
-                    "bytes" | "to_bytes" => n("Bytes"),
+                    "bytes" | "to_bytes" | "slice" => n("Bytes"),
                     "empty_map" => n("Map"),
                     "drop_key" => arg(0, sc),
                     "has_key" => n("Bool"),
@@ -2300,6 +2339,7 @@ impl<'a> Ck<'a> {
             "get" | "put" | "drop_key" | "has_key" | "keys" | "values" => &[&["Map"]],
             "group_by" | "sort_by" | "bytes" | "sum" | "distinct" => &[&["List"]],
             "to_text" | "to_hex" => &[&["Bytes"]],
+            "slice" => &[&["Bytes"], &["Int"], &["Int"]],
             "len" => &[&["String", "List", "Map", "Bytes"]],
             "at" | "replace_at" => &[&["List", "Bytes"], &["Int"]],
             "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => &[&["Int"], &["Int"]],

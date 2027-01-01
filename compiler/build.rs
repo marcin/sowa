@@ -10,6 +10,7 @@ use std::process::Command;
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(sowa_mini)");
+    println!("cargo::rustc-check-cfg=cfg(sowa_openssl)");
     println!("cargo::rustc-check-cfg=cfg(sowa_native)");
     println!("cargo::rustc-check-cfg=cfg(sowa_guard)");
     println!("cargo::rustc-check-cfg=cfg(sowa_par)");

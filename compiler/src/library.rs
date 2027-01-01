@@ -1,6 +1,6 @@
 // Biblioteki: projekty Sowy, które aplikacja wymienia w [libraries] w sowa.toml.
 //
-// Biblioteka to projekt bez main i bez zasobów, a jej publiczne funkcje i typy stoją w src/<nazwa>.sowa.
+// Biblioteka to projekt bez main i bez zasobów (może mieć tylko [resources.test] dla swoich testów), a jej publiczne funkcje i typy stoją w src/<nazwa>.sowa.
 // Aplikacja pisze je zawsze z nazwą biblioteki: slownie.amount(x), slownie.Currency. Wywołanie parser czyta
 // jako metodę, a tutaj, zaraz po wczytaniu, zamienia się to na zwykłe wywołanie funkcji o nazwie
 // "slownie.amount". Kopie funkcji i typów biblioteki dostają takie same nazwy i trafiają do Env aplikacji,
@@ -155,8 +155,8 @@ fn why_not(p: &Project) -> Option<String> {
     if fns(p).any(|(_, d)| d.name == "main") {
         return Some("ma funkcję main, więc to program".into());
     }
-    if let Some(s) = ["resources", "resources.test"].iter().find(|s| p.toml.contains_key(**s)) {
-        return Some(format!("ma [{}], a biblioteka nie ma zasobów", s));
+    if p.toml.contains_key("resources") {
+        return Some("ma [resources], a biblioteka nie ma zasobów".into());
     }
     let main_file = p.files.iter().any(|f| !f.is_impl && f.module == p.name);
     (!main_file).then(|| format!("nie ma {}/{}.sowa z tym, co biblioteka udostępnia", p.src_dir, p.name))
@@ -173,6 +173,10 @@ pub fn good_name(n: &str) -> bool {
         && !KEYWORDS.contains(&n)
 }
 
+// Uprawnienia, które biblioteka może brać w parametrach. Każde prowadzi pod jeden adres z sowa.toml aplikacji albo
+// tylko czyta zegar. Db dawałoby bibliotece wszystkie tabele naraz.
+const LIBRARY_CAPS: [&str; 3] = ["Http", "Tcp", "Clock"];
+
 // Czego biblioteka jeszcze nie może mieć. Zgłasza to sowa check w bibliotece i w aplikacji.
 pub fn rules(p: &Project) -> Vec<Diag> {
     let mut out = vec![];
@@ -184,8 +188,13 @@ pub fn rules(p: &Project) -> Vec<Diag> {
         out.push(Diag::new("sowa.toml", e.line, "biblioteka nie może jeszcze używać innych bibliotek"));
     }
     for (f, d) in fns(p) {
-        for x in d.params.iter().filter(|x| is_cap(&x.ty)) {
-            let m = format!("biblioteka nie może jeszcze brać uprawnień, a {} ma typ {}", x.name, x.ty);
+        // Kodu w Ruście Sowa nie sprawdza, więc nie dostaje on żadnych uprawnień.
+        for x in d.params.iter().filter(|x| is_cap(&x.ty) && (p.rust || !LIBRARY_CAPS.contains(&x.ty.to_string().as_str()))) {
+            let m = if p.rust {
+                format!("biblioteka w Ruście nie może brać uprawnień, a {} ma typ {}", x.name, x.ty)
+            } else {
+                format!("biblioteka może brać tylko {}, a {} ma typ {}", LIBRARY_CAPS.join(", "), x.name, x.ty)
+            };
             out.push(Diag::new(&f.path, x.line, m));
         }
     }
@@ -226,7 +235,7 @@ pub fn errors(l: &Library) -> Vec<Diag> {
     let mut out: Vec<Diag> = env.diags.iter().map(|d| Diag::new(&d.file, d.line, d.msg.clone())).collect();
     let mut g = Gen::new(&env);
     g.program();
-    g.tests(&l.proj, &[]);
+    g.tests(&l.proj, &crate::check::resource_names(&l.proj, "resources.test"));
     out.append(&mut g.diags);
     out.append(&mut crate::check::check(&l.proj, &env, false).0);
     // Biblioteka w Ruście ma deklaracje dwa razy: ze specyfikacji i z dopisanym ciałem.

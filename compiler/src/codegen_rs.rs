@@ -263,6 +263,14 @@ fn closed(code: &str) -> bool {
     })
 }
 
+// Option<Str> z runtime jako String | NotText.
+fn text_or_not(code: String) -> (String, Rt) {
+    let none = Rt::Rec("NotText".into());
+    let u = Rt::Uni(vec![Rt::Str, none.clone()]);
+    let (a, b) = (coerce("x".into(), &Rt::Str, &u), coerce(none.rs(), &none, &u));
+    (format!("match {} {{ Some(x) => {}, None => {} }}", code, a, b), u)
+}
+
 // Tekst jako &str: literał wprost, reszta przez referencję.
 fn str_ref(e: &Expr, code: &str) -> String {
     if let ExprKind::Str(s) = &e.kind {
@@ -3043,7 +3051,18 @@ impl<'a> Gen<'a> {
                     let f = if t.strs() { "sapp" } else { "lcat" };
                     (format!("{}({}, {})", f, coerce(a, &at, &t), coerce(b, &bt, &t)), t)
                 }
-                (Rt::Bytes, Rt::Bytes) => (format!("lcat({}, {})", a, b), Rt::Bytes),
+                // Dopisywany fragment i tekst idą prosto na koniec, bez bajtów pośrednich.
+                (Rt::Bytes, Rt::Bytes) => {
+                    let inner = |f: &str, end: &str| b.strip_prefix(f).and_then(|x| x.strip_suffix(end)).filter(|x| closed(&format!("{x})")));
+                    let code = if let Some(x) = inner("slice_(", ")?") {
+                        format!("add_part({}, {})?", a, x)
+                    } else if let Some(x) = b.strip_prefix("to_bytes_(").and_then(|x| x.strip_suffix(')')) {
+                        format!("add_text({}, {})", a, x)
+                    } else {
+                        format!("lcat({}, {})", a, b)
+                    };
+                    (code, Rt::Bytes)
+                }
                 (Rt::Int, Rt::Int) => (format!("iadd({}, {})?", a, b), Rt::Int),
                 (Rt::Float, _) | (_, Rt::Float) => fl(a, b, "fadd", "add"),
                 _ => {
@@ -3345,6 +3364,11 @@ impl<'a> Gen<'a> {
             (Rt::Cap(c), "chunks") if c == "Terminal" => Rt::List(Box::new(Rt::Bytes)),
             (Rt::Cap(c), "pressed" | "held") if c == "Window" => Rt::List(Box::new(Rt::Str)),
             (Rt::Cap(c), "is_open") if c == "Window" => Rt::Bool,
+            (Rt::Cap(c), _) if c == "Tcp" => match IO_METHODS.iter().find(|m| m.0 == c && m.1 == name).map(|m| m.3) {
+                Some([t]) => self.rt_of(&crate::env::named(t)),
+                Some(all @ [_, _, ..]) => self.union_rt(&all.iter().map(|t| crate::env::named(t)).collect::<Vec<_>>(), 0),
+                _ => Rt::Dyn,
+            },
             _ => Rt::Dyn,
         };
         (wrap(pre, if rt.dynamic() { code } else { format!("from_v::<{}>({})?", rt.rs(), code) }), rt)
@@ -3535,8 +3559,16 @@ impl<'a> Gen<'a> {
                     ("at", [Rt::List(t), Rt::Int]) if t.copy() => {
                         Some((at_sum("at_add", &c(0), &c(1)).unwrap_or_else(|| format!("at_({}, {})?", by_ref(&c(0)), c(1))), (**t).clone()))
                     }
+                    ("bytes", [Rt::List(t)]) if **t == Rt::Never => Some(("bytes_(&[])?".into(), Rt::Bytes)),
                     ("bytes", [Rt::List(t)]) if **t == Rt::Int => Some((format!("bytes_({})?", by_ref(&c(0))), Rt::Bytes)),
                     ("to_bytes", [Rt::Str]) => Some((format!("to_bytes_({})", s(0)), Rt::Bytes)),
+                    ("slice", [Rt::Bytes, Rt::Int, Rt::Int]) => Some((format!("slice_({}, {}, {})?", by_ref(&c(0)), c(1), c(2)), Rt::Bytes)),
+                    // Tekst z fragmentu powstaje od razu, bez kopii bajtów po drodze.
+                    ("to_text", [Rt::Bytes]) if c(0).strip_prefix("slice_(").and_then(|x| x.strip_suffix(")?")).is_some_and(|x| closed(x)) => {
+                        Some(text_or_not(format!("slice_text({}", &c(0)["slice_(".len()..])))
+                    }
+                    ("to_text", [Rt::Bytes]) => Some(text_or_not(format!("text_({})", by_ref(&c(0))))),
+                    ("to_json", [Rt::Str]) => Some((format!("text_json({})", s(0)), Rt::Str)),
                     ("len", [Rt::List(_) | Rt::Bytes]) => Some((format!("(({}).len() as i64)", by_ref(&c(0))), Rt::Int)),
                     ("at", [Rt::List(t), Rt::Int]) if !t.dynamic() => {
                         let f = if tys[0].strs() { "sat" } else { "at_" };
@@ -3664,7 +3696,7 @@ impl<'a> Gen<'a> {
                 | "char" | "to_hex" => Rt::Str,
                 "len" | "floor" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => Rt::Int,
                 "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Rt::Bool,
-                "bytes" | "to_bytes" => Rt::Bytes,
+                "bytes" | "to_bytes" | "slice" => Rt::Bytes,
                 "replace_at" => match first {
                     Some(t @ (Rt::Bytes | Rt::List(_))) => t,
                     t => t.unwrap_or(Rt::Dyn).of_unknown(),
@@ -3847,7 +3879,7 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             None => "None".into(),
         };
         items.push(format!(
-            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, dir: {}, args: {}, input: {}, cors: {}, public: {} }})",
+            "({}, Spec {{ mk: {}, ty: {}, url: {}, now: {}, fake: {}, seed: {}, seed_env: {}, listen: {}, token_env: {}, server: {}, from: {}, login_env: {}, ca: {}, dir: {}, args: {}, input: {}, cors: {}, public: {} }})",
             q(&e.key),
             crate::runtime::maker(&ty).0,
             q(&ty),
@@ -3861,6 +3893,7 @@ fn spec_rs(project: &Project, section: &str, fakes: &[String]) -> String {
             opt(get("server")),
             opt(get("from")),
             opt(get("login_env")),
+            opt(get("ca")),
             opt(get("dir")),
             args,
             opt(get("input")),

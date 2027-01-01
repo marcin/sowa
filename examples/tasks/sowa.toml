@@ -1,0 +1,14 @@
+# Lista zadań w bazie PostgreSQL, na bibliotece postgres.
+[project]
+name = "tasks"
+
+[libraries]
+postgres = { path = "../postgres" }
+
+# login_env wskazuje zmienną środowiskową z tekstem "użytkownik:hasło".
+[resources]
+terminal = { type = "Terminal" }
+db       = { type = "Tcp", url = "postgres://localhost:5432/tasks", login_env = "TASKS_DB_LOGIN", only = ["store", "postgres"] }
+
+[resources.test]
+db = { type = "Tcp", fake = "test_db" }
