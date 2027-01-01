@@ -12,7 +12,10 @@ fn fields_of(env: names.Env, name: String) -> MaybeFields
       match t.decl.body
         RecordBody r => return Fields(list: r.fields)
         Rhs => return NoFields
-    NoKey => return NoFields
+    NoKey =>
+      match names.builtin_record(name)
+        List known => return Fields(list: known.map(f => Field(name: f.name, shape: names.named(f.shape), line: 0)))
+        NoKey => return NoFields
 
 fn is_record(env: names.Env, name: String) -> Bool
   match names.find_type(env, name)
@@ -58,6 +61,7 @@ fn base(env: names.Env, shape: TypeExpr) -> String
 fn base_in(env: names.Env, shape: TypeExpr, depth: Int) -> String
   name = name_of(shape)
   if names.is_prim(name) || name == "List" || name == "Map" || is_record(env, name)
+    || names.builtin_record(name) is not NoKey
     return name
   terms = terms_of(env, name)
   if len(terms) == 1 && depth < 20

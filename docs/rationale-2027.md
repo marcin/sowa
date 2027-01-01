@@ -500,6 +500,56 @@ Dziś biblioteka nie może dostać od aplikacji funkcji `handle`, więc nie da s
 
 Linia `web.serve(…)` w programach może przy tym zostać taka sama.
 
+## Pliki w odpowiedzi serwera (2027-01-01)
+
+**Stan: zrobione.** Opis dla piszącego program: [Plik w odpowiedzi](design.md#plik-w-odpowiedzi).
+
+Biblioteka `pdf` robi fakturę jako `Bytes`, ale program nie mógł jej oddać w przeglądarce. Serwer wysyłał tylko `Html`, tekst i JSON.
+
+### Decyzje
+
+- **Plik to bajty z nazwą:** `File(name: String, content: Bytes)`. Typ jest wbudowany, więc ten sam plik przyjmie serwer i biblioteka, np. poczta.
+- **Rodzaj pliku wynika z końcówki nazwy.** Nazwa i tak jest potrzebna, bo pod nią plik zapisze się na dysku. Osobne pole z rodzajem mogłoby jej przeczyć.
+- **Przeglądarka otwiera tylko rodzaje z krótkiej listy, w których nie ma skryptu działającego w imieniu programu.** `html`, `svg` i nieznane końcówki zapisują się na dysku, a `nosniff` nie pozwala przeglądarce zgadywać. Plik od jednego użytkownika nie przejmie więc konta drugiego.
+- **Nazwę czyści runtime, a nie program.** Koniec wiersza w nazwie dodałby nagłówek, a znak odwracający kierunek pisma pokazałby `exe` jako `pdf`.
+
+### Co jeszcze się zmieniło
+
+- **Własny typ nie może się nazywać `File`**, tak samo jak `HttpResponse`.
+- **`sowa check` sprawdza pola wbudowanych rekordów.** Wcześniej `HttpResponse(status: "200", body: 7)` przechodziło.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| same `Bytes` w `body` | nie wiadomo, co to za plik, a zgadywanie z pierwszych bajtów może zrobić z obrazka stronę |
+| pole `content_type` | agent mógłby wpisać `text/html` przy pliku od użytkownika |
+| osobna odpowiedź `Download(...)` | lista odpowiedzi to kody HTTP, a plik może iść też z `Created` |
+| pole „otwórz czy zapisz” w `File` | pomyłka otwierałaby groźny plik |
+
+### Otwarte pytania
+
+- **Zapis zamiast otwarcia.** Program nie może kazać przeglądarce zapisać PDF-a. Może to zrobić strona: `<a href="/faktura.pdf" download>`.
+- **Duże pliki.** Plik powstaje w całości w pamięci. Wysyłanie w kawałkach i wznawianie pobierania (`Range`) wymaga osobnego projektu.
+- **Plik od użytkownika.** Serwer nie przyjmuje jeszcze plików z formularza.
+
+## Poczta w bibliotece (2027-01-01)
+
+**Stan: ustalone, w trakcie.** E-maile wysyła biblioteka [`mailer`](https://github.com/sowalang/mailer) nad `Tcp`. Pierwsza wersja czeka na przegląd. Gdy będzie wydana, `Mailer` zniknie z kompilatora.
+
+Według [reguły](#reguła) poczta nie musi być w kompilatorze:
+
+- **Uprawnieniem może być `Tcp`.** Serwer, login i to, że używa go tylko `mailer`, stoją w `sowa.toml`. Adres nadawcy też, w `url` zasobu.
+- **Typów aplikacji nie musi znać.** Wiadomość wygląda tak samo w każdym programie.
+- **Szybkość nie ma znaczenia.** Program czeka na serwer poczty dłużej, niż składa wiadomość.
+
+Załączniki, kopie i adres do odpowiedzi nie wymagają wtedy zmian w dwóch kompilatorach ani nowej wersji Sowy.
+
+### Odrzucone
+
+- **`mail.send(…, attachments: […])` w kompilatorze:** działało, ale po nim przyszłyby kopie, adres do odpowiedzi i kilku odbiorców, każde w dwóch kompilatorach.
+- **Zostawienie obu sposobów:** czytający musiałby znać oba i wiedzieć, czym się różnią.
+
 ## Typy ogólne (2027-01-01)
 
 **Stan: na razie ich nie dodajemy.** Typy ogólne (generyki) pozwalają napisać jedną funkcję dla wielu typów, np. `last`, która zwraca ostatni element listy faktur, klientów albo liczb. W Sowie mają to tylko rzeczy wbudowane: `List<Invoice>`, `Map<String, Int>`, `.map(…)`. Własnej takiej funkcji ani typu napisać się nie da.
