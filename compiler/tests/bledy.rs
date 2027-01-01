@@ -1633,6 +1633,149 @@ fn uzyte(n: Int, items: List<Int>, terminal: Terminal) -> Bool
     );
 }
 
+// Funkcja z `->` kończy się przez `return` na każdej drodze. Pętli nie da się przerwać, więc po `while true` nic nie trzeba.
+#[test]
+fn droga_bez_return() {
+    check(
+        "bez_return",
+        r#"type Kolor = Red | Green
+type Towar
+  cena: Int
+type Saved = Done
+
+fn wartosc(n: Int) -> Int
+  n * 2 // błąd: wartosc zwraca Int, ale wynik tej linii ginie: napisz przed nią `return`
+
+fn wywolanie(n: Int) -> Int | BladWierszy
+  wartosc(n) // błąd: wywolanie zwraca Int | BladWierszy, ale wynik tej linii ginie
+type BladWierszy = Zly
+
+fn lista(items: List<Int>) -> List<Int>
+  items.map(x => x + 1) // błąd: wynik tej linii ginie
+
+fn rekord(n: Int) -> Towar
+  Towar(cena: n) // błąd: wynik tej linii ginie
+
+fn warunek(n: Int) -> Bool
+  n > 0 // błąd: wynik tego warunku ginie
+
+fn bez_wyniku(terminal: Terminal)
+  terminal.write("a")
+
+fn instrukcje(n: Int, terminal: Terminal) -> Int
+  if n == 1
+    terminal.write("a") // błąd: instrukcje zwraca Int, ale tu kończy się bez `return`
+  else
+    if n == 2
+      bez_wyniku(terminal) // błąd: tu kończy się bez `return`
+    else
+      var m = n
+      m = m + 1 // błąd: tu kończy się bez `return`
+
+fn sam_if(n: Int) -> Int
+  if n > 0 // błąd: sam_if zwraca Int, ale gdy warunek tego `if` nie jest spełniony, kończy się bez `return`
+    return n
+
+fn galezie(k: Kolor) -> Int
+  match k
+    Red => 1 // błąd: wynik tej linii ginie
+    Green =>
+      if k is Red // błąd: gdy warunek tego `if` nie jest spełniony
+        return 2
+
+fn petle(items: List<Int>, n: Int) -> Int
+  if n == 0
+    for x in items // błąd: petle zwraca Int, ale po tej pętli kończy się bez `return`
+      return x
+  else
+    while n > 1 // błąd: po tej pętli kończy się bez `return`
+      return n
+
+fn lambdy(items: List<Int>, n: Int) -> List<Int>
+  a = items.map(x =>
+    if x > 0 // błąd: lambda w map ma zwrócić wartość, ale gdy warunek tego `if` nie jest spełniony
+      return x
+  )
+  b = items.filter(x =>
+    y = x + n
+    y * 2 // błąd: lambda w filter ma zwrócić wartość, ale wynik tej linii ginie
+  )
+  c = sort_by(items, x =>
+    if x > 0
+      return // błąd: return bez wartości, a lambda w sort_by ma ją zwrócić: napisz return <wartość>
+    return x
+  )
+  return a + b + c
+
+fn zapis(n: Int, db: Db) -> Int | DbError
+  return db.transaction(tx =>
+    tx.save("a", key: "b", value: n)
+    if n > 0 // błąd: lambda w transaction ma zwrócić wartość, ale gdy warunek tego `if` nie jest spełniony
+      return n
+  )
+
+fn po_or(text: String, terminal: Terminal) -> Int
+  n = parse_int(text) as Int or
+    terminal.write("zła liczba") // błąd: blok po `or` musi zakończyć się return
+  return n
+
+fn puste(n: Int) -> Towar
+  if n > 0
+    return // błąd: return bez wartości, a funkcja zwraca Towar: napisz return <wartość>
+  m = parse_int("1") as Int or return // błąd: return bez wartości, a funkcja zwraca Towar
+  return Towar(cena: m)
+"#,
+    );
+    check(
+        "z_return",
+        r#"type Kolor = Red | Green
+
+fn obie(n: Int, k: Kolor) -> Int
+  if n > 0
+    return n
+  else
+    match k
+      Red => return 1
+      Green =>
+        if n == 0
+          return 2
+        return 3
+
+fn bez_konca(n: Int) -> Int
+  var i = n
+  while true
+    i = i + 1
+    if i > 10
+      return i
+
+fn dalej_nie_dojdzie(n: Int) -> Int
+  return n
+  m = n + 1
+  terminal_nic(m)
+
+fn terminal_nic(n: Int)
+  if n > 0
+    return
+
+fn zapis(n: Int, db: Db, terminal: Terminal) -> Int
+  match db.transaction(tx =>
+    if n == 0
+      return
+    tx.save("a", key: "b", value: n)
+  )
+    DbError => terminal.write("błąd")
+    _ => terminal.write("zapisane")
+  return n
+
+fn po_or(text: String, terminal: Terminal) -> Int
+  n = parse_int(text) as Int or
+    terminal.write("zła liczba")
+    return 0
+  return n
+"#,
+    );
+}
+
 #[test]
 fn podmiana_elementu_listy() {
     check(
@@ -1742,9 +1885,9 @@ fn przyzwyczajenia_z_innych_jezykow() {
   return 1
 
 fn b(files: Files) -> FileError
-  for line in try files.lines("a")
+  for line in try files.lines("a") // błąd: po tej pętli kończy się bez `return`
     if line == "x"
-      return
+      return // błąd: return bez wartości & FileError
 "#,
     );
 }

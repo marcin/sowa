@@ -24,6 +24,11 @@ fn check_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> Sta
     Body b =>
       out = in_params(out, d.params) with owner: d.name, result: d.result, body: b.steps, matched: []
       out = close_scope(check_steps(out, b.steps), 0)
+      match d.result
+        TypeExpr t =>
+          text = names.type_text(t)
+          out = must_return(out, b.steps, Text(en: d.name + " returns " + text, pl: d.name + " zwraca " + text))
+        NoType => out = out
       out = check_names(out, project, file) with owner: "", result: NoType, body: []
     NoBody => out = out
   return check_proofs(out, d)

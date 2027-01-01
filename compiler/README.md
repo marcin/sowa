@@ -180,6 +180,7 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 | `src/native/data.rs`, `help.rs` | dane programu (typy, stałe, teksty) i funkcje runtime, które woła kod maszynowy; `help.rs` jest częścią runtime |
 | `src/late.rs` | które kolekcje żądanie może zapisać po wysłaniu czegoś albo po `clock.sleep`, więc serwer musi ich pilnować |
 | `src/waits.rs` | czekanie w `db.transaction` |
+| `src/returns.rs` | drogi bez `return` |
 | `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
 | `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
 | `src/library.rs` | biblioteki z `[libraries]`, także te, których używają inne: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
@@ -306,7 +307,7 @@ python3 tests/natywny/run.py target/release/sowa --pamiec           # szczyt pam
 - Przypisanie w lambdzie do `var` spoza niej to błąd, bo lambda ma kopię zmiennej: `sum jest spoza lambdy map, więc przypisanie w niej ginie; napisz pętlę for`.
 - `Money` i `Float` nie mieszają się w działaniach, porównaniach, parametrach, polach ani wynikach. Liczba z kropką bierze typ z miejsca, w którym stoi: z parametru, pola, wyniku, drugiej strony działania, warunku typu, elementu listy. Bez tego jest `Float`.
 - Metody mają tylko listy (`map`, `filter`, `reverse`) i uprawnienia. `s.trim()` i `m.get("a")` to błąd z podpowiedzią `trim(x)`, `get(x, …)`, a funkcja wbudowana bierze argumenty po kolei, bez nazw.
-- `put(m, k, v)`, `drop_key(m, k)` i `replace_at(xs, i, x)` bez przypisania to błąd, bo słownik i lista się nie zmieniają, tylko powstaje nowa wartość. Błędem jest też `return` bez wartości w funkcji, która zwraca np. `Int` albo `List`.
+- `put(m, k, v)`, `drop_key(m, k)` i `replace_at(xs, i, x)` bez przypisania to błąd, bo słownik i lista się nie zmieniają, tylko powstaje nowa wartość. Błędem jest też `return` bez wartości w funkcji z wynikiem i [droga bez `return`](../docs/design.md#funkcje).
 - Zapisy z innych języków (`m["a"]`, `{}`, `print`, `break`, `1 << 2`, `0xff`, `NaN`) dają błąd z odpowiednikiem w Sowie, np. `nie ma indeksowania [ ]: element listy albo bajt daje at(xs, i), a wpis słownika get(m, k); zmienia je xs = replace_at(xs, i, x) i m = put(m, k, v)`.
 - `as` nie przelicza wartości, więc zamiana, która nigdy się nie uda, to błąd z podpowiedzią: `String nigdy nie jest Float; liczbę z napisu daje parse_float(s)`. Tak samo `String` na `Int`, `Money`, `Date`, `DateTime`, `Bytes` i słownik z kluczem innym niż `String`, `Float` na `Int` i `Money`, `Money` na `Float`, `Bytes` na `String`.
 - Wartość, która może być błędem (`get`, `parse_float`, `to_text`, `files.read`), nie wejdzie do działania, pętli, argumentu ani wyniku bez `as … or`, `match` albo `try`: `+ dostaje Int | NoKey; obsłuż NoKey`.

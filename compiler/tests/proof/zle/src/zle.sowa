@@ -185,10 +185,6 @@ fn read_twice(text: String) -> Int
   desc Drugi odczyt ma ostrzejszy warunek i może przerwać program.
   proof read_twice(text) == 1
 
-fn no_return(x: Int | NoValue) -> Int
-  desc Blok po or bez return przerywa program.
-  proof no_return(x) == 1
-
 fn reverse(xs: List<Int>) -> List<Int>
   desc Własna funkcja nazwana tak jak wbudowana metoda.
   proof reverse(xs) == xs.reverse()

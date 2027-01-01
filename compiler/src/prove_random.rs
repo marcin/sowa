@@ -648,10 +648,7 @@ impl Gen {
                     out.push_str(&format!("{}{} = {} as Percent or\n{}  {} = {}\n", pad, v, e, pad, w, x));
                     let mut inner = s.clone();
                     inner.push((w, T::Int));
-                    // Blok bez return przerywa program.
-                    if self.p(92) {
-                        out.push_str(&format!("{}  return {}\n", pad, self.expr(&inner, ret, 1)));
-                    }
+                    out.push_str(&format!("{}  return {}\n", pad, self.expr(&inner, ret, 1)));
                     s.push((v, T::Int));
                 }
                 7 if ret == T::Res => {

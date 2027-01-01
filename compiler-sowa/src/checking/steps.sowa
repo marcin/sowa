@@ -5,6 +5,9 @@ fn check_steps(s: State, steps: List<Stmt>) -> State
 
 fn check_expr(s: State, e: Expr) -> State
 
+fn is_condition(e: Expr) -> Bool
+  desc Porównanie, `is` albo warunek z `&&`, `||` i `not`.
+
 fn check_conds(s: State, shape: TypeExpr) -> State
   desc Warunki w typie, np. `Money(value > 0.5)`. value ma typ bez warunku.
 

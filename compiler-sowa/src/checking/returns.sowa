@@ -1,0 +1,26 @@
+desc Drogi przez blok, na których nie ma `return`. Odpowiada compiler/src/returns.rs.
+
+fn open_ends(steps: List<Stmt>) -> List<Stmt>
+  desc
+    Ostatnie instrukcje dróg, które kończą się bez `return`. Pusta lista: blok zawsze kończy się przez
+    `return`. always_returns odpowiada na podobne pytanie, ale decyduje o zapisie programu w Ruście, więc nie
+    zna `while true`.
+  example open_ends([ReturnStmt(value: NoExpr, line: 1)]) == []
+
+fn returns_value(steps: List<Stmt>) -> Bool
+  desc Czy gdzieś w bloku jest `return` z wartością.
+  example not returns_value([ReturnStmt(value: NoExpr, line: 1)])
+
+fn must_return(s: State, steps: List<Stmt>, what: Text) -> State
+  desc Zgłasza każdą drogę bez `return` w bloku, który ma coś zwrócić. what mówi, kto zwraca, np. „twice zwraca Int”.
+
+fn must_end(s: State, steps: List<Stmt>) -> State
+  desc To samo dla bloku po `or`.
+
+fn empty_return(s: State, line: Int) -> State
+  desc `return` bez wartości w funkcji z wynikiem albo w lambdzie, która ma coś zwrócić.
+
+fn always_gives(name: String) -> Bool
+  desc Czy lambda w tej funkcji albo metodzie zawsze ma coś zwrócić. Transakcja może nie mieć wyniku.
+  example always_gives("map")
+  example not always_gives("transaction")

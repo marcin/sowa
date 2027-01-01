@@ -120,11 +120,6 @@ fn read_twice(text: String) -> Int
   b = text as Range(value.size < n)
   return 1
 
-fn no_return(x: Int | NoValue) -> Int
-  n = x as Int or
-    m = 1
-  return 1
-
 fn reverse(xs: List<Int>) -> List<Int>
   for x in xs
     return [x]

@@ -42,6 +42,7 @@ mod prove;
 #[cfg(test)]
 mod prove_random;
 mod results;
+mod returns;
 mod review;
 mod rtlib;
 #[cfg(test)]

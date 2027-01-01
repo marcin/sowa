@@ -11,7 +11,7 @@ fn check_step(s: State, step: Stmt) -> State
     ReturnStmt x =>
       match x.value
         Expr e => return check_result(want_result(check_expr(s, e), e), e, x.line)
-        NoExpr => return check_empty_return(s, x.line)
+        NoExpr => return empty_return(s, x.line)
     ExprStmt x => return check_ignored(check_expr(s, x.value), x)
     IfStmt x =>
       tested = want_bool(check_expr(s, x.cond), x.cond, Text(en: "the if condition", pl: "warunek if"), x.line)
@@ -147,18 +147,6 @@ fn check_lost(s: State, name: String, line: Int) -> State
 fn is_each(name: String) -> Bool
   return contains(["map", "filter", "sort_by", "group_by"], name)
 
-fn check_empty_return(s: State, line: Int) -> State
-  shape = s.result as TypeExpr or return s
-  text = names.type_text(shape)
-  first = trim(at(split(at(split(text, "|"), 0), "("), 0))
-  prims = ["Int", "Float", "Money", "String", "Bool", "Date", "DateTime", "Bytes", "Html"]
-  if contains(prims, first) || starts_with(first, "List<") || starts_with(first, "Map<")
-    return err(s, line, Text(
-      en: "return without a value, but the function returns " + text + ": write return <value>",
-      pl: "return bez wartości, a funkcja zwraca " + text + ": napisz return <wartość>",
-    ))
-  return s
-
 // return w funkcji: wartość o znanym typie musi pasować do którejś możliwości wyniku.
 fn check_result(s: State, e: Expr, line: Int) -> State
   shape = s.result as TypeExpr or return s
@@ -208,7 +196,6 @@ fn check_ignored(s: State, x: ExprStmt) -> State
       ))
     _ => return s
 
-// Porównanie, `is` albo warunek z `&&`, `||` i `not`.
 fn is_condition(e: Expr) -> Bool
   match e.kind
     Binary b => return contains(["==", "!=", "<", "<=", ">", ">=", "&&", "||"], b.op)
@@ -505,8 +492,8 @@ fn check_as(s: State, e: Expr, a: AsType) -> State
     ReturnAlt r =>
       match r.value
         Expr x => return check_result(want_result(check_expr(out, x), x), x, e.line)
-        NoExpr => return out
-    BlockAlt b => return check_steps(out, b.steps)
+        NoExpr => return empty_return(out, e.line)
+    BlockAlt b => return must_end(check_steps(out, b.steps), b.steps)
     NoAlt => return out
 
 // W JSON-ie klucz jest tekstem, więc słownik z innym kluczem nigdy by nie wyszedł.
@@ -551,13 +538,20 @@ fn check_lambda(s: State, name: String, e: Expr, item: MaybeType) -> State
       outer = s.lambda
       inside = InLambda(depth: outer.depth + 1, each: each_name(name), owner: name, outside: s.scopes.height)
       start = bind(open_scope(s), l.param, e.line, item) with lambda: inside
-      return close_scope((lambda_body(start, l.body) with lambda: outer), floor)
+      return close_scope((lambda_body(start, name, l.body) with lambda: outer), floor)
     _ => return check_expr(s, e)
 
-fn lambda_body(s: State, body: LambdaBody) -> State
+fn lambda_body(s: State, name: String, body: LambdaBody) -> State
   match body
     ExprBody b => return check_expr(s, b.value)
-    BlockBody b => return check_steps(s, b.steps)
+    BlockBody b =>
+      out = check_steps(s, b.steps)
+      if not always_gives(name) && not returns_value(b.steps)
+        return out
+      return must_return(out, b.steps, Text(
+        en: "a lambda in " + name + " must return a value",
+        pl: "lambda w " + name + " ma zwrócić wartość",
+      ))
 
 fn each_name(name: String) -> String
   if is_each(name)
