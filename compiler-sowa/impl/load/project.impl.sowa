@@ -1031,7 +1031,7 @@ fn with_literals(read: Read) -> Project
     checked = []
   env = names.build(project.files + project.lib_files)
   found = checking.money_literals(env, checking.scenery(env, project), all, checked)
-  pass = Literals(money: found.money, int_float: found.int_float, int_money: found.int_money)
+  pass = Literals(money: found.money, int_float: found.int_float, int_money: found.int_money, kept: found.kept)
   docs = change_docs(pass, project.docs)
   return project with files: project.files.map(f => change_file(pass, f)), tests: project.tests.map(f => change_file(pass, f)), docs: docs
 

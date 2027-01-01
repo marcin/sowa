@@ -38,7 +38,7 @@ Sowa nie ma własnej, wspólnej bazy. Aplikacja ma bazę tylko wtedy, gdy wpisze
 ### Jak to działa
 
 - **Każde zapytanie, które może czekać, ma własny stos.** Gdy woła `Http`, runtime przełącza się na następne zapytanie, a wraca, gdy przyjdzie odpowiedź. Wszystko działa dalej w jednym wątku systemu, więc wartości nie potrzebują blokad. Pamięć zajmuje tylko ta część stosu, której zapytanie użyje.
-- **Program bez `Http` i `Mailer` nie ma osobnych stosów** i działa tak jak dotąd.
+- **Program bez `Http`, `Mailer` i `Tcp` nie ma osobnych stosów** i działa tak jak dotąd.
 - **Kompilator sprawdza, czy po wysłaniu zapytanie może jeszcze coś zapisać.** Jeśli tak, runtime pamięta klucze, które zapytanie czytało i zapisywało. Inne zapytanie, które chce taki klucz zmienić albo przeczytać go przed własnym wysłaniem, czeka na koniec pierwszego.
 - **Zapytanie, które nic jeszcze nie wysłało, może zacząć od nowa**, bo nie zostawiło śladu. Tak samo działa [wspólny zapis](rationale.md#inne-decyzje). Dzięki temu drugie kliknięcie „wyślij” widzi fakturę już wysłaną.
 - **Transakcja, która zostawia ślad w środku, zaczyna dopiero wtedy, gdy nikt inny niczego nie trzyma.** Ślad to wysłanie albo zapis do drugiej bazy. Po nim transakcji nie da się już powtórzyć, a czekać z otwartą nie wolno, bo jej cofnięcie zabrałoby też cudze zapisy. Inne zapytania nie zostawiają w tym czasie śladu, więc transakcja na pewno się doczeka.
@@ -99,7 +99,26 @@ Odrzucone:
 
 ### Otwarte pytania
 
-- **`Http` i `Mailer` w `db.transaction`.** Wolno, ale transakcja trzyma bazę, więc wszyscy czekają, a ona sama czeka najpierw na koniec zapytań, które trzymają dane. Propozycja: błąd kompilacji.
+- **`Http`, `Mailer` i `Tcp` w `db.transaction`.** Wolno, ale transakcja trzyma bazę, więc wszyscy czekają, a ona sama czeka najpierw na koniec zapytań, które trzymają dane. Propozycja: błąd kompilacji.
 - **Pauza `clock.sleep(ms)`.** W serwerze nikogo by nie wstrzymywała. Przydałaby się do ponawiania zapytań. Dziś program, który czeka na gotowy wynik u obcego serwera, musi pytać bez przerwy: w [examples/server](../examples/server/) to ok. 50 tys. pytań w 3 s i tyle samo wierszy w logu.
 - **Testy.** Jak w `tests/` zapisać „drugi klik w czasie wysyłki”? Dziś sprawdzają to tylko testy kompilatora.
 - **Zadania w tle.** Jak wyglądają w kodzie? Czy kolejka jest zwykłą kolekcją aplikacji, którą widać w `src/`, czy Sowa trzyma ją sama?
+
+## Literał obok kwoty w liście na oba typy (2027-01-01)
+
+**Stan: zrobione.** Reguła: [design.md](design.md), „Do zmiennej, listy i słownika z `Float` albo `Money`…”.
+
+### Problem
+
+Biblioteka `postgres` przyjmuje wartości zapytania jako `List<Value>`, a `Value` to m.in. `Int`, `Float` i `Money`. W `[1, price]` literał `1` brał typ od kwoty obok, więc do bazy szło `1.00`, a kolumna `int` odpowiadała błędem `22P02`. Zmienna `id` z wartością 1 w tym samym miejscu działała. W `[1, 2.5]` było podobnie: `1` stawało się `Float`, więc `match` wybierał gałąź `Float`.
+
+### Decyzja
+
+Gdy miejsce, do którego trafia lista, przyjmuje i `Int`, i `Float` albo `Money`, literał zachowuje się jak zmienna: `1` to `Int`, a `2.5` to `Float`. Zamiana literału jest po to, żeby w liście samych kwot dzielenie nie ucinało groszy. W liście na oba typy autor sam napisał, że chce je rozróżniać.
+
+Bez zmian zostaje lista bez takiego typu: `[3, price]` przypisane do zmiennej to dwie kwoty.
+
+### Odrzucone
+
+- **Literał zawsze bierze typ sąsiada.** Ta sama lista znaczyła co innego z literałem i ze zmienną, a `sowa check` nic o tym nie mówił.
+- **Literał zostaje sobą także w `at([3, price], 0) / n` i `sum([…]) / n`, gdy wynik ma typ `Int | Money`.** Typ w tym miejscu ma liczba, a nie lista. Dzielenie zaczęłoby ucinać grosze: z 1,50 robiłoby się 1.

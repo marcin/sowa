@@ -327,19 +327,22 @@ fn number(found: Literals, id: Int, kind: ExprKind) -> ExprKind
       return kind
     ListLit l =>
       if len(l.items.filter(x => is_float(x))) > 0
-        return ListLit(items: l.items.map(x => as_float(x)))
+        return ListLit(items: l.items.map(x => as_float(found.kept, x)))
       return kind
     _ => return kind
 
-// `[3, 0.5]` to lista Float: bez tego `at(xs, 0) / n` dzieliłoby całkowicie.
+// `[3, 0.5]` to lista Float: bez tego `at(xs, 0) / n` dzieliłoby całkowicie. W List<Int | Float> 3 zostaje.
 fn is_float(expr: Expr) -> Bool
   match expr.kind
     FloatLit => return true
     Negate n => return is_float(n.value)
     _ => return false
 
-fn as_float(expr: Expr) -> Expr
+fn as_float(kept: Map<Int, Bool>, expr: Expr) -> Expr
   match expr.kind
-    IntLit n => return expr with kind: FloatLit(text: to_string(n.value))
-    Negate n => return expr with kind: Negate(value: as_float(n.value))
+    IntLit n =>
+      if has_key(kept, expr.id)
+        return expr
+      return expr with kind: FloatLit(text: to_string(n.value))
+    Negate n => return expr with kind: Negate(value: as_float(kept, n.value))
     _ => return expr

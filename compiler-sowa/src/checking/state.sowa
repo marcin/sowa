@@ -34,12 +34,14 @@ type InLambda
 type LiteralPass
   desc
     Przebieg money_literals (active). grown: zmienne zaczęte od Int, do których trafia kwota albo Float, po id
-    pierwszej wartości. wanted: działania, które dostały już dany typ.
+    pierwszej wartości. wanted: działania, które dostały już dany typ. item: want jest w liście, z której at
+    albo sum bierze liczbę, więc typ miejsca ma ta liczba, a nie lista.
 
   active: Bool
   found: Literals
   grown: Map<Int, TypeExpr>
   wanted: Map<String, Bool>
+  item: Bool
 
 type Mix
   desc

@@ -9756,9 +9756,10 @@ impl Srv<'_> {
     // Żądania, które mają już odpowiedź z sieci, a potem te, które czekały na ich koniec.
     fn go_on(&mut self, crew: &'static crew::Crew) {
         crew.turn();
-        // Żądanie, które zaraz znowu będzie gotowe, poczeka na następny obrót, po nowych zdarzeniach.
-        let ready: Vec<usize> = std::iter::from_fn(|| crew.next()).collect();
-        for t in ready {
+        // Żądanie, które zaraz znowu będzie gotowe, poczeka na następny obrót, po nowych zdarzeniach. Każde schodzi z
+        // kolejki tuż przed wznowieniem, bo te przed nim mogą je w tym czasie jeszcze raz obudzić.
+        for _ in 0..crew.ready() {
+            let Some(t) = crew.next() else { break };
             self.resume(crew, t);
         }
         if crew.freed() {
@@ -10101,7 +10102,10 @@ impl Srv<'_> {
         }
         let v = V::Rec(Rc::new(Obj { n, f: build(n, fs, given)? }));
         let res = match self.crew {
-            None => apply(self.handler, v),
+            None => {
+                tcp::over(crew::me());
+                apply(self.handler, v)
+            }
             Some(c) => match c.run(self.handler, v) {
                 crew::Ran::Done(r) => r.unwrap_or_else(|p| std::panic::resume_unwind(p)),
                 crew::Ran::Parked(t) => return Ok(Err(t)),
@@ -10236,6 +10240,8 @@ fn serve(site: Site, handler: &V) -> R {
         None => lookup("HttpRequest")?,
     };
     SERVING.set(true);
+    // Połączenie, którego program używał przed `serve`, dostaną żądania.
+    tcp::over(crew::me());
     let crew = crew::start(site.late, poll.fd);
     let now = std::time::Instant::now();
     let mut srv = Srv {
@@ -10417,7 +10423,8 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
 // ---------- Tcp: połączenie z jednym serwerem ----------
 //
 // Runtime zna tylko bajty: łączy się, szyfruje i pamięta połączenie między wywołaniami. Protokół, np.
-// Postgresa, jest w bibliotece w Sowie. Jeden zasób to jedno połączenie, a kod zna je tylko przez `dyn`, tak jak okno.
+// Postgresa, jest w bibliotece w Sowie. Jeden zasób to jedno połączenie, a w serwerze najwyżej LINES, po jednym na
+// rozmowę. Kod zna je tylko przez `dyn`, tak jak okno.
 pub trait TcpApi {
     fn call(&self, name: &str, a: V, b: V) -> R;
 }
@@ -10453,7 +10460,10 @@ const TCP_FAKE: &str = "test://test@localhost:1/test";
 pub fn mk_tcp(sp: &Spec) -> R {
     let api: Box<dyn TcpApi> = match (sp.fake, sp.url) {
         (Some(fake), url) => Box::new(FakeTcp { fake, url: url.unwrap_or(TCP_FAKE), open: Cell::new(false), sent: Default::default() }),
-        (None, Some(url)) => tcp::new(sp, url)?,
+        (None, Some(url)) => {
+            SENDS.set(true);
+            tcp::new(sp, url)?
+        }
         (None, None) => return terr(tr("Tcp: sowa.toml has neither url nor fake", "Tcp: brak url ani fake w sowa.toml")),
     };
     Ok(V::Cap(Rc::new(Cap::Tcp(api))))
@@ -10513,10 +10523,13 @@ mod tcp {
     pub fn new(_: &Spec, _: &'static str) -> Result<Box<dyn TcpApi>, Ctl> {
         Err(Ctl::Type(tr("Tcp works only on macOS and Linux", "Tcp działa tylko na macOS i Linuksie").into()))
     }
+    #[cfg(not(sowa_mini))]
+    pub fn over(_: usize) {}
 }
 #[cfg(all(unix, not(sowa_mini)))]
 mod tcp {
     use super::*;
+    use std::collections::VecDeque;
     use std::net::{TcpStream, ToSocketAddrs};
     use std::os::fd::AsRawFd;
     use std::time::Duration;
@@ -10524,6 +10537,9 @@ mod tcp {
     // Tyle najwyżej trwa połączenie i każde czekanie, dopóki biblioteka nie skończy pierwszej rozmowy. Potem czeka
     // bez końca, bo zapytanie może długo liczyć, a zerwane połączenie wykrywa keepalive.
     const WAIT: u64 = 10;
+    // Ile rozmów z jednym zasobem prowadzi naraz serwer. Następne żądania czekają w kolejce na wolne połączenie.
+    // Baza i tak liczy naraz tylko tyle, ile ma rdzeni, a każde połączenie zajmuje u niej pamięć.
+    const LINES: usize = 10;
     const LINUX: bool = cfg!(target_os = "linux");
     const PEEK: c_int = 2;
     const DONTWAIT: c_int = if LINUX { 0x40 } else { 0x80 };
@@ -10577,6 +10593,8 @@ mod tcp {
         ready: bool,
         // Pierwsza rozmowa się skończyła.
         settled: bool,
+        // Połączenie serwera: gniazdo nigdy nie wstrzymuje wątku, a na dane czeka `pause`.
+        serving: bool,
         size: usize,
         // To, co przyszło w czasie `push`, i błąd, o którym powie dopiero `ask` albo `more`.
         early: Vec<u8>,
@@ -10590,12 +10608,139 @@ mod tcp {
         port: u16,
         login_env: Option<&'static str>,
         ca: Option<&'static str>,
-        conn: RefCell<Option<Conn>>,
+        pool: Rc<Pool>,
+    }
+
+    // Połączenia jednego zasobu. Poza serwerem jest najwyżej jedno. W serwerze żądania czekają na odpowiedź równocześnie,
+    // więc każde ma na czas rozmowy, od `open` do `done`, własne. Po `done` może je wziąć inne żądanie.
+    #[derive(Default)]
+    struct Pool {
+        lines: RefCell<Vec<Line>>,
+        // Żądania, które czekają na wolne połączenie, w kolejności przyjścia.
+        queue: RefCell<VecDeque<usize>>,
+    }
+    struct Line {
+        // Żądanie, które używa tego połączenia albo używało go ostatnio.
+        owner: usize,
+        // Po `done`: może je wziąć inne żądanie.
+        free: bool,
+        // None: żądanie właśnie się łączy, wysyła albo czeka na odpowiedź.
+        conn: Option<Conn>,
+    }
+    // Żądanie, które miało to połączenie, już się skończyło.
+    const NOBODY: usize = usize::MAX - 1;
+    thread_local! {
+        static POOLS: RefCell<Vec<Rc<Pool>>> = const { RefCell::new(vec![]) };
+    }
+
+    impl Pool {
+        // Połączenie bieżącego żądania, także po `done`, dopóki nie wzięło go inne.
+        fn mine<T>(&self, f: impl FnOnce(&mut Conn) -> T) -> Option<T> {
+            let me = crew::me();
+            self.lines.borrow_mut().iter_mut().find(|l| l.owner == me)?.conn.as_mut().map(f)
+        }
+        // Bieżące żądanie bierze połączenie na czas jednego działania, bo w jego trakcie mogą pracować inne. Po błędzie
+        // nie wiadomo, co jeszcze przyjdzie, więc połączenie się zamyka. Po `done` rozmowa może trwać dalej bez `open`
+        // (postgres robi tak po zalogowaniu), ale tylko, dopóki połączenia nie wzięło inne żądanie.
+        fn with<T>(&self, f: impl FnOnce(&mut Conn) -> Res<T>) -> Res<T> {
+            let me = crew::me();
+            let c = self.lines.borrow_mut().iter_mut().find(|l| l.owner == me).and_then(|l| {
+                l.free = false;
+                l.conn.take()
+            });
+            let Some(mut c) = c else { return Err(tr("there is no open connection; first tcp.open()", "nie ma otwartego połączenia; najpierw tcp.open()").into()) };
+            let out = f(&mut c);
+            if out.is_ok() {
+                self.put(me, c);
+            } else {
+                drop(c);
+                self.close(me);
+            }
+            out
+        }
+        fn put(&self, me: usize, c: Conn) {
+            if let Some(l) = self.lines.borrow_mut().iter_mut().find(|l| l.owner == me) {
+                l.conn = Some(c);
+            }
+        }
+        fn close(&self, me: usize) {
+            self.lines.borrow_mut().retain(|l| l.owner != me);
+            self.call_next();
+        }
+        // Wolne połączenie, najlepiej to, którego żądanie używało przed chwilą, a potem używane ostatnio.
+        fn take(&self, me: usize) -> Option<Conn> {
+            let mut all = self.lines.borrow_mut();
+            let i = all.iter().position(|l| l.owner == me).or_else(|| all.iter().rposition(|l| l.free))?;
+            let mut l = all.remove(i);
+            let c = l.conn.take();
+            (l.owner, l.free) = (me, false);
+            all.push(l);
+            c
+        }
+        // Czy można zacząć następną rozmowę. Żądanie, które samo czeka na inne, się nie liczy: tamto mogłoby czekać
+        // właśnie na połączenie i oba stałyby bez końca.
+        fn room(&self) -> bool {
+            let all = self.lines.borrow();
+            all.iter().any(|l| l.free) || all.iter().filter(|l| !crew::stuck(l.owner)).count() < LINES
+        }
+        fn call_next(&self) {
+            if let Some(t) = self.queue.borrow().front().filter(|_| self.room()) {
+                crew::stir(*t);
+            }
+        }
+        // Czeka na swoją kolej. Żądanie, któremu nie wolno oddać wątku, zaczyna od razu, także ponad LINES.
+        fn turn(&self, me: usize) -> Res<()> {
+            if self.queue.borrow().is_empty() && self.room() || !crew::yields() {
+                return Ok(());
+            }
+            self.queue.borrow_mut().push_back(me);
+            loop {
+                crew::wait_room();
+                let late = UNTIL.get().is_some_and(too_late);
+                if late || self.queue.borrow().front() == Some(&me) && self.room() {
+                    self.queue.borrow_mut().retain(|t| *t != me);
+                    if late {
+                        self.call_next();
+                        return Err(t!("no connection became free: {}", "żadne połączenie się nie zwolniło: {}", overdue()));
+                    }
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    // Koniec żądania `t`: skończone rozmowy zostawiają połączenia następnym, a przerwanych nikt już nie dokończy.
+    pub fn over(t: usize) {
+        POOLS.with_borrow(|all| {
+            for p in all {
+                p.lines.borrow_mut().retain_mut(|l| {
+                    let mine = l.owner == t;
+                    if mine {
+                        (l.owner, l.free) = (NOBODY, true);
+                    }
+                    !mine || l.conn.as_ref().is_some_and(|c| c.ready)
+                });
+                p.call_next();
+            }
+        });
+    }
+    // Żądanie `t` zaczęło czekać na inne, więc jego połączenia przestały się liczyć.
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+    pub fn stuck(t: usize) {
+        POOLS.with_borrow(|all| {
+            for p in all {
+                if p.lines.borrow().iter().any(|l| l.owner == t) {
+                    p.call_next();
+                }
+            }
+        });
     }
 
     pub fn new(sp: &Spec, url: &'static str) -> Result<Box<dyn TcpApi>, Ctl> {
         let Some(u) = tcp_url(url) else { return Err(Ctl::Type(t!("Tcp: {} is not an address with a port", "Tcp: {} nie jest adresem z portem", url))) };
-        Ok(Box::new(Tcp { url, host: u.host, port: u.port, login_env: sp.login_env, ca: sp.ca, conn: RefCell::new(None) }))
+        let pool = Rc::new(Pool::default());
+        POOLS.with_borrow_mut(|all| all.push(pool.clone()));
+        Ok(Box::new(Tcp { url, host: u.host, port: u.port, login_env: sp.login_env, ca: sp.ca, pool }))
     }
 
     fn os_error() -> String {
@@ -10608,29 +10753,78 @@ mod tcp {
         std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
     }
 
-    impl Conn {
-        fn open(host: &str, port: u16) -> Res<Conn> {
-            let all = (host, port).to_socket_addrs().map_err(|e| t!("no such server ({})", "nie ma takiego serwera ({})", e))?;
-            let mut why = tr("no such server", "nie ma takiego serwera").to_string();
-            for a in all {
-                let most = Duration::from_millis(net_ms(WAIT as c_long * 1000) as u64);
-                match TcpStream::connect_timeout(&a, most) {
-                    Ok(sock) => {
-                        let _ = sock.set_nodelay(true);
-                        let _ = sock.set_read_timeout(Some(Duration::from_secs(WAIT)));
-                        keep_alive(sock.as_raw_fd());
-                        return Ok(Conn { sock, tls: None, ready: false, settled: false, size: SMALL, early: vec![], broken: None, known: Default::default() });
-                    }
-                    Err(e) => why = t!("no connection ({})", "brak połączenia ({})", e),
-                }
+    // Dlaczego czekanie się skończyło: przez limit czasu żądania albo przez WAIT.
+    fn overdue() -> String {
+        match (UNTIL.get(), limits::request_limit()) {
+            (Some(t), Some(l)) if too_late(t) => t!("the request took longer than {} s ({})", "żądanie trwało dłużej niż {} s ({})", l.value, l.from),
+            _ => t!("the server did not answer in {} s", "serwer nie odpowiedział w {} s", WAIT),
+        }
+    }
+
+    // Łączy się i trzyma w tym czasie wątek.
+    fn connect(host: &str, port: u16) -> Res<TcpStream> {
+        let all = (host, port).to_socket_addrs().map_err(|e| t!("no such server ({})", "nie ma takiego serwera ({})", e))?;
+        let mut why = tr("no such server", "nie ma takiego serwera").to_string();
+        for a in all {
+            match TcpStream::connect_timeout(&a, Duration::from_millis(net_ms(WAIT as c_long * 1000) as u64)) {
+                Ok(sock) => return Ok(sock),
+                Err(e) => why = t!("no connection ({})", "brak połączenia ({})", e),
             }
-            Err(why)
+        }
+        Err(why)
+    }
+    // W serwerze łączy się osobny wątek systemu, bo na adres z nazwy można czekać tylko, trzymając wątek. Koniec
+    // jego pracy widać po zamkniętym gnieździe.
+    fn connect_aside(host: &'static str, port: u16) -> Res<TcpStream> {
+        if let Some((done, end)) = std::os::unix::net::UnixStream::pair().ok().filter(|_| crew::yields()) {
+            let (to, from) = std::sync::mpsc::channel();
+            let go = move || {
+                let _ = to.send(connect(host, port));
+                drop(end);
+            };
+            if std::thread::Builder::new().stack_size(1 << 20).spawn(go).is_ok() {
+                // Czasu każdego połączenia pilnuje `connect`.
+                return match crew::wait_fd(done.as_raw_fd(), 1, false) {
+                    Some(true) => from.try_recv().unwrap_or_else(|_| Err(tr("no connection", "brak połączenia").into())),
+                    _ => Err(overdue()),
+                };
+            }
+        }
+        idle(|| connect(host, port))
+    }
+
+    impl Conn {
+        fn new(sock: TcpStream) -> Conn {
+            let _ = sock.set_nodelay(true);
+            let _ = sock.set_read_timeout(Some(Duration::from_secs(WAIT)));
+            keep_alive(sock.as_raw_fd());
+            Conn { sock, tls: None, ready: false, settled: false, serving: false, size: SMALL, early: vec![], broken: None, known: Default::default() }
+        }
+        // Od teraz używa go serwer. false: połączenie jest zerwane.
+        fn serve(&mut self) -> bool {
+            self.serving = self.serving || SERVING.get() && self.sock.set_nonblocking(true).is_ok();
+            self.serving == SERVING.get()
+        }
+
+        // W serwerze czeka na dane (1) albo na miejsce na zapis (2). Inne żądania w tym czasie pracują, chyba że to nie
+        // może oddać wątku.
+        fn pause(&self, want: c_int) -> Res<()> {
+            let fd = self.sock.as_raw_fd();
+            let in_time = crew::wait_fd(fd, want, !self.settled).unwrap_or_else(|| {
+                let most = if self.settled { c_int::MAX as c_long } else { WAIT as c_long * 1000 };
+                let events = (if want & 1 != 0 { POLLIN } else { 0 }) | if want & 2 != 0 { POLLOUT } else { 0 };
+                let mut p = PollFd { fd, events, got: 0 };
+                // Przerwane przez sygnał: kto czekał, sprawdzi i zacznie od nowa.
+                idle(|| unsafe { poll(&mut p, 1, net_ms(most) as c_int) }) != 0
+            });
+            if in_time { Ok(()) } else { Err(overdue()) }
         }
 
         // Bezczynne połączenie, na którym nic nie czeka. Serwer mógł je w międzyczasie zamknąć, zwykle z ostatnią
         // wiadomością, a wtedy trzeba połączyć się od nowa.
         fn quiet(&mut self) -> bool {
-            if self.tls.as_mut().is_some_and(|t| t.wire().at < t.wire().got.len()) {
+            let unread = self.tls.as_mut().is_some_and(|t| t.wire().at < t.wire().got.len()) || !self.early.is_empty();
+            if unread || self.broken.is_some() {
                 return false;
             }
             let mut b = 0u8;
@@ -10645,27 +10839,10 @@ mod tcp {
             }
         }
 
-        // Czeka na gniazdo najwyżej `most` ms, a przy max_request_seconds najdłużej do końca żądania. Zwraca, co się stało.
-        fn wait(&self, events: i16, most: c_long) -> Res<i16> {
-            let mut p = PollFd { fd: self.sock.as_raw_fd(), events, got: 0 };
-            loop {
-                let ms = net_ms(most).try_into().unwrap_or(-1);
-                match idle(|| unsafe { poll(&mut p, 1, ms) }) {
-                    0 => return Err(tr("the server did not answer in time", "serwer nie odpowiedział na czas").into()),
-                    1.. => return Ok(p.got),
-                    _ if interrupted() => {}
-                    _ => return Err(t!("connection lost ({})", "połączenie przerwane ({})", os_error())),
-                }
-            }
-        }
-
-        // Jeden odczyt. Zwraca liczbę bajtów; 0 tylko z DONTWAIT, gdy nic nie przyszło.
-        fn receive(&mut self, to: &mut Vec<u8>, flags: c_int) -> Res<usize> {
+        // Jeden odczyt. Zwraca liczbę bajtów; 0 tylko bez `wait`, gdy nic nie przyszło.
+        fn receive(&mut self, to: &mut Vec<u8>, wait: bool) -> Res<usize> {
             to.reserve(self.size);
-            // Bez limitu żądania wystarczy samo recv, które pilnuje też czasu pierwszej rozmowy.
-            if flags & DONTWAIT == 0 && UNTIL.get().is_some() {
-                self.wait(POLLIN, if self.settled { c_long::MAX } else { WAIT as c_long * 1000 })?;
-            }
+            let flags = if wait && !self.serving { 0 } else { DONTWAIT };
             loop {
                 // SAFETY: reserve dało co najmniej `size` bajtów za końcem wektora.
                 let n = unsafe { recv(self.sock.as_raw_fd(), to.as_mut_ptr().add(to.len()), self.size, flags) };
@@ -10682,7 +10859,12 @@ mod tcp {
                     continue;
                 }
                 if would_block() {
-                    return if flags & DONTWAIT != 0 { Ok(0) } else { Err(t!("the server did not answer in {} s", "serwer nie odpowiedział w {} s", WAIT)) };
+                    match (wait, self.serving) {
+                        (false, _) => return Ok(0),
+                        (true, false) => return Err(overdue()),
+                        (true, true) => self.pause(1)?,
+                    }
+                    continue;
                 }
                 return Err(t!("connection lost ({})", "połączenie przerwane ({})", os_error()));
             }
@@ -10692,7 +10874,7 @@ mod tcp {
         // inaczej obie strony czekałyby na siebie bez końca.
         fn push(&mut self, data: &[u8], got: &mut Vec<u8>) -> Res<()> {
             // macOS pomija DONTWAIT przy wysyłaniu, więc gniazdo nie czeka wcale. Małe pytanie zawsze mieści się w buforze.
-            let long = data.len() > SMALL;
+            let long = data.len() > SMALL && !self.serving;
             if long {
                 self.sock.set_nonblocking(true).map_err(|e| t!("connection lost ({})", "połączenie przerwane ({})", e))?;
             }
@@ -10710,9 +10892,15 @@ mod tcp {
                 if n >= 0 {
                     data = &data[n as usize..];
                 } else if would_block() {
-                    if self.wait(POLLIN | POLLOUT, c_long::MAX)? & POLLIN != 0 {
-                        self.receive(got, DONTWAIT)?;
+                    if self.serving {
+                        self.pause(3)?;
+                    } else {
+                        let mut p = PollFd { fd, events: POLLIN | POLLOUT, got: 0 };
+                        if unsafe { poll(&mut p, 1, -1) } < 0 && !interrupted() {
+                            return Err(t!("connection lost ({})", "połączenie przerwane ({})", os_error()));
+                        }
                     }
+                    self.receive(got, false)?;
                 } else if !interrupted() {
                     return Err(t!("connection lost ({})", "połączenie przerwane ({})", os_error()));
                 }
@@ -10758,7 +10946,7 @@ mod tcp {
                 None => {
                     self.push(data, &mut got)?;
                     if got.is_empty() {
-                        self.receive(&mut got, 0)?;
+                        self.receive(&mut got, true)?;
                     }
                 }
                 Some(mut t) => {
@@ -10774,7 +10962,7 @@ mod tcp {
                         if !open {
                             return Err(tr("the server closed the connection", "serwer zamknął połączenie").into());
                         }
-                        self.receive(&mut t.wire().got, 0)?;
+                        self.receive(&mut t.wire().got, true)?;
                     }
                     self.tls = Some(t);
                 }
@@ -10798,7 +10986,7 @@ mod tcp {
                     break;
                 }
                 sent?;
-                self.receive(&mut t.wire().got, 0)?;
+                self.receive(&mut t.wire().got, true)?;
             }
             self.tls = Some(t);
             Ok(())
@@ -10865,9 +11053,9 @@ mod tcp {
         }
 
         fn login(&self) -> Res<String> {
-            match self.conn.borrow().as_ref() {
+            match self.pool.mine(|c| c.tls.is_some()) {
                 None => return Err(tr("first tcp.open(), then tcp.login()", "najpierw tcp.open(), potem tcp.login()").into()),
-                Some(c) if c.tls.is_none() && self.needs_tls() => return Err(tr("the password can go out only over an encrypted connection", "hasło może wyjść tylko szyfrowanym połączeniem").into()),
+                Some(false) if self.needs_tls() => return Err(tr("the password can go out only over an encrypted connection", "hasło może wyjść tylko szyfrowanym połączeniem").into()),
                 _ => {}
             }
             let Some(name) = self.login_env else { return Ok(String::new()) };
@@ -10879,25 +11067,34 @@ mod tcp {
         }
 
         fn open(&self) -> Res<bool> {
-            let mut conn = self.conn.borrow_mut();
-            if conn.as_mut().is_some_and(|c| c.ready && c.quiet()) {
-                return Ok(false);
+            let me = crew::me();
+            // Rozmowa przerwana w połowie: serwer może jeszcze na nią odpowiadać.
+            self.pool.lines.borrow_mut().retain(|l| l.owner != me || l.conn.as_ref().is_some_and(|c| c.ready));
+            let has = self.pool.lines.borrow().iter().any(|l| l.owner == me && !l.free);
+            if SERVING.get() && !has {
+                self.pool.turn(me)?;
             }
-            // Stare połączenie zamyka się przed otwarciem nowego: serwer może mieć limit połączeń.
-            *conn = None;
-            *conn = Some(idle(|| Conn::open(self.host, self.port))?);
+            while let Some(mut c) = self.pool.take(me) {
+                if c.quiet() && c.serve() {
+                    self.pool.put(me, c);
+                    self.pool.call_next();
+                    return Ok(false);
+                }
+                // Stare połączenie zamyka się przed otwarciem nowego: serwer może mieć limit połączeń.
+                self.pool.lines.borrow_mut().retain(|l| l.owner != me);
+            }
+            self.pool.lines.borrow_mut().push(Line { owner: me, free: false, conn: None });
+            self.pool.call_next();
+            let sock = if SERVING.get() { connect_aside(self.host, self.port) } else { connect(self.host, self.port) };
+            let conn = sock.map(Conn::new).and_then(|mut c| if c.serve() { Ok(c) } else { Err(tr("connection lost", "połączenie przerwane").into()) });
+            match conn {
+                Ok(c) => self.pool.put(me, c),
+                Err(why) => {
+                    self.pool.close(me);
+                    return Err(why);
+                }
+            }
             Ok(true)
-        }
-
-        // Działanie na otwartym połączeniu. Po błędzie nie wiadomo, co jeszcze przyjdzie, więc połączenie znika.
-        fn with<T>(&self, f: impl FnOnce(&mut Conn) -> Res<T>) -> Res<T> {
-            let mut conn = self.conn.borrow_mut();
-            let Some(c) = conn.as_mut() else { return Err(tr("the connection is closed; first tcp.open()", "połączenie jest zamknięte; najpierw tcp.open()").into()) };
-            let out = f(c);
-            if out.is_err() {
-                *conn = None;
-            }
-            out
         }
     }
 
@@ -10907,11 +11104,7 @@ mod tcp {
             if matches!(name, "open" | "start_tls" | "push" | "ask" | "more") {
                 request_in_time()?;
             }
-            let free = matches!(name, "url" | "needs_tls" | "nonce") || crew::talk(self as *const Tcp as usize, matches!(name, "done" | "close"))?;
             let out = match name {
-                "push" | "remember" | "done" | "close" if !free => return Ok(V::Unit),
-                "recall" if !free => return Ok(V::Bytes(Rc::default())),
-                _ if !free => Err(tr("another request is talking to this server now", "z tym serwerem rozmawia teraz inne żądanie").into()),
                 "url" => return Ok(s(self.url)),
                 "needs_tls" => return Ok(V::Bool(self.needs_tls())),
                 "nonce" => {
@@ -10928,41 +11121,44 @@ mod tcp {
                     let data = bytes_of(&a, "tcp.ask")?;
                     // To, co program wypisał, ma być widać, zanim zacznie czekać.
                     out_flush();
-                    self.with(|c| c.ask(&data)).map(bytes)
+                    self.pool.with(|c| c.ask(&data)).map(bytes)
                 }
                 "push" => {
                     let data = bytes_of(&a, "tcp.push")?;
-                    if let Some(c) = self.conn.borrow_mut().as_mut().filter(|c| c.broken.is_none()) {
-                        c.broken = c.send_ahead(&data).err();
-                    }
+                    // O błędzie, także o braku połączenia, powie dopiero `ask` albo `more`.
+                    let _ = self.pool.with(|c| {
+                        if c.broken.is_none() {
+                            c.broken = c.send_ahead(&data).err();
+                        }
+                        Ok(())
+                    });
                     return Ok(V::Unit);
                 }
-                "more" => self.with(|c| c.ask(&[])).map(bytes),
-                "start_tls" => self.with(|c| c.start_tls(self.host, self.ca)).map(|_| vsing("TlsStarted")),
+                "more" => self.pool.with(|c| c.ask(&[])).map(bytes),
+                "start_tls" => self.pool.with(|c| c.start_tls(self.host, self.ca)).map(|_| vsing("TlsStarted")),
                 "recall" => {
                     let key = st(&a, "tcp.recall")?;
-                    let conn = self.conn.borrow();
-                    let known = conn.as_ref().and_then(|c| c.known.get(&*key));
-                    return Ok(V::Bytes(known.cloned().unwrap_or_default()));
+                    let known = self.pool.mine(|c| c.known.get(&*key).cloned()).flatten();
+                    return Ok(V::Bytes(known.unwrap_or_default()));
                 }
                 "remember" => {
                     let (key, value) = (st(&a, "tcp.remember")?, bytes_of(&b, "tcp.remember")?);
-                    if let Some(c) = self.conn.borrow_mut().as_mut() {
-                        c.known.insert(key.to_string(), value);
-                    }
+                    self.pool.mine(|c| c.known.insert(key.to_string(), value));
                     return Ok(V::Unit);
                 }
                 "done" => {
-                    if let Some(c) = self.conn.borrow_mut().as_mut() {
+                    self.pool.mine(|c| {
                         c.ready = true;
                         if !std::mem::replace(&mut c.settled, true) {
                             let _ = c.sock.set_read_timeout(None);
                         }
-                    }
+                    });
+                    self.pool.lines.borrow_mut().iter_mut().filter(|l| l.owner == crew::me()).for_each(|l| l.free = true);
+                    self.pool.call_next();
                     return Ok(V::Unit);
                 }
                 _ => {
-                    *self.conn.borrow_mut() = None;
+                    self.pool.close(crew::me());
                     return Ok(V::Unit);
                 }
             };
@@ -11427,7 +11623,7 @@ mod tcp {
 thread_local! {
     // Jak zadanie czeka na odpowiedź. None: zapytanie wysyła zwykły kod i wątek czeka na nie sam.
     static HTTP_WAIT: Cell<Option<unsafe fn(*mut u8) -> c_int>> = const { Cell::new(None) };
-    // Program ma Http albo Mailer, który naprawdę coś wysyła.
+    // Program ma Http, Mailer albo Tcp, który naprawdę coś wysyła.
     static SENDS: Cell<bool> = const { Cell::new(false) };
     // Kto pilnuje głębokości rekurencji po adresie stosu, zmienia tu jego koniec i oddaje poprzedni.
     pub static LOW: Cell<Option<fn(usize) -> usize>> = const { Cell::new(None) };
@@ -11845,9 +12041,6 @@ mod crew {
         request_in_time()?;
         outside()
     }
-    pub fn talk(_: usize, _: bool) -> Result<bool, Ctl> {
-        Ok(true)
-    }
     pub fn touch(_: usize, _: &str, _: Option<&str>, _: bool) -> Result<(), Ctl> {
         Ok(())
     }
@@ -11855,6 +12048,20 @@ mod crew {
         false
     }
     pub fn wait_turn() {}
+    pub fn me() -> usize {
+        usize::MAX
+    }
+    pub fn yields() -> bool {
+        false
+    }
+    pub fn wait_fd(_: c_int, _: c_int, _: bool) -> Option<bool> {
+        None
+    }
+    pub fn wait_room() {}
+    pub fn stir(_: usize) {}
+    pub fn stuck(_: usize) -> bool {
+        false
+    }
     impl Crew {
         pub fn until(&self, _: usize) -> Option<std::time::Instant> {
             None
@@ -11865,6 +12072,9 @@ mod crew {
         }
         pub fn resume(&self, t: usize) -> Ran {
             Ran::Parked(t)
+        }
+        pub fn ready(&self) -> usize {
+            0
         }
         pub fn next(&self) -> Option<usize> {
             None
@@ -11953,8 +12163,6 @@ mod crew {
         free: RefCell<Vec<usize>>,
         // Żądania ze śladem, w kolejności, w jakiej go zostawiły.
         fixed: RefCell<Vec<usize>>,
-        // Połączenia Tcp w trakcie rozmowy i zadania, które ją prowadzą.
-        talks: RefCell<Vec<(usize, usize)>>,
         // Zadania, które mogą iść dalej.
         ready: RefCell<VecDeque<usize>>,
         // Zapytanie libcurl → zadanie, które na nie czeka, i od kiedy.
@@ -11964,6 +12172,8 @@ mod crew {
         mail: OnceCell<Mail>,
         // Deskryptory, których pilnuje libcurl, i chwila, w której chce znowu pracować.
         files: RefCell<HashMap<c_int, c_int>>,
+        // Połączenia Tcp, na których czekają zadania.
+        socks: RefCell<HashMap<c_int, Sock>>,
         until: Cell<Option<Instant>>,
         // Najbliższy koniec czasu wśród zapytań i żądań, które czekają.
         soon: Cell<Option<Instant>>,
@@ -11998,7 +12208,19 @@ mod crew {
         gone: Cell<bool>,
         // Czeka, aż żadne inne żądanie nie trzyma danych, bo zostawi ślad w środku transakcji.
         calm: Cell<bool>,
+        // Czeka na wolne połączenie Tcp.
+        room: Cell<bool>,
+        // Koniec czekania na połączeniu Tcp: true to dane albo miejsce na zapis, false to koniec czasu.
+        stir: Cell<Option<bool>>,
         seen: RefCell<Vec<Seen>>,
+    }
+    struct Sock {
+        t: usize,
+        // Bity z `poll_set`.
+        want: c_int,
+        from: Instant,
+        // Czeka najwyżej ANSWER.
+        short: bool,
     }
     // Czego dotknęło żądanie w jednej kolekcji.
     struct Seen {
@@ -12134,12 +12356,12 @@ mod crew {
             tasks: RefCell::default(),
             free: RefCell::default(),
             fixed: RefCell::default(),
-            talks: RefCell::default(),
             ready: RefCell::default(),
             sent: RefCell::default(),
             queue: RefCell::default(),
             mail: OnceCell::new(),
             files: RefCell::default(),
+            socks: RefCell::default(),
             until: Cell::new(None),
             soon: Cell::new(None),
             seen: Cell::new(Instant::now()),
@@ -12234,9 +12456,52 @@ mod crew {
         busy: Cell<usize>,
     }
 
-    // Czy bieżące żądanie może czekać na sieć, oddając wątek. W transakcji nie: trzyma ona blokadę całej bazy.
+    // Numer zadania z bieżącym żądaniem; NONE poza serwerem i gdy żądania idą po kolei.
+    pub fn me() -> usize {
+        current().map_or(NONE, |(crew, _)| crew.now.get())
+    }
+    // Czy bieżące żądanie może czekać, oddając wątek. W transakcji nie: trzyma ona blokadę całej bazy.
+    pub fn yields() -> bool {
+        current().is_some_and(|(_, task)| task.inside.get() == 0)
+    }
+    // To samo dla zapytań przez libcurl.
     pub fn sends() -> bool {
-        current().is_some_and(|(crew, task)| task.inside.get() == 0 && crew.net().is_some())
+        yields() && current().is_some_and(|(crew, _)| crew.net().is_some())
+    }
+
+    // Tcp: czeka na dane (1) albo na miejsce na zapis (2), a inne żądania w tym czasie pracują. Some(false): czas się
+    // skończył, None: nie wolno oddać wątku.
+    pub fn wait_fd(fd: c_int, want: c_int, short: bool) -> Option<bool> {
+        let (crew, task) = current().filter(|_| yields())?;
+        let from = Instant::now();
+        poll_set(crew.poll, fd, 0, want);
+        crew.socks.borrow_mut().insert(fd, Sock { t: crew.now.get(), want, from, short });
+        crew.remind(Some(from + ANSWER).filter(|_| short));
+        loop {
+            park(crew, task);
+            if let Some(ok) = task.stir.take() {
+                return Some(ok);
+            }
+        }
+    }
+    // Tcp: czeka, aż będzie można sprawdzić, czy zwolniło się połączenie.
+    pub fn wait_room() {
+        let Some((crew, task)) = current() else { return };
+        task.room.set(true);
+        park(crew, task);
+        task.room.set(false);
+    }
+    pub fn stir(t: usize) {
+        if let Some(crew) = CREW.get() {
+            crew.wake(t);
+        }
+    }
+    // Żądanie `t` czeka na inne żądanie, a nie na sieć.
+    pub fn stuck(t: usize) -> bool {
+        CREW.get().filter(|_| t != NONE).is_some_and(|crew| {
+            let t = crew.task(t);
+            t.waits.get() != NONE || t.room.get()
+        })
     }
     // threads.map w żądaniu: wysyła zapytanie, a potem czeka, aż któreś się skończy.
     pub fn send(easy: *mut u8) {
@@ -12361,37 +12626,6 @@ mod crew {
         }
         Ok(())
     }
-    // Przed działaniem na połączeniu Tcp, zawsze po `fix`. Zasób to jedno połączenie, więc od pierwszego działania do
-    // `done` albo `close` należy ono do jednego żądania. Inne czeka na jego koniec. false: nie może, bo tamto czeka na
-    // to albo to ma otwartą transakcję.
-    pub fn talk(line: usize, ends: bool) -> Result<bool, Ctl> {
-        let Some((crew, me)) = current() else { return Ok(true) };
-        let now = crew.now.get();
-        loop {
-            let holder = crew.talks.borrow().iter().find(|x| x.0 == line).map(|x| x.1);
-            match holder {
-                Some(o) if o != now => {
-                    if me.inside.get() > 0 || crew.circle(o) {
-                        return Ok(false);
-                    }
-                    me.waits.set(o);
-                    while me.waits.get() != NONE {
-                        park(crew, me);
-                    }
-                    request_in_time()?;
-                }
-                Some(_) if ends => {
-                    crew.talks.borrow_mut().retain(|x| x.0 != line);
-                    return Ok(true);
-                }
-                None if !ends => {
-                    crew.talks.borrow_mut().push((line, now));
-                    return Ok(true);
-                }
-                _ => return Ok(true),
-            }
-        }
-    }
     // Przed śladem, którego nie da się cofnąć: wysłaniem, plikiem, ekranem albo zapisem, który zostaje w bazie.
     pub fn fix() -> Result<(), Ctl> {
         let Some((crew, me)) = current() else { return Ok(()) };
@@ -12477,6 +12711,8 @@ mod crew {
                 inside: Cell::new(0),
                 gone: Cell::new(false),
                 calm: Cell::new(false),
+                room: Cell::new(false),
+                stir: Cell::new(None),
                 seen: RefCell::default(),
             });
             let mut all = self.tasks.borrow_mut();
@@ -12529,11 +12765,13 @@ mod crew {
             let Some(r) = task.done.take() else {
                 self.remind(task.until.get());
                 self.post(t, task);
+                if stuck(t) {
+                    tcp::stuck(t);
+                }
                 return Ran::Parked(t);
             };
             if task.fixed.replace(false) {
                 self.fixed.borrow_mut().retain(|x| *x != t);
-                self.talks.borrow_mut().retain(|x| x.1 != t);
                 self.freed.set(true);
                 for (i, o) in self.tasks.borrow().iter().enumerate() {
                     if let Some(o) = o.as_ref().filter(|o| o.waits.get() == t) {
@@ -12544,6 +12782,7 @@ mod crew {
             }
             task.waits.set(NONE);
             self.calmed(task);
+            tcp::over(t);
             task.until.set(None);
             task.seen.borrow_mut().clear();
             self.free.borrow_mut().push(t);
@@ -12554,6 +12793,9 @@ mod crew {
             if !ready.contains(&t) {
                 ready.push_back(t);
             }
+        }
+        pub fn ready(&self) -> usize {
+            self.ready.borrow().len()
         }
         // Następne żądanie, które może iść dalej.
         pub fn next(&self) -> Option<usize> {
@@ -12682,7 +12924,8 @@ mod crew {
         // Przed czekaniem na zdarzenia i zaraz po nim.
         pub fn away(&self, now: Instant) {
             if now.duration_since(self.seen.get()) >= STALL {
-                for (_, from) in self.sent.borrow_mut().values_mut() {
+                let (mut sent, mut socks) = (self.sent.borrow_mut(), self.socks.borrow_mut());
+                for from in sent.values_mut().map(|x| &mut x.1).chain(socks.values_mut().map(|s| &mut s.from)) {
                     *from += now.saturating_duration_since(self.seen.get().max(*from));
                 }
             }
@@ -12734,11 +12977,22 @@ mod crew {
             for (easy, t) in out {
                 self.give(t, easy, TIMED_OUT);
             }
+            let mut out = vec![];
+            for (fd, s) in self.socks.borrow().iter() {
+                if over(s.t) || s.short && s.from + ANSWER <= now {
+                    out.push(*fd);
+                } else if s.short {
+                    self.remind(Some(s.from + ANSWER));
+                }
+            }
+            for fd in out {
+                self.heard(fd, false);
+            }
             for (i, t) in self.tasks.borrow().iter().enumerate() {
                 let Some(t) = t.as_ref().filter(|t| t.until.get().is_some()) else { continue };
                 if t.until.get().is_some_and(|u| u > now) {
                     self.remind(t.until.get());
-                } else if t.waits.replace(NONE) != NONE {
+                } else if t.waits.replace(NONE) != NONE || t.room.get() {
                     self.wake(i);
                 }
             }
@@ -12791,13 +13045,21 @@ mod crew {
             if let Some(mail) = self.mail.get().filter(|m| m.read.as_raw_fd() == fd) {
                 return self.mail_done(mail);
             }
-            if !self.files.borrow().contains_key(&fd) {
+            if self.heard(fd, true) || !self.files.borrow().contains_key(&fd) {
                 return;
             }
             if let Some((m, h)) = self.net() {
                 let mut left = 0;
                 unsafe { (m.action)(*h, fd, what, &mut left) };
             }
+        }
+        // Kończy czekanie na połączeniu Tcp. false: nikt na nim nie czeka.
+        fn heard(&self, fd: c_int, ok: bool) -> bool {
+            let Some(s) = self.socks.borrow_mut().remove(&fd) else { return false };
+            poll_set(self.poll, fd, s.want, 0);
+            self.task(s.t).stir.set(Some(ok));
+            self.wake(s.t);
+            true
         }
         // Po zdarzeniach: czas libcurl i skończone zapytania.
         pub fn turn(&self) {

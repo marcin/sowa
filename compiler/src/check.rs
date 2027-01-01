@@ -68,6 +68,8 @@ struct Ck<'a> {
     bun: bool,
     // Działania, które w tym przebiegu dostały już dany typ (want).
     wanted: HashSet<(usize, String)>,
+    // want jest w liście, z której at albo sum bierze liczbę: typ miejsca ma wtedy ta liczba, a nie lista.
+    item: bool,
     // Int obok Float w liście albo w słowniku: adres wyrażenia i błąd. Czeka do końca, bo typ miejsca
     // może przyjmować oba, np. List<Int | Float>, a wtedy want go zdejmuje.
     mixes: Vec<(usize, Diag)>,
@@ -85,6 +87,8 @@ pub struct Literals {
     // Całkowite, w miejscach na Float i na Money.
     pub int_float: HashSet<usize>,
     pub int_money: HashSet<usize>,
+    // Te, których typu nie zmienia sąsiad, bo miejsce ich listy albo słownika przyjmuje oba (keep).
+    pub kept: HashSet<usize>,
 }
 
 // Typ literału wynika z miejsca (parametr, wynik, pole, zmienna, element listy, `as Money`) albo z drugiej
@@ -119,6 +123,7 @@ fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, Has
         money: Some(Literals::default()),
         grown,
         wanted: HashSet::new(),
+        item: false,
         mixes: vec![],
         bun: false,
     };
@@ -233,6 +238,7 @@ pub fn check(p: &Project, env: &Env, bun: bool) -> (Vec<Diag>, Vec<Diag>) {
         money: None,
         grown: HashMap::new(),
         wanted: HashSet::new(),
+        item: false,
         mixes: vec![],
         bun,
     };
@@ -1888,6 +1894,7 @@ impl<'a> Ck<'a> {
                 .collect()
         };
         match &e.kind {
+            ExprKind::Int(_) | ExprKind::Dec(_) if self.money.as_ref().is_some_and(|m| m.kept.contains(&at_expr(e))) => {}
             ExprKind::Dec(_) if has("Money") && !has("Float") => _ = self.money.as_mut().map(|m| m.money.insert(at_expr(e))),
             // `as Float or 1`, `x = 1` dla zmiennej Float albo Money: bez tego dalsze `/ 2` dzieliłoby całkowicie.
             ExprKind::Int(_) if has("Float") && !has("Int") && !has("Money") => _ = self.money.as_mut().map(|m| m.int_float.insert(at_expr(e))),
@@ -1906,22 +1913,31 @@ impl<'a> Ck<'a> {
             }
             ExprKind::List(xs) => {
                 for el in args("List", 0) {
-                    xs.iter().for_each(|x| self.want(x, &el, sc));
+                    for x in xs {
+                        self.want(x, &el, sc);
+                        self.keep(x, &el);
+                    }
                 }
             }
             ExprKind::Call { name, args: a } if !self.env.fns.contains_key(name) => match (name.as_str(), a.as_slice()) {
                 ("round", [x, _]) | ("abs", [x]) | ("distinct", [x]) | ("sort_by", [x, _]) | ("drop_key", [x, _]) => self.want(&x.value, t, sc),
-                ("sum", [x]) | ("at", [x, _]) => self.want(&x.value, &list_of(Some(t.clone())), sc),
+                ("sum", [x]) | ("at", [x, _]) => {
+                    let item = std::mem::replace(&mut self.item, true);
+                    self.want(&x.value, &list_of(Some(t.clone())), sc);
+                    self.item = item;
+                }
                 ("put", [m, _, v]) => {
                     self.want(&m.value, t, sc);
                     for x in args("Map", 1) {
                         self.want(&v.value, &x, sc);
+                        self.keep(&v.value, &x);
                     }
                 }
                 ("replace_at", [l, _, v]) => {
                     self.want(&l.value, t, sc);
                     for x in args("List", 0) {
                         self.want(&v.value, &x, sc);
+                        self.keep(&v.value, &x);
                     }
                 }
                 _ => {}
@@ -1943,6 +1959,39 @@ impl<'a> Ck<'a> {
             ExprKind::As { alt, .. } => {
                 if let Some(Alt::Value(v)) = alt.as_deref() {
                     self.want(v, t, sc);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // e to element listy albo wartość słownika, a t to typ elementu z miejsca tej listy. Gdy t przyjmuje
+    // i taki literał, i kwotę albo Float, literał zostaje sobą: `[1, price]` w List<Int | Money> zaczyna się
+    // od Int. Wcześniej mógł dostać typ sąsiada (want_same), bo miejsca listy jeszcze nie było widać.
+    // W `at([3, price], 0) / n` lista nie ma swojego typu, więc 3 to kwota i dzielenie nie ucina groszy.
+    fn keep(&mut self, e: &Expr, t: &TypeExpr) {
+        if self.item {
+            return;
+        }
+        match &e.kind {
+            ExprKind::Neg(x) => self.keep(x, t),
+            ExprKind::Bin { l, r, .. } if literal(e) => {
+                self.keep(l, t);
+                self.keep(r, t);
+            }
+            ExprKind::Int(_) | ExprKind::Dec(_) => {
+                let ts = self.flat(t);
+                let has = |n: &str| ts.iter().any(|t| matches!(t, TypeExpr::Name { name, .. } if name == n));
+                let both = match e.kind {
+                    ExprKind::Int(_) => has("Int") && (has("Float") || has("Money")),
+                    _ => has("Float") && has("Money"),
+                };
+                if let (true, Some(found)) = (both, self.money.as_mut()) {
+                    let at = at_expr(e);
+                    found.int_float.remove(&at);
+                    found.int_money.remove(&at);
+                    found.money.remove(&at);
+                    found.kept.insert(at);
                 }
             }
             _ => {}

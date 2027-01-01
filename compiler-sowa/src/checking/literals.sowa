@@ -3,11 +3,13 @@ desc Typ literałów z kropką i całkowitych. Wynika z miejsca, w którym stoj�
 type Literals
   desc
     Literały, które zmieniają typ, po id wyrażenia. money: z kropką, w miejscach na Money (pozostałe są
-    typu Float). int_float i int_money: całkowite, w miejscach na Float i na Money.
+    typu Float). int_float i int_money: całkowite, w miejscach na Float i na Money. kept: te, których typu nie
+    zmienia sąsiad, bo miejsce ich listy albo słownika przyjmuje oba.
 
   money: Map<Int, Bool>
   int_float: Map<Int, Bool>
   int_money: Map<Int, Bool>
+  kept: Map<Int, Bool>
 
 fn money_literals(env: names.Env, caps: List<Param>, files: List<SourceFile>, docs: List<List<Stmt>>) -> Literals
   desc

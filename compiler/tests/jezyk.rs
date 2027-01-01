@@ -6,8 +6,8 @@ use std::process::Command;
 use wspolne::*;
 
 const TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
-const SPEC: &str = "fn main(terminal: Terminal)\n\ndesc half\n  Half of {x}.\n\nfn half(x: Int(α > 0)) -> Int\n  example half(4) == 3\n  property half(x) > 100\n";
-const CODE: &str = "fn main(terminal: Terminal)\n  xs = [1, 2]\n  terminal.write(to_string(at(xs, half(9))) + \"\\n\")\n\nfn half(x: Int) -> Int\n  return x - 2\n";
+const SPEC: &str = "fn main(terminal: Terminal)\n\nfn half(x: Int(α > 0)) -> Int\n  desc Half of x.\n  example half(4) == 3\n  property half(x) > 100\n";
+const CODE: &str = "fn main(terminal: Terminal)\n  xs = [1, 2]\n  terminal.write(to_string(at(xs, half(9))) + \"\\n\")\n\nfn half(x: Int(α > 0)) -> Int\n  return x - 2\n";
 
 // `lang`: SOWA_LANG, a bez niego zmiennej nie ma wcale.
 fn said(program: &Path, args: &[&str], lang: Option<&str>) -> (Option<i32>, String) {
@@ -39,11 +39,11 @@ fn domyslnie_po_angielsku() {
         (
             "test",
             1,
-            &["FAIL src/main.sowa:7: example (half)\n    half(4) == 3\n    left side:  2\n    right side: 3\n", "    case 1 of 100:\n", "2 of 3 tests fail. Passing: examples: 0, "],
-            &["BŁĄD src/main.sowa:7: przykład (half)\n    half(4) == 3\n    lewa strona:  2\n    prawa strona: 3\n", "    przypadek 1 ze 100:\n", "2 z 3 testów nie przechodzi. Przechodzą: przykłady: 0, "],
+            &["FAIL src/main.sowa:5: example (half)\n    half(4) == 3\n    left side:  2\n    right side: 3\n", "    case 1 of 100:\n", "2 of 2 tests fail. Passing: examples: 0, "],
+            &["BŁĄD src/main.sowa:5: przykład (half)\n    half(4) == 3\n    lewa strona:  2\n    prawa strona: 3\n", "    przypadek 1 ze 100:\n", "2 z 2 testów nie przechodzi. Przechodzą: przykłady: 0, "],
         ),
         ("run", 1, &["ERROR impl/main.impl.sowa:3: at: index 7 is outside a list of length 2\n"], &["BŁĄD impl/main.impl.sowa:3: at: indeks 7 poza listą o długości 2\n"]),
-        ("bogus", 2, &["unknown command \"bogus\""], &["nieznane polecenie \"bogus\""]),
+        ("bogus", 2, &["unknown command bogus\n"], &["nieznane polecenie bogus\n"]),
     ];
     for (command, code, en, pl) in cases {
         for (args, lang, want) in [
@@ -130,8 +130,9 @@ fn pierwszy_tekst_pary_jest_angielski() {
     let mut pairs = 0;
     for file in all {
         let text = std::fs::read_to_string(&file).unwrap();
-        for start in ["t!(", " tr(", "(tr(", "&tr("] {
-            for (at, _) in text.match_indices(start) {
+        for start in ["t!(", "tr("] {
+            // Bez format!( i innych nazw, które tak się kończą.
+            for (at, _) in text.match_indices(start).filter(|(at, _)| !text[..*at].ends_with(|c: char| c.is_alphanumeric() || c == '_')) {
                 let Some(rest) = text[at + start.len()..].trim_start().strip_prefix('"') else { continue };
                 let mut end = 0;
                 while !rest[end..].starts_with('"') {

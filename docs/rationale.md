@@ -479,7 +479,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - 8080, 8000, 5000 i 3000: często zajmują je inne narzędzia (Tomcat, serwer z Pythona, AirPlay na macOS, Node),
   - 7692, czyli SOWA na klawiaturze telefonu: trudniej zapamiętać,
   - domyślny adres `0.0.0.0`: program byłby widoczny w sieci, choć nikt tego nie wpisał.
-- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http` albo `Mailer` ([rationale-2027.md](rationale-2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
+- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http`, `Mailer` albo `Tcp` ([rationale-2027.md](rationale-2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
 - **Wspólny zapis w serwerze (2026-12-29).** Zatwierdzenie w SQLite trwa dłużej niż sam zapis, więc zapytania, które przyszły w tej samej chwili, serwer zatwierdza razem. Odpowiedzi wysyła dopiero potem, więc klient nie dowie się o zapisie, którego nie ma w bazie. Gdy coś się nie uda, serwer cofa całość i obsługuje te same zapytania od nowa, każde osobno. Może tak zrobić, bo żadna zmienna programu nie przeżywa zapytania, a przed każdym działaniem poza bazą (plik, `Http`, wiersz na ekranie) wspólny zapis jest przerywany. W programie i w języku nic się nie zmienia. Razem z dwiema następnymi decyzjami dodawanie w `todobackend` przyspieszyło przy 8 połączeniach z 38 do 75 tys. na sekundę. Ograniczenie: gdy razem z zapisem przyjdzie wolne zapytanie, odpowiedź na zapis czeka, aż ono się skończy, a baza jest przez ten czas zablokowana dla zapisów z innych programów. Odrzucone:
@@ -1086,6 +1086,26 @@ Odrzucone:
 - **Większy bufor gniazda (512 KB–4 MB):** zmierzony, nic nie daje.
 - **Wynik od razu jako `List<List<Value>>`:** przy milionie wierszy powstawałyby miliony wartości, których program zwykle nie potrzebuje. `json(rows) as List<Task>` daje rekordy, a `ints` i pozostałe całe kolumny.
 
+### Kilka połączeń w serwerze
+
+Serwer otwiera do 10 połączeń z jednym zasobem `Tcp`, a każda rozmowa, od `open()` do `done()`, ma swoje. Zapytanie SQL, które liczy długo, nie wstrzymuje więc innych żądań. Poza serwerem połączenie jest nadal jedno.
+
+Zapytania na sekundę w serwerze z lokalnym PostgreSQL (Apple M3 Ultra, klient na tym samym komputerze):
+
+| Co | Jedno połączenie z bazą | Do 10 |
+|---|---:|---:|
+| zapytanie SQL, które trwa 100 ms, 10 klientów | 10 | 98 |
+| krótki `select`, 32 klientów | 29 tys. | 56 tys. |
+| strona bez bazy, gdy 4 klientów czeka na długie zapytania | 2 | 53 tys. |
+| krótki `select`, 1 klient | 19,7 tys. | 18,6 tys. |
+
+Odrzucone:
+
+- **Jedno połączenie, a reszta w kolejce:** szybkie żądanie czekałoby na wolne zapytanie kogoś innego, tak jak przedtem.
+- **Połączenie na całe żądanie, a nie na rozmowę:** żądanie, które po zapytaniu do bazy czeka 5 s na `Http`, trzymałoby połączenie bez potrzeby.
+- **Bez limitu:** tysiąc żądań naraz otworzyłby tysiąc połączeń, a PostgreSQL przyjmuje domyślnie 100.
+- **Osobny limit czasu na wolne połączenie:** jeszcze jedna liczba do zapamiętania. Kolejkę kończy `max_request_seconds`, tak jak każde inne czekanie.
+
 ## Przykłady w osobnych repozytoriach (2027-01-01)
 
 `slownie`, `doom` i `tasman` mają własne repozytoria w [sowalang](https://github.com/sowalang), z historią zmian. W `examples/` zostaje to, co uczy języka, i to, czego potrzebują testy kompilatora.
@@ -1128,7 +1148,7 @@ Odrzucone:
 ## Otwarte pytania
 
 - **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(α))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?
-- **`Tcp` i PostgreSQL:** czy dopuścić połączenie bez TLS z serwerem w sieci prywatnej albo w Dockerze (dziś trzeba mu dać certyfikat)? Jak zapisać transakcję, w której następne zapytanie zależy od wyniku poprzedniego? Jak nie wstrzymywać `Server`, gdy baza liczy długo? Czy potrzebne jest kilka połączeń naraz?
+- **`Tcp` i PostgreSQL:** czy dopuścić połączenie bez TLS z serwerem w sieci prywatnej albo w Dockerze (dziś trzeba mu dać certyfikat)? Jak zapisać transakcję, w której następne zapytanie zależy od wyniku poprzedniego? Czy liczbę połączeń serwera (10) trzeba ustawiać w `sowa.toml`, np. gdy z jednej bazy korzysta kilkanaście programów?
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.

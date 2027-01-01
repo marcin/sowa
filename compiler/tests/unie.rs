@@ -4,10 +4,8 @@ mod wspolne;
 use wspolne::*;
 
 const CODE: &str = r#"fn main(terminal: Terminal)
-  // Literał wziąłby typ z miejsca (Float), a wynik funkcji zostaje Int.
-  whole = len("a")
-  terminal.write(kinds([whole, 1.5, "a", true, NoValue, to_bytes("b"), [1, 2], put(empty_map(), "k", 1)]) + "\n")
-  terminal.write(other([whole, 2.5, 2.0]) + "\n")
+  terminal.write(kinds([1, 1.5, "a", true, NoValue, to_bytes("b"), [1, 2], put(empty_map(), "k", 1)]) + "\n")
+  terminal.write(other([1, 2.5, 2.0]) + "\n")
   terminal.write(small([3, 30, "3"]) + "\n")
   terminal.write(money([1.25, "1.25", [1.25]]) + "\n")
   terminal.write(texts(7, 1.0, "ż\"\n", true) + "\n")
