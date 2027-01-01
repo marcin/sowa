@@ -917,7 +917,7 @@ macro_rules! helpers_all {
             v_orblock() -> usize { bad(orblock_end()).e }
             v_fn(o: *mut V, code: usize, env: usize, rep: u32) { write(o, V::Fn(closure(code, Env(env, rep)))) }
             v_apply(o: *mut V, f: *const V, x: *mut V) -> Ri { out(o, apply(&*f, read(x))) }
-            // Html z kawałków: stały tekst (0) i wartość (1).
+            // Html z kawałków: stały tekst (0) i wartość (jej miejsce, Spot z html.rs).
             v_html(o: *mut V, d: u32, p: *mut V) -> Ri {
                 let r = &mut Rd::at(d);
                 let (k, n) = (r.n(), r.n());
@@ -925,7 +925,14 @@ macro_rules! helpers_all {
                 let mut vs = vs.iter();
                 let mut b = String::new();
                 for _ in 0..k {
-                    if r.n() == 0 { b.push_str(r.s()) } else if let Err(e) = html_part(&mut b, vs.next().unwrap()) { return bad(e) }
+                    let put = match r.n() {
+                        0 => { b.push_str(r.s()); continue }
+                        1 => html_part,
+                        2 => html_attr,
+                        3 => html_url,
+                        _ => html_tag,
+                    };
+                    if let Err(e) = put(&mut b, vs.next().unwrap()) { return bad(e) }
                 }
                 write(o, V::Html(Str::new(&b)));
                 fine(0)

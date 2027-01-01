@@ -295,13 +295,7 @@ fn check_exprs(s: State, items: List<Expr>) -> State
 fn check_expr(s: State, e: Expr) -> State
   match e.kind
     Ident i => return check_name(s, e, i.name)
-    HtmlLit h =>
-      var out = s
-      for part in h.parts
-        match part
-          HtmlValue v => out = check_expr(out, v.value)
-          HtmlText => out = out
-      return out
+    HtmlLit h => return check_html(s, h.parts, e.line)
     ListLit l => return mix(want_same(check_exprs(s, l.items), l.items), e, "lista", l.items)
     Call c => return check_call(s, e, c)
     MethodCall m => return check_method(s, e, m)
@@ -321,6 +315,40 @@ fn check_expr(s: State, e: Expr) -> State
       start = "`try` nie działa w lambdzie " + out.lambda.each
       return err(out, e.line, start + ", bo nie kończy funkcji; napisz pętlę for")
     _ => return s
+
+// Wartości i ich miejsca: w tagu wolno wstawić tylko całe atrybuty, a w skrypcie nic.
+fn check_html(s: State, parts: List<HtmlPart>, line: Int) -> State
+  found = syntax.places(parts)
+  var out = s
+  var k = 0
+  for part in parts
+    match part
+      HtmlValue v =>
+        out = check_expr(out, v.value)
+        match found
+          syntax.Placed p =>
+            if at(p.list, k) == syntax.InTag
+              out = want_attributes(out, v.value)
+          syntax.Misplaced => _ = found
+        k = k + 1
+      HtmlText => _ = part
+  match found
+    syntax.Placed => return out
+    syntax.Misplaced m => return err(out, line_of(parts, m.part, line), m.message)
+
+fn want_attributes(s: State, e: Expr) -> State
+  kind = kind_of(s, e)
+  if contains(["", "Html", "List"], kind)
+    return s
+  return err(s, e.line, "w tagu można wstawić tylko Html z atrybutami, np. html\" checked\", a jest " + kind)
+
+// Linia wartości o tym numerze. Tekst nie ma swojej, więc bierze linię literału.
+fn line_of(parts: List<HtmlPart>, number: Int, line: Int) -> Int
+  if number < len(parts)
+    match at(parts, number)
+      HtmlValue v => return v.value.line
+      HtmlText => return line
+  return line
 
 fn check_name(s: State, e: Expr, name: String) -> State
   out = mark_used(s, name)

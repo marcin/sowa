@@ -16,6 +16,7 @@
 // funkcja kompiluje się ponownie, aż typy przestaną się zmieniać (fix).
 
 use crate::ast::*;
+use crate::html::{known_places, Spot};
 use crate::env::*;
 use crate::cases::{Case, cases};
 use crate::codegen_rs::Mutant;
@@ -1775,13 +1776,22 @@ impl<'a> Vm<'a> {
             ExprKind::Html(segs) => {
                 enum Seg {
                     Lit(String),
-                    X(Rf),
+                    X(Rf, fn(&mut String, &V) -> Result<(), rt::Ctl>),
                 }
+                let mut places = known_places(segs).into_iter();
                 let segs: Vec<Seg> = segs
                     .iter()
                     .map(|s| match s {
                         HtmlSeg::Lit(t) => Seg::Lit(t.clone()),
-                        HtmlSeg::Expr(x) => Seg::X(rf(self.ex(x, cx))),
+                        HtmlSeg::Expr(x) => Seg::X(
+                            rf(self.ex(x, cx)),
+                            match places.next() {
+                                Some(Spot::Text) => rt::html_part,
+                                Some(Spot::Attr) => rt::html_attr,
+                                Some(Spot::Url) => rt::html_url,
+                                Some(Spot::Tag) | None => rt::html_tag,
+                            },
+                        ),
                     })
                     .collect();
                 dynv(Box::new(move |f| {
@@ -1789,7 +1799,7 @@ impl<'a> Vm<'a> {
                     for s in &segs {
                         match s {
                             Seg::Lit(t) => o.push_str(t),
-                            Seg::X(x) => x.with(f, |v| Ok(rt::html_part(&mut o, v)?))?,
+                            Seg::X(x, put) => x.with(f, |v| Ok(put(&mut o, v)?))?,
                         }
                     }
                     Ok(V::Html(rt::Str::from(o)))

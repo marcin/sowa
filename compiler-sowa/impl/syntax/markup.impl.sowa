@@ -1,0 +1,237 @@
+desc
+  Czyta literał html"..." tak jak przeglądarka i mówi, gdzie stoją wartości. Escapowanie chroni treść i atrybut
+  w cudzysłowie, a nie chroni skryptu, nazwy atrybutu ani wartości bez cudzysłowu, więc tam jest błąd.
+
+type At = Content | Comment(dashes: Int) | Skipped | InCode | Opened | TagName | Gap | AttrName | AfterAttr | Equals
+  | Bare | InQuotes(mark: String, address: Address) | AfterValue
+  desc
+    dashes to liczba `-` na końcu (najwyżej 2), 3 to `--!`, 4 to samo `<!--`, a 5 to `<!---`. Skipped to
+    <!doctype ...> i podobne, InCode to treść <script> albo <style>, Opened to miejsce po `<`, a AfterValue miejsce
+    za wartością, która jest całymi atrybutami.
+
+type Address = Undecided(text: String) | Script | Decided
+  desc Co wiadomo o adresie z tekstu. Undecided to adres bez schematu, w którym char(0) to wartość, a Script to javascript:.
+
+type Reader
+  desc word to nazwa tagu albo atrybutu, tekst po `<` albo w skrypcie początek `</script`.
+
+  at: At
+  word: String
+  tag: String
+
+type Inserted
+  reader: Reader
+  place: Place
+
+type Refused
+  message: String
+
+fn places(parts: List<HtmlPart>) -> Places
+  var r = Reader(at: Content, word: "", tag: "")
+  var found = []
+  var k = 0
+  for part in parts
+    match part
+      HtmlText t =>
+        match read(r, t.text)
+          Reader next => r = next
+          Refused x => return Misplaced(part: k, message: x.message)
+      HtmlValue =>
+        match value(r)
+          Inserted x =>
+            found = found + [x.place]
+            r = x.reader
+          Refused x => return Misplaced(part: k, message: x.message)
+    k = k + 1
+  if r.at is Content
+    return Placed(list: found)
+  return Misplaced(part: len(parts), message: unfinished(r))
+
+fn unfinished(r: Reader) -> String
+  end = " nie kończy się w tym samym literale html\""
+  match r.at
+    Comment => return "komentarz <!--" + end
+    InCode => return "<" + r.tag + ">" + end
+    Opened => return "znak <" + end + "; zwykły znak < to &lt;"
+    Skipped => return "znacznik <!" + end
+    TagName => return "tag <" + r.word + end
+    _ => return "tag <" + r.tag + end
+
+fn read(start: Reader, text: String) -> Reader | Refused
+  var r = start
+  for c in chars(text)
+    r = try read_char(r, c)
+  return r
+
+fn read_char(r: Reader, c: String) -> Reader | Refused
+  match r.at
+    Content =>
+      if c == "<"
+        return r with at: Opened, word: ""
+      return r
+    Comment k => return r with at: in_comment(k.dashes, c)
+    Skipped =>
+      if c == ">"
+        return r with at: Content
+      return r
+    InCode => return in_code(r, c)
+    Opened => return opened(r, c)
+    TagName =>
+      if ends_name(c)
+        return read_char((r with at: Gap, tag: r.word), c)
+      return r with word: r.word + small(c)
+    Gap => return between(r, c)
+    AfterAttr =>
+      if c == "="
+        return r with at: Equals
+      if is_blank(c)
+        return r
+      return between(r, c)
+    AttrName =>
+      if is_blank(c)
+        return r with at: AfterAttr
+      if c == "="
+        return r with at: Equals
+      if ends_name(c)
+        return between(r, c)
+      return r with word: r.word + small(c)
+    Equals =>
+      if is_blank(c)
+        return r
+      if c == "\"" || c == "'"
+        return r with at: InQuotes(mark: c, address: address_in(r.word))
+      if c == ">"
+        return between(r, c)
+      return r with at: Bare
+    Bare =>
+      if is_blank(c) || c == ">"
+        return between(r, c)
+      return r
+    InQuotes q =>
+      if c == q.mark
+        return r with at: Gap
+      match q.address
+        Undecided a => return r with at: InQuotes(mark: q.mark, address: try next_address(r.word, a.text, c))
+        _ => return r
+    AfterValue =>
+      if ends_name(c)
+        return between(r, c)
+      return Refused(message: "wartość w nazwie atrybutu; nazwa musi stać w tekście")
+
+// Między atrybutami i na końcu tagu.
+fn between(r: Reader, c: String) -> Reader
+  if c == ">"
+    if r.tag == "script" || r.tag == "style"
+      return r with at: InCode, word: ""
+    return r with at: Content
+  if is_blank(c) || c == "/"
+    return r with at: Gap
+  return r with at: AttrName, word: small(c)
+
+fn in_comment(dashes: Int, c: String) -> At
+  if c == ">" && dashes >= 2
+    return Content
+  if c == "-"
+    if dashes == 0 || dashes == 3
+      return Comment(dashes: 1)
+    if dashes == 4
+      return Comment(dashes: 5)
+    return Comment(dashes: 2)
+  if c == "!" && dashes == 2
+    return Comment(dashes: 3)
+  return Comment(dashes: 0)
+
+fn in_code(r: Reader, c: String) -> Reader
+  close = "</" + r.tag
+  if r.word == close && ends_name(c)
+    return between((r with tag: "/" + r.tag), c)
+  if c == "<"
+    return r with word: c
+  word = r.word + small(c)
+  if starts_with(close, word)
+    return r with word: word
+  return r with word: ""
+
+fn opened(r: Reader, c: String) -> Reader | Refused
+  w = r.word
+  if (w == "" || w == "/") && ((c >= "a" && c <= "z") || (c >= "A" && c <= "Z"))
+    return r with at: TagName, word: w + small(c)
+  if (w == "" && (c == "/" || c == "!")) || (w == "!" && c == "-")
+    return r with word: w + c
+  if w == "!-" && c == "-"
+    return r with at: Comment(dashes: 4)
+  // `a < b` i `</>` to zwykły tekst.
+  if w == "/" && c == ">"
+    return r with at: Content
+  if w == "" && c != "?"
+    return read_char((r with at: Content), c)
+  return read_char((r with at: Skipped), c)
+
+// Atrybuty, w których javascript:... to kod.
+fn address_in(name: String) -> Address
+  if contains(["href", "src", "action", "formaction", "data", "xlink:href"], name)
+    return Undecided(text: "")
+  return Decided
+
+fn next_address(name: String, text: String, c: String) -> Address | Refused
+  if c == "/" || c == "?" || c == "#"
+    return Decided
+  // Przeglądarka pomija takie znaki.
+  if c <= " "
+    return Undecided(text: text)
+  if c != ":"
+    return Undecided(text: text + small(c))
+  if contains(chars(text), char(0))
+    return Refused(message: "adres w " + name + " zaczyna się od wartości, a za nią stoi `:`; napisz początek adresu w tekście, np. https:")
+  if text == "javascript" || text == "vbscript"
+    return Script
+  return Decided
+
+fn value(r: Reader) -> Inserted | Refused
+  match r.at
+    Content => return Inserted(reader: r, place: InText)
+    // Wartość `--` mogłaby zamknąć komentarz razem z `>` z tekstu.
+    Comment => return Refused(message: "wartość w komentarzu <!--; przeglądarka jej nie pokaże, więc ją usuń")
+    Skipped => return Refused(message: "wartość w znaczniku <!; przeglądarka jej nie pokaże, więc ją usuń")
+    InCode =>
+      if r.tag == "style"
+        return Refused(message: "wartość w <style>; daj ją do atrybutu style='...' albo class='...'")
+      return in_program("<" + r.tag + ">")
+    Opened => return Refused(message: "wartość w nazwie tagu; nazwa musi stać w tekście, a zwykły znak < to &lt;")
+    TagName => return Inserted(reader: (r with at: AfterValue, tag: r.word), place: InTag)
+    AttrName => return Refused(message: "wartość w nazwie atrybutu; nazwa musi stać w tekście")
+    Equals => return unquoted(r.word)
+    Bare => return unquoted(r.word)
+    InQuotes q => return in_quotes(r, q)
+    _ => return Inserted(reader: (r with at: AfterValue), place: InTag)
+
+fn in_quotes(r: Reader, q: InQuotes) -> Inserted | Refused
+  name = r.word
+  if starts_with(name, "on") || starts_with(name, "hx-on")
+    return in_program(name)
+  if name == "srcdoc"
+    return Refused(message: "wartość w srcdoc, czyli w osobnej stronie; daj jej własny adres w src")
+  match q.address
+    Script => return in_program(name + " z javascript:")
+    Undecided a =>
+      address = Undecided(text: a.text + char(0))
+      return Inserted(reader: (r with at: InQuotes(mark: q.mark, address: address)), place: InUrl)
+    Decided => return Inserted(reader: r, place: InAttr)
+
+fn in_program(what: String) -> Refused
+  return Refused(message: "wartość w " + what + ", czyli w kodzie; daj ją do atrybutu, np. data-name='{...}', a kod niech ją stamtąd odczyta")
+
+fn unquoted(name: String) -> Refused
+  return Refused(message: "wartość atrybutu " + name + " bez cudzysłowu; napisz " + name + "='{...}'")
+
+fn ends_name(c: String) -> Bool
+  return is_blank(c) || c == "/" || c == ">"
+
+fn is_blank(c: String) -> Bool
+  return c == " " || c == "\n" || c == "\t" || c == "\r" || c == char(12)
+
+// Przeglądarka nie rozróżnia wielkości tylko w literach ASCII.
+fn small(c: String) -> String
+  if c >= "A" && c <= "Z"
+    return lower(c)
+  return c

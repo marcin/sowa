@@ -3103,6 +3103,92 @@ pub fn html_part(out: &mut String, x: &V) -> Result<(), Ctl> {
     }
     Ok(())
 }
+// Wartość w atrybucie w cudzysłowie. Html też nie może go zamknąć.
+pub fn html_attr(out: &mut String, x: &V) -> Result<(), Ctl> {
+    match x {
+        V::Html(h) => {
+            for c in h.chars() {
+                match c {
+                    '&' => out.push('&'),
+                    c => esc_into(out, c.encode_utf8(&mut [0; 4])),
+                }
+            }
+        }
+        V::List(xs) => {
+            for x in xs.iter() {
+                html_attr(out, x)?;
+            }
+        }
+        x => esc_into(out, &disp(x)),
+    }
+    Ok(())
+}
+// Początek adresu w href, src i podobnych: javascript:... uruchomiłby kod, więc zamiast takiego adresu stoi
+// adres, który donikąd nie prowadzi.
+pub fn html_url(out: &mut String, x: &V) -> Result<(), Ctl> {
+    if let V::List(xs) = x {
+        for x in xs.iter() {
+            html_url(out, x)?;
+        }
+        return Ok(());
+    }
+    if safe_url(&disp(x)) {
+        return html_attr(out, x);
+    }
+    out.push_str("about:invalid");
+    Ok(())
+}
+// Schemat kończy się na `:`, które stoi przed `/`, `?` i `#`. Białe znaki w nim przeglądarka pomija.
+fn safe_url(s: &str) -> bool {
+    let Some(end) = s.find(['/', '?', '#', ':']).filter(|&i| s.as_bytes()[i] == b':') else { return true };
+    let scheme = || s[..end].chars().filter(|&c| c > ' ').map(|c| c.to_ascii_lowercase());
+    ["http", "https", "mailto", "tel"].iter().any(|ok| scheme().eq(ok.chars()))
+}
+// Całe atrybuty w tagu, np. html" checked". Adresy i kod stoją wprost w tagu, bo tam widać, gdzie jest wartość.
+pub fn html_tag(out: &mut String, x: &V) -> Result<(), Ctl> {
+    match x {
+        V::Html(h) => {
+            if let Some(why) = wrong_attrs(h) {
+                return terr(format!("w tagu html\"...\" nie można wstawić {}: {}", show(x), why));
+            }
+            let white = |c: Option<char>| c.is_none_or(|c| c.is_ascii_whitespace());
+            if !white(h.chars().next()) && !white(out.chars().next_back()) {
+                out.push(' ');
+            }
+            out.push_str(h);
+            Ok(())
+        }
+        V::List(xs) => {
+            for x in xs.iter() {
+                html_tag(out, x)?;
+            }
+            Ok(())
+        }
+        x => terr(format!("w tagu html\"...\" można wstawić tylko Html z atrybutami, np. html\" checked\", a jest {}", show(x))),
+    }
+}
+fn wrong_attrs(h: &str) -> Option<String> {
+    let mut s = h.trim_ascii_start();
+    while !s.is_empty() {
+        let end = s.find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').unwrap_or(s.len());
+        let (name, mut rest) = s.split_at(end);
+        let low = name.to_ascii_lowercase();
+        if low.starts_with("on") || low.starts_with("hx-on") || ["href", "src", "action", "formaction", "data", "srcdoc"].contains(&low.as_str()) {
+            return Some(format!("atrybut {} musi stać wprost w tagu", name));
+        }
+        if let Some(v) = rest.strip_prefix('=') {
+            let q = v.chars().next().filter(|q| ['"', '\''].contains(q));
+            let inside = q.and_then(|q| v[1..].split_once(q)).filter(|(t, _)| !t.contains(['<', '>']));
+            let Some((_, after)) = inside else { return Some(format!("wartość atrybutu {} musi stać w cudzysłowie", name)) };
+            rest = after;
+        }
+        s = rest.trim_ascii_start();
+        if name.is_empty() || (!s.is_empty() && s.len() == rest.len()) {
+            return Some("to nie są atrybuty".into());
+        }
+    }
+    None
+}
 
 // ---------- wyświetlanie ----------
 

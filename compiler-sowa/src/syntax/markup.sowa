@@ -1,0 +1,13 @@
+desc Miejsca wartości w literale html"...", takie same jak w html.rs.
+
+type Place = InText | InAttr | InUrl | InTag
+  desc
+    InText to treść strony, InAttr atrybut w cudzysłowie, InUrl początek adresu w href, src itp., a InTag miejsce
+    między atrybutami, na całe atrybuty jako Html.
+
+type Places = Placed(list: List<Place>) | Misplaced(part: Int, message: String)
+  desc part to numer kawałka z błędem, a gdy tag nie jest zamknięty, liczba kawałków.
+
+fn places(parts: List<HtmlPart>) -> Places
+  example places([HtmlText(text: "<p>")]) == Placed(list: [])
+  example places([HtmlText(text: "<p")]) == Misplaced(part: 1, message: "tag <p nie kończy się w tym samym literale html\"")

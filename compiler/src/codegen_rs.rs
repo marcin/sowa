@@ -16,6 +16,7 @@
 // sprawdzenie, nie jest sprawdzana znowu (pola rekordu, elementy listy).
 
 use crate::ast::*;
+use crate::html::{known_places, Spot};
 use crate::cases::{Case, cases};
 use crate::env::*;
 use crate::moves::*;
@@ -2521,6 +2522,7 @@ impl<'a> Gen<'a> {
             ExprKind::Html(segs) => {
                 let h = format!("h{}", cx.tmp());
                 let mut out = format!("{{ let mut {} = String::new(); ", h);
+                let mut places = known_places(segs).into_iter();
                 for seg in segs {
                     match seg {
                         HtmlSeg::Lit(t) => {
@@ -2528,7 +2530,13 @@ impl<'a> Gen<'a> {
                         }
                         HtmlSeg::Expr(x) => {
                             let x = self.exd(x, cx);
-                            let _ = write!(out, "html_part(&mut {}, &{})?; ", h, x);
+                            let put = match places.next() {
+                                Some(Spot::Text) => "html_part",
+                                Some(Spot::Attr) => "html_attr",
+                                Some(Spot::Url) => "html_url",
+                                Some(Spot::Tag) | None => "html_tag",
+                            };
+                            let _ = write!(out, "{}(&mut {}, &{})?; ", put, h, x);
                         }
                     }
                 }

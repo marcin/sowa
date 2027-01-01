@@ -26,6 +26,8 @@ fn sprawdzenie_i_przyklady() {
     }
 }
 
+#[path = "wspolne/html.rs"]
+mod html;
 #[path = "wspolne/literaly.rs"]
 mod literaly;
 #[path = "wspolne/only.rs"]
@@ -125,8 +127,12 @@ mod bootstrap {
         }
         // [program] trafia do nagłówka danych programu, także max_request_seconds przy serwerze.
         // Literały w liście na kilka rodzajów liczb mają ten sam typ w obu kompilatorach.
-        for (name, files) in LIMITS.iter().chain(&[("literaly", super::literaly::PROJECT)]) {
-            for (path, content) in *files {
+        // Każda wartość w html"..." ma w obu to samo miejsce, a w złym miejscu ten sam błąd.
+        let (right, (wrong, _)) = (super::html::right(), super::html::wrong());
+        let right = [("sowa.toml", TOML), ("src/main.sowa", super::html::SPEC), ("impl/main.impl.sowa", &*right)];
+        let wrong = [("sowa.toml", TOML), ("src/main.sowa", super::html::SPEC), ("impl/main.impl.sowa", &*wrong)];
+        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right)]) {
+            for (path, content) in files {
                 let file = dir.join(name).join(path);
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
                 fs::write(file, content).unwrap();
@@ -137,8 +143,8 @@ mod bootstrap {
             assert_eq!((got.1, got.2), (want.1, want.2), "{name}");
             assert!(got.0 == want.0, "{name}: inny plik programu");
         }
-        for (name, files) in BROKEN {
-            for (path, content) in *files {
+        for (name, files) in BROKEN.iter().copied().chain([("html-zle", &wrong[..])]) {
+            for (path, content) in files {
                 let file = dir.join(name).join(path);
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
                 fs::write(file, content).unwrap();

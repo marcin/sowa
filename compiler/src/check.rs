@@ -2095,10 +2095,25 @@ impl<'a> Ck<'a> {
                 }
             }
             ExprKind::Html(segs) => {
+                let places = crate::html::places(segs);
+                let mut k = 0;
                 for s in segs {
                     if let HtmlSeg::Expr(x) = s {
                         self.expr(x, sc, f, d);
+                        if places.as_ref().is_ok_and(|p| p[k] == crate::html::Spot::Tag) {
+                            if let Some(t) = self.kind(x, sc).filter(|t| t != "Html" && t != "List") {
+                                self.err(&f.path, x.line, format!("w tagu można wstawić tylko Html z atrybutami, np. html\" checked\", a jest {}", t));
+                            }
+                        }
+                        k += 1;
                     }
+                }
+                if let Err((k, m)) = places {
+                    let line = match segs.get(k) {
+                        Some(HtmlSeg::Expr(x)) => x.line,
+                        _ => e.line,
+                    };
+                    self.err(&f.path, line, m);
                 }
             }
             ExprKind::List(xs) => {

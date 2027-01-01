@@ -17,7 +17,7 @@ Zapis:
 - **Nazwa** zaczyna się literą albo `_`, a dalej ma litery, cyfry i `_`. Litery mogą być spoza ASCII, np. `α`.
 - **Liczby:** `42` to `Int`, a `12.50` bierze typ z miejsca, w którym stoi: `Money` albo `Float`, a bez tego `Float` (zob. [design.md](design.md#liczby-int-float-money)). Nie ma zapisu `1e3`, `0x10`, `.5` ani `1_000`.
 - **Tekst** to `"..."` w jednej linii, ze znakami specjalnymi `\n`, `\t`, `\r`, `\"` i `\\`.
-- **Html:** `html"<b>{name}</b>"` w jednej linii albo `html"` na końcu linii, a pod nim linie aż do linii, która po wcięciu zaczyna się od `"`. W `{...}` stoi wyrażenie. Wspólne wcięcie linii jest usuwane.
+- **Html:** `html"<b>{name}</b>"` w jednej linii albo `html"` na końcu linii, a pod nim linie aż do linii, która po wcięciu zaczyna się od `"`. W `{...}` stoi wyrażenie. Wspólne wcięcie linii jest usuwane. Gdzie na stronie wolno wstawić wartość, opisuje [compiler/README.md](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji).
 - **Słowa kluczowe:** `fn`, `type`, `return`, `match`, `if`, `else`, `for`, `while`, `in`, `var`, `try`, `as`, `or`, `is`, `not`, `with`, `true`, `false`. Nie mogą być nazwami.
 - **Słowa na początku linii:** `desc`, `doc` i `why` zamieniają resztę linii w tekst dosłowny. Samo `desc` bierze linie z większym wcięciem pod spodem. `example`, `property` i `proof` mają znaczenie tylko w ciele funkcji, a `test` tylko na początku linii bez wcięcia w `tests/`; reszta tej linii to opis.
 

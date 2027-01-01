@@ -24,6 +24,7 @@ mod lexer;
 mod fuse;
 mod gitlib;
 mod graph;
+mod html;
 mod late;
 mod library;
 mod moves;

@@ -9,6 +9,7 @@
 use crate::ast::*;
 use crate::cases::cases;
 use crate::env::*;
+use crate::html::Spot;
 use crate::project::Project;
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -532,11 +533,20 @@ impl<'a> Gen<'a> {
             ExprKind::Str(s) => js_str(s),
             ExprKind::Bool(b) => format!("{}", b),
             ExprKind::Html(segs) => {
+                let mut places = crate::html::known_places(segs).into_iter();
                 let parts: Vec<String> = segs
                     .iter()
                     .map(|s| match s {
-                        HtmlSeg::Lit(t) => format!("$raw({})", js_str(t)),
-                        HtmlSeg::Expr(x) => self.expr(x, cx),
+                        HtmlSeg::Lit(t) => format!("[$html_part, $raw({})]", js_str(t)),
+                        HtmlSeg::Expr(x) => {
+                            let put = match places.next().unwrap() {
+                                Spot::Text => "$html_part",
+                                Spot::Attr => "$html_attr",
+                                Spot::Url => "$html_url",
+                                Spot::Tag => "$html_tag",
+                            };
+                            format!("[{}, {}]", put, self.expr(x, cx))
+                        }
                     })
                     .collect();
                 format!("$html([{}])", parts.join(", "))

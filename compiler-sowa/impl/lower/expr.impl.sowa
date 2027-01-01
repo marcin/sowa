@@ -365,9 +365,13 @@ fn html(c: Ctx, s: Low, parts: List<HtmlPart>) -> MadeVal
   vs = m.value
   var g = m.state
   var d = add_words(new_desc(), [len(parts), len(vs)])
+  spots = html_codes(parts, len(vs))
+  var k = 0
   for p in parts
     match p
-      HtmlValue => d = add_words(d, [1])
+      HtmlValue =>
+        d = add_words(d, [at(spots, k)])
+        k = k + 1
       HtmlText t =>
         r = desc_text(g, add_words(d, [0]), t.text)
         d = r.value
@@ -375,6 +379,23 @@ fn html(c: Ctx, s: Low, parts: List<HtmlPart>) -> MadeVal
   o = put_desc(g, d)
   offset = o.value
   return described(c, o.state, "v_html", offset, vs)
+
+// html.rs: known_places. Kod miejsca czyta v_html z runtime. Po błędzie z check program i tak nie powstaje.
+fn html_codes(parts: List<HtmlPart>, count: Int) -> List<Int>
+  match syntax.places(parts)
+    syntax.Placed p => return p.list.map(x => place_code(x))
+    syntax.Misplaced =>
+      var codes = []
+      while len(codes) < count
+        codes = codes + [4]
+      return codes
+
+fn place_code(p: syntax.Place) -> Int
+  match p
+    syntax.InText => return 1
+    syntax.InAttr => return 2
+    syntax.InUrl => return 3
+    syntax.InTag => return 4
 
 // expr.rs:315
 fn described(c: Ctx, s: Low, name: String, d: Int, vs: List<Val>) -> MadeVal
