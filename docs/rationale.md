@@ -1055,11 +1055,11 @@ Opis: [libraries.md](libraries.md#z-gita), przykład: [transfer](../examples/tra
 
 | Skąd | Co bierzemy | Czego nie |
 |---|---|---|
-| [Zig](https://ziglang.org/devlog/2026/) | adres i hash w pliku projektu, źródła w katalogu projektu | – |
+| [Zig](https://ziglang.org/devlog/2026/) | adres i hash w pliku projektu, źródła pobierane przy pierwszym budowaniu | – |
 | [Go](https://go.dev/blog/supply-chain) | biblioteka to adres repozytorium, bez kont i nazw do zajęcia; ta sama wersja ma zawsze tę samą treść | publicznego dziennika sum: potrzebuje serwera, a dziś wystarcza ponowne pobranie w CI |
 | [Elm](https://discourse.elm-lang.org/t/semver-enforcement/9263) | numer wersji wynika z porównania publicznych typów ([u nas](libraries.md#numer-wersji) razem z warunkami i przykładami) | rejestru |
 | [Unison](https://unison-lang.org/blog/reducing-churn) | o tożsamości kodu decyduje hash treści | kodu poza plikami: git i edytor przestają działać |
-| Cargo | sumy kontrolne w repozytorium | `build.rs`, czyli obcego kodu uruchamianego przy budowaniu, i osobnego pliku lock |
+| Cargo | sumy kontrolne w repozytorium, a źródła poza nim | `build.rs`, czyli obcego kodu uruchamianego przy budowaniu, i osobnego pliku lock |
 | [RubyGems](https://socket.dev/blog/rubygems-adds-bundler-cooldown) | odczekanie kilku dni przed nową wersją (w planie) | kodu uruchamianego przy instalacji |
 | npm | nauczkę: skrypty instalacyjne [wyłączyło domyślnie](https://blogs.abhipanseriya.dev/blog/npm-v12-turns-off-install-scripts-every-other-package-manager-got-there-first) dopiero w wersji 12 | setek małych zależności pośrednich |
 
@@ -1067,22 +1067,25 @@ Własne są dwie rzeczy, które daje sam język. Biblioteka w Sowie nie ma włas
 
 Odrzucone:
 
-- **Hash commita zamiast własnego:** git liczy go domyślnie przez SHA-1, a dla SHA-1 umiano już zrobić dwa różne pliki z tym samym skrótem. Nasz hash da się też policzyć bez gita.
+- **Źródła w repozytorium aplikacji, w `libs/`:** tak było do 2027-01-01. Budowanie nigdy nie potrzebowało sieci, ale PR aplikacji pokazywał cudze pliki: w pierwszym programie na [soweb](https://github.com/sowalang/soweb) 35 z 59 plików i 1912 z 2931 linii. Człowiek ma czytać swój kod, a zmianę biblioteki w `sowa review` i pod linkiem do GitHuba.
+- **Wspólny katalog na źródła w katalogu domowym:** oszczędza jedno pobranie na projekt, ale dokłada miejsce, o którym trzeba wiedzieć. `.sowa/` już jest i można je zawsze usunąć.
+- **Dwa sposoby naraz, z `libs/` i bez:** czytający musiałby wiedzieć, który obowiązuje. Stary wpis daje błąd z gotowym poleceniem.
+- **Sam commit, bez własnego hasha:** git liczy go domyślnie przez SHA-1, a dla SHA-1 umiano już zrobić dwa różne pliki z tym samym skrótem. Nasz hash da się też policzyć bez gita.
 - **SHA-256:** nadal bezpieczny i dopuszczony przez [NIST](https://csrc.nist.gov/projects/crypto-transitions/timelines). SHA-384 jest na zapas: spełnia też ostrzejsze wymagania CNSA 2.0, a kosztuje dłuższą linię w `sowa.toml`.
 - **Podpis zamiast hasha:** podpis mówi, kto wydał wersję, a hash, że to dokładnie te pliki, które ktoś przejrzał. Kto przejmie klucz autora, podpisze też zły kod. Do tego P-256, na którym [stoi dziś Sigstore](https://github.com/sigstore/cosign/issues/5269), i Ed25519 NIST wycofuje [po 2027 roku](https://csrc.nist.gov/projects/crypto-transitions/timelines). Hash nie ma klucza, więc ta zmiana go nie dotyczy.
 - **Własna implementacja ML-DSA w kompilatorze:** błąd w niej byłby groźniejszy niż brak podpisu. Podpisy ma sprawdzać `ssh-keygen`, tak jak przy `sowa review --approve`.
 - **Skompilowane biblioteki w wydaniu albo w repozytorium:** nikt ich nie przeczyta, a [zysk jest mały](libraries.md#gdzie-jest-skompilowana-biblioteka).
 - **Osobny plik lock:** dwa miejsca z tą samą informacją. Wersja w `sowa.toml` jest dokładna, więc nie ma czego wyliczać.
 - **Zakresy wersji (`^1.0`):** program mógłby dostać kod, którego nikt nie zatwierdził.
-- **Źródła poza repozytorium, pobierane przy budowaniu:** budowanie zależałoby od sieci i od tego, czy cudze repozytorium jeszcze istnieje. Ceną są cudze pliki w diffie.
-- **Gałąź albo commit zamiast wersji:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze.
+- **Gałąź albo commit zamiast wersji:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze. Commit stoi więc obok wersji: mówi, gdzie dokładnie leży ten kod.
+- **Nowe pobranie zamiast błędu, gdy pliki nie zgadzają się z hashem:** zniknęłyby zmiany, które ktoś zrobił tam ręcznie.
 - **Adresy `http://`, `ssh://` i `git@…`:** pierwszy da się podmienić po drodze, a pozostałe nie działają u kogoś bez klucza. Kto woli klucz, ustawia to w gicie (`insteadOf`).
 - **Nazwy `sowa-iban` i `lib-iban`:** w kodzie stałoby `sowa_iban.read(…)` albo repozytorium nazywałoby się inaczej niż biblioteka.
 - **Pierwsze wydanie od razu jako 1.0.0:** tak agent wydał [soai](https://github.com/sowalang/soai), a po zmianie nazwy 2.0.0, choć używał jej jeden program. Tak samo `postgres` miał 2.0.3 po jednym dniu, a `iban`, `search` i `slownie` zaczęły od 1.0.0. Numer obiecywał stabilność, której nikt nie sprawdził. Dlatego [zaczyna się od 0.1.0](libraries.md#od-010-do-100), a o 1.0.0 decyduje człowiek. Ceną są osobne reguły dla 0.x.
 
 Koszty:
 
-- `sowa check --ci` potrzebuje sieci i nie przejdzie, gdy repozytorium biblioteki zniknie. Zwykłe `sowa check`, `test` i `build` nadal działają.
+- Świeży klon aplikacji przy pierwszym poleceniu potrzebuje sieci i gita. Gdy repozytorium biblioteki zniknie, nie zbuduje się wcale. Kto ma już źródła w `.sowa/libs/`, pracuje dalej, ale `sowa check --ci` nie przejdzie.
 - Typ z biblioteki nie pilnuje wszystkiego. `iban.Iban` sprawdza tylko zapis, a sumę kontrolną sprawdza dopiero `iban.read`, bo warunek typu nie może wołać funkcji.
 
 ### Numer wersji

@@ -108,6 +108,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           shellcheck install.sh
+          # W tym obrazie nie ma gita, a bibliotekę dla transfer pobrał już krok wyżej.
           docker run --rm -v "$PWD:/repo" -w /repo debian:10-slim home/.local/bin/sowa test examples/transfer
           if docker run --rm -v "$PWD:/repo:ro" -w /repo alpine sh install.sh 2> alpine.txt; then exit 1; fi
           grep musl alpine.txt

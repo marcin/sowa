@@ -536,12 +536,13 @@ impl<'a> Rv<'a> {
             // Biblioteka to cudzy kod w programie, więc stoi na górze, choć sama nie dostaje uprawnień.
             (library::SECTION, Cat::Cap, Cat::Cap, tr("library", "biblioteka")),
         ] {
-            let desc = |e: &Entry| {
+            let git = |e: &'a Entry| gitlib::pin(e).ok().filter(|_| s == library::SECTION && gitlib::is_git(e));
+            let desc = |e: &'a Entry| {
                 if s != library::SECTION {
                     return res_desc(&e.value);
                 }
                 let Some((rust, mut path)) = library::dir(e) else { return val_text(&e.value) };
-                if let Some(pin) = gitlib::pin(e).ok().filter(|_| gitlib::is_git(e)) {
+                if let Some(pin) = git(e) {
                     path = format!("{} {}", pin.url, pin.version);
                 }
                 let rust = if rust { tr(", Rust code: can read files and use the network", ", kod w Ruście: może czytać pliki i łączyć się z siecią") } else { "" };
@@ -556,14 +557,26 @@ impl<'a> Rv<'a> {
                 let loc = at(e.line);
                 match o.iter().find(|x| x.key == e.key) {
                     None if e.line == 0 => {}
-                    None => self.push(cat_new, &e.key, loc, format!("{} {} {}", adj(tr("new", "nowy"), "nowa"), what, desc(e)), None),
+                    None => {
+                        let note = git(e).and_then(|p| gitlib::link(&p, None));
+                        self.push(cat_new, &e.key, loc, format!("{} {} {}", adj(tr("new", "nowy"), "nowa"), what, desc(e)), note)
+                    }
                     Some(x) if val_text(&x.value) != val_text(&e.value) => {
-                        // Wydana wersja nie powinna się zmieniać, więc inny hash przy tym samym numerze to sygnał ataku.
-                        let swapped = gitlib::is_git(e) && desc(x) == desc(e);
-                        let text = if swapped { t!("{}, but with different contents than before", "{}, ale z inną treścią niż dotąd", desc(e)) } else { format!("{}{}{}", desc(x), ARROW, desc(e)) };
+                        let (was, now) = (git(x), git(e));
+                        let same = was.as_ref().zip(now.as_ref()).filter(|_| desc(x) == desc(e)).map(|(a, b)| a.hash == b.hash);
+                        let text = match same {
+                            // Ten sam hash to te same pliki, zmienił się tylko adres, pod którym leżą.
+                            Some(true) => t!("{}, the same contents from commit {}", "{}, ta sama treść z commita {}", desc(e), now.as_ref().unwrap().commit),
+                            // Wydana wersja nie powinna się zmieniać, więc inny hash przy tym samym numerze to sygnał ataku.
+                            Some(false) => t!("{}, but with different contents than before", "{}, ale z inną treścią niż dotąd", desc(e)),
+                            None => format!("{}{}{}", desc(x), ARROW, desc(e)),
+                        };
                         let text = format!("{} {}: {}", adj(tr("changed", "zmieniony"), tr("changed", "zmieniona")), what, text);
-                        let note = gitlib::is_git(e).then(|| t!("what changed in it: sowa review --base REF {}/{}", "co się w niej zmieniło: sowa review --base REF {}/{}", gitlib::DIR, e.key));
-                        self.push(cat_changed, &e.key, loc, text, note)
+                        let note = now.filter(|_| same != Some(true)).map(|p| {
+                            let more = t!("what changed in it: sowa review --base REF {}", "co się w niej zmieniło: sowa review --base REF {}", gitlib::place(e));
+                            gitlib::link(&p, was.as_ref()).map_or(more.clone(), |l| format!("{}\n{}", more, l))
+                        });
+                        self.push(if same == Some(true) { Cat::Plain } else { cat_changed }, &e.key, loc, text, note)
                     }
                     _ => {}
                 }
@@ -1299,6 +1312,11 @@ fn unpack(top: &Path, tree: &str, dir: &Path) -> Result<(), String> {
 
 // Projekt z REF w katalogu tymczasowym; None, gdy w REF go jeszcze nie było.
 fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>, String> {
+    // Źródeł biblioteki z gita nie ma w repozytorium aplikacji, ale jej wpis z REF mówi, skąd wziąć poprzednie.
+    if let Some((app, key)) = gitlib::used_by(root) {
+        let base = load_base(&app, reference, tmp)?;
+        return Ok(base.and_then(|p| p.libs.into_iter().find(|l| l.name == key)).map(|l| l.proj));
+    }
     let prefix = git(root, &["rev-parse", "--show-prefix"]).map_err(|e| t!("sowa review needs a git repository: {}", "sowa review potrzebuje repozytorium git: {}", e))?;
     git(root, &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", reference)])
         .map_err(|_| t!("--base {}: no such commit or branch", "--base {}: nie ma takiego commitu ani gałęzi", reference))?;
@@ -1313,8 +1331,11 @@ fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>
     let dir = repo.join(&prefix);
     unpack(&top, &tree, &dir)?;
     project::rename_old(&dir);
+    gitlib::rename_old(&dir);
+    gitlib::reuse(root, &dir);
     // Biblioteka z tego samego repozytorium też jest z REF, a spoza niego bierze się z dysku.
     let lib = |path: &str| match library::in_repo(&prefix, path) {
+        _ if path.starts_with(gitlib::DIR) => dir.join(path),
         Some(rel) => {
             let dir = repo.join(&rel);
             // Gdy w REF jej nie ma, katalog zostaje pusty i load_with zgłasza brak sowa.toml.

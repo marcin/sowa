@@ -3,4 +3,4 @@
 name = "amount"
 
 [libraries]
-slownie = { git = "https://github.com/sowalang/slownie", version = "0.1.0", hash = "sha384-cc2993d6cb603bb2f4ecd913dc913db6244aacb74be2356f979ccb5a17ab65d69c2e71a30c4d2c9313e6a5d00af8306c" }
+slownie = { git = "https://github.com/sowalang/slownie", version = "0.1.0", commit = "58294ad45437583596a56baa10b46a8eb1915b55", hash = "sha384-cc2993d6cb603bb2f4ecd913dc913db6244aacb74be2356f979ccb5a17ab65d69c2e71a30c4d2c9313e6a5d00af8306c" }

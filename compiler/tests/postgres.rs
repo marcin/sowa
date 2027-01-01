@@ -1,4 +1,4 @@
-// Biblioteka postgres (examples/tasks/libs/postgres) na prawdziwym serwerze: test sam stawia tymczasowy PostgreSQL z hasłem SCRAM
+// Biblioteka postgres (ta z examples/tasks) na prawdziwym serwerze: test sam stawia tymczasowy PostgreSQL z hasłem SCRAM
 // i TLS. Programy szuka w SOWA_PG_BIN, w PATH i tam, gdzie instalują je pakiety. Bez nich test jest pominięty.
 #![cfg(unix)]
 mod wspolne;
@@ -117,7 +117,12 @@ fn server() -> Option<(Server, u16)> {
 }
 
 fn project_for(name: &str, port: u16, more: &str) -> PathBuf {
-    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/tasks/libs/postgres");
+    let tasks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/tasks");
+    let out = sowa(&tasks, &["check"], b"");
+    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    let toml = std::fs::read_to_string(tasks.join("sowa.toml")).unwrap();
+    let version = toml.split("version = \"").nth(1).unwrap().split('"').next().unwrap();
+    let lib = tasks.join(format!(".sowa/libs/postgres-{version}"));
     let toml = format!(
         "[project]\nname = \"baza\"\n\n[libraries]\npostgres = {{ path = {lib:?} }}\n\n[resources]\ndb = {{ type = \"Tcp\", url = \"postgres://sowa@localhost:{port}/postgres\", login_env = \"SOWA_TEST_PG\"{more} }}\n"
     );

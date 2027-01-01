@@ -43,10 +43,15 @@ mod bootstrap {
     use super::*;
     use std::fs;
 
+    // Z .sowa/ tylko biblioteki z gita.
     fn copy(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
         for entry in fs::read_dir(from).unwrap().map(|e| e.unwrap()) {
             if entry.file_name() == ".sowa" {
+                let libs = entry.path().join("libs");
+                if libs.is_dir() {
+                    copy(&libs, &to.join(".sowa/libs"));
+                }
                 continue;
             }
             let target = to.join(entry.file_name());
@@ -59,7 +64,7 @@ mod bootstrap {
     }
 
     // Projekty w katalogu i w jego grupach, np. examples/hello i examples/oi/skates. Do środka projektu nie zagląda,
-    // bo w libs/ są biblioteki.
+    // bo w .sowa/libs/ są biblioteki.
     fn projects(dir: &Path, folder: &str) -> Vec<String> {
         let mut out = Vec::new();
         for entry in fs::read_dir(dir.join(folder)).unwrap().map(|e| e.unwrap()) {
@@ -127,6 +132,10 @@ mod bootstrap {
         let mut examples = projects(&dir, "examples");
         examples.sort();
         assert!(!examples.is_empty());
+        // Brakujące biblioteki z gita pobiera tylko kompilator w Ruście i wypisuje to raz.
+        for e in &examples {
+            check(Path::new(RUST), e, "pl", &dir);
+        }
         for (e, lang) in examples.iter().flat_map(|e| LANGUAGES.map(|l| (e, l))) {
             // Bibliotek w Ruście kompilator w Sowie nie dołącza, ale sprawdza je i mówi to samo.
             if e == "examples/pack" {
@@ -513,64 +522,66 @@ b2 = { type = "Http", fake = "dobra" }
         (
             "biblioteki-z-gita-zle-wpisy",
             &[
-                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\na = { git = \"https://e.pl/a\" }\nb = { git = 5 }\nc = { git = \"https://e.pl/a\", path = \"c\" }\nd = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\", path = \"d\" }\nD = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\ne = { git = \"http://e.pl/e\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nf = { git = \"https://e.pl/lib\", version = \"1.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\ng = { git = \"https://e.pl/lib\", version = \"01.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nh = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha256-00\" }\ni = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\ni = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14ex\" }\nother = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nlib_lib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\", name = \"lib\" }\n"),
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\na = { git = \"https://e.pl/a\" }\nb = { git = 5 }\nc = { git = \"https://e.pl/a\", path = \"c\" }\nd = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\", path = \"d\" }\nD = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\ne = { git = \"http://e.pl/e\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nf = { git = \"https://e.pl/lib\", version = \"1.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\ng = { git = \"https://e.pl/lib\", version = \"01.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nh = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha256-00\" }\ni = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\ni = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14ex\" }\nother = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nlib_lib = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\", name = \"lib\" }\nj = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nk = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be8643\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\nl = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = 5, hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\n"),
                 ("src/main.sowa", SPEC),
                 ("impl/main.impl.sowa", CODE),
-                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\n"),
-                ("libs/lib/src/lib.sowa", "fn double(n: Int) -> Int\n"),
-                ("libs/lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
-                ("libs/other/sowa.toml", "[project]\nname = \"lib\"\n"),
-                ("libs/other/src/lib.sowa", "fn double(n: Int) -> Int\n"),
-                ("libs/other/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
-                ("libs/lib_lib/sowa.toml", "[project]\nname = \"lib\"\n"),
-                ("libs/lib_lib/src/lib.sowa", "fn double(n: Int) -> Int\n"),
-                ("libs/lib_lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                // Bez katalogu kompilator w Ruście pobierałby tę bibliotekę z sieci.
+                (".sowa/libs/i-1.0.0/README.md", ""),
+                (".sowa/libs/lib-1.0.0/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-1.0.0/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-1.0.0/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/other-1.0.0/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/other-1.0.0/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/other-1.0.0/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib_lib-1.0.0/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib_lib-1.0.0/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib_lib-1.0.0/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
             ],
         ),
         (
             "biblioteka-z-gita-w-ruscie",
             &[
-                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-8928bdbdfe19c8bf03574a41e1c9637f3be2d2fa58f509107fe312aa9ba46ac78a23057ad7e91100fd376f072f13386b\" }\n"),
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-8928bdbdfe19c8bf03574a41e1c9637f3be2d2fa58f509107fe312aa9ba46ac78a23057ad7e91100fd376f072f13386b\" }\n"),
                 ("src/main.sowa", SPEC),
                 ("impl/main.impl.sowa", CODE),
-                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\n"),
-                ("libs/lib/src/lib.sowa", "fn double(n: Int) -> Int\n"),
-                ("libs/lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
-                ("libs/lib/rust/Cargo.lock", ""),
+                (".sowa/libs/lib-1.0.0/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-1.0.0/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-1.0.0/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-1.0.0/rust/Cargo.lock", ""),
             ],
         ),
         (
             "biblioteka-z-gita-poza-hashem",
             &[
-                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-1d3f3f270bb530da1d647ab38bf85ddef255cd89af459598d3a5a0617fc9b8d6304bf67a9a98ecaf618a6fea1e71447c\" }\n"),
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-1d3f3f270bb530da1d647ab38bf85ddef255cd89af459598d3a5a0617fc9b8d6304bf67a9a98ecaf618a6fea1e71447c\" }\n"),
                 ("src/main.sowa", SPEC),
                 ("impl/main.impl.sowa", CODE),
-                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\nsrc = \"../../other\"\n"),
-                ("libs/lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib-1.0.0/sowa.toml", "[project]\nname = \"lib\"\nsrc = \"../../../other\"\n"),
+                (".sowa/libs/lib-1.0.0/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
                 ("other/lib.sowa", "fn double(n: Int) -> Int\n"),
             ],
         ),
         (
             "biblioteka-z-gita-ukryte-zrodla",
             &[
-                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-3514c9ce0caa84651c5dd17a96c073028433c330f976c09ca71d939bc5fb5b2629ded0fa45566c55ad4e855c24d03059\" }\n"),
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-3514c9ce0caa84651c5dd17a96c073028433c330f976c09ca71d939bc5fb5b2629ded0fa45566c55ad4e855c24d03059\" }\n"),
                 ("src/main.sowa", SPEC),
                 ("impl/main.impl.sowa", CODE),
-                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\nsrc = \".src\"\n"),
-                ("libs/lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
-                ("libs/lib/.src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-1.0.0/sowa.toml", "[project]\nname = \"lib\"\nsrc = \".src\"\n"),
+                (".sowa/libs/lib-1.0.0/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib-1.0.0/.src/lib.sowa", "fn double(n: Int) -> Int\n"),
             ],
         ),
         (
             "biblioteka-z-gita-nowa-linia",
             &[
-                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\n"),
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", version = \"1.0.0\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\", hash = \"sha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\" }\n"),
                 ("src/main.sowa", SPEC),
                 ("impl/main.impl.sowa", CODE),
-                ("libs/lib/sowa.toml", "[project]\nname = \"lib\"\n"),
-                ("libs/lib/src/lib.sowa", "fn double(n: Int) -> Int\n"),
-                ("libs/lib/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
-                ("libs/lib/docs/a\nb.md", ""),
+                (".sowa/libs/lib-1.0.0/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-1.0.0/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-1.0.0/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib-1.0.0/docs/a\nb.md", ""),
             ],
         ),
         (
