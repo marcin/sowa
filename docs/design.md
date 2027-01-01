@@ -26,12 +26,12 @@ fn apply_discount(total: Money, pct: Percent) -> Money
 
 ### Typy z warunkami
 
-W nawiasie za typem piszesz zwykły warunek. Sprawdzaną wartość oznaczasz **`α`** albo **własną nazwą** (zapis lambdy).
+W nawiasie za typem piszesz zwykły warunek. Sprawdzaną wartość oznaczasz **`value`** albo **własną nazwą** (zapis lambdy).
 
 ```
-type Price    = Money(α > 0)
-type Percent  = Int(α >= 0 && α <= 100)
-type NonEmpty = List(len(α) > 0)
+type Price    = Money(value > 0)
+type Percent  = Int(value >= 0 && value <= 100)
+type NonEmpty = List(len(value) > 0)
 
 type Even  = Int(n => n % 2 == 0)
 type Valid = Order(o => o.total > 0 && len(o.items) > 0)
@@ -39,45 +39,46 @@ type Valid = Order(o => o.total > 0 && len(o.items) > 0)
 
 Reguły:
 
-- `α` zawsze oznacza sprawdzaną wartość i nigdy nie jest zmienną. Kompilator widzi go jak zwykły identyfikator, ale jego znaczenie wynika z miejsca użycia.
-- Własną nazwę wybierasz, gdy warunek jest dłuższy, gdy nazwa coś wyjaśnia albo gdy wolisz pisać z klawiatury. Jeśli ta nazwa koliduje ze zmienną w zasięgu, kompilator zgłasza błąd. Nie zgadujemy.
-- W warunkach używamy zwykłych operatorów i `&&`, w kolejności jak na osi liczbowej: `α >= 0 && α <= 100`.
-- Nie ma zapisu łańcuchowego `0 <= α <= 100`, bo w C, Javie i JS znaczy on co innego.
+- W warunku typu `value` zawsze oznacza sprawdzaną wartość. Poza warunkiem to zwykła nazwa, więc parametr, pole i zmienna mogą się tak nazywać.
+- Gdy w tym miejscu widać też parametr albo zmienną `value`, warunek z `value` jest błędem. Kompilator nie zgaduje, o którą wartość chodzi: `fn pick(value: Int, top: Int(value >= 0))` wymaga innej nazwy pierwszego parametru. Sam parametr może się tak nazywać, bo w swoim typie jeszcze nie jest widoczny: `fn read(value: Int(value >= 0))`.
+- Własną nazwę wybierasz, gdy warunek jest dłuższy albo gdy nazwa coś wyjaśnia. Jeśli ta nazwa koliduje ze zmienną w zasięgu, kompilator zgłasza błąd. Nie zgadujemy.
+- W warunkach używamy zwykłych operatorów i `&&`, w kolejności jak na osi liczbowej: `value >= 0 && value <= 100`.
+- Nie ma zapisu łańcuchowego `0 <= value <= 100`, bo w C, Javie i JS znaczy on co innego.
 - Nie ma zakresów `0..100`, bo w różnych językach inaczej traktują górną granicę.
-- Nie ma predykatów typu `.positive?` czy `.between?`. Piszemy `α > 0`.
-- Formatter może ujednolicić projekt do jednej formy (tylko `α`, tylko nazwy albo obie).
-- W edytorze `α` można wpisać skrótem `\a`, tak jak robi to Lean.
+- Nie ma predykatów typu `.positive?` czy `.between?`. Piszemy `value > 0`.
+- Formatter może ujednolicić projekt do jednej formy (tylko `value`, tylko nazwy albo obie).
+- Do 2027-01-01 sprawdzana wartość nazywała się `α`. Kompilator nadal to czyta i znaczy to samo co `value`, bo mają to w typach wydane wcześniej biblioteki. W nowym kodzie pisz `value` ([dlaczego](rationale-2027.md#value-zamiast-α-w-warunkach-typów-2027-01-01)).
 
 Warunek można napisać bezpośrednio przy parametrze i może on odwoływać się do wcześniejszych parametrów:
 
 ```
-fn slice(list: List, start: Int(α >= 0), end: Int(α > start)) -> List
+fn slice(list: List, start: Int(value >= 0), end: Int(value > start)) -> List
 ```
 
 #### Warunek wyniku
 
-Warunek można też napisać przy typie wyniku. `α` oznacza wtedy wynik, a warunek może odwoływać się do parametrów:
+Warunek można też napisać przy typie wyniku. `value` oznacza wtedy wynik, a warunek może odwoływać się do parametrów:
 
 ```
-fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
+fn apply_discount(total: Money(value >= 0), pct: Percent) -> Money(value <= total)
 
-fn totals(lines: List<Line>(len(α) > 0), discount: Percent) -> Totals(α.gross == α.net + α.vat)
+fn totals(lines: List<Line>(len(value) > 0), discount: Percent) -> Totals(value.gross == value.net + value.vat)
 
-fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status == Issued) | IssueError
+fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.status == Issued) | IssueError
 ```
 
 Przy wyniku z błędami warunek dotyczy tylko wariantu, przy którym stoi. Nie ma osobnego słowa `ensures`: warunek wyniku zapisuje się tak samo jak warunek parametru.
 
 Kompilator próbuje udowodnić warunek wyniku przy każdym `return`. Jeśli nie umie, np. gdy wynik liczy pętla, wstawia sprawdzenie w runtime. `sowa review` pokazuje, które warunki są udowodnione, a które tylko sprawdzane. Niespełniony warunek wyniku to błąd programu, a nie wariant w typie wyniku, bo oznacza błąd w kodzie, a nie w danych.
 
-`sowa test` wywołuje też każdą funkcję ze `src/`, która ma warunek w wyniku i nie ma uprawnień, na 10 zestawach parametrów. Trzy pierwsze są skrajne: najmniejsze wartości (0, pusta lista, dolna granica z typu), ujemne i największe. Pozostałe są losowe. Nie trzeba do tego pisać żadnego testu. Tak wychodzi na jaw również zbyt szeroki typ parametru. Z `total: Money` warunek `α <= total` byłby fałszywy, bo rabat od kwoty ujemnej ją zwiększa:
+`sowa test` wywołuje też każdą funkcję ze `src/`, która ma warunek w wyniku i nie ma uprawnień, na 10 zestawach parametrów. Trzy pierwsze są skrajne: najmniejsze wartości (0, pusta lista, dolna granica z typu), ujemne i największe. Pozostałe są losowe. Nie trzeba do tego pisać żadnego testu. Tak wychodzi na jaw również zbyt szeroki typ parametru. Z `total: Money` warunek `value <= total` byłby fałszywy, bo rabat od kwoty ujemnej ją zwiększa:
 
 ```
 BŁĄD src/discount.sowa:3: warunek wyniku apply_discount
     przypadek 2 z 10:
     total = -1.00
     pct = 25
-    błąd programu: apply_discount: wynik: -0.75 nie jest Money(α <= total) (warunek)
+    błąd programu: apply_discount: wynik: -0.75 nie jest Money(value <= total) (warunek)
     te dane pasują do typów parametrów: popraw kod albo zawęź typ parametru
 ```
 
@@ -121,12 +122,12 @@ Reguły:
 - **Nazwę pomija się, gdy gałąź jej nie używa:** `SentToKsef => return "w KSeF"`. Nieużywana nazwa to błąd, tak jak przy zmiennych.
 - **Gałąź może mieć blok.** Pod `=>` stoi wtedy blok z wcięciem, zakończony `return`, tak jak po `or`.
 - **Nie ma rozkładania na pola w `match`.** Zamiast `ShowInvoice(number: n) =>` jest `ShowInvoice r =>` i `r.number`. To ten sam zapis co przy rekordach i błędach (`Receipt r => return r`).
-- **Pola mogą mieć warunki**, tak jak parametry: `Redirect(to: String(starts_with(α, "/")))` nie przepuści przekierowania na inną domenę.
-- **Warunek może dotyczyć wariantu.** Dla wariantu bez danych wystarczy `==`: `Invoice(α.status == Issued)`. Dla wariantu z danymi jest `is`: `Invoice(α.status is SentToKsef)`, tak jak w `if input is not Percent`.
+- **Pola mogą mieć warunki**, tak jak parametry: `Redirect(to: String(starts_with(value, "/")))` nie przepuści przekierowania na inną domenę.
+- **Warunek może dotyczyć wariantu.** Dla wariantu bez danych wystarczy `==`: `Invoice(value.status == Issued)`. Dla wariantu z danymi jest `is`: `Invoice(value.status is SentToKsef)`, tak jak w `if input is not Percent`.
 - **Nazwa wariantu jest unikalna w projekcie, a gdy `src/` ma [katalogi](#katalogi-w-src), to w katalogu.** Tworzenie wartości i `match` używają samej nazwy, bez `Route.`, więc dwa typy z wariantem `NotFound` to błąd kompilacji.
 - **Błędy to też warianty**, więc mogą nieść dane: `KsefRejected(reason: String)`.
 - **Gałąź może objąć całą unię, jeśli ta ma nazwę.** `IssueError e => ...` obsługuje wszystkie warianty `IssueError`. Nowy wariant w `IssueError` nie psuje tej gałęzi, ale psuje każdy `match`, który rozpisuje jego warianty, np. w funkcji z komunikatami dla użytkownika.
-- **`as` zawęża unię.** `invoice = find_invoice(number, db) as Invoice or return NotFound(...)` zostawia tylko wariant `Invoice`, a `invoice as Invoice(α.status == Issued) or ...` sprawdza przy tym warunek.
+- **`as` zawęża unię.** `invoice = find_invoice(number, db) as Invoice or return NotFound(...)` zostawia tylko wariant `Invoice`, a `invoice as Invoice(value.status == Issued) or ...` sprawdza przy tym warunek.
 
 ### Zmienne: bez `let`, z `var`
 
@@ -184,7 +185,7 @@ pct = input as Percent
 `sowa check` sprawdza warunek wszędzie tam, gdzie wartość wchodzi w typ z warunkiem: w argumencie funkcji, w polu rekordu (także w `with`) i w wyniku. Sprawdzenie przez `as` albo `if` wystarczy, żeby kompilator wiedział, że warunek zachodzi:
 
 ```
-fn discount(price: Money(α >= 0), pct: Percent) -> Money(α <= price)
+fn discount(price: Money(value >= 0), pct: Percent) -> Money(value <= price)
 
 discount(200, 150)      // błąd: discount ma parametr pct: Percent, a 150 nigdy nie pasuje
 discount(200, n)        // uwaga: discount ma parametr pct: Percent, a nie wiadomo, czy n pasuje
@@ -196,7 +197,7 @@ if n >= 0 && n <= 100
 - **Uwaga** jest wtedy, gdy kompilator nie wie, czy warunek zachodzi. Program się zbuduje, a warunku pilnuje przy każdym wywołaniu. Uwagę usuwa `as … or` albo `if`, a czasem zawężenie typu parametru, z którego ta wartość pochodzi.
 - Przy wyniku jest tylko błąd. Wyniki, których nie udało się udowodnić, pokazuje `sowa review`.
 
-Warunek w typie parametru może używać wcześniejszych parametrów, np. `fn between(low: Int, high: Int(α >= low))`. Własnej nazwy parametru ani późniejszych w nim nie ma: wartość, której dotyczy, to zawsze `α`.
+Warunek w typie parametru może używać wcześniejszych parametrów, np. `fn between(low: Int, high: Int(value >= low))`. Własnej nazwy parametru ani późniejszych w nim nie ma: wartość, której dotyczy, to zawsze `value`.
 
 O tekście spoza programu, np. z `body as Config`, mówi osobna sekcja: [Dane z zewnątrz](#dane-z-zewnątrz-json-i-formularz).
 
@@ -828,7 +829,7 @@ ksef  = { type = "Http", fake = "ksef_fake" }
 ```
 
 ```
-fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status == Issued) | IssueError
+fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.status == Issued) | IssueError
   example
     line = LineForm(name: "Usługa", quantity: "1", unit_net: "100", vat: "23")
     form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@firma.pl", lines: [line])
@@ -1039,7 +1040,7 @@ slownie = { path = "../slownie" }
 i używa jej funkcji, typów i wariantów zawsze z nazwą biblioteki. Nie ma `import`:
 
 ```
-fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
+fn label(total: Money(value >= 0 && value <= 999999999), code: String) -> String
   match slownie.currency(code)
     slownie.UnknownCurrency => return "nieznana waluta"
     slownie.Currency c => return "Słownie: " + slownie.amount_in(total, c)
@@ -1090,10 +1091,10 @@ $ sowa review --base main
 Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 
   [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Mailer (mail: smtp.firma.pl:587)
-  [2] osłabienie      Percent        src/types.sowa:5      α <= 100  →  α <= 1000
+  [2] osłabienie      Percent        src/types.sowa:5      value <= 100  →  value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
-  [4] rozszerzenie    read_nip       src/types.sowa:24     parametr: String(len(α) <= 20)  →  String
+  [4] rozszerzenie    read_nip       src/types.sowa:24     parametr: String(len(value) <= 20)  →  String
   [5] zwykłe          line_net       src/invoice.sowa:38   nowy example
 
 Opisy do przejrzenia (docs.lock): user/invoices.md#rabat
@@ -1210,7 +1211,7 @@ Funkcja ma trzy grupy oddzielone pustą linią, żeby się nie zlewały. Kolejno
 Przykłady są osobno, bo to kod, a nie tekst. Czyta się je inaczej niż opis, a przy kilku przykładach opis ginąłby w grupie.
 
 ```
-fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status == Issued) | IssueError
+fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.status == Issued) | IssueError
   doc user/invoices.md#wystawianie-faktury
   why decisions/002-gapless-numbering.md
   why decisions/003-separate-sending.md
@@ -1220,7 +1221,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 ```
 
 ```
-fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
+fn apply_discount(total: Money(value >= 0), pct: Percent) -> Money(value <= total)
   desc Odejmuje rabat procentowy od kwoty.
   doc discounts.md#naliczanie-rabatu
   why decisions/discount-on-gross.md
@@ -1240,9 +1241,9 @@ Brakującą grupę się pomija, bez podwójnych pustych linii. W typie z polami 
 Przed `fn` zawsze stoi pusta linia, żeby `desc` poprzedniej definicji nie zlewał się z sygnaturą funkcji. Typy mogą stać jeden pod drugim, także z opisem:
 
 ```
-type Percent  = Int(α >= 0 && α <= 100)
+type Percent  = Int(value >= 0 && value <= 100)
   desc Rabat procentowy, od 0 do 100 włącznie.
-type Quantity = Int(α > 0)
+type Quantity = Int(value > 0)
   desc Liczba sztuk na pozycji.
 
 fn apply_discount(total: Money, pct: Percent) -> Money
@@ -1296,10 +1297,10 @@ błąd: src/invoice.sowa:50: nie umiem udowodnić, że zawsze totals(lines, disc
 ```
 
 - **Co mówi dowód.** Warunek zachodzi dla wszystkich wartości z typów parametrów, a po drodze nic się nie psuje: żadnego dzielenia przez zero, pozycji poza listą ani wartości, która nie pasuje do typu. Linia `proof` przechodzi to samo sprawdzenie typów co ciało funkcji.
-- **Muszą istnieć dane.** Gdy żadna wartość nie spełnia warunków w typach parametrów, np. `Int(α > 0 && α < 0)`, `proof` jest błędem, bo niczego by nie sprawdzał.
+- **Muszą istnieć dane.** Gdy żadna wartość nie spełnia warunków w typach parametrów, np. `Int(value > 0 && value < 0)`, `proof` jest błędem, bo niczego by nie sprawdzał.
 - **Czego nie mówi.** Program może przerwać działanie, gdy liczba wyjdzie poza zakres. Dowód nie zagląda też do funkcji z pętlą, z rekurencją i z uprawnieniami. O ich wyniku wie tylko to, co mówi typ, a zgodności z typem pilnuje runtime.
 - **Do czego się nadaje.** Do liczb całkowitych, kwot, wariantów, rekordów i prostych działań na listach. Dla `Float`, treści tekstów i HTML oraz wyników pętli zostaje `property`.
-- **Kwota może mieć ułamki grosza.** Jeśli twierdzenie zachodzi tylko dla pełnych groszy, musi to mówić typ: `type Cents = Money(round(α, 2) == α)`.
+- **Kwota może mieć ułamki grosza.** Jeśli twierdzenie zachodzi tylko dla pełnych groszy, musi to mówić typ: `type Cents = Money(round(value, 2) == value)`.
 - **Zamiana `proof` na `property` to osłabienie**, więc `sowa review` pokazuje ją na górze. Zamiana w drugą stronę to zwykła zmiana.
 - **`sowa test` liczy `proof` na 100 losowych przypadkach**, tak samo jak `property`. Gdyby kompilator pomylił się w dowodzie, jest szansa, że wyjdzie to tutaj.
 

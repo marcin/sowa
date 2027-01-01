@@ -1,7 +1,7 @@
 desc Paczki i zamawianie kuriera. Tylko ten moduł rozmawia z kurierem.
 
 type Paczka
-  numer: Int(α > 0)
+  numer: Int(value > 0)
   nadana: Bool
 
 type Odbior = Odebrane
@@ -24,7 +24,7 @@ fn nadaj(numer: Int, db: Db, clock: Clock, kurier: Http) -> Nadanie | NoPaczka |
     nadaj(paczka.numer, db, clock, kurier) == Nadana
     nadaj(paczka.numer, db, clock, kurier) == JuzNadana
 
-fn zamow_kuriera(paczka: Int(α >= 0), clock: Clock, kurier: Http) -> Odbior | KurierZawiodl
+fn zamow_kuriera(paczka: Int(value >= 0), clock: Clock, kurier: Http) -> Odbior | KurierZawiodl
   desc
     Zleca kurierowi odbiór i co 100 ms pyta o stan, aż będzie gotowe, najdłużej 10 sekund.
     Paczka 0 to zlecenie próbne.

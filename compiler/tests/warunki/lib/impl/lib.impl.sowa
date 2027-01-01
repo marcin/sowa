@@ -1,2 +1,2 @@
-fn next(n: Int) -> Int(α > n)
+fn next(n: Int) -> Int(value > n)
   return n

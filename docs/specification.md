@@ -18,7 +18,7 @@ Plik w `src/` to specyfikacja modułu. Są w nim typy, sygnatury, dokumentacja i
 
 ```
 // src/invoice.sowa
-fn totals(lines: List<Line>(len(α) > 0), discount: Percent) -> Totals(α.gross == α.net + α.vat)
+fn totals(lines: List<Line>(len(value) > 0), discount: Percent) -> Totals(value.gross == value.net + value.vat)
   desc Sumy netto, VAT i brutto dla całej faktury.
   doc user/invoices.md#sumy-i-zaokrąglenia
   why decisions/001-vat-on-rate-total.md
@@ -32,7 +32,7 @@ Plik o tej samej nazwie w `impl/`, z rozszerzeniem `.impl.sowa`, zawiera ciała.
 
 ```
 // impl/invoice.impl.sowa
-fn totals(lines: List<Line>(len(α) > 0), discount: Percent) -> Totals(α.gross == α.net + α.vat)
+fn totals(lines: List<Line>(len(value) > 0), discount: Percent) -> Totals(value.gross == value.net + value.vat)
   var net = 0
   var vat = 0
   for rate in distinct(lines.map(l => l.vat))
@@ -77,10 +77,10 @@ $ sowa review --base main
 Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 
   [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Mailer (mail: smtp.firma.pl:587)
-  [2] osłabienie      Percent        src/types.sowa:5      α <= 100  →  α <= 1000
+  [2] osłabienie      Percent        src/types.sowa:5      value <= 100  →  value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
-  [4] rozszerzenie    read_nip       src/types.sowa:24     parametr: String(len(α) <= 20)  →  String
+  [4] rozszerzenie    read_nip       src/types.sowa:24     parametr: String(len(value) <= 20)  →  String
   [5] zwykłe          line_net       src/invoice.sowa:38   nowy example
 
 Kod (impl/): 3 pliki, 120 linii, nie wymaga przeglądu.
@@ -138,7 +138,7 @@ Jeśli agent pisze i kod, i testy, testy niczego nie dowodzą: agent może popra
 
 Sam `example` to słaba specyfikacja: sprawdza jeden przypadek, a kod można do niego dopasować. Dlatego specyfikacja ma cztery poziomy:
 
-- **warunek wyniku**, np. `-> Totals(α.gross == α.net + α.vat)`: kompilator próbuje go udowodnić, a jeśli nie umie, sprawdza go w runtime; `sowa test` sprawdza go też na losowych danych,
+- **warunek wyniku**, np. `-> Totals(value.gross == value.net + value.vat)`: kompilator próbuje go udowodnić, a jeśli nie umie, sprawdza go w runtime; `sowa test` sprawdza go też na losowych danych,
 - **`proof`**, np. `proof apply_discount(price, 0) == price`: warunek dla wszystkich danych; gdy kompilator go nie udowodni, `sowa check` kończy się błędem ([jak to działa](design.md#dowody-proof)),
 - **`property`**, np. `property totals(lines, discount).net <= totals(lines, 0).net`: warunek dla dowolnych danych, sprawdzany na danych generowanych z typów,
 - **`example`**: jeden konkretny przypadek, najłatwiejszy do przeczytania.
@@ -150,7 +150,7 @@ Do tego `sowa test`:
 
 ## Czego to nie załatwi
 
-Błędów w logice, których specyfikacja nie opisuje, np. kto może oznaczyć fakturę jako zapłaconą. Człowiek ufa specyfikacji: jeśli ona ma dziurę, kod też ją ma. Rzeczy krytyczne trzeba wynosić do typów, np. `Invoice(α.owner == user.id)`, bo wtedy sprawdza je kompilator. Moduły, w których to nie wystarcza, można czytać (zob. niżej).
+Błędów w logice, których specyfikacja nie opisuje, np. kto może oznaczyć fakturę jako zapłaconą. Człowiek ufa specyfikacji: jeśli ona ma dziurę, kod też ją ma. Rzeczy krytyczne trzeba wynosić do typów, np. `Invoice(value.owner == user.id)`, bo wtedy sprawdza je kompilator. Moduły, w których to nie wystarcza, można czytać (zob. niżej).
 
 ## Czytanie kodu
 

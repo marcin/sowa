@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use wspolne::*;
 
 const LIB_TOML: &str = "[project]\nname = \"lib\"\nsrc = \"src\"\nimpl = \"impl\"\n";
-const LIB_SRC: &str = "fn double(n: Int(α >= 0)) -> Int\n  example double(2) == 4\n";
-const LIB_IMPL: &str = "fn double(n: Int(α >= 0)) -> Int\n  return helper(n) * 2\n\nfn helper(n: Int) -> Int\n  return n\n";
+const LIB_SRC: &str = "fn double(n: Int(value >= 0)) -> Int\n  example double(2) == 4\n";
+const LIB_IMPL: &str = "fn double(n: Int(value >= 0)) -> Int\n  return helper(n) * 2\n\nfn helper(n: Int) -> Int\n  return n\n";
 const APP_TOML: &str = "[project]\nname = \"app\"\nsrc = \"src\"\nimpl = \"impl\"\ndocs = \"docs\"\n\n[libraries]\nlib = { path = \"../lib\" }\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
 const APP_SRC: &str = "fn main(terminal: Terminal)\n\nfn f(n: Int) -> String\n  example f(3) == \"6\"\n";
 const APP_IMPL: &str =
@@ -139,7 +139,7 @@ fn biblioteki_nie_da_sie_uruchomic() {
     }
 }
 
-const TYPES_SRC: &str = r#"type Even = Int(α % 2 == 0)
+const TYPES_SRC: &str = r#"type Even = Int(value % 2 == 0)
 type Color = Red | Green | Mix(a: Int, b: Even)
 type Failure = Empty | TooLong(max: Int)
 
@@ -463,7 +463,7 @@ fn add_pobiera_biblioteke_i_zapisuje_hash() {
 fn add_zmienia_wersje() {
     let dir = remote("wersje", &[]);
     release(&dir, "v1.9.0", &LIB_SRC.replace("  example", "  desc Dwa razy.\n  example"));
-    release(&dir, "v1.10.0", &LIB_SRC.replace("α >= 0", "α >= 1").replace("fn double", "// nowe\nfn double"));
+    release(&dir, "v1.10.0", &LIB_SRC.replace("value >= 0", "value >= 1").replace("fn double", "// nowe\nfn double"));
     good(&dir, &["add", URL, "1.9.0"]);
     commit(&dir.join("app"));
     // Bez podanej wersji najnowsza to 1.10.0, a nie 1.9.0. Zła nowa wersja niczego nie zmienia.
@@ -471,8 +471,8 @@ fn add_zmienia_wersje() {
     bad(&dir, &["add", URL], "https://przyklad.invalid/lib 1.10.0 ma błędy:\n  impl/lib.impl.sowa:");
     assert_eq!(toml(&dir), before);
     good(&dir, &["check"]);
-    std::fs::write(dir.join("lib/impl/lib.impl.sowa"), LIB_IMPL.replace("α >= 0", "α >= 1")).unwrap();
-    release(&dir, "v1.11.0", &LIB_SRC.replace("α >= 0", "α >= 1"));
+    std::fs::write(dir.join("lib/impl/lib.impl.sowa"), LIB_IMPL.replace("value >= 0", "value >= 1")).unwrap();
+    release(&dir, "v1.11.0", &LIB_SRC.replace("value >= 0", "value >= 1"));
     let said = good(&dir, &["add", URL]);
     assert!(said.contains("lib 1.9.0 → 1.11.0") && said.contains("sowa review --base HEAD libs/lib"), "{}", said);
     assert_eq!(toml(&dir).matches("lib = ").count(), 1);
@@ -554,8 +554,8 @@ fn podmiana_biblioteki_jest_widoczna() {
 
 // ---------- numer wersji ----------
 
-const API_SRC: &str = r#"type Even = Int(α % 2 == 0)
-type Small = Int(α <= 10)
+const API_SRC: &str = r#"type Even = Int(value % 2 == 0)
+type Small = Int(value <= 10)
 type Failure = Empty | TooLong(max: Int)
 
 type Item
@@ -565,7 +565,7 @@ type Item
 fn parse(s: String) -> Item | Failure
   example parse("") == Empty
 
-fn size(n: Int(α >= 0), m: Int) -> Int(α >= 0)
+fn size(n: Int(value >= 0), m: Int) -> Int(value >= 0)
   example size(2, 1) == 2
 
 fn limit(n: Small) -> Int
@@ -575,7 +575,7 @@ const API_IMPL: &str = r#"fn parse(s: String) -> Item | Failure
     return Empty
   return Item(name: s, n: 2)
 
-fn size(n: Int(α >= 0), m: Int) -> Int(α >= 0)
+fn size(n: Int(value >= 0), m: Int) -> Int(value >= 0)
   return n
 
 fn limit(n: Small) -> Int
@@ -625,11 +625,11 @@ fn wersja_gdy_aplikacje_moga_przestac_dzialac() {
         ("usunieta", &[("fn limit(n: Small) -> Int\n", ""), ("  return n\n\n  return n\n", "  return n\n")], "psuje aplikacje  limit", "limit"),
         ("parametr", &[("m: Int)", "m: Int, k: Int)"), ("size(2, 1)", "size(2, 1, 0)")], "nowy parametr k: Int", "size"),
         ("nazwa-parametru", &[("m: Int)", "k: Int)")], "usunięty parametr m", "size"),
-        ("kolejnosc", &[("n: Int(α >= 0), m: Int", "m: Int, n: Int(α >= 0)"), ("size(2, 1)", "size(1, 2)")], "kolejność parametrów: n, m  →  m, n", "size"),
-        ("ostrzejszy-parametr", &[("n: Int(α >= 0)", "n: Int(α >= 1)")], "parametr n: α >= 0  →  α >= 1", "size"),
-        ("luzniejszy-wynik", &[("-> Int(α >= 0)", "-> Int")], "osłabienie", "size"),
-        ("ostrzejszy-typ-parametru", &[("α <= 10", "α <= 9")], "psuje aplikacje  Small", "Small"),
-        ("luzniejszy-typ-wyniku", &[("type Even = Int(α % 2 == 0)", "type Even = Int")], "osłabienie", "Even"),
+        ("kolejnosc", &[("n: Int(value >= 0), m: Int", "m: Int, n: Int(value >= 0)"), ("size(2, 1)", "size(1, 2)")], "kolejność parametrów: n, m  →  m, n", "size"),
+        ("ostrzejszy-parametr", &[("n: Int(value >= 0)", "n: Int(value >= 1)")], "parametr n: value >= 0  →  value >= 1", "size"),
+        ("luzniejszy-wynik", &[("-> Int(value >= 0)", "-> Int")], "osłabienie", "size"),
+        ("ostrzejszy-typ-parametru", &[("value <= 10", "value <= 9")], "psuje aplikacje  Small", "Small"),
+        ("luzniejszy-typ-wyniku", &[("type Even = Int(value % 2 == 0)", "type Even = Int")], "osłabienie", "Even"),
         ("wariant", &[("type Failure = Empty", "type Failure = Empty | Bad")], "nowy wariant Bad", "Failure"),
         ("pole", &[("  n: Even\n", "  n: Even\n  m: Int\n"), ("n: 2)", "n: 2, m: 1)")], "nowe pole m: Int", "Item"),
         ("przyklad", &[("size(2, 1) == 2", "size(3, 1) == 3")], "usunięty test", "size"),
@@ -648,9 +648,9 @@ fn wersja_gdy_aplikacje_dzialaja_dalej() {
     let patch = "Wersja: 1.0.2 (ostatnia to 1.0.1), bo nie zmienia tego, co biblioteka obiecuje aplikacjom\n";
     let all: &[(&str, &[(&str, &str)], &str, &str)] = &[
         ("nowa", &[("== Empty\n", "== Empty\n\nfn twice(n: Int) -> Int\n"), ("n: 2)\n", "n: 2)\n\nfn twice(n: Int) -> Int\n  return n * 2\n")], "nowa funkcja", "twice"),
-        ("szerszy-parametr", &[("n: Int(α >= 0), m", "n: Int(α >= -5), m"), ("  return n\n\nfn limit", "  return 2\n\nfn limit")], "rozszerzenie", "size"),
-        ("szerszy-typ-parametru", &[("α <= 10", "α <= 11")], "osłabienie", "Small"),
-        ("ostrzejszy-wynik", &[("-> Int(α >= 0)", "-> Int(α >= 1)"), ("  return n\n\nfn limit", "  return 2\n\nfn limit")], "ostrzejszy warunek", "size"),
+        ("szerszy-parametr", &[("n: Int(value >= 0), m", "n: Int(value >= -5), m"), ("  return n\n\nfn limit", "  return 2\n\nfn limit")], "rozszerzenie", "size"),
+        ("szerszy-typ-parametru", &[("value <= 10", "value <= 11")], "osłabienie", "Small"),
+        ("ostrzejszy-wynik", &[("-> Int(value >= 0)", "-> Int(value >= 1)"), ("  return n\n\nfn limit", "  return 2\n\nfn limit")], "ostrzejszy warunek", "size"),
     ];
     std::thread::scope(|s| {
         for (name, changes, line, sym) in all {
@@ -674,10 +674,10 @@ fn wersja_liczy_sie_od_ostatniego_wydania() {
     git(&lib, &["tag", "v1.10.0"]);
     assert!(review_lib(&lib).contains("Wersja: 1.10.1 (ostatnia to 1.10.0)"));
     // Zmiana, która psuje aplikacje, jest już w HEAD, ale nikt jej nie wydał.
-    std::fs::write(lib.join("src/lib.sowa"), LIB_SRC.replace("α >= 0", "α >= 1")).unwrap();
-    std::fs::write(lib.join("impl/lib.impl.sowa"), LIB_IMPL.replace("α >= 0", "α >= 1")).unwrap();
+    std::fs::write(lib.join("src/lib.sowa"), LIB_SRC.replace("value >= 0", "value >= 1")).unwrap();
+    std::fs::write(lib.join("impl/lib.impl.sowa"), LIB_IMPL.replace("value >= 0", "value >= 1")).unwrap();
     commit(&lib);
-    std::fs::write(lib.join("impl/lib.impl.sowa"), LIB_IMPL.replace("α >= 0", "α >= 1").replace("* 2", "+ n")).unwrap();
+    std::fs::write(lib.join("impl/lib.impl.sowa"), LIB_IMPL.replace("value >= 0", "value >= 1").replace("* 2", "+ n")).unwrap();
     let text = review_lib(&lib);
     assert!(!text.contains("psuje aplikacje  ") && text.contains("Wersja: 2.0.0 (ostatnia to 1.10.0), bo może zepsuć aplikacje: double\n"), "{}", text);
     // Tag z innej gałęzi nie jest ostatnim wydaniem, ale numer jest zajęty.
@@ -712,7 +712,7 @@ fn wersja_probna_nie_przechodzi_sama_na_1_0_0() {
     };
     let twice = "\n\nfn twice(n: Int) -> Int\n";
     for (text, want) in [
-        (with(&LIB_SRC.replace("α >= 0", "α >= 1"), &LIB_IMPL.replace("α >= 0", "α >= 1")), "0.2.0 (ostatnia to 0.1.1), bo może zepsuć aplikacje: double\n"),
+        (with(&LIB_SRC.replace("value >= 0", "value >= 1"), &LIB_IMPL.replace("value >= 0", "value >= 1")), "0.2.0 (ostatnia to 0.1.1), bo może zepsuć aplikacje: double\n"),
         (with(&format!("{}{}", LIB_SRC.trim_end(), twice), &format!("{}{}  return n * 2\n", LIB_IMPL.trim_end(), twice)), "0.2.0 (ostatnia to 0.1.1), bo daje aplikacjom więcej: twice\n"),
         (with(LIB_SRC, &LIB_IMPL.replace("* 2", "+ n")), "0.1.2 (ostatnia to 0.1.1), bo nie zmienia"),
     ] {
@@ -727,14 +727,14 @@ fn wersja_tylko_w_repozytorium_biblioteki() {
     git(&dir, &["init", "-q"]);
     commit(&dir);
     git(&dir, &["tag", "v1.0.0"]);
-    std::fs::write(dir.join("lib/src/lib.sowa"), LIB_SRC.replace("α >= 0", "α >= 1")).unwrap();
-    std::fs::write(dir.join("lib/impl/lib.impl.sowa"), LIB_IMPL.replace("α >= 0", "α >= 1")).unwrap();
+    std::fs::write(dir.join("lib/src/lib.sowa"), LIB_SRC.replace("value >= 0", "value >= 1")).unwrap();
+    std::fs::write(dir.join("lib/impl/lib.impl.sowa"), LIB_IMPL.replace("value >= 0", "value >= 1")).unwrap();
     let text = review_lib(&dir.join("lib"));
     assert!(text.contains("[1] psuje aplikacje  double") && !text.contains("Wersja"), "{}", text);
     // Ta sama zmiana w aplikacji jest zwykła, bo wszystkie wywołania sprawdza sowa check.
     let app = dir.join("app");
-    std::fs::write(app.join("src/main.sowa"), APP_SRC.replace("f(n: Int)", "f(n: Int(α >= 0))")).unwrap();
-    std::fs::write(app.join("impl/main.impl.sowa"), APP_IMPL.replace("f(n: Int)", "f(n: Int(α >= 0))")).unwrap();
+    std::fs::write(app.join("src/main.sowa"), APP_SRC.replace("f(n: Int)", "f(n: Int(value >= 0))")).unwrap();
+    std::fs::write(app.join("impl/main.impl.sowa"), APP_IMPL.replace("f(n: Int)", "f(n: Int(value >= 0))")).unwrap();
     let out = sowa(&app, &["review", "--base", "HEAD"], b"").text();
     assert!(out.contains("zwykłe") && !out.contains("psuje aplikacje"), "{}", out);
 }

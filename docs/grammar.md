@@ -14,7 +14,7 @@ Zapis:
 
 - **Wcięcia** robi się spacjami. Tabulator to błąd. Blok to linie z większym wcięciem niż linia nad nim. Linia z mniejszym wcięciem musi wrócić dokładnie do wcięcia któregoś z otwartych bloków.
 - **Komentarz** to `//` do końca linii. Pusta linia i linia z samym komentarzem nic nie znaczą.
-- **Nazwa** zaczyna się literą albo `_`, a dalej ma litery, cyfry i `_`. Litery mogą być spoza ASCII, np. `α`.
+- **Nazwa** zaczyna się literą albo `_`, a dalej ma litery, cyfry i `_`. Litery mogą być spoza ASCII, np. `ż`.
 - **Liczby:** `42` to `Int`, a `12.50` bierze typ z miejsca, w którym stoi: `Money` albo `Float`, a bez tego `Float` (zob. [design.md](design.md#liczby-int-float-money)). Nie ma zapisu `1e3`, `0x10`, `.5` ani `1_000`.
 - **Tekst** to `"..."` w jednej linii, ze znakami specjalnymi `\n`, `\t`, `\r`, `\"` i `\\`.
 - **Html:** `html"<b>{name}</b>"` w jednej linii albo `html"` na końcu linii, a pod nim linie aż do linii, która po wcięciu zaczyna się od `"`. W `{...}` stoi wyrażenie. Wspólne wcięcie linii jest usuwane. Gdzie na stronie wolno wstawić wartość, opisuje [compiler/README.md](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji).
@@ -48,10 +48,10 @@ typ_wyr     = typ_człon { "|" typ_człon }
 typ_człon   = [ biblioteka "." ] nazwa [ "<" typ_wyr { "," typ_wyr } ">" ] [ "(" reszta ")" ]
 reszta      = nazwa ":" typ_wyr { "," nazwa ":" typ_wyr }     // pola wariantu
             | nazwa "=>" wyr                                   // warunek z własną nazwą
-            | wyr                                              // warunek z α
+            | wyr                                              // warunek z value
 ```
 
-Pierwsza postać to alias, zawężenie albo unia (`type Percent = Int(α >= 0 && α <= 100)`, `type Route = Home | Show(number: String)`). Druga to rekord z polami w bloku. Po `=` może stać tylko typ w jednej linii, łamany przed `|`.
+Pierwsza postać to alias, zawężenie albo unia (`type Percent = Int(value >= 0 && value <= 100)`, `type Route = Home | Show(number: String)`). Druga to rekord z polami w bloku. Po `=` może stać tylko typ w jednej linii, łamany przed `|`.
 
 ## Funkcje
 

@@ -106,7 +106,7 @@ fn doubled(n: Int) -> Int | NoSize
 fn tags(names: List<String>) -> List<Tag>
   return names.map(n => Tag(name: n, mark: mark_of(n, 0), size: sizes(len(n))))
 
-fn renamed(t: Tag, name: String) -> Tag(α.name == name && α.mark == t.mark)
+fn renamed(t: Tag, name: String) -> Tag(value.name == name && value.mark == t.mark)
   if name == ""
     return t with mark: Text(text: "x"), name: name
   return t with name: name
@@ -129,7 +129,7 @@ fn strict(m: Mixed) -> Int
   return m as Int
 
 fn narrow(m: Mixed) -> Int
-  return m as Int(α < 100) or -1
+  return m as Int(value < 100) or -1
 
 fn read_point(text: String) -> Point | Start
   return text as Point or Start

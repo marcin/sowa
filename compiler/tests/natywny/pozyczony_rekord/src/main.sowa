@@ -1,6 +1,6 @@
 type Frame
   text: String
-  duration: Int(α > 0)
+  duration: Int(value > 0)
 
 type Glyph
   frames: List<Frame>

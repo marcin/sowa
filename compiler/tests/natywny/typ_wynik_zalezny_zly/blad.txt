@@ -1,1 +1,1 @@
-błąd programu: shrink: wynik: [] nie jest List<Int>(len(α) > len(xs)) (warunek)
+błąd programu: shrink: wynik: [] nie jest List<Int>(len(value) > len(xs)) (warunek)

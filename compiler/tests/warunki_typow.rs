@@ -8,26 +8,26 @@ use wspolne::*;
 const TOML: &str = "[project]\nname = \"warunki\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nrandom = { type = \"Random\" }\n";
 const MAIN: &str = "fn main(terminal: Terminal, random: Random)\n";
 const TYPES: &str = "
-type Percent = Int(α >= 0 && α <= 100)
+type Percent = Int(value >= 0 && value <= 100)
 type Status = Issued | Paid
 type Line
-  quantity: Int(α > 0)
+  quantity: Int(value > 0)
   name: String
 type Invoice
   status: Status
   number: Int
 
-fn discount(price: Money(α >= 0), pct: Percent) -> Money(α >= 0 && α <= price)
+fn discount(price: Money(value >= 0), pct: Percent) -> Money(value >= 0 && value <= price)
   return price * (100 - pct) / 100
 
-fn pay(invoice: Invoice(α.status == Issued)) -> Invoice(α.status == Paid)
+fn pay(invoice: Invoice(value.status == Issued)) -> Invoice(value.status == Paid)
   return invoice with status: Paid
 
-fn first(xs: List<Int>(len(α) > 0)) -> Int
+fn first(xs: List<Int>(len(value) > 0)) -> Int
   return at(xs, 0)
 
-type Half = Float(α >= 0.5)
-type Code = String(matches(α, \"[0-9]+\"))
+type Half = Float(value >= 0.5)
+type Code = String(matches(value, \"[0-9]+\"))
 
 fn above(x: Half) -> Float
   return x
@@ -35,7 +35,7 @@ fn above(x: Half) -> Float
 fn code(c: Code) -> String
   return c
 
-fn between(low: Int, high: Int(α >= low)) -> Int
+fn between(low: Int, high: Int(value >= low)) -> Int
   return high - low
 ";
 
@@ -69,12 +69,12 @@ fn number() -> Money
   return discount(200, 150)  // błąd: discount ma parametr pct: Percent, a 150 nigdy nie pasuje
 
 fn named() -> Money
-  return discount(pct: 5, price: -1)  // błąd: discount ma parametr price: Money(α >= 0), a -1 nigdy nie pasuje
+  return discount(pct: 5, price: -1)  // błąd: discount ma parametr price: Money(value >= 0), a -1 nigdy nie pasuje
 
 fn earlier() -> Int
-  return between(5, 4)  // błąd: between ma parametr high: Int(α >= low), a 4 nigdy nie pasuje
+  return between(5, 4)  // błąd: between ma parametr high: Int(value >= low), a 4 nigdy nie pasuje
 
-fn in_lambda(xs: List<Money(α >= 0)>) -> List<Money>
+fn in_lambda(xs: List<Money(value >= 0)>) -> List<Money>
   return xs.map(x => discount(x, 101))  // błąd: discount ma parametr pct: Percent, a 101 nigdy nie pasuje
 
 fn constant() -> Float
@@ -83,11 +83,11 @@ fn constant() -> Float
 fn letters() -> String
   return code(\"abc\")  // błąd: code ma parametr c: Code, a \"abc\" nigdy nie pasuje
 
-fn in_variable(xs: List<Money(α >= 0)>) -> List<Money>
+fn in_variable(xs: List<Money(value >= 0)>) -> List<Money>
   cut = x => discount(1, 200)  // błąd: discount ma parametr pct: Percent, a 200 nigdy nie pasuje
   return xs.map(cut)
 
-fn in_loop(xs: List<Money(α >= 0)>) -> Money
+fn in_loop(xs: List<Money(value >= 0)>) -> Money
   var sum = discount(0, 0)
   for x in xs
     sum = sum + discount(x, 0 - 1)  // błąd: discount ma parametr pct: Percent, a 0 - 1 nigdy nie pasuje
@@ -106,19 +106,19 @@ fn counted(xs: List<Int>) -> Int
   return i
 
 fn field() -> Line
-  return Line(quantity: 0, name: \"a\")  // błąd: Line ma pole quantity: Int(α > 0), a 0 nigdy nie pasuje
+  return Line(quantity: 0, name: \"a\")  // błąd: Line ma pole quantity: Int(value > 0), a 0 nigdy nie pasuje
 
 fn changed(line: Line) -> Line
-  return line with quantity: -2  // błąd: Line ma pole quantity: Int(α > 0), a -2 nigdy nie pasuje
+  return line with quantity: -2  // błąd: Line ma pole quantity: Int(value > 0), a -2 nigdy nie pasuje
 
-fn paid(invoice: Invoice(α.status == Paid)) -> Invoice
-  return pay(invoice)  // błąd: pay ma parametr invoice: Invoice(α.status == Issued), a invoice nigdy nie pasuje
+fn paid(invoice: Invoice(value.status == Paid)) -> Invoice
+  return pay(invoice)  // błąd: pay ma parametr invoice: Invoice(value.status == Issued), a invoice nigdy nie pasuje
 
 fn empty() -> Int
-  return first([])  // błąd: first ma parametr xs: List<Int>(len(α) > 0), a [] nigdy nie pasuje
+  return first([])  // błąd: first ma parametr xs: List<Int>(len(value) > 0), a [] nigdy nie pasuje
 
-fn result(price: Money(α >= 0)) -> Money(α <= price)
-  return price + 1  // błąd: result ma wynik Money(α <= price), a to, co tu zwraca, nigdy nie pasuje
+fn result(price: Money(value >= 0)) -> Money(value <= price)
+  return price + 1  // błąd: result ma wynik Money(value <= price), a to, co tu zwraca, nigdy nie pasuje
 ",
     );
 }
@@ -132,7 +132,7 @@ fn calls(n: Int, xs: List<Int>, invoice: Invoice) -> Money
   a = discount(200, n)  // uwaga: discount ma parametr pct: Percent, a nie wiadomo, czy n pasuje
   b = first(xs)  // uwaga: a nie wiadomo, czy xs pasuje
   c = pay(invoice)  // uwaga: a nie wiadomo, czy invoice pasuje
-  d = Line(quantity: n, name: \"a\")  // uwaga: Line ma pole quantity: Int(α > 0), a nie wiadomo, czy n pasuje
+  d = Line(quantity: n, name: \"a\")  // uwaga: Line ma pole quantity: Int(value > 0), a nie wiadomo, czy n pasuje
   return a
 
 // 0.1 + 0.2 to trochę więcej niż 0.3, ale tego solver nie liczy.
@@ -177,7 +177,7 @@ fn checked(n: Int, invoice: Invoice) -> Money | Paid
   a = discount(200, pct)
   if n >= 0 && n <= 100
     b = discount(200, n)
-  unpaid = invoice as Invoice(α.status == Issued) or return Paid
+  unpaid = invoice as Invoice(value.status == Issued) or return Paid
   c = pay(unpaid)
   d = pay(invoice with status: Issued)
   return a
@@ -218,7 +218,7 @@ fn collected(xs: List<Int>) -> Int
       three = replace_at(three, x, 0)
   return first(three) + all_big(big) + len(counts)
 
-fn counted_in(counts: Map<Int, Int(α > 0)>, x: Int) -> Map<Int, Int(α > 0)>
+fn counted_in(counts: Map<Int, Int(value > 0)>, x: Int) -> Map<Int, Int(value > 0)>
   return put(counts, x, 1)
 
 fn all_big(xs: List<Int>) -> Int
@@ -228,7 +228,7 @@ fn drawn(random: Random) -> Money
   return discount(1, random.int(1, 100)) + discount(1, random.int(max: 7, min: 3))
 
 // Do tego miejsca program nie dochodzi.
-fn never(n: Int(α > 0)) -> Money
+fn never(n: Int(value > 0)) -> Money
   if n < 0
     return discount(1, 150)
   return 0
@@ -248,7 +248,7 @@ fn za_duzo_sciezek() {
 // Testów w tests/ check nie ocenia: mogą wołać funkcję ze złą wartością celowo.
 #[test]
 fn biblioteka_i_testy() {
-    const SPEC: &str = "type Percent = Int(α >= 0 && α <= 100)\n\nfn cut(pct: Percent) -> Int\nfn bad() -> Int\n";
+    const SPEC: &str = "type Percent = Int(value >= 0 && value <= 100)\n\nfn cut(pct: Percent) -> Int\nfn bad() -> Int\n";
     const IMPL: &str = "fn cut(pct: Percent) -> Int\n  return 100 - pct\n\nfn bad() -> Int\n  return cut(150)\n";
     let app = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { path = \"../lib\" }\n";
     let dir = files(
@@ -272,22 +272,89 @@ fn biblioteka_i_testy() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-// Warunek w typie parametru widzi tylko wcześniejsze parametry, a wartość swojego to α.
+// Warunek w typie parametru widzi tylko wcześniejsze parametry, a wartość swojego to value.
 #[test]
 fn nazwa_parametru_w_jego_warunku() {
     check(
         "warunki-nazwa",
         "
-fn own(pct: Int(pct >= 0)) -> Int  // błąd: nieznana nazwa pct; w typie parametru jego wartość to α
+fn own(pct: Int(pct >= 0)) -> Int  // błąd: nieznana nazwa pct; w typie parametru jego wartość nazywa się `value`
   return pct
 
-fn later(low: Int(α <= high), high: Int) -> Int  // błąd: nieznana nazwa high
+fn later(low: Int(value <= high), high: Int) -> Int  // błąd: nieznana nazwa high
   return high - low
 
-fn other(pct: Int(n => n >= 0), more: Int(α >= pct)) -> Int
+fn other(pct: Int(n => n >= 0), more: Int(value >= pct)) -> Int
   return more - pct
 ",
     );
+}
+
+// Gdy w warunku widać też parametr albo zmienną value, nie wiadomo, o którą wartość chodzi.
+// Nie ma tego problemu z polem, z typem samego parametru i z typem, który stoi w przypisaniu zmiennej.
+#[test]
+fn druga_nazwa_value() {
+    check(
+        "warunki-value",
+        "
+type Small = Int(value <= 9)
+type Span
+  value: Int(value >= 0)
+  top: Int(value > 3)
+
+fn own(value: Int(value >= 0), n: Int(r => r > 1)) -> Small
+  return 1
+
+fn result(value: Int) -> Int(value >= 0)  // błąd: w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej
+  return 1
+
+fn named(value: Int, x: Int(r => r <= value)) -> Int  // błąd: w warunku typu `value` to sprawdzana wartość
+  return x
+
+fn local(n: Int) -> Int
+  value = n + 1
+  small = n as Int(value > 2) or 3  // błąd: w warunku typu `value` to sprawdzana wartość
+  return small + value
+
+fn fine(n: Int) -> Int
+  value = n as Int(value > 2) or 3
+  return value
+
+fn type_name(value: Int) -> Small | NoValue
+  return value as Small or return NoValue
+",
+    );
+}
+
+// Wydane wcześniej biblioteki mają α zamiast value. To ten sam typ, także dla sowa review.
+#[test]
+fn stary_zapis_z_alfa() {
+    let new = "type Percent = Int(value >= 0 && value <= 100)\n\nfn main(terminal: Terminal)\n\nfn cut(low: Int, pct: Percent) -> Int(value >= low)\n  example cut(1, 2) == 3\n";
+    let code = "fn main(terminal: Terminal)\n  terminal.write(to_string(cut(5, 20)))\n\nfn cut(low: Int, pct: Percent) -> Int(value >= low)\n  return low + pct\n";
+    let old = |text: &str| text.replace("value", "α");
+    let toml = "[project]\nname = \"alfa\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
+    let dir = files("warunki-alfa", &[("sowa.toml", toml), ("src/main.sowa", &old(new)), ("impl/main.impl.sowa", &old(code))]);
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").current_dir(&dir).args(["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    std::fs::write(dir.join(".gitignore"), ".sowa/\n").unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "a"]);
+    let run = || {
+        let all = [["check"], ["test"], ["run"]].map(|args| sowa(&dir, &args, b""));
+        all.map(|out| (out.code, String::from_utf8(out.stdout).unwrap(), out.stderr))
+    };
+    let before = run();
+    assert!(before.iter().all(|(code, ..)| *code == Some(0)) && before[2].1 == "25", "{before:?}");
+    std::fs::write(dir.join("src/main.sowa"), new).unwrap();
+    std::fs::write(dir.join("impl/main.impl.sowa"), code).unwrap();
+    assert_eq!(run(), before);
+    let out = sowa(&dir, &["review", "--base", "main"], b"");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.code == Some(0) && !text.contains("Percent") && !text.contains("cut"), "{text}{}", out.stderr);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // Błędu w miejscu, do którego program może dojść, pilnuje też sam program.

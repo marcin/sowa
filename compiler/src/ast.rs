@@ -481,14 +481,17 @@ pub fn quote(s: &str) -> String {
     out
 }
 
-// Warunek z parametrem `from` jako warunek z α.
+// Sprawdzana wartość w warunku typu, np. `Int(value >= 0)`.
+pub const VALUE: &str = "value";
+
+// Warunek z parametrem `from` jako warunek z value.
 pub fn rename(e: &Expr, from: &str) -> Expr {
-    if from == "α" {
+    if from == VALUE {
         return e.clone();
     }
     subst(e, &|n| {
         (n == from).then(|| Expr {
-            kind: ExprKind::Ident("α".into()),
+            kind: ExprKind::Ident(VALUE.into()),
             line: e.line,
         })
     })
@@ -791,7 +794,7 @@ mod tests {
                             ..
                         } => Cond { param, named: true, expr: *x },
                         expr => Cond {
-                            param: "α".into(),
+                            param: VALUE.into(),
                             named: false,
                             expr,
                         },
@@ -817,7 +820,7 @@ mod tests {
                 1 => ExprKind::Dec("0.5".into()),
                 2 => ExprKind::Str("a \"b\" \\ {c}\n".into()),
                 3 => ExprKind::Bool(self.below(2) == 0),
-                4 | 5 => ExprKind::Ident(["a", "b", "α"][self.below(3) as usize].into()),
+                4 | 5 => ExprKind::Ident(["a", "b", VALUE][self.below(3) as usize].into()),
                 6 => ExprKind::List((0..self.below(3)).map(|_| self.expr(depth - 1)).collect()),
                 7 => ExprKind::Call {
                     name: "f".into(),

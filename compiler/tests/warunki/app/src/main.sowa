@@ -1,28 +1,28 @@
 desc Warunki wyniku na losowych danych. Funkcje z grupy „złe” mają nie przejść, a z „bez danych” nie są sprawdzane.
 
-type Percent = Int(α >= 0 && α <= 100)
+type Percent = Int(value >= 0 && value <= 100)
 type Missing = Absent
 
 fn main(terminal: Terminal, db: Db)
 
 // ---- dobre ----
 
-fn rebate(price: Money(α >= 0), pct: Percent) -> Money(α <= price)
+fn rebate(price: Money(value >= 0), pct: Percent) -> Money(value <= price)
   example rebate(200, 25) == 150
 
-fn between(lo: Int, hi: Int(α > lo)) -> Int(α > lo && α <= hi)
+fn between(lo: Int, hi: Int(value > lo)) -> Int(value > lo && value <= hi)
 
-fn answer() -> Int(α == 42)
+fn answer() -> Int(value == 42)
 
 type Totals
   net: Money
   vat: Money
   gross: Money
 
-fn totals(net: Money, vat: Money) -> Totals(α.gross == α.net + α.vat)
+fn totals(net: Money, vat: Money) -> Totals(value.gross == value.net + value.vat)
 
 // Nazwy parametrów takie jak w kodzie, który tworzy kompilator.
-fn mixed(p: Int, r: Int, i: Int, x: Map<String, Int>) -> Int(α >= p)
+fn mixed(p: Int, r: Int, i: Int, x: Map<String, Int>) -> Int(value >= p)
 
 // Typy, które zawierają same siebie.
 
@@ -33,62 +33,62 @@ type Comment
   quotes: List<Comment>
   links: List<Comment>
 type Expr = Add(l: Expr, r: Expr) | Mul(l: Expr, r: Expr) | Neg(e: Expr) | Num(n: Int)
-type Kids = Item(n: Int) | Group(of: List<Kids>(len(α) >= 1))
+type Kids = Item(n: Int) | Group(of: List<Kids>(len(value) >= 1))
 
-fn depth(t: Tree) -> Int(α >= 1)
+fn depth(t: Tree) -> Int(value >= 1)
 
-fn comments(c: Comment) -> Int(α >= 1)
+fn comments(c: Comment) -> Int(value >= 1)
 
-fn size(e: Expr) -> Int(α >= 1)
+fn size(e: Expr) -> Int(value >= 1)
 
-fn items(k: Kids) -> Int(α >= 1)
+fn items(k: Kids) -> Int(value >= 1)
 
 // ---- złe ----
 
 // Dla ujemnej ceny rabat ją podnosi.
-fn discount(price: Money, pct: Percent) -> Money(α <= price)
+fn discount(price: Money, pct: Percent) -> Money(value <= price)
   example discount(200, 25) == 150
 
-fn half(n: Int(α >= 3 && α <= 3)) -> Int(α * 2 == n)
+fn half(n: Int(value >= 3 && value <= 3)) -> Int(value * 2 == n)
 
-fn share(total: Money(α >= 0), parts: Int(α >= 0)) -> Money(α <= total)
+fn share(total: Money(value >= 0), parts: Int(value >= 0)) -> Money(value <= total)
 
 fn capped(n: Int) -> Percent
 
-fn found(n: Int) -> Int(α > 0) | Missing
+fn found(n: Int) -> Int(value > 0) | Missing
 
-fn wrong_totals(net: Money, vat: Money) -> Totals(α.gross == α.net + α.vat)
+fn wrong_totals(net: Money, vat: Money) -> Totals(value.gross == value.net + value.vat)
 
 // ---- skrajne kwoty: każda z tych funkcji nie zgadza się tylko dla jednej ----
 
-fn lowest(x: Money(α >= 0.07 && α <= 0.29)) -> Money(α != 0.07)
+fn lowest(x: Money(value >= 0.07 && value <= 0.29)) -> Money(value != 0.07)
 
-fn highest(x: Money(α >= 0.07 && α <= 0.29)) -> Money(α != 0.29)
+fn highest(x: Money(value >= 0.07 && value <= 0.29)) -> Money(value != 0.29)
 
-fn above(x: Money(α > 0.07 && α < 0.29)) -> Money(α != 0.08)
+fn above(x: Money(value > 0.07 && value < 0.29)) -> Money(value != 0.08)
 
-fn below(x: Money(α > 0.07 && α < 0.29)) -> Money(α != 0.28)
+fn below(x: Money(value > 0.07 && value < 0.29)) -> Money(value != 0.28)
 
-fn half_cent(x: Money(α >= 0.005 && α <= 1.115)) -> Money(α != 0.01)
+fn half_cent(x: Money(value >= 0.005 && value <= 1.115)) -> Money(value != 0.01)
 
-fn half_cent_top(x: Money(α >= 0.005 && α <= 1.115)) -> Money(α != 1.11)
+fn half_cent_top(x: Money(value >= 0.005 && value <= 1.115)) -> Money(value != 1.11)
 
-fn negative(x: Money(α < -5)) -> Money(α != -5.01)
+fn negative(x: Money(value < -5)) -> Money(value != -5.01)
 
-fn nonnegative(x: Money(α >= 0)) -> Money(α != 0)
+fn nonnegative(x: Money(value >= 0)) -> Money(value != 0)
 
 // ---- bez danych ----
 
 type Chain
   next: Chain
 
-fn chain(c: Chain) -> Int(α > 0)
+fn chain(c: Chain) -> Int(value > 0)
 
-fn code(c: String(len(α) == 6 && α == "abcdef")) -> Int(α > 6)
+fn code(c: String(len(value) == 6 && value == "abcdef")) -> Int(value > 6)
 
-fn tiny(x: Money(α > 0 && α < 0.01)) -> Money(α > 1)
+fn tiny(x: Money(value > 0 && value < 0.01)) -> Money(value > 1)
 
-fn known(s: String) -> Int(α > 4) | Missing
+fn known(s: String) -> Int(value > 4) | Missing
 
 // Uprawnienia nie da się wylosować.
-fn saved(n: Int, db: Db) -> Int(α > n)
+fn saved(n: Int, db: Db) -> Int(value > n)

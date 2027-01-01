@@ -2,20 +2,20 @@ desc Typy wspólne dla całej aplikacji.
 why design.md#kwoty
 why design.md#dane-z-formularza
 
-type Quantity = Int(α > 0)
+type Quantity = Int(value > 0)
   desc Liczba sztuk na pozycji.
-type NetPrice = Money(α >= 0)
+type NetPrice = Money(value >= 0)
   desc Cena jednostkowa netto w złotych.
-type Name     = String(len(trim(α)) > 0 && len(α) <= 200)
-type Email    = String(valid_email(α))
-type Nip      = String(len(α) == 10 && only_digits(α) && nip_checksum_ok(α))
+type Name     = String(len(trim(value)) > 0 && len(value) <= 200)
+type Email    = String(valid_email(value))
+type Nip      = String(len(value) == 10 && only_digits(value) && nip_checksum_ok(value))
   desc Numer NIP: 10 cyfr, bez kresek i spacji, z poprawną sumą kontrolną.
   why design.md#nip
 
 type VatRate = Vat23 | Vat8 | Vat5 | Vat0
   doc user/invoices.md#stawki-vat
 
-fn vat_percent(rate: VatRate) -> Int(α >= 0 && α <= 23)
+fn vat_percent(rate: VatRate) -> Int(value >= 0 && value <= 23)
   example vat_percent(Vat23) == 23
   example vat_percent(Vat0) == 0
 

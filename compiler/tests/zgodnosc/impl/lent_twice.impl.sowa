@@ -79,14 +79,14 @@ fn size_of(word: String) -> Int
     return 0
   return len(word)
 
-fn last_mark(marks: List<String>, i: Int(α >= 0)) -> String
+fn last_mark(marks: List<String>, i: Int(value >= 0)) -> String
   if i >= len(marks)
     return "?"
   if i == len(marks) - 1
     return at(marks, i)
   return last_mark(marks, i + 1)
 
-fn at_most_marks(marks: List<String>, i: Int) -> Int(α <= len(marks))
+fn at_most_marks(marks: List<String>, i: Int) -> Int(value <= len(marks))
   if i > len(marks)
     return at_most_marks(marks, i - 8)
   return i
@@ -150,5 +150,5 @@ fn joined_same(word: String) -> String
   b = less_text(word, word + "b")
   return a + "|" + b + "|" + less_text(first: word + "b", second: word)
 
-fn no_worse(marks: List<String>, more: List<String>) -> Int(α <= len(more))
+fn no_worse(marks: List<String>, more: List<String>) -> Int(value <= len(more))
   return common_marks(marks, more)

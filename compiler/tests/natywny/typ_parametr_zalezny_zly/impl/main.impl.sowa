@@ -1,4 +1,4 @@
-fn between(lo: Int, hi: Int(α > lo)) -> Int
+fn between(lo: Int, hi: Int(value > lo)) -> Int
   return hi - lo
 
 fn main(terminal: Terminal)

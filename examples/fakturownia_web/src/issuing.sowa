@@ -21,9 +21,9 @@ type LineField = LineName | LineQuantity | LinePrice | LineVat
 // InvalidLine niesie dane: numer pozycji (od 1) i pole, żeby komunikat wskazał,
 // co poprawić, np. „Pozycja 2: nieprawidłowa ilość”.
 type IssueError = InvalidBuyerName | InvalidNip | InvalidEmail | EmptyInvoice
-  | InvalidLine(position: Int(α > 0), field: LineField) | NumberingFailed
+  | InvalidLine(position: Int(value > 0), field: LineField) | NumberingFailed
 
-fn read_line(form: LineForm, position: Int(α > 0)) -> Line | IssueError
+fn read_line(form: LineForm, position: Int(value > 0)) -> Line | IssueError
   desc Sprawdza jedną pozycję z formularza.
 
   example read_line(LineForm(name: "Usługa", quantity: "2", unit_net: "50", vat: "23"), 1)
@@ -39,7 +39,7 @@ fn read_buyer(form: InvoiceForm) -> Buyer | IssueError
     read_buyer(form) == InvalidNip
 
 // Db i Clock, bez Http: wystawienie faktury niczego nie wysyła do KSeF (decyzja 001).
-fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status == Issued) | IssueError
+fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.status == Issued) | IssueError
   doc user/invoices.md#wystawianie-faktury
   why decisions/001-ksef-separate-step.md
 

@@ -75,7 +75,6 @@
         { "include": "#fn-def" },
         { "include": "#type-def" },
         { "include": "#keyword" },
-        { "include": "#alpha" },
         { "include": "#capability" },
         { "include": "#type-name" },
         { "include": "#call" },
@@ -116,11 +115,6 @@
           "match": "\\b(true|false)\\b"
         }
       ]
-    },
-    "alpha": {
-      "comment": "α: wartość, której dotyczy warunek w typie.",
-      "name": "variable.language.alpha.sowa",
-      "match": "α"
     },
     "capability": {
       "comment": "Wbudowane uprawnienia: parametry, bez których funkcja nie ma dostępu do bazy, zegara, sieci ani plików.",

@@ -1,6 +1,6 @@
 // visible to nazwy zmiennych widoczne w tym miejscu, a own to te z najbliższego zakresu: gdy się skończy,
 // przestają być widoczne. in_cond: warunek typu, in_test: krok testu, który może uruchomić run_main.
-// param to parametr, którego typ jest teraz sprawdzany: w swoim warunku to α, a nie nazwa.
+// param to parametr, którego typ jest teraz sprawdzany: w swoim warunku to value, a nie nazwa.
 type Uses
   env: names.Env
   path: String
@@ -162,12 +162,17 @@ fn type_uses(s: Uses, shape: TypeExpr) -> Uses
         out = types_uses(out, t.args)
       match t.cond
         NoCond => return out
-        Cond c => return cond_uses(out, c)
+        Cond c => return cond_uses(out, c, t.line)
 
-fn cond_uses(s: Uses, cond: Cond) -> Uses
+fn cond_uses(s: Uses, cond: Cond, line: Int) -> Uses
   outer = s.own
   was = s.in_cond
-  inner = s with own: [], in_cond: true
+  var inner = s with own: [], in_cond: true
+  if is_visible(s, "value") && has_key(moves.expr_names(cond.test), "value")
+    inner = told(inner, line, Text(
+      en: "in a type condition `value` is the value being checked; give the other `value` a different name",
+      pl: "w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej",
+    ))
   return back_to(expr_uses(show(inner, cond.param), cond.test), outer) with in_cond: was
 
 fn is_type_name(env: names.Env, name: String) -> Bool
@@ -441,8 +446,8 @@ fn arg_name(a: Arg) -> String
 fn name_hint(s: Uses, name: String) -> Text
   if name == s.param
     return Text(
-      en: "; in the type of a parameter its value is α",
-      pl: "; w typie parametru jego wartość to α",
+      en: "; in the type of a parameter its value is called `value`",
+      pl: "; w typie parametru jego wartość nazywa się `value`",
     )
   match name
     "break" => return Text(

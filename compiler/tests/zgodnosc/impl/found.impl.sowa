@@ -9,12 +9,12 @@ fn labelled(name: String) -> String
     return s.note + ": " + to_string(size)
   return "?"
 
-fn placed(seen: List<Shade>, x: Shade(contains(seen, α))) -> Int
+fn placed(seen: List<Shade>, x: Shade(contains(seen, value))) -> Int
   if x is Number
     return len(seen)
   return 0
 
-fn chosen_shade(seen: List<Shade>, i: Int) -> Shade(contains(seen, α))
+fn chosen_shade(seen: List<Shade>, i: Int) -> Shade(contains(seen, value))
   if i < len(seen)
     return at(seen, i)
   return Number(n: i)

@@ -1,11 +1,11 @@
-type Pos = Int(α > 0)
-type NonEmpty = List<Int>(len(α) > 0)
+type Pos = Int(value > 0)
+type NonEmpty = List<Int>(len(value) > 0)
 type Positives = List<Pos>
-type Few = List<String(len(α) > 0)>(xs => len(xs) <= 3)
-type Grid = List<NonEmpty>(len(α) > 0)
+type Few = List<String(len(value) > 0)>(xs => len(xs) <= 3)
+type Grid = List<NonEmpty>(len(value) > 0)
 
 type Order
-  items: List<Int(α > 0)>(len(α) > 0)
+  items: List<Int(value > 0)>(len(value) > 0)
   tags: Few
 
 fn head(xs: NonEmpty) -> Int
@@ -14,10 +14,10 @@ fn head(xs: NonEmpty) -> Int
 fn total(xs: Positives) -> Int
   return sum(xs)
 
-fn inline(xs: List<Int(α > 0)>(len(α) > 0)) -> Int
+fn inline(xs: List<Int(value > 0)>(len(value) > 0)) -> Int
   return sum(xs) + len(xs)
 
-fn under(n: Int, xs: List<Int(α < n)>(len(α) == n)) -> List<Int(α < n)>(len(α) == n)
+fn under(n: Int, xs: List<Int(value < n)>(len(value) == n)) -> List<Int(value < n)>(len(value) == n)
   if n == 0
     return []
   return xs.reverse()

@@ -84,22 +84,22 @@ fn f(n: &str, xs: Vec<E>) -> E {
 
 type Scope = Vec<(String, T)>;
 
-const TYPES: &str = "type Percent = Int(α >= 0 && α <= 100)
-type Kind = Low | High | Part(n: Int(α > 0), m: Money(α >= 0))
+const TYPES: &str = "type Percent = Int(value >= 0 && value <= 100)
+type Kind = Low | High | Part(n: Int(value > 0), m: Money(value >= 0))
 type Rec
-  a: Int(α >= 0)
+  a: Int(value >= 0)
   b: Money
-  c: Int(α >= -5 && α <= 5)
+  c: Int(value >= -5 && value <= 5)
 type Tot
   x: Int
-  y: Int(α >= 0)
+  y: Int(value >= 0)
   sum: Int
-type Good = Tot(α.sum == α.x + α.y)
+type Good = Tot(value.sum == value.x + value.y)
 type Box
   r: Rec
   o: Int | NoValue
   xs: List<Int>
-type Both = List<Money(round(α, 0) == α && α > 100)> | List<Money>
+type Both = List<Money(round(value, 0) == value && value > 100)> | List<Money>
 
 fn main()
 ";
@@ -108,39 +108,39 @@ const JSON: &str = r#""{\"a\": 5, \"b\": 1.5, \"c\": 0}""#;
 
 const PARAMS: [(T, &str); 37] = [
     (T::Int, "Int"),
-    (T::Int, "Int(α >= 0)"),
-    (T::Int, "Int(α > 0)"),
-    (T::Int, "Int(α != 0)"),
-    (T::Int, "Int(α >= -3 && α <= 3)"),
-    (T::Int, "Int(α == 7 || α == 10)"),
+    (T::Int, "Int(value >= 0)"),
+    (T::Int, "Int(value > 0)"),
+    (T::Int, "Int(value != 0)"),
+    (T::Int, "Int(value >= -3 && value <= 3)"),
+    (T::Int, "Int(value == 7 || value == 10)"),
     (T::Int, "Percent"),
     (T::Money, "Money"),
-    (T::Money, "Money(α >= 0)"),
-    (T::Money, "Money(α > 0)"),
-    (T::Money, "Money(α <= 0)"),
-    (T::Money, "Money(α >= 0 && α <= 1)"),
-    (T::Money, "Money(round(α, 2) == α)"),
-    (T::Money, "Money(round(α, 1) == α && α >= 0)"),
+    (T::Money, "Money(value >= 0)"),
+    (T::Money, "Money(value > 0)"),
+    (T::Money, "Money(value <= 0)"),
+    (T::Money, "Money(value >= 0 && value <= 1)"),
+    (T::Money, "Money(round(value, 2) == value)"),
+    (T::Money, "Money(round(value, 1) == value && value >= 0)"),
     (T::Bool, "Bool"),
     (T::Ints, "List<Int>"),
-    (T::Ints, "List<Int(α > 0)>(len(α) > 0)"),
-    (T::Moneys, "List<Money(α >= 0)>"),
+    (T::Ints, "List<Int(value > 0)>(len(value) > 0)"),
+    (T::Moneys, "List<Money(value >= 0)>"),
     (T::Recs, "List<Rec>"),
     (T::Rec, "Rec"),
     (T::Kind, "Kind"),
     (T::Opt, "Int | NoValue"),
-    (T::Mix, "Int(α > 0) | Money(α <= 1)"),
+    (T::Mix, "Int(value > 0) | Money(value <= 1)"),
     (T::Mix, "Int | Money"),
     (T::Str, "String"),
-    (T::Str, "String(len(α) > 0)"),
+    (T::Str, "String(len(value) > 0)"),
     (T::Map, "Map<String, Int>"),
     (T::Tot, "Good"),
     (T::Tot, "Tot"),
     (T::Float, "Float"),
-    (T::Float, "Float(α >= 0.5)"),
+    (T::Float, "Float(value >= 0.5)"),
     (T::MaybeF, "Float | NoValue"),
     (T::Lists, "List<List<Int>>"),
-    (T::Lists, "List<List<Int(α > 0)>>"),
+    (T::Lists, "List<List<Int(value > 0)>>"),
     (T::Box, "Box"),
     (T::Res, "Int | NoKey | NotANumber"),
     (T::Both, "Both"),
@@ -308,7 +308,7 @@ impl Gen {
         }
         if self.p(10) {
             let text = if self.p(60) { o(JSON) } else { self.expr(s, T::Str, 0) };
-            return o(format!("({} as Rec{} or Rec(a: 1, b: 2, c: 0))", text, if self.p(50) { self.limit(s, "α.a") } else { String::new() }));
+            return o(format!("({} as Rec{} or Rec(a: 1, b: 2, c: 0))", text, if self.p(50) { self.limit(s, "value.a") } else { String::new() }));
         }
         let d = d.saturating_sub(1);
         if self.p(35) && let Some(r) = self.var(s, T::Rec) {
@@ -334,7 +334,7 @@ impl Gen {
             return o(format!("{}.xs", b));
         }
         if t == T::Ints && !self.safe && self.p(10) {
-            let limit = self.limit(s, "α");
+            let limit = self.limit(s, "value");
             return o(format!("(\"[5, -2]\" as List<Int{}> or [{}])", limit, self.expr(s, T::Int, 0)));
         }
         if d == 0 || self.p(25) {
@@ -511,7 +511,7 @@ impl Gen {
                 None => self.expr(s, T::Bool, 0),
             },
             17 => {
-                let limit = self.limit(s, "α");
+                let limit = self.limit(s, "value");
                 let (x, ty) = match self.n(3) {
                     0 => (self.expr(s, T::Int, d), format!("Int{}", limit)),
                     1 => (self.expr(s, T::Ints, d), format!("List<Int{}>", limit)),
@@ -592,9 +592,9 @@ impl Gen {
                 8 => {
                     let (n, x, v, w) = (self.name("v"), self.name("v"), self.name("v"), self.name("v"));
                     let (e, to, ty) = match self.n(3) {
-                        0 => (self.expr(&s, T::Ints, 1), T::Ints, format!("List<Int(α < {})>", n)),
-                        1 => (self.expr(&s, T::Lists, 1), T::Lists, format!("List<List<Int(α < {})>>", n)),
-                        _ => (o(JSON), T::Rec, format!("Rec(α.a < {})", n)),
+                        0 => (self.expr(&s, T::Ints, 1), T::Ints, format!("List<Int(value < {})>", n)),
+                        1 => (self.expr(&s, T::Lists, 1), T::Lists, format!("List<List<Int(value < {})>>", n)),
+                        _ => (o(JSON), T::Rec, format!("Rec(value.a < {})", n)),
                     };
                     let (y, z) = (self.expr(&s, T::Int, 0), self.expr(&s, ret, 0));
                     out.push_str(&format!("{}var {} = {}\n{}{} = {}\n", pad, n, y, pad, x, e));
@@ -954,7 +954,7 @@ impl Gen {
                 let (t, text) = PARAMS[self.n(PARAMS.len())];
                 let first = params.iter().find(|p| p.1 == T::Int).map(|p| p.0.clone());
                 let text = match first {
-                    Some(p) if t == T::Int && self.p(50) => format!("Int(α {} {})", [">=", "<", "!="][self.n(3)], p),
+                    Some(p) if t == T::Int && self.p(50) => format!("Int(value {} {})", [">=", "<", "!="][self.n(3)], p),
                     _ => text.to_string(),
                 };
                 params.push((self.name("p"), t, text));
@@ -968,10 +968,10 @@ impl Gen {
                 (12, _) => (T::Tot, "Good".into()),
                 (13, _) => (T::Str, "String".into()),
                 (0 | 1, _) => (T::Int, "Int".into()),
-                (2, _) => (T::Int, "Int(α >= 0)".into()),
+                (2, _) => (T::Int, "Int(value >= 0)".into()),
                 (3 | 4, _) => (T::Money, "Money".into()),
-                (5, _) => (T::Money, "Money(round(α, 2) == α)".into()),
-                (6, Some(p)) => (T::Money, format!("Money(α <= {})", p)),
+                (5, _) => (T::Money, "Money(round(value, 2) == value)".into()),
+                (6, Some(p)) => (T::Money, format!("Money(value <= {})", p)),
                 (7, _) => (T::Rec, "Rec".into()),
                 (8, _) => (T::Ints, "List<Int>".into()),
                 (9, _) => (T::Moneys, "List<Money>".into()),

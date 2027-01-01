@@ -1,4 +1,4 @@
-type Small = Int(α < 10)
+type Small = Int(value < 10)
 
 fn main(terminal: Terminal)
   xs = [1, 20]

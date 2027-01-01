@@ -21,7 +21,6 @@ Potem przeładuj okno: Cmd+Shift+P, „Developer: Reload Window”. Po zmianie g
 | dokumentacja | `desc` z tekstem (także blok z wcięciem), `doc` i `why` ze ścieżką jako odnośnikiem, `example`, `property`, `proof` |
 | odwołania w `desc` | `{Percent}` |
 | uprawnienia | `Db`, `DbRead`, `Clock`, `Mailer`, `Http`, `Terminal`, ... w parametrach |
-| warunek w typie | `α` |
 | typy, wywołania, pola | `Money`, `read_nip(...)`, `name: ...` |
 
 ## GitHub

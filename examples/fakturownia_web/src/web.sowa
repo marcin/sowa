@@ -15,7 +15,7 @@ type Request
 
 // Runtime zamienia wariant na kod HTTP: 200, 303, 400, 404 i 502.
 // Redirect tylko na ścieżkę w tej aplikacji, nigdy na inną domenę.
-type Response = Ok(body: Html) | Redirect(to: String(starts_with(α, "/")))
+type Response = Ok(body: Html) | Redirect(to: String(starts_with(value, "/")))
   | BadRequest(body: Html) | NotFound(body: Html) | BadGateway(body: Html)
 
 type Route = InvoiceList | NewInvoice | CreateInvoice
@@ -29,7 +29,7 @@ fn route(method: Method, path: String) -> Route
   example route(Post, "/invoices/2026/0042/ksef") == SendToKsef(number: "FV/2026/0042")
   example route(Get, "/invoices/2026/0") == UnknownPath
 
-fn invoice_path(number: InvoiceNumber) -> String(starts_with(α, "/invoices/"))
+fn invoice_path(number: InvoiceNumber) -> String(starts_with(value, "/invoices/"))
   example invoice_path("FV/2026/0042") == "/invoices/2026/0042"
   property route(Get, invoice_path(number)) == ShowInvoice(number: number)
 

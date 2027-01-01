@@ -8,7 +8,7 @@ fn is_digit(c: String) -> Bool
 fn is_letter(c: String) -> Bool
   if c <= "~"
     return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
-  return c == "α" || in_ranges(c, letter_ranges())
+  return in_ranges(c, letter_ranges())
 
 fn is_letter_or_digit(c: String) -> Bool
   return is_letter(c) || is_digit(c) || (c > "~" && in_ranges(c, number_ranges()))

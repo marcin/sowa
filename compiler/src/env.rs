@@ -489,7 +489,7 @@ impl<'a> Env<'a> {
         }
     }
 
-    // Typ bazowy po rozwinięciu zawężeń i warunki ze wszystkich poziomów, z parametrem α.
+    // Typ bazowy po rozwinięciu zawężeń i warunki ze wszystkich poziomów, z parametrem value.
     pub fn flatten(&self, t: &TypeExpr) -> (String, Vec<Expr>) {
         self.flatten_in(t, 0)
     }
@@ -515,7 +515,7 @@ impl<'a> Env<'a> {
         (base, own)
     }
 
-    // `type Quantity = Int(α > 0)` to zawężenie, a nie unia: jego liść to sama nazwa.
+    // `type Quantity = Int(value > 0)` to zawężenie, a nie unia: jego liść to sama nazwa.
     // `type SendError = MailError` bez warunku to inna nazwa tej samej unii, więc się rozwija.
     fn is_single_refine(&self, terms: &[TypeExpr]) -> bool {
         terms.len() == 1

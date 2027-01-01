@@ -1,4 +1,4 @@
-fn csv_rows(count: Int(α >= 0)) -> String
+fn csv_rows(count: Int(value >= 0)) -> String
   var out = "id,name,price\n"
   var i = 0
   while i < count
@@ -7,7 +7,7 @@ fn csv_rows(count: Int(α >= 0)) -> String
     i = i + 1
   return out
 
-fn text_lines(count: Int(α >= 0)) -> String
+fn text_lines(count: Int(value >= 0)) -> String
   var out = ""
   var i = 0
   while i < count
@@ -15,7 +15,7 @@ fn text_lines(count: Int(α >= 0)) -> String
     i = i + 1
   return out
 
-fn repeated(text: String(α != ""), kilobytes: Int(α > 0)) -> String
+fn repeated(text: String(value != ""), kilobytes: Int(value > 0)) -> String
   size = len(to_bytes(text))
   return times(text, (kilobytes * 1024 + size - 1) / size)
 

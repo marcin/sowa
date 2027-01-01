@@ -1,6 +1,6 @@
-type Sku = String(len(α) >= 2)
-type Qty = Int(α >= 0)
-type Price = Money(α >= 0)
+type Sku = String(len(value) >= 2)
+type Qty = Int(value >= 0)
+type Price = Money(value >= 0)
 
 type Product
   sku: Sku
