@@ -44,7 +44,7 @@ fn builtin_try(name: String) -> BuiltinTry | NoKey
   example builtin_try("parse_int") == BuiltinTry(result: "Int", error: "NotANumber")
 
 fn cap_methods(cap: String) -> List<String>
-  example cap_methods("Clock") == ["now", "today", "sleep"]
+  example cap_methods("Clock") == ["now", "utc", "today", "sleep"]
 
 fn list_methods() -> List<String>
 

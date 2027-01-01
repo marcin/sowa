@@ -429,7 +429,7 @@ Wbudowane typy uprawnień:
 | `Db` | czytać, zapisywać i usuwać w bazie | adres bazy |
 | `DbRead` | tylko czytać z bazy | ten sam co `Db` |
 | `Server` | odpowiadać na zapytania HTTP pod jednym adresem | adres i port, domyślnie `127.0.0.1:7777` |
-| `Clock` | odczytać bieżącą datę i czas, zaczekać | – |
+| `Clock` | odczytać bieżącą datę i [czas](#czas), zaczekać | – |
 | `Random` | losować liczby, elementy listy i [klucze](#losowanie) | – |
 | `Log` | pisać do logów | – |
 | `Mailer` | wysyłać e-maile przez jeden serwer | adres serwera |
@@ -443,6 +443,18 @@ Wbudowane typy uprawnień:
 | `Threads` | pracować w kilku wątkach naraz | – |
 
 Własnych typów uprawnień na razie nie ma.
+
+#### Czas
+
+- `clock.today()` to dzisiejsza data, a `clock.now()` data i godzina na zegarze komputera, na którym działa program. W przeglądarce oba są w UTC.
+- `clock.utc()` to ta sama chwila w UTC, czyli taka sama na każdym komputerze. Nie ma w niej zmiany czasu na letni i zimowy, więc nadaje się do zapisania w bazie i do liczenia, ile minęło.
+
+```
+fn start_session(user: String, db: Db, clock: Clock)
+  db.save("sessions", key: user, value: clock.utc())
+```
+
+Oba mają typ `DateTime`, który nie pamięta strefy. Kompilator nie zauważy więc, że program porównuje jeden z drugim. Godzinę w podanej strefie liczy biblioteka [`time`](https://github.com/sowalang/time): `time.to_local(clock.utc(), warsaw)`.
 
 #### Losowanie
 
@@ -999,7 +1011,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.statu
 | Typ | W `[resources.test]` |
 |---|---|
 | `Db`, `DbRead` | `url = "memory"`: pusta baza w pamięci |
-| `Clock` | `now = "..."`: stały czas. `clock.sleep` nie czeka, tylko przesuwa zegar |
+| `Clock` | `now = "..."`: stały czas, taki sam z `clock.now()` i `clock.utc()`. `clock.sleep` nie czeka, tylko przesuwa zegar |
 | `Random` | `seed = 1`: te same liczby i klucze przy każdym uruchomieniu |
 | `Log` | zawsze w pamięci |
 | `Mailer` | `server = "memory"`: wiadomości nigdzie nie wychodzą |
