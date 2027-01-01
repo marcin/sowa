@@ -55,7 +55,7 @@ Pomiary są z 30 grudnia 2026 (gra i pliki z 31 grudnia), z Apple M3 Ultra i Blo
 
 ## Sowa i Rust pisany ręcznie
 
-Program w Sowie kompiluje się do Rusta. Backend JavaScript dla Buna (`--bun`) jest przestarzały (Deprecated) i nie dostaje nowych funkcji. Backend Rust zna typy w kompilacji. Wartość czytaną ostatni raz przenosi zamiast ją klonować, więc `map` i `with` zmieniają listę i rekord w miejscu, jak w Koka, Lean i Roc.
+Program w Sowie kompiluje się do Rusta. Kompilator zna typy w kompilacji. Wartość czytaną ostatni raz przenosi zamiast ją klonować, więc `map` i `with` zmieniają listę i rekord w miejscu, jak w Koka, Lean i Roc.
 
 [examples/ttfx_decrypt](../examples/ttfx_decrypt/) robi dokładnie tę samą pracę co ttfx, czyli Rust pisany ręcznie. Wejście to 60 wierszy tekstu, a wynik 1664 klatki, razem 44 MB wyjścia (macOS, Apple Silicon, mediana z 5 uruchomień):
 
@@ -63,11 +63,10 @@ Program w Sowie kompiluje się do Rusta. Backend JavaScript dla Buna (`--bun`) j
 |---|---|---|
 | ttfx (Rust pisany ręcznie) | 59 ms | 28 MB |
 | Sowa → Rust | 53 ms | 14 MB |
-| Sowa → Bun (Deprecated) | 2,48 s | 406 MB |
 
 Na wejściu 4 razy większym Sowa → Rust jest ok. 12% wolniejsza od ttfx. Szczegóły, zgodność bajt w bajt i sposób powtórzenia pomiaru są w [comparison.md](../examples/ttfx_decrypt/docs/comparison.md).
 
-[examples/ttfx_decrypt_fast](../examples/ttfx_decrypt_fast/) daje to samo wyjście, ale w każdej klatce przelicza tylko wiersze w trakcie sceny, a tekst składa tylko ze zmienionych wierszy. W Ruście liczy 60 wierszy w 41 ms zamiast 55 ms (ttfx), a 180 wierszy w 130 ms zamiast 213 ms, czyli ok. 1,3–1,6 raza szybciej. W Bunie jest wolniejszy od pierwszej wersji. Szczegóły są w [comparison.md](../examples/ttfx_decrypt_fast/docs/comparison.md).
+[examples/ttfx_decrypt_fast](../examples/ttfx_decrypt_fast/) daje to samo wyjście, ale w każdej klatce przelicza tylko wiersze w trakcie sceny, a tekst składa tylko ze zmienionych wierszy. W Ruście liczy 60 wierszy w 41 ms zamiast 55 ms (ttfx), a 180 wierszy w 130 ms zamiast 213 ms, czyli ok. 1,3–1,6 raza szybciej. Szczegóły są w [comparison.md](../examples/ttfx_decrypt_fast/docs/comparison.md).
 
 Porównanie z Bloodem jest [wyżej](#sowa-i-blood).
 

@@ -1,12 +1,11 @@
 // sowa check [--ci] | build | run [--fake NAZWA] | test [--mutate] | ask | review --base REF [--mutate] | review --approve
-//   [--watch] [--release] [--native] [--bun] [--panic-abort] [KATALOG] [-- ARGUMENTY PROGRAMU]
+//   [--watch] [--release] [--native] [--panic-abort] [KATALOG] [-- ARGUMENTY PROGRAMU]
 //
 // Kompilator czyta projekt (sowa.toml, src/, impl/, tests/, docs/) i sprawdza go. sowa test i sowa run
 // wykonują program od razu w pamięci (vm.rs). sowa build i --release tłumaczą go na Rusta
 // i kompilują rustc do pliku wykonywalnego w <projekt>/.sowa/. Z --native sowa run i sowa build same
 // tworzą kod maszynowy (native/), na razie tylko na macOS na Apple Silicon: run wykonuje go w pamięci,
-// a build zapisuje w .sowa/app. Z --bun powstaje jeden plik JavaScript, który uruchamia Bun.
-// Ten backend jest przestarzały (Deprecated) i nie dostaje nowych funkcji.
+// a build zapisuje w .sowa/app.
 
 // Pierwszy, bo makra t! z tego pliku używają wszystkie inne.
 #[macro_use]
@@ -18,7 +17,6 @@ mod ast;
 mod cases;
 mod check;
 mod ci;
-mod codegen;
 mod codegen_rs;
 mod dirs;
 mod docslock;
@@ -33,6 +31,7 @@ mod late;
 mod library;
 mod moves;
 mod mutate;
+mod names;
 #[cfg(sowa_native)]
 mod native;
 mod only;
@@ -69,8 +68,7 @@ fn usage() -> &'static str {
 
 commands:
   check                 checks the project: types, signatures, permissions, docs and proofs (proof)
-  build                 checks and compiles the program to .sowa/app_rs (with --native: .sowa/app,
-                        with --bun: .sowa/app.js)
+  build                 checks and compiles the program to .sowa/app_rs (with --native: .sowa/app)
   run [--fake RESOURCE] [DIRECTORY] [-- ARGUMENTS]
                         checks and runs the program; --fake swaps a resource for the one in [resources.test],
                         and everything after -- goes to the program (terminal.args())
@@ -116,7 +114,6 @@ check --ci also checks that the spec has not changed since the PR was approved a
   in the browser, in Node and in Bun. A program with a window also gets a ready page .sowa/index.html. These resources
   work: Terminal, Clock, Random, Files, Window, Speaker and Threads. It needs rustc from rustup and, once, the command:
   rustup target add wasm32-wasip1.
---bun (Deprecated) compiles to JS for Bun. This backend is deprecated and gets no new features.
 --panic-abort (through rustc) is for a program with the Server resource: it is about 2% faster and about 10% smaller,
   but a panic in one request then stops the whole server. A program without a server ends on a panic anyway.
 --lang pl prints messages in Polish. To keep it that way, set SOWA_LANG=pl. Programs written in Sowa read
@@ -128,8 +125,7 @@ DIRECTORY is the project directory or any directory below it (the current one by
 
 polecenia:
   check                 sprawdza projekt: typy, sygnatury, uprawnienia, dokumentację i dowody (proof)
-  build                 sprawdza i kompiluje program do .sowa/app_rs (z --native: .sowa/app,
-                        z --bun: .sowa/app.js)
+  build                 sprawdza i kompiluje program do .sowa/app_rs (z --native: .sowa/app)
   run [--fake ZASÓB] [KATALOG] [-- ARGUMENTY]
                         sprawdza i uruchamia program; --fake podmienia zasób na ten z [resources.test],
                         a wszystko po -- dostaje program (terminal.args())
@@ -174,7 +170,6 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
   przeglądarce, w Node i w Bunie. Dla programu z oknem tworzy też gotową stronę .sowa/index.html. Działają zasoby
   Terminal, Clock, Random, Files, Window, Speaker i Threads. Potrzebuje rustc z rustup i raz polecenia:
   rustup target add wasm32-wasip1.
---bun (Deprecated) kompiluje do JS dla Buna. Ten backend jest przestarzały i nie dostaje nowych funkcji.
 --panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
   panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
 --version wypisuje wersję sowa.
@@ -251,7 +246,6 @@ fn main() -> ExitCode {
         return add(&args[1..]);
     }
     let mut fakes = vec![];
-    let mut rust = true;
     let mut panic_abort = false;
     let mut watch = false;
     let mut dir = None;
@@ -308,9 +302,8 @@ fn main() -> ExitCode {
                 continue;
             }
             a if a.starts_with("--fake=") => fakes.push(a["--fake=".len()..].to_string()),
-            // --rust to dawna nazwa domyślnego backendu.
-            "--rust" => rust = true,
-            "--bun" => rust = false,
+            // Dawna nazwa domyślnej drogi przez rustc.
+            "--rust" => {}
             "--panic-abort" => panic_abort = true,
             "--watch" => watch = true,
             a if a.starts_with('-') => {
@@ -346,8 +339,8 @@ fn main() -> ExitCode {
         eprintln!("{}", tr("--fake works only with sowa run", "--fake działa tylko z sowa run"));
         return ExitCode::from(2);
     }
-    if prog.is_some() && !(cmd == "run" && rust) {
-        eprintln!("{}", tr("program arguments after -- work only with sowa run (without --bun)", "argumenty programu po -- działają tylko z sowa run (bez --bun)"));
+    if prog.is_some() && cmd != "run" {
+        eprintln!("{}", tr("program arguments after -- work only with sowa run", "argumenty programu po -- działają tylko z sowa run"));
         return ExitCode::from(2);
     }
     if (o.ci || o.approved_at.is_some()) && cmd != "check" {
@@ -367,30 +360,26 @@ fn main() -> ExitCode {
             "sowa review potrzebuje jednej z opcji: --base REF, --confirm-docs albo --approve\n\n{}", usage()));
         return ExitCode::from(2);
     }
-    if o.mutate && !(cmd == "test" && rust || o.base.is_some()) {
-        eprintln!("{}", tr("--mutate works with sowa test (without --bun) and with sowa review --base REF", "--mutate działa z sowa test (bez --bun) i z sowa review --base REF"));
+    if o.mutate && !(cmd == "test" || o.base.is_some()) {
+        eprintln!("{}", tr("--mutate works with sowa test and with sowa review --base REF", "--mutate działa z sowa test i z sowa review --base REF"));
         return ExitCode::from(2);
     }
-    if o.cases.is_some() && !(cmd == "test" && rust) {
-        eprintln!("{}", tr("--cases works only with sowa test (without --bun)", "--cases działa tylko z sowa test (bez --bun)"));
+    if o.cases.is_some() && cmd != "test" {
+        eprintln!("{}", tr("--cases works only with sowa test", "--cases działa tylko z sowa test"));
         return ExitCode::from(2);
     }
-    if o.release && !((cmd == "test" || cmd == "run") && rust && !o.mutate) {
-        eprintln!("{}", tr("--release works with sowa test and sowa run (without --bun and --mutate)", "--release działa z sowa test i sowa run (bez --bun i --mutate)"));
+    if o.release && (o.mutate || cmd != "test" && cmd != "run") {
+        eprintln!("{}", tr("--release works with sowa test and sowa run (without --mutate)", "--release działa z sowa test i sowa run (bez --mutate)"));
         return ExitCode::from(2);
     }
-    if panic_abort && !rust {
-        eprintln!("{}", tr("--panic-abort does not work with --bun", "--panic-abort nie działa z --bun"));
+    if o.native && (o.release || panic_abort || cmd != "run" && cmd != "build") {
+        eprintln!("{}", tr("--native works with sowa run and sowa build (without --release and --panic-abort)",
+            "--native działa z sowa run i sowa build (bez --release i --panic-abort)"));
         return ExitCode::from(2);
     }
-    if o.native && !((cmd == "run" || cmd == "build") && rust && !o.release && !panic_abort) {
-        eprintln!("{}", tr("--native works with sowa run and sowa build (without --release, --panic-abort and --bun)",
-            "--native działa z sowa run i sowa build (bez --release, --panic-abort i --bun)"));
-        return ExitCode::from(2);
-    }
-    if o.wasm && !(cmd == "build" && rust && !o.native && !panic_abort) {
-        eprintln!("{}", tr("--target wasm works with sowa build (without --native, --panic-abort and --bun)",
-            "--target wasm działa z sowa build (bez --native, --panic-abort i --bun)"));
+    if o.wasm && (o.native || panic_abort || cmd != "build") {
+        eprintln!("{}", tr("--target wasm works with sowa build (without --native and --panic-abort)",
+            "--target wasm działa z sowa build (bez --native i --panic-abort)"));
         return ExitCode::from(2);
     }
     if o.native && !cfg!(sowa_native) {
@@ -419,7 +408,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     o.prog = prog.unwrap_or_default();
-    match run(&cmd, &dir, &fakes, rust, panic_abort, &o) {
+    match run(&cmd, &dir, &fakes, panic_abort, &o) {
         Ok(code) => code,
         Err(msg) => {
             eprintln!("{}", msg);
@@ -519,9 +508,9 @@ struct Opts {
     prog: Vec<OsString>,
 }
 
-fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
+fn run(cmd: &str, dir: &Path, fakes: &[String], panic_abort: bool, o: &Opts) -> Result<ExitCode, String> {
     let root = project::find_root(dir).ok_or_else(|| t!("no sowa.toml in {} or above", "nie ma sowa.toml w {} ani wyżej", dir.display()))?;
-    let rustc = (rust && (cmd == "build" && !o.native || o.release)).then(rust::Rustc::find);
+    let rustc = (cmd == "build" && !o.native || o.release).then(rust::Rustc::find);
     let mut proj = match project::load(&root) {
         Ok(p) => p,
         Err(ds) => {
@@ -578,27 +567,17 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     }
     let mut errors: Vec<Diag> = env.diags.iter().map(|d| Diag::new(&d.file, d.line, d.msg.clone())).collect();
     let test_res = check::resource_names(&proj, "resources.test");
-    // Generator i sprawdzanie tylko czytają program, więc idą równolegle.
-    let (mut g, program, tests, (mut cerr, mut warns)) = std::thread::scope(|s| {
+    // Oba sprawdzania tylko czytają program, więc idą równolegle.
+    let (used, (mut cerr, mut warns)) = std::thread::scope(|s| {
         // Sprawdzanie schodzi w głąb wyrażeń, a wątek ma domyślnie tylko 2 MB stosu.
-        let checked = std::thread::Builder::new().stack_size(vm::NATIVE).spawn_scoped(s, || check::check(&proj, &env, !rust)).unwrap();
-        let mut g = codegen::Gen::new(&env);
-        let program = g.program();
-        let tests = if matches!(cmd, "test" | "check" | "ask") {
-            g.tests(&proj, &test_res)
-        } else {
-            String::new()
-        };
-        let checked = checked.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
-        (g, program, tests, checked)
+        let checked = std::thread::Builder::new().stack_size(vm::NATIVE).spawn_scoped(s, || check::check(&proj, &env)).unwrap();
+        let mut used = names::uses(&env);
+        if matches!(cmd, "test" | "check" | "ask") {
+            used.extend(names::test_uses(&proj, &env, &test_res));
+        }
+        (used, checked.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
     });
-    errors.append(&mut g.diags);
-    if !rust {
-        eprintln!("{}", tr("warning: --bun is deprecated and gets no new features; run without --bun",
-            "uwaga: --bun jest przestarzałe (Deprecated) i nie dostaje nowych funkcji; uruchom bez --bun"));
-        errors.append(&mut g.not_in_bun);
-        errors.append(&mut codegen::project_not_in_bun(&proj, &env));
-    }
+    errors.extend(used);
     warns.extend(docslock::warnings(&proj, &env));
     warns.splice(0..0, rustlib::warnings(&proj));
     warns.splice(0..0, gitlib::warnings(&proj));
@@ -667,7 +646,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         return Ok(ExitCode::SUCCESS);
     }
     // W pracy program i testy działają od razu, bez rustc.
-    if rust && cmd != "build" && !o.release {
+    if cmd != "build" && !o.release {
         check_fakes(&proj, fakes)?;
         std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
         rustlib::load(&proj, &env)?;
@@ -698,80 +677,50 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             Err(e) => eprintln!("{}", t!("warning: {}; compiling through rustc", "uwaga: {}; kompiluję przez rustc", e)),
         }
     }
-    if rust {
-        let goal = match (o.wasm, panic_abort) {
-            (true, _) => rust::Goal::Wasm,
-            (_, true) => rust::Goal::PanicAbort,
-            _ => rust::Goal::Usual,
-        };
-        let rustc = rustc.unwrap_or_else(rust::Rustc::find).get()?;
-        ci::built_in_git(&root)?;
-        let rust_libs = rustlib::build(&proj, &env, &rustc.0, &rustc.1)?;
-        let mut g = codegen_rs::Gen::new(&env);
-        let (exe, _lock) = if cmd == "test" {
-            rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), goal, rustc, rust_libs)?
-        } else {
-            check_fakes(&proj, fakes)?;
-            let (files, libs) = fuse::fused(&proj);
-            let env = env::Env::build(files.iter().chain(&libs));
-            let mut g = codegen_rs::Gen::new(&env);
-            let name = if o.wasm { "app.wasm" } else { "app_rs" };
-            rust::compile(&out_dir, name, &g.main_program(&proj, fakes, goal), goal, rustc, rust_libs)?
-        };
-        if cmd == "build" {
-            println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, exe.display()));
-            if o.wasm {
-                let names: Vec<&str> = codegen_rs::js::functions(&proj, &env).iter().map(|d| d.name.as_str()).collect();
-                if !names.is_empty() {
-                    println!("{}", t!("{}: functions for JavaScript: {}", "{}: funkcje dla JavaScriptu: {}", proj.name, names.join(", ")));
-                }
-                let mut all = vec![("sowa.js", rust::WASM_HOST)];
-                // Program z oknem ma od razu gotową stronę.
-                if proj.toml.get("resources").is_some_and(|all| all.iter().any(|e| kind_of(e) == "Window")) {
-                    all.push(("index.html", rust::WASM_PAGE));
-                }
-                for (name, text) in all {
-                    let file = out_dir.join(name);
-                    std::fs::write(&file, text).map_err(|e| format!("{}: {}", file.display(), e))?;
-                    println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, file.display()));
-                }
-            }
-            return Ok(ExitCode::SUCCESS);
-        }
-        // Program zastępuje proces `sowa`, więc zabicie `sowa` kończy też program. Osobny proces działałby
-        // dalej, a serwer trzymałby port. Przy zastąpieniu system zwalnia też blokadę.
-        let _ = std::io::Write::flush(&mut std::io::stdout());
-        let e = std::os::unix::process::CommandExt::exec(Command::new(&exe).args(&o.prog).current_dir(&root));
-        return Err(format!("{}: {}", exe.display(), e));
-    }
-    let root_js = codegen::js_str(&proj.root.to_string_lossy());
-    let (file, js) = if cmd == "test" {
-        let spec = resources_json(&proj, "resources.test", &[])?;
-        (
-            out_dir.join("test.js"),
-            format!("{}\n{}\nawait $run_tests($TESTS, {}, false);\n", program, tests, spec),
-        )
-    } else {
-        let names = check::resource_names(&proj, "resources");
-        check_fakes(&proj, fakes)?;
-        let spec = resources_json(&proj, "resources", fakes)?;
-        let names_js: Vec<String> = names.iter().map(|n| codegen::js_str(n)).collect();
-        let entry = format!("await $run_main(f_main, [{}], {}, {});\n", names_js.join(", "), spec, root_js);
-        (out_dir.join("app.js"), format!("{}\n{}", program, entry))
+    let goal = match (o.wasm, panic_abort) {
+        (true, _) => rust::Goal::Wasm,
+        (_, true) => rust::Goal::PanicAbort,
+        _ => rust::Goal::Usual,
     };
-    std::fs::write(&file, js).map_err(|e| format!("{}: {}", file.display(), e))?;
+    let rustc = rustc.unwrap_or_else(rust::Rustc::find).get()?;
+    ci::built_in_git(&root)?;
+    let rust_libs = rustlib::build(&proj, &env, &rustc.0, &rustc.1)?;
+    let mut g = codegen_rs::Gen::new(&env);
+    let (exe, _lock) = if cmd == "test" {
+        rust::compile(&out_dir, "test_rs", &g.tests_program(&proj, &test_res), goal, rustc, rust_libs)?
+    } else {
+        check_fakes(&proj, fakes)?;
+        let (files, libs) = fuse::fused(&proj);
+        let env = env::Env::build(files.iter().chain(&libs));
+        let mut g = codegen_rs::Gen::new(&env);
+        let name = if o.wasm { "app.wasm" } else { "app_rs" };
+        rust::compile(&out_dir, name, &g.main_program(&proj, fakes, goal), goal, rustc, rust_libs)?
+    };
     if cmd == "build" {
-        println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, file.display()));
+        println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, exe.display()));
+        if o.wasm {
+            let names: Vec<&str> = codegen_rs::js::functions(&proj, &env).iter().map(|d| d.name.as_str()).collect();
+            if !names.is_empty() {
+                println!("{}", t!("{}: functions for JavaScript: {}", "{}: funkcje dla JavaScriptu: {}", proj.name, names.join(", ")));
+            }
+            let mut all = vec![("sowa.js", rust::WASM_HOST)];
+            // Program z oknem ma od razu gotową stronę.
+            if proj.toml.get("resources").is_some_and(|all| all.iter().any(|e| kind_of(e) == "Window")) {
+                all.push(("index.html", rust::WASM_PAGE));
+            }
+            for (name, text) in all {
+                let file = out_dir.join(name);
+                std::fs::write(&file, text).map_err(|e| format!("{}: {}", file.display(), e))?;
+                println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, file.display()));
+            }
+        }
         return Ok(ExitCode::SUCCESS);
     }
-    let bun = find_bun().ok_or(tr("Bun not found: install it (https://bun.sh) or give its path in SOWA_BUN",
-        "nie znaleziono Buna: zainstaluj go (https://bun.sh) albo podaj ścieżkę w SOWA_BUN"))?;
-    let status = Command::new(&bun)
-        .arg(&file)
-        .current_dir(&root)
-        .status()
-        .map_err(|e| format!("{}: {}", bun.display(), e))?;
-    Ok(if status.success() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    // Program zastępuje proces `sowa`, więc zabicie `sowa` kończy też program. Osobny proces działałby
+    // dalej, a serwer trzymałby port. Przy zastąpieniu system zwalnia też blokadę.
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let e = std::os::unix::process::CommandExt::exec(Command::new(&exe).args(&o.prog).current_dir(&root));
+    Err(format!("{}: {}", exe.display(), e))
 }
 
 fn review(proj: &project::Project, env: &env::Env, o: &Opts) -> Result<ExitCode, String> {
@@ -873,10 +822,6 @@ pub fn plural(n: usize, en: [&str; 2], pl_: [&str; 3]) -> String {
     format!("{} {}", n, w)
 }
 
-fn find_bun() -> Option<PathBuf> {
-    find_tool("SOWA_BUN", "bun", ".bun/bin/bun")
-}
-
 // Program ze zmiennej środowiska, potem z PATH, potem z katalogu domowego.
 pub fn find_tool(var: &str, name: &str, in_home: &str) -> Option<PathBuf> {
     if let Ok(p) = std::env::var(var) {
@@ -893,37 +838,4 @@ pub fn find_tool(var: &str, name: &str, in_home: &str) -> Option<PathBuf> {
     let home = std::env::var("HOME").ok()?;
     let p = Path::new(&home).join(in_home);
     p.is_file().then_some(p)
-}
-
-fn value_json(v: &toml::Value) -> String {
-    match v {
-        toml::Value::Str(s) => codegen::js_str(s),
-        toml::Value::Int(n) => n.to_string(),
-        toml::Value::Bool(b) => b.to_string(),
-        toml::Value::List(xs) => format!("[{}]", xs.iter().map(value_json).collect::<Vec<_>>().join(", ")),
-        toml::Value::Table(kv) => {
-            let items: Vec<String> = kv.iter().map(|(k, v)| format!("{}: {}", codegen::js_str(k), value_json(v))).collect();
-            format!("{{{}}}", items.join(", "))
-        }
-    }
-}
-
-// Zasoby z sekcji jako obiekt JS; zasoby z `fakes` biorą opis z [resources.test].
-fn resources_json(proj: &project::Project, section: &str, fakes: &[String]) -> Result<String, String> {
-    let entries = proj.toml.get(section).cloned().unwrap_or_default();
-    let test = proj.toml.get("resources.test").cloned().unwrap_or_default();
-    let mut items = vec![];
-    for e in &entries {
-        let v = if fakes.contains(&e.key) {
-            &test
-                .iter()
-                .find(|t| t.key == e.key)
-                .ok_or_else(|| t!("--fake {}: it is not in [resources.test]", "--fake {}: nie ma go w [resources.test]", e.key))?
-                .value
-        } else {
-            &e.value
-        };
-        items.push(format!("{}: {}", codegen::js_str(&e.key), value_json(v)));
-    }
-    Ok(format!("{{{}}}", items.join(", ")))
 }

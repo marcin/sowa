@@ -929,7 +929,7 @@ max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie
   - zapytanie, które tyle samo czasu liczy bez przerwy poza `threads.map`, kończy cały program z kodem 124. Nie da się go bezpiecznie przerwać w połowie, a serwer i tak nikomu wtedy nie odpowiada. Program na serwerze powinno więc wznawiać coś z zewnątrz, np. systemd.
 - Limitów pilnuje osobny wątek, którego bez limitów nie ma. Program bez nich działa tak samo szybko jak przedtem.
 - Pamięć jest mierzona co 0,2–50 ms, tym częściej, im bliżej limitu, więc program może go przekroczyć o kilka MB. Na macOS liczy się to, co pokazuje Monitor aktywności, a na Linuksie RSS, bez pamięci przeniesionej do swapu.
-- Limity działają w `sowa run` i w programie z `sowa build`, także z `--native`. Nie dotyczą `sowa check` i `sowa test`. W WebAssembly ich nie ma, bo czasu i pamięci pilnuje przeglądarka albo inny program, który go uruchamia. `--bun` nie kompiluje projektu z `[program]`.
+- Limity działają w `sowa run` i w programie z `sowa build`, także z `--native`. Nie dotyczą `sowa check` i `sowa test`. W WebAssembly ich nie ma, bo czasu i pamięci pilnuje przeglądarka albo inny program, który go uruchamia.
 - `sowa review` pokazuje podniesienie i usunięcie limitu jako osłabienie.
 
 **To nie jest pełna piaskownica.** Typy i uprawnienia ograniczają, do czego program sięga, a limity, ile czasu i pamięci zużywa. Nie ograniczają miejsca na dysku, liczby zapytań ani obciążenia procesora. Biblioteka w Ruście i błąd w kompilatorze są poza tą ochroną. Autor programu wybiera też `[resources]`, więc gospodarz musi je przeczytać. Przy naprawdę obcym kodzie potrzebna jest jeszcze izolacja w systemie, np. osobne konto albo kontener.

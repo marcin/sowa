@@ -1,6 +1,6 @@
 # Sowa
 
-Projekt języka programowania na erę AI: specyfikacja, przykłady i najprostszy kompilator (`compiler/`, w Ruście) do Rusta, z `--native` od razu do kodu maszynowego, a testowo także do JavaScriptu dla Buna.
+Projekt języka programowania na erę AI: specyfikacja, przykłady i najprostszy kompilator (`compiler/`, w Ruście) do Rusta, a z `--native` od razu do kodu maszynowego.
 
 Przed pracą przeczytaj:
 - docs/design.md – zasady i ustalona składnia (źródło prawdy)

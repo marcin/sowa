@@ -17,7 +17,7 @@ compiler/target/release/sowa test examples/fakturownia_web
 compiler/target/release/sowa run --fake ksef examples/fakturownia_web
 ```
 
-Aplikacja działa pod http://localhost:8080, a faktury zapisuje w `fakturownia.db` obok `sowa.toml`. `--fake ksef` podmienia ksef.pl na atrapę z `[resources.test]`. Bez tej flagi wysyłka kończy się komunikatem „KSeF nie odpowiada”, bo adres z `[resources]` to domena `.example`, która nie istnieje. `sowa test` i `sowa run` działają od razu, bez rustc. Z `--bun` program uruchamia [Bun](https://bun.sh), bez kompilacji. Więcej w [compiler/README.md](../../compiler/README.md).
+Aplikacja działa pod http://localhost:8080, a faktury zapisuje w `fakturownia.db` obok `sowa.toml`. `--fake ksef` podmienia ksef.pl na atrapę z `[resources.test]`. Bez tej flagi wysyłka kończy się komunikatem „KSeF nie odpowiada”, bo adres z `[resources]` to domena `.example`, która nie istnieje. `sowa test` i `sowa run` działają od razu, bez rustc. Więcej w [compiler/README.md](../../compiler/README.md).
 
 ## Jak powstaje i kto co czyta
 

@@ -121,7 +121,5 @@ fn lista_z_tekstu() {
         let r = sowa(&dir, args, b"");
         assert_eq!(r.code, Some(0), "{:?}: {}{}", args, r.text(), r.stderr);
     }
-    let r = sowa(&dir, &["check", "--bun"], b"");
-    assert!(r.code == Some(1) && r.stderr.contains("nie zna zamiany tekstu na listę"), "{}", r.stderr);
     std::fs::remove_dir_all(dir).unwrap();
 }
