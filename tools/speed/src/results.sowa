@@ -1,0 +1,72 @@
+desc Porównanie programów z dwóch kompilatorów: starego, sprzed zmiany, i nowego.
+
+type Pair
+  desc Najmniejsze wyniki jednego programu. Najmniejsze, bo zakłócenia mogą wynik tylko powiększyć.
+
+  name: String
+  old: Int(α > 0)
+  new: Int(α > 0)
+
+type Results
+  desc counts to liczba instrukcji procesora na jednym wątku, a times to milisekundy na wszystkich rdzeniach.
+
+  counts: List<Pair>
+  times: List<Pair>
+
+type BadResults = BadLine(line: String) | NoPair(name: String)
+
+fn read_results(text: String) -> Results | BadResults
+  desc Czyta linie z run.sh: rodzaj, program, strona i wynik. Programy są w wyniku po nazwie.
+
+  example read_results("count;bmd;old;120\ncount;bmd;new;130\ncount;bmd;old;100\n")
+    == Results(counts: [Pair(name: "bmd", old: 100, new: 130)], times: [])
+  example read_results("count;bmd;old;120\n") == NoPair(name: "bmd")
+
+type Limits
+  desc Procent, o który może zmienić się liczba instrukcji: od show zmiana jest w raporcie, a ponad fail to błąd.
+
+  show: Float(α > 0)
+  fail: Float(α > 0)
+
+fn limits(name: String) -> Limits
+  desc Sam kompilator ma dużo słowników o losowym układzie, więc jego wyniki wahają się bardziej.
+
+  example limits("bmd") == Limits(show: 1.0, fail: 3.0)
+  example limits("sowa check") == Limits(show: 2.0, fail: 5.0)
+
+fn percent(pair: Pair) -> Float
+  desc O ile procent wynik jest większy niż był. Mniejszy daje liczbę ujemną.
+
+  example percent(Pair(name: "a", old: 1000, new: 1025)) == 2.5
+
+fn unclear(results: Results) -> List<String>
+  desc Programy, które trzeba policzyć jeszcze raz, bo zmieniły się o co najmniej połowę show.
+
+  example unclear(Results(counts: [Pair(name: "a", old: 1000, new: 1004), Pair(name: "b", old: 1000, new: 1005)], times: [])) == ["b"]
+
+fn changed(results: Results) -> List<Pair>
+  desc Programy, których liczba instrukcji zmieniła się co najmniej o show, w górę albo w dół.
+
+  example changed(Results(counts: [Pair(name: "a", old: 1000, new: 1009)], times: [])) == []
+  example changed(Results(counts: [Pair(name: "a", old: 1000, new: 990)], times: [])) == [Pair(name: "a", old: 1000, new: 990)]
+
+fn slow_times(results: Results) -> List<Pair>
+  desc
+    Programy, które na wszystkich rdzeniach działają ponad 1,5 raza dłużej. Czas jest niedokładny, więc ma
+    wykryć tylko pętlę, która przestała się dzielić między rdzenie.
+
+  example slow_times(Results(counts: [], times: [Pair(name: "a", old: 100, new: 150)])) == []
+  example slow_times(Results(counts: [], times: [Pair(name: "a", old: 100, new: 151)])) == [Pair(name: "a", old: 100, new: 151)]
+
+fn too_slow(results: Results) -> List<String>
+  desc Programy, przez które sprawdzenie nie przechodzi: ponad fail instrukcji albo z slow_times.
+
+  example too_slow(Results(counts: [Pair(name: "a", old: 1000, new: 1030), Pair(name: "b", old: 1000, new: 1031)], times: [])) == ["b"]
+  example too_slow(Results(counts: [], times: [Pair(name: "a", old: 100, new: 151)])) == ["a na wszystkich rdzeniach"]
+
+fn worse_growth(results: Results) -> List<String>
+  desc
+    Programy, którym na dwa razy większych danych („bmd ×2”) przybywa instrukcji wyraźnie szybciej niż
+    wcześniej. Zwykle to nowa pętla w pętli albo kopiowanie listy.
+
+  example worse_growth(Results(counts: [Pair(name: "a", old: 100, new: 100), Pair(name: "a ×2", old: 200, new: 300)], times: [])) == ["a"]

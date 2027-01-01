@@ -421,7 +421,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - funkcja do kopiowania kawałka listy: zwykła pętla znaczy to samo, a kompilator sam robi z niej jedno kopiowanie,
   - mniejszy zapas zwolnionej pamięci (4 albo 1 MB zamiast 32): gdy rosnące listy biorą miejsce z zapasu, pamięć gry prawie się od tego nie zmienia, a filtr dużego pliku CSV był o 2–3% wolniejszy.
 - **Dźwięk: uprawnienie `Speaker` (2026-12-30).** Program oddaje gotowe próbki jako zwykłą listę liczb, tak jak obraz w `Window`. Dźwięk liczy więc czysta funkcja, którą sprawdza zwykły `example`. Odrzucone:
-  - `tone(hz, ms)`: wystarcza na sygnał, ale nie na szum, nagranie ani na zjazd, w którym nowy ton nie zaczyna fali od nowa. Dźwięk [Tasmana](https://github.com/sowalang/tasman/blob/main/docs/ekrany.md#dźwięk) byłby tylko podobny do oryginału. Ton to krótka funkcja na liście,
+  - `tone(hz, ms)`: wystarcza na sygnał, ale nie na szum, nagranie ani na zjazd, w którym nowy ton nie zaczyna fali od nowa. Dźwięk [Tasmana](https://github.com/sowalang/tasman1/blob/main/docs/ekrany.md#dźwięk) byłby tylko podobny do oryginału. Ton to krótka funkcja na liście,
   - dźwięk jako metoda `Window`: program bez okna też może grać, a z typu parametru nie byłoby widać, że gra wydaje dźwięki,
   - pliki WAV i MP3: dekoder w każdym programie. WAV da się przeczytać przez `read_bytes`,
   - podawanie liczby próbek na sekundę i stereo: jeszcze dwie rzeczy do zapamiętania przy każdym `play`. 44100 i mono wystarczają na początek,
@@ -964,7 +964,7 @@ Literówka w nazwie pola (`onyl`) po cichu wyłączałaby ochronę, dlatego niez
 
 ## Gra z 1995 roku w oknie (2026-12-30)
 
-[tasman](https://github.com/sowalang/tasman) to gra przepisana z Turbo Pascala. Krok gry daje polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk. Osobna funkcja rozkłada je na klatki okna.
+[tasman](https://github.com/sowalang/tasman1) to gra przepisana z Turbo Pascala. Krok gry daje polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk. Osobna funkcja rozkłada je na klatki okna.
 
 - **Polecenia zamiast całych klatek:** krok gry to kilka poleceń, a nie 224 000 punktów. Pauzy i dźwięki leżą między nimi, więc krok Tasmana w trzech obrazkach to zwykła lista, którą widać w `example`.
 - **Czas liczony klatkami, a nie zegarem:** `show` trzyma 60 klatek na sekundę, więc klatka to 50/3 ms. Pokaz jest dzięki temu zwykłą funkcją, a test przechodzi przez 10 sekund gry od razu.
