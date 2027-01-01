@@ -228,14 +228,16 @@ fn want_params(s: State, params: List<Param>, args: List<Arg>) -> State
     place = place + 1
   return out
 
-fn mix(s: State, e: Expr, what: String, items: List<Expr>) -> State
+fn mix(s: State, e: Expr, what: Text, items: List<Expr>) -> State
   if s.literals.active
     return s
   found = types_of(s, items)
   for int in found
     for real in found
       if blend(s.env, real.shape, int.shape)
-        pair = shown(s.env, int.shape) + " i " + shown(s.env, real.shape)
-        message = what + " łączy " + pair + to_real(s, real.shape, int.source)
+        message = Text(
+          en: what.en + " mixes " + shown(s.env, int.shape) + " and " + shown(s.env, real.shape) + to_real(s, real.shape, int.source).en,
+          pl: what.pl + " łączy " + shown(s.env, int.shape) + " i " + shown(s.env, real.shape) + to_real(s, real.shape, int.source).pl,
+        )
         return s with mixes: s.mixes + [Mix(id: e.id, diag: diag(s.path, e.line, message))]
   return s

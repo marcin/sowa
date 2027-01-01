@@ -6,6 +6,7 @@
 // sygnaturę funkcji z warunkami i uprawnieniami, definicję typu albo, dla nagłówka pliku,
 // wszystkie definicje w pliku. Gdy hash się zmieni, opis trzeba przejrzeć jeszcze raz.
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::env::{Env, BUILTIN_UNIONS};
 use crate::project::{MdFile, Project};
@@ -65,26 +66,26 @@ fn item_text(it: &Item) -> String {
 fn symbol_hash(p: &Project, env: &Env, name: &str) -> (String, &'static str) {
     if let Some(f) = p.files.iter().find(|f| !f.is_impl && f.path == name) {
         let all: Vec<String> = f.items.iter().map(item_text).collect();
-        return (fnv(&all.join("\n")), "zmieniły się definicje w pliku");
+        return (fnv(&all.join("\n")), tr("the definitions in the file changed", "zmieniły się definicje w pliku"));
     }
     if let Some(info) = env.fns.get(name) {
-        return (fnv(&info.decl().signature()), "zmieniła się sygnatura");
+        return (fnv(&info.decl().signature()), tr("the signature changed", "zmieniła się sygnatura"));
     }
     if let Some((t, _)) = env.types.get(name) {
-        return (fnv(&type_text(t)), "zmienił się typ");
+        return (fnv(&type_text(t)), tr("the type changed", "zmienił się typ"));
     }
     // Wariant: hash typu, w którym stoi.
     for (t, _) in env.types.values() {
         if let TypeBody::Rhs(ts) = &t.body {
             if ts.iter().any(|x| matches!(x, TypeExpr::Name { name: n, .. } if n == name)) {
-                return (fnv(&type_text(t)), "zmienił się typ");
+                return (fnv(&type_text(t)), tr("the type changed", "zmienił się typ"));
             }
         }
     }
     if let Some((u, vs)) = BUILTIN_UNIONS.iter().find(|(_, vs)| vs.contains(&name)) {
-        return (fnv(&format!("{} = {}", u, vs.join(" | "))), "zmienił się typ");
+        return (fnv(&format!("{} = {}", u, vs.join(" | "))), tr("the type changed", "zmienił się typ"));
     }
-    (fnv(name), "zmienił się symbol")
+    (fnv(name), tr("the symbol changed", "zmienił się symbol"))
 }
 
 // Sekcja, w której stoi linia: najbliższy nagłówek nad nią, a przed pierwszym nagłówkiem cały plik.
@@ -206,12 +207,12 @@ pub fn warnings(p: &Project, env: &Env) -> Vec<Diag> {
             .collect();
         let new: Vec<&str> = pd.symbols.iter().filter(|(_, r)| r.is_none()).map(|(s, _)| s.as_str()).collect();
         let msg = if changed.is_empty() {
-            format!("{}/{} nie był jeszcze przeglądany (powiązania: {})", p.docs_dir, pd.target, new.join(", "))
+            t!("{}/{} has not been reviewed yet (linked to: {})", "{}/{} nie był jeszcze przeglądany (powiązania: {})", p.docs_dir, pd.target, new.join(", "))
         } else if new.is_empty() {
-            format!("{}/{} nie był przeglądany od zmiany {}", p.docs_dir, pd.target, changed.join(", "))
+            t!("{}/{} has not been reviewed since this changed: {}", "{}/{} nie był przeglądany od zmiany {}", p.docs_dir, pd.target, changed.join(", "))
         } else {
-            format!(
-                "{}/{} nie był przeglądany od zmiany {}; nowe powiązania: {}",
+            t!(
+                "{}/{} has not been reviewed since this changed: {}; new links: {}", "{}/{} nie był przeglądany od zmiany {}; nowe powiązania: {}",
                 p.docs_dir,
                 pd.target,
                 changed.join(", "),
@@ -246,7 +247,7 @@ pub fn confirm(p: &Project, env: &Env, only: &[String], who: &str, date: &str) -
         .collect();
     for o in only {
         if !links(p, env).iter().any(|l| &l.target == o) {
-            return Err(format!("{}: {} nie jest powiązany z żadnym symbolem", FILE, o));
+            return Err(t!("{}: {} is not linked to any symbol", "{}: {} nie jest powiązany z żadnym symbolem", FILE, o));
         }
     }
     let chosen: Vec<String> = if only.is_empty() { todo.clone() } else { only.to_vec() };
@@ -265,7 +266,8 @@ pub fn confirm(p: &Project, env: &Env, only: &[String], who: &str, date: &str) -
         };
         rows.push(row);
     }
-    let head = ["# opis", "symbol", "przez", "hash", "kto", "przejrzane"];
+    // Po angielsku niezależnie od SOWA_LANG: plik jest w repozytorium i ma być taki sam u każdego.
+    let head = ["# docs", "symbol", "by", "hash", "who", "reviewed"];
     let mut w = [0usize; 5];
     for r in rows.iter().cloned().chain(std::iter::once(head.map(|x| x.to_string()))) {
         for (i, c) in r.iter().take(5).enumerate() {
@@ -283,9 +285,9 @@ pub fn confirm(p: &Project, env: &Env, only: &[String], who: &str, date: &str) -
         s.trim_end().to_string()
     };
     let mut out = String::from(
-        "# Generuje `sowa review --confirm-docs`, nie edytuj ręcznie. Plik należy do właściciela w CODEOWNERS.\n\
-         # przez: doc / why = odnośnik z kodu do .md, {} = odnośnik {Symbol} z .md do kodu.\n\
-         # hash: sygnatura funkcji, definicja typu albo, dla nagłówka pliku, wszystkie definicje w pliku.\n",
+        "# Written by `sowa review --confirm-docs`; do not edit by hand. The file belongs to its owner in CODEOWNERS.\n\
+         # by: doc / why = a link from code to .md, {} = a {Symbol} link from .md to code.\n\
+         # hash: a function signature, a type definition or, for a file header, all definitions in the file.\n",
     );
     out.push_str(&line(&head.map(|x| x.to_string())));
     out.push('\n');

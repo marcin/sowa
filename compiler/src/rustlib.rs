@@ -10,6 +10,7 @@
 // Kodu w Ruście kompilator nie sprawdza: może czytać pliki i łączyć się z siecią. Dlatego sowa check
 // i sowa review nigdy go nie uruchamiają ani nie kompilują, bo build.rs też jest programem.
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::codegen::is_cap;
 use crate::env::{Env, named};
@@ -74,13 +75,14 @@ struct Sig {
 
 fn sig(env: &Env, d: &FnDecl) -> Result<Sig, (usize, String)> {
     let ty = |t: &TypeExpr| TYPES.iter().position(|x| x.0 == env.flatten(t).0);
-    let only = "funkcja w Ruście może mieć na razie tylko Int, Float, Bool, String i Bytes";
+    let only = tr("a Rust function can take and return only Int, Float, Bool, String and Bytes for now",
+        "funkcja w Ruście może mieć na razie tylko Int, Float, Bool, String i Bytes");
     let mut params = vec![];
     for x in d.params.iter().filter(|x| !is_cap(&x.ty)) {
-        let k = ty(&x.ty).ok_or_else(|| (x.line, format!("{}, a {} ma typ {}", only, x.name, x.ty)))?;
+        let k = ty(&x.ty).ok_or_else(|| (x.line, t!("{}, and {} has type {}", "{}, a {} ma typ {}", only, x.name, x.ty)))?;
         params.push((x.name.clone(), k));
     }
-    let Some(ret) = &d.ret else { return Err((d.line, format!("{} jest w Ruście, więc musi coś zwracać", d.name))) };
+    let Some(ret) = &d.ret else { return Err((d.line, t!("{} is in Rust, so it must return something", "{} jest w Ruście, więc musi coś zwracać", d.name))) };
     let (mut kinds, mut errors) = (vec![], vec![]);
     for t in ret.alts() {
         if let Some(k) = ty(t) {
@@ -91,13 +93,14 @@ fn sig(env: &Env, d: &FnDecl) -> Result<Sig, (usize, String)> {
             match ty(&named(&n)) {
                 Some(k) => kinds.push(k),
                 None if !env.is_type(&n) && env.variant_fields(&n).is_none() => errors.push(n),
-                None => return Err((d.line, format!("{} i błędy bez pól, a {} zwraca {}", only, d.name, n))),
+                None => return Err((d.line, t!("{} and errors without fields, and {} returns {}", "{} i błędy bez pól, a {} zwraca {}", only, d.name, n))),
             }
         }
     }
     match kinds[..] {
         [ret] => Ok(Sig { params, ret, errors }),
-        _ => Err((d.line, format!("{} jest w Ruście, więc jej wynik to jeden typ i ewentualnie błędy, a jest {}", d.name, ret))),
+        _ => Err((d.line, t!("{} is in Rust, so its result is one type and possibly errors, and this is {}",
+            "{} jest w Ruście, więc jej wynik to jeden typ i ewentualnie błędy, a jest {}", d.name, ret))),
     }
 }
 
@@ -105,18 +108,18 @@ fn sig(env: &Env, d: &FnDecl) -> Result<Sig, (usize, String)> {
 pub fn rules(p: &Project) -> Vec<Diag> {
     let mut out = vec![];
     if !p.root.join(LOCK).is_file() {
-        let m = format!("nie ma {}; utwórz go: cargo generate-lockfile --manifest-path {}", LOCK, MANIFEST);
+        let m = t!("there is no {}; create it: cargo generate-lockfile --manifest-path {}", "nie ma {}; utwórz go: cargo generate-lockfile --manifest-path {}", LOCK, MANIFEST);
         out.push(Diag::new(MANIFEST, 0, m));
     }
     let env = Env::of(p);
     for f in p.files.iter().filter(|f| !f.is_test) {
         if f.is_impl {
-            out.push(Diag::new(&f.path, 0, format!("kod tej biblioteki jest w rust/, więc {}/ musi być puste", p.impl_dir)));
+            out.push(Diag::new(&f.path, 0, t!("the code of this library is in rust/, so {}/ must be empty", "kod tej biblioteki jest w rust/, więc {}/ musi być puste", p.impl_dir)));
             continue;
         }
         for d in f.items.iter().filter_map(|it| if let Item::Fn(d) = it { Some(d) } else { None }) {
             if f.module != p.name {
-                let m = format!("{} jest w Ruście, więc musi stać w {}/{}.sowa", d.name, p.src_dir, p.name);
+                let m = t!("{} is in Rust, so it must be in {}/{}.sowa", "{} jest w Ruście, więc musi stać w {}/{}.sowa", d.name, p.src_dir, p.name);
                 out.push(Diag::new(&f.path, d.line, m));
             } else if let Err((line, m)) = sig(&env, d) {
                 out.push(Diag::new(&f.path, line, m));
@@ -129,8 +132,10 @@ pub fn rules(p: &Project) -> Vec<Diag> {
 // Ostrzeżenie przy sowa check, test, run i build: w aplikacji przy wpisie w [libraries], a w bibliotece przy jej kodzie.
 pub fn warnings(p: &Project) -> Vec<Diag> {
     let warn = |file: &str, line: usize, name: &str, l: &Project| {
-        let m = format!(
-            "biblioteka {} jest w Ruście, więc jest niebezpieczna: może czytać pliki i łączyć się z siecią, a kompilator tego nie sprawdza\n    \
+        let m = t!(
+            "library {} is in Rust, so it is unsafe: it can read files and use the network, and the compiler does not check that\n    \
+             it is safer to write it in Sowa: make {}/{}.impl.sowa instead of rust/, and {}/{}.sowa stays the same (docs/libraries.md)",
+                "biblioteka {} jest w Ruście, więc jest niebezpieczna: może czytać pliki i łączyć się z siecią, a kompilator tego nie sprawdza\n    \
              bezpieczniej napisać ją w Sowie: zamiast rust/ zrób {}/{}.impl.sowa, a {}/{}.sowa zostaje bez zmian (docs/libraries.md)",
             name, l.impl_dir, l.name, l.src_dir, l.name
         );
@@ -344,7 +349,8 @@ pub fn build(p: &Project, env: &Env, rustc: &Path, ver: &str) -> Result<Option<B
 // Oddaje bibliotekę i katalogi z jej zależnościami w zapisie dla `rustc -L`.
 fn cargo(key: &str, l: &Project, target: &Path, rustc: &Path) -> Result<(PathBuf, BTreeSet<String>), String> {
     let cargo = crate::find_tool("SOWA_CARGO", "cargo", ".cargo/bin/cargo")
-        .ok_or("nie znaleziono cargo: zainstaluj Rusta (https://rustup.rs) albo podaj ścieżkę w SOWA_CARGO")?;
+        .ok_or(tr("cargo was not found: install Rust (https://rustup.rs) or give its path in SOWA_CARGO",
+            "nie znaleziono cargo: zainstaluj Rusta (https://rustup.rs) albo podaj ścieżkę w SOWA_CARGO"))?;
     let mut c = Command::new(&cargo);
     // Ustawienia z .cargo/ mają zależeć od biblioteki, a nie od tego, skąd ktoś uruchomił sowę.
     c.current_dir(l.root.join("rust")).args(["build", "--release", "--lib", "--locked", "--message-format=json-render-diagnostics", "--manifest-path"]).arg(l.root.join(MANIFEST)).arg("--target-dir").arg(target);
@@ -358,17 +364,18 @@ fn cargo(key: &str, l: &Project, target: &Path, rustc: &Path) -> Result<(PathBuf
             out
         });
         if wait.recv_timeout(std::time::Duration::from_secs(1)).is_err() {
-            eprintln!("kompiluję bibliotekę {} w Ruście (cargo build)", key);
+            eprintln!("{}", t!("compiling library {} in Rust (cargo build)", "kompiluję bibliotekę {} w Ruście (cargo build)", key));
         }
         work.join().unwrap()
     });
     let out: Output = out.map_err(|e| format!("{}: {}", cargo.display(), e))?;
     if !out.status.success() {
-        return Err(format!("biblioteka {} nie kompiluje się w Ruście:\n{}", key, indent(&out.stderr)));
+        return Err(t!("library {} does not compile in Rust:\n{}", "biblioteka {} nie kompiluje się w Ruście:\n{}", key, indent(&out.stderr)));
     }
     let rlib = target.join(format!("release/lib{}.rlib", l.name));
     if !rlib.is_file() {
-        return Err(format!("biblioteka {}: pakiet w {} musi nazywać się {} i być zwykłą biblioteką (bez crate-type)", key, MANIFEST, l.name));
+        return Err(t!("library {}: the package in {} must be named {} and be a regular library (without crate-type)",
+            "biblioteka {}: pakiet w {} musi nazywać się {} i być zwykłą biblioteką (bez crate-type)", key, MANIFEST, l.name));
     }
     // Gdzie leżą zależności, zależy od wersji cargo, więc mówi o tym ono samo.
     let mut dirs = BTreeSet::new();
@@ -437,10 +444,11 @@ fn mismatch(code: &str, errors: &str, fs: &[Fun]) -> String {
         let why = errors.lines().find(|l| l.starts_with(&format!("glue.rs:{}:", line)) && l.contains(": error"));
         if let Some(why) = why {
             let why = why.splitn(3, ": ").nth(2).unwrap_or(why);
-            out.push(format!("{}:{}: {} nie pasuje do kodu w Ruście: {}\n    w rust/src/lib.rs ma być: {}", f.file, f.line, f.own(), why, f.wanted()));
+            out.push(t!("{}:{}: {} does not match the Rust code: {}\n    rust/src/lib.rs needs: {}",
+                "{}:{}: {} nie pasuje do kodu w Ruście: {}\n    w rust/src/lib.rs ma być: {}", f.file, f.line, f.own(), why, f.wanted()));
         }
     }
-    if out.is_empty() { format!("rustc nie skompilował nakładki na biblioteki w Ruście:\n{}", indent(errors.as_bytes())) } else { out.join("\n") }
+    if out.is_empty() { t!("rustc did not compile the wrapper for Rust libraries:\n{}", "rustc nie skompilował nakładki na biblioteki w Ruście:\n{}", indent(errors.as_bytes())) } else { out.join("\n") }
 }
 
 // ---------- sowa test i sowa run ----------
@@ -470,7 +478,7 @@ pub fn load(p: &Project, env: &Env) -> Result<(), String> {
         let f = if h.is_null() { h } else { dlsym(h, c"sowa_rust".as_ptr()) };
         if f.is_null() {
             let why = dlerror();
-            let why = if why.is_null() { "brak sowa_rust".into() } else { std::ffi::CStr::from_ptr(why).to_string_lossy() };
+            let why = if why.is_null() { tr("sowa_rust is missing", "brak sowa_rust").into() } else { std::ffi::CStr::from_ptr(why).to_string_lossy() };
             return Err(format!("{}: {}", built.glue.display(), why));
         }
         std::mem::transmute(f)

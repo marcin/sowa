@@ -2,12 +2,20 @@ desc
   Drzewo składni Sowy. Buduje je parser, a następne etapy tylko czytają.
   Odpowiada compiler/src/ast.rs.
 
+type Text
+  desc
+    Tekst komunikatu w obu językach. Który z nich wypisać, wybiera dopiero main, więc reszta kompilatora nie musi
+    wiedzieć, o co prosił użytkownik. Angielski jest domyślny.
+
+  en: String
+  pl: String
+
 type Diag
   desc Błąd w programie, który się kompiluje. Linia 0 to cały plik.
 
   file: String
   line: Int(α >= 0)
-  message: String
+  message: Text
 
 type TypeExpr = NamedType(name: String, args: List<TypeExpr>, cond: MaybeCond, fields: MaybeFields, line: Int)
   | UnionType(alts: List<TypeExpr>)

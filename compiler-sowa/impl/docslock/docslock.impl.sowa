@@ -13,13 +13,13 @@ type Row
 // Hash symbolu i to, co się zmieniło, gdy hash jest inny.
 type Mark
   hash: String
-  what: String
+  what: Text
 
 // Opis, którego nie ma przejrzanego. changed to symbole z powodem, a fresh to nowe powiązania.
 type Pending
   target: String
   symbols: List<String>
-  changed: List<String>
+  changed: List<Text>
   fresh: List<String>
   line: Int
 
@@ -29,14 +29,24 @@ fn warnings(project: load.Project, env: names.Env, files: Files) -> List<Diag>
     _ => return []
 
 fn warning(docs_dir: String, p: Pending) -> Diag
-  start = docs_dir + "/" + p.target + " nie był "
-  changed = "przeglądany od zmiany " + join(p.changed, ", ")
-  fresh = "powiązania: " + join(p.fresh, ", ")
-  var message = start + changed + "; nowe " + fresh
+  target = docs_dir + "/" + p.target
+  fresh = join(p.fresh, ", ")
+  changed_en = join(p.changed.map(t => t.en), ", ")
+  changed_pl = join(p.changed.map(t => t.pl), ", ")
+  var message = Text(
+    en: target + " has not been reviewed since this changed: " + changed_en,
+    pl: target + " nie był przeglądany od zmiany " + changed_pl,
+  )
   if len(p.changed) == 0
-    message = start + "jeszcze przeglądany (" + fresh + ")"
-  else if len(p.fresh) == 0
-    message = start + changed
+    message = Text(
+      en: target + " has not been reviewed yet (linked to: " + fresh + ")",
+      pl: target + " nie był jeszcze przeglądany (powiązania: " + fresh + ")",
+    )
+  else if len(p.fresh) > 0
+    message = Text(
+      en: message.en + "; new links: " + fresh,
+      pl: message.pl + "; nowe powiązania: " + fresh,
+    )
   return Diag(file: "docs.lock", line: p.line, message: message)
 
 // Wiersze: opis, symbol, przez, hash, kto, kiedy.
@@ -69,7 +79,10 @@ fn pending(project: load.Project, env: names.Env, lock: List<Row>) -> List<Pendi
         if len(known) == 0
           last = last with fresh: last.fresh + [link.symbol]
         else
-          last = last with changed: last.changed + [link.symbol + " (" + mark.what + ")"]
+          last = last with changed: last.changed + [Text(
+            en: link.symbol + " (" + mark.what.en + ")",
+            pl: link.symbol + " (" + mark.what.pl + ")",
+          )]
   return with_pending(out, last)
 
 fn with_pending(found: List<Pending>, p: Pending) -> List<Pending>
@@ -104,9 +117,15 @@ fn section_of(doc: load.DocFile, line: Int) -> String
 fn symbol_mark(project: load.Project, env: names.Env, name: String) -> Mark
   for f in project.files
     if not f.is_impl && f.path == name
-      return Mark(hash: fnv(join(f.items.map(i => item_text(i)), "\n")), what: "zmieniły się definicje w pliku")
+      return Mark(hash: fnv(join(f.items.map(i => item_text(i)), "\n")), what: Text(
+        en: "the definitions in the file changed",
+        pl: "zmieniły się definicje w pliku",
+      ))
   match names.find_fn(env, name)
-    names.FnEntry f => return Mark(hash: fnv(names.signature(f.decl)), what: "zmieniła się sygnatura")
+    names.FnEntry f => return Mark(hash: fnv(names.signature(f.decl)), what: Text(
+      en: "the signature changed",
+      pl: "zmieniła się sygnatura",
+    ))
     NoKey => _ = name
   match names.find_type(env, name)
     names.TypeEntry t => return type_mark(type_text(t.decl))
@@ -120,10 +139,10 @@ fn symbol_mark(project: load.Project, env: names.Env, name: String) -> Mark
         if contains(variants, name)
           return type_mark(union + " = " + join(variants, " | "))
       NoKey => _ = union
-  return Mark(hash: fnv(name), what: "zmienił się symbol")
+  return Mark(hash: fnv(name), what: Text(en: "the symbol changed", pl: "zmienił się symbol"))
 
 fn type_mark(text: String) -> Mark
-  return Mark(hash: fnv(text), what: "zmienił się typ")
+  return Mark(hash: fnv(text), what: Text(en: "the type changed", pl: "zmienił się typ"))
 
 fn has_variant(body: TypeBody, name: String) -> Bool
   match body
