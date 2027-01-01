@@ -8,7 +8,7 @@ type Misfit
   desc Typ wyrażenia, które nie pasuje do miejsca, i podpowiedź. Pusty have: pasuje albo typu nie widać.
 
   have: String
-  hint: String
+  hint: Text
 
 type MaybeOperation = NoOperation
   | Operation(cap: String, params: List<String>, silent: Bool, errors: List<String>)
@@ -35,13 +35,13 @@ fn types_of(s: State, items: List<Expr>) -> List<Typed>
 
 fn misfit(s: State, want: TypeExpr, e: Expr) -> Misfit
 
-fn to_real(s: State, real: TypeExpr, e: Expr) -> String
+fn to_real(s: State, real: TypeExpr, e: Expr) -> Text
   desc Podpowiedź przy Int w miejscu na typ real. Gdy widać, która to liczba, jest w podpowiedzi.
 
 fn int_in(s: State, e: Expr) -> String
   desc Zapis pierwszego Int w wyrażeniu albo w liście, a gdy go nie ma, pusty tekst.
 
-fn unhandled(s: State, e: Expr, want: MaybeType, what: String) -> String
+fn unhandled(s: State, e: Expr, want: MaybeType, what: Text) -> Text
   desc
     Komunikat o wywołaniu, które może zwrócić błąd, w miejscu, w którym ten błąd się nie mieści. Zmiennej to
     nie dotyczy: mógł ją wcześniej sprawdzić `is`. Z pól liczą się tylko te, które mogą mieć NoValue.

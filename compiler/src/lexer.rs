@@ -7,6 +7,7 @@
 // - html"..." w jednej linii kończy się na `"` poza `{}`, a html" na końcu linii
 //   kończy się linią, która po wcięciu zaczyna się od `"`.
 
+use crate::runtime::{pl, tr};
 use crate::ast::Diag;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -135,7 +136,7 @@ impl Lexer {
             }
             let Some(ch) = self.peek() else { break };
             if ch == '\t' {
-                return Err(self.err("tabulator: Sowa używa spacji"));
+                return Err(self.err(tr("tab: Sowa uses spaces", "tabulator: Sowa używa spacji")));
             }
             if ch == '\n' {
                 self.pos += 1;
@@ -157,7 +158,7 @@ impl Lexer {
         // Koniec pliku: zamknij linię i wszystkie bloki.
         if self.ctx.len() > 1 {
             if let Some(Ctx::Bracket(c)) = self.ctx.last() {
-                return Err(self.err(format!("niezamknięty nawias `{}`", c)));
+                return Err(self.err(t!("unclosed bracket `{}`", "niezamknięty nawias `{}`", c)));
             }
         }
         if !matches!(self.toks.last(), None | Some(Token { tok: Tok::Newline, .. })) {
@@ -170,7 +171,7 @@ impl Lexer {
                         self.push(Tok::Dedent);
                     }
                 }
-                Ctx::Bracket(c) => return Err(self.err(format!("niezamknięty nawias `{}`", c))),
+                Ctx::Bracket(c) => return Err(self.err(t!("unclosed bracket `{}`", "niezamknięty nawias `{}`", c))),
             }
         }
         self.push(Tok::Eof);
@@ -241,7 +242,7 @@ impl Lexer {
     }
 
     fn line_err_tab(&self) -> Result<(), Diag> {
-        Err(self.err("tabulator: Sowa używa spacji"))
+        Err(self.err(tr("tab: Sowa uses spaces", "tabulator: Sowa używa spacji")))
     }
 
     fn indent_to(&mut self, indent: usize) -> Result<(), Diag> {
@@ -263,12 +264,12 @@ impl Lexer {
             };
             if indent >= cur {
                 if indent != cur {
-                    return Err(self.err("niespójne wcięcie"));
+                    return Err(self.err(tr("inconsistent indent", "niespójne wcięcie")));
                 }
                 return Ok(());
             }
             if len == 1 && !lambda {
-                return Err(self.err("niespójne wcięcie"));
+                return Err(self.err(tr("inconsistent indent", "niespójne wcięcie")));
             }
             if let Some(Ctx::Block { indents, .. }) = self.ctx.last_mut() {
                 indents.pop();
@@ -402,7 +403,7 @@ impl Lexer {
                 }
             }
             if self.peek() == Some('.') && !self.peek2().is_some_and(|c| c.is_alphanumeric() || c == '_') {
-                return Err(self.err(format!("po kropce musi być cyfra: {s}.0")));
+                return Err(self.err(t!("there must be a digit after the dot: {s}.0", "po kropce musi być cyfra: {s}.0")));
             }
             if self.peek() == Some('.') && self.peek2().map(|c| c.is_ascii_digit()).unwrap_or(false) {
                 s.push('.');
@@ -416,15 +417,17 @@ impl Lexer {
                     }
                 }
                 if self.peek().is_some_and(|c| c.is_alphabetic() || c == '_') {
-                    return Err(self.err("liczbę pisze się dziesiętnie, np. 255 albo 0.001; nie ma zapisu 0x, 1e3 ani 1_000"));
+                    return Err(self.err(tr("numbers are written in decimal, e.g. 255 or 0.001; there is no 0x, 1e3 or 1_000",
+                        "liczbę pisze się dziesiętnie, np. 255 albo 0.001; nie ma zapisu 0x, 1e3 ani 1_000")));
                 }
                 self.push(Tok::Dec(s));
             } else {
                 if self.peek().is_some_and(|c| c.is_alphabetic() || c == '_') {
-                    return Err(self.err("liczbę pisze się dziesiętnie, np. 255 albo 0.001; nie ma zapisu 0x, 1e3 ani 1_000"));
+                    return Err(self.err(tr("numbers are written in decimal, e.g. 255 or 0.001; there is no 0x, 1e3 or 1_000",
+                        "liczbę pisze się dziesiętnie, np. 255 albo 0.001; nie ma zapisu 0x, 1e3 ani 1_000")));
                 }
                 // Int mieści się w ±(2⁵³ − 1), więc większy literał nie ma wartości, którą dałoby się policzyć.
-                let n = s.parse().ok().filter(|n| *n <= MAX_INT).ok_or_else(|| self.err("za duża liczba (największy Int to 9007199254740991)"))?;
+                let n = s.parse().ok().filter(|n| *n <= MAX_INT).ok_or_else(|| self.err(tr("the number is too big (the largest Int is 9007199254740991)", "za duża liczba (największy Int to 9007199254740991)")))?;
                 self.push(Tok::Int(n));
             }
             return Ok(());
@@ -455,13 +458,13 @@ impl Lexer {
             }
         }
         let hint = match ch {
-            '&' => "; bity liczy bit_and(a, b), a warunki łączy `&&`",
-            '^' => "; xor bitowy to bit_xor(a, b)",
-            '~' => "; negację bitów robi bit_xor(x, maska)",
-            '!' => "; przeczenie to `not`",
+            '&' => tr("; bit_and(a, b) works on bits, and `&&` joins conditions", "; bity liczy bit_and(a, b), a warunki łączy `&&`"),
+            '^' => tr("; bitwise xor is bit_xor(a, b)", "; xor bitowy to bit_xor(a, b)"),
+            '~' => tr("; bit_xor(x, mask) negates bits", "; negację bitów robi bit_xor(x, maska)"),
+            '!' => tr("; negation is `not`", "; przeczenie to `not`"),
             _ => "",
         };
-        Err(self.err(format!("nieznany znak `{}`{}", ch, hint)))
+        Err(self.err(t!("unknown character `{}`{}", "nieznany znak `{}`{}", ch, hint)))
     }
 
     fn close(&mut self, ch: char) -> Result<(), Diag> {
@@ -484,7 +487,7 @@ impl Lexer {
                 self.ctx.pop();
                 Ok(())
             }
-            _ => Err(self.err(format!("niepasujący nawias `{}`", ch))),
+            _ => Err(self.err(t!("mismatched bracket `{}`", "niepasujący nawias `{}`", ch))),
         }
     }
 
@@ -492,14 +495,14 @@ impl Lexer {
         let mut s = String::new();
         loop {
             match self.peek() {
-                None | Some('\n') => return Err(self.err("niezamknięty tekst")),
+                None | Some('\n') => return Err(self.err(tr("unclosed text", "niezamknięty tekst"))),
                 Some('"') => {
                     self.pos += 1;
                     return Ok(s);
                 }
                 Some('\\') => {
                     self.pos += 1;
-                    let c = self.peek().ok_or_else(|| self.err("niezamknięty tekst"))?;
+                    let c = self.peek().ok_or_else(|| self.err(tr("unclosed text", "niezamknięty tekst")))?;
                     self.pos += 1;
                     s.push(match c {
                         'n' => '\n',
@@ -530,7 +533,7 @@ impl Lexer {
             let mut lines: Vec<String> = vec![];
             loop {
                 if self.pos >= self.c.len() {
-                    return Err(Diag::new(&self.file, start_line, "niezamknięty literał html\""));
+                    return Err(Diag::new(&self.file, start_line, tr("unclosed html\" literal", "niezamknięty literał html\"")));
                 }
                 self.pos += 1; // '\n'
                 self.line += 1;
@@ -560,7 +563,7 @@ impl Lexer {
             let mut depth = 0;
             loop {
                 match self.peek() {
-                    None | Some('\n') => return Err(self.err("niezamknięty literał html\"")),
+                    None | Some('\n') => return Err(self.err(tr("unclosed html\" literal", "niezamknięty literał html\""))),
                     Some('"') if depth == 0 => {
                         self.pos += 1;
                         break;
@@ -581,7 +584,7 @@ impl Lexer {
                                     break;
                                 }
                                 if d == '\n' {
-                                    return Err(self.err("niezamknięty tekst"));
+                                    return Err(self.err(tr("unclosed text", "niezamknięty tekst")));
                                 }
                             }
                             continue;
@@ -642,7 +645,7 @@ fn html_parts(s: &str, first_line: usize, file: &str) -> Result<Vec<HtmlPart>, D
                 j += 1;
             }
             if depth != 0 {
-                return Err(Diag::new(file, line, "niezamknięte `{` w literale html\""));
+                return Err(Diag::new(file, line, tr("unclosed `{` in an html\" literal", "niezamknięte `{` w literale html\"")));
             }
             if !lit.is_empty() {
                 parts.push(HtmlPart::Lit(std::mem::take(&mut lit)));

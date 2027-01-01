@@ -7,6 +7,7 @@
 // Rejestry stałe: x15–x17 i d29–d31 robocze, x18 należy do systemu, x28 = 2⁵³−1, d15 = nieskończoność.
 // Funkcja oddaje wynik w x0 albo d0, a błąd w x1 (0: brak błędu). Tak samo funkcje runtime.
 
+use crate::runtime::tr;
 use super::ir::*;
 use std::collections::HashMap;
 
@@ -297,7 +298,7 @@ impl Code {
     pub fn link(&mut self, base: u64, data: u64, ones: u64, help: &dyn Fn(u32) -> u64) -> Result<(), String> {
         for (at, r, s) in &self.rels {
             let to = match s {
-                Sym::Fn(f) => base + 4 * *self.fns.get(f).ok_or("funkcja bez kodu")? as u64,
+                Sym::Fn(f) => base + 4 * *self.fns.get(f).ok_or(tr("function without code", "funkcja bez kodu"))? as u64,
                 Sym::Thunk(t) => base + 4 * self.thunks[t] as u64,
                 Sym::Help(h) => help(*h),
                 Sym::Data(o) => data + *o as u64,
@@ -308,14 +309,14 @@ impl Code {
                 Rel::Call => {
                     let d = (to as i64 - from as i64) >> 2;
                     if !(-(1 << 25)..1 << 25).contains(&d) {
-                        return Err("program większy niż 128 MB".into());
+                        return Err(tr("the program is larger than 128 MB", "program większy niż 128 MB").into());
                     }
                     self.w[*at] |= d as u32 & 0x3ff_ffff;
                 }
                 Rel::Page => {
                     let d = (to >> 12) as i64 - (from >> 12) as i64;
                     if !(-(1 << 20)..1 << 20).contains(&d) {
-                        return Err("dane programu za daleko od kodu".into());
+                        return Err(tr("the program data is too far from the code", "dane programu za daleko od kodu").into());
                     }
                     self.w[*at] |= (d as u32 & 3) << 29 | (d as u32 >> 2 & 0x7ffff) << 5;
                     self.w[*at + 1] |= (to as u32 & 0xfff) << 10;

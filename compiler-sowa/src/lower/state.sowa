@@ -241,7 +241,7 @@ type Low
   todo: Map<Int, Int>
   todo_count: Int
   asked: Map<Int, Bool>
-  odd: String
+  odd: Text
 
 type Cmp = IntCmp(cc: Compare, left: Int, right: Operand) | FloatCmp(cc: Compare, left: Int, right: Int) | KnownCmp(value: Bool)
   desc Porównanie, z którego można zrobić skok albo wartość Bool.
@@ -441,7 +441,7 @@ type MadeSpec
 
   state: Low
   value: Desc
-  error: String
+  error: Text
 
 type MadeLoop
   state: Low
@@ -454,7 +454,7 @@ type MadeOuter
 type CannotLower
   desc Czego ten kompilator nie umie.
 
-  text: String
+  text: Text
 
 type Lowered
   desc Program w kodzie pośrednim i numery pomocników runtime.

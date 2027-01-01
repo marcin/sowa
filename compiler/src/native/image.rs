@@ -3,6 +3,7 @@
 // segment dostaje kod maszynowy i dane, __LINKEDIT przesuwa się za niego, a całość dostaje podpis ad hoc:
 // bez podpisu system nie uruchomi programu na arm64. Skróty niezmienionych stron bierze z podpisu szablonu.
 
+use crate::runtime::tr;
 use super::sha::sha256;
 use std::path::Path;
 
@@ -103,11 +104,11 @@ fn old_hashes(t: &[u8], sign_at: usize) -> Option<&[u8]> {
 // w górę do 16.
 pub fn link(kind: Kind, code: &[u8], data: &[u8], ident: &str) -> Result<Vec<u8>, String> {
     let template = template(kind).0;
-    let sowa = segment(template, "__SOWA").ok_or("szablon bez segmentu __SOWA")?;
-    let edit = segment(template, "__LINKEDIT").ok_or("szablon bez segmentu __LINKEDIT")?;
+    let sowa = segment(template, "__SOWA").ok_or(tr("the template has no __SOWA segment", "szablon bez segmentu __SOWA"))?;
+    let edit = segment(template, "__LINKEDIT").ok_or(tr("the template has no __LINKEDIT segment", "szablon bez segmentu __LINKEDIT"))?;
     let start = u64_at(template, sowa + 40) as usize;
     let old_edit = u64_at(template, edit + 40) as usize;
-    let sign = commands(template).find(|c| c.0 == LC_CODE_SIGNATURE).ok_or("szablon bez podpisu")?.1;
+    let sign = commands(template).find(|c| c.0 == LC_CODE_SIGNATURE).ok_or(tr("the template has no signature", "szablon bez podpisu"))?.1;
     let edit_end = u32_at(template, sign + 8) as usize;
     let data_at = up(code.len(), 16);
     let len = HEAD + data_at + data.len();
@@ -117,7 +118,7 @@ pub fn link(kind: Kind, code: &[u8], data: &[u8], ident: &str) -> Result<Vec<u8>
     let sign_at = up(new_edit + edit_end - old_edit, 16);
     // Pola w pliku i w podpisie mają 32 bity.
     if sign_at > i32::MAX as usize {
-        return Err("program jest za duży".into());
+        return Err(tr("the program is too big", "program jest za duży").into());
     }
     let pages = sign_at.div_ceil(HASH_PAGE);
     let hashes = 88 + ident.len() + 1;
@@ -169,7 +170,7 @@ pub fn link(kind: Kind, code: &[u8], data: &[u8], ident: &str) -> Result<Vec<u8>
     put32(&mut b, sign + 12, sign_len as u32);
 
     // SuperBlob z jednym CodeDirectory; liczby w podpisie są big-endian.
-    let text = segment(template, "__TEXT").ok_or("szablon bez segmentu __TEXT")?;
+    let text = segment(template, "__TEXT").ok_or(tr("the template has no __TEXT segment", "szablon bez segmentu __TEXT"))?;
     let limit = u64_at(template, text + 48);
     let mut sig: Vec<u8> = Vec::with_capacity(sign_len);
     let mut w = |x: u32| sig.extend_from_slice(&x.to_be_bytes());

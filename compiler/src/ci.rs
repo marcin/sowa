@@ -7,6 +7,7 @@
 // podaje się ręcznie, a porównanie idzie z katalogiem roboczym, bez GitHuba. Z [review] sign = true
 // zatwierdzeniem jest podpisany commit (src/sign.rs), a nie recenzja PR.
 
+use crate::runtime::{pl, tr};
 use crate::cases;
 use crate::check::glob_match;
 use crate::parser::parse_tests;
@@ -47,8 +48,10 @@ pub fn changed(p: &Project, from: &str, to: Option<&str>) -> Result<Vec<String>,
     let root = &p.root;
     for c in [Some(from), to].into_iter().flatten() {
         if run(root, "git", &["cat-file", "-e", &format!("{}^{{commit}}", c)]).is_err() {
-            return Err(format!(
-                "błąd: nie ma commitu {} w repozytorium (za płytki checkout albo force-push)\n      \
+            return Err(t!(
+                "error: commit {} is not in the repository (the checkout is too shallow or there was a force-push)\n      \
+                 needed: fetch-depth: 0 or a new approval of the PR",
+                    "błąd: nie ma commitu {} w repozytorium (za płytki checkout albo force-push)\n      \
                  potrzebne fetch-depth: 0 albo ponowne zatwierdzenie PR",
                 short(c)
             ));
@@ -99,7 +102,7 @@ fn lost_tests(p: &Project, files: &[String], from: &str, to: Option<&str>) -> Ve
         match texts(f, at(from, f)) {
             Some(old) => out.extend(old.iter().filter(|t| !new.iter().any(|n| n.covers(t))).map(|t| {
                 let what = if t.shown.is_empty() { &t.owner } else { &t.shown };
-                let gone = if t.kind == cases::BODY { "usunięte albo zmienione" } else { "usunięty albo zmieniony" };
+                let gone = if t.kind == cases::BODY { tr("deleted or changed", "usunięte albo zmienione") } else { tr("deleted or changed", "usunięty albo zmieniony") };
                 format!("{}: {} {} {}", f, gone, t.kind, what)
             })),
             // Zatwierdzony plik nie daje się odczytać, więc nie wiadomo, czego w nim ubyło.
@@ -116,11 +119,12 @@ pub fn verdict(p: &Project, approved: &str, from: &str, to: Option<&str>) -> Res
     let lost = lost_tests(p, &files, from, to);
     let spec: Vec<String> = files.into_iter().filter(|f| is_spec(p, f)).chain(lost).collect();
     if spec.is_empty() {
-        return Ok(format!("{}: specyfikacja bez zmian od zatwierdzenia ({})", p.name, approved));
+        return Ok(t!("{}: the spec has not changed since the approval ({})", "{}: specyfikacja bez zmian od zatwierdzenia ({})", p.name, approved));
     }
     let list: Vec<String> = spec.iter().map(|f| format!("        {}", f)).collect();
-    Err(format!(
-        "błąd: specyfikacja zmieniła się po zatwierdzeniu (zatwierdzone na {})\n{}\n      potrzebne ponowne zatwierdzenie PR",
+    Err(t!(
+        "error: the spec changed after the approval (approved at {})\n{}\n      needed: a new approval of the PR",
+            "błąd: specyfikacja zmieniła się po zatwierdzeniu (zatwierdzone na {})\n{}\n      potrzebne ponowne zatwierdzenie PR",
         approved,
         list.join("\n")
     ))
@@ -136,9 +140,10 @@ pub fn verify(p: &Project, approved_at: Option<&str>) -> Result<String, String> 
         return crate::sign::verify(p, &cfg.approvers);
     }
     let repo = std::env::var("GITHUB_REPOSITORY")
-        .map_err(|_| "--ci działa w GitHub Actions (GITHUB_REPOSITORY); poza nim podaj --approved-at COMMIT".to_string())?;
+        .map_err(|_| tr("--ci works in GitHub Actions (GITHUB_REPOSITORY); elsewhere pass --approved-at COMMIT",
+            "--ci działa w GitHub Actions (GITHUB_REPOSITORY); poza nim podaj --approved-at COMMIT").to_string())?;
     let Some(pr) = pr_number() else {
-        return Ok(format!("{}: to nie jest PR, --ci nie ma czego sprawdzać", p.name));
+        return Ok(t!("{}: this is not a PR, --ci has nothing to check", "{}: to nie jest PR, --ci nie ma czego sprawdzać", p.name));
     };
     let root = &p.root;
     let reviews = run(
@@ -155,8 +160,9 @@ pub fn verify(p: &Project, approved_at: Option<&str>) -> Result<String, String> 
     let owners = owners(p, &repo)?;
     let approved = latest_approval(&reviews, &owners);
     let Some(approved) = approved else {
-        return Ok(format!(
-            "{}: PR #{} nie ma jeszcze zatwierdzenia właściciela z CODEOWNERS, sprawdzenie ruszy po nim",
+        return Ok(t!(
+            "{}: PR #{} has no approval from an owner in CODEOWNERS yet, the check starts after it",
+                "{}: PR #{} nie ma jeszcze zatwierdzenia właściciela z CODEOWNERS, sprawdzenie ruszy po nim",
             p.name, pr
         ));
     };
@@ -217,8 +223,9 @@ fn owners(p: &Project, repo: &str) -> Result<Vec<String>, String> {
                     &["api", "--paginate", &format!("orgs/{}/teams/{}/members", org, team), "--jq", ".[].login"],
                 )
                 .map_err(|e| {
-                    format!(
-                        "--ci: nie da się odczytać członków zespołu @{} ({}): token potrzebuje read:org\n  {}",
+                    t!(
+                        "--ci: cannot read the members of team @{} ({}): the token needs read:org\n  {}",
+                            "--ci: nie da się odczytać członków zespołu @{} ({}): token potrzebuje read:org\n  {}",
                         o, repo, e
                     )
                 })?;
