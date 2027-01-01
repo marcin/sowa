@@ -176,7 +176,7 @@ On large files Sowa splits the work between cores, while Blood uses one core and
 
 ## In the browser (WebAssembly)
 
-<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` builds a program that runs entirely on a web page. The same Tetris runs in a window and in the browser. [How to run it](docs/browser.md)
+<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` builds a program that runs entirely on a web page. The same Tetris runs in a window and in the browser. A page can also call single Sowa functions, e.g. `app.sales.discount(12)`, with the conditions from their types. [How to run it](docs/browser.md)
 
 ## Documentation
 

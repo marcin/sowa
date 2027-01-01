@@ -135,7 +135,10 @@ fn przyklady_projektu() {
     let p = project("bajty", "przyklady");
     for args in [&["check"][..], &["test"], &["test", "--release"]] {
         let o = sowa(&p, args, b"");
-        assert_eq!((o.code, o.stderr.as_str()), (Some(0), ""), "{:?}: {}", args, o.text());
+        // W sha256 i round_all słowa przechodzą przez listę i pętlę, a tam `check` nie zna ich zakresu.
+        let (notes, rest): (Vec<&str>, Vec<&str>) = o.stderr.lines().partition(|l| l.starts_with("uwaga: ") && l.contains(": rotr ma parametr x: Word32, a nie wiadomo, czy "));
+        let want = if args == ["check"] { 4 } else { 0 };
+        assert_eq!((o.code, notes.len(), rest), (Some(0), want, vec![]), "{:?}: {}", args, o.text());
     }
     let _ = fs::remove_dir_all(&p);
 }

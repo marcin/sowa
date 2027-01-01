@@ -165,6 +165,26 @@ Linia, która nie jest przypisaniem, jest sprawdzeniem wszędzie w teście. Wyj�
 
 - **Porównanie jako osobna linia w zwykłej funkcji**, także w funkcji pomocniczej w `tests/`, nadal nic nie robi. Czy `sowa check` ma to zgłaszać?
 
+## Wartość w `html"…"` według miejsca (2027-01-01)
+
+**Stan: zrobione.** Reguły: [compiler/README.md](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji), „Literał `html"..."`”.
+
+[rationale.md](rationale.md) od początku zakładało escapowanie według miejsca, ale kompilator zamieniał wszędzie te same pięć znaków. To chroni treść i atrybut w cudzysłowie. Nie chroni `<a href="{url}">` przed `javascript:…`, `<h1 title={name}>` przed dopisaniem `onclick=…` ani wartości w `<script>`. Teraz zły adres nie trafia na stronę, a pozostałych dwóch miejsc nie przepuszcza `sowa check`.
+
+Odrzucone:
+
+- **Zamiana wartości na tekst w JavaScripcie, jak w `html/template` w Go:** czytelnik musiałby znać drugi zestaw reguł, a kompilator rozumieć JavaScript. Atrybut `data-…` daje to samo bez nowych reguł.
+- **Błąd programu przy złym adresie:** jeden wpis obcego klienta wyłączałby całą stronę z listą.
+- **Ostrzeżenie zamiast błędu:** program ze znaną dziurą dałoby się zbudować.
+- **Osobny typ `Url`:** zwykły adres z bazy wymagałby zamiany w każdym miejscu, a i tak trzeba by wiedzieć, w których atrybutach go użyć.
+- **Zakaz wartości w `style="…"`:** kolory i szerokości z danych są częste. Wartość nie wyjdzie z atrybutu, ale może zmienić wygląd elementu.
+
+Czego to nie obejmuje:
+
+- **`<script src="{url}">`** przyjmuje każdy adres `http` i `https`. Nie wolno tam dać adresu od obcego klienta.
+- **Atrybuty bibliotek JavaScriptu**, które same są kodem, np. `@click`, `x-on:click` i `v-on:click`. Kompilator zna tylko `on…` i `hx-on…`.
+- **Szablony, które przeglądarka czyta inaczej niż zwykłą stronę:** `<!--` i drugi `<script>` w środku `<script>` albo niedomknięty tag w `<textarea>` i `<title>`.
+
 ## Czy zmiana w kompilatorze nie spowalnia programów (2027-01-01)
 
 **Stan: zrobione.** Jak tego używać: [performance.md](performance.md#czy-zmiana-w-kompilatorze-nie-spowalnia-programów).
@@ -192,22 +212,18 @@ Program porównujący wyniki i program, który pisze komentarz w PR, są w Sowie
 
 - **Uprawnienie do uruchamiania innych programów.** Bez niego narzędzia dla programistów potrzebują powłoki, tak jak tutaj. Z nim trzeba by rozstrzygnąć, jak ograniczyć, co program może uruchomić, bo uruchomiony program nie podlega uprawnieniom Sowy.
 
-## Wartość w `html"…"` według miejsca (2027-01-01)
+## Aplikacje webowe: czego brakuje w języku (2027-01-01)
 
-**Stan: zrobione.** Reguły: [compiler/README.md](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji), „Literał `html"..."`”.
+Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytorium, a jego kierunek i odrzucone warianty opisuje [docs/design.md](https://github.com/sowalang/soweb/blob/main/docs/design.md). Tu są tylko braki Sowy, które wyszły przy pierwszej aplikacji, [clients](https://github.com/sowalang/soweb-examples): liście klientów w PostgreSQL, w której AI proponuje zmiany przez MCP, a człowiek je zatwierdza.
 
-[rationale.md](rationale.md) od początku zakładało escapowanie według miejsca, ale kompilator zamieniał wszędzie te same pięć znaków. To chroni treść i atrybut w cudzysłowie. Nie chroni `<a href="{url}">` przed `javascript:…`, `<h1 title={name}>` przed dopisaniem `onclick=…` ani wartości w `<script>`. Teraz zły adres nie trafia na stronę, a pozostałych dwóch miejsc nie przepuszcza `sowa check`.
+- **Nagłówki i ciasteczka** w `Request` i `Response`. Bez nich nie ma logowania, sesji ani ochrony przed formularzem wysłanym z obcej strony. MCP wymaga też sprawdzania nagłówka `Origin` i kodu 405 na `GET`, a program w Sowie nie zrobi ani jednego, ani drugiego.
+- **Formularz, API i MCP z typu.** W aplikacji `ClientForm` i pola strony są napisane ręcznie obok `ClientData`, tak samo jak opis narzędzi dla AI.
+- **Pole o nazwie `type`.** To słowo jest zajęte, a wymaga go JSON Schema i wiele innych formatów. `soweb` składa więc taki JSON ze słownika.
+- **JavaScript z czystych funkcji.** Backend `--bun` jest wycofywany i nie zna m.in. `Map` i `NoValue`. Do przeglądarki wystarczyłby węższy: tylko funkcje bez uprawnień.
+- **Zmiany w tabelach.** Aplikacja tworzy tabelę przy starcie, ale nie umie jej później zmienić.
 
-Odrzucone:
+### Otwarte pytania
 
-- **Zamiana wartości na tekst w JavaScripcie, jak w `html/template` w Go:** czytelnik musiałby znać drugi zestaw reguł, a kompilator rozumieć JavaScript. Atrybut `data-…` daje to samo bez nowych reguł.
-- **Błąd programu przy złym adresie:** jeden wpis obcego klienta wyłączałby całą stronę z listą.
-- **Ostrzeżenie zamiast błędu:** program ze znaną dziurą dałoby się zbudować.
-- **Osobny typ `Url`:** zwykły adres z bazy wymagałby zamiany w każdym miejscu, a i tak trzeba by wiedzieć, w których atrybutach go użyć.
-- **Zakaz wartości w `style="…"`:** kolory i szerokości z danych są częste. Wartość nie wyjdzie z atrybutu, ale może zmienić wygląd elementu.
-
-Czego to nie obejmuje:
-
-- **`<script src="{url}">`** przyjmuje każdy adres `http` i `https`. Nie wolno tam dać adresu od obcego klienta.
-- **Atrybuty bibliotek JavaScriptu**, które same są kodem, np. `@click`, `x-on:click` i `v-on:click`. Kompilator zna tylko `on…` i `hx-on…`.
-- **Szablony, które przeglądarka czyta inaczej niż zwykłą stronę:** `<!--` i drugi `<script>` w środku `<script>` albo niedomknięty tag w `<textarea>` i `<title>`.
+- **Puste `{}` przy typie `List<A> | Map<String, A>`** czyta się jako pusta lista, choć [design.md](design.md#dane-z-zewnątrz-json-i-formularz) mówi, że `{}` listą nie jest. To błąd kompilatora do naprawienia osobno. `soweb` omija go, bo w typie `Json` słownik stoi przed listą.
+- **Biblioteka nie może używać innej biblioteki.** Framework nie sięgnie więc sam do `postgres`, tylko aplikacja musi połączyć jedno z drugim.
+- **Bajt zerowy w tekście.** PostgreSQL go nie przyjmuje, więc formularz z `%00` kończy się odpowiedzią 500. Czy serwer powinien odrzucać takie żądanie sam?
