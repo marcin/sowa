@@ -11,13 +11,13 @@ fn paint(symbol: String, color: Rgb) -> String
   rgb = to_string(color.r) + ";" + to_string(color.g) + ";" + to_string(color.b)
   return char(27) + "[38;2;" + rgb + "m" + symbol + char(27) + "[0m"
 
-fn floor_div(a: Int, b: Int(α > 0)) -> Int
+fn floor_div(a: Int, b: Int(value > 0)) -> Int
   q = a / b
   if q * b > a
     return q - 1
   return q
 
-fn gradient(start: Rgb, end: Rgb, steps: Int(α > 0)) -> List<Rgb>
+fn gradient(start: Rgb, end: Rgb, steps: Int(value > 0)) -> List<Rgb>
   dr = floor_div(end.r - start.r, steps)
   dg = floor_div(end.g - start.g, steps)
   db = floor_div(end.b - start.b, steps)
@@ -38,7 +38,7 @@ fn clamp(x: Int) -> Channel
 fn cipher_colors() -> List<Rgb>
   return [Rgb(r: 0, g: 128, b: 0), Rgb(r: 0, g: 203, b: 0), Rgb(r: 0, g: 255, b: 0)]
 
-fn typing_scene(pool: List<String>(len(α) > 0), random: Random) -> List<Frame>
+fn typing_scene(pool: List<String>(len(value) > 0), random: Random) -> List<Frame>
   colors = cipher_colors()
   var out = []
   for block in ["▉", "▓", "▒", "░"]
@@ -46,7 +46,7 @@ fn typing_scene(pool: List<String>(len(α) > 0), random: Random) -> List<Frame>
   cipher = random.choice(pool)
   return out + [Frame(text: paint(cipher, random.choice(colors)), duration: 1)]
 
-fn decrypt_scene(symbol: String, pool: List<String>(len(α) > 0), random: Random) -> List<Frame>
+fn decrypt_scene(symbol: String, pool: List<String>(len(value) > 0), random: Random) -> List<Frame>
   color = random.choice(cipher_colors())
   var fast = []
   var i = 0
@@ -70,7 +70,7 @@ fn decrypt_scene(symbol: String, pool: List<String>(len(α) > 0), random: Random
   shown = gradient(white, orange, 10).map(c => Frame(text: paint(symbol, c), duration: 5))
   return chain(chain(fast, slow), shown)
 
-fn chain(first: List<Frame>(len(α) > 0), next: List<Frame>(len(α) > 0)) -> List<Frame>
+fn chain(first: List<Frame>(len(value) > 0), next: List<Frame>(len(value) > 0)) -> List<Frame>
   var out = []
   var i = 0
   for f in first
@@ -82,7 +82,7 @@ fn chain(first: List<Frame>(len(α) > 0), next: List<Frame>(len(α) > 0)) -> Lis
   head = at(next, 0)
   return out + [head with duration: 1] + next
 
-fn duration(frames: List<Frame>) -> Int(α >= 0)
+fn duration(frames: List<Frame>) -> Int(value >= 0)
   var total = 0
   for f in frames
     total = total + f.duration

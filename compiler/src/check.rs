@@ -2075,7 +2075,7 @@ impl<'a> Ck<'a> {
         }
     }
 
-    // Warunki w typie: `Money(α > 0.5)`. α ma typ bez warunku.
+    // Warunki w typie: `Money(value > 0.5)`. value ma typ bez warunku.
     fn conds(&mut self, t: &'a TypeExpr, sc: &mut Scopes, f: &SourceFile, d: &FnDecl) {
         match t {
             TypeExpr::Union(v) => v.iter().for_each(|t| self.conds(t, sc, f, d)),

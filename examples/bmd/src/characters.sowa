@@ -49,7 +49,7 @@ fn is_space(c: String) -> Bool
   example is_space(char(160))
   example is_space("")
 
-fn skip_gap(cells: List<String>, start: Int(α >= 0)) -> Int(α >= start)
+fn skip_gap(cells: List<String>, start: Int(value >= 0)) -> Int(value >= start)
   desc Pomija spacje i tabulatory, a w nich najwyżej jeden koniec linii.
 
   example skip_gap(chars("  \n x"), 0) == 4
@@ -67,7 +67,7 @@ fn named_char(name: String) -> String | Missing
   example named_char("copy") == "©"
   example named_char("brak") == NoMatch
 
-fn char_reference(cells: List<String>, start: Int(α >= 0)) -> Reference | Missing
+fn char_reference(cells: List<String>, start: Int(value >= 0)) -> Reference | Missing
   desc Znak zapisany jako `&copy;`, `&#169;` albo `&#xA9;` od znaku start.
 
   example char_reference(chars("&#x41; a"), 0) == Reference(text: "A", end: 6)

@@ -29,7 +29,7 @@ const SRC: &str = r#"type Request
 
 type Note
   id: Int
-  text: String(len(α) > 0)
+  text: String(len(value) > 0)
   done: Bool
 
 type Response = Ok(body: Html | String | Note | List<Note>) | Created(body: Note) | NoContent
@@ -94,7 +94,7 @@ fn search(query: String) -> Response
 
 fn add(body: String, db: Db) -> Response
   new = body as NewNote or return BadRequest(body: "json")
-  text = new.text as String(len(α) > 0) or return BadRequest(body: "text")
+  text = new.text as String(len(value) > 0) or return BadRequest(body: "text")
   id = len(db.all<Note>("notes")) + 1
   note = Note(id: id, text: text, done: new.done as Bool or false)
   db.save("notes", key: to_string(id), value: note)
@@ -103,7 +103,7 @@ fn add(body: String, db: Db) -> Response
 fn change(id: String, body: String, db: Db) -> Response
   note = db.get<Note>("notes", key: id) as Note or return NotFound(body: "nie ma")
   patch = body as NotePatch or return BadRequest(body: "json")
-  text = (patch.text as String or note.text) as String(len(α) > 0) or return BadRequest(body: "text")
+  text = (patch.text as String or note.text) as String(len(value) > 0) or return BadRequest(body: "text")
   changed = note with text: text, done: patch.done as Bool or note.done
   db.save("notes", key: id, value: changed)
   return Ok(body: changed)
@@ -527,7 +527,7 @@ fn bledy_kompilacji() {
                 (5, "MethodNotAllowed musi mieć pole allow: List<Method>, czyli listę dozwolonych metod"),
             ],
         ),
-        ("  path: String(len(α) > 0)\n  query: String\n", " | Ok(body: Html | Int | Request) | NoContent | Redirect(to: String)", &[]),
+        ("  path: String(len(value) > 0)\n  query: String\n", " | Ok(body: Html | Int | Request) | NoContent | Redirect(to: String)", &[]),
     ];
     for (i, (req, resp, want)) in code.iter().enumerate() {
         let errs = checked(&format!("kod-{}", i), &["check"], OK, req, resp);

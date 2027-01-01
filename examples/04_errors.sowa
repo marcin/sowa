@@ -1,6 +1,6 @@
 // Błędy są częścią typu wyniku.
 
-type Price         = Money(α > 0)
+type Price         = Money(value > 0)
 type PaymentError  = CardDeclined | NoFunds | Timeout
 type CheckoutError = Declined | TryLater
 

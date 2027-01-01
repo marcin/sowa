@@ -188,9 +188,9 @@ fn zwraca_float(i: Int) -> Float
 const LITERALY: &str = r#"type R
   pole: T
 
-type Duzo = T(α > 0.5)
+type Duzo = T(value > 0.5)
 
-type Malo = T(α >= 0 && α <= 0.5)
+type Malo = T(value >= 0 && value <= 0.5)
 
 fn daj(x: T) -> T
   return x
@@ -386,9 +386,9 @@ fn o(xs: List<List<Int>>) -> List<List<Int>>
 fn int_obok_float_wymaga_to_float() {
     check(
         "int-float-zle",
-        r#"type Id = Int(α > 0)
+        r#"type Id = Int(value > 0)
 
-type Udzial = Float(α > 0)
+type Udzial = Float(value > 0)
 
 type Wagi = List<Float>
 
@@ -1161,7 +1161,7 @@ fn podpowiedz(t: String) -> Int
     );
     check(
         "try-wbudowane-dobre",
-        r#"type Maly = Int(α < 10)
+        r#"type Maly = Int(value < 10)
 
 fn ze_slownika(m: Map<String, Int>) -> Int | NoKey
   x = try get(m, "a")
@@ -1312,9 +1312,9 @@ fn as_ktore_nigdy_nie_pasuje() {
         "as-nigdy",
         r#"type Oceny = Map<String, Float>
 
-type Udzial = Float(α >= 0 && α <= 1)
+type Udzial = Float(value >= 0 && value <= 1)
 
-type Nazwa = String(len(α) > 0)
+type Nazwa = String(len(value) > 0)
 
 type Dane
   xs: List<Int>
@@ -1327,7 +1327,7 @@ fn zle_napisy(s: String, n: Nazwa) -> Int
   k = s as Map<Int, String> or empty_map() // błąd: String nigdy nie jest słownikiem z kluczem Int & tylko String
   d = s as Bytes or to_bytes("") // błąd: String nigdy nie jest Bytes & to_bytes(s)
   e = s as Int or 0 // błąd: String nigdy nie jest Int & parse_int(s)
-  g = n as Int(α > 0) or 1 // błąd: String nigdy nie jest Int & parse_int(s)
+  g = n as Int(value > 0) or 1 // błąd: String nigdy nie jest Int & parse_int(s)
   return len(a) + len(b) + len(c) + len(d) + e + g + len(k)
 
 fn zle_liczby(s: String, b: Bytes, x: Float, k: Money) -> String
@@ -1345,7 +1345,7 @@ fn dobrze(s: String, files: Files, x: Float, i: Int) -> Int
   b = files.lines(s) as List<String> or []
   c = files.read_bytes(s) as Bytes or to_bytes("")
   d = get(put(empty_map(), "k", ["a"]), s) as List<String> or []
-  e = parse_int(s) as Int(α > 0) or 1
+  e = parse_int(s) as Int(value > 0) or 1
   g = parse_float(s) as Udzial or 0
   h = x as Udzial or 0.5
   j = i as Float or 0

@@ -5,7 +5,7 @@ type Box
 
   mark: String
   ordered: Bool
-  width: Int(α >= 0)
+  width: Int(value >= 0)
   loose: Bool
 
 type Leaf = NoLeaf | ParagraphLeaf | IndentedLeaf | FenceLeaf(mark: String, size: Int, indent: Int)
@@ -33,10 +33,10 @@ type Line
     a first to pierwszy znak, który nie jest odstępem. Od znaku rule_from linia może być kreską, np. `* * *`.
 
   cells: List<String>
-  count: Int(α >= 0)
+  count: Int(value >= 0)
   place: Place
   first: Place
-  rule_from: Int(α >= 0)
+  rule_from: Int(value >= 0)
 
 fn read_document(markdown: String) -> Document
   lines = read_lines(markdown)
@@ -119,10 +119,10 @@ fn match_boxes(state: State, cells: List<String>) -> Line
     count = count + 1
   return new_line(cells, count, place)
 
-fn new_line(cells: List<String>, count: Int(α >= 0), place: Place) -> Line
+fn new_line(cells: List<String>, count: Int(value >= 0), place: Place) -> Line
   return Line(cells: cells, count: count, place: place, first: skip_blank(cells, place), rule_from: rule_start(cells))
 
-fn after_mark(cells: List<String>, mark: Place, size: Int(α >= 0)) -> Place
+fn after_mark(cells: List<String>, mark: Place, size: Int(value >= 0)) -> Place
   return skip_columns(cells, Place(at: mark.at + size, column: mark.column + size, spare: 0), 1)
 
 fn in_item(state: State) -> Bool
@@ -261,11 +261,11 @@ type Marker
   mark: String
   ordered: Bool
   number: Int
-  size: Int(α > 0)
+  size: Int(value > 0)
 
 type Fence
   mark: String
-  size: Int(α >= 3)
+  size: Int(value >= 3)
   info: String
 
 type Opening = OpenText | OpenIndented | OpenQuote | OpenRule | OpenItem(marker: Marker) | OpenFence(fence: Fence)
@@ -352,7 +352,7 @@ fn open_item(state: State, marker: Marker, width: Int, peer: Bool) -> State
   return emit(next, ItemStart) with empty_item: true
 
 type Inside
-  width: Int(α > 0)
+  width: Int(value > 0)
   place: Place
 
 // Treść elementu zaczyna się 1-4 kolumny za znacznikiem. Dalej jest to już kod wcięty o 4 kolumny.
@@ -408,7 +408,7 @@ fn read_opening(line: Line, where: Position) -> Opening
       return OpenItem(marker: marker)
 
 // Pierwszy znak, za którym do końca linii są już tylko odstępy i jeden powtarzany znak `*`, `-` albo `_`.
-fn rule_start(cells: List<String>) -> Int(α >= 0)
+fn rule_start(cells: List<String>) -> Int(value >= 0)
   var mark = ""
   var i = len(cells)
   while i > 0
@@ -421,7 +421,7 @@ fn rule_start(cells: List<String>) -> Int(α >= 0)
   return 0
 
 // Od start są już tylko odstępy i jeden powtarzany znak. Kreska ma ich co najmniej 3.
-fn is_rule(cells: List<String>, start: Int(α >= 0)) -> Bool
+fn is_rule(cells: List<String>, start: Int(value >= 0)) -> Bool
   var count = 0
   var i = start
   while i < len(cells) && count < 3
@@ -430,7 +430,7 @@ fn is_rule(cells: List<String>, start: Int(α >= 0)) -> Bool
     i = i + 1
   return count == 3
 
-fn read_marker(cells: List<String>, start: Int(α >= 0)) -> Marker | Missing
+fn read_marker(cells: List<String>, start: Int(value >= 0)) -> Marker | Missing
   c = at(cells, start)
   if c == "-" || c == "*" || c == "+"
     if ends_marker(cells, start + 1)
@@ -445,11 +445,11 @@ fn read_marker(cells: List<String>, start: Int(α >= 0)) -> Marker | Missing
   number = parse_int(slice(cells, start, end)) as Int or return NoMatch
   return Marker(mark: mark, ordered: true, number: number, size: end + 1 - start)
 
-fn ends_marker(cells: List<String>, i: Int(α >= 0)) -> Bool
+fn ends_marker(cells: List<String>, i: Int(value >= 0)) -> Bool
   c = cell(cells, i)
   return c == "" || c == " " || c == "\t"
 
-fn read_heading(cells: List<String>, start: Int(α >= 0)) -> Opening
+fn read_heading(cells: List<String>, start: Int(value >= 0)) -> Opening
   level = run_length(cells, start, "#")
   if level > 6 || not ends_marker(cells, start + level)
     return OpenText
@@ -463,7 +463,7 @@ fn read_heading(cells: List<String>, start: Int(α >= 0)) -> Opening
     return OpenHeading(level: level, text: trim_blanks(slice(inside, 0, end)))
   return OpenHeading(level: level, text: text)
 
-fn read_fence(cells: List<String>, start: Int(α >= 0), mark: String) -> Opening
+fn read_fence(cells: List<String>, start: Int(value >= 0), mark: String) -> Opening
   size = run_length(cells, start, mark)
   info = slice(cells, start + size, len(cells))
   if size < 3 || (mark == "`" && contains(info, "`"))

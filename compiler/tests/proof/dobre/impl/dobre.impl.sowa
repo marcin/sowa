@@ -1,4 +1,4 @@
-fn apply_discount(price: Money(α >= 0), pct: Percent) -> Money(α <= price)
+fn apply_discount(price: Money(value >= 0), pct: Percent) -> Money(value <= price)
   return price - price * pct / 100
 
 fn discounted(price: Cents, pct: Percent) -> Money
@@ -16,13 +16,13 @@ fn totals(net: Cents, vat: Cents) -> Totals
 fn half(price: Money) -> Money
   return price * 0.5
 
-fn digit(n: Int(α >= 0 && α <= 999999999)) -> Int
+fn digit(n: Int(value >= 0 && value <= 999999999)) -> Int
   return n % 10
 
-fn whole(value: Money(α >= 0 && α <= 999999999)) -> Int
+fn whole(value: Money(value >= 0 && value <= 999999999)) -> Int
   return floor(round(value, 2))
 
-fn clamp(x: Int, lo: Int, hi: Int(α >= lo)) -> Int
+fn clamp(x: Int, lo: Int, hi: Int(value >= lo)) -> Int
   if x < lo
     return lo
   if x > hi
@@ -38,7 +38,7 @@ fn status_name(s: Status) -> String
     Sent => return "wysłana"
     Paid p => return "zapłacona " + to_string(p.day)
 
-fn code(s: Status) -> Int(α >= 1 && α <= 3)
+fn code(s: Status) -> Int(value >= 1 && value <= 3)
   match s
     Draft => return 1
     Sent => return 2
@@ -57,7 +57,7 @@ fn is_sent(s: Status) -> Bool
 fn is_money(x: Int | Money) -> Bool
   return x is Money
 
-fn mean(xs: List<Money(α >= 0)>) -> Money
+fn mean(xs: List<Money(value >= 0)>) -> Money
   return (sum(xs) + 1) / 2
 
 fn first(xs: List<Int>) -> Int
@@ -71,15 +71,15 @@ fn picked(xs: List<Percent>, x: Percent) -> List<Percent>
 fn count_of(m: Map<String, Percent>, name: String) -> Int
   return get(m, name) as Int or 0
 
-fn more(line: Line, n: Int(α > 0)) -> Line
+fn more(line: Line, n: Int(value > 0)) -> Line
   return line with quantity: n
 
-fn below(xs: List<Int>, n: Int) -> List<Int(α < n)>
+fn below(xs: List<Int>, n: Int) -> List<Int(value < n)>
   return xs.filter(x => x < n)
 
 fn all_below(xs: List<Int>, n: Int) -> Bool
   limit = n
-  return xs is List<Int(α < limit)>
+  return xs is List<Int(value < limit)>
 
 fn doubled(xs: List<Int>) -> List<Int>
   return xs.map(x => 2 * x)

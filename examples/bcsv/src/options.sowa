@@ -7,8 +7,8 @@ type Failure = Failed(message: String)
 type Dialect
   desc Znak, który rozdziela komórki, i znak, w który można komórkę ująć.
 
-  separator: String(len(α) == 1)
-  quote: String(len(α) == 1)
+  separator: String(len(value) == 1)
+  quote: String(len(value) == 1)
 
 type Operator = Equal | NotEqual | Contains | Greater | Less | GreaterOrEqual | LessOrEqual
 

@@ -53,7 +53,7 @@ fn symbol(currency: slownie.Currency) -> String
     slownie.Eur => return "€"
     slownie.Usd => return "$"
 
-fn summary(total: Money(α >= 0 && α <= 999999999), currency: slownie.Currency) -> String
+fn summary(total: Money(value >= 0 && value <= 999999999), currency: slownie.Currency) -> String
   return "Do zapłaty: " + to_string(total) + " " + symbol(currency) + " (słownie: " + slownie.amount_in(total, currency) + ")"
 ```
 
@@ -122,7 +122,7 @@ Numeru nie trzeba zgadywać. W repozytorium biblioteki ostatnia linia `sowa revi
 $ sowa review --base main
 Specyfikacja (src/, docs/, tests/, sowa.toml): 2 zmiany
 
-  [1] psuje aplikacje  read     src/iban.sowa:8    parametr text: String  →  String(len(α) <= 50)
+  [1] psuje aplikacje  read     src/iban.sowa:8    parametr text: String  →  String(len(value) <= 50)
                                                    ostrzejszy warunek
   [2] zwykłe           country  src/iban.sowa:18   nowa funkcja
 …
@@ -237,7 +237,7 @@ Specyfikacja biblioteki się nie zmienia:
 | `Bytes` | `&[u8]` | `Vec<u8>` |
 | `T \| NotGzip \| TooBig` | – | `Result<T, &'static str>` albo `Result<T, String>` |
 
-Błąd to nazwa wariantu bez pól: `Err("TooBig")`. Zwykły typ z warunkiem, np. `Int(α >= 0)`, to nadal `i64`.
+Błąd to nazwa wariantu bez pól: `Err("TooBig")`. Zwykły typ z warunkiem, np. `Int(value >= 0)`, to nadal `i64`.
 
 - Warunki z typów obowiązują: parametry i wynik są sprawdzane przy każdym wywołaniu. Przykłady, `property` i warunki wyniku `sowa test` sprawdza tak jak w Sowie.
 - Funkcja o innych typach niż w specyfikacji to błąd kompilacji, a komunikat podaje, jak ma wyglądać.
@@ -252,7 +252,7 @@ Na komputerze musi być Rust (`cargo` i `rustc`, albo ścieżka do cargo w `SOWA
 
 - `sowa check`, `test`, `run` i `build` w aplikacji najpierw sprawdzają każdą bibliotekę. Błąd w niej ma ścieżkę od aplikacji: `../slownie/impl/slownie.impl.sowa:12`.
 - Warunki w sygnaturze biblioteki obowiązują na granicy: `slownie.amount(-1)` przerywa program tak samo jak własna funkcja.
-- Tak samo warunki w typach: pole typu `Int(α >= 0)` w rekordzie biblioteki obowiązuje też, gdy rekord tworzy aplikacja.
+- Tak samo warunki w typach: pole typu `Int(value >= 0)` w rekordzie biblioteki obowiązuje też, gdy rekord tworzy aplikacja.
 - Funkcja albo typ, który jest wewnętrzny albo nieznany, to błąd kompilacji. Przy nieznanym komunikat podaje, co jest publiczne.
 - Publiczna specyfikacja nie może używać typu wewnętrznego, bo aplikacja nie mogłaby go nazwać.
 - `match` musi obsłużyć wszystkie warianty typu z biblioteki. Gdy biblioteka doda wariant, `sowa check` pokaże w aplikacji każdy `match` bez `_`, w którym go brakuje.

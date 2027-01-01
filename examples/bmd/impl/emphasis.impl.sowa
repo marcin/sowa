@@ -1,4 +1,4 @@
-fn read_run(cells: List<String>, start: Int(α >= 0)) -> Run
+fn read_run(cells: List<String>, start: Int(value >= 0)) -> Run
   mark = at(cells, start)
   size = run_length(cells, start, mark)
   var before = ""
@@ -114,7 +114,7 @@ fn searched_top(searched: List<Searched>, kind: Int) -> Int
   return -1
 
 // Ile znaków z każdej strony zużywa para: dwa, jeden albo zero, gdy pary nie ma.
-fn pair_size(mark: String, a: Int, b: Int) -> Int(α >= 0)
+fn pair_size(mark: String, a: Int, b: Int) -> Int(value >= 0)
   if a >= 2 && b >= 2
     return 2
   if a >= 1 && b >= 1 && mark != "~"

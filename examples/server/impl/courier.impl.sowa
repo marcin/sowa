@@ -18,9 +18,9 @@ fn stan_po(przyjete: DateTime, teraz: DateTime) -> StanZlecenia
 fn ile_zlecen(paczka: Int, db: DbRead) -> Int
   return db.get<Int>("wysylki", key: to_string(paczka)) as Int or 0
 
-fn sekundy_od(start: DateTime, teraz: DateTime) -> Int(α >= 0 && α < 86400)
+fn sekundy_od(start: DateTime, teraz: DateTime) -> Int(value >= 0 && value < 86400)
   roznica = (sekunda_doby(teraz) - sekunda_doby(start) + 86400) % 86400
-  return roznica as Int(α >= 0 && α < 86400) or 0
+  return roznica as Int(value >= 0 && value < 86400) or 0
 
 // DateTime jako tekst to "2026-09-27 10:00:00".
 fn sekunda_doby(chwila: DateTime) -> Int

@@ -27,7 +27,7 @@ fn read_align(mark: String) -> Align | Missing
     return NoAlign
   return AlignLeft
 
-fn read_row(line: String, header: List<Cell>) -> List<Cell>(len(α) == len(header))
+fn read_row(line: String, header: List<Cell>) -> List<Cell>(len(value) == len(header))
   texts = split_row(line)
   var cells = []
   for column in header
@@ -55,7 +55,7 @@ fn split_row(line: String) -> List<String>
     out = out + [cell_text(cells, start, len(cells))]
   return out
 
-fn cell_text(cells: List<String>, start: Int(α >= 0), end: Int) -> String
+fn cell_text(cells: List<String>, start: Int(value >= 0), end: Int) -> String
   var first = start
   while first < end && is_white(at(cells, first))
     first = first + 1
@@ -80,7 +80,7 @@ fn replace_last(cells: List<String>, c: String) -> List<String>
   return chars(slice(cells, 0, len(cells) - 1) + c)
 
 // Pierwszy od start znak `|`, który dzieli wiersz, albo koniec wiersza.
-fn next_pipe(cells: List<String>, start: Int(α >= 0)) -> Int(α >= 0)
+fn next_pipe(cells: List<String>, start: Int(value >= 0)) -> Int(value >= 0)
   var i = start
   while i < len(cells)
     while i < len(cells) && not is_row_mark(at(cells, i))
@@ -98,7 +98,7 @@ fn is_row_mark(c: String) -> Bool
   return c == "|" || c == "\\" || c == "`"
 
 // Numer znaku za kodem w odwróconych apostrofach albo za samymi apostrofami, gdy nic ich nie zamyka.
-fn after_code(cells: List<String>, start: Int(α >= 0)) -> Int(α > start)
+fn after_code(cells: List<String>, start: Int(value >= 0)) -> Int(value > start)
   size = run_length(cells, start, "`")
   var i = start + size
   while i < len(cells)

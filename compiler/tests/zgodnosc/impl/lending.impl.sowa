@@ -63,7 +63,7 @@ fn like(names: List<String>, wanted: String) -> Int
   found = names.filter(n => starts_like(n, wanted))
   return len(found)
 
-fn longest(names: List<String>(len(α) > 0)) -> String
+fn longest(names: List<String>(len(value) > 0)) -> String
   var best = ""
   for n in names
     if len(n) > len(best)

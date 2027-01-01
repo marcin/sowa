@@ -1,10 +1,10 @@
-fn format_number(year: Int(α >= 2000 && α <= 9999), seq: Int(α > 0)) -> InvoiceNumber
+fn format_number(year: Int(value >= 2000 && value <= 9999), seq: Int(value > 0)) -> InvoiceNumber
   return "FV/" + to_string(year) + "/" + pad_left(to_string(seq), 4, "0")
 
-fn line_net(line: Line) -> Money(α >= 0)
+fn line_net(line: Line) -> Money(value >= 0)
   return round(line.unit_net * line.quantity, 2)
 
-fn totals(lines: List<Line>(len(α) > 0)) -> Totals(α.gross == α.net + α.vat)
+fn totals(lines: List<Line>(len(value) > 0)) -> Totals(value.gross == value.net + value.vat)
   var net = 0
   var vat = 0
   for rate in distinct(lines.map(l => l.vat))

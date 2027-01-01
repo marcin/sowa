@@ -1256,7 +1256,7 @@ function $explain(e) {
   return $t(`error: ${e && e.stack ? e.stack : e}`, `błąd: ${e && e.stack ? e.stack : e}`);
 }
 
-// Wartości parametrów jednego przypadku. Dla `hi: Int(α > lo)` pechowe lo może nie zostawić miejsca
+// Wartości parametrów jednego przypadku. Dla `hi: Int(value > lo)` pechowe lo może nie zostawić miejsca
 // na hi, więc wtedy losujemy od pierwszego parametru.
 function $gen_case(gens, g, vals) {
   let tries = 0;

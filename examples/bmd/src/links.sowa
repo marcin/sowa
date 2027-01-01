@@ -13,14 +13,14 @@ type Definitions
   found: List<Definition>
   text: String
 
-fn inline_target(cells: List<String>, start: Int(α >= 0)) -> Destination | Missing
+fn inline_target(cells: List<String>, start: Int(value >= 0)) -> Destination | Missing
   desc Cel zapisany jako `(url "title")` od znaku start.
 
   example inline_target(chars("(/a 'b')."), 0) == Destination(target: Target(url: "/a", title: Titled(text: "b")), end: 8)
   example inline_target(chars("(<a b>)"), 0) == Destination(target: Target(url: "a b", title: Untitled), end: 7)
   example inline_target(chars("(a b)"), 0) == NoMatch
 
-fn label_end(cells: List<String>, start: Int(α >= 0)) -> Int | Missing
+fn label_end(cells: List<String>, start: Int(value >= 0)) -> Int | Missing
   desc Numer znaku `]`, który zamyka etykietę otwartą w start. Etykieta ma do 999 znaków i nie jest pusta.
 
   example label_end(chars("[a\\]b]"), 0) == 5

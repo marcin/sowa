@@ -18,7 +18,7 @@ fn variant_homes(env: names.Env) -> Map<String, String>
   return out
 
 fn diag(file: String, line: Int, message: Text) -> Diag
-  return Diag(file: file, line: line as Int(α >= 0) or 0, message: message)
+  return Diag(file: file, line: line as Int(value >= 0) or 0, message: message)
 
 fn err(s: State, line: Int, message: Text) -> State
   return s with errors: s.errors + [diag(s.path, line, message)]

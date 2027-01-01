@@ -77,7 +77,7 @@ Nie ma `Http` ani `Db`, więc kompilator nie wyśle nigdzie kodu, który czyta.
 - **`build --target wasm`.** Program WebAssembly powstaje przez rustc, a ten kompilator rustc nie używa.
 - **Budowania programów z [biblioteką w Ruście](../../docs/libraries.md#kod-w-ruście).** `check` je sprawdza i ostrzega, a `build` odsyła do kompilatora w Ruście.
 - **Dowodów (`proof`).** `check` wypisuje przy nich uwagę, że ich nie sprawdził.
-- **Sprawdzania warunków w typach.** Błędy i uwagi o wartościach, które nie pasują do warunku (`Int(α <= 100)`), daje
+- **Sprawdzania warunków w typach.** Błędy i uwagi o wartościach, które nie pasują do warunku (`Int(value <= 100)`), daje
   tylko `sowa check` z kompilatora w Ruście, bo robi to ten sam solver co dowody. Zbudowany program pilnuje warunków tak samo.
 - **Własnego runtime.** Początek programu (`templates`) to biblioteka napisana w Ruście: pamięć, teksty, słowniki, serwer,
   baza. Buduje ją `bootstrap.sh`, więc do zbudowania kompilatora od zera Rust jest nadal potrzebny. Do używania

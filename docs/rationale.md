@@ -22,6 +22,8 @@ Wniosek dla Sowy: prawdziwym problemem ery AI nie jest szybkość pisania, tylko
 
 ## Jak doszliśmy do `α`
 
+Od 2027-01-01 sprawdzana wartość nazywa się `value`, a nie `α` ([dlaczego](rationale-2027.md#value-zamiast-α-w-warunkach-typów-2027-01-01)). Ten opis i przykłady w starszych wpisach niżej zostały z `α`.
+
 Po kolei rozważaliśmy te zapisy warunku „od 0 do 100”:
 
 | Zapis | Dlaczego nie |
@@ -1187,13 +1189,13 @@ Odrzucone:
 | wynik bez dowodu | bez uwagi, widać go w `sowa review` | uwaga także w `check`: to samo w dwóch miejscach |
 | `tests/` | pominięte | sprawdzanie: test może celowo wołać funkcję ze złą wartością |
 | sprawdzenie w programie | zostaje także tam, gdzie dowód jest | usunięcie: pomyłka w solverze trafiłaby na produkcję |
-| `pct: Int(pct >= 0)` | błąd z podpowiedzią, że wartość to `α` | druga nazwa tej samej wartości: dwa zapisy jednego warunku; dotąd `check` to przyjmował, a program przerywał się przy każdym wywołaniu |
+| `pct: Int(pct >= 0)` | błąd z podpowiedzią, że wartość to `value` | druga nazwa tej samej wartości: dwa zapisy jednego warunku; dotąd `check` to przyjmował, a program przerywał się przy każdym wywołaniu |
 
 Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
 
 ## Otwarte pytania
 
-- **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(α))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?
+- **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(value))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?
 - **`Tcp` i PostgreSQL:** czy dopuścić połączenie bez TLS z serwerem w sieci prywatnej albo w Dockerze (dziś trzeba mu dać certyfikat)? Jak zapisać transakcję, w której następne zapytanie zależy od wyniku poprzedniego? Czy liczbę połączeń serwera (10) trzeba ustawiać w `sowa.toml`, np. gdy z jednej bazy korzysta kilkanaście programów?
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
@@ -1206,21 +1208,21 @@ Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
   - czy przykład może zmienić zegar w trakcie, np. „po 30 dniach faktura jest przeterminowana”?
 - **Zatwierdzanie:** pytania w [approval.md](approval.md#otwarte-pytania).
 - **Weryfikacja:** co sprawdzać statycznie, a co w runtime? Dla argumentów, pól i wyników [rozstrzygnięte](#warunki-w-typach-w-sowa-check-2027-01-01): `if input >= 0 && input <= 100` wystarczy. Otwarte zostaje, czy projekt może zażądać błędu zamiast uwagi, gdy nie wiadomo.
-- **`α` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(α.items: List(len(α) > 0))`? Który `α` jest który?
+- **`value` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(value.items: List(len(value) > 0))`? Który `value` jest który?
 - **Liczby:**
   - ile miejsc ma dzielenie i kiedy zaokrągla się `total * pct / 100`? Dziś `/` na `Money` liczy z 20 miejscami, a zaokrągla dopiero `round`.
 - **Duże pliki binarne:** `files.chunks` kończy kawałek po `\n`. Plik binarny bez tego bajtu jest więc jednym dużym kawałkiem. Czy potrzebne są też kawałki o stałej długości?
 - **Uprawnienia w długich łańcuchach wywołań:** czy przekazywanie `db` przez kilka warstw nie zaśmieci sygnatur na tyle, że agent zacznie dawać `Db` wszędzie „na zapas”? Może ostrzeżenie o nieużywanym uprawnieniu.
 - **Warunki wyniku sprawdzane w runtime:** czy niespełniony warunek na produkcji ma przerywać program, czy tylko logować?
-- **`property` dla złożonych typów:** jak generować dane dla rekordów z warunkami na polach, np. `Invoice(α.status == Issued)`?
+- **`property` dla złożonych typów:** jak generować dane dla rekordów z warunkami na polach, np. `Invoice(value.status == Issued)`?
 - **Granice dowodzenia:** czy ograniczyć warunki do arytmetyki liniowej? Dziś solver rozumie też `total * pct / 100`, a wymóg dowodu to [linia `proof`](#proof-trzeci-rodzaj-sprawdzenia-2026-12-30). Otwarte zostają pętle: czy da się z nich wyciągnąć więcej bez pisania niezmienników?
 - **`or` z wartością domyślną:** czy `input as Percent or 0` nie połyka po cichu błędnych danych? Może dopuszczać tylko `return` i blok.
 - **Wartości limitów:** czy 3 linie `desc`, 3 przykłady i 5 linii na przykład to dobre wartości domyślne? Sprawdzić na większym kodzie.
 - **`docs.lock`:** jaki ostateczny format? Zatwierdzanie opisane w [approval.md](approval.md), tam też kolejne otwarte pytania.
-- **Renderowanie `{Percent}`:** w jakim języku (polski, angielski)? Skąd brać tłumaczenia? Jak wyrenderować warunek z wywołaniem funkcji, np. `{Nip}` z `nip_checksum_ok(α)`? Może wtedy brać `desc` typu.
+- **Renderowanie `{Percent}`:** w jakim języku (polski, angielski)? Skąd brać tłumaczenia? Jak wyrenderować warunek z wywołaniem funkcji, np. `{Nip}` z `nip_checksum_ok(value)`? Może wtedy brać `desc` typu.
 - **Z przykładowego projektu [invoices](../examples/invoices/):**
   - typy z polami: `type Line` z polami w bloku z wcięciem?
-  - generyki: `List<Line>`? Jak łączą się z warunkami (`List<Line>(len(α) > 0)`)?
+  - generyki: `List<Line>`? Jak łączą się z warunkami (`List<Line>(len(value) > 0)`)?
   - argumenty nazwane: `Line(name: "A", quantity: 1)`, czy obowiązkowe?
   - kopia z jednym zmienionym polem: `invoice with status: Paid`? Rozstrzygnięte: wartość pola to całe wyrażenie do przecinka, więc `p with ok: p.n >= 0` znaczy `p with ok: (p.n >= 0)`.
   - moduły: czy wszystkie pliki w `src/` to jedna przestrzeń nazw (jak pakiet w Go), czy potrzebne są importy? Rozstrzygnięte: pliki wprost w `src/` to jedna przestrzeń nazw, a rzeczy z katalogu i z biblioteki używa się z jego nazwą, bez importów ([katalogi](#katalogi-w-src-2026-12-29), [libraries.md](libraries.md)).

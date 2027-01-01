@@ -6,7 +6,7 @@
 desc Rabaty w koszyku.
 doc discounts.md
 
-type Percent = Int(α >= 0 && α <= 100)
+type Percent = Int(value >= 0 && value <= 100)
   desc Rabat procentowy, od 0 do 100 włącznie.
 type DiscountError = InvalidDiscount
 
@@ -15,7 +15,7 @@ type DiscountError = InvalidDiscount
 // dla każdej kwoty (total) i każdego rabatu (pct), inaczej zgłasza błąd.
 // property zapisuje się tak samo, ale sprawdza 100 przypadków losowanych z typów. Zostaje tam,
 // gdzie kompilator nie znajdzie dowodu, np. gdy wynik liczy pętla (zob. examples/invoices).
-fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
+fn apply_discount(total: Money(value >= 0), pct: Percent) -> Money(value <= total)
   desc Odejmuje rabat procentowy od kwoty.
   doc discounts.md#naliczanie-rabatu
   why decisions/discount-on-gross.md

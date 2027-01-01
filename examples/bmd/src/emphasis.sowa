@@ -2,7 +2,7 @@ desc Wyróżnienia: `*`, `_` i `~~` łączone w pary według reguł CommonMark.
 why design.md#wyróżnienia
 
 type Piece = Plain(text: String) | Markup(html: String, alt: String) | AutoLink(html: String, alt: String)
-  | Run(mark: String, size: Int(α > 0), opens: Bool, closes: Bool)
+  | Run(mark: String, size: Int(value > 0), opens: Bool, closes: Bool)
   desc
     Kawałek tekstu: zwykły tekst, gotowy HTML, adres `<...>` albo ciąg znaków `*`, `_` lub `~`.
     alt to ten sam kawałek bez znaczników, do opisu obrazu.
@@ -13,7 +13,7 @@ type Inline
   html: String
   alt: String
 
-fn read_run(cells: List<String>, start: Int(α >= 0)) -> Run
+fn read_run(cells: List<String>, start: Int(value >= 0)) -> Run
   desc Ciąg jednakowych znaków od start. To, czy otwiera i zamyka, zależy od znaków obok.
 
   example read_run(chars("a **b"), 2) == Run(mark: "*", size: 2, opens: true, closes: false)

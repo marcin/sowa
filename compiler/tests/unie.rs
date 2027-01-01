@@ -12,7 +12,7 @@ const CODE: &str = r#"fn main(terminal: Terminal)
 
 type Kind = Int | Float | String | Bool | NoValue | Bytes | List<Int> | Map<String, Int>
 type Other = Float | Int
-type Few = Int(α >= 0 && α <= 9)
+type Few = Int(value >= 0 && value <= 9)
 type Small = Few | String | Int
 type Price = Money | String | List<Money>
 

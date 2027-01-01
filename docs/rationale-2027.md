@@ -287,3 +287,39 @@ Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytor
 - **Puste `{}` przy typie `List<A> | Map<String, A>`** czyta się jako pusta lista, choć [design.md](design.md#dane-z-zewnątrz-json-i-formularz) mówi, że `{}` listą nie jest. To błąd kompilatora do naprawienia osobno. `soweb` omija go, bo w typie `Json` słownik stoi przed listą.
 - **Biblioteka nie może używać innej biblioteki.** Framework nie sięgnie więc sam do `postgres`, tylko aplikacja musi połączyć jedno z drugim.
 - **Bajt zerowy w tekście.** PostgreSQL go nie przyjmuje, więc formularz z `%00` kończy się odpowiedzią 500. Czy serwer powinien odrzucać takie żądanie sam?
+
+## `value` zamiast `α` w warunkach typów (2027-01-01)
+
+**Stan: zrobione.** Składnia: [Typy z warunkami](design.md#typy-z-warunkami).
+
+Warunek „od 0 do 100” zapisywało się `Int(α >= 0 && α <= 100)`. Teraz to `Int(value >= 0 && value <= 100)`.
+
+Dlaczego:
+
+- **Czytelnik musiał się nauczyć, co znaczy `α`.** Słowo `value` mówi to samo, a tłumaczyć go nie trzeba. To kryterium nadrzędne projektu: jak najmniej wiedzy potrzebnej do przeczytania kodu.
+- **`α` nie ma na klawiaturze.** Agentowi to nie przeszkadza, ale człowiek, który poprawia warunek albo pisze komentarz w PR, musiał je skądś skopiować. Skrót `\a`, który miał to rozwiązać, nigdy nie powstał.
+- **Warunek z `α` to pierwsza rzecz, jaką ktoś nowy widzi w README.** Wygląda jak notacja matematyczna, a to zwykłe porównanie.
+
+`α` wybraliśmy, bo nikt tak nie nazywa zmiennych ([historia](rationale.md#jak-doszliśmy-do-α)). `value` bywa nazwą parametru i pola, więc potrzebna była reguła:
+
+| Pytanie | Decyzja | Odrzucone i dlaczego |
+|---|---|---|
+| w warunku widać też parametr albo zmienną `value` | błąd, a tę drugą wartość trzeba nazwać inaczej | sprawdzana wartość zasłania parametr po cichu: `fn cut(value: Int) -> Int(value >= 0)` czyta się jak warunek na parametrze |
+| `fn read(value: Int(value >= 0))` | dozwolone | błąd: parametr nie jest jeszcze widoczny w swoim typie, a oba słowa oznaczają tę samą wartość |
+| stary zapis z `α` | kompilator czyta go jako `value` | błąd: wydane biblioteki są przypięte hashem, więc każda przestałaby się kompilować do czasu nowej wersji |
+| `α` w nowym kodzie | bez uwagi w `sowa check`, opisane w `design.md` | uwaga: potrzebna tylko na czas przejścia, a trzeba by ją dodać do obu kompilatorów |
+
+Ten sam typ zapisany z `α` i z `value` jest dla `sowa review` tym samym typem, więc sama zamiana nie trafia do przeglądu. Opisy typów w `docs.lock` mają jednak skrót z tekstu, więc po zamianie trzeba je przejrzeć jeszcze raz.
+
+W całym repozytorium na regułę o nazwie trafił jeden parametr: `position(value: …)` w przykładzie `weather` nazywa się teraz `point`.
+
+Odrzucone nazwy:
+
+- **`x`, `n`:** to najczęstsze nazwy zmiennych, więc błąd o tej samej nazwie pojawiałby się ciągle.
+- **`it`:** krótsze, ale `it >= 0` nie mówi, o co chodzi, a w Rubym i Kotlinie oznacza parametr lambdy.
+- **`self`:** w wielu językach to obiekt, na którym woła się metodę, a Sowa nie ma metod własnych typów.
+- **Tylko własna nazwa (`n => n >= 0`):** dłużej w najczęstszym przypadku i w każdym typie inne słowo.
+
+### Otwarte pytania
+
+- **Kiedy usunąć `α`?** Gdy `slownie`, `postgres`, `iban` i gry z CI wydadzą wersje z `value`. Wtedy wystarczy usunąć po jednej linii z obu lekserów.

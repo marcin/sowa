@@ -20,7 +20,7 @@ fn losowe_dane_znajduja_zly_warunek() {
     let half = "warunek wyniku half
     przypadek 1 z 10:
     n = 3
-    błąd programu: half: wynik: 1 nie jest Int(α * 2 == n) (warunek)
+    błąd programu: half: wynik: 1 nie jest Int(value * 2 == n) (warunek)
     te dane pasują do typów parametrów: popraw kod albo zawęź typ parametru
 
 ";
@@ -47,8 +47,8 @@ fn one(name: &str, sig: &str, spec: &str, body: &str) -> PathBuf {
 fn przypadek_bez_konca_jest_przerywany() {
     // Dla ujemnej liczby pętla nie ma końca.
     let body = "  var left = n\n  while left != 0\n    left = left - 1\n  return left\n";
-    let result = "fn down(n: Int(α >= -3 && α <= -3)) -> Int(α == 0)";
-    let property = "fn down(n: Int(α >= -3 && α <= -3)) -> Int";
+    let result = "fn down(n: Int(value >= -3 && value <= -3)) -> Int(value == 0)";
+    let property = "fn down(n: Int(value >= -3 && value <= -3)) -> Int";
     std::thread::scope(|s| {
         for (name, sig, spec, args, what, of) in [
             ("petla", result, "", &["test"][..], "3: warunek wyniku down", "z 10"),
@@ -70,7 +70,7 @@ fn przypadek_bez_konca_jest_przerywany() {
 // Mutanty wykrywa sam warunek wyniku, bez example. Wywołania z testów nie są mutowane.
 #[test]
 fn warunek_wyniku_wykrywa_mutanty() {
-    let sig = "fn rebate(price: Money(α >= 0), pct: Int(α >= 0 && α <= 100)) -> Money(α <= price)";
+    let sig = "fn rebate(price: Money(value >= 0), pct: Int(value >= 0 && value <= 100)) -> Money(value <= price)";
     let dir = one("mutanty", sig, "", "  return price - price * pct / 100\n");
     let out = sowa(&dir, &["test", "--mutate"], b"");
     let want = "Wszystkie testy przechodzą (1): przykłady: 0, property: 0 (po 100 przypadków), \
@@ -87,7 +87,7 @@ mutacje wykryte przez testy: 2 z 4
 // Ile danych dostaje warunek wyniku, a ile property: domyślnie, z sowa.toml, z --cases i przy złych ustawieniach.
 #[test]
 fn liczba_losowych_danych() {
-    let sig = "fn twice(n: Int(α >= 0)) -> Int(α >= n)";
+    let sig = "fn twice(n: Int(value >= 0)) -> Int(value >= n)";
     let dir = one("liczba", sig, "  property twice(n) == n + n\n", "  return n * 2\n");
     let toml = |text: &str| std::fs::write(dir.join("sowa.toml"), format!("{}{}", TOML, text)).unwrap();
     let passes = |args: &[&str], property: &str, result: &str| {
@@ -136,11 +136,11 @@ fn liczba_losowych_danych() {
 #[test]
 fn skrajne_dane_sa_pierwsze() {
     for (name, sig, body, case, shown) in [
-        ("zero", "fn f(n: Int) -> Int(α != 0)", "  return n\n", 1, "n = 0"),
-        ("pusta", "fn f(xs: List<Int>) -> Int(α > 0)", "  return len(xs)\n", 1, "xs = []"),
-        ("rowne", "fn f(a: Int, b: Int) -> Int(α != 0)", "  return a - b\n", 1, "a = 0\n    b = 0"),
-        ("ujemna", "fn f(m: Money) -> Money(α >= 0)", "  return m\n", 2, "m = -1.00"),
-        ("gorna", "fn f(n: Int(α >= 1 && α <= 5000)) -> Int(α < 5000)", "  return n\n", 3, "n = 5000"),
+        ("zero", "fn f(n: Int) -> Int(value != 0)", "  return n\n", 1, "n = 0"),
+        ("pusta", "fn f(xs: List<Int>) -> Int(value > 0)", "  return len(xs)\n", 1, "xs = []"),
+        ("rowne", "fn f(a: Int, b: Int) -> Int(value != 0)", "  return a - b\n", 1, "a = 0\n    b = 0"),
+        ("ujemna", "fn f(m: Money) -> Money(value >= 0)", "  return m\n", 2, "m = -1.00"),
+        ("gorna", "fn f(n: Int(value >= 1 && value <= 5000)) -> Int(value < 5000)", "  return n\n", 3, "n = 5000"),
     ] {
         let dir = one(&format!("skrajne-{}", name), sig, "", body);
         let out = sowa(&dir, &["test", "--cases", "3"], b"");

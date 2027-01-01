@@ -1,8 +1,8 @@
 desc Stan magazynu. Na potrzeby przykładu jest stały: program go nie zapisuje.
 
-type StockError = TooFew(left: Int(α >= 0))
+type StockError = TooFew(left: Int(value >= 0))
 
-fn left_after(code: String, quantity: Quantity) -> Int(α >= 0) | StockError
+fn left_after(code: String, quantity: Quantity) -> Int(value >= 0) | StockError
   desc Ile sztuk zostanie po sprzedaży. Nieznany kod to zero sztuk.
   example left_after("kubek", 8) == 0
   example left_after("kubek", 9) == TooFew(left: 8)

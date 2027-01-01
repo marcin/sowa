@@ -108,15 +108,15 @@ fn bez_kopiowania_calej_listy() {
 // warunku na indeks jest fałszywe.
 #[test]
 fn dowody() {
-    let src = "type Percent = Int(α >= 0 && α <= 100)
+    let src = "type Percent = Int(value >= 0 && value <= 100)
 
-fn first_set(xs: List<Percent>(len(α) > 0), x: Percent) -> List<Percent>
+fn first_set(xs: List<Percent>(len(value) > 0), x: Percent) -> List<Percent>
   desc Podmienia pierwszy element.
   proof len(first_set(xs, x)) == len(xs)
   proof sum(first_set(xs, x)) >= 0
   proof first_set([1, 2], 5) == [5, 2]
 
-fn first_byte(b: Bytes(len(α) > 0), x: Int(α >= 0 && α <= 255)) -> Bytes
+fn first_byte(b: Bytes(len(value) > 0), x: Int(value >= 0 && value <= 255)) -> Bytes
   desc Podmienia pierwszy bajt.
   proof len(first_byte(b, x)) == len(b)
 
@@ -128,10 +128,10 @@ fn changed(xs: List<Int>, i: Int, b: Bytes) -> List<Int>
   proof len(xs) == 0 || sum(replace_at(xs, 0, i)) == sum(xs)
   proof len(xs) == 0 || replace_at(xs, 0, 1) == xs
 ";
-    let imp = "fn first_set(xs: List<Percent>(len(α) > 0), x: Percent) -> List<Percent>
+    let imp = "fn first_set(xs: List<Percent>(len(value) > 0), x: Percent) -> List<Percent>
   return replace_at(xs, 0, x)
 
-fn first_byte(b: Bytes(len(α) > 0), x: Int(α >= 0 && α <= 255)) -> Bytes
+fn first_byte(b: Bytes(len(value) > 0), x: Int(value >= 0 && value <= 255)) -> Bytes
   return replace_at(b, 0, x)
 
 fn changed(xs: List<Int>, i: Int, b: Bytes) -> List<Int>

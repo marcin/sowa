@@ -1,4 +1,4 @@
-type Price = Money(α > 0)
+type Price = Money(value > 0)
 type Item
   price: Price
 

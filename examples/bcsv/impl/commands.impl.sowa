@@ -6,7 +6,7 @@ type Progress
   // Czy wynik jest gotowy, choć plik jeszcze się nie skończył.
   done: Bool
   width: Int
-  columns: List<Int(α >= 0)>
+  columns: List<Int(value >= 0)>
   rows: Int
   numbers: Numbers
   // Wynik z tej części pliku. Wcześniejszy jest już wypisany.
@@ -123,7 +123,7 @@ fn header_lines(names: List<String>) -> String
     out = out + to_string(number) + "\t" + on_one_line(name) + "\n"
   return out
 
-fn select_columns(table: Table, columns: List<Int(α >= 0)>, dialect: Dialect) -> String
+fn select_columns(table: Table, columns: List<Int(value >= 0)>, dialect: Dialect) -> String
   var out = ""
   for row in table.rows
     parts = cells(row, dialect)
@@ -137,18 +137,18 @@ fn select_columns(table: Table, columns: List<Int(α >= 0)>, dialect: Dialect) -
     out = out + "\n"
   return out
 
-fn cell_at(parts: List<String>, column: Int(α >= 0)) -> String
+fn cell_at(parts: List<String>, column: Int(value >= 0)) -> String
   if column < len(parts)
     return at(parts, column)
   return ""
 
 // Treść jednej komórki wiersza. Wystarczy dojść do niej, a reszty nie trzeba dzielić.
-fn one_cell(row: String, column: Int(α >= 0), quoted: Bool, dialect: Dialect) -> String
+fn one_cell(row: String, column: Int(value >= 0), quoted: Bool, dialect: Dialect) -> String
   if quoted && contains(row, dialect.quote)
     return cell_text(quoted_cell(row, column, dialect), dialect.quote)
   return plain_cell(row, column, dialect)
 
-fn quoted_cell(row: String, column: Int(α >= 0), dialect: Dialect) -> String
+fn quoted_cell(row: String, column: Int(value >= 0), dialect: Dialect) -> String
   var i = 0
   var cell = ""
   var inside = false
@@ -167,7 +167,7 @@ fn quoted_cell(row: String, column: Int(α >= 0), dialect: Dialect) -> String
       i = i + 1
   return cell
 
-fn plain_cell(row: String, column: Int(α >= 0), dialect: Dialect) -> String
+fn plain_cell(row: String, column: Int(value >= 0), dialect: Dialect) -> String
   var i = 0
   for piece in split(row, dialect.separator)
     if i == column
@@ -175,7 +175,7 @@ fn plain_cell(row: String, column: Int(α >= 0), dialect: Dialect) -> String
     i = i + 1
   return ""
 
-fn filter_rows(table: Table, column: Int(α >= 0), test: Filter, headers: Bool, quoted: Bool, dialect: Dialect) -> String
+fn filter_rows(table: Table, column: Int(value >= 0), test: Filter, headers: Bool, quoted: Bool, dialect: Dialect) -> String
   var out = ""
   var is_header = headers
   for row in table.rows
@@ -216,7 +216,7 @@ fn order(text: String, wanted: String) -> Order | NotANumber
     return After
   return Same
 
-fn column_numbers(table: Table, column: Int(α >= 0), headers: Bool, quoted: Bool, dialect: Dialect) -> List<Float>
+fn column_numbers(table: Table, column: Int(value >= 0), headers: Bool, quoted: Bool, dialect: Dialect) -> List<Float>
   var out = []
   var is_header = headers
   for row in table.rows

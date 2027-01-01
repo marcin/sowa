@@ -1,4 +1,4 @@
-type Name = String(len(α) <= 5)
+type Name = String(len(value) <= 5)
 type P
   name: Name
 

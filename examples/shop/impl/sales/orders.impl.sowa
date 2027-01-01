@@ -1,4 +1,4 @@
-fn total(line: Line) -> Money(α >= 0)
+fn total(line: Line) -> Money(value >= 0)
   full = line.product.price * line.quantity
   return round(full * (100 - discount(line.quantity)) / 100, 2)
 

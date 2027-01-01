@@ -188,7 +188,7 @@ mod bootstrap {
     const CODE: &str = "fn main(terminal: Terminal)\n  terminal.write(\"\")\n";
 
     // Biblioteka w Ruście ze wszystkim, czego nie może mieć.
-    const RUST_SPEC: &str = "type Kind = Good | Bad(code: Int)\ntype Err = Big | Small\ntype P\n  x: Int\n\nfn a(xs: List<Int>) -> Int\nfn b(x: Int)\nfn c(x: Int) -> Int | Bad\nfn d(x: Int) -> Int | String\nfn e(x: Int, h: Http) -> P\nfn f(x: Float(α >= 0.5)) -> Float(α >= 0.25) | Err\nfn g(x: Int) -> Err\nfn h(x: Kind) -> Int | Kind\nfn i(x: Nope) -> Int\nfn dup(x: Int, x: Int) -> Int\n";
+    const RUST_SPEC: &str = "type Kind = Good | Bad(code: Int)\ntype Err = Big | Small\ntype P\n  x: Int\n\nfn a(xs: List<Int>) -> Int\nfn b(x: Int)\nfn c(x: Int) -> Int | Bad\nfn d(x: Int) -> Int | String\nfn e(x: Int, h: Http) -> P\nfn f(x: Float(value >= 0.5)) -> Float(value >= 0.25) | Err\nfn g(x: Int) -> Err\nfn h(x: Kind) -> Int | Kind\nfn i(x: Nope) -> Int\nfn dup(x: Int, x: Int) -> Int\n";
     const RUST_ENTRIES: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib/\" }\nlib = { rust = \"lib\" }\nq = { path = \"lib\", name = \"lib\" }\ns = { rust = \"s\" }\nx = { rust = \"lib\" }\ny = { rust = \"lib\", path = \"lib\" }\n";
 
     const LIMITS: &[(&str, &[(&str, &str)])] = &[
@@ -213,10 +213,22 @@ mod bootstrap {
             "typ-w-warunku",
             &[
                 ("sowa.toml", TOML),
-                ("src/main.sowa", "type Size = Int(α >= 1 && α <= 9 && α % 2 == 1)\ntype Table\n  rows: Int\n  cols: Int\ntype Square = Table(α.rows == α.cols && α.rows is Size)\n\nfn main(terminal: Terminal)\nfn square(size: Size) -> Square(α.rows == size) | Int\nfn area(square: Square) -> Int\n"),
+                ("src/main.sowa", "type Size = Int(value >= 1 && value <= 9 && value % 2 == 1)\ntype Table\n  rows: Int\n  cols: Int\ntype Square = Table(value.rows == value.cols && value.rows is Size)\n\nfn main(terminal: Terminal)\nfn square(size: Size) -> Square(value.rows == size) | Int\nfn area(square: Square) -> Int\n"),
                 (
                     "impl/main.impl.sowa",
-                    "fn main(terminal: Terminal)\n  match square(3)\n    Square s => terminal.write(to_string(area(s)) + \"\\n\")\n    Int n => terminal.write(to_string(n))\n\nfn square(size: Size) -> Square(α.rows == size) | Int\n  t = Table(rows: size, cols: size)\n  if t is Square\n    return t\n  return 0\n\nfn area(square: Square) -> Int\n  return square.rows * square.cols\n",
+                    "fn main(terminal: Terminal)\n  match square(3)\n    Square s => terminal.write(to_string(area(s)) + \"\\n\")\n    Int n => terminal.write(to_string(n))\n\nfn square(size: Size) -> Square(value.rows == size) | Int\n  t = Table(rows: size, cols: size)\n  if t is Square\n    return t\n  return 0\n\nfn area(square: Square) -> Int\n  return square.rows * square.cols\n",
+                ),
+            ],
+        ),
+        // Stary zapis α obok value i zmienna value obok typu z warunkiem.
+        (
+            "value-i-alfa",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", "type Small = Int(α >= 0 && value <= 9)\ntype Names = List<String>(len(α) > 0)\n\nfn main(terminal: Terminal)\nfn first(names: Names) -> String(len(α) > 0) | NoValue\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  value = 7 as Small or 1\n  terminal.write(to_string(own(value)) + \"\\n\")\n  match first([\"długie imię na początku\", \"b\"])\n    String s => terminal.write(s + \"\\n\")\n    NoValue => terminal.write(\"brak\\n\")\n\nfn own(start: Small) -> Int\n  var sum = start\n  for n in [start, 2].filter(n => n is Int(value > 1 && α < 9))\n    sum = sum + n\n  return sum\n\nfn first(names: Names) -> String(len(value) > 0) | NoValue\n  value = at(names, 0) as String(len(value) > 0) or return NoValue\n  return value\n",
                 ),
             ],
         ),
@@ -286,7 +298,7 @@ b2 = { type = "Http", fake = "dobra" }
                 ("sowa.toml", WEB_TOML),
                 (
                     "src/web.sowa",
-                    "type Headers\n  authorization: NoField | String\n  Cookie: String | NoField\n  wiek: Int | NoField\n  größe: String\n  long: String(len(α) > 0) | NoField\n\ntype Cookies\n  session: String\n  cookie: String | NoField\n\ntype Jar\n  a: String | NoField | NoValue\n\ntype Request\n  adres: String\n  headers: Headers\n  cookies: Cookies\n\ntype Response = Ok(cookies: Cookies, body: Bytes, kod: Int) | NoContent(cookies: String) | Accepted\n  | Redirect(to: String, cookies: Jar) | NotFound(cookies: Jar | NoValue) | MethodNotAllowed(body: String)\n  | Forbidden(allow: List<Method>) | Unauthorized(body: String, cookies: List<Cookies>) | Teapot\n\nfn main(web: Server)\n\nfn handle(req: Request) -> Response\n",
+                    "type Headers\n  authorization: NoField | String\n  Cookie: String | NoField\n  wiek: Int | NoField\n  größe: String\n  long: String(len(value) > 0) | NoField\n\ntype Cookies\n  session: String\n  cookie: String | NoField\n\ntype Jar\n  a: String | NoField | NoValue\n\ntype Request\n  adres: String\n  headers: Headers\n  cookies: Cookies\n\ntype Response = Ok(cookies: Cookies, body: Bytes, kod: Int) | NoContent(cookies: String) | Accepted\n  | Redirect(to: String, cookies: Jar) | NotFound(cookies: Jar | NoValue) | MethodNotAllowed(body: String)\n  | Forbidden(allow: List<Method>) | Unauthorized(body: String, cookies: List<Cookies>) | Teapot\n\nfn main(web: Server)\n\nfn handle(req: Request) -> Response\n",
                 ),
                 ("impl/web.impl.sowa", WEB_CODE),
             ],
@@ -347,7 +359,19 @@ b2 = { type = "Http", fake = "dobra" }
                 ("src/main.sowa", "fn main(terminal: Terminal)\n\nfn own(pct: Int(pct >= 0)) -> Int\n  property own(pct) == pct\n"),
                 (
                     "impl/main.impl.sowa",
-                    "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn own(pct: Int(pct >= 0)) -> Int\n  return pct\n\nfn later(low: Int(α <= high), high: Int) -> Int\n  return high - low\n",
+                    "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn own(pct: Int(pct >= 0)) -> Int\n  return pct\n\nfn later(low: Int(value <= high), high: Int) -> Int\n  return high - low\n",
+                ),
+            ],
+        ),
+        // Drugie value widoczne w warunku: parametr i zmienna.
+        (
+            "value-w-warunku",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", "type Span\n  value: Int\n  top: Int(value > 3)\ntype Small = Int(α <= 9)\n\nfn main(terminal: Terminal)\n\nfn result(value: Int) -> Int(value >= 0)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn result(value: Int) -> Int(value >= 0)\n  return 1\n\nfn own(value: Int(value >= 0)) -> Small | NoValue\n  return value as Small or return NoValue\n\nfn named(value: Int, x: Int(r => r <= value)) -> Int\n  return x\n\nfn local(n: Int) -> Int\n  value = n as Int(value > 2) or 3\n  small = n as Int(value > 2) or 3\n  return small + value\n",
                 ),
             ],
         ),
@@ -544,7 +568,7 @@ b2 = { type = "Http", fake = "dobra" }
                 ("src/main.sowa", SPEC),
                 ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(rust.lib.half(0.5))\n"),
                 ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
-                ("lib/src/lib.sowa", "fn half(x: Float(α >= 0.5)) -> Float(α >= 0.25)\n"),
+                ("lib/src/lib.sowa", "fn half(x: Float(value >= 0.5)) -> Float(value >= 0.25)\n"),
                 ("lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
                 ("lib/rust/Cargo.lock", ""),
             ],
@@ -571,7 +595,7 @@ b2 = { type = "Http", fake = "dobra" }
                 ("lib/rust/Cargo.toml", "[package]\nname = \"lib\"\n"),
                 ("lib/rust/Cargo.lock", ""),
                 ("s/sowa.toml", "[project]\nname = \"s\"\n"),
-                ("s/src/s.sowa", "type Good = Int(α > 0)\nfn one() -> Int\n"),
+                ("s/src/s.sowa", "type Good = Int(value > 0)\nfn one() -> Int\n"),
                 ("s/impl/s.impl.sowa", "fn one() -> Int\n  return 1\n"),
                 ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(lib.half(1)))\n  terminal.write(to_string(rust.s.one()))\n  terminal.write(rust)\n  match rust.lib.half(1)\n    lib.Big => terminal.write(\"\")\n    rust.lib.Big => terminal.write(\"\")\n    Int s => terminal.write(\"\")\n\nfn f(rust: Int, lib: Int) -> Int | rust.lib.Err\n  return rust.lib.half(lib)\n"),
             ],

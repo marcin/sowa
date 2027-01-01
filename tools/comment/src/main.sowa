@@ -1,6 +1,6 @@
 desc Raport jako komentarz w PR: sowa run tools/comment -- WŁAŚCICIEL/REPO NUMER ZNACZNIK < raport.md
 
-type Marker = String(starts_with(α, "<!-- ") && contains(α, " -->"))
+type Marker = String(starts_with(value, "<!-- ") && contains(value, " -->"))
   desc Komentarz HTML na początku wpisu. Po nim program poznaje swój wpis, a w PR go nie widać.
 
 type PullRequest
@@ -8,7 +8,7 @@ type PullRequest
 
   owner: String
   repo: String
-  number: Int(α > 0)
+  number: Int(value > 0)
 
 type Saved = Created | Updated | Removed | NothingToDo
 
@@ -26,7 +26,7 @@ fn save_report(report: String, marker: Marker, pull: PullRequest, github: Http) 
   example save_report("Nowy raport", "<!-- speed -->", PullRequest(owner: "sowalang", repo: "sowa", number: 2), github) == Updated
   example save_report("", "<!-- speed -->", PullRequest(owner: "sowalang", repo: "sowa", number: 2), github) == Removed
 
-fn comment_text(report: String, marker: Marker) -> String(len(α) <= 65536)
+fn comment_text(report: String, marker: Marker) -> String(len(value) <= 65536)
   desc Znacznik i raport. Za długi jest ucięty na końcu linii, bo GitHub przyjmuje do 65536 znaków.
 
   example comment_text("## Szybkość\n", "<!-- speed -->") == "<!-- speed -->\n## Szybkość\n"

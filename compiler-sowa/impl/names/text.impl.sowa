@@ -209,39 +209,39 @@ fn alt_text(alt: MaybeAlt) -> String
     ValueAlt v => return " or " + or_text(v.value)
     BlockAlt => return " or ..."
 
-fn to_alpha(test: Expr, param: String) -> Expr
-  if param == "α"
+fn to_value(test: Expr, param: String) -> Expr
+  if param == "value"
     return test
-  return alpha(test, param)
+  return as_value(test, param)
 
 // Lambda zasłania swój parametr, a lambdy z blokiem, `as` i html zostają bez zmian.
-fn alpha(expr: Expr, param: String) -> Expr
+fn as_value(expr: Expr, param: String) -> Expr
   match expr.kind
     Ident i =>
       if i.name == param
-        return expr with kind: Ident(name: "α")
+        return expr with kind: Ident(name: "value")
       return expr
-    FieldOf f => return expr with kind: FieldOf(object: alpha(f.object, param), name: f.name)
-    Call c => return expr with kind: Call(name: c.name, args: alpha_args(c.args, param))
+    FieldOf f => return expr with kind: FieldOf(object: as_value(f.object, param), name: f.name)
+    Call c => return expr with kind: Call(name: c.name, args: value_args(c.args, param))
     MethodCall m =>
-      return expr with kind: MethodCall(object: alpha(m.object, param), name: m.name, types: m.types, args: alpha_args(m.args, param))
-    Binary b => return expr with kind: Binary(op: b.op, left: alpha(b.left, param), right: alpha(b.right, param))
-    NotOp n => return expr with kind: NotOp(value: alpha(n.value, param))
-    Negate n => return expr with kind: Negate(value: alpha(n.value, param))
-    TryOp t => return expr with kind: TryOp(value: alpha(t.value, param))
-    ListLit l => return expr with kind: ListLit(items: l.items.map(x => alpha(x, param)))
-    IsType i => return expr with kind: IsType(value: alpha(i.value, param), shape: i.shape, negated: i.negated)
+      return expr with kind: MethodCall(object: as_value(m.object, param), name: m.name, types: m.types, args: value_args(m.args, param))
+    Binary b => return expr with kind: Binary(op: b.op, left: as_value(b.left, param), right: as_value(b.right, param))
+    NotOp n => return expr with kind: NotOp(value: as_value(n.value, param))
+    Negate n => return expr with kind: Negate(value: as_value(n.value, param))
+    TryOp t => return expr with kind: TryOp(value: as_value(t.value, param))
+    ListLit l => return expr with kind: ListLit(items: l.items.map(x => as_value(x, param)))
+    IsType i => return expr with kind: IsType(value: as_value(i.value, param), shape: i.shape, negated: i.negated)
     WithFields w =>
-      fields = w.fields.map(f => WithField(name: f.name, value: alpha(f.value, param)))
-      return expr with kind: WithFields(value: alpha(w.value, param), fields: fields)
+      fields = w.fields.map(f => WithField(name: f.name, value: as_value(f.value, param)))
+      return expr with kind: WithFields(value: as_value(w.value, param), fields: fields)
     Lambda l =>
       match l.body
         ExprBody b =>
           if l.param == param
             return expr
-          return expr with kind: Lambda(param: l.param, body: ExprBody(value: alpha(b.value, param)))
+          return expr with kind: Lambda(param: l.param, body: ExprBody(value: as_value(b.value, param)))
         BlockBody => return expr
     _ => return expr
 
-fn alpha_args(args: List<Arg>, param: String) -> List<Arg>
-  return args.map(a => Arg(name: a.name, value: alpha(a.value, param)))
+fn value_args(args: List<Arg>, param: String) -> List<Arg>
+  return args.map(a => Arg(name: a.name, value: as_value(a.value, param)))

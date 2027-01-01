@@ -13,7 +13,7 @@ fn read_header(line: String, separator: String) -> Header | Missing
     == Header(cells: [Cell(align: NoAlign, text: "a"), Cell(align: AlignCenter, text: "b")])
   example read_header("a | b", "---") == NoMatch
 
-fn read_row(line: String, header: List<Cell>) -> List<Cell>(len(α) == len(header))
+fn read_row(line: String, header: List<Cell>) -> List<Cell>(len(value) == len(header))
   desc
     Komórki wiersza. Brakujące są puste, a nadmiarowe znikają.
     `|` w kodzie albo po `\` nie dzieli wiersza.

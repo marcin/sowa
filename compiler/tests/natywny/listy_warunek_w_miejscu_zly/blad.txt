@@ -1,1 +1,1 @@
-błąd programu: keep: parametr xs: ["pierwszy dość długi napis", "drugi dość długi napis"] nie jest List<String>(len(α) <= n) (warunek)
+błąd programu: keep: parametr xs: ["pierwszy dość długi napis", "drugi dość długi napis"] nie jest List<String>(len(value) <= n) (warunek)

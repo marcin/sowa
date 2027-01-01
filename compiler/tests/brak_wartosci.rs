@@ -18,7 +18,7 @@ terminal = { type = "Terminal" }
 "#;
 
 const SRC: &str = r#"type Deadline = String | NoValue
-type Hours = Int(α >= 0) | NoValue
+type Hours = Int(value >= 0) | NoValue
 type Person
   name: String
 type Mark = Plain | Colored(color: String | NoValue)
@@ -64,7 +64,7 @@ fn read_back(t: Task) -> Task | BadJson
 
 type Change
   note: String | NoValue | NoField
-  hours: Int(α >= 0) | NoField
+  hours: Int(value >= 0) | NoField
   at: Place | NoField
 type Place = Home | Office(room: Int | NoField, floor: Int | NoValue | NoField)
 
@@ -166,7 +166,7 @@ fn bledy_kompilacji() {
         std::fs::remove_dir_all(dir).unwrap();
         r
     };
-    const T: &str = "type D = NoValue | String\ntype T\n  a: D\n  n: Int(α > 0) | NoValue\ntype P\n  a: D | NoField\n  n: Int | NoField\n\n";
+    const T: &str = "type D = NoValue | String\ntype T\n  a: D\n  n: Int(value > 0) | NoValue\ntype P\n  a: D | NoField\n  n: Int | NoField\n\n";
     let bad = [
         ("match", "fn f(t: T) -> String\n  match t.a\n    String s => return s\n", 13, "match nie obsługuje: NoValue"),
         ("return", "fn f(t: T) -> String\n  return t.a\n", 13, "return dostaje NoValue | String z t.a; obsłuż NoValue: `as String or …` albo `match`"),
@@ -197,7 +197,7 @@ fn bledy_kompilacji() {
         ("or", "fn f(t: T) -> Int\n  return len(t.a as String or \"\") + (t.n as Int or 0)\n"),
         ("pole-is", "fn f(p: P) -> Int\n  if p.n is NoField\n    return 0\n  return p.n\n"),
         ("pole-trzy", "fn f(p: P, t: T) -> T\n  match p.a\n    String s => return t with a: s\n    NoValue => return t with a: NoValue\n    NoField => return t\n"),
-        ("pole-or", "fn f(p: P, t: T) -> T\n  return t with n: p.n as Int(α > 0) or t.n\n"),
+        ("pole-or", "fn f(p: P, t: T) -> T\n  return t with n: p.n as Int(value > 0) or t.n\n"),
     ];
     for (name, imp) in good {
         let r = check(&format!("brak-{}", name), &format!("{}{}", T, imp), &["check"]);

@@ -1,4 +1,4 @@
-type NonEmpty = List<Int>(len(α) > 0)
+type NonEmpty = List<Int>(len(value) > 0)
 
 fn head(xs: NonEmpty) -> Int
   return at(xs, 0)

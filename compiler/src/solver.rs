@@ -1,8 +1,8 @@
 // Porównywanie warunków dla `sowa review`: czy stary warunek wynika z nowego.
 //
-// Warunek to wyrażenie logiczne nad α, jego polami, len(...) i parametrami funkcji. Porównania
+// Warunek to wyrażenie logiczne nad value, jego polami, len(...) i parametrami funkcji. Porównania
 // liniowe (+, -, mnożenie przez stałą) solver rozumie. Równość z wariantem albo tekstem
-// (α.status == Issued) to przypisanie wartości. Reszta (valid_email(α), mnożenie dwóch
+// (value.status == Issued) to przypisanie wartości. Reszta (valid_email(value), mnożenie dwóch
 // zmiennych) to zdanie, o którym solver wie tylko tyle, że nie może być naraz prawdziwe i fałszywe.
 //
 // Pytanie „czy nowe ⇒ stare” solver zamienia na „czy nowe ∧ ¬stare ma rozwiązanie”. Formułę
@@ -230,9 +230,12 @@ fn solve_conj(w: &World, lits: &[F], nonneg: &BTreeSet<Var>) -> Conj {
         let used: BTreeSet<Var> = les.iter().flat_map(|(p, _)| p.vars()).collect();
         les.extend(used.intersection(nonneg).map(|v| (Poly::var(*v).neg(), false)));
         let (rows, vars) = w.rows(&les);
-        // Eliminacja od końca alfabetu, więc α zostaje na koniec i dostaje wartość najbliższą granicy.
+        // Sprawdzana wartość i jej pola idą pierwsze, a reszta od końca alfabetu, żeby kontrprzykład był zawsze ten sam.
         let mut order: Vec<u32> = (0..vars.len() as u32).collect();
-        order.sort_by_key(|i| std::cmp::Reverse(w.name(vars[*i as usize][0])));
+        order.sort_by_key(|i| {
+            let n = w.name(vars[*i as usize][0]);
+            std::cmp::Reverse((n.split('.').next() == Some(VALUE), n))
+        });
         let real: Vec<bool> = vars.iter().map(|m| w.is_real(m)).collect();
         match fm(rows, &real, Some(&order), &mut { u64::MAX }) {
             Fm::Unsat => continue,
@@ -261,7 +264,7 @@ fn solve_conj(w: &World, lits: &[F], nonneg: &BTreeSet<Var>) -> Conj {
                         None => (format!("{} !=", t), ne.join(", ")),
                     });
                 }
-                if parts.len() == 1 && parts[0].0 == "α" {
+                if parts.len() == 1 && parts[0].0 == VALUE {
                     return Conj::Sat(parts[0].1.clone());
                 }
                 let s: Vec<String> = parts
@@ -275,8 +278,8 @@ fn solve_conj(w: &World, lits: &[F], nonneg: &BTreeSet<Var>) -> Conj {
     if gave_up { Conj::Unknown } else { Conj::Unsat }
 }
 
-// Czy koniunkcja `new` pociąga koniunkcję `old`? Warunki muszą mieć parametr nazwany α.
-// `num` mówi, czy term (α, α.pole, parametr) jest liczbą, a jeśli tak, to jaką.
+// Czy koniunkcja `new` pociąga koniunkcję `old`? Warunki muszą mieć parametr nazwany value.
+// `num` mówi, czy term (value, value.pole, parametr) jest liczbą, a jeśli tak, to jaką.
 // `dom` podaje warianty termu, którego typ to unia wariantów bez danych.
 pub fn implies(
     new: &[Expr],
@@ -285,7 +288,7 @@ pub fn implies(
     dom: &dyn Fn(&Expr) -> Option<Vec<String>>,
 ) -> Verdict {
     // Kontrprzykład w pełnych groszach najłatwiej przeczytać, więc najpierw taki. Kwota może mieć jednak
-    // ułamki grosza: `α > 0` przepuszcza 0.005, a `α >= 0.01` nie. Przy 20 miejscach Money jest dla
+    // ułamki grosza: `value > 0` przepuszcza 0.005, a `value >= 0.01` nie. Przy 20 miejscach Money jest dla
     // algebra.rs liczbą rzeczywistą, więc „wynika” obejmuje wszystkie kwoty.
     let at = |places| implies_at(places, new, old, num, dom);
     (2..=9).map(at).find(|v| *v != Verdict::Implied).unwrap_or_else(|| at(20))
@@ -327,10 +330,10 @@ fn implies_at(
                     return Verdict::Counter(s);
                 }
                 // Zdanie, które stoi w obu warunkach i jest tu prawdziwe, nie tworzy kontrprzykładu:
-                // Nip z len(α) == 11 zamiast 10 przepuszcza 11 cyfr niezależnie od sumy kontrolnej.
+                // Nip z len(value) == 11 zamiast 10 przepuszcza 11 cyfr niezależnie od sumy kontrolnej.
                 let only_shared = opaque.iter().all(|l| matches!(l, F::Opaque(k, true) if old_keys.contains(k)));
                 let has_values = c.iter().any(|l| !matches!(l, F::Opaque(..)));
-                // Zdanie `round(α, 2) == α` wyklucza ułamki grosza, a solver tego nie wie.
+                // Zdanie `round(value, 2) == value` wyklucza ułamki grosza, a solver tego nie wie.
                 if only_shared && has_values && places == 2 {
                     shared.get_or_insert(s);
                 } else {
@@ -385,70 +388,70 @@ mod tests {
 
     #[test]
     fn looser_bound() {
-        assert_eq!(v("Int(α >= 0 && α <= 1000)", "Int(α >= 0 && α <= 100)"), Verdict::Counter("101".into()));
-        assert_eq!(v("Int(α >= 0)", "Int(α > 0)"), Verdict::Counter("0".into()));
-        assert_eq!(v("Int", "Int(α >= 0)"), Verdict::Counter("-1".into()));
+        assert_eq!(v("Int(value >= 0 && value <= 1000)", "Int(value >= 0 && value <= 100)"), Verdict::Counter("101".into()));
+        assert_eq!(v("Int(value >= 0)", "Int(value > 0)"), Verdict::Counter("0".into()));
+        assert_eq!(v("Int", "Int(value >= 0)"), Verdict::Counter("-1".into()));
     }
 
     #[test]
     fn stricter_or_same() {
-        assert_eq!(v("Int(α >= 0 && α <= 50)", "Int(α >= 0 && α <= 100)"), Verdict::Implied);
-        assert_eq!(v("Int(α > 0)", "Int(α >= 1)"), Verdict::Implied);
-        assert_eq!(v("Int(0 <= α && 100 >= α)", "Int(α >= 0 && α <= 100)"), Verdict::Implied);
-        assert_eq!(v("Int(α >= 0)", "Int(α >= 0 || α == -5)"), Verdict::Implied);
+        assert_eq!(v("Int(value >= 0 && value <= 50)", "Int(value >= 0 && value <= 100)"), Verdict::Implied);
+        assert_eq!(v("Int(value > 0)", "Int(value >= 1)"), Verdict::Implied);
+        assert_eq!(v("Int(0 <= value && 100 >= value)", "Int(value >= 0 && value <= 100)"), Verdict::Implied);
+        assert_eq!(v("Int(value >= 0)", "Int(value >= 0 || value == -5)"), Verdict::Implied);
     }
 
     #[test]
     fn len_and_opaque() {
-        assert_eq!(v("String(len(α) <= 30)", "String(len(α) <= 20)"), Verdict::Counter("len(α) = 21".into()));
-        assert_eq!(v("String", "String(len(α) > 0)"), Verdict::Counter("len(α) = 0".into()));
+        assert_eq!(v("String(len(value) <= 30)", "String(len(value) <= 20)"), Verdict::Counter("len(value) = 21".into()));
+        assert_eq!(v("String", "String(len(value) > 0)"), Verdict::Counter("len(value) = 0".into()));
         assert_eq!(
-            v("String(len(α) == 11 && only_digits(α))", "String(len(α) == 10 && only_digits(α))"),
-            Verdict::Counter("len(α) = 11".into())
+            v("String(len(value) == 11 && only_digits(value))", "String(len(value) == 10 && only_digits(value))"),
+            Verdict::Counter("len(value) = 11".into())
         );
-        assert_eq!(v("String(valid_email(α))", "String(len(α) > 0)"), Verdict::Unknown);
-        assert_eq!(v("String(valid_email(α) && len(α) > 0)", "String(valid_email(α))"), Verdict::Implied);
-        assert_eq!(v("Int(α * α < 10)", "Int(α < 4)"), Verdict::Unknown);
+        assert_eq!(v("String(valid_email(value))", "String(len(value) > 0)"), Verdict::Unknown);
+        assert_eq!(v("String(valid_email(value) && len(value) > 0)", "String(valid_email(value))"), Verdict::Implied);
+        assert_eq!(v("Int(value * value < 10)", "Int(value < 4)"), Verdict::Unknown);
     }
 
     #[test]
     fn variants_and_fields() {
-        assert_eq!(v("Invoice(α.status == Paid)", "Invoice(α.status == Issued)"), Verdict::Counter("α.status = Paid".into()));
-        assert_eq!(v("Invoice(α.status == Issued)", "Invoice(α.status == Issued)"), Verdict::Implied);
-        assert_eq!(v("Invoice", "Invoice(α.status == Issued)"), Verdict::Counter("α.status != Issued".into()));
+        assert_eq!(v("Invoice(value.status == Paid)", "Invoice(value.status == Issued)"), Verdict::Counter("value.status = Paid".into()));
+        assert_eq!(v("Invoice(value.status == Issued)", "Invoice(value.status == Issued)"), Verdict::Implied);
+        assert_eq!(v("Invoice", "Invoice(value.status == Issued)"), Verdict::Counter("value.status != Issued".into()));
         // Przy dziedzinie Issued | Paid `!= Issued` to to samo co `== Paid`.
         let w = |n: &str, o: &str| implies(&cond(n), &cond(o), &int, &status);
-        assert_eq!(w("Invoice(α.status != Issued)", "Invoice(α.status == Paid)"), Verdict::Implied);
-        assert_eq!(w("Invoice", "Invoice(α.status == Issued)"), Verdict::Counter("α.status = Paid".into()));
+        assert_eq!(w("Invoice(value.status != Issued)", "Invoice(value.status == Paid)"), Verdict::Implied);
+        assert_eq!(w("Invoice", "Invoice(value.status == Issued)"), Verdict::Counter("value.status = Paid".into()));
     }
 
     #[test]
     fn money_in_grosze() {
-        let r = implies(&cond("Money(α >= 0)"), &cond("Money(α > 0)"), &money, &none);
+        let r = implies(&cond("Money(value >= 0)"), &cond("Money(value > 0)"), &money, &none);
         assert_eq!(r, Verdict::Counter("0".into()));
-        let r = implies(&cond("Money(α > 0.5)"), &cond("Money(α > 1)"), &money, &none);
+        let r = implies(&cond("Money(value > 0.5)"), &cond("Money(value > 1)"), &money, &none);
         assert_eq!(r, Verdict::Counter("0.51".into()));
-        let r = implies(&cond("Totals(α.gross == α.net + α.vat)"), &cond("Totals(α.gross >= α.net)"), &money, &none);
-        assert_eq!(r, Verdict::Counter("α.gross = 0, α.net = 0.01, α.vat = -0.01".into()));
+        let r = implies(&cond("Totals(value.gross == value.net + value.vat)"), &cond("Totals(value.gross >= value.net)"), &money, &none);
+        assert_eq!(r, Verdict::Counter("value.gross = 0, value.net = 0.01, value.vat = -0.01".into()));
     }
 
     // Money ma 20 miejsc po przecinku, więc różnica mniejsza niż grosz też jest osłabieniem.
     #[test]
     fn money_below_grosz() {
         let w = |n: &str, o: &str| implies(&cond(n), &cond(o), &money, &none);
-        assert_eq!(w("Money(α > 0)", "Money(α >= 0.01)"), Verdict::Counter("0.001".into()));
-        assert_eq!(w("Money(α < 100.01)", "Money(α <= 100)"), Verdict::Counter("100.001".into()));
-        assert_eq!(w("Money(α > -1)", "Money(α >= -0.99)"), Verdict::Counter("-0.991".into()));
-        assert_eq!(w("Money(α <= 4.2346)", "Money(α <= 4.2345)"), Verdict::Counter("4.2346".into()));
-        assert_eq!(w("Money(α > 0)", "Money(α >= 0.0000000001)"), Verdict::Unknown);
-        assert_eq!(w("Money(α >= 0.01)", "Money(α > 0)"), Verdict::Implied);
-        assert_eq!(w("Money(α >= 1.0)", "Money(α >= 1)"), Verdict::Implied);
-        assert_eq!(w("Totals(α.net + α.vat == α.gross)", "Totals(α.gross == α.net + α.vat)"), Verdict::Implied);
+        assert_eq!(w("Money(value > 0)", "Money(value >= 0.01)"), Verdict::Counter("0.001".into()));
+        assert_eq!(w("Money(value < 100.01)", "Money(value <= 100)"), Verdict::Counter("100.001".into()));
+        assert_eq!(w("Money(value > -1)", "Money(value >= -0.99)"), Verdict::Counter("-0.991".into()));
+        assert_eq!(w("Money(value <= 4.2346)", "Money(value <= 4.2345)"), Verdict::Counter("4.2346".into()));
+        assert_eq!(w("Money(value > 0)", "Money(value >= 0.0000000001)"), Verdict::Unknown);
+        assert_eq!(w("Money(value >= 0.01)", "Money(value > 0)"), Verdict::Implied);
+        assert_eq!(w("Money(value >= 1.0)", "Money(value >= 1)"), Verdict::Implied);
+        assert_eq!(w("Totals(value.net + value.vat == value.gross)", "Totals(value.gross == value.net + value.vat)"), Verdict::Implied);
         // Tu ułamków grosza nie ma, ale solver nie rozumie round, więc niczego nie zmyśla.
-        let cents = |c: &str| format!("Money(round(α, 2) == α && {})", c);
-        assert_eq!(w(&cents("α > 0"), &cents("α >= 0.01")), Verdict::Unknown);
-        assert_eq!(w(&cents("α >= 0.01"), &cents("α > 0")), Verdict::Implied);
-        assert_eq!(w(&cents("α >= 0"), &cents("α > 0")), Verdict::Counter("0".into()));
+        let cents = |c: &str| format!("Money(round(value, 2) == value && {})", c);
+        assert_eq!(w(&cents("value > 0"), &cents("value >= 0.01")), Verdict::Unknown);
+        assert_eq!(w(&cents("value >= 0.01"), &cents("value > 0")), Verdict::Implied);
+        assert_eq!(w(&cents("value >= 0"), &cents("value > 0")), Verdict::Counter("0".into()));
     }
 
     fn value(e: &Expr, at: &[(&str, Rat)]) -> Rat {
@@ -485,7 +488,7 @@ mod tests {
         }
     }
 
-    // Losowe warunki na kwotę α i liczbę całkowitą n. Gdy solver mówi „wynika”, żadna z próbnych wartości nie może
+    // Losowe warunki na kwotę value i liczbę całkowitą n. Gdy solver mówi „wynika”, żadna z próbnych wartości nie może
     // temu przeczyć, a jego kontrprzykład ma spełniać nowy warunek i nie spełniać starego.
     #[test]
     fn random_conditions() {
@@ -495,7 +498,7 @@ mod tests {
             (seed >> 33) as usize % n
         };
         const NUMS: [&str; 11] = ["0", "0.01", "0.005", "0.0001", "1", "0.99", "1.01", "2.5", "3", "100", "99.99"];
-        let num = |e: &Expr| Some(if e.to_string() == "α" { Num::Money } else { Num::Int });
+        let num = |e: &Expr| Some(if e.to_string() == "value" { Num::Money } else { Num::Int });
         let dec = |s: &str| match s.strip_prefix('-') {
             Some(x) => Rat::dec(x).unwrap().neg(),
             None => Rat::dec(s).unwrap(),
@@ -504,11 +507,11 @@ mod tests {
         for _ in 0..4000 {
             let mut side = || match rnd(6) {
                 0..=2 => NUMS[rnd(11)].to_string(),
-                3 => format!("{} * α + n", 1 + rnd(3)),
-                4 => "α - 2 * n".into(),
+                3 => format!("{} * value + n", 1 + rnd(3)),
+                4 => "value - 2 * n".into(),
                 _ => "n + 0.5".into(),
             };
-            let mut atom = || format!("α {} {}", ["<", "<=", ">", ">=", "==", "!="][side().len() % 6], side());
+            let mut atom = || format!("value {} {}", ["<", "<=", ">", ">=", "==", "!="][side().len() % 6], side());
             let mut whole = || format!("Money({} && ({} || {}))", atom(), atom(), atom());
             let (new, old) = (cond(&whole()), cond(&whole()));
             let odd = |at: &[(&str, Rat)]| holds(&new[0], at) && !holds(&old[0], at);
@@ -520,7 +523,7 @@ mod tests {
                     for x in NUMS {
                         for d in ["0", "0.01", "0.001", "0.00001", "-0.01", "-0.001", "-0.00001", "-200"] {
                             for n in -3..=3 {
-                                let at = [("α", dec(x).add(dec(d)).unwrap()), ("n", Rat::int(n))];
+                                let at = [("value", dec(x).add(dec(d)).unwrap()), ("n", Rat::int(n))];
                                 assert!(!odd(&at), "{} nie wynika z {}, bo {:?}", old[0], new[0], at);
                             }
                         }
@@ -528,9 +531,9 @@ mod tests {
                 }
                 Verdict::Counter(s) => {
                     seen[2] += 1;
-                    let mut at = [("α", Rat::ZERO), ("n", Rat::ZERO)];
+                    let mut at = [("value", Rat::ZERO), ("n", Rat::ZERO)];
                     for part in s.split(", ") {
-                        let (k, v) = part.split_once(" = ").unwrap_or(("α", part));
+                        let (k, v) = part.split_once(" = ").unwrap_or(("value", part));
                         at[(k == "n") as usize].1 = dec(v);
                     }
                     assert!(odd(&at), "{} nie obala: {} → {}", s, old[0], new[0]);

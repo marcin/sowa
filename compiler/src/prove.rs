@@ -41,7 +41,7 @@ fn many() -> &'static str {
 }
 
 // None: funkcja nie ma ciała w impl/ albo warunku w typie wyniku.
-pub fn prove(env: &Env, name: &str) -> Option<bool> {
+pub fn prove<'e, 'a>(env: &'e Env<'a>, name: &str) -> Option<bool> {
     let info = env.fns.get(name)?;
     let (d, body, ret) = (info.decl(), info.body()?, info.decl().ret.as_ref()?);
     if ret.alts().iter().all(|t| env.flatten(t).1.is_empty()) {
@@ -50,7 +50,7 @@ pub fn prove(env: &Env, name: &str) -> Option<bool> {
     if crate::rustlib::called(body).is_some() {
         return Some(false);
     }
-    let go = |r: &mut Run| {
+    let go = |r: &mut Run<'e, 'a>| {
         r.params(d);
         let ret = r.close(ret, &r.vars.clone());
         let alts = r.alts_of(&ret);
@@ -97,6 +97,7 @@ pub struct Misfits {
 pub fn misfits(env: &Env) -> Misfits {
     let own = |i: &&FnInfo| !i.is_foreign() && !i.is_test() && i.body().is_some_and(|b| crate::rustlib::called(b).is_none());
     let fns: Vec<(&String, &FnInfo)> = env.fns.iter().filter(|(_, i)| own(i)).collect();
+    let takes = Run::new(env, false, false).takes();
     let next = AtomicUsize::new(0);
     let found = Mutex::new(vec![]);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(fns.len());
@@ -104,7 +105,7 @@ pub fn misfits(env: &Env) -> Misfits {
         for _ in 0..threads {
             let work = || {
                 while let Some((name, info)) = fns.get(next.fetch_add(1, Relaxed)) {
-                    let out = misfits_in(env, name, info);
+                    let out = misfits_in(env, &takes, name, info);
                     found.lock().unwrap().push(out);
                 }
             };
@@ -123,17 +124,33 @@ pub fn misfits(env: &Env) -> Misfits {
     out
 }
 
-fn misfits_in(env: &Env, name: &str, info: &FnInfo) -> Misfits {
+// Co przyjmuje wartości z warunkiem w typie: funkcje, rekordy i warianty, a dla with nazwy pól, bo o rekordzie
+// decyduje tam dopiero wartość. Liczone raz, a nie przy każdym wywołaniu w kodzie.
+struct Takes<'e> {
+    calls: HashSet<&'e str>,
+    fields: HashSet<String>,
+}
+
+impl Takes<'_> {
+    fn has(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Call { name, .. } => self.calls.contains(&name[..]),
+            ExprKind::With { fields, .. } => fields.iter().any(|(f, _)| self.fields.contains(f)),
+            _ => false,
+        }
+    }
+}
+
+fn misfits_in<'e, 'a>(env: &'e Env<'a>, takes: &Takes, name: &str, info: &'e FnInfo<'a>) -> Misfits {
     let mut out = Misfits::default();
     let (d, body, file) = (info.decl(), info.body().expect("ciało"), &info.imp.expect("impl").1.path);
-    let types = Run::new(env, false, false);
-    let ret = d.ret.as_ref().filter(|t| types.has_conds(t));
+    let ret = d.ret.as_ref().filter(|t| Run::new(env, false, false).has_conds(t));
     let mut calls = vec![];
-    each_expr(body, &mut |e| calls.extend(types.takes_conds(e).then_some(e)));
+    each_expr(body, &mut |e| calls.extend(takes.has(e).then_some(e)));
     if calls.is_empty() && ret.is_none() {
         return out;
     }
-    let go = |r: &mut Run| {
+    let go = |r: &mut Run<'e, 'a>| {
         r.params(d);
         let ret = ret.map(|t| (r.close(t, &r.vars.clone()), t)).map(|(c, t)| (r.alts_of(&c), t));
         r.stack.push(name.to_string());
@@ -143,22 +160,26 @@ fn misfits_in(env: &Env, name: &str, info: &FnInfo) -> Misfits {
             r.look(&Place { who: name, kind: Kind::Result, name: "", ty: t }, &f);
         }
     };
-    let watched = |inline: bool| {
+    let watched = |open: Option<Vec<(usize, String)>>| {
+        let inline = open.is_some();
         let mut r = Run::new(env, false, inline);
         r.watch = Some(Watch::new());
         if inline {
             (r.w, r.most) = (World::new(WORK / 20), PATHS / 16);
         }
-        r.explore(&go).ok().and(r.watch)
+        r.open_sites = open.unwrap_or_default();
+        let done = r.explore(&go).is_ok() && !r.settled();
+        r.watch.filter(|_| done)
     };
     // Najpierw sam kod funkcji i typy wyników wołanych funkcji. Ich ciała tylko wtedy, gdy to nie starczyło.
-    let Some(mut seen) = watched(false) else {
+    let Some(mut seen) = watched(None) else {
         if !calls.is_empty() {
             out.unsure.push(Diag::new(file, d.line, t!("{}: {}, so only the program checks the conditions in types here", "{}: {}, więc warunków w typach pilnuje tu dopiero program", name, many())));
         }
         return out;
     };
-    if seen.iter().any(|((_, at), l)| !at.is_empty() && !l.ok && !l.bad) && let Some(more) = watched(true) {
+    let open: Vec<_> = seen.iter().filter(|(_, l)| !l.ok && !l.bad).map(|(at, _)| at.clone()).collect();
+    if open.iter().any(|(_, at)| !at.is_empty()) && let Some(more) = watched(Some(open)) {
         for (k, l) in &mut seen {
             // Miejsce, do którego z ciałami funkcji nic już nie dochodzi, jest nieosiągalne.
             let m = more.get(k);
@@ -362,11 +383,11 @@ impl Part {
 // także gdy raz 2 jest liczbą całkowitą, a raz kwotą.
 fn canon(e: &Expr, key: impl Fn(&str) -> Option<String>) -> String {
     let mut e = e.clone();
-    // W warunku typu α to co innego niż α na zewnątrz.
+    // W warunku typu value to co innego niż value na zewnątrz.
     node_expr(&mut e, &mut |n| {
         if let Node::Type(TypeExpr::Name { cond: Some(c), .. }) = n {
             node_expr(&mut c.expr, &mut |n| match n {
-                Node::Expr(Expr { kind: ExprKind::Ident(n), .. }) if n == "α" => n.push('\''),
+                Node::Expr(Expr { kind: ExprKind::Ident(n), .. }) if n == VALUE => n.push('\''),
                 _ => {}
             });
         }
@@ -503,12 +524,13 @@ struct Run<'e, 'a> {
     strict: bool,
     inline: bool,
     w: World,
-    facts: Vec<F>,
+    // Każda ścieżka zaczyna od kopii tych czterech, a kopiuje je dopiero zmiana.
+    facts: Rc<Vec<F>>,
     // klucze, których fakty już są w facts
-    seen: HashSet<String>,
-    vars: Scope,
+    seen: Rc<HashSet<String>>,
+    vars: Rc<Scope>,
     // wartości, które stoją w warunkach typów pod swoim kluczem, zobacz close
-    names: Scope,
+    names: Rc<Scope>,
     // symbole elementów list, w których lambdach jest teraz Run
     open: Vec<String>,
     // funkcje, w których ciele jest teraz Run, i linia w ostatniej z nich
@@ -534,6 +556,10 @@ struct Run<'e, 'a> {
     // dla misfits: domysły o liczbach w pętlach, które się nie potwierdziły, zobacz havoc
     wrong: HashSet<(usize, String, Guess)>,
     retry: bool,
+    // typy z deklaracji, zobacz declared
+    types: HashMap<usize, Rc<Vec<Alt>>>,
+    // dla misfits: miejsca, o których wciąż nic nie wiadomo, zobacz settled
+    open_sites: Vec<(usize, String)>,
     // dla misfits: typ, który pusta lista albo pusty słownik dostaje w pętli od pierwszej wartości
     grown: HashMap<(usize, String), Vec<Alt>>,
 }
@@ -545,10 +571,10 @@ impl<'e, 'a> Run<'e, 'a> {
             strict,
             inline,
             w: World::new(WORK),
-            facts: vec![],
-            seen: HashSet::new(),
-            vars: Scope::new(),
-            names: Scope::new(),
+            facts: Rc::default(),
+            seen: Rc::default(),
+            vars: Rc::default(),
+            names: Rc::default(),
             open: vec![],
             stack: vec![],
             line: 0,
@@ -568,6 +594,8 @@ impl<'e, 'a> Run<'e, 'a> {
             wrong: HashSet::new(),
             retry: false,
             grown: HashMap::new(),
+            types: HashMap::new(),
+            open_sites: vec![],
         }
     }
 
@@ -610,9 +638,17 @@ impl<'e, 'a> Run<'e, 'a> {
                 self.trace.truncate(i);
                 self.trace.push(Step::Choice { pick: false, both: false });
             }
-            more = last.is_some() && self.why.is_none() && !self.again;
+            more = last.is_some() && self.why.is_none() && !self.again && !self.settled();
         }
         (self.trace, self.at) = (trace, at);
+    }
+
+    // Dalsze ścieżki nic już nie zmienią: w każdym miejscu, o które chodzi, jest już taka, na której nie wiadomo,
+    // czy warunek zachodzi.
+    fn settled(&self) -> bool {
+        let Some(w) = &self.watch else { return false };
+        // Miejsce bez nazwy to wynik, a o nim sowa check mówi tylko wtedy, gdy nigdy nie pasuje.
+        !self.open_sites.is_empty() && self.open_sites.iter().all(|at| w.get(at).is_some_and(|l| !l.bad && (at.1.is_empty() || !l.ok)))
     }
 
     fn step(&mut self, ask: impl FnOnce(&mut Self) -> Step) -> Step {
@@ -651,7 +687,7 @@ impl<'e, 'a> Run<'e, 'a> {
         match f {
             F::True => {}
             F::And(fs) => fs.into_iter().for_each(|f| self.assume(f)),
-            f => self.facts.push(f),
+            f => Rc::make_mut(&mut self.facts).push(f),
         }
     }
 
@@ -687,23 +723,33 @@ impl<'e, 'a> Run<'e, 'a> {
 
     // Czy jest w typie warunek, którego nie pilnuje zwykłe sprawdzanie typów.
     fn has_conds(&self, t: &TypeExpr) -> bool {
-        self.alts_of(t).iter().any(|a| !a.conds.is_empty() || a.args.iter().any(|t| self.has_conds(t)))
+        self.conds_in(t, &mut HashSet::new())
     }
 
-    // Czy to wywołanie, rekord albo with może mieć takie miejsce. O with decyduje sama nazwa pola.
-    fn takes_conds(&self, e: &Expr) -> bool {
-        let field = |f: &String| {
-            let mut records = self.env.types.keys();
-            records.any(|r| self.fields(r).is_some_and(|fs| fs.iter().any(|(n, t)| n == f && self.has_conds(t))))
+    // Typ może zawierać sam siebie (Tree = Int | List<Tree>), więc do każdej nazwy zagląda raz.
+    fn conds_in<'t>(&'t self, t: &'t TypeExpr, seen: &mut HashSet<&'t str>) -> bool {
+        t.alts().into_iter().any(|a| {
+            let TypeExpr::Name { name, args, cond, .. } = a else { return false };
+            cond.is_some() || !BUILTIN_UNIONS.iter().any(|(u, _)| u == name) && match self.env.types.get(name) {
+                Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) => seen.insert(name) && ts.iter().any(|t| self.conds_in(t, seen)),
+                _ => args.iter().any(|t| self.conds_in(t, seen)),
+            }
+        })
+    }
+
+    fn takes(&self) -> Takes<'e> {
+        let env = self.env;
+        let conds = |name: &str| -> Vec<String> {
+            self.fields(name).unwrap_or_default().into_iter().filter(|(_, t)| self.has_conds(t)).map(|(f, _)| f).collect()
         };
-        match &e.kind {
-            ExprKind::Call { name, .. } => match self.env.fns.get(name) {
-                Some(i) => i.decl().params.iter().any(|p| self.has_conds(&p.ty)),
-                None => self.fields(name).is_some_and(|fs| fs.iter().any(|(_, t)| self.has_conds(t))),
-            },
-            ExprKind::With { fields, .. } => fields.iter().any(|(f, _)| field(f)),
-            _ => false,
+        let mut calls: HashSet<&str> = BUILTIN_RECORDS.iter().map(|(r, _)| *r).collect();
+        calls.extend(env.types.keys().chain(env.variants.keys()).map(|n| &n[..]));
+        calls.retain(|n| !conds(n).is_empty());
+        // Funkcja ma pierwszeństwo przed rekordem o tej samej nazwie, tak jak w eval.
+        for (name, i) in &env.fns {
+            if i.decl().params.iter().any(|p| self.has_conds(&p.ty)) { calls.insert(name) } else { calls.remove(&name[..]) };
         }
+        Takes { calls, fields: env.types.keys().flat_map(|r| conds(r)).collect() }
     }
 
     fn fail(&mut self, what: String) {
@@ -719,8 +765,9 @@ impl<'e, 'a> Run<'e, 'a> {
         self.assume(c.clone());
         let m = self.facts.len();
         let out = go(self);
-        let new = self.facts.split_off(m);
-        self.facts.truncate(n);
+        let facts = Rc::make_mut(&mut self.facts);
+        let new = facts.split_off(m);
+        facts.truncate(n);
         (self.seen, self.names) = (seen, names);
         for f in new {
             self.assume(F::or(vec![c.clone().not(), f]));
@@ -741,16 +788,33 @@ impl<'e, 'a> Run<'e, 'a> {
         node_ty(&mut t, &mut |n| {
             let Node::Type(TypeExpr::Name { cond: Some(c), .. }) = n else { return };
             let mut own = bound(&mut c.expr);
-            own.extend(["α".into(), c.param.clone()]);
+            own.extend([VALUE.into(), c.param.clone()]);
             node_expr(&mut c.expr, &mut |n| {
                 let Node::Expr(Expr { kind: ExprKind::Ident(n), .. }) = n else { return };
                 if let Some(v) = vars.get(n).filter(|_| !own.contains(n)) {
                     *n = format!("⟨{}⟩", v.key());
-                    self.names.entry(n.clone()).or_insert_with(|| v.clone());
+                    if !self.names.contains_key(n) {
+                        Rc::make_mut(&mut self.names).insert(n.clone(), v.clone());
+                    }
                 }
             });
         });
         t
+    }
+
+    // close i alts_of dla typu z deklaracji. Bez warunków nie zależy od zmiennych, więc wystarczy policzyć go raz.
+    fn declared(&mut self, t: &'e TypeExpr, vars: &Scope) -> Rc<Vec<Alt>> {
+        if let Some(alts) = self.types.get(&site(t)) {
+            return alts.clone();
+        }
+        let mut free = true;
+        let closed = self.close(t, vars);
+        node_ty(&mut closed.clone(), &mut |n| free &= !matches!(n, Node::Type(TypeExpr::Name { cond: Some(_), .. })));
+        let alts = Rc::new(self.alts_of(&closed));
+        if free {
+            self.types.insert(site(t), alts.clone());
+        }
+        alts
     }
 
     fn alts_of(&self, t: &TypeExpr) -> Vec<Alt> {
@@ -788,33 +852,45 @@ impl<'e, 'a> Run<'e, 'a> {
         self.alts_of(&t)
     }
 
-    // Czy każda wartość typu a pasuje do b bez zamiany i bez sprawdzania.
-    fn within(&self, a: &TypeExpr, b: &TypeExpr) -> bool {
+    // Czy każda wartość typu a pasuje do b bez zamiany i bez sprawdzania. open to pary, które właśnie porównuje:
+    // typ może zawierać sam siebie, a para spotkana drugi raz nie wnosi nic nowego.
+    fn within(&self, a: &TypeExpr, b: &TypeExpr, open: &mut Vec<(String, String)>) -> bool {
+        let pair = (a.to_string(), b.to_string());
+        if pair.0 == pair.1 || open.contains(&pair) {
+            return true;
+        }
+        open.push(pair);
         let (a, b) = (self.alts_of(a), self.alts_of(b));
         let has = |x: &Alt, c: &Expr| x.conds.iter().any(|d| Alt::cond(d) == Alt::cond(c));
-        a.iter().all(|x| b.iter().any(|y| x.head == y.head && self.same_args(x, y) && y.conds.iter().all(|c| has(x, c))))
+        let ok = a.iter().all(|x| b.iter().any(|y| x.head == y.head && self.args_within(x, y, open) && y.conds.iter().all(|c| has(x, c))));
+        open.pop();
+        ok
+    }
+
+    fn args_within(&self, x: &Alt, y: &Alt, open: &mut Vec<(String, String)>) -> bool {
+        x.args.is_empty() || y.args.is_empty() || x.args.len() == y.args.len() && x.args.iter().zip(&y.args).all(|(x, y)| self.within(x, y, open))
     }
 
     fn same_args(&self, x: &Alt, y: &Alt) -> bool {
-        x.args.is_empty() || y.args.is_empty() || x.args.len() == y.args.len() && x.args.iter().zip(&y.args).all(|(x, y)| self.within(x, y))
+        self.args_within(x, y, &mut vec![])
     }
 
     // ---------- wartości ----------
 
-    fn params(&mut self, d: &FnDecl) {
+    fn params(&mut self, d: &'e FnDecl) {
         let mut scope = Scope::new();
         for p in &d.params {
-            let ty = self.close(&p.ty, &scope);
-            let alts = self.alts_of(&ty);
+            let alts = self.declared(&p.ty, &scope);
             let v = self.make(&p.name, alts);
             scope.insert(p.name.clone(), v);
         }
-        self.vars = scope;
+        self.vars = Rc::new(scope);
     }
 
     // Nieznana wartość typu. To, co mówi o niej typ, staje się faktem.
-    fn make(&mut self, key: &str, alts: Vec<Alt>) -> Val {
-        let new = self.seen.insert(format!("{} {}", key, alts.iter().map(|a| a.text()).collect::<String>()));
+    fn make(&mut self, key: &str, alts: impl Into<Rc<Vec<Alt>>>) -> Val {
+        let alts = alts.into();
+        let new = Rc::make_mut(&mut self.seen).insert(format!("{} {}", key, alts.iter().map(|a| a.text()).collect::<String>()));
         if let [a] = &alts[..] {
             let v = self.plain(key, a);
             if new && !a.conds.is_empty() {
@@ -829,7 +905,7 @@ impl<'e, 'a> Run<'e, 'a> {
             let heads: BTreeSet<&String> = alts.iter().map(|a| &a.head).collect();
             self.assume(F::or(heads.into_iter().map(|h| F::Is(key.into(), h.clone(), true)).collect()));
         }
-        Val::Term { key: key.into(), alts: Rc::new(alts) }
+        Val::Term { key: key.into(), alts }
     }
 
     fn plain(&mut self, key: &str, a: &Alt) -> Val {
@@ -863,7 +939,7 @@ impl<'e, 'a> Run<'e, 'a> {
         let (watch, site) = (self.watch.take(), self.site);
         let mut out = F::True;
         for c in &a.conds {
-            let vars = replace(&mut self.vars, [("α".into(), v.clone())].into());
+            let vars = replace(&mut self.vars, Rc::new([(VALUE.into(), v.clone())].into()));
             // Następny warunek liczy się tylko wtedy, gdy poprzednie zachodzą.
             let f = self.under(&out, |r| r.test(c)).unwrap_or_else(|_| F::Opaque(format!("{} dla {}", Alt::cond(c), v.key()), true));
             self.vars = vars;
@@ -1271,12 +1347,12 @@ impl<'e, 'a> Run<'e, 'a> {
 
     // Wyjście z lambdy (return, `or return`) daje jej wynik, a nie wynik funkcji.
     fn body(&mut self, param: &str, body: &LambdaBody, v: Val) -> Res {
-        self.vars.insert(param.into(), v);
+        Rc::make_mut(&mut self.vars).insert(param.into(), v);
         let out = match body {
             LambdaBody::Expr(e) => self.eval(e),
             LambdaBody::Block(ss) => self.block(ss).map(|_| Val::Unknown("()".into())),
         };
-        self.vars.remove(param);
+        Rc::make_mut(&mut self.vars).remove(param);
         match out {
             Err(Stop::Return(v)) => Ok(v.unwrap_or(Val::Unknown("()".into()))),
             out => out,
@@ -1295,7 +1371,7 @@ impl<'e, 'a> Run<'e, 'a> {
                 self.line = *line;
                 let v = self.eval(expr)?;
                 self.callback(expr, None)?;
-                self.vars.insert(name.clone(), v);
+                Rc::make_mut(&mut self.vars).insert(name.clone(), v);
             }
             Stmt::Return { expr, line } => {
                 self.line = *line;
@@ -1323,7 +1399,7 @@ impl<'e, 'a> Run<'e, 'a> {
                 if self.branch(turn) {
                     let k = self.fresh();
                     let x = self.element(&xs, k);
-                    self.vars.insert(var.clone(), x);
+                    Rc::make_mut(&mut self.vars).insert(var.clone(), x);
                     return self.turn(body, kept);
                 }
             }
@@ -1427,7 +1503,7 @@ impl<'e, 'a> Run<'e, 'a> {
                     }
                 }
             }
-            self.vars.insert(n, v);
+            Rc::make_mut(&mut self.vars).insert(n, v);
         }
         kept
     }
@@ -1487,7 +1563,7 @@ impl<'e, 'a> Run<'e, 'a> {
                     _ => v.clone(),
                 };
                 let v = self.settle(v);
-                self.vars.insert(n.clone(), v);
+                Rc::make_mut(&mut self.vars).insert(n.clone(), v);
             }
             Pat::List(ps) => {
                 for (i, p) in ps.iter().enumerate() {
@@ -1511,7 +1587,7 @@ impl<'e, 'a> Run<'e, 'a> {
             (Val::Term { key, alts: mine }, _) => {
                 let has = |h: &str| alts.iter().any(|b| b.head == h);
                 let keep = mine.iter().filter(|a| has(&a.head) || a.head == "Int" && (has("Money") || has("Float")));
-                let keep = keep.cloned().collect();
+                let keep: Vec<Alt> = keep.cloned().collect();
                 self.make(key, keep)
             }
             _ => v.clone(),
@@ -1772,7 +1848,7 @@ impl<'e, 'a> Run<'e, 'a> {
                 for n in assigned(ss) {
                     if self.vars.contains_key(&n) {
                         let k = self.fresh();
-                        self.vars.insert(n, Val::Unknown(k));
+                        Rc::make_mut(&mut self.vars).insert(n, Val::Unknown(k));
                     }
                 }
                 Val::Unknown(self.fresh())
@@ -1823,8 +1899,7 @@ impl<'e, 'a> Run<'e, 'a> {
         let mut scope = Scope::new();
         let mut key = vec![];
         for (p, v) in d.params.iter().zip(args) {
-            let ty = self.close(&p.ty, &scope);
-            let alts = self.alts_of(&ty);
+            let alts = self.declared(&p.ty, &scope);
             let at = Place { who: name, kind: Kind::Param, name: &p.name, ty: &p.ty };
             let v = self.conform(v, &alts, Some(at), || t!("{} fits {}: {}", "{} pasuje do {}: {}", name, p.name, p.ty));
             key.push(v.key());
@@ -1841,17 +1916,14 @@ impl<'e, 'a> Run<'e, 'a> {
             Some(b) if loops(b) => Some(tr("has a loop", "ma pętlę")),
             _ => None,
         };
-        let alts = d.ret.as_ref().map(|t| {
-            let t = self.close(t, &scope);
-            self.alts_of(&t)
-        });
+        let alts = d.ret.as_ref().map(|t| self.declared(t, &scope));
         if let Some(why) = closed {
             self.loose.insert(name.into(), why);
         }
         let Some(body) = info.body().filter(|_| closed.is_none() && self.inline) else {
             return Ok(alts.map_or(Val::Unknown("()".into()), |alts| self.make(&key, alts)));
         };
-        let (line, vars) = (self.line, replace(&mut self.vars, scope));
+        let (line, vars) = (self.line, replace(&mut self.vars, Rc::new(scope)));
         self.stack.push(name.into());
         let out = match (self.block(body), alts) {
             (Err(Stop::Cut), _) => Err(Stop::Cut),
@@ -1904,7 +1976,7 @@ impl<'e, 'a> Run<'e, 'a> {
                     for h in heads {
                         let is = F::Is(key.clone(), h.clone(), true);
                         let f = self.under(&is, |r| {
-                            let v = r.make(key, alts.iter().filter(|a| a.head == *h).cloned().collect());
+                            let v = r.make(key, alts.iter().filter(|a| a.head == *h).cloned().collect::<Vec<_>>());
                             r.same(&v, other, depth + 1)
                         });
                         out.push(F::and(vec![is, f]));
@@ -2050,7 +2122,7 @@ impl<'e, 'a> Run<'e, 'a> {
         }
         let name = format!("{}({} / {})", if near { "round" } else { "trunc" }, x.key(), y.key());
         let q = self.var(&name, places);
-        if !self.seen.insert(format!("{}:{}", name, places)) {
+        if !Rc::make_mut(&mut self.seen).insert(format!("{}:{}", name, places)) {
             return Some(q);
         }
         // Dokładność 10^-20 nie zmieściłaby się w rachunkach, a do dowodów wystarcza 10^-6.
@@ -2123,7 +2195,7 @@ impl<'e, 'a> Run<'e, 'a> {
     // Nieznana liczba >= 0.
     fn positive(&mut self, key: &str, places: u32) -> Poly {
         let p = self.var(key, places);
-        if self.seen.insert(format!("{} >= 0", key)) {
+        if Rc::make_mut(&mut self.seen).insert(format!("{} >= 0", key)) {
             self.assume(F::cmp(p.neg(), Rel::Le));
         }
         p
@@ -2160,7 +2232,7 @@ impl<'e, 'a> Run<'e, 'a> {
                     return Ok(int(p.clone()));
                 }
                 let n = self.var(&key, 0);
-                if let (Some(d), true) = (n.sub(p), self.seen.insert(key)) {
+                if let (Some(d), true) = (n.sub(p), Rc::make_mut(&mut self.seen).insert(key)) {
                     let above = d.neg().sub(&Poly::int(1));
                     self.assume(F::cmp(d, Rel::Le));
                     above.into_iter().for_each(|d| self.assume(F::cmp(d, Rel::Lt)));
@@ -2464,12 +2536,12 @@ fn texts(a: &[Part], b: &[Part]) -> Option<F> {
     }
 }
 
-// Money(round(α, 2) == α): kwota z tyloma miejscami po przecinku.
+// Money(round(value, 2) == value): kwota z tyloma miejscami po przecinku.
 fn grid(a: &Alt) -> Option<u32> {
     fn round(l: &Expr, r: &Expr) -> Option<u32> {
         match (&l.kind, &r.kind) {
-            (ExprKind::Call { name, args }, ExprKind::Ident(x)) if name == "round" && x == "α" => match &args[..] {
-                [Arg { value: Expr { kind: ExprKind::Ident(y), .. }, .. }, Arg { value: Expr { kind: ExprKind::Int(n @ 0..=9), .. }, .. }] if y == "α" => Some(*n as u32),
+            (ExprKind::Call { name, args }, ExprKind::Ident(x)) if name == "round" && x == VALUE => match &args[..] {
+                [Arg { value: Expr { kind: ExprKind::Ident(y), .. }, .. }, Arg { value: Expr { kind: ExprKind::Int(n @ 0..=9), .. }, .. }] if y == VALUE => Some(*n as u32),
                 _ => None,
             },
             _ => None,
@@ -2640,19 +2712,19 @@ mod tests {
 
     #[test]
     fn literals_and_match() {
-        let src = "type Rate = A | B\nfn pct(r: Rate) -> Int(α >= 0 && α <= 23)\n  match r\n    A => return 23\n    B => return 0\n";
+        let src = "type Rate = A | B\nfn pct(r: Rate) -> Int(value >= 0 && value <= 23)\n  match r\n    A => return 23\n    B => return 0\n";
         assert_eq!(run(src, "pct"), Some(true));
-        let src = "type Rate = A | B\nfn pct(r: Rate) -> Int(α >= 0 && α <= 23)\n  match r\n    A => return 24\n    B => return 0\n";
+        let src = "type Rate = A | B\nfn pct(r: Rate) -> Int(value >= 0 && value <= 23)\n  match r\n    A => return 24\n    B => return 0\n";
         assert_eq!(run(src, "pct"), Some(false));
     }
 
     #[test]
     fn params_and_if() {
-        let src = "fn f(x: Int(α > 0)) -> Int(α > 1)\n  return x + 1\n";
+        let src = "fn f(x: Int(value > 0)) -> Int(value > 1)\n  return x + 1\n";
         assert_eq!(run(src, "f"), Some(true));
-        let src = "fn f(x: Int) -> Int(α >= 0)\n  if x < 0\n    return 0 - x\n  return x\n";
+        let src = "fn f(x: Int) -> Int(value >= 0)\n  if x < 0\n    return 0 - x\n  return x\n";
         assert_eq!(run(src, "f"), Some(true));
-        let src = "fn f(x: Int) -> Int(α >= 0)\n  return x\n";
+        let src = "fn f(x: Int) -> Int(value >= 0)\n  return x\n";
         assert_eq!(run(src, "f"), Some(false));
         assert_eq!(run("fn f(x: Int) -> Int\n  return x\n", "f"), None);
     }
@@ -2664,14 +2736,14 @@ mod tests {
   b: Money
   c: Money
 
-fn t(x: Money, y: Money) -> T(α.c == α.a + α.b)
+fn t(x: Money, y: Money) -> T(value.c == value.a + value.b)
   var a = x
   a = a + 1
   return T(a: a, b: y, c: a + y)
-fn u(x: Money) -> T(α.c == α.a + α.b)
+fn u(x: Money) -> T(value.c == value.a + value.b)
   t0 = t(x, x)
   return T(a: t0.a, b: t0.b, c: t0.c)
-fn w(x: Money) -> T(α.c == α.a + α.b)
+fn w(x: Money) -> T(value.c == value.a + value.b)
   return t(x, 1)
 ";
         assert_eq!(run(src, "t"), Some(true));
@@ -2687,20 +2759,20 @@ fn w(x: Money) -> T(α.c == α.a + α.b)
   b: Int
   c: Int
 
-fn f() -> T(α.c == α.a + α.b)
+fn f() -> T(value.c == value.a + value.b)
   var k = 0
   y = k
   k = 5
   return T(a: y, b: 0, c: k)
-fn g(x: Money(α > 0)) -> Money(α >= 0.01)
+fn g(x: Money(value > 0)) -> Money(value >= 0.01)
   return x
-fn h(x: Int(α > 0)) -> Int(α >= 1)
+fn h(x: Int(value > 0)) -> Int(value >= 1)
   return x
-fn i(x: Int) -> Int(α > 0)
-  y = x as Int(α > 5) or 0
+fn i(x: Int) -> Int(value > 0)
+  y = x as Int(value > 5) or 0
   return y
-fn j(x: Int) -> Int(α >= 0)
-  y = x as Int(α > 5) or 0
+fn j(x: Int) -> Int(value >= 0)
+  y = x as Int(value > 5) or 0
   return y
 ";
         assert_eq!(run(src, "f"), Some(false));
@@ -2717,63 +2789,63 @@ fn j(x: Int) -> Int(α >= 0)
         let src = "type P
   a: Float
   b: Float
-type Half = Float(α > 0)
+type Half = Float(value > 0)
 type Deep = Tip(x: Float) | End
 
-fn grows(x: Float) -> Float(α > x)
+fn grows(x: Float) -> Float(value > x)
   return x + 1
 fn half(x: Half) -> Half
   return x / 2.0
 fn product(x: Half, y: Half) -> Half
   return x * y
-fn constant() -> Float(α == 0.3)
+fn constant() -> Float(value == 0.3)
   return 0.1 + 0.2
-fn branch() -> Int(α >= 0)
+fn branch() -> Int(value >= 0)
   x = 0.1 + 0.2
   if x == 0.3
     return 1
   return 0 - 1
-fn mixed(n: Int) -> Int(α >= 0)
+fn mixed(n: Int) -> Int(value >= 0)
   x = n + 0.5
   if x > n
     return 1
   return 0 - 1
-fn negated(n: Int) -> Int(α >= 0)
+fn negated(n: Int) -> Int(value >= 0)
   if 0.1 * 3.0 != 0.3
     return 0 - 1
   return 1
-fn fields(p: P) -> Int(α >= 0)
+fn fields(p: P) -> Int(value >= 0)
   if p.a + p.b - p.b == p.a
     return 1
   return 0 - 1
-fn variant(d: Deep) -> Int(α >= 0)
+fn variant(d: Deep) -> Int(value >= 0)
   match d
     Tip t =>
       if t.x + 1 > t.x
         return 1
       return 0 - 1
     End => return 1
-fn converted(n: Int) -> Int(α >= 0)
+fn converted(n: Int) -> Int(value >= 0)
   x = to_float(n)
   if x / 3 * 3 == x
     return 1
   return 0 - 1
-fn root(n: Int(α >= 0)) -> Int(α >= 0)
+fn root(n: Int(value >= 0)) -> Int(value >= 0)
   r = sqrt(n)
   if r * r == n
     return 1
   return 0 - 1
-fn total(xs: List<Float>) -> Int(α >= 0)
+fn total(xs: List<Float>) -> Int(value >= 0)
   s = sum(xs)
   if s + 1 > s
     return 1
   return 0 - 1
-fn read(t: String) -> Int(α >= 0)
+fn read(t: String) -> Int(value >= 0)
   x = parse_float(t) as Float or 0
   if x + 1 > x
     return 1
   return 0 - 1
-fn loops(n: Int) -> Int(α >= 0)
+fn loops(n: Int) -> Int(value >= 0)
   var x = 0.0
   var i = 0
   while i < n
@@ -2782,23 +2854,23 @@ fn loops(n: Int) -> Int(α >= 0)
   if x + 1 > x
     return 1
   return 0 - 1
-fn called(n: Int) -> Int(α >= 0)
+fn called(n: Int) -> Int(value >= 0)
   if grows(n) > n
     return 1
   return 0 - 1
-fn difference(x: Float) -> Int(α >= 0)
+fn difference(x: Float) -> Int(value >= 0)
   if x + 1 - x == 1
     return 1
   return 0 - 1
-fn step(x: Half) -> Float(α >= 1)
+fn step(x: Half) -> Float(value >= 1)
   return x
-fn close(x: Float(α >= 0.3)) -> Float(α > 0.29999999999999999)
+fn close(x: Float(value >= 0.3)) -> Float(value > 0.29999999999999999)
   return x
-fn between(x: Float) -> Int(α >= 0)
+fn between(x: Float) -> Int(value >= 0)
   if x > 0 && x < 1
     return 0 - 1
   return 1
-fn lambda(xs: List<Int>) -> Int(α >= 0)
+fn lambda(xs: List<Int>) -> Int(value >= 0)
   if xs == [] || at(xs.map(x => x + 0.5), 0) != at(xs.map(x => x + 0.25), 0)
     return 1
   return 0 - 1
@@ -2825,20 +2897,20 @@ type Doc
   s: S
 
 type E = Nope
-fn mk(d: Doc) -> Doc(α.s == Done) | E
+fn mk(d: Doc) -> Doc(value.s == Done) | E
   if d.s == Done
     return d
   return Nope
-fn mk2(d: Doc) -> Doc(α.s == Done) | E
-  x = d as Doc(α.s == Done) or return Nope
+fn mk2(d: Doc) -> Doc(value.s == Done) | E
+  x = d as Doc(value.s == Done) or return Nope
   return x
-fn mk3(d: Doc) -> Doc(α.s == Done) | E
+fn mk3(d: Doc) -> Doc(value.s == Done) | E
   return d
-fn mk4(d: Doc) -> Doc(α.s == Done) | E
+fn mk4(d: Doc) -> Doc(value.s == Done) | E
   return d with s: Done
-fn mk5(d: Doc) -> Doc(α.s == Done) | E
+fn mk5(d: Doc) -> Doc(value.s == Done) | E
   return d with s: Draft
-fn path(n: String) -> String(starts_with(α, \"/a/\"))
+fn path(n: String) -> String(starts_with(value, \"/a/\"))
   return \"/a/\" + n
 ";
         assert_eq!(run(src, "mk"), Some(true));
@@ -2852,22 +2924,22 @@ fn path(n: String) -> String(starts_with(α, \"/a/\"))
     // `n = try parse_int(t)` daje tyle samo co `n = parse_int(t) as Int or return NotANumber`.
     #[test]
     fn try_before_builtin() {
-        let src = "fn checked(t: String) -> Int(α >= 0) | NotANumber
+        let src = "fn checked(t: String) -> Int(value >= 0) | NotANumber
   n = try parse_int(t)
   if n < 0
     return 0
   return n
-fn unused(m: Map<String, Int>) -> Int(α >= 0) | NoKey
+fn unused(m: Map<String, Int>) -> Int(value >= 0) | NoKey
   n = try get(m, \"a\")
   return 0
-fn unchecked(t: String) -> Int(α >= 0) | NotANumber
+fn unchecked(t: String) -> Int(value >= 0) | NotANumber
   n = try parse_int(t)
   return n
-fn direct(t: String) -> Int(α >= 0) | NotANumber
+fn direct(t: String) -> Int(value >= 0) | NotANumber
   return try parse_int(t)
-fn from_map(m: Map<String, Int>) -> Int(α >= 0) | NoKey
+fn from_map(m: Map<String, Int>) -> Int(value >= 0) | NoKey
   return try get(m, \"a\")
-fn float(t: String) -> Int(α >= 0) | NotANumber
+fn float(t: String) -> Int(value >= 0) | NotANumber
   x = try parse_float(t)
   if x + 1 > x
     return 1

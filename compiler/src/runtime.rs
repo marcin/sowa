@@ -14476,7 +14476,7 @@ pub fn res(r: &Res, n: &str) -> R {
 // Nazwa i typ i-tego parametru testu, gdy wcześniejsze mają już wartości. None za ostatnim.
 pub type Gens = &'static dyn Fn(usize, &[V]) -> Option<(&'static str, T)>;
 
-// Wartości parametrów jednego przypadku. Dla `hi: Int(α > lo)` pechowe lo może nie zostawić miejsca
+// Wartości parametrów jednego przypadku. Dla `hi: Int(value > lo)` pechowe lo może nie zostawić miejsca
 // na hi, więc wtedy losujemy od pierwszego parametru.
 pub(crate) fn gen_case(gens: Gens, g: &mut Rng, vals: &mut Vec<(&'static str, V)>, p: &mut Vec<V>) -> Result<(), Ctl> {
     let mut tries = 0;

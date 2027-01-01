@@ -15,11 +15,11 @@ terminal = { type = "Terminal" }
 
 const SRC: &str = r#"type Task
   id: Int
-  title: String(len(α) > 0)
+  title: String(len(value) > 0)
   deadline: String | NoValue
 
 type Tasks = List<Task>
-type Few = List<Task>(len(α) < 3)
+type Few = List<Task>(len(value) < 3)
 type Rate
   code: String
   mid: Money

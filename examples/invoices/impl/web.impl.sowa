@@ -16,8 +16,8 @@ fn route(method: Method, path: String) -> Route
 fn read_number(year: String, seq: String) -> InvoiceNumber | UnknownPath
   example read_number("99999", "1") == UnknownPath
 
-  y = parse_int(year) as Int(α >= 2000 && α <= 9999) or return UnknownPath
-  s = parse_int(seq) as Int(α > 0) or return UnknownPath
+  y = parse_int(year) as Int(value >= 2000 && value <= 9999) or return UnknownPath
+  s = parse_int(seq) as Int(value > 0) or return UnknownPath
   return format_number(y, s)
 
 fn invoice_path(number: InvoiceNumber) -> String

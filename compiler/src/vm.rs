@@ -1251,7 +1251,7 @@ impl<'a> Vm<'a> {
             };
             let func = cx.func.take();
             let cs: Vec<BoolEx> = self.scoped(cx, |g, cx| {
-                cx.scopes.last_mut().unwrap().push(Var { name: "α".into(), slot, key: 0, fixed: Some(at) });
+                cx.scopes.last_mut().unwrap().push(Var { name: VALUE.into(), slot, key: 0, fixed: Some(at) });
                 conds
                     .iter()
                     .map(|c| {

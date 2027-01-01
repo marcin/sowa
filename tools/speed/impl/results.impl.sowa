@@ -16,7 +16,7 @@ fn read_line(raw: String) -> Line | BadResults
   words = split(raw, ";")
   if len(words) != 4
     return BadLine(line: raw)
-  value = parse_int(at(words, 3)) as Int(α > 0) or return BadLine(line: raw)
+  value = parse_int(at(words, 3)) as Int(value > 0) or return BadLine(line: raw)
   line = Line(kind: at(words, 0), name: at(words, 1), side: at(words, 2), value: value)
   if not contains(";count;time;", ";" + line.kind + ";") || not contains(";old;new;", ";" + line.side + ";")
     return BadLine(line: raw)
@@ -33,7 +33,7 @@ fn pairs(lines: List<Line>) -> List<Pair> | BadResults
     out = out + [Pair(name: name, old: smallest(old), new: smallest(new))]
   return out
 
-fn smallest(values: List<Int>(len(α) > 0)) -> Int
+fn smallest(values: List<Int>(len(value) > 0)) -> Int
   return at(sort_by(values, v => v), 0)
 
 fn limits(name: String) -> Limits
