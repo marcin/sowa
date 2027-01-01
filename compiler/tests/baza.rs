@@ -113,54 +113,75 @@ fn wiersz_z_innego_programu() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-// Rekord zapisany przed dodaniem do typu pola z listą ma pustą listę, a gdy warunek na nią nie pozwala, nie pasuje
-// do typu. Nieznane pole kieruje odczyt na drugą, wolniejszą drogę.
+// Wartości zapisane przed zmianą typu. Pole z listą jest wtedy puste, a każda inna wartość, która nie pasuje do
+// typu, to błąd programu: `as Counter or Counter(last: 0)` nie może jej pomylić z brakiem klucza i nadpisać.
+// Nieznane pole kieruje odczyt na drugą, wolniejszą drogę.
 #[test]
-fn rekord_sprzed_dodania_listy() {
+fn rekordy_sprzed_zmiany_typu() {
     let src = r#"type Order
   id: Int
   lines: List<Int>
 type Full
   id: Int
   lines: List<Int>(len(value) > 0)
+type Counter
+  last: Int
 
 fn main(db: Db, terminal: Terminal)
 "#;
     let imp = r#"fn main(db: Db, terminal: Terminal)
-  for key in terminal.lines()
-    order = db.get<Order>("orders", key: key) as Order or Order(id: 0, lines: [])
-    terminal.write(to_json(order) + " " + full(key, db) + "\n")
-  terminal.write(to_json(db.all<Order>("orders")) + "\n")
-  terminal.write(to_json(db.all<Full>("orders")) + "\n")
+  for line in terminal.lines()
+    terminal.write(answer(split(line, " "), db) + "\n")
 
-fn full(key: String, db: DbRead) -> String
-  match db.get<Full>("orders", key: key)
-    Full f => return to_json(f)
-    NoRow => return "brak"
-    DbError => return "nie pasuje"
+fn answer(words: List<String>, db: Db) -> String
+  match words
+    ["order", key] => return to_json(db.get<Order>("orders", key: key) as Order or Order(id: 0, lines: []))
+    ["full", key]  => return to_json(db.get<Full>("orders", key: key) as Full or Full(id: 0, lines: [0]))
+    ["orders"]     => return to_json(db.all<Order>("orders"))
+    ["fulls"]      => return to_json(db.all<Full>("orders"))
+    ["next"]       => return to_string(next(db))
+    ["transaction"] =>
+      match db.transaction(tx => next(tx))
+        Int n   => return to_string(n)
+        DbError => return "DbError"
+    _ => return "?"
+
+fn next(db: Db) -> Int
+  counter = db.get<Counter>("counters", key: "orders") as Counter or Counter(last: 0)
+  db.save("counters", key: "orders", value: Counter(last: counter.last + 1))
+  return counter.last + 1
 "#;
-    let dir = files("baza-lista", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
+    let dir = files("baza-stare", &[("sowa.toml", TOML), ("src/main.sowa", src), ("impl/main.impl.sowa", imp)]);
     let exes = build(&dir);
-    assert_eq!(sowa(&dir, &["run"], b"").text(), "[]\n[]\n");
+    assert_eq!(sowa(&dir, &["run"], b"orders\nfull 1\n").text(), "[]\n{\"id\":0,\"lines\":[0]}\n");
     let rows = [r#"{"id":1}"#, r#"{"x":1,"id":2}"#, r#"{"id":3,"lines":[4]}"#];
     for (i, row) in rows.iter().enumerate() {
         sql(&dir.join("dane.db"), &format!("INSERT INTO sowa_kv VALUES ('orders', '{}', '{}')", i + 1, row));
     }
-    let input = b"1\n2\n3\n4\n";
-    let fast = sowa(&dir, &["run"], input);
-    for exe in &exes {
-        let mut app = std::process::Command::new(exe);
-        app.current_dir(&dir);
-        same("stare rekordy", &fast, &run(app, input));
+    sql(&dir.join("dane.db"), "INSERT INTO sowa_kv VALUES ('counters', 'orders', '7')");
+    let empty = "kolekcja orders: lines: [] nie jest List<Int>(len(value) > 0)";
+    let cases = [
+        ("order 1\norder 2\norder 3\norder 4\n", "{\"id\":1,\"lines\":[]}\n{\"id\":2,\"lines\":[]}\n{\"id\":3,\"lines\":[4]}\n{\"id\":0,\"lines\":[]}\n", ""),
+        ("orders\n", "[{\"id\":1,\"lines\":[]},{\"id\":2,\"lines\":[]},{\"id\":3,\"lines\":[4]}]\n", ""),
+        ("full 3\nfull 4\nfull 1\n", "{\"id\":3,\"lines\":[4]}\n{\"id\":0,\"lines\":[0]}\n", empty),
+        ("full 2\n", "", empty),
+        ("fulls\n", "", empty),
+        ("next\n", "", "kolekcja counters: dane nie pasują do Counter: 7"),
+        ("transaction\n", "", "kolekcja counters: dane nie pasują do Counter: 7"),
+    ];
+    for (input, want, error) in cases {
+        let fast = sowa(&dir, &["run"], input.as_bytes());
+        for exe in &exes {
+            let mut app = std::process::Command::new(exe);
+            app.current_dir(&dir);
+            same(input, &fast, &run(app, input.as_bytes()));
+        }
+        assert_eq!((fast.text().as_str(), fast.code), (want, Some(!error.is_empty() as i32)), "{}: {}", input, fast.stderr);
+        assert!(fast.stderr.contains(error), "{}: {}", input, fast.stderr);
     }
-    let want = r#"{"id":1,"lines":[]} nie pasuje
-{"id":2,"lines":[]} nie pasuje
-{"id":3,"lines":[4]} {"id":3,"lines":[4]}
-{"id":0,"lines":[]} brak
-[{"id":1,"lines":[]},{"id":2,"lines":[]},{"id":3,"lines":[4]}]
-"#;
-    assert_eq!((fast.text().as_str(), fast.code), (want, Some(1)), "{}", fast.stderr);
-    assert!(fast.stderr.contains("lines: [] nie jest List<Int>(len(value) > 0)"), "{}", fast.stderr);
+    // Licznik w dawnej postaci został w bazie.
+    sql(&dir.join("dane.db"), "UPDATE sowa_kv SET value = '{\"last\":' || value || '}' WHERE collection = 'counters' AND value = '7'");
+    assert_eq!(sowa(&dir, &["run"], b"next\n").text(), "8\n");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

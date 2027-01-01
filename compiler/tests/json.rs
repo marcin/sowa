@@ -52,7 +52,7 @@ fn wiersze_innego_typu() {
         for r in std::iter::once(sowa(&dir, &["run"], line.as_bytes())).chain(built) {
             match &want {
                 Ok(item) => assert_eq!((r.code, r.text()), (Some(0), format!("[{}]\n", item)), "{}: {}", row, r.stderr),
-                Err(e) => assert_eq!((r.code, bare(&r.stderr).trim_end()), (Some(1), &*format!("błąd programu: {}", e)), "{}", row),
+                Err(e) => assert_eq!((r.code, bare(&r.stderr).trim_end()), (Some(1), &*format!("błąd programu: kolekcja items: {}", e)), "{}", row),
             }
         }
     }

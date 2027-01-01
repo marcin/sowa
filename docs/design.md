@@ -653,6 +653,7 @@ fn close_task(id: String, db: Db) -> Task | NoTask
 
 - **`DbRead` ma tylko `get` i `all`**, więc z sygnatury widać, że funkcja niczego nie zmieni.
 - **Pole z listą można dodać do typu, gdy w bazie są już dane.** W starszych wartościach ta lista jest pusta. Jeśli warunek na to nie pozwala, np. `len(value) > 0`, starsze wartości nie pasują do typu.
+- **Wartość, która nie pasuje do typu, to błąd programu**, w `get` i w `all`. Tak jest po zmianie typu, gdy w bazie została stara wartość. `NoRow` znaczy więc zawsze, że takiego klucza nie ma, i `as Counter or Counter(last: 0)` nie zastąpi starego licznika zerem. Starą wartość czyta się razem z jej dawnym typem, np. `all<Invoice | InvoiceBefore>`.
 - **Klucz jest tekstem**, także gdy poda się liczbę, więc `10` stoi przed `9`. Inną kolejność daje `sort_by`.
 - **Czy było co usunąć, mówi wcześniejszy `get`.** Zapis i usunięcie nie mają wyniku, a `x = db.delete(...)` to błąd kompilacji.
 - **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`), błąd programu i `try`, który przekazuje błąd: ten błąd jest wtedy wynikiem transakcji. `return` ją zatwierdza, także gdy zwraca błąd, np. `return NoStock`.
