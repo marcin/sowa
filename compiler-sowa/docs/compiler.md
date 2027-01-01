@@ -31,8 +31,8 @@ w generatorze kodu warto dodać je z dysku:
 
 ```sh
 git clone https://github.com/sowalang/doom ../doom
-git clone https://github.com/sowalang/tasman ../tasman
-SOWA_PROJEKTY=../../doom:../../tasman cargo test --release --manifest-path compiler/Cargo.toml --test kompilator_w_sowie
+git clone https://github.com/sowalang/tasman1 ../tasman1
+SOWA_PROJEKTY=../../doom:../../tasman1 cargo test --release --manifest-path compiler/Cargo.toml --test kompilator_w_sowie
 ```
 
 Każdy krok kompilacji da się wypisać i porównać osobno, np. `dump ir PROJEKT` w obu kompilatorach. Dzięki temu widać,
