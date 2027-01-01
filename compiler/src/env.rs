@@ -253,6 +253,17 @@ pub struct Env<'a> {
     pub diags: Vec<Diag>,
 }
 
+// Czy w bloku jest return z wartością.
+fn gives(ss: &[Stmt]) -> bool {
+    ss.iter().any(|s| match s {
+        Stmt::Return { expr, .. } => expr.is_some(),
+        Stmt::If { then, els, .. } => gives(then) || els.as_deref().is_some_and(gives),
+        Stmt::While { body, .. } | Stmt::For { body, .. } => gives(body),
+        Stmt::Match { arms, .. } => arms.iter().any(|a| gives(&a.body)),
+        Stmt::Set { .. } | Stmt::Expr { .. } => false,
+    })
+}
+
 impl<'a> Env<'a> {
     // Projekt razem z funkcjami jego bibliotek.
     pub fn of(p: &'a Project) -> Env<'a> {
@@ -396,6 +407,21 @@ impl<'a> Env<'a> {
         self.variants
             .get(n)
             .and_then(|v| v.fields.map(|fs| fs.iter().map(|f| f.name.clone()).collect()))
+    }
+
+    // Wywołanie, które nic nie zwraca, np. `db.save(…)`. W teście to krok, a nie sprawdzenie. Typu odbiorcy tu nie znamy,
+    // a Files.write ma wynik, choć Terminal.write go nie ma, więc brak wyniku potwierdza jeszcze rt::check_done.
+    pub fn no_result(&self, x: &Expr) -> bool {
+        match &x.kind {
+            ExprKind::Call { name, .. } => self.fns.get(name).is_some_and(|f| f.decl().ret.is_none()),
+            ExprKind::Method { name, args, .. } if name == "transaction" => match args.last().map(|a| &a.value.kind) {
+                Some(ExprKind::Lambda { body: LambdaBody::Expr(x), .. }) => self.no_result(x),
+                Some(ExprKind::Lambda { body: LambdaBody::Block(b), .. }) => !gives(b),
+                _ => false,
+            },
+            ExprKind::Method { name, .. } => matches!(name.as_str(), "save" | "delete") || IO_METHODS.iter().any(|m| m.1 == name && m.3.is_empty()),
+            _ => false,
+        }
     }
 
     // Błędy, które `try` przed wywołaniem x oddaje wyżej. Typ odbiorcy metody sprawdza check.

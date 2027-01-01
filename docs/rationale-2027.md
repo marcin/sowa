@@ -122,3 +122,24 @@ Bez zmian zostaje lista bez takiego typu: `[3, price]` przypisane do zmiennej to
 
 - **Literał zawsze bierze typ sąsiada.** Ta sama lista znaczyła co innego z literałem i ze zmienną, a `sowa check` nic o tym nie mówił.
 - **Literał zostaje sobą także w `at([3, price], 0) / n` i `sum([…]) / n`, gdy wynik ma typ `Int | Money`.** Typ w tym miejscu ma liczba, a nie lista. Dzielenie zaczęłoby ucinać grosze: z 1,50 robiłoby się 1.
+
+## Porównanie w pętli w teście też jest sprawdzeniem (2027-01-01)
+
+**Stan: zrobione.** Reguła: [design.md](design.md), „Przykład może mieć kilka linii”.
+
+### Problem
+
+W `test` i w `example` na kilka linii sprawdzane były tylko linie na samej górze. Porównanie w `for`, `while`, `if`, `match` albo w lambdzie było liczone, a jego wynik ginął. Test z pętlą po przypadkach przechodził więc zawsze, także na złym kodzie, i nic o tym nie mówiło. Wyszło to w bibliotece `search`: test odmiany słów przechodził na kodzie, który miał błąd.
+
+### Decyzja
+
+Linia, która nie jest przypisaniem, jest sprawdzeniem wszędzie w teście. Wyjątkiem jest wywołanie, które z definicji nic nie zwraca, np. `db.save(…)` albo funkcja bez typu wyniku: to zwykły krok. Wcześniej na górze testu kończyło się porażką „wynik: (brak wartości)”, a przypisać go nie można, więc zapisać coś do bazy dało się tylko w pętli albo przez `run_main`.
+
+### Odrzucone
+
+- **Błąd kompilacji przy porównaniu w pętli.** Pętla po przypadkach to naturalny zapis, a człowiek i tak czyta ją jako sprawdzenie.
+- **Przyjmowanie każdego wywołania, które oddało brak wartości.** O tym, czy linia jest krokiem, decyduje sygnatura, a nie to, co akurat wyszło. Inaczej zły wynik mógłby przejść jako krok.
+
+### Otwarte pytanie
+
+- **Porównanie jako osobna linia w zwykłej funkcji**, także w funkcji pomocniczej w `tests/`, nadal nic nie robi. Czy `sowa check` ma to zgłaszać?
