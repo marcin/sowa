@@ -9,11 +9,8 @@ fn type_text(shape: TypeExpr) -> String
         Fields f => out = out + "(" + join(f.list.map(x => x.name + ": " + type_text(x.shape)), ", ") + ")"
         NoFields => out = out
       match t.cond
-        Cond c =>
-          if c.named
-            return out + "(" + c.param + " => " + expr_text(c.test) + ")"
-          return out + "(" + expr_text(c.test) + ")"
-        NoCond => return out
+        Expr c => return out + "(" + expr_text(c) + ")"
+        NoExpr => return out
 
 fn signature(decl: FnDecl) -> String
   start = "fn " + decl.name + "(" + join(decl.params.map(p => p.name + ": " + type_text(p.shape)), ", ") + ")"
@@ -62,7 +59,7 @@ fn quote(text: String) -> String
   return join(out + ["\""], "")
 
 fn named(name: String) -> TypeExpr
-  return NamedType(name: name, args: [], cond: NoCond, fields: NoFields, line: 0)
+  return NamedType(name: name, args: [], cond: NoExpr, fields: NoFields, line: 0)
 
 fn alts(shape: TypeExpr) -> List<TypeExpr>
   match shape
@@ -208,40 +205,3 @@ fn alt_text(alt: MaybeAlt) -> String
         NoExpr => return " or return"
     ValueAlt v => return " or " + or_text(v.value)
     BlockAlt => return " or ..."
-
-fn to_value(test: Expr, param: String) -> Expr
-  if param == "value"
-    return test
-  return as_value(test, param)
-
-// Lambda zasłania swój parametr, a lambdy z blokiem, `as` i html zostają bez zmian.
-fn as_value(expr: Expr, param: String) -> Expr
-  match expr.kind
-    Ident i =>
-      if i.name == param
-        return expr with kind: Ident(name: "value")
-      return expr
-    FieldOf f => return expr with kind: FieldOf(object: as_value(f.object, param), name: f.name)
-    Call c => return expr with kind: Call(name: c.name, args: value_args(c.args, param))
-    MethodCall m =>
-      return expr with kind: MethodCall(object: as_value(m.object, param), name: m.name, types: m.types, args: value_args(m.args, param))
-    Binary b => return expr with kind: Binary(op: b.op, left: as_value(b.left, param), right: as_value(b.right, param))
-    NotOp n => return expr with kind: NotOp(value: as_value(n.value, param))
-    Negate n => return expr with kind: Negate(value: as_value(n.value, param))
-    TryOp t => return expr with kind: TryOp(value: as_value(t.value, param))
-    ListLit l => return expr with kind: ListLit(items: l.items.map(x => as_value(x, param)))
-    IsType i => return expr with kind: IsType(value: as_value(i.value, param), shape: i.shape, negated: i.negated)
-    WithFields w =>
-      fields = w.fields.map(f => WithField(name: f.name, value: as_value(f.value, param)))
-      return expr with kind: WithFields(value: as_value(w.value, param), fields: fields)
-    Lambda l =>
-      match l.body
-        ExprBody b =>
-          if l.param == param
-            return expr
-          return expr with kind: Lambda(param: l.param, body: ExprBody(value: as_value(b.value, param)))
-        BlockBody => return expr
-    _ => return expr
-
-fn value_args(args: List<Arg>, param: String) -> List<Arg>
-  return args.map(a => Arg(name: a.name, value: as_value(a.value, param)))

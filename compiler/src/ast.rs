@@ -31,11 +31,11 @@ impl fmt::Display for Diag {
 
 #[derive(Debug, Clone)]
 pub enum TypeExpr {
-    // Name<args>(cond) albo Name(pole: Typ, ...) w definicji wariantu.
+    // Name<args>(cond) albo Name(pole: Typ, ...) w definicji wariantu. W cond sprawdzana wartość to VALUE.
     Name {
         name: String,
         args: Vec<TypeExpr>,
-        cond: Option<Box<Cond>>,
+        cond: Option<Box<Expr>>,
         fields: Option<Vec<Field>>,
         line: usize,
     },
@@ -49,13 +49,6 @@ impl TypeExpr {
             t => vec![t],
         }
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct Cond {
-    pub param: String,
-    pub named: bool,
-    pub expr: Expr,
 }
 
 #[derive(Debug, Clone)]
@@ -375,11 +368,7 @@ impl fmt::Display for TypeExpr {
                     write!(f, "({})", a.join(", "))?;
                 }
                 if let Some(c) = cond {
-                    if c.named {
-                        write!(f, "({} => {})", c.param, c.expr)?;
-                    } else {
-                        write!(f, "({})", c.expr)?;
-                    }
+                    write!(f, "({})", c)?;
                 }
                 Ok(())
             }
@@ -483,79 +472,6 @@ pub fn quote(s: &str) -> String {
 
 // Sprawdzana wartość w warunku typu, np. `Int(value >= 0)`.
 pub const VALUE: &str = "value";
-
-// Warunek z parametrem `from` jako warunek z value.
-pub fn rename(e: &Expr, from: &str) -> Expr {
-    if from == VALUE {
-        return e.clone();
-    }
-    subst(e, &|n| {
-        (n == from).then(|| Expr {
-            kind: ExprKind::Ident(VALUE.into()),
-            line: e.line,
-        })
-    })
-}
-
-// Wyrażenie z identyfikatorami zamienionymi przez f. Lambda zasłania swój parametr, a lambdy
-// z blokiem zostają bez zmian.
-pub fn subst(e: &Expr, f: &dyn Fn(&str) -> Option<Expr>) -> Expr {
-    let r = |x: &Expr| Box::new(subst(x, f));
-    let args = |a: &[Arg]| -> Vec<Arg> {
-        a.iter()
-            .map(|a| Arg {
-                name: a.name.clone(),
-                value: subst(&a.value, f),
-            })
-            .collect()
-    };
-    let kind = match &e.kind {
-        ExprKind::Ident(n) => match f(n) {
-            Some(x) => return x,
-            None => ExprKind::Ident(n.clone()),
-        },
-        ExprKind::Field { obj, name } => ExprKind::Field {
-            obj: r(obj),
-            name: name.clone(),
-        },
-        ExprKind::Call { name, args: a } => ExprKind::Call {
-            name: name.clone(),
-            args: args(a),
-        },
-        ExprKind::Method { obj, name, targs, args: a } => ExprKind::Method {
-            obj: r(obj),
-            name: name.clone(),
-            targs: targs.clone(),
-            args: args(a),
-        },
-        ExprKind::Bin { op, l, r: rr } => ExprKind::Bin { op, l: r(l), r: r(rr) },
-        ExprKind::Not(x) => ExprKind::Not(r(x)),
-        ExprKind::Neg(x) => ExprKind::Neg(r(x)),
-        ExprKind::Try(x) => ExprKind::Try(r(x)),
-        ExprKind::List(v) => ExprKind::List(v.iter().map(|x| subst(x, f)).collect()),
-        ExprKind::Is { e: x, ty, neg } => ExprKind::Is {
-            e: r(x),
-            ty: ty.clone(),
-            neg: *neg,
-        },
-        ExprKind::With { e: x, fields } => ExprKind::With {
-            e: r(x),
-            fields: fields.iter().map(|(n, v)| (n.clone(), subst(v, f))).collect(),
-        },
-        ExprKind::Lambda {
-            param,
-            body: LambdaBody::Expr(b),
-        } => {
-            let g = |n: &str| if n == param { None } else { f(n) };
-            ExprKind::Lambda {
-                param: param.clone(),
-                body: LambdaBody::Expr(Box::new(subst(b, &g))),
-            }
-        }
-        k => k.clone(),
-    };
-    Expr { kind, line: e.line }
-}
 
 impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -670,7 +586,7 @@ pub fn node_ty(t: &mut TypeExpr, g: &mut dyn FnMut(Node)) {
         TypeExpr::Union(v) => v.iter_mut().for_each(|t| node_ty(t, g)),
         TypeExpr::Name { args, cond, fields, .. } => {
             args.iter_mut().for_each(|t| node_ty(t, g));
-            cond.iter_mut().for_each(|c| node_expr(&mut c.expr, g));
+            cond.iter_mut().for_each(|c| node_expr(c, g));
             fields.iter_mut().flatten().for_each(|x| node_ty(&mut x.ty, g));
             g(Node::Type(t));
         }
@@ -783,22 +699,11 @@ mod tests {
             match self.below(8) {
                 0 if depth > 0 => name("List", vec![self.ty(depth - 1)], None),
                 1 if depth > 0 => {
-                    // `Money(k => …)` to warunek z nazwanym parametrem, nie warunek, który jest funkcją.
-                    let cond = match self.expr(depth - 1) {
-                        Expr {
-                            kind:
-                                ExprKind::Lambda {
-                                    param,
-                                    body: LambdaBody::Expr(x),
-                                },
-                            ..
-                        } => Cond { param, named: true, expr: *x },
-                        expr => Cond {
-                            param: VALUE.into(),
-                            named: false,
-                            expr,
-                        },
-                    };
+                    // Parser odrzuca warunek, który jest funkcją.
+                    let mut cond = self.expr(depth - 1);
+                    while let ExprKind::Lambda { body: LambdaBody::Expr(x), .. } = cond.kind {
+                        cond = *x;
+                    }
                     name("Money", vec![], Some(Box::new(cond)))
                 }
                 2 => TypeExpr::Union(vec![name("Int", vec![], None), name("NoKey", vec![], None)]),

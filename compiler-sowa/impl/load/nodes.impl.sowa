@@ -42,8 +42,8 @@ fn add_type(found: List<Node>, shape: TypeExpr) -> List<Node>
     NamedType t =>
       var out = add_types(found, t.args)
       match t.cond
-        Cond c => out = add_expr(out, c.test)
-        NoCond => out = out
+        Expr c => out = add_expr(out, c)
+        NoExpr => out = out
       match t.fields
         Fields f => out = add_fields(out, f.list)
         NoFields => out = out
@@ -180,10 +180,10 @@ fn change_type(pass: Pass, shape: TypeExpr) -> TypeExpr
       args = t.args.map(a => change_type(pass, a))
       return NamedType(name: type_name(pass, t.name), args: args, cond: change_cond(pass, t.cond), fields: change_variant(pass, t.fields), line: t.line)
 
-fn change_cond(pass: Pass, cond: MaybeCond) -> MaybeCond
+fn change_cond(pass: Pass, cond: MaybeExpr) -> MaybeExpr
   match cond
-    Cond c => return c with test: change(pass, c.test)
-    NoCond => return NoCond
+    Expr c => return change(pass, c)
+    NoExpr => return NoExpr
 
 fn change_variant(pass: Pass, fields: MaybeFields) -> MaybeFields
   match fields

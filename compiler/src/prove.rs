@@ -386,7 +386,7 @@ fn canon(e: &Expr, key: impl Fn(&str) -> Option<String>) -> String {
     // W warunku typu value to co innego niż value na zewnątrz.
     node_expr(&mut e, &mut |n| {
         if let Node::Type(TypeExpr::Name { cond: Some(c), .. }) = n {
-            node_expr(&mut c.expr, &mut |n| match n {
+            node_expr(c, &mut |n| match n {
                 Node::Expr(Expr { kind: ExprKind::Ident(n), .. }) if n == VALUE => n.push('\''),
                 _ => {}
             });
@@ -787,9 +787,9 @@ impl<'e, 'a> Run<'e, 'a> {
         let mut t = t.clone();
         node_ty(&mut t, &mut |n| {
             let Node::Type(TypeExpr::Name { cond: Some(c), .. }) = n else { return };
-            let mut own = bound(&mut c.expr);
-            own.extend([VALUE.into(), c.param.clone()]);
-            node_expr(&mut c.expr, &mut |n| {
+            let mut own = bound(c);
+            own.insert(VALUE.into());
+            node_expr(c, &mut |n| {
                 let Node::Expr(Expr { kind: ExprKind::Ident(n), .. }) = n else { return };
                 if let Some(v) = vars.get(n).filter(|_| !own.contains(n)) {
                     *n = format!("⟨{}⟩", v.key());
@@ -826,7 +826,7 @@ impl<'e, 'a> Run<'e, 'a> {
     fn alts_into(&self, t: &TypeExpr, outer: &[Expr], depth: usize, out: &mut Vec<Alt>) {
         for a in t.alts() {
             let TypeExpr::Name { name, args, cond, .. } = a else { continue };
-            let mut conds: Vec<_> = cond.iter().map(|c| rename(&c.expr, &c.param)).collect();
+            let mut conds: Vec<_> = cond.as_deref().cloned().into_iter().collect();
             conds.extend(outer.iter().cloned());
             if let Some((_, vs)) = BUILTIN_UNIONS.iter().find(|(u, _)| u == name) {
                 out.extend(vs.iter().map(|v| Alt { head: v.to_string(), args: vec![], conds: conds.clone() }));
@@ -2687,7 +2687,7 @@ fn free_into(e: &Expr, out: &mut HashSet<String>) {
 fn conds(t: &TypeExpr) -> Vec<&Expr> {
     match t {
         TypeExpr::Union(ts) => ts.iter().flat_map(conds).collect(),
-        TypeExpr::Name { args, cond, .. } => args.iter().flat_map(conds).chain(cond.iter().map(|c| &c.expr)).collect(),
+        TypeExpr::Name { args, cond, .. } => args.iter().flat_map(conds).chain(cond.as_deref()).collect(),
     }
 }
 fn children(e: &Expr) -> Vec<&Expr> {

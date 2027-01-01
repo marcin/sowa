@@ -341,7 +341,6 @@ impl Parser {
         if self.is_sym("(") {
             self.pos += 1;
             let is_fields = matches!(self.peek(), Tok::Ident(_)) && matches!(self.peek_at(1), Tok::Sym(":"));
-            let is_named = matches!(self.peek(), Tok::Ident(_)) && matches!(self.peek_at(1), Tok::Sym("=>"));
             if is_fields {
                 let mut fs = vec![];
                 while !self.is_sym(")") {
@@ -355,18 +354,12 @@ impl Parser {
                     }
                 }
                 fields = Some(fs);
-            } else if is_named {
-                let param = self.ident()?;
-                self.expect_sym("=>")?;
-                let e = self.expr()?;
-                cond = Some(Box::new(Cond { param, named: true, expr: e }));
             } else {
-                let e = self.expr()?;
-                cond = Some(Box::new(Cond {
-                    param: VALUE.into(),
-                    named: false,
-                    expr: e,
-                }));
+                if let (Tok::Ident(n), Tok::Sym("=>")) = (self.peek(), self.peek_at(1)) {
+                    return Err(self.err(t!("a type condition has no name of its own: remove `{} =>` and call the checked value `value`",
+                        "warunek typu nie ma własnej nazwy: usuń `{} =>`, a sprawdzaną wartość nazwij `value`", n)));
+                }
+                cond = Some(Box::new(self.expr()?));
             }
             self.expect_sym(")")?;
         }

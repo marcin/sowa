@@ -36,11 +36,11 @@ fn returns(s: Stmt) -> Bool
     MatchStmt x => return len(x.arms) > 0 && len(x.arms.filter(a => not always_returns(a.body))) == 0
     _ => return false
 
-fn hints(cond: Cond) -> Hints
+fn hints(cond: Expr) -> Hints
   var h = Hints(min: NoFloat, min_open: false, max: NoFloat, max_open: false, length: NoInt, min_length: NoInt, max_length: NoInt,
     pattern: NoText, prefix: NoText, digits: false, email: false)
-  for e in conjuncts(cond.test)
-    h = add_hint(h, e, cond.param)
+  for e in conjuncts(cond)
+    h = add_hint(h, e)
   return h
 
 fn conjuncts(e: Expr) -> List<Expr>
@@ -51,19 +51,19 @@ fn conjuncts(e: Expr) -> List<Expr>
       return [e]
     _ => return [e]
 
-fn add_hint(h: Hints, e: Expr, param: String) -> Hints
+fn add_hint(h: Hints, e: Expr) -> Hints
   match e.kind
     Binary b =>
       match number(b.right)
         Float n =>
-          if is_name(b.left, param)
+          if is_value(b.left)
             return add_limit(h, b.op, n)
-          if is_length(b.left, param)
+          if is_length(b.left)
             return add_length(h, b.op, whole(n))
           return h
         NoFloat => return h
     Call c =>
-      if len(c.args) == 0 || not is_name(at(c.args, 0).value, param)
+      if len(c.args) == 0 || not is_value(at(c.args, 0).value)
         return h
       return add_call(h, c.name, second_text(c.args))
     _ => return h
@@ -99,9 +99,12 @@ fn is_name(e: Expr, name: String) -> Bool
     Ident i => return i.name == name
     _ => return false
 
-fn is_length(e: Expr, param: String) -> Bool
+fn is_value(e: Expr) -> Bool
+  return is_name(e, "value")
+
+fn is_length(e: Expr) -> Bool
   match e.kind
-    Call c => return c.name == "len" && len(c.args) == 1 && is_name(at(c.args, 0).value, param)
+    Call c => return c.name == "len" && len(c.args) == 1 && is_value(at(c.args, 0).value)
     _ => return false
 
 fn second_text(args: List<Arg>) -> MaybeText

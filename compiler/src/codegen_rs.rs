@@ -777,15 +777,15 @@ fn first_at<'a>(e: &'a Expr, xs: &str, i: &str) -> Option<&'a Expr> {
 }
 
 // Warunek typu, który zależy tylko od sprawdzanej wartości i funkcji wbudowanych.
-fn simple(e: &Expr, param: &str) -> bool {
+fn simple(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) => true,
-        ExprKind::Ident(n) => n == param,
-        ExprKind::List(xs) => xs.iter().all(|x| simple(x, param)),
-        ExprKind::Call { name, args } => builtin_fn(name).is_some() && args.iter().all(|a| simple(&a.value, param)),
-        ExprKind::Field { obj, .. } => simple(obj, param),
-        ExprKind::Bin { l, r, .. } => simple(l, param) && simple(r, param),
-        ExprKind::Not(x) | ExprKind::Neg(x) => simple(x, param),
+        ExprKind::Ident(n) => n == VALUE,
+        ExprKind::List(xs) => xs.iter().all(simple),
+        ExprKind::Call { name, args } => builtin_fn(name).is_some() && args.iter().all(|a| simple(&a.value)),
+        ExprKind::Field { obj, .. } => simple(obj),
+        ExprKind::Bin { l, r, .. } => simple(l) && simple(r),
+        ExprKind::Not(x) | ExprKind::Neg(x) => simple(x),
         _ => false,
     }
 }
@@ -900,7 +900,7 @@ impl<'a> Gen<'a> {
             TypeExpr::Union(terms) => return self.union_rt(terms, depth),
         };
         if let Some(c) = cond {
-            if !simple(&c.expr, &c.param) {
+            if !simple(c) {
                 return Rt::Dyn;
             }
         }
@@ -1244,11 +1244,11 @@ impl<'a> Gen<'a> {
     }
 
     // Warunek typu na wartości typu rt, do której x jest referencją.
-    fn cond_code(&mut self, c: &Cond, rt: &Rt, x: &str, cx: &mut Cx) -> String {
+    fn cond_code(&mut self, c: &Expr, rt: &Rt, x: &str, cx: &mut Cx) -> String {
         let on = std::mem::replace(&mut self.mut_on, false);
         cx.scopes.push(HashMap::new());
-        cx.declare(&c.param, rt.clone(), if rt.copy() { 0 } else { REF });
-        let (code, crt) = self.ex(&c.expr, cx);
+        cx.declare(VALUE, rt.clone(), if rt.copy() { 0 } else { REF });
+        let (code, crt) = self.ex(c, cx);
         cx.scopes.pop();
         self.mut_on = on;
         let ok = if crt == Rt::Bool {
@@ -1257,11 +1257,11 @@ impl<'a> Gen<'a> {
             format!("matches!({}, V::Bool(true))", coerce(code, &crt, &Rt::Dyn))
         };
         let (amp, star) = if rt.copy() { ("", "*") } else { ("&", "") };
-        format!("{{ let {}: {}{} = {}{}; {} }}", v(&c.param), amp, rt.rs(), star, x, ok)
+        format!("{{ let {}: {}{} = {}{}; {} }}", v(VALUE), amp, rt.rs(), star, x, ok)
     }
 
     // Warunek liczony w miejscu jako bool: błąd w nim znaczy to samo, co warunek niespełniony.
-    fn cond_ok(&mut self, c: &Cond, rt: &Rt, x: &str, cx: &mut Cx) -> String {
+    fn cond_ok(&mut self, c: &Expr, rt: &Rt, x: &str, cx: &mut Cx) -> String {
         let code = self.cond_code(c, rt, x, cx);
         if fallible(&code) { format!("matches!((|| -> Result<bool, Ctl> {{ Ok({}) }})(), Ok(true))", code) } else { code }
     }
@@ -1388,13 +1388,13 @@ impl<'a> Gen<'a> {
                                 .iter()
                                 .map(|l| {
                                     let path: Vec<String> = l.path.iter().map(|f| q(f)).collect();
-                                    let to = self.cond_rs(&c.param, l.to, cx);
+                                    let to = self.cond_rs(l.to, cx);
                                     format!("Link {{ path: &[{}], len: {}, op: {}, own: {}, to: {} }}", path.join(", "), l.len, q(l.op), l.own, to)
                                 })
                                 .collect();
                             h = h.replace("..Default", &format!("links: Some(Rc::new(vec![{}])), ..Default", ls.join(", ")));
                         }
-                        format!("trefine({}, {}, {}, {})", base, self.cond_rs(&c.param, &c.expr, cx), q(&src), h)
+                        format!("trefine({}, {}, {}, {})", base, self.cond_rs(c, cx), q(&src), h)
                     }
                 }
             }
@@ -1402,7 +1402,7 @@ impl<'a> Gen<'a> {
     }
 
     // Domknięcie, które liczy `e` dla sprawdzanej wartości.
-    fn cond_rs(&mut self, param: &str, e: &Expr, cx: &mut Cx) -> String {
+    fn cond_rs(&mut self, e: &Expr, cx: &mut Cx) -> String {
         cx.caps.push(HashSet::new());
         let refs = cx.refs();
         cx.scopes.push(HashMap::new());
@@ -1410,11 +1410,11 @@ impl<'a> Gen<'a> {
         for (n, rt) in refs {
             cx.declare(&n, rt, 0);
         }
-        cx.declare(param, Rt::Dyn, 0);
+        cx.declare(VALUE, Rt::Dyn, 0);
         let body = self.exd(e, cx);
         cx.scopes.pop();
         let caps = cx.pop_caps();
-        format!("{{ {}Dc::new(move |{}: V| -> R {{ {}Ok({}) }}) }}", clones(&caps), v(param), clones(&caps), body)
+        format!("{{ {}Dc::new(move |{}: V| -> R {{ {}Ok({}) }}) }}", clones(&caps), v(VALUE), clones(&caps), body)
     }
 
     // ---------- program ----------
@@ -3790,11 +3790,11 @@ fn f64_lit(x: f64) -> String {
 
 // Te same podpowiedzi dla generatora co w codegen.rs.
 // Podpowiedzi dla generatora danych w property. Późniejsza podpowiedź tego samego pola wygrywa.
-pub fn hints(c: &Cond) -> Hints {
+pub fn hints(c: &Expr) -> Hints {
     let mut h = Hints::default();
     let mut conj = vec![];
-    flatten_and(&c.expr, &mut conj);
-    let is_p = |e: &Expr| matches!(&e.kind, ExprKind::Ident(n) if *n == c.param);
+    flatten_and(c, &mut conj);
+    let is_p = |e: &Expr| matches!(&e.kind, ExprKind::Ident(n) if n == VALUE);
     let len_of_p = |e: &Expr| matches!(&e.kind, ExprKind::Call { name, args } if name == "len" && args.len() == 1 && is_p(&args[0].value));
     let lit = |e: &Expr| -> Option<f64> {
         match &e.kind {
@@ -3860,27 +3860,27 @@ pub struct LinkOf<'e> {
     pub to: &'e Expr,
 }
 
-pub fn links(c: &Cond) -> Vec<LinkOf<'_>> {
+pub fn links(c: &Expr) -> Vec<LinkOf<'_>> {
     // Sprawdzana wartość, jej pole albo długość jednego z nich.
-    fn place<'e>(e: &'e Expr, param: &str) -> Option<Vec<&'e str>> {
+    fn place(e: &Expr) -> Option<Vec<&str>> {
         match &e.kind {
-            ExprKind::Ident(n) if n == param => Some(vec![]),
+            ExprKind::Ident(n) if n == VALUE => Some(vec![]),
             ExprKind::Field { obj, name } => {
-                let mut p = place(obj, param)?;
+                let mut p = place(obj)?;
                 p.push(name);
                 Some(p)
             }
             _ => None,
         }
     }
-    fn goal<'e>(e: &'e Expr, param: &str) -> Option<(Vec<&'e str>, bool)> {
+    fn goal(e: &Expr) -> Option<(Vec<&str>, bool)> {
         match &e.kind {
-            ExprKind::Call { name, args } if name == "len" && args.len() == 1 => Some((place(&args[0].value, param)?, true)),
-            _ => Some((place(e, param)?, false)),
+            ExprKind::Call { name, args } if name == "len" && args.len() == 1 => Some((place(&args[0].value)?, true)),
+            _ => Some((place(e)?, false)),
         }
     }
     let mut conj = vec![];
-    flatten_and(&c.expr, &mut conj);
+    flatten_and(c, &mut conj);
     let mut out = vec![];
     for e in conj {
         let ExprKind::Bin { op, l, r } = &e.kind else { continue };
@@ -3892,12 +3892,12 @@ pub fn links(c: &Cond) -> Vec<LinkOf<'_>> {
             "<=" => ("<=", ">="),
             _ => continue,
         };
-        let ((path, len), op, to) = match (goal(l, &c.param), goal(r, &c.param)) {
+        let ((path, len), op, to) = match (goal(l), goal(r)) {
             (Some(p), _) => (p, op, &**r),
             (None, Some(p)) => (p, back, &**l),
             _ => continue,
         };
-        let own = crate::moves::expr_names(to).contains(&c.param);
+        let own = crate::moves::expr_names(to).contains(VALUE);
         // Warunku na całej wartości, który sam ją czyta, nie da się policzyć, a stałą ma już Hints.
         let known = op != "==" || len;
         let fixed = matches!(&to.kind, ExprKind::Int(_) | ExprKind::Dec(_) | ExprKind::Float(_) | ExprKind::Neg(_));

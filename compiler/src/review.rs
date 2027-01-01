@@ -276,7 +276,6 @@ impl<'a> Side<'a> {
     }
 }
 
-// Warunek z nazwanym parametrem (`x => x > 0`) zamienia na value.
 enum TyCmp {
     Same,
     Stricter,
@@ -519,7 +518,7 @@ impl<'a> Rv<'a> {
         ) = (old, new)
         {
             if a == b && aa.len() == ba.len() {
-                return format!("{}{}{}", ca.expr, ARROW, cb.expr);
+                return format!("{}{}{}", ca, ARROW, cb);
             }
         }
         format!("{}{}{}", old, ARROW, new)

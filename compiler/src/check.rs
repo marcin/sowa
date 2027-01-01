@@ -2146,8 +2146,8 @@ impl<'a> Ck<'a> {
                 if let Some(c) = cond {
                     let base = TypeExpr::Name { name: name.clone(), args: args.clone(), cond: None, fields: None, line: *line };
                     sc.push();
-                    sc.declare(&c.param, false, *line, Some(base));
-                    self.expr(&c.expr, sc, f, d);
+                    sc.declare(VALUE, false, *line, Some(base));
+                    self.expr(c, sc, f, d);
                     sc.pop();
                 }
                 if let Some(fs) = fields {

@@ -166,9 +166,9 @@ pub(super) fn enums_rs(out: &mut String) {
 
 // Typ bez warunków, które czytają parametry funkcji (`Int(value > start) | NoMatch`), i te warunki razem ze
 // swoim składnikiem. Sprawdza je sama funkcja na wartości z typem, a nie typ w runtime.
-pub(super) fn outer_cond(t: &TypeExpr) -> Option<(TypeExpr, Vec<(TypeExpr, &Cond)>)> {
+pub(super) fn outer_cond(t: &TypeExpr) -> Option<(TypeExpr, Vec<(TypeExpr, &Expr)>)> {
     let one = |t| match t {
-        &TypeExpr::Name { ref name, ref args, cond: Some(ref c), line, .. } if !simple(&c.expr, &c.param) => {
+        &TypeExpr::Name { ref name, ref args, cond: Some(ref c), line, .. } if !simple(c) => {
             Some((TypeExpr::Name { name: name.clone(), args: args.clone(), cond: None, fields: None, line }, &**c))
         }
         _ => None,
@@ -230,7 +230,7 @@ impl<'a> Gen<'a> {
     }
 
     // Warunki z outer_cond na wartości typu rt, do której x jest referencją.
-    pub(super) fn outer_ok(&mut self, conds: &[(TypeExpr, &Cond)], rt: &Rt, x: &str, cx: &mut Cx) -> String {
+    pub(super) fn outer_ok(&mut self, conds: &[(TypeExpr, &Expr)], rt: &Rt, x: &str, cx: &mut Cx) -> String {
         // Jeden typ, także nazwana unia z warunkiem na całej wartości: `Color(contains(seen, value))`.
         if !matches!(rt, Rt::Uni(_)) || self.rt_of(&conds[0].0) == *rt {
             return self.cond_ok(conds[0].1, rt, x, cx);

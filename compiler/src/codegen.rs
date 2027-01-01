@@ -215,15 +215,15 @@ impl<'a> Gen<'a> {
                         let hints = hints(c);
                         let sync = cx.sync;
                         cx.sync = true;
-                        if cx.has(VALUE) && crate::moves::expr_names(&c.expr).contains(VALUE) {
+                        if cx.has(VALUE) && crate::moves::expr_names(c).contains(VALUE) {
                             self.err(cx, *line, tr("in a type condition `value` is the value being checked; give the other `value` a different name", "w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej"));
                         }
                         cx.scopes.push(HashSet::new());
-                        cx.declare(&c.param);
-                        let body = self.expr(&c.expr, cx);
+                        cx.declare(VALUE);
+                        let body = self.expr(c, cx);
                         cx.scopes.pop();
                         cx.sync = sync;
-                        format!("$refine({}, ({}) => {}, {}, {})", base, v(&c.param), body, js_str(&src), hints)
+                        format!("$refine({}, ({}) => {}, {}, {})", base, v(VALUE), body, js_str(&src), hints)
                     }
                 }
             }
@@ -873,11 +873,11 @@ pub fn is_cap(t: &TypeExpr) -> bool {
 }
 
 // Podpowiedzi dla generatora w property: z warunku typu, bez rozwiązywania go.
-fn hints(c: &Cond) -> String {
+fn hints(c: &Expr) -> String {
     let mut h: Vec<String> = vec![];
     let mut conj = vec![];
-    flatten_and(&c.expr, &mut conj);
-    let is_p = |e: &Expr| matches!(&e.kind, ExprKind::Ident(n) if *n == c.param);
+    flatten_and(c, &mut conj);
+    let is_p = |e: &Expr| matches!(&e.kind, ExprKind::Ident(n) if n == VALUE);
     let len_of_p = |e: &Expr| matches!(&e.kind, ExprKind::Call { name, args } if name == "len" && args.len() == 1 && is_p(&args[0].value));
     let num = |e: &Expr| match &e.kind {
         ExprKind::Int(n) => Some(n.to_string()),

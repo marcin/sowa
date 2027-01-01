@@ -13,11 +13,11 @@ fn ty_desc(c: Ctx, s: Low, t: TypeExpr, caps: List<Caught>, d: Desc) -> MadeDesc
       b = base_desc(c, s, n.name, n.args, caps)
       base = b.value
       match n.cond
-        NoCond => return MadeDesc(state: b.state, value: join_desc(d, base))
-        Cond x =>
-          o = closure_begin(c, b.state, x.param, note_key(x.test.id, 1), caps)
+        NoExpr => return MadeDesc(state: b.state, value: join_desc(d, base))
+        Expr x =>
+          o = closure_begin(c, b.state, "value", note_key(x.id, 1), caps)
           outer = o.value
-          v = ex(c, o.state, x.test)
+          v = ex(c, o.state, x)
           result = v.value
           g = closure_end(c, return_value(c, v.state, result), outer)
           out = desc_fn(join_desc(add_words(d, [8]), base), outer.id)

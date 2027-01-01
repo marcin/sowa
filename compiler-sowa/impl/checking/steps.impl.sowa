@@ -747,17 +747,17 @@ fn check_conds(s: State, shape: TypeExpr) -> State
       for x in t.args
         out = check_conds(out, x)
       match t.cond
-        Cond c => out = check_cond(out, c, t)
-        NoCond => out = out
+        Expr c => out = check_cond(out, c, t)
+        NoExpr => out = out
       match t.fields
         Fields f => return check_field_conds(out, f.list)
         NoFields => return out
 
-fn check_cond(s: State, c: Cond, t: NamedType) -> State
+fn check_cond(s: State, cond: Expr, t: NamedType) -> State
   floor = s.scopes.floor
-  plain_type = NamedType(name: t.name, args: t.args, cond: NoCond, fields: NoFields, line: t.line)
-  start = declare(open_scope(s), c.param, false, t.line, plain_type)
-  return close_scope(check_expr(start, c.test), floor)
+  plain_type = NamedType(name: t.name, args: t.args, cond: NoExpr, fields: NoFields, line: t.line)
+  start = declare(open_scope(s), "value", false, t.line, plain_type)
+  return close_scope(check_expr(start, cond), floor)
 
 fn check_field_conds(s: State, fields: List<Field>) -> State
   floor = s.scopes.floor

@@ -314,7 +314,7 @@ impl<'e> Walk<'e> {
             TypeExpr::Union(ts) => ts.iter().for_each(|t| self.ty(t, scope)),
             TypeExpr::Name { args, cond, fields, .. } => {
                 args.iter().for_each(|t| self.ty(t, scope));
-                cond.iter().for_each(|c| self.expr(&c.expr, scope));
+                cond.iter().for_each(|c| self.expr(c, scope));
                 fields.iter().flatten().for_each(|f| self.ty(&f.ty, scope));
             }
         }

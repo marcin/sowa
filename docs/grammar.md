@@ -47,7 +47,6 @@ typ         = "type" nazwa "=" typ_wyr NL [ INDENT { dyrektywa NL } DEDENT ]
 typ_wyr     = typ_człon { "|" typ_człon }
 typ_człon   = [ biblioteka "." ] nazwa [ "<" typ_wyr { "," typ_wyr } ">" ] [ "(" reszta ")" ]
 reszta      = nazwa ":" typ_wyr { "," nazwa ":" typ_wyr }     // pola wariantu
-            | nazwa "=>" wyr                                   // warunek z własną nazwą
             | wyr                                              // warunek z value
 ```
 

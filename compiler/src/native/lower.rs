@@ -1424,8 +1424,8 @@ impl<'a> Low<'a> {
                     d.add(&b);
                     return;
                 };
-                let f = self.closure_fn(&c.param, key(&c.expr) ^ 1, caps, &mut |g| {
-                    let v = g.ex(&c.expr);
+                let f = self.closure_fn(VALUE, key(c) ^ 1, caps, &mut |g| {
+                    let v = g.ex(c);
                     g.return_(v);
                 });
                 d.n(8).add(&b).f(f).s(&mut self.data, &t.to_string());

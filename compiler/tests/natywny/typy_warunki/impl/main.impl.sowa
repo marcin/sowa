@@ -1,10 +1,10 @@
 type Age = Int(value >= 0 && value < 150)
-type Name = String(n => len(trim(n)) > 0)
+type Name = String(len(trim(value)) > 0)
 type Price = Money(value > 0)
 type Ratio = Float(value >= 0.0 && value <= 1.0)
 type Adult = Age(value >= 18)
-type Even = Int(n => n % 2 == 0)
-type Ids = List<Int>(xs => len(xs) > 0)
+type Even = Int(value % 2 == 0)
+type Ids = List<Int>(len(value) > 0)
 type Tag = String(value == "a" || value == "b")
 
 type Person

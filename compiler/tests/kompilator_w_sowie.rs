@@ -639,6 +639,14 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ),
             ],
         ),
+        (
+            "wlasna-nazwa-w-warunku",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", "type Even = Int(n => n % 2 == 0)\n\nfn main(terminal: Terminal)\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn first(xs: List<Int>(\n  xs => len(xs) > 0)) -> Int\n  return at(xs, 0)\n"),
+            ],
+        ),
         // Drugie value widoczne w warunku: parametr i zmienna.
         (
             "value-w-warunku",
@@ -647,7 +655,7 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("src/main.sowa", "type Span\n  value: Int\n  top: Int(value > 3)\ntype Small = Int(α <= 9)\n\nfn main(terminal: Terminal)\n\nfn result(value: Int) -> Int(value >= 0)\n"),
                 (
                     "impl/main.impl.sowa",
-                    "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn result(value: Int) -> Int(value >= 0)\n  return 1\n\nfn own(value: Int(value >= 0)) -> Small | NoValue\n  return value as Small or return NoValue\n\nfn named(value: Int, x: Int(r => r <= value)) -> Int\n  return x\n\nfn local(n: Int) -> Int\n  value = n as Int(value > 2) or 3\n  small = n as Int(value > 2) or 3\n  return small + value\n",
+                    "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn result(value: Int) -> Int(value >= 0)\n  return 1\n\nfn own(value: Int(value >= 0)) -> Small | NoValue\n  return value as Small or return NoValue\n\nfn second(value: Int, x: Int(value <= 9)) -> Int\n  return x\n\nfn local(n: Int) -> Int\n  value = n as Int(value > 2) or 3\n  small = n as Int(value > 2) or 3\n  return small + value\n",
                 ),
             ],
         ),
