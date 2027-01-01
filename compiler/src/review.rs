@@ -1402,8 +1402,9 @@ fn version(p: &Project, env: &Env, tmp: &Path) -> Option<String> {
     }
     let more = if syms.len() > 5 { t!(" and {}", " i {}", plural(syms.len() - 5, ["other", "others"], ["inna", "inne", "innych"])) } else { String::new() };
     let list = format!("{}{}", syms.iter().take(5).copied().collect::<Vec<_>>().join(", "), more);
+    // W 0.x pierwszej liczby się nie zwiększa: o 1.0.0 decyduje człowiek.
     let (next, why) = match level {
-        Level::Major => ([a + 1, 0, 0], t!("it can break apps: {}", "może zepsuć aplikacje: {}", list)),
+        Level::Major => (if a == 0 { [0, b + 1, 0] } else { [a + 1, 0, 0] }, t!("it can break apps: {}", "może zepsuć aplikacje: {}", list)),
         Level::Minor => ([a, b + 1, 0], t!("it gives apps more: {}", "daje aplikacjom więcej: {}", list)),
         Level::Patch => ([a, b, c + 1], tr("it does not change what the library promises to apps", "nie zmienia tego, co biblioteka obiecuje aplikacjom").to_string()),
     };

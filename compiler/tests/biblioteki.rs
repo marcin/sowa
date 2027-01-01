@@ -699,6 +699,28 @@ fn wersja_liczy_sie_od_ostatniego_wydania() {
 }
 
 #[test]
+fn wersja_probna_nie_przechodzi_sama_na_1_0_0() {
+    let dir = repo("wersja-0", &[]);
+    let lib = dir.join("lib");
+    git(&lib, &["init", "-q"]);
+    commit(&lib);
+    git(&lib, &["tag", "v0.1.1"]);
+    let with = |src: &str, code: &str| {
+        std::fs::write(lib.join("src/lib.sowa"), src).unwrap();
+        std::fs::write(lib.join("impl/lib.impl.sowa"), code).unwrap();
+        review_lib(&lib)
+    };
+    let twice = "\n\nfn twice(n: Int) -> Int\n";
+    for (text, want) in [
+        (with(&LIB_SRC.replace("α >= 0", "α >= 1"), &LIB_IMPL.replace("α >= 0", "α >= 1")), "0.2.0 (ostatnia to 0.1.1), bo może zepsuć aplikacje: double\n"),
+        (with(&format!("{}{}", LIB_SRC.trim_end(), twice), &format!("{}{}  return n * 2\n", LIB_IMPL.trim_end(), twice)), "0.2.0 (ostatnia to 0.1.1), bo daje aplikacjom więcej: twice\n"),
+        (with(LIB_SRC, &LIB_IMPL.replace("* 2", "+ n")), "0.1.2 (ostatnia to 0.1.1), bo nie zmienia"),
+    ] {
+        assert!(text.contains(&format!("Wersja: {}", want)), "{:?} w:\n{}", want, text);
+    }
+}
+
+#[test]
 fn wersja_tylko_w_repozytorium_biblioteki() {
     // Tagi repozytorium, w którym biblioteka jest jednym z katalogów, nie są jej wersjami.
     let dir = repo("wersja-katalog", &[]);

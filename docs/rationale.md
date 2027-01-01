@@ -1061,6 +1061,7 @@ Odrzucone:
 - **Gałąź albo commit zamiast wersji:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze.
 - **Adresy `http://`, `ssh://` i `git@…`:** pierwszy da się podmienić po drodze, a pozostałe nie działają u kogoś bez klucza. Kto woli klucz, ustawia to w gicie (`insteadOf`).
 - **Nazwy `sowa-iban` i `lib-iban`:** w kodzie stałoby `sowa_iban.read(…)` albo repozytorium nazywałoby się inaczej niż biblioteka.
+- **Pierwsze wydanie od razu jako 1.0.0:** tak agent wydał [soai](https://github.com/sowalang/soai), a po zmianie nazwy 2.0.0, choć używał jej jeden program. Numer obiecywał stabilność, której nikt nie sprawdził. Dlatego [zaczyna się od 0.1.0](libraries.md#od-010-do-100), a o 1.0.0 decyduje człowiek. Ceną są osobne reguły dla 0.x.
 
 Koszty:
 
@@ -1076,7 +1077,7 @@ Odrzucone:
 - **Osobne polecenie (`sowa release`):** porównanie i tak robi `sowa review`, a PR biblioteki ma już jego wynik w opisie.
 - **Numer względem gałęzi z `--base`:** gdy na `main` czeka niewydana zmiana, która psuje aplikacje, następny PR z samą poprawką dostałby 1.0.2.
 - **Blokada złego numeru w `sowa add`:** `sowa add` pobiera jedną wersję i nie zna poprzednich. Aplikacja ma dokładną wersję i hash, a zmianę pokazuje jej `sowa review`, więc zły numer niczego po cichu nie zmieni.
-- **Osobne reguły dla wersji 0.x:** w innych językach 0.x znaczy „wszystko może się zmienić”, więc numer nic nie mówi. Biblioteka zaczyna od 1.0.0, a 2.0.0 nic nie kosztuje.
+- **1.0.0 po 0.x, gdy zmiana psuje aplikacje:** raport proponowałby numer, o którym [decyduje człowiek](libraries.md#od-010-do-100). W 0.x taka zmiana zwiększa drugą liczbę, tak samo jak nowa funkcja. Że psuje aplikacje, mówi kategoria w raporcie i powód przy numerze.
 - **Trzecia liczba także przy zmienionym `example`, gdy to poprawka błędu:** Sowa nie odróżni poprawki od zmiany zdania. Przykład w publicznym pliku to obietnica, więc jego zmiana jest widoczna w numerze. Przypadki brzegowe stoją w `tests/` i numeru nie zmieniają.
 - **Mniejsza waga nowego pola w rekordzie, który aplikacja tylko czyta:** aplikacja może go tworzyć, choćby w swoich testach, a wtedy brakuje jej pola.
 
