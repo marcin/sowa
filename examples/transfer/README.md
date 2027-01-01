@@ -1,9 +1,9 @@
-# Przykładowy projekt: przelew
+# Przykładowy projekt: transfer
 
 Program z biblioteką z gita. Pyta o numer rachunku i kwotę i wypisuje podsumowanie przelewu:
 
 ```
-$ compiler/target/release/sowa run examples/przelew
+$ compiler/target/release/sowa run examples/transfer
 Rachunek: 61 1090 1014 0000 0712 1981 2874
 Kwota: 123.45
 Przelew 123.45 zł na rachunek PL61 1090 1014 0000 0712 1981 2874
@@ -18,8 +18,8 @@ Przelew 123.45 zł na rachunek PL61 1090 1014 0000 0712 1981 2874
 Sprawdzenie:
 
 ```sh
-compiler/target/release/sowa check examples/przelew
-compiler/target/release/sowa test examples/przelew
+compiler/target/release/sowa check examples/transfer
+compiler/target/release/sowa test examples/transfer
 ```
 
 Jak działają biblioteki, opisuje [docs/biblioteki.md](../../docs/biblioteki.md).

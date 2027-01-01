@@ -2,7 +2,7 @@
 
 Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Biblioteka ma typy i czyste funkcje. Pobiera się ją z gita albo leży w katalogu obok aplikacji. Reszta jest w [planie](#plan).
 
-Przykład z gita: program [przelew](../examples/przelew/) używa biblioteki [iban](https://github.com/sowalang/iban). Przykład z katalogu: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
+Przykład z gita: program [transfer](../examples/transfer/) używa biblioteki [iban](https://github.com/sowalang/iban). Przykład z katalogu: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
 
 ## Jak użyć
 
@@ -130,7 +130,7 @@ Nazwa algorytmu stoi w hashu (`sha384-…`), więc kiedyś da się go wymienić.
 
 Nigdzie na stałe. W repozytorium i w wydaniu są tylko źródła, bo tylko je da się przeczytać i porównać z hashem. Kompilator kompiluje bibliotekę razem z aplikacją, a wynik leży w `.sowa/` aplikacji, poza gitem. Ten katalog można zawsze usunąć.
 
-Gotowej wersji trzeba by ufać, że powstała z tych źródeł, i mieć osobną dla każdego systemu i każdej wersji kompilatora. Zysk byłby mały: `sowa check` programu `przelew` razem z biblioteką `iban` trwa mniej niż 0,01 s. Inaczej jest przy [kodzie w Ruście](#kod-w-ruście), który kompiluje się długo. Jego wynik zostaje w `.sowa/rust/`, też tylko na tym komputerze.
+Gotowej wersji trzeba by ufać, że powstała z tych źródeł, i mieć osobną dla każdego systemu i każdej wersji kompilatora. Zysk byłby mały: `sowa check` programu `transfer` razem z biblioteką `iban` trwa mniej niż 0,01 s. Inaczej jest przy [kodzie w Ruście](#kod-w-ruście), który kompiluje się długo. Jego wynik zostaje w `.sowa/rust/`, też tylko na tym komputerze.
 
 ## Kod w Ruście
 

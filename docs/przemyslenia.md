@@ -1009,7 +1009,7 @@ Odłożone:
 
 ## Biblioteki z gita (2027-01-01)
 
-Opis: [biblioteki.md](biblioteki.md#z-gita), przykład: [przelew](../examples/przelew/) z biblioteką [iban](https://github.com/sowalang/iban). Żaden system nie ma wszystkiego, więc każda część pochodzi z innego:
+Opis: [biblioteki.md](biblioteki.md#z-gita), przykład: [transfer](../examples/transfer/) z biblioteką [iban](https://github.com/sowalang/iban). Żaden system nie ma wszystkiego, więc każda część pochodzi z innego:
 
 | Skąd | Co bierzemy | Czego nie |
 |---|---|---|
