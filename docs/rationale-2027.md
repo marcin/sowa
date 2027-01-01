@@ -193,7 +193,35 @@ W teście `twice(x) == 5` w osobnej linii jest sprawdzeniem. W zwykłej funkcji,
 
 ### Otwarte pytanie
 
-- **Inne wyniki, które giną:** `n + 1` albo `contains(xs, 3)` w osobnej linii też nic nie robi. Czy `sowa check` ma zgłaszać każdy pominięty wynik? Własna funkcja może mieć skutki, np. zapisywać do bazy, więc jej wywołanie musiałoby zostać dozwolone.
+- **Inne wyniki, które giną:** `n + 1` albo `contains(xs, 3)` w osobnej linii też nic nie robi. Czy `sowa check` ma zgłaszać każdy pominięty wynik? Własna funkcja może mieć skutki, np. zapisywać do bazy, więc jej wywołanie musiałoby zostać dozwolone. Pominięty [błąd](#pominięty-błąd-to-błąd-kompilacji-2027-01-01) `sowa check` już zgłasza.
+
+## Pominięty błąd to błąd kompilacji (2027-01-01)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#błędy).
+
+### Problem
+
+`save(task, db)`, które zwraca `Saved | TooLong`, mogło stać w osobnej linii funkcji. Gdy zapis się nie udał, program szedł dalej i wypisywał „zapisane”. Sygnatura obiecywała, że błędu nie da się przeoczyć, a `sowa check` pilnował tego tylko przy zapisie do pliku i przy `net.start_tls`. Tak samo ginął `DbError` z transakcji: program na bazie tylko do odczytu kończył się kodem 0, choć niczego nie zapisał.
+
+### Decyzja
+
+`sowa check` zgłasza błąd, gdy w osobnej linii funkcji, także pomocniczej w `tests/`, stoi wywołanie, którego wynik może być błędem. Obejmuje to funkcje programu, funkcje wbudowane, metody uprawnień, `db.transaction` i listę z błędami z `xs.map(…)`. Komunikat podaje, jaki błąd ginie, a `try` podpowiada tylko tam, gdzie wolno go napisać.
+
+Unia pod własną nazwą, np. `type Saving = Saved | DiskFull`, nie mówi, który wariant jest błędem, więc jej też nie wolno pominąć. Komunikat wymienia wtedy wszystkie warianty.
+
+Gdy taka linia kończy funkcję albo lambdę, która ma coś zwrócić, brakuje w niej `return`. Zgłasza ją wtedy tylko reguła [drogi bez `return`](#droga-bez-return-to-błąd-2027-01-01), żeby jedna linia nie dostała dwóch różnych rad.
+
+W 243 projektach (przykłady, testy, narzędzia i biblioteki) nie było ani jednego takiego miejsca, więc reguła niczego w nich nie zmienia.
+
+### Odrzucone
+
+- **Ostrzeżenie zamiast błędu.** Program, który zgubił błąd, wygląda jak program, który działa, a ostrzeżenie łatwo przeoczyć.
+- **Zgłaszanie każdego pominiętego wyniku.** Funkcja, która zapisuje do bazy i zwraca liczbę wierszy, bywa wołana tylko dla zapisu. Liczba nie mówi, że coś się nie udało.
+- **Tylko unie zapisane wprost w sygnaturze.** Wystarczyłoby nadać unii nazwę, żeby reguła przestała działać.
+
+### Otwarte pytanie
+
+- **Nazwa od `_`:** `_sent = mail.send(…)` nadal przechodzi bez uwagi, więc błąd da się pominąć, ale widać to w kodzie. Czy to ma być zapis na „ten błąd nie ma znaczenia”? Jeśli tak, trzeba go dopisać do [design.md](design.md#błędy).
 
 ## Droga bez `return` to błąd (2027-01-01)
 

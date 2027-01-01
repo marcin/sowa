@@ -419,11 +419,8 @@ fn operation(s: State, object: Expr, name: String) -> MaybeOperation
   cap = cap_in(type_of(s, object))
   if is_io(cap)
     found = names.io_method(cap, name) as names.IoMethod or return NoOperation
-    errors = found.result.filter(x => not contains(names.changes(), x))
-    if len(errors) == len(found.result)
-      return Operation(cap: cap, params: found.params, silent: len(found.result) == 0, errors: [])
-    return Operation(cap: cap, params: found.params, silent: false, errors: errors)
+    return Operation(cap: cap, params: found.params, silent: len(found.result) == 0)
   if not starts_with(cap, "Db") || not contains(names.cap_methods(cap), name)
     return NoOperation
   params = names.db_method(name) as List<String> or return NoOperation
-  return Operation(cap: cap, params: params, silent: name == "save" || name == "delete", errors: [])
+  return Operation(cap: cap, params: params, silent: name == "save" || name == "delete")

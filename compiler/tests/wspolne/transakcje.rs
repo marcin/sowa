@@ -21,12 +21,12 @@ pub const WAITS: &[(&str, &str)] = &[
   asleep(db, clock)
 
 fn direct(db: Db, api: Http, mail: Mailer, net: Tcp)
-  db.transaction(tx =>
-    api.post("/", "x") // błąd: api.post w db.transaction: cała baza czekałaby na odpowiedź obcego serwera; zrób to przed transakcją albo po niej
+  _a = db.transaction(tx =>
+    _b = api.post("/", "x") // błąd: api.post w db.transaction: cała baza czekałaby na odpowiedź obcego serwera; zrób to przed transakcją albo po niej
     tx.save("docs", key: "a", value: 1)
   )
-  db.transaction(tx => [1, 2].map(x => api.get("/"))) // błąd: api.get w db.transaction: cała baza
-  db.transaction(tx =>
+  _c = db.transaction(tx => [1, 2].map(x => api.get("/"))) // błąd: api.get w db.transaction: cała baza
+  _d = db.transaction(tx =>
     for x in tx.all<Int>("docs")
       if x > 1
         _ = mail.send("a@example.com", "Temat", html"<b>Treść</b>") // błąd: mail.send w db.transaction: cała baza
@@ -37,8 +37,8 @@ fn direct(db: Db, api: Http, mail: Mailer, net: Tcp)
 
 // Czekanie ukryte w funkcjach, także takich, które wołają siebie nawzajem.
 fn through(db: Db, api: Http)
-  db.transaction(tx => notify("a", api)) // błąd: notify w db.transaction wywołuje http.post: cała baza
-  db.transaction(tx =>
+  _a = db.transaction(tx => notify("a", api)) // błąd: notify w db.transaction wywołuje http.post: cała baza
+  _b = db.transaction(tx =>
     save(tx, 1)
     return even(4, api) // błąd: even w db.transaction wywołuje api.get: cała baza
   )
@@ -69,28 +69,28 @@ fn stored(db: Db, api: Http)
   fetch = x => notify(x, api)
   again = fetch
   first = ["a"].map(fetch)
-  db.transaction(tx => ["a", "b"].map(again)) // błąd: again w db.transaction wywołuje http.post: cała baza
-  db.transaction(tx => len(first))
+  _a = db.transaction(tx => ["a", "b"].map(again)) // błąd: again w db.transaction wywołuje http.post: cała baza
+  _b = db.transaction(tx => len(first))
 
 fn parallel(db: Db, api: Http, threads: Threads)
-  db.transaction(tx =>
+  _a = db.transaction(tx =>
     parts = threads.map(["a", "b"], x => notify(x, api)) // błąd: notify w db.transaction wywołuje http.post: cała baza
     tx.save("docs", key: "parts", value: len(parts))
   )
 
 // Jeden błąd, choć transakcje są dwie. Nazwa jest z tej zewnętrznej.
 fn nested(db: Db, other: Db, api: Http)
-  db.transaction(tx =>
-    other.transaction(o =>
+  _a = db.transaction(tx =>
+    _b = other.transaction(o =>
       o.save("docs", key: "a", value: 1)
       return notify("a", api) // błąd: notify w db.transaction wywołuje http.post: cała baza
     )
   )
-  db.transaction(tx => inner(other, api)) // błąd: inner w db.transaction wywołuje api.post: cała baza
+  _c = db.transaction(tx => inner(other, api)) // błąd: inner w db.transaction wywołuje api.post: cała baza
 
 fn inner(other: Db, api: Http)
-  api.post("/", "")
-  other.transaction(o => o.save("docs", key: "b", value: 1))
+  _a = api.post("/", "")
+  _b = other.transaction(o => o.save("docs", key: "b", value: 1))
 
 // Przed transakcją i po niej wolno, a jej wynik można wysłać.
 fn outside(db: Db, api: Http, mail: Mailer)
@@ -99,20 +99,20 @@ fn outside(db: Db, api: Http, mail: Mailer)
     tx.save("docs", key: "n", value: len(answers))
     return len(answers)
   ) as Int or return
-  api.post("/", to_string(saved))
+  _a = api.post("/", to_string(saved))
 
 fn library(db: Db, api: Http)
   rate = bank.rate("EUR", api)
-  db.transaction(tx => tx.save("docs", key: "rate", value: rate))
-  db.transaction(tx => tx.save("docs", key: "rate", value: bank.rate("EUR", api))) // błąd: bank.rate w db.transaction wywołuje api.get: cała baza
+  _a = db.transaction(tx => tx.save("docs", key: "rate", value: rate))
+  _b = db.transaction(tx => tx.save("docs", key: "rate", value: bank.rate("EUR", api))) // błąd: bank.rate w db.transaction wywołuje api.get: cała baza
 
 fn asleep(db: Db, clock: Clock)
   clock.sleep(10)
-  db.transaction(tx =>
+  _a = db.transaction(tx =>
     clock.sleep(10) // błąd: clock.sleep w db.transaction: cała baza czekałaby razem z programem; poczekaj przed transakcją albo po niej
     tx.save("docs", key: "day", value: to_string(clock.today()))
   )
-  db.transaction(tx => rest(clock)) // błąd: rest w db.transaction wywołuje clock.sleep: cała baza czekałaby razem z programem
+  _b = db.transaction(tx => rest(clock)) // błąd: rest w db.transaction wywołuje clock.sleep: cała baza czekałaby razem z programem
 
 fn rest(clock: Clock)
   clock.sleep(20)
