@@ -1330,6 +1330,7 @@ fn charge(card: Card, amount: Price, bank: Http) -> Receipt | PaymentError
 - `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca. Działa tak samo przed funkcją z programu, metodą uprawnienia i funkcją wbudowaną: `parse_int`, `parse_ints`, `parse_float`, `parse_money`, `parse_date`, `get` i `to_text`.
 - `match` obsługuje błąd na miejscu. Kompilator pilnuje, żeby żaden przypadek nie został pominięty. Po dodaniu nowego wariantu każdy niepełny `match` przestaje się kompilować.
 - **Błędu nie można pominąć.** `charge(card, amount, bank)` w osobnej linii funkcji to błąd kompilacji, bo program poszedłby dalej tak, jakby płatność się udała. Tak samo jest z `mail.send`, `http.post`, `db.transaction` i z `xs.map(x => save(x, db))`, gdy na liście mogą być błędy. Wynik, który nie może być błędem, np. liczbę, wolno zostawić bez użycia. W `test` taka linia jest [sprawdzeniem](#test-z-kilku-kroków-test), więc błąd kończy test porażką.
+- **Gdy błąd naprawdę nie ma znaczenia**, wynik przypisuje się do nazwy od `_`, np. gdy zamówienie jest już zapisane, a e-mail to tylko dodatek: `_sent = mail.send(to, subject, body)`. Taka nazwa mówi czytającemu, że program celowo idzie dalej także po błędzie. Nazwa bez `_`, której nic nie czyta, daje uwagę „sent nie jest używane”.
 
 ```
 match charge(user.card, amount)
