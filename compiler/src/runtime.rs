@@ -13687,6 +13687,10 @@ pub fn check(v: V, src: &str) -> Result<(), Ctl> {
         v => Err(Ctl::Fail(t!("{}\n    result: {}", "{}\n    wynik: {}", src, show(&v)))),
     }
 }
+// Krok testu, który z definicji nic nie zwraca.
+pub fn check_done(v: V, src: &str) -> Result<(), Ctl> {
+    if let V::Unit = v { Ok(()) } else { check(v, src) }
+}
 pub fn check_eq(a: V, b: V, src: &str) -> Result<(), Ctl> {
     if eq(&a, &b) {
         return Ok(());

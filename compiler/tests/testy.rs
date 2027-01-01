@@ -103,6 +103,124 @@ fn failures() {
     same("błędy", &fast, &sowa(&dir, &["test", "--release"], b""));
 }
 
+// Porównanie w środku bloku też jest sprawdzeniem. Każdy z tych testów kończy się porażką.
+const NESTED: &str = r#"test Pętla for
+  for x in [1, 2]
+    total([x]) == 1
+
+test Pętla while
+  var i = 0
+  while i < 2
+    i = i + 1
+    total([i]) < 2
+
+test Warunek if
+  if total([1]) == 1
+    total([2]) == 3
+
+test Gałąź else
+  if total([1]) == 2
+    1 == 1
+  else
+    total([3]) is NotANumber
+
+test Gałąź match
+  match parse_int("4")
+    Int n =>
+      total([n]) == 5
+    NotANumber => 1 == 1
+
+test Krótka gałąź match
+  match parse_int("4")
+    Int n => total([n]) == 6
+    NotANumber => 1 == 1
+
+test Blok po or
+  n = parse_int("x") as Int or
+    total([1]) == 7
+    return
+  n == 1
+
+test Lambda
+  all = [1, 2].map(x =>
+    total([x]) == 1
+    return x
+  )
+  len(all) == 2
+
+test Pętla w pętli
+  for x in [1, 2]
+    for y in [1, 2]
+      if x == y
+        total([x, y]) == 2
+
+test Wynik z bazy to nie krok
+  for key in ["a", "b"]
+    db.get<Int>("sales", key)
+"#;
+
+#[test]
+fn nested_checks() {
+    let dir = repo("zagniezdzone", &[("tests/main.test.sowa", NESTED)]);
+    let fast = sowa(&dir, &["test"], b"");
+    let text = fast.text();
+    for (name, why) in [
+        ("Pętla for", "total([x]) == 1\n    lewa strona:  2\n    prawa strona: 1\n"),
+        ("Pętla while", "total([i]) < 2\n    wynik: false\n"),
+        ("Warunek if", "total([2]) == 3\n    lewa strona:  2\n"),
+        ("Gałąź else", "total([3]) is NotANumber\n    wartość: 3\n"),
+        ("Gałąź match", "total([n]) == 5\n    lewa strona:  4\n"),
+        ("Krótka gałąź match", "total([n]) == 6\n    lewa strona:  4\n"),
+        ("Blok po or", "total([1]) == 7\n    lewa strona:  1\n"),
+        ("Lambda", "total([x]) == 1\n    lewa strona:  2\n"),
+        ("Pętla w pętli", "total([x, y]) == 2\n    lewa strona:  4\n"),
+        ("Wynik z bazy to nie krok", "db.get<Int>(\"sales\", key)\n    wynik: NoRow\n"),
+    ] {
+        assert!(text.contains(&format!("test {name}\n    {why}")), "{name}:\n{text}");
+    }
+    assert!(text.contains("10 z 11 testów nie przechodzi"), "{text}");
+    same("zagnieżdżone", &fast, &sowa(&dir, &["test", "--release"], b""));
+}
+
+// Prawdziwe porównania w blokach i wywołania, które nic nie zwracają. Tak samo w `example` na kilka linii.
+#[test]
+fn nested_steps() {
+    let tests = r#"fn total(items: List<Int>) -> Int
+  example
+    for x in [1, 2]
+      total([x]) == x
+
+test Zapisy na górze
+  db.save("sales", key: "a", value: 1)
+  db.save("sales", key: "b", value: 2)
+  db.delete("sales", key: "a")
+  terminal.write("x")
+  db.all<Int>("sales") == [2]
+
+test Zapisy w pętli
+  for x in [1, 2, 3]
+    db.save("sales", key: to_string(x), value: x)
+    if x > 1
+      total([x]) > 1
+  total(db.all<Int>("sales")) == 6
+
+test Zapisy w transakcji
+  db.transaction(tx => tx.save("sales", key: "a", value: 1))
+  db.transaction(tx =>
+    tx.save("sales", key: "b", value: 2)
+  )
+  total(db.all<Int>("sales")) == 3
+"#;
+    let dir = repo("kroki", &[("tests/main.test.sowa", tests)]);
+    let fast = sowa(&dir, &["test"], b"");
+    assert_eq!(fast.code, Some(0), "{}{}", fast.text(), fast.stderr);
+    assert!(fast.text().contains("testy: 3"), "{}", fast.text());
+    same("kroki", &fast, &sowa(&dir, &["test", "--release"], b""));
+    let bad = tests.replace("total([x]) == x\n", "total([x]) == 1\n");
+    let out = sowa(&repo("kroki-zle", &[("tests/main.test.sowa", &bad)]), &["test"], b"");
+    assert!(out.text().contains("total([x]) == 1\n    lewa strona:  2\n"), "{}", out.text());
+}
+
 #[test]
 fn errors() {
     let t = |s: &'static str| [("tests/main.test.sowa", s)];
