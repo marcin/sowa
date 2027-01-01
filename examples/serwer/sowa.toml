@@ -1,0 +1,17 @@
+# Strona, na której widać, jak działa serwer HTTP Sowy.
+[project]
+name = "serwer"
+
+# kurier to udawany obcy serwer. Gra go ten sam program pod /kurier, dlatego adres wskazuje na
+# niego samego i port musi być taki jak w web. Wolno go wołać tylko z modułu paczki.
+# Serwer słucha tylko na tym komputerze. Baza to plik SQLite obok sowa.toml.
+[resources]
+db     = { type = "Db", url = "sqlite:serwer.db" }
+clock  = { type = "Clock" }
+kurier = { type = "Http", url = "http://127.0.0.1:7777/kurier", only = ["paczki"] }
+web    = { type = "Server", listen = "127.0.0.1:7777", static = "impl/public" }
+
+[resources.test]
+db     = { type = "Db", url = "memory" }
+clock  = { type = "Clock", now = "2026-09-27T10:00:00" }
+kurier = { type = "Http", fake = "kurier_fake" }

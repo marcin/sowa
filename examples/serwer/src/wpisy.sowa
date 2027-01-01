@@ -1,0 +1,19 @@
+desc Księga wpisów: zwykły zapis i odczyt z bazy.
+
+type Tresc = String(len(α) > 0 && len(α) <= 80 && α == trim(α))
+type BladWpisu = ZlyWpis
+
+type Wpis
+  numer: Int
+  tresc: Tresc
+
+fn dodaj_wpis(tekst: String, db: Db) -> Wpis | ZlyWpis
+  desc Zapisuje wpis bez spacji na końcach. Zostaje 8 najnowszych.
+
+  example dodaj_wpis("  cześć ", db) == Wpis(numer: 1, tresc: "cześć")
+  example dodaj_wpis("   ", db) == ZlyWpis
+
+fn ostatnie_wpisy(db: DbRead) -> List<Wpis>
+  desc Wpisy od najnowszego.
+
+  example ostatnie_wpisy(db) == []

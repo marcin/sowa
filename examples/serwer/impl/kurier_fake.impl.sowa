@@ -1,0 +1,11 @@
+fn kurier_fake(req: HttpRequest) -> HttpResponse
+  match req.method, segments(req.path)
+    Post, ["zlecenia"] =>
+      zlecenie = req.body as Zlecenie or return HttpResponse(status: 400, body: "")
+      if zlecenie.paczka == 3
+        return HttpResponse(status: 503, body: "")
+      if zlecenie.paczka == 4
+        return HttpResponse(status: 201, body: "{\"numer\":4}")
+      return HttpResponse(status: 201, body: "{\"numer\":1}")
+    Get, ["zlecenia", "1"] => return HttpResponse(status: 200, body: "gotowe")
+    _ => return HttpResponse(status: 404, body: "")

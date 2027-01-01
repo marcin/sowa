@@ -1,0 +1,34 @@
+desc Paczki i zamawianie kuriera. Tylko ten moduł rozmawia z kurierem.
+
+type Paczka
+  numer: Int(α > 0)
+  nadana: Bool
+
+type Odbior = Odebrane
+type Nadanie = Nadana | JuzNadana
+type BladPaczki = NoPaczka | KurierZawiodl
+
+fn nowa_paczka(db: Db) -> Paczka
+  desc Zapisuje nową, jeszcze nienadaną paczkę z następnym numerem.
+
+  example nowa_paczka(db) == Paczka(numer: 1, nadana: false)
+
+fn znajdz_paczke(numer: Int, db: DbRead) -> Paczka | NoPaczka
+  example znajdz_paczke(1, db) == NoPaczka
+
+fn nadaj(numer: Int, db: Db, clock: Clock, kurier: Http) -> Nadanie | NoPaczka | KurierZawiodl
+  desc Zamawia kuriera tylko dla paczki, która nie jest jeszcze nadana.
+
+  example
+    paczka = nowa_paczka(db)
+    nadaj(paczka.numer, db, clock, kurier) == Nadana
+    nadaj(paczka.numer, db, clock, kurier) == JuzNadana
+
+fn zamow_kuriera(paczka: Int(α >= 0), clock: Clock, kurier: Http) -> Odbior | KurierZawiodl
+  desc
+    Zleca kurierowi odbiór i pyta o stan, aż będzie gotowe, najdłużej 10 sekund.
+    Paczka 0 to zlecenie próbne.
+
+  example zamow_kuriera(0, clock, kurier) == Odebrane
+
+

@@ -1,0 +1,57 @@
+type NowyWpis
+  tekst: String
+
+fn main(db: Db, clock: Clock, kurier: Http, web: Server)
+  web.serve(req => handle(req, db, clock, kurier))
+
+fn handle(req: Request, db: Db, clock: Clock, kurier: Http) -> Response
+  match req.method, segments(req.path)
+    Get,  ["szybkie"]                => return Ok(body: "od razu")
+    Post, ["wolne"]                  => return post_wolne(clock, kurier)
+    Post, ["paczki"]                 => return Created(body: nowa_paczka(db))
+    Get,  ["paczki", numer]          => return get_paczka(numer, db)
+    Post, ["paczki", numer, "nadaj"] => return post_nadaj(numer, db, clock, kurier)
+    Get,  ["wpisy"]                  => return Ok(body: ostatnie_wpisy(db))
+    Post, ["wpisy"]                  => return post_wpis(req.body, db)
+    Post, ["kurier", "zlecenia"]     => return post_zlecenie(req.body, db, clock)
+    Get,  ["kurier", "zlecenia", n]  => return get_zlecenie(n, db, clock)
+    _ => return NotFound(body: Blad(blad: "nie ma takiego adresu"))
+
+fn post_wolne(clock: Clock, kurier: Http) -> Response
+  match zamow_kuriera(0, clock, kurier)
+    Odebrane      => return Ok(body: Wynik(wynik: "kurier gotowy"))
+    KurierZawiodl => return BadGateway(body: Blad(blad: "kurier nie odpowiada"))
+
+fn get_paczka(tekst: String, db: DbRead) -> Response
+  numer = parse_int(tekst) as Int or return brak_paczki()
+  match znajdz_paczke(numer, db)
+    Paczka p => return Ok(body: Widok(numer: p.numer, nadana: p.nadana, zlecenia: ile_zlecen(numer, db)))
+    NoPaczka => return brak_paczki()
+
+fn post_nadaj(tekst: String, db: Db, clock: Clock, kurier: Http) -> Response
+  numer = parse_int(tekst) as Int or return brak_paczki()
+  match nadaj(numer, db, clock, kurier)
+    Nadana        => return Ok(body: Wynik(wynik: "nadana"))
+    JuzNadana     => return Ok(body: Wynik(wynik: "już nadana"))
+    NoPaczka      => return brak_paczki()
+    KurierZawiodl => return BadGateway(body: Blad(blad: "kurier nie odpowiada"))
+
+fn brak_paczki() -> Response
+  return NotFound(body: Blad(blad: "nie ma takiej paczki"))
+
+fn post_wpis(body: String, db: Db) -> Response
+  nowy = body as NowyWpis or return BadRequest(body: Blad(blad: "brakuje pola tekst"))
+  match dodaj_wpis(nowy.tekst, db)
+    Wpis w  => return Created(body: w)
+    ZlyWpis => return BadRequest(body: Blad(blad: "wpis musi mieć od 1 do 80 znaków"))
+
+fn post_zlecenie(body: String, db: Db, clock: Clock) -> Response
+  zlecenie = body as Zlecenie or return BadRequest(body: Blad(blad: "złe zlecenie"))
+  return Created(body: przyjmij_zlecenie(zlecenie, db, clock))
+
+fn get_zlecenie(tekst: String, db: DbRead, clock: Clock) -> Response
+  numer = parse_int(tekst) as Int or return NotFound(body: Blad(blad: "złe zlecenie"))
+  match stan_zlecenia(numer, db, clock)
+    WDrodze    => return Ok(body: "w drodze")
+    Gotowe     => return Ok(body: "gotowe")
+    NoZlecenie => return NotFound(body: Blad(blad: "nie ma takiego zlecenia"))

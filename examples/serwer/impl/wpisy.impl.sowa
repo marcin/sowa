@@ -1,0 +1,11 @@
+fn dodaj_wpis(tekst: String, db: Db) -> Wpis | ZlyWpis
+  tresc = trim(tekst) as Tresc or return ZlyWpis
+  numer = (db.get<Int>("liczniki", key: "wpisy") as Int or 0) + 1
+  wpis = Wpis(numer: numer, tresc: tresc)
+  db.save("liczniki", key: "wpisy", value: numer)
+  db.save("wpisy", key: to_string(numer), value: wpis)
+  db.delete("wpisy", key: to_string(numer - 8))
+  return wpis
+
+fn ostatnie_wpisy(db: DbRead) -> List<Wpis>
+  return sort_by(db.all<Wpis>("wpisy"), w => -w.numer)
