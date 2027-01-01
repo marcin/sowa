@@ -916,7 +916,22 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 - **Funkcja „jedna klatka” zamiast pętli:** ten sam program musiałby wyglądać inaczej na komputerze i na stronie.
 - **Zgoda na obraz, dźwięk i pliki bez pytania strony:** program dostaje tylko to, co strona poda w `run`, tak jak `main` dostaje tylko to, co stoi w `sowa.toml`.
 
-To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci oraz wołania pojedynczej funkcji zamiast `main`.
+To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): brakuje limitu czasu i pamięci. Pojedynczą funkcję [można już zawołać](#wołanie-funkcji-z-javascriptu-2027-01-01).
+
+## Wołanie funkcji z JavaScriptu (2027-01-01)
+
+`run` uruchamia cały program i zwraca to, co wypisał. Formularzowi na stronie wystarczy jedna funkcja, np. rabat albo sprawdzenie numeru, i to ta sama, którą liczy serwer. Dlatego `load` daje też funkcje: `app.sales.discount(12)`.
+
+| Wariant | Ocena |
+|---|---|
+| **wszystkie funkcje z `src/` bez uprawnień** | **wybrane**: nic nowego w języku, a `src/` i tak jest tym, co człowiek zatwierdza |
+| słowo w Sowie przy funkcji dla strony (`export`) | odrzucone: nowa rzecz do nauczenia, a sygnatura mówi już wszystko |
+| lista funkcji w `sowa.toml` | odrzucone: trzeba by ją pilnować osobno. Wróci, jeśli rozmiar programu okaże się problemem |
+| także funkcje z `impl/` | odrzucone: strona zależałaby od czegoś, czego nikt nie zatwierdza i co agent może zmienić |
+| funkcje z uprawnieniami, z zasobem podanym przez JavaScript | odłożone: najpierw `Http` na stronie |
+| argumenty wprost jako liczby WASM, a JSON tylko dla rekordów | odrzucone: dwie drogi zamiast jednej, a ok. 2 µs na wywołanie wystarcza |
+| błąd jako wynik `{ error }` zamiast wyjątku | odrzucone: łatwo go pominąć. Błędy z typu wyniku (`\| Unknown`) są zwykłym wynikiem, a wyjątek to zły argument albo błąd programu |
+| `Money` jako tekst | odrzucone: inaczej niż w JSON-ie z serwera. Kwota, której liczba w JavaScripcie nie zapisze co do grosza, to błąd |
 
 ## Uprawnienie bez drugiej nazwy (2026-12-30)
 
@@ -1159,6 +1174,23 @@ Odrzucone:
 - **Zamiana gotowych komunikatów na wyjściu:** wzorce musiałyby rozpoznać wstawione nazwy i kod, więc po zmianie polskiego tekstu tłumaczenie po cichu by znikało.
 - **Język jako parametr każdej funkcji kompilatora:** dodałby parametr do setek funkcji, a potrzebują go tylko miejsca, które coś wypisują.
 
+## Warunki w typach w `sowa check` (2027-01-01)
+
+`design.md` obiecywał, że kompilator nie przepuści wartości, dla której nie da się udowodnić warunku. W praktyce `sowa check` sprawdzał tylko podstawę typu, więc `discount(200, 150)` przechodziło, a program przerywał się dopiero w tym miejscu. Teraz argumenty, pola rekordów i wyniki sprawdza ten sam solver co `proof`.
+
+| Pytanie | Decyzja | Odrzucone i dlaczego |
+|---|---|---|
+| wartość na pewno zła | błąd | uwaga: program i tak przerwie się tu za każdym razem, więc nie ma czego przepuszczać |
+| nie wiadomo | uwaga, a warunku pilnuje program | błąd, tak jak obiecywał `design.md`: solver nie zna tekstów, `Float` ani danych z bazy, więc poprawny kod trzeba by obudowywać `as … or` z gałęzią, która nigdy się nie wykona |
+| kiedy „na pewno” | warunek jest złamany na każdej ścieżce, która dochodzi do tego miejsca | na którejkolwiek ścieżce: solver nie zawsze widzi, że ścieżka jest niemożliwa, więc błąd mógłby stać przy dobrym kodzie |
+| pętle | kompilator sam zgaduje, że liczba albo długość rośnie, maleje lub nie jest ujemna, i sprawdza to po obrocie | niezmienniki pisane ręcznie: nowa składnia i więcej do czytania; brak domysłów: uwaga przy każdym liczniku `i = i + 1` |
+| wynik bez dowodu | bez uwagi, widać go w `sowa review` | uwaga także w `check`: to samo w dwóch miejscach |
+| `tests/` | pominięte | sprawdzanie: test może celowo wołać funkcję ze złą wartością |
+| sprawdzenie w programie | zostaje także tam, gdzie dowód jest | usunięcie: pomyłka w solverze trafiłaby na produkcję |
+| `pct: Int(pct >= 0)` | błąd z podpowiedzią, że wartość to `α` | druga nazwa tej samej wartości: dwa zapisy jednego warunku; dotąd `check` to przyjmował, a program przerywał się przy każdym wywołaniu |
+
+Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
+
 ## Otwarte pytania
 
 - **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(α))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?
@@ -1173,7 +1205,7 @@ Odrzucone:
   - serwery ze stanem, np. ksef.pl, które za drugim razem odpowiadają inaczej: atrapa jako `fn(HttpRequest, state) -> (HttpResponse, state)`?
   - czy przykład może zmienić zegar w trakcie, np. „po 30 dniach faktura jest przeterminowana”?
 - **Zatwierdzanie:** pytania w [approval.md](approval.md#otwarte-pytania).
-- **Weryfikacja:** co sprawdzać statycznie (solver, np. Z3), a co w runtime? Jak daleko idzie wnioskowanie po `if` (czy `if input >= 0 && input <= 100` wystarczy do `Percent(input)`)?
+- **Weryfikacja:** co sprawdzać statycznie, a co w runtime? Dla argumentów, pól i wyników [rozstrzygnięte](#warunki-w-typach-w-sowa-check-2027-01-01): `if input >= 0 && input <= 100` wystarczy. Otwarte zostaje, czy projekt może zażądać błędu zamiast uwagi, gdy nie wiadomo.
 - **`α` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(α.items: List(len(α) > 0))`? Który `α` jest który?
 - **Liczby:**
   - ile miejsc ma dzielenie i kiedy zaokrągla się `total * pct / 100`? Dziś `/` na `Money` liczy z 20 miejscami, a zaokrągla dopiero `round`.
@@ -1211,7 +1243,7 @@ Odrzucone:
 - **Kod użytkowników:** czy kompilacja cudzego kodu Sowy na serwerze albo do WASM to osobny tryb kompilatora (bez `main`, bez `[resources]`, z limitami)? Czy pierwszy backend (TS) wystarczy do czasu WASM? Jakie domyślne limity fuel i pamięci? Czy użytkownik widzi błędy kompilatora po polsku? Zob. [Kod użytkowników](#kod-użytkowników).
 - **Z przykładu [ttfx_decrypt](../examples/ttfx_decrypt/)** (propozycje, kompilator już je obsługuje; szczegóły w [README](../examples/ttfx_decrypt/README.md#propozycje-do-decyzji)):
   - `while warunek` z blokiem: przyjąć, czy wystarczy `for` po zakresie i rekurencja?
-  - `Random` z `int(min, max)` i `choice(lista)`, ziarno z `seed` albo `seed_env`: czy bez ziarna losować z zegara?
+  - `Random` z `int(min, max)` i `choice(lista)`, ziarno z `seed` albo `seed_env`. Bez ziarna losuje system, a nie zegar: z przybliżonej chwili startu dałoby się odtworzyć wszystkie liczby (2027-01-01).
   - `terminal.exit(code)`: czy kod wyjścia ma raczej wynikać z wyniku `main`?
   - wbudowane `at`, `join`, `split`, `chars`, `char`: nazwy i czy `at` poza listą to błąd programu, czy `Option`?
   - pauza, żeby tempo animacji ustawiać w Sowie. Rozstrzygnięte: [`clock.sleep(ms)`](design.md#pauza-clocksleep).

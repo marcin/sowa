@@ -6452,6 +6452,19 @@ impl Xoshiro {
         };
         Xoshiro([next(), next(), next(), next()])
     }
+    // Bez ziarna cały stan daje system. Z samego czasu startu dałoby się odtworzyć wszystkie liczby.
+    fn fresh() -> Result<Xoshiro, Ctl> {
+        unsafe extern "C" {
+            fn getentropy(to: *mut [u64; 2], n: usize) -> c_int;
+        }
+        let mut x = [[0; 2]; 2];
+        // SAFETY: getentropy zapisuje podane 32 bajty.
+        if unsafe { getentropy(x.as_mut_ptr(), 32) } != 0 {
+            return terr(tr("the system gave no random bytes", "system nie dał losowych bajtów"));
+        }
+        let [[a, b], [c, d]] = x;
+        Ok(Xoshiro([a, b, c, d]))
+    }
     fn next(&mut self) -> u64 {
         let s = &mut self.0;
         let r = s[0].wrapping_add(s[3]).rotate_left(23).wrapping_add(s[0]);
@@ -9016,7 +9029,7 @@ mod page {
 
     // SAFETY (cały moduł): sowa.js czyta podane kawałki pamięci tylko w czasie wywołania, a take zapisuje
     // dokładnie tyle bajtów, ile zwróciła funkcja przed nim.
-    fn taken(len: usize) -> Vec<u8> {
+    pub fn taken(len: usize) -> Vec<u8> {
         let mut out = vec![0; len];
         unsafe { take(out.as_mut_ptr()) };
         out
@@ -9181,14 +9194,14 @@ pub fn mk_small(sp: &Spec) -> R {
         "Threads" => Ok(V::Cap(Rc::new(Cap::Threads))),
         "Random" => {
             let text = sp.seed.map(String::from).or_else(|| sp.seed_env.and_then(|k| std::env::var(k).ok()));
-            let seed = match text {
+            let x = match text {
                 Some(t) => match t.trim().parse::<i128>() {
-                    Ok(n) => n as u64,
+                    Ok(n) => Xoshiro::seeded(n as u64),
                     Err(_) => return terr(t!("Random: seed {} is not a number", "Random: ziarno {} nie jest liczbą", t)),
                 },
-                None => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1),
+                None => Xoshiro::fresh()?,
             };
-            Ok(V::Cap(Rc::new(Cap::Random(RefCell::new(Xoshiro::seeded(seed))))))
+            Ok(V::Cap(Rc::new(Cap::Random(RefCell::new(x)))))
         }
         "Terminal" => Ok(V::Cap(Rc::new(Cap::Terminal(Term::new(sp))))),
         t => terr(t!("resource {} is not supported in the Rust backend", "zasób {} nie jest obsługiwany w backendzie Rust", t)),
@@ -10543,6 +10556,7 @@ const CURLOPT_FORBID_REUSE: c_int = 75;
 const CURLOPT_NOSIGNAL: c_int = 99;
 const CURLOPT_TIMEOUT_MS: c_int = 155;
 const CURLINFO_RESPONSE_CODE: c_int = 0x200000 + 2;
+const CURLE_WRITE_ERROR: c_int = 23;
 
 fn curl() -> Result<&'static Curl, &'static str> {
     out_flush();
@@ -10580,6 +10594,10 @@ fn curl() -> Result<&'static Curl, &'static str> {
 
 extern "C" fn curl_write(data: *const u8, size: usize, n: usize, out: *mut u8) -> usize {
     let out = unsafe { &mut *(out as *mut Vec<u8>) };
+    // Inna liczba niż `size * n` kończy zapytanie.
+    if out.len() + size * n > HTTP_MAX_ANSWER {
+        return 0;
+    }
     out.extend_from_slice(unsafe { std::slice::from_raw_parts(data, size * n) });
     size * n
 }
@@ -10599,11 +10617,18 @@ unsafe fn curl_go(lib: &Curl, h: *mut u8) -> c_int {
     }
 }
 
+// Najdłuższa odpowiedź. Dłuższa zajęłaby pamięć całemu programowi.
+const HTTP_MAX_ANSWER: usize = 64 << 20;
+// Adres do logu. Po `?` bywają hasła i kody, tak jak w logu serwera.
+fn no_query(path: &str) -> String {
+    path.split_once('?').map_or(path.into(), |(p, _)| format!("{}?…", p))
+}
+
 type HttpSend = fn(&str, Option<&str>, &str, &str, &str) -> R;
 fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body: &str) -> R {
     let full = format!("{}{}", url.trim_end_matches('/'), path);
     let fail = |why: &str| {
-        eprintln!("[sowa] {}: {}", full, why);
+        eprintln!("[sowa] {}: {}", no_query(&full), why);
         Ok(vsing("HttpError"))
     };
     let lib = match curl() {
@@ -10648,6 +10673,9 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
         (lib.slist_free_all)(list);
         rc
     };
+    if rc == CURLE_WRITE_ERROR {
+        return fail(&t!("the response is over {} MB", "odpowiedź ma więcej niż {} MB", HTTP_MAX_ANSWER >> 20));
+    }
     if rc != 0 {
         let why = unsafe { CStr::from_ptr((lib.strerror)(rc)) }.to_string_lossy().into_owned();
         return fail(&why);
@@ -13704,7 +13732,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 let p = st(&path, "http.path")?;
                 if !matches!(p.chars().next(), None | Some('/' | '?')) {
                     eprintln!("{}", t!("[sowa] Http: path {:?} does not start with / or ?, so it could change the server",
-                        "[sowa] Http: ścieżka {:?} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer", &*p));
+                        "[sowa] Http: ścieżka {:?} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer", no_query(&p)));
                     return Ok(vsing("HttpError"));
                 }
                 match fake {
@@ -14400,6 +14428,72 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     if let Err(e) = r {
         eprintln!("{}", report(&e));
         std::process::exit(1);
+    }
+}
+
+// Funkcje programu wołane z JavaScriptu (codegen_rs/js.rs i load w sowa.js). Argumenty to linie, każda z JSON-em.
+#[cfg(target_family = "wasm")]
+pub mod js {
+    use super::*;
+
+    #[link(wasm_import_module = "sowa")]
+    unsafe extern "C" {
+        fn answer(text: *const u8, len: usize);
+    }
+
+    pub struct Args<'a>(core::str::Lines<'a>);
+    impl Args<'_> {
+        // Pusta linia to brak argumentu albo undefined.
+        pub fn next(&mut self, t: &Ty, function: &str, name: &str) -> R {
+            let what = t!("{}: parameter {}", "{}: parametr {}", function, name);
+            let text = self.0.next().unwrap_or("");
+            if text.is_empty() {
+                return terr(t!("{}: no value", "{}: brak wartości", what));
+            }
+            from_text(t, text, JSON_DEPTH).or_else(|e| {
+                let m = explain(&e);
+                terr(format!("{}: {}", what, m.strip_prefix(tr("program error: ", "błąd programu: ")).unwrap_or(&m)))
+            })
+        }
+    }
+
+    // Liczba w JavaScripcie ma ok. 16 cyfr, więc w większej kwocie zgubiłaby grosze.
+    fn exact(x: &V) -> Result<(), Ctl> {
+        match x {
+            V::Dec(m) if m.unsigned_abs() > MAX_SAFE as u128 * (S as u128 / 100) => {
+                terr(t!("the amount {} is too large for JavaScript", "kwota {} jest za duża dla JavaScriptu", show(x)))
+            }
+            V::List(xs) => xs.iter().try_for_each(exact),
+            V::Map(m) => m.iter().try_for_each(|(_, v)| exact(v)),
+            V::Rec(r) | V::Var(r) => r.f.iter().try_for_each(|(_, v)| exact(v)),
+            _ => Ok(()),
+        }
+    }
+
+    // Oddaje stronie JSON wyniku (0) albo treść błędu (1).
+    pub fn call(len: usize, types: fn(), f: impl FnOnce(&mut Args) -> R) -> i32 {
+        static STARTED: std::sync::Once = std::sync::Once::new();
+        STARTED.call_once(|| {
+            std::panic::set_hook(Box::new(|p| {
+                eprintln!("{}", p);
+                std::process::exit(101)
+            }));
+            pools_on();
+            par::base();
+            types();
+        });
+        let text = String::from_utf8(page::taken(len)).unwrap();
+        let r = f(&mut Args(text.lines())).and_then(|x| {
+            exact(&x)?;
+            json(&x)
+        });
+        let (text, code) = match r {
+            Ok(text) => (text, 0),
+            Err(e) => (report(&e), 1),
+        };
+        // SAFETY: sowa.js czyta ten kawałek pamięci tylko w czasie wywołania.
+        unsafe { answer(text.as_ptr(), text.len()) };
+        code
     }
 }
 

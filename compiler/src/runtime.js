@@ -825,11 +825,13 @@ function $mkclock(fixed) {
   };
 }
 
+// Adres do logu, jak w runtime.rs: po `?` bywają hasła i kody.
+const $no_query = (path) => path.replace(/\?[^]*/, "?…");
 function $mkhttp(spec) {
   const send = async (method, path, body) => {
     // Jak w runtime.rs: ścieżka z innym początkiem, np. `@inny.pl/x`, mogłaby zmienić serwer.
     if (!/^([/?]|$)/.test(path)) {
-      console.error($t(`[sowa] Http: path ${JSON.stringify(path)} does not start with / or ?, so it could change the server`, `[sowa] Http: ścieżka ${JSON.stringify(path)} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer`));
+      console.error($t(`[sowa] Http: path ${JSON.stringify($no_query(path))} does not start with / or ?, so it could change the server`, `[sowa] Http: ścieżka ${JSON.stringify($no_query(path))} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer`));
       return $V.HttpError;
     }
     if (spec.fake) {
@@ -849,7 +851,7 @@ function $mkhttp(spec) {
       });
       return $mk("HttpResponse", { status: r.status, body: await r.text() });
     } catch (e) {
-      console.error(`[sowa] ${spec.url}${path}: ${e.message}`);
+      console.error(`[sowa] ${$no_query(spec.url + path)}: ${e.message}`);
       return $V.HttpError;
     }
   };
@@ -923,7 +925,7 @@ function $mkserver(spec) {
 const $U64 = (1n << 64n) - 1n;
 function $rotl64(x, k) { return ((x << k) | (x >> (64n - k))) & $U64; }
 function $mkrandom(seed) {
-  let sm = seed === undefined ? BigInt.asUintN(64, BigInt(Date.now()) * 1000003n) : BigInt.asUintN(64, BigInt(seed));
+  let sm = BigInt.asUintN(64, BigInt(seed ?? 0));
   const split = () => {
     sm = (sm + 0x9e3779b97f4a7c15n) & $U64;
     let z = sm;
@@ -931,7 +933,7 @@ function $mkrandom(seed) {
     z = ((z ^ (z >> 27n)) * 0x94d049bb133111ebn) & $U64;
     return z ^ (z >> 31n);
   };
-  let s0 = split(), s1 = split(), s2 = split(), s3 = split();
+  let [s0, s1, s2, s3] = seed === undefined ? crypto.getRandomValues(new BigUint64Array(4)) : [split(), split(), split(), split()];
   const next = () => {
     const r = ($rotl64((s0 + s3) & $U64, 23n) + s0) & $U64;
     const t = (s1 << 17n) & $U64;

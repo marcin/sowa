@@ -181,7 +181,22 @@ if input is not Percent
 pct = input as Percent
 ```
 
-Kompilator nie przepuści wartości, dla której nie da się udowodnić warunku. Samo `Percent(input)` bez sprawdzenia się nie skompiluje („nie można udowodnić, że input >= 0 && input <= 100”).
+`sowa check` sprawdza warunek wszędzie tam, gdzie wartość wchodzi w typ z warunkiem: w argumencie funkcji, w polu rekordu (także w `with`) i w wyniku. Sprawdzenie przez `as` albo `if` wystarczy, żeby kompilator wiedział, że warunek zachodzi:
+
+```
+fn discount(price: Money(α >= 0), pct: Percent) -> Money(α <= price)
+
+discount(200, 150)      // błąd: discount ma parametr pct: Percent, a 150 nigdy nie pasuje
+discount(200, n)        // uwaga: discount ma parametr pct: Percent, a nie wiadomo, czy n pasuje
+if n >= 0 && n <= 100
+  discount(200, n)      // w porządku
+```
+
+- **Błąd** jest wtedy, gdy wartość nigdy nie spełnia warunku. Program przerwałby się w tym miejscu za każdym razem.
+- **Uwaga** jest wtedy, gdy kompilator nie wie, czy warunek zachodzi. Program się zbuduje, a warunku pilnuje przy każdym wywołaniu. Uwagę usuwa `as … or` albo `if`, a czasem zawężenie typu parametru, z którego ta wartość pochodzi.
+- Przy wyniku jest tylko błąd. Wyniki, których nie udało się udowodnić, pokazuje `sowa review`.
+
+Warunek w typie parametru może używać wcześniejszych parametrów, np. `fn between(low: Int, high: Int(α >= low))`. Własnej nazwy parametru ani późniejszych w nim nie ma: wartość, której dotyczy, to zawsze `α`.
 
 O tekście spoza programu, np. z `body as Config`, mówi osobna sekcja: [Dane z zewnątrz](#dane-z-zewnątrz-json-i-formularz).
 
@@ -717,7 +732,8 @@ fn main(db: Db, clock: Clock, mail: Mailer)
 - **Zasób bez ustawień nie potrzebuje wpisu.** `Terminal`, `Window`, `Speaker`, `Threads`, `Clock` i `Random` działają od razu, gdy są parametrem `main` w `src/`, a wpis `clock` wyżej można pominąć. Wpis jest potrzebny, gdy jest co ustawić: adres, katalog, `seed_env`.
 - Runtime przekazuje zasoby do `main` według nazw parametrów. Parametr bez zasobu o tej nazwie albo zasób innego typu to błąd kompilacji.
 - Skoro uprawnienia nie da się utworzyć w kodzie, każdy `Mailer` w programie to `smtp.firma.pl:587`. `mail.send(...)` nie przyjmuje adresu serwera. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
-- `Http` łączy się tylko z serwerem z `url`, a kod podaje samą ścieżkę: `ksef.post("/invoices", body)`. Ścieżka jest pusta albo zaczyna się od `/` lub `?`. Inna, np. `@inny.pl/x`, mogłaby zmienić serwer, więc daje `HttpError`, także w testach z atrapą. Runtime nie idzie też za przekierowaniem: program dostaje je jako zwykłą odpowiedź, np. ze statusem 302. Do każdego zapytania dodaje nagłówki `Content-Type: application/json` i `User-Agent: sowa`.
+- `Http` łączy się tylko z serwerem z `url`, a kod podaje samą ścieżkę: `ksef.post("/invoices", body)`. Ścieżka jest pusta albo zaczyna się od `/` lub `?`. Inna, np. `@inny.pl/x`, mogłaby zmienić serwer, więc daje `HttpError`, także w testach z atrapą. Runtime nie idzie też za przekierowaniem: program dostaje je jako zwykłą odpowiedź, np. ze statusem 302. Do każdego zapytania dodaje nagłówki `Content-Type: application/json` i `User-Agent: sowa`. Odpowiedź może mieć do 64 MB, a dłuższa to `HttpError`. W logu o błędzie nie ma części adresu po `?`, bo bywają w niej hasła i kody.
+- **`Random` nie nadaje się do haseł i kodów.** Bez `seed` i `seed_env` ziarno daje system, więc liczb nie da się odgadnąć z chwili startu. Kto jednak zna dość dużo wylosowanych liczb, może obliczyć następne.
 - `Tcp` też łączy się tylko z serwerem z `url`. Zob. [Połączenie z serwerem](#połączenie-z-serwerem-tcp).
 - **`only` mówi, w których modułach wolno używać zasobu**, czyli wywołać jego metodę. Pole jest nieobowiązkowe i działa przy każdym typie zasobu:
 

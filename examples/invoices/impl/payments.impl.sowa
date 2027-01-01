@@ -11,9 +11,11 @@ fn pay_from_bank(invoice: Invoice, amount: Price, db: Db) -> Invoice(α.status =
   unpaid = invoice as Invoice(α.status == Issued) or return AlreadyPaid
   return try mark_paid(unpaid, amount, db)
 
-// Tak się nie skompiluje:
+// Bez tego sprawdzenia:
 //
 //   fn pay_from_bank(invoice: Invoice, amount: Price, db: Db) -> Invoice(α.status == Paid) | PaymentError
 //     return try mark_paid(invoice, amount, db)
 //
-// błąd: nie można udowodnić, że invoice.status == Issued
+// sowa check ostrzega, a dla opłaconej faktury program by się przerwał:
+//
+// uwaga: mark_paid ma parametr invoice: Invoice(α.status == Issued), a nie wiadomo, czy invoice pasuje
