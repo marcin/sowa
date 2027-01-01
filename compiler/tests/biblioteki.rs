@@ -979,6 +979,32 @@ fn released(dir: &Path) -> PathBuf {
     lib
 }
 
+// Biblioteka zapisuje w bazie aplikacji wartości własnego typu, którego aplikacja nie widzi.
+#[test]
+fn wersja_gdy_stare_dane_w_bazie_nie_pasuja() {
+    let src = "fn add(name: String, db: Db)\n\nfn names(db: DbRead) -> List<String>\n";
+    let code = "type Entry\n  name: String\n\nfn add(name: String, db: Db)\n  db.save(\"entries\", key: name, value: Entry(name: name))\n\n\
+                fn names(db: DbRead) -> List<String>\n  return map(db.all<Entry>(\"entries\"), e => e.name)\n";
+    let dir = repo("wersja-dane", &[]);
+    let lib = dir.join("lib");
+    git(&lib, &["init", "-q"]);
+    std::fs::write(lib.join("src/lib.sowa"), src).unwrap();
+    std::fs::write(lib.join("impl/lib.impl.sowa"), code).unwrap();
+    commit(&lib);
+    git(&lib, &["tag", "v1.0.1"]);
+    for (field, value, want) in [
+        ("size: Int", "size: 1", ["stare wartości nie pasują: nowe pole size", "Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: entries\n"]),
+        ("tags: List<String>", "tags: []", ["Kod (impl/)", "Wersja: 1.0.2 (ostatnia to 1.0.1), bo nie zmienia"]),
+    ] {
+        let new = code.replace("  name: String\n\n", &format!("  name: String\n  {}\n\n", field)).replace("Entry(name: name)", &format!("Entry(name: name, {})", value));
+        std::fs::write(lib.join("impl/lib.impl.sowa"), new).unwrap();
+        let text = review_lib(&lib);
+        assert!(want.iter().all(|w| text.contains(w)), "{:?} w:\n{}", want, text);
+        assert_eq!(text.contains("dane w bazie"), field == "size: Int", "{}", text);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn wersja_liczy_sie_od_ostatniego_wydania() {
     let dir = repo("wersja-tag", &[]);

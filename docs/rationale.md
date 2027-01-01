@@ -128,7 +128,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   | **agent-recenzent jako filtr** | **wybrane jako opcja**: sam zatwierdza zmiany z kategorii „rozszerzenie” i „zwykłe”, a przy uprawnieniu, osłabieniu i usuniętym teście pisze uwagi i czeka na człowieka |
 
   Dzięki stałym kategoriom w `sowa review` granicę między „agent może” a „tylko człowiek” wyznacza kompilator, a nie ocena recenzenta.
-- **`sowa review` bez konfiguracji.** Kategorie mają stałą kolejność: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe. Wcześniej ryzyko ustawiało się w `sowa.toml` (`[effects.rules]`, `approve`), ale nowe uprawnienie zawsze znaczy „kod może zrobić coś, czego wcześniej nie mógł”, więc nie ma czego ustawiać. Osłabienie rozpoznaje solver, sprawdzając, czy stary warunek wynika z nowego. Gdy nie umie rozstrzygnąć, zmiana trafia do osłabień: fałszywy alarm kosztuje mniej niż przepuszczone osłabienie. Podobnie działają buf breaking i cargo-semver-checks, ale z listą reguł zamiast solvera.
+- **`sowa review` bez konfiguracji.** Kategorie mają stałą kolejność: uprawnienie, dane w bazie, osłabienie, usunięty test, rozszerzenie, zwykłe. Wcześniej ryzyko ustawiało się w `sowa.toml` (`[effects.rules]`, `approve`), ale nowe uprawnienie zawsze znaczy „kod może zrobić coś, czego wcześniej nie mógł”, więc nie ma czego ustawiać. Osłabienie rozpoznaje solver, sprawdzając, czy stary warunek wynika z nowego. Gdy nie umie rozstrzygnąć, zmiana trafia do osłabień: fałszywy alarm kosztuje mniej niż przepuszczone osłabienie. Podobnie działają buf breaking i cargo-semver-checks, ale z listą reguł zamiast solvera.
 - **Warunek wyniku i `property` zamiast `ensures`.**
 
   | Wariant | Ocena |

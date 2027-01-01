@@ -3,8 +3,8 @@
 // Bazę kompilator wyjmuje przez `git archive` do katalogu tymczasowego i wczytuje jak zwykły
 // projekt. Potem porównuje sowa.toml, typy i sygnatury z src/, przykłady, property i bloki
 // sowa w docs/. Każda zmiana dostaje kategorię, a lista idzie od najbardziej ryzykownej:
-// uprawnienie, osłabienie, usunięty test, psuje aplikacje (tylko w bibliotece), rozszerzenie,
-// zwykłe. Czy warunek jest luźniejszy, rozstrzyga solver (solver.rs). Kod w impl/ jest tylko
+// uprawnienie, dane w bazie, osłabienie, usunięty test, psuje aplikacje (tylko w bibliotece),
+// rozszerzenie, zwykłe. Czy warunek jest luźniejszy, rozstrzyga solver (solver.rs). Kod w impl/ jest tylko
 // liczony, a zmienione pliki z katalogów `static` wymienione. W bibliotece raport sprawdza też, czy
 // nowy kod spełnia przykłady ze starej wersji (`kept`), a na końcu stoi numer następnej (`version`).
 
@@ -18,7 +18,7 @@ use crate::gitlib;
 use crate::project::{self, MdFile, Project};
 use crate::solver::{self, Num, Verdict};
 use crate::toml::{Entry, Value};
-use crate::{ask, docslock, graph, library, plural, results, rustlib, uses};
+use crate::{ask, docslock, graph, library, plural, results, rustlib, stored, uses};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -28,6 +28,8 @@ use std::sync::Arc;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Cat {
     Cap,
+    // Dane, które już są w bazie, nie pasują do nowego kodu.
+    Data,
     Weak,
     Test,
     // Tylko w bibliotece: aplikacja, która z niej korzysta, może się przestać kompilować.
@@ -40,6 +42,7 @@ impl Cat {
     fn label(self) -> &'static str {
         match self {
             Cat::Cap => tr("permission", "uprawnienie"),
+            Cat::Data => tr("stored data", "dane w bazie"),
             Cat::Weak => tr("weakened", "osłabienie"),
             Cat::Test => tr("deleted test", "usunięty test"),
             Cat::Break => tr("breaks apps", "psuje aplikacje"),
@@ -320,10 +323,31 @@ impl<'a> Rv<'a> {
         self.cases();
         self.docs();
         self.kept();
+        self.stored();
         let mut all = self.out.take();
         // Kolejność kategorii jest stała, a w kategorii zostaje kolejność z plików.
         all.sort_by_key(|c| c.cat);
         all
+    }
+
+    // Kolekcje, w których zostaną wartości sprzed zmiany typu.
+    fn stored(&self) {
+        let implies = |base: &str, old: &[Expr], new: &[Expr]| {
+            let num = |e: &Expr| self.num(e, base, &[]);
+            let dom = |e: &Expr| self.domain(&self.term_base(e, base, &[])?);
+            solver::implies(old, new, &num, &dom)
+        };
+        for r in stored::rows(self.old.env, self.new.env, &implies) {
+            self.out.borrow_mut().push(Change {
+                cat: Cat::Data,
+                level: if r.open && self.api.is_some() { Level::Major } else { Level::Patch },
+                sym: r.coll,
+                loc: r.at,
+                text: r.text,
+                note: r.note,
+                caps: vec![],
+            });
+        }
     }
 
     // Przykłady ze starej wersji biblioteki, których nowy kod nie spełnia: aplikacja mogła na nich polegać.
@@ -416,6 +440,14 @@ impl<'a> Rv<'a> {
         }
     }
 
+    fn num(&self, e: &Expr, subject: &str, params: &[&Param]) -> Option<Num> {
+        match self.term_base(e, subject, params)?.as_str() {
+            "Int" => Some(Num::Int),
+            "Money" => Some(Num::Money),
+            _ => None,
+        }
+    }
+
     // Warianty unii bez danych, np. InvoiceStatus → Issued, Paid; None dla innych typów.
     fn domain(&self, ty: &str) -> Option<Vec<String>> {
         let env = self.new.env;
@@ -446,13 +478,7 @@ impl<'a> Rv<'a> {
                 added.push(b.clone());
                 continue;
             };
-            let num = |e: &Expr| -> Option<Num> {
-                match self.term_base(e, b, params)?.as_str() {
-                    "Int" => Some(Num::Int),
-                    "Money" => Some(Num::Money),
-                    _ => None,
-                }
-            };
+            let num = |e: &Expr| self.num(e, b, params);
             let dom = |e: &Expr| -> Option<Vec<String>> { self.domain(&self.term_base(e, b, params)?) };
             match solver::implies(nc, oc, &num, &dom) {
                 Verdict::Implied => {
