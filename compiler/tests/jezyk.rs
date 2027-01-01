@@ -1,0 +1,152 @@
+// Język komunikatów: po angielsku, a z `--lang pl` albo SOWA_LANG=pl po polsku. Inne testy mają SOWA_LANG=pl
+// z .cargo/config.toml, więc ten ustawia język sam.
+mod wspolne;
+use std::path::Path;
+use std::process::Command;
+use wspolne::*;
+
+const TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
+const SPEC: &str = "fn main(terminal: Terminal)\n\ndesc half\n  Half of {x}.\n\nfn half(x: Int(α > 0)) -> Int\n  example half(4) == 3\n  property half(x) > 100\n";
+const CODE: &str = "fn main(terminal: Terminal)\n  xs = [1, 2]\n  terminal.write(to_string(at(xs, half(9))) + \"\\n\")\n\nfn half(x: Int) -> Int\n  return x - 2\n";
+
+// `lang`: SOWA_LANG, a bez niego zmiennej nie ma wcale.
+fn said(program: &Path, args: &[&str], lang: Option<&str>) -> (Option<i32>, String) {
+    let mut c = Command::new(program);
+    c.args(args).env_remove("SOWA_LANG");
+    if let Some(l) = lang {
+        c.env("SOWA_LANG", l);
+    }
+    let o = run(c, b"");
+    (o.code, o.text() + &o.stderr)
+}
+
+fn sowa_in(args: &[&str], lang: Option<&str>) -> (Option<i32>, String) {
+    said(Path::new(env!("CARGO_BIN_EXE_sowa")), args, lang)
+}
+
+// Angielski tekst bez polskich liter. Projekty w tym pliku same ich nie mają.
+fn english(text: &str) {
+    let line = text.lines().find(|l| l.contains(|c| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ".contains(c)));
+    assert!(line.is_none(), "polski tekst w angielskim komunikacie: {}", line.unwrap());
+}
+
+#[test]
+fn domyslnie_po_angielsku() {
+    let dir = files("jezyk", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE)]);
+    let d = dir.to_str().unwrap();
+    let cases: &[(&str, i32, &[&str], &[&str])] = &[
+        ("check", 0, &["app: OK (1 .sowa file, 1 .impl.sowa file, 0 .test.sowa files, 0 files in docs/)\n"], &["app: w porządku (1 plik .sowa, "]),
+        (
+            "test",
+            1,
+            &["FAIL src/main.sowa:7: example (half)\n    half(4) == 3\n    left side:  2\n    right side: 3\n", "    case 1 of 100:\n", "2 of 3 tests fail. Passing: examples: 0, "],
+            &["BŁĄD src/main.sowa:7: przykład (half)\n    half(4) == 3\n    lewa strona:  2\n    prawa strona: 3\n", "    przypadek 1 ze 100:\n", "2 z 3 testów nie przechodzi. Przechodzą: przykłady: 0, "],
+        ),
+        ("run", 1, &["ERROR impl/main.impl.sowa:3: at: index 7 is outside a list of length 2\n"], &["BŁĄD impl/main.impl.sowa:3: at: indeks 7 poza listą o długości 2\n"]),
+        ("bogus", 2, &["unknown command \"bogus\""], &["nieznane polecenie \"bogus\""]),
+    ];
+    for (command, code, en, pl) in cases {
+        for (args, lang, want) in [
+            (vec![*command, d], None, en),
+            (vec![*command, d], Some("en"), en),
+            (vec![*command, "--lang", "en", d], Some("pl"), en),
+            (vec![*command, d], Some("pl"), pl),
+            (vec![*command, "--lang", "pl", d], None, pl),
+            (vec!["--lang=pl", *command, d], Some("en"), pl),
+        ] {
+            let (got, text) = sowa_in(&args, lang);
+            assert_eq!(got, Some(*code), "{args:?} {lang:?}: {text}");
+            for w in *want {
+                assert!(text.contains(w), "{args:?} {lang:?}: nie ma {w:?} w:\n{text}");
+            }
+            if std::ptr::eq(want, en) {
+                english(&text);
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn pomoc_i_nieznany_jezyk() {
+    let (code, en) = sowa_in(&["--help"], None);
+    assert!(code == Some(0) && en.starts_with("usage: sowa <command> [DIRECTORY]\n"), "{en}");
+    english(&en);
+    let (code, pl) = sowa_in(&["--help"], Some("pl"));
+    assert!(code == Some(0) && pl.starts_with("użycie: sowa <polecenie> [KATALOG]\n"), "{pl}");
+    // Obie pomoce opisują te same polecenia i opcje.
+    let names = |text: &str| -> Vec<String> {
+        let mut all: Vec<String> = text.lines().filter_map(|l| l.strip_prefix("  ").filter(|l| !l.starts_with(' '))?.split(' ').next().map(str::to_string)).collect();
+        all.sort();
+        all
+    };
+    let commands = |text: &str| names(text).into_iter().filter(|n| ["ask", "add", "build", "check", "review", "run", "test"].contains(&n.as_str())).count();
+    assert!(commands(&en) >= 7 && commands(&en) == commands(&pl), "{:?}\n{:?}", names(&en), names(&pl));
+
+    for (args, lang) in [(vec!["check", "--lang", "de"], None), (vec!["check"], Some("de"))] {
+        let (code, text) = sowa_in(&args, lang);
+        assert_eq!((code, text.contains("unknown language de: --lang and SOWA_LANG take en or pl")), (Some(2), true), "{args:?}: {text}");
+    }
+}
+
+// Język komunikatów wybiera się przy uruchomieniu programu, więc zbudowany program jest ten sam.
+#[test]
+fn program_jest_ten_sam_w_obu_jezykach() {
+    let dir = files("jezyk-program", &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE)]);
+    let d = dir.to_str().unwrap();
+    for (name, native) in [("app_rs", false), ("app", true)] {
+        if !EXES.contains(&name) {
+            continue;
+        }
+        let app = dir.join(".sowa").join(name);
+        let made = ["en", "pl"].map(|lang| {
+            let _ = std::fs::remove_file(&app);
+            let args = if native { vec!["build", "--native", "--lang", lang, d] } else { vec!["build", "--lang", lang, d] };
+            let (code, text) = sowa_in(&args, None);
+            assert_eq!(code, Some(0), "{args:?}: {text}");
+            std::fs::read(&app).unwrap()
+        });
+        assert!(made[0] == made[1], "{name}: inny program po angielsku i po polsku");
+        assert_eq!(said(&app, &[], None), (Some(1), "program error: at: index 7 is outside a list of length 2\n".into()), "{name}");
+        assert_eq!(said(&app, &[], Some("pl")), (Some(1), "błąd programu: at: indeks 7 poza listą o długości 2\n".into()), "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// W każdej parze t!(…) i tr(…) pierwszy tekst jest po angielsku.
+#[test]
+fn pierwszy_tekst_pary_jest_angielski() {
+    fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if e.is_dir() {
+                sources(&e, out);
+            } else if e.extension().is_some_and(|x| x == "rs") {
+                out.push(e);
+            }
+        }
+    }
+    let mut all = Vec::new();
+    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
+    let mut pairs = 0;
+    for file in all {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for start in ["t!(", " tr(", "(tr(", "&tr("] {
+            for (at, _) in text.match_indices(start) {
+                let Some(rest) = text[at + start.len()..].trim_start().strip_prefix('"') else { continue };
+                let mut end = 0;
+                while !rest[end..].starts_with('"') {
+                    let c = rest[end..].chars().next().unwrap();
+                    end += c.len_utf8();
+                    if c == '\\' {
+                        end += rest[end..].chars().next().unwrap().len_utf8();
+                    }
+                }
+                let line = text[..at].matches('\n').count() + 1;
+                let polish = rest[..end].contains(|c| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ".contains(c));
+                assert!(!polish, "{}:{line}: {}", file.display(), &rest[..end]);
+                pairs += 1;
+            }
+        }
+    }
+    assert!(pairs > 1000, "test nie znalazł komunikatów: {pairs}");
+}

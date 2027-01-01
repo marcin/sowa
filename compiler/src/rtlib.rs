@@ -46,7 +46,9 @@ pub fn build(rustc: &Path, dir: &Path, kind: &str) -> Result<(), String> {
         let mut cmd = Command::new(rustc);
         cmd.current_dir(dir).args(flags.split(' ')).arg(format!("{name}.rs"));
         if !cmd.status().map_err(|e| format!("rustc: {}", e))?.success() {
-            return Err(format!("rustc nie skompilował {}", src.display()));
+            // Ten plik czyta też build.rs, więc nie ma tu t! z runtime.rs.
+            let pl = std::env::var("SOWA_LANG").is_ok_and(|l| l == "pl");
+            return Err(format!("rustc {} {}", if pl { "nie skompilował" } else { "did not compile" }, src.display()));
         }
     }
     Ok(())

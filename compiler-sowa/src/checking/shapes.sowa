@@ -78,7 +78,7 @@ fn fits(want: String, have: String) -> Bool
 
 fn is_num(kind: String) -> Bool
 
-fn mixed(a: String, b: String) -> String
+fn mixed(a: String, b: String) -> Text
   desc Podpowiedź przy zmieszaniu Money i Float.
 
 fn list_of(item: MaybeType) -> TypeExpr
@@ -91,7 +91,7 @@ fn own_name(name: String) -> String
   example own_name("lib.Empty") == "Empty"
   example own_name("Empty") == "Empty"
 
-fn dir_hint(env: names.Env, name: String) -> String
+fn dir_hint(env: names.Env, name: String) -> Text
   desc Podpowiedź do nieznanego typu albo wariantu, gdy jest on w którymś katalogu.
 
 fn without_last(shapes: List<TypeExpr>) -> List<TypeExpr>

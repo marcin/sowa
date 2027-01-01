@@ -1,5 +1,6 @@
 // `sowa build`: program jako plik wykonywalny, bez rustc i bez linkera.
 
+use crate::runtime::tr;
 use super::image::{self, Kind};
 use super::program::{Program, compile};
 use crate::env::Env;
@@ -20,7 +21,7 @@ pub fn kind(project: &Project) -> Kind {
 // Wpisuje w kod adresy, pod którymi będzie leżał w pliku.
 pub fn link(kind: Kind, p: &mut Program) -> Result<(), String> {
     if p.ones > image::ONES {
-        return Err("za dużo wariantów bez pól".into());
+        return Err(tr("too many variants without fields", "za dużo wariantów bez pól").into());
     }
     let base = image::code_base(kind);
     let data = base + (p.code.w.len() as u64 * 4).next_multiple_of(16);

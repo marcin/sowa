@@ -3,9 +3,12 @@ fn program_file(p: load.Project, env: names.Env, fakes: List<String>, name: Stri
     lower.CannotLower e => return BuildError(message: e.text)
     lower.Lowered l =>
       if l.program.ones > image.max_ones()
-        return BuildError(message: "za dużo wariantów bez pól")
+        return BuildError(message: Text(en: "too many variants without fields", pl: "za dużo wariantów bez pól"))
       match image.read_template(templates, ".", image.kind_of(resource_types(p)))
-        FileError => return BuildError(message: "nie da się przeczytać szablonu programu")
+        FileError => return BuildError(message: Text(
+          en: "cannot read the program template",
+          pl: "nie da się przeczytać szablonu programu",
+        ))
         image.Template t => return try finished(t, l.program, name)
 
 fn finished(t: image.Template, l: Program, name: String) -> Bytes | BuildError

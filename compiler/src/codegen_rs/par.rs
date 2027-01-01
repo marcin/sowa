@@ -5,6 +5,7 @@
 // zostaje, wiadomo dopiero po wygenerowaniu wszystkich funkcji (settle): podzielona wymaga, żeby cały kod, do
 // którego dochodzi, używał tylko tych funkcji runtime, które mogą działać naraz w kilku wątkach (SAFE).
 
+use crate::runtime::{pl, tr};
 use super::*;
 
 // Znaczniki w kodzie: początek pętli podzielonej, zwykłej i koniec, stałe do policzenia przed wątkami, początek
@@ -872,13 +873,15 @@ fn reason(env: &Env, g: &Graph, words: &HashSet<&str>, bad: &[String]) -> String
             .collect();
         fns.sort();
         let at = if words.contains(w.as_str()) { None } else { fns.first() };
-        all.push(at.map_or(name.to_string(), |f| format!("{name} (w funkcji {f})")));
+        all.push(at.map_or(name.to_string(), |f| t!("{name} (in function {f})", "{name} (w funkcji {f})")));
     }
     all.sort();
     all.dedup();
-    if all.is_empty() { UNKNOWN.into() } else { format!("w wątkach nie działa jeszcze: {}", all.join(", ")) }
+    if all.is_empty() { unknown().into() } else { t!("these do not work in threads yet: {}", "w wątkach nie działa jeszcze: {}", all.join(", ")) }
 }
-const UNKNOWN: &str = "typ wartości jest znany dopiero w czasie działania";
+fn unknown() -> &'static str {
+    tr("the type of a value is known only at run time", "typ wartości jest znany dopiero w czasie działania")
+}
 
 // Wybiera pętle i usuwa znaczniki. `root` to kod z definicjami rekordów i unii. Ostrzega o każdym threads.map,
 // który będzie liczył po kolei: program o wątki poprosił, a z wyniku nie widać, że ich nie ma.
@@ -927,7 +930,7 @@ pub(super) fn settle(env: &Env, root: &str, units: &mut [(String, String)]) {
     let mut shared: HashSet<String> = HashSet::new();
     for (name, code) in units.iter_mut() {
         for l in code.lines().filter_map(|l| l.strip_prefix(NONE)) {
-            turns.push((l.trim().into(), UNKNOWN.into()));
+            turns.push((l.trim().into(), unknown().into()));
         }
         if !code.contains(PAR) {
             continue;
@@ -947,7 +950,7 @@ pub(super) fn settle(env: &Env, root: &str, units: &mut [(String, String)]) {
                     let body = m.body.replace(INIT, &consts.join(" ")).replace(INNER, if inner { "true" } else { "false" });
                     out.push_str(&body.replace(&format!("{TURN}\n"), "par::check()?;\n"));
                     if show {
-                        eprintln!("{name}: pętla równoległa");
+                        eprintln!("{}", t!("{name}: parallel loop", "{name}: pętla równoległa"));
                     }
                     rest = after(m.seq);
                 }
@@ -955,7 +958,7 @@ pub(super) fn settle(env: &Env, root: &str, units: &mut [(String, String)]) {
                 Err(mut why) => {
                     why.sort();
                     if show {
-                        eprintln!("{name}: pętla zwykła przez {}", why.join(", "));
+                        eprintln!("{}", t!("{name}: plain loop because of {}", "{name}: pętla zwykła przez {}", why.join(", ")));
                     }
                     if let Some(place) = m.place {
                         let mut words = code_words(m.body);
@@ -976,7 +979,7 @@ pub(super) fn settle(env: &Env, root: &str, units: &mut [(String, String)]) {
     turns.sort_by_cached_key(|(place, _)| place.rsplit_once(':').map(|(f, l)| (f.to_string(), l.parse::<usize>().unwrap_or(0))));
     turns.dedup_by(|a, b| a.0 == b.0);
     for (place, why) in turns {
-        eprintln!("uwaga: {place}: threads.map liczy tu po kolei, bo {why}");
+        eprintln!("{}", t!("warning: {place}: threads.map runs one by one here, because {why}", "uwaga: {place}: threads.map liczy tu po kolei, bo {why}"));
     }
     // Funkcja rekurencyjna: dochodzi do siebie samej.
     let back = |n: &str| graph.items.get(n).is_some_and(|x| graph.reach(x.body.clone()).is_ok_and(|r| r.contains(n)));

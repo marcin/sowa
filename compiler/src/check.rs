@@ -1,6 +1,7 @@
 // sowa check: reguły projektu, których nie pilnuje sama składnia.
 // Zwraca (błędy, uwagi). Nieznane nazwy i wywołania zgłasza też codegen.
 
+use crate::runtime::{pl, tr};
 use crate::dirs;
 use crate::ast::*;
 use crate::cases::{Case, cases};
@@ -270,7 +271,7 @@ pub fn check(p: &Project, env: &Env, bun: bool) -> (Vec<Diag>, Vec<Diag>) {
         }
         for d in &f.stray {
             ck.errs
-                .push(Diag::new(&f.path, d.line, format!("`{}` bez typu ani funkcji pod spodem", d.kind)));
+                .push(Diag::new(&f.path, d.line, t!("`{}` has no type or function below it", "`{}` bez typu ani funkcji pod spodem", d.kind)));
         }
     }
     ck.errs.extend(ck.mixes.into_iter().map(|(_, d)| d));
@@ -339,8 +340,8 @@ impl<'a> Ck<'a> {
                         self.err(
                             &imf.path,
                             i.line,
-                            format!(
-                                "sygnatura różni się od specyfikacji ({}:{}):\n  src:  {}\n  impl: {}",
+                            t!(
+                                "signature differs from the spec ({}:{}):\n  src:  {}\n  impl: {}", "sygnatura różni się od specyfikacji ({}:{}):\n  src:  {}\n  impl: {}",
                                 sf.path,
                                 s.line,
                                 s.signature(),
@@ -352,27 +353,27 @@ impl<'a> Ck<'a> {
                         self.err(
                             &imf.path,
                             i.line,
-                            format!(
-                                "{} jest w specyfikacji {}, więc jego ciało należy do {}/{}.impl.sowa",
+                            t!(
+                                "{} is in the spec {}, so its body belongs in {}/{}.impl.sowa", "{} jest w specyfikacji {}, więc jego ciało należy do {}/{}.impl.sowa",
                                 name, sf.path, self.p.impl_dir, sf.module
                             ),
                         );
                     }
                     if s.body.is_some() {
-                        self.err(&sf.path, s.line, "specyfikacja w src/ nie ma ciała funkcji");
+                        self.err(&sf.path, s.line, tr("the spec in src/ has no function bodies", "specyfikacja w src/ nie ma ciała funkcji"));
                     }
                     if !i.examples.is_empty() || !i.properties.is_empty() {
                         // Przykłady w impl są dozwolone dla funkcji prywatnych; tu to podwójne miejsce.
                         self.warns
-                            .push(Diag::new(&imf.path, i.line, "przykłady funkcji ze specyfikacją należą do src/"));
+                            .push(Diag::new(&imf.path, i.line, tr("examples of a function with a spec belong in src/", "przykłady funkcji ze specyfikacją należą do src/")));
                     }
                 }
                 (Some((s, sf)), None) => {
-                    self.err(&sf.path, s.line, format!("{} nie ma ciała w {}/{}.impl.sowa", name, self.p.impl_dir, sf.module));
+                    self.err(&sf.path, s.line, t!("{} has no body in {}/{}.impl.sowa", "{} nie ma ciała w {}/{}.impl.sowa", name, self.p.impl_dir, sf.module));
                 }
                 (None, Some((i, imf))) => {
                     if i.body.is_none() {
-                        self.err(&imf.path, i.line, format!("{} nie ma ciała", name));
+                        self.err(&imf.path, i.line, t!("{} has no body", "{} nie ma ciała", name));
                     }
                 }
                 (None, None) => {}
@@ -391,8 +392,9 @@ impl<'a> Ck<'a> {
                         for (c, line) in calls {
                             if let Some(info) = self.env.fns.get(&c) {
                                 if info.is_private() && !info.is_test() && info.module() != f.module {
-                                    let m = format!(
-                                        "{} jest prywatna w {}/{}.impl.sowa; żeby wołać ją z {}, dodaj ją do {}/{}.sowa",
+                                    let m = t!(
+                                        "{} is private in {}/{}.impl.sowa; to call it from {}, add it to {}/{}.sowa",
+                                            "{} jest prywatna w {}/{}.impl.sowa; żeby wołać ją z {}, dodaj ją do {}/{}.sowa",
                                         c,
                                         self.p.impl_dir,
                                         info.module(),
@@ -420,7 +422,7 @@ impl<'a> Ck<'a> {
         }
         for (c, line) in calls {
             let Some((_, home)) = self.env.fns.get(&c).and_then(|i| i.imp).filter(|(_, h)| h.is_test) else { continue };
-            let m = format!("{} stoi w {}, więc jest tylko do testów; {}/ i {}/ nie mogą jej wołać", c, home.path, self.p.src_dir, self.p.impl_dir);
+            let m = t!("{} is in {}, so it is only for tests; {}/ and {}/ cannot call it", "{} stoi w {}, więc jest tylko do testów; {}/ i {}/ nie mogą jej wołać", c, home.path, self.p.src_dir, self.p.impl_dir);
             self.err(&f.path, line, m);
         }
     }
@@ -430,11 +432,12 @@ impl<'a> Ck<'a> {
     fn fn_types(&mut self, d: &FnDecl, f: &SourceFile) {
         let mut names: HashSet<&str> = HashSet::new();
         if d.name == RUN_MAIN {
-            self.err(&f.path, d.line, "run_main to w testach uruchomienie całego programu; nazwij tę funkcję inaczej");
+            self.err(&f.path, d.line, tr("run_main runs the whole program in tests; give this function another name",
+                "run_main to w testach uruchomienie całego programu; nazwij tę funkcję inaczej"));
         }
         for p in &d.params {
             if !names.insert(&p.name) {
-                self.err(&f.path, p.line, format!("parametr {} powtarza się", p.name));
+                self.err(&f.path, p.line, t!("parameter {} is repeated", "parametr {} powtarza się", p.name));
             }
             self.type_known(&p.ty, f);
             self.no_nested_cap(&p.ty, f, false);
@@ -454,20 +457,20 @@ impl<'a> Ck<'a> {
             if let TypeExpr::Name { name, args, line, .. } = a {
                 if !self.env.is_type(name) && !self.env.variants.contains_key(name) {
                     let hint = self.dir_hint(name);
-                    self.err(&f.path, *line, format!("nieznany typ {}{}", name, hint));
+                    self.err(&f.path, *line, t!("unknown type {}{}", "nieznany typ {}{}", name, hint));
                 }
                 if name == "List" && args.len() != 1 {
-                    self.err(&f.path, *line, "List bierze jeden typ: List<T>");
+                    self.err(&f.path, *line, tr("List takes one type: List<T>", "List bierze jeden typ: List<T>"));
                 }
                 if name == "Map" {
                     match args.first() {
                         Some(k) if args.len() == 2 => {
                             if let Some(bad) = self.bad_key(k) {
-                                let m = format!("{} nie może być kluczem słownika; klucz to {} albo wariant bez danych", bad, KEYS.join(", "));
+                                let m = t!("{} cannot be a map key; a key is {} or a variant without data", "{} nie może być kluczem słownika; klucz to {} albo wariant bez danych", bad, KEYS.join(", "));
                                 self.err(&f.path, *line, m);
                             }
                         }
-                        _ => self.err(&f.path, *line, "Map bierze dwa typy, klucza i wartości: Map<K, V>"),
+                        _ => self.err(&f.path, *line, tr("Map takes two types, the key and the values: Map<K, V>", "Map bierze dwa typy, klucza i wartości: Map<K, V>")),
                     }
                 }
                 for x in args {
@@ -490,11 +493,11 @@ impl<'a> Ck<'a> {
         for a in t.alts() {
             if let TypeExpr::Name { name, args, line, .. } = a {
                 if CAPS.contains(&name.as_str()) && in_ret {
-                    self.err(&f.path, *line, format!("{} to uprawnienie: nie może być wynikiem funkcji", name));
+                    self.err(&f.path, *line, t!("{} is a permission: it cannot be the result of a function", "{} to uprawnienie: nie może być wynikiem funkcji", name));
                 }
                 for x in args {
                     if is_cap(x) {
-                        self.err(&f.path, *line, "uprawnienia nie mogą być elementami list ani słowników");
+                        self.err(&f.path, *line, tr("permissions cannot be elements of lists or maps", "uprawnienia nie mogą być elementami list ani słowników"));
                     }
                     self.no_nested_cap(x, f, in_ret);
                 }
@@ -508,10 +511,10 @@ impl<'a> Ck<'a> {
                 let mut seen = HashSet::new();
                 for fl in fs {
                     if !seen.insert(&fl.name) {
-                        self.err(&f.path, fl.line, format!("pole {} powtarza się", fl.name));
+                        self.err(&f.path, fl.line, t!("field {} is repeated", "pole {} powtarza się", fl.name));
                     }
                     if is_cap(&fl.ty) {
-                        self.err(&f.path, fl.line, "uprawnienie nie może być polem rekordu");
+                        self.err(&f.path, fl.line, tr("a permission cannot be a record field", "uprawnienie nie może być polem rekordu"));
                     }
                     self.type_known(&fl.ty, f);
                     self.json_names(&fl.ty, fl.line, f);
@@ -525,7 +528,7 @@ impl<'a> Ck<'a> {
                         }
                         for fl in fields.iter().flatten() {
                             if is_cap(&fl.ty) {
-                                self.err(&f.path, fl.line, "uprawnienie nie może być polem wariantu");
+                                self.err(&f.path, fl.line, tr("a permission cannot be a variant field", "uprawnienie nie może być polem wariantu"));
                             }
                             self.type_known(&fl.ty, f);
                             self.json_names(&fl.ty, fl.line, f);
@@ -554,7 +557,7 @@ impl<'a> Ck<'a> {
                 }
                 let first = seen.entry(own_name(&name).to_string()).or_insert_with(|| name.clone());
                 if *first != name {
-                    let m = format!("{} i {} mają w JSON-ie tę samą nazwę, więc nie mogą być w jednym polu", first, name);
+                    let m = t!("{} and {} have the same name in JSON, so they cannot be in one field", "{} i {} mają w JSON-ie tę samą nazwę, więc nie mogą być w jednym polu", first, name);
                     self.err(&f.path, line, m);
                 }
             }
@@ -579,7 +582,8 @@ impl<'a> Ck<'a> {
             let mut names: HashMap<&str, usize> = HashMap::new();
             for t in &f.tests {
                 if let Some(old) = names.insert(&t.name, t.line) {
-                    self.err(&f.path, t.line, format!("test o tym opisie stoi już w linii {}; opisy odróżniają testy w raportach", old));
+                    self.err(&f.path, t.line, t!("a test with this description is already in line {}; descriptions tell tests apart in reports",
+                        "test o tym opisie stoi już w linii {}; opisy odróżniają testy w raportach", old));
                 }
                 self.block(&t.stmts, &mut scope(&caps), f, &none);
             }
@@ -592,22 +596,22 @@ impl<'a> Ck<'a> {
         let p = self.p;
         let Some((s, sf)) = self.env.fns.get(&d.name).filter(|i| !i.is_foreign()).and_then(|i| i.spec) else {
             let m = match self.env.fns.get(&d.name) {
-                Some(i) if i.is_foreign() => format!("{} jest z biblioteki; jej testy należą do biblioteki", d.name),
-                Some(FnInfo { imp: Some((_, home)), .. }) if home.is_test => format!("{} stoi w {}, więc jej testy należą właśnie tam", d.name, home.path),
+                Some(i) if i.is_foreign() => t!("{} is from a library; its tests belong to the library", "{} jest z biblioteki; jej testy należą do biblioteki", d.name),
+                Some(FnInfo { imp: Some((_, home)), .. }) if home.is_test => t!("{} is in {}, so its tests belong there", "{} stoi w {}, więc jej testy należą właśnie tam", d.name, home.path),
                 Some(i) => {
                     let m = i.module();
-                    format!("{} jest prywatna w {}/{}.impl.sowa, więc jej testy należą właśnie tam", d.name, p.impl_dir, m)
+                    t!("{} is private in {}/{}.impl.sowa, so its tests belong there", "{} jest prywatna w {}/{}.impl.sowa, więc jej testy należą właśnie tam", d.name, p.impl_dir, m)
                 }
-                None => format!("w {}/ nie ma funkcji {}", p.src_dir, d.name),
+                None => t!("there is no function {1} in {0}/", "w {}/ nie ma funkcji {}", p.src_dir, d.name),
             };
             return self.err(&f.path, d.line, m);
         };
         if sf.module != f.module {
-            let m = format!("{} jest w {}, więc jej testy należą do {}/{}.test.sowa", d.name, sf.path, p.tests_dir, sf.module);
+            let m = t!("{} is in {}, so its tests belong in {}/{}.test.sowa", "{} jest w {}, więc jej testy należą do {}/{}.test.sowa", d.name, sf.path, p.tests_dir, sf.module);
             self.err(&f.path, d.line, m);
         } else if s.signature() != d.signature() {
-            let m = format!(
-                "sygnatura różni się od specyfikacji ({}:{}):\n  {}: {}\n  {}: {}",
+            let m = t!(
+                "signature differs from the spec ({}:{}):\n  {}: {}\n  {}: {}", "sygnatura różni się od specyfikacji ({}:{}):\n  {}: {}\n  {}: {}",
                 sf.path,
                 s.line,
                 p.src_dir,
@@ -618,13 +622,13 @@ impl<'a> Ck<'a> {
             self.err(&f.path, d.line, m);
         }
         if d.body.is_some() {
-            self.err(&f.path, d.line, format!("ciało {} należy do {}/{}.impl.sowa; tu są same testy", d.name, p.impl_dir, sf.module));
+            self.err(&f.path, d.line, t!("the body of {} belongs in {}/{}.impl.sowa; this file is only for tests", "ciało {} należy do {}/{}.impl.sowa; tu są same testy", d.name, p.impl_dir, sf.module));
         }
         if let Some(x) = d.directives.first() {
-            self.err(&f.path, x.line, format!("`{}` należy do {}; tu są same testy", x.kind, sf.path));
+            self.err(&f.path, x.line, t!("`{}` belongs in {}; this file is only for tests", "`{}` należy do {}; tu są same testy", x.kind, sf.path));
         }
         if d.examples.is_empty() && d.properties.is_empty() {
-            self.err(&f.path, d.line, format!("pod {} nie ma żadnego testu: dopisz `example` albo `property`", d.name));
+            self.err(&f.path, d.line, t!("there is no test under {}: add `example` or `property`", "pod {} nie ma żadnego testu: dopisz `example` albo `property`", d.name));
         }
     }
 
@@ -634,16 +638,18 @@ impl<'a> Ck<'a> {
         let calls = main_calls(self.env, &cases);
         let Some(&(file, line)) = calls.first() else { return };
         let Some(main) = self.env.fns.get("main") else {
-            return self.err(file, line, "run_main uruchamia funkcję main, a ten projekt jej nie ma");
+            return self.err(file, line, tr("run_main runs the function main, and this project does not have it", "run_main uruchamia funkcję main, a ten projekt jej nie ma"));
         };
         let test = resource_names(self.p, "resources.test");
         for x in &main.decl().params {
             if self.cap(&x.ty).as_deref() == Some("Server") {
-                let m = format!("run_main nie uruchomi main z serwerem ({}: Server), bo serwer działa bez końca; testuj funkcję, która obsługuje żądanie", x.name);
+                let m = t!("run_main will not run main with a server ({}: Server), because a server never ends; test the function that handles the request",
+                    "run_main nie uruchomi main z serwerem ({}: Server), bo serwer działa bez końca; testuj funkcję, która obsługuje żądanie", x.name);
                 return self.err(file, line, m);
             }
             if !test.contains(&x.name) {
-                let m = format!("run_main uruchamia main, a main dostaje {}: {}, którego nie ma w [resources.test] w sowa.toml", x.name, x.ty);
+                let m = t!("run_main runs main, and main takes {}: {}, which is not in [resources.test] in sowa.toml",
+                    "run_main uruchamia main, a main dostaje {}: {}, którego nie ma w [resources.test] w sowa.toml", x.name, x.ty);
                 self.err(file, line, m);
             }
         }
@@ -659,8 +665,9 @@ impl<'a> Ck<'a> {
                 self.errs.extend(library::rules(self.p));
                 self.resource_fields();
             } else {
-                let m = format!(
-                    "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, a to, co udostępnia, stoi w {}/{}.sowa)",
+                let m = t!(
+                    "the project has no function main (a library is a project without main and without resources, and what it offers is in {}/{}.sowa)",
+                        "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, a to, co udostępnia, stoi w {}/{}.sowa)",
                     self.p.src_dir, self.p.name
                 );
                 self.err("sowa.toml", 0, m);
@@ -673,8 +680,9 @@ impl<'a> Ck<'a> {
             self.err(
                 &f.path,
                 d.line,
-                format!(
-                    "parametry main ({}) muszą odpowiadać zasobom z [resources] w sowa.toml ({})",
+                t!(
+                    "the parameters of main ({}) must match the resources from [resources] in sowa.toml ({})",
+                        "parametry main ({}) muszą odpowiadać zasobom z [resources] w sowa.toml ({})",
                     params.join(", "),
                     res.join(", ")
                 ),
@@ -682,7 +690,7 @@ impl<'a> Ck<'a> {
         }
         for p in &d.params {
             if !is_cap(&p.ty) {
-                self.err(&f.path, p.line, format!("main dostaje tylko uprawnienia, a {} ma typ {}", p.name, p.ty));
+                self.err(&f.path, p.line, t!("main takes only permissions, and {} has type {}", "main dostaje tylko uprawnienia, a {} ma typ {}", p.name, p.ty));
                 continue;
             }
             let TypeExpr::Name { name: ty, .. } = &p.ty else { continue };
@@ -696,7 +704,7 @@ impl<'a> Ck<'a> {
                     self.err(
                         "sowa.toml",
                         entry.line,
-                        format!("[{}] {}: type = \"{}\", a main ma {}: {}", sec, p.name, declared, p.name, ty),
+                        t!("[{}] {}: type = \"{}\", but main has {}: {}", "[{}] {}: type = \"{}\", a main ma {}: {}", sec, p.name, declared, p.name, ty),
                     );
                 }
             }
@@ -704,7 +712,7 @@ impl<'a> Ck<'a> {
         for t in &test {
             if !res.contains(t) {
                 let line = self.p.toml["resources.test"].iter().find(|e| &e.key == t).unwrap().line;
-                self.err("sowa.toml", line, format!("[resources.test] {}: nie ma go w [resources]", t));
+                self.err("sowa.toml", line, t!("[resources.test] {}: it is not in [resources]", "[resources.test] {}: nie ma go w [resources]", t));
             }
         }
         self.resource_fields();
@@ -722,13 +730,14 @@ impl<'a> Ck<'a> {
                 for (k, v) in fields {
                     let msg = match (k.as_str(), v) {
                         ("type" | "only", _) => continue,
-                        ("args", _) if sec == "resources" => "działa tylko w [resources.test]; program dostaje argumenty z wiersza poleceń: sowa run -- ARGUMENTY",
-                        ("input", _) if sec == "resources" => "działa tylko w [resources.test]; program czyta standardowe wejście",
+                        ("args", _) if sec == "resources" => tr("works only in [resources.test]; the program gets arguments from the command line: sowa run -- ARGUMENTS",
+                            "działa tylko w [resources.test]; program dostaje argumenty z wiersza poleceń: sowa run -- ARGUMENTY"),
+                        ("input", _) if sec == "resources" => tr("works only in [resources.test]; the program reads standard input", "działa tylko w [resources.test]; program czyta standardowe wejście"),
                         ("args", Value::List(xs)) if xs.iter().all(|x| matches!(x, Value::Str(_))) => continue,
-                        ("args", _) => "musi być listą tekstów, np. [\"dane.txt\", \"5\"]",
+                        ("args", _) => tr("must be a list of texts, e.g. [\"data.txt\", \"5\"]", "musi być listą tekstów, np. [\"dane.txt\", \"5\"]"),
                         ("input", Value::Str(_)) => continue,
-                        ("input", _) => "musi być tekstem, np. \"raz\\ndwa\"",
-                        _ => "nie jest polem Terminal (są args, input i only)",
+                        ("input", _) => tr("must be text, e.g. \"one\\ntwo\"", "musi być tekstem, np. \"raz\\ndwa\""),
+                        _ => tr("is not a field of Terminal (the fields are args, input and only)", "nie jest polem Terminal (są args, input i only)"),
                     };
                     self.err("sowa.toml", e.line, format!("[{}] {}: {} {}", sec, e.key, k, msg));
                 }
@@ -739,7 +748,7 @@ impl<'a> Ck<'a> {
                 let Value::Table(fields) = &e.value else { continue };
                 if let Some(ty @ ("Window" | "Speaker" | "Threads")) = e.value.str("type") {
                     for (k, _) in fields.iter().filter(|(k, _)| k != "type" && k != "only") {
-                        self.err("sowa.toml", e.line, format!("[{}] {}: {} nie jest polem {} (jest tylko only)", sec, e.key, k, ty));
+                        self.err("sowa.toml", e.line, t!("[{}] {}: {} is not a field of {} (the only field is only)", "[{}] {}: {} nie jest polem {} (jest tylko only)", sec, e.key, k, ty));
                     }
                 }
             }
@@ -755,18 +764,19 @@ impl<'a> Ck<'a> {
                 for (k, v) in fields {
                     msgs.push(match (k.as_str(), v) {
                         ("type" | "only", _) | ("dir", Value::Str(_)) => continue,
-                        ("dir", _) => format!("dir musi być tekstem, np. dir = \"{}\"", example),
+                        ("dir", _) => t!("dir must be text, e.g. dir = \"{}\"", "dir musi być tekstem, np. dir = \"{}\"", example),
                         ("static", Value::Str(s)) if files => match self.not_public(s) {
                             Some(m) => format!("static {}", m),
                             None => continue,
                         },
-                        ("static", _) if files => format!("static musi być katalogiem z plikami, np. \"{}/public\"", self.p.impl_dir),
-                        _ => format!("{} nie jest polem {} ({})", k, ty, if files { "są dir, static i only" } else { "są dir i only" }),
+                        ("static", _) if files => t!("static must be a directory with files, e.g. \"{}/public\"", "static musi być katalogiem z plikami, np. \"{}/public\"", self.p.impl_dir),
+                        _ => t!("{} is not a field of {} ({})", "{} nie jest polem {} ({})", k, ty, if files { tr("the fields are dir, static and only", "są dir, static i only") } else { tr("the fields are dir and only", "są dir i only") }),
                     });
                 }
                 match (has("dir"), files && has("static")) {
-                    (true, true) => msgs.push("dir i static się wykluczają: static to katalog wbudowany w program, tylko do odczytu".into()),
-                    (false, false) => msgs.push(format!("brakuje dir, czyli katalogu z plikami, np. dir = \"{}\"", example)),
+                    (true, true) => msgs.push(tr("dir and static exclude each other: static is a directory built into the program, read-only",
+                        "dir i static się wykluczają: static to katalog wbudowany w program, tylko do odczytu").into()),
+                    (false, false) => msgs.push(t!("dir is missing: the directory with files, e.g. dir = \"{}\"", "brakuje dir, czyli katalogu z plikami, np. dir = \"{}\"", example)),
                     _ => {}
                 }
                 for m in msgs {
@@ -785,15 +795,16 @@ impl<'a> Ck<'a> {
                     let msg = match (k.as_str(), v) {
                         ("type" | "only", _) => continue,
                         ("listen", Value::Str(s)) if is_listen(s) => continue,
-                        ("listen", _) => "musi być adresem z portem, np. \"127.0.0.1:7777\"".into(),
+                        ("listen", _) => tr("must be an address with a port, e.g. \"127.0.0.1:7777\"", "musi być adresem z portem, np. \"127.0.0.1:7777\"").into(),
                         ("cors", Value::Str(s)) if s == "*" || is_origin(s) => continue,
-                        ("cors", _) => "musi być adresem strony bez ścieżki, np. \"https://app.example\", albo \"*\", czyli każdą stroną".into(),
+                        ("cors", _) => tr("must be a page address without a path, e.g. \"https://app.example\", or \"*\", which means any page",
+                            "musi być adresem strony bez ścieżki, np. \"https://app.example\", albo \"*\", czyli każdą stroną").into(),
                         ("static", Value::Str(s)) => match self.not_public(s) {
                             Some(m) => m,
                             None => continue,
                         },
-                        ("static", _) => format!("musi być katalogiem z plikami strony, np. \"{}/public\"", self.p.impl_dir),
-                        _ => "nie jest polem Server (są listen, cors, static i only)".into(),
+                        ("static", _) => t!("must be a directory with the page files, e.g. \"{}/public\"", "musi być katalogiem z plikami strony, np. \"{}/public\"", self.p.impl_dir),
+                        _ => tr("is not a field of Server (the fields are listen, cors, static and only)", "nie jest polem Server (są listen, cors, static i only)").into(),
                     };
                     self.err("sowa.toml", e.line, format!("[{}] {}: {} {}", sec, e.key, k, msg));
                 }
@@ -806,7 +817,7 @@ impl<'a> Ck<'a> {
                 let ty = e.value.str("type").unwrap_or("");
                 let Some((_, have)) = PLAIN_FIELDS.iter().find(|(t, _)| *t == ty) else { continue };
                 for (k, _) in fields.iter().filter(|(k, _)| k != "type" && k != "only" && !have.contains(&k.as_str())) {
-                    let m = format!("[{}] {}: {} nie jest polem {} (są {} i only)", sec, e.key, k, ty, have.join(", "));
+                    let m = t!("[{}] {}: {} is not a field of {} (the fields are {} and only)", "[{}] {}: {} nie jest polem {} (są {} i only)", sec, e.key, k, ty, have.join(", "));
                     self.err("sowa.toml", e.line, m);
                 }
             }
@@ -817,14 +828,15 @@ impl<'a> Ck<'a> {
                 if e.value.str("type") != Some("Tcp") {
                     continue;
                 }
-                let example = "np. \"postgres://127.0.0.1:5432/sklep\"";
+                let example = tr("e.g. \"postgres://127.0.0.1:5432/shop\"", "np. \"postgres://127.0.0.1:5432/sklep\"");
                 let m = match e.value.str("url").map(|u| crate::runtime::tcp_url(u)) {
-                    Some(None) => format!("url musi być adresem z portem, {}", example),
+                    Some(None) => t!("url must be an address with a port, {}", "url musi być adresem z portem, {}", example),
                     Some(Some(u)) if u.user.is_some_and(|u| u.contains(':')) => {
-                        "w url nie może stać hasło; wpisz login_env, czyli nazwę zmiennej środowiskowej z użytkownik:hasło".into()
+                        tr("url must not contain a password; set login_env to the name of an environment variable with user:password",
+                            "w url nie może stać hasło; wpisz login_env, czyli nazwę zmiennej środowiskowej z użytkownik:hasło").into()
                     }
-                    None if sec == "resources" => format!("brakuje url, {}", example),
-                    None if e.value.str("fake").is_none() => format!("podaj fake, czyli funkcję, która odpowiada zamiast serwera, albo url, {}", example),
+                    None if sec == "resources" => t!("missing url, {}", "brakuje url, {}", example),
+                    None if e.value.str("fake").is_none() => t!("set fake to a function that answers instead of the server, or set url, {}", "podaj fake, czyli funkcję, która odpowiada zamiast serwera, albo url, {}", example),
                     _ => continue,
                 };
                 self.err("sowa.toml", e.line, format!("[{}] {}: {}", sec, e.key, m));
@@ -836,12 +848,13 @@ impl<'a> Ck<'a> {
         for e in entries {
             let Some(fake) = e.value.str("fake") else { continue };
             let Some(info) = self.env.fns.get(fake) else {
-                self.err("sowa.toml", e.line, format!("atrapa {} nie istnieje", fake));
+                self.err("sowa.toml", e.line, t!("fake {} does not exist", "atrapa {} nie istnieje", fake));
                 continue;
             };
             if !info.is_test() {
                 let tests = &self.p.tests_dir;
-                let m = format!("atrapa {} musi stać w {}/, bo to kod tylko do testów; przenieś całą funkcję np. do {}/fakes.test.sowa", fake, tests, tests);
+                let m = t!("fake {} must be in {}/, because it is code only for tests; move the whole function, e.g. to {}/fakes.test.sowa",
+                    "atrapa {} musi stać w {}/, bo to kod tylko do testów; przenieś całą funkcję np. do {}/fakes.test.sowa", fake, tests, tests);
                 self.err("sowa.toml", e.line, m);
             }
             let d = info.decl();
@@ -851,7 +864,7 @@ impl<'a> Ck<'a> {
                 self.err(
                     "sowa.toml",
                     e.line,
-                    format!("atrapa {} musi mieć sygnaturę fn {}({}: {}) -> {}", fake, fake, arg, from, to),
+                    t!("fake {} must have the signature fn {}({}: {}) -> {}", "atrapa {} musi mieć sygnaturę fn {}({}: {}) -> {}", fake, fake, arg, from, to),
                 );
             }
         }
@@ -864,16 +877,17 @@ impl<'a> Ck<'a> {
         let within = dir.strip_prefix(&self.p.impl_dir).and_then(|r| r.strip_prefix('/')).unwrap_or("");
         if within.split('/').any(|x| matches!(x, "" | "." | "..")) {
             let i = &self.p.impl_dir;
-            return Some(format!("musi być katalogiem w {}/, np. \"{}/public\": wszystko, co w nim leży, widzi każdy", i, i));
+            return Some(t!("must be a directory in {}/, e.g. \"{}/public\": everyone can see everything in it",
+                "musi być katalogiem w {}/, np. \"{}/public\": wszystko, co w nim leży, widzi każdy", i, i));
         }
         let mut at = self.p.root.join(&self.p.impl_dir);
         for x in within.split('/') {
             at.push(x);
             match at.symlink_metadata() {
                 Ok(m) if m.is_dir() => {}
-                Ok(m) if m.is_symlink() => return Some("nie może prowadzić przez dowiązanie symboliczne".into()),
-                Ok(_) => return Some("musi być katalogiem, a jest plikiem".into()),
-                Err(_) => return Some(format!("wskazuje katalog, którego nie ma: {}", dir)),
+                Ok(m) if m.is_symlink() => return Some(tr("must not lead through a symbolic link", "nie może prowadzić przez dowiązanie symboliczne").into()),
+                Ok(_) => return Some(tr("must be a directory, but it is a file", "musi być katalogiem, a jest plikiem").into()),
+                Err(_) => return Some(t!("points to a directory that does not exist: {}", "wskazuje katalog, którego nie ma: {}", dir)),
             }
         }
         None
@@ -887,13 +901,13 @@ impl<'a> Ck<'a> {
                     "method" => ("Method", self.env.leaves(&x.ty) == self.env.leaves(&named("Method"))),
                     "path" | "query" | "body" => ("String", self.base(&x.ty, 0).as_deref() == Some("String")),
                     _ => {
-                        let m = format!("serwer nie zna pola Request.{}; są method, path, query i body", x.name);
+                        let m = t!("the server does not know the field Request.{}; it knows method, path, query and body", "serwer nie zna pola Request.{}; są method, path, query i body", x.name);
                         self.err(&file.path, x.line, m);
                         continue;
                     }
                 };
                 if !ok {
-                    self.err(&file.path, x.line, format!("serwer daje w Request.{} {}, a pole ma typ {}", x.name, want, x.ty));
+                    self.err(&file.path, x.line, t!("the server gives {1} in Request.{0}, but the field has type {2}", "serwer daje w Request.{} {}, a pole ma typ {}", x.name, want, x.ty));
                 }
             }
         }
@@ -902,25 +916,26 @@ impl<'a> Ck<'a> {
             let name = own_name(&l);
             if !RESPONSES.iter().any(|(v, _)| *v == name) {
                 let all: Vec<&str> = RESPONSES.iter().map(|(v, _)| *v).collect();
-                self.err(&f.path, line, format!("serwer nie zna odpowiedzi {}; są {}", l, all.join(", ")));
+                self.err(&f.path, line, t!("the server does not know the response {}; it knows {}", "serwer nie zna odpowiedzi {}; są {}", l, all.join(", ")));
                 continue;
             }
             let Some(v) = self.env.variants.get(&l) else { continue };
             let (file, at) = (v.file.clone(), v.line);
             let fields = v.fields.map(|fs| fs.as_slice()).unwrap_or_default();
             let (own, hint) = match name {
-                "Redirect" => ("to", "adres stoi w polu to"),
-                "NoContent" => ("", "ta odpowiedź nie ma treści"),
-                _ => ("body", "treść stoi w polu body"),
+                "Redirect" => ("to", tr("the address goes in the field to", "adres stoi w polu to")),
+                "NoContent" => ("", tr("this response has no body", "ta odpowiedź nie ma treści")),
+                _ => ("body", tr("the body goes in the field body", "treść stoi w polu body")),
             };
             for x in fields.iter().filter(|x| x.name != own) {
-                self.err(&file, x.line, format!("serwer nie wysyła pola {}.{}; {}", l, x.name, hint));
+                self.err(&file, x.line, t!("the server does not send the field {}.{}; {}", "serwer nie wysyła pola {}.{}; {}", l, x.name, hint));
             }
             if name == "Redirect" && !fields.iter().any(|x| x.name == "to") {
-                self.err(&file, at, format!("{} musi mieć pole to, czyli adres", l));
+                self.err(&file, at, t!("{} must have the field to, which is the address", "{} musi mieć pole to, czyli adres", l));
             }
             for x in fields.iter().filter(|x| x.name == "body" && self.env.leaves(&x.ty).iter().any(|t| t == "Bytes")) {
-                self.err(&file, x.line, format!("serwer nie wysyła Bytes; {}.body to Html, String albo wartość, która wychodzi jako JSON", l));
+                self.err(&file, x.line, t!("the server does not send Bytes; {}.body is Html, String or a value that goes out as JSON",
+                    "serwer nie wysyła Bytes; {}.body to Html, String albo wartość, która wychodzi jako JSON", l));
             }
         }
     }
@@ -934,12 +949,12 @@ impl<'a> Ck<'a> {
             None => (t, None),
         };
         let Some(md) = self.p.docs.iter().find(|m| m.rel == path) else {
-            self.err(file, line, format!("nie ma pliku {}/{}", self.p.docs_dir, path));
+            self.err(file, line, t!("there is no file {}/{}", "nie ma pliku {}/{}", self.p.docs_dir, path));
             return;
         };
         if let Some(a) = anchor {
             if !md.anchors.iter().any(|x| x == a) {
-                self.err(file, line, format!("{}/{} nie ma nagłówka #{}", self.p.docs_dir, path, a));
+                self.err(file, line, t!("{}/{} has no heading #{}", "{}/{} nie ma nagłówka #{}", self.p.docs_dir, path, a));
             }
         }
     }
@@ -950,7 +965,7 @@ impl<'a> Ck<'a> {
             "desc" => {
                 for name in brace_refs(&d.text) {
                     if !self.symbol_exists(&dirs::full(f, &name)) && !self.symbol_exists(&name) {
-                        self.err(&f.path, d.line, format!("desc odwołuje się do {{{}}}, którego nie ma", name));
+                        self.err(&f.path, d.line, t!("desc refers to {{{}}}, which does not exist", "desc odwołuje się do {{{}}}, którego nie ma", name));
                     }
                 }
             }
@@ -967,7 +982,7 @@ impl<'a> Ck<'a> {
             self.directive_ref(d, f);
             if d.kind == "desc" && d.lines > 3 {
                 self.warns
-                    .push(Diag::new(&f.path, d.line, format!("desc ma {} linie; dłuższy opis należy do docs/", d.lines)));
+                    .push(Diag::new(&f.path, d.line, t!("desc has {} lines; a longer description belongs in docs/", "desc ma {} linie; dłuższy opis należy do docs/", d.lines)));
             }
         }
         const RANK: [&str; 6] = ["desc", "doc", "why", "example", "property", "proof"];
@@ -978,7 +993,7 @@ impl<'a> Ck<'a> {
                 self.err(
                     &f.path,
                     *line,
-                    format!("`{}` stoi po `{}`; kolejność to {}", k, RANK[last], RANK.join(", ")),
+                    t!("`{}` comes after `{}`; the order is {}", "`{}` stoi po `{}`; kolejność to {}", k, RANK[last], RANK.join(", ")),
                 );
             }
             last = last.max(r);
@@ -991,8 +1006,9 @@ impl<'a> Ck<'a> {
             self.warns.push(Diag::new(
                 &f.path,
                 d.line,
-                format!(
-                    "{} ma {} przykładów, property i proof; więcej niż 3 zwykle znaczy, że reguła należy do docs/, a dalsze przypadki do {}/",
+                t!(
+                    "{} has {} examples, property and proof lines; more than 3 usually means that the rule belongs in docs/, and further cases in {}/",
+                        "{} ma {} przykładów, property i proof; więcej niż 3 zwykle znaczy, że reguła należy do docs/, a dalsze przypadki do {}/",
                     d.name,
                     d.examples.len() + d.properties.len(),
                     self.p.tests_dir
@@ -1004,7 +1020,8 @@ impl<'a> Ck<'a> {
                 self.warns.push(Diag::new(
                     &f.path,
                     ex.line,
-                    format!("przykład ma {} linii; dłuższe scenariusze należą do docs/ albo do bloku `test` w {}/", ex.nlines, self.p.tests_dir),
+                    t!("this example has {} lines; longer scenarios belong in docs/ or in a `test` block in {}/",
+                        "przykład ma {} linii; dłuższe scenariusze należą do docs/ albo do bloku `test` w {}/", ex.nlines, self.p.tests_dir),
                 ));
             }
         }
@@ -1016,7 +1033,7 @@ impl<'a> Ck<'a> {
             for (name, line) in &md.refs {
                 if !self.symbol_exists(name) {
                     let path = format!("{}/{}", self.p.docs_dir, md.rel);
-                    self.err(&path, *line, format!("odnośnik {{{}}} nie wskazuje typu ani funkcji", name));
+                    self.err(&path, *line, t!("the reference {{{}}} does not point to a type or a function", "odnośnik {{{}}} nie wskazuje typu ani funkcji", name));
                 }
             }
         }
@@ -1032,22 +1049,22 @@ impl<'a> Ck<'a> {
         }
         for v in sc.done.drain(..) {
             if v.name == library::RUST && library::any_rust(self.p) {
-                let m = format!("{0} jest zajęte, bo {0}. stoi przed bibliotekami w Ruście; zmień nazwę", v.name);
+                let m = t!("{0} is taken, because {0}. comes before libraries in Rust; use another name", "{0} jest zajęte, bo {0}. stoi przed bibliotekami w Ruście; zmień nazwę", v.name);
                 self.errs.push(Diag::new(&f.path, v.line, m));
             }
             if self.p.libs.iter().any(|l| l.name == v.name && !l.proj.rust) {
-                self.errs.push(Diag::new(&f.path, v.line, format!("{} to nazwa biblioteki z [libraries]; zmień nazwę", v.name)));
+                self.errs.push(Diag::new(&f.path, v.line, t!("{} is the name of a library from [libraries]; use another name", "{} to nazwa biblioteki z [libraries]; zmień nazwę", v.name)));
             }
             if self.p.dirs.contains(&v.name) {
-                let m = format!("{} to nazwa katalogu w {}/; zmień nazwę", v.name, self.p.src_dir);
+                let m = t!("{} is the name of a directory in {}/; use another name", "{} to nazwa katalogu w {}/; zmień nazwę", v.name, self.p.src_dir);
                 self.errs.push(Diag::new(&f.path, v.line, m));
             }
             // library::rename_all zmienia nazwy wariantów i nie rozróżnia zmiennych.
             if self.env.variants.contains_key(&dirs::full(f, &v.name)) && (dirs::of(f).is_some() || library::is_library(self.p)) {
-                self.errs.push(Diag::new(&f.path, v.line, format!("{} to nazwa wariantu; zmień nazwę zmiennej", v.name)));
+                self.errs.push(Diag::new(&f.path, v.line, t!("{} is the name of a variant; use another name for the variable", "{} to nazwa wariantu; zmień nazwę zmiennej", v.name)));
             }
             if !v.used && !v.name.starts_with('_') {
-                self.warns.push(Diag::new(&f.path, v.line, format!("{} nie jest używane", v.name)));
+                self.warns.push(Diag::new(&f.path, v.line, t!("{} is not used", "{} nie jest używane", v.name)));
             }
         }
     }
@@ -1068,7 +1085,7 @@ impl<'a> Ck<'a> {
                     let io = self.io_method(obj, m, sc).filter(|x| x.3.is_empty()).map(|x| x.0);
                     let db = self.db_method(obj, m, sc).filter(|_| matches!(m.as_str(), "save" | "delete")).map(|x| x.0);
                     if let Some(cap) = io.or(db) {
-                        self.err(&f.path, *line, format!("{}.{} nie ma wyniku, więc nie ma czego przypisać do {}", cap, m, name));
+                        self.err(&f.path, *line, t!("{}.{} has no result, so there is nothing to assign to {}", "{}.{} nie ma wyniku, więc nie ma czego przypisać do {}", cap, m, name));
                     }
                 }
                 if let Some(t) = sc.find(name).and_then(|v| v.ty.clone()) {
@@ -1081,7 +1098,7 @@ impl<'a> Ck<'a> {
                         t = Some(g);
                     }
                     if sc.find(name).is_some() {
-                        self.err(&f.path, *line, format!("{} jest już zdefiniowane; nazwy się nie przesłaniają", name));
+                        self.err(&f.path, *line, t!("{} is already defined; names do not shadow each other", "{} jest już zdefiniowane; nazwy się nie przesłaniają", name));
                     }
                     sc.declare(name, true, *line, t);
                     let int = self.int_in(expr, sc).map(|x| x.to_string());
@@ -1094,7 +1111,7 @@ impl<'a> Ck<'a> {
                             self.lost(name, *line, sc, f);
                             self.reassign(name, old, t, expr, *line, sc, f);
                         }
-                        Some(_) => self.err(&f.path, *line, format!("{} jest niezmienne, użyj var", name)),
+                        Some(_) => self.err(&f.path, *line, t!("{} does not change, use var", "{} jest niezmienne, użyj var", name)),
                         None => sc.declare(name, false, *line, t),
                     }
                 }
@@ -1105,7 +1122,7 @@ impl<'a> Ck<'a> {
                     ["Int", "Float", "Money", "String", "Bool", "Date", "DateTime", "Bytes", "Html"].contains(&first) || first.starts_with("List<") || first.starts_with("Map<")
                 });
                 if let (None, Some(t)) = (expr, value) {
-                    self.err(&f.path, *line, format!("return bez wartości, a funkcja zwraca {t}: napisz return <wartość>"));
+                    self.err(&f.path, *line, t!("return without a value, but the function returns {t}: write return <value>", "return bez wartości, a funkcja zwraca {t}: napisz return <wartość>"));
                 }
                 if let Some(e) = expr {
                     self.expr(e, sc, f, d);
@@ -1122,16 +1139,17 @@ impl<'a> Ck<'a> {
                 };
                 if let Some((op, to)) = call.filter(|(n, _)| matches!(*n, "put" | "drop_key" | "replace_at") && !self.env.fns.contains_key(*n)) {
                     let fix = match to.map(|t| &t.kind) {
-                        Some(ExprKind::Ident(n)) => format!("napisz {n} = {op}({n}, …)"),
-                        _ => "wynik trzeba przypisać".to_string(),
+                        Some(ExprKind::Ident(n)) => t!("write {n} = {op}({n}, …)", "napisz {n} = {op}({n}, …)"),
+                        _ => tr("the result must be assigned", "wynik trzeba przypisać").to_string(),
                     };
-                    let what = if op == "replace_at" { "listy, tylko zwraca nową" } else { "słownika, tylko zwraca nowy" };
-                    self.err(&f.path, *line, format!("{op} nie zmienia {what}: {fix}"));
+                    let what = if op == "replace_at" { tr("the list, it only returns a new one", "listy, tylko zwraca nową") } else { tr("the map, it only returns a new one", "słownika, tylko zwraca nowy") };
+                    self.err(&f.path, *line, t!("{op} does not change {what}: {fix}", "{op} nie zmienia {what}: {fix}"));
                 }
                 if let ExprKind::Method { obj, name, .. } = &expr.kind {
                     if let Some((cap, _, _, ret)) = self.io_method(obj, name, sc).filter(|m| m.3.iter().any(|t| CHANGES.contains(t))) {
-                        let m = format!(
-                            "{}.{} może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż {}",
+                        let m = t!(
+                            "{}.{} can fail, and the result is lost: write `try` before the call or handle {}",
+                                "{}.{} może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż {}",
                             cap,
                             name,
                             ret[1..].join(", ")
@@ -1142,7 +1160,7 @@ impl<'a> Ck<'a> {
             }
             Stmt::If { cond, then, els, line } => {
                 self.expr(cond, sc, f, d);
-                self.want_bool(cond, "warunek if", *line, sc, f);
+                self.want_bool(cond, tr("the if condition", "warunek if"), *line, sc, f);
                 self.block(then, sc, f, d);
                 if let Some(e) = els {
                     self.block(e, sc, f, d);
@@ -1150,7 +1168,7 @@ impl<'a> Ck<'a> {
             }
             Stmt::While { cond, body, line } => {
                 self.expr(cond, sc, f, d);
-                self.want_bool(cond, "warunek while", *line, sc, f);
+                self.want_bool(cond, tr("the while condition", "warunek while"), *line, sc, f);
                 self.block(body, sc, f, d);
             }
             Stmt::For { var, iter, body, line } => {
@@ -1187,11 +1205,11 @@ impl<'a> Ck<'a> {
     fn lost(&mut self, name: &str, line: usize, sc: &Scopes, f: &SourceFile) {
         let Some((_, of)) = self.inside.as_ref().filter(|(n, _)| sc.within(name, *n)) else { return };
         let hint = match of.as_str() {
-            "map" | "filter" | "sort_by" | "group_by" => "napisz pętlę for",
-            "transaction" => "wartość z transakcji oddaje jej wynik, czyli `return`",
-            _ => "wartość z lambdy oddaje `return`",
+            "map" | "filter" | "sort_by" | "group_by" => tr("write a for loop", "napisz pętlę for"),
+            "transaction" => tr("a transaction returns a value as its result, with `return`", "wartość z transakcji oddaje jej wynik, czyli `return`"),
+            _ => tr("a lambda returns a value with `return`", "wartość z lambdy oddaje `return`"),
         };
-        self.err(&f.path, line, format!("{} jest spoza lambdy {}, więc przypisanie w niej ginie; {}", name, of, hint));
+        self.err(&f.path, line, t!("{} is from outside the lambda {}, so the assignment in it is lost; {}", "{} jest spoza lambdy {}, więc przypisanie w niej ginie; {}", name, of, hint));
     }
 
     // for działa na liście. Słownik i bajty mają na to własne funkcje.
@@ -1201,12 +1219,12 @@ impl<'a> Ck<'a> {
         }
         let Some(k) = t.and_then(|t| self.base(t, 0)).filter(|k| k != "List") else { return };
         let hint = match k.as_str() {
-            "Map" => "; po kluczach słownika idzie `for k in keys(m)`",
-            "Bytes" => "; bajt o numerze i daje at(b, i)",
-            "String" => "; znaki tekstu daje chars(s)",
+            "Map" => tr("; to go over the keys of a map, write `for k in keys(m)`", "; po kluczach słownika idzie `for k in keys(m)`"),
+            "Bytes" => tr("; at(b, i) gives byte number i", "; bajt o numerze i daje at(b, i)"),
+            "String" => tr("; chars(s) gives the characters of a text", "; znaki tekstu daje chars(s)"),
             _ => "",
         };
-        self.err(&f.path, line, format!("for działa na liście, a dostaje {}{}", k, hint));
+        self.err(&f.path, line, t!("for works on a list, but it gets {}{}", "for działa na liście, a dostaje {}{}", k, hint));
     }
 
     // Wywołanie, które może zwrócić błąd (get, files.read, funkcja z unią w wyniku), w miejscu, w którym
@@ -1227,8 +1245,8 @@ impl<'a> Ck<'a> {
             return false;
         }
         let val = t.alts().first().map(|v| v.to_string()).unwrap_or_default();
-        let how = if tries && self.each.is_none() { "`try` przed wywołaniem, " } else { "" };
-        self.err(&f.path, line, format!("{} dostaje {}; obsłuż {}: {}`as {} or …` albo `match`", what, t, left.join(", "), how, val));
+        let how = if tries && self.each.is_none() { tr("`try` before the call, ", "`try` przed wywołaniem, ") } else { "" };
+        self.err(&f.path, line, t!("{} gets {}; handle {}: {}`as {} or …` or `match`", "{} dostaje {}; obsłuż {}: {}`as {} or …` albo `match`", what, t, left.join(", "), how, val));
         true
     }
 
@@ -1251,8 +1269,8 @@ impl<'a> Ck<'a> {
         if tested {
             return false;
         }
-        let left = left.join(" i ");
-        self.err(&f.path, line, format!("{} dostaje {} z {}; obsłuż {}: `as {} or …` albo `match`", what, leaves.join(" | "), text, left, val));
+        let left = left.join(tr(" and ", " i "));
+        self.err(&f.path, line, t!("{} gets {} from {}; handle {}: `as {} or …` or `match`", "{} dostaje {} z {}; obsłuż {}: `as {} or …` albo `match`", what, leaves.join(" | "), text, left, val));
         true
     }
 
@@ -1267,14 +1285,14 @@ impl<'a> Ck<'a> {
     // tylko Http: kolejność zapisów w bazie, wypisanych wierszy albo wylosowanych liczb byłaby za każdym razem inna.
     fn threads_map(&mut self, targs: &[TypeExpr], args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
         let (true, [list, each]) = (targs.is_empty() && args.iter().all(|a| a.name.is_none()), args) else {
-            return self.err(&f.path, line, "Threads.map bierze listę i lambdę: threads.map(lista, x => …)");
+            return self.err(&f.path, line, tr("Threads.map takes a list and a lambda: threads.map(list, x => …)", "Threads.map bierze listę i lambdę: threads.map(lista, x => …)"));
         };
         if !matches!(each.value.kind, ExprKind::Lambda { .. }) {
-            return self.err(&f.path, line, "Threads.map bierze listę i lambdę: threads.map(lista, x => …)");
+            return self.err(&f.path, line, tr("Threads.map takes a list and a lambda: threads.map(list, x => …)", "Threads.map bierze listę i lambdę: threads.map(lista, x => …)"));
         }
         if !self.unhandled(&list.value, None, "Threads.map", line, sc, f) {
             if let Some(have) = self.kind(&list.value, sc).filter(|k| k != "List") {
-                self.err(&f.path, line, format!("Threads.map bierze List, a dostaje {}", have));
+                self.err(&f.path, line, t!("Threads.map takes a List, but it gets {}", "Threads.map bierze List, a dostaje {}", have));
             }
         }
         let mut names: Vec<String> = expr_names(&each.value).into_iter().collect();
@@ -1285,7 +1303,8 @@ impl<'a> Ck<'a> {
                 self.err(
                     &f.path,
                     line,
-                    format!("lambda w threads.map działa w kilku wątkach naraz, więc z uprawnień może używać tylko Http, a nie {} ({}); zrób to po threads.map", n, cap),
+                    t!("a lambda in threads.map runs in several threads at once, so the only permission it can use is Http, not {} ({}); do this after threads.map",
+                        "lambda w threads.map działa w kilku wątkach naraz, więc z uprawnień może używać tylko Http, a nie {} ({}); zrób to po threads.map", n, cap),
                 );
             }
         }
@@ -1302,14 +1321,14 @@ impl<'a> Ck<'a> {
     fn method_args(&mut self, cap: &str, name: &str, params: &'static [&'static str], args: &'a [Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
         let n = params.len();
         if args.len() != n {
-            self.err(&f.path, line, format!("{}.{} bierze {}, a dostaje {}", cap, name, arguments(n), args.len()));
+            self.err(&f.path, line, t!("{}.{} takes {}, but it gets {}", "{}.{} bierze {}, a dostaje {}", cap, name, arguments(n), args.len()));
         }
         let (mut pos, mut given) = (params.iter(), vec![]);
         for a in args.iter().take(n) {
             let p = a.name.as_deref().or_else(|| pos.next().copied()).unwrap_or("");
             if !params.contains(&p) || given.contains(&p) {
-                let what = if given.contains(&p) { "dostaje dwa razy" } else { "nie ma parametru" };
-                self.err(&f.path, line, format!("{}.{} {} {}; parametry: {}", cap, name, what, p, params.join(", ")));
+                let what = if given.contains(&p) { tr("gets twice", "dostaje dwa razy") } else { tr("has no parameter", "nie ma parametru") };
+                self.err(&f.path, line, t!("{}.{} {} {}; parameters: {}", "{}.{} {} {}; parametry: {}", cap, name, what, p, params.join(", ")));
                 continue;
             }
             given.push(p);
@@ -1324,14 +1343,14 @@ impl<'a> Ck<'a> {
                 continue;
             }
             if let Some(have) = self.kind(&a.value, sc).filter(|h| h != want) {
-                self.err(&f.path, line, format!("{}.{} bierze {}, a dostaje {}", cap, name, want, have));
+                self.err(&f.path, line, t!("{}.{} takes {}, but it gets {}", "{}.{} bierze {}, a dostaje {}", cap, name, want, have));
             }
         }
     }
 
     fn bind(&mut self, n: &str, line: usize, sc: &mut Scopes, f: &SourceFile, ty: Option<TypeExpr>) {
         if sc.find(n).is_some() {
-            self.err(&f.path, line, format!("{} jest już zdefiniowane; nazwy się nie przesłaniają", n));
+            self.err(&f.path, line, t!("{} is already defined; names do not shadow each other", "{} jest już zdefiniowane; nazwy się nie przesłaniają", n));
         }
         sc.declare(n, false, line, ty);
     }
@@ -1350,7 +1369,7 @@ impl<'a> Ck<'a> {
             Pat::Name { name, bind } => {
                 if !self.env.variants.contains_key(name) && !self.env.is_type(name) {
                     let hint = self.dir_hint(name);
-                    self.err(&f.path, line, format!("nieznany wariant albo typ {}{}", name, hint));
+                    self.err(&f.path, line, t!("unknown variant or type {}{}", "nieznany wariant albo typ {}{}", name, hint));
                 }
                 if let Some(b) = bind {
                     // `List xs` i `Map m` biorą typ elementów z typu podmiotu.
@@ -1381,7 +1400,7 @@ impl<'a> Ck<'a> {
             self.err(
                 &f.path,
                 line,
-                format!("{} ma typ {}, a dostaje {}{}", n, self.shown(&old), self.shown(&new), hint),
+                t!("{} has type {}, but it gets {}{}", "{} ma typ {}, a dostaje {}{}", n, self.shown(&old), self.shown(&new), hint),
             );
             return;
         }
@@ -1391,7 +1410,7 @@ impl<'a> Ck<'a> {
         let upgrade = match (self.clash(&old, &new), self.clash(&new, &old)) {
             (Some(_), None) => true,
             (Some((a, b)), Some(_)) => {
-                self.err(&f.path, line, format!("{} ma typ {}, a dostaje {}{}", n, old, self.shown(&new), mixed(&a, &b)));
+                self.err(&f.path, line, t!("{} has type {}, but it gets {}{}", "{} ma typ {}, a dostaje {}{}", n, old, self.shown(&new), mixed(&a, &b)));
                 false
             }
             (None, _) => self.vague(&old) && !self.vague(&new),
@@ -1402,7 +1421,7 @@ impl<'a> Ck<'a> {
                 if self.money.is_some() {
                     self.grown.insert(at, new.clone());
                 } else if let Some(int) = int {
-                    let m = format!("{} ma typ {}, a dostaje {}; zacznij od {}", n, self.shown(&old), self.shown(&new), self.convert(&new, &int));
+                    let m = t!("{} has type {}, but it gets {}; start with {}", "{} ma typ {}, a dostaje {}; zacznij od {}", n, self.shown(&old), self.shown(&new), self.convert(&new, &int));
                     self.err(&f.path, line, m);
                 }
             }
@@ -1485,7 +1504,7 @@ impl<'a> Ck<'a> {
         let ts = self.types(xs.iter().copied(), sc);
         let pair = ts.iter().find_map(|(a, x)| ts.iter().find(|(b, _)| self.blend(b, a)).map(|(b, _)| (a, b, *x)));
         if let Some((int, real, x)) = pair {
-            let m = format!("{} łączy {} i {}{}", what, self.shown(int), self.shown(real), self.to_real(real, x, sc));
+            let m = t!("{} mixes {} and {}{}", "{} łączy {} i {}{}", what, self.shown(int), self.shown(real), self.to_real(real, x, sc));
             self.mixes.push((at_expr(e), Diag::new(&f.path, e.line, m)));
         }
     }
@@ -1493,8 +1512,8 @@ impl<'a> Ck<'a> {
     // Podpowiedź przy Int w miejscu na typ real: e ma typ z Int. Gdy widać, która to liczba, jest w podpowiedzi.
     fn to_real(&self, real: &TypeExpr, e: &Expr, sc: &mut Scopes) -> String {
         match self.int_in(e, sc) {
-            Some(x) => format!("; napisz {}", self.convert(real, &x.to_string())),
-            None => format!("; Int zamienia {}, a stałą zapisuje się z kropką, np. 3.0", self.convert(real, "n")),
+            Some(x) => t!("; write {}", "; napisz {}", self.convert(real, &x.to_string())),
+            None => t!("; {} converts an Int, and a constant is written with a point, e.g. 3.0", "; Int zamienia {}, a stałą zapisuje się z kropką, np. 3.0", self.convert(real, "n")),
         }
     }
 
@@ -1577,7 +1596,7 @@ impl<'a> Ck<'a> {
             return;
         }
         if let Some((have, hint)) = self.misfit(ret, e, sc) {
-            self.err(&f.path, line, format!("{} zwraca {}, a return daje {}{}", d.name, ret, have, hint));
+            self.err(&f.path, line, t!("{} returns {}, but return gives {}{}", "{} zwraca {}, a return daje {}{}", d.name, ret, have, hint));
         }
     }
 
@@ -1592,13 +1611,13 @@ impl<'a> Ck<'a> {
     fn proofs(&mut self, d: &'a FnDecl, f: &SourceFile) {
         for c in d.properties.iter().filter(|c| c.proof) {
             self.expr(&c.expr, &mut scope(&d.params), f, &no_fn());
-            self.want_bool(&c.expr, "twierdzenie", c.line, &mut scope(&d.params), f);
+            self.want_bool(&c.expr, tr("the proof", "twierdzenie"), c.line, &mut scope(&d.params), f);
         }
     }
 
     fn want_bool(&mut self, e: &Expr, what: &str, line: usize, sc: &mut Scopes, f: &SourceFile) {
         if let Some(k) = self.kind(e, sc).filter(|k| k != "Bool") {
-            self.err(&f.path, line, format!("{} musi być Bool, a jest {}", what, k));
+            self.err(&f.path, line, t!("{} must be Bool, but it is {}", "{} musi być Bool, a jest {}", what, k));
         }
     }
 
@@ -1637,7 +1656,7 @@ impl<'a> Ck<'a> {
             let missing: Vec<&String> = leaves.iter().filter(|l| !hit(l)).collect();
             if !missing.is_empty() {
                 let m: Vec<&str> = missing.iter().map(|s| s.as_str()).collect();
-                self.err(&f.path, line, format!("match nie obsługuje: {} (dodaj gałęzie albo `_`)", m.join(", ")));
+                self.err(&f.path, line, t!("match does not handle: {} (add branches or `_`)", "match nie obsługuje: {} (dodaj gałęzie albo `_`)", m.join(", ")));
             }
         }
     }
@@ -2042,7 +2061,8 @@ impl<'a> Ck<'a> {
                     v.used = true;
                 }
                 if let Some(cap) = self.ty(e, sc).and_then(|t| self.cap(&t)) {
-                    self.err(&f.path, e.line, format!("{} to uprawnienie ({}): można tylko wywołać jego metodę albo przekazać je funkcji w parametrze", n, cap));
+                    self.err(&f.path, e.line, t!("{} is a permission ({}): you can only call its method or pass it to a function as a parameter",
+                        "{} to uprawnienie ({}): można tylko wywołać jego metodę albo przekazać je funkcji w parametrze", n, cap));
                 }
             }
             ExprKind::Html(segs) => {
@@ -2058,7 +2078,7 @@ impl<'a> Ck<'a> {
                 }
                 let xs: Vec<&Expr> = xs.iter().collect();
                 self.want_same(&xs, sc);
-                self.mix(e, "lista", &xs, sc, f);
+                self.mix(e, tr("the list", "lista"), &xs, sc, f);
             }
             ExprKind::Call { name, args } => {
                 // Lambda w sort_by(lista, x => ...) dostaje element listy.
@@ -2090,14 +2110,14 @@ impl<'a> Ck<'a> {
                         let Some((n, t)) = RUN_MAIN_ARGS.iter().find(|(n, _)| a.name.as_deref() == Some(*n)) else { continue };
                         let t = if *n == "args" { list_of(Some(named("String"))) } else { named(t) };
                         if let Some((have, hint)) = self.misfit(&t, &a.value, sc) {
-                            self.err(&f.path, e.line, format!("run_main ma parametr {}: {}, a dostaje {}{}", n, t, have, hint));
+                            self.err(&f.path, e.line, t!("run_main has a parameter {}: {}, but it gets {}{}", "run_main ma parametr {}: {}, a dostaje {}{}", n, t, have, hint));
                         }
                     }
                 } else if let Some((n, _)) = builtin_fn(name) {
                     if args.iter().any(|a| a.name.is_some()) {
-                        self.err(&f.path, e.line, format!("{} bierze argumenty po kolei, bez nazw", name));
+                        self.err(&f.path, e.line, t!("{} takes its arguments in order, without names", "{} bierze argumenty po kolei, bez nazw", name));
                     } else if args.len() != n {
-                        self.err(&f.path, e.line, format!("{} bierze {}, a dostaje {}", name, arguments(n), args.len()));
+                        self.err(&f.path, e.line, t!("{} takes {}, but it gets {}", "{} bierze {}, a dostaje {}", name, arguments(n), args.len()));
                     } else {
                         self.builtin_args(e, name, args, sc, f);
                     }
@@ -2123,7 +2143,7 @@ impl<'a> Ck<'a> {
                 if let (ExprKind::Ident(o), Some(TypeExpr::Name { name: t, .. })) = (&obj.kind, &ot) {
                     if let Some((_, ms)) = CAP_METHODS.iter().find(|(c, _)| c == t) {
                         if !ms.contains(&name.as_str()) {
-                            self.err(&f.path, e.line, format!("{} ({}) nie ma metody {}; dostępne: {}", o, t, name, ms.join(", ")));
+                            self.err(&f.path, e.line, t!("{} ({}) has no method {}; it has: {}", "{} ({}) nie ma metody {}; dostępne: {}", o, t, name, ms.join(", ")));
                         }
                     }
                 }
@@ -2143,10 +2163,10 @@ impl<'a> Ck<'a> {
                 match self.kind(obj, sc).as_deref() {
                     Some("List") if LIST_METHODS.contains(&name.as_str()) => {}
                     Some(k) if builtin_fn(name).is_some() || self.env.fns.contains_key(name) => {
-                        self.err(&f.path, e.line, format!("{} nie ma metody {}; to funkcja: {}({})", k, name, name, if args.is_empty() { "x" } else { "x, …" }));
+                        self.err(&f.path, e.line, t!("{} has no method {}; it is a function: {}({})", "{} nie ma metody {}; to funkcja: {}({})", k, name, name, if args.is_empty() { "x" } else { "x, …" }));
                     }
-                    Some("List") => self.err(&f.path, e.line, format!("lista nie ma metody {}; dostępne: {}", name, LIST_METHODS.join(", "))),
-                    Some(k) => self.err(&f.path, e.line, format!("{} nie ma metody {}; metody mają tylko listy ({}) i uprawnienia", k, name, LIST_METHODS.join(", "))),
+                    Some("List") => self.err(&f.path, e.line, t!("a list has no method {}; it has: {}", "lista nie ma metody {}; dostępne: {}", name, LIST_METHODS.join(", "))),
+                    Some(k) => self.err(&f.path, e.line, t!("{} has no method {}; only lists ({}) and permissions have methods", "{} nie ma metody {}; metody mają tylko listy ({}) i uprawnienia", k, name, LIST_METHODS.join(", "))),
                     None => {}
                 }
             }
@@ -2154,21 +2174,21 @@ impl<'a> Ck<'a> {
                 self.cap_or_expr(obj, sc, f, d);
                 if let Some(c) = self.ty(obj, sc).and_then(|t| self.cap(&t)) {
                     let m = if CAP_METHODS.iter().any(|(t, ms)| *t == c && ms.contains(&name.as_str())) {
-                        format!("{} to metoda {}, a wywołanie ma nawiasy: {}.{}()", name, c, obj, name)
+                        t!("{} is a method of {}, and a call needs parentheses: {}.{}()", "{} to metoda {}, a wywołanie ma nawiasy: {}.{}()", name, c, obj, name)
                     } else {
-                        format!("{} ({}) nie ma pola {}", obj, c, name)
+                        t!("{} ({}) has no field {}", "{} ({}) nie ma pola {}", obj, c, name)
                     };
                     self.err(&f.path, e.line, m);
                 }
             }
             ExprKind::Not(x) => {
                 self.expr(x, sc, f, d);
-                self.want_bool(x, "argument !", e.line, sc, f);
+                self.want_bool(x, tr("the argument of !", "argument !"), e.line, sc, f);
             }
             ExprKind::Neg(x) => {
                 self.expr(x, sc, f, d);
                 if let Some(k) = self.kind(x, sc).filter(|k| !is_num(k)) {
-                    self.err(&f.path, e.line, format!("minus działa na liczbach, a dostaje {}", k));
+                    self.err(&f.path, e.line, t!("minus works on numbers, but it gets {}", "minus działa na liczbach, a dostaje {}", k));
                 }
             }
             ExprKind::Bin { op, l, r } => {
@@ -2179,7 +2199,7 @@ impl<'a> Ck<'a> {
                     for side in [l, r] {
                         if let ExprKind::Ident(n) = &side.kind {
                             if sc.find(n).is_none() && self.env.variant_fields(n).is_some() {
-                                self.err(&f.path, e.line, format!("{} ma dane; porównanie z nim to `is {}`", n, n));
+                                self.err(&f.path, e.line, t!("{} has data; to compare with it, write `is {}`", "{} ma dane; porównanie z nim to `is {}`", n, n));
                             }
                         }
                     }
@@ -2202,15 +2222,17 @@ impl<'a> Ck<'a> {
                 self.want(x, ty, sc);
                 if let Some((have, to)) = self.kind(x, sc).zip(self.base(ty, 0)) {
                     if let Some(hint) = never_as(&have, &to) {
-                        self.err(&f.path, e.line, format!("{} nigdy nie jest {}; {}", have, to, hint));
+                        self.err(&f.path, e.line, t!("{} is never {}; {}", "{} nigdy nie jest {}; {}", have, to, hint));
                     }
                     // W JSON-ie klucz jest tekstem, więc słownik z innym kluczem nigdy by nie wyszedł.
                     let key = self.entry(ty).and_then(|(k, _)| self.base(&k, 0));
                     if let Some(k) = key.filter(|k| have == "String" && k != "String") {
-                        self.err(&f.path, e.line, format!("String nigdy nie jest słownikiem z kluczem {}; w JSON-ie kluczem może być tylko String", k));
+                        self.err(&f.path, e.line, t!("String is never a map with the key {}; in JSON a key can only be String",
+                            "String nigdy nie jest słownikiem z kluczem {}; w JSON-ie kluczem może być tylko String", k));
                     }
                     if self.bun && have == "String" && to == "List" {
-                        self.err(&f.path, e.line, "backend dla Buna jest przestarzały i nie zna zamiany tekstu na listę; uruchom bez --bun");
+                        self.err(&f.path, e.line, tr("the backend for Bun is deprecated and cannot turn text into a list; run without --bun",
+                            "backend dla Buna jest przestarzały i nie zna zamiany tekstu na listę; uruchom bez --bun"));
                     }
                 }
                 if self.money.is_some() {
@@ -2226,7 +2248,7 @@ impl<'a> Ck<'a> {
                         let have = self.ty(v, sc).filter(|h| self.base(h, 0).as_deref() != Some("Int") && self.blend(ty, h));
                         if let Some(have) = have {
                             let hint = self.to_real(ty, v, sc);
-                            self.err(&f.path, e.line, format!("po `or` stoi {}, a ma być {}{}", have, ty, hint));
+                            self.err(&f.path, e.line, t!("after `or` there is {}, but it must be {}{}", "po `or` stoi {}, a ma być {}{}", have, ty, hint));
                         }
                     }
                     Some(Alt::Return(Some(v))) => {
@@ -2260,7 +2282,8 @@ impl<'a> Ck<'a> {
                     Some(name) => self.err(
                         &f.path,
                         e.line,
-                        format!("`try` nie działa w lambdzie {}, bo nie kończy funkcji; napisz pętlę for", name),
+                        t!("`try` does not work in the lambda {}, because it does not end the function; write a for loop",
+                            "`try` nie działa w lambdzie {}, bo nie kończy funkcji; napisz pętlę for", name),
                     ),
                     None => self.try_errors(x, e.line, sc, f, d),
                 }
@@ -2323,13 +2346,13 @@ impl<'a> Ck<'a> {
         if name == "contains" || name == "join" {
             let have = self.kind(&args[0].value, sc).unwrap_or_default();
             let (want, hint) = match (name, have.as_str()) {
-                ("contains", "Map") => ("List albo String", "czy klucz jest w słowniku, sprawdza has_key(m, k)"),
-                ("contains", "Bytes") => ("List albo String", "bajt o numerze i daje at(b, i)"),
-                ("join", "Map") => ("List", "join działa tylko na liście; listę daje keys(m) albo values(m)"),
-                ("join", "Bytes") => ("List", "join działa tylko na liście; tekst z bajtów daje to_text(b)"),
+                ("contains", "Map") => (tr("List or String", "List albo String"), tr("has_key(m, k) checks whether a key is in a map", "czy klucz jest w słowniku, sprawdza has_key(m, k)")),
+                ("contains", "Bytes") => (tr("List or String", "List albo String"), tr("at(b, i) gives byte number i", "bajt o numerze i daje at(b, i)")),
+                ("join", "Map") => ("List", tr("join works only on a list; keys(m) or values(m) gives a list", "join działa tylko na liście; listę daje keys(m) albo values(m)")),
+                ("join", "Bytes") => ("List", tr("join works only on a list; to_text(b) gives text from bytes", "join działa tylko na liście; tekst z bajtów daje to_text(b)")),
                 _ => return,
             };
-            self.err(&f.path, line, format!("{} bierze {}, a dostaje {}; {}", name, want, have, hint));
+            self.err(&f.path, line, t!("{} takes {}, but it gets {}; {}", "{} bierze {}, a dostaje {}; {}", name, want, have, hint));
             return;
         }
         const NUM: &[&str] = &["Int", "Money", "Float"];
@@ -2354,22 +2377,22 @@ impl<'a> Ck<'a> {
             }
             if let Some(have) = self.kind(&a.value, sc).filter(|h| !w.contains(&h.as_str())) {
                 let hint = match (name, have.as_str()) {
-                    ("to_money", "Money") => "; to już jest kwota, a zaokrągla ją round(kwota, miejsca)",
-                    ("bytes", "String") => "; bajty z tekstu robi to_bytes(s)",
-                    ("sqrt", "Money") => "; pierwiastek z kwoty liczy sqrt(to_float(kwota))",
+                    ("to_money", "Money") => tr("; this is already an amount, and round(amount, places) rounds it", "; to już jest kwota, a zaokrągla ją round(kwota, miejsca)"),
+                    ("bytes", "String") => tr("; to_bytes(s) makes bytes from text", "; bajty z tekstu robi to_bytes(s)"),
+                    ("sqrt", "Money") => tr("; sqrt(to_float(amount)) gives the square root of an amount", "; pierwiastek z kwoty liczy sqrt(to_float(kwota))"),
                     _ => "",
                 };
-                self.err(&f.path, line, format!("{} bierze {}, a dostaje {}{}", name, w.join(" albo "), have, hint));
+                self.err(&f.path, line, t!("{} takes {}, but it gets {}{}", "{} bierze {}, a dostaje {}{}", name, w.join(tr(" or ", " albo ")), have, hint));
             }
         }
         if (name == "group_by" || name == "sort_by") && !matches!(args[1].value.kind, ExprKind::Lambda { .. }) {
-            self.err(&f.path, line, format!("{0} bierze listę i lambdę: {0}(lista, x => klucz)", name));
+            self.err(&f.path, line, t!("{0} takes a list and a lambda: {0}(list, x => key)", "{0} bierze listę i lambdę: {0}(lista, x => klucz)", name));
         }
         if name == "bytes" || name == "sum" {
             let l = self.ty(&args[0].value, sc);
             let el = l.as_ref().and_then(|t| self.elem(t)).and_then(|t| self.base(&t, 0));
             if let (Some(l), Some(k)) = (l, el.filter(|k| k != "Int" && (name == "bytes" || !is_num(k)))) {
-                self.err(&f.path, line, format!("{} bierze listę {}, a dostaje {} (element {})", name, if name == "sum" { "liczb" } else { "Int od 0 do 255" }, l, k));
+                self.err(&f.path, line, t!("{} takes a list of {}, but it gets {} (an element is {})", "{} bierze listę {}, a dostaje {} (element {})", name, if name == "sum" { tr("numbers", "liczb") } else { tr("Int from 0 to 255", "Int od 0 do 255") }, l, k));
             }
         }
         // Nowy element musi pasować do typu listy, a w bajtach być liczbą.
@@ -2379,7 +2402,7 @@ impl<'a> Ck<'a> {
             let Some(t) = (if bytes { Some(named("Int")) } else { self.elem(&l) }) else { return };
             let guessed = !bytes && matches!(l, TypeExpr::Name { line: 0, .. });
             if guessed || !self.unhandled(&args[2].value, Some(&t), name, line, sc, f) {
-                let what = if bytes { "replace_at: bajt" } else { "replace_at: element listy" };
+                let what = if bytes { tr("replace_at: byte", "replace_at: bajt") } else { tr("replace_at: list element", "replace_at: element listy") };
                 self.new_value(e, what, &t, args, guessed, sc, f);
             }
             return;
@@ -2389,14 +2412,14 @@ impl<'a> Ck<'a> {
             if name == "group_by" {
                 let el = self.ty(&args[0].value, sc).and_then(|t| self.elem(&t));
                 if let Some(bad) = self.lambda_ty(Some(&args[1].value), el, sc).and_then(|k| self.bad_key(&k)) {
-                    self.err(&f.path, line, format!("group_by: {} nie może być kluczem słownika", bad));
+                    self.err(&f.path, line, t!("group_by: {} cannot be a map key", "group_by: {} nie może być kluczem słownika", bad));
                 }
             }
             return;
         }
         let Some((k, v)) = self.ty(&args[0].value, sc).and_then(|t| self.entry(&t)) else {
             if let Some(bad) = self.ty(&args[1].value, sc).and_then(|k| self.bad_key(&k)) {
-                self.err(&f.path, line, format!("{}: {} nie może być kluczem słownika", name, bad));
+                self.err(&f.path, line, t!("{}: {} cannot be a map key", "{}: {} nie może być kluczem słownika", name, bad));
             }
             return;
         };
@@ -2406,11 +2429,11 @@ impl<'a> Ck<'a> {
         if let Some((have, hint)) = self.misfit(&k, &args[1].value, sc) {
             let open = self.open(&k) || self.ty(&args[1].value, sc).is_some_and(|h| self.open(&h));
             if !(guessed && hint.is_empty() && open) {
-                self.err(&f.path, line, format!("{}: klucz słownika ma typ {}, a dostaje {}{}", name, k, have, hint));
+                self.err(&f.path, line, t!("{}: the map key has type {}, but it gets {}{}", "{}: klucz słownika ma typ {}, a dostaje {}{}", name, k, have, hint));
             }
         }
         if args.len() > 2 {
-            self.new_value(e, "put: wartość słownika", &v, args, guessed, sc, f);
+            self.new_value(e, tr("put: the map value", "put: wartość słownika"), &v, args, guessed, sc, f);
         }
     }
 
@@ -2423,12 +2446,12 @@ impl<'a> Ck<'a> {
             let int = self.blend(t, &have);
             if int || guessed && self.blend(&have, t) {
                 let hint = if int { self.to_real(t, x, sc) } else { self.to_real(&have, all, sc) };
-                let m = format!("{} ma typ {}, a dostaje {}{}", what, self.shown(t), self.shown(&have), hint);
+                let m = t!("{} has type {}, but it gets {}{}", "{} ma typ {}, a dostaje {}{}", what, self.shown(t), self.shown(&have), hint);
                 self.mixes.push((at_expr(e), Diag::new(&f.path, e.line, m)));
             }
         }
         if let Some((have, hint)) = self.misfit(t, x, sc).filter(|m| !guessed || !m.1.is_empty()) {
-            self.err(&f.path, e.line, format!("{} ma typ {}, a dostaje {}{}", what, t, have, hint));
+            self.err(&f.path, e.line, t!("{} has type {}, but it gets {}{}", "{} ma typ {}, a dostaje {}{}", what, t, have, hint));
         }
     }
 
@@ -2459,7 +2482,7 @@ impl<'a> Ck<'a> {
         if op == "&&" || op == "||" {
             for x in [l, r] {
                 if let Some(k) = self.kind(x, sc).filter(|k| k != "Bool") {
-                    self.err(&f.path, line, format!("{} łączy wartości Bool, a dostaje {}", op, k));
+                    self.err(&f.path, line, t!("{} joins Bool values, but it gets {}", "{} łączy wartości Bool, a dostaje {}", op, k));
                 }
             }
             return;
@@ -2476,7 +2499,7 @@ impl<'a> Ck<'a> {
             _ => is_num(&a) && (fits(&a, &b) || fits(&b, &a)),
         };
         if !ok {
-            self.err(&f.path, line, format!("{} nie działa na {} i {}{}", op, a, b, mixed(&a, &b)));
+            self.err(&f.path, line, t!("{} does not work on {} and {}{}", "{} nie działa na {} i {}{}", op, a, b, mixed(&a, &b)));
         }
     }
 
@@ -2492,11 +2515,11 @@ impl<'a> Ck<'a> {
                 }
             };
             let Some(p) = p else { continue };
-            if self.unhandled(&a.value, Some(&p.ty), &format!("{}: parametr {}", callee.name, p.name), line, sc, f) {
+            if self.unhandled(&a.value, Some(&p.ty), &t!("{}: parameter {}", "{}: parametr {}", callee.name, p.name), line, sc, f) {
                 continue;
             }
             if let Some((have, hint)) = self.misfit(&p.ty, &a.value, sc) {
-                self.err(&f.path, line, format!("{} ma parametr {}: {}, a dostaje {}{}", callee.name, p.name, p.ty, have, hint));
+                self.err(&f.path, line, t!("{} has a parameter {}: {}, but it gets {}{}", "{} ma parametr {}: {}, a dostaje {}{}", callee.name, p.name, p.ty, have, hint));
             }
         }
     }
@@ -2527,12 +2550,13 @@ impl<'a> Ck<'a> {
             };
             match have {
                 Some(h) if &h == want || (h == "Db" && want == "DbRead") => {}
-                Some(h) => self.err(&f.path, line, format!("{} ma parametr {}: {}, a dostaje {}", callee.name, p.name, want, h)),
+                Some(h) => self.err(&f.path, line, t!("{} has a parameter {}: {}, but it gets {}", "{} ma parametr {}: {}, a dostaje {}", callee.name, p.name, want, h)),
                 None => self.err(
                     &f.path,
                     line,
-                    format!(
-                        "{} ma parametr {}: {}; uprawnienie przekazuje się tylko przez nazwę parametru",
+                    t!(
+                        "{} has a parameter {}: {}; a permission is passed only by the name of a parameter",
+                            "{} ma parametr {}: {}; uprawnienie przekazuje się tylko przez nazwę parametru",
                         callee.name, p.name, want
                     ),
                 ),
@@ -2548,7 +2572,7 @@ impl<'a> Ck<'a> {
         }
         let given: Vec<String> = args.iter().filter_map(|a| a.name.clone()).collect();
         if given.len() != args.len() {
-            self.err(&f.path, line, format!("{}(...) bierze pola po nazwie: {}", name, fields.join(", ")));
+            self.err(&f.path, line, t!("{}(...) takes fields by name: {}", "{}(...) bierze pola po nazwie: {}", name, fields.join(", ")));
             return;
         }
         let missing: Vec<&String> = fields.iter().filter(|x| !given.contains(x)).collect();
@@ -2557,14 +2581,14 @@ impl<'a> Ck<'a> {
             self.err(
                 &f.path,
                 line,
-                format!("{}: brak pól {}", name, missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")),
+                t!("{}: missing fields {}", "{}: brak pól {}", name, missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")),
             );
         }
         if !extra.is_empty() {
             self.err(
                 &f.path,
                 line,
-                format!("{} nie ma pól {}", name, extra.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")),
+                t!("{} has no fields {}", "{} nie ma pól {}", name, extra.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")),
             );
         }
     }
@@ -2608,14 +2632,14 @@ impl<'a> Ck<'a> {
         let Some(fs) = self.record(r) else { return };
         for (n, v) in given {
             let Some(fd) = fs.iter().find(|x| x.name == *n) else {
-                self.err(&f.path, line, format!("{} nie ma pola {}", r, n));
+                self.err(&f.path, line, t!("{} has no field {}", "{} nie ma pola {}", r, n));
                 continue;
             };
-            if self.unhandled(v, Some(&fd.ty), &format!("pole {}.{}", r, n), line, sc, f) {
+            if self.unhandled(v, Some(&fd.ty), &t!("field {}.{}", "pole {}.{}", r, n), line, sc, f) {
                 continue;
             }
             if let Some((have, hint)) = self.misfit(&fd.ty, v, sc) {
-                self.err(&f.path, line, format!("pole {}.{} ma typ {}, a dostaje {}{}", r, n, fd.ty, have, hint));
+                self.err(&f.path, line, t!("field {}.{} has type {}, but it gets {}{}", "pole {}.{} ma typ {}, a dostaje {}{}", r, n, fd.ty, have, hint));
             }
         }
     }
@@ -2624,7 +2648,7 @@ impl<'a> Ck<'a> {
     fn mail_args(&mut self, args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
         const WANT: [(&str, &str); 3] = [("to", "String"), ("subject", "String"), ("body", "Html")];
         if args.len() != 3 {
-            self.err(&f.path, line, format!("mail.send bierze 3 argumenty (to, subject, body), a dostał {}", args.len()));
+            self.err(&f.path, line, t!("mail.send takes 3 arguments (to, subject, body), but it gets {}", "mail.send bierze 3 argumenty (to, subject, body), a dostał {}", args.len()));
             return;
         }
         for (k, a) in args.iter().enumerate() {
@@ -2632,7 +2656,7 @@ impl<'a> Ck<'a> {
                 Some(n) => match WANT.iter().find(|(w, _)| w == n) {
                     Some(w) => *w,
                     None => {
-                        self.err(&f.path, line, format!("mail.send nie ma parametru {}", n));
+                        self.err(&f.path, line, t!("mail.send has no parameter {}", "mail.send nie ma parametru {}", n));
                         continue;
                     }
                 },
@@ -2640,7 +2664,7 @@ impl<'a> Ck<'a> {
             };
             if let Some(have) = self.kind(&a.value, sc) {
                 if !fits(want, &have) {
-                    self.err(&f.path, line, format!("mail.send: {} ma typ {}, a dostaje {}", p, want, have));
+                    self.err(&f.path, line, t!("mail.send: {} has type {}, but it gets {}", "mail.send: {} ma typ {}, a dostaje {}", p, want, have));
                 }
             }
         }
@@ -2659,7 +2683,7 @@ impl<'a> Ck<'a> {
                     self.err(
                         &f.path,
                         line,
-                        format!("`try` przed metodą stoi tylko przy {}, a tu jest {}.{}", can.join(", "), cap, name),
+                        t!("`try` before a method works only with {}, but here it is {}.{}", "`try` przed metodą stoi tylko przy {}, a tu jest {}.{}", can.join(", "), cap, name),
                     );
                     return;
                 }
@@ -2676,7 +2700,7 @@ impl<'a> Ck<'a> {
             self.err(
                 &f.path,
                 line,
-                format!("try {}: funkcja {} nie ma w wyniku miejsca na błędy {}", name, d.name, errs.join(", ")),
+                t!("try {}: the result of function {} has no room for the errors {}", "try {}: funkcja {} nie ma w wyniku miejsca na błędy {}", name, d.name, errs.join(", ")),
             );
             return;
         };
@@ -2684,7 +2708,7 @@ impl<'a> Ck<'a> {
         let missing: Vec<&String> = errs.iter().filter(|e| !mine.contains_key(*e)).collect();
         if !missing.is_empty() {
             let m: Vec<&str> = missing.iter().map(|s| s.as_str()).collect();
-            self.err(&f.path, line, format!("try {}: wynik {} nie obejmuje błędów {}", name, d.name, m.join(", ")));
+            self.err(&f.path, line, t!("try {}: the result {} does not include the errors {}", "try {}: wynik {} nie obejmuje błędów {}", name, d.name, m.join(", ")));
         }
     }
 }
@@ -2718,16 +2742,16 @@ fn map_of(k: TypeExpr, v: TypeExpr) -> TypeExpr {
 // `as` nie przelicza wartości, więc przy tych parach zawsze wyszłoby to, co stoi po `or`. Podpowiedź, czego użyć.
 fn never_as(have: &str, to: &str) -> Option<&'static str> {
     Some(match (have, to) {
-        ("String", "Int") => "liczbę z napisu daje parse_int(s)",
-        ("String", "Float") => "liczbę z napisu daje parse_float(s)",
-        ("String", "Money") => "kwotę z napisu daje parse_money(s)",
-        ("String", "Date") => "datę z napisu daje parse_date(s)",
-        ("String", "DateTime") => "datę z godziną czyta się przez `as` na rekord z takim polem",
-        ("String", "Bytes") => "bajty z napisu daje to_bytes(s)",
-        ("Bytes", "String") => "napis z bajtów daje to_text(b)",
-        ("Float", "Int") => "liczbę całkowitą daje floor(x)",
-        ("Float", "Money") => "kwotę daje to_money(x, 2)",
-        ("Money", "Float") => "Float z kwoty daje to_float(x)",
+        ("String", "Int") => tr("parse_int(s) gives a number from text", "liczbę z napisu daje parse_int(s)"),
+        ("String", "Float") => tr("parse_float(s) gives a number from text", "liczbę z napisu daje parse_float(s)"),
+        ("String", "Money") => tr("parse_money(s) gives an amount from text", "kwotę z napisu daje parse_money(s)"),
+        ("String", "Date") => tr("parse_date(s) gives a date from text", "datę z napisu daje parse_date(s)"),
+        ("String", "DateTime") => tr("to read a date with time, use `as` with a record that has such a field", "datę z godziną czyta się przez `as` na rekord z takim polem"),
+        ("String", "Bytes") => tr("to_bytes(s) gives bytes from text", "bajty z napisu daje to_bytes(s)"),
+        ("Bytes", "String") => tr("to_text(b) gives text from bytes", "napis z bajtów daje to_text(b)"),
+        ("Float", "Int") => tr("floor(x) gives a whole number", "liczbę całkowitą daje floor(x)"),
+        ("Float", "Money") => tr("to_money(x, 2) gives an amount", "kwotę daje to_money(x, 2)"),
+        ("Money", "Float") => tr("to_float(x) gives a Float from an amount", "Float z kwoty daje to_float(x)"),
         _ => return None,
     })
 }
@@ -2742,14 +2766,15 @@ fn is_num(k: &str) -> bool {
 }
 
 fn arguments(n: usize) -> String {
-    crate::plural(n, "argument", "argumenty", "argumentów")
+    crate::plural(n, ["argument", "arguments"], ["argument", "argumenty", "argumentów"])
 }
 
 // Podpowiedź przy zmieszaniu Money i Float.
 fn mixed(a: &str, b: &str) -> &'static str {
     match (a, b) {
         ("Money", "Float") | ("Float", "Money") => {
-            "; kwotę z Float robi to_money(x, miejsca), Float z kwoty to_float(x), a stałą kwotę zapisuje się `0.5 as Money`"
+            tr("; to_money(x, places) makes an amount from a Float, to_float(x) makes a Float from an amount, and a constant amount is written `0.5 as Money`",
+                "; kwotę z Float robi to_money(x, miejsca), Float z kwoty to_float(x), a stałą kwotę zapisuje się `0.5 as Money`")
         }
         _ => "",
     }
