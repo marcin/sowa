@@ -85,6 +85,8 @@ struct Cx {
     file: String,
     // Kroki testu: tylko tu działa run_main.
     test: bool,
+    // Parametr, którego typ jest teraz generowany. W swoim warunku to α, a nie nazwa.
+    param: String,
 }
 
 pub struct Gen<'a> {
@@ -125,6 +127,7 @@ impl Cx {
             tmp: 0,
             file: file.to_string(),
             test: false,
+            param: String::new(),
         }
     }
     fn has(&self, n: &str) -> bool {
@@ -157,6 +160,13 @@ impl<'a> Gen<'a> {
     }
 
     // ---------- typy ----------
+
+    fn param_ty(&mut self, p: &Param, cx: &mut Cx) -> String {
+        cx.param.clone_from(&p.name);
+        let t = self.ty(&p.ty, cx);
+        cx.param.clear();
+        t
+    }
 
     fn ty(&mut self, t: &TypeExpr, cx: &mut Cx) -> String {
         match t {
@@ -264,8 +274,8 @@ impl<'a> Gen<'a> {
             let params: Vec<String> = d.params.iter().map(|p| v(&p.name)).collect();
             writeln!(out, "async function f_{}({}) {{", name, params.join(", ")).unwrap();
             for p in &d.params {
+                let t = self.param_ty(p, &mut cx);
                 cx.declare(&p.name);
-                let t = self.ty(&p.ty, &mut cx);
                 writeln!(
                     out,
                     "  {} = $conform({}, {}, {});",
@@ -316,7 +326,7 @@ impl<'a> Gen<'a> {
             // Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
             let mut seen = String::new();
             for p in &c.params {
-                let t = self.ty(&p.ty, &mut cx);
+                let t = self.param_ty(p, &mut cx);
                 gens.push(format!("[{}, ($p) => {{ {}return {}; }}]", js_str(&p.name), seen, t));
                 cx.declare(&p.name);
                 let _ = write!(seen, "const {} = $p[{}]; ", v(&p.name), js_str(&p.name));
@@ -551,6 +561,7 @@ impl<'a> Gen<'a> {
                     format!("$V[{}]", js_str(n))
                 } else {
                     let hint = match n.as_str() {
+                        own if own == cx.param => "; w typie parametru jego wartość to α",
                         "break" => "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return",
                         "continue" => "; nie ma continue: resztę pętli włóż pod if",
                         "NaN" => "; nie ma NaN ani nieskończoności",

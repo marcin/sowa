@@ -136,7 +136,7 @@ fn usage() -> String
     "użycie: sowa <polecenie> [KATALOG]",
     "",
     "polecenia:",
-    "  check    sprawdza projekt: typy, sygnatury, uprawnienia i dokumentację; dowodów (proof) jeszcze nie sprawdza",
+    "  check    sprawdza projekt: typy, sygnatury, uprawnienia i dokumentację; dowodów (proof) i warunków w typach jeszcze nie sprawdza",
     "  build    sprawdza i kompiluje program do .sowa/app, na razie tylko na macOS na Apple Silicon",
     "  help     pokazuje tę pomoc",
     "",
