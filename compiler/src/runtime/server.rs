@@ -1313,6 +1313,18 @@ impl Srv<'_> {
             None => self.reply(code, &more, "", b"", Some(r)),
             Some(V::Html(h)) => self.reply(code, &more, HTML, h.as_bytes(), Some(r)),
             Some(V::Str(t)) => self.reply(code, &more, TEXT, t.as_bytes(), Some(r)),
+            Some(V::Rec(f)) if f.n == "File" => {
+                let f = out_file(f)?;
+                let _ = write!(more, "X-Content-Type-Options: nosniff\r\nContent-Disposition: {}; ", if f.shown { "inline" } else { "attachment" });
+                // Obok nazwy z %XX idzie prosta, dla programów, które tej pierwszej nie znają.
+                let simple = |c: char| if plain_name(c.encode_utf8(&mut [0; 4])) { c } else { '_' };
+                let _ = write!(more, "filename=\"{}\"", f.name.chars().map(simple).collect::<String>());
+                if !plain_name(&f.name) {
+                    let _ = write!(more, "; {}", coded_name(&f.name));
+                }
+                more.push_str("\r\n");
+                self.reply(code, &more, f.ctype, &f.content, Some(r))
+            }
             Some(v) => {
                 json_into(json, v)?;
                 self.reply(code, &more, JSON, json.as_bytes(), Some(r))

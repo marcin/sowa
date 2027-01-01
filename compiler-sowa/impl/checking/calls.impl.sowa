@@ -777,8 +777,10 @@ fn check_answer_fields(s: State, leaf: String, found: names.VariantEntry, own: S
   for x in fields
     if x.name == "body" && contains(names.leaves(out.env, x.shape), "Bytes")
       out = err_in(out, found.file, x.line, Text(
-        en: "the server does not send Bytes; " + leaf + ".body is Html, String or a value that goes out as JSON",
-        pl: "serwer nie wysyła Bytes; " + leaf + ".body to Html, String albo wartość, która wychodzi jako JSON",
+        en: "the server does not send bare Bytes; give " + leaf + ".body the type File and send "
+          + "File(name: \"invoice.pdf\", content: …)",
+        pl: "serwer nie wysyła samych Bytes; daj " + leaf + ".body typ File i odpowiedz "
+          + "File(name: \"faktura.pdf\", content: …)",
       ))
   return out
 

@@ -570,6 +570,27 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("impl/web.impl.sowa", "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  return MethodNotAllowed(allow: [])\n"),
             ],
         ),
+        // Plik z programu: odpowiedź serwera i pola wbudowanego rekordu.
+        (
+            "file",
+            &[
+                ("sowa.toml", "[project]\nname = \"file\"\n"),
+                ("src/main.sowa", "fn main(terminal: Terminal)\n\ntype Form\n  files: List<File>\n\nfn size(file: File) -> Int\n\nfn read(data: Bytes) -> File | NoKey\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(size(File(name: \"a.pdf\", content: bytes([1])))))\n\nfn read(data: Bytes) -> File | NoKey\n  if len(data) == 0\n    return NoKey\n  return File(name: \"a\", content: data)\n\nfn size(file: File) -> Int\n  a = Form(files: [file])\n  b = Form(files: [read(file.content)])\n  c = Form(files: file)\n  m = File(name: 7, content: \"tekst\")\n  n = file with name: 1\n  o = file with content: to_bytes(\"x\"), size: 2\n  p = File(name: \"a\")\n  q = HttpResponse(status: \"200\", body: 7)\n  return len(file.content) + file.name + file.size\n"),
+            ],
+        ),
+        (
+            "file-name",
+            &[("sowa.toml", "[project]\nname = \"file\"\n"), ("src/main.sowa", "type File\n  name: String\n")],
+        ),
+        (
+            "file-in-response",
+            &[
+                ("sowa.toml", WEB_TOML),
+                ("src/web.sowa", "type Response = Ok(body: File | Html) | Created(body: Bytes) | NotFound(body: String | Bytes)\n\nfn main(web: Server)\n"),
+                ("impl/web.impl.sowa", "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: HttpRequest) -> Response\n  return Ok(body: File(name: req.path, content: to_bytes(req.body)))\n"),
+            ],
+        ),
         (
             "wariant-wbudowany",
             &[
