@@ -180,6 +180,13 @@ On large files Sowa splits the work between cores, while Blood uses one core and
 
 <a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` builds a program that runs entirely on a web page. The same Tetris runs in a window and in the browser. A page can also call single Sowa functions, e.g. `app.sales.discount(12)`, with the conditions from their types. [How to run it](docs/browser.md)
 
+## Libraries
+
+Anyone can publish a library as a git repository, and `sowa add` [adds it to a project](docs/libraries.md). Its name shows what kind of library it is:
+
+- **With the `so` prefix:** a product of its own, one you could describe separately. For example, a web framework is [`soweb`](https://github.com/sowalang/soweb), and an operating system would be `soos`.
+- **Without a prefix:** a library for one well-known thing, named after it: [`postgres`](https://github.com/sowalang/postgres), `crypto`.
+
 ## Documentation
 
 The docs are in Polish for now. Compiler messages are in English. To get them in Polish, add `--lang pl` or set `SOWA_LANG=pl`.

@@ -180,6 +180,13 @@ Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i 
 
 <a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. Strona może też wołać pojedyncze funkcje Sowy, np. `app.sales.discount(12)`, z warunkami z typów. [Jak to uruchomić](docs/browser.md)
 
+## Biblioteki
+
+Bibliotekę może wydać każdy jako repozytorium gita, a `sowa add` [dodaje ją do projektu](docs/libraries.md). Po nazwie widać, co to za biblioteka:
+
+- **Z przedrostkiem `so`:** osobny produkt, który można opisać niezależnie. Na przykład framework do stron WWW to [`soweb`](https://github.com/sowalang/soweb), a system operacyjny nazywałby się `soos`.
+- **Bez przedrostka:** biblioteka do jednej znanej rzeczy, nazwana tak jak ona: [`postgres`](https://github.com/sowalang/postgres), `crypto`.
+
 ## Dokumentacja
 
 - [Specyfikacja i kod](docs/specification.md): podział na `src/` i `impl/`, uprawnienia, co blokuje które zagrożenie.
