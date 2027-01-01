@@ -1141,6 +1141,7 @@ fn label(total: Money(value >= 0 && value <= 999999999), code: String) -> String
 ```
 
 - Bibliotekę z gita dodaje `sowa add ADRES [WERSJA]`. W `sowa.toml` powstaje linia `iban = { git = "https://github.com/sowalang/iban", version = "0.1.0", commit = "3059ac2d…", hash = "sha384-…" }`. Źródeł nie ma w repozytorium aplikacji: kompilator pobiera je z tego commita do `.sowa/libs/`, gdy ich tam nie ma, i za każdym razem porównuje z hashem. `sowa check --ci` pobiera wersję jeszcze raz po tagu i porównuje ([libraries.md](libraries.md#skąd-pewność-że-nikt-nie-podmienił-biblioteki)).
+- W czasie pracy wpis może wskazywać gałąź: `iban = { git = "https://github.com/sowalang/iban", branch = "main" }`. Dopisuje go `sowa add ADRES --branch main`, a to samo polecenie jeszcze raz pobiera nowszy kod i nie zmienia wpisu. `sowa check`, `test` i `run` ostrzegają, a `sowa build` i `sowa check --ci` to błąd. W bibliotece taki wpis jest błędem zawsze ([libraries.md](libraries.md#niewydany-kod-z-gałęzi)).
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
 - Biblioteka nie ma własnych uprawnień. Może wziąć w parametrze `Http`, `Tcp` albo `Clock`, a wtedy aplikacja przekazuje jej swój zasób, np. `postgres.query(sql, values, db)`. Funkcja bez uprawnienia w sygnaturze jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.

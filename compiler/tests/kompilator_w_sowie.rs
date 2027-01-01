@@ -204,6 +204,13 @@ mod bootstrap {
                 assert!(failed, "{name}: ten projekt ma mieć błąd");
             }
         }
+        write(&dir, "biblioteka-z-galezi", BRANCH);
+        for lang in LANGUAGES {
+            let failed = same_check(&sowa, "biblioteka-z-galezi", lang, &dir);
+            let want = build(Path::new(RUST), "biblioteka-z-galezi", lang, &dir);
+            assert!(!failed && want.0.is_none() && want.1 == Some(1), "{}", want.2);
+            assert_eq!(build(&sowa, "biblioteka-z-galezi", lang, &dir), want);
+        }
         for (name, files) in super::nested::wrong() {
             write_all(&dir, name, &files);
             // W .sowa/libs/ też: biblioteka w aplikacji dostaje jej wersje innych bibliotek.
@@ -297,6 +304,21 @@ mod bootstrap {
     // Projekty z błędem: nazwa i pliki.
     // Zła lista w only, only w [resources.test] i literówki w polach.
     const ONLY_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\", only = [] }\nksef = { type = \"Http\", url = \"https://ksef.example\", only = [\"main\", \"brak\"] }\ngus = { type = \"Http\", url = \"https://gus.example\", onyl = [\"main\"] }\ndb = { type = \"Db\", url = \"memory\", only = \"main\" }\nrnd = { type = \"Random\", sed = 1, only = [1] }\n\n[resources.test]\ndb = { type = \"Db\", url = \"memory\", only = [\"main\"] }\n";
+    // Biblioteka z gałęzi: check przechodzi z ostrzeżeniem, a build nie.
+    const BRANCH: &[(&str, &str)] = &[
+        ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { git = \"https://e.pl/lib.git\", branch = \"main\" }\nx = { git = \"https://e.pl/x\", branch = \"fix/x-1\", name = \"lib\" }\n"),
+        ("src/main.sowa", SPEC),
+        ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(lib.double(x.double(2))))\n"),
+        (".sowa/libs/lib-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+        (".sowa/libs/lib-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+        (".sowa/libs/lib-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+        (".sowa/libs/lib-main/.branch", "https://e.pl/lib main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+        (".sowa/libs/x-fix~x-1/sowa.toml", "[project]\nname = \"lib\"\n"),
+        (".sowa/libs/x-fix~x-1/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+        (".sowa/libs/x-fix~x-1/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+        (".sowa/libs/x-fix~x-1/.branch", "https://e.pl/x fix/x-1\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+    ];
+
     const ONLY_SPEC: &str = "fn main(terminal: Terminal, ksef: Http, gus: Http, db: Db, rnd: Random)\n";
 
     // Adresy Tcp: dobre, złe i z hasłem. Parametry main też się nie zgadzają, ale liczą się komunikaty o adresach.
@@ -714,6 +736,56 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 (".sowa/libs/lib_lib-1.0.0/sowa.toml", "[project]\nname = \"lib\"\n"),
                 (".sowa/libs/lib_lib-1.0.0/src/lib.sowa", "fn double(n: Int) -> Int\n"),
                 (".sowa/libs/lib_lib-1.0.0/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+            ],
+        ),
+        (
+            "biblioteki-z-galezi-zle-wpisy",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\na = { branch = \"main\" }\nb = { git = \"https://e.pl/lib\", branch = 5 }\nc = { git = 5, branch = \"main\" }\nd = { git = \"https://e.pl/lib\", branch = \"main\", version = \"1.0.0\" }\ne = { git = \"https://e.pl/lib\", branch = \"main\", commit = \"3be86432e676bf70343824511d2974b6e34a3e38\" }\nf = { git = \"https://e.pl/lib\", branch = \"main\", name = 5 }\nG = { git = \"https://e.pl/lib\", branch = \"main\" }\nh = { git = \"http://e.pl/lib\", branch = \"main\" }\ni = { git = \"https://e.pl/lib\", branch = \"1.0.0\" }\nj = { git = \"https://e.pl/lib\", branch = \"\" }\nk = { git = \"https://e.pl/lib\", branch = \"a~b\" }\nl = { git = \"https://e.pl/lib\", branch = \"main\", name = \"lib\" }\nm = { git = \"https://e.pl/lib\", branch = \"main\", name = \"lib\" }\nn = { git = \"https://e.pl/lib\", branch = \"main\", name = \"lib\" }\nlib = { git = \"https://e.pl/lib/\", branch = \"fix/x-1\" }\no = { path = \"o\", branch = \"main\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                (".sowa/libs/l-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/l-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/l-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/m-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/m-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/m-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 3\n"),
+                (".sowa/libs/m-main/.branch", "https://e.pl/lib main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+                (".sowa/libs/n-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/n-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/n-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/n-main/.branch", "https://e.pl/other main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+                (".sowa/libs/lib-fix~x-1/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-fix~x-1/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-fix~x-1/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib-fix~x-1/.branch", "https://e.pl/lib fix/x-1\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+            ],
+        ),
+        (
+            "biblioteka-z-wpisem-galezi",
+            &[
+                ("sowa.toml", "[project]\nname = \"Shop\"\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", branch = \"main\" }\n"),
+                ("src/shop.sowa", "fn four() -> Int\n"),
+                ("impl/shop.impl.sowa", "fn four() -> Int\n  return lib.double(2)\n"),
+                (".sowa/libs/lib-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib-main/.branch", "https://e.pl/lib main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
+            ],
+        ),
+        (
+            "biblioteka-w-aplikacji-z-wpisem-galezi",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nshop = { path = \"shop\" }\nlib = { git = \"https://e.pl/lib\", branch = \"main\" }\n"),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("shop/sowa.toml", "[project]\nname = \"shop\"\n\n[libraries]\nlib = { git = \"https://e.pl/lib\", branch = \"main\" }\n"),
+                ("shop/src/shop.sowa", "fn four() -> Int\n"),
+                ("shop/impl/shop.impl.sowa", "fn four() -> Int\n  return lib.double(2)\n"),
+                (".sowa/libs/lib-main/sowa.toml", "[project]\nname = \"lib\"\n"),
+                (".sowa/libs/lib-main/src/lib.sowa", "fn double(n: Int) -> Int\n"),
+                (".sowa/libs/lib-main/impl/lib.impl.sowa", "fn double(n: Int) -> Int\n  return n * 2\n"),
+                (".sowa/libs/lib-main/.branch", "https://e.pl/lib main\n3be86432e676bf70343824511d2974b6e34a3e38\nsha384-6b147ed3c83dcae9c7167c7feb3f57f378ac817db0000a224c8daef432c08486597e53a1fbbd87379c8ff6093e4d14e5\n"),
             ],
         ),
         (

@@ -203,6 +203,11 @@ pub fn rules(p: &Project) -> Vec<Diag> {
     if let Some(e) = p.toml.get(SECTION).and_then(|es| es.first()).filter(|_| p.rust) {
         out.push(Diag::new("sowa.toml", e.line, tr("a Rust library cannot use Sowa libraries", "biblioteka w Ruście nie może używać bibliotek Sowy")));
     }
+    for e in p.toml.get(SECTION).into_iter().flatten().filter(|e| gitlib::is_git(e)) {
+        if let Some(b) = gitlib::pin(e).ok().filter(gitlib::Pin::is_branch) {
+            out.push(wrong_entry(e, gitlib::only_released(&b)));
+        }
+    }
     for (f, d) in fns(p) {
         // Kodu w Ruście Sowa nie sprawdza, więc nie dostaje on żadnych uprawnień.
         for x in d.params.iter().filter(|x| is_cap(&x.ty) && (p.rust || !LIBRARY_CAPS.contains(&x.ty.to_string().as_str()))) {
@@ -505,6 +510,9 @@ fn uses(p: &Project, own: &[Use], parts: &[Part], at: &dyn Fn(&str) -> PathBuf) 
             if matches!(part.from, From::Git(_)) && !gitlib::is_git(e) {
                 return Err(bad(e, t!("a library from git can use only libraries from git, and this one is in the directory {}",
                     "biblioteka z gita może używać tylko bibliotek z gita, a ta jest w katalogu {}", path)));
+            }
+            if let Some(b) = gitlib::pin(e).ok().filter(gitlib::Pin::is_branch) {
+                return Err(bad(e, gitlib::only_released(&b)));
             }
             let from = from(e, &joined(&part.path, &path), at);
             match wanted.iter_mut().find(|(f, _)| *f == from) {
