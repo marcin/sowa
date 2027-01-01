@@ -1,0 +1,170 @@
+// Uprawnienie może być tylko parametrem i nic go nie przesłania, więc wystarczy typ parametru. Lambdy schowanej
+// w liście analiza nie śledzi: taki program działa, tylko serwer wtedy czeka.
+
+// Funkcja, która może czekać albo mieć transakcję.
+type Waiter
+  name: String
+  imp: names.FnSource
+
+// known: na co czeka funkcja albo lambda ze zmiennej (`funkcja zmienna`), np. "api.post". name, params i path to
+// funkcja, po której teraz idziemy. inside: transakcja, w której stoi kod, np. "db.transaction". what: pierwsze
+// czekanie w tym, po czym teraz idziemy. Pusty tekst: nie ma.
+type Waits
+  known: Map<String, String>
+  name: String
+  params: List<Param>
+  path: String
+  inside: String
+  what: String
+  errors: List<Diag>
+
+fn check_waits(s: State) -> State
+  var all = []
+  for name in sort_by(keys(s.env.fns), x => x)
+    match names.find_fn(s.env, name)
+      names.FnEntry f =>
+        match f.imp
+          names.FnSource imp =>
+            if len(imp.decl.params.filter(p => cap_of(p.shape) == "Db" || len(waiting(cap_of(p.shape))) > 0)) > 0
+              all = all + [Waiter(name: name, imp: imp)]
+          names.NoFn => _ = f
+      NoKey => _ = name
+  var w = Waits(known: empty_map(), name: "", params: [], path: "", inside: "", what: "", errors: [])
+  // known tylko rośnie, więc pętla się kończy, a błędy z ostatniego przejścia są pełne.
+  var before = -1
+  while before < len(w.known)
+    before = len(w.known)
+    w = w with errors: []
+    for f in all
+      w = waiter(w, f)
+  return s with errors: s.errors + w.errors
+
+fn waiting(cap: String) -> List<String>
+  match cap
+    "Http" => return ["post", "get"]
+    "Mailer" => return ["send"]
+    "Tcp" => return ["open", "start_tls", "push", "ask", "more"]
+    "Clock" => return ["sleep"]
+    _ => return []
+
+fn waiter(w: Waits, f: Waiter) -> Waits
+  match f.imp.decl.body
+    Body b =>
+      start = w with name: f.name, params: f.imp.decl.params, path: f.imp.file.path, what: ""
+      return learned(steps_wait(start, b.steps), f.name)
+    NoBody => return w
+
+// Zapisuje, na co czeka funkcja albo zmienna. Zostaje pierwsze znalezione.
+fn learned(w: Waits, name: String) -> Waits
+  if w.what == "" || has_key(w.known, name)
+    return w
+  return w with known: put(w.known, name, w.what)
+
+// by: funkcja albo zmienna, przez którą program czeka; pusty tekst: żadna.
+fn found_wait(w: Waits, line: Int, by: String, what: String) -> Waits
+  var out = w
+  if w.inside != ""
+    var start = Text(en: what + " in " + w.inside, pl: what + " w " + w.inside)
+    if by != ""
+      start = Text(en: by + " in " + w.inside + " calls " + what, pl: by + " w " + w.inside + " wywołuje " + what)
+    var reason = Text(en: "the whole database would wait for another server; do it before or after the transaction", pl: "cała baza czekałaby na odpowiedź obcego serwera; zrób to przed transakcją albo po niej")
+    if at(split(what, "."), 1) == "sleep"
+      reason = Text(en: "the whole database would wait with the program; wait before or after the transaction", pl: "cała baza czekałaby razem z programem; poczekaj przed transakcją albo po niej")
+    out = out with errors: out.errors + [diag(w.path, line, Text(en: start.en + ": " + reason.en, pl: start.pl + ": " + reason.pl))]
+  if out.what == ""
+    out = out with what: what
+  return out
+
+fn steps_wait(w: Waits, steps: List<Stmt>) -> Waits
+  var out = w
+  for step in steps
+    match step
+      SetStmt x => out = set_wait(out, x)
+      ExprStmt x => out = expr_wait(out, x.value)
+      ReturnStmt x => out = maybe_wait(out, x.value)
+      IfStmt x =>
+        out = steps_wait(expr_wait(out, x.cond), x.then)
+        match x.otherwise
+          Body b => out = steps_wait(out, b.steps)
+          NoBody => _ = x
+      ForStmt x => out = steps_wait(expr_wait(out, x.list), x.body)
+      WhileStmt x => out = steps_wait(expr_wait(out, x.cond), x.body)
+      MatchStmt x =>
+        out = exprs_wait(out, x.subjects)
+        for arm in x.arms
+          out = steps_wait(out, arm.body)
+  return out
+
+fn set_wait(w: Waits, x: SetStmt) -> Waits
+  var out = expr_wait(w with what: "", x.value)
+  // Lambda z wnętrza transakcji ma już swój błąd.
+  if w.inside == ""
+    match x.value.kind
+      Lambda => out = learned(out, w.name + " " + x.name)
+      Ident => out = learned(out, w.name + " " + x.name)
+      _ => _ = x
+  if w.what == ""
+    return out
+  return out with what: w.what
+
+fn maybe_wait(w: Waits, e: MaybeExpr) -> Waits
+  match e
+    Expr x => return expr_wait(w, x)
+    NoExpr => return w
+
+fn exprs_wait(w: Waits, items: List<Expr>) -> Waits
+  var out = w
+  for x in items
+    out = expr_wait(out, x)
+  return out
+
+// name to nazwa w kodzie, a key klucz w known.
+fn known_wait(w: Waits, line: Int, name: String, key: String) -> Waits
+  what = get(w.known, key) as String or return w
+  return found_wait(w, line, name, what)
+
+fn expr_wait(w: Waits, e: Expr) -> Waits
+  match e.kind
+    Ident i => return known_wait(w, e.line, i.name, w.name + " " + i.name)
+    Call c => return exprs_wait(known_wait(w, e.line, c.name, c.name), c.args.map(a => a.value))
+    MethodCall m => return method_wait(expr_wait(w, m.object), m, e.line)
+    HtmlLit h =>
+      var out = w
+      for part in h.parts
+        match part
+          HtmlValue v => out = expr_wait(out, v.value)
+          HtmlText => _ = part
+      return out
+    ListLit l => return exprs_wait(w, l.items)
+    FieldOf f => return expr_wait(w, f.object)
+    NotOp n => return expr_wait(w, n.value)
+    Negate n => return expr_wait(w, n.value)
+    TryOp t => return expr_wait(w, t.value)
+    Binary b => return expr_wait(expr_wait(w, b.left), b.right)
+    IsType i => return expr_wait(w, i.value)
+    AsType a =>
+      out = expr_wait(w, a.value)
+      match a.alt
+        ValueAlt v => return expr_wait(out, v.value)
+        ReturnAlt r => return maybe_wait(out, r.value)
+        BlockAlt b => return steps_wait(out, b.steps)
+        NoAlt => return out
+    WithFields x => return exprs_wait(expr_wait(w, x.value), x.fields.map(f => f.value))
+    Lambda l =>
+      match l.body
+        ExprBody b => return expr_wait(w, b.value)
+        BlockBody b => return steps_wait(w, b.steps)
+    _ => return w
+
+fn method_wait(w: Waits, m: MethodCall, line: Int) -> Waits
+  var out = w
+  match m.object.kind
+    Ident i =>
+      what = i.name + "." + m.name
+      caps = w.params.filter(p => p.name == i.name).map(p => cap_of(p.shape))
+      if len(caps) > 0 && contains(waiting(at(caps, 0)), m.name)
+        out = found_wait(w, line, "", what)
+      else if m.name == "transaction" && w.inside == ""
+        out = w with inside: what
+    _ => _ = m
+  return exprs_wait(out, m.args.map(a => a.value)) with inside: w.inside

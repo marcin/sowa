@@ -54,6 +54,7 @@ mod solver;
 mod toml;
 mod uses;
 mod vm;
+mod waits;
 mod watch;
 
 use crate::runtime::{pl, tr};

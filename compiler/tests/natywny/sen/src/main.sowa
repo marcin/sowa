@@ -1,0 +1,2 @@
+fn main(terminal: Terminal, clock: Clock, real: Clock)
+  desc Zegar z `now` przesuwa się o czas snu i nie czeka, a zwykły czeka.

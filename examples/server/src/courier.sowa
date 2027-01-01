@@ -1,7 +1,7 @@
 desc
   Udawany kurier: obcy, powolny serwer, którego odgrywa ten sam program.
   Przyjmuje zlecenie od razu, a gotowe jest ono dopiero po 3 tyknięciach sekund (2–3 s).
-  Pytający nie ma sleep, więc pyta raz za razem, aż dostanie "gotowe".
+  Pytający pyta co 100 ms, aż dostanie "gotowe".
 
 type Zlecenie
   paczka: Int(α >= 0)

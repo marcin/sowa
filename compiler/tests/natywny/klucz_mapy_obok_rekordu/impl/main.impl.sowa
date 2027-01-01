@@ -1,0 +1,54 @@
+// Klucz z `keys` ma rodzaj znany dopiero w trakcie. Rekord przekazany obok niego nie może się przez to
+// przepisywać w całości przy każdym wywołaniu: 20 tys. wywołań po 20 tys. elementów trwałoby minuty.
+type Short = String(len(α) <= 6)
+
+type Pos = Int(α > 0)
+
+type Item
+  name: String
+  tags: List<String>
+
+type Store
+  places: Map<String, Int>
+  items: List<Item>
+
+fn find(s: Store, key: String) -> Item | NoKey
+  match get(s.places, key)
+    Int i => return at(s.items, i)
+    NoKey => return NoKey
+
+fn renamed(s: Store, key: String, tags: List<String>) -> Store
+  i = get(s.places, key) as Int or 0
+  return s with items: s.items.map(x => swapped(x, at(s.items, i).name, Item(name: key, tags: tags)))
+
+fn swapped(x: Item, old: String, new: Item) -> Item
+  if x.name == old
+    return new
+  return x
+
+fn checked(s: Store, n: Pos, key: Short) -> Int
+  return len(s.items) + n + len(key)
+
+fn main(terminal: Terminal)
+  var places = empty_map() as Map<String, Int>
+  var items = []
+  var i = 0
+  while i < 20000
+    places = put(places, "k" + to_string(i), i)
+    items = items + [Item(name: "n" + to_string(i), tags: ["t", to_string(i)])]
+    i = i + 1
+  store = Store(places: places, items: items)
+  var sum = 0
+  for key in keys(store.places)
+    match find(store, key)
+      Item x => sum = sum + len(x.tags)
+      NoKey => terminal.write("brak " + key + "\n")
+  terminal.write(to_string(sum) + "\n")
+  var kept = store
+  for key in keys(places).filter(k => len(k) < 3)
+    kept = renamed(kept, key, [key, "nowy"])
+  terminal.write(at(kept.items, 9).name + " " + at(store.items, 9).name + " " + join(at(kept.items, 9).tags, "+") + "\n")
+  for key in keys(places).filter(k => k == "k19999")
+    terminal.write(to_string(checked(store, 1, key)) + "\n")
+    // Typy sprawdzają się po kolei, więc błąd dotyczy liczby, a nie klucza.
+    terminal.write(to_string(checked(store, len(key) - 6, key + " za długi")) + "\n")

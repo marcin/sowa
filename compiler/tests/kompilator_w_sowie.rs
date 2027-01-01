@@ -32,6 +32,8 @@ mod html;
 mod literaly;
 #[path = "wspolne/only.rs"]
 mod only;
+#[path = "wspolne/transakcje.rs"]
+mod transakcje;
 #[path = "wspolne/watki.rs"]
 mod watki;
 
@@ -417,6 +419,7 @@ b2 = { type = "Http", fake = "dobra" }
             ],
         ),
         ("only-w-kodzie", super::only::ONLY),
+        ("czekanie-w-transakcji", super::transakcje::WAITS),
         ("zle-limity", &[("sowa.toml", LIMITS_TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE)]),
         ("watki", super::watki::BAD),
         (
