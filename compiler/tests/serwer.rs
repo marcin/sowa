@@ -507,8 +507,8 @@ fn bledy_kompilacji() {
         assert!(errs.len() == 1 && errs[0].starts_with(&format!("sowa.toml:7: [resources] web: {}", what)), "{}: {:?}", web, errs);
     }
     // Dalsze pola Request, dalsze odpowiedzi i błędy (linia w src/web.sowa, treść).
-    let code: [(&str, &str, &[(usize, &str)]); 8] = [
-        ("  headers: String\n", "", &[(4, "serwer nie zna pola Request.headers; są method, path, query i body")]),
+    let code: [(&str, &str, &[(usize, &str)]); 9] = [
+        ("  address: String\n", "", &[(4, "serwer nie zna pola Request.address; są method, path, query, body, headers i cookies")]),
         ("  path: Int\n", "", &[(4, "serwer daje w Request.path String, a pole ma typ Int")]),
         ("", " | Ok(body: Html, code: Int)", &[(5, "serwer nie wysyła pola Ok.code; treść stoi w polu body")]),
         ("", " | NoContent(body: String)", &[(5, "serwer nie wysyła pola NoContent.body; ta odpowiedź nie ma treści")]),
@@ -519,6 +519,14 @@ fn bledy_kompilacji() {
             " | Redirect(url: String)",
             &[(5, "serwer nie wysyła pola Redirect.url; adres stoi w polu to"), (5, "Redirect musi mieć pole to, czyli adres")],
         ),
+        (
+            "",
+            " | MethodNotAllowed(body: String)",
+            &[
+                (5, "serwer nie wysyła pola MethodNotAllowed.body; dozwolone metody stoją w polu allow"),
+                (5, "MethodNotAllowed musi mieć pole allow: List<Method>, czyli listę dozwolonych metod"),
+            ],
+        ),
         ("  path: String(len(value) > 0)\n  query: String\n", " | Ok(body: Html | Int | Request) | NoContent | Redirect(to: String)", &[]),
     ];
     for (i, (req, resp, want)) in code.iter().enumerate() {
@@ -526,9 +534,31 @@ fn bledy_kompilacji() {
         let want: Vec<String> = want.iter().map(|(n, m)| format!("src/web.sowa:{}: {}", n, m)).collect();
         assert_eq!(errs, want, "{}{}", req, resp);
     }
+    // Nagłówki i ciasteczka to rekordy, w których każde pole może nie przyjść.
+    let (headers, cookies) = ("\ntype Headers\n  authorization: String | NoField\n  cookie: String | NoField\n  wiek: Int | NoField\n  żółw: String\n", "\ntype Cookies\n  session: String\n");
+    let req = format!("  headers: Headers\n  cookies: Cookies\n{}{}", headers, cookies);
+    assert_eq!(
+        checked("rekordy", &["check"], OK, &req, " | Ok(body: Html, cookies: Cookies) | NoContent(cookies: String)"),
+        [
+            "src/web.sowa:9: Headers.cookie: ciasteczka są w Request.cookies, a nie w nagłówkach",
+            "src/web.sowa:10: Headers.wiek musi mieć typ String | NoField, bo żądanie może przyjść bez tego",
+            "src/web.sowa:11: Headers.żółw: nazwa nagłówka i ciasteczka ma tylko litery ASCII, cyfry i _",
+            "src/web.sowa:11: Headers.żółw musi mieć typ String | NoField, bo żądanie może przyjść bez tego",
+            "src/web.sowa:14: Cookies.session musi mieć typ String | NoField, bo żądanie może przyjść bez tego",
+            "src/web.sowa:16: NoContent.cookies musi być rekordem z polem na każdą nazwę, np. session: String | NoField",
+        ]
+    );
+    assert_eq!(
+        checked("nie-rekordy", &["check"], OK, "  headers: Map<String, String>\n  cookies: String\n", ""),
+        [
+            "src/web.sowa:4: Request.headers musi być rekordem z polem na każdą nazwę, np. authorization: String | NoField",
+            "src/web.sowa:5: Request.cookies musi być rekordem z polem na każdą nazwę, np. session: String | NoField",
+        ]
+    );
     // Nieznaną odpowiedź zgłasza miejsce, w którym dostaje ją serwer.
     let errs = checked("teapot", &["check"], OK, "", " | Teapot(body: Html)");
-    let all = "Ok, Created, NoContent, Redirect, BadRequest, NotFound, InternalServerError, BadGateway, Unavailable";
+    let all = "Ok, Created, Accepted, NoContent, Redirect, BadRequest, Unauthorized, Forbidden, NotFound, MethodNotAllowed, \
+        InternalServerError, BadGateway, Unavailable";
     assert_eq!(errs, [format!("impl/web.impl.sowa:2: serwer nie zna odpowiedzi Teapot; są {}", all)]);
 
     // Przestarzały backend dla Buna mówi, czego nie umie, zamiast odpowiadać inaczej.

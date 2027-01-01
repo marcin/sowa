@@ -520,30 +520,99 @@ fn check_mail_arg(s: State, param: String, value: Expr, line: Int) -> State
 
 fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State
   var out = s
+  var jars = []
   match names.find_type(s.env, "Request")
     names.TypeEntry t =>
       match t.decl.body
         RecordBody r =>
           for x in r.fields
             out = check_request_field(out, t.file.path, x)
+            if x.name == "cookies"
+              jars = add_jar(out.env, jars, x)
         Rhs => out = out
     NoKey => out = out
-  if len(args) == 0
-    return out
-  answer = lambda_type(out, at(args, 0).value, request) as TypeExpr or return out
-  for leaf in names.leaves(out.env, answer)
+  for leaf in answer_leaves(out, request, args)
     out = check_answer(out, leaf, line)
+    for x in answer_cookies(out.env, leaf)
+      jars = add_jar(out.env, jars, x)
+  for jar in jars
+    out = check_web_record(out, jar, false)
   return out
+
+fn answer_leaves(s: State, request: TypeExpr, args: List<Arg>) -> List<String>
+  if len(args) == 0
+    return []
+  answer = lambda_type(s, at(args, 0).value, request) as TypeExpr or return []
+  return names.leaves(s.env, answer)
+
+// Pole `cookies` odpowiedzi, którą serwer zna: jedno albo żadne.
+fn answer_cookies(env: names.Env, leaf: String) -> List<Field>
+  if not contains(responses(), own_name(leaf))
+    return []
+  found = names.find_variant(env, leaf) as names.VariantEntry or return []
+  return list_fields(found.fields).filter(x => x.name == "cookies")
+
+// Rekord z ciasteczkami, każdy raz.
+fn add_jar(env: names.Env, jars: List<String>, x: Field) -> List<String>
+  name = base(env, x.shape)
+  if not is_record(env, name) || contains(jars, name)
+    return jars
+  return jars + [name]
+
+// Rekord, którego pola to nagłówki albo ciasteczka.
+fn check_web_record(s: State, name: String, headers: Bool) -> State
+  found = names.find_type(s.env, name) as names.TypeEntry or return s
+  match found.decl.body
+    RecordBody r =>
+      var out = s
+      for x in r.fields
+        out = check_web_field(out, found.file.path, name + "." + x.name, x, headers)
+      return out
+    Rhs => return s
+
+fn check_web_field(s: State, file: String, full: String, x: Field, headers: Bool) -> State
+  var out = s
+  if not matches(x.name, "^[A-Za-z0-9_]+$")
+    out = err_in(out, file, x.line, Text(
+      en: full + ": the name of a header or cookie has only ASCII letters, digits and _",
+      pl: full + ": nazwa nagłówka i ciasteczka ma tylko litery ASCII, cyfry i _",
+    ))
+  if headers && lower(x.name) == "cookie"
+    out = err_in(out, file, x.line, Text(
+      en: full + ": cookies are in Request.cookies, not in the headers",
+      pl: full + ": ciasteczka są w Request.cookies, a nie w nagłówkach",
+    ))
+  if contains(["String | NoField", "NoField | String"], names.type_text(x.shape))
+    return out
+  return err_in(out, file, x.line, Text(
+    en: full + " must have the type String | NoField, because a request may come without it",
+    pl: full + " musi mieć typ String | NoField, bo żądanie może przyjść bez tego",
+  ))
+
+fn check_is_web_record(s: State, file: String, owner: String, x: Field) -> State
+  if is_record(s.env, base(s.env, x.shape))
+    return s
+  var example = "session: String | NoField"
+  if x.name == "headers"
+    example = "authorization: String | NoField"
+  return err_in(s, file, x.line, Text(
+    en: owner + "." + x.name + " must be a record with a field for each name, e.g. " + example,
+    pl: owner + "." + x.name + " musi być rekordem z polem na każdą nazwę, np. " + example,
+  ))
 
 fn check_request_field(s: State, file: String, x: Field) -> State
   if x.name == "method"
     if names.leaves(s.env, x.shape) == names.leaves(s.env, names.named("Method"))
       return s
     return wrong_request(s, file, x, "Method")
+  if x.name == "headers"
+    return check_web_record(check_is_web_record(s, file, "Request", x), base(s.env, x.shape), true)
+  if x.name == "cookies"
+    return check_is_web_record(s, file, "Request", x)
   if not contains(["path", "query", "body"], x.name)
     return err_in(s, file, x.line, Text(
-      en: "the server does not know the field Request." + x.name + "; it knows method, path, query and body",
-      pl: "serwer nie zna pola Request." + x.name + "; są method, path, query i body",
+      en: "the server does not know the field Request." + x.name + "; it knows method, path, query, body, headers and cookies",
+      pl: "serwer nie zna pola Request." + x.name + "; są method, path, query, body, headers i cookies",
     ))
   if base(s.env, x.shape) == "String"
     return s
@@ -557,7 +626,10 @@ fn wrong_request(s: State, file: String, x: Field, gives: String) -> State
 
 // Nazwy odpowiedzi, które serwer umie wysłać.
 fn responses() -> List<String>
-  return ["Ok", "Created", "NoContent", "Redirect", "BadRequest", "NotFound", "InternalServerError", "BadGateway", "Unavailable"]
+  return [
+    "Ok", "Created", "Accepted", "NoContent", "Redirect", "BadRequest", "Unauthorized", "Forbidden", "NotFound",
+    "MethodNotAllowed", "InternalServerError", "BadGateway", "Unavailable",
+  ]
 
 fn check_answer(s: State, leaf: String, line: Int) -> State
   name = own_name(leaf)
@@ -576,6 +648,10 @@ fn check_answer(s: State, leaf: String, line: Int) -> State
       en: "this response has no body",
       pl: "ta odpowiedź nie ma treści",
     ))
+    "MethodNotAllowed" => return check_answer_fields(s, leaf, found, "allow", Text(
+      en: "the allowed methods go in the field allow",
+      pl: "dozwolone metody stoją w polu allow",
+    ))
     _ => return check_answer_fields(s, leaf, found, "body", Text(
       en: "the body goes in the field body",
       pl: "treść stoi w polu body",
@@ -585,7 +661,7 @@ fn check_answer_fields(s: State, leaf: String, found: names.VariantEntry, own: S
   fields = list_fields(found.fields)
   var out = s
   for x in fields
-    if x.name != own
+    if x.name != own && x.name != "cookies"
       out = err_in(out, found.file, x.line, Text(
         en: "the server does not send the field " + leaf + "." + x.name + "; " + hint.en,
         pl: "serwer nie wysyła pola " + leaf + "." + x.name + "; " + hint.pl,
@@ -595,6 +671,14 @@ fn check_answer_fields(s: State, leaf: String, found: names.VariantEntry, own: S
       en: leaf + " must have the field to, which is the address",
       pl: leaf + " musi mieć pole to, czyli adres",
     ))
+  if own == "allow" && len(fields.filter(x => x.name == "allow" && names.type_text(x.shape) == "List<Method>")) == 0
+    out = err_in(out, found.file, found.line, Text(
+      en: leaf + " must have the field allow: List<Method>, which lists the allowed methods",
+      pl: leaf + " musi mieć pole allow: List<Method>, czyli listę dozwolonych metod",
+    ))
+  for x in fields
+    if x.name == "cookies"
+      out = check_is_web_record(out, found.file, leaf, x)
   for x in fields
     if x.name == "body" && contains(names.leaves(out.env, x.shape), "Bytes")
       out = err_in(out, found.file, x.line, Text(

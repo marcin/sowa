@@ -296,7 +296,30 @@ b2 = { type = "Http", fake = "dobra" }
     const CAPS_CODE: &str = "fn ask(db: Tcp, web: Http, clock: Clock) -> Bytes | TcpError\n  return db.ask(to_bytes(\"a\"))\n\nfn bad(base: Db, mail: Mailer, files: Files, t: Terminal)\n  t.write(\"\")\n\nfn answer(sent: Bytes) -> Bytes\n  return sent\n";
     const TCP_APP: &str = "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Tcp\", url = \"x://host:1\", only = [\"main\"] }\nother = { type = \"Tcp\", url = \"x://host:1\", only = [\"lib\", \"nie_ma\"] }\n\n[libraries]\nlib = { path = \"lib\" }\n";
 
+    // Serwer z błędami w nagłówkach, ciasteczkach i odpowiedziach.
+    const WEB_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\" }\n";
+    const WEB_CODE: &str = "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  return Accepted\n";
+
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        (
+            "naglowki",
+            &[
+                ("sowa.toml", WEB_TOML),
+                (
+                    "src/web.sowa",
+                    "type Headers\n  authorization: NoField | String\n  Cookie: String | NoField\n  wiek: Int | NoField\n  größe: String\n  long: String(len(value) > 0) | NoField\n\ntype Cookies\n  session: String\n  cookie: String | NoField\n\ntype Jar\n  a: String | NoField | NoValue\n\ntype Request\n  adres: String\n  headers: Headers\n  cookies: Cookies\n\ntype Response = Ok(cookies: Cookies, body: Bytes, kod: Int) | NoContent(cookies: String) | Accepted\n  | Redirect(to: String, cookies: Jar) | NotFound(cookies: Jar | NoValue) | MethodNotAllowed(body: String)\n  | Forbidden(allow: List<Method>) | Unauthorized(body: String, cookies: List<Cookies>) | Teapot\n\nfn main(web: Server)\n\nfn handle(req: Request) -> Response\n",
+                ),
+                ("impl/web.impl.sowa", WEB_CODE),
+            ],
+        ),
+        (
+            "naglowki-bez-rekordu",
+            &[
+                ("sowa.toml", WEB_TOML),
+                ("src/web.sowa", "type Kind = A | B\n\ntype Request\n  headers: Map<String, String>\n  cookies: Kind\n\ntype Response = MethodNotAllowed(allow: List<String>) | Accepted(cookies: Kind)\n\nfn main(web: Server)\n"),
+                ("impl/web.impl.sowa", "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  return MethodNotAllowed(allow: [])\n"),
+            ],
+        ),
         (
             "wariant-wbudowany",
             &[

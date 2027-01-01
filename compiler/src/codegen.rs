@@ -56,13 +56,16 @@ pub fn project_not_in_bun(p: &Project, env: &Env) -> Vec<Diag> {
         return out;
     }
     if let Some((TypeDecl { body: TypeBody::Record(fs), .. }, f)) = env.types.get("Request") {
-        out.extend(fs.iter().filter(|x| x.name == "query").map(|x| no_bun(&f.path, x.line, tr("the field Request.query", "pola Request.query"))));
+        let new = fs.iter().filter(|x| ["query", "headers", "cookies"].contains(&x.name.as_str()));
+        out.extend(new.map(|x| no_bun(&f.path, x.line, &t!("the field Request.{}", "pola Request.{}", x.name))));
     }
     for (name, code) in crate::runtime::RESPONSES {
         let Some(v) = env.variants.get(name) else { continue };
-        if [201, 204, 500, 503].contains(&code) {
+        if [201, 202, 204, 401, 403, 405, 500, 503].contains(&code) {
             out.push(no_bun(&v.file, v.line, &t!("the response {}", "odpowiedzi {}", name)));
         }
+        let cookies = v.fields.into_iter().flatten().find(|x| x.name == "cookies");
+        out.extend(cookies.map(|x| no_bun(&v.file, x.line, &t!("the field {}.cookies", "pola {}.cookies", name))));
         let body = v.fields.into_iter().flatten().find(|x| x.name == "body" && env.leaves(&x.ty) != ["Html"]);
         out.extend(body.map(|x| no_bun(&v.file, x.line, &t!("the response {} with a body other than Html", "odpowiedzi {} z treścią inną niż Html", name))));
     }

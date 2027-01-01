@@ -468,7 +468,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `Bytes` w `body`: z samych bajtów nie wynika rodzaj pliku. Dziś to błąd kompilacji.
 - **Odpowiedzi serwera z gotowej listy (2026-12-28).** `Created`, `NoContent` i `InternalServerError` nazywają się jak kody HTTP, a nieznana nazwa to błąd kompilacji. Wcześniej nieznany wariant dawał po cichu 500, także `Unavailable` w invoices. Odrzucone:
   - `Response(status: 201, body: …)`: z typu w `src/` nie widać, co serwer może odpowiedzieć,
-  - `MethodNotAllowed(allow: List<Method>)`: lista metod powtarzałaby tabelę adresów z `match`. Zła metoda na znanym adresie daje 404.
+  - `MethodNotAllowed(allow: List<Method>)`: lista metod powtarzałaby tabelę adresów z `match`. Zła metoda na znanym adresie daje 404. [Zmienione w 2027](rationale-2027.md#nagłówki-i-ciasteczka-2027-01-01), bo wymaga tego MCP.
 - **`query` jako tekst (2026-12-28).** Czyta się go jak formularz: `req.query as TaskFilter or …`. Odrzucone: `query: Map<String, String>`, bo typ rekordu sprawdza nazwy i wartości, a słownik nie.
 - **`cors` i `static` w `sowa.toml` (2026-12-28).** To, czy obca strona może wołać serwer i jaki katalog widzi świat, zatwierdza człowiek razem z adresem serwera. Odrzucone:
   - nagłówki CORS w programie: agent mógłby otworzyć API w nieczytanym `impl/`, a obsługę `OPTIONS` pisałoby się w każdym programie,
@@ -691,7 +691,7 @@ Czego brakuje:
 | ~~uprawnienie `Server`~~ | `web = { type = "Server", listen = "0.0.0.0:8080" }` | **w specyfikacji** ([Serwer](design.md#serwer)); przy Deno to kolejny adres w `--allow-net` |
 | ~~testy funkcji z uprawnieniami~~ | `post_invoice` bez `example` | **w specyfikacji** ([`[resources.test]`](design.md#zasoby-w-testach-resourcestest)); w fakturownia_web cały przepływ przez `handle` jest testem w instrukcji |
 | zapytania do bazy | `find_invoice` bez ciała | `get` i `all` są **w specyfikacji** ([Baza](design.md#baza)): typowane i zawsze parametryzowane (bez SQL injection), wiersz zamieniany na rekord z warunkami. Zostają filtr, sortowanie i liczenie po stronie bazy |
-| sesje, logowanie, CSRF | nie ma | dziś każdy może wystawić fakturę; potrzeba ciasteczek w `Request` i `Response`, `Random` na tokeny i hashowania haseł (biblioteka spoza Sowy, `extern fn`) |
+| sesje, logowanie, CSRF | nie ma | dziś każdy może wystawić fakturę; [ciasteczka i ochrona przed obcą stroną](design.md#nagłówki-i-ciasteczka) są **w specyfikacji**, a brakuje losowych kluczy i hashowania haseł (biblioteka spoza Sowy, `extern fn`) |
 | `as` na unii | `parse_int(year) as Int(α >= 2000)` | `as` zawęża `Int \| NotANumber` do `Int` z warunkiem |
 
 Przy okazji wyszedł słaby typ. Naturalna `property route(Get, invoice_path(number)) == ShowInvoice(number: number)` nie przejdzie, bo `InvoiceNumber` wymaga tylko prefiksu „FV/”: generator poda np. `"FV/x"`, a `route` zwróci `UnknownPath`. Typ powinien opisywać cały format, np. `matches(α, "FV/[0-9]{4}/[0-9]{4,}")`. W invoices tego nie poprawiono, bo to zmiana w numeracji, której kod czyta człowiek. W fakturownia_web typ opisuje już cały format i `property` przechodzi. To dobry argument za `property`: jedna linia pokazała lukę w specyfikacji, której nie wychwycił żaden przykład.
@@ -1241,7 +1241,7 @@ Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
 - **Zapis do bazy w `example`:** linia `db.save(…)` jest sprawdzeniem bez wyniku, więc test nie przechodzi, a `x = db.save(…)` to błąd kompilacji. Dane do przykładu musi przygotować funkcja programu. Propozycja: metoda uprawnienia, która nie ma wyniku, może stać w przykładzie jako zwykła instrukcja.
 - **`match` na liście z błędem:** wynik `List<Task> | DbError` nie ma wzorca dla listy (`List<Task> tasks =>`), więc trzeba użyć `try` albo `as List<Task> or …`. Dodać taki wzorzec?
 - **`%XX` w ścieżce:** `segments` zostawia `%20`, więc nazwy ze spacją albo polskimi znakami trzeba rozwinąć samemu. Propozycja: `segments` rozwija `%XX` w każdej części po podzieleniu ścieżki.
-- **Aplikacja webowa:** co zostało z [próby](#aplikacja-webowa): sesje i logowanie (ciasteczka i inne nagłówki w `Request` i `Response`), filtr i sortowanie po stronie bazy, przesyłanie plików i `Bytes` w odpowiedzi, np. PDF.
+- **Aplikacja webowa:** co zostało z [próby](#aplikacja-webowa): logowanie (losowy klucz sesji i hashowanie haseł), filtr i sortowanie po stronie bazy, przesyłanie plików i `Bytes` w odpowiedzi, np. PDF.
 - **Kod użytkowników:** czy kompilacja cudzego kodu Sowy na serwerze albo do WASM to osobny tryb kompilatora (bez `main`, bez `[resources]`, z limitami)? Czy pierwszy backend (TS) wystarczy do czasu WASM? Jakie domyślne limity fuel i pamięci? Czy użytkownik widzi błędy kompilatora po polsku? Zob. [Kod użytkowników](#kod-użytkowników).
 - **Z przykładu [ttfx_decrypt](../examples/ttfx_decrypt/)** (propozycje, kompilator już je obsługuje; szczegóły w [README](../examples/ttfx_decrypt/README.md#propozycje-do-decyzji)):
   - `while warunek` z blokiem: przyjąć, czy wystarczy `for` po zakresie i rekurencja?

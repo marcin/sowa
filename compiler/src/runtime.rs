@@ -3353,6 +3353,9 @@ pub fn eq(a: &V, b: &V) -> bool {
     }
 }
 
+// Typy pól `headers` i `cookies` z Request. W opisie błędu nie widać, co w nich jest, bo bywają tam klucze i hasła.
+static PRIVATE: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+
 // Wartość parametru przy błędzie: jak show, ale krótko, bo lista może mieć miliony elementów. `end` to długość
 // `out`, po której zamiast reszty jest `…`.
 fn brief(out: &mut String, end: usize, x: &V) {
@@ -3396,6 +3399,10 @@ fn brief(out: &mut String, end: usize, x: &V) {
                 brief(out, end, v);
             });
             out.push(')');
+        }
+        V::Rec(o) if PRIVATE.get().is_some_and(|p| p.contains(&o.n)) => {
+            out.push_str(o.n);
+            out.push_str("(…)");
         }
         V::Rec(o) | V::Var(o) if !o.f.is_empty() => {
             out.push_str(o.n);
@@ -4812,6 +4819,14 @@ fn pct_decode(x: &str, form: bool) -> Option<String> {
         i += 1;
     }
     String::from_utf8(out).ok()
+}
+
+// Bajty, których `keep` nie przepuszcza, idą jako %XX.
+#[cfg(not(sowa_mini))]
+fn pct_into(out: &mut String, x: &str, keep: impl Fn(u8) -> bool) {
+    for b in x.bytes() {
+        if keep(b) { out.push(b as char) } else { let _ = write!(out, "%{:02X}", b); }
+    }
 }
 
 // buyer_name=Firma&lines[0].name=Usługa → {buyer_name: "Firma", lines: {"0": {name: "Usługa"}}}
@@ -9349,18 +9364,26 @@ const HTTP_LOG: u64 = 20;
 // żądanie przedłuża wspólny zapis o swój czas.
 const HTTP_HOLD: std::time::Duration = std::time::Duration::from_millis(1);
 
+// Najdłuższe ciasteczko (nazwa i wartość) i najdłuższy czas w sekundach, jakie przyjmują przeglądarki.
+const COOKIE_MAX: usize = 4096;
+const COOKIE_AGE: u32 = 400 * 24 * 60 * 60;
+
 const HTML: &str = "text/html; charset=utf-8";
 const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json";
 
 // Wariant Response → kod HTTP.
-pub const RESPONSES: [(&str, u16); 9] = [
+pub const RESPONSES: [(&str, u16); 13] = [
     ("Ok", 200),
     ("Created", 201),
+    ("Accepted", 202),
     ("NoContent", 204),
     ("Redirect", 303),
     ("BadRequest", 400),
+    ("Unauthorized", 401),
+    ("Forbidden", 403),
     ("NotFound", 404),
+    ("MethodNotAllowed", 405),
     ("InternalServerError", 500),
     ("BadGateway", 502),
     ("Unavailable", 503),
@@ -9370,9 +9393,12 @@ fn http_reason(code: u16) -> &'static str {
     match code {
         200 => "OK",
         201 => "Created",
+        202 => "Accepted",
         204 => "No Content",
         303 => "See Other",
         400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         411 => "Length Required",
@@ -9411,10 +9437,86 @@ struct HttpReq<'a> {
     method: &'a str,
     path: &'a str,
     query: &'a str,
+    // Wiersze nagłówków, razem z pustym na końcu.
+    head: &'a [u8],
     body: &'a str,
     // HTTP/1.1; w HTTP/1.0 o połączeniu, które zostaje otwarte, trzeba napisać w odpowiedzi.
     v11: bool,
     keep: bool,
+}
+
+#[cfg(not(sowa_mini))]
+impl<'a> HttpReq<'a> {
+    // Wartości nagłówka. `_` w nazwie pola to `-`. Nagłówek, który sam ma w nazwie `_`, nie pasuje do niczego, bo za
+    // reverse proxy klient mógłby nim udać nagłówek od tego proxy.
+    fn lines<'n>(&self, name: &'n str) -> impl Iterator<Item = &'a [u8]> + use<'a, 'n> {
+        let same = move |k: &[u8]| k.len() == name.len() && k.iter().zip(name.bytes()).all(|(k, n)| if n == b'_' { *k == b'-' } else { k.eq_ignore_ascii_case(&n) });
+        self.head.split(|&c| c == b'\n').filter_map(move |l| {
+            let colon = l.iter().position(|&c| c == b':')?;
+            same(&l[..colon]).then(|| l[colon + 1..].trim_ascii())
+        })
+    }
+
+    // Powtórzony nagłówek to jedna wartość z przecinkami.
+    fn header(&self, name: &str) -> Option<String> {
+        self.lines(name).map(|v| String::from_utf8_lossy(v).into_owned()).reduce(|a, b| a + ", " + &b)
+    }
+
+    // Pierwsze ciasteczko o tej nazwie, zapisane jak w `set_cookies`.
+    fn cookie(&self, name: &str) -> Option<String> {
+        let v = self.lines("cookie").flat_map(|l| l.split(|&c| c == b';')).find_map(|x| x.trim_ascii().strip_prefix(name.as_bytes())?.strip_prefix(b"="))?;
+        pct_decode(std::str::from_utf8(v).ok()?, false)
+    }
+
+    // Żądanie, które wysłała strona spod innego adresu niż serwer. Przeglądarka mówi o tym w Sec-Fetch-Site, starsza
+    // tylko w Origin. Program, który nie jest przeglądarką, zwykle nie wysyła żadnego z nich.
+    fn foreign(&self, cors: Option<&str>) -> bool {
+        let origin = self.header("origin");
+        if cors.is_some_and(|c| c == "*" || origin.as_deref() == Some(c)) {
+            return false;
+        }
+        match (self.header("sec-fetch-site"), origin) {
+            (Some(site), _) => site != "same-origin" && site != "none",
+            (None, Some(o)) => {
+                let host = self.header("host").unwrap_or_default();
+                o.split_once("://").is_none_or(|(_, at)| !at.eq_ignore_ascii_case(&host))
+            }
+            (None, None) => false,
+        }
+    }
+
+    // Strona otwarta bez HTTPS na tym samym komputerze.
+    fn on_localhost(&self) -> bool {
+        self.header("origin").is_some_and(|o| {
+            ["http://localhost", "http://127.0.0.1", "http://[::1]"].iter().any(|x| o.strip_prefix(x).is_some_and(|port| port.is_empty() || port.starts_with(':')))
+        })
+    }
+
+    // Nagłówki, które ustawiają w przeglądarce to, co program podał w polu `cookies`. Ciasteczko, które przeglądarka już
+    // ma, nie idzie drugi raz: żądanie trwające obok mogło je w tym czasie zmienić.
+    fn set_cookies(&self, o: &Obj, more: &mut String) -> Result<(), Ctl> {
+        let Some(V::Rec(all)) = o.get("cookies") else { return Ok(()) };
+        for (k, v) in &all.f {
+            let new = if let V::Str(t) = v { Some(&**t) } else { None };
+            if self.cookie(k).as_deref() == new {
+                continue;
+            }
+            if more.is_empty() {
+                // Wspólny bufor po drodze nie może zapamiętać czyjegoś ciasteczka.
+                more.push_str("Cache-Control: no-store\r\n");
+            }
+            let _ = write!(more, "Set-Cookie: {}=", k);
+            let at = more.len();
+            pct_into(more, new.unwrap_or_default(), |b| matches!(b, b'!'..=b'~') && !b"%\",;\\".contains(&b));
+            if more.len() - at + k.len() > COOKIE_MAX {
+                return terr(t!("the cookie {} is longer than {} bytes, so the browser would not keep it", "ciasteczko {} ma ponad {} bajtów, więc przeglądarka by go nie zapamiętała", k, COOKIE_MAX));
+            }
+            let _ = write!(more, "; Path=/; Max-Age={}; HttpOnly; SameSite=Lax", if new.is_some() { COOKIE_AGE } else { 0 });
+            // Safari nie przyjmuje ciasteczka z `Secure` na localhost bez HTTPS.
+            more.push_str(if self.on_localhost() { "\r\n" } else { "; Secure\r\n" });
+        }
+        Ok(())
+    }
 }
 
 enum Got<'a> {
@@ -9434,7 +9536,7 @@ fn http_parse(b: &[u8]) -> Got<'_> {
     let start = if b.starts_with(b"\r\n") { 2 } else { 0 };
     let part = || if b.len() - start > HTTP_MAX_HEAD { Got::Bad(431) } else { Got::Part(0, false) };
     let mut at = start;
-    let mut first = None;
+    let (mut first, mut head) = (None, start);
     let (mut len, mut hosts, mut keep, mut close, mut expect) = (None, 0, false, false, false);
     loop {
         // Wiersz kończy się CRLF. Inny znak sterujący niż tabulator to błąd, także samo CR i samo LF.
@@ -9453,6 +9555,7 @@ fn http_parse(b: &[u8]) -> Got<'_> {
             if first.is_none() {
                 return Got::Bad(400);
             }
+            head = at;
             continue;
         }
         if l.is_empty() {
@@ -9490,8 +9593,9 @@ fn http_parse(b: &[u8]) -> Got<'_> {
         return Got::Bad(413);
     }
     let Some(body) = b.get(at..at + len) else { return Got::Part(at + len, expect && v11) };
+    let head = &b[head..at];
     let Ok(body) = std::str::from_utf8(body) else { return Got::Bad(400) };
-    Got::Whole(HttpReq { method, path, query, body, v11, keep: !close && (v11 || keep) }, at + len)
+    Got::Whole(HttpReq { method, path, query, head, body, v11, keep: !close && (v11 || keep) }, at + len)
 }
 
 // Pierwszy wiersz żądania: metoda, ścieżka, zapytanie i czy to HTTP/1.1.
@@ -9913,6 +10017,8 @@ struct Srv<'a> {
     sec: i64,
     date: String,
     cors: String,
+    // Nagłówki, które czyta program: „, Authorization”. Strona spod adresu z `cors` może je wysłać.
+    reads: String,
     // Wspólny zapis: kto czeka na zatwierdzenie, od kiedy i ile tekstu było wtedy w logu.
     held: Vec<Held>,
     since: std::time::Instant,
@@ -10411,11 +10517,17 @@ impl Srv<'_> {
             // Przeglądarka pyta tak o zgodę, zanim wyśle żądanie ze strony spod innego adresu.
             "OPTIONS" if self.site.cors.is_some() => {
                 let more = "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE\r\n\
-                    Access-Control-Allow-Headers: Content-Type\r\nAccess-Control-Max-Age: 600\r\n";
-                return Ok(Ok(self.reply(204, more, "", b"", Some(r))));
+                    Access-Control-Max-Age: 600\r\nAccess-Control-Allow-Headers: Content-Type";
+                let more = format!("{}{}\r\n", more, self.reads);
+                return Ok(Ok(self.reply(204, &more, "", b"", Some(r))));
             }
             _ => return Ok(Ok(self.reply(405, "Allow: GET, HEAD, POST, PUT, PATCH, DELETE\r\n", "", b"", Some(r)))),
         };
+        if method != "Get" && r.foreign(self.site.cors) {
+            let why = tr("This request comes from a page at another address. To let it in, set cors in sowa.toml.",
+                "To żądanie przyszło ze strony spod innego adresu. Żeby ją wpuścić, ustaw cors w sowa.toml.");
+            return Ok(Ok(self.reply(403, "", TEXT, why.as_bytes(), Some(r))));
+        }
         if method == "Get" {
             if let Some((ctype, data)) = self.site.public.and_then(|p| p.file(r.path)) {
                 return Ok(Ok(self.reply(200, "", ctype, &data, Some(r))));
@@ -10435,13 +10547,16 @@ impl Srv<'_> {
         let req = self.req.clone();
         let Ty::Rec(n, fs) = &*req else { return terr(tr("Request is not a record", "Request nie jest rekordem")) };
         let mut given = Vec::with_capacity(fs.len());
-        for (k, _) in fs.iter() {
+        for (k, t) in fs.iter() {
             given.push((*k, match *k {
                 "method" => vsing(method),
                 "path" => s(r.path),
                 "query" => s(r.query),
                 "body" => s(if method == "Get" { "" } else { r.body }),
-                k => return terr(t!("the server does not know the field {}.{} (it has method, path, query and body)", "serwer nie zna pola {}.{} (są method, path, query i body)", n, k)),
+                "headers" => found(t, |k| r.header(k))?,
+                "cookies" => found(t, |k| r.cookie(k))?,
+                k => return terr(t!("the server does not know the field {}.{} (it has method, path, query, body, headers and cookies)",
+                    "serwer nie zna pola {}.{} (są method, path, query, body, headers i cookies)", n, k)),
             }));
         }
         let v = V::Rec(Rc::new(Obj { n, f: build(n, fs, given)? }));
@@ -10465,25 +10580,31 @@ impl Srv<'_> {
             _ => None,
         };
         let Some((o, code)) = code else { return terr(t!("the server does not know the response {}", "serwer nie zna odpowiedzi {}", show(&res))) };
+        let mut more = String::new();
+        r.set_cookies(o, &mut more)?;
         if code == 303 {
             // Znaki, które w nagłówku są niedozwolone, w tym koniec wiersza, idą jako %XX.
-            let mut to = String::from("Location: ");
-            for b in o.get("to").map(disp).unwrap_or_default().bytes() {
-                match b {
-                    b'!'..=b'~' => to.push(b as char),
-                    b => write!(to, "%{:02X}", b).unwrap_or(()),
-                }
-            }
-            to.push_str("\r\n");
-            return Ok(self.reply(code, &to, "", b"", Some(r)));
+            more.push_str("Location: ");
+            pct_into(&mut more, &o.get("to").map(disp).unwrap_or_default(), |b| matches!(b, b'!'..=b'~'));
+            more.push_str("\r\n");
         }
-        Ok(match o.get("body") {
-            None => self.reply(code, "", "", b"", Some(r)),
-            Some(V::Html(h)) => self.reply(code, "", HTML, h.as_bytes(), Some(r)),
-            Some(V::Str(t)) => self.reply(code, "", TEXT, t.as_bytes(), Some(r)),
+        if code == 401 {
+            more.push_str("WWW-Authenticate: Bearer\r\n");
+        }
+        if let (405, Some(V::List(all))) = (code, o.get("allow")) {
+            let names = all.iter().map(|m| match disp(m).to_ascii_uppercase() {
+                m if m == "GET" => "GET, HEAD".into(),
+                m => m,
+            });
+            let _ = write!(more, "Allow: {}\r\n", names.collect::<Vec<String>>().join(", "));
+        }
+        Ok(match o.get("body").filter(|_| code != 303) {
+            None => self.reply(code, &more, "", b"", Some(r)),
+            Some(V::Html(h)) => self.reply(code, &more, HTML, h.as_bytes(), Some(r)),
+            Some(V::Str(t)) => self.reply(code, &more, TEXT, t.as_bytes(), Some(r)),
             Some(v) => {
                 json_into(json, v)?;
-                self.reply(code, "", JSON, json.as_bytes(), Some(r))
+                self.reply(code, &more, JSON, json.as_bytes(), Some(r))
             }
         })
     }
@@ -10509,6 +10630,23 @@ impl Srv<'_> {
         }
         code
     }
+}
+
+// Rekord, do którego prowadzi typ.
+#[cfg(not(sowa_mini))]
+fn record_of(t: &T) -> Option<(&'static str, &Fields)> {
+    match &**t {
+        Ty::Ref(n, t) => record_of(known(n, t).ok()?),
+        Ty::Named(_, t) => record_of(t),
+        Ty::Rec(n, fs) => Some((n, fs)),
+        _ => None,
+    }
+}
+// Request.headers albo Request.cookies: rekord z tym, co znajdzie `find`. Reszta pól to NoField.
+#[cfg(not(sowa_mini))]
+fn found(t: &T, find: impl Fn(&str) -> Option<String>) -> R {
+    let Some((n, fs)) = record_of(t) else { return terr(t!("{} is not a record", "{} nie jest rekordem", tname(t))) };
+    Ok(V::Rec(Rc::new(Obj { n, f: fs.iter().map(|(k, _)| (*k, find(k).map_or_else(|| vsing(NO_FIELD), |x| s(&x)))).collect() })))
 }
 
 // Wiersz w logu serwera.
@@ -10583,6 +10721,14 @@ fn serve(site: Site, handler: &V) -> R {
         Some(t) => t,
         None => lookup("HttpRequest")?,
     };
+    let mut reads = String::new();
+    if let Ty::Rec(_, fs) = &*req {
+        let part = |what| fs.iter().find(|(k, _)| *k == what).and_then(|(_, t)| record_of(t));
+        for (k, _) in part("headers").map(|r| r.1).into_iter().flatten() {
+            reads = reads + ", " + &k.replace('_', "-");
+        }
+        let _ = PRIVATE.set([part("headers"), part("cookies")].into_iter().flatten().map(|r| r.0).collect());
+    }
     SERVING.set(true);
     // Połączenie, którego program używał przed `serve`, dostaną żądania.
     tcp::over(crew::me());
@@ -10602,6 +10748,7 @@ fn serve(site: Site, handler: &V) -> R {
         json: String::new(),
         sec: -1,
         date: String::new(),
+        reads,
         cors: site.cors.map(|a| format!("Access-Control-Allow-Origin: {}\r\n", a)).unwrap_or_default(),
         held: vec![],
         since: now,
