@@ -76,7 +76,13 @@ impl Server {
         (text(&self.log), text(&self.err))
     }
     pub fn open(&self) -> Client {
-        let c = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let mut c = None;
+        // Gdy inne programy zużyły wszystkie porty (with_ports), czeka na wolny.
+        wait_for("wolny port", || {
+            c = Some(TcpStream::connect(("127.0.0.1", self.port)));
+            !matches!(&c, Some(Err(e)) if e.kind() == std::io::ErrorKind::AddrNotAvailable)
+        });
+        let c = c.unwrap().unwrap();
         c.set_nodelay(true).unwrap();
         c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         Client(BufReader::new(c))
