@@ -601,6 +601,12 @@ fn builtin(c: Ctx, s: Low, e: Expr, name: String, arity: Int, items: List<Expr>)
       m = ex(c, s, at(items, 0))
       v = m.value
       return number_call(c, m.state, name, v)
+    if name == "parse_ints"
+      m = ex(c, s, at(items, 0))
+      v = m.value
+      if v.kind is KText
+        return builtin_ints(c, m.state, note_key(e.id, 3), v)
+      return builtin_dyn(c, m.state, name, arity, [v])
   if len(items) != 2
     return builtin_rest(c, s, name, arity, items)
   x = at(items, 0)
@@ -619,6 +625,11 @@ fn builtin(c: Ctx, s: Low, e: Expr, name: String, arity: Int, items: List<Expr>)
     d = dyn_call(c, m.state, "b_" + name + "_", [a, b])
     v = d.value
     return coerce(c, d.state, v, KInt)
+  if name == "min" || name == "max"
+    m = pair(c, s, x, y)
+    a = m.left
+    b = m.right
+    return one_of(c, m.state, name, a, b)
   if name == "get" && moves.takes_value(x, s.moved)
     m = take_value(c, s, x, y)
     match m.value
@@ -745,6 +756,37 @@ fn builtin_parse(c: Ctx, s: Low, vs: List<Val>, v: Val) -> MadeVal
   w = owned(c, call(c, out.state, "s_parse", [o, a]), KDyn, AtMemory(at: to))
   got = w.value
   return MadeVal(state: all_done(w.state, vs), value: got)
+
+// Liczby z tekstu albo NotANumber, gdy pomocnik zamiast listy dał 0.
+fn builtin_ints(c: Ctx, s: Low, key: Int, v: Val) -> MadeVal
+  m = str_addr(s, v)
+  a = m.value
+  var g = call_r(c, m.state, "s_ints", [a])
+  r = last_reg(g)
+  list = next_label(g)
+  none = list + 1
+  g = br(labels(g, 2), CcEq, r, Imm(value: 0), none, list)
+  u = union_kind(g, [KList(item: KInt), KOne(name: "NotANumber")])
+  to = u.value
+  g = u.state
+  end = next_label(g)
+  g = labels(g, 1)
+  var w = merge_of(g, key, end)
+  some = owned(c, start(way_begin(g, w.ways), list), KList(item: KInt), AtOperand(value: InReg(reg: r)))
+  numbers = some.value
+  b = coerce(c, some.state, numbers, to)
+  here = b.value
+  p = merge_way(c, b.state, w, here)
+  w = p.value
+  bad = one_val(c, start(way_begin(p.state, w.ways), none), "NotANumber")
+  single = bad.value
+  d = coerce(c, bad.state, single, to)
+  there = d.value
+  q = merge_way(c, d.state, w, there)
+  w = q.value
+  z = merge_end(c, q.state, w)
+  got = z.value
+  return MadeVal(state: done(z.state, v), value: got)
 
 // Lista z pomocnika wywołanego tuż przed: jest w last_reg.
 fn builtin_list(c: Ctx, s: Low, k: Kind, vs: List<Val>) -> MadeVal
@@ -1068,7 +1110,62 @@ fn bits_call_top(op: Int, a: Val, b: Val, top: Int) -> Int
     ones = ones * 2 + 1
   return ones
 
-// call.rs:808 (number)
+// min i max: z równych liczb zostaje pierwsza.
+// call.rs:841
+fn one_of(c: Ctx, s: Low, name: String, a: Val, b: Val) -> MadeVal
+  if a.kind is KInt && b.kind is KInt
+    return one_of_ints(s, name == "max", a, b)
+  real = a.kind is KFloat || b.kind is KFloat
+  if real && (a.kind is KInt || a.kind is KFloat) && (b.kind is KInt || b.kind is KFloat)
+    return one_of_floats(c, s, name == "max", a, b)
+  d = dyn_call(c, s, "b_" + name + "_", [a, b])
+  v = d.value
+  if real
+    return coerce(c, d.state, v, KFloat)
+  return d
+
+fn one_of_ints(s: Low, larger: Bool, a: Val, b: Val) -> MadeVal
+  x = reg_of(s, opnd(a))
+  var g = reg(s, opnd(a))
+  y = reg_of(g, opnd(b))
+  g = reg(g, opnd(b))
+  d = next_reg(g)
+  g = int_ins(g, Move(d: d, from: x))
+  second = next_label(g)
+  end = second + 1
+  g = labels(g, 2)
+  if larger
+    g = br(g, CcLt, x, InReg(reg: y), second, end)
+  else
+    g = br(g, CcLt, y, InReg(reg: x), second, end)
+  g = start(jmp(ins(start(g, second), Move(d: d, from: y)), end), end)
+  if larger
+    return MadeVal(state: g, value: within(int_val(d), max(a.lo, b.lo), max(a.hi, b.hi)))
+  return MadeVal(state: g, value: within(int_val(d), min(a.lo, b.lo), min(a.hi, b.hi)))
+
+fn one_of_floats(c: Ctx, s: Low, larger: Bool, a: Val, b: Val) -> MadeVal
+  m = coerce(c, s, a, KFloat)
+  left = m.value
+  n = coerce(c, m.state, b, KFloat)
+  right = n.value
+  o = sure(n.state, left)
+  x = float_reg(o.value)
+  p = sure(o.state, right)
+  y = float_reg(p.value)
+  var g = p.state
+  d = next_reg(g)
+  g = float_ins(g, Move(d: d, from: x))
+  second = next_label(g)
+  end = second + 1
+  g = labels(g, 2)
+  if larger
+    g = fbr(g, CcLt, x, y, second, end)
+  else
+    g = fbr(g, CcLt, y, x, second, end)
+  g = start(jmp(ins(start(g, second), Move(d: d, from: y)), end), end)
+  return MadeVal(state: g, value: new_val(KFloat, AtFloat(reg: d), 0))
+
+// call.rs:877 (number)
 fn number_call(c: Ctx, s: Low, name: String, v: Val) -> MadeVal
   var g = s
   var w = v

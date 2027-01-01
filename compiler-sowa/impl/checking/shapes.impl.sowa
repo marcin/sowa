@@ -252,6 +252,15 @@ fn fits(want: String, have: String) -> Bool
 fn is_num(kind: String) -> Bool
   return kind == "Int" || kind == "Money" || kind == "Float"
 
+fn number_of(a: String, b: String) -> MaybeType
+  if not is_num(a) || not is_num(b)
+    return NoType
+  if a == b || b == "Int"
+    return names.named(a)
+  if a == "Int"
+    return names.named(b)
+  return NoType
+
 fn mixed(a: String, b: String) -> Text
   if (a == "Money" && b == "Float") || (a == "Float" && b == "Money")
     return Text(

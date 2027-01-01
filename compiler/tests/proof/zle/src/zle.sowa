@@ -106,6 +106,8 @@ fn below(a: Money, b: Money(value > a)) -> Money
   proof below(a, b) < b / 3
   proof b / 3 > below(a, b)
   proof abs(a) == a
+  proof max(a, b) == a
+  proof min(a, 0) < 0
 
 fn minus(a: Int, b: Int) -> Int
   desc Argumenty z nazwami w innej kolejności.

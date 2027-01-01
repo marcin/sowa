@@ -31,7 +31,7 @@ fn path_to(end: Int, previous: List<Int>) -> List<Int>
   while number > 0
     path = path + [number]
     number = at(previous, number - 1)
-  return sort_by(path, n => n)
+  return path.reverse()
 
 fn all_divisors(numbers: Sequence, primes: List<Int>) -> List<List<Int>>
   var out = []

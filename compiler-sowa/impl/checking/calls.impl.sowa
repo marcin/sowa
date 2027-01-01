@@ -82,6 +82,8 @@ fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
   if len(wants) == 0
     return s
   var out = check_kinds(s, name, args, wants, e.line)
+  if name == "min" || name == "max"
+    return check_one_of(out, name, kind_of(out, at(args, 0).value), kind_of(out, at(args, 1).value), e.line)
   if name == "group_by" || name == "sort_by"
     if at(args, 1).value.kind is not Lambda
       out = err(out, e.line, Text(
@@ -97,6 +99,15 @@ fn check_builtin(s: State, e: Expr, name: String, args: List<Arg>) -> State
   if at(wants, 0) != ["Map"] || len(args) < 2
     return out
   return check_entry(out, e, name, args)
+
+// Obie liczby w min i max muszą dać się porównać.
+fn check_one_of(s: State, name: String, a: String, b: String, line: Int) -> State
+  if not is_num(a) || not is_num(b) || number_of(a, b) is not NoType
+    return s
+  return err(s, line, Text(
+    en: name + " does not work on " + a + " and " + b + mixed(a, b).en,
+    pl: name + " nie działa na " + a + " i " + b + mixed(a, b).pl,
+  ))
 
 fn check_search(s: State, name: String, have: String, line: Int) -> State
   match name + " " + have
@@ -124,7 +135,7 @@ fn check_search(s: State, name: String, have: String, line: Int) -> State
 
 // Dozwolone podstawy typów kolejnych argumentów.
 fn builtin_kinds(name: String) -> List<List<String>>
-  if contains(["parse_float", "parse_date", "to_bytes"], name)
+  if contains(["parse_ints", "parse_float", "parse_date", "to_bytes"], name)
     return [["String"]]
   if contains(["to_float", "floor", "abs"], name)
     return [["Int", "Money", "Float"]]
@@ -136,6 +147,8 @@ fn builtin_kinds(name: String) -> List<List<String>>
     return [["Int"], ["Int"]]
   match name
     "round" => return [["Int", "Money", "Float"], ["Int"]]
+    "min" => return [["Int", "Money", "Float"], ["Int", "Money", "Float"]]
+    "max" => return [["Int", "Money", "Float"], ["Int", "Money", "Float"]]
     "to_money" => return [["Int", "Float"], ["Int"]]
     "sqrt" => return [["Int", "Float"]]
     "to_text" => return [["Bytes"]]

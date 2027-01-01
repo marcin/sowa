@@ -5,9 +5,9 @@ Zadanie [„Stabilny ciąg”](https://oij.edu.pl/oij16/etap3/zadania/sta/stazad
 | | |
 |---|---|
 | Oficjalne testy | przechodzą wszystkie 75 |
-| Najdłuższy test | 12 ms, a na jednym rdzeniu 39 ms |
+| Najdłuższy test | 11 ms, a na jednym rdzeniu 37 ms |
 | Limit czasu w zadaniu | 0,5–1 s dla C++, 2–30 s dla Pythona |
-| Pamięć | 15 MB, a limit to 512 MB |
+| Pamięć | 12 MB, a limit to 512 MB |
 
 Czas to mediana z 21 uruchomień na Apple M3 Ultra, razem ze startem programu. To inny komputer niż sprawdzarka olimpiady, więc z limitem można go porównać tylko z grubsza.
 

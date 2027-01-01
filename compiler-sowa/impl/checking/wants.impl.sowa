@@ -28,12 +28,7 @@ fn want(s: State, e: Expr, shape: TypeExpr) -> State
     Binary b =>
       if not contains(["+", "-", "*", "/"], b.op)
         return out
-      // W `a + b + c + …` każde działanie podaje typ całej lewej stronie: drugi raz nic to nie zmieni.
-      key = to_string(e.id) + " " + names.type_text(shape)
-      if has_key(out.literals.wanted, key) || is_float(out, b.left) || is_float(out, b.right)
-        return out
-      out = out with literals: add_wanted(out.literals, key)
-      return want(want(out, b.left, shape), b.right, shape)
+      return want_sides(out, e.id, b.left, b.right, shape)
     ListLit l =>
       for item in args_at(shapes, "List", 0)
         for x in l.items
@@ -42,6 +37,8 @@ fn want(s: State, e: Expr, shape: TypeExpr) -> State
     Call c =>
       if has_key(out.env.fns, c.name)
         return out
+      if (c.name == "min" || c.name == "max") && len(c.args) == 2
+        return want_sides(out, e.id, at(c.args, 0).value, at(c.args, 1).value, shape)
       return want_call(out, c, shape, shapes)
     MethodCall m => return want_method(out, m, shape, shapes)
     AsType a =>
@@ -49,6 +46,15 @@ fn want(s: State, e: Expr, shape: TypeExpr) -> State
         ValueAlt v => return want(out, v.value, shape)
         _ => return out
     _ => return out
+
+// Działanie o numerze id na dwóch liczbach stoi w miejscu na typ shape: mają go obie strony.
+fn want_sides(s: State, id: Int, left: Expr, right: Expr, shape: TypeExpr) -> State
+  // W `a + b + c + …` każde działanie podaje typ całej lewej stronie: drugi raz nic to nie zmieni.
+  key = to_string(id) + " " + names.type_text(shape)
+  if has_key(s.literals.wanted, key) || is_float(s, left) || is_float(s, right)
+    return s
+  out = s with literals: add_wanted(s.literals, key)
+  return want(want(out, left, shape), right, shape)
 
 // e to element listy albo wartość słownika, a shape to typ elementu z miejsca tej listy. Gdy shape przyjmuje
 // i taki literał, i kwotę albo Float, literał zostaje sobą: `[1, price]` w List<Int | Money> zaczyna się
@@ -216,6 +222,8 @@ fn want_args(s: State, name: String, args: List<Arg>) -> State
   if (name == "contains" && len(args) == 2) || (name == "replace_at" && len(args) == 3)
     item = elem_in(out.env, type_of(out, at(args, 0).value)) as TypeExpr or return out
     return want(out, at(args, len(args) - 1).value, item)
+  if (name == "min" || name == "max") && len(args) == 2
+    return want_same(out, [at(args, 0).value, at(args, 1).value])
   return out
 
 fn want_params(s: State, params: List<Param>, args: List<Arg>) -> State

@@ -187,7 +187,7 @@ mod bootstrap {
         let (right, (wrong, _)) = (super::html::right(), super::html::wrong());
         let right = [("sowa.toml", TOML), ("src/main.sowa", super::html::SPEC), ("impl/main.impl.sowa", &*right)];
         let wrong = [("sowa.toml", TOML), ("src/main.sowa", super::html::SPEC), ("impl/main.impl.sowa", &*wrong)];
-        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right)]) {
+        for (name, files) in LIMITS.iter().copied().chain([("literaly", super::literaly::PROJECT), ("html-dobre", &right), ("min-max", MIN_MAX)]) {
             write(&dir, name, files);
             for lang in LANGUAGES {
                 let want = build(Path::new(RUST), name, lang, &dir);
@@ -285,6 +285,12 @@ mod bootstrap {
                 ),
             ],
         ),
+    ];
+    // Ten sam program, który natywny.rs uruchamia.
+    const MIN_MAX: &[(&str, &str)] = &[
+        ("sowa.toml", include_str!("natywny/mniejsza_i_wieksza/sowa.toml")),
+        ("src/main.sowa", include_str!("natywny/mniejsza_i_wieksza/src/main.sowa")),
+        ("impl/main.impl.sowa", include_str!("natywny/mniejsza_i_wieksza/impl/main.impl.sowa")),
     ];
     const LIMITS_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[test]\ncases = 0\n\n[program]\nmax_second = 1\nmax_seconds = 0\nmax_memory_mb = \"1\"\nmax_memory_mb = 1000000001\nmax_request_seconds = 2\n";
 
@@ -426,6 +432,29 @@ b2 = { type = "Http", fake = "dobra" }
                 (
                     "impl/main.impl.sowa",
                     "fn main(terminal: Terminal)\n  b = to_bytes(\"abc\")\n  a = slice(\"abc\", 0, 1)\n  c = slice(b, \"0\", 1)\n  d = slice(b, 0, 1.5)\n  e = slice(b, 0)\n  f = slice(b, 0, 1, 2)\n  g = slice()\n  h = slice([1, 2], 0, 1)\n  i = slice(b, 0, 1) + \"x\"\n  j = slice(from: 0, b, 1)\n  terminal.write(slice(b, 0, 1))\n",
+                ),
+            ],
+        ),
+        (
+            "zle-min-max",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  price = to_money(2.5, 2)\n  x = sqrt(2)\n  a = max(1)\n  b = min(1, 2, 3)\n  c = max(\"a\", \"b\")\n  d = min(1, [2])\n  e = max(price, x)\n  f = min(x, 0.5 as Money)\n  g = max(a: 1, b: 2)\n  h = max(parse_int(\"1\"), 2)\n  i = parse_ints(5)\n  j = parse_ints()\n  k = len(parse_ints(\"1 2\"))\n  l = try parse_ints(\"1\")\n  m = max(price, 1) + x\n  n = min(x, 1) + price\n  o = max(1, 2) + \"a\"\n  terminal.write(max(1, 2))\n  for p in parse_ints(\"1\")\n    terminal.write(to_string(p))\n\nfn cents(price: Money, x: Float) -> Money\n  return max(x, 0.5) + min(price, 0.5)\n\nfn whole(price: Money) -> Int\n  return max(price, 1)\n",
+                ),
+            ],
+        ),
+        // Kawałek z `chunks` ma typ `Bytes`, więc zły typ zgłasza już `check`.
+        (
+            "kawalek-to-bytes",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal)\n  for chunk in terminal.chunks()\n    a = chunk + 1\n    b = chunk + \"x\"\n    terminal.write(chunk)\n  terminal.write(\"koniec\")\n",
                 ),
             ],
         ),

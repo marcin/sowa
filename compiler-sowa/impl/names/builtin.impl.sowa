@@ -43,6 +43,7 @@ fn builtin_fn(name: String) -> BuiltinFn | NoKey
   match name
     "segments" => return BuiltinFn(arity: 1, lambda: false)
     "parse_int" => return BuiltinFn(arity: 1, lambda: false)
+    "parse_ints" => return BuiltinFn(arity: 1, lambda: false)
     "parse_money" => return BuiltinFn(arity: 1, lambda: false)
     "parse_date" => return BuiltinFn(arity: 1, lambda: false)
     "to_string" => return BuiltinFn(arity: 1, lambda: false)
@@ -75,6 +76,8 @@ fn builtin_fn(name: String) -> BuiltinFn | NoKey
     "to_money" => return BuiltinFn(arity: 2, lambda: false)
     "floor" => return BuiltinFn(arity: 1, lambda: false)
     "abs" => return BuiltinFn(arity: 1, lambda: false)
+    "min" => return BuiltinFn(arity: 2, lambda: false)
+    "max" => return BuiltinFn(arity: 2, lambda: false)
     "sqrt" => return BuiltinFn(arity: 1, lambda: false)
     "empty_map" => return BuiltinFn(arity: 0, lambda: false)
     "get" => return BuiltinFn(arity: 2, lambda: false)
@@ -99,6 +102,7 @@ fn builtin_fn(name: String) -> BuiltinFn | NoKey
 fn builtin_try(name: String) -> BuiltinTry | NoKey
   match name
     "parse_int" => return BuiltinTry(result: "Int", error: "NotANumber")
+    "parse_ints" => return BuiltinTry(result: "List<Int>", error: "NotANumber")
     "parse_money" => return BuiltinTry(result: "Money", error: "NotANumber")
     "parse_float" => return BuiltinTry(result: "Float", error: "NotANumber")
     "parse_date" => return BuiltinTry(result: "Date", error: "NotADate")

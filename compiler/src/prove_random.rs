@@ -287,6 +287,7 @@ impl Gen {
             3 => b("*", self.expr(s, T::Float, d), self.expr(s, other, d)),
             4 => b("/", self.expr(s, T::Float, d), a(["2.0", "4", "0.1"][self.n(3)])),
             5 if self.p(50) => f("abs", vec![self.expr(s, T::Float, d)]),
+            5 if self.p(50) => f(["min", "max"][self.n(2)], vec![self.expr(s, T::Float, d), self.expr(s, other, d)]),
             5 => f("round", vec![self.expr(s, T::Float, d), a(2)]),
             6 => {
                 let t = [T::Int, T::Money][self.n(2)];
@@ -435,6 +436,7 @@ impl Gen {
             7 => b("%", self.expr(s, T::Int, d), self.int_lit()),
             8 => b(["/", "%"][self.n(2)], self.expr(s, T::Int, d), self.expr(s, T::Int, d)),
             9 => f("floor", vec![self.expr(s, T::Money, d)]),
+            10 if self.p(50) => f(["min", "max"][self.n(2)], vec![self.expr(s, T::Int, d), self.expr(s, T::Int, d)]),
             10 => f("abs", vec![self.expr(s, T::Int, d)]),
             11 => f("len", vec![{
                 let t = [T::Ints, T::Moneys, T::Recs][self.n(3)];
@@ -464,6 +466,7 @@ impl Gen {
             7 => b("/", self.expr(s, T::Money, d), self.int_lit()),
             8 => b("/", self.expr(s, T::Money, d), self.expr(s, other, d)),
             9 | 10 => f("round", vec![self.expr(s, T::Money, d), a(self.n(4))]),
+            11 if self.p(50) => f(["min", "max"][self.n(2)], vec![self.expr(s, T::Money, d), self.expr(s, other, d)]),
             11 => f("abs", vec![self.expr(s, T::Money, d)]),
             12 => f("sum", vec![self.expr(s, T::Moneys, d)]),
             14 => {
@@ -847,6 +850,8 @@ impl Gen {
                 ("round", [x, _]) if self.p(30) => c(x),
                 ("floor", [B("+", p, q)]) => b("+", f("floor", vec![c(p)]), f("floor", vec![c(q)])),
                 ("abs", [x]) if self.p(50) => f("abs", vec![b("-", a(0), c(x))]),
+                ("min" | "max", [x, y]) if self.p(50) => F(n.clone(), vec![c(y), c(x)]),
+                ("min", [x, y]) if self.p(50) => b("-", b("+", c(x), c(y)), f("max", vec![c(x), c(y)])),
                 ("sum", [M(l, "map", v, e)]) => match &**e {
                     B(o @ ("+" | "-"), p, q) => {
                         let part = |x: &E| f("sum", vec![M(l.clone(), "map", v.clone(), Box::new(x.clone()))]);

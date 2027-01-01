@@ -5,10 +5,10 @@ Zadanie [„Blokada”](https://szkopul.edu.pl/problemset/problem/JkT6CwdepjCQnJ
 | | Sowa | Rozwiązanie organizatorów w C++ |
 |---|---|---|
 | Oficjalne testy | przechodzą wszystkie 16 | |
-| Najdłuższy test | 35 ms | 98 ms |
-| Pamięć | 43 MB | 20 MB |
+| Najdłuższy test | 40 ms | 98 ms |
+| Pamięć | 81 MB | 20 MB |
 
-**Program nie mieści się w limicie pamięci z zadania, czyli w 32 MB.**
+**Program nie mieści się w limicie pamięci z zadania, czyli w 32 MB.** Wczytuje całe wejście naraz, bo tak jest najprościej.
 
 Czas to mediana z 21 uruchomień na Apple M3 Ultra, razem ze startem programu. Rozwiązanie w C++ skompilował `clang++ -O2`. Czyta ono dane przez `scanf`, a to duża część jego czasu, więc ta tabelka nie mówi, że samo liczenie jest w Sowie szybsze.
 

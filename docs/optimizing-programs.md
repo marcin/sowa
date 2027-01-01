@@ -109,6 +109,8 @@ W bcsv `count` na pliku 560 MB zajmuje 9 MB pamięci zamiast 683 MB, a `headers`
 
 **Dziel przez `split`.** Kawałki nie kopiują tekstu, tylko pamiętają miejsce w nim. `split` i `contains` przeglądają po kilkanaście bajtów naraz, a duży tekst na kilku rdzeniach, więc są dużo szybsze niż pętla po `chars`.
 
+**Liczby rozdzielone odstępami czytaj przez `parse_ints`.** Milion liczb z wejścia program czyta i dodaje w 25 ms, a przez `split` i `parse_int` w 39 ms.
+
 **Zacznij od krótkiej drogi.** Większość danych jest prosta, a jedno sprawdzenie na początku pozwala pominąć całą trudną część:
 
 ```
