@@ -99,7 +99,7 @@ pub const CAP_METHODS: [(&str, &[&str]); 14] = [
     ("Http", &["post", "get"]),
     ("Mailer", &["send"]),
     ("Server", &["serve"]),
-    ("Random", &["int", "choice"]),
+    ("Random", &["int", "choice", "token"]),
     ("Terminal", &["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]),
     ("Files", &["read", "lines", "read_bytes", "chunks", "write", "write_bytes", "append", "list", "remove"]),
     ("ExecutableFiles", &["write"]),
@@ -108,11 +108,12 @@ pub const CAP_METHODS: [(&str, &[&str]); 14] = [
     ("Threads", &["map"]),
     ("Tcp", &["url", "needs_tls", "login", "open", "push", "ask", "more", "start_tls", "nonce", "recall", "remember", "done", "close"]),
 ];
-// Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp oraz clock.sleep. Metoda z wariantem z CHANGES w wyniku
+// Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp oraz clock.sleep i random.token. Metoda z wariantem z CHANGES w wyniku
 // coś zmienia, więc jej wyniku nie wolno zgubić.
 pub const CHANGES: [&str; 2] = ["FileSaved", "TlsStarted"];
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 40] = [
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 41] = [
     ("Clock", "sleep", &["ms"], &[]),
+    ("Random", "token", &[], &["String"]),
     ("Terminal", "args", &[], &["List<String>"]),
     ("Terminal", "read", &[], &["String"]),
     ("Terminal", "read_line", &[], &["String"]),

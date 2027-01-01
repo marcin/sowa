@@ -352,7 +352,7 @@ fn unhandled(s: State, e: Expr, want: MaybeType, what: Text) -> Text
     _ => return names.no_text()
 
 fn is_io(cap: String) -> Bool
-  return contains(["Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Tcp", "Clock"], cap)
+  return contains(["Terminal", "Files", "ExecutableFiles", "Window", "Speaker", "Tcp", "Clock", "Random"], cap)
 
 fn unhandled_call(s: State, e: Expr, want: MaybeType, what: Text, tries: Bool) -> Text
   shape = type_of(s, e) as TypeExpr or return names.no_text()

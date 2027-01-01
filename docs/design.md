@@ -401,7 +401,7 @@ Wbudowane typy uprawnień:
 | `DbRead` | tylko czytać z bazy | ten sam co `Db` |
 | `Server` | odpowiadać na zapytania HTTP pod jednym adresem | adres i port, domyślnie `127.0.0.1:7777` |
 | `Clock` | odczytać bieżącą datę i czas, zaczekać | – |
-| `Random` | losować | – |
+| `Random` | losować liczby, elementy listy i [klucze](#losowanie) | – |
 | `Log` | pisać do logów | – |
 | `Mailer` | wysyłać e-maile przez jeden serwer | adres serwera |
 | `Http` | wysyłać zapytania pod jeden adres | adres bazowy, np. `https://api.bank.pl` |
@@ -414,6 +414,14 @@ Wbudowane typy uprawnień:
 | `Threads` | pracować w kilku wątkach naraz | – |
 
 Własnych typów uprawnień na razie nie ma.
+
+#### Losowanie
+
+- `random.int(1, 6)` to liczba z przedziału, razem z końcami.
+- `random.choice(list)` to element listy. Pusta lista to błąd programu.
+- `random.token()` to tekst, którego nikt nie odgadnie, np. klucz sesji albo link do zmiany hasła. Ma 32 znaki: litery od `a` do `z` i cyfry od `2` do `7`.
+
+**Do kluczy służy tylko `token`.** Kto zna dość dużo liczb z `int` i `choice`, może obliczyć następne. Klucz daje za każdym razem system, także wtedy, gdy `Random` ma w `[resources]` ustawione `seed`. Tylko w testach bierze się z ziarna, żeby każde uruchomienie było takie samo.
 
 #### Terminal i pliki
 
@@ -735,7 +743,7 @@ fn main(db: Db, clock: Clock, mail: Mailer)
 - Runtime przekazuje zasoby do `main` według nazw parametrów. Parametr bez zasobu o tej nazwie albo zasób innego typu to błąd kompilacji.
 - Skoro uprawnienia nie da się utworzyć w kodzie, każdy `Mailer` w programie to `smtp.firma.pl:587`. `mail.send(...)` nie przyjmuje adresu serwera. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
 - `Http` łączy się tylko z serwerem z `url`, a kod podaje samą ścieżkę: `ksef.post("/invoices", body)`. Ścieżka jest pusta albo zaczyna się od `/` lub `?`. Inna, np. `@inny.pl/x`, mogłaby zmienić serwer, więc daje `HttpError`, także w testach z atrapą. Runtime nie idzie też za przekierowaniem: program dostaje je jako zwykłą odpowiedź, np. ze statusem 302. Do każdego zapytania dodaje nagłówki `Content-Type: application/json` i `User-Agent: sowa`. Odpowiedź może mieć do 64 MB, a dłuższa to `HttpError`. W logu o błędzie nie ma części adresu po `?`, bo bywają w niej hasła i kody.
-- **`Random` nie nadaje się do haseł i kodów.** Bez `seed` i `seed_env` ziarno daje system, więc liczb nie da się odgadnąć z chwili startu. Kto jednak zna dość dużo wylosowanych liczb, może obliczyć następne.
+- **`Random` bez `seed` i `seed_env` bierze ziarno z systemu**, więc liczb nie da się odgadnąć z chwili startu. Do kluczy i tak służy tylko [`random.token()`](#losowanie).
 - `Tcp` też łączy się tylko z serwerem z `url`. Zob. [Połączenie z serwerem](#połączenie-z-serwerem-tcp).
 - **`only` mówi, w których modułach wolno używać zasobu**, czyli wywołać jego metodę. Pole jest nieobowiązkowe i działa przy każdym typie zasobu:
 
@@ -841,7 +849,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.statu
 |---|---|
 | `Db`, `DbRead` | `url = "memory"`: pusta baza w pamięci |
 | `Clock` | `now = "..."`: stały czas. `clock.sleep` nie czeka, tylko przesuwa zegar |
-| `Random` | `seed = 1`: te same liczby przy każdym uruchomieniu |
+| `Random` | `seed = 1`: te same liczby i klucze przy każdym uruchomieniu |
 | `Log` | zawsze w pamięci |
 | `Mailer` | `server = "memory"`: wiadomości nigdzie nie wychodzą |
 | `Http` | `fake = "nazwa_funkcji"`: atrapa serwera (zob. niżej) |

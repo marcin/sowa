@@ -191,6 +191,7 @@ mod bootstrap {
     const RUST_SPEC: &str = "type Kind = Good | Bad(code: Int)\ntype Err = Big | Small\ntype P\n  x: Int\n\nfn a(xs: List<Int>) -> Int\nfn b(x: Int)\nfn c(x: Int) -> Int | Bad\nfn d(x: Int) -> Int | String\nfn e(x: Int, h: Http) -> P\nfn f(x: Float(value >= 0.5)) -> Float(value >= 0.25) | Err\nfn g(x: Int) -> Err\nfn h(x: Kind) -> Int | Kind\nfn i(x: Nope) -> Int\nfn dup(x: Int, x: Int) -> Int\n";
     const RUST_ENTRIES: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { rust = \"lib/\" }\nlib = { rust = \"lib\" }\nq = { path = \"lib\", name = \"lib\" }\ns = { rust = \"s\" }\nx = { rust = \"lib\" }\ny = { rust = \"lib\", path = \"lib\" }\n";
 
+    const TOKEN_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nrnd = { type = \"Random\" }\n";
     const LIMITS: &[(&str, &[(&str, &str)])] = &[
         (
             "limity",
@@ -206,6 +207,14 @@ mod bootstrap {
                 ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\nweb = { type = \"Server\" }\n\n[program]\nmax_request_seconds = 3\n"),
                 ("src/main.sowa", "fn main(terminal: Terminal, web: Server)\n"),
                 ("impl/main.impl.sowa", "fn main(terminal: Terminal, web: Server)\n  terminal.write(\"\")\n"),
+            ],
+        ),
+        (
+            "klucz",
+            &[
+                ("sowa.toml", TOKEN_TOML),
+                ("src/main.sowa", "fn main(terminal: Terminal, rnd: Random)\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal, rnd: Random)\n  terminal.write(rnd.token() + to_string(len(rnd.token())))\n"),
             ],
         ),
         // Typ z `is` w warunku innego typu: każde miejsce użycia ma w danych programu własny opis.
@@ -294,6 +303,17 @@ b2 = { type = "Http", fake = "dobra" }
                 ("sowa.toml", "[project]\nname = \"wariant\"\n"),
                 ("src/main.sowa", "type Blad = NotText(line: Int) | Inny\n\nfn zla(b: Blad) -> Blad\n"),
                 ("impl/main.impl.sowa", "fn zla(b: Blad) -> Blad\n  return b\n"),
+            ],
+        ),
+        (
+            "zly-klucz",
+            &[
+                ("sowa.toml", TOKEN_TOML),
+                ("src/main.sowa", "fn main(terminal: Terminal, rnd: Random)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal, rnd: Random)\n  terminal.write(rnd.token(16))\n  n = rnd.token() + 1\n  key = rnd.token\n  terminal.write(rnd.tokens() + key + to_string(n))\n",
+                ),
             ],
         ),
         (

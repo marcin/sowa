@@ -526,7 +526,7 @@ fn method_reverse_from(a: At) -> Operand
 
 fn method_kind(name: String, vs: List<Val>) -> Kind
   if len(vs) == 1
-    if contains(["read", "read_line", "url"], name)
+    if contains(["read", "read_line", "url", "token"], name)
       return KText
     if name == "read_bytes" || name == "nonce"
       return KBytes
