@@ -312,7 +312,12 @@ Do kompilatora trafia tylko to, co spełnia choć jeden warunek:
 
 ### Kiedy do tego wrócić
 
-Gdy Sowa dostanie typy ogólne i funkcje jako parametry albo gdy będzie potrzebny drugi protokół, w którym program przyjmuje połączenia. Programy mogą wtedy zostać takie same, bo zmieni się tylko to, co jest pod `web.serve`.
+Dziś biblioteka nie może dostać od aplikacji funkcji `handle`, więc nie da się w niej napisać `web.serve(req => handle(req, db))`. Wracamy do tematu, gdy stanie się jedno z dwojga:
+
+- **W Sowie będzie można podać funkcję jako parametr i pisać typy ogólne.** Biblioteka przyjmie wtedy `handle` razem z typami aplikacji.
+- **Będzie potrzebny drugi protokół, w którym program przyjmuje połączenia**, np. własny serwer poczty. Trzeba wtedy i tak dodać uprawnienie do ich przyjmowania.
+
+Linia `web.serve(…)` w programach może przy tym zostać taka sama.
 
 ## Aplikacje webowe: czego brakuje w języku (2027-01-01)
 
