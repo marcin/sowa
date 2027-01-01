@@ -243,6 +243,9 @@ pub fn errors(l: &Library) -> Vec<Diag> {
     g.tests(&l.proj, &crate::check::resource_names(&l.proj, "resources.test"));
     out.append(&mut g.diags);
     out.append(&mut crate::check::check(&l.proj, &env, false).0);
+    // O to, kto czyta atrapy biblioteki, pyta sowa check w jej repozytorium. Z gita .github/ i .gitattributes nie przychodzą.
+    let own: HashSet<String> = crate::check::unowned_fakes(&l.proj, &env).iter().map(|d| d.to_string()).collect();
+    out.retain(|d| !own.contains(&d.to_string()));
     // Biblioteka w Ruście ma deklaracje dwa razy: ze specyfikacji i z dopisanym ciałem.
     let mut seen = HashSet::new();
     out.retain(|d| seen.insert(d.to_string()));

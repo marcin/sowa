@@ -3,10 +3,10 @@ fn test_db(sent: Bytes) -> Bytes
   milk = [1, "Kup mleko", "2026-12-31 12:00:00", false]
   power = [2, "Zapłać za prąd", "2026-12-31 12:30:00", false]
   finished = "update tasks set done = true where id = $1"
-  return postgres.fake(sent, [
-    postgres.Answer(sql: create_table(), values: [], columns: [], rows: []),
-    postgres.Answer(sql: "insert into tasks (title) values ($1) returning id, title, created, done", values: ["Kup mleko"], columns: columns, rows: [milk]),
-    postgres.Answer(sql: "select id, title, created, done from tasks where not done order by id", values: [], columns: columns, rows: [milk, power]),
-    postgres.Answer(sql: finished, values: [1], columns: [], rows: [[]]),
-    postgres.Answer(sql: finished, values: [9], columns: [], rows: []),
+  return pg.fake(sent, [
+    pg.Answer(sql: create_table(), values: [], columns: [], rows: []),
+    pg.Answer(sql: "insert into tasks (title) values ($1) returning id, title, created, done", values: ["Kup mleko"], columns: columns, rows: [milk]),
+    pg.Answer(sql: "select id, title, created, done from tasks where not done order by id", values: [], columns: columns, rows: [milk, power]),
+    pg.Answer(sql: finished, values: [1], columns: [], rows: [[]]),
+    pg.Answer(sql: finished, values: [9], columns: [], rows: []),
   ])

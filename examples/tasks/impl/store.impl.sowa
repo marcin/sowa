@@ -1,20 +1,20 @@
 fn add(title: String, db: Tcp) -> Task | StoreError
-  all = try postgres.transaction([
-    postgres.Query(sql: create_table(), values: []),
-    postgres.Query(sql: "insert into tasks (title) values ($1) returning id, title, created, done", values: [title]),
+  all = try pg.transaction([
+    pg.Query(sql: create_table(), values: []),
+    pg.Query(sql: "insert into tasks (title) values ($1) returning id, title, created, done", values: [title]),
   ], db)
   match try tasks(at(all, 1))
     [task] => return task
     _ => return BadRow
 
 fn open_tasks(db: Tcp) -> List<Task> | StoreError
-  return try tasks(try postgres.query("select id, title, created, done from tasks where not done order by id", [], db))
+  return try tasks(try pg.query("select id, title, created, done from tasks where not done order by id", [], db))
 
 fn finish(id: Int, db: Tcp) -> Bool | StoreError
-  return (try postgres.query("update tasks set done = true where id = $1", [id], db)).count == 1
+  return (try pg.query("update tasks set done = true where id = $1", [id], db)).count == 1
 
-fn tasks(rows: postgres.Rows) -> List<Task> | StoreError
-  return postgres.json(rows) as List<Task> or return BadRow
+fn tasks(rows: pg.Rows) -> List<Task> | StoreError
+  return pg.json(rows) as List<Task> or return BadRow
 
 fn create_table() -> String
   return "create table if not exists tasks (id bigint generated always as identity primary key, title text not null, created timestamp(0) not null default now(), done bool not null default false)"

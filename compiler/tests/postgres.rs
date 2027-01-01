@@ -1,4 +1,4 @@
-// Biblioteka examples/postgres na prawdziwym serwerze: test sam stawia tymczasowy PostgreSQL z hasłem SCRAM
+// Biblioteka pg (examples/tasks/libs/pg) na prawdziwym serwerze: test sam stawia tymczasowy PostgreSQL z hasłem SCRAM
 // i TLS. Programy szuka w SOWA_PG_BIN, w PATH i tam, gdzie instalują je pakiety. Bez nich test jest pominięty.
 #![cfg(unix)]
 mod wspolne;
@@ -10,47 +10,47 @@ const SRC: &str = "fn main(terminal: Terminal, db: Tcp)\n";
 const IMPL: &str = r#"fn main(terminal: Terminal, db: Tcp)
   match all(terminal, db)
     Done => terminal.write("koniec\n")
-    postgres.QueryFailed e => terminal.write(e.code + "\n")
+    pg.QueryFailed e => terminal.write(e.code + "\n")
     TcpError => terminal.write("TcpError\n")
 
 type Done = Finished
 
-fn all(terminal: Terminal, db: Tcp) -> Done | postgres.QueryFailed | TcpError
-  made = try postgres.query("create temp table t (id int primary key, name text, price float8, raw bytea)", [], db)
+fn all(terminal: Terminal, db: Tcp) -> Done | pg.QueryFailed | TcpError
+  made = try pg.query("create temp table t (id int primary key, name text, price float8, raw bytea)", [], db)
   terminal.write(to_string(made.count) + "\n")
   odd = "tab\t nowa\n ukośnik\\ cudzysłów\" ż" + char(13)
   names = ["id", "name", "price", "raw"]
   rows = [[1, odd, 1.5, to_bytes("ab")], [2, NoValue, NoValue, NoValue], [3, "\\N", 2, bytes([0, 255])]]
-  terminal.write(to_string(try postgres.insert_all("t", names, rows, db)) + "\n")
-  terminal.write(postgres.json(try postgres.query("select * from t order by id", [], db)) + "\n")
+  terminal.write(to_string(try pg.insert_all("t", names, rows, db)) + "\n")
+  terminal.write(pg.json(try pg.query("select * from t order by id", [], db)) + "\n")
   // Powtórzony klucz w ostatnim wierszu cofa wszystkie, a połączenie działa dalej.
   var many = []
   var i = 0
   while i < 50000
     many = many + [[10 + i, "wiersz", 0, NoValue]]
     i = i + 1
-  terminal.write(code(postgres.insert_all("t", names, many + [[1, "x", 0, NoValue]], db)) + "\n")
-  terminal.write(code(postgres.insert_all("t", names, [["zły", "x", 0, NoValue]], db)) + "\n")
-  terminal.write(code(postgres.insert_all("nie ma", ["id"], many.map(r => [at(r, 0)]), db)) + "\n")
-  terminal.write(to_string(try postgres.insert_all("t", names, many, db)) + "\n")
+  terminal.write(code(pg.insert_all("t", names, many + [[1, "x", 0, NoValue]], db)) + "\n")
+  terminal.write(code(pg.insert_all("t", names, [["zły", "x", 0, NoValue]], db)) + "\n")
+  terminal.write(code(pg.insert_all("nie ma", ["id"], many.map(r => [at(r, 0)]), db)) + "\n")
+  terminal.write(to_string(try pg.insert_all("t", names, many, db)) + "\n")
   // Więcej niż mieści jedna porcja, w jednej transakcji.
-  renames = many.map(r => postgres.Query(sql: "update t set name = $2 where id = $1 returning id", values: [at(r, 0), "nowa " + to_string(at(r, 0))]))
-  ids = (try postgres.transaction(renames, db)).map(r => at(postgres.ints(r, "id") as List<Int> or [0], 0))
+  renames = many.map(r => pg.Query(sql: "update t set name = $2 where id = $1 returning id", values: [at(r, 0), "nowa " + to_string(at(r, 0))]))
+  ids = (try pg.transaction(renames, db)).map(r => at(pg.ints(r, "id") as List<Int> or [0], 0))
   terminal.write(to_string(sum(ids)) + "\n")
   // Serwer zrywa to połączenie. Następne zapytanie łączy od nowa, więc tabeli tymczasowej już nie ma.
-  gone = postgres.query("select pg_terminate_backend(pg_backend_pid())", [], db)
+  gone = pg.query("select pg_terminate_backend(pg_backend_pid())", [], db)
   match gone
-    postgres.Rows => terminal.write("dalej działa\n")
+    pg.Rows => terminal.write("dalej działa\n")
     _ => terminal.write("zerwane\n")
-  terminal.write(to_string(at(postgres.ints(try postgres.query("select $1::int as n", [7], db), "n") as List<Int> or [0], 0)) + "\n")
-  terminal.write(to_string((try postgres.query("select 1 from pg_stat_ssl where pid = pg_backend_pid() and ssl", [], db)).count) + "\n")
-  again = try postgres.query("select id from t", [], db)
+  terminal.write(to_string(at(pg.ints(try pg.query("select $1::int as n", [7], db), "n") as List<Int> or [0], 0)) + "\n")
+  terminal.write(to_string((try pg.query("select 1 from pg_stat_ssl where pid = pg_backend_pid() and ssl", [], db)).count) + "\n")
+  again = try pg.query("select id from t", [], db)
   return Finished
 
-fn code(answer: Int | postgres.QueryFailed | TcpError) -> String
+fn code(answer: Int | pg.QueryFailed | TcpError) -> String
   match answer
     Int n => return to_string(n)
-    postgres.QueryFailed e => return e.code
+    pg.QueryFailed e => return e.code
     TcpError => return "TcpError"
 "#;
 
@@ -117,9 +117,9 @@ fn server() -> Option<(Server, u16)> {
 }
 
 fn project_for(name: &str, port: u16, more: &str) -> PathBuf {
-    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/postgres");
+    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/tasks/libs/pg");
     let toml = format!(
-        "[project]\nname = \"baza\"\n\n[libraries]\npostgres = {{ path = {lib:?} }}\n\n[resources]\ndb = {{ type = \"Tcp\", url = \"postgres://sowa@localhost:{port}/postgres\", login_env = \"SOWA_TEST_PG\"{more} }}\n"
+        "[project]\nname = \"baza\"\n\n[libraries]\npg = {{ path = {lib:?} }}\n\n[resources]\ndb = {{ type = \"Tcp\", url = \"postgres://sowa@localhost:{port}/postgres\", login_env = \"SOWA_TEST_PG\"{more} }}\n"
     );
     files(name, &[("sowa.toml", &toml), ("src/main.sowa", SRC), ("impl/main.impl.sowa", IMPL)])
 }

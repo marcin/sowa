@@ -831,28 +831,8 @@ impl<'a> Ck<'a> {
                     format!("atrapa {} musi mieć sygnaturę fn {}({}: {}) -> {}", fake, fake, arg, from, to),
                 );
             }
-            if let Some((_, f)) = info.imp {
-                if !self.p.codeowners.iter().any(|(pat, _)| glob_match(pat, &f.path)) {
-                    self.err(
-                        &f.path,
-                        0,
-                        format!("ciało atrapy {} musi mieć właściciela w CODEOWNERS: człowiek czyta atrapy", fake),
-                    );
-                }
-                let generated = self
-                    .p
-                    .gitattributes
-                    .iter()
-                    .any(|(pat, attrs)| glob_match(pat, &f.path) && attrs.iter().any(|a| a == "-linguist-generated"));
-                if !generated {
-                    self.err(
-                        &f.path,
-                        0,
-                        format!("{} musi mieć -linguist-generated w .gitattributes, żeby był widoczny w diffie", f.path),
-                    );
-                }
-            }
         }
+        self.errs.extend(unowned_fakes(self.p, self.env));
     }
 
     // Dlaczego katalog nie może być w `static`. Serwer pokazuje go całemu światu, a Files wbudowuje w program,
@@ -2885,6 +2865,21 @@ pub fn expr_exprs<'e>(e: &'e Expr, g: &mut dyn FnMut(&'e Expr) -> bool) {
         },
         _ => {}
     }
+}
+
+// Ciała atrap, których człowiek nie zobaczy w PR: bez właściciela w CODEOWNERS albo zwinięte w diffie.
+pub fn unowned_fakes(p: &Project, env: &Env) -> Vec<Diag> {
+    let mut out = vec![];
+    for e in p.toml.get("resources.test").into_iter().flatten() {
+        let Some((fake, (_, f))) = e.value.str("fake").and_then(|n| Some((n, env.fns.get(n)?.imp?))) else { continue };
+        if !p.codeowners.iter().any(|(pat, _)| glob_match(pat, &f.path)) {
+            out.push(Diag::new(&f.path, 0, format!("ciało atrapy {} musi mieć właściciela w CODEOWNERS: człowiek czyta atrapy", fake)));
+        }
+        if !p.gitattributes.iter().any(|(pat, attrs)| glob_match(pat, &f.path) && attrs.iter().any(|a| a == "-linguist-generated")) {
+            out.push(Diag::new(&f.path, 0, format!("{} musi mieć -linguist-generated w .gitattributes, żeby był widoczny w diffie", f.path)));
+        }
+    }
+    out
 }
 
 // Wzorce z CODEOWNERS i .gitattributes: `*` w obrębie segmentu, `**` przez katalogi,

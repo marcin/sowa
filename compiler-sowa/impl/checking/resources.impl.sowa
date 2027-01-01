@@ -333,8 +333,32 @@ fn check_fakes(s: State, project: load.Project) -> State
   var out = s
   for e in load.section(project.toml, "resources.test")
     match load.toml_text(e.value, "fake")
-      String fake => out = check_fake(out, project, fake, fake_shape(kind_text(e)), e.line)
+      String fake => out = check_fake(out, fake, fake_shape(kind_text(e)), e.line)
       NoKey => out = out
+  return out with errors: out.errors + unowned_fakes(out.env, project)
+
+fn unowned_fakes(env: names.Env, project: load.Project) -> List<Diag>
+  var out = []
+  for e in load.section(project.toml, "resources.test")
+    fake = load.toml_text(e.value, "fake") as String or ""
+    match fake_body(env, fake)
+      names.FnSource imp => out = out + unseen(project, fake, imp.file.path)
+      names.NoFn => out = out
+  return out
+
+fn fake_body(env: names.Env, fake: String) -> names.FnSource | names.NoFn
+  f = names.find_fn(env, fake) as names.FnEntry or return names.NoFn
+  return f.imp
+
+fn unseen(project: load.Project, fake: String, path: String) -> List<Diag>
+  var out = []
+  if len(project.codeowners.filter(r => glob_match(r.pattern, path))) == 0
+    start = "ciało atrapy " + fake + " musi mieć właściciela w CODEOWNERS"
+    out = [diag(path, 0, start + ": człowiek czyta atrapy")]
+  shown = project.gitattributes.filter(r => contains(r.words, "-linguist-generated") && glob_match(r.pattern, path))
+  if len(shown) == 0
+    start = path + " musi mieć -linguist-generated w .gitattributes"
+    out = out + [diag(path, 0, start + ", żeby był widoczny w diffie")]
   return out
 
 type FakeShape
@@ -347,21 +371,12 @@ fn fake_shape(kind: String) -> FakeShape
     return FakeShape(param: "sent", takes: "Bytes", gives: "Bytes")
   return FakeShape(param: "req", takes: "HttpRequest", gives: "HttpResponse")
 
-fn check_fake(s: State, project: load.Project, fake: String, shape: FakeShape, line: Int) -> State
+fn check_fake(s: State, fake: String, shape: FakeShape, line: Int) -> State
   f = names.find_fn(s.env, fake) as names.FnEntry or return toml_err(s, line, "atrapa " + fake + " nie istnieje")
   var out = s
   if not has_shape(f.decl, shape)
     start = "atrapa " + fake + " musi mieć sygnaturę fn "
     out = toml_err(out, line, start + fake + "(" + shape.param + ": " + shape.takes + ") -> " + shape.gives)
-  imp = f.imp as names.FnSource or return out
-  path = imp.file.path
-  if len(project.codeowners.filter(r => glob_match(r.pattern, path))) == 0
-    start = "ciało atrapy " + fake + " musi mieć właściciela w CODEOWNERS"
-    out = err_in(out, path, 0, start + ": człowiek czyta atrapy")
-  shown = project.gitattributes.filter(r => contains(r.words, "-linguist-generated") && glob_match(r.pattern, path))
-  if len(shown) == 0
-    start = path + " musi mieć -linguist-generated w .gitattributes"
-    out = err_in(out, path, 0, start + ", żeby był widoczny w diffie")
   return out
 
 fn has_shape(d: FnDecl, shape: FakeShape) -> Bool

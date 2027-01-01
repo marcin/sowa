@@ -1,17 +1,18 @@
-# Biblioteka: PostgreSQL
+# pg
 
-Klient bazy PostgreSQL napisany w całości w Sowie: logowanie, zapytania, transakcje i hurtowe wstawianie. W małych zapytaniach i JSON-ie jest w czołówce sterowników, a milion wierszy czyta wolniej niż najlepsze ([pomiary](docs/porownanie.md)). Program [tasks](../tasks/) pokazuje ją w użyciu.
+Biblioteka w języku [Sowa](https://github.com/marcin/sowa): klient bazy PostgreSQL. Cały protokół jest napisany w Sowie: logowanie, zapytania, transakcje i hurtowe wstawianie. W małych zapytaniach i JSON-ie jest w czołówce sterowników, a milion wierszy czyta wolniej niż najlepsze ([pomiary](docs/porownanie.md)). Przykładowy program: [tasks](https://github.com/marcin/sowa/tree/main/examples/tasks).
+
+```sh
+sowa add https://github.com/sowalang/pg
+```
 
 ## Jak użyć
 
-W `sowa.toml` aplikacji:
+`sowa add` dopisuje bibliotekę do `sowa.toml`. Adres bazy dopisuje się samemu:
 
 ```toml
-[libraries]
-postgres = { path = "../postgres" }
-
 [resources]
-db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", login_env = "DB_LOGIN", only = ["postgres"] }
+db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", login_env = "DB_LOGIN", only = ["pg"] }
 ```
 
 `DB_LOGIN` to zmienna środowiskowa z tekstem `użytkownik:hasło`. Program łączy się przy pierwszym zapytaniu.
@@ -21,14 +22,14 @@ type Person
   id: Int
   name: String
 
-type PeopleError = postgres.QueryFailed | TcpError | BadRow
+type PeopleError = pg.QueryFailed | TcpError | BadRow
 
 fn people(city: String, db: Tcp) -> List<Person> | PeopleError
-  rows = try postgres.query("select id, name from people where city = $1", [city], db)
-  return postgres.json(rows) as List<Person> or return BadRow
+  rows = try pg.query("select id, name from people where city = $1", [city], db)
+  return pg.json(rows) as List<Person> or return BadRow
 ```
 
-Wartości idą osobno od SQL, więc nie zmienią jego treści. Wszystkie funkcje opisuje [src/postgres.sowa](src/postgres.sowa).
+Wartości idą osobno od SQL, więc nie zmienią jego treści. Wszystkie funkcje opisuje [src/pg.sowa](src/pg.sowa).
 
 | Chcę | Funkcja |
 |---|---|
@@ -50,8 +51,8 @@ db = { type = "Tcp", fake = "test_db" }
 
 ```
 fn test_db(sent: Bytes) -> Bytes
-  return postgres.fake(sent, [
-    postgres.Answer(sql: "select id, name from people where city = $1", values: ["Kraków"], columns: ["id", "name"], rows: [[1, "Jan"]]),
+  return pg.fake(sent, [
+    pg.Answer(sql: "select id, name from people where city = $1", values: ["Kraków"], columns: ["id", "name"], rows: [[1, "Jan"]]),
   ])
 ```
 
@@ -59,7 +60,7 @@ Zapytanie albo wartości, których nie ma na liście, kończą się `QueryFailed
 
 ## Co warto wiedzieć
 
-- **Szyfrowanie (TLS) jest obowiązkowe**, poza bazą na tym samym komputerze. Certyfikat musi pasować do nazwy serwera. Gdy podpisał go własny urząd, jego plik podaje `ca` w `sowa.toml`.
+- **Szyfrowanie (TLS) jest obowiązkowe**, poza bazą na tym samym komputerze. Certyfikat musi pasować do nazwy serwera. Gdy podpisał go własny urząd, jego plik podaje `ca` w `sowa.toml`. Na macOS działa TLS 1.2, ale nie 1.3, więc serwer, który przyjmuje tylko 1.3, odmówi połączenia.
 - **Hasło** baza sprawdza przez SCRAM-SHA-256, domyślne od PostgreSQL 14. Starego MD5 biblioteka nie zna.
 - **Zerwane połączenie** wraca samo przy następnym zapytaniu. To, które zostało przerwane, kończy się `TcpError` i nie wiadomo, czy baza je wykonała. Biblioteka go nie powtarza.
 - **Powtarzane zapytania** baza analizuje raz na połączenie.
@@ -72,11 +73,13 @@ Zapytanie albo wartości, których nie ma na liście, kończą się `QueryFailed
 
 Kilku połączeń naraz, `LISTEN`/`NOTIFY`, `COPY` do pliku, wyników czytanych po kawałku (cały wynik jest w pamięci) i adresów przez gniazdo Uniksa.
 
-## Sprawdzenie
+## Zmiany w bibliotece
 
 ```sh
-compiler/target/release/sowa check examples/postgres
-compiler/target/release/sowa test examples/postgres
+sowa check
+sowa test
 ```
 
-Z prawdziwą bazą sprawdza ją `cargo test --release --test postgres` w `compiler/`. Test sam stawia tymczasowy PostgreSQL, gdy jest zainstalowany.
+Testy działają bez bazy. Z prawdziwym serwerem, także przez TLS, sprawdza bibliotekę [test w repozytorium Sowy](https://github.com/marcin/sowa/blob/main/compiler/tests/postgres.rs).
+
+Wersja to tag `vX.Y.Z`. Wydanego tagu się nie przesuwa: programy mają w `sowa.toml` hash plików i odrzucą inną treść. Poprawka to zawsze nowa wersja.

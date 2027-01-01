@@ -2,6 +2,9 @@ desc sowa.toml i main: zasoby, atrapy i ustawienia serwera.
 
 fn check_resources(s: State, project: load.Project) -> State
 
+fn unowned_fakes(env: names.Env, project: load.Project) -> List<Diag>
+  desc Ciała atrap, których człowiek nie zobaczy w PR: bez właściciela w CODEOWNERS albo zwinięte w diffie.
+
 fn is_listen(address: String) -> Bool
   desc Adres i port, na których słucha serwer.
   example is_listen("127.0.0.1:8080")
