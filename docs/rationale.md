@@ -898,6 +898,12 @@ Błąd z samą treścią („dzielenie przez zero”) nie mówi, gdzie szukać, 
 - **To samo w programie z `sowa build`:** działa u innych, więc dane użytkowników trafiałyby do logu. Zostaje sama treść, a miejsce ma dać odtworzenie nagrania ([pomysł](todo/todo-2026-12-28.md)).
 - **Osobny format dla agenta, np. JSON:** dwa opisy tego samego, a tekst jest krótszy i agent czyta go bez kłopotu.
 
+Nagłówków i ciasteczek opis nie pokazuje, bo są w nich hasła. Od 2027-01-01 dotyczy to też wartości, którą program podał dalej: wcześniej `Cookies(…)` było ukryte, ale zaraz pod nim stało `user_of(key = "…")` z całym kluczem sesji. Runtime zna wartości z bieżącego żądania i zamienia je w opisie na `…`. Odrzucone:
+
+- **Osobny typ na hasła, np. `Secret`:** pewniejszy, bo śledziłby też to, co z hasła policzono, ale to nowe pojęcie dla każdego, kto czyta kod. Pomysł [zostaje na liście](todo/todo-2026-12-28.md).
+- **Ukrywanie parametrów o nazwach `key`, `token` albo `password`:** zależałoby od nazwy, którą wybrał agent.
+- **Ukrywanie wszystkich tekstów:** opis straciłby to, po co powstał, czyli dane, na których program się przerwał.
+
 ## WebAssembly (2026-12-30)
 
 `sowa build --target wasm` ma uruchamiać programy w Sowie na stronie. Najwięcej dał wybór najkrótszej drogi: ten sam wygenerowany Rust i ten sam runtime co przy `sowa build`, więc program zachowuje się tak samo.

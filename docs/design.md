@@ -747,7 +747,7 @@ return Redirect(to: "/login", cookies: req.cookies with session: NoField)
 - **Wartość od użytkownika można zmienić w przeglądarce.** W ciasteczku trzymaj klucz sesji, a nie nazwisko albo uprawnienia. Resztę zapisz w bazie pod tym kluczem.
 - **Nazwa nagłówka to małe litery i `_` zamiast `-`**: `mcp_protocol_version` to `MCP-Protocol-Version`. Powtórzony nagłówek wychodzi jako jeden tekst z przecinkami. Ciasteczko ma w kodzie tę samą nazwę co w przeglądarce.
 - **Innych nagłówków program nie ustawia.** `Unauthorized` dostaje od serwera `WWW-Authenticate: Bearer`, a `MethodNotAllowed` nagłówek `Allow`.
-- **Opis błędu programu nie pokazuje nagłówków ani ciasteczek**, bo są w nich hasła. Zamiast wartości stoi `Cookies(…)`.
+- **Opis błędu programu nie pokazuje nagłówków ani ciasteczek**, bo są w nich hasła. Zamiast wartości stoi `Cookies(…)`, a gdy program podał ją dalej, np. `user_of(key = …)`. Widać za to, co program sam z niej policzył, np. skrót, i klucz, który dopiero utworzył.
 - **Logowanie sprawdzi zwykły `example`**: `handle(...) == Redirect(to: "/", cookies: Cookies(session: "k1"))`. W `test` ciasteczka z odpowiedzi można podać w następnym zapytaniu.
 
 Na własnym komputerze przez zwykłe HTTP Safari zapisze tylko ciasteczko z odpowiedzi na formularz albo inny `POST`, `PUT`, `PATCH` lub `DELETE`. Chrome i Firefox zapiszą każde.
