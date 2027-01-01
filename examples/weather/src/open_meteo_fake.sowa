@@ -1,5 +1,5 @@
 desc Atrapy obu serwerów Open-Meteo, dla sowa test i sowa run --fake ([resources.test] w sowa.toml).
-why zalozenia.md#atrapy
+why design.md#atrapy
 
 // Atrapa to założenia o cudzym serwerze, a testy przechodzą tylko wobec nich.
 // Dlatego ciała tych funkcji w impl/open_meteo_fake.impl.sowa człowiek czyta (CODEOWNERS, .gitattributes).

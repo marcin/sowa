@@ -307,7 +307,7 @@ impl Parser {
         }
     }
 
-    // Typ albo wariant z biblioteki: `slownie.Currency` i `rust.gzip.UnpackError` to jedna nazwa z kropkami.
+    // Typ albo wariant z biblioteki: `in_words.Currency` i `rust.gzip.UnpackError` to jedna nazwa z kropkami.
     fn lib_name(&mut self, name: String) -> R<String> {
         if name.starts_with(char::is_uppercase) || !self.eat_sym(".") {
             return Ok(name);

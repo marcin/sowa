@@ -1,5 +1,5 @@
 desc Wszystkie ekrany gry, w tych samych miejscach, kolorach i słowach co w oryginale.
-why ekrany.md
+why screens.md
 
 type Button = ExitButton | InfoButton | StartButton | EditorButton
 
@@ -61,7 +61,7 @@ fn slowdown_field(slowdown: Int) -> List<Draw>
 
 fn next_grass(seed: Int) -> Int
   desc Następny stan losowania, taki sam jak w Turbo Pascalu.
-  why ekrany.md#trawa
+  why screens.md#trawa
 
   example next_grass(0) == 1
   example next_grass(1) == 134775814

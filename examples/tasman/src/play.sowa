@@ -1,5 +1,5 @@
 desc Przebieg jednej planszy: zegar, tempo, punkty, śmierć i wyjście.
-why reguly.md#tempo
+why rules.md#tempo
 
 type Game
   desc
@@ -30,7 +30,7 @@ fn new_game(items: List<Item>, slowdown: Int, points: Int, shown_second: Int) ->
 
 fn play(game: Game, direction: Direction, ms: Int) -> Played
   desc Gra przez podany czas, a na jego końcu Tasman robi krok.
-  doc reguly.md#tempo
+  doc rules.md#tempo
 
   example play(new_game(level_items(["TE"]), 100, 0, 0), ToRight, 10).outcome == Won
   example play(new_game(level_items(["TE$"]), 100, 0, 0), ToRight, 10).outcome == Going

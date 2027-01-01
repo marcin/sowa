@@ -1,6 +1,6 @@
 desc Tekst wewnątrz bloku: kod, odnośniki, obrazy, wyróżnienia i łamanie linii.
-why zalozenia.md#wyróżnienia
-why zalozenia.md#surowy-html
+why design.md#wyróżnienia
+why design.md#surowy-html
 
 fn to_inline(text: String, definitions: List<Definition>) -> Inline
   desc Zamienia tekst akapitu, nagłówka albo komórki na HTML.

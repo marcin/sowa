@@ -1,5 +1,5 @@
 desc Rodzaje znaków, od których zależy znaczenie Markdowna.
-why zalozenia.md#znaki
+why design.md#znaki
 
 fn is_letter(c: String) -> Bool
   desc Litera ASCII.

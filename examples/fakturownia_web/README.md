@@ -52,11 +52,11 @@ fakturownia_web/
     main.sowa                  main(db, clock, ksef, web)
   impl/                        ciała funkcji, te same nazwy plików co w src/
   docs/
-    zalozenia.md               kwoty, NIP, numeracja, dane z formularza, uprawnienia, błędy, testy
-    uzytkownik/faktury.md      instrukcja z testem całego przepływu (formularz → zapis → KSeF)
-    decyzje/
-      001-ksef-osobnym-krokiem.md
-      002-ponowna-wysylka.md
+    design.md                  kwoty, NIP, numeracja, dane z formularza, uprawnienia, błędy, testy
+    user/invoices.md           instrukcja z testem całego przepływu (formularz → zapis → KSeF)
+    decisions/
+      001-ksef-separate-step.md
+      002-resending.md
 ```
 
 ## Co warto zobaczyć
@@ -74,8 +74,8 @@ fakturownia_web/
 | `sowa.toml` | `[resources]` i `[resources.test]`: te same nazwy i typy, inne wartości; `ksef` w testach to `fake = "ksef_fake"` |
 | `src/ksef_fake.sowa`, `impl/ksef_fake.impl.sowa` | atrapa jako czysta funkcja `HttpRequest -> HttpResponse`; jej kod człowiek czyta |
 | `src/issuing.sowa` | przykład w kilku liniach: `invoice = try issue_invoice(form, db, clock)` na świeżej bazie z `[resources.test]` |
-| `docs/uzytkownik/faktury.md` | blok `sowa` przez `handle`: formularz, przekierowanie, wysyłka, drugi klik |
-| `docs/decyzje/002-ponowna-wysylka.md` | założenie o cudzym serwerze zapisane w atrapie i w decyzji |
+| `docs/user/invoices.md` | blok `sowa` przez `handle`: formularz, przekierowanie, wysyłka, drugi klik |
+| `docs/decisions/002-resending.md` | założenie o cudzym serwerze zapisane w atrapie i w decyzji |
 | `PR.md` | co zobaczy człowiek: uprawnienia, zasoby testowe, warunki udowodnione i sprawdzane w runtime |
 
 ## Czego jeszcze nie ma w specyfikacji
@@ -89,4 +89,4 @@ Warianty z danymi, blok po `=>` i `[resources.test]` są już w [specyfikacji](.
 - wbudowane typy `HttpRequest`, `HttpResponse`, `Method` i operacja `ksef.post(...)`,
 - API bazy: `db.save`, `db.get<T>`, `db.all<T>`, `db.transaction`, i schemat bazy (w kompilatorze: jedna tabela klucz–wartość w SQLite),
 - sekrety: `token_env` w `[resources]`,
-- logowanie, sesje i CSRF: aplikacja ich nie ma ([założenia](docs/zalozenia.md#poza-zakresem)).
+- logowanie, sesje i CSRF: aplikacja ich nie ma ([założenia](docs/design.md#poza-zakresem)).

@@ -234,7 +234,7 @@ fn type_term(s: Source, start: Int) -> TypeAt | Diag
   cond = Cond(param: param, named: named, test: test.expr)
   return TypeAt(shape: (plain with cond: cond), pos: try expect(s, test.pos, ")"))
 
-// Typ albo wariant z biblioteki: `slownie.Currency` i `rust.gzip.UnpackError` to jedna nazwa z kropkami.
+// Typ albo wariant z biblioteki: `in_words.Currency` i `rust.gzip.UnpackError` to jedna nazwa z kropkami.
 fn lib_name(s: Source, name: NameAt) -> NameAt | Diag
   if starts_upper(name.name) || not is_mark(s, name.pos, ".")
     return name

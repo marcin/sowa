@@ -90,7 +90,7 @@ mod bootstrap {
         assert!(!examples.is_empty());
         for e in &examples {
             // Bibliotek w Ruście kompilator w Sowie nie dołącza, ale sprawdza je i mówi to samo.
-            if e == "examples/pakuj" {
+            if e == "examples/pack" {
                 let want = run(Path::new(RUST), &["check", e], &dir);
                 let got = run(&sowa, &["check", e], &dir);
                 assert_eq!((got.status.code(), text(&got)), (want.status.code(), text(&want)), "{e}: check");

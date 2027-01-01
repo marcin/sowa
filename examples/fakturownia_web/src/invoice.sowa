@@ -1,6 +1,6 @@
 desc Faktura, jej numer, status i sumy.
-why zalozenia.md#kwoty
-why zalozenia.md#numeracja
+why design.md#kwoty
+why design.md#numeracja
 
 type InvoiceNumber = String(matches(α, "^FV/[0-9]{4}/[0-9]{4,}$"))
   desc Numer faktury w formacie FV/rok/kolejny numer, np. FV/2026/0042.
@@ -24,10 +24,10 @@ type Buyer
 // Wariant z danymi: numer z KSeF i czas wysyłki istnieją tylko po wysłaniu,
 // więc faktura w statusie Issued nie ma pustego pola „reference”.
 type InvoiceStatus = Issued | SentToKsef(reference: KsefReference, sent_at: DateTime)
-  doc uzytkownik/faktury.md#wysyłka-do-ksef
+  doc user/invoices.md#wysyłka-do-ksef
 
 type Invoice
-  doc uzytkownik/faktury.md#wystawianie-faktury
+  doc user/invoices.md#wystawianie-faktury
 
   number: InvoiceNumber
   buyer: Buyer
@@ -51,7 +51,7 @@ fn line_net(line: Line) -> Money(α >= 0)
 
 fn totals(lines: List<Line>(len(α) > 0)) -> Totals(α.gross == α.net + α.vat)
   desc Sumy netto, VAT i brutto. VAT liczy się od sumy netto w każdej stawce.
-  doc uzytkownik/faktury.md#sumy
+  doc user/invoices.md#sumy
 
   example totals([Line(name: "Usługa", quantity: 1, unit_net: 100, vat: Vat23)])
     == Totals(net: 100, vat: 23, gross: 123)

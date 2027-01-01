@@ -1,5 +1,5 @@
 desc Ekran w pamięci. Okno pokazuje go w powiększeniu, a testy porównują z klatkami gry z 1995 roku.
-why ekrany.md#porównanie-z-oryginałem
+why screens.md#porównanie-z-oryginałem
 
 type Canvas
   desc Ekran 640×350, jeden bajt na punkt: numer koloru, wiersz po wierszu od lewego górnego rogu.
@@ -34,7 +34,7 @@ fn screen_after(keys: List<String>, data: Files, own: Files) -> Canvas
 
 fn checksum(canvas: Canvas) -> Int
   desc Skrót ekranu. Zmienia się, gdy zmieni się choć jeden punkt.
-  doc ekrany.md#porównanie-z-oryginałem
+  doc screens.md#porównanie-z-oryginałem
 
   example checksum(black_canvas()) == 0
   example checksum(screen_after(["Escape"], data, own)) == 45085113

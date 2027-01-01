@@ -1,5 +1,5 @@
 desc Cała gra jako jedna funkcja: stan, klawisz i czas na wejściu, nowy stan i polecenia dla ekranu na wyjściu.
-why ekrany.md#kolejność-ekranów
+why screens.md#kolejność-ekranów
 
 type Mode = Intro(turn: Int) | Title | Info | CodeEntry(typed: String) | Playing | PaceEntry(typed: String)
   | Editing | SlowdownEntry(typed: String) | NameEntry(typed: String) | SaveQuestion | TheEnd
@@ -45,7 +45,7 @@ fn step(state: State, key: String, ms: Int, levels: List<Level>) -> Step
   desc
     Klawisz ma nazwę z {game_key}, np. `ArrowLeft`, `F10`, `a`, a z Altem `Alt+z`. Pusty tekst to brak klawisza.
     ms to czas od końca poprzedniego pokazu.
-  doc ekrany.md#kolejność-ekranów
+  doc screens.md#kolejność-ekranów
 
   example
     title = step(first_step([]).state, "i", 0, []).state

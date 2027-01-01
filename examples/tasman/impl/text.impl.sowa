@@ -1,11 +1,11 @@
 fn load_fonts(data: Files) -> Fonts
   return Fonts(
-    small: read_font("male.txt", data),
-    slim: read_font("przyciski.txt", data),
-    upright: read_font("pionowe.txt", data),
+    small: read_font("small.txt", data),
+    slim: read_font("slim.txt", data),
+    upright: read_font("upright.txt", data),
   )
 
-// Format pliku opisuje docs/format-plikow.md#czcionki.
+// Format pliku opisuje docs/file-formats.md#czcionki.
 fn read_font(name: String, data: Files) -> Map<String, List<String>>
   var font = empty_map()
   var sign = ""

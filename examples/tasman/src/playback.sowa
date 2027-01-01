@@ -27,7 +27,7 @@ fn next_frame(playback: Playback, pressed: List<String>, held: List<String>, lev
   desc
     Jedna klatka: polecenia, na które przyszedł czas, a po pokazie następny krok gry.
     pressed i held to klawisze z okna: naciśnięte od poprzedniej klatki i trzymane teraz.
-  doc ekrany.md#klatki-i-klawisze
+  doc screens.md#klatki-i-klawisze
 
   example next_frame(new_playback(first_step([])), [], [], []).to_paint == loading_screen()
 

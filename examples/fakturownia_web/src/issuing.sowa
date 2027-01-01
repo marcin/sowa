@@ -1,6 +1,6 @@
 desc Wystawianie faktury: od danych z formularza do zapisanej faktury z numerem.
-why zalozenia.md#dane-z-formularza
-why zalozenia.md#uprawnienia
+why design.md#dane-z-formularza
+why design.md#uprawnienia
 
 type InvoiceForm
   desc Dane z formularza, jeszcze niesprawdzone. Wszystkie pola to tekst.
@@ -40,8 +40,8 @@ fn read_buyer(form: InvoiceForm) -> Buyer | IssueError
 
 // Db i Clock, bez Http: wystawienie faktury niczego nie wysyła do KSeF (decyzja 001).
 fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status == Issued) | IssueError
-  doc uzytkownik/faktury.md#wystawianie-faktury
-  why decyzje/001-ksef-osobnym-krokiem.md
+  doc user/invoices.md#wystawianie-faktury
+  why decisions/001-ksef-separate-step.md
 
   example
     line = LineForm(name: "Usługa", quantity: "1", unit_net: "100", vat: "23")

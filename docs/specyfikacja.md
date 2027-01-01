@@ -20,8 +20,8 @@ Plik w `src/` to specyfikacja modułu. Są w nim typy, sygnatury, dokumentacja i
 // src/invoice.sowa
 fn totals(lines: List<Line>(len(α) > 0), discount: Percent) -> Totals(α.gross == α.net + α.vat)
   desc Sumy netto, VAT i brutto dla całej faktury.
-  doc uzytkownik/faktury.md#sumy-i-zaokrąglenia
-  why decyzje/001-vat-od-sumy-w-stawce.md
+  doc user/invoices.md#sumy-i-zaokrąglenia
+  why decisions/001-vat-on-rate-total.md
 
   example totals([Line(name: "Usługa", quantity: 1, unit_net: 100, vat: Vat23)], 0)
     == Totals(net: 100, vat: 23, gross: 123)

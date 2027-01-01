@@ -43,7 +43,7 @@ fn new_game(level: Level, art: Art) -> Game
 
 fn step(game: Game, pressed: List<String>, held: List<String>) -> Game
   desc Jedna klatka gry. pressed to klawisze naciśnięte teraz, a held to trzymane.
-  doc zasady.md#klawisze
+  doc rules.md#klawisze
 
 fn camera(game: Game) -> Camera
   desc Skąd i dokąd patrzy gracz.

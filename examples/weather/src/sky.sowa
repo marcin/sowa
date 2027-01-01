@@ -1,5 +1,5 @@
 desc Rodzaj pogody: z kodu, który podaje Open-Meteo, do nazwy i rysunku.
-doc zalozenia.md#kody-pogody
+doc design.md#kody-pogody
 
 type Sky = Clear | FewClouds | Overcast | Fog | Drizzle | Rain | Snow | Storm
 

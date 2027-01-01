@@ -3153,7 +3153,7 @@ fn plain(b: &[u8]) -> usize {
     i + b[i..].iter().position(|&c| c < 0x20 || c == b'"' || c == b'\\').unwrap_or(b.len() - i)
 }
 
-// Nazwa typu, wariantu albo funkcji bez nazwy biblioteki: `Pln` dla `slownie.Pln`.
+// Nazwa typu, wariantu albo funkcji bez nazwy biblioteki: `Pln` dla `in_words.Pln`.
 pub fn own_name(n: &str) -> &str {
     n.rsplit_once('.').map_or(n, |(_, x)| x)
 }

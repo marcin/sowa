@@ -1,5 +1,5 @@
 desc Płatności.
-why zalozenia.md#błędy
+why design.md#błędy
 
 type PaymentError = WrongAmount | AlreadyPaid
 
@@ -8,7 +8,7 @@ type PaymentError = WrongAmount | AlreadyPaid
 
 fn mark_paid(invoice: Invoice(α.status == Issued), amount: Price, db: Db)
     -> Invoice(α.status == Paid) | PaymentError
-  doc uzytkownik/faktury.md#płatność
+  doc user/invoices.md#płatność
 
   example
     line = Line(name: "Usługa", quantity: 1, unit_net: 100, vat: Vat23)

@@ -596,7 +596,7 @@ fn add_library(before: Libraries, project: Project, entry: TomlEntry, files: Fil
 
 fn add_copies(all: Libraries, key: String, read: LibraryRead, own: Names, place: String) -> Libraries
   lib = read.library
-  // Tak nazywa się biblioteka w kodzie: `slownie` albo `rust.gzip`.
+  // Tak nazywa się biblioteka w kodzie: `in_words` albo `rust.gzip`.
   var code_name = key
   if lib.proj.rust is not NoRust
     code_name = "rust." + key

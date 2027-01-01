@@ -1,5 +1,5 @@
 desc Obrazki z plików MST, własnego formatu gry.
-why format-plikow.md#obrazki-mst
+why file-formats.md#obrazki-mst
 
 type Picture
   desc Obrazek, w którym każdy punkt to jedna cyfra szesnastkowa: numer koloru.
@@ -10,7 +10,7 @@ type Picture
 
 fn decode_mst(text: String, count: Int(α >= 0)) -> List<String>
   desc Rozpakowuje count punktów. Gdy danych jest mniej, resztę wypełnia ostatni kolor.
-  why format-plikow.md#obrazki-mst
+  why file-formats.md#obrazki-mst
 
   example decode_mst("0a3p4b", 7) == ["0", "a", "3", "3", "3", "3", "3"]
   example decode_mst("7r12", 13) == split("7777777777777", "")

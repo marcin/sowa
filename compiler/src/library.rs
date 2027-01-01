@@ -1,9 +1,9 @@
 // Biblioteki: projekty Sowy, które aplikacja wymienia w [libraries] w sowa.toml.
 //
 // Biblioteka to projekt bez main i bez zasobów, a jej publiczne funkcje i typy stoją w src/<nazwa>.sowa.
-// Aplikacja pisze je zawsze z nazwą biblioteki: slownie.amount(x), slownie.Currency. Wywołanie parser czyta
+// Aplikacja pisze je zawsze z nazwą biblioteki: in_words.amount(x), in_words.Currency. Wywołanie parser czyta
 // jako metodę, a tutaj, zaraz po wczytaniu, zamienia się to na zwykłe wywołanie funkcji o nazwie
-// "slownie.amount". Kopie funkcji i typów biblioteki dostają takie same nazwy i trafiają do Env aplikacji,
+// "in_words.amount". Kopie funkcji i typów biblioteki dostają takie same nazwy i trafiają do Env aplikacji,
 // więc check i generatory kodu nie wiedzą, że to biblioteka. Kropka nie może stać w nazwie z programu,
 // więc te nazwy nie kolidują. Do tekstu i JSON-a idzie nazwa bez biblioteki (own_name w runtime).
 
@@ -33,12 +33,12 @@ pub struct Library {
     pub proj: Project,
 }
 
-// Co stoi w kodzie przed nazwą z biblioteki: `slownie` albo `rust.gzip`.
+// Co stoi w kodzie przed nazwą z biblioteki: `in_words` albo `rust.gzip`.
 fn place(key: &str, rust: bool) -> String {
     if rust { format!("{}.{}", RUST, key) } else { key.to_string() }
 }
 
-// Dzieli `slownie.amount` na `slownie` i `amount`, a `rust.gzip.pack` na `rust.gzip` i `pack`.
+// Dzieli `in_words.amount` na `in_words` i `amount`, a `rust.gzip.pack` na `rust.gzip` i `pack`.
 pub fn split(name: &str) -> Option<(&str, &str)> {
     let skip = name.strip_prefix("rust.").filter(|rest| rest.contains('.')).map_or(0, |_| RUST.len() + 1);
     let dot = skip + name[skip..].find('.')?;
@@ -343,7 +343,7 @@ fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library,
     Ok(Library { name: e.key.clone(), path: path.to_string(), proj })
 }
 
-// Wczytuje biblioteki z sowa.toml i zamienia w aplikacji `slownie.amount(x)` na wywołanie ich funkcji.
+// Wczytuje biblioteki z sowa.toml i zamienia w aplikacji `in_words.amount(x)` na wywołanie ich funkcji.
 // `at` mówi, gdzie na dysku leży ścieżka z sowa.toml.
 pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
     let mut diags = vec![];

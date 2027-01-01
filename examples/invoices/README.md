@@ -28,14 +28,14 @@ invoices/
   impl/                        ciała funkcji, pliki nazwane jak w src/, z .impl.sowa
     numbering.impl.sowa        ten plik człowiek czyta (jest w CODEOWNERS)
     ...
-  tests/scenariusze.test.sowa  testy z kilku kroków: wystawienie, płatność, strona i wysyłka
+  tests/scenarios.test.sowa    testy z kilku kroków: wystawienie, płatność, strona i wysyłka
   docs/
-    zalozenia.md               ogólne zasady: kwoty, uprawnienia, błędy
-    uzytkownik/faktury.md      instrukcja dla użytkownika
-    decyzje/                   dlaczego działa tak, a nie inaczej
-      001-vat-od-sumy-w-stawce.md
-      002-numeracja-bez-luk.md
-      003-wysylka-osobno.md
+    design.md                  ogólne zasady: kwoty, uprawnienia, błędy
+    user/invoices.md           instrukcja dla użytkownika
+    decisions/                 dlaczego działa tak, a nie inaczej
+      001-vat-on-rate-total.md
+      002-gapless-numbering.md
+      003-separate-sending.md
 ```
 
 ## Co warto zobaczyć
@@ -53,11 +53,11 @@ invoices/
 | `impl/numbering.impl.sowa` | `db.transaction(tx => ...)`: transakcja jako operacja na `Db` |
 | `src/payments.sowa` | warunek na polu w typie parametru i w wyniku: `Invoice(α.status == Issued)` → `Invoice(α.status == Paid)` |
 | `src/invoice.sowa` | warunek wyniku `Totals(α.gross == α.net + α.vat)` i `property` sprawdzane na danych generowanych z typów |
-| `docs/decyzje/001-vat-od-sumy-w-stawce.md` | przykład z trzema pozycjami po 0,33 zł jako blok `sowa`: test, który pilnuje decyzji, leży przy jej opisie |
+| `docs/decisions/001-vat-on-rate-total.md` | przykład z trzema pozycjami po 0,33 zł jako blok `sowa`: test, który pilnuje decyzji, leży przy jej opisie |
 | `sowa.toml` | sekcja `[limits]`: ile linii `desc` i ile przykładów może stać przy kodzie |
 | `.github/CODEOWNERS`, `.gitattributes` | izolacja kodu: `impl/` bez właściciela i zwinięty w PR, `src/` i `docs/` pod ochroną; `impl/numbering.impl.sowa` czytany ręcznie, bo dopisany do obu plików |
-| `docs/uzytkownik/faktury.md` | odnośniki `{Percent}`, `{issue_invoice}` i bloki `sowa` uruchamiane jako testy |
-| nagłówki plików w `src/` | `desc` i `why zalozenia.md#...` na górze pliku, zamiast komentarza |
+| `docs/user/invoices.md` | odnośniki `{Percent}`, `{issue_invoice}` i bloki `sowa` uruchamiane jako testy |
+| nagłówki plików w `src/` | `desc` i `why design.md#...` na górze pliku, zamiast komentarza |
 | każda funkcja w `src/` | grupy oddzielone pustą linią: opis (`desc`, `doc`, `why`), przykłady (`example`, `property`); kod jest w `impl/` |
 | `docs.lock` | które opisy trzeba przejrzeć po zmianie sygnatury |
 

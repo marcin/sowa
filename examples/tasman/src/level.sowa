@@ -1,5 +1,5 @@
 desc Plansze i ich zapis w plikach ETP.
-why format-plikow.md#plansze-etp
+why file-formats.md#plansze-etp
 
 type Item = Grass | Empty | Nitro | Coin | Stone | Fence | Wall | Tasman | Exit
   desc Co leży na polu. Kolejność jest taka jak numery w pliku: Grass to 0, Empty to 1 i tak dalej.

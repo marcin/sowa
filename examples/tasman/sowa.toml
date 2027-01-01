@@ -7,10 +7,10 @@ name = "tasman"
 # own to katalog na plansze zrobione w edytorze.
 # Okno i głośnik nie mają ustawień, więc nie ma tu ich wpisów.
 [resources]
-data = { type = "Files", static = "impl/dane" }
-own  = { type = "Files", dir = "plansze" }
+data = { type = "Files", static = "impl/data" }
+own  = { type = "Files", dir = "boards" }
 
 # Testy czytają te same pliki gry, a plansze zapisują w pamięci.
 [resources.test]
-data = { type = "Files", static = "impl/dane" }
+data = { type = "Files", static = "impl/data" }
 own  = { type = "Files", dir = "memory" }

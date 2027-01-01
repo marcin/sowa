@@ -2,7 +2,7 @@
 
 Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Biblioteka ma typy i czyste funkcje. Pobiera się ją z gita albo leży w katalogu obok aplikacji. Reszta jest w [planie](#plan).
 
-Przykład z gita: program [transfer](../examples/transfer/) używa biblioteki [iban](https://github.com/sowalang/iban). Przykład z katalogu: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
+Przykład z gita: program [transfer](../examples/transfer/) używa biblioteki [iban](https://github.com/sowalang/iban). Przykład z katalogu: biblioteka [in_words](../examples/in_words/) zapisuje kwotę słownie, a program [amount](../examples/amount/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
 
 ## Jak użyć
 
@@ -41,20 +41,20 @@ Tak używa się bibliotek z tego samego repozytorium. Aplikacja wymienia bibliot
 
 ```toml
 [libraries]
-slownie = { path = "../slownie" }
+in_words = { path = "../in_words" }
 ```
 
 i używa jej funkcji i typów z nazwą biblioteki:
 
 ```
-fn symbol(currency: slownie.Currency) -> String
+fn symbol(currency: in_words.Currency) -> String
   match currency
-    slownie.Pln => return "zł"
-    slownie.Eur => return "€"
-    slownie.Usd => return "$"
+    in_words.Pln => return "zł"
+    in_words.Eur => return "€"
+    in_words.Usd => return "$"
 
-fn summary(total: Money(α >= 0 && α <= 999999999), currency: slownie.Currency) -> String
-  return "Do zapłaty: " + to_string(total) + " " + symbol(currency) + " (słownie: " + slownie.amount_in(total, currency) + ")"
+fn summary(total: Money(α >= 0 && α <= 999999999), currency: in_words.Currency) -> String
+  return "Do zapłaty: " + to_string(total) + " " + symbol(currency) + " (słownie: " + in_words.amount_in(total, currency) + ")"
 ```
 
 Nie ma `import`. Skąd jest funkcja albo typ, widać w miejscu użycia. `path` liczy się od katalogu z `sowa.toml` aplikacji.
@@ -77,20 +77,20 @@ sales_lib = { path = "../sales", name = "sales" }
 
 ### Typy
 
-- Nazwę biblioteki pisze się przed typem, rekordem i wariantem: `slownie.Currency`, `slownie.Eur`, `lib.Item(name: "a")`. Działa to w sygnaturach, polach, `match`, `is`, `as` i w przykładach.
-- Błąd z biblioteki obsługuje się w `match` (`slownie.UnknownCurrency => …`) albo podaje dalej przez `try`. Funkcja musi go wtedy mieć w wyniku: `-> Order | slownie.CurrencyError`.
-- Do własnego typu można wpisać cały typ z biblioteki (`type Problem = slownie.CurrencyError | BadId`), ale nie jego pojedynczy wariant.
-- **W `to_string` i w JSON-ie nie ma nazwy biblioteki:** `slownie.Eur` to `"Eur"`. Dlatego w jednym polu nie mogą spotkać się `Eur` z aplikacji i `slownie.Eur`: z JSON-a nie dałoby się odczytać, który to. Komunikaty testów podają pełną nazwę.
+- Nazwę biblioteki pisze się przed typem, rekordem i wariantem: `in_words.Currency`, `in_words.Eur`, `lib.Item(name: "a")`. Działa to w sygnaturach, polach, `match`, `is`, `as` i w przykładach.
+- Błąd z biblioteki obsługuje się w `match` (`in_words.UnknownCurrency => …`) albo podaje dalej przez `try`. Funkcja musi go wtedy mieć w wyniku: `-> Order | in_words.CurrencyError`.
+- Do własnego typu można wpisać cały typ z biblioteki (`type Problem = in_words.CurrencyError | BadId`), ale nie jego pojedynczy wariant.
+- **W `to_string` i w JSON-ie nie ma nazwy biblioteki:** `in_words.Eur` to `"Eur"`. Dlatego w jednym polu nie mogą spotkać się `Eur` z aplikacji i `in_words.Eur`: z JSON-a nie dałoby się odczytać, który to. Komunikaty testów podają pełną nazwę.
 
 ## Jak zrobić
 
 Biblioteka to zwykły projekt Sowy bez funkcji `main` i bez `[resources]`:
 
 ```
-slownie/
-  sowa.toml               # [project] name = "slownie"
-  src/slownie.sowa        # publiczne typy i funkcje: sygnatury, desc, example
-  impl/slownie.impl.sowa  # ciała, funkcje pomocnicze i wewnętrzne typy
+in_words/
+  sowa.toml               # [project] name = "in_words"
+  src/in_words.sowa       # publiczne typy i funkcje: sygnatury, desc, example
+  impl/in_words.impl.sowa # ciała, funkcje pomocnicze i wewnętrzne typy
 ```
 
 - **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/`, także z [katalogów](zalozenia.md#katalogi-w-src), i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
@@ -152,7 +152,7 @@ Aplikacja pisze `rust` zamiast `path`:
 gzip = { rust = "../gzip" }
 ```
 
-W kodzie przed nazwą takiej biblioteki stoi `rust.`: `rust.gzip.pack(data)`. Widać więc od razu, które wywołanie prowadzi do kodu niesprawdzonego przez kompilator. Przykład: biblioteka [gzip](../examples/gzip/) i program [pakuj](../examples/pakuj/).
+W kodzie przed nazwą takiej biblioteki stoi `rust.`: `rust.gzip.pack(data)`. Widać więc od razu, które wywołanie prowadzi do kodu niesprawdzonego przez kompilator. Przykład: biblioteka [gzip](../examples/gzip/) i program [pack](../examples/pack/).
 
 ### Przedrostek `rust.`
 
@@ -208,8 +208,8 @@ Na komputerze musi być Rust (`cargo` i `rustc`, albo ścieżka do cargo w `SOWA
 
 ## Co sprawdza kompilator
 
-- `sowa check`, `test`, `run` i `build` w aplikacji najpierw sprawdzają każdą bibliotekę. Błąd w niej ma ścieżkę od aplikacji: `../slownie/impl/slownie.impl.sowa:12`.
-- Warunki w sygnaturze biblioteki obowiązują na granicy: `slownie.amount(-1)` przerywa program tak samo jak własna funkcja.
+- `sowa check`, `test`, `run` i `build` w aplikacji najpierw sprawdzają każdą bibliotekę. Błąd w niej ma ścieżkę od aplikacji: `../in_words/impl/in_words.impl.sowa:12`.
+- Warunki w sygnaturze biblioteki obowiązują na granicy: `in_words.amount(-1)` przerywa program tak samo jak własna funkcja.
 - Tak samo warunki w typach: pole typu `Int(α >= 0)` w rekordzie biblioteki obowiązuje też, gdy rekord tworzy aplikacja.
 - Funkcja albo typ, który jest wewnętrzny albo nieznany, to błąd kompilacji. Przy nieznanym komunikat podaje, co jest publiczne.
 - Publiczna specyfikacja nie może używać typu wewnętrznego, bo aplikacja nie mogłaby go nazwać.
@@ -227,7 +227,7 @@ Biblioteka nie ma zasobów, więc sama nie dostanie sieci, bazy ani zegara. Dzi�
 `[libraries]` stoi w `sowa.toml`, czyli pod CODEOWNERS. Nowa albo zmieniona biblioteka jest w `sowa review` na górze listy, przy uprawnieniach:
 
 ```
-  [1] uprawnienie     slownie    sowa.toml:7       nowa biblioteka ../slownie
+  [1] uprawnienie     in_words    sowa.toml:7       nowa biblioteka ../in_words
 ```
 
 Przy bibliotece z gita widać adres i wersję, a pod spodem polecenie, które pokazuje różnicę w niej samej:
@@ -240,7 +240,7 @@ Każda zmiana w jej plikach zmienia hash w `sowa.toml`, więc unieważnia zatwie
 
 Biblioteka z katalogu obok ma własną specyfikację i zatwierdza się ją osobno: `sowa review --base main` w jej katalogu.
 
-**Ograniczenie bibliotek z katalogu obok:** `sowa review` i `sowa check --ci` w aplikacji nie patrzą na zmiany w plikach biblioteki. Zmiana w `../slownie/src/` nie unieważnia zatwierdzenia aplikacji. Dlatego `src/` i `sowa.toml` biblioteki powinny mieć właściciela w CODEOWNERS, a CI powinno uruchamiać `sowa check --ci` i `sowa test` także w jej katalogu.
+**Ograniczenie bibliotek z katalogu obok:** `sowa review` i `sowa check --ci` w aplikacji nie patrzą na zmiany w plikach biblioteki. Zmiana w `../in_words/src/` nie unieważnia zatwierdzenia aplikacji. Dlatego `src/` i `sowa.toml` biblioteki powinny mieć właściciela w CODEOWNERS, a CI powinno uruchamiać `sowa check --ci` i `sowa test` także w jej katalogu.
 
 ## Czego jeszcze nie ma
 
@@ -251,7 +251,7 @@ Biblioteka z katalogu obok ma własną specyfikację i zatwierdza się ją osobn
 
 Biblioteka w Ruście nie może być z gita: jej `Cargo.toml` pobiera dalsze pakiety, a tych `sowa review` nie pokaże. Nie ma też list, rekordów, `Money` ani błędów z polami, a jej funkcje muszą być w Ruście wszystkie. Nie działa też z `--target wasm`, a `sowa build --native` i `sowa run --native` kompilują wtedy przez rustc.
 
-Biblioteka nie działa z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Currency}` w dokumentacji nie są rozpoznawane.
+Biblioteka nie działa z `--bun`, a odnośniki `{in_words.amount}` i `{in_words.Currency}` w dokumentacji nie są rozpoznawane.
 
 ## Plan
 

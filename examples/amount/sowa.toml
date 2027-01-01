@@ -1,0 +1,7 @@
+# Najmniejszy program, który używa biblioteki.
+[project]
+name = "amount"
+
+# Kod wołany jako in_words.funkcja(...), a typy pisane jako in_words.Typ. Biblioteka jest czysta: nie ma dostępu do terminala.
+[libraries]
+in_words = { path = "../in_words" }

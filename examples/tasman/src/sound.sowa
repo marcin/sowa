@@ -6,7 +6,7 @@ fn samples(sounds: List<Draw>) -> List<Int>
   desc
     Seria poleceń Sound jako próbki, 44100 na sekundę: 8000, gdy membrana jest wychylona, i -8000, gdy nie jest.
     Inne polecenia nie dają dźwięku.
-  doc ekrany.md#dźwięk
+  doc screens.md#dźwięk
 
   example samples([]) == []
   example samples([Sound(from_hz: 11025, to_hz: 11025, ms: 1)]).filter(x => x == 8000) != []

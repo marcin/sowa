@@ -1,5 +1,5 @@
 desc Pytania do Open-Meteo: najpierw o miejsce, potem o prognozę dla niego.
-doc zalozenia.md#dane
+doc design.md#dane
 
 fn find_place(name: String, geocoding: Http) -> Place | WeatherError
   desc Miejsce, które Open-Meteo uważa za najbliższe podanej nazwie.

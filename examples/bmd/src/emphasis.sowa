@@ -1,5 +1,5 @@
 desc Wyróżnienia: `*`, `_` i `~~` łączone w pary według reguł CommonMark.
-why zalozenia.md#wyróżnienia
+why design.md#wyróżnienia
 
 type Piece = Plain(text: String) | Markup(html: String, alt: String) | AutoLink(html: String, alt: String)
   | Run(mark: String, size: Int(α > 0), opens: Bool, closes: Bool)

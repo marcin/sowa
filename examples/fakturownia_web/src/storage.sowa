@@ -1,6 +1,6 @@
 desc Zapis i odczyt faktur w bazie. Numer nadaje się w tej samej transakcji co zapis.
-why zalozenia.md#numeracja
-why zalozenia.md#uprawnienia
+why design.md#numeracja
+why design.md#uprawnienia
 
 type StorageError = StorageFailed
 type LookupError  = NoInvoice
@@ -8,7 +8,7 @@ type LookupError  = NoInvoice
 fn save_new_invoice(buyer: Buyer, lines: List<Line>(len(α) > 0), issued_on: Date, db: Db)
     -> Invoice(α.status == Issued) | StorageError
   desc Nadaje kolejny numer w roku i zapisuje fakturę. Przy błędzie numer nie zostaje zużyty.
-  why zalozenia.md#numeracja
+  why design.md#numeracja
 
 fn find_invoice(number: InvoiceNumber, db: DbRead) -> Invoice | LookupError
   example find_invoice("FV/2026/0001", db) == NoInvoice

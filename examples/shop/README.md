@@ -34,7 +34,7 @@ Przed nazwą pisze się katalog: `catalog.find(code)`, `sales.Line`, `stock.TooF
 - **Z plików wprost w `src/`:** wszędzie bez przedrostka. `Quantity` z [src/types.sowa](src/types.sowa) to `Quantity` w każdym katalogu.
 - **Nazwa pliku się nie liczy:** `total` z `src/sales/orders.sowa` to `sales.total`. Plik w katalogu można podzielić bez zmian w reszcie programu.
 
-W opisach jest tak samo: [docs/sprzedaz.md](docs/sprzedaz.md) odwołuje się do `{sales.discount}`.
+W opisach jest tak samo: [docs/sales.md](docs/sales.md) odwołuje się do `{sales.discount}`.
 
 Wszystkie reguły: [docs/zalozenia.md](../../docs/zalozenia.md#katalogi-w-src).
 

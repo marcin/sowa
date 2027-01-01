@@ -1,5 +1,5 @@
 desc Podział CSV na wiersze i komórki. Wiersz i komórka to surowy tekst z pliku, razem z cudzysłowami.
-why zalozenia.md#surowy-tekst
+why design.md#surowy-tekst
 
 type Ending = Finished | Unclosed(line: Int(α >= 1), byte: Int(α >= 1))
   desc Czy plik kończy się poprawnie, czy w środku komórki, której nikt nie zamknął. Wtedy: gdzie się zaczęła.
@@ -12,7 +12,7 @@ type Table
 
 fn read_table(text: String, dialect: Dialect) -> Table
   desc Dzieli tekst na wiersze. Koniec linii w cudzysłowie należy do komórki. BOM na początku znika.
-  doc zalozenia.md#wiersze
+  doc design.md#wiersze
 
   example read_table("a,b\n1,\"x\ny\"\r\n", comma()) == Table(rows: ["a,b", "1,\"x\ny\""], ending: Finished)
   example read_table("a\n\nb", comma()) == Table(rows: ["a", "", "b"], ending: Finished)
@@ -32,7 +32,7 @@ type Reading
 
 fn read_next(before: Reading, text: String, dialect: Dialect) -> Reading
   desc Dzieli na wiersze następną część pliku. Każda oprócz ostatniej kończy się razem z linią.
-  doc zalozenia.md#czytanie
+  doc design.md#czytanie
 
   example read_next(nothing_read(), "a\n\"x\n", comma())
     == Reading(rows: ["a"], ending: Unclosed(line: 2, byte: 3), started: ["\"x\n"], lines: 2, bytes: 5)
@@ -50,14 +50,14 @@ fn cells(row: String, dialect: Dialect) -> List<String>
 
 fn cell_text(cell: String, quote: String(len(α) == 1)) -> String
   desc Treść komórki, bez cudzysłowów.
-  doc zalozenia.md#komórki
+  doc design.md#komórki
 
   example cell_text("\"mówi \"\"tak\"\"\"", "\"") == "mówi \"tak\""
   example cell_text("\"a\" b", "\"") == "\"a\" b"
 
 fn cell_csv(cell: String, dialect: Dialect) -> String
   desc Komórka do wypisania. Cudzysłowy, które nic nie dają, znikają, a brakujące dochodzą.
-  doc zalozenia.md#komórki
+  doc design.md#komórki
 
   example cell_csv("\"a\"", comma()) == "a"
   example cell_csv("\"a,b\"", comma()) == "\"a,b\""

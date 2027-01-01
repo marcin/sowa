@@ -73,7 +73,7 @@ Specyfikacja (src/, docs/, sowa.toml): 5 zmian
   [4] rozszerzenie    read_nip       src/types.sowa:24     parametr: String(len(α) <= 20)  →  String
   [5] zwykłe          line_net       src/invoice.sowa:38   nowy example
 
-Opisy do przejrzenia (docs.lock): uzytkownik/faktury.md#rabat
+Opisy do przejrzenia (docs.lock): user/invoices.md#rabat
 ```
 
 Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe (tabela w [zalozenia.md](zalozenia.md#sowa-review)). Nie trzeba niczego ustawiać: nowe uprawnienie jest zawsze na górze, bo zawsze znaczy „kod może zrobić coś, czego wcześniej nie mógł”.

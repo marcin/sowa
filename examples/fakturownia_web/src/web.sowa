@@ -1,6 +1,6 @@
 desc Aplikacja webowa: lista faktur, formularz, strona faktury i wysyłka do KSeF.
-why zalozenia.md#uprawnienia
-why zalozenia.md#błędy
+why design.md#uprawnienia
+why design.md#błędy
 
 // Zapytanie i odpowiedź to zwykłe wartości. Serwer (web: Server w main) tylko
 // zamienia HTTP na Request i Response na HTTP, więc routing i strony testuje się bez niego.
@@ -45,13 +45,13 @@ fn get_list(db: DbRead) -> Response
 // Bez Http: zapis formularza niczego nie wysyła do KSeF (decyzja 001).
 fn post_invoice(req: Request, db: Db, clock: Clock) -> Response
   desc Wystawia fakturę z formularza i przekierowuje na jej stronę.
-  doc uzytkownik/faktury.md#wystawianie-faktury
+  doc user/invoices.md#wystawianie-faktury
 
 fn get_invoice(number: InvoiceNumber, db: DbRead) -> Response
 
 fn post_ksef(number: InvoiceNumber, db: Db, clock: Clock, ksef: Http) -> Response
   desc Wysyła fakturę do KSeF. Już wysłanej nie wysyła drugi raz, tylko wraca na jej stronę.
-  doc uzytkownik/faktury.md#wysyłka-do-ksef
+  doc user/invoices.md#wysyłka-do-ksef
 
 // Strony są czyste: dane wchodzą, Html wychodzi.
 // Html powstaje tylko z literałów html"...". Wstawiony tekst jest escapowany według miejsca

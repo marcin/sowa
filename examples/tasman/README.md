@@ -2,15 +2,15 @@
 
 Gra logiczna z 1995 roku, napisana wtedy w Turbo Pascalu 7 na DOS-a, a tu przepisana na Sowę. Tasman zbiera monety na planszy 10×10, ucieka przed spadającymi kamieniami, uważa na nitroglicerynę i szuka wyjścia. Gra działa w oknie na macOS i w przeglądarce.
 
-![Dwa ekrany gry: tytuł ułożony z desek i plansza 1 z Tasmanem, monetami, kamieniami i murem](widok.png)
+![Dwa ekrany gry: tytuł ułożony z desek i plansza 1 z Tasmanem, monetami, kamieniami i murem](screenshot.png)
 
-Grafika jest taka sama co do punktu. Obrazki i plansze to oryginalne pliki gry, litery są przepisane do własnego formatu ([docs/format-plikow.md](docs/format-plikow.md#czcionki)), a `sowa test` porównuje skróty 13 ekranów ze skrótami klatek oryginału z emulatora DOSBox-X ([docs/ekrany.md](docs/ekrany.md#porównanie-z-oryginałem)). Dźwięk to ta sama fala, którą Turbo Pascal wysyłał do głośnika w komputerze ([docs/ekrany.md](docs/ekrany.md#dźwięk)).
+Grafika jest taka sama co do punktu. Obrazki i plansze to oryginalne pliki gry, litery są przepisane do własnego formatu ([docs/file-formats.md](docs/file-formats.md#czcionki)), a `sowa test` porównuje skróty 13 ekranów ze skrótami klatek oryginału z emulatora DOSBox-X ([docs/screens.md](docs/screens.md#porównanie-z-oryginałem)). Dźwięk to ta sama fala, którą Turbo Pascal wysyłał do głośnika w komputerze ([docs/screens.md](docs/screens.md#dźwięk)).
 
 Przykład pokazuje:
 
 - całą grę jako jedną funkcję: stan i klawisz na wejściu, nowy stan i polecenia dla ekranu na wyjściu ([src/game.sowa](src/game.sowa)),
 - reguły, których przykłady to małe plansze narysowane znakami ([src/rules.sowa](src/rules.sowa), [tests/rules.test.sowa](tests/rules.test.sowa)),
-- czytanie starych formatów plików: spakowanych obrazków, czcionek kreskowych i plansz ([docs/format-plikow.md](docs/format-plikow.md)),
+- czytanie starych formatów plików: spakowanych obrazków, czcionek kreskowych i plansz ([docs/file-formats.md](docs/file-formats.md)),
 - pliki gry wbudowane w program i osobny katalog, do którego gra może pisać, włączone w [sowa.toml](sowa.toml),
 - pokaz w oknie bez zegara, liczony klatkami ([src/playback.sowa](src/playback.sowa)),
 - dźwięk policzony zwykłą funkcją, próbka po próbce ([src/sound.sowa](src/sound.sowa)).
@@ -24,7 +24,7 @@ cargo build --release --manifest-path compiler/Cargo.toml
 compiler/target/release/sowa run examples/tasman
 ```
 
-Otworzy się okno z grą. `sowa build examples/tasman` tworzy zwykły program `examples/tasman/.sowa/app_rs`, z grafiką w środku. Uruchamia się go w katalogu, w którym jest podkatalog `plansze`.
+Otworzy się okno z grą. `sowa build examples/tasman` tworzy zwykły program `examples/tasman/.sowa/app_rs`, z grafiką w środku. Uruchamia się go w katalogu, w którym jest podkatalog `boards`.
 
 Ta sama gra w przeglądarce ([szczegóły](../../README.md#gra-w-oknie-i-na-stronie)). `strona` to [mały serwer w Sowie](../../README.md#serwer-strony-w-sowie), trzy krótkie pliki:
 
@@ -80,16 +80,16 @@ tasman/
     canvas.sowa        ekran w pamięci i obraz dla okna
     sound.sowa         głośnik z komputera PC
   impl/                kod tych funkcji
-    dane/              oryginalne pliki gry i trzy kroje pisma
+    data/              oryginalne pliki gry i trzy kroje pisma
   tests/               ekrany, przypadki brzegowe reguł, zapis planszy
   docs/                reguły, ekrany i formaty plików
-  plansze/             własne plansze gracza
+  boards/              własne plansze gracza
 ```
 
 ## Czym różni się od oryginału
 
-- **Tempo jest stałe.** Oryginał działał tak szybko, jak umiał komputer ([docs/reguly.md](docs/reguly.md#tempo)).
-- **Własne plansze są w osobnym pliku**, `plansze/tasman.etp`. Oryginał dopisywał je do pliku gry.
+- **Tempo jest stałe.** Oryginał działał tak szybko, jak umiał komputer ([docs/rules.md](docs/rules.md#tempo)).
+- **Własne plansze są w osobnym pliku**, `boards/tasman.etp`. Oryginał dopisywał je do pliku gry.
 - **Klawisze nie mają przypadkowych zamienników.** W oryginale np. duże `D` działało jak `F10`, bo gra nie odróżniała klawiszy specjalnych od liter.
 - **Przytrzymana strzałka nie zbiera się na zapas**, więc Tasman staje od razu po puszczeniu strzałki.
 - **Dźwięk nie zależy od obudowy.** Słychać samą falę prostokątną, bez brzmienia małego głośnika z 1995 roku.

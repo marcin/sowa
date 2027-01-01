@@ -157,7 +157,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 | `src/native/data.rs`, `help.rs` | dane programu (typy, stałe, teksty) i funkcje runtime, które woła kod maszynowy; `help.rs` jest częścią runtime |
 | `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
 | `src/dirs.rs` | katalogi w `src/`: reguły i zamiana `sales.total(x)` na wywołanie funkcji, tak jak przy bibliotekach |
-| `src/library.rs` | biblioteki z `[libraries]`: wczytanie, reguły, zamiana `slownie.amount(x)` na wywołanie funkcji, a `slownie.Currency` na typ |
+| `src/library.rs` | biblioteki z `[libraries]`: wczytanie, reguły, zamiana `in_words.amount(x)` na wywołanie funkcji, a `in_words.Currency` na typ |
 | `src/gitlib.rs`, `src/sha384.rs` | biblioteki z gita: `sowa add`, hash plików w `libs/` przy każdym wczytaniu i ponowne pobranie w `sowa check --ci` |
 | `src/rustlib.rs` | biblioteki z kodem w Ruście: reguły, ostrzeżenie, kompilacja przez cargo i nakładka, która zamienia wartości Sowy na typy Rusta |
 | `src/review.rs` | `sowa review`: porównanie dwóch wersji projektu, kategorie, raport |
@@ -194,7 +194,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
   - `canvas` to element strony na obraz z `Window`. Mały obraz jest powiększany całkowitą liczbę razy, a większy od karty zmniejszany, chyba że strona sama wpisze elementowi `style.width`. Klawisze działają, gdy element jest aktywny.
   - `signal` (z `AbortController`) zamyka okno, tak jak Cmd+W na komputerze: `window.is_open()` daje fałsz i program sam się kończy.
   - `sound: true` pozwala grać przez `Speaker`.
-  - `files` to miejsce na pliki z `dir`, np. `localStorage`. Klucz to katalog i ścieżka (`plansze/tasman.etp`), a każdy znak wartości to jeden bajt. Gdy miejsca zabraknie, zapis daje `FileRefused`.
+  - `files` to miejsce na pliki z `dir`, np. `localStorage`. Klucz to katalog i ścieżka (`boards/tasman.etp`), a każdy znak wartości to jeden bajt. Gdy miejsca zabraknie, zapis daje `FileRefused`.
 
 Bez przeglądarki, np. w Node: `const app = await WebAssembly.compile(readFileSync(".sowa/app.wasm"))`, a potem `run(app, …)`.
 

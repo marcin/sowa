@@ -1,5 +1,5 @@
 desc Zamienia napisy na punkty, takie same jak na ekranie z 1995 roku.
-why format-plikow.md#czcionki
+why file-formats.md#czcionki
 
 type Fonts
   desc Trzy kroje pisma. Każdy znak to jego wiersze, w których `1` to punkt, a `0` tło.

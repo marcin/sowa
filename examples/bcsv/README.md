@@ -2,7 +2,7 @@
 
 Program z wiersza poleceń do plików CSV i TSV. To przepisane na Sowę pięć poleceń programu [bcsv](https://github.com/anomalyco/blood/tree/5e39bf1/apps/bcsv) z repozytorium języka Blood. Oryginał jest na licencji MIT ([LICENSE](LICENSE)).
 
-Wynik, komunikaty błędów i kody wyjścia są takie same jak w oryginale. Jak to sprawdzono, co działa inaczej i ile trwa, opisuje [docs/porownanie.md](docs/porownanie.md).
+Wynik, komunikaty błędów i kody wyjścia są takie same jak w oryginale. Jak to sprawdzono, co działa inaczej i ile trwa, opisuje [docs/comparison.md](docs/comparison.md).
 
 | Polecenie | Co wypisuje |
 |---|---|
@@ -40,13 +40,13 @@ bcsv/
   impl/                ciała funkcji z src/
   tests/               testy całego programu, czytania po kawałku i trudnych tabel
   docs/
-    zalozenia.md       co program robi i dlaczego tak, z testami
-    porownanie.md      zgodność z oryginałem, pomiary i braki
+    design.md          co program robi i dlaczego tak, z testami
+    comparison.md      zgodność z oryginałem, pomiary i braki
 ```
 
 Człowiek czyta `sowa.toml`, `src/` i `docs/`. Terminal i pliki dostają tylko `main` i `read_and_answer`. Reszta to funkcje z tekstu w tekst. `select` i `filter` wypisują wynik od razu, więc przy błędzie dalej w pliku jego początek jest już wypisany, a kod wyjścia to 2.
 
 ## Czego nie obsługuje
 
-- Innych poleceń i opcji oryginału, np. indeksu, `to-json`, `--strict` i `--jobs`. Pełna lista jest w [porownanie.md](docs/porownanie.md#co-działa-inaczej).
+- Innych poleceń i opcji oryginału, np. indeksu, `to-json`, `--strict` i `--jobs`. Pełna lista jest w [comparison.md](docs/comparison.md#co-działa-inaczej).
 - Plików, które nie są w UTF-8.

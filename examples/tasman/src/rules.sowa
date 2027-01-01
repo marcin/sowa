@@ -1,5 +1,5 @@
 desc Reguły ruchu: co spada, co się toczy, co wybucha i gdzie może wejść Tasman.
-why reguly.md
+why rules.md
 
 type Rolling = Resting | RollingRight | RollingLeft
 type Direction = ToRight | ToLeft | Up | Down | Standing
@@ -8,7 +8,7 @@ type Square
   desc
     Pole planszy. falling: rzecz właśnie tu spadła. fuse: nitrogliceryna na tym polu wybuchnie w następnym ruchu.
     Oba znaczniki i rolling należą do pola, a nie do rzeczy, tak jak w oryginale.
-  why reguly.md#znaczniki-pól
+  why rules.md#znaczniki-pól
 
   item: Item
   falling: Bool
@@ -34,14 +34,14 @@ fn items_of(board: Board) -> List<Item>
 
 fn physics(board: Board) -> Board
   desc Jeden ruch wszystkich rzeczy na planszy, od prawego dolnego rogu do lewego górnego.
-  doc reguly.md
+  doc rules.md
 
   example drawing(items_of(physics(new_board(level_items(["o", " ", " ", "#"])))), 1, 4) == [" ", "o", " ", "#"]
   example drawing(items_of(physics(new_board(level_items(["o ", "# "])))), 2, 2) == [" o", "# "]
 
 fn walk(board: Board, direction: Direction) -> Board
   desc Krok Tasmana, także z pchaniem kamienia albo nitrogliceryny. Gdy nie może wejść, plansza się nie zmienia.
-  doc reguly.md#tasman
+  doc rules.md#tasman
 
   example drawing(items_of(walk(new_board(level_items(["T$"])), ToRight)), 2, 1) == [" T"]
   example drawing(items_of(walk(new_board(level_items(["To "])), ToRight)), 3, 1) == [" To"]

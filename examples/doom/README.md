@@ -2,16 +2,16 @@
 
 Chodzenie po mapie z Dooma w prawdziwym oknie: ściany z teksturami, drzwi, windy, przełączniki, niebieski klucz, sekrety i wyjście. Potworów i broni nie ma. Działa na razie tylko na macOS.
 
-![Okno gry: brama z niebieskimi krzyżami, trawa i mury, a na dole pasek z życiem, liczbą rzeczy, sekretami, kluczem i czasem](widok.png)
+![Okno gry: brama z niebieskimi krzyżami, trawa i mury, a na dole pasek z życiem, liczbą rzeczy, sekretami, kluczem i czasem](screenshot.png)
 
-Rysowanie jest przepisane z [blooddoom](https://github.com/ilyasakin/blooddoom/tree/812402b08b3be67482c71e480f7e98488e7f8d77), silnika Dooma w języku Blood. Oba programy rysują te same klatki co do punktu, więc da się uczciwie porównać ich szybkość: [docs/porownanie.md](docs/porownanie.md).
+Rysowanie jest przepisane z [blooddoom](https://github.com/ilyasakin/blooddoom/tree/812402b08b3be67482c71e480f7e98488e7f8d77), silnika Dooma w języku Blood. Oba programy rysują te same klatki co do punktu, więc da się uczciwie porównać ich szybkość: [docs/comparison.md](docs/comparison.md).
 
 Przykład pokazuje:
 
 - program, w którym liczy się szybkość: każda klatka to 53 760 punktów policzonych od nowa ([impl/view.impl.sowa](impl/view.impl.sowa)),
 - czytanie pliku binarnego: mapa, tekstury i obrazki są w pliku WAD, wbudowanym w program ([impl/wad.impl.sowa](impl/wad.impl.sowa), [impl/art.impl.sowa](impl/art.impl.sowa)),
 - grę jako czystą funkcję `step`: stan i klawisze na wejściu, nowy stan na wyjściu. Dzięki temu test przechodzi całą mapę od startu do wyjścia, bez okna ([tests/main.test.sowa](tests/main.test.sowa)),
-- zasady gry w dokumencie ([docs/zasady.md](docs/zasady.md)).
+- zasady gry w dokumencie ([docs/rules.md](docs/rules.md)).
 
 ## Uruchomienie
 
@@ -36,10 +36,10 @@ compiler/target/release/sowa test examples/doom
 
 ## Dane
 
-`impl/data/e1m1.wad` to jedna mapa z [Freedoom](https://freedoom.github.io) 0.13.0, wolnego zestawu danych do Dooma, razem z teksturami, których używa. Wycina ją [dane/wytnij.py](dane/wytnij.py):
+`impl/data/e1m1.wad` to jedna mapa z [Freedoom](https://freedoom.github.io) 0.13.0, wolnego zestawu danych do Dooma, razem z teksturami, których używa. Wycina ją [data/extract.py](data/extract.py):
 
 ```sh
-python3 -I examples/doom/dane/wytnij.py freedoom1.wad E1M1 e1m1.wad
+python3 -I examples/doom/data/extract.py freedoom1.wad E1M1 e1m1.wad
 ```
 
 Licencje silnika i danych są w [LICENSE](LICENSE).

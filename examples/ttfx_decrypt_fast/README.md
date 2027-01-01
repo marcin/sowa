@@ -10,7 +10,7 @@ ttfx --seed N --frame-rate 0 --ignore-terminal-dimensions decrypt
 
 To wariant przykładu [ttfx_decrypt](../ttfx_decrypt/), który zostaje bez zmian. Sceny, losowanie i wyjście są te same. Inaczej działa tylko pętla animacji. Ekran to lista wierszy `Line`, a każdy wiersz pamięta swój gotowy tekst. W każdej klatce `advance` pomija wiersze, które skończyły scenę albo jeszcze się nie zaczęły. Tekst wiersza powstaje od nowa tylko wtedy, gdy któraś komórka zaczyna nową klatkę sceny. W ttfx_decrypt każda klatka przechodzi wszystkie komórki i składa cały ekran od nowa.
 
-Wynik w Ruście na wejściu z 60 wierszy: 41 ms, gdy ttfx liczy 55 ms, a ttfx_decrypt 50 ms. Na wejściu z 180 wierszy: 130 ms, gdy ttfx liczy 213 ms, a ttfx_decrypt 222 ms. W Bunie wersja fast jest wolniejsza od ttfx_decrypt (3,2 s zamiast 2,4 s), bo runtime Buna sprawdza przy każdym nowym wierszu całą listę jego scen. Szczegóły są w [docs/porownanie.md](docs/porownanie.md).
+Wynik w Ruście na wejściu z 60 wierszy: 41 ms, gdy ttfx liczy 55 ms, a ttfx_decrypt 50 ms. Na wejściu z 180 wierszy: 130 ms, gdy ttfx liczy 213 ms, a ttfx_decrypt 222 ms. W Bunie wersja fast jest wolniejsza od ttfx_decrypt (3,2 s zamiast 2,4 s), bo runtime Buna sprawdza przy każdym nowym wierszu całą listę jego scen. Szczegóły są w [docs/comparison.md](docs/comparison.md).
 
 ## Uruchomienie
 
@@ -47,14 +47,14 @@ ttfx_decrypt_fast/
     main.sowa          main(random: Random, terminal: Terminal)
   impl/                ciała funkcji z src/
   docs/
-    zalozenia.md       model, wejście, sceny, kolejność losowania, format wyjścia
-    porownanie.md      zgodność bajt w bajt i pomiary: ttfx, ttfx_decrypt, ttfx_decrypt_fast
+    design.md          model, wejście, sceny, kolejność losowania, format wyjścia
+    comparison.md      zgodność bajt w bajt i pomiary: ttfx, ttfx_decrypt, ttfx_decrypt_fast
   play.js              odtwarzacz 60 klatek/s (poza Sową)
 ```
 
 Człowiek czyta `sowa.toml`, `src/` i `docs/`. Uprawnienia widać w jednym miejscu: tylko `main` dostaje `Terminal`, a funkcje losujące sceny dostają `Random`. Żadna funkcja nie ma dostępu do plików, sieci ani zegara.
 
-Jak ten model odwzorowuje ttfx (sceny złączone z góry zamiast zdarzeń) i w jakiej kolejności program losuje, opisuje [docs/zalozenia.md](docs/zalozenia.md). Od tej kolejności zależy zgodność bajt w bajt.
+Jak ten model odwzorowuje ttfx (sceny złączone z góry zamiast zdarzeń) i w jakiej kolejności program losuje, opisuje [docs/design.md](docs/design.md). Od tej kolejności zależy zgodność bajt w bajt.
 
 ## Czego nie obsługuje
 
