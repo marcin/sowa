@@ -6160,7 +6160,8 @@ pub struct DbShared {
 // mk_… danego zasobu. Program bez tego zasobu nie ma więc jego kodu ani SQLite: linker je pomija.
 pub enum Cap {
     Db(Dc<dyn DbCalls>, u32),
-    Clock(Option<V>),
+    // `now` z sowa.toml to zegar, który stoi, a przesuwa go tylko sleep: o `slept` ms.
+    Clock { now: Option<V>, slept: Cell<i64>, sleep: fn(i64) -> Result<(), Ctl> },
     // Atrapa z [resources.test] albo prawdziwy serwer: adres i nazwa zmiennej z tokenem.
     Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str>, send: HttpSend },
     // Serwer SMTP z [resources] ("memory": wiadomości nigdzie nie wychodzą), nadawca i zmienna z loginem.
@@ -6180,7 +6181,7 @@ impl Cap {
     fn name(&self) -> &'static str {
         match self {
             Cap::Db(..) => "Db",
-            Cap::Clock(_) => "Clock",
+            Cap::Clock { .. } => "Clock",
             Cap::Http { .. } => "Http",
             Cap::Mailer { .. } => "Mailer",
             Cap::Server(..) => "Server",
@@ -7486,6 +7487,39 @@ fn now_dt() -> V {
         localtime_r(&t, &mut tm);
         mkdt(tm.year as i64 + 1900, tm.mon as i64 + 1, tm.mday as i64, tm.hour as i64, tm.min as i64, tm.sec as i64)
     }
+}
+
+// Chwila `s` sekund po `t`.
+fn later(t: &V, s: i64) -> V {
+    let &V::DT(y, mo, d, h, mi, sec) = t else { return t.clone() };
+    let secs = (h as i64 * 60 + mi as i64) * 60 + sec as i64 + s;
+    // Dni od 1 marca roku 0: dzień przestępny wypada wtedy na końcu roku, a 400 lat to zawsze 146097 dni.
+    let (m, y) = ((mo as i64 + 9) % 12, y as i64 - (mo < 3) as i64);
+    let days = y * 365 + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + (m * 153 + 2) / 5 + d as i64 - 1 + secs / 86400;
+    let (era, day) = (days.div_euclid(146097), days.rem_euclid(146097));
+    let year = (day - day / 1460 + day / 36524 - day / 146096) / 365;
+    let rest = day - (year * 365 + year / 4 - year / 100);
+    let m = (rest * 5 + 2) / 153;
+    let mo = (m + 2) % 12 + 1;
+    let s = secs % 86400;
+    mkdt(era * 400 + year + (mo < 3) as i64, mo, rest - (m * 153 + 2) / 5 + 1, s / 3600, s / 60 % 60, s % 60)
+}
+
+// clock.sleep. W serwerze śpi samo żądanie, a inne idą dalej. Poza nim, także w transakcji, śpi cały program.
+fn sleep(ms: i64) -> Result<(), Ctl> {
+    // Ponad 30 lat wystarczy, a większe liczby nie mieszczą się w zegarach systemów.
+    let long = std::time::Duration::from_millis(ms.min(1 << 40) as u64);
+    #[cfg(not(sowa_mini))]
+    if crew::nap(long) {
+        return request_in_time();
+    }
+    #[cfg(not(sowa_mini))]
+    let long = UNTIL.get().map_or(long, |t| long.min(t.saturating_duration_since(std::time::Instant::now())));
+    out_flush();
+    idle(|| std::thread::sleep(long));
+    #[cfg(not(sowa_mini))]
+    request_in_time()?;
+    Ok(())
 }
 
 // ---------- Files i ExecutableFiles ----------
@@ -8840,8 +8874,8 @@ pub struct Spec {
     pub input: Option<&'static str>,
     pub cors: Option<&'static str>,
     pub public: Option<Public>,
-    // Tylko Server: kolekcje, które zapytanie może zapisać po wysłaniu czegoś na zewnątrz (late.rs).
-    // Posortowane. None: nie wiadomo, więc każda.
+    // Tylko Server: kolekcje, które zapytanie może zapisać po wysłaniu czegoś na zewnątrz (late.rs); samo "*" to
+    // każda. None: program niczego nie wysyła ani nie śpi.
     pub late: Option<&'static [&'static str]>,
 }
 
@@ -8853,6 +8887,7 @@ pub fn maker(ty: &str) -> (&'static str, fn(&Spec) -> R) {
         "Mailer" => ("mk_mailer", mk_mailer),
         "Window" => ("mk_window", mk_window),
         "Speaker" => ("mk_speaker", mk_speaker),
+        "Clock" => ("mk_clock", mk_clock),
         "Tcp" => ("mk_tcp", mk_tcp),
         #[cfg(not(sowa_mini))]
         "Server" => ("mk_server", mk_server),
@@ -8872,7 +8907,6 @@ pub fn mk_http(sp: &Spec) -> R {
     match (sp.fake, sp.url) {
         (None, None) => terr("Http: brak url ani fake w sowa.toml"),
         (fake, url) => {
-            SENDS.set(SENDS.get() || fake.is_none());
             Ok(V::Cap(Rc::new(Cap::Http { fake, url: url.unwrap_or(""), token_env: sp.token_env, send: http_send })))
         }
     }
@@ -8882,7 +8916,6 @@ pub fn mk_mailer(sp: &Spec) -> R {
         None => terr("Mailer: brak server w sowa.toml"),
         Some(server) => {
             let from = sp.from.unwrap_or("sowa@localhost");
-            SENDS.set(SENDS.get() || server != "memory");
             Ok(V::Cap(Rc::new(Cap::Mailer { server, from, login_env: sp.login_env, send: mail_send })))
         }
     }
@@ -8895,13 +8928,13 @@ pub fn mk_server(sp: &Spec) -> R {
     let site = Site { listen: sp.listen.unwrap_or(LISTEN), cors: sp.cors, public: sp.public, late: sp.late };
     Ok(V::Cap(Rc::new(Cap::Server(site, serve))))
 }
+pub fn mk_clock(sp: &Spec) -> R {
+    let now = sp.now.map(parse_dt).transpose()?;
+    Ok(V::Cap(Rc::new(Cap::Clock { now, slept: Cell::new(0), sleep })))
+}
 pub fn mk_small(sp: &Spec) -> R {
     match sp.ty {
         "Threads" => Ok(V::Cap(Rc::new(Cap::Threads))),
-        "Clock" => Ok(V::Cap(Rc::new(Cap::Clock(match sp.now {
-            Some(t) => Some(parse_dt(t)?),
-            None => None,
-        })))),
         "Random" => {
             let text = sp.seed.map(String::from).or_else(|| sp.seed_env.and_then(|k| std::env::var(k).ok()));
             let seed = match text {
@@ -9289,7 +9322,7 @@ impl Poll {
         unsafe { epoll_ctl(self.fd, if new { ADD } else { MOD }, fd, &mut e) != -1 }
     }
     fn wait(&mut self, ms: i64) -> usize {
-        unsafe { epoll_wait(self.fd, self.events.as_mut_ptr(), EVENTS as c_int, ms as c_int) }.max(0) as usize
+        unsafe { epoll_wait(self.fd, self.events.as_mut_ptr(), EVENTS as c_int, ms.min(c_int::MAX as i64) as c_int) }.max(0) as usize
     }
     fn fd(&self, i: usize) -> c_int {
         self.events[i].data as c_int
@@ -10417,10 +10450,7 @@ const TCP_FAKE: &str = "test://test@localhost:1/test";
 pub fn mk_tcp(sp: &Spec) -> R {
     let api: Box<dyn TcpApi> = match (sp.fake, sp.url) {
         (Some(fake), url) => Box::new(FakeTcp { fake, url: url.unwrap_or(TCP_FAKE), open: Cell::new(false), sent: Default::default() }),
-        (None, Some(url)) => {
-            SENDS.set(true);
-            tcp::new(sp, url)?
-        }
+        (None, Some(url)) => tcp::new(sp, url)?,
         (None, None) => return terr("Tcp: brak url ani fake w sowa.toml"),
     };
     Ok(V::Cap(Rc::new(Cap::Tcp(api))))
@@ -11058,9 +11088,6 @@ mod tcp {
     impl TcpApi for Tcp {
         fn call(&self, name: &str, a: V, b: V) -> R {
             let bytes = |v: Vec<u8>| V::Bytes(Rc::new(v));
-            if matches!(name, "open" | "start_tls" | "push" | "ask" | "more") {
-                request_in_time()?;
-            }
             let out = match name {
                 "url" => return Ok(s(self.url)),
                 "needs_tls" => return Ok(V::Bool(self.needs_tls())),
@@ -11580,8 +11607,6 @@ mod tcp {
 thread_local! {
     // Jak zadanie czeka na odpowiedź. None: zapytanie wysyła zwykły kod i wątek czeka na nie sam.
     static HTTP_WAIT: Cell<Option<unsafe fn(*mut u8) -> c_int>> = const { Cell::new(None) };
-    // Program ma Http, Mailer albo Tcp, który naprawdę coś wysyła.
-    static SENDS: Cell<bool> = const { Cell::new(false) };
     // Kto pilnuje głębokości rekurencji po adresie stosu, zmienia tu jego koniec i oddaje poprzedni.
     pub static LOW: Cell<Option<fn(usize) -> usize>> = const { Cell::new(None) };
 }
@@ -11947,9 +11972,9 @@ mod tasks {
 
 // ---------- żądania serwera, które czekają na sieć ----------
 //
-// W programie z Http albo Mailer każde żądanie ma swój stos. Gdy czeka na odpowiedź obcego serwera, oddaje wątek
-// pętli serwera, a ta obsługuje następne. Wątek systemu jest dalej jeden, a żądanie oddaje go tylko w `park`, więc
-// między dwoma wysłaniami nikt mu niczego nie zmienia i program nie potrzebuje blokad.
+// W programie, który coś wysyła albo śpi, każde żądanie ma swój stos. Gdy czeka na odpowiedź obcego serwera albo na
+// koniec snu, oddaje wątek pętli serwera, a ta obsługuje następne. Wątek systemu jest dalej jeden, a żądanie oddaje go
+// tylko w `park`, więc między dwoma wysłaniami nikt mu niczego nie zmienia i program nie potrzebuje blokad.
 //
 // Zostaje jedno: dane, które żądanie przeczytało przed wysłaniem, a zapisze po nim. Dwa kliknięcia „wyślij” nie mogą
 // wysłać dwóch faktur, a zapis nie może skasować cudzej zmiany. Dlatego żądanie, które zostawiło już ślad na zewnątrz
@@ -11960,7 +11985,7 @@ mod tasks {
 //   przechodzi, a drugie dowie się o nim, jeśli samo zechce zapisać to samo, i skończy się błędem.
 // Pilnowane są tylko kolekcje z `Site::late`, czyli te, które program zapisuje po wysłaniu (late.rs).
 //
-// Program bez Http i Mailer nic z tego nie ma: `on()` to jeden odczyt.
+// Program, który niczego nie wysyła i nie śpi, nic z tego nie ma: `on()` to jeden odczyt.
 #[cfg(all(not(sowa_mini), not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))))]
 mod crew {
     use super::*;
@@ -11984,6 +12009,9 @@ mod crew {
     }
     pub fn start(_: Option<&'static [&'static str]>, _: c_int) -> Option<&'static Crew> {
         None
+    }
+    pub fn nap(_: std::time::Duration) -> bool {
+        false
     }
     pub fn make_room(c: std::net::TcpStream) -> std::net::TcpStream {
         c
@@ -12108,7 +12136,7 @@ mod crew {
     }
 
     pub struct Crew {
-        late: Option<&'static [&'static str]>,
+        late: &'static [&'static str],
         poll: c_int,
         net: OnceCell<Option<(Multi, *mut u8)>>,
         // Stos pętli serwera, gdy pracuje zadanie, i numer tego zadania.
@@ -12157,6 +12185,8 @@ mod crew {
         until: Cell<Option<Instant>>,
         // Zadanie, na którego koniec czeka to.
         waits: Cell<usize>,
+        // Do kiedy śpi.
+        nap: Cell<Option<Instant>>,
         fixed: Cell<bool>,
         // Ślad zostawił zapis, plik albo ekran, a nie wysłanie: o zapisach po nim nic nie wiadomo.
         strict: Cell<bool>,
@@ -12297,11 +12327,9 @@ mod crew {
         }
     }
 
-    // None: program niczego nie wysyła albo żądania mają iść po kolei.
+    // None: program niczego nie wysyła ani nie śpi albo żądania mają iść po kolei.
     pub fn start(late: Option<&'static [&'static str]>, poll: c_int) -> Option<&'static Crew> {
-        if !SENDS.get() || std::env::var("SOWA_THREADS").is_ok_and(|x| x == "1") {
-            return None;
-        }
+        let late = late.filter(|_| std::env::var("SOWA_THREADS").as_deref() != Ok("1"))?;
         let c = Box::new(Crew {
             late,
             poll,
@@ -12475,6 +12503,17 @@ mod crew {
         }
     }
 
+    // Bieżące żądanie śpi, a serwer obsługuje inne. false: nie może, bo żądania idą po kolei albo to ma otwartą transakcję.
+    pub fn nap(long: Duration) -> bool {
+        let Some((crew, task)) = current().filter(|(_, t)| t.inside.get() == 0) else { return false };
+        task.nap.set(Some(Instant::now() + long));
+        crew.remind(task.nap.get());
+        while task.nap.get().is_some() {
+            park(crew, task);
+        }
+        true
+    }
+
     // Transakcja programu w toku.
     pub struct Inside(Option<&'static Task>);
     impl Inside {
@@ -12571,7 +12610,7 @@ mod crew {
         }
     }
 
-    // Przed Http i Mailer. Wszystko, co żądanie zapisze później, jest w `late`.
+    // Przed Http, Mailer, Tcp i clock.sleep. Wszystko, co żądanie zapisze później, jest w `late`.
     pub fn sending() -> Result<(), Ctl> {
         request_in_time()?;
         outside()?;
@@ -12660,6 +12699,7 @@ mod crew {
                 line: Cell::new((Some(wait), std::ptr::null())),
                 until: Cell::new(None),
                 waits: Cell::new(NONE),
+                nap: Cell::new(None),
                 fixed: Cell::new(false),
                 strict: Cell::new(false),
                 inside: Cell::new(0),
@@ -12793,7 +12833,7 @@ mod crew {
             })
         }
         fn guards(&self, t: &Task, coll: &str) -> bool {
-            t.strict.get() || self.late.is_none_or(|l| l.contains(&coll))
+            t.strict.get() || matches!(self.late, ["*"]) || self.late.contains(&coll)
         }
         // Inne żądanie, które trzyma ten klucz.
         fn holder(&self, file: usize, coll: &str, key: Option<&str>) -> Option<usize> {
@@ -12943,12 +12983,17 @@ mod crew {
                 self.heard(fd, false);
             }
             for (i, t) in self.tasks.borrow().iter().enumerate() {
-                let Some(t) = t.as_ref().filter(|t| t.until.get().is_some()) else { continue };
-                if t.until.get().is_some_and(|u| u > now) {
-                    self.remind(t.until.get());
-                } else if t.waits.replace(NONE) != NONE || t.room.get() {
+                let Some(t) = t else { continue };
+                let over = t.until.get().is_some_and(|u| u <= now);
+                let slept = t.nap.get().is_some_and(|n| over || n <= now);
+                if slept {
+                    t.nap.set(None);
+                }
+                if slept || over && (t.waits.replace(NONE) != NONE || t.room.get()) {
                     self.wake(i);
                 }
+                self.remind(t.nap.get());
+                self.remind(t.until.get().filter(|_| !over));
             }
             // Serwer sprawdzi też żądania, które czekają, żeby zacząć od nowa.
             self.freed.set(true);
@@ -13296,9 +13341,12 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
     let nomethod = || terr(format!("linia {}: {} nie ma metody {}", line, show(&o), name));
     if let V::Cap(c) = &o {
         match **c {
-            Cap::Db(..) | Cap::Clock(_) | Cap::Random(_) => {}
+            Cap::Db(..) | Cap::Clock { .. } | Cap::Random(_) => {}
             #[cfg(not(sowa_mini))]
             Cap::Http { .. } | Cap::Mailer { .. } => crew::sending()?,
+            // Inne metody Tcp nie czekają i wolno ich użyć także po limicie czasu, np. `close`.
+            #[cfg(not(sowa_mini))]
+            Cap::Tcp(_) if matches!(name, "open" | "start_tls" | "push" | "ask" | "more") => crew::sending()?,
             _ => outside()?,
         }
     }
@@ -13327,11 +13375,22 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
         },
         V::Cap(c) => match (&**c, name) {
             (Cap::Db(sh, depth), "get" | "all" | "save" | "delete" | "transaction") => sh.clone().call(*depth, name, &arg, &targs),
-            (Cap::Clock(now), "now") => Ok(now.clone().unwrap_or_else(now_dt)),
-            (Cap::Clock(now), "today") => match now.clone().unwrap_or_else(now_dt) {
-                V::DT(y, m, d, ..) => Ok(V::Date(y, m, d)),
-                _ => unreachable!(),
+            (Cap::Clock { now, slept, .. }, "now" | "today") => match now.as_ref().map_or_else(now_dt, |t| later(t, slept.get() / 1000)) {
+                V::DT(y, m, d, ..) if name == "today" => Ok(V::Date(y, m, d)),
+                t => Ok(t),
             },
+            (Cap::Clock { now, slept, sleep }, "sleep") => {
+                let V::Int(ms) = arg(0, "ms") else { return terr("clock.sleep: oczekiwano Int") };
+                if ms > 0 {
+                    #[cfg(not(sowa_mini))]
+                    crew::sending()?;
+                    match now {
+                        Some(_) => slept.set(slept.get().saturating_add(ms)),
+                        None => sleep(ms)?,
+                    }
+                }
+                Ok(V::Unit)
+            }
             (Cap::Random(g), "int") => {
                 let (V::Int(lo), V::Int(hi)) = (arg(0, "min"), arg(1, "max")) else { return terr("random.int: oczekiwano Int") };
                 if lo > hi {

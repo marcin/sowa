@@ -94,7 +94,7 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 53] = [
 pub const CAP_METHODS: [(&str, &[&str]); 14] = [
     ("Db", &["get", "all", "save", "delete", "transaction"]),
     ("DbRead", &["get", "all"]),
-    ("Clock", &["now", "today"]),
+    ("Clock", &["now", "today", "sleep"]),
     ("Http", &["post", "get"]),
     ("Mailer", &["send"]),
     ("Server", &["serve"]),
@@ -107,10 +107,11 @@ pub const CAP_METHODS: [(&str, &[&str]); 14] = [
     ("Threads", &["map"]),
     ("Tcp", &["url", "needs_tls", "login", "open", "push", "ask", "more", "start_tls", "nonce", "recall", "remember", "done", "close"]),
 ];
-// Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp. Metoda z wariantem z CHANGES w wyniku
+// Parametry i wynik metod Terminal, Files, ExecutableFiles, Window, Speaker i Tcp oraz clock.sleep. Metoda z wariantem z CHANGES w wyniku
 // coś zmienia, więc jej wyniku nie wolno zgubić.
 pub const CHANGES: [&str; 2] = ["FileSaved", "TlsStarted"];
-pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 39] = [
+pub const IO_METHODS: [(&str, &str, &[&str], &[&str]); 40] = [
+    ("Clock", "sleep", &["ms"], &[]),
     ("Terminal", "args", &[], &["List<String>"]),
     ("Terminal", "read", &[], &["String"]),
     ("Terminal", "read_line", &[], &["String"]),

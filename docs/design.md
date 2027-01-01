@@ -358,7 +358,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice | IssueErro
 fn send_invoice(invoice: Invoice, mail: Mailer) -> Sent | SendError
 ```
 
-Operacje wywołuje się na uprawnieniu: `clock.today()`, `mail.send(to, subject, body)`, `db.save(...)`. Nie ma globalnych funkcji w rodzaju `current_date()` czy `http_post(url, ...)`, więc bez uprawnienia nie ma czym wysłać e-maila ani odczytać daty.
+Operacje wywołuje się na uprawnieniu: `clock.today()`, `clock.sleep(100)`, `mail.send(to, subject, body)`, `db.save(...)`. Nie ma globalnych funkcji w rodzaju `current_date()` czy `http_post(url, ...)`, więc bez uprawnienia nie ma czym wysłać e-maila ani odczytać daty.
 
 Reguły:
 
@@ -384,7 +384,7 @@ Wbudowane typy uprawnień:
 | `Db` | czytać, zapisywać i usuwać w bazie | adres bazy |
 | `DbRead` | tylko czytać z bazy | ten sam co `Db` |
 | `Server` | odpowiadać na zapytania HTTP pod jednym adresem | adres i port, domyślnie `127.0.0.1:7777` |
-| `Clock` | odczytać bieżącą datę i czas | – |
+| `Clock` | odczytać bieżącą datę i czas, zaczekać | – |
 | `Random` | losować | – |
 | `Log` | pisać do logów | – |
 | `Mailer` | wysyłać e-maile przez jeden serwer | adres serwera |
@@ -635,7 +635,7 @@ fn handle(req: Request, db: Db) -> Response
 | `Unavailable` | 503 |
 
 - **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
-- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer` lub `Tcp` ([niżej](#zapytanie-które-czeka-na-sieć)).
+- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp` lub `clock.sleep` ([niżej](#zapytanie-które-czeka-na-sieć)).
 - **Długie liczenie wstrzymuje pozostałe zapytania**, bo program działa w jednym wątku. Chroni przed tym [`max_request_seconds`](#limity-programu-program-w-sowatoml).
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
@@ -670,7 +670,8 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 
 - **Dane, które zapytanie przeczytało przed wysłaniem i zapisze po nim, są do jego końca jego.** Drugie kliknięcie „wyślij” dla tej samej faktury czeka, a potem widzi `sent: true`. Faktura nie wyjdzie dwa razy i żaden zapis nie zginie. Inna faktura nie czeka.
 - **Zwykły odczyt nigdy nie czeka.** Gdy zapytanie zapisało coś przed wysłaniem, inne mogą to już zobaczyć.
-- **`Http`, `Mailer` i `Tcp` w `db.transaction` wstrzymują wszystkich**, bo transakcja trzyma całą bazę. Wysyłaj przed transakcją albo po niej. Transakcja, która wysyła coś w środku albo zapisuje do drugiej bazy, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
+- **Czekanie w `db.transaction` to błąd kompilacji.** Dotyczy `Http`, `Mailer`, `Tcp` i `clock.sleep`, także w funkcji, którą transakcja wywołuje. Transakcja trzyma całą bazę, więc czekaliby wszyscy. Wysyłaj przed transakcją albo po niej.
+- **Transakcja, która zapisuje też do drugiej bazy**, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
 - **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Odczyt i zapis, które muszą być razem, wyślij w jednym zapytaniu SQL albo w `postgres.transaction`.
 - **Obcy serwer ma 10 s na odpowiedź.** Potem program dostaje `HttpError`. Czas, gdy serwer przez co najmniej sekundę zajmuje się czymś innym, np. długim liczeniem, się nie liczy.
 - **Dwa zapytania, które potrzebują nawzajem swoich danych**, nie czekają na siebie bez końca. Jedno może się skończyć błędem „wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci”.
@@ -679,6 +680,24 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 - Działa to tak samo w `sowa run`, w programie z `sowa build` i z `--native`. `SOWA_THREADS=1` przywraca obsługę po jednym.
 
 Jak to działa i co odrzuciliśmy: [rationale-2027.md](rationale-2027.md). Przykład ze stroną: [examples/server](../examples/server/).
+
+##### Pauza: `clock.sleep`
+
+`clock.sleep(ms)` czeka tyle milisekund. Przydaje się, gdy trzeba o coś zapytać jeszcze raz:
+
+```
+fn wait_for_courier(number: Int, clock: Clock, courier: Http) -> Ready | NotReady
+  for delay in [100, 500, 2000]
+    answer = courier.get("/orders/" + to_string(number)) as HttpResponse or return NotReady
+    if answer.body == "ready"
+      return Ready
+    clock.sleep(delay)
+  return NotReady
+```
+
+- **W serwerze czeka tylko to zapytanie**, a serwer obsługuje następne. Dane trzyma tak samo, jak przy czekaniu na sieć. Czas pauzy liczy się do `max_request_seconds`.
+- **W testach pauza nie trwa.** `clock.sleep(3000)` przesuwa zegar z `[resources.test]` o 3 s i program idzie dalej.
+- Zero i liczba ujemna nic nie robią.
 
 #### Zasoby: `[resources]` w `sowa.toml`
 
@@ -766,7 +785,8 @@ max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie
 - Po przekroczeniu program wypisuje na stderr powód i skąd jest limit, np. `[sowa] program działał dłużej niż 10 s (max_seconds w sowa.toml)`, i kończy się z kodem 124 (czas) albo 137 (pamięć).
 - Czas to zwykły zegar od startu programu, razem z czekaniem na klawiaturę i sieć. Serwer też zatrzyma się po `max_seconds`.
 - **`max_request_seconds` liczy czas jednego zapytania w serwerze**, więc wymaga zasobu `Server`:
-  - czekanie na `Http`, `Mailer` i `Tcp`, także w kolejce, kończy się po tym czasie zwykłym błędem (`HttpError`, `MailTimeout`, `TcpError`), więc program może jeszcze zapisać, że się nie udało. Ze starszym libcurl e-mail do serwera, który zamilkł, może potrwać sekundę dłużej,
+  - `clock.sleep` kończy się po tym czasie razem z zapytaniem, z kodem 503,
+  - czekanie na `Http`, `Mailer` i `Tcp`, także w kolejce, kończy się wtedy zwykłym błędem (`HttpError`, `MailTimeout`, `TcpError`), więc program może jeszcze zapisać, że się nie udało. Ze starszym libcurl e-mail do serwera, który zamilkł, może potrwać sekundę dłużej,
   - po takim błędzie nie wiadomo, czy druga strona nie dostała wiadomości: mogła ją przyjąć, a tylko nie zdążyć odpowiedzieć,
   - próba wysłania czegoś po tym czasie kończy zapytanie kodem 503,
   - czas liczy się od chwili, gdy serwer zaczyna zapytanie, więc nie obejmuje czekania, aż skończy liczyć poprzednie,
@@ -802,7 +822,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
 | Typ | W `[resources.test]` |
 |---|---|
 | `Db`, `DbRead` | `url = "memory"`: pusta baza w pamięci |
-| `Clock` | `now = "..."`: stały czas |
+| `Clock` | `now = "..."`: stały czas. `clock.sleep` nie czeka, tylko przesuwa zegar |
 | `Random` | `seed = 1`: te same liczby przy każdym uruchomieniu |
 | `Log` | zawsze w pamięci |
 | `Mailer` | `server = "memory"`: wiadomości nigdzie nie wychodzą |

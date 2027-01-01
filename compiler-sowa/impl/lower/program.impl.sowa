@@ -239,10 +239,10 @@ fn resource_specs(c: Ctx, s: Low, p: load.Project, found: late_saves.Collections
       out = late_spec(out, found)
   return out
 
-// Tylko Server: 0, gdy nie wiadomo, które kolekcje, a 1 i ich lista, gdy wiadomo.
+// Tylko Server: 0, gdy nie ma czego pilnować, a 1 i lista kolekcji, gdy jest.
 fn late_spec(made: MadeSpec, found: late_saves.Collections) -> MadeSpec
   match found
-    late_saves.Unknown => return MadeSpec(state: made.state, value: add_words(made.value, [0]), error: "")
+    late_saves.NotNeeded => return MadeSpec(state: made.state, value: add_words(made.value, [0]), error: "")
     late_saves.Known k =>
       t = desc_texts(made.state, add_words(made.value, [1, len(k.list)]), k.list)
       return MadeSpec(state: t.state, value: t.value, error: "")
