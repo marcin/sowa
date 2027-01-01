@@ -614,6 +614,7 @@ fn hints(r: &mut Rd) -> Hints {
         max_ex: m & 256 != 0,
         digits: m & 512 != 0,
         email: m & 1024 != 0,
+        ..Default::default()
     }
 }
 // Typ podany przez kod: numer w tablicy albo typ zbudowany w miejscu, którego nikt więcej nie użyje.

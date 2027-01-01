@@ -3485,6 +3485,45 @@ pub struct Hints {
     pub prefix: Option<&'static str>,
     pub digits: bool,
     pub email: bool,
+    // Tylko w testach.
+    pub links: Option<Rc<Vec<Link>>>,
+}
+impl Hints {
+    // Obie podpowiedzi naraz: z dwóch granic zostaje ostrzejsza.
+    fn narrow(&mut self, o: &Hints) {
+        self.at_least(o.min, o.min_ex);
+        self.at_most(o.max, o.max_ex);
+        self.len = self.len.or(o.len);
+        self.minlen = self.minlen.max(o.minlen);
+        self.maxlen = self.maxlen.into_iter().chain(o.maxlen).min();
+        self.re = self.re.or(o.re);
+        self.prefix = self.prefix.or(o.prefix);
+        self.digits |= o.digits;
+        self.email |= o.email;
+    }
+    fn at_least(&mut self, n: Option<f64>, ex: bool) {
+        let Some(n) = n else { return };
+        if self.min.is_none_or(|m| n > m || n == m && ex) {
+            (self.min, self.min_ex) = (Some(n), ex);
+        }
+    }
+    fn at_most(&mut self, n: Option<f64>, ex: bool) {
+        let Some(n) = n else { return };
+        if self.max.is_none_or(|m| n < m || n == m && ex) {
+            (self.max, self.max_ex) = (Some(n), ex);
+        }
+    }
+}
+
+// Część warunku, która wiąże wartość z inną, np. `len(value.values) == value.rows * value.cols`: po lewej pole
+// wartości albo jego długość, po prawej dowolne działanie. Losowe dane korzystają z niego zamiast zgadywać.
+pub struct Link {
+    pub path: &'static [&'static str],
+    pub len: bool,
+    pub op: &'static str,
+    // Czy prawa strona czyta sprawdzaną wartość. Gdy nie, można ją policzyć przed losowaniem.
+    pub own: bool,
+    pub to: Dc<dyn Fn(V) -> R>,
 }
 
 pub type Fields = Vec<(&'static str, T)>;
@@ -14056,10 +14095,23 @@ pub fn check_is(a: V, d: &Ty, negd: bool, src: &str) -> Result<(), Ctl> {
 pub struct Rng {
     seed: u32,
     same: Option<f64>,
+    // Ile elementów może mieć lista, której długość wynika z innej wartości. Gdy wyszło więcej, `huge` każe
+    // losować jeszcze raz z `small`, czyli z małymi liczbami Int: tablica ma wtedy np. 3 na 4, a nie 7000 na 100.
+    most: i64,
+    small: bool,
+    huge: bool,
 }
+const MOST: i64 = 100;
+const MOST_SMALL: i64 = 5000;
 impl Rng {
     pub(crate) fn new(seed: u32) -> Rng {
-        Rng { seed, same: None }
+        Rng { seed, same: None, most: MOST, small: false, huge: false }
+    }
+    // Przechodzi na małe liczby. false, gdy już są małe.
+    fn shrink(&mut self) -> bool {
+        let first = !self.small || self.most < MOST_SMALL;
+        (self.small, self.most, self.huge) = (true, MOST_SMALL, false);
+        first
     }
     pub(crate) fn f(&mut self) -> f64 {
         if let Some(x) = self.same {
@@ -14231,21 +14283,22 @@ fn fine(x: V, g: &mut Rng) -> R {
     add(x, div(V::Int(g.int(1, 9)), dec_lit(g.pick(&["1000", "1000", "300", "700"])))?)
 }
 
-fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
-    let r = resolve(d)?;
-    match &*r {
+// Liczba, tekst, bajty albo lista według podpowiedzi. None, gdy żadna nie dotyczy tego typu.
+fn hinted(d: &Ty, g: &mut Rng, h: &Hints, depth: usize) -> Result<Option<V>, Ctl> {
+    Ok(Some(match d {
         Ty::Prim(P::Int) if h.min.is_some() || h.max.is_some() => {
-            let lo = match h.min {
-                Some(m) => m.ceil() + if h.min_ex && is_int_f(m) { 1.0 } else { 0.0 },
-                None => h.max.unwrap() - 1000.0,
-            };
-            let hi = match h.max {
-                Some(m) => m.floor() - if h.max_ex && is_int_f(m) { 1.0 } else { 0.0 },
-                None => lo + 1000.0,
-            };
+            let lo = h.min.map(|m| m.ceil() + if h.min_ex && is_int_f(m) { 1.0 } else { 0.0 });
+            let hi = h.max.map(|m| m.floor() - if h.max_ex && is_int_f(m) { 1.0 } else { 0.0 });
+            let wide = if g.small { 3.0 } else { 1000.0 };
+            let lo = lo.unwrap_or_else(|| if g.small && hi >= Some(0.0) { 0.0 } else { hi.unwrap() - wide });
+            let hi = if g.small { hi.unwrap_or(lo + wide).min(lo + wide) } else { hi.unwrap_or(lo + wide) };
+            if lo > hi {
+                return terr(String::new());
+            }
             let (lo, hi) = (lo as i64, hi as i64);
-            return Ok(V::Int(if g.f() < 0.2 { *g.pick(&[lo, hi]) } else { g.int(lo, hi) }));
+            V::Int(if g.f() < 0.2 { *g.pick(&[lo, hi]) } else { g.int(lo, hi) })
         }
+        Ty::Prim(P::Int) if g.small => V::Int(g.int(0, 4)),
         Ty::Prim(P::Money) if h.min.is_some() || h.max.is_some() => {
             let lo = h.min.unwrap_or_else(|| h.max.unwrap() - 1000.0);
             let hi = h.max.unwrap_or(lo + 1000.0);
@@ -14257,23 +14310,23 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
             };
             let (lo, hi) = (edge(lo, h.min_ex, 1.0), edge(hi, h.max_ex, -1.0));
             let cents = if g.f() < 0.2 { *g.pick(&[lo, hi]) } else { g.int(lo, hi) };
-            return fine(div(V::Int(cents), dec_lit("100"))?, g);
+            fine(div(V::Int(cents), dec_lit("100"))?, g)?
         }
         Ty::Prim(P::Float) if h.min.is_some() || h.max.is_some() => {
             let lo = h.min.unwrap_or_else(|| h.max.unwrap() - 1000.0);
             let hi = h.max.unwrap_or(lo + 1000.0);
             if g.f() < 0.2 {
-                return float(*g.pick(&[lo, hi]));
+                return float(*g.pick(&[lo, hi])).map(Some);
             }
             // Bez hi - lo, bo różnica skrajnych granic nie mieści się w f64.
             let t = g.f();
             let x = lo * (1.0 - t) + hi * t;
             // Połowa z trzema cyframi po kropce, żeby kontrprzykład dało się przeczytać.
-            return if g.f() < 0.5 { float(x) } else { fround(x, 3) };
+            if g.f() < 0.5 { float(x)? } else { fround(x, 3)? }
         }
         Ty::Prim(P::String) => {
             if let Some(re) = h.re {
-                return Ok(s(&gen_re(re, g)));
+                return Ok(Some(s(&gen_re(re, g))));
             }
             if h.digits {
                 let n = match h.len {
@@ -14281,37 +14334,257 @@ fn gen_base(d: &T, g: &mut Rng, h: &Hints, depth: usize) -> R {
                     None => g.int(1, 12),
                 };
                 let t: String = (0..n).map(|_| char::from(b'0' + g.int(0, 9) as u8)).collect();
-                return Ok(s(&t));
+                return Ok(Some(s(&t)));
             }
             if h.email {
                 let mut local: String = rand_str(g, 1, 6).chars().filter(|c| !is_space(*c) && !"@<>&\"'".contains(*c)).collect();
                 if local.is_empty() {
                     local = "a".into();
                 }
-                return Ok(s(&format!("{}@firma.pl", local)));
+                return Ok(Some(s(&format!("{}@firma.pl", local))));
             }
             if let Some(p) = h.prefix {
-                return Ok(s(&format!("{}{}", p, rand_str(g, 0, 12))));
+                return Ok(Some(s(&format!("{}{}", p, rand_str(g, 0, 12)))));
             }
             if h.len.is_some() || h.minlen.is_some() || h.maxlen.is_some() {
                 let lo = h.len.or(h.minlen).unwrap_or(0);
                 let hi = h.len.unwrap_or_else(|| h.maxlen.unwrap_or(lo + 12).min(lo + 30));
-                return Ok(s(&if g.f() < 0.3 { pool_pick(g) } else { rand_str(g, lo, hi) }));
+                return Ok(Some(s(&if g.f() < 0.3 { pool_pick(g) } else { rand_str(g, lo, hi) })));
             }
+            return Ok(None);
+        }
+        Ty::Prim(P::Bytes) if h.len.is_some() || h.minlen.is_some() || h.maxlen.is_some() => {
+            let lo = h.len.or(h.minlen).unwrap_or(0);
+            let hi = h.len.unwrap_or_else(|| h.maxlen.unwrap_or(lo + 8).min(lo + 8));
+            if lo > hi {
+                return terr(String::new());
+            }
+            let n = g.int(lo, hi);
+            V::Bytes(Rc::new((0..n).map(|_| g.int(0, 255) as u8).collect()))
         }
         Ty::List(e) if h.len.is_some() || h.minlen.is_some() || h.maxlen.is_some() => {
             let lo = h.len.or(h.minlen).unwrap_or(0);
             let hi = if depth > DEEP { lo } else { h.len.unwrap_or_else(|| h.maxlen.unwrap_or(lo + 3).min(lo + 3)) };
-            let n = g.int(lo, hi);
-            let mut out = vec![];
-            for _ in 0..n {
-                out.push(gen_val(e, g, depth + 1)?);
+            if lo > hi {
+                return terr(String::new());
             }
-            return Ok(list(out));
+            let n = g.int(lo, hi);
+            gen_items(e, g, n, depth)?
         }
-        _ => {}
+        _ => return Ok(None),
+    }))
+}
+
+// Elementy listy. Małe liczby są potrzebne tylko tam, gdzie z liczby wynika długość listy, więc nie w środku.
+fn gen_items(e: &T, g: &mut Rng, n: i64, depth: usize) -> R {
+    let small = std::mem::replace(&mut g.small, false);
+    let out: Result<Vec<V>, Ctl> = (0..n).map(|_| gen_val(e, g, depth + 1)).collect();
+    g.small = small;
+    Ok(list(out?))
+}
+
+// Czego warunek na całej wartości chce od jej części: podpowiedzi, gotowej wartości albo czegoś od pól.
+#[derive(Default, Clone)]
+struct Want {
+    h: Hints,
+    is: Option<V>,
+    fields: Vec<(&'static str, Want)>,
+    // Czy jest tu cokolwiek.
+    some: bool,
+}
+impl Want {
+    fn field(&self, f: &str) -> Option<&Want> {
+        self.fields.iter().find(|(n, _)| *n == f).map(|(_, w)| w)
     }
-    gen_val(d, g, depth)
+    fn at_mut(&mut self, path: &[&'static str]) -> &mut Want {
+        self.some = true;
+        let Some((f, rest)) = path.split_first() else { return self };
+        let i = self.fields.iter().position(|(n, _)| n == f).unwrap_or_else(|| {
+            self.fields.push((f, Want::default()));
+            self.fields.len() - 1
+        });
+        self.fields[i].1.at_mut(rest)
+    }
+    // Dopisuje to, czego chce powiązanie, gdy jego prawa strona to `to`. false: nic z niego nie wynika.
+    fn add(&mut self, l: &Link, to: V, g: &mut Rng) -> Result<bool, Ctl> {
+        if l.len {
+            let V::Int(n) = to else { return Ok(false) };
+            let n = match l.op { ">" => n.saturating_add(1), "<" => n.saturating_sub(1), _ => n };
+            let least = l.op != "<" && l.op != "<=";
+            if least && n > g.most {
+                g.huge = true;
+            }
+            if least && n > g.most || !least && n < 0 || l.op == "==" && n < 0 {
+                return terr(String::new());
+            }
+            self.at_mut(l.path).h.narrow(&match l.op {
+                "==" => Hints { len: Some(n), ..Default::default() },
+                _ if least => Hints { minlen: Some(n), ..Default::default() },
+                _ => Hints { maxlen: Some(n), ..Default::default() },
+            });
+            return Ok(true);
+        }
+        if l.op == "==" {
+            self.at_mut(l.path).is = Some(to);
+            return Ok(true);
+        }
+        let Ok(V::Float(n)) = b_to_float(to) else { return Ok(false) };
+        let h = &mut self.at_mut(l.path).h;
+        match l.op {
+            ">" | ">=" => h.at_least(Some(n), l.op == ">"),
+            _ => h.at_most(Some(n), l.op == "<"),
+        }
+        Ok(true)
+    }
+}
+
+// Typ pola `f` w rekordzie albo wariancie `x`.
+fn field_ty(x: &V, f: &str) -> Option<T> {
+    let of = |fs: &Fields| fs.iter().find(|(n, _)| *n == f).map(|(_, t)| t.clone());
+    match x {
+        V::Rec(o) => match &*lookup(o.n).ok()? {
+            Ty::Rec(_, fs) => of(fs),
+            _ => None,
+        },
+        V::Var(o) => of(&*vfields(o.n)?),
+        _ => None,
+    }
+}
+fn field_at<'v>(x: &'v V, f: &str) -> Option<&'v V> {
+    match x {
+        V::Rec(o) | V::Var(o) => o.get(f),
+        _ => None,
+    }
+}
+
+impl Link {
+    // Czy wartość spełnia już tę część warunku. Tego, czego nie da się porównać, nie ma co poprawiać.
+    fn holds(&self, x: &V, to: &V) -> bool {
+        let Some(at) = self.path.iter().try_fold(x, |x, f| field_at(x, f)) else { return true };
+        let len;
+        let at = if self.len {
+            let Ok(n) = b_len(at.clone()) else { return true };
+            len = n;
+            &len
+        } else {
+            at
+        };
+        if self.op == "==" {
+            return eq(at, to);
+        }
+        cmp(at, to).map_or(true, |c| match self.op { ">" => c > 0, ">=" => c >= 0, "<" => c < 0, _ => c <= 0 })
+    }
+}
+
+// Losuje na nowo część wartości `x`, na którą wskazuje ścieżka. Gdy to pole pola, najpierw tylko je, a gdy wtedy
+// nie zgadza się warunek typu po drodze, całe pierwsze pole. None: w wartości nie ma takiego pola.
+fn redraw(d: &T, x: V, path: &[&'static str], g: &mut Rng, w: &Want, depth: usize) -> Result<Option<V>, Ctl> {
+    let Some((f, rest)) = path.split_first() else { return gen_want(d, g, w, depth).map(Some) };
+    let (Some(t), Some(old)) = (field_ty(&x, f), field_at(&x, f).cloned()) else { return Ok(None) };
+    let none = Want::default();
+    let w = w.field(f).unwrap_or(&none);
+    if !rest.is_empty() {
+        match redraw(&t, old, rest, g, w, depth + 1).and_then(|y| y.map(|y| conform_s(&t, y, "")).transpose()) {
+            Ok(Some(y)) => return with(x, vec![(f, y)]).map(Some),
+            Ok(None) => return Ok(None),
+            Err(e) if e.misfit() => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let y = gen_want(&t, g, w, depth + 1)?;
+    with(x, vec![(f, y)]).map(Some)
+}
+
+// Wartość typu z warunkami. Warunki typów zagnieżdżonych, np. `Matrix(value.rows == a.rows)`, zbierają się razem.
+fn gen_fit(d: &T, g: &mut Rng, w: &Want, depth: usize) -> R {
+    let mut fits: Vec<T> = vec![];
+    let mut links: Vec<Rc<Vec<Link>>> = vec![];
+    let (mut base, mut want) = (d.clone(), w.clone());
+    for _ in 0..64 {
+        let next = match &*base {
+            Ty::Ref(n, t) => known(n, t)?.clone(),
+            Ty::Named(_, t) => t.clone(),
+            Ty::Refine(t, _, _, h) => {
+                want.h.narrow(h);
+                links.extend(h.links.clone());
+                fits.push(base.clone());
+                t.clone()
+            }
+            _ => break,
+        };
+        base = next;
+    }
+    for l in links.iter().flat_map(|l| l.iter()).filter(|l| !l.own) {
+        if let Ok(to) = (l.to)(V::Unit) {
+            want.add(l, to, g)?;
+        }
+    }
+    let own: Vec<&Link> = links.iter().flat_map(|l| l.iter()).filter(|l| l.own && !l.path.is_empty()).collect();
+    let once = |g: &mut Rng| -> R {
+        let mut x = gen_want(&base, g, &want, depth)?;
+        // Poprawka jednego pola może zepsuć inne powiązanie, więc do skutku, ale najwyżej tyle razy, ile ich jest.
+        for _ in 0..=own.len() {
+            let mut done = true;
+            for l in &own {
+                let Ok(to) = (l.to)(x.clone()) else { continue };
+                if l.holds(&x, &to) {
+                    continue;
+                }
+                let mut w = want.clone();
+                let mut some = false;
+                for m in own.iter().filter(|m| m.path[0] == l.path[0]) {
+                    if let Ok(to) = (m.to)(x.clone()) {
+                        some |= w.add(m, to, g)?;
+                    }
+                }
+                if some {
+                    if let Some(y) = redraw(&base, x.clone(), l.path, g, &w, depth)? {
+                        (x, done) = (y, false);
+                    }
+                }
+            }
+            if done {
+                break;
+            }
+        }
+        let x = conform_s(&base, x, "")?;
+        for t in fits.iter().rev() {
+            let Ty::Refine(_, c, ..) = &**t else { continue };
+            if !matches!(c(x.clone())?, V::Bool(true)) {
+                return terr(String::new());
+            }
+        }
+        Ok(x)
+    };
+    let (same, small, most) = (g.same, g.small, g.most);
+    let (mut out, mut huge) = (None, false);
+    // Gdy czegoś chce typ na zewnątrz, to on próbuje dalej.
+    for _ in 0..if w.some { 20 } else { 2000 } {
+        match once(g) {
+            Ok(x) => {
+                out = Some(x);
+                break;
+            }
+            Err(e) if e.misfit() => {}
+            Err(e) => return Err(e),
+        }
+        huge |= g.huge;
+        if g.huge && own.is_empty() && g.most < MOST_SMALL {
+            break;
+        }
+        // Wartość skrajna nie spełnia warunku, więc dalej losowe.
+        if !(g.huge && g.shrink()) {
+            g.same = None;
+        }
+        g.huge = false;
+    }
+    (g.small, g.most) = (small, most);
+    if let Some(x) = out {
+        g.same = same;
+        return Ok(x);
+    }
+    g.huge = huge;
+    terr(t!("property: no random value of type {} was found", "property: nie udało się wylosować wartości typu {}", tname(d)))
 }
 
 // Typ, który zawiera sam siebie (drzewo, komentarz z odpowiedziami), mógłby się losować bez końca.
@@ -14346,9 +14619,19 @@ fn ends_in(d: &T, k: usize) -> bool {
 }
 
 pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
+    gen_want(d, g, &Want::default(), depth)
+}
+
+fn gen_want(d: &T, g: &mut Rng, w: &Want, depth: usize) -> R {
     // Typ bez żadnej skończonej wartości, np. rekord z polem tego samego typu.
     if depth > 64 {
         return terr(t!("property: cannot make a random value of type {}", "property: nie da się wylosować wartości typu {}", tname(d)));
+    }
+    if let Some(x) = &w.is {
+        return conform_s(d, x.clone(), "");
+    }
+    if let Some(x) = hinted(d, g, &w.h, depth)? {
+        return Ok(x);
     }
     match &**d {
         Ty::Prim(p) => Ok(match p {
@@ -14391,11 +14674,7 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
         }),
         Ty::List(e) => {
             let n = gen_len(g, depth);
-            let mut out = vec![];
-            for _ in 0..n {
-                out.push(gen_val(e, g, depth + 1)?);
-            }
-            Ok(list(out))
+            gen_items(e, g, n, depth)
         }
         Ty::Map(k, e) => {
             let n = gen_len(g, depth);
@@ -14406,53 +14685,22 @@ pub fn gen_val(d: &T, g: &mut Rng, depth: usize) -> R {
             }
             Ok(V::Map(Rc::new(m)))
         }
-        Ty::Ref(n, t) => gen_val(known(n, t)?, g, depth),
-        Ty::Named(_, t) => gen_val(t, g, depth),
-        Ty::Rec(n, fs) => {
-            let mut out = vec![];
-            for (f, fd) in fs.iter() {
-                out.push((*f, gen_val(fd, g, depth + 1)?));
-            }
-            mk(n, out)
-        }
-        Ty::Var(n) => {
-            let Some(fs) = vfields(n) else { return Ok(vsing(n)) };
-            let mut out = vec![];
-            for (f, fd) in fs.iter() {
-                out.push((*f, gen_val(fd, g, depth + 1)?));
-            }
-            mkv(n, out)
-        }
-        Ty::Union(a) => {
-            let t = gen_alt(a, g, depth);
-            gen_val(&t, g, depth)
-        }
-        Ty::Refine(b, c, src, h) => {
-            let same = g.same;
-            for i in 0..2000 {
-                // Wartość skrajna nie spełnia warunku, więc dalej losowe.
-                if i > 0 {
-                    g.same = None;
-                }
-                let x = match gen_base(b, g, h, depth).and_then(|x| conform_s(b, x, "")) {
-                    Ok(x) => x,
-                    Err(e) if e.misfit() => continue,
-                    Err(e) => return Err(e),
-                };
-                match c(x.clone()) {
-                    Ok(V::Bool(true)) => {
-                        g.same = same;
-                        return Ok(x);
-                    }
-                    Ok(_) => continue,
-                    Err(e) if e.misfit() => continue,
-                    Err(e) => return Err(e),
-                }
-            }
-            terr(t!("property: no random value of type {} was found", "property: nie udało się wylosować wartości typu {}", src))
-        }
+        Ty::Ref(n, t) => gen_want(known(n, t)?, g, w, depth),
+        Ty::Named(_, t) => gen_want(t, g, w, depth),
+        Ty::Rec(n, fs) => mk(n, gen_fields(fs, g, w, depth)?),
+        Ty::Var(n) => match vfields(n) {
+            Some(fs) => mkv(n, gen_fields(&fs, g, w, depth)?),
+            None => Ok(vsing(n)),
+        },
+        Ty::Union(a) => gen_want(&gen_alt(a, g, depth), g, w, depth),
+        Ty::Refine(..) => gen_fit(d, g, w, depth),
         d => terr(t!("property: cannot make a random value of type {}", "property: nie da się wylosować wartości typu {}", tname(d))),
     }
+}
+
+fn gen_fields(fs: &Fields, g: &mut Rng, w: &Want, depth: usize) -> Result<Vec<(&'static str, V)>, Ctl> {
+    let none = Want::default();
+    fs.iter().map(|(f, t)| Ok((*f, gen_want(t, g, w.field(f).unwrap_or(&none), depth + 1)?))).collect()
 }
 
 // Zasoby z sowa.toml. Zasób powstaje, gdy program albo test o niego pyta: otwarcie bazy trwa
@@ -14489,11 +14737,17 @@ pub type Gens = &'static dyn Fn(usize, &[V]) -> Option<(&'static str, T)>;
 // na hi, więc wtedy losujemy od pierwszego parametru.
 pub(crate) fn gen_case(gens: Gens, g: &mut Rng, vals: &mut Vec<(&'static str, V)>, p: &mut Vec<V>) -> Result<(), Ctl> {
     let mut tries = 0;
+    (g.small, g.most, g.huge) = (false, MOST, false);
     while let Some((n, d)) = gens(p.len(), p) {
         match gen_val(&d, g, 0) {
             Ok(x) => {
                 vals.push((n, x.clone()));
                 p.push(x);
+            }
+            // Dla `values: List<Int>(len(value) == rows)` wcześniejsze rows musi być małe.
+            Err(_) if g.huge && g.shrink() => {
+                vals.clear();
+                p.clear();
             }
             Err(_) if !p.is_empty() && tries < 20 => {
                 tries += 1;

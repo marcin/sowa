@@ -149,3 +149,73 @@ fn skrajne_dane_sa_pierwsze() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+// Warunek, który wiąże kilka pól albo parametrów: losowe dane wyliczają jedno z drugiego, a nie zgadują.
+// Każda funkcja ma property, które nie zachodzi dla jednego kształtu danych, więc błąd znaczy, że taki się trafił.
+#[test]
+fn losowe_dane_pasuja_do_warunku_na_kilku_polach() {
+    let types = "type Table
+  rows: Int(value > 0)
+  cols: Int(value > 0)
+  values: List<Float>
+
+type Matrix = Table(len(value.values) == value.rows * value.cols)
+
+type Net
+  first: Matrix
+  second: Matrix
+
+type Network = Net(value.second.rows == value.first.cols && value.first.rows >= 2)
+
+type Span
+  start: Int(value >= 0 && value <= 50)
+  end: Int(value >= 0 && value <= 50)
+
+type Range = Span(value.start < value.end)
+";
+    let fns = [
+        // Długość listy z dwóch pól.
+        ("area(m: Matrix) -> Int", "m.rows != 3 || m.cols != 2", "m.rows * m.cols"),
+        // Drugi parametr pasuje do pierwszego.
+        ("product(a: Matrix, b: Matrix(value.rows == a.cols)) -> Int", "a.cols != 3 || b.cols != 2", "a.rows * b.cols"),
+        ("fill(rows: Int(value > 0), cols: Int(value > 0), xs: List<Int>(rows * cols == len(value))) -> Int", "len(xs) != 6", "len(xs) + rows + cols"),
+        ("pack(n: Int(value >= 0), b: Bytes(len(value) == n)) -> Int", "n != 3", "len(b) + n"),
+        // Warunek na polach pól.
+        ("deep(net: Network) -> Int", "net.first.cols != 2 || net.second.cols != 3", "net.first.cols + net.second.cols"),
+        // Nierówność między polami i znana długość powyżej 100.
+        ("span(r: Range) -> Int", "r.end - r.start != 1", "r.end - r.start"),
+        ("long(n: Int(value >= 150), xs: List<Int>(len(value) == n)) -> Int", "len(xs) != 151", "len(xs) + n"),
+    ];
+    let (mut src, mut code) = (format!("{}\n{}", MAIN, types), format!("{}  terminal.write(\"\")\n", MAIN));
+    for (sig, property, body) in &fns {
+        src += &format!("\nfn {}\n  property {}\n", sig, property);
+        code += &format!("\nfn {}\n  return {}\n", sig, body);
+    }
+    let dir = files("warunki-pola", &[("sowa.toml", TOML), ("src/main.sowa", &src), ("impl/main.impl.sowa", &code)]);
+    let fast = sowa(&dir, &["test", "--cases", "1000"], b"");
+    let text = fast.text();
+    for (_, property, _) in &fns {
+        assert!(text.contains(&format!("property {}\n    przypadek ", property)), "{}:\n{}{}", property, text, fast.stderr);
+    }
+    assert!(!text.contains("nie udało się wylosować") && !text.contains("błąd programu"), "{}", text);
+    same("sowa test", &fast, &sowa(&dir, &["test", "--cases", "1000", "--release"], b""));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Gdy danych spełniających warunek nie ma, sowa test nie szuka ich bez końca i mówi, czego nie sprawdził.
+#[test]
+fn warunek_bez_pasujacych_danych_jest_niesprawdzony() {
+    let src = format!(
+        "{}\ntype Pair\n  a: Int(value >= 0 && value <= 9)\n  b: Int\n\ntype Never = Pair(value.b == value.a + 1 && value.b > 20)\n\nfn never(p: Never) -> Int(value > p.a)\n\nfn short(xs: List<Int>, ys: List<Int>(len(value) == 0 - len(xs) - 1)) -> Int(value > len(xs))\n",
+        MAIN
+    );
+    let code = format!(
+        "{}  terminal.write(\"\")\n\nfn never(p: Never) -> Int(value > p.a)\n  return p.b\n\nfn short(xs: List<Int>, ys: List<Int>(len(value) == 0 - len(xs) - 1)) -> Int(value > len(xs))\n  return len(xs) + len(ys) + 1\n",
+        MAIN
+    );
+    let dir = files("warunki-brak", &[("sowa.toml", TOML), ("src/main.sowa", &src), ("impl/main.impl.sowa", &code)]);
+    let fast = sowa(&dir, &["test"], b"");
+    assert!(fast.text().contains("niesprawdzone: never, short)"), "{}{}", fast.text(), fast.stderr);
+    same("sowa test", &fast, &sowa(&dir, &["test", "--release"], b""));
+    std::fs::remove_dir_all(dir).unwrap();
+}

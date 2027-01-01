@@ -84,7 +84,7 @@ type Chain
 
 fn chain(c: Chain) -> Int(value > 0)
 
-fn code(c: String(len(value) == 6 && value == "abcdef")) -> Int(value > 6)
+fn code(c: String(len(value) == 6 && lower(value) == "abcdef")) -> Int(value > 6)
 
 fn tiny(x: Money(value > 0 && value < 0.01)) -> Money(value > 1)
 

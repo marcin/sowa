@@ -671,3 +671,100 @@ fn duza_lista_nie_mnozy_pamieci() {
     assert!(one < 300 && many < 1200, "1 wątek: {one} MB, 16 wątków: {many} MB");
     eprintln!("1 wątek: {one} MB, 16 wątków: {many} MB");
 }
+
+// Kilka elementów dopisanych naraz, filter i Float w tekście.
+const SEVERAL: &str = r#"fn main(terminal: Terminal)
+  terminal.write(join(numbers(3000).map(n => to_string(n)), ",") + "\n")
+  terminal.write(join(numbers(300).map(n => to_string(n * 2)), ",") + "\n")
+  terminal.write(join(labels(3000), ",") + "\n")
+  terminal.write(join(small(3000).map(n => to_string(n)), ",") + "\n")
+  terminal.write(to_string(levels(3000)) + "\n")
+  terminal.write(join(sizes(300).map(n => to_string(n)), ",") + "\n")
+
+fn work(n: Int) -> Int
+  var out = n
+  var i = 0
+  while i < 50
+    out = (out * 31 + i) % 1000003
+    i = i + 1
+  return out
+
+fn numbers(count: Int) -> List<Int>
+  var out = []
+  var i = 0
+  while i < count
+    x = work(i)
+    out = out + [x, i, x]
+    i = i + 1
+  return out
+
+fn labels(count: Int) -> List<String>
+  var out = []
+  var i = 0
+  while i < count
+    name = to_string(work(i))
+    half = to_string(to_float(i) / 2.0)
+    out = out + [name, half]
+    i = i + 1
+  return out
+
+fn small(count: Int) -> List<Int>
+  var out = []
+  var i = 0
+  while i < count
+    x = work(i)
+    out = out + [x, i].filter(n => n < 1000 + x % 2)
+    i = i + 1
+  return out
+
+fn levels(count: Int) -> Float
+  var level = 0.0
+  var out = 0
+  var i = 0
+  while i < count
+    x = work(i)
+    if x % 50 == 0
+      level = to_float(x)
+    if level > 1000.0
+      out = out + 1
+    i = i + 1
+  return to_float(out) + level
+
+fn sizes(count: Int) -> List<Int>
+  var out = []
+  var i = 0
+  while i < count
+    out = out + [total(i), i]
+    i = i + 1
+  return out
+
+fn total(n: Int) -> Int
+  return sum([n, work(n)])
+"#;
+
+#[test]
+fn kilka_elementow_dopisanych_naraz() {
+    let code = one("petle_kilka", SEVERAL);
+    for part in ["lext(", "sext(", "lfilter("] {
+        assert!(code.contains(part), "w kodzie programu brakuje {part}");
+    }
+    let dir = files("petle_powody", &[
+        ("sowa.toml", "[project]\nname = \"petle_powody\"\n"),
+        ("src/main.sowa", "fn main(terminal: Terminal)\n"),
+        ("impl/main.impl.sowa", SEVERAL),
+    ]);
+    // Powód mówi nazwami z Sowy, a nie nazwami z runtime.
+    for (lang, want) in [
+        ("pl", ["labels: pętla równoległa", "levels: pętla zwykła, bo zmienna z Float przechodzi z obrotu do obrotu", "numbers: pętla równoległa",
+            "sizes: pętla zwykła, bo w wątkach nie działa jeszcze: sum (w funkcji total)", "small: pętla równoległa"]),
+        ("en", ["labels: parallel loop", "levels: plain loop, because a variable with Float passes from turn to turn", "numbers: parallel loop",
+            "sizes: plain loop, because these do not work in threads yet: sum (in function total)", "small: parallel loop"]),
+    ] {
+        let o = Command::new(env!("CARGO_BIN_EXE_sowa")).args(["build"]).arg(&dir).env("SOWA_PAR", "1").env("SOWA_LANG", lang).output().unwrap();
+        let said = String::from_utf8(o.stderr).unwrap();
+        let mut said: Vec<&str> = said.lines().filter(|l| l.contains(": p")).collect();
+        said.sort();
+        assert_eq!(said, want);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -1296,7 +1296,7 @@ fn apply_discount(total: Money(value >= 0), pct: Percent) -> Money(value <= tota
 
 Przykłady w tym dokumencie mają ciało pod dokumentacją, żeby było widać całą funkcję. W projekcie ciało leży w `impl/`.
 
-`property` to warunek, który ma być prawdziwy dla dowolnych danych. Nazwy parametrów funkcji oznaczają w nim dowolną wartość typu tego parametru. Dane generuje kompilator z typów z warunkami, np. dla `Percent` najpierw 0, 25 i 100, a potem losowe. `example` sprawdza jeden przypadek, a `property` całą klasę przypadków, więc trudniej dopasować do niego kod. W `property` można użyć tylko nazw parametrów funkcji, pod którą stoi, i stałych. `sowa test` sprawdza ją na 100 zestawach takich danych, a na 10 [warunki wyniku](#warunek-wyniku).
+`property` to warunek, który ma być prawdziwy dla dowolnych danych. Nazwy parametrów funkcji oznaczają w nim dowolną wartość typu tego parametru. Dane generuje kompilator z typów z warunkami, np. dla `Percent` najpierw 0, 25 i 100, a potem losowe. Gdy warunek wiąże kilka pól, np. `len(value.values) == value.rows * value.cols`, dane też do niego pasują. `example` sprawdza jeden przypadek, a `property` całą klasę przypadków, więc trudniej dopasować do niego kod. W `property` można użyć tylko nazw parametrów funkcji, pod którą stoi, i stałych. `sowa test` sprawdza ją na 100 zestawach takich danych, a na 10 [warunki wyniku](#warunek-wyniku).
 
 Brakującą grupę się pomija, bez podwójnych pustych linii. W typie z polami opis stoi na górze, a pola pod nią, po pustej linii.
 

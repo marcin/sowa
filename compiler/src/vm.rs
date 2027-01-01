@@ -839,6 +839,8 @@ struct Vm<'a> {
     spots: HashMap<(&'static str, usize), &'static rt::Spot>,
     // Testy mutacyjne: które wyrażenie działa inaczej niż w kodzie (Mutant.at, Mutant.op).
     mutant: Option<(usize, Option<&'static str>)>,
+    // Czy typy dostają powiązania dla generatora losowych danych (codegen_rs::links). Tylko w testach.
+    links: bool,
 }
 
 pub fn always_returns(ss: &[Stmt]) -> bool {
@@ -1190,11 +1192,25 @@ impl<'a> Vm<'a> {
                 let mut names = type_names(t);
                 names.remove(&c.param);
                 let func = cx.func.take();
+                let mut links = vec![];
+                for l in if self.links { crate::codegen_rs::links(c) } else { vec![] } {
+                    let path: Vec<&'static str> = l.path.iter().map(|f| self.intern(f)).collect();
+                    let (lam, _) = self.lam(&c.param, names.clone(), &Kt::Dyn, key(l.to) ^ 1, 0, cx, |g, cx| g.ex(l.to, cx));
+                    links.push((&*Box::leak(path.into_boxed_slice()), l.len, l.op, l.own, lam));
+                }
                 let (lam, from) = self.lam(&c.param, names, &Kt::Dyn, key(&c.expr) ^ 1, 0, cx, |g, cx| g.ex(&c.expr, cx));
                 cx.func = func;
                 let make = move |b: T, caps: Vec<V>| {
+                    let mut hints = hints.clone();
+                    if !links.is_empty() {
+                        let links = links.iter().map(|(path, len, op, own, lam)| {
+                            let (lam, caps) = (lam.clone(), caps.clone());
+                            rt::Link { path, len: *len, op, own: *own, to: rt::Dc::new(move |x| lam.run(&caps, x)) }
+                        });
+                        hints.links = Some(Rc::new(links.collect()));
+                    }
                     let lam = lam.clone();
-                    rt::trefine(b, rt::Dc::new(move |x| lam.run(&caps, x)), src, hints.clone())
+                    rt::trefine(b, rt::Dc::new(move |x| lam.run(&caps, x)), src, hints)
                 };
                 match base {
                     Tx::S(b) if from.is_empty() => Tx::S(make(b, vec![])),
@@ -2764,6 +2780,7 @@ impl<'a> Vm<'a> {
             }
         }
         self.types();
+        self.links = false;
         for (name, info) in &env.fns {
             let Some(body) = info.body() else { continue };
             let (decl, file) = match info.imp {
@@ -3030,6 +3047,7 @@ impl<'a> Vm<'a> {
 
     // Typy parametrów. Typ może odwoływać się do wcześniejszych parametrów, czyli do wylosowanych już wartości.
     fn gens(&mut self, ps: &[&Param], file: &'static str) -> rt::Gens {
+        self.links = true;
         let ts: Vec<(&'static str, Tx)> = self.fix(|g| {
             let mut cx = Cx::new(file);
             let mut ts = vec![];
@@ -3039,6 +3057,7 @@ impl<'a> Vm<'a> {
             }
             ts
         });
+        self.links = false;
         Box::leak(Box::new(move |i: usize, p: &[V]| ts.get(i).map(|(n, t)| (*n, t.get(p)))))
     }
 
@@ -3253,7 +3272,7 @@ pub fn named(n: &str) -> &'static TypeExpr {
 
 // Kompiluje i uruchamia na osobnym wątku z dużym stosem. Pamięć stosu system przydziela dopiero
 // przy użyciu, a rekurencja ponad limit kończy się zwykłym błędem programu.
-fn on_stack(env: &Env, mutant: Option<&Mutant>, go: impl FnOnce(&mut Vm) + Send) -> i32 {
+fn on_stack(env: &Env, mutant: Option<&Mutant>, tests: bool, go: impl FnOnce(&mut Vm) + Send) -> i32 {
     let r = std::thread::scope(|s| {
         #[cfg(target_os = "macos")]
         let work = rt::main_thread::work();
@@ -3278,6 +3297,7 @@ fn on_stack(env: &Env, mutant: Option<&Mutant>, go: impl FnOnce(&mut Vm) + Send)
                     texts: HashMap::new(),
                     spots: HashMap::new(),
                     mutant: mutant.map(|m| (m.at, m.op)),
+                    links: tests,
                 };
                 vm.program();
                 go(&mut vm);
@@ -3293,7 +3313,7 @@ fn on_stack(env: &Env, mutant: Option<&Mutant>, go: impl FnOnce(&mut Vm) + Send)
 }
 
 pub fn run_tests(project: &Project, env: &Env, res: &[String], mutant: Option<&Mutant>) -> i32 {
-    on_stack(env, mutant, |vm| {
+    on_stack(env, mutant, true, |vm| {
         let cases = cases(env, project);
         let tests = vm.tests(&cases, res);
         let spec = vm.spec(project, "resources.test", &[]);
@@ -3310,7 +3330,7 @@ pub fn run_tests(project: &Project, env: &Env, res: &[String], mutant: Option<&M
 // najłatwiej przeczytać. Gdy żaden się nie znajdzie, dalej nie wiadomo, czy twierdzenie jest prawdziwe.
 // Twierdzenia idą na zmianę po kilka przypadków, żeby jedno wolne nie zabrało czasu pozostałym.
 pub fn refute(env: &Env, claims: &[Case], found: &Mutex<Vec<Option<String>>>) {
-    on_stack(env, None, |vm| {
+    on_stack(env, None, true, |vm| {
         rt::testing();
         let none = Res::new(&Rc::new(vec![]));
         // Uprawnień nie da się wylosować.
@@ -3347,7 +3367,7 @@ pub fn refute(env: &Env, claims: &[Case], found: &Mutex<Vec<Option<String>>>) {
 
 // Proces potomny sowa ask: wywołuje funkcję `target` dla wielu prostych danych i wypisuje wyniki.
 pub fn probe(project: &Project, env: &Env, target: &str, mutant: Option<&Mutant>) -> i32 {
-    on_stack(env, mutant, |vm| {
+    on_stack(env, mutant, true, |vm| {
         let calls = vm.calls();
         let spec = vm.spec(project, "resources.test", &[]);
         crate::ask::probe(project, &calls, target, spec);
@@ -3355,7 +3375,7 @@ pub fn probe(project: &Project, env: &Env, target: &str, mutant: Option<&Mutant>
 }
 
 pub fn run_main(project: &Project, env: &Env, res: &[String], fakes: &[String]) -> i32 {
-    on_stack(env, None, |vm| {
+    on_stack(env, None, false, |vm| {
         let spec = vm.spec(project, "resources", fakes);
         let Some(main) = vm.fns.get("main").copied() else {
             eprintln!("{}", tr("the program has no main function", "program nie ma funkcji main"));

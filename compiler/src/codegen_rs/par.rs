@@ -676,7 +676,7 @@ fn bound_here(ss: &[Stmt]) -> HashSet<String> {
 // Nazwy z runtime i z Rusta, których wolno używać naraz w kilku wątkach: działają tylko na swoich argumentach
 // i na pamięci swojego wątku. Każda inna nazwa zostawia pętlę zwykłą. Metody mają z przodu kropkę.
 const SAFE: &str = "
-    let mut pub fn const static if else for in while loop match return struct enum as move ref true false break continue _
+    let mut pub fn const static if else for in while loop match return struct enum as move ref true false break continue _ e_
     i64 f64 bool usize u8 str Str Strs Rc Vec String Result Ok Err Ctl Type Option Some None Default default Fn Table
     std mem take replace new lit from inline always never cold allow matches unreachable x e l r a b c n lo hi it i o t cmp
     key_of ord_of max min saturating_sub
@@ -684,9 +684,9 @@ const SAFE: &str = "
     .clone .len .is_empty .iter .get .map .zip .all .any .key .ord .as_str .eqv .eq .starts_with .ends_with .max .min .saturating_sub
     .x .set .used .add .list .text .peek .abs .step .piece
     iadd isub imul idiv irem fsqrt ffloor fadd fsub fmul fdiv radd rsub rmul
-    scat sadd scut sapp srange sone spush near kept lmap lmap_same lpush lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
+    scat sadd scut sapp srange sone spush sext near kept lmap lmap_same lpush lext lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
     chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ trimmed lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ float_ matches_ Konst Regex only_digits str_contains has_byte shas
-    byte_at byte_add byte_add3 bytes_ to_bytes_ i_bit_and i_bit_or i_bit_xor i_shift_left i_shift_right slice_ slice_text add_part add_text text_ text_json
+    byte_at byte_add byte_add3 bytes_ to_bytes_ i_bit_and i_bit_or i_bit_xor i_shift_left i_shift_right slice_ slice_text add_part add_text text_ text_json float_text
     skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
 ";
 
@@ -856,12 +856,20 @@ fn told(w: &str) -> Option<&str> {
         "empty_map" | "put" | "get" | "drop_key" | "has_key" | "keys" | "values" => "Map",
         _ if name.starts_with("map_") => "Map",
         // Te działają w wątkach, gdy typ jest znany.
-        "len" | "at" | "replace_at" | "to_string" | "join" | "sum" | "contains" | "abs" | "floor" | "to_float" => return None,
+        "len" | "at" | "replace_at" | "to_string" | "join" | "contains" | "abs" | "floor" | "to_float" => return None,
         _ => crate::env::BUILTIN_FNS.iter().find(|x| x.0 == name)?.0,
     })
 }
-// Dlaczego threads.map nie może pracować w wątkach.
+// Funkcja programu, z której powstała funkcja f_… w Ruście.
+fn sowa_name<'e>(env: &'e Env, f: &str) -> Option<&'e str> {
+    let f = f.strip_prefix("f_")?;
+    env.fns.keys().find(|n| f == ident(n)).map(|n| n.as_str())
+}
+// Dlaczego threads.map albo pętla nie może pracować w wątkach.
 fn reason(env: &Env, g: &Graph, words: &HashSet<&str>, bad: &[String]) -> String {
+    if bad.iter().any(|w| w == FLOATS) {
+        return tr("a variable with Float passes from turn to turn", "zmienna z Float przechodzi z obrotu do obrotu").into();
+    }
     let users = g.users(words);
     let mut all: Vec<String> = vec![];
     for w in bad {
@@ -869,7 +877,7 @@ fn reason(env: &Env, g: &Graph, words: &HashSet<&str>, bad: &[String]) -> String
         let mut fns: Vec<&str> = users
             .iter()
             .filter(|(_, uses)| uses.contains(w.as_str()))
-            .filter_map(|(f, _)| env.fns.keys().find(|n| f.strip_prefix("f_").is_some_and(|f| f == ident(n))).map(|n| n.as_str()))
+            .filter_map(|(f, _)| sowa_name(env, f))
             .collect();
         fns.sort();
         let at = if words.contains(w.as_str()) { None } else { fns.first() };
@@ -879,6 +887,8 @@ fn reason(env: &Env, g: &Graph, words: &HashSet<&str>, bad: &[String]) -> String
     all.dedup();
     if all.is_empty() { unknown().into() } else { t!("these do not work in threads yet: {}", "w wątkach nie działa jeszcze: {}", all.join(", ")) }
 }
+// Powód z `choose`, który nie jest nazwą z runtime.
+const FLOATS: &str = "Float";
 fn unknown() -> &'static str {
     tr("the type of a value is known only at run time", "typ wartości jest znany dopiero w czasie działania")
 }
@@ -937,6 +947,7 @@ pub(super) fn settle(env: &Env, root: &str, units: &mut [(String, String)]) {
         }
         let mut out = String::new();
         let mut rest = code.as_str();
+        let func = sowa_name(env, name).unwrap_or(name);
         while let Some(p) = rest.find(PAR) {
             out.push_str(&rest[..p]);
             let m = mark(&rest[p..]);
@@ -950,20 +961,20 @@ pub(super) fn settle(env: &Env, root: &str, units: &mut [(String, String)]) {
                     let body = m.body.replace(INIT, &consts.join(" ")).replace(INNER, if inner { "true" } else { "false" });
                     out.push_str(&body.replace(&format!("{TURN}\n"), "par::check()?;\n"));
                     if show {
-                        eprintln!("{}", t!("{name}: parallel loop", "{name}: pętla równoległa"));
+                        eprintln!("{}", t!("{func}: parallel loop", "{func}: pętla równoległa"));
                     }
                     rest = after(m.seq);
                 }
                 // W zwykłej pętli mogą być następne podzielone.
-                Err(mut why) => {
-                    why.sort();
+                Err(bad) => {
+                    let mut words = code_words(m.body);
+                    words.extend(code_words(m.types));
+                    let why = reason(env, &graph, &words, &bad);
                     if show {
-                        eprintln!("{}", t!("{name}: plain loop because of {}", "{name}: pętla zwykła przez {}", why.join(", ")));
+                        eprintln!("{}", t!("{func}: plain loop, because {why}", "{func}: pętla zwykła, bo {why}"));
                     }
                     if let Some(place) = m.place {
-                        let mut words = code_words(m.body);
-                        words.extend(code_words(m.types));
-                        turns.push((place.into(), reason(env, &graph, &words, &why)));
+                        turns.push((place.into(), why));
                     }
                     rest = m.seq;
                 }
@@ -1005,7 +1016,7 @@ fn after(mut code: &str) -> &str {
 // zmiennych, które trzeba porównać: Float się nie nadaje, bo -0 równa się 0.
 fn choose(g: &Graph, words: &HashSet<&str>, same: &HashSet<&str>) -> Result<HashSet<String>, Vec<String>> {
     if same.contains("f64") || from_words(g, same)?.iter().any(|n| g.items[n].words.contains("f64")) {
-        return Err(vec!["Float".into()]);
+        return Err(vec![FLOATS.into()]);
     }
     Ok(from_words(g, words)?.into_iter().map(String::from).collect())
 }
