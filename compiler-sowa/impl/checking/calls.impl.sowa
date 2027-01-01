@@ -576,38 +576,6 @@ fn check_method_arg(s: State, method: String, param: String, value: Expr, line: 
     pl: method + " bierze " + want + ", a dostaje " + have,
   ))
 
-fn check_mail(s: State, args: List<Arg>, line: Int) -> State
-  if len(args) != 3
-    return err(s, line, Text(
-      en: "mail.send takes 3 arguments (to, subject, body), but it gets " + to_string(len(args)),
-      pl: "mail.send bierze 3 argumenty (to, subject, body), a dostał " + to_string(len(args)),
-    ))
-  params = ["to", "subject", "body"]
-  var out = s
-  var place = 0
-  for a in args
-    var param = name_text(a.name)
-    if a.name == NoName
-      param = at(params, place)
-    place = place + 1
-    if contains(params, param)
-      out = check_mail_arg(out, param, a.value, line)
-    else
-      out = err(out, line, Text(en: "mail.send has no parameter " + param, pl: "mail.send nie ma parametru " + param))
-  return out
-
-fn check_mail_arg(s: State, param: String, value: Expr, line: Int) -> State
-  var want = "String"
-  if param == "body"
-    want = "Html"
-  have = kind_of(s, value)
-  if have == "" || fits(want, have)
-    return s
-  return err(s, line, Text(
-    en: "mail.send: " + param + " has type " + want + ", but it gets " + have,
-    pl: "mail.send: " + param + " ma typ " + want + ", a dostaje " + have,
-  ))
-
 // ---------- serwer ----------
 
 fn check_serve(s: State, request: TypeExpr, args: List<Arg>, line: Int) -> State

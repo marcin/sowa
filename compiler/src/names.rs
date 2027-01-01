@@ -109,7 +109,8 @@ impl<'a> Uses<'a> {
             TypeExpr::Name { name, args, cond, line, .. } => (name, args, cond, *line),
         };
         if !self.env.is_type(name) && !self.env.variants.contains_key(name) {
-            self.err(line, t!("unknown type {}", "nieznany typ {}", name));
+            let hint = crate::dirs::type_hint(self.env, name);
+            self.err(line, t!("unknown type {}{}", "nieznany typ {}{}", name, hint));
         }
         args.iter().for_each(|a| self.ty(a));
         let Some(c) = cond else { return };

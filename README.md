@@ -27,7 +27,7 @@ Email is a permission, and this function wasn’t given it. So the agent tries t
 $ sowa check
 error: impl/invoice.impl.sowa:1: signature differs from the spec (src/invoice.sowa:34):
   src:  fn line_net(line: Line, discount: Percent) -> Money(value >= 0)
-  impl: fn line_net(line: Line, discount: Percent, mail: Mailer) -> Money(value >= 0)
+  impl: fn line_net(line: Line, discount: Percent, mail: Tcp) -> Money(value >= 0)
 ```
 
 ### 2. Loosen the rules to make the tests pass
@@ -38,7 +38,7 @@ The agent can change the spec, but then you see it at the very top, with the ris
 $ sowa review --base main
 Spec (src/, docs/, tests/, sowa.toml): 3 changes
 
-  [1] permission      send_reminder  src/sending.sowa:15   new function with Mailer (mail: smtp.firma.pl:587)
+  [1] permission      send_reminder  src/sending.sowa:15   new function with Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
   [2] weakened        Percent        src/types.sowa:5      value >= 0 && value <= 100  →  value >= 0 && value <= 1000
                                                            allows e.g. 101
   [3] deleted test    totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
@@ -57,7 +57,7 @@ FAIL src/invoice.sowa:38: example (line_net)
     left side:  110.00
     right side: 90.00
 …
-3 of 31 tests fail.
+3 of 32 tests fail.
 ```
 
 ## Pull requests that say what changed
@@ -66,7 +66,7 @@ An ordinary pull request shows the changed lines, and you have to work out what 
 
 | | Ordinary PR | PR in Sowa |
 |---|---|---|
-| new access to the network, files, database or email | somewhere in the diff | first on the list, with the server’s address |
+| new access to the network, files or database | somewhere in the diff | first on the list, with the server’s address |
 | a looser condition | `100` changed to `1000` | “weakened”, with a value that is now allowed |
 | a deleted or changed test | one of many files | listed separately |
 | a different result for the same data | you find out in production | the function, the input, the old result and the new one |
@@ -104,14 +104,14 @@ This is what you read:
 // src/offer.sowa
 type Price   = Money(value > 0)
 type Percent = Int(value >= 0 && value <= 100)
-type Email   = String(valid_email(value))
+type SendError = mailer.Refused | TcpError
 
 fn apply_discount(price: Price, pct: Percent) -> Money(value <= price)
   desc The price after a discount. Never higher than before.
   example apply_discount(200, 25) == 150
   proof apply_discount(price, 0) == price
 
-fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
+fn send_offer(to: mailer.Address, price: Price, mail: Tcp) -> mailer.Delivery | SendError
   desc Sends the offer by email.
 ```
 
@@ -122,14 +122,14 @@ This is what the agent writes:
 fn apply_discount(price: Price, pct: Percent) -> Money(value <= price)
   return price - price * pct / 100
 
-fn send_offer(to: Email, price: Price, mail: Mailer) -> Sent | MailError
-  return try mail.send(to, "Offer", html"<p>Price: {price} zł</p>")
+fn send_offer(to: mailer.Address, price: Price, mail: Tcp) -> mailer.Delivery | SendError
+  return try mailer.send(mailer.message(to, "Offer", html"<p>Price: {price} zł</p>"), mail)
 ```
 
 - **`value` is the value being checked.** A `Percent` is never outside 0–100.
 - **`example` is a test, and `proof` is a proof.** A `proof` has to hold for every price. If the compiler can’t find a proof, it reports an error. Where there won’t be one, use `property`: the same notation, checked on 100 random inputs.
-- **`mail: Mailer` is a permission.** `apply_discount` doesn’t have it, so it can’t send email. The only mail server is the one approved in `sowa.toml`.
-- **`Sent | MailError`** says that sending can fail. `try` passes the error up.
+- **`mail: Tcp` is a permission.** `apply_discount` doesn’t have it, so it can’t send email. The only mail server is the one approved in `sowa.toml`. The [`mailer`](https://github.com/sowalang/mailer) library talks to it.
+- **`mailer.Delivery | SendError`** says that sending can fail. `try` passes the error up.
 
 The code in `impl/` is readable too: it’s enough to know `if`, `return` and function calls. There are no macros, and there is one way to write each thing.
 
@@ -206,11 +206,12 @@ sowa add https://github.com/sowalang/postgres
 | [`crypto`](https://github.com/sowalang/crypto) | hashes, signatures and JWT tokens, only with algorithms believed to resist quantum computers; no independent audit yet |
 | [`time`](https://github.com/sowalang/time) | due dates, days between dates and time zones |
 | [`pdf`](https://github.com/sowalang/pdf) | PDF files such as invoices and reports |
+| [`mailer`](https://github.com/sowalang/mailer) | email with attachments, through an SMTP server |
 | [`search`](https://github.com/sowalang/search) | text search that knows Polish word forms and corrects typos |
 | [`iban`](https://github.com/sowalang/iban) | checks and formats bank account numbers |
 | [`slownie`](https://github.com/sowalang/slownie) | numbers and amounts in Polish words |
 
-The libraries are all at version 0.x, so their functions and types may still change. `time` and `pdf` need Sowa newer than 0.3.0. Code examples for each library are on [sowalang.org/libraries](https://sowalang.org/libraries), and all the repositories are at [github.com/sowalang](https://github.com/sowalang).
+The libraries are all at version 0.x, so their functions and types may still change. `time`, `pdf` and `mailer` need Sowa newer than 0.3.0. Code examples for each library are on [sowalang.org/libraries](https://sowalang.org/libraries), and all the repositories are at [github.com/sowalang](https://github.com/sowalang).
 
 ## Documentation
 

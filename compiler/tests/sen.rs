@@ -1,4 +1,4 @@
-// `clock.sleep` w serwerze usypia jedno żądanie, a reszta idzie dalej. Program nie ma tu Http ani Mailer, więc
+// `clock.sleep` w serwerze usypia jedno żądanie, a reszta idzie dalej. Program nie ma tu Http ani Tcp, więc
 // żądania przeplatają się tylko przez sen. Sen w zwykłym programie sprawdza natywny/sen.
 mod wspolne;
 use std::path::PathBuf;

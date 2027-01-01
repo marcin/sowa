@@ -3,7 +3,7 @@ fn is_prim(name: String) -> Bool
     || name == "Html" || name == "Date" || name == "DateTime" || name == "Bytes"
 
 fn is_cap(name: String) -> Bool
-  return name == "Db" || name == "DbRead" || name == "Clock" || name == "Http" || name == "Mailer"
+  return name == "Db" || name == "DbRead" || name == "Clock" || name == "Http"
     || name == "Server" || name == "Random" || name == "Terminal" || name == "Files"
     || name == "ExecutableFiles" || name == "Window" || name == "Speaker" || name == "Threads"
     || name == "Tcp"
@@ -36,7 +36,6 @@ fn builtin_record(name: String) -> List<BuiltinField> | NoKey
 fn builtin_union(name: String) -> List<String> | NoKey
   match name
     "Method" => return ["Get", "Post", "Put", "Patch", "Delete"]
-    "MailError" => return ["MailRejected", "MailTimeout"]
     "FileError" => return ["NoFile", "FileRefused"]
     _ => return NoKey
 
@@ -119,7 +118,6 @@ fn cap_methods(cap: String) -> List<String>
     "DbRead" => return ["get", "all"]
     "Clock" => return ["now", "utc", "today", "sleep"]
     "Http" => return ["get", "post", "put", "patch", "delete"]
-    "Mailer" => return ["send"]
     "Server" => return ["serve"]
     "Random" => return ["int", "choice", "token"]
     "Terminal" => return ["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]
@@ -208,7 +206,6 @@ fn connection_headers() -> List<String>
 
 fn cap_try(cap: String, method: String) -> List<String>
   match cap, method
-    "Mailer", "send" => return ["MailError"]
     "Files", "read" => return ["NotText", "FileError"]
     "Files", "lines" => return ["FileError"]
     "Files", "read_bytes" => return ["FileError"]
@@ -228,7 +225,6 @@ fn cap_try(cap: String, method: String) -> List<String>
 
 fn cap_tries() -> List<String>
   return [
-    "Mailer.send",
     "Files.read",
     "Files.lines",
     "Files.read_bytes",

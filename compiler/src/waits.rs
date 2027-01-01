@@ -1,4 +1,4 @@
-// W `db.transaction` nie wolno czekać na Http, Mailer, Tcp ani `clock.sleep`: transakcja trzyma całą bazę, więc
+// W `db.transaction` nie wolno czekać na Http, Tcp ani `clock.sleep`: transakcja trzyma całą bazę, więc
 // czekałyby z nią wszystkie inne żądania serwera. Liczy się też czekanie w funkcji, którą transakcja woła,
 // i w lambdzie ze zmiennej.
 //
@@ -42,7 +42,6 @@ fn cap(t: &TypeExpr) -> Option<&str> {
 fn waiting(cap: &str) -> &'static [&'static str] {
     match cap {
         "Http" => &["get", "post", "put", "patch", "delete"],
-        "Mailer" => &["send"],
         "Tcp" => &["open", "start_tls", "push", "ask", "more"],
         "Clock" => &["sleep"],
         _ => &[],

@@ -1,0 +1,3 @@
+// Odpowiada zamiast serwera poczty w sowa test i sowa run --fake mail. Nie zna tylko jednego adresu.
+fn test_mail(sent: Bytes) -> Bytes
+  return mailer.fake(sent, ["nieznany@webid.pl"])

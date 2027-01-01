@@ -11,25 +11,26 @@ examples      = 3   # example i property na funkcję; resztę przenieś do blok�
 example_lines = 5   # linii w jednym przykładzie
 
 # Zasoby, które runtime przekazuje do main według nazwy parametru:
-# fn main(db: Db, clock: Clock, mail: Mailer, web: Server). Innych uprawnień program
+# fn main(db: Db, clock: Clock, mail: Tcp, web: Server). Innych uprawnień program
 # nie ma, bo uprawnienia nie da się utworzyć w kodzie. Adresy z `db`, `mail` i `web`
 # to jedyne połączenia sieciowe, na które pozwala runtime.
 # Zegar nie ma ustawień, więc nie ma tu wpisu.
 # Uzasadnienie w docs/design.md#obliczenia-i-uprawnienia.
-# Baza to plik SQLite obok sowa.toml. smtp.firma.pl to serwer wymyślony na potrzeby przykładu,
+# Baza to plik SQLite obok sowa.toml. smtp.webid.pl to serwer wymyślony na potrzeby przykładu,
 # więc bez --fake mail wysyłka kończy się komunikatem „Serwer poczty nie odpowiada”.
-# Nadawcę podaje from, a login do serwera (użytkownik:hasło) runtime czyta ze zmiennej SMTP_LOGIN.
+# Wiadomości wysyła biblioteka mailer i tylko jej wolno używać połączenia (only). Nadawcę podaje from w adresie,
+# a login do serwera (użytkownik:hasło) runtime czyta ze zmiennej SMTP_LOGIN.
 [resources]
 db    = { type = "Db", url = "sqlite:invoices.db" }
-mail  = { type = "Mailer", server = "smtp.firma.pl:587", from = "faktury@firma.pl", login_env = "SMTP_LOGIN" }
+mail  = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=faktury@webid.pl", login_env = "SMTP_LOGIN", only = ["mailer"] }
 web   = { type = "Server", listen = "0.0.0.0:8080" }
 
 # Zasoby dla sowa test i sowa run --fake: bez połączeń z siecią.
-# server = "memory": wiadomości nigdzie nie wychodzą, a mail.send zwraca Sent.
+# fake: zamiast serwera poczty odpowiada funkcja test_mail z tests/fakes.test.sowa.
 [resources.test]
 db    = { type = "Db", url = "memory" }
 clock = { type = "Clock", now = "2026-09-27T10:00:00" }
-mail  = { type = "Mailer", server = "memory" }
+mail  = { type = "Tcp", url = "smtp://localhost:25?from=faktury@webid.pl", fake = "test_mail" }
 
 # Zatwierdzanie podpisanym commitem, przy pracy bez PR albo na jednym koncie.
 # Zob. docs/approval.md w repozytorium Sowy.
@@ -37,3 +38,6 @@ mail  = { type = "Mailer", server = "memory" }
 # approvers = ["reviewer@intum.com"]
 # sign      = true
 # agent     = "sowa-reviewer"   # drugi agent zatwierdza tylko rozszerzenia i zwykłe zmiany
+
+[libraries]
+mailer = { git = "https://github.com/sowalang/mailer", version = "0.1.0", commit = "63cffc81a8d9aa5759c005389f422b7ad805d51e", hash = "sha384-04ff26146be7481b6ae0c140386e265256a66cf7127e3273fd74c04b3a421d61f3711a2287708f5461eaae52ee72625b" }

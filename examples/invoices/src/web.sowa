@@ -31,17 +31,17 @@ fn invoice_path(number: InvoiceNumber) -> String
   example invoice_path("FV/2026/0042") == "/invoices/2026/0042"
 
 // Jedyna funkcja z kompletem uprawnień. Każdy adres dostaje dalej tylko to, czego potrzebuje.
-fn handle(req: Request, db: Db, clock: Clock, mail: Mailer) -> Response
+fn handle(req: Request, db: Db, clock: Clock, mail: Tcp) -> Response
   desc Obsługuje jedno zapytanie. Serwer może wywoływać ją równolegle.
 
-// Bez Mailer: zapis formularza niczego nie wysyła (decyzja 003).
+// Bez mail: zapis formularza niczego nie wysyła (decyzja 003).
 fn post_invoice(req: Request, db: Db, clock: Clock) -> Response
   desc Wystawia fakturę z formularza i przekierowuje na jej stronę.
   doc user/invoices.md#wystawianie-faktury
 
 fn get_invoice(number: InvoiceNumber, db: DbRead) -> Response
 
-fn post_send(number: InvoiceNumber, db: DbRead, mail: Mailer) -> Response
+fn post_send(number: InvoiceNumber, db: DbRead, mail: Tcp) -> Response
   doc user/invoices.md#wysyłka-e-mailem
 
 fn find_invoice(number: InvoiceNumber, db: DbRead) -> Invoice | LookupError

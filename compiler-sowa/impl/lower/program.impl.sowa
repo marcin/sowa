@@ -253,7 +253,7 @@ fn spec(c: Ctx, s: Low, p: load.Project, e: load.TomlEntry, embed: Bool, files: 
   m = desc_texts(s, d, [e.key, load.toml_text(e.value, "type") as String or ""])
   var out = m.value
   var g = m.state
-  for k in ["url", "now", "seed", "seed_env", "listen", "token_env", "server", "from", "login_env", "ca", "dir", "input", "cors"]
+  for k in ["url", "now", "seed", "seed_env", "listen", "token_env", "login_env", "ca", "dir", "input", "cors"]
     o = desc_opt(g, out, option(e.value, k))
     out = o.value
     g = o.state

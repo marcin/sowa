@@ -30,11 +30,10 @@ fn test_caps(p: &Project, env: &Env) -> Vec<Param> {
 }
 
 // Pola zasobów, które nie mają własnych reguł, poza type i only.
-const PLAIN_FIELDS: [(&str, &[&str]); 7] = [
+const PLAIN_FIELDS: [(&str, &[&str]); 6] = [
     ("Db", &["url"]),
     ("DbRead", &["url"]),
     ("Http", &["url", "token_env", "fake"]),
-    ("Mailer", &["server", "from", "login_env"]),
     ("Clock", &["now"]),
     ("Random", &["seed", "seed_env"]),
     ("Tcp", &["url", "login_env", "ca", "fake"]),
@@ -474,7 +473,7 @@ impl<'a> Ck<'a> {
     }
 
     fn dir_hint(&self, name: &str) -> String {
-        dirs::hint(name, self.env.types.keys().chain(self.env.variants.keys()))
+        dirs::type_hint(self.env, name)
     }
 
     fn type_known(&mut self, t: &TypeExpr, f: &SourceFile) {
@@ -1982,7 +1981,6 @@ impl<'a> Ck<'a> {
                     ("Random", "choice") => args.first().and_then(|a| self.ty(&a.value, sc)).and_then(|t| self.elem(&t)),
                     ("Db" | "DbRead", "get") => Some(TypeExpr::Union(vec![targs.first()?.clone(), named("NoRow")])),
                     ("Db" | "DbRead", "all") => Some(list_of(Some(targs.first()?.clone()))),
-                    ("Mailer", "send") => Some(TypeExpr::Union(vec![named("Sent"), named("MailError")])),
                     (c, m) => {
                         let ret = IO_METHODS.iter().find(|x| x.0 == c && x.1 == m)?.3;
                         let one = |s: &&str| named_or_list(s);
@@ -2457,9 +2455,6 @@ impl<'a> Ck<'a> {
                 }
                 if let Some(req) = pt.filter(|_| serve) {
                     self.serve(req, args, e.line, sc, f);
-                }
-                if ot.as_ref().and_then(|t| self.cap(t)).as_deref() == Some("Mailer") && name == "send" {
-                    self.mail_args(args, e.line, sc, f);
                 }
                 let io = self.io_method(obj, name, sc).map(|(cap, _, params, _)| (*cap, *params));
                 if let Some((cap, params)) = io.or_else(|| self.db_method(obj, name, sc)).or_else(|| self.http_method(obj, name, sc)) {
@@ -2987,7 +2982,7 @@ impl<'a> Ck<'a> {
         }
     }
 
-    // Nazwa typu uprawnienia (Db, Mailer...), gdy t nim jest.
+    // Nazwa typu uprawnienia (Db, Http...), gdy t nim jest.
     fn cap(&self, t: &TypeExpr) -> Option<String> {
         match t {
             TypeExpr::Name { name, .. } if CAPS.contains(&name.as_str()) => Some(name.clone()),
@@ -3020,38 +3015,12 @@ impl<'a> Ck<'a> {
         }
     }
 
-    // mail.send(to, subject, body): adresat, temat i treść HTML. Serwera nie ma w argumentach.
-    fn mail_args(&mut self, args: &[Arg], line: usize, sc: &mut Scopes, f: &SourceFile) {
-        const WANT: [(&str, &str); 3] = [("to", "String"), ("subject", "String"), ("body", "Html")];
-        if args.len() != 3 {
-            self.err(&f.path, line, t!("mail.send takes 3 arguments (to, subject, body), but it gets {}", "mail.send bierze 3 argumenty (to, subject, body), a dostał {}", args.len()));
-            return;
-        }
-        for (k, a) in args.iter().enumerate() {
-            let (p, want) = match &a.name {
-                Some(n) => match WANT.iter().find(|(w, _)| w == n) {
-                    Some(w) => *w,
-                    None => {
-                        self.err(&f.path, line, t!("mail.send has no parameter {}", "mail.send nie ma parametru {}", n));
-                        continue;
-                    }
-                },
-                None => WANT[k],
-            };
-            if let Some(have) = self.kind(&a.value, sc) {
-                if !fits(want, &have) {
-                    self.err(&f.path, line, t!("mail.send: {} has type {}, but it gets {}", "mail.send: {} ma typ {}, a dostaje {}", p, want, have));
-                }
-            }
-        }
-    }
-
     // `try f(...)`: błędy f muszą mieścić się w wyniku funkcji, w której stoi try.
     fn try_errors(&mut self, x: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile, d: &FnDecl) {
         let errs: Vec<String> = self.env.try_rest(x).iter().flat_map(|t| self.env.leaves(t)).collect();
         let name = match &x.kind {
             ExprKind::Call { name, .. } if !errs.is_empty() => name.clone(),
-            // Metoda uprawnienia z błędami, np. mail.send.
+            // Metoda uprawnienia z błędami, np. files.read.
             ExprKind::Method { obj, name, .. } => {
                 let cap = self.ty(obj, sc).and_then(|t| self.cap(&t)).unwrap_or_default();
                 if !CAP_TRY.iter().any(|(c, m, _)| *c == cap && m == name) {

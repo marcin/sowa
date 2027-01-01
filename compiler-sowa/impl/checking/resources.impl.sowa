@@ -311,7 +311,6 @@ fn plain_fields(kind: String) -> List<String>
     "Db" => return ["url"]
     "DbRead" => return ["url"]
     "Http" => return ["url", "token_env", "fake"]
-    "Mailer" => return ["server", "from", "login_env"]
     "Clock" => return ["now"]
     "Random" => return ["seed", "seed_env"]
     "Tcp" => return ["url", "login_env", "ca", "fake"]

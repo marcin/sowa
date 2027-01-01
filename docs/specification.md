@@ -64,7 +64,7 @@ Zatwierdzanie gotowego kodu ma jedną pułapkę: specyfikacja jest już dopasowa
 Tylko to, co leży w `src/`, `docs/`, `sowa.toml` i `docs.lock`, czyli wszystko poza ciałami funkcji:
 
 - typy i warunki na nich, także warunki wyniku,
-- sygnatury, razem z uprawnieniami, np. `mail: Mailer`,
+- sygnatury, razem z uprawnieniami, np. `mail: Tcp`,
 - `desc`, `doc`, `why`,
 - `example`, `property` i `proof` w `src/` oraz bloki `sowa` w `.md`, czyli testy, które agent musi spełnić,
 - zasoby w `sowa.toml`, np. adres serwera pocztowego.
@@ -76,7 +76,7 @@ $ sowa review --base main
 
 Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 
-  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Mailer (mail: smtp.firma.pl:587)
+  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
   [2] osłabienie      Percent        src/types.sowa:5      value <= 100  →  value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
@@ -97,7 +97,7 @@ Kod w `impl/` jest odizolowany na trzech poziomach:
 
 1. **W repozytorium.** `impl/` nie ma właściciela w CODEOWNERS, więc zmiany w nim nie wymagają zgody człowieka. W PR jest domyślnie zwinięty (`linguist-generated` w `.gitattributes`), żeby recenzent widział tylko specyfikację.
 2. **W kompilatorze.** Kod w `impl/` nie wyjdzie poza specyfikację: nie dostanie uprawnienia, którego nie ma w sygnaturze, nie doda wariantu błędu, nie osłabi warunku i nie wywoła kodu spoza Sowy. Uprawnienia nie da się utworzyć w kodzie, więc jedyne, jakie istnieją, to te z `[resources]` w `sowa.toml`. Kod spoza Sowy może być tylko w bibliotece z wpisem `rust = "…"` w `sowa.toml`, więc każda taka furtka jest zatwierdzana, a `sowa check` przypomina o niej za każdym razem ([libraries.md](libraries.md#kod-w-ruście)).
-3. **W runtime.** `sowa run` uruchamia skompilowany program z uprawnieniami wziętymi z `[resources]`. Przy kompilacji do TypeScriptu i uruchamianiu w Deno: `--allow-net=smtp.firma.pl:587,localhost:5432` i nic więcej. To druga linia obrony, na wypadek błędu w kompilatorze.
+3. **W runtime.** `sowa run` uruchamia skompilowany program z uprawnieniami wziętymi z `[resources]`. Przy kompilacji do TypeScriptu i uruchamianiu w Deno: `--allow-net=smtp.webid.pl:587,localhost:5432` i nic więcej. To druga linia obrony, na wypadek błędu w kompilatorze.
 
 Wyjątkiem są pliki strony z pola `static` ([design.md](design.md#serwer)). Leżą w `impl/`, ale skrypty wykonuje przeglądarka, a tam uprawnienia nie sięgają. Dlatego `sowa review` wymienia te pliki z nazwy, gdy się zmienią. Tak samo wymienia zmienione pliki, które `Files` ma wbudowane w program.
 
@@ -105,8 +105,8 @@ Wyjątkiem są pliki strony z pola `static` ([design.md](design.md#serwer)). Le�
 
 | Zagrożenie | Co to blokuje |
 |---|---|
-| kod robi coś poza liczeniem | uprawnienia: bez `Db`, `Mailer` czy `Clock` w parametrach nie ma czym tego zrobić |
-| kod wysyła dane nie tam, gdzie trzeba | uprawnienia z zasobem: każdy `Mailer` to serwer z `sowa.toml`, adresu nie da się podać w kodzie |
+| kod robi coś poza liczeniem | uprawnienia: bez `Db`, `Http` czy `Clock` w parametrach nie ma czym tego zrobić |
+| kod wysyła dane nie tam, gdzie trzeba | uprawnienia z zasobem: każdy `Http` i `Tcp` to serwer z `sowa.toml`, adresu nie da się podać w kodzie |
 | prywatna funkcja w `impl/` po cichu używa zasobu | `only` przy zasobie: jego metodę wolno wywołać tylko w podanych modułach ([approval.md](approval.md#gdzie-wolno-używać-zasobu-only)) |
 | wyciek danych wrażliwych | typ `Secret` / `Pii`, którego nie da się wysłać ani zalogować poza funkcjami z `src/` (do ustalenia) |
 | furtka: kod spoza Sowy, `eval`, refleksja | brak w języku; kod w Ruście tylko w bibliotece z wpisem `rust = "…"`, z ostrzeżeniem przy każdym `sowa check` i z `rust.` przed każdym wywołaniem. Co ten kod robi, tego nic nie blokuje |
@@ -120,15 +120,15 @@ Wyjątkiem są pliki strony z pola `static` ([design.md](design.md#serwer)). Le�
 `effects Net` pozwalałoby wysłać cokolwiek dokądkolwiek. W Sowie funkcja dostaje uprawnienie do jednego zasobu:
 
 ```
-fn send_invoice(invoice: Invoice, mail: Mailer) -> Sent | SendError
+fn send_invoice(invoice: Invoice, mail: Tcp) -> Sending | SendError
 ```
 
 ```toml
 [resources]
-mail = { type = "Mailer", server = "smtp.firma.pl:587" }
+mail = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=biuro@webid.pl", only = ["mailer"] }
 ```
 
-Uprawnienia nie da się utworzyć w kodzie, więc każdy `Mailer` w programie pochodzi od `main`, który dostaje go od runtime według `[resources]`. `mail.send(to, subject, body)` nie przyjmuje adresu serwera. Funkcji w rodzaju `http_post("https://gdzies.com", invoice)` nie ma, a `Http` jest przypięty do jednego adresu z `sowa.toml`. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
+Uprawnienia nie da się utworzyć w kodzie, więc każde `mail: Tcp` w programie pochodzi od `main`, który dostaje je od runtime według `[resources]`. Biblioteka `mailer`, która wysyła e-maile, nie ma jak podać innego serwera. Funkcji w rodzaju `http_post("https://gdzies.com", invoice)` nie ma, a `Http` jest przypięty do jednego adresu z `sowa.toml`. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.webid.pl”.
 
 Reguły uprawnień: [design.md](design.md#uprawnienia).
 

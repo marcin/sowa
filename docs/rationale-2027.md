@@ -10,7 +10,7 @@ Pytanie brzmiało: czy warto wziąć z Elixira lekkie procesy? Odpowiedź: warto
 
 ### Problem
 
-Serwer obsługiwał zapytania po jednym, a `Http` i `Mailer` wstrzymywały cały program. Jeden wolny obcy serwer zatrzymywał stronę wszystkim, `Http` na najwyżej 10 s, a `Mailer` na 20 s.
+Serwer obsługiwał zapytania po jednym, a `Http` i wbudowana wtedy poczta (`Mailer`) wstrzymywały cały program. Jeden wolny obcy serwer zatrzymywał stronę wszystkim, `Http` na najwyżej 10 s, a poczta na 20 s.
 
 Próba: jedno zapytanie czeka 2 s na obcy serwer, a 0,2 s po nim przychodzi zwykłe zapytanie o stronę.
 
@@ -77,7 +77,7 @@ Sowa używa przy tym jednego rdzenia, a Elixir wielu. Gdy odpowiedź wymaga dłu
 
 ### Czekanie w transakcji to błąd kompilacji
 
-`db.transaction` trzyma całą bazę. Gdyby w środku czekała na obcy serwer, staliby wszyscy, nawet 10 s. W kodzie tego nie widać, a w testach wszystko działa, bo atrapa odpowiada od razu. Dlatego `Http`, `Mailer`, `Tcp` i `clock.sleep` w transakcji to błąd kompilacji, także w funkcji, którą transakcja wywołuje ([założenia](design.md#zapytanie-które-czeka-na-sieć)).
+`db.transaction` trzyma całą bazę. Gdyby w środku czekała na obcy serwer, staliby wszyscy, nawet 10 s. W kodzie tego nie widać, a w testach wszystko działa, bo atrapa odpowiada od razu. Dlatego `Http`, `Tcp` i `clock.sleep` w transakcji to błąd kompilacji, także w funkcji, którą transakcja wywołuje ([założenia](design.md#zapytanie-które-czeka-na-sieć)).
 
 Odrzucone:
 
@@ -221,7 +221,7 @@ W 243 projektach (przykłady, testy, narzędzia i biblioteki) nie było ani jedn
 
 ### Otwarte pytanie
 
-- **Nazwa od `_`:** `_sent = mail.send(…)` nadal przechodzi bez uwagi, więc błąd da się pominąć, ale widać to w kodzie. Czy to ma być zapis na „ten błąd nie ma znaczenia”? Jeśli tak, trzeba go dopisać do [design.md](design.md#błędy).
+- **Nazwa od `_`:** `_sent = mailer.send(…)` nadal przechodzi bez uwagi, więc błąd da się pominąć, ale widać to w kodzie. Czy to ma być zapis na „ten błąd nie ma znaczenia”? Jeśli tak, trzeba go dopisać do [design.md](design.md#błędy).
 
 ## Droga bez `return` to błąd (2027-01-01)
 
@@ -537,7 +537,7 @@ Biblioteka `pdf` robi fakturę jako `Bytes`, ale program nie mógł jej oddać w
 
 ## Poczta w bibliotece (2027-01-01)
 
-**Stan: ustalone, w trakcie.** E-maile wysyła biblioteka [`mailer`](https://github.com/sowalang/mailer) nad `Tcp`. Pierwsza wersja czeka na przegląd. Gdy będzie wydana, `Mailer` zniknie z kompilatora.
+**Stan: zrobione.** E-maile wysyła biblioteka [`mailer`](https://github.com/sowalang/mailer) nad `Tcp`, a uprawnienia `Mailer` już nie ma. Przykład: [examples/invoices](../examples/invoices/).
 
 Według [reguły](#reguła) poczta nie musi być w kompilatorze:
 
@@ -546,6 +546,8 @@ Według [reguły](#reguła) poczta nie musi być w kompilatorze:
 - **Szybkość nie ma znaczenia.** Program czeka na serwer poczty dłużej, niż składa wiadomość.
 
 Załączniki, kopie i adres do odpowiedzi nie wymagają wtedy zmian w dwóch kompilatorach ani nowej wersji Sowy.
+
+To zmiana, która psuje programy z `Mailer`. Kompilator mówi w błędzie, skąd wziąć bibliotekę.
 
 ### Odrzucone
 

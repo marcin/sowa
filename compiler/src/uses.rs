@@ -1,4 +1,4 @@
-// Użycie zasobów w sowa review --base REF: co kod robi z siecią, plikami, bazą i pocztą, a czego nie robił.
+// Użycie zasobów w sowa review --base REF: co kod robi z siecią, plikami i bazą, a czego nie robił.
 //
 // Adres i katalog ustala sowa.toml, więc kod nie połączy się z innym serwerem. Może jednak wysłać inne dane
 // albo pod inną ścieżkę, także w funkcji z impl/, której człowiek nie czyta. Uprawnienia nie da się zapisać
@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 // Zasoby, przez które program sięga poza siebie, od tych, które wysyłają. Zegar, losowość, terminal i okno
 // nie wynoszą danych ani nic trwale nie zmieniają.
-const WATCHED: [&str; 8] = ["Http", "Tcp", "Mailer", "Server", "ExecutableFiles", "Files", "Db", "DbRead"];
+const WATCHED: [&str; 7] = ["Http", "Tcp", "Server", "ExecutableFiles", "Files", "Db", "DbRead"];
 
 const LINE: usize = 160;
 
@@ -220,9 +220,9 @@ pub fn text((oenv, og): (&Env, &Graph), (nenv, ng): (&Env, &Graph), changed: &BT
 
     let count = fresh.len() + gone.len();
     let mut o = match count {
-        0 => tr("\nResource use (network, files, database, mail): the same calls\n", "\nUżycie zasobów (sieć, pliki, baza, poczta): te same wywołania\n").into(),
+        0 => tr("\nResource use (network, files, database): the same calls\n", "\nUżycie zasobów (sieć, pliki, baza): te same wywołania\n").into(),
         n => t!(
-            "\nResource use (network, files, database, mail): {}\n\n", "\nUżycie zasobów (sieć, pliki, baza, poczta): {}\n\n",
+            "\nResource use (network, files, database): {}\n\n", "\nUżycie zasobów (sieć, pliki, baza): {}\n\n",
             crate::plural(n, ["change", "changes"], ["zmiana", "zmiany", "zmian"])
         ),
     };

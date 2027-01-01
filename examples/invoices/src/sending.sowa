@@ -1,13 +1,15 @@
 desc Wysyłka faktury e-mailem.
 why decisions/003-separate-sending.md
 
-// MailError (MailRejected | MailTimeout) zwraca wbudowane mail.send.
-type SendError = MailError
+type Sending = Sent
+
+type SendError = MailRejected | MailTimeout
+  desc `MailRejected`: serwer nie przyjął wiadomości. `MailTimeout`: nie ma połączenia albo się urwało i nie wiadomo, czy ją przyjął.
 
 fn mail_body(invoice: Invoice) -> Html
   desc Treść e-maila z fakturą. Czysta funkcja: ta sama faktura daje zawsze tę samą treść.
 
-// Mailer to serwer z [resources] w sowa.toml. Innego adresu nie da się podać w kodzie.
-fn send_invoice(invoice: Invoice, mail: Mailer) -> Sent | SendError
+// mail to serwer poczty z [resources] w sowa.toml. Innego adresu nie da się podać w kodzie.
+fn send_invoice(invoice: Invoice, mail: Tcp) -> Sending | SendError
   doc user/invoices.md#wysyłka-e-mailem
   why decisions/003-separate-sending.md

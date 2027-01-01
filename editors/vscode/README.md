@@ -20,7 +20,7 @@ Potem przeładuj okno: Cmd+Shift+P, „Developer: Reload Window”. Po zmianie g
 | słowa-operatory | `as`, `or`, `is`, `not`, `with` |
 | dokumentacja | `desc` z tekstem (także blok z wcięciem), `doc` i `why` ze ścieżką jako odnośnikiem, `example`, `property`, `proof` |
 | odwołania w `desc` | `{Percent}` |
-| uprawnienia | `Db`, `DbRead`, `Clock`, `Mailer`, `Http`, `Terminal`, ... w parametrach |
+| uprawnienia | `Db`, `DbRead`, `Clock`, `Http`, `Terminal`, ... w parametrach |
 | typy, wywołania, pola | `Money`, `read_nip(...)`, `name: ...` |
 
 ## GitHub

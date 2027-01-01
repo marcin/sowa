@@ -395,20 +395,20 @@ fn rotate_left(x: Int, n: Int) -> Int
 
 ### Uprawnienia
 
-Funkcja może zrobić coś poza liczeniem tylko przez **uprawnienie**, które dostała w parametrze. Uprawnienie to wartość jednego z wbudowanych typów, np. `Db`, `Clock` albo `Mailer`:
+Funkcja może zrobić coś poza liczeniem tylko przez **uprawnienie**, które dostała w parametrze. Uprawnienie to wartość jednego z wbudowanych typów, np. `Db`, `Clock` albo `Http`:
 
 ```
 fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice | IssueError
 
-fn send_invoice(invoice: Invoice, mail: Mailer) -> Sent | SendError
+fn send_invoice(invoice: Invoice, mail: Tcp) -> Sending | SendError
 ```
 
-Operacje wywołuje się na uprawnieniu: `clock.today()`, `clock.sleep(100)`, `mail.send(to, subject, body)`, `db.save(...)`. Nie ma globalnych funkcji w rodzaju `current_date()` czy `http_post(url, ...)`, więc bez uprawnienia nie ma czym wysłać e-maila ani odczytać daty.
+Operacje wywołuje się na uprawnieniu: `clock.today()`, `clock.sleep(100)`, `ksef.post("/invoices", body)`, `db.save(...)`. Nie ma globalnych funkcji w rodzaju `current_date()` czy `http_post(url, ...)`, więc bez uprawnienia nie ma czym wysłać e-maila ani odczytać daty.
 
 Reguły:
 
 - **Funkcja bez uprawnień w parametrach jest czysta.** Nie łączy się z siecią, nie czyta zegara ani bazy. Widać to w sygnaturze, bez osobnego słowa kluczowego. Wyjątek to parametr, który sam jest funkcją (zob. [Funkcje przyjmujące funkcje](#funkcje-przyjmujące-funkcje)).
-- **Uprawnienia nie da się utworzyć w kodzie.** Nie ma konstruktora `Mailer("smtp.gdzies.com")`. Wszystkie uprawnienia dostaje `main` od runtime, według `[resources]` w `sowa.toml` (zob. niżej), i przekazuje je dalej w parametrach.
+- **Uprawnienia nie da się utworzyć w kodzie.** Nie ma konstruktora `Http("https://gdzies.com")`. Wszystkie uprawnienia dostaje `main` od runtime, według `[resources]` w `sowa.toml` (zob. niżej), i przekazuje je dalej w parametrach.
 - **Uprawnienie przechodzi tylko przez parametry.** Nie można go zapisać w polu rekordu, zwrócić z funkcji ani trzymać w zmiennej globalnej.
 - **Uprawnienie nie ma drugiej nazwy.** W ciele funkcji można tylko wywołać jego metodę (`ksef.post(...)`) albo przekazać je funkcji w parametrze (`send(invoice, ksef)`). `kopia = ksef`, `[ksef]`, `match ksef` i `ksef as Http` to błąd kompilacji. Dzięki temu widać z kodu, dokąd uprawnienie idzie.
 - **Uprawnienie można zawęzić, ale nie poszerzyć.** `Db` można przekazać tam, gdzie funkcja chce `DbRead`, ale nie odwrotnie.
@@ -417,7 +417,7 @@ Reguły:
 Kto wywołuje funkcję z uprawnieniem, musi to uprawnienie mieć. Agent nie przemyci wysyłki e-maila w funkcji, która miała tylko czytać z bazy, bo nie ma czym jej wykonać:
 
 ```
-fn notify(id: UserId, receipt: Receipt, db: DbRead, mail: Mailer)
+fn notify(id: UserId, receipt: Receipt, db: DbRead, mail: Tcp)
   user = get_user(id, db)
   send_receipt(user.email, receipt, mail)
 ```
@@ -432,9 +432,8 @@ Wbudowane typy uprawnień:
 | `Clock` | odczytać bieżącą datę i [czas](#czas), zaczekać | – |
 | `Random` | losować liczby, elementy listy i [klucze](#losowanie) | – |
 | `Log` | pisać do logów | – |
-| `Mailer` | wysyłać e-maile przez jeden serwer | adres serwera |
 | `Http` | wysyłać zapytania pod jeden adres | adres bazowy, np. `https://api.bank.pl` |
-| `Tcp` | wymieniać bajty z jednym serwerem, np. z bazą PostgreSQL | adres, np. `postgres://db.firma.pl:5432/sklep` |
+| `Tcp` | wymieniać bajty z jednym serwerem, np. z bazą PostgreSQL albo serwerem poczty | adres, np. `postgres://db.firma.pl:5432/sklep` |
 | `Files` | czytać i zapisywać pliki w jednym katalogu | katalog albo pliki wbudowane w program |
 | `ExecutableFiles` | zapisywać w jednym katalogu pliki, które można uruchomić | katalog |
 | `Terminal` | czytać argumenty i wejście programu, pisać na wyjście, zakończyć program | – |
@@ -728,7 +727,7 @@ fn handle(req: Request, db: Db) -> Response
 - **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, [`File`](#plik-w-odpowiedzi) plik, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
 - **Tekst wstawiony do `html"…"` nie stanie się skryptem.** Kompilator zna miejsce każdej wartości na stronie: w treści i w atrybucie zamienia znaki specjalne, w `href` nie przepuszcza `javascript:`, a w `<script>` i `onclick` wartość to błąd `sowa check` ([dokładne reguły](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji)).
 - **Adres przekierowania to ścieżka (`/invoices`) albo pełny adres (`https://inny.example/x`).** Adres, który zaczyna się od `//` albo `/\`, wygląda jak ścieżka, ale przeglądarka przejdzie z nim na inną stronę. Dlatego to błąd programu i kod 500. Spacje, znaki sterujące i polskie litery w adresie serwer zapisuje jako `%XX`.
-- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp`, `clock.sleep`, [`threads.map`](#wątki) lub [skrót hasła](#hasła) ([niżej](#zapytanie-które-czeka-na-sieć)).
+- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Tcp`, `clock.sleep`, [`threads.map`](#wątki) lub [skrót hasła](#hasła) ([niżej](#zapytanie-które-czeka-na-sieć)).
 - **Długie liczenie wstrzymuje pozostałe zapytania**, bo działają w jednym wątku. Przenieś je do [`threads.map`](#wątki), a policzą je inne rdzenie. Skróty haseł robią to same. Przed zapomnianym liczeniem chroni [`max_request_seconds`](#limity-programu-program-w-sowatoml).
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
@@ -830,7 +829,7 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 
 - **Dane, które zapytanie przeczytało przed wysłaniem i zapisze po nim, są do jego końca jego.** Drugie kliknięcie „wyślij” dla tej samej faktury czeka, a potem widzi `sent: true`. Faktura nie wyjdzie dwa razy i żaden zapis nie zginie. Inna faktura nie czeka.
 - **Zwykły odczyt nigdy nie czeka.** Gdy zapytanie zapisało coś przed wysłaniem, inne mogą to już zobaczyć.
-- **Czekanie w `db.transaction` to błąd kompilacji.** Dotyczy `Http`, `Mailer`, `Tcp` i `clock.sleep`, także w funkcji, którą transakcja wywołuje. Transakcja trzyma całą bazę, więc czekaliby wszyscy. Wysyłaj przed transakcją albo po niej.
+- **Czekanie w `db.transaction` to błąd kompilacji.** Dotyczy `Http`, `Tcp` i `clock.sleep`, także w funkcji, którą transakcja wywołuje. Transakcja trzyma całą bazę, więc czekaliby wszyscy. Wysyłaj przed transakcją albo po niej.
 - **Transakcja, która zapisuje też do drugiej bazy**, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
 - **`threads.map` i skrót hasła w `db.transaction` liczą na miejscu.** Transakcja trzyma całą bazę, więc inne zapytania wtedy czekają. Policz przed transakcją.
 - **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Zapis, który zależy od odczytu, zmieść w jednym zapytaniu SQL, np. `update accounts set balance = balance - $1 where id = $2 and balance >= $1`. `postgres.transaction` tu nie pomoże: bierze listę zapytań znaną z góry, więc żadne nie może zależeć od wyniku poprzedniego.
@@ -868,16 +867,16 @@ Uprawnienia, które program w ogóle dostaje, wymienia `sowa.toml`:
 [resources]
 db    = { type = "Db", url = "postgres://localhost/invoices" }
 clock = { type = "Clock" }
-mail  = { type = "Mailer", server = "smtp.firma.pl:587" }
+mail  = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=biuro@webid.pl", only = ["mailer"] }
 ```
 
 ```
-fn main(db: Db, clock: Clock, mail: Mailer)
+fn main(db: Db, clock: Clock, mail: Tcp)
 ```
 
 - **Zasób bez ustawień nie potrzebuje wpisu.** `Terminal`, `Window`, `Speaker`, `Threads`, `Clock` i `Random` działają od razu, gdy są parametrem `main` w `src/`, a wpis `clock` wyżej można pominąć. Wpis jest potrzebny, gdy jest co ustawić: adres, katalog, `seed_env`.
 - Runtime przekazuje zasoby do `main` według nazw parametrów. Parametr bez zasobu o tej nazwie albo zasób innego typu to błąd kompilacji.
-- Skoro uprawnienia nie da się utworzyć w kodzie, każdy `Mailer` w programie to `smtp.firma.pl:587`. `mail.send(...)` nie przyjmuje adresu serwera. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
+- Skoro uprawnienia nie da się utworzyć w kodzie, `mail` w każdej funkcji to `smtp.webid.pl:587`. Biblioteka [mailer](https://github.com/sowalang/mailer), która wysyła e-maile, też nie poda innego adresu. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.webid.pl”.
 - `Http` łączy się tylko z serwerem z `url`, a kod podaje samą ścieżkę: `ksef.post("/invoices", body)`. Zob. [Zapytania do serwera](#zapytania-do-serwera-http).
 - **`Random` bez `seed` i `seed_env` bierze ziarno z systemu**, więc liczb nie da się odgadnąć z chwili startu. Do kluczy i tak służy tylko [`random.token()`](#losowanie).
 - `Tcp` też łączy się tylko z serwerem z `url`. Zob. [Połączenie z serwerem](#połączenie-z-serwerem-tcp).
@@ -892,7 +891,7 @@ fn main(db: Db, clock: Clock, mail: Mailer)
   - Reguła dotyczy tego jednego zasobu, a nie typu. Drugi `Http` ma swoją listę albo żadnej.
   - `only` nie pilnuje, co moduł z listy wysyła. Zmniejsza liczbę plików, które trzeba pod tym kątem przeczytać.
   - Przykładów i testów `only` nie dotyczy, bo dostają zasoby z `[resources.test]`.
-- `sowa run` przekazuje te same adresy do runtime jako jedyne dozwolone połączenia. Przy kompilacji do TypeScriptu i uruchamianiu w Deno: `--allow-net=smtp.firma.pl:587,localhost:5432`. To druga linia obrony, na wypadek błędu w kompilatorze.
+- `sowa run` przekazuje te same adresy do runtime jako jedyne dozwolone połączenia. Przy kompilacji do TypeScriptu i uruchamianiu w Deno: `--allow-net=smtp.webid.pl:587,localhost:5432`. To druga linia obrony, na wypadek błędu w kompilatorze.
 - Nowy zasób to zmiana w `sowa.toml` albo w sygnaturze `main` w `src/`, a oba są pod CODEOWNERS.
 
 Listy „który plik może mieć jakie uprawnienia” nie trzeba prowadzić. Pokazują to sygnatury w `src/`: jeśli żadna funkcja w `src/invoice.sowa` nie ma uprawnień, cały moduł jest czysty, razem z funkcjami pomocniczymi w `impl/`, bo nie mają skąd ich dostać.
@@ -923,7 +922,7 @@ fn close_session(id: String, token: String, ksef: Http) -> HttpResponse | HttpEr
 
 #### Połączenie z serwerem: `Tcp`
 
-`Tcp` służy do pisania bibliotek, które rozmawiają z serwerem jego własnym protokołem. Aplikacja zwykle tylko przekazuje go bibliotece, np. [postgres](https://github.com/sowalang/postgres):
+`Tcp` służy do pisania bibliotek, które rozmawiają z serwerem jego własnym protokołem. Aplikacja zwykle tylko przekazuje go bibliotece, np. [postgres](https://github.com/sowalang/postgres) do bazy albo [mailer](https://github.com/sowalang/mailer) do e-maili:
 
 ```toml
 [resources]
@@ -974,7 +973,7 @@ max_request_seconds = 5 # tylko serwer: tyle może trwać jedno zapytanie
 - Czas to zwykły zegar od startu programu, razem z czekaniem na klawiaturę i sieć. Serwer też zatrzyma się po `max_seconds`.
 - **`max_request_seconds` liczy czas jednego zapytania w serwerze**, więc wymaga zasobu `Server`:
   - `clock.sleep` kończy się po tym czasie razem z zapytaniem, z kodem 503,
-  - czekanie na `Http`, `Mailer` i `Tcp`, także w kolejce, kończy się wtedy zwykłym błędem (`HttpError`, `MailTimeout`, `TcpError`), więc program może jeszcze zapisać, że się nie udało. Ze starszym libcurl e-mail do serwera, który zamilkł, może potrwać sekundę dłużej,
+  - czekanie na `Http` i `Tcp`, także w kolejce, kończy się wtedy zwykłym błędem (`HttpError`, `TcpError`), więc program może jeszcze zapisać, że się nie udało,
   - po takim błędzie nie wiadomo, czy druga strona nie dostała wiadomości: mogła ją przyjąć, a tylko nie zdążyć odpowiedzieć,
   - próba wysłania czegoś po tym czasie kończy zapytanie kodem 503,
   - czas liczy się od chwili, gdy serwer zaczyna zapytanie, więc nie obejmuje czekania, aż skończy liczyć poprzednie,
@@ -1014,7 +1013,6 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.statu
 | `Clock` | `now = "..."`: stały czas, taki sam z `clock.now()` i `clock.utc()`. `clock.sleep` nie czeka, tylko przesuwa zegar |
 | `Random` | `seed = 1`: te same liczby i klucze przy każdym uruchomieniu |
 | `Log` | zawsze w pamięci |
-| `Mailer` | `server = "memory"`: wiadomości nigdzie nie wychodzą |
 | `Http` | `fake = "nazwa_funkcji"`: atrapa serwera (zob. niżej) |
 | `Tcp` | `fake = "nazwa_funkcji"`: atrapa serwera (zob. niżej) |
 | `Files` | `dir = "memory"`: pusty katalog w pamięci, albo `static = "impl/templates"`: te same pliki co w programie |
@@ -1264,7 +1262,7 @@ $ sowa review --base main
 
 Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 
-  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Mailer (mail: smtp.firma.pl:587)
+  [1] uprawnienie     send_reminder  src/sending.sowa:24   nowa funkcja z Tcp (mail: smtp://smtp.webid.pl:587?from=biuro@webid.pl)
   [2] osłabienie      Percent        src/types.sowa:5      value <= 100  →  value <= 1000
                                                            dopuszcza np. 101
   [3] usunięty test   totals         src/invoice.sowa:50   property totals(lines, discount).net <= totals(lines, 0).net
@@ -1288,7 +1286,7 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 
 Osłabienie rozpoznaje solver: sprawdza, czy stary warunek wynika z nowego. Jeśli nie wynika, pokazuje kontrprzykład, np. „dopuszcza 101”. Gdy solver nie umie tego rozstrzygnąć, np. przy arytmetyce nieliniowej, zmiana trafia do osłabień z dopiskiem „nie udało się porównać”. Lepiej pokazać za dużo, niż przepuścić osłabienie.
 
-Pod zmianami w specyfikacji jest część „Użycie zasobów”: każde nowe, zmienione i usunięte użycie sieci, plików, bazy i poczty w kodzie, także w `impl/` i w bibliotekach ([approval.md](approval.md#użycie-zasobów)).
+Pod zmianami w specyfikacji jest część „Użycie zasobów”: każde nowe, zmienione i usunięte użycie sieci, plików i bazy w kodzie, także w `impl/` i w bibliotekach ([approval.md](approval.md#użycie-zasobów)).
 
 Dalej jest część „Wyniki”: funkcje ze `src/`, które dla tych samych danych dają inny wynik niż w gałęzi bazowej, z przykładem („było”, „jest”) i miejscem zmiany w kodzie. Obejmuje każdą funkcję ze `src/`, do której sięga zmiana, więc agent nie wybiera, co człowiek zobaczy. Dane są losowe: brak różnic to nie dowód ([approval.md](approval.md#zmienione-wyniki)).
 
@@ -1329,7 +1327,7 @@ fn charge(card: Card, amount: Price, bank: Http) -> Receipt | PaymentError
 
 - `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca. Działa tak samo przed funkcją z programu, metodą uprawnienia i funkcją wbudowaną: `parse_int`, `parse_ints`, `parse_float`, `parse_money`, `parse_date`, `get` i `to_text`.
 - `match` obsługuje błąd na miejscu. Kompilator pilnuje, żeby żaden przypadek nie został pominięty. Po dodaniu nowego wariantu każdy niepełny `match` przestaje się kompilować.
-- **Błędu nie można pominąć.** `charge(card, amount, bank)` w osobnej linii funkcji to błąd kompilacji, bo program poszedłby dalej tak, jakby płatność się udała. Tak samo jest z `mail.send`, `http.post`, `db.transaction` i z `xs.map(x => save(x, db))`, gdy na liście mogą być błędy. Wynik, który nie może być błędem, np. liczbę, wolno zostawić bez użycia. W `test` taka linia jest [sprawdzeniem](#test-z-kilku-kroków-test), więc błąd kończy test porażką.
+- **Błędu nie można pominąć.** `charge(card, amount, bank)` w osobnej linii funkcji to błąd kompilacji, bo program poszedłby dalej tak, jakby płatność się udała. Tak samo jest z `mailer.send`, `http.post`, `db.transaction` i z `xs.map(x => save(x, db))`, gdy na liście mogą być błędy. Wynik, który nie może być błędem, np. liczbę, wolno zostawić bez użycia. W `test` taka linia jest [sprawdzeniem](#test-z-kilku-kroków-test), więc błąd kończy test porażką.
 
 ```
 match charge(user.card, amount)
