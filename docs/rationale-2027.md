@@ -787,7 +787,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ### Decyzja
 
-- **`clock.utc()` zwraca `DateTime`**, tak jak `clock.now()`. Sekundy od 1970 roku liczy z niego `dates.to_unix`.
+- **`clock.utc()` zwraca `DateTime`**, tak jak `clock.now()`. Sekundy od 1970 roku liczy z niego `time.to_unix`.
 - **W testach oba dają to samo**, czyli `now` z `[resources.test]`, także po `clock.sleep`. Test nie zależy od strefy komputera.
 - **Strefy zostają w bibliotece.** Kompilator daje tylko to, czego biblioteka nie może wziąć sama.
 

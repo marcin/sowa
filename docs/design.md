@@ -452,7 +452,7 @@ fn start_session(user: String, db: Db, clock: Clock)
   db.save("sessions", key: user, value: clock.utc())
 ```
 
-Oba mają typ `DateTime`, który nie pamięta strefy. Kompilator nie zauważy więc, że program porównuje jeden z drugim. Godzinę w podanej strefie liczy biblioteka [`dates`](https://github.com/sowalang/dates): `dates.to_local(clock.utc(), warsaw)`.
+Oba mają typ `DateTime`, który nie pamięta strefy. Kompilator nie zauważy więc, że program porównuje jeden z drugim. Godzinę w podanej strefie liczy biblioteka [`time`](https://github.com/sowalang/time): `time.to_local(clock.utc(), warsaw)`.
 
 #### Losowanie
 
