@@ -1200,7 +1200,7 @@ fn cond(c: Ctx, s: Low, e: Expr, yes: Int, no: Int) -> Low
         return jump(m.state, x, yes, no)
       return cond_value(c, s, e, yes, no)
     IsType x =>
-      t = placed(x.shape, "e" + to_string(e.id))
+      t = placed(x.shape, s.within + "e" + to_string(e.id))
       if x.negated
         return cond_is(c, s, x.value, t, no, yes)
       return cond_is(c, s, x.value, t, yes, no)

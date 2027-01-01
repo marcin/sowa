@@ -295,7 +295,10 @@ fn quick(c: Ctx, s: Low, t: PlacedType, k: Kind, a: At, ok: Int) -> Low
   var g = labels(s, 1)
   m = mark(g)
   g = quick_shape(c, g, t, v, item, flat, no)
-  return quick_end(quick_conds(c, g, v, flat, no), m, ok, no)
+  // Każdy typ ma własną kopię warunków, więc typ po `is` w warunku też ma w każdej osobny numer.
+  outer = g.within
+  g = quick_conds(c, (g with within: t.place + "/"), v, flat, no)
+  return quick_end((g with within: outer), m, ok, no)
 
 fn quick_shape(c: Ctx, s: Low, t: PlacedType, v: Val, item: ListItem, flat: names.Flat, no: Int) -> Low
   match item
