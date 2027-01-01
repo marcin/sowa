@@ -4954,14 +4954,16 @@ fn read(d: &Ty, j: &J, how: &Read) -> R {
 
 // ---------- wyrażenia regularne ----------
 
-// Mały silnik z nawrotami: znaki, ., klasy [...] z zakresami i negacją, \d \w \s (i wielkie),
-// kotwice ^ $, grupy (...) z |, kwantyfikatory ? * + {n} {n,} {n,m}.
+// Znaki, ., klasy [...] z zakresami i negacją, \d \w \s (i wielkie), kotwice ^ $, grupy (...) z |,
+// kwantyfikatory ? * + {n} {n,} {n,m}.
+#[derive(Clone)]
 enum Cl {
     R(char, char),
     D(bool),
     W(bool),
     Sp(bool),
 }
+#[derive(Clone)]
 enum Node {
     Ch(char),
     Any,
@@ -4970,12 +4972,46 @@ enum Node {
     End,
     Group(Vec<Vec<Piece>>),
 }
+#[derive(Clone)]
 struct Piece {
     node: Node,
     min: usize,
     max: usize,
 }
-pub struct Regex(Vec<Vec<Piece>>);
+
+// Wyrażenie jako automat: czyta tekst raz, znak po znaku, i pamięta zbiór miejsc wyrażenia, w których
+// może być. Czas rośnie więc liniowo z tekstem, a stos wcale. Silnik z nawrotami przy wyrażeniu
+// ^([a-z0-9]+[.-]?)+@[a-z]+$ liczył 30 znaków od obcego klienta przez 30 s. Zbiór to `words` liczb
+// po 64 bity, po jednym bicie na miejsce, które czyta znak.
+#[derive(Default)]
+pub struct Regex {
+    words: usize,
+    // Co czyta każde miejsce, a dla znaków ASCII także gotowe zbiory miejsc, które je przyjmują.
+    eats: Vec<Node>,
+    ascii: Vec<u64>,
+    // Dokąd można przejść po każdym miejscu, a na początku [w środku tekstu, na początku tekstu].
+    next: Vec<u64>,
+    first: [Vec<u64>; 2],
+    // Miejsca, po których wyrażenie już pasuje: zawsze i tylko na końcu tekstu.
+    done: [Vec<u64>; 2],
+    // Czy pasuje bez czytania znaku: [na początku tekstu][na końcu tekstu].
+    empty: [[bool; 2]; 2],
+}
+
+// Krok wyrażenia, który nie jest jeszcze zbiorem. Po Eat, Start i End następny jest kolejny krok.
+enum Op {
+    Eat(usize),
+    Start,
+    End,
+    Fork(usize, usize),
+    Jump(usize),
+    Fail,
+    Done,
+}
+
+// Najdłuższe wyrażenie po rozpisaniu powtórzeń ({3} to trzy kopie) i najgłębsze nawiasy.
+const MAX_REGEX: usize = 10_000;
+const MAX_GROUPS: usize = 200;
 
 fn is_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
@@ -4996,11 +5032,74 @@ impl Regex {
     pub fn new(src: &str) -> Result<Regex, String> {
         let cs: Vec<char> = src.chars().collect();
         let mut i = 0;
-        let alts = Self::alts(&cs, &mut i)?;
+        let alts = Self::alts(&cs, &mut i, 0)?;
         if i != cs.len() {
             return Err(format!("niepoprawne wyrażenie {}", src));
         }
-        Ok(Regex(alts))
+        if regex_size(&alts) > MAX_REGEX {
+            return Err(format!("za długie wyrażenie {}: po rozpisaniu powtórzeń ma ponad {} znaków", src, MAX_REGEX));
+        }
+        let (mut ops, mut eats) = (vec![], vec![]);
+        put_alts(&alts, &mut ops, &mut eats);
+        ops.push(Op::Done);
+        Ok(Self::automaton(&ops, eats))
+    }
+    fn automaton(ops: &[Op], eats: Vec<&Node>) -> Regex {
+        // Długość zbioru znana przy kompilacji daje szybszą pętlę, więc są tylko trzy długości.
+        let words = match eats.len() {
+            0..=64 => 1,
+            65..=256 => 4,
+            _ => MAX_REGEX.div_ceil(64),
+        };
+        let mut r = Regex { words, ..Default::default() };
+        let mut seen = vec![0; ops.len()];
+        let mut turn = 0;
+        // Miejsca, do których da się dojść od kroku `from` bez czytania znaku, i czy to już koniec.
+        let mut reach = |from: usize, start: bool, end: bool| {
+            let mut to = vec![0u64; words];
+            let (mut ok, mut left) = (false, vec![from]);
+            turn += 1;
+            while let Some(at) = left.pop() {
+                if std::mem::replace(&mut seen[at], turn) == turn {
+                    continue;
+                }
+                match ops[at] {
+                    Op::Eat(n) => to[n / 64] |= 1 << (n % 64),
+                    Op::Start if !start => {}
+                    Op::End if !end => {}
+                    Op::Start | Op::End => left.push(at + 1),
+                    Op::Fork(a, b) => left.extend([b, a]),
+                    Op::Jump(a) => left.push(a),
+                    Op::Fail => {}
+                    Op::Done => ok = true,
+                }
+            }
+            (to, ok)
+        };
+        for start in [false, true] {
+            r.first[start as usize] = reach(0, start, false).0;
+            for end in [false, true] {
+                r.empty[start as usize][end as usize] = reach(0, start, end).1;
+            }
+        }
+        r.done = [vec![0; words], vec![0; words]];
+        for (at, op) in ops.iter().enumerate() {
+            if let Op::Eat(n) = op {
+                let (to, ok) = reach(at + 1, false, false);
+                r.next.extend(to);
+                for (end, ok) in [ok, reach(at + 1, false, true).1].into_iter().enumerate() {
+                    r.done[end][n / 64] |= (ok as u64) << (n % 64);
+                }
+            }
+        }
+        r.ascii = vec![0; 128 * words];
+        for (n, node) in eats.iter().enumerate() {
+            for c in (0..128u8).filter(|c| eats_char(node, *c as char)) {
+                r.ascii[c as usize * words + n / 64] |= 1 << (n % 64);
+            }
+        }
+        r.eats = eats.into_iter().cloned().collect();
+        r
     }
     fn esc(c: char) -> Option<Cl> {
         match c {
@@ -5021,7 +5120,7 @@ impl Regex {
             c => c,
         }
     }
-    fn alts(cs: &[char], i: &mut usize) -> Result<Vec<Vec<Piece>>, String> {
+    fn alts(cs: &[char], i: &mut usize, depth: usize) -> Result<Vec<Vec<Piece>>, String> {
         let mut alts = vec![vec![]];
         while *i < cs.len() {
             let c = cs[*i];
@@ -5037,7 +5136,10 @@ impl Regex {
                     if cs.get(*i) == Some(&'?') && cs.get(*i + 1) == Some(&':') {
                         *i += 2;
                     }
-                    let g = Self::alts(cs, i)?;
+                    if depth == MAX_GROUPS {
+                        return Err(format!("wyrażenie ma ponad {} nawiasów jeden w drugim", MAX_GROUPS));
+                    }
+                    let g = Self::alts(cs, i, depth + 1)?;
                     if cs.get(*i) != Some(&')') {
                         return Err("brak )".into());
                     }
@@ -5158,50 +5260,148 @@ impl Regex {
     }
 
     pub fn test(&self, s: &str) -> bool {
-        if s.is_ascii() {
-            return self.find(s.as_bytes());
+        match self.words {
+            // Regex::default() nie pasuje do niczego.
+            0 => false,
+            1 => self.find::<1>(s),
+            4 => self.find::<4>(s),
+            _ => self.find::<{ MAX_REGEX.div_ceil(64) }>(s),
         }
-        self.find(&s.chars().collect::<Vec<char>>())
     }
-    fn find<C: Copy + Into<char>>(&self, s: &[C]) -> bool {
-        // Wyrażenie zaczęte od ^ pasuje tylko od początku.
-        let first = self.0.iter().all(|a| a.first().is_some_and(|p| matches!(p.node, Node::Start) && p.min > 0));
-        (0..=if first { 0 } else { s.len() }).any(|st| self.0.iter().any(|a| m_seq(a, s, st, &|_| true)))
+    fn find<const W: usize>(&self, s: &str) -> bool {
+        if s.is_ascii() {
+            return self.run::<W>(s.bytes().map(|b| b as char));
+        }
+        self.run::<W>(s.chars())
+    }
+    fn run<const W: usize>(&self, s: impl Iterator<Item = char>) -> bool {
+        let set = |v: &[u64], n: usize| -> [u64; W] { v[n * W..(n + 1) * W].try_into().unwrap() };
+        let common = |a: &[u64; W], b: &[u64; W]| (0..W).any(|w| a[w] & b[w] != 0);
+        let (again, [done, at_end]) = (set(&self.first[0], 0), [set(&self.done[0], 0), set(&self.done[1], 0)]);
+        if self.empty[1][0] {
+            return true;
+        }
+        // `may` to miejsca, które mogą przeczytać następny znak, a `here` to te, które przeczytały ostatni.
+        let (mut may, mut here, mut start) = (set(&self.first[1], 0), [0; W], true);
+        for c in s {
+            start = false;
+            if c.is_ascii() {
+                let eat = set(&self.ascii, c as usize);
+                (0..W).for_each(|w| here[w] = may[w] & eat[w]);
+            } else {
+                here = [0; W];
+                places(&may, |n| here[n / 64] |= (eats_char(&self.eats[n], c) as u64) << (n % 64));
+            }
+            if common(&here, &done) {
+                return true;
+            }
+            // Wyrażenie może zacząć się też od następnego znaku, chyba że zaczyna się od ^.
+            may = again;
+            places(&here, |n| {
+                let to = &self.next[n * W..(n + 1) * W];
+                (0..W).for_each(|w| may[w] |= to[w]);
+            });
+            if may == [0; W] && here == [0; W] {
+                break;
+            }
+        }
+        self.empty[start as usize][1] || common(&here, &at_end)
     }
 }
 
-fn m_seq<C: Copy + Into<char>>(p: &[Piece], s: &[C], i: usize, k: &dyn Fn(usize) -> bool) -> bool {
-    match p.split_first() {
-        None => k(i),
-        Some((pc, rest)) => m_rep(pc, rest, s, i, 0, k),
+fn places<const W: usize>(set: &[u64; W], mut f: impl FnMut(usize)) {
+    for (w, bits) in set.iter().enumerate() {
+        let mut bits = *bits;
+        while bits != 0 {
+            f(w * 64 + bits.trailing_zeros() as usize);
+            bits &= bits - 1;
+        }
     }
 }
-fn m_rep<C: Copy + Into<char>>(pc: &Piece, rest: &[Piece], s: &[C], i: usize, count: usize, k: &dyn Fn(usize) -> bool) -> bool {
-    if count < pc.max && m_node(&pc.node, s, i, &|j| !(j == i && count >= pc.min) && m_rep(pc, rest, s, j, count + 1, k)) {
-        return true;
-    }
-    count >= pc.min && m_seq(rest, s, i, k)
-}
-fn m_node<C: Copy + Into<char>>(n: &Node, s: &[C], i: usize, k: &dyn Fn(usize) -> bool) -> bool {
+fn eats_char(n: &Node, c: char) -> bool {
     match n {
-        Node::Ch(c) => i < s.len() && s[i].into() == *c && k(i + 1),
-        Node::Any => i < s.len() && !matches!(s[i].into(), '\n' | '\r' | '\u{2028}' | '\u{2029}') && k(i + 1),
-        Node::Class(items, negd) => i < s.len() && items.iter().any(|it| cl_match(s[i].into(), it)) != *negd && k(i + 1),
-        Node::Start => i == 0 && k(i),
-        Node::End => i == s.len() && k(i),
-        Node::Group(alts) => alts.iter().any(|a| m_seq(a, s, i, k)),
+        Node::Ch(x) => *x == c,
+        Node::Any => !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'),
+        Node::Class(items, negd) => items.iter().any(|it| cl_match(c, it)) != *negd,
+        Node::Start | Node::End | Node::Group(_) => false,
+    }
+}
+
+// Ile kopii elementu trzeba rozpisać. Ostatnią z powtórzeń bez końca czyta się w kółko.
+fn regex_copies(p: &Piece) -> usize {
+    if p.max == usize::MAX { p.min.max(1) } else { p.max }
+}
+fn regex_size(alts: &[Vec<Piece>]) -> usize {
+    let piece = |p: &Piece| match &p.node {
+        Node::Group(g) => regex_size(g).saturating_add(1).saturating_mul(regex_copies(p)),
+        _ => regex_copies(p),
+    };
+    alts.iter().flat_map(|a| a.iter().map(piece).chain([1])).fold(0, usize::saturating_add)
+}
+fn put_alts<'a>(alts: &'a [Vec<Piece>], ops: &mut Vec<Op>, eats: &mut Vec<&'a Node>) {
+    let mut ends = vec![];
+    for (i, a) in alts.iter().enumerate() {
+        let fork = ops.len();
+        if i + 1 < alts.len() {
+            ops.push(Op::Fail);
+        }
+        for p in a {
+            put_piece(p, ops, eats);
+        }
+        if i + 1 < alts.len() {
+            ends.push(ops.len());
+            ops.push(Op::Fail);
+            ops[fork] = Op::Fork(fork + 1, ops.len());
+        }
+    }
+    for at in ends {
+        ops[at] = Op::Jump(ops.len());
+    }
+}
+fn put_piece<'a>(p: &'a Piece, ops: &mut Vec<Op>, eats: &mut Vec<&'a Node>) {
+    if p.max < p.min {
+        return ops.push(Op::Fail);
+    }
+    let mut skips = vec![];
+    for i in 0..regex_copies(p) {
+        if i >= p.min {
+            skips.push(ops.len());
+            ops.push(Op::Fail);
+        }
+        let from = ops.len();
+        match &p.node {
+            Node::Group(g) => put_alts(g, ops, eats),
+            Node::Start => ops.push(Op::Start),
+            Node::End => ops.push(Op::End),
+            node => {
+                ops.push(Op::Eat(eats.len()));
+                eats.push(node);
+            }
+        }
+        if p.max == usize::MAX && i + 1 == regex_copies(p) {
+            ops.push(Op::Fork(from, ops.len() + 1));
+        }
+    }
+    for at in skips {
+        ops[at] = Op::Fork(at + 1, ops.len());
     }
 }
 
 thread_local! {
     static REGEXES: RefCell<Names<'static, Rc<Regex>>> = RefCell::new(Names::new());
+    static REGEXES_SIZE: Cell<usize> = const { Cell::new(0) };
 }
 fn regex(src: &str) -> Result<Rc<Regex>, Ctl> {
     if let Some(r) = REGEXES.with(|m| m.borrow().get(src).cloned()) {
         return Ok(r);
     }
     let r = Rc::new(Regex::new(src).map_err(Ctl::Type)?);
-    REGEXES.with(|m| m.borrow_mut().insert(src.to_string().leak(), r.clone()));
+    // Wyrażenie może zależeć od danych od klienta, więc zapamiętane zajmują najwyżej 32 MB.
+    let size = REGEXES_SIZE.get() + (r.next.len() + r.ascii.len()) * 8 + src.len();
+    if size <= 32 << 20 {
+        REGEXES_SIZE.set(size);
+        REGEXES.with(|m| m.borrow_mut().insert(src.to_string().leak(), r.clone()));
+    }
     Ok(r)
 }
 
@@ -5437,7 +5637,7 @@ pub fn matches_(t: &str, re: &Regex) -> bool {
     re.test(t)
 }
 pub fn regex_(src: &str) -> Regex {
-    Regex::new(src).unwrap_or(Regex(vec![]))
+    Regex::new(src).unwrap_or_default()
 }
 pub fn b_only_digits(x: V) -> R {
     Ok(V::Bool(only_digits(&st(&x, "only_digits")?)))
