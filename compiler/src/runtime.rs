@@ -1945,6 +1945,10 @@ pub mod par {
     }
     // Ile wątków może pracować razem z wątkiem programu. Pierwsze pytanie tworzy to, czego potrzebują.
     fn open() -> usize {
+        // W Wasm miejsce na stosy nie mieści się w usize i bez tego warunku runtime się nie kompiluje.
+        if !PAR {
+            return 1;
+        }
         if THREADS.load(Relaxed) == 0 {
             // SAFETY: tylko wątek programu, raz. Miejsce na stosy jest o jeden za duże, żeby je wyrównać, a pamięć
             // zajmie dopiero to, czego wątki dotkną.
