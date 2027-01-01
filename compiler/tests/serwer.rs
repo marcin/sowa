@@ -595,6 +595,47 @@ fn bledy_kompilacji() {
     assert_eq!(checked("bun-dawny", &["check", "--bun"], OK, "  path: String\n", " | Ok(body: Html) | Redirect(to: String)"), [""; 0]);
 }
 
+// Adres z treści żądania, więc może mieć też tabulator, który przeglądarka usuwa. Serwer w Bunie ma odpowiadać tak samo.
+#[test]
+fn przekierowanie_z_warunkiem() {
+    let src = r#"type Request
+  method: Method
+  path: String
+  body: String
+
+type Response = Redirect(to: String(starts_with(value, "/"))) | NotFound(body: Html)
+
+fn main(web: Server)
+"#;
+    let imp = "fn main(web: Server)\n  web.serve(req => Redirect(to: req.body))\n";
+    let toml = "[project]\nname = \"dokad\"\n\n[resources]\nweb = { type = \"Server\", listen = \"127.0.0.1:0\" }\n";
+    let dir = files("serwer-dokad", &[("sowa.toml", toml), ("src/web.sowa", src), ("impl/web.impl.sowa", imp)]);
+    let mut run = Command::new(env!("CARGO_BIN_EXE_sowa"));
+    run.arg("run").arg(&dir);
+    let mut all = vec![("sowa run", Server::start(run))];
+    if Command::new("bun").arg("--version").output().is_ok() {
+        let r = sowa(&dir, &["build", "--bun"], b"");
+        assert_eq!(r.code, Some(0), "{}", r.stderr);
+        let mut bun = Command::new("bun");
+        bun.arg(dir.join(".sowa/app.js")).current_dir(&dir);
+        all.push(("bun", Server::start(bun)));
+    }
+    for (name, srv) in all {
+        for (to, code, want) in [
+            ("//inny.example/x", 500, None),
+            ("/\\inny.example", 500, None),
+            ("https://inny.example", 500, None),
+            ("/\t/inny.example", 303, Some("/%09/inny.example")),
+            ("/zażółć?a=1&b= x", 303, Some("/za%C5%BC%C3%B3%C5%82%C4%87?a=1&b=%20x")),
+            ("/a//b", 303, Some("/a//b")),
+        ] {
+            let a = srv.ask("POST /", to);
+            assert_eq!((a.code, a.get("Location")), (code, want), "{}: {:?}", name, to);
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Czas pracy programu nie liczy się do czasu, po którym serwer zamyka bezczynne połączenie (5 s).
 #[test]
 fn wolne_zapytanie() {
