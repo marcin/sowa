@@ -144,6 +144,19 @@ Bez zmian zostaje lista bez takiego typu: `[3, price]` przypisane do zmiennej to
 - **Literał zawsze bierze typ sąsiada.** Ta sama lista znaczyła co innego z literałem i ze zmienną, a `sowa check` nic o tym nie mówił.
 - **Literał zostaje sobą także w `at([3, price], 0) / n` i `sum([…]) / n`, gdy wynik ma typ `Int | Money`.** Typ w tym miejscu ma liczba, a nie lista. Dzielenie zaczęłoby ucinać grosze: z 1,50 robiłoby się 1.
 
+## `matches` bez nawrotów (2027-01-01)
+
+**Stan: zrobione.** Opis: [compiler/README.md](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji), „Wyrażenia regularne”.
+
+`matches` próbowało po kolei wszystkich sposobów dopasowania. Przy `^([a-z0-9]+[.-]?)+@[a-z]+$`, czyli zwykłym sprawdzeniu adresu, 30 znaków od obcego klienta zajmowało serwer na 30 s, a każdy następny znak podwajał ten czas. Teraz wyrażenie jest automatem, który czyta tekst raz.
+
+Odrzucone:
+
+- **Ostrzeżenie w `sowa check` o groźnym wyrażeniu:** agent i człowiek musieliby wiedzieć, czym są nawroty, a rozpoznanie takich wyrażeń nie jest pewne.
+- **Limit kroków:** ten sam tekst raz by pasował, a raz kończył program błędem.
+- **Biblioteka `regex` z Rusta:** program z `sowa build` kompiluje się bez pobierania paczek, a ta dołożyłaby do niego więcej kodu niż cały dzisiejszy silnik.
+- **Odwołania do grup i `(?=…)`:** wymagają nawrotów.
+
 ## Porównanie w pętli w teście też jest sprawdzeniem (2027-01-01)
 
 **Stan: zrobione.** Reguła: [design.md](design.md), „Przykład może mieć kilka linii”.
