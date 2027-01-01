@@ -68,6 +68,15 @@ pub(super) fn loops(ss: &[Stmt]) -> bool {
     })
 }
 
+// Czy blok zawsze zmienia x zależnie od jego wartości, także w pętli w środku, jak `i = i + 1`.
+fn moves(ss: &[Stmt], x: &str) -> bool {
+    ss.iter().any(|s| match s {
+        Stmt::Set { name, expr, .. } => name == x && expr_names(expr).contains(x),
+        Stmt::While { body, .. } | Stmt::For { body, .. } => moves(body, x),
+        _ => false,
+    })
+}
+
 // Czy wynik to x z czymś dopisanym na końcu: `x + a + b` albo funkcja, która do niego tylko dopisuje.
 fn grows(e: &Expr, x: &str, env: &Env) -> bool {
     extends(e, x, env, &mut HashSet::new())
@@ -415,6 +424,11 @@ impl Gen<'_> {
         let lite = chain && has_heavy(body, &skip, self.env);
         if chain && !lite {
             let always = |x: &str| list.iter().any(|s| s.0 == x && s.2 && expr_names(s.1).contains(x));
+            // Numer, którego pętla nigdzie nie zeruje, więc nie da się go zgadnąć przed obrotem.
+            let cursor = |x: &str| moves(body, x) && list.iter().filter(|s| s.0 == x).all(|s| expr_names(s.1).contains(x));
+            if state.iter().any(|x| x.1 == Way::Chain && matches!(x.2, Rt::Int | Rt::Float) && cursor(x.0)) {
+                return None;
+            }
             for x in state.iter().filter(|x| x.1 == Way::Chain && always(x.0)) {
                 // Liczby prawie nigdy nie wracają do wartości początkowych, a to, co tylko rośnie, nigdy.
                 let longer = || list.iter().filter(|s| s.0 == x.0).all(|s| grows(s.1, x.0, self.env));

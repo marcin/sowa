@@ -68,6 +68,8 @@ W bmd numeracja nagłówków w tej samej pętli co HTML dawała 14,8 ms na pliku
 
 **Czyść zmienne, gdy przestają być potrzebne.** Program tnie pętlę na kawałki i zgaduje, że zmienna ma na początku kawałka wartość początkową. Gdy akapit się skończył, ustaw `text = ""` od razu, a nie dopiero przy następnym akapicie. W bmd dało to 7,9 ms zamiast 9,4 ms.
 
+**Nie zmieniaj dużej listy w pętli z drogą pracą.** Kawałek, który robi `replace_at` na liście z poprzednich obrotów, musi mieć jej kopię. Kopie mają limit, więc przy liście od ok. 30 MB taka pętla liczy po kolei. Policz drogą część w osobnej pętli, która tylko dopisuje, a listę zmień w drugiej.
+
 **Sprawdź, czy pętla się dzieli.** `SOWA_PAR=1 sowa build` wypisuje funkcje, w których pętla jest równoległa. Gdy twojej tam nie ma, sprawdź warunki wyżej.
 
 ### Zwykła pętla czy `threads.map`

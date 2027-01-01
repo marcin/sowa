@@ -554,3 +554,120 @@ fn lancuch_liczb_zostaje_w_jednym_watku() {
     let code = one("petle_lancuch", CHAIN);
     assert!(!code.contains("par::each"), "{code}");
 }
+
+// Pętle z dużą listą w stanie. Kawałek, który ją zmienia, musi mieć własną kopię, więc przy podziale pamięć
+// rosła kiedyś razem z liczbą kawałków: 114 GB zamiast 6 GB przy budowaniu indeksu wyszukiwania.
+const BIG: &str = r#"
+fn main(terminal: Terminal)
+  terminal.write(to_string(check(marked(SIZE))) + "\n")
+  terminal.write(to_string(check(placed(SIZE))) + "\n")
+  terminal.write(to_string(check(counted(SIZE))) + "\n")
+  terminal.write(to_string(check(seeded(SIZE, 0))) + "\n")
+  terminal.write(to_string(check(seeded(SIZE, LIMIT))) + "\n")
+
+fn check(xs: List<Int>) -> Int
+  var out = len(xs)
+  for x in xs
+    out = (out * 31 + x) % 1000003
+  return out
+
+fn zeros(size: Int) -> List<Int>
+  var out = []
+  var i = 0
+  while i < size
+    out = out + [0]
+    i = i + 1
+  return out
+
+fn mix(seed: Int, turns: Int) -> Int
+  var x = seed
+  var n = 0
+  while n < turns
+    x = (x * 31 + 7) % 1000003
+    n = n + 1
+  return x
+
+// Numer i przechodzi z obrotu do obrotu i nigdzie nie wraca do zera.
+fn marked(size: Int) -> List<Int>
+  var slots = zeros(size)
+  var ends = []
+  for n in zeros(size / 100)
+    ends = ends + [(len(ends) + 1) * 100 + n]
+  var i = 0
+  for end in ends
+    while i < end
+      if at(slots, i * 7919 % size) == 0
+        slots = replace_at(slots, i * 7919 % size, i)
+      i = i + 1
+  return slots
+
+// Każdy obrót zmienia element listy, której nie czyta.
+fn placed(size: Int) -> List<Int>
+  var slots = zeros(size)
+  var i = 0
+  while i < size
+    slots = replace_at(slots, i * 7919 % size, mix(i, 20))
+    i = i + 1
+  return slots
+
+// Zmiana listy jest tania, a droga praca tylko dopisuje.
+fn counted(size: Int) -> List<Int>
+  var slots = zeros(size)
+  var out = []
+  var i = 0
+  while i < size
+    place = i * 7919 % 1000
+    slots = replace_at(slots, place, at(slots, place) + 1)
+    out = out + [mix(i + at(slots, place), 60)]
+    i = i + 1
+  return out
+
+// Lista, która tylko rośnie, ale pętla czyta jej koniec.
+fn seeded(size: Int, bad: Int) -> List<Int>
+  var seeds = [1]
+  var out = []
+  var i = 0
+  while i < size
+    seed = (at(seeds, len(seeds) - 1) * 31 + i) % 1000003
+    seeds = seeds + [seed]
+    out = out + [mix(seed, 60) + 100 / (bad - len(seeds))]
+    i = i + 1
+  return out + [at(seeds, size / 2), len(seeds)]
+"#;
+
+#[test]
+fn duza_lista_w_stanie() {
+    let code = one("petle_duza_lista", &BIG.replace("SIZE", "20000").replace("LIMIT", "-5"));
+    for part in ["par::each_after(", "par::each_link(", "par::Exact(", "par::Tail("] {
+        assert!(code.contains(part), "w kodzie programu brakuje {part}");
+    }
+    // Dzielenie przez zero w środku: kawałek z błędem liczy jeszcze raz wątek programu, od prawdziwej listy.
+    one("petle_duza_lista_blad", &BIG.replace("SIZE", "20000").replace("LIMIT", "13000"));
+}
+
+unsafe extern "C" {
+    fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut [i64; 18]) -> i32;
+}
+
+// Szczyt pamięci programu w MB.
+fn peak(dir: &Path, threads: &str) -> i64 {
+    let mut c = Command::new(dir.join(".sowa/app_rs"));
+    let child = c.env("SOWA_THREADS", threads).stdout(std::process::Stdio::null()).spawn().unwrap();
+    let (mut status, mut usage) = (0, [0; 18]);
+    // SAFETY: struct rusage ma w systemach 64-bitowych 18 takich pól, a ru_maxrss jest piąte.
+    unsafe { wait4(child.id() as i32, &mut status, 0, &mut usage) };
+    assert_eq!(status, 0);
+    usage[4] / if cfg!(target_os = "macos") { 1 << 20 } else { 1 << 10 }
+}
+
+#[test]
+fn duza_lista_nie_mnozy_pamieci() {
+    let toml = "[project]\nname = \"petle_pamiec\"\n";
+    let code = BIG.replace("SIZE", "1000000").replace("LIMIT", "-5");
+    let dir = files("petle_pamiec", &[("sowa.toml", toml), ("src/main.sowa", "fn main(terminal: Terminal)\n"), ("impl/main.impl.sowa", &code)]);
+    let b = sowa(&dir, &["build"], b"");
+    assert_eq!(b.code, Some(0), "{}", b.stderr);
+    let (one, many) = (peak(&dir, "1"), peak(&dir, "16"));
+    assert!(one < 300 && many < 1200, "1 wątek: {one} MB, 16 wątków: {many} MB");
+    eprintln!("1 wątek: {one} MB, 16 wątków: {many} MB");
+}

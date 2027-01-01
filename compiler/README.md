@@ -226,9 +226,13 @@ Ostatni wiersz nie dotyczy liczb, rekordów z samych liczb i zmiennych, które t
 
 Generator pisze pętlę w dwóch wersjach, podzielonej i zwykłej. Podzielona zostaje tylko wtedy, gdy cały kod, do którego dochodzi, używa funkcji runtime z listy bezpiecznych dla wątków. Pętla zaczyna zwyczajnie, a resztę wątki dzielą między siebie dopiero wtedy, gdy z czasu pierwszych obrotów widać, że się opłaci. Kawałek z błędem albo ze złym przypuszczeniem jest liczony jeszcze raz po kolei, więc komunikat błędu jest zawsze ten sam. Program z `Server` pętli nie dzieli.
 
+Pętla nie jest dzielona, gdy przechodzi w niej z obrotu do obrotu numer, który zmienia się zawsze i nigdzie nie wraca do zera, np. `i = i + 1` w pętli wewnętrznej. Nie da się go zgadnąć, więc praca kawałków zawsze by przepadała.
+
 - `SOWA_PAR=1` przy `sowa build` wypisuje, które pętle mogą być równoległe, a które nie i dlaczego.
 - `SOWA_THREADS=1` przy uruchomieniu programu wyłącza wątki, a `SOWA_THREADS=n` ustawia ich liczbę.
 - `SOWA_THREADS=test` dzieli na bardzo małe kawałki każdą pętlę, którą się da. `tests/petle.rs` porównuje tak wynik z `sowa run`, przy 1, 2, 7 i 20 wątkach także. Wszystkie małe programy sprawdza `SOWA_THREADS=test python3 tests/natywny/run.py target/release/sowa --tryb release`.
+
+Duża lista w stanie pętli ogranicza podział. Lista jest wspólna tylko do pierwszej zmiany, więc kawałek, który robi na niej `replace_at`, kopiuje ją całą. Kopie ze wszystkich kawałków mogą mieć razem najwyżej 256 MB (`COPIES` w `mod par` w `src/runtime.rs`), a kopiowanie może trwać najwyżej połowę tego co praca kawałka. Gdy stan jest duży, kawałki są większe i jest ich mniej, a gdy wyszłoby ich mniej niż 4, pętla idzie po kolei, w miejscu i bez kopii. Listy, które pętla tylko wydłuża i zarazem czyta, kawałek oddaje od razu po pracy, więc mogą zająć razem 512 MB. Ile bajtów ma wartość, mówi `Val::weight`. Pilnuje tego test `duza_lista_nie_mnozy_pamieci` w `tests/petle.rs`.
 
 Liczniki odwołań są zwykłymi liczbami, bez instrukcji atomowych. Wątek zmienia licznik tylko w tych wartościach, które sam utworzył w tej pętli. Zmiany liczników wspólnych wartości zapisuje i oddaje po pętli.
 

@@ -309,6 +309,10 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - wyższy priorytet wątków i ręczne instrukcje NEON przy szukaniu nazw: bez zysku.
 
   Czytanie dużego pliku kawałkami opisuje punkt o `chunks` niżej.
+- **Duża lista w podzielonej pętli (2027-01-01).** Budowanie indeksu wyszukiwania z 68 tys. artykułów zajmowało 114 GB i 17 s, a na jednym wątku 6 GB i 5,5 s: każdy z ok. 170 kawałków pętli kopiował całe listy i trzymał je do końca. Teraz kopie mają limit, a pętla, która by go przekroczyła, idzie po kolei. Odrzucone:
+  - brak podziału zawsze, gdy w stanie jest lista zmieniana przez `replace_at`: przy małej liście podział się opłaca (1 mln elementów i droga praca: 0,08 s zamiast 0,67 s),
+  - limit zależny od pamięci komputera: ten sam program na dwóch komputerach zajmowałby różnie dużo,
+  - ustawienie w `sowa.toml`: człowiek musiałby wiedzieć, jak działa podział.
 - **Duże pliki po raz drugi (2026-12-31).** bmd na 30 MB przyspieszył z 76 do 36 ms, a `stats` w bcsv z 29 do 23,5 ms, i na plikach bez cudzysłowów Sowa przegrywa już tylko w `count` i `headers`. Najwięcej dały kod w `impl/`, który pozwala podzielić pętlę, lista kawałków tekstu jako same pozycje i zwolniona pamięć, która nie leży obok danych czytanych przez inne wątki ([kompilacja.md](kompilacja.md#pętle-na-wielu-rdzeniach)). Zasady dla następnych programów są w [optymalizacja-programow.md](optymalizacja-programow.md). Odrzucone:
   - `threads.map` w bmd i bcsv: korzysta z tych samych wątków co zwykła pętla, więc nic nie przyspiesza (18 i 18 ms), a wymagałby uprawnienia `Threads` w `src/`,
   - inna liczba wątków przy czytaniu pliku (3, 6, 8 zamiast 4) i przy szukaniu w tekście (9, 12 zamiast 6): bez zysku,

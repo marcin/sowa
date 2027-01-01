@@ -1110,6 +1110,20 @@ impl<'a> Gen<'a> {
                 })
                 .collect();
             let eqv: Vec<String> = fs.iter().map(|(f, _, _)| format!(" && self.f_{0}.eqv(&o.f_{0})", ident(f))).collect();
+            // Pola, w których może być lista (zob. Val::weight).
+            let lists: Vec<String> = fs
+                .iter()
+                .filter(|(_, _, rt)| !matches!(rt, Rt::Never | Rt::Int | Rt::Float | Rt::Bool | Rt::Str | Rt::Cap(_)))
+                .map(|(f, _, _)| format!("self.f_{}.weight(deep)", ident(f)))
+                .collect();
+            let weight = if lists.is_empty() {
+                String::new()
+            } else if boxed {
+                // Rekord za wskaźnikiem może zawierać sam siebie, więc dalej nie idziemy.
+                format!("    fn weight(&self, _deep: usize) -> usize {{ size_of::<F_{}>() }}\n", ident(n))
+            } else {
+                format!("    fn weight(&self, deep: usize) -> usize {{ {} }}\n", lists.join(" + "))
+            };
             let kind = if self.env.is_type(n) { "Rec" } else { "Var" };
             let (decl, tv, new) = match (fs.is_empty() && kind == "Var", boxed) {
                 (true, _) => (format!("struct {s};"), format!("vsing({})", q(n)), s.clone()),
@@ -1139,7 +1153,7 @@ impl<'a> Gen<'a> {
             };
             writeln!(
                 out,
-                "#[derive(Clone)]\n{decl}\nimpl Val for {s} {{\n    fn tv(self) -> V {{ {tv} }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match v {{ V::{kind}(o) if o.n == {} => Ok({new}), v => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ true{} }}\n{read}}}\n",
+                "#[derive(Clone)]\n{decl}\nimpl Val for {s} {{\n    fn tv(self) -> V {{ {tv} }}\n    fn fv(v: V) -> Result<Self, Ctl> {{ match v {{ V::{kind}(o) if o.n == {} => Ok({new}), v => bad(&v) }} }}\n    fn eqv(&self, o: &Self) -> bool {{ true{} }}\n{weight}{read}}}\n",
                 q(n),
                 eqv.concat(),
             )
