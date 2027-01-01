@@ -10,7 +10,7 @@ Przykłady: program [transfer](../examples/transfer/) sprawdza numer rachunku bi
 
 ```sh
 sowa add https://github.com/sowalang/iban          # najnowsza wersja
-sowa add https://github.com/sowalang/iban 1.0.0    # wybrana wersja, także przy zmianie na inną
+sowa add https://github.com/sowalang/iban 0.1.0    # wybrana wersja, także przy zmianie na inną
 ```
 
 Polecenie zapisuje źródła biblioteki w `libs/iban/`, a w `sowa.toml` dopisuje linię:
@@ -286,7 +286,7 @@ Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
 Przy bibliotece z gita widać adres i wersję, a pod spodem polecenie, które pokazuje różnicę w niej samej:
 
 ```
-zmieniona biblioteka: https://github.com/sowalang/iban 1.0.0  →  https://github.com/sowalang/iban 1.1.0
+zmieniona biblioteka: https://github.com/sowalang/iban 0.1.0  →  https://github.com/sowalang/iban 0.2.0
 ```
 
 Każda zmiana w jej plikach zmienia hash w `sowa.toml`, więc unieważnia zatwierdzenie aplikacji. `sowa check --ci` potrzebuje sieci, bo pobiera biblioteki z gita jeszcze raz.
