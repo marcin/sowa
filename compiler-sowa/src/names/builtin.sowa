@@ -50,9 +50,6 @@ fn list_methods() -> List<String>
 
 fn io_method(cap: String, method: String) -> IoMethod | NoKey
 
-fn changes() -> List<String>
-  desc Warianty, które mówią, że metoda coś zmieniła. Wyniku z takim wariantem nie wolno zgubić.
-
 fn db_method(method: String) -> List<String> | NoKey
   desc Parametry metody Db i DbRead.
 

@@ -1,0 +1,183 @@
+test Nieznane pole to błąd
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", join([
+    "type Person",
+    "  name: String",
+    "  born: Date",
+    "",
+    "type City",
+    "  name: String",
+    "",
+    "type Shape = Circle(r: Int) | Rect(width: Int) | Dot",
+    "type Word = String(len(trim(value)) > 0)",
+    "",
+    "fn main(terminal: Terminal)",
+  ], "\n") + "\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "fn main(terminal: Terminal)",
+    "  terminal.write(\"\")",
+    "",
+    "fn on_fields(p: Person, c: City, s: Shape, n: Int, born: Date, now: DateTime, x: Person | Date) -> Bool",
+    "  return [",
+    "    p.nam,",
+    "    c.zip,",
+    "    p.name.length,",
+    "    p.name.trim,",
+    "    p.name.twice,",
+    "    n.value,",
+    "    [n].nam,",
+    "    born.hour,",
+    "    now.hours,",
+    "    s.size,",
+    "    x.age,",
+    "  ] == []",
+    "",
+    "fn twice(s: String) -> String",
+    "  return s + s",
+  ], "\n") + "\n") is FileSaved
+  r = run_main(args: ["check", "app", "--lang", "pl"])
+  r.errors == join([
+    "błąd: impl/main.impl.sowa:6: Person nie ma pola nam; dostępne: name, born",
+    "błąd: impl/main.impl.sowa:7: City nie ma pola zip; dostępne: name",
+    "błąd: impl/main.impl.sowa:8: String nie ma pola length; długość daje len(p.name)",
+    "błąd: impl/main.impl.sowa:9: String nie ma pola trim; to funkcja: trim(p.name)",
+    "błąd: impl/main.impl.sowa:10: String nie ma pola twice; to funkcja: twice(p.name)",
+    "błąd: impl/main.impl.sowa:11: Int nie ma pola value",
+    "błąd: impl/main.impl.sowa:12: List<Int> nie ma pola nam",
+    "błąd: impl/main.impl.sowa:13: Date nie ma pola hour; dostępne: year, month, day",
+    "błąd: impl/main.impl.sowa:14: DateTime nie ma pola hours; dostępne: year, month, day, hour, minute, second",
+    "błąd: impl/main.impl.sowa:15: Shape nie ma pola size; dostępne: r, width",
+    "błąd: impl/main.impl.sowa:16: Person | Date nie ma pola age; dostępne: name, born, year, month, day",
+    "app: 11 błędów",
+  ], "\n") + "\n"
+  r.code == 1
+
+test Zły argument funkcji wbudowanej to błąd
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", "fn main(terminal: Terminal)\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "fn main(terminal: Terminal)",
+    "  terminal.write(\"\")",
+    "",
+    "fn texts(s: String, n: Int, xs: List<Int>) -> List<String>",
+    "  return [",
+    "    trim(n),",
+    "    trim(xs),",
+    "    pad_left(s, s, n),",
+    "    join(xs, s),",
+    "    char(s),",
+    "  ]",
+    "",
+    "fn finds(s: String, n: Int, xs: List<Int>, names: List<String>, m: Map<String, Int>) -> List<Bool>",
+    "  return [",
+    "    contains(xs, s),",
+    "    contains(names, n),",
+    "    contains(s, n),",
+    "    contains(m, s),",
+    "  ]",
+    "",
+    "fn numbers(n: Int, names: List<String>) -> List<Int>",
+    "  return [",
+    "    sum(names),",
+    "    len(bytes(names)),",
+    "    parse_int(n) as Int or 0,",
+    "  ]",
+  ], "\n") + "\n") is FileSaved
+  r = run_main(args: ["check", "app", "--lang", "pl"])
+  r.errors == join([
+    "błąd: impl/main.impl.sowa:6: trim bierze String, a dostaje Int; tekst robi to_string(x)",
+    "błąd: impl/main.impl.sowa:7: trim bierze String, a dostaje List",
+    "błąd: impl/main.impl.sowa:8: pad_left bierze Int, a dostaje String",
+    "błąd: impl/main.impl.sowa:8: pad_left bierze String, a dostaje Int; tekst robi to_string(x)",
+    "błąd: impl/main.impl.sowa:9: join bierze listę String, a dostaje List<Int> (element Int)",
+    "błąd: impl/main.impl.sowa:10: char bierze Int, a dostaje String",
+    "błąd: impl/main.impl.sowa:15: contains szuka Int w List<Int>, a dostaje String",
+    "błąd: impl/main.impl.sowa:16: contains szuka String w List<String>, a dostaje Int",
+    "błąd: impl/main.impl.sowa:17: contains szuka String w String, a dostaje Int",
+    "błąd: impl/main.impl.sowa:18: contains bierze List albo String, a dostaje Map; czy klucz jest w słowniku, sprawdza has_key(m, k)",
+    "błąd: impl/main.impl.sowa:23: sum bierze listę liczb, a dostaje List<String> (element String)",
+    "błąd: impl/main.impl.sowa:24: bytes bierze listę Int od 0 do 255, a dostaje List<String> (element String)",
+    "błąd: impl/main.impl.sowa:25: parse_int bierze String, a dostaje Int",
+    "app: 13 błędów",
+  ], "\n") + "\n"
+  r.code == 1
+
+test Zły warunek w typie to błąd
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", join([
+    "type Shape = Circle(r: Int(value.z > 0)) | Dot",
+    "type Short = String(value.length < 5)",
+    "type Even = Int(value % 2)",
+    "",
+    "fn main(terminal: Terminal)",
+    "fn spec(n: Int(value.w > 0)) -> Int",
+  ], "\n") + "\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "fn main(terminal: Terminal)",
+    "  terminal.write(\"\")",
+    "",
+    "fn spec(n: Int(value.w > 0)) -> Int",
+    "  return n",
+    "",
+    "fn own(low: Int, high: Int(value > low.x)) -> Int(value > \"a\")",
+    "  return high as Int(value.y > 0) or low",
+    "",
+    "fn screen(terminal: Terminal) -> Terminal",
+    "  return terminal",
+  ], "\n") + "\n") is FileSaved
+  r = run_main(args: ["check", "app", "--lang", "pl"])
+  r.errors == join([
+    "błąd: impl/main.impl.sowa:7: Int nie ma pola x",
+    "błąd: impl/main.impl.sowa:7: > nie działa na Int i String",
+    "błąd: impl/main.impl.sowa:8: Int nie ma pola y",
+    "błąd: impl/main.impl.sowa:10: Terminal to uprawnienie: nie może być wynikiem funkcji",
+    "błąd: impl/main.impl.sowa:11: terminal to uprawnienie (Terminal): można tylko wywołać jego metodę albo przekazać je funkcji w parametrze",
+    "błąd: src/main.sowa:1: Int nie ma pola z",
+    "błąd: src/main.sowa:2: String nie ma pola length; długość daje len(value)",
+    "błąd: src/main.sowa:3: warunek typu musi być Bool, a jest Int",
+    "błąd: src/main.sowa:6: Int nie ma pola w",
+    "app: 9 błędów",
+  ], "\n") + "\n"
+  r.code == 1
+
+test Pole jednej z możliwości i pasujący argument nie są błędem
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n") is FileSaved
+  files.write("app/src/main.sowa", join([
+    "type Person",
+    "  name: String",
+    "  born: Date",
+    "",
+    "type City",
+    "  name: String",
+    "",
+    "type Shape = Circle(r: Int) | Rect(width: Int) | Dot",
+    "type Word = String(len(trim(value)) > 0)",
+    "",
+    "fn main(terminal: Terminal)",
+  ], "\n") + "\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "fn main(terminal: Terminal)",
+    "  terminal.write(\"\")",
+    "",
+    "fn on_fields(p: Person | NotANumber, s: Shape, now: DateTime) -> Int",
+    "  if p is Person && s is Circle",
+    "    return s.r + p.born.year + now.hour",
+    "  return s.width",
+    "",
+    "fn on_calls(names: List<String>, words: List<Word>, prices: List<Money>, shapes: List<Shape>) -> Bool",
+    "  text = join(names, \", \") + join(words, \"\") + pad_left(\"a\", 3, \"0\")",
+    "  if sum(prices) > 1 && sum([1, 2]) > 1",
+    "    return contains(names, at(words, 0)) || contains(shapes, Dot) || contains(text, \"a\")",
+    "  return contains(prices, len(names)) || contains([1, 2], at(prices, 0))",
+    "",
+    "fn generic(limit: Int, high: Int(value > limit), mixed: List<Int | NotANumber>) -> Int(value < high)",
+    "  var all = []",
+    "  for x in [limit]",
+    "    all = all + [x]",
+    "  if contains(all, 1) || contains(mixed, 1)",
+    "    return 0",
+    "  return len(all.map(x => x)) + (high as Int(value < limit) or 0)",
+  ], "\n") + "\n") is FileSaved
+  r = run_main(args: ["check", "app"])
+  r.errors == ""
+  r.code == 0

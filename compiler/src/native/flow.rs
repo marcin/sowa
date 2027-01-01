@@ -320,7 +320,7 @@ impl<'a> Low<'a> {
         self.aside(|g| {
             if tried {
                 let v = g.owned(Kt::Dyn, At::M(bad));
-                return g.return_(v);
+                return g.leave(v);
             }
             let e = g.call_r("lines_bad", vec![o]);
             g.b.fail(e);

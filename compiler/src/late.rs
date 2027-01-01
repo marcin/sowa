@@ -2,8 +2,8 @@
 // pilnuje tylko tych kolekcji, żeby dwa zapytania po przeczytaniu tej samej wartości nie wysłały tego
 // samego dwa razy. Wynik może zawierać za dużo, ale nigdy za mało.
 //
-// `clock.sleep`, `password_hash` i `password_matches` liczą się jak wysłanie, bo serwer obsługuje w tym czasie
-// inne zapytania.
+// `clock.sleep`, `threads.map`, `password_hash` i `password_matches` liczą się jak wysłanie, bo serwer obsługuje
+// w tym czasie inne zapytania.
 //
 // Każda funkcja ma podsumowanie: czy może coś wysłać, co może zapisać i co może zapisać po wysłaniu.
 // Rekurencję rozwiązuje punkt stały. Instrukcje idą w kolejności wykonania ze stanem „już mogło wyjść”.
@@ -60,6 +60,8 @@ struct Walk<'a> {
     sum: Sum,
     // Nazwy, pod którymi stoi baza: parametry Db i DbRead oraz parametr lambdy w transaction.
     db: HashSet<String>,
+    // Nazwy, pod którymi stoi Threads.
+    threads: HashSet<String>,
     // Stałe ze znanym tekstem i zmienne (`var`), które stałymi nie są.
     consts: HashMap<String, String>,
     vars: HashSet<String>,
@@ -239,10 +241,12 @@ impl<'a> Walk<'a> {
     }
 
     fn effect(&mut self, obj: &Expr, name: &str, args: &[Arg], s: bool) -> bool {
-        let db = matches!(&obj.kind, ExprKind::Ident(n) if self.db.contains(n));
+        let one_of = |set: &HashSet<String>| matches!(&obj.kind, ExprKind::Ident(n) if set.contains(n));
+        let (db, threads) = (one_of(&self.db), one_of(&self.threads));
         match name {
             "post" | "send" | "sleep" | "open" | "start_tls" | "push" | "ask" | "more" => {}
             "get" if !db => {}
+            "map" if threads => {}
             "save" | "delete" => {
                 let col = args.iter().find(|a| a.name.as_deref() == Some("collection"));
                 let col = col.or_else(|| args.iter().find(|a| a.name.is_none()));
@@ -382,6 +386,8 @@ impl<'a> Walk<'a> {
         self.vars.clear();
         let is_db = |t: &TypeExpr| matches!(t, TypeExpr::Name { name, .. } if name == "Db" || name == "DbRead");
         self.db = d.params.iter().filter(|p| is_db(&p.ty)).map(|p| p.name.clone()).collect();
+        let is_threads = |t: &TypeExpr| matches!(t, TypeExpr::Name { name, .. } if name == "Threads");
+        self.threads = d.params.iter().filter(|p| is_threads(&p.ty)).map(|p| p.name.clone()).collect();
         self.stmts(body, false);
         std::mem::take(&mut self.sum)
     }
@@ -393,6 +399,7 @@ fn analyze<'a>(env: &'a Env<'a>) -> Walk<'a> {
         sums: env.fns.keys().map(|n| (n.clone(), Sum::default())).collect(),
         sum: Sum::default(),
         db: HashSet::new(),
+        threads: HashSet::new(),
         consts: HashMap::new(),
         vars: HashSet::new(),
         served: Cols::default(),

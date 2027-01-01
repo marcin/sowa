@@ -34,6 +34,9 @@ fn fall_off(c: Ctx, s: Low) -> Low
 fn return_value(c: Ctx, s: Low, v: Val) -> Low
   desc `return`: wartość na miejsce wyniku, zwolnienie zmiennych i skok na koniec.
 
+fn leave(c: Ctx, s: Low, v: Val) -> Low
+  desc Wyjście przez `try` z błędem. Z lambdy wychodzi on osobno, żeby transakcja mogła cofnąć zmiany.
+
 fn conform(c: Ctx, s: Low, v: Val, t: PlacedType, wh: Int, to: Kind) -> MadeVal
   desc Pełne sprawdzenie typu w runtime. Zabiera wartość i oddaje sprawdzoną, rodzaju to.
 

@@ -162,7 +162,7 @@ fn closure_begin(c: Ctx, s: Low, param: String, key: Int, caps: List<Caught>) ->
   g = add_param(new_int(g), 2)
   exit = next_label(g)
   g = labels(g, 1)
-  g = g with ret: (no_ret() with at: AtMemory(at: RegAt(reg: 2, offset: 0)), exit: exit)
+  g = g with ret: (no_ret() with at: AtMemory(at: RegAt(reg: 2, offset: 0)), exit: exit, lambda: true)
   var i = 0
   for x in caps
     v = load(g, RegAt(reg: 0, offset: at(l.fields, i).offset), x.kind)
@@ -232,6 +232,16 @@ fn return_value(c: Ctx, s: Low, v: Val) -> Low
   from = o.value
   g = put_at(o.state, from, r.kind, r.at)
   return jmp(drop_down_to(g, r.keep, g.scopes.empty), r.exit)
+
+// lower.rs:1570
+fn leave(c: Ctx, s: Low, v: Val) -> Low
+  if not s.ret.lambda
+    return return_value(c, s, v)
+  d = to_dyn(c, s, v)
+  m = mem(d.state, d.value)
+  a = addr_of(m.state, m.value)
+  g = call_r(c, addr(m.state, m.value), "v_tried", [a])
+  return fail(g, last_reg(g))
 
 // Inny rodzaj niż w typie wyniku: pełne sprawdzenie w runtime.
 fn returned(c: Ctx, s: Low, v: Val, r: RetTo) -> MadeVal
