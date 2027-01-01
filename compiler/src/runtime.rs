@@ -6577,6 +6577,14 @@ impl Xoshiro {
     }
 }
 
+// random.token: 160 bitów jako 32 znaki. Daje je system, także wtedy, gdy Random ma w sowa.toml ziarno: z ziarna
+// i z liczb, które program już wylosował, można obliczyć następne. Tylko testy biorą je z ziarna.
+fn token(g: &mut Xoshiro) -> R {
+    let Xoshiro(x) = if TESTS.get() { Xoshiro([g.next(), g.next(), g.next(), g.next()]) } else { Xoshiro::fresh()? };
+    let sign = |i: usize| b"abcdefghijklmnopqrstuvwxyz234567"[(x[i / 8] >> (i % 8 * 8)) as usize % 32] as char;
+    Ok(s(&(0..32).map(sign).collect::<String>()))
+}
+
 // ---------- wiersze (terminal) ----------
 
 // Wiersze z pliku albo z wejścia programu, czytane po kawałku: pamięci starcza na najdłuższy wiersz.
@@ -13767,6 +13775,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                 V::List(xs) if !xs.is_empty() => Ok(xs[g.borrow_mut().below(xs.len() as u64) as usize].clone()),
                 _ => terr(tr("random.choice: empty list", "random.choice: pusta lista")),
             },
+            (Cap::Random(g), "token") => token(&mut g.borrow_mut()),
             (Cap::Terminal(t), "args") => match &t.args {
                 Some(a) => Ok(a.clone()),
                 None => prog_args(),

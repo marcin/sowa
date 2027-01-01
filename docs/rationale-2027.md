@@ -225,6 +225,23 @@ Program porównujący wyniki i program, który pisze komentarz w PR, są w Sowie
 
 - **Uprawnienie do uruchamiania innych programów.** Bez niego narzędzia dla programistów potrzebują powłoki, tak jak tutaj. Z nim trzeba by rozstrzygnąć, jak ograniczyć, co program może uruchomić, bo uruchomiony program nie podlega uprawnieniom Sowy.
 
+## Klucz, którego nikt nie odgadnie: `random.token()` (2027-01-01)
+
+**Stan: zrobione.** Opis: [Losowanie](design.md#losowanie).
+
+Sesja, link do zmiany hasła i klucz API potrzebują tekstu, którego nie da się odgadnąć. `random.int` się do tego nie nadaje: to szybki generator, a z kilku jego wyników można obliczyć następne. W kodzie klucz złożony z `random.int` wygląda poprawnie, więc człowiek nie zauważyłby błędu.
+
+- **32 znaki, 160 bitów.** To więcej, niż potrzeba, a klucz nadaje się do adresu, ciasteczka i nazwy pliku. Małe litery i cyfry bez `0` i `1` da się też przepisać z kartki.
+- **Ziarno z `[resources]` nie działa na klucz.** Kto ustawi `seed`, żeby powtarzać przebieg gry albo symulacji, nie osłabi przy tym logowania. Także `sowa run --fake` daje prawdziwe klucze.
+- **W testach klucz bierze się z ziarna**, bo zwykły `example` musi za każdym razem dać to samo.
+
+Odrzucone:
+
+- **Osobne uprawnienie, np. `Secrets`:** kolejny typ do poznania, a pozwala na to samo co `Random`.
+- **Długość w parametrze, `random.token(16)`:** zła liczba osłabiłaby klucz, a żadna inna nie jest potrzebna.
+- **`random.bytes(n)`:** program i tak musiałby zamienić bajty na tekst.
+- **Bezpieczne także `int` i `choice`:** byłoby prościej, bo zniknęłaby zasada „do kluczy tylko `token`”. Programy, które dużo losują, byłyby jednak wolniejsze; nie zmierzyliśmy, o ile. Do sprawdzenia, gdy ktoś będzie potrzebował np. krótkiego kodu z SMS-a.
+
 ## Kto może zatwierdzać (2027-01-01)
 
 **Stan: zrobione.** Opis: [Kto jest na liście](approval.md#kto-jest-na-liście).

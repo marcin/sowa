@@ -114,7 +114,7 @@ fn cap_methods(cap: String) -> List<String>
     "Http" => return ["post", "get"]
     "Mailer" => return ["send"]
     "Server" => return ["serve"]
-    "Random" => return ["int", "choice"]
+    "Random" => return ["int", "choice", "token"]
     "Terminal" => return ["args", "read", "read_line", "lines", "read_bytes", "chunks", "write", "write_bytes", "write_error", "exit"]
     "Files" => return ["read", "lines", "read_bytes", "chunks", "write", "write_bytes", "append", "list", "remove"]
     "ExecutableFiles" => return ["write"]
@@ -133,6 +133,7 @@ fn list_methods() -> List<String>
 fn io_method(cap: String, method: String) -> IoMethod | NoKey
   match cap, method
     "Clock", "sleep" => return IoMethod(params: ["ms"], result: [])
+    "Random", "token" => return IoMethod(params: [], result: ["String"])
     "Terminal", "args" => return IoMethod(params: [], result: ["List<String>"])
     "Terminal", "read" => return IoMethod(params: [], result: ["String"])
     "Terminal", "read_line" => return IoMethod(params: [], result: ["String"])
