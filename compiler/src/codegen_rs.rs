@@ -1976,7 +1976,7 @@ impl<'a> Gen<'a> {
                     }
                     cx.views.insert(n.clone(), *sets);
                 }
-                let turn = if self.maps { format!("{}\n", par::TURN) } else { String::new() };
+                let turn = if self.maps { par::turn(body, cx, self.env) } else { String::new() };
                 // Gdy pętla zmienia listę, warunek sprawdza się przed nią i na końcu obrotu: liczy się tyle samo
                 // razy co w `while`, a zmienne z ciała są już poza zakresem.
                 let whole = |body: &str| match sets {
