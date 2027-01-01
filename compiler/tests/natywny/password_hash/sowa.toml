@@ -1,0 +1,6 @@
+[project]
+name = "password_hash"
+
+[resources]
+terminal = { type = "Terminal" }
+random = { type = "Random" }

@@ -2431,16 +2431,16 @@ impl<'e, 'a> Run<'e, 'a> {
             ("valid_email", [x]) if x.literal().is_some() => constant(rt::b_valid_email(rt::s(x.literal().unwrap())), key),
             ("nip_checksum_ok", [x]) if x.literal().is_some() => constant(rt::b_nip_checksum_ok(rt::s(x.literal().unwrap())), key),
             _ => {
-                if ["bytes", "slice", "char", "to_json", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"].contains(&name) {
+                if ["bytes", "slice", "char", "password_hash", "to_json", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"].contains(&name) {
                     self.oblige(F::Opaque(format!("{} działa", key), true), || t!("{} does not stop the program", "{} nie przerwie programu", shown()));
                 }
                 let t = match name {
                     "segments" | "split" | "chars" => "List<String>",
-                    "starts_with" | "contains" | "only_digits" | "nip_checksum_ok" | "valid_email" | "has_key" => "Bool",
+                    "starts_with" | "contains" | "only_digits" | "nip_checksum_ok" | "valid_email" | "password_matches" | "has_key" => "Bool",
                     "bytes" | "to_bytes" | "slice" => "Bytes",
                     "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" | "floor" => "Int",
                     "to_float" => "Float",
-                    "to_string" | "to_json" | "trim" | "remove" | "drop_prefix" | "pad_left" | "lower" | "upper" | "join" | "char" | "to_hex" => "String",
+                    "to_string" | "to_json" | "trim" | "remove" | "drop_prefix" | "pad_left" | "lower" | "upper" | "join" | "char" | "to_hex" | "password_hash" => "String",
                     _ => match BUILTIN_TRY.iter().find(|t| t.0 == name && !t.1.is_empty()) {
                         Some((_, ok, error)) => {
                             let alts = [self.named(ok), self.named(error)].concat();

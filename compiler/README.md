@@ -179,7 +179,7 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 | `src/native/image.rs`, `sha.rs`, `build.rs`, `template.rs` | plik wykonywalny z gotowego programu bez kodu, z podpisem |
 | `src/native/jit.rs` | kod w pamięci dla `sowa run --native` |
 | `src/native/data.rs`, `help.rs` | dane programu (typy, stałe, teksty) i funkcje runtime, które woła kod maszynowy; `help.rs` jest częścią runtime |
-| `src/late.rs` | które kolekcje żądanie może zapisać po wysłaniu czegoś albo po `clock.sleep`, więc serwer musi ich pilnować |
+| `src/late.rs` | które kolekcje żądanie może zapisać po wysłaniu czegoś, po `clock.sleep` albo po liczeniu skrótu hasła, więc serwer musi ich pilnować |
 | `src/waits.rs` | czekanie w `db.transaction` |
 | `src/returns.rs` | drogi bez `return` |
 | `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |

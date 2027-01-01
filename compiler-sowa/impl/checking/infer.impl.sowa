@@ -110,11 +110,11 @@ fn builtin_type(s: State, c: Call) -> MaybeType
       return UnionType(alts: [named_or_list(found.result), names.named(found.error)])
 
 fn gives_text(name: String) -> Bool
-  texts = ["to_hex", "to_string", "to_json", "trim", "lower", "upper", "remove", "drop_prefix", "pad_left", "join", "char"]
+  texts = ["password_hash", "to_hex", "to_string", "to_json", "trim", "lower", "upper", "remove", "drop_prefix", "pad_left", "join", "char"]
   return contains(texts, name)
 
 fn gives_bool(name: String) -> Bool
-  return contains(["starts_with", "contains", "matches", "only_digits", "nip_checksum_ok", "valid_email"], name)
+  return contains(["starts_with", "contains", "matches", "only_digits", "nip_checksum_ok", "valid_email", "password_matches"], name)
 
 fn arg_type(s: State, c: Call, place: Int) -> MaybeType
   if place >= len(c.args)

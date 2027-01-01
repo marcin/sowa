@@ -452,6 +452,25 @@ Własnych typów uprawnień na razie nie ma.
 
 **Do kluczy służy tylko `token`.** Kto zna dość dużo liczb z `int` i `choice`, może obliczyć następne. Klucz daje za każdym razem system, także wtedy, gdy `Random` ma w `[resources]` ustawione `seed`. Tylko w testach bierze się z ziarna, żeby każde uruchomienie było takie samo.
 
+#### Hasła
+
+Hasła nie zapisuje się w bazie, tylko jego skrót:
+
+```
+fn sign_up(login: String, password: String, db: Db, random: Random)
+  db.save("users", key: login, value: password_hash(password, random.token()))
+
+fn can_log_in(login: String, password: String, db: DbRead) -> Bool
+  hash = db.get<String>("users", key: login) as String or ""
+  return password_matches(password, hash)
+```
+
+- **`password_hash(password, random.token())` daje skrót**, z którego nie da się odczytać hasła. Dwie osoby z tym samym hasłem mają przez `random.token()` różne skróty. Inny tekst w drugim argumencie to błąd programu.
+- **`password_matches(password, hash)` mówi, czy hasło pasuje.** Zły albo pusty `hash` to `false`. Liczy się tak samo długo jak dobry, więc po czasie odpowiedzi nie widać, czy konto istnieje.
+- **Jeden skrót liczy się ok. 0,1 s i zajmuje 16 MB pamięci.** To celowe: kto wykradnie bazę, sprawdzi niewiele haseł na sekundę. W testach trwa to tyle samo, więc `property` ze 100 hasłami to ok. 10 s.
+- **W serwerze czeka tylko to zapytanie**, a serwer obsługuje następne, tak jak przy [czekaniu na sieć](#zapytanie-które-czeka-na-sieć). W `db.transaction` czekają wszyscy, więc policz skrót przed transakcją.
+- Ustawień nie ma. Algorytm to `scrypt`, jeden z zalecanych przez [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), a skrót ma zapis znany z innych języków: `$scrypt$ln=14,r=8,p=5$…$…`. `password_matches` czyta więc też skróty np. z biblioteki `passlib` w Pythonie.
+
 #### Terminal i pliki
 
 ```
@@ -693,8 +712,8 @@ fn handle(req: Request, db: Db) -> Response
 
 - **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
 - **Tekst wstawiony do `html"…"` nie stanie się skryptem.** Kompilator zna miejsce każdej wartości na stronie: w treści i w atrybucie zamienia znaki specjalne, w `href` nie przepuszcza `javascript:`, a w `<script>` i `onclick` wartość to błąd `sowa check` ([dokładne reguły](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji)).
-- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp` lub `clock.sleep` ([niżej](#zapytanie-które-czeka-na-sieć)).
-- **Długie liczenie wstrzymuje pozostałe zapytania**, bo program działa w jednym wątku. Chroni przed tym [`max_request_seconds`](#limity-programu-program-w-sowatoml).
+- **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp`, `clock.sleep` lub [skrót hasła](#hasła) ([niżej](#zapytanie-które-czeka-na-sieć)).
+- **Długie liczenie wstrzymuje pozostałe zapytania**, bo program działa w jednym wątku. Wyjątkiem są skróty haseł. Chroni przed tym [`max_request_seconds`](#limity-programu-program-w-sowatoml).
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.
 - **Każde zapytanie ma wiersz w logu**, z metodą, ścieżką, kodem i czasem. Części adresu po `?` tam nie ma, bo bywają w niej hasła i kody.
 

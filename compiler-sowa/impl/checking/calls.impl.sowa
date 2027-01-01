@@ -137,6 +137,8 @@ fn check_search(s: State, name: String, have: String, line: Int) -> State
 fn builtin_kinds(name: String) -> List<List<String>>
   if contains(["parse_ints", "parse_float", "parse_date", "to_bytes"], name)
     return [["String"]]
+  if contains(["password_hash", "password_matches"], name)
+    return [["String"], ["String"]]
   if contains(["to_float", "floor", "abs"], name)
     return [["Int", "Money", "Float"]]
   if contains(["get", "put", "drop_key", "has_key", "keys", "values"], name)

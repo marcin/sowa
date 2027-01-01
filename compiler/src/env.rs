@@ -35,7 +35,7 @@ pub const BUILTIN_VARIANTS: [&str; 13] = [
 ];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
-pub const BUILTIN_FNS: [(&str, usize, bool); 56] = [
+pub const BUILTIN_FNS: [(&str, usize, bool); 58] = [
     ("segments", 1, false),
     ("parse_int", 1, false),
     ("parse_ints", 1, false),
@@ -87,6 +87,8 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 56] = [
     ("to_text", 1, false),
     ("to_hex", 1, false),
     ("slice", 3, false),
+    ("password_hash", 2, false),
+    ("password_matches", 2, false),
     ("bit_and", 2, false),
     ("bit_or", 2, false),
     ("bit_xor", 2, false),

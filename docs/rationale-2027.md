@@ -279,6 +279,57 @@ Odrzucone:
 - **`random.bytes(n)`:** program i tak musiałby zamienić bajty na tekst.
 - **Bezpieczne także `int` i `choice`:** byłoby prościej, bo zniknęłaby zasada „do kluczy tylko `token`”. Programy, które dużo losują, byłyby jednak wolniejsze; nie zmierzyliśmy, o ile. Do sprawdzenia, gdy ktoś będzie potrzebował np. krótkiego kodu z SMS-a.
 
+## Hasła: `password_hash` i `password_matches` (2027-01-01)
+
+**Stan: zrobione.** Opis: [Hasła](design.md#hasła).
+
+### Problem
+
+Do logowania brakowało jednej rzeczy: skrótu hasła, który liczy się celowo długo. Zwykły skrót, np. SHA-256, da się sprawdzać miliardami na sekundę, więc z wykradzionej bazy szybko wychodzą słabsze hasła.
+
+Plan był taki, że zrobi to biblioteka. Okazało się, że nie może:
+
+- **W Sowie jest za wolno.** PBKDF2 z 600 tys. powtórzeń, czyli tyle, ile zaleca OWASP, trwa:
+
+  | | Czas |
+  |---|---|
+  | OpenSSL | 0,06 s |
+  | Sowa, `sowa build` | 0,5 s |
+  | Sowa, `--native` | 1 s |
+  | Sowa, `sowa run` i `sowa test` | ok. 20 s (z pomiaru na 60 tys.) |
+
+  Każdy test logowania trwałby więc po 20 s, a kto obniżyłby liczbę powtórzeń, osłabiłby hasła. W gotowym programie każde logowanie zatrzymywałoby na 0,5 s cały serwer, bo biblioteka nie ma jak liczyć w osobnym wątku.
+- **Biblioteka w Ruście nie może być z gita**, a biblioteka z gita może używać [tylko innych z gita](libraries.md#biblioteka-która-używa-innej). `soweb` jest z gita, więc nie mógłby mieć logowania. Kodu w Ruście kompilator też nie sprawdza.
+
+### Decyzja
+
+Dwie zwykłe funkcje w języku. Liczy je runtime, więc `sowa run` i `sowa test` są tak samo szybkie jak gotowy program. To wyjątek: reszta logowania, czyli konta i sesje, należy do biblioteki. Kiedy taki wyjątek jest dobry, mówi [reguła](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01).
+
+- **Algorytm `scrypt`, 16 MB i ok. 0,09 s na skrót.** To jeden z zestawów z listy OWASP (`N=2^14, r=8, p=5`). Pamięć jest ważna: karta graficzna liczy tysiące prostych skrótów naraz, ale nie ma na każdy po 16 MB.
+- **Sól jest parametrem, a nie uprawnieniem.** `password_hash(password, random.token())` mówi, skąd bierze się losowość. Funkcja zależy tylko od parametrów, więc działa w `example` i w bibliotece, a biblioteka nie dostaje `Random`. Kompilator nie sprawdza, czy to świeży klucz, ale tekst o innym wyglądzie, np. `"sól"` albo login, kończy się błędem programu.
+- **Ustawienia stoją w skrócie.** Gdy za kilka lat je podniesiemy, stare skróty dalej będą działać.
+- **Zły skrót nie jest błędem.** Brak konta, pusty tekst i zepsuty zapis dają `false` po tym samym czasie. Osobny wynik kusiłby, żeby odpowiedzieć „nie ma takiego konta”. Skrót z za dużymi ustawieniami (ponad 128 MB i ok. 0,4 s) też nie pasuje, żeby jeden wiersz w bazie nie zatrzymał serwera.
+- **W serwerze liczą osobne wątki systemu, najwyżej 4.** Reszta czeka w kolejce, więc fala logowań zajmie na skróty najwyżej 64 MB i nie wstrzyma innych zapytań.
+- **W transakcji skrót liczy się na miejscu i nie jest błędem kompilacji**, inaczej niż `Http`. Trwa krótko i zawsze się kończy, a obcy serwer może milczeć 10 s.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| skrót liczy PostgreSQL (rozszerzenie `pgcrypto`, 0,05–0,2 s) | nie wymaga zmian w języku i nie zatrzymuje serwera, ale hasło idzie do bazy jawnym tekstem i może trafić do jej logów, `bcrypt` bierze tylko pierwsze 72 bajty hasła, program z wbudowanym `Db` zostaje bez logowania, a test z atrapą bazy nie sprawdzi, czy hasło pasuje |
+| w języku samo `sha256`, a reszta w bibliotece | same skróty dla 600 tys. powtórzeń to w Ruście 0,5 s, a serwer przez ten czas stoi |
+| metoda `random.password_hash(password)` | bez drugiego argumentu, ale biblioteka nie dostaje `Random`, więc `soweb` nie mógłby jej użyć |
+| PBKDF2 | prostszy, ale nie potrzebuje pamięci, więc karta graficzna łamie go dużo szybciej |
+| Argon2id | pierwszy na liście OWASP, ale to więcej kodu do napisania i sprawdzenia, bo runtime nie ma bibliotek z zewnątrz; `scrypt` OWASP też zaleca |
+| gotowa biblioteka systemu, np. OpenSSL | nie ma jej na każdym komputerze ani w przeglądarce |
+| słabsze ustawienia w testach | test sprawdzałby inne skróty niż te w bazie, a 0,1 s da się znieść |
+| ustawienia w parametrze | zła liczba osłabiłaby hasła, a człowiek nie ma jak jej ocenić |
+
+### Otwarte pytania
+
+- **Podnoszenie ustawień.** Program nie wie, że skrót jest stary i przy udanym logowaniu warto policzyć go od nowa. Dodać funkcję, gdy ustawienia pierwszy raz się zmienią?
+- **Hasło w opisie błędu programu.** Opis na stderr pokazuje parametry funkcji i treść żądania, więc przy błędzie w logowaniu może pokazać hasło. Ukrywać parametry i pola o nazwie `password`?
+
 ## Kto może zatwierdzać (2027-01-01)
 
 **Stan: zrobione.** Opis: [Kto jest na liście](approval.md#kto-jest-na-liście).
@@ -340,6 +391,7 @@ Do kompilatora trafia tylko to, co spełnia choć jeden warunek:
 - **Wymaga uprawnienia.** `Server` z adresem w `sowa.toml` mówi człowiekowi, że program słucha w sieci. Biblioteka nie ma własnych uprawnień.
 - **Musi chronić każdy program.** Ustawień ciasteczek i odpowiedzi 403 dla obcej strony nie da się wyłączyć w nieczytanym `impl/`.
 - **Musi znać typy aplikacji.** `sowa check` zna pola `Request` i warianty `Response`, więc zła nazwa odpowiedzi to błąd kompilacji.
+- **Liczy się tak długo, że zatrzymałoby serwer**, a do tego potrzebuje tego wiele programów i jest na to jeden ustalony sposób. Program działa w jednym wątku i tylko runtime umie policzyć coś obok. Tak jest ze [skrótem hasła](#hasła-password_hash-i-password_matches-2027-01-01). Obrazki i PDF-y nie spełniają tego warunku, bo każdy program chce ich inaczej. Dla nich właściwą drogą są [biblioteki w Ruście](libraries.md#kod-w-ruście), gdy będą mogły być z gita.
 
 ### Odrzucone
 

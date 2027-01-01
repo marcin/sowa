@@ -268,6 +268,31 @@ mod bootstrap {
                 ("impl/main.impl.sowa", "fn main(terminal: Terminal, rnd: Random)\n  terminal.write(rnd.token() + to_string(len(rnd.token())))\n"),
             ],
         ),
+        (
+            "password",
+            &[
+                ("sowa.toml", TOKEN_TOML),
+                ("src/main.sowa", "fn save(hash: String) -> String\nfn main(terminal: Terminal, rnd: Random)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn save(hash: String) -> String\n  return hash\n\nfn main(terminal: Terminal, rnd: Random)\n  hash = password_hash(\"a\", rnd.token())\n  \
+                     terminal.write(save(hash) + to_string(password_matches(\"a\", hash)) + join([\"b\"].map(x => password_hash(x, rnd.token())), \"\"))\n",
+                ),
+            ],
+        ),
+        // Liczenie skrótu to w serwerze czekanie, więc zapis po nim jest inny niż zwykły.
+        (
+            "password-server",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\nrnd = { type = \"Random\" }\nweb = { type = \"Server\" }\n"),
+                ("src/main.sowa", "type Request\n  body: String\n\ntype Response = Ok(body: Int)\n\nfn handle(req: Request, db: Db, rnd: Random) -> Response\nfn main(db: Db, rnd: Random, web: Server)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn handle(req: Request, db: Db, rnd: Random) -> Response\n  old = db.get<Int>(\"docs\", key: \"k\") as Int or 0\n  hash = password_hash(req.body, rnd.token())\n  \
+                     db.save(\"docs\", key: \"k\", value: old + len(hash))\n  return Ok(body: old)\n\nfn main(db: Db, rnd: Random, web: Server)\n  web.serve(req => handle(req, db, rnd))\n",
+                ),
+            ],
+        ),
         // Typ z `is` w warunku innego typu: każde miejsce użycia ma w danych programu własny opis.
         (
             "typ-w-warunku",
@@ -522,6 +547,18 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("sowa.toml", "[project]\nname = \"wariant\"\n"),
                 ("src/main.sowa", "type Blad = NotText(line: Int) | Inny\n\nfn zla(b: Blad) -> Blad\n"),
                 ("impl/main.impl.sowa", "fn zla(b: Blad) -> Blad\n  return b\n"),
+            ],
+        ),
+        (
+            "password-errors",
+            &[
+                ("sowa.toml", TOKEN_TOML),
+                ("src/main.sowa", "fn main(terminal: Terminal, rnd: Random)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal, rnd: Random)\n  a = password_hash(\"a\")\n  b = password_hash(1, rnd.token())\n  c = password_matches(\"a\", [b]) + 1\n  \
+                     d = password_matches(\"a\", \"b\", \"c\")\n  terminal.write(a + password_hash(\"a\", \"b\") * 2 + password_hashes(\"a\") + to_string(c) + to_string(d))\n",
+                ),
             ],
         ),
         (

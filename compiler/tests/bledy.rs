@@ -721,6 +721,8 @@ fn zle_argumenty_funkcji_wbudowanych() {
   d2 = distinct(xs, xs) // błąd: distinct & argument
   d3 = contains("a") // błąd: contains & argument
   d4 = join(xs) // błąd: join & argument
+  d5 = password_hash("a") // błąd: password_hash & argument
+  d6 = password_matches("a", "b", "c") // błąd: password_matches & argument
   return true
 "#,
     );
@@ -788,6 +790,9 @@ fn zle_argumenty_funkcji_wbudowanych() {
   g7 = max(k, sqrt(2)) // błąd: max & Money i Float & to_money(
   g8 = parse_ints(5) // błąd: parse_ints & String & Int
   g9 = len(parse_ints("1 2")) // błąd: len & List<Int> | NotANumber & as List<Int> or
+  g10 = password_hash(b, "a") // błąd: password_hash & String & Bytes
+  g11 = password_hash("a", 1) // błąd: password_hash & String & Int
+  g12 = password_matches("a", xs) // błąd: password_matches & String & List
   return true
 "#,
     );

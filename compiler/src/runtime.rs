@@ -6701,6 +6701,244 @@ fn token(g: &mut Xoshiro) -> R {
     Ok(s(&(0..32).map(sign).collect::<String>()))
 }
 
+// ---------- hasła ----------
+//
+// password_hash i password_matches: scrypt (RFC 7914), zapisany tak jak w innych językach:
+// $scrypt$ln=14,r=8,p=5$sól$skrót. Ustawienia stoją w zapisie, więc gdy kiedyś urosną, stare skróty dalej działają.
+
+// Jedno z ustawień zalecanych przez OWASP: 16 MB pamięci.
+const HASH_COST: (u32, usize, usize) = (14, 8, 5);
+// Najwięcej pracy (r * p * 2^ln), jaką może zlecić zapisany skrót: 128 MB.
+const HASH_WORK: usize = 1 << 20;
+
+pub fn b_password_hash(password: V, salt: V) -> R {
+    let (password, salt) = (st(&password, "password_hash")?, st(&salt, "password_hash")?);
+    if salt.len() != 32 || !salt.bytes().all(|c| matches!(c, b'a'..=b'z' | b'2'..=b'7')) {
+        return terr(tr("password_hash: the second argument must be random.token()", "password_hash: drugi argument musi być z random.token()"));
+    }
+    let (log, r, p) = HASH_COST;
+    let (text, bytes) = (password.as_bytes().to_vec(), unbase64(&salt).unwrap_or_default());
+    let hash = aside(move || scrypt(&text, &bytes, log, r, p))?;
+    Ok(s(&format!("$scrypt$ln={log},r={r},p={p}${}${}", &*salt, base64(&hash).trim_end_matches('='))))
+}
+// Zły zapis, np. pusty tekst, liczy się tak samo długo: po czasie odpowiedzi nie widać, że takiego konta nie ma.
+pub fn b_password_matches(password: V, hash: V) -> R {
+    let (password, hash) = (st(&password, "password_matches")?, st(&hash, "password_matches")?);
+    let ((log, r, p), salt, want) = saved_hash(&hash).unwrap_or((HASH_COST, vec![], vec![]));
+    let text = password.as_bytes().to_vec();
+    let got = aside(move || scrypt(&text, &salt, log, r, p))?;
+    Ok(V::Bool(want.len() == 32 && got.iter().zip(want).fold(0, |all, (a, b)| all | a ^ b) == 0))
+}
+type Cost = (u32, usize, usize);
+fn saved_hash(hash: &str) -> Option<(Cost, Vec<u8>, Vec<u8>)> {
+    let (log, rest) = hash.strip_prefix("$scrypt$ln=")?.split_once(",r=")?;
+    let (r, rest) = rest.split_once(",p=")?;
+    let (p, rest) = rest.split_once('$')?;
+    let (salt, hash) = rest.split_once('$')?;
+    let (log, r, p): (u32, usize, usize) = (log.parse().ok()?, r.parse().ok()?, p.parse().ok()?);
+    let fits = (1..=20).contains(&log) && r > 0 && p > 0 && r.checked_mul(p)? <= HASH_WORK >> log;
+    Some(((log, r, p), unbase64(salt)?, unbase64(hash)?)).filter(|_| fits)
+}
+fn unbase64(t: &str) -> Option<Vec<u8>> {
+    let (mut out, mut bits, mut n) = (vec![], 0u32, 0);
+    for b in t.bytes().filter(|b| !b.is_ascii_whitespace() && *b != b'=') {
+        let x = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = bits << 6 | x as u32;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n) as u8);
+        }
+    }
+    Some(out)
+}
+
+// Długie liczenie. W serwerze robi je osobny wątek systemu, a inne żądania idą dalej. Koniec pracy widać po
+// zamkniętym gnieździe. Poza serwerem i w transakcji, która trzyma całą bazę, liczy się na miejscu.
+fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Ctl> {
+    #[cfg(all(unix, not(sowa_mini)))]
+    if let Some((done, end)) = crew::yields().then(std::os::unix::net::UnixStream::pair).and_then(|x| x.ok()) {
+        use std::os::fd::AsRawFd;
+        crew::sending()?;
+        let (to, from) = std::sync::mpsc::channel();
+        // Gdy żądaniu skończył się czas, zanim przyszła kolej na jego pracę, nikt już na nią nie czeka.
+        let asked = std::sync::Arc::new(());
+        let needed = std::sync::Arc::downgrade(&asked);
+        workers(Box::new(move || {
+            if needed.strong_count() > 0 {
+                let _ = to.send(work());
+            }
+            drop(end);
+        }));
+        let heard = crew::wait_fd(done.as_raw_fd(), 1, false);
+        drop(asked);
+        request_in_time()?;
+        return match from.try_recv() {
+            Ok(x) if heard == Some(true) => Ok(x),
+            _ => terr(tr("the calculation was stopped", "obliczenie zostało przerwane")),
+        };
+    }
+    Ok(work())
+}
+// Wątków jest kilka, a reszta pracy czeka w kolejce: fala logowań nie zajmie całej pamięci ani rdzenia serwera.
+#[cfg(all(unix, not(sowa_mini)))]
+fn workers(job: Box<dyn FnOnce() + Send>) {
+    use std::sync::{mpsc, Arc, Mutex, OnceLock};
+    type Job = Box<dyn FnOnce() + Send>;
+    static QUEUE: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
+    let queue = QUEUE.get_or_init(|| {
+        let (to, from) = mpsc::channel::<Job>();
+        let from = Arc::new(Mutex::new(from));
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get() - 1).clamp(1, 4) {
+            let from = from.clone();
+            let next = move || from.lock().ok().and_then(|q| q.recv().ok());
+            let _ = std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
+                while let Some(job) = next() {
+                    job();
+                }
+            });
+        }
+        Mutex::new(to)
+    });
+    // Gdy system nie dał ani jednego wątku, praca wraca i liczy się na miejscu.
+    let left = queue.lock().map(|q| q.send(job));
+    if let Ok(Err(mpsc::SendError(job))) = left {
+        job();
+    }
+}
+
+const PRIMES: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+fn sha256(parts: &[&[u8]]) -> [u8; 32] {
+    let mut b = parts.concat();
+    let bits = b.len() as u64 * 8;
+    b.push(128);
+    while b.len() % 64 != 56 {
+        b.push(0);
+    }
+    b.extend(bits.to_be_bytes());
+    let mut s = [0x6a09e667u32, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    for c in b.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for (x, c) in w.iter_mut().zip(c.chunks_exact(4)) {
+            *x = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
+        }
+        for i in 16..64 {
+            let (x, y) = (w[i - 15], w[i - 2]);
+            let (x, y) = (x.rotate_right(7) ^ x.rotate_right(18) ^ x >> 3, y.rotate_right(17) ^ y.rotate_right(19) ^ y >> 10);
+            w[i] = w[i - 16].wrapping_add(x).wrapping_add(w[i - 7]).wrapping_add(y);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = s;
+        for (k, w) in PRIMES.iter().zip(w) {
+            let t = h.wrapping_add(e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25));
+            let t = t.wrapping_add(e & f ^ !e & g).wrapping_add(*k).wrapping_add(w);
+            let u = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add(a & b ^ a & c ^ b & c);
+            (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(t), c, b, a, t.wrapping_add(u));
+        }
+        for (x, y) in s.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *x = x.wrapping_add(y);
+        }
+    }
+    let mut out = [0; 32];
+    for (o, x) in out.chunks_exact_mut(4).zip(s) {
+        o.copy_from_slice(&x.to_be_bytes());
+    }
+    out
+}
+// PBKDF2-HMAC-SHA256 z jednym powtórzeniem: tyle potrzebuje scrypt.
+fn spread(password: &[u8], salt: &[u8], n: usize) -> Vec<u8> {
+    let mut key = [0; 64];
+    if password.len() > 64 {
+        key[..32].copy_from_slice(&sha256(&[password]));
+    } else {
+        key[..password.len()].copy_from_slice(password);
+    }
+    let (inner, outer) = (key.map(|x| x ^ 54), key.map(|x| x ^ 92));
+    let mut out = vec![];
+    let mut i = 1u32;
+    while out.len() < n {
+        out.extend(sha256(&[&outer, &sha256(&[&inner, salt, &i.to_be_bytes()])]));
+        i += 1;
+    }
+    out.truncate(n);
+    out
+}
+type Block = [u32; 16];
+// Salsa20/8 na x ^ y.
+#[inline(always)]
+fn salsa(x: &mut Block, y: &Block) {
+    for (a, b) in x.iter_mut().zip(y) {
+        *a ^= b;
+    }
+    let mut z = *x;
+    for _ in 0..4 {
+        for [a, b, c, d] in [[0, 4, 8, 12], [5, 9, 13, 1], [10, 14, 2, 6], [15, 3, 7, 11], [0, 1, 2, 3], [5, 6, 7, 4], [10, 11, 8, 9], [15, 12, 13, 14]] {
+            z[b] ^= z[a].wrapping_add(z[d]).rotate_left(7);
+            z[c] ^= z[b].wrapping_add(z[a]).rotate_left(9);
+            z[d] ^= z[c].wrapping_add(z[b]).rotate_left(13);
+            z[a] ^= z[d].wrapping_add(z[c]).rotate_left(18);
+        }
+    }
+    for (a, b) in x.iter_mut().zip(z) {
+        *a = a.wrapping_add(b);
+    }
+}
+// BlockMix z `x`, a z `old` najpierw x ^= old. W wyniku stoją bloki parzyste, a po nich nieparzyste.
+fn mix(x: &mut [Block], old: Option<&[Block]>, out: &mut [Block]) {
+    if let Some(old) = old {
+        for (a, b) in x.iter_mut().zip(old) {
+            for (a, b) in a.iter_mut().zip(b) {
+                *a ^= b;
+            }
+        }
+    }
+    let half = x.len() / 2;
+    let mut t = x[x.len() - 1];
+    for (i, b) in x.iter().enumerate() {
+        salsa(&mut t, b);
+        out[i / 2 + i % 2 * half] = t;
+    }
+}
+fn scrypt(password: &[u8], salt: &[u8], log: u32, r: usize, p: usize) -> [u8; 32] {
+    let n = 1usize << log;
+    let mut b = spread(password, salt, p * r * 128);
+    let mut memory = vec![[0u32; 16]; n * r * 2];
+    let (mut x, mut y) = (vec![[0u32; 16]; r * 2], vec![[0u32; 16]; r * 2]);
+    for part in b.chunks_exact_mut(r * 128) {
+        for (x, c) in x.iter_mut().flatten().zip(part.chunks_exact(4)) {
+            *x = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+        }
+        for old in memory.chunks_exact_mut(r * 2) {
+            old.copy_from_slice(&x);
+            mix(&mut x, None, &mut y);
+            std::mem::swap(&mut x, &mut y);
+        }
+        for _ in 0..n {
+            let j = x[r * 2 - 1][0] as usize % n * r * 2;
+            mix(&mut x, Some(&memory[j..j + r * 2]), &mut y);
+            std::mem::swap(&mut x, &mut y);
+        }
+        for (x, c) in x.iter().flatten().zip(part.chunks_exact_mut(4)) {
+            c.copy_from_slice(&x.to_le_bytes());
+        }
+    }
+    let mut out = [0; 32];
+    out.copy_from_slice(&spread(password, &b, 32));
+    out
+}
 // ---------- wiersze (terminal) ----------
 
 // Wiersze z pliku albo z wejścia programu, czytane po kawałku: pamięci starcza na najdłuższy wiersz.
@@ -10181,27 +10419,6 @@ mod tcp {
         }
         if out.is_empty() { Err(t!("{} has no certificate", "w {} nie ma certyfikatu", path)) } else { Ok(out) }
     }
-    fn unbase64(t: &str) -> Option<Vec<u8>> {
-        let (mut out, mut bits, mut n) = (vec![], 0u32, 0);
-        for b in t.bytes().filter(|b| !b.is_ascii_whitespace() && *b != b'=') {
-            let x = match b {
-                b'A'..=b'Z' => b - b'A',
-                b'a'..=b'z' => b - b'a' + 26,
-                b'0'..=b'9' => b - b'0' + 52,
-                b'+' => 62,
-                b'/' => 63,
-                _ => return None,
-            };
-            bits = bits << 6 | x as u32;
-            n += 6;
-            if n >= 8 {
-                n -= 8;
-                out.push((bits >> n) as u8);
-            }
-        }
-        Some(out)
-    }
-
     fn tls(host: &str, ca: Option<Vec<Vec<u8>>>) -> Res<Box<dyn Tls>> {
         #[cfg(all(target_os = "macos", not(sowa_openssl)))]
         return mac_tls::new(host, ca);

@@ -2,7 +2,8 @@
 // pilnuje tylko tych kolekcji, żeby dwa zapytania po przeczytaniu tej samej wartości nie wysłały tego
 // samego dwa razy. Wynik może zawierać za dużo, ale nigdy za mało.
 //
-// `clock.sleep` liczy się jak wysłanie, bo w czasie snu serwer też obsługuje inne zapytania.
+// `clock.sleep`, `password_hash` i `password_matches` liczą się jak wysłanie, bo serwer obsługuje w tym czasie
+// inne zapytania.
 //
 // Każda funkcja ma podsumowanie: czy może coś wysłać, co może zapisać i co może zapisać po wysłaniu.
 // Rekurencję rozwiązuje punkt stały. Instrukcje idą w kolejności wykonania ze stanem „już mogło wyjść”.
@@ -298,6 +299,12 @@ impl<'a> Walk<'a> {
                             _ => self.expr(&a.value, c),
                         };
                     }
+                }
+                // W serwerze hasło liczy osobny wątek, a inne zapytania idą dalej, więc to też czekanie.
+                if !user && (name == "password_hash" || name == "password_matches") {
+                    self.sum.sends = true;
+                    self.sends = true;
+                    return true;
                 }
                 let Some(g) = self.sums.get(name).cloned() else { return c };
                 self.sum.late.add(if c { &g.writes } else { &g.late });
