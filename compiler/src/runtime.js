@@ -1016,6 +1016,10 @@ async function $run_main(main, names, specs, root) {
 function $check(v, src, line) {
   if (v !== true) throw new $Fail($t(`${src}\n    result: ${$show(v)}`, `${src}\n    wynik: ${$show(v)}`));
 }
+// Krok testu, który z definicji nic nie zwraca.
+function $check_done(v, src, line) {
+  if (v !== undefined) $check(v, src, line);
+}
 function $check_eq(a, b, src, line) {
   if (!$eq(a, b)) throw new $Fail($t(`${src}\n    left side:  ${$show(a)}\n    right side: ${$show(b)}`, `${src}\n    lewa strona:  ${$show(a)}\n    prawa strona: ${$show(b)}`));
 }
