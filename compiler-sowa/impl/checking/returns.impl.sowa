@@ -1,0 +1,128 @@
+fn open_ends(steps: List<Stmt>) -> List<Stmt>
+  var out = []
+  for s in steps
+    out = ends(s)
+    // Dalej program już nie dojdzie.
+    if len(out) == 0
+      return []
+  return out
+
+fn ends(s: Stmt) -> List<Stmt>
+  match s
+    ReturnStmt _ => return []
+    IfStmt x =>
+      match x.otherwise
+        Body b => return open_ends(x.then) + open_ends(b.steps)
+        NoBody => return [s]
+    MatchStmt x =>
+      var out = []
+      for a in x.arms
+        out = out + open_ends(a.body)
+      return out
+    WhileStmt x =>
+      // Pętli nie da się przerwać, więc z `while true` wychodzi tylko `return`.
+      match x.cond.kind
+        BoolLit b =>
+          if b.value
+            return []
+          return [s]
+        _ => return [s]
+    _ => return [s]
+
+fn returns_value(steps: List<Stmt>) -> Bool
+  return len(steps.filter(s => gives_value(s))) > 0
+
+fn gives_value(s: Stmt) -> Bool
+  match s
+    ReturnStmt x => return x.value is Expr
+    IfStmt x =>
+      match x.otherwise
+        Body b => return returns_value(x.then) || returns_value(b.steps)
+        NoBody => return returns_value(x.then)
+    ForStmt x => return returns_value(x.body)
+    WhileStmt x => return returns_value(x.body)
+    MatchStmt x => return len(x.arms.filter(a => returns_value(a.body))) > 0
+    _ => return false
+
+fn must_return(s: State, steps: List<Stmt>, what: Text) -> State
+  var out = s
+  for step in open_ends(steps)
+    reason = why_open(s, step)
+    if reason.en != ""
+      out = err(out, step_line(step), Text(en: what.en + ", but " + reason.en, pl: what.pl + ", ale " + reason.pl))
+  return out
+
+// Pusty tekst: linia ma już swój błąd, „wynik tego warunku ginie”.
+fn why_open(s: State, step: Stmt) -> Text
+  match step
+    ExprStmt x =>
+      if s.owner != "" && is_condition(x.value)
+        return names.both("")
+      if has_result(s, x.value)
+        return Text(
+          en: "the result of this line is lost: write `return` before it",
+          pl: "wynik tej linii ginie: napisz przed nią `return`",
+        )
+    IfStmt _ => return Text(
+      en: "it ends without `return` when the condition of this `if` is false",
+      pl: "gdy warunek tego `if` nie jest spełniony, kończy się bez `return`",
+    )
+    ForStmt _ => return after_loop()
+    WhileStmt _ => return after_loop()
+    _ => return ends_here()
+  return ends_here()
+
+fn after_loop() -> Text
+  return Text(en: "it ends without `return` after this loop", pl: "po tej pętli kończy się bez `return`")
+
+fn ends_here() -> Text
+  return Text(en: "it ends here without `return`", pl: "tu kończy się bez `return`")
+
+// Czy linia z samym wyrażeniem daje wartość, którą warto zwrócić. Metody uprawnień często jej nie mają.
+fn has_result(s: State, e: Expr) -> Bool
+  match e.kind
+    Call c =>
+      match names.find_fn(s.env, c.name)
+        names.FnEntry f => return f.decl.result is TypeExpr
+        NoKey => return true
+    MethodCall m => return m.name == "map" || m.name == "filter"
+    TryOp t => return has_result(s, t.value)
+    _ => return true
+
+fn step_line(s: Stmt) -> Int
+  match s
+    SetStmt x => return x.line
+    ReturnStmt x => return x.line
+    ExprStmt x => return x.line
+    IfStmt x => return x.line
+    ForStmt x => return x.line
+    WhileStmt x => return x.line
+    MatchStmt x => return x.line
+
+fn must_end(s: State, steps: List<Stmt>) -> State
+  var out = s
+  for step in open_ends(steps)
+    out = err(out, step_line(step), Text(
+      en: "the block after `or` must end with return",
+      pl: "blok po `or` musi zakończyć się return",
+    ))
+  return out
+
+fn empty_return(s: State, line: Int) -> State
+  owner = s.lambda.owner
+  if always_gives(owner)
+    return err(s, line, Text(
+      en: "return without a value, but a lambda in " + owner + " must return one: write return <value>",
+      pl: "return bez wartości, a lambda w " + owner + " ma ją zwrócić: napisz return <wartość>",
+    ))
+  if s.lambda.depth > 0
+    return s
+  shape = s.result as TypeExpr or return s
+  text = names.type_text(shape)
+  return err(s, line, Text(
+    en: "return without a value, but the function returns " + text + ": write return <value>",
+    pl: "return bez wartości, a funkcja zwraca " + text + ": napisz return <wartość>",
+  ))
+
+fn always_gives(name: String) -> Bool
+  return contains(["map", "filter", "sort_by", "group_by", "serve"], name)

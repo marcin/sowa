@@ -24,6 +24,19 @@ fn apply_discount(total: Money, pct: Percent) -> Money
   return total - total * pct / 100
 ```
 
+Jeśli funkcja ma `->`, każda droga przez nią kończy się `return`. Droga bez `return` to błąd kompilacji:
+
+```
+fn discount(total: Money) -> Money
+  if total > 100         // błąd: gdy warunek nie jest spełniony, nie ma `return`
+    return total / 10
+
+fn twice(n: Int) -> Int
+  n * 2                  // błąd: wynik tej linii ginie
+```
+
+Tak samo kończy się blok w lambdzie, która ma coś zwrócić, np. w `map` i `filter`, oraz blok po `or`. Po `while true` nie trzeba nic dopisywać, bo z tej pętli wychodzi tylko `return`.
+
 Warunek w osobnej linii funkcji, np. `total > 0`, to błąd kompilacji, bo jego wynik ginie. Trzeba go zwrócić przez `return` albo użyć w `if`. W `test` i w `example` na kilka linii taka linia jest [sprawdzeniem](#test-z-kilku-kroków-test).
 
 ### Typy z warunkami

@@ -350,7 +350,118 @@ b2 = { type = "Http", fake = "dobra" }
     const WEB_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\" }\n";
     const WEB_CODE: &str = "fn main(web: Server)\n  web.serve(req => handle(req))\n\nfn handle(req: Request) -> Response\n  return Accepted\n";
 
+    // Drogi bez `return`: w funkcji, w lambdzie, w bloku po `or` i w funkcji pomocniczej w tests/.
+    const RETURN_TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\" }\ndb = { type = \"Db\" }\n";
+    const RETURN_SPEC: &str = "type Kolor = Red | Green\ntype Towar\n  cena: Int\ntype BladWierszy = Zly\n\nfn main(web: Server, db: Db)\nfn wartosc(n: Int) -> Int\n";
+    const RETURN_CODE: &str = r#"fn main(web: Server, db: Db)
+  web.serve(req =>
+    if req.path == "/"
+      return
+    zapis(1, db)
+  )
+
+fn wartosc(n: Int) -> Int
+  n * 2
+
+fn wywolanie(n: Int) -> Int | BladWierszy
+  wartosc(n)
+
+fn lista(items: List<Int>) -> List<Int>
+  items.map(x => x + 1)
+
+fn rekord(n: Int) -> Towar
+  Towar(cena: n)
+
+fn warunek(n: Int) -> Bool
+  n > 0
+
+fn bez_wyniku(terminal: Terminal)
+  terminal.write("a")
+
+fn instrukcje(n: Int, terminal: Terminal) -> Int
+  if n == 1
+    terminal.write("a")
+  else
+    if n == 2
+      bez_wyniku(terminal)
+    else
+      var m = n
+      m = m + 1
+
+fn sam_if(n: Int) -> Int
+  if n > 0
+    return n
+
+fn galezie(k: Kolor) -> Int
+  match k
+    Red => 1
+    Green =>
+      if k is Red
+        return 2
+
+fn petle(items: List<Int>, n: Int) -> Int
+  if n == 0
+    for x in items
+      return x
+  else
+    while n > 1
+      return n
+
+fn lambdy(items: List<Int>, n: Int) -> List<Int>
+  a = items.map(x =>
+    if x > 0
+      return x
+  )
+  b = items.filter(x =>
+    y = x + n
+    y * 2
+  )
+  c = sort_by(items, x =>
+    if x > 0
+      return
+    return x
+  )
+  return a + b + c
+
+fn zapis(n: Int, db: Db) -> Int | DbError
+  return db.transaction(tx =>
+    tx.save("a", key: "b", value: n)
+    if n > 0
+      return n
+  )
+
+fn po_or(text: String, terminal: Terminal) -> Int
+  n = parse_int(text) as Int or
+    terminal.write("zła liczba")
+  return n
+
+fn puste(n: Int) -> Towar
+  if n > 0
+    return
+  m = parse_int("1") as Int or return
+  return Towar(cena: m)
+
+fn poprawna(k: Kolor, n: Int) -> Int
+  var i = n
+  while true
+    i = i + 1
+    if i > 10
+      match k
+        Red => return i
+        Green => return n
+"#;
+    const RETURN_TEST: &str = "fn helper(n: Int) -> Int\n  if n > 0\n    return wartosc(n)\n\ntest Pomocnicza\n  helper(1) == 2\n";
+
     const BROKEN: &[(&str, &[(&str, &str)])] = &[
+        (
+            "droga-bez-return",
+            &[
+                ("sowa.toml", RETURN_TOML),
+                ("src/main.sowa", RETURN_SPEC),
+                ("impl/main.impl.sowa", RETURN_CODE),
+                ("tests/main.test.sowa", RETURN_TEST),
+            ],
+        ),
         // W funkcji, także w tests/, wynik warunku ginie. W `example` i w `test` to sprawdzenie, więc nie ma błędu.
         (
             "warunek-w-osobnej-linii",

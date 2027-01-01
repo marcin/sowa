@@ -195,6 +195,26 @@ W teście `twice(x) == 5` w osobnej linii jest sprawdzeniem. W zwykłej funkcji,
 
 - **Inne wyniki, które giną:** `n + 1` albo `contains(xs, 3)` w osobnej linii też nic nie robi. Czy `sowa check` ma zgłaszać każdy pominięty wynik? Własna funkcja może mieć skutki, np. zapisywać do bazy, więc jej wywołanie musiałoby zostać dozwolone.
 
+## Droga bez `return` to błąd (2027-01-01)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#funkcje).
+
+### Problem
+
+Funkcja `twice(n: Int) -> Int` z samą linią `n * 2` przechodziła `sowa check`, tak samo jak funkcja z `return` tylko w `if`. Program przerywał się dopiero w działaniu albo wypisywał „(brak wartości)”. Sygnatura obiecywała wynik, a właśnie sygnaturę czyta człowiek.
+
+### Decyzja
+
+Jeśli funkcja ma `->`, każda droga przez nią kończy się `return`. To samo dotyczy bloku po `or` i bloku w lambdzie, która ma coś zwrócić: w `map`, `filter`, `sort_by`, `group_by` i `serve` zawsze, a w `transaction` wtedy, gdy gdzieś zwraca wartość. Komunikat wskazuje ostatnią linię takiej drogi i mówi, kiedy program do niej trafia.
+
+`return` bez wartości jest błędem przy każdym typie wyniku. Wcześniej kompilator sprawdzał to tylko dla typów wbudowanych.
+
+### Odrzucone
+
+- **Wynikiem jest ostatnia linia**, jak w Ruście i w Rubym. Byłyby dwa sposoby zwracania wartości, a czytelnik musiałby wiedzieć, która linia jest ostatnia. Zapomniany `return` w `if` i tak by został.
+- **Ostrzeżenie zamiast błędu.** Taki program nie ma poprawnego wyniku, więc nie ma czego przepuszczać.
+- **Wyjątek dla funkcji, która zwraca tylko błąd** (`-> FileError` i puste `return`, gdy się udało). Sygnatura mówiłaby, że wynikiem jest zawsze błąd. Sukces ma swoją nazwę, np. `FileSaved | FileError`.
+
 ## Wartość w `html"…"` według miejsca (2027-01-01)
 
 **Stan: zrobione.** Reguły: [compiler/README.md](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji), „Literał `html"..."`”.

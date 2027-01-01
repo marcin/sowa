@@ -46,7 +46,7 @@ kompilator w Ruście uruchom wtedy z `SOWA_LANG=pl`.
 | `load` | czyta `sowa.toml`, źródła, biblioteki i `docs/` | `project.rs`, `library.rs`, `gitlib.rs`, `rustlib.rs`, `dirs.rs`, `toml.rs` |
 | `syntax` | tekst → drzewo (`tree.sowa`), miejsca wartości w `html"..."` | `lexer.rs`, `parser.rs`, `html.rs` |
 | `names` | co znaczy nazwa: typy, funkcje, uprawnienia | `env.rs` |
-| `checking` | błędy i uwagi: typy, uprawnienia, czekanie w transakcji, opisy, testy | `check.rs`, `waits.rs`, `codegen.rs` |
+| `checking` | błędy i uwagi: typy, uprawnienia, czekanie w transakcji, drogi bez `return`, opisy, testy | `check.rs`, `waits.rs`, `returns.rs`, `codegen.rs` |
 | `docslock` | które opisy człowiek już przejrzał | `docslock.rs` |
 | `facts` | małe pytania o drzewo i stałe, z których korzysta generator | `codegen_rs.rs`, `runtime.rs` |
 | `moves` | który odczyt zmiennej jest ostatni, więc zabiera wartość zamiast ją kopiować | `moves.rs` |

@@ -11,6 +11,7 @@ use crate::library;
 use crate::moves::expr_names;
 use crate::only;
 use crate::project::{MdFile, Project};
+use crate::returns::{open_ends, returns_value};
 use crate::runtime::{own_name, RESPONSES};
 use crate::toml::Value;
 use crate::waits;
@@ -183,6 +184,9 @@ fn scope(ps: &[Param]) -> Scopes {
     sc
 }
 
+// Lambda w tych funkcjach i metodach zawsze ma coś zwrócić.
+const GIVES: [&str; 5] = ["map", "filter", "sort_by", "group_by", "serve"];
+
 // Porównanie, `is` albo warunek z `&&`, `||` i `not`.
 fn is_condition(e: &Expr) -> bool {
     match &e.kind {
@@ -272,6 +276,9 @@ pub fn check(p: &Project, env: &Env, bun: bool) -> (Vec<Diag>, Vec<Diag>) {
                         ck.body = Some(body);
                         ck.matched.clear();
                         ck.block(body, &mut sc, f, d);
+                        if let Some(t) = &d.ret {
+                            ck.must_return(body, &t!("{} returns {}", "{} zwraca {}", d.name, t), f, d);
+                        }
                         ck.body = None;
                         ck.unused(&mut sc, f, true);
                     }
@@ -1175,17 +1182,12 @@ impl<'a> Ck<'a> {
                 }
             }
             Stmt::Return { expr, line } => {
-                let value = d.ret.as_ref().map(|t| t.to_string()).filter(|t| {
-                    let first = t.split(['|', '(']).next().unwrap_or("").trim();
-                    ["Int", "Float", "Money", "String", "Bool", "Date", "DateTime", "Bytes", "Html"].contains(&first) || first.starts_with("List<") || first.starts_with("Map<")
-                });
-                if let (None, Some(t)) = (expr, value) {
-                    self.err(&f.path, *line, t!("return without a value, but the function returns {t}: write return <value>", "return bez wartości, a funkcja zwraca {t}: napisz return <wartość>"));
-                }
                 if let Some(e) = expr {
                     self.expr(e, sc, f, d);
                     self.want_ret(e, sc, d);
                     self.ret_fits(e, *line, sc, f, d);
+                } else {
+                    self.empty_return(*line, f, d);
                 }
             }
             Stmt::Expr { expr, line } => {
@@ -1264,6 +1266,43 @@ impl<'a> Ck<'a> {
                 }
                 self.exhaustive(subjects, arms, *line, sc, f);
             }
+        }
+    }
+
+    // `return` bez wartości w funkcji z wynikiem albo w lambdzie, która ma coś zwrócić.
+    fn empty_return(&mut self, line: usize, f: &SourceFile, d: &FnDecl) {
+        let m = match (&self.inside, &d.ret) {
+            (Some((_, of)), _) if GIVES.contains(&of.as_str()) => {
+                t!("return without a value, but a lambda in {of} must return one: write return <value>", "return bez wartości, a lambda w {of} ma ją zwrócić: napisz return <wartość>")
+            }
+            (None, Some(t)) => t!("return without a value, but the function returns {t}: write return <value>", "return bez wartości, a funkcja zwraca {t}: napisz return <wartość>"),
+            _ => return,
+        };
+        self.err(&f.path, line, m);
+    }
+
+    // Blok, który ma coś zwrócić, kończy się przez `return` na każdej drodze. what: kto zwraca, np. „twice zwraca Int”.
+    fn must_return(&mut self, b: &[Stmt], what: &str, f: &SourceFile, d: &FnDecl) {
+        for s in open_ends(b) {
+            let why = match s {
+                // Ma już swój błąd: „wynik tego warunku ginie”.
+                Stmt::Expr { expr, .. } if !d.name.is_empty() && is_condition(expr) => continue,
+                Stmt::Expr { expr, .. } if self.has_result(expr) => tr("the result of this line is lost: write `return` before it", "wynik tej linii ginie: napisz przed nią `return`"),
+                Stmt::If { .. } => tr("it ends without `return` when the condition of this `if` is false", "gdy warunek tego `if` nie jest spełniony, kończy się bez `return`"),
+                Stmt::For { .. } | Stmt::While { .. } => tr("it ends without `return` after this loop", "po tej pętli kończy się bez `return`"),
+                _ => tr("it ends here without `return`", "tu kończy się bez `return`"),
+            };
+            self.err(&f.path, s.line(), t!("{}, but {}", "{}, ale {}", what, why));
+        }
+    }
+
+    // Czy linia z samym wyrażeniem daje wartość, którą warto zwrócić. Metody uprawnień często jej nie mają.
+    fn has_result(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Call { name, .. } => self.env.fns.get(name).is_none_or(|i| i.decl().ret.is_some()),
+            ExprKind::Method { name, .. } => matches!(name.as_str(), "map" | "filter"),
+            ExprKind::Try(e) => self.has_result(e),
+            _ => true,
         }
     }
 
@@ -2387,8 +2426,14 @@ impl<'a> Ck<'a> {
                         self.want_ret(v, sc, d);
                         self.ret_fits(v, e.line, sc, f, d);
                     }
-                    Some(Alt::Block(b)) => self.block(b, sc, f, d),
-                    _ => {}
+                    Some(Alt::Block(b)) => {
+                        self.block(b, sc, f, d);
+                        for s in open_ends(b) {
+                            self.err(&f.path, s.line(), tr("the block after `or` must end with return", "blok po `or` musi zakończyć się return"));
+                        }
+                    }
+                    Some(Alt::Return(None)) => self.empty_return(e.line, f, d),
+                    None => {}
                 }
             }
             ExprKind::With { e: x, fields } => {
@@ -2609,7 +2654,13 @@ impl<'a> Ck<'a> {
         let outside = self.inside.replace((sc.s.len() - 1, name.to_string()));
         match body {
             LambdaBody::Expr(x) => self.expr(x, sc, f, d),
-            LambdaBody::Block(b) => self.block(b, sc, f, d),
+            LambdaBody::Block(b) => {
+                self.block(b, sc, f, d);
+                // Transakcja może nie mieć wyniku.
+                if GIVES.contains(&name) || returns_value(b) {
+                    self.must_return(b, &t!("a lambda in {} must return a value", "lambda w {} ma zwrócić wartość", name), f, d);
+                }
+            }
         }
         self.each = outer;
         self.inside = outside;
