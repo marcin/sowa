@@ -110,6 +110,8 @@ struct State {
     // Otwarte teraz i najwięcej naraz.
     now: usize,
     most: usize,
+    // Numery zamkniętych połączeń.
+    gone: Vec<usize>,
 }
 struct Far {
     port: u16,
@@ -129,7 +131,10 @@ impl Far {
                     s.most = s.most.max(s.now);
                     drop(s);
                     let _ = Far::one(i, c, &state);
-                    state.0.lock().unwrap().now -= 1;
+                    let mut s = state.0.lock().unwrap();
+                    s.now -= 1;
+                    s.gone.push(i);
+                    drop(s);
                     state.1.notify_all();
                 });
             }
@@ -293,7 +298,10 @@ fn polaczenia() {
         assert_eq!(got, (1..=16).collect::<Vec<_>>());
         // Serwer zerwał bezczynne połączenie: następne żądanie bierze inne albo łączy się od nowa.
         for _ in 0..12 {
-            assert_eq!((now(&srv, "/ask/bye"), now(&srv, "/ask/e")), ("BYE".into(), "E".into()));
+            assert_eq!(now(&srv, "/ask/bye"), "BYE");
+            // Odpowiedź przychodzi przed zamknięciem połączenia, a do tej chwili wygląda ono na dobre.
+            far.until("zerwane połączenie", |s| s.came.iter().rfind(|(w, _)| w == "bye").is_some_and(|(_, i)| s.gone.contains(i)));
+            assert_eq!(now(&srv, "/ask/e"), "E");
         }
     }
 }
