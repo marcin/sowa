@@ -204,13 +204,13 @@ sowa add https://github.com/sowalang/postgres
 | [`soos`](https://github.com/sowalang/soos) | mały system operacyjny, prototyp: program do uruchomienia, a nie biblioteka do dodania |
 | [`postgres`](https://github.com/sowalang/postgres) | klient bazy PostgreSQL: zapytania, transakcje i hurtowe wstawianie |
 | [`crypto`](https://github.com/sowalang/crypto) | skróty, podpisy i tokeny JWT, tylko z algorytmami, które według dzisiejszej wiedzy oprą się komputerom kwantowym; jeszcze bez niezależnego audytu |
-| [`dates`](https://github.com/sowalang/dates) | terminy, różnice dat i strefy czasowe |
+| [`time`](https://github.com/sowalang/time) | terminy, różnice dat i strefy czasowe |
 | [`pdf`](https://github.com/sowalang/pdf) | pliki PDF, np. faktury i raporty |
 | [`search`](https://github.com/sowalang/search) | wyszukiwanie w tekstach, które zna polską odmianę i poprawia literówki |
 | [`iban`](https://github.com/sowalang/iban) | sprawdza i zapisuje numery rachunków bankowych |
 | [`slownie`](https://github.com/sowalang/slownie) | liczby i kwoty słownie po polsku |
 
-Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `dates` i `pdf` wymagają Sowy nowszej niż 0.3.0. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
+Wszystkie biblioteki mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `time` i `pdf` wymagają Sowy nowszej niż 0.3.0. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
 
 ## Dokumentacja
 

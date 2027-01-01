@@ -312,7 +312,7 @@ Reguły:
 - **Nie ma `NaN` ani nieskończoności.** Dzielenie przez zero i wynik poza zakresem to błąd programu, tak jak przy `Int`.
 - **`to_string` nie używa wykładnika** i daje najkrótszy zapis: `3.0` to `3`, a `0.1 + 0.2` w `Float` to `0.30000000000000004`. Do podanej liczby miejsc zaokrągla `round(x, 2)`, połówki od zera.
 - **`min(a, b)` i `max(a, b)`** dają mniejszą i większą z dwóch liczb. `Int` obok kwoty albo `Float` zamienia się tak jak przy `+`, więc przy cenie 2,50 `max(price, 3) / 4` to 0,75, a nie 0. `Money` z `Float` to błąd kompilacji. Największą liczbę z listy znajduje pętla z `best = max(best, x)`.
-- **Tekst na datę** zamienia `parse_date`. Przyjmuje `RRRR-MM-DD` i zwraca `Date | NotADate`, także dla dnia, którego nie ma w kalendarzu (`2023-02-29`). Dni dodaje i odejmuje biblioteka [`dates`](https://github.com/sowalang/dates), a `+` i `-` na datach to błąd kompilacji.
+- **Tekst na datę** zamienia `parse_date`. Przyjmuje `RRRR-MM-DD` i zwraca `Date | NotADate`, także dla dnia, którego nie ma w kalendarzu (`2023-02-29`). Dni dodaje i odejmuje biblioteka [`time`](https://github.com/sowalang/time), a `+` i `-` na datach to błąd kompilacji.
 - **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`, także gdy liczba jest poza zakresem, więc `n = try parse_int(text)` przekazuje błąd wyżej (zob. [Błędy](#błędy)).
 - **Tekst na listę liczb** zamienia `parse_ints`: `parse_ints("3 10\n-7")` to `[3, 10, -7]`. Liczby całkowite rozdzielają odstępy i końce wierszy. Pusty tekst daje `[]`, a gdy choć jedno słowo nie jest taką liczbą, wynik to `NotANumber`.
 

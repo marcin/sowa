@@ -728,9 +728,9 @@ Funkcja z programu, która ma taką samą nazwę, ma pierwszeństwo, więc istni
 | `words(text)` i pętla z `parse_int` | pętla wraca do każdego programu, a lista słów zajmuje więcej pamięci niż same liczby |
 | `parse_ints` na `Bytes` | druga postać tej samej funkcji. Kawałek z `chunks` zamienia na tekst `to_text` |
 
-## Biblioteka `dates` (2027-01-01)
+## Biblioteka `time` (2027-01-01)
 
-**Stan: pierwsza wersja czeka na przegląd** w [sowalang/dates](https://github.com/sowalang/dates). Ma dodawanie dni i miesięcy, różnicę dat, dzień tygodnia, sekundy od 1970 roku i strefy czasowe.
+**Stan: pierwsza wersja** jest w [sowalang/time](https://github.com/sowalang/time). Ma dodawanie dni i miesięcy, różnicę dat, dzień tygodnia, sekundy od 1970 roku i strefy czasowe.
 
 ### Problem
 
@@ -739,10 +739,11 @@ Termin płatności jest w każdej fakturze, a `issued_on + 14` i `paid_on - due_
 ### Decyzja
 
 - **Biblioteka, a nie kompilator.** Według [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01) nic tu nie wymaga uprawnienia ani wiedzy kompilatora.
-- **Funkcje z nazwą jednostki:** `dates.add_days(issued_on, 14)`, `dates.days_between(due_on, paid_on)`. Czytający nie musi wiedzieć, czy 14 to dni, czy sekundy.
+- **Funkcje z nazwą jednostki:** `time.add_days(issued_on, 14)`, `time.days_between(due_on, paid_on)`. Czytający nie musi wiedzieć, czy 14 to dni, czy sekundy.
 - **Data spoza lat 0–9999 to błąd programu**, jak za duża liczba, a nie wariant w wyniku. Inaczej każdy termin płatności wymagałby `or`.
 - **`add_months` z 31 stycznia daje 28 lutego**, czyli ostatni dzień miesiąca, tak jak w Javie i w PostgreSQL.
 - **Przy zmianie czasu `to_utc` nie zwraca błędu.** Z powtórzonej godziny bierze pierwszą, a pominiętą przesuwa do przodu, tak jak Java i kalendarze (RFC 5545).
+- **Nazwa `time`:** obejmuje daty, godziny i strefy, a tak samo nazywają się biblioteki do czasu w wielu językach. Koszt: w aplikacji zmienna i parametr nie mogą nazywać się `time`. Pole rekordu może.
 - **Dane stref są w bibliotece**, z całą historią z bazy IANA. Program daje ten sam wynik na każdym komputerze i nie potrzebuje uprawnienia do plików systemu.
 
 ### Odrzucone
@@ -754,7 +755,8 @@ Termin płatności jest w każdej fakturze, a `issued_on + 14` i `paid_on - due_
 | wariant dla godziny pominiętej i powtórzonej | dotyczy dwóch godzin w roku, a obsługi wymagałby przy każdym wywołaniu. Można go dodać jako drugą funkcję |
 | strefy z plików systemu | wynik zależałby od komputera, a program potrzebowałby dostępu do `/usr/share/zoneinfo`, którego nie ma np. w Windows |
 | tylko zmiany od 1970 roku | dane byłyby mniejsze o ok. 30%, ale dawne daty, np. urodzenia, miałyby po cichu zły czas |
-| nazwa `date` albo `time` | tak nazywa się wiele zmiennych, a nazwa biblioteki nie może się z nimi powtarzać |
+| nazwa `dates` | nie mówi o godzinach ani strefach, a też blokuje zmienną, np. listę dat |
+| nazwa `datetime` | nie blokuje częstej zmiennej, ale jest dłuższa w każdym wywołaniu |
 
 ### Otwarte pytania
 
