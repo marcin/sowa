@@ -25,6 +25,7 @@ fn enough_skates(club: Club, changes: List<Change>) -> List<Bool>(len(value) == 
   example enough_skates(Club(sizes: 2, pairs: 1, spare: 0), [Change(foot: 3, people: 1)]) == NoSuchFoot
   // Zapas większy niż liczba rozmiarów: żadna stopa nie ma wszystkich pasujących łyżew.
   example enough_skates(Club(sizes: 2, pairs: 1, spare: 5), [Change(foot: 1, people: 1)]) == NoSuchFoot
+  example enough_skates(Club(sizes: 2, pairs: 1000000000, spare: 999999999999999), [Change(foot: 1, people: 1)]) == NoSuchFoot
 
 fn joining(people: List<Int(value >= 0 && value <= 1000)>) -> List<Change>
   desc Po jednej zmianie na rozmiar stopy, od rozmiaru 1.
