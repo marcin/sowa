@@ -152,11 +152,15 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 
 - [Faktury](examples/invoices/): mały projekt, od którego najlepiej zacząć.
 - [Tetris](examples/tetris/) i [mapa z Dooma](https://github.com/sowalang/doom): w oknie, a Tetris także w przeglądarce.
+- [Tasman](https://github.com/sowalang/tasman1), gra logiczna z 1995 roku przepisana z Turbo Pascala: w oknie na macOS i w przeglądarce.
 - [Serwer zadań](examples/todobackend/): SQLite, REST API i HTMX.
 - [Klient PostgreSQL](https://github.com/sowalang/postgres) napisany w całości w Sowie.
 - [Aplikacja do faktur z KSeF](examples/fakturownia_web/) razem z [wynikiem `sowa review`](examples/fakturownia_web/PR.md), z którego człowiek ją zatwierdza.
+- [Lista klientów](https://github.com/sowalang/soweb-examples), w której AI proponuje zmiany, a człowiek je zatwierdza.
+- [Sześć zadań z Olimpiady Sztucznej Inteligencji](https://github.com/sowalang/soai-examples), np. rozpoznawanie zaburzeń serca w zapisie EKG.
 - [Trzy zadania z olimpiad informatycznych](examples/oi/): przechodzą wszystkie oficjalne testy, ale dwa przekraczają limit pamięci.
 - [Kompilator Sowy napisany w Sowie](compiler-sowa/docs/compiler.md), który buduje sam siebie.
+- [Prototyp małego systemu operacyjnego](https://github.com/sowalang/soos): nowa wersja programu wchodzi na serwer tylko z podpisem człowieka.
 
 [Wszystkie przykłady](examples/README.md)
 
@@ -184,8 +188,27 @@ Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i 
 
 Bibliotekę może wydać każdy jako repozytorium gita, a `sowa add` [dodaje ją do projektu](docs/libraries.md). Po nazwie widać, co to za biblioteka:
 
-- **Z przedrostkiem `so`:** osobny produkt, który można opisać niezależnie. Na przykład framework do stron WWW to [`soweb`](https://github.com/sowalang/soweb), a system operacyjny nazywałby się `soos`.
+- **Z przedrostkiem `so`:** osobny produkt, który można opisać niezależnie. Na przykład framework do stron WWW to [`soweb`](https://github.com/sowalang/soweb), a mały system operacyjny to [`soos`](https://github.com/sowalang/soos), na razie prototyp.
 - **Bez przedrostka:** biblioteka do jednej znanej rzeczy, nazwana tak jak ona: [`postgres`](https://github.com/sowalang/postgres), `crypto`.
+
+Dotychczasowe biblioteki z tej organizacji są w tabeli. Dodaje się je, podając adres:
+
+```sh
+sowa add https://github.com/sowalang/postgres
+```
+
+| Biblioteka | Do czego jest |
+|---|---|
+| [`postgres`](https://github.com/sowalang/postgres) | klient bazy PostgreSQL: zapytania, transakcje i hurtowe wstawianie |
+| [`soweb`](https://github.com/sowalang/soweb) | framework webowy, na razie serwer MCP, przez który AI proponuje zmiany, a człowiek je zatwierdza |
+| [`soweb-accounts`](https://github.com/sowalang/soweb-accounts) | konta, logowanie hasłem i sesje w PostgreSQL, jeszcze bez wydania |
+| [`pdf`](https://github.com/sowalang/pdf) | pliki PDF, np. faktury i raporty |
+| [`soai`](https://github.com/sowalang/soai) | uczenie maszynowe: sieci neuronowe, lasy losowe, modele z PyTorcha i filtry obrazu |
+| [`search`](https://github.com/sowalang/search) | wyszukiwanie w tekstach, które zna polską odmianę i poprawia literówki |
+| [`iban`](https://github.com/sowalang/iban) | sprawdza i zapisuje numery rachunków bankowych |
+| [`slownie`](https://github.com/sowalang/slownie) | liczby i kwoty słownie po polsku |
+
+Wszystkie mają wersje 0.x, więc ich funkcje i typy mogą się jeszcze zmienić. `pdf` i `soweb-accounts` wymagają Sowy nowszej niż 0.3.0. Przykłady kodu dla każdej biblioteki są na [sowalang.org/pl/libraries](https://sowalang.org/pl/libraries), a wszystkie repozytoria na [github.com/sowalang](https://github.com/sowalang).
 
 ## Dokumentacja
 
