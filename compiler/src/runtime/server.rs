@@ -1264,9 +1264,15 @@ impl Srv<'_> {
         let mut more = String::new();
         r.set_cookies(o, &mut more)?;
         if code == 303 {
+            let to = o.get("to").map(disp).unwrap_or_default();
+            // Przeglądarka czyta `\` jak `/`, a adres po `//` to inna strona, choć wygląda jak ścieżka w tej aplikacji.
+            if let [b'/' | b'\\', b'/' | b'\\', ..] = to.as_bytes() {
+                return terr(t!("the redirect to {} would leave this site; start a full address with https://",
+                    "przekierowanie na {} prowadzi na inną stronę; pełny adres zacznij od https://", js_quote(&no_query(&to))));
+            }
             // Znaki, które w nagłówku są niedozwolone, w tym koniec wiersza, idą jako %XX.
             more.push_str("Location: ");
-            pct_into(&mut more, &o.get("to").map(disp).unwrap_or_default(), |b| matches!(b, b'!'..=b'~'));
+            pct_into(&mut more, &to, |b| matches!(b, b'!'..=b'~'));
             more.push_str("\r\n");
         }
         if code == 401 {

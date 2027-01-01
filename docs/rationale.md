@@ -469,6 +469,10 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 - **Odpowiedzi serwera z gotowej listy (2026-12-28).** `Created`, `NoContent` i `InternalServerError` nazywają się jak kody HTTP, a nieznana nazwa to błąd kompilacji. Wcześniej nieznany wariant dawał po cichu 500, także `Unavailable` w invoices. Odrzucone:
   - `Response(status: 201, body: …)`: z typu w `src/` nie widać, co serwer może odpowiedzieć,
   - `MethodNotAllowed(allow: List<Method>)`: lista metod powtarzałaby tabelę adresów z `match`. Zła metoda na znanym adresie daje 404. [Zmienione w 2027](rationale-2027.md#nagłówki-i-ciasteczka-2027-01-01), bo wymaga tego MCP.
+- **Przekierowanie na `//inny.example` to błąd programu (2027-01-01).** `design.md` obiecywał, że warunek `starts_with(value, "/")` zatrzyma przekierowanie na inną domenę, a taki adres przez niego przechodził. Teraz odrzuca go serwer, więc w każdym programie ten warunek znaczy to, co widać. Odrzucone:
+  - dłuższy warunek w typie: o `//` i `/\` musiałby pamiętać autor każdego programu i każdy, kto czyta jego `src/`,
+  - zamiana na `/inny.example` albo `/%2Finny.example`: użytkownik trafiałby na nieistniejącą stronę, a w logu nie byłoby dlaczego,
+  - tylko własna domena w każdym `Redirect`: logowanie przez inny serwis i płatności potrzebują pełnego adresu.
 - **`query` jako tekst (2026-12-28).** Czyta się go jak formularz: `req.query as TaskFilter or …`. Odrzucone: `query: Map<String, String>`, bo typ rekordu sprawdza nazwy i wartości, a słownik nie.
 - **`cors` i `static` w `sowa.toml` (2026-12-28).** To, czy obca strona może wołać serwer i jaki katalog widzi świat, zatwierdza człowiek razem z adresem serwera. Odrzucone:
   - nagłówki CORS w programie: agent mógłby otworzyć API w nieczytanym `impl/`, a obsługę `OPTIONS` pisałoby się w każdym programie,

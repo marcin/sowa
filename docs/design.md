@@ -137,7 +137,7 @@ Reguły:
 - **Nazwę pomija się, gdy gałąź jej nie używa:** `SentToKsef => return "w KSeF"`. Nieużywana nazwa to błąd, tak jak przy zmiennych.
 - **Gałąź może mieć blok.** Pod `=>` stoi wtedy blok z wcięciem, zakończony `return`, tak jak po `or`.
 - **Nie ma rozkładania na pola w `match`.** Zamiast `ShowInvoice(number: n) =>` jest `ShowInvoice r =>` i `r.number`. To ten sam zapis co przy rekordach i błędach (`Receipt r => return r`).
-- **Pola mogą mieć warunki**, tak jak parametry: `Redirect(to: String(starts_with(value, "/")))` nie przepuści przekierowania na inną domenę.
+- **Pola mogą mieć warunki**, tak jak parametry: `Redirect(to: String(starts_with(value, "/")))` nie przepuści przekierowania na inną domenę. Adres `//inny.example`, który wygląda jak ścieżka, a prowadzi na inną stronę, [odrzuca serwer](#serwer).
 - **Warunek może dotyczyć wariantu.** Dla wariantu bez danych wystarczy `==`: `Invoice(value.status == Issued)`. Dla wariantu z danymi jest `is`: `Invoice(value.status is SentToKsef)`, tak jak w `if input is not Percent`.
 - **Nazwa wariantu jest unikalna w projekcie, a gdy `src/` ma [katalogi](#katalogi-w-src), to w katalogu.** Tworzenie wartości i `match` używają samej nazwy, bez `Route.`, więc dwa typy z wariantem `NotFound` to błąd kompilacji.
 - **Błędy to też warianty**, więc mogą nieść dane: `KsefRejected(reason: String)`.
@@ -712,6 +712,7 @@ fn handle(req: Request, db: Db) -> Response
 
 - **Rodzaj treści wynika z typu `body`.** `Html` to strona, `String` zwykły tekst, a każda inna wartość wychodzi jako JSON. Nagłówka nikt nie ustawia, więc tekst od użytkownika nie stanie się przez pomyłkę stroną ze skryptem.
 - **Tekst wstawiony do `html"…"` nie stanie się skryptem.** Kompilator zna miejsce każdej wartości na stronie: w treści i w atrybucie zamienia znaki specjalne, w `href` nie przepuszcza `javascript:`, a w `<script>` i `onclick` wartość to błąd `sowa check` ([dokładne reguły](../compiler/README.md#reguły-których-nie-ma-w-specyfikacji)).
+- **Adres przekierowania to ścieżka (`/invoices`) albo pełny adres (`https://inny.example/x`).** Adres, który zaczyna się od `//` albo `/\`, wygląda jak ścieżka, ale przeglądarka przejdzie z nim na inną stronę. Dlatego to błąd programu i kod 500.
 - **Kod jest pisany tak, jakby zapytania szły po jednym.** Między `get` a `save` nie wejdzie inne zapytanie. Następne zaczyna się tylko wtedy, gdy bieżące się skończy albo czeka na `Http`, `Mailer`, `Tcp`, `clock.sleep` lub [skrót hasła](#hasła) ([niżej](#zapytanie-które-czeka-na-sieć)).
 - **Długie liczenie wstrzymuje pozostałe zapytania**, bo program działa w jednym wątku. Wyjątkiem są skróty haseł. Chroni przed tym [`max_request_seconds`](#limity-programu-program-w-sowatoml).
 - **Błąd programu kończy tylko jedno zapytanie.** Klient dostaje kod 500 bez szczegółów, szczegóły trafiają na stderr, a serwer działa dalej. Wyjątkiem jest rekurencja bez końca: w programie z `sowa build` kończy cały program.

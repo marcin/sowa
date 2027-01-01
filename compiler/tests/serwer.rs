@@ -69,6 +69,7 @@ fn handle(req: Request, db: Db) -> Response
     Get,    ["text"]      => return Ok(body: "<b>" + req.query + "</b>")
     Get,    ["search"]    => return search(req.query)
     Get,    ["go"]        => return Redirect(to: "/zażółć?a=1&b= x")
+    Get,    ["go-to"]     => return Redirect(to: req.query)
     Get,    ["500"]       => return InternalServerError(body: "źle")
     Get,    ["502"]       => return BadGateway(body: "obok")
     Get,    ["503"]       => return Unavailable(body: "zajęte")
@@ -224,9 +225,24 @@ fn odpowiedzi() {
             all.push(a);
         }
         raw.push(all);
+        // Przeglądarka czyta `\` jak `/`, więc oba początki prowadzą na inną stronę, choć adres wygląda jak ścieżka.
+        let go = |to: &str| {
+            let a = srv.ask(&format!("GET /go-to?{}", to), "");
+            (a.code, a.get("Location").map(String::from))
+        };
+        for to in ["//inny.example/x", "/\\inny.example", "\\/inny.example", "\\\\inny.example", "//", "//inny.example?haslo=tajne"] {
+            assert_eq!(go(to), (500, None), "{}: {}", name, to);
+        }
+        for to in ["/", "/a//b", "/a\\b", "/?//x", "https://inny.example/x", "x//y", ""] {
+            assert_eq!(go(to), (303, Some(to.into())), "{}: {}", name, to);
+        }
         std::thread::sleep(Duration::from_millis(200));
         // Log bez części adresu po `?`, a błąd programu z miejscem na stderr.
         let (log, err) = (srv.log.lock().unwrap().clone(), srv.err.lock().unwrap().clone());
+        for to in [r#""//inny.example/x""#, r#""/\\inny.example""#, r#""//inny.example?…""#] {
+            assert!(err.contains(&format!("przekierowanie na {} prowadzi na inną stronę", to)), "{}: {}", name, err);
+        }
+        assert!(!err.contains("tajne"), "{}: {}", name, err);
         assert!(log.contains("GET /nie-ma → 404 (") && !log.contains("tajne"), "{}: {}", name, log);
         assert_eq!(log.lines().filter(|l| l.contains(" → ")).count(), log.lines().count(), "{}: {}", name, log);
         assert!(err.contains("Note.text: \"\" nie jest"), "{}: {:?}", name, err);

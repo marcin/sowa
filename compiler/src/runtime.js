@@ -936,6 +936,12 @@ function $mkserver(spec) {
             const res = await handler(req);
             const name = res && res.$v;
             status = $STATUS[name] || 500;
+            // Przeglądarka czyta `\` jak `/`, a adres po `//` to inna strona, choć wygląda jak ścieżka w tej aplikacji.
+            if (name === "Redirect" && /^[\/\\]{2}/.test(res.to)) {
+              status = 500;
+              const to = $show(res.to.replace(/\?.*$/s, "?…"));
+              throw new $TypeErr($t(`the redirect to ${to} would leave this site; start a full address with https://`, `przekierowanie na ${to} prowadzi na inną stronę; pełny adres zacznij od https://`));
+            }
             const headers = { "content-type": "text/html; charset=utf-8" };
             if (name === "Redirect") return new Response("", { status, headers: { location: res.to } });
             const body = res && res.body !== undefined ? (res.body instanceof $Html ? res.body.s : $disp(res.body)) : "";
