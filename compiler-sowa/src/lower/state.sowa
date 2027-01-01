@@ -227,6 +227,7 @@ type Low
   type_list: List<Desc>
   type_count: Int
   ty_ids: Map<String, Int>
+  within: String
   reps: Map<String, Int>
   boxes: Map<String, Int>
   envs: Map<String, Int>
