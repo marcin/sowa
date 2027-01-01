@@ -23,9 +23,10 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      # Akcje mają commit zamiast tagu, bo tag ktoś może przesunąć na inny kod.
       # Głowa PR, nie commit scalenia z main: zatwierdzenie i review dotyczą tego, co jest w PR.
       # fetch-depth 0, bo zatwierdzony commit musi być w repozytorium.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -33,7 +34,7 @@ jobs:
       # Programy z Db wczytują systemowy libsqlite3 przy starcie. Programu sqlite3 używa tests/baza.rs.
       - run: sudo apt-get update -q && sudo apt-get install -yq libsqlite3-dev sqlite3
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -42,7 +43,7 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
 
       # Program z oknem czeka na klatkę przez WebAssembly.Suspending, a Node ma je od wersji 25.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 26
 
@@ -116,17 +117,22 @@ jobs:
               [ -n "$report" ] || continue
               echo
               echo "### $d"
+              # Raport cytuje opisy i teksty z PR. Ramka dłuższa niż wszystkie w nim nie da się z niego zamknąć.
+              fence=$(printf '%s\n' "$report" | { grep -oE '`{3,}' || true; } | sort -r | head -1)\`
+              [ ${#fence} -ge 3 ] || fence='```'
               echo
-              echo '```'
-              echo "$report"
-              echo '```'
+              echo "$fence"
+              printf '%s\n' "$report"
+              echo "$fence"
             done
           } > review.md
           cat review.md
           # GitHub przyjmuje komentarz do 65536 znaków.
           if [ "$(wc -c < review.md)" -gt 60000 ]; then
-            head -c 60000 review.md > r && mv r review.md
-            printf '\n```\n\nRaport ucięty, cały jest w logu joba.\n' >> review.md
+            # Ucięty raport zamyka najdłuższa z ramek. iconv usuwa znak ucięty w połowie.
+            head -c 60000 review.md | { iconv -c -f utf-8 -t utf-8 || true; } > r && mv r review.md
+            fence=$(grep -E '^`{3,}$' review.md | sort -r | head -1)
+            printf '\n%s\n\nRaport ucięty, cały jest w logu joba.\n' "$fence" >> review.md
           fi
           id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)

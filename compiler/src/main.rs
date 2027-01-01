@@ -562,6 +562,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
             _ => rust::Goal::Usual,
         };
         let rustc = rustc.unwrap_or_else(rust::Rustc::find).get()?;
+        ci::built_in_git(&root)?;
         let rust_libs = rustlib::build(&proj, &env, &rustc.0, &rustc.1)?;
         let mut g = codegen_rs::Gen::new(&env);
         let (exe, _lock) = if cmd == "test" {

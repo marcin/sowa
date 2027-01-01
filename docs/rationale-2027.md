@@ -122,3 +122,18 @@ Bez zmian zostaje lista bez takiego typu: `[3, price]` przypisane do zmiennej to
 
 - **Literał zawsze bierze typ sąsiada.** Ta sama lista znaczyła co innego z literałem i ze zmienną, a `sowa check` nic o tym nie mówił.
 - **Literał zostaje sobą także w `at([3, price], 0) / n` i `sum([…]) / n`, gdy wynik ma typ `Int | Money`.** Typ w tym miejscu ma liczba, a nie lista. Dzielenie zaczęłoby ucinać grosze: z 1,50 robiłoby się 1.
+
+## Kto może zatwierdzać (2027-01-01)
+
+**Stan: zrobione.** Opis: [Kto jest na liście](approval.md#kto-jest-na-liście).
+
+`sowa check --ci` czytał CODEOWNERS i `[review] approvers` z wersji, którą sprawdzał. Agent mógł więc dopisać siebie i sam zatwierdzić resztę zmian, a usunięcie `sign = true` wyłączało sprawdzanie. Teraz decyduje lista sprzed zmiany.
+
+Odrzucone:
+
+- **Lista tylko poza repozytorium:** najmocniejsza, ale każdy projekt musiałby ją ustawić w CI, a z repozytorium nie byłoby widać, kto zatwierdza. Została jako `SOWA_APPROVERS`.
+- **Lista z najnowszego commitu na `main`:** przy pracy bez PR agent sam wypycha na `main`.
+- **Zmiana listy wymaga podpisu wszystkich z poprzedniej:** jedna niedostępna osoba blokuje projekt.
+- **Sprawdzanie, czy gotowy program w `.sowa/` pasuje do kodu:** skrót zapisany obok programu można podmienić razem z nim. Zakaz trzymania `.sowa/` w gicie jest prostszy, a w CI katalog i tak powstaje od nowa.
+- **Porównywanie treści, na którą wskazuje dowiązanie:** kompilator musiałby śledzić pliki poza projektem i poza repozytorium. Zwykły plik niczego nie komplikuje.
+- **Te same błędy w zwykłym `sowa check`:** na komputerze autora dowiązanie nikomu nie szkodzi. Liczy się dopiero tam, gdzie od wyniku zależy zgoda na scalenie.

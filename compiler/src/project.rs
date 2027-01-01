@@ -62,8 +62,8 @@ pub fn find_root(start: &Path) -> Option<PathBuf> {
 
 // Specyfikacja, kod i testy modułu mają tę samą nazwę, więc różnią się rozszerzeniem.
 const SPEC: &str = ".sowa";
-const CODE: &str = ".impl.sowa";
-const TESTS: &str = ".test.sowa";
+pub const CODE: &str = ".impl.sowa";
+pub const TESTS: &str = ".test.sowa";
 const DOCS: &str = ".md";
 
 // Rozszerzenie pliku albo "", gdy to nie plik Sowy. Kod i testy też kończą się na .sowa, więc one są pierwsze.
@@ -258,6 +258,20 @@ fn helpers(f: &mut SourceFile, files: &[SourceFile]) -> Option<SourceFile> {
     (!file.items.is_empty()).then_some(file)
 }
 
+// Wzorce ścieżek z CODEOWNERS z ich właścicielami.
+pub type Owners = Vec<(String, Vec<String>)>;
+
+pub fn codeowners(read: impl Fn(&str) -> Option<String>) -> Owners {
+    let text = crate::ci::OWNERS.iter().find_map(|f| read(f)).unwrap_or_default();
+    let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
+    lines
+        .filter_map(|l| {
+            let mut words = l.split_whitespace().map(str::to_string);
+            Some((words.next()?, words.collect()))
+        })
+        .collect()
+}
+
 fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
     let mut diags = vec![];
     let toml_src = fs::read_to_string(root.join("sowa.toml")).map_err(|e| vec![Diag::new("sowa.toml", 0, e.to_string())])?;
@@ -312,21 +326,7 @@ fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
         docs.push(md);
     }
 
-    let codeowners = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"]
-        .iter()
-        .find_map(|p| fs::read_to_string(root.join(p)).ok())
-        .map(|s| {
-            s.lines()
-                .map(|l| l.trim())
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .filter_map(|l| {
-                    let mut it = l.split_whitespace();
-                    let pat = it.next()?.to_string();
-                    Some((pat, it.map(|x| x.to_string()).collect()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let codeowners = codeowners(|f| fs::read_to_string(root.join(f)).ok());
 
     if !diags.is_empty() {
         return Err(diags);
