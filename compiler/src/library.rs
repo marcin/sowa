@@ -10,6 +10,7 @@
 use crate::ast::*;
 use crate::codegen::{is_cap, Gen};
 use crate::env::Env;
+use crate::gitlib;
 use crate::parser::KEYWORDS;
 use crate::project::{self, Project};
 use crate::rustlib;
@@ -54,13 +55,17 @@ pub fn any_rust(p: &Project) -> bool {
     p.toml.get(SECTION).into_iter().flatten().any(is_rust)
 }
 
-// Czy kod biblioteki ma być w Ruście i jej katalog: `path = "…"` albo `rust = "…"`.
-pub fn dir(e: &Entry) -> Option<(bool, &str)> {
-    e.value.str("path").map(|p| (false, p)).or_else(|| Some((true, e.value.str("rust")?)))
+// Czy kod biblioteki ma być w Ruście i jej katalog: `path = "…"`, `rust = "…"`, a przy `git = "…"` miejsce w libs/.
+pub fn dir(e: &Entry) -> Option<(bool, String)> {
+    if gitlib::is_git(e) {
+        return Some((false, format!("{}/{}", gitlib::DIR, e.key)));
+    }
+    let path = |k: &str| e.value.str(k).map(str::to_string);
+    path("path").map(|p| (false, p)).or_else(|| Some((true, path("rust")?)))
 }
 
 // Ścieżki z [libraries]; złe wpisy zgłasza attach.
-pub fn paths(toml: &crate::toml::Doc) -> Vec<&str> {
+pub fn paths(toml: &crate::toml::Doc) -> Vec<String> {
     toml.get(SECTION).into_iter().flatten().filter_map(|e| Some(dir(e)?.1)).collect()
 }
 
@@ -151,7 +156,7 @@ impl Names {
 }
 
 // Dlaczego projekt nie jest biblioteką; None, gdy jest.
-fn why_not(p: &Project) -> Option<String> {
+pub fn why_not(p: &Project) -> Option<String> {
     if fns(p).any(|(_, d)| d.name == "main") {
         return Some("ma funkcję main, więc to program".into());
     }
@@ -245,6 +250,10 @@ pub fn errors(l: &Library) -> Vec<Diag> {
 }
 
 fn prefixed(path: &str, d: Diag) -> Diag {
+    // sowa add sprawdza bibliotekę, której nie ma jeszcze w projekcie.
+    if path.is_empty() {
+        return d;
+    }
     Diag::new(&format!("{}/{}", path, d.file), d.line, d.msg)
 }
 
@@ -260,50 +269,68 @@ fn taken(p: &Project, e: &Entry, name: &str) -> bool {
     in_code || others.into_iter().any(|x| x.key == name || own(x) == name)
 }
 
-// Słowo we wpisie przed katalogiem biblioteki.
-fn word(rust: bool) -> &'static str {
-    if rust { "rust" } else { "path" }
+// Wpis bez nazw: skąd jest biblioteka.
+fn origin(e: &Entry, rust: bool, path: &str) -> String {
+    match gitlib::pin(e) {
+        Ok(p) if gitlib::is_git(e) => gitlib::fields(&p),
+        _ => format!("{} = {}", if rust { "rust" } else { "path" }, quote(path)),
+    }
+}
+
+// Pierwsza wolna nazwa dla biblioteki `name`: sales_lib, sales_lib2 i tak dalej.
+fn other_key(name: &str, used: &dyn Fn(&str) -> bool) -> String {
+    std::iter::once(format!("{}_lib", name)).chain((2..).map(|i| format!("{}_lib{}", name, i))).find(|k| !used(k)).unwrap()
+}
+
+// Klucz dla nowej biblioteki: jej nazwa, a gdy jest zajęta, inna.
+pub fn free_key(name: &str, used: &dyn Fn(&str) -> bool) -> String {
+    if used(name) { other_key(name, used) } else { name.to_string() }
 }
 
 // Wpis z inną nazwą dla biblioteki, której nazwa jest zajęta: `sales_lib = { path = "../sales", name = "sales" }`.
 pub fn renamed(p: &Project, e: &Entry) -> String {
-    let free = |k: &String| !p.toml.get(SECTION).into_iter().flatten().any(|x| x.key == *k);
+    let used = |k: &str| p.toml.get(SECTION).into_iter().flatten().any(|x| x.key == k);
     let name = own(e);
-    let key = std::iter::once(format!("{}_lib", name)).chain((2..).map(|i| format!("{}_lib{}", name, i))).find(free).unwrap();
-    let (rust, path) = dir(e).unwrap_or((false, "..."));
-    format!("{} = {{ {} = {}, name = {} }}", key, word(rust), quote(path), quote(name))
+    let (rust, path) = dir(e).unwrap_or((false, "...".into()));
+    format!("{} = {{ {}, name = {} }}", other_key(name, &used), origin(e, rust, &path), quote(name))
 }
 
 fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library, Vec<Diag>> {
     let err = |m: String| vec![Diag::new("sowa.toml", e.line, format!("[{}] {}: {}", SECTION, e.key, m))];
+    let pin = gitlib::is_git(e).then(|| gitlib::pin(e).map_err(err)).transpose()?;
     let path = match &e.value {
-        Value::Table(kv) if kv.len() == 1 + e.value.str("name").is_some() as usize => dir(e),
+        Value::Table(kv) if pin.is_some() || kv.len() == 1 + e.value.str("name").is_some() as usize => dir(e),
         _ => None,
     };
-    let Some((rust, path)) = path.map(|(r, p)| (r, p.trim_end_matches('/'))).filter(|(_, p)| !p.is_empty()) else {
+    let Some((rust, path)) = path.map(|(r, p)| (r, p.trim_end_matches('/').to_string())).filter(|(_, p)| !p.is_empty()) else {
         return Err(err(format!("podaj katalog biblioteki: {} = {{ path = \"../{}\" }}", e.key, e.key)));
     };
+    let path = &path[..];
     let root = at(path);
     if !root.join("sowa.toml").is_file() {
-        return Err(err(format!("nie ma {}/sowa.toml", path)));
+        let fix = pin.as_ref().map_or(String::new(), |p| format!("; pobierze go sowa add {} {}", p.url, p.version));
+        return Err(err(format!("nie ma {}/sowa.toml{}", path, fix)));
     }
+    let hashed = pin.as_ref().map(|p| gitlib::verified(&root, path, p).map_err(err)).transpose()?;
     let proj = project::load_library(&root).map_err(|ds| ds.into_iter().map(|d| prefixed(path, d)).collect::<Vec<_>>())?;
     if let Some(why) = why_not(&proj) {
         return Err(err(format!("{} nie jest biblioteką: {}", path, why)));
     }
-    let entry = |name: &str| format!("{} = {{ {} = {}{} }}", e.key, word(proj.rust), quote(path), name);
-    if proj.rust && !rust {
+    let entry = |name: &str| format!("{} = {{ {}{} }}", e.key, origin(e, proj.rust, path), name);
+    if proj.rust && pin.is_some() {
+        return Err(err(gitlib::rust_code(&proj.name)));
+    } else if proj.rust && !rust {
         let name = e.value.str("name").map_or(String::new(), |n| format!(", name = {}", quote(n)));
         return Err(err(format!("kod tej biblioteki jest w Ruście, a to trzeba napisać: {}", entry(&name))));
     } else if rust && !proj.rust {
         let name = e.value.str("name").map_or(String::new(), |n| format!(", name = {}", quote(n)));
         return Err(err(format!("biblioteka w {} nie ma {}, więc jest w Sowie; napisz {}", path, rustlib::MANIFEST, entry(&name))));
     }
-    let plain = format!("{} = {{ {} = {} }}", proj.name, word(rust), quote(path));
+    let plain = format!("{} = {{ {} }}", proj.name, origin(e, rust, path));
     if e.value.str("name").is_none() {
         if proj.name != e.key {
             let fix = if taken(p, e, &proj.name) {
-                format!("; {} jest już zajęte, więc napisz {} = {{ {} = {}, name = {} }}", proj.name, e.key, word(rust), quote(path), quote(&proj.name))
+                format!("; {} jest już zajęte, więc napisz {} = {{ {}, name = {} }}", proj.name, e.key, origin(e, rust, path), quote(&proj.name))
             } else {
                 String::new()
             };
@@ -318,6 +345,9 @@ fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library,
         return Err(err(format!("inną nazwę daje się tylko przy konflikcie, a {} jest wolne; napisz {}", proj.name, plain)));
     } else if !good_name(&e.key) {
         return Err(err(format!("nazwa biblioteki {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(&e.key))));
+    }
+    if let Some(f) = hashed.and_then(|names| gitlib::outside(&proj, &names)) {
+        return Err(err(format!("biblioteka czyta plik, którego nie obejmuje hash: {}/{}", path, f)));
     }
     Ok(Library { name: e.key.clone(), path: path.to_string(), proj })
 }

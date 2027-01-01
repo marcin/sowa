@@ -12,6 +12,7 @@ use crate::cases;
 use crate::check::glob_match;
 use crate::codegen::is_cap;
 use crate::env::{Env, BUILTIN_RECORDS};
+use crate::gitlib;
 use crate::project::{self, MdFile, Project};
 use crate::solver::{self, Num, Verdict};
 use crate::toml::{Entry, Value};
@@ -399,7 +400,10 @@ impl<'a> Rv<'a> {
                 if s != library::SECTION {
                     return res_desc(&e.value);
                 }
-                let Some((rust, path)) = library::dir(e) else { return val_text(&e.value) };
+                let Some((rust, mut path)) = library::dir(e) else { return val_text(&e.value) };
+                if let Some(pin) = gitlib::pin(e).ok().filter(|_| gitlib::is_git(e)) {
+                    path = format!("{} {}", pin.url, pin.version);
+                }
                 let rust = if rust { ", kod w Ruście: może czytać pliki i łączyć się z siecią" } else { "" };
                 let name = e.value.str("name").map_or(String::new(), |n| format!(" ({} jako {})", n, e.key));
                 format!("{}{}{}", path, name, rust)
@@ -413,13 +417,14 @@ impl<'a> Rv<'a> {
                 match o.iter().find(|x| x.key == e.key) {
                     None if e.line == 0 => {}
                     None => self.push(cat_new, &e.key, loc, format!("{} {} {}", adj("nowy", "nowa"), what, desc(e)), None),
-                    Some(x) if val_text(&x.value) != val_text(&e.value) => self.push(
-                        cat_changed,
-                        &e.key,
-                        loc,
-                        format!("{} {}: {}{}{}", adj("zmieniony", "zmieniona"), what, desc(x), ARROW, desc(e)),
-                        None,
-                    ),
+                    Some(x) if val_text(&x.value) != val_text(&e.value) => {
+                        // Wydana wersja nie powinna się zmieniać, więc inny hash przy tym samym numerze to sygnał ataku.
+                        let swapped = gitlib::is_git(e) && desc(x) == desc(e);
+                        let text = if swapped { format!("{}, ale z inną treścią niż dotąd", desc(e)) } else { format!("{}{}{}", desc(x), ARROW, desc(e)) };
+                        let text = format!("{} {}: {}", adj("zmieniony", "zmieniona"), what, text);
+                        let note = gitlib::is_git(e).then(|| format!("co się w niej zmieniło: sowa review --base REF {}/{}", gitlib::DIR, e.key));
+                        self.push(cat_changed, &e.key, loc, text, note)
+                    }
                     _ => {}
                 }
             }

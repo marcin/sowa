@@ -822,7 +822,7 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 - **Skracanie nazwy w aplikacji (`s = { path = "../slownie" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę. Wyjątek (2026-12-29): gdy nazwę ma już katalog albo inna biblioteka, [nadaje się inną](biblioteki.md#gdy-nazwa-jest-zajęta) z jawnym `name`. Bez tego dwóch cudzych bibliotek o tej samej nazwie nie dałoby się użyć razem.
 - **Pierwszeństwo przy tej samej nazwie (wygrywa katalog albo biblioteka):** dodanie katalogu `sales` po cichu zmieniłoby znaczenie istniejących `sales.total(x)`.
 - **Stały znacznik biblioteki (`lib.sales.total(x)`, `@sales.total(x)`):** każde wywołanie byłoby dłuższe z powodu rzadkiego konfliktu.
-- **Publiczny rejestr pakietów:** konta, podszywanie się pod nazwy i przejęte paczki to osobny problem. Na początek wystarczy katalog, a potem git z hashem.
+- **Publiczny rejestr pakietów:** konta, podszywanie się pod nazwy i przejęte paczki to osobny problem. Wystarczają katalog i [git z hashem](#biblioteki-z-gita-2027-01-01).
 - **Zasoby w `sowa.toml` biblioteki:** biblioteka sama dałaby sobie dostęp do sieci. Zasoby przyznaje tylko aplikacja.
 - **Przykłady biblioteki uruchamiane w aplikacji:** wydłużałyby testy aplikacji, a sprawdzają kod, którego ona nie zmienia. Uruchamia je `sowa test` w bibliotece.
 - **Pojedynczy wariant biblioteki we własnym typie (`type Problem = slownie.UnknownCurrency | BadId`):** gdy biblioteka doda wariant błędu, typ aplikacji po cichu by go nie objął. Cały typ (`slownie.CurrencyError`) obejmuje go, a `match` od razu pokazuje brak.
@@ -1007,9 +1007,44 @@ Odłożone:
 - **Sieć i baza:** biblioteka powinna dostać uprawnienie w parametrze, ale kod w Ruście i tak może je ominąć.
 - **`--target wasm`.**
 
+## Biblioteki z gita (2027-01-01)
+
+Opis: [biblioteki.md](biblioteki.md#z-gita), przykład: [transfer](../examples/transfer/) z biblioteką [iban](https://github.com/sowalang/iban). Żaden system nie ma wszystkiego, więc każda część pochodzi z innego:
+
+| Skąd | Co bierzemy | Czego nie |
+|---|---|---|
+| [Zig](https://ziglang.org/devlog/2026/) | adres i hash w pliku projektu, źródła w katalogu projektu | – |
+| [Go](https://go.dev/blog/supply-chain) | biblioteka to adres repozytorium, bez kont i nazw do zajęcia; ta sama wersja ma zawsze tę samą treść | publicznego dziennika sum: potrzebuje serwera, a dziś wystarcza ponowne pobranie w CI |
+| [Elm](https://discourse.elm-lang.org/t/semver-enforcement/9263) | numer wersji wynika z porównania publicznych typów (u nas w planie, razem z warunkami) | rejestru |
+| [Unison](https://unison-lang.org/blog/reducing-churn) | o tożsamości kodu decyduje hash treści | kodu poza plikami: git i edytor przestają działać |
+| Cargo | sumy kontrolne w repozytorium | `build.rs`, czyli obcego kodu uruchamianego przy budowaniu, i osobnego pliku lock |
+| [RubyGems](https://socket.dev/blog/rubygems-adds-bundler-cooldown) | odczekanie kilku dni przed nową wersją (w planie) | kodu uruchamianego przy instalacji |
+| npm | nauczkę: skrypty instalacyjne [wyłączyło domyślnie](https://blogs.abhipanseriya.dev/blog/npm-v12-turns-off-install-scripts-every-other-package-manager-got-there-first) dopiero w wersji 12 | setek małych zależności pośrednich |
+
+Własne są dwie rzeczy, które daje sam język. Biblioteka w Sowie nie ma własnych uprawnień, więc przejęta sama nie wykradnie danych: połączy się najwyżej z serwerem, który aplikacja dała jej w parametrze. A `sowa review` porównuje znaczenie dwóch wersji, więc człowiek czyta kilka linii zamiast całego diffa.
+
+Odrzucone:
+
+- **Hash commita zamiast własnego:** git liczy go domyślnie przez SHA-1, a dla SHA-1 umiano już zrobić dwa różne pliki z tym samym skrótem. Nasz hash da się też policzyć bez gita.
+- **SHA-256:** nadal bezpieczny i dopuszczony przez [NIST](https://csrc.nist.gov/projects/crypto-transitions/timelines). SHA-384 jest na zapas: spełnia też ostrzejsze wymagania CNSA 2.0, a kosztuje dłuższą linię w `sowa.toml`.
+- **Podpis zamiast hasha:** podpis mówi, kto wydał wersję, a hash, że to dokładnie te pliki, które ktoś przejrzał. Kto przejmie klucz autora, podpisze też zły kod. Do tego P-256, na którym [stoi dziś Sigstore](https://github.com/sigstore/cosign/issues/5269), i Ed25519 NIST wycofuje [po 2027 roku](https://csrc.nist.gov/projects/crypto-transitions/timelines). Hash nie ma klucza, więc ta zmiana go nie dotyczy.
+- **Własna implementacja ML-DSA w kompilatorze:** błąd w niej byłby groźniejszy niż brak podpisu. Podpisy ma sprawdzać `ssh-keygen`, tak jak przy `sowa review --approve`.
+- **Skompilowane biblioteki w wydaniu albo w repozytorium:** nikt ich nie przeczyta, a [zysk jest mały](biblioteki.md#gdzie-jest-skompilowana-biblioteka).
+- **Osobny plik lock:** dwa miejsca z tą samą informacją. Wersja w `sowa.toml` jest dokładna, więc nie ma czego wyliczać.
+- **Zakresy wersji (`^1.0`):** program mógłby dostać kod, którego nikt nie zatwierdził.
+- **Źródła poza repozytorium, pobierane przy budowaniu:** budowanie zależałoby od sieci i od tego, czy cudze repozytorium jeszcze istnieje. Ceną są cudze pliki w diffie.
+- **Gałąź albo commit zamiast wersji:** z `sowa.toml` nie byłoby widać, czy coś jest nowsze.
+- **Adresy `http://`, `ssh://` i `git@…`:** pierwszy da się podmienić po drodze, a pozostałe nie działają u kogoś bez klucza. Kto woli klucz, ustawia to w gicie (`insteadOf`).
+- **Nazwy `sowa-iban` i `lib-iban`:** w kodzie stałoby `sowa_iban.read(…)` albo repozytorium nazywałoby się inaczej niż biblioteka.
+
+Koszty:
+
+- `sowa check --ci` potrzebuje sieci i nie przejdzie, gdy repozytorium biblioteki zniknie. Zwykłe `sowa check`, `test` i `build` nadal działają.
+- Typ z biblioteki nie pilnuje wszystkiego. `iban.Iban` sprawdza tylko zapis, a sumę kontrolną sprawdza dopiero `iban.read`, bo warunek typu nie może wołać funkcji.
+
 ## PostgreSQL i `Tcp` (2027-01-01)
 
-Biblioteka [postgres](../examples/postgres/) ma w Sowie cały protokół bazy, razem z logowaniem. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](../examples/postgres/docs/porownanie.md).
+Biblioteka [pg](https://github.com/sowalang/pg) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/pg/blob/main/docs/porownanie.md).
 
 Odrzucone:
 
@@ -1026,6 +1061,7 @@ Odrzucone:
 
 ## Otwarte pytania
 
+- **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(α))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?
 - **`Tcp` i PostgreSQL:** czy dopuścić połączenie bez TLS z serwerem w sieci prywatnej albo w Dockerze (dziś trzeba mu dać certyfikat)? Jak zapisać transakcję, w której następne zapytanie zależy od wyniku poprzedniego? Jak nie wstrzymywać `Server`, gdy baza liczy długo? Czy potrzebne jest kilka połączeń naraz?
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.

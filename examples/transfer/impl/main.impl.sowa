@@ -1,0 +1,25 @@
+// Człowiek nie musi tego czytać.
+
+type Amount = Money(α > 0)
+
+fn summary(account: iban.Iban, amount: Money(α > 0)) -> String
+  return "Przelew " + to_string(amount) + " zł na rachunek " + iban.grouped(account)
+
+fn account_error(e: iban.IbanError) -> String
+  match e
+    iban.UnknownCountry => return "numer rachunku musi zaczynać się od kodu kraju, np. PL"
+    iban.WrongLength => return "numer rachunku ma złą długość"
+    iban.WrongCharacter => return "w numerze rachunku jest niedozwolony znak"
+    iban.WrongChecksum => return "w numerze rachunku jest literówka"
+
+fn main(terminal: Terminal)
+  terminal.write("Rachunek: ")
+  match iban.read(terminal.read_line())
+    iban.IbanError e => terminal.write_error(account_error(e) + "\n")
+    iban.Iban account =>
+      terminal.write("Kwota: ")
+      match parse_money(terminal.read_line())
+        NotANumber => terminal.write_error("to nie jest liczba\n")
+        Money m =>
+          amount = m as Amount or return terminal.write_error("kwota musi być większa od zera\n")
+          terminal.write(summary(account, amount) + "\n")

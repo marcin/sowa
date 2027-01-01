@@ -74,7 +74,7 @@ pub fn parse(src: &str) -> Result<Doc, (usize, String)> {
     Ok(doc)
 }
 
-fn strip_comment(l: &str) -> String {
+pub fn strip_comment(l: &str) -> String {
     let mut out = String::new();
     let mut in_str = false;
     // Znak po ukośniku: `\"` nie kończy tekstu.

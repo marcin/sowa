@@ -1,9 +1,13 @@
-desc Skrót SHA-256.
+desc Skróty SHA-256 i SHA-384.
 
 fn sha256(b: Bytes, from: Int, to: Int) -> Bytes
   desc Skrót bajtów od from do to, bez tego ostatniego.
   example to_hex(sha256(to_bytes(""), 0, 0)) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   example to_hex(sha256(to_bytes("xabcx"), 1, 4)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+fn sha384(b: Bytes) -> Bytes
+  desc Skrót wszystkich bajtów, 48 bajtów.
+  example to_hex(sha384(to_bytes("abc"))) == "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"
 
 fn big32(x: Int) -> List<Int>
   desc Cztery bajty liczby, od najstarszego.

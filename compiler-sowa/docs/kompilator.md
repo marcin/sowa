@@ -30,7 +30,7 @@ w którym miejscu zaczyna się różnica. Listę kroków ma `dump`.
 
 | Katalog | Co robi | W Ruście |
 | --- | --- | --- |
-| `load` | czyta `sowa.toml`, źródła, biblioteki i `docs/` | `project.rs`, `library.rs`, `rustlib.rs`, `dirs.rs`, `toml.rs` |
+| `load` | czyta `sowa.toml`, źródła, biblioteki i `docs/` | `project.rs`, `library.rs`, `gitlib.rs`, `rustlib.rs`, `dirs.rs`, `toml.rs` |
 | `syntax` | tekst → drzewo (`tree.sowa`) | `lexer.rs`, `parser.rs` |
 | `names` | co znaczy nazwa: typy, funkcje, uprawnienia | `env.rs` |
 | `checking` | błędy i uwagi: typy, uprawnienia, opisy, testy | `check.rs`, `codegen.rs` |
@@ -40,7 +40,7 @@ w którym miejscu zaczyna się różnica. Listę kroków ma `dump`.
 | `lower` | drzewo → kod pośredni (`ir.sowa`) | `native/{lower,expr,call,flow,func,data,program}.rs` |
 | `tidy` | krótszy kod pośredni | `native/{opt,inline,choose,reuse}.rs` |
 | `machine` | kod pośredni → rozkazy procesora ARM64 | `native/arm.rs` |
-| `image` | rozkazy i dane → podpisany plik programu macOS | `native/{image,sha}.rs` |
+| `image` | rozkazy i dane → podpisany plik programu macOS | `native/{image,sha}.rs`, `sha384.rs` |
 | `builder` | łączy kroki od `lower` do `image` | `native/build.rs` |
 | `irtext`, `dump` | kod pośredni jako tekst, do porównań | `dump.rs` |
 

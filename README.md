@@ -286,7 +286,8 @@ Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. 
 - [examples/hello/](examples/hello/): najprostszy program: pyta o imię i wypisuje powitanie.
 - [examples/shop/](examples/shop/): sklep w terminalu podzielony na katalogi. Funkcję z innego katalogu woła się z jego nazwą: `sales.total(x)`.
 - [examples/kwota/](examples/kwota/): program, który wypisuje kwotę słownie w wybranej walucie przez bibliotekę [examples/slownie/](examples/slownie/).
-- [examples/tasks/](examples/tasks/): lista zadań w bazie PostgreSQL przez bibliotekę [examples/postgres/](examples/postgres/), napisaną w całości w Sowie. [Pomiary](examples/postgres/docs/porownanie.md) porównują ją z dziesięcioma znanymi sterownikami.
+- [examples/transfer/](examples/transfer/): program, który sprawdza numer rachunku biblioteką z gita, [iban](https://github.com/sowalang/iban). Dodaje ją jedno polecenie: `sowa add https://github.com/sowalang/iban`.
+- [examples/tasks/](examples/tasks/): lista zadań w bazie PostgreSQL przez bibliotekę z gita, [pg](https://github.com/sowalang/pg), napisaną w całości w Sowie. [Pomiary](https://github.com/sowalang/pg/blob/main/docs/porownanie.md) porównują ją z dziesięcioma znanymi sterownikami.
 - [examples/pakuj/](examples/pakuj/): program, który pakuje tekst przez bibliotekę z kodem w Ruście, [examples/gzip/](examples/gzip/). W kodzie widać to po przedrostku: `rust.gzip.pack(data)`, a kompilator [ostrzega](docs/biblioteki.md#kod-w-ruście), że takiego kodu nie sprawdza.
 - [examples/tetris/](examples/tetris/): Tetris w oknie: kolory, punkty i podgląd następnego klocka. Działa na macOS i w przeglądarce.
 - [examples/doom/](examples/doom/): chodzenie po mapie z Dooma w oknie, z teksturami, drzwiami i kluczem. Rysuje te same klatki co silnik w Bloodzie i służy do [porównania z nim](#sowa-i-blood).
@@ -305,7 +306,7 @@ Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. 
 - [docs/zalozenia.md](docs/zalozenia.md): zasady i ustalona składnia.
 - [docs/dowodzenie-i-testowanie.md](docs/dowodzenie-i-testowanie.md): `example`, `property` i `proof`: jak działają, czego nie zauważą i co wybrać.
 - [docs/gramatyka.md](docs/gramatyka.md): gramatyka na jedną stronę: wcięcia, deklaracje, instrukcje i pierwszeństwo operatorów.
-- [docs/biblioteki.md](docs/biblioteki.md): jak zrobić bibliotekę i jak jej użyć, co działa dziś i co jest w planie.
+- [docs/biblioteki.md](docs/biblioteki.md): wszystko o bibliotekach. Jak pobrać bibliotekę z gita, jak zrobić i wydać własną, skąd pewność, że nikt jej nie podmienił, i co jest w planie.
 - [docs/przemyslenia.md](docs/przemyslenia.md): skąd te decyzje, odrzucone warianty, otwarte pytania, podobne projekty.
 - [docs/porownanie.md](docs/porownanie.md): tabele porównawcze z popularnymi językami i z językami ery AI.
 - [docs/kompilacja.md](docs/kompilacja.md): kompilacja przez Rusta, własny kompilator (`--native`) i przestarzały (Deprecated) JS dla Buna, ich czasy, Cranelift i inne możliwe cele.
