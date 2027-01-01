@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use wspolne::*;
 
+const NATIVE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
 const SRC: &str = r#"fn main(terminal: Terminal, api: Http)
 
 fn ask(path: String, api: Http) -> String
@@ -126,7 +128,11 @@ fn log_bez_parametrow() {
     // Port, na którym nikt nie słucha.
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let dir = project_for("http-log", port);
-    for args in [&["run"][..], &["run", "--native"], &["run", "--release"]] {
+    let mut ways = vec![&["run"][..], &["run", "--release"]];
+    if NATIVE {
+        ways.push(&["run", "--native"]);
+    }
+    for args in ways {
         let o = sowa_args(&dir, args, &["/x?kod=tajne", "x?kod=tajne"], b"");
         assert_eq!((o.text(), o.code), ("HttpError HttpError\n".repeat(2), Some(0)), "{}", o.stderr);
         assert!(!o.stderr.contains("tajne"), "sowa {}: {}", args.join(" "), o.stderr);
@@ -158,7 +164,11 @@ fn za_dluga_odpowiedz() {
         }
     });
     let dir = project_for("http-dluga", port);
-    for args in [&["run"][..], &["run", "--native"]] {
+    let mut ways = vec![&["run"][..], &["run", "--release"]];
+    if NATIVE {
+        ways.push(&["run", "--native"]);
+    }
+    for args in ways {
         let o = sowa_args(&dir, args, &["/ok", "/x"], b"");
         let err = format!("[sowa] http://127.0.0.1:{}/x: odpowiedź ma więcej niż 64 MB\n", port).repeat(2);
         assert_eq!((o.text(), o.stderr, o.code), ("200 200\nHttpError HttpError\n".into(), err, Some(0)), "sowa {}", args.join(" "));
