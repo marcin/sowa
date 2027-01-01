@@ -61,7 +61,7 @@ impl Gen<'_> {
                 for p in &d.params {
                     let t = g.ty(&p.ty, cx);
                     cx.declare(&p.name, Rt::Dyn, 0);
-                    writeln!(body, "        let mut {} = p.next(&{}, {})?;", v(&p.name), t, q(&format!("{}: parametr {}", d.name, p.name))).unwrap();
+                    writeln!(body, "        let mut {} = p.next(&{}, {}, {})?;", v(&p.name), t, q(&d.name), q(&p.name)).unwrap();
                 }
                 writeln!(body, "        Ok({})", g.exd(&call, cx)).unwrap();
                 body

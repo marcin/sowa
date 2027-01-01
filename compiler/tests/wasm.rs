@@ -83,8 +83,9 @@ fn argumenty_pliki_wbudowane_zegar_i_losowanie() {
 }
 
 // Wyrażenia w JavaScripcie, w których `app` to program z load. Linia to wynik w JSON-ie albo wyjątek.
-fn calls(dir: &Path, all: &[(&str, &str)]) {
+fn calls(dir: &Path, lang: &str, all: &[(&str, &str)]) {
     let mut c = Command::new("node");
+    c.env("SOWA_LANG", lang);
     c.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wspolne/funkcje.mjs")).arg(dir).args(all.iter().map(|x| x.0));
     let o = run(c, b"");
     assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
@@ -229,6 +230,7 @@ fn private(n: Int) -> Int
     assert!(o.text().contains(names), "{}", o.text());
     calls(
         &dir,
+        "pl",
         &[
             ("app.discount(200, 25)", "150"),
             ("app.discount(19.99, 10)", "17.99"),
@@ -254,6 +256,17 @@ fn private(n: Int) -> Int
             ("run(app)", r#"{"code":0,"output":"main 5.002\n","errors":""}"#),
         ],
     );
+    calls(
+        &dir,
+        "en",
+        &[
+            ("app.discount(200, 120)", "Error: program error: discount: parameter percent: 120 is not Int(α >= 0 && α <= 100) (condition)"),
+            ("app.discount(200)", "Error: program error: discount: parameter percent: no value"),
+            ("app.rich()", "Error: program error: the amount 90071992547409.92 is too large for JavaScript"),
+            ("app.deep(0)", "Error: program error: recursion is too deep"),
+            ("app.div(7, 0)", "Error: program error: division by zero"),
+        ],
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -273,7 +286,7 @@ fn biblioteka_z_javascriptu() {
     );
     let o = build_wasm(&dir);
     assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
-    calls(&dir, &[("app.gross(100)", "123"), ("run(app)", r#"{"code":0,"output":"","errors":""}"#)]);
+    calls(&dir, "pl", &[("app.gross(100)", "123"), ("run(app)", r#"{"code":0,"output":"","errors":""}"#)]);
     let o = sowa(&dir, &["build"], b"");
     assert!(o.code == Some(1) && o.stderr.contains("to biblioteka"), "{:?} {}", o.code, o.stderr);
     std::fs::remove_dir_all(dir).unwrap();
@@ -338,13 +351,14 @@ fn saved(result: FileSaved | FileError) -> String
     let o = build_wasm(&dir);
     assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
     assert!(dir.join(".sowa/index.html").exists());
-    let page = |given: &[&str]| {
+    let page_in = |lang: &str, given: &[&str]| {
         let mut c = Command::new(js);
-        c.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wspolne/strona.mjs")).arg(&dir).args(given);
+        c.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wspolne/strona.mjs")).arg(&dir).args(given).env("SOWA_LANG", lang);
         let o = run(c, b"");
         assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
         o.text()
     };
+    let page = |given: &[&str]| page_in("pl", given);
     let rest = "+++++\n--\nżó?\n\
                 left|left\n\
                 a+ż|left+a+ż\n\
@@ -369,6 +383,8 @@ fn saved(result: FileSaved | FileError) -> String
         let got = page(given);
         assert!(got.starts_with(&format!("błąd programu: {}\nkod 1\n", want)), "{:?}: {}", given, got);
     }
+    let got = page_in("en", &["sound", "files"]);
+    assert!(got.starts_with("program error: Window: the page gave the program no place for the image (canvas in run from sowa.js)\nkod 1\n"), "{}", got);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

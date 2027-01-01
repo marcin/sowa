@@ -23,4 +23,7 @@ type Source
 
 fn lex(source: String, file: String, first_line: Int, first_id: Int, tests: Bool) -> Source | Diag
   desc tests: plik z tests/, w którym linia `test opis` zaczyna blok testu.
-  example lex("$", "a.sowa", 7, 0, false) == Diag(file: "a.sowa", line: 7, message: "nieznany znak `$`")
+  example lex("$", "a.sowa", 7, 0, false) == Diag(file: "a.sowa", line: 7, message: Text(
+    en: "unknown character `$`",
+    pl: "nieznany znak `$`",
+  ))

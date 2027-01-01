@@ -6,7 +6,8 @@ import { pathToFileURL } from "node:url";
 
 const [dir, ...all] = process.argv.slice(2);
 const { load, run } = await import(pathToFileURL(resolve(dir, ".sowa/sowa.js")));
-const app = await load(readFileSync(resolve(dir, ".sowa/app.wasm")));
+const env = { SOWA_LANG: process.env.SOWA_LANG ?? "" };
+const app = await load(readFileSync(resolve(dir, ".sowa/app.wasm")), { env });
 for (const text of all) {
   try {
     console.log(JSON.stringify(await new Function("app", "run", `return ${text}`)(app, run)));

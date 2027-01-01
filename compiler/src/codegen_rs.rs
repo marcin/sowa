@@ -384,6 +384,8 @@ struct Cx {
     drop: HashSet<String>,
     // Listy, które w tej pętli są wycinkami (views.rs), i czy pętla je zmienia.
     views: HashMap<String, bool>,
+    // Kroki testu: linia, która nie jest przypisaniem, jest sprawdzeniem, także w pętli, w `if` i w lambdzie.
+    steps: bool,
 }
 
 impl Cx {
@@ -407,6 +409,7 @@ impl Cx {
             named: HashMap::new(),
             drop: HashSet::new(),
             views: HashMap::new(),
+            steps: false,
         }
     }
     // return w pętli podzielonej między wątki.
@@ -1279,7 +1282,7 @@ impl<'a> Gen<'a> {
         let ok = self.outer_ok(&conds, ret, "&x", &mut cx);
         let t = self.ty(r, &mut cx);
         let f = format!("r_{}", ident(name));
-        let wh = q(&format!("{}: wynik", name));
+        let wh = q(&format!("{}: result", name));
         let code = format!(
             "\nfn {}(x: {}{}) -> Result<{}, Ctl> {{\n    if {} {{ return Ok(x); }}\n    Err(par::fail(|| fail_conform(to_v(x), &{}, &Wh::S({}))))\n}}\n",
             f,
@@ -1548,7 +1551,7 @@ impl<'a> Gen<'a> {
                     if let (Rt::Dyn, TypeExpr::Name { name: t, cond: None, .. }) = (rt, &p.ty) {
                         cx.named.insert(p.name.clone(), t.clone());
                     }
-                    let wh = format!("Wh::S({})", q(&format!("{}: parametr {}", name, p.name)));
+                    let wh = format!("Wh::S({})", q(&format!("{}: parameter {}", name, p.name)));
                     if rt.dynamic() {
                         let t = g.ty(&p.ty, cx);
                         writeln!(o, "    {} = conform(&{}, {}, &{})?;", v(&p.name), t, v(&p.name), wh).unwrap();
@@ -1575,7 +1578,7 @@ impl<'a> Gen<'a> {
                         None => "tany()".into(),
                     };
                     writeln!(o, "    let rt: &T = &{};", t).unwrap();
-                    writeln!(o, "    let rtn: &str = {};", q(&format!("{}: wynik", name))).unwrap();
+                    writeln!(o, "    let rtn: &str = {};", q(&format!("{}: result", name))).unwrap();
                 }
                 // Najpierw wersja z połączonymi pętlami (fuse.rs). Błąd liczy się od nowa, po kolei.
                 let fused = format!("{name}{}", crate::fuse::TAIL);
@@ -1756,31 +1759,32 @@ impl<'a> Gen<'a> {
                 writeln!(out, "    let mut {} = res(r, {})?;", v(r), q(r)).unwrap();
             }
         }
+        cx.steps = true;
         for s in stmts {
-            match s {
-                Stmt::Expr { expr, .. } => {
-                    let src = q(&expr.to_string());
-                    match &expr.kind {
-                        ExprKind::Bin { op: "==", l, r } => {
-                            let a = self.exd(l, cx);
-                            let b = self.exd(r, cx);
-                            writeln!(out, "    check_eq({}, {}, {})?;", a, b, src).unwrap();
-                        }
-                        ExprKind::Is { e, ty, neg } => {
-                            let a = self.exd(e, cx);
-                            let t = self.ty(ty, cx);
-                            writeln!(out, "    check_is({}, &{}, {}, {})?;", a, t, neg, src).unwrap();
-                        }
-                        _ => {
-                            let a = self.exd(expr, cx);
-                            writeln!(out, "    check({}, {})?;", a, src).unwrap();
-                        }
-                    }
-                }
-                _ => self.stmt(s, cx, &mut out, 1),
-            }
+            self.stmt(s, cx, &mut out, 1);
         }
         out
+    }
+
+    fn assertion(&mut self, expr: &Expr, cx: &mut Cx) -> String {
+        let src = q(&expr.to_string());
+        match &expr.kind {
+            ExprKind::Bin { op: "==", l, r } => {
+                let a = self.exd(l, cx);
+                let b = self.exd(r, cx);
+                format!("check_eq({}, {}, {})?;", a, b, src)
+            }
+            ExprKind::Is { e, ty, neg } => {
+                let a = self.exd(e, cx);
+                let t = self.ty(ty, cx);
+                format!("check_is({}, &{}, {}, {})?;", a, t, neg, src)
+            }
+            _ => {
+                let check = if self.env.no_result(expr) { "check_done" } else { "check" };
+                let a = self.exd(expr, cx);
+                format!("{}({}, {})?;", check, a, src)
+            }
+        }
     }
 
     // ---------- instrukcje ----------
@@ -1801,7 +1805,7 @@ impl<'a> Gen<'a> {
                 format!("return conform(&rt, {}, &Wh::S(rtn));", coerce(code, rt, &Rt::Dyn))
             }
             Ret::Conform => {
-                let wh = format!("Wh::S({})", q(&format!("{}: wynik", cx.fname)));
+                let wh = format!("Wh::S({})", q(&format!("{}: result", cx.fname)));
                 let te = cx.ret_te.clone().unwrap();
                 let to = cx.ret_rt.clone();
                 let c = self.conform_to(code, rt, &te, &to, &wh);
@@ -1891,6 +1895,10 @@ impl<'a> Gen<'a> {
                 };
                 let r = self.ret_code(cx, e, &et, cx.ret == Ret::TestThrow);
                 writeln!(out, "{}{}", pad, r).unwrap();
+            }
+            Stmt::Expr { expr, .. } if cx.steps => {
+                let c = self.assertion(expr, cx);
+                writeln!(out, "{}{}", pad, c).unwrap();
             }
             Stmt::Expr { expr, .. } => {
                 let (e, _) = self.ex(expr, cx);
@@ -3485,7 +3493,7 @@ impl<'a> Gen<'a> {
                 } else {
                     // Warunek zależny od innych parametrów sprawdza sama funkcja.
                     let ty = self.ty_static(outer_cond(&p.ty).as_ref().map_or(&p.ty, |x| &x.0));
-                    let wh = q(&format!("{}: parametr {}", name, p.name));
+                    let wh = q(&format!("{}: parameter {}", name, p.name));
                     format!("arg_v::<{}>(&{}, {}, &Wh::S({}))?", pr.rs(), ty, coerce(c, &t, &Rt::Dyn), wh)
                 };
                 a.push(if brw.get(k) == Some(&true) { ref_arg(&arg) } else { arg });

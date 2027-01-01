@@ -10,6 +10,7 @@
 // Gotowy program istnieje tylko obok źródeł, z których powstał: znika przed ich zapisem, a wraca
 // przez rename po udanej kompilacji. Flagi, wersja rustc i skrót runtime są w pierwszych liniach main.rs.
 
+use crate::runtime::{pl, tr};
 use crate::codegen_rs::Program;
 use crate::rtlib;
 use crate::rustlib::Built;
@@ -76,7 +77,8 @@ impl Rustc {
         Rustc(std::thread::spawn(|| {
             let path = crate::find_tool("SOWA_RUSTC", "rustc", ".cargo/bin/rustc")
                 .and_then(|p| std::path::absolute(p).ok())
-                .ok_or("nie znaleziono rustc: zainstaluj Rusta (https://rustup.rs) albo podaj ścieżkę w SOWA_RUSTC")?;
+                .ok_or(tr("rustc was not found: install Rust (https://rustup.rs) or give its path in SOWA_RUSTC",
+                    "nie znaleziono rustc: zainstaluj Rusta (https://rustup.rs) albo podaj ścieżkę w SOWA_RUSTC"))?;
             let out = Command::new(&path).arg("-vV").output().map_err(|e| format!("{}: {}", path.display(), e))?;
             Ok((path, String::from_utf8_lossy(&out.stdout).into_owned()))
         }))
@@ -84,7 +86,7 @@ impl Rustc {
 
     // Ścieżka i wersja.
     pub fn get(self) -> Result<(PathBuf, String), String> {
-        self.0.join().map_err(|_| "rustc -vV: przerwane")?
+        self.0.join().map_err(|_| tr("rustc -vV: interrupted", "rustc -vV: przerwane"))?
     }
 }
 
@@ -230,7 +232,7 @@ pub fn compile(out_dir: &Path, name: &str, p: &Program, goal: Goal, (rustc, ver)
             write(&dir.join(file_name(f)), format!("{}use super::*;\n\n{}", uses, code).as_bytes())?;
         }
         if !cmd.status().map_err(|e| format!("rustc: {}", e))?.success() {
-            return Err(format!("rustc nie skompilował {}", dir.join("main.rs").display()));
+            return Err(t!("rustc did not compile {}", "rustc nie skompilował {}", dir.join("main.rs").display()));
         }
     }
     rename(&dir.join("out"), &exe)?;
@@ -244,8 +246,10 @@ fn has_wasm(rustc: &Path) -> Result<(), String> {
     if out.status.success() && Path::new(String::from_utf8_lossy(&out.stdout).trim()).is_dir() {
         return Ok(());
     }
-    Err(format!(
-        "{} nie ma biblioteki standardowej dla WebAssembly. Zainstaluj ją: rustup target add {}. Rust z Homebrew \
+    Err(t!(
+        "{} has no standard library for WebAssembly. Install it: rustup target add {}. Rust from Homebrew \
+         does not have it: install Rust from https://rustup.rs and give its rustc in SOWA_RUSTC, e.g. SOWA_RUSTC=~/.cargo/bin/rustc",
+            "{} nie ma biblioteki standardowej dla WebAssembly. Zainstaluj ją: rustup target add {}. Rust z Homebrew \
          jej nie ma: zainstaluj Rusta z https://rustup.rs i podaj jego rustc w SOWA_RUSTC, np. SOWA_RUSTC=~/.cargo/bin/rustc",
         rustc.display(),
         rtlib::WASM

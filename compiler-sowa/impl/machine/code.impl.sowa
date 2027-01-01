@@ -83,14 +83,14 @@ fn link(code: Code, bases: Bases) -> List<Int> | LinkError
       // adrp: odległość w stronach po 4096 bajtów, a w add reszta adresu.
       pages = to / 4096 - from / 4096
       if pages < -1048576 || pages >= 1048576
-        return LinkError(message: "dane programu za daleko od kodu")
+        return LinkError(message: Text(en: "the program data is too far from the code", pl: "dane programu za daleko od kodu"))
       p = low_part(pages, 2097152)
       patches = patches + [Patch(at: r.at, value: p % 4 * 536870912 + p / 4 * 32)]
       patches = patches + [Patch(at: r.at + 1, value: to % 4096 * 1024)]
     else
       words = (to - from) / 4
       if words < -33554432 || words >= 33554432
-        return LinkError(message: "program większy niż 128 MB")
+        return LinkError(message: Text(en: "the program is larger than 128 MB", pl: "program większy niż 128 MB"))
       patches = patches + [Patch(at: r.at, value: low_part(words, 67108864))]
   var out = []
   // Następna liczba do dodania.
@@ -106,13 +106,19 @@ fn link(code: Code, bases: Bases) -> List<Int> | LinkError
 // Testy link: rozkaz spod adresu 4096 odnosi się do funkcji runtime pod adresem helper.
 fn linked_call(helper: Int) -> List<Int> | LinkError
   example linked_call(4088) == [2550136830, 2432696320] // bl o dwa rozkazy wstecz
-  example linked_call(1073741824) == LinkError(message: "program większy niż 128 MB")
+  example linked_call(1073741824) == LinkError(message: Text(
+    en: "the program is larger than 128 MB",
+    pl: "program większy niż 128 MB",
+  ))
 
   return linked_reference(2483027968, false, helper)
 
 fn linked_address(helper: Int) -> List<Int> | LinkError
   example linked_address(12296) == [3489660928, 2432704512] // dwie strony dalej i 8 bajtów
-  example linked_address(1099511627776) == LinkError(message: "dane programu za daleko od kodu")
+  example linked_address(1099511627776) == LinkError(message: Text(
+    en: "the program data is too far from the code",
+    pl: "dane programu za daleko od kodu",
+  ))
 
   return linked_reference(2415919104, true, helper)
 
@@ -126,7 +132,7 @@ fn address(code: Code, bases: Bases, symbol: Symbol) -> Int | LinkError
     FnSymbol s =>
       match get(code.starts, s.id)
         Int start => return bases.code + 4 * start
-        _ => return LinkError(message: "funkcja bez kodu")
+        _ => return LinkError(message: Text(en: "function without code", pl: "funkcja bez kodu"))
     HelpSymbol s => return at(bases.helpers, s.id)
     DataSymbol s => return bases.data + s.offset
     OneSymbol s => return bases.ones + 16 * s.id
@@ -134,7 +140,7 @@ fn address(code: Code, bases: Bases, symbol: Symbol) -> Int | LinkError
       for t in code.thunks
         if t.thunk == s.thunk
           return bases.code + 4 * t.at
-      return LinkError(message: "funkcja bez kodu")
+      return LinkError(message: Text(en: "function without code", pl: "funkcja bez kodu"))
 
 // ---------- tekst ----------
 

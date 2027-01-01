@@ -7,6 +7,7 @@
 // więc check i generatory kodu nie wiedzą, że to biblioteka. Kropka nie może stać w nazwie z programu,
 // więc te nazwy nie kolidują. Do tekstu i JSON-a idzie nazwa bez biblioteki (own_name w runtime).
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::codegen::{is_cap, Gen};
 use crate::env::Env;
@@ -137,19 +138,19 @@ impl Names {
     fn denied(&self, lib: &str, n: &str) -> Option<String> {
         let is_type = self.ty(n).is_some() || (!self.fns.contains_key(n) && n.starts_with(char::is_uppercase));
         let found = if is_type { self.ty(n) } else { self.fns.get(n).copied() };
-        let (what, internal, only) = if is_type { ("typu", "wewnętrzny", "typy") } else { ("funkcji", "wewnętrzna", "funkcje") };
+        let (what, internal, only) = if is_type { (tr("type", "typu"), tr("internal", "wewnętrzny"), tr("types", "typy")) } else { (tr("function", "funkcji"), tr("internal", "wewnętrzna"), tr("functions", "funkcje")) };
         match found {
             Some(true) => None,
-            Some(false) => Some(format!("{} jest {} w bibliotece {}; publiczne są tylko {} z jej src/{}.sowa", n, internal, lib, only, self.own)),
+            Some(false) => Some(t!("{} is {} in library {}; only {} from its src/{}.sowa are public", "{} jest {} w bibliotece {}; publiczne są tylko {} z jej src/{}.sowa", n, internal, lib, only, self.own)),
             None => {
                 let of = if is_type { &self.types } else { &self.fns };
                 let has: Vec<&str> = of.iter().filter(|(_, p)| **p).map(|(n, _)| n.as_str()).collect();
                 if let Some(dir) = &self.dir {
-                    let has = if has.is_empty() { "nie ma tam żadnych".to_string() } else { format!("są: {}", has.join(", ")) };
-                    return Some(format!("w {} nie ma {} {} ({}); zmienna nie może nazywać się jak katalog", dir, what, n, has));
+                    let has = if has.is_empty() { tr("it has none", "nie ma tam żadnych").to_string() } else { t!("it has: {}", "są: {}", has.join(", ")) };
+                    return Some(t!("{} has no {} {} ({}); a variable cannot have the same name as a directory", "w {} nie ma {} {} ({}); zmienna nie może nazywać się jak katalog", dir, what, n, has));
                 }
-                let has = if has.is_empty() { "nie ma żadnych publicznych".to_string() } else { format!("ma: {}", has.join(", ")) };
-                Some(format!("biblioteka {} nie ma {} {} ({})", lib, what, n, has))
+                let has = if has.is_empty() { tr("it has no public ones", "nie ma żadnych publicznych").to_string() } else { t!("it has: {}", "ma: {}", has.join(", ")) };
+                Some(t!("library {} has no {} {} ({})", "biblioteka {} nie ma {} {} ({})", lib, what, n, has))
             }
         }
     }
@@ -158,13 +159,13 @@ impl Names {
 // Dlaczego projekt nie jest biblioteką; None, gdy jest.
 pub fn why_not(p: &Project) -> Option<String> {
     if fns(p).any(|(_, d)| d.name == "main") {
-        return Some("ma funkcję main, więc to program".into());
+        return Some(tr("it has a main function, so it is a program", "ma funkcję main, więc to program").into());
     }
     if p.toml.contains_key("resources") {
-        return Some("ma [resources], a biblioteka nie ma zasobów".into());
+        return Some(tr("it has [resources], and a library has no resources", "ma [resources], a biblioteka nie ma zasobów").into());
     }
     let main_file = p.files.iter().any(|f| !f.is_impl && f.module == p.name);
-    (!main_file).then(|| format!("nie ma {}/{}.sowa z tym, co biblioteka udostępnia", p.src_dir, p.name))
+    (!main_file).then(|| t!("there is no {}/{}.sowa with what the library provides", "nie ma {}/{}.sowa z tym, co biblioteka udostępnia", p.src_dir, p.name))
 }
 
 pub fn is_library(p: &Project) -> bool {
@@ -186,19 +187,20 @@ const LIBRARY_CAPS: [&str; 3] = ["Http", "Tcp", "Clock"];
 pub fn rules(p: &Project) -> Vec<Diag> {
     let mut out = vec![];
     if !good_name(&p.name) {
-        let m = format!("nazwa biblioteki {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(&p.name));
+        let m = t!("library name {} must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+            "nazwa biblioteki {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(&p.name));
         out.push(Diag::new("sowa.toml", 0, m));
     }
     if let Some(e) = p.toml.get(SECTION).and_then(|es| es.first()) {
-        out.push(Diag::new("sowa.toml", e.line, "biblioteka nie może jeszcze używać innych bibliotek"));
+        out.push(Diag::new("sowa.toml", e.line, tr("a library cannot use other libraries yet", "biblioteka nie może jeszcze używać innych bibliotek")));
     }
     for (f, d) in fns(p) {
         // Kodu w Ruście Sowa nie sprawdza, więc nie dostaje on żadnych uprawnień.
         for x in d.params.iter().filter(|x| is_cap(&x.ty) && (p.rust || !LIBRARY_CAPS.contains(&x.ty.to_string().as_str()))) {
             let m = if p.rust {
-                format!("biblioteka w Ruście nie może brać uprawnień, a {} ma typ {}", x.name, x.ty)
+                t!("a Rust library cannot take permissions, and {} has type {}", "biblioteka w Ruście nie może brać uprawnień, a {} ma typ {}", x.name, x.ty)
             } else {
-                format!("biblioteka może brać tylko {}, a {} ma typ {}", LIBRARY_CAPS.join(", "), x.name, x.ty)
+                t!("a library can take only {}, and {} has type {}", "biblioteka może brać tylko {}, a {} ma typ {}", LIBRARY_CAPS.join(", "), x.name, x.ty)
             };
             out.push(Diag::new(&f.path, x.line, m));
         }
@@ -215,7 +217,8 @@ pub fn rules(p: &Project) -> Vec<Diag> {
         each_node_file(&mut f, &mut |n| {
             let Node::Type(TypeExpr::Name { name, line, .. }) = n else { return };
             if names.ty(name) == Some(false) {
-                let m = format!("{} jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; przenieś go do {}", name, path);
+                let m = t!("{} is internal, but the public spec of the library uses it; move it to {}",
+                    "{} jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; przenieś go do {}", name, path);
                 out.push(Diag::new(&path, *line, m));
             }
         });
@@ -303,51 +306,52 @@ fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library,
         _ => None,
     };
     let Some((rust, path)) = path.map(|(r, p)| (r, p.trim_end_matches('/').to_string())).filter(|(_, p)| !p.is_empty()) else {
-        return Err(err(format!("podaj katalog biblioteki: {} = {{ path = \"../{}\" }}", e.key, e.key)));
+        return Err(err(t!("give the library directory: {} = {{ path = \"../{}\" }}", "podaj katalog biblioteki: {} = {{ path = \"../{}\" }}", e.key, e.key)));
     };
     let path = &path[..];
     let root = at(path);
     if !root.join("sowa.toml").is_file() {
-        let fix = pin.as_ref().map_or(String::new(), |p| format!("; pobierze go sowa add {} {}", p.url, p.version));
-        return Err(err(format!("nie ma {}/sowa.toml{}", path, fix)));
+        let fix = pin.as_ref().map_or(String::new(), |p| t!("; sowa add {} {} will fetch it", "; pobierze go sowa add {} {}", p.url, p.version));
+        return Err(err(t!("there is no {}/sowa.toml{}", "nie ma {}/sowa.toml{}", path, fix)));
     }
     let hashed = pin.as_ref().map(|p| gitlib::verified(&root, path, p).map_err(err)).transpose()?;
     let proj = project::load_library(&root).map_err(|ds| ds.into_iter().map(|d| prefixed(path, d)).collect::<Vec<_>>())?;
     if let Some(why) = why_not(&proj) {
-        return Err(err(format!("{} nie jest biblioteką: {}", path, why)));
+        return Err(err(t!("{} is not a library: {}", "{} nie jest biblioteką: {}", path, why)));
     }
     let entry = |name: &str| format!("{} = {{ {}{} }}", e.key, origin(e, proj.rust, path), name);
     if proj.rust && pin.is_some() {
         return Err(err(gitlib::rust_code(&proj.name)));
     } else if proj.rust && !rust {
         let name = e.value.str("name").map_or(String::new(), |n| format!(", name = {}", quote(n)));
-        return Err(err(format!("kod tej biblioteki jest w Ruście, a to trzeba napisać: {}", entry(&name))));
+        return Err(err(t!("the code of this library is in Rust, and that has to be written out: {}", "kod tej biblioteki jest w Ruście, a to trzeba napisać: {}", entry(&name))));
     } else if rust && !proj.rust {
         let name = e.value.str("name").map_or(String::new(), |n| format!(", name = {}", quote(n)));
-        return Err(err(format!("biblioteka w {} nie ma {}, więc jest w Sowie; napisz {}", path, rustlib::MANIFEST, entry(&name))));
+        return Err(err(t!("the library in {} has no {}, so it is in Sowa; write {}", "biblioteka w {} nie ma {}, więc jest w Sowie; napisz {}", path, rustlib::MANIFEST, entry(&name))));
     }
     let plain = format!("{} = {{ {} }}", proj.name, origin(e, rust, path));
     if e.value.str("name").is_none() {
         if proj.name != e.key {
             let fix = if taken(p, e, &proj.name) {
-                format!("; {} jest już zajęte, więc napisz {} = {{ {}, name = {} }}", proj.name, e.key, origin(e, rust, path), quote(&proj.name))
+                t!("; {} is already taken, so write {} = {{ {}, name = {} }}", "; {} jest już zajęte, więc napisz {} = {{ {}, name = {} }}", proj.name, e.key, origin(e, rust, path), quote(&proj.name))
             } else {
                 String::new()
             };
-            return Err(err(format!("biblioteka w {} nazywa się {}, a w [{}] musi mieć tę samą nazwę{}", path, proj.name, SECTION, fix)));
+            return Err(err(t!("the library in {} is named {}, and in [{}] it must have the same name{}", "biblioteka w {} nazywa się {}, a w [{}] musi mieć tę samą nazwę{}", path, proj.name, SECTION, fix)));
         }
     } else if proj.name != own(e) {
-        return Err(err(format!("biblioteka w {} nazywa się {}, a nie {}", path, proj.name, own(e))));
+        return Err(err(t!("the library in {} is named {}, not {}", "biblioteka w {} nazywa się {}, a nie {}", path, proj.name, own(e))));
     } else if proj.name == e.key {
-        return Err(err(format!("name jest tu zbędne; napisz {}", plain)));
+        return Err(err(t!("name is not needed here; write {}", "name jest tu zbędne; napisz {}", plain)));
     } else if !taken(p, e, &proj.name) {
         // Bez tego ta sama biblioteka nazywałaby się w każdej aplikacji inaczej.
-        return Err(err(format!("inną nazwę daje się tylko przy konflikcie, a {} jest wolne; napisz {}", proj.name, plain)));
+        return Err(err(t!("another name is only for conflicts, and {} is free; write {}", "inną nazwę daje się tylko przy konflikcie, a {} jest wolne; napisz {}", proj.name, plain)));
     } else if !good_name(&e.key) {
-        return Err(err(format!("nazwa biblioteki {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(&e.key))));
+        return Err(err(t!("library name {} must use only lowercase letters a-z, digits and _, because it stands before a dot in the code",
+            "nazwa biblioteki {} musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką", quote(&e.key))));
     }
     if let Some(f) = hashed.and_then(|names| gitlib::outside(&proj, &names)) {
-        return Err(err(format!("biblioteka czyta plik, którego nie obejmuje hash: {}/{}", path, f)));
+        return Err(err(t!("the library reads a file that the hash does not cover: {}/{}", "biblioteka czyta plik, którego nie obejmuje hash: {}/{}", path, f)));
     }
     Ok(Library { name: e.key.clone(), path: path.to_string(), proj })
 }
@@ -362,12 +366,13 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
     let mut roots: BTreeMap<PathBuf, String> = BTreeMap::new();
     for e in p.toml.get(SECTION).cloned().unwrap_or_default() {
         if !keys.insert(e.key.clone()) {
-            let m = format!("[{}] {} powtarza się; jeśli to inna biblioteka, napisz {}", SECTION, e.key, renamed(p, &e));
+            let m = t!("[{}] {} repeats; if it is another library, write {}", "[{}] {} powtarza się; jeśli to inna biblioteka, napisz {}", SECTION, e.key, renamed(p, &e));
             diags.push(Diag::new("sowa.toml", e.line, m));
             continue;
         }
         if e.key == RUST && !is_rust(&e) && any_rust(p) {
-            let m = format!("[{}] {}: w kodzie {}. stoi przed bibliotekami w Ruście; nazwij tę bibliotekę inaczej: {}", SECTION, e.key, RUST, renamed(p, &e));
+            let m = t!("[{}] {}: {}. in the code stands before Rust libraries; give this library another name: {}",
+                "[{}] {}: w kodzie {}. stoi przed bibliotekami w Ruście; nazwij tę bibliotekę inaczej: {}", SECTION, e.key, RUST, renamed(p, &e));
             diags.push(Diag::new("sowa.toml", e.line, m));
             continue;
         }
@@ -380,7 +385,7 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
         };
         // Dwie nazwy jednej biblioteki to dwa różne typy tam, gdzie czytający widzi jeden.
         if let Some(first) = std::fs::canonicalize(at(&lib.path)).ok().and_then(|r| roots.insert(r, e.key.clone())) {
-            let m = format!("[{}] {}: to ta sama biblioteka co {}; zostaw jeden wpis", SECTION, e.key, first);
+            let m = t!("[{}] {}: this is the same library as {}; keep one entry", "[{}] {}: to ta sama biblioteka co {}; zostaw jeden wpis", SECTION, e.key, first);
             diags.push(Diag::new("sowa.toml", e.line, m));
         }
         let names = Names::of(&lib.proj);
@@ -404,7 +409,7 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
     // Funkcja aplikacji o nazwie wbudowanej zasłania wbudowaną w całym programie, także w bibliotece.
     for (f, d) in fns(p) {
         if let Some(l) = builtin.get(&d.name) {
-            let m = format!("{} zasłania funkcję wbudowaną, której używa biblioteka {}; zmień nazwę", d.name, l);
+            let m = t!("{} hides a built-in function that library {} uses; change the name", "{} zasłania funkcję wbudowaną, której używa biblioteka {}; zmień nazwę", d.name, l);
             diags.push(Diag::new(&f.path, d.line, m));
         }
     }
@@ -456,7 +461,7 @@ pub fn foreign_variants(f: &SourceFile, libs: &BTreeMap<String, Names>, diags: &
             let TypeExpr::Name { name, line, .. } = t else { continue };
             let Some((lib, n)) = split(name) else { continue };
             if let Some((true, ty)) = libs.get(lib).and_then(|l| l.variants.get(n)) {
-                let m = format!("{} to wariant z innego miejsca; do własnego typu wpisz cały typ {}.{}", name, lib, ty);
+                let m = t!("{} is a variant from elsewhere; for your own type write the whole type {}.{}", "{} to wariant z innego miejsca; do własnego typu wpisz cały typ {}.{}", name, lib, ty);
                 diags.push(Diag::new(&f.path, *line, m));
             }
         }
@@ -484,10 +489,10 @@ pub fn resolve(n: Node, file: &str, libs: &BTreeMap<String, Names>, diags: &mut 
     let is_fn = names.ty(own).is_none();
     let msg = names.denied(lib, own).or_else(|| match &n {
         Node::Expr(x) => match &x.kind {
-            ExprKind::Method { targs, .. } => (!targs.is_empty()).then(|| format!("{} nie bierze typu w < >", name)),
-            _ => is_fn.then(|| format!("{} to funkcja{}: wywołaj ją z argumentami w nawiasach", name, if names.dir.is_none() { " z biblioteki" } else { "" })),
+            ExprKind::Method { targs, .. } => (!targs.is_empty()).then(|| t!("{} does not take a type in < >", "{} nie bierze typu w < >", name)),
+            _ => is_fn.then(|| t!("{} is a function{}: call it with arguments in parentheses", "{} to funkcja{}: wywołaj ją z argumentami w nawiasach", name, if names.dir.is_none() { tr(" from the library", " z biblioteki") } else { "" })),
         },
-        _ => is_fn.then(|| format!("{} to funkcja, a nie typ", name)),
+        _ => is_fn.then(|| t!("{} is a function, not a type", "{} to funkcja, a nie typ", name)),
     });
     if let Some(m) = msg {
         diags.push(Diag::new(file, line, m));

@@ -29,7 +29,10 @@ sowa review --approve [KATALOG]    # zatwierdza specyfikację z HEAD commitem po
 sowa check --ci [KATALOG]          # czy specyfikacja nie zmieniła się po zatwierdzeniu (PR albo podpis)
 sowa check --approved-at REF       # to samo bez GitHuba: REF to zatwierdzony commit
 sowa test --bun / build --bun / run --bun   # Deprecated: przez Buna, KATALOG/.sowa/app.js
+sowa --lang pl check [KATALOG]     # komunikaty po polsku, działa z każdym poleceniem; na stałe: SOWA_LANG=pl
 ```
+
+**Język komunikatów.** Domyślnie `sowa` pisze po angielsku. Opcja `--lang` (`en` albo `pl`) jest ważniejsza niż `SOWA_LANG`. Program zbudowany w Sowie też czyta `SOWA_LANG` i w tym języku podaje własne błędy, np. dzielenie przez zero. Plik programu jest w obu językach ten sam. Wyniki w tej dokumentacji są po polsku.
 
 `KATALOG` to katalog z `sowa.toml` albo dowolny katalog pod nim. `--fake ksef` bierze opis zasobu `ksef` z `[resources.test]`, czyli atrapę. `rustc` jest szukany w `SOWA_RUSTC`, potem w `PATH`, potem w `~/.cargo/bin/rustc`, a Bun w `SOWA_BUN`, potem w `PATH`, potem w `~/.bun/bin/bun`. `--rust` to dawna nazwa domyślnego backendu i nadal działa.
 
@@ -189,7 +192,7 @@ Czasy kompilacji i działania w różnych ustawieniach, w tym z Cranelift, są w
 
 `sowa.js` to moduł bez zależności, z dwiema funkcjami:
 
-- `load(source)` pobiera i kompiluje program. Wystarczy raz. `source` to adres albo bajty pliku, np. w Node `await load(readFileSync(".sowa/app.wasm"))`. Wynik ma też [funkcje z `src/`](../docs/browser.md#wołanie-funkcji-z-javascriptu), np. `app.sales.discount(12)`.
+- `load(source, { env })` pobiera i kompiluje program. Wystarczy raz. `source` to adres albo bajty pliku, np. w Node `await load(readFileSync(".sowa/app.wasm"))`. Wynik ma też [funkcje z `src/`](../docs/browser.md#wołanie-funkcji-z-javascriptu), np. `app.sales.discount(12)`. `env` to zmienne środowiska dla tych funkcji: z `{ SOWA_LANG: "pl" }` ich błędy są po polsku. Można je pominąć.
 - `run(app, { input, args, env, write, canvas, signal, sound, files })` uruchamia go od początku, z nową pamięcią, i zwraca `{ code, output, errors }`: kod wyjścia, to, co wypisał, i to, co trafiło na stderr. Wszystkie opcje można pominąć. `input` to tekst albo `Uint8Array`, `args` to argumenty programu, a `env` zmienne środowiska. `write` dostaje kolejne kawałki wyjścia jako `Uint8Array`; wtedy pole `output` jest puste. Przydaje się, gdy program wypisuje dane, które nie są tekstem, albo bardzo dużo tekstu.
   - `canvas` to element strony na obraz z `Window`. Mały obraz jest powiększany całkowitą liczbę razy, a większy od karty zmniejszany, chyba że strona sama wpisze elementowi `style.width`. Klawisze działają, gdy element jest aktywny.
   - `signal` (z `AbortController`) zamyka okno, tak jak Cmd+W na komputerze: `window.is_open()` daje fałsz i program sam się kończy.
@@ -201,7 +204,7 @@ Funkcje dla JavaScriptu dodaje `src/codegen_rs/js.rs`. Każda to eksport `app.wa
 - **Argumenty i wynik przechodzą jako JSON,** czytany i sprawdzany tak samo jak w serwerze. Krótkie wywołanie trwa ok. 2 µs, więc pętlę po wielu danych lepiej napisać w Sowie i przekazać całą listę.
 - **Pamięć jest wspólna dla kolejnych wywołań,** a osobna od `run`. Powstaje przy pierwszym wywołaniu, a po przerwanym programie (np. zbyt głęboka rekurencja) następne dostaje nową.
 - **Kwota powyżej ok. 90 bilionów to błąd,** bo liczba w JavaScripcie zgubiłaby grosze.
-- **Program jest większy** o ok. 0,1 MB i kilka kB na każdą funkcję: `hello` ma 0,33 MB zamiast 0,23, a `bmd` 0,94 zamiast 0,77.
+- **Program jest większy** o ok. 0,1 MB i kilka kB na każdą funkcję: `hello` ma 0,35 MB zamiast 0,25, a `bmd` 0,96 zamiast 0,79.
 
 - **Zasoby:** `Terminal`, `Clock`, `Random`, `Files`, `Window`, `Speaker` i `Threads`. Inny zasób to błąd z linią `sowa.toml`, zanim ruszy rustc. Gdy strona nie dała `canvas`, `sound` albo `files`, a program tego używa, kończy się błędem, który mówi, czego brakuje.
 - **Wejście trzeba podać z góry.** Program nie może poczekać, aż ktoś coś wpisze.

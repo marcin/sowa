@@ -2,6 +2,7 @@
 // liczbą, true/false, listą w jednej linii [a, b] albo tabelą w jednej linii { k = v, ... },
 // komentarze `#`.
 
+use crate::runtime::{pl, tr};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -50,14 +51,14 @@ pub fn parse(src: &str) -> Result<Doc, (usize, String)> {
         }
         if l.starts_with('[') {
             if !l.ends_with(']') {
-                return Err((line, "niezamknięta nazwa sekcji".into()));
+                return Err((line, tr("unclosed section name", "niezamknięta nazwa sekcji").into()));
             }
             section = l[1..l.len() - 1].trim().to_string();
             doc.entry(section.clone()).or_default();
             continue;
         }
         let Some(eq) = l.find('=') else {
-            return Err((line, "oczekiwano `klucz = wartość`".into()));
+            return Err((line, tr("expected `key = value`", "oczekiwano `klucz = wartość`").into()));
         };
         let key = l[..eq].trim().to_string();
         let mut p = P {
@@ -67,7 +68,7 @@ pub fn parse(src: &str) -> Result<Doc, (usize, String)> {
         let value = p.value().map_err(|m| (line, m))?;
         p.ws();
         if p.i < p.c.len() {
-            return Err((line, "nadmiarowy tekst po wartości".into()));
+            return Err((line, tr("extra text after the value", "nadmiarowy tekst po wartości").into()));
         }
         doc.get_mut(&section).unwrap().push(Entry { key, value, line });
     }
@@ -128,7 +129,7 @@ impl P {
                     }
                     s.push(c);
                 }
-                Err("niezamknięty tekst".into())
+                Err(tr("unclosed text", "niezamknięty tekst").into())
             }
             Some('[') => {
                 self.i += 1;
@@ -144,7 +145,7 @@ impl P {
                     match self.c.get(self.i) {
                         Some(',') => self.i += 1,
                         Some(']') => {}
-                        _ => return Err("oczekiwano `,` albo `]` w liście".into()),
+                        _ => return Err(tr("expected `,` or `]` in the list", "oczekiwano `,` albo `]` w liście").into()),
                     }
                 }
             }
@@ -167,7 +168,7 @@ impl P {
                     }
                     self.ws();
                     if self.c.get(self.i) != Some(&'=') {
-                        return Err("oczekiwano `=` w tabeli".into());
+                        return Err(tr("expected `=` in the table", "oczekiwano `=` w tabeli").into());
                     }
                     self.i += 1;
                     let v = self.value()?;
@@ -190,10 +191,10 @@ impl P {
                 match s.as_str() {
                     "true" => Ok(Value::Bool(true)),
                     "false" => Ok(Value::Bool(false)),
-                    _ => s.parse().map(Value::Int).map_err(|_| format!("nieznana wartość `{}`", s)),
+                    _ => s.parse().map(Value::Int).map_err(|_| t!("unknown value `{}`", "nieznana wartość `{}`", s)),
                 }
             }
-            None => Err("brak wartości".into()),
+            None => Err(tr("missing value", "brak wartości").into()),
         }
     }
 }

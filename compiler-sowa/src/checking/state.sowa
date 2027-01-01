@@ -88,13 +88,13 @@ type MaybeVar = NoVar | Var
 
 fn new_state(env: names.Env, literals: LiteralPass) -> State
 
-fn err(s: State, line: Int, message: String) -> State
+fn err(s: State, line: Int, message: Text) -> State
 
-fn err_in(s: State, file: String, line: Int, message: String) -> State
+fn err_in(s: State, file: String, line: Int, message: Text) -> State
 
-fn warn_in(s: State, file: String, line: Int, message: String) -> State
+fn warn_in(s: State, file: String, line: Int, message: Text) -> State
 
-fn diag(file: String, line: Int, message: String) -> Diag
+fn diag(file: String, line: Int, message: Text) -> Diag
 
 fn in_params(s: State, params: List<Param>) -> State
   desc Nowy zasięg z samymi parametrami.

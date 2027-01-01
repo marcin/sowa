@@ -1143,6 +1143,23 @@ Kompilator, przykłady, biblioteki `iban`, `postgres` i `slownie` i gra `doom` s
 - **Odrzucone: Apache 2.0 z wyjątkiem LLVM.** Zwalnia z tej noty i daje prawo do patentów osób, które dodały kod, ale ma ok. 215 linii zamiast 21 i jest mniej znana.
 - **Odrzucone: samo Apache 2.0.** Ma ten sam koszt co MIT, a do tego nie da się go łączyć z programami tylko na GPLv2.
 
+## Komunikaty po angielsku i po polsku (2027-01-01)
+
+Kto trafia na Sowę z sowalang.org albo z GitHuba, zwykle nie zna polskiego, a pierwsze, co widzi po zbudowaniu kompilatora, to jego komunikaty. Dlatego `sowa` pisze domyślnie po angielsku, a po polsku z `--lang pl` albo z `SOWA_LANG=pl`. README jest po angielsku, a polska wersja jest w [README.pl.md](../README.pl.md).
+
+- **Oba teksty stoją obok siebie w kodzie**: `t!("unknown name {}", "nieznana nazwa {}", name)` w Ruście i `Text(en: …, pl: …)` w kompilatorze w Sowie. Kto zmienia komunikat, widzi od razu drugi, a brak jednego z nich to błąd kompilacji.
+- **Język wybiera się przy wypisywaniu.** Gotowy program jest w obu językach ten sam co do bajtu, bo ma w sobie oba teksty i sam czyta `SOWA_LANG`.
+- **Słowa języka i nazwy z kodu się nie zmieniają**, więc `desc`, `example`, `Money` i `property` wyglądają w obu wersjach tak samo.
+- **Kompilator w Sowie zna tylko `--lang`**, bo program w Sowie nie widzi zmiennych środowiskowych.
+
+Odrzucone:
+
+- **Tylko angielski:** program napisany dla polskich użytkowników, np. faktury, pokazywałby im błędy po angielsku, a testy kompilatora trzeba by przepisać.
+- **Język z ustawień systemu (`LANG`):** ten sam program dawałby na dwóch komputerach różne wyniki, a agent i CI porównują je dosłownie.
+- **Osobne pliki z tłumaczeniami i klucze w kodzie:** przy czytaniu kompilatora nie widać, co zobaczy człowiek, a brakujące tłumaczenie wychodzi dopiero w działaniu.
+- **Zamiana gotowych komunikatów na wyjściu:** wzorce musiałyby rozpoznać wstawione nazwy i kod, więc po zmianie polskiego tekstu tłumaczenie po cichu by znikało.
+- **Język jako parametr każdej funkcji kompilatora:** dodałby parametr do setek funkcji, a potrzebują go tylko miejsca, które coś wypisują.
+
 ## Otwarte pytania
 
 - **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(α))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?

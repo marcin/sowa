@@ -16,28 +16,31 @@
 // Program dostaje tylko to, co tu podasz. Nie widzi strony, sieci, ciasteczek ani plików.
 
 // Pobiera program i kompiluje go. Wystarczy raz, a uruchamiać można go potem wiele razy.
-// source: adres albo, np. w Node, bajty pliku app.wasm.
-export async function load(source) {
+// source: adres albo, np. w Node, bajty pliku app.wasm. env: zmienne środowiska dla funkcji programu; z
+// { SOWA_LANG: "pl" } ich komunikaty są po polsku.
+export async function load(source, { env = {} } = {}) {
   let bytes = source;
   if (typeof source === "string" || source instanceof URL) {
     const r = await fetch(source);
-    if (!r.ok) throw new Error(`nie można pobrać ${source}: ${r.status}`);
+    if (!r.ok) throw new Error(`${inPolish(env) ? "nie można pobrać" : "cannot load"} ${source}: ${r.status}`);
     bytes = await r.arrayBuffer();
   }
   const app = await WebAssembly.compile(bytes);
-  return Object.assign(app, functions(app));
+  return Object.assign(app, functions(app, env));
 }
+
+const inPolish = (env) => env.SOWA_LANG === "pl";
 
 // Funkcje programu: app.total(…), a z katalogu src/sales/ app.sales.total(…). Argumenty i wynik mają taki kształt
 // jak w JSON-ie. Zły argument i błąd programu to wyjątek z tym samym komunikatem co w `sowa run`.
-function functions(app) {
+function functions(app, env) {
   const all = Object.create(null);
   let host, exports;
   const call = (name, args) => {
     // JSON.stringify nie daje nowych linii. Z undefined wychodzi pusta linia, czyli brak argumentu.
     const lines = args.map((x) => JSON.stringify(x)).join("\n");
     if (!exports) {
-      host = connect(app, {});
+      host = connect(app, { env });
       exports = new WebAssembly.Instance(app, host.imports).exports;
       host.start(exports.memory);
     }
@@ -62,6 +65,7 @@ function functions(app) {
 }
 
 // input: wejście terminala, tekst albo bajty; args: argumenty programu; env: zmienne środowiska (seed_env).
+// Z env { SOWA_LANG: "pl" } komunikaty są po polsku, a bez tego po angielsku.
 // write: funkcja, która dostaje kolejne kawałki wyjścia jako Uint8Array, np. gdy program wypisuje obraz.
 // Bez niej całe wyjście jest w polu output wyniku.
 // canvas: element, na którym rysuje Window i z którego bierze klawisze; signal: AbortSignal, który zamyka okno.
@@ -74,7 +78,9 @@ export async function run(app, options = {}) {
   const waits = WebAssembly.Module.imports(app).some((i) => i.name === "window_show");
   if (waits) {
     if (!WebAssembly.Suspending) {
-      throw new Error("ta przeglądarka jest za stara na programy z oknem; działają Chrome i Edge od 137, Firefox od 153 i Safari od 27");
+      throw new Error(inPolish(options.env ?? {})
+        ? "ta przeglądarka jest za stara na programy z oknem; działają Chrome i Edge od 137, Firefox od 153 i Safari od 27"
+        : "this browser is too old for programs with a window; Chrome and Edge 137, Firefox 153 and Safari 27 or newer work");
     }
     sowa.window_show = new WebAssembly.Suspending(sowa.window_show);
   }
@@ -91,6 +97,7 @@ export async function run(app, options = {}) {
 
 // To, co program dostaje od strony: importy i to, co z nich zostało na koniec.
 function connect(app, { input = "", args = [], env = {}, write, canvas, signal, sound = false, files }) {
+  const polish = inPolish(env);
   const text = new TextEncoder();
   const stdin = typeof input === "string" ? text.encode(input) : input;
   const out = write ? null : new TextDecoder();
@@ -235,11 +242,11 @@ function connect(app, { input = "", args = [], env = {}, write, canvas, signal, 
       } else if (e instanceof RangeError) {
         // Skończył się stos silnika JavaScriptu.
         code = 1;
-        errors += "błąd programu: zbyt głęboka rekurencja\n";
+        errors += polish ? "błąd programu: zbyt głęboka rekurencja\n" : "program error: recursion is too deep\n";
       } else if (e instanceof WebAssembly.RuntimeError) {
         // Program nie zakończył się sam, więc kod jak po sygnale SIGABRT. Tak kończy się np. brak pamięci.
         code = 134;
-        errors += `program przerwany: ${e.message}\n`;
+        errors += `${polish ? "program przerwany" : "program aborted"}: ${e.message}\n`;
       } else if (e) {
         throw e;
       }

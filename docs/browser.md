@@ -46,7 +46,7 @@ Strona może też zawołać pojedynczą funkcję z `src/`, bez uruchamiania cał
 <script type="module">
   import { load } from "./sowa.js";
 
-  const app = await load("./app.wasm");
+  const app = await load("./app.wasm", { env: { SOWA_LANG: "pl" } });
   const quantity = document.getElementById("quantity");
   const show = () => {
     let text;
@@ -118,6 +118,8 @@ Gra jest pod adresem http://localhost:7777. Na własnej stronie `run` dostaje mi
 ```js
 await run(app, { canvas: document.querySelector("canvas"), sound: true, files: localStorage });
 ```
+
+Błędy programu, np. dzielenie przez zero, są po angielsku, a z `env: { SOWA_LANG: "pl" }` w `run` po polsku. Dla [wołanych funkcji](#wołanie-funkcji-z-javascriptu) podaje się to w `load`. Gotowa strona `index.html` wybiera polski, gdy jest to język przeglądarki.
 
 Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. Dźwięk zaczyna się po pierwszym klawiszu albo kliknięciu, bo wcześniej przeglądarka na niego nie pozwala.
 
