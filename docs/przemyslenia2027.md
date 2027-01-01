@@ -60,6 +60,19 @@ db.save("invoices", …)
 | Kompilator zabrania zapisać dane odczytane przed `Http` | odrzucone: to nowa reguła do nauczenia, a przed podwójną wysyłką nie chroni |
 | Wchodzi każde zapytanie, bez sprawdzania | odrzucone: wyścig, którego z kodu nie widać |
 
+### Porównanie z Elixirem
+
+Apple M3 Ultra, klient na tym samym komputerze, program z `sowa build`. Po stronie Elixira 1.19 Bandit i Finch, czyli serwer i klient HTTP, na których zwykle stoi Phoenix. Odpowiedź to jedno słowo, a obcy serwer odpowiada po 2 s. W wierszach z przepustowością jest mediana z trzech prób.
+
+| Próba | Sowa przed zmianą | Sowa | Elixir |
+|---|---|---|---|
+| zapytań na sekundę, 64 połączenia | 142 tys. | 143 tys. | 110 tys. |
+| 800 zapytań naraz czeka na obcy serwer, razem | po kolei, więc ok. 27 min | 2,1 s | 2,2 s |
+| zwykłe zapytanie w tym czasie, mediana | czeka | 0,07–0,09 ms | 0,14–0,15 ms |
+| pamięć programu po tych próbach | | 38 MB | 199 MB |
+
+Sowa używa przy tym jednego rdzenia, a Elixir wielu. Gdy odpowiedź wymaga dłuższego liczenia, Elixir obsłuży więcej zapytań.
+
 ### Limity czasu i pamięci
 
 Żeby na swoim serwerze dać innym uruchamiać programy w Sowie, trzeba ograniczyć ich czas i pamięć. Opis: [Limity programu](zalozenia.md#limity-programu-program-w-sowatoml). Program bez limitów nie zwolnił: różnica czasu przed zmianą i po niej mieści się w tym, co między kolejnymi uruchomieniami.
