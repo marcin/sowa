@@ -177,6 +177,12 @@ fn check_result(s: State, e: Expr, line: Int) -> State
 
 // Wartość bez miejsca, do którego trafia.
 fn check_ignored(s: State, x: ExprStmt) -> State
+  // W teście taka linia jest sprawdzeniem (owner jest pusty), a w funkcji nic nie robi.
+  if s.owner != "" && is_condition(x.value)
+    return err(s, x.line, Text(
+      en: "the result of this condition is lost: write `return` or `if` before it, or move it to a test",
+      pl: "wynik tego warunku ginie: napisz przed nim `return` albo `if` lub przenieś go do testu",
+    ))
   match x.value.kind
     Call c =>
       if not contains(["put", "drop_key", "replace_at"], c.name) || has_key(s.env.fns, c.name)
@@ -201,6 +207,14 @@ fn check_ignored(s: State, x: ExprStmt) -> State
         pl: found.cap + "." + m.name + " może się nie udać, a wynik ginie: napisz `try` przed wywołaniem albo obsłuż " + join(found.errors, ", "),
       ))
     _ => return s
+
+// Porównanie, `is` albo warunek z `&&`, `||` i `not`.
+fn is_condition(e: Expr) -> Bool
+  match e.kind
+    Binary b => return contains(["==", "!=", "<", "<=", ">", ">=", "&&", "||"], b.op)
+    IsType => return true
+    NotOp => return true
+    _ => return false
 
 fn put_fix(c: Call) -> Text
   if len(c.args) > 0

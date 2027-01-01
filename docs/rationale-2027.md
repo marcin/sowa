@@ -174,9 +174,26 @@ Linia, która nie jest przypisaniem, jest sprawdzeniem wszędzie w teście. Wyj�
 - **Błąd kompilacji przy porównaniu w pętli.** Pętla po przypadkach to naturalny zapis, a człowiek i tak czyta ją jako sprawdzenie.
 - **Przyjmowanie każdego wywołania, które oddało brak wartości.** O tym, czy linia jest krokiem, decyduje sygnatura, a nie to, co akurat wyszło. Inaczej zły wynik mógłby przejść jako krok.
 
+## Warunek w osobnej linii funkcji to błąd (2027-01-01)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#funkcje).
+
+### Problem
+
+W teście `twice(x) == 5` w osobnej linii jest sprawdzeniem. W zwykłej funkcji, także w funkcji pomocniczej w `tests/`, ta sama linia była liczona, a jej wynik ginął. Kto przeniósł sprawdzenia z testu do funkcji pomocniczej, miał test, który przechodził także na złym kodzie.
+
+### Decyzja
+
+`sowa check` zgłasza błąd, gdy w osobnej linii funkcji stoi porównanie, `is`, `not` albo warunek z `&&` i `||`. W poprawnym programie jest niepotrzebna, a gdy ważne jest samo wywołanie w środku, wystarczy ono bez porównania.
+
+### Odrzucone
+
+- **Sprawdzenia w funkcjach z `tests/`.** Ta sama linia znaczyłaby co innego zależnie od katalogu, a porażka wskazywałaby funkcję zamiast testu. Funkcja pomocnicza może zwrócić wynik, a test go porówna.
+- **Ostrzeżenie zamiast błędu.** Test, który niczego nie sprawdza, wygląda jak test, który przechodzi, a ostrzeżenie łatwo przeoczyć.
+
 ### Otwarte pytanie
 
-- **Porównanie jako osobna linia w zwykłej funkcji**, także w funkcji pomocniczej w `tests/`, nadal nic nie robi. Czy `sowa check` ma to zgłaszać?
+- **Inne wyniki, które giną:** `n + 1` albo `contains(xs, 3)` w osobnej linii też nic nie robi. Czy `sowa check` ma zgłaszać każdy pominięty wynik? Własna funkcja może mieć skutki, np. zapisywać do bazy, więc jej wywołanie musiałoby zostać dozwolone.
 
 ## Wartość w `html"…"` według miejsca (2027-01-01)
 

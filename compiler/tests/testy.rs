@@ -224,6 +224,7 @@ test Zapisy w transakcji
 #[test]
 fn errors() {
     let t = |s: &'static str| [("tests/main.test.sowa", s)];
+    fails("warunek", &t("fn same(x: Int) -> Int\n  total([x]) == 5\n  return x\n\ntest Suma\n  same(1) == 1\n"), "tests/main.test.sowa:2: wynik tego warunku ginie");
     fails("nieznana", &t("fn totl(items: List<Int>) -> Int\n  example totl([]) == 0\n"), "w src/ nie ma funkcji totl");
     fails("prywatna", &t("fn zero() -> Int\n  example zero() == 0\n"), "zero jest prywatna w impl/main.impl.sowa, więc jej testy należą właśnie tam");
     fails("sygnatura", &t("fn total(items: List<Int>) -> Money\n  example total([]) == 0\n"), "sygnatura różni się od specyfikacji (src/main.sowa:1)");
