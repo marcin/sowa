@@ -1,10 +1,10 @@
-# Powitanie
+# Greeting
 
-## Treść
+## Wording
 
-Program pyta o imię i odpowiada powitaniem ({greet}).
-Imię wypisuje tak, jak zostało wpisane.
+The program asks for a name and replies with a greeting ({greet}).
+The name is printed exactly as typed.
 
 ```sowa
-greet("Jan") == "Witaj, Jan!"
+greet("John") == "Hello, John!"
 ```

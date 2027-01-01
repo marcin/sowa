@@ -35,7 +35,7 @@ fn przyklady_daja_to_samo() {
     let doc = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/design.md")).unwrap();
     assert!(same(&bmd, &[], &doc.repeat(20)).stdout.len() > 1_000_000);
     let hello = project("../../examples/hello", "wasm");
-    assert_eq!(same(&hello, &[], "Świętopełk\n".as_bytes()).text(), "Jak się nazywasz? Witaj, Świętopełk!\n");
+    assert_eq!(same(&hello, &[], "Świętopełk\n".as_bytes()).text(), "What's your name? Hello, Świętopełk!\n");
     for d in [bmd, hello] {
         std::fs::remove_dir_all(d).unwrap();
     }
