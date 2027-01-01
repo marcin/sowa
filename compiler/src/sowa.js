@@ -44,16 +44,20 @@ function functions(app, env) {
       exports = new WebAssembly.Instance(app, host.imports).exports;
       host.start(exports.memory);
     }
-    let failed;
+    let code;
     try {
-      failed = exports[name](host.give(new TextEncoder().encode(lines)));
+      code = exports[name](host.give(new TextEncoder().encode(lines)));
     } catch (e) {
       // Przerwany program zostawia pamięć w nieznanym stanie, więc następne wywołanie dostanie nową.
       exports = null;
       throw new Error(host.end(e).errors.trimEnd());
     }
-    if (failed) throw new Error(host.answer());
-    return JSON.parse(host.answer());
+    const text = host.answer();
+    if (code === 0) return JSON.parse(text);
+    if (code === 1) throw new Error(text);
+    // Zły argument: pierwsza linia to nazwa parametru.
+    const end = text.indexOf("\n");
+    throw Object.assign(new Error(text.slice(end + 1)), { param: text.slice(0, end) });
   };
   for (const { name } of WebAssembly.Module.exports(app)) {
     if (!name.startsWith("sowa:")) continue;
