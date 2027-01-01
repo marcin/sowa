@@ -201,9 +201,9 @@ fn word(s: Lexer) -> Lexer | Diag
     c = cell(s.cells, pos)
   if text == "html" && c == "\""
     return markup(s, pos + 1)
-  // Tak sprawdzana wartość nazywała się do 2027-01-01. Mają ją w typach wydane wcześniej biblioteki.
+  // Tak sprawdzana wartość nazywała się do 2027-01-01.
   if text == "α"
-    return add(s, Word, "value", pos)
+    return lex_error(s, Text(en: "write `value` instead of `α`", pl: "zamiast `α` napisz `value`"))
   return add(s, Word, text, pos)
 
 fn number(s: Lexer) -> Lexer | Diag

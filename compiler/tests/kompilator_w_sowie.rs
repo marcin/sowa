@@ -321,15 +321,15 @@ mod bootstrap {
                 ),
             ],
         ),
-        // Stary zapis α obok value i zmienna value obok typu z warunkiem.
+        // Zmienna value obok typu z warunkiem.
         (
-            "value-i-alfa",
+            "value-obok-typu",
             &[
                 ("sowa.toml", TOML),
-                ("src/main.sowa", "type Small = Int(α >= 0 && value <= 9)\ntype Names = List<String>(len(α) > 0)\n\nfn main(terminal: Terminal)\nfn first(names: Names) -> String(len(α) > 0) | NoValue\n"),
+                ("src/main.sowa", "type Small = Int(value >= 0 && value <= 9)\ntype Names = List<String>(len(value) > 0)\n\nfn main(terminal: Terminal)\nfn first(names: Names) -> String(len(value) > 0) | NoValue\n"),
                 (
                     "impl/main.impl.sowa",
-                    "fn main(terminal: Terminal)\n  value = 7 as Small or 1\n  terminal.write(to_string(own(value)) + \"\\n\")\n  match first([\"długie imię na początku\", \"b\"])\n    String s => terminal.write(s + \"\\n\")\n    NoValue => terminal.write(\"brak\\n\")\n\nfn own(start: Small) -> Int\n  var sum = start\n  for n in [start, 2].filter(n => n is Int(value > 1 && α < 9))\n    sum = sum + n\n  return sum\n\nfn first(names: Names) -> String(len(value) > 0) | NoValue\n  value = at(names, 0) as String(len(value) > 0) or return NoValue\n  return value\n",
+                    "fn main(terminal: Terminal)\n  value = 7 as Small or 1\n  terminal.write(to_string(own(value)) + \"\\n\")\n  match first([\"długie imię na początku\", \"b\"])\n    String s => terminal.write(s + \"\\n\")\n    NoValue => terminal.write(\"brak\\n\")\n\nfn own(start: Small) -> Int\n  var sum = start\n  for n in [start, 2].filter(n => n is Int(value > 1 && value < 9))\n    sum = sum + n\n  return sum\n\nfn first(names: Names) -> String(len(value) > 0) | NoValue\n  value = at(names, 0) as String(len(value) > 0) or return NoValue\n  return value\n",
                 ),
             ],
         ),
@@ -676,12 +676,21 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn first(xs: List<Int>(\n  xs => len(xs) > 0)) -> Int\n  return at(xs, 0)\n"),
             ],
         ),
+        // Dawna nazwa sprawdzanej wartości. W tekście i w komentarzu to zwykła litera.
+        (
+            "alfa",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", "type Small = Int(α <= 9)\n\nfn main(terminal: Terminal)\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal)\n  // α\n  terminal.write(\"α\")\n\nfn own(n: Int) -> Int\n  α = n\n  return n\n"),
+            ],
+        ),
         // Drugie value widoczne w warunku: parametr i zmienna.
         (
             "value-w-warunku",
             &[
                 ("sowa.toml", TOML),
-                ("src/main.sowa", "type Span\n  value: Int\n  top: Int(value > 3)\ntype Small = Int(α <= 9)\n\nfn main(terminal: Terminal)\n\nfn result(value: Int) -> Int(value >= 0)\n"),
+                ("src/main.sowa", "type Span\n  value: Int\n  top: Int(value > 3)\ntype Small = Int(value <= 9)\n\nfn main(terminal: Terminal)\n\nfn result(value: Int) -> Int(value >= 0)\n"),
                 (
                     "impl/main.impl.sowa",
                     "fn main(terminal: Terminal)\n  terminal.write(\"\")\n\nfn result(value: Int) -> Int(value >= 0)\n  return 1\n\nfn own(value: Int(value >= 0)) -> Small | NoValue\n  return value as Small or return NoValue\n\nfn second(value: Int, x: Int(value <= 9)) -> Int\n  return x\n\nfn local(n: Int) -> Int\n  value = n as Int(value > 2) or 3\n  small = n as Int(value > 2) or 3\n  return small + value\n",

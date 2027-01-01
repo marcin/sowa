@@ -566,10 +566,9 @@ Dlaczego:
 |---|---|---|
 | w warunku widać też parametr albo zmienną `value` | błąd, a tę drugą wartość trzeba nazwać inaczej | sprawdzana wartość zasłania parametr po cichu: `fn cut(value: Int) -> Int(value >= 0)` czyta się jak warunek na parametrze |
 | `fn read(value: Int(value >= 0))` | dozwolone | błąd: parametr nie jest jeszcze widoczny w swoim typie, a oba słowa oznaczają tę samą wartość |
-| stary zapis z `α` | kompilator czyta go jako `value` | błąd: wydane biblioteki są przypięte hashem, więc każda przestałaby się kompilować do czasu nowej wersji |
-| `α` w nowym kodzie | bez uwagi w `sowa check`, opisane w `design.md` | uwaga: potrzebna tylko na czas przejścia, a trzeba by ją dodać do obu kompilatorów |
+| stary zapis z `α` | błąd: „zamiast `α` napisz `value`” | ciche czytanie `α` jako `value`: dwa zapisy tego samego, a czytelnik musi znać oba. Kompilator robił tak przez krótki czas, aż biblioteki i gry przeszły na `value` |
 
-Ten sam typ zapisany z `α` i z `value` jest dla `sowa review` tym samym typem, więc sama zamiana nie trafia do przeglądu. Opisy typów w `docs.lock` mają jednak skrót z tekstu, więc po zamianie trzeba je przejrzeć jeszcze raz.
+Wydania bibliotek z `α` w typach już się nie kompilują, więc aplikacja musi przejść na nowszą wersję. `sowa review` też nie wczyta bazy, w której jest `α`: zamianę w projekcie trzeba scalić, zanim przejdzie on na nowy kompilator. Opisy typów w `docs.lock` mają skrót z tekstu, więc po zamianie trzeba je przejrzeć jeszcze raz.
 
 W całym repozytorium na regułę o nazwie trafił jeden parametr: `position(value: …)` w przykładzie `weather` nazywa się teraz `point`.
 
@@ -579,10 +578,6 @@ Odrzucone nazwy:
 - **`it`:** krótsze, ale `it >= 0` nie mówi, o co chodzi, a w Rubym i Kotlinie oznacza parametr lambdy.
 - **`self`:** w wielu językach to obiekt, na którym woła się metodę, a Sowa nie ma metod własnych typów.
 - **Tylko własna nazwa (`n => n >= 0`):** dłużej w najczęstszym przypadku i w każdym typie inne słowo.
-
-### Otwarte pytania
-
-- **Kiedy usunąć `α`?** Gdy `slownie`, `postgres`, `iban` i gry z CI wydadzą wersje z `value`. Wtedy wystarczy usunąć po jednej linii z obu lekserów.
 
 ## W warunku typu tylko `value` (2027-01-01)
 

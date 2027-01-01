@@ -55,12 +55,11 @@ Reguły:
 
 - W warunku typu `value` zawsze oznacza sprawdzaną wartość. Poza warunkiem to zwykła nazwa, więc parametr, pole i zmienna mogą się tak nazywać.
 - Gdy w tym miejscu widać też parametr albo zmienną `value`, warunek z `value` jest błędem. Kompilator nie zgaduje, o którą wartość chodzi: `fn pick(value: Int, top: Int(value >= 0))` wymaga innej nazwy pierwszego parametru. Sam parametr może się tak nazywać, bo w swoim typie jeszcze nie jest widoczny: `fn read(value: Int(value >= 0))`.
-- Sprawdzanej wartości nie można nazwać inaczej: `Int(n => n % 2 == 0)` to błąd kompilacji ([dlaczego](rationale-2027.md#w-warunku-typu-tylko-value-2027-01-01)).
+- Sprawdzanej wartości nie można nazwać inaczej: `Int(n => n % 2 == 0)` i dawne `Int(α % 2 == 0)` to błędy kompilacji ([dlaczego nie własna nazwa](rationale-2027.md#w-warunku-typu-tylko-value-2027-01-01), [dlaczego nie `α`](rationale-2027.md#value-zamiast-α-w-warunkach-typów-2027-01-01)).
 - W warunkach używamy zwykłych operatorów i `&&`, w kolejności jak na osi liczbowej: `value >= 0 && value <= 100`.
 - Nie ma zapisu łańcuchowego `0 <= value <= 100`, bo w C, Javie i JS znaczy on co innego.
 - Nie ma zakresów `0..100`, bo w różnych językach inaczej traktują górną granicę.
 - Nie ma predykatów typu `.positive?` czy `.between?`. Piszemy `value > 0`.
-- Do 2027-01-01 sprawdzana wartość nazywała się `α`. Kompilator nadal to czyta i znaczy to samo co `value`, bo mają to w typach wydane wcześniej biblioteki. W nowym kodzie pisz `value` ([dlaczego](rationale-2027.md#value-zamiast-α-w-warunkach-typów-2027-01-01)).
 
 Warunek można napisać bezpośrednio przy parametrze i może on odwoływać się do wcześniejszych parametrów:
 

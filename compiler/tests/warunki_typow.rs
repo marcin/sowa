@@ -342,34 +342,19 @@ fn wlasna_nazwa_w_warunku() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-// Wydane wcześniej biblioteki mają α zamiast value. To ten sam typ, także dla sowa review.
+// Sprawdzana wartość nazywała się kiedyś α. W tekście i w komentarzu to zwykła litera.
 #[test]
-fn stary_zapis_z_alfa() {
-    let new = "type Percent = Int(value >= 0 && value <= 100)\n\nfn main(terminal: Terminal)\n\nfn cut(low: Int, pct: Percent) -> Int(value >= low)\n  example cut(1, 2) == 3\n";
-    let code = "fn main(terminal: Terminal)\n  terminal.write(to_string(cut(5, 20)))\n\nfn cut(low: Int, pct: Percent) -> Int(value >= low)\n  return low + pct\n";
-    let old = |text: &str| text.replace("value", "α");
-    let toml = "[project]\nname = \"alfa\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
-    let dir = files("warunki-alfa", &[("sowa.toml", toml), ("src/main.sowa", &old(new)), ("impl/main.impl.sowa", &old(code))]);
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git").current_dir(&dir).args(["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    };
-    std::fs::write(dir.join(".gitignore"), ".sowa/\n").unwrap();
-    git(&["init", "-q", "-b", "main"]);
-    git(&["add", "."]);
-    git(&["commit", "-q", "-m", "a"]);
-    let run = || {
-        let all = [["check"], ["test"], ["run"]].map(|args| sowa(&dir, &args, b""));
-        all.map(|out| (out.code, String::from_utf8(out.stdout).unwrap(), out.stderr))
-    };
-    let before = run();
-    assert!(before.iter().all(|(code, ..)| *code == Some(0)) && before[2].1 == "25", "{before:?}");
-    std::fs::write(dir.join("src/main.sowa"), new).unwrap();
-    std::fs::write(dir.join("impl/main.impl.sowa"), code).unwrap();
-    assert_eq!(run(), before);
-    let out = sowa(&dir, &["review", "--base", "main"], b"");
-    let text = String::from_utf8(out.stdout).unwrap();
-    assert!(out.code == Some(0) && !text.contains("Percent") && !text.contains("cut"), "{text}{}", out.stderr);
+fn alfa_to_blad() {
+    let code = format!("{}  // α\n  terminal.write(\"α\")\n", MAIN);
+    let dir = files("warunki-alfa", &[("sowa.toml", TOML), ("src/main.sowa", MAIN), ("impl/main.impl.sowa", &code)]);
+    let out = sowa(&dir, &["run"], b"");
+    assert!(out.code == Some(0) && out.stdout == "α".as_bytes(), "{}", out.stderr);
+    std::fs::write(dir.join("src/main.sowa"), format!("type Percent = Int(α >= 0 && α <= 100)\n\n{}", MAIN)).unwrap();
+    for (lang, want) in [("en", "error: src/main.sowa:1: write `value` instead of `α`\n"), ("pl", "błąd: src/main.sowa:1: zamiast `α` napisz `value`\n")] {
+        let out = sowa(&dir, &["check", "--lang", lang], b"");
+        assert_eq!(out.code, Some(1), "{}", out.stderr);
+        assert!(out.stderr.contains(want), "{}", out.stderr);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
