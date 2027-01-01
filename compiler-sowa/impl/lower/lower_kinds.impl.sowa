@@ -474,7 +474,7 @@ fn trusted_in(c: Ctx, s: Low, t: PlacedType, k: Kind, depth: Int, asked: List<St
     return trusted_any(c, s, parts, k, depth, asked)
   match at(parts, 0).shape
     NamedType n =>
-      if n.cond is not NoCond
+      if n.cond is not NoExpr
         return MadeBool(state: s, value: false)
       return trusted_name(c, s, at(parts, 0), n.name, k, depth, asked)
     UnionType => return MadeBool(state: s, value: false)

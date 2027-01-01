@@ -22,7 +22,7 @@ Wniosek dla Sowy: prawdziwym problemem ery AI nie jest szybkość pisania, tylko
 
 ## Jak doszliśmy do `α`
 
-Od 2027-01-01 sprawdzana wartość nazywa się `value`, a nie `α` ([dlaczego](rationale-2027.md#value-zamiast-α-w-warunkach-typów-2027-01-01)). Ten opis i przykłady w starszych wpisach niżej zostały z `α`.
+Od 2027-01-01 sprawdzana wartość nazywa się `value`, a nie `α` ([dlaczego](rationale-2027.md#value-zamiast-α-w-warunkach-typów-2027-01-01)). Własnej nazwy (`n => …`) już nie ma ([dlaczego](rationale-2027.md#w-warunku-typu-tylko-value-2027-01-01)). Ten opis i przykłady w starszych wpisach niżej zostały z `α`.
 
 Po kolei rozważaliśmy te zapisy warunku „od 0 do 100”:
 

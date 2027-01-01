@@ -6,10 +6,8 @@ type Ratio    = Float(value > 0 && value < 1)
 type Age      = Int(value >= 0 && value < 150)
 type NonEmpty = List(len(value) > 0)
 type Slug     = String(len(value) > 0 && lowercase(value) == value)
-
-// Własna nazwa zamiast value, gdy warunek jest dłuższy albo nazwa coś wyjaśnia.
-type Even  = Int(n => n % 2 == 0)
-type Valid = Order(o => o.total > 0 && len(o.items) > 0 && o.paid_at > o.created_at)
+type Even     = Int(value % 2 == 0)
+type Valid    = Order(value.total > 0 && len(value.items) > 0 && value.paid_at > value.created_at)
 
 // Warunek bezpośrednio przy parametrze, bez osobnego typu.
 // Może odwoływać się do wcześniejszych parametrów.

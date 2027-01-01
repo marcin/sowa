@@ -863,17 +863,17 @@ fn check_conds(s: State, shape: TypeExpr) -> State
       for x in t.args
         out = check_conds(out, x)
       match t.cond
-        Cond c => out = check_cond(out, c, t)
-        NoCond => out = out
+        Expr c => out = check_cond(out, c, t)
+        NoExpr => out = out
       match t.fields
         Fields f => return check_field_conds(out, f.list)
         NoFields => return out
 
-fn check_cond(s: State, c: Cond, t: NamedType) -> State
+fn check_cond(s: State, cond: Expr, t: NamedType) -> State
   floor = s.scopes.floor
-  plain_type = NamedType(name: t.name, args: t.args, cond: NoCond, fields: NoFields, line: t.line)
-  start = declare(open_scope(s), c.param, false, t.line, plain_type)
-  out = want_bool(check_expr(start, c.test), c.test, Text(en: "the type condition", pl: "warunek typu"), t.line)
+  plain_type = NamedType(name: t.name, args: t.args, cond: NoExpr, fields: NoFields, line: t.line)
+  start = declare(open_scope(s), "value", false, t.line, plain_type)
+  out = want_bool(check_expr(start, cond), cond, Text(en: "the type condition", pl: "warunek typu"), t.line)
   // value nie jest zmienną z programu, więc jego nazwy nikt nie zmieni.
   scopes = close_scope(out, floor).scopes with done: out.scopes.done
   return out with scopes: scopes

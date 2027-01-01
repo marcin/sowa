@@ -1192,15 +1192,15 @@ impl<'a> Vm<'a> {
                 let src = self.intern(&t.to_string());
                 let hints = crate::codegen_rs::hints(c);
                 let mut names = type_names(t);
-                names.remove(&c.param);
+                names.remove(VALUE);
                 let func = cx.func.take();
                 let mut links = vec![];
                 for l in if self.links { crate::codegen_rs::links(c) } else { vec![] } {
                     let path: Vec<&'static str> = l.path.iter().map(|f| self.intern(f)).collect();
-                    let (lam, _) = self.lam(&c.param, names.clone(), &Kt::Dyn, key(l.to) ^ 1, 0, cx, |g, cx| g.ex(l.to, cx));
+                    let (lam, _) = self.lam(VALUE, names.clone(), &Kt::Dyn, key(l.to) ^ 1, 0, cx, |g, cx| g.ex(l.to, cx));
                     links.push((&*Box::leak(path.into_boxed_slice()), l.len, l.op, l.own, lam));
                 }
-                let (lam, from) = self.lam(&c.param, names, &Kt::Dyn, key(&c.expr) ^ 1, 0, cx, |g, cx| g.ex(&c.expr, cx));
+                let (lam, from) = self.lam(VALUE, names, &Kt::Dyn, key(c) ^ 1, 0, cx, |g, cx| g.ex(c, cx));
                 cx.func = func;
                 let make = move |b: T, caps: Vec<V>| {
                     let mut hints = hints.clone();

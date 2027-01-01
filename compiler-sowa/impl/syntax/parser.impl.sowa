@@ -235,22 +235,21 @@ fn type_term(s: Source, start: Int) -> TypeAt | Diag
       args = args + [arg.shape]
       pos = arg.pos
     pos = try expect(s, pos, ">")
-  plain = NamedType(name: name.name, args: args, cond: NoCond, fields: NoFields, line: line)
+  plain = NamedType(name: name.name, args: args, cond: NoExpr, fields: NoFields, line: line)
   if not is_mark(s, pos, "(")
     return TypeAt(shape: plain, pos: pos)
   pos = pos + 1
   if kind(s, pos) is Word && is_mark(s, pos + 1, ":")
     fields = try fields(s, pos)
     return TypeAt(shape: (plain with fields: Fields(list: fields.fields)), pos: fields.pos)
-  named = kind(s, pos) is Word && is_mark(s, pos + 1, "=>")
-  var param = "value"
-  if named
-    given = try name_at(s, pos)
-    param = given.name
-    pos = pos + 2
+  if kind(s, pos) is Word && is_mark(s, pos + 1, "=>")
+    given = peek(s, pos).text
+    return fail(s, pos, Text(
+      en: "a type condition has no name of its own: remove `" + given + " =>` and call the checked value `value`",
+      pl: "warunek typu nie ma własnej nazwy: usuń `" + given + " =>`, a sprawdzaną wartość nazwij `value`",
+    ))
   test = try expr(s, pos)
-  cond = Cond(param: param, named: named, test: test.expr)
-  return TypeAt(shape: (plain with cond: cond), pos: try expect(s, test.pos, ")"))
+  return TypeAt(shape: (plain with cond: test.expr), pos: try expect(s, test.pos, ")"))
 
 // Typ albo wariant z biblioteki: `slownie.Currency` i `rust.gzip.UnpackError` to jedna nazwa z kropkami.
 fn lib_name(s: Source, name: NameAt) -> NameAt | Diag

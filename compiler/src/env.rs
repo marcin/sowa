@@ -513,7 +513,7 @@ impl<'a> Env<'a> {
         let TypeExpr::Name { name, args, cond, .. } = t else {
             return (t.to_string(), vec![]);
         };
-        let own: Vec<Expr> = cond.iter().map(|c| rename(&c.expr, &c.param)).collect();
+        let own: Vec<Expr> = cond.as_deref().cloned().into_iter().collect();
         if let Some((TypeDecl { body: TypeBody::Rhs(ts), .. }, _)) = self.types.get(name) {
             if ts.len() == 1 && self.is_refine(&ts[0]) && depth < 20 {
                 let (b, mut cs) = self.flatten_in(&ts[0], depth + 1);

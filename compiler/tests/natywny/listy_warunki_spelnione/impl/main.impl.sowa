@@ -1,7 +1,7 @@
 type Pos = Int(value > 0)
 type NonEmpty = List<Int>(len(value) > 0)
 type Positives = List<Pos>
-type Few = List<String(len(value) > 0)>(xs => len(xs) <= 3)
+type Few = List<String(len(value) > 0)>(len(value) <= 3)
 type Grid = List<NonEmpty>(len(value) > 0)
 
 type Order

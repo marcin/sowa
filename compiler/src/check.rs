@@ -2203,9 +2203,9 @@ impl<'a> Ck<'a> {
                 if let Some(c) = cond {
                     let base = TypeExpr::Name { name: name.clone(), args: args.clone(), cond: None, fields: None, line: *line };
                     sc.push();
-                    sc.declare(&c.param, false, *line, Some(base));
-                    self.expr(&c.expr, sc, f, d);
-                    self.want_bool(&c.expr, tr("the type condition", "warunek typu"), *line, sc, f);
+                    sc.declare(VALUE, false, *line, Some(base));
+                    self.expr(c, sc, f, d);
+                    self.want_bool(c, tr("the type condition", "warunek typu"), *line, sc, f);
                     // Bez sc.pop(): value nie jest zmienną z programu, więc jego nazwy nikt nie zmieni.
                     sc.s.pop();
                 }
