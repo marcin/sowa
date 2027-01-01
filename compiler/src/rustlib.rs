@@ -318,7 +318,7 @@ pub fn build(p: &Project, env: &Env, rustc: &Path, ver: &str) -> Result<Option<B
     let dir = p.root.join(".sowa/rust");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     let libs: Vec<(&str, &Project)> =
-        p.rust.then_some((p.name.as_str(), p)).into_iter().chain(p.libs.iter().filter(|l| l.proj.rust).map(|l| (l.name.as_str(), &l.proj))).collect();
+        p.rust.then_some((p.name.as_str(), p)).into_iter().chain(p.libs.iter().filter(|l| l.proj.rust).map(|l| (l.name.as_str(), &*l.proj))).collect();
     let mut h = std::hash::DefaultHasher::new();
     ver.hash(&mut h);
     let mut flags = vec![];

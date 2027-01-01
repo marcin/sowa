@@ -121,7 +121,7 @@ pub fn attach(p: &mut Project) -> Vec<Diag> {
         each_node_file(f, &mut |n| library::resolve(n, &path, &all, &mut diags));
         // W tests/ może być katalog, którego nie ma w src/, np. z samymi blokami `test`.
         if let Some(d) = of(f).map(str::to_string).filter(|d| all.contains_key(d)) {
-            library::rename_all(f, &d, &all[&d], &mut BTreeMap::new());
+            library::rename_all(f, &d, &all[&d], &BTreeMap::new(), &mut BTreeMap::new());
         }
     }
     for md in &mut p.docs {

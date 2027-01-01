@@ -24,3 +24,18 @@ fn git_place(entry: TomlEntry) -> String
 
 fn verified(root: String, path: String, lib: GitLibrary, files: Files) -> List<String> | GitError
   desc Nazwy plików biblioteki, gdy mają treść z hasha. root to jej katalog na dysku, a path ten sam katalog w komunikatach.
+
+fn series(version: String) -> String
+  desc Wersje zgodne według numerów: od 1.0.0 z tą samą pierwszą liczbą, a w 0.x z tą samą środkową.
+  example series("2.0.1") == "2.x"
+  example series("0.3.1") == "0.3.x"
+
+fn newer(version: String, than: String) -> Bool
+  desc Porównuje numery sprawdzone już przez git_library.
+  example newer("1.10.0", "1.9.0")
+  example not newer("1.9.0", "1.9.0")
+
+fn enough(have: String, need: String) -> Bool
+  desc Czy wersja have wystarcza bibliotece, która potrzebuje need.
+  example enough("0.3.2", "0.3.1")
+  example not enough("0.4.0", "0.3.1")

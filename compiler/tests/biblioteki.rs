@@ -124,8 +124,6 @@ fn zly_wpis_albo_biblioteka() {
     for sub in ["lib", "app"] {
         let changed = [("lib/src/lib.sowa", cap.0), ("lib/impl/lib.impl.sowa", cap.1)];
         fails(&format!("uprawnienie-{}", sub), sub, &changed, "biblioteka może brać tylko Http, Tcp, Clock, a db ma typ Db");
-        let nested = format!("{}\n[libraries]\ninna = {{ path = \"../inna\" }}\n", LIB_TOML);
-        fails(&format!("zagniezdzona-{}", sub), sub, &[("lib/sowa.toml", &nested)], "nie może jeszcze używać innych bibliotek");
     }
 }
 

@@ -195,7 +195,7 @@ fn type_name(pass: Pass, name: String) -> String
     Rename r =>
       if type_public(r.own, name) is Bool
         return r.place + "." + name
-      return name
+      return linked_name(r, name)
     _ => return name
 
 fn type_public(own: Names, name: String) -> Bool | NoKey
@@ -248,7 +248,7 @@ fn change(pass: Pass, expr: Expr) -> Expr
   inner = change_inner(pass, expr.kind)
   match pass
     Qualify q => return expr with kind: qualified(q.known, inner)
-    Rename r => return expr with kind: renamed(r.place, r.own, inner)
+    Rename r => return expr with kind: renamed(r, inner)
     Literals l => return expr with kind: number(l, expr.id, inner)
 
 fn change_inner(pass: Pass, kind: ExprKind) -> ExprKind
@@ -299,19 +299,27 @@ fn qualified(known: Known, kind: ExprKind) -> ExprKind
       return kind
     _ => return kind
 
-fn renamed(place: String, own: Names, kind: ExprKind) -> ExprKind
+fn renamed(pass: Rename, kind: ExprKind) -> ExprKind
+  place = pass.place
+  own = pass.own
   match kind
     Ident i =>
       if has_key(own.variants, i.name)
         return Ident(name: place + "." + i.name)
-      return kind
+      return Ident(name: linked_name(pass, i.name))
     Call c =>
       if has_key(own.fns, c.name) || type_public(own, c.name) is Bool
         return Call(name: place + "." + c.name, args: c.args)
       if starts_with(c.name, rust_call())
         return Call(name: rust_call() + place + "." + drop_prefix(c.name, rust_call()), args: c.args)
-      return kind
+      return Call(name: linked_name(pass, c.name), args: c.args)
     _ => return kind
+
+// Nazwa z innej biblioteki, tak jak ta biblioteka nazywa się w projekcie, który dostaje kopię.
+fn linked_name(pass: Rename, name: String) -> String
+  prefix = names.prefix_of(name)
+  place = get(pass.links, prefix) as String or return name
+  return place + "." + drop_prefix(name, prefix + ".")
 
 fn number(found: Literals, id: Int, kind: ExprKind) -> ExprKind
   match kind

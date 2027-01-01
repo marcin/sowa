@@ -84,7 +84,8 @@ commands:
   add URL [VERSION] [DIRECTORY]
                         adds a library from git, e.g. https://github.com/sowalang/iban, to sowa.toml: its
                         version, commit and SHA-384 hash; without a version it takes the newest one; for
-                        a library already listed it changes the version; it runs nothing from the library
+                        a library already listed it changes the version; it also adds the libraries that
+                        this one uses; it runs nothing from any of them
   review --base REF     changes in the spec since REF (a branch or a commit), the riskiest first:
                         permission, weakened, deleted test, extended, ordinary;
                         in a library also \"breaks apps\" and the next version number;
@@ -140,7 +141,8 @@ polecenia:
   add ADRES [WERSJA] [KATALOG]
                         dopisuje do sowa.toml bibliotekę z gita, np. https://github.com/sowalang/iban:
                         jej wersję, commit i hash SHA-384; bez wersji bierze najnowszą; wpisanej już
-                        biblioteki zmienia wersję; niczego z niej nie uruchamia
+                        biblioteki zmienia wersję; dopisuje też biblioteki, których ta używa; niczego
+                        z nich nie uruchamia
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
                         ryzykownej: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe;
                         w bibliotece także „psuje aplikacje” i numer następnej wersji;

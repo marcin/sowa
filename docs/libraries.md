@@ -36,6 +36,7 @@ match iban.read(text)
 - `sowa add` nie nadpisze plików, które ktoś zmienił.
 - Starszy wpis nie ma pola `commit`, a źródła leżą w `libs/` w repozytorium. Dopisze je `sowa add` z tą samą wersją, a potem wystarczy `git rm -r libs/iban`.
 - Gdy nazwa biblioteki jest w aplikacji [zajęta](#gdy-nazwa-jest-zajęta), `sowa add` sam nadaje inną.
+- Gdy biblioteka [używa innych](#biblioteka-która-używa-innej), `sowa add` dopisuje też te, których aplikacja nie ma.
 - Repozytorium prywatne działa, gdy git umie się do niego zalogować. Adres z hasłem albo tokenem to błąd, bo trafiłby do `sowa.toml`.
 
 ### Z katalogu obok
@@ -84,6 +85,36 @@ sales_lib = { path = "../sales", name = "sales" }
 - Błąd z biblioteki obsługuje się w `match` (`slownie.UnknownCurrency => …`) albo podaje dalej przez `try`. Funkcja musi go wtedy mieć w wyniku: `-> Order | slownie.CurrencyError`.
 - Do własnego typu można wpisać cały typ z biblioteki (`type Problem = slownie.CurrencyError | BadId`), ale nie jego pojedynczy wariant.
 - **W `to_string` i w JSON-ie nie ma nazwy biblioteki:** `slownie.Eur` to `"Eur"`. Dlatego w jednym polu nie mogą spotkać się `Eur` z aplikacji i `slownie.Eur`: z JSON-a nie dałoby się odczytać, który to. Komunikaty testów podają pełną nazwę.
+
+### Biblioteka, która używa innej
+
+Biblioteka wpisuje inną bibliotekę w swoim `[libraries]`, tak samo jak aplikacja, i robi to tym samym `sowa add`. Przykład: `shop` liczy ceny biblioteką `money`. Po `sowa add https://github.com/firma/shop` aplikacja ma w `sowa.toml` obie:
+
+```
+shop 0.3.0 z https://github.com/firma/shop
+…
+także money 0.1.2 z https://github.com/firma/money, bo używa jej shop
+```
+
+- **Aplikacja wymienia wszystkie biblioteki, także te, których sama nie woła.** Każda ma w `sowa.toml` swoją linię z wersją, commitem i hashem, więc nic nie dochodzi po cichu. Gdy którejś brakuje, `sowa check` zgłasza błąd i podaje, co dopisać.
+- **Każda biblioteka jest w jednej wersji, a wybiera ją aplikacja.** Wpis w `shop` mówi, jakiej wersji `money` potrzebuje co najmniej. Pasuje ta sama albo nowsza z tą samą pierwszą liczbą, a w 0.x z tą samą środkową: do 0.1.2 pasuje 0.1.5, a nie 0.2.0. Za starą podnosi `sowa add`.
+- **Gdy dwie biblioteki potrzebują wersji, które do siebie nie pasują,** `sowa check` i `sowa add` podają obie:
+
+  ```
+  błąd: sowa.toml:7: [libraries] money: shop używa money 0.3.1, a store używa 0.4.0, i te wersje do siebie nie pasują; aplikacja ma jedną wersję biblioteki, więc zmień wersję shop albo store
+  ```
+
+- **Typ jest wszędzie ten sam.** `money.Price` z wyniku funkcji `shop` można od razu podać funkcji z `money`, a błąd `money.Empty` obsłużyć w `match`. Żeby użyć w kodzie nazwy `money`, aplikacja nie dopisuje niczego więcej.
+- **Nazwa należy do projektu.** Aplikacja, w której `money` jest [zajęte](#gdy-nazwa-jest-zajęta), może mieć `money_lib`, a w kodzie `shop` zostaje `money`.
+- **Uprawnienie przechodzi przez parametry:** aplikacja daje je `shop`, a `shop` podaje je dalej. Zasób z `only` musi wymienić obie biblioteki.
+
+Błędem jest też:
+
+- biblioteka, która używa samej siebie, także przez inną (`shop → money → shop`),
+- biblioteka z gita, która używa biblioteki z katalogu obok: ten katalog jest tylko u jej autora,
+- biblioteka [w Ruście](#kod-w-ruście), która używa innej.
+
+`sowa check` i `sowa test` w `.sowa/libs/shop-0.3.0/` biorą inne biblioteki w wersjach z aplikacji, czyli sprawdzają to, co naprawdę działa razem.
 
 ## Jak zrobić
 
@@ -134,7 +165,7 @@ Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: read
 
 | Po 1.0.1 | Po 0.1.1 | Kiedy | Przykłady |
 |---|---|---|---|
-| 2.0.0 | 0.2.0 | aplikacja może się nie skompilować albo dostać coś, czego dotąd nie było | usunięta funkcja, typ, wariant albo pole; nowy, usunięty albo przestawiony parametr; ostrzejszy warunek parametru; luźniejszy warunek wyniku; nowy błąd w wyniku; nowe pole rekordu; zmieniony `example`; inna nazwa biblioteki |
+| 2.0.0 | 0.2.0 | aplikacja może się nie skompilować albo dostać coś, czego dotąd nie było | usunięta funkcja, typ, wariant albo pole; nowy, usunięty albo przestawiony parametr; ostrzejszy warunek parametru; luźniejszy warunek wyniku; nowy błąd w wyniku; nowe pole rekordu; zmieniony `example`; inna nazwa biblioteki; niezgodna wersja [biblioteki, której używa](#biblioteka-która-używa-innej) |
 | 1.1.0 | 0.2.0 | biblioteka daje więcej, a stare użycia działają | nowa funkcja albo typ, luźniejszy warunek parametru, ostrzejszy warunek wyniku |
 | 1.0.2 | 0.1.2 | obietnica jest ta sama | poprawka w `impl/`, opis, nowy przykład, nowe testy |
 
@@ -287,6 +318,8 @@ Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
   [1] uprawnienie     slownie    sowa.toml:7       nowa biblioteka ../slownie
 ```
 
+Gdy biblioteka doszła tylko dlatego, że używa jej inna, raport mówi która: `nowa biblioteka https://github.com/firma/money 0.1.2, używa jej shop`.
+
 Przy bibliotece z gita widać adres i wersję, a pod spodem polecenie, które pokazuje różnicę w niej samej, i link do tej różnicy na GitHubie:
 
 ```
@@ -303,10 +336,7 @@ Biblioteka z katalogu obok ma własną specyfikację i zatwierdza się ją osobn
 
 ## Czego jeszcze nie ma
 
-`sowa check` zgłasza błąd, gdy biblioteka:
-
-- bierze w parametrze uprawnienie inne niż `Http`, `Tcp` i `Clock`,
-- używa innej biblioteki.
+`sowa check` zgłasza błąd, gdy biblioteka bierze w parametrze uprawnienie inne niż `Http`, `Tcp` i `Clock`.
 
 Biblioteka w Ruście nie może być z gita: jej `Cargo.toml` pobiera dalsze pakiety, a tych `sowa review` nie pokaże. Nie ma też list, rekordów, `Money` ani błędów z polami, a jej funkcje muszą być w Ruście wszystkie. Nie działa też z `--target wasm`, a `sowa build --native` i `sowa run --native` kompilują wtedy przez rustc.
 
@@ -318,9 +348,8 @@ W tej kolejności. Nic z tej listy jeszcze nie działa.
 
 1. **Pozostałe uprawnienia w parametrach:** `Db` dopiero wtedy, gdy da się je zawęzić do wybranych tabel.
 2. **Bezpieczniejsza zmiana wersji:** `sowa add` uruchamia publiczne przykłady starej wersji na nowym kodzie i ostrzega przed wersją młodszą niż 7 dni. W [zestawieniu dziesięciu ataków](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html) osiem wykryto przed upływem tygodnia.
-3. **Biblioteki używające bibliotek:** aplikacja wymienia wszystkie, także pośrednie, każdą w jednej wersji.
-4. **Podpis autora biblioteki** algorytmem ML-DSA, gdy będą go powszechnie znały `ssh-keygen` i GitHub.
-5. **Strona z listą bibliotek:** wyszukiwanie i specyfikacje. Nie rozdaje nazw i nie trzyma plików.
-6. **Listy i rekordy w bibliotekach w Ruście,** a potem takie biblioteki z gita, zatwierdzane osobno.
+3. **Podpis autora biblioteki** algorytmem ML-DSA, gdy będą go powszechnie znały `ssh-keygen` i GitHub.
+4. **Strona z listą bibliotek:** wyszukiwanie i specyfikacje. Nie rozdaje nazw i nie trzyma plików.
+5. **Listy i rekordy w bibliotekach w Ruście,** a potem takie biblioteki z gita, zatwierdzane osobno.
 
 Nie ma w planie publicznego rejestru pakietów. Powody i inne odrzucone warianty są w rationale.md: [biblioteki](rationale.md#biblioteki-2026-12-27) i [biblioteki z gita](rationale.md#biblioteki-z-gita-2027-01-01).

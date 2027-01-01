@@ -1102,6 +1102,25 @@ Odrzucone:
 - **Trzecia liczba także przy zmienionym `example`, gdy to poprawka błędu:** Sowa nie odróżni poprawki od zmiany zdania. Przykład w publicznym pliku to obietnica, więc jego zmiana jest widoczna w numerze. Przypadki brzegowe stoją w `tests/` i numeru nie zmieniają.
 - **Mniejsza waga nowego pola w rekordzie, który aplikacja tylko czyta:** aplikacja może go tworzyć, choćby w swoich testach, a wtedy brakuje jej pola.
 
+### Biblioteki, które używają innych
+
+Opis: [libraries.md](libraries.md#biblioteka-która-używa-innej). Bez tego framework nie mógł sam sięgnąć do `postgres` i każda aplikacja musiała łączyć jedno z drugim. Aplikacja wymienia w `sowa.toml` wszystkie biblioteki, także pośrednie, każdą w jednej wersji. Człowiek widzi więc w jednym pliku cały cudzy kod, który trafia do programu.
+
+Odrzucone:
+
+- **Biblioteki pośrednie bez wpisu w `sowa.toml`:** krócej, ale nowa pojawiałaby się w programie po cichu. Tak setki pakietów trafiają do projektów w npm.
+- **Lista pośrednich w osobnym pliku lock:** nikt go nie czyta, a to w nim stałaby większość cudzego kodu.
+- **Kilka wersji jednej biblioteki naraz, tak jak w Cargo i npm:** konfliktów byłoby mniej, ale `money.Price` z jednej wersji nie pasowałby do `money.Price` z drugiej, a czytający nie widziałby dlaczego. Poprawka błędu w jednej nie naprawiałaby drugiej.
+- **Dokładnie ta wersja, którą ma biblioteka:** każda poprawka w `money` wymagałaby nowego wydania wszystkich bibliotek, które jej używają. Wpis biblioteki to więc najmniejsza wersja, tak jak w Go, a wybiera aplikacja.
+- **Najnowsza pasująca wersja:** aplikacja dostałaby kod, z którym autor biblioteki jej nie sprawdzał, i to inny każdego dnia. `sowa add` bierze najniższą, która wystarcza wszystkim.
+- **Katalog obok w bibliotece z gita:** u kogoś innego tego katalogu nie ma.
+
+Koszty:
+
+- Gdy dwie biblioteki używają niezgodnych wersji trzeciej, aplikacja czeka, aż jedna z nich wyda nową. Przejście na niezgodną wersję psuje więc aplikacje i tak liczy je [numer wersji](libraries.md#numer-wersji).
+- W 0.x zdarza się to częściej, bo niezgodna jest już zmiana środkowej liczby.
+- `sowa.toml` jest dłuższy, a po usunięciu biblioteki linie tych, których używała, zostają.
+
 ## PostgreSQL i `Tcp` (2027-01-01)
 
 Biblioteka [postgres](https://github.com/sowalang/postgres) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](design.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/postgres/blob/main/docs/comparison.md).
