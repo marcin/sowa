@@ -1,7 +1,7 @@
 desc Z wczytanego projektu do pliku wykonywalnego. Odpowiada compiler/src/native/build.rs.
 
 type BuildError
-  message: String
+  message: Text
 
 fn program_file(p: load.Project, env: names.Env, fakes: List<String>, name: String, files: Files, templates: Files) -> Bytes | BuildError
   desc

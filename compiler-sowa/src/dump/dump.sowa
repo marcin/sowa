@@ -1,6 +1,6 @@
 desc
   sowa dump ETAP ŚCIEŻKA…: wynik jednego etapu jako tekst, do porównania z `sowa dump` z kompilatora w Ruście.
-  Odpowiada compiler/src/dump.rs.
+  Odpowiada compiler/src/dump.rs. To narzędzie do pracy nad kompilatorem, więc mówi zawsze po polsku.
 
 fn run(terminal: Terminal, files: Files, templates: Files, output: ExecutableFiles, words: List<String>)
   desc

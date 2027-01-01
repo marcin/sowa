@@ -4,6 +4,7 @@
 // a wstawiają funkcje html_* z runtime.rs. To samo robi compiler-sowa/impl/syntax/markup.impl.sowa.
 
 use crate::ast::HtmlSeg;
+use crate::runtime::{pl, tr};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Spot {
@@ -71,15 +72,15 @@ pub fn places(segs: &[HtmlSeg]) -> Result<Vec<Spot>, Wrong> {
     }
     let open = match &at {
         At::Text => return Ok(found),
-        At::Comment(_) => "komentarz <!--".to_string(),
+        At::Comment(_) => tr("comment <!--", "komentarz <!--").to_string(),
         At::Code(_) => format!("<{}>", tag),
-        At::Open(_) => "znak <".to_string(),
-        At::Skipped => "znacznik <!".to_string(),
+        At::Open(_) => tr("character <", "znak <").to_string(),
+        At::Skipped => tr("tag <!", "znacznik <!").to_string(),
         At::Name(n) => format!("tag <{}", n),
         _ => format!("tag <{}", tag),
     };
-    let hint = if matches!(at, At::Open(_)) { "; zwykły znak < to &lt;" } else { "" };
-    Err((segs.len(), format!("{} nie kończy się w tym samym literale html\"{}", open, hint)))
+    let hint = if matches!(at, At::Open(_)) { tr("; write a plain < as &lt;", "; zwykły znak < to &lt;") } else { "" };
+    Err((segs.len(), t!("{} does not end in the same html\" literal{}", "{} nie kończy się w tym samym literale html\"{}", open, hint)))
 }
 
 // To samo dla kodu, który sowa check już sprawdził. Gdyby nie sprawdził, wartość nie będzie Html i program zgłosi błąd.
@@ -150,7 +151,8 @@ fn step(at: At, c: char, tag: &mut String) -> Result<At, String> {
         At::Quoted(n, q, Start::Unknown(url)) => match c {
             '/' | '?' | '#' => At::Quoted(n, q, Start::Known),
             ':' if url.contains('\0') => {
-                return Err(format!("adres w {} zaczyna się od wartości, a za nią stoi `:`; napisz początek adresu w tekście, np. https:", n))
+                return Err(t!("the address in {} starts with a value followed by `:`; write the start of the address as text, e.g. https:",
+                    "adres w {} zaczyna się od wartości, a za nią stoi `:`; napisz początek adresu w tekście, np. https:", n))
             }
             ':' if url == "javascript" || url == "vbscript" => At::Quoted(n, q, Start::Code),
             ':' => At::Quoted(n, q, Start::Known),
@@ -160,30 +162,46 @@ fn step(at: At, c: char, tag: &mut String) -> Result<At, String> {
         },
         At::Quoted(..) => at,
         At::AfterValue if white || c == '/' || c == '>' => return step(At::Gap, c, tag),
-        At::AfterValue => return Err("wartość w nazwie atrybutu; nazwa musi stać w tekście".into()),
+        At::AfterValue => return Err(in_name()),
     })
 }
 
+fn in_name() -> String {
+    tr("a value in an attribute name; the name must be written as text", "wartość w nazwie atrybutu; nazwa musi stać w tekście").into()
+}
+
 fn value(at: At, tag: &mut String) -> Result<(Spot, At), String> {
-    let data = |what: String| format!("wartość w {}, czyli w kodzie; daj ją do atrybutu, np. data-name='{{...}}', a kod niech ją stamtąd odczyta", what);
+    let data = |what: String| {
+        t!("a value in {}, which is code; put it in an attribute, e.g. data-name='{{...}}', and let the code read it from there",
+            "wartość w {}, czyli w kodzie; daj ją do atrybutu, np. data-name='{{...}}', a kod niech ją stamtąd odczyta", what)
+    };
     Ok(match at {
         At::Text => (Spot::Text, at),
         // Wartość `--` mogłaby zamknąć komentarz razem z `>` z tekstu.
-        At::Comment(_) => return Err("wartość w komentarzu <!--; przeglądarka jej nie pokaże, więc ją usuń".into()),
-        At::Skipped => return Err("wartość w znaczniku <!; przeglądarka jej nie pokaże, więc ją usuń".into()),
-        At::Code(_) if tag == "style" => return Err("wartość w <style>; daj ją do atrybutu style='...' albo class='...'".into()),
+        At::Comment(_) => return Err(tr("a value in a comment <!--; the browser does not show it, so remove it", "wartość w komentarzu <!--; przeglądarka jej nie pokaże, więc ją usuń").into()),
+        At::Skipped => return Err(tr("a value in a <! tag; the browser does not show it, so remove it", "wartość w znaczniku <!; przeglądarka jej nie pokaże, więc ją usuń").into()),
+        At::Code(_) if tag == "style" => {
+            return Err(tr("a value in <style>; put it in the attribute style='...' or class='...'", "wartość w <style>; daj ją do atrybutu style='...' albo class='...'").into())
+        }
         At::Code(_) => return Err(data(format!("<{}>", tag))),
-        At::Open(_) => return Err("wartość w nazwie tagu; nazwa musi stać w tekście, a zwykły znak < to &lt;".into()),
+        At::Open(_) => {
+            return Err(tr("a value in a tag name; the name must be written as text, and a plain < as &lt;",
+                "wartość w nazwie tagu; nazwa musi stać w tekście, a zwykły znak < to &lt;").into())
+        }
         At::Name(n) => {
             *tag = n;
             (Spot::Tag, At::AfterValue)
         }
         At::Gap | At::AfterAttr(_) | At::AfterValue => (Spot::Tag, At::AfterValue),
-        At::Attr(_) => return Err("wartość w nazwie atrybutu; nazwa musi stać w tekście".into()),
-        At::Equals(n) | At::Bare(n) => return Err(format!("wartość atrybutu {} bez cudzysłowu; napisz {}='{{...}}'", n, n)),
+        At::Attr(_) => return Err(in_name()),
+        At::Equals(n) | At::Bare(n) => {
+            return Err(t!("the value of attribute {} has no quotes; write {}='{{...}}'", "wartość atrybutu {} bez cudzysłowu; napisz {}='{{...}}'", n, n))
+        }
         At::Quoted(n, ..) if n.starts_with("on") || n.starts_with("hx-on") => return Err(data(n)),
-        At::Quoted(n, ..) if n == "srcdoc" => return Err("wartość w srcdoc, czyli w osobnej stronie; daj jej własny adres w src".into()),
-        At::Quoted(n, _, Start::Code) => return Err(data(format!("{} z javascript:", n))),
+        At::Quoted(n, ..) if n == "srcdoc" => {
+            return Err(tr("a value in srcdoc, which is a separate page; give it its own address in src", "wartość w srcdoc, czyli w osobnej stronie; daj jej własny adres w src").into())
+        }
+        At::Quoted(n, _, Start::Code) => return Err(data(t!("{} with javascript:", "{} z javascript:", n))),
         At::Quoted(n, q, Start::Unknown(url)) => (Spot::Url, At::Quoted(n, q, Start::Unknown(url + "\0"))),
         at => (Spot::Attr, at),
     })

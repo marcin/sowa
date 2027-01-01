@@ -24,7 +24,7 @@ type Inserted
   place: Place
 
 type Refused
-  message: String
+  message: Text
 
 fn places(parts: List<HtmlPart>) -> Places
   var r = Reader(at: Content, word: "", tag: "")
@@ -47,15 +47,22 @@ fn places(parts: List<HtmlPart>) -> Places
     return Placed(list: found)
   return Misplaced(part: len(parts), message: unfinished(r))
 
-fn unfinished(r: Reader) -> String
-  end = " nie kończy się w tym samym literale html\""
+fn unfinished(r: Reader) -> Text
   match r.at
-    Comment => return "komentarz <!--" + end
-    InCode => return "<" + r.tag + ">" + end
-    Opened => return "znak <" + end + "; zwykły znak < to &lt;"
-    Skipped => return "znacznik <!" + end
-    TagName => return "tag <" + r.word + end
-    _ => return "tag <" + r.tag + end
+    Comment => return no_end(Text(en: "comment <!--", pl: "komentarz <!--"))
+    InCode => return no_end(names.both("<" + r.tag + ">"))
+    Opened =>
+      start = no_end(Text(en: "character <", pl: "znak <"))
+      return Text(en: start.en + "; write a plain < as &lt;", pl: start.pl + "; zwykły znak < to &lt;")
+    Skipped => return no_end(Text(en: "tag <!", pl: "znacznik <!"))
+    TagName => return no_end(names.both("tag <" + r.word))
+    _ => return no_end(names.both("tag <" + r.tag))
+
+fn no_end(what: Text) -> Text
+  return Text(
+    en: what.en + " does not end in the same html\" literal",
+    pl: what.pl + " nie kończy się w tym samym literale html\"",
+  )
 
 fn read(start: Reader, text: String) -> Reader | Refused
   var r = start
@@ -116,7 +123,7 @@ fn read_char(r: Reader, c: String) -> Reader | Refused
     AfterValue =>
       if ends_name(c)
         return between(r, c)
-      return Refused(message: "wartość w nazwie atrybutu; nazwa musi stać w tekście")
+      return in_name()
 
 // Między atrybutami i na końcu tagu.
 fn between(r: Reader, c: String) -> Reader
@@ -182,7 +189,10 @@ fn next_address(name: String, text: String, c: String) -> Address | Refused
   if c != ":"
     return Undecided(text: text + small(c))
   if contains(chars(text), char(0))
-    return Refused(message: "adres w " + name + " zaczyna się od wartości, a za nią stoi `:`; napisz początek adresu w tekście, np. https:")
+    return Refused(message: Text(
+      en: "the address in " + name + " starts with a value followed by `:`; write the start of the address as text, e.g. https:",
+      pl: "adres w " + name + " zaczyna się od wartości, a za nią stoi `:`; napisz początek adresu w tekście, np. https:",
+    ))
   if text == "javascript" || text == "vbscript"
     return Script
   return Decided
@@ -191,38 +201,65 @@ fn value(r: Reader) -> Inserted | Refused
   match r.at
     Content => return Inserted(reader: r, place: InText)
     // Wartość `--` mogłaby zamknąć komentarz razem z `>` z tekstu.
-    Comment => return Refused(message: "wartość w komentarzu <!--; przeglądarka jej nie pokaże, więc ją usuń")
-    Skipped => return Refused(message: "wartość w znaczniku <!; przeglądarka jej nie pokaże, więc ją usuń")
+    Comment => return Refused(message: Text(
+      en: "a value in a comment <!--; the browser does not show it, so remove it",
+      pl: "wartość w komentarzu <!--; przeglądarka jej nie pokaże, więc ją usuń",
+    ))
+    Skipped => return Refused(message: Text(
+      en: "a value in a <! tag; the browser does not show it, so remove it",
+      pl: "wartość w znaczniku <!; przeglądarka jej nie pokaże, więc ją usuń",
+    ))
     InCode =>
       if r.tag == "style"
-        return Refused(message: "wartość w <style>; daj ją do atrybutu style='...' albo class='...'")
-      return in_program("<" + r.tag + ">")
-    Opened => return Refused(message: "wartość w nazwie tagu; nazwa musi stać w tekście, a zwykły znak < to &lt;")
+        return Refused(message: Text(
+          en: "a value in <style>; put it in the attribute style='...' or class='...'",
+          pl: "wartość w <style>; daj ją do atrybutu style='...' albo class='...'",
+        ))
+      return in_program(names.both("<" + r.tag + ">"))
+    Opened => return Refused(message: Text(
+      en: "a value in a tag name; the name must be written as text, and a plain < as &lt;",
+      pl: "wartość w nazwie tagu; nazwa musi stać w tekście, a zwykły znak < to &lt;",
+    ))
     TagName => return Inserted(reader: (r with at: AfterValue, tag: r.word), place: InTag)
-    AttrName => return Refused(message: "wartość w nazwie atrybutu; nazwa musi stać w tekście")
+    AttrName => return in_name()
     Equals => return unquoted(r.word)
     Bare => return unquoted(r.word)
     InQuotes q => return in_quotes(r, q)
     _ => return Inserted(reader: (r with at: AfterValue), place: InTag)
 
+fn in_name() -> Refused
+  return Refused(message: Text(
+    en: "a value in an attribute name; the name must be written as text",
+    pl: "wartość w nazwie atrybutu; nazwa musi stać w tekście",
+  ))
+
 fn in_quotes(r: Reader, q: InQuotes) -> Inserted | Refused
   name = r.word
   if starts_with(name, "on") || starts_with(name, "hx-on")
-    return in_program(name)
+    return in_program(names.both(name))
   if name == "srcdoc"
-    return Refused(message: "wartość w srcdoc, czyli w osobnej stronie; daj jej własny adres w src")
+    return Refused(message: Text(
+      en: "a value in srcdoc, which is a separate page; give it its own address in src",
+      pl: "wartość w srcdoc, czyli w osobnej stronie; daj jej własny adres w src",
+    ))
   match q.address
-    Script => return in_program(name + " z javascript:")
+    Script => return in_program(Text(en: name + " with javascript:", pl: name + " z javascript:"))
     Undecided a =>
       address = Undecided(text: a.text + char(0))
       return Inserted(reader: (r with at: InQuotes(mark: q.mark, address: address)), place: InUrl)
     Decided => return Inserted(reader: r, place: InAttr)
 
-fn in_program(what: String) -> Refused
-  return Refused(message: "wartość w " + what + ", czyli w kodzie; daj ją do atrybutu, np. data-name='{...}', a kod niech ją stamtąd odczyta")
+fn in_program(what: Text) -> Refused
+  return Refused(message: Text(
+    en: "a value in " + what.en + ", which is code; put it in an attribute, e.g. data-name='{...}', and let the code read it from there",
+    pl: "wartość w " + what.pl + ", czyli w kodzie; daj ją do atrybutu, np. data-name='{...}', a kod niech ją stamtąd odczyta",
+  ))
 
 fn unquoted(name: String) -> Refused
-  return Refused(message: "wartość atrybutu " + name + " bez cudzysłowu; napisz " + name + "='{...}'")
+  return Refused(message: Text(
+    en: "the value of attribute " + name + " has no quotes; write " + name + "='{...}'",
+    pl: "wartość atrybutu " + name + " bez cudzysłowu; napisz " + name + "='{...}'",
+  ))
 
 fn ends_name(c: String) -> Bool
   return is_blank(c) || c == "/" || c == ">"

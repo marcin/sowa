@@ -315,7 +315,7 @@ fn function_any(c: Ctx, s: Low, name: String) -> Low
       var known = []
       i = 0
       for p in x.decl.params
-        w = wh(g, name + ": parametr " + p.name)
+        w = wh(g, name + ": parameter " + p.name)
         place = w.value
         var_ = at(all, i)
         g = w.state with scopes: scopes_of(known + [var_])
@@ -469,7 +469,7 @@ fn check_params(c: Ctx, s: Low, x: Sig) -> MadeToks
     known = m.value
     g = m.state
     if not known
-      w = wh(g, x.decl.name + ": parametr " + p.name)
+      w = wh(g, x.decl.name + ": parameter " + p.name)
       place = w.value
       g = w.state
       // Typ parametru widzi tylko wcześniejsze parametry.
@@ -530,7 +530,7 @@ fn function_body(c: Ctx, s: Low, x: Sig, out: At, low: List<Int>, seen: List<Var
   match x.decl.result
     NoType => _ = exit
     TypeExpr shape =>
-      w = wh(g, x.decl.name + ": wynik")
+      w = wh(g, x.decl.name + ": result")
       place = w.value
       g = w.state
       check = CheckType(shape: placed(shape, "r" + to_string(x.id)), wh: place)

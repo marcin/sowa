@@ -47,7 +47,10 @@ fn finish(s: Lexer) -> Source | Diag
         if not b.first
           depth = depth + 1
         open = b.under
-      OpenBracket b => return lex_error(s, "niezamknięty nawias `" + b.mark + "`")
+      OpenBracket b => return lex_error(s, Text(
+        en: "unclosed bracket `" + b.mark + "`",
+        pl: "niezamknięty nawias `" + b.mark + "`",
+      ))
       Bottom => return Source(tokens: s.tokens, file: s.file)
   var done = s
   if len(s.tokens) > 0 && not ends_with(s, Newline)
@@ -65,7 +68,7 @@ fn step(s: Lexer) -> Lexer | Diag
   if c == "\n"
     return s with pos: s.pos + 1, line: s.line + 1, fresh: true
   if c == "\t"
-    return lex_error(s, "tabulator: Sowa używa spacji")
+    return lex_error(s, Text(en: "tab: Sowa uses spaces", pl: "tabulator: Sowa używa spacji"))
   if c == "/" && cell(s.cells, s.pos + 1) == "/"
     return s with pos: line_end(s.cells, s.pos)
   if is_letter(c) || c == "_"
@@ -84,7 +87,7 @@ fn start_line(s: Lexer) -> Lexer | Diag
   indent = start - s.pos
   c = cell(cells, start)
   if c == "\t"
-    return lex_error(s, "tabulator: Sowa używa spacji")
+    return lex_error(s, Text(en: "tab: Sowa uses spaces", pl: "tabulator: Sowa używa spacji"))
   if c == "" || c == "\n" || c == "\r" || (c == "/" && cell(cells, start + 1) == "/")
     end = line_end(cells, start)
     if end == len(cells)
@@ -123,7 +126,7 @@ fn leave_to(s: Lexer, indent: Int) -> Lexer | Diag
       if indent == b.indent
         return s
       if indent > b.indent || (b.first && not b.lambda)
-        return lex_error(s, "niespójne wcięcie")
+        return lex_error(s, Text(en: "inconsistent indent", pl: "niespójne wcięcie"))
       left = push((s with open: b.under), Dedent, "")
       // Po bloku lambdy reszta linii należy do nawiasu, np. `)`.
       if b.first
@@ -207,17 +210,26 @@ fn number(s: Lexer) -> Lexer | Diag
   next = cell(cells, end + 1)
   fraction = cell(cells, end) == "."
   if fraction && (next == "" || not (next == "_" || is_letter_or_digit(next)))
-    return lex_error(s, "po kropce musi być cyfra: " + whole + ".0")
+    return lex_error(s, Text(
+      en: "there must be a digit after the dot: " + whole + ".0",
+      pl: "po kropce musi być cyfra: " + whole + ".0",
+    ))
   decimal = fraction && is_digit(next)
   if decimal
     end = skip_digits(cells, end + 1)
   after = cell(cells, end)
   if after == "_" || (after != "" && is_letter(after))
-    return lex_error(s, "liczbę pisze się dziesiętnie, np. 255 albo 0.001; nie ma zapisu 0x, 1e3 ani 1_000")
+    return lex_error(s, Text(
+      en: "numbers are written in decimal, e.g. 255 or 0.001; there is no 0x, 1e3 or 1_000",
+      pl: "liczbę pisze się dziesiętnie, np. 255 albo 0.001; nie ma zapisu 0x, 1e3 ani 1_000",
+    ))
   if decimal
     text = text_between(cells, s.pos, end)
     return add(s, Decimal, text, end)
-  value = parse_int(whole) as Int or return lex_error(s, "za duża liczba (największy Int to 9007199254740991)")
+  value = parse_int(whole) as Int or return lex_error(s, Text(
+    en: "the number is too big (the largest Int is 9007199254740991)",
+    pl: "za duża liczba (największy Int to 9007199254740991)",
+  ))
   return add(s, Whole(value: value), to_string(value), end)
 
 fn mark(s: Lexer, c: String) -> Lexer | Diag
@@ -233,15 +245,18 @@ fn mark(s: Lexer, c: String) -> Lexer | Diag
     return add(closed, Mark, c, after)
   if contains([",", ".", ":", "=", "+", "-", "*", "/", "%", "<", ">", "|"], c)
     return add(s, Mark, c, after)
-  return lex_error(s, "nieznany znak `" + c + "`" + sign_hint(c))
+  return lex_error(s, Text(en: "unknown character `" + c + "`" + sign_hint(c).en, pl: "nieznany znak `" + c + "`" + sign_hint(c).pl))
 
-fn sign_hint(c: String) -> String
+fn sign_hint(c: String) -> Text
   match c
-    "&" => return "; bity liczy bit_and(a, b), a warunki łączy `&&`"
-    "^" => return "; xor bitowy to bit_xor(a, b)"
-    "~" => return "; negację bitów robi bit_xor(x, maska)"
-    "!" => return "; przeczenie to `not`"
-    _ => return ""
+    "&" => return Text(
+      en: "; bit_and(a, b) works on bits, and `&&` joins conditions",
+      pl: "; bity liczy bit_and(a, b), a warunki łączy `&&`",
+    )
+    "^" => return Text(en: "; bitwise xor is bit_xor(a, b)", pl: "; xor bitowy to bit_xor(a, b)")
+    "~" => return Text(en: "; bit_xor(x, mask) negates bits", pl: "; negację bitów robi bit_xor(x, maska)")
+    "!" => return Text(en: "; negation is `not`", pl: "; przeczenie to `not`")
+    _ => return names.no_text()
 
 fn close(s: Lexer, c: String) -> Lexer | Diag
   inner = close_line(s)
@@ -249,8 +264,8 @@ fn close(s: Lexer, c: String) -> Lexer | Diag
     OpenBracket b =>
       if contains(["()", "[]", "{}"], b.mark + c)
         return inner with open: b.under
-      return lex_error(inner, "niepasujący nawias `" + c + "`")
-    _ => return lex_error(inner, "niepasujący nawias `" + c + "`")
+      return lex_error(inner, Text(en: "mismatched bracket `" + c + "`", pl: "niepasujący nawias `" + c + "`"))
+    _ => return lex_error(inner, Text(en: "mismatched bracket `" + c + "`", pl: "niepasujący nawias `" + c + "`"))
 
 // Nawias zamknięty w linii bloku lambdy zamyka też ten blok.
 fn close_line(s: Lexer) -> Lexer
@@ -284,7 +299,7 @@ fn quoted(s: Lexer, start: Int) -> TextAt | Diag
     else
       text = text + c
       pos = pos + 1
-  return lex_error(s, "niezamknięty tekst")
+  return lex_error(s, Text(en: "unclosed text", pl: "niezamknięty tekst"))
 
 fn escaped(c: String) -> String
   match c
@@ -320,9 +335,9 @@ fn markup_end(s: Lexer, start: Int) -> Int | Diag
       // Tekst w wyrażeniu może mieć klamry.
       pos = skip_quoted(cells, pos + 1)
       if cell(cells, pos) == "\n"
-        return lex_error(s, "niezamknięty tekst")
+        return lex_error(s, Text(en: "unclosed text", pl: "niezamknięty tekst"))
     pos = pos + 1
-  return lex_error(s, "niezamknięty literał html\"")
+  return lex_error(s, Text(en: "unclosed html\" literal", pl: "niezamknięty literał html\""))
 
 fn skip_quoted(cells: List<String>, start: Int) -> Int
   var pos = start
@@ -350,7 +365,7 @@ fn long_markup(s: Lexer, first_end: Int, id: Int) -> Lexer | Diag
     size = byte_size(cells, start, text)
     if text < pos && (margin < 0 || size < margin)
       margin = size
-  return lex_error(s, "niezamknięty literał html\"")
+  return lex_error(s, Text(en: "unclosed html\" literal", pl: "niezamknięty literał html\""))
 
 fn without_margin(cells: List<String>, lines: List<Int>, margin: Int) -> List<String>
   var kept = []
@@ -380,7 +395,10 @@ fn split_markup(s: Lexer, cells: List<String>, first_line: Int, id: Int) -> List
     if c == "{"
       end = code_end(cells, pos + 1)
       if end == len(cells)
-        return Diag(file: s.file, line: line, message: "niezamknięte `{` w literale html\"")
+        return Diag(file: s.file, line: line, message: Text(
+          en: "unclosed `{` in an html\" literal",
+          pl: "niezamknięte `{` w literale html\"",
+        ))
       if text != ""
         pieces = pieces + [Plain(text: text)]
         text = ""
@@ -432,7 +450,7 @@ fn ends_with(s: Lexer, kind: TokenKind) -> Bool
 fn ends_with_mark(s: Lexer, mark: String) -> Bool
   return ends_with(s, Mark) && at(s.tokens, len(s.tokens) - 1).text == mark
 
-fn lex_error(s: Lexer, message: String) -> Diag
+fn lex_error(s: Lexer, message: Text) -> Diag
   return Diag(file: s.file, line: s.line, message: message)
 
 fn cell(cells: List<String>, pos: Int) -> String

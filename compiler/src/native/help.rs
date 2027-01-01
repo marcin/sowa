@@ -281,7 +281,7 @@ unsafe fn copy_v(p: usize, e: El) -> V {
 }
 
 fn odd<X>(what: &str, v: &V) -> Result<X, Ctl> {
-    terr(format!("oczekiwano {}, jest {}", what, show(v)))
+    terr(t!("expected {}, found {}", "oczekiwano {}, jest {}", what, show(v)))
 }
 // Odwrotność tv. Typ był już sprawdzony, więc niezgodność to tylko Int na miejscu Float.
 unsafe fn fv(v: V, e: El, p: usize) -> Result<(), Ctl> {
@@ -326,7 +326,7 @@ unsafe fn fv(v: V, e: El, p: usize) -> Result<(), Ctl> {
                 }
                 (Rep::Uni(arms), v) => match arm(arms, &v) {
                     Some(r) => return fv(v, El::P(r), p),
-                    None => return odd("wartość z unii", &v),
+                    None => return odd(tr("a value from the union", "wartość z unii"), &v),
                 },
                 (Rep::Rec { name, size, fields, .. }, V::Rec(o) | V::Var(o)) if o.n == *name && o.f.len() == fields.len() => {
                     let b = block(*size, r);
@@ -510,7 +510,7 @@ fn escape() -> ! {
         std::process::abort();
     }
     // Fail, nie Type: błąd typu bywa połykany przy próbowaniu kolejnych typów.
-    let e = bad(Ctl::Fail("błąd programu: panika w runtime".into())).e;
+    let e = bad(Ctl::Fail(tr("program error: panic in the runtime", "błąd programu: panika w runtime").into())).e;
     // SAFETY: `back` wypełnił `enter`, który jeszcze nie wrócił; dalej są tylko ramki wygenerowanego kodu.
     unsafe {
         let [sp, pc] = *back;
@@ -677,10 +677,10 @@ macro_rules! helpers_all {
             }
             err_int(n: i64) -> usize { bad(int_err(Some(n))).e }
             err_mul() -> usize { bad(int_err(None)).e }
-            err_fin() -> usize { bad(Ctl::Type("liczba poza zakresem".into())).e }
-            err_rem(a: i64) -> usize { bad(Ctl::Type(format!("reszta z dzielenia tylko dla Int: {} % 0", a).into())).e }
-            err_div() -> usize { bad(Ctl::Type("dzielenie przez zero".into())).e }
-            err_at(i: i64, n: i64) -> usize { bad(Ctl::Type(format!("at: indeks {} poza listą o długości {}", i, n))).e }
+            err_fin() -> usize { bad(Ctl::Type(tr("number out of range", "liczba poza zakresem").into())).e }
+            err_rem(a: i64) -> usize { bad(Ctl::Type(t!("remainder works only on Int: {} % 0", "reszta z dzielenia tylko dla Int: {} % 0", a).into())).e }
+            err_div() -> usize { bad(Ctl::Type(tr("division by zero", "dzielenie przez zero").into())).e }
+            err_at(i: i64, n: i64) -> usize { bad(Ctl::Type(t!("at: index {} is outside a list of length {}", "at: indeks {} poza listą o długości {}", i, n))).e }
 
             // Pamięć.
             alloc(size: usize) -> usize {
@@ -807,13 +807,13 @@ macro_rules! helpers_all {
             // zostaje u tego, kto ją miał.
             l_set(l: usize, i: i64, el: u32) -> Ri {
                 let n = vec_of::<u8>(l).len();
-                if i as u64 >= n as u64 { return bad(set_err("listą", i, n)) }
+                if i as u64 >= n as u64 { return bad(set_err(tr("a list", "listą"), i, n)) }
                 by_el!(el, X => fine(only::<X>(l)))
             }
             // To samo dla bajtów, w których na pozycji i stanie x.
             bytes_set(b: usize, i: i64, x: i64) -> Ri {
                 let n = vec_of::<u8>(b).len();
-                if i as u64 >= n as u64 { return bad(set_err("bajtami", i, n)) }
+                if i as u64 >= n as u64 { return bad(set_err(tr("bytes", "bajtami"), i, n)) }
                 if x as u64 > 255 { return bad(set_byte(x)) }
                 fine(only::<u8>(b))
             }
@@ -1161,7 +1161,7 @@ struct Guard(isize);
 impl Drop for Guard {
     fn drop(&mut self) {
         let n = LIVE.load(std::sync::atomic::Ordering::Relaxed) - self.0;
-        eprintln!("\nPAMIĘĆ: zostało {} bloków", n);
+        eprintln!("{}", t!("\nMEMORY: {} blocks left", "\nPAMIĘĆ: zostało {} bloków", n));
     }
 }
 
@@ -1239,7 +1239,7 @@ pub mod overflow {
             let at = *info.add(3);
             if at < END + (1 << 16) && at + (1 << 20) > END {
                 super::out_rescue();
-                let text = "błąd programu: zbyt głęboka rekurencja\n";
+                let text = super::tr("program error: recursion is too deep\n", "błąd programu: zbyt głęboka rekurencja\n");
                 write(2, text.as_ptr() as *const c_void, text.len());
                 _exit(1);
             }
@@ -1248,6 +1248,8 @@ pub mod overflow {
     }
 
     pub fn catch() {
+        // Obsługa sygnału nie może szukać zmiennej SOWA_LANG, więc język musi być znany wcześniej.
+        super::pl();
         // SAFETY: wywoływane raz, z wątku programu, przed jego kodem.
         unsafe {
             let t = pthread_self();
