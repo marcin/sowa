@@ -1,0 +1,9 @@
+type Item
+  name: String
+  price: Money
+
+type State = Paid(total: Money) | Open
+
+fn total(items: List<Item>) -> Money
+
+fn state(items: List<Item>) -> State

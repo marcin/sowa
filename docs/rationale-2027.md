@@ -506,7 +506,7 @@ Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytor
 
 - **Formularz, API i MCP z typu.** W aplikacji `ClientForm` i pola strony są napisane ręcznie obok `ClientData`, tak samo jak opis narzędzi dla AI.
 - **Pole o nazwie `type`.** To słowo jest zajęte, a wymaga go JSON Schema i wiele innych formatów. `soweb` składa więc taki JSON ze słownika.
-- **JavaScript z czystych funkcji.** Do przeglądarki wystarczyłby mały generator: tylko funkcje bez uprawnień.
+- **JavaScript z czystych funkcji.** Zrobione jako [`--target js`](#funkcje-dla-strony-jako-javascript-2027-01-01).
 - **Zmiany w tabelach.** Aplikacja tworzy tabelę przy starcie, ale nie umie jej później zmienić.
 
 ### Otwarte pytania
@@ -624,6 +624,51 @@ Generator JavaScriptu przy okazji zgłaszał błędy, których nie szukał nikt 
 | zostawić jako przestarzały | każda zmiana w języku dalej wymagałaby poprawki albo nowego wyjątku |
 | `--bun` jako opcja bez skutku, jak `--rust` | program działałby inaczej, niż prosi użytkownik, i nikt by się nie dowiedział dlaczego |
 | przenieść do osobnego repozytorium | ktoś musiałby go tam dalej poprawiać, a kod i tak zostaje w historii gita |
+
+## Funkcje dla strony jako JavaScript (2027-01-01)
+
+**Stan: propozycja.** Działa w kompilatorze w Ruście jako `sowa build --target js`. Użycie: [browser.md](browser.md#same-funkcje-jako-javascript).
+
+### Problem
+
+[soweb](https://github.com/sowalang/soweb) ma odpowiadać na każdy znak w formularzu od razu, bez czekania na serwer. Robi to ta sama funkcja w Sowie, którą liczy serwer, więc nikt nie pisze reguł drugi raz w JavaScripcie. `--target wasm` już to umie, ale formularz potrzebuje kilku funkcji, a dostaje cały program:
+
+- `app.wasm` ma co najmniej 0,35 MB, a po spakowaniu ok. jednej trzeciej tego, i przeglądarka musi go skompilować przed pierwszym znakiem,
+- autor strony potrzebuje Rusta z rustup i dodatkowej biblioteki, choć `--native` obywa się bez Rusta.
+
+### Decyzja
+
+`sowa build --target js --only change,show` tłumaczy wybrane funkcje i to, czego używają, na jeden moduł. Formularz faktury z wyszukiwarką klientów i zakładkami zajmuje 18 kB po spakowaniu.
+
+To nie jest powrót [`--bun`](#bez-backendu-dla-buna-2027-01-01), choć runtime w JavaScripcie znowu jest w repozytorium. Różnica jest w zakresie:
+
+| | `--bun` | `--target js` |
+|---|---|---|
+| Co tłumaczy | cały program | funkcje bez uprawnień |
+| Zasoby, baza, serwer, `await`, testy | tak | nie ma |
+| Kod | generator ok. 950 linii, runtime ok. 1300 | generator ok. 520, runtime ok. 900 |
+| Nowa funkcja w języku | trzeba dopisać albo poprawić runtime | do czasu dopisania to błąd przy budowaniu, bez żadnej zmiany w generatorze |
+| Co daje, czego nie ma gdzie indziej | nic | mały plik dla strony |
+
+Koszt zostaje: `runtime.js` liczy to samo co `runtime.rs`, więc mogą się rozejść. Pilnuje tego test, który porównuje moduł ze zwykłym programem na wszystkich konstrukcjach. Przy jego pisaniu wyszło kilka różnic, np. `007` w JSON-ie i wzorzec z `\-`, i są poprawione.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| tylko `--target wasm` | rozmiar i kompilacja przed pierwszym znakiem, a do budowania Rust z rustup |
+| mniejszy `app.wasm` z samych wybranych funkcji | sam runtime w Ruście to większość pliku, a Rust dalej byłby potrzebny |
+| reguły formularza napisane w JavaScripcie | drugi raz to samo, a człowiek zatwierdza tylko `src/` |
+| cały język od razu, z `Float`, `Map` i `Bytes` | formularz ich nie potrzebuje. Dopiszemy, gdy poprosi o to prawdziwa strona |
+| inny wynik albo wyjątek na stronie, gdy moduł czegoś nie zna | człowiek zobaczyłby to dopiero u klienta. Błąd przy budowaniu podaje linię |
+| TypeScript zamiast JavaScriptu | typy sprawdził już `sowa check`, a przeglądarka i tak dostaje JavaScript |
+| lista funkcji w `sowa.toml` zamiast `--only` | trzeba by ją pilnować osobno, tak jak przy [`--target wasm`](rationale.md#wołanie-funkcji-z-javascriptu-2027-01-01) |
+
+### Otwarte pytania
+
+- **Kompilator w Sowie** nie ma jeszcze `--target js`. W odróżnieniu od `wasm` nie potrzebuje do tego rustc, więc może go dostać.
+- **Wzorce z `matches`** liczy na stronie przeglądarka, która przy niektórych wzorcach działa bardzo długo. W programie [nie ma tego problemu](#matches-bez-nawrotów-2027-01-01). Czy `--target js` ma takie wzorce odrzucać?
+- **Plik `app.js` trzeba skopiować do katalogu strony** i zbudować program jeszcze raz, bo `static` jest wbudowany w program. Czy `sowa build` ma to robić sam?
 
 ## `min`, `max` i `parse_ints` (2027-01-01)
 

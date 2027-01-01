@@ -1,0 +1,230 @@
+fn main(terminal: Terminal)
+  for line in results()
+    terminal.write(line + "\n")
+
+fn results() -> List<String>
+  return numbers() + amounts() + texts() + lists() + types() + data() + odd() + patterns() + pages() + steps()
+
+fn numbers() -> List<String>
+  var n = 0
+  var all = []
+  while n < 4
+    n = n + 1
+    all = all + [n * n]
+  return [
+    to_string(all) + to_string(sum(all)),
+    to_string(-7 / 2) + " " + to_string(7 / -2) + " " + to_string(-7 % 3) + " " + to_string(7 % -3),
+    to_string(0 - 0) + to_string(-(0)) + to_string(0 * -5) + to_json(-4 / 5),
+    to_string(9007199254740991 - 1) + " " + to_string(-9007199254740991),
+    to_string(min(3, 2)) + to_string(max(3, 2)) + to_string(abs(-5)) + to_string(round(5, 2)),
+    to_string(1 < 2 && not (2 < 1) || false) + to_string(3 >= 3) + to_string(3 != 3),
+    number("12") + number(" 12 ") + number("-3") + number("1.5") + number("") + number("9007199254740992") + number("007"),
+  ]
+
+fn number(text: String) -> String
+  match parse_int(text)
+    Int n => return "[" + to_string(n) + "]"
+    NotANumber => return "[?]"
+
+fn cash(x: Money) -> Money
+  return x
+
+fn amounts() -> List<String>
+  price = cash(19.99)
+  third = to_money(1, 0) / 3
+  return [
+    to_string(price) + " " + to_string(price * 3) + " " + to_string(price / 3) + " " + to_string(-price),
+    to_json(price) + " " + to_json(third) + " " + to_json(round(third, 4)) + " " + to_json(price - 19.99),
+    to_string(round(cash(2.345), 2)) + " " + to_string(round(cash(-2.345), 2)) + " " + to_string(round(cash(2.5), 0)) + " " + to_json(round(cash(0.005), 2)),
+    to_string(cash(0.1) + 0.2 == 0.3) + to_string(third < 0.34) + to_string(price == 19.990),
+    to_string(min(cash(2.5), 3)) + " " + to_string(max(cash(2.5), 3)) + " " + to_string(abs(cash(-1.25))) + " " + to_string(sum([cash(1.5), 2.25])),
+    amount("12,50") + amount(" 7 ") + amount("-0.005") + amount("1e3") + amount("1,2,3") + amount("zł") + amount(".5"),
+    amount("90071992547409.93") + amount("1701411834604692316.99") + amount("1701411834604692317"),
+    to_string(to_money(1250, 2)) + " " + to_string(cash(1000000.5)) + " " + to_string(cash(-0.001)),
+  ]
+
+fn amount(text: String) -> String
+  match parse_money(text)
+    Money m => return "[" + to_string(m) + " " + to_json(m) + "]"
+    NotANumber => return "[?]"
+
+fn texts() -> List<String>
+  owl = "Żółw 🦉"
+  return [
+    to_string(len(owl)) + " " + join(chars(owl), "|") + " " + join(split("ab", ""), "|") + " " + join(split("a,b,,", ","), "|"),
+    lower("ŻÓŁĆ Straße ΑΣ") + upper("żółć straße ŉ") + "|" + trim("\t  a b \n") + "|",
+    remove("a-b-c", "-") + remove("abc", "") + drop_prefix("/faktury/1", "/faktury/") + drop_prefix("abc", "b"),
+    pad_left("7", 3, "0") + pad_left("🦉", 3, ".") + pad_left("1234", 3, "0"),
+    to_string(starts_with("sowa", "so")) + to_string(contains("sowa", "ow")) + to_string(contains("sowa", "")) + to_string(only_digits("123")) + to_string(only_digits("")),
+    to_string(matches("ab12", "^[a-z]+\\d{2}$")) + to_string(matches("🦉", "^.$")) + to_string(matches("a\nb", "^a.b$")) + to_string(matches("x", "a|x")),
+    to_string(nip_checksum_ok("5260250274")) + to_string(nip_checksum_ok("5260250275")) + to_string(valid_email("a@b.pl")) + to_string(valid_email("a@b")),
+    to_string("a" < "b") + to_string("Z" < "a") + to_string("ż" > "z") + to_string("" < "a") + to_string("🦉" > "") + to_string("ab" < "abc"),
+    join(segments("/faktury//12/"), "|") + " " + to_json("\"\\ \n\t żółw 🦉 </script>") + char(97) + char(129417),
+    "cudzysłów \" i ukośnik \\",
+  ]
+
+fn lists() -> List<String>
+  people = [Person(name: "Jan", age: 30, nick: "J"), Person(name: "Ala", age: NoValue, nick: NoField), Person(name: "Żan", age: 5, nick: NoField)]
+  xs = [5, 3, 9, 3]
+  var evens = []
+  for x in xs
+    if x % 2 == 1
+      evens = evens + [x]
+  return [
+    to_string(sort_by(xs, x => x)) + to_string(sort_by(xs, x => -x)) + to_string(xs.reverse()) + to_string(xs),
+    to_string(distinct(xs)) + to_string(distinct(["a", "b", "a"])) + to_string(xs.map(x => x * 2).filter(x => x > 6)),
+    to_string(at(xs, 2)) + to_string(replace_at(xs, 1, 7)) + to_string(evens) + to_string(len([])),
+    join(sort_by(people, p => p.name).map(p => p.name), ",") + join(sort_by(["b", "🦉", "", "ż", "B"], x => x), ","),
+    to_string(people),
+    to_json(people),
+    to_string(at(people, 0) == Person(name: "Jan", age: 30, nick: "J")) + to_string([1, 2] == [1, 2]) + to_string([1] == [2]),
+    to_json(at(people, 0) with age: NoValue, nick: NoField),
+    to_string(depth(Node(value: 1, children: [Node(value: 2, children: []), Node(value: 3, children: [Node(value: 4, children: [])])]))),
+  ]
+
+fn depth(node: Node) -> Int
+  var most = 0
+  for child in node.children
+    most = max(most, depth(child))
+  return most + 1
+
+fn types() -> List<String>
+  shapes = [Circle(r: 2), Square(side: 1.5), Empty]
+  return [
+    join(shapes.map(s => area(s)), " ") + " " + to_json(shapes) + " " + to_string(shapes),
+    to_string(50 is Percent) + to_string(101 is Percent) + to_string("Ala" is Name) + to_string("ala" is Name) + to_string(5 is not Percent),
+    to_string(120 as Percent or 100) + to_string(20 as Percent or 100) + to_string(tried(7)) + to_string(tried(700)),
+    to_string(shop.state([])) + to_json(shop.state([])) + to_json(shop.state([shop.Item(name: "a", price: 1.1), shop.Item(name: "b", price: 2)])),
+    to_string(shop.state([shop.Item(name: "a", price: 1.1)])) + to_json(shop.Item(name: "a", price: 1.1)),
+    place([4, 5], 5) + place([4, 5], 6),
+  ]
+
+fn area(shape: Shape) -> String
+  match shape
+    Circle c => return "koło " + to_string(c.r)
+    Square s => return to_string(s.side * s.side)
+    Empty => return "-"
+
+fn tried(n: Int) -> Int
+  return half(n) as Int or -1
+
+fn half(n: Int) -> Percent | Missing
+  p = n as Percent or return Missing
+  return p / 2
+
+fn place(xs: List<Int>, x: Int) -> String
+  match find(xs, x)
+    Found f => return "jest " + to_string(f.at)
+    Missing => return " brak"
+
+fn find(xs: List<Int>, x: Int) -> Step
+  var i = 0
+  while i < len(xs)
+    if at(xs, i) == x
+      return Found(at: i)
+    i = i + 1
+  return Missing
+
+fn data() -> List<String>
+  return [
+    form("name=%C5%BB%C3%B3%C5%82w+1&amount=12.5&day=2027-01-01&tags[1]=a&tags[00]=b&__proto__.x=1"),
+    form("name=a&amount=12.50&day=2027-01-01&rest=x%26y"),
+    form("name=a&amount=0&day=2027-01-01"),
+    form("name=a&amount=1&day=2027-02-29"),
+    form("name=a&day=2027-02-28"),
+    form("{\"name\": \"a\", \"amount\": 0.1, \"day\": \"2024-02-29\", \"tags\": [\"x\"]}"),
+    form("{\"name\": \"a\", \"amount\": 0.1, \"day\": \"2024-02-29\"}"),
+    form("{\"name\": \"a\", \"amount\": \"0.1\", \"day\": \"2024-02-29\", \"tags\": [], \"rest\": \"\\u017c\"}"),
+    form("{\"name\": \"a\", "),
+    form(""),
+    person("{\"name\": \"Ala\", \"age\": null}") + person("{\"name\": \"ala\", \"age\": null}") + person("{\"name\": \"Ala\", \"age\": 1.5}"),
+    person("{\"name\": \"Ala\"}") + person("{\"name\": \"Ala\", \"age\": 9007199254740993}") + person("[]"),
+  ]
+
+fn form(text: String) -> String
+  match text as Form or Missing
+    Form f => return to_json(f) + to_string(f.day < at([f.day], 0)) + to_string(f)
+    _ => return "zły formularz"
+
+fn person(text: String) -> String
+  match text as Person or Missing
+    Person p => return to_string(p)
+    _ => return "?"
+
+// Zapis, który parser JSON-a w JavaScripcie przyjmuje inaczej, i dane zagnieżdżone do granicy i dalej.
+fn odd() -> List<String>
+  return [
+    form("{\"name\": \"a\", \"amount\": 007, \"day\": \"2024-02-29\", \"tags\": []}") + form("{\"name\": \"a\", \"amount\": 1., \"day\": \"2024-02-29\", \"tags\": []}"),
+    form("{\"name\": \"\\x\", \"amount\": 1, \"day\": \"2024-02-29\", \"tags\": []}") + form("{\"name\": \"a\tb\", \"amount\": 1, \"day\": \"2024-02-29\", \"tags\": []}"),
+    form("{\"name\": \"\\ud800\", \"amount\": 1, \"day\": \"2024-02-29\", \"tags\": [],}") + form("{\"name\": \"\\ud800\", \"amount\": 1, \"day\": \"2024-02-29\", \"tags\": []}"),
+    form("name=a&name=b&amount=1&day=2024-02-29&tags[10]=c&tags[9]=d&tags.2=e") + form("name.x=1&name=b&amount=1&day=2024-02-29") + form("name=b&name.x=1&amount=1&day=2024-02-29"),
+    form("name=%zz&amount=1&day=2024-02-29") + form("name=%C5&amount=1&day=2024-02-29") + form("name=a&amount=1&day=2024-02-29&tags[a]=1"),
+    nested(1) + nested(500) + nested(501) + nested(600),
+    to_json(round(cash(1.25), 30)) + to_json(round(cash(15.5), -1)),
+    spaces(133) + spaces(65279) + spaces(160) + spaces(8203) + spaces(32),
+    join(split("a🦉", ""), "|"),
+  ]
+
+// Znak o tym numerze na brzegu tekstu: które funkcje uznają go za odstęp.
+fn spaces(code: Int) -> String
+  x = char(code)
+  found = [valid_email("a" + x + "@b.pl"), matches(x, "^\\s$"), matches(x, "^\\S$"), matches(x, "^[\\s-]$")]
+  return to_string(len(trim(x + "a" + x))) + as_number(x + "5") + as_node(x + "{\"value\": 1, \"children\": []}") + to_json(found) + " "
+
+fn as_number(text: String) -> String
+  match parse_int(text)
+    NotANumber => return " nie "
+    _ => return " liczba "
+
+fn as_node(text: String) -> String
+  match text as Node or Missing
+    Node => return "JSON "
+    _ => return "nie "
+
+fn nested(levels: Int) -> String
+  var text = "{\"value\": 1, \"children\": []}"
+  var left = levels
+  while left > 1
+    text = "{\"value\": 1, \"children\": [" + text + "]}"
+    left = left - 1
+  match text as Node or Missing
+    Node n => return to_string(depth(n)) + " "
+    _ => return "za głęboko "
+
+fn patterns() -> List<String>
+  return [
+    join(["12-345", "12345", "12\\-345"].map(x => to_string(matches(x, "^\\d{2}\\-\\d{3}$"))), " "),
+    join(["a{b}", "a]", "a"].map(x => to_string(matches(x, "^a({b}|])$"))), " "),
+    join(["a.b-c", "a_b", "a b", "a]b"].map(x => to_string(matches(x, "^[\\w.-]+$"))), " "),
+    join(["]", "^", "a", "\n"].map(x => to_string(matches(x, "^[]^\\n]$"))), " "),
+    join(["ż", "z", "🦉", "ab"].map(x => to_string(matches(x, "^[^a-z]$"))), " "),
+    join(["a/b", "@", "aaa", "aaaa"].map(x => to_string(matches(x, "^(?:a\\/b|\\@|a{3,})$"))), " "),
+  ]
+
+fn pages() -> List<String>
+  name = "<b> & \"'"
+  bad = " JavaScript:alert(1)"
+  rows = ["a", "<"].map(x => html"<li>{x}</li>")
+  return [
+    to_string(html"<p title='{name}'>{name}</p><ul>{rows}</ul>{5}{cash(1.5)}"),
+    to_string(html"<a href='{name}'>x</a><a href='{bad}'>y</a>"),
+  ]
+
+fn steps() -> List<String>
+  return [collatz(27), to_string(fib(15)), join([1, 2, 3].map(a => join([1, 2].map(b => to_string(a * b)), ",")), ";")]
+
+fn collatz(from: Int) -> String
+  var n = from
+  var count = 0
+  while n != 1
+    if n % 2 == 0
+      n = n / 2
+    else
+      n = 3 * n + 1
+    count = count + 1
+  return to_string(count)
+
+fn fib(n: Int) -> Int
+  if n < 2
+    return n
+  return fib(n - 1) + fib(n - 2)

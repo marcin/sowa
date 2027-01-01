@@ -1,0 +1,28 @@
+type Percent = Int(value >= 0 && value <= 100)
+
+type Name = String(len(value) > 0 && matches(value, "^[A-ZŻ][a-zżó]*$"))
+
+type Person
+  name: Name
+  age: Int(value >= 0) | NoValue
+  nick: String | NoField
+
+type Shape = Circle(r: Int) | Square(side: Money) | Empty
+
+type Node
+  value: Int
+  children: List<Node>
+
+type Form
+  name: String
+  amount: Money(value > 0)
+  day: Date
+  tags: List<String>
+  rest: String | NoField
+
+type Step = Found(at: Int) | Missing
+
+// Wiersze z wynikami. Te same daje program i moduł JavaScriptu.
+fn results() -> List<String>
+
+fn main(terminal: Terminal)

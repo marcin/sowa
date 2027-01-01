@@ -1,0 +1,7 @@
+fn total(items: List<Item>) -> Money
+  return sum(items.map(i => i.price)) as Money
+
+fn state(items: List<Item>) -> State
+  if len(items) == 0
+    return Open
+  return Paid(total: total(items))

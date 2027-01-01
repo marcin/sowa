@@ -176,9 +176,9 @@ A function that is allowed to send email can still send the wrong text. Sowa sho
 
 On large files Sowa splits the work between cores, while Blood uses one core and less CPU time and memory. With 4 threads Blood is as fast or faster. All the measurements, including the ones Sowa loses, and how to repeat them are in [docs/performance.md](docs/performance.md).
 
-## In the browser (WebAssembly)
+## In the browser
 
-<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` builds a program that runs entirely on a web page. The same Tetris runs in a window and in the browser. A page can also call single Sowa functions, e.g. `app.sales.discount(12)`, with the conditions from their types. [How to run it](docs/browser.md)
+<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` builds a program that runs entirely on a web page. The same Tetris runs in a window and in the browser. A page can also call single Sowa functions, e.g. `app.sales.discount(12)`, with the conditions from their types. When it needs only the functions, `sowa build --target js` saves them as a small JavaScript module. [How to run it](docs/browser.md)
 
 ## Documentation
 

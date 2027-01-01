@@ -17,6 +17,7 @@ mod ast;
 mod cases;
 mod check;
 mod ci;
+mod codegen_js;
 mod codegen_rs;
 mod dirs;
 mod docslock;
@@ -114,6 +115,8 @@ check --ci also checks that the spec has not changed since the PR was approved a
   in the browser, in Node and in Bun. A program with a window also gets a ready page .sowa/index.html. These resources
   work: Terminal, Clock, Random, Files, Window, Speaker and Threads. It needs rustc from rustup and, once, the command:
   rustup target add wasm32-wasip1.
+--target js with build makes a JavaScript module .sowa/app.js with the functions from src/ that take no
+  permissions, so that a web page can call them. --only total,discount picks the functions. It does not need rustc.
 --panic-abort (through rustc) is for a program with the Server resource: it is about 2% faster and about 10% smaller,
   but a panic in one request then stops the whole server. A program without a server ends on a panic anyway.
 --lang pl prints messages in Polish. To keep it that way, set SOWA_LANG=pl. Programs written in Sowa read
@@ -170,6 +173,8 @@ check --ci sprawdza też, czy od zatwierdzenia PR nie zmieniła się specyfikacj
   przeglądarce, w Node i w Bunie. Dla programu z oknem tworzy też gotową stronę .sowa/index.html. Działają zasoby
   Terminal, Clock, Random, Files, Window, Speaker i Threads. Potrzebuje rustc z rustup i raz polecenia:
   rustup target add wasm32-wasip1.
+--target js przy build tworzy moduł JavaScriptu .sowa/app.js z funkcjami z src/ bez uprawnień, żeby mogła je
+  wołać strona. --only total,discount wybiera funkcje. Nie potrzebuje rustc.
 --panic-abort (przez rustc) działa na program z zasobem Server: jest ok. 2% szybszy i ok. 10% mniejszy, ale
   panika w jednym żądaniu zatrzymuje wtedy cały serwer. Program bez serwera i tak kończy się przy panice.
 --version wypisuje wersję sowa.
@@ -290,11 +295,25 @@ fn main() -> ExitCode {
                     i += 1;
                     args.get(i).map(String::as_str)
                 });
-                if t != Some("wasm") {
-                    eprintln!("{}", tr("--target: expected wasm, e.g. sowa build --target wasm", "--target: oczekiwano: wasm, np. sowa build --target wasm"));
+                match t {
+                    Some("wasm") => (o.wasm, o.js) = (true, false),
+                    Some("js") => (o.wasm, o.js) = (false, true),
+                    _ => {
+                        eprintln!("{}", tr("--target: expected wasm or js, e.g. sowa build --target wasm", "--target: oczekiwano: wasm albo js, np. sowa build --target wasm"));
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            a if a == "--only" || a.starts_with("--only=") => {
+                let names = a.strip_prefix("--only=").or_else(|| {
+                    i += 1;
+                    args.get(i).map(String::as_str)
+                });
+                o.only = names.unwrap_or("").split(',').map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect();
+                if o.only.is_empty() {
+                    eprintln!("{}", tr("--only: expected function names, e.g. --only total,discount", "--only: oczekiwano: nazwy funkcji, np. --only total,discount"));
                     return ExitCode::from(2);
                 }
-                o.wasm = true;
             }
             "--fake" if i + 1 < args.len() => {
                 fakes.push(args[i + 1].clone());
@@ -377,9 +396,13 @@ fn main() -> ExitCode {
             "--native działa z sowa run i sowa build (bez --release i --panic-abort)"));
         return ExitCode::from(2);
     }
-    if o.wasm && (o.native || panic_abort || cmd != "build") {
-        eprintln!("{}", tr("--target wasm works with sowa build (without --native and --panic-abort)",
-            "--target wasm działa z sowa build (bez --native i --panic-abort)"));
+    if (o.wasm || o.js) && (o.native || panic_abort || cmd != "build") {
+        eprintln!("{}", tr("--target works with sowa build (without --native and --panic-abort)",
+            "--target działa z sowa build (bez --native i --panic-abort)"));
+        return ExitCode::from(2);
+    }
+    if !o.only.is_empty() && !o.js {
+        eprintln!("{}", tr("--only works with sowa build --target js", "--only działa z sowa build --target js"));
         return ExitCode::from(2);
     }
     if o.native && !cfg!(sowa_native) {
@@ -504,6 +527,10 @@ struct Opts {
     native: bool,
     // Program WebAssembly zamiast programu dla tego systemu.
     wasm: bool,
+    // Moduł JavaScriptu z funkcjami bez uprawnień.
+    js: bool,
+    // --only przy --target js: funkcje, które woła strona. Puste: wszystkie.
+    only: Vec<String>,
     // Argumenty programu po `--`.
     prog: Vec<OsString>,
 }
@@ -519,7 +546,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], panic_abort: bool, o: &Opts) -> 
         }
     };
     proj.cases = o.cases.unwrap_or(proj.cases);
-    if matches!(cmd, "build" | "run") && !o.wasm && library::is_library(&proj) {
+    if matches!(cmd, "build" | "run") && !o.wasm && !o.js && library::is_library(&proj) {
         return Err(t!(
             "{}: this is a library, so there is no program to run; check it with sowa check and sowa test",
                 "{}: to biblioteka, więc nie ma programu do uruchomienia; sprawdzają ją sowa check i sowa test",
@@ -635,6 +662,27 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], panic_abort: bool, o: &Opts) -> 
     }
     let out_dir = root.join(".sowa");
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {}", out_dir.display(), e))?;
+    if o.js {
+        let mut fns = codegen_rs::js::functions(&proj, &env);
+        if let Some(n) = o.only.iter().find(|n| !fns.iter().any(|d| d.name == **n)) {
+            return Err(t!("--only: {} is not a function for JavaScript (docs/browser.md)", "--only: {} nie jest funkcją dla JavaScriptu (docs/browser.md)", n));
+        }
+        fns.retain(|d| o.only.is_empty() || o.only.contains(&d.name));
+        if fns.is_empty() {
+            return Err(t!("{}: no function in src/ is for JavaScript (docs/browser.md)", "{}: żadna funkcja z src/ nie jest dla JavaScriptu (docs/browser.md)", proj.name));
+        }
+        let js = codegen_js::module(&env, &fns).map_err(|missing| {
+            print_diags(tr("error", "błąd"), &missing);
+            tr("--only total,discount picks functions that do without it (docs/browser.md)",
+                "--only total,discount wybiera funkcje, które się bez tego obejdą (docs/browser.md)")
+        })?;
+        let file = out_dir.join("app.js");
+        std::fs::write(&file, js).map_err(|e| format!("{}: {}", file.display(), e))?;
+        println!("{}", t!("{}: saved {}", "{}: zapisano {}", proj.name, file.display()));
+        let names: Vec<&str> = fns.iter().map(|d| d.name.as_str()).collect();
+        println!("{}", t!("{}: functions for JavaScript: {}", "{}: funkcje dla JavaScriptu: {}", proj.name, names.join(", ")));
+        return Ok(ExitCode::SUCCESS);
+    }
     if cmd == "ask" {
         print!("{}", ask::text(&proj, &env, &ask::run(&proj, &env)?));
         return Ok(ExitCode::SUCCESS);
