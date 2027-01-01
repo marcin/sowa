@@ -2,13 +2,8 @@ fn main(terminal: Terminal, threads: Threads)
   terminal.write(to_string(primes_below(20000000, threads)) + "\n")
 
 fn primes_below(end: Int, threads: Threads) -> Int
-  counts = threads.map(starts(end, 100000), from => count_primes(from, smaller(from + 100000, end)))
+  counts = threads.map(starts(end, 100000), from => count_primes(from, min(from + 100000, end)))
   return sum(counts)
-
-fn smaller(a: Int, b: Int) -> Int
-  if a < b
-    return a
-  return b
 
 fn starts(end: Int, size: Int) -> List<Int>
   var out = []

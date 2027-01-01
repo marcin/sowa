@@ -171,7 +171,7 @@ fn heading_id(text: String, bases: List<String>, used: List<String>) -> String
   count = len(bases.filter(b => b == base))
   if base == "" || (count == 0 && not contains(used, base))
     return base
-  return numbered(base, free_number(base, max_int(count, 1), used))
+  return numbered(base, free_number(base, max(count, 1), used))
 
 fn numbered(base: String, number: Int) -> String
   return base + "-" + to_string(number)
@@ -188,11 +188,6 @@ fn next_number(base: String, taken: Map<String, Int>) -> Int
   while has_key(taken, numbered(base, number))
     number = number + 1
   return number
-
-fn max_int(a: Int, b: Int) -> Int
-  if a > b
-    return a
-  return b
 
 fn slug(text: String) -> String
   var out = []
