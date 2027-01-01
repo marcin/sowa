@@ -15,6 +15,9 @@ class $TypeErr extends Error {}
 class $Fail extends Error {}
 const $FAIL = Symbol("fail");
 
+// Komunikaty są po angielsku, a z SOWA_LANG=pl po polsku.
+const $t = (en, pl) => (process.env.SOWA_LANG === "pl" ? pl : en);
+
 // ---------- liczby ----------
 
 const $SC = 20n;
@@ -27,7 +30,7 @@ class Dec {
 function $dec(s) {
   const t = String(s).trim();
   const m = /^(-)?(\d+)(?:\.(\d+))?$/.exec(t);
-  if (!m) throw new $TypeErr(`to nie jest kwota: ${JSON.stringify(s)}`);
+  if (!m) throw new $TypeErr($t(`not an amount: ${JSON.stringify(s)}`, `to nie jest kwota: ${JSON.stringify(s)}`));
   const frac = (m[3] || "").slice(0, Number($SC)).padEnd(Number($SC), "0");
   const v = BigInt(m[2]) * $S + BigInt(frac || "0");
   return new Dec(m[1] ? -v : v);
@@ -37,10 +40,10 @@ function $isnum(x) { return typeof x === "number" || x instanceof Dec; }
 function $D(x) {
   if (x instanceof Dec) return x;
   if (typeof x === "number") return new Dec(BigInt(x) * $S);
-  throw new $TypeErr(`oczekiwano liczby, jest ${$show(x)}`);
+  throw new $TypeErr($t(`expected a number, found ${$show(x)}`, `oczekiwano liczby, jest ${$show(x)}`));
 }
 function $int(n) {
-  if (!Number.isSafeInteger(n)) throw new $TypeErr(`liczba poza zakresem Int: ${n}`);
+  if (!Number.isSafeInteger(n)) throw new $TypeErr($t(`number out of range for Int: ${n}`, `liczba poza zakresem Int: ${n}`));
   return n;
 }
 
@@ -74,38 +77,38 @@ function $add(a, b) {
   if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];
   if (typeof a === "number" && typeof b === "number") return $int(a + b);
   if ($isnum(a) && $isnum(b)) return new Dec($D(a).m + $D(b).m);
-  throw new $TypeErr(`nie da się dodać ${$show(a)} i ${$show(b)}`);
+  throw new $TypeErr($t(`cannot add ${$show(a)} and ${$show(b)}`, `nie da się dodać ${$show(a)} i ${$show(b)}`));
 }
 function $sub(a, b) {
   if (typeof a === "number" && typeof b === "number") return $int(a - b);
   if ($isnum(a) && $isnum(b)) return new Dec($D(a).m - $D(b).m);
-  throw new $TypeErr(`nie da się odjąć ${$show(b)} od ${$show(a)}`);
+  throw new $TypeErr($t(`cannot subtract ${$show(b)} from ${$show(a)}`, `nie da się odjąć ${$show(b)} od ${$show(a)}`));
 }
 function $mul(a, b) {
   if (typeof a === "number" && typeof b === "number") return $int(a * b);
   if ($isnum(a) && $isnum(b)) return new Dec(($D(a).m * $D(b).m) / $S);
-  throw new $TypeErr(`nie da się pomnożyć ${$show(a)} i ${$show(b)}`);
+  throw new $TypeErr($t(`cannot multiply ${$show(a)} and ${$show(b)}`, `nie da się pomnożyć ${$show(a)} i ${$show(b)}`));
 }
 function $div(a, b) {
   if (typeof a === "number" && typeof b === "number") {
-    if (b === 0) throw new $TypeErr("dzielenie przez zero");
+    if (b === 0) throw new $TypeErr($t("division by zero", "dzielenie przez zero"));
     return Math.trunc(a / b);
   }
   if ($isnum(a) && $isnum(b)) {
     const d = $D(b).m;
-    if (d === 0n) throw new $TypeErr("dzielenie przez zero");
+    if (d === 0n) throw new $TypeErr($t("division by zero", "dzielenie przez zero"));
     return new Dec(($D(a).m * $S) / d);
   }
-  throw new $TypeErr(`nie da się podzielić ${$show(a)} przez ${$show(b)}`);
+  throw new $TypeErr($t(`cannot divide ${$show(a)} by ${$show(b)}`, `nie da się podzielić ${$show(a)} przez ${$show(b)}`));
 }
 function $mod(a, b) {
   if (typeof a === "number" && typeof b === "number" && b !== 0) return a % b;
-  throw new $TypeErr(`reszta z dzielenia tylko dla Int: ${$show(a)} % ${$show(b)}`);
+  throw new $TypeErr($t(`remainder works only on Int: ${$show(a)} % ${$show(b)}`, `reszta z dzielenia tylko dla Int: ${$show(a)} % ${$show(b)}`));
 }
 function $neg(a) {
   if (typeof a === "number") return -a;
   if (a instanceof Dec) return new Dec(-a.m);
-  throw new $TypeErr(`nie da się zanegować ${$show(a)}`);
+  throw new $TypeErr($t(`cannot negate ${$show(a)}`, `nie da się zanegować ${$show(a)}`));
 }
 
 // ---------- daty ----------
@@ -127,13 +130,13 @@ function $valid_date(y, m, d) {
 }
 function $parse_date(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m || !$valid_date(+m[1], +m[2], +m[3])) throw new $TypeErr(`to nie jest data: ${JSON.stringify(s)}`);
+  if (!m || !$valid_date(+m[1], +m[2], +m[3])) throw new $TypeErr($t(`not a date: ${JSON.stringify(s)}`, `to nie jest data: ${JSON.stringify(s)}`));
   return new $Date(+m[1], +m[2], +m[3]);
 }
 function $parse_dt(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(s);
   if (!m || !$valid_date(+m[1], +m[2], +m[3]) || +m[4] > 23 || +m[5] > 59 || +(m[6] || 0) > 59)
-    throw new $TypeErr(`to nie jest data z godziną: ${JSON.stringify(s)}`);
+    throw new $TypeErr($t(`not a date with time: ${JSON.stringify(s)}`, `to nie jest data z godziną: ${JSON.stringify(s)}`));
   return new $DateTime(+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] || 0));
 }
 
@@ -169,7 +172,7 @@ function $disp(x) {
 
 // Zapis wartości w komunikatach testów: jak w kodzie Sowy.
 function $show(x) {
-  if (x === undefined) return "(brak wartości)";
+  if (x === undefined) return $t("(no value)", "(brak wartości)");
   if (x === null) return "null";
   if (typeof x === "string") return JSON.stringify(x);
   if (typeof x === "number" || typeof x === "boolean") return String(x);
@@ -216,15 +219,15 @@ function $cmp(a, b) {
   if ((a instanceof $Date && b instanceof $Date) || (a instanceof $DateTime && b instanceof $DateTime)) {
     return Math.sign(a.key() - b.key());
   }
-  throw new $TypeErr(`nie da się porównać ${$show(a)} i ${$show(b)}`);
+  throw new $TypeErr($t(`cannot compare ${$show(a)} and ${$show(b)}`, `nie da się porównać ${$show(a)} i ${$show(b)}`));
 }
 
 function $bool(x) {
-  if (typeof x !== "boolean") throw new $TypeErr(`oczekiwano Bool, jest ${$show(x)}`);
+  if (typeof x !== "boolean") throw new $TypeErr($t(`expected Bool, found ${$show(x)}`, `oczekiwano Bool, jest ${$show(x)}`));
   return x;
 }
 function $iter(x) {
-  if (!Array.isArray(x)) throw new $TypeErr(`for działa na liście, a dostał ${$show(x)}`);
+  if (!Array.isArray(x)) throw new $TypeErr($t(`for works on a list, not on ${$show(x)}`, `for działa na liście, a dostał ${$show(x)}`));
   return x;
 }
 
@@ -265,7 +268,7 @@ function $init_variants() {
 
 function $lookup(n) {
   const d = $T[n];
-  if (!d) throw new $TypeErr(`nieznany typ ${n}`);
+  if (!d) throw new $TypeErr($t(`unknown type ${n}`, `nieznany typ ${n}`));
   return d;
 }
 
@@ -322,7 +325,7 @@ function $is(d, v) {
 // Sprawdza wartość z typem i zwraca ją po zamianie Int na Money. Rzuca błąd programu.
 function $conform(d, v, what) {
   const fail = (why) => {
-    throw new $TypeErr(`${what ? what + ": " : ""}${$show(v)} nie jest ${$tname(d)}${why ? " (" + why + ")" : ""}`);
+    throw new $TypeErr(`${what ? what + ": " : ""}${$show(v)} ${$t("is not", "nie jest")} ${$tname(d)}${why ? " (" + why + ")" : ""}`);
   };
   switch (d.k) {
     case "any": return v;
@@ -345,7 +348,7 @@ function $conform(d, v, what) {
     case "var": if (!v || v.$v !== d.n) fail(); return v;
     case "refine": {
       const x = $conform(d.b, v, what);
-      if (d.c(x) !== true) fail("warunek");
+      if (d.c(x) !== true) fail($t("condition", "warunek"));
       return x;
     }
   }
@@ -410,7 +413,7 @@ function $as(d, v) {
 }
 function $as_strict(d, v, src) {
   const r = $as(d, v);
-  if (r === $FAIL) throw new $TypeErr(`${$show(v)} as ${src}: wartość nie pasuje do typu`);
+  if (r === $FAIL) throw new $TypeErr($t(`${$show(v)} as ${src}: the value does not fit the type`, `${$show(v)} as ${src}: wartość nie pasuje do typu`));
   return r;
 }
 // Rekord, na który `as` zamienia tekst (przez zawężenia i nazwy typów).
@@ -428,21 +431,21 @@ function $mk(n, fields) {
   const d = $lookup(n);
   const out = { $r: n };
   for (const [f, fd] of d.f) {
-    if (!(f in fields)) throw new $TypeErr(`${n}: brak pola ${f}`);
+    if (!(f in fields)) throw new $TypeErr($t(`${n}: missing field ${f}`, `${n}: brak pola ${f}`));
     out[f] = $conform(fd, fields[f], `${n}.${f}`);
   }
-  for (const k of Object.keys(fields)) if (!d.f.some(([f]) => f === k)) throw new $TypeErr(`${n} nie ma pola ${k}`);
+  for (const k of Object.keys(fields)) if (!d.f.some(([f]) => f === k)) throw new $TypeErr($t(`${n} has no field ${k}`, `${n} nie ma pola ${k}`));
   return out;
 }
 function $mkv(n, fields) {
   const fs = $VD[n];
-  if (!fs) throw new $TypeErr(`${n} nie ma pól`);
+  if (!fs) throw new $TypeErr($t(`${n} has no fields`, `${n} nie ma pól`));
   const out = { $v: n };
   for (const [f, fd] of fs) {
-    if (!(f in fields)) throw new $TypeErr(`${n}: brak pola ${f}`);
+    if (!(f in fields)) throw new $TypeErr($t(`${n}: missing field ${f}`, `${n}: brak pola ${f}`));
     out[f] = $conform(fd, fields[f], `${n}.${f}`);
   }
-  for (const k of Object.keys(fields)) if (!fs.some(([f]) => f === k)) throw new $TypeErr(`${n} nie ma pola ${k}`);
+  for (const k of Object.keys(fields)) if (!fs.some(([f]) => f === k)) throw new $TypeErr($t(`${n} has no field ${k}`, `${n} nie ma pola ${k}`));
   return out;
 }
 function $fields_of(v) {
@@ -453,7 +456,7 @@ function $fields_of(v) {
 function $with(v, upd) {
   if (v && v.$r) return $mk(v.$r, { ...$fields_of(v), ...upd });
   if (v && v.$v) return $mkv(v.$v, { ...$fields_of(v), ...upd });
-  throw new $TypeErr(`with działa na rekordzie, a dostał ${$show(v)}`);
+  throw new $TypeErr($t(`with works on a record, not on ${$show(v)}`, `with działa na rekordzie, a dostał ${$show(v)}`));
 }
 
 function $f(o, name) {
@@ -466,7 +469,7 @@ function $f(o, name) {
   } else if (o && typeof o === "object" && name[0] !== "$" && Object.prototype.hasOwnProperty.call(o, name)) {
     return o[name];
   }
-  throw new $TypeErr(`${$show(o)} nie ma pola ${name}`);
+  throw new $TypeErr($t(`${$show(o)} has no field ${name}`, `${$show(o)} nie ma pola ${name}`));
 }
 
 function $isv(v, n) { return !!v && v.$v === n; }
@@ -475,10 +478,10 @@ function $try(v, rest) {
   return v;
 }
 function $nomatch(vals, file, line) {
-  throw new $TypeErr(`${file}:${line}: match bez pasującej gałęzi dla ${vals.map($show).join(", ")}`);
+  throw new $TypeErr($t(`${file}:${line}: match has no branch for ${vals.map($show).join(", ")}`, `${file}:${line}: match bez pasującej gałęzi dla ${vals.map($show).join(", ")}`));
 }
 function $orblock_end() {
-  throw new $TypeErr("blok po `or` musi zakończyć się return");
+  throw new $TypeErr($t("the block after `or` must end with return", "blok po `or` musi zakończyć się return"));
 }
 
 // ---------- JSON i formularze ----------
@@ -501,13 +504,13 @@ function $json(x) {
     if (fs.length === 0) return JSON.stringify(x.$v);
     return `{"$v":${JSON.stringify(x.$v)},${fs.map((k) => `${JSON.stringify(k)}:${$json(x[k])}`).join(",")}}`;
   }
-  throw new $TypeErr(`nie da się zapisać w JSON: ${$show(x)}`);
+  throw new $TypeErr($t(`cannot be written as JSON: ${$show(x)}`, `nie da się zapisać w JSON: ${$show(x)}`));
 }
 
 // JSON z liczbami jako tekst, żeby kwoty nie traciły groszy.
 function $jparse(s) {
   let i = 0;
-  const bad = () => { throw new $TypeErr(`niepoprawny JSON na pozycji ${i}`); };
+  const bad = () => { throw new $TypeErr($t(`invalid JSON at position ${i}`, `niepoprawny JSON na pozycji ${i}`)); };
   const ws = () => { while (i < s.length && " \t\r\n".includes(s[i])) i++; };
   const val = () => {
     ws();
@@ -557,10 +560,10 @@ function $jparse(s) {
 
 // buyer_name=Firma&lines[0].name=Usługa → {buyer_name: "Firma", lines: [{name: "Usługa"}]}
 function $form_parse(s) {
-  if (s && !s.includes("=")) throw new $TypeErr("tekst nie jest JSON-em ani formularzem");
+  if (s && !s.includes("=")) throw new $TypeErr($t("the text is neither JSON nor a form", "tekst nie jest JSON-em ani formularzem"));
   const root = {};
   const dec = (x) => {
-    try { return decodeURIComponent(x.replace(/\+/g, " ")); } catch { throw new $TypeErr("niepoprawne kodowanie formularza"); }
+    try { return decodeURIComponent(x.replace(/\+/g, " ")); } catch { throw new $TypeErr($t("invalid form encoding", "niepoprawne kodowanie formularza")); }
   };
   for (const pair of s.split("&")) {
     if (!pair) continue;
@@ -592,7 +595,7 @@ function $as_array(j) {
 }
 
 function $from_json(d, j, mode) {
-  const bad = () => { throw new $TypeErr(`dane nie pasują do ${$tname(d)}: ${j instanceof $JNum ? j.t : JSON.stringify(j)}`); };
+  const bad = () => { throw new $TypeErr($t(`the data does not fit ${$tname(d)}: ${j instanceof $JNum ? j.t : JSON.stringify(j)}`, `dane nie pasują do ${$tname(d)}: ${j instanceof $JNum ? j.t : JSON.stringify(j)}`)); };
   switch (d.k) {
     case "any": return j;
     case "prim": {
@@ -626,7 +629,7 @@ function $from_json(d, j, mode) {
       for (const [f, fd] of d.f) {
         if (j[f] === undefined) {
           if ($target_list(fd)) { fs[f] = []; continue; }
-          throw new $TypeErr(`${d.n}: brak pola ${f}`);
+          throw new $TypeErr($t(`${d.n}: missing field ${f}`, `${d.n}: brak pola ${f}`));
         }
         fs[f] = $from_json(fd, j[f], mode);
       }
@@ -709,8 +712,8 @@ const $b = {
   },
   valid_email: (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s),
   at: (xs, i) => {
-    if (!Array.isArray(xs)) throw new $TypeErr(`at działa na liście, a dostał ${$show(xs)}`);
-    if (!Number.isInteger(i) || i < 0 || i >= xs.length) throw new $TypeErr(`at: indeks ${i} poza listą o długości ${xs.length}`);
+    if (!Array.isArray(xs)) throw new $TypeErr($t(`at works on a list, not on ${$show(xs)}`, `at działa na liście, a dostał ${$show(xs)}`));
+    if (!Number.isInteger(i) || i < 0 || i >= xs.length) throw new $TypeErr($t(`at: index ${i} is outside a list of length ${xs.length}`, `at: indeks ${i} poza listą o długości ${xs.length}`));
     return xs[i];
   },
   join: (xs, sep) => xs.join(sep),
@@ -718,12 +721,12 @@ const $b = {
   chars: (s) => [...s],
   char: (code) => {
     if (!Number.isInteger(code) || code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
-      throw new $TypeErr(`char: ${code} nie jest kodem znaku`);
+      throw new $TypeErr($t(`char: ${code} is not a character code`, `char: ${code} nie jest kodem znaku`));
     }
     return String.fromCodePoint(code);
   },
 };
-function $len_err(x) { throw new $TypeErr(`len działa na tekście i liście, a dostał ${$show(x)}`); }
+function $len_err(x) { throw new $TypeErr($t(`len works on a text and a list, not on ${$show(x)}`, `len działa na tekście i liście, a dostał ${$show(x)}`)); }
 const $regexes = new Map();
 function $regex(re) {
   let r = $regexes.get(re);
@@ -747,7 +750,7 @@ async function $call(o, name, pos, named, targs, line) {
       return await m.call(o, arg, targs);
     }
   }
-  throw new $TypeErr(`linia ${line}: ${$show(o)} nie ma metody ${name}`);
+  throw new $TypeErr($t(`line ${line}: ${$show(o)} has no method ${name}`, `linia ${line}: ${$show(o)} nie ma metody ${name}`));
 }
 
 function $is_sqlite_err(e) {
@@ -828,12 +831,12 @@ function $mkhttp(spec) {
   const send = async (method, path, body) => {
     // Jak w runtime.rs: ścieżka z innym początkiem, np. `@inny.pl/x`, mogłaby zmienić serwer.
     if (!/^([/?]|$)/.test(path)) {
-      console.error(`[sowa] Http: ścieżka ${JSON.stringify($no_query(path))} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer`);
+      console.error($t(`[sowa] Http: path ${JSON.stringify($no_query(path))} does not start with / or ?, so it could change the server`, `[sowa] Http: ścieżka ${JSON.stringify($no_query(path))} nie zaczyna się od / ani ?, więc mogłaby zmienić serwer`));
       return $V.HttpError;
     }
     if (spec.fake) {
       const fake = $FNS[spec.fake];
-      if (!fake) throw new $TypeErr(`nie ma atrapy ${spec.fake}`);
+      if (!fake) throw new $TypeErr($t(`there is no fake ${spec.fake}`, `nie ma atrapy ${spec.fake}`));
       return await fake($mk("HttpRequest", { method: $V[method], path, body }));
     }
     const headers = { "content-type": "application/json" };
@@ -861,12 +864,12 @@ function $mkhttp(spec) {
 
 // Bun nie ma klienta SMTP, więc w tym backendzie działa tylko server = "memory".
 function $mkmailer(spec) {
-  if (!spec.server) throw new $TypeErr("Mailer: brak server w sowa.toml");
+  if (!spec.server) throw new $TypeErr($t("Mailer: server is missing in sowa.toml", "Mailer: brak server w sowa.toml"));
   return {
     $cap: "Mailer",
     send(arg) {
       if (spec.server === "memory") return $V.Sent;
-      console.error(`[sowa] smtp ${spec.server}: wysyłka działa tylko w backendzie Rust`);
+      console.error($t(`[sowa] smtp ${spec.server}: only the Rust backend can send mail`, `[sowa] smtp ${spec.server}: wysyłka działa tylko w backendzie Rust`));
       return $V.MailTimeout;
     },
   };
@@ -901,17 +904,17 @@ function $mkserver(spec) {
             const headers = { "content-type": "text/html; charset=utf-8" };
             if (name === "Redirect") return new Response("", { status, headers: { location: res.to } });
             const body = res && res.body !== undefined ? (res.body instanceof $Html ? res.body.s : $disp(res.body)) : "";
-            if (!$STATUS[name]) console.error(`[sowa] nieznana odpowiedź: ${$show(res)}`);
+            if (!$STATUS[name]) console.error($t(`[sowa] unknown response: ${$show(res)}`, `[sowa] nieznana odpowiedź: ${$show(res)}`));
             return new Response(r.method === "HEAD" ? null : body, { status, headers });
           } catch (e) {
-            console.error(`[sowa] błąd programu: ${e instanceof $TypeErr ? e.message : e.stack}`);
-            return new Response("Błąd programu.", { status: 500, headers: { "content-type": "text/plain; charset=utf-8" } });
+            console.error($t(`[sowa] program error: ${e instanceof $TypeErr ? e.message : e.stack}`, `[sowa] błąd programu: ${e instanceof $TypeErr ? e.message : e.stack}`));
+            return new Response($t("Program error.", "Błąd programu."), { status: 500, headers: { "content-type": "text/plain; charset=utf-8" } });
           } finally {
             console.log(`${r.method} ${url.pathname} → ${status} (${(performance.now() - t0).toFixed(1)} ms)`);
           }
         },
       });
-      console.log(`Sowa: serwer na http://${hostname === "0.0.0.0" ? "localhost" : hostname}:${server.port}`);
+      console.log(`Sowa: ${$t("server at", "serwer na")} http://${hostname === "0.0.0.0" ? "localhost" : hostname}:${server.port}`);
       return new Promise(() => {});
     },
   };
@@ -947,12 +950,12 @@ function $mkrandom(seed) {
     $cap: "Random",
     int(arg) {
       const lo = arg(0, "min"), hi = arg(1, "max");
-      if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo > hi) throw new $TypeErr(`random.int: pusty przedział ${lo}..${hi}`);
+      if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo > hi) throw new $TypeErr($t(`random.int: empty range ${lo}..${hi}`, `random.int: pusty przedział ${lo}..${hi}`));
       return lo + below(hi - lo + 1);
     },
     choice(arg) {
       const xs = arg(0, "list");
-      if (!Array.isArray(xs) || xs.length === 0) throw new $TypeErr(`random.choice: pusta lista`);
+      if (!Array.isArray(xs) || xs.length === 0) throw new $TypeErr($t(`random.choice: empty list`, `random.choice: pusta lista`));
       return xs[below(xs.length)];
     },
   };
@@ -986,7 +989,7 @@ function $mkres(spec, root) {
         const p = url.slice("sqlite:".length);
         return $mkdb(p.startsWith("/") ? p : root + "/" + p);
       }
-      throw new $TypeErr(`Db: nieobsługiwany adres ${url} (tylko sqlite:plik i memory)`);
+      throw new $TypeErr($t(`Db: unsupported address ${url} (only sqlite:file and memory)`, `Db: nieobsługiwany adres ${url} (tylko sqlite:plik i memory)`));
     }
     case "Clock": return $mkclock(spec.now);
     case "Http": return $mkhttp(spec);
@@ -995,7 +998,7 @@ function $mkres(spec, root) {
     case "Random": return $mkrandom(spec.seed ?? (spec.seed_env ? process.env[spec.seed_env] : undefined));
     case "Terminal": return $mkterminal();
   }
-  throw new $TypeErr(`nieznany zasób ${spec.type}`);
+  throw new $TypeErr($t(`unknown resource ${spec.type}`, `nieznany zasób ${spec.type}`));
 }
 
 async function $run_main(main, names, specs, root) {
@@ -1005,7 +1008,7 @@ async function $run_main(main, names, specs, root) {
     for (const f of $flushes) f();
   } catch (e) {
     for (const f of $flushes) f();
-    console.error(`błąd programu: ${e instanceof $TypeErr ? e.message : e.stack}`);
+    console.error($t(`program error: ${e instanceof $TypeErr ? e.message : e.stack}`, `błąd programu: ${e instanceof $TypeErr ? e.message : e.stack}`));
     process.exit(1);
   }
 }
@@ -1013,13 +1016,13 @@ async function $run_main(main, names, specs, root) {
 // ---------- testy ----------
 
 function $check(v, src, line) {
-  if (v !== true) throw new $Fail(`${src}\n    wynik: ${$show(v)}`);
+  if (v !== true) throw new $Fail($t(`${src}\n    result: ${$show(v)}`, `${src}\n    wynik: ${$show(v)}`));
 }
 function $check_eq(a, b, src, line) {
-  if (!$eq(a, b)) throw new $Fail(`${src}\n    lewa strona:  ${$show(a)}\n    prawa strona: ${$show(b)}`);
+  if (!$eq(a, b)) throw new $Fail($t(`${src}\n    left side:  ${$show(a)}\n    right side: ${$show(b)}`, `${src}\n    lewa strona:  ${$show(a)}\n    prawa strona: ${$show(b)}`));
 }
 function $check_is(a, d, neg, src, line) {
-  if ($is(d, a) === neg) throw new $Fail(`${src}\n    wartość: ${$show(a)}`);
+  if ($is(d, a) === neg) throw new $Fail($t(`${src}\n    value: ${$show(a)}`, `${src}\n    wartość: ${$show(a)}`));
 }
 
 function $rng(seed) {
@@ -1195,10 +1198,10 @@ function $gen(d, g, depth = 0) {
           if (!(e instanceof $TypeErr)) throw e;
         }
       }
-      throw new $TypeErr(`property: nie udało się wylosować wartości typu ${d.src}`);
+      throw new $TypeErr($t(`property: no random value of type ${d.src} was found`, `property: nie udało się wylosować wartości typu ${d.src}`));
     }
   }
-  throw new $TypeErr(`property: nie da się wylosować wartości typu ${$tname(d)}`);
+  throw new $TypeErr($t(`property: cannot make a random value of type ${$tname(d)}`, `property: nie da się wylosować wartości typu ${$tname(d)}`));
 }
 
 function $test_res(spec) {
@@ -1209,9 +1212,9 @@ function $test_res(spec) {
 
 function $explain(e) {
   if (e instanceof $Fail) return e.message;
-  if (e instanceof $Ret) return `try: wynik to błąd ${$show(e.v)}`;
-  if (e instanceof $TypeErr) return `błąd programu: ${e.message}`;
-  return `błąd: ${e && e.stack ? e.stack : e}`;
+  if (e instanceof $Ret) return $t(`try: the result is the error ${$show(e.v)}`, `try: wynik to błąd ${$show(e.v)}`);
+  if (e instanceof $TypeErr) return $t(`program error: ${e.message}`, `błąd programu: ${e.message}`);
+  return $t(`error: ${e && e.stack ? e.stack : e}`, `błąd: ${e && e.stack ? e.stack : e}`);
 }
 
 // Wartości parametrów jednego przypadku. Dla `hi: Int(α > lo)` pechowe lo może nie zostawić miejsca
@@ -1247,7 +1250,7 @@ async function $run_tests(tests, spec, quiet) {
         } catch (e) {
           ok = false;
           const shown = vals ? Object.entries(vals).map(([k, x]) => `\n    ${k} = ${$show(x)}`).join("") : "";
-          failed.push(`${where}: ${t.kind} ${t.src}\n    przypadek ${i + 1} ze 100:${shown}\n    ${$explain(e).replace(/\n/g, "\n    ")}`);
+          failed.push(`${where}: ${t.kind} ${t.src}\n    ${$t("case", "przypadek")} ${i + 1} ${$t("of", "ze")} 100:${shown}\n    ${$explain(e).replace(/\n/g, "\n    ")}`);
         }
       }
       if (ok) passed[t.kind]++;
@@ -1256,17 +1259,20 @@ async function $run_tests(tests, spec, quiet) {
         await t.run($test_res(spec));
         passed[t.kind]++;
       } catch (e) {
-        const what = { doc: "blok sowa", test: `test ${t.src}` }[t.kind] ?? "przykład";
+        const what = { doc: $t("sowa block", "blok sowa"), test: `test ${t.src}` }[t.kind] ?? $t("example", "przykład");
         failed.push(`${where}: ${what}${t.fn ? " (" + t.fn + ")" : ""}\n    ${$explain(e)}`);
       }
     }
   }
-  for (const f of failed) console.log(`BŁĄD ${f}\n`);
+  for (const f of failed) console.log(`${$t("FAIL", "BŁĄD")} ${f}\n`);
   const total = tests.length;
-  const summary = `przykłady: ${passed.example}, property: ${passed.property} (po 100 przypadków)${passed.proof ? `, proof: ${passed.proof} (po 100 przypadków)` : ""}, bloki sowa w docs/: ${passed.doc}${tests.some((t) => t.kind === "test") ? `, testy: ${passed.test}` : ""}`;
+  const cases = $t("(100 cases each)", "(po 100 przypadków)");
+  const proof = passed.proof ? `, proof: ${passed.proof} ${cases}` : "";
+  const scenarios = tests.some((t) => t.kind === "test") ? `, ${$t("tests", "testy")}: ${passed.test}` : "";
+  const summary = `${$t("examples", "przykłady")}: ${passed.example}, property: ${passed.property} ${cases}${proof}, ${$t("sowa blocks in docs/", "bloki sowa w docs/")}: ${passed.doc}${scenarios}`;
   if (failed.length) {
-    console.log(`${failed.length} z ${total} testów nie przechodzi. Przechodzą: ${summary}`);
+    console.log($t(`${failed.length} of ${total} tests fail. Passing: ${summary}`, `${failed.length} z ${total} testów nie przechodzi. Przechodzą: ${summary}`));
     process.exit(1);
   }
-  console.log(`Wszystkie testy przechodzą (${total}): ${summary}`);
+  console.log($t(`All tests pass (${total}): ${summary}`, `Wszystkie testy przechodzą (${total}): ${summary}`));
 }

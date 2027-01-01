@@ -17,16 +17,16 @@ fn variant_homes(env: names.Env) -> Map<String, String>
         UnionType => out = out
   return out
 
-fn diag(file: String, line: Int, message: String) -> Diag
+fn diag(file: String, line: Int, message: Text) -> Diag
   return Diag(file: file, line: line as Int(α >= 0) or 0, message: message)
 
-fn err(s: State, line: Int, message: String) -> State
+fn err(s: State, line: Int, message: Text) -> State
   return s with errors: s.errors + [diag(s.path, line, message)]
 
-fn err_in(s: State, file: String, line: Int, message: String) -> State
+fn err_in(s: State, file: String, line: Int, message: Text) -> State
   return s with errors: s.errors + [diag(file, line, message)]
 
-fn warn_in(s: State, file: String, line: Int, message: String) -> State
+fn warn_in(s: State, file: String, line: Int, message: Text) -> State
   return s with warnings: s.warnings + [diag(file, line, message)]
 
 // ---------- zmienne ----------
@@ -83,7 +83,10 @@ fn place_of(scopes: Scopes, name: String) -> Int
 fn bind(s: State, name: String, line: Int, shape: MaybeType) -> State
   if place_of(s.scopes, name) < 0
     return declare(s, name, false, line, shape)
-  return declare(err(s, line, name + " jest już zdefiniowane; nazwy się nie przesłaniają"), name, false, line, shape)
+  return declare(err(s, line, Text(
+    en: name + " is already defined; names do not shadow each other",
+    pl: name + " jest już zdefiniowane; nazwy się nie przesłaniają",
+  )), name, false, line, shape)
 
 fn find_var(s: State, name: String) -> MaybeVar
   return var_at(s.scopes, place_of(s.scopes, name))

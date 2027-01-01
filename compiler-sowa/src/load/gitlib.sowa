@@ -7,7 +7,7 @@ type GitLibrary
   version: String
   hash: String
 
-type GitError = BadLibrary(message: String)
+type GitError = BadLibrary(message: Text)
 
 fn is_git(entry: TomlEntry) -> Bool
 

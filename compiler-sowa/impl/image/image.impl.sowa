@@ -101,7 +101,7 @@ fn segment(b: Bytes, all: List<Command>, name: String) -> Int | BadImage
   for c in all
     if c.kind == 25 && name_at(b, c.at + 8) == name
       return c.at
-  return BadImage(message: "szablon bez segmentu " + name)
+  return BadImage(message: Text(en: "the template has no " + name + " segment", pl: "szablon bez segmentu " + name))
 
 fn name_at(b: Bytes, from: Int) -> String
   var out = []
@@ -115,7 +115,7 @@ fn signature_at(all: List<Command>) -> Int | BadImage
   for c in all
     if c.kind == 29
       return c.at
-  return BadImage(message: "szablon bez podpisu")
+  return BadImage(message: Text(en: "the template has no signature", pl: "szablon bez podpisu"))
 
 // Rozkłada plik: gdzie co leży w szablonie i w programie. Segment __LINKEDIT (edit) stoi zaraz za __SOWA.
 type Layout
@@ -143,7 +143,7 @@ fn linked(template: Template, words: List<Int>, data: Bytes, name: String) -> By
   sign_at = up(new_edit + edit_end - old_edit, 16)
   // Pola w pliku i w podpisie mają 32 bity.
   if sign_at > 2147483647
-    return BadImage(message: "program jest za duży")
+    return BadImage(message: Text(en: "the program is too big", pl: "program jest za duży"))
   l = Layout(start: start, old_edit: old_edit, edit_end: edit_end, data_at: data_at, new_edit: new_edit, sign_at: sign_at)
   sign_size = up(20 + directory_size(l, name), 16)
 

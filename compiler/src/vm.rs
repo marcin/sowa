@@ -15,6 +15,7 @@
 // które nic by nie zmieniły, znikają. Typ zmiennej to wspólny typ wszystkich przypisań, więc
 // funkcja kompiluje się ponownie, aż typy przestaną się zmieniać (fix).
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::env::*;
 use crate::cases::{Case, cases};
@@ -118,7 +119,7 @@ fn deep() -> Rr<()> {
 #[cold]
 #[inline(never)]
 fn too_deep() -> Rr<()> {
-    fail("zbyt głęboka rekurencja".into())
+    fail(tr("recursion is too deep", "zbyt głęboka rekurencja").into())
 }
 #[cold]
 fn fail<X>(m: String) -> Rr<X> {
@@ -161,7 +162,7 @@ impl End {
 #[cold]
 #[inline(never)]
 fn ice(v: &V) -> ! {
-    panic!("błąd wewnętrzny kompilatora: wartość innego typu niż w kompilacji: {}", rt::show(v))
+    panic!("{}", t!("internal compiler error: a value of another type than at compile time: {}", "błąd wewnętrzny kompilatora: wartość innego typu niż w kompilacji: {}", rt::show(v)))
 }
 
 // Osobny kawałek stosu wartości na n zmiennych.
@@ -248,7 +249,7 @@ impl Code {
     #[inline(always)]
     fn enter<X>(&'static self, f: &mut [V], d: usize, chk: &[usize], go: impl Fn(&Body, &mut [V]) -> Rr<X>) -> Rr<X> {
         deep()?;
-        let Some(c) = self.comp.get() else { return fail(format!("{}: funkcja nie ma ciała", self.name)) };
+        let Some(c) = self.comp.get() else { return fail(t!("{}: the function has no body", "{}: funkcja nie ma ciała", self.name)) };
         let run = |w: &mut [V]| {
             for i in chk {
                 if let Some(k) = &c.checks[*i] {
@@ -1403,7 +1404,7 @@ impl<'a> Vm<'a> {
             };
             return (e, None);
         }
-        unreachable!("blok bez return na końcu")
+        unreachable!("{}", tr("a block without return at the end", "blok bez return na końcu"))
     }
 
     fn stmt(&mut self, s: &Stmt, cx: &mut Cx) -> S {
@@ -2375,7 +2376,7 @@ impl<'a> Vm<'a> {
                 let xs = items.eval(f)?;
                 match crate::rustlib::loaded(name) {
                     Some((g, errors)) => Ok(rt::rust_call(g, name, errors, &xs)?),
-                    None => Err(rt::Ctl::Type(format!("{} jest w Ruście, a jego kod uruchamiają tylko sowa test, run i build", name)).into()),
+                    None => Err(rt::Ctl::Type(t!("{} is in Rust, and only sowa test, run and build run its code", "{} jest w Ruście, a jego kod uruchamiają tylko sowa test, run i build", name)).into()),
                 }
             }));
         }
@@ -2775,7 +2776,7 @@ impl<'a> Vm<'a> {
         }
         // Typ parametru widzi tylko wcześniejsze parametry, a wszystkie mają już swoje miejsca.
         for (i, p) in d.params.iter().enumerate() {
-            let wh = self.intern(&format!("{}: parametr {}", name, p.name));
+            let wh = self.intern(&format!("{}: parameter {}", name, p.name));
             let later = cx.scopes[0].split_off(i);
             checks.push(self.checker(&p.ty, &Kt::Dyn, i, Place::S(wh), cx));
             cx.scopes[0].extend(later);
@@ -2817,7 +2818,7 @@ impl<'a> Vm<'a> {
         if let Some(r) = &d.ret {
             let params = std::mem::replace(&mut cx.scopes, vec![seen]);
             let slot = cx.slots(1);
-            let wh = self.intern(&format!("{}: wynik", name));
+            let wh = self.intern(&format!("{}: result", name));
             check = self.checker(r, &t, slot, Place::S(wh), cx).map(|c| (c, slot));
             cx.scopes = params;
         }
@@ -3348,7 +3349,7 @@ pub fn run_main(project: &Project, env: &Env, res: &[String], fakes: &[String]) 
     on_stack(env, None, |vm| {
         let spec = vm.spec(project, "resources", fakes);
         let Some(main) = vm.fns.get("main").copied() else {
-            eprintln!("program nie ma funkcji main");
+            eprintln!("{}", tr("the program has no main function", "program nie ma funkcji main"));
             std::process::exit(1);
         };
         let [seconds, memory, request] = crate::project::program_limits(&project.toml, &mut vec![]);

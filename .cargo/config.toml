@@ -1,0 +1,4 @@
+# Testy kompilatora sprawdzają komunikaty po polsku, a sowa bez tej zmiennej pisze po angielsku.
+# Angielskie komunikaty sprawdza compiler/tests/jezyk.rs, który ustawia język sam.
+[env]
+SOWA_LANG = "pl"

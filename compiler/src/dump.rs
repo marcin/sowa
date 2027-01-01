@@ -19,6 +19,7 @@
 //   helpers          KATALOG   nazwy funkcji runtime po kolei
 //   template         KATALOG   zapisuje w nim szablony programów: {mini,full}.{bin,tab}
 
+use crate::runtime::{pl, tr};
 use crate::ast::*;
 use crate::{check, codegen, env, lexer, library, moves, parser, project, sign};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -38,7 +39,7 @@ pub fn run(stage: &str, path: &str) -> Result<String, String> {
         #[cfg(sowa_native)]
         "template" => crate::native::image::export(Path::new(path)).map(|_| String::new()),
         _ if STAGES.contains(&stage) => whole(stage, Path::new(path)),
-        _ => Err(format!("nieznany etap {stage}; są: {}, template", STAGES.join(", "))),
+        _ => Err(t!("unknown stage {stage}; stages: {}, template", "nieznany etap {stage}; są: {}, template", STAGES.join(", "))),
     }
 }
 
@@ -49,22 +50,22 @@ fn diags(kind: &str, ds: &[Diag]) -> String {
 fn file(stage: &str, path: &str) -> String {
     let src = match std::fs::read_to_string(path) {
         Ok(s) => s,
-        Err(e) => return format!("błąd: {path}: {e}\n"),
+        Err(e) => return t!("error: {path}: {e}\n", "błąd: {path}: {e}\n"),
     };
     let tests = path.split('/').any(|d| d == "tests") && !path.contains("tests/natywny");
     let is_impl = path.split('/').any(|d| d == "impl");
     if stage == "tokens" {
         return match lexer::lex_file(&src, path, 1, tests) {
             Ok(ts) => ts.iter().map(|t| format!("{:?}\n", t)).collect(),
-            Err(d) => diags("błąd", &[d]),
+            Err(d) => diags(tr("error", "błąd"), &[d]),
         };
     }
     if stage == "block" {
-        return parser::parse_block_src(&src, path, 1).map_or_else(|d| diags("błąd", &[d]), |mut b| exprs(&mut b));
+        return parser::parse_block_src(&src, path, 1).map_or_else(|d| diags(tr("error", "błąd"), &[d]), |mut b| exprs(&mut b));
     }
     let r = if tests { parser::parse_tests(&src, path, "m") } else { parser::parse_file(&src, path, "m", is_impl) };
     if stage == "exprs" {
-        return r.map_or_else(|d| diags("błąd", &[d]), |mut f| {
+        return r.map_or_else(|d| diags(tr("error", "błąd"), &[d]), |mut f| {
             let mut s = String::new();
             for i in &mut f.items {
                 if let Item::Fn(d) = i {
@@ -76,7 +77,7 @@ fn file(stage: &str, path: &str) -> String {
             s
         });
     }
-    r.map_or_else(|d| diags("błąd", &[d]), |f| tree(&f))
+    r.map_or_else(|d| diags(tr("error", "błąd"), &[d]), |f| tree(&f))
 }
 
 fn exprs(b: &mut [Stmt]) -> String {
@@ -119,7 +120,7 @@ fn loaded(p: &project::Project) -> String {
                     f.tests.push(crate::ast::TestDecl { name: String::new(), line: *line, stmts: b.clone(), nlines: 0 });
                     s += &tree(&f);
                 }
-                Err(e) => s += &diags("błąd", std::slice::from_ref(e)),
+                Err(e) => s += &diags(tr("error", "błąd"), std::slice::from_ref(e)),
             }
         }
     }
@@ -186,7 +187,7 @@ fn value(v: &crate::toml::Value) -> String {
 fn errors(p: &project::Project, env: &env::Env, generated: Vec<Diag>) -> String {
     let broken: Vec<Diag> = p.libs.iter().flat_map(library::errors).collect();
     if !broken.is_empty() {
-        return diags("błąd", &broken);
+        return diags(tr("error", "błąd"), &broken);
     }
     let (checked, mut warns) = check::check(p, env, false);
     let (review, more) = sign::diags(p);
@@ -194,14 +195,14 @@ fn errors(p: &project::Project, env: &env::Env, generated: Vec<Diag>) -> String 
     let mut all: Vec<Diag> = env.diags.iter().cloned().chain(generated).chain(checked).chain(review).collect();
     all.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     all.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.msg == b.msg);
-    diags("uwaga", &warns) + &diags("błąd", &all)
+    diags(tr("warning", "uwaga"), &warns) + &diags(tr("error", "błąd"), &all)
 }
 
 fn whole(stage: &str, dir: &Path) -> Result<String, String> {
-    let root = project::find_root(dir).ok_or_else(|| format!("nie ma sowa.toml w {} ani wyżej", dir.display()))?;
+    let root = project::find_root(dir).ok_or_else(|| t!("there is no sowa.toml in {} or above", "nie ma sowa.toml w {} ani wyżej", dir.display()))?;
     let p = match project::load(&root) {
         Ok(p) => p,
-        Err(ds) => return Ok(diags("błąd", &ds)),
+        Err(ds) => return Ok(diags(tr("error", "błąd"), &ds)),
     };
     if stage == "project" {
         return Ok(p.files.iter().chain(&p.tests).chain(&p.lib_files).map(tree).collect());
@@ -216,14 +217,14 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
     if stage == "check" {
         let broken: Vec<Diag> = p.libs.iter().flat_map(library::errors).collect();
         let (errors, warns) = check::check(&p, &env, false);
-        return Ok(diags("biblioteka", &broken) + &diags("nazwy", &env.diags) + &diags("uwaga", &warns) + &diags("błąd", &errors));
+        return Ok(diags("biblioteka", &broken) + &diags("nazwy", &env.diags) + &diags(tr("warning", "uwaga"), &warns) + &diags(tr("error", "błąd"), &errors));
     }
     if stage == "uses" || stage == "errors" {
         let mut g = codegen::Gen::new(&env);
         g.program();
         if stage == "uses" {
             g.tests(&p, &check::resource_names(&p, "resources.test"));
-            return Ok(diags("błąd", &g.diags));
+            return Ok(diags(tr("error", "błąd"), &g.diags));
         }
         return Ok(errors(&p, &env, g.diags));
     }
@@ -253,7 +254,7 @@ fn whole(stage: &str, dir: &Path) -> Result<String, String> {
         Ok(program::assemble(&l).show())
     }
     #[cfg(not(sowa_native))]
-    Err(format!("etap {stage} działa tylko na macOS na Apple Silicon"))
+    Err(t!("stage {stage} works only on macOS on Apple Silicon", "etap {stage} działa tylko na macOS na Apple Silicon"))
 }
 
 #[cfg(sowa_native)]

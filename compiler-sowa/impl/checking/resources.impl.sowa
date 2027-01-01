@@ -1,12 +1,14 @@
 fn check_resources(s: State, project: load.Project) -> State
-  no_main = "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, a to, co udostępnia,"
   match names.find_fn(s.env, "main")
     names.FnEntry f =>
       return check_entries(check_main(s, project, f.decl, f.file.path), project)
     NoKey =>
       if load.is_library(project)
         return check_entries(s with errors: s.errors + load.library_rules(project), project)
-      return toml_err(s, 0, no_main + " stoi w " + project.src_dir + "/" + project.name + ".sowa)")
+      return toml_err(s, 0, Text(
+        en: "the project has no function main (a library is a project without main and without resources, and what it offers is in " + project.src_dir + "/" + project.name + ".sowa)",
+        pl: "projekt nie ma funkcji main (a biblioteka to projekt bez main i bez zasobów, a to, co udostępnia, stoi w " + project.src_dir + "/" + project.name + ".sowa)",
+      ))
 
 // Pola zasobów i atrapy. Biblioteka ma tylko [resources.test].
 fn check_entries(s: State, project: load.Project) -> State
@@ -24,7 +26,7 @@ fn check_entries(s: State, project: load.Project) -> State
   out = check_addresses(out, project, "resources.test")
   return check_fakes(check_only(out, project), project)
 
-fn toml_err(s: State, line: Int, message: String) -> State
+fn toml_err(s: State, line: Int, message: Text) -> State
   return err_in(s, "sowa.toml", line, message)
 
 fn check_main(s: State, project: load.Project, d: FnDecl, file: String) -> State
@@ -32,18 +34,26 @@ fn check_main(s: State, project: load.Project, d: FnDecl, file: String) -> State
   params = d.params.map(p => p.name)
   var out = s
   if params != given
-    start = "parametry main (" + join(params, ", ") + ") muszą odpowiadać zasobom z [resources] w sowa.toml ("
-    out = err_in(out, file, d.line, start + join(given, ", ") + ")")
+    out = err_in(out, file, d.line, Text(
+      en: "the parameters of main (" + join(params, ", ") + ") must match the resources from [resources] in sowa.toml (" + join(given, ", ") + ")",
+      pl: "parametry main (" + join(params, ", ") + ") muszą odpowiadać zasobom z [resources] w sowa.toml (" + join(given, ", ") + ")",
+    ))
   for p in d.params
     shape = names.type_text(p.shape)
     if cap_of(p.shape) == ""
-      out = err_in(out, file, p.line, "main dostaje tylko uprawnienia, a " + p.name + " ma typ " + shape)
+      out = err_in(out, file, p.line, Text(
+        en: "main takes only permissions, and " + p.name + " has type " + shape,
+        pl: "main dostaje tylko uprawnienia, a " + p.name + " ma typ " + shape,
+      ))
     else
       out = check_resource(out, project, "resources", p.name, cap_of(p.shape))
       out = check_resource(out, project, "resources.test", p.name, cap_of(p.shape))
   for e in distinct_keys(load.section(project.toml, "resources.test"))
     if not contains(given, e.key)
-      out = toml_err(out, e.line, "[resources.test] " + e.key + ": nie ma go w [resources]")
+      out = toml_err(out, e.line, Text(
+        en: "[resources.test] " + e.key + ": it is not in [resources]",
+        pl: "[resources.test] " + e.key + ": nie ma go w [resources]",
+      ))
   return out
 
 // Każdy wpis z linią pierwszego o tej nazwie.
@@ -58,8 +68,10 @@ fn check_resource(s: State, project: load.Project, part: String, name: String, s
   declared = kind_text(e)
   if declared == shape
     return s
-  start = "[" + part + "] " + name + ": type = \"" + declared
-  return toml_err(s, e.line, start + "\", a main ma " + name + ": " + shape)
+  return toml_err(s, e.line, Text(
+    en: "[" + part + "] " + name + ": type = \"" + declared + "\", but main has " + name + ": " + shape,
+    pl: "[" + part + "] " + name + ": type = \"" + declared + "\", a main ma " + name + ": " + shape,
+  ))
 
 // ---------- Terminal, Window, Speaker, Threads, Files i ExecutableFiles ----------
 
@@ -80,8 +92,8 @@ fn check_terminals(s: State, project: load.Project, part: String) -> State
   for e in of_type(project, part, "Terminal")
     for f in fields_in(e)
       problem = terminal_problem(part, f)
-      if problem != ""
-        out = toml_err(out, e.line, "[" + part + "] " + e.key + ": " + f.name + " " + problem)
+      if problem.en != ""
+        out = toml_err(out, e.line, names.with_start("[" + part + "] " + e.key + ": " + f.name + " ", problem))
   return out
 
 fn check_no_settings(s: State, project: load.Project, part: String) -> State
@@ -91,28 +103,41 @@ fn check_no_settings(s: State, project: load.Project, part: String) -> State
     if contains(["Window", "Speaker", "Threads"], shape)
       for f in fields_in(e)
         if not contains(["type", "only"], f.name)
-          start = "[" + part + "] " + e.key + ": " + f.name
-          out = toml_err(out, e.line, start + " nie jest polem " + shape + " (jest tylko only)")
+          out = toml_err(out, e.line, Text(
+            en: "[" + part + "] " + e.key + ": " + f.name + " is not a field of " + shape + " (the only field is only)",
+            pl: "[" + part + "] " + e.key + ": " + f.name + " nie jest polem " + shape + " (jest tylko only)",
+          ))
   return out
 
-fn terminal_problem(part: String, f: load.TomlField) -> String
-  only_tests = "działa tylko w [resources.test]; program "
+fn terminal_problem(part: String, f: load.TomlField) -> Text
   match f.name
-    "type" => return ""
-    "only" => return ""
+    "type" => return names.no_text()
+    "only" => return names.no_text()
     "args" =>
       if part == "resources"
-        return only_tests + "dostaje argumenty z wiersza poleceń: sowa run -- ARGUMENTY"
+        return Text(
+          en: "works only in [resources.test]; the program gets arguments from the command line: sowa run -- ARGUMENTS",
+          pl: "działa tylko w [resources.test]; program dostaje argumenty z wiersza poleceń: sowa run -- ARGUMENTY",
+        )
       if is_text_list(f.value)
-        return ""
-      return "musi być listą tekstów, np. [\"dane.txt\", \"5\"]"
+        return names.no_text()
+      return Text(
+        en: "must be a list of texts, e.g. [\"data.txt\", \"5\"]",
+        pl: "musi być listą tekstów, np. [\"dane.txt\", \"5\"]",
+      )
     "input" =>
       if part == "resources"
-        return only_tests + "czyta standardowe wejście"
+        return Text(
+          en: "works only in [resources.test]; the program reads standard input",
+          pl: "działa tylko w [resources.test]; program czyta standardowe wejście",
+        )
       if f.value is load.TomlText
-        return ""
-      return "musi być tekstem, np. \"raz\\ndwa\""
-    _ => return "nie jest polem Terminal (są args, input i only)"
+        return names.no_text()
+      return Text(en: "must be text, e.g. \"one\\ntwo\"", pl: "musi być tekstem, np. \"raz\\ndwa\"")
+    _ => return Text(
+      en: "is not a field of Terminal (the fields are args, input and only)",
+      pl: "nie jest polem Terminal (są args, input i only)",
+    )
 
 fn is_text_list(value: load.TomlValue) -> Bool
   match value
@@ -126,36 +151,51 @@ fn check_files(s: State, project: load.Project, part: String, sample: String) ->
     if contains(["Files", "ExecutableFiles"], kind_text(e))
       problems = fields_in(e).map(f => file_field_problem(project, kind_text(e), f, sample)) + [dir_problem(e, sample)]
       for problem in problems
-        if problem != ""
-          out = toml_err(out, e.line, "[" + part + "] " + e.key + ": " + problem)
+        if problem.en != ""
+          out = toml_err(out, e.line, names.with_start("[" + part + "] " + e.key + ": ", problem))
   return out
 
-fn file_field_problem(project: load.Project, shape: String, f: load.TomlField, sample: String) -> String
+fn file_field_problem(project: load.Project, shape: String, f: load.TomlField, sample: String) -> Text
   if contains(["type", "only"], f.name)
-    return ""
+    return names.no_text()
   if f.name == "dir"
     if f.value is load.TomlText
-      return ""
-    return "dir musi być tekstem, np. dir = \"" + sample + "\""
+      return names.no_text()
+    return Text(en: "dir must be text, e.g. dir = \"" + sample + "\"", pl: "dir musi być tekstem, np. dir = \"" + sample + "\"")
   if shape == "ExecutableFiles"
-    return f.name + " nie jest polem ExecutableFiles (są dir i only)"
+    return Text(
+      en: f.name + " is not a field of ExecutableFiles (the fields are dir and only)",
+      pl: f.name + " nie jest polem ExecutableFiles (są dir i only)",
+    )
   if f.name != "static"
-    return f.name + " nie jest polem Files (są dir, static i only)"
+    return Text(
+      en: f.name + " is not a field of Files (the fields are dir, static and only)",
+      pl: f.name + " nie jest polem Files (są dir, static i only)",
+    )
   if f.value is not load.TomlText
-    return "static musi być katalogiem z plikami, np. \"" + project.impl_dir + "/public\""
+    return Text(
+      en: "static must be a directory with files, e.g. \"" + project.impl_dir + "/public\"",
+      pl: "static musi być katalogiem z plikami, np. \"" + project.impl_dir + "/public\"",
+    )
   problem = not_public(project, text_in(f.value))
-  if problem == ""
-    return ""
-  return "static " + problem
+  if problem.en == ""
+    return problem
+  return names.with_start("static ", problem)
 
-fn dir_problem(e: load.TomlEntry, sample: String) -> String
+fn dir_problem(e: load.TomlEntry, sample: String) -> Text
   has_dir = load.toml_field(e.value, "dir") is not NoKey
   has_static = kind_text(e) == "Files" && load.toml_field(e.value, "static") is not NoKey
   if has_dir && has_static
-    return "dir i static się wykluczają: static to katalog wbudowany w program, tylko do odczytu"
+    return Text(
+      en: "dir and static exclude each other: static is a directory built into the program, read-only",
+      pl: "dir i static się wykluczają: static to katalog wbudowany w program, tylko do odczytu",
+    )
   if has_dir || has_static
-    return ""
-  return "brakuje dir, czyli katalogu z plikami, np. dir = \"" + sample + "\""
+    return names.no_text()
+  return Text(
+    en: "dir is missing: the directory with files, e.g. dir = \"" + sample + "\"",
+    pl: "brakuje dir, czyli katalogu z plikami, np. dir = \"" + sample + "\"",
+  )
 
 // ---------- Server ----------
 
@@ -165,28 +205,40 @@ fn check_servers(s: State, project: load.Project, part: String) -> State
   for e in of_type(project, part, "Server")
     for f in fields_in(e)
       problem = server_problem(project, f)
-      if problem != ""
-        out = toml_err(out, e.line, "[" + part + "] " + e.key + ": " + f.name + " " + problem)
+      if problem.en != ""
+        out = toml_err(out, e.line, names.with_start("[" + part + "] " + e.key + ": " + f.name + " ", problem))
   return out
 
-fn server_problem(project: load.Project, f: load.TomlField) -> String
+fn server_problem(project: load.Project, f: load.TomlField) -> Text
   value = text_in(f.value)
   match f.name
-    "type" => return ""
-    "only" => return ""
+    "type" => return names.no_text()
+    "only" => return names.no_text()
     "listen" =>
       if is_listen(value)
-        return ""
-      return "musi być adresem z portem, np. \"127.0.0.1:7777\""
+        return names.no_text()
+      return Text(
+        en: "must be an address with a port, e.g. \"127.0.0.1:7777\"",
+        pl: "musi być adresem z portem, np. \"127.0.0.1:7777\"",
+      )
     "cors" =>
       if value == "*" || is_origin(value)
-        return ""
-      return "musi być adresem strony bez ścieżki, np. \"https://app.example\", albo \"*\", czyli każdą stroną"
+        return names.no_text()
+      return Text(
+        en: "must be a page address without a path, e.g. \"https://app.example\", or \"*\", which means any page",
+        pl: "musi być adresem strony bez ścieżki, np. \"https://app.example\", albo \"*\", czyli każdą stroną",
+      )
     "static" =>
       if f.value is load.TomlText
         return not_public(project, value)
-      return "musi być katalogiem z plikami strony, np. \"" + project.impl_dir + "/public\""
-    _ => return "nie jest polem Server (są listen, cors, static i only)"
+      return Text(
+        en: "must be a directory with the page files, e.g. \"" + project.impl_dir + "/public\"",
+        pl: "musi być katalogiem z plikami strony, np. \"" + project.impl_dir + "/public\"",
+      )
+    _ => return Text(
+      en: "is not a field of Server (the fields are listen, cors, static and only)",
+      pl: "nie jest polem Server (są listen, cors, static i only)",
+    )
 
 fn text_in(value: load.TomlValue) -> String
   match value
@@ -214,21 +266,29 @@ fn all_in(text: String, allowed: String) -> Bool
 // Dlaczego katalog nie może być w `static`. Serwer pokazuje go całemu światu, a Files wbudowuje w program, więc
 // musi leżeć w impl/, obok kodu, a nie obok bazy i sekretów. Dowiązanie też odpada: zmieniłoby zawartość
 // bez zmiany w sowa.toml.
-fn not_public(project: load.Project, dir: String) -> String
+fn not_public(project: load.Project, dir: String) -> Text
   home = project.impl_dir + "/"
   segments = split(drop_prefix(dir, home), "/")
   if not starts_with(dir, home) || len(segments.filter(x => x == "" || x == "." || x == "..")) > 0
-    start = "musi być katalogiem w " + home + ", np. \"" + home + "public\""
-    return start + ": wszystko, co w nim leży, widzi każdy"
+    return Text(
+      en: "must be a directory in " + home + ", e.g. \"" + home + "public\": everyone can see everything in it",
+      pl: "musi być katalogiem w " + home + ", np. \"" + home + "public\": wszystko, co w nim leży, widzi każdy",
+    )
   var path = project.impl_dir
   for x in segments
     path = path + "/" + x
     match get(project.kinds, path) as load.PathKind or load.IsNothing
       load.IsDir => _ = x
-      load.IsLink => return "nie może prowadzić przez dowiązanie symboliczne"
-      load.IsFile => return "musi być katalogiem, a jest plikiem"
-      load.IsNothing => return "wskazuje katalog, którego nie ma: " + dir
-  return ""
+      load.IsLink => return Text(
+        en: "must not lead through a symbolic link",
+        pl: "nie może prowadzić przez dowiązanie symboliczne",
+      )
+      load.IsFile => return Text(en: "must be a directory, but it is a file", pl: "musi być katalogiem, a jest plikiem")
+      load.IsNothing => return Text(
+        en: "points to a directory that does not exist: " + dir,
+        pl: "wskazuje katalog, którego nie ma: " + dir,
+      )
+  return names.no_text()
 
 // ---------- pozostałe typy ----------
 
@@ -239,8 +299,10 @@ fn check_plain(s: State, project: load.Project, part: String) -> State
     have = plain_fields(kind_text(e))
     for f in fields_in(e)
       if len(have) > 0 && not contains(["type", "only"] + have, f.name)
-        start = "[" + part + "] " + e.key + ": " + f.name + " nie jest polem " + kind_text(e)
-        out = toml_err(out, e.line, start + " (są " + join(have, ", ") + " i only)")
+        out = toml_err(out, e.line, Text(
+          en: "[" + part + "] " + e.key + ": " + f.name + " is not a field of " + kind_text(e) + " (the fields are " + join(have, ", ") + " and only)",
+          pl: "[" + part + "] " + e.key + ": " + f.name + " nie jest polem " + kind_text(e) + " (są " + join(have, ", ") + " i only)",
+        ))
   return out
 
 // Pola zasobów, które nie mają własnych reguł, poza type i only.
@@ -262,25 +324,34 @@ fn check_addresses(s: State, project: load.Project, part: String) -> State
   var out = s
   for e in of_type(project, part, "Tcp")
     problem = address_problem(part, e)
-    if problem != ""
-      out = toml_err(out, e.line, "[" + part + "] " + e.key + ": " + problem)
+    if problem.en != ""
+      out = toml_err(out, e.line, names.with_start("[" + part + "] " + e.key + ": ", problem))
   return out
 
-fn address_problem(part: String, e: load.TomlEntry) -> String
-  sample = "np. \"postgres://127.0.0.1:5432/sklep\""
+fn address_problem(part: String, e: load.TomlEntry) -> Text
+  sample = Text(
+    en: "e.g. \"postgres://127.0.0.1:5432/shop\"",
+    pl: "np. \"postgres://127.0.0.1:5432/sklep\"",
+  )
   match load.toml_text(e.value, "url")
     String url =>
       if not is_address(url)
-        return "url musi być adresem z portem, " + sample
+        return Text(en: "url must be an address with a port, " + sample.en, pl: "url musi być adresem z portem, " + sample.pl)
       if contains(user_in(url), ":")
-        return "w url nie może stać hasło; wpisz login_env, czyli nazwę zmiennej środowiskowej z użytkownik:hasło"
-      return ""
+        return Text(
+          en: "url must not contain a password; set login_env to the name of an environment variable with user:password",
+          pl: "w url nie może stać hasło; wpisz login_env, czyli nazwę zmiennej środowiskowej z użytkownik:hasło",
+        )
+      return names.no_text()
     NoKey =>
       if part == "resources"
-        return "brakuje url, " + sample
+        return Text(en: "missing url, " + sample.en, pl: "brakuje url, " + sample.pl)
       if load.toml_text(e.value, "fake") is NoKey
-        return "podaj fake, czyli funkcję, która odpowiada zamiast serwera, albo url, " + sample
-      return ""
+        return Text(
+          en: "set fake to a function that answers instead of the server, or set url, " + sample.en,
+          pl: "podaj fake, czyli funkcję, która odpowiada zamiast serwera, albo url, " + sample.pl,
+        )
+      return names.no_text()
 
 fn is_address(url: String) -> Bool
   parts = split(url, "://")
@@ -349,15 +420,22 @@ fn fake_shape(kind: String) -> FakeShape
   return FakeShape(param: "req", takes: "HttpRequest", gives: "HttpResponse")
 
 fn check_fake(s: State, project: load.Project, fake: String, shape: FakeShape, line: Int) -> State
-  f = names.find_fn(s.env, fake) as names.FnEntry or return toml_err(s, line, "atrapa " + fake + " nie istnieje")
+  f = names.find_fn(s.env, fake) as names.FnEntry or return toml_err(s, line, Text(
+    en: "fake " + fake + " does not exist",
+    pl: "atrapa " + fake + " nie istnieje",
+  ))
   var out = s
   if not f.file.is_test
     tests = project.tests_dir + "/"
-    start = "atrapa " + fake + " musi stać w " + tests + ", bo to kod tylko do testów; przenieś całą funkcję np. do "
-    out = toml_err(out, line, start + tests + "fakes.test.sowa")
+    out = toml_err(out, line, Text(
+      en: "fake " + fake + " must be in " + tests + ", because it is code only for tests; move the whole function, e.g. to " + tests + "fakes.test.sowa",
+      pl: "atrapa " + fake + " musi stać w " + tests + ", bo to kod tylko do testów; przenieś całą funkcję np. do " + tests + "fakes.test.sowa",
+    ))
   if not has_shape(f.decl, shape)
-    start = "atrapa " + fake + " musi mieć sygnaturę fn "
-    out = toml_err(out, line, start + fake + "(" + shape.param + ": " + shape.takes + ") -> " + shape.gives)
+    out = toml_err(out, line, Text(
+      en: "fake " + fake + " must have the signature fn " + fake + "(" + shape.param + ": " + shape.takes + ") -> " + shape.gives,
+      pl: "atrapa " + fake + " musi mieć sygnaturę fn " + fake + "(" + shape.param + ": " + shape.takes + ") -> " + shape.gives,
+    ))
   return out
 
 fn has_shape(d: FnDecl, shape: FakeShape) -> Bool
