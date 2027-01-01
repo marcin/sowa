@@ -1,0 +1,7 @@
+desc
+  Druga połowa run.sh: dane dla mierzonych programów, porównanie wyników i raport. Powłoka tylko buduje i uruchamia.
+
+fn main(terminal: Terminal)
+  desc
+    `csv N`, `text N` i `repeat N` piszą dane wejściowe. `unclear`, `table` i `report GAŁĄŹ STARY NOWY` czytają
+    wyniki ze stdin. `table` kończy się kodem 1, gdy coś jest za wolne, a złe argumenty albo wyniki dają kod 2.

@@ -421,7 +421,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - funkcja do kopiowania kawałka listy: zwykła pętla znaczy to samo, a kompilator sam robi z niej jedno kopiowanie,
   - mniejszy zapas zwolnionej pamięci (4 albo 1 MB zamiast 32): gdy rosnące listy biorą miejsce z zapasu, pamięć gry prawie się od tego nie zmienia, a filtr dużego pliku CSV był o 2–3% wolniejszy.
 - **Dźwięk: uprawnienie `Speaker` (2026-12-30).** Program oddaje gotowe próbki jako zwykłą listę liczb, tak jak obraz w `Window`. Dźwięk liczy więc czysta funkcja, którą sprawdza zwykły `example`. Odrzucone:
-  - `tone(hz, ms)`: wystarcza na sygnał, ale nie na szum, nagranie ani na zjazd, w którym nowy ton nie zaczyna fali od nowa. Dźwięk [Tasmana](https://github.com/sowalang/tasman/blob/main/docs/ekrany.md#dźwięk) byłby tylko podobny do oryginału. Ton to krótka funkcja na liście,
+  - `tone(hz, ms)`: wystarcza na sygnał, ale nie na szum, nagranie ani na zjazd, w którym nowy ton nie zaczyna fali od nowa. Dźwięk [Tasmana](https://github.com/sowalang/tasman1/blob/main/docs/ekrany.md#dźwięk) byłby tylko podobny do oryginału. Ton to krótka funkcja na liście,
   - dźwięk jako metoda `Window`: program bez okna też może grać, a z typu parametru nie byłoby widać, że gra wydaje dźwięki,
   - pliki WAV i MP3: dekoder w każdym programie. WAV da się przeczytać przez `read_bytes`,
   - podawanie liczby próbek na sekundę i stereo: jeszcze dwie rzeczy do zapamiętania przy każdym `play`. 44100 i mono wystarczają na początek,
@@ -479,7 +479,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - 8080, 8000, 5000 i 3000: często zajmują je inne narzędzia (Tomcat, serwer z Pythona, AirPlay na macOS, Node),
   - 7692, czyli SOWA na klawiaturze telefonu: trudniej zapamiętać,
   - domyślny adres `0.0.0.0`: program byłby widoczny w sieci, choć nikt tego nie wpisał.
-- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http`, `Mailer` albo `Tcp` ([rationale-2027.md](rationale-2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
+- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http`, `Mailer`, `Tcp` albo `clock.sleep` ([rationale-2027.md](rationale-2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
 - **Wspólny zapis w serwerze (2026-12-29).** Zatwierdzenie w SQLite trwa dłużej niż sam zapis, więc zapytania, które przyszły w tej samej chwili, serwer zatwierdza razem. Odpowiedzi wysyła dopiero potem, więc klient nie dowie się o zapisie, którego nie ma w bazie. Gdy coś się nie uda, serwer cofa całość i obsługuje te same zapytania od nowa, każde osobno. Może tak zrobić, bo żadna zmienna programu nie przeżywa zapytania, a przed każdym działaniem poza bazą (plik, `Http`, wiersz na ekranie) wspólny zapis jest przerywany. W programie i w języku nic się nie zmienia. Razem z dwiema następnymi decyzjami dodawanie w `todobackend` przyspieszyło przy 8 połączeniach z 38 do 75 tys. na sekundę. Ograniczenie: gdy razem z zapisem przyjdzie wolne zapytanie, odpowiedź na zapis czeka, aż ono się skończy, a baza jest przez ten czas zablokowana dla zapisów z innych programów. Odrzucone:
@@ -949,7 +949,7 @@ Literówka w nazwie pola (`onyl`) po cichu wyłączałaby ochronę, dlatego niez
 
 ## Gra z 1995 roku w oknie (2026-12-30)
 
-[tasman](https://github.com/sowalang/tasman) to gra przepisana z Turbo Pascala. Krok gry daje polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk. Osobna funkcja rozkłada je na klatki okna.
+[tasman](https://github.com/sowalang/tasman1) to gra przepisana z Turbo Pascala. Krok gry daje polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk. Osobna funkcja rozkłada je na klatki okna.
 
 - **Polecenia zamiast całych klatek:** krok gry to kilka poleceń, a nie 224 000 punktów. Pauzy i dźwięki leżą między nimi, więc krok Tasmana w trzech obrazkach to zwykła lista, którą widać w `example`.
 - **Czas liczony klatkami, a nie zegarem:** `show` trzyma 60 klatek na sekundę, więc klatka to 50/3 ms. Pokaz jest dzięki temu zwykłą funkcją, a test przechodzi przez 10 sekund gry od razu.
@@ -1040,7 +1040,7 @@ Opis: [libraries.md](libraries.md#z-gita), przykład: [transfer](../examples/tra
 |---|---|---|
 | [Zig](https://ziglang.org/devlog/2026/) | adres i hash w pliku projektu, źródła w katalogu projektu | – |
 | [Go](https://go.dev/blog/supply-chain) | biblioteka to adres repozytorium, bez kont i nazw do zajęcia; ta sama wersja ma zawsze tę samą treść | publicznego dziennika sum: potrzebuje serwera, a dziś wystarcza ponowne pobranie w CI |
-| [Elm](https://discourse.elm-lang.org/t/semver-enforcement/9263) | numer wersji wynika z porównania publicznych typów (u nas w planie, razem z warunkami) | rejestru |
+| [Elm](https://discourse.elm-lang.org/t/semver-enforcement/9263) | numer wersji wynika z porównania publicznych typów ([u nas](libraries.md#numer-wersji) razem z warunkami i przykładami) | rejestru |
 | [Unison](https://unison-lang.org/blog/reducing-churn) | o tożsamości kodu decyduje hash treści | kodu poza plikami: git i edytor przestają działać |
 | Cargo | sumy kontrolne w repozytorium | `build.rs`, czyli obcego kodu uruchamianego przy budowaniu, i osobnego pliku lock |
 | [RubyGems](https://socket.dev/blog/rubygems-adds-bundler-cooldown) | odczekanie kilku dni przed nową wersją (w planie) | kodu uruchamianego przy instalacji |
@@ -1067,6 +1067,19 @@ Koszty:
 
 - `sowa check --ci` potrzebuje sieci i nie przejdzie, gdy repozytorium biblioteki zniknie. Zwykłe `sowa check`, `test` i `build` nadal działają.
 - Typ z biblioteki nie pilnuje wszystkiego. `iban.Iban` sprawdza tylko zapis, a sumę kontrolną sprawdza dopiero `iban.read`, bo warunek typu nie może wołać funkcji.
+
+### Numer wersji
+
+Numer podaje `sowa review`, a reguły są w [libraries.md](libraries.md#numer-wersji). W Cargo i npm wybiera go autor, więc zależy od tego, czy pamiętał o wszystkim. Elm liczy go z typów, a Sowa ma w sygnaturze także warunki i przykłady, więc widzi np. ostrzejszy warunek parametru.
+
+Odrzucone:
+
+- **Osobne polecenie (`sowa release`):** porównanie i tak robi `sowa review`, a PR biblioteki ma już jego wynik w opisie.
+- **Numer względem gałęzi z `--base`:** gdy na `main` czeka niewydana zmiana, która psuje aplikacje, następny PR z samą poprawką dostałby 1.0.2.
+- **Blokada złego numeru w `sowa add`:** `sowa add` pobiera jedną wersję i nie zna poprzednich. Aplikacja ma dokładną wersję i hash, a zmianę pokazuje jej `sowa review`, więc zły numer niczego po cichu nie zmieni.
+- **1.0.0 po 0.x, gdy zmiana psuje aplikacje:** raport proponowałby numer, o którym [decyduje człowiek](libraries.md#od-010-do-100). W 0.x taka zmiana zwiększa drugą liczbę, tak samo jak nowa funkcja. Że psuje aplikacje, mówi kategoria w raporcie i powód przy numerze.
+- **Trzecia liczba także przy zmienionym `example`, gdy to poprawka błędu:** Sowa nie odróżni poprawki od zmiany zdania. Przykład w publicznym pliku to obietnica, więc jego zmiana jest widoczna w numerze. Przypadki brzegowe stoją w `tests/` i numeru nie zmieniają.
+- **Mniejsza waga nowego pola w rekordzie, który aplikacja tylko czyta:** aplikacja może go tworzyć, choćby w swoich testach, a wtedy brakuje jej pola.
 
 ## PostgreSQL i `Tcp` (2027-01-01)
 
@@ -1218,5 +1231,5 @@ Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
   - `Random` z `int(min, max)` i `choice(lista)`, ziarno z `seed` albo `seed_env`: czy bez ziarna losować z zegara?
   - `terminal.exit(code)`: czy kod wyjścia ma raczej wynikać z wyniku `main`?
   - wbudowane `at`, `join`, `split`, `chars`, `char`: nazwy i czy `at` poza listą to błąd programu, czy `Option`?
-  - pauza (`clock.sleep(ms)`?), żeby tempo animacji ustawiać w Sowie. Potrzebuje jej też serwer ([rationale-2027.md](rationale-2027.md#otwarte-pytania)).
+  - pauza, żeby tempo animacji ustawiać w Sowie. Rozstrzygnięte: [`clock.sleep(ms)`](design.md#pauza-clocksleep).
 - **Komentarze:** `//` czy `--`? (Nie `#`.)

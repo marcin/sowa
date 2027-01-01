@@ -1,0 +1,67 @@
+fn sample() -> String
+  desc Wyniki, jakie zapisuje run.sh: bmd bez zmian, bcsv wolniejszy o 4%, teksty szybsze o 10%.
+
+  return join([
+    "count;bmd;old;1000000", "count;bmd;new;1000100",
+    "count;bcsv;old;1000000", "count;bcsv;new;1070000", "count;bcsv;new;1040000",
+    "count;teksty;old;1000000", "count;teksty;new;900000",
+    "time;bmd;old;80", "time;bmd;new;90",
+  ], "\n")
+
+test Za wolny program kończy table kodem 1, a tabela ma wszystkie programy
+  r = run_main(args: ["table"], input: sample())
+  r.code == 1
+  contains(r.output, "bmd")
+  contains(r.output, "+4,0%")
+  contains(r.output, "Za wolno: bcsv. ")
+
+test Kolumny tabeli są równe
+  lines = split(run_main(args: ["table"], input: sample()).output, "\n")
+  at(lines, 0) == "mln instrukcji, jeden wątek              było       jest   zmiana"
+  at(lines, 1) == "bcsv                                      1,0        1,0    +4,0%"
+
+test Bez za wolnych programów table kończy się kodem 0
+  r = run_main(args: ["table"], input: "count;bmd;old;100\ncount;bmd;new;102\n")
+  r.code == 0
+  not contains(r.output, "Za wolno")
+
+test W raporcie są tylko zmienione programy
+  r = run_main(args: ["report", "main", "1a2b", "3c4d"], input: sample())
+  r.code == 0
+  contains(r.output, "kompilatora z `main` (1a2b) i z tej zmiany (3c4d)")
+  contains(r.output, "| bcsv | 1,0 mln | 1,0 mln | +4,0% |\n| teksty | 1,0 mln | 0,9 mln | −10,0% |\n")
+  not contains(r.output, "bmd")
+
+test Pętla, która przestała się dzielić, jest w raporcie
+  r = run_main(args: ["report", "main", "1a2b", "3c4d"], input: "time;bmd;old;80\ntime;bmd;new;200\n")
+  contains(r.output, "| bmd na wszystkich rdzeniach | 80 ms | 200 ms | +150,0% |")
+  contains(r.output, "Za wolno: bmd na wszystkich rdzeniach.")
+
+test Policzyć jeszcze raz trzeba tylko programy, które się zmieniły
+  run_main(args: ["unclear"], input: sample()).output == "bcsv\nteksty\n"
+
+test Liczba instrukcji rosnąca szybciej niż dane jest w raporcie
+  r = run_main(args: ["report", "main", "1a2b", "3c4d"], input: join([
+    "count;a;old;100", "count;a;new;100", "count;a ×2;old;200", "count;a ×2;new;300",
+    "count;b;old;100", "count;b;new;200", "count;b ×2;old;200", "count;b ×2;new;410",
+  ], "\n"))
+  contains(r.output, "szybciej niż wcześniej: a. Szukaj")
+
+test Zmiana od 0,05% ma w tabeli 0,1%
+  change_text(Pair(name: "a", old: 2000, new: 2001)) == "+0,1%"
+
+test Złe wyniki i złe argumenty dają kod 2
+  run_main(args: ["table"], input: "count;bmd;old\n").code == 2
+  run_main(args: ["table"], input: "count;bmd;stary;5\n").code == 2
+  run_main(args: ["table"], input: "czas;bmd;old;5\n").code == 2
+  run_main(args: ["table"], input: "count;bmd;old;5\n").code == 2
+  run_main(args: ["csv", "dużo"]).code == 2
+  run_main(args: ["repeat", "1"]).code == 2
+  run_main(args: ["xml", "1"]).code == 2
+  run_main().code == 2
+
+test Dane mają podaną wielkość
+  len(split(run_main(args: ["csv", "1000"]).output, "\n")) == 1002
+  len(run_main(args: ["repeat", "3"], input: "abc\n").output) == 3072
+  len(run_main(args: ["repeat", "1"], input: "abc").output) == 1026
+  contains(text_lines(7), "\nwiersz 6: abcdefghij\n")

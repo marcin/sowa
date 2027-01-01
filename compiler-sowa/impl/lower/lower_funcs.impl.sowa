@@ -121,7 +121,7 @@ fn help_ids(list: List<String>) -> Map<String, Int>
 
 fn new_sig(c: Ctx, s: Low, d: FnDecl, steps: List<Stmt>, file: String) -> MadeSig
   id = s.func_count
-  var g = s with func_count: id + 2
+  var g = s with func_count: id + 1
   var params = []
   for p in d.params
     m = kind_of(c, g, p.shape)
@@ -136,7 +136,7 @@ fn new_sig(c: Ctx, s: Low, d: FnDecl, steps: List<Stmt>, file: String) -> MadeSi
         m = kind_of(c, g, shape)
         out = m.value
         g = m.state
-  return MadeSig(state: g, value: Sig(id: id, any: id + 1, decl: d, body: steps, file: file, params: params, lent: [], ret: out))
+  return MadeSig(state: g, value: Sig(id: id, decl: d, body: steps, file: file, params: params, lent: [], ret: out))
 
 fn sig_of(c: Ctx, name: String) -> MaybeSig
   match get(c.sig_ids, name)
@@ -148,7 +148,7 @@ fn fix(c: Ctx, s: Low, j: Job) -> MadeDescs
   var g = s with tys: empty_map(), guessed: false
   var dyns = -1
   while true
-    funcs = g.func_count
+    var id = g.func_count
     types = g.type_count
     m = try_job(c, (g with again: false), j)
     out = m.value
@@ -164,7 +164,11 @@ fn fix(c: Ctx, s: Low, j: Job) -> MadeDescs
         g = g with tys: drop_key(g.tys, key)
     if g.type_count > types
       g = g with ty_ids: kept_ids(g.ty_ids, types)
-    g = g with func_count: funcs, type_count: types
+    // Numery zostają zajęte: pod częścią z nich powstaną wersje z `anys`.
+    while id < g.func_count
+      g = g with func_at: drop_key(g.func_at, id)
+      id = id + 1
+    g = g with type_count: types
   return MadeDescs(state: g, value: [])
 
 fn dyn_keys(s: Low) -> List<Int>
@@ -184,7 +188,7 @@ fn try_job(c: Ctx, s: Low, j: Job) -> MadeDescs
   g = open_scope(s with scopes: no_scopes())
   match j
     FunJob x => return MadeDescs(state: function(c, (g with gen: new_gen(x.name)), x.name), value: [])
-    AnyJob x => return MadeDescs(state: function_any(c, (g with gen: new_gen(x.name)), x.name), value: [])
+    AnyJob x => return MadeDescs(state: function_any(c, (g with gen: new_gen(x.name)), x.name, x.dyns), value: [])
     EntryJob x => return MadeDescs(state: entry_body(c, (g with gen: new_gen(x.name)), x.name, x.given), value: [])
     TypeJob x => return def(c, g, x.name, x.body)
 
@@ -276,38 +280,38 @@ fn at_reg(a: At) -> MaybeReg
 // lower.rs:1885 (job)
 fn run_job(c: Ctx, s: Low, j: Job) -> Low
   var name = ""
-  var any = false
+  var id = -1
   match j
     FunJob x => name = x.name
     AnyJob x =>
       name = x.name
-      any = true
+      id = x.id
     _ => return bug(s, "job bez funkcji programu")
   match sig_of(c, name)
     NoSig => return bug(s, "nie ma funkcji " + name)
     Sig x =>
-      var id = x.id
-      if any
-        id = x.any
+      if id < 0
+        id = x.id
       return keep_gen(fix(c, (s with file: x.file), j).state, id)
 
 fn keep_gen(s: Low, id: Int) -> Low
   f = gen_func(s.gen)
   return keep_func((s with gen: new_gen("")), id, f)
 
-// Funkcja z argumentami Dyn: sprawdza ich typy i woła właściwą.
+// Funkcja z częścią argumentów Dyn: sprawdza ich typy i woła właściwą.
 // lower.rs:1903
-fn function_any(c: Ctx, s: Low, name: String) -> Low
+fn function_any(c: Ctx, s: Low, name: String, dyns: List<Bool>) -> Low
   match sig_of(c, name)
     NoSig => return bug(s, "nie ma funkcji " + name)
     Sig x =>
-      e = enter(s, x.ret, x.params.map(_k => KDyn))
+      given = loose(x.params, dyns)
+      e = enter(s, x.ret, given)
       out = e.out
       ats = e.params
       var g = e.state
       var i = 0
       for p in x.decl.params
-        g = add_var(c, g, p.name, 0 - i - 1, KDyn, at(ats, i))
+        g = add_var(c, g, p.name, 0 - i - 1, at(given, i), at(ats, i))
         i = i + 1
       all = scope_vars(g)
       g = g with scopes: scopes_of([])
@@ -320,20 +324,33 @@ fn function_any(c: Ctx, s: Low, name: String) -> Low
         var_ = at(all, i)
         g = w.state with scopes: scopes_of(known + [var_])
         t = take_var(c, g, i)
-        raw = t.value
-        m = conform(c, t.state, raw, placed(p.shape, "p" + to_string(x.id) + "." + to_string(i)), place, at(x.params, i))
-        v = m.value
-        g = m.state
+        var v = t.value
+        g = t.state
+        if at(dyns, i)
+          m = conform(c, g, v, placed(p.shape, "p" + to_string(x.id) + "." + to_string(i)), place, at(x.params, i))
+          v = m.value
+          g = m.state
         // Następne typy czytają już sprawdzoną wartość.
         known = known + [var_ with kind: v.kind, at: v.at, tok: 0]
         g = g with scopes: scopes_of(known)
         vs = vs + [v]
         i = i + 1
-      r = call_sig(c, want(c, g, name, false), x.id, x.ret, x.params, x.lent, vs)
+      r = call_sig(c, want(g, x), x.id, x.ret, x.params, x.lent, vs)
       back = r.value
       o = own(c, r.state, back)
       from = o.value
       return ret(forget_to(put_at(o.state, from, x.ret, out), 0), at_reg(out))
+
+fn loose(params: List<Kind>, dyns: List<Bool>) -> List<Kind>
+  var out = []
+  var i = 0
+  for k in params
+    if at(dyns, i)
+      out = out + [KDyn]
+    else
+      out = out + [k]
+    i = i + 1
+  return out
 
 fn scope_vars(s: Low) -> List<Var>
   var out = []

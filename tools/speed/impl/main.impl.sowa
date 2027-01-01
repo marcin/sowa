@@ -1,0 +1,40 @@
+fn main(terminal: Terminal)
+  args = terminal.args()
+  if args == ["unclear"] || args == ["table"] || (len(args) == 4 && at(args, 0) == "report")
+    match read_results(terminal.read())
+      Results r => answer(args, r, terminal)
+      BadLine b => fail("niezrozumiały wynik: " + b.line, terminal)
+      NoPair p => fail("brak wyniku jednego z kompilatorów: " + p.name, terminal)
+    return
+  if len(args) != 2
+    fail("nieznane argumenty: " + join(args, " "), terminal)
+    return
+  size = parse_int(at(args, 1)) as Int(α > 0) or
+    fail("zła wielkość: " + at(args, 1), terminal)
+    return
+  match at(args, 0)
+    "csv" => terminal.write(csv_rows(size))
+    "text" => terminal.write(text_lines(size))
+    "repeat" => repeat_input(size, terminal)
+    _ => fail("nieznane polecenie: " + at(args, 0), terminal)
+
+fn repeat_input(size: Int(α > 0), terminal: Terminal)
+  text = terminal.read() as String(α != "") or
+    fail("repeat bez tekstu na wejściu", terminal)
+    return
+  terminal.write(repeated(text, size))
+
+fn answer(args: List<String>, results: Results, terminal: Terminal)
+  match at(args, 0)
+    "unclear" => terminal.write(join(unclear(results).map(name => name + "\n"), ""))
+    "table" => show_table(results, terminal)
+    _ => terminal.write(report(results, Versions(branch: at(args, 1), old: at(args, 2), new: at(args, 3))))
+
+fn show_table(results: Results, terminal: Terminal)
+  terminal.write(table(results))
+  if too_slow(results) != []
+    terminal.exit(1)
+
+fn fail(message: String, terminal: Terminal)
+  terminal.write_error("speed: " + message + "\n")
+  terminal.exit(2)

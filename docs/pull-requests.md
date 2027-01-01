@@ -22,6 +22,7 @@ Sekcji bez treści się nie pisze, także „bez zmian” i „nie dotyczy”.
 | osłabienie, usunięty albo zmieniony test | dlaczego nie dało się inaczej |
 | inny wynik dla tych samych danych | czy tak miało być |
 | zmiana w `src/` | co funkcja obiecuje teraz, a czego nie obiecywała |
+| „psuje aplikacje” (w [bibliotece](libraries.md#numer-wersji)) | co musi zmienić aplikacja i dlaczego nie dało się inaczej |
 | nowa [funkcja tylko do testów](design.md#funkcje-tylko-do-testów), np. atrapa serwera | jak się nazywa i w którym jest pliku |
 | opisy, które `sowa check` zgłasza jako nieprzejrzane | ich lista |
 | pytania z [`sowa ask`](approval.md#sowa-ask-pytania-o-luki) | dane i obecny wynik, bez własnej odpowiedzi |
@@ -53,7 +54,7 @@ Specyfikacja (src/, docs/, tests/, sowa.toml): 2 zmiany
 - **Cały wynik w jednym języku.** Domyślnie Sowa pisze po angielsku. Gdy opis PR jest po polsku, ustaw `SOWA_LANG=pl`, tak jak w przykładzie wyżej.
 - **Wynik jest z ostatniego commitu w PR.** Po zmianie w kodzie, testach albo specyfikacji uruchom polecenia jeszcze raz i popraw opis.
 - **Gdy coś nie przechodzi**, PR zostaje szkicem, a w opisie jest treść błędu.
-- **Gdy CI samo dodaje komentarz z `sowa review`**, tak jak w tym repozytorium dla `examples/`, nie wklejaj raportu drugi raz. Wystarczą `check` i `test`.
+- **Gdy CI samo dodaje komentarz z `sowa review`**, tak jak w tym repozytorium dla `examples/` i `tools/`, nie wklejaj raportu drugi raz. Wystarczą `check` i `test`.
 - **Raport dłuższy niż ok. 60 linii** włóż w `<details>`. Uprawnienia i osłabienia są i tak wyżej, w „Do przejrzenia”.
 - **„Bez różnic na losowych danych” to nie dowód.** Jeśli wiesz, dla jakich danych wynik się zmienił, napisz to pod raportem.
 
@@ -85,7 +86,7 @@ Zasad się do biblioteki nie kopiuje, bo kopia szybko by się zestarzała.
 
 ## Numer wersji biblioteki
 
-Nowa biblioteka zaczyna od 0.1.0. Agent sam zwiększa tylko drugą i trzecią liczbę. Wersję 1.0.0 i każdą następną zmianę pierwszej liczby wydaje dopiero na wyraźną prośbę człowieka ([zasady](libraries.md#od-010-do-100)).
+Nowa biblioteka zaczyna od 0.1.0, a następny numer podaje [`sowa review`](libraries.md#numer-wersji). Agent sam zwiększa tylko drugą i trzecią liczbę. Wersję 1.0.0 i każdą następną zmianę pierwszej liczby wydaje dopiero na wyraźną prośbę człowieka ([zasady](libraries.md#od-010-do-100)).
 
 ## Przykłady
 
