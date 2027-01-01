@@ -3,6 +3,7 @@
 // Kolejne etapy to zwykłe funkcje na zwykłych danych: drzewo → kod pośredni (lower, expr, call, flow) →
 // rozkazy (arm) → plik (image) albo pamięć (jit). Kompilator Sowy w Sowie może przejąć je po jednym.
 
+use crate::runtime::tr;
 use super::arm;
 use super::data::Desc;
 use super::func::Gen;
@@ -69,7 +70,7 @@ pub fn lower(project: &Project, env: &Env, res: &[String], fakes: &[String], emb
     l.data.b.extend([0; 4]);
     l.program();
     if !l.fns.contains_key("main") {
-        return Err("program nie ma funkcji main".into());
+        return Err(tr("the program has no main function", "program nie ma funkcji main").into());
     }
     let main = l.entry("main", res.len());
     let mut specs = Desc::default();

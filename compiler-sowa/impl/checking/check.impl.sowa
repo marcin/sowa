@@ -11,7 +11,10 @@ fn check(project: load.Project, env: names.Env) -> Checked
     for d in file.header
       s = check_directive(s, project, file, d)
     for d in file.stray
-      s = err(s, d.line, "`" + d.kind + "` bez typu ani funkcji pod spodem")
+      s = err(s, d.line, Text(
+        en: "`" + d.kind + "` has no type or function below it",
+        pl: "`" + d.kind + "` bez typu ani funkcji pod spodem",
+      ))
   return Checked(errors: s.errors + s.mixes.map(m => m.diag), warnings: s.warnings)
 
 fn check_fn(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
@@ -33,14 +36,26 @@ fn check_names(s: State, project: load.Project, file: SourceFile) -> State
   var out = s
   for v in done
     if v.name == "rust" && uses_rust
-      out = err(out, v.line, "rust jest zajęte, bo rust. stoi przed bibliotekami w Ruście; zmień nazwę")
+      out = err(out, v.line, Text(
+        en: "rust is taken, because rust. comes before libraries in Rust; use another name",
+        pl: "rust jest zajęte, bo rust. stoi przed bibliotekami w Ruście; zmień nazwę",
+      ))
     if contains(libs, v.name)
-      out = err(out, v.line, v.name + " to nazwa biblioteki z [libraries]; zmień nazwę")
+      out = err(out, v.line, Text(
+        en: v.name + " is the name of a library from [libraries]; use another name",
+        pl: v.name + " to nazwa biblioteki z [libraries]; zmień nazwę",
+      ))
     if contains(project.dirs, v.name)
-      out = err(out, v.line, v.name + " to nazwa katalogu w " + project.src_dir + "/; zmień nazwę")
+      out = err(out, v.line, Text(
+        en: v.name + " is the name of a directory in " + project.src_dir + "/; use another name",
+        pl: v.name + " to nazwa katalogu w " + project.src_dir + "/; zmień nazwę",
+      ))
     // Łączenie bibliotek zmienia nazwy wariantów i nie rozróżnia zmiennych.
     if has_key(out.env.variants, names.full(file, v.name)) && (names.dir_of(file) != "" || load.is_library(project))
-      out = err(out, v.line, v.name + " to nazwa wariantu; zmień nazwę zmiennej")
+      out = err(out, v.line, Text(
+        en: v.name + " is the name of a variant; use another name for the variable",
+        pl: v.name + " to nazwa wariantu; zmień nazwę zmiennej",
+      ))
     if not v.used && not starts_with(v.name, "_")
-      out = warn_in(out, out.path, v.line, v.name + " nie jest używane")
+      out = warn_in(out, out.path, v.line, Text(en: v.name + " is not used", pl: v.name + " nie jest używane"))
   return out

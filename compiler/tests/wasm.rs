@@ -129,13 +129,14 @@ fn saved(result: FileSaved | FileError) -> String
     let o = build_wasm(&dir);
     assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
     assert!(dir.join(".sowa/index.html").exists());
-    let page = |given: &[&str]| {
+    let page_in = |lang: &str, given: &[&str]| {
         let mut c = Command::new(js);
-        c.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wspolne/strona.mjs")).arg(&dir).args(given);
+        c.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wspolne/strona.mjs")).arg(&dir).args(given).env("SOWA_LANG", lang);
         let o = run(c, b"");
         assert_eq!(o.code, Some(0), "{}{}", o.text(), o.stderr);
         o.text()
     };
+    let page = |given: &[&str]| page_in("pl", given);
     let rest = "+++++\n--\nżó?\n\
                 left|left\n\
                 a+ż|left+a+ż\n\
@@ -160,6 +161,8 @@ fn saved(result: FileSaved | FileError) -> String
         let got = page(given);
         assert!(got.starts_with(&format!("błąd programu: {}\nkod 1\n", want)), "{:?}: {}", given, got);
     }
+    let got = page_in("en", &["sound", "files"]);
+    assert!(got.starts_with("program error: Window: the page gave the program no place for the image (canvas in run from sowa.js)\nkod 1\n"), "{}", got);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
