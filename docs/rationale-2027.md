@@ -728,6 +728,38 @@ Funkcja z programu, która ma taką samą nazwę, ma pierwszeństwo, więc istni
 | `words(text)` i pętla z `parse_int` | pętla wraca do każdego programu, a lista słów zajmuje więcej pamięci niż same liczby |
 | `parse_ints` na `Bytes` | druga postać tej samej funkcji. Kawałek z `chunks` zamienia na tekst `to_text` |
 
+## Biblioteka `dates` (2027-01-01)
+
+**Stan: pierwsza wersja czeka na przegląd** w [sowalang/dates](https://github.com/sowalang/dates). Ma dodawanie dni i miesięcy, różnicę dat, dzień tygodnia, sekundy od 1970 roku i strefy czasowe.
+
+### Problem
+
+Termin płatności jest w każdej fakturze, a `issued_on + 14` i `paid_on - due_on` to błąd kompilacji. Każdy program liczyłby więc dni sam, a o pomyłkę tu łatwo: luty, lata przestępne, koniec roku. Stref czasowych nie było wcale.
+
+### Decyzja
+
+- **Biblioteka, a nie kompilator.** Według [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01) nic tu nie wymaga uprawnienia ani wiedzy kompilatora.
+- **Funkcje z nazwą jednostki:** `dates.add_days(issued_on, 14)`, `dates.days_between(due_on, paid_on)`. Czytający nie musi wiedzieć, czy 14 to dni, czy sekundy.
+- **Data spoza lat 0–9999 to błąd programu**, jak za duża liczba, a nie wariant w wyniku. Inaczej każdy termin płatności wymagałby `or`.
+- **`add_months` z 31 stycznia daje 28 lutego**, czyli ostatni dzień miesiąca, tak jak w Javie i w PostgreSQL.
+- **Przy zmianie czasu `to_utc` nie zwraca błędu.** Z powtórzonej godziny bierze pierwszą, a pominiętą przesuwa do przodu, tak jak Java i kalendarze (RFC 5545).
+- **Dane stref są w bibliotece**, z całą historią z bazy IANA. Program daje ten sam wynik na każdym komputerze i nie potrzebuje uprawnienia do plików systemu.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| `date + 14` i `date2 - date1` w kompilatorze | krótsze, ale przy `DateTime` nie widać, czy to dni, czy sekundy, a zmiana obejmowałaby oba kompilatory, wszystkie cele i dowodzenie |
+| `add_days` z wynikiem `Date \| OutOfRange` | każde użycie musiałoby obsłużyć przypadek, który w zwykłym programie nie występuje |
+| wariant dla godziny pominiętej i powtórzonej | dotyczy dwóch godzin w roku, a obsługi wymagałby przy każdym wywołaniu. Można go dodać jako drugą funkcję |
+| strefy z plików systemu | wynik zależałby od komputera, a program potrzebowałby dostępu do `/usr/share/zoneinfo`, którego nie ma np. w Windows |
+| tylko zmiany od 1970 roku | dane byłyby mniejsze o ok. 30%, ale dawne daty, np. urodzenia, miałyby po cichu zły czas |
+| nazwa `date` albo `time` | tak nazywa się wiele zmiennych, a nazwa biblioteki nie może się z nimi powtarzać |
+
+### Otwarte pytania
+
+- **Chwila w UTC i czas miejscowy mają ten sam typ**, `DateTime`, więc kompilator nie wykryje ich pomylenia. Dodać osobny typ na czas miejscowy?
+
 ## Brak pola z listą w JSON-ie (2027-01-01)
 
 **Stan: zrobione.** Reguły: [Dane z zewnątrz](design.md#dane-z-zewnątrz-json-i-formularz).
@@ -779,7 +811,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ## Biblioteka `crypto` (2027-01-01)
 
-**Stan: pierwsza wersja czeka na przegląd** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, base64, podpisy ML-DSA-65 i tokeny JWT.
+**Stan: wydana wersja 0.1.0** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, base64, podpisy ML-DSA-65 i tokeny JWT. Sprawdzanie haseł bcrypt czeka na przegląd.
 
 ### Problem
 
@@ -795,6 +827,16 @@ Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Du�
 - **Token musi mieć `aud` i `exp`.** Bez nich `shared_jwt` daje `BadClaims`, a przy odczycie trzeba podać odbiorcę i czas. Nie da się o tym zapomnieć.
 - **Losowość jest parametrem**, jak sól w `password_hash`, bo biblioteka nie dostaje `Random`.
 
+### Hasła bcrypt z innych aplikacji
+
+Aplikacja w Sowie, która loguje ludzi z bazy aplikacji w Rails albo PHP, musi sprawdzić skróty `$2a$12$…`. Wbudowane [`password_matches`](#hasła-password_hash-i-password_matches-2027-01-01) ich nie czyta. Robi to `crypto.bcrypt_matches(password, hash)`.
+
+- **Wolniejszy kod nie osłabia tu ochrony.** To wyjątek od [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01), przez którą `password_hash` jest w kompilatorze: tam szybkość decyduje o tym, jak mocny skrót można zapisać. W bcrypt koszt jest już zapisany w skrócie, więc wolniejsze sprawdzanie tylko wydłuża logowanie. Różnica jest mała: koszt 12 trwa w Sowie ok. 0,28 s, a w gemie `bcrypt`, napisanym w C, ok. 0,22 s (M3 Ultra).
+- **Serwera to nie zatrzymuje.** `threads.map` liczy skrót na innym rdzeniu. W czasie sześciu logowań naraz inne zapytania trwały najwyżej 3 ms.
+- **Tylko sprawdzanie.** Nowe hasła zapisuje `password_hash`, więc biblioteka nie ma `bcrypt_hash`.
+- **Koszt najwyżej 14**, czyli ok. 1,1 s. Każdy następny podwaja czas, więc jeden wiersz w bazie mógłby zająć rdzeń na długo.
+- **Hasło ze znakiem `\0` nie pasuje do niczego.** bcrypt powtarza hasło w kółko z `\0` na końcu, więc `"a\0a"` pasowałoby do skrótu hasła `"a"`.
+
 ### Odrzucone
 
 | Wariant | Dlaczego nie |
@@ -804,6 +846,8 @@ Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Du�
 | ML-DSA-87 i SHA-384 do wyboru | człowiek musiałby wiedzieć, co wybrać. Można je dodać, gdy ktoś będzie ich potrzebował |
 | jedna funkcja `jwt(claims, key, alg)` | algorytm stałby się danymi, czyli tym, od czego zaczynają się znane włamania |
 | czas brany w bibliotece z `Clock` | `clock.now()` jest w strefie komputera i jej nie podaje, więc przy złej strefie token żyłby o kilka godzin za długo |
+| bcrypt w `password_matches` | runtime każdego programu urósłby dla starych baz, a potrzebuje tego niewiele aplikacji |
+| `bcrypt_hash` | byłyby dwa sposoby zapisu hasła, a `password_hash` jest mocniejszy: zajmuje 16 MB pamięci, więc zgadywanie na kartach graficznych jest droższe |
 | ML-DSA w kompilatorze | [odrzucone wcześniej](rationale.md#biblioteki-z-gita-2027-01-01): błąd byłby tam groźniejszy. W bibliotece dotyczy tylko programów, które jej używają |
 
 ### Otwarte pytania
@@ -811,37 +855,4 @@ Zwykły wybór do podpisów, czyli RSA, P-256 albo Ed25519, jest na wylocie. Du�
 - **Czas w UTC.** Aplikacja przelicza dziś `clock.now()` na sekundy od 1970 roku sama i musi działać z `TZ=UTC`. Dodać do `Clock` metodę, która daje te sekundy wprost?
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
 - **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
-- **`postgres` i `soweb`** mają nadal własne kopie. Usunąć je po wydaniu `crypto` 0.1.0.
-
-## Biblioteka `dates` (2027-01-01)
-
-**Stan: pierwsza wersja czeka na przegląd** w [sowalang/dates](https://github.com/sowalang/dates). Ma dodawanie dni i miesięcy, różnicę dat, dzień tygodnia, sekundy od 1970 roku i strefy czasowe.
-
-### Problem
-
-Termin płatności jest w każdej fakturze, a `issued_on + 14` i `paid_on - due_on` to błąd kompilacji. Każdy program liczyłby więc dni sam, a o pomyłkę tu łatwo: luty, lata przestępne, koniec roku. Stref czasowych nie było wcale.
-
-### Decyzja
-
-- **Biblioteka, a nie kompilator.** Według [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01) nic tu nie wymaga uprawnienia ani wiedzy kompilatora.
-- **Funkcje z nazwą jednostki:** `dates.add_days(issued_on, 14)`, `dates.days_between(due_on, paid_on)`. Czytający nie musi wiedzieć, czy 14 to dni, czy sekundy.
-- **Data spoza lat 0–9999 to błąd programu**, jak za duża liczba, a nie wariant w wyniku. Inaczej każdy termin płatności wymagałby `or`.
-- **`add_months` z 31 stycznia daje 28 lutego**, czyli ostatni dzień miesiąca, tak jak w Javie i w PostgreSQL.
-- **Przy zmianie czasu `to_utc` nie zwraca błędu.** Z powtórzonej godziny bierze pierwszą, a pominiętą przesuwa do przodu, tak jak Java i kalendarze (RFC 5545).
-- **Dane stref są w bibliotece**, z całą historią z bazy IANA. Program daje ten sam wynik na każdym komputerze i nie potrzebuje uprawnienia do plików systemu.
-
-### Odrzucone
-
-| Wariant | Dlaczego nie |
-|---|---|
-| `date + 14` i `date2 - date1` w kompilatorze | krótsze, ale przy `DateTime` nie widać, czy to dni, czy sekundy, a zmiana obejmowałaby oba kompilatory, wszystkie cele i dowodzenie |
-| `add_days` z wynikiem `Date \| OutOfRange` | każde użycie musiałoby obsłużyć przypadek, który w zwykłym programie nie występuje |
-| wariant dla godziny pominiętej i powtórzonej | dotyczy dwóch godzin w roku, a obsługi wymagałby przy każdym wywołaniu. Można go dodać jako drugą funkcję |
-| strefy z plików systemu | wynik zależałby od komputera, a program potrzebowałby dostępu do `/usr/share/zoneinfo`, którego nie ma np. w Windows |
-| tylko zmiany od 1970 roku | dane byłyby mniejsze o ok. 30%, ale dawne daty, np. urodzenia, miałyby po cichu zły czas |
-| nazwa `date` albo `time` | tak nazywa się wiele zmiennych, a nazwa biblioteki nie może się z nimi powtarzać |
-
-### Otwarte pytania
-
-- **Chwila w UTC i czas miejscowy mają ten sam typ**, `DateTime`, więc kompilator nie wykryje ich pomylenia. Dodać osobny typ na czas miejscowy?
-- **`clock.now()` jest w strefie komputera**, więc program ze strefami musi działać z `TZ=UTC`. To samo pytanie jest przy [`crypto`](#biblioteka-crypto-2027-01-01).
+- **`postgres`** ma nadal własną kopię. `soweb` używa `crypto` od wersji 0.3.0, a zmiana w `postgres` [czeka na przegląd](https://github.com/sowalang/postgres/pull/8).
