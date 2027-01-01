@@ -11050,14 +11050,41 @@ pub mod limits {
         fn write(fd: c_int, from: *const std::ffi::c_void, n: usize) -> isize;
         fn _exit(code: c_int) -> !;
         fn signal(sig: c_int, on: usize) -> usize;
-        fn nanosleep(want: *const [i64; 2], left: *mut [i64; 2]) -> c_int;
         fn clock_gettime(id: c_int, to: *mut [i64; 2]) -> c_int;
-        fn pthread_create(t: *mut usize, attr: *const c_void, f: extern "C" fn(*mut c_void) -> *mut c_void, x: *mut c_void) -> c_int;
         fn pthread_self() -> *mut c_void;
+        // Bezpośrednio, bo say woła to także w obsłudze sygnału, gdzie nie wolno wołać dlsym.
+        fn poll(fds: *mut Poll, n: usize, ms: c_int) -> c_int;
+    }
+    // Funkcje samego strażnika na macOS są szukane dopiero przy wywołaniu. Każdy symbol przywiązany przy
+    // ładowaniu programu wydłuża jego start o kilka mikrosekund, także gdy limitów nie ma.
+    macro_rules! guard_only {
+        ($(fn $name:ident($($a:ident: $t:ty),*) -> $r:ty;)*) => {
+            #[cfg(not(target_os = "macos"))]
+            unsafe extern "C" {
+                $(fn $name($($a: $t),*) -> $r;)*
+            }
+            $(
+                #[cfg(target_os = "macos")]
+                unsafe fn $name($($a: $t),*) -> $r {
+                    unsafe extern "C" {
+                        fn dlsym(handle: *mut u8, name: *const c_char) -> *mut u8;
+                    }
+                    // SAFETY: funkcja z libSystem o tej nazwie i sygnaturze; -2 to RTLD_DEFAULT.
+                    unsafe {
+                        let found = dlsym(-2isize as *mut u8, concat!(stringify!($name), "\0").as_ptr().cast());
+                        let found: unsafe extern "C" fn($($t),*) -> $r = core::mem::transmute(found);
+                        found($($a),*)
+                    }
+                }
+            )*
+        };
+    }
+    guard_only! {
+        fn nanosleep(want: *const [i64; 2], left: *mut [i64; 2]) -> c_int;
+        fn pthread_create(t: *mut usize, attr: *const c_void, f: extern "C" fn(*mut c_void) -> *mut c_void, x: *mut c_void) -> c_int;
         fn pthread_kill(t: *mut c_void, sig: c_int) -> c_int;
         fn pthread_sigmask(how: c_int, new: *const [u64; 32], old: *mut [u64; 32]) -> c_int;
         fn sigfillset(set: *mut [u64; 32]) -> c_int;
-        fn poll(fds: *mut Poll, n: usize, ms: c_int) -> c_int;
     }
     #[repr(C)]
     struct Poll {
@@ -11271,18 +11298,17 @@ pub mod limits {
     #[cfg(target_os = "macos")]
     struct Meter(c_int);
     #[cfg(target_os = "macos")]
+    guard_only! {
+        fn getpid() -> c_int;
+        fn proc_pid_rusage(pid: c_int, flavor: c_int, to: *mut [u64; 12]) -> c_int;
+    }
+    #[cfg(target_os = "macos")]
     impl Meter {
         fn new() -> Option<Meter> {
-            unsafe extern "C" {
-                fn getpid() -> c_int;
-            }
             // SAFETY: bez argumentów.
             Some(Meter(unsafe { getpid() }))
         }
         fn used(&self) -> Option<u64> {
-            unsafe extern "C" {
-                fn proc_pid_rusage(pid: c_int, flavor: c_int, to: *mut [u64; 12]) -> c_int;
-            }
             let mut info = [0; 12];
             // SAFETY: rusage_info_v0 ma 96 bajtów, a phys_footprint to jej dziesiąte słowo.
             (unsafe { proc_pid_rusage(self.0, 0, &mut info) } == 0).then_some(info[9])

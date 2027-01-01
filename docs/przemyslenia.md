@@ -706,6 +706,7 @@ Odrzucone sposoby pilnowania limitów:
 
 - **sprawdzanie czasu w pętlach i funkcjach programu** – spowalnia każdy program, także bez limitów, a zapytanie do bazy albo sieci i tak by go nie sprawdziło,
 - **liczenie pamięci w alokatorze** – alokator jest na gorącej ścieżce, a nie widzi pamięci, której sam nie przydzielił, np. stosu i bibliotek,
+- **zwykłe deklaracje funkcji strażnika na macOS** – każdy symbol przywiązany przy ładowaniu wydłużał start każdego programu o kilka mikrosekund (razem ok. 25 µs z 1,2 ms), więc strażnik szuka ich przez `dlsym` dopiero przy limicie,
 - **`setrlimit`** – na macOS nie ogranicza zajętej pamięci, limit adresów koliduje z dużym stosem programu, a limit czasu liczy tylko czas procesora; program kończy się też bez czytelnego komunikatu.
 
 ### Tryb `--sandbox`
