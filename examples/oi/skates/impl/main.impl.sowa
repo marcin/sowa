@@ -6,11 +6,8 @@ fn main(terminal: Terminal)
     TooManyLeft => fail("wypisało się więcej osób, niż było w klubie", terminal)
     String text => terminal.write(text)
 
-// Pętla po kawałkach nie trzyma w pamięci całego wejścia.
 fn read(terminal: Terminal) -> Season | InputError
-  var numbers = []
-  for chunk in terminal.chunks()
-    numbers = numbers + (try read_numbers(chunk))
+  numbers = parse_ints(terminal.read()) as List<Int> or return WrongInput
   return read_season(numbers)
 
 fn answer(season: Season) -> String | ChangeError

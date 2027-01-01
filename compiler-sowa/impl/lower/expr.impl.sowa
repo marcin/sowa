@@ -1796,20 +1796,10 @@ fn split_limit(divides: Bool, a: Val, b: Val) -> Int
     if nonzero(b)
       return m / abs(b.lo)
     return m
-  return smaller(m, larger(biggest(b), 1) - 1)
+  return min(m, max(biggest(b), 1) - 1)
 
 fn biggest(v: Val) -> Int
-  return larger(abs(v.lo), abs(v.hi))
-
-fn smaller(a: Int, b: Int) -> Int
-  if a < b
-    return a
-  return b
-
-fn larger(a: Int, b: Int) -> Int
-  if a > b
-    return a
-  return b
+  return max(abs(v.lo), abs(v.hi))
 
 // Jeden koniec zakresu. over: leży poza Int, więc n to najbliższa liczba, która się mieści. far: nie mieści się
 // też w 64 bitach.
@@ -1837,7 +1827,7 @@ fn edges_of(all: List<Edge>) -> Edges
   first = at(all, 0)
   var out = Edges(lo: first.n, hi: first.n, low: false, high: false, far: false)
   for e in all
-    out = Edges(lo: smaller(out.lo, e.n), hi: larger(out.hi, e.n), low: out.low || e.over && e.n < 0, high: out.high || e.over && e.n > 0, far: out.far || e.far)
+    out = Edges(lo: min(out.lo, e.n), hi: max(out.hi, e.n), low: out.low || e.over && e.n < 0, high: out.high || e.over && e.n > 0, far: out.far || e.far)
   return out
 
 fn edge_sum(a: Int, b: Int) -> Edge

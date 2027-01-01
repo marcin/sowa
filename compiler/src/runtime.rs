@@ -5605,6 +5605,39 @@ pub fn b_segments(p: V) -> R {
 pub fn b_parse_int(x: V) -> R {
     Ok(parse_(&st(&x, "parse_int")?).map_or_else(|| vsing("NotANumber"), V::Int))
 }
+pub fn b_parse_ints(x: V) -> R {
+    Ok(ints_(&st(&x, "parse_ints")?).map_or_else(|| vsing("NotANumber"), |xs| list(xs.into_iter().map(V::Int).collect())))
+}
+// Liczby rozdzielone odstępami i końcami wierszy. None: któreś słowo nie jest liczbą dla parse_.
+pub fn ints_(t: &str) -> Option<Vec<i64>> {
+    let b = t.as_bytes();
+    let space = |i: usize| matches!(b[i], b' ' | b'\n' | b'\r' | b'\t');
+    let (mut out, mut i) = (Vec::new(), 0);
+    loop {
+        while i < b.len() && space(i) {
+            i += 1;
+        }
+        if i == b.len() {
+            return Some(out);
+        }
+        let start = i;
+        i += (b[i] == b'-') as usize;
+        let (from, mut n) = (i, 0);
+        // Do 15 cyfr mieści się w Int.
+        while i < b.len() && i - from < 15 && b[i].is_ascii_digit() {
+            n = n * 10 + (b[i] - b'0') as i64;
+            i += 1;
+        }
+        if i == from || i < b.len() && !space(i) {
+            // Dłuższa liczba, inny odstęp albo nie liczba: resztę czyta po słowie parse_.
+            for w in t[start..].split_whitespace() {
+                out.push(parse_(w)?);
+            }
+            return Some(out);
+        }
+        out.push(if from > start { -n } else { n });
+    }
+}
 pub fn parse_(t: &str) -> Option<i64> {
     let digits = t.strip_prefix('-').unwrap_or(t).as_bytes();
     // Do 15 cyfr mieści się w Int.
@@ -5982,6 +6015,43 @@ pub fn b_abs(x: V) -> R {
         V::Dec(m) => Ok(V::Dec(m.abs())),
         V::Float(f) => float(f.abs()),
         _ => terr(t!("abs works on a number, not on {}", "abs działa na liczbie, a dostał {}", show(&x))),
+    }
+}
+// Mniejsza i większa z dwóch liczb; z równych pierwsza.
+#[inline(always)]
+pub fn imin(a: i64, b: i64) -> i64 {
+    if b < a { b } else { a }
+}
+#[inline(always)]
+pub fn imax(a: i64, b: i64) -> i64 {
+    if a < b { b } else { a }
+}
+#[inline(always)]
+pub fn fmin(a: f64, b: f64) -> f64 {
+    if b < a { b } else { a }
+}
+#[inline(always)]
+pub fn fmax(a: f64, b: f64) -> f64 {
+    if a < b { b } else { a }
+}
+pub fn b_min(a: V, b: V) -> R {
+    one_of("min", a, b)
+}
+pub fn b_max(a: V, b: V) -> R {
+    one_of("max", a, b)
+}
+fn one_of(name: &str, a: V, b: V) -> R {
+    let max = name == "max";
+    match (&a, &b) {
+        (V::Int(x), V::Int(y)) => Ok(V::Int(if max { imax(*x, *y) } else { imin(*x, *y) })),
+        (V::Dec(_), V::Int(_) | V::Dec(_)) | (V::Int(_), V::Dec(_)) => {
+            let (x, y) = (dm(&a)?, dm(&b)?);
+            Ok(V::Dec(if max { x.max(y) } else { x.min(y) }))
+        }
+        _ => match floats(&a, &b)? {
+            Some((x, y)) => float(if max { fmax(x, y) } else { fmin(x, y) }),
+            None => terr(t!("{} works on two numbers, not on {} and {}", "{} działa na dwóch liczbach, a dostał {} i {}", name, show(&a), show(&b))),
+        },
     }
 }
 pub fn b_sqrt(x: V) -> R {

@@ -300,8 +300,22 @@ Reguły:
 - **Do zmiennej, listy i słownika z `Float` albo `Money` `Int` wchodzi tylko przez `to_float(n)` albo `to_money(n, 2)`.** Pisze się `x = to_money(n, 2)`, `[to_float(n), 0.5]`, `xs + [to_float(n)]` i `put(m, k, to_money(n, 2))`. Inaczej liczba zostałaby `Int` i dzielenie jej przez `Int` ucinałoby ułamek, więc `sowa check` zgłasza błąd. Literał sam bierze typ z miejsca: `[3, 0.5]` to `[3.0, 0.5]`, a `x = 3` w zmiennej z `Money` to kwota 3,00. Dotyczy to też pierwszej wartości: `var sum = 0`, do której pętla dodaje kwoty, od początku trzyma `Money`, a `var x = n`, które potem dostaje kwotę, to błąd z podpowiedzią `zacznij od to_money(n, 2)`. Lista, która ma trzymać oba typy, mówi to w typie: `List<Num>`, gdzie `type Num = Int | Float`. Literał zostaje w niej sobą: w `List<Int | Money>` lista `[1, price]` zaczyna się od `Int` 1, a nie od kwoty 1,00. Tak samo działają słownik i `replace_at`.
 - **Nie ma `NaN` ani nieskończoności.** Dzielenie przez zero i wynik poza zakresem to błąd programu, tak jak przy `Int`.
 - **`to_string` nie używa wykładnika** i daje najkrótszy zapis: `3.0` to `3`, a `0.1 + 0.2` w `Float` to `0.30000000000000004`. Do podanej liczby miejsc zaokrągla `round(x, 2)`, połówki od zera.
+- **`min(a, b)` i `max(a, b)`** dają mniejszą i większą z dwóch liczb. `Int` obok kwoty albo `Float` zamienia się tak jak przy `+`, więc przy cenie 2,50 `max(price, 3) / 4` to 0,75, a nie 0. `Money` z `Float` to błąd kompilacji. Największą liczbę z listy znajduje pętla z `best = max(best, x)`.
 - **Tekst na datę** zamienia `parse_date`. Przyjmuje `RRRR-MM-DD` i zwraca `Date | NotADate`, także dla dnia, którego nie ma w kalendarzu (`2023-02-29`).
 - **Tekst na liczbę** zamieniają `parse_int`, `parse_float` i `parse_money`. Zwracają liczbę albo `NotANumber`, także gdy liczba jest poza zakresem, więc `n = try parse_int(text)` przekazuje błąd wyżej (zob. [Błędy](#błędy)).
+- **Tekst na listę liczb** zamienia `parse_ints`: `parse_ints("3 10\n-7")` to `[3, 10, -7]`. Liczby całkowite rozdzielają odstępy i końce wierszy. Pusty tekst daje `[]`, a gdy choć jedno słowo nie jest taką liczbą, wynik to `NotANumber`.
+
+### Listy: `map`, `filter`, `reverse`
+
+Lista ma trzy metody. Każda zwraca nową listę:
+
+| Metoda | Co zwraca |
+|---|---|
+| `xs.map(x => x * 2)` | wynik lambdy dla każdego elementu |
+| `xs.filter(x => x > 0)` | elementy, dla których lambda daje `true` |
+| `xs.reverse()` | te same elementy od ostatniego do pierwszego |
+
+Reszta to zwykłe funkcje, np. `len(xs)`, `sum(xs)` i `sort_by(xs, x => x.name)`.
 
 ### Listy: zmiana elementu
 
@@ -1239,7 +1253,7 @@ type PaymentError = CardDeclined | NoFunds | Timeout
 fn charge(card: Card, amount: Price, bank: Http) -> Receipt | PaymentError
 ```
 
-- `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca. Działa tak samo przed funkcją z programu, metodą uprawnienia i funkcją wbudowaną: `parse_int`, `parse_float`, `parse_money`, `parse_date`, `get` i `to_text`.
+- `try` przekazuje błąd wyżej: jeśli wynik jest błędem, funkcja kończy się i go zwraca. Działa tak samo przed funkcją z programu, metodą uprawnienia i funkcją wbudowaną: `parse_int`, `parse_ints`, `parse_float`, `parse_money`, `parse_date`, `get` i `to_text`.
 - `match` obsługuje błąd na miejscu. Kompilator pilnuje, żeby żaden przypadek nie został pominięty. Po dodaniu nowego wariantu każdy niepełny `match` przestaje się kompilować.
 
 ```

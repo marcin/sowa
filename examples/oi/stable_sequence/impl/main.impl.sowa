@@ -5,11 +5,8 @@ fn main(terminal: Terminal)
     return
   terminal.write(answer(longest_stable(numbers)))
 
-// Pętla po kawałkach nie trzyma w pamięci całego wejścia.
 fn read(terminal: Terminal) -> Sequence | InputError
-  var numbers = []
-  for chunk in terminal.chunks()
-    numbers = numbers + (try read_numbers(chunk))
+  numbers = parse_ints(terminal.read()) as List<Int> or return WrongInput
   return read_sequence(numbers)
 
 fn answer(kept: List<Int>) -> String

@@ -1,0 +1,88 @@
+type Limits
+  min: Int
+  max: Int
+
+type Num = Int | Float
+
+type Price = Money(value > 0)
+
+fn main(terminal: Terminal)
+  terminal.write(join(whole() + money() + float() + numbers(), "\n") + "\n")
+
+fn whole() -> List<String>
+  // Pola mogą się nazywać tak samo jak funkcje.
+  limits = Limits(min: -2, max: 9)
+  var out = [ints([min(3, 5), max(3, 5), min(-3, -5), max(-3, -5), max(7, 7)])]
+  var low = 0
+  var high = 0
+  var inside = []
+  for x in [4, -7, 12, 0]
+    low = min(low, x)
+    high = max(high, x)
+    inside = inside + [min(max(x, limits.min), limits.max)]
+  out = out + [ints(inside + [low, high])]
+  out = out + [ints([max(9007199254740991, -9007199254740991), min(9007199254740991, -9007199254740991)])]
+  return out + [ints([at([10, 20, 30], min(len("sowa"), 2)), both([1, 2]), max(7, 3) / min(2, 5)])]
+
+fn ints(xs: List<Int>) -> String
+  return join(xs.map(x => to_string(x)), " ")
+
+fn both(xs: List<Int>) -> Int
+  return max(at(xs, 1), at(xs, 0)) * 10 + min(at(xs, 1), at(xs, 0))
+
+fn money() -> List<String>
+  price = to_money(2.5, 2)
+  var out = [amounts([min(price, 3), max(price, 3), max(3, price), min(2, price)])]
+  out = out + [amounts([max(price, 2.75), min(0.5, price), cheaper([4.20, 1.99, 3])])]
+  // Kwota z Int zostaje kwotą także wtedy, gdy wygrywa Int: 3 / 4 to 0,75, a nie 0.
+  out = out + [amounts([max(price, 3) / 4, max(3, price) / 4, min(1, price) / 4])]
+  return out + [amounts([paid(0.5), paid(20)])]
+
+fn amounts(xs: List<Money>) -> String
+  return join(xs.map(x => to_string(x)), " ")
+
+fn cheaper(prices: List<Money>) -> Money
+  var best = at(prices, 0)
+  for price in prices
+    best = min(best, price)
+  return best
+
+fn paid(price: Price) -> Money(value >= 1)
+  return max(price, 1)
+
+fn float() -> List<String>
+  x = to_float(3) / 2
+  var out = [floats([min(x, 2), max(x, 2), max(2, x) / 4, min(1, x) / 4])]
+  out = out + [floats([min(x, 0.25), max(x, 0.25), max(-x, 0 - x), min(x, x)])]
+  var high = 0.0
+  for y in [0.5, 2.25, 1.0]
+    high = max(high, y * y)
+  return out + [floats([high, widest([1, 2.5, 2]), widest([3, 2.5])])]
+
+fn floats(xs: List<Float>) -> String
+  return join(xs.map(x => to_string(x)), " ")
+
+// Typ elementu jest znany dopiero w czasie działania.
+fn widest(xs: List<Num>) -> Float
+  var best = 0.0
+  for x in xs
+    best = max(best, x as Float or to_float(x as Int))
+  return best
+
+fn numbers() -> List<String>
+  var out = []
+  for text in ["", " \n\t ", "7", "1 2\n-3\r\n\t40  ", "-0 007", "9007199254740991 -9007199254740991 5", "000000000000000000012 3"]
+    out = out + [told(text)]
+  for text in ["1 x", "-", "1 - 2", "--1", "+1", "1.5", "9007199254740992", "1 99999999999999999999", "1,2", "3-", "12a 4"]
+    out = out + [text + ": " + told(text)]
+  // Twarda spacja i szeroki odstęp też rozdzielają liczby.
+  out = out + [told("1 2 -3")]
+  return out + [to_string(total("1 2 3")) + " " + to_string(total("1 b"))]
+
+fn told(text: String) -> String
+  match parse_ints(text)
+    NotANumber => return "nie"
+    List xs => return to_string(len(xs)) + ": " + ints(xs)
+
+fn total(text: String) -> Int
+  return sum(parse_ints(text) as List<Int> or [-1])

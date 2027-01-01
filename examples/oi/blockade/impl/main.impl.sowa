@@ -6,11 +6,8 @@ fn main(terminal: Terminal)
     NotConnected => fail("nie z każdego miasta da się dojechać do każdego innego", terminal)
     String text => terminal.write(text)
 
-// Pętla po kawałkach nie trzyma w pamięci całego wejścia.
 fn read(terminal: Terminal) -> Country | InputError
-  var numbers = []
-  for chunk in terminal.chunks()
-    numbers = numbers + (try read_numbers(chunk))
+  numbers = parse_ints(terminal.read()) as List<Int> or return WrongInput
   return read_country(numbers)
 
 fn answer(country: Country) -> String | CountryError

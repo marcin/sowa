@@ -699,6 +699,10 @@ fn zle_argumenty_funkcji_wbudowanych() {
   b2 = parse_float("1", "2") // błąd: parse_float & argument
   b3 = floor(1.5, 1) // błąd: floor & argument
   b4 = abs(1, 2) // błąd: abs & argument
+  m1 = min(1) // błąd: min & argument
+  m2 = max(xs) // błąd: max & argument
+  m3 = max(1, 2, 3) // błąd: max & argument
+  m4 = parse_ints() // błąd: parse_ints & argument
   b5 = sqrt() // błąd: sqrt & argument
   b6 = to_bytes() // błąd: to_bytes & argument
   b7 = to_text(b, b) // błąd: to_text & argument
@@ -781,9 +785,14 @@ fn zle_argumenty_funkcji_wbudowanych() {
   g2 = contains(b, 1) // błąd: contains & Bytes & at(
   g3 = join(m, ",") // błąd: join & Map & keys(m)
   g4 = join(b, ",") // błąd: join & Bytes & to_text
-  g5 = password_hash(b, "a") // błąd: password_hash & String & Bytes
-  g6 = password_hash("a", 1) // błąd: password_hash & String & Int
-  g7 = password_matches("a", xs) // błąd: password_matches & String & List
+  g5 = max("a", "b") // błąd: max & Int albo Money albo Float & String
+  g6 = min(1, xs) // błąd: min & Int albo Money albo Float & List
+  g7 = max(k, sqrt(2)) // błąd: max & Money i Float & to_money(
+  g8 = parse_ints(5) // błąd: parse_ints & String & Int
+  g9 = len(parse_ints("1 2")) // błąd: len & List<Int> | NotANumber & as List<Int> or
+  g10 = password_hash(b, "a") // błąd: password_hash & String & Bytes
+  g11 = password_hash("a", 1) // błąd: password_hash & String & Int
+  g12 = password_matches("a", xs) // błąd: password_matches & String & List
   return true
 "#,
     );
@@ -811,9 +820,9 @@ fn liczby(k: Money, f: Float, i: Int) -> Float
   b = to_money(f, 2) + to_money(i, 0)
   c = parse_float("1.5") as Float or 0.0
   d = floor(a) + floor(b) + floor(i)
-  e = abs(f) + abs(c)
-  g = abs(k) + abs(b)
-  h = abs(i) + d
+  e = abs(f) + abs(c) + min(f, i) + max(1, f)
+  g = abs(k) + abs(b) + min(k, 0.5) + max(i, k)
+  h = abs(i) + max(d, i)
   j = sqrt(i) + sqrt(f)
   l = round(f, 2) + round(j, i)
   if g > k

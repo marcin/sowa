@@ -71,6 +71,8 @@ fn builtin_type(s: State, c: Call) -> MaybeType
     "to_money" => return names.named("Money")
     "round" => return number_type(s, arg_type(s, c, 0))
     "abs" => return number_type(s, arg_type(s, c, 0))
+    "min" => return one_of_type(s, c)
+    "max" => return one_of_type(s, c)
     "sum" => return number_type(s, elem_in(s.env, arg_type(s, c, 0)))
     "bytes" => return names.named("Bytes")
     "to_bytes" => return names.named("Bytes")
@@ -105,7 +107,7 @@ fn builtin_type(s: State, c: Call) -> MaybeType
         return names.named("Bool")
       // Funkcja z błędem w wyniku, np. parse_int.
       found = names.builtin_try(c.name) as names.BuiltinTry or return NoType
-      return UnionType(alts: [names.named(found.result), names.named(found.error)])
+      return UnionType(alts: [named_or_list(found.result), names.named(found.error)])
 
 fn gives_text(name: String) -> Bool
   texts = ["password_hash", "to_hex", "to_string", "to_json", "trim", "lower", "upper", "remove", "drop_prefix", "pad_left", "join", "char"]
@@ -125,6 +127,12 @@ fn number_type(s: State, shape: MaybeType) -> MaybeType
   if is_num(kind)
     return names.named(kind)
   return NoType
+
+// Wynik min i max.
+fn one_of_type(s: State, c: Call) -> MaybeType
+  a = arg_type(s, c, 0) as TypeExpr or return NoType
+  b = arg_type(s, c, 1) as TypeExpr or return NoType
+  return number_of(base(s.env, a), base(s.env, b))
 
 fn get_type(s: State, c: Call) -> MaybeType
   found = entry_in(s.env, arg_type(s, c, 0)) as Entry or return NoType
@@ -184,8 +192,8 @@ fn method_type(s: State, m: MethodCall) -> MaybeType
       if len(found.result) == 0
         return NoType
       if len(found.result) == 1
-        return io_type(at(found.result, 0))
-      return UnionType(alts: found.result.map(x => io_type(x)))
+        return named_or_list(at(found.result, 0))
+      return UnionType(alts: found.result.map(x => named_or_list(x)))
 
 fn threads_type(s: State, m: MethodCall) -> MaybeType
   if len(m.args) < 2
@@ -213,9 +221,10 @@ fn rows_type(m: MethodCall) -> MaybeType
     return NoType
   return list_of(at(m.types, 0))
 
-fn io_type(name: String) -> TypeExpr
-  if name == "List<String>"
-    return list_of(names.named("String"))
+// Typ z tabel w names/builtin, np. "Int" albo "List<Int>".
+fn named_or_list(name: String) -> TypeExpr
+  if starts_with(name, "List<")
+    return list_of(names.named(remove(drop_prefix(name, "List<"), ">")))
   return names.named(name)
 
 fn binary_type(s: State, b: Binary) -> MaybeType
@@ -226,11 +235,7 @@ fn binary_type(s: State, b: Binary) -> MaybeType
   x = base(s.env, left)
   y = base(s.env, right)
   if is_num(x) && is_num(y)
-    if x == y || y == "Int"
-      return names.named(x)
-    if x == "Int"
-      return names.named(y)
-    return NoType
+    return number_of(x, y)
   if b.op != "+" || x != y
     return NoType
   if x == "String" || x == "Bytes"

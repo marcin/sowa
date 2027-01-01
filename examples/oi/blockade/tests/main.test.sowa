@@ -6,6 +6,7 @@ fn main(terminal: Terminal)
     r.code == 1
     r.output == ""
     r.errors == "na wejściu mają być liczby miast i dróg, a po nich numery miast każdej drogi\n"
+  example run_main(input: "2 1\n1 dwa\n").code == 1
   example
     r = run_main(input: "2 1\n1 3\n")
     r.code == 1

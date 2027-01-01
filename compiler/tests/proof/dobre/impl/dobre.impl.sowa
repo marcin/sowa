@@ -83,3 +83,11 @@ fn all_below(xs: List<Int>, n: Int) -> Bool
 
 fn doubled(xs: List<Int>) -> List<Int>
   return xs.map(x => 2 * x)
+
+fn within(x: Int, low: Int, high: Int(value >= low)) -> Int(value >= low && value <= high)
+  return min(max(x, low), high)
+
+fn cheaper(a: Money, b: Money, n: Int) -> Money(value <= a && value <= b)
+  if n > 0
+    return min(a, b)
+  return min(b, a)

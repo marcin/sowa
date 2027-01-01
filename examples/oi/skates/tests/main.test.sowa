@@ -5,6 +5,7 @@ fn main(terminal: Terminal)
     r.code == 1
     r.output == ""
     r.errors == "na wejściu mają być cztery liczby o klubie, a po nich dwie liczby o każdej zmianie\n"
+  example run_main(input: "3 1 2 1\n1 dwa\n").code == 1
   example
     r = run_main(input: "3 1 2 1\n3 1\n")
     r.code == 1

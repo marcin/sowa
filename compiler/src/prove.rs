@@ -2243,6 +2243,23 @@ impl<'e, 'a> Run<'e, 'a> {
                 let positive = self.branch(F::cmp(p.neg(), Rel::Le));
                 Val::Num { p: if positive { p.clone() } else { p.neg() }, money: *money }
             }
+            ("min" | "max", [a, b]) => {
+                if !works("-", &[self.heads(a), self.heads(b)]) {
+                    self.oblige(F::Opaque(format!("{} działa", key), true), || t!("{} works on these types", "{} działa na tych typach", shown()));
+                    return Ok(Val::Unknown(key));
+                }
+                // Z równych liczb zostaje pierwsza.
+                let second = if name == "max" { self.less(a, b, true) } else { self.less(b, a, true) };
+                match (a, b) {
+                    (Val::Num { p, money: m }, Val::Num { p: q, money: n }) => {
+                        let p = if self.branch(second) { q } else { p };
+                        Val::Num { p: p.clone(), money: *m || *n }
+                    }
+                    (Val::Float(_), Val::Float(_)) => if self.branch(second) { b.clone() } else { a.clone() },
+                    (Val::Float(_), Val::Num { .. }) | (Val::Num { .. }, Val::Float(_)) => Val::Float(key),
+                    _ => Val::Unknown(key),
+                }
+            }
             ("to_money", [Val::Num { p, .. }, _]) => Val::Num { p: p.clone(), money: true },
             ("to_money", [_, n]) => self.number(&key, n.int().map_or(20, |n| n.clamp(0, 20) as u32), true),
             ("sqrt", [x]) => {
@@ -2474,6 +2491,7 @@ fn wanted(name: &str) -> &'static [&'static str] {
         "get" | "has_key" | "put" | "drop_key" | "keys" | "values" => &["Map"],
         "to_money" => &["Int|Float", "Int"],
         "to_float" | "floor" | "abs" => &["Int|Money|Float"],
+        "min" | "max" => &["Int|Money|Float", "Int|Money|Float"],
         "sqrt" => &["Int|Float"],
         "pad_left" => &["String", "Int", "String"],
         "to_text" | "to_hex" => &["Bytes"],

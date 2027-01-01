@@ -1769,6 +1769,10 @@ impl<'a> Ck<'a> {
                     "to_float" | "sqrt" => n("Float"),
                     "to_money" => n("Money"),
                     "round" | "abs" => arg(0, sc).and_then(|t| self.base(&t, 0)).filter(|k| is_num(k)).map(|k| named(&k)),
+                    "min" | "max" => {
+                        let (a, b) = (arg(0, sc)?, arg(1, sc)?);
+                        number(&self.base(&a, 0)?, &self.base(&b, 0)?).and_then(n)
+                    }
                     "sum" => {
                         let el = arg(0, sc).and_then(|t| self.elem(&t))?;
                         self.base(&el, 0).filter(|k| is_num(k)).map(|k| named(&k))
@@ -1824,7 +1828,7 @@ impl<'a> Ck<'a> {
                     _ => BUILTIN_TRY
                         .iter()
                         .find(|(n, ..)| n == name)
-                        .map(|(_, t, e)| TypeExpr::Union(vec![named(t), named(e)])),
+                        .map(|(_, t, e)| TypeExpr::Union(vec![named_or_list(t), named(e)])),
                 }
             }
             ExprKind::Method { obj, name, args, targs } => {
@@ -1852,7 +1856,7 @@ impl<'a> Ck<'a> {
                     ("Mailer", "send") => Some(TypeExpr::Union(vec![named("Sent"), named("MailError")])),
                     (c, m) => {
                         let ret = IO_METHODS.iter().find(|x| x.0 == c && x.1 == m)?.3;
-                        let one = |s: &&str| if *s == "List<String>" { list_of(Some(named("String"))) } else { named(s) };
+                        let one = |s: &&str| named_or_list(s);
                         match ret {
                             [] => None,
                             [t] => Some(one(t)),
@@ -1867,9 +1871,7 @@ impl<'a> Ck<'a> {
                     let (lt, rt) = (self.ty(l, sc)?, self.ty(r, sc)?);
                     let (a, b) = (self.base(&lt, 0)?, self.base(&rt, 0)?);
                     match (a.as_str(), b.as_str()) {
-                        ("Int", "Int") => n("Int"),
-                        ("Int" | "Money", "Int" | "Money") => n("Money"),
-                        ("Int" | "Float", "Int" | "Float") => n("Float"),
+                        (a, b) if is_num(a) && is_num(b) => number(a, b).and_then(n),
                         ("String", "String") if *op == "+" => n("String"),
                         ("Bytes", "Bytes") if *op == "+" => n("Bytes"),
                         ("List", "List") if *op == "+" => Some(if self.elem(&lt).is_none() || self.blend(&rt, &lt) { rt } else { lt }),
@@ -1960,17 +1962,7 @@ impl<'a> Ck<'a> {
             ExprKind::Int(_) if has("Float") && !has("Int") && !has("Money") => _ = self.money.as_mut().map(|m| m.int_float.insert(at_expr(e))),
             ExprKind::Int(_) if has("Money") && !has("Int") && !has("Float") => _ = self.money.as_mut().map(|m| m.int_money.insert(at_expr(e))),
             ExprKind::Neg(x) => self.want(x, t, sc),
-            ExprKind::Bin { op, l, r } if matches!(*op, "+" | "-" | "*" | "/") => {
-                // `to_float(x) * 0.5` w miejscu na Money to błąd typu, a nie kwota.
-                let float = |x: &Expr, sc: &mut Scopes| !literal(x) && self.kind(x, sc).as_deref() == Some("Float");
-                // W `a + b + c + …` każde działanie podaje typ całej lewej stronie: drugi raz nic to nie zmieni.
-                let at = (at_expr(e), t.to_string());
-                if !self.wanted.contains(&at) && !float(l, sc) && !float(r, sc) {
-                    self.wanted.insert(at);
-                    self.want(l, t, sc);
-                    self.want(r, t, sc);
-                }
-            }
+            ExprKind::Bin { op, l, r } if matches!(*op, "+" | "-" | "*" | "/") => self.want_sides(e, l, r, t, sc),
             ExprKind::List(xs) => {
                 for el in args("List", 0) {
                     for x in xs {
@@ -1981,6 +1973,7 @@ impl<'a> Ck<'a> {
             }
             ExprKind::Call { name, args: a } if !self.env.fns.contains_key(name) => match (name.as_str(), a.as_slice()) {
                 ("round", [x, _]) | ("abs", [x]) | ("distinct", [x]) | ("sort_by", [x, _]) | ("drop_key", [x, _]) => self.want(&x.value, t, sc),
+                ("min" | "max", [a, b]) => self.want_sides(e, &a.value, &b.value, t, sc),
                 ("sum", [x]) | ("at", [x, _]) => {
                     let item = std::mem::replace(&mut self.item, true);
                     self.want(&x.value, &list_of(Some(t.clone())), sc);
@@ -2022,6 +2015,19 @@ impl<'a> Ck<'a> {
                 }
             }
             _ => {}
+        }
+    }
+
+    // Działanie na dwóch liczbach stoi w miejscu na typ t: mają go obie strony.
+    fn want_sides(&mut self, e: &Expr, l: &Expr, r: &Expr, t: &TypeExpr, sc: &mut Scopes) {
+        // `to_float(x) * 0.5` w miejscu na Money to błąd typu, a nie kwota.
+        let float = |x: &Expr, sc: &mut Scopes| !literal(x) && self.kind(x, sc).as_deref() == Some("Float");
+        // W `a + b + c + …` każde działanie podaje typ całej lewej stronie: drugi raz nic to nie zmieni.
+        let at = (at_expr(e), t.to_string());
+        if !self.wanted.contains(&at) && !float(l, sc) && !float(r, sc) {
+            self.wanted.insert(at);
+            self.want(l, t, sc);
+            self.want(r, t, sc);
         }
     }
 
@@ -2460,6 +2466,7 @@ impl<'a> Ck<'a> {
                     self.want(&x.value, &t, sc);
                 }
             }
+            ("min" | "max", [a, b]) => self.want_same(&[&a.value, &b.value], sc),
             _ => {}
         }
     }
@@ -2482,9 +2489,10 @@ impl<'a> Ck<'a> {
         }
         const NUM: &[&str] = &["Int", "Money", "Float"];
         let want: &[&[&str]] = match name {
-            "parse_float" | "parse_date" | "to_bytes" => &[&["String"]],
+            "parse_ints" | "parse_float" | "parse_date" | "to_bytes" => &[&["String"]],
             "password_hash" | "password_matches" => &[&["String"], &["String"]],
             "to_float" | "floor" | "abs" => &[NUM],
+            "min" | "max" => &[NUM, NUM],
             "round" => &[NUM, &["Int"]],
             "to_money" => &[&["Int", "Float"], &["Int"]],
             "sqrt" => &[&["Int", "Float"]],
@@ -2510,6 +2518,14 @@ impl<'a> Ck<'a> {
                 };
                 self.err(&f.path, line, t!("{} takes {}, but it gets {}{}", "{} bierze {}, a dostaje {}{}", name, w.join(tr(" or ", " albo ")), have, hint));
             }
+        }
+        if name == "min" || name == "max" {
+            if let (Some(a), Some(b)) = (self.kind(&args[0].value, sc), self.kind(&args[1].value, sc)) {
+                if is_num(&a) && is_num(&b) && number(&a, &b).is_none() {
+                    self.err(&f.path, line, t!("{} does not work on {} and {}{}", "{} nie działa na {} i {}{}", name, a, b, mixed(&a, &b)));
+                }
+            }
+            return;
         }
         if (name == "group_by" || name == "sort_by") && !matches!(args[1].value.kind, ExprKind::Lambda { .. }) {
             self.err(&f.path, line, t!("{0} takes a list and a lambda: {0}(list, x => key)", "{0} bierze listę i lambdę: {0}(lista, x => klucz)", name));
@@ -2889,6 +2905,24 @@ fn fits(want: &str, have: &str) -> bool {
 
 fn is_num(k: &str) -> bool {
     k == "Int" || k == "Money" || k == "Float"
+}
+
+// Typ wyniku działania na dwóch liczbach: Int zamienia się na kwotę albo Float, a kwota i Float się nie łączą.
+fn number(a: &str, b: &str) -> Option<&'static str> {
+    match (a, b) {
+        ("Int", "Int") => Some("Int"),
+        ("Int" | "Money", "Int" | "Money") => Some("Money"),
+        ("Int" | "Float", "Int" | "Float") => Some("Float"),
+        _ => None,
+    }
+}
+
+// Typ z tabel w env.rs, np. "Int" albo "List<Int>".
+fn named_or_list(t: &str) -> TypeExpr {
+    match t.strip_prefix("List<").and_then(|t| t.strip_suffix('>')) {
+        Some(el) => list_of(Some(named(el))),
+        None => named(t),
+    }
 }
 
 fn arguments(n: usize) -> String {

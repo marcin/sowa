@@ -17,9 +17,3 @@ fn read_season(numbers: List<Int>) -> Season | InputError
     club = Club(sizes: 4, pairs: 2, spare: 1)
     read_season([4, 1, 2, 1, 3, -5]) == Season(club: club, changes: [Change(foot: 3, people: -5)])
   example read_season([4, 2, 2, 1, 3, 5]) == WrongInput
-
-fn read_numbers(text: Bytes) -> List<Int> | InputError
-  desc Liczby rozdzielone odstępami i końcami wierszy.
-
-  example read_numbers(to_bytes("2 1\n-7 15\n")) == [2, 1, -7, 15]
-  example read_numbers(to_bytes("2 x\n")) == WrongInput

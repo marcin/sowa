@@ -44,7 +44,7 @@ fn empty_tree(leaves: Int, pairs: Int) -> List<Node>
   return tree
 
 fn leaf(surplus: Int) -> Node
-  best = larger(surplus, 0)
+  best = max(surplus, 0)
   return Node(sum: surplus, from_first: best, to_last: best, best: best)
 
 fn both(left: Node, right: Node) -> Node
@@ -53,12 +53,7 @@ fn both(left: Node, right: Node) -> Node
   example both(both(leaf(-5), leaf(3)), both(leaf(-1), leaf(4))).best == 6
   return Node(
     sum: left.sum + right.sum,
-    from_first: larger(left.from_first, left.sum + right.from_first),
-    to_last: larger(right.to_last, right.sum + left.to_last),
-    best: larger(left.to_last + right.from_first, larger(left.best, right.best))
+    from_first: max(left.from_first, left.sum + right.from_first),
+    to_last: max(right.to_last, right.sum + left.to_last),
+    best: max(left.to_last + right.from_first, max(left.best, right.best))
   )
-
-fn larger(a: Int, b: Int) -> Int
-  if a > b
-    return a
-  return b

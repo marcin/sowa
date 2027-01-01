@@ -35,9 +35,10 @@ pub const BUILTIN_VARIANTS: [&str; 13] = [
 ];
 
 // Wbudowane funkcje: nazwa, liczba argumentów, czy asynchroniczna (bierze lambdę).
-pub const BUILTIN_FNS: [(&str, usize, bool); 55] = [
+pub const BUILTIN_FNS: [(&str, usize, bool); 58] = [
     ("segments", 1, false),
     ("parse_int", 1, false),
+    ("parse_ints", 1, false),
     ("parse_money", 1, false),
     ("parse_date", 1, false),
     ("to_string", 1, false),
@@ -70,6 +71,8 @@ pub const BUILTIN_FNS: [(&str, usize, bool); 55] = [
     ("to_money", 2, false),
     ("floor", 1, false),
     ("abs", 1, false),
+    ("min", 2, false),
+    ("max", 2, false),
     ("sqrt", 1, false),
     ("empty_map", 0, false),
     ("get", 2, false),
@@ -187,8 +190,9 @@ pub const CAP_TRY: [(&str, &str, &[&str]); 16] = [
 
 // Funkcje wbudowane, przed którymi może stać `try`: (funkcja, typ wyniku, błąd). Typ z get to typ
 // wartości słownika.
-pub const BUILTIN_TRY: [(&str, &str, &str); 6] = [
+pub const BUILTIN_TRY: [(&str, &str, &str); 7] = [
     ("parse_int", "Int", "NotANumber"),
+    ("parse_ints", "List<Int>", "NotANumber"),
     ("parse_money", "Money", "NotANumber"),
     ("parse_float", "Float", "NotANumber"),
     ("parse_date", "Date", "NotADate"),

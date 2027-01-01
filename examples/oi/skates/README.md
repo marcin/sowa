@@ -5,10 +5,10 @@ Zadanie [„Łyżwy”](https://szkopul.edu.pl/problemset/problem/kadKFW3YScAMW8
 | | Sowa | Rozwiązanie organizatorów w C++ |
 |---|---|---|
 | Oficjalne testy | przechodzą wszystkie 16 | |
-| Najdłuższy test | 124 ms | 142 ms |
-| Pamięć | 59 MB | 14 MB |
+| Najdłuższy test | 123 ms | 144 ms |
+| Pamięć | 72 MB | 14 MB |
 
-**Program nie mieści się w limicie pamięci z zadania, czyli w 32 MB.** Przed liczeniem wczytuje wszystkie zmiany, a jest ich do 500 000.
+**Program nie mieści się w limicie pamięci z zadania, czyli w 32 MB.** Przed liczeniem wczytuje całe wejście ze wszystkimi zmianami, a jest ich do 500 000.
 
 Czas to mediana z 21 uruchomień na Apple M3 Ultra, razem ze startem programu. Rozwiązanie w C++ skompilował `clang++ -O2`. Czyta ono dane przez `scanf`, a to duża część jego czasu, więc ta tabelka nie mówi, że samo liczenie jest w Sowie szybsze.
 

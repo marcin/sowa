@@ -2580,6 +2580,25 @@ impl<'a> Vm<'a> {
                     Ok(g(a, b(f)?)?)
                 }));
             }
+            ("min" | "max", [a, b]) => {
+                let (a, b) = self.sides(a, b, cx);
+                let max = name == "max";
+                let real = a.t == Kt::Float || b.t == Kt::Float;
+                if a.t == Kt::Int && b.t == Kt::Int {
+                    let (a, b) = (ik(a), ik(b));
+                    return int(if max { int2(a, b, |x, y| Ok(rt::imax(x, y))) } else { int2(a, b, |x, y| Ok(rt::imin(x, y))) });
+                }
+                if real && [&a.t, &b.t].iter().all(|t| matches!(t, Kt::Int | Kt::Float)) {
+                    let (a, b) = (fk(a), fk(b));
+                    return float(if max { float2(a, b, |x, y| Ok(rt::fmax(x, y))) } else { float2(a, b, |x, y| Ok(rt::fmin(x, y))) });
+                }
+                let g = if max { rt::b_max } else { rt::b_min };
+                let (a, b) = (into_v(a), into_v(b));
+                return any(if real { Kt::Float } else { Kt::Dyn }, Box::new(move |f| {
+                    let a = a(f)?;
+                    Ok(g(a, b(f)?)?)
+                }));
+            }
             ("to_float" | "sqrt" | "floor" | "abs", [x]) => {
                 let a = self.ex(x, cx);
                 if a.t == Kt::Float || a.t == Kt::Int && matches!(name, "to_float" | "sqrt") {
@@ -2660,6 +2679,7 @@ impl<'a> Vm<'a> {
         let one: Option<fn(V) -> R> = match name {
             "segments" => Some(rt::b_segments),
             "parse_int" => Some(rt::b_parse_int),
+            "parse_ints" => Some(rt::b_parse_ints),
             "parse_money" => Some(rt::b_parse_money),
             "parse_date" => Some(rt::b_parse_date),
             "to_string" => Some(rt::b_to_string),

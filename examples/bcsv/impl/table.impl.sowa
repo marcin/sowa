@@ -63,8 +63,8 @@ fn open_ending(before: Reading, now: Reading, continued: Bool, started: String, 
     return before.ending
   open = at(parts, len(parts) - 1)
   return Unclosed(
-    line: max_one(now.lines - len(read_lines(open)) + 1),
-    byte: max_one(now.bytes - len(to_bytes(open)) + 1))
+    line: max(now.lines - len(read_lines(open)) + 1, 1),
+    byte: max(now.bytes - len(to_bytes(open)) + 1, 1))
 
 // Ile linii kończy się w środku komórki. Zwykle żadna, a wtedy każda linia jest wierszem.
 fn open_lines(lines: List<String>, dialect: Dialect) -> Int
@@ -87,9 +87,6 @@ fn plain_rows(text: String) -> List<String>
     rows = rows + [at(lines, i)]
     i = i + 1
   return rows
-
-fn max_one(n: Int) -> Int(value >= 1)
-  return n as Int(value >= 1) or 1
 
 fn read_lines(text: String) -> List<Line>
   pieces = split(text, "\n")
