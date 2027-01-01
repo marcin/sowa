@@ -116,7 +116,7 @@ fn cap_methods(cap: String) -> List<String>
   match cap
     "Db" => return ["get", "all", "save", "delete", "transaction"]
     "DbRead" => return ["get", "all"]
-    "Clock" => return ["now", "today", "sleep"]
+    "Clock" => return ["now", "utc", "today", "sleep"]
     "Http" => return ["get", "post", "put", "patch", "delete"]
     "Mailer" => return ["send"]
     "Server" => return ["serve"]
@@ -138,6 +138,7 @@ fn list_methods() -> List<String>
 
 fn io_method(cap: String, method: String) -> IoMethod | NoKey
   match cap, method
+    "Clock", "utc" => return IoMethod(params: [], result: ["DateTime"])
     "Clock", "sleep" => return IoMethod(params: ["ms"], result: [])
     "Random", "token" => return IoMethod(params: [], result: ["String"])
     "Terminal", "args" => return IoMethod(params: [], result: ["List<String>"])

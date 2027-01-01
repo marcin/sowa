@@ -285,6 +285,14 @@ mod bootstrap {
             ],
         ),
         (
+            "zegar",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n"),
+                ("src/main.sowa", "fn main(terminal: Terminal, clock: Clock)\n"),
+                ("impl/main.impl.sowa", "fn main(terminal: Terminal, clock: Clock)\n  terminal.write(to_string(clock.utc()) + to_string(clock.utc().year))\n"),
+            ],
+        ),
+        (
             "password",
             &[
                 ("sowa.toml", TOKEN_TOML),
@@ -598,6 +606,17 @@ fn poprawna(k: Kolor, n: Int) -> Int
                 (
                     "impl/main.impl.sowa",
                     "fn main(terminal: Terminal, rnd: Random)\n  terminal.write(rnd.token(16))\n  n = rnd.token() + 1\n  key = rnd.token\n  terminal.write(rnd.tokens() + key + to_string(n))\n",
+                ),
+            ],
+        ),
+        (
+            "zly-zegar",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n"),
+                ("src/main.sowa", "fn main(terminal: Terminal, clock: Clock)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(terminal: Terminal, clock: Clock)\n  n = clock.utc() + 1\n  terminal.write(clock.utc(2) + clock.utcnow() + to_string(n))\n",
                 ),
             ],
         ),

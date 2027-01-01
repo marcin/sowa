@@ -777,6 +777,34 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 - **Nowe pole innego typu w bazie.** Po dodaniu do typu pola `Int` stary rekord znika z `db.get` w opisany wyżej sposób, a `db.all` kończy się błędem programu. To część tematu „Zmiany w tabelach”.
 
+## Czas w UTC: `clock.utc()` (2027-01-01)
+
+**Stan: propozycja, zrobiona w obu kompilatorach.** Opis dla piszącego program: [Czas](design.md#czas).
+
+### Problem
+
+`clock.now()` daje godzinę w strefie komputera, a program nie wie, jaka to strefa. Nie ma więc skąd wziąć chwili: ani do terminu ważności tokenu, ani do przeliczenia na inną strefę. Działało to tylko z `TZ=UTC`, a o tym łatwo zapomnieć, bo na serwerze strefą zwykle jest UTC i błąd widać dopiero na innym komputerze.
+
+### Decyzja
+
+- **`clock.utc()` zwraca `DateTime`**, tak jak `clock.now()`. Sekundy od 1970 roku liczy z niego `dates.to_unix`.
+- **W testach oba dają to samo**, czyli `now` z `[resources.test]`, także po `clock.sleep`. Test nie zależy od strefy komputera.
+- **Strefy zostają w bibliotece.** Kompilator daje tylko to, czego biblioteka nie może wziąć sama.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| `clock.now()` w UTC | istniejące programy po cichu pokazałyby inną godzinę, a `clock.today()` po północy inną datę |
+| liczba sekund od 1970 roku, np. `clock.unix()` | na liczbie nie widać, jaka to chwila, a z `DateTime` da się ją obliczyć |
+| `clock.now("Europe/Warsaw")` | baza stref musiałaby być w kompilatorze i w każdym programie z zegarem |
+| metoda z nazwą strefy komputera | wynik programu zależałby od ustawień komputera, a system nie zawsze tę nazwę zna |
+| osobne `utc = "..."` w `[resources.test]` | dwa czasy, które trzeba ze sobą uzgodnić. Przeliczenie na strefę sprawdza się z samym `now` |
+
+### Otwarte pytania
+
+- **Osobny typ na chwilę w UTC.** Dziś kompilator nie wykryje porównania `clock.utc()` z `clock.now()`. Osobny typ by je wykrył, ale to jeszcze jedno pojęcie do poznania.
+
 ## Biblioteka `crypto` (2027-01-01)
 
 **Stan: wydana wersja 0.1.0** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, base64, podpisy ML-DSA-65 i tokeny JWT. Sprawdzanie haseł bcrypt czeka na przegląd.
@@ -820,7 +848,6 @@ Aplikacja w Sowie, która loguje ludzi z bazy aplikacji w Rails albo PHP, musi s
 
 ### Otwarte pytania
 
-- **Czas w UTC.** Aplikacja przelicza dziś `clock.now()` na sekundy od 1970 roku sama i musi działać z `TZ=UTC`. Dodać do `Clock` metodę, która daje te sekundy wprost?
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
 - **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
 - **`postgres`** ma nadal własną kopię. `soweb` używa `crypto` od wersji 0.3.0, a zmiana w `postgres` [czeka na przegląd](https://github.com/sowalang/postgres/pull/8).

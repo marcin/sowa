@@ -8691,6 +8691,10 @@ fn now_dt() -> V {
     }
 }
 
+fn utc_dt() -> V {
+    later(&V::DT(1970, 1, 1, 0, 0, 0), unsafe { time(std::ptr::null_mut()) })
+}
+
 // Chwila `s` sekund po `t`.
 fn later(t: &V, s: i64) -> V {
     let &V::DT(y, mo, d, h, mi, sec) = t else { return t.clone() };
@@ -13374,7 +13378,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
         },
         V::Cap(c) => match (&**c, name) {
             (Cap::Db(sh, depth), "get" | "all" | "save" | "delete" | "transaction") => sh.clone().call(*depth, name, &arg, &targs),
-            (Cap::Clock { now, slept, .. }, "now" | "today") => match now.as_ref().map_or_else(now_dt, |t| later(t, slept.get() / 1000)) {
+            (Cap::Clock { now, slept, .. }, "now" | "utc" | "today") => match now.as_ref().map_or_else(if name == "utc" { utc_dt } else { now_dt }, |t| later(t, slept.get() / 1000)) {
                 V::DT(y, m, d, ..) if name == "today" => Ok(V::Date(y, m, d)),
                 t => Ok(t),
             },
