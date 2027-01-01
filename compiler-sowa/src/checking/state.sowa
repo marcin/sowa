@@ -90,6 +90,15 @@ type MaybeVar = NoVar | Var
 
 fn new_state(env: names.Env, literals: LiteralPass) -> State
 
+fn can_try(lambda: InLambda) -> Bool
+  desc
+    Czy `try` ma co zakończyć: funkcję, a w lambdzie tylko transakcję. Lambda ze zmiennej może trafić do map,
+    a wtedy błąd zostałby na liście.
+
+  example can_try(InLambda(depth: 0, each: "", owner: "", outside: -1))
+  example can_try(InLambda(depth: 1, each: "", owner: "transaction", outside: 0))
+  example not can_try(InLambda(depth: 1, each: "", owner: "", outside: 0))
+
 fn err(s: State, line: Int, message: Text) -> State
 
 fn err_in(s: State, file: String, line: Int, message: Text) -> State

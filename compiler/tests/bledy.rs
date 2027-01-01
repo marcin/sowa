@@ -3,6 +3,8 @@
 // kilka fragmentów (także od kilku błędów w tej linii) rozdziela ` & `.
 #[path = "wspolne/fields.rs"]
 mod fields;
+#[path = "wspolne/stored.rs"]
+mod stored;
 mod wspolne;
 use std::collections::BTreeMap;
 use wspolne::*;
@@ -1326,6 +1328,13 @@ fn z_pliku(files: Files) -> Int | NotText | NotANumber | FileError
   return try parse_int(trim(try to_text(try files.read_bytes("a"))))
 "#,
     );
+}
+
+// Lambda ze zmiennej może trafić do map tak samo jak ta wprost, więc `try` ma w niej ten sam skutek.
+#[test]
+fn try_w_lambdzie_dziala_tylko_wprost_w_transakcji() {
+    check("try-zmienna-zle", stored::WRONG);
+    check("try-zmienna-dobre", stored::RIGHT);
 }
 
 // Błąd oddany przez taką lambdę zostałby na liście, a funkcja liczyłaby dalej.

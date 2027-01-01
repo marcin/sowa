@@ -215,7 +215,7 @@ fn lost_error(s: State, x: ExprStmt, name: String, tries: Bool) -> State
   own = lost_shape(s, shape, is_list)
   errors = join(names.errors_in(s.env, own).map(t => names.type_text(t)), ", ")
   if errors != "" && not is_list
-    return err(s, x.line, lost_text(name, errors, tries))
+    return err(s, x.line, lost_text(name, errors, tries && can_try(s.lambda)))
   if errors != ""
     return err(s, x.line, lost_list(name, errors))
   // Unia pod własną nazwą, np. `type Saving = Saved | DiskFull`, nie mówi, co jest błędem.
@@ -419,12 +419,17 @@ fn check_expr(s: State, e: Expr) -> State
     Lambda => return check_lambda(s, "", e, NoType)
     TryOp t =>
       out = check_expr(s, t.value)
-      if out.lambda.each == ""
-        return check_try(out, t.value, e.line)
       // Błąd oddany przez lambdę byłby elementem listy, a funkcja liczyłaby dalej.
+      if out.lambda.each != ""
+        return err(out, e.line, Text(
+          en: "`try` does not work in the lambda " + out.lambda.each + ", because it does not end the function; write a for loop",
+          pl: "`try` nie działa w lambdzie " + out.lambda.each + ", bo nie kończy funkcji; napisz pętlę for",
+        ))
+      if can_try(out.lambda)
+        return check_try(out, t.value, e.line)
       return err(out, e.line, Text(
-        en: "`try` does not work in the lambda " + out.lambda.each + ", because it does not end the function; write a for loop",
-        pl: "`try` nie działa w lambdzie " + out.lambda.each + ", bo nie kończy funkcji; napisz pętlę for",
+        en: "`try` in a lambda works only directly in db.transaction(tx => …); handle the error or write a for loop",
+        pl: "`try` w lambdzie działa tylko wprost w db.transaction(tx => …); obsłuż błąd albo napisz pętlę for",
       ))
     _ => return s
 

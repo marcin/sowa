@@ -1,4 +1,4 @@
-// Program z `try` w db.transaction: w lambdzie z blokiem, w jednej linii i ze zmiennej, w transakcji wewnętrznej
+// Program z `try` w db.transaction: w lambdzie z blokiem i w jednej linii, w transakcji wewnętrznej
 // i w pętli po liniach pliku. Korzystają z niego baza.rs i kompilator_w_sowie.rs.
 pub const PROJECT: &[(&str, &str)] = &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE)];
 
@@ -66,16 +66,15 @@ fn all(db: Db, terminal: Terminal, files: Files) -> Bool | NoStock | Failed | No
     tx.save("a", key: "5", value: 5)
     return try parse_int("x")
   ), db, terminal)
-  later = tx =>
+  show("usunięcie", db.transaction(tx =>
     tx.delete("a", key: "2")
     return try plain(5)
-  show("lambda w zmiennej", db.transaction(later), db, terminal)
-  // Ta lambda należy do map, więc jej `try` nie kończy transakcji.
-  f = x => try take(x)
-  show("lambda z map", db.transaction(tx =>
-    tx.save("a", key: "6", value: 6)
-    return len([1, 2].map(f))
   ), db, terminal)
+  // W lambdzie ze zmiennej nie ma `try`, więc transakcja zapisuje, także z błędem w wyniku.
+  later = tx =>
+    tx.save("a", key: "6", value: 6)
+    return plain(5)
+  show("lambda w zmiennej", db.transaction(later), db, terminal)
   // Cofa się tylko transakcja wewnętrzna, chyba że jej błąd też przekaże `try`.
   show("wewnętrzna", db.transaction(tx =>
     tx.save("a", key: "7", value: 7)

@@ -323,7 +323,7 @@ python3 tests/natywny/run.py target/release/sowa --pamiec           # szczyt pam
 - Tak samo pole, które może mieć `NoValue` albo `NoField`: `return dostaje String | NoValue z t.deadline; obsłuż NoValue`. Wystarczy, że ta sama funkcja sprawdza to pole przez `is`, `==` albo wcześniejszy `match`; checker nie śledzi, w której gałęzi. Zmiennej (`d = t.deadline`) i pól z innymi wariantami nie sprawdza: tam zły typ wychodzi dopiero jako błąd programu.
 - Kluczem słownika jest `Int`, `String`, `Bool`, `Date`, `DateTime` albo wariant bez danych. `for` działa tylko na liście.
 - Konstruktor rekordu i wariantu dostaje dokładnie swoje pola po nazwie. `==` z wariantem z danymi to błąd (trzeba `is`).
-- Błędy funkcji po `try` mieszczą się w wyniku funkcji, w której stoi `try`. W lambdzie `map`, `filter`, `sort_by` i `group_by` `try` to błąd, bo nie kończy funkcji.
+- Błędy funkcji po `try` mieszczą się w wyniku funkcji, w której stoi `try`. W lambdzie `try` działa tylko wprost w `db.transaction(tx => …)`. W każdej innej, także zapisanej w zmiennej, to błąd, bo nie kończy funkcji.
 - Działanie po `or` ma nawias: `(get(m, k) as Int or 0) + 1` albo `… or (0 + 1)`.
 - Każda linia `proof` ma dowód. Gdy go nie ma, błąd pokazuje dane, dla których twierdzenie nie zachodzi, albo mówi, czego kompilator nie umie.
 - Kolejność pod sygnaturą: `desc`, `doc`, `why`, `example`, `property`, `proof`. Pliki i nagłówki z `doc`/`why` istnieją, a `{Symbol}` w `desc` i w `docs/` wskazuje typ albo funkcję.
