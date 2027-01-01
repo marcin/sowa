@@ -3790,12 +3790,34 @@ pub fn eq(a: &V, b: &V) -> bool {
     }
 }
 
-// Typy pól `headers` i `cookies` z Request. W opisie błędu nie widać, co w nich jest, bo bywają tam klucze i hasła.
-static PRIVATE: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+// Czego opis błędu nie pokazuje: nagłówki i ciasteczka żądania, bo bywają w nich klucze i hasła.
+#[derive(Default)]
+pub(crate) struct Hidden {
+    // Typy pól `headers` i `cookies` z Request.
+    types: Vec<&'static str>,
+    // Wartości z tych pól, od najdłuższej. Program podaje je dalej, np. klucz sesji do funkcji, która szuka użytkownika.
+    texts: Vec<String>,
+}
+impl Hidden {
+    // Krótszy tekst, np. „pl”, bywa przypadkiem w środku innego, więc liczy się tylko jako cała wartość.
+    const LONG: usize = 8;
+
+    // Wartość z żądania albo jej część, np. klucz po „Bearer ”.
+    fn is(&self, s: &str) -> bool {
+        self.texts.iter().any(|t| t == s || s.len() >= Self::LONG && t.contains(s))
+    }
+    // Tekst, w którym wartość z żądania może być tylko kawałkiem.
+    fn cut(&self, s: &str) -> String {
+        self.texts.iter().fold(s.into(), |s, t| {
+            let quoted = js_quote(t);
+            if t.len() < Self::LONG { s.replace(&quoted, "…") } else { s.replace(t, "…").replace(&quoted[1..quoted.len() - 1], "…") }
+        })
+    }
+}
 
 // Wartość parametru przy błędzie: jak show, ale krótko, bo lista może mieć miliony elementów. `end` to długość
 // `out`, po której zamiast reszty jest `…`.
-fn brief(out: &mut String, end: usize, x: &V) {
+fn brief(out: &mut String, end: usize, x: &V, hide: &Hidden) {
     fn each<X>(out: &mut String, end: usize, xs: impl Iterator<Item = X>, one: impl Fn(&mut String, X)) {
         for (i, x) in xs.enumerate() {
             out.push_str(if i > 0 { ", " } else { "" });
@@ -3808,6 +3830,10 @@ fn brief(out: &mut String, end: usize, x: &V) {
     }
     let left = end.saturating_sub(out.len()).max(20);
     let quote = |s: &str| {
+        if hide.is(s) {
+            return "…".into();
+        }
+        let s = &*hide.cut(s);
         let n = (0..=left.min(s.len())).rev().find(|i| s.is_char_boundary(*i)).unwrap_or(0);
         format!("{}{}", js_quote(&s[..n]), if n < s.len() { "…" } else { "" })
     };
@@ -3819,25 +3845,26 @@ fn brief(out: &mut String, end: usize, x: &V) {
             out.push_str("html");
             out.push_str(&quote(h));
         }
+        V::Bytes(b) if std::str::from_utf8(b).is_ok_and(|t| hide.is(t) || hide.cut(t) != t) => out.push_str("Bytes(…)"),
         V::Bytes(b) => {
             let n = b.len().min(left / 2);
             let _ = write!(out, "Bytes({}{})", hex(&b[..n]), if n < b.len() { "…" } else { "" });
         }
         V::List(xs) => {
             out.push('[');
-            each(out, end, xs.iter(), |out, x| brief(out, end, x));
+            each(out, end, xs.iter(), |out, x| brief(out, end, x, hide));
             out.push(']');
         }
         V::Map(m) => {
             out.push_str("Map(");
             each(out, end, m.iter(), |out, (k, v)| {
-                brief(out, end, k);
+                brief(out, end, k, hide);
                 out.push_str(": ");
-                brief(out, end, v);
+                brief(out, end, v, hide);
             });
             out.push(')');
         }
-        V::Rec(o) if PRIVATE.get().is_some_and(|p| p.contains(&o.n)) => {
+        V::Rec(o) if hide.types.contains(&o.n) => {
             out.push_str(o.n);
             out.push_str("(…)");
         }
@@ -3848,11 +3875,14 @@ fn brief(out: &mut String, end: usize, x: &V) {
                 out.push_str(k);
                 out.push_str(": ");
                 // Log serwera też tego nie pokazuje: w adresie po `?` bywają hasła i kody.
-                if o.n == "Request" && *k == "query" { out.push('…') } else { brief(out, end, v) }
+                if o.n == "Request" && *k == "query" { out.push('…') } else { brief(out, end, v, hide) }
             });
             out.push(')');
         }
-        x => out.push_str(&show(x)),
+        x => {
+            let t = show(x);
+            out.push_str(if hide.is(&t) { "…" } else { &t });
+        }
     }
 }
 
@@ -14156,8 +14186,8 @@ pub(crate) fn explain(e: &Ctl) -> String {
 
 // Błąd, który kończy program albo żądanie. Z `sowa run` ma miejsce, dane i drogę do main, w układzie takim
 // jak niezdany test.
-pub(crate) fn report(e: &Ctl) -> String {
-    let m = explain(e);
+pub(crate) fn report(e: &Ctl, hide: &Hidden) -> String {
+    let m = hide.cut(&explain(e));
     let Some(t) = &e.0.trace else { return if m.starts_with(tr("error", "błąd")) || m.starts_with(tr("program error", "błąd")) { m } else { t!("program error: {}", "błąd programu: {}", m) } };
     let at = t.stops[0].0;
     let place = format!("{}:{}: ", at.file, at.line);
@@ -14179,7 +14209,7 @@ pub(crate) fn report(e: &Ctl) -> String {
             if let Some(x) = x {
                 out.push_str(" = ");
                 let end = out.len() + 300;
-                brief(&mut out, end, x);
+                brief(&mut out, end, x, hide);
             }
         }
         out.push(')');
@@ -14287,7 +14317,7 @@ pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     out_flush();
     limits::done();
     if let Err(e) = r {
-        eprintln!("{}", report(&e));
+        eprintln!("{}", report(&e, &Hidden::default()));
         std::process::exit(1);
     }
 }
@@ -14363,8 +14393,8 @@ pub mod js {
         let (text, code) = match r {
             Ok(text) => (text, 0),
             Err(e) => match args.1 {
-                Some(name) => (format!("{}\n{}", name, report(&e)), 2),
-                None => (report(&e), 1),
+                Some(name) => (format!("{}\n{}", name, report(&e, &Hidden::default())), 2),
+                None => (report(&e, &Hidden::default()), 1),
             },
         };
         // SAFETY: sowa.js czyta ten kawałek pamięci tylko w czasie wywołania.
