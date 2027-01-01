@@ -30,7 +30,7 @@ macro_rules! prebuilt {
         ]
     };
 }
-const PREBUILT: [[(&str, &[u8]); 2]; 3] = [prebuilt!("unwind"), prebuilt!("abort"), prebuilt!("mini")];
+const PREBUILT: [[(&str, &[u8]); 2]; 4] = [prebuilt!("unwind"), prebuilt!("back"), prebuilt!("abort"), prebuilt!("mini")];
 const PREBUILT_BY: &str = include_str!(concat!(env!("OUT_DIR"), "/rustc.txt"));
 
 const FLAGS: [&str; 4] = ["--edition=2021", "-O", "-C", "incremental=inc"];
@@ -135,10 +135,16 @@ pub enum Goal {
     Wasm,
 }
 
+// Pierwsza linia serwera, w którym `threads.map` liczy na osobnych wątkach.
+pub const MAPS: &str = "// threads.map: back\n";
+
 // Rodzaj runtime z rtlib.rs zależy od zasobów programu.
 pub fn kind(root: &str, goal: Goal) -> &'static str {
     if goal == Goal::Wasm {
         return "wasm";
+    }
+    if root.starts_with(MAPS) {
+        return "back";
     }
     // Panika w bibliotece w Ruście to błąd programu z komunikatem, więc musi dać się złapać.
     if root.contains("\nmod rust_glue {") || root.starts_with("mod rust_glue {") {
@@ -158,7 +164,7 @@ pub fn kind(root: &str, goal: Goal) -> &'static str {
 pub fn compile(out_dir: &Path, name: &str, p: &Program, goal: Goal, (rustc, ver): (PathBuf, String), libs: Option<Built>) -> Result<(PathBuf, Lock), String> {
     let mut flags = FLAGS.to_vec();
     let kind = kind(&p.root, goal);
-    flags.extend(["-C", if kind == "unwind" { "panic=unwind" } else { "panic=abort" }]);
+    flags.extend(["-C", if rtlib::unwinds(kind) { "panic=unwind" } else { "panic=abort" }]);
     if kind == "wasm" {
         flags.extend(WASM_FLAGS);
     } else if std::env::var_os("SOWA_SYMBOLS").is_none() {

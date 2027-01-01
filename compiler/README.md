@@ -179,7 +179,7 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 | `src/native/image.rs`, `sha.rs`, `build.rs`, `template.rs` | plik wykonywalny z gotowego programu bez kodu, z podpisem |
 | `src/native/jit.rs` | kod w pamięci dla `sowa run --native` |
 | `src/native/data.rs`, `help.rs` | dane programu (typy, stałe, teksty) i funkcje runtime, które woła kod maszynowy; `help.rs` jest częścią runtime |
-| `src/late.rs` | które kolekcje żądanie może zapisać po wysłaniu czegoś, po `clock.sleep` albo po liczeniu skrótu hasła, więc serwer musi ich pilnować |
+| `src/late.rs` | które kolekcje żądanie może zapisać po wysłaniu czegoś, po `clock.sleep`, po `threads.map` albo po liczeniu skrótu hasła, więc serwer musi ich pilnować |
 | `src/waits.rs` | czekanie w `db.transaction` |
 | `src/returns.rs` | drogi bez `return` |
 | `src/moves.rs` | analiza dla `native/`, `vm.rs` i `codegen_rs.rs`: który odczyt zmiennej jest ostatni i może przenieść wartość zamiast ją klonować oraz które pole i wartość słownika można wyjąć, bo zaraz dostaną nową |
@@ -202,7 +202,7 @@ Pliki buduje [release.yml](../.github/workflows/release.yml).
 | `src/ci.rs` | `sowa check --ci`: zatwierdzenie z API GitHuba i zmienione pliki od niego |
 | `src/sign.rs` | `[review]`, `sowa review --approve` i sprawdzenie podpisanego zatwierdzenia |
 | `src/rust.rs` | wywołanie rustc dla `build` i `--release`: flagi dla programu i dla testów, runtime jako biblioteka, cache w `.sowa/` |
-| `src/rtlib.rs`, `build.rs` | kompilacja runtime do bibliotek: `unwind` (Server), `abort` i `mini` (z `ministd.rs`); `build.rs` wbudowuje je w `sowa`, razem z dwoma gotowymi programami bez kodu, z których powstaje plik z `sowa build --native` |
+| `src/rtlib.rs`, `build.rs` | kompilacja runtime do bibliotek: `unwind` (Server), `back` (Server, który liczy w `threads.map`), `abort` i `mini` (z `ministd.rs`); `build.rs` wbudowuje je w `sowa`, razem z dwoma gotowymi programami bez kodu, z których powstaje plik z `sowa build --native` |
 | `src/dump.rs` | `sowa dump ETAP ŚCIEŻKA`: wynik jednego kroku kompilacji jako tekst. Służy do porównań z [kompilatorem w Sowie](../compiler-sowa/docs/compiler.md) i tworzy dla niego szablony programów (`sowa dump template KATALOG`) |
 | `src/sowa.js` | uruchamia program z `--target wasm`: daje mu wejście, wyjście, argumenty, zegar, losowanie, a gdy strona pozwoli, także obraz, klawisze, dźwięk i pliki. `sowa build` zapisuje go obok programu |
 | `src/okno.html` | gotowa strona dla programu z `Window`, zapisywana jako `.sowa/index.html` |
@@ -267,7 +267,7 @@ Pętla nie jest dzielona, gdy przechodzi w niej z obrotu do obrotu numer, który
 
 Duża lista w stanie pętli ogranicza podział. Lista jest wspólna tylko do pierwszej zmiany, więc kawałek, który robi na niej `replace_at`, kopiuje ją całą. Kopie ze wszystkich kawałków mogą mieć razem najwyżej 256 MB (`COPIES` w `mod par` w `src/runtime.rs`), a kopiowanie może trwać najwyżej połowę tego co praca kawałka. Gdy stan jest duży, kawałki są większe i jest ich mniej, a gdy wyszłoby ich mniej niż 4, pętla idzie po kolei, w miejscu i bez kopii. Listy, które pętla tylko wydłuża i zarazem czyta, kawałek oddaje od razu po pracy, więc mogą zająć razem 512 MB. Ile bajtów ma wartość, mówi `Val::weight`. Pilnuje tego test `duza_lista_nie_mnozy_pamieci` w `tests/petle.rs`.
 
-Liczniki odwołań są zwykłymi liczbami, bez instrukcji atomowych. Wątek zmienia licznik tylko w tych wartościach, które sam utworzył w tej pętli. Zmiany liczników wspólnych wartości zapisuje i oddaje po pętli.
+Liczniki odwołań są zwykłymi liczbami, bez instrukcji atomowych (wyjątek: [`threads.map` w serwerze](#threadsmap-w-serwerze)). Wątek zmienia licznik tylko w tych wartościach, które sam utworzył w tej pętli. Zmiany liczników wspólnych wartości zapisuje i oddaje po pętli.
 
 ### `threads.map`
 
@@ -275,6 +275,18 @@ Generator (`threads_map` w `src/codegen_rs/par.rs`) wybiera jedną z dwóch dró
 
 - **Lambda bez uprawnień** idzie przez `par::map`: te same wątki i ta sama lista bezpiecznych funkcji co przy pętlach, ale podział zaczyna się od razu, bez mierzenia. Pętle w środku lambdy idą wtedy po kolei. Dlatego gdy elementów jest najwyżej połowa liczby wątków, a w lambdzie są pętle do podzielenia, wątek programu liczy element sam i mierzy, ile dały jego pętle. Resztę rozdaje wątkom tylko wtedy, gdy tak będzie szybciej. Element z błędem też liczy jeszcze raz wątek programu. Gdy lambda używa czegoś spoza listy bezpiecznych, zostaje zwykłe `map`, a `sowa build` wypisuje uwagę z miejscem i powodem.
 - **Lambda z `Http`** idzie przez `threads_http` w `src/runtime.rs`. Każdy element ma własny stos i działa w wątku programu. Gdy czeka na odpowiedź, runtime przełącza się na inny stos, a zapytania prowadzi `curl_multi`, najwyżej 16 naraz. Przełączanie to kilka instrukcji asemblera, osobno dla aarch64 i x86_64. Zapytania idą po jednym, gdy lista ma mniej niż 2 elementy, przy `SOWA_THREADS=1` i ze starszym libcurl (przed 7.66).
+
+#### `threads.map` w serwerze
+
+Serwer, który liczy w `threads.map`, dostaje rodzaj runtime `back` (`cfg(sowa_back)`). Inne serwery zostają przy `unwind`, więc niczego nie płacą. Wybiera go pierwsza linia programu, `rust::MAPS`. Kod jest w `par::back` w `src/runtime.rs`:
+
+- **Zlecenie (`Job`) leży na stosie żądania**, które na nie czeka. Wątki biorą po jednym kawałku i przechodzą do następnego zlecenia, więc małe nie czeka za dużym. Ostatni wątek budzi serwer jednym bajtem w gnieździe (`crew::bell`).
+- **Każde zlecenie ma swój numer**, zapisany w licznikach wartości, które utworzyło. Wątek zmienia zwyczajnie tylko liczniki ze swoim numerem, a zmiany pozostałych oddaje na końcu. Wątek serwera zmienia liczniki instrukcjami atomowymi, dopóki trwa jakieś zlecenie. Numerów jest 2^24 i wracają po kolei. Gdy żądanie trzyma wartości z numerem, który zaraz by wrócił, liczy po kolei.
+- **Nic nie zniknie wątkom spod ręki**, bo żądanie trzyma wszystko, co widzi jego lambda, i kończy się dopiero po zleceniu, także po limicie czasu.
+- **Transakcja trzyma całą bazę**, więc żądanie w `db.transaction` czeka na zlecenie bez oddawania wątku.
+- **Limit czasu** sprawdza wątek przed każdym elementem, w pętlach `while` i w rekurencji. Strażnik z `limits` kończy program dopiero wtedy, gdy wątek przekroczy koniec czasu o jeszcze jeden limit (`overdue`).
+
+Pilnuje tego `tests/server_threads.rs`.
 
 `vm.rs`, `--native` i WebAssembly zamieniają `threads.map` na zwykłe `map`. Pilnują tego `tests/watki.rs` i złe użycia w `tests/wspolne/watki.rs`, a te drugie sprawdza też kompilator w Sowie.
 
@@ -380,7 +392,7 @@ Kompilator musiał jakoś rozstrzygnąć rzeczy, których [specyfikacja](../docs
 - Zmiana w liście list (`rows = replace_at(rows, y, replace_at(at(rows, y), x, v))`) kopiuje cały wiersz, bo w chwili zmiany trzyma go jeszcze `rows`. Szybciej działa jedna lista z indeksem `y * width + x`.
 - `Files` nie czyta bajtów po kawałku: `read_bytes` wczytuje cały plik. `remove` usuwa tylko pliki, a katalog, także pusty, daje `FileRefused`.
 - `ExecutableFiles` zapisuje z prawami 0755, niezależnie od `umask`, przez plik tymczasowy `.sowa-….tmp` w tym samym katalogu i `rename`. Po błędzie plik tymczasowy znika, a po nagłym zabiciu procesu może zostać. `Files` zapisuje w miejscu, a na macOS program nadpisany tak w czasie działania może się potem nie uruchomić.
-- Serwer nie daje programowi adresu klienta. Program nie ustawia własnych nagłówków poza ciasteczkami i nie wysyła `Bytes`. Zapytania idą po kolei, więc serwer używa jednego rdzenia.
+- Serwer nie daje programowi adresu klienta. Program nie ustawia własnych nagłówków poza ciasteczkami i nie wysyła `Bytes`. Zapytania idą po kolei, na jednym rdzeniu. Inne rdzenie liczą tylko zlecenia z `threads.map` i skróty haseł.
 - `match` na kilku wartościach nie jest sprawdzany pod kątem kompletności; brak pasującej gałęzi to błąd programu w runtime.
 - Wnioskowanie typów jest lokalne i ostrożne: nie zawęża typu po `is`, nie wyprowadza wyniku lambdy z blokiem, nie sprawdza, czy wartość z unią trzymana w zmiennej jest obsłużona (`y = get(m, k)`, potem `y + 1`), a słownik i lista budowane od pustych przyjmują wartości różnych typów (`Map<String, Int | String>`). Część błędów typów wychodzi więc dopiero w runtime albo w testach.
 - Warunki w typach sprawdza tylko `sowa check`, a `build`, `run` i `test` nie. Nie patrzy na kod bibliotek (sprawdza go `sowa check` w ich katalogu) ani na `tests/`. Nic nie mówi, gdy nie zna typu rekordu, w którym `with` zmienia pole. Z tekstów i `Float` zna tylko stałe i to, co sprawdził `if`, a z metod uprawnień tylko zakres `random.int`, więc inne warunki na nich dają uwagę.

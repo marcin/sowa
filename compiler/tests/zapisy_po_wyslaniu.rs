@@ -223,6 +223,17 @@ fn pauza() {
     assert_eq!(paused("pauza-godzina", &format!("  _ = clock.now()\n{save}")), "nie dotyczy");
 }
 
+// threads.map też oddaje wątek, nawet gdy niczego nie wysyła, bo liczą inne wątki.
+#[test]
+fn watki() {
+    let split = |name: &str, body: &str| with_only("threads", "Threads", "", name, body);
+    let save = "  db.save(\"a\", key: \"k\", value: 1)\n";
+    let map = "  _ = threads.map([1, 2], n => n * 2)\n";
+    assert_eq!(split("watki-przed", &format!("{map}{save}")), "\"a\"");
+    assert_eq!(split("watki-po", &format!("{save}{map}")), "-");
+    assert_eq!(split("watki-zwykle", &format!("  _ = [1, 2].map(n => n * 2)\n{save}")), "nie dotyczy");
+}
+
 #[test]
 fn program_bez_wysylania() {
     let toml = "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\nweb = { type = \"Server\" }\n";

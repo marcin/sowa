@@ -1,7 +1,8 @@
 desc
   Które kolekcje jedno zapytanie może zapisać po tym, jak coś wysłało przez Http, Mailer albo Tcp.
-  Runtime pilnuje tylko tych kolekcji. Wynik może zawierać za dużo, ale nigdy za mało. `clock.sleep` liczy
-  się jak wysłanie, bo w czasie snu serwer też obsługuje inne zapytania.
+  Runtime pilnuje tylko tych kolekcji. Wynik może zawierać za dużo, ale nigdy za mało. `clock.sleep`,
+  `threads.map`, `password_hash` i `password_matches` liczą się jak wysłanie, bo serwer obsługuje w tym
+  czasie inne zapytania.
   Odpowiada compiler/src/late.rs.
 
 type Cols

@@ -546,8 +546,9 @@ pub(super) fn group_end(save: bool) -> bool {
 // Limit czasu jednego żądania (max_request_seconds). Bez limitu UNTIL to zawsze None.
 //
 // Czekanie na sieć kończy się najpóźniej w chwili UNTIL i program dostaje zwykły błąd, więc może jeszcze zapisać, że się
-// nie udało. Następnego wysłania już nie ma: żądanie kończy się kodem 503. Żądania, które liczy bez przerwy, nie da się
-// przerwać w połowie, więc po tym samym czasie strażnik z `limits` kończy cały program.
+// nie udało. Następnego wysłania już nie ma: żądanie kończy się kodem 503. Tak samo kończy się liczenie w `threads.map`,
+// bo wątki sprawdzają czas same. Żądania, które liczy bez przerwy w wątku serwera, nie da się przerwać w połowie, więc
+// po tym samym czasie strażnik z `limits` kończy cały program.
 #[cfg(not(sowa_mini))]
 thread_local! {
     pub(super) static UNTIL: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
@@ -1414,6 +1415,8 @@ pub(super) fn serve(site: Site, handler: &V) -> R {
     // Połączenie, którego program używał przed `serve`, dostaną żądania.
     tcp::over(crew::me());
     let crew = crew::start(site.late, poll.fd);
+    #[cfg(sowa_back)]
+    par::back::serving();
     let now = std::time::Instant::now();
     let mut srv = Srv {
         site,
