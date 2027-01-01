@@ -1,9 +1,9 @@
-desc Pierwszy program.
+desc The first program.
 
 fn greet(name: String) -> String
-  desc Powitanie osoby o podanym imieniu.
-  doc greeting.md#treść
-  example greet("Marta") == "Witaj, Marta!"
+  desc A greeting for the given name.
+  doc greeting.md#wording
+  example greet("Martha") == "Hello, Martha!"
 
 fn main(terminal: Terminal)
-  desc Pyta o imię i wypisuje powitanie.
+  desc Asks for a name and prints a greeting.

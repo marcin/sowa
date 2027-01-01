@@ -20,7 +20,7 @@ Zasady przy zmianach:
 - Nie wprowadzaj nowej składni w przykładach bez dopisania jej do design.md albo do otwartych pytań.
 - Decyzje odrzucone wraz z powodem zapisuj w rationale.md.
 - W PR (opis, komentarze i raporty z CI) pisz tylko o tym, co się zmieniło. Nie wymieniaj projektów, plików ani sekcji „bez zmian”. Gdy raport nie ma zmian, nie dodawaj go wcale.
-- Dokumentacja jest po polsku. Wyjątkiem jest `README.md`: jest po angielsku, a polska wersja to `README.pl.md`. Zmianę w jednym zrób też w drugim.
+- Dokumentacja jest po polsku. Wyjątkiem jest `README.md`: jest po angielsku, a polska wersja to `README.pl.md`. Zmianę w jednym zrób też w drugim. Po angielsku jest też cały `examples/hello`, bo to pierwszy program, który ktoś uruchamia po instalacji.
 - Komunikaty `sowa` są po angielsku i po polsku (`--lang pl` albo `SOWA_LANG=pl`), więc nowy napisz od razu w obu językach: w Ruście `t!("unknown name {}", "nieznana nazwa {}", name)` albo `tr("…", "…")`, a w kompilatorze w Sowie `Text(en: …, pl: …)`. Angielski tekst jest krótki, małą literą i bez kropki na końcu. Testy kompilatora sprawdzają polskie teksty (`.cargo/config.toml`), a oba języki `compiler/tests/jezyk.rs` i `kompilator_w_sowie.rs`.
 - Nowe pliki i katalogi nazywaj po angielsku, np. `docs/libraries.md`, `examples/server/src/parcels.sowa` i `tools/speed/run.sh`. Treść `.md` jest na razie po polsku. Kiedyś przepiszemy ją też na angielski.
 - Są dwa kompilatory: `compiler/` w Ruście (wzorzec) i `compiler-sowa/` w Sowie ([opis](compiler-sowa/docs/compiler.md)). Mają dawać te same programy co do bajtu i te same komunikaty z `check` i `build`. Zmianę w jednym zrób też w drugim; pilnuje tego `compiler/tests/kompilator_w_sowie.rs` na macOS na Apple Silicon.

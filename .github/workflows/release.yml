@@ -96,13 +96,13 @@ jobs:
             sh clean.sh sowa check "examples/$d"
             sh clean.sh sowa test "examples/$d"
           done
-          echo Martha | sh clean.sh sowa run examples/hello | grep 'Witaj, Martha!'
+          echo Martha | sh clean.sh sowa run examples/hello | grep 'Hello, Martha!'
 
       - name: Kod maszynowy bez Rusta
         if: matrix.os == 'macos-26'
         run: |
           sh clean.sh sowa build --native examples/hello
-          echo Martha | examples/hello/.sowa/app | grep 'Witaj, Martha!'
+          echo Martha | examples/hello/.sowa/app | grep 'Hello, Martha!'
 
       - name: Stary Linux i Linux, którego nie obsługujemy
         if: runner.os == 'Linux'
