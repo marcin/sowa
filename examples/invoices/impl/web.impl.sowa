@@ -23,7 +23,7 @@ fn read_number(year: String, seq: String) -> InvoiceNumber | UnknownPath
 fn invoice_path(number: InvoiceNumber) -> String
   return "/invoices/" + drop_prefix(number, "FV/")
 
-fn handle(req: Request, db: Db, clock: Clock, mail: Mailer) -> Response
+fn handle(req: Request, db: Db, clock: Clock, mail: Tcp) -> Response
   match route(req.method, req.path)
     NewInvoice      => return Ok(body: form_page(empty_form(), []))
     CreateInvoice   => return post_invoice(req, db, clock)
@@ -44,7 +44,7 @@ fn get_invoice(number: InvoiceNumber, db: DbRead) -> Response
     Invoice i => return Ok(body: invoice_page(i))
     NoInvoice => return NotFound(body: not_found_page())
 
-fn post_send(number: InvoiceNumber, db: DbRead, mail: Mailer) -> Response
+fn post_send(number: InvoiceNumber, db: DbRead, mail: Tcp) -> Response
   invoice = find_invoice(number, db) as Invoice or return NotFound(body: not_found_page())
   match send_invoice(invoice, mail)
     Sent        => return Redirect(to: invoice_path(number))

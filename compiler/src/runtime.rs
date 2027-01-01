@@ -4117,10 +4117,9 @@ pub fn init_builtins() {
     defrec("ProgramResult", vec![("output", tp(P::String)), ("errors", tp(P::String)), ("code", tp(P::Int))]);
     defrec("File", vec![("name", tp(P::String)), ("content", tp(P::Bytes))]);
     defnamed("Method", tunion(["Get", "Post", "Put", "Patch", "Delete"].iter().map(|n| tvar(n)).collect()));
-    defnamed("MailError", tunion(vec![tvar("MailRejected"), tvar("MailTimeout")]));
     defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
     for n in [
-        "Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "MailRejected", "MailTimeout", "NoKey",
+        "Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "NoKey",
         "NotText", "FileSaved", "NoFile", "FileRefused", "TcpError", "TlsStarted", NO_VALUE, NO_FIELD,
     ] {
         defvar(n, None);
@@ -7095,7 +7094,7 @@ pub struct DbShared {
 }
 
 //
-// Kod bazy, HTTP, poczty i serwera program zna tylko przez `dyn` albo wskaźnik na funkcję, który wpisuje
+// Kod bazy, HTTP i serwera program zna tylko przez `dyn` albo wskaźnik na funkcję, który wpisuje
 // mk_… danego zasobu. Program bez tego zasobu nie ma więc jego kodu ani SQLite: linker je pomija.
 pub enum Cap {
     Db(Dc<dyn DbCalls>, u32),
@@ -7103,8 +7102,6 @@ pub enum Cap {
     Clock { now: Option<V>, slept: Cell<i64>, sleep: fn(i64) -> Result<(), Ctl> },
     // Atrapa z [resources.test] albo prawdziwy serwer: adres i nazwa zmiennej z tokenem.
     Http { fake: Option<&'static dyn Fn(V) -> R>, url: &'static str, token_env: Option<&'static str>, send: HttpSend },
-    // Serwer SMTP z [resources] ("memory": wiadomości nigdzie nie wychodzą), nadawca i zmienna z loginem.
-    Mailer { server: &'static str, from: &'static str, login_env: Option<&'static str>, send: MailSend },
     Server(Site, fn(Site, &V) -> R),
     Random(RefCell<Xoshiro>),
     Terminal(Term),
@@ -7122,7 +7119,6 @@ impl Cap {
             Cap::Db(..) => "Db",
             Cap::Clock { .. } => "Clock",
             Cap::Http { .. } => "Http",
-            Cap::Mailer { .. } => "Mailer",
             Cap::Server(..) => "Server",
             Cap::Random(_) => "Random",
             Cap::Terminal(_) => "Terminal",
@@ -7231,6 +7227,17 @@ fn saved_hash(hash: &str) -> Option<(Cost, Vec<u8>, Vec<u8>)> {
     let (log, r, p): (u32, usize, usize) = (log.parse().ok()?, r.parse().ok()?, p.parse().ok()?);
     let fits = (1..=20).contains(&log) && r > 0 && p > 0 && r.checked_mul(p)? <= HASH_WORK >> log;
     Some(((log, r, p), unbase64(salt)?, unbase64(hash)?)).filter(|_| fits)
+}
+fn base64(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            out.push(if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
 }
 fn unbase64(t: &str) -> Option<Vec<u8>> {
     let (mut out, mut bits, mut n) = (vec![], 0u32, 0);
@@ -10086,8 +10093,6 @@ pub struct Spec {
     pub seed_env: Option<&'static str>,
     pub listen: Option<&'static str>,
     pub token_env: Option<&'static str>,
-    pub server: Option<&'static str>,
-    pub from: Option<&'static str>,
     pub login_env: Option<&'static str>,
     pub ca: Option<&'static str>,
     pub dir: Option<&'static str>,
@@ -10105,7 +10110,6 @@ pub fn maker(ty: &str) -> (&'static str, fn(&Spec) -> R) {
     match ty {
         "Db" => ("mk_db", mk_db),
         "Http" => ("mk_http", mk_http),
-        "Mailer" => ("mk_mailer", mk_mailer),
         "Window" => ("mk_window", mk_window),
         "Speaker" => ("mk_speaker", mk_speaker),
         "Clock" => ("mk_clock", mk_clock),
@@ -10129,15 +10133,6 @@ pub fn mk_http(sp: &Spec) -> R {
         (None, None) => terr(tr("Http: sowa.toml has neither url nor fake", "Http: brak url ani fake w sowa.toml")),
         (fake, url) => {
             Ok(V::Cap(Rc::new(Cap::Http { fake, url: url.unwrap_or(""), token_env: sp.token_env, send: http_send })))
-        }
-    }
-}
-pub fn mk_mailer(sp: &Spec) -> R {
-    match sp.server {
-        None => terr(tr("Mailer: server is missing in sowa.toml", "Mailer: brak server w sowa.toml")),
-        Some(server) => {
-            let from = sp.from.unwrap_or("sowa@localhost");
-            Ok(V::Cap(Rc::new(Cap::Mailer { server, from, login_env: sp.login_env, send: mail_send })))
         }
     }
 }
@@ -11970,9 +11965,6 @@ mod crew {
     pub fn make_room(c: std::net::TcpStream) -> std::net::TcpStream {
         c
     }
-    pub unsafe fn post_mail(perform: unsafe extern "C" fn(*mut u8) -> c_int, easy: *mut u8) -> c_int {
-        unsafe { curl_wait(perform, easy) }
-    }
     pub fn fix() -> Result<(), Ctl> {
         Ok(())
     }
@@ -12118,7 +12110,6 @@ mod crew {
         sent: RefCell<HashMap<usize, (usize, Instant)>>,
         // Zapytania ponad LINES, razem z ich zadaniami.
         queue: RefCell<VecDeque<(*mut u8, usize)>>,
-        mail: OnceCell<Mail>,
         // Koniec, który czyta serwer, i koniec, do którego piszą wątki z threads.map.
         #[cfg(sowa_back)]
         bell: OnceCell<(std::os::unix::net::UnixStream, std::os::unix::net::UnixStream)>,
@@ -12315,7 +12306,6 @@ mod crew {
             ready: RefCell::default(),
             sent: RefCell::default(),
             queue: RefCell::default(),
-            mail: OnceCell::new(),
             #[cfg(sowa_back)]
             bell: OnceCell::new(),
             files: RefCell::default(),
@@ -12372,48 +12362,6 @@ mod crew {
             }
         }
     }
-    // Poczta. Po treści wiadomości libcurl czeka na potwierdzenie serwera, nie oddając wątku, także w multi. Dlatego
-    // wysyła ją osobny wątek systemu, a jego wynik przychodzi do pętli serwera przez gniazdo.
-    pub unsafe fn post_mail(perform: unsafe extern "C" fn(*mut u8) -> c_int, easy: *mut u8) -> c_int {
-        let Some((crew, task)) = current().filter(|_| sends() && crew_mail(perform)) else {
-            return unsafe { curl_wait(perform, easy) };
-        };
-        crew.mail.get().unwrap().later.borrow_mut().push_back((easy, crew.now.get()));
-        crew.mail_on();
-        loop {
-            park(crew, task);
-            if let Some((_, code)) = task.got.borrow_mut().pop_front() {
-                return code;
-            }
-        }
-    }
-    fn crew_mail(perform: unsafe extern "C" fn(*mut u8) -> c_int) -> bool {
-        use std::os::fd::AsRawFd;
-        let Some((crew, _)) = current() else { return false };
-        if crew.mail.get().is_none() {
-            let Ok((read, write)) = std::os::unix::net::UnixDatagram::pair() else { return false };
-            if read.set_nonblocking(true).is_err() {
-                return false;
-            }
-            poll_set(crew.poll, read.as_raw_fd(), 0, 1);
-            let write = std::sync::Arc::new(write);
-            let _ = crew.mail.set(Mail { read, write, perform, later: RefCell::default(), busy: Cell::new(0) });
-        }
-        true
-    }
-    // Ile wiadomości wysyła się naraz. Serwery pocztowe i tak ograniczają liczbę połączeń.
-    const MAILS: usize = 32;
-    // Wynik z wątku poczty: wiadomość, zadanie i kod libcurl.
-    const MAIL_LINE: usize = 20;
-    struct Mail {
-        read: std::os::unix::net::UnixDatagram,
-        write: std::sync::Arc<std::os::unix::net::UnixDatagram>,
-        perform: unsafe extern "C" fn(*mut u8) -> c_int,
-        // Wiadomości ponad MAILS, razem z ich zadaniami.
-        later: RefCell<VecDeque<(*mut u8, usize)>>,
-        busy: Cell<usize>,
-    }
-
     // Numer zadania z bieżącym żądaniem; NONE poza serwerem i gdy żądania idą po kolei.
     pub fn me() -> usize {
         current().map_or(NONE, |(crew, _)| crew.now.get())
@@ -12613,7 +12561,7 @@ mod crew {
         }
     }
 
-    // Przed Http, Mailer, Tcp i clock.sleep. Wszystko, co żądanie zapisze później, jest w `late`.
+    // Przed Http, Tcp i clock.sleep. Wszystko, co żądanie zapisze później, jest w `late`.
     pub fn sending() -> Result<(), Ctl> {
         request_in_time()?;
         outside()?;
@@ -12948,7 +12896,7 @@ mod crew {
                 self.soon.set(Some(self.soon.get().map_or(at, |s| s.min(at))));
             }
         }
-        // Kończy zapytania i budzi żądania, którym skończył się czas. Poczty, która już wyszła, pilnuje libcurl. Czas
+        // Kończy zapytania i budzi żądania, którym skończył się czas. Czas
         // liczy się do chwili, z której są ostatnie zdarzenia, a nie do teraz: odpowiedź, która przyszła później, trzeba
         // jeszcze odebrać.
         fn expire(&self) {
@@ -12972,9 +12920,7 @@ mod crew {
                 self.done(easy, TIMED_OUT);
             }
             let mut out = vec![];
-            for q in [Some(&self.queue), self.mail.get().map(|m| &m.later)].into_iter().flatten() {
-                q.borrow_mut().retain(|x| !over(x.1) || { out.push(*x); false });
-            }
+            self.queue.borrow_mut().retain(|x| !over(x.1) || { out.push(*x); false });
             for (easy, t) in out {
                 self.give(t, easy, TIMED_OUT);
             }
@@ -13005,52 +12951,9 @@ mod crew {
             // Serwer sprawdzi też żądania, które czekają, żeby zacząć od nowa.
             self.freed.set(true);
         }
-        // Zaczyna wysyłać wiadomości, na które jest miejsce.
-        fn mail_on(&self) {
-            let Some(mail) = self.mail.get() else { return };
-            while mail.busy.get() < MAILS {
-                let Some((easy, t)) = mail.later.borrow_mut().pop_front() else { return };
-                // Limit żądania liczy się też, gdy wiadomość czekała w kolejce.
-                if let Some(until) = self.until(t) {
-                    if too_late(until) {
-                        self.give(t, easy, TIMED_OUT);
-                        continue;
-                    }
-                    let left = until.saturating_duration_since(Instant::now()).as_millis() as c_long;
-                    // SAFETY: easy żyje, dopóki zadanie nie dostanie wyniku.
-                    _ = curl().map(|lib| unsafe { (lib.setopt)(easy, CURLOPT_TIMEOUT_MS, left.clamp(1, 20000)) });
-                }
-                let (job, perform, out) = (easy as usize, mail.perform, mail.write.clone());
-                let go = move || {
-                    // SAFETY: zadanie czeka z `easy` i z treścią wiadomości, aż przyjdzie ten wynik.
-                    let code = unsafe { perform(job as *mut u8) };
-                    let mut line = [0; MAIL_LINE];
-                    line[..8].copy_from_slice(&job.to_ne_bytes());
-                    line[8..16].copy_from_slice(&t.to_ne_bytes());
-                    line[16..].copy_from_slice(&code.to_ne_bytes());
-                    let _ = out.send(&line);
-                };
-                match std::thread::Builder::new().stack_size(1 << 20).spawn(go) {
-                    Ok(_) => mail.busy.set(mail.busy.get() + 1),
-                    Err(_) => self.give(t, easy, FAILED),
-                }
-            }
-        }
-        fn mail_done(&self, mail: &Mail) {
-            let mut line = [0; MAIL_LINE];
-            while matches!(mail.read.recv(&mut line), Ok(MAIL_LINE)) {
-                let word = |i: usize| usize::from_ne_bytes(line[i..i + 8].try_into().unwrap());
-                mail.busy.set(mail.busy.get() - 1);
-                self.give(word(8), word(0) as *mut u8, c_int::from_ne_bytes(line[16..].try_into().unwrap()));
-            }
-            self.mail_on();
-        }
         // Zdarzenie na deskryptorze, którego nie ma wśród połączeń serwera.
         pub fn event(&self, fd: c_int, what: c_int) {
             use std::os::fd::AsRawFd;
-            if let Some(mail) = self.mail.get().filter(|m| m.read.as_raw_fd() == fd) {
-                return self.mail_done(mail);
-            }
             #[cfg(sowa_back)]
             if let Some((read, _)) = self.bell.get().filter(|b| b.0.as_raw_fd() == fd) {
                 // Najpierw dzwonek, potem lista: zlecenie skończone w tej chwili zadzwoni jeszcze raz.
@@ -13162,92 +13065,6 @@ mod crew {
     }
 }
 
-// ---------- Mailer: SMTP przez libcurl ----------
-//
-// Ten sam libcurl co w Http. Port 465 to SMTPS, inne porty wymagają STARTTLS, poza serwerem na
-// localhost. Treść idzie jako text/html w base64, więc kropki i długie linie nie wymagają obsługi.
-// Brak połączenia albo przekroczony czas to MailTimeout, każda odmowa serwera to MailRejected.
-
-const CURLOPT_READDATA: c_int = 10009;
-const CURLOPT_USERPWD: c_int = 10005;
-const CURLOPT_MAIL_FROM: c_int = 10186;
-const CURLOPT_MAIL_RCPT: c_int = 10187;
-const CURLOPT_READFUNCTION: c_int = 20012;
-const CURLOPT_UPLOAD: c_int = 46;
-const CURLOPT_USE_SSL: c_int = 119;
-const CURLOPT_CONNECTTIMEOUT_MS: c_int = 156;
-#[cfg(not(sowa_mini))]
-const CURLOPT_SERVER_RESPONSE_TIMEOUT: c_int = 112;
-#[cfg(not(sowa_mini))]
-const CURLOPT_SERVER_RESPONSE_TIMEOUT_MS: c_int = 324;
-#[cfg(not(sowa_mini))]
-const CURLOPT_NOPROGRESS: c_int = 43;
-#[cfg(not(sowa_mini))]
-const CURLOPT_XFERINFODATA: c_int = 10057;
-#[cfg(not(sowa_mini))]
-const CURLOPT_XFERINFOFUNCTION: c_int = 20219;
-const CURLUSESSL_TRY: c_long = 1;
-const CURLUSESSL_ALL: c_long = 3;
-
-struct MailBody {
-    data: Vec<u8>,
-    pos: usize,
-    // Koniec limitu czasu żądania i to, czym go ustawić.
-    #[cfg(not(sowa_mini))]
-    until: Option<(std::time::Instant, &'static Curl, *mut u8)>,
-}
-
-extern "C" fn curl_read(buf: *mut u8, size: usize, n: usize, src: *mut u8) -> usize {
-    let src = unsafe { &mut *(src as *mut MailBody) };
-    let k = (size * n).min(src.data.len() - src.pos);
-    unsafe { std::ptr::copy_nonoverlapping(src.data[src.pos..].as_ptr(), buf, k) };
-    src.pos += k;
-    #[cfg(not(sowa_mini))]
-    if src.pos == src.data.len() {
-        src.hurry(c_long::MAX);
-    }
-    k
-}
-// Po treści libcurl czeka na potwierdzenie serwera do dwóch minut i nie patrzy na CURLOPT_TIMEOUT_MS. Bez limitu żądania
-// tak zostaje: wiadomość już wyszła, a krótsze czekanie groziłoby wysłaniem jej drugi raz.
-#[cfg(not(sowa_mini))]
-impl MailBody {
-    // Serwer ma odpowiedzieć w czasie, który został żądaniu, jeśli jest to najwyżej `most` ms.
-    fn hurry(&self, most: c_long) {
-        let Some((until, lib, h)) = self.until else { return };
-        let left = until.saturating_duration_since(std::time::Instant::now()).as_millis() as c_long;
-        if left > most {
-            return;
-        }
-        // SAFETY: to ustawienia zapytania, które właśnie woła curl_read albo curl_tick, a czyta je dopiero następne
-        // czekanie na odpowiedź. Starszy libcurl nie zna milisekund i zostaje przy pełnych sekundach.
-        unsafe {
-            (lib.setopt)(h, CURLOPT_SERVER_RESPONSE_TIMEOUT, left / 1000 + 1);
-            (lib.setopt)(h, CURLOPT_SERVER_RESPONSE_TIMEOUT_MS, left.max(1));
-        }
-    }
-}
-// Libcurl woła to po każdym czekaniu, najrzadziej co sekundę. Po końcu limitu nie czeka już na odpowiedź, więc pożegnanie
-// (QUIT) z serwerem, który milczy, trwa najwyżej sekundę.
-#[cfg(not(sowa_mini))]
-extern "C" fn curl_tick(src: *mut u8, _: i64, _: i64, _: i64, _: i64) -> c_int {
-    // SAFETY: wskaźnik z mail_send.
-    unsafe { &*(src as *const MailBody) }.hurry(5);
-    0
-}
-
-fn base64(b: &[u8]) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
-    for c in b.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 {
-            out.push(if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
-        }
-    }
-    out
-}
-
 // ---------- File ----------
 
 // Plik z programu, gotowy do wysłania: nazwa bez znaków, które coś psują albo udają, rodzaj treści i to, czy przeglądarka
@@ -13315,94 +13132,6 @@ fn coded_name(name: &str) -> String {
     out
 }
 
-type MailSend = fn(&str, &str, Option<&str>, &str, &str, &str) -> R;
-fn mail_send(server: &str, from: &str, login_env: Option<&str>, to: &str, subject: &str, body: &str) -> R {
-    let fail = |v: &str, why: &str| {
-        eprintln!("[sowa] smtp {}: {}", server, why);
-        Ok(vsing(v))
-    };
-    if [to, from].iter().any(|a| a.contains(['\r', '\n', '<', '>'])) || subject.contains(['\r', '\n']) {
-        return fail("MailRejected", tr("a newline or <> in the address or subject", "znak nowej linii albo <> w adresie lub temacie"));
-    }
-    let lib = match curl() {
-        Ok(l) => l,
-        Err(e) => return fail("MailTimeout", e),
-    };
-    let host = server.rsplit_once(':').map(|(h, _)| h).unwrap_or(server);
-    let local = matches!(host, "localhost" | "127.0.0.1" | "[::1]");
-    let url = if server.ends_with(":465") { format!("smtps://{}", server) } else { format!("smtp://{}", server) };
-    let mut text = base64(body.as_bytes());
-    let mut lines = String::new();
-    while text.len() > 76 {
-        let rest = text.split_off(76);
-        lines.push_str(&text);
-        lines.push_str("\r\n");
-        text = rest;
-    }
-    lines.push_str(&text);
-    let msg = format!(
-        "From: <{}>\r\nTo: <{}>\r\nSubject: =?UTF-8?B?{}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
-        from,
-        to,
-        base64(subject.as_bytes()),
-        lines
-    );
-    let login = login_env.and_then(|k| std::env::var(k).ok()).filter(|t| !t.is_empty());
-    let (Ok(c_url), Ok(c_from), Ok(c_to)) = (CString::new(url), CString::new(format!("<{}>", from)), CString::new(format!("<{}>", to))) else {
-        return fail("MailRejected", tr("zero byte in the address", "bajt zerowy w adresie"));
-    };
-    let Ok(c_login) = CString::new(login.clone().unwrap_or_default()) else { return fail("MailRejected", tr("zero byte in the login", "bajt zerowy w loginie")) };
-    let mut src = MailBody {
-        data: msg.into_bytes(),
-        pos: 0,
-        #[cfg(not(sowa_mini))]
-        until: None,
-    };
-    let rc = unsafe {
-        let h = (lib.init)();
-        if h.is_null() {
-            return fail("MailTimeout", tr("curl_easy_init failed", "curl_easy_init nie zadziałał"));
-        }
-        #[cfg(not(sowa_mini))]
-        {
-            src.until = UNTIL.get().map(|t| (t, lib, h));
-            if src.until.is_some() {
-                (lib.setopt)(h, CURLOPT_XFERINFODATA, &src as *const MailBody as *mut u8);
-                (lib.setopt)(h, CURLOPT_XFERINFOFUNCTION, curl_tick as extern "C" fn(*mut u8, i64, i64, i64, i64) -> c_int);
-                (lib.setopt)(h, CURLOPT_NOPROGRESS, 0 as c_long);
-            }
-        }
-        let rcpt = (lib.slist_append)(std::ptr::null_mut(), c_to.as_ptr());
-        (lib.setopt)(h, CURLOPT_URL, c_url.as_ptr());
-        (lib.setopt)(h, CURLOPT_NOSIGNAL, 1 as c_long);
-        (lib.setopt)(h, CURLOPT_CONNECTTIMEOUT_MS, 5000 as c_long);
-        (lib.setopt)(h, CURLOPT_TIMEOUT_MS, net_ms(20000));
-        (lib.setopt)(h, CURLOPT_USE_SSL, if local { CURLUSESSL_TRY } else { CURLUSESSL_ALL });
-        (lib.setopt)(h, CURLOPT_MAIL_FROM, c_from.as_ptr());
-        (lib.setopt)(h, CURLOPT_MAIL_RCPT, rcpt);
-        if login.is_some() {
-            (lib.setopt)(h, CURLOPT_USERPWD, c_login.as_ptr());
-        }
-        (lib.setopt)(h, CURLOPT_UPLOAD, 1 as c_long);
-        (lib.setopt)(h, CURLOPT_READFUNCTION, curl_read as extern "C" fn(*mut u8, usize, usize, *mut u8) -> usize);
-        (lib.setopt)(h, CURLOPT_READDATA, &mut src as *mut MailBody as *mut u8);
-        one_shot(lib, h);
-        #[cfg(not(sowa_mini))]
-        let rc = crew::post_mail(lib.perform, h);
-        #[cfg(sowa_mini)]
-        let rc = curl_wait(lib.perform, h);
-        (lib.cleanup)(h);
-        (lib.slist_free_all)(rcpt);
-        rc
-    };
-    match rc {
-        0 => Ok(vsing("Sent")),
-        // CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_CONNECT, CURLE_OPERATION_TIMEDOUT
-        6 | 7 | 28 => fail("MailTimeout", &unsafe { CStr::from_ptr((lib.strerror)(rc)) }.to_string_lossy()),
-        _ => fail("MailRejected", &unsafe { CStr::from_ptr((lib.strerror)(rc)) }.to_string_lossy()),
-    }
-}
-
 // Metody list i uprawnień.
 pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs: Vec<T>, line: usize) -> R {
     let arg = |i: usize, key: &str| -> V {
@@ -13426,7 +13155,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
         match **c {
             Cap::Db(..) | Cap::Clock { .. } | Cap::Random(_) => {}
             #[cfg(not(sowa_mini))]
-            Cap::Http { .. } | Cap::Mailer { .. } => crew::sending()?,
+            Cap::Http { .. } => crew::sending()?,
             // Inne metody Tcp nie czekają i wolno ich użyć także po limicie czasu, np. `close`.
             #[cfg(not(sowa_mini))]
             Cap::Tcp(_) if matches!(name, "open" | "start_tls" | "push" | "ask" | "more") => crew::sending()?,
@@ -13555,18 +13284,6 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                     Some(fake) => fake(mk("HttpRequest", vec![("method", vsing(method)), ("path", path), ("body", body)])?),
                     None => send(url, *token_env, method, &p, &st(&body, "http.body")?, headers),
                 }
-            }
-            (Cap::Mailer { server, from, login_env, send }, "send") => {
-                let (to, subject, body) = (arg(0, "to"), arg(1, "subject"), arg(2, "body"));
-                let (to, subject) = (st(&to, "mail.to")?, st(&subject, "mail.subject")?);
-                let body = match &body {
-                    V::Html(h) => h.to_string(),
-                    v => st(v, "mail.body")?.to_string(),
-                };
-                if *server == "memory" {
-                    return Ok(vsing("Sent"));
-                }
-                send(server, from, *login_env, &to, &subject, &body)
             }
             (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held") => {
                 window_call(&**w, name, arg(0, if name == "show" { "pixels" } else { "text" }), arg(1, "width"))

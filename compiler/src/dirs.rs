@@ -6,6 +6,7 @@
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
+use crate::env::Env;
 use crate::library::{self, Names};
 use crate::project::Project;
 use std::collections::BTreeMap;
@@ -29,6 +30,14 @@ pub fn hint<'a>(name: &str, known: impl Iterator<Item = &'a String>) -> String {
     all.sort_unstable();
     all.dedup();
     if all.is_empty() { String::new() } else { t!("; found {}", "; jest {}", all.join(tr(" and ", " i "))) }
+}
+
+// To samo dla nieznanego typu. Poczta była wbudowana do Sowy 0.3.1.
+pub fn type_hint(env: &Env, name: &str) -> String {
+    if name == "Mailer" {
+        return tr("; mail is sent by a library: sowa add https://github.com/sowalang/mailer", "; pocztę wysyła biblioteka: sowa add https://github.com/sowalang/mailer").into();
+    }
+    hint(name, env.types.keys().chain(env.variants.keys()))
 }
 
 pub fn attach(p: &mut Project) -> Vec<Diag> {

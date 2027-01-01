@@ -286,6 +286,12 @@ fn own_name(name: String) -> String
   return at(parts, len(parts) - 1)
 
 fn dir_hint(env: names.Env, name: String) -> Text
+  // Poczta była wbudowana do Sowy 0.3.1.
+  if name == "Mailer"
+    return Text(
+      en: "; mail is sent by a library: sowa add https://github.com/sowalang/mailer",
+      pl: "; pocztę wysyła biblioteka: sowa add https://github.com/sowalang/mailer",
+    )
   return names.hint(name, keys(env.types) + keys(env.variants))
 
 fn without_last(shapes: List<TypeExpr>) -> List<TypeExpr>

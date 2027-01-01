@@ -91,13 +91,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - Cucumber / Gherkin: specyfikacja w języku naturalnym wykonywana jako testy.
 
   Wykrywania nieaktualnego opisu po zmianie sygnatury (`docs.lock`) nie znaleźliśmy w takiej formie nigdzie. To może być wyróżnik Sowy.
-- **Uprawnienia jako parametry zamiast `effects`.** Funkcja, która wysyła e-mail, dostaje `mail: Mailer`, a funkcja, która czyta z bazy, `db: DbRead`. Uprawnienia nie da się utworzyć w kodzie, zwrócić z funkcji ani zapisać w polu rekordu, więc płynie tylko przez parametry od `main`, który dostaje je od runtime według `[resources]` w `sowa.toml`. Funkcja bez uprawnień i bez parametrów-funkcji jest czysta.
+- **Uprawnienia jako parametry zamiast `effects`.** Funkcja, która wysyła e-mail, dostaje `mail: Tcp`, a funkcja, która czyta z bazy, `db: DbRead`. Uprawnienia nie da się utworzyć w kodzie, zwrócić z funkcji ani zapisać w polu rekordu, więc płynie tylko przez parametry od `main`, który dostaje je od runtime według `[resources]` w `sowa.toml`. Funkcja bez uprawnień i bez parametrów-funkcji jest czysta.
 
   | Wariant | Ocena |
   |---|---|
   | `effects Db.write, Net` przy funkcji i `[effects]` w `sowa.toml` (poprzednia wersja) | dwa miejsca do utrzymania; mapa „który plik ma jakie efekty” to osobna konfiguracja; funkcje wyższego rzędu wymagają wierszy efektów jak w Koce |
   | `effects Net(mail)` z zasobem | adres jest w sygnaturze, ale nadal jest globalna funkcja `mail_send(mail, ...)` i osobna polityka plików |
-  | **uprawnienie jako parametr (`mail: Mailer`)** | **wybrane**: to zwykły parametr, więc nie ma nowej składni; czystość modułu widać z sygnatur w `src/`, bez konfiguracji; lambda przechwytuje uprawnienie, więc `each` i `map` nie potrzebują niczego; znane z object capabilities (E, Pony, Austral, WASI) |
+  | **uprawnienie jako parametr (`mail: Tcp`)** | **wybrane**: to zwykły parametr, więc nie ma nowej składni; czystość modułu widać z sygnatur w `src/`, bez konfiguracji; lambda przechwytuje uprawnienie, więc `each` i `map` nie potrzebują niczego; znane z object capabilities (E, Pony, Austral, WASI) |
 
   Koszt: dłuższe sygnatury i przekazywanie `db` przez kilka warstw. Formatter stawia uprawnienia na końcu listy parametrów, żeby było je łatwo znaleźć. Uprawnień w rekordach nie ma celowo: struktura „wszystkie zależności” zamieniłaby każdą funkcję, która ją dostaje, w funkcję, która może wszystko.
 
@@ -167,7 +167,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 
   Plik ze złym rozszerzeniem to błąd z podaną nową nazwą, bo pominięty bez ostrzeżenia test wyglądałby jak test, który przechodzi. `sowa review` czyta też commity ze starymi nazwami i nie pokazuje samej zmiany nazwy.
 
-  Uprawnienia do sieci mają zasób (`Mailer` do jednego serwera, `Http` do jednego adresu), bo w nieczytanym kodzie samo „sieć” znaczy „dowolny adres”.
+  Uprawnienia do sieci mają zasób (`Http` i `Tcp` do jednego adresu), bo w nieczytanym kodzie samo „sieć” znaczy „dowolny adres”.
 - **Ścieżka w `Http` nie zmienia serwera.** Runtime sklejał `url` ze ścieżką. Gdy `url` kończył się na nazwie serwera, `api.get("@inny.pl/x")` wysyłało zapytanie na `inny.pl`, razem z tokenem z `token_env`. Tak samo działały `.inny.pl/x` (dłuższa nazwa) i `:8443/x` (inny port). Reguła w [design.md](design.md#zasoby-resources-w-sowatoml).
 
   | Wariant | Ocena |
@@ -492,7 +492,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - 8080, 8000, 5000 i 3000: często zajmują je inne narzędzia (Tomcat, serwer z Pythona, AirPlay na macOS, Node),
   - 7692, czyli SOWA na klawiaturze telefonu: trudniej zapamiętać,
   - domyślny adres `0.0.0.0`: program byłby widoczny w sieci, choć nikt tego nie wpisał.
-- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http`, `Mailer`, `Tcp` albo `clock.sleep` ([rationale-2027.md](rationale-2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie poza [`threads.map`](rationale-2027.md#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01) wstrzymuje pozostałe zapytania, a same zapytania obsługuje jeden rdzeń. Odrzucone:
+- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http`, `Tcp` albo `clock.sleep` ([rationale-2027.md](rationale-2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie poza [`threads.map`](rationale-2027.md#liczenie-w-serwerze-na-innych-rdzeniach-2027-01-01) wstrzymuje pozostałe zapytania, a same zapytania obsługuje jeden rdzeń. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
 - **Wspólny zapis w serwerze (2026-12-29).** Zatwierdzenie w SQLite trwa dłużej niż sam zapis, więc zapytania, które przyszły w tej samej chwili, serwer zatwierdza razem. Odpowiedzi wysyła dopiero potem, więc klient nie dowie się o zapisie, którego nie ma w bazie. Gdy coś się nie uda, serwer cofa całość i obsługuje te same zapytania od nowa, każde osobno. Może tak zrobić, bo żadna zmienna programu nie przeżywa zapytania, a przed każdym działaniem poza bazą (plik, `Http`, wiersz na ekranie) wspólny zapis jest przerywany. W programie i w języku nic się nie zmienia. Razem z dwiema następnymi decyzjami dodawanie w `todobackend` przyspieszyło przy 8 połączeniach z 38 do 75 tys. na sekundę. Ograniczenie: gdy razem z zapisem przyjdzie wolne zapytanie, odpowiedź na zapis czeka, aż ono się skończy, a baza jest przez ten czas zablokowana dla zapisów z innych programów. Odrzucone:
@@ -681,7 +681,7 @@ Wniosek: da się, a uprawnienia pasują do weba lepiej niż do reszty przykładu
 Co pasuje:
 
 - **Zapytanie i odpowiedź to zwykłe wartości.** `handle(req, db, clock, mail) -> Response` to zwykła funkcja, a routing (`route(method, path) -> Route`) jest czysty i ma przykłady w `src/`. Serwer tylko zamienia HTTP na `Request` i `Response` na HTTP.
-- **Uprawnienia per adres.** Komplet ma tylko `handle`. Strona faktury (`get_invoice`) dostaje samo `DbRead`, a zapis formularza (`post_invoice`) nie dostaje `Mailer`. Recenzent widzi w `src/`, że wyświetlenie faktury niczego nie zapisze ani nie wyśle. W typowym frameworku każdy handler ma dostęp do wszystkiego.
+- **Uprawnienia per adres.** Komplet ma tylko `handle`. Strona faktury (`get_invoice`) dostaje samo `DbRead`, a zapis formularza (`post_invoice`) nie dostaje połączenia z pocztą. Recenzent widzi w `src/`, że wyświetlenie faktury niczego nie zapisze ani nie wyśle. W typowym frameworku każdy handler ma dostęp do wszystkiego.
 - **Bez nowych reguł w `main`.** `web.serve(req => handle(req, db, clock, mail))` korzysta z reguły o lambdach: `serve` może zrobić tylko to, co przekazana funkcja.
 - **Błędy na odpowiedzi przez `match`.** Nowy wariant w `IssueError` nie skompiluje się, dopóki nie dostanie komunikatu w `error_message`. Założenie „komunikaty powstają w interfejsie” ma teraz konkretne miejsce.
 - **Równoległe zapytania bez wyścigów w pamięci.** Wartości są niezmienne i nie ma zmiennych globalnych, więc jedyny wspólny stan to baza. Numerację chroni transakcja.
@@ -1265,7 +1265,7 @@ Kompilator w Sowie nie ma solvera, więc tych błędów i uwag jeszcze nie daje.
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Tcp`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specification.md](specification.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Http`, `Tcp`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specification.md](specification.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?

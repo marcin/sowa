@@ -114,7 +114,6 @@ fn harmless(s: &Spec) -> bool {
         "Db" => s.url.is_none_or(|u| u == "memory"),
         "Clock" => s.now.is_some(),
         "Http" | "Tcp" => s.fake.is_some(),
-        "Mailer" => s.server == Some("memory"),
         "Random" => s.seed.is_some(),
         "Files" | "ExecutableFiles" => s.public.is_some() || s.dir == Some("memory"),
         "Terminal" | "Window" | "Speaker" | "Threads" => true,

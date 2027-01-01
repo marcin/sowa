@@ -22,15 +22,15 @@ type Named
 type Response = Ok(body: String | Int | Named | List<Int>) | NoContent | BadRequest(body: String)
   | NotFound(body: String) | BadGateway(body: String) | Unavailable(body: String)
 
-fn handle(req: Request, db: Db, other: Db, api: Http, mail: Mailer, files: Files, threads: Threads) -> Response
+fn handle(req: Request, db: Db, other: Db, api: Http, files: Files, threads: Threads) -> Response
 
-fn main(db: Db, other: Db, api: Http, mail: Mailer, files: Files, threads: Threads, web: Server)
+fn main(db: Db, other: Db, api: Http, files: Files, threads: Threads, web: Server)
 "#;
 
-const IMPL: &str = r#"fn main(db: Db, other: Db, api: Http, mail: Mailer, files: Files, threads: Threads, web: Server)
-  web.serve(req => handle(req, db, other, api, mail, files, threads))
+const IMPL: &str = r#"fn main(db: Db, other: Db, api: Http, files: Files, threads: Threads, web: Server)
+  web.serve(req => handle(req, db, other, api, files, threads))
 
-fn handle(req: Request, db: Db, other: Db, api: Http, mail: Mailer, files: Files, threads: Threads) -> Response
+fn handle(req: Request, db: Db, other: Db, api: Http, files: Files, threads: Threads) -> Response
   match req.method, segments(req.path)
     Get,  ["list", c]         => return Ok(body: db.all<Int>(c))
     Get,  [c, key]            => return Ok(body: db.get<Int>(c, key: key) as Int or return NotFound(body: key))
@@ -79,10 +79,6 @@ fn handle(req: Request, db: Db, other: Db, api: Http, mail: Mailer, files: Files
         answer = ask("/" + key, api)
       return Ok(body: answer)
     Post, ["long", key]       => return Ok(body: long(key, 0))
-    Post, ["mail", key]       =>
-      match mail.send(key + "@example.com", "Temat", html"<b>Treść</b>")
-        Sent => return Ok(body: "wysłane")
-        _    => return BadGateway(body: "poczta")
     _ => return NotFound(body: req.path)
 
 fn keep(key: String, db: Db, api: Http) -> Response
@@ -255,48 +251,7 @@ impl Far {
     }
 }
 
-// Najprostszy serwer SMTP: przyjmuje wszystko, ale koniec wiadomości potwierdza dopiero po `go`.
-fn smtp(go: Arc<(Mutex<bool>, Condvar)>) -> (u16, Arc<Mutex<usize>>) {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let (port, got) = (l.local_addr().unwrap().port(), Arc::new(Mutex::new(0)));
-    let all = got.clone();
-    std::thread::spawn(move || {
-        for c in l.incoming() {
-            let (mut c, all, go) = (c.unwrap(), all.clone(), go.clone());
-            std::thread::spawn(move || {
-                let mut from = BufReader::new(c.try_clone().unwrap());
-                c.write_all(b"220 test\r\n").unwrap();
-                let mut data = false;
-                let mut line = String::new();
-                while from.read_line(&mut line).is_ok_and(|n| n > 0) {
-                    let l = std::mem::take(&mut line);
-                    let answer: &[u8] = match l.trim_end() {
-                        "." if data => {
-                            *all.lock().unwrap() += 1;
-                            let open = go.0.lock().unwrap();
-                            drop(go.1.wait_while(open, |o| !*o).unwrap());
-                            data = false;
-                            b"250 ok\r\n"
-                        }
-                        _ if data => continue,
-                        "DATA" => {
-                            data = true;
-                            b"354 dalej\r\n"
-                        }
-                        "QUIT" => b"221 koniec\r\n",
-                        _ => b"250 ok\r\n",
-                    };
-                    if c.write_all(answer).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-    });
-    (port, got)
-}
-
-fn project_for(name: &str, db: &str, api: u16, mail: u16) -> PathBuf {
+fn project_for(name: &str, db: &str, api: u16) -> PathBuf {
     let other = db.replace("dane", "drugie");
     let toml = format!(
         r#"[project]
@@ -306,7 +261,6 @@ name = "czeka"
 db = {{ type = "Db", url = "{db}" }}
 other = {{ type = "Db", url = "{other}" }}
 api = {{ type = "Http", url = "http://127.0.0.1:{api}" }}
-mail = {{ type = "Mailer", server = "127.0.0.1:{mail}", from = "sklep@example.com" }}
 files = {{ type = "Files", dir = "." }}
 threads = {{ type = "Threads" }}
 web = {{ type = "Server", listen = "127.0.0.1:0" }}
@@ -339,18 +293,13 @@ fn ok(s: &str) -> (u16, String) {
 #[test]
 fn inne_zadania_nie_czekaja() {
     let far = Far::new();
-    let go = Arc::new((Mutex::new(false), Condvar::new()));
-    let (smtp, mails) = smtp(go.clone());
-    let dir = project_for("czeka-inne", "memory", far.port, smtp);
+    let dir = project_for("czeka-inne", "memory", far.port);
     for (name, srv) in both(&dir) {
         far.close();
-        *go.0.lock().unwrap() = false;
-        *mails.lock().unwrap() = 0;
         srv.ask("PUT /docs/1", "abc");
-        // Dziesięć żądań czeka na sieć, jedno na pocztę, a jedno wysyła kilka zapytań naraz.
+        // Dziesięć żądań czeka na sieć, a jedno wysyła kilka zapytań naraz.
         let slow: Vec<Client> = (0..10).map(|i| ask(&srv, &format!("POST /get/s{}", i), "")).collect();
         (0..10).for_each(|i| far.came(&format!("/s{}", i), 1));
-        let mail = ask(&srv, "POST /mail/ala", "");
         let fan = ask(&srv, "POST /fan/f", "");
         far.came("/fa", 1);
         // W innych silnikach threads.map idzie po kolei.
@@ -358,7 +307,6 @@ fn inne_zadania_nie_czekaja() {
             far.came("/fb", 1);
             far.came("/fc", 1);
         }
-        wait_for("poczta", || *mails.lock().unwrap() == 1);
         // Pozostałe idą dalej: odczyt, zapis i kilka żądań wysłanych razem, z których środkowe czeka.
         let t = Instant::now();
         assert_eq!(srv.ask("GET /docs/1", "").body, "3", "{}", name);
@@ -379,9 +327,6 @@ fn inne_zadania_nie_czekaja() {
         far.came("/fd", 1);
         far.open("/fd");
         assert_eq!(body(fan), ok("/fa /fb /fc /fd"), "{}", name);
-        *go.0.lock().unwrap() = true;
-        go.1.notify_all();
-        assert_eq!(body(mail), ok("wysłane"), "{}", name);
         let (log, err) = srv.stop();
         assert_eq!(log.matches("POST /get/s").count(), 10, "{}: {}", name, log);
         assert!(err.lines().all(|l| l.starts_with("uwaga: ")), "{}: {}", name, err);
@@ -515,7 +460,7 @@ fn same_key(name: &str, srv: &Server, far: &Far) {
 #[test]
 fn dane_zadania_ktore_czeka() {
     let far = Far::new();
-    let dir = project_for("czeka-dane", "memory", far.port, 1);
+    let dir = project_for("czeka-dane", "memory", far.port);
     for (name, srv) in both(&dir) {
         same_key(name, &srv, &far);
         let (_, err) = srv.stop();
@@ -527,7 +472,7 @@ fn dane_zadania_ktore_czeka() {
 #[test]
 fn baza_w_pliku() {
     let far = Far::new();
-    let dir = project_for("czeka-plik", "sqlite:dane.db", far.port, 1);
+    let dir = project_for("czeka-plik", "sqlite:dane.db", far.port);
     for exe in build(&dir) {
         let _ = std::fs::remove_file(dir.join("dane.db"));
         let mut c = Command::new(&exe);
@@ -554,7 +499,7 @@ fn baza_w_pliku() {
 #[test]
 fn bledy_i_rozlaczenia() {
     let far = Far::new();
-    let dir = project_for("czeka-bledy", "memory", far.port, 1);
+    let dir = project_for("czeka-bledy", "memory", far.port);
     for (name, srv) in both(&dir) {
         far.close();
         let bad = ask(&srv, "POST /error/e", "");
@@ -595,8 +540,7 @@ fn bledy_i_rozlaczenia() {
 #[test]
 fn limit_czasu_zadania() {
     let far = Far::new();
-    let (smtp, mails) = smtp(Arc::default());
-    let dir = project_for("czeka-limit", "memory", far.port, smtp);
+    let dir = project_for("czeka-limit", "memory", far.port);
     let toml = std::fs::read_to_string(dir.join("sowa.toml")).unwrap();
     std::fs::write(dir.join("sowa.toml"), toml + "\n[program]\nmax_request_seconds = 1\n").unwrap();
     for (name, mut srv) in both(&dir) {
@@ -605,37 +549,20 @@ fn limit_czasu_zadania() {
         let t = Instant::now();
         let soft = ask(&srv, "POST /get/a", "");
         let hard = ask(&srv, "POST /again/b", "");
-        // Serwer pocztowy milczy po treści wiadomości, a naraz wychodzą 32. Te z kolejki też kończą się o czasie.
-        *mails.lock().unwrap() = 0;
-        let letters: Vec<Client> = (0..40).map(|i| ask(&srv, &format!("POST /mail/m{}", i), "")).collect();
         let inside = ask(&srv, "POST /send/w", "");
         far.came("/w", 1);
         // To żądanie czeka na koniec poprzedniego, a potem nie ma już czasu.
         let blocked = ask(&srv, "POST /send/w", "");
         assert_eq!(srv.ask("GET /docs/w", "").body, "0", "{}", name);
-        let out = *mails.lock().unwrap();
-        assert!(out <= 32 || t.elapsed() > Duration::from_millis(900), "{}: {}", name, out);
         assert_eq!(body(soft), ok("HttpError"), "{}", name);
         assert_eq!(body(hard), (503, "Żądanie trwało za długo.".into()), "{}", name);
         // Po błędzie sieci program może jeszcze zapisać wynik.
         assert_eq!(body(inside), ok("HttpError"), "{}", name);
         assert!(matches!(body(blocked).0, 400 | 503), "{}", name);
-        for c in letters {
-            assert_eq!(body(c), (502, "poczta".into()), "{}", name);
-        }
         let took = t.elapsed();
         assert!(took > Duration::from_millis(900) && took < Duration::from_secs(4), "{}: {:?}", name, took);
         assert_eq!(far.count("/b"), 1, "{}", name);
         assert_eq!(srv.ask("GET /docs/w", "").body, "1", "{}", name);
-        // Milczący serwer pocztowy nie przedłuża limitu. Libcurl w Linuksie bywa starszy i liczy tu pełne sekundy.
-        if cfg!(target_os = "macos") {
-            let quick = (0..3).any(|_| {
-                let t = Instant::now();
-                assert_eq!(body(ask(&srv, "POST /mail/ola", "")), (502, "poczta".into()), "{}", name);
-                t.elapsed() < Duration::from_millis(1700)
-            });
-            assert!(quick, "{}", name);
-        }
         // threads.map w transakcji czeka, trzymając wątek, ale to nie jest liczenie.
         far.open("/pa");
         assert_eq!(body(ask(&srv, "POST /pair/p", "")), ok("2"), "{}", name);
@@ -660,7 +587,7 @@ fn limit_czasu_zadania() {
 #[test]
 fn dziesiec_sekund_na_odpowiedz() {
     let far = Far::new();
-    let dir = project_for("czeka-dlugo", "memory", far.port, 1);
+    let dir = project_for("czeka-dlugo", "memory", far.port);
     let exe = build(&dir).remove(0);
     let start = || {
         let mut c = Command::new(&exe);
@@ -688,13 +615,11 @@ fn dziesiec_sekund_na_odpowiedz() {
     assert!(t.elapsed() > Duration::from_secs(10) && t.elapsed() < Duration::from_secs(16), "{:?}", t.elapsed());
 }
 
-// Osiemset żądań czeka naraz, a serwer dalej odpowiada od razu. Tysiąc wiadomości w kolejce nie zatrzymuje Http.
+// Osiemset żądań czeka naraz, a serwer dalej odpowiada od razu.
 #[test]
 fn osiemset_naraz() {
     let far = Far::new();
-    let go = Arc::new((Mutex::new(false), Condvar::new()));
-    let (smtp, _) = smtp(go.clone());
-    let dir = project_for("czeka-wiele", "memory", far.port, smtp);
+    let dir = project_for("czeka-wiele", "memory", far.port);
     let exe = build(&dir).remove(0);
     let mut c = Command::new("sh");
     c.args(["-c", "ulimit -n 8000; exec \"$0\""]).arg(exe).current_dir(&dir);
@@ -720,20 +645,5 @@ fn osiemset_naraz() {
     far.open("*");
     for (i, c) in all.into_iter().enumerate() {
         assert_eq!(body(c), ok(&format!("/n{}", i)));
-    }
-    let mut all = vec![];
-    for i in 0..1000 {
-        all.push(ask(&srv, &format!("POST /mail/p{}", i), ""));
-        if i % 50 == 49 {
-            assert_eq!(srv.ask("GET /docs/1", "").body, "3");
-        }
-    }
-    let t = Instant::now();
-    assert_eq!(body(ask(&srv, "POST /get/po", "")), ok("/po"));
-    assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
-    *go.0.lock().unwrap() = true;
-    go.1.notify_all();
-    for c in all {
-        assert_eq!(body(c), ok("wysłane"));
     }
 }

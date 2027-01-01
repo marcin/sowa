@@ -5,22 +5,22 @@
 pub const WAITS: &[(&str, &str)] = &[
     (
         "sowa.toml",
-        "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\nother = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://api.example\" }\nmail = { type = \"Mailer\", server = \"127.0.0.1:25\", from = \"a@example.com\" }\nnet = { type = \"Tcp\", url = \"x://host.example:1\" }\nthreads = { type = \"Threads\" }\nclock = { type = \"Clock\" }\n\n[libraries]\nbank = { path = \"bank\" }\n",
+        "[project]\nname = \"app\"\n\n[resources]\ndb = { type = \"Db\", url = \"memory\" }\nother = { type = \"Db\", url = \"memory\" }\napi = { type = \"Http\", url = \"https://api.example\" }\nnet = { type = \"Tcp\", url = \"x://host.example:1\" }\nthreads = { type = \"Threads\" }\nclock = { type = \"Clock\" }\n\n[libraries]\nbank = { path = \"bank\" }\n",
     ),
-    ("src/main.sowa", "fn main(db: Db, other: Db, api: Http, mail: Mailer, net: Tcp, threads: Threads, clock: Clock)\n"),
+    ("src/main.sowa", "fn main(db: Db, other: Db, api: Http, net: Tcp, threads: Threads, clock: Clock)\n"),
     (
         "impl/main.impl.sowa",
-        r#"fn main(db: Db, other: Db, api: Http, mail: Mailer, net: Tcp, threads: Threads, clock: Clock)
-  direct(db, api, mail, net)
+        r#"fn main(db: Db, other: Db, api: Http, net: Tcp, threads: Threads, clock: Clock)
+  direct(db, api, net)
   through(db, api)
   stored(db, api)
   parallel(db, api, threads)
   nested(db, other, api)
-  outside(db, api, mail)
+  outside(db, api)
   library(db, api)
   asleep(db, clock)
 
-fn direct(db: Db, api: Http, mail: Mailer, net: Tcp)
+fn direct(db: Db, api: Http, net: Tcp)
   _a = db.transaction(tx =>
     _b = api.post("/", "x") // błąd: api.post w db.transaction: cała baza czekałaby na odpowiedź obcego serwera; zrób to przed transakcją albo po niej
     tx.save("docs", key: "a", value: 1)
@@ -29,7 +29,7 @@ fn direct(db: Db, api: Http, mail: Mailer, net: Tcp)
   _d = db.transaction(tx =>
     for x in tx.all<Int>("docs")
       if x > 1
-        _ = mail.send("a@example.com", "Temat", html"<b>Treść</b>") // błąd: mail.send w db.transaction: cała baza
+        net.push(to_bytes("x")) // błąd: net.push w db.transaction: cała baza
     _ = net.url()
     opened = net.open() as Bool or return 0 // błąd: net.open w db.transaction: cała baza
     return len(net.ask(to_bytes("x")) as Bytes or return 1) // błąd: net.ask w db.transaction: cała baza
@@ -93,7 +93,7 @@ fn inner(other: Db, api: Http)
   _b = other.transaction(o => o.save("docs", key: "b", value: 1))
 
 // Przed transakcją i po niej wolno, a jej wynik można wysłać.
-fn outside(db: Db, api: Http, mail: Mailer)
+fn outside(db: Db, api: Http)
   answers = ["a", "b"].map(x => api.get("/" + x))
   saved = db.transaction(tx =>
     tx.save("docs", key: "n", value: len(answers))

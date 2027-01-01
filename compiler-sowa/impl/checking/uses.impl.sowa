@@ -154,7 +154,8 @@ fn type_uses(s: Uses, shape: TypeExpr) -> Uses
     NamedType t =>
       var out = s
       if not names.is_type(s.env, t.name) && not has_key(s.env.variants, t.name)
-        out = told(out, t.line, Text(en: "unknown type " + t.name, pl: "nieznany typ " + t.name))
+        hint = dir_hint(s.env, t.name)
+        out = told(out, t.line, Text(en: "unknown type " + t.name + hint.en, pl: "nieznany typ " + t.name + hint.pl))
       out = types_uses(out, t.args)
       match t.cond
         NoExpr => return out

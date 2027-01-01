@@ -22,13 +22,14 @@ invoices/
     issuing.sowa               issue_invoice: od formularza do zapisanej faktury
     numbering.sowa             numery FV/2026/0001 nadawane w transakcji
     payments.sowa              mark_paid, pay_from_bank
-    sending.sowa               send_invoice: e-mail przez mail: Mailer
+    sending.sowa               send_invoice: e-mail przez bibliotekę mailer
     web.sowa                   aplikacja webowa: route, handle, strony HTML
     main.sowa                  main: jedyne miejsce, w którym program dostaje uprawnienia
   impl/                        ciała funkcji, pliki nazwane jak w src/, z .impl.sowa
     numbering.impl.sowa        ten plik człowiek czyta (jest w CODEOWNERS)
     ...
   tests/scenarios.test.sowa    testy z kilku kroków: wystawienie, płatność, strona i wysyłka
+  tests/fakes.test.sowa        odpowiada w testach zamiast serwera poczty
   docs/
     design.md                  ogólne zasady: kwoty, uprawnienia, błędy
     user/invoices.md           instrukcja dla użytkownika
@@ -44,9 +45,9 @@ invoices/
 |---|---|
 | `src/` i `impl/` | ten sam moduł w dwóch plikach: w `src/` specyfikacja bez ciał, w `impl/` ciała z powtórzoną linią `fn` |
 | `impl/sending.impl.sowa` | `subject`: prywatna funkcja pomocnicza, której nie ma w `src/` |
-| `impl/issuing.impl.sowa` | cała walidacja formularza przez `as ... or` i `try`; `db: Db, clock: Clock` w parametrach, bez `Mailer`; data z `clock.today()` |
-| `src/sending.sowa`, `sowa.toml` | wysyłka z `mail: Mailer` jako osobna funkcja (decyzja 003); adres serwera tylko w `[resources]` |
-| `src/main.sowa`, `sowa.toml` | `fn main(db: Db, clock: Clock, mail: Mailer, web: Server)`: runtime przekazuje zasoby z `[resources]` według nazwy parametru |
+| `impl/issuing.impl.sowa` | cała walidacja formularza przez `as ... or` i `try`; `db: Db, clock: Clock` w parametrach, bez `mail`; data z `clock.today()` |
+| `src/sending.sowa`, `sowa.toml` | wysyłka przez bibliotekę [mailer](https://github.com/sowalang/mailer) jako osobna funkcja (decyzja 003); adres serwera i nadawca tylko w `[resources]`, a `only` pozwala używać połączenia tylko bibliotece |
+| `src/main.sowa`, `sowa.toml` | `fn main(db: Db, clock: Clock, mail: Tcp, web: Server)`: runtime przekazuje zasoby z `[resources]` według nazwy parametru |
 | `src/web.sowa` | `Request` i `Response` jako zwykłe wartości; czysty `route` z przykładami; `handle` z kompletem uprawnień, a każdy adres z węższym zestawem (`get_invoice` tylko z `DbRead`) |
 | `impl/web.impl.sowa` | `match` na błędach zamienia je na odpowiedzi HTTP; strony z literałów `html"..."`, w których wstawiony tekst jest escapowany |
 | `src/numbering.sowa` | `last_invoice_seq(year, db: DbRead)`: funkcja, która tylko czyta, dostaje węższe uprawnienie |
@@ -72,6 +73,6 @@ Przykład używa kilku rzeczy, których nie ma jeszcze w [specyfikacji](../../do
 - moduły: tu wszystkie pliki w `src/` widzą się nawzajem bez importów,
 - zapis wywołań bibliotek spoza Sowy w `src/`,
 - transakcje (`db.transaction(tx => ...)`),
-- pełna lista operacji na wbudowanych uprawnieniach (`clock.today()`, `mail.send(...)`),
+- pełna lista operacji na wbudowanych uprawnieniach (`clock.today()`, `db.save(...)`),
 - plik `sowa.toml`,
 - w aplikacji webowej: `match` na kilku wartościach i na liście segmentów, `_` w `match`, odczyt formularza przez `as InvoiceForm`, literały `html"..."`, uprawnienie `Server`. Pełna lista w [rationale.md](../../docs/rationale.md#aplikacja-webowa).

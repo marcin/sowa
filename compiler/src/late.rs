@@ -1,4 +1,4 @@
-// Które kolekcje jedno zapytanie może zapisać po tym, jak coś wysłało przez Http, Mailer albo Tcp. Runtime
+// Które kolekcje jedno zapytanie może zapisać po tym, jak coś wysłało przez Http albo Tcp. Runtime
 // pilnuje tylko tych kolekcji, żeby dwa zapytania po przeczytaniu tej samej wartości nie wysłały tego
 // samego dwa razy. Wynik może zawierać za dużo, ale nigdy za mało.
 //

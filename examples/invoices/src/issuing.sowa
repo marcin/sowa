@@ -15,7 +15,7 @@ type IssueError = InvalidBuyer | InvalidNip | InvalidEmail | InvalidDiscount | E
 fn read_buyer(form: InvoiceForm) -> Buyer | IssueError
   desc Sprawdza dane nabywcy z formularza.
 
-// Db i Clock w parametrach, bez Mailer: wystawienie faktury niczego nie wysyła.
+// Db i Clock w parametrach, bez poczty: wystawienie faktury niczego nie wysyła.
 fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.status == Issued) | IssueError
   doc user/invoices.md#wystawianie-faktury
   why decisions/002-gapless-numbering.md

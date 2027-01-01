@@ -7,4 +7,4 @@ src  = "."
 # Zasoby, czyli jedyne uprawnienia, jakie program dostaje (main w 03_capabilities.sowa).
 [resources]
 db   = { type = "Db", url = "postgres://localhost/examples" }
-mail = { type = "Mailer", server = "smtp.firma.pl:587" }
+mail = { type = "Tcp", url = "smtp://smtp.webid.pl:587?from=biuro@webid.pl", only = ["mailer"] }

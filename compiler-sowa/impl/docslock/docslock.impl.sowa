@@ -133,7 +133,7 @@ fn symbol_mark(project: load.Project, env: names.Env, name: String) -> Mark
   for t in env.type_list
     if has_variant(t.decl.body, name)
       return type_mark(type_text(t.decl))
-  for union in ["Method", "MailError", "FileError"]
+  for union in ["Method", "FileError"]
     match names.builtin_union(union)
       List variants =>
         if contains(variants, name)

@@ -274,7 +274,7 @@ impl<'a> Low<'a> {
             _ => None,
         };
         d.s(&mut self.data, &e.key).s(&mut self.data, &get("type").unwrap_or_default());
-        for k in ["url", "now", "seed", "seed_env", "listen", "token_env", "server", "from", "login_env", "ca", "dir", "input", "cors"] {
+        for k in ["url", "now", "seed", "seed_env", "listen", "token_env", "login_env", "ca", "dir", "input", "cors"] {
             let v = match (k, e.value.get(k)) {
                 ("seed", Some(toml::Value::Int(n))) => Some(n.to_string()),
                 _ => get(k),
