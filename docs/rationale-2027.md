@@ -118,12 +118,11 @@ Odrzucone:
 ### Następne kroki
 
 1. **Kilka procesów serwera**, każdy na swoim rdzeniu i z tą samą bazą. Zwykłe zapytania też korzystałyby wtedy z wielu rdzeni. Trudność: pilnowanie kluczy musi wtedy działać między procesami.
-2. **Zadania w tle zapisane w bazie.** Wysłanie e-maila albo faktury nie musi trzymać przeglądarki. Zadanie zapisuje się razem z danymi, przeżywa restart i jest ponawiane. Ponawianie wymaga, żeby druga strona rozpoznała powtórkę, bo inaczej drugie `post` wystawi drugą fakturę.
+2. **Zadania w tle zapisane w bazie.** Robi to biblioteka [`sojob`](#biblioteka-sojob-2027-01-02). Wysłanie e-maila albo faktury nie musi trzymać przeglądarki. Zadanie zapisuje się razem z danymi, przeżywa restart i jest ponawiane. Ponawianie wymaga, żeby druga strona rozpoznała powtórkę, bo inaczej drugie `post` wystawi drugą fakturę.
 
 ### Otwarte pytania
 
 - **Testy.** Jak w `tests/` zapisać „drugi klik w czasie wysyłki”? Dziś sprawdzają to tylko testy kompilatora.
-- **Zadania w tle.** Jak wyglądają w kodzie? Czy kolejka jest zwykłą kolekcją aplikacji, którą widać w `src/`, czy Sowa trzyma ją sama?
 
 ## Literał obok kwoty w liście na oba typy (2027-01-01)
 
@@ -1134,3 +1133,53 @@ To nie wraca do odrzuconej [najnowszej pasującej wersji](rationale.md#bibliotek
 
 - Gdy autor pomyli numer, `sowa update` weźmie zmianę, która psuje program. Pokażą to `sowa check` i `sowa review`, a stare wersje wracają po cofnięciu zmian w `sowa.toml`.
 - W 0.x każda nowa funkcja zwiększa środkową liczbę, więc `sowa update` podnosi wtedy tylko do poprawek.
+
+## Biblioteka `sojob` (2027-01-02)
+
+**Stan: pierwsza wersja** jest w [sowalang/sojob](https://github.com/sowalang/sojob). Zadania leżą w tabeli PostgreSQL, a wykonuje je osobny proces.
+
+### Problem
+
+Wysłanie faktury do KSeF trwa kilka sekund i czasem się nie udaje. Gdy robi to strona, użytkownik czeka, a po błędzie musi pamiętać, żeby spróbować jeszcze raz. Gdy program padnie między zapisem faktury a wysyłką, nikt się o tym nie dowie.
+
+### Jak to robią inni
+
+Porównaliśmy kilkanaście bibliotek. W Rails 8 nowe aplikacje dostają [Solid Queue](https://github.com/rails/solid_queue), które trzyma zadania w bazie, a nie w Redisie.
+
+| Co | Kto tak robi | `sojob` |
+|---|---|---|
+| zadanie i dane w jednej transakcji | [River](https://github.com/riverqueue/river), [Oban](https://github.com/oban-bg/oban), Solid Queue, gdy ma tę samą bazę | tak, `add` to zapytanie do transakcji aplikacji |
+| wynik i koniec zadania w jednej transakcji | River (`JobCompleteTx`) | tak, `done` przyjmuje zmiany aplikacji |
+| `for update skip locked`: każdy proces bierze inne zadanie i nie czeka na innych | River, Oban, Solid Queue, [pgmq](https://github.com/pgmq/pgmq) | tak |
+| spóźniony proces niczego nie zapisze | River, [Absurd](https://github.com/earendil-works/absurd) | tak, przez numer zabrania `claim` |
+| aplikacja sama pyta o zadanie | Absurd, pgmq | tak, bo Sowa nie ma typu funkcji |
+| 15–25 prób z coraz dłuższą przerwą | River, Oban, [Sidekiq](https://github.com/sidekiq/sidekiq) | 15 prób przez ok. 1,5 doby |
+| koniec bez dalszych prób | River (`JobCancel`), Oban (`:cancel`) | `give_up` |
+| budzenie przez `LISTEN`/`NOTIFY` | [GoodJob](https://github.com/bensheldon/good_job), [Graphile Worker](https://github.com/graphile/worker) | nie, pytanie co sekundę |
+
+### Decyzja
+
+- **Biblioteka, a nie kompilator.** Według [reguły](#http-w-kompilatorze-czy-w-bibliotece-2027-01-01) wystarczy jej `Tcp`, które dostaje od aplikacji.
+- **Kolejka to jedna tabela `sojob_jobs`** w bazie aplikacji. Tylko wtedy zadanie i dane mogą być w jednej transakcji.
+- **Pętla jest w aplikacji:** `next`, a potem `done`, `failed` albo `give_up`. Czytający widzi w kodzie, co się dzieje po błędzie.
+- **Rodzaje zadań to warianty** (`SendInvoice(number: Int) | SendReminder(number: Int)`) zapisane w JSON-ie, więc `match` pilnuje, że każdy ma swój kod.
+- **Jeden klucz to jedno zadanie, a ponowne `add` nie gubi zmiany.** Gdy zadanie trwa, po zakończeniu uruchamia się jeszcze raz. Koszt: drugie kliknięcie „wyślij” w trakcie wysyłania też uruchamia je drugi raz.
+- **`key` i `request` dla obcych serwerów.** Zadanie może wykonać się dwa razy, więc serwer musi rozpoznać powtórkę. `key` służy do rzeczy, które mają się stać raz, a `request` do takich, które się powtarzają.
+- **Zadanie, które za każdym razem zabija proces, też ma limit prób.** Liczymy zabrania, a nie zgłoszone błędy.
+
+### Odrzucone
+
+| Wariant | Dlaczego nie |
+|---|---|
+| ponowne `add` nic nie robi, gdy klucz już jest | gubi zmianę, która przyszła w trakcie pracy. W próbie z 20 kluczami straciło ją 9. Graphile Worker nazywa taki tryb `unsafe_dedupe` |
+| ponowne `add` zawsze dodaje drugie zadanie | dwa procesy robiłyby naraz to samo dla jednego klucza |
+| rozpoznawanie spóźnionego procesu po numerze próby | `retry` liczy próby od nowa, więc stary proces mógł skończyć cudze zadanie |
+| blokady doradcze (advisory locks), jak w GoodJob | trzymają się połączenia i nie działają z PgBouncerem w trybie transakcyjnym |
+| zapis każdego kroku, jak w [DBOS](https://github.com/dbos-inc/dbos-transact-py) i [Temporal](https://github.com/temporalio/temporal) | trzeba znać zasady, według których kod po restarcie wznawia się w środku. Kroki da się zrobić przez `add` w `done` |
+| kolejka jako kolekcja w `src/` aplikacji | każdy program pisałby sam te same zapytania, a o pomyłkę łatwo |
+
+### Otwarte pytania
+
+- **Testy aplikacji.** Atrapa bazy musi znać treść zapytań `sojob`. Czy biblioteka powinna dać gotowe odpowiedzi dla `postgres.fake`?
+- **Zadania o stałej porze**, np. codziennie o 6:00, i zadania z opóźnieniem.
+- **Praca w procesie serwera.** Dziś potrzebny jest drugi proces. Po `web.serve` program nie może robić nic innego.

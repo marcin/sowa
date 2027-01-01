@@ -640,7 +640,7 @@ fn load(ids: List<Int>, ksef: Http, threads: Threads) -> List<Invoice>
 - **Gdy lambda używa czegoś, co w wątkach jeszcze nie działa**, np. `Map` albo `sort_by`, elementy liczą się po kolei. `sowa build` o tym ostrzega: `uwaga: impl/main.impl.sowa:3: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: sort_by (w funkcji rank)`.
 - **W programie z `Server` obliczenia idą na innych rdzeniach, a serwer obsługuje w tym czasie inne zapytania.** Dzieje się tak także przy liście z jednym elementem: `threads.map([year], y => report(y, rows))`. Czeka tylko to zapytanie, które zawołało `threads.map` ([co jeszcze warto wiedzieć](optimizing-programs.md#długie-liczenie-w-serwerze)).
 
-Zadania w tle, kolejki i liczenie na karcie graficznej to [plan](rationale.md#wątki-2026-12-31), a nie obecny język. Przykład: [examples/primes](../examples/primes/).
+Zadania w tle w pamięci programu, kolejki między wątkami i liczenie na karcie graficznej to [plan](rationale.md#wątki-2026-12-31), a nie obecny język. Zadania, które mają przeżyć restart, zapisuje w bazie biblioteka [`sojob`](https://github.com/sowalang/sojob). Przykład: [examples/primes](../examples/primes/).
 
 #### Baza
 
@@ -1553,7 +1553,7 @@ Te pomysły padły, ale nie są jeszcze rozpisane. Szczegóły w [rationale.md](
 
 - zapytania o program (`query callers(charge) where takes Http`)
 - pochodzenie kodu (`@origin(agent: ..., reviewed: false)`) i polityki wdrożeń
-- zadania w tle, kolejki i liczenie na karcie graficznej ([plan](rationale.md#wątki-2026-12-31))
+- zadania w tle w pamięci programu, kolejki między wątkami i liczenie na karcie graficznej ([plan](rationale.md#wątki-2026-12-31))
 - procesy z supervisorem i obserwowalnym stanem, w stylu Erlanga
 - kompilacja do kodu maszynowego: kierunek to liczenie referencji jak w Koce i Roc, bez borrow checkera
 - aplikacja webowa: serwer, formularze, HTML (przykład [fakturownia_web](../examples/fakturownia_web/))
