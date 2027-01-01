@@ -2,14 +2,14 @@
 
 type Total = Money(α >= 0 && α <= 999999999)
 
-fn summary(total: Money(α >= 0 && α <= 999999999), currency: in_words.Currency) -> String
-  return "Do zapłaty: " + to_string(total) + " " + symbol(currency) + " (słownie: " + in_words.amount_in(total, currency) + ")"
+fn summary(total: Money(α >= 0 && α <= 999999999), currency: slownie.Currency) -> String
+  return "Do zapłaty: " + to_string(total) + " " + symbol(currency) + " (słownie: " + slownie.amount_in(total, currency) + ")"
 
-fn symbol(currency: in_words.Currency) -> String
+fn symbol(currency: slownie.Currency) -> String
   match currency
-    in_words.Pln => return "zł"
-    in_words.Eur => return "€"
-    in_words.Usd => return "$"
+    slownie.Pln => return "zł"
+    slownie.Eur => return "€"
+    slownie.Usd => return "$"
 
 fn main(terminal: Terminal)
   terminal.write("Kwota: ")
@@ -18,6 +18,6 @@ fn main(terminal: Terminal)
     Money m =>
       total = m as Total or return terminal.write_error("kwota spoza zakresu\n")
       terminal.write("Waluta (PLN, EUR, USD): ")
-      match in_words.currency(terminal.read_line())
-        in_words.UnknownCurrency => terminal.write_error("nie znam tej waluty\n")
-        in_words.Currency c => terminal.write(summary(total, c) + "\n")
+      match slownie.currency(terminal.read_line())
+        slownie.UnknownCurrency => terminal.write_error("nie znam tej waluty\n")
+        slownie.Currency c => terminal.write(summary(total, c) + "\n")

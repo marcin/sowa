@@ -122,6 +122,7 @@ fn builtin_kinds(name: String) -> List<List<String>>
     "sqrt" => return [["Int", "Float"]]
     "to_text" => return [["Bytes"]]
     "to_hex" => return [["Bytes"]]
+    "slice" => return [["Bytes"], ["Int"], ["Int"]]
     "len" => return [["String", "List", "Map", "Bytes"]]
     "at" => return [["List", "Bytes"], ["Int"]]
     "replace_at" => return [["List", "Bytes"], ["Int"]]

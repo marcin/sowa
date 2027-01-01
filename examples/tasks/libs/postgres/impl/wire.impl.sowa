@@ -1,0 +1,39 @@
+fn int32(n: Int(α >= 0 && α <= 4294967295)) -> Bytes
+  return bytes([shift_right(n, 24), bit_and(shift_right(n, 16), 255), bit_and(shift_right(n, 8), 255), bit_and(n, 255)])
+
+fn int16(n: Int(α >= 0 && α <= 65535)) -> Bytes
+  return bytes([shift_right(n, 8), bit_and(n, 255)])
+
+fn int32_at(b: Bytes, i: Int) -> Int
+  return shift_left(at(b, i), 24) + shift_left(at(b, i + 1), 16) + shift_left(at(b, i + 2), 8) + at(b, i + 3)
+
+fn message(kind: String, body: Bytes) -> Bytes
+  return to_bytes(kind) + int32(len(body) + 4) + body
+
+// Opis: liczba kolumn w 2 bajtach, a przy każdej nazwa, bajt 0 i 18 bajtów, z których od 7. stoi numer typu.
+fn columns(head: Bytes) -> List<Column>
+  var out = []
+  var i = 2
+  while i < len(head)
+    var end = i
+    while at(head, end) != 0
+      end = end + 1
+    out = out + [Column(name: shown(slice(head, i, end)), kind: int32_at(head, end + 7))]
+    i = end + 19
+  return out
+
+fn shown(b: Bytes) -> String
+  return to_text(b) as String or return "?"
+
+fn unhex(data: Bytes, from: Int, to: Int) -> Bytes
+  var out = []
+  var i = from
+  while i < to
+    out = out + [hex_digit(at(data, i)) * 16 + hex_digit(at(data, i + 1))]
+    i = i + 2
+  return bytes(out)
+
+fn hex_digit(b: Int) -> Int
+  if b >= 97
+    return b - 87
+  return b - 48

@@ -1,7 +1,6 @@
-# Najmniejszy program, który używa biblioteki.
+# Program z biblioteką z gita. Linię w [libraries] dopisało: sowa add https://github.com/sowalang/slownie
 [project]
 name = "amount"
 
-# Kod wołany jako in_words.funkcja(...), a typy pisane jako in_words.Typ. Biblioteka jest czysta: nie ma dostępu do terminala.
 [libraries]
-in_words = { path = "../in_words" }
+slownie = { git = "https://github.com/sowalang/slownie", version = "1.0.0", hash = "sha384-c7b58ffb52048966e3ba89fb6f23905ae59b96fd065f5ed5f7d8a2e35aeca63383082e988d89e681cc72b605e95ed3b1" }

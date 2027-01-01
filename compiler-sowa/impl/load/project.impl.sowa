@@ -183,6 +183,7 @@ fn read_project(root: String, first_id: Int, files: Files) -> Read | LoadError
   for key in ["src", "impl", "tests"]
     dir = clean(setting(toml, key, key))
     read = read_sources(read, under(root, dir), dir, key, files)
+  read = with_helpers(read)
   docs = read_docs(root, docs_dir, read.next_id, files)
   if len(read.diags) > 0
     return NotLoaded(diags: read.diags)
@@ -190,7 +191,7 @@ fn read_project(root: String, first_id: Int, files: Files) -> Read | LoadError
     root: root, name: setting(toml, "name", "app"), toml: toml, src_dir: src_dir, impl_dir: impl_dir, docs_dir: docs_dir,
     tests_dir: tests_dir, files: read.files, tests: read.tests, docs: docs.docs,
     codeowners: read_rules([".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"], root, files),
-    gitattributes: read_rules([".gitattributes"], root, files), libs: [], lib_files: [], dirs: [], cases: cases.cases,
+    libs: [], lib_files: [], dirs: [], cases: cases.cases,
     kinds: static_kinds(toml, impl_dir, root, files), rust: NoRust
   )
   attached = with_main_resources(try attach_dirs(project))
@@ -261,6 +262,28 @@ fn read_sources(before: Sources, place: String, dir: String, key: String, files:
       NotText => out = out with diags: out.diags + [Diag(file: path, line: 0, message: read_error(path, NotText, files))]
       FileError e => out = out with diags: out.diags + [Diag(file: path, line: 0, message: read_error(under(place, name), e, files))]
   return out
+
+// Funkcje z ciałem z tests/, np. atrapa serwera. Są zwykłym kodem, tylko program ich nie woła, więc przechodzą
+// do osobnych plików w files. W tests zostają testy funkcji z src/ i bloki `test`.
+fn with_helpers(read: Sources) -> Sources
+  var known = empty_map()
+  for f in read.files
+    for p in item_places(f)
+      known = put(known, names.full(f, p.name), true)
+  var helpers = []
+  var tests = []
+  for f in read.tests
+    own = f.items.filter(i => is_helper(known, f, i))
+    if len(own) > 0
+      helpers = helpers + [f with is_impl: true, items: own, tests: []]
+    tests = tests + [f with items: f.items.filter(i => not is_helper(known, f, i))]
+  return read with files: read.files + helpers, tests: tests
+
+// Ciało funkcji, która jest już w src/ albo w impl/, zgłosi check.
+fn is_helper(known: Map<String, Bool>, file: SourceFile, item: Item) -> Bool
+  match item
+    FnDecl d => return d.body is Body && not has_key(known, names.full(file, d.name))
+    TypeDecl => return false
 
 // Ścieżka z sowa.toml bez `./` na początku: tak stoi w komunikatach.
 fn clean(dir: String) -> String
@@ -418,7 +441,9 @@ fn dir_problems(project: Project) -> List<Diag>
     d = names.dir_of(f)
     root = root_dir(project, f)
     if len(split(f.module, "/")) > 2
-      out = out + [Diag(file: f.path, line: 0, message: "w " + root + "/ jest tylko jeden poziom katalogów; przenieś plik do " + root + "/" + d + "/")]
+      // Ten sam plik jest też wśród testów, niżej.
+      if not f.is_test
+        out = out + [Diag(file: f.path, line: 0, message: "w " + root + "/ jest tylko jeden poziom katalogów; przenieś plik do " + root + "/" + d + "/")]
     else if d != "" && not contains(dirs, d)
       if not good_name(d)
         message = "nazwa katalogu " + names.quote(d) + " musi składać się z małych liter a-z, cyfr i _, bo stoi w kodzie przed kropką"
@@ -439,6 +464,8 @@ fn dir_problems(project: Project) -> List<Diag>
   return out
 
 fn root_dir(project: Project, file: SourceFile) -> String
+  if file.is_test
+    return project.tests_dir
   if file.is_impl
     return project.impl_dir
   return project.src_dir
@@ -596,13 +623,13 @@ fn add_library(before: Libraries, project: Project, entry: TomlEntry, files: Fil
 
 fn add_copies(all: Libraries, key: String, read: LibraryRead, own: Names, place: String) -> Libraries
   lib = read.library
-  // Tak nazywa się biblioteka w kodzie: `in_words` albo `rust.gzip`.
+  // Tak nazywa się biblioteka w kodzie: `slownie` albo `rust.gzip`.
   var code_name = key
   if lib.proj.rust is not NoRust
     code_name = "rust." + key
   var copies = all.lib_files
   var builtin = all.builtin
-  for f in lib.proj.files + lib.proj.lib_files
+  for f in lib.proj.files.filter(x => not x.is_test) + lib.proj.lib_files
     copy = untested(f) with path: lib.path + "/" + f.path, is_lib: true, module: code_name + "." + f.module
     for n in file_nodes(copy)
       match n
@@ -805,9 +832,8 @@ fn is_library(project: Project) -> Bool
 fn not_library(project: Project) -> String
   if len(project.files.filter(f => has_main(f))) > 0
     return "ma funkcję main, więc to program"
-  for s in ["resources", "resources.test"]
-    if has_key(project.toml, s)
-      return "ma [" + s + "], a biblioteka nie ma zasobów"
+  if has_key(project.toml, "resources")
+    return "ma [resources], a biblioteka nie ma zasobów"
   if len(project.files.filter(f => is_main_file(project, f))) == 0
     return "nie ma " + project.src_dir + "/" + project.name + ".sowa z tym, co biblioteka udostępnia"
   return ""
@@ -836,8 +862,9 @@ fn library_rules(project: Project) -> List<Diag>
       match item
         FnDecl d =>
           for p in d.params
-            if is_cap_type(p.shape)
-              message = "biblioteka nie może jeszcze brać uprawnień, a " + p.name + " ma typ " + names.type_text(p.shape)
+            problem = library_cap(project, p.shape)
+            if problem != ""
+              message = problem + ", a " + p.name + " ma typ " + names.type_text(p.shape)
               out = out + [Diag(file: f.path, line: p.line, message: message)]
         TypeDecl => _ = item
   out = out + rust_rules(project)
@@ -852,6 +879,19 @@ fn library_rules(project: Project) -> List<Diag>
             out = out + [Diag(file: f.path, line: t.line, message: message)]
         _ => _ = n
   return out
+
+// Dlaczego biblioteka nie może wziąć takiego parametru; pusty tekst, gdy może. Każde z dozwolonych uprawnień
+// prowadzi pod jeden adres z sowa.toml aplikacji albo tylko czyta zegar. Db dawałoby bibliotece wszystkie
+// tabele naraz, a kodu w Ruście Sowa nie sprawdza, więc nie dostaje on żadnych.
+fn library_cap(project: Project, shape: TypeExpr) -> String
+  allowed = ["Http", "Tcp", "Clock"]
+  if not is_cap_type(shape)
+    return ""
+  if project.rust is not NoRust
+    return "biblioteka w Ruście nie może brać uprawnień"
+  if contains(allowed, names.type_text(shape))
+    return ""
+  return "biblioteka może brać tylko " + join(allowed, ", ")
 
 fn is_cap_type(shape: TypeExpr) -> Bool
   match shape
@@ -869,7 +909,8 @@ fn with_literals(read: Read) -> Project
   var checked = bodies
   if len(project.files) == 0
     checked = []
-  found = checking.money_literals(names.build(project.files + project.lib_files), all, checked)
+  env = names.build(project.files + project.lib_files)
+  found = checking.money_literals(env, checking.scenery(env, project), all, checked)
   pass = Literals(money: found.money, int_float: found.int_float, int_money: found.int_money)
   docs = change_docs(pass, project.docs)
   return project with files: project.files.map(f => change_file(pass, f)), tests: project.tests.map(f => change_file(pass, f)), docs: docs

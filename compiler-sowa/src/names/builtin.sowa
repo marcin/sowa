@@ -17,7 +17,7 @@ type BuiltinTry
   error: String
 
 type IoMethod
-  desc Parametry i człony wyniku metody Terminal, Files, ExecutableFiles, Window albo Speaker.
+  desc Parametry i człony wyniku metody Terminal, Files, ExecutableFiles, Window, Speaker albo Tcp.
 
   params: List<String>
   result: List<String>
@@ -49,6 +49,9 @@ fn cap_methods(cap: String) -> List<String>
 fn list_methods() -> List<String>
 
 fn io_method(cap: String, method: String) -> IoMethod | NoKey
+
+fn changes() -> List<String>
+  desc Warianty, które mówią, że metoda coś zmieniła. Wyniku z takim wariantem nie wolno zgubić.
 
 fn db_method(method: String) -> List<String> | NoKey
   desc Parametry metody Db i DbRead.

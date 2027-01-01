@@ -486,6 +486,75 @@ fn jeden_znak_w_duzym_tekscie() {
     one("szukanie", SEARCH);
 }
 
+// Bytes doklejane wprost i przez funkcję, która do nich tylko dopisuje, też powstają w wątkach.
+const BYTES: &str = r#"
+fn with_number(out: Bytes, n: Int) -> Bytes
+  if n % 3 == 0
+    return out
+  return out + to_bytes(to_string(n)) + to_bytes(",")
+
+fn numbers(count: Int) -> Bytes
+  var out = bytes([])
+  var i = 0
+  while i < count
+    out = with_number(out, i * 7919)
+    out = out + bytes([bit_and(i, 63) + 32])
+    i = i + 1
+  return out
+
+fn sizes(all: Bytes, count: Int) -> List<String>
+  var out = []
+  var i = 0
+  while i < count
+    out = out + [part(all, i)]
+    i = i + 1
+  return out
+
+fn part(all: Bytes, from: Int) -> String
+  return to_json(to_text(slice(all, from, from + 5)) as String or "?")
+
+fn main(terminal: Terminal)
+  all = numbers(3000)
+  terminal.write((to_text(all) as String or "?") + "\n")
+  terminal.write(join(sizes(all, 3000), "") + "\n")
+"#;
+
+#[test]
+fn bajty_w_petli() {
+    let code = one("petle_bajty", BYTES);
+    assert_eq!(code.matches("par::each(").count(), 2, "{code}");
+}
+
+// Skrót liczony runda po rundzie nigdy nie trafi na wcześniejszy stan, więc dzielenie tylko by go spowolniło.
+const CHAIN: &str = r#"
+type State
+  a: Int
+  b: Int
+
+fn mixed(s: State, n: Int) -> State
+  var t = s
+  for k in [1, 2, 3, 4, 5, 6, 7, 8]
+    t = State(a: bit_and(t.b * 31 + k, 65535), b: bit_xor(t.a, n))
+  return t
+
+fn rounds(count: Int) -> State
+  var s = State(a: 1, b: 2)
+  var i = 0
+  while i < count
+    s = mixed(s, i)
+    i = i + 1
+  return s
+
+fn main(terminal: Terminal)
+  terminal.write(to_json(rounds(5000)) + "\n")
+"#;
+
+#[test]
+fn lancuch_liczb_zostaje_w_jednym_watku() {
+    let code = one("petle_lancuch", CHAIN);
+    assert!(!code.contains("par::each"), "{code}");
+}
+
 // Pętle z dużą listą w stanie. Kawałek, który ją zmienia, musi mieć własną kopię, więc przy podziale pamięć
 // rosła kiedyś razem z liczbą kawałków: 114 GB zamiast 6 GB przy budowaniu indeksu wyszukiwania.
 const BIG: &str = r#"

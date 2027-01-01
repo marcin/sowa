@@ -80,7 +80,7 @@ fn with_pending(found: List<Pending>, p: Pending) -> List<Pending>
 fn links(project: load.Project) -> List<Link>
   var out = []
   for f in project.files
-    if not f.is_impl
+    if not f.is_impl || f.is_test
       out = out + own_links(f.header, f.path)
       for item in f.items
         match item

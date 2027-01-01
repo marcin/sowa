@@ -1,4 +1,4 @@
-desc Pliki .md z docs/ oraz CODEOWNERS i .gitattributes.
+desc Pliki .md z docs/ oraz CODEOWNERS.
 
 type ReadDoc
   desc Plik z docs/, a next_id to pierwszy wolny Expr.id.

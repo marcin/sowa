@@ -13,7 +13,7 @@ Przykład, jak wygląda PR, w którym agent AI napisał całą aplikację, a cz�
 > - Wystawienie i wysyłka to dwa kroki ([decyzja 001](docs/decisions/001-ksef-separate-step.md)). Wystawienie nie ma `Http`.
 > - Numer nadaje się w transakcji razem z zapisem, bez luk (`impl/storage.impl.sowa`).
 > - Ponowna wysyłka zakłada, że ksef.pl dla tego samego numeru zwraca ten sam numer KSeF ([decyzja 002](docs/decisions/002-resending.md)). To założenie jest w atrapie `ksef_fake`. Do potwierdzenia: dokumentacja ksef.pl tego nie opisuje.
-> - Testy: 26 przykładów, 4 `property`, 1 `proof`, 2 bloki `sowa` w instrukcji. Wszystkie na `[resources.test]`, bez sieci.
+> - Testy: 24 przykłady, 4 `property`, 1 `proof`, 2 bloki `sowa` w instrukcji i 2 testy atrapy. Wszystkie na `[resources.test]`, bez sieci.
 > - Poza zakresem: logowanie, CSRF, korekty, prawdziwy format FA.
 
 ## Wynik `sowa review`
@@ -23,24 +23,23 @@ Prawdziwy wynik kompilatora dla PR, który dodaje ten katalog, przy pustym `docs
 ```
 $ sowa review --base main --mutate
 
-Specyfikacja (src/, docs/, sowa.toml): nowy projekt, 19 zmian, reszta zwykła
+Specyfikacja (src/, docs/, tests/, sowa.toml): nowy projekt, 18 zmian, reszta zwykła
 
-  [1] uprawnienie     db                sowa.toml:14          nowy zasób Db: sqlite:fakturownia.db
-  [2] uprawnienie     clock             sowa.toml:15          nowy zasób Clock
-  [3] uprawnienie     ksef              sowa.toml:19          nowy zasób Http: https://ksef.example/api, token z KSEF_TOKEN
-  [4] uprawnienie     web               sowa.toml:20          nowy zasób Server: nasłuch 0.0.0.0:8080
-  [5] uprawnienie     find_invoice      src/storage.sowa:13   nowa funkcja z DbRead (db: sqlite:fakturownia.db)
-  [6] uprawnienie     get_invoice       src/web.sowa:50       nowa funkcja z DbRead (db: sqlite:fakturownia.db)
-  [7] uprawnienie     get_list          src/web.sowa:43       nowa funkcja z DbRead (db: sqlite:fakturownia.db)
-  [8] uprawnienie     handle            src/web.sowa:37       nowa funkcja z Db, Clock, Http (db: sqlite:fakturownia.db, clock, ksef: https://ksef.example/api)
-  [9] uprawnienie     issue_invoice     src/issuing.sowa:42   nowa funkcja z Db, Clock (db: sqlite:fakturownia.db, clock)
- [10] uprawnienie     list_invoices     src/storage.sowa:16   nowa funkcja z DbRead (db: sqlite:fakturownia.db)
- [11] uprawnienie     main              src/main.sowa:4       nowa funkcja z Db, Clock, Http, Server (db: sqlite:fakturownia.db, clock, ksef: https://ksef.example/api, web: 0.0.0.0:8080)
- [12] uprawnienie     mark_sent         src/storage.sowa:22   nowa funkcja z Db (db: sqlite:fakturownia.db)
- [13] uprawnienie     post_invoice      src/web.sowa:46       nowa funkcja z Db, Clock (db: sqlite:fakturownia.db, clock)
- [14] uprawnienie     post_ksef         src/web.sowa:52       nowa funkcja z Db, Clock, Http (db: sqlite:fakturownia.db, clock, ksef: https://ksef.example/api)
- [15] uprawnienie     save_new_invoice  src/storage.sowa:8    nowa funkcja z Db (db: sqlite:fakturownia.db)
- [16] uprawnienie     send_to_ksef      src/ksef.sowa:37      nowa funkcja z Http, Db, Clock (ksef: https://ksef.example/api, db: sqlite:fakturownia.db, clock)
+  [1] uprawnienie     db                sowa.toml:12          nowy zasób Db: sqlite:fakturownia.db
+  [2] uprawnienie     ksef              sowa.toml:16          nowy zasób Http: https://ksef.example/api, token z KSEF_TOKEN
+  [3] uprawnienie     web               sowa.toml:17          nowy zasób Server: nasłuch 0.0.0.0:8080
+  [4] uprawnienie     find_invoice      src/storage.sowa:13   nowa funkcja z DbRead (db: sqlite:fakturownia.db)
+  [5] uprawnienie     get_invoice       src/web.sowa:50       nowa funkcja z DbRead (db: sqlite:fakturownia.db)
+  [6] uprawnienie     get_list          src/web.sowa:43       nowa funkcja z DbRead (db: sqlite:fakturownia.db)
+  [7] uprawnienie     handle            src/web.sowa:37       nowa funkcja z Db, Clock, Http (db: sqlite:fakturownia.db, clock, ksef: https://ksef.example/api)
+  [8] uprawnienie     issue_invoice     src/issuing.sowa:42   nowa funkcja z Db, Clock (db: sqlite:fakturownia.db, clock)
+  [9] uprawnienie     list_invoices     src/storage.sowa:16   nowa funkcja z DbRead (db: sqlite:fakturownia.db)
+ [10] uprawnienie     main              src/main.sowa:4       nowa funkcja z Db, Clock, Http, Server (db: sqlite:fakturownia.db, clock, ksef: https://ksef.example/api, web: 0.0.0.0:8080)
+ [11] uprawnienie     mark_sent         src/storage.sowa:22   nowa funkcja z Db (db: sqlite:fakturownia.db)
+ [12] uprawnienie     post_invoice      src/web.sowa:46       nowa funkcja z Db, Clock (db: sqlite:fakturownia.db, clock)
+ [13] uprawnienie     post_ksef         src/web.sowa:52       nowa funkcja z Db, Clock, Http (db: sqlite:fakturownia.db, clock, ksef: https://ksef.example/api)
+ [14] uprawnienie     save_new_invoice  src/storage.sowa:8    nowa funkcja z Db (db: sqlite:fakturownia.db)
+ [15] uprawnienie     send_to_ksef      src/ksef.sowa:37      nowa funkcja z Http, Db, Clock (ksef: https://ksef.example/api, db: sqlite:fakturownia.db, clock)
 
       DbRead (db) mają tylko: find_invoice, list_invoices, get_list, get_invoice
       Db (db) mają tylko: issue_invoice, send_to_ksef, main, save_new_invoice, mark_sent, handle, post_invoice, post_ksef
@@ -48,16 +47,18 @@ Specyfikacja (src/, docs/, sowa.toml): nowy projekt, 19 zmian, reszta zwykła
       Http (ksef) mają tylko: send_to_ksef, main, handle, post_ksef
       Server (web) ma tylko: main
 
- [17] usunięty test   db                sowa.toml:26          nowy zasób testowy Db: w pamięci
- [18] usunięty test   clock             sowa.toml:27          nowy zasób testowy Clock: zegar zatrzymany na 2026-09-27T10:00:00
- [19] usunięty test   ksef              sowa.toml:28          nowy zasób testowy Http: atrapa ksef_fake
-      zwykłe: 26 typów, 16 czystych funkcji, 26 example, 4 property, 1 proof, 2 bloki sowa w docs/
+ [16] usunięty test   db                sowa.toml:23          nowy zasób testowy Db: w pamięci
+ [17] usunięty test   clock             sowa.toml:24          nowy zasób testowy Clock: zegar zatrzymany na 2026-09-27T10:00:00
+ [18] usunięty test   ksef              sowa.toml:25          nowy zasób testowy Http: atrapa ksef_fake
+      zwykłe: 26 typów, 15 czystych funkcji, 24 example, 4 property, 1 proof, 2 bloki sowa w docs/, 2 testy w tests/
 
-Kod (impl/): 8 plików, 313 linii.
-      do przeczytania (CODEOWNERS): impl/ksef_fake.impl.sowa (12 linii), impl/storage.impl.sowa (40 linii)
+Funkcje do testów (tests/), do przeczytania: ksef_fake (tests/ksef_fake.test.sowa:5)
+
+Kod (impl/): 7 plików, 301 linii.
+      do przeczytania (CODEOWNERS): impl/storage.impl.sowa (40 linii)
       reszta nie wymaga przeglądu
       warunki wyniku: 11 udowodnionych, 2 sprawdzane w runtime (format_number, save_new_invoice)
-      mutacje wykryte przez testy: 23 z 35
+      mutacje wykryte przez testy: 22 z 34
       przeżyły, bo żaden test ich nie wykrywa:
         impl/invoice.impl.sowa:5   line_net: 2 → 3
         impl/invoice.impl.sowa:13  totals: 2 → 3
@@ -84,10 +85,10 @@ Opisy do przejrzenia (docs.lock):
 
 Najpierw uruchamia aplikację (`sowa run --fake ksef examples/fakturownia_web`, potem http://localhost:8080) i przechodzi cały przepływ: formularz z błędną ilością, poprawna faktura, wysyłka, drugi klik. Potem czyta wynik od góry:
 
-1. **Zasoby [1]–[4].** Czy program ma łączyć się tylko z tą bazą i z ksef.pl. `web` nasłuchuje na `0.0.0.0:8080`, a aplikacja nie ma logowania ([poza zakresem](docs/design.md#poza-zakresem)). Tu człowiek decyduje, czy to ma być `127.0.0.1`.
+1. **Zasoby [1]–[3].** Czy program ma łączyć się tylko z tą bazą i z ksef.pl. `web` nasłuchuje na `0.0.0.0:8080`, a aplikacja nie ma logowania ([poza zakresem](docs/design.md#poza-zakresem)). Tu człowiek decyduje, czy to ma być `127.0.0.1`.
 2. **Kto ma `Http`.** Linia „Http (ksef) mają tylko” pokazuje jeden łańcuch: `main`, `handle`, `post_ksef`, `send_to_ksef`. `post_invoice` i `issue_invoice` go nie mają, więc wystawienie niczego nie wysyła, i to bez czytania `impl/`.
-3. **Kto ma `Db`, a kto `DbRead` [5]–[16].** Strony, które tylko pokazują (`get_list`, `get_invoice`), nie zapiszą niczego.
-4. **Atrapa [19].** Czyta 12 linii `impl/ksef_fake.impl.sowa` i potwierdza założenie z decyzji 002 albo je odrzuca. Tego żaden solver nie rozstrzygnie, bo dotyczy cudzego serwera.
+3. **Kto ma `Db`, a kto `DbRead` [4]–[15].** Strony, które tylko pokazują (`get_list`, `get_invoice`), nie zapiszą niczego.
+4. **Atrapa [18].** Jest wymieniona pod listą jako „do przeczytania”. Człowiek czyta `tests/ksef_fake.test.sowa` i potwierdza założenie z decyzji 002 albo je odrzuca. Tego żaden solver nie rozstrzygnie, bo dotyczy cudzego serwera.
 5. **Numeracja.** Czyta `impl/storage.impl.sowa`: licznik i faktura w jednej transakcji.
 6. **Mutacje.** Nie czyta kodu, tylko listę mutantów, które przeżyły. `vat_percent: 8 → 9` znaczy, że żaden przykład nie liczy stawki 8% ani 5% (w `src/types.sowa` są tylko 23% i 0%). `next_seq: 1 → 2` w linii 27 znaczy, że żaden test nie wystawia dwóch faktur po kolei, więc skok numeru o 2 przeszedłby niezauważony. Takie luki człowiek odsyła agentowi jako brakujące `example` w `src/`. Warunki wyniku bez dowodu (`format_number`, `save_new_invoice`) sprawdza runtime, a pierwszy także `sowa test` na losowych danych. `save_new_invoice` ma `Db`, więc losowych danych nie dostaje.
 7. **Opisy.** Czyta sekcje z listy, a potem uruchamia `sowa review --confirm-docs`. Polecenie zapisuje w `docs.lock` bieżące hashe z jego adresem z `git config user.email`. Commit z `docs.lock` idzie do tego samego PR.
@@ -102,8 +103,8 @@ Potem agent „przy okazji” zmienia atrapę, żeby 422 zwracała też dla pust
 
 ```
 błąd: specyfikacja zmieniła się po zatwierdzeniu (zatwierdzone na 8c41d0e)
-        impl/ksef_fake.impl.sowa
+        tests/ksef_fake.test.sowa: usunięte albo zmienione ciało ksef_fake
       potrzebne ponowne zatwierdzenie PR
 ```
 
-Przy ponownym zatwierdzeniu `sowa review --base 8c41d0e` pokazuje tylko tę zmianę, w kategorii „usunięty test” („zmienione ciało atrapy”), bo zmiana atrapy zmienia to, wobec czego przechodzą istniejące testy.
+Przy ponownym zatwierdzeniu `sowa review --base 8c41d0e` pokazuje tylko tę zmianę, w kategorii „usunięty test” („zmieniona funkcja do testów”), bo zmiana atrapy zmienia to, wobec czego przechodzą istniejące testy.

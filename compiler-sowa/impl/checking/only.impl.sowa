@@ -29,7 +29,7 @@ fn check_list(s: State, project: load.Project, e: load.TomlEntry, value: load.To
   only = module_names(value)
   if len(only) == 0
     return err_in(s, "sowa.toml", e.line, start + " musi być listą modułów, np. [\"main\"]")
-  known = project.files.map(f => f.module)
+  known = project.files.filter(f => not f.is_test).map(f => f.module) + project.libs.map(l => l.name)
   var out = s
   for m in only
     if not contains(known, m)
@@ -163,9 +163,10 @@ fn method_flow(flow: Flow, m: MethodCall, line: Int) -> Flow
   if name == ""
     return args_flow(expr_flow(flow, m.object), m.args)
   var out = flow
-  if not contains(flow.only, flow.file.module)
+  module = module_of(flow.file)
+  if not contains(flow.only, module)
     start = name + "." + m.name + ": zasobu " + flow.resource + " można używać tylko w " + join(flow.only, ", ")
-    end = flow.file.module + "; wywołaj funkcję stamtąd i przekaż jej " + name
+    end = module + "; wywołaj funkcję stamtąd i przekaż jej " + name
     message = start + " (only w sowa.toml), a to moduł " + end
     out = out with s: err_in(out.s, flow.file.path, line, message)
   if m.name != "transaction"
@@ -173,6 +174,15 @@ fn method_flow(flow: Flow, m: MethodCall, line: Int) -> Flow
   for a in m.args
     out = expr_flow(out with names: flow.names + lambda_names(a.value), a.value) with names: flow.names
   return out
+
+// Biblioteka liczy się cała, pod nazwą, która stoi w kodzie przed kropką.
+fn module_of(file: SourceFile) -> String
+  if not file.is_lib
+    return file.module
+  parts = split(file.module, ".")
+  if len(parts) > 2 && at(parts, 0) == "rust"
+    return "rust." + at(parts, 1)
+  return at(parts, 0)
 
 fn lambda_names(e: Expr) -> List<String>
   match e.kind

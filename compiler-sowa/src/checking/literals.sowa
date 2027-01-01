@@ -9,12 +9,14 @@ type Literals
   int_float: Map<Int, Bool>
   int_money: Map<Int, Bool>
 
-fn money_literals(env: names.Env, files: List<SourceFile>, docs: List<List<Stmt>>) -> Literals
+fn money_literals(env: names.Env, caps: List<Param>, files: List<SourceFile>, docs: List<List<Stmt>>) -> Literals
   desc
-    files to pliki projektu, a po nich pliki z tests/. docs to bloki kodu z docs/ (pusta lista, gdy projekt
-    nie ma plików w src/ ani w impl/).
+    caps to zasoby widoczne w przykładach (scenery). files to pliki projektu, a po nich pliki z tests/.
+    docs to bloki kodu z docs/ (pusta lista, gdy projekt nie ma plików w src/ ani w impl/).
 
 fn no_literals() -> Literals
 
-fn scenery(env: names.Env) -> List<Param>
-  desc Zasoby z main: są widoczne w przykładach, w testach i w blokach w docs/.
+fn scenery(env: names.Env, project: load.Project) -> List<Param>
+  desc
+    Zasoby widoczne w przykładach, w testach i w blokach w docs/: parametry main, a w bibliotece jej
+    [resources.test].

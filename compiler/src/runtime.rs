@@ -3153,7 +3153,7 @@ fn plain(b: &[u8]) -> usize {
     i + b[i..].iter().position(|&c| c < 0x20 || c == b'"' || c == b'\\').unwrap_or(b.len() - i)
 }
 
-// Nazwa typu, wariantu albo funkcji bez nazwy biblioteki: `Pln` dla `in_words.Pln`.
+// Nazwa typu, wariantu albo funkcji bez nazwy biblioteki: `Pln` dla `slownie.Pln`.
 pub fn own_name(n: &str) -> &str {
     n.rsplit_once('.').map_or(n, |(_, x)| x)
 }
@@ -3477,7 +3477,7 @@ pub fn init_builtins() {
     defnamed("FileError", tunion(vec![tvar("NoFile"), tvar("FileRefused")]));
     for n in [
         "Get", "Post", "Put", "Patch", "Delete", "HttpError", "DbError", "NoRow", "NotANumber", "NotADate", "Sent", "MailRejected", "MailTimeout", "NoKey",
-        "NotText", "FileSaved", "NoFile", "FileRefused", NO_VALUE, NO_FIELD,
+        "NotText", "FileSaved", "NoFile", "FileRefused", "TcpError", "TlsStarted", NO_VALUE, NO_FIELD,
     ] {
         defvar(n, None);
     }
@@ -3602,7 +3602,10 @@ fn same(d: &Ty, v: &V) -> Option<bool> {
     match d {
         Ty::Var(_) | Ty::Rec(..) => Some(is(d, v)),
         Ty::Prim(P::Float) if matches!(v, V::Int(_)) => None,
-        Ty::Prim(p) if *p != P::Money => Some(prim_is(*p, v)),
+        Ty::Prim(p) if *p != P::Money || !prim_is(*p, v) => Some(prim_is(*p, v)),
+        Ty::List(_) if !matches!(v, V::List(_)) => Some(false),
+        Ty::Map(..) if !matches!(v, V::Map(_)) => Some(false),
+        Ty::Refine(b, ..) if same(b, v) == Some(false) => Some(false),
         Ty::Ref(n, t) => same(known(n, t).ok()?, v),
         Ty::Named(_, t) => same(t, v),
         Ty::Union(a) => {
@@ -5264,6 +5267,9 @@ pub fn b_parse_date(x: V) -> R {
 pub fn b_to_string(x: V) -> R {
     Ok(s(&disp(&x)))
 }
+pub fn text_json(t: &str) -> Str {
+    Str::new(&js_quote(t))
+}
 pub fn b_to_json(x: V) -> R {
     Ok(s(&json(&x)?))
 }
@@ -6025,6 +6031,46 @@ pub fn b_to_text(x: V) -> R {
 pub fn b_to_hex(x: V) -> R {
     Ok(s(&hex(&bytes_of(&x, "to_hex")?)))
 }
+// Bajty od `from` do `to`; bajt o indeksie `to` już się nie liczy.
+#[inline(always)]
+fn part(b: &[u8], from: i64, to: i64) -> Result<&[u8], Ctl> {
+    match b.get(index(from)..index(to)) {
+        Some(x) => Ok(x),
+        None => Err(part_err(from, to, b.len())),
+    }
+}
+#[cold]
+#[inline(never)]
+fn part_err(from: i64, to: i64, n: usize) -> Ctl {
+    Ctl::Type(format!("slice: od {} do {} wychodzi poza bajty o długości {}", from, to, n))
+}
+pub fn slice_(b: &[u8], from: i64, to: i64) -> Result<Rc<Vec<u8>>, Ctl> {
+    Ok(Rc::new(part(b, from, to)?.to_vec()))
+}
+pub fn slice_text(b: &[u8], from: i64, to: i64) -> Result<Option<Str>, Ctl> {
+    let b = part(b, from, to)?;
+    // SAFETY: utf8_all sprawdza to samo, co std::str::from_utf8.
+    Ok(utf8_all(b).then(|| Str::new(unsafe { std::str::from_utf8_unchecked(b) })))
+}
+pub fn text_(b: &Rc<Vec<u8>>) -> Option<Str> {
+    text_of(b)
+}
+// a + slice(b, from, to)
+pub fn add_part(mut a: Rc<Vec<u8>>, b: &[u8], from: i64, to: i64) -> Result<Rc<Vec<u8>>, Ctl> {
+    Rc::make_mut(&mut a).extend_from_slice(part(b, from, to)?);
+    Ok(a)
+}
+// a + to_bytes(t)
+pub fn add_text(mut a: Rc<Vec<u8>>, t: &str) -> Rc<Vec<u8>> {
+    Rc::make_mut(&mut a).extend_from_slice(t.as_bytes());
+    a
+}
+pub fn b_slice(b: V, from: V, to: V) -> R {
+    match (&b, &from, &to) {
+        (V::Bytes(b), V::Int(from), V::Int(to)) => Ok(V::Bytes(slice_(b, *from, *to)?)),
+        _ => terr(format!("slice działa na Bytes i dwóch indeksach, a dostał {}, {} i {}", show(&b), show(&from), show(&to))),
+    }
+}
 // i_* działa na liczbach o typie znanym w kompilacji, b_* na wartościach V.
 #[cold]
 #[inline(never)]
@@ -6123,6 +6169,7 @@ pub enum Cap {
     ExecutableFiles(Box<dyn FilesApi>),
     Window(Box<dyn WindowApi>),
     Speaker(Box<dyn SpeakerApi>),
+    Tcp(Box<dyn TcpApi>),
     // threads.map rozpisuje generator, więc wartość nic nie niesie.
     Threads,
 }
@@ -6140,6 +6187,7 @@ impl Cap {
             Cap::ExecutableFiles(_) => "ExecutableFiles",
             Cap::Window(_) => "Window",
             Cap::Speaker(_) => "Speaker",
+            Cap::Tcp(_) => "Tcp",
             Cap::Threads => "Threads",
         }
     }
@@ -8715,6 +8763,7 @@ pub struct Spec {
     pub server: Option<&'static str>,
     pub from: Option<&'static str>,
     pub login_env: Option<&'static str>,
+    pub ca: Option<&'static str>,
     pub dir: Option<&'static str>,
     pub args: Option<&'static [&'static str]>,
     pub input: Option<&'static str>,
@@ -8730,6 +8779,7 @@ pub fn maker(ty: &str) -> (&'static str, fn(&Spec) -> R) {
         "Mailer" => ("mk_mailer", mk_mailer),
         "Window" => ("mk_window", mk_window),
         "Speaker" => ("mk_speaker", mk_speaker),
+        "Tcp" => ("mk_tcp", mk_tcp),
         #[cfg(not(sowa_mini))]
         "Server" => ("mk_server", mk_server),
         #[cfg(not(sowa_mini))]
@@ -9888,6 +9938,987 @@ fn http_send(url: &str, token_env: Option<&str>, method: &str, path: &str, body:
     mk("HttpResponse", vec![("status", V::Int(code as i64)), ("body", s(&String::from_utf8_lossy(&out)))])
 }
 
+// ---------- Tcp: połączenie z jednym serwerem ----------
+//
+// Runtime zna tylko bajty: łączy się, szyfruje i pamięta połączenie między wywołaniami. Protokół, np.
+// Postgresa, jest w bibliotece w Sowie. Jeden zasób to jedno połączenie, a kod zna je tylko przez `dyn`, tak jak okno.
+pub trait TcpApi {
+    fn call(&self, name: &str, a: V, b: V) -> R;
+}
+
+// Adres z [resources]: `postgres://jan@127.0.0.1:5432/sklep`. Dla Tcp liczy się serwer i port, resztę czyta biblioteka.
+pub struct TcpUrl<'a> {
+    pub user: Option<&'a str>,
+    pub host: &'a str,
+    pub port: u16,
+}
+pub fn tcp_url(url: &str) -> Option<TcpUrl<'_>> {
+    let (scheme, rest) = url.split_once("://")?;
+    let good = |b: u8| b.is_ascii_graphic();
+    if scheme.is_empty() || !scheme.bytes().all(|b| b.is_ascii_lowercase()) || !rest.bytes().all(good) {
+        return None;
+    }
+    let rest = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let (user, at) = match rest.rsplit_once('@') {
+        Some((u, a)) => (Some(u), a),
+        None => (None, rest),
+    };
+    let (host, port) = at.rsplit_once(':')?;
+    let inner = host.strip_prefix('[').and_then(|h| h.strip_suffix(']'));
+    if host.is_empty() || inner.is_none() && host.contains([':', '[', ']']) || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(TcpUrl { user, host: inner.unwrap_or(host), port: port.parse().ok().filter(|p| *p > 0)? })
+}
+
+// Adres atrapy, która nie podaje swojego.
+const TCP_FAKE: &str = "test://test@localhost:1/test";
+
+pub fn mk_tcp(sp: &Spec) -> R {
+    let api: Box<dyn TcpApi> = match (sp.fake, sp.url) {
+        (Some(fake), url) => Box::new(FakeTcp { fake, url: url.unwrap_or(TCP_FAKE), open: Cell::new(false), sent: Default::default() }),
+        (None, Some(url)) => tcp::new(sp, url)?,
+        (None, None) => return terr("Tcp: brak url ani fake w sowa.toml"),
+    };
+    Ok(V::Cap(Rc::new(Cap::Tcp(api))))
+}
+
+fn tcp_fail(url: &str, why: &str) -> R {
+    eprintln!("[sowa] {}: {}", url, why);
+    Ok(vsing("TcpError"))
+}
+
+// Atrapa z [resources.test]: funkcja, która na wysłane bajty daje odpowiedź. Jest czysta, więc nie wie, co
+// wysłano wcześniej. Dlatego nic tu nie jest zapamiętane i biblioteka za każdym razem wysyła całość.
+struct FakeTcp {
+    fake: &'static dyn Fn(V) -> R,
+    url: &'static str,
+    open: Cell<bool>,
+    // Bajty z `push`, które czekają na `ask`.
+    sent: RefCell<Vec<u8>>,
+}
+impl TcpApi for FakeTcp {
+    fn call(&self, name: &str, a: V, _: V) -> R {
+        match name {
+            "url" => Ok(s(self.url)),
+            "login" => Ok(s("test:test")),
+            "needs_tls" => Ok(V::Bool(false)),
+            "open" => Ok(V::Bool(!self.open.replace(true))),
+            "push" => {
+                self.sent.borrow_mut().extend_from_slice(&bytes_of(&a, "tcp.push")?);
+                Ok(V::Unit)
+            }
+            "ask" => {
+                let mut all = std::mem::take(&mut *self.sent.borrow_mut());
+                if all.is_empty() {
+                    return (self.fake)(a);
+                }
+                all.extend_from_slice(&bytes_of(&a, "tcp.ask")?);
+                (self.fake)(V::Bytes(Rc::new(all)))
+            }
+            "nonce" => Ok(V::Bytes(Rc::new(vec![7; TCP_NONCE]))),
+            "recall" => Ok(V::Bytes(Rc::new(vec![]))),
+            "more" => tcp_fail(self.url, "atrapa nie ma więcej danych"),
+            "start_tls" => tcp_fail(self.url, "atrapa nie ma szyfrowania"),
+            "close" => {
+                self.open.set(false);
+                self.sent.borrow_mut().clear();
+                Ok(V::Unit)
+            }
+            _ => Ok(V::Unit),
+        }
+    }
+}
+const TCP_NONCE: usize = 24;
+
+#[cfg(not(all(unix, not(sowa_mini))))]
+mod tcp {
+    use super::*;
+    pub fn new(_: &Spec, _: &'static str) -> Result<Box<dyn TcpApi>, Ctl> {
+        Err(Ctl::Type("Tcp działa tylko na macOS i Linuksie".into()))
+    }
+}
+#[cfg(all(unix, not(sowa_mini)))]
+mod tcp {
+    use super::*;
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::os::fd::AsRawFd;
+    use std::time::Duration;
+
+    // Tyle najwyżej trwa połączenie i każde czekanie, dopóki biblioteka nie skończy pierwszej rozmowy. Potem czeka
+    // bez końca, bo zapytanie może długo liczyć, a zerwane połączenie wykrywa keepalive.
+    const WAIT: u64 = 10;
+    const LINUX: bool = cfg!(target_os = "linux");
+    const PEEK: c_int = 2;
+    const DONTWAIT: c_int = if LINUX { 0x40 } else { 0x80 };
+    // Zapis do zerwanego połączenia ma dać błąd, a nie sygnał. Na macOS ustawia to już std.
+    const NOSIGNAL: c_int = if LINUX { 0x4000 } else { 0 };
+    const POLLIN: i16 = 1;
+    const POLLOUT: i16 = 4;
+    // Porcja do odczytu: rośnie, gdy serwer wysyła dużo naraz.
+    const SMALL: usize = 16 << 10;
+    const LARGE: usize = 1 << 20;
+
+    #[repr(C)]
+    struct PollFd {
+        fd: c_int,
+        events: i16,
+        got: i16,
+    }
+    unsafe extern "C" {
+        fn recv(fd: c_int, to: *mut u8, n: usize, flags: c_int) -> isize;
+        fn send(fd: c_int, from: *const u8, n: usize, flags: c_int) -> isize;
+        #[cfg(target_os = "linux")]
+        fn poll(fds: *mut PollFd, n: std::ffi::c_ulong, ms: c_int) -> c_int;
+        #[cfg(not(target_os = "linux"))]
+        fn poll(fds: *mut PollFd, n: u32, ms: c_int) -> c_int;
+        fn setsockopt(fd: c_int, level: c_int, name: c_int, v: *const c_int, n: u32) -> c_int;
+        fn getentropy(to: *mut [u64; 2], n: usize) -> c_int;
+    }
+
+    type Res<T> = Result<T, String>;
+
+    // Szyfrowanie nie dotyka gniazda: `wire.got` to bajty od serwera, a `wire.out` bajty do wysłania.
+    #[derive(Default)]
+    pub struct Wire {
+        pub got: Vec<u8>,
+        pub at: usize,
+        pub out: Vec<u8>,
+    }
+    pub trait Tls {
+        fn wire(&mut self) -> &mut Wire;
+        // true: uzgodnione, false: potrzeba więcej bajtów od serwera.
+        fn handshake(&mut self) -> Res<bool>;
+        fn write(&mut self, data: &[u8]) -> Res<()>;
+        // Dopisuje do `to` wszystko, co da się już odszyfrować. false: serwer skończył rozmowę.
+        fn read(&mut self, to: &mut Vec<u8>) -> Res<bool>;
+    }
+
+    struct Conn {
+        sock: TcpStream,
+        tls: Option<Box<dyn Tls>>,
+        // Poprzednia odpowiedź jest przeczytana do końca (`done`), więc następna będzie na następne pytanie.
+        ready: bool,
+        // Pierwsza rozmowa się skończyła.
+        settled: bool,
+        size: usize,
+        // To, co przyszło w czasie `push`, i błąd, o którym powie dopiero `ask` albo `more`.
+        early: Vec<u8>,
+        broken: Option<String>,
+        known: std::collections::HashMap<String, Rc<Vec<u8>>>,
+    }
+
+    struct Tcp {
+        url: &'static str,
+        host: &'static str,
+        port: u16,
+        login_env: Option<&'static str>,
+        ca: Option<&'static str>,
+        conn: RefCell<Option<Conn>>,
+    }
+
+    pub fn new(sp: &Spec, url: &'static str) -> Result<Box<dyn TcpApi>, Ctl> {
+        let Some(u) = tcp_url(url) else { return Err(Ctl::Type(format!("Tcp: {} nie jest adresem z portem", url))) };
+        Ok(Box::new(Tcp { url, host: u.host, port: u.port, login_env: sp.login_env, ca: sp.ca, conn: RefCell::new(None) }))
+    }
+
+    fn os_error() -> String {
+        std::io::Error::last_os_error().to_string()
+    }
+    fn interrupted() -> bool {
+        std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+    }
+    fn would_block() -> bool {
+        std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+    }
+
+    impl Conn {
+        fn open(host: &str, port: u16) -> Res<Conn> {
+            let all = (host, port).to_socket_addrs().map_err(|e| format!("nie ma takiego serwera ({})", e))?;
+            let mut why = "nie ma takiego serwera".to_string();
+            for a in all {
+                match TcpStream::connect_timeout(&a, Duration::from_secs(WAIT)) {
+                    Ok(sock) => {
+                        let _ = sock.set_nodelay(true);
+                        let _ = sock.set_read_timeout(Some(Duration::from_secs(WAIT)));
+                        keep_alive(sock.as_raw_fd());
+                        return Ok(Conn { sock, tls: None, ready: false, settled: false, size: SMALL, early: vec![], broken: None, known: Default::default() });
+                    }
+                    Err(e) => why = format!("brak połączenia ({})", e),
+                }
+            }
+            Err(why)
+        }
+
+        // Bezczynne połączenie, na którym nic nie czeka. Serwer mógł je w międzyczasie zamknąć, zwykle z ostatnią
+        // wiadomością, a wtedy trzeba połączyć się od nowa.
+        fn quiet(&mut self) -> bool {
+            if self.tls.as_mut().is_some_and(|t| t.wire().at < t.wire().got.len()) {
+                return false;
+            }
+            let mut b = 0u8;
+            loop {
+                let n = unsafe { recv(self.sock.as_raw_fd(), &mut b, 1, PEEK | DONTWAIT) };
+                if n >= 0 {
+                    return false;
+                }
+                if !interrupted() {
+                    return would_block();
+                }
+            }
+        }
+
+        // Jeden odczyt. Zwraca liczbę bajtów; 0 tylko z DONTWAIT, gdy nic nie przyszło.
+        fn receive(&mut self, to: &mut Vec<u8>, flags: c_int) -> Res<usize> {
+            to.reserve(self.size);
+            loop {
+                // SAFETY: reserve dało co najmniej `size` bajtów za końcem wektora.
+                let n = unsafe { recv(self.sock.as_raw_fd(), to.as_mut_ptr().add(to.len()), self.size, flags) };
+                if n > 0 {
+                    let n = n as usize;
+                    unsafe { to.set_len(to.len() + n) };
+                    self.size = if n == self.size { (n * 4).min(LARGE) } else if n < self.size / 8 { (self.size / 2).max(SMALL) } else { self.size };
+                    return Ok(n);
+                }
+                if n == 0 {
+                    return Err("serwer zamknął połączenie".into());
+                }
+                if interrupted() {
+                    continue;
+                }
+                if would_block() {
+                    return if flags & DONTWAIT != 0 { Ok(0) } else { Err(format!("serwer nie odpowiedział w {} s", WAIT)) };
+                }
+                return Err(format!("połączenie przerwane ({})", os_error()));
+            }
+        }
+
+        // Wysyła wszystko. Gdy serwer nie nadąża czytać, bo sam ma już dużo do wysłania, odbiera to w tym czasie:
+        // inaczej obie strony czekałyby na siebie bez końca.
+        fn push(&mut self, data: &[u8], got: &mut Vec<u8>) -> Res<()> {
+            // macOS pomija DONTWAIT przy wysyłaniu, więc gniazdo nie czeka wcale. Małe pytanie zawsze mieści się w buforze.
+            let long = data.len() > SMALL;
+            if long {
+                self.sock.set_nonblocking(true).map_err(|e| format!("połączenie przerwane ({})", e))?;
+            }
+            let sent = self.push_all(data, got);
+            if long {
+                self.sock.set_nonblocking(false).map_err(|e| format!("połączenie przerwane ({})", e))?;
+            }
+            sent
+        }
+
+        fn push_all(&mut self, mut data: &[u8], got: &mut Vec<u8>) -> Res<()> {
+            let fd = self.sock.as_raw_fd();
+            while !data.is_empty() {
+                let n = unsafe { send(fd, data.as_ptr(), data.len(), DONTWAIT | NOSIGNAL) };
+                if n >= 0 {
+                    data = &data[n as usize..];
+                } else if would_block() {
+                    let mut p = PollFd { fd, events: POLLIN | POLLOUT, got: 0 };
+                    if unsafe { poll(&mut p, 1, -1) } < 0 && !interrupted() {
+                        return Err(format!("połączenie przerwane ({})", os_error()));
+                    }
+                    if p.got & POLLIN != 0 {
+                        self.receive(got, DONTWAIT)?;
+                    }
+                } else if !interrupted() {
+                    return Err(format!("połączenie przerwane ({})", os_error()));
+                }
+            }
+            Ok(())
+        }
+
+        // Wysyła to, co szyfrowanie ma do wysłania.
+        fn flush(&mut self, tls: &mut dyn Tls) -> Res<()> {
+            let out = std::mem::take(&mut tls.wire().out);
+            let mut got = vec![];
+            let done = self.push(&out, &mut got);
+            tls.wire().got.extend_from_slice(&got);
+            done
+        }
+
+        // Wysyła i nie czeka na odpowiedź.
+        fn send_ahead(&mut self, data: &[u8]) -> Res<()> {
+            self.ready = false;
+            match self.tls.take() {
+                None => {
+                    let mut got = std::mem::take(&mut self.early);
+                    let sent = self.push(data, &mut got);
+                    self.early = got;
+                    sent
+                }
+                Some(mut t) => {
+                    t.write(data)?;
+                    let sent = self.flush(&mut *t);
+                    self.tls = Some(t);
+                    sent
+                }
+            }
+        }
+
+        fn ask(&mut self, data: &[u8]) -> Res<Vec<u8>> {
+            self.ready = false;
+            if let Some(why) = self.broken.take() {
+                return Err(why);
+            }
+            let mut got = std::mem::take(&mut self.early);
+            match self.tls.take() {
+                None => {
+                    self.push(data, &mut got)?;
+                    if got.is_empty() {
+                        self.receive(&mut got, 0)?;
+                    }
+                }
+                Some(mut t) => {
+                    if !data.is_empty() {
+                        t.write(data)?;
+                    }
+                    loop {
+                        self.flush(&mut *t)?;
+                        let open = t.read(&mut got)?;
+                        if !got.is_empty() {
+                            break;
+                        }
+                        if !open {
+                            return Err("serwer zamknął połączenie".into());
+                        }
+                        self.receive(&mut t.wire().got, 0)?;
+                    }
+                    self.tls = Some(t);
+                }
+            }
+            Ok(got)
+        }
+
+        fn start_tls(&mut self, host: &str, ca: Option<&str>) -> Res<()> {
+            self.ready = false;
+            let pem = match ca {
+                Some(path) => Some(certificates(path)?),
+                None => None,
+            };
+            let mut t = tls(host, pem)?;
+            loop {
+                let done = t.handshake();
+                // Także po błędzie: serwer dowiaduje się, dlaczego połączenia nie będzie.
+                let sent = self.flush(&mut *t);
+                if done? {
+                    sent?;
+                    break;
+                }
+                sent?;
+                self.receive(&mut t.wire().got, 0)?;
+            }
+            self.tls = Some(t);
+            Ok(())
+        }
+    }
+
+    // Sprawdza milczące połączenie po 30 s, a potem co 10 s. Po trzech próbach bez odpowiedzi uznaje je za zerwane.
+    fn keep_alive(fd: c_int) {
+        let (level, on) = if LINUX { (1, 9) } else { (0xffff, 8) };
+        let times = if LINUX { [(4, 30), (5, 10), (6, 3)] } else { [(0x10, 30), (0x101, 10), (0x102, 3)] };
+        let set = |level: c_int, name: c_int, v: c_int| unsafe { setsockopt(fd, level, name, &v, 4) };
+        set(level, on, 1);
+        for (name, v) in times {
+            set(6, name, v);
+        }
+    }
+
+    // Certyfikaty z pliku PEM, każdy jako DER.
+    fn certificates(path: &str) -> Res<Vec<Vec<u8>>> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("nie da się przeczytać ca = {:?} ({})", path, e))?;
+        let mut out = vec![];
+        for part in text.split("-----BEGIN CERTIFICATE-----").skip(1) {
+            let body = part.split("-----END CERTIFICATE-----").next().unwrap_or("");
+            out.push(unbase64(body).ok_or_else(|| format!("{} ma zepsuty certyfikat", path))?);
+        }
+        if out.is_empty() { Err(format!("w {} nie ma certyfikatu", path)) } else { Ok(out) }
+    }
+    fn unbase64(t: &str) -> Option<Vec<u8>> {
+        let (mut out, mut bits, mut n) = (vec![], 0u32, 0);
+        for b in t.bytes().filter(|b| !b.is_ascii_whitespace() && *b != b'=') {
+            let x = match b {
+                b'A'..=b'Z' => b - b'A',
+                b'a'..=b'z' => b - b'a' + 26,
+                b'0'..=b'9' => b - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => return None,
+            };
+            bits = bits << 6 | x as u32;
+            n += 6;
+            if n >= 8 {
+                n -= 8;
+                out.push((bits >> n) as u8);
+            }
+        }
+        Some(out)
+    }
+
+    fn tls(host: &str, ca: Option<Vec<Vec<u8>>>) -> Res<Box<dyn Tls>> {
+        #[cfg(all(target_os = "macos", not(sowa_openssl)))]
+        return mac_tls::new(host, ca);
+        #[cfg(any(not(target_os = "macos"), sowa_openssl))]
+        return openssl::new(host, ca);
+    }
+
+    // Ten komputer: dane nie wychodzą do sieci, więc nie trzeba ich szyfrować.
+    fn local(host: &str) -> bool {
+        host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
+    }
+
+    impl Tcp {
+        fn needs_tls(&self) -> bool {
+            self.ca.is_some() || !local(self.host)
+        }
+
+        fn login(&self) -> Res<String> {
+            match self.conn.borrow().as_ref() {
+                None => return Err("najpierw tcp.open(), potem tcp.login()".into()),
+                Some(c) if c.tls.is_none() && self.needs_tls() => return Err("hasło może wyjść tylko szyfrowanym połączeniem".into()),
+                _ => {}
+            }
+            let Some(name) = self.login_env else { return Ok(String::new()) };
+            match std::env::var(name) {
+                Ok(v) if v.contains(':') => Ok(v),
+                Ok(_) => Err(format!("zmienna {} musi mieć postać użytkownik:hasło", name)),
+                Err(_) => Err(format!("brak zmiennej {} z loginem (użytkownik:hasło)", name)),
+            }
+        }
+
+        fn open(&self) -> Res<bool> {
+            let mut conn = self.conn.borrow_mut();
+            if conn.as_mut().is_some_and(|c| c.ready && c.quiet()) {
+                return Ok(false);
+            }
+            // Stare połączenie zamyka się przed otwarciem nowego: serwer może mieć limit połączeń.
+            *conn = None;
+            *conn = Some(Conn::open(self.host, self.port)?);
+            Ok(true)
+        }
+
+        // Działanie na otwartym połączeniu. Po błędzie nie wiadomo, co jeszcze przyjdzie, więc połączenie znika.
+        fn with<T>(&self, f: impl FnOnce(&mut Conn) -> Res<T>) -> Res<T> {
+            let mut conn = self.conn.borrow_mut();
+            let Some(c) = conn.as_mut() else { return Err("połączenie jest zamknięte; najpierw tcp.open()".into()) };
+            let out = f(c);
+            if out.is_err() {
+                *conn = None;
+            }
+            out
+        }
+    }
+
+    impl TcpApi for Tcp {
+        fn call(&self, name: &str, a: V, b: V) -> R {
+            let bytes = |v: Vec<u8>| V::Bytes(Rc::new(v));
+            let out = match name {
+                "url" => return Ok(s(self.url)),
+                "needs_tls" => return Ok(V::Bool(self.needs_tls())),
+                "nonce" => {
+                    let mut b = vec![0; TCP_NONCE];
+                    // SAFETY: getentropy zapisuje podaną liczbę bajtów.
+                    return if unsafe { getentropy(b.as_mut_ptr().cast(), TCP_NONCE) } == 0 { Ok(bytes(b)) } else { terr("system nie dał losowych bajtów") };
+                }
+                "login" => self.login().map(|t| s(&t)),
+                "open" => {
+                    out_flush();
+                    self.open().map(V::Bool)
+                }
+                "ask" => {
+                    let data = bytes_of(&a, "tcp.ask")?;
+                    // To, co program wypisał, ma być widać, zanim zacznie czekać.
+                    out_flush();
+                    self.with(|c| c.ask(&data)).map(bytes)
+                }
+                "push" => {
+                    let data = bytes_of(&a, "tcp.push")?;
+                    if let Some(c) = self.conn.borrow_mut().as_mut().filter(|c| c.broken.is_none()) {
+                        c.broken = c.send_ahead(&data).err();
+                    }
+                    return Ok(V::Unit);
+                }
+                "more" => self.with(|c| c.ask(&[])).map(bytes),
+                "start_tls" => self.with(|c| c.start_tls(self.host, self.ca)).map(|_| vsing("TlsStarted")),
+                "recall" => {
+                    let key = st(&a, "tcp.recall")?;
+                    let conn = self.conn.borrow();
+                    let known = conn.as_ref().and_then(|c| c.known.get(&*key));
+                    return Ok(V::Bytes(known.cloned().unwrap_or_default()));
+                }
+                "remember" => {
+                    let (key, value) = (st(&a, "tcp.remember")?, bytes_of(&b, "tcp.remember")?);
+                    if let Some(c) = self.conn.borrow_mut().as_mut() {
+                        c.known.insert(key.to_string(), value);
+                    }
+                    return Ok(V::Unit);
+                }
+                "done" => {
+                    if let Some(c) = self.conn.borrow_mut().as_mut() {
+                        c.ready = true;
+                        if !std::mem::replace(&mut c.settled, true) {
+                            let _ = c.sock.set_read_timeout(None);
+                        }
+                    }
+                    return Ok(V::Unit);
+                }
+                _ => {
+                    *self.conn.borrow_mut() = None;
+                    return Ok(V::Unit);
+                }
+            };
+            match out {
+                Ok(v) => Ok(v),
+                Err(why) => tcp_fail(self.url, &why),
+            }
+        }
+    }
+
+    // Funkcje z biblioteki systemowej, wczytanej dopiero przy pierwszym szyfrowanym połączeniu.
+    macro_rules! library {
+        ($name:ident { $($f:ident: $sym:ident($($a:ty),*) $(-> $r:ty)?;)* }) => {
+            struct $name { $($f: unsafe extern "C" fn($($a),*) $(-> $r)?,)* }
+            impl $name {
+                fn load(files: &[&CStr]) -> Option<$name> {
+                    unsafe {
+                        let h = files.iter().map(|f| dlopen(f.as_ptr(), 2)).find(|h| !h.is_null())?;
+                        Some($name { $($f: {
+                            let p = dlsym(h, concat!(stringify!($sym), "\0").as_ptr() as *const c_char);
+                            if p.is_null() {
+                                return None;
+                            }
+                            std::mem::transmute::<*mut u8, unsafe extern "C" fn($($a),*) $(-> $r)?>(p)
+                        },)* })
+                    }
+                }
+            }
+        };
+    }
+
+    type Ptr = *mut u8;
+
+    // TLS na macOS: Secure Transport z systemu, TLS 1.2. Certyfikat i nazwę serwera sprawdza system.
+    #[cfg(all(target_os = "macos", not(sowa_openssl)))]
+    mod mac_tls {
+        use super::*;
+
+        library!(Security {
+            create: SSLCreateContext(Ptr, c_int, c_int) -> Ptr;
+            set_io: SSLSetIOFuncs(Ptr, Io, IoOut) -> c_int;
+            set_conn: SSLSetConnection(Ptr, *mut Wire) -> c_int;
+            set_name: SSLSetPeerDomainName(Ptr, *const u8, usize) -> c_int;
+            set_min: SSLSetProtocolVersionMin(Ptr, c_int) -> c_int;
+            set_option: SSLSetSessionOption(Ptr, c_int, u8) -> c_int;
+            shake: SSLHandshake(Ptr) -> c_int;
+            write: SSLWrite(Ptr, *const u8, usize, *mut usize) -> c_int;
+            read: SSLRead(Ptr, *mut u8, usize, *mut usize) -> c_int;
+            peer: SSLCopyPeerTrust(Ptr, *mut Ptr) -> c_int;
+            policy: SecPolicyCreateSSL(u8, Ptr) -> Ptr;
+            set_policy: SecTrustSetPolicies(Ptr, Ptr) -> c_int;
+            set_anchors: SecTrustSetAnchorCertificates(Ptr, Ptr) -> c_int;
+            only_anchors: SecTrustSetAnchorCertificatesOnly(Ptr, u8) -> c_int;
+            evaluate: SecTrustEvaluateWithError(Ptr, *mut Ptr) -> bool;
+            certificate: SecCertificateCreateWithData(Ptr, Ptr) -> Ptr;
+            message: SecCopyErrorMessageString(c_int, Ptr) -> Ptr;
+        });
+        library!(Core {
+            data: CFDataCreate(Ptr, *const u8, isize) -> Ptr;
+            string: CFStringCreateWithBytes(Ptr, *const u8, isize, u32, u8) -> Ptr;
+            array: CFArrayCreate(Ptr, *const Ptr, isize, Ptr) -> Ptr;
+            describe: CFErrorCopyDescription(Ptr) -> Ptr;
+            text: CFStringGetCString(Ptr, *mut u8, isize, u32) -> u8;
+            release: CFRelease(Ptr);
+        });
+        type Io = unsafe extern "C" fn(*mut Wire, *mut u8, *mut usize) -> c_int;
+        type IoOut = unsafe extern "C" fn(*mut Wire, *const u8, *mut usize) -> c_int;
+
+        const UTF8: u32 = 0x0800_0100;
+        const AGAIN: c_int = -9803;
+        const CLOSED: [c_int; 2] = [-9805, -9816];
+        const SERVER_ASKS: c_int = -9841;
+        const TLS12: c_int = 8;
+
+        unsafe extern "C" fn take(w: *mut Wire, to: *mut u8, n: *mut usize) -> c_int {
+            let w = &mut *w;
+            let have = (w.got.len() - w.at).min(*n);
+            std::ptr::copy_nonoverlapping(w.got.as_ptr().add(w.at), to, have);
+            w.at += have;
+            if w.at == w.got.len() {
+                w.got.clear();
+                w.at = 0;
+            }
+            let all = have == *n;
+            *n = have;
+            if all { 0 } else { AGAIN }
+        }
+        unsafe extern "C" fn give(w: *mut Wire, from: *const u8, n: *mut usize) -> c_int {
+            (*w).out.extend_from_slice(std::slice::from_raw_parts(from, *n));
+            0
+        }
+
+        // Obiekt systemu, zwalniany razem ze zmienną.
+        struct Own(Ptr);
+        impl Drop for Own {
+            fn drop(&mut self) {
+                if let (false, Some((_, c))) = (self.0.is_null(), libs()) {
+                    unsafe { (c.release)(self.0) }
+                }
+            }
+        }
+
+        fn libs() -> Option<&'static (Security, Core)> {
+            static LIBS: std::sync::OnceLock<Option<(Security, Core)>> = std::sync::OnceLock::new();
+            LIBS.get_or_init(|| {
+                let s = Security::load(&[c"/System/Library/Frameworks/Security.framework/Security"])?;
+                Some((s, Core::load(&[c"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"])?))
+            })
+            .as_ref()
+        }
+
+        struct Mac {
+            s: &'static Security,
+            c: &'static Core,
+            ctx: Own,
+            // Pod stałym adresem: zna go system.
+            wire: Box<Wire>,
+            host: String,
+            ca: Option<Vec<Vec<u8>>>,
+        }
+
+        pub fn new(host: &str, ca: Option<Vec<Vec<u8>>>) -> Res<Box<dyn Tls>> {
+            let Some((s, c)) = libs() else { return Err("system nie ma Secure Transport".into()) };
+            let mut wire = Box::new(Wire::default());
+            let ctx = Own(unsafe { (s.create)(std::ptr::null_mut(), 1, 0) });
+            if ctx.0.is_null() {
+                return Err("szyfrowanie nie wystartowało".into());
+            }
+            let m = Mac { s, c, ctx, wire, host: host.to_string(), ca };
+            let p = m.ctx.0;
+            // Opcja 0 (BreakOnServerAuth): uzgadnianie staje po certyfikacie serwera, a sprawdza go `trusted`.
+            let set = unsafe {
+                [
+                    (s.set_io)(p, take, give),
+                    (s.set_conn)(p, &*m.wire as *const Wire as *mut Wire),
+                    (s.set_name)(p, host.as_ptr(), host.len()),
+                    (s.set_min)(p, TLS12),
+                    (s.set_option)(p, 0, 1),
+                ]
+            };
+            match set.into_iter().find(|e| *e != 0) {
+                Some(e) => Err(m.why(e)),
+                None => Ok(Box::new(m)),
+            }
+        }
+
+        impl Mac {
+            fn text(&self, t: Own) -> String {
+                let mut b = [0u8; 512];
+                if t.0.is_null() || unsafe { (self.c.text)(t.0, b.as_mut_ptr(), b.len() as isize, UTF8) } == 0 {
+                    return String::new();
+                }
+                CStr::from_bytes_until_nul(&b).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default()
+            }
+            fn why(&self, e: c_int) -> String {
+                let t = self.text(Own(unsafe { (self.s.message)(e, std::ptr::null_mut()) }));
+                format!("szyfrowanie nieudane ({} {})", t, e)
+            }
+
+            // Certyfikat serwera musi być na tę nazwę i od kogoś, komu ufa system albo plik `ca`.
+            fn trusted(&self) -> Res<()> {
+                let null = std::ptr::null_mut();
+                let bad = |e: c_int| if e == 0 { Ok(()) } else { Err(self.why(e)) };
+                unsafe {
+                    let mut trust = Own(null);
+                    bad((self.s.peer)(self.ctx.0, &mut trust.0))?;
+                    if trust.0.is_null() {
+                        return Err("serwer nie pokazał certyfikatu".into());
+                    }
+                    let name = Own((self.c.string)(null, self.host.as_ptr(), self.host.len() as isize, UTF8, 0));
+                    let policy = Own((self.s.policy)(1, name.0));
+                    if name.0.is_null() || policy.0.is_null() {
+                        return Err("nie da się sprawdzić certyfikatu".into());
+                    }
+                    bad((self.s.set_policy)(trust.0, policy.0))?;
+                    if let Some(ca) = &self.ca {
+                        let mut own = vec![];
+                        for der in ca {
+                            let data = Own((self.c.data)(null, der.as_ptr(), der.len() as isize));
+                            let cert = Own((self.s.certificate)(null, data.0));
+                            if cert.0.is_null() {
+                                return Err("plik ca ma zepsuty certyfikat".into());
+                            }
+                            own.push(cert);
+                        }
+                        // Tablica bez własnych referencji: `own` żyje dłużej niż sprawdzenie.
+                        let ptrs: Vec<Ptr> = own.iter().map(|c| c.0).collect();
+                        let list = Own((self.c.array)(null, ptrs.as_ptr(), ptrs.len() as isize, null));
+                        bad((self.s.set_anchors)(trust.0, list.0))?;
+                        bad((self.s.only_anchors)(trust.0, 1))?;
+                        return self.evaluate(&trust);
+                    }
+                    self.evaluate(&trust)
+                }
+            }
+            fn evaluate(&self, trust: &Own) -> Res<()> {
+                let mut e = Own(std::ptr::null_mut());
+                if unsafe { (self.s.evaluate)(trust.0, &mut e.0) } {
+                    return Ok(());
+                }
+                let t = if e.0.is_null() { String::new() } else { self.text(Own(unsafe { (self.c.describe)(e.0) })) };
+                Err(format!("certyfikat serwera odrzucony: {}", t))
+            }
+        }
+
+        impl Tls for Mac {
+            fn wire(&mut self) -> &mut Wire {
+                &mut self.wire
+            }
+            fn handshake(&mut self) -> Res<bool> {
+                loop {
+                    match unsafe { (self.s.shake)(self.ctx.0) } {
+                        0 => return Ok(true),
+                        AGAIN => return Ok(false),
+                        SERVER_ASKS => self.trusted()?,
+                        e => return Err(self.why(e)),
+                    }
+                }
+            }
+            fn write(&mut self, mut data: &[u8]) -> Res<()> {
+                while !data.is_empty() {
+                    let mut n = 0;
+                    match unsafe { (self.s.write)(self.ctx.0, data.as_ptr(), data.len(), &mut n) } {
+                        0 if n > 0 => data = &data[n..],
+                        e => return Err(self.why(e)),
+                    }
+                }
+                Ok(())
+            }
+            fn read(&mut self, to: &mut Vec<u8>) -> Res<bool> {
+                loop {
+                    let more = (self.wire.got.len() - self.wire.at).max(SMALL);
+                    to.reserve(more);
+                    let mut n = 0;
+                    let e = unsafe { (self.s.read)(self.ctx.0, to.as_mut_ptr().add(to.len()), more, &mut n) };
+                    unsafe { to.set_len(to.len() + n) };
+                    match e {
+                        0 if n > 0 => {}
+                        0 | AGAIN => return Ok(true),
+                        e if CLOSED.contains(&e) => return Ok(false),
+                        e => return Err(self.why(e)),
+                    }
+                }
+            }
+        }
+    }
+
+    // TLS na Linuksie: OpenSSL z systemu, od wersji 1.1. Certyfikat i nazwę serwera sprawdza OpenSSL.
+    // `--cfg sowa_openssl` włącza go też na macOS, żeby dało się go tam przetestować.
+    #[cfg(any(not(target_os = "macos"), sowa_openssl))]
+    mod openssl {
+        use super::*;
+
+        library!(Ssl {
+            method: TLS_client_method() -> Ptr;
+            ctx_new: SSL_CTX_new(Ptr) -> Ptr;
+            ctx_free: SSL_CTX_free(Ptr);
+            ctx_ctrl: SSL_CTX_ctrl(Ptr, c_int, c_long, Ptr) -> c_long;
+            ctx_paths: SSL_CTX_set_default_verify_paths(Ptr) -> c_int;
+            ctx_store: SSL_CTX_get_cert_store(Ptr) -> Ptr;
+            ctx_verify: SSL_CTX_set_verify(Ptr, c_int, Ptr);
+            new: SSL_new(Ptr) -> Ptr;
+            free: SSL_free(Ptr);
+            ctrl: SSL_ctrl(Ptr, c_int, c_long, *const c_char) -> c_long;
+            set_host: SSL_set1_host(Ptr, *const c_char) -> c_int;
+            params: SSL_get0_param(Ptr) -> Ptr;
+            set_bio: SSL_set_bio(Ptr, Ptr, Ptr);
+            connect: SSL_connect(Ptr) -> c_int;
+            read: SSL_read(Ptr, *mut u8, c_int) -> c_int;
+            write: SSL_write(Ptr, *const u8, c_int) -> c_int;
+            error: SSL_get_error(Ptr, c_int) -> c_int;
+            verified: SSL_get_verify_result(Ptr) -> c_long;
+            verify_text: X509_verify_cert_error_string(c_long) -> *const c_char;
+            set_ip: X509_VERIFY_PARAM_set1_ip_asc(Ptr, *const c_char) -> c_int;
+            add_cert: X509_STORE_add_cert(Ptr, Ptr) -> c_int;
+            cert: d2i_X509(Ptr, *mut *const u8, c_long) -> Ptr;
+            cert_free: X509_free(Ptr);
+            mem: BIO_s_mem() -> Ptr;
+            bio: BIO_new(Ptr) -> Ptr;
+            bio_read: BIO_read(Ptr, *mut u8, c_int) -> c_int;
+            bio_write: BIO_write(Ptr, *const u8, c_int) -> c_int;
+            bio_ctrl: BIO_ctrl(Ptr, c_int, c_long, Ptr) -> c_long;
+            last: ERR_get_error() -> std::ffi::c_ulong;
+            last_text: ERR_error_string_n(std::ffi::c_ulong, *mut u8, usize);
+        });
+
+        const WANT_READ: c_int = 2;
+        const ZERO_RETURN: c_int = 6;
+        const MIN_VERSION: c_int = 123;
+        const TLS12: c_long = 0x303;
+        const SERVER_NAME: c_int = 55;
+        const PENDING: c_int = 10;
+        const PIECE: usize = 1 << 30;
+
+        #[cfg(not(target_os = "macos"))]
+        const FILES: [&CStr; 4] = [c"libssl.so.3", c"libssl.so.4", c"libssl.so.1.1", c"libssl.so"];
+        #[cfg(target_os = "macos")]
+        const FILES: [&CStr; 1] = [c"/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib"];
+
+        fn lib() -> Option<&'static Ssl> {
+            static LIB: std::sync::OnceLock<Option<Ssl>> = std::sync::OnceLock::new();
+            LIB.get_or_init(|| Ssl::load(&FILES)).as_ref()
+        }
+
+        struct Open {
+            l: &'static Ssl,
+            ssl: Ptr,
+            // Bajty od serwera i do serwera; należą do `ssl`.
+            inp: Ptr,
+            out: Ptr,
+            wire: Wire,
+        }
+        impl Drop for Open {
+            fn drop(&mut self) {
+                unsafe { (self.l.free)(self.ssl) }
+            }
+        }
+
+        pub fn new(host: &str, ca: Option<Vec<Vec<u8>>>) -> Res<Box<dyn Tls>> {
+            let Some(l) = lib() else { return Err("nie znaleziono biblioteki OpenSSL (libssl.so.3 albo libssl.so.1.1)".into()) };
+            let null = std::ptr::null_mut();
+            let Ok(name) = CString::new(host) else { return Err("bajt zerowy w adresie".into()) };
+            unsafe {
+                let ctx = (l.ctx_new)((l.method)());
+                if ctx.is_null() {
+                    return Err(why(l));
+                }
+                let mut ok = (l.ctx_ctrl)(ctx, MIN_VERSION, TLS12, null) == 1;
+                match &ca {
+                    None => ok &= (l.ctx_paths)(ctx) == 1,
+                    Some(ca) => {
+                        for der in ca {
+                            let mut at = der.as_ptr();
+                            let x = (l.cert)(null, &mut at, der.len() as c_long);
+                            ok &= !x.is_null() && (l.add_cert)((l.ctx_store)(ctx), x) == 1;
+                            if !x.is_null() {
+                                (l.cert_free)(x);
+                            }
+                        }
+                    }
+                }
+                (l.ctx_verify)(ctx, 1, null);
+                let ssl = (l.new)(ctx);
+                (l.ctx_free)(ctx);
+                if ssl.is_null() {
+                    return Err(why(l));
+                }
+                let (inp, out) = ((l.bio)((l.mem)()), (l.bio)((l.mem)()));
+                (l.set_bio)(ssl, inp, out);
+                let o = Open { l, ssl, inp, out, wire: Wire::default() };
+                if host.parse::<std::net::IpAddr>().is_ok() {
+                    ok &= (l.set_ip)((l.params)(ssl), name.as_ptr()) == 1;
+                } else {
+                    ok &= (l.set_host)(ssl, name.as_ptr()) == 1;
+                    ok &= (l.ctrl)(ssl, SERVER_NAME, 0, name.as_ptr()) == 1;
+                }
+                // Bez tego nie byłoby pewne, z kim program rozmawia, więc każdy błąd kończy próbę.
+                if ok { Ok(Box::new(o)) } else { Err(why(l)) }
+            }
+        }
+
+        fn why(l: &Ssl) -> String {
+            let mut b = [0u8; 256];
+            let mut text = String::new();
+            unsafe {
+                let e = (l.last)();
+                while (l.last)() != 0 {}
+                if e != 0 {
+                    (l.last_text)(e, b.as_mut_ptr(), b.len());
+                    text = CStr::from_bytes_until_nul(&b).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
+                }
+            }
+            format!("szyfrowanie nieudane ({})", text)
+        }
+
+        impl Open {
+            // Przenosi bajty od serwera do OpenSSL.
+            fn feed(&mut self) -> Res<()> {
+                while self.wire.at < self.wire.got.len() {
+                    let part = &self.wire.got[self.wire.at..];
+                    let n = unsafe { (self.l.bio_write)(self.inp, part.as_ptr(), part.len().min(PIECE) as c_int) };
+                    if n <= 0 {
+                        return Err(why(self.l));
+                    }
+                    self.wire.at += n as usize;
+                }
+                self.wire.got.clear();
+                self.wire.at = 0;
+                Ok(())
+            }
+            // Zabiera z OpenSSL bajty do wysłania.
+            fn drain(&mut self) {
+                unsafe {
+                    let n = (self.l.bio_ctrl)(self.out, PENDING, 0, std::ptr::null_mut()).max(0) as usize;
+                    let at = self.wire.out.len();
+                    self.wire.out.resize(at + n, 0);
+                    let got = if n == 0 { 0 } else { (self.l.bio_read)(self.out, self.wire.out.as_mut_ptr().add(at), n as c_int).max(0) };
+                    self.wire.out.truncate(at + got as usize);
+                }
+            }
+        }
+
+        impl Tls for Open {
+            fn wire(&mut self) -> &mut Wire {
+                &mut self.wire
+            }
+            fn handshake(&mut self) -> Res<bool> {
+                self.feed()?;
+                let n = unsafe { (self.l.connect)(self.ssl) };
+                self.drain();
+                if n == 1 {
+                    return Ok(true);
+                }
+                if unsafe { (self.l.error)(self.ssl, n) } == WANT_READ {
+                    return Ok(false);
+                }
+                let v = unsafe { (self.l.verified)(self.ssl) };
+                if v != 0 {
+                    let t = unsafe { CStr::from_ptr((self.l.verify_text)(v)) }.to_string_lossy();
+                    return Err(format!("certyfikat serwera odrzucony: {}", t));
+                }
+                Err(why(self.l))
+            }
+            fn write(&mut self, data: &[u8]) -> Res<()> {
+                for part in data.chunks(PIECE / 2) {
+                    let n = unsafe { (self.l.write)(self.ssl, part.as_ptr(), part.len() as c_int) };
+                    if n != part.len() as c_int {
+                        return Err(why(self.l));
+                    }
+                    self.drain();
+                }
+                Ok(())
+            }
+            fn read(&mut self, to: &mut Vec<u8>) -> Res<bool> {
+                self.feed()?;
+                loop {
+                    to.reserve(SMALL);
+                    let n = unsafe { (self.l.read)(self.ssl, to.as_mut_ptr().add(to.len()), SMALL as c_int) };
+                    if n > 0 {
+                        unsafe { to.set_len(to.len() + n as usize) };
+                        continue;
+                    }
+                    self.drain();
+                    return match unsafe { (self.l.error)(self.ssl, n) } {
+                        WANT_READ => Ok(true),
+                        ZERO_RETURN => Ok(false),
+                        _ => Err(why(self.l)),
+                    };
+                }
+            }
+        }
+    }
+}
+
 // ---------- threads.map z Http ----------
 //
 // Zapytania z jednego threads.map trwają naraz, ale program pracuje dalej w jednym wątku systemu. Każde
@@ -10476,6 +11507,10 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
             }
             (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held") => {
                 window_call(&**w, name, arg(0, if name == "show" { "pixels" } else { "text" }), arg(1, "width"))
+            }
+            (Cap::Tcp(t), "url" | "needs_tls" | "login" | "open" | "push" | "ask" | "more" | "start_tls" | "nonce" | "recall" | "remember" | "done" | "close") => {
+                // Nazwy parametrów z env::IO_METHODS.
+                t.call(name, arg(0, if matches!(name, "push" | "ask") { "bytes" } else { "key" }), arg(1, "bytes"))
             }
             (Cap::Speaker(sp), "play") => speaker_play(&**sp, &arg(0, "samples")),
             (Cap::Server(site, serve), "serve") => serve(*site, &arg(0, "handler")),

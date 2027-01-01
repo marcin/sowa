@@ -1,4 +1,0 @@
-desc Tasman w oknie.
-
-fn main(data: Files, own: Files, window: Window, speaker: Speaker)
-  desc Gra trwa, dopóki człowiek nie zamknie okna albo nie wyjdzie z ekranu końcowego.

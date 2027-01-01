@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 // Zasoby, przez które program sięga poza siebie, od tych, które wysyłają. Zegar, losowość, terminal i okno
 // nie wynoszą danych ani nic trwale nie zmieniają.
-const WATCHED: [&str; 7] = ["Http", "Mailer", "Server", "ExecutableFiles", "Files", "Db", "DbRead"];
+const WATCHED: [&str; 8] = ["Http", "Tcp", "Mailer", "Server", "ExecutableFiles", "Files", "Db", "DbRead"];
 
 const LINE: usize = 160;
 

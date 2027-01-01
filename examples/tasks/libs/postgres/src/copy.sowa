@@ -1,0 +1,9 @@
+desc Wstawianie wielu wierszy naraz poleceniem COPY w formacie tekstowym.
+
+fn copy_sql(table: String, columns: List<String>) -> String
+  example copy_sql("people", ["id", "name"]) == "copy \"people\" (\"id\", \"name\") from stdin"
+  example copy_sql("sklep.people", ["id"]) == "copy \"sklep\".\"people\" (\"id\") from stdin"
+
+fn with_line(text: Bytes, row: List<Value>) -> Bytes
+  desc Dopisuje wiersz: wartości rozdziela tabulator, a na końcu jest nowa linia.
+  example to_text(with_line(to_bytes("1\tJan\n"), [2, NoValue])) == "1\tJan\n2\t\\N\n"

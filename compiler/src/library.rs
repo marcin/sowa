@@ -1,9 +1,9 @@
 // Biblioteki: projekty Sowy, które aplikacja wymienia w [libraries] w sowa.toml.
 //
-// Biblioteka to projekt bez main i bez zasobów, a jej publiczne funkcje i typy stoją w src/<nazwa>.sowa.
-// Aplikacja pisze je zawsze z nazwą biblioteki: in_words.amount(x), in_words.Currency. Wywołanie parser czyta
+// Biblioteka to projekt bez main i bez zasobów (może mieć tylko [resources.test] dla swoich testów), a jej publiczne funkcje i typy stoją w src/<nazwa>.sowa.
+// Aplikacja pisze je zawsze z nazwą biblioteki: slownie.amount(x), slownie.Currency. Wywołanie parser czyta
 // jako metodę, a tutaj, zaraz po wczytaniu, zamienia się to na zwykłe wywołanie funkcji o nazwie
-// "in_words.amount". Kopie funkcji i typów biblioteki dostają takie same nazwy i trafiają do Env aplikacji,
+// "slownie.amount". Kopie funkcji i typów biblioteki dostają takie same nazwy i trafiają do Env aplikacji,
 // więc check i generatory kodu nie wiedzą, że to biblioteka. Kropka nie może stać w nazwie z programu,
 // więc te nazwy nie kolidują. Do tekstu i JSON-a idzie nazwa bez biblioteki (own_name w runtime).
 
@@ -33,12 +33,12 @@ pub struct Library {
     pub proj: Project,
 }
 
-// Co stoi w kodzie przed nazwą z biblioteki: `in_words` albo `rust.gzip`.
+// Co stoi w kodzie przed nazwą z biblioteki: `slownie` albo `rust.gzip`.
 fn place(key: &str, rust: bool) -> String {
     if rust { format!("{}.{}", RUST, key) } else { key.to_string() }
 }
 
-// Dzieli `in_words.amount` na `in_words` i `amount`, a `rust.gzip.pack` na `rust.gzip` i `pack`.
+// Dzieli `slownie.amount` na `slownie` i `amount`, a `rust.gzip.pack` na `rust.gzip` i `pack`.
 pub fn split(name: &str) -> Option<(&str, &str)> {
     let skip = name.strip_prefix("rust.").filter(|rest| rest.contains('.')).map_or(0, |_| RUST.len() + 1);
     let dot = skip + name[skip..].find('.')?;
@@ -160,8 +160,8 @@ pub fn why_not(p: &Project) -> Option<String> {
     if fns(p).any(|(_, d)| d.name == "main") {
         return Some("ma funkcję main, więc to program".into());
     }
-    if let Some(s) = ["resources", "resources.test"].iter().find(|s| p.toml.contains_key(**s)) {
-        return Some(format!("ma [{}], a biblioteka nie ma zasobów", s));
+    if p.toml.contains_key("resources") {
+        return Some("ma [resources], a biblioteka nie ma zasobów".into());
     }
     let main_file = p.files.iter().any(|f| !f.is_impl && f.module == p.name);
     (!main_file).then(|| format!("nie ma {}/{}.sowa z tym, co biblioteka udostępnia", p.src_dir, p.name))
@@ -178,6 +178,10 @@ pub fn good_name(n: &str) -> bool {
         && !KEYWORDS.contains(&n)
 }
 
+// Uprawnienia, które biblioteka może brać w parametrach. Każde prowadzi pod jeden adres z sowa.toml aplikacji albo
+// tylko czyta zegar. Db dawałoby bibliotece wszystkie tabele naraz.
+const LIBRARY_CAPS: [&str; 3] = ["Http", "Tcp", "Clock"];
+
 // Czego biblioteka jeszcze nie może mieć. Zgłasza to sowa check w bibliotece i w aplikacji.
 pub fn rules(p: &Project) -> Vec<Diag> {
     let mut out = vec![];
@@ -189,8 +193,13 @@ pub fn rules(p: &Project) -> Vec<Diag> {
         out.push(Diag::new("sowa.toml", e.line, "biblioteka nie może jeszcze używać innych bibliotek"));
     }
     for (f, d) in fns(p) {
-        for x in d.params.iter().filter(|x| is_cap(&x.ty)) {
-            let m = format!("biblioteka nie może jeszcze brać uprawnień, a {} ma typ {}", x.name, x.ty);
+        // Kodu w Ruście Sowa nie sprawdza, więc nie dostaje on żadnych uprawnień.
+        for x in d.params.iter().filter(|x| is_cap(&x.ty) && (p.rust || !LIBRARY_CAPS.contains(&x.ty.to_string().as_str()))) {
+            let m = if p.rust {
+                format!("biblioteka w Ruście nie może brać uprawnień, a {} ma typ {}", x.name, x.ty)
+            } else {
+                format!("biblioteka może brać tylko {}, a {} ma typ {}", LIBRARY_CAPS.join(", "), x.name, x.ty)
+            };
             out.push(Diag::new(&f.path, x.line, m));
         }
     }
@@ -231,7 +240,7 @@ pub fn errors(l: &Library) -> Vec<Diag> {
     let mut out: Vec<Diag> = env.diags.iter().map(|d| Diag::new(&d.file, d.line, d.msg.clone())).collect();
     let mut g = Gen::new(&env);
     g.program();
-    g.tests(&l.proj, &[]);
+    g.tests(&l.proj, &crate::check::resource_names(&l.proj, "resources.test"));
     out.append(&mut g.diags);
     out.append(&mut crate::check::check(&l.proj, &env, false).0);
     // Biblioteka w Ruście ma deklaracje dwa razy: ze specyfikacji i z dopisanym ciałem.
@@ -343,7 +352,7 @@ fn load(p: &Project, e: &Entry, at: &dyn Fn(&str) -> PathBuf) -> Result<Library,
     Ok(Library { name: e.key.clone(), path: path.to_string(), proj })
 }
 
-// Wczytuje biblioteki z sowa.toml i zamienia w aplikacji `in_words.amount(x)` na wywołanie ich funkcji.
+// Wczytuje biblioteki z sowa.toml i zamienia w aplikacji `slownie.amount(x)` na wywołanie ich funkcji.
 // `at` mówi, gdzie na dysku leży ścieżka z sowa.toml.
 pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
     let mut diags = vec![];
@@ -376,7 +385,7 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
         }
         let names = Names::of(&lib.proj);
         let place = place(&e.key, lib.proj.rust);
-        for f in lib.proj.files.iter().chain(&lib.proj.lib_files) {
+        for f in lib.proj.files.iter().chain(&lib.proj.lib_files).filter(|f| !f.is_test) {
             let mut f = f.clone();
             f.path = format!("{}/{}", lib.path, f.path);
             f.is_lib = true;

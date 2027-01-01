@@ -161,7 +161,7 @@ impl Parser {
     }
 
     fn test_items(&mut self, path: &str, module: &str) -> R<SourceFile> {
-        let mut f = SourceFile::new(path, module, false);
+        let mut f = SourceFile { is_test: true, ..SourceFile::new(path, module, false) };
         self.skip_nl();
         while !self.at_eof() {
             match self.peek().clone() {
@@ -307,7 +307,7 @@ impl Parser {
         }
     }
 
-    // Typ albo wariant z biblioteki: `in_words.Currency` i `rust.gzip.UnpackError` to jedna nazwa z kropkami.
+    // Typ albo wariant z biblioteki: `slownie.Currency` i `rust.gzip.UnpackError` to jedna nazwa z kropkami.
     fn lib_name(&mut self, name: String) -> R<String> {
         if name.starts_with(char::is_uppercase) || !self.eat_sym(".") {
             return Ok(name);
@@ -406,6 +406,7 @@ impl Parser {
             properties: vec![],
             body: None,
             order: vec![],
+            nlines: self.last_line() - line + 1,
         };
         if !matches!(self.peek(), Tok::Indent) {
             return Ok(d);
@@ -476,6 +477,7 @@ impl Parser {
         if !body.is_empty() {
             d.body = Some(body);
         }
+        d.nlines = self.last_line() - line + 1;
         Ok(d)
     }
 

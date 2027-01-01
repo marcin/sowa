@@ -1,0 +1,31 @@
+desc Liczby i kawałki wiadomości w protokole PostgreSQL.
+
+type Column
+  name: String
+  kind: Int
+
+fn int32(n: Int(α >= 0 && α <= 4294967295)) -> Bytes
+  desc Cztery bajty, od najważniejszego.
+  example to_hex(int32(80877103)) == "04d2162f"
+
+fn int16(n: Int(α >= 0 && α <= 65535)) -> Bytes
+  example to_hex(int16(258)) == "0102"
+
+fn int32_at(b: Bytes, i: Int) -> Int
+  desc Liczba z czterech bajtów od miejsca `i`.
+  example int32_at(bytes([9, 0, 0, 1, 2]), 1) == 258
+
+fn message(kind: String, body: Bytes) -> Bytes
+  desc Wiadomość: litera, długość i treść.
+  example to_hex(message("S", bytes([]))) == "5300000004"
+
+fn columns(head: Bytes) -> List<Column>
+  desc Nazwy i typy kolumn z opisu wyniku. `kind` to numer typu w PostgreSQL.
+
+fn shown(b: Bytes) -> String
+  desc Tekst z bajtów. Baza przysyła UTF-8, a gdyby przysłała coś innego, wychodzi znak zapytania.
+  example shown(to_bytes("żółw")) == "żółw"
+
+fn unhex(data: Bytes, from: Int, to: Int) -> Bytes
+  desc Bajty z cyfr szesnastkowych od `from` do `to` (bez `to`), zapisanych małymi literami.
+  example unhex(to_bytes("x0aff"), 1, 5) == bytes([10, 255])

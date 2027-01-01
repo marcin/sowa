@@ -1,4 +1,4 @@
-// Zapytania idą do atrap z src/open_meteo_fake.sowa, a nie do sieci.
+// Zapytania idą do atrap z open_meteo_fake.test.sowa, a nie do sieci.
 test Bez argumentów program podaje pogodę w Krakowie
   r = run_main()
   contains(r.output, "Kraków")

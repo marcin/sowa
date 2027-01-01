@@ -1984,13 +1984,13 @@ impl<'e, 'a> Run<'e, 'a> {
             ("valid_email", [x]) if x.literal().is_some() => constant(rt::b_valid_email(rt::s(x.literal().unwrap())), key),
             ("nip_checksum_ok", [x]) if x.literal().is_some() => constant(rt::b_nip_checksum_ok(rt::s(x.literal().unwrap())), key),
             _ => {
-                if ["bytes", "char", "to_json", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"].contains(&name) {
+                if ["bytes", "slice", "char", "to_json", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"].contains(&name) {
                     self.oblige(F::Opaque(format!("{} działa", key), true), || format!("{} nie przerwie programu", shown()));
                 }
                 let t = match name {
                     "segments" | "split" | "chars" => "List<String>",
                     "starts_with" | "contains" | "only_digits" | "nip_checksum_ok" | "valid_email" | "has_key" => "Bool",
-                    "bytes" | "to_bytes" => "Bytes",
+                    "bytes" | "to_bytes" | "slice" => "Bytes",
                     "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" | "floor" => "Int",
                     "to_float" => "Float",
                     "to_string" | "to_json" | "trim" | "remove" | "drop_prefix" | "pad_left" | "lower" | "upper" | "join" | "char" | "to_hex" => "String",
@@ -2049,7 +2049,7 @@ fn wanted(name: &str) -> &'static [&'static str] {
         "to_text" | "to_hex" => &["Bytes"],
         // Te przyjmują wszystko albo i tak muszą się udowodnić w całości (oblige w builtin).
         "to_string" | "round" | "empty_map" | "contains" => &[],
-        "bytes" | "char" | "to_json" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => &[],
+        "bytes" | "slice" | "char" | "to_json" | "bit_and" | "bit_or" | "bit_xor" | "shift_left" | "shift_right" => &[],
         _ => &["String", "String"],
     }
 }

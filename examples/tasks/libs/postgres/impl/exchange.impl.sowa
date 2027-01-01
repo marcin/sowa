@@ -1,0 +1,234 @@
+// Tyle zapytań serwer pamięta dla jednego połączenia. Następne przygotowuje za każdym razem od nowa.
+fn most_kept() -> Int
+  return 256
+
+// Zapytanie, którego serwer jeszcze nie pamięta. `number` to jego numer na serwerze, a 0 znaczy „nie zapamiętuj”.
+type Fresh
+  sql: String
+  number: Int
+
+// Wiersze jednego zapytania w odpowiedzi.
+type Part
+  count: Int
+  starts: List<Int>
+
+// Odpowiedź na całą transakcję. `heads` to opisy kolumn nowych zapytań, po kolei. `harmless`: serwer odrzucił zapytanie,
+// zanim je zaczął, a wcześniejsze tylko czytały albo zmieniały wiersze, więc wycofał je w całości.
+type Reply
+  data: Bytes
+  parts: List<Part>
+  heads: List<Bytes>
+  failed: Bool
+  harmless: Bool
+  code: String
+  message: String
+
+// Wysyła wszystko bez czekania na odpowiedzi, z jednym Sync na końcu. Baza robi z tego jedną transakcję, więc BEGIN i COMMIT są
+// niepotrzebne. Wartości i wyniki idą jako tekst: pierwsze zapytanie nie czeka wtedy na typy, a JSON powstaje
+// prawie przez samo kopiowanie.
+fn exchanged(queries: List<Query>, again: Bool, db: Tcp) -> List<Rows> | QueryFailed | TcpError
+  kept = kept_count(db)
+  var out = bytes([])
+  var fresh = []
+  var numbers = empty_map()
+  // Opis kolumn zapytania zapamiętanego wcześniej albo miejsce na liście opisów, które dopiero przyjdą.
+  var heads = []
+  var places = []
+  for q in queries
+    saved = db.recall(q.sql)
+    var number = 0
+    if len(saved) > 0
+      number = int32_at(saved, 0)
+      heads = heads + [slice(saved, 4, len(saved))]
+      places = places + [-1]
+    else
+      place = get(numbers, q.sql) as Int or -1
+      if place >= 0
+        number = at(fresh, place).number
+      else
+        if kept + len(fresh) < most_kept()
+          number = kept + len(fresh) + 1
+          numbers = put(numbers, q.sql, len(fresh))
+        fresh = fresh + [Fresh(sql: q.sql, number: number)]
+        out = out + prepared(q.sql, statement(number))
+      heads = heads + [bytes([])]
+      if place >= 0
+        places = places + [place]
+      else
+        places = places + [len(fresh) - 1]
+    out = out + bound(q.values, statement(number))
+    // Serwer zaczyna pracę, zanim powstanie reszta.
+    if len(out) > 65536
+      db.push(out)
+      out = bytes([])
+  reply = try received(out + sync(), false, db)
+  keep(fresh, reply.heads, kept, db)
+  if reply.failed
+    // Zmiana tabeli albo `discard all` unieważnia zapamiętane zapytania. Powtórka nic wtedy nie zdubluje.
+    if again && reply.harmless && contains(["0A000", "26000"], reply.code) && forgotten(queries, db)
+      return exchanged(queries, false, db)
+    return QueryFailed(code: reply.code, message: reply.message)
+  var all = []
+  for part in reply.parts
+    var head = at(heads, len(all))
+    if at(places, len(all)) >= 0
+      head = at(reply.heads, at(places, len(all)))
+    all = all + [Rows(count: part.count, head: head, data: reply.data, starts: part.starts)]
+  return all
+
+// Zapytanie COPY, wiersze i koniec idą jedno za drugim. Gdy serwer odrzuci zapytanie, pominie wszystko aż do Sync.
+fn copied(table: String, columns: List<String>, rows: List<List<Value>>, db: Tcp) -> Int | QueryFailed | TcpError
+  db.push(prepared(copy_sql(table, columns), statement(0)) + bound([], statement(0)))
+  var text = bytes([])
+  for row in rows
+    text = with_line(text, row)
+    if len(text) > 262144
+      db.push(message("d", text))
+      text = bytes([])
+  reply = try received(message("d", text) + message("c", bytes([])) + sync(), true, db)
+  if reply.failed
+    return QueryFailed(code: reply.code, message: reply.message)
+  return at(reply.parts, 0).count
+
+fn sync() -> Bytes
+  return bytes([83, 0, 0, 0, 4])
+
+fn statement(number: Int) -> Bytes
+  if number == 0
+    return bytes([0])
+  return to_bytes("s" + to_string(number)) + bytes([0])
+
+// Parse i Describe.
+fn prepared(sql: String, name: Bytes) -> Bytes
+  return message("P", name + to_bytes(sql) + bytes([0, 0, 0])) + message("D", bytes([83]) + name)
+
+// Bind i Execute. Wartość Bytes idzie bez zmian, a każda inna jako tekst.
+fn bound(values: List<Value>, name: Bytes) -> Bytes
+  size = int16(len(values))
+  var kinds = bytes([])
+  var body = bytes([])
+  for v in values
+    match v
+      Bytes b =>
+        kinds = kinds + bytes([0, 1])
+        body = body + int32(len(b)) + b
+      NoValue =>
+        kinds = kinds + bytes([0, 0])
+        body = body + bytes([255, 255, 255, 255])
+      _ =>
+        kinds = kinds + bytes([0, 0])
+        text = to_bytes(plain(v))
+        body = body + int32(len(text)) + text
+  return message("B", bytes([0]) + name + size + kinds + size + body + bytes([0, 0])) + bytes([69, 0, 0, 0, 9, 0, 0, 0, 0, 0])
+
+// Pod tym kluczem stoi liczba zapytań, które serwer pamięta dla tego połączenia.
+fn kept_key() -> String
+  return char(0)
+
+fn kept_count(db: Tcp) -> Int
+  saved = db.recall(kept_key())
+  if len(saved) == 0
+    return 0
+  return int32_at(saved, 0)
+
+// Opis przyszedł, więc serwer na pewno ma to zapytanie, także gdy potem wycofał transakcję.
+fn keep(fresh: List<Fresh>, heads: List<Bytes>, kept: Int, db: Tcp)
+  var i = 0
+  var count = kept
+  while i < len(heads)
+    f = at(fresh, i)
+    if f.number > 0
+      db.remember(f.sql, int32(f.number) + at(heads, i))
+      count = f.number
+    i = i + 1
+  if count > kept
+    db.remember(kept_key(), int32(count))
+
+// Czy było co zapomnieć.
+fn forgotten(queries: List<Query>, db: Tcp) -> Bool
+  var some = false
+  for q in queries
+    if len(db.recall(q.sql)) > 0
+      some = true
+      db.remember(q.sql, bytes([]))
+  return some
+
+// Czyta odpowiedź do końca i zapisuje, gdzie zaczyna się każdy wiersz. Samych wierszy jeszcze nie rozbiera.
+// `copying`: wiersze dla COPY już poszły.
+fn received(sent: Bytes, copying: Bool, db: Tcp) -> Reply | TcpError
+  var data = try db.ask(sent)
+  var from = 0
+  var starts = []
+  var parts = []
+  var heads = []
+  var failed = false
+  var begun = 0
+  var rows_only = true
+  var problem = QueryFailed(code: "", message: "")
+  while true
+    while len(data) < from + 5 || len(data) < from + 1 + int32_at(data, from + 1)
+      // Serwer, który kończy połączenie, najpierw mówi dlaczego.
+      match db.more()
+        Bytes b => data = data + b
+        TcpError e =>
+          if failed
+            return Reply(data: bytes([]), parts: [], heads: [], failed: true, harmless: false, code: problem.code, message: problem.message)
+          return e
+    kind = at(data, from)
+    end = from + 1 + int32_at(data, from + 1)
+    if kind == 68
+      starts = starts + [from + 7]
+    else
+      if kind == 67 || kind == 73
+        parts = parts + [Part(count: ending_number(data, end - 2), starts: starts)]
+        starts = []
+        // INSERT, UPDATE, DELETE i SELECT podają liczbę wierszy. CALL, DO i COMMIT nie, a mogły coś zatwierdzić.
+        if kind == 67 && not is_digit(at(data, end - 2))
+          rows_only = false
+      if kind == 50
+        begun = begun + 1
+      if kind == 84
+        heads = heads + [slice(data, from + 5, end)]
+      if kind == 110
+        heads = heads + [bytes([])]
+      if kind == 69 && not failed
+        failed = true
+        problem = server_error(slice(data, from + 5, end))
+      if kind == 71 && not copying
+        // COPY … FROM STDIN czeka na dane, których nie będzie. Nasze Sync serwer wtedy pominął, więc idzie jeszcze raz.
+        data = data + try db.ask(message("f", to_bytes("zamiast COPY FROM STDIN użyj insert_all") + bytes([0])) + sync())
+      if kind == 72 && not failed
+        failed = true
+        problem = QueryFailed(code: "0A000", message: "biblioteka nie zna COPY TO STDOUT")
+      if kind == 90
+        if at(data, from + 5) == 73
+          db.done()
+        else
+          // Zerwane połączenie wycofuje transakcję, którą zaczęło samo zapytanie, np. BEGIN.
+          db.close()
+          if not failed
+            failed = true
+            problem = QueryFailed(code: "25001", message: "zapytanie zostawiło otwartą transakcję; zamiast BEGIN użyj transaction")
+        return Reply(data: data, parts: parts, heads: heads, failed: failed, harmless: rows_only && begun == len(parts), code: problem.code, message: problem.message)
+    from = end
+
+fn is_digit(b: Int) -> Bool
+  return b >= 48 && b <= 57
+
+// Liczba na końcu tekstu, np. 3 w "INSERT 0 3". Bez liczby zero. `last` to miejsce ostatniego znaku.
+fn ending_number(data: Bytes, last: Int) -> Int
+  var n = 0
+  var weight = 1
+  var i = last
+  while is_digit(at(data, i))
+    n = n + (at(data, i) - 48) * weight
+    weight = weight * 10
+    i = i - 1
+  return n
+
+fn plain(v: Value) -> String
+  match v
+    String s => return s
+    Bytes b => return "\\x" + to_hex(b)
+    NoValue => return ""
+    _ => return to_string(v)

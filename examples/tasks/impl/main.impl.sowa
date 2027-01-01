@@ -1,0 +1,30 @@
+fn main(terminal: Terminal, db: Tcp)
+  match terminal.args()
+    ["add", title] =>
+      match add(title, db)
+        Task t => terminal.write("Dodane: " + line(t))
+        StoreError e => fail(e, terminal)
+    ["list"] =>
+      match open_tasks(db)
+        List all =>
+          for t in all
+            terminal.write(line(t))
+        StoreError e => fail(e, terminal)
+    ["done", number] =>
+      match finish(parse_int(number) as Int or 0, db)
+        Bool found =>
+          if found
+            terminal.write("Zrobione\n")
+          else
+            terminal.write_error("nie ma takiego zadania\n")
+        StoreError e => fail(e, terminal)
+    _ => terminal.write_error("użycie: add TEKST | list | done NUMER\n")
+
+fn line(t: Task) -> String
+  return to_string(t.id) + ". " + t.title + "\n"
+
+fn fail(e: StoreError, terminal: Terminal)
+  match e
+    TcpError => terminal.write_error("baza nie odpowiada\n")
+    postgres.QueryFailed q => terminal.write_error("baza odmówiła: " + q.message + "\n")
+    BadRow => terminal.write_error("tabela tasks ma inne kolumny\n")

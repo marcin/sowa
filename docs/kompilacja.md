@@ -22,7 +22,7 @@ Wszystkie drogi dają to samo: te same wyniki testów i te same komunikaty, a ob
 
 Znany wyjątek to rekurencja bez końca. Bez rustc, także z `--native`, kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu: na macOS z tym samym komunikatem, a na Linuksie i w programach z `Server`, `Files` albo `ExecutableFiles` z komunikatem systemu. Przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Gdy taką rekurencję wywołają losowe dane, `sowa test --release` nie poda, dla której funkcji i jakich danych, a `sowa test` poda. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
 
-Bez rustc program działa na runtime wkompilowanym w `sowa`. Przy rustc ten sam runtime jest gotową biblioteką, także wbudowaną w `sowa`, w trzech odmianach: `unwind` dla programów z `Server`, `abort` dla pozostałych i `mini` dla programów na macOS bez `Server`, `Files` i `ExecutableFiles`, które nie zawierają biblioteki standardowej Rusta. Każda funkcja Sowy to osobny plik Rusta, a rustc (`-O -C incremental`) pamięta wynik dla każdego pliku i po zmianie kompiluje tylko to, co się zmieniło. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje runtime. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [comparison.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/comparison.md#skąd-wynik).
+Bez rustc program działa na runtime wkompilowanym w `sowa`. Przy rustc ten sam runtime jest gotową biblioteką, także wbudowaną w `sowa`, w trzech odmianach: `unwind` dla programów z `Server`, `abort` dla pozostałych i `mini` dla programów na macOS bez `Server`, `Files` i `ExecutableFiles`, które nie zawierają biblioteki standardowej Rusta. Każda funkcja Sowy to osobny plik Rusta, a rustc (`-O -C incremental`) pamięta wynik dla każdego pliku i po zmianie kompiluje tylko to, co się zmieniło. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje runtime. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [porownanie.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/comparison.md#skąd-wynik).
 
 ## Pętla „zmiana → test”
 
@@ -177,7 +177,7 @@ Jedna klatka, czyli ruch gry i złożenie całego obrazu od nowa, zajmuje proces
 
 ## Okno: Doom
 
-[examples/doom](../examples/doom/) to ok. 1900 wierszy kodu w `impl/`. Klatka to widok 320×168 punktów z teksturami, policzony od nowa. Pomiary z 31 grudnia 2026, Apple M3 Ultra.
+[doom](https://github.com/sowalang/doom) to ok. 1900 wierszy kodu w `impl/`. Klatka to widok 320×168 punktów z teksturami, policzony od nowa. Pomiary z 31 grudnia 2026, Apple M3 Ultra.
 
 | | `sowa build` | `sowa build --native` |
 |---|---|---|
@@ -187,7 +187,7 @@ Jedna klatka, czyli ruch gry i złożenie całego obrazu od nowa, zajmuje proces
 | start: wczytanie mapy i tekstur | 4,6 ms | 7,2 ms |
 | pamięć | 8 MB | 8–9 MB |
 
-Ten sam obraz program w Bloodzie rysuje w 0,115 ms, startuje w 5,1 ms i zajmuje 8 MB. Całe porównanie jest w [comparison.md](../examples/doom/docs/comparison.md).
+Ten sam obraz program w Bloodzie rysuje w 0,115 ms, startuje w 5,1 ms i zajmuje 8 MB. Całe porównanie jest w [porownanie.md](https://github.com/sowalang/doom/blob/main/docs/porownanie.md).
 
 ## Starsze pomiary
 
@@ -278,7 +278,7 @@ Tych dróg, poza WebAssembly i własnym asemblerem, nie mierzono. Oceny pochodz�
 
 Po odjęciu startu WebAssembly jest 1,7–2 razy wolniejsze niż jeden wątek zwykłego programu. `app.wasm` ma 0,22 MB (hello) i 0,66 MB (bmd), a bmd po spakowaniu gzipem 0,21 MB.
 
-Gry w Chrome 159 na tym samym komputerze: [tasman](../examples/tasman/) z obrazem 1280×960 trzyma 60 klatek na sekundę (średnio 16,7 ms na klatkę, 99% poniżej 21 ms, najdłuższa 32 ms w 1529 klatkach).
+Gry w Chrome 159 na tym samym komputerze: [tasman](https://github.com/sowalang/tasman) z obrazem 1280×960 trzyma 60 klatek na sekundę (średnio 16,7 ms na klatkę, 99% poniżej 21 ms, najdłuższa 32 ms w 1529 klatkach).
 
 ## Propozycje do decyzji
 

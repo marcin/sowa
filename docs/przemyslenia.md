@@ -75,7 +75,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 
   `desc` w SQL-u znaczy „malejąco”, ale przy funkcji trudno to pomylić. Rozważaliśmy też `summary`.
 
-  Nagłówek funkcji dzielą puste linie na trzy grupy: opis (`desc`, `doc`, `why`), przykłady (`example`, `property`), kod. Wcześniej była też czwarta grupa, `effects`, ale uprawnienia przeszły do parametrów (zob. niżej). Bez odstępów linie `why` zlewały się z pierwszą linią kodu. Przykłady były początkowo w grupie opisu, ale to kod, a nie tekst: `example apply_discount(100, 20) == 80` pod `why decisions/...` zlewało się z odnośnikami, a przy trzech przykładach grupa robiła się długa. Z tego samego powodu przed `fn` zawsze stoi pusta linia: `desc` typu zlewał się z następnym `fn`. Typy, także z opisem, mogą stać jeden pod drugim, bo krótkie definicje czyta się razem.
+  Nagłówek funkcji dzielą puste linie na trzy grupy: opis (`desc`, `doc`, `why`), przykłady (`example`, `property`), kod. Wcześniej była też czwarta grupa, `effects`, ale uprawnienia przeszły do parametrów (zob. niżej). Bez odstępów linie `why` zlewały się z pierwszą linią kodu. Przykłady były początkowo w grupie opisu, ale to kod, a nie tekst: `example apply_discount(100, 20) == 80` pod `why decyzje/...` zlewało się z odnośnikami, a przy trzech przykładach grupa robiła się długa. Z tego samego powodu przed `fn` zawsze stoi pusta linia: `desc` typu zlewał się z następnym `fn`. Typy, także z opisem, mogą stać jeden pod drugim, bo krótkie definicje czyta się razem.
 
   Długość `desc` i liczbę przykładów przy kodzie ograniczają limity z `sowa.toml` (`[limits]`, z wartościami domyślnymi w języku). Po przekroczeniu `sowa check`, a nie formatter, prosi o przeniesienie do `.md`. Żeby agent nie „naprawiał” ostrzeżenia usuwaniem przykładów, `sowa check` pokazuje przy funkcji wszystkie jej testy, z kodu i z `.md`. `{Symbol}` działa też w `desc` i wiąże sekcję `.md` z symbolem w `docs.lock`.
 
@@ -192,7 +192,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   |---|---|
   | mocki w kodzie testu (`mock(ksef).returns(...)`) | agent pisze i test, i mocka, więc może dopasować oba do kodu; mock w każdym teście osobno |
   | nagrane odpowiedzi (VCR, cassettes) | prawdziwe, ale nieczytelne dla człowieka i starzeją się; agent może nagrać odpowiedź, która pasuje do kodu |
-  | **czysta funkcja `fn(HttpRequest) -> HttpResponse` w `src/`, ciało w CODEOWNERS** | **wybrane**: jedna atrapa na zasób; założenia o cudzym serwerze są w kilkunastu liniach, które człowiek czyta; zmiana atrapy to „usunięty test” w `sowa review`; nie potrzeba nowej konstrukcji |
+  | **czysta funkcja `fn(HttpRequest) -> HttpResponse`** | **wybrane**: jedna atrapa na zasób; założenia o cudzym serwerze są w kilkunastu liniach, które człowiek czyta; zmiana atrapy to „usunięty test” w `sowa review`; nie potrzeba nowej konstrukcji. Najpierw stała w `src/` i `impl/`, od 2027-01-01 stoi [w `tests/`](#funkcje-tylko-do-testów-w-tests-2027-01-01) |
 
   Koszt: czysta atrapa nie pamięta poprzednich zapytań, więc nie opisze serwera ze stanem (zob. otwarte pytania). Pierwsza próba na [fakturownia_web](../examples/fakturownia_web/): atrapa ksef.pl ma 12 linii, a założenie o ponownej wysyłce trafiło do niej i do decyzji 002.
 - **Kompilacja: liczenie referencji zamiast borrow checkera.** Pytanie brzmiało: czy Sowa może działać tak szybko jak Rust, a kompilować się szybciej. Rust zawdzięcza szybkość temu, że nie ma GC, a własność (`&`, `&mut`, czasy życia) sprawdza w kompilacji. Tyle że czasy życia trafiłyby do sygnatur w `src/`, a te czyta człowiek.
@@ -416,12 +416,12 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - wbudowany typ z wariantami `Left`, `Up`, `Space`: warianty nie mają przedrostka, więc te nazwy byłyby zajęte we wszystkich programach. Koszt tekstów: literówki `"rigth"` kompilator nie zauważy,
   - tytuł i rozmiar w `sowa.toml`: rozmiar wynika z obrazu, a tytuł zmienia się w trakcie, np. na liczbę punktów,
   - biblioteka do okien, np. SDL albo winit: programy musiałyby ją mieć obok siebie albo w środku. AppKit jest w każdym macOS i ładuje się dopiero, gdy program otwiera okno.
-- **Szybkość i pamięć gry jak w Bloodzie (2026-12-31).** [Doom](../examples/doom/docs/comparison.md) rysował klatkę wolniej niż program w Bloodzie i zajmował wiele razy więcej pamięci. Wystarczyły zmiany w kompilatorze ([kompilacja.md](kompilacja.md#pętle-po-listach)) i prostsze składanie tekstur w grze; w języku nic nie doszło. Odrzucone:
+- **Szybkość i pamięć gry jak w Bloodzie (2026-12-31).** [Doom](https://github.com/sowalang/doom/blob/main/docs/porownanie.md) rysował klatkę wolniej niż program w Bloodzie i zajmował wiele razy więcej pamięci. Wystarczyły zmiany w kompilatorze ([kompilacja.md](kompilacja.md#pętle-po-listach)) i prostsze składanie tekstur w grze; w języku nic nie doszło. Odrzucone:
   - typ małych liczb, np. lista z bajtem albo dwoma na element: `Bytes` trzyma już jeden bajt na liczbę i tyle tu wystarcza, a każdy kolejny typ liczb czytelnik musiałby znać,
   - funkcja do kopiowania kawałka listy: zwykła pętla znaczy to samo, a kompilator sam robi z niej jedno kopiowanie,
   - mniejszy zapas zwolnionej pamięci (4 albo 1 MB zamiast 32): gdy rosnące listy biorą miejsce z zapasu, pamięć gry prawie się od tego nie zmienia, a filtr dużego pliku CSV był o 2–3% wolniejszy.
 - **Dźwięk: uprawnienie `Speaker` (2026-12-30).** Program oddaje gotowe próbki jako zwykłą listę liczb, tak jak obraz w `Window`. Dźwięk liczy więc czysta funkcja, którą sprawdza zwykły `example`. Odrzucone:
-  - `tone(hz, ms)`: wystarcza na sygnał, ale nie na szum, nagranie ani na zjazd, w którym nowy ton nie zaczyna fali od nowa. Dźwięk [Tasmana](../examples/tasman/docs/screens.md#dźwięk) byłby tylko podobny do oryginału. Ton to krótka funkcja na liście,
+  - `tone(hz, ms)`: wystarcza na sygnał, ale nie na szum, nagranie ani na zjazd, w którym nowy ton nie zaczyna fali od nowa. Dźwięk [Tasmana](https://github.com/sowalang/tasman/blob/main/docs/ekrany.md#dźwięk) byłby tylko podobny do oryginału. Ton to krótka funkcja na liście,
   - dźwięk jako metoda `Window`: program bez okna też może grać, a z typu parametru nie byłoby widać, że gra wydaje dźwięki,
   - pliki WAV i MP3: dekoder w każdym programie. WAV da się przeczytać przez `read_bytes`,
   - podawanie liczby próbek na sekundę i stereo: jeszcze dwie rzeczy do zapamiętania przy każdym `play`. 44100 i mono wystarczają na początek,
@@ -820,22 +820,22 @@ Do rozstrzygnięcia:
 
 Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 
-- **`import` na początku pliku:** druga lista tego samego co w `sowa.toml`, a przy wywołaniu i tak trzeba sprawdzić, skąd jest funkcja. `in_words.amount(x)` mówi to od razu.
+- **`import` na początku pliku:** druga lista tego samego co w `sowa.toml`, a przy wywołaniu i tak trzeba sprawdzić, skąd jest funkcja. `slownie.amount(x)` mówi to od razu.
 - **Import samych nazw (`amount(x)` bez przedrostka):** nazwy z biblioteki mogłyby kolidować z nazwami aplikacji, a nowa wersja biblioteki mogłaby ją zepsuć samym dodaniem funkcji.
 - **Słowo `pub`:** w `src/` trzeba by czytać każdą funkcję, żeby poznać, co biblioteka udostępnia. Wystarczy jeden plik o nazwie biblioteki.
-- **Skracanie nazwy w aplikacji (`s = { path = "../in_words" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę. Wyjątek (2026-12-29): gdy nazwę ma już katalog albo inna biblioteka, [nadaje się inną](biblioteki.md#gdy-nazwa-jest-zajęta) z jawnym `name`. Bez tego dwóch cudzych bibliotek o tej samej nazwie nie dałoby się użyć razem.
+- **Skracanie nazwy w aplikacji (`s = { path = "../slownie" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę. Wyjątek (2026-12-29): gdy nazwę ma już katalog albo inna biblioteka, [nadaje się inną](biblioteki.md#gdy-nazwa-jest-zajęta) z jawnym `name`. Bez tego dwóch cudzych bibliotek o tej samej nazwie nie dałoby się użyć razem.
 - **Pierwszeństwo przy tej samej nazwie (wygrywa katalog albo biblioteka):** dodanie katalogu `sales` po cichu zmieniłoby znaczenie istniejących `sales.total(x)`.
 - **Stały znacznik biblioteki (`lib.sales.total(x)`, `@sales.total(x)`):** każde wywołanie byłoby dłuższe z powodu rzadkiego konfliktu.
 - **Publiczny rejestr pakietów:** konta, podszywanie się pod nazwy i przejęte paczki to osobny problem. Wystarczają katalog i [git z hashem](#biblioteki-z-gita-2027-01-01).
 - **Zasoby w `sowa.toml` biblioteki:** biblioteka sama dałaby sobie dostęp do sieci. Zasoby przyznaje tylko aplikacja.
 - **Przykłady biblioteki uruchamiane w aplikacji:** wydłużałyby testy aplikacji, a sprawdzają kod, którego ona nie zmienia. Uruchamia je `sowa test` w bibliotece.
-- **Pojedynczy wariant biblioteki we własnym typie (`type Problem = in_words.UnknownCurrency | BadId`):** gdy biblioteka doda wariant błędu, typ aplikacji po cichu by go nie objął. Cały typ (`in_words.CurrencyError`) obejmuje go, a `match` od razu pokazuje brak.
-- **Nazwa biblioteki w JSON-ie i w `to_string` (`"in_words.Eur"`):** nazwa z `sowa.toml` trafiłaby do bazy i do API, a przeniesienie typu do biblioteki zepsułoby zapisane dane. Ceną jest zakaz dwóch wariantów o tej samej nazwie w jednym polu.
+- **Pojedynczy wariant biblioteki we własnym typie (`type Problem = slownie.UnknownCurrency | BadId`):** gdy biblioteka doda wariant błędu, typ aplikacji po cichu by go nie objął. Cały typ (`slownie.CurrencyError`) obejmuje go, a `match` od razu pokazuje brak.
+- **Nazwa biblioteki w JSON-ie i w `to_string` (`"slownie.Eur"`):** nazwa z `sowa.toml` trafiłaby do bazy i do API, a przeniesienie typu do biblioteki zepsułoby zapisane dane. Ceną jest zakaz dwóch wariantów o tej samej nazwie w jednym polu.
 - **Warianty biblioteki bez przedrostka w `match` (`Eur =>`):** typ jest znany, więc dałoby się je odgadnąć, ale nazwa mogłaby znaczyć też wariant aplikacji. Czytający musiałby znać typ wyrażenia nad `match`.
 
 ## Katalogi w `src/` (2026-12-29)
 
-Duży program potrzebuje podkatalogów. Reguła jest ta sama co dla bibliotek: `sales.total(x)`, bez `import` ([zalozenia.md](zalozenia.md#katalogi-w-src), przykład [shop](../examples/shop/)). Kto umie przeczytać `in_words.amount(x)`, umie też `sales.total(x)`. Odrzucone:
+Duży program potrzebuje podkatalogów. Reguła jest ta sama co dla bibliotek: `sales.total(x)`, bez `import` ([zalozenia.md](zalozenia.md#katalogi-w-src), przykład [shop](../examples/shop/)). Kto umie przeczytać `slownie.amount(x)`, umie też `sales.total(x)`. Odrzucone:
 
 - **Jedna przestrzeń nazw mimo katalogów (tak było dotąd):** dwa katalogi nie mogły mieć funkcji `find`, więc nazwy puchły do `find_product` i `find_stock_level`, a przy wywołaniu nie było widać, gdzie szukać definicji.
 - **`import` na początku pliku:** żeby wiedzieć, skąd jest `total(x)`, trzeba wrócić na górę pliku, a w diffie tej góry często nie widać. Agent musiałby też pilnować listy importów.
@@ -864,6 +864,18 @@ Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie:
 - **`test` w `src/`:** scenariusz opisuje kilka funkcji naraz, więc specyfikacja znowu by puchła. To, co człowiek ma przeczytać, może stać w bloku `sowa` w `.md`, obok opisu.
 
 Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenarios.test.sowa](../examples/invoices/tests/scenarios.test.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
+
+## Funkcje tylko do testów w `tests/` (2027-01-01)
+
+Atrapa serwera miała sygnaturę w `src/`, a ciało w `impl/`, tak jak każda funkcja programu. Przy czytaniu `impl/fakes.impl.sowa` padło pytanie: „to jest do czegoś w programie, czy tylko do testów?”. Skoro trzeba pytać, miejsce jest złe. Teraz cała atrapa stoi w `tests/`, a `src/` i `impl/` nie mogą jej wołać ([zalozenia.md](zalozenia.md#funkcje-tylko-do-testów)). Ta sama reguła daje funkcje pomocnicze, wspólne dla kilku testów. Odrzucone:
+
+- **Sygnatura w `src/`, ciało w `impl/` z właścicielem w CODEOWNERS (tak było):** kod testowy wygląda jak kod programu, a każda atrapa potrzebuje wyjątku w CODEOWNERS i w `.gitattributes`. W `tests/` wyjątek nie jest potrzebny, bo zmiana testu i tak wymaga zgody.
+- **Dopisek w nazwie, np. `_fake`, albo słowo przed `fn`:** kompilator nie pilnuje nazwy, a nowe słowo to kolejna rzecz do nauczenia. Katalog `tests/` każdy już zna.
+- **Sygnatura w `src/`, ciało w `tests/`:** specyfikacja dalej opisywałaby coś, czego w programie nie ma, a jedną atrapę czytałoby się w dwóch plikach.
+- **Atrapa prosto z biblioteki (`fake = "postgres.fake"`):** biblioteka nie zna zapytań aplikacji. Aplikacja ma w `tests/` swoją funkcję, która woła `postgres.fake` z listą odpowiedzi.
+- **Typy w `tests/`:** na razie żaden test ich nie potrzebował.
+
+Koszt: biblioteka z atrapą w `impl/` nie przechodzi `sowa check`, więc [postgres](https://github.com/sowalang/postgres) działa od wersji 2.0.1.
 
 ## Opis błędu w `sowa run` (2026-12-30)
 
@@ -928,7 +940,7 @@ Literówka w nazwie pola (`onyl`) po cichu wyłączałaby ochronę, dlatego niez
 
 ## Gra z 1995 roku w oknie (2026-12-30)
 
-[examples/tasman](../examples/tasman/) to gra przepisana z Turbo Pascala. Krok gry daje polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk. Osobna funkcja rozkłada je na klatki okna.
+[tasman](https://github.com/sowalang/tasman) to gra przepisana z Turbo Pascala. Krok gry daje polecenia: wypełnij, postaw obrazek, postaw punkty, poczekaj, zagraj dźwięk. Osobna funkcja rozkłada je na klatki okna.
 
 - **Polecenia zamiast całych klatek:** krok gry to kilka poleceń, a nie 224 000 punktów. Pauzy i dźwięki leżą między nimi, więc krok Tasmana w trzech obrazkach to zwykła lista, którą widać w `example`.
 - **Czas liczony klatkami, a nie zegarem:** `show` trzyma 60 klatek na sekundę, więc klatka to 50/3 ms. Pokaz jest dzięki temu zwykłą funkcją, a test przechodzi przez 10 sekund gry od razu.
@@ -1025,7 +1037,7 @@ Opis: [biblioteki.md](biblioteki.md#z-gita), przykład: [transfer](../examples/t
 | [RubyGems](https://socket.dev/blog/rubygems-adds-bundler-cooldown) | odczekanie kilku dni przed nową wersją (w planie) | kodu uruchamianego przy instalacji |
 | npm | nauczkę: skrypty instalacyjne [wyłączyło domyślnie](https://blogs.abhipanseriya.dev/blog/npm-v12-turns-off-install-scripts-every-other-package-manager-got-there-first) dopiero w wersji 12 | setek małych zależności pośrednich |
 
-Własne są dwie rzeczy, które daje sam język. Biblioteka w Sowie jest czysta, więc przejęta sama nie wykradnie danych. A `sowa review` porównuje znaczenie dwóch wersji, więc człowiek czyta kilka linii zamiast całego diffa.
+Własne są dwie rzeczy, które daje sam język. Biblioteka w Sowie nie ma własnych uprawnień, więc przejęta sama nie wykradnie danych: połączy się najwyżej z serwerem, który aplikacja dała jej w parametrze. A `sowa review` porównuje znaczenie dwóch wersji, więc człowiek czyta kilka linii zamiast całego diffa.
 
 Odrzucone:
 
@@ -1046,14 +1058,55 @@ Koszty:
 - `sowa check --ci` potrzebuje sieci i nie przejdzie, gdy repozytorium biblioteki zniknie. Zwykłe `sowa check`, `test` i `build` nadal działają.
 - Typ z biblioteki nie pilnuje wszystkiego. `iban.Iban` sprawdza tylko zapis, a sumę kontrolną sprawdza dopiero `iban.read`, bo warunek typu nie może wołać funkcji.
 
+## PostgreSQL i `Tcp` (2027-01-01)
+
+Biblioteka [postgres](https://github.com/sowalang/postgres) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/postgres/blob/main/docs/porownanie.md).
+
+Odrzucone:
+
+- **PostgreSQL wbudowany w kompilator (`Db` z adresem `postgres://`):** każda następna baza wymagałaby zmiany w kompilatorze. `Db` ma poza tym proste operacje bez SQL, a przy PostgreSQL chodzi właśnie o SQL.
+- **Nakładka na sterownik z Rusta:** kod, którego kompilator nie sprawdza, miałby dostęp do sieci i do hasła.
+- **Własny TLS w Sowie:** kryptografię i listę zaufanych urzędów ma już system i to on ją poprawia.
+- **Połączenie bez TLS z opcją w `sowa.toml`:** hasło albo dane poszłyby otwartym tekstem przez jedno słowo w pliku. Sieć prywatna nie jest wyjątkiem, zob. otwarte pytania.
+- **Hasło w `url`:** trafiłoby do repozytorium.
+- **Nazwa `pg` (wersje 1.0.0 i 1.0.1):** skrót trzeba znać, a `postgres.query(…)` rozumie każdy. Tak samo nazywają się [klienty innych usług](biblioteki.md#jak-wydać).
+- **`postgres_client`:** taka biblioteka prawie zawsze jest klientem, więc dopisek niczego nie mówi. Ma go rzadszy przypadek, serwer.
+- **Wiele wierszy przez `insert … select unnest(…)`:** ponad dwa razy wolniej niż `COPY`, którego używa `insert_all`.
+- **Wyniki w formacie binarnym:** liczby czyta się szybciej, ale każdy typ PostgreSQL trzeba by dekodować osobno, a nieznany byłby błędem. W formacie tekstowym każdy typ jest czytelny, a JSON powstaje przez kopiowanie.
+- **`send` zamiast `push` i `ask`:** nazwa nie mówi, czy program czeka na odpowiedź.
+- **Większy bufor gniazda (512 KB–4 MB):** zmierzony, nic nie daje.
+- **Wynik od razu jako `List<List<Value>>`:** przy milionie wierszy powstawałyby miliony wartości, których program zwykle nie potrzebuje. `json(rows) as List<Task>` daje rekordy, a `ints` i pozostałe całe kolumny.
+
+## Przykłady w osobnych repozytoriach (2027-01-01)
+
+`slownie`, `doom` i `tasman` mają własne repozytoria w [sowalang](https://github.com/sowalang), z historią zmian. W `examples/` zostaje to, co uczy języka, i to, czego potrzebują testy kompilatora.
+
+- **`slownie`** to prawdziwa biblioteka, więc pobiera się ją z gita, tak jak każdą inną.
+- **`doom` i `tasman`** to całe gry: ponad 2 MB plików i jedna trzecia kodu w przykładach. Kompilator nadal ich pilnuje: CI buduje i testuje je w wersji zapisanej w `sowa.yml`, a test zgodności obu kompilatorów bierze je przez `SOWA_PROJEKTY`.
+
+Odrzucone:
+
+- **Wszystkie przykłady osobno:** zmiana składni dotyczy często kilkunastu przykładów naraz. W jednym repozytorium to jeden PR.
+- **Submoduły gita:** kto sklonuje repozytorium bez dodatkowej opcji, zobaczy puste katalogi.
+- **Najnowsza wersja gier w CI:** zmiana w grze psułaby PR, który nie ma z nią nic wspólnego.
+- **Angielska nazwa dla `slownie` (`in_words`, `spell`):** biblioteka zna tylko polską odmianę, a angielska nazwa obiecywałaby inne języki. Rzeczy znane wszędzie mają nazwy angielskie, dlatego `kwota` to teraz `amount`, a `pakuj` to `pack`.
+
+## Licencja (2027-01-01)
+
+Kompilator, przykłady, biblioteki `iban`, `postgres` i `slownie` i gra `doom` są na licencji MIT. Kod i grafika z cudzych projektów zachowują własne noty w plikach `LICENSE`. Gra `tasman` ma zastrzeżone wszystkie prawa: należą do Marcina i Magdaleny Stefaniak.
+
+- **Koszt:** w każdym zbudowanym programie są kawałki Sowy, a MIT każe dołączać notę do kopii kodu. Kto rozdaje taki program, powinien więc dodać notę z `LICENSE`.
+- **Odrzucone: Apache 2.0 z wyjątkiem LLVM.** Zwalnia z tej noty i daje prawo do patentów osób, które dodały kod, ale ma ok. 215 linii zamiast 21 i jest mniej znana.
+- **Odrzucone: samo Apache 2.0.** Ma ten sam koszt co MIT, a do tego nie da się go łączyć z programami tylko na GPLv2.
+
 ## Otwarte pytania
 
 - **Warunek typu, który woła funkcję:** `type Iban = String(checksum_ok(α))` dałby typ, którego nie da się zrobić ze złą sumą kontrolną. Dziś warunek używa tylko funkcji wbudowanych. Czy dopuścić czyste funkcje z tego samego pliku, skoro solver ich nie rozumie, a czytelnik musiałby zajrzeć do ich opisu?
-
+- **`Tcp` i PostgreSQL:** czy dopuścić połączenie bez TLS z serwerem w sieci prywatnej albo w Dockerze (dziś trzeba mu dać certyfikat)? Jak zapisać transakcję, w której następne zapytanie zależy od wyniku poprzedniego? Jak nie wstrzymywać `Server`, gdy baza liczy długo? Czy potrzebne jest kilka połączeń naraz?
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Tcp`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?

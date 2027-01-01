@@ -1,0 +1,20 @@
+desc Nowe połączenie: szyfrowanie i logowanie.
+
+type Ready = Connected
+
+fn connect(db: Tcp) -> Ready | QueryFailed | TcpError
+  desc Łączy i loguje, chyba że połączenie już jest. Szyfruje, gdy serwer jest na innym komputerze.
+
+fn server_error(body: Bytes) -> QueryFailed
+  desc Błąd z wiadomości serwera: litera pola i tekst zakończony zerem.
+  example server_error(to_bytes("SERROR") + bytes([0]) + to_bytes("C42P01") + bytes([0]) + to_bytes("Mnie ma tabeli") + bytes([0, 0])) == QueryFailed(code: "42P01", message: "nie ma tabeli")
+
+fn database(url: String) -> String
+  desc Nazwa bazy z adresu. Pusta, gdy adres jej nie podaje.
+  example database("postgres://jan@localhost:5432/moja%20baza") == "moja baza"
+  example database("postgres://localhost:5432") == ""
+
+fn user(url: String, login: String) -> String
+  desc Użytkownik z `login_env`, a bez niego z adresu.
+  example user("postgres://jan@localhost:5432/sklep", "") == "jan"
+  example user("postgres://jan@localhost:5432/sklep", "ola:tajne") == "ola"

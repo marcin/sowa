@@ -120,10 +120,10 @@ fn zly_wpis_albo_biblioteka() {
     fails("zasoby", "app", &[("lib/sowa.toml", &resources)], "a biblioteka nie ma zasobów");
     let bad = LIB_IMPL.replace("helper(n) * 2", "nieznana(n)");
     fails("blad-w-bibliotece", "app", &[("lib/impl/lib.impl.sowa", &bad)], "../lib/impl/lib.impl.sowa:2:");
-    let cap = ("fn double(n: Int, clock: Clock) -> Int\n", "fn double(n: Int, clock: Clock) -> Int\n  return n\n");
+    let cap = ("fn double(n: Int, db: Db) -> Int\n", "fn double(n: Int, db: Db) -> Int\n  return n\n");
     for sub in ["lib", "app"] {
         let changed = [("lib/src/lib.sowa", cap.0), ("lib/impl/lib.impl.sowa", cap.1)];
-        fails(&format!("uprawnienie-{}", sub), sub, &changed, "biblioteka nie może jeszcze brać uprawnień");
+        fails(&format!("uprawnienie-{}", sub), sub, &changed, "biblioteka może brać tylko Http, Tcp, Clock, a db ma typ Db");
         let nested = format!("{}\n[libraries]\ninna = {{ path = \"../inna\" }}\n", LIB_TOML);
         fails(&format!("zagniezdzona-{}", sub), sub, &[("lib/sowa.toml", &nested)], "nie może jeszcze używać innych bibliotek");
     }
@@ -334,6 +334,46 @@ fn review_pokazuje_nowa_biblioteke() {
     let out = sowa(&app, &["review", "--base", "HEAD"], b"");
     assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
     assert!(out.text().contains("usunięta biblioteka"), "{}", out.text());
+}
+
+// Biblioteka bierze uprawnienie w parametrze. Zasoby ma tylko w testach, a w aplikacji dostaje jej zasób.
+const CAP_TOML: &str = "[project]\nname = \"lib\"\n\n[resources.test]\nclock = { type = \"Clock\", now = \"2026-09-27T10:00:00\" }\nnet = { type = \"Tcp\", fake = \"net_fake\" }\n";
+const CAP_SRC: &str = "fn year(clock: Clock) -> Int\n  example year(clock) == 2026\n\nfn hello(net: Tcp) -> String\n  example hello(net) == \"hej!\"\n";
+const CAP_IMPL: &str = "fn year(clock: Clock) -> Int\n  return clock.today().year\n\nfn hello(net: Tcp) -> String\n  opened = net.open() as Bool or return \"brak\"\n  return to_text(net.ask(to_bytes(\"hej\")) as Bytes or return \"brak\") as String or \"?\"\n";
+const CAP_FAKE: &str = "fn net_fake(sent: Bytes) -> Bytes\n  return sent + to_bytes(\"!\")\n";
+const CAP_APP: &str = "[project]\nname = \"app\"\n\n[libraries]\nlib = { path = \"../lib\" }\n\n[resources]\nnet = { type = \"Tcp\", url = \"x://127.0.0.1:9\", only = [\"lib\"] }\n\n[resources.test]\nclock = { type = \"Clock\", now = \"2030-01-01T10:00:00\" }\n";
+
+#[test]
+fn biblioteka_z_uprawnieniem() {
+    let all = [
+        ("lib/sowa.toml", CAP_TOML),
+        ("lib/src/lib.sowa", CAP_SRC),
+        ("lib/impl/lib.impl.sowa", CAP_IMPL),
+        ("lib/tests/fakes.test.sowa", CAP_FAKE),
+        ("app/sowa.toml", CAP_APP),
+        ("app/src/main.sowa", "fn main(terminal: Terminal, clock: Clock, net: Tcp)\n\nfn f(clock: Clock) -> Int\n  example f(clock) == 2031\n"),
+        ("app/impl/main.impl.sowa", "fn main(terminal: Terminal, clock: Clock, net: Tcp)\n  terminal.write(lib.hello(net) + \" \" + to_string(f(clock) > 2025))\n\nfn f(clock: Clock) -> Int\n  return lib.year(clock) + 1\n"),
+    ];
+    let dir = repo("uprawnienia", &all);
+    for sub in ["lib", "app"] {
+        for args in [&["check"][..], &["test"], &["test", "--release"]] {
+            let out = sowa(&dir.join(sub), args, b"");
+            assert_eq!(out.code, Some(0), "{sub} {args:?}: {}{}", out.text(), out.stderr);
+        }
+    }
+    let app = dir.join("app");
+    let fast = sowa(&app, &["run"], b"");
+    assert_eq!(fast.text(), "brak true", "{}", fast.stderr);
+    same("sowa run", &fast, &sowa(&app, &["run", "--release"], b""));
+    // Ten zasób wolno wołać tylko bibliotece.
+    let own = "fn main(terminal: Terminal, clock: Clock, net: Tcp)\n  net.close()\n\nfn f(clock: Clock) -> Int\n  return lib.year(clock) + 1\n";
+    let mut changed = all.to_vec();
+    changed.last_mut().unwrap().1 = own;
+    fails("only", "app", &changed, "only");
+    // Atrapa biblioteki też jest tylko do testów, więc aplikacja jej nie widzi.
+    let mut borrowed = all.to_vec();
+    borrowed.last_mut().unwrap().1 = "fn main(terminal: Terminal, clock: Clock, net: Tcp)\n  terminal.write(lib.hello(net) + to_string(len(lib.net_fake(to_bytes(\"a\")))))\n\nfn f(clock: Clock) -> Int\n  return lib.year(clock) + 1\n";
+    fails("cudza-atrapa", "app", &borrowed, "net_fake");
 }
 
 // ---------- biblioteki z gita ----------

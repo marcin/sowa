@@ -8,7 +8,7 @@ Przykład pokazuje:
 
 - zapytania HTTP do dwóch serwerów. Program łączy się tylko z adresami z [sowa.toml](sowa.toml),
 - JSON zamieniany na typy z warunkami ([src/types.sowa](src/types.sowa)). Odpowiedź, która ich nie spełnia, kończy się komunikatem, a nie dziwnym widokiem,
-- testy bez sieci. Za serwery odpowiadają atrapy ([src/open_meteo_fake.sowa](src/open_meteo_fake.sowa)),
+- testy bez sieci. Za serwery odpowiadają atrapy ([tests/open_meteo_fake.test.sowa](tests/open_meteo_fake.test.sowa)),
 - cały widok jako przykład w dokumentacji ([docs/view.md](docs/view.md)). Test nie przejdzie, gdy zmieni się w nim choć jeden znak.
 
 ## Uruchomienie
@@ -31,7 +31,7 @@ compiler/target/release/sowa test examples/weather
 
 ## Struktura
 
-Człowiek czyta `sowa.toml`, `src/`, `docs/` i jeden plik z `impl/`: atrapy.
+Człowiek czyta `sowa.toml`, `src/`, `docs/` i jeden plik z `tests/`: atrapy.
 
 ```
 weather/
@@ -39,13 +39,14 @@ weather/
   src/                      specyfikacja
     types.sowa              miejsce, prognoza i błędy
     open_meteo.sowa         pytania o miejsce i o prognozę
-    open_meteo_fake.sowa    atrapy obu serwerów
     sky.sowa                rodzaj pogody: nazwa i rysunek
     calendar.sowa           dzień tygodnia i zapis dat
     view.sowa               widok w terminalu
     main.sowa               argumenty i komunikaty o błędach
   impl/                     kod, w plikach o tych samych nazwach, z .impl.sowa
-  tests/main.test.sowa      testy całego programu na atrapach
+  tests/
+    main.test.sowa             testy całego programu na atrapach
+    open_meteo_fake.test.sowa  atrapy obu serwerów
   docs/
     design.md               skąd są dane, daty, kody pogody, atrapy
     view.md                 co jest na ekranie, z całym widokiem jako przykładem

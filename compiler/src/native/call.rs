@@ -400,11 +400,11 @@ impl<'a> Low<'a> {
             _ => {}
         }
         let t = match (name, args.len()) {
-            ("read" | "read_line", 0) => Kt::Str,
-            ("read_bytes", 0) => Kt::Bytes,
+            ("read" | "read_line" | "url", 0) => Kt::Str,
+            ("read_bytes" | "nonce", 0) | ("recall", 1) => Kt::Bytes,
             ("args" | "lines" | "pressed" | "held", 0) => Kt::list(Kt::Str),
             ("chunks", 0) => Kt::list(Kt::Bytes),
-            ("is_open", 0) => Kt::Bool,
+            ("is_open" | "needs_tls", 0) => Kt::Bool,
             ("choice", 1) => vs[1].t.elem(),
             _ => Kt::Dyn,
         };
@@ -607,7 +607,7 @@ impl<'a> Low<'a> {
             "to_string" | "to_json" | "trim" | "lower" | "upper" | "remove" | "drop_prefix" | "pad_left" | "join" | "char" | "to_hex" => Kt::Str,
             "has_key" | "starts_with" | "contains" | "matches" | "only_digits" | "nip_checksum_ok" | "valid_email" => Kt::Bool,
             "segments" | "split" | "chars" => str_list,
-            "bytes" | "to_bytes" => Kt::Bytes,
+            "bytes" | "to_bytes" | "slice" => Kt::Bytes,
             "distinct" if matches!(ts.first(), Some(Kt::List(_))) => ts[0].clone(),
             "replace_at" if ts[0] != Kt::Never => ts[0].clone(),
             _ => Kt::Dyn,

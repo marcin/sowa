@@ -70,7 +70,9 @@ type TestDecl
   lines: Int
 
 type FnDecl
-  desc Funkcja. order to rodzaje linii pod sygnaturą w kolejności z pliku.
+  desc
+    Funkcja. order to rodzaje linii pod sygnaturą w kolejności z pliku, a lines to liczba linii od sygnatury
+    do końca ciała.
 
   name: String
   line: Int
@@ -81,6 +83,7 @@ type FnDecl
   properties: List<Property>
   body: MaybeBody
   order: List<OrderLine>
+  lines: Int
 
 type OrderLine
   kind: String
@@ -93,11 +96,14 @@ type MaybeBody = NoBody | Body(steps: List<Stmt>)
 type Item = TypeDecl | FnDecl
 
 type SourceFile
-  desc Jeden plik z src/, impl/ albo tests/. module to ścieżka bez rozszerzenia, liczona od tego katalogu.
+  desc
+    Jeden plik z src/, impl/ albo tests/. module to ścieżka bez rozszerzenia, liczona od tego katalogu.
+    Funkcje z ciałem z pliku w tests/ stoją w osobnym SourceFile z is_impl i is_test.
 
   path: String
   module: String
   is_impl: Bool
+  is_test: Bool
   is_lib: Bool
   header: List<Directive>
   items: List<Item>

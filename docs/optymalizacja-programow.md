@@ -1,6 +1,6 @@
 # Jak pisać szybkie programy
 
-Zasady wyszły z pracy nad [bmd](../examples/bmd/), [bcsv](../examples/bcsv/) i [Doomem](../examples/doom/). Przy każdej jest zmierzony zysk (Apple M3 Ultra, 28 rdzeni). Pisz tak od razu, bo żadna z nich nie utrudnia czytania. Gdy szybsza wersja jest mniej czytelna, najpierw zmierz, czy to miejsce w ogóle ma znaczenie.
+Zasady wyszły z pracy nad [bmd](../examples/bmd/), [bcsv](../examples/bcsv/) i [Doomem](https://github.com/sowalang/doom). Przy każdej jest zmierzony zysk (Apple M3 Ultra, 28 rdzeni). Pisz tak od razu, bo żadna z nich nie utrudnia czytania. Gdy szybsza wersja jest mniej czytelna, najpierw zmierz, czy to miejsce w ogóle ma znaczenie.
 
 Przyspieszaj w `impl/`. `src/` pisz dla czytelnika i nie zmieniaj go dla szybkości.
 
