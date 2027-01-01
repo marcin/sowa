@@ -514,7 +514,7 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
         Ok(p) => p,
         Err(ds) => {
             print_diags(tr("error", "błąd"), &ds);
-            return Ok(ExitCode::FAILURE);
+            return Ok(if ask::Kept::get().is_some() { ExitCode::from(ask::UNKNOWN) } else { ExitCode::FAILURE });
         }
     };
     proj.cases = o.cases.unwrap_or(proj.cases);
@@ -528,6 +528,11 @@ fn run(cmd: &str, dir: &Path, fakes: &[String], rust: bool, panic_abort: bool, o
     let env = env::Env::of(&proj);
     if cmd == "review" {
         return review(&proj, &env, o);
+    }
+    // Proces potomny sowa review: przykład ze starej wersji biblioteki.
+    if cmd == "test" && let Some(k) = ask::Kept::get() {
+        std::env::set_current_dir(&root).map_err(|e| format!("{}: {}", root.display(), e))?;
+        return Ok(ExitCode::from(k.run(&proj, &env)));
     }
     // Proces potomny sowa ask, bez mutacji albo z nią.
     if cmd == "test" && let Some(f) = ask::target() {

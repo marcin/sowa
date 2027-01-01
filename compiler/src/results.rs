@@ -43,7 +43,7 @@ fn field<'a>(old: &'a BTreeMap<String, Part>, new: &'a BTreeMap<String, Part>) -
         .copied()
 }
 
-fn cut(s: &str, n: usize) -> String {
+pub fn cut(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
         s.into()
     } else {

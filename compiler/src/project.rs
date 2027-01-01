@@ -317,7 +317,7 @@ pub fn parse(root: &Path) -> Result<(Project, bool), Vec<Diag>> {
 
     let helpers: Vec<SourceFile> = tests.iter_mut().filter_map(|f| helpers(f, &files)).collect();
     files.extend(helpers);
-    diags.extend(crate::ask::attach(root, &mut files));
+    diags.extend(crate::ask::attach(root, &mut files, &mut tests));
 
     let mut docs = vec![];
     let mut mds = vec![];

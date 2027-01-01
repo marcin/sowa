@@ -34,6 +34,7 @@ match iban.read(text)
 
 - Plików w `.sowa/libs/` nie zmienia się ręcznie: `sowa check` zgłosi wtedy błąd. Poprawka należy do repozytorium biblioteki i jej nowej wersji. Po usunięciu katalogu źródła pobiorą się od nowa.
 - `sowa add` nie nadpisze plików, które ktoś zmienił.
+- `sowa add` ostrzega przed wersją wydaną [mniej niż tydzień temu](#świeża-wersja).
 - Starszy wpis nie ma pola `commit`, a źródła leżą w `libs/` w repozytorium. Dopisze je `sowa add` z tą samą wersją, a potem wystarczy `git rm -r libs/iban`.
 - Gdy nazwa biblioteki jest w aplikacji [zajęta](#gdy-nazwa-jest-zajęta), `sowa add` sam nadaje inną.
 - Gdy biblioteka [używa innych](#biblioteka-która-używa-innej), `sowa add` dopisuje też te, których aplikacja nie ma.
@@ -165,7 +166,7 @@ Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: read
 
 | Po 1.0.1 | Po 0.1.1 | Kiedy | Przykłady |
 |---|---|---|---|
-| 2.0.0 | 0.2.0 | aplikacja może się nie skompilować albo dostać coś, czego dotąd nie było | usunięta funkcja, typ, wariant albo pole; nowy, usunięty albo przestawiony parametr; ostrzejszy warunek parametru; luźniejszy warunek wyniku; nowy błąd w wyniku; nowe pole rekordu; zmieniony `example`; inna nazwa biblioteki; niezgodna wersja [biblioteki, której używa](#biblioteka-która-używa-innej) |
+| 2.0.0 | 0.2.0 | aplikacja może się nie skompilować albo dostać coś, czego dotąd nie było | usunięta funkcja, typ, wariant albo pole; nowy, usunięty albo przestawiony parametr; ostrzejszy warunek parametru; luźniejszy warunek wyniku; nowy błąd w wyniku; nowe pole rekordu; zmieniony `example` albo [taki, który już nie przechodzi](#przykłady-ze-starej-wersji); inna nazwa biblioteki; niezgodna wersja [biblioteki, której używa](#biblioteka-która-używa-innej) |
 | 1.1.0 | 0.2.0 | biblioteka daje więcej, a stare użycia działają | nowa funkcja albo typ, luźniejszy warunek parametru, ostrzejszy warunek wyniku |
 | 1.0.2 | 0.1.2 | obietnica jest ta sama | poprawka w `impl/`, opis, nowy przykład, nowe testy |
 
@@ -178,6 +179,21 @@ Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: read
 - W CI `actions/checkout` domyślnie nie pobiera tagów. Bez `fetch-depth: 0` raport nie ma linii z wersją.
 
 Te same zmiany mają w raporcie kategorię „psuje aplikacje”. Widać ją też po `sowa add`, gdy aplikacja sprawdza nową wersję przez `sowa review --base HEAD .sowa/libs/iban-0.2.0`.
+
+### Przykłady ze starej wersji
+
+Przykład w `src/<nazwa>.sowa` to obietnica: aplikacja mogła na nim polegać. Dlatego `sowa review` w bibliotece uruchamia przykłady z poprzedniej wersji na nowym kodzie i pokazuje te, które nie przechodzą:
+
+```
+  [1] psuje aplikacje  grouped  src/iban.sowa:16   już nie przechodzi: example grouped("PL61109010140000071219812874") == "PL61 1090 1014 0000 0712 1981 2874"
+                                                   lewa strona:  "PL611 09010 14000 00712 19812 874"
+                                                   prawa strona: "PL61 1090 1014 0000 0712 1981 2874"
+```
+
+- **Przykład zmieniony albo usunięty razem z kodem** też się liczy. Raport pokazuje go jako „usunięty test”, a pod nim pisze, że nowa wersja go nie spełnia. Gdy tej uwagi nie ma, nowa wersja nadal go spełnia albo nie dało się tego sprawdzić.
+- **Przykład przeniesiony do `tests/`** nadal jest obietnicą.
+- **Przykład, który nie skończy się w 5 sekund**, nie przechodzi.
+- Raport pomija przykład, który nie pasuje do nowych typów albo parametrów, bo te zmiany są już na liście. Pomija też biblioteki z [kodem w Ruście](#kod-w-ruście).
 
 ## Skąd pewność, że nikt nie podmienił biblioteki
 
@@ -194,6 +210,18 @@ Hash w `sowa.toml` to SHA-384 z nazw i treści wszystkich plików biblioteki. Ni
 | biblioteka chce wysłać dane albo czytać pliki | nie ma do tego [uprawnień](#uprawnienia). Łączy się tylko tam, dokąd prowadzi zasób, który dała jej aplikacja |
 
 **Hash mówi, że to te same pliki, a nie, że są dobre.** Nie ochroni przed złym kodem, który był w bibliotece już przy pierwszym `sowa add` albo przyszedł z nową wersją. Dlatego nową wersję się czyta: `sowa review --base HEAD .sowa/libs/iban-0.2.0` pokazuje, co zmieniło się w znaczeniu, np. luźniejszy warunek, nową funkcję albo inny wynik dla tych samych danych. Zły kod w bibliotece w Sowie może podać zły wynik, liczyć bez końca albo przerwać program. Wysłać coś może tylko przez zasób od aplikacji i tylko pod adres z jej `sowa.toml`.
+
+### Świeża wersja
+
+Gdy ktoś przejmie konto autora i wyda złą wersję, zwykle szybko wychodzi to na jaw. W [zestawieniu dziesięciu ataków](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html) osiem wykryto przed upływem tygodnia. Dlatego `sowa add` ostrzega przed wersją młodszą niż 7 dni:
+
+```
+uwaga: wydane niedawno: iban 0.1.1 (2 dni temu); złośliwą wersję wykrywa się zwykle w ciągu tygodnia, więc jeśli możesz, poczekaj
+```
+
+To ostrzeżenie, a nie blokada, bo świeża wersja może być pilną poprawką. Obejmuje też biblioteki, które `sowa add` dopisuje przy okazji. Liczy się późniejsza z dwóch dat: commita i tagu z opisem. Obie ustawia autor, więc kto przejął jego konto, może je cofnąć. Brak ostrzeżenia nie znaczy, że wersja jest sprawdzona.
+
+### Hash bez Sowy
 
 Hash da się sprawdzić bez Sowy, w katalogu biblioteki bez plików od kropki:
 
@@ -347,9 +375,8 @@ Biblioteka nie działa z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Cu
 W tej kolejności. Nic z tej listy jeszcze nie działa.
 
 1. **Pozostałe uprawnienia w parametrach:** `Db` dopiero wtedy, gdy da się je zawęzić do wybranych tabel.
-2. **Bezpieczniejsza zmiana wersji:** `sowa add` uruchamia publiczne przykłady starej wersji na nowym kodzie i ostrzega przed wersją młodszą niż 7 dni. W [zestawieniu dziesięciu ataków](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html) osiem wykryto przed upływem tygodnia.
-3. **Podpis autora biblioteki** algorytmem ML-DSA, gdy będą go powszechnie znały `ssh-keygen` i GitHub.
-4. **Strona z listą bibliotek:** wyszukiwanie i specyfikacje. Nie rozdaje nazw i nie trzyma plików.
-5. **Listy i rekordy w bibliotekach w Ruście,** a potem takie biblioteki z gita, zatwierdzane osobno.
+2. **Podpis autora biblioteki** algorytmem ML-DSA, gdy będą go powszechnie znały `ssh-keygen` i GitHub.
+3. **Strona z listą bibliotek:** wyszukiwanie i specyfikacje. Nie rozdaje nazw i nie trzyma plików.
+4. **Listy i rekordy w bibliotekach w Ruście,** a potem takie biblioteki z gita, zatwierdzane osobno.
 
 Nie ma w planie publicznego rejestru pakietów. Powody i inne odrzucone warianty są w rationale.md: [biblioteki](rationale.md#biblioteki-2026-12-27) i [biblioteki z gita](rationale.md#biblioteki-z-gita-2027-01-01).

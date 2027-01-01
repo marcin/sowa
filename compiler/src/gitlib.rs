@@ -9,6 +9,7 @@
 use crate::runtime::{pl, tr};
 use crate::ast::{Diag, quote};
 use crate::library::{self, SECTION};
+use crate::plural;
 use crate::project::{self, Project};
 use crate::rustlib;
 use crate::sha384::{hex, sha384};
@@ -26,6 +27,9 @@ const OLD_DIR: &str = "libs";
 
 // Nazwa algorytmu stoi w hashu, żeby dało się go kiedyś wymienić.
 const ALGORITHM: &str = "sha384-";
+
+// Przed wersją młodszą niż tyle dni sowa add ostrzega.
+const WEEK: u64 = 7;
 
 pub struct Pin<'a> {
     pub url: &'a str,
@@ -206,6 +210,8 @@ impl Drop for Temp {
 
 struct Fetched {
     commit: String,
+    // Kiedy powstał tag albo commit, w sekundach od 1970.
+    at: u64,
     files: Vec<(String, Vec<u8>)>,
 }
 
@@ -224,6 +230,8 @@ fn fetch(url: &str, what: &str) -> Result<Fetched, String> {
     git(&["-C", &repo, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", url, what], None)?;
     let commit = git(&["-C", &repo, "rev-parse", "--verify", "FETCH_HEAD^{commit}"], None)?;
     let commit = String::from_utf8_lossy(&commit).trim().to_string();
+    let object = |id: &str| git(&["-C", &repo, "cat-file", "-p", id], None).map(|o| made(&String::from_utf8_lossy(&o)));
+    let at = object("FETCH_HEAD")?.max(object(&commit)?);
     let tree = git(&["-C", &repo, "ls-tree", "-r", "-z", "FETCH_HEAD^{tree}"], None)?;
     let (mut names, mut ids) = (vec![], String::new());
     for l in tree.split(|b| *b == 0).filter(|l| !l.is_empty()) {
@@ -258,7 +266,15 @@ fn fetch(url: &str, what: &str) -> Result<Fetched, String> {
         files.push((name, data.to_vec()));
         rest = after;
     }
-    Ok(Fetched { commit, files })
+    Ok(Fetched { commit, at, files })
+}
+
+// Sekundy od 1970 z nagłówka tagu (`tagger Imię <adres> 1767225600 +0100`) albo commita (`committer …`).
+// Po pustej linii stoi już opis.
+fn made(object: &str) -> u64 {
+    let who = |l: &&str| l.starts_with("tagger ") || l.starts_with("committer ");
+    let line = object.lines().take_while(|l| !l.is_empty()).find(who);
+    line.and_then(|l| l.rsplit(' ').nth(1)?.parse().ok()).unwrap_or(0)
 }
 
 fn write(files: &[(String, Vec<u8>)], dir: &Path) -> Result<(), String> {
@@ -685,7 +701,29 @@ fn said(root: &Path, new: &[New]) -> String {
     if n.old.as_ref().is_some_and(|e| e.value.get("commit").is_none()) && root.join(&copy).join("sowa.toml").is_file() {
         said += &t!("\nthe sources in {}/ are no longer needed: git rm -r {}", "\nźródła w {}/ nie są już potrzebne: git rm -r {}", copy, copy);
     }
-    said
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    said + &recent(new, now)
+}
+
+// Ostrzega przed wersją, w której nikt nie zdążył jeszcze znaleźć złego kodu. Datę ustawia autor, więc ten, kto
+// przejął jego konto, może ją cofnąć. To pomoc, a nie zabezpieczenie.
+fn recent(new: &[New], now: u64) -> String {
+    let had = |n: &New| n.old.as_ref().and_then(|e| pin(e).ok()).is_some_and(|p| p.hash == n.hash);
+    let all: Vec<String> = new.iter().filter(|n| !had(n)).filter_map(|n| Some(format!("{} {} ({})", n.key, n.version, age(n.got.at, now)?))).collect();
+    if all.is_empty() {
+        return String::new();
+    }
+    t!("\nwarning: released recently: {}; a malicious version is usually found within a week, so wait if you can",
+        "\nuwaga: wydane niedawno: {}; złośliwą wersję wykrywa się zwykle w ciągu tygodnia, więc jeśli możesz, poczekaj", all.join(", "))
+}
+
+// Jak dawno, jeśli to mniej niż tydzień. Data z przyszłości też jest świeża.
+fn age(at: u64, now: u64) -> Option<String> {
+    match now.saturating_sub(at) / 86_400 {
+        0 => Some(tr("less than a day ago", "mniej niż dzień temu").to_string()),
+        days @ 1..WEEK => Some(t!("{} ago", "{} temu", plural(days as usize, ["day", "days"], ["dzień", "dni", "dni"]))),
+        _ => None,
+    }
 }
 
 pub fn rust_code(name: &str) -> String {
@@ -735,6 +773,17 @@ mod tests {
         assert_eq!(with_line("[libraries] # cudze\n\n[test]\n", None, false, l), "[libraries] # cudze\na = { x = 1 }\n\n[test]\n");
         assert_eq!(with_line("[libraries]\nb = 1\n\n[test]\n", Some(2), false, l), "[libraries]\nb = 1\na = { x = 1 }\n\n[test]\n");
         assert_eq!(with_line("[libraries]\na = 1 # po co\n", Some(2), true, l), "[libraries]\na = { x = 1 } # po co\n");
+    }
+
+    // Linia z opisu nie udaje daty, a imię autora może mieć spacje.
+    #[test]
+    fn dates() {
+        let commit = "tree 1\nauthor A <a@b> 5 +0100\ncommitter Ala Ma Kota <a@b> 1767225600 -0130\n\ncommitter x <x> 7 +0000\n";
+        assert_eq!(made(commit), 1_767_225_600);
+        assert_eq!(made("object 1\ntype commit\ntag v1.0.0\ntagger A <a@b> 9 +0000\n\nopis\n"), 9);
+        assert_eq!(made("object 1\n\ntagger A <a@b> 9 +0000\n"), 0);
+        let day = 86_400;
+        assert!(age(0, 7 * day).is_none() && age(1, 7 * day).is_some() && age(9 * day, 7 * day).is_some());
     }
 
     // Kolejność i granice plików należą do hasha.
