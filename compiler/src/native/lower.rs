@@ -293,6 +293,8 @@ pub struct RetTo<'a> {
     pub got: Kt,
     // Poziom zmiennych widocznych wewnątrz.
     pub key: usize,
+    // Lambda jako wartość: `try` oddaje z niej błąd osobno (`leave`).
+    pub lam: bool,
 }
 
 pub struct Sig<'a> {
@@ -1534,7 +1536,7 @@ impl<'a> Low<'a> {
         self.b.f.params = vec![env, arg, out];
         let exit = self.b.label();
         let mem = |r| At::M(Mem { base: Base::Reg(r), off: 0 });
-        self.rets.push(RetTo { t: Kt::Dyn, at: mem(out), exit, keep: 0, ty: None, seen: vec![], got: Kt::Never, key: 0 });
+        self.rets.push(RetTo { t: Kt::Dyn, at: mem(out), exit, keep: 0, ty: None, seen: vec![], got: Kt::Never, key: 0, lam: true });
         let base = Mem { base: Base::Reg(env), off: 0 };
         for (i, (n, t, k)) in caps.iter().enumerate() {
             let off = layout.as_ref().unwrap().fields[i].2;
@@ -1564,6 +1566,17 @@ impl<'a> Low<'a> {
         }
     }
 
+    // Wyjście przez `try` z błędem. Z lambdy wychodzi on osobno, żeby transakcja mogła cofnąć zmiany.
+    pub fn leave(&mut self, v: Val) {
+        if !self.rets.last().unwrap().lam {
+            return self.return_(v);
+        }
+        let v = self.to_dyn(v);
+        let m = self.mem(&v);
+        let o = self.addr(m);
+        let e = self.call_r("v_tried", vec![o]);
+        self.b.fail(e);
+    }
     // return: wartość na miejsce wyniku, zwolnienie zmiennych i skok na koniec.
     pub fn return_(&mut self, v: Val) {
         let n = self.rets.len() - 1;
@@ -2048,7 +2061,7 @@ impl<'a> Low<'a> {
         for t in &low {
             self.b.to_bottom(*t);
         }
-        self.rets.push(RetTo { t: ret.clone(), at: out, exit, keep: low.len(), ty: wh, seen: seen.clone(), got: Kt::Never, key: 0 });
+        self.rets.push(RetTo { t: ret.clone(), at: out, exit, keep: low.len(), ty: wh, seen: seen.clone(), got: Kt::Never, key: 0, lam: false });
         self.views.extend(ref_lets(body, &self.moves));
         let end = self.b.label();
         self.open_scope();

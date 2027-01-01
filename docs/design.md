@@ -654,7 +654,7 @@ fn close_task(id: String, db: Db) -> Task | NoTask
 - **`DbRead` ma tylko `get` i `all`**, więc z sygnatury widać, że funkcja niczego nie zmieni.
 - **Klucz jest tekstem**, także gdy poda się liczbę, więc `10` stoi przed `9`. Inną kolejność daje `sort_by`.
 - **Czy było co usunąć, mówi wcześniejszy `get`.** Zapis i usunięcie nie mają wyniku, a `x = db.delete(...)` to błąd kompilacji.
-- **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`) i błąd programu. Wartość zwrócona z lambdy ją zatwierdza, na razie także wtedy, gdy jest to błąd, np. z `try` ([otwarte pytanie](rationale.md#otwarte-pytania)).
+- **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`), błąd programu i `try`, który przekazuje błąd: ten błąd jest wtedy wynikiem transakcji. `return` ją zatwierdza, także gdy zwraca błąd, np. `return NoStock`.
 
 Usunięcie całej kolekcji to pętla w transakcji:
 

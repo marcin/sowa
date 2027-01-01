@@ -62,6 +62,8 @@ pub struct Fault {
 pub enum Why {
     // Wynik `try` w teście: błąd wołanej funkcji.
     Ret(V),
+    // Błąd, który `try` oddaje z lambdy. Cofa transakcję, a poza nią jest zwykłym wynikiem lambdy (`settled`).
+    Tried(V),
     // Wartość niezgodna z typem: błąd programu.
     Type(String),
     // Niespełniony przykład.
@@ -77,6 +79,7 @@ pub type R = Result<V, Ctl>;
 #[allow(non_snake_case)]
 impl Ctl {
     #[cold] #[inline(never)] pub fn Ret(v: V) -> Ctl { Ctl::new(Why::Ret(v)) }
+    #[cold] #[inline(never)] pub fn Tried(v: V) -> Ctl { Ctl::new(Why::Tried(v)) }
     #[cold] #[inline(never)] pub fn Type(m: String) -> Ctl { Ctl::new(Why::Type(m)) }
     #[cold] #[inline(never)] pub fn Fail(m: String) -> Ctl { Ctl::new(Why::Fail(m)) }
     #[cold] #[inline(never)] pub fn Db(m: String) -> Ctl { Ctl::new(Why::Db(m)) }
@@ -116,7 +119,7 @@ impl Ctl {
     #[inline(never)]
     pub fn at(&mut self, spot: Option<&'static Spot>) {
         let Some(spot) = spot else { return };
-        if matches!(self.0.why, Why::Ret(_) | Why::Exit(_)) {
+        if matches!(self.0.why, Why::Ret(_) | Why::Tried(_) | Why::Exit(_)) {
             return;
         }
         let t = self.0.trace.get_or_insert_default();
@@ -4688,9 +4691,20 @@ pub fn orblock_end() -> Ctl {
     Ctl::Type(tr("the block after `or` must end with return", "blok po `or` musi zakończyć się return").into())
 }
 pub fn apply(f: &V, x: V) -> R {
+    enter_fn(f, x).or_else(settled)
+}
+// Wynik lambdy razem z tym, czy oddał go `try` z błędem (Ctl::Tried).
+fn enter_fn(f: &V, x: V) -> R {
     match f {
         V::Fn(f) => f(x),
         _ => terr(t!("{} is not a function", "{} nie jest funkcją", show(f))),
+    }
+}
+#[cold]
+fn settled(e: Ctl) -> R {
+    match e.0.why {
+        Why::Tried(v) => Ok(v),
+        _ => Err(e),
     }
 }
 
@@ -8514,9 +8528,13 @@ impl DbCalls for DbShared {
                 let inner = V::Cap(Rc::new(Cap::Db(self.clone(), depth + 1)));
                 #[cfg(not(sowa_mini))]
                 let inside = crew::Inside::new();
-                let r = apply(&f, inner);
+                let r = enter_fn(&f, inner);
                 #[cfg(not(sowa_mini))]
                 drop(inside);
+                // `try` z błędem kończy transakcję bez zatwierdzenia, a ten błąd jest jej wynikiem.
+                if matches!(&r, Err(e) if matches!(e.0.why, Why::Tried(_))) {
+                    return r.or_else(settled);
+                }
                 // Żądanie, które niczego jeszcze nie wysłało, nie zapisze niczego poza wspólnym zapisem, dopóki
                 // czeka na te same dane inne.
                 #[cfg(not(sowa_mini))]
@@ -14129,7 +14147,7 @@ pub fn hit(t: &T, v: V) -> R {
 pub(crate) fn explain(e: &Ctl) -> String {
     match &e.0.why {
         Why::Fail(m) => m.clone(),
-        Why::Ret(v) => t!("try: the result is the error {}", "try: wynik to błąd {}", show(v)),
+        Why::Ret(v) | Why::Tried(v) => t!("try: the result is the error {}", "try: wynik to błąd {}", show(v)),
         Why::Type(m) => t!("program error: {}", "błąd programu: {}", m),
         Why::Db(m) => t!("error: SQLiteError: {}", "błąd: SQLiteError: {}", m),
         Why::Exit(n) => t!("terminal.exit({}) outside a program", "terminal.exit({}) poza programem", n),

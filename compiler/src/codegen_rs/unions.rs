@@ -561,7 +561,7 @@ impl<'a> Gen<'a> {
             let _ = write!(arms, "{} => {}, ", self.heads(et, std::slice::from_ref(x), "x"), coerce("x".into(), x, &to));
         }
         for b in &bad {
-            let r = self.ret_code(cx, "x".into(), b, true);
+            let r = self.try_code(cx, "x".into(), b);
             let _ = write!(arms, "{} => {{ {} }} ", self.heads(et, std::slice::from_ref(b), "x"), r);
         }
         let t = cx.tmp();

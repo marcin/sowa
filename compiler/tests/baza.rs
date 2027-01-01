@@ -1,6 +1,8 @@
 // Baza: usuwanie i transakcja w transakcji, w pamięci i w pliku. Maszyna wirtualna i rustc muszą dać to samo.
 // Cofanie transakcji po błędzie programu sprawdza serwer.rs, bo tylko serwer działa po nim dalej.
 mod wspolne;
+#[path = "wspolne/tried.rs"]
+mod tried;
 use std::collections::BTreeMap;
 use wspolne::*;
 
@@ -153,6 +155,32 @@ fn main(db: Db, terminal: Terminal)
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// `try` z błędem cofa transakcję, a `return` ją zatwierdza, także gdy zwraca błąd. Po nazwie jest wynik i wszystko,
+// co zostało w bazie.
+#[test]
+fn try_cofa_transakcje() {
+    let want = r#"przypisanie {"left":2} []
+jedna linia {"left":8} []
+return {"left":2} [2]
+or return {"why":"or"} [2,3]
+bez błędu 1 [2,3,4]
+funkcja wbudowana "NotANumber" [2,3,4]
+lambda w zmiennej {"why":"nie"} [2,3,4]
+lambda z map 2 [2,3,4,6]
+wewnętrzna 5 [2,3,4,6,7]
+obie {"left":8} [2,3,4,6,7]
+pętla {"left":2} [2,3,4,6,7]
+plik "NoFile" [2,3,4,6,7]
+"#;
+    let dir = files("baza-try", tried::PROJECT);
+    for args in RUNS.iter().copied().chain([&["run", "--release"][..]]) {
+        let _ = std::fs::remove_file(dir.join("dane.db"));
+        let r = sowa(&dir, args, b"");
+        assert_eq!((r.code, r.text().as_str()), (Some(0), want), "{:?}: {}", args, r.stderr);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 // Kolekcja, którą program czyta kilka razy, zostaje w pamięci. Ma być taka, jak prosto z bazy, więc losowe polecenia
 // muszą dać to samo co prosty model: zapisy, usuwanie, transakcje cofnięte w środku i w całości, wyzwalacze, które
 // zmieniają inny wiersz albo po cichu odrzucają zapis, odczyt innym typem i lista, którą program trzyma po zapisie.
@@ -178,6 +206,16 @@ fn inner(c: String, key: String, second: String, n: Int, db: Db) -> List<Int> | 
     return seen + tx.all<Int>(c)
   )
 
+// Gdy second nie jest liczbą, `try` cofa oba zapisy.
+fn tried(c: String, key: String, second: String, n: Int, db: Db) -> List<Int> | NotANumber | DbError
+  return db.transaction(tx =>
+    tx.save(c, key: key, value: n)
+    seen = tx.all<Int>(c)
+    tx.delete(c, key: second)
+    _ = try parse_int(second)
+    return seen + tx.all<Int>(c)
+  )
+
 fn main(db: Db, terminal: Terminal)
   for line in terminal.lines()
     match split(line, " ")
@@ -187,6 +225,7 @@ fn main(db: Db, terminal: Terminal)
       ["delete", c, key]           => db.delete(c, key: key)
       ["both", c, key, second, n]  => terminal.write(to_json(both(c, key, second, number(n), db)) + "\n")
       ["inner", c, key, second, n] => terminal.write(to_json(inner(c, key, second, number(n), db)) + "\n")
+      ["tried", c, key, second, n] => terminal.write(to_json(tried(c, key, second, number(n), db)) + "\n")
       ["all", c]                   => terminal.write(to_json(db.all<Int>(c)) + "\n")
       ["floats", c]                => terminal.write(to_json(db.all<Float>(c).map(x => floor(x))) + "\n")
       ["items"]                    => terminal.write(to_json(db.all<Item>("items")) + "\n")
@@ -250,6 +289,19 @@ fn kolekcje_w_pamieci() {
             let second = g.pick(&["zakaz", "całość", "2", "echo", "nowy"]);
             let before = rows.clone();
             put(rows, key, n).unwrap();
+            if g.below(3) == 0 {
+                input.push(format!("tried {} {} {} {}", c, key, second, n));
+                let seen: Vec<i64> = rows.values().copied().collect();
+                rows.remove(second);
+                if second.parse::<i64>().is_err() {
+                    *rows = before;
+                    want.push("\"NotANumber\"".to_string());
+                } else {
+                    let all: Vec<i64> = seen.into_iter().chain(rows.values().copied()).collect();
+                    want.push(format!("{:?}", all).replace(' ', ""));
+                }
+                continue;
+            }
             if g.below(2) == 0 {
                 input.push(format!("both {} {} {} {}", c, key, second, n));
                 if put(rows, second, n + 1).is_err() {

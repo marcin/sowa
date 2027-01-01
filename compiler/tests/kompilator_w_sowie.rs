@@ -36,6 +36,8 @@ mod nested;
 mod only;
 #[path = "wspolne/transakcje.rs"]
 mod transakcje;
+#[path = "wspolne/tried.rs"]
+mod tried;
 #[path = "wspolne/watki.rs"]
 mod watki;
 
@@ -133,6 +135,8 @@ mod bootstrap {
             copy(&p, &dir.join("examples").join(p.file_name().unwrap()));
         }
         write(&dir, "examples", LOCAL_LIBRARY);
+        // `try` w lambdzie z db.transaction kończy ją inaczej niż w funkcji.
+        write(&dir, "examples/tried", super::tried::PROJECT);
         for (name, files) in super::nested::right() {
             write_all(&dir, &format!("examples/{name}"), &files);
         }

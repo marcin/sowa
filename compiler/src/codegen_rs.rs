@@ -1848,6 +1848,15 @@ impl<'a> Gen<'a> {
         }
     }
 
+    // Wyjście przez `try` z błędem. Z lambdy wychodzi on osobno, żeby transakcja mogła cofnąć zmiany.
+    fn try_code(&mut self, cx: &mut Cx, code: String, rt: &Rt) -> String {
+        if cx.ret != Ret::Plain {
+            return self.ret_code(cx, code, rt, true);
+        }
+        cx.leaves();
+        format!("return Err(Ctl::Tried({}));", coerce(code, rt, &Rt::Dyn))
+    }
+
     fn stmt(&mut self, s: &Stmt, cx: &mut Cx, out: &mut String, ind: usize) {
         let pad = "    ".repeat(ind);
         if let Some(line) = self.before.get(&stmt_key(s)) {
@@ -2341,7 +2350,7 @@ impl<'a> Gen<'a> {
         let (xs, x) = (cx.tmp(), cx.tmp());
         // Blok zamyka plik zaraz po pętli.
         if tried {
-            let r = self.ret_code(cx, "e".into(), &Rt::Dyn, true);
+            let r = self.try_code(cx, "e".into(), &Rt::Dyn);
             writeln!(out, "{}{{ let mut {} = match {} {{ Ok(l) => l, Err(e) => {{ {} }} }};", pad, xs, open, r).unwrap();
         } else {
             writeln!(out, "{}{{ let mut {} = for_lines({})?;", pad, xs, open).unwrap();
@@ -2856,7 +2865,7 @@ impl<'a> Gen<'a> {
                 let t = self.ty(&TypeExpr::Union(rest), cx);
                 let c = coerce(c, &ct, &Rt::Dyn);
                 let tv = cx.tmp();
-                let r = self.ret_code(cx, tv.clone(), &Rt::Dyn, true);
+                let r = self.try_code(cx, tv.clone(), &Rt::Dyn);
                 (format!("{{ let {} = {}; if is(&{}, &{}) {{ {} }} {} }}", tv, c, t, tv, r, tv), Rt::Dyn)
             }
         }
