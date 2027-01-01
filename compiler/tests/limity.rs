@@ -74,12 +74,17 @@ fn stopped(o: &Output, code: i32, message: &str) {
 fn czas() {
     let dir = project("czas", "[program]\nmax_seconds = 1\n", LOOP);
     for app in programs(&dir) {
+        let run = || {
+            stopped(
+                &command(&app, &[], &dir, &[]).output().unwrap(),
+                124,
+                "program działał dłużej niż 1 s (max_seconds w sowa.toml)",
+            )
+        };
+        // Przy pierwszym uruchomieniu nowego pliku macOS najpierw go sprawdza, czasem przez kilka sekund.
+        run();
         let start = Instant::now();
-        stopped(
-            &command(&app, &[], &dir, &[]).output().unwrap(),
-            124,
-            "program działał dłużej niż 1 s (max_seconds w sowa.toml)",
-        );
+        run();
         assert!(
             start.elapsed() >= Duration::from_secs(1) && start.elapsed() < Duration::from_secs(3),
             "{:?}",
