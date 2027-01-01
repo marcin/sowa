@@ -1,16 +1,16 @@
 // Każda linia proof w tym pliku ma być błędem sowa check: twierdzenie jest fałszywe albo psuje się dla jakichś danych.
-type Percent = Int(α >= 0 && α <= 100)
-type Status = Draft | Sent | Paid(day: Int(α >= 1 && α <= 31))
+type Percent = Int(value >= 0 && value <= 100)
+type Status = Draft | Sent | Paid(day: Int(value >= 1 && value <= 31))
 type Line
-  unit: Money(α >= 0)
-  quantity: Int(α > 0)
+  unit: Money(value >= 0)
+  quantity: Int(value > 0)
 // Żadna liczba nie pasuje do pola, więc jest tylko Fine.
-type Odd = Never(x: Int(α > 0 && α < 0)) | Fine
-type Nothing = Int(α > 0 && α < 0)
+type Odd = Never(x: Int(value > 0 && value < 0)) | Fine
+type Nothing = Int(value > 0 && value < 0)
 type Range
   size: Int
 
-fn rounded(price: Money(α >= 0), pct: Percent) -> Money
+fn rounded(price: Money(value >= 0), pct: Percent) -> Money
   desc Rabat zaokrąglony do grosza.
   proof rounded(price, pct) >= 0
   proof rounded(price, pct) < price
@@ -31,7 +31,7 @@ fn split(n: Int, parts: Int) -> Int
   proof split(n, 3) * 3 == n
   proof split(7, 2) == 3.5
 
-fn rest(x: Int, n: Int(α != 0)) -> Int
+fn rest(x: Int, n: Int(value != 0)) -> Int
   desc Reszta z dzielenia.
   proof rest(x, 2) >= 0
   proof rest(x, n) < n
@@ -73,7 +73,7 @@ fn is_money(x: Int | Money) -> Bool
   desc Liczba całkowita też pasuje do Money.
   proof not is_money(x)
 
-fn total(xs: List<Money(α >= 0)>, n: Int(α == 1), m: Int(α == 2)) -> Money | Int
+fn total(xs: List<Money(value >= 0)>, n: Int(value == 1), m: Int(value == 2)) -> Money | Int
   desc Suma pustej listy to 0 typu Int, więc (0 + 1) / 2 to 0.
   proof total(xs, n, m) > 0
 
@@ -97,11 +97,11 @@ fn others(xs: List<Int>) -> Int
   desc Dwa różne elementy tej samej listy to różne liczby.
   proof others(xs) >= 0
 
-fn above(xs: List<Int(α >= 0)>, x: Int) -> Int
+fn above(xs: List<Int(value >= 0)>, x: Int) -> Int
   desc Wymaga listy liczb nieujemnych.
   proof xs.map(y => above(xs.map(z => z - 1), y)) == xs.map(y => above(xs, y))
 
-fn below(a: Money, b: Money(α > a)) -> Money
+fn below(a: Money, b: Money(value > a)) -> Money
   desc Obcięcie do 20 miejsc może zrównać dwie różne kwoty.
   proof below(a, b) < b / 3
   proof b / 3 > below(a, b)
@@ -151,7 +151,7 @@ fn tiny(x: Money) -> Money
   proof tiny(x) + 0.000000000000000000001 > x
   proof x - 99999999999999999999999999.5 < x
 
-fn negated(xs: List<Int(α > 0)>) -> Int
+fn negated(xs: List<Int(value > 0)>) -> Int
   desc Lambda ze zmiennej to dalej ta sama lambda.
   proof negated(xs) >= 0
 
@@ -191,10 +191,10 @@ fn reverse(xs: List<Int>) -> List<Int>
   desc Własna funkcja nazwana tak jak wbudowana metoda.
   proof reverse(xs) == xs.reverse()
 
-fn only(xs: List<Money(α > 0)> | List<Int>) -> Money
+fn only(xs: List<Money(value > 0)> | List<Int>) -> Money
   desc Do tej listy pasują dwa typy i każdy mówi o elementach co innego.
 
-fn only_one(x: Int(α < 0)) -> Money
+fn only_one(x: Int(value < 0)) -> Money
   desc Lista [x] ma tylko liczby całkowite.
   proof only_one(x) == x
 

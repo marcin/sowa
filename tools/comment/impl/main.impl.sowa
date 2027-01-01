@@ -99,7 +99,7 @@ fn ask(query: String, variables: Map<String, String>, github: Http) -> String | 
     NoValue => return response.body
     List errors => return GithubFailed(reason: join(errors.map(e => e.message), ", "))
 
-fn comment_text(report: String, marker: Marker) -> String(len(α) <= 65536)
+fn comment_text(report: String, marker: Marker) -> String(len(value) <= 65536)
   whole = marker + "\n" + report
   if len(whole) <= 65536
     return whole

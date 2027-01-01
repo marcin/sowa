@@ -49,6 +49,6 @@ fn millions(count: Int) -> String
   return with_comma(to_float(count) / 1000000)
 
 // Zawsze jedno miejsce po przecinku.
-fn with_comma(number: Float(α >= 0)) -> String
+fn with_comma(number: Float(value >= 0)) -> String
   tenths = floor(number * 10 + 0.5)
   return to_string(tenths / 10) + "," + to_string(tenths % 10)

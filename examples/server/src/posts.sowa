@@ -1,6 +1,6 @@
 desc Księga wpisów: zwykły zapis i odczyt z bazy.
 
-type Tresc = String(len(α) > 0 && len(α) <= 80 && α == trim(α))
+type Tresc = String(len(value) > 0 && len(value) <= 80 && value == trim(value))
 type BladWpisu = ZlyWpis
 
 type Wpis

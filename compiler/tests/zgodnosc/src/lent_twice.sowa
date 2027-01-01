@@ -58,11 +58,11 @@ fn word_sizes(words: List<String>) -> List<Int>
 fn size_of(word: String) -> Int
   example size_of("ab") == 2
 
-fn last_mark(marks: List<String>, i: Int(α >= 0)) -> String
+fn last_mark(marks: List<String>, i: Int(value >= 0)) -> String
   example last_mark(["a", "b"], 0) == "b"
   example last_mark([], 0) == "?"
 
-fn at_most_marks(marks: List<String>, i: Int) -> Int(α <= len(marks))
+fn at_most_marks(marks: List<String>, i: Int) -> Int(value <= len(marks))
   example at_most_marks(["a", "b"], 1) == 1
   example at_most_marks(["a", "b"], 9) == 1
 
@@ -106,6 +106,6 @@ fn less_text(first: String, second: String) -> String
 fn joined_same(word: String) -> String
   example joined_same("a") == "a<a|a<ab|ab<a"
 
-fn no_worse(marks: List<String>, more: List<String>) -> Int(α <= len(more))
+fn no_worse(marks: List<String>, more: List<String>) -> Int(value <= len(more))
   example no_worse(["a"], ["a", "b"]) == 1
   property no_worse(marks, more) >= 0

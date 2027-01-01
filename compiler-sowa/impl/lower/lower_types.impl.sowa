@@ -315,7 +315,7 @@ fn quick_conds(c: Ctx, s: Low, v: Val, flat: names.Flat, no: Int) -> Low
   k = prim_kind(flat.base, v.kind)
   x = quick_value(s, v, k)
   from = x.value.at
-  var g = borrow_var(open_scope(x.state), "α", 0, k, from)
+  var g = borrow_var(open_scope(x.state), "value", 0, k, from)
   label = g.gen.soft_label
   held = g.gen.soft_held
   g = set_soft(g, no, held_count(g))

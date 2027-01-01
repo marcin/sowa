@@ -1,7 +1,7 @@
 // Wszystko razem.
 
-type Price         = Money(α > 0)
-type Percent       = Int(α >= 0 && α <= 100)
+type Price         = Money(value > 0)
+type Percent       = Int(value >= 0 && value <= 100)
 type CheckoutError = InvalidDiscount | EmptyCart | PaymentError
 
 // Z samej sygnatury wiesz, co funkcja może zrobić: wysyła zapytania do banku

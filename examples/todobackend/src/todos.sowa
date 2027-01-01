@@ -1,9 +1,9 @@
 desc Zadania i to, co można z nimi zrobić. Nic tu nie wie o HTTP.
 
-type Title = String(len(α) > 0 && α == trim(α))
+type Title = String(len(value) > 0 && value == trim(value))
 
 type Todo
-  id: Int(α > 0)
+  id: Int(value > 0)
   title: Title
   completed: Bool
   order: Int

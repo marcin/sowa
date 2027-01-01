@@ -17,7 +17,7 @@ const SRC: &str = r#"type Request
   body: String
 
 type Named
-  name: String(len(α) > 0)
+  name: String(len(value) > 0)
 
 type Response = Ok(body: String | Int | Named | List<Int>) | NoContent | BadRequest(body: String)
   | NotFound(body: String) | BadGateway(body: String) | Unavailable(body: String)

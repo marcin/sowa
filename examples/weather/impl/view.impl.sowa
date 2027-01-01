@@ -41,7 +41,7 @@ fn wind_arrow(direction: Float) -> String
 
   return at(["↓", "↙", "←", "↖", "↑", "↗", "→", "↘"], nearest(direction / 45) % 8)
 
-fn big(text: String) -> List<String>(len(α) == 3)
+fn big(text: String) -> List<String>(len(value) == 3)
   example big("-12°") == [
     "    ▀█  ▀▀█ ██  ",
     "▀▀   █  █▀▀     ",
@@ -54,7 +54,7 @@ fn big(text: String) -> List<String>(len(α) == 3)
     rows = [at(rows, 0) + at(shape, 0) + " ", at(rows, 1) + at(shape, 1) + " ", at(rows, 2) + at(shape, 2) + " "]
   return rows
 
-fn big_sign(sign: String) -> List<String(len(α) == 3)>(len(α) == 3)
+fn big_sign(sign: String) -> List<String(len(value) == 3)>(len(value) == 3)
   match sign
     "0" => return ["█▀█", "█ █", "▀▀▀"]
     "1" => return ["▀█ ", " █ ", "▀▀▀"]
@@ -72,7 +72,7 @@ fn big_sign(sign: String) -> List<String(len(α) == 3)>(len(α) == 3)
 // ---- rysunek ----
 
 // Jeden znak to dwa piksele, górny i dolny.
-fn draw(picture: Picture) -> List<String>(len(α) == 5)
+fn draw(picture: Picture) -> List<String>(len(value) == 5)
   var rows = []
   var y = 0
   while y < 10
@@ -129,7 +129,7 @@ fn rain_chance(most: Percent) -> String
     return "bez opadów"
   return "szansa opadów do " + whole(most) + "%"
 
-fn bars(temperatures: List<Float>(len(α) > 0)) -> List<String>
+fn bars(temperatures: List<Float>(len(value) > 0)) -> List<String>
   example plain(at(bars([-1, 5, 10]), 0)) == "    10°       ██"
   example plain(at(bars([-1, 5, 10]), 2)) == "           ▄▄ ██"
   example plain(at(bars([-1, 5, 10]), 5)) == "    -1° ▄▄ ██ ██"
@@ -145,7 +145,7 @@ fn bars(temperatures: List<Float>(len(α) > 0)) -> List<String>
     top = top - 2
   return rows
 
-fn axis_label(top: Int, temperatures: List<Float>(len(α) > 0)) -> String
+fn axis_label(top: Int, temperatures: List<Float>(len(value) > 0)) -> String
   if top == 11
     return degrees(highest(temperatures))
   if top == 1
@@ -229,34 +229,34 @@ type Scale
   desc Zakres temperatur na wykresie. Ma co najmniej jeden stopień, żeby nie dzielić przez zero.
 
   low: Float
-  width: Float(α >= 1)
+  width: Float(value >= 1)
 
-fn scale(values: List<Float>(len(α) > 0)) -> Scale
+fn scale(values: List<Float>(len(value) > 0)) -> Scale
   example scale([4, -1, 3]) == Scale(low: -1, width: 5)
   example scale([2, 2]) == Scale(low: 2, width: 1)
 
-  return Scale(low: lowest(values), width: (highest(values) - lowest(values)) as Float(α >= 1) or 1)
+  return Scale(low: lowest(values), width: (highest(values) - lowest(values)) as Float(value >= 1) or 1)
 
-fn position(value: Float, scale: Scale, steps: Int(α > 1)) -> Int(α >= 0 && α < steps)
+fn position(point: Float, scale: Scale, steps: Int(value > 1)) -> Int(value >= 0 && value < steps)
   desc Miejsce wartości na skali podzielonej na kroki, od 0.
 
   example position(4, Scale(low: -1, width: 11), 12) == 5
   example position(-9, Scale(low: -1, width: 11), 12) == 0
   example position(11, Scale(low: -1, width: 11), 12) == 11
 
-  step = nearest((value - scale.low) / scale.width * (steps - 1))
+  step = nearest((point - scale.low) / scale.width * (steps - 1))
   if step < 0
     return 0
   if step >= steps
     return steps - 1
   return step
 
-fn lowest(values: List<Float>(len(α) > 0)) -> Float
+fn lowest(values: List<Float>(len(value) > 0)) -> Float
   example lowest([4, -1, 3]) == -1
 
   return at(sort_by(values, v => v), 0)
 
-fn highest(values: List<Float>(len(α) > 0)) -> Float
+fn highest(values: List<Float>(len(value) > 0)) -> Float
   example highest([4, -1, 3]) == 4
 
   return at(sort_by(values, v => v).reverse(), 0)
@@ -285,7 +285,7 @@ fn pad_right(text: String, width: Int) -> String
 
 // ---- kolory ----
 
-type Color = Int(α >= 0 && α <= 255)
+type Color = Int(value >= 0 && value <= 255)
   desc Numer z palety 256 kolorów terminala.
 
 fn paint(text: String, color: Color) -> String

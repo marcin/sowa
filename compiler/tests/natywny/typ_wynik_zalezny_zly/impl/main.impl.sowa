@@ -1,4 +1,4 @@
-fn shrink(xs: List<Int>) -> List<Int>(len(α) > len(xs))
+fn shrink(xs: List<Int>) -> List<Int>(len(value) > len(xs))
   var ys = xs
   if len(xs) > 2
     ys = []

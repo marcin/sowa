@@ -64,12 +64,12 @@ fakturownia_web/
 | Gdzie | Co pokazuje |
 |---|---|
 | `src/invoice.sowa` | wariant z danymi: `SentToKsef(reference: ..., sent_at: ...)`; numer z KSeF istnieje tylko po wysyłce |
-| `src/storage.sowa`, `src/ksef.sowa` | warunek na wariancie w typie: `Invoice(α.status == Issued)` na wejściu, `Invoice(α.status is SentToKsef)` na wyjściu; wysłanej faktury nie da się wysłać drugi raz |
+| `src/storage.sowa`, `src/ksef.sowa` | warunek na wariancie w typie: `Invoice(value.status == Issued)` na wejściu, `Invoice(value.status is SentToKsef)` na wyjściu; wysłanej faktury nie da się wysłać drugi raz |
 | `src/issuing.sowa` | błąd z danymi: `InvalidLine(position: 2, field: LineQuantity)` zamiast jednego „zły formularz” |
 | `src/web.sowa` | `handle` z kompletem uprawnień; `post_invoice` bez `Http` (wystawienie niczego nie wysyła); `get_invoice` i `get_list` tylko z `DbRead` |
 | `src/web.sowa` | `Route` jako wariant z danymi i `property`: `route(Get, invoice_path(number)) == ShowInvoice(number: number)` |
 | `src/ksef.sowa` | `proof`: kompilator udowadnia, że kwota netto w danych dla ksef.pl jest zawsze taka jak na fakturze |
-| `impl/web.impl.sowa` | `match` z blokiem po `=>`; ramię `IssueError e` dla całej unii; `as Invoice(α.status == Issued)` zawęża status |
+| `impl/web.impl.sowa` | `match` z blokiem po `=>`; ramię `IssueError e` dla całej unii; `as Invoice(value.status == Issued)` zawęża status |
 | `impl/web.impl.sowa` | `error_message`: jedno miejsce z komunikatami; nowy wariant błędu bez komunikatu to błąd kompilacji |
 | `sowa.toml` | `[resources]` i `[resources.test]`: te same nazwy i typy, inne wartości; `ksef` w testach to `fake = "ksef_fake"` |
 | `tests/ksef_fake.test.sowa` | atrapa jako czysta funkcja `HttpRequest -> HttpResponse`; jej kod człowiek czyta |

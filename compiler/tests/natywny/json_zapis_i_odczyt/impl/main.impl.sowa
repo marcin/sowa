@@ -1,6 +1,6 @@
 type Color = Red | Green
 type Shape = Dot | Circle(r: Int) | Named(name: String, c: Color)
-type Age = Int(α >= 0)
+type Age = Int(value >= 0)
 type P
   name: String
   age: Age

@@ -1,4 +1,4 @@
-type Age = Int(α >= 0)
+type Age = Int(value >= 0)
 
 fn f(a: Age) -> Int
   return a

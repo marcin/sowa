@@ -1,7 +1,7 @@
 // Każda linia proof w tym pliku ma być błędem sowa check: typy nie pasują, tak samo jak nie pasowałyby w kodzie funkcji.
 type Line
-  unit: Money(α >= 0)
-  quantity: Int(α > 0)
+  unit: Money(value >= 0)
+  quantity: Int(value > 0)
 
 fn types(n: Int, s: String, xs: List<Int>, m: Map<String, Int>, line: Line) -> Int
   desc Złe typy argumentów i działań.

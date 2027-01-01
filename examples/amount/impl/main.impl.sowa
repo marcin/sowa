@@ -1,8 +1,8 @@
 // Człowiek nie musi tego czytać.
 
-type Total = Money(α >= 0 && α <= 999999999)
+type Total = Money(value >= 0 && value <= 999999999)
 
-fn summary(total: Money(α >= 0 && α <= 999999999), currency: slownie.Currency) -> String
+fn summary(total: Money(value >= 0 && value <= 999999999), currency: slownie.Currency) -> String
   return "Do zapłaty: " + to_string(total) + " " + symbol(currency) + " (słownie: " + slownie.amount_in(total, currency) + ")"
 
 fn symbol(currency: slownie.Currency) -> String

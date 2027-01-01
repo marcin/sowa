@@ -6,7 +6,7 @@ type Line
   desc Jedna pozycja na fakturze. Cena jednostkowa jest netto.
   name: Name
   quantity: Quantity
-  unit_net: Money(α >= 0)
+  unit_net: Money(value >= 0)
   vat: VatRate
 
 type Buyer
@@ -21,7 +21,7 @@ type Invoice
 
   number: InvoiceNumber
   buyer: Buyer
-  lines: List<Line>(len(α) > 0)
+  lines: List<Line>(len(value) > 0)
   discount: Percent
   issued_on: Date
   status: InvoiceStatus
@@ -31,7 +31,7 @@ type Totals
   vat: Money
   gross: Money
 
-fn line_net(line: Line, discount: Percent) -> Money(α >= 0)
+fn line_net(line: Line, discount: Percent) -> Money(value >= 0)
   desc Wartość netto pozycji po rabacie, zaokrąglona do grosza.
   doc user/invoices.md#rabat
 
@@ -40,7 +40,7 @@ fn line_net(line: Line, discount: Percent) -> Money(α >= 0)
 
 // Warunek wyniku: brutto to zawsze netto plus VAT. Kompilator próbuje to udowodnić,
 // a property sprawdza na danych generowanych z typów, że rabat nie podnosi sumy.
-fn totals(lines: List<Line>(len(α) > 0), discount: Percent) -> Totals(α.gross == α.net + α.vat)
+fn totals(lines: List<Line>(len(value) > 0), discount: Percent) -> Totals(value.gross == value.net + value.vat)
   desc Sumy netto, VAT i brutto dla całej faktury.
   doc user/invoices.md#sumy-i-zaokrąglenia
   why decisions/001-vat-on-rate-total.md

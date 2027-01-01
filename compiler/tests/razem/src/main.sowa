@@ -11,13 +11,13 @@ type Drzewo
   kwoty: List<Money>
   wagi: Map<String, Float>
 
-type Niepusta = Map<String, Int>(len(α) > 0)
+type Niepusta = Map<String, Int>(len(value) > 0)
 
-type Udzial = Float(α > 0.0 && α < 1.0)
+type Udzial = Float(value > 0.0 && value < 1.0)
 
-type Sig = Bytes(len(α) == 4)
+type Sig = Bytes(len(value) == 4)
 
-type Proby = List<Float>(len(α) > 0)
+type Proby = List<Float>(len(value) > 0)
 
 type Paczka
   nazwa: String
@@ -162,7 +162,7 @@ fn obce() -> String
   example obce() == "Stan(m: Map(\"k\": 1, \"c\": 1, \"d\": 3), xs: [], n: 0)"
 
 // `try` przed funkcjami wbudowanymi: błąd kończy funkcję, a wartość liczy się dalej.
-type Maly = Int(α < 10)
+type Maly = Int(value < 10)
 
 type Blad = ZaDuzy | BezZnaku
 

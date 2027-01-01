@@ -28,7 +28,7 @@ fn obie_drogi_czytaja_tak_samo() {
 // db.all<Item>, gdy w kolekcji leży coś zapisanego innym typem: wynik albo ten sam błąd w obu programach.
 #[test]
 fn wiersze_innego_typu() {
-    const TITLE: &str = "nie jest String(len(α) > 0 && α == trim(α)) (warunek)";
+    const TITLE: &str = "nie jest String(len(value) > 0 && value == trim(value)) (warunek)";
     let dir = project("json", "wiersze");
     let max = r#"{"id":9007199254740991,"title":"x","done":true,"order":-9007199254740991}"#;
     let cases = [
@@ -38,7 +38,7 @@ fn wiersze_innego_typu() {
         (r#"{"id":3,"title":"x","done":true,"order":1,"more":[1,2]}"#, Ok(r#"{"id":3,"title":"x","done":true,"order":1}"#)),
         (r#"{"id":3,"title":"x","done":true}"#, Err("Item: brak pola order".into())),
         (r#"{}"#, Err("Item: brak pola id".into())),
-        (r#"{"id":0,"title":"x","done":true,"order":1}"#, Err("0 nie jest Int(α > 0) (warunek)".into())),
+        (r#"{"id":0,"title":"x","done":true,"order":1}"#, Err("0 nie jest Int(value > 0) (warunek)".into())),
         (r#"{"id":3,"title":"","done":true,"order":1}"#, Err(format!("\"\" {}", TITLE))),
         (r#"{"id":3,"title":" x","done":true,"order":1}"#, Err(format!("\" x\" {}", TITLE))),
         (r#"{"id":"3","title":"x","done":true,"order":1}"#, Err("dane nie pasują do Int: \"3\"".into())),

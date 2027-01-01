@@ -19,7 +19,7 @@ fn read_number(year: String, seq: String) -> InvoiceNumber | UnknownPath
   number = "FV/" + year + "/" + seq
   return number as InvoiceNumber or return UnknownPath
 
-fn invoice_path(number: InvoiceNumber) -> String(starts_with(α, "/invoices/"))
+fn invoice_path(number: InvoiceNumber) -> String(starts_with(value, "/invoices/"))
   return "/invoices/" + drop_prefix(number, "FV/")
 
 fn handle(req: Request, db: Db, clock: Clock, ksef: Http) -> Response
@@ -50,7 +50,7 @@ fn get_invoice(number: InvoiceNumber, db: DbRead) -> Response
 fn post_ksef(number: InvoiceNumber, db: Db, clock: Clock, ksef: Http) -> Response
   invoice = find_invoice(number, db) as Invoice or return NotFound(body: not_found_page())
   // Już wysłana: drugi klik niczego nie wysyła.
-  issued = invoice as Invoice(α.status == Issued) or return Redirect(to: invoice_path(number))
+  issued = invoice as Invoice(value.status == Issued) or return Redirect(to: invoice_path(number))
   match send_to_ksef(issued, ksef, db, clock)
     Invoice sent => return Redirect(to: invoice_path(sent.number))
     KsefError e  => return BadGateway(body: invoice_page(issued, [error_message(e)]))

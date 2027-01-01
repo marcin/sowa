@@ -13,9 +13,9 @@ type Cell
   text: String
 
 type Event = QuoteStart | QuoteEnd
-  | ListStart(ordered: Bool, number: Int(α >= 0)) | ListEnd(ordered: Bool, loose: Bool)
+  | ListStart(ordered: Bool, number: Int(value >= 0)) | ListEnd(ordered: Bool, loose: Bool)
   | ItemStart | ItemEnd | TaskBox(done: Bool)
-  | Heading(level: Int(α >= 1 && α <= 6), text: String) | Paragraph(text: String) | Rule
+  | Heading(level: Int(value >= 1 && value <= 6), text: String) | Paragraph(text: String) | Rule
   | CodeStart(info: String) | CodeLine(text: String) | CodeEnd
   | HtmlStart | HtmlLine(text: String) | HtmlEnd
   | TableStart(header: List<Cell>) | TableRow(cells: List<Cell>) | TableEnd

@@ -113,7 +113,7 @@ fn steps_of(e: Sum) -> Int
     Total t => return sum([1] + t.parts.map(x => steps_of(x)))
     _ => return 1
 
-fn next_after(xs: List<Int>, start: Int) -> Int(α > start) | NoNext
+fn next_after(xs: List<Int>, start: Int) -> Int(value > start) | NoNext
   if start == 100
     return at(xs, 0)
   for x in xs
@@ -127,22 +127,22 @@ fn next_twice(xs: List<Int>, start: Int) -> Int
     Int n => return n
     NoNext => return first
 
-fn cut_name(text: String, most: Int) -> NoNext | String(len(α) <= most)
+fn cut_name(text: String, most: Int) -> NoNext | String(len(value) <= most)
   if text == ""
     return NoNext
   return text
 
-fn within(low: Int, x: Int(α > low) | NoNext) -> Int
+fn within(low: Int, x: Int(value > low) | NoNext) -> Int
   return x as Int or low
 
-fn shifted(p: Point, by: Int) -> Point(α.x == p.x + by) | Still
+fn shifted(p: Point, by: Int) -> Point(value.x == p.x + by) | Still
   if by == 0
     return Still
   if by == 7
     return p
   return p with x: p.x + by
 
-fn two_ways(n: Int, low: Int, high: Int) -> Int(α < low) | Int(α > high) | Still
+fn two_ways(n: Int, low: Int, high: Int) -> Int(value < low) | Int(value > high) | Still
   if n == 0
     return Still
   return n

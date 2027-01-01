@@ -1,7 +1,7 @@
 // Zamiana zwykłej wartości na typ z warunkiem: as ... or
 
-type Percent = Int(α >= 0 && α <= 100)
-type Email   = String(valid_email(α))
+type Percent = Int(value >= 0 && value <= 100)
+type Email   = String(valid_email(value))
 
 type FormError = InvalidDiscount | InvalidEmail
 

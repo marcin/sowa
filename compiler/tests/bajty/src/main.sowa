@@ -1,5 +1,5 @@
-type Word32 = Int(α >= 0 && α < 4294967296)
-type Digest = String(matches(α, "^[0-9a-f]{64}$"))
+type Word32 = Int(value >= 0 && value < 4294967296)
+type Digest = String(matches(value, "^[0-9a-f]{64}$"))
 
 fn main(terminal: Terminal, files: Files)
 
@@ -18,13 +18,13 @@ fn sha256(data: Bytes) -> Digest
   example sha256(to_bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")) == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
   example sha256(to_bytes("zażółć gęślą jaźń")) == sha256(to_bytes("zażółć") + to_bytes(" gęślą jaźń"))
 
-fn rotr(x: Word32, n: Int(α > 0 && α < 32)) -> Word32
+fn rotr(x: Word32, n: Int(value > 0 && value < 32)) -> Word32
   example rotr(1, 1) == 2147483648
   example rotr(4294967295, 7) == 4294967295
   property rotr(rotr(x, n), 32 - n) == x
 
 // Zależności między działaniami na bitach a zwykłą arytmetyką.
-fn bit_laws(a: Word32, b: Word32, n: Int(α >= 0 && α <= 20)) -> List<Bool>
+fn bit_laws(a: Word32, b: Word32, n: Int(value >= 0 && value <= 20)) -> List<Bool>
   property bit_laws(a, b, n) == [true, true, true, true, true, true]
 
 // Tekst, bajty i zapis szesnastkowy.

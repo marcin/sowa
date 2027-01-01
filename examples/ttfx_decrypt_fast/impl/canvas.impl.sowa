@@ -72,7 +72,7 @@ fn make_lines(cells: List<List<Glyph>>, scenes: List<List<Frame>>) -> List<Line>
     busy: first_order(row) >= 0,
   ))
 
-fn first_order(row: List<Glyph>) -> Int(α >= -1)
+fn first_order(row: List<Glyph>) -> Int(value >= -1)
   for g in row
     if g.order >= 0
       return g.order

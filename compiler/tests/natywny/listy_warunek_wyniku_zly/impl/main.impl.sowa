@@ -1,4 +1,4 @@
-fn evens(n: Int) -> List<Int(α % 2 == 0)>
+fn evens(n: Int) -> List<Int(value % 2 == 0)>
   var out = []
   var i = 0
   while i < n

@@ -88,8 +88,8 @@ fn plain_rows(text: String) -> List<String>
     i = i + 1
   return rows
 
-fn max_one(n: Int) -> Int(α >= 1)
-  return n as Int(α >= 1) or 1
+fn max_one(n: Int) -> Int(value >= 1)
+  return n as Int(value >= 1) or 1
 
 fn read_lines(text: String) -> List<Line>
   pieces = split(text, "\n")
@@ -163,7 +163,7 @@ fn cells(row: String, dialect: Dialect) -> List<String>
 
 // Podział po cudzysłowie zostawia na miejscach nieparzystych to, co w środku,
 // a na parzystych to, co na zewnątrz. Podwojony cudzysłów to pusty tekst na zewnątrz.
-fn quoted_text(cell: String, quote: String(len(α) == 1)) -> String | CellError
+fn quoted_text(cell: String, quote: String(len(value) == 1)) -> String | CellError
   if not starts_with(cell, quote)
     return NotQuoted
   var text = ""
@@ -182,7 +182,7 @@ fn quoted_text(cell: String, quote: String(len(α) == 1)) -> String | CellError
     return NotClosed
   return text
 
-fn cell_text(cell: String, quote: String(len(α) == 1)) -> String
+fn cell_text(cell: String, quote: String(len(value) == 1)) -> String
   return quoted_text(cell, quote) as String or cell
 
 fn cell_csv(cell: String, dialect: Dialect) -> String

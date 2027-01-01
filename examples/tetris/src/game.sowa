@@ -6,14 +6,14 @@ type Shape = I | O | T | S | Z | J | L
 type Cell = Empty | Shape
   desc Kratka planszy: pusta albo z kawałkiem klocka.
 
-type Board = List<Cell>(len(α) == 200)
+type Board = List<Cell>(len(value) == 200)
   desc Plansza 10 na 20 kratek, wiersz po wierszu od góry.
 
 type Piece
   desc Spadający klocek. turn to liczba obrotów w prawo, a x i y to lewy górny róg.
 
   shape: Shape
-  turn: Int(α >= 0 && α < 4)
+  turn: Int(value >= 0 && value < 4)
   x: Int
   y: Int
 

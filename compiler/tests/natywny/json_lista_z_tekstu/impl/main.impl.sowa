@@ -1,7 +1,7 @@
 type Task
   id: Int
-  title: String(len(α) > 0)
-type Few = List<Task>(len(α) < 3)
+  title: String(len(value) > 0)
+type Few = List<Task>(len(value) < 3)
 type Labels = Map<String, List<String>>
 
 fn ints(text: String) -> String

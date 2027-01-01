@@ -1,6 +1,6 @@
 type Color = Red | Green | Blue
-type Prob = Float(α >= 0 && α <= 1)
-type Small = Map<String, Int>(len(α) <= 2)
+type Prob = Float(value >= 0 && value <= 1)
+type Small = Map<String, Int>(len(value) <= 2)
 type Shape = Dot | Circle(r: Float) | Tagged(name: String, m: Map<String, Int>)
 
 type Row

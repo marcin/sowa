@@ -6,6 +6,6 @@ fn check_steps(s: State, steps: List<Stmt>) -> State
 fn check_expr(s: State, e: Expr) -> State
 
 fn check_conds(s: State, shape: TypeExpr) -> State
-  desc Warunki w typie, np. `Money(α > 0.5)`. α ma typ bez warunku.
+  desc Warunki w typie, np. `Money(value > 0.5)`. value ma typ bez warunku.
 
 fn check_field_conds(s: State, fields: List<Field>) -> State

@@ -1,6 +1,6 @@
 desc Podsumowanie faktury z kwotą słownie.
 
-fn summary(total: Money(α >= 0 && α <= 999999999), currency: slownie.Currency) -> String
+fn summary(total: Money(value >= 0 && value <= 999999999), currency: slownie.Currency) -> String
   desc Linia pod tabelą faktury.
   example summary(123.45, slownie.Pln) == "Do zapłaty: 123.45 zł (słownie: sto dwadzieścia trzy złote 45/100)"
   example summary(20, slownie.Eur) == "Do zapłaty: 20.00 € (słownie: dwadzieścia euro 00/100)"

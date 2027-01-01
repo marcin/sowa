@@ -1,6 +1,6 @@
 type Sum = Const(value: Int) | Var | Plus(left: Sum, right: Sum) | Minus(inner: Sum) | Total(parts: List<Sum>)
-type Size = Int(α > 0 && α < 100)
-type Symbol = Start | Text(text: String(len(α) > 0)) | Count(count: Size) | Pair(first: Symbol, note: String)
+type Size = Int(value > 0 && value < 100)
+type Symbol = Start | Text(text: String(len(value) > 0)) | Count(count: Size) | Pair(first: Symbol, note: String)
 type Room = Size | NoSize
 type Point
   x: Int
@@ -98,7 +98,7 @@ fn tags(names: List<String>) -> List<Tag>
   example tags(["a", ""]) == [Tag(name: "a", mark: Text(text: "a"), size: 1), Tag(name: "", mark: Start, size: NoSize)]
   example tags(["a"]) == []
 
-fn renamed(t: Tag, name: String) -> Tag(α.name == name && α.mark == t.mark)
+fn renamed(t: Tag, name: String) -> Tag(value.name == name && value.mark == t.mark)
   example renamed(Tag(name: "a", mark: Start, size: 5), "b").name == "b"
   example renamed(Tag(name: "a", mark: Start, size: 5), "").name == ""
 

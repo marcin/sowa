@@ -43,13 +43,13 @@ fn is_space(c: String) -> Bool
   return (c == char(160) || c == char(5760) || (c >= char(8192) && c <= char(8202)) || c == char(8239)
     || c == char(8287) || c == char(12288))
 
-fn skip_gap(cells: List<String>, start: Int(α >= 0)) -> Int(α >= start)
+fn skip_gap(cells: List<String>, start: Int(value >= 0)) -> Int(value >= start)
   line_end = skip_inline_gap(cells, start)
   if cell(cells, line_end) == "\n"
     return skip_inline_gap(cells, line_end + 1)
   return line_end
 
-fn skip_inline_gap(cells: List<String>, start: Int) -> Int(α >= start)
+fn skip_inline_gap(cells: List<String>, start: Int) -> Int(value >= start)
   var i = start
   while cell(cells, i) == " " || cell(cells, i) == "\t"
     i = i + 1
@@ -2193,7 +2193,7 @@ fn named_char(name: String) -> String | Missing
     "zwnj" => return char(8204)
     _ => return NoMatch
 
-fn char_reference(cells: List<String>, start: Int(α >= 0)) -> Reference | Missing
+fn char_reference(cells: List<String>, start: Int(value >= 0)) -> Reference | Missing
   if cell(cells, start + 1) == "#"
     if lower(cell(cells, start + 2)) == "x"
       return numeric_reference(cells, start + 3, 16, 6)
@@ -2221,7 +2221,7 @@ fn numeric_reference(cells: List<String>, start: Int, base: Int, most: Int) -> R
   return Reference(text: char(code), end: i + 1)
 
 // Wartość cyfry szesnastkowej albo 16, gdy znak nie jest cyfrą.
-fn digit_value(c: String) -> Int(α >= 0)
+fn digit_value(c: String) -> Int(value >= 0)
   var value = 0
   for d in chars("0123456789abcdef")
     if d == lower(c)

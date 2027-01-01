@@ -16,7 +16,7 @@ fn read_buyer(form: InvoiceForm) -> Buyer | IssueError
   desc Sprawdza dane nabywcy z formularza.
 
 // Db i Clock w parametrach, bez Mailer: wystawienie faktury niczego nie wysyła.
-fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status == Issued) | IssueError
+fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.status == Issued) | IssueError
   doc user/invoices.md#wystawianie-faktury
   why decisions/002-gapless-numbering.md
   why decisions/003-separate-sending.md
