@@ -23,6 +23,15 @@ komunikaty. Pilnuje tego `compiler/tests/kompilator_w_sowie.rs`, a przy pracy `b
 
 Wszystkie trzy pliki muszą być takie same.
 
+Test buduje oboma kompilatorami wszystkie projekty z `examples/`. Duże gry mają własne repozytoria, więc przed zmianą
+w generatorze kodu warto dodać je z dysku:
+
+```sh
+git clone https://github.com/sowalang/doom ../doom
+git clone https://github.com/sowalang/tasman ../tasman
+SOWA_PROJEKTY=../../doom:../../tasman cargo test --release --manifest-path compiler/Cargo.toml --test kompilator_w_sowie
+```
+
 Każdy krok kompilacji da się wypisać i porównać osobno, np. `dump ir PROJEKT` w obu kompilatorach. Dzięki temu widać,
 w którym miejscu zaczyna się różnica. Listę kroków ma `dump`.
 

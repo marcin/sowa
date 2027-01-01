@@ -4,7 +4,7 @@
   "description": "Kolorowanie składni języka Sowa",
   "version": "0.0.8",
   "publisher": "sowa",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/marcin/sowa"

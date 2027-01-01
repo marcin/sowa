@@ -500,7 +500,7 @@ fn picture(x: Int) -> List<Int>
 - **Zamknięte okno nie kończy programu.** Kończy go pętla z `is_open`, więc program może jeszcze coś zapisać.
 - **Działa na macOS i w przeglądarce** (`sowa build --target wasm`). Na innym systemie pierwsze użycie okna to błąd programu.
 
-Całe programy z oknem to [examples/tetris](../examples/tetris/) i [examples/doom](../examples/doom/).
+Całe programy z oknem to [examples/tetris](../examples/tetris/) i [doom](https://github.com/sowalang/doom).
 
 #### Dźwięk
 
@@ -533,7 +533,7 @@ fn beep() -> List<Int>
 - **Komputer bez głośników to nie błąd:** program działa dalej, tylko po cichu.
 - **Działa na macOS i w przeglądarce**, a tam dopiero po pierwszym klawiszu albo kliknięciu. Na innym systemie pierwsze użycie głośnika to błąd programu.
 
-Dźwięk liczony próbka po próbce jest w [examples/tasman](../examples/tasman/).
+Dźwięk liczony próbka po próbce jest w [tasman](https://github.com/sowalang/tasman).
 
 #### Wątki
 

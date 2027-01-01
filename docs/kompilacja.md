@@ -177,7 +177,7 @@ Jedna klatka, czyli ruch gry i złożenie całego obrazu od nowa, zajmuje proces
 
 ## Okno: Doom
 
-[examples/doom](../examples/doom/) to ok. 1900 wierszy kodu w `impl/`. Klatka to widok 320×168 punktów z teksturami, policzony od nowa. Pomiary z 31 grudnia 2026, Apple M3 Ultra.
+[doom](https://github.com/sowalang/doom) to ok. 1900 wierszy kodu w `impl/`. Klatka to widok 320×168 punktów z teksturami, policzony od nowa. Pomiary z 31 grudnia 2026, Apple M3 Ultra.
 
 | | `sowa build` | `sowa build --native` |
 |---|---|---|
@@ -187,7 +187,7 @@ Jedna klatka, czyli ruch gry i złożenie całego obrazu od nowa, zajmuje proces
 | start: wczytanie mapy i tekstur | 4,6 ms | 7,2 ms |
 | pamięć | 8 MB | 8–9 MB |
 
-Ten sam obraz program w Bloodzie rysuje w 0,115 ms, startuje w 5,1 ms i zajmuje 8 MB. Całe porównanie jest w [porownanie.md](../examples/doom/docs/porownanie.md).
+Ten sam obraz program w Bloodzie rysuje w 0,115 ms, startuje w 5,1 ms i zajmuje 8 MB. Całe porównanie jest w [porownanie.md](https://github.com/sowalang/doom/blob/main/docs/porownanie.md).
 
 ## Starsze pomiary
 
@@ -278,7 +278,7 @@ Tych dróg, poza WebAssembly i własnym asemblerem, nie mierzono. Oceny pochodz�
 
 Po odjęciu startu WebAssembly jest 1,7–2 razy wolniejsze niż jeden wątek zwykłego programu. `app.wasm` ma 0,22 MB (hello) i 0,66 MB (bmd), a bmd po spakowaniu gzipem 0,21 MB.
 
-Gry w Chrome 159 na tym samym komputerze: [tasman](../examples/tasman/) z obrazem 1280×960 trzyma 60 klatek na sekundę (średnio 16,7 ms na klatkę, 99% poniżej 21 ms, najdłuższa 32 ms w 1529 klatkach).
+Gry w Chrome 159 na tym samym komputerze: [tasman](https://github.com/sowalang/tasman) z obrazem 1280×960 trzyma 60 klatek na sekundę (średnio 16,7 ms na klatkę, 99% poniżej 21 ms, najdłuższa 32 ms w 1529 klatkach).
 
 ## Propozycje do decyzji
 

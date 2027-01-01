@@ -1,0 +1,7 @@
+# Najmniejszy program, który używa biblioteki z kodem w Ruście.
+[project]
+name = "pack"
+
+# rust zamiast path mówi, że kodu tej biblioteki kompilator nie sprawdza. sowa check przypomina o tym przy każdym uruchomieniu.
+[libraries]
+gzip = { rust = "../gzip" }

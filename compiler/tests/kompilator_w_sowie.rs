@@ -66,6 +66,16 @@ mod bootstrap {
         let _ = fs::remove_dir_all(&dir);
         copy(&repo().join("compiler-sowa"), &dir.join("compiler-sowa"));
         copy(&repo().join("examples"), &dir.join("examples"));
+        // Duże programy z osobnych repozytoriów, np. SOWA_PROJEKTY=$HOME/doom:$HOME/tasman
+        for p in std::env::split_paths(&std::env::var_os("SOWA_PROJEKTY").unwrap_or_default()).filter(|p| !p.as_os_str().is_empty()) {
+            assert!(p.join("sowa.toml").is_file(), "SOWA_PROJEKTY: w {} nie ma sowa.toml", p.display());
+            copy(&p, &dir.join("examples").join(p.file_name().unwrap()));
+        }
+        for (path, content) in LOCAL_LIBRARY {
+            let file = dir.join("examples").join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, content).unwrap();
+        }
         let templates = dir.join("compiler-sowa/impl/templates");
         fs::create_dir_all(&templates).unwrap();
         let o = run(Path::new(RUST), &["dump", "template", "compiler-sowa/impl/templates"], &dir);
@@ -90,7 +100,7 @@ mod bootstrap {
         assert!(!examples.is_empty());
         for e in &examples {
             // Bibliotek w Ruście kompilator w Sowie nie dołącza, ale sprawdza je i mówi to samo.
-            if e == "examples/pakuj" {
+            if e == "examples/pack" {
                 let want = run(Path::new(RUST), &["check", e], &dir);
                 let got = run(&sowa, &["check", e], &dir);
                 assert_eq!((got.status.code(), text(&got)), (want.status.code(), text(&want)), "{e}: check");
@@ -125,6 +135,16 @@ mod bootstrap {
         }
         fs::remove_dir_all(&dir).unwrap();
     }
+
+    // Biblioteka w Sowie z katalogu obok: typ, błąd i funkcja użyte w aplikacji.
+    const LOCAL_LIBRARY: &[(&str, &str)] = &[
+        ("lib/sowa.toml", "[project]\nname = \"lib\"\n"),
+        ("lib/src/lib.sowa", "type Size = Small | Big\ntype SizeError = Negative\n\nfn size(n: Int) -> Size | SizeError\n"),
+        ("lib/impl/lib.impl.sowa", "fn size(n: Int) -> Size | SizeError\n  if n < 0\n    return Negative\n  return limit(n)\n\nfn limit(n: Int) -> Size\n  if n < 10\n    return Small\n  return Big\n"),
+        ("lib_app/sowa.toml", "[project]\nname = \"lib_app\"\n\n[libraries]\nlib = { path = \"../lib\" }\n"),
+        ("lib_app/src/main.sowa", "fn main(terminal: Terminal)\n"),
+        ("lib_app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(name(12) + name(-1) + \"\\n\")\n\nfn name(n: Int) -> String\n  match lib.size(n)\n    lib.Negative => return \"ujemna\"\n    lib.Size s => return to_string(s)\n"),
+    ];
 
     const TOML: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n";
     const LIBRARY: &str = "[project]\nname = \"app\"\n\n[resources]\nterminal = { type = \"Terminal\" }\n\n[libraries]\nlib = { path = \"lib\" }\n";
