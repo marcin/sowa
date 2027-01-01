@@ -3,7 +3,7 @@
 name = "tasks"
 
 [libraries]
-pg = { git = "https://github.com/sowalang/pg", version = "1.0.0", hash = "sha384-2421e1d76a016b1e58bffc5b60a36d53b473f0c652f0bae0da186d3175a1f7b208ea06ac187a2ec3197ca0d6f1b9fea0" }
+pg = { git = "https://github.com/sowalang/pg", version = "1.0.1", hash = "sha384-0a850d7a4e3e6082dff142f5ee57b9283b3e743e14fb6f7a0f1f8df5396d433efb640a834d6cfb011dbbaf6ad104e221" }
 
 # login_env wskazuje zmienną środowiskową z tekstem "użytkownik:hasło".
 [resources]

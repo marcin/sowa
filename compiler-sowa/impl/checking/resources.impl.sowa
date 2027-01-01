@@ -328,37 +328,14 @@ fn but_last(parts: List<String>) -> List<String>
 
 // ---------- atrapy ----------
 
-// Atrapa to czysta funkcja pod opieką CODEOWNERS: dostaje to, co program wysłał, i zwraca odpowiedź.
+// Atrapa dostaje to, co program wysłał, i zwraca odpowiedź. To kod tylko do testów, więc stoi w tests/, także
+// gdy odpowiada za nią biblioteka.
 fn check_fakes(s: State, project: load.Project) -> State
   var out = s
   for e in load.section(project.toml, "resources.test")
     match load.toml_text(e.value, "fake")
-      String fake => out = check_fake(out, fake, fake_shape(kind_text(e)), e.line)
+      String fake => out = check_fake(out, project, fake, fake_shape(kind_text(e)), e.line)
       NoKey => out = out
-  return out with errors: out.errors + unowned_fakes(out.env, project)
-
-fn unowned_fakes(env: names.Env, project: load.Project) -> List<Diag>
-  var out = []
-  for e in load.section(project.toml, "resources.test")
-    fake = load.toml_text(e.value, "fake") as String or ""
-    match fake_body(env, fake)
-      names.FnSource imp => out = out + unseen(project, fake, imp.file.path)
-      names.NoFn => out = out
-  return out
-
-fn fake_body(env: names.Env, fake: String) -> names.FnSource | names.NoFn
-  f = names.find_fn(env, fake) as names.FnEntry or return names.NoFn
-  return f.imp
-
-fn unseen(project: load.Project, fake: String, path: String) -> List<Diag>
-  var out = []
-  if len(project.codeowners.filter(r => glob_match(r.pattern, path))) == 0
-    start = "ciało atrapy " + fake + " musi mieć właściciela w CODEOWNERS"
-    out = [diag(path, 0, start + ": człowiek czyta atrapy")]
-  shown = project.gitattributes.filter(r => contains(r.words, "-linguist-generated") && glob_match(r.pattern, path))
-  if len(shown) == 0
-    start = path + " musi mieć -linguist-generated w .gitattributes"
-    out = out + [diag(path, 0, start + ", żeby był widoczny w diffie")]
   return out
 
 type FakeShape
@@ -371,9 +348,13 @@ fn fake_shape(kind: String) -> FakeShape
     return FakeShape(param: "sent", takes: "Bytes", gives: "Bytes")
   return FakeShape(param: "req", takes: "HttpRequest", gives: "HttpResponse")
 
-fn check_fake(s: State, fake: String, shape: FakeShape, line: Int) -> State
+fn check_fake(s: State, project: load.Project, fake: String, shape: FakeShape, line: Int) -> State
   f = names.find_fn(s.env, fake) as names.FnEntry or return toml_err(s, line, "atrapa " + fake + " nie istnieje")
   var out = s
+  if not f.file.is_test
+    tests = project.tests_dir + "/"
+    start = "atrapa " + fake + " musi stać w " + tests + ", bo to kod tylko do testów; przenieś całą funkcję np. do "
+    out = toml_err(out, line, start + tests + "fakes.test.sowa")
   if not has_shape(f.decl, shape)
     start = "atrapa " + fake + " musi mieć sygnaturę fn "
     out = toml_err(out, line, start + fake + "(" + shape.param + ": " + shape.takes + ") -> " + shape.gives)
@@ -384,30 +365,3 @@ fn has_shape(d: FnDecl, shape: FakeShape) -> Bool
   if len(d.params) != 1 || names.type_text(result) != shape.gives
     return false
   return names.type_text(at(d.params, 0).shape) == shape.takes
-
-fn glob_match(pattern: String, path: String) -> Bool
-  p = without_slashes(pattern)
-  whole = glob(chars(p), chars(path), 0, 0)
-  if contains(p, "/")
-    return whole || last_part(p) == "" && starts_with(path, p)
-  return whole || glob(chars(p), chars(last_part(path)), 0, 0)
-
-fn last_part(path: String) -> String
-  parts = split(path, "/")
-  return at(parts, len(parts) - 1)
-
-fn without_slashes(pattern: String) -> String
-  if starts_with(pattern, "/")
-    return without_slashes(drop_prefix(pattern, "/"))
-  return pattern
-
-// Czy wzorzec p od miejsca i pasuje do s od miejsca k.
-fn glob(p: List<String>, s: List<String>, i: Int, k: Int) -> Bool
-  if i >= len(p)
-    return k == len(s)
-  if at(p, i) != "*"
-    return k < len(s) && at(s, k) == at(p, i) && glob(p, s, i + 1, k + 1)
-  across = i + 1 < len(p) && at(p, i + 1) == "*"
-  if across && glob(p, s, i + 2, k) || not across && glob(p, s, i + 1, k)
-    return true
-  return k < len(s) && (across || at(s, k) != "/") && glob(p, s, i, k + 1)

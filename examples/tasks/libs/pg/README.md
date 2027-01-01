@@ -49,7 +49,10 @@ Wartości idą osobno od SQL, więc nie zmienią jego treści. Wszystkie funkcje
 db = { type = "Tcp", fake = "test_db" }
 ```
 
+Atrapa stoi w `tests/`, bo to kod tylko do testów:
+
 ```
+// tests/fakes.test.sowa
 fn test_db(sent: Bytes) -> Bytes
   return pg.fake(sent, [
     pg.Answer(sql: "select id, name from people where city = $1", values: ["Kraków"], columns: ["id", "name"], rows: [[1, "Jan"]]),

@@ -2,8 +2,8 @@ desc Wczytany projekt. Odpowiada compiler/src/project.rs.
 
 type Project
   desc
-    files to pliki z src/ i impl/, tests z tests/, a lib_files to kopie plików bibliotek z nazwami
-    `biblioteka.nazwa`. dirs to katalogi w src/ i impl/, a kinds mówi, co leży pod ścieżkami `static`.
+    files to pliki z src/ i impl/ oraz funkcje z ciałem z tests/, tests to testy z tests/, a lib_files
+    to kopie plików bibliotek z nazwami `biblioteka.nazwa`. dirs to katalogi w src/ i impl/, a kinds mówi, co leży pod ścieżkami `static`.
 
   root: String
   name: String
@@ -16,7 +16,6 @@ type Project
   tests: List<SourceFile>
   docs: List<DocFile>
   codeowners: List<PathRule>
-  gitattributes: List<PathRule>
   libs: List<Library>
   lib_files: List<SourceFile>
   dirs: List<String>
@@ -54,7 +53,7 @@ type DocBlock
 type DocSteps = DocBody(steps: List<Stmt>) | DocError(diag: Diag)
 
 type PathRule
-  desc Linia z CODEOWNERS albo .gitattributes.
+  desc Linia z CODEOWNERS.
 
   pattern: String
   words: List<String>

@@ -763,8 +763,9 @@ Reguły:
 - **W przykładzie nazwa uprawnienia to zasób testowy.** `db` w przykładzie to baza z `[resources.test]`. W `property` i `proof` tak samo: dane generuje się tylko dla zwykłych parametrów.
 - **Każdy przykład dostaje świeże zasoby.** Pusta baza i zegar ustawiony na `now`, także dla każdego przypadku w `property` i `proof`. Przykłady nie zależą od siebie ani od kolejności, więc `FV/2026/0001` jest zawsze pierwszym numerem.
 - **Przykład może mieć kilka linii.** Samo słowo `example`, a pod nim blok z wcięciem, jak przy `desc`. Linia, która nie jest przypisaniem, jest sprawdzeniem, a test przechodzi, gdy wszystkie są prawdziwe. `try` przy błędzie kończy test porażką i pokazuje ten błąd. Tak samo działa blok `sowa` w `.md`. Limit długości to `example_lines`.
-- **Atrapa zewnętrznego serwera to czysta funkcja.** `fake = "ksef_fake"` wskazuje funkcję z `src/` bez uprawnień: `fn ksef_fake(req: HttpRequest) -> HttpResponse`. Jest czysta, więc to samo zapytanie daje zawsze tę samą odpowiedź. Dla `Tcp` to `fn db_fake(sent: Bytes) -> Bytes`: dostaje bajty wysłane do serwera, a zwraca jego odpowiedź.
-- **Atrapa to specyfikacja, a nie kod.** Zapisuje założenia o cudzym serwerze, a testy przechodzą tylko wobec tych założeń. Atrapa, która wszystko przyjmuje, ułatwiłaby agentowi testy, więc `sowa check` wymaga, żeby plik z jej ciałem w `impl/` był w CODEOWNERS i nie był zwinięty w PR.
+- **Atrapa zewnętrznego serwera to czysta funkcja.** `fake = "ksef_fake"` wskazuje funkcję z `tests/` bez uprawnień: `fn ksef_fake(req: HttpRequest) -> HttpResponse`. Jest czysta, więc to samo zapytanie daje zawsze tę samą odpowiedź. Dla `Tcp` to `fn db_fake(sent: Bytes) -> Bytes`: dostaje bajty wysłane do serwera, a zwraca jego odpowiedź.
+- **Atrapa stoi w całości w `tests/`**, np. w `tests/fakes.test.sowa`, bo to [kod tylko do testów](#funkcje-tylko-do-testów). W `src/` albo `impl/` to błąd kompilacji. Gdy biblioteka ma gotową atrapę, np. `pg.fake`, funkcja w `tests/` ją woła.
+- **Człowiek czyta atrapę.** Zapisuje ona założenia o cudzym serwerze, a testy przechodzą tylko wobec tych założeń. Atrapa, która wszystko przyjmuje, ułatwiłaby agentowi testy, więc `sowa review` wymienia każdą nową i zmienioną, a po zatwierdzeniu PR jej zmiana wymaga zgody.
 - **Te same nazwy i typy co w `[resources]`.** Zasób testowy innego typu to błąd kompilacji. Brak zasobu testowego to błąd tylko wtedy, gdy potrzebuje go jakiś przykład. `Terminal` bez wpisu ma w testach puste argumenty i wejście, `Window`, `Speaker` i `Threads` wpisu nie mają nigdy, a `Clock` i `Random` potrzebują `now` i `seed`, żeby wynik był zawsze ten sam.
 - **Biblioteka ma tylko `[resources.test]`.** Jej przykłady i testy potrzebują uprawnień, ale w programie dostaje je od aplikacji.
 - **Testy i program nie dzielą zasobów.** `sowa test` nigdy nie używa `[resources]`, a `sowa run` nigdy nie używa `[resources.test]`. W testach runtime nie dostaje żadnego adresu w `--allow-net`, więc test nie połączy się z prawdziwym serwerem nawet przez pomyłkę.
@@ -825,7 +826,7 @@ Kod wybranego modułu można też czytać: wystarczy dopisać plik z `impl/` do 
 
 ### Testy w `tests/`
 
-W `src/` stoją 1–3 przykłady na funkcję, te, które pomagają ją zrozumieć. Reszta testów leży w `tests/`, w plikach o tych samych ścieżkach co w `src/`, z rozszerzeniem `.test.sowa`. Zapis jest ten sam: linia `fn`, a pod nią `example`, `property` i `proof`, bez ciała:
+W `src/` stoją 1–3 przykłady na funkcję, te, które pomagają ją zrozumieć. Reszta testów leży w `tests/`, w plikach o tych samych ścieżkach co w `src/`, z rozszerzeniem `.test.sowa`. Zapis jest ten sam: linia `fn`, a pod nią `example`, `property` i `proof`:
 
 ```
 // tests/sales/discounts.test.sowa
@@ -843,8 +844,28 @@ fn discount(quantity: Quantity) -> Percent
 
 - **Dopisać test do `tests/` wolno zawsze**, także po zatwierdzeniu PR. Nowy test niczego nie osłabia. W `sowa review` nowe testy funkcji to jedna linia, np. `sales.discount  5 nowych testów`.
 - **Zmieniony albo usunięty test** stoi w `sowa review` na górze, jako „usunięty test”, a po zatwierdzeniu PR unieważnia zatwierdzenie. Test można przenieść do innego pliku w `tests/`.
-- Pod `fn` w `tests/` nie ma `desc`, `doc`, `why` ani ciała, a sygnatura jest taka sama jak w `src/`. Funkcje prywatne testuje się w `impl/`.
+- Pod `fn` z testami funkcji ze `src/` nie ma `desc`, `doc`, `why` ani ciała, a sygnatura jest taka sama jak w `src/`. Funkcje prywatne testuje się w `impl/`.
 - `tests/` nie ma limitu liczby ani długości przykładów. Katalog nie jest obowiązkowy.
+
+#### Funkcje tylko do testów
+
+Funkcja z ciałem w `tests/` jest tylko do testów: woła ją `fake` z `[resources.test]`, test albo inna funkcja z `tests/`. `src/` i `impl/` nie mogą jej wołać, to błąd kompilacji. Z samego miejsca w projekcie widać więc, że to nie jest część programu.
+
+```
+// tests/fakes.test.sowa
+fn ksef_fake(req: HttpRequest) -> HttpResponse
+  desc Przyjmuje każdą fakturę.
+  example ksef_fake(HttpRequest(method: Get, path: "/", body: "")).status == 404
+  if req.path == "/invoices"
+    return HttpResponse(status: 200, body: "{\"reference\": \"KSEF-1\"}")
+  return HttpResponse(status: 404, body: "")
+```
+
+- Cała funkcja stoi w jednym miejscu: sygnatura, `desc`, `why`, testy i ciało. W `src/` nie ma po niej śladu.
+- Plik może się nazywać dowolnie. Katalog liczy się tak jak w `src/`: funkcja z `tests/sales/` nazywa się `sales.nazwa`.
+- Może wołać każdą funkcję programu, także prywatną z `impl/`.
+- Nową funkcję wolno dopisać zawsze. Zmiana albo usunięcie ciała działa jak zmiana testu: w `sowa review` jest „usuniętym testem”, a po zatwierdzeniu PR wymaga zgody.
+- Typy nie mogą stać w `tests/`, to błąd.
 
 #### Test z kilku kroków: `test`
 
@@ -988,7 +1009,7 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 |---|---|---|
 | uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]`; nowa albo zmieniona biblioteka w `[libraries]` | kod może zrobić coś, czego wcześniej nie mógł |
 | osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku; `proof` zamieniony na `property` | gwarancje, na których polega reszta programu, są słabsze |
-| usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]` albo atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
+| usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]`; zmieniona albo usunięta [funkcja z `tests/`](#funkcje-tylko-do-testów), np. atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
 | rozszerzenie | luźniejszy warunek na parametrze | funkcja przyjmuje więcej danych; to widać, ale niczego nie psuje |
 | zwykłe | reszta: nowy przykład, nowe testy w `tests/` (jedna linia na funkcję), nowa czysta funkcja, zmiana `desc` | |
 

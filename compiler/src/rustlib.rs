@@ -109,7 +109,7 @@ pub fn rules(p: &Project) -> Vec<Diag> {
         out.push(Diag::new(MANIFEST, 0, m));
     }
     let env = Env::of(p);
-    for f in &p.files {
+    for f in p.files.iter().filter(|f| !f.is_test) {
         if f.is_impl {
             out.push(Diag::new(&f.path, 0, format!("kod tej biblioteki jest w rust/, więc {}/ musi być puste", p.impl_dir)));
             continue;

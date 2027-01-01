@@ -98,6 +98,12 @@ impl<'a> Side<'a> {
         m
     }
 
+    // Funkcje z ciałem w tests/, np. atrapy serwerów.
+    fn test_fns(&self) -> Vec<(&'a str, &'a FnDecl, &'a SourceFile)> {
+        let all = self.env.fns.iter().filter(|(_, i)| i.is_test());
+        all.filter_map(|(n, i)| i.imp.map(|(d, f)| (n.as_str(), d, f))).collect()
+    }
+
     fn is_refine(&self, t: &TypeExpr) -> bool {
         self.env.is_refine(t)
     }
@@ -135,7 +141,7 @@ impl<'a> Side<'a> {
     // Testy z tests/ razem ze ścieżką pliku.
     fn case_texts(&self) -> Vec<(&'a str, cases::Text)> {
         let of = |f: &'a SourceFile| cases::texts(f, &self.lines(&f.path)).into_iter().map(move |t| (f.path.as_str(), t));
-        self.p.tests.iter().flat_map(of).collect()
+        self.p.tests.iter().chain(self.p.files.iter().filter(|f| f.is_test)).flat_map(of).collect()
     }
 
     fn in_cases(&self, name: &str, kind: &str, text: &str) -> bool {
@@ -154,26 +160,13 @@ impl<'a> Side<'a> {
         out
     }
 
-    // Tekst ciała funkcji z impl/ bez komentarzy i pustych linii.
-    fn body_text(&self, name: &str) -> Option<(String, String, usize)> {
+    fn body_text(&self, name: &str) -> Option<String> {
         let (d, f) = self.env.fns.get(name)?.imp?;
-        let ls = self.lines(&f.path);
-        let next = f
-            .items
-            .iter()
-            .map(|it| match it {
-                Item::Type(t) => t.line,
-                Item::Fn(x) => x.line,
-            })
-            .filter(|l| *l > d.line)
-            .min()
-            .unwrap_or(ls.len() + 1);
-        let text: Vec<&str> = ls[d.line.saturating_sub(1)..(next - 1).min(ls.len())]
-            .iter()
-            .map(|l| l.trim())
-            .filter(|l| !l.is_empty() && !l.starts_with("//"))
-            .collect();
-        Some((text.join("\n"), f.path.clone(), d.line))
+        cases::body_text(d, &self.lines(&f.path))
+    }
+
+    fn is_test(&self, name: &str) -> bool {
+        self.env.fns.get(name).is_some_and(|i| i.is_test())
     }
 
     fn md_text(&self, md: &MdFile) -> Vec<String> {
@@ -478,16 +471,6 @@ impl<'a> Rv<'a> {
                 }
             }
         }
-        // Atrapy: zmiana ciała zmienia to, wobec czego przechodzą testy.
-        for e in sec(self.new.p, "resources.test") {
-            let Some(fake) = e.value.str("fake") else { continue };
-            let (Some((nt, path, line)), Some((ot, _, _))) = (self.new.body_text(fake), self.old.body_text(fake)) else {
-                continue;
-            };
-            if nt != ot {
-                self.push(Cat::Test, fake, format!("{}:{}", path, line), "zmienione ciało atrapy".into(), None);
-            }
-        }
     }
 
     // Adres zasobu przy parametrze-uprawnieniu: `(mail: smtp.firma.pl:587)`.
@@ -777,7 +760,17 @@ impl<'a> Rv<'a> {
                 continue;
             }
             let loc = format!("{}:{}", f.path, o.line);
-            if o.examples.len() + o.properties.len() > 0 {
+            if let Some((_, d, to)) = self.new.test_fns().into_iter().find(|x| x.0 == *name) {
+                let (at, moved) = (format!("{}:{}", to.path, d.line), format!("przeniesiona do {}/", self.new.p.tests_dir));
+                if self.new.body_text(name) == self.old.body_text(name) {
+                    self.push(Cat::Plain, name, at, moved, None);
+                } else {
+                    self.push(Cat::Test, name, at, format!("{} i zmieniona", moved), None);
+                }
+                for (k, text, line) in self.old.tests(o, f).iter().filter(|(k, text, _)| !self.new.in_cases(name, k, text)) {
+                    self.push(Cat::Test, name, format!("{}:{}", f.path, line), format!("{} {}", k, text), None);
+                }
+            } else if o.examples.len() + o.properties.len() > 0 {
                 self.push(Cat::Test, name, loc, format!("usunięta funkcja ({})", counts(&[o])), None);
             } else {
                 self.push(Cat::Plain, name, loc, "usunięta funkcja".into(), None);
@@ -797,8 +790,13 @@ impl<'a> Rv<'a> {
     fn cases(&self) {
         let (old, new) = (self.old.case_texts(), self.new.case_texts());
         let fns = self.new.spec_fns();
+        for (name, d, f) in self.new.test_fns() {
+            if let Some((_, o, _)) = self.old.test_fns().iter().find(|x| x.0 == name) {
+                self.dirs(name, &format!("{}:{}", f.path, d.line), &o.directives, &d.directives);
+            }
+        }
         let mut added: Vec<(&str, &str, usize, usize)> = vec![];
-        for (path, t) in &new {
+        for (path, t) in new.iter().filter(|(_, t)| t.kind != cases::BODY) {
             if old.iter().any(|(_, o)| o.same(t)) || self.old.in_spec(t) || t.kind == "test" && old.iter().any(|(p, o)| p == path && o.kind == "test" && o.owner == t.owner) {
                 continue;
             }
@@ -813,7 +811,15 @@ impl<'a> Rv<'a> {
             if new.iter().any(|(_, n)| n.same(t)) || self.new.in_spec(t) {
                 continue;
             }
-            if t.kind != "test" && !fns.contains_key(t.owner.as_str()) {
+            if t.kind == cases::BODY {
+                let (at, what) = match new.iter().find(|(_, n)| n.kind == cases::BODY && n.owner == t.owner) {
+                    Some((p, n)) => (format!("{}:{}", p, n.line), "zmieniona funkcja do testów"),
+                    None => (format!("{}:{}", path, t.line), "usunięta funkcja do testów"),
+                };
+                self.push(Cat::Test, &t.owner, at, what.into(), None);
+                continue;
+            }
+            if t.kind != "test" && !fns.contains_key(t.owner.as_str()) && !self.new.is_test(&t.owner) {
                 match gone.iter_mut().find(|(s, p, ..)| *s == t.owner && p == path) {
                     Some(x) => x.3 += 1,
                     None => gone.push((&t.owner, path, t.line, 1)),
@@ -930,7 +936,7 @@ impl<'a> Rv<'a> {
             .env
             .fns
             .iter()
-            .filter(|(n, i)| i.body().is_some() && *n != "main" && (changed(&i.imp.unwrap().1.path) || spec && i.spec.is_some_and(|(_, f)| changed(&f.path))))
+            .filter(|(n, i)| i.body().is_some() && !i.is_test() && *n != "main" && (changed(&i.imp.unwrap().1.path) || spec && i.spec.is_some_and(|(_, f)| changed(&f.path))))
             .map(|(n, _)| n.clone())
             .collect()
     }
@@ -938,7 +944,7 @@ impl<'a> Rv<'a> {
     fn impl_stats(&self) -> (usize, usize, Vec<(String, usize)>) {
         let mut paths: BTreeSet<String> = BTreeSet::new();
         for s in [&self.old, &self.new] {
-            paths.extend(s.p.files.iter().filter(|f| f.is_impl).map(|f| f.path.clone()));
+            paths.extend(s.p.files.iter().filter(|f| f.is_impl && !f.is_test).map(|f| f.path.clone()));
         }
         let (mut files, mut lines, mut owned) = (0, 0, vec![]);
         for path in paths {
@@ -1148,7 +1154,6 @@ fn empty_project(p: &Project) -> Project {
         tests: vec![],
         docs: vec![],
         codeowners: vec![],
-        gitattributes: vec![],
         libs: vec![],
         lib_files: vec![],
         rust: false,
@@ -1235,7 +1240,7 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
         let pure = fs.values().filter(|(d, _)| !d.params.iter().any(|x| is_cap(&x.ty))).count();
         let tests = counts(&fs.values().map(|(d, _)| *d).collect::<Vec<_>>());
         let bl: usize = p.docs.iter().map(|m| m.blocks.len()).sum();
-        let ts2: usize = p.tests.iter().map(|f| cases::texts(f, &[]).len()).sum();
+        let ts2 = rv.new.case_texts().iter().filter(|(_, t)| t.kind != cases::BODY).count();
         let more = if ts2 > 0 { format!(", {} w {}/", plural(ts2, "test", "testy", "testów"), p.tests_dir) } else { String::new() };
         (n > 0).then(|| {
             format!(
@@ -1291,6 +1296,13 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
     }
     if let Some(s) = summary {
         o.push_str(&format!("{}zwykłe: {}\n", " ".repeat(6), s));
+    }
+
+    // Testy przechodzą tylko wobec atrap, więc człowiek czyta je jak specyfikację.
+    let read = rv.new.test_fns().into_iter().filter(|(n, ..)| rv.new.body_text(n) != rv.old.body_text(n));
+    let read: Vec<String> = read.map(|(n, d, f)| format!("{} ({}:{})", n, f.path, d.line)).collect();
+    if !read.is_empty() {
+        o.push_str(&format!("\nFunkcje do testów ({}/), do przeczytania: {}\n", p.tests_dir, read.join(", ")));
     }
 
     if !fresh {

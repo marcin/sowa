@@ -229,7 +229,7 @@ rows = pg.query("select id, name from people", [], db)
 - **Dokąd biblioteka się łączy, mówi `sowa.toml` aplikacji.** Funkcja biblioteki bez uprawnienia w sygnaturze jest czysta: może źle policzyć, ale niczego nie wyśle ani nie zapisze.
 - **Dozwolone są `Http`, `Tcp` i `Clock`.** `Db` daje dostęp do wszystkich tabel, więc czeka na zawężenie.
 - **`only = ["pg"]`** przy zasobie pozwala wołać jego metody tylko tej bibliotece.
-- **W testach biblioteki** uprawnienia pochodzą z jej `[resources.test]`, tak jak [w aplikacji](zalozenia.md#zasoby-w-testach-resourcestest). O właściciela atrapy w CODEOWNERS pyta tylko `sowa check` w katalogu biblioteki, a nie w aplikacji.
+- **W testach biblioteki** uprawnienia pochodzą z jej `[resources.test]`, tak jak [w aplikacji](zalozenia.md#zasoby-w-testach-resourcestest). Jej atrapa stoi w jej [`tests/`](zalozenia.md#funkcje-tylko-do-testów) i aplikacja jej nie widzi.
 
 Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
 

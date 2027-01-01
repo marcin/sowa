@@ -1,6 +1,4 @@
-desc Atrapa serwera dla przykładów i testów samej biblioteki.
-
-fn test_server(sent: Bytes) -> Bytes
+desc Odpowiedzi serwera, z których {fake} składa atrapę.
 
 fn ready() -> Bytes
   desc Koniec odpowiedzi serwera.

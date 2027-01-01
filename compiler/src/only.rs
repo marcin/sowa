@@ -16,7 +16,7 @@ pub fn check(p: &Project, env: &Env) -> Vec<Diag> {
     for e in p.toml.get("resources.test").into_iter().flatten().filter(|e| e.value.get("only").is_some()) {
         out.push(Diag::new("sowa.toml", e.line, format!("[resources.test] {}: only działa tylko w [resources]", e.key)));
     }
-    let known: BTreeSet<&str> = p.files.iter().map(|f| f.module.as_str()).chain(p.libs.iter().map(|l| l.name.as_str())).collect();
+    let known: BTreeSet<&str> = p.files.iter().filter(|f| !f.is_test).map(|f| f.module.as_str()).chain(p.libs.iter().map(|l| l.name.as_str())).collect();
     for e in p.toml.get("resources").into_iter().flatten() {
         let Some(v) = e.value.get("only") else { continue };
         let Some(only) = modules(v) else {

@@ -1,3 +1,5 @@
+// Atrapa bazy. Testy działają bez PostgreSQL.
+
 fn test_db(sent: Bytes) -> Bytes
   columns = ["id", "title", "created", "done"]
   milk = [1, "Kup mleko", "2026-12-31 12:00:00", false]

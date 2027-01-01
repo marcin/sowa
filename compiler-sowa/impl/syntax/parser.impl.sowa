@@ -93,7 +93,7 @@ fn item(s: Source, pos: Int) -> ItemAt | Diag
 
 fn parse_tests(source: String, path: String, module: String, first_id: Int) -> ParsedFile | Diag
   s = try lex(source, path, 1, first_id, true)
-  var file = empty_file(path, module, false)
+  var file = empty_file(path, module, false) with is_test: true
   var pos = skip_lines(s, 0)
   while kind(s, pos) is not End
     if is_word(s, pos, "fn")
@@ -135,7 +135,7 @@ fn parse_block(code: String, path: String, line: Int, first_id: Int) -> ParsedBl
   return ParsedBlock(steps: steps, next_id: first_id + len(code) + 1)
 
 fn empty_file(path: String, module: String, is_impl: Bool) -> SourceFile
-  return SourceFile(path: path, module: module, is_impl: is_impl, is_lib: false, header: [], items: [], tests: [], stray: [])
+  return SourceFile(path: path, module: module, is_impl: is_impl, is_test: false, is_lib: false, header: [], items: [], tests: [], stray: [])
 
 fn note_at(s: Source, pos: Int) -> Directive
   token = peek(s, pos)
@@ -259,6 +259,7 @@ fn fn_decl(s: Source, start: Int) -> FnAt | Diag
     name: name.name, line: line_at(s, start),
     params: params.fields.map(f => Param(name: f.name, shape: f.shape, line: f.line)), result: result,
     directives: [], examples: [], properties: [], body: NoBody, order: [],
+    lines: last_line(s, pos) - line_at(s, start) + 1,
   )
   if kind(s, pos) is not Indent
     return FnAt(decl: decl, pos: pos)
@@ -282,7 +283,7 @@ fn fn_block(s: Source, begun: FnDecl, start: Int) -> FnAt | Diag
     pos = skip_lines(s, pos)
   if len(steps) > 0
     decl = decl with body: Body(steps: steps)
-  return FnAt(decl: decl, pos: after_block(s, pos))
+  return FnAt(decl: (decl with lines: last_line(s, pos) - decl.line + 1), pos: after_block(s, pos))
 
 fn is_fn_note(s: Source, pos: Int) -> Bool
   return kind(s, pos) is Note || is_word(s, pos, "example") || is_word(s, pos, "property") || is_word(s, pos, "proof")
