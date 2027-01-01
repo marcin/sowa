@@ -1669,9 +1669,15 @@ impl<'a> Gen<'a> {
         self.par = false;
         let args: Vec<String> = names.iter().map(|n| format!("res(r, {})?", q(n))).collect();
         out.push_str(&spec);
+        // Bez [program] kod programu jest taki jak bez limitów.
+        let limits = match crate::project::program_limits(&project.toml, &mut vec![]) {
+            [0, 0, 0] => String::new(),
+            [s, m, r] => format!("        program_limits({}, {}, {});\n", s, m, r),
+        };
         writeln!(
             out,
-            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}",
+            "\nfn main() {{\n    on_stack(cfg!(panic = \"abort\"), || {{\n        init_types();\n{}        run_main(&|r| f_main({}).map(to_v), spec());\n    }});\n}}",
+            limits,
             args.join(", ")
         )
         .unwrap();

@@ -101,7 +101,12 @@ pub fn lower(project: &Project, env: &Env, res: &[String], fakes: &[String], emb
         head.n(l.data.put(t));
     }
     head.add(&defs);
-    head.f(main).n(res.len() as u32);
+    head.f(main);
+    // Najwyższy bit liczby zasobów: za nią są limity z [program]. Bez nich dane programu są takie jak bez limitów.
+    match crate::project::program_limits(&project.toml, &mut vec![]) {
+        [0, 0, 0] => _ = head.n(res.len() as u32),
+        [s, m, r] => _ = head.n(res.len() as u32 | 1 << 31).n(s).n(m).n(r),
+    }
     for n in res {
         head.s(&mut l.data, n);
     }

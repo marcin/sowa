@@ -6425,8 +6425,11 @@ fn out_flush() {
 }
 // Po przepełnieniu stosu, tuż przed końcem programu: wypisuje to, co czeka w buforze.
 pub fn out_rescue() {
-    OUT_BYTES.with(|b| b.try_borrow().map_or((), |b| out_raw(&b[..])));
-    OUT.with(|o| o.try_borrow().map_or((), |o| out_raw(o.as_bytes())));
+    out_dump(out_raw);
+}
+fn out_dump(to: fn(&[u8])) {
+    OUT_BYTES.with(|b| b.try_borrow().map_or((), |b| to(&b[..])));
+    OUT.with(|o| o.try_borrow().map_or((), |o| to(o.as_bytes())));
 }
 // Zamknięte wyjście (`sowa run | head -1`) kończy program po cichu, z kodem jak po SIGPIPE.
 fn out_raw(b: &[u8]) {
@@ -11010,13 +11013,311 @@ pub fn on_stack(_: bool, go: impl FnOnce()) {
 pub fn run_main(main: &dyn Fn(&Res) -> R, spec: Vec<(&'static str, Spec)>) {
     #[cfg(sowa_mini)]
     std::on_overflow(out_rescue);
+    limits::start();
     pools_on();
     par::base();
     let r = main(&Res::new(&Rc::new(spec)));
     out_flush();
+    limits::done();
     if let Err(e) = r {
         eprintln!("{}", report(&e));
         std::process::exit(1);
+    }
+}
+
+// Limity z [program] w sowa.toml; 0: bez limitu. Woła to program przed run_main.
+pub fn program_limits(seconds: u32, memory_mb: u32, request_seconds: u32) {
+    limits::set(seconds, memory_mb, request_seconds);
+}
+
+// Czas i pamięć programu (max_seconds i max_memory_mb). Pilnuje ich osobny wątek, który powstaje tylko, gdy
+// jest jakiś limit: program nie ma przez to ani jednego dodatkowego sprawdzenia, a alokator jest ten sam.
+// Wątek-strażnik niczego nie przydziela i nie dotyka danych programu. W WebAssembly limitów nie ma.
+#[cfg(target_family = "wasm")]
+pub mod limits {
+    pub fn set(_: u32, _: u32, _: u32) {}
+    pub fn start() {}
+    pub fn done() {}
+}
+#[cfg(not(target_family = "wasm"))]
+pub mod limits {
+    use super::*;
+    use core::ffi::{c_char, c_long, c_void, CStr};
+    use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::SeqCst};
+
+    unsafe extern "C" {
+        fn getenv(name: *const c_char) -> *const c_char;
+        fn write(fd: c_int, from: *const std::ffi::c_void, n: usize) -> isize;
+        fn _exit(code: c_int) -> !;
+        fn signal(sig: c_int, on: usize) -> usize;
+        fn nanosleep(want: *const [i64; 2], left: *mut [i64; 2]) -> c_int;
+        fn clock_gettime(id: c_int, to: *mut [i64; 2]) -> c_int;
+        fn pthread_create(t: *mut usize, attr: *const c_void, f: extern "C" fn(*mut c_void) -> *mut c_void, x: *mut c_void) -> c_int;
+        fn pthread_self() -> *mut c_void;
+        fn pthread_kill(t: *mut c_void, sig: c_int) -> c_int;
+        fn pthread_sigmask(how: c_int, new: *const [u64; 32], old: *mut [u64; 32]) -> c_int;
+        fn sigfillset(set: *mut [u64; 32]) -> c_int;
+        fn poll(fds: *mut Poll, n: usize, ms: c_int) -> c_int;
+    }
+    #[repr(C)]
+    struct Poll {
+        fd: c_int,
+        events: i16,
+        got: i16,
+    }
+
+    const MAC: bool = cfg!(target_os = "macos");
+    // Sygnał SIGUSR2: strażnik prosi nim wątek programu, żeby wypisał to, co ma w buforze, i skończył.
+    const STOP: c_int = if MAC { 31 } else { 12 };
+    const MB: u64 = 1 << 20;
+    const SECOND: u64 = 1_000_000_000;
+
+    // Z [program] w sowa.toml.
+    static SECONDS: AtomicU32 = AtomicU32::new(0);
+    static MEMORY: AtomicU32 = AtomicU32::new(0);
+    static REQUEST: AtomicU32 = AtomicU32::new(0);
+    pub fn set(seconds: u32, memory_mb: u32, request_seconds: u32) {
+        SECONDS.store(seconds, SeqCst);
+        MEMORY.store(memory_mb, SeqCst);
+        REQUEST.store(request_seconds, SeqCst);
+    }
+
+    // Obowiązujący limit i to, skąd jest: do komunikatu.
+    #[derive(Clone, Copy)]
+    pub struct Limit {
+        pub value: u32,
+        pub from: &'static str,
+    }
+
+    // Gospodarz podaje limit zmienną środowiska. Obowiązuje mniejsza wartość, więc autor programu nie może
+    // limitu podnieść. Zła wartość zmiennej to odmowa startu, a nie brak limitu.
+    fn limit(own: &AtomicU32, env: &'static CStr, key: &'static str) -> Option<Limit> {
+        let own = own.load(SeqCst);
+        let own = (own > 0).then_some(Limit { value: own, from: key });
+        // SAFETY: nazwa kończy się zerem, a program nie zmienia zmiennych środowiska.
+        let text = unsafe {
+            let at = getenv(env.as_ptr());
+            if at.is_null() {
+                return own;
+            }
+            CStr::from_ptr(at)
+        };
+        let env = env.to_str().unwrap_or("");
+        let value = text.to_str().ok().filter(|t| t.bytes().all(|b| b.is_ascii_digit())).and_then(|t| t.parse::<u32>().ok());
+        let Some(value) = value.filter(|n| (1..=1_000_000_000).contains(n)) else {
+            refuse(&format!("{}: oczekiwano liczby całkowitej od 1 do 1000000000, a jest {:?}", env, text.to_string_lossy()))
+        };
+        match own {
+            Some(own) if own.value <= value => Some(own),
+            _ => Some(Limit { value, from: env }),
+        }
+    }
+
+    fn refuse(why: &str) -> ! {
+        eprintln!("[sowa] {}; program się nie uruchomił", why);
+        std::process::exit(1)
+    }
+
+    // Limit jednego zapytania w serwerze. Czyta go pętla serwera.
+    static mut PER_REQUEST: Option<Limit> = None;
+    pub fn request_limit() -> Option<Limit> {
+        // SAFETY: pisze tylko start, zanim ruszy kod programu.
+        unsafe { *(&raw const PER_REQUEST) }
+    }
+
+    struct Watch {
+        // Chwila końca w ns (u64::MAX: bez limitu czasu) i komunikat.
+        until: u64,
+        late: &'static str,
+        // Bajty (0: bez limitu pamięci) i komunikat.
+        most: u64,
+        full: &'static str,
+        meter: Option<Meter>,
+        program: usize,
+    }
+
+    static DONE: AtomicBool = AtomicBool::new(false);
+    // Komunikat i kod dla tego, kto kończy program: wątek programu w on_stop albo strażnik.
+    static WHY: AtomicUsize = AtomicUsize::new(0);
+    static CODE: AtomicU32 = AtomicU32::new(0);
+
+    // Zaczyna pilnować. Woła to run_main w wątku, w którym działa program.
+    pub fn start() {
+        let time = limit(&SECONDS, c"SOWA_MAX_SECONDS", "max_seconds w sowa.toml");
+        let memory = limit(&MEMORY, c"SOWA_MAX_MEMORY_MB", "max_memory_mb w sowa.toml");
+        let request = limit(&REQUEST, c"SOWA_MAX_REQUEST_SECONDS", "max_request_seconds w sowa.toml");
+        // SAFETY: nic jeszcze tego nie czyta.
+        unsafe { *(&raw mut PER_REQUEST) = request };
+        if time.is_none() && memory.is_none() {
+            return;
+        }
+        let mut w = Watch { until: u64::MAX, late: "", most: 0, full: "", meter: None, program: 0 };
+        if let Some(l) = time {
+            w.until = now() + l.value as u64 * SECOND;
+            w.late = format!("[sowa] program działał dłużej niż {} s ({})\n", l.value, l.from).leak();
+        }
+        if let Some(l) = memory {
+            w.most = l.value as u64 * MB;
+            w.full = format!("[sowa] program zajął więcej niż {} MB pamięci ({})\n", l.value, l.from).leak();
+            w.meter = Meter::new();
+            if w.meter.as_ref().and_then(|m| m.used()).is_none() {
+                refuse("nie da się zmierzyć pamięci, więc nie da się pilnować jej limitu");
+            }
+        }
+        // SAFETY: Watch żyje do końca programu. Strażnik dziedziczy maskę sygnałów, więc na czas jego
+        // tworzenia są zablokowane i wszystkie trafiają, jak dotąd, do wątków programu.
+        unsafe {
+            w.program = pthread_self() as usize;
+            signal(STOP, on_stop as extern "C" fn(c_int) as usize);
+            let (mut all, mut before) = ([0; 32], [0; 32]);
+            sigfillset(&mut all);
+            let (block, restore) = if MAC { (1, 3) } else { (0, 2) };
+            pthread_sigmask(block, &all, &mut before);
+            let mut t = 0;
+            let w = Box::into_raw(Box::new(w)) as *mut c_void;
+            let failed = pthread_create(&mut t, std::ptr::null(), watch, w) != 0;
+            pthread_sigmask(restore, &before, std::ptr::null_mut());
+            if failed {
+                refuse("nie da się utworzyć wątku, który pilnuje limitów");
+            }
+        }
+    }
+
+    // Program skończył się sam.
+    pub fn done() {
+        DONE.store(true, SeqCst);
+    }
+
+    extern "C" fn watch(w: *mut c_void) -> *mut c_void {
+        // SAFETY: start oddał ten wskaźnik tylko temu wątkowi.
+        let w = unsafe { &*(w as *const Watch) };
+        loop {
+            // Skończony program wychodzi ze swoim kodem, także gdy limit mija właśnie teraz.
+            if DONE.load(SeqCst) {
+                return std::ptr::null_mut();
+            }
+            let time = w.until.saturating_sub(now());
+            if time == 0 {
+                guard_stop(w.program, w.late, 124);
+            }
+            // Przy samym limicie czasu strażnik budzi się raz na sekundę.
+            let mut wait = time.min(SECOND);
+            if let Some(m) = &w.meter {
+                let Some(used) = m.used().filter(|used| *used <= w.most) else { guard_stop(w.program, w.full, 137) };
+                // Im mniej zostało, tym częściej. Przy 20 GB/s (20 bajtów na ns) program nie zdąży zająć więcej.
+                wait = wait.min(((w.most - used) / 20).clamp(200_000, 50_000_000));
+            }
+            sleep(wait);
+        }
+    }
+
+    fn sleep(ns: u64) {
+        let t = [(ns / SECOND) as i64, (ns % SECOND) as i64];
+        // SAFETY: timespec to dwie liczby; przerwany sen powtarza pętla w watch.
+        unsafe { nanosleep(&t, std::ptr::null_mut()) };
+    }
+
+    // Nanosekundy zegara, którego nie da się przestawić.
+    fn now() -> u64 {
+        let mut t = [0i64; 2];
+        // SAFETY: CLOCK_MONOTONIC.
+        unsafe { clock_gettime(if MAC { 6 } else { 1 }, &mut t) };
+        t[0] as u64 * SECOND + t[1] as u64
+    }
+
+    // Każde zakończenie programu przez limit przechodzi tędy. `why` to cały wiersz z komunikatem.
+    pub fn guard_stop(program: usize, why: &'static str, code: c_int) -> ! {
+        if !DONE.load(SeqCst) {
+            CODE.store(code as u32, SeqCst);
+            WHY.store(Box::into_raw(Box::new(why)) as usize, SeqCst);
+            // Bufor wyjścia należy do wątku programu, więc to on go wypisuje. Gdy nie może, np. stoi na
+            // pełnym potoku, po chwili kończy strażnik.
+            // SAFETY: wątek programu działa, bo nie było done.
+            unsafe { pthread_kill(program as *mut c_void, STOP) };
+            sleep(SECOND / 10);
+        }
+        say();
+        // SAFETY: kończy proces razem ze wszystkimi wątkami.
+        unsafe { _exit(code) }
+    }
+
+    // Komunikat wypisuje tylko ten, kto pierwszy go zabierze. Gdy nikt nie czyta stderr, nie czeka.
+    fn say() {
+        let why = WHY.swap(0, SeqCst) as *const &'static str;
+        if why.is_null() {
+            return;
+        }
+        // SAFETY: wskaźnik z guard_stop; 4 to POLLOUT.
+        unsafe {
+            let mut out = Poll { fd: 2, events: 4, got: 0 };
+            if poll(&mut out, 1, 0) == 1 {
+                let why = *why;
+                write(2, why.as_ptr().cast(), why.len());
+            }
+        }
+    }
+
+    extern "C" fn on_stop(_: c_int) {
+        out_dump(|b| {
+            // SAFETY: bufor jest cały w pamięci.
+            unsafe { write(1, b.as_ptr().cast(), b.len()) };
+        });
+        say();
+        // SAFETY: w obsłudze sygnału wolno wołać _exit.
+        unsafe { _exit(CODE.load(SeqCst) as c_int) }
+    }
+
+    // Ile pamięci zajmuje program: na macOS phys_footprint (to, co pokazuje Monitor aktywności), na Linuksie RSS.
+    #[cfg(target_os = "macos")]
+    struct Meter(c_int);
+    #[cfg(target_os = "macos")]
+    impl Meter {
+        fn new() -> Option<Meter> {
+            unsafe extern "C" {
+                fn getpid() -> c_int;
+            }
+            // SAFETY: bez argumentów.
+            Some(Meter(unsafe { getpid() }))
+        }
+        fn used(&self) -> Option<u64> {
+            unsafe extern "C" {
+                fn proc_pid_rusage(pid: c_int, flavor: c_int, to: *mut [u64; 12]) -> c_int;
+            }
+            let mut info = [0; 12];
+            // SAFETY: rusage_info_v0 ma 96 bajtów, a phys_footprint to jej dziesiąte słowo.
+            (unsafe { proc_pid_rusage(self.0, 0, &mut info) } == 0).then_some(info[9])
+        }
+    }
+    // Plik otwarty na początku, żeby serwer, któremu skończą się deskryptory, dalej miał pomiar.
+    #[cfg(target_os = "linux")]
+    struct Meter(std::fs::File, u64);
+    #[cfg(target_os = "linux")]
+    impl Meter {
+        fn new() -> Option<Meter> {
+            unsafe extern "C" {
+                fn sysconf(what: c_int) -> c_long;
+            }
+            // SAFETY: _SC_PAGESIZE.
+            let page = unsafe { sysconf(30) } as u64;
+            Some(Meter(std::fs::File::open("/proc/self/statm").ok()?, page))
+        }
+        fn used(&self) -> Option<u64> {
+            let mut b = [0; 128];
+            let n = std::os::unix::fs::FileExt::read_at(&self.0, &mut b, 0).ok()?;
+            let pages: u64 = core::str::from_utf8(&b[..n]).ok()?.split(' ').nth(1)?.parse().ok()?;
+            Some(pages * self.1)
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    struct Meter;
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    impl Meter {
+        fn new() -> Option<Meter> {
+            None
+        }
+        fn used(&self) -> Option<u64> {
+            None
+        }
     }
 }
 

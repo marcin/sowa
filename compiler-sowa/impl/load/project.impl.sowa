@@ -179,7 +179,7 @@ fn read_project(root: String, first_id: Int, files: Files) -> Read | LoadError
   tests_dir = setting(toml, "tests", "tests")
   docs_dir = setting(toml, "docs", "docs")
   cases = read_cases(section(toml, "test"))
-  var read = Sources(files: [], tests: [], diags: cases.diags, next_id: first_id, reals: false)
+  var read = Sources(files: [], tests: [], diags: cases.diags + program_diags(toml), next_id: first_id, reals: false)
   for key in ["src", "impl", "tests"]
     dir = clean(setting(toml, key, key))
     read = read_sources(read, under(root, dir), dir, key, files)
@@ -228,6 +228,24 @@ fn read_cases(entries: List<TomlEntry>) -> Cases
       else
         diags = diags + [toml_diag(e.line, "[test] cases: oczekiwano: liczba całkowita od 1")]
   return Cases(cases: cases, diags: diags)
+
+// Sekcja [program]: limity czasu i pamięci działającego programu. Tu są tylko błędy, wartości czyta lower.
+fn program_diags(toml: Map<String, List<TomlEntry>>) -> List<Diag>
+  var server = false
+  for e in section(toml, "resources")
+    if (toml_text(e.value, "type") as String or "") == "Server"
+      server = true
+  keys = ["max_seconds", "max_memory_mb", "max_request_seconds"]
+  var diags = []
+  for e in section(toml, "program")
+    given = int_value(e.value)
+    if not contains(keys, e.key)
+      diags = diags + [toml_diag(e.line, "[program] " + e.key + ": nieznany klucz (max_seconds, max_memory_mb, max_request_seconds)")]
+    else if e.key == "max_request_seconds" && not server
+      diags = diags + [toml_diag(e.line, "[program] max_request_seconds: wymaga zasobu Server w [resources]")]
+    else if given < 1 || given > 1000000000
+      diags = diags + [toml_diag(e.line, "[program] " + e.key + ": oczekiwano: liczba całkowita od 1 do 1000000000")]
+  return diags
 
 fn int_value(value: TomlValue) -> Int
   match value
