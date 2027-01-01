@@ -692,7 +692,10 @@ fn branch_is_only_for_development() {
     let want = format!("błąd: sowa.toml:11: [libraries] lib: gałąź main jest tylko na czas pracy, bo jej kod może się w każdej chwili zmienić; wpisz wydaną wersję: sowa add {}\n", URL);
     let ci = ["check", "--ci", "--approved-at", "HEAD"];
     bad(&dir, &["build"], &want);
-    bad(&dir, &["build", "--native"], &want);
+    // Gdzie indziej --native odmawia, zanim ktoś zajrzy do sowa.toml.
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        bad(&dir, &["build", "--native"], &want);
+    }
     bad(&dir, &ci, &want);
     assert!(!dir.join("app/.sowa/app").exists());
     // Bez --branch wraca najnowsze wydanie.
