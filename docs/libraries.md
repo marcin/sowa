@@ -40,6 +40,31 @@ match iban.read(text)
 - Gdy biblioteka [używa innych](#biblioteka-która-używa-innej), `sowa add` dopisuje też te, których aplikacja nie ma.
 - Repozytorium prywatne działa, gdy git umie się do niego zalogować. Adres z hasłem albo tokenem to błąd, bo trafiłby do `sowa.toml`.
 
+### Nowsze wersje
+
+```sh
+sowa update
+```
+
+podnosi każdą bibliotekę z gita do najnowszej wersji, która według numeru jest zgodna z dzisiejszą: z 0.1.0 do nowszej 0.1.x, a od 1.0.0 do nowszej z tą samą pierwszą liczbą. Zmienia tylko wpisy w `sowa.toml` i wypisuje, co zrobiło:
+
+```
+shop 0.3.0 → 0.3.2 z https://github.com/firma/shop
+  na GitHubie: https://github.com/firma/shop/compare/5d1c…...a07e…
+  co się zmieniło: sowa review --base HEAD .sowa/libs/shop-0.3.2
+nowsza, ale niezgodna: money 0.2.0 (jest 0.1.2); program może wymagać zmian: sowa add https://github.com/firma/money 0.2.0
+czy program działa z nowymi wersjami: sowa test
+```
+
+- **Nie uruchamia niczego z bibliotek.** Nową wersję najpierw się czyta: `sowa review` pokazuje, co zmieniło się w znaczeniu, a link prowadzi do różnicy w kodzie. Dopiero potem uruchom `sowa test`.
+- **Wersję niezgodną tylko wypisuje.** Zmienia ją `sowa add` z podanym adresem i numerem.
+- **Gdy nowa wersja ma błędy albo nie pasuje do innej biblioteki,** zostaje dotychczasowa, a `sowa update` podaje powód. Pozostałe i tak się zmieniają.
+- **Gdy nowa wersja używa biblioteki, której aplikacja nie ma,** `sowa update` ją dopisuje, tak jak `sowa add`.
+- **Gdy nie da się pobrać listy wersji choć jednej biblioteki,** nie zmienia się nic.
+- Jedną bibliotekę zmienia `sowa add ADRES`. Bierze najnowszą wersję, także niezgodną.
+- [Gałęzi](#niewydany-kod-z-gałęzi) `sowa update` nie zmienia.
+- W bibliotece wpis mówi, jaka wersja wystarcza, więc podnoś go tylko wtedy, gdy potrzebujesz czegoś z nowszej. Aplikacja, która używa twojej biblioteki, musi podnieść tamtą razem z nią.
+
 ### Niewydany kod z gałęzi
 
 Gdy poprawka jest już w repozytorium biblioteki, ale jeszcze nie ma jej w żadnym wydaniu, w czasie pracy można brać kod prosto z gałęzi:
@@ -126,7 +151,7 @@ także money 0.1.2 z https://github.com/firma/money, bo używa jej shop
 ```
 
 - **Aplikacja wymienia wszystkie biblioteki, także te, których sama nie woła.** Każda ma w `sowa.toml` swoją linię z wersją, commitem i hashem, więc nic nie dochodzi po cichu. Gdy którejś brakuje, `sowa check` zgłasza błąd i podaje, co dopisać.
-- **Każda biblioteka jest w jednej wersji, a wybiera ją aplikacja.** Wpis w `shop` mówi, jakiej wersji `money` potrzebuje co najmniej. Pasuje ta sama albo nowsza z tą samą pierwszą liczbą, a w 0.x z tą samą środkową: do 0.1.2 pasuje 0.1.5, a nie 0.2.0. Za starą podnosi `sowa add`.
+- **Każda biblioteka jest w jednej wersji, a wybiera ją aplikacja.** Wpis w `shop` mówi, jakiej wersji `money` potrzebuje co najmniej. Pasuje ta sama albo nowsza z tą samą pierwszą liczbą, a w 0.x z tą samą środkową: do 0.1.2 pasuje 0.1.5, a nie 0.2.0. Za starą podnosi `sowa add`, a wszystkie naraz [`sowa update`](#nowsze-wersje).
 - **Gdy dwie biblioteki potrzebują wersji, które do siebie nie pasują,** `sowa check` i `sowa add` podają obie:
 
   ```
@@ -235,20 +260,20 @@ Hash w `sowa.toml` to SHA-384 z nazw i treści wszystkich plików biblioteki. Ni
 | autor albo włamywacz przesunął tag | projekt ma nadal starą treść, bo pobiera ją z commita, a `sowa check --ci` mówi, że tag wskazuje inny |
 | ktoś wpisał [gałąź](#niewydany-kod-z-gałęzi) zamiast wersji | `sowa build` i `sowa check --ci` kończą się błędem, a `sowa review` pisze „niewydany kod” |
 | ktoś podmienił dane po drodze | połączenie jest tylko przez `https://`, a od drugiego pobrania pilnuje też hash |
-| biblioteka chce coś uruchomić przy instalacji | nie może: `sowa add` tylko zapisuje pliki, nie ma skryptów instalacyjnych |
+| biblioteka chce coś uruchomić przy instalacji | nie może: `sowa add` i `sowa update` tylko zapisują pliki, nie ma skryptów instalacyjnych |
 | biblioteka chce wysłać dane albo czytać pliki | nie ma do tego [uprawnień](#uprawnienia). Łączy się tylko tam, dokąd prowadzi zasób, który dała jej aplikacja |
 
 **Hash mówi, że to te same pliki, a nie, że są dobre.** Nie ochroni przed złym kodem, który był w bibliotece już przy pierwszym `sowa add` albo przyszedł z nową wersją. Dlatego nową wersję się czyta: `sowa review --base HEAD .sowa/libs/iban-0.2.0` pokazuje, co zmieniło się w znaczeniu, np. luźniejszy warunek, nową funkcję albo inny wynik dla tych samych danych. Zły kod w bibliotece w Sowie może podać zły wynik, liczyć bez końca albo przerwać program. Wysłać coś może tylko przez zasób od aplikacji i tylko pod adres z jej `sowa.toml`.
 
 ### Świeża wersja
 
-Gdy ktoś przejmie konto autora i wyda złą wersję, zwykle szybko wychodzi to na jaw. W [zestawieniu dziesięciu ataków](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html) osiem wykryto przed upływem tygodnia. Dlatego `sowa add` ostrzega przed wersją młodszą niż 7 dni:
+Gdy ktoś przejmie konto autora i wyda złą wersję, zwykle szybko wychodzi to na jaw. W [zestawieniu dziesięciu ataków](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html) osiem wykryto przed upływem tygodnia. Dlatego `sowa add` i `sowa update` ostrzegają przed wersją młodszą niż 7 dni:
 
 ```
 uwaga: wydane niedawno: iban 0.1.1 (2 dni temu); złośliwą wersję wykrywa się zwykle w ciągu tygodnia, więc jeśli możesz, poczekaj
 ```
 
-To ostrzeżenie, a nie blokada, bo świeża wersja może być pilną poprawką. Obejmuje też biblioteki, które `sowa add` dopisuje przy okazji. Liczy się późniejsza z dwóch dat: commita i tagu z opisem. Obie ustawia autor, więc kto przejął jego konto, może je cofnąć. Brak ostrzeżenia nie znaczy, że wersja jest sprawdzona.
+To ostrzeżenie, a nie blokada, bo świeża wersja może być pilną poprawką. Obejmuje też biblioteki, które te polecenia dopisują przy okazji. Liczy się późniejsza z dwóch dat: commita i tagu z opisem. Obie ustawia autor, więc kto przejął jego konto, może je cofnąć. Brak ostrzeżenia nie znaczy, że wersja jest sprawdzona.
 
 ### Hash bez Sowy
 

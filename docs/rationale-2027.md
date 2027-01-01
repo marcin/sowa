@@ -1104,3 +1104,33 @@ Dwa przebiegi `--mutate` na `crypto` uruchomione naraz zajmowały przez 50 s pom
 | limit pamięci systemu (`ulimit -v`) | na macOS nie działa, a na Linuksie liczy też zarezerwowane adresy, których program nie używa |
 | mniej mutantów naraz w każdym poleceniu | jedno polecenie działałoby wolniej, także wtedy, gdy nic innego nie działa |
 | limit w zwykłym `sowa test` | pętla bez końca jest tam rzadka, a test, który naprawdę potrzebuje pamięci, przestałby przechodzić |
+
+## Podnoszenie wersji bibliotek: `sowa update` (2027-01-01)
+
+**Stan: zrobione.** Opis: [nowsze wersje](libraries.md#nowsze-wersje).
+
+### Problem
+
+O nowej wersji biblioteki nic nie mówiło. Trzeba było samemu sprawdzić każde repozytorium i dla każdej biblioteki uruchomić `sowa add`. Bez podanego numeru bierze ono najnowszą wersję, także niezgodną. Poprawka błędu nie trafiała więc do programu, dopóki ktoś sobie o niej nie przypomniał.
+
+### Decyzja
+
+- **Jedno polecenie bez opcji.** Podnosi wszystkie biblioteki z gita do najnowszych zgodnych wersji. Do zmiany jednej jest już `sowa add`.
+- **Zgodność mówi numer**, według tej samej reguły, która decyduje, czy wersja wystarcza [bibliotece używającej innej](libraries.md#biblioteka-która-używa-innej). Wersję niezgodną `sowa update` tylko wypisuje, razem z gotowym poleceniem. Dotyczy to też biblioteki pośredniej: nowy `shop`, który potrzebuje niezgodnego `money`, zostaje w starej wersji.
+- **Zła wersja nie zatrzymuje pozostałych.** Inaczej jedna biblioteka z błędem wstrzymywałaby poprawki we wszystkich. Całość jest sprawdzana przed każdą zmianą, a `sowa.toml` zapisywany raz, na końcu.
+- **Nic z bibliotek się nie uruchamia**, tak samo jak przy `sowa add`. Na końcu stoją polecenia `sowa review` dla każdej zmienionej biblioteki i `sowa test` dla programu.
+
+To nie wraca do odrzuconej [najnowszej pasującej wersji](rationale.md#biblioteki-które-używają-innych). Tam nowa wersja przychodziłaby sama, przy okazji innej zmiany. Tu ktoś o nią prosi, a każda zmiana stoi w `sowa.toml` i na górze raportu z `sowa review`.
+
+### Odrzucone
+
+- **`sowa review` i testy programu od razu w `sowa update`:** tak było w planie. Oba uruchamiają kod nowej wersji, zanim ktokolwiek zobaczy, co się w niej zmieniło. Z tego samego powodu nie robi tego [`sowa add`](rationale.md#świeża-wersja-i-przykłady-ze-starej).
+- **`sowa update iban`:** argument jest we wszystkich poleceniach katalogiem projektu, a jedną bibliotekę zmienia `sowa add`.
+- **Opcja, która podnosi też do wersji niezgodnych:** taka zmiana zwykle wymaga poprawek w programie, więc lepiej robić je po jednej bibliotece.
+- **Pomijanie wersji młodszych niż tydzień:** świeża wersja bywa pilną poprawką. Zostaje ostrzeżenie, takie samo jak w `sowa add`.
+- **Informacja o nowej wersji w `sowa check`:** pytanie przez sieć trwa dłużej niż całe sprawdzenie, a wynik zależałby od dnia, a nie od kodu.
+
+### Koszty
+
+- Gdy autor pomyli numer, `sowa update` weźmie zmianę, która psuje program. Pokażą to `sowa check` i `sowa review`, a stare wersje wracają po cofnięciu zmian w `sowa.toml`.
+- W 0.x każda nowa funkcja zwiększa środkową liczbę, więc `sowa update` podnosi wtedy tylko do poprawek.
