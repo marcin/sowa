@@ -102,8 +102,38 @@ slownie/
 1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`. Nazwa jest po angielsku, gdy rzecz jest znana wszędzie (`iban`, `gzip`), a lokalna, gdy istnieje tylko w jednym kraju albo języku (`slownie`).
 2. Klient usługi nazywa się tak jak usługa, pełną nazwą: `postgres`, `redis`, `s3`. Nie skraca się jej (`pg`) ani nie dopisuje `client`. Dopisek ma biblioteka, która sama jest serwerem: `postgres_server`. Opis klienta zaczyna się od słowa „Klient”, np. „Klient bazy PostgreSQL”.
 3. Zmiana wchodzi przez PR z wynikiem `sowa check`, `sowa test` i `sowa review --base main` w opisie ([jak go napisać](pull-requests.md)). README biblioteki [linkuje do tych zasad](pull-requests.md#link-w-każdej-bibliotece), bo agent, który w niej pracuje, nie widzi repozytorium Sowy.
-4. Wersja to tag `v1.0.0`, zawsze trzy liczby.
+4. Wersja to tag `v1.0.0`, zawsze trzy liczby. Pierwsza to 1.0.0, a każdą następną podaje `sowa review` ([niżej](#numer-wersji)). Tag dostaje commit na `main`, już po scaleniu PR. Tagu z gałęzi, którą GitHub scalił jednym nowym commitem, następne liczenie nie zobaczy.
 5. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
+
+### Numer wersji
+
+Numeru nie trzeba zgadywać. W repozytorium biblioteki ostatnia linia `sowa review` mówi, jaki ma być następny:
+
+```
+$ sowa review --base main
+Specyfikacja (src/, docs/, tests/, sowa.toml): 2 zmiany
+
+  [1] psuje aplikacje  read     src/iban.sowa:8    parametr text: String  →  String(len(α) <= 50)
+                                                   ostrzejszy warunek
+  [2] zwykłe           country  src/iban.sowa:18   nowa funkcja
+…
+Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: read
+```
+
+| Numer | Kiedy | Przykłady |
+|---|---|---|
+| 2.0.0 | aplikacja może się nie skompilować albo dostać coś, czego dotąd nie było | usunięta funkcja, typ, wariant albo pole; nowy, usunięty albo przestawiony parametr; ostrzejszy warunek parametru; luźniejszy warunek wyniku; nowy błąd w wyniku; nowe pole rekordu; zmieniony `example`; inna nazwa biblioteki |
+| 1.1.0 | biblioteka daje więcej, a stare użycia działają | nowa funkcja albo typ, luźniejszy warunek parametru, ostrzejszy warunek wyniku |
+| 1.0.2 | obietnica jest ta sama | poprawka w `impl/`, opis, nowy przykład, nowe testy |
+
+- **Liczy się tylko to, co widzi aplikacja**, czyli `src/<nazwa>.sowa`. Zmiana w innych plikach `src/`, w `impl/` i w `tests/` to najwyżej trzecia liczba.
+- **Przy typie ważne jest, gdzie stoi.** Ostrzejszy warunek psuje aplikację, gdy podaje ona ten typ w parametrze, a luźniejszy, gdy dostaje go w wyniku. Typu, którego nie ma w żadnej funkcji, aplikacja może używać na oba sposoby, więc psuje ją każda z tych zmian.
+- **Numer liczy się od ostatniego wydania**, a nie od gałęzi z `--base`. Wychodzi dobry także wtedy, gdy na `main` są już zmiany, których nikt nie wydał. Przed samym wydaniem uruchom `sowa review --base v1.0.1` na `main`.
+- **Gdy Sowa nie umie porównać dwóch warunków**, wychodzi 2.0.0.
+- **Ta sama obietnica nie znaczy, że wyniki są te same.** Poprawka błędu też zmienia wynik i pokazuje to część „Wyniki”. Jeśli aplikacje mogły na starym wyniku polegać, podnieś numer bardziej.
+- W CI `actions/checkout` domyślnie nie pobiera tagów. Bez `fetch-depth: 0` raport nie ma linii z wersją.
+
+Te same zmiany mają w raporcie kategorię „psuje aplikacje”. Widać ją też po `sowa add`, gdy aplikacja sprawdza nową wersję przez `sowa review --base HEAD libs/iban`.
 
 ## Skąd pewność, że nikt nie podmienił biblioteki
 
@@ -271,11 +301,10 @@ Biblioteka nie działa z `--bun`, a odnośniki `{slownie.amount}` i `{slownie.Cu
 W tej kolejności. Nic z tej listy jeszcze nie działa.
 
 1. **Pozostałe uprawnienia w parametrach:** `Db` dopiero wtedy, gdy da się je zawęzić do wybranych tabel.
-2. **Numer wersji ze specyfikacji:** przed wydaniem Sowa porównuje `src/` z poprzednią wersją i mówi, czy to 1.0.1, 1.1.0 czy 2.0.0. Widzi więcej niż porównanie samych typów: ostrzejszy warunek parametru też psuje aplikację. Takie zmiany dostaną osobną kategorię w `sowa review`.
-3. **Bezpieczniejsza zmiana wersji:** `sowa add` uruchamia publiczne przykłady starej wersji na nowym kodzie i ostrzega przed wersją młodszą niż 7 dni. W [zestawieniu dziesięciu ataków](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html) osiem wykryto przed upływem tygodnia.
-4. **Biblioteki używające bibliotek:** aplikacja wymienia wszystkie, także pośrednie, każdą w jednej wersji.
-5. **Podpis autora biblioteki** algorytmem ML-DSA, gdy będą go powszechnie znały `ssh-keygen` i GitHub.
-6. **Strona z listą bibliotek:** wyszukiwanie i specyfikacje. Nie rozdaje nazw i nie trzyma plików.
-7. **Listy i rekordy w bibliotekach w Ruście,** a potem takie biblioteki z gita, zatwierdzane osobno.
+2. **Bezpieczniejsza zmiana wersji:** `sowa add` uruchamia publiczne przykłady starej wersji na nowym kodzie i ostrzega przed wersją młodszą niż 7 dni. W [zestawieniu dziesięciu ataków](https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down.html) osiem wykryto przed upływem tygodnia.
+3. **Biblioteki używające bibliotek:** aplikacja wymienia wszystkie, także pośrednie, każdą w jednej wersji.
+4. **Podpis autora biblioteki** algorytmem ML-DSA, gdy będą go powszechnie znały `ssh-keygen` i GitHub.
+5. **Strona z listą bibliotek:** wyszukiwanie i specyfikacje. Nie rozdaje nazw i nie trzyma plików.
+6. **Listy i rekordy w bibliotekach w Ruście,** a potem takie biblioteki z gita, zatwierdzane osobno.
 
 Nie ma w planie publicznego rejestru pakietów. Powody i inne odrzucone warianty są w rationale.md: [biblioteki](rationale.md#biblioteki-2026-12-27) i [biblioteki z gita](rationale.md#biblioteki-z-gita-2027-01-01).

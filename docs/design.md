@@ -671,7 +671,7 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 - **Dane, które zapytanie przeczytało przed wysłaniem i zapisze po nim, są do jego końca jego.** Drugie kliknięcie „wyślij” dla tej samej faktury czeka, a potem widzi `sent: true`. Faktura nie wyjdzie dwa razy i żaden zapis nie zginie. Inna faktura nie czeka.
 - **Zwykły odczyt nigdy nie czeka.** Gdy zapytanie zapisało coś przed wysłaniem, inne mogą to już zobaczyć.
 - **`Http`, `Mailer` i `Tcp` w `db.transaction` wstrzymują wszystkich**, bo transakcja trzyma całą bazę. Wysyłaj przed transakcją albo po niej. Transakcja, która wysyła coś w środku albo zapisuje do drugiej bazy, czeka najpierw na koniec wszystkich zapytań, które trzymają jakieś dane.
-- **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Odczyt i zapis, które muszą być razem, wyślij w jednym zapytaniu SQL albo w `postgres.transaction`.
+- **Baza za `Tcp` sama pilnuje swoich danych.** Między dwoma zapytaniami SQL może wejść inne zapytanie do serwera i zmienić ten sam wiersz. Zapis, który zależy od odczytu, zmieść w jednym zapytaniu SQL, np. `update accounts set balance = balance - $1 where id = $2 and balance >= $1`. `postgres.transaction` tu nie pomoże: bierze listę zapytań znaną z góry, więc żadne nie może zależeć od wyniku poprzedniego.
 - **Obcy serwer ma 10 s na odpowiedź.** Potem program dostaje `HttpError`. Czas, gdy serwer przez co najmniej sekundę zajmuje się czymś innym, np. długim liczeniem, się nie liczy.
 - **Dwa zapytania, które potrzebują nawzajem swoich danych**, nie czekają na siebie bez końca. Jedno może się skończyć błędem „wartość zmieniła się, gdy żądanie czekało na odpowiedź z sieci”.
 - **Zatrzymany program nie dokończy zapytań, które czekały.** Gdy faktura wyszła, a program stanął przed `save`, w bazie nie ma śladu wysyłki. Tak samo było, gdy zapytania szły po jednym.
@@ -1067,6 +1067,7 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 | uprawnienie | funkcja dostaje nowe uprawnienie; nowy albo zmieniony zasób w `[resources]`; nowa albo zmieniona biblioteka w `[libraries]` | kod może zrobić coś, czego wcześniej nie mógł |
 | osłabienie | luźniejszy warunek w definicji typu albo w wyniku; nowy wariant błędu w wyniku; `proof` zamieniony na `property` | gwarancje, na których polega reszta programu, są słabsze |
 | usunięty test | usunięty albo zmieniony `example`, `property`, `proof`, `test` lub blok `sowa` w `.md`; zmieniony zasób w `[resources.test]`; zmieniona albo usunięta [funkcja z `tests/`](#funkcje-tylko-do-testów), np. atrapa; mniejsze `cases` w `[test]` | agent mógł dopasować test do kodu |
+| psuje aplikacje | tylko w [bibliotece](libraries.md#numer-wersji): zmiana w jej publicznym pliku, po której stare użycie może się nie skompilować, np. ostrzejszy warunek na parametrze, nowy albo przestawiony parametr, usunięta funkcja, nowe pole rekordu | autor biblioteki nie widzi aplikacji, które jej używają |
 | rozszerzenie | luźniejszy warunek na parametrze | funkcja przyjmuje więcej danych; to widać, ale niczego nie psuje |
 | zwykłe | reszta: nowy przykład, nowe testy w `tests/` (jedna linia na funkcję), nowa czysta funkcja, zmiana `desc` | |
 

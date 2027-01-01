@@ -80,6 +80,7 @@ polecenia:
                         biblioteki zmienia wersję; niczego z niej nie uruchamia
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
                         ryzykownej: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe;
+                        w bibliotece także „psuje aplikacje” i numer następnej wersji;
                         z --mutate także testy mutacyjne funkcji ze zmienionych plików impl/
   review --confirm-docs[=OPIS]
                         zapisuje w docs.lock, że opisy (wszystkie oczekujące albo OPIS, np.

@@ -22,6 +22,7 @@ Sekcji bez treści się nie pisze, także „bez zmian” i „nie dotyczy”.
 | osłabienie, usunięty albo zmieniony test | dlaczego nie dało się inaczej |
 | inny wynik dla tych samych danych | czy tak miało być |
 | zmiana w `src/` | co funkcja obiecuje teraz, a czego nie obiecywała |
+| „psuje aplikacje” (w [bibliotece](libraries.md#numer-wersji)) | co musi zmienić aplikacja i dlaczego nie dało się inaczej |
 | nowa [funkcja tylko do testów](design.md#funkcje-tylko-do-testów), np. atrapa serwera | jak się nazywa i w którym jest pliku |
 | opisy, które `sowa check` zgłasza jako nieprzejrzane | ich lista |
 | pytania z [`sowa ask`](approval.md#sowa-ask-pytania-o-luki) | dane i obecny wynik, bez własnej odpowiedzi |

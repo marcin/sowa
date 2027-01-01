@@ -551,3 +551,189 @@ fn podmiana_biblioteki_jest_widoczna() {
     good(&dir, &["check"]);
     bad(&dir, &ci, "przesunął tag v1.0.0");
 }
+
+// ---------- numer wersji ----------
+
+const API_SRC: &str = r#"type Even = Int(α % 2 == 0)
+type Small = Int(α <= 10)
+type Failure = Empty | TooLong(max: Int)
+
+type Item
+  name: String
+  n: Even
+
+fn parse(s: String) -> Item | Failure
+  example parse("") == Empty
+
+fn size(n: Int(α >= 0), m: Int) -> Int(α >= 0)
+  example size(2, 1) == 2
+
+fn limit(n: Small) -> Int
+"#;
+const API_IMPL: &str = r#"fn parse(s: String) -> Item | Failure
+  if s == ""
+    return Empty
+  return Item(name: s, n: 2)
+
+fn size(n: Int(α >= 0), m: Int) -> Int(α >= 0)
+  return n
+
+fn limit(n: Small) -> Int
+  return n
+"#;
+
+// Raport z `sowa review --base HEAD` w bibliotece wydanej jako 1.0.1, po zamianie tekstów w src/ i impl/.
+fn next(name: &str, changes: &[(&str, &str)]) -> String {
+    let dir = repo(&format!("wersja-{}", name), &[("lib/src/lib.sowa", API_SRC), ("lib/impl/lib.impl.sowa", API_IMPL)]);
+    let lib = dir.join("lib");
+    git(&lib, &["init", "-q"]);
+    commit(&lib);
+    for tag in ["v1.0.0", "v1.0.1", "v0.9.0", "v2", "nightly"] {
+        git(&lib, &["tag", tag]);
+    }
+    for file in ["src/lib.sowa", "impl/lib.impl.sowa"] {
+        let mut text = std::fs::read_to_string(lib.join(file)).unwrap();
+        for (a, b) in changes {
+            text = text.replace(a, b);
+        }
+        std::fs::write(lib.join(file), text).unwrap();
+    }
+    let text = review_lib(&lib);
+    std::fs::remove_dir_all(dir).unwrap();
+    text
+}
+
+fn review_lib(lib: &Path) -> String {
+    let out = sowa(lib, &["review", "--base", "HEAD"], b"");
+    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    out.text()
+}
+
+// Numer z raportu i zmiana, przez którą taki wyszedł.
+#[track_caller]
+fn expect(name: &str, changes: &[(&str, &str)], want: &[&str]) {
+    let text = next(name, changes);
+    for w in want {
+        assert!(text.contains(w), "{}: brak {:?} w:\n{}", name, w, text);
+    }
+}
+
+#[test]
+fn wersja_gdy_aplikacje_moga_przestac_dzialac() {
+    let major = "Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: ";
+    let all: &[(&str, &[(&str, &str)], &str, &str)] = &[
+        ("usunieta", &[("fn limit(n: Small) -> Int\n", ""), ("  return n\n\n  return n\n", "  return n\n")], "psuje aplikacje  limit", "limit"),
+        ("parametr", &[("m: Int)", "m: Int, k: Int)"), ("size(2, 1)", "size(2, 1, 0)")], "nowy parametr k: Int", "size"),
+        ("nazwa-parametru", &[("m: Int)", "k: Int)")], "usunięty parametr m", "size"),
+        ("kolejnosc", &[("n: Int(α >= 0), m: Int", "m: Int, n: Int(α >= 0)"), ("size(2, 1)", "size(1, 2)")], "kolejność parametrów: n, m  →  m, n", "size"),
+        ("ostrzejszy-parametr", &[("n: Int(α >= 0)", "n: Int(α >= 1)")], "parametr n: α >= 0  →  α >= 1", "size"),
+        ("luzniejszy-wynik", &[("-> Int(α >= 0)", "-> Int")], "osłabienie", "size"),
+        ("ostrzejszy-typ-parametru", &[("α <= 10", "α <= 9")], "psuje aplikacje  Small", "Small"),
+        ("luzniejszy-typ-wyniku", &[("type Even = Int(α % 2 == 0)", "type Even = Int")], "osłabienie", "Even"),
+        ("wariant", &[("type Failure = Empty", "type Failure = Empty | Bad")], "nowy wariant Bad", "Failure"),
+        ("pole", &[("  n: Even\n", "  n: Even\n  m: Int\n"), ("n: 2)", "n: 2, m: 1)")], "nowe pole m: Int", "Item"),
+        ("przyklad", &[("size(2, 1) == 2", "size(3, 1) == 3")], "usunięty test", "size"),
+        ("bez-bledow", &[("-> Item | Failure", "-> Item"), ("  example parse(\"\") == Empty\n", ""), ("    return Empty\n", "    return Item(name: s, n: 4)\n")], "psuje aplikacje  parse", "parse"),
+    ];
+    std::thread::scope(|s| {
+        for (name, changes, line, sym) in all {
+            s.spawn(move || expect(name, changes, &[line, &format!("{}{}\n", major, sym)]));
+        }
+    });
+}
+
+#[test]
+fn wersja_gdy_aplikacje_dzialaja_dalej() {
+    let minor = "Wersja: 1.1.0 (ostatnia to 1.0.1), bo daje aplikacjom więcej: ";
+    let patch = "Wersja: 1.0.2 (ostatnia to 1.0.1), bo nie zmienia tego, co biblioteka obiecuje aplikacjom\n";
+    let all: &[(&str, &[(&str, &str)], &str, &str)] = &[
+        ("nowa", &[("== Empty\n", "== Empty\n\nfn twice(n: Int) -> Int\n"), ("n: 2)\n", "n: 2)\n\nfn twice(n: Int) -> Int\n  return n * 2\n")], "nowa funkcja", "twice"),
+        ("szerszy-parametr", &[("n: Int(α >= 0), m", "n: Int(α >= -5), m"), ("  return n\n\nfn limit", "  return 2\n\nfn limit")], "rozszerzenie", "size"),
+        ("szerszy-typ-parametru", &[("α <= 10", "α <= 11")], "osłabienie", "Small"),
+        ("ostrzejszy-wynik", &[("-> Int(α >= 0)", "-> Int(α >= 1)"), ("  return n\n\nfn limit", "  return 2\n\nfn limit")], "ostrzejszy warunek", "size"),
+    ];
+    std::thread::scope(|s| {
+        for (name, changes, line, sym) in all {
+            s.spawn(move || expect(name, changes, &[line, &format!("{}{}\n", minor, sym)]));
+        }
+        s.spawn(|| expect("opis", &[("fn limit(n: Small) -> Int\n", "fn limit(n: Small) -> Int\n  desc Do dziesięciu.\n")], &[patch]));
+        s.spawn(|| expect("kod", &[("  return n\n\nfn limit", "  return n + 0\n\nfn limit")], &["Kod (impl/)", patch]));
+    });
+}
+
+#[test]
+fn wersja_liczy_sie_od_ostatniego_wydania() {
+    let dir = repo("wersja-tag", &[]);
+    let lib = dir.join("lib");
+    git(&lib, &["init", "-q"]);
+    commit(&lib);
+    std::fs::write(lib.join("src/lib.sowa"), LIB_SRC.replace("  example", "  desc Dwa razy.\n  example")).unwrap();
+    // Bez wydania nie ma od czego liczyć.
+    assert!(!review_lib(&lib).contains("Wersja"));
+    git(&lib, &["tag", "v1.9.0"]);
+    git(&lib, &["tag", "v1.10.0"]);
+    assert!(review_lib(&lib).contains("Wersja: 1.10.1 (ostatnia to 1.10.0)"));
+    // Zmiana, która psuje aplikacje, jest już w HEAD, ale nikt jej nie wydał.
+    std::fs::write(lib.join("src/lib.sowa"), LIB_SRC.replace("α >= 0", "α >= 1")).unwrap();
+    std::fs::write(lib.join("impl/lib.impl.sowa"), LIB_IMPL.replace("α >= 0", "α >= 1")).unwrap();
+    commit(&lib);
+    std::fs::write(lib.join("impl/lib.impl.sowa"), LIB_IMPL.replace("α >= 0", "α >= 1").replace("* 2", "+ n")).unwrap();
+    let text = review_lib(&lib);
+    assert!(!text.contains("psuje aplikacje  ") && text.contains("Wersja: 2.0.0 (ostatnia to 1.10.0), bo może zepsuć aplikacje: double\n"), "{}", text);
+    // Tag z innej gałęzi nie jest ostatnim wydaniem, ale numer jest zajęty.
+    git(&lib, &["stash", "-q"]);
+    git(&lib, &["checkout", "-q", "-b", "inna"]);
+    git(&lib, &["commit", "-q", "--allow-empty", "-m", "b"]);
+    git(&lib, &["tag", "v2.0.0"]);
+    git(&lib, &["checkout", "-q", "-"]);
+    git(&lib, &["stash", "pop", "-q"]);
+    let text = review_lib(&lib);
+    assert!(text.contains("Wersja: 2.0.0 (ostatnia to 1.10.0)") && text.contains("uwaga: tag v2.0.0 już jest, ale poza tą gałęzią"), "{}", text);
+    // Po wydaniu, bez zmian względem niego, raport jest pusty.
+    git(&lib, &["checkout", "-q", "."]);
+    assert_eq!(review_lib(&lib), "");
+}
+
+#[test]
+fn wersja_tylko_w_repozytorium_biblioteki() {
+    // Tagi repozytorium, w którym biblioteka jest jednym z katalogów, nie są jej wersjami.
+    let dir = repo("wersja-katalog", &[]);
+    git(&dir, &["init", "-q"]);
+    commit(&dir);
+    git(&dir, &["tag", "v1.0.0"]);
+    std::fs::write(dir.join("lib/src/lib.sowa"), LIB_SRC.replace("α >= 0", "α >= 1")).unwrap();
+    std::fs::write(dir.join("lib/impl/lib.impl.sowa"), LIB_IMPL.replace("α >= 0", "α >= 1")).unwrap();
+    let text = review_lib(&dir.join("lib"));
+    assert!(text.contains("[1] psuje aplikacje  double") && !text.contains("Wersja"), "{}", text);
+    // Ta sama zmiana w aplikacji jest zwykła, bo wszystkie wywołania sprawdza sowa check.
+    let app = dir.join("app");
+    std::fs::write(app.join("src/main.sowa"), APP_SRC.replace("f(n: Int)", "f(n: Int(α >= 0))")).unwrap();
+    std::fs::write(app.join("impl/main.impl.sowa"), APP_IMPL.replace("f(n: Int)", "f(n: Int(α >= 0))")).unwrap();
+    let out = sowa(&app, &["review", "--base", "HEAD"], b"").text();
+    assert!(out.contains("zwykłe") && !out.contains("psuje aplikacje"), "{}", out);
+}
+
+#[test]
+fn wersja_po_zmianie_nazwy_i_miejsca() {
+    let dir = repo("wersja-nazwa", &[("lib/src/other.sowa", "fn inner(n: Int) -> Int\n"), ("lib/impl/other.impl.sowa", "fn inner(n: Int) -> Int\n  return n\n")]);
+    let lib = dir.join("lib");
+    git(&lib, &["init", "-q"]);
+    commit(&lib);
+    git(&lib, &["tag", "v1.0.0"]);
+    // inner przechodzi do publicznego pliku, a double z niego wychodzi.
+    std::fs::write(lib.join("src/lib.sowa"), "fn inner(n: Int) -> Int\n").unwrap();
+    std::fs::write(lib.join("src/other.sowa"), LIB_SRC).unwrap();
+    std::fs::write(lib.join("impl/lib.impl.sowa"), "fn inner(n: Int) -> Int\n  return n\n").unwrap();
+    std::fs::write(lib.join("impl/other.impl.sowa"), LIB_IMPL).unwrap();
+    let text = review_lib(&lib);
+    for want in ["już nie w src/lib.sowa, więc aplikacja tego nie widzi", "teraz w src/lib.sowa, więc widzi to aplikacja", "Wersja: 2.0.0 (ostatnia to 1.0.0), bo może zepsuć aplikacje: double\n"] {
+        assert!(text.contains(want), "{:?} w:\n{}", want, text);
+    }
+    git(&lib, &["checkout", "-q", "."]);
+    for d in ["src/lib.sowa", "impl/lib.impl.sowa"] {
+        std::fs::rename(lib.join(d), lib.join(d.replace("lib.", "twice."))).unwrap();
+    }
+    std::fs::write(lib.join("sowa.toml"), LIB_TOML.replace("\"lib\"", "\"twice\"")).unwrap();
+    let text = review_lib(&lib);
+    assert!(text.contains("nazwa biblioteki: lib  →  twice") && text.contains("Wersja: 2.0.0 (ostatnia to 1.0.0), bo może zepsuć aplikacje: twice\n"), "{}", text);
+}

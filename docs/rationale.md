@@ -1040,7 +1040,7 @@ Opis: [libraries.md](libraries.md#z-gita), przykład: [transfer](../examples/tra
 |---|---|---|
 | [Zig](https://ziglang.org/devlog/2026/) | adres i hash w pliku projektu, źródła w katalogu projektu | – |
 | [Go](https://go.dev/blog/supply-chain) | biblioteka to adres repozytorium, bez kont i nazw do zajęcia; ta sama wersja ma zawsze tę samą treść | publicznego dziennika sum: potrzebuje serwera, a dziś wystarcza ponowne pobranie w CI |
-| [Elm](https://discourse.elm-lang.org/t/semver-enforcement/9263) | numer wersji wynika z porównania publicznych typów (u nas w planie, razem z warunkami) | rejestru |
+| [Elm](https://discourse.elm-lang.org/t/semver-enforcement/9263) | numer wersji wynika z porównania publicznych typów ([u nas](libraries.md#numer-wersji) razem z warunkami i przykładami) | rejestru |
 | [Unison](https://unison-lang.org/blog/reducing-churn) | o tożsamości kodu decyduje hash treści | kodu poza plikami: git i edytor przestają działać |
 | Cargo | sumy kontrolne w repozytorium | `build.rs`, czyli obcego kodu uruchamianego przy budowaniu, i osobnego pliku lock |
 | [RubyGems](https://socket.dev/blog/rubygems-adds-bundler-cooldown) | odczekanie kilku dni przed nową wersją (w planie) | kodu uruchamianego przy instalacji |
@@ -1066,6 +1066,19 @@ Koszty:
 
 - `sowa check --ci` potrzebuje sieci i nie przejdzie, gdy repozytorium biblioteki zniknie. Zwykłe `sowa check`, `test` i `build` nadal działają.
 - Typ z biblioteki nie pilnuje wszystkiego. `iban.Iban` sprawdza tylko zapis, a sumę kontrolną sprawdza dopiero `iban.read`, bo warunek typu nie może wołać funkcji.
+
+### Numer wersji
+
+Numer podaje `sowa review`, a reguły są w [libraries.md](libraries.md#numer-wersji). W Cargo i npm wybiera go autor, więc zależy od tego, czy pamiętał o wszystkim. Elm liczy go z typów, a Sowa ma w sygnaturze także warunki i przykłady, więc widzi np. ostrzejszy warunek parametru.
+
+Odrzucone:
+
+- **Osobne polecenie (`sowa release`):** porównanie i tak robi `sowa review`, a PR biblioteki ma już jego wynik w opisie.
+- **Numer względem gałęzi z `--base`:** gdy na `main` czeka niewydana zmiana, która psuje aplikacje, następny PR z samą poprawką dostałby 1.0.2.
+- **Blokada złego numeru w `sowa add`:** `sowa add` pobiera jedną wersję i nie zna poprzednich. Aplikacja ma dokładną wersję i hash, a zmianę pokazuje jej `sowa review`, więc zły numer niczego po cichu nie zmieni.
+- **Osobne reguły dla wersji 0.x:** w innych językach 0.x znaczy „wszystko może się zmienić”, więc numer nic nie mówi. Biblioteka zaczyna od 1.0.0, a 2.0.0 nic nie kosztuje.
+- **Trzecia liczba także przy zmienionym `example`, gdy to poprawka błędu:** Sowa nie odróżni poprawki od zmiany zdania. Przykład w publicznym pliku to obietnica, więc jego zmiana jest widoczna w numerze. Przypadki brzegowe stoją w `tests/` i numeru nie zmieniają.
+- **Mniejsza waga nowego pola w rekordzie, który aplikacja tylko czyta:** aplikacja może go tworzyć, choćby w swoich testach, a wtedy brakuje jej pola.
 
 ## PostgreSQL i `Tcp` (2027-01-01)
 
