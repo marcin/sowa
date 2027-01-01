@@ -16612,7 +16612,6 @@ pub fn find_byte(h: &[u8], i: usize, x: u8) -> usize {
 // Początek to zwykle jeden znak, a wtedy nie trzeba wołać memcmp.
 #[inline(always)]
 pub fn starts_(t: &str, p: &str) -> bool {
-    std::hint::black_box(t.to_string()); // PRÓBA: celowe spowolnienie, do cofnięcia
     match p.as_bytes() {
         [x] => t.as_bytes().first() == Some(x),
         _ => t.starts_with(p),
