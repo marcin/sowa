@@ -1285,6 +1285,17 @@ pub mod par {
         }
         fn fill(&mut self, _: &Self, _: &mut dyn Iterator<Item = i64>) {}
         fn cut(&mut self, _: &mut dyn Iterator<Item = i64>) {}
+        // Ile bajtów list kopiuje kawałek, żeby mieć własny stan (zob. COPIES).
+        fn weight(&self) -> usize {
+            0
+        }
+        // To samo dla list i tekstów, które w pętli tylko rosną: tyle ma na końcu pętli ich kopia.
+        fn grown(&self) -> usize {
+            0
+        }
+        // Dla `each_after`: stan po kawałku bez tego, co następny kawałek i tak zna, i ten stan z powrotem.
+        fn release(&mut self) {}
+        fn restore(&mut self, _: Self) {}
     }
     // Stan z kawałka o podanym numerze.
     type Nth<'a, S> = &'a dyn Fn(usize) -> &'a S;
@@ -1343,6 +1354,9 @@ pub mod par {
         fn same(&self, o: &Self) -> bool {
             self.0.eqv(&o.0)
         }
+        fn weight(&self) -> usize {
+            self.0.weight(2)
+        }
     }
     impl State for Step {
         fn fork(&self, ahead: i64) -> Self {
@@ -1361,6 +1375,9 @@ pub mod par {
     impl<T: Val> State for Exact<T> {
         fn fork(&self, _: i64) -> Self {
             Exact(self.0.clone())
+        }
+        fn weight(&self) -> usize {
+            self.0.weight(2)
         }
         fn fits(&self, _: Nth<Self>, _: Nth<Self>, _: usize) -> bool {
             true
@@ -1394,6 +1411,15 @@ pub mod par {
                 self.0 = end.0.first(n as usize);
             }
         }
+        fn grown(&self) -> usize {
+            self.0.weight()
+        }
+        fn release(&mut self) {
+            self.0 = T::none();
+        }
+        fn restore(&mut self, known: Self) {
+            self.0 = known.0;
+        }
     }
     impl<T: Val> State for Guess<T> {
         fn fork(&self, _: i64) -> Self {
@@ -1406,6 +1432,9 @@ pub mod par {
             if let Some(g) = all.into_iter().rev().find(|g| g.set) {
                 self.x = g.x;
             }
+        }
+        fn weight(&self) -> usize {
+            self.x.weight(2)
         }
     }
     macro_rules! states {
@@ -1439,6 +1468,18 @@ pub mod par {
                 fn cut(&mut self, sizes: &mut dyn Iterator<Item = i64>) {
                     $(self.$i.cut(sizes);)*
                 }
+                fn weight(&self) -> usize {
+                    0 $(+ self.$i.weight())*
+                }
+                fn grown(&self) -> usize {
+                    0 $(+ self.$i.grown())*
+                }
+                fn release(&mut self) {
+                    $(self.$i.release();)*
+                }
+                fn restore(&mut self, known: Self) {
+                    $(self.$i.restore(known.$i);)*
+                }
             }
         };
     }
@@ -1460,6 +1501,8 @@ pub mod par {
         fn cut(&mut self, n: i64);
         // Pierwsze n.
         fn first(&self, n: usize) -> Self;
+        // Ile mniej więcej bajtów ma kopia.
+        fn weight(&self) -> usize;
         // Czy zwykła pętla doszłaby do końca tych kawałków bez błędu.
         fn fits(&self, _: &mut dyn Iterator<Item = &Self>) -> bool {
             true
@@ -1485,6 +1528,9 @@ pub mod par {
         fn first(&self, n: usize) -> i64 {
             n as i64
         }
+        fn weight(&self) -> usize {
+            0
+        }
         fn fits(&self, more: &mut dyn Iterator<Item = &i64>) -> bool {
             more.fold(*self, |a, b| a + b).unsigned_abs() < 1 << 53
         }
@@ -1507,6 +1553,9 @@ pub mod par {
         fn size(&self) -> i64 {
             self.len() as i64
         }
+        fn weight(&self) -> usize {
+            self.len()
+        }
         fn cut(&mut self, n: i64) {
             *self = sadd(Str::none(), &[&self[n as usize..]]);
         }
@@ -1526,11 +1575,17 @@ pub mod par {
         fn size(&self) -> i64 {
             self.len() as i64
         }
+        fn weight(&self) -> usize {
+            self.len() * size_of::<T>()
+        }
         fn cut(&mut self, n: i64) {
             Rc::make_mut(self).drain(..n as usize);
         }
         fn first(&self, n: usize) -> Self {
-            Rc::new(self[..n].to_vec())
+            // Zapas, żeby dopisywanie nie kopiowało od razu drugi raz.
+            let mut v = Vec::with_capacity(n + n / 8 + 16);
+            v.extend_from_slice(&self[..n]);
+            Rc::new(v)
         }
     }
     impl Grow for Strs {
@@ -1565,6 +1620,9 @@ pub mod par {
         }
         fn size(&self) -> i64 {
             self.len() as i64
+        }
+        fn weight(&self) -> usize {
+            self.len() * size_of::<Str>()
         }
         fn cut(&mut self, n: i64) {
             let mut all = std::mem::take(self).list();
@@ -1935,6 +1993,18 @@ pub mod par {
     // Ile kawałków było na nic w całym programie, po odjęciu dobrych.
     static BAD: AtomicUsize = AtomicUsize::new(0);
     const TOO_BAD: usize = 64;
+    // Lista w stanie pętli jest wspólna tylko do pierwszej zmiany. Kawałek, który ją zmienia, kopiuje więc całą
+    // i trzyma do końca pętli. Kopie ze wszystkich kawałków mogą zająć najwyżej tyle bajtów, a kopiowanie
+    // najwyżej połowę czasu, w którym kawałek liczy. Inaczej pętla idzie po kolei, w miejscu i bez kopii.
+    const COPIES: usize = 256 << 20;
+    const COPY_NS: f64 = 0.25;
+    const COPY_SHARE: f64 = 0.5;
+    // Ile bajtów warto skopiować przy pracy, która trwa tyle nanosekund.
+    fn worth(ns: f64) -> usize {
+        if LEAST.load(Relaxed) == 2 { COPIES } else { ((COPY_SHARE * ns / COPY_NS) as usize).min(COPIES) }
+    }
+    // Stan dla `each_link` jest mały, bo zapisuje się go co kilka obrotów.
+    const SMALL_STATE: usize = 64 << 10;
 
     // Pętla od 0 do n. `body(a, b, stan)` wykonuje obroty od a do b i oddaje stan po nich. `init` liczy stałe
     // programu, których używa pętla, bo robi to tylko wątek programu.
@@ -2037,8 +2107,21 @@ pub mod par {
         }
         init();
         let crew = crew(if test { f64::MAX } else { each * (n - i) as f64 });
-        let size = if test { ((n - i) / 200).max(3) } else { (n - i).div_ceil(crew * 6).max((PIECE / each) as usize).max(1) };
-        split(i, n, size, each, st, body, lite)
+        let mut size = if test { ((n - i) / 200).max(3) } else { (n - i).div_ceil(crew * 6).max((PIECE / each) as usize).max(1) };
+        // Stan sprzed kawałka i po nim.
+        let copied = 2 * st.weight();
+        if copied > 0 {
+            // Przy dużym stanie kawałki są większe, więc jest ich mniej.
+            let most = (COPIES / copied).max(1);
+            size = size.max((n - i).div_ceil(most));
+            if !test {
+                size = size.max((copied as f64 * COPY_NS / COPY_SHARE / each) as usize);
+            }
+            if !test && (n - i).div_ceil(size) < 4 {
+                return body(i, n, st);
+            }
+        }
+        split(i, n, size, each, crew, st, body, lite)
     }
     // Stan na początku i na końcu kawałka.
     type Piece<S> = UnsafeCell<Option<(S, S)>>;
@@ -2049,6 +2132,7 @@ pub mod par {
         n: usize,
         size: usize,
         each: f64,
+        crew: usize,
         mut st: S,
         body: &impl Fn(usize, usize, S) -> Result<S, Ctl>,
         lite: Lite<S>,
@@ -2068,10 +2152,16 @@ pub mod par {
             }
             let from = now();
             let mut s = st.fork(0);
+            let mut held = 0;
             for k in 0..count {
                 let mut sizes = vec![];
                 s.sizes(&mut sizes);
                 known.push((s.mark(), sizes));
+                // Lista mogła urosnąć dopiero w pętli.
+                held += s.weight();
+                if held > COPIES {
+                    return body(i, n, st);
+                }
                 // Błąd albo pętla, w której prawie cała praca jest w `lite`.
                 let slow = k % 8 == 1 && now().saturating_sub(from) as f64 > 20_000.0 + 0.6 * each * (k * size) as f64;
                 match lite(at(k), at(k + 1), s) {
@@ -2082,14 +2172,24 @@ pub mod par {
                     }
                 }
             }
+            // Lista, która w pętli tylko rośnie: kawałek kopiuje jej początek, średnio połowę, i oddaje go zaraz
+            // po swojej pracy. Naraz jest więc najwyżej tyle kopii, ile wątków.
+            let half = s.grown() / 2;
+            if half * crew > 2 * COPIES || half > worth(each * size as f64) {
+                return body(i, n, st);
+            }
             last = Some(s);
         }
         let done: Vec<Piece<S>> = (0..count).map(|_| UnsafeCell::new(None)).collect();
         let base = &st;
+        let exact = |k: usize| {
+            let (s, sizes) = known.get(k)?;
+            let mut s = s.fork(0);
+            s.fill(last.as_ref()?, &mut sizes.iter().copied());
+            Some(s)
+        };
         let start = |k: usize| {
-            if let (Some((s, sizes)), Some(end)) = (known.get(k), &last) {
-                let mut s = s.fork(0);
-                s.fill(end, &mut sizes.iter().copied());
+            if let Some(s) = exact(k) {
                 return s;
             }
             let from = (k * size) as i64;
@@ -2100,10 +2200,18 @@ pub mod par {
             }
             base.fork(from)
         };
+        let held = AtomicUsize::new(0);
         let ran = share(count, time, &|k| {
+            if held.load(Relaxed) > COPIES {
+                return;
+            }
             let s = start(k);
             let was = s.mark();
-            if let Ok(s) = body(at(k), at(k + 1), s) {
+            if let Ok(mut s) = body(at(k), at(k + 1), s) {
+                held.fetch_add(was.weight() + s.weight(), Relaxed);
+                if k + 1 < count {
+                    s.release();
+                }
                 // SAFETY: kawałek k ma tylko ten wątek.
                 unsafe { *done[k].get() = Some((was, s)) };
             }
@@ -2133,6 +2241,9 @@ pub mod par {
             BAD.store(BAD.load(Relaxed).saturating_sub(run.len()), Relaxed);
             st.join(run.into_iter().map(|p| p.1).collect());
             if wrong {
+                if let Some(s) = exact(k) {
+                    st.restore(s);
+                }
                 st = body(at(k), at(k + 1), st)?;
                 BAD.fetch_add(1, Relaxed);
                 k += 1;
@@ -2163,19 +2274,25 @@ pub mod par {
     // Pierwsze stany kawałka są zapisane co obrót, a dalsze rzadziej.
     const DENSE: usize = 48;
     const RARE: usize = 16;
+    // None: błąd albo zapisane stany zajęłyby więcej niż `room` bajtów.
     #[inline]
-    fn part<S: State>(lo: usize, hi: usize, mut s: S, body: &impl Fn(usize, usize, S) -> Result<S, Ctl>) -> Result<Part<S>, Ctl> {
+    fn part<S: State>(lo: usize, hi: usize, mut s: S, room: usize, body: &impl Fn(usize, usize, S) -> Result<S, Ctl>) -> Option<Part<S>> {
         let mut marks = Vec::with_capacity(DENSE + (hi - lo) / RARE + 2);
         let mut at = lo;
+        let mut held = 0;
         loop {
             let mut sizes = vec![];
             s.sizes(&mut sizes);
+            held += s.weight();
+            if held > room {
+                return None;
+            }
             marks.push(Mark { at, s: s.fork(0), sizes });
             if at == hi {
-                return Ok(Part { marks, end: s });
+                return Some(Part { marks, end: s });
             }
             let to = hi.min(at + if at - lo < DENSE { 1 } else { RARE });
-            s = body(at, to, s)?;
+            s = body(at, to, s).ok()?;
             at = to;
         }
     }
@@ -2197,6 +2314,9 @@ pub mod par {
     #[inline]
     fn wide_link<S: State>(n: usize, mut st: S, init: &dyn Fn(), body: &impl Fn(usize, usize, S) -> Result<S, Ctl>) -> Result<S, Ctl> {
         let test = LEAST.load(Relaxed) == 2;
+        if st.weight() > SMALL_STATE {
+            return body(0, n, st);
+        }
         // Stan, od którego zaczynają kawałki, i numer obrotu przed nim.
         let mut origin = (st.fork(0), 0);
         let (mut i, mut more, mut from) = (0, if test { 1 } else { 32 }, now());
@@ -2222,7 +2342,8 @@ pub mod par {
         let mut tries = 0;
         while !test {
             let to = n.min(i + ((n - i) / 64).max(64));
-            let Ok(p) = part(i, to, origin.0.fork((i - origin.1) as i64), body) else { return body(i, n, st) };
+            let room = worth(each * (to - i) as f64) + SMALL_STATE;
+            let Some(p) = part(i, to, origin.0.fork((i - origin.1) as i64), room, body) else { return body(i, n, st) };
             let (s, met) = match meet(st.fork(0), &p.marks, body) {
                 Ok(x) => x,
                 // Błąd zwykłej pętli.
@@ -2374,9 +2495,10 @@ pub mod par {
         let at = |k: usize| n.min(i + k * size);
         let time = 50_000_000 + (20.0 * each * size as f64) as u64;
         let st = &all[all.len() - 1];
+        let room = worth(each * size as f64).min(COPIES / count) + SMALL_STATE;
         let parts = region_run(count, time, &|k| {
             let from = if k == 0 { st.fork(0) } else { origin.0.fork((at(k) - origin.1) as i64) };
-            part(at(k), at(k + 1), from, body).ok()
+            part(at(k), at(k + 1), from, room, body)
         })?;
         let ends = region_run(count - 1, time, &|k| meet(parts[k].as_ref()?.end.fork(0), &parts[k + 1].as_ref()?.marks, body).ok())?;
         let mut parts = parts.into_iter();
@@ -11231,6 +11353,11 @@ pub trait Val: Clone + 'static {
     fn tv(self) -> V;
     fn fv(v: V) -> Result<Self, Ctl>;
     fn eqv(&self, o: &Self) -> bool;
+    // Ile mniej więcej bajtów kopiuje wątek, który zmienia listy w tej wartości (par::COPIES). `deep`: ile
+    // poziomów list w listach sprawdzić, bo rekord może przez listę zawierać sam siebie.
+    fn weight(&self, _deep: usize) -> usize {
+        0
+    }
     // Wartość typu d z JSON-a (zob. Pz::typed). Rekord ma własny kod, a reszta idzie przez V.
     fn read(p: &mut Pz, d: &Ty, deep: usize) -> Result<Self, No> {
         Ok(Self::fv(p.quick(d, deep)?)?)
@@ -11289,6 +11416,15 @@ impl Val for V {
     #[inline]
     fn eqv(&self, o: &Self) -> bool {
         eq(self, o)
+    }
+    fn weight(&self, _deep: usize) -> usize {
+        match self {
+            V::List(xs) => xs.len() * size_of::<V>(),
+            V::Bytes(b) => b.len(),
+            V::Map(m) => m.len() * size_of::<(V, V)>(),
+            V::Rec(o) | V::Var(o) => o.f.len() * size_of::<(&str, V)>(),
+            _ => 0,
+        }
     }
     #[inline]
     fn list_tv(xs: Rc<Vec<V>>) -> V {
@@ -11414,6 +11550,9 @@ impl Val for Rc<Vec<u8>> {
     fn eqv(&self, o: &Self) -> bool {
         self == o
     }
+    fn weight(&self, _deep: usize) -> usize {
+        self.len()
+    }
 }
 impl<T: Val> Val for Rc<Vec<T>> {
     fn tv(self) -> V {
@@ -11427,6 +11566,15 @@ impl<T: Val> Val for Rc<Vec<T>> {
     }
     fn eqv(&self, o: &Self) -> bool {
         Rc::ptr_eq(self, o) || self.len() == o.len() && self.iter().zip(o.iter()).all(|(a, b)| a.eqv(b))
+    }
+    fn weight(&self, deep: usize) -> usize {
+        let own = self.len() * size_of::<T>();
+        if deep == 0 {
+            return own;
+        }
+        // Kilka elementów wystarczy do oszacowania.
+        let step = self.len() / 8 + 1;
+        own + self.iter().step_by(step).map(|x| x.weight(deep - 1) * step).sum::<usize>()
     }
 }
 
@@ -12478,6 +12626,10 @@ impl Val for Strs {
             (Strs::A(a), Strs::A(b)) => a == b,
             _ => self.len() == o.len() && self.texts().eq(o.texts()),
         }
+    }
+    // Zmiana elementu robi z niej zwykłą listę tekstów.
+    fn weight(&self, _deep: usize) -> usize {
+        self.len() * size_of::<Str>()
     }
 }
 
