@@ -1044,7 +1044,7 @@ Koszty:
 
 ## PostgreSQL i `Tcp` (2027-01-01)
 
-Biblioteka [pg](https://github.com/sowalang/pg) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/pg/blob/main/docs/porownanie.md).
+Biblioteka [postgres](https://github.com/sowalang/postgres) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/postgres/blob/main/docs/porownanie.md).
 
 Odrzucone:
 
@@ -1053,6 +1053,8 @@ Odrzucone:
 - **Własny TLS w Sowie:** kryptografię i listę zaufanych urzędów ma już system i to on ją poprawia.
 - **Połączenie bez TLS z opcją w `sowa.toml`:** hasło albo dane poszłyby otwartym tekstem przez jedno słowo w pliku. Sieć prywatna nie jest wyjątkiem, zob. otwarte pytania.
 - **Hasło w `url`:** trafiłoby do repozytorium.
+- **Nazwa `pg` (wersje 1.0.0 i 1.0.1):** skrót trzeba znać, a `postgres.query(…)` rozumie każdy. Tak samo nazywają się [klienty innych usług](biblioteki.md#jak-wydać).
+- **`postgres_client`:** taka biblioteka prawie zawsze jest klientem, więc dopisek niczego nie mówi. Ma go rzadszy przypadek, serwer.
 - **Wiele wierszy przez `insert … select unnest(…)`:** ponad dwa razy wolniej niż `COPY`, którego używa `insert_all`.
 - **Wyniki w formacie binarnym:** liczby czyta się szybciej, ale każdy typ PostgreSQL trzeba by dekodować osobno, a nieznany byłby błędem. W formacie tekstowym każdy typ jest czytelny, a JSON powstaje przez kopiowanie.
 - **`send` zamiast `push` i `ask`:** nazwa nie mówi, czy program czeka na odpowiedź.

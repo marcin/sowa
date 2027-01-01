@@ -6,7 +6,7 @@ type Task
   created: DateTime
   done: Bool
 
-type StoreError = TcpError | pg.QueryFailed | BadRow
+type StoreError = TcpError | postgres.QueryFailed | BadRow
 
 fn add(title: String, db: Tcp) -> Task | StoreError
   desc Zapisuje nowe zadanie. Przy pierwszym tworzy tabelę.

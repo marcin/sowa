@@ -1,6 +1,6 @@
-# Biblioteka: projekt bez main. Publiczne jest to, co stoi w src/pg.sowa.
+# Biblioteka: projekt bez main. Publiczne jest to, co stoi w src/postgres.sowa.
 [project]
-name = "pg"
+name = "postgres"
 
 # Atrapa serwera dla przykładów i testów biblioteki. Aplikacja ma własne zasoby.
 [resources.test]

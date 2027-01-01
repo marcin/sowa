@@ -1,14 +1,14 @@
-# Lista zadań w bazie PostgreSQL. Linię w [libraries] dopisało: sowa add https://github.com/sowalang/pg
+# Lista zadań w bazie PostgreSQL. Linię w [libraries] dopisało: sowa add https://github.com/sowalang/postgres
 [project]
 name = "tasks"
 
 [libraries]
-pg = { git = "https://github.com/sowalang/pg", version = "1.0.0", hash = "sha384-2421e1d76a016b1e58bffc5b60a36d53b473f0c652f0bae0da186d3175a1f7b208ea06ac187a2ec3197ca0d6f1b9fea0" }
+postgres = { git = "https://github.com/sowalang/postgres", version = "2.0.0", hash = "sha384-1f4d1ec0e19ef39f2f6950d20c55bd137bea4d70ebfd516793b055edae8e97063a6b442ff17fa0bca13b44410ddbe5dc" }
 
 # login_env wskazuje zmienną środowiskową z tekstem "użytkownik:hasło".
 [resources]
 terminal = { type = "Terminal" }
-db       = { type = "Tcp", url = "postgres://localhost:5432/tasks", login_env = "TASKS_DB_LOGIN", only = ["store", "pg"] }
+db       = { type = "Tcp", url = "postgres://localhost:5432/tasks", login_env = "TASKS_DB_LOGIN", only = ["store", "postgres"] }
 
 [resources.test]
 db = { type = "Tcp", fake = "test_db" }
