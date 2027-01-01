@@ -779,7 +779,7 @@ Kompilator nie ostrzeże o takim miejscu, bo nie wie, co przysyła serwer. Progr
 
 ## Biblioteka `crypto` (2027-01-01)
 
-**Stan: wydana wersja 0.1.0** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, base64, podpisy ML-DSA-65 i tokeny JWT. Sprawdzanie haseł bcrypt czeka na przegląd.
+**Stan: wydana wersja 0.2.0** w [sowalang/crypto](https://github.com/sowalang/crypto). Ma SHA-256, HMAC, base64, podpisy ML-DSA-65, tokeny JWT i sprawdzanie haseł bcrypt.
 
 ### Problem
 
@@ -824,6 +824,7 @@ Aplikacja w Sowie, która loguje ludzi z bazy aplikacji w Rails albo PHP, musi s
 - **Długość `random.token()`.** Kompilator zna tylko `String`, więc przy `new_key(random.token() + random.token())` pokazuje uwagę, że nie wiadomo, czy tekst pasuje. Nauczyć go, że to 32 znaki `a-z2-7`?
 - **Stały czas działania.** Sowa nie obiecuje, że te same działania trwają tyle samo dla każdego klucza. Kto mógłby dokładnie mierzyć podpisywanie na tym samym komputerze, mógłby się czegoś o kluczu dowiedzieć.
 - **`postgres`** ma nadal własną kopię. `soweb` używa `crypto` od wersji 0.3.0, a zmiana w `postgres` [czeka na przegląd](https://github.com/sowalang/postgres/pull/8).
+- **Nowa funkcja w `crypto` wymaga nowych wydań `soweb` i `postgres`.** W 0.x wersje 0.1 i 0.2 [do siebie nie pasują](libraries.md#biblioteka-która-używa-innej), więc aplikacja z `soweb` 0.3.0 nie doda `crypto` 0.2.0, choć stare funkcje się nie zmieniły. Od 1.0.0 tego problemu nie ma, bo 1.1 pasuje do 1.0. Wydać `crypto` 1.0.0, gdy sprawdzi się w prawdziwych programach, czy pozwolić w 0.x na nowszą środkową liczbę, gdy zmiana tylko dodaje?
 
 ## Zmiana typu, gdy w bazie są już dane (2027-01-01)
 
