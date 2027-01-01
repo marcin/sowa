@@ -173,9 +173,16 @@ fn capabilities_go_through_parameters() {
 
 const HOST: &str = "https://przyklad.invalid/";
 
+// Commity są stare, bo przed wydanym niedawno sowa add ostrzega.
 fn git(dir: &Path, args: &[&str]) {
-    let id = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(id).args(args).output().unwrap();
+    git_at(dir, args, 1_767_225_600);
+}
+
+// Commit albo tag powstaje w sekundzie `at` od 1970.
+fn git_at(dir: &Path, args: &[&str], at: u64) {
+    let id = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"];
+    let mut c = std::process::Command::new("git");
+    let out = c.arg("-C").arg(dir).args(id).args(args).env("GIT_COMMITTER_DATE", format!("{} +0000", at)).output().unwrap();
     assert!(out.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&out.stderr));
 }
 
@@ -291,6 +298,22 @@ fn add_speaks_english() {
     assert!(said.contains("also money 0.1.0 from https://przyklad.invalid/money, because shop uses it"), "{}", said);
     release(&dir, "money", "0.2.0");
     bad(&dir, "app", &["add", "--lang", "en", &format!("{}money", HOST)], "shop uses money 0.1.0, and this command would change it to 0.2.0");
+}
+
+// Ostrzeżenie obejmuje też bibliotekę, której używa inna.
+#[test]
+fn add_warns_about_every_recent_version() {
+    let dir = remote("recent");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let tag = |lib: &str, days: u64| git_at(&dir.join(lib), &["tag", "-f", "-a", "-m", "a", "v0.1.0", "v0.1.0"], now - days * 86_400 - 60);
+    tag("money", 3);
+    let shop = format!("{}shop", HOST);
+    let said = good(&dir, "app", &["add", &shop]);
+    assert!(said.contains("\nuwaga: wydane niedawno: money 0.1.0 (3 dni temu); "), "{}", said);
+    std::fs::write(dir.join("app/sowa.toml"), toml("app", "", MAIN)).unwrap();
+    tag("shop", 1);
+    let said = good(&dir, "app", &["add", &shop]);
+    assert!(said.contains("\nuwaga: wydane niedawno: shop 0.1.0 (1 dzień temu), money 0.1.0 (3 dni temu); "), "{}", said);
 }
 
 #[test]

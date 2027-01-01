@@ -3385,6 +3385,30 @@ pub fn refute(env: &Env, claims: &[Case], found: &Mutex<Vec<Option<String>>>) {
     });
 }
 
+// Pierwszy przykład funkcji ze specyfikacji: czy przechodzi, a jeśli nie, to dlaczego. None, gdy potrzebuje
+// zasobu, który zapisuje coś poza programem.
+pub fn example(project: &Project, env: &Env, name: &str) -> Option<Result<(), String>> {
+    let done = Mutex::new(None);
+    on_stack(env, None, true, |vm| {
+        rt::testing();
+        let all = cases(env, project);
+        let Some(c) = all.iter().find(|c| c.kind == "example" && c.fname == name) else { return };
+        let spec = vm.spec(project, "resources.test", &[]);
+        if !crate::ask::all_harmless(&spec, &block_names(c.stmts)) {
+            return;
+        }
+        let res = crate::check::resource_names(project, "resources.test");
+        let t = vm.tests(std::slice::from_ref(c), &res).remove(0);
+        let r = (t.run)(&Res::new(&Rc::new(spec)), &[]);
+        *done.lock().unwrap() = Some(r.map(|_| ()).map_err(|e| {
+            let why = rt::explain(&e);
+            // Jednoliniowy przykład stoi już w raporcie.
+            why.strip_prefix(&format!("{}\n", c.src)).unwrap_or(&why).lines().map(str::trim_start).collect::<Vec<_>>().join("\n")
+        }));
+    });
+    done.into_inner().unwrap()
+}
+
 // Proces potomny sowa ask: wywołuje funkcję `target` dla wielu prostych danych i wypisuje wyniki.
 pub fn probe(project: &Project, env: &Env, target: &str, mutant: Option<&Mutant>) -> i32 {
     on_stack(env, mutant, true, |vm| {

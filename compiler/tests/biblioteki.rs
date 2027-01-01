@@ -292,10 +292,23 @@ fn zle_typy() {
     }
 }
 
+// Commity są stare, bo przed wydanym niedawno sowa add ostrzega.
 fn git(dir: &Path, args: &[&str]) {
-    let id = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
-    let out = std::process::Command::new("git").arg("-C").arg(dir).args(id).args(args).output().unwrap();
+    git_at(dir, args, 1_767_225_600);
+}
+
+// Commit albo tag powstaje w sekundzie `at` od 1970.
+fn git_at(dir: &Path, args: &[&str], at: u64) {
+    let id = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"];
+    let mut c = std::process::Command::new("git");
+    let out = c.arg("-C").arg(dir).args(id).args(args).env("GIT_COMMITTER_DATE", format!("{} +0000", at)).output().unwrap();
     assert!(out.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&out.stderr));
+}
+
+// Sekunda sprzed tylu dni; ujemne dni to data z przyszłości.
+fn days_ago(days: i64) -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    now.saturating_add_signed(-days * 86_400 - 60)
 }
 
 #[test]
@@ -548,6 +561,52 @@ fn add_zmienia_wersje() {
     std::fs::remove_dir_all(dir.join("app/.sowa/libs/lib-1.9.0")).unwrap();
     let out = online_in(&dir, "app/.sowa/libs/lib-1.11.0", &["review", "--base", "HEAD"]);
     assert!(out.text().contains("double") && out.stderr.contains("pobieram lib 1.9.0"), "{}{}", out.text(), out.stderr);
+    // Nowa wersja, której kod nie spełnia przykładu z poprzedniej.
+    commit(&dir.join("app"));
+    std::fs::write(dir.join("lib/impl/lib.impl.sowa"), LIB_IMPL.replace("value >= 0", "value >= 1").replace("* 2", "* 3")).unwrap();
+    release(&dir, "v1.11.1", &LIB_SRC.replace("value >= 0", "value >= 1").replace("== 4", "== 6"));
+    good(&dir, &["add", URL]);
+    let out = online_in(&dir, "app/.sowa/libs/lib-1.11.1", &["review", "--base", "HEAD"]);
+    assert!(out.text().contains("example double(2) == 4\n") && out.text().contains("nowa wersja go nie spełnia\n"), "{}{}", out.text(), out.stderr);
+}
+
+#[test]
+fn add_ostrzega_przed_nowa_wersja() {
+    let dir = remote("niedawno", &[]);
+    let lib = dir.join("lib");
+    assert!(!good(&dir, &["add", URL]).contains("uwaga"));
+    let next = |version: &str, commit: i64, tag: Option<i64>| {
+        std::fs::write(lib.join("src/lib.sowa"), LIB_SRC.replace("  example", &format!("  desc Wersja {}.\n  example", version))).unwrap();
+        git(&lib, &["add", "-A"]);
+        git_at(&lib, &["commit", "-q", "-m", "a\n\ncommitter x <x> 1 +0000"], days_ago(commit));
+        match tag {
+            Some(days) => git_at(&lib, &["tag", "-a", "-m", "b", version], days_ago(days)),
+            None => git(&lib, &["tag", version]),
+        }
+    };
+    let end = "; złośliwą wersję wykrywa się zwykle w ciągu tygodnia, więc jeśli możesz, poczekaj\n";
+    // Dni od commita i od tagu z opisem. Liczy się późniejsza data.
+    for (version, commit, tag, want) in [
+        ("1.0.1", 2, None, Some("2 dni temu")),
+        ("1.0.2", 0, None, Some("mniej niż dzień temu")),
+        ("1.0.3", 6, None, Some("6 dni temu")),
+        ("1.0.4", 7, None, None),
+        ("1.0.5", 30, Some(1), Some("1 dzień temu")),
+        ("1.0.6", 3, Some(30), Some("3 dni temu")),
+        ("1.0.7", -30, None, Some("mniej niż dzień temu")),
+    ] {
+        next(&format!("v{}", version), commit, tag);
+        let said = good(&dir, &["add", URL]);
+        let all: Vec<&str> = said.split_inclusive('\n').filter(|l| l.contains("uwaga")).collect();
+        let want: Vec<String> = want.iter().map(|w| format!("uwaga: wydane niedawno: lib {} ({}){}", version, w, end)).collect();
+        assert_eq!(all, want, "{}", said);
+    }
+    // Ta sama wersja drugi raz niczego nie zmienia, więc nie ma przed czym ostrzegać.
+    assert!(!good(&dir, &["add", URL]).contains("uwaga"));
+    next("v1.0.8", 2, None);
+    let said = good(&dir, &["add", "--lang", "en", URL]);
+    let want = "warning: released recently: lib 1.0.8 (2 days ago); a malicious version is usually found within a week, so wait if you can\n";
+    assert!(said.contains(want), "{}", said);
 }
 
 #[test]
@@ -730,6 +789,82 @@ fn wersja_gdy_aplikacje_dzialaja_dalej() {
         s.spawn(|| expect("opis", &[("fn limit(n: Small) -> Int\n", "fn limit(n: Small) -> Int\n  desc Do dziesięciu.\n")], &[patch]));
         s.spawn(|| expect("kod", &[("  return n\n\nfn limit", "  return n + 0\n\nfn limit")], &["Kod (impl/)", patch]));
     });
+}
+
+// Przykład ze starej wersji, którego nowy kod nie spełnia, psuje aplikacje także wtedy, gdy go już nie ma albo
+// stoi gdzie indziej.
+#[test]
+fn stary_przyklad_nie_przechodzi() {
+    const SIZE: &str = "size(2, 1) == 2";
+    let wrong = ("  return n\n\nfn limit", "  return n + 1\n\nfn limit");
+    let major = "Wersja: 2.0.0 (ostatnia to 1.0.1), bo może zepsuć aplikacje: size\n";
+    let patch = "Wersja: 1.0.2 (ostatnia to 1.0.1), bo nie zmienia tego, co biblioteka obiecuje aplikacjom\n";
+    std::thread::scope(|s| {
+        // Przykład został, a kod daje co innego.
+        s.spawn(|| {
+            let line = format!("psuje aplikacje  size  src/lib.sowa:13   już nie przechodzi: example {}\n", SIZE);
+            let text = next("stary-zostal", &[wrong]);
+            assert!(text.contains(&line) && text.contains(major), "{}", text);
+            let why = text.lines().skip_while(|l| !l.contains("już nie")).skip(1).take(2).map(str::trim_start).collect::<Vec<_>>();
+            assert_eq!(why, ["lewa strona:  3", "prawa strona: 2"], "{}", text);
+        });
+        // Zmieniony razem z kodem: powód stoi przy usuniętym.
+        s.spawn(|| {
+            let text = next("stary-zmieniony", &[wrong, (SIZE, "size(2, 1) == 3")]);
+            let note = text.lines().skip_while(|l| !l.contains(&format!("example {}", SIZE))).skip(1).take(3).map(str::trim_start).collect::<Vec<_>>();
+            assert_eq!(note, ["nowa wersja go nie spełnia", "lewa strona:  3", "prawa strona: 2"], "{}", text);
+            assert!(!text.contains("już nie przechodzi") && text.contains(major), "{}", text);
+        });
+        // Zamieniony na inny, ale nadal spełniony.
+        s.spawn(|| {
+            let text = next("stary-spelniony", &[(SIZE, "size(3, 1) == 3")]);
+            assert!(text.contains("usunięty test") && !text.contains("nie spełnia") && !text.contains("nie przechodzi"), "{}", text);
+        });
+        // Nie pasuje do nowych parametrów: to mówi już nowy parametr.
+        s.spawn(|| {
+            let text = next("stary-nie-pasuje", &[wrong, ("m: Int)", "m: Int, k: Int)"), (SIZE, "size(2, 1, 0) == 3")]);
+            assert!(text.contains("nowy parametr k: Int") && !text.contains("nie spełnia") && !text.contains("nie przechodzi"), "{}", text);
+        });
+        // Przykład funkcji, której aplikacja nie widzi, nie jest obietnicą.
+        s.spawn(|| {
+            let dir = repo("wersja-stary-wewnetrzny", &[("lib/src/other.sowa", "fn inner(n: Int) -> Int\n  example inner(1) == 1\n"), ("lib/impl/other.impl.sowa", "fn inner(n: Int) -> Int\n  return n\n")]);
+            let lib = released(&dir);
+            std::fs::write(lib.join("impl/other.impl.sowa"), "fn inner(n: Int) -> Int\n  return n + 1\n").unwrap();
+            let text = review_lib(&lib);
+            assert!(text.contains(patch) && !text.contains("nie przechodzi"), "{}", text);
+        });
+        // Przeniesiony do tests/, po angielsku.
+        s.spawn(|| {
+            let dir = repo("wersja-stary-przeniesiony", &[]);
+            let lib = released(&dir);
+            std::fs::create_dir(lib.join("tests")).unwrap();
+            std::fs::write(lib.join("src/lib.sowa"), LIB_SRC.replace("  example double(2) == 4\n", "")).unwrap();
+            std::fs::write(lib.join("tests/lib.test.sowa"), LIB_SRC).unwrap();
+            assert!(!review_lib(&lib).contains("przechodzi:"));
+            std::fs::write(lib.join("impl/lib.impl.sowa"), LIB_IMPL.replace("* 2", "* 3")).unwrap();
+            let text = sowa(&lib, &["review", "--base", "HEAD", "--lang", "en"], b"").text();
+            for want in ["breaks apps      double  tests/lib.test.sowa:2   no longer passes: example double(2) == 4\n", "left side:  6\n", "because it can break apps: double\n"] {
+                assert!(text.contains(want), "{:?} w:\n{}", want, text);
+            }
+            std::fs::write(lib.join("tests/lib.test.sowa"), LIB_SRC.replace("== 4", "== 6")).unwrap();
+            let text = sowa(&lib, &["review", "--base", "HEAD", "--lang", "en"], b"").text();
+            assert!(text.contains("the new version does not satisfy it\n"), "{}", text);
+        });
+        // Nowy kod nie kończy się na starym przykładzie.
+        s.spawn(|| {
+            let text = next("stary-petla", &[("  return n\n\nfn limit", "  var i = n\n  while i > 0\n    i = i + n - n\n  return n\n\nfn limit")]);
+            assert!(text.contains(&format!("już nie przechodzi: example {}\n", SIZE)) && text.contains("nie kończy się w 5 s\n"), "{}", text);
+        });
+    });
+}
+
+// Biblioteka z `dir` wydana jako 1.0.1.
+fn released(dir: &Path) -> PathBuf {
+    let lib = dir.join("lib");
+    git(&lib, &["init", "-q"]);
+    commit(&lib);
+    git(&lib, &["tag", "v1.0.1"]);
+    lib
 }
 
 #[test]

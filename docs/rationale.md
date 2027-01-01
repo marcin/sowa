@@ -1061,7 +1061,7 @@ Opis: [libraries.md](libraries.md#z-gita), przykład: [transfer](../examples/tra
 | [Elm](https://discourse.elm-lang.org/t/semver-enforcement/9263) | numer wersji wynika z porównania publicznych typów ([u nas](libraries.md#numer-wersji) razem z warunkami i przykładami) | rejestru |
 | [Unison](https://unison-lang.org/blog/reducing-churn) | o tożsamości kodu decyduje hash treści | kodu poza plikami: git i edytor przestają działać |
 | Cargo | sumy kontrolne w repozytorium, a źródła poza nim | `build.rs`, czyli obcego kodu uruchamianego przy budowaniu, i osobnego pliku lock |
-| [RubyGems](https://socket.dev/blog/rubygems-adds-bundler-cooldown) | odczekanie kilku dni przed nową wersją (w planie) | kodu uruchamianego przy instalacji |
+| [RubyGems](https://socket.dev/blog/rubygems-adds-bundler-cooldown) | odczekanie kilku dni przed nową wersją, [u nas jako ostrzeżenie](#świeża-wersja-i-przykłady-ze-starej) | kodu uruchamianego przy instalacji |
 | npm | nauczkę: skrypty instalacyjne [wyłączyło domyślnie](https://blogs.abhipanseriya.dev/blog/npm-v12-turns-off-install-scripts-every-other-package-manager-got-there-first) dopiero w wersji 12 | setek małych zależności pośrednich |
 
 Własne są dwie rzeczy, które daje sam język. Biblioteka w Sowie nie ma własnych uprawnień, więc przejęta sama nie wykradnie danych: połączy się najwyżej z serwerem, który aplikacja dała jej w parametrze. A `sowa review` porównuje znaczenie dwóch wersji, więc człowiek czyta kilka linii zamiast całego diffa.
@@ -1120,6 +1120,18 @@ Koszty:
 - Gdy dwie biblioteki używają niezgodnych wersji trzeciej, aplikacja czeka, aż jedna z nich wyda nową. Przejście na niezgodną wersję psuje więc aplikacje i tak liczy je [numer wersji](libraries.md#numer-wersji).
 - W 0.x zdarza się to częściej, bo niezgodna jest już zmiana środkowej liczby.
 - `sowa.toml` jest dłuższy, a po usunięciu biblioteki linie tych, których używała, zostają.
+
+### Świeża wersja i przykłady ze starej
+
+Opis: [świeża wersja](libraries.md#świeża-wersja) i [przykłady ze starej wersji](libraries.md#przykłady-ze-starej-wersji). `sowa add` tylko patrzy na datę, a kod uruchamia dopiero `sowa review`, tak jak przy porównaniu wyników.
+
+Odrzucone:
+
+- **Przykłady starej wersji uruchamiane w `sowa add`:** tak było w planie. Cudzy kod ruszałby wtedy już przy dodawaniu, zanim ktokolwiek zobaczy, co się zmieniło. Autor biblioteki dowiadywałby się też za późno, bo dopiero po wydaniu. W `sowa review` widzi to w PR, jeszcze przed nowym numerem.
+- **Blokada świeżych wersji:** zatrzymałaby też pilną poprawkę. Potrzebny byłby wyjątek, a agent szybko nauczyłby się go dopisywać.
+- **Data z API GitHuba:** tej autor nie ustawi, ale działałaby tylko z jednym serwisem, wymagałaby dodatkowego zapytania z limitem i nie ma jej dla samego tagu, bez wydania.
+- **Ostrzeżenie w `sowa check`:** zniknęłoby samo po kilku dniach, więc wynik zależałby od dnia, a nie od kodu.
+- **Tylko przykłady usunięte albo zmienione:** gdy przykład zostaje w `src/`, a kod przestaje go spełniać, mówi to już `sowa test`. Ale wtedy `sowa review` podawał numer z samą poprawką, a aplikacja nie uruchamia testów biblioteki.
 
 ## PostgreSQL i `Tcp` (2027-01-01)
 

@@ -5,8 +5,8 @@
 // sowa w docs/. Każda zmiana dostaje kategorię, a lista idzie od najbardziej ryzykownej:
 // uprawnienie, osłabienie, usunięty test, psuje aplikacje (tylko w bibliotece), rozszerzenie,
 // zwykłe. Czy warunek jest luźniejszy, rozstrzyga solver (solver.rs). Kod w impl/ jest tylko
-// liczony, a zmienione pliki z katalogów `static` wymienione. W bibliotece na końcu stoi numer
-// następnej wersji (`version`).
+// liczony, a zmienione pliki z katalogów `static` wymienione. W bibliotece raport sprawdza też, czy
+// nowy kod spełnia przykłady ze starej wersji (`kept`), a na końcu stoi numer następnej (`version`).
 
 use crate::runtime::{pl, tr};
 use crate::ast::*;
@@ -18,7 +18,7 @@ use crate::gitlib;
 use crate::project::{self, MdFile, Project};
 use crate::solver::{self, Num, Verdict};
 use crate::toml::{Entry, Value};
-use crate::{docslock, graph, library, plural, results, uses};
+use crate::{ask, docslock, graph, library, plural, results, rustlib, uses};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -293,6 +293,8 @@ struct Rv<'a> {
 }
 
 const ARROW: &str = "  →  ";
+// Najdłuższa linia powodu, dla którego przykład nie przechodzi.
+const WHY: usize = 100;
 
 impl<'a> Rv<'a> {
     fn new(old: (&'a Project, &'a Env<'a>), new: (&'a Project, &'a Env<'a>)) -> Rv<'a> {
@@ -318,10 +320,40 @@ impl<'a> Rv<'a> {
         self.fns();
         self.cases();
         self.docs();
+        self.kept();
         let mut all = self.out.take();
         // Kolejność kategorii jest stała, a w kategorii zostaje kolejność z plików.
         all.sort_by_key(|c| c.cat);
         all
+    }
+
+    // Przykłady ze starej wersji biblioteki, których nowy kod nie spełnia: aplikacja mogła na nich polegać.
+    // Kodu w Ruście raport nie uruchamia, bo nikt go jeszcze nie zatwierdził.
+    fn kept(&self) {
+        let same = self.out.borrow().is_empty() && self.impl_stats().0 == 0;
+        if self.api.is_none() || same || [&self.old, &self.new].iter().any(|s| rustlib::used(s.p)) {
+            return;
+        }
+        let (of, nf, public) = (self.old.spec_fns(), self.new.spec_fns(), self.old.public());
+        let all = of.iter().filter(|(n, _)| public.contains(*n) && nf.contains_key(*n));
+        let all: Vec<(&str, usize)> = all.flat_map(|(n, (d, _))| (0..d.examples.len()).map(|i| (*n, i))).collect();
+        for ((name, i), why) in all.iter().zip(ask::kept(self.old.p, self.new.p, &all)) {
+            let Some(why) = why else { continue };
+            let why = why.lines().map(|l| results::cut(l, WHY)).collect::<Vec<_>>().join("\n");
+            let (o, ofile) = of[name];
+            let ex = &o.examples[i.to_owned()];
+            let (text, was) = (self.old.example_text(ofile, ex), format!("{}:{}", ofile.path, ex.line));
+            // Usunięty przykład jest już na liście.
+            if let Some(c) = self.out.borrow_mut().iter_mut().find(|c| c.cat == Cat::Test && c.sym == *name && c.loc == was) {
+                c.note = Some(t!("the new version does not satisfy it\n{}", "nowa wersja go nie spełnia\n{}", why));
+                continue;
+            }
+            let (d, f) = nf[name];
+            let here = d.examples.iter().find(|e| self.new.example_text(f, e) == text).map(|e| format!("{}:{}", f.path, e.line));
+            let moved = || self.new.case_texts().into_iter().find(|(_, t)| t.owner == *name && t.shown == text).map(|(p, t)| format!("{}:{}", p, t.line));
+            let loc = here.or_else(moved).unwrap_or(was);
+            self.push_api(Level::Major, Cat::Break, name, loc, t!("no longer passes: example {}", "już nie przechodzi: example {}", text), Some(why));
+        }
     }
 
     fn push(&self, cat: Cat, sym: &str, loc: String, text: String, note: Option<String>) {
@@ -1438,7 +1470,8 @@ fn version(p: &Project, env: &Env, tmp: &Path) -> Option<String> {
     };
     let [a, b, c] = tags(&["tag", "--merged", "HEAD"])?.into_iter().max()?;
     let last = format!("{}.{}.{}", a, b, c);
-    let base = match load_base(&p.root, &format!("refs/tags/v{}", last), tmp) {
+    // Osobny katalog, bo w tmp leżą już pliki z REF.
+    let base = match load_base(&p.root, &format!("refs/tags/v{}", last), &tmp.join("last")) {
         Ok(base) => base?,
         Err(e) => return Some(t!("Version: cannot work it out, because the last one ({}) does not load:\n  {}", "Wersja: nie da się jej policzyć, bo ostatnia ({}) się nie wczytuje:\n  {}", last, e)),
     };
@@ -1566,7 +1599,7 @@ fn report(p: &Project, env: &Env, base: Option<Project>, mutate: bool) -> String
             iw = iw
         ));
         if let Some(n) = &c.note {
-            o.push_str(&format!("{}{}\n", " ".repeat(indent), n));
+            n.lines().for_each(|l| o.push_str(&format!("{}{}\n", " ".repeat(indent), l)));
         }
         if Some(i) == last_cap {
             o.push_str(&holders(&all, &rv.new));

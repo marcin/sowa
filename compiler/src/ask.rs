@@ -21,8 +21,8 @@ use crate::project::{MdFile, Project};
 use crate::runtime::{self as rt, Cap, Gens, P, R, Rng, Spec, T, Ty, V};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Read, Write};
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 // Najwyżej tyle pytań naraz: dłuższej listy nikt nie przeczyta uważnie.
@@ -37,11 +37,17 @@ const SHORT: usize = 60;
 const WIDE: usize = 100;
 // Przy porównaniu wersji wynik idzie prawie cały, bo różnica może być daleko od początku.
 const WHOLE: usize = 4000;
+// Po tym czasie kolejne przykłady ze starej wersji biblioteki już nie ruszają, a tyle może działać jeden. Zwykle
+// kończy się od razu, więc limit jest z zapasem na zajęty komputer.
+const KEPT: Duration = Duration::from_secs(20);
+const KEPT_ONE: Duration = Duration::from_secs(5);
 
 const TARGET: &str = "SOWA_ASK";
 const TRY: &str = "SOWA_ASK_TRY";
 // Katalogi starej i nowej wersji projektu, po jednym w linii: sowa review porównuje ich wyniki (results.rs).
 const PEERS: &str = "SOWA_ASK_PEERS";
+// Katalogi nowej i starej wersji biblioteki, nazwa funkcji i numer jej przykładu, po jednym w linii (Kept).
+const OLD: &str = "SOWA_ASK_OLD";
 
 // Separatory w wyjściu procesu potomnego: pole, część pola, linia przykładu.
 const FIELD: char = '\u{1f}';
@@ -102,6 +108,20 @@ struct Ready {
     cost: usize,
 }
 
+// Zasób testowy, który niczego nie czyta ani nie zapisuje poza programem i za każdym razem jest taki sam.
+fn harmless(s: &Spec) -> bool {
+    match s.ty {
+        "Db" => s.url.is_none_or(|u| u == "memory"),
+        "Clock" => s.now.is_some(),
+        "Http" | "Tcp" => s.fake.is_some(),
+        "Mailer" => s.server == Some("memory"),
+        "Random" => s.seed.is_some(),
+        "Files" | "ExecutableFiles" => s.public.is_some() || s.dir == Some("memory"),
+        "Terminal" | "Window" | "Speaker" | "Threads" => true,
+        _ => false,
+    }
+}
+
 pub fn probe(p: &Project, calls: &[Call], target: &str, spec: Vec<(&'static str, Spec)>) {
     rt::testing();
     let Some(call) = calls.iter().find(|c| c.name == target) else { return };
@@ -112,16 +132,7 @@ pub fn probe(p: &Project, calls: &[Call], target: &str, spec: Vec<(&'static str,
     }
     let mut pr = Probe { calls, spec, known: HashMap::new(), strings: vec![], numbers: vec![], clock: None, peers: peers.is_some(), words: vec![], fresh_words: vec![], fresh_numbers: vec![] };
     // Funkcja dostaje przypadkowe dane, więc nie może dostać prawdziwego pliku, bazy ani serwera.
-    pr.spec.retain(|(_, s)| match s.ty {
-        "Db" => s.url.is_none_or(|u| u == "memory"),
-        "Clock" => s.now.is_some(),
-        "Http" | "Tcp" => s.fake.is_some(),
-        "Mailer" => s.server == Some("memory"),
-        "Random" => s.seed.is_some(),
-        "Files" | "ExecutableFiles" => s.public.is_some() || s.dir == Some("memory"),
-        "Terminal" | "Window" | "Speaker" | "Threads" => true,
-        _ => false,
-    });
+    pr.spec.retain(|(_, s)| harmless(s));
     pr.clock = pr.spec.iter().find(|(_, s)| s.ty == "Clock").and_then(|(n, s)| match (s.mk)(s) {
         Ok(V::Cap(c)) => match &*c {
             Cap::Clock { now: Some(t), .. } => Some((*n, t.clone())),
@@ -610,7 +621,12 @@ fn has_date(t: &T, seen: &mut HashSet<&'static str>) -> bool {
 
 // Dopisuje przykład z SOWA_ASK_TRY do specyfikacji w pamięci. Plik to katalog projektu, nazwa funkcji
 // i kod, bo biblioteka może mieć funkcję o tej samej nazwie.
-pub fn attach(root: &Path, files: &mut [SourceFile]) -> Option<Diag> {
+pub fn attach(root: &Path, files: &mut [SourceFile], tests: &mut Vec<SourceFile>) -> Option<Diag> {
+    if let Some(ex) = Kept::get().filter(|k| same_dir(root, &k.new)) {
+        // Ten sam przykład może być już w tests/, a dwa takie same to błąd.
+        tests.clear();
+        return ex.put(files);
+    }
     let file = std::env::var(TRY).ok()?;
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     let mut parts = text.splitn(3, '\n');
@@ -618,21 +634,104 @@ pub fn attach(root: &Path, files: &mut [SourceFile]) -> Option<Diag> {
         return None;
     }
     let (name, code) = (parts.next()?, parts.next()?);
-    for f in files.iter_mut().filter(|f| !f.is_impl) {
-        let dir = crate::dirs::of(f).map(|d| format!("{}.", d)).unwrap_or_default();
-        let qualified = |n: &str| format!("{}{}", dir, n);
-        for it in &mut f.items {
-            if let Item::Fn(d) = it
-                && qualified(&d.name) == name
-            {
-                match crate::parser::parse_block_src(code, &f.path, d.line) {
-                    Ok(stmts) => d.examples.push(Example { line: d.line, stmts, multiline: true, nlines: 1 }),
-                    Err(e) => return Some(e),
-                }
-            }
+    for (path, d) in spec_fns(files, name) {
+        match crate::parser::parse_block_src(code, &path, d.line) {
+            Ok(stmts) => d.examples.push(Example { line: d.line, stmts, multiline: true, nlines: 1 }),
+            Err(e) => return Some(e),
         }
     }
     None
+}
+
+// Funkcja ze specyfikacji i jej plik.
+fn spec_fns<'a>(files: &'a mut [SourceFile], name: &'a str) -> impl Iterator<Item = (String, &'a mut FnDecl)> {
+    files.iter_mut().filter(|f| !f.is_impl).flat_map(move |f| {
+        let dir = crate::dirs::of(f).map(|d| format!("{}.", d)).unwrap_or_default();
+        let path = f.path.clone();
+        f.items.iter_mut().filter_map(move |it| match it {
+            Item::Fn(d) if format!("{}{}", dir, d.name) == name => Some((path.clone(), d)),
+            _ => None,
+        })
+    })
+}
+
+// ---------- przykłady ze starej wersji biblioteki ----------
+
+// Przykład ze starej wersji, który ten proces uruchamia z nowym kodem.
+pub struct Kept {
+    new: PathBuf,
+    old: PathBuf,
+    name: String,
+    n: usize,
+}
+
+// Kod wyjścia, gdy przykład nie przechodzi, i gdy nie da się go uruchomić.
+const FAILS: u8 = 1;
+pub const UNKNOWN: u8 = 2;
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+impl Kept {
+    pub fn get() -> Option<Kept> {
+        let text = std::env::var(OLD).ok()?;
+        let [new, old, name, n] = text.lines().collect::<Vec<_>>()[..] else { return None };
+        Some(Kept { new: new.into(), old: old.into(), name: name.into(), n: n.parse().ok()? })
+    }
+
+    // Stary przykład zastępuje w pamięci przykłady nowej wersji.
+    fn put(&self, files: &mut [SourceFile]) -> Option<Diag> {
+        let missing = || Some(Diag::new(&self.name, 0, String::new()));
+        let Ok((mut old, _)) = crate::project::parse(&self.old) else { return missing() };
+        let ex = spec_fns(&mut old.files, &self.name).next().and_then(|(_, d)| d.examples.get(self.n).cloned());
+        let (Some(ex), Some((_, d))) = (ex, spec_fns(files, &self.name).next()) else { return missing() };
+        d.examples = vec![ex];
+        None
+    }
+
+    // Kod wyjścia procesu. Powód, dla którego przykład nie przechodzi, idzie na stdout.
+    pub fn run(&self, p: &Project, env: &Env) -> u8 {
+        // Stary przykład może nie pasować do nowych typów: to pokazują już inne zmiany w raporcie.
+        // Część błędów, np. brak argumentu, zgłasza dopiero generator kodu.
+        let mut g = crate::codegen::Gen::new(env);
+        g.program();
+        g.tests(p, &crate::check::resource_names(p, "resources.test"));
+        if !env.diags.is_empty() || !g.diags.is_empty() || !crate::check::check(p, env, false).0.is_empty() {
+            return UNKNOWN;
+        }
+        match crate::vm::example(p, env, &self.name) {
+            None => UNKNOWN,
+            Some(Ok(())) => 0,
+            Some(Err(why)) => {
+                println!("{}", why);
+                FAILS
+            }
+        }
+    }
+}
+
+// Dlaczego przykłady ze starej wersji (nazwa funkcji i numer przykładu) nie przechodzą z nowym kodem. None, gdy
+// przykład przechodzi albo nie da się go uruchomić. Każdy ma osobny proces: nowy kod może się nie skończyć.
+pub fn kept(old: &Project, new: &Project, examples: &[(&str, usize)]) -> Vec<Option<String>> {
+    let Ok(exe) = std::env::current_exe() else { return vec![None; examples.len()] };
+    let end = Instant::now() + KEPT;
+    parallel(examples.len(), |i| {
+        if Instant::now() > end {
+            return None;
+        }
+        let (name, n) = examples[i];
+        let what = format!("{}\n{}\n{}\n{}", new.root.display(), old.root.display(), name, n);
+        match output(Child { exe: exe.clone(), p: new }.cmd(None).env(OLD, what), KEPT_ONE)? {
+            (None, _) => Some(t!("does not finish in {} s", "nie kończy się w {} s", KEPT_ONE.as_secs())),
+            (Some(st), out) => (st.code() == Some(FAILS.into())).then(|| out.trim_end().to_string()),
+        }
+    })
+}
+
+// Co uruchamia stary przykład: bierze tylko zasoby, które niczego nie zapisują poza programem.
+pub fn all_harmless(spec: &[(&'static str, Spec)], used: &HashSet<String>) -> bool {
+    spec.iter().all(|(n, s)| !used.contains(*n) || harmless(s))
 }
 
 // ---------- pytania ----------
@@ -763,7 +862,7 @@ pub struct Asked {
 }
 
 struct Child<'a> {
-    exe: std::path::PathBuf,
+    exe: PathBuf,
     p: &'a Project,
 }
 
@@ -771,7 +870,7 @@ impl Child<'_> {
     fn cmd(&self, mutant: Option<usize>) -> Command {
         let mut c = Command::new(&self.exe);
         c.arg("test").arg(&self.p.root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        for k in [mutate::MUTANT, mutate::ONLY, TARGET, TRY, PEERS] {
+        for k in [mutate::MUTANT, mutate::ONLY, TARGET, TRY, PEERS, OLD] {
             c.env_remove(k);
         }
         if let Some(k) = mutant {
@@ -802,15 +901,20 @@ impl Child<'_> {
 }
 
 fn run_child(c: &mut Command) -> Cases {
-    let Ok(mut ch) = c.stdout(Stdio::piped()).spawn() else { return Cases::new() };
+    output(c, TIME * 2).map_or_else(Cases::new, |(_, out)| read_cases(&out))
+}
+
+// Jak skończył się proces i co wypisał; None w środku, gdy minął czas.
+fn output(c: &mut Command, limit: Duration) -> Option<(Option<ExitStatus>, String)> {
+    let mut ch = c.stdout(Stdio::piped()).spawn().ok()?;
     let mut pipe = ch.stdout.take().unwrap();
     let read = std::thread::spawn(move || {
         let mut b = vec![];
         let _ = pipe.read_to_end(&mut b);
         b
     });
-    mutate::wait(&mut ch, TIME * 2);
-    read_cases(&String::from_utf8_lossy(&read.join().unwrap_or_default()))
+    let end = mutate::wait(&mut ch, limit);
+    Some((end, String::from_utf8_lossy(&read.join().unwrap_or_default()).into_owned()))
 }
 
 // Wyniki funkcji w dwóch wersjach projektu, dla tych samych danych.
