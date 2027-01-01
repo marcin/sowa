@@ -147,12 +147,25 @@ impl Program {
 
 impl<'a> Low<'a> {
     // Funkcja będzie potrzebna.
-    pub fn want(&mut self, name: &str, any: bool) -> u32 {
+    pub fn want(&mut self, name: &str) -> u32 {
         let s = &self.fns[name];
-        let (n, id) = (s.name, if any { s.any } else { s.id });
+        let (n, id) = (s.name, s.id);
         if self.asked.insert(id) {
-            self.jobs.push(if any { Job::Any(n) } else { Job::Fun(n) });
+            self.jobs.push(Job::Fun(n));
         }
+        id
+    }
+    // To samo dla wersji, która wskazane argumenty dostaje jako Dyn.
+    pub fn want_any(&mut self, name: &str, dyns: &[bool]) -> u32 {
+        let s = &self.fns[name];
+        let (n, key) = (s.name, (s.id, dyns.to_vec()));
+        if let Some(id) = self.anys.get(&key) {
+            return *id;
+        }
+        let id = self.funcs.len() as u32;
+        self.funcs.push(None);
+        self.jobs.push(Job::Any(n, dyns.to_vec(), id));
+        self.anys.insert(key, id);
         id
     }
     // Funkcja, którą woła runtime: (0, *argumenty V, *wynik) → błąd.
@@ -173,7 +186,7 @@ impl<'a> Low<'a> {
             }
             vs.resize_with(n, Val::unit);
             let ret = g.fns[name].ret.clone();
-            let any = g.want(name, true);
+            let any = g.want_any(name, &vec![true; n]);
             let v = g.call_sig(any, &ret, &vec![Kt::Dyn; n], &vec![false; n], vs);
             let v = g.to_dyn(v);
             let at = g.own(v);

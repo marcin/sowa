@@ -46,11 +46,11 @@ kompilator w Ruście uruchom wtedy z `SOWA_LANG=pl`.
 | `load` | czyta `sowa.toml`, źródła, biblioteki i `docs/` | `project.rs`, `library.rs`, `gitlib.rs`, `rustlib.rs`, `dirs.rs`, `toml.rs` |
 | `syntax` | tekst → drzewo (`tree.sowa`) | `lexer.rs`, `parser.rs` |
 | `names` | co znaczy nazwa: typy, funkcje, uprawnienia | `env.rs` |
-| `checking` | błędy i uwagi: typy, uprawnienia, opisy, testy | `check.rs`, `codegen.rs` |
+| `checking` | błędy i uwagi: typy, uprawnienia, czekanie w transakcji, opisy, testy | `check.rs`, `waits.rs`, `codegen.rs` |
 | `docslock` | które opisy człowiek już przejrzał | `docslock.rs` |
 | `facts` | małe pytania o drzewo i stałe, z których korzysta generator | `codegen_rs.rs`, `runtime.rs` |
 | `moves` | który odczyt zmiennej jest ostatni, więc zabiera wartość zamiast ją kopiować | `moves.rs` |
-| `late_saves` | które kolekcje zapytanie może zapisać po wysłaniu czegoś na zewnątrz | `late.rs` |
+| `late_saves` | które kolekcje zapytanie może zapisać po wysłaniu czegoś na zewnątrz albo po pauzie | `late.rs` |
 | `lower` | drzewo → kod pośredni (`ir.sowa`) | `native/{lower,expr,call,flow,func,data,program}.rs` |
 | `tidy` | krótszy kod pośredni | `native/{opt,inline,choose,reuse}.rs` |
 | `machine` | kod pośredni → rozkazy procesora ARM64 | `native/arm.rs` |

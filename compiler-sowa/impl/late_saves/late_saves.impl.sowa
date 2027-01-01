@@ -13,7 +13,7 @@ type Sum
 
 // sum to to, co zebrano z chodzenia po jednym ciele. db: nazwy, pod którymi stoi baza. consts: stałe ze
 // znanym tekstem, vars: zmienne (`var`), które stałymi nie są. served: zapisy po wysłaniu w lambdach
-// podanych do serve. open: nie wiadomo, co i kiedy się wykona.
+// podanych do serve. open: nie wiadomo, co i kiedy się wykona. sends: coś w programie wysyła.
 type Walk
   env: names.Env
   sums: Map<String, Sum>
@@ -23,6 +23,7 @@ type Walk
   vars: Map<String, Bool>
   served: Cols
   open: Bool
+  sends: Bool
 
 // Chodzenie i stan „już mogło wyjść” po nim.
 type Step
@@ -247,8 +248,8 @@ fn effect(w: Walk, object: Expr, name: String, args: List<Arg>, s: Bool) -> Step
     _ => _ = object
   if name == "save" || name == "delete"
     return Step(w: write(w, args, s), sent: s)
-  if name == "post" || name == "send" || (name == "get" && not db)
-    return Step(w: (w with sum: (w.sum with sends: true)), sent: true)
+  if contains(["post", "send", "sleep", "open", "start_tls", "push", "ask", "more"], name) || (name == "get" && not db)
+    return Step(w: (w with sum: (w.sum with sends: true), sends: true), sent: true)
   return Step(w: w, sent: s)
 
 fn exprs(w: Walk, all: List<Expr>, s: Bool) -> Step
@@ -368,7 +369,7 @@ fn analyze(env: names.Env) -> Walk
   var sums = empty_map()
   for name in all
     sums = put(sums, name, no_sum())
-  var w = Walk(env: env, sums: sums, sum: no_sum(), db: empty_map(), consts: empty_map(), vars: empty_map(), served: no_cols(), open: false)
+  var w = Walk(env: env, sums: sums, sum: no_sum(), db: empty_map(), consts: empty_map(), vars: empty_map(), served: no_cols(), open: false, sends: false)
   var changed = true
   while changed
     changed = false
@@ -388,20 +389,21 @@ fn analyze(env: names.Env) -> Walk
         NoKey => _ = name
   return w
 
-// Czy program ma serwer i coś, przez co może wysłać.
-fn applies(p: load.Project) -> Bool
-  kinds = load.section(p.toml, "resources").map(e => load.toml_text(e.value, "type") as String or "")
-  return contains(kinds, "Server") && (contains(kinds, "Http") || contains(kinds, "Mailer"))
+fn has_server(p: load.Project) -> Bool
+  return contains(load.section(p.toml, "resources").map(e => load.toml_text(e.value, "type") as String or ""), "Server")
 
 fn result(w: Walk) -> Cols
   return Cols(every: w.open || w.served.every, names: w.served.names)
 
 fn collections(p: load.Project, env: names.Env) -> Collections
-  if not applies(p)
-    return Unknown
-  found = result(analyze(env))
+  if not has_server(p)
+    return NotNeeded
+  w = analyze(env)
+  if not w.sends
+    return NotNeeded
+  found = result(w)
   if found.every
-    return Unknown
+    return Known(list: ["*"])
   return Known(list: sorted(keys(found.names)))
 
 fn dump(p: load.Project, env: names.Env) -> String
@@ -417,6 +419,6 @@ fn dump(p: load.Project, env: names.Env) -> String
   out = out + "serve: " + cols_text(w.served) + "\n"
   if w.open
     out = out + "nie wiadomo, co się wykona\n"
-  if not applies(p)
+  if not w.sends || not has_server(p)
     return out + "wynik: nie dotyczy\n"
   return out + "wynik: " + cols_text(result(w)) + "\n"

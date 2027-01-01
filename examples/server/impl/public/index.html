@@ -93,7 +93,7 @@
       <p class="cichy">Dlaczego tylko 5? Przeglądarka otwiera do jednego adresu najwyżej 6 połączeń. Jedno zostaje dla szybkich, więc żadne żądanie nie stoi w kolejce w przeglądarce.</p>
     </div>
     <figure>
-      <figcaption>impl/parcels.impl.sowa: czekanie na kuriera to zwykła pętla</figcaption>
+      <figcaption>impl/parcels.impl.sowa: czekanie na kuriera to pętla z przerwą</figcaption>
 <pre tabindex="0" data-plik="parcels">  while sekundy_od(start, clock.now()) &lt; 10
     match kurier.get("/zlecenia/" + to_string(numer))
       HttpResponse r =>
@@ -102,6 +102,7 @@
         if r.body == "gotowe"
           return Odebrane
       HttpError => return KurierZawiodl
+    clock.sleep(100)
   return KurierZawiodl</pre>
       <figcaption>impl/web.impl.sowa: dwa adresy z tej osi</figcaption>
 <pre tabindex="0" data-plik="web">    Get,  ["szybkie"]                => return Ok(body: "od razu")
