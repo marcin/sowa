@@ -28,9 +28,9 @@ Aplikacja działa pod http://localhost:8080, a faktury zapisuje w `fakturownia.d
    - `src/`: typy, sygnatury z uprawnieniami, przykłady,
    - `docs/`: założenia, instrukcję i decyzje,
    - `impl/storage.impl.sowa`: numerację bez luk, bo typ jej nie wyrazi,
-   - `impl/ksef_fake.impl.sowa`: atrapę ksef.pl, bo testy przechodzą tylko wobec jej założeń.
+   - `tests/ksef_fake.test.sowa`: atrapę ksef.pl, bo testy przechodzą tylko wobec jej założeń.
    Resztę `impl/` PR pokazuje zwiniętą.
-4. Po zatwierdzeniu agent może poprawiać tylko resztę `impl/`. Zmiana pliku z właścicielem w CODEOWNERS, np. atrapy, wymaga ponownego zatwierdzenia ([przykład](PR.md#po-zatwierdzeniu)).
+4. Po zatwierdzeniu agent może poprawiać tylko resztę `impl/` i dopisywać testy. Zmiana pliku z właścicielem w CODEOWNERS albo atrapy wymaga ponownego zatwierdzenia ([przykład](PR.md#po-zatwierdzeniu)).
 
 ## Struktura
 
@@ -39,18 +39,18 @@ fakturownia_web/
   sowa.toml                    [resources]: baza, ksef.pl, serwer (zegar nie ma ustawień); [resources.test]: to samo bez sieci
   docs.lock                    pusty: wiersze dopisze sowa review, gdy człowiek potwierdzi opisy
   PR.md                        zadanie, opis PR od agenta i wynik sowa review
-  .github/CODEOWNERS           sowa.toml, docs.lock, src/, docs/, impl/storage.impl.sowa, impl/ksef_fake.impl.sowa
-  .gitattributes               impl/ zwinięty w PR, poza storage i ksef_fake
+  .github/CODEOWNERS           sowa.toml, docs.lock, src/, docs/, impl/storage.impl.sowa
+  .gitattributes               impl/ zwinięty w PR, poza storage
   src/
     types.sowa                 Quantity, NetPrice, Name, Nip, VatRate, read_nip
     invoice.sowa               InvoiceNumber, InvoiceStatus, Invoice, totals
     issuing.sowa               InvoiceForm, IssueError, read_line, issue_invoice
     storage.sowa               save_new_invoice, find_invoice, list_invoices, mark_sent
     ksef.sowa                  KsefInvoice, KsefError, to_ksef, send_to_ksef
-    ksef_fake.sowa             ksef_fake: atrapa ksef.pl dla testów
     web.sowa                   Request, Response, Route, route, handle, strony
     main.sowa                  main(db, clock, ksef, web)
   impl/                        ciała funkcji, te same nazwy plików co w src/
+  tests/ksef_fake.test.sowa    atrapa ksef.pl
   docs/
     zalozenia.md               kwoty, NIP, numeracja, dane z formularza, uprawnienia, błędy, testy
     uzytkownik/faktury.md      instrukcja z testem całego przepływu (formularz → zapis → KSeF)
@@ -72,7 +72,7 @@ fakturownia_web/
 | `impl/web.impl.sowa` | `match` z blokiem po `=>`; ramię `IssueError e` dla całej unii; `as Invoice(α.status == Issued)` zawęża status |
 | `impl/web.impl.sowa` | `error_message`: jedno miejsce z komunikatami; nowy wariant błędu bez komunikatu to błąd kompilacji |
 | `sowa.toml` | `[resources]` i `[resources.test]`: te same nazwy i typy, inne wartości; `ksef` w testach to `fake = "ksef_fake"` |
-| `src/ksef_fake.sowa`, `impl/ksef_fake.impl.sowa` | atrapa jako czysta funkcja `HttpRequest -> HttpResponse`; jej kod człowiek czyta |
+| `tests/ksef_fake.test.sowa` | atrapa jako czysta funkcja `HttpRequest -> HttpResponse`; jej kod człowiek czyta |
 | `src/issuing.sowa` | przykład w kilku liniach: `invoice = try issue_invoice(form, db, clock)` na świeżej bazie z `[resources.test]` |
 | `docs/uzytkownik/faktury.md` | blok `sowa` przez `handle`: formularz, przekierowanie, wysyłka, drugi klik |
 | `docs/decyzje/002-ponowna-wysylka.md` | założenie o cudzym serwerze zapisane w atrapie i w decyzji |

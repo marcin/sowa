@@ -29,7 +29,7 @@ fn check_list(s: State, project: load.Project, e: load.TomlEntry, value: load.To
   only = module_names(value)
   if len(only) == 0
     return err_in(s, "sowa.toml", e.line, start + " musi być listą modułów, np. [\"main\"]")
-  known = project.files.map(f => f.module) + project.libs.map(l => l.name)
+  known = project.files.filter(f => not f.is_test).map(f => f.module) + project.libs.map(l => l.name)
   var out = s
   for m in only
     if not contains(known, m)

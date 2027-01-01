@@ -221,6 +221,57 @@ b2 = { type = "Http", fake = "dobra" }
                 ),
             ],
         ),
+        // Funkcje z ciałem w tests/ są tylko do testów: src/ i impl/ ich nie wołają, a atrapa musi tam stać.
+        (
+            "funkcje-do-testow",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\na = { type = \"Tcp\", url = \"x://host:1\" }\nb = { type = \"Tcp\", url = \"x://host:1\" }\nc = { type = \"Http\", url = \"https://a.example\", only = [\"fakes\"] }\n\n[resources.test]\na = { type = \"Tcp\", fake = \"echo\" }\nb = { type = \"Tcp\", fake = \"twice\" }\nc = { type = \"Http\", fake = \"echo\" }\n"),
+                ("src/main.sowa", "fn main(a: Tcp, b: Tcp, c: Http)\n\nfn twice(n: Int) -> Int\n  desc Jak {sample}.\n  example twice(1) == sample(2)\n  property twice(n) == sample(n)\n"),
+                (
+                    "impl/main.impl.sowa",
+                    "fn main(a: Tcp, b: Tcp, c: Http)\n  a.close()\n  b.close()\n\nfn twice(n: Int) -> Int\n  xs = [1, 2].map(x => sample(x))\n  if sample(n) == 1\n    return orders.start()\n  return secret() + len(xs)\n\nfn secret() -> Int\n  return 1\n",
+                ),
+                ("src/orders/total.sowa", "fn total() -> Int\n"),
+                ("impl/orders/total.impl.sowa", "fn total() -> Int\n  return start() + secret()\n"),
+                (
+                    "tests/fakes.test.sowa",
+                    "fn echo(sent: Bytes) -> Bytes\n  desc Odsyła to, co dostaje.\n  why brak.md\n  return sent\n\nfn sample(n: Int) -> Int\n  desc Woła {nieznana} i funkcję prywatną.\n  example sample(1) == 1\n  example sample(2) == 1\n  example sample(3) == 1\n  example sample(4) == \"a\"\n  return secret() + missing(n)\n",
+                ),
+                (
+                    "tests/main.test.sowa",
+                    "fn sample(n: Int) -> Int\n  example sample(1) == 1\n\nfn echo(sent: Bytes) -> Bytes\n  return sent\n\nfn twice(n: Int) -> Int\n  return n\n\nfn secret() -> Int\n  return 2\n\nfn main(a: Tcp)\n  a.close()\n\ntest Woła funkcję do testów\n  sample(1) == 1\n  orders.start() == 1\n",
+                ),
+                ("tests/orders/fakes.test.sowa", "fn start() -> Int\n  return total()\n\ntest Katalog\n  start() == 1\n"),
+            ],
+        ),
+        (
+            "funkcje-do-testow-za-gleboko",
+            &[
+                ("sowa.toml", TOML),
+                ("src/main.sowa", SPEC),
+                ("impl/main.impl.sowa", CODE),
+                ("tests/a/b/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+                ("tests/A/fakes.test.sowa", "fn start() -> Int\n  return 1\n"),
+            ],
+        ),
+        (
+            "funkcje-do-testow-opis-i-typ",
+            &[("sowa.toml", TOML), ("src/main.sowa", SPEC), ("impl/main.impl.sowa", CODE), ("tests/a.test.sowa", "desc Atrapy.\n\nfn start() -> Int\n  return 1\n"), ("tests/b.test.sowa", "type A = Int\n")],
+        ),
+        // Atrapa z biblioteki stoi w jej src/, więc aplikacja musi ją opakować.
+        (
+            "atrapa-z-biblioteki",
+            &[
+                ("sowa.toml", "[project]\nname = \"app\"\n\n[resources]\na = { type = \"Tcp\", url = \"x://host:1\" }\nb = { type = \"Tcp\", url = \"x://host:1\" }\n\n[resources.test]\na = { type = \"Tcp\", fake = \"lib.echo\" }\nb = { type = \"Tcp\", fake = \"own\" }\n\n[libraries]\nlib = { path = \"lib\" }\n"),
+                ("src/main.sowa", "fn main(a: Tcp, b: Tcp)\n"),
+                ("impl/main.impl.sowa", "fn main(a: Tcp, b: Tcp)\n  a.send(lib.hidden(to_bytes(\"a\")))\n  b.close()\n"),
+                ("tests/main.test.sowa", "fn own(sent: Bytes) -> Bytes\n  return lib.echo(sent)\n\nfn lib.echo(sent: Bytes) -> Bytes\n  return sent\n"),
+                ("lib/sowa.toml", "[project]\nname = \"lib\"\n\n[resources.test]\ndb = { type = \"Tcp\", fake = \"hidden\" }\n"),
+                ("lib/src/lib.sowa", "fn echo(sent: Bytes) -> Bytes\n"),
+                ("lib/impl/lib.impl.sowa", "fn echo(sent: Bytes) -> Bytes\n  return sent\n"),
+                ("lib/tests/lib.test.sowa", "fn hidden(sent: Bytes) -> Bytes\n  return echo(sent)\n\ntest Atrapa\n  hidden(to_bytes(\"a\")) == to_bytes(\"a\")\n"),
+            ],
+        ),
         ("uprawnienia-w-bibliotece", &[("sowa.toml", CAPS_LIB), ("src/lib.sowa", CAPS_SPEC), ("impl/lib.impl.sowa", CAPS_CODE)]),
         (
             "aplikacja-z-uprawnieniami-w-bibliotece",

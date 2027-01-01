@@ -340,19 +340,16 @@ fn review_pokazuje_nowa_biblioteke() {
 const CAP_TOML: &str = "[project]\nname = \"lib\"\n\n[resources.test]\nclock = { type = \"Clock\", now = \"2026-09-27T10:00:00\" }\nnet = { type = \"Tcp\", fake = \"net_fake\" }\n";
 const CAP_SRC: &str = "fn year(clock: Clock) -> Int\n  example year(clock) == 2026\n\nfn hello(net: Tcp) -> String\n  example hello(net) == \"hej!\"\n";
 const CAP_IMPL: &str = "fn year(clock: Clock) -> Int\n  return clock.today().year\n\nfn hello(net: Tcp) -> String\n  opened = net.open() as Bool or return \"brak\"\n  return to_text(net.ask(to_bytes(\"hej\")) as Bytes or return \"brak\") as String or \"?\"\n";
-const CAP_FAKE: (&str, &str) = ("fn net_fake(sent: Bytes) -> Bytes\n", "fn net_fake(sent: Bytes) -> Bytes\n  return sent + to_bytes(\"!\")\n");
+const CAP_FAKE: &str = "fn net_fake(sent: Bytes) -> Bytes\n  return sent + to_bytes(\"!\")\n";
 const CAP_APP: &str = "[project]\nname = \"app\"\n\n[libraries]\nlib = { path = \"../lib\" }\n\n[resources]\nnet = { type = \"Tcp\", url = \"x://127.0.0.1:9\", only = [\"lib\"] }\n\n[resources.test]\nclock = { type = \"Clock\", now = \"2030-01-01T10:00:00\" }\n";
 
 #[test]
 fn biblioteka_z_uprawnieniem() {
     let all = [
         ("lib/sowa.toml", CAP_TOML),
-        ("lib/CODEOWNERS", "impl/fakes.impl.sowa @sowa-test\n"),
-        ("lib/.gitattributes", "impl/fakes.impl.sowa -linguist-generated\n"),
         ("lib/src/lib.sowa", CAP_SRC),
         ("lib/impl/lib.impl.sowa", CAP_IMPL),
-        ("lib/src/fakes.sowa", CAP_FAKE.0),
-        ("lib/impl/fakes.impl.sowa", CAP_FAKE.1),
+        ("lib/tests/fakes.test.sowa", CAP_FAKE),
         ("app/sowa.toml", CAP_APP),
         ("app/src/main.sowa", "fn main(terminal: Terminal, clock: Clock, net: Tcp)\n\nfn f(clock: Clock) -> Int\n  example f(clock) == 2031\n"),
         ("app/impl/main.impl.sowa", "fn main(terminal: Terminal, clock: Clock, net: Tcp)\n  terminal.write(lib.hello(net) + \" \" + to_string(f(clock) > 2025))\n\nfn f(clock: Clock) -> Int\n  return lib.year(clock) + 1\n"),
@@ -373,11 +370,10 @@ fn biblioteka_z_uprawnieniem() {
     let mut changed = all.to_vec();
     changed.last_mut().unwrap().1 = own;
     fails("only", "app", &changed, "only");
-    // O właściciela atrapy pyta sowa check w bibliotece, a nie w aplikacji, która jej używa.
-    let bare: Vec<_> = all.iter().filter(|(path, _)| !matches!(*path, "lib/CODEOWNERS" | "lib/.gitattributes")).copied().collect();
-    fails("bez-wlasciciela", "lib", &bare, "ciało atrapy net_fake musi mieć właściciela w CODEOWNERS");
-    let out = sowa(&repo("bez-wlasciciela", &bare).join("app"), &["check"], b"");
-    assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
+    // Atrapa biblioteki też jest tylko do testów, więc aplikacja jej nie widzi.
+    let mut borrowed = all.to_vec();
+    borrowed.last_mut().unwrap().1 = "fn main(terminal: Terminal, clock: Clock, net: Tcp)\n  terminal.write(lib.hello(net) + to_string(len(lib.net_fake(to_bytes(\"a\")))))\n\nfn f(clock: Clock) -> Int\n  return lib.year(clock) + 1\n";
+    fails("cudza-atrapa", "app", &borrowed, "net_fake");
 }
 
 // ---------- biblioteki z gita ----------

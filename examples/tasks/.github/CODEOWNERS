@@ -1,5 +1,4 @@
-# Specyfikacja i zasoby wymagają zgody właściciela w PR, tak samo jak atrapa bazy, której kod człowiek czyta.
+# Specyfikacja i zasoby wymagają zgody właściciela w PR.
 # W prawdziwym projekcie ten plik leży w katalogu głównym repozytorium, tu jest tylko przykładem.
-sowa.toml             @marcin
-src/                  @marcin
-impl/fakes.impl.sowa  @marcin
+sowa.toml  @marcin
+src/       @marcin

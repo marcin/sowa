@@ -45,6 +45,8 @@ Tak samo działa test z `tests/`, którego po zatwierdzeniu brakuje albo który 
         tests/main.test.sowa: usunięty albo zmieniony example total([]) == 0
 ```
 
+Dotyczy to też [funkcji tylko do testów](zalozenia.md#funkcje-tylko-do-testów), np. atrapy serwera: nową wolno dopisać, a zmienionej trzeba zgody (`tests/fakes.test.sowa: usunięte albo zmienione ciało ksef_fake`).
+
 `tests/` nie musi mieć właściciela w CODEOWNERS. Gdy ma, zgody wymaga także każdy nowy test.
 
 Przy ponownym zatwierdzeniu `sowa review --base 3f2a91c` pokazuje tylko to, co zmieniło się od poprzedniego.

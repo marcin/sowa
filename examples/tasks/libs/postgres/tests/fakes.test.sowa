@@ -1,0 +1,14 @@
+// Atrapa serwera dla przykładów i testów samej biblioteki.
+
+fn test_server(sent: Bytes) -> Bytes
+  people = "select id, name from people"
+  kinds = "select * from kinds"
+  rename = "update people set name = $1 where id = $2"
+  return fake(sent, [
+    Answer(sql: people, values: [], columns: ["id", "name"], rows: [[1, "Jan"], [2, NoValue]]),
+    Answer(sql: kinds, values: [], columns: ["yes", "price", "ratio", "raw"], rows: [[true, 12.50, to_float(1), to_bytes("ab")], [false, 3, to_float(2), to_bytes("")]]),
+    Answer(sql: rename, values: ["Ola", 2], columns: [], rows: [[]]),
+    Answer(sql: rename, values: ["Ola", 9], columns: [], rows: []),
+    Answer(sql: rename, values: [NoValue, 1], columns: [], rows: [[]]),
+    Answer(sql: "copy \"people\" (\"id\", \"name\") from stdin", values: [3, "Ola", 4, NoValue], columns: [], rows: []),
+  ])

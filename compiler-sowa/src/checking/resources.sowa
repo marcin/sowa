@@ -2,9 +2,6 @@ desc sowa.toml i main: zasoby, atrapy i ustawienia serwera.
 
 fn check_resources(s: State, project: load.Project) -> State
 
-fn unowned_fakes(env: names.Env, project: load.Project) -> List<Diag>
-  desc Ciała atrap, których człowiek nie zobaczy w PR: bez właściciela w CODEOWNERS albo zwinięte w diffie.
-
 fn is_listen(address: String) -> Bool
   desc Adres i port, na których słucha serwer.
   example is_listen("127.0.0.1:8080")
@@ -19,11 +16,3 @@ fn all_in(text: String, allowed: String) -> Bool
   desc Czy tekst ma tylko znaki z allowed.
   example all_in("2024", "0123456789")
   example not all_in("20.24", "0123456789")
-
-fn glob_match(pattern: String, path: String) -> Bool
-  desc
-    Wzorce z CODEOWNERS i .gitattributes: `*` w obrębie segmentu, `**` przez katalogi, a wzorzec bez `/`
-    pasuje do nazwy pliku w dowolnym katalogu.
-  example glob_match("/impl/**", "impl/a/b.sowa")
-  example glob_match("*.sowa", "impl/a/b.sowa")
-  example not glob_match("impl/*", "impl/a/b.sowa")

@@ -192,7 +192,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   |---|---|
   | mocki w kodzie testu (`mock(ksef).returns(...)`) | agent pisze i test, i mocka, więc może dopasować oba do kodu; mock w każdym teście osobno |
   | nagrane odpowiedzi (VCR, cassettes) | prawdziwe, ale nieczytelne dla człowieka i starzeją się; agent może nagrać odpowiedź, która pasuje do kodu |
-  | **czysta funkcja `fn(HttpRequest) -> HttpResponse` w `src/`, ciało w CODEOWNERS** | **wybrane**: jedna atrapa na zasób; założenia o cudzym serwerze są w kilkunastu liniach, które człowiek czyta; zmiana atrapy to „usunięty test” w `sowa review`; nie potrzeba nowej konstrukcji |
+  | **czysta funkcja `fn(HttpRequest) -> HttpResponse`** | **wybrane**: jedna atrapa na zasób; założenia o cudzym serwerze są w kilkunastu liniach, które człowiek czyta; zmiana atrapy to „usunięty test” w `sowa review`; nie potrzeba nowej konstrukcji. Najpierw stała w `src/` i `impl/`, od 2027-01-01 stoi [w `tests/`](#funkcje-tylko-do-testów-w-tests-2027-01-01) |
 
   Koszt: czysta atrapa nie pamięta poprzednich zapytań, więc nie opisze serwera ze stanem (zob. otwarte pytania). Pierwsza próba na [fakturownia_web](../examples/fakturownia_web/): atrapa ksef.pl ma 12 linii, a założenie o ponownej wysyłce trafiło do niej i do decyzji 002.
 - **Kompilacja: liczenie referencji zamiast borrow checkera.** Pytanie brzmiało: czy Sowa może działać tak szybko jak Rust, a kompilować się szybciej. Rust zawdzięcza szybkość temu, że nie ma GC, a własność (`&`, `&mut`, czasy życia) sprawdza w kompilacji. Tyle że czasy życia trafiłyby do sygnatur w `src/`, a te czyta człowiek.
@@ -860,6 +860,18 @@ Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie:
 - **`test` w `src/`:** scenariusz opisuje kilka funkcji naraz, więc specyfikacja znowu by puchła. To, co człowiek ma przeczytać, może stać w bloku `sowa` w `.md`, obok opisu.
 
 Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktura jest przeterminowana”), pliki wejściowe z katalogu testów, wspólne dane dla kilku testów (dziś każdy test w [scenariusze.test.sowa](../examples/invoices/tests/scenariusze.test.sowa) powtarza ten sam formularz) i uruchamianie programu z `Server` razem z prawdziwym żądaniem HTTP.
+
+## Funkcje tylko do testów w `tests/` (2027-01-01)
+
+Atrapa serwera miała sygnaturę w `src/`, a ciało w `impl/`, tak jak każda funkcja programu. Przy czytaniu `impl/fakes.impl.sowa` padło pytanie: „to jest do czegoś w programie, czy tylko do testów?”. Skoro trzeba pytać, miejsce jest złe. Teraz cała atrapa stoi w `tests/`, a `src/` i `impl/` nie mogą jej wołać ([zalozenia.md](zalozenia.md#funkcje-tylko-do-testów)). Ta sama reguła daje funkcje pomocnicze, wspólne dla kilku testów. Odrzucone:
+
+- **Sygnatura w `src/`, ciało w `impl/` z właścicielem w CODEOWNERS (tak było):** kod testowy wygląda jak kod programu, a każda atrapa potrzebuje wyjątku w CODEOWNERS i w `.gitattributes`. W `tests/` wyjątek nie jest potrzebny, bo zmiana testu i tak wymaga zgody.
+- **Dopisek w nazwie, np. `_fake`, albo słowo przed `fn`:** kompilator nie pilnuje nazwy, a nowe słowo to kolejna rzecz do nauczenia. Katalog `tests/` każdy już zna.
+- **Sygnatura w `src/`, ciało w `tests/`:** specyfikacja dalej opisywałaby coś, czego w programie nie ma, a jedną atrapę czytałoby się w dwóch plikach.
+- **Atrapa prosto z biblioteki (`fake = "postgres.fake"`):** biblioteka nie zna zapytań aplikacji. Aplikacja ma w `tests/` swoją funkcję, która woła `postgres.fake` z listą odpowiedzi.
+- **Typy w `tests/`:** na razie żaden test ich nie potrzebował.
+
+Koszt: biblioteka z atrapą w `impl/` nie przechodzi `sowa check`, więc [postgres](https://github.com/sowalang/postgres) działa od wersji 2.0.1.
 
 ## Opis błędu w `sowa run` (2026-12-30)
 

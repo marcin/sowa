@@ -4,11 +4,12 @@ fn check_signatures(s: State, project: load.Project) -> State
   for f in s.env.fn_list
     if not f.file.is_lib
       out = check_sources(out, project, f.decl.name, f)
-  // Funkcje prywatne (tylko w impl) wołane z innego modułu.
-  for file in project.files
+  // Funkcje prywatne (tylko w impl) wołane z innego modułu. Testy mogą wołać każdą.
+  for file in project.files.filter(x => not x.is_test)
     for item in file.items
       match item
         FnDecl d =>
+          out = check_test_calls(out, project, file, d)
           match d.body
             Body b => out = check_private_calls(out, project, file, b.steps)
             NoBody => out = out
@@ -47,12 +48,32 @@ fn check_pair(s: State, project: load.Project, name: String, spec: names.FnSourc
   // Przykłady w impl są dozwolone dla funkcji prywatnych; tu to podwójne miejsce.
   return warn_in(out, imp.file.path, line, "przykłady funkcji ze specyfikacją należą do src/")
 
+// Funkcja z tests/ jest tylko do testów, więc program, także jego przykłady w src/, jej nie woła.
+fn check_test_calls(s: State, project: load.Project, file: SourceFile, d: FnDecl) -> State
+  var steps = []
+  match d.body
+    Body b => steps = b.steps
+    NoBody => steps = []
+  for x in d.examples
+    steps = steps + x.steps
+  for p in d.properties
+    steps = steps + [ExprStmt(value: p.test, line: p.line)]
+  var out = s
+  for c in calls_in(steps)
+    match names.find_fn(out.env, c.name)
+      names.FnEntry f =>
+        if f.file.is_test
+          start = c.name + " stoi w " + f.file.path + ", więc jest tylko do testów; "
+          out = err_in(out, file.path, c.line, start + project.src_dir + "/ i " + project.impl_dir + "/ nie mogą jej wołać")
+      NoKey => out = out
+  return out
+
 fn check_private_calls(s: State, project: load.Project, file: SourceFile, steps: List<Stmt>) -> State
   var out = s
   for c in calls_in(steps)
     match names.find_fn(out.env, c.name)
       names.FnEntry f =>
-        if f.spec == names.NoFn && f.file.module != file.module
+        if f.spec == names.NoFn && not f.file.is_test && f.file.module != file.module
           home = f.file.module
           start = c.name + " jest prywatna w " + project.impl_dir + "/" + home + ".impl.sowa; żeby wołać ją z " + file.module
           out = err_in(out, file.path, c.line, start + ", dodaj ją do " + project.src_dir + "/" + home + ".sowa")
