@@ -15,7 +15,7 @@ fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes
   s = run_jobs(c, d.state)
   if s.odd != ""
     return CannotLower(text: s.odd)
-  h = head(s, types, main_id, resources, specs)
+  h = head(s, types, main_id, resources, specs, program_limits(p))
   words = h.value
   at_ = put_desc(h.state, words)
   start_at = at_.value
@@ -44,7 +44,7 @@ fn all_funcs(s: Low) -> List<MaybeFunc>
   return out
 
 // Nagłówek danych: typy wartości, typy sprawdzane w runtime, typy programu, main i zasoby.
-fn head(s: Low, types: Desc, main_id: Int, resources: List<String>, specs: Desc) -> MadeDesc
+fn head(s: Low, types: Desc, main_id: Int, resources: List<String>, specs: Desc, limits: List<Int>) -> MadeDesc
   var d = add_words(new_desc(), [s.rep_count])
   var i = 0
   while i < s.rep_count
@@ -59,10 +59,35 @@ fn head(s: Low, types: Desc, main_id: Int, resources: List<String>, specs: Desc)
     g = m.state
     d = add_words(d, [offset])
     i = i + 1
-  d = add_words(desc_fn(join_desc(d, types), main_id), [len(resources)])
+  d = desc_fn(join_desc(d, types), main_id)
+  // Bez limitów nagłówek się nie zmienia. Z limitami liczbę zasobów znaczy najstarszy bit, a za nią są limity.
+  if len(limits) == 0
+    d = add_words(d, [len(resources)])
+  else
+    d = add_words(d, [len(resources) + 2147483648] + limits)
   m = desc_texts(g, d, resources)
   out = m.value
   return MadeDesc(state: m.state, value: join_desc(out, specs))
+
+// max_seconds, max_memory_mb i max_request_seconds z [program]; pusta lista, gdy żaden nie jest ustawiony.
+// Wartości sprawdził już load.
+fn program_limits(p: load.Project) -> List<Int>
+  var seconds = 0
+  var memory = 0
+  var request = 0
+  for e in load.section(p.toml, "program")
+    match e.value
+      load.TomlInt n =>
+        if e.key == "max_seconds"
+          seconds = n.value
+        if e.key == "max_memory_mb"
+          memory = n.value
+        if e.key == "max_request_seconds"
+          request = n.value
+      _ => _ = e
+  if seconds == 0 && memory == 0 && request == 0
+    return []
+  return [seconds, memory, request]
 
 // program.rs:143
 fn want(c: Ctx, s: Low, name: String, any: Bool) -> Low

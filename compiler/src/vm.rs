@@ -3350,6 +3350,8 @@ pub fn run_main(project: &Project, env: &Env, res: &[String], fakes: &[String]) 
             eprintln!("program nie ma funkcji main");
             std::process::exit(1);
         };
+        let [seconds, memory, request] = crate::project::program_limits(&project.toml, &mut vec![]);
+        rt::program_limits(seconds, memory, request);
         rt::run_main(&|r| main.invoke(res.iter().map(|n| rt::res(r, n)).collect::<Result<_, _>>()?), spec);
     })
 }

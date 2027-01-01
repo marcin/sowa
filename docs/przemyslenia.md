@@ -700,6 +700,15 @@ Pomysł na później: klient aplikacji pisze w Sowie własną regułę, np. raba
 
 Wniosek: dostęp do bazy, sieci i plików Sowa blokuje prawie za darmo, bo uprawnień nie da się utworzyć w kodzie. Pętli bez końca, zużycia pamięci i błędu w samym kompilatorze typy nie powstrzymają. To wymaga backendu WASM z limitami.
 
+**Co już jest:** limity czasu i pamięci całego programu, `[program]` w `sowa.toml` i zmienne `SOWA_MAX_*` ([opis](zalozenia.md#limity-programu-program-w-sowatoml)). Działają w zwykłym programie, bez WASM, i zatrzymują pętlę bez końca oraz program połykający pamięć. Nie chronią przed błędem w kompilatorze ani przed biblioteką w Ruście, więc reszta tej sekcji jest nadal aktualna.
+
+Odrzucone sposoby pilnowania limitów:
+
+- **sprawdzanie czasu w pętlach i funkcjach programu** – spowalnia każdy program, także bez limitów, a zapytanie do bazy albo sieci i tak by go nie sprawdziło,
+- **liczenie pamięci w alokatorze** – alokator jest na gorącej ścieżce, a nie widzi pamięci, której sam nie przydzielił, np. stosu i bibliotek,
+- **zwykłe deklaracje funkcji strażnika na macOS** – każdy symbol przywiązany przy ładowaniu wydłużał start każdego programu o kilka mikrosekund (razem ok. 25 µs z 1,2 ms), więc strażnik szuka ich przez `dlsym` dopiero przy limicie,
+- **`setrlimit`** – na macOS nie ogranicza zajętej pamięci, limit adresów koliduje z dużym stosem programu, a limit czasu liczy tylko czas procesora; program kończy się też bez czytelnego komunikatu.
+
 ### Tryb `--sandbox`
 
 ```

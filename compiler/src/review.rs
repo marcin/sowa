@@ -438,6 +438,31 @@ impl<'a> Rv<'a> {
             if s == "resources" || s == "resources.test" || s == library::SECTION {
                 continue;
             }
+            // Limit czasu i pamięci programu chroni gospodarza, więc jego podniesienie i usunięcie to osłabienie.
+            if s == "program" {
+                let (o, n) = (sec(self.old.p, s), sec(self.new.p, s));
+                for e in n {
+                    let (loc, new) = (format!("sowa.toml:{}", e.line), val_text(&e.value));
+                    match (o.iter().find(|x| x.key == e.key), &e.value) {
+                        (None, _) if !self.old.p.toml.is_empty() => {
+                            self.push(Cat::Plain, &e.key, loc, format!("[program] {} = {}", e.key, new), None)
+                        }
+                        (Some(x), value) if val_text(&x.value) != new => {
+                            let looser = matches!((&x.value, value), (Value::Int(a), Value::Int(b)) if b > a);
+                            let text = format!("[program] {}: {}{}{}", e.key, val_text(&x.value), ARROW, new);
+                            self.push(if looser { Cat::Weak } else { Cat::Plain }, &e.key, loc, text, None);
+                        }
+                        _ => {}
+                    }
+                }
+                for x in o {
+                    if !n.iter().any(|e| e.key == x.key) {
+                        let text = format!("usunięty limit [program] {} (było {})", x.key, val_text(&x.value));
+                        self.push(Cat::Weak, &x.key, "sowa.toml".into(), text, None);
+                    }
+                }
+                continue;
+            }
             let cat = if s == "review" { Cat::Cap } else { Cat::Plain };
             let (o, n) = (sec(self.old.p, s), sec(self.new.p, s));
             if s == "test" {

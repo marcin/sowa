@@ -687,6 +687,28 @@ fn main(db: Db, clock: Clock, mail: Mailer)
 
 Listy „który plik może mieć jakie uprawnienia” nie trzeba prowadzić. Pokazują to sygnatury w `src/`: jeśli żadna funkcja w `src/invoice.sowa` nie ma uprawnień, cały moduł jest czysty, razem z funkcjami pomocniczymi w `impl/`, bo nie mają skąd ich dostać.
 
+#### Limity programu: `[program]` w `sowa.toml`
+
+Kto uruchamia cudzy program, może ustawić, jak długo ma działać i ile pamięci zająć:
+
+```toml
+[program]
+max_seconds = 10        # po tylu sekundach program się kończy
+max_memory_mb = 256     # tyle pamięci może zająć (1 MB to 1024 × 1024 bajtów)
+```
+
+- Wartości to liczby całkowite od 1 do 1000000000. Bez sekcji `[program]` limitów nie ma.
+- **Gospodarz może limit tylko obniżyć.** Przy uruchamianiu podaje `SOWA_MAX_SECONDS`, `SOWA_MAX_MEMORY_MB` albo `SOWA_MAX_REQUEST_SECONDS`. Obowiązuje mniejsza z dwóch wartości. Zła wartość zmiennej sprawia, że program się nie uruchamia.
+- Po przekroczeniu program wypisuje na stderr powód i skąd jest limit, np. `[sowa] program działał dłużej niż 10 s (max_seconds w sowa.toml)`, i kończy się z kodem 124 (czas) albo 137 (pamięć).
+- Czas to zwykły zegar od startu programu, razem z czekaniem na klawiaturę i sieć. Serwer też zatrzyma się po `max_seconds`.
+- `max_request_seconds` to limit jednego zapytania w serwerze, więc wymaga zasobu `Server`. **Na razie nie działa:** jest sprawdzany i przekazywany do programu, ale serwer jeszcze go nie pilnuje.
+- Limitów pilnuje osobny wątek, którego bez limitów nie ma. Program bez nich działa tak samo szybko jak przedtem.
+- Pamięć jest mierzona co 0,2–50 ms, tym częściej, im bliżej limitu, więc program może go przekroczyć o kilka MB. Na macOS liczy się to, co pokazuje Monitor aktywności, a na Linuksie RSS, bez pamięci przeniesionej do swapu.
+- Limity działają w `sowa run` i w programie z `sowa build`, także z `--native`. Nie dotyczą `sowa check` i `sowa test`. W WebAssembly ich nie ma, bo czasu i pamięci pilnuje przeglądarka albo inny program, który go uruchamia. `--bun` nie kompiluje projektu z `[program]`.
+- `sowa review` pokazuje podniesienie i usunięcie limitu jako osłabienie.
+
+**To nie jest pełna piaskownica.** Typy i uprawnienia ograniczają, do czego program sięga, a limity, ile czasu i pamięci zużywa. Nie ograniczają miejsca na dysku, liczby zapytań ani obciążenia procesora. Biblioteka w Ruście i błąd w kompilatorze są poza tą ochroną. Autor programu wybiera też `[resources]`, więc gospodarz musi je przeczytać. Przy naprawdę obcym kodzie potrzebna jest jeszcze izolacja w systemie, np. osobne konto albo kontener.
+
 #### Zasoby w testach: `[resources.test]`
 
 Przykład funkcji z uprawnieniem potrzebuje bazy, zegara albo serwera. `sowa test` bierze je z `[resources.test]`:
