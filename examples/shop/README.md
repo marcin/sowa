@@ -36,7 +36,7 @@ Przed nazwą pisze się katalog: `catalog.find(code)`, `sales.Line`, `stock.TooF
 
 W opisach jest tak samo: [docs/sales.md](docs/sales.md) odwołuje się do `{sales.discount}`.
 
-Wszystkie reguły: [docs/zalozenia.md](../../docs/zalozenia.md#katalogi-w-src).
+Wszystkie reguły: [docs/design.md](../../docs/design.md#katalogi-w-src).
 
 Sprawdzenie:
 

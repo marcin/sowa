@@ -1,1 +1,1 @@
-Na Linuksie program po rustc kończy się przepełnieniem stosu z komunikatem systemu: docs/kompilacja.md.
+Na Linuksie program po rustc kończy się przepełnieniem stosu z komunikatem systemu: docs/compilation.md.

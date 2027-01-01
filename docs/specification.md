@@ -45,9 +45,9 @@ Reguły:
 - Sygnatura w `impl/` musi być identyczna jak w `src/`. Zmiana sygnatury w samym `impl/` to błąd kompilacji, więc agent musi zmienić też `src/`, a to wymaga zgody człowieka.
 - `impl/` może mieć własne funkcje pomocnicze i typy. Są prywatne: spoza modułu widać tylko to, co jest w `src/`.
 - Funkcja pomocnicza może mieć uprawnienie w parametrze, ale dostanie je tylko od funkcji z `src/`, która je ma. Moduł, w którego `src/` nie ma uprawnień, jest w całości czysty.
-- Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.impl.sowa`. Z reszty programu pisze się `sales.total(x)` ([zalozenia.md](zalozenia.md#katalogi-w-src)).
+- Większy program ma katalogi: `src/sales/orders.sowa` i `impl/sales/orders.impl.sowa`. Z reszty programu pisze się `sales.total(x)` ([design.md](design.md#katalogi-w-src)).
 - `example`, `property` i `proof` w `impl/` to własne testy agenta. Uruchamiają się, ale nie są specyfikacją i nie wymagają zgody.
-- W `src/` stoją przykłady, które tłumaczą funkcję. Dalsze przypadki, scenariusze z kilku kroków i testy całego programu leżą w `tests/` ([zalozenia.md](zalozenia.md#testy-w-tests)). Człowiek ich nie czyta, ale zmiana albo usunięcie testu wymaga jego zgody.
+- W `src/` stoją przykłady, które tłumaczą funkcję. Dalsze przypadki, scenariusze z kilku kroków i testy całego programu leżą w `tests/` ([design.md](design.md#testy-w-tests)). Człowiek ich nie czyta, ale zmiana albo usunięcie testu wymaga jego zgody.
 
 ## Zatwierdzenie na końcu
 
@@ -57,7 +57,7 @@ Specyfikacja zatwierdzana przed kodem kosztuje dwa razy: człowiek czyta pomysł
 2. CI wkleja do PR wynik `sowa review --base main`. Człowiek sprawdza, że program działa, czyta listę zmian w znaczeniu i zatwierdza PR.
 3. Po zatwierdzeniu agent może jeszcze poprawiać `impl/` i dopisywać testy w `tests/`. `sowa check --ci` sprawdza, czy od zatwierdzonego commitu nie zmienił się żaden plik z właścicielem w CODEOWNERS. Jeśli się zmienił, trzeba zatwierdzić jeszcze raz.
 
-Zatwierdzanie gotowego kodu ma jedną pułapkę: specyfikacja jest już dopasowana do kodu, a agent mógł poluzować warunek, żeby test przeszedł. Tę pułapkę rozbraja `sowa review`. Porównuje z `main`, a nie z poprzednią wersją w PR, i każde osłabienie oraz każdy usunięty test stawia na górze, z kontrprzykładem. Człowiek nie musi śledzić, co działo się w PR. Widzi wynik netto. Szczegóły: [zatwierdzanie.md](zatwierdzanie.md#zatwierdzenie-na-końcu).
+Zatwierdzanie gotowego kodu ma jedną pułapkę: specyfikacja jest już dopasowana do kodu, a agent mógł poluzować warunek, żeby test przeszedł. Tę pułapkę rozbraja `sowa review`. Porównuje z `main`, a nie z poprzednią wersją w PR, i każde osłabienie oraz każdy usunięty test stawia na górze, z kontrprzykładem. Człowiek nie musi śledzić, co działo się w PR. Widzi wynik netto. Szczegóły: [approval.md](approval.md#zatwierdzenie-na-końcu).
 
 ## Co zatwierdza człowiek
 
@@ -89,17 +89,17 @@ Kod (impl/): 3 pliki, 120 linii, nie wymaga przeglądu.
   mutacje wykryte przez testy: 41 z 44
 ```
 
-Osłabienie rozpoznaje solver i pokazuje kontrprzykład. Gdy solver nie umie rozstrzygnąć, zmiana i tak trafia do osłabień. Kategorie i ich kolejność: [zalozenia.md](zalozenia.md#sowa-review).
+Osłabienie rozpoznaje solver i pokazuje kontrprzykład. Gdy solver nie umie rozstrzygnąć, zmiana i tak trafia do osłabień. Kategorie i ich kolejność: [design.md](design.md#sowa-review).
 
 ## Izolacja kodu
 
 Kod w `impl/` jest odizolowany na trzech poziomach:
 
 1. **W repozytorium.** `impl/` nie ma właściciela w CODEOWNERS, więc zmiany w nim nie wymagają zgody człowieka. W PR jest domyślnie zwinięty (`linguist-generated` w `.gitattributes`), żeby recenzent widział tylko specyfikację.
-2. **W kompilatorze.** Kod w `impl/` nie wyjdzie poza specyfikację: nie dostanie uprawnienia, którego nie ma w sygnaturze, nie doda wariantu błędu, nie osłabi warunku i nie wywoła kodu spoza Sowy. Uprawnienia nie da się utworzyć w kodzie, więc jedyne, jakie istnieją, to te z `[resources]` w `sowa.toml`. Kod spoza Sowy może być tylko w bibliotece z wpisem `rust = "…"` w `sowa.toml`, więc każda taka furtka jest zatwierdzana, a `sowa check` przypomina o niej za każdym razem ([biblioteki.md](biblioteki.md#kod-w-ruście)).
+2. **W kompilatorze.** Kod w `impl/` nie wyjdzie poza specyfikację: nie dostanie uprawnienia, którego nie ma w sygnaturze, nie doda wariantu błędu, nie osłabi warunku i nie wywoła kodu spoza Sowy. Uprawnienia nie da się utworzyć w kodzie, więc jedyne, jakie istnieją, to te z `[resources]` w `sowa.toml`. Kod spoza Sowy może być tylko w bibliotece z wpisem `rust = "…"` w `sowa.toml`, więc każda taka furtka jest zatwierdzana, a `sowa check` przypomina o niej za każdym razem ([libraries.md](libraries.md#kod-w-ruście)).
 3. **W runtime.** `sowa run` uruchamia skompilowany program z uprawnieniami wziętymi z `[resources]`. Przy kompilacji do TypeScriptu i uruchamianiu w Deno: `--allow-net=smtp.firma.pl:587,localhost:5432` i nic więcej. To druga linia obrony, na wypadek błędu w kompilatorze.
 
-Wyjątkiem są pliki strony z pola `static` ([zalozenia.md](zalozenia.md#serwer)). Leżą w `impl/`, ale skrypty wykonuje przeglądarka, a tam uprawnienia nie sięgają. Dlatego `sowa review` wymienia te pliki z nazwy, gdy się zmienią. Tak samo wymienia zmienione pliki, które `Files` ma wbudowane w program.
+Wyjątkiem są pliki strony z pola `static` ([design.md](design.md#serwer)). Leżą w `impl/`, ale skrypty wykonuje przeglądarka, a tam uprawnienia nie sięgają. Dlatego `sowa review` wymienia te pliki z nazwy, gdy się zmienią. Tak samo wymienia zmienione pliki, które `Files` ma wbudowane w program.
 
 ## Co blokuje zagrożenia w nieczytanym kodzie
 
@@ -107,11 +107,11 @@ Wyjątkiem są pliki strony z pola `static` ([zalozenia.md](zalozenia.md#serwer)
 |---|---|
 | kod robi coś poza liczeniem | uprawnienia: bez `Db`, `Mailer` czy `Clock` w parametrach nie ma czym tego zrobić |
 | kod wysyła dane nie tam, gdzie trzeba | uprawnienia z zasobem: każdy `Mailer` to serwer z `sowa.toml`, adresu nie da się podać w kodzie |
-| prywatna funkcja w `impl/` po cichu używa zasobu | `only` przy zasobie: jego metodę wolno wywołać tylko w podanych modułach ([zatwierdzanie.md](zatwierdzanie.md#gdzie-wolno-używać-zasobu-only)) |
+| prywatna funkcja w `impl/` po cichu używa zasobu | `only` przy zasobie: jego metodę wolno wywołać tylko w podanych modułach ([approval.md](approval.md#gdzie-wolno-używać-zasobu-only)) |
 | wyciek danych wrażliwych | typ `Secret` / `Pii`, którego nie da się wysłać ani zalogować poza funkcjami z `src/` (do ustalenia) |
 | furtka: kod spoza Sowy, `eval`, refleksja | brak w języku; kod w Ruście tylko w bibliotece z wpisem `rust = "…"`, z ostrzeżeniem przy każdym `sowa check` i z `rust.` przed każdym wywołaniem. Co ten kod robi, tego nic nie blokuje |
-| nowa biblioteka | `[libraries]` w `sowa.toml`, pod CODEOWNERS i na górze `sowa review`; biblioteka w Sowie nie ma zasobów, a uprawnienie dostaje tylko w parametrze, od aplikacji ([biblioteki.md](biblioteki.md)) |
-| operacje nieodwracalne | `Db` w sygnaturze i na górze `sowa review`; funkcja, która tylko czyta, ma `DbRead`. Osobne `DbDelete` odrzucone, bo `save` też nadpisuje bezpowrotnie ([przemyslenia.md](przemyslenia.md#inne-decyzje)) |
+| nowa biblioteka | `[libraries]` w `sowa.toml`, pod CODEOWNERS i na górze `sowa review`; biblioteka w Sowie nie ma zasobów, a uprawnienie dostaje tylko w parametrze, od aplikacji ([libraries.md](libraries.md)) |
+| operacje nieodwracalne | `Db` w sygnaturze i na górze `sowa review`; funkcja, która tylko czyta, ma `DbRead`. Osobne `DbDelete` odrzucone, bo `save` też nadpisuje bezpowrotnie ([rationale.md](rationale.md#inne-decyzje)) |
 | kod liczy źle | typy z warunkami, warunki wyniku, `example`, `property` i `proof` w `src/`, których agent nie może osłabić; dane generowane z typów i mutacje |
 | agent dopasowuje specyfikację do kodu | `sowa review` porównuje z `main` i stawia osłabienia z kontrprzykładem na górze; check wykrywa zmianę specyfikacji po zatwierdzeniu |
 
@@ -130,7 +130,7 @@ mail = { type = "Mailer", server = "smtp.firma.pl:587" }
 
 Uprawnienia nie da się utworzyć w kodzie, więc każdy `Mailer` w programie pochodzi od `main`, który dostaje go od runtime według `[resources]`. `mail.send(to, subject, body)` nie przyjmuje adresu serwera. Funkcji w rodzaju `http_post("https://gdzies.com", invoice)` nie ma, a `Http` jest przypięty do jednego adresu z `sowa.toml`. Człowiek zatwierdza raz: „faktury wolno wysyłać przez smtp.firma.pl”.
 
-Reguły uprawnień: [zalozenia.md](zalozenia.md#uprawnienia).
+Reguły uprawnień: [design.md](design.md#uprawnienia).
 
 ## Specyfikacja, której agent nie osłabi
 
@@ -139,14 +139,14 @@ Jeśli agent pisze i kod, i testy, testy niczego nie dowodzą: agent może popra
 Sam `example` to słaba specyfikacja: sprawdza jeden przypadek, a kod można do niego dopasować. Dlatego specyfikacja ma cztery poziomy:
 
 - **warunek wyniku**, np. `-> Totals(α.gross == α.net + α.vat)`: kompilator próbuje go udowodnić, a jeśli nie umie, sprawdza go w runtime; `sowa test` sprawdza go też na losowych danych,
-- **`proof`**, np. `proof apply_discount(price, 0) == price`: warunek dla wszystkich danych; gdy kompilator go nie udowodni, `sowa check` kończy się błędem ([jak to działa](zalozenia.md#dowody-proof)),
+- **`proof`**, np. `proof apply_discount(price, 0) == price`: warunek dla wszystkich danych; gdy kompilator go nie udowodni, `sowa check` kończy się błędem ([jak to działa](design.md#dowody-proof)),
 - **`property`**, np. `property totals(lines, discount).net <= totals(lines, 0).net`: warunek dla dowolnych danych, sprawdzany na danych generowanych z typów,
 - **`example`**: jeden konkretny przypadek, najłatwiejszy do przeczytania.
 
 Do tego `sowa test`:
 
 - **generuje dane z typów z warunkami**, np. dla `Percent`: 0, 25, 100 i losowe, i sprawdza na nich `property`, `proof` i warunki wyniku,
-- **sprawdza testy mutacjami**: zmienia kod w `impl/` (np. `-` na `+`, `<` na `<=`) i sprawdza, czy któryś test to wykrywa. Wynik, np. „mutacje wykryte 41 z 44”, człowiek widzi w `sowa review` zamiast kodu. Niewykryte mutacje `sowa ask` zamienia na [pytania do człowieka](zatwierdzanie.md#sowa-ask-pytania-o-luki).
+- **sprawdza testy mutacjami**: zmienia kod w `impl/` (np. `-` na `+`, `<` na `<=`) i sprawdza, czy któryś test to wykrywa. Wynik, np. „mutacje wykryte 41 z 44”, człowiek widzi w `sowa review` zamiast kodu. Niewykryte mutacje `sowa ask` zamienia na [pytania do człowieka](approval.md#sowa-ask-pytania-o-luki).
 
 ## Czego to nie załatwi
 
@@ -181,7 +181,7 @@ Plik trafia wtedy pod ochronę i nie jest zwinięty w PR. Check z [Zatwierdzenia
 
 ## Otwarte pytania
 
-- Jakie uprawnienia mają dostawać [biblioteki w Ruście](biblioteki.md#kod-w-ruście), które z założenia łączą się z siecią albo bazą?
+- Jakie uprawnienia mają dostawać [biblioteki w Ruście](libraries.md#kod-w-ruście), które z założenia łączą się z siecią albo bazą?
 - `Secret` / `Pii`: typ opakowujący czy etykieta na polu? Które funkcje mogą je „odpakować”?
 - Uprawnienia węższe niż baza: `Db(invoices)`, czyli tabela jako zasób?
 - Czy `sowa check` ma wymagać minimalnego wyniku mutacji dla modułów, których nikt nie czyta?

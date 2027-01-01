@@ -13,7 +13,7 @@ Agent pisze, człowiek zatwierdza. Człowiek zatwierdza specyfikację: typy, syg
 
 ## Składnia (ustalona)
 
-Pełna gramatyka, z wcięciami i pierwszeństwem operatorów, jest w [gramatyka.md](gramatyka.md).
+Pełna gramatyka, z wcięciami i pierwszeństwem operatorów, jest w [grammar.md](grammar.md).
 
 ### Funkcje
 
@@ -449,7 +449,7 @@ fn count_errors(path: String, files: Files) -> Int | FileError
 - **`Files` widzi tylko katalog `dir`.** Ścieżki liczą się od niego. `..`, ścieżka bezwzględna i dowiązanie nie wyjdą poza ten katalog. `.`, `..` i ukośnik na końcu znikają ze ścieżki przed otwarciem pliku: `a/../b.txt` i `b.txt/` to `b.txt`. Względny `dir` liczy się od katalogu projektu, a gdy zbudowany program uruchamia się ręcznie, od katalogu bieżącego.
 - **`read_line` czeka na jeden wiersz.** Najpierw pokazuje się wszystko, co program wypisał. `read_line` nie odróżnia pustego wiersza od końca wejścia; gdy to ważne albo wierszy jest wiele, służy do tego pętla po `lines()`.
 - **Pętla czyta po jednym wierszu.** `for line in try files.lines(path)` i `for line in terminal.lines()` nie wczytują całości, więc plik może być większy niż pamięć. Gdy program w trakcie pętli zmieni ten plik, pętla i tak przejdzie po wierszach z chwili, w której się zaczęła. Każde inne użycie `lines` daje zwykłą listę.
-- **`chunks` czyta duży plik po kawałku.** Każdy kawałek to wiele całych wierszy, zwykle kilka MB, więc praca nad nim [dzieli się między rdzenie](kompilacja.md#pętle-na-wielu-rdzeniach). Kawałki złożone razem to dokładnie cała treść. Pętla po `chunks` tak jak po `lines` nie wczytuje całości, a `return` kończy czytanie. Tekst z kawałka daje `to_text(chunk)`, a zły UTF-8 to wtedy `NotText`, a nie błąd programu:
+- **`chunks` czyta duży plik po kawałku.** Każdy kawałek to wiele całych wierszy, zwykle kilka MB, więc praca nad nim [dzieli się między rdzenie](compilation.md#pętle-na-wielu-rdzeniach). Kawałki złożone razem to dokładnie cała treść. Pętla po `chunks` tak jak po `lines` nie wczytuje całości, a `return` kończy czytanie. Tekst z kawałka daje `to_text(chunk)`, a zły UTF-8 to wtedy `NotText`, a nie błąd programu:
 
   ```
   for chunk in try files.chunks(path)
@@ -557,7 +557,7 @@ fn load(ids: List<Int>, ksef: Http, threads: Threads) -> List<Invoice>
 - **Gdy lambda używa czegoś, co w wątkach jeszcze nie działa**, np. `Map` albo `sort_by`, elementy liczą się po kolei. `sowa build` o tym ostrzega: `uwaga: impl/main.impl.sowa:3: threads.map liczy tu po kolei, bo w wątkach nie działa jeszcze: sort_by (w funkcji rank)`.
 - **Program z `Server` przyspiesza tylko zapytania `Http`.** Same obliczenia idą w nim po kolei.
 
-Zadania w tle, kolejki i liczenie na karcie graficznej to [plan](przemyslenia.md#wątki-2026-12-31), a nie obecny język. Przykład: [examples/primes](../examples/primes/).
+Zadania w tle, kolejki i liczenie na karcie graficznej to [plan](rationale.md#wątki-2026-12-31), a nie obecny język. Przykład: [examples/primes](../examples/primes/).
 
 #### Baza
 
@@ -582,7 +582,7 @@ fn close_task(id: String, db: Db) -> Task | NoTask
 - **`DbRead` ma tylko `get` i `all`**, więc z sygnatury widać, że funkcja niczego nie zmieni.
 - **Klucz jest tekstem**, także gdy poda się liczbę, więc `10` stoi przed `9`. Inną kolejność daje `sort_by`.
 - **Czy było co usunąć, mówi wcześniejszy `get`.** Zapis i usunięcie nie mają wyniku, a `x = db.delete(...)` to błąd kompilacji.
-- **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`) i błąd programu. Wartość zwrócona z lambdy ją zatwierdza, na razie także wtedy, gdy jest to błąd, np. z `try` ([otwarte pytanie](przemyslenia.md#otwarte-pytania)).
+- **Transakcja zapisuje wszystko albo nic.** Służy do kilku zapisów, które muszą się udać razem, i dostaje osobne uprawnienie `tx`. Cofa ją błąd bazy (wynik to wtedy `DbError`) i błąd programu. Wartość zwrócona z lambdy ją zatwierdza, na razie także wtedy, gdy jest to błąd, np. z `try` ([otwarte pytanie](rationale.md#otwarte-pytania)).
 
 Usunięcie całej kolekcji to pętla w transakcji:
 
@@ -678,7 +678,7 @@ fn send(number: String, db: Db, ksef: Http) -> Response
 - Naraz może czekać 4000 zapytań, a na macOS 900 połączeń z obcymi serwerami. E-maili wysyła się naraz najwyżej 32. Reszta czeka w kolejce.
 - Działa to tak samo w `sowa run`, w programie z `sowa build` i z `--native`. `SOWA_THREADS=1` przywraca obsługę po jednym.
 
-Jak to działa i co odrzuciliśmy: [przemyslenia2027.md](przemyslenia2027.md). Przykład ze stroną: [examples/server](../examples/server/).
+Jak to działa i co odrzuciliśmy: [rationale-2027.md](rationale-2027.md). Przykład ze stroną: [examples/server](../examples/server/).
 
 #### Zasoby: `[resources]` w `sowa.toml`
 
@@ -842,7 +842,7 @@ Dzięki temu sygnatura `map` czy `each` zostaje prosta. Przy efektach w sygnatur
 
 ### Specyfikacja i kod
 
-Szczegóły, zagrożenia i porównanie z innymi językami: [specyfikacja.md](specyfikacja.md).
+Szczegóły, zagrożenia i porównanie z innymi językami: [specification.md](specification.md).
 
 Człowiek zatwierdza specyfikację, a kodu nie czyta. Specyfikacja leży w `src/`, a ciała funkcji w `impl/`:
 
@@ -989,7 +989,7 @@ Mały program nie potrzebuje katalogów: pliki wprost w `src/` widzą się nawza
 
 ### Biblioteki
 
-Szczegóły, plan i odrzucone warianty: [biblioteki.md](biblioteki.md).
+Szczegóły, plan i odrzucone warianty: [libraries.md](libraries.md).
 
 Biblioteka to zwykły projekt Sowy bez `main` i bez zasobów. Aplikacja wymienia ją w `sowa.toml`:
 
@@ -1007,7 +1007,7 @@ fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
     slownie.Currency c => return "Słownie: " + slownie.amount_in(total, c)
 ```
 
-- Bibliotekę z gita dodaje `sowa add ADRES [WERSJA]`. W `sowa.toml` powstaje linia `iban = { git = "https://github.com/sowalang/iban", version = "1.0.0", hash = "sha384-…" }`, a źródła trafiają do `libs/iban/` w repozytorium aplikacji. Kompilator za każdym razem porównuje je z hashem. Sieci używa tylko `sowa add` i `sowa check --ci`, które pobiera wersję jeszcze raz i porównuje ([biblioteki.md](biblioteki.md#skąd-pewność-że-nikt-nie-podmienił-biblioteki)).
+- Bibliotekę z gita dodaje `sowa add ADRES [WERSJA]`. W `sowa.toml` powstaje linia `iban = { git = "https://github.com/sowalang/iban", version = "1.0.0", hash = "sha384-…" }`, a źródła trafiają do `libs/iban/` w repozytorium aplikacji. Kompilator za każdym razem porównuje je z hashem. Sieci używa tylko `sowa add` i `sowa check --ci`, które pobiera wersję jeszcze raz i porównuje ([libraries.md](libraries.md#skąd-pewność-że-nikt-nie-podmienił-biblioteki)).
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
 - Biblioteka nie ma własnych uprawnień. Może wziąć w parametrze `Http`, `Tcp` albo `Clock`, a wtedy aplikacja przekazuje jej swój zasób, np. `postgres.query(sql, values, db)`. Funkcja bez uprawnienia w sygnaturze jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
@@ -1015,11 +1015,11 @@ fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
 - Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.
 - `sowa check` w aplikacji sprawdza też biblioteki. Ich przykłady uruchamia `sowa test` w katalogu biblioteki.
 - Nowa albo zmieniona pozycja w `[libraries]` stoi w `sowa review` na górze, przy uprawnieniach.
-- Biblioteka może mieć kod w Ruście: `rust/` zamiast `impl/` i wpis `gzip = { rust = "../gzip" }`. W aplikacji przed jej nazwą zawsze stoi `rust.`: `rust.gzip.pack(data)`, `rust.gzip.UnpackError`. Tylko w takim programie nazwa `rust` jest zajęta. Takiego kodu kompilator nie sprawdza, więc jest niebezpieczny: `sowa check`, `test`, `run` i `build` ostrzegają o tym za każdym razem i radzą napisać bibliotekę w Sowie ([biblioteki.md](biblioteki.md#kod-w-ruście)).
+- Biblioteka może mieć kod w Ruście: `rust/` zamiast `impl/` i wpis `gzip = { rust = "../gzip" }`. W aplikacji przed jej nazwą zawsze stoi `rust.`: `rust.gzip.pack(data)`, `rust.gzip.UnpackError`. Tylko w takim programie nazwa `rust` jest zajęta. Takiego kodu kompilator nie sprawdza, więc jest niebezpieczny: `sowa check`, `test`, `run` i `build` ostrzegają o tym za każdym razem i radzą napisać bibliotekę w Sowie ([libraries.md](libraries.md#kod-w-ruście)).
 
 ### Zatwierdzanie
 
-Uzasadnienie i porównanie z innymi narzędziami: [zatwierdzanie.md](zatwierdzanie.md).
+Uzasadnienie i porównanie z innymi narzędziami: [approval.md](approval.md).
 
 #### Zatwierdzenie na końcu
 
@@ -1036,7 +1036,7 @@ błąd: specyfikacja zmieniła się po zatwierdzeniu (zatwierdzone na 3f2a91c)
 
 Człowiek nie traci czasu na specyfikację, która w trakcie pracy i tak się zmieni. Zatwierdza wersję końcową, a jednocześnie widzi, że działa.
 
-Warunki: `sowa check --ci` jest wymaganym checkiem w ochronie `main`, a „Dismiss stale approvals” jest wyłączone, żeby poprawki w `impl/` nie kasowały zatwierdzenia. Agent ma osobne konto bez prawa zatwierdzania i scalania. Szczegóły w [zatwierdzanie.md](zatwierdzanie.md#kiedy-codeowners-nie-wystarcza).
+Warunki: `sowa check --ci` jest wymaganym checkiem w ochronie `main`, a „Dismiss stale approvals” jest wyłączone, żeby poprawki w `impl/` nie kasowały zatwierdzenia. Agent ma osobne konto bez prawa zatwierdzania i scalania. Szczegóły w [approval.md](approval.md#kiedy-codeowners-nie-wystarcza).
 
 Zatwierdzenie jest jedno na PR i obejmuje całą specyfikację. Nie ma zatwierdzania funkcji po kolei ani plików z zatwierdzeniami poza `docs.lock`.
 
@@ -1071,9 +1071,9 @@ Kategorie mają stałą kolejność i nie wymagają konfiguracji:
 
 Osłabienie rozpoznaje solver: sprawdza, czy stary warunek wynika z nowego. Jeśli nie wynika, pokazuje kontrprzykład, np. „dopuszcza 101”. Gdy solver nie umie tego rozstrzygnąć, np. przy arytmetyce nieliniowej, zmiana trafia do osłabień z dopiskiem „nie udało się porównać”. Lepiej pokazać za dużo, niż przepuścić osłabienie.
 
-Pod zmianami w specyfikacji jest część „Użycie zasobów”: każde nowe, zmienione i usunięte użycie sieci, plików, bazy i poczty w kodzie, także w `impl/` i w bibliotekach ([zatwierdzanie.md](zatwierdzanie.md#użycie-zasobów)).
+Pod zmianami w specyfikacji jest część „Użycie zasobów”: każde nowe, zmienione i usunięte użycie sieci, plików, bazy i poczty w kodzie, także w `impl/` i w bibliotekach ([approval.md](approval.md#użycie-zasobów)).
 
-Dalej jest część „Wyniki”: funkcje ze `src/`, które dla tych samych danych dają inny wynik niż w gałęzi bazowej, z przykładem („było”, „jest”) i miejscem zmiany w kodzie. Obejmuje każdą funkcję ze `src/`, do której sięga zmiana, więc agent nie wybiera, co człowiek zobaczy. Dane są losowe: brak różnic to nie dowód ([zatwierdzanie.md](zatwierdzanie.md#zmienione-wyniki)).
+Dalej jest część „Wyniki”: funkcje ze `src/`, które dla tych samych danych dają inny wynik niż w gałęzi bazowej, z przykładem („było”, „jest”) i miejscem zmiany w kodzie. Obejmuje każdą funkcję ze `src/`, do której sięga zmiana, więc agent nie wybiera, co człowiek zobaczy. Dane są losowe: brak różnic to nie dowód ([approval.md](approval.md#zmienione-wyniki)).
 
 Na końcu `sowa review` pyta o opisy, które mogły się zdezaktualizować. Potwierdzenie zapisuje wiersz w `docs.lock` (punkt 5 w [Co sprawdza kompilator](#co-sprawdza-kompilator)).
 
@@ -1098,7 +1098,7 @@ Opcjonalnie drugi agent, na osobnym koncie i najlepiej z innym modelem, może za
 agent = "sowa-reviewer"   # konto agenta-recenzenta
 ```
 
-`sowa check --ci` uznaje zatwierdzenie tego konta tylko wtedy, gdy w zmianie nie ma nowego uprawnienia, osłabienia, usuniętego testu ani zmiany w `docs.lock`. Wtedy potrzebny jest człowiek. Granicę wyznaczają kategorie z `sowa review`, a nie ocena agenta. Uzasadnienie i ryzyka: [zatwierdzanie.md](zatwierdzanie.md#drugi-agent-jako-recenzent).
+`sowa check --ci` uznaje zatwierdzenie tego konta tylko wtedy, gdy w zmianie nie ma nowego uprawnienia, osłabienia, usuniętego testu ani zmiany w `docs.lock`. Wtedy potrzebny jest człowiek. Granicę wyznaczają kategorie z `sowa review`, a nie ocena agenta. Uzasadnienie i ryzyka: [approval.md](approval.md#drugi-agent-jako-recenzent).
 
 ### Błędy
 
@@ -1262,7 +1262,7 @@ błąd: src/invoice.sowa:50: nie umiem udowodnić, że zawsze totals(lines, disc
 - **Zamiana `proof` na `property` to osłabienie**, więc `sowa review` pokazuje ją na górze. Zamiana w drugą stronę to zwykła zmiana.
 - **`sowa test` liczy `proof` na 100 losowych przypadkach**, tak samo jak `property`. Gdyby kompilator pomylił się w dowodzie, jest szansa, że wyjdzie to tutaj.
 
-`proof` działa w `src/`, `impl/` i `tests/`. Oznacza się nim jedno twierdzenie, a nie cały moduł, więc w tej samej funkcji mogą stać `example`, `property` i `proof`. Dlaczego tak: [przemyslenia.md](przemyslenia.md#proof-trzeci-rodzaj-sprawdzenia-2026-12-30).
+`proof` działa w `src/`, `impl/` i `tests/`. Oznacza się nim jedno twierdzenie, a nie cały moduł, więc w tej samej funkcji mogą stać `example`, `property` i `proof`. Dlaczego tak: [rationale.md](rationale.md#proof-trzeci-rodzaj-sprawdzenia-2026-12-30).
 
 #### Limity
 
@@ -1331,11 +1331,11 @@ Jedna sekcja `.md` może opisywać kilka funkcji. Ostrzeżenie pojawia się wted
 
 ## Poza zakresem (na razie)
 
-Te pomysły padły, ale nie są jeszcze rozpisane. Szczegóły w [przemyslenia.md](przemyslenia.md).
+Te pomysły padły, ale nie są jeszcze rozpisane. Szczegóły w [rationale.md](rationale.md).
 
 - zapytania o program (`query callers(charge) where takes Http`)
 - pochodzenie kodu (`@origin(agent: ..., reviewed: false)`) i polityki wdrożeń
-- zadania w tle, kolejki i liczenie na karcie graficznej ([plan](przemyslenia.md#wątki-2026-12-31))
+- zadania w tle, kolejki i liczenie na karcie graficznej ([plan](rationale.md#wątki-2026-12-31))
 - procesy z supervisorem i obserwowalnym stanem, w stylu Erlanga
 - kompilacja do kodu maszynowego: kierunek to liczenie referencji jak w Koce i Roc, bez borrow checkera
 - aplikacja webowa: serwer, formularze, HTML (przykład [fakturownia_web](../examples/fakturownia_web/))

@@ -62,7 +62,7 @@ Jak ten model odwzorowuje ttfx (sceny złączone z góry zamiast zdarzeń) i w j
 
 ## Propozycje do decyzji
 
-Przykład wymagał rzeczy, których Sowa dotąd nie miała. Kompilator je obsługuje, ale to propozycje: o ich przyjęciu decyduje człowiek. Wpisane są też do [otwartych pytań](../../docs/przemyslenia.md#otwarte-pytania).
+Przykład wymagał rzeczy, których Sowa dotąd nie miała. Kompilator je obsługuje, ale to propozycje: o ich przyjęciu decyduje człowiek. Wpisane są też do [otwartych pytań](../../docs/rationale.md#otwarte-pytania).
 
 | Co | Po co | Gdzie |
 |---|---|---|

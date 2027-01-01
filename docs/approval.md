@@ -1,6 +1,6 @@
 # Zatwierdzanie: agent pisze, człowiek zatwierdza
 
-Zasada nadrzędna Sowy brzmi: agent pisze, człowiek zatwierdza. Ten dokument opisuje, jak „zatwierdza” działa w praktyce. Składnia i reguły są w [zalozenia.md](zalozenia.md#zatwierdzanie), a tu jest całość w jednym miejscu, z uzasadnieniem.
+Zasada nadrzędna Sowy brzmi: agent pisze, człowiek zatwierdza. Ten dokument opisuje, jak „zatwierdza” działa w praktyce. Składnia i reguły są w [design.md](design.md#zatwierdzanie), a tu jest całość w jednym miejscu, z uzasadnieniem.
 
 ## Problem
 
@@ -27,7 +27,7 @@ Wszystko inne, czyli to, że kod trzyma się typów, uprawnień i przykładów, 
 
 **1. Agent buduje.** W jednym PR zmienia `src/`, `impl/` i `docs/`, tyle razy, ile trzeba. Specyfikacja zmienia się razem z kodem. PR jest szkicem i niczego się w nim jeszcze nie zatwierdza. CI przy każdym pushu odświeża komentarz z `sowa review`, więc człowiek może zajrzeć wcześniej, ale nie musi.
 
-**2. Całość działa.** Testy przechodzą, człowiek może program uruchomić albo obejrzeć podgląd. Agent oznacza PR jako gotowy.
+**2. Całość działa.** Testy przechodzą, człowiek może program uruchomić albo obejrzeć podgląd. Agent [opisuje PR](pull-requests.md) i oznacza go jako gotowy.
 
 **3. Człowiek zatwierdza raz.** Czyta wynik `sowa review --base main` (zob. niżej), w razie potrzeby zagląda do plików w `src/` i zatwierdza PR. Lista pokazuje zmianę netto względem `main`, a nie historię poprawek w PR. Jeśli agent w trakcie pracy poluzował warunek albo usunął test, to jest na górze listy, z kontrprzykładem. Jeśli osłabienie jest niepożądane, człowiek je odrzuca, a agent poprawia kod, a nie specyfikację.
 
@@ -45,7 +45,7 @@ Tak samo działa test z `tests/`, którego po zatwierdzeniu brakuje albo który 
         tests/main.test.sowa: usunięty albo zmieniony example total([]) == 0
 ```
 
-Dotyczy to też [funkcji tylko do testów](zalozenia.md#funkcje-tylko-do-testów), np. atrapy serwera: nową wolno dopisać, a zmienionej trzeba zgody (`tests/fakes.test.sowa: usunięte albo zmienione ciało ksef_fake`).
+Dotyczy to też [funkcji tylko do testów](design.md#funkcje-tylko-do-testów), np. atrapy serwera: nową wolno dopisać, a zmienionej trzeba zgody (`tests/fakes.test.sowa: usunięte albo zmienione ciało ksef_fake`).
 
 `tests/` nie musi mieć właściciela w CODEOWNERS. Gdy ma, zgody wymaga także każdy nowy test.
 
@@ -78,7 +78,7 @@ Specyfikacja (src/, docs/, sowa.toml): 5 zmian
 Opisy do przejrzenia (docs.lock): user/invoices.md#rabat
 ```
 
-Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe (tabela w [zalozenia.md](zalozenia.md#sowa-review)). Nie trzeba niczego ustawiać: nowe uprawnienie jest zawsze na górze, bo zawsze znaczy „kod może zrobić coś, czego wcześniej nie mógł”.
+Kolejność jest stała: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe (tabela w [design.md](design.md#sowa-review)). Nie trzeba niczego ustawiać: nowe uprawnienie jest zawsze na górze, bo zawsze znaczy „kod może zrobić coś, czego wcześniej nie mógł”.
 
 **Osłabienie sprawdza solver.** Dla każdego zmienionego warunku `sowa review` pyta, czy stary warunek wynika z nowego:
 
@@ -202,11 +202,11 @@ Jak z tego korzystać:
 
 `only` nie sprawdza, co dozwolony moduł wysyła. Zmniejsza tylko liczbę plików, które trzeba pod tym kątem przeczytać. Inny moduł nadal może przekazać złe dane funkcji z `ksef`, dlatego jej parametry powinny mieć dokładne typy, np. `Invoice` zamiast `String`.
 
-Listy nie da się obejść drugą nazwą, bo `kopia = ksef` to błąd kompilacji. Literówka w nazwie pola, np. `onyl`, też jest błędem. Pełne reguły są w [zalozenia.md](zalozenia.md#zasoby-resources-w-sowatoml), a odrzucone warianty w [przemyslenia.md](przemyslenia.md#only-gdzie-wolno-używać-zasobu-2026-12-30).
+Listy nie da się obejść drugą nazwą, bo `kopia = ksef` to błąd kompilacji. Literówka w nazwie pola, np. `onyl`, też jest błędem. Pełne reguły są w [design.md](design.md#zasoby-resources-w-sowatoml), a odrzucone warianty w [rationale.md](rationale.md#only-gdzie-wolno-używać-zasobu-2026-12-30).
 
 ## Opisy: `docs.lock`
 
-Tekstu nie da się sprawdzić, ale da się wykryć, że mógł się zdezaktualizować. `docs.lock` trzyma hash sygnatury z warunkami i uprawnieniami z chwili, gdy człowiek potwierdził opis. Po zmianie sygnatury `sowa check` wskazuje akapity do przejrzenia, a `sowa review` na końcu pyta o każdy. Szczegóły w [zalozenia.md](zalozenia.md#co-sprawdza-kompilator).
+Tekstu nie da się sprawdzić, ale da się wykryć, że mógł się zdezaktualizować. `docs.lock` trzyma hash sygnatury z warunkami i uprawnieniami z chwili, gdy człowiek potwierdził opis. Po zmianie sygnatury `sowa check` wskazuje akapity do przejrzenia, a `sowa review` na końcu pyta o każdy. Szczegóły w [design.md](design.md#co-sprawdza-kompilator).
 
 To jedyny plik z zatwierdzeniami w projekcie. Leży pod CODEOWNERS, więc agent może przygotować wpis, ale PR bez zgody właściciela nie wejdzie.
 
@@ -287,7 +287,7 @@ Zysk jest największy przy małych, częstych zmianach: nowa czysta funkcja, dod
 - **[cargo-vet](https://github.com/mozilla/cargo-vet)** (Mozilla): audyty zależności zapisane w pliku z informacją, kto i co sprawdził. Dotyczy cudzych bibliotek, a nie własnego kodu.
 - **Narzędzia do zmian w API** ([buf breaking](https://buf.build/docs/breaking/), [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks)): wykrywają zmiany w interfejsie, które psują wywołujących. `sowa review` robi coś podobnego dla warunków i uprawnień, z solverem zamiast listy reguł.
 - **[CODEOWNERS](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)** (GitHub, GitLab): wymagana zgoda właściciela dla wybranych ścieżek. Sowa z tego korzysta, a nie zastępuje.
-- **[Boruna](https://github.com/escapeboy/boruna)**: łańcuchy dowodowe z hashami dla wykonań, zob. [porownanie.md](porownanie.md).
+- **[Boruna](https://github.com/escapeboy/boruna)**: łańcuchy dowodowe z hashami dla wykonań, zob. [comparison.md](comparison.md).
 
 ## Otwarte pytania
 

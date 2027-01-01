@@ -93,7 +93,7 @@ slownie/
   impl/slownie.impl.sowa  # ciała, funkcje pomocnicze i wewnętrzne typy
 ```
 
-- **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/`, także z [katalogów](zalozenia.md#katalogi-w-src), i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
+- **Publiczny jest jeden plik: `src/<nazwa>.sowa`.** Kto chce wiedzieć, co biblioteka umie, czyta tylko jego. Funkcje i typy z innych plików w `src/`, także z [katalogów](design.md#katalogi-w-src), i z `impl/` są wewnętrzne i aplikacja ich nie użyje.
 - **Nazwa** z `[project]` musi być taka sama jak w `[libraries]` aplikacji, chyba że [jest tam zajęta](#gdy-nazwa-jest-zajęta). Składa się z małych liter a-z, cyfr i `_`, bo stoi w kodzie przed kropką.
 - **`sowa check` i `sowa test`** działają w katalogu biblioteki jak w każdym projekcie. `sowa run` i `sowa build` kończą się błędem, bo nie ma programu do uruchomienia.
 
@@ -101,8 +101,9 @@ slownie/
 
 1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`. Nazwa jest po angielsku, gdy rzecz jest znana wszędzie (`iban`, `gzip`), a lokalna, gdy istnieje tylko w jednym kraju albo języku (`slownie`).
 2. Klient usługi nazywa się tak jak usługa, pełną nazwą: `postgres`, `redis`, `s3`. Nie skraca się jej (`pg`) ani nie dopisuje `client`. Dopisek ma biblioteka, która sama jest serwerem: `postgres_server`. Opis klienta zaczyna się od słowa „Klient”, np. „Klient bazy PostgreSQL”.
-3. Wersja to tag `v1.0.0`, zawsze trzy liczby.
-4. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
+3. Zmiana wchodzi przez PR z wynikiem `sowa check`, `sowa test` i `sowa review --base main` w opisie ([jak go napisać](pull-requests.md)). README biblioteki [linkuje do tych zasad](pull-requests.md#link-w-każdej-bibliotece), bo agent, który w niej pracuje, nie widzi repozytorium Sowy.
+4. Wersja to tag `v1.0.0`, zawsze trzy liczby.
+5. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
 
 ## Skąd pewność, że nikt nie podmienił biblioteki
 
@@ -125,7 +126,7 @@ Hash da się sprawdzić bez Sowy, w katalogu biblioteki bez plików od kropki:
 find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs shasum -a 384 | shasum -a 384
 ```
 
-Nazwa algorytmu stoi w hashu (`sha384-…`), więc kiedyś da się go wymienić. Dlaczego SHA-384, a nie commit z gita ani podpis, mówi [przemyslenia.md](przemyslenia.md#biblioteki-z-gita-2027-01-01).
+Nazwa algorytmu stoi w hashu (`sha384-…`), więc kiedyś da się go wymienić. Dlaczego SHA-384, a nie commit z gita ani podpis, mówi [rationale.md](rationale.md#biblioteki-z-gita-2027-01-01).
 
 ## Gdzie jest skompilowana biblioteka
 
@@ -170,7 +171,7 @@ Kodu w Ruście kompilator nie sprawdza. Taka biblioteka i każdy pakiet, któreg
 
   ```
   uwaga: sowa.toml:7: biblioteka gzip jest w Ruście, więc jest niebezpieczna: może czytać pliki i łączyć się z siecią, a kompilator tego nie sprawdza
-      bezpieczniej napisać ją w Sowie: zamiast rust/ zrób impl/gzip.impl.sowa, a src/gzip.sowa zostaje bez zmian (docs/biblioteki.md)
+      bezpieczniej napisać ją w Sowie: zamiast rust/ zrób impl/gzip.impl.sowa, a src/gzip.sowa zostaje bez zmian (docs/libraries.md)
   ```
 
 - `rust = "…"` stoi w `sowa.toml`, czyli pod CODEOWNERS. `path` przy takiej bibliotece to błąd.
@@ -230,7 +231,7 @@ rows = postgres.query("select id, name from people", [], db)
 - **Dokąd biblioteka się łączy, mówi `sowa.toml` aplikacji.** Funkcja biblioteki bez uprawnienia w sygnaturze jest czysta: może źle policzyć, ale niczego nie wyśle ani nie zapisze.
 - **Dozwolone są `Http`, `Tcp` i `Clock`.** `Db` daje dostęp do wszystkich tabel, więc czeka na zawężenie.
 - **`only = ["postgres"]`** przy zasobie pozwala wołać jego metody tylko tej bibliotece.
-- **W testach biblioteki** uprawnienia pochodzą z jej `[resources.test]`, tak jak [w aplikacji](zalozenia.md#zasoby-w-testach-resourcestest). Jej atrapa stoi w jej [`tests/`](zalozenia.md#funkcje-tylko-do-testów) i aplikacja jej nie widzi.
+- **W testach biblioteki** uprawnienia pochodzą z jej `[resources.test]`, tak jak [w aplikacji](design.md#zasoby-w-testach-resourcestest). Jej atrapa stoi w jej [`tests/`](design.md#funkcje-tylko-do-testów) i aplikacja jej nie widzi.
 
 Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
 
@@ -277,4 +278,4 @@ W tej kolejności. Nic z tej listy jeszcze nie działa.
 6. **Strona z listą bibliotek:** wyszukiwanie i specyfikacje. Nie rozdaje nazw i nie trzyma plików.
 7. **Listy i rekordy w bibliotekach w Ruście,** a potem takie biblioteki z gita, zatwierdzane osobno.
 
-Nie ma w planie publicznego rejestru pakietów. Powody i inne odrzucone warianty są w przemyslenia.md: [biblioteki](przemyslenia.md#biblioteki-2026-12-27) i [biblioteki z gita](przemyslenia.md#biblioteki-z-gita-2027-01-01).
+Nie ma w planie publicznego rejestru pakietów. Powody i inne odrzucone warianty są w rationale.md: [biblioteki](rationale.md#biblioteki-2026-12-27) i [biblioteki z gita](rationale.md#biblioteki-z-gita-2027-01-01).

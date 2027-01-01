@@ -75,7 +75,7 @@ Nie musisz uczyć się składni. Wklej swojemu agentowi:
 
 ```text
 Sklonuj https://github.com/sowalang/sowa i zbuduj kompilator z katalogu compiler/.
-Przeczytaj AGENTS.md i docs/specyfikacja.md, obejrzyj examples/invoices.
+Przeczytaj AGENTS.md i docs/specification.md, obejrzyj examples/invoices.
 Potem napisz w Sowie program, który … Pokaż mi do zatwierdzenia tylko pliki z src/.
 ```
 
@@ -123,11 +123,11 @@ Kod z `impl/` też da się czytać: wystarczy znać `if`, `return` i wywołania 
 3. Czytasz `sowa review` i zatwierdzasz raz, gotową wersję.
 4. Agent poprawia dalej `impl/` bez pytania. Zmiana specyfikacji albo istniejącego testu wymaga nowej zgody i pilnuje tego CI (`sowa check --ci`).
 
-Czym różni się to od innych języków i narzędzi, mówi [porównanie](docs/porownanie.md#czego-nie-ma-w-innych-językach).
+Czym różni się to od innych języków i narzędzi, mówi [porównanie](docs/comparison.md#czego-nie-ma-w-innych-językach).
 
 ### Czego Sowa nie załatwi
 
-Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. Sowa pokaże ci, które funkcje je mają, ale zła specyfikacja da zły program. Słabe strony projektu opisuje [ocena](docs/ocena.md), a granice zatwierdzania [zatwierdzanie.md](docs/zatwierdzanie.md#kiedy-codeowners-nie-wystarcza).
+Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. Sowa pokaże ci, które funkcje je mają, ale zła specyfikacja da zły program. Słabe strony projektu opisuje [ocena](docs/assessment.md), a granice zatwierdzania [approval.md](docs/approval.md#kiedy-codeowners-nie-wystarcza).
 
 ## Co już działa
 
@@ -138,7 +138,7 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 - [Serwer zadań](examples/todobackend/): SQLite, REST API i HTMX.
 - [Klient PostgreSQL](https://github.com/sowalang/postgres) napisany w całości w Sowie.
 - [Aplikacja do faktur z KSeF](examples/fakturownia_web/) razem z [wynikiem `sowa review`](examples/fakturownia_web/PR.md), z którego człowiek ją zatwierdza.
-- [Kompilator Sowy napisany w Sowie](compiler-sowa/docs/kompilator.md), który buduje sam siebie.
+- [Kompilator Sowy napisany w Sowie](compiler-sowa/docs/compiler.md), który buduje sam siebie.
 
 [Wszystkie przykłady](examples/README.md)
 
@@ -156,22 +156,23 @@ Funkcja, która ma uprawnienie do poczty, nadal może wysłać złą treść. So
 | liczba wierszy CSV z cudzysłowami, 532 MB | 108 ms | **72 ms** |
 | pamięć przy statystykach z CSV, 56 MB | 27 MB | **3 MB** |
 
-Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i zużywa mniej procesora oraz pamięci. Przy 4 wątkach Blood dorównuje albo wygrywa. Wszystkie pomiary, także te przegrane, i sposób ich powtórzenia są w [docs/szybkosc.md](docs/szybkosc.md).
+Na dużych plikach Sowa dzieli pracę między rdzenie, a Blood używa jednego i zużywa mniej procesora oraz pamięci. Przy 4 wątkach Blood dorównuje albo wygrywa. Wszystkie pomiary, także te przegrane, i sposób ich powtórzenia są w [docs/performance.md](docs/performance.md).
 
 ## W przeglądarce (WebAssembly)
 
-<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. [Jak to uruchomić](docs/przegladarka.md)
+<a name="gra-w-oknie-i-na-stronie"></a><a name="serwer-strony-w-sowie"></a>`sowa build --target wasm` buduje program, który w całości działa na stronie. Ten sam Tetris działa w oknie i w przeglądarce. [Jak to uruchomić](docs/browser.md)
 
 ## Dokumentacja
 
-- [Specyfikacja i kod](docs/specyfikacja.md): podział na `src/` i `impl/`, uprawnienia, co blokuje które zagrożenie.
-- [Zatwierdzanie](docs/zatwierdzanie.md): `sowa review`, `docs.lock`, CODEOWNERS i praca bez PR.
-- [Dowodzenie i testowanie](docs/dowodzenie-i-testowanie.md): `example`, `property` i `proof`, i czego nie zauważą.
-- [Biblioteki](docs/biblioteki.md): `sowa add` z gita i skąd pewność, że nikt biblioteki nie podmienił.
-- [Zasady i składnia](docs/zalozenia.md) oraz [gramatyka](docs/gramatyka.md) na jedną stronę.
-- [Kompilacja](docs/kompilacja.md): przez Rusta, `--native` i inne cele.
-- [Szybkość](docs/szybkosc.md) i [jak pisać szybkie programy](docs/optymalizacja-programow.md).
-- [Porównanie z innymi językami](docs/porownanie.md) i [przemyślenia](docs/przemyslenia.md): skąd te decyzje i co odrzuciliśmy.
+- [Specyfikacja i kod](docs/specification.md): podział na `src/` i `impl/`, uprawnienia, co blokuje które zagrożenie.
+- [Zatwierdzanie](docs/approval.md): `sowa review`, `docs.lock`, CODEOWNERS i praca bez PR.
+- [Opis PR](docs/pull-requests.md): co agent pokazuje człowiekowi i gdzie wkleja wynik Sowy.
+- [Dowodzenie i testowanie](docs/proving-and-testing.md): `example`, `property` i `proof`, i czego nie zauważą.
+- [Biblioteki](docs/libraries.md): `sowa add` z gita i skąd pewność, że nikt biblioteki nie podmienił.
+- [Zasady i składnia](docs/design.md) oraz [gramatyka](docs/grammar.md) na jedną stronę.
+- [Kompilacja](docs/compilation.md): przez Rusta, `--native` i inne cele.
+- [Szybkość](docs/performance.md) i [jak pisać szybkie programy](docs/optimizing-programs.md).
+- [Porównanie z innymi językami](docs/comparison.md) i [przemyślenia](docs/rationale.md): skąd te decyzje i co odrzuciliśmy.
 - [Kompilator](compiler/README.md): wszystkie polecenia i opcje.
 - [Kolorowanie składni w VS Code](editors/vscode/).
 

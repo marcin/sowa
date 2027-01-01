@@ -1,6 +1,6 @@
 # Gramatyka
 
-Składnia Sowy w jednym miejscu: znaki i wcięcia, deklaracje, instrukcje, wyrażenia i ich pierwszeństwo. Opis odpowiada temu, co dziś przyjmuje kompilator (`compiler/src/lexer.rs` i `parser.rs`). Znaczenie konstrukcji, czyli uprawnienia, warunki typów i dokumentacja, opisuje [zalozenia.md](zalozenia.md).
+Składnia Sowy w jednym miejscu: znaki i wcięcia, deklaracje, instrukcje, wyrażenia i ich pierwszeństwo. Opis odpowiada temu, co dziś przyjmuje kompilator (`compiler/src/lexer.rs` i `parser.rs`). Znaczenie konstrukcji, czyli uprawnienia, warunki typów i dokumentacja, opisuje [design.md](design.md).
 
 Zapis:
 
@@ -15,7 +15,7 @@ Zapis:
 - **Wcięcia** robi się spacjami. Tabulator to błąd. Blok to linie z większym wcięciem niż linia nad nim. Linia z mniejszym wcięciem musi wrócić dokładnie do wcięcia któregoś z otwartych bloków.
 - **Komentarz** to `//` do końca linii. Pusta linia i linia z samym komentarzem nic nie znaczą.
 - **Nazwa** zaczyna się literą albo `_`, a dalej ma litery, cyfry i `_`. Litery mogą być spoza ASCII, np. `α`.
-- **Liczby:** `42` to `Int`, a `12.50` bierze typ z miejsca, w którym stoi: `Money` albo `Float`, a bez tego `Float` (zob. [zalozenia.md](zalozenia.md#liczby-int-float-money)). Nie ma zapisu `1e3`, `0x10`, `.5` ani `1_000`.
+- **Liczby:** `42` to `Int`, a `12.50` bierze typ z miejsca, w którym stoi: `Money` albo `Float`, a bez tego `Float` (zob. [design.md](design.md#liczby-int-float-money)). Nie ma zapisu `1e3`, `0x10`, `.5` ani `1_000`.
 - **Tekst** to `"..."` w jednej linii, ze znakami specjalnymi `\n`, `\t`, `\r`, `\"` i `\\`.
 - **Html:** `html"<b>{name}</b>"` w jednej linii albo `html"` na końcu linii, a pod nim linie aż do linii, która po wcięciu zaczyna się od `"`. W `{...}` stoi wyrażenie. Wspólne wcięcie linii jest usuwane.
 - **Słowa kluczowe:** `fn`, `type`, `return`, `match`, `if`, `else`, `for`, `while`, `in`, `var`, `try`, `as`, `or`, `is`, `not`, `with`, `true`, `false`. Nie mogą być nazwami.
@@ -64,7 +64,7 @@ własność    = "property" wyr NL
 dowód       = "proof" wyr NL
 ```
 
-`desc`, `doc` i `why` muszą stać przed pierwszą instrukcją, a `example`, `property` i `proof` mogą stać w dowolnym miejscu, ale w tej kolejności. Które elementy wolno pisać w `src/`, które w `impl/`, a które w `tests/`, sprawdza kompilator (zob. [zalozenia.md](zalozenia.md#specyfikacja-i-kod)).
+`desc`, `doc` i `why` muszą stać przed pierwszą instrukcją, a `example`, `property` i `proof` mogą stać w dowolnym miejscu, ale w tej kolejności. Które elementy wolno pisać w `src/`, które w `impl/`, a które w `tests/`, sprawdza kompilator (zob. [design.md](design.md#specyfikacja-i-kod)).
 
 ## Instrukcje
 
@@ -126,14 +126,14 @@ proste      = liczba | tekst | html | "true" | "false" | nazwa | "[" [ wyr { ","
 
 Reguły, które łatwo przeoczyć:
 
-- **Porównania się nie łączą.** `a < b < c` to błąd składni. Pisze się `a < b && b < c` (zob. [zalozenia.md](zalozenia.md#typy-z-warunkami)).
+- **Porównania się nie łączą.** `a < b < c` to błąd składni. Pisze się `a < b && b < c` (zob. [design.md](design.md#typy-z-warunkami)).
 - **`not` obejmuje całe porównanie:** `not a == b` znaczy `not (a == b)`.
 - **Wartość pola w `with` sięga do przecinka.** `p with ok: p.n >= 0` znaczy `p with ok: (p.n >= 0)`. Przecinek kończy wartość tylko wtedy, gdy po nim stoi `nazwa:`, a w przeciwnym razie należy do otaczającego nawiasu. `with` z polami w kolejnych liniach działa tylko w nawiasach, bo poza nimi nowa linia kończy instrukcję.
 - **Po `or` stoi jedna wartość**, także z `not`, `-` albo `try` z przodu: `x as Int or -1`. Działanie, porównanie, `&&`, `||`, `is` i `with` wymagają nawiasu: `(x as Int or 0) + 1` albo `x as Int or (0 + 1)`. Bez nawiasu to błąd składni, który podaje oba zapisy. Kolejne `as … or` nawiasu nie potrzebuje: `a as Int or b as Int or 0` znaczy `a as Int or (b as Int or 0)`.
 - **`or` to nie lub logiczne.** Stoi tylko po `as Typ` i mówi, co zrobić, gdy zamiana się nie uda. Lub logiczne to `||`, a `a > 0 or b > 0` to błąd składni z podpowiedzią.
 - **`try` wiąże mocniej niż działania:** `try f(x) + 1` znaczy `(try f(x)) + 1`. Stoi tylko przed wywołaniem funkcji, także wbudowanej (`try parse_int(s)`), albo metody uprawnienia.
 - **Wywołać można tylko funkcję po nazwie albo metodę.** Lambdy w zmiennej nie wywołuje się przez `f(x)`. Lambda ma dokładnie jeden parametr.
-- **`biblioteka.funkcja(…)` wygląda jak metoda.** To wywołanie funkcji z biblioteki, gdy nazwa przed kropką stoi w `[libraries]` w `sowa.toml` (zob. [zalozenia.md](zalozenia.md#biblioteki)). Osobnej składni nie ma. Nazwa biblioteki może też stać przed typem i wariantem: `slownie.Currency`, `slownie.Eur`. Przed biblioteką w Ruście stoi jeszcze `rust.`: `rust.gzip.pack(data)`, `rust.gzip.NotGzip`.
+- **`biblioteka.funkcja(…)` wygląda jak metoda.** To wywołanie funkcji z biblioteki, gdy nazwa przed kropką stoi w `[libraries]` w `sowa.toml` (zob. [design.md](design.md#biblioteki)). Osobnej składni nie ma. Nazwa biblioteki może też stać przed typem i wariantem: `slownie.Currency`, `slownie.Eur`. Przed biblioteką w Ruście stoi jeszcze `rust.`: `rust.gzip.pack(data)`, `rust.gzip.NotGzip`.
 - **Argumenty mogą mieć nazwy:** `Line(name: "A", quantity: 1)`. Rekord i wariant z polami tworzy się tylko z nazwami pól.
 
 ## Propozycje do decyzji

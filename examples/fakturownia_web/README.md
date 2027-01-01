@@ -80,7 +80,7 @@ fakturownia_web/
 
 ## Czego jeszcze nie ma w specyfikacji
 
-Warianty z danymi, blok po `=>` i `[resources.test]` są już w [specyfikacji](../../docs/zalozenia.md). Przykład używa też rzeczy, których w niej jeszcze nie ma. Wszystkie są w [przemyslenia.md](../../docs/przemyslenia.md#aplikacja-webowa). Kompilator obsługuje je tak, jak opisuje [compiler/README.md](../../compiler/README.md#reguły-których-nie-ma-w-specyfikacji); to propozycje, a nie decyzje:
+Warianty z danymi, blok po `=>` i `[resources.test]` są już w [specyfikacji](../../docs/design.md). Przykład używa też rzeczy, których w niej jeszcze nie ma. Wszystkie są w [rationale.md](../../docs/rationale.md#aplikacja-webowa). Kompilator obsługuje je tak, jak opisuje [compiler/README.md](../../compiler/README.md#reguły-których-nie-ma-w-specyfikacji); to propozycje, a nie decyzje:
 
 - `match` na kilku wartościach i na liście segmentów, `_` w `match` (`route`),
 - literały `html"..."` z escapowaniem według miejsca,

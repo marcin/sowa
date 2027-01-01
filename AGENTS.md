@@ -3,32 +3,35 @@
 Projekt języka programowania na erę AI: specyfikacja, przykłady i najprostszy kompilator (`compiler/`, w Ruście) do Rusta, z `--native` od razu do kodu maszynowego, a testowo także do JavaScriptu dla Buna.
 
 Przed pracą przeczytaj:
-- docs/zalozenia.md – zasady i ustalona składnia (źródło prawdy)
-- docs/przemyslenia.md – uzasadnienia, odrzucone warianty, otwarte pytania
-- docs/przemyslenia2027.md – dalszy ciąg z 2027 roku, na razie propozycje
-- docs/zatwierdzanie.md – jak człowiek zatwierdza zmiany agenta (zatwierdzenie na końcu, sowa review, docs.lock, CODEOWNERS)
-- docs/specyfikacja.md – specyfikacja w src/ (pliki .sowa), kod w impl/ (.impl.sowa), testy w tests/ (.test.sowa), uprawnienia jako parametry
-- docs/biblioteki.md – biblioteki: `[libraries]` w sowa.toml, co jest publiczne, ograniczenia i plan
-- docs/optymalizacja-programow.md – jak od razu pisać szybkie programy w Sowie i jak mierzyć
-- docs/porownanie.md – porównanie z innymi językami
-- docs/ocena.md – ocena projektu i proponowany następny krok (prototyp checkera)
-- examples/*.sowa – przykłady; muszą być zgodne z docs/zalozenia.md
+- docs/design.md – zasady i ustalona składnia (źródło prawdy)
+- docs/rationale.md – uzasadnienia, odrzucone warianty, otwarte pytania
+- docs/rationale-2027.md – dalszy ciąg z 2027 roku, na razie propozycje
+- docs/approval.md – jak człowiek zatwierdza zmiany agenta (zatwierdzenie na końcu, sowa review, docs.lock, CODEOWNERS)
+- docs/pull-requests.md – jak opisać PR w projekcie i w bibliotece w Sowie: co ma przejrzeć człowiek i wynik `sowa check`, `sowa test` i `sowa review`
+- docs/specification.md – specyfikacja w src/ (pliki .sowa), kod w impl/ (.impl.sowa), testy w tests/ (.test.sowa), uprawnienia jako parametry
+- docs/libraries.md – biblioteki: `[libraries]` w sowa.toml, co jest publiczne, ograniczenia i plan
+- docs/optimizing-programs.md – jak od razu pisać szybkie programy w Sowie i jak mierzyć
+- docs/comparison.md – porównanie z innymi językami
+- docs/assessment.md – ocena projektu i proponowany następny krok (prototyp checkera)
+- examples/*.sowa – przykłady; muszą być zgodne z docs/design.md
 
 Zasady przy zmianach:
 - Kryterium nadrzędne: jak najmniej wiedzy potrzebnej człowiekowi do przeczytania kodu.
-- Nie wprowadzaj nowej składni w przykładach bez dopisania jej do zalozenia.md albo do otwartych pytań.
-- Decyzje odrzucone wraz z powodem zapisuj w przemyslenia.md.
+- Nie wprowadzaj nowej składni w przykładach bez dopisania jej do design.md albo do otwartych pytań.
+- Decyzje odrzucone wraz z powodem zapisuj w rationale.md.
 - W PR (opis, komentarze i raporty z CI) pisz tylko o tym, co się zmieniło. Nie wymieniaj projektów, plików ani sekcji „bez zmian”. Gdy raport nie ma zmian, nie dodawaj go wcale.
 - Dokumentacja jest po polsku.
-- Pliki i katalogi przykładów w `examples/` nazywaj po angielsku, np. `examples/server/src/parcels.sowa`. Opisy są na razie po polsku. Kiedyś przepiszemy je też na angielski.
-- Są dwa kompilatory: `compiler/` w Ruście (wzorzec) i `compiler-sowa/` w Sowie ([opis](compiler-sowa/docs/kompilator.md)). Mają dawać te same programy co do bajtu i te same komunikaty z `check` i `build`. Zmianę w jednym zrób też w drugim; pilnuje tego `compiler/tests/kompilator_w_sowie.rs` na macOS na Apple Silicon.
+- Pliki `.md` oraz pliki i katalogi przykładów w `examples/` nazywaj po angielsku, np. `docs/libraries.md` i `examples/server/src/parcels.sowa`. Treść jest na razie po polsku. Kiedyś przepiszemy ją też na angielski.
+- Są dwa kompilatory: `compiler/` w Ruście (wzorzec) i `compiler-sowa/` w Sowie ([opis](compiler-sowa/docs/compiler.md)). Mają dawać te same programy co do bajtu i te same komunikaty z `check` i `build`. Zmianę w jednym zrób też w drugim; pilnuje tego `compiler/tests/kompilator_w_sowie.rs` na macOS na Apple Silicon.
 - Pracuj we własnym worktree w `../sowa-worktree/<nazwa>` (obok głównego repo), a nie w katalogu tymczasowym ani w głównym repo: `git worktree add -b <gałąź> ../sowa-worktree/<nazwa> origin/main`. Cudzych worktree nie zmieniaj i nie usuwaj.
 
-W projektach w Sowie (np. examples/invoices):
+W projektach w Sowie (np. examples/invoices) i w bibliotekach z github.com/sowalang:
+- Opis PR pisz według docs/pull-requests.md: najpierw to, co ma przejrzeć człowiek, a niżej dosłowny wynik `sowa check`, `sowa test` i `sowa review --base main`. Po zmianie w kodzie odśwież go.
+- README każdej biblioteki linkuje do https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md. Gdy tworzysz bibliotekę albo zmieniasz taką, która tego linku nie ma, dodaj go.
 - Pracuj w jednym PR: zmieniaj `src/`, `impl/`, `tests/` i `docs/`, aż testy przejdą. Człowiek zatwierdza PR raz, gdy całość działa.
 - Po zatwierdzeniu PR zmieniaj już tylko `impl/` i dopisuj testy w `tests/`. Zmieniony albo usunięty test z `tests/`, a także zmiana w `src/`, `docs/`, `sowa.toml` albo `docs.lock` unieważnia zatwierdzenie (`sowa check --ci`).
 - Nie osłabiaj warunków w typach i w wynikach i nie zmieniaj ani nie usuwaj `example`, `property` i `proof` w `src/`, żeby przeszły testy. Zamiana `proof` na `property` to też osłabienie. To samo dotyczy testów, które już są w `tests/`. Popraw kod.
-- Kod w `impl/` pisz od razu według docs/optymalizacja-programow.md. Nie zmieniaj `src/` tylko dla szybkości.
+- Kod w `impl/` pisz od razu według docs/optimizing-programs.md. Nie zmieniaj `src/` tylko dla szybkości.
 - W `src/` trzymaj 1–3 przykłady, które tłumaczą funkcję. Przypadki brzegowe, naprawione błędy, scenariusze (`test`) i testy całego programu (`run_main`) dopisuj w `tests/`, a robocze testy, także funkcji prywatnych, w `impl/`.
 - Atrapy serwerów (`fake` w `[resources.test]`) i funkcje pomocnicze tylko do testów pisz w całości w `tests/`, np. w `tests/fakes.test.sowa`, a nie w `src/` ani `impl/`. Nową wypisz w opisie PR, bo człowiek ją czyta.
 - Gdy osłabienie specyfikacji jest naprawdę potrzebne, napisz w opisie PR dlaczego. `sowa review` i tak pokaże je na górze.

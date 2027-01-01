@@ -22,7 +22,7 @@ Wszystkie drogi dają to samo: te same wyniki testów i te same komunikaty, a ob
 
 Znany wyjątek to rekurencja bez końca. Bez rustc, także z `--native`, kończy się błędem programu „zbyt głęboka rekurencja”, a po rustc przepełnieniem stosu: na macOS z tym samym komunikatem, a na Linuksie i w programach z `Server`, `Files` albo `ExecutableFiles` z komunikatem systemu. Przepada wtedy tekst, który program wypisał, a który czekał jeszcze w buforze. Gdy taką rekurencję wywołają losowe dane, `sowa test --release` nie poda, dla której funkcji i jakich danych, a `sowa test` poda. Oba programy mają 512 MB stosu, więc rekurencja, która mieści się w `sowa run`, mieści się też w gotowym programie (sprawdzone na 100 000 poziomów).
 
-Bez rustc program działa na runtime wkompilowanym w `sowa`. Przy rustc ten sam runtime jest gotową biblioteką, także wbudowaną w `sowa`, w trzech odmianach: `unwind` dla programów z `Server`, `abort` dla pozostałych i `mini` dla programów na macOS bez `Server`, `Files` i `ExecutableFiles`, które nie zawierają biblioteki standardowej Rusta. Każda funkcja Sowy to osobny plik Rusta, a rustc (`-O -C incremental`) pamięta wynik dla każdego pliku i po zmianie kompiluje tylko to, co się zmieniło. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje runtime. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [porownanie.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/comparison.md#skąd-wynik).
+Bez rustc program działa na runtime wkompilowanym w `sowa`. Przy rustc ten sam runtime jest gotową biblioteką, także wbudowaną w `sowa`, w trzech odmianach: `unwind` dla programów z `Server`, `abort` dla pozostałych i `mini` dla programów na macOS bez `Server`, `Files` i `ExecutableFiles`, które nie zawierają biblioteki standardowej Rusta. Każda funkcja Sowy to osobny plik Rusta, a rustc (`-O -C incremental`) pamięta wynik dla każdego pliku i po zmianie kompiluje tylko to, co się zmieniło. Gdy `rustc` ma inną wersję niż ta, którą zbudowano `sowa`, pierwsze budowanie w projekcie trwa ok. 3 s dłużej, bo kompiluje runtime. Program nie zawiera nazw funkcji; do profilowania zostawia je `SOWA_SYMBOLS=1`. Szczegóły są w [compiler/README.md](../compiler/README.md). Szybkość programu zależy od kodu, który generuje Sowa: typy Rusta, przenoszenie ostatniego odczytu i zmiana w miejscu. Opis jest w [comparison.md z ttfx_decrypt](../examples/ttfx_decrypt/docs/comparison.md#skąd-wynik).
 
 ## Pętla „zmiana → test”
 
@@ -108,7 +108,7 @@ Największa różnica jest w serwerze todobackend, gdy lista ma 1000 zadań: odh
 
 ## Kompilator w Sowie
 
-[compiler-sowa](../compiler-sowa/docs/kompilator.md) to drugi kompilator, napisany w Sowie. Umie `check` i `build`, na razie tylko na macOS na Apple Silicon. Buduje sam siebie, a programy z niego są takie same co do bajtu jak po `sowa build --native`, więc działają tak samo szybko. Wolniejsza jest tylko kompilacja.
+[compiler-sowa](../compiler-sowa/docs/compiler.md) to drugi kompilator, napisany w Sowie. Umie `check` i `build`, na razie tylko na macOS na Apple Silicon. Buduje sam siebie, a programy z niego są takie same co do bajtu jak po `sowa build --native`, więc działają tak samo szybko. Wolniejsza jest tylko kompilacja.
 
 Czas całego polecenia (Apple M3 Ultra, 2026-12-30, najkrótszy z 9, a dla `compiler-sowa` z 3 uruchomień):
 
@@ -131,19 +131,19 @@ Program z `sowa build` i `run --release` sam dzieli długie pętle między rdzen
 Może to robić, bo funkcja bez uprawnień niczego nie zmienia poza swoimi zmiennymi. Obroty pętli wiąże więc tylko to, co przechodzi w zmiennych z jednego do drugiego. Pętlę, która tylko dopisuje do listy, tekstu albo sumy, wystarczy pociąć na kawałki i skleić wyniki. Gdy zmienna zależy od poprzedniego obrotu, kawałek zgaduje jej wartość, a program potem sprawdza, czy zgadł. Zły kawałek i kawałek z błędem liczy jeszcze raz po kolei.
 
 - Pętla zaczyna na jednym rdzeniu. Program mierzy pierwsze obroty i dzieli resztę dopiero wtedy, gdy się to opłaca. Liczba wątków zależy od ilości pracy: najwyżej tyle, ile jest rdzeni, i nie więcej niż 20.
-- Pętla, która używa uprawnienia, zostaje na jednym rdzeniu. Zapytania `Http` można wysyłać po kilka naraz przez [`threads.map`](zalozenia.md#wątki). Program z `Server` nie dzieli żadnej: rdzenie są tam dla wielu zapytań, a nie dla jednego.
+- Pętla, która używa uprawnienia, zostaje na jednym rdzeniu. Zapytania `Http` można wysyłać po kilka naraz przez [`threads.map`](design.md#wątki). Program z `Server` nie dzieli żadnej: rdzenie są tam dla wielu zapytań, a nie dla jednego.
 - Drugie przyspieszenie działa także na jednym rdzeniu i w programie z `Server`. Gdy funkcja buduje listę, a program raz po niej przechodzi, kompilator łączy obie pętle i listy nie ma w pamięci.
 - **Kawałki tekstu to pozycje.** `split` nie kopiuje tekstu ani nie liczy właścicieli każdego kawałka, więc wątki czytają jedną listę i nic do niej nie zapisują.
 - **Szukanie znaku w dużym tekście** (`contains` z jednym znakiem, od 2 MB) dzieli się między 6 wątków. Najpierw jeden wątek sprawdza początek, bo znak często jest blisko.
 - **Zwolniona pamięć nie przeszkadza innym wątkom.** Procesor przekazuje pamięć między rdzeniami po 128 bajtów. Gdy jeden wątek zapisuje tuż obok danych, które czytają inne, wszystkie zwalniają. Ostatnio zwolnione bloki leżą zwykle obok świeżych danych, więc na czas pętli zostają u wątku programu, a pozostałe dostają dalsze. Wcześniej ten sam program na tym samym pliku działał 26 albo 52 ms, zależnie od długości swojej ścieżki.
-- **Duży plik czytany kawałkami.** Pętla po [`files.chunks()`](zalozenia.md#terminal-i-pliki) sama się nie dzieli, bo używa uprawnienia, ale dzielą się pętle w funkcjach, które dostają kawałek. Sam odczyt dużego kawałka też robi kilka wątków. Kawałki rosną (64 KB, 2 MB, potem po 4 MB), więc krótki plik i program, który kończy po pierwszym wierszu, nie czekają. `to_text` na dużym kawałku nie kopiuje go, tylko sprawdza, czy to poprawne UTF-8.
+- **Duży plik czytany kawałkami.** Pętla po [`files.chunks()`](design.md#terminal-i-pliki) sama się nie dzieli, bo używa uprawnienia, ale dzielą się pętle w funkcjach, które dostają kawałek. Sam odczyt dużego kawałka też robi kilka wątków. Kawałki rosną (64 KB, 2 MB, potem po 4 MB), więc krótki plik i program, który kończy po pierwszym wierszu, nie czekają. `to_text` na dużym kawałku nie kopiuje go, tylko sprawdza, czy to poprawne UTF-8.
 - `sowa run`, `sowa test` i `--native` nie dzielą pętli.
 
 Ceną jest praca procesora i pamięć. Na M3 Ultra (28 rdzeni) `stats` na pliku 56 MB trwa 26 ms, a na jednym rdzeniu 62 ms, ale wszystkie rdzenie razem pracują 82 ms. Kto płaci za czas procesora albo uruchamia wiele programów naraz, może ustawić `SOWA_THREADS=1`.
 
 Budowanie od zera też trwa dłużej, bo podzielona pętla to więcej kodu: bmd 0,96 s zamiast 0,80 s, bcsv 0,65 s zamiast 0,47 s. Po zmianie jednej funkcji różnica jest mała (bmd 0,42 zamiast 0,39 s).
 
-Pomiary są z 30 i 31 grudnia 2026. Działanie jest opisane w [compiler/README.md](../compiler/README.md#pętle-równoległe), a to, jak pisać pętle, które się dzielą, w [optymalizacja-programow.md](optymalizacja-programow.md#pętle-które-dzielą-się-między-rdzenie).
+Pomiary są z 30 i 31 grudnia 2026. Działanie jest opisane w [compiler/README.md](../compiler/README.md#pętle-równoległe), a to, jak pisać pętle, które się dzielą, w [optimizing-programs.md](optimizing-programs.md#pętle-które-dzielą-się-między-rdzenie).
 
 ## Pętle po listach
 
@@ -159,7 +159,7 @@ Program oszczędza też pamięć. `xs + xs` rośnie w miejscu, gdy nikt inny tej
 
 `sowa run`, `sowa test` i `--native` tego nie robią. Ile to daje w całym programie, widać w [grze niżej](#okno-doom).
 
-Jednej rzeczy trzeba pilnować samemu: lista zmienia się w miejscu tylko wtedy, gdy nikt inny jej nie trzyma ([przykład](optymalizacja-programow.md#listy-i-rekordy)). W grze niżej zmiana w jednej funkcji skróciła start z 51 do 25 ms.
+Jednej rzeczy trzeba pilnować samemu: lista zmienia się w miejscu tylko wtedy, gdy nikt inny jej nie trzyma ([przykład](optimizing-programs.md#listy-i-rekordy)). W grze niżej zmiana w jednej funkcji skróciła start z 51 do 25 ms.
 
 ## Okno: gra Tetris
 
@@ -187,7 +187,7 @@ Jedna klatka, czyli ruch gry i złożenie całego obrazu od nowa, zajmuje proces
 | start: wczytanie mapy i tekstur | 4,6 ms | 7,2 ms |
 | pamięć | 8 MB | 8–9 MB |
 
-Ten sam obraz program w Bloodzie rysuje w 0,115 ms, startuje w 5,1 ms i zajmuje 8 MB. Całe porównanie jest w [porownanie.md](https://github.com/sowalang/doom/blob/main/docs/porownanie.md).
+Ten sam obraz program w Bloodzie rysuje w 0,115 ms, startuje w 5,1 ms i zajmuje 8 MB. Całe porównanie jest w [comparison.md](https://github.com/sowalang/doom/blob/main/docs/comparison.md).
 
 ## Starsze pomiary
 
@@ -255,7 +255,7 @@ Tych dróg, poza WebAssembly i własnym asemblerem, nie mierzono. Oceny pochodz�
 | Cel | Program | Kompilacja | Nakład | Co daje Sowie |
 |---|---|---|---|---|
 | **C** (tcc w pracy, clang na wydanie) | jak Rust (clang też używa LLVM) | tcc: dziesiątki ms | drugi generator i runtime w C; pamięć i granice tablic sprawdza sam generator | jedna droga do pracy i do wydania; tak kompilują Koka i Lean, z tym samym modelem pamięci co Sowa (liczenie referencji i zmiana w miejscu) |
-| **WebAssembly** (wasmtime, przeglądarka, Bun) | ok. 2 razy wolniej niż natywnie na jednym wątku ([pomiar](#webassembly)) | jak Rust | mały: obecny Rust z `--target wasm32-wasip1` | **zrobione** jako `sowa build --target wasm`, dla programów bez bazy i sieci; dalej: piaskownica dla [kodu użytkowników](przemyslenia.md#kod-użytkowników) |
+| **WebAssembly** (wasmtime, przeglądarka, Bun) | ok. 2 razy wolniej niż natywnie na jednym wątku ([pomiar](#webassembly)) | jak Rust | mały: obecny Rust z `--target wasm32-wasip1` | **zrobione** jako `sowa build --target wasm`, dla programów bez bazy i sieci; dalej: piaskownica dla [kodu użytkowników](rationale.md#kod-użytkowników) |
 | **QBE** | ok. 70% szybkości LLVM | bardzo szybka | średni | mały backend bez zależności; nie ma Windowsa |
 | **LLVM IR bezpośrednio** | jak teraz | oszczędza tylko front rustc (ok. 0,5 s) | największy | w praktyce nic ponad Rusta |
 | **Zig** (kod Zig albo `zig cc`) | jak C | średnia | jak C | łatwa kompilacja pod inne systemy |
@@ -285,7 +285,7 @@ Gry w Chrome 159 na tym samym komputerze: [tasman](https://github.com/sowalang/t
 Poniższe zmiany dotyczą kompilatora, a nie języka:
 
 1. **`sowa test` bez `codegen-units=1`.** Zrobione. `build` też go już nie używa.
-2. **Cranelift w `sowa test`.** Nieaktualne: `sowa test` działa bez rustc. Powód jest w [przemyslenia.md](przemyslenia.md).
+2. **Cranelift w `sowa test`.** Nieaktualne: `sowa test` działa bez rustc. Powód jest w [rationale.md](rationale.md).
 3. **Pomiar WebAssembly.** Zrobione, razem z `sowa build --target wasm`. Wynik jest [wyżej](#webassembly).
 4. **Backend C na później.** Mniej potrzebny, odkąd w pracy nie ma rustc. Zostaje jako droga do szybszego wydania (clang zamiast rustc).
 5. **Usunięcie `--bun`.** Backend jest przestarzały (Deprecated): nie dostaje nowych funkcji, a program, który ich używa, z `--bun` się nie kompiluje. Jego zaletą była szybka pętla testów. Teraz `sowa test` jest szybszy i nie potrzebuje Buna.

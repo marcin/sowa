@@ -1,6 +1,6 @@
 # Dowodzenie i testowanie
 
-Jak Sowa sprawdza, że kod robi to, co obiecuje specyfikacja. Dokładne reguły i składnia są w [zalozenia.md](zalozenia.md#dowody-proof), a odrzucone warianty w [przemyslenia.md](przemyslenia.md#proof-trzeci-rodzaj-sprawdzenia-2026-12-30).
+Jak Sowa sprawdza, że kod robi to, co obiecuje specyfikacja. Dokładne reguły i składnia są w [design.md](design.md#dowody-proof), a odrzucone warianty w [rationale.md](rationale.md#proof-trzeci-rodzaj-sprawdzenia-2026-12-30).
 
 ## Trzy metody
 
@@ -40,7 +40,7 @@ błąd: src/discount.sowa:5: nie umiem udowodnić, że zawsze apply_discount(tot
 
 ## `example`: jeden przypadek
 
-Kompilator liczy obie strony i je porównuje. Przykład jest zarazem dokumentacją: najszybciej pokazuje, co funkcja robi. Dlatego przy funkcji stoją 1–3 przykłady, a przypadki brzegowe i naprawione błędy w [`tests/`](zalozenia.md#testy-w-tests).
+Kompilator liczy obie strony i je porównuje. Przykład jest zarazem dokumentacją: najszybciej pokazuje, co funkcja robi. Dlatego przy funkcji stoją 1–3 przykłady, a przypadki brzegowe i naprawione błędy w [`tests/`](design.md#testy-w-tests).
 
 Słabość: kod można dopasować do przykładu, choćby przez `if total == 200`.
 
@@ -158,7 +158,7 @@ Lean, Rocq (dawniej Coq), Isabelle i Agda służą do dowodów matematycznych. C
 | gdy się nie uda | dopisuje się kolejne kroki | zmienia się kod, typ albo `proof` na `property` |
 | czemu trzeba ufać | małemu jądru, które sprawdza każdy krok | całemu solverowi |
 
-Ostatni wiersz to słabość Sowy: nie zapisuje dowodu, który dałoby się sprawdzić osobno. Dlatego `sowa test` liczy `proof` także na losowych danych, a runtime dalej sprawdza warunki typów. Jak sprawdzany był sam solver, opisują [przemyślenia](przemyslenia.md#proof-trzeci-rodzaj-sprawdzenia-2026-12-30).
+Ostatni wiersz to słabość Sowy: nie zapisuje dowodu, który dałoby się sprawdzić osobno. Dlatego `sowa test` liczy `proof` także na losowych danych, a runtime dalej sprawdza warunki typów. Jak sprawdzany był sam solver, opisują [przemyślenia](rationale.md#proof-trzeci-rodzaj-sprawdzenia-2026-12-30).
 
 ## TODO: droga do pełnych dowodów
 
@@ -198,7 +198,7 @@ Gotowe, gdy celowy błąd w solverze nie może już dać fałszywego dowodu, tyl
 Do dowodu o pętli potrzebny jest niezmiennik: zdanie prawdziwe przed pętlą i po każdym obrocie.
 
 - [ ] Kompilator sam szuka prostych niezmienników: `net >= 0`, `i <= len(xs)`, `net` to suma z dotychczasowych elementów.
-- [ ] Gdy nie znajdzie, agent dopisuje niezmiennik w `impl/`. Zły niezmiennik nic nie psuje, bo kompilator też go sprawdza. To nowa składnia, wcześniej [odrzucona](przemyslenia.md#proof-trzeci-rodzaj-sprawdzenia-2026-12-30), bo utrudnia czytanie kodu. Do decyzji: czy wolno jej użyć, jeśli stoi tylko w `impl/`.
+- [ ] Gdy nie znajdzie, agent dopisuje niezmiennik w `impl/`. Zły niezmiennik nic nie psuje, bo kompilator też go sprawdza. To nowa składnia, wcześniej [odrzucona](rationale.md#proof-trzeci-rodzaj-sprawdzenia-2026-12-30), bo utrudnia czytanie kodu. Do decyzji: czy wolno jej użyć, jeśli stoi tylko w `impl/`.
 
 Gotowe, gdy `property totals(lines).net == sum(lines.map(l => line_net(l)))` można zamienić na `proof`.
 

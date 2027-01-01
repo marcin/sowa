@@ -37,7 +37,7 @@ W bmd tak liczone są identyfikatory nagłówków. Plik 114 MB zamieniał się w
 
 ## Pętle, które dzielą się między rdzenie
 
-Program z `sowa build` [sam dzieli długie pętle](kompilacja.md#pętle-na-wielu-rdzeniach). Pętla się nadaje, gdy:
+Program z `sowa build` [sam dzieli długie pętle](compilation.md#pętle-na-wielu-rdzeniach). Pętla się nadaje, gdy:
 
 - jest w funkcji bez uprawnień,
 - w każdym obrocie robi coś większego: woła funkcję programu albo ma w sobie drugą pętlę,
@@ -74,11 +74,11 @@ W bmd numeracja nagłówków w tej samej pętli co HTML dawała 14,8 ms na pliku
 
 ### Zwykła pętla czy `threads.map`
 
-Przy samych obliczeniach wybierz zwykłą pętlę. Korzysta z tych samych wątków co [`threads.map`](zalozenia.md#wątki) i nie potrzebuje uprawnienia: ta sama praca na tekstach trwa w obu 18 ms, a na jednym rdzeniu 176 ms. `threads.map` jest potrzebne, gdy program ma wysłać wiele zapytań `Http` naraz.
+Przy samych obliczeniach wybierz zwykłą pętlę. Korzysta z tych samych wątków co [`threads.map`](design.md#wątki) i nie potrzebuje uprawnienia: ta sama praca na tekstach trwa w obu 18 ms, a na jednym rdzeniu 176 ms. `threads.map` jest potrzebne, gdy program ma wysłać wiele zapytań `Http` naraz.
 
 ## Duże pliki
 
-**Czytaj kawałkami i licz od razu.** `files.read(path)` trzyma w pamięci cały plik. Pętla po [`files.chunks(path)`](zalozenia.md#terminal-i-pliki) daje po kilka MB całych linii. Policz z kawałka to, co potrzebne, dodaj do wyniku i zapomnij kawałek:
+**Czytaj kawałkami i licz od razu.** `files.read(path)` trzyma w pamięci cały plik. Pętla po [`files.chunks(path)`](design.md#terminal-i-pliki) daje po kilka MB całych linii. Policz z kawałka to, co potrzebne, dodaj do wyniku i zapomnij kawałek:
 
 ```
 fn count_all(path: String, files: Files) -> Int | NotText | FileError
