@@ -305,7 +305,7 @@ Działa to w Chrome i Edge od wersji 137, w Firefoksie od 153 i w Safari od 27. 
 - [docs/zalozenia.md](docs/zalozenia.md): zasady i ustalona składnia.
 - [docs/dowodzenie-i-testowanie.md](docs/dowodzenie-i-testowanie.md): `example`, `property` i `proof`: jak działają, czego nie zauważą i co wybrać.
 - [docs/gramatyka.md](docs/gramatyka.md): gramatyka na jedną stronę: wcięcia, deklaracje, instrukcje i pierwszeństwo operatorów.
-- [docs/biblioteki.md](docs/biblioteki.md): jak zrobić bibliotekę i jak jej użyć, co działa dziś i co jest w planie.
+- [docs/biblioteki.md](docs/biblioteki.md): wszystko o bibliotekach. Jak pobrać bibliotekę z gita, jak zrobić i wydać własną, skąd pewność, że nikt jej nie podmienił, i co jest w planie.
 - [docs/przemyslenia.md](docs/przemyslenia.md): skąd te decyzje, odrzucone warianty, otwarte pytania, podobne projekty.
 - [docs/porownanie.md](docs/porownanie.md): tabele porównawcze z popularnymi językami i z językami ery AI.
 - [docs/kompilacja.md](docs/kompilacja.md): kompilacja przez Rusta, własny kompilator (`--native`) i przestarzały (Deprecated) JS dla Buna, ich czasy, Cranelift i inne możliwe cele.
