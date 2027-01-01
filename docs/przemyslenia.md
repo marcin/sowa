@@ -868,10 +868,10 @@ Atrapa serwera miała sygnaturę w `src/`, a ciało w `impl/`, tak jak każda fu
 - **Sygnatura w `src/`, ciało w `impl/` z właścicielem w CODEOWNERS (tak było):** kod testowy wygląda jak kod programu, a każda atrapa potrzebuje wyjątku w CODEOWNERS i w `.gitattributes`. W `tests/` wyjątek nie jest potrzebny, bo zmiana testu i tak wymaga zgody.
 - **Dopisek w nazwie, np. `_fake`, albo słowo przed `fn`:** kompilator nie pilnuje nazwy, a nowe słowo to kolejna rzecz do nauczenia. Katalog `tests/` każdy już zna.
 - **Sygnatura w `src/`, ciało w `tests/`:** specyfikacja dalej opisywałaby coś, czego w programie nie ma, a jedną atrapę czytałoby się w dwóch plikach.
-- **Atrapa prosto z biblioteki (`fake = "pg.fake"`):** biblioteka nie zna zapytań aplikacji. Aplikacja ma w `tests/` swoją funkcję, która woła `pg.fake` z listą odpowiedzi.
+- **Atrapa prosto z biblioteki (`fake = "postgres.fake"`):** biblioteka nie zna zapytań aplikacji. Aplikacja ma w `tests/` swoją funkcję, która woła `postgres.fake` z listą odpowiedzi.
 - **Typy w `tests/`:** na razie żaden test ich nie potrzebował.
 
-Koszt: biblioteka z atrapą w `impl/` nie przechodzi `sowa check`, więc [pg](https://github.com/sowalang/pg) działa od wersji 1.0.1.
+Koszt: biblioteka z atrapą w `impl/` nie przechodzi `sowa check`, więc [postgres](https://github.com/sowalang/postgres) działa od wersji 2.0.1.
 
 ## Opis błędu w `sowa run` (2026-12-30)
 
@@ -1056,7 +1056,7 @@ Koszty:
 
 ## PostgreSQL i `Tcp` (2027-01-01)
 
-Biblioteka [pg](https://github.com/sowalang/pg) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/pg/blob/main/docs/porownanie.md).
+Biblioteka [postgres](https://github.com/sowalang/postgres) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/postgres/blob/main/docs/porownanie.md).
 
 Odrzucone:
 
@@ -1065,6 +1065,8 @@ Odrzucone:
 - **Własny TLS w Sowie:** kryptografię i listę zaufanych urzędów ma już system i to on ją poprawia.
 - **Połączenie bez TLS z opcją w `sowa.toml`:** hasło albo dane poszłyby otwartym tekstem przez jedno słowo w pliku. Sieć prywatna nie jest wyjątkiem, zob. otwarte pytania.
 - **Hasło w `url`:** trafiłoby do repozytorium.
+- **Nazwa `pg` (wersje 1.0.0 i 1.0.1):** skrót trzeba znać, a `postgres.query(…)` rozumie każdy. Tak samo nazywają się [klienty innych usług](biblioteki.md#jak-wydać).
+- **`postgres_client`:** taka biblioteka prawie zawsze jest klientem, więc dopisek niczego nie mówi. Ma go rzadszy przypadek, serwer.
 - **Wiele wierszy przez `insert … select unnest(…)`:** ponad dwa razy wolniej niż `COPY`, którego używa `insert_all`.
 - **Wyniki w formacie binarnym:** liczby czyta się szybciej, ale każdy typ PostgreSQL trzeba by dekodować osobno, a nieznany byłby błędem. W formacie tekstowym każdy typ jest czytelny, a JSON powstaje przez kopiowanie.
 - **`send` zamiast `push` i `ask`:** nazwa nie mówi, czy program czeka na odpowiedź.

@@ -1,9 +1,9 @@
-# pg
+# postgres
 
 Biblioteka w języku [Sowa](https://github.com/marcin/sowa): klient bazy PostgreSQL. Cały protokół jest napisany w Sowie: logowanie, zapytania, transakcje i hurtowe wstawianie. W małych zapytaniach i JSON-ie jest w czołówce sterowników, a milion wierszy czyta wolniej niż najlepsze ([pomiary](docs/porownanie.md)). Przykładowy program: [tasks](https://github.com/marcin/sowa/tree/main/examples/tasks).
 
 ```sh
-sowa add https://github.com/sowalang/pg
+sowa add https://github.com/sowalang/postgres
 ```
 
 ## Jak użyć
@@ -12,7 +12,7 @@ sowa add https://github.com/sowalang/pg
 
 ```toml
 [resources]
-db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", login_env = "DB_LOGIN", only = ["pg"] }
+db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", login_env = "DB_LOGIN", only = ["postgres"] }
 ```
 
 `DB_LOGIN` to zmienna środowiskowa z tekstem `użytkownik:hasło`. Program łączy się przy pierwszym zapytaniu.
@@ -22,14 +22,14 @@ type Person
   id: Int
   name: String
 
-type PeopleError = pg.QueryFailed | TcpError | BadRow
+type PeopleError = postgres.QueryFailed | TcpError | BadRow
 
 fn people(city: String, db: Tcp) -> List<Person> | PeopleError
-  rows = try pg.query("select id, name from people where city = $1", [city], db)
-  return pg.json(rows) as List<Person> or return BadRow
+  rows = try postgres.query("select id, name from people where city = $1", [city], db)
+  return postgres.json(rows) as List<Person> or return BadRow
 ```
 
-Wartości idą osobno od SQL, więc nie zmienią jego treści. Wszystkie funkcje opisuje [src/pg.sowa](src/pg.sowa).
+Wartości idą osobno od SQL, więc nie zmienią jego treści. Wszystkie funkcje opisuje [src/postgres.sowa](src/postgres.sowa).
 
 | Chcę | Funkcja |
 |---|---|
@@ -54,8 +54,8 @@ Atrapa stoi w `tests/`, bo to kod tylko do testów:
 ```
 // tests/fakes.test.sowa
 fn test_db(sent: Bytes) -> Bytes
-  return pg.fake(sent, [
-    pg.Answer(sql: "select id, name from people where city = $1", values: ["Kraków"], columns: ["id", "name"], rows: [[1, "Jan"]]),
+  return postgres.fake(sent, [
+    postgres.Answer(sql: "select id, name from people where city = $1", values: ["Kraków"], columns: ["id", "name"], rows: [[1, "Jan"]]),
   ])
 ```
 

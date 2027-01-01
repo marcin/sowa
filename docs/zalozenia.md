@@ -679,7 +679,7 @@ fn main(db: Db, clock: Clock, mail: Mailer)
   ksef = { type = "Http", url = "https://ksef.example/api", only = ["ksef"] }
   ```
 
-  - `"ksef"` to `src/ksef.sowa` i `impl/ksef.impl.sowa`, a moduł w katalogu to np. `"tax/rate"`. Biblioteka jest jednym modułem i ma nazwę z `[libraries]`, np. `only = ["pg"]`. Moduł, którego nie ma, to błąd.
+  - `"ksef"` to `src/ksef.sowa` i `impl/ksef.impl.sowa`, a moduł w katalogu to np. `"tax/rate"`. Biblioteka jest jednym modułem i ma nazwę z `[libraries]`, np. `only = ["postgres"]`. Moduł, którego nie ma, to błąd.
   - Przekazać zasób dalej może każdy. `main` woła `send(invoice, ksef)`, choć nie ma go na liście, ale `ksef.post(...)` w `main` albo w `impl/orders.impl.sowa` to błąd kompilacji.
   - Reguła dotyczy tego jednego zasobu, a nie typu. Drugi `Http` ma swoją listę albo żadnej.
   - `only` nie pilnuje, co moduł z listy wysyła. Zmniejsza liczbę plików, które trzeba pod tym kątem przeczytać.
@@ -691,16 +691,16 @@ Listy „który plik może mieć jakie uprawnienia” nie trzeba prowadzić. Pok
 
 #### Połączenie z serwerem: `Tcp`
 
-`Tcp` służy do pisania bibliotek, które rozmawiają z serwerem jego własnym protokołem. Aplikacja zwykle tylko przekazuje go bibliotece, np. [pg](https://github.com/sowalang/pg):
+`Tcp` służy do pisania bibliotek, które rozmawiają z serwerem jego własnym protokołem. Aplikacja zwykle tylko przekazuje go bibliotece, np. [postgres](https://github.com/sowalang/postgres):
 
 ```toml
 [resources]
-db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", login_env = "DB_LOGIN", only = ["pg"] }
+db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", login_env = "DB_LOGIN", only = ["postgres"] }
 ```
 
 ```
-fn count_people(db: Tcp) -> Int | pg.QueryFailed | TcpError
-  return (try pg.query("select id from people", [], db)).count
+fn count_people(db: Tcp) -> Int | postgres.QueryFailed | TcpError
+  return (try postgres.query("select id from people", [], db)).count
 ```
 
 - **`url`** ma nazwę protokołu, serwer i port, a dalej to, co czyta biblioteka. Hasła tu nie ma: **`login_env`** wskazuje zmienną środowiskową z tekstem `użytkownik:hasło`.
@@ -764,7 +764,7 @@ Reguły:
 - **Każdy przykład dostaje świeże zasoby.** Pusta baza i zegar ustawiony na `now`, także dla każdego przypadku w `property` i `proof`. Przykłady nie zależą od siebie ani od kolejności, więc `FV/2026/0001` jest zawsze pierwszym numerem.
 - **Przykład może mieć kilka linii.** Samo słowo `example`, a pod nim blok z wcięciem, jak przy `desc`. Linia, która nie jest przypisaniem, jest sprawdzeniem, a test przechodzi, gdy wszystkie są prawdziwe. `try` przy błędzie kończy test porażką i pokazuje ten błąd. Tak samo działa blok `sowa` w `.md`. Limit długości to `example_lines`.
 - **Atrapa zewnętrznego serwera to czysta funkcja.** `fake = "ksef_fake"` wskazuje funkcję z `tests/` bez uprawnień: `fn ksef_fake(req: HttpRequest) -> HttpResponse`. Jest czysta, więc to samo zapytanie daje zawsze tę samą odpowiedź. Dla `Tcp` to `fn db_fake(sent: Bytes) -> Bytes`: dostaje bajty wysłane do serwera, a zwraca jego odpowiedź.
-- **Atrapa stoi w całości w `tests/`**, np. w `tests/fakes.test.sowa`, bo to [kod tylko do testów](#funkcje-tylko-do-testów). W `src/` albo `impl/` to błąd kompilacji. Gdy biblioteka ma gotową atrapę, np. `pg.fake`, funkcja w `tests/` ją woła.
+- **Atrapa stoi w całości w `tests/`**, np. w `tests/fakes.test.sowa`, bo to [kod tylko do testów](#funkcje-tylko-do-testów). W `src/` albo `impl/` to błąd kompilacji. Gdy biblioteka ma gotową atrapę, np. `postgres.fake`, funkcja w `tests/` ją woła.
 - **Człowiek czyta atrapę.** Zapisuje ona założenia o cudzym serwerze, a testy przechodzą tylko wobec tych założeń. Atrapa, która wszystko przyjmuje, ułatwiłaby agentowi testy, więc `sowa review` wymienia każdą nową i zmienioną, a po zatwierdzeniu PR jej zmiana wymaga zgody.
 - **Te same nazwy i typy co w `[resources]`.** Zasób testowy innego typu to błąd kompilacji. Brak zasobu testowego to błąd tylko wtedy, gdy potrzebuje go jakiś przykład. `Terminal` bez wpisu ma w testach puste argumenty i wejście, `Window`, `Speaker` i `Threads` wpisu nie mają nigdy, a `Clock` i `Random` potrzebują `now` i `seed`, żeby wynik był zawsze ten sam.
 - **Biblioteka ma tylko `[resources.test]`.** Jej przykłady i testy potrzebują uprawnień, ale w programie dostaje je od aplikacji.
@@ -953,7 +953,7 @@ fn label(total: Money(α >= 0 && α <= 999999999), code: String) -> String
 
 - Bibliotekę z gita dodaje `sowa add ADRES [WERSJA]`. W `sowa.toml` powstaje linia `iban = { git = "https://github.com/sowalang/iban", version = "1.0.0", hash = "sha384-…" }`, a źródła trafiają do `libs/iban/` w repozytorium aplikacji. Kompilator za każdym razem porównuje je z hashem. Sieci używa tylko `sowa add` i `sowa check --ci`, które pobiera wersję jeszcze raz i porównuje ([biblioteki.md](biblioteki.md#skąd-pewność-że-nikt-nie-podmienił-biblioteki)).
 - Publiczne są tylko funkcje i typy z jednego pliku: `src/<nazwa>.sowa`. Nie ma słowa `pub`.
-- Biblioteka nie ma własnych uprawnień. Może wziąć w parametrze `Http`, `Tcp` albo `Clock`, a wtedy aplikacja przekazuje jej swój zasób, np. `pg.query(sql, values, db)`. Funkcja bez uprawnienia w sygnaturze jest czysta.
+- Biblioteka nie ma własnych uprawnień. Może wziąć w parametrze `Http`, `Tcp` albo `Clock`, a wtedy aplikacja przekazuje jej swój zasób, np. `postgres.query(sql, values, db)`. Funkcja bez uprawnienia w sygnaturze jest czysta.
 - Do własnego typu wpisuje się cały typ z biblioteki, a nie pojedynczy wariant. `to_string` i JSON pomijają nazwę biblioteki.
 - Nazwa biblioteki w Sowie jest w aplikacji zajęta: nie może tak się nazywać zmienna, parametr ani katalog w `src/`.
 - Gdy nazwę biblioteki ma już katalog albo inna biblioteka, nadaje się jej w aplikacji inną: `sales_lib = { path = "../sales", name = "sales" }`. W kodzie `sales.total(x)` jest wtedy z katalogu, a `sales_lib.total(x)` z biblioteki. Bez konfliktu inna nazwa to błąd.

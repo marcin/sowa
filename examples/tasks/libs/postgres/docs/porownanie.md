@@ -1,6 +1,6 @@
 # Porównanie ze sterownikami PostgreSQL
 
-Biblioteka `pg` w Sowie obok dziesięciu znanych sterowników z siedmiu języków. Pomiar z 2027-01-01.
+Biblioteka `postgres` w Sowie obok dziesięciu znanych sterowników z siedmiu języków. Pomiar z 2027-01-01.
 
 **W skrócie:**
 

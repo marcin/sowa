@@ -2,7 +2,7 @@
 
 Biblioteka to kod w Sowie, którego używa kilka aplikacji. Ten opis mówi, jak ją zrobić, jak jej użyć i co człowiek przy tym zatwierdza. Biblioteka ma typy i funkcje. Pobiera się ją z gita albo leży w katalogu obok aplikacji. Reszta jest w [planie](#plan).
 
-Przykłady z gita: program [transfer](../examples/transfer/) używa biblioteki [iban](https://github.com/sowalang/iban), a program [tasks](../examples/tasks/) łączy się z bazą PostgreSQL przez bibliotekę [pg](https://github.com/sowalang/pg). Przykład z katalogu: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
+Przykłady z gita: program [transfer](../examples/transfer/) używa biblioteki [iban](https://github.com/sowalang/iban), a program [tasks](../examples/tasks/) łączy się z bazą PostgreSQL przez bibliotekę [postgres](https://github.com/sowalang/postgres). Przykład z katalogu: biblioteka [slownie](../examples/slownie/) zapisuje kwotę słownie, a program [kwota](../examples/kwota/) jej używa. Gdy czegoś nie ma w Sowie, biblioteka może użyć [kodu w Ruście](#kod-w-ruście), ale to jest niebezpieczne.
 
 ## Jak użyć
 
@@ -100,8 +100,9 @@ slownie/
 ### Jak wydać
 
 1. Biblioteka ma własne repozytorium, a `sowa.toml` leży w jego głównym katalogu. Repozytorium nazywa się tak jak biblioteka, bez `lib-` i `sowa-`: `sowalang/iban`, a w kodzie `iban.read(…)`.
-2. Wersja to tag `v1.0.0`, zawsze trzy liczby.
-3. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
+2. Klient usługi nazywa się tak jak usługa, pełną nazwą: `postgres`, `redis`, `s3`. Nie skraca się jej (`pg`) ani nie dopisuje `client`. Dopisek ma biblioteka, która sama jest serwerem: `postgres_server`. Opis klienta zaczyna się od słowa „Klient”, np. „Klient bazy PostgreSQL”.
+3. Wersja to tag `v1.0.0`, zawsze trzy liczby.
+4. Wydanej wersji się nie zmienia, poprawka to nowa wersja. Na GitHubie pilnują tego [niezmienne wydania](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases): tagu takiego wydania nie da się przesunąć. Włącza się je w ustawieniach repozytorium przed pierwszym wydaniem.
 
 ## Skąd pewność, że nikt nie podmienił biblioteki
 
@@ -223,12 +224,12 @@ Na komputerze musi być Rust (`cargo` i `rustc`, albo ścieżka do cargo w `SOWA
 Biblioteka nie ma zasobów, więc sama nie dostanie sieci ani zegara. Może je wziąć w parametrze, a wtedy aplikacja przekazuje swój zasób:
 
 ```
-rows = pg.query("select id, name from people", [], db)
+rows = postgres.query("select id, name from people", [], db)
 ```
 
 - **Dokąd biblioteka się łączy, mówi `sowa.toml` aplikacji.** Funkcja biblioteki bez uprawnienia w sygnaturze jest czysta: może źle policzyć, ale niczego nie wyśle ani nie zapisze.
 - **Dozwolone są `Http`, `Tcp` i `Clock`.** `Db` daje dostęp do wszystkich tabel, więc czeka na zawężenie.
-- **`only = ["pg"]`** przy zasobie pozwala wołać jego metody tylko tej bibliotece.
+- **`only = ["postgres"]`** przy zasobie pozwala wołać jego metody tylko tej bibliotece.
 - **W testach biblioteki** uprawnienia pochodzą z jej `[resources.test]`, tak jak [w aplikacji](zalozenia.md#zasoby-w-testach-resourcestest). Jej atrapa stoi w jej [`tests/`](zalozenia.md#funkcje-tylko-do-testów) i aplikacja jej nie widzi.
 
 Wyjątkiem jest [kod w Ruście](#kod-w-ruście), za który nikt nie ręczy.
