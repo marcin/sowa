@@ -290,6 +290,70 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 - **Safari na własnym komputerze** nie zapisze ciasteczka z odpowiedzi na `GET`, bo przy `GET` przeglądarka nie podaje `Origin`.
 - **Strona, która udaje, że jej adres to Twój komputer** (DNS rebinding), ma zgodne `Origin` i `Host`. Serwer nie zna swojego publicznego adresu, więc program dostępny tylko lokalnie musi sam porównać `Origin` z listą.
 
+## HTTP w kompilatorze czy w bibliotece (2027-01-01)
+
+**Stan: ustalone.** Serwer i klient HTTP zostają w kompilatorze. Logowanie, sesje, role, MCP i webhooki to biblioteki, np. [soweb](https://github.com/sowalang/soweb).
+
+Serwer HTTP to kod w Ruście, a każdy nowy kod odpowiedzi wymaga zmiany w dwóch kompilatorach i nowej wersji Sowy. [PostgreSQL](rationale.md#postgresql-i-tcp-2027-01-01) poszedł odwrotną drogą: w kompilatorze jest samo `Tcp`, a cały protokół w bibliotece. Baz jest jednak wiele, a HTTP jedno i rzadko się zmienia.
+
+### Reguła
+
+Do kompilatora trafia tylko to, co spełnia choć jeden warunek:
+
+- **Wymaga uprawnienia.** `Server` z adresem w `sowa.toml` mówi człowiekowi, że program słucha w sieci. Biblioteka nie ma własnych uprawnień.
+- **Musi chronić każdy program.** Ustawień ciasteczek i odpowiedzi 403 dla obcej strony nie da się wyłączyć w nieczytanym `impl/`.
+- **Musi znać typy aplikacji.** `sowa check` zna pola `Request` i warianty `Response`, więc zła nazwa odpowiedzi to błąd kompilacji.
+
+### Odrzucone
+
+- **Serwer HTTP jako biblioteka:** Sowa nie ma uprawnienia do przyjmowania połączeń, a biblioteka nie może dostać funkcji ani typu z aplikacji. Musiałaby mieć własny `Request` ze słownikiem nagłówków, a pętlę z połączeniami pisałby każdy program zamiast jednej linii `web.serve(…)`.
+- **Serwer HTTP jako biblioteka w Ruście:** kompilator nie sprawdza jej kodu, a z `sowa.toml` nie byłoby widać, że program słucha w sieci.
+- **Klient HTTP jako biblioteka nad `Tcp`:** da się go napisać już dziś, ale trzeba by od nowa napisać to, co umie systemowy `libcurl`. Obecny klient to ok. 160 linii.
+
+### Kiedy do tego wrócić
+
+Dziś biblioteka nie może dostać od aplikacji funkcji `handle`, więc nie da się w niej napisać `web.serve(req => handle(req, db))`. Wracamy do tematu, gdy stanie się jedno z dwojga:
+
+- **W Sowie będzie można podać funkcję jako parametr i pisać [typy ogólne](#typy-ogólne-2027-01-01).** Biblioteka przyjmie wtedy `handle` razem z typami aplikacji.
+- **Będzie potrzebny drugi protokół, w którym program przyjmuje połączenia**, np. własny serwer poczty. Trzeba wtedy i tak dodać uprawnienie do ich przyjmowania.
+
+Linia `web.serve(…)` w programach może przy tym zostać taka sama.
+
+## Typy ogólne (2027-01-01)
+
+**Stan: na razie ich nie dodajemy.** Typy ogólne (generyki) pozwalają napisać jedną funkcję dla wielu typów, np. `last`, która zwraca ostatni element listy faktur, klientów albo liczb. W Sowie mają to tylko rzeczy wbudowane: `List<Invoice>`, `Map<String, Int>`, `.map(…)`. Własnej takiej funkcji ani typu napisać się nie da.
+
+Dlaczego czekamy:
+
+- **Nie mamy programu, który by ich potrzebował.** [Kompilator w Sowie](../compiler-sowa/docs/compiler.md) powstał bez nich, a `soweb` zwraca wynik, który aplikacja rozpoznaje przez `match`.
+- **`<T>` to nowe pojęcie** dla każdego, kto czyta kod, a raz dodanej składni trudno się pozbyć.
+
+### Czy to ważne, gdy kod pisze agent
+
+Mniej niż dawniej. Głównym powodem było pisanie tego samego wiele razy, a agentowi to nie przeszkadza. Zostają trzy inne:
+
+- **Człowiek czyta każdą kopię**, która trafi do `src/`.
+- **Błąd trzeba poprawić we wszystkich kopiach**, a agent może którąś pominąć.
+- **Biblioteka nie zna typów aplikacji**, więc agent pisze w każdej aplikacji od nowa to, co mogłoby być raz napisane i sprawdzone.
+
+### Szybkość
+
+Typy ogólne nie muszą spowalniać programów. Zależy to od tego, co zrobi z nimi kompilator:
+
+| Sposób | Program | Koszt |
+|---|---|---|
+| **osobna kopia kodu dla każdego typu**, jak w Ruście | tak szybki, jak z funkcjami napisanymi ręcznie | dłuższa kompilacja i większy plik |
+| jeden wspólny kod dla wielu typów, częściowo tak robi Go | może być wolniejszy, bo typ poznaje dopiero w trakcie działania | krótsza kompilacja i mniejszy plik |
+
+Gotowy program dostałby osobne kopie, a wspólny kod najwyżej `sowa run` i `sowa test`. Tak samo zakłada [rationale.md](rationale.md) w części „Dlaczego kompilacja może być szybsza niż w Ruście”. Program, który typów ogólnych nie używa, nie płaci nic.
+
+### Kiedy do tego wrócić
+
+- Dwie albo trzy biblioteki mają tę samą funkcję skopiowaną dla różnych typów.
+- Do języka trafia kolejna funkcja tylko dlatego, że nie da się jej napisać w bibliotece.
+
+Zaczęlibyśmy od samych bibliotek: `<T>` pisze autor biblioteki, a w aplikacji widać zwykłe `last(invoices)`.
+
 ## Aplikacje webowe: czego brakuje w języku (2027-01-01)
 
 Framework webowy [soweb](https://github.com/sowalang/soweb) ma własne repozytorium, a jego kierunek i odrzucone warianty opisuje [docs/design.md](https://github.com/sowalang/soweb/blob/main/docs/design.md). Tu są tylko braki Sowy, które wyszły przy pierwszej aplikacji, [clients](https://github.com/sowalang/soweb-examples): liście klientów w PostgreSQL, w której AI proponuje zmiany przez MCP, a człowiek je zatwierdza.
