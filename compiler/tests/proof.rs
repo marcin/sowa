@@ -47,13 +47,13 @@ const ADD: &str = "fn add(a: Int, b: Int) -> Int\n";
 // Dane w komunikacie są znane, bo typ parametru ma jedną wartość. Pętla w down nie ma dla nich końca.
 #[test]
 fn komunikaty() {
-    let src = "fn three(n: Int(α >= 3 && α <= 3)) -> Int
+    let src = "fn three(n: Int(value >= 3 && value <= 3)) -> Int
   desc Trzy.
   proof three(n) == 4
   proof 6 / (n - 3) == 2
   proof three(n) == down(-n)
 
-fn down(n: Int(α >= -3 && α <= -3)) -> Int
+fn down(n: Int(value >= -3 && value <= -3)) -> Int
   desc Odejmuje bez końca.
   proof down(n) == 0
 
@@ -61,10 +61,10 @@ FLAGS
   desc Liczy zaznaczone pola.
   proof count(ARGS) <= 12
 ";
-    let body = "fn three(n: Int(α >= 3 && α <= 3)) -> Int
+    let body = "fn three(n: Int(value >= 3 && value <= 3)) -> Int
   return n
 
-fn down(n: Int(α >= -3 && α <= -3)) -> Int
+fn down(n: Int(value >= -3 && value <= -3)) -> Int
   var left = n
   while left != 0
     left = left - 1

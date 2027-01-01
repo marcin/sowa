@@ -12,7 +12,7 @@ type Bracket
     outer to numer nawiasu dookoła niego albo -1.
 
   image: Bool
-  start: Int(α >= 0)
+  start: Int(value >= 0)
   node: Int
   outer: Int
   had_link: Bool
@@ -122,7 +122,7 @@ fn to_inline(text: String, definitions: List<Definition>) -> Inline
   return join_pieces(pieces_after(add_node(nodes, Markup(html: html + last, alt: alt + last)), -1))
 
 // Pierwszy od start znak, na którym trzeba się zatrzymać, albo koniec tekstu.
-fn plain_end(cells: List<String>, start: Int(α >= 0)) -> Int
+fn plain_end(cells: List<String>, start: Int(value >= 0)) -> Int
   var i = start
   while i < len(cells) && is_plain(at(cells, i))
     i = i + 1
@@ -173,7 +173,7 @@ fn without_links(pieces: List<Piece>) -> List<Piece>
 fn target_after(
   cells: List<String>,
   bracket: Bracket,
-  close: Int(α >= 0),
+  close: Int(value >= 0),
   has_link: Bool,
   definitions: List<Definition>,
 ) -> Destination | Missing
@@ -194,7 +194,7 @@ fn target_after(
 
 fn named_target(
   cells: List<String>,
-  start: Int(α >= 0),
+  start: Int(value >= 0),
   close: Int,
   end: Int,
   definitions: List<Definition>,
@@ -221,7 +221,7 @@ fn link_piece(inside: Inline, target: Target, image: Bool) -> Markup
   return Markup(html: "<a href=\"" + url + "\"" + title + ">" + inside.html + "</a>", alt: inside.alt)
 
 // Odstępy przed końcem linii znikają.
-fn text_end(cells: List<String>, from: Int(α >= 0), i: Int(α >= 0)) -> Int(α >= 0)
+fn text_end(cells: List<String>, from: Int(value >= 0), i: Int(value >= 0)) -> Int(value >= 0)
   var end = i
   if at(cells, i) == "\n"
     while end > from && is_edge(at(cells, end - 1))
@@ -231,7 +231,7 @@ fn text_end(cells: List<String>, from: Int(α >= 0), i: Int(α >= 0)) -> Int(α 
 fn is_edge(c: String) -> Bool
   return is_white(c) || c == char(11)
 
-fn read_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> Step
+fn read_step(cells: List<String>, i: Int(value >= 0), unclosed: List<String>) -> Step
   match at(cells, i)
     "`" => return code_step(cells, i, unclosed)
     "<" => return angle_step(cells, i, unclosed)
@@ -259,7 +259,7 @@ fn text_step(text: String, end: Int) -> Step
 fn line_break(end: Int) -> Step
   return Step(html: "<br>\n", alt: "\n", end: end, link: false, unclosed: "")
 
-fn code_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> Step
+fn code_step(cells: List<String>, i: Int(value >= 0), unclosed: List<String>) -> Step
   size = run_length(cells, i, "`")
   start = i + size
   ticks = slice(cells, i, start)
@@ -286,7 +286,7 @@ fn code_text(raw: String) -> String
     return text
   return slice(cells, 1, len(cells) - 1)
 
-fn angle_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> Step
+fn angle_step(cells: List<String>, i: Int(value >= 0), unclosed: List<String>) -> Step
   match angle_link(cells, i)
     Step s => return s
     NoMatch =>
@@ -298,7 +298,7 @@ fn angle_step(cells: List<String>, i: Int(α >= 0), unclosed: List<String>) -> S
         NoMatch => return text_step("<", i + 1) with unclosed: opening
 
 // Otwarcie, którego zamknięcie może leżeć dowolnie daleko, albo pusty tekst.
-fn far_opening(cells: List<String>, i: Int(α >= 0)) -> String
+fn far_opening(cells: List<String>, i: Int(value >= 0)) -> String
   next = cell(cells, i + 1)
   if next == "?"
     return "<?"
@@ -312,7 +312,7 @@ fn far_opening(cells: List<String>, i: Int(α >= 0)) -> String
     return "<!"
   return ""
 
-fn angle_link(cells: List<String>, i: Int(α >= 0)) -> Step | Missing
+fn angle_link(cells: List<String>, i: Int(value >= 0)) -> Step | Missing
   var end = i + 1
   while end < len(cells) && is_url_char(at(cells, end))
     end = end + 1

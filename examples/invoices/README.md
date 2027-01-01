@@ -51,8 +51,8 @@ invoices/
 | `impl/web.impl.sowa` | `match` na błędach zamienia je na odpowiedzi HTTP; strony z literałów `html"..."`, w których wstawiony tekst jest escapowany |
 | `src/numbering.sowa` | `last_invoice_seq(year, db: DbRead)`: funkcja, która tylko czyta, dostaje węższe uprawnienie |
 | `impl/numbering.impl.sowa` | `db.transaction(tx => ...)`: transakcja jako operacja na `Db` |
-| `src/payments.sowa` | warunek na polu w typie parametru i w wyniku: `Invoice(α.status == Issued)` → `Invoice(α.status == Paid)` |
-| `src/invoice.sowa` | warunek wyniku `Totals(α.gross == α.net + α.vat)` i `property` sprawdzane na danych generowanych z typów |
+| `src/payments.sowa` | warunek na polu w typie parametru i w wyniku: `Invoice(value.status == Issued)` → `Invoice(value.status == Paid)` |
+| `src/invoice.sowa` | warunek wyniku `Totals(value.gross == value.net + value.vat)` i `property` sprawdzane na danych generowanych z typów |
 | `docs/decisions/001-vat-on-rate-total.md` | przykład z trzema pozycjami po 0,33 zł jako blok `sowa`: test, który pilnuje decyzji, leży przy jej opisie |
 | `sowa.toml` | sekcja `[limits]`: ile linii `desc` i ile przykładów może stać przy kodzie |
 | `.github/CODEOWNERS`, `.gitattributes` | izolacja kodu: `impl/` bez właściciela i zwinięty w PR, `src/` i `docs/` pod ochroną; `impl/numbering.impl.sowa` czytany ręcznie, bo dopisany do obu plików |

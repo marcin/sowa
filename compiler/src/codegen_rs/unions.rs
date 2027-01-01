@@ -164,7 +164,7 @@ pub(super) fn enums_rs(out: &mut String) {
     }
 }
 
-// Typ bez warunków, które czytają parametry funkcji (`Int(α > start) | NoMatch`), i te warunki razem ze
+// Typ bez warunków, które czytają parametry funkcji (`Int(value > start) | NoMatch`), i te warunki razem ze
 // swoim składnikiem. Sprawdza je sama funkcja na wartości z typem, a nie typ w runtime.
 pub(super) fn outer_cond(t: &TypeExpr) -> Option<(TypeExpr, Vec<(TypeExpr, &Cond)>)> {
     let one = |t| match t {
@@ -231,7 +231,7 @@ impl<'a> Gen<'a> {
 
     // Warunki z outer_cond na wartości typu rt, do której x jest referencją.
     pub(super) fn outer_ok(&mut self, conds: &[(TypeExpr, &Cond)], rt: &Rt, x: &str, cx: &mut Cx) -> String {
-        // Jeden typ, także nazwana unia z warunkiem na całej wartości: `Color(contains(seen, α))`.
+        // Jeden typ, także nazwana unia z warunkiem na całej wartości: `Color(contains(seen, value))`.
         if !matches!(rt, Rt::Uni(_)) || self.rt_of(&conds[0].0) == *rt {
             return self.cond_ok(conds[0].1, rt, x, cx);
         }
@@ -267,7 +267,7 @@ impl<'a> Gen<'a> {
         let mut arms = String::new();
         for (a, k) in ks {
             if let Some(k) = k.filter(|k| !k.is_empty()) {
-                // Błąd w jednym z kilku warunków znaczy tylko: nie ten składnik (`Int(100 / α > 3) | Int(α == 0)` dla 0).
+                // Błąd w jednym z kilku warunków znaczy tylko: nie ten składnik (`Int(100 / value > 3) | Int(value == 0)` dla 0).
                 let end = if k.len() > 1 { ".unwrap_or(false)" } else { "?" };
                 let ok: Vec<String> = k.iter().map(|k| format!("{}(x){}", k, if self.sure.contains(k) { "" } else { end })).collect();
                 let ok = ok.join(" || ");
@@ -494,7 +494,7 @@ impl<'a> Gen<'a> {
     // JSON, więc idzie przez V.
     pub(super) fn as_uni(&mut self, et: &Rt, ty: &TypeExpr) -> Option<(Vec<Rt>, Rt, Option<String>)> {
         let Rt::Uni(all) = et else {
-            // Ten sam typ, np. `n as Int(α > 0)`: zostaje sam warunek.
+            // Ten sam typ, np. `n as Int(value > 0)`: zostaje sam warunek.
             let rt = self.rt_of(ty);
             return if rt == *et && !rt.dynamic() { Some((vec![rt.clone()], rt.clone(), self.check_fn(ty, &rt))) } else { None };
         };

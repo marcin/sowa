@@ -7,7 +7,7 @@ fn pack(data: Bytes) -> Bytes
   desc Dane spakowane najmocniej, jak się da.
   example unpack(pack(to_bytes("Sowa")), 100) == to_bytes("Sowa")
 
-fn unpack(data: Bytes, limit: Int(α >= 0)) -> Bytes | UnpackError
+fn unpack(data: Bytes, limit: Int(value >= 0)) -> Bytes | UnpackError
   desc Dane rozpakowane, najwyżej tyle bajtów, ile mówi limit. Bez granicy mały plik mógłby zająć całą pamięć.
   example unpack(to_bytes("to nie gzip"), 100) == NotGzip
   example unpack(pack(to_bytes("Sowa")), 3) == TooBig

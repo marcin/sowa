@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use wspolne::*;
 
 const TOML: &str = "[project]\nname = \"app\"\n";
-const MAIN_SRC: &str = r#"type Small = Int(α >= 0 && α <= 100)
+const MAIN_SRC: &str = r#"type Small = Int(value >= 0 && value <= 100)
 
 fn both(n: Small) -> String
   example both(2) == "4 3"
@@ -160,8 +160,8 @@ fn biblioteka_o_nazwie_katalogu() {
         let body = MAIN_IMPL.replace("terminal.write(both(4))", call);
         let mut all = vec![
             ("lib/sowa.toml", "[project]\nname = \"orders\"\n"),
-            ("lib/src/orders.sowa", "type Status = Open | Lost\n\nfn count(n: Int(α >= 0)) -> Int\n  example count(1) == 101\n\nfn first() -> Status\n  example first() == Open\n"),
-            ("lib/impl/orders.impl.sowa", "fn count(n: Int(α >= 0)) -> Int\n  return helper(n) + 100\n\nfn first() -> Status\n  return Open\n\nfn helper(n: Int) -> Int\n  return n\n"),
+            ("lib/src/orders.sowa", "type Status = Open | Lost\n\nfn count(n: Int(value >= 0)) -> Int\n  example count(1) == 101\n\nfn first() -> Status\n  example first() == Open\n"),
+            ("lib/impl/orders.impl.sowa", "fn count(n: Int(value >= 0)) -> Int\n  return helper(n) + 100\n\nfn first() -> Status\n  return Open\n\nfn helper(n: Int) -> Int\n  return n\n"),
             ("app/sowa.toml", &toml),
             ("app/impl/main.impl.sowa", &body),
         ];

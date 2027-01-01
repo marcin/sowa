@@ -5,7 +5,7 @@ Jak Sowa sprawdza, że kod robi to, co obiecuje specyfikacja. Dokładne reguły 
 ## Trzy metody
 
 ```
-fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
+fn apply_discount(total: Money(value >= 0), pct: Percent) -> Money(value <= total)
   example apply_discount(200, 25) == 150      // ten jeden przypadek
   property apply_discount(total, 0) == total  // 100 przypadków
   proof apply_discount(total, 0) == total     // wszystkie dane
@@ -21,7 +21,7 @@ fn apply_discount(total: Money(α >= 0), pct: Percent) -> Money(α <= total)
 | gdy się nie uda | wynik obu stron | dane i wynik obu stron | dane, dla których jest fałszywe, albo powód braku dowodu |
 | czego nie zauważy | błędu przy innych danych | błędu przy rzadkich danych | pomyłki w samym twierdzeniu |
 
-Do tego dochodzi [warunek wyniku](#warunek-wyniku), np. `-> Money(α <= total)`. Nie trzeba do niego pisać żadnego testu.
+Do tego dochodzi [warunek wyniku](#warunek-wyniku), np. `-> Money(value <= total)`. Nie trzeba do niego pisać żadnego testu.
 
 **Ten sam błąd, trzy wyniki.** Do ciała `apply_discount` dopisujemy błąd dla jednej kwoty:
 
@@ -62,7 +62,7 @@ BŁĄD src/discount.sowa:5: property apply_discount(total, pct) == total * (100 
         prawa strona: 543.4191
 ```
 
-**Ograniczenie.** Gdy typ ma tylko jedną granicę, losowane są wartości do 1000 od niej: dla `Money(α >= 0)` od 0 do 1000. Błędu, który zaczyna się od 5000, nie znajdzie więc nawet `--cases 10000`. Taki próg trzeba sprawdzić przez `example` albo `proof`.
+**Ograniczenie.** Gdy typ ma tylko jedną granicę, losowane są wartości do 1000 od niej: dla `Money(value >= 0)` od 0 do 1000. Błędu, który zaczyna się od 5000, nie znajdzie więc nawet `--cases 10000`. Taki próg trzeba sprawdzić przez `example` albo `proof`.
 
 ## `proof`: dowód
 
@@ -121,7 +121,7 @@ Gdy nic nie znajdzie, pisze „nie umiem udowodnić”. To nie znaczy, że twier
 
 ## Warunek wyniku
 
-`-> Money(α <= total)` to też obietnica. Pilnują jej trzy rzeczy:
+`-> Money(value <= total)` to też obietnica. Pilnują jej trzy rzeczy:
 
 1. **Próba dowodu.** `sowa review` pokazuje, które warunki są udowodnione. Brak dowodu nie jest tu błędem.
 2. **`sowa test`** wywołuje funkcję z `src/` na 10 zestawach danych, jeśli funkcja nie ma uprawnień. Liczbę zmienia `--cases` albo `[test] cases` w `sowa.toml`.

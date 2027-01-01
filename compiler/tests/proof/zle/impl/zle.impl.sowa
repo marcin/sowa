@@ -1,4 +1,4 @@
-fn rounded(price: Money(α >= 0), pct: Percent) -> Money
+fn rounded(price: Money(value >= 0), pct: Percent) -> Money
   return price - round(price * pct / 100, 2)
 
 fn half(price: Money) -> Money
@@ -10,7 +10,7 @@ fn third(x: Money) -> Money
 fn split(n: Int, parts: Int) -> Int
   return n / parts
 
-fn rest(x: Int, n: Int(α != 0)) -> Int
+fn rest(x: Int, n: Int(value != 0)) -> Int
   return x % n
 
 fn line_net(line: Line, discount: Percent) -> Money
@@ -40,7 +40,7 @@ fn first(xs: List<Nothing>) -> Int
 fn is_money(x: Int | Money) -> Bool
   return x is Money
 
-fn total(xs: List<Money(α >= 0)>, n: Int(α == 1), m: Int(α == 2)) -> Money | Int
+fn total(xs: List<Money(value >= 0)>, n: Int(value == 1), m: Int(value == 2)) -> Money | Int
   return (sum(xs) + n) / m
 
 fn halves(xs: List<Int>) -> List<Int>
@@ -56,10 +56,10 @@ fn others(xs: List<Int>) -> Int
   some = xs.filter(x => x != 0)
   return sum(some.map(x => sum(some.filter(y => y != x))))
 
-fn above(xs: List<Int(α >= 0)>, x: Int) -> Int
+fn above(xs: List<Int(value >= 0)>, x: Int) -> Int
   return sum(xs) + x
 
-fn below(a: Money, b: Money(α > a)) -> Money
+fn below(a: Money, b: Money(value > a)) -> Money
   return a / 3
 
 fn minus(a: Int, b: Int) -> Int
@@ -80,7 +80,7 @@ fn never(x: Nothing) -> Int
 fn tiny(x: Money) -> Money
   return x
 
-fn negated(xs: List<Int(α > 0)>) -> Int
+fn negated(xs: List<Int(value > 0)>) -> Int
   f = x => 0 - x
   return sum(xs.map(f))
 
@@ -111,13 +111,13 @@ fn as_money(x: Int | Money) -> Bool
     Int n => return false
 
 fn all_below(xs: List<Int>, n: Int) -> Bool
-  return xs is List<Int(α < n)>
+  return xs is List<Int(value < n)>
 
 fn read_twice(text: String) -> Int
   var n = 1000
-  a = text as Range(α.size < n) or return 1
+  a = text as Range(value.size < n) or return 1
   n = a.size
-  b = text as Range(α.size < n)
+  b = text as Range(value.size < n)
   return 1
 
 fn no_return(x: Int | NoValue) -> Int
@@ -130,23 +130,23 @@ fn reverse(xs: List<Int>) -> List<Int>
     return [x]
   return xs
 
-fn only(xs: List<Money(α > 0)> | List<Int>) -> Money
+fn only(xs: List<Money(value > 0)> | List<Int>) -> Money
   match xs
     [x] => return x / 2 * 2
     _ => return 0
 
-fn only_one(x: Int(α < 0)) -> Money
+fn only_one(x: Int(value < 0)) -> Money
   return only([x])
 
 // Pętli i rekurencji dowód nie rozwija, więc te prawdziwe twierdzenia też są błędem.
-fn count(n: Int(α >= 0 && α <= 50)) -> Int
+fn count(n: Int(value >= 0 && value <= 50)) -> Int
   proof count(n) == n
   var i = 0
   while i < n
     i = i + 1
   return i
 
-fn down(n: Int(α >= 0 && α <= 50)) -> Int
+fn down(n: Int(value >= 0 && value <= 50)) -> Int
   proof down(n) == 0
   if n == 0
     return 0

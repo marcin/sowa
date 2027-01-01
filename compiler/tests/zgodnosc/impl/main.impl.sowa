@@ -158,10 +158,10 @@ fn code(text: String) -> Code | Fault
   return c
 
 fn make(items: List<Item>, note: String) -> Order | Fault
-  some = items as List<Item>(len(α) > 0) or return NoCode
+  some = items as List<Item>(len(value) > 0) or return NoCode
   return Order(code: "AB-7", items: some, total: sum(some.map(i => i.price * i.count)), note: note)
 
-fn change(o: Order, note: String) -> Order(α.note == note && α.code == o.code)
+fn change(o: Order, note: String) -> Order(value.note == note && value.code == o.code)
   return o with note: note
 
 fn sorted(items: List<Item>) -> List<String>
@@ -192,10 +192,10 @@ fn page(name: String, xs: List<Int>) -> Html
   rows = xs.map(x => html"<li>{x}</li>")
   return html"<h1 title='{name}'>{name}</h1><ul>{rows}</ul>"
 
-fn only_positive(n: Int(α > 0)) -> Int(α > 1)
+fn only_positive(n: Int(value > 0)) -> Int(value > 1)
   return n + 1
 
-fn wrong_result(n: Int) -> Int(α > 10)
+fn wrong_result(n: Int) -> Int(value > 10)
   return n
 
 fn even(n: Int) -> Bool
@@ -270,10 +270,10 @@ fn swap(o: Order) -> List<Order>
 fn ratio(x: Ratio) -> Int
   return 10 / x
 
-fn span(lo: Int, hi: Int(α > lo), mid: Int(α >= lo && α <= hi)) -> Int(α > 0)
+fn span(lo: Int, hi: Int(value > lo), mid: Int(value >= lo && value <= hi)) -> Int(value > 0)
   return hi - lo + 0 * mid
 
-fn after(cells: List<String>, start: Int(α >= 0)) -> Int(α > start)
+fn after(cells: List<String>, start: Int(value >= 0)) -> Int(value > start)
   return start + 1
 
 // Indeks z wyniku o warunku zależnym od parametru.
@@ -297,7 +297,7 @@ fn outside(xs: List<Int>) -> String
   )
   return last + to_string(len(ys) * 2)
 
-fn depth(n: Int(α >= 0)) -> Int
+fn depth(n: Int(value >= 0)) -> Int
   if n == 0
     return 0
   return 1 + depth(n - 1)
@@ -446,7 +446,7 @@ fn nesting(text: String) -> List<Int>
 type Journal
   lines: List<String>
   text: String
-  sizes: List<Int(α >= 1)>
+  sizes: List<Int(value >= 1)>
   total: Int
 
 // Zapis nie jest dalej czytany, więc jego listy i tekst rosną w miejscu.
@@ -485,7 +485,7 @@ fn by_rest(xs: List<Int>) -> List<Int>
 fn compared(xs: List<Int>) -> List<Int>
   return sort_by(xs, x => x > 2)
 
-fn clip(text: String, limit: Int(α >= 0)) -> String(len(α) <= limit && len(α) <= len(text))
+fn clip(text: String, limit: Int(value >= 0)) -> String(len(value) <= limit && len(value) <= len(text))
   if text == "dwa razy"
     return text + text
   var out = ""
@@ -494,14 +494,14 @@ fn clip(text: String, limit: Int(α >= 0)) -> String(len(α) <= limit && len(α)
       out = out + c
   return out
 
-fn longer(text: String, than: String(len(α) <= len(text))) -> String(len(α) > len(than))
+fn longer(text: String, than: String(len(value) <= len(text))) -> String(len(value) > len(than))
   return text
 
-fn upto(item: Item, n: Int) -> Item(α.count <= item.count / n)
+fn upto(item: Item, n: Int) -> Item(value.count <= item.count / n)
   return item
 
 // Drugi przykład przepełnia liczbę w samym warunku.
-fn tight(n: Int) -> Int(α > n && α * 2000 > n)
+fn tight(n: Int) -> Int(value > n && value * 2000 > n)
   return n + 1
 
 fn relay(text: String, n: Int) -> String
@@ -509,12 +509,12 @@ fn relay(text: String, n: Int) -> String
   return cut + ":" + to_string(len(longer(text, cut)))
 
 // Warunek wyniku czyta parametry, których funkcja nie zmienia.
-fn shorter(text: String) -> String(len(α) <= len(text))
+fn shorter(text: String) -> String(len(value) <= len(text))
   if text == ""
     return "a"
   return at(chars(text), 0)
 
-fn chosen(item: Item, words: List<String>) -> String(len(α) <= item.count && contains(words, α))
+fn chosen(item: Item, words: List<String>) -> String(len(value) <= item.count && contains(words, value))
   if len(words) > 5
     return at(words, 5)
   return item.name

@@ -1,7 +1,7 @@
 type OfInt
   v: Int
 type OfId
-  v: Int(α > 0)
+  v: Int(value > 0)
 type OfFloat
   v: Float
 type OfMoney
@@ -9,7 +9,7 @@ type OfMoney
 type OfString
   v: String
 type OfTitle
-  v: String(len(α) > 0)
+  v: String(len(value) > 0)
 type OfBool
   v: Bool
 type OfDate

@@ -1,1 +1,1 @@
-błąd programu: evens: wynik[4]: 7 nie jest Int(α % 2 == 0) (warunek)
+błąd programu: evens: wynik[4]: 7 nie jest Int(value % 2 == 0) (warunek)

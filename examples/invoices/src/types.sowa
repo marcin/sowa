@@ -1,14 +1,14 @@
 desc Typy wspólne dla całego projektu.
 why design.md#kwoty
 
-type Price    = Money(α > 0)
-type Percent  = Int(α >= 0 && α <= 100)
+type Price    = Money(value > 0)
+type Percent  = Int(value >= 0 && value <= 100)
   desc Rabat procentowy, od 0 do 100 włącznie.
-type Quantity = Int(α > 0)
+type Quantity = Int(value > 0)
   desc Liczba sztuk na pozycji. Zero sztuk to nie pozycja, tylko jej brak.
-type Name     = String(len(trim(α)) > 0)
-type Email    = String(valid_email(α))
-type Nip      = String(len(α) == 10 && only_digits(α) && nip_checksum_ok(α))
+type Name     = String(len(trim(value)) > 0)
+type Email    = String(valid_email(value))
+type Nip      = String(len(value) == 10 && only_digits(value) && nip_checksum_ok(value))
   desc Numer NIP: 10 cyfr, bez kresek i spacji, z poprawną sumą kontrolną. Tekst od użytkownika zamienia {read_nip}.
   why design.md#nip
 

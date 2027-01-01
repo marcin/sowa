@@ -1,5 +1,5 @@
 // Generator JS dla Buna. Każda funkcja użytkownika jest async, każde jej wywołanie ma await.
-// Warunki typów to synchroniczne domknięcia (v_α) => ..., więc nie wołają funkcji użytkownika.
+// Warunki typów to synchroniczne domknięcia (v_value) => ..., więc nie wołają funkcji użytkownika.
 //
 // Nazwy: zmienne v_nazwa, funkcje f_nazwa, wbudowane $b.nazwa, warianty bez danych $V.Nazwa.
 //
@@ -88,7 +88,7 @@ struct Cx {
     file: String,
     // Kroki testu: tylko tu działa run_main.
     test: bool,
-    // Parametr, którego typ jest teraz generowany. W swoim warunku to α, a nie nazwa.
+    // Parametr, którego typ jest teraz generowany. W swoim warunku to value, a nie nazwa.
     param: String,
     // Kroki testu i property: linia, która nie jest przypisaniem, jest sprawdzeniem, także w pętli, w `if` i w lambdzie.
     steps: bool,
@@ -212,6 +212,9 @@ impl<'a> Gen<'a> {
                         let hints = hints(c);
                         let sync = cx.sync;
                         cx.sync = true;
+                        if cx.has(VALUE) && crate::moves::expr_names(&c.expr).contains(VALUE) {
+                            self.err(cx, *line, tr("in a type condition `value` is the value being checked; give the other `value` a different name", "w warunku typu `value` to sprawdzana wartość; drugie `value` nazwij inaczej"));
+                        }
                         cx.scopes.push(HashSet::new());
                         cx.declare(&c.param);
                         let body = self.expr(&c.expr, cx);
@@ -581,7 +584,7 @@ impl<'a> Gen<'a> {
                     format!("$V[{}]", js_str(n))
                 } else {
                     let hint = match n.as_str() {
-                        own if own == cx.param => tr("; in the type of a parameter its value is α", "; w typie parametru jego wartość to α"),
+                        own if own == cx.param => tr("; in the type of a parameter its value is called `value`", "; w typie parametru jego wartość nazywa się `value`"),
                         "break" => tr("; there is no break: move the loop to a function and leave it with return", "; nie ma break: przenieś pętlę do funkcji i wyjdź z niej przez return"),
                         "continue" => tr("; there is no continue: put the rest of the loop under if", "; nie ma continue: resztę pętli włóż pod if"),
                         "NaN" => tr("; there is no NaN or infinity", "; nie ma NaN ani nieskończoności"),

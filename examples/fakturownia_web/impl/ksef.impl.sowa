@@ -1,4 +1,4 @@
-fn to_ksef(invoice: Invoice) -> KsefInvoice(α.gross == α.net + α.vat && α.number == invoice.number)
+fn to_ksef(invoice: Invoice) -> KsefInvoice(value.gross == value.net + value.vat && value.number == invoice.number)
   t = totals(invoice.lines)
   lines = invoice.lines.map(l => KsefLine(
     name: l.name,
@@ -17,8 +17,8 @@ fn to_ksef(invoice: Invoice) -> KsefInvoice(α.gross == α.net + α.vat && α.nu
     gross: t.gross,
   )
 
-fn send_to_ksef(invoice: Invoice(α.status == Issued), ksef: Http, db: Db, clock: Clock)
-    -> Invoice(α.status is SentToKsef) | KsefError
+fn send_to_ksef(invoice: Invoice(value.status == Issued), ksef: Http, db: Db, clock: Clock)
+    -> Invoice(value.status is SentToKsef) | KsefError
   // Adres bazowy i token są w [resources] w sowa.toml; tu tylko ścieżka.
   match ksef.post("/invoices", to_json(to_ksef(invoice)))
     HttpResponse response =>

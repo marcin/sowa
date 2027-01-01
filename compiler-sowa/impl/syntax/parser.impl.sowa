@@ -243,7 +243,7 @@ fn type_term(s: Source, start: Int) -> TypeAt | Diag
     fields = try fields(s, pos)
     return TypeAt(shape: (plain with fields: Fields(list: fields.fields)), pos: fields.pos)
   named = kind(s, pos) is Word && is_mark(s, pos + 1, "=>")
-  var param = "α"
+  var param = "value"
   if named
     given = try name_at(s, pos)
     param = given.name

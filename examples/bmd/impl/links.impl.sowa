@@ -3,7 +3,7 @@ type Span
   end: Int
   next: Int
 
-fn inline_target(cells: List<String>, start: Int(α >= 0)) -> Destination | Missing
+fn inline_target(cells: List<String>, start: Int(value >= 0)) -> Destination | Missing
   url = destination(cells, skip_space(cells, start + 1)) as Span or return NoMatch
   title_start = skip_space(cells, url.next)
   if title_start > url.next
@@ -21,7 +21,7 @@ fn inline_target(cells: List<String>, start: Int(α >= 0)) -> Destination | Miss
     return NoMatch
   return Destination(target: Target(url: plain(cells, url.start, url.end), title: Untitled), end: title_start + 1)
 
-fn plain(cells: List<String>, start: Int(α >= 0), end: Int) -> String
+fn plain(cells: List<String>, start: Int(value >= 0), end: Int) -> String
   return unescape(chars(slice(cells, start, end)))
 
 fn skip_space(cells: List<String>, start: Int) -> Int
@@ -44,7 +44,7 @@ fn destination(cells: List<String>, start: Int) -> Span | Missing
   return Span(start: start, end: end, next: end)
 
 // Znak po `\` nie ma znaczenia specjalnego, więc przeskakuje się go razem z nim.
-fn step(cells: List<String>, i: Int) -> Int(α > 0)
+fn step(cells: List<String>, i: Int) -> Int(value > 0)
   if at(cells, i) == "\\" && is_punctuation(cell(cells, i + 1))
     return 2
   return 1
@@ -89,7 +89,7 @@ fn quoted(cells: List<String>, start: Int) -> Span | Missing
     i = i + step(cells, i)
   return NoMatch
 
-fn label_end(cells: List<String>, start: Int(α >= 0)) -> Int | Missing
+fn label_end(cells: List<String>, start: Int(value >= 0)) -> Int | Missing
   var i = start + 1
   var count = 0
   var has_text = false

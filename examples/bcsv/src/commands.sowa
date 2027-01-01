@@ -30,7 +30,7 @@ fn read_and_answer(work: Work, terminal: Terminal, files: Files) -> Answer | Fai
     read_and_answer(count, terminal, files) == Answered
     run_main(args: ["count"]).output == "0\t0\n"
 
-fn select_columns(table: Table, columns: List<Int(α >= 0)>, dialect: Dialect) -> String
+fn select_columns(table: Table, columns: List<Int(value >= 0)>, dialect: Dialect) -> String
   desc Same wybrane kolumny każdego wiersza. Brakująca komórka jest pusta.
 
   example select_columns(read_table("a,b\n1,2\n3\n", comma()), [1, 0], comma()) == "b,a\n2,1\n,3\n"

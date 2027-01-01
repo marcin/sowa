@@ -4,7 +4,7 @@ type Line
   product: catalog.Product
   quantity: Quantity
 
-fn total(line: Line) -> Money(α >= 0)
+fn total(line: Line) -> Money(value >= 0)
   desc Wartość pozycji po rabacie z {discount}, zaokrąglona do grosza.
   example
     mug = catalog.Product(code: "kubek", name: "Kubek", price: 24.99)

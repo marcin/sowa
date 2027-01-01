@@ -2,7 +2,7 @@ fn list_todos(db: DbRead) -> List<Todo>
   return sort_by(sort_by(db.all<Todo>("todos"), t => t.id), t => t.order)
 
 fn find_todo(id: String, db: DbRead) -> Todo | InvalidId | NoTodo
-  number = parse_int(id) as Int(α >= 0) or return InvalidId
+  number = parse_int(id) as Int(value >= 0) or return InvalidId
   return db.get<Todo>("todos", key: to_string(number)) as Todo or return NoTodo
 
 fn add_todo(input: NewTodo, db: Db) -> Todo | InvalidTitle | StorageFailed
@@ -19,8 +19,8 @@ fn add_todo(input: NewTodo, db: Db) -> Todo | InvalidTitle | StorageFailed
     Todo todo => return todo
     DbError   => return StorageFailed
 
-fn next_id(db: Db) -> Int(α > 0)
-  last = db.get<Int>("counters", key: "todos") as Int(α >= 0) or 0
+fn next_id(db: Db) -> Int(value > 0)
+  last = db.get<Int>("counters", key: "todos") as Int(value >= 0) or 0
   db.save("counters", key: "todos", value: last + 1)
   return last + 1
 

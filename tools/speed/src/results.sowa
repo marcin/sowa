@@ -4,8 +4,8 @@ type Pair
   desc Najmniejsze wyniki jednego programu. Najmniejsze, bo zakłócenia mogą wynik tylko powiększyć.
 
   name: String
-  old: Int(α > 0)
-  new: Int(α > 0)
+  old: Int(value > 0)
+  new: Int(value > 0)
 
 type Results
   desc counts to liczba instrukcji procesora na jednym wątku, a times to milisekundy na wszystkich rdzeniach.
@@ -25,8 +25,8 @@ fn read_results(text: String) -> Results | BadResults
 type Limits
   desc Procent, o który może zmienić się liczba instrukcji: od show zmiana jest w raporcie, a ponad fail to błąd.
 
-  show: Float(α > 0)
-  fail: Float(α > 0)
+  show: Float(value > 0)
+  fail: Float(value > 0)
 
 fn limits(name: String) -> Limits
   desc Sam kompilator ma dużo słowników o losowym układzie, więc jego wyniki wahają się bardziej.

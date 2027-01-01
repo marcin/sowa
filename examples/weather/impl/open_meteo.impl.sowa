@@ -28,7 +28,7 @@ fn get_body(path: String, server: Http) -> String | WeatherError
     HttpError => return NoAnswer
 
 // Każdy bajt jako % i dwie cyfry szesnastkowe, więc żaden znak z nazwy nie zmieni adresu.
-fn url_encode(text: String) -> String(matches(α, "^(%[0-9a-f]{2})*$"))
+fn url_encode(text: String) -> String(matches(value, "^(%[0-9a-f]{2})*$"))
   example url_encode("Łódź") == "%c5%81%c3%b3%64%c5%ba"
   example url_encode("a&b") == "%61%26%62"
 

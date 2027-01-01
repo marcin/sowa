@@ -215,17 +215,17 @@ fn mixed() -> List<String>
     out = out + [to_json(u)]
   return out
 
-fn moved(m: Map<String, List<Int>>, k: String) -> Map<String, List<Int>>(not has_key(m, k) || get(α, "old") == get(m, k))
+fn moved(m: Map<String, List<Int>>, k: String) -> Map<String, List<Int>>(not has_key(m, k) || get(value, "old") == get(m, k))
   old = get(m, k) as List<Int> or []
   next = put(m, k, [7])
   return put(next, "old", old)
 
-fn from_shelf(s: Shelf, k: String) -> Map<String, List<Int>>(not has_key(s.books, k) || get(α, "old") == get(s.books, k))
+fn from_shelf(s: Shelf, k: String) -> Map<String, List<Int>>(not has_key(s.books, k) || get(value, "old") == get(s.books, k))
   old = get(s.books, k) as List<Int> or []
   next = put(s.books, k, old + [s.total])
   return put(next, "old", old)
 
-fn by_text(m: Map<String, Int>, k: String) -> Map<String, Int>(get(α, k) == get(m, k))
+fn by_text(m: Map<String, Int>, k: String) -> Map<String, Int>(get(value, k) == get(m, k))
   return put(m, "zz", len(k))
 
 // Dwie funkcje prywatne: ich warunki zachodzą tylko dla danych, które podaje wołający.
@@ -233,7 +233,7 @@ fn by_mark(m: Map<Mark, Int>, k: Mark) -> Int(has_key(m, k) && get(m, k) != 7)
   example by_mark(put(empty_map(), Seen, 5), Seen) == 1
   return len(m)
 
-fn by_list(m: Map<Int, List<Int>>, k: Int, xs: List<Int>) -> Int(get(m, k) == xs && contains(xs, α))
+fn by_list(m: Map<Int, List<Int>>, k: Int, xs: List<Int>) -> Int(get(m, k) == xs && contains(xs, value))
   example by_list(put(empty_map(), 1, [1, 2]), 1, [1, 2]) == 2
   return at(xs, 0) + 1
 

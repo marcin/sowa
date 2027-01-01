@@ -92,8 +92,8 @@ fn picked(words: List<String>, least: Int) -> List<String>
 
 fn numbered(text: String) -> List<Int>
   plain = parse_int(text) as Int or 5
-  positive = parse_int(text) as Int(α > 0) or 1
-  long = parse_int(text) as Int(len(to_string(α)) > 14) or 0
+  positive = parse_int(text) as Int(value > 0) or 1
+  long = parse_int(text) as Int(len(to_string(value)) > 14) or 0
   return [plain, positive, if_long(long), number_or(text)]
 
 fn if_long(n: Int) -> Int
@@ -108,24 +108,24 @@ fn number_or(text: String) -> Int
 
 // Warunek z błędem (dzielenie przez zero) to warunek niespełniony. Zamiennik może mieć inny typ.
 fn typed(text: String, xs: List<Int>, n: Int) -> List<String>
-  long = trim(text) as String(len(α) > 2) or "krótki"
-  many = xs as List<Int>(len(α) > 1) or []
-  small = n as Int(10 / α > 1) or "zero"
+  long = trim(text) as String(len(value) > 2) or "krótki"
+  many = xs as List<Int>(len(value) > 1) or []
+  small = n as Int(10 / value > 1) or "zero"
   return [long, to_string(len(many)), to_string(small), fits(n), trim(text)]
 
 fn fits(n: Int) -> String
-  found = n as Int(10 / α > 1) or return "nie"
+  found = n as Int(10 / value > 1) or return "nie"
   return "tak"
 
 fn first_fit(text: String, limit: Int) -> Int
-  return parse_int(text) as Int(α < limit) or -1
+  return parse_int(text) as Int(value < limit) or -1
 
 // Dopisywanie do ostatnio czytanej zmiennej i pola nie zmienia wcześniejszych kopii.
 type Pile
   text: String
   size: Int
 
-fn grown(text: String, count: Int(α >= 0 && α <= 50)) -> List<String>
+fn grown(text: String, count: Int(value >= 0 && value <= 50)) -> List<String>
   dot = text + "."
   var pile = Pile(text: "", size: 0)
   while pile.size < count

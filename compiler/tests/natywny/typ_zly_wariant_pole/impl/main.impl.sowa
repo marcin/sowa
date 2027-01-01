@@ -1,4 +1,4 @@
-type S = C(r: Int(α > 0)) | D
+type S = C(r: Int(value > 0)) | D
 
 fn mk(r: Int) -> S
   return C(r: r)

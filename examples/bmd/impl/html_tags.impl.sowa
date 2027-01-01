@@ -1,4 +1,4 @@
-fn html_block_start(cells: List<String>, start: Int(α >= 0), in_paragraph: Bool) -> HtmlBlock | Missing
+fn html_block_start(cells: List<String>, start: Int(value >= 0), in_paragraph: Bool) -> HtmlBlock | Missing
   next = cell(cells, start + 1)
   if next == "!"
     if stands_at(cells, start + 2, "--")
@@ -39,7 +39,7 @@ fn html_block_ends(kind: HtmlBlock, line: String) -> Bool
     UntilCdata => return contains(line, "]]>")
     UntilBlankLine => return false
 
-fn html_tag_end(cells: List<String>, start: Int(α >= 0)) -> Int(α > start) | Missing
+fn html_tag_end(cells: List<String>, start: Int(value >= 0)) -> Int(value > start) | Missing
   next = cell(cells, start + 1)
   if next == "!"
     if stands_at(cells, start + 2, "-->")

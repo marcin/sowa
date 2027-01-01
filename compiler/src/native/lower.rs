@@ -1676,7 +1676,7 @@ impl<'a> Low<'a> {
             } else {
                 self.unwrapped(at, &kt)
             };
-            self.scopes.push(vec![Var { name: "α".into(), key: 0, t: kt, at: x.at, tok: None, empty: false, range: None }]);
+            self.scopes.push(vec![Var { name: VALUE.into(), key: 0, t: kt, at: x.at, tok: None, empty: false, range: None }]);
             let soft = self.b.soft.replace((no, self.b.held()));
             for c in &cs.1 {
                 let next = self.b.label();

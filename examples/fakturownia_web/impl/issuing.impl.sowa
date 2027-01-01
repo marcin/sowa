@@ -1,4 +1,4 @@
-fn read_line(form: LineForm, position: Int(α > 0)) -> Line | IssueError
+fn read_line(form: LineForm, position: Int(value > 0)) -> Line | IssueError
   name = form.name as Name or return InvalidLine(position: position, field: LineName)
   quantity = parse_int(form.quantity) as Quantity or return InvalidLine(position: position, field: LineQuantity)
   unit_net = parse_money(form.unit_net) as NetPrice or return InvalidLine(position: position, field: LinePrice)
@@ -26,7 +26,7 @@ fn read_buyer(form: InvoiceForm) -> Buyer | IssueError
   email = form.buyer_email as Email or return InvalidEmail
   return Buyer(name: name, nip: nip, email: email)
 
-fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status == Issued) | IssueError
+fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.status == Issued) | IssueError
   buyer = try read_buyer(form)
   var lines = []
   var position = 1
@@ -34,7 +34,7 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(α.status =
     line = try read_line(line_form, position)
     lines = lines + [line]
     position = position + 1
-  checked = lines as List<Line>(len(α) > 0) or return EmptyInvoice
+  checked = lines as List<Line>(len(value) > 0) or return EmptyInvoice
   match save_new_invoice(buyer, checked, clock.today(), db)
     Invoice invoice => return invoice
     StorageFailed   => return NumberingFailed

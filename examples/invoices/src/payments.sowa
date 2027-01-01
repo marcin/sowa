@@ -6,8 +6,8 @@ type PaymentError = WrongAmount | AlreadyPaid
 // Opłacić można tylko fakturę w statusie Issued. To warunek w typie parametru,
 // więc funkcja nie musi go sprawdzać, a wywołujący musi go udowodnić.
 
-fn mark_paid(invoice: Invoice(α.status == Issued), amount: Price, db: Db)
-    -> Invoice(α.status == Paid) | PaymentError
+fn mark_paid(invoice: Invoice(value.status == Issued), amount: Price, db: Db)
+    -> Invoice(value.status == Paid) | PaymentError
   doc user/invoices.md#płatność
 
   example
@@ -15,4 +15,4 @@ fn mark_paid(invoice: Invoice(α.status == Issued), amount: Price, db: Db)
     form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@firma.pl", discount: 0, lines: [line])
     mark_paid(try issue_invoice(form, db, clock), 100, db) == WrongAmount
 
-fn pay_from_bank(invoice: Invoice, amount: Price, db: Db) -> Invoice(α.status == Paid) | PaymentError
+fn pay_from_bank(invoice: Invoice, amount: Price, db: Db) -> Invoice(value.status == Paid) | PaymentError

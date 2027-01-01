@@ -1,9 +1,9 @@
-fn cell(cells: List<String>, i: Int(α >= 0)) -> String
+fn cell(cells: List<String>, i: Int(value >= 0)) -> String
   if i < len(cells)
     return at(cells, i)
   return ""
 
-fn slice(cells: List<String>, start: Int(α >= 0), end: Int) -> String
+fn slice(cells: List<String>, start: Int(value >= 0), end: Int) -> String
   var out = ""
   var i = start
   while i < end
@@ -11,7 +11,7 @@ fn slice(cells: List<String>, start: Int(α >= 0), end: Int) -> String
     i = i + 1
   return out
 
-fn skip_columns(cells: List<String>, place: Place, most: Int(α >= 0)) -> Place(α.column <= place.column + most)
+fn skip_columns(cells: List<String>, place: Place, most: Int(value >= 0)) -> Place(value.column <= place.column + most)
   var at_char = place.at
   var spare = place.spare
   var left = most
@@ -32,7 +32,7 @@ fn skip_columns(cells: List<String>, place: Place, most: Int(α >= 0)) -> Place(
         going = false
   return Place(at: at_char, column: place.column + most - left, spare: spare)
 
-fn skip_blank(cells: List<String>, place: Place) -> Place(α.spare == 0)
+fn skip_blank(cells: List<String>, place: Place) -> Place(value.spare == 0)
   var at_char = place.at
   var column = place.column + place.spare
   var c = cell(cells, at_char)
@@ -51,7 +51,7 @@ fn rest(cells: List<String>, place: Place) -> String
     return text
   return pad_left("", place.spare, " ") + text
 
-fn is_blank_from(cells: List<String>, start: Int(α >= 0)) -> Bool
+fn is_blank_from(cells: List<String>, start: Int(value >= 0)) -> Bool
   var i = start
   while i < len(cells)
     c = at(cells, i)
@@ -60,7 +60,7 @@ fn is_blank_from(cells: List<String>, start: Int(α >= 0)) -> Bool
     i = i + 1
   return true
 
-fn run_length(cells: List<String>, start: Int(α >= 0), mark: String) -> Int(α >= 0)
+fn run_length(cells: List<String>, start: Int(value >= 0), mark: String) -> Int(value >= 0)
   var i = start
   while i < len(cells) && at(cells, i) == mark
     i = i + 1

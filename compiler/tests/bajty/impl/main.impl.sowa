@@ -84,7 +84,7 @@ fn list(xs: String) -> Bytes
     return bytes([])
   return bytes(split(xs, ",").map(x => num(x)))
 
-fn bit_laws(a: Word32, b: Word32, n: Int(α >= 0 && α <= 20)) -> List<Bool>
+fn bit_laws(a: Word32, b: Word32, n: Int(value >= 0 && value <= 20)) -> List<Bool>
   both = bit_and(a, b)
   power = shift_left(1, n)
   return [
@@ -142,7 +142,7 @@ fn fnv1a(data: Bytes) -> Word32
     i = i + 1
   return h
 
-fn rotr(x: Word32, n: Int(α > 0 && α < 32)) -> Word32
+fn rotr(x: Word32, n: Int(value > 0 && value < 32)) -> Word32
   return bit_or(shift_right(x, n), shift_left(bit_and(x, shift_left(1, n) - 1), 32 - n))
 
 fn sha256(data: Bytes) -> Digest

@@ -13,7 +13,7 @@ fn sky_from_code(code: Int) -> Sky
 fn sky_name(sky: Sky) -> String
   example sky_name(FewClouds) == "trochę chmur"
 
-type Picture = List<String(len(α) == 13)>(len(α) == 10)
+type Picture = List<String(len(value) == 13)>(len(value) == 10)
   desc
     Rysunek z 10 wierszy po 13 pikseli. Litera to kolor: y słońce, m księżyc, w chmura,
     g cień chmury i mgła, b woda, s śnieg. Spacja to puste miejsce.

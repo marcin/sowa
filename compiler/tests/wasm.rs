@@ -99,11 +99,11 @@ fn funkcje_z_javascriptu() {
     if !has_wasm() {
         return;
     }
-    let spec = r#"type Percent = Int(α >= 0 && α <= 100)
+    let spec = r#"type Percent = Int(value >= 0 && value <= 100)
 
 type Line
   name: String
-  net: Money(α >= 0)
+  net: Money(value >= 0)
   note: String | NoValue
 
 type LineError = NoLine
@@ -114,7 +114,7 @@ type Tree
   value: Int
   children: List<Tree>
 
-fn discount(price: Money(α >= 0), percent: Percent) -> Money(α >= 0)
+fn discount(price: Money(value >= 0), percent: Percent) -> Money(value >= 0)
 
 fn longest(lines: List<Line>) -> Line | NoLine
 
@@ -144,7 +144,7 @@ fn log(text: String, terminal: Terminal) -> Int
 
 fn main(terminal: Terminal)
 "#;
-    let code = r#"fn discount(price: Money(α >= 0), percent: Percent) -> Money(α >= 0)
+    let code = r#"fn discount(price: Money(value >= 0), percent: Percent) -> Money(value >= 0)
   return round(price * (100 - percent) / 100, 2)
 
 fn longest(lines: List<Line>) -> Line | NoLine
@@ -234,7 +234,7 @@ fn private(n: Int) -> Int
         &[
             ("app.discount(200, 25)", "150"),
             ("app.discount(19.99, 10)", "17.99"),
-            ("app.discount(200, 120)", "Error: błąd programu: discount: parametr percent: 120 nie jest Int(α >= 0 && α <= 100) (warunek)"),
+            ("app.discount(200, 120)", "Error: błąd programu: discount: parametr percent: 120 nie jest Int(value >= 0 && value <= 100) (warunek)"),
             ("app.discount(200)", "Error: błąd programu: discount: parametr percent: brak wartości"),
             ("app.discount('dużo', 1)", "Error: błąd programu: discount: parametr price: to nie jest kwota: \"dużo\""),
             ("app.longest([{ name: 'a', net: 1, note: null }, { name: 'żółw\\r\\n', net: 2.5, note: 'x' }])", r#"{"name":"żółw\r\n","net":2.5,"note":"x"}"#),
@@ -260,7 +260,7 @@ fn private(n: Int) -> Int
         &dir,
         "en",
         &[
-            ("app.discount(200, 120)", "Error: program error: discount: parameter percent: 120 is not Int(α >= 0 && α <= 100) (condition)"),
+            ("app.discount(200, 120)", "Error: program error: discount: parameter percent: 120 is not Int(value >= 0 && value <= 100) (condition)"),
             ("app.discount(200)", "Error: program error: discount: parameter percent: no value"),
             ("app.rich()", "Error: program error: the amount 90071992547409.92 is too large for JavaScript"),
             ("app.deep(0)", "Error: program error: recursion is too deep"),

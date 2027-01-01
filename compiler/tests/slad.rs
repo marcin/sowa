@@ -5,7 +5,7 @@ use std::process::Command;
 use wspolne::serwer::*;
 use wspolne::*;
 
-const SRC: &str = "type Price = Money(α >= 0)
+const SRC: &str = "type Price = Money(value >= 0)
 type Item
   name: String
   price: Price
@@ -13,12 +13,12 @@ type Item
 type Kind = Small | Large(size: Int)
 
 fn main(terminal: Terminal)
-fn half(n: Int(α > 0)) -> Int
-fn after_discount(price: Price, off: Money) -> Money(α >= 0)
+fn half(n: Int(value > 0)) -> Int
+fn after_discount(price: Price, off: Money) -> Money(value >= 0)
 fn total(item: Item) -> Money
 ";
 
-const IMPL: &str = r#"fn half(n: Int(α > 0)) -> Int
+const IMPL: &str = r#"fn half(n: Int(value > 0)) -> Int
   return n / 2
 
 fn div(a: Int, b: Int) -> Int
@@ -56,7 +56,7 @@ fn halves(xs: List<Int>, d: Int) -> List<Int>
 fn long(xs: List<Int>, t: String) -> Int
   return len(xs) % (len(t) - len(t))
 
-fn after_discount(price: Price, off: Money) -> Money(α >= 0)
+fn after_discount(price: Price, off: Money) -> Money(value >= 0)
   return price - off
 
 fn total(item: Item) -> Money
@@ -115,7 +115,7 @@ fn miejsce_dane_i_droga() {
     let zero = |n: usize| format!("reszta z dzielenia tylko dla Int: {} % 0", n);
     // (argument, treść, wiersz z błędem, funkcja z danymi, droga przed main).
     for (arg, what, code, call, way) in [
-        ("result", "after_discount: wynik: -2.50 nie jest Money(α >= 0) (warunek)".into(), "fn after_discount", "after_discount(price = 10.00, off = 12.50)", ""),
+        ("result", "after_discount: wynik: -2.50 nie jest Money(value >= 0) (warunek)".into(), "fn after_discount", "after_discount(price = 10.00, off = 12.50)", ""),
         ("down", zero(1), "return 1 % d", "down(n = 0, d = 0)", "down return_down 100"),
         ("pick", zero(3), "return l.size % d", "pick(kind = Large(size: 3), d = 0)", ""),
         ("first", zero(3), "y = x % d", "first(xs = [1, 2, 3], d = 0)", ""),
@@ -137,7 +137,7 @@ fn miejsce_dane_i_droga() {
     // Zły argument to błąd wołającego, więc miejscem jest wywołanie.
     let at = line("[\"param\"]");
     let want = format!(
-        "BŁĄD impl/main.impl.sowa:{}: half: parametr n: -4 nie jest Int(α > 0) (warunek)\n    {}\n    main(terminal)\n",
+        "BŁĄD impl/main.impl.sowa:{}: half: parametr n: -4 nie jest Int(value > 0) (warunek)\n    {}\n    main(terminal)\n",
         at,
         IMPL.lines().nth(at - 1).unwrap().trim()
     );

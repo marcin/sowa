@@ -1,5 +1,5 @@
 type Order
-  items: List<Int(α > 0)>(len(α) > 0)
+  items: List<Int(value > 0)>(len(value) > 0)
   note: String
 
 fn main(terminal: Terminal)

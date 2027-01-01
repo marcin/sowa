@@ -123,7 +123,7 @@ W bcsv plik bez cudzysłowów idzie prosto przez `split`: `count` na 56 MB przys
 **Skończ, gdy masz to, czego szukasz.** Żeby odczytać trzecią komórkę, nie rób listy wszystkich, tylko wyjdź z pętli:
 
 ```
-fn plain_cell(row: String, column: Int(α >= 0), dialect: Dialect) -> String
+fn plain_cell(row: String, column: Int(value >= 0), dialect: Dialect) -> String
   var i = 0
   for piece in split(row, dialect.separator)
     if i == column

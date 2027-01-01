@@ -18,7 +18,7 @@ type KsefLine
   name: Name
   quantity: Quantity
   unit_net: NetPrice
-  vat_percent: Int(α >= 0 && α <= 23)
+  vat_percent: Int(value >= 0 && value <= 23)
 
 type KsefAnswer
   desc Odpowiedź ksef.pl na przyjętą fakturę.
@@ -27,15 +27,15 @@ type KsefAnswer
 
 type KsefError = KsefRejected(reason: String) | KsefUnavailable
 
-fn to_ksef(invoice: Invoice) -> KsefInvoice(α.gross == α.net + α.vat && α.number == invoice.number)
+fn to_ksef(invoice: Invoice) -> KsefInvoice(value.gross == value.net + value.vat && value.number == invoice.number)
   desc Zamienia fakturę na format ksef.pl. Sumy liczy {totals}.
 
   proof to_ksef(invoice).net == totals(invoice.lines).net
 
 // Jedyna funkcja z ksef: Http. Wysłać można tylko fakturę w statusie Issued,
 // a wynik to faktura w statusie SentToKsef z numerem z KSeF.
-fn send_to_ksef(invoice: Invoice(α.status == Issued), ksef: Http, db: Db, clock: Clock)
-    -> Invoice(α.status is SentToKsef) | KsefError
+fn send_to_ksef(invoice: Invoice(value.status == Issued), ksef: Http, db: Db, clock: Clock)
+    -> Invoice(value.status is SentToKsef) | KsefError
   doc user/invoices.md#wysyłka-do-ksef
   why decisions/001-ksef-separate-step.md
   why decisions/002-resending.md

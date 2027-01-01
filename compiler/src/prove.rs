@@ -383,11 +383,11 @@ impl Part {
 // także gdy raz 2 jest liczbą całkowitą, a raz kwotą.
 fn canon(e: &Expr, key: impl Fn(&str) -> Option<String>) -> String {
     let mut e = e.clone();
-    // W warunku typu α to co innego niż α na zewnątrz.
+    // W warunku typu value to co innego niż value na zewnątrz.
     node_expr(&mut e, &mut |n| {
         if let Node::Type(TypeExpr::Name { cond: Some(c), .. }) = n {
             node_expr(&mut c.expr, &mut |n| match n {
-                Node::Expr(Expr { kind: ExprKind::Ident(n), .. }) if n == "α" => n.push('\''),
+                Node::Expr(Expr { kind: ExprKind::Ident(n), .. }) if n == VALUE => n.push('\''),
                 _ => {}
             });
         }
@@ -788,7 +788,7 @@ impl<'e, 'a> Run<'e, 'a> {
         node_ty(&mut t, &mut |n| {
             let Node::Type(TypeExpr::Name { cond: Some(c), .. }) = n else { return };
             let mut own = bound(&mut c.expr);
-            own.extend(["α".into(), c.param.clone()]);
+            own.extend([VALUE.into(), c.param.clone()]);
             node_expr(&mut c.expr, &mut |n| {
                 let Node::Expr(Expr { kind: ExprKind::Ident(n), .. }) = n else { return };
                 if let Some(v) = vars.get(n).filter(|_| !own.contains(n)) {
@@ -939,7 +939,7 @@ impl<'e, 'a> Run<'e, 'a> {
         let (watch, site) = (self.watch.take(), self.site);
         let mut out = F::True;
         for c in &a.conds {
-            let vars = replace(&mut self.vars, Rc::new([("α".into(), v.clone())].into()));
+            let vars = replace(&mut self.vars, Rc::new([(VALUE.into(), v.clone())].into()));
             // Następny warunek liczy się tylko wtedy, gdy poprzednie zachodzą.
             let f = self.under(&out, |r| r.test(c)).unwrap_or_else(|_| F::Opaque(format!("{} dla {}", Alt::cond(c), v.key()), true));
             self.vars = vars;
@@ -2536,12 +2536,12 @@ fn texts(a: &[Part], b: &[Part]) -> Option<F> {
     }
 }
 
-// Money(round(α, 2) == α): kwota z tyloma miejscami po przecinku.
+// Money(round(value, 2) == value): kwota z tyloma miejscami po przecinku.
 fn grid(a: &Alt) -> Option<u32> {
     fn round(l: &Expr, r: &Expr) -> Option<u32> {
         match (&l.kind, &r.kind) {
-            (ExprKind::Call { name, args }, ExprKind::Ident(x)) if name == "round" && x == "α" => match &args[..] {
-                [Arg { value: Expr { kind: ExprKind::Ident(y), .. }, .. }, Arg { value: Expr { kind: ExprKind::Int(n @ 0..=9), .. }, .. }] if y == "α" => Some(*n as u32),
+            (ExprKind::Call { name, args }, ExprKind::Ident(x)) if name == "round" && x == VALUE => match &args[..] {
+                [Arg { value: Expr { kind: ExprKind::Ident(y), .. }, .. }, Arg { value: Expr { kind: ExprKind::Int(n @ 0..=9), .. }, .. }] if y == VALUE => Some(*n as u32),
                 _ => None,
             },
             _ => None,
@@ -2712,19 +2712,19 @@ mod tests {
 
     #[test]
     fn literals_and_match() {
-        let src = "type Rate = A | B\nfn pct(r: Rate) -> Int(α >= 0 && α <= 23)\n  match r\n    A => return 23\n    B => return 0\n";
+        let src = "type Rate = A | B\nfn pct(r: Rate) -> Int(value >= 0 && value <= 23)\n  match r\n    A => return 23\n    B => return 0\n";
         assert_eq!(run(src, "pct"), Some(true));
-        let src = "type Rate = A | B\nfn pct(r: Rate) -> Int(α >= 0 && α <= 23)\n  match r\n    A => return 24\n    B => return 0\n";
+        let src = "type Rate = A | B\nfn pct(r: Rate) -> Int(value >= 0 && value <= 23)\n  match r\n    A => return 24\n    B => return 0\n";
         assert_eq!(run(src, "pct"), Some(false));
     }
 
     #[test]
     fn params_and_if() {
-        let src = "fn f(x: Int(α > 0)) -> Int(α > 1)\n  return x + 1\n";
+        let src = "fn f(x: Int(value > 0)) -> Int(value > 1)\n  return x + 1\n";
         assert_eq!(run(src, "f"), Some(true));
-        let src = "fn f(x: Int) -> Int(α >= 0)\n  if x < 0\n    return 0 - x\n  return x\n";
+        let src = "fn f(x: Int) -> Int(value >= 0)\n  if x < 0\n    return 0 - x\n  return x\n";
         assert_eq!(run(src, "f"), Some(true));
-        let src = "fn f(x: Int) -> Int(α >= 0)\n  return x\n";
+        let src = "fn f(x: Int) -> Int(value >= 0)\n  return x\n";
         assert_eq!(run(src, "f"), Some(false));
         assert_eq!(run("fn f(x: Int) -> Int\n  return x\n", "f"), None);
     }
@@ -2736,14 +2736,14 @@ mod tests {
   b: Money
   c: Money
 
-fn t(x: Money, y: Money) -> T(α.c == α.a + α.b)
+fn t(x: Money, y: Money) -> T(value.c == value.a + value.b)
   var a = x
   a = a + 1
   return T(a: a, b: y, c: a + y)
-fn u(x: Money) -> T(α.c == α.a + α.b)
+fn u(x: Money) -> T(value.c == value.a + value.b)
   t0 = t(x, x)
   return T(a: t0.a, b: t0.b, c: t0.c)
-fn w(x: Money) -> T(α.c == α.a + α.b)
+fn w(x: Money) -> T(value.c == value.a + value.b)
   return t(x, 1)
 ";
         assert_eq!(run(src, "t"), Some(true));
@@ -2759,20 +2759,20 @@ fn w(x: Money) -> T(α.c == α.a + α.b)
   b: Int
   c: Int
 
-fn f() -> T(α.c == α.a + α.b)
+fn f() -> T(value.c == value.a + value.b)
   var k = 0
   y = k
   k = 5
   return T(a: y, b: 0, c: k)
-fn g(x: Money(α > 0)) -> Money(α >= 0.01)
+fn g(x: Money(value > 0)) -> Money(value >= 0.01)
   return x
-fn h(x: Int(α > 0)) -> Int(α >= 1)
+fn h(x: Int(value > 0)) -> Int(value >= 1)
   return x
-fn i(x: Int) -> Int(α > 0)
-  y = x as Int(α > 5) or 0
+fn i(x: Int) -> Int(value > 0)
+  y = x as Int(value > 5) or 0
   return y
-fn j(x: Int) -> Int(α >= 0)
-  y = x as Int(α > 5) or 0
+fn j(x: Int) -> Int(value >= 0)
+  y = x as Int(value > 5) or 0
   return y
 ";
         assert_eq!(run(src, "f"), Some(false));
@@ -2789,63 +2789,63 @@ fn j(x: Int) -> Int(α >= 0)
         let src = "type P
   a: Float
   b: Float
-type Half = Float(α > 0)
+type Half = Float(value > 0)
 type Deep = Tip(x: Float) | End
 
-fn grows(x: Float) -> Float(α > x)
+fn grows(x: Float) -> Float(value > x)
   return x + 1
 fn half(x: Half) -> Half
   return x / 2.0
 fn product(x: Half, y: Half) -> Half
   return x * y
-fn constant() -> Float(α == 0.3)
+fn constant() -> Float(value == 0.3)
   return 0.1 + 0.2
-fn branch() -> Int(α >= 0)
+fn branch() -> Int(value >= 0)
   x = 0.1 + 0.2
   if x == 0.3
     return 1
   return 0 - 1
-fn mixed(n: Int) -> Int(α >= 0)
+fn mixed(n: Int) -> Int(value >= 0)
   x = n + 0.5
   if x > n
     return 1
   return 0 - 1
-fn negated(n: Int) -> Int(α >= 0)
+fn negated(n: Int) -> Int(value >= 0)
   if 0.1 * 3.0 != 0.3
     return 0 - 1
   return 1
-fn fields(p: P) -> Int(α >= 0)
+fn fields(p: P) -> Int(value >= 0)
   if p.a + p.b - p.b == p.a
     return 1
   return 0 - 1
-fn variant(d: Deep) -> Int(α >= 0)
+fn variant(d: Deep) -> Int(value >= 0)
   match d
     Tip t =>
       if t.x + 1 > t.x
         return 1
       return 0 - 1
     End => return 1
-fn converted(n: Int) -> Int(α >= 0)
+fn converted(n: Int) -> Int(value >= 0)
   x = to_float(n)
   if x / 3 * 3 == x
     return 1
   return 0 - 1
-fn root(n: Int(α >= 0)) -> Int(α >= 0)
+fn root(n: Int(value >= 0)) -> Int(value >= 0)
   r = sqrt(n)
   if r * r == n
     return 1
   return 0 - 1
-fn total(xs: List<Float>) -> Int(α >= 0)
+fn total(xs: List<Float>) -> Int(value >= 0)
   s = sum(xs)
   if s + 1 > s
     return 1
   return 0 - 1
-fn read(t: String) -> Int(α >= 0)
+fn read(t: String) -> Int(value >= 0)
   x = parse_float(t) as Float or 0
   if x + 1 > x
     return 1
   return 0 - 1
-fn loops(n: Int) -> Int(α >= 0)
+fn loops(n: Int) -> Int(value >= 0)
   var x = 0.0
   var i = 0
   while i < n
@@ -2854,23 +2854,23 @@ fn loops(n: Int) -> Int(α >= 0)
   if x + 1 > x
     return 1
   return 0 - 1
-fn called(n: Int) -> Int(α >= 0)
+fn called(n: Int) -> Int(value >= 0)
   if grows(n) > n
     return 1
   return 0 - 1
-fn difference(x: Float) -> Int(α >= 0)
+fn difference(x: Float) -> Int(value >= 0)
   if x + 1 - x == 1
     return 1
   return 0 - 1
-fn step(x: Half) -> Float(α >= 1)
+fn step(x: Half) -> Float(value >= 1)
   return x
-fn close(x: Float(α >= 0.3)) -> Float(α > 0.29999999999999999)
+fn close(x: Float(value >= 0.3)) -> Float(value > 0.29999999999999999)
   return x
-fn between(x: Float) -> Int(α >= 0)
+fn between(x: Float) -> Int(value >= 0)
   if x > 0 && x < 1
     return 0 - 1
   return 1
-fn lambda(xs: List<Int>) -> Int(α >= 0)
+fn lambda(xs: List<Int>) -> Int(value >= 0)
   if xs == [] || at(xs.map(x => x + 0.5), 0) != at(xs.map(x => x + 0.25), 0)
     return 1
   return 0 - 1
@@ -2897,20 +2897,20 @@ type Doc
   s: S
 
 type E = Nope
-fn mk(d: Doc) -> Doc(α.s == Done) | E
+fn mk(d: Doc) -> Doc(value.s == Done) | E
   if d.s == Done
     return d
   return Nope
-fn mk2(d: Doc) -> Doc(α.s == Done) | E
-  x = d as Doc(α.s == Done) or return Nope
+fn mk2(d: Doc) -> Doc(value.s == Done) | E
+  x = d as Doc(value.s == Done) or return Nope
   return x
-fn mk3(d: Doc) -> Doc(α.s == Done) | E
+fn mk3(d: Doc) -> Doc(value.s == Done) | E
   return d
-fn mk4(d: Doc) -> Doc(α.s == Done) | E
+fn mk4(d: Doc) -> Doc(value.s == Done) | E
   return d with s: Done
-fn mk5(d: Doc) -> Doc(α.s == Done) | E
+fn mk5(d: Doc) -> Doc(value.s == Done) | E
   return d with s: Draft
-fn path(n: String) -> String(starts_with(α, \"/a/\"))
+fn path(n: String) -> String(starts_with(value, \"/a/\"))
   return \"/a/\" + n
 ";
         assert_eq!(run(src, "mk"), Some(true));
@@ -2924,22 +2924,22 @@ fn path(n: String) -> String(starts_with(α, \"/a/\"))
     // `n = try parse_int(t)` daje tyle samo co `n = parse_int(t) as Int or return NotANumber`.
     #[test]
     fn try_before_builtin() {
-        let src = "fn checked(t: String) -> Int(α >= 0) | NotANumber
+        let src = "fn checked(t: String) -> Int(value >= 0) | NotANumber
   n = try parse_int(t)
   if n < 0
     return 0
   return n
-fn unused(m: Map<String, Int>) -> Int(α >= 0) | NoKey
+fn unused(m: Map<String, Int>) -> Int(value >= 0) | NoKey
   n = try get(m, \"a\")
   return 0
-fn unchecked(t: String) -> Int(α >= 0) | NotANumber
+fn unchecked(t: String) -> Int(value >= 0) | NotANumber
   n = try parse_int(t)
   return n
-fn direct(t: String) -> Int(α >= 0) | NotANumber
+fn direct(t: String) -> Int(value >= 0) | NotANumber
   return try parse_int(t)
-fn from_map(m: Map<String, Int>) -> Int(α >= 0) | NoKey
+fn from_map(m: Map<String, Int>) -> Int(value >= 0) | NoKey
   return try get(m, \"a\")
-fn float(t: String) -> Int(α >= 0) | NotANumber
+fn float(t: String) -> Int(value >= 0) | NotANumber
   x = try parse_float(t)
   if x + 1 > x
     return 1

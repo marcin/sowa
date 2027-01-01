@@ -1,7 +1,7 @@
-type Share = Float(α > 0 && α < 1)
-type Angle = Float(α >= -180.5 && α <= 180.5)
-type Cold = Float(α < -273.15)
-type Shape = Circle(radius: Float) | Square(side: Float(α >= 0))
+type Share = Float(value > 0 && value < 1)
+type Angle = Float(value >= -180.5 && value <= 180.5)
+type Cold = Float(value < -273.15)
+type Shape = Circle(radius: Float) | Square(side: Float(value >= 0))
 
 type Point
   x: Float
@@ -145,7 +145,7 @@ fn distances(p: Point, q: Point) -> List<Float>
   example distances(Point(x: 0, y: 0), Point(x: 1, y: 1)) == [1]
 
 // Int w miejscu na Float: `or`, wzorzec Float, element listy i działanie z Int.
-type Limit = Float(α > 0)
+type Limit = Float(value > 0)
 
 fn or_int(text: String, n: Int) -> List<Float>
   example or_int("x", 3) == [0.5, 1.5]

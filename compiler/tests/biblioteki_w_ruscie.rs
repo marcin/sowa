@@ -114,12 +114,12 @@ fn dziala_tak_samo_w_run_i_build() {
 // Kodu w Ruście kompilator nie zna, ale warunku z typu wyniku pilnuje jak w każdej funkcji.
 #[test]
 fn warunek_wyniku_obowiazuje() {
-    let src = LIB_SRC.replace("-> Int | Failure", "-> Int(α >= 0) | Failure");
+    let src = LIB_SRC.replace("-> Int | Failure", "-> Int(value >= 0) | Failure");
     let dir = repo("warunek", &[("lib/src/lib.sowa", &src)]);
     let out = sowa(&dir.join("lib"), &["test"], b"");
-    assert!(out.text().contains("number: wynik: -1 nie jest Int(α >= 0) | Failure"), "{}{}", out.text(), out.stderr);
+    assert!(out.text().contains("number: wynik: -1 nie jest Int(value >= 0) | Failure"), "{}{}", out.text(), out.stderr);
     let fast = sowa(&dir.join("app"), &["run"], b"a");
-    assert!(fast.stderr.contains("rust.lib.number: wynik: -1 nie jest Int(α >= 0)"), "{}", fast.stderr);
+    assert!(fast.stderr.contains("rust.lib.number: wynik: -1 nie jest Int(value >= 0)"), "{}", fast.stderr);
     same("sowa run", &fast, &sowa(&dir.join("app"), &["run", "--release"], b"a"));
 }
 
@@ -129,7 +129,7 @@ fn ulamek_w_warunku() {
     let dir = repo(
         "ulamek",
         &[
-            ("lib/src/lib.sowa", "fn half(x: Float(α >= 0.5)) -> Float(α >= 0.25)\n  example half(0.5) == 0.25\n"),
+            ("lib/src/lib.sowa", "fn half(x: Float(value >= 0.5)) -> Float(value >= 0.25)\n  example half(0.5) == 0.25\n"),
             ("lib/rust/src/lib.rs", "pub fn half(x: f64) -> f64 { x / 2.0 }\n"),
             ("app/impl/main.impl.sowa", "fn main(terminal: Terminal)\n  terminal.write(to_string(rust.lib.half(3.0)))\n"),
         ],

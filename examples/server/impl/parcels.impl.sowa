@@ -1,5 +1,5 @@
 fn nowa_paczka(db: Db) -> Paczka
-  numer = (db.get<Int(α >= 0)>("liczniki", key: "paczki") as Int(α >= 0) or 0) + 1
+  numer = (db.get<Int(value >= 0)>("liczniki", key: "paczki") as Int(value >= 0) or 0) + 1
   paczka = Paczka(numer: numer, nadana: false)
   db.save("liczniki", key: "paczki", value: numer)
   db.save("paczki", key: to_string(numer), value: paczka)
@@ -18,7 +18,7 @@ fn nadaj(numer: Int, db: Db, clock: Clock, kurier: Http) -> Nadanie | NoPaczka |
       return Nadana
     KurierZawiodl => return KurierZawiodl
 
-fn zamow_kuriera(paczka: Int(α >= 0), clock: Clock, kurier: Http) -> Odbior | KurierZawiodl
+fn zamow_kuriera(paczka: Int(value >= 0), clock: Clock, kurier: Http) -> Odbior | KurierZawiodl
   numer = try zlec(paczka, kurier)
   start = clock.now()
   while sekundy_od(start, clock.now()) < 10
@@ -32,7 +32,7 @@ fn zamow_kuriera(paczka: Int(α >= 0), clock: Clock, kurier: Http) -> Odbior | K
     clock.sleep(100)
   return KurierZawiodl
 
-fn zlec(paczka: Int(α >= 0), kurier: Http) -> Int | KurierZawiodl
+fn zlec(paczka: Int(value >= 0), kurier: Http) -> Int | KurierZawiodl
   match kurier.post("/zlecenia", to_json(Zlecenie(paczka: paczka)))
     HttpResponse r =>
       if r.status != 201

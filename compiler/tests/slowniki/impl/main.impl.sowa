@@ -95,7 +95,7 @@ fn random_steps(seed: Int, size: Int, count: Int) -> List<Step>
     out = out + [Step(kind: x / 65536 % 4, key: x / 262144 % size, value: x / 1048576)]
   return out
 
-fn agrees(seed: Int(α >= 0 && α < 1000000), size: Int(α >= 1 && α <= 60)) -> Bool
+fn agrees(seed: Int(value >= 0 && value < 1000000), size: Int(value >= 1 && value <= 60)) -> Bool
   var m = empty_map()
   var model = []
   var before = empty_map()
@@ -160,7 +160,7 @@ fn nested(n: Int) -> Nested
     i = i + 1
   return out
 
-fn copies(n: Int(α >= 0 && α < 50)) -> List<Int>
+fn copies(n: Int(value >= 0 && value < 50)) -> List<Int>
   var m = empty_map()
   var i = 0
   while i < n

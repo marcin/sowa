@@ -40,7 +40,7 @@ fn welcome(p: Person, g: Guest) -> String
 fn like(names: List<String>, wanted: String) -> Int
   example like(["ab", "b", "abc"], "ab") == 2
 
-fn longest(names: List<String>(len(α) > 0)) -> String
+fn longest(names: List<String>(len(value) > 0)) -> String
   example longest(["a", "abc", "ab"]) == "abc"
   example longest([]) == ""
 

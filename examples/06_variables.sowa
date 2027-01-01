@@ -1,7 +1,7 @@
 // Zmienne: bez let, z var.
 // Domyślnie każda nazwa jest niezmienna. var tylko tam, gdzie wartość się zmienia.
 
-type Slug      = String(len(α) > 0 && lowercase(α) == α)
+type Slug      = String(len(value) > 0 && lowercase(value) == value)
 type SlugError = InvalidSlug
 
 fn invoice_total(items: List) -> Money
