@@ -9,11 +9,11 @@ fn lower_program(p: load.Project, env: names.Env, resources: List<String>, fakes
 fn run_jobs(c: Ctx, s: Low) -> Low
   desc Tłumaczy funkcje, dopóki są potrzebne następne. Kończy przy pierwszej, której nie umie.
 
-fn want(c: Ctx, s: Low, name: String, any: Bool) -> Low
-  desc Funkcja będzie potrzebna. Jej numer daje `fn_id`.
+fn want(s: Low, x: Sig) -> Low
+  desc Funkcja będzie potrzebna.
 
-fn fn_id(c: Ctx, name: String, any: Bool) -> Int
-  desc Numer funkcji programu; any: wersji z argumentami Dyn.
+fn want_any(s: Low, x: Sig, dyns: List<Bool>) -> MadeInt
+  desc To samo dla wersji, która wskazane argumenty dostaje jako Dyn. Wynik: jej numer.
 
 fn entry(c: Ctx, s: Low, name: String, given: Int) -> MadeInt
   desc Funkcja, którą woła runtime: (0, *argumenty Dyn, *wynik) → błąd. Wynik: jej numer.

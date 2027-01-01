@@ -48,7 +48,7 @@ impl<'a> Low<'a> {
 
     fn call_fn(&mut self, name: &str, args: &[Arg]) -> Val {
         let s = &self.fns[name];
-        let (d, ret, mut any) = (s.decl, s.ret.clone(), false);
+        let (d, ret) = (s.decl, s.ret.clone());
         let (mut params, mut lent) = (s.params.clone(), s.lent.clone());
         let mut to: Vec<Option<usize>> = vec![];
         let mut i = 0;
@@ -75,13 +75,17 @@ impl<'a> Low<'a> {
         let fits = |v: &Option<Val>, t: &Kt| {
             v.as_ref().is_some_and(|v| *t == Kt::Dyn || v.t == Kt::Never || v.t.fits(t) || (&v.t, t) == (&Kt::Int, &Kt::Float))
         };
-        if !got.iter().zip(&params).all(|(v, t)| fits(v, t)) {
-            // Rodzaj znany dopiero w trakcie: wersja, która sprawdza typy wszystkich argumentów.
-            any = true;
-            params = vec![Kt::Dyn; params.len()];
+        let id = if got.iter().zip(&params).all(|(v, t)| fits(v, t)) {
+            self.want(name)
+        } else {
+            // Rodzaj znany dopiero w trakcie: wersja, która sprawdza typy. Jako Dyn nie idą do niej argumenty,
+            // których typ już wynika z rodzaju, bo zamiana rekordu albo listy przepisuje ją w całości.
+            let dyns: Vec<bool> =
+                got.iter().zip(&params).zip(&d.params).map(|((v, t), p)| !(fits(v, t) && self.trusted(&p.ty, t))).collect();
+            params = Low::loose(&params, &dyns);
             lent = vec![false; params.len()];
-        }
-        let id = self.want(name, any);
+            self.want_any(name, &dyns)
+        };
         let vs = got.into_iter().map(|v| v.unwrap_or_else(Val::unit)).collect();
         self.call_sig(id, &ret, &params, &lent, vs)
     }

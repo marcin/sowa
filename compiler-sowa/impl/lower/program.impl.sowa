@@ -90,23 +90,23 @@ fn program_limits(p: load.Project) -> List<Int>
   return [seconds, memory, request]
 
 // program.rs:143
-fn want(c: Ctx, s: Low, name: String, any: Bool) -> Low
-  id = fn_id(c, name, any)
-  if has_key(s.asked, id)
+fn want(s: Low, x: Sig) -> Low
+  if has_key(s.asked, x.id)
     return s
-  var j = FunJob(name: name) as Job
-  if any
-    j = AnyJob(name: name)
-  n = len(s.jobs)
-  return s with asked: put(s.asked, id, true), jobs: s.jobs + [j], todo: put(s.todo, s.todo_count, n), todo_count: s.todo_count + 1
+  return add_job((s with asked: put(s.asked, x.id, true)), FunJob(name: x.decl.name))
 
-fn fn_id(c: Ctx, name: String, any: Bool) -> Int
-  match sig_of(c, name)
-    NoSig => return -1
-    Sig x =>
-      if any
-        return x.any
-      return x.id
+fn want_any(s: Low, x: Sig, dyns: List<Bool>) -> MadeInt
+  key = to_string(x.id) + ":" + join(dyns.map(d => to_string(d)), ",")
+  match get(s.anys, key)
+    Int id => return MadeInt(state: s, value: id)
+    NoKey => _ = key
+  id = s.func_count
+  g = s with func_count: id + 1, anys: put(s.anys, key, id)
+  return MadeInt(state: add_job(g, AnyJob(name: x.decl.name, dyns: dyns, id: id)), value: id)
+
+fn add_job(s: Low, j: Job) -> Low
+  n = len(s.jobs)
+  return s with jobs: s.jobs + [j], todo: put(s.todo, s.todo_count, n), todo_count: s.todo_count + 1
 
 // program.rs:152
 fn entry(c: Ctx, s: Low, name: String, given: Int) -> MadeInt
@@ -136,7 +136,10 @@ fn entry_body(c: Ctx, s: Low, name: String, given: Int) -> Low
           g = done(g, v)
       while len(vs) < n
         vs = vs + [unit_val()]
-      m = call_sig(c, want(c, g, name, true), x.any, x.ret, x.params.map(_k => KDyn), x.params.map(_k => false), vs)
+      dyns = x.params.map(_k => true)
+      w = want_any(g, x, dyns)
+      id = w.value
+      m = call_sig(c, w.state, id, x.ret, loose(x.params, dyns), x.params.map(_k => false), vs)
       back = m.value
       d = to_dyn(c, m.state, back)
       y = d.value
@@ -236,10 +239,10 @@ fn resource_specs(c: Ctx, s: Low, p: load.Project, found: late_saves.Collections
       out = late_spec(out, found)
   return out
 
-// Tylko Server: 0, gdy nie wiadomo, które kolekcje, a 1 i ich lista, gdy wiadomo.
+// Tylko Server: 0, gdy nie ma czego pilnować, a 1 i lista kolekcji, gdy jest.
 fn late_spec(made: MadeSpec, found: late_saves.Collections) -> MadeSpec
   match found
-    late_saves.Unknown => return MadeSpec(state: made.state, value: add_words(made.value, [0]), error: names.no_text())
+    late_saves.NotNeeded => return MadeSpec(state: made.state, value: add_words(made.value, [0]), error: names.no_text())
     late_saves.Known k =>
       t = desc_texts(made.state, add_words(made.value, [1, len(k.list)]), k.list)
       return MadeSpec(state: t.state, value: t.value, error: names.no_text())

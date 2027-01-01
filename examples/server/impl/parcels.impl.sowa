@@ -29,6 +29,7 @@ fn zamow_kuriera(paczka: Int(α >= 0), clock: Clock, kurier: Http) -> Odbior | K
         if r.body == "gotowe"
           return Odebrane
       HttpError => return KurierZawiodl
+    clock.sleep(100)
   return KurierZawiodl
 
 fn zlec(paczka: Int(α >= 0), kurier: Http) -> Int | KurierZawiodl
