@@ -1,4 +1,5 @@
-# Kompilator i przykładowe projekty: build, testy, zatwierdzenie specyfikacji i raport sowa review w PR.
+# Kompilator i przykładowe projekty: build, testy, zatwierdzenie specyfikacji i raport sowa review w PR,
+# a obok porównanie szybkości programów z main.
 # Przykłady to projekty examples/*/sowa.toml; examples/*.sowa to szkice do czytania, nie do kompilacji.
 name: sowa
 
@@ -18,7 +19,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Jedyne sprawdzenie, którego wymaga gałąź main. Przechodzi, gdy przeszły oba zadania niżej.
   sowa:
+    needs: [testy, szybkosc]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "testy: ${{ needs.testy.result }}, szybkość: ${{ needs.szybkosc.result }}"
+          ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+
+  # Te same programy zbudowane kompilatorem z main i z PR. Gdy któryś wykonuje ponad 3% więcej instrukcji
+  # procesora, zadanie nie przechodzi.
+  szybkosc:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - run: sudo apt-get update -q && sudo apt-get install -yq valgrind libsqlite3-dev
+
+      - name: Szybkość
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: python3 compiler/tests/szybkosc.py --base "origin/$BASE" --raport szybkosc.md
+
+      - name: Raport szybkości
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        run: .github/komentarz.sh '<!-- szybkosc -->' szybkosc.md
+
+  testy:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -99,13 +135,10 @@ jobs:
         if: github.event_name == 'pull_request'
         continue-on-error: true
         env:
-          PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           base=$(git merge-base "origin/$BASE" HEAD)
-          marker='<!-- sowa review -->'
           {
-            echo "$marker"
             echo "## sowa review"
             echo
             echo "Zmiany w specyfikacji: \`$BASE\` (${base:0:7}) → głowa PR ($(git rev-parse --short HEAD))."
@@ -123,19 +156,5 @@ jobs:
             done
           } > review.md
           cat review.md
-          # GitHub przyjmuje komentarz do 65536 znaków.
-          if [ "$(wc -c < review.md)" -gt 60000 ]; then
-            head -c 60000 review.md > r && mv r review.md
-            printf '\n```\n\nRaport ucięty, cały jest w logu joba.\n' >> review.md
-          fi
-          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
-          if ! grep -q '^### ' review.md; then
-            [ -z "$id" ] || gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id"
-            exit 0
-          fi
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@review.md > /dev/null
-          else
-            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@review.md > /dev/null
-          fi
+          grep -q '^### ' review.md || rm review.md
+          .github/komentarz.sh '<!-- sowa review -->' review.md
