@@ -32,7 +32,7 @@ fn przyklady_daja_to_samo() {
     }
     let bmd = project("../../examples/bmd", "wasm");
     // Własna dokumentacja: polskie litery, tabele, bloki kodu i odnośniki. Kilka kopii, żeby pamięć musiała urosnąć.
-    let doc = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/zalozenia.md")).unwrap();
+    let doc = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/design.md")).unwrap();
     assert!(same(&bmd, &[], &doc.repeat(20)).stdout.len() > 1_000_000);
     let hello = project("../../examples/hello", "wasm");
     assert_eq!(same(&hello, &[], "Świętopełk\n".as_bytes()).text(), "Jak się nazywasz? Witaj, Świętopełk!\n");

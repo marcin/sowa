@@ -22,7 +22,7 @@ Po poprzedniej ocenie zmieniło się pięć rzeczy: uprawnienia jako parametry z
 
 ### Następny krok
 
-Kompilator powstaje w Ruście, a przepisanie go na Sowę czeka, aż język się ustabilizuje ([decyzja](przemyslenia.md#inne-decyzje)).
+Kompilator powstaje w Ruście, a przepisanie go na Sowę czeka, aż język się ustabilizuje ([decyzja](rationale.md#inne-decyzje)).
 
 1. parser dla `fn`, `type`, `desc`, `doc`, `why`, `example`, `property` i warunków wyniku,
 2. sprawdzanie uprawnień: nie da się ich utworzyć, płyną tylko przez parametry, `impl/` ma te same sygnatury co `src/`,
@@ -31,7 +31,7 @@ Kompilator powstaje w Ruście, a przepisanie go na Sowę czeka, aż język się 
 5. tłumaczenie `example`, `property` i bloków `sowa` do TypeScripta i uruchamianie ich na zasobach z `[resources.test]`, warunki wyniku na razie tylko w runtime,
 6. próba całości na [fakturownia_web](../examples/fakturownia_web/): czy wynik `sowa review` z [PR.md](../examples/fakturownia_web/PR.md) da się wygenerować i czy człowiek faktycznie zatwierdza z niego, a nie z diffu.
 
-Na później: kod użytkowników w Sowie. Klient aplikacji pisze np. własną regułę rabatu, a serwer kompiluje ją i uruchamia albo kompiluje do WASM. Funkcja bez uprawnień jest czysta, więc typ gwarantuje, że kod nie sięga do bazy, sieci ani plików. Wymaga limitów czasu i pamięci oraz ograniczonego solvera ([szkic](przemyslenia.md#kod-użytkowników)).
+Na później: kod użytkowników w Sowie. Klient aplikacji pisze np. własną regułę rabatu, a serwer kompiluje ją i uruchamia albo kompiluje do WASM. Funkcja bez uprawnień jest czysta, więc typ gwarantuje, że kod nie sięga do bazy, sieci ani plików. Wymaga limitów czasu i pamięci oraz ograniczonego solvera ([szkic](rationale.md#kod-użytkowników)).
 
 ## Aktualizacja: po dokumentacji i zatwierdzaniu (27.09.2026)
 
@@ -41,7 +41,7 @@ Stan: specyfikacja, 7 przykładów i przykładowy projekt [invoices](../examples
 
 ### Co się zmieniło na plus
 
-- **Mocniejsza teza.** W pierwszej ocenie czytelna składnia wypadła jako słaba przewaga, bo łatwo ją skopiować. Teraz Sowa ma coś lepszego: kompilator sam wskazuje człowiekowi, które zmiany agenta wymagają jego decyzji. Składają się na to efekty w sygnaturach, polityka efektów w `sowa.toml`, `approve` i wykrywanie nieaktualnych opisów. Tego nie znaleźliśmy nigdzie indziej (zob. [zatwierdzanie.md](zatwierdzanie.md)). To odpowiada na realny problem: ktoś ma przejrzeć 800 linii kodu z agenta i musi wiedzieć, na które 3 patrzeć.
+- **Mocniejsza teza.** W pierwszej ocenie czytelna składnia wypadła jako słaba przewaga, bo łatwo ją skopiować. Teraz Sowa ma coś lepszego: kompilator sam wskazuje człowiekowi, które zmiany agenta wymagają jego decyzji. Składają się na to efekty w sygnaturach, polityka efektów w `sowa.toml`, `approve` i wykrywanie nieaktualnych opisów. Tego nie znaleźliśmy nigdzie indziej (zob. [approval.md](approval.md)). To odpowiada na realny problem: ktoś ma przejrzeć 800 linii kodu z agenta i musi wiedzieć, na które 3 patrzeć.
 - **Ta przewaga nie zależy od najtrudniejszej części.** Typy z warunkami potrzebują solvera, który może zawieść na arytmetyce nieliniowej. Sprawdzanie efektów to prosta analiza grafu wywołań, którą da się zbudować w kilka dni i która działa zawsze.
 - **Dokumentacja jest wpięta w kod.** `desc`, `doc`, `why`, `{Symbol}`, przykłady w `.md` uruchamiane jako testy i `docs.lock` tworzą spójny system, a nie zbiór pomysłów.
 
@@ -50,7 +50,7 @@ Stan: specyfikacja, 7 przykładów i przykładowy projekt [invoices](../examples
 1. **Najlepszy pomysł może nie potrzebować nowego języka.** Politykę efektów i zatwierdzanie da się zrobić jako narzędzie do TypeScripta: adnotacje, linter importów, pliki `.lock`. Byłoby to mniej szczelne (w TS nie udowodnisz, że funkcja nie woła `fetch`), ale dla wielu zespołów wystarczające. Trzeba uczciwie odpowiedzieć, po co nowy język. Odpowiedź: efekty są w systemie typów, więc gwarancja jest pełna, a nie „prawie”. Trzeba to jednak pokazać, a nie założyć.
 2. **Wiedza do nauczenia rośnie, tylko w innym miejscu.** Kod czyta się łatwo, ale projekt ma już `sowa.toml` z czterema sekcjami, dwa pliki `.lock`, CODEOWNERS, `sowa review` i limity. Kryterium „jak najmniej wiedzy” stosowaliśmy do składni, a nie do procesu.
 3. **Zmęczenie zatwierdzaniem.** Jeśli każdy `Db.write` wymaga zgody, po tygodniu ludzie zatwierdzają bez czytania, jak banery cookies. `approve` powinno zostać dla rzadkich efektów. W projekcie invoices wystarczyłoby na `Net`.
-4. **CODEOWNERS nie chroni, gdy agent działa na koncie człowieka.** Autor PR i właściciel to wtedy ta sama osoba. Działa to tylko przy osobnym koncie dla agenta i ochronie `main` bez wyjątku dla adminów. Inaczej zostaje podpis kluczem, który wymaga potwierdzenia przy każdym użyciu. Opisane w [zatwierdzanie.md](zatwierdzanie.md#kiedy-codeowners-nie-wystarcza).
+4. **CODEOWNERS nie chroni, gdy agent działa na koncie człowieka.** Autor PR i właściciel to wtedy ta sama osoba. Działa to tylko przy osobnym koncie dla agenta i ochronie `main` bez wyjątku dla adminów. Inaczej zostaje podpis kluczem, który wymaga potwierdzenia przy każdym użyciu. Opisane w [approval.md](approval.md#kiedy-codeowners-nie-wystarcza).
 5. **Stara słabość wróciła.** Znowu dyskutowaliśmy o powierzchni (`see`, cudzysłowy, `desc`). Otwartych pytań przybywa szybciej, niż ubywa, jest ich ponad 30. Projekt invoices używa składni spoza specyfikacji: rekordów, generyków, `with`, `transaction`. „Cały język na jednej stronie” przestaje być prawdą przy pierwszym prawdziwym programie.
 
 ### Ocena
@@ -110,7 +110,7 @@ Co z `items.map(f)`, gdy `f` łączy się z siecią? Wtedy `map` musi być gener
 
 #### 4. Czytelność to słaba przewaga konkurencyjna
 
-Vera, Thermite i Prove mają już kontrakty, efekty i działające kompilatory (zob. [porownanie.md](porownanie.md)). Wyróżnia nas składnia, a składnię najłatwiej skopiować.
+Vera, Thermite i Prove mają już kontrakty, efekty i działające kompilatory (zob. [comparison.md](comparison.md)). Wyróżnia nas składnia, a składnię najłatwiej skopiować.
 
 #### 5. Brak ekosystemu przesądza sprawę na produkcji
 

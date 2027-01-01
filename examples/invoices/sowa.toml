@@ -32,7 +32,7 @@ clock = { type = "Clock", now = "2026-09-27T10:00:00" }
 mail  = { type = "Mailer", server = "memory" }
 
 # Zatwierdzanie podpisanym commitem, przy pracy bez PR albo na jednym koncie.
-# Zob. docs/zatwierdzanie.md w repozytorium Sowy.
+# Zob. docs/approval.md w repozytorium Sowy.
 # [review]
 # approvers = ["reviewer@intum.com"]
 # sign      = true

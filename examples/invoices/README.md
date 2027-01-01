@@ -2,7 +2,7 @@
 
 Mały system do wystawiania faktur z prostą aplikacją webową, napisany w Sowie. Pokazuje, jak w jednym projekcie współpracują kod, dokumentacja dla użytkownika i zapisane decyzje.
 
-Człowiek zatwierdza [specyfikację](../../docs/specyfikacja.md) w `src/` i dokumentację w `docs/`, a kodu w `impl/` nie czyta. Wyjątkiem jest numeracja, której kod człowiek czyta.
+Człowiek zatwierdza [specyfikację](../../docs/specification.md) w `src/` i dokumentację w `docs/`, a kodu w `impl/` nie czyta. Wyjątkiem jest numeracja, której kod człowiek czyta.
 
 `sowa check` i `sowa test` przechodzą w obu backendach. `sowa run --fake mail` uruchamia aplikację na porcie 8080, ale formularz nie ma jeszcze pól pozycji, więc faktury z przeglądarki się nie wystawi.
 
@@ -63,7 +63,7 @@ invoices/
 
 ## Czego jeszcze nie ma w specyfikacji
 
-Przykład używa kilku rzeczy, których nie ma jeszcze w [specyfikacji](../../docs/zalozenia.md). Są na liście otwartych pytań w [przemyslenia.md](../../docs/przemyslenia.md):
+Przykład używa kilku rzeczy, których nie ma jeszcze w [specyfikacji](../../docs/design.md). Są na liście otwartych pytań w [rationale.md](../../docs/rationale.md):
 
 - typy z polami (`type Line` z polami w bloku z wcięciem),
 - generyki (`List<Line>`),
@@ -74,4 +74,4 @@ Przykład używa kilku rzeczy, których nie ma jeszcze w [specyfikacji](../../do
 - transakcje (`db.transaction(tx => ...)`),
 - pełna lista operacji na wbudowanych uprawnieniach (`clock.today()`, `mail.send(...)`),
 - plik `sowa.toml`,
-- w aplikacji webowej: `match` na kilku wartościach i na liście segmentów, `_` w `match`, odczyt formularza przez `as InvoiceForm`, literały `html"..."`, uprawnienie `Server`. Pełna lista w [przemyslenia.md](../../docs/przemyslenia.md#aplikacja-webowa).
+- w aplikacji webowej: `match` na kilku wartościach i na liście segmentów, `_` w `match`, odczyt formularza przez `as InvoiceForm`, literały `html"..."`, uprawnienie `Server`. Pełna lista w [rationale.md](../../docs/rationale.md#aplikacja-webowa).

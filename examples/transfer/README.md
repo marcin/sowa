@@ -22,4 +22,4 @@ compiler/target/release/sowa check examples/transfer
 compiler/target/release/sowa test examples/transfer
 ```
 
-Jak działają biblioteki, opisuje [docs/biblioteki.md](../../docs/biblioteki.md).
+Jak działają biblioteki, opisuje [docs/libraries.md](../../docs/libraries.md).

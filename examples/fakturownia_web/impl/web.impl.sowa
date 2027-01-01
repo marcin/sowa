@@ -1,6 +1,6 @@
 fn route(method: Method, path: String) -> Route
   // Dopasowanie do listy segmentów i `_` nie są jeszcze w specyfikacji.
-  // Zob. docs/przemyslenia.md w repozytorium Sowy, sekcja „Aplikacja webowa”.
+  // Zob. docs/rationale.md w repozytorium Sowy, sekcja „Aplikacja webowa”.
   match method, segments(path)
     Get,  []                  => return InvoiceList
     Get,  ["invoices", "new"] => return NewInvoice

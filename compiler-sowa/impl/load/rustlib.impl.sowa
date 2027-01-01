@@ -104,7 +104,7 @@ fn danger(name: String, library: Project) -> String
   code = library.impl_dir + "/" + library.name + ".impl.sowa"
   spec = library.src_dir + "/" + library.name + ".sowa"
   risk = " jest w Ruście, więc jest niebezpieczna: może czytać pliki i łączyć się z siecią, a kompilator tego nie sprawdza\n"
-  advice = "    bezpieczniej napisać ją w Sowie: zamiast rust/ zrób " + code + ", a " + spec + " zostaje bez zmian (docs/biblioteki.md)"
+  advice = "    bezpieczniej napisać ją w Sowie: zamiast rust/ zrób " + code + ", a " + spec + " zostaje bez zmian (docs/libraries.md)"
   return "biblioteka " + name + risk + advice
 
 fn rust_library(project: Project) -> String | NoKey

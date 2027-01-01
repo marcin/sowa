@@ -100,7 +100,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   Koszt: dłuższe sygnatury i przekazywanie `db` przez kilka warstw. Formatter stawia uprawnienia na końcu listy parametrów, żeby było je łatwo znaleźć. Uprawnień w rekordach nie ma celowo: struktura „wszystkie zależności” zamieniłaby każdą funkcję, która ją dostaje, w funkcję, która może wszystko.
 
   Odrzucona została też lista modułów z uprawnieniami w `sowa.toml` (`[resources.files]`). Dublowałaby to, co i tak widać w sygnaturach w `src/`, a te są chronione przez CODEOWNERS. Późniejsze [`only` przy zasobie](#only-gdzie-wolno-używać-zasobu-2026-12-30) to co innego: ogranicza jeden konkretny zasób i obejmuje też funkcje prywatne z `impl/`.
-- **Zatwierdzanie bez plików z zatwierdzeniami.** Wcześniej funkcje z `Net` albo `Db.write` trafiały do `effects.lock` (`approve = true`), a wybrane moduły do mapy efektów (`[review.files]`, `sowa effects`). Całość w [zatwierdzanie.md](zatwierdzanie.md).
+- **Zatwierdzanie bez plików z zatwierdzeniami.** Wcześniej funkcje z `Net` albo `Db.write` trafiały do `effects.lock` (`approve = true`), a wybrane moduły do mapy efektów (`[review.files]`, `sowa effects`). Całość w [approval.md](approval.md).
 
   | Sposób | Ocena |
   |---|---|
@@ -118,7 +118,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   | **zatwierdzenie na końcu i check na zmiany specyfikacji po nim** | **wybrane**: człowiek widzi działający program i zatwierdza wersję końcową |
 
   Pułapka zatwierdzania na końcu: specyfikacja jest już dopasowana do kodu, a agent mógł poluzować warunek, żeby test przeszedł. Rozbraja ją `sowa review --base main`: pokazuje zmianę netto względem `main`, a osłabienia i usunięte testy stawia na górze, z kontrprzykładem.
-- **Drugi agent jako recenzent.** Jeden agent pisze, drugi, „pewniejszy” (inny model, bez prawa zapisu), sprawdza zmianę, zanim zobaczy ją człowiek. Szczegóły w [zatwierdzanie.md](zatwierdzanie.md#drugi-agent-jako-recenzent).
+- **Drugi agent jako recenzent.** Jeden agent pisze, drugi, „pewniejszy” (inny model, bez prawa zapisu), sprawdza zmianę, zanim zobaczy ją człowiek. Szczegóły w [approval.md](approval.md#drugi-agent-jako-recenzent).
 
   | Wariant | Ocena |
   |---|---|
@@ -137,7 +137,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   | **`property apply_discount(total, 0) == total`** | **wybrane**: wygląda jak `example`, tylko nazwy parametrów znaczą „dowolna wartość tego typu”; dane generują się z warunków na typach |
 
   Warunek wyniku, którego solver nie udowodni, nie jest błędem kompilacji. Zamienia się w sprawdzenie w runtime i w [testy na losowych danych](#warunki-wyniku-na-losowych-danych-2026-12-30), a `sowa review` pokazuje, które warunki są udowodnione, a które tylko sprawdzane. Dowodu wymaga dopiero osobna linia [`proof`](#proof-trzeci-rodzaj-sprawdzenia-2026-12-30). Niespełniony warunek w runtime to błąd programu, a nie wariant wyniku.
-- **Człowiek nie czyta kodu.** Agent pisze więcej, niż człowiek przeczyta, więc „człowiek czyta i zatwierdza” kończy się zatwierdzaniem bez czytania. Uczciwiej jest powiedzieć wprost, co człowiek zatwierdza: specyfikację (typy, sygnatury z uprawnieniami, opisy, przykłady). Kod leży osobno, w `impl/`, a pilnują go kompilator, testy, których agent nie może osłabić, i uprawnienia. Szczegóły w [specyfikacja.md](specyfikacja.md).
+- **Człowiek nie czyta kodu.** Agent pisze więcej, niż człowiek przeczyta, więc „człowiek czyta i zatwierdza” kończy się zatwierdzaniem bez czytania. Uczciwiej jest powiedzieć wprost, co człowiek zatwierdza: specyfikację (typy, sygnatury z uprawnieniami, opisy, przykłady). Kod leży osobno, w `impl/`, a pilnują go kompilator, testy, których agent nie może osłabić, i uprawnienia. Szczegóły w [specification.md](specification.md).
 
   | Wariant | Ocena |
   |---|---|
@@ -166,7 +166,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   Plik ze złym rozszerzeniem to błąd z podaną nową nazwą, bo pominięty bez ostrzeżenia test wyglądałby jak test, który przechodzi. `sowa review` czyta też commity ze starymi nazwami i nie pokazuje samej zmiany nazwy.
 
   Uprawnienia do sieci mają zasób (`Mailer` do jednego serwera, `Http` do jednego adresu), bo w nieczytanym kodzie samo „sieć” znaczy „dowolny adres”.
-- **Ścieżka w `Http` nie zmienia serwera.** Runtime sklejał `url` ze ścieżką. Gdy `url` kończył się na nazwie serwera, `api.get("@inny.pl/x")` wysyłało zapytanie na `inny.pl`, razem z tokenem z `token_env`. Tak samo działały `.inny.pl/x` (dłuższa nazwa) i `:8443/x` (inny port). Reguła w [zalozenia.md](zalozenia.md#zasoby-resources-w-sowatoml).
+- **Ścieżka w `Http` nie zmienia serwera.** Runtime sklejał `url` ze ścieżką. Gdy `url` kończył się na nazwie serwera, `api.get("@inny.pl/x")` wysyłało zapytanie na `inny.pl`, razem z tokenem z `token_env`. Tak samo działały `.inny.pl/x` (dłuższa nazwa) i `:8443/x` (inny port). Reguła w [design.md](design.md#zasoby-resources-w-sowatoml).
 
   | Wariant | Ocena |
   |---|---|
@@ -177,7 +177,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   | **pusta albo od `/` lub `?`, inna to `HttpError`** | **wybrane**: wystarczy pierwszy znak; z atrapą tak samo, więc pomyłkę widać już w `sowa test` |
 
   Reguła pilnuje serwera, a nie katalogu: przy `url = "https://ksef.example/api"` ścieżka `/../x` trafia na `https://ksef.example/x`. Zawężenie `Http` do jednej ścieżki to nadal [otwarte pytanie](#otwarte-pytania).
-- **Warianty z danymi: pola nazwane, bez rozpakowania.** `SentToKsef(reference: KsefReference, sent_at: DateTime)` ma pola jak rekord, a w `match` nazwa wiąże cały wariant: `SentToKsef s => s.reference`. Reguły w [zalozenia.md](zalozenia.md#warianty).
+- **Warianty z danymi: pola nazwane, bez rozpakowania.** `SentToKsef(reference: KsefReference, sent_at: DateTime)` ma pola jak rekord, a w `match` nazwa wiąże cały wariant: `SentToKsef s => s.reference`. Reguły w [design.md](design.md#warianty).
 
   | Wariant | Ocena |
   |---|---|
@@ -186,7 +186,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   | **pola nazwane, nazwa na cały wariant (`SentToKsef s => s.reference`)** | **wybrane**: ten sam dostęp do pól co w rekordach; warunek w typie działa od razu: `Invoice(α.status is SentToKsef)` |
 
   Nazwy wariantów są unikalne w projekcie (a z [katalogami](#katalogi-w-src-2026-12-29) w katalogu), więc `Issued` czy `NoInvoice` wystarczy bez przedrostka typu. Koszt: dwie unie nie mogą mieć wariantu o tej samej nazwie, np. `Get` w aplikacji i we wbudowanym `Method` ([fakturownia_web](../examples/fakturownia_web/src/web.sowa)).
-- **Zasoby w testach: `[resources.test]` i atrapa jako czysta funkcja.** Funkcja z `db: Db` albo `ksef: Http` musi mieć przykłady, bo inaczej najważniejsza ścieżka (formularz → zapis → wysyłka) nie ma testu. Przykład dostaje świeże zasoby z `[resources.test]`: bazę w pamięci, zatrzymany zegar, atrapę serwera. Reguły w [zalozenia.md](zalozenia.md#zasoby-w-testach-resourcestest).
+- **Zasoby w testach: `[resources.test]` i atrapa jako czysta funkcja.** Funkcja z `db: Db` albo `ksef: Http` musi mieć przykłady, bo inaczej najważniejsza ścieżka (formularz → zapis → wysyłka) nie ma testu. Przykład dostaje świeże zasoby z `[resources.test]`: bazę w pamięci, zatrzymany zegar, atrapę serwera. Reguły w [design.md](design.md#zasoby-w-testach-resourcestest).
 
   | Wariant | Ocena |
   |---|---|
@@ -244,7 +244,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 
   Własny generator kodu (2026-12-30) jest już pisany pod to przepisanie. Kod pośredni to zwykłe rekordy i warianty bez wskaźników, a każdy etap to funkcja z danych w dane: drzewo → kod pośredni → krótszy kod pośredni → rozkazy → plik. Wejście i wyjście etapu da się wypisać (`SOWA_IR=1`), więc etapy można przenosić do Sowy po jednym i porównywać z wersją w Ruście bajt w bajt. Procesor zna tylko `arm.rs`, a format pliku tylko `image.rs`. Kompilator w Sowie nie będzie potrzebował rustc, tylko gotowego programu z runtime, który `sowa` już ma w sobie.
 
-  Kompilator w Sowie (2026-12-30) jest w [compiler-sowa](../compiler-sowa/docs/kompilator.md) i zbudował sam siebie: etapy 1, 2 i 3 są takie same co do bajtu. Krok 4 z tej listy trwa: wzorcem zostaje Rust, bo wersja w Sowie nie ma jeszcze `test`, `run`, `review`, `ask` ani dowodów. Co z tego wynikło:
+  Kompilator w Sowie (2026-12-30) jest w [compiler-sowa](../compiler-sowa/docs/compiler.md) i zbudował sam siebie: etapy 1, 2 i 3 są takie same co do bajtu. Krok 4 z tej listy trwa: wzorcem zostaje Rust, bo wersja w Sowie nie ma jeszcze `test`, `run`, `review`, `ask` ani dowodów. Co z tego wynikło:
   - Tłumaczenie prawie 1:1 się sprawdziło. Te same numery rejestrów i miejsc w ramce co w Ruście kosztowały trochę pracy, ale każdą różnicę było widać od razu w porównaniu tekstów, a nie dopiero w źle działającym programie.
   - Kompilator potrzebował dwóch rzeczy, których Sowa nie miała: plików wbudowanych w program (`static` w `Files`) i zapisu programów (`ExecutableFiles`).
   - Bez własnych generyków dało się napisać całość: `List<T>` i `Map<K, V>` wystarczyły, a moduły dały [katalogi](#katalogi-w-src-2026-12-29).
@@ -264,13 +264,13 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `user&.email` → `match` albo typ bez `nil`
   - `3.days.ago` → `clock.now() - days(3)`
 
-- **Szybkość kompilatora i programu (2026-12-26).** Runtime w testach to osobna biblioteka, a kod testów kompiluje się bez optymalizacji ([kompilacja.md](kompilacja.md#pętla-zmiana--test)). Odrzucone:
+- **Szybkość kompilatora i programu (2026-12-26).** Runtime w testach to osobna biblioteka, a kod testów kompiluje się bez optymalizacji ([compilation.md](compilation.md#pętla-zmiana--test)). Odrzucone:
   - osobny runtime także w `build` i `run`: tam liczy się szybkość programu, więc LLVM ma widzieć całość naraz,
   - testy bez optymalizacji na zwykłym stosie: rekurencja mieści się ok. 9 razy płycej, więc test mógłby paść tam, gdzie program działa. Testy dostały wątek z 80 MB stosu,
   - mutacje bez optymalizacji: ten sam program działa raz na każdego mutanta, więc liczy się czas działania,
   - błąd w `Box`, żeby `Result` był mniejszy: fib(40) był wolniejszy (0,52 zamiast 0,47 s),
   - własny generator kodu, jak w [Kovie](https://github.com/kovalang-org/kova): jej optymalizator i generator mają z testami ok. 51 tys. linii, a cały kompilator Sowy z runtime ok. 17 tys. (zmienione 2026-12-30, zob. „Własny kompilator bez rustc”).
-- **`sowa test` i `sowa run` bez rustc (2026-12-26).** W pracy liczy się czas od zmiany do wyniku, a `sowa test` przez rustc nawet bez optymalizacji trwał 0,4–0,7 s. Kompilator zamienia program w pamięci na domknięcia Rusta i od razu go wykonuje, na tym samym runtime co gotowy program ([kompilacja.md](kompilacja.md#pętla-zmiana--test)). Wynik i komunikaty są te same, czego pilnuje `cargo test`. `rustc` zostaje w `sowa build` i `--release`. Zastępuje to testy przez rustc bez optymalizacji z punktu wyżej: były wolniejsze i w kompilacji, i w działaniu. Odrzucone:
+- **`sowa test` i `sowa run` bez rustc (2026-12-26).** W pracy liczy się czas od zmiany do wyniku, a `sowa test` przez rustc nawet bez optymalizacji trwał 0,4–0,7 s. Kompilator zamienia program w pamięci na domknięcia Rusta i od razu go wykonuje, na tym samym runtime co gotowy program ([compilation.md](compilation.md#pętla-zmiana--test)). Wynik i komunikaty są te same, czego pilnuje `cargo test`. `rustc` zostaje w `sowa build` i `--release`. Zastępuje to testy przez rustc bez optymalizacji z punktu wyżej: były wolniejsze i w kompilacji, i w działaniu. Odrzucone:
   - Cranelift przez nocny rustc: front rustc i tak zajmuje ok. 0,5 s, a stabilny Rust go nie ma,
   - Cranelift jako biblioteka: szybszy program w pracy, ale kilkadziesiąt zależności i drugi pełny generator kodu, razem z liczeniem referencji i wywołaniami runtime. Można wrócić, gdy szybkość testów zacznie przeszkadzać,
   - własny kod maszynowy: osobno dla ARM i x86, a na macOS także podpisywanie pamięci wykonywalnej (zmienione 2026-12-30, zob. „Własny kompilator bez rustc”),
@@ -284,7 +284,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - w bmd zdarzenia całego dokumentu w jednym rekordzie stanu: `sowa run` i `--bun` kopiowały wtedy całą listę przy każdej linii,
   - biblioteka standardowa Rusta w małych programach na macOS: dodaje ok. 300 KB i osobny wątek na duży stos. Zastępuje ją [ministd.rs](../compiler/src/ministd.rs), 480 linii. Na Linuksie i w programach z `Server`, `Files` albo `ExecutableFiles` zostaje zwykła,
   - szukanie znaku po 16 bajtów także na x86: nie było na czym tego zmierzyć, więc działa tam pętla po jednym bajcie.
-- **Własny kompilator bez rustc (2026-12-30).** Z `--native` `sowa run` i `sowa build` same tworzą kod maszynowy ([kompilacja.md](kompilacja.md#własny-kompilator---native)). Wcześniej było to odrzucone jako za drogie: osobny generator dla każdego procesora i dziesiątki tysięcy linii, jak w Kovie. Zmieniły to trzy rzeczy. Runtime zostaje jeden i gotowy, więc generator tłumaczy tylko sam program. Linker nie jest potrzebny, bo kod dokłada się do gotowego programu z runtime. Wystarczyły proste etapy, z których każdy przechodzi funkcję raz. Całość ma ok. 10 tys. linii i zdejmuje z Sowy dwa ograniczenia: czekanie na rustc przy `sowa build` i 10 razy wolniejszy program w `sowa run`. Na razie jest tylko macOS z procesorem ARM. Własny kompilator jest opcjonalny, bo jest nowy: bez `--native` wszystko działa jak dotąd.
+- **Własny kompilator bez rustc (2026-12-30).** Z `--native` `sowa run` i `sowa build` same tworzą kod maszynowy ([compilation.md](compilation.md#własny-kompilator---native)). Wcześniej było to odrzucone jako za drogie: osobny generator dla każdego procesora i dziesiątki tysięcy linii, jak w Kovie. Zmieniły to trzy rzeczy. Runtime zostaje jeden i gotowy, więc generator tłumaczy tylko sam program. Linker nie jest potrzebny, bo kod dokłada się do gotowego programu z runtime. Wystarczyły proste etapy, z których każdy przechodzi funkcję raz. Całość ma ok. 10 tys. linii i zdejmuje z Sowy dwa ograniczenia: czekanie na rustc przy `sowa build` i 10 razy wolniejszy program w `sowa run`. Na razie jest tylko macOS z procesorem ARM. Własny kompilator jest opcjonalny, bo jest nowy: bez `--native` wszystko działa jak dotąd.
 
   Bezpieczeństwo pamięci nie opiera się na borrow checkerze, bo programu w Rust już nie ma. Daje je jedna zasada w kodzie pośrednim: każda wartość ma jednego właściciela, a zmienna, z której ją zabrano, jest pusta. Pilnują tego testy: te same programy wykonane czterema drogami, także losowe, oraz kompilator z kontrolą pamięci ([Testy pamięci](../compiler/README.md#testy-pamięci)). To słabsza gwarancja niż dowód: błąd w generatorze nadal może zepsuć pamięć, a programista w Sowie nie ma na to wpływu. Odrzucone:
   - Cranelift jako biblioteka: kilkadziesiąt zależności, wolniejsza kompilacja i kompilatora w Sowie nie dałoby się na nim oprzeć bez Rusta,
@@ -296,7 +296,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `--native` od razu jako domyślny: generator ma kilka dni, działa na jednym systemie, a błąd w nim może zepsuć pamięć. Najpierw niech go sprawdzą prawdziwe programy,
   - własny kompilator włączany w `sowa.toml` albo zmienną środowiskową: z polecenia nie byłoby widać, który kompilator działa,
   - ciche przejście na rustc albo interpreter, gdy generator czegoś nie umie: `--native` mówi o tym w uwadze, bo czas i plik są inne.
-- **Szybszy program: pętle na wielu rdzeniach (2026-12-30).** Celem był program szybszy od tego z [Blooda](../examples/bcsv/docs/comparison.md) także na dużych plikach. Program z `sowa build` sam dzieli długie pętle między rdzenie ([kompilacja.md](kompilacja.md#pętle-na-wielu-rdzeniach)). W kodzie nic się nie zmienia, bo jawne uprawnienia już mówią, która funkcja jest czysta. Kompilator łączy też pętlę, która buduje listę, z pętlą, która po niej przechodzi, a runtime szybciej dzieli i skleja teksty. Cel jest osiągnięty tylko częściowo. Sowa wygrywa w serwerze, w bmd na 30 MB i w 4 z 12 pomiarów bcsv. Przegrywa w liczeniu wierszy, w nagłówku, w `stats` i na większości pliku z cudzysłowami. Wygrane na dużych plikach CSV kosztują 7–12 razy więcej pracy procesora, a na jednym rdzeniu Blood jest szybszy. Odrzucone:
+- **Szybszy program: pętle na wielu rdzeniach (2026-12-30).** Celem był program szybszy od tego z [Blooda](../examples/bcsv/docs/comparison.md) także na dużych plikach. Program z `sowa build` sam dzieli długie pętle między rdzenie ([compilation.md](compilation.md#pętle-na-wielu-rdzeniach)). W kodzie nic się nie zmienia, bo jawne uprawnienia już mówią, która funkcja jest czysta. Kompilator łączy też pętlę, która buduje listę, z pętlą, która po niej przechodzi, a runtime szybciej dzieli i skleja teksty. Cel jest osiągnięty tylko częściowo. Sowa wygrywa w serwerze, w bmd na 30 MB i w 4 z 12 pomiarów bcsv. Przegrywa w liczeniu wierszy, w nagłówku, w `stats` i na większości pliku z cudzysłowami. Wygrane na dużych plikach CSV kosztują 7–12 razy więcej pracy procesora, a na jednym rdzeniu Blood jest szybszy. Odrzucone:
   - słowo w języku, np. `parallel for`: człowiek musiałby wiedzieć, kiedy wolno go użyć, a kompilator i tak to sprawdza,
   - stała liczba wątków: dla krótkich pętli za dużo, dla długich za mało. Liczba zależy od zmierzonej pracy,
   - atomowe liczniki odwołań: spowolniłyby każdy program, także na jednym rdzeniu,
@@ -313,7 +313,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - brak podziału zawsze, gdy w stanie jest lista zmieniana przez `replace_at`: przy małej liście podział się opłaca (1 mln elementów i droga praca: 0,08 s zamiast 0,67 s),
   - limit zależny od pamięci komputera: ten sam program na dwóch komputerach zajmowałby różnie dużo,
   - ustawienie w `sowa.toml`: człowiek musiałby wiedzieć, jak działa podział.
-- **Duże pliki po raz drugi (2026-12-31).** bmd na 30 MB przyspieszył z 76 do 36 ms, a `stats` w bcsv z 29 do 23,5 ms, i na plikach bez cudzysłowów Sowa przegrywa już tylko w `count` i `headers`. Najwięcej dały kod w `impl/`, który pozwala podzielić pętlę, lista kawałków tekstu jako same pozycje i zwolniona pamięć, która nie leży obok danych czytanych przez inne wątki ([kompilacja.md](kompilacja.md#pętle-na-wielu-rdzeniach)). Zasady dla następnych programów są w [optymalizacja-programow.md](optymalizacja-programow.md). Odrzucone:
+- **Duże pliki po raz drugi (2026-12-31).** bmd na 30 MB przyspieszył z 76 do 36 ms, a `stats` w bcsv z 29 do 23,5 ms, i na plikach bez cudzysłowów Sowa przegrywa już tylko w `count` i `headers`. Najwięcej dały kod w `impl/`, który pozwala podzielić pętlę, lista kawałków tekstu jako same pozycje i zwolniona pamięć, która nie leży obok danych czytanych przez inne wątki ([compilation.md](compilation.md#pętle-na-wielu-rdzeniach)). Zasady dla następnych programów są w [optimizing-programs.md](optimizing-programs.md). Odrzucone:
   - `threads.map` w bmd i bcsv: korzysta z tych samych wątków co zwykła pętla, więc nic nie przyspiesza (18 i 18 ms), a wymagałby uprawnienia `Threads` w `src/`,
   - inna liczba wątków przy czytaniu pliku (3, 6, 8 zamiast 4) i przy szukaniu w tekście (9, 12 zamiast 6): bez zysku,
   - mniej pracy na wątek, czyli więcej wątków w krótkich pętlach: samo ich budzenie kosztuje więcej,
@@ -400,7 +400,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - `terminal.ask(pytanie)`: to samo, co `write` i `read_line`, więc druga droga do tego samego.
 - **`Bytes` i funkcje na bitach (2026-12-26).** Odrzucone:
   - operatory `&`, `|`, `^`, `<<`, `>>`: `&` obok `&&` łatwo pomylić, a ich pierwszeństwo mało kto pamięta. `bit_and(a, b)` czyta się bez tej wiedzy, a potrzebne jest rzadko,
-  - `bit_not` i gotowy obrót bitów: wynik zależy od szerokości liczby, której `Int` nie ma. Obrót 32-bitowy to dwie linie ([zalozenia.md](zalozenia.md#bajty-i-bity-bytes)),
+  - `bit_not` i gotowy obrót bitów: wynik zależy od szerokości liczby, której `Int` nie ma. Obrót 32-bitowy to dwie linie ([design.md](design.md#bajty-i-bity-bytes)),
   - typ `Byte`: wystarczy `Int` od 0 do 255,
   - bajty w tekście: `to_text` zwraca `String | NotText`, więc obraz nie trafi po cichu do `String`.
 - **Zmiana elementu listy: `replace_at(xs, i, x)` (2026-12-30).** Bez tej funkcji program, który ciągle zmienia dużą tablicę (obraz w grze, plansza, sito), musiał składać listę od nowa po kolei albo trzymać punkty w słowniku. Obraz 320×200 rysowany kolumnami, jak w grze 3D, trwał ze słownikiem 2,18 ms, a z `replace_at` trwa 0,07 ms (Apple M3 Ultra, program z `sowa build`, najlepszy z 3 pomiarów; z `--native` 2,23 i 0,09 ms). Działa jak `put` w słowniku: zwraca nową wartość, a runtime zmienia starą w miejscu, gdy nikt inny jej nie trzyma. `at` i `replace_at` mają to samo słowo i tę samą zasadę: indeks poza listą to błąd programu. Odrzucone:
@@ -416,7 +416,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - wbudowany typ z wariantami `Left`, `Up`, `Space`: warianty nie mają przedrostka, więc te nazwy byłyby zajęte we wszystkich programach. Koszt tekstów: literówki `"rigth"` kompilator nie zauważy,
   - tytuł i rozmiar w `sowa.toml`: rozmiar wynika z obrazu, a tytuł zmienia się w trakcie, np. na liczbę punktów,
   - biblioteka do okien, np. SDL albo winit: programy musiałyby ją mieć obok siebie albo w środku. AppKit jest w każdym macOS i ładuje się dopiero, gdy program otwiera okno.
-- **Szybkość i pamięć gry jak w Bloodzie (2026-12-31).** [Doom](https://github.com/sowalang/doom/blob/main/docs/porownanie.md) rysował klatkę wolniej niż program w Bloodzie i zajmował wiele razy więcej pamięci. Wystarczyły zmiany w kompilatorze ([kompilacja.md](kompilacja.md#pętle-po-listach)) i prostsze składanie tekstur w grze; w języku nic nie doszło. Odrzucone:
+- **Szybkość i pamięć gry jak w Bloodzie (2026-12-31).** [Doom](https://github.com/sowalang/doom/blob/main/docs/comparison.md) rysował klatkę wolniej niż program w Bloodzie i zajmował wiele razy więcej pamięci. Wystarczyły zmiany w kompilatorze ([compilation.md](compilation.md#pętle-po-listach)) i prostsze składanie tekstur w grze; w języku nic nie doszło. Odrzucone:
   - typ małych liczb, np. lista z bajtem albo dwoma na element: `Bytes` trzyma już jeden bajt na liczbę i tyle tu wystarcza, a każdy kolejny typ liczb czytelnik musiałby znać,
   - funkcja do kopiowania kawałka listy: zwykła pętla znaczy to samo, a kompilator sam robi z niej jedno kopiowanie,
   - mniejszy zapas zwolnionej pamięci (4 albo 1 MB zamiast 32): gdy rosnące listy biorą miejsce z zapasu, pamięć gry prawie się od tego nie zmienia, a filtr dużego pliku CSV był o 2–3% wolniejszy.
@@ -427,7 +427,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - podawanie liczby próbek na sekundę i stereo: jeszcze dwie rzeczy do zapamiętania przy każdym `play`. 44100 i mono wystarczają na początek,
   - `play`, które czeka na koniec: gra stałaby w miejscu. Skutek: program bez okna, który tylko gra, skończy się, zanim cokolwiek zabrzmi. Czy potrzebne jest osobne `wait()`, pokaże pierwszy taki program,
   - Audio Queue Services z macOS: kolejka, w której przez chwilę nic nie było, połyka następny dźwięk.
-- **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([kompilacja.md](kompilacja.md)).
+- **Bun przestarzały (2026-12-26).** Zgodność dwóch wykonań (bez rustc i przez rustc) wystarcza, a trzecie, `--bun`, trzeba by utrzymywać przy każdej nowej funkcji. Backend zostaje w kompilatorze, ale nie dostaje nowych funkcji ([compilation.md](compilation.md)).
 - **Nawias przy działaniu po `or` (2026-12-27).** `get(m, k) as Int or 0 + 1` to błąd, który podaje oba zapisy: `(… or 0) + 1` i `… or (0 + 1)`. Czytający nie musi znać kolejności działań, a pomyłka w liczniku nie liczy już po cichu źle. Odrzucone:
   - po `or` całe wyrażenie, jak wcześniej: `or 0 + 1` dodawało jeden tylko wtedy, gdy klucza nie było,
   - `or` mocniejsze niż `+`: ten sam zapis zmieniłby znaczenie, a kolejność nadal trzeba by znać.
@@ -451,7 +451,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
 - **`NoField`, czyli pole, którego nie podano (2026-12-28).** W `PATCH` brak pola znaczy „nie ruszaj”, a `null` „usuń”, więc jeden `NoValue` nie wystarcza. `title: String | NoField` dopuszcza brak pola, a `String | NoValue | NoField` rozróżnia wszystkie trzy stany. To drugi wbudowany wariant, a nie nowa składnia. Odrzucone:
   - nazwa `Unchanged`, jak w `FieldPatch` Blooda: mówi, co program zrobi, a nie co było w danych,
   - osobny typ `FieldPatch<T>`: trzeba by go znać, a unia mówi to samo.
-- **Czytanie danych z zewnątrz (2026-12-28).** Reguły, bez których złe dane przechodziły jako dobre albo zatrzymywały serwer ([zalozenia.md](zalozenia.md#dane-z-zewnątrz-json-i-formularz)):
+- **Czytanie danych z zewnątrz (2026-12-28).** Reguły, bez których złe dane przechodziły jako dobre albo zatrzymywały serwer ([design.md](design.md#dane-z-zewnątrz-json-i-formularz)):
   - niepusty tekst bez `=` nie jest formularzem. Wcześniej `PATCH` z treścią, która nie była JSON-em, czytał się jako rekord bez pól i kończył kodem 200. Odrzucone: wymaganie `=` w każdej części, bo adresy miewają `?debug&filter=active`, i odrzucanie formularza bez znanych pól, bo linki miewają dodatki w rodzaju `utm_source`,
   - liczba w cudzysłowie to w JSON-ie tekst. Wcześniej `{"order": "5"}` pasowało do `Int`, a przy `Int | String` tekst `"0123"` stawał się liczbą 123,
   - JSON i formularz mają najwyżej 1000 poziomów zagnieżdżenia. Wcześniej 1 MB nawiasów `[` zajmował ponad 300 MB pamięci. Blood i serde mają granicę 128. Dane z własnej bazy granicy nie mają,
@@ -479,7 +479,7 @@ Ogólna lekcja: skróty w stylu Ruby'ego sprawdzają się w zwykłym kodzie, ale
   - 8080, 8000, 5000 i 3000: często zajmują je inne narzędzia (Tomcat, serwer z Pythona, AirPlay na macOS, Node),
   - 7692, czyli SOWA na klawiaturze telefonu: trudniej zapamiętać,
   - domyślny adres `0.0.0.0`: program byłby widoczny w sieci, choć nikt tego nie wpisał.
-- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http` albo `Mailer` ([przemyslenia2027.md](przemyslenia2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
+- **Serwer na jednym wątku (2026-12-28).** Program dostaje zapytania po jednym, więc między `get` a `save` nie wejdzie inne. Od 2027-01-01 wyjątkiem jest zapytanie, które czeka na `Http` albo `Mailer` ([rationale-2027.md](rationale-2027.md)). Połączenia obsługuje pętla zdarzeń (kqueue, epoll) i zostają otwarte. Mały program odpowiada teraz na 62 tys. zapytań na sekundę przez jedno połączenie i 158 tys. przez 64, a z wątkiem na każde połączenie i zamykaniem go po odpowiedzi było 15 i 26 tys. (Apple M3 Ultra, klient na tym samym komputerze). Koszt: długie liczenie wstrzymuje pozostałe zapytania, a program używa jednego rdzenia. Odrzucone:
   - program w wielu wątkach albo procesach: `get` i `save` bez transakcji dawałyby wyścigi, których z kodu nie widać,
   - `poll` zamiast kqueue i epoll: jeden kod na oba systemy, ale przy 1000 otwartych połączeń prototyp był 10 razy wolniejszy (5 wobec 53 tys. zapytań na sekundę).
 - **Wspólny zapis w serwerze (2026-12-29).** Zatwierdzenie w SQLite trwa dłużej niż sam zapis, więc zapytania, które przyszły w tej samej chwili, serwer zatwierdza razem. Odpowiedzi wysyła dopiero potem, więc klient nie dowie się o zapisie, którego nie ma w bazie. Gdy coś się nie uda, serwer cofa całość i obsługuje te same zapytania od nowa, każde osobno. Może tak zrobić, bo żadna zmienna programu nie przeżywa zapytania, a przed każdym działaniem poza bazą (plik, `Http`, wiersz na ekranie) wspólny zapis jest przerywany. W programie i w języku nic się nie zmienia. Razem z dwiema następnymi decyzjami dodawanie w `todobackend` przyspieszyło przy 8 połączeniach z 38 do 75 tys. na sekundę. Ograniczenie: gdy razem z zapisem przyjdzie wolne zapytanie, odpowiedź na zapis czeka, aż ono się skończy, a baza jest przez ten czas zablokowana dla zapisów z innych programów. Odrzucone:
@@ -513,7 +513,7 @@ Jeśli trzeba czegoś w TS już dziś: pod względem czytelności wygrywa ArkTyp
 
 ## Podobne projekty
 
-Katalog [agentlanguages.dev](https://agentlanguages.dev) (stan na 21.09.2026) śledzi 42 projekty w trzech nurtach: składniowym, weryfikacyjnym i orkiestracyjnym. Sowa należy do nurtu weryfikacyjnego. Pełne tabele: [porownanie.md](porownanie.md).
+Katalog [agentlanguages.dev](https://agentlanguages.dev) (stan na 21.09.2026) śledzi 42 projekty w trzech nurtach: składniowym, weryfikacyjnym i orkiestracyjnym. Sowa należy do nurtu weryfikacyjnego. Pełne tabele: [comparison.md](comparison.md).
 
 - **Vera:** obowiązkowe kontrakty, Z3 z przejściem na sprawdzanie w runtime, wywołanie LLM jako typowany efekt.
 - **Thermite:** klauzule `req` / `ens` / `fx`, poziom pewności każdego zobowiązania (Verus, Lean).
@@ -576,7 +576,7 @@ Jeśli solver kiedyś nie wystarczy, agent mógłby pisać lematy w `impl/`, a c
 
 ## Warunki wyniku na losowych danych (2026-12-30)
 
-[Założenia](zalozenia.md#warunek-wyniku) od początku mówiły, że warunek wyniku sprawdzają też testy na wylosowanych danych, a kompilator robił to tylko w runtime, gdy funkcję coś wywołało. Teraz robi to `sowa test`. Człowiek nie pisze nic nowego: `-> Money(α <= total)` jest od razu testem na 10 zestawach parametrów.
+[Założenia](design.md#warunek-wyniku) od początku mówiły, że warunek wyniku sprawdzają też testy na wylosowanych danych, a kompilator robił to tylko w runtime, gdy funkcję coś wywołało. Teraz robi to `sowa test`. Człowiek nie pisze nic nowego: `-> Money(α <= total)` jest od razu testem na 10 zestawach parametrów.
 
 Pierwsze uruchomienie na przykładach znalazło dwa miejsca, w których typ parametru dopuszczał za dużo:
 
@@ -625,7 +625,7 @@ Skrajne zestawy wystarczają na błędy na brzegach. Błąd przy jednej wartośc
 
 ## `proof`: trzeci rodzaj sprawdzenia (2026-12-30)
 
-`example` sprawdza jeden przypadek, `property` 100 losowych. Brakowało trzeciego poziomu: wszystkie. Pomysł jest z [Rattle](#dowody-czy-iść-drogą-rattle), ale bez pisania dowodów. W `proof` stoi samo twierdzenie, a dowodu szuka `sowa check` ([założenia](zalozenia.md#dowody-proof)).
+`example` sprawdza jeden przypadek, `property` 100 losowych. Brakowało trzeciego poziomu: wszystkie. Pomysł jest z [Rattle](#dowody-czy-iść-drogą-rattle), ale bez pisania dowodów. W `proof` stoi samo twierdzenie, a dowodu szuka `sowa check` ([założenia](design.md#dowody-proof)).
 
 | Pytanie | Wybór | Odrzucone |
 |---|---|---|
@@ -679,16 +679,16 @@ Czego brakuje:
 
 | Luka | W szkicu | Uwagi |
 |---|---|---|
-| ~~warianty z danymi~~ | `ShowInvoice(number: InvoiceNumber)`, `Ok(body: Html)` | **w specyfikacji** ([Warianty](zalozenia.md#warianty)); razem z błędami z danymi, np. `InvalidLine(position: 2, field: LineQuantity)` |
+| ~~warianty z danymi~~ | `ShowInvoice(number: InvoiceNumber)`, `Ok(body: Html)` | **w specyfikacji** ([Warianty](design.md#warianty)); razem z błędami z danymi, np. `InvalidLine(position: 2, field: LineQuantity)` |
 | `match` na kilku wartościach i na liście | `match method, segments(path)` z `["invoices", year, seq]` | alternatywa to łańcuch `if`, czytelny gorzej |
 | `_` w `match` | `_ => return UnknownPath` | kłóci się z regułą, że nowy wariant psuje niepełny `match`; propozycja: `_` tylko dla typów bez skończonej listy wariantów (`String`, `List`, `Int`), nigdy dla unii |
-| ~~blok po `=>`~~ | dwie linie w gałęzi `route` | **w specyfikacji** ([Warianty](zalozenia.md#warianty)) |
+| ~~blok po `=>`~~ | dwie linie w gałęzi `route` | **w specyfikacji** ([Warianty](design.md#warianty)) |
 | odczyt formularza i JSON | `req.body as InvoiceForm or ...` | `as` z tekstu na rekord, dekoder generuje kompilator z typu (bez makr, jak `derive` w Ruście); `as` mówi tylko „nie pasuje”, a formularz potrzebuje błędu przy polu, dlatego `InvoiceForm` trzyma tekst, a sprawdza go `read_buyer`; lista pozycji w formularzu HTML to nazwy `lines[0].name` albo JSON |
-| ~~lista i słownik na najwyższym poziomie JSON-a~~ | `body as List<Task>`, `body as Map<String, List<String>>` | **w specyfikacji** ([Dane z zewnątrz](zalozenia.md#dane-z-zewnątrz-json-i-formularz)); wiele API zwraca gołe `[...]`, a błędy pól jako obiekt z dowolnymi kluczami. Odrzucone: `{}` jako pusta lista (tak czyta się pole listy z formularza), bo odpowiedź z błędem wyglądałaby jak brak danych |
+| ~~lista i słownik na najwyższym poziomie JSON-a~~ | `body as List<Task>`, `body as Map<String, List<String>>` | **w specyfikacji** ([Dane z zewnątrz](design.md#dane-z-zewnątrz-json-i-formularz)); wiele API zwraca gołe `[...]`, a błędy pól jako obiekt z dowolnymi kluczami. Odrzucone: `{}` jako pusta lista (tak czyta się pole listy z formularza), bo odpowiedź z błędem wyglądałaby jak brak danych |
 | HTML | `html"..."` z `{...}` | wstawiony tekst escapowany według miejsca (treść, atrybut, adres), jak w `html/template` w Go; zwykłe napisy nie mają interpolacji, a literały wieloliniowe nie mają reguł wcięć |
-| ~~uprawnienie `Server`~~ | `web = { type = "Server", listen = "0.0.0.0:8080" }` | **w specyfikacji** ([Serwer](zalozenia.md#serwer)); przy Deno to kolejny adres w `--allow-net` |
-| ~~testy funkcji z uprawnieniami~~ | `post_invoice` bez `example` | **w specyfikacji** ([`[resources.test]`](zalozenia.md#zasoby-w-testach-resourcestest)); w fakturownia_web cały przepływ przez `handle` jest testem w instrukcji |
-| zapytania do bazy | `find_invoice` bez ciała | `get` i `all` są **w specyfikacji** ([Baza](zalozenia.md#baza)): typowane i zawsze parametryzowane (bez SQL injection), wiersz zamieniany na rekord z warunkami. Zostają filtr, sortowanie i liczenie po stronie bazy |
+| ~~uprawnienie `Server`~~ | `web = { type = "Server", listen = "0.0.0.0:8080" }` | **w specyfikacji** ([Serwer](design.md#serwer)); przy Deno to kolejny adres w `--allow-net` |
+| ~~testy funkcji z uprawnieniami~~ | `post_invoice` bez `example` | **w specyfikacji** ([`[resources.test]`](design.md#zasoby-w-testach-resourcestest)); w fakturownia_web cały przepływ przez `handle` jest testem w instrukcji |
+| zapytania do bazy | `find_invoice` bez ciała | `get` i `all` są **w specyfikacji** ([Baza](design.md#baza)): typowane i zawsze parametryzowane (bez SQL injection), wiersz zamieniany na rekord z warunkami. Zostają filtr, sortowanie i liczenie po stronie bazy |
 | sesje, logowanie, CSRF | nie ma | dziś każdy może wystawić fakturę; potrzeba ciasteczek w `Request` i `Response`, `Random` na tokeny i hashowania haseł (biblioteka spoza Sowy, `extern fn`) |
 | `as` na unii | `parse_int(year) as Int(α >= 2000)` | `as` zawęża `Int \| NotANumber` do `Int` z warunkiem |
 
@@ -702,9 +702,9 @@ Warianty z danymi, blok po `=>` i `[resources.test]` są już w specyfikacji. Na
 
 Pomysł na później: klient aplikacji pisze w Sowie własną regułę, np. rabat, a serwer ją kompiluje i uruchamia albo kompiluje do WASM. Pytanie: czy łatwo dodać to jako opcję kompilatora?
 
-Wniosek: dostęp do bazy, sieci i plików Sowa blokuje prawie za darmo, bo uprawnień nie da się utworzyć w kodzie. Pętli bez końca i zużycia pamięci typy nie powstrzymają, ale robią to [limity programu](zalozenia.md#limity-programu-program-w-sowatoml) (od 2027-01-01). Błędu w samym kompilatorze nie powstrzyma ani jedno, ani drugie. To wymaga backendu WASM.
+Wniosek: dostęp do bazy, sieci i plików Sowa blokuje prawie za darmo, bo uprawnień nie da się utworzyć w kodzie. Pętli bez końca i zużycia pamięci typy nie powstrzymają, ale robią to [limity programu](design.md#limity-programu-program-w-sowatoml) (od 2027-01-01). Błędu w samym kompilatorze nie powstrzyma ani jedno, ani drugie. To wymaga backendu WASM.
 
-**Co już jest:** limity czasu i pamięci całego programu, `[program]` w `sowa.toml` i zmienne `SOWA_MAX_*` ([opis](zalozenia.md#limity-programu-program-w-sowatoml)). Działają w zwykłym programie, bez WASM, i zatrzymują pętlę bez końca oraz program połykający pamięć. Nie chronią przed błędem w kompilatorze ani przed biblioteką w Ruście, więc reszta tej sekcji jest nadal aktualna.
+**Co już jest:** limity czasu i pamięci całego programu, `[program]` w `sowa.toml` i zmienne `SOWA_MAX_*` ([opis](design.md#limity-programu-program-w-sowatoml)). Działają w zwykłym programie, bez WASM, i zatrzymują pętlę bez końca oraz program połykający pamięć. Nie chronią przed błędem w kompilatorze ani przed biblioteką w Ruście, więc reszta tej sekcji jest nadal aktualna.
 
 Odrzucone sposoby pilnowania limitów:
 
@@ -788,7 +788,7 @@ Izolowane procesy z supervisorem. Stan `observable` jest odpytywalny na żywo.
 
 ## Pytania o luki w specyfikacji (2026-12-29)
 
-Opis: [zatwierdzanie.md](zatwierdzanie.md#sowa-ask-pytania-o-luki). Lista mutacji, które przeżyły (`mark_paid: != → ==`), mówi coś tylko temu, kto czyta kod w `impl/`. `sowa ask` zamienia ją na pytanie o dane i wynik. Odrzucone:
+Opis: [approval.md](approval.md#sowa-ask-pytania-o-luki). Lista mutacji, które przeżyły (`mark_paid: != → ==`), mówi coś tylko temu, kto czyta kod w `impl/`. `sowa ask` zamienia ją na pytanie o dane i wynik. Odrzucone:
 
 - **Dopisywanie przykładów do `src/` przez polecenie:** obecny wynik może być błędem, a wtedy specyfikacja by go utrwaliła. Przykład wchodzi dopiero po odpowiedzi człowieka.
 - **Pytania w `sowa review`:** review ma pokazywać tylko zmiany i mieścić się na ekranie. Pytania dotyczą też kodu, którego PR nie zmienia, i trwają dłużej.
@@ -800,7 +800,7 @@ Do rozstrzygnięcia: scenariusze z kilku wywołań (np. druga faktura w roku), w
 
 ## Zmienione wyniki w `sowa review` (2026-12-30)
 
-Opis: [zatwierdzanie.md](zatwierdzanie.md#zmienione-wyniki). Punkt wyjścia: większości funkcji w `src/` człowiek nie będzie czytał, bo to technika, a nie decyzje. Ktoś musiałby jednak rozstrzygnąć, co jest decyzją, a agent mógłby ważną regułę ukryć. Porównanie wyników działa bez względu na to, gdzie leży kod. Odrzucone:
+Opis: [approval.md](approval.md#zmienione-wyniki). Punkt wyjścia: większości funkcji w `src/` człowiek nie będzie czytał, bo to technika, a nie decyzje. Ktoś musiałby jednak rozstrzygnąć, co jest decyzją, a agent mógłby ważną regułę ukryć. Porównanie wyników działa bez względu na to, gdzie leży kod. Odrzucone:
 
 - **Agent oznacza ważne funkcje:** ten, kogo sprawdzamy, wybierałby, co sprawdzamy.
 - **Przenoszenie techniki do `impl/` bez porównania wyników:** `src/` byłoby krótsze, ale zmiana reguły przeniesionej do `impl/` nie zostawiłaby śladu w raporcie.
@@ -813,7 +813,7 @@ Do rozstrzygnięcia: czy skoro zmiana wyniku i tak jest widoczna, można odchudz
 
 ## Użycie zasobów w `sowa review` (2026-12-30)
 
-Opis: [zatwierdzanie.md](zatwierdzanie.md#użycie-zasobów). Uprawnienie mówi, z jakim serwerem wolno się łączyć, ale nie, co tam wolno wysłać. Odrzucone:
+Opis: [approval.md](approval.md#użycie-zasobów). Uprawnienie mówi, z jakim serwerem wolno się łączyć, ale nie, co tam wolno wysłać. Odrzucone:
 
 - **Zapisywanie użycia w czasie testów:** pokazałoby tylko to, co uruchomił test, a ukryte wywołanie pod rzadkim warunkiem by przeszło. Z kodu widać wszystkie wywołania.
 - **Tylko wywołania metod (`ksef.post`):** ścieżkę i dane może liczyć inna funkcja, więc samo wywołanie się nie zmienia. Stąd lista funkcji, od których zależą dane.
@@ -827,12 +827,12 @@ Do rozstrzygnięcia:
 
 ## Biblioteki (2026-12-27)
 
-Opis: [biblioteki.md](biblioteki.md). Odrzucone:
+Opis: [libraries.md](libraries.md). Odrzucone:
 
 - **`import` na początku pliku:** druga lista tego samego co w `sowa.toml`, a przy wywołaniu i tak trzeba sprawdzić, skąd jest funkcja. `slownie.amount(x)` mówi to od razu.
 - **Import samych nazw (`amount(x)` bez przedrostka):** nazwy z biblioteki mogłyby kolidować z nazwami aplikacji, a nowa wersja biblioteki mogłaby ją zepsuć samym dodaniem funkcji.
 - **Słowo `pub`:** w `src/` trzeba by czytać każdą funkcję, żeby poznać, co biblioteka udostępnia. Wystarczy jeden plik o nazwie biblioteki.
-- **Skracanie nazwy w aplikacji (`s = { path = "../slownie" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę. Wyjątek (2026-12-29): gdy nazwę ma już katalog albo inna biblioteka, [nadaje się inną](biblioteki.md#gdy-nazwa-jest-zajęta) z jawnym `name`. Bez tego dwóch cudzych bibliotek o tej samej nazwie nie dałoby się użyć razem.
+- **Skracanie nazwy w aplikacji (`s = { path = "../slownie" }`):** ta sama biblioteka miałaby w każdej aplikacji inną nazwę. Wyjątek (2026-12-29): gdy nazwę ma już katalog albo inna biblioteka, [nadaje się inną](libraries.md#gdy-nazwa-jest-zajęta) z jawnym `name`. Bez tego dwóch cudzych bibliotek o tej samej nazwie nie dałoby się użyć razem.
 - **Pierwszeństwo przy tej samej nazwie (wygrywa katalog albo biblioteka):** dodanie katalogu `sales` po cichu zmieniłoby znaczenie istniejących `sales.total(x)`.
 - **Stały znacznik biblioteki (`lib.sales.total(x)`, `@sales.total(x)`):** każde wywołanie byłoby dłuższe z powodu rzadkiego konfliktu.
 - **Publiczny rejestr pakietów:** konta, podszywanie się pod nazwy i przejęte paczki to osobny problem. Wystarczają katalog i [git z hashem](#biblioteki-z-gita-2027-01-01).
@@ -844,7 +844,7 @@ Opis: [biblioteki.md](biblioteki.md). Odrzucone:
 
 ## Katalogi w `src/` (2026-12-29)
 
-Duży program potrzebuje podkatalogów. Reguła jest ta sama co dla bibliotek: `sales.total(x)`, bez `import` ([zalozenia.md](zalozenia.md#katalogi-w-src), przykład [shop](../examples/shop/)). Kto umie przeczytać `slownie.amount(x)`, umie też `sales.total(x)`. Odrzucone:
+Duży program potrzebuje podkatalogów. Reguła jest ta sama co dla bibliotek: `sales.total(x)`, bez `import` ([design.md](design.md#katalogi-w-src), przykład [shop](../examples/shop/)). Kto umie przeczytać `slownie.amount(x)`, umie też `sales.total(x)`. Odrzucone:
 
 - **Jedna przestrzeń nazw mimo katalogów (tak było dotąd):** dwa katalogi nie mogły mieć funkcji `find`, więc nazwy puchły do `find_product` i `find_stock_level`, a przy wywołaniu nie było widać, gdzie szukać definicji.
 - **`import` na początku pliku:** żeby wiedzieć, skąd jest `total(x)`, trzeba wrócić na górę pliku, a w diffie tej góry często nie widać. Agent musiałby też pilnować listy importów.
@@ -861,7 +861,7 @@ Koszty:
 
 ## Testy w `tests/` i test całego programu (2026-12-30)
 
-Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie: człowiek ma zatwierdzać specyfikację, a przewija przypadki brzegowe. Testy z `impl/` nie wystarczą, bo agent może je dowolnie zmieniać. Stąd trzecie miejsce: człowiek go nie czyta, ale testu nie da się po cichu osłabić ([zalozenia.md](zalozenia.md#testy-w-tests)). Odrzucone:
+Przy kilku testach na funkcję `src/` jest czytelny, przy czterdziestu już nie: człowiek ma zatwierdzać specyfikację, a przewija przypadki brzegowe. Testy z `impl/` nie wystarczą, bo agent może je dowolnie zmieniać. Stąd trzecie miejsce: człowiek go nie czyta, ale testu nie da się po cichu osłabić ([design.md](design.md#testy-w-tests)). Odrzucone:
 
 - **Wszystkie testy w `.md`:** dobre dla przykładu, który udowadnia decyzję. Czterdzieści przypadków brzegowych zasypałoby dokumentację tak samo jak `src/`.
 - **Plik testów obok specyfikacji (`src/sales/orders_test.sowa`, jak w Go):** `src/` przestaje być tym, co człowiek czyta w całości, a CODEOWNERS wymagałby zgody na każdy nowy test.
@@ -876,7 +876,7 @@ Do rozstrzygnięcia: przestawienie zegara w środku testu („po 30 dniach faktu
 
 ## Funkcje tylko do testów w `tests/` (2027-01-01)
 
-Atrapa serwera miała sygnaturę w `src/`, a ciało w `impl/`, tak jak każda funkcja programu. Przy czytaniu `impl/fakes.impl.sowa` padło pytanie: „to jest do czegoś w programie, czy tylko do testów?”. Skoro trzeba pytać, miejsce jest złe. Teraz cała atrapa stoi w `tests/`, a `src/` i `impl/` nie mogą jej wołać ([zalozenia.md](zalozenia.md#funkcje-tylko-do-testów)). Ta sama reguła daje funkcje pomocnicze, wspólne dla kilku testów. Odrzucone:
+Atrapa serwera miała sygnaturę w `src/`, a ciało w `impl/`, tak jak każda funkcja programu. Przy czytaniu `impl/fakes.impl.sowa` padło pytanie: „to jest do czegoś w programie, czy tylko do testów?”. Skoro trzeba pytać, miejsce jest złe. Teraz cała atrapa stoi w `tests/`, a `src/` i `impl/` nie mogą jej wołać ([design.md](design.md#funkcje-tylko-do-testów)). Ta sama reguła daje funkcje pomocnicze, wspólne dla kilku testów. Odrzucone:
 
 - **Sygnatura w `src/`, ciało w `impl/` z właścicielem w CODEOWNERS (tak było):** kod testowy wygląda jak kod programu, a każda atrapa potrzebuje wyjątku w CODEOWNERS i w `.gitattributes`. W `tests/` wyjątek nie jest potrzebny, bo zmiana testu i tak wymaga zgody.
 - **Dopisek w nazwie, np. `_fake`, albo słowo przed `fn`:** kompilator nie pilnuje nazwy, a nowe słowo to kolejna rzecz do nauczenia. Katalog `tests/` każdy już zna.
@@ -920,7 +920,7 @@ To jeszcze nie jest piaskownica dla [kodu użytkowników](#kod-użytkowników): 
 
 ## Uprawnienie bez drugiej nazwy (2026-12-30)
 
-`sowa check` przepuszczał `kopia = ksef` i potem `kopia.post(...)`, choć według [zalozenia.md](zalozenia.md#uprawnienia) uprawnienie przechodzi tylko przez parametry. To samo dało się zrobić przez `match`, `as`, `or`, listę, pętlę i lambdę.
+`sowa check` przepuszczał `kopia = ksef` i potem `kopia.post(...)`, choć według [design.md](design.md#uprawnienia) uprawnienie przechodzi tylko przez parametry. To samo dało się zrobić przez `match`, `as`, `or`, listę, pętlę i lambdę.
 
 | Wariant | Ocena |
 |---|---|
@@ -958,7 +958,7 @@ Literówka w nazwie pola (`onyl`) po cichu wyłączałaby ochronę, dlatego niez
 
 ## Wątki (2026-12-31)
 
-Sowa ma być językiem ogólnego zastosowania, więc program musi umieć robić kilka rzeczy naraz: pobierać wiele stron, liczyć na wszystkich rdzeniach, a kiedyś liczyć na karcie graficznej. Pierwszy krok to `threads.map` ([zalozenia.md](zalozenia.md#wątki)). `Threads` jest uprawnieniem jak `Http`, więc z sygnatury widać, która funkcja pracuje w kilku wątkach.
+Sowa ma być językiem ogólnego zastosowania, więc program musi umieć robić kilka rzeczy naraz: pobierać wiele stron, liczyć na wszystkich rdzeniach, a kiedyś liczyć na karcie graficznej. Pierwszy krok to `threads.map` ([design.md](design.md#wątki)). `Threads` jest uprawnieniem jak `Http`, więc z sygnatury widać, która funkcja pracuje w kilku wątkach.
 
 Wyścigów nie ma, bo wartości w Sowie się nie zmieniają, a lambda nie zmienia zmiennych z zewnątrz. Zostają skutki uboczne, dlatego w lambdzie wolno tylko `Http`: tam czekanie trwa najdłużej, a kolejność zapytań rzadko coś znaczy.
 
@@ -974,7 +974,7 @@ Wyścigów nie ma, bo wartości w Sowie się nie zmieniają, a lambda nie zmieni
 | powtarzanie nieudanych zapytań | odrzucone: drugie `post` mogłoby wystawić drugą fakturę |
 | liczba wątków w kodzie | odrzucone: zależy od komputera, a nie od programu |
 
-Obliczenia dzieli ten sam mechanizm co [pętle na wielu rdzeniach](kompilacja.md#pętle-na-wielu-rdzeniach). Zapytania obsługuje jeden wątek: gdy jedno czeka na odpowiedź, liczy się następny element.
+Obliczenia dzieli ten sam mechanizm co [pętle na wielu rdzeniach](compilation.md#pętle-na-wielu-rdzeniach). Zapytania obsługuje jeden wątek: gdy jedno czeka na odpowiedź, liczy się następny element.
 
 Pomiary na M3 Ultra (28 rdzeni):
 
@@ -985,7 +985,7 @@ Pomiary na M3 Ultra (28 rdzeni):
 | 2 elementy, w każdym długa pętla | 2,1 s | 0,28 s | 0,28 s |
 | 40 zapytań, każde po 0,2 s | 8,4 s | 8,4 s | 0,6 s |
 
-„Jeden wątek” to `SOWA_THREADS=1`. Zwykłe `map` też bywa szybkie, bo kompilator sam dzieli [długie pętle](kompilacja.md#pętle-na-wielu-rdzeniach) w lambdzie. `threads.map` pomaga przy zapytaniach i tam, gdzie takich pętli nie ma, np. w rekurencji.
+„Jeden wątek” to `SOWA_THREADS=1`. Zwykłe `map` też bywa szybkie, bo kompilator sam dzieli [długie pętle](compilation.md#pętle-na-wielu-rdzeniach) w lambdzie. `threads.map` pomaga przy zapytaniach i tam, gdzie takich pętli nie ma, np. w rekurencji.
 
 Programy bez `Threads` nie zwolniły: w bmd, bcsv i ttfx_decrypt różnica czasu przed zmianą i po niej to najwyżej 1,5%, czyli tyle, co między kolejnymi uruchomieniami. Programy z `--native` są większe o najwyżej 17 kB.
 
@@ -1000,12 +1000,12 @@ Dalszy plan, każdy krok osobno i z pomiarem:
 
 1. Zadanie w tle: `task = threads.start(() => train(data))`, a potem `task.wait()`. Zadanie kończy się najpóźniej razem z funkcją, która je uruchomiła.
 2. Kolejka `Queue<T>`: wspólny stan trzyma jedno zadanie, a inne do niego piszą. Zakleszczenie nadal będzie możliwe.
-3. Serwer, który obsługuje inne zapytania, gdy jedno czeka na `Http`: **zrobione** ([przemyslenia2027.md](przemyslenia2027.md)).
+3. Serwer, który obsługuje inne zapytania, gdy jedno czeka na `Http`: **zrobione** ([rationale-2027.md](rationale-2027.md)).
 4. Liczenie na karcie graficznej: najpierw tablice `Float32`, potem działania na całych tablicach, a na końcu uprawnienie `Gpu`.
 
 ## Biblioteki w Ruście (2026-12-31)
 
-Opis: [biblioteki.md](biblioteki.md#kod-w-ruście). Język ogólnego zastosowania nie może czekać, aż ktoś napisze w Sowie gzip, obrazy i kryptografię, a w Ruście to wszystko już jest. Ceną jest kod, którego kompilator nie sprawdza. Dlatego taki kod jest tylko w bibliotece, widać go w `sowa.toml`, a ostrzeżenia nie da się wyłączyć.
+Opis: [libraries.md](libraries.md#kod-w-ruście). Język ogólnego zastosowania nie może czekać, aż ktoś napisze w Sowie gzip, obrazy i kryptografię, a w Ruście to wszystko już jest. Ceną jest kod, którego kompilator nie sprawdza. Dlatego taki kod jest tylko w bibliotece, widać go w `sowa.toml`, a ostrzeżenia nie da się wyłączyć.
 
 Specyfikacja w `src/` jest taka sama jak bez Rusta. Przepisanie biblioteki na Sowę zmienia w aplikacji tylko słowo w `sowa.toml` i przedrostek w kodzie.
 
@@ -1034,7 +1034,7 @@ Odłożone:
 
 ## Biblioteki z gita (2027-01-01)
 
-Opis: [biblioteki.md](biblioteki.md#z-gita), przykład: [transfer](../examples/transfer/) z biblioteką [iban](https://github.com/sowalang/iban). Żaden system nie ma wszystkiego, więc każda część pochodzi z innego:
+Opis: [libraries.md](libraries.md#z-gita), przykład: [transfer](../examples/transfer/) z biblioteką [iban](https://github.com/sowalang/iban). Żaden system nie ma wszystkiego, więc każda część pochodzi z innego:
 
 | Skąd | Co bierzemy | Czego nie |
 |---|---|---|
@@ -1054,7 +1054,7 @@ Odrzucone:
 - **SHA-256:** nadal bezpieczny i dopuszczony przez [NIST](https://csrc.nist.gov/projects/crypto-transitions/timelines). SHA-384 jest na zapas: spełnia też ostrzejsze wymagania CNSA 2.0, a kosztuje dłuższą linię w `sowa.toml`.
 - **Podpis zamiast hasha:** podpis mówi, kto wydał wersję, a hash, że to dokładnie te pliki, które ktoś przejrzał. Kto przejmie klucz autora, podpisze też zły kod. Do tego P-256, na którym [stoi dziś Sigstore](https://github.com/sigstore/cosign/issues/5269), i Ed25519 NIST wycofuje [po 2027 roku](https://csrc.nist.gov/projects/crypto-transitions/timelines). Hash nie ma klucza, więc ta zmiana go nie dotyczy.
 - **Własna implementacja ML-DSA w kompilatorze:** błąd w niej byłby groźniejszy niż brak podpisu. Podpisy ma sprawdzać `ssh-keygen`, tak jak przy `sowa review --approve`.
-- **Skompilowane biblioteki w wydaniu albo w repozytorium:** nikt ich nie przeczyta, a [zysk jest mały](biblioteki.md#gdzie-jest-skompilowana-biblioteka).
+- **Skompilowane biblioteki w wydaniu albo w repozytorium:** nikt ich nie przeczyta, a [zysk jest mały](libraries.md#gdzie-jest-skompilowana-biblioteka).
 - **Osobny plik lock:** dwa miejsca z tą samą informacją. Wersja w `sowa.toml` jest dokładna, więc nie ma czego wyliczać.
 - **Zakresy wersji (`^1.0`):** program mógłby dostać kod, którego nikt nie zatwierdził.
 - **Źródła poza repozytorium, pobierane przy budowaniu:** budowanie zależałoby od sieci i od tego, czy cudze repozytorium jeszcze istnieje. Ceną są cudze pliki w diffie.
@@ -1069,7 +1069,7 @@ Koszty:
 
 ## PostgreSQL i `Tcp` (2027-01-01)
 
-Biblioteka [postgres](https://github.com/sowalang/postgres) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](zalozenia.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/postgres/blob/main/docs/porownanie.md).
+Biblioteka [postgres](https://github.com/sowalang/postgres) ma w Sowie cały protokół bazy, razem z logowaniem. Ma własne repozytorium, a aplikacja dodaje ją przez `sowa add`. Do kompilatora doszło tylko uprawnienie [`Tcp`](design.md#połączenie-z-serwerem-tcp): bajty w obie strony i TLS. Z tego samego uprawnienia można zbudować klienta innej bazy. Wyniki obok innych sterowników: [pomiary](https://github.com/sowalang/postgres/blob/main/docs/comparison.md).
 
 Odrzucone:
 
@@ -1078,7 +1078,7 @@ Odrzucone:
 - **Własny TLS w Sowie:** kryptografię i listę zaufanych urzędów ma już system i to on ją poprawia.
 - **Połączenie bez TLS z opcją w `sowa.toml`:** hasło albo dane poszłyby otwartym tekstem przez jedno słowo w pliku. Sieć prywatna nie jest wyjątkiem, zob. otwarte pytania.
 - **Hasło w `url`:** trafiłoby do repozytorium.
-- **Nazwa `pg` (wersje 1.0.0 i 1.0.1):** skrót trzeba znać, a `postgres.query(…)` rozumie każdy. Tak samo nazywają się [klienty innych usług](biblioteki.md#jak-wydać).
+- **Nazwa `pg` (wersje 1.0.0 i 1.0.1):** skrót trzeba znać, a `postgres.query(…)` rozumie każdy. Tak samo nazywają się [klienty innych usług](libraries.md#jak-wydać).
 - **`postgres_client`:** taka biblioteka prawie zawsze jest klientem, więc dopisek niczego nie mówi. Ma go rzadszy przypadek, serwer.
 - **Wiele wierszy przez `insert … select unnest(…)`:** ponad dwa razy wolniej niż `COPY`, którego używa `insert_all`.
 - **Wyniki w formacie binarnym:** liczby czyta się szybciej, ale każdy typ PostgreSQL trzeba by dekodować osobno, a nieznany byłby błędem. W formacie tekstowym każdy typ jest czytelny, a JSON powstaje przez kopiowanie.
@@ -1115,13 +1115,13 @@ Kompilator, przykłady, biblioteki `iban`, `postgres` i `slownie` i gra `doom` s
 - **Katalogi:** czy `src/` i `impl/` z tymi samymi nazwami plików nie mylą się w edytorze? Wariant: `spec/` i `impl/`. Kompilator już to umie (`src = "spec"` w `[project]`), chodzi o domyślną nazwę. Czy `sowa review` ma rozpoznawać przeniesioną funkcję?
 - **Bloki:** wcięcia (jak w przykładach), `{ }` czy `do ... end`? W rozmowie pojawiały się wszystkie trzy.
 - **Błędy:** tylko typowane warianty (`InvalidDiscount`) czy także `error("tekst")`? Przykłady używają wariantów, bo tak działa `match`.
-- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Tcp`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specyfikacja.md](specyfikacja.md#otwarte-pytania).
+- **Uprawnienia:** czy wbudowane (`Db`, `DbRead`, `Clock`, `Random`, `Log`, `Mailer`, `Http`, `Tcp`, `Server`, `Files`, `ExecutableFiles`, `Terminal`, `Window`, `Speaker`, `Threads`) wystarczą? Czy można tworzyć własne, np. zawężając `Http` do jednej ścieżki? Pełna lista operacji (`clock.today()`, `log.write(...)`, `db.transaction(...)`)? Kolejne pytania w [specification.md](specification.md#otwarte-pytania).
 - **`[resources]` w `sowa.toml`:** jak podać sekrety, np. hasło do bazy albo token do ksef.pl? W fakturownia_web jest szkic `token_env = "KSEF_TOKEN"`. Czy runtime ma ukrywać sekret przed kodem (kod dostaje `Http` z tokenem, ale nie widzi tokenu)?
 - **`[resources.test]`:**
   - schemat bazy w pamięci: skąd wiadomo, jakie są tabele, i czy te same migracje co na produkcji?
   - serwery ze stanem, np. ksef.pl, które za drugim razem odpowiadają inaczej: atrapa jako `fn(HttpRequest, state) -> (HttpResponse, state)`?
   - czy przykład może zmienić zegar w trakcie, np. „po 30 dniach faktura jest przeterminowana”?
-- **Zatwierdzanie:** pytania w [zatwierdzanie.md](zatwierdzanie.md#otwarte-pytania).
+- **Zatwierdzanie:** pytania w [approval.md](approval.md#otwarte-pytania).
 - **Weryfikacja:** co sprawdzać statycznie (solver, np. Z3), a co w runtime? Jak daleko idzie wnioskowanie po `if` (czy `if input >= 0 && input <= 100` wystarczy do `Percent(input)`)?
 - **`α` w typach złożonych:** jak zapisać warunek na polu wewnątrz typu z warunkiem, np. `Order(α.items: List(len(α) > 0))`? Który `α` jest który?
 - **Liczby:**
@@ -1133,24 +1133,24 @@ Kompilator, przykłady, biblioteki `iban`, `postgres` i `slownie` i gra `doom` s
 - **Granice dowodzenia:** czy ograniczyć warunki do arytmetyki liniowej? Dziś solver rozumie też `total * pct / 100`, a wymóg dowodu to [linia `proof`](#proof-trzeci-rodzaj-sprawdzenia-2026-12-30). Otwarte zostają pętle: czy da się z nich wyciągnąć więcej bez pisania niezmienników?
 - **`or` z wartością domyślną:** czy `input as Percent or 0` nie połyka po cichu błędnych danych? Może dopuszczać tylko `return` i blok.
 - **Wartości limitów:** czy 3 linie `desc`, 3 przykłady i 5 linii na przykład to dobre wartości domyślne? Sprawdzić na większym kodzie.
-- **`docs.lock`:** jaki ostateczny format? Zatwierdzanie opisane w [zatwierdzanie.md](zatwierdzanie.md), tam też kolejne otwarte pytania.
+- **`docs.lock`:** jaki ostateczny format? Zatwierdzanie opisane w [approval.md](approval.md), tam też kolejne otwarte pytania.
 - **Renderowanie `{Percent}`:** w jakim języku (polski, angielski)? Skąd brać tłumaczenia? Jak wyrenderować warunek z wywołaniem funkcji, np. `{Nip}` z `nip_checksum_ok(α)`? Może wtedy brać `desc` typu.
 - **Z przykładowego projektu [invoices](../examples/invoices/):**
   - typy z polami: `type Line` z polami w bloku z wcięciem?
   - generyki: `List<Line>`? Jak łączą się z warunkami (`List<Line>(len(α) > 0)`)?
   - argumenty nazwane: `Line(name: "A", quantity: 1)`, czy obowiązkowe?
   - kopia z jednym zmienionym polem: `invoice with status: Paid`? Rozstrzygnięte: wartość pola to całe wyrażenie do przecinka, więc `p with ok: p.n >= 0` znaczy `p with ok: (p.n >= 0)`.
-  - moduły: czy wszystkie pliki w `src/` to jedna przestrzeń nazw (jak pakiet w Go), czy potrzebne są importy? Rozstrzygnięte: pliki wprost w `src/` to jedna przestrzeń nazw, a rzeczy z katalogu i z biblioteki używa się z jego nazwą, bez importów ([katalogi](#katalogi-w-src-2026-12-29), [biblioteki.md](biblioteki.md)).
-  - transakcje: operacja na `Db` z lambdą (`db.transaction(tx => ...)`) czy osobna konstrukcja? Rozstrzygnięte: operacja z lambdą ([Baza](zalozenia.md#baza)).
+  - moduły: czy wszystkie pliki w `src/` to jedna przestrzeń nazw (jak pakiet w Go), czy potrzebne są importy? Rozstrzygnięte: pliki wprost w `src/` to jedna przestrzeń nazw, a rzeczy z katalogu i z biblioteki używa się z jego nazwą, bez importów ([katalogi](#katalogi-w-src-2026-12-29), [libraries.md](libraries.md)).
+  - transakcje: operacja na `Db` z lambdą (`db.transaction(tx => ...)`) czy osobna konstrukcja? Rozstrzygnięte: operacja z lambdą ([Baza](design.md#baza)).
   - manifest projektu: `sowa.toml`, jakie pola?
   - łamanie długich sygnatur i `example` na kilka linii.
   - nagłówek pliku: hash obejmuje sygnatury całego pliku, więc ostrzeżenie o nieaktualnym opisie pojawi się przy każdej zmianie w pliku. Czy to nie za często? Może tylko zmiana uprawnień?
-- **Specyfikacja i kod** (zob. [specyfikacja.md](specyfikacja.md#otwarte-pytania)):
+- **Specyfikacja i kod** (zob. [specification.md](specification.md#otwarte-pytania)):
   - jakie uprawnienia dostają biblioteki w Ruście, które łączą się z siecią albo bazą? Sam zapis rozstrzygnięty: [Biblioteki w Ruście](#biblioteki-w-ruście-2026-12-31),
   - `Secret` / `Pii` dla danych wrażliwych: typ opakowujący czy etykieta na polu?
   - zasoby dla bazy: `Db` zawężony do jednej tabeli?
   - czy `impl/` musi powtarzać sygnatury, czy wystarczy sama nazwa funkcji?
-- **Kompilacja:** własny generator kodu (`--native`) działa na macOS z procesorem ARM. Po czym poznać, że może być domyślny? Co następne: Linux na ARM (ten sam zapis rozkazów, inny format pliku), czy x86-64 (nowy zapis rozkazów)? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? [Kompilator w Sowie](../compiler-sowa/docs/kompilator.md) już buduje sam siebie. Kiedy ma się stać głównym? Dopóki są dwa, każda zmiana w języku wymaga poprawki w obu. Runtime zostaje w Ruście, więc rustc jest potrzebny do zbudowania `sowa`, ale nie do kompilacji programów. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
+- **Kompilacja:** własny generator kodu (`--native`) działa na macOS z procesorem ARM. Po czym poznać, że może być domyślny? Co następne: Linux na ARM (ten sam zapis rozkazów, inny format pliku), czy x86-64 (nowy zapis rozkazów)? Czy liczenie referencji wystarczy przy bibliotekach spoza Sowy, które mogą tworzyć cykle? Jaki domyślny limit pracy solvera? [Kompilator w Sowie](../compiler-sowa/docs/compiler.md) już buduje sam siebie. Kiedy ma się stać głównym? Dopóki są dwa, każda zmiana w języku wymaga poprawki w obu. Runtime zostaje w Ruście, więc rustc jest potrzebny do zbudowania `sowa`, ale nie do kompilacji programów. Czy etap 0 w Ruście utrzymywać dalej, np. do bootstrapu na nowej platformie?
 - **Ciche kopiowanie:** czy `sowa check` ma uwagę, gdy zmiana listy, słownika albo rekordu w pętli kopiuje całość, bo ktoś jeszcze trzyma starą wartość? W kompilatorze w Sowie to główny powód wolnych miejsc, a z kodu tego nie widać. Kompilator już wie, który odczyt jest ostatni, więc może to wypisać. Trudność: uwaga ma się pojawiać tylko tam, gdzie kopia naprawdę kosztuje.
 - **Błąd zwrócony z transakcji:** czy ma ją cofać? Dziś `try` z błędem i `return NoStock` w `db.transaction(tx => …)` zatwierdzają to, co zapisano wcześniej, a cofa ją tylko błąd bazy i błąd programu. Kto zna transakcje z innych języków, spodziewa się cofnięcia. Propozycja: `try`, który przekazuje błąd, cofa transakcję, a `return` ją zatwierdza. Zmienia to wyniki istniejących programów, więc decyduje człowiek.
 - **Zapis do bazy w `example`:** linia `db.save(…)` jest sprawdzeniem bez wyniku, więc test nie przechodzi, a `x = db.save(…)` to błąd kompilacji. Dane do przykładu musi przygotować funkcja programu. Propozycja: metoda uprawnienia, która nie ma wyniku, może stać w przykładzie jako zwykła instrukcja.
@@ -1163,5 +1163,5 @@ Kompilator, przykłady, biblioteki `iban`, `postgres` i `slownie` i gra `doom` s
   - `Random` z `int(min, max)` i `choice(lista)`, ziarno z `seed` albo `seed_env`: czy bez ziarna losować z zegara?
   - `terminal.exit(code)`: czy kod wyjścia ma raczej wynikać z wyniku `main`?
   - wbudowane `at`, `join`, `split`, `chars`, `char`: nazwy i czy `at` poza listą to błąd programu, czy `Option`?
-  - pauza (`clock.sleep(ms)`?), żeby tempo animacji ustawiać w Sowie. Potrzebuje jej też serwer ([przemyslenia2027.md](przemyslenia2027.md#otwarte-pytania)).
+  - pauza (`clock.sleep(ms)`?), żeby tempo animacji ustawiać w Sowie. Potrzebuje jej też serwer ([rationale-2027.md](rationale-2027.md#otwarte-pytania)).
 - **Komentarze:** `//` czy `--`? (Nie `#`.)

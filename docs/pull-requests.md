@@ -1,0 +1,70 @@
+# Opis PR w Sowie
+
+Zwykły PR pokazuje zmienione linie, a to, co z nich wynika, człowiek musi zgadnąć. Sowa umie to powiedzieć sama: czy kod dostał nowe uprawnienie, czy warunek jest luźniejszy, czy ubył test i dla jakich danych wynik jest inny. PR w projekcie i w bibliotece w Sowie ma to pokazywać, żeby człowiek zatwierdzał zmianę bez czytania kodu w `impl/`.
+
+Zasady dotyczą projektów z `examples/`, bibliotek z [github.com/sowalang](https://github.com/sowalang) i każdego innego projektu w Sowie.
+
+## Układ
+
+1. **Po co jest zmiana**, w jednym albo dwóch zdaniach. Przy poprawce błędu najlepiej tabela: dane, było, jest.
+2. **Do przejrzenia**: tylko to, o czym decyduje człowiek (niżej).
+3. **Co się zmieniło**, z punktu widzenia kogoś, kto używa programu albo biblioteki.
+4. **Wynik Sowy**: dosłowny wynik poleceń.
+5. **Sprawdzone poza Sową**, np. pomiary i próby na prawdziwych danych. Tylko gdy były.
+
+Sekcji bez treści się nie pisze, także „bez zmian” i „nie dotyczy”.
+
+## Do przejrzenia
+
+| Co | Co napisać |
+|---|---|
+| nowe uprawnienie, zasób albo limit | po co jest potrzebne i co kod z nim robi |
+| osłabienie, usunięty albo zmieniony test | dlaczego nie dało się inaczej |
+| inny wynik dla tych samych danych | czy tak miało być |
+| zmiana w `src/` | co funkcja obiecuje teraz, a czego nie obiecywała |
+| nowa [funkcja tylko do testów](design.md#funkcje-tylko-do-testów), np. atrapa serwera | jak się nazywa i w którym jest pliku |
+| opisy, które `sowa check` zgłasza jako nieprzejrzane | ich lista |
+| pytania z [`sowa ask`](approval.md#sowa-ask-pytania-o-luki) | dane i obecny wynik, bez własnej odpowiedzi |
+
+Pozycje z raportu `sowa review` podawaj z ich numerem, np. „[2] `Percent` do 1000, bo…”. Każde uprawnienie, osłabienie i usunięty test z raportu musi mieć tu swoje zdanie.
+
+## Wynik Sowy
+
+````markdown
+## Wynik Sowy
+
+```
+$ sowa check
+search: w porządku (1 plik .sowa, 1 plik .impl.sowa, 1 plik .test.sowa, 0 plików w docs/)
+
+$ sowa test --release
+Wszystkie testy przechodzą (26): przykłady: 12, …
+
+$ sowa review --base main
+Specyfikacja (src/, docs/, tests/, sowa.toml): 2 zmiany
+
+  [1] zwykłe          find  src/search.sowa:32          zmieniony desc
+  [2] zwykłe          test  tests/search.test.sowa:52   3 nowe testy
+…
+```
+````
+
+- **Wklejaj dosłownie**, z poleceniem w pierwszej linii. Nie streszczaj i nie wycinaj linii, które wyglądają źle. Wielokropki wyżej skracają tylko ten przykład.
+- **Wynik jest z ostatniego commitu w PR.** Po zmianie w kodzie, testach albo specyfikacji uruchom polecenia jeszcze raz i popraw opis.
+- **Gdy coś nie przechodzi**, PR zostaje szkicem, a w opisie jest treść błędu.
+- **Gdy CI samo dodaje komentarz z `sowa review`**, tak jak w tym repozytorium dla `examples/`, nie wklejaj raportu drugi raz. Wystarczą `check` i `test`.
+- **Raport dłuższy niż ok. 60 linii** włóż w `<details>`. Uprawnienia i osłabienia są i tak wyżej, w „Do przejrzenia”.
+- **„Bez różnic na losowych danych” to nie dowód.** Jeśli wiesz, dla jakich danych wynik się zmienił, napisz to pod raportem.
+
+### Mutacje
+
+Przed oddaniem PR uruchom `sowa review --base main --mutate`. Lista obejmuje całe zmienione pliki, więc zwykle są na niej także stare luki. Liczą się tylko mutacje w liniach zmienionych w tym PR. Do każdej dopisz test, a jeśli mutacja nie zmienia wyniku, napisz w opisie dlaczego. Jeśli test pokaże, że wynik jest zły, popraw kod.
+
+## Opis nie zastępuje CI
+
+Wynik w opisie wkleja agent, więc człowiek musi mu wierzyć. Gwarancję daje dopiero `sowa check --ci` jako wymagany check ([zatwierdzanie](approval.md#zatwierdzenie-na-końcu)). Gdy repozytorium nie ma CI, człowiek może sprawdzić to samo jednym poleceniem na gałęzi PR: `sowa review --base main`.
+
+## Przykłady
+
+- [sowalang/search#2](https://github.com/sowalang/search/pull/2): poprawka w bibliotece.
+- [fakturownia_web](../examples/fakturownia_web/PR.md): cała aplikacja w jednym PR, z nowymi uprawnieniami i listą mutacji.

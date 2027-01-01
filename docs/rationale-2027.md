@@ -1,10 +1,10 @@
 # Przemyślenia 2027
 
-Dalszy ciąg [przemyslenia.md](przemyslenia.md).
+Dalszy ciąg [rationale.md](rationale.md).
 
 ## Lekkie procesy z Elixira i serwer, który czeka (2027-01-01)
 
-**Stan: zrobione.** Opis dla piszącego program: [Zapytanie, które czeka na sieć](zalozenia.md#zapytanie-które-czeka-na-sieć). Przykład ze stroną: [examples/server](../examples/server/).
+**Stan: zrobione.** Opis dla piszącego program: [Zapytanie, które czeka na sieć](design.md#zapytanie-które-czeka-na-sieć). Przykład ze stroną: [examples/server](../examples/server/).
 
 Pytanie brzmiało: czy warto wziąć z Elixira lekkie procesy? Odpowiedź: warto wziąć to, że czekanie jednego zapytania nie zatrzymuje reszty. Samych procesów w języku nie.
 
@@ -40,7 +40,7 @@ Sowa nie ma własnej, wspólnej bazy. Aplikacja ma bazę tylko wtedy, gdy wpisze
 - **Każde zapytanie, które może czekać, ma własny stos.** Gdy woła `Http`, runtime przełącza się na następne zapytanie, a wraca, gdy przyjdzie odpowiedź. Wszystko działa dalej w jednym wątku systemu, więc wartości nie potrzebują blokad. Pamięć zajmuje tylko ta część stosu, której zapytanie użyje.
 - **Program bez `Http` i `Mailer` nie ma osobnych stosów** i działa tak jak dotąd.
 - **Kompilator sprawdza, czy po wysłaniu zapytanie może jeszcze coś zapisać.** Jeśli tak, runtime pamięta klucze, które zapytanie czytało i zapisywało. Inne zapytanie, które chce taki klucz zmienić albo przeczytać go przed własnym wysłaniem, czeka na koniec pierwszego.
-- **Zapytanie, które nic jeszcze nie wysłało, może zacząć od nowa**, bo nie zostawiło śladu. Tak samo działa [wspólny zapis](przemyslenia.md#inne-decyzje). Dzięki temu drugie kliknięcie „wyślij” widzi fakturę już wysłaną.
+- **Zapytanie, które nic jeszcze nie wysłało, może zacząć od nowa**, bo nie zostawiło śladu. Tak samo działa [wspólny zapis](rationale.md#inne-decyzje). Dzięki temu drugie kliknięcie „wyślij” widzi fakturę już wysłaną.
 - **Transakcja, która zostawia ślad w środku, zaczyna dopiero wtedy, gdy nikt inny niczego nie trzyma.** Ślad to wysłanie albo zapis do drugiej bazy. Po nim transakcji nie da się już powtórzyć, a czekać z otwartą nie wolno, bo jej cofnięcie zabrałoby też cudze zapisy. Inne zapytania nie zostawiają w tym czasie śladu, więc transakcja na pewno się doczeka.
 - **Limitu 10 s na odpowiedź pilnuje serwer, a nie libcurl.** Libcurl liczy też czas, gdy wątek był zajęty i nikt nie odbierał odpowiedzi. Program dostawał wtedy `HttpError`, choć wysłanie się udało, i mógł wysłać drugi raz.
 
@@ -77,7 +77,7 @@ Sowa używa przy tym jednego rdzenia, a Elixir wielu. Gdy odpowiedź wymaga dłu
 
 ### Limity czasu i pamięci
 
-Żeby na swoim serwerze dać innym uruchamiać programy w Sowie, trzeba ograniczyć ich czas i pamięć. Opis: [Limity programu](zalozenia.md#limity-programu-program-w-sowatoml). Program bez limitów nie zwolnił: różnica czasu przed zmianą i po niej mieści się w tym, co między kolejnymi uruchomieniami.
+Żeby na swoim serwerze dać innym uruchamiać programy w Sowie, trzeba ograniczyć ich czas i pamięć. Opis: [Limity programu](design.md#limity-programu-program-w-sowatoml). Program bez limitów nie zwolnił: różnica czasu przed zmianą i po niej mieści się w tym, co między kolejnymi uruchomieniami.
 
 Odrzucone:
 
@@ -88,8 +88,8 @@ Odrzucone:
 ### Odrzucone
 
 - **Procesy w języku (`spawn`, `send`, `receive`):** żeby przeczytać taki kod, trzeba wiedzieć, kto do kogo wysyła, w jakiej kolejności i co czeka w skrzynce. Tego nie widać w sygnaturach.
-- **Nadzorcy i stan w pamięci procesu:** po restarcie stan znika albo trzeba go odtworzyć, więc i tak potrzebna jest baza. Wraca to do rozważenia przy połączeniach otwartych na stałe, np. czacie. Wcześniejszy szkic `process … supervised` jest w [przemyslenia.md](przemyslenia.md#szkice-na-później).
-- **`async` i `await`:** dzielą funkcje na dwa rodzaje, a czytelnik musi wiedzieć, który jest który ([Wątki](przemyslenia.md#wątki-2026-12-31)).
+- **Nadzorcy i stan w pamięci procesu:** po restarcie stan znika albo trzeba go odtworzyć, więc i tak potrzebna jest baza. Wraca to do rozważenia przy połączeniach otwartych na stałe, np. czacie. Wcześniejszy szkic `process … supervised` jest w [rationale.md](rationale.md#szkice-na-później).
+- **`async` i `await`:** dzielą funkcje na dwa rodzaje, a czytelnik musi wiedzieć, który jest który ([Wątki](rationale.md#wątki-2026-12-31)).
 - **Cały program w wielu wątkach:** liczniki odwołań musiałyby być bezpieczne w wątkach, co zwolniłoby każdy program.
 
 ### Następne kroki

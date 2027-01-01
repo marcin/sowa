@@ -66,7 +66,7 @@ Czas całego procesu i największe zużycie pamięci na Apple M3 Ultra, 2026-12-
 | `sowa build --native` | 2,0 ms | 36 ms | 12 MB | 53 ms | 13 MB | 518 ms | **137 MB** | 1028 KB |
 | Blood `--release` | 1,8 ms | 7,6 ms | **11 MB** | **7,5 ms** | **11 MB** | 80 ms | 174 MB | **666 KB** |
 
-Sowa po `sowa build` [dzieli długie pętle między rdzenie](../../../docs/kompilacja.md#pętle-na-wielu-rdzeniach), tu do 20 z 28. Na jednym rdzeniu (`SOWA_THREADS=1`) plik 1,9 MB zajmuje jej 18 ms, 2,1 MB 22 ms, a 30 MB 239 ms. Wszystkie rdzenie razem pracują 22, 29 i 344 ms, a w Bloodzie 6, 6 i 76 ms. Na mniejszym komputerze przewaga maleje. Przy 8 wątkach te trzy pliki trwają 6,9, 7,7 i 51 ms, a przy 4 wątkach 8,6, 9,6 i 79 ms.
+Sowa po `sowa build` [dzieli długie pętle między rdzenie](../../../docs/compilation.md#pętle-na-wielu-rdzeniach), tu do 20 z 28. Na jednym rdzeniu (`SOWA_THREADS=1`) plik 1,9 MB zajmuje jej 18 ms, 2,1 MB 22 ms, a 30 MB 239 ms. Wszystkie rdzenie razem pracują 22, 29 i 344 ms, a w Bloodzie 6, 6 i 76 ms. Na mniejszym komputerze przewaga maleje. Przy 8 wątkach te trzy pliki trwają 6,9, 7,7 i 51 ms, a przy 4 wątkach 8,6, 9,6 i 79 ms.
 
 Pozostałe sposoby, zmierzone 2026-12-29 na podobnych plikach z Bloodem 0.0.23:
 
@@ -104,7 +104,7 @@ Pierwsza wersja tej kopii budowała się 6,0 s i zamieniała plik 1,9 MB w 382 m
 - **Pamięć.** Małe bloki wracają na listę i są używane ponownie, zamiast chodzić za każdym razem do systemu.
 - **Program na macOS** nie zawiera biblioteki standardowej Rusta, więc jest mniejszy i szybciej startuje. Na Linuksie zawiera ją nadal.
 - **Pętle na wielu rdzeniach** i łączenie pętli, która buduje listę, z tą, która po niej przechodzi. Kod przykładu się przez to nie zmienił.
-- **Identyfikatory nagłówków** liczy osobna funkcja, która pamięta zajęte nazwy w `Map`, a nie w liście. Reszta pracy dzieli się przez to między rdzenie, a czas nie rośnie już z kwadratem liczby nagłówków: plik 114 MB trwał 2,73 s, a trwa 0,20 s. Ta i podobne zasady są w [optymalizacja-programow.md](../../../docs/optymalizacja-programow.md).
+- **Identyfikatory nagłówków** liczy osobna funkcja, która pamięta zajęte nazwy w `Map`, a nie w liście. Reszta pracy dzieli się przez to między rdzenie, a czas nie rośnie już z kwadratem liczby nagłówków: plik 114 MB trwał 2,73 s, a trwa 0,20 s. Ta i podobne zasady są w [optimizing-programs.md](../../../docs/optimizing-programs.md).
 - **Wątki nie przeszkadzają sobie w pamięci**: nie zapisują już miejsc obok danych, które czytają inne. Plik 30 MB przyspieszył razem z poprzednią zmianą z 76 do 36 ms.
 - **Tekst z polskimi literami** nie jest już wyraźnie wolniejszy: plik 2,1 MB przyspieszył z 34 do 8,5 ms.
 - **Długi `match` z napisu na napis** jest tablicą. Tu to 2125 nazw znaków takich jak `&copy;`.

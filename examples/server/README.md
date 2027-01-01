@@ -33,7 +33,7 @@ Każde kończy się po około 3 s, a nie jedno po drugim.
 
 ## Skąd wolny kurier
 
-Sowa nie ma `sleep` ([otwarte pytanie](../../docs/przemyslenia2027.md#otwarte-pytania)). Wolny obcy serwer gra więc ten sam program: zasób `kurier` w `sowa.toml` to `Http` z adresem samego serwera. `POST /kurier/zlecenia` zapisuje czas przyjęcia, a `GET /kurier/zlecenia/{numer}` odpowiada „w drodze”, dopóki nie miną 3 sekundy zegara. Żądanie, które zamówiło kuriera, pyta w pętli, najdłużej 10 sekund. Zmieniając port, zmień go w `kurier` i w `web`.
+Sowa nie ma `sleep` ([otwarte pytanie](../../docs/rationale-2027.md#otwarte-pytania)). Wolny obcy serwer gra więc ten sam program: zasób `kurier` w `sowa.toml` to `Http` z adresem samego serwera. `POST /kurier/zlecenia` zapisuje czas przyjęcia, a `GET /kurier/zlecenia/{numer}` odpowiada „w drodze”, dopóki nie miną 3 sekundy zegara. Żądanie, które zamówiło kuriera, pyta w pętli, najdłużej 10 sekund. Zmieniając port, zmień go w `kurier` i w `web`.
 
 Serwer musi mieć włączone czekanie na sieć: z `SOWA_THREADS=1` wołanie samego siebie nie dostanie odpowiedzi.
 
