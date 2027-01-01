@@ -74,6 +74,8 @@ struct Ck<'a> {
     // Int obok Float w liście albo w słowniku: adres wyrażenia i błąd. Czeka do końca, bo typ miejsca
     // może przyjmować oba, np. List<Int | Float>, a wtedy want go zdejmuje.
     mixes: Vec<(usize, Diag)>,
+    // Typy rekordów podanych w `headers:` (header_types).
+    sent: Vec<String>,
 }
 
 fn at_expr(e: &Expr) -> usize {
@@ -109,25 +111,7 @@ pub fn money_literals(p: &Project) -> Literals {
 
 fn literals_pass(p: &Project, grown: HashMap<usize, TypeExpr>) -> (Literals, HashMap<usize, TypeExpr>) {
     let env = Env::of(p);
-    let db_ty: &TypeExpr = Box::leak(Box::new(named("Db")));
-    let mut ck = Ck {
-        p,
-        env: &env,
-        db_ty,
-        errs: vec![],
-        warns: vec![],
-        lam: 0,
-        each: None,
-        inside: None,
-        body: None,
-        unreturned: vec![],
-        matched: vec![],
-        money: Some(Literals::default()),
-        grown,
-        wanted: HashSet::new(),
-        item: false,
-        mixes: vec![],
-    };
+    let mut ck = Ck { money: Some(Literals::default()), grown, ..Ck::new(p, &env) };
     // Zasoby z main są widoczne w przykładach i w blokach w docs/.
     let caps: Vec<Param> = test_caps(p, &env);
     let none = no_fn();
@@ -224,31 +208,7 @@ pub fn runs_main(env: &Env, cases: &[Case]) -> bool {
 }
 
 pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
-    let db_ty: &TypeExpr = Box::leak(Box::new(TypeExpr::Name {
-        name: "Db".into(),
-        args: vec![],
-        cond: None,
-        fields: None,
-        line: 0,
-    }));
-    let mut ck = Ck {
-        p,
-        env,
-        db_ty,
-        errs: vec![],
-        warns: vec![],
-        lam: 0,
-        each: None,
-        inside: None,
-        body: None,
-        unreturned: vec![],
-        matched: vec![],
-        money: None,
-        grown: HashMap::new(),
-        wanted: HashSet::new(),
-        item: false,
-        mixes: vec![],
-    };
+    let mut ck = Ck::new(p, env);
     ck.signatures();
     ck.resources();
     ck.errs.extend(waits::check(env));
@@ -294,6 +254,20 @@ pub fn check(p: &Project, env: &Env) -> (Vec<Diag>, Vec<Diag>) {
     }
     ck.errs.extend(ck.mixes.into_iter().map(|(_, d)| d));
     (ck.errs, ck.warns)
+}
+
+// Typy rekordów, które program albo biblioteka podaje w `headers:`. Opis błędu nie pokazuje ich wartości.
+// check nie wchodzi w ciała funkcji z bibliotek, więc to osobny przebieg, tylko po funkcjach z parametrem Http.
+pub fn header_types(p: &Project, env: &Env) -> Vec<String> {
+    let mut ck = Ck::new(p, env);
+    for (d, f) in env.fns.values().filter_map(|i| i.imp) {
+        if let Some(body) = d.body.as_ref().filter(|_| d.params.iter().any(|x| ck.cap(&x.ty).as_deref() == Some("Http"))) {
+            ck.block(body, &mut scope(&d.params), f, d);
+        }
+    }
+    ck.sent.sort();
+    ck.sent.dedup();
+    ck.sent
 }
 
 struct Var {
@@ -343,6 +317,28 @@ impl Scopes {
 }
 
 impl<'a> Ck<'a> {
+    fn new(p: &'a Project, env: &'a Env<'a>) -> Ck<'a> {
+        Ck {
+            p,
+            env,
+            db_ty: Box::leak(Box::new(named("Db"))),
+            errs: vec![],
+            warns: vec![],
+            lam: 0,
+            each: None,
+            inside: None,
+            body: None,
+            unreturned: vec![],
+            matched: vec![],
+            money: None,
+            grown: HashMap::new(),
+            wanted: HashSet::new(),
+            item: false,
+            mixes: vec![],
+            sent: vec![],
+        }
+    }
+
     fn err(&mut self, f: &str, line: usize, m: impl Into<String>) {
         self.errs.push(Diag::new(f, line, m));
     }
@@ -1465,19 +1461,20 @@ impl<'a> Ck<'a> {
         }
     }
 
-    // `headers:` w metodzie Http. Po nazwie rekordu opis błędu poznaje, że ma nie pokazywać wartości, a typ musi być
-    // znany, bo połączenie ustawia część nagłówków samo.
+    // `headers:` w metodzie Http. Typ musi być znany, bo połączenie ustawia część nagłówków samo, a opis błędu ma
+    // nie pokazywać wartości.
     fn sent_headers(&mut self, name: &str, x: &Expr, line: usize, sc: &mut Scopes, f: &SourceFile) {
         if self.unhandled(x, None, &format!("Http.{}", name), line, sc, f) {
             return;
         }
         let ty = self.ty(x, sc);
-        let r = ty.as_ref().and_then(|t| self.base(t, 0)).filter(|r| r.ends_with("Headers"));
+        let r = ty.as_ref().and_then(|t| self.base(t, 0));
         let Some((r, fs)) = r.and_then(|r| self.record(&r).map(|fs| (r, fs))) else {
             let have = ty.map_or_else(|| tr("a value of unknown type", "wartość nieznanego typu").into(), |t| t.to_string());
-            return self.err(&f.path, line, t!("Http.{}: headers takes a record with a name that ends in Headers, e.g. ApiHeaders, but it gets {}",
-                "Http.{}: headers bierze rekord o nazwie z końcówką Headers, np. ApiHeaders, a dostaje {}", name, have));
+            return self.err(&f.path, line, t!("Http.{}: headers takes a record with one field for each header, but it gets {}",
+                "Http.{}: headers bierze rekord z jednym polem na nagłówek, a dostaje {}", name, have));
         };
+        self.sent.push(r.clone());
         let file = self.env.types[&r].1.path.clone();
         for x in fs {
             if !x.name.is_ascii() {

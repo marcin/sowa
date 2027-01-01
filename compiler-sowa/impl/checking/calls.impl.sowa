@@ -479,21 +479,21 @@ fn check_method_args(s: State, name: String, found: Operation, args: List<Arg>, 
     out = check_headers(out, name, a.value, line)
   return out
 
-// `headers:` w metodzie Http. Po nazwie rekordu opis błędu poznaje, że ma nie pokazywać wartości, a typ musi być
-// znany, bo połączenie ustawia część nagłówków samo.
+// `headers:` w metodzie Http. Typ musi być znany, bo połączenie ustawia część nagłówków samo, a opis błędu ma
+// nie pokazywać wartości.
 fn check_headers(s: State, name: String, value: Expr, line: Int) -> State
   problem = unhandled(s, value, NoType, names.both("Http." + name))
   if problem.en != ""
     return err(s, line, problem)
   record = kind_of(s, value)
-  if not matches(record, "Headers$") || not is_record(s.env, record)
+  if not is_record(s.env, record)
     var have = Text(en: "a value of unknown type", pl: "wartość nieznanego typu")
     match type_of(s, value)
       TypeExpr t => have = names.both(names.type_text(t))
       NoType => _ = value
     return err(s, line, Text(
-      en: "Http." + name + ": headers takes a record with a name that ends in Headers, e.g. ApiHeaders, but it gets " + have.en,
-      pl: "Http." + name + ": headers bierze rekord o nazwie z końcówką Headers, np. ApiHeaders, a dostaje " + have.pl,
+      en: "Http." + name + ": headers takes a record with one field for each header, but it gets " + have.en,
+      pl: "Http." + name + ": headers bierze rekord z jednym polem na nagłówek, a dostaje " + have.pl,
     ))
   found = names.find_type(s.env, record) as names.TypeEntry or return s
   match found.decl.body

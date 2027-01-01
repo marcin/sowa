@@ -445,7 +445,7 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 
 - **Nagłówki to rekord, tak jak w serwerze.** Człowiek widzi w typie, co program wysyła, a literówka w kodzie to błąd kompilacji. Reguła nazw jest ta sama: `x_api_key` to `X-Api-Key`.
 - **`headers` ma zawsze nazwę.** Przy `ksef.post("/x", a, b)` nie widać, co jest treścią, a co nagłówkami.
-- **Nazwa typu kończy się na `Headers`.** Opis błędu pokazuje wartości parametrów, a w nagłówkach bywają hasła. Przy `Request` typ nagłówków widać w sygnaturze `handle`, a tu rekord może trafić do funkcji, zanim wyjdzie pierwsze zapytanie. Nazwa działa od początku programu i przypomina o tym człowiekowi.
+- **Opis błędu nie pokazuje wartości typów podanych w `headers:`.** Pokazuje wartości parametrów, a w nagłówkach bywają hasła. Kompilator zna te typy przed startem programu, także z bibliotek, więc hasło jest ukryte, zanim wyjdzie pierwsze zapytanie.
 - **Nagłówek z kodu zastępuje domyślny.** Dwa nagłówki `Authorization` albo `Content-Type` serwery czytają różnie.
 - **Nagłówki połączenia to błąd kompilacji.** Własny `host` mógłby zmienić serwer, a `content_length` koniec zapytania.
 - **Koniec linii w wartości daje `HttpError`, zanim cokolwiek wyjdzie.** Sprawdzenie jest przed atrapą, tak jak przy ścieżce, więc błąd widać już w testach.
@@ -457,6 +457,8 @@ Bez nagłówków i ciasteczek nie było logowania ani sesji. Obca strona mogła 
 
 - **`headers: Map<String, String>`:** literówka w nazwie daje po cichu zapytanie bez nagłówka, a z typu nie widać, co program wysyła.
 - **Nazwa typu dowolna, a ukrywanie wartości od pierwszego zapytania:** błąd przed tym zapytaniem pokazałby hasło.
+- **Nazwa typu z końcówką `Headers`** (tak było do 2027-01-02): człowiek musiał znać regułę, a opis ukrywał też zwykły rekord, np. `PageHeaders` z tytułem strony w programie bez sieci.
+- **Typ `Secret` na hasła i tokeny** ([#157](https://github.com/sowalang/sowa/pull/157)): ukryłby też `token: String`, ale to nowe pojęcie, a parametry w opisie błędu pokazuje tylko `sowa run`. Wróć do niego, gdy prawdziwy program będzie przekazywał token między funkcjami.
 - **Ostrzeżenie przy `token_env` razem z polem `authorization`:** to zwykły przypadek. Stały token służy do logowania, a wydany po nim do reszty zapytań.
 - **Nagłówki w `sowa.toml`:** token z logowania powstaje dopiero w działaniu.
 

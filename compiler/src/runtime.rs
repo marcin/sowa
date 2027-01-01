@@ -3798,7 +3798,14 @@ pub fn eq(a: &V, b: &V) -> bool {
     }
 }
 
-// Czego opis błędu nie pokazuje: nagłówki i ciasteczka żądania, bo bywają w nich klucze i hasła.
+// Typy rekordów, które program podaje w `headers:` (check::header_types). Parametry w opisie błędu pokazuje tylko
+// `sowa run`, więc tylko on je tu wpisuje. Działa od początku programu, także przed pierwszym zapytaniem.
+static SENT_HEADERS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+pub fn sent_headers(types: Vec<&'static str>) {
+    let _ = SENT_HEADERS.set(types);
+}
+
+// Czego jeszcze nie pokazuje: nagłówki i ciasteczka żądania, bo bywają w nich klucze i hasła.
 #[derive(Default)]
 pub(crate) struct Hidden {
     // Typy pól `headers` i `cookies` z Request.
@@ -3872,8 +3879,7 @@ fn brief(out: &mut String, end: usize, x: &V, hide: &Hidden) {
             });
             out.push(')');
         }
-        // Nagłówki zapytania z Http mają zawsze rekord o nazwie z końcówką Headers.
-        V::Rec(o) if o.n.ends_with("Headers") || hide.types.contains(&o.n) => {
+        V::Rec(o) if hide.types.contains(&o.n) || SENT_HEADERS.get().is_some_and(|ts| ts.contains(&o.n)) => {
             out.push_str(o.n);
             out.push_str("(…)");
         }
