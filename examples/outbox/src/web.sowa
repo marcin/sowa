@@ -1,0 +1,16 @@
+desc Serwer: co przyjmuje i co może odpowiedzieć.
+
+type Request
+  method: Method
+  path: String
+
+// 202: przyjęta, ale jeszcze niewysłana.
+type Response = Ok(body: Invoice) | Accepted(body: Invoice) | NotFound(body: String)
+
+fn handle(req: Request, db: Db) -> Response
+  desc `POST /invoices/7` przyjmuje fakturę, a `GET /invoices/7` mówi, czy już wyszła.
+
+  example handle(Request(method: Post, path: "/invoices/7"), db) is Accepted
+  example handle(Request(method: Get, path: "/invoices/7"), db) is NotFound
+
+fn main(db: Db, ksef: Http, web: Server)

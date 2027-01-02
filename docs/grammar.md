@@ -93,7 +93,7 @@ Od najniższego pierwszeństwa do najwyższego:
 
 | Poziom | Zapis | Łączność |
 |---|---|---|
-| lambda | `x => wyr`, `x => blok` | – |
+| lambda | `x => wyr`, `x => blok`, `() => wyr`, `() => blok` | – |
 | lub | `a \|\| b` | lewostronna |
 | i | `a && b` | lewostronna |
 | zaprzeczenie | `not a` | prawostronna |

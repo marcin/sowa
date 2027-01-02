@@ -1,0 +1,11 @@
+// Atrapa KSeF dla sowa test i sowa run --fake ([resources.test] w sowa.toml).
+
+fn ksef_fake(req: HttpRequest) -> HttpResponse
+  desc Faktury 400 nie przyjmuje, przy fakturze 503 nie działa, a każdą inną przyjmuje.
+
+  example ksef_fake(HttpRequest(method: Post, path: "/invoices/7", body: "7")).status == 201
+
+  match req.path
+    "/invoices/400" => return HttpResponse(status: 400, body: "")
+    "/invoices/503" => return HttpResponse(status: 503, body: "")
+    _ => return HttpResponse(status: 201, body: "")

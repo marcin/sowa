@@ -1,0 +1,12 @@
+# Serwer, który przyjmuje faktury od razu, a wysyła je w tle.
+[project]
+name = "outbox"
+
+[resources]
+db   = { type = "Db", url = "sqlite:outbox.db" }
+ksef = { type = "Http", url = "https://ksef.example.com", only = ["outbox"] }
+web  = { type = "Server", listen = "127.0.0.1:7778" }
+
+[resources.test]
+db   = { type = "Db", url = "memory" }
+ksef = { type = "Http", fake = "ksef_fake" }

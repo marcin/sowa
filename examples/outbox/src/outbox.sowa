@@ -1,0 +1,23 @@
+desc Faktury do wysłania. Strona tylko zapisuje fakturę, a wysyła ją praca w tle.
+
+// Waiting: czeka na wysłanie. Rejected: KSeF nie chce tej faktury, więc nie ma po co próbować znowu.
+type State = Waiting | Sent | Rejected
+
+type Invoice
+  number: String
+  state: State
+
+fn add(number: String, db: Db) -> Invoice
+  desc Zapisuje nową fakturę, która czeka na wysłanie. Gdy faktura o tym numerze już jest, zwraca ją bez zmian.
+
+  example add("7", db) == Invoice(number: "7", state: Waiting)
+
+fn send_waiting(db: Db, ksef: Http)
+  desc
+    Wysyła wszystkie czekające faktury. Gdy KSeF nie działa, przerywa, a faktury czekają na następne wywołanie.
+    Po awarii ta sama faktura może wyjść drugi raz, więc KSeF musi poznać ją po numerze.
+
+  example
+    add("7", db).state == Waiting
+    send_waiting(db, ksef)
+    add("7", db).state == Sent

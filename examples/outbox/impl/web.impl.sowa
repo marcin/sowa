@@ -1,0 +1,14 @@
+fn main(db: Db, ksef: Http, web: Server)
+  web.serve(req => handle(req, db), background: () => send_waiting(db, ksef))
+
+fn handle(req: Request, db: Db) -> Response
+  match req.method, segments(req.path)
+    Post, ["invoices", number] =>
+      invoice = add(number, db)
+      if invoice.state == Waiting
+        return Accepted(body: invoice)
+      return Ok(body: invoice)
+    Get, ["invoices", number] =>
+      invoice = db.get<Invoice>("invoices", key: number) as Invoice or return NotFound(body: "nie ma faktury " + number)
+      return Ok(body: invoice)
+    _ => return NotFound(body: "nie ma takiego adresu")

@@ -1,0 +1,26 @@
+test Odrzucona faktura nie zatrzymuje następnych
+  add("400", db).state == Waiting
+  add("7", db).state == Waiting
+  send_waiting(db, ksef)
+  add("400", db).state == Rejected
+  add("7", db).state == Sent
+
+test Gdy KSeF nie działa, faktury czekają
+  add("503", db).state == Waiting
+  add("7", db).state == Waiting
+  send_waiting(db, ksef)
+  add("503", db).state == Waiting
+  add("7", db).state == Waiting
+
+test Wysłane znikają z listy czekających przy następnym wywołaniu
+  add("7", db).state == Waiting
+  send_waiting(db, ksef)
+  db.all<String>("waiting") == ["7"]
+  send_waiting(db, ksef)
+  db.all<String>("waiting") == []
+
+test Strona widzi, że faktura wyszła
+  handle(Request(method: Post, path: "/invoices/7"), db) == Accepted(body: Invoice(number: "7", state: Waiting))
+  send_waiting(db, ksef)
+  handle(Request(method: Get, path: "/invoices/7"), db) == Ok(body: Invoice(number: "7", state: Sent))
+  handle(Request(method: Post, path: "/invoices/7"), db) is Ok

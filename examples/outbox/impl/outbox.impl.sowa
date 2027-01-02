@@ -1,0 +1,34 @@
+fn add(number: String, db: Db) -> Invoice
+  match db.get<Invoice>("invoices", key: number)
+    Invoice old => return old
+    NoRow       =>
+      invoice = Invoice(number: number, state: Waiting)
+      db.save("invoices", key: number, value: invoice)
+      db.save("waiting", key: number, value: number)
+      return invoice
+
+fn send_waiting(db: Db, ksef: Http)
+  forget_finished(db)
+  for number in db.all<String>("waiting")
+    invoice = db.get<Invoice>("invoices", key: number) as Invoice or return
+    state = send(number, ksef)
+    if state == Waiting
+      return
+    db.save("invoices", key: number, value: invoice with state: state)
+
+// Lista `waiting` zmienia się tylko przed wysyłką. Gdyby zmieniała się po niej, nowe faktury czekałyby na KSeF.
+fn forget_finished(db: Db)
+  for number in db.all<String>("waiting")
+    invoice = db.get<Invoice>("invoices", key: number) as Invoice or return
+    if invoice.state != Waiting
+      db.delete("waiting", key: number)
+
+fn send(number: String, ksef: Http) -> State
+  match ksef.post("/invoices/" + number, number)
+    HttpResponse r =>
+      if r.status < 300
+        return Sent
+      if r.status < 500
+        return Rejected
+      return Waiting
+    HttpError => return Waiting
