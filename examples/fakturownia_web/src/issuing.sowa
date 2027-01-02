@@ -35,7 +35,7 @@ fn read_line(form: LineForm, position: Int(value > 0)) -> Line | IssueError
 
 fn read_buyer(form: InvoiceForm) -> Buyer | IssueError
   example
-    form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123", buyer_email: "biuro@firma.pl", lines: [])
+    form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123", buyer_email: "biuro@webid.pl", lines: [])
     read_buyer(form) == InvalidNip
 
 // Db i Clock, bez Http: wystawienie faktury niczego nie wysyła do KSeF (decyzja 001).
@@ -45,6 +45,6 @@ fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.statu
 
   example
     line = LineForm(name: "Usługa", quantity: "1", unit_net: "100", vat: "23")
-    form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@firma.pl", lines: [line])
+    form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@webid.pl", lines: [line])
     invoice = try issue_invoice(form, db, clock)
     invoice.number == "FV/2026/0001"

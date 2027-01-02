@@ -435,7 +435,7 @@ Wbudowane typy uprawnień:
 | `Random` | losować liczby, elementy listy i [klucze](#losowanie) | – |
 | `Log` | pisać do logów | – |
 | `Http` | wysyłać zapytania pod jeden adres | adres bazowy, np. `https://api.bank.pl` |
-| `Tcp` | wymieniać bajty z jednym serwerem, np. z bazą PostgreSQL albo serwerem poczty | adres, np. `postgres://db.firma.pl:5432/sklep` |
+| `Tcp` | wymieniać bajty z jednym serwerem, np. z bazą PostgreSQL albo serwerem poczty | adres, np. `postgres://db.webid.pl:5432/sklep` |
 | `Files` | czytać i zapisywać pliki w jednym katalogu | katalog albo pliki wbudowane w program |
 | `ExecutableFiles` | zapisywać w jednym katalogu pliki, które można uruchomić | katalog |
 | `Terminal` | czytać argumenty i wejście programu, pisać na wyjście, zakończyć program | – |
@@ -928,7 +928,7 @@ fn close_session(id: String, token: String, ksef: Http) -> HttpResponse | HttpEr
 
 ```toml
 [resources]
-db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", login_env = "DB_LOGIN", only = ["postgres"] }
+db = { type = "Tcp", url = "postgres://db.webid.pl:5432/sklep", login_env = "DB_LOGIN", only = ["postgres"] }
 ```
 
 ```
@@ -1004,7 +1004,7 @@ ksef  = { type = "Http", fake = "ksef_fake" }
 fn issue_invoice(form: InvoiceForm, db: Db, clock: Clock) -> Invoice(value.status == Issued) | IssueError
   example
     line = LineForm(name: "Usługa", quantity: "1", unit_net: "100", vat: "23")
-    form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@firma.pl", lines: [line])
+    form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@webid.pl", lines: [line])
     invoice = try issue_invoice(form, db, clock)
     invoice.number == "FV/2026/0001"
 ```
@@ -1141,7 +1141,7 @@ Test, który dotyczy kilku funkcji, nie pasuje pod żadną z nich. Zapisuje się
 ```
 test Zapłacić fakturę można tylko raz
   line = Line(name: "Usługa", quantity: 1, unit_net: 100, vat: Vat23)
-  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@firma.pl", discount: 0, lines: [line])
+  form = InvoiceForm(buyer_name: "Firma", buyer_nip: "123-456-32-18", buyer_email: "biuro@webid.pl", discount: 0, lines: [line])
   invoice = try issue_invoice(form, db, clock)
   paid = try pay_from_bank(invoice, 123, db)
   paid.status == Paid

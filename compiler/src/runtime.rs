@@ -13596,7 +13596,7 @@ fn hinted(d: &Ty, g: &mut Rng, h: &Hints, depth: usize) -> Result<Option<V>, Ctl
                 if local.is_empty() {
                     local = "a".into();
                 }
-                return Ok(Some(s(&format!("{}@firma.pl", local))));
+                return Ok(Some(s(&format!("{}@webid.pl", local))));
             }
             if let Some(p) = h.prefix {
                 return Ok(Some(s(&format!("{}{}", p, rand_str(g, 0, 12)))));
