@@ -132,7 +132,7 @@ fn all_end_together() {
         let name = exe.file_name().unwrap().to_str().unwrap().to_string();
         let start = || {
             let mut c = Command::new(&exe);
-            c.current_dir(&dir);
+            c.current_dir(&dir).env("SOWA_LANG", "en");
             let srv = Server::start(c);
             everyone(&name, &srv, 3);
             let pids = children(srv.p.id());
@@ -160,9 +160,9 @@ fn all_end_together() {
         let (mut srv, pids) = start();
         let mut c = srv.open();
         c.send(request("GET /deep", ""));
-        let code = ended(&mut srv.p).code();
-        assert!(code.is_some_and(|c| c != 0), "{name}: {code:?}");
+        assert_eq!(ended(&mut srv.p).code(), Some(1), "{name}");
         gone(&name, srv.port, &pids);
+        assert_eq!(srv.stop().1, "program error: recursion is too deep\n", "{name}");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

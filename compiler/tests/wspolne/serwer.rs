@@ -43,7 +43,9 @@ impl Server {
         let (mut out, err) = (BufReader::new(p.stdout.take().unwrap()), p.stderr.take().unwrap());
         let mut line = String::new();
         out.read_line(&mut line).unwrap();
-        let port = line.trim_end().strip_prefix("Sowa: serwer na http://127.0.0.1:").and_then(|p| p.parse().ok());
+        // Język komunikatu zależy od SOWA_LANG, które test może ustawić sam.
+        let starts = ["Sowa: server at http://127.0.0.1:", "Sowa: serwer na http://127.0.0.1:"];
+        let port = starts.iter().find_map(|s| line.trim_end().strip_prefix(s)?.parse().ok());
         let mut readers = vec![];
         let mut keep = |mut from: Box<dyn BufRead + Send>| {
             let all = Arc::new(Mutex::new(String::new()));
