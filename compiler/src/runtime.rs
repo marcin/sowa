@@ -9369,9 +9369,13 @@ fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
 fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
     page::speaker()
 }
-#[cfg(not(any(target_os = "macos", target_family = "wasm")))]
+#[cfg(target_os = "linux")]
 fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
-    terr(tr("Speaker works only on macOS and in the browser for now", "Speaker działa na razie tylko na macOS i w przeglądarce"))
+    linux_sound::open()
+}
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_family = "wasm")))]
+fn real_speaker() -> Result<Box<dyn SpeakerApi>, Ctl> {
+    terr(tr("Speaker works only on macOS, Linux and in the browser for now", "Speaker działa na razie tylko na macOS, Linuksie i w przeglądarce"))
 }
 
 // W testach nic nie gra, a próbki i tak są sprawdzane.
@@ -9379,6 +9383,89 @@ struct NoSpeaker;
 impl SpeakerApi for NoSpeaker {
     fn play(&self, _: &[i16]) -> Result<(), Ctl> {
         Ok(())
+    }
+}
+
+// Dźwięk na Linuksie: ALSA z dlopen, a PipeWire i PulseAudio podstawiają pod nią swoje wyjście. Osobny wątek pisze
+// do niej próbki, a gdy nie ma co grać, ciszę, bo ALSA rusza dopiero z pełnym buforem i krótki dźwięk by nie zabrzmiał.
+#[cfg(target_os = "linux")]
+mod linux_sound {
+    use super::*;
+    use std::ffi::{c_uint, c_ulong, c_void};
+    use std::mem::transmute;
+    use std::sync::mpsc::{channel, Receiver, Sender};
+
+    type Ptr = *mut c_void;
+
+    // Pola stoją w kolejności nazw w `render`.
+    #[repr(C)]
+    struct Api {
+        on_error: unsafe extern "C" fn(unsafe extern "C" fn()) -> c_int,
+        open: unsafe extern "C" fn(*mut Ptr, *const c_char, c_int, c_int) -> c_int,
+        set: unsafe extern "C" fn(Ptr, c_int, c_int, c_uint, c_uint, c_int, c_uint) -> c_int,
+        write: unsafe extern "C" fn(Ptr, *const i16, c_ulong) -> c_long,
+        recover: unsafe extern "C" fn(Ptr, c_int, c_int) -> c_int,
+    }
+    // ALSA wypisuje błędy na stderr, a komputer bez głośników to nie błąd.
+    unsafe extern "C" fn quiet() {}
+
+    // Kończy się, gdy nie ma na czym grać. Kanał jest wtedy zamknięty, więc program działa dalej, tylko po cichu.
+    fn render(sounds: Receiver<Vec<i16>>) -> Option<()> {
+        let p = dlfuns(
+            &[c"libasound.so.2"],
+            [c"snd_lib_error_set_handler", c"snd_pcm_open", c"snd_pcm_set_params", c"snd_pcm_writei", c"snd_pcm_recover"],
+        )?;
+        // SAFETY: pola Api to same wskaźniki na funkcje, w kolejności nazw. `quiet` nie czyta argumentów. Wyjścia używa
+        // tylko ten wątek, a write czyta tyle próbek, ile ich zostało w `out`.
+        unsafe {
+            let a = transmute::<[*mut u8; 5], Api>(p);
+            (a.on_error)(quiet);
+            let mut pcm = std::ptr::null_mut();
+            // Granie (0), liczby 16-bitowe od najmłodszego bajtu (2), próbki po kolei (3), mono, z przeliczaniem na
+            // częstotliwość karty. Dźwięk słychać najwyżej 50 ms po `play`.
+            if (a.open)(&mut pcm, c"default".as_ptr(), 0, 0) < 0 || (a.set)(pcm, 2, 3, 1, 44100, 1, 50_000) < 0 {
+                return None;
+            }
+            let mut now = vec![].into_iter();
+            loop {
+                let mut out = [0i16; 441];
+                for x in &mut out {
+                    let mut sample = now.next();
+                    while sample.is_none() {
+                        let Ok(next) = sounds.try_recv() else { break };
+                        now = next.into_iter();
+                        sample = now.next();
+                    }
+                    *x = sample.unwrap_or(0);
+                }
+                let mut done = 0;
+                while done < out.len() {
+                    let n = (a.write)(pcm, out[done..].as_ptr(), (out.len() - done) as c_ulong);
+                    // Bufor się opróżnił, bo komputer był zajęty albo spał: recover pozwala grać dalej.
+                    if n < 0 && (a.recover)(pcm, n as c_int, 1) < 0 {
+                        return None;
+                    }
+                    done += n.max(0) as usize;
+                }
+            }
+        }
+    }
+
+    // Wątek rusza przy pierwszym dźwięku.
+    struct Linux(OnceCell<Sender<Vec<i16>>>);
+    pub fn open() -> Result<Box<dyn SpeakerApi>, Ctl> {
+        Ok(Box::new(Linux(OnceCell::new())))
+    }
+    impl SpeakerApi for Linux {
+        fn play(&self, samples: &[i16]) -> Result<(), Ctl> {
+            let to = self.0.get_or_init(|| {
+                let (to, sounds) = channel();
+                let _ = std::thread::Builder::new().name("sowa-sound".into()).spawn(move || render(sounds));
+                to
+            });
+            let _ = to.send(samples.to_vec());
+            Ok(())
+        }
     }
 }
 
