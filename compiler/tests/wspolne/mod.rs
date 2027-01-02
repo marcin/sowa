@@ -6,6 +6,7 @@ pub mod serwer;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 pub struct Out {
     pub code: Option<i32>,
@@ -37,18 +38,41 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+static TEMPORARY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+unsafe extern "C" {
+    fn atexit(f: extern "C" fn()) -> i32;
+}
+
+extern "C" fn remove_temporary() {
+    for dir in TEMPORARY.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+// Pusta ścieżka sowa-<name>-<pid> w katalogu tymczasowym. Katalog znika na końcu programu z testami, także po nieudanym
+// teście, więc test nie musi go usuwać. Jeden przebieg wszystkich testów zostawiał bez tego ponad 1 GB.
+pub fn temporary(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sowa-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut all = TEMPORARY.lock().unwrap_or_else(|e| e.into_inner());
+    if all.is_empty() {
+        unsafe { atexit(remove_temporary) };
+    }
+    all.push(dir.clone());
+    dir
+}
+
 // Kopia tests/<from> w katalogu tymczasowym; `name` odróżnia kopie z różnych testów.
 pub fn project(from: &str, name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("sowa-{}-{}-{}", from.replace('/', "-"), name, std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = temporary(&format!("{}-{}", from.replace('/', "-"), name));
     copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(from), &dir);
     dir
 }
 
 // Projekt z podanych plików (ścieżka, treść), bez katalogu w tests/.
 pub fn files(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("sowa-pliki-{}-{}", name, std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = temporary(&format!("pliki-{}", name));
     std::fs::create_dir_all(&dir).unwrap();
     for (path, text) in files {
         let p = dir.join(path);
