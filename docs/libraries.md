@@ -57,9 +57,10 @@ czy program działa z nowymi wersjami: sowa test
 ```
 
 - **Nie uruchamia niczego z bibliotek.** Nową wersję najpierw się czyta: `sowa review` pokazuje, co zmieniło się w znaczeniu, a link prowadzi do różnicy w kodzie. Dopiero potem uruchom `sowa test`.
-- **Wersję niezgodną tylko wypisuje.** Zmienia ją `sowa add` z podanym adresem i numerem.
+- **Biblioteki, które się blokują, podnosi razem.** Gdy nowe `money` nie działa z dzisiejszym `shop`, `sowa update` bierze do tej samej zmiany najnowszy zgodny `shop`. Tak samo robi `sowa add`, a w wyniku podaje powód: `także shop 0.3.0 → 0.3.2 z …, bo używa money`.
+- **Wersję niezgodną tylko wypisuje,** jeśli program sam woła tę bibliotekę. Zmienia ją wtedy `sowa add` z podanym adresem i numerem. Bibliotekę, której program nie woła, `sowa update` podnosi też do niezgodnej wersji, gdy potrzebuje jej nowa wersja innej, np. nowy `shop`.
 - **W 0.x numer nie ostrzega** przed zmianą, która psuje program. Pokaże ją `sowa check`, a stare wersje wracają po cofnięciu zmian w `sowa.toml`.
-- **Gdy nowa wersja ma błędy albo nie pasuje do innej biblioteki,** zostaje dotychczasowa, a `sowa update` podaje powód. Pozostałe i tak się zmieniają.
+- **Gdy nowa wersja ma błędy albo nie pasuje do innej biblioteki, także w jej najnowszej zgodnej wersji,** zostaje dotychczasowa, a `sowa update` podaje powód. Pozostałe i tak się zmieniają.
 - **Gdy nowa wersja używa biblioteki, której aplikacja nie ma,** `sowa update` ją dopisuje, tak jak `sowa add`.
 - **Gdy nie da się pobrać listy wersji choć jednej biblioteki,** nie zmienia się nic.
 - Jedną bibliotekę zmienia `sowa add ADRES`. Bierze najnowszą wersję, także niezgodną.
@@ -152,7 +153,7 @@ także money 0.1.2 z https://github.com/firma/money, bo używa jej shop
 ```
 
 - **Aplikacja wymienia wszystkie biblioteki, także te, których sama nie woła.** Każda ma w `sowa.toml` swoją linię z wersją, commitem i hashem, więc nic nie dochodzi po cichu. Gdy którejś brakuje, `sowa check` zgłasza błąd i podaje, co dopisać.
-- **Każda biblioteka jest w jednej wersji, a wybiera ją aplikacja.** Wpis w `shop` mówi, jakiej wersji `money` potrzebuje co najmniej. Pasuje ta sama albo nowsza z tą samą pierwszą liczbą: do 0.1.2 pasuje 0.1.5 i 0.2.0, a nie 1.0.0. Czy `shop` naprawdę działa z nowszą, mówi `sowa check`, bo sprawdza typy obu razem. Za starą podnosi `sowa add`, a wszystkie naraz [`sowa update`](#nowsze-wersje).
+- **Każda biblioteka jest w jednej wersji, a wybiera ją aplikacja.** Wpis w `shop` mówi, jakiej wersji `money` potrzebuje co najmniej. Pasuje ta sama albo nowsza z tą samą pierwszą liczbą: do 0.1.2 pasuje 0.1.5 i 0.2.0, a nie 1.0.0. Czy `shop` naprawdę działa z nowszą, mówi `sowa check`, bo sprawdza typy obu razem. Za starą podnosi `sowa add`, a wszystkie naraz [`sowa update`](#nowsze-wersje). Oba podnoszą też biblioteki, które z nową wersją przestałyby działać.
 - **Gdy dwie biblioteki potrzebują wersji, które do siebie nie pasują,** `sowa check` i `sowa add` podają obie:
 
   ```

@@ -1233,7 +1233,7 @@ Odrzucone:
 
 Koszty:
 
-- Gdy dwie biblioteki używają niezgodnych wersji trzeciej, aplikacja czeka, aż jedna z nich wyda nową. Przejście na niezgodną wersję psuje więc aplikacje i tak liczy je [numer wersji](libraries.md#numer-wersji).
+- Gdy dwie biblioteki używają niezgodnych wersji trzeciej, aplikacja czeka, aż jedna z nich wyda nową. Gdy ta już jest, `sowa add` i `sowa update` [zmieniają wszystkie razem](rationale-2027.md#biblioteki-które-się-blokują). Przejście na niezgodną wersję psuje więc aplikacje i tak liczy je [numer wersji](libraries.md#numer-wersji).
 - W 0.x pierwsza liczba jest ta sama, więc o tym, że dwie biblioteki nie pasują do jednej wersji trzeciej, mówią dopiero typy w `sowa check`.
 - `sowa.toml` jest dłuższy, a po usunięciu biblioteki linie tych, których używała, zostają.
 
