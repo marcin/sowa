@@ -346,7 +346,7 @@ fn linked(links: Map<String, String>, name: String) -> String | NoKey
 fn shortened(pass: Shorten, kind: ExprKind) -> ExprKind
   match kind
     Ident i =>
-      short = get(pass.names, i.name) as ShortName or return kind
+      short = short_value(pass, i.name) as ShortName or return kind
       if short.variant
         return Ident(name: short.to)
       return kind
@@ -354,6 +354,16 @@ fn shortened(pass: Shorten, kind: ExprKind) -> ExprKind
       short = get(pass.names, c.name) as ShortName or return kind
       return Call(name: short.to, args: c.args)
     _ => return kind
+
+// Krótka nazwa z pliku w katalogu stoi bez przedrostka. Rename dał go typom, wzorcom i wywołaniom, a wartościom
+// tylko wtedy, gdy plik sam definiuje ten wariant.
+fn short_value(pass: Shorten, name: String) -> ShortName | NoKey
+  match get(pass.names, name)
+    ShortName s => return s
+    NoKey => _ = name
+  if pass.place == ""
+    return NoKey
+  return get(pass.names, names.env.joined(pass.place, name))
 
 fn number(found: Literals, id: Int, kind: ExprKind) -> ExprKind
   match kind

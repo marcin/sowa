@@ -112,9 +112,11 @@ fn is_own(env: names.Env, name: String) -> Bool
     NoKey => return false
 
 fn shortened(project: load.Project, short: Map<String, load.nodes.ShortName>, public: Map<String, String>) -> load.Project
-  pass = load.nodes.Shorten(names: short, public: public)
+  pass = load.nodes.Shorten(names: short, public: public, place: "")
   docs = load.project.change_docs(pass, project.docs).map(d => d with refs: d.refs.map(r => r with name: kept_name(short, r.name)))
-  return project with files: project.files.map(f => load.nodes.change_file(pass, f)), tests: project.tests.map(f => load.nodes.change_file(pass, f)), docs: docs, public: public
+  files = project.files.map(f => load.nodes.change_file(pass with place: names.env.file_place(f), f))
+  tests = project.tests.map(f => load.nodes.change_file(pass with place: names.env.file_place(f), f))
+  return project with files: files, tests: tests, docs: docs, public: public
 
 fn kept_name(short: Map<String, load.nodes.ShortName>, name: String) -> String
   found = get(short, name) as load.nodes.ShortName or return name

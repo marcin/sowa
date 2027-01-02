@@ -73,6 +73,43 @@ test Faktura
 fn name(c: Client) -> String
   return c.name
 "#;
+// Krótka nazwa wariantu z pliku w katalogu: w tym pliku, w jego impl/ i tests/ także jako wartość bez pól.
+pub const BRUSH_SRC: &str = r#"desc Pędzel.
+
+type Circle = shapes.form.Circle
+
+fn name(shape: shapes.form.Shape) -> String
+  desc Nazwa kształtu.
+  example name(Circle) == "koło"
+  example name(shapes.form.Square) == "kwadrat"
+
+fn first() -> shapes.form.Shape
+  example first() == Circle
+"#;
+pub const BRUSH_IMPL: &str = r#"fn name(shape: shapes.form.Shape) -> String
+  if shape == Circle
+    return "koło"
+  match shape
+    Circle => return "koło"
+    shapes.form.Square => return "kwadrat"
+
+fn first() -> shapes.form.Shape
+  return Circle
+"#;
+pub const BRUSH_TEST: &str = "test Pierwszy jest kołem\n  name(first()) == \"koło\"\n  [Circle, shapes.form.Square].map(s => name(s)) == [\"koło\", \"kwadrat\"]\n";
+
+fn brush(changed: &[(&str, &str)]) -> Files {
+    let brush = [
+        ("src/shapes/form.sowa", "desc Kształty.\n\ntype Shape = Circle | Square\n"),
+        ("src/paint/brush.sowa", BRUSH_SRC),
+        ("impl/paint/brush.impl.sowa", BRUSH_IMPL),
+        ("tests/paint/brush.test.sowa", BRUSH_TEST),
+    ];
+    let mut all = brush.to_vec();
+    all.retain(|(p, _)| !changed.iter().any(|(q, _)| p == q));
+    project(&[&all[..], changed].concat())
+}
+
 pub const DOCS: &str = "# app\n\n{Form}, {Client}, {Line} i {crm.Client}\n\n```sowa\ncrm.client.hello(Client(name: \"Ewa\")) == \"Ewa!\"\n```\n";
 
 // Biblioteka trzyma typy w katalogach, a krótkie nazwy w publicznym pliku.
@@ -200,6 +237,7 @@ pub fn right() -> Vec<(&'static str, Files, &'static str)> {
             "[Free, Paid(coins: [Coin(value: 3)])]Coin(value: 1)",
         ),
         ("short-passed-on-named", named, "[Free, Paid(coins: [Coin(value: 5)]), Paid(coins: [Coin(value: 6)])]"),
+        ("short-variant-in-directory", brush(&[]), out),
     ]
 }
 
@@ -232,6 +270,11 @@ pub fn wrong() -> Vec<(&'static str, Files, &'static str)> {
     out.push(("inny-katalog", project(&[("src/billing/invoice.sowa", &other)]), "Client jest już wprost w src/, więc w katalogu billing musi nazywać się inaczej"));
     let other = change(INVOICE_SRC, "| Open", "| Open | Line");
     out.push(("inny-wariant", project(&[("src/billing/invoice.sowa", &other)]), "src/billing/invoice.sowa:5: Line to wariant z innego miejsca; do własnego typu wpisz cały typ ui.Kind"));
+    // Krótka nazwa z pliku w katalogu nie obowiązuje w innym pliku. Zmienna nie może się tak nazywać.
+    let other = change(MAIN_IMPL, "  return \"-> \" + to", "  return \"-> \" + to_string(Circle) + to");
+    out.push(("inny-plik", brush(&[("impl/main.impl.sowa", &other)]), "impl/main.impl.sowa:19: nieznana nazwa Circle; jest shapes.form.Circle"));
+    let other = change(BRUSH_IMPL, "  return Circle", "  Circle = 3\n  return shapes.form.Circle");
+    out.push(("zmienna-w-katalogu", brush(&[("impl/paint/brush.impl.sowa", &other)]), "impl/paint/brush.impl.sowa:9: Circle to nazwa wariantu; zmień nazwę zmiennej"));
     // Typ albo wariant, do którego aplikacja nie dotrze.
     for (name, from, want) in [
         ("brak-typu", "type Option = forms.fields.Option\n", "forms.fields.Option jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; dopisz w src/ui.sowa: type Option = forms.fields.Option"),

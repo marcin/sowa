@@ -1280,7 +1280,7 @@ type Redirect = soweb.Redirect
 
 - **To ten sam typ pod drugą nazwą.** `Product` i `catalog.Product` można mieszać, a `Product(code: …, name: …, price: …)` tworzy wartość tak samo jak `catalog.Product(…)`.
 - **Działa też dla wariantu:** po trzeciej linii można pisać `Redirect(to: …)`, także w `match`. Jedna linia to jedna nazwa, więc typ nie przynosi krótkich nazw swoich wariantów.
-- **Obowiązuje jak każdy typ z tego pliku:** wprost w `src/` w całym programie, a w katalogu w tym pliku.
+- **Obowiązuje jak każdy typ z tego pliku:** wprost w `src/` w całym programie, a w katalogu w tym pliku, w jego kodzie w `impl/` i w jego testach.
 - **Nazwa nie może być zajęta.** Drugi typ albo wariant o tej nazwie to błąd kompilacji, więc krótka nazwa zawsze znaczy jedno. Nową nazwę z biblioteki dopisuje człowiek albo agent, a nie jej nowa wersja.
 - **Komunikaty i `sowa review` pokazują pełną nazwę,** np. `catalog.Product`.
 - Po prawej stronie stoi nazwa z kropką, bez warunku. `type Id = Int` albo `type Price = Money(value > 0)` to jak dotąd zwykły typ, a nie krótka nazwa.
