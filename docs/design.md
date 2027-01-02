@@ -194,7 +194,7 @@ if input is not Percent
 pct = input as Percent
 ```
 
-`sowa check` sprawdza warunek wszędzie tam, gdzie wartość wchodzi w typ z warunkiem: w argumencie funkcji, w polu rekordu (także w `with`) i w wyniku. Sprawdzenie przez `as` albo `if` wystarczy, żeby kompilator wiedział, że warunek zachodzi:
+`sowa check` sprawdza warunek wszędzie tam, gdzie wartość wchodzi w typ z warunkiem: w argumencie funkcji, w polu rekordu i wariantu (także w `with`) i w wyniku. Sprawdzenie przez `as` albo `if` wystarczy, żeby kompilator wiedział, że warunek zachodzi:
 
 ```
 fn discount(price: Money(value >= 0), pct: Percent) -> Money(value <= price)

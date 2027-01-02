@@ -313,7 +313,35 @@ Literał bierze typ pola tak jak wszędzie, więc `2.5` staje się kwotą. Wyją
 ### Czego to nie obejmuje
 
 - **Wartość dobra dla innego wariantu.** `x with v: "a"` nadal przerywa program, gdy `x` jest akurat `First`. Po `x as Second` i w gałęzi `Second s` liczy się już tylko ten jeden typ.
-- **Warunek w typie pola.** Przy `Paid(amount: Int(value > 0))` i `x: Payment` linia `x with amount: -1` przechodzi przez `check` i przerywa program.
+
+## Warunek pola w `with` na wariancie (2027-01-02)
+
+**Stan: zrobione.** Reguła: [design.md](design.md#typy-z-warunkami).
+
+### Problem
+
+Przy `type Payment = Free | Paid(amount: Int(value > 0))` linia `paid with amount: -1` przechodziła przez `sowa check` i zawsze przerywała program. Na rekordzie ten sam zapis był błędem, tak samo `Paid(amount: -1)`.
+
+### Decyzja
+
+Wariant ma w `with` te same reguły co rekord. Gdy `x` może być jednym z kilku wariantów, liczy się każdy, który ma zmieniane pola:
+
+| `x with amount: …` | `sowa check` |
+|---|---|
+| wartość nie pasuje do żadnego z nich | błąd: `Paid ma pole amount: Int(value > 0), a -1 nigdy nie pasuje` |
+| nie pasuje do któregoś albo tego nie wiadomo | uwaga: `…, a nie wiadomo, czy n pasuje` |
+| pasuje do każdego | nic |
+
+`match`, `as` i `is` zawężają wariant, więc po nich liczy się już tylko ten jeden.
+
+### Odrzucone
+
+- **Błąd, gdy wartość nie pasuje do choć jednego wariantu.** Program działa, dopóki `x` jest innym wariantem. Błąd ma znaczyć, że przerwie się za każdym razem.
+- **Nic, gdy wariant nie jest znany.** Uwaga pokazuje miejsce, w którym program może się przerwać, tak samo jak przy argumencie funkcji.
+
+### Czego to nie obejmuje
+
+- **Drugie `with` na tej samej wartości.** Po `y = x with note: "a"` nie wiadomo, którym wariantem jest `y`, więc przy `y with amount: -1` `sowa check` milczy, a program przerywa się jak dotąd.
 
 ## Wartość w `html"…"` według miejsca (2027-01-01)
 
