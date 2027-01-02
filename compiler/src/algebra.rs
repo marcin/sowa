@@ -3,6 +3,8 @@
 // zadanie jest za duże albo liczby nie mieszczą się w i128.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
+use std::ops::Range;
 
 // ---------- ułamki ----------
 
@@ -13,6 +15,13 @@ pub struct Rat(pub i128, pub i128);
 pub fn gcd(a: i128, b: i128) -> i128 {
     let (mut a, mut b) = (a.abs(), b.abs());
     while b != 0 {
+        // Dzielenie liczb 64-bitowych jest dużo szybsze, a prawie wszystkie się w nich mieszczą.
+        if let (Ok(mut x), Ok(mut y)) = (u64::try_from(a), u64::try_from(b)) {
+            while y != 0 {
+                (x, y) = (y, x % y);
+            }
+            return x as i128;
+        }
         (a, b) = (b, a % b);
     }
     a
@@ -36,6 +45,9 @@ impl Rat {
     pub fn new(n: i128, d: i128) -> Option<Rat> {
         if d == 0 || n == i128::MIN || d == i128::MIN {
             return None;
+        }
+        if d == 1 {
+            return Some(Rat(n, 1));
         }
         let g = gcd(n, d);
         Some(Rat(d.signum() * n / g, d.abs() / g))
@@ -91,9 +103,10 @@ pub type Mono = Vec<Var>;
 // O zmiennej dokładniejszej solver myśli jak o liczbie rzeczywistej.
 const GRID: u32 = 9;
 
-// Suma współczynnik·iloczyn, bez zerowych składników.
+// Suma współczynnik·iloczyn, bez zerowych składników, z iloczynami po kolei. Składniki są zwykle najwyżej
+// trzy, więc lista jest tańsza niż BTreeMap.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Poly(BTreeMap<Mono, Rat>);
+pub struct Poly(Vec<(Mono, Rat)>);
 
 fn times(a: &[Var], b: &[Var]) -> Mono {
     let mut m = [a, b].concat();
@@ -108,27 +121,49 @@ fn divides(a: &[Var], b: &[Var]) -> bool {
 
 impl Poly {
     pub fn konst(r: Rat) -> Poly {
-        Poly(if r.is_zero() { BTreeMap::new() } else { BTreeMap::from([(vec![], r)]) })
+        Poly(if r.is_zero() { vec![] } else { vec![(vec![], r)] })
     }
     pub fn int(n: i128) -> Poly {
         Poly::konst(Rat::int(n))
     }
     pub fn var(v: Var) -> Poly {
-        Poly(BTreeMap::from([(vec![v], Rat::ONE)]))
+        Poly(vec![(vec![v], Rat::ONE)])
     }
-    fn put(&mut self, m: Mono, r: Rat) -> Option<()> {
-        let sum = self.0.get(&m).copied().unwrap_or(Rat::ZERO).add(r)?;
-        if sum.is_zero() {
-            self.0.remove(&m);
-        } else {
-            self.0.insert(m, sum);
+    fn find(&self, m: &[Var]) -> Result<usize, usize> {
+        self.0.binary_search_by(|t| t.0[..].cmp(m))
+    }
+    fn get(&self, m: &[Var]) -> Option<Rat> {
+        self.find(m).ok().map(|i| self.0[i].1)
+    }
+    // Składnik o tym współczynniku zamiast tego, który stał przy tym iloczynie.
+    fn set(&mut self, m: Mono, r: Rat) {
+        match self.find(&m) {
+            Ok(i) => self.0[i].1 = r,
+            Err(i) => self.0.insert(i, (m, r)),
+        }
+    }
+    fn monos(&self) -> impl Iterator<Item = &Mono> {
+        self.0.iter().map(|t| &t.0)
+    }
+    fn put(&mut self, m: &[Var], r: Rat) -> Option<()> {
+        match self.find(m) {
+            Ok(i) => {
+                let sum = self.0[i].1.add(r)?;
+                if sum.is_zero() {
+                    self.0.remove(i);
+                } else {
+                    self.0[i].1 = sum;
+                }
+            }
+            Err(i) if !r.is_zero() => self.0.insert(i, (m.to_vec(), r)),
+            Err(_) => {}
         }
         Some(())
     }
     pub fn add(&self, o: &Poly) -> Option<Poly> {
         let mut out = self.clone();
         for (m, r) in &o.0 {
-            out.put(m.clone(), *r)?;
+            out.put(m, *r)?;
         }
         Some(out)
     }
@@ -139,7 +174,7 @@ impl Poly {
         let mut out = Poly::default();
         for (m, r) in &self.0 {
             for (n, s) in &o.0 {
-                out.put(times(m, n), r.mul(*s)?)?;
+                out.put(&times(m, n), r.mul(*s)?)?;
             }
         }
         Some(out)
@@ -153,12 +188,12 @@ impl Poly {
     pub fn as_const(&self) -> Option<Rat> {
         match self.0.len() {
             0 => Some(Rat::ZERO),
-            1 => self.0.get(&vec![]).copied(),
+            1 => self.get(&[]),
             _ => None,
         }
     }
     pub fn vars(&self) -> BTreeSet<Var> {
-        self.0.keys().flatten().copied().collect()
+        self.monos().flatten().copied().collect()
     }
     // Wartość po podstawieniu liczb za zmienne.
     pub fn value(&self, at: &dyn Fn(Var) -> Option<Rat>) -> Option<Rat> {
@@ -166,13 +201,13 @@ impl Poly {
     }
     // Podstawia q za zmienną v.
     fn replace(&self, v: Var, q: &Poly) -> Option<Poly> {
-        if !self.0.keys().any(|m| m.contains(&v)) {
+        if !self.monos().any(|m| m.contains(&v)) {
             return Some(self.clone());
         }
         let mut out = Poly::default();
         for (m, r) in &self.0 {
             let rest: Mono = m.iter().filter(|x| **x != v).copied().collect();
-            let mut t = Poly(BTreeMap::from([(rest.clone(), *r)]));
+            let mut t = Poly(vec![(rest.clone(), *r)]);
             for _ in rest.len()..m.len() {
                 t = t.mul(q)?;
             }
@@ -185,7 +220,7 @@ impl Poly {
         if self.0.is_empty() {
             return "0".into();
         }
-        let one = |(m, r): (&Mono, &Rat)| {
+        let one = |(m, r): &(Mono, Rat)| {
             let c = if r.1 == 1 { r.0.to_string() } else { format!("{}/{}", r.0, r.1) };
             let vs: Vec<String> = m.iter().map(|v| format!("v{}", v)).collect();
             match (vs.is_empty(), *r == Rat::ONE) {
@@ -222,11 +257,35 @@ pub enum F {
     Or(Vec<F>),
 }
 
-// To, o czym mówi formuła: zmienna albo klucz.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Symbol<'f> {
-    Var(Var),
-    Key(&'f str),
+// To, o czym mówi formuła: skrót numeru zmiennej albo klucza. Dwa klucze o tym samym skrócie niczego nie psują:
+// pytanie dostanie tylko fakt, którego nie potrzebuje.
+type Symbol = u64;
+// Skrót jest już wymieszany, więc zbiór nie liczy go drugi raz.
+#[derive(Default)]
+struct Mixed(u64);
+impl Hasher for Mixed {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("tylko u64")
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = n;
+    }
+}
+type Symbols = HashSet<Symbol, BuildHasherDefault<Mixed>>;
+
+fn mix(h: u64, word: u64) -> u64 {
+    (h.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95)
+}
+
+fn symbol(key: &str) -> Symbol {
+    key.as_bytes().chunks(8).fold(key.len() as u64, |h, c| {
+        let mut word = [0; 8];
+        word[..c.len()].copy_from_slice(c);
+        mix(h, u64::from_le_bytes(word))
+    })
 }
 
 impl F {
@@ -275,13 +334,11 @@ impl F {
         }
     }
     // Zmienne i klucze, o których mówi formuła.
-    fn symbols<'f>(&'f self, out: &mut HashSet<Symbol<'f>>) {
+    fn symbols(&self, out: &mut impl Extend<Symbol>) {
         match self {
             F::True | F::False => {}
-            F::Cmp(p, _) => out.extend(p.vars().into_iter().map(Symbol::Var)),
-            F::Is(k, ..) | F::Opaque(k, _) => {
-                out.insert(Symbol::Key(k));
-            }
+            F::Cmp(p, _) => out.extend(p.monos().flatten().map(|v| mix(0, *v as u64 + 1))),
+            F::Is(k, ..) | F::Opaque(k, _) => out.extend([symbol(k)]),
             F::And(v) | F::Or(v) => v.iter().for_each(|f| f.symbols(out)),
         }
     }
@@ -549,7 +606,7 @@ impl World {
 
     // Ile cyfr po przecinku może mieć wartość wielomianu; None, gdy nieskończenie wiele.
     pub fn places(&self, p: &Poly) -> Option<u32> {
-        let one = |(m, r): (&Mono, &Rat)| Some(r.places()? + m.iter().map(|v| self.places[*v as usize]).sum::<u32>());
+        let one = |(m, r): &(Mono, Rat)| Some(r.places()? + m.iter().map(|v| self.places[*v as usize]).sum::<u32>());
         p.0.iter().map(one).try_fold(0, |a, x| Some(a.max(x?)))
     }
 
@@ -565,23 +622,26 @@ impl World {
             F::And(v) => v.iter().all(|g| self.proves(facts, g)),
             _ => {
                 let not = goal.clone().not();
-                let mut known = HashSet::new();
+                let mut known = Symbols::default();
                 not.symbols(&mut known);
-                let mut rest: Vec<(&F, HashSet<Symbol>)> = facts
+                // Symbole wszystkich faktów po kolei, a przy fakcie miejsce, w którym stoją jego własne.
+                let mut all = vec![];
+                let mut rest: Vec<(&F, Range<usize>)> = facts
                     .iter()
                     .map(|f| {
-                        let mut s = HashSet::new();
-                        f.symbols(&mut s);
-                        (f, s)
+                        let n = all.len();
+                        f.symbols(&mut all);
+                        (f, n..all.len())
                     })
                     .collect();
                 let mut used = vec![&not];
                 loop {
                     let n = rest.len();
                     rest.retain(|(f, s)| {
-                        let near = s.is_empty() || !s.is_disjoint(&known);
+                        let own = &all[s.clone()];
+                        let near = own.is_empty() || own.iter().any(|x| known.contains(x));
                         if near {
-                            known.extend(s.iter().copied());
+                            known.extend(own);
                             used.push(f);
                         }
                         !near
@@ -701,13 +761,13 @@ impl World {
 
     // Zmienna, za którą można podstawić resztę równości `e = 0` bez utraty wiedzy, że jest na swojej siatce.
     fn solve(&self, e: &Poly) -> Option<(Var, Poly)> {
-        let lone = |v: Var| e.0.contains_key(&vec![v]) && e.0.keys().filter(|m| m.contains(&v)).count() == 1;
+        let lone = |v: Var| e.find(&[v]).is_ok() && e.monos().filter(|m| m.contains(&v)).count() == 1;
         let vars: Vec<Var> = e.vars().into_iter().filter(|v| lone(*v)).collect();
         let real = |v: &&Var| self.places[**v as usize] > GRID;
         let v = match vars.iter().find(real) {
             Some(v) => *v,
             None => {
-                if e.0.keys().any(|m| self.is_real(m)) {
+                if e.monos().any(|m| self.is_real(m)) {
                     return None;
                 }
                 let mut monos = vec![];
@@ -720,9 +780,8 @@ impl World {
                 *vars.iter().filter(one).max_by_key(|v| self.places[**v as usize])?
             }
         };
-        let c = e.0[&vec![v]];
         let mut rest = e.clone();
-        rest.0.remove(&vec![v]);
+        let (_, c) = rest.0.remove(e.find(&[v]).ok()?);
         Some((v, rest.scale(c.inv()?.neg())?))
     }
 
@@ -732,7 +791,8 @@ impl World {
         let mut coefs = vec![];
         let mut l = 1i128;
         for (m, r) in &le.0 .0 {
-            let r = r.mul(Rat::unit(self.scale(m))?)?;
+            let n = self.scale(m);
+            let r = if n == 0 { *r } else { r.mul(Rat::unit(n)?)? };
             l = (l / gcd(l, r.1)).checked_mul(r.1)?;
             coefs.push((m, r));
         }
@@ -768,7 +828,7 @@ impl World {
         let mut p = Poly::konst(Rat::int(row.c));
         for (i, a) in &row.a {
             let m = &monos[*i as usize];
-            p.0.insert(m.clone(), Rat::int(a.checked_mul(10i128.checked_pow(self.scale(m))?)?));
+            p.set(m.clone(), Rat::int(a.checked_mul(10i128.checked_pow(self.scale(m))?)?));
         }
         Some((p, row.strict))
     }
@@ -811,7 +871,7 @@ impl World {
     // Iloczyny nierówności: z `a <= 0` i `b <= 0` wynika `a·b >= 0`. Zostają tylko te, które mówią o iloczynach
     // występujących w zadaniu, bo inne w niczym nie pomogą.
     fn products(&mut self, base: &[Le]) -> Vec<Le> {
-        let big: BTreeSet<Mono> = base.iter().flat_map(|(p, _)| p.0.keys()).filter(|m| m.len() > 1).cloned().collect();
+        let big: BTreeSet<Mono> = base.iter().flat_map(|(p, _)| p.monos()).filter(|m| m.len() > 1).cloned().collect();
         let Some(degree) = big.iter().map(|m| m.len()).max() else { return vec![] };
         let mut out: Vec<Le> = vec![];
         for v in big.iter().flatten().copied().collect::<BTreeSet<_>>() {
@@ -819,7 +879,7 @@ impl World {
                 continue;
             }
             // Kwadrat liczby całkowitej jest nie mniejszy od niej samej, z dowolnym znakiem.
-            let square = Poly(BTreeMap::from([(vec![v, v], Rat::int(-1))]));
+            let square = Poly(vec![(vec![v, v], Rat::int(-1))]);
             let g = self.places[v as usize];
             if g > GRID {
                 out.push((square, false));
@@ -827,7 +887,7 @@ impl World {
             }
             for s in Rat::unit(g).into_iter().flat_map(|u| [u, u.neg()]) {
                 let mut p = square.clone();
-                p.0.insert(vec![v], s);
+                p.set(vec![v], s);
                 out.push((p, false));
             }
         }
@@ -842,7 +902,7 @@ impl World {
                     self.work -= 1;
                     let Some(r) = p.mul(q) else { continue };
                     let useful = |m: &Mono| m.len() < 2 || big.iter().any(|b| divides(m, b));
-                    if !r.0.keys().any(|m| m.len() > 1) || !r.0.keys().all(useful) {
+                    if !r.monos().any(|m| m.len() > 1) || !r.monos().all(useful) {
                         continue;
                     }
                     let Some(le) = self.grid(&(r.neg(), *s && *z)) else { continue };
