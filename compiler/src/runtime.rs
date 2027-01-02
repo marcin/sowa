@@ -9370,6 +9370,10 @@ pub trait WindowApi {
     fn size(&self) -> Result<(i64, i64), Ctl>;
     // Język z ustawień systemu, w jego zapisie: pl-PL, pl_PL.UTF-8 albo pl.
     fn language(&self) -> String;
+    // Na telefonie otwiera „Udostępnij”, a na komputerze kopiuje tekst do schowka.
+    fn share(&self, text: &str) -> Result<(), Ctl>;
+    // Link, którym ktoś otworzył program, albo pusty tekst. Każdy link jest tu raz.
+    fn opened_link(&self) -> String;
 }
 // Sam język, małymi literami. Gdy system go nie podaje (np. LANG=C), to angielski.
 fn language_code(all: &str) -> String {
@@ -9390,6 +9394,11 @@ fn window_call(w: &dyn WindowApi, name: &str, a: V, b: V) -> R {
             mk("WindowSize", vec![("width", V::Int(width)), ("height", V::Int(height))])
         }
         "language" => Ok(s(&language_code(&w.language()))),
+        "opened_link" => Ok(s(&w.opened_link())),
+        "share" => {
+            w.share(&st(&a, "window.share")?)?;
+            Ok(V::Unit)
+        }
         "set_title" => {
             w.set_title(&st(&a, "window.set_title")?)?;
             Ok(V::Unit)
@@ -9472,6 +9481,12 @@ impl WindowApi for NoWindow {
     }
     fn language(&self) -> String {
         "en".into()
+    }
+    fn share(&self, _: &str) -> Result<(), Ctl> {
+        Ok(())
+    }
+    fn opened_link(&self) -> String {
+        String::new()
     }
 }
 
@@ -10010,6 +10025,9 @@ mod x11 {
         put: unsafe extern "C" fn(Ptr, c_ulong, Ptr, Ptr, c_int, c_int, c_int, c_int, c_uint, c_uint) -> c_int,
         free: unsafe extern "C" fn(Ptr) -> c_int,
         flush: unsafe extern "C" fn(Ptr) -> c_int,
+        owner: unsafe extern "C" fn(Ptr, c_ulong, c_ulong, c_ulong) -> c_int,
+        send: unsafe extern "C" fn(Ptr, c_ulong, c_int, c_long, *mut Event) -> c_int,
+        errors: unsafe extern "C" fn(extern "C" fn(Ptr, Ptr) -> c_int) -> Ptr,
     }
     fn api() -> Option<&'static Api> {
         static API: std::sync::OnceLock<Option<Api>> = std::sync::OnceLock::new();
@@ -10041,10 +10059,13 @@ mod x11 {
                     c"XPutImage",
                     c"XFree",
                     c"XFlush",
+                    c"XSetSelectionOwner",
+                    c"XSendEvent",
+                    c"XSetErrorHandler",
                 ],
             )?;
             // SAFETY: pola Api to same wskaźniki na funkcje, w kolejności nazw.
-            Some(unsafe { transmute::<[*mut u8; 24], Api>(p) })
+            Some(unsafe { transmute::<[*mut u8; 27], Api>(p) })
         })
         .as_ref()
     }
@@ -10062,6 +10083,8 @@ mod x11 {
         input: Input,
         size: Resized,
         message: Message,
+        asked: Asked,
+        given: Given,
         whole: [c_long; 24],
     }
     // XKeyEvent, XButtonEvent i XMotionEvent. W `code` jest klawisz albo przycisk.
@@ -10099,6 +10122,29 @@ mod x11 {
         format: c_int,
         data: [c_ulong; 5],
     }
+    // XSelectionRequestEvent: okno `from` prosi o schowek, w postaci `target`, do swojej własności `property`.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Asked {
+        any: Any,
+        from: c_ulong,
+        what: Piece,
+    }
+    // XSelectionEvent: odpowiedź.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Given {
+        any: Any,
+        what: Piece,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Piece {
+        selection: c_ulong,
+        target: c_ulong,
+        property: c_ulong,
+        time: c_ulong,
+    }
     #[repr(C)]
     #[derive(Clone, Copy)]
     struct Any {
@@ -10132,6 +10178,8 @@ mod x11 {
         pressed: Vec<String>,
         finger: Option<i64>,
         touched: Vec<i64>,
+        // Tekst, który program skopiował do schowka.
+        copied: Option<String>,
         // Czas ostatniego obrazu w sekundach.
         last: f64,
     }
@@ -10154,6 +10202,7 @@ mod x11 {
             pressed: vec![],
             finger: None,
             touched: vec![],
+            copied: None,
             last: 0.0,
         }))))
     }
@@ -10236,7 +10285,39 @@ mod x11 {
             self.window = win;
             self.show_title(a);
             (a.map)(d, win);
+            if self.copied.is_some() {
+                self.copy(a);
+            }
             Ok(())
+        }
+        // W X11 schowek to okno, które ma tekst: inne programy proszą je o niego dopiero przy wklejaniu.
+        unsafe fn copy(&self, a: &Api) {
+            // Okno, które poprosiło, mogło już zniknąć. Domyślnie taki błąd kończy program.
+            extern "C" fn ignore(_: Ptr, _: Ptr) -> c_int {
+                0
+            }
+            (a.errors)(ignore);
+            (a.owner)(self.display, (a.atom)(self.display, c"CLIPBOARD".as_ptr(), 0), self.window, 0);
+            (a.flush)(self.display);
+        }
+        unsafe fn answer(&self, a: &Api, Asked { from, mut what, .. }: Asked) {
+            let d = self.display;
+            let (list, utf8) = ((a.atom)(d, c"TARGETS".as_ptr(), 0), (a.atom)(d, c"UTF8_STRING".as_ptr(), 0));
+            let text = self.copied.as_deref().unwrap_or_default();
+            if what.target == list {
+                // Jakie postacie tekstu są do wyboru: lista atomów (4).
+                let all = [list, utf8];
+                (a.property)(d, from, what.property, 4, 32, 0, all.as_ptr().cast(), 2);
+            } else if what.target == utf8 {
+                (a.property)(d, from, what.property, utf8, 8, 0, text.as_ptr(), text.len() as c_int);
+            } else {
+                what.property = 0;
+            }
+            let any = Any { kind: 31, serial: 0, sent: 1, display: d, window: from };
+            let mut e = Event { whole: [0; 24] };
+            e.given = Given { any, what };
+            (a.send)(d, from, 0, 0, &mut e);
+            (a.flush)(d);
         }
         unsafe fn show_title(&self, a: &Api) {
             let atom = |n: &CStr| (a.atom)(self.display, n.as_ptr(), 0);
@@ -10302,6 +10383,7 @@ mod x11 {
                         self.clear |= room != self.room;
                         self.room = room;
                     }
+                    30 => self.answer(a, e.asked),
                     33 if e.message.data[0] == self.delete => {
                         (a.destroy)(self.display, self.window);
                         (a.flush)(self.display);
@@ -10390,6 +10472,20 @@ mod x11 {
         fn language(&self) -> String {
             let set = |name| std::env::var(name).ok().filter(|x| !x.is_empty());
             set("LC_ALL").or_else(|| set("LC_MESSAGES")).or_else(|| set("LANG")).unwrap_or_default()
+        }
+        fn share(&self, text: &str) -> Result<(), Ctl> {
+            let a = library()?;
+            let s = &mut *self.0.borrow_mut();
+            s.copied = Some(text.to_string());
+            // Bez okna nie ma kto trzymać schowka, więc przed pierwszym obrazem zrobi to dopiero create.
+            if s.window != 0 && !s.closed {
+                // SAFETY: jak w show.
+                unsafe { s.copy(a) }
+            }
+            Ok(())
+        }
+        fn opened_link(&self) -> String {
+            String::new()
         }
     }
 }
@@ -10846,6 +10942,20 @@ mod mac {
                 out
             }
         }
+        fn share(&self, t: &str) -> Result<(), Ctl> {
+            // SAFETY: jak w show.
+            self.run(|a, _| unsafe {
+                if a.screen.is_none() {
+                    return phone::share(a, t);
+                }
+                let board = msg!(a, (a.class)(c"NSPasteboard".as_ptr()), "generalPasteboard" => Id);
+                msg!(a, board, "clearContents" => isize);
+                msg!(a, board, "setString:forType:", Id = text(a, t), Id = text(a, "public.utf8-plain-text") => bool);
+            })
+        }
+        fn opened_link(&self) -> String {
+            phone::opened_link()
+        }
     }
 
     // Program z oknem. Na iPhonie pętlę głównego wątku prowadzi system, więc program rusza dopiero z niej.
@@ -10885,10 +10995,11 @@ mod mac {
         static VIEW: AtomicPtr<c_void> = AtomicPtr::new(NIL);
         static WINDOW: AtomicPtr<c_void> = AtomicPtr::new(NIL);
         static TICK: AtomicBool = AtomicBool::new(false);
-        struct Touches(RefCell<Vec<Touch>>);
-        // SAFETY: czyta i zmienia je tylko główny wątek.
-        unsafe impl Sync for Touches {}
-        static TOUCHES: Touches = Touches(RefCell::new(Vec::new()));
+        struct Main<T>(RefCell<T>);
+        // SAFETY: czyta i zmienia je tylko główny wątek, bo na iPhonie program działa właśnie w nim.
+        unsafe impl<T> Sync for Main<T> {}
+        static TOUCHES: Main<Vec<Touch>> = Main(RefCell::new(Vec::new()));
+        static LINK: Main<String> = Main(RefCell::new(String::new()));
         struct Touch {
             id: usize,
             // 0 początek, 1 i 2 ruch albo bez ruchu, 3 i 4 koniec.
@@ -10911,6 +11022,7 @@ mod mac {
                 };
                 let app = (a.new_class)(class(c"UIResponder"), c"SowaApp".as_ptr(), 0);
                 method(app, c"application:didFinishLaunchingWithOptions:", ready as *const (), c"B@:@@");
+                method(app, c"application:openURL:options:", link as *const (), c"B@:@@@");
                 method(app, c"sowaRun:", run as *const (), c"v@:@");
                 method(app, c"sowaTick:", tick as *const (), c"v@:@");
                 (a.register)(app);
@@ -10945,6 +11057,29 @@ mod mac {
                 msg!(a, me, "performSelector:withObject:afterDelay:", Id = (a.sel)(c"sowaRun:".as_ptr()), Id = NIL, f64 = 0.0 => ());
             }
             true
+        }
+        // Ktoś otworzył aplikację linkiem, także wtedy, gdy już działała.
+        extern "C" fn link(_: Id, _: Id, _: Id, url: Id, _: Id) -> bool {
+            let Some(a) = api() else { return false };
+            // SAFETY: główny wątek, a adres żyje przez to wywołanie.
+            *LINK.0.borrow_mut() = unsafe { string(a, msg!(a, url, "absoluteString" => Id)) };
+            true
+        }
+        pub fn opened_link() -> String {
+            LINK.0.take()
+        }
+        pub unsafe fn share(a: &Api, t: &str) {
+            let class = |n: &CStr| (a.class)(n.as_ptr());
+            let all = msg!(a, class(c"NSArray"), "arrayWithObject:", Id = text(a, t) => Id);
+            let sheet = msg!(a, msg!(a, class(c"UIActivityViewController"), "alloc" => Id), "initWithActivityItems:applicationActivities:", Id = all, Id = NIL => Id);
+            // Na iPadzie to dymek, który musi wychodzić z jakiegoś widoku. Na iPhonie dymka nie ma.
+            let bubble = msg!(a, sheet, "popoverPresentationController" => Id);
+            if !bubble.is_null() {
+                msg!(a, bubble, "setSourceView:", Id = VIEW.load(Relaxed) => ());
+            }
+            let control = msg!(a, WINDOW.load(Relaxed), "rootViewController" => Id);
+            msg!(a, control, "presentViewController:animated:completion:", Id = sheet, bool = true, Id = NIL => ());
+            (a.release)(sheet);
         }
         extern "C" fn run(me: Id, _: Id, _: Id) {
             if let Some(a) = api() {
@@ -11055,6 +11190,8 @@ mod page {
         fn window_size(what: i32) -> i32;
         // Długość jak w window_keys.
         fn window_language() -> usize;
+        fn window_link() -> usize;
+        fn window_share(text: *const u8, len: usize);
         fn speaker_open() -> i32;
         fn speaker_play(samples: *const i16, count: usize);
         fn files_open() -> i32;
@@ -11116,6 +11253,13 @@ mod page {
         }
         fn language(&self) -> String {
             String::from_utf8_lossy(&taken(unsafe { window_language() })).into_owned()
+        }
+        fn share(&self, text: &str) -> Result<(), Ctl> {
+            unsafe { window_share(text.as_ptr(), text.len()) };
+            Ok(())
+        }
+        fn opened_link(&self) -> String {
+            String::from_utf8_lossy(&taken(unsafe { window_link() })).into_owned()
         }
     }
 
@@ -14320,7 +14464,7 @@ pub fn call(o: V, name: &str, pos: Vec<V>, named: Vec<(&'static str, V)>, targs:
                     None => send(url, *token_env, method, &p, &st(&body, "http.body")?, headers),
                 }
             }
-            (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held" | "touched" | "fingers" | "size" | "language") => {
+            (Cap::Window(w), "is_open" | "show" | "set_title" | "pressed" | "held" | "touched" | "fingers" | "size" | "language" | "share" | "opened_link") => {
                 window_call(&**w, name, arg(0, if name == "show" { "pixels" } else { "text" }), arg(1, "width"))
             }
             (Cap::Tcp(t), "url" | "needs_tls" | "login" | "open" | "push" | "ask" | "more" | "start_tls" | "nonce" | "recall" | "remember" | "done" | "close") => {

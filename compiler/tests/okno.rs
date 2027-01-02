@@ -32,8 +32,10 @@ fn w_testach_petla_przechodzi_raz() {
     terminal.write(join(window.pressed() + window.held(), ",") + to_string(frames + len(window.touched() + window.fingers())))
   size = window.size()
   terminal.write(" koniec " + to_string(size.width) + "x" + to_string(size.height) + " " + window.language())
+  window.share("https://webid.pl/graj#abc")
+  terminal.write("[" + window.opened_link() + "]")
 "#;
-    let tests = "test Jedna klatka\n  r = run_main()\n  r.code == 0\n  r.output == \"1 koniec 1280x720 en\"\n";
+    let tests = "test Jedna klatka\n  r = run_main()\n  r.code == 0\n  r.output == \"1 koniec 1280x720 en[]\"\n";
     let dir = project_with("okno-testy", TOML, body, tests);
     assert_eq!(check(&dir), (Some(0), vec![]));
     for args in [&["test"][..], &["test", "--release"]] {
@@ -47,21 +49,23 @@ fn w_testach_petla_przechodzi_raz() {
 #[cfg(sowa_native)]
 #[test]
 fn aplikacja_na_iphone() {
-    let dir = project_with("okno-ios", TOML, "  window.show([0], 1)\n  terminal.write(\"x\")\n", "");
+    let dir = project_with("okno-ios", "[project]\nname = \"Moje_okno\"\n", "  window.show([0], 1)\n  terminal.write(\"x\")\n", "");
     for (target, platform) in [("ios", 2), ("ios-simulator", 7)] {
         let out = sowa(&dir, &["build", "--target", target], b"");
         assert_eq!(out.code, Some(0), "{}{}", out.text(), out.stderr);
-        let app = dir.join(".sowa/ios/okno.app");
-        assert!(fs::read_to_string(app.join("Info.plist")).unwrap().contains("<string>app.sowa.okno</string>"));
+        let app = dir.join(".sowa/ios/Moje_okno.app");
+        let plist = fs::read_to_string(app.join("Info.plist")).unwrap();
+        // Identyfikator i początek linku, którym można otworzyć aplikację.
+        assert!(plist.contains("<string>app.sowa.Moje-okno</string>") && plist.contains("<array><string>moje-okno</string></array>"), "{}", plist);
         // LC_BUILD_VERSION: numer polecenia, jego długość i platforma.
-        let exe = fs::read(app.join("okno")).unwrap();
+        let exe = fs::read(app.join("Moje_okno")).unwrap();
         let wanted: Vec<u8> = [0x32u32, 32, platform].iter().flat_map(|x| x.to_le_bytes()).collect();
         assert!(exe[..4096].windows(12).any(|w| w == wanted), "{}", target);
         let sign = std::process::Command::new("codesign").arg("--verify").arg(&app).output().unwrap();
         assert!(sign.status.success(), "{}", String::from_utf8_lossy(&sign.stderr));
     }
     // Ikona z assets/: w aplikacji jest w kilku rozmiarach, a zła to błąd.
-    let app = dir.join(".sowa/ios/okno.app");
+    let app = dir.join(".sowa/ios/Moje_okno.app");
     let plist = || fs::read_to_string(app.join("Info.plist")).unwrap().contains("CFBundleIcons");
     assert!(!plist());
     let tetris = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/tetris/assets/icon.png");
@@ -143,9 +147,12 @@ fn aplikacja_na_androida() {
     let at = apk.windows(64).position(|w| w == &so[..64]).unwrap();
     assert_eq!(at % 16384, 0);
     // W nazwie pakietu nie może być `-`. Teksty manifestu są w UTF-16.
-    let wanted: Vec<u8> = "app.sowa.moje_okno".encode_utf16().flat_map(u16::to_le_bytes).collect();
     let manifest = unzip(&["-p", "moje-okno.apk", "AndroidManifest.xml"]);
-    assert!(manifest.windows(wanted.len()).any(|w| w == wanted));
+    // Nazwa pakietu i początek linku, którym można otworzyć aplikację.
+    for text in ["app.sowa.moje_okno", "\u{9}moje-okno\0", "android.intent.action.VIEW"] {
+        let wanted: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(manifest.windows(wanted.len()).any(|w| w == wanted), "{}", text);
+    }
     // Żadna zmiana w telefonie nie zamyka aplikacji: wszystkie bity configChanges, każdy to jedna zmiana.
     assert!(manifest.windows(4).any(|w| w == 0xd000_ffffu32.to_le_bytes()));
     // Ikona z assets/: jest w aplikacji, zła to błąd, a po usunięciu znika.

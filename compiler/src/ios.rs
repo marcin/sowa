@@ -96,6 +96,13 @@ pub fn resize(from: &Path, to: &Path, size: u32) -> Result<(), String> {
     Ok(())
 }
 
+// Aplikację otwiera link `moja-gra://…`, gdy projekt nazywa się moja_gra: w tej części linku nie może być `_`, a wielkich
+// liter nie widać. Korzysta z niej też android.rs.
+#[cfg(sowa_native)]
+pub fn scheme(name: &str) -> String {
+    name.replace('_', "-").to_lowercase()
+}
+
 // Nazwa projektu ma tylko litery, cyfry i znaki, które w XML i w identyfikatorze nic nie znaczą, poza `_`.
 #[cfg(sowa_native)]
 fn info(name: &str, at: Where, icons: bool) -> String {
@@ -120,6 +127,7 @@ fn info(name: &str, at: Where, icons: bool) -> String {
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleSupportedPlatforms</key><array><string>{platform}</string></array>
   <key>MinimumOSVersion</key><string>17.0</string>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>{scheme}</string></array></dict></array>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
@@ -134,6 +142,7 @@ fn info(name: &str, at: Where, icons: bool) -> String {
 </dict>
 </plist>
 "#,
-        id = name.replace('_', "-")
+        id = name.replace('_', "-"),
+        scheme = scheme(name)
     )
 }

@@ -178,6 +178,10 @@ fn okno_dzwiek_i_pliki_na_stronie() {
     terminal.write(join(window.pressed(), "+") + "|" + join(window.held(), "+") + "\n")
     for point in window.touched()
       terminal.write("dotyk " + to_string(point) + "\n")
+      window.share("punkt " + to_string(point))
+    link = window.opened_link()
+    if link != ""
+      terminal.write("link " + link + "\n")
     for point in window.fingers()
       terminal.write("palec " + to_string(point) + "\n")
   size = window.size()
@@ -211,10 +215,11 @@ fn saved(result: FileSaved | FileError) -> String
     let page = |given: &[&str]| page_in("pl", given);
     let rest = "+++++\n--\nżó?\n\
                 left|left\n\
+                link https://webid.pl/graj#abc\n\
                 a+ż|left+a+ż\n\
                 |a+ż\n\
                 space|a+ż\n\
-                |\n|\ndotyk 2\ndotyk 3\npalec 2\n|\npalec 4\n|\npalec 4\nrozmiar 200x102 pl\n\
+                |\nlink https://webid.pl/graj#def\n|\ndotyk 2\ndotyk 3\npalec 2\n|\npalec 4\n|\nrozmiar 200x102 pl\n\
                 kod 0\n\
                 dźwięk 46305 0,0.5,-1\n\
                 dźwięk 46308 0.999969482421875\n\
@@ -222,10 +227,11 @@ fn saved(result: FileSaved | FileError) -> String
                 fokus\n\
                 fokus\n\
                 fokus\n\
+                schowek punkt 3\n\
                 dźwięk zamknięty\n\
                 obrazy 8, klatki 12, tytuł Próba, zatrzymane klawisze 5\n";
     let files = r#"[["inne/plik","x"],["dane/a/zapis","\u0000ÿÅ"],["dane/b","Å¼Ã³"]]"#;
-    assert_eq!(page(&["canvas", "sound", "files"]), format!("nie było\n\n{rest}było 3\na/,b\n{}{files}\n", rest.replace("76.5px", "100px").replace("200x102", "300x300")));
+    assert_eq!(page(&["canvas", "sound", "files"]), format!("nie było\n\n{rest}było 3\na/,b\n{}{files}\n", rest.replace("76.5px", "100px").replace("200x102", "300x300").replace("schowek", "udostępnione")));
     // Program dostaje tylko to, co da mu strona.
     for (given, want) in [
         (&["sound", "files"][..], "Window: strona nie dała programowi miejsca na obraz (canvas w run z sowa.js)"),

@@ -1622,6 +1622,31 @@ Gra w dwóch językach ma od razu pokazać ten, w którym człowiek używa telef
 | lista języków w kolejności z ustawień | prawie każdy program potrzebuje tylko pierwszego |
 | osobny zasób | nowe uprawnienie na jeden napis, a pyta o niego tylko program z ekranem |
 
+### Udostępnianie i linki
+
+W grze można ułożyć własną planszę i wysłać ją komuś linkiem. `window.share(text)` wysyła tekst, a `window.opened_link()` podaje link, którym ktoś otworzył program. Ta sama pętla działa w przeglądarce i w aplikacji:
+
+```
+link = window.opened_link()
+if link != ""
+  game = with_shared(game, link)
+```
+
+Link jest tu raz, tak jak klawisz w `pressed()`, bo nowy może przyjść także wtedy, gdy program już działa.
+
+| Inny zapis | Dlaczego nie |
+|---|---|
+| osobne `copy(text)` i `share(text)` | program musiałby wiedzieć, czy działa na telefonie, a człowiekowi chodzi o to samo: wysłać tekst |
+| `share` z tytułem i osobnym linkiem | aplikacje różnie je łączą, a link w tekście rozpoznaje każda |
+| wynik `share`, np. czy wysłano | Android tego nie mówi, więc program nie mógłby na nim polegać |
+| link jako `String?` | pusty tekst nie jest linkiem, więc wystarcza jedno porównanie |
+| link w `terminal.args()` | nie pokazałby linku, który przyszedł w trakcie działania |
+| początek linku wpisany w `sowa.toml` | drugie miejsce z nazwą projektu |
+
+Przeglądarka pozwala udostępniać dopiero po podniesieniu palca, a program widzi już samo dotknięcie. Dlatego strona trzyma tekst, aż palec się podniesie.
+
+Na Androidzie link otwarty przy działającej aplikacji tworzy jej drugie okno w tym samym procesie. Program jest jeden i przechodzi do nowego okna, a stare znika.
+
 ### Pliki na iPhonie
 
 `Files` z `dir = "data"` zapisuje w danych aplikacji, w `Library/Application Support/data`. System nie pozwala pisać nigdzie indziej, a katalogu nikt nie mógłby tam założyć, więc program zakłada go sam. Katalog z projektu nie trafia do aplikacji. Pliki, które mają w niej być od początku, wbudowuje `static`.
@@ -1644,6 +1669,7 @@ Ikona leży w `assets/icon.png`, a `--target ios` i `--target android` same ją 
 - **`ExecutableFiles`, `Server` i `Tcp` na iPhonie.** `--target ios` odrzuca je z komunikatem. Programów do uruchomienia aplikacja na iPhonie tworzyć nie może.
 - **Podpisu na prawdziwy telefon.** `--target ios` podpisuje tylko „na miejscu”, a iPhone wymaga profilu z konta Apple. Profil i podpis trzeba dziś dołożyć samemu.
 - **Próby w App Store.**
+- **Linków `https://` otwierających aplikację.** Na iPhonie wymagają płatnego konta Apple, a na obu telefonach pliku na stronie, który potwierdza, że należy do tej samej osoby. Dziś taki link otwiera przeglądarkę, a aplikację otwiera `nazwa-projektu://`.
 - **Nazwy aplikacji.** Pod ikoną stoi nazwa projektu, a identyfikator to na razie `app.sowa.NAZWA`.
 
 ## Sowa na Androidzie (2027-01-02)
