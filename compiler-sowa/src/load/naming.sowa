@@ -34,3 +34,6 @@ fn misused(known: load.nodes.Known, path: String, nodes: List<load.nodes.Node>) 
 
 fn foreign_variants(known: load.nodes.Known, file: SourceFile) -> List<Diag>
   desc Warianty z innego miejsca w unii, która definiuje własny typ.
+
+fn foreign_text(name: String, owner: String) -> Text
+  desc Komunikat o takim wariancie. owner to typ, w którym go zapisano.

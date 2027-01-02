@@ -4,11 +4,14 @@ fn load(root: String, files: Files) -> Project | LoadError
     return NotLoaded(diags: wrong)
   match app_of(root, files)
     LibraryPlace place => return library_in(place, files)
-    NoKey => return finished(try attach_libraries(try read_project(root, 1, files), files)).project
+    NoKey =>
+      done = try finished(try attach_libraries(try read_project(root, 1, files), files))
+      return done.project
 
 // Ostatni krok wczytania: dopiero z podpiętymi bibliotekami wiadomo, jaki typ ma `0.5` w argumencie ich funkcji.
-fn finished(read: Read) -> Read
-  return with_rust(with_literals(read), read.next_id)
+fn finished(read: Read) -> Read | LoadError
+  project = try load.short.attach(read.project)
+  return with_rust(with_literals(read with project: project), read.next_id)
 
 // next_id to pierwszy wolny Expr.id, a reals mówi, że gdzieś mogą stać Float albo Money.
 type Read
@@ -195,7 +198,7 @@ fn read_project(root: String, first_id: Int, files: Files) -> Read | LoadError
     root: root, name: setting(toml, "name", "app"), toml: toml, src_dir: src_dir, impl_dir: impl_dir, docs_dir: docs_dir,
     tests_dir: tests_dir, files: read.files, tests: read.tests, docs: docs.docs,
     codeowners: read_rules([".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"], root, files),
-    libs: [], lib_files: [], dirs: [], cases: cases.cases,
+    libs: [], lib_files: [], dirs: [], public: empty_map(), cases: cases.cases,
     kinds: static_kinds(toml, impl_dir, root, files), rust: NoRust
   )
   attached = with_main_resources(try attach_dirs(project))
@@ -456,19 +459,50 @@ fn attach_dirs(project: Project) -> Project | LoadError
   if len(dirs) == 0
     return project with docs: docs
   root = load.naming.names_of(project.files.filter(f => names.env.file_place(f) == ""), load.naming.SpecFile, "")
+  targets = short_targets(project.files)
   var own = load.naming.nothing_known()
   for place in distinct(sort_by(project.files.map(f => names.env.file_place(f)).filter(p => p != ""), p => p))
-    own = load.naming.add_names(own, place, file_names(project, place, root))
+    own = load.naming.add_names(own, place, file_names(project, place, root, targets))
   mains = main_types(project, own)
-  repeated = taken_types(own, mains) + repeated_names(project, root, own)
+  known = with_dirs(project, dirs, own, mains)
+  repeated = taken_types(own, mains) + repeated_names(project, root, own, known, targets)
   if len(repeated) > 0
     return NotLoaded(diags: repeated)
-  known = with_dirs(project, dirs, own, mains)
   checked = project with docs: docs, dirs: dirs
   wrong = all_misused(known, checked)
   if len(wrong) > 0
     return NotLoaded(diags: wrong)
   return qualify_all(known, own, checked)
+
+// Krótkie nazwy z pełnymi nazwami: billing.invoice.Buyer → crm.Client.
+fn short_targets(files: List<SourceFile>) -> Map<String, String>
+  var direct = empty_map()
+  for s in load.short.short_types(files)
+    var name = s.name
+    if s.place != ""
+      name = names.env.joined(s.place, s.name)
+    place = names.env.prefix_of(s.to)
+    if not has_key(direct, name)
+      direct = put(direct, name, names.env.joined(place, drop_prefix(s.to, place + ".")))
+  return load.short.ends(direct)
+
+// Czy `name` wprost z src/ to krótka nazwa typu albo wariantu `full` z katalogu, a nie druga definicja.
+fn same_type(targets: Map<String, String>, name: String, full: String) -> Bool
+  to = get(targets, name) as String or return false
+  there = get(targets, full) as String or full
+  return to == there
+
+// Krótka nazwa, która nie prowadzi do żadnego typu. Zgłosi ją dopiero load.naming.misused albo load.short.
+fn is_broken(project: Project, known: load.nodes.Known, targets: Map<String, String>, name: String) -> Bool
+  to = get(targets, name) as String or return false
+  if has_key(targets, to)
+    return true
+  place = names.env.prefix_of(to)
+  head = at(split(place, "."), 0)
+  if head == "rust" || len(load.toml.section(project.toml, "libraries").filter(e => e.key == head)) > 0
+    return false
+  there = load.naming.find_names(known, place) as load.nodes.Names or return true
+  return load.nodes.type_public(there, drop_prefix(to, place + ".")) is NoKey
 
 fn is_reference(dirs: List<String>, name: String) -> Bool
   return not contains(name, ".") || contains(dirs, at(split(name, "."), 0))
@@ -559,13 +593,13 @@ fn root_dir(project: Project, file: SourceFile) -> String
   return project.src_dir
 
 // Nazwy z jednego pliku z katalogu: w nim samym stoją bez przedrostka.
-fn file_names(project: Project, place: String, root: load.nodes.Names) -> load.nodes.Names
+fn file_names(project: Project, place: String, root: load.nodes.Names, targets: Map<String, String>) -> load.nodes.Names
   own_files = project.files.filter(f => names.env.file_place(f) == place)
   defined = load.naming.names_of(own_files, load.naming.AnyFile, "")
   var variants = empty_map()
   for v in keys(defined.variants)
     // Nazwa w unii to nowy wariant, chyba że jest typem wprost z src/ albo ma kropkę, czyli jest z innego pliku albo biblioteki.
-    if not has_key(root.types, v) && not contains(v, ".")
+    if not contains(v, ".") && (not has_key(root.types, v) || same_type(targets, v, names.env.joined(place, v)))
       variants = put(variants, v, try_variant(defined, v))
   var short = empty_map()
   for name in keys(defined.types) + keys(variants)
@@ -648,22 +682,23 @@ fn with_dirs(project: Project, dirs: List<String>, own: load.nodes.Known, mains:
 fn try_variant(all: load.nodes.Names, name: String) -> load.nodes.OwnVariant
   return get(all.variants, name) as load.nodes.OwnVariant or load.nodes.OwnVariant(public: true, owner: "")
 
-fn repeated_names(project: Project, root: load.nodes.Names, known: load.nodes.Known) -> List<Diag>
+fn repeated_names(project: Project, root: load.nodes.Names, files: load.nodes.Known, known: load.nodes.Known, targets: Map<String, String>) -> List<Diag>
   var out = []
   for f in project.files
     d = names.env.file_place(f)
     if d != ""
-      own = load.naming.find_names(known, d) as load.nodes.Names or load.naming.no_names()
+      own = load.naming.find_names(files, d) as load.nodes.Names or load.naming.no_names()
       dir = on_disk(names.env.prefix_of(d))
       end = Text(
         en: " is already directly in " + project.src_dir + "/, so in directory " + dir + " it needs another name",
         pl: " jest już wprost w " + project.src_dir + "/, więc w katalogu " + dir + " musi nazywać się inaczej",
       )
       for p in item_places(f)
-        if load.naming.is_public(root, p.name)
+        if load.naming.is_public(root, p.name) && not same_type(targets, p.name, names.env.full(f, p.name)) && not is_broken(project, known, targets, p.name)
           out = out + [Diag(file: f.path, line: p.line, message: names.text.with_start(p.name, end))]
       for p in term_places(f)
-        if load.naming.is_public(root, p.name) && has_key(own.variants, p.name)
+        taken = load.naming.is_public(root, p.name) && has_key(own.variants, p.name)
+        if taken && not same_type(targets, p.name, names.env.joined(d, p.name)) && not is_broken(project, known, targets, p.name)
           out = out + [Diag(file: f.path, line: p.line, message: Text(
             en: "variant " + p.name + end.en,
             pl: "wariant " + p.name + end.pl,
@@ -790,9 +825,11 @@ fn attach_libraries(read: Read, files: Files) -> Read | LoadError
     diags = diags + linked.diags.map(d => d with file: part.path + "/" + d.file)
     var proj = linked.project
     if len(linked.diags) == 0
-      full = finished(Read(project: proj, next_id: id, reals: part.reals || len(proj.libs) > 0))
-      proj = full.project
-      id = full.next_id
+      match finished(Read(project: proj, next_id: id, reals: part.reals || len(proj.libs) > 0))
+        Read full =>
+          proj = full.project
+          id = full.next_id
+        NotLoaded e => diags = diags + e.diags.map(d => d with file: part.path + "/" + d.file)
     libs = replace_at(libs, i, Library(name: at(own, i).entry.key, path: part.path, proj: proj))
   if len(diags) > 0
     return NotLoaded(diags: diags)
@@ -1083,7 +1120,8 @@ type Placed
   lib: Int
   place: String
 
-fn deps(own: List<LibraryUse>, uses: List<Uses>, libs: List<Library>) -> List<Dep>
+// Biblioteki z tej listy, a po nich te, których one używają.
+fn placed(own: List<LibraryUse>, uses: List<Uses>, libs: List<Library>) -> List<Placed>
   var all = own.map(u => Placed(lib: u.lib, place: use_name(u, libs)))
   var i = 0
   while i < len(all)
@@ -1093,12 +1131,17 @@ fn deps(own: List<LibraryUse>, uses: List<Uses>, libs: List<Library>) -> List<De
         // Takiej nazwy nie da się napisać w programie, więc z niczym nie koliduje.
         all = all + [Placed(lib: u.lib, place: user.place + "." + use_name(u, libs))]
     i = i + 1
+  return all
+
+fn deps(own: List<LibraryUse>, uses: List<Uses>, libs: List<Library>) -> List<Dep>
+  all = placed(own, uses, libs)
   var out = []
   for x in all
     lib = at(libs, x.lib)
     var links = empty_map()
-    for u in at(uses, x.lib).list
-      links = put(links, use_name(u, libs), at(all.filter(y => y.lib == u.lib), 0).place)
+    // Także te, których ona nie ma w [libraries]: `type Conn = pg.Conn` może prowadzić do biblioteki, której używa pg.
+    for u in placed(at(uses, x.lib).list, uses, libs)
+      links = put(links, u.place, at(all.filter(y => y.lib == u.lib), 0).place)
     listed = len(out) < len(own)
     var name = x.place
     if listed
@@ -1127,10 +1170,10 @@ fn link(project: Project, all: List<Dep>) -> Linked
   var known = load.naming.nothing_known()
   var builtin = empty_map()
   for d in all
-    own = library_names(d.lib.proj)
+    own = add_short(library_names(d.lib.proj), d)
     // Kopie bibliotek, których ona używa, ma już ten projekt.
     for f in (d.lib.proj.files + d.lib.proj.lib_files.filter(x => not x.is_lib)).filter(x => not x.is_test)
-      copy = untested(f) with path: d.lib.path + "/" + f.path, is_lib: true, module: d.place + "." + f.module
+      copy = without_short(untested(f)) with path: d.lib.path + "/" + f.path, is_lib: true, module: d.place + "." + f.module
       for name in other_calls(copy, own, d.links)
         if not has_key(builtin, name)
           builtin = put(builtin, name, d.place)
@@ -1154,7 +1197,7 @@ fn other_calls(file: SourceFile, own: load.nodes.Names, links: Map<String, Strin
       load.nodes.ExprNode e =>
         match e.expr.kind
           Call c =>
-            in_library = has_key(own.fns, c.name) || load.nodes.type_public(own, c.name) is Bool || has_key(links, names.env.library_of(c.name))
+            in_library = has_key(own.fns, c.name) || load.nodes.type_public(own, c.name) is Bool || load.nodes.linked(links, c.name) is String
             if not in_library && not starts_with(c.name, load.rustlib.rust_call())
               out = out + [c.name]
           _ => _ = n
@@ -1179,7 +1222,7 @@ fn hidden_builtins(project: Project, builtin: Map<String, String>) -> List<Diag>
   return out
 
 fn library_names(project: Project) -> load.nodes.Names
-  own = load.naming.names_of(project.files, load.naming.ModuleFile(module: project.name), project.name)
+  own = with_public(load.naming.names_of(project.files, load.naming.ModuleFile(module: project.name), project.name), project.public)
   if len(project.libs) == 0
     return own
   // Typ z innej biblioteki w unii nie jest nowym wariantem.
@@ -1189,6 +1232,48 @@ fn library_names(project: Project) -> load.nodes.Names
     if not contains(others, names.env.library_of(v))
       variants = put(variants, v, try_variant(own, v))
   return own with variants: variants
+
+// Typ z katalogu, który ma nazwę w publicznym pliku biblioteki, też jest publiczny.
+fn with_public(own: load.nodes.Names, public: Map<String, String>) -> load.nodes.Names
+  var types = own.types
+  var variants = own.variants
+  for name in values(public)
+    match get(variants, name)
+      load.nodes.OwnVariant v => variants = put(variants, name, v with public: true)
+      NoKey => types = put(types, name, true)
+  return own with types: types, variants: variants
+
+// Krótkie nazwy z publicznego pliku, których typ ma inną nazwę: jest z innej biblioteki albo ma tu już jedną.
+fn add_short(own: load.nodes.Names, dep: Dep) -> load.nodes.Names
+  project = dep.lib.proj
+  found = load.short.short_types(project.files.filter(f => is_main_file(project, f))).filter(s => s.name != s.to)
+  if len(found) == 0
+    return own
+  env = names.env.build(project.files + project.lib_files)
+  var short = own.short
+  var variants = own.variants
+  for s in found
+    short = put(short, s.name, name_here(own, dep, s.to))
+    if not names.env.is_type(env, s.to)
+      match names.env.owner(env, s.to)
+        String owner =>
+          variants = put(variants, s.name, load.nodes.OwnVariant(public: true, owner: owner))
+          short = put(short, owner, name_here(own, dep, owner))
+        NoKey => _ = s
+  return own with variants: variants, short: short
+
+// Nazwa z kodu biblioteki tak, jak widzi ją projekt, który dostaje jej kopię.
+fn name_here(own: load.nodes.Names, dep: Dep, name: String) -> String
+  return load.nodes.linked(dep.links, name) as String or load.nodes.full_name(own, dep.place, name)
+
+// Krótkich nazw nie ma już w kodzie, a aplikacja zna je z add_short.
+fn without_short(file: SourceFile) -> SourceFile
+  return file with items: file.items.filter(i => not is_short(i))
+
+fn is_short(item: Item) -> Bool
+  match item
+    TypeDecl t => return t.short
+    FnDecl => return false
 
 // Bez przykładów i property: testy biblioteki uruchamia sowa test w jej katalogu.
 fn untested(file: SourceFile) -> SourceFile
@@ -1568,17 +1653,60 @@ fn library_rules(project: Project) -> List<Diag>
   // Aplikacja nie zapisze typu, którego nie widzi, więc nie może go dostać z publicznej funkcji.
   own = library_names(project)
   for f in project.files.filter(f => is_main_file(project, f))
-    for n in load.nodes.file_nodes(untested(f))
-      match n
-        load.nodes.TypeNode t =>
-          if load.nodes.type_public(own, t.name) == false
-            message = Text(
-              en: t.name + " is internal, but the public spec of the library uses it; move it to " + f.path,
-              pl: t.name + " jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; przenieś go do " + f.path,
-            )
-            out = out + [Diag(file: f.path, line: t.line, message: message)]
-        _ => _ = n
+    out = out + internal_types(own, f.path, load.nodes.file_nodes(untested(f)))
+    // Publiczny jest też typ z katalogu, który ma tu krótką nazwę, razem z typami swoich pól i wariantów.
+    for item in f.items
+      match item
+        TypeDecl t =>
+          if names.env.is_published(t)
+            found = internal_types(own, f.path, load.nodes.type_nodes(types_inside(project, t.name)))
+            out = out + found.map(d => d with line: t.line)
+        FnDecl => _ = item
   return out
+
+fn internal_types(own: load.nodes.Names, path: String, nodes: List<load.nodes.Node>) -> List<Diag>
+  var out = []
+  for n in nodes
+    match n
+      load.nodes.TypeNode t =>
+        if load.nodes.type_public(own, t.name) == false
+          out = out + [Diag(file: path, line: t.line, message: internal_type(t.name, path))]
+      _ => _ = n
+  return out
+
+fn internal_type(name: String, path: String) -> Text
+  place = names.env.prefix_of(name)
+  if place == ""
+    return Text(
+      en: name + " is internal, but the public spec of the library uses it; move it to " + path,
+      pl: name + " jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; przenieś go do " + path,
+    )
+  // Typ z katalogu może w nim zostać.
+  line = "type " + drop_prefix(name, place + ".") + " = " + name
+  return Text(
+    en: name + " is internal, but the public spec of the library uses it; add to " + path + ": " + line,
+    pl: name + " jest wewnętrzny, a używa go publiczna specyfikacja biblioteki; dopisz w " + path + ": " + line,
+  )
+
+// Typy pól i człony unii z definicji typu, a gdy to wariant, on sam.
+fn types_inside(project: Project, name: String) -> List<TypeExpr>
+  var out = []
+  for f in project.files
+    for item in f.items
+      match item
+        TypeDecl t =>
+          match t.body
+            RecordBody r =>
+              if t.name == name
+                out = out + r.fields.map(x => x.shape)
+            Rhs r => out = out + r.alts.filter(a => t.name == name || is_named(a, name))
+        FnDecl => _ = item
+  return out
+
+fn is_named(shape: TypeExpr, name: String) -> Bool
+  match shape
+    NamedType t => return t.name == name
+    UnionType => return false
 
 // Dlaczego biblioteka nie może wziąć takiego parametru; pusty tekst, gdy może. Każde z dozwolonych uprawnień
 // prowadzi pod jeden adres z sowa.toml aplikacji albo tylko czyta zegar. Db dawałoby bibliotece wszystkie

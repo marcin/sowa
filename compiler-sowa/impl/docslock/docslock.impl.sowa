@@ -130,6 +130,9 @@ fn symbol_mark(project: load.Project, env: names.Env, name: String) -> Mark
   match names.env.find_type(env, name)
     names.env.TypeEntry t => return type_mark(type_text(t.decl))
     NoKey => _ = name
+  match names.env.find_short(env, name)
+    names.env.TypeEntry t => return type_mark(type_text(t.decl))
+    NoKey => _ = name
   for t in env.type_list
     if has_variant(t.decl.body, name)
       return type_mark(type_text(t.decl))

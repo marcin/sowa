@@ -2,8 +2,9 @@ desc Wczytany projekt. Odpowiada compiler/src/project.rs.
 
 type Project
   desc
-    files to pliki z src/ i impl/ oraz funkcje z ciałem z tests/, tests to testy z tests/, a lib_files
-    to kopie plików bibliotek z nazwami `biblioteka.nazwa`. dirs to katalogi w src/ i impl/, a kinds mówi, co leży pod ścieżkami `static`.
+    files to pliki z src/ i impl/ oraz funkcje z ciałem z tests/, tests to testy z tests/, a lib_files to kopie plików bibliotek
+    z nazwami `biblioteka.nazwa`. dirs to katalogi w src/ i impl/, a kinds mówi, co leży pod ścieżkami `static`. public to w bibliotece
+    typy z katalogów, które mają nazwę w jej publicznym pliku: forms.Form → Form.
 
   root: String
   name: String
@@ -19,6 +20,7 @@ type Project
   libs: List<Library>
   lib_files: List<SourceFile>
   dirs: List<String>
+  public: Map<String, String>
   cases: Int
   kinds: Map<String, PathKind>
   rust: MaybeRust
@@ -82,6 +84,12 @@ fn find_root(start: String, files: Files) -> String | NoKey
   desc Najbliższy katalog z sowa.toml: start albo wyższy, ale tylko w ramach zapisu ścieżki.
 
 fn is_library(project: Project) -> Bool
+
+fn is_main_file(project: Project, file: SourceFile) -> Bool
+  desc Czy to ten jeden plik biblioteki, z którego aplikacja widzi typy i funkcje.
+
+fn change_docs(pass: load.nodes.Pass, docs: List<DocFile>) -> List<DocFile>
+  desc Przejście po blokach kodu z docs/.
 
 fn unreleased(project: Project) -> List<Diag>
   desc Biblioteki z gałęzi, z którymi programu nie da się zbudować: jutro z tego samego sowa.toml wyszedłby inny.

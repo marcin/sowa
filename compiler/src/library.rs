@@ -596,9 +596,11 @@ pub fn attach(p: &mut Project, at: &dyn Fn(&str) -> PathBuf) -> Vec<Diag> {
     let mut done: Vec<Option<Library>> = parts.iter().map(|_| None).collect();
     for i in order {
         let Part { path, mut proj, reals, .. } = parts[i].take().unwrap();
-        let found = link(&mut proj, deps(&uses[i], &uses, &done));
+        let mut found = link(&mut proj, deps(&uses[i], &uses, &done));
+        if found.is_empty() {
+            found = project::finish(&mut proj, reals);
+        }
         diags.extend(found.into_iter().map(|d| prefixed(&path, d)));
-        diags.extend(project::finish(&mut proj, reals).into_iter().map(|d| prefixed(&path, d)));
         done[i] = Some(Library { name: own[i].0.key.clone(), path, proj: Arc::new(proj) });
     }
     if diags.is_empty() {

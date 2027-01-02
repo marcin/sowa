@@ -240,6 +240,14 @@ pub fn wrong() -> Vec<(&'static str, Files, &'static str)> {
     ] {
         out.push((name, unnamed(from), want));
     }
+    // O bibliotece, która źle używa innej, mówi jeden komunikat.
+    let mut other = passed_on("money = { path = \"libs/money\" }\nmetal = { path = \"libs/metal\" }\n", "", "", "\"\"");
+    for (path, text) in &mut other {
+        if path == "libs/shop/src/shop.sowa" {
+            *text = change(text, "money.Amount", "money.Amout");
+        }
+    }
+    out.push(("w-bibliotece", other, "libs/shop/src/shop.sowa:1: biblioteka money nie ma typu Amout"));
     out.push(("katalog-biblioteki", project(&[("src/main.sowa", &change(MAIN_SRC, "ui.Form", "ui.forms.input.Form"))]), "src/main.sowa:1: biblioteka ui nie ma typu forms.input.Form"));
     out
 }
