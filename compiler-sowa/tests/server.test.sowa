@@ -1,0 +1,27 @@
+test Treść żądania to tekst albo bajty
+  files.write("app/sowa.toml", "[project]\nname = \"app\"\n\n[resources]\nweb = { type = \"Server\" }\n") is FileSaved
+  files.write("app/impl/main.impl.sowa", join([
+    "fn main(web: Server)",
+    "  web.serve(_ => answer())",
+    "",
+    "fn answer() -> Response",
+    "  return Accepted",
+  ], "\n") + "\n") is FileSaved
+  files.write("app/src/main.sowa", web_program("  path: Bytes\n  body: Int\n")) is FileSaved
+  polish = run_main(args: ["check", "app", "--lang", "pl"])
+  polish.errors == join([
+    "błąd: src/main.sowa:2: serwer daje w Request.path String, a pole ma typ Bytes",
+    "błąd: src/main.sowa:3: serwer daje w Request.body String albo Bytes, a pole ma typ Int",
+    "app: 2 błędy",
+  ], "\n") + "\n"
+  english = run_main(args: ["check", "app"])
+  english.errors == join([
+    "error: src/main.sowa:2: the server gives String in Request.path, but the field has type Bytes",
+    "error: src/main.sowa:3: the server gives String or Bytes in Request.body, but the field has type Int",
+    "app: 2 errors",
+  ], "\n") + "\n"
+  files.write("app/src/main.sowa", web_program("  path: String\n  body: Upload\n\ntype Upload = Bytes(len(value) > 0)\n")) is FileSaved
+  run_main(args: ["check", "app"]).code == 0
+
+fn web_program(fields: String) -> String
+  return "type Request\n" + fields + "\ntype Response = Accepted\n\nfn main(web: Server)\n"

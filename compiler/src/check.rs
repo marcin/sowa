@@ -990,7 +990,9 @@ impl<'a> Ck<'a> {
                 }
                 let (want, ok) = match x.name.as_str() {
                     "method" => ("Method", self.env.leaves(&x.ty) == self.env.leaves(&named("Method"))),
-                    "path" | "query" | "body" => ("String", self.base(&x.ty, 0).as_deref() == Some("String")),
+                    "path" | "query" => ("String", self.base(&x.ty, 0).as_deref() == Some("String")),
+                    // Tekst albo bajty, gdy program przyjmuje też pliki.
+                    "body" => (tr("String or Bytes", "String albo Bytes"), matches!(self.base(&x.ty, 0).as_deref(), Some("String" | "Bytes"))),
                     _ => {
                         let m = t!("the server does not know the field Request.{}; it knows method, path, query, body, headers and cookies",
                             "serwer nie zna pola Request.{}; są method, path, query, body, headers i cookies", x.name);

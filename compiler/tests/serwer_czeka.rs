@@ -472,6 +472,33 @@ fn bledy_i_rozlaczenia() {
     }
 }
 
+// Treść jako bajty, które nie są tekstem: żądanie, które czekało na sieć, kończy się tak samo jak każde inne.
+#[test]
+fn bajty_i_czekanie() {
+    let far = Far::new();
+    let toml = format!(
+        "[project]\nname = \"bajty\"\n\n[resources]\napi = {{ type = \"Http\", url = \"http://127.0.0.1:{}\" }}\n\
+         web = {{ type = \"Server\", listen = \"127.0.0.1:0\" }}\n",
+        far.port
+    );
+    let src = "type Request\n  path: String\n  body: Bytes\n\ntype Response = Ok(body: String)\n\nfn handle(req: Request, api: Http) -> Response\n\nfn main(api: Http, web: Server)\n";
+    let code = "fn main(api: Http, web: Server)\n  web.serve(req => handle(req, api))\n\nfn handle(req: Request, api: Http) -> Response\n  \
+                match api.get(req.path)\n    HttpResponse r => return Ok(body: r.body + \" \" + to_hex(req.body))\n    HttpError => return Ok(body: \"błąd\")\n";
+    let dir = files("czeka-bajty", &[("sowa.toml", &toml), ("src/web.sowa", src), ("impl/web.impl.sowa", code)]);
+    for (name, srv) in both(&dir) {
+        far.close();
+        // Drugie żądanie czeka w tym samym połączeniu na pierwsze.
+        let mut c = srv.open();
+        for path in ["/a", "/b"] {
+            c.send([format!("POST {} HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n", path).as_bytes(), b"\xff\x00"].concat());
+        }
+        far.came("/a", 1);
+        assert!(silent(&mut c), "{}", name);
+        far.open("*");
+        assert_eq!([c.answer("").body, c.answer("").body], ["/a ff00", "/b ff00"], "{}", name);
+    }
+}
+
 // max_request_seconds: czekanie na sieć kończy się o czasie zwykłym błędem, a program, który liczy bez przerwy, kończy
 // pracę. Bez limitu czekałby tu dziesięć sekund.
 #[test]
