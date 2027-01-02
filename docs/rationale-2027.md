@@ -1519,6 +1519,7 @@ Serwer przyjmował najwyżej 1 MB treści i nie dało się tego zmienić. Zdjęc
 
 - **Domyślnie dalej 1 MB.** Treść czeka w pamięci, więc większy limit pozwala obcej osobie zająć jej więcej. Decyduje o tym człowiek: pole stoi w `sowa.toml`, a `sowa review` pokazuje `treść żądania do 20 MB`.
 - **Treść dalej jest w całości w pamięci.** To wystarcza na zdjęcia i dokumenty. Pliki po kilka GB wymagają czytania po kawałku albo zapisu na dysk, a to osobna decyzja.
+- **Opisy kawałków dalej mają limit ok. 1 MB**, także przy większym `max_body_mb`. Inaczej obcy program mógłby przysłać mało treści w bardzo wielu kawałkach i zająć dużo więcej pamięci.
 - **Limit jest jeden dla całego serwera**, bo serwer czyta treść, zanim program zobaczy adres.
 
 ### Odrzucone

@@ -480,7 +480,7 @@ fn tresc_jako_bajty() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-// `max_body_mb` zmienia limit treści podanej długością i w kawałkach, razem z limitem opisów kawałków.
+// `max_body_mb` zmienia limit treści podanej długością i w kawałkach, ale nie limit opisów kawałków.
 #[test]
 fn max_body_mb() {
     let dir = files(
@@ -504,6 +504,10 @@ fn max_body_mb() {
             c.send(format!("PUT / HTTP/1.1\r\nHost: x\r\n{head}"));
             assert_eq!(c.answer("").code, 413, "{}", name);
         }
+        let notes = format!("1;{}\r\na\r\n", "b".repeat(250)).repeat(4_200);
+        let mut c = srv.open();
+        c.send(format!("PUT / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n{notes}"));
+        assert_eq!(c.answer("").code, 413, "{}", name);
     }
 }
 
