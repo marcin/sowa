@@ -1,5 +1,5 @@
 # Kompilator i przykładowe projekty: build, testy, zatwierdzenie specyfikacji i raport sowa review w PR,
-# a obok porównanie szybkości programów z main.
+# a obok kompilator i jego testy na macOS oraz porównanie szybkości programów z main.
 # Przykłady to projekty examples/*/sowa.toml i w grupach, np. examples/oi/*/sowa.toml, a narzędzia, których
 # używa ten workflow, to tools/*/sowa.toml.
 # examples/*.sowa to szkice do czytania, nie do kompilacji.
@@ -23,14 +23,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Jedyne sprawdzenie, którego wymaga gałąź main. Przechodzi, gdy przeszły oba zadania niżej.
+  # Jedyne sprawdzenie, którego wymaga gałąź main. Przechodzi, gdy przeszły wszystkie zadania niżej.
   sowa:
-    needs: [tests, speed]
+    needs: [tests, macos, speed]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "tests: ${{ needs.tests.result }}, speed: ${{ needs.speed.result }}"
+          echo "tests: ${{ needs.tests.result }}, macos: ${{ needs.macos.result }}, speed: ${{ needs.speed.result }}"
           ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
 
   # Te same programy zbudowane kompilatorem z main i z PR. Gdy któryś wykonuje ponad 3% więcej instrukcji
@@ -63,6 +63,42 @@ jobs:
         run: |
           touch speed.md
           compiler/target/release/sowa run tools/comment -- "$GITHUB_REPOSITORY" "$PR" '<!-- speed -->' < speed.md
+
+  # Tylko na macOS powstaje kod maszynowy (--native), a runtime ma tu własną, małą bibliotekę standardową
+  # (compiler/src/ministd.rs). Linux ich nie buduje, więc błędu w nich nie widzi.
+  macos:
+    runs-on: macos-26
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            compiler/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('compiler/Cargo.lock', 'compiler/src/**') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26
+
+      # Z rust-src powstaje runtime dla Androida.
+      - name: Kompilator
+        working-directory: compiler
+        run: |
+          rustup target add wasm32-wasip1
+          rustup component add rust-src
+          cargo build --release
+          cargo test --release
+
+      # Gdy runtime dla Androida się nie zbuduje, cargo build i tak przechodzi.
+      - name: Aplikacja na Androida
+        run: compiler/target/release/sowa build --target android examples/tetris
 
   tests:
     runs-on: ubuntu-latest
