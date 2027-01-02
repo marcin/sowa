@@ -1,5 +1,5 @@
 desc Tetris w oknie.
 
-fn main(window: Window, random: Random)
+fn main(window: Window, speaker: Speaker, random: Random)
   desc Gra trwa, dopóki człowiek nie zamknie okna albo nie naciśnie Esc.
   doc rules.md#klawisze

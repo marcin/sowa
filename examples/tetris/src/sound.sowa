@@ -1,0 +1,18 @@
+desc Dźwięki gry: kilka krótkich tonów, policzonych próbka po próbce.
+
+type Tone
+  desc Ton o wysokości hz (drgania na sekundę), który trwa ms milisekund.
+
+  hz: Int(value > 0)
+  ms: Int(value > 0)
+
+fn tones(before: Game, after: Game) -> List<Tone>
+  desc Co słychać po klatce, która zmieniła before w after: lądowanie klocka, usunięte wiersze albo koniec gry. Inne klatki są ciche.
+  doc rules.md#dźwięki
+  example tones(new_game(T, I), step(new_game(T, I), ["left"], [], O)) == []
+  example tones(new_game(T, I), step(new_game(T, I), ["space"], [], O)) == [Tone(hz: 110, ms: 50)]
+
+fn samples(tones: List<Tone>) -> List<Int>
+  desc Tony jeden po drugim jako próbki, 44100 na sekundę. Każdy zaczyna się głośno i cichnie do zera.
+  example samples([]) == []
+  example len(samples([Tone(hz: 440, ms: 100), Tone(hz: 220, ms: 100)])) == 8820
