@@ -203,7 +203,7 @@ fn ref_arg(code: &str) -> String {
 
 // Dodawanie, odejmowanie i mnożenie liczby poza zakresem dalej daje liczbę poza zakresem, więc w działaniu
 // złożonym z samych takich kroków wystarczy sprawdzić wynik. Lewa strona może czekać tylko wtedy, gdy po
-// drodze nie zdarzy się inny błąd.
+// drodze nie zdarzy się inny błąd. Iloraz też może czekać, ale dzielenie przez zero zgłasza od razu.
 fn late_check(a: String, b: String) -> (String, String) {
     let late = |x: &str| {
         let (f, args) = x.strip_suffix(")?")?.split_once('(')?;
@@ -211,6 +211,7 @@ fn late_check(a: String, b: String) -> (String, String) {
             "fadd" => "radd",
             "fsub" => "rsub",
             "fmul" => "rmul",
+            "fdiv" => return Some(format!("rdiv({})?", args)),
             _ => return None,
         };
         Some(format!("{}({})", f, args))
@@ -1981,12 +1982,22 @@ impl<'a> Gen<'a> {
                     }
                     cx.views.insert(n.clone(), *sets);
                 }
-                let turn = if self.maps { par::turn(body, cx, self.env) } else { String::new() };
+                let turn = match self.maps {
+                    true => par::turn(body, self.until(cond, body, cx), cx, self.env),
+                    false => par::Turn::none(),
+                };
+                let (ask, legs) = (&turn.start, |f: fn(&str) -> String| turn.line(f));
                 // Gdy pętla zmienia listę, warunek sprawdza się przed nią i na końcu obrotu: liczy się tyle samo
                 // razy co w `while`, a zmienne z ciała są już poza zakresem.
                 let whole = |body: &str| match sets {
-                    true => format!("{pad}loop {{\n{turn}{{\n{body}{pad}}} if !({c}) {{ break; }}\n{pad}}}\n"),
-                    false => format!("{pad}while {c} {{\n{turn}{body}{pad}}}\n"),
+                    true => {
+                        let (open, close) = (legs(|_| "loop {".into()), legs(|leg| format!("if !({leg}) {{ break; }} }}")));
+                        format!("{pad}loop {{\n{ask}{open}{{\n{body}{pad}}}\n{close}{pad}if !({c}) {{ break; }}\n{pad}}}\n")
+                    }
+                    false => {
+                        let (open, close) = (legs(|leg| format!("while {leg} {{")), legs(|_| "}".into()));
+                        format!("{pad}while {c} {{\n{ask}{open}{body}{close}{pad}}}\n")
+                    }
                 };
                 let mut code = String::new();
                 self.block(body, cx, &mut code, ind + 1);

@@ -128,6 +128,13 @@ fn expected(op: &str, a: f64, b: f64) -> Option<String> {
         "neg" => format!("{} {}", text(-a), text(0.0 - a)),
         "text" => text(a),
         "json" => format!("[{},{}]", text(a), text(b)),
+        // Iloraz w środku działania: poza zakresem jest błędem także wtedy, gdy dalej mnoży się go przez zero.
+        "ratio" => {
+            let x = if b == 0.0 { f64::NAN } else { a / b };
+            num(x)?;
+            let all = [x * b, x + a, a - x, 0.0 * x, x - b / 2.0].map(num);
+            format!("[{}]", all.into_iter().collect::<Option<Vec<_>>>()?.join(","))
+        }
         "sum" => {
             let (x, y) = (a + b + a, 1.0 + a + b);
             if !(a + b).is_finite() {
@@ -146,7 +153,7 @@ fn expected(op: &str, a: f64, b: f64) -> Option<String> {
     })
 }
 
-const OPS: [&str; 15] = ["+", "-", "*", "/", "cmp", "round", "floor", "money", "sqrt", "abs", "neg", "text", "json", "sum", "int"];
+const OPS: [&str; 16] = ["+", "-", "*", "/", "cmp", "round", "floor", "money", "sqrt", "abs", "neg", "text", "json", "ratio", "sum", "int"];
 
 #[test]
 fn liczby_jak_w_f64() {
