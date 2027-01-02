@@ -68,7 +68,7 @@ pub fn find_root(start: &Path) -> Option<PathBuf> {
 }
 
 // Specyfikacja, kod i testy modułu mają tę samą nazwę, więc różnią się rozszerzeniem.
-const SPEC: &str = ".sowa";
+pub const SPEC: &str = ".sowa";
 pub const CODE: &str = ".impl.sowa";
 pub const TESTS: &str = ".test.sowa";
 const DOCS: &str = ".md";

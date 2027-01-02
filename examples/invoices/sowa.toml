@@ -40,4 +40,4 @@ mail  = { type = "Tcp", url = "smtp://localhost:25?from=faktury@webid.pl", fake 
 # agent     = "sowa-reviewer"   # drugi agent zatwierdza tylko rozszerzenia i zwykłe zmiany
 
 [libraries]
-mailer = { git = "https://github.com/sowalang/mailer", version = "0.1.0", commit = "63cffc81a8d9aa5759c005389f422b7ad805d51e", hash = "sha384-04ff26146be7481b6ae0c140386e265256a66cf7127e3273fd74c04b3a421d61f3711a2287708f5461eaae52ee72625b" }
+mailer = { git = "https://github.com/sowalang/mailer", version = "0.1.0", hash = "sha384-04ff26146be7481b6ae0c140386e265256a66cf7127e3273fd74c04b3a421d61f3711a2287708f5461eaae52ee72625b" }

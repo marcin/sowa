@@ -157,8 +157,7 @@ impl Git {
 }
 
 pub fn pinned(key: &str, version: &str, hash: &str) -> String {
-    let commit = "3be86432e676bf70343824511d2974b6e34a3e38";
-    format!("{} = {{ git = \"https://e.pl/{}\", version = \"{}\", commit = \"{}\", hash = \"sha384-{}\" }}", key, key, version, commit, hash)
+    format!("{} = {{ git = \"https://e.pl/{}\", version = \"{}\", hash = \"sha384-{}\" }}", key, key, version, hash)
 }
 
 pub fn money(version: &'static str) -> Git {

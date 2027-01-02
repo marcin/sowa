@@ -86,15 +86,15 @@ commands:
                         checks, and an example ready to paste; it writes nothing
   add URL [VERSION | --branch NAME] [DIRECTORY]
                         adds a library from git, e.g. https://github.com/sowalang/iban, to sowa.toml: its
-                        version, commit and SHA-384 hash; without a version it takes the newest one; for
+                        version and SHA-384 hash; without a version it takes the newest one; for
                         a library already listed it changes the version; it also adds the libraries that
                         this one uses; it runs nothing from any of them; with --branch it takes the
                         newest code from a branch, e.g. main, only for development: run it again to get
                         newer code, and sowa build needs a released version
-  update                moves every library from git to its newest compatible version: from 0.1.3 to any
-                        newer 0.1.x, and from 1.0.0 on to any newer one with the same first number; lists
-                        newer versions that are not compatible and says why a library stays as it is; it
-                        runs nothing from any of them
+  update                moves every library from git to its newest compatible version, which is one with
+                        the same first number, e.g. from 0.1.3 to 0.2.0; lists newer versions that are
+                        not compatible and says why a library stays as it is; it runs nothing from any
+                        of them
   review --base REF     changes in the spec since REF (a branch or a commit), the riskiest first:
                         permission, weakened, deleted test, extended, ordinary;
                         in a library also \"breaks apps\" and the next version number;
@@ -149,14 +149,13 @@ polecenia:
                         żaden test nie sprawdza, i gotowy example do dopisania; niczego nie zapisuje
   add ADRES [WERSJA | --branch NAZWA] [KATALOG]
                         dopisuje do sowa.toml bibliotekę z gita, np. https://github.com/sowalang/iban:
-                        jej wersję, commit i hash SHA-384; bez wersji bierze najnowszą; wpisanej już
+                        jej wersję i hash SHA-384; bez wersji bierze najnowszą; wpisanej już
                         biblioteki zmienia wersję; dopisuje też biblioteki, których ta używa; niczego
                         z nich nie uruchamia; z --branch bierze najnowszy kod z gałęzi, np. main, tylko
                         na czas pracy: nowszy pobiera to samo polecenie, a sowa build wymaga wydanej wersji
-  update                podnosi każdą bibliotekę z gita do najnowszej zgodnej wersji: z 0.1.3 do nowszej
-                        0.1.x, a od 1.0.0 do nowszej z tą samą pierwszą liczbą; wypisuje też nowsze
-                        wersje niezgodne i powód, gdy któraś biblioteka zostaje bez zmian; niczego
-                        z nich nie uruchamia
+  update                podnosi każdą bibliotekę z gita do najnowszej zgodnej wersji, czyli z tą samą
+                        pierwszą liczbą, np. z 0.1.3 do 0.2.0; wypisuje też nowsze wersje niezgodne
+                        i powód, gdy któraś biblioteka zostaje bez zmian; niczego z nich nie uruchamia
   review --base REF     zmiany w specyfikacji względem REF (gałęzi albo commitu), od najbardziej
                         ryzykownej: uprawnienie, osłabienie, usunięty test, rozszerzenie, zwykłe;
                         w bibliotece także „psuje aplikacje” i numer następnej wersji;

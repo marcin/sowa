@@ -653,8 +653,8 @@ impl<'a> Rv<'a> {
                         let (was, now) = (git(x), git(e));
                         let same = was.as_ref().zip(now.as_ref()).filter(|_| desc(x) == desc(e)).map(|(a, b)| a.hash == b.hash);
                         let text = match same {
-                            // Ten sam hash to te same pliki, zmienił się tylko adres, pod którym leżą.
-                            Some(true) => t!("{}, the same contents from commit {}", "{}, ta sama treść z commita {}", desc(e), now.as_ref().unwrap().commit),
+                            // Np. zniknęło pole commit z dawnego wpisu.
+                            Some(true) => t!("{}, the same contents", "{}, ta sama treść", desc(e)),
                             // Wydana wersja nie powinna się zmieniać, więc inny hash przy tym samym numerze to sygnał ataku.
                             Some(false) => t!("{}, but with different contents than before", "{}, ale z inną treścią niż dotąd", desc(e)),
                             None => format!("{}{}{}", desc(x), ARROW, desc(e)),
@@ -1434,7 +1434,6 @@ fn load_base(root: &Path, reference: &str, tmp: &Path) -> Result<Option<Project>
     let dir = repo.join(&prefix);
     unpack(&top, &tree, &dir)?;
     project::rename_old(&dir);
-    gitlib::rename_old(&dir);
     gitlib::reuse(root, &dir);
     // Biblioteka z tego samego repozytorium też jest z REF, a spoza niego bierze się z dysku.
     let lib = |path: &str| match library::in_repo(&prefix, path) {
