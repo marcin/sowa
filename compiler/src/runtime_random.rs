@@ -82,6 +82,33 @@ fn losowe_znaki() {
 }
 
 #[test]
+fn losowe_przeskakiwanie_bajtow() {
+    let mut d = Dice(0x8f3a_91c4_07d2_6eb5);
+    const ENDS: [i64; 10] = [i64::MIN, -1, 0, 1, 2, 127, 128, 254, 255, i64::MAX];
+    for _ in 0..60_000 {
+        // Długie odcinki podobnych bajtów, bo krok po 64 działa dopiero za ósmym.
+        let (few, n) = (1 + d.roll(4), d.roll(300));
+        let mut b: Vec<u8> = (0..n).map(|_| d.roll(few) as u8).collect();
+        for _ in 0..d.roll(3) {
+            if n > 0 {
+                b[d.roll(n)] = d.roll(256) as u8;
+            }
+        }
+        let i = d.roll(n + 3) as i64;
+        let (from, to) = (ENDS[d.roll(ENDS.len())], ENDS[d.roll(ENDS.len())]);
+        for inside in [false, true] {
+            let mut want = i;
+            while (want as usize) < n && (from..=to).contains(&(b[want as usize] as i64)) == inside {
+                want += 1;
+            }
+            assert_eq!(ok(skip_bytes(&b, i, from, to, inside)), want, "{b:?} od {i}, {from}..={to}, {inside}");
+        }
+        // `-1 < len(b)` jest prawdą także dla pustej listy, więc `at(b, -1)` zawsze zgłasza błąd.
+        assert!(skip_bytes(&b, -1, from, to, true).is_err());
+    }
+}
+
+#[test]
 fn losowe_szukanie_na_liscie() {
     let mut d = Dice(0xa076_1d64_78bd_642f);
     // Krótkie, na granicy 15 i 16 bajtów i dłuższe, które różnią się tylko końcem.

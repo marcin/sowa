@@ -17271,6 +17271,36 @@ pub fn scut(out: Str, xs: &Strs, i: &mut i64, end: i64) -> Result<Str, Ctl> {
         }
     }
 }
+// `while i < len(b) && at(b, i) < x` z ciałem `i = i + 1`: numer pierwszego bajtu spoza zakresu od `from` do `to`,
+// a przy `inside == false` pierwszego z tego zakresu.
+#[inline]
+pub fn skip_bytes(b: &[u8], i: i64, from: i64, to: i64, inside: bool) -> Result<i64, Ctl> {
+    let n = b.len();
+    if i >= n as i64 {
+        return Ok(i);
+    }
+    if i < 0 {
+        return Err(byte_err(i, n));
+    }
+    let (from, to) = (from.max(0), to.min(255));
+    if from > to {
+        return Ok(if inside { i } else { n as i64 });
+    }
+    // Porównania na u8, bo na i64 w jednej instrukcji mieści się osiem razy mniej bajtów.
+    let (low, span) = (from as u8, (to - from) as u8);
+    let stays = |x: &u8| (x.wrapping_sub(low) <= span) == inside;
+    let rest = &b[i as usize..];
+    // Koniec bywa blisko, więc pierwsze bajty idą po jednym.
+    let near = rest.len().min(8);
+    let mut k = rest[..near].iter().position(|x| !stays(x)).unwrap_or(near);
+    if k == near {
+        while rest[k..].first_chunk::<64>().is_some_and(|c| c.iter().fold(true, |all, x| all & stays(x))) {
+            k += 64;
+        }
+        k += rest[k..].iter().position(|x| !stays(x)).unwrap_or(rest.len() - k);
+    }
+    Ok(i + k as i64)
+}
 // `while i < len(xs) && f(at(xs, i))` z ciałem `i = i + 1`: numer pierwszego elementu, dla którego f daje false.
 #[inline]
 pub fn skip_(xs: &Strs, mut i: i64, mut f: impl FnMut(Str) -> Result<bool, Ctl>) -> Result<i64, Ctl> {
