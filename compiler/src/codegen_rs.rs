@@ -2024,6 +2024,10 @@ impl<'a> Gen<'a> {
                 }
                 let split = self.par_loop(s, cx, out, ind);
                 let (it, irt) = self.ex(iter, cx);
+                if let Some(code) = if split { None } else { self.for_views(s, &it, &irt, cx, ind) } {
+                    out.push_str(&code);
+                    return;
+                }
                 let t = cx.tmp();
                 let et = match &irt {
                     Rt::List(e) => {
@@ -2263,7 +2267,13 @@ impl<'a> Gen<'a> {
             return None;
         }
         let ExprKind::Ident(list) = &xs.value.kind else { return None };
-        if ["len", "at", "contains"].iter().any(|f| self.env.fns.contains_key(*f)) || cx.get(list)?.0 != Rt::List(Box::new(Rt::Str)) {
+        if ["len", "at", "contains"].iter().any(|f| self.env.fns.contains_key(*f)) {
+            return None;
+        }
+        if cx.get(list)?.0 == Rt::Bytes {
+            return self.skip_run(i, &xs.value, test, cx);
+        }
+        if cx.get(list)?.0 != Rt::List(Box::new(Rt::Str)) {
             return None;
         }
         let ik = cx.get(i).filter(|(t, k)| *t == Rt::Int && *k != REF)?.1;

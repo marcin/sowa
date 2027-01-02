@@ -212,6 +212,20 @@ Jedna taka zmiana skróciła start Dooma z 51 do 25 ms.
 
 **W pętlach po numerach pisz `while i < koniec`** ze stałym krokiem i sięgaj do listy przez `at`, `replace_at` i `len`. Program sprawdza wtedy numery raz przed pętlą, a nie w każdym obrocie. Listę z pola rekordu włóż przed pętlą do zmiennej: `colors = scene.colors`.
 
+**Gdy potrzebny jest sam element, a nie jego numer, pisz `for`.** Jest krótszy i nie wolniejszy. Liczenie, ile razy coś wystąpiło, to jedna pętla:
+
+```
+fn one_more(counts: Bytes, posts: List<Int>) -> Bytes
+  var out = counts
+  for post in posts
+    out = replace_at(out, post, at(out, post) + 1)
+  return out
+```
+
+Trzymaj taką pętlę w osobnej funkcji, jak tutaj. Pętla, która sama jest w pętli dzielonej między wątki, działa na razie wolniej. Największą wartość znajdź po tej pętli, a nie w niej, bo dodatkowy warunek w każdym obrocie ją spowalnia.
+
+**Bajty przeskakuj samym `i = i + 1`.** Pętla `while i < len(b) && at(b, i) <= x` z takim ciałem sprawdza po 64 bajty naraz. Dotyczy to też `<`, `>`, `>=`, `==` i `!=`, gdy `x` to liczba albo zmienna.
+
 ## Jak mierzyć
 
 - **Mierz `sowa build`.** `sowa run` i `sowa test` służą do szybkiej pracy, a program działa w nich wiele razy wolniej. `--native` buduje najszybciej, ale nie dzieli pętli.

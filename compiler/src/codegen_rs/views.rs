@@ -102,6 +102,43 @@ impl Gen<'_> {
         out
     }
 
+    // `for x in xs`, które podmienia elementy innej listy. Krótkie ciało jest zapisane dwa razy: dla ósemek
+    // i dla reszty. Podmiana może skończyć się błędem, a pętli z wyjściem w środku Rust sam nie rozwija.
+    pub(super) fn for_views(&mut self, s: &Stmt, it: &str, irt: &Rt, cx: &mut Cx, ind: usize) -> Option<String> {
+        let (Stmt::For { var, iter, body, .. }, Rt::List(et)) = (s, irt) else { return None };
+        if irt.strs() || et.dynamic() || ["chars_(", "split_("].iter().any(|f| it.starts_with(f)) {
+            return None;
+        }
+        let views = self.views(iter, body, cx);
+        if !views.iter().any(|x| x.2) || views.iter().any(|x| x.0 == *var) {
+            return None;
+        }
+        let (pad, all, t) = ("    ".repeat(ind), cx.tmp(), cx.tmp());
+        // Pusta lista nie ma obrotu, który by coś podmienił, więc nie ma też po co robić kopii.
+        let mut out = format!("{pad}{{\n{pad}let {all}: &[{}] = &({it});\n{pad}if !{all}.is_empty() {{\n", et.rs());
+        for (n, el, sets) in &views {
+            let x = v(n);
+            match sets {
+                true => writeln!(out, "{pad}let {x}: &mut [{el}] = view_mut(&mut {x});").unwrap(),
+                false => writeln!(out, "{pad}let {x}: &[{el}] = view(&{x});").unwrap(),
+            }
+            cx.views.insert(n.clone(), *sets);
+        }
+        let mut code = String::new();
+        self.for_body(s, var, &t, et, false, body, cx, &mut code, ind);
+        for (n, ..) in &views {
+            cx.views.remove(n);
+        }
+        if par::heavy(body, self.env) || code.len() > 1500 {
+            write!(out, "{pad}for {t} in {all}.iter() {{\n{code}{pad}}}\n").unwrap();
+        } else {
+            write!(out, "{pad}for eight in {all}.chunks_exact(8) {{ for {t} in eight {{\n{code}{pad}}} }}\n").unwrap();
+            write!(out, "{pad}for {t} in {all}.chunks_exact(8).remainder() {{\n{code}{pad}}}\n").unwrap();
+        }
+        write!(out, "{pad}}}\n{pad}}}\n").unwrap();
+        Some(out)
+    }
+
     // Podmiana elementu przez wycinek. None: zmienna nie jest wycinkiem do zmiany.
     pub(super) fn set_view(&mut self, name: &str, expr: &Expr, cx: &mut Cx) -> Option<String> {
         if cx.views.get(name) != Some(&true) {

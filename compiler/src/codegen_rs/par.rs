@@ -147,7 +147,7 @@ fn way(x: &str, rt: &Rt, sets: &[(&str, &Expr, bool)], reads: &[String], env: &E
 
 // Czy instrukcje wołają funkcję programu albo mają w sobie pętlę. Inaczej obrót jest za krótki, żeby warto
 // było pisać pętlę dwa razy.
-fn heavy(ss: &[Stmt], env: &Env) -> bool {
+pub(super) fn heavy(ss: &[Stmt], env: &Env) -> bool {
     ss.iter().any(|s| match s {
         Stmt::While { .. } | Stmt::For { .. } => true,
         Stmt::Set { expr, .. } | Stmt::Expr { expr, .. } => calls(expr, env),
@@ -726,15 +726,15 @@ const SAFE: &str = "
     let mut pub fn const static if else for in while loop match return struct enum as move ref true false break continue _ e_
     i64 f64 bool usize u8 str Str Strs Rc Vec String Result Ok Err Ctl Type Option Some None Default default Fn Table
     std mem take replace new lit from inline always never cold allow matches unreachable x e l r a b c n lo hi it i o t cmp
-    key_of ord_of max min saturating_sub
+    key_of ord_of max min saturating_sub saturating_add
     par each each_after each_link map check fail Memo Acc Step Exact Tail Guess Link set used
     .clone .len .is_empty .iter .get .map .zip .all .any .key .ord .as_str .eqv .eq .starts_with .ends_with .max .min .saturating_sub
-    .x .set .used .add .list .text .peek .abs .step .piece
+    .x .set .used .add .list .text .peek .abs .step .piece .chunks_exact .remainder eight
     iadd isub imul idiv irem imin imax fsqrt ffloor fadd fsub fmul fdiv fmin fmax radd rsub rmul rdiv
     scat sadd scut sapp srange sone spush sext near kept lmap lmap_same lpush lext lset sset bset lcat lrev lfilter sfilter smap slen sat sat_is sat_eq at_ at_ref at_add at_add3 step_on steps_ok not_neg run_copy run_fill run_fill_bytes lset_in bset_in view view_mut
     chars_ char_ each_ pieces_ holes_ starts_ split_ join_ trim_ trimmed lower_ upper_ swap_ remove_ drop_prefix_ pad_ parse_ ints_ float_ matches_ Konst Regex only_digits str_contains has_byte shas lhas
     byte_at byte_add byte_add3 bytes_ to_bytes_ i_bit_and i_bit_or i_bit_xor i_shift_left i_shift_right slice_ slice_text add_part add_text text_ text_json float_text
-    skip_ skip_ascii seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
+    skip_ skip_ascii skip_bytes seek table find_text TABLE ASCII text of vec clone sbuf sdone push_int int_str L E S A P
 ";
 
 struct Item<'t> {

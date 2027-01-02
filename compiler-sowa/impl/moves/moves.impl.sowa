@@ -126,6 +126,9 @@ fn needed(steps: List<Stmt>, after: Names) -> Names
       IfStmt x =>
         both = union(needed(x.then, live), needed(steps_of(x.otherwise), live))
         live = union(both, expr_names(x.cond))
+      // Pętla może nie zrobić ani jednego obrotu, więc zostaje też wszystko, co potrzebne po niej.
+      WhileStmt x => live = union(union(live, needed(x.body, live)), expr_names(x.cond))
+      ForStmt x => live = union(union(live, needed(x.body, live)), expr_names(x.list))
       _ => live = union(live, names_of(block_reads([s])))
   return live
 
